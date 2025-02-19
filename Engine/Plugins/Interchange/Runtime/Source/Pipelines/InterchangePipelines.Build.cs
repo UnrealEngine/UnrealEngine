@@ -41,6 +41,7 @@ namespace UnrealBuildTool.Rules
 					"StaticMeshDescription",
 					"UnrealUSDWrapper",
 					"USDClasses",
+					"USDUtilities",
 				}
 			);
 

@@ -34,6 +34,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "OpenVDB Translator")
 	bool bTranslateAdjacentNumberedFiles;
 
+	/**
+	 * Identifier set on the generated volume nodes (via SetCustomAnimationID) if they are part of an animation, to identify said animation.
+	 * Volume nodes that share the same AnimationID belong to the same volume animation.
+	 * This can be left empty to have an ID automatically generated, or can be set to something to force it to that value.
+	 */
+	UPROPERTY()
+	FString AnimationID;
+
 public:
 	UInterchangeOpenVDBTranslatorSettings();
 };

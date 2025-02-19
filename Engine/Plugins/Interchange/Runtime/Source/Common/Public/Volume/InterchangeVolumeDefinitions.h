@@ -20,6 +20,8 @@ namespace UE::Interchange::Volume
 	const FString DensityGridName = TEXT("density");
 	const FString GridNameAndComponentIndexSeparator = TEXT("_");
 
+	const FString VolumetricMaterial = TEXT("Volumetric_Material");
+
 	// These structs are direct copies of the ones from "OpenVDBImportOptions.h".
 	// We do this instead of using them directly as that belongs to an editor-only module, and we can't
 	// use #if WITH_EDITOR here as the FVolumePayloadKey shows up on the payload interface, which would

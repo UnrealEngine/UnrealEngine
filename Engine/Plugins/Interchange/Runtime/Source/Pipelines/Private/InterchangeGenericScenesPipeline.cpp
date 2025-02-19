@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeGenericScenesPipeline.h"
 
@@ -11,6 +11,7 @@
 #include "InterchangeDecalActorFactoryNode.h"
 #include "InterchangeDecalNode.h"
 #include "InterchangeEditorUtilitiesBase.h"
+#include "InterchangeHeterogeneousVolumeActorFactoryNode.h"
 #include "InterchangeImportReset.h"
 #include "InterchangeLevelFactoryNode.h"
 #include "InterchangeLevelInstanceActorFactoryNode.h"
@@ -31,8 +32,9 @@
 #include "InterchangeStaticMeshFactoryNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
 #include "InterchangeVariantSetNode.h"
+#include "InterchangeVolumeNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
-
+#include "Volume/InterchangeVolumeDefinitions.h"
 
 #include "Animation/SkeletalMeshActor.h"
 #include "CineCameraActor.h"
@@ -292,7 +294,7 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 	{
 		TargetWorld = GWorld->GetCurrentLevel()->GetWorld();
 	}
-	
+
 	UInterchangeLevelFactoryNode* ParentLevelFactoryNode = nullptr;
 	LevelInstanceActorFactoryNode = nullptr;
 
@@ -449,7 +451,7 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 					if (SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
 					{
 						if(!Cached_ActiveJointUids.Contains(SceneNode->GetUniqueID()))
-						{ 
+						{
 							bSkipNode = false;
 						}
 						else
@@ -539,7 +541,7 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 			}
 		}
 	}
-	
+
 	if (!bRootJointNode)
 	{
 		FString AssetInstanceUid;
@@ -574,7 +576,7 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 						}
 					}
 					return false;
-				});	
+				});
 			}
 			//Skinned mesh are added when the bRootJointNode is true.
 			//In this case we dont want to add an empty staticmesh actor.
@@ -831,6 +833,10 @@ UInterchangeActorFactoryNode* UInterchangeGenericLevelPipeline::CreateActorFacto
 		{
 			return NewObject<UInterchangeDecalActorFactoryNode>(BaseNodeContainer, NAME_None);
 		}
+		else if (TranslatedAssetNode->IsA<UInterchangeVolumeNode>())
+		{
+			return NewObject<UInterchangeHeterogeneousVolumeActorFactoryNode>(BaseNodeContainer, NAME_None);
+		}
 	}
 
 	return NewObject<UInterchangeActorFactoryNode>(BaseNodeContainer, NAME_None);
@@ -1035,7 +1041,7 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 			{
 				PhysicalCameraFactoryNode->SetCustomFocusMethod(bEnableDepthOfField ? ECameraFocusMethod::Manual : ECameraFocusMethod::DoNotOverride);
 			}
-			
+
 		}
 	}
 	else if (const UInterchangeStandardCameraNode* CameraNode = Cast<UInterchangeStandardCameraNode>(TranslatedAssetNode))
@@ -1123,7 +1129,7 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 		{
 			DecalActorFactory->SetCustomSortOrder(SortOrder);
 		}
-		
+
 		bool bHasMaterialPathName = false;
 		FString DecalMaterialPathName;
 		if (DecalNode->GetCustomDecalMaterialPathName(DecalMaterialPathName))
@@ -1138,6 +1144,29 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 			const FString MaterialFactoryUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(DecalMaterialPathName);
 			DecalActorFactory->SetCustomDecalMaterialPathName(MaterialFactoryUid);
 			DecalActorFactory->AddFactoryDependencyUid(MaterialFactoryUid);
+		}
+	}
+	else if (const UInterchangeVolumeNode* VolumeNode = Cast<UInterchangeVolumeNode>(TranslatedAssetNode))
+	{
+		UInterchangeHeterogeneousVolumeActorFactoryNode* FactoryNode = Cast<UInterchangeHeterogeneousVolumeActorFactoryNode>(ActorFactoryNode);
+		ensure(FactoryNode);
+
+		// Setup a material binding if we have one (we always should, but let's not ensure here as the user
+		// may have custom pipelines, etc.)
+		{
+			TMap<FString, FString> SlotNameToMaterialPath;
+			SceneNode->GetSlotMaterialDependencies(SlotNameToMaterialPath);
+
+			FString MaterialFactoryNodeUid;
+			if (FString* FoundUid = SlotNameToMaterialPath.Find(UE::Interchange::Volume::VolumetricMaterial))
+			{
+				MaterialFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(*FoundUid);
+			}
+
+			if (!MaterialFactoryNodeUid.IsEmpty())
+			{
+				FactoryNode->SetCustomVolumetricMaterialUid(MaterialFactoryNodeUid);
+			}
 		}
 	}
 }
@@ -1174,7 +1203,7 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneVariantSetNodePreImport(const
 
 			for (const FString& DependencyNodeUid : DependencyNodeUids)
 			{
-				
+
 				const FString DependencyFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(DependencyNodeUid);
 				FactoryNode->AddFactoryDependencyUid(DependencyFactoryNodeUid);
 
@@ -1385,7 +1414,7 @@ void UInterchangeGenericLevelPipeline::ExecutePostImportPipeline(const UIntercha
 void UInterchangeGenericLevelPipeline::ExecutePostBroadcastPipeline(const UInterchangeBaseNodeContainer* InBaseNodeContainer, const FString& NodeKey, UObject* CreatedAsset, bool bIsAReimport)
 {
 	Super::ExecutePostBroadcastPipeline(InBaseNodeContainer, NodeKey, CreatedAsset, bIsAReimport);
-	
+
 	if (!CreatedAsset || !ensure(IsInGameThread()))
 	{
 		return;
@@ -1417,7 +1446,7 @@ void UInterchangeGenericLevelPipeline::ExecutePostBroadcastPipeline(const UInter
 					{
 						if (APackedLevelActor* PackedLevelActor = Cast<APackedLevelActor>(CurrentLevelInstanceActor))
 						{
-							
+
 							PackedLevelActor->UpdateLevelInstanceFromWorldAsset();
 						}
 						else
@@ -1487,7 +1516,7 @@ bool UInterchangeGenericLevelPipeline::FPostPipelineImportData::UpdateLevelInsta
 	}
 
 	bool& bWorldUpdate = Worlds.FindChecked(ReferencedWorld);
-	
+
 	if (!bWorldUpdate)
 	{
 		if (UInterchangeEditorUtilitiesBase* EditorUtilities = UInterchangeManager::GetInterchangeManager().GetEditorUtilities())

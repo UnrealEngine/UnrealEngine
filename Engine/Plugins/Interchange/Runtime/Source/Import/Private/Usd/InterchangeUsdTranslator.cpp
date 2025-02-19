@@ -5,8 +5,6 @@
 #include "Objects/USDInfoCache.h"
 #include "Objects/USDSchemaTranslator.h"
 #include "UnrealUSDWrapper.h"
-#include "Usd/InterchangeUsdContext.h"
-#include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDLayerUtils.h"
@@ -15,6 +13,7 @@
 #include "USDMaterialXShaderGraph.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
+#include "USDProjectSettings.h"
 #include "USDShadeConversion.h"
 #include "USDSkeletalDataConversion.h"
 #include "USDStageOptions.h"
@@ -36,29 +35,37 @@
 #include "UsdWrappers/UsdTyped.h"
 #include "UsdWrappers/UsdVariantSets.h"
 
-#include "Async/ParallelFor.h"
-#include "HAL/IConsoleManager.h"
 #include "InterchangeCameraNode.h"
 #include "InterchangeLightNode.h"
 #include "InterchangeManager.h"
+#include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMaterialReferenceNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTranslatorHelper.h"
-#include "Internationalization/Regex.h"
+#include "InterchangeVolumeNode.h"
 #include "Mesh/InterchangeMeshPayload.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
+#include "OpenVDB/InterchangeOpenVDBTranslator.h"
+#include "Usd/InterchangeUsdContext.h"
+#include "Usd/InterchangeUsdDefinitions.h"
+#include "Volume/InterchangeVolumeDefinitions.h"
+
+#include "MaterialX/MaterialXUtils/MaterialXBase.h"
+#include "MaterialX/MaterialXUtils/MaterialXManager.h"
+
+#include "Async/ParallelFor.h"
+#include "Components/HeterogeneousVolumeComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "Internationalization/Regex.h"
 #include "Modules/ModuleManager.h"
 #include "MovieSceneSection.h"
-#include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "StaticMeshAttributes.h"
 #include "UDIMUtilities.h"
 #include "UObject/GCObjectScopeGuard.h"
-
-#include "MaterialX/MaterialXUtils/MaterialXBase.h"
-#include "MaterialX/MaterialXUtils/MaterialXManager.h"
 
 #if USE_USD_SDK
 #include "USDIncludesStart.h"
@@ -89,11 +96,13 @@ static FAutoConsoleVariableRef CVarInterchangeEnableUSDLevelImport(
 
 namespace UE::InterchangeUsdTranslator::Private
 {
+#if USE_USD_SDK
 	const static FString AnimationPrefix = TEXT("\\Animation\\");
 	const static FString AnimationTrackPrefix = TEXT("\\AnimationTrack\\");
 	const static FString BonePrefix = TEXT("\\Bone\\");
 	const static FString CameraPrefix = TEXT("\\Camera\\");
 	const static FString LightPrefix = TEXT("\\Light\\");
+	const static FString VolumePrefix = TEXT("\\Volume\\");
 	const static FString LODPrefix = TEXT("\\LOD\\");
 	const static FString MaterialPrefix = TEXT("\\Material\\");
 	const static FString MaterialReferencePrefix = TEXT("\\MaterialReference\\");
@@ -258,16 +267,15 @@ namespace UE::InterchangeUsdTranslator::Private
 	class UInterchangeUSDTranslatorImpl
 	{
 	public:
-
 		/** Add a material instance to the node container, otherwise it will add a material if it comes from a Translator (for example coming from
 		 * MaterialX which cannot handle material instances) */
-		void AddMaterialNode(
+		FString AddMaterialNode(
 			const UE::FUsdPrim& Prim,
 			UInterchangeUsdTranslatorSettings* TranslatorSettings,
 			UInterchangeBaseNodeContainer& NodeContainer
 		);
 
-		void AddMeshNode(
+		FString AddMeshNode(
 			const UE::FUsdPrim& Prim,
 			UInterchangeBaseNodeContainer& NodeContainer,
 			const FTraversalInfo& Info,
@@ -282,9 +290,17 @@ namespace UE::InterchangeUsdTranslator::Private
 			FTraversalInfo Info
 		);
 
+		TArray<FString> AddVolumeNodes(
+			const UE::FUsdPrim& InPrim,
+			UInterchangeBaseNodeContainer& InNodeContainer,
+			FString& OutMaterialInstanceUid,
+			bool& bOutNeedsFrameTrack
+		);
+
 		/**
 		 * Search for a MaterialX file embedded in the file, in case there's none, create a ShaderGraph using MaterialX
-		 * @param GeomPropValueNames - Array of the <geompropvalue> node names from the shader graph that has been converted to <image> nodes (used for baking later on by the Factory)
+		 * @param GeomPropValueNames - Array of the <geompropvalue> node names from the shader graph that has been converted to <image> nodes (used
+		 * for baking later on by the Factory)
 		 */
 		bool AddMaterialXShaderGraph(
 			const UE::FUsdPrim& InPrim,
@@ -345,11 +361,9 @@ namespace UE::InterchangeUsdTranslator::Private
 		FString USDZFilePath;
 		FString DecompressedUSDZRoot;
 
-#if USE_USD_SDK
 		// On UInterchangeUSDTranslator::Translate we set this up based on our TranslatorSettings, and then
 		// we can reuse it (otherwise we have to keep converting the FNames into Tokens all the time)
 		UsdToUnreal::FUsdMeshConversionOptions CachedMeshConversionOptions;
-#endif
 
 		TMap<FString, UsdUtils::FUsdPrimMaterialAssignmentInfo> CachedMaterialAssignments;
 
@@ -368,12 +382,14 @@ namespace UE::InterchangeUsdTranslator::Private
 		// here for easy access when parsing the tracks
 		UInterchangeAnimationTrackSetNode* CurrentTrackSet = nullptr;
 
-		// Array of translators that we call in the GetTexturePayload, the key has no real meaning, it's just here to avoid having duplicates and
+		// Map of translators that we call in the GetTexturePayload, the key has no real meaning, it's just here to avoid having duplicates and
 		// calling several times the Translate function
-		TMap<FString, UInterchangeTranslatorBase*> Translators;
+		TMap<FString, TStrongObjectPtr<UInterchangeTranslatorBase>> Translators;
+
+		// We stash the info we collected from each Volume prim path here, as we'll reuse it between translation and retrieving the payloads
+		TMap<FString, TArray<UsdUtils::FVolumePrimInfo>> PrimPathToVolumeInfo;
 
 	private:
-
 		struct FMaterialSlotMesh
 		{
 			FString MaterialSlotName;
@@ -381,7 +397,30 @@ namespace UE::InterchangeUsdTranslator::Private
 		};
 		TMap<FString, FString> MaterialUidToActualNodeUid;
 		TMap<FString, TArray<FMaterialSlotMesh>> PrimPathToSlotMeshNodes;
+
+		// Used within a translation. We cache these because we make a volume node *per .vdb file*, and on the USD side we may have
+		// any number of Volume prims internally using the same .vdb file, and we want to share these whenever possible
+		TMap<FString, TMap<FString, UInterchangeVolumeNode*>> VolumeFilepathToAnimationIDToNode;
 	};
+
+	// Adds a numbered suffix (if needed) to NodeUid to make sure there is nothing with that ID within NodeContainer.
+	// Does not add the ID to the NodeContainer.
+	void MakeNodeUidUniqueInContainer(FString& NodeUid, const UInterchangeBaseNodeContainer& NodeContainer)
+	{
+		if (!NodeContainer.IsNodeUidValid(NodeUid) || NodeUid == UInterchangeBaseNode::InvalidNodeUid())
+		{
+			return;
+		}
+
+		int32 Suffix = 0;
+		FString Result;
+		do
+		{
+			Result = FString::Printf(TEXT("%s_%d"), *NodeUid, Suffix++);
+		} while (NodeContainer.IsNodeUidValid(Result));
+
+		NodeUid = Result;
+	}
 
 	bool IsValidLODName(const FString& PrimName)
 	{
@@ -431,7 +470,6 @@ namespace UE::InterchangeUsdTranslator::Private
 		return false;
 	}
 
-#if USE_USD_SDK
 	FString HashAnimPayloadQuery(const Interchange::FAnimationPayloadQuery& Query)
 	{
 		FSHAHash Hash;
@@ -915,21 +953,22 @@ namespace UE::InterchangeUsdTranslator::Private
 			[&ShaderNodesTextureSampleUIDs](const FString&, UInterchangeShaderNode* ShaderNode)
 			{
 				using namespace UE::Interchange::Materials::Standard::Nodes;
-				
+
 				constexpr const TCHAR* GeomPropHandledAttribute = TEXT("GeomPropHandled");
 				if (FString ShaderType; ShaderNode->GetCustomShaderType(ShaderType) && ShaderType == TextureSample::Name.ToString())
 				{
 					if (bool bIsGeomProp; ShaderNode->GetBooleanAttribute(::MaterialX::Attributes::GeomPropImage, bIsGeomProp) && bIsGeomProp)
 					{
 						// We only want the geomprops that were not already assigned to the mesh node
-						if(bool bGeomPropHandled; !ShaderNode->GetBooleanAttribute(GeomPropHandledAttribute, bGeomPropHandled) || !bGeomPropHandled)
+						if (bool bGeomPropHandled; !ShaderNode->GetBooleanAttribute(GeomPropHandledAttribute, bGeomPropHandled) || !bGeomPropHandled)
 						{
 							ShaderNode->AddBooleanAttribute(GeomPropHandledAttribute, true);
 							ShaderNodesTextureSampleUIDs.Emplace(ShaderNode->GetUniqueID());
 						}
 					}
 				}
-			});
+			}
+		);
 
 		// Now we need to check if we have to set the slot of the mesh nodes here
 		if (TArray<FMaterialSlotMesh>* SlotMeshes = PrimPathToSlotMeshNodes.Find(MaterialUid))
@@ -945,8 +984,14 @@ namespace UE::InterchangeUsdTranslator::Private
 						for (int32 Index = 0; Index < GeomPropValues.Num(); ++Index)
 						{
 							MaterialSlotMesh.MeshNode->AddStringAttribute(USD::Primvar::Name + FString::FromInt(Index), GeomPropValues[Index].Name);
-							MaterialSlotMesh.MeshNode->AddBooleanAttribute(USD::Primvar::TangentSpace + FString::FromInt(Index), GeomPropValues[Index].bTangentSpace);
-							MaterialSlotMesh.MeshNode->AddStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index), ShaderNodesTextureSampleUIDs[Index]);
+							MaterialSlotMesh.MeshNode->AddBooleanAttribute(
+								USD::Primvar::TangentSpace + FString::FromInt(Index),
+								GeomPropValues[Index].bTangentSpace
+							);
+							MaterialSlotMesh.MeshNode->AddStringAttribute(
+								USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index),
+								ShaderNodesTextureSampleUIDs[Index]
+							);
 						}
 					}
 
@@ -986,7 +1031,7 @@ namespace UE::InterchangeUsdTranslator::Private
 					if (Translator)
 					{
 						Translator->Translate(NodeContainer);
-						Translators.Add(File, Translator);
+						Translators.Emplace(File, Translator);
 					}
 				}
 			}
@@ -1129,8 +1174,10 @@ namespace UE::InterchangeUsdTranslator::Private
 					*Prim.GetPrimPath().GetString(),
 					*UsdUtils::StringifyMap(PrimvarToUVIndex),
 					Value.Primvar.IsEmpty()
-					? TEXT(" Is your UsdUVTexture Shader missing the 'inputs:st' attribute? (It specifies which UV set to sample the texture with)")
-					: TEXT("")
+						? TEXT(
+							  " Is your UsdUVTexture Shader missing the 'inputs:st' attribute? (It specifies which UV set to sample the texture with)"
+						  )
+						: TEXT("")
 				);
 			}
 
@@ -1183,7 +1230,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		const FString* BaseParameterName = nullptr;
 	};
 
-	void UInterchangeUSDTranslatorImpl::AddMaterialNode(
+	FString UInterchangeUSDTranslatorImpl::AddMaterialNode(
 		const UE::FUsdPrim& Prim,
 		UInterchangeUsdTranslatorSettings* TranslatorSettings,
 		UInterchangeBaseNodeContainer& NodeContainer
@@ -1202,8 +1249,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			TOptional<FString> UnrealContentPath = UsdUtils::GetUnrealSurfaceOutput(Prim);
 			if (UnrealContentPath.IsSet())
 			{
-				UE::InterchangeUsdTranslator::Private::AddUnrealMaterialReferenceNodeIfNeeded(NodeContainer, UnrealContentPath.GetValue());
-				return;
+				return UE::InterchangeUsdTranslator::Private::AddUnrealMaterialReferenceNodeIfNeeded(NodeContainer, UnrealContentPath.GetValue());
 			}
 		}
 
@@ -1214,14 +1260,15 @@ namespace UE::InterchangeUsdTranslator::Private
 		// Check if Node already exist with this ID
 		if (const UInterchangeShaderGraphNode* Node = Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(MaterialUid)))
 		{
-			return;
+			return MaterialUid;
 		}
 
 		// we only create material instances if we didn't find any MaterialX instances (including a shader graph)
-		if (TArray<FUsdMaterialXShaderGraph::FGeomProp> GeomPropValues; AddMaterialXShaderGraph(Prim, TranslatorSettings, NodeContainer, GeomPropValues))
+		if (TArray<FUsdMaterialXShaderGraph::FGeomProp> GeomPropValues;
+			AddMaterialXShaderGraph(Prim, TranslatorSettings, NodeContainer, GeomPropValues))
 		{
 			SetMaterialSlotDependencies(MaterialPrimName, MaterialUid, NodeContainer, GeomPropValues, true);
-			return;
+			return MaterialUid;
 		}
 
 		UInterchangeShaderGraphNode* MaterialNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
@@ -1274,6 +1321,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		{
 			MaterialNode->AddBooleanAttribute(UE::Interchange::USD::NeedsVTParentIdentifier, true);
 		}
+
+		return MaterialUid;
 	}
 
 	FString UInterchangeUSDTranslatorImpl::GetTextureSourcePath(const FString& TexturePathOnDisk)
@@ -1536,11 +1585,11 @@ namespace UE::InterchangeUsdTranslator::Private
 		CurrentLODSceneNodes.Reset();
 	}
 
-	void AddLightNode(const UE::FUsdPrim& Prim, UInterchangeBaseNodeContainer& NodeContainer)
+	FString AddLightNode(const UE::FUsdPrim& Prim, UInterchangeBaseNodeContainer& NodeContainer)
 	{
-#if USE_USD_SDK
+		FString NodeUid;
 
-		FString NodeUid = LightPrefix + Prim.GetPrimPath().GetString();
+		NodeUid = LightPrefix + Prim.GetPrimPath().GetString();
 		FString NodeName(Prim.GetName().ToString());
 
 		// Ref. UsdToUnreal::ConvertLight
@@ -1669,13 +1718,15 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 		// #ueent_todo:
 		// DomeLight -> SkyLight
-#endif	  // USE_USD_SDK
+
+		return NodeUid;
 	}
 
-	void AddCameraNode(const UE::FUsdPrim& Prim, UInterchangeBaseNodeContainer& NodeContainer)
+	FString AddCameraNode(const UE::FUsdPrim& Prim, UInterchangeBaseNodeContainer& NodeContainer)
 	{
-#if USE_USD_SDK
-		FString NodeUid = CameraPrefix + Prim.GetPrimPath().GetString();
+		FString NodeUid;
+
+		NodeUid = CameraPrefix + Prim.GetPrimPath().GetString();
 		FString NodeName(Prim.GetName().ToString());
 
 		UInterchangePhysicalCameraNode* CameraNode = NewObject<UInterchangePhysicalCameraNode>(&NodeContainer);
@@ -1703,7 +1754,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		CameraNode->SetCustomSensorHeight(SensorHeight);
 
 		// Focus distance and FStop not currently supported
-#endif	  // USE_USD_SDK
+
+		return NodeUid;
 	}
 
 	void AddMorphTargetNodes(
@@ -1723,7 +1775,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		const FString MeshPrimPath = MeshPrim.GetPrimPath().GetString();
 
 		TFunction<void(const FString&, int32, const FString&)> AddMorphTargetNode =
-		[&MeshNode, &MeshPrimPath, &NodeContainer, &Info](const FString& MorphTargetName, int32 BlendShapeIndex, const FString& InbetweenName)
+			[&MeshNode, &MeshPrimPath, &NodeContainer, &Info](const FString& MorphTargetName, int32 BlendShapeIndex, const FString& InbetweenName)
 		{
 			// Note: We identify a blend shape by its Mesh prim path and the blend shape index, even though
 			// the blend shape itself is a full standalone prim. This is for two reasons:
@@ -1768,7 +1820,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 	}
 
-	void UInterchangeUSDTranslatorImpl::AddMeshNode(
+	FString UInterchangeUSDTranslatorImpl::AddMeshNode(
 		const UE::FUsdPrim& Prim,
 		UInterchangeBaseNodeContainer& NodeContainer,
 		const FTraversalInfo& Info,
@@ -1782,12 +1834,13 @@ namespace UE::InterchangeUsdTranslator::Private
 		// Check if Node already exist with this ID
 		if (const UInterchangeMeshNode* Node = Cast<UInterchangeMeshNode>(NodeContainer.GetNode(NodeUid)))
 		{
-			return;
+			return NodeUid;
 		}
 
 		// Fill in the MeshNode itself
 		const bool bIsAnimated = UsdUtils::IsAnimatedMesh(Prim);
-		UInterchangeMeshNode* MeshNode = bIsAnimated ? NewObject<UInterchangeGeometryCacheNode>(&NodeContainer) : NewObject<UInterchangeMeshNode>(&NodeContainer);
+		UInterchangeMeshNode* MeshNode = bIsAnimated ? NewObject<UInterchangeGeometryCacheNode>(&NodeContainer)
+													 : NewObject<UInterchangeMeshNode>(&NodeContainer);
 		MeshNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		MeshNode->SetAssetName(NodeName);
 		const bool bIsSkinned = static_cast<bool>(Info.ClosestParentSkelRootPath) && Prim.HasAPI(TEXT("SkelBindingAPI"));
@@ -1802,7 +1855,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			// We are currently not supporting Skinned Primitive Shapes.
 			// In theory a Skinned Mesh needs Joint influences and weights information provided,
 			// However, there does not seem to be a ruleset against a Primitive Shape having SkelBindingAPI set.
-			// Which means, that on a theoretical level there could be such a scenario. 
+			// Which means, that on a theoretical level there could be such a scenario.
 			ensureMsgf(!bIsSkinned, TEXT("Unexpected scenario: Primitive Shape is skinned."));
 
 			// For Primitive Shapes we add PrimitiveShapePrefix for the PayLoadKey,
@@ -1941,6 +1994,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		NodeContainer.AddNode(MeshNode);
+		return NodeUid;
 	}
 
 	void UInterchangeUSDTranslatorImpl::AddLODMeshNodes(	//
@@ -2025,6 +2079,441 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 	}
 
+	void AddVolumeCustomAttributesToNode(const UsdUtils::FVolumePrimInfo& VolumePrimInfo, UInterchangeVolumeNode* VolumeNode)
+	{
+		using namespace UE::Interchange::USD;
+
+		// Convert from the {'velocity': {'AttributesA.R': 'X', 'AttributesA.G': 'Y', 'AttributesA.B': 'Z'}} style of mapping
+		// from grid info into {"AttributesA.X": "velocity_0", "AttributesA.G": "velocity_1", "AttributesA.B": "velocity_2"}
+		// mapping into the VolumeNode custom attributes
+		for (const TPair<FString, TMap<FString, FString>>& GridPair : VolumePrimInfo.GridNameToChannelComponentMapping)
+		{
+			const FString& GridName = GridPair.Key;	   // "density", "temperature", etc.
+
+			const TMap<FString, FString>& AttributesChannelToGridChannel = GridPair.Value;
+			for (const TPair<FString, FString>& AssignmentPair : AttributesChannelToGridChannel)
+			{
+				const FString& AttributeChannel = AssignmentPair.Key;	 // "AttributesA.R", "AttributesB.B", etc.
+				const FString& GridChannel = AssignmentPair.Value;		 // "X", "Y", "Z", etc.
+
+				const static TMap<FString, FString> AttributeChannelToAttributeKey{
+					{TEXT("AttributesA.R"), SparseVolumeTexture::AttributesAChannelR},
+					{TEXT("AttributesA.G"), SparseVolumeTexture::AttributesAChannelG},
+					{TEXT("AttributesA.B"), SparseVolumeTexture::AttributesAChannelB},
+					{TEXT("AttributesA.A"), SparseVolumeTexture::AttributesAChannelA},
+					{TEXT("AttributesB.R"), SparseVolumeTexture::AttributesBChannelR},
+					{TEXT("AttributesB.G"), SparseVolumeTexture::AttributesBChannelG},
+					{TEXT("AttributesB.B"), SparseVolumeTexture::AttributesBChannelB},
+					{TEXT("AttributesB.A"), SparseVolumeTexture::AttributesBChannelA},
+				};
+
+				const static TMap<FString, FString> GridChannelToComponentIndex{
+					{TEXT("X"), TEXT("0")},
+					{TEXT("Y"), TEXT("1")},
+					{TEXT("Z"), TEXT("2")},
+					{TEXT("W"), TEXT("3")},
+					{TEXT("R"), TEXT("0")},
+					{TEXT("G"), TEXT("1")},
+					{TEXT("B"), TEXT("2")},
+					{TEXT("A"), TEXT("3")},
+				};
+
+				const FString* FoundAttributeKey = AttributeChannelToAttributeKey.Find(AttributeChannel);
+				if (!FoundAttributeKey)
+				{
+					UE_LOG(LogUsd, Warning, TEXT("Failing to parse unreal:SVT:mappedAttributeChannels value '%s'"), *AttributeChannel);
+					continue;
+				}
+
+				const FString* FoundComponentIndex = GridChannelToComponentIndex.Find(GridChannel);
+				if (!FoundComponentIndex)
+				{
+					UE_LOG(LogUsd, Warning, TEXT("Failing to parse unreal:SVT:mappedGridComponents value '%s'"), *GridChannel);
+					continue;
+				}
+
+				VolumeNode->AddStringAttribute(
+					*FoundAttributeKey,
+					GridName + UE::Interchange::Volume::GridNameAndComponentIndexSeparator + *FoundComponentIndex
+				);
+			}
+		}
+
+		// Convert texture format
+		static_assert((int)UsdUtils::ESparseVolumeAttributesFormat::Unorm8 == (int)EInterchangeSparseVolumeTextureFormat::Unorm8);
+		static_assert((int)UsdUtils::ESparseVolumeAttributesFormat::Float16 == (int)EInterchangeSparseVolumeTextureFormat::Float16);
+		static_assert((int)UsdUtils::ESparseVolumeAttributesFormat::Float32 == (int)EInterchangeSparseVolumeTextureFormat::Float32);
+		if (VolumePrimInfo.AttributesAFormat.IsSet())
+		{
+			VolumeNode->AddInt32Attribute(SparseVolumeTexture::AttributesAFormat, static_cast<int32>(VolumePrimInfo.AttributesAFormat.GetValue()));
+		}
+		if (VolumePrimInfo.AttributesBFormat.IsSet())
+		{
+			VolumeNode->AddInt32Attribute(SparseVolumeTexture::AttributesBFormat, static_cast<int32>(VolumePrimInfo.AttributesBFormat.GetValue()));
+		}
+	}
+
+	UInterchangeMaterialInstanceNode* CreateVolumetricMaterialInstanceNode(
+		const UE::FUsdPrim& VolumePrim,
+		UInterchangeBaseNodeContainer& NodeContainer,
+		const UsdToUnreal::FUsdMeshConversionOptions& ConversionOptions
+	)
+	{
+		FString ParentMaterialPath;
+
+		// Priority 1: Explicit material assignment on the Volume prim (Unreal materials).
+		{
+			double TimeCode = UsdUtils::GetDefaultTimeCode();	 // Not relevant as material bindings can't be time sampled
+			bool bProvideMaterialIndices = false;
+			UsdUtils::FUsdPrimMaterialAssignmentInfo Assignments = UsdUtils::GetPrimMaterialAssignments(
+				VolumePrim,
+				TimeCode,
+				bProvideMaterialIndices,
+				UnrealIdentifiers::Unreal,	  // Unreal materials should always be on the unreal render context
+				ConversionOptions.MaterialPurpose
+			);
+
+			for (const UsdUtils::FUsdPrimMaterialSlot& Slot : Assignments.Slots)
+			{
+				if (Slot.AssignmentType == UsdUtils::EPrimAssignmentType::UnrealMaterial)
+				{
+					ParentMaterialPath = Slot.MaterialSource;
+					break;
+				}
+			}
+		}
+
+		// Priority 2: The USD default volumetric material on the UsdProjectSettings.
+		bool bIsFallback = false;
+		if (ParentMaterialPath.IsEmpty())
+		{
+			if (const UUsdProjectSettings* ProjectSettings = GetDefault<UUsdProjectSettings>())
+			{
+				bIsFallback = true;
+				ParentMaterialPath = ProjectSettings->ReferenceDefaultSVTMaterial.ToString();
+			}
+		}
+
+		// Priority 3: Hard-coded fallback volumetric material that ships with the engine.
+		if (ParentMaterialPath.IsEmpty())
+		{
+			bIsFallback = true;
+			ParentMaterialPath = TEXT("/Engine/EngineMaterials/SparseVolumeMaterial.SparseVolumeMaterial");
+		}
+
+		FString MaterialDisplayLabel = bIsFallback ? TEXT("USDVolumetricFallbackMaterial") : FPaths::GetBaseFilename(ParentMaterialPath);
+		FString MaterialNodeUid = MaterialPrefix + MaterialDisplayLabel;
+		MakeNodeUidUniqueInContainer(MaterialNodeUid, NodeContainer);
+
+		// We'll always spawn a new material instance for each volume prim. Realistically a stage is only going to have a handful
+		// of volumes at most, and material instances should be pretty cheap. This should be a more predictable result for the user,
+		// and it prevents us from needing some bespoke code to reuse these material instance nodes depending on their volume assignment
+		UInterchangeMaterialInstanceNode* MaterialInstance = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
+		MaterialInstance->InitializeNode(MaterialNodeUid, MaterialDisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
+		MaterialInstance->SetCustomParent(ParentMaterialPath);
+
+		NodeContainer.AddNode(MaterialInstance);
+		return MaterialInstance;
+	}
+
+	TArray<FString> UInterchangeUSDTranslatorImpl::AddVolumeNodes(
+		const UE::FUsdPrim& InPrim,
+		UInterchangeBaseNodeContainer& InNodeContainer,
+		FString& OutMaterialInstanceUid,
+		bool& bOutNeedsFrameTrack
+	)
+	{
+		using namespace UE::Interchange::USD;
+
+		// Each Volume prim can reference multiple FieldAsset prims. Each FieldAsset itself can point to a particular grid within
+		// a .vdb file... USD is probably too flexible here, allowing us to reference grids from separate .vdb files in the same Volume prim,
+		// or letting us refer to the same grid more than once, etc.
+		//
+		// Our end goal is to make each .vdb file into a single SparseVolumeTexture, combining all the grids that need to be read from it.
+		// We'll do our best to satisfy all the requirements, but emit some warnings if we fail on an edge case. Then we want to spawn a single
+		// HeterogeneousVolumeActor for each Volume prim, generate an instance of the right material, and assign all these generated SVTs to it.
+		//
+		// In Interchange terms, this means that we'll emit a single InterchangeVolumeNode for each .vdb file, but will
+		// emit a new UInterchangeVolumeGridNode for each grid reference within that file. Note that USD's flexibility means we may have
+		// separate Volume prims all referencing the same shared FieldAsset prim, so we need to presume a InterchangeVolumeNode for this .vdb
+		// file has potentially already been created when parsing another Volume prim...
+		//
+		// Finally, since we may use the same .vdb file in multiple animations, and we want to end up with separate animated SVTs, we need
+		// separate factory nodes. If we want to keep the expected mapping of factory node / volume node Uids (just an added "Factory_" prefix)
+		// this means we need a separate volume node *per animation*, so we'll also use "AnimationIDs" to differentiate them
+
+		TStrongObjectPtr<UInterchangeBaseNodeContainer> TempContainer = nullptr;
+		TStrongObjectPtr<UInterchangeOpenVDBTranslator> Translator = nullptr;
+
+		// This is collected by path hash here because for animated SVTs we want to still have a single UsdUtils::FVolumePrimInfo for each
+		// group of animated volume frames, since they will become a separate SVT. If we just collected them by filepath we could run into
+		// trouble if we had a volume prim with 3 frames starting at "file.vdb", and a separate volume prim that just wants one frame, "frame.vdb"
+		TMap<FString, UsdUtils::FVolumePrimInfo> VolumeInfoByFilePathHash = UsdUtils::GetVolumeInfoByFilePathHash(InPrim);
+
+		TSet<FString> VolumeAssetNodeUids;
+		TMap<FString, FString> VolumeFieldNameToNodeUids;
+
+		bOutNeedsFrameTrack = false;
+
+		// Stash these as we may need this info later when retrieving animation pipelines
+		TArray<UsdUtils::FVolumePrimInfo>& CollectedInfoForPrim = PrimPathToVolumeInfo.FindOrAdd(InPrim.GetPrimPath().GetString());
+
+		for (const TPair<FString, UsdUtils::FVolumePrimInfo>& Pair : VolumeInfoByFilePathHash)
+		{
+			const FString& AnimationID = Pair.Key;
+			const UsdUtils::FVolumePrimInfo& VolumePrimInfo = Pair.Value;
+			CollectedInfoForPrim.Add(VolumePrimInfo);
+
+			TArray<FString> VDBFilePaths;
+			VDBFilePaths.Reserve(VolumePrimInfo.TimeSamplePathIndices.Num() + 1);
+
+			// In case we have both timeSamples and different default opinion, add the default opinion as the first frame so that's what it shows
+			// on the level. The LevelSequence Frame track will factor this in, and have the LevelSequence only go through the TimeSamplePaths frames
+			// though.
+			bool bInsertedDefaultOpinion = false;
+			if (VolumePrimInfo.TimeSamplePaths.Num() > 0 && VolumePrimInfo.TimeSamplePaths[0] != VolumePrimInfo.SourceVDBFilePath)
+			{
+				VDBFilePaths.Add(VolumePrimInfo.SourceVDBFilePath);
+				bInsertedDefaultOpinion = true;
+			}
+			// No time samples at all
+			else if (VolumePrimInfo.TimeSamplePaths.Num() == 0)
+			{
+				VDBFilePaths.Add(VolumePrimInfo.SourceVDBFilePath);
+			}
+
+			// Add the file paths going through TimeSamplePathIndices because it's possible that GetVolumeInfoByFilePathHash
+			// deduplicated volume frames already. It's fine to add duplicate entries to VDBFilePaths though, because we'll check
+			// for an existing volume node for that path every time anyway
+			for (int32 PathIndex : VolumePrimInfo.TimeSamplePathIndices)
+			{
+				VDBFilePaths.Add(VolumePrimInfo.TimeSamplePaths[PathIndex]);
+			}
+
+			if (VolumePrimInfo.TimeSamplePathTimeCodes.Num() > 0)
+			{
+				bOutNeedsFrameTrack = true;
+			}
+
+			// First volume is special as that is what will "become" the animated factory node if we have animation. We'll also only stash
+			// our custom attributes on this first volume node. The filepaths are sorted according to timeSamples, so this is always the first
+			// frame of animation, or the default opinion if we have that
+			UInterchangeVolumeNode* FirstVolumeNode = nullptr;
+
+			for (int32 Index = 0; Index < VDBFilePaths.Num(); ++Index)
+			{
+				const FString& FilePath = VDBFilePaths[Index];
+
+				TMap<FString, UInterchangeVolumeNode*>& AnimationIDToVolumeNode = VolumeFilepathToAnimationIDToNode.FindOrAdd(FilePath);
+				UInterchangeVolumeNode* VolumeNode = AnimationIDToVolumeNode.FindRef(AnimationID);
+
+				// Need to translate the volume for this animation ID.
+				// Note: It may seem wasteful to translate the same volume more than once in case it is used by multiple animations,
+				// but keep in mind that:
+				//  - Multiple animations for the same volume frame in the same import will realistically never happen in practice;
+				//  - The VDB translator will cache the read file bytes from the first translation;
+				//  - "Translating" the volume just involves returning some header information, which should be pretty fast;
+				//  - Doing this saves us from having to manually duplicate other volume and grid nodes, and manually patching up
+				//    their unique IDs and / or making some sort of mistake;
+				if (!VolumeNode)
+				{
+					UInterchangeSourceData* SourceData = UInterchangeManager::CreateSourceData(FilePath);
+
+					if (!Translator || !Translator->CanImportSourceData(SourceData))
+					{
+						// Check and create an OpenVDB translator directly for the file. Ideally we'd switch the cvar
+						// ourselves and just use UInterchangeManager::GetTranslatorForSourceData(), however we can only toggle
+						// cvars from the game thread, and translation can happen on any thread it seems
+						const bool bIncludeDot = false;
+						const FString Extension = FPaths::GetExtension(FilePath, bIncludeDot);
+						if (Extension.ToLower() == TEXT("vdb"))
+						{
+							Translator.Reset(NewObject<UInterchangeOpenVDBTranslator>(GetTransientPackage(), NAME_None));
+							Translator->SourceData = SourceData;
+						}
+					}
+					if (!Translator)
+					{
+						UE_LOG(LogUsd, Warning, TEXT("Failed to retrieve a translator for filepath '%s'"), *FilePath);
+						continue;
+					}
+
+					if (UInterchangeOpenVDBTranslatorSettings* Settings = Cast<UInterchangeOpenVDBTranslatorSettings>(Translator->GetSettings()))
+					{
+						// We never want to discover new .vdb files via the OpenVDB translator for animations.
+						// If we should have animations via USD they will be described on the USD file explicictly
+						Settings->bTranslateAdjacentNumberedFiles = false;
+
+						// If the volume prim describes an animation, let's add the same AnimationID to the volume nodes that the translator
+						// will output, so that the SVT pipeline groups them up into a single factory node
+						Settings->AnimationID = VolumePrimInfo.TimeSamplePathTimeCodes.Num() > 0 ? AnimationID : FString{};
+					}
+
+					if (!TempContainer)
+					{
+						TempContainer.Reset(NewObject<UInterchangeBaseNodeContainer>());
+					}
+					TempContainer->Reset();	   // Empty the container of nodes
+
+					Translator->SourceData = SourceData;
+					Translator->Translate(*TempContainer);
+
+					// Cache that we used this translator for this filepath. If we keep it, we don't have to open the file again to
+					// retrieve the payload. Note: This is likely the same translator we used for all .vdb files during this import
+					Translators.Add(FilePath, Translator);
+
+					// Move the nodes into our own node container. We do this because we must iterate to discover the volume node
+					// (as we have no guarantees about its NodeUid), and we don't want to do a full loop over our own NodeContainer
+					// that may have other Volume nodes and many more nodes overall.
+					//
+					// Also note the slight exploit: We can get non-const access to the translated nodes in this way, which we need
+					// in order to call InNodeContainer::Add
+					TempContainer->IterateNodes(
+						[&InNodeContainer, &VolumeNode](const FString& NodeUid, UInterchangeBaseNode* Node)
+						{
+							InNodeContainer.AddNode(Node);
+
+							if (UInterchangeVolumeNode* CastNode = Cast<UInterchangeVolumeNode>(Node))
+							{
+								if (VolumeNode == nullptr)
+								{
+									// Note that since we're not discovering new .vdbs, we expect exactly one UInterchangeVolumeNode to be generated
+									VolumeNode = CastNode;
+								}
+								else
+								{
+									UE_LOG(
+										LogUsd,
+										Warning,
+										TEXT("Found unexpected volume node '%s' (display label '%s')"),
+										*NodeUid,
+										*CastNode->GetDisplayLabel()
+									);
+								}
+							}
+						}
+					);
+
+					if (VolumeNode)
+					{
+						// Remove any animation index that the OpenVDB translator may have set on this volume node,
+						// as we want to control that explicitly from here
+						TArray<int32> ExistingAnimationIndices;
+						VolumeNode->GetCustomFrameIndicesInAnimation(ExistingAnimationIndices);
+						for (const int32 ExistingIndex : ExistingAnimationIndices)
+						{
+							VolumeNode->RemoveCustomFrameIndexInAnimation(ExistingIndex);
+						}
+
+						AnimationIDToVolumeNode.Add(AnimationID, VolumeNode);
+					}
+				}
+
+				if (!VolumeNode)
+				{
+					UE_LOG(LogUsd, Warning, TEXT("Failed to produce a volume node from file '%s'"), *FilePath);
+					continue;
+				}
+
+				VolumeNode->AddCustomFrameIndexInAnimation(Index);
+
+				if (!FirstVolumeNode)
+				{
+					FirstVolumeNode = VolumeNode;
+				}
+
+				VolumeAssetNodeUids.Add(VolumeNode->GetUniqueID());
+			}
+
+			if (FirstVolumeNode)
+			{
+				// Collect all of our custom-schema-based assignment info to be used as as custom attributes on the first volume node.
+				// The USD Pipeline will handle these, and move them into the factory nodes.
+				AddVolumeCustomAttributesToNode(VolumePrimInfo, FirstVolumeNode);
+
+				for (const FString& FieldName : VolumePrimInfo.VolumeFieldNames)
+				{
+					VolumeFieldNameToNodeUids.Add(FieldName, FirstVolumeNode->GetUniqueID());
+				}
+			}
+		}
+
+		// Setup a new material instance node for this volume, which will be used by the Heterogeneous Volume Actor we'll also
+		// spawn for this volume prim.
+		//
+		// Note that there's only one material slot per actor, but that we really do need some kind of material to be put in there,
+		// so that we can at least assign our SVTs somewhere.
+		UInterchangeMaterialInstanceNode* MaterialInstance = CreateVolumetricMaterialInstanceNode(
+			InPrim,
+			InNodeContainer,
+			CachedMeshConversionOptions
+		);
+
+		// Assign SVTs as material parameters on our new material instance
+		if (ensure(MaterialInstance))
+		{
+			OutMaterialInstanceUid = MaterialInstance->GetUniqueID();
+
+			TMultiMap<FString, FString> MaterialParameterToFieldName = UsdUtils::GetVolumeMaterialParameterToFieldNameMap(InPrim);
+
+			// Prim doesn't have the attributes specifying an explicit material parameter name to volume mapping (this is probably
+			// the more common case)
+			if (MaterialParameterToFieldName.Num() == 0)
+			{
+				// Consider that the field names may match material parameter names. We can't tell if that's the case or not from here,
+				// and this may cause us to assign a VolumeUid more than once (as multiple fields may target the same SVT), but the
+				// USDPipeline will clean this up
+				for (const TPair<FString, FString>& Pair : VolumeFieldNameToNodeUids)
+				{
+					const FString& FieldName = Pair.Key;
+					const FString& VolumeUid = Pair.Value;
+
+					MaterialInstance->AddTextureParameterValue(UE::Interchange::USD::VolumeFieldNameMaterialParameterPrefix + FieldName, VolumeUid);
+				}
+			}
+			// Prim has custom attributes specifying exactly which volume should be assigned to which material parameter
+			else
+			{
+				TMap<FString, FString> ParameterNameToVolume;
+				ParameterNameToVolume.Reserve(MaterialParameterToFieldName.Num());
+
+				for (const TPair<FString, FString>& Pair : MaterialParameterToFieldName)
+				{
+					const FString& ParameterName = Pair.Key;
+					const FString& FieldName = Pair.Value;
+
+					const FString* FoundVolumeUid = VolumeFieldNameToNodeUids.Find(FieldName);
+					if (!FoundVolumeUid)
+					{
+						continue;
+					}
+
+					// Show a warning in case we have conflicting assignments, because the legacy schema translator also did it
+					if (FString* FoundAssignedVolume = ParameterNameToVolume.Find(ParameterName))
+					{
+						if (*FoundAssignedVolume != *FoundVolumeUid)
+							UE_LOG(
+								LogUsd,
+								Warning,
+								TEXT(
+									"Trying to assign different Sparse Volume Textures to the same material parameter '%s' on the material instantiated for Volume '%s' and field name '%s'! Only a single texture can be assigned to a material parameter at a time."
+								),
+								*ParameterName,
+								**FoundVolumeUid,
+								*FieldName
+							);
+						continue;
+					}
+					ParameterNameToVolume.Add(ParameterName, *FoundVolumeUid);
+
+					MaterialInstance->AddTextureParameterValue(ParameterName, *FoundVolumeUid);
+				}
+			}
+		}
+
+		return VolumeAssetNodeUids.Array();
+	}
+
 	void AddTrackSetNode(UInterchangeUSDTranslatorImpl& Impl, UInterchangeBaseNodeContainer& NodeContainer)
 	{
 		// For now we only want a single track set (i.e. LevelSequence) per stage.
@@ -2081,6 +2570,39 @@ namespace UE::InterchangeUsdTranslator::Private
 		Impl.CurrentTrackSet->AddCustomAnimationTrackUid(AnimTrackNodeUid);
 	}
 
+	void AddPropertyAnimationNode(
+		const FString& SceneNodeUid,
+		const FString& UEPropertyName,
+		EInterchangePropertyTracks TrackType,
+		EInterchangeAnimationPayLoadType PayloadType,
+		UInterchangeUSDTranslatorImpl& Impl,
+		UInterchangeBaseNodeContainer& NodeContainer
+	)
+	{
+		// We don't use the USD attribute path here because we want one unique node per UE track name,
+		// so that if e.g. both "intensity" and "exposure" are animated we make a single track for
+		// the Intensity UE property
+		const FString UniquePath = SceneNodeUid + TEXT("\\") + UEPropertyName;
+		const FString AnimTrackNodeUid = AnimationTrackPrefix + UniquePath;
+
+		const UInterchangeAnimationTrackNode* ExistingNode = Cast<UInterchangeAnimationTrackNode>(NodeContainer.GetNode(AnimTrackNodeUid));
+		if (ExistingNode)
+		{
+			return;
+		}
+
+		UInterchangeAnimationTrackNode* AnimTrackNode = NewObject<UInterchangeAnimationTrackNode>(&NodeContainer);
+		AnimTrackNode->InitializeNode(AnimTrackNodeUid, UniquePath, EInterchangeNodeContainerType::TranslatedAsset);
+		AnimTrackNode->SetCustomActorDependencyUid(*SceneNodeUid);
+		AnimTrackNode->SetCustomPropertyTrack(TrackType);
+		AnimTrackNode->SetCustomAnimationPayloadKey(UniquePath, PayloadType);
+
+		NodeContainer.AddNode(AnimTrackNode);
+
+		AddTrackSetNode(Impl, NodeContainer);
+		Impl.CurrentTrackSet->AddCustomAnimationTrackUid(AnimTrackNodeUid);
+	}
+
 	void AddPropertyAnimationNodes(const UE::FUsdPrim& Prim, UInterchangeUSDTranslatorImpl& Impl, UInterchangeBaseNodeContainer& NodeContainer)
 	{
 		using namespace UE::InterchangeUsdTranslator::Private;
@@ -2104,41 +2626,65 @@ namespace UE::InterchangeUsdTranslator::Private
 			const FName AttrTypeName = Attr.GetTypeName();
 			const bool bIsBoolTrack = AttrTypeName == TEXT("bool") || AttrTypeName == TEXT("token");	// Visibility is a token track
 
-			TArray<FName> UEAttrNames = UsdUtils::GetPropertiesForAttribute(Prim, Attr.GetName().ToString());
-			for (const FName& UEAttrName : UEAttrNames)
+			TArray<FName> UEPropertyNames = UsdUtils::GetPropertiesForAttribute(Prim, Attr.GetName().ToString());
+			for (const FName& UEPropertyName : UEPropertyNames)
 			{
-				const EInterchangePropertyTracks* FoundTrackType = PropertyNameToTrackType.Find(UEAttrName);
+				const EInterchangePropertyTracks* FoundTrackType = PropertyNameToTrackType.Find(UEPropertyName);
 				if (!FoundTrackType)
 				{
 					continue;
 				}
 
-				// We don't use the USD attribute path here because we want one unique node per UE track name,
-				// so that if e.g. both "intensity" and "exposure" are animated we make a single track for
-				// the Intensity UE property
-				const FString UniquePath = PrimPath + TEXT("\\") + UEAttrName.ToString();
-				const FString AnimTrackNodeUid = AnimationTrackPrefix + UniquePath;
+				const EInterchangeAnimationPayLoadType PayloadType = bIsBoolTrack ? EInterchangeAnimationPayLoadType::STEPCURVE
+																				  : EInterchangeAnimationPayLoadType::CURVE;
 
-				const UInterchangeAnimationTrackNode* ExistingNode = Cast<UInterchangeAnimationTrackNode>(NodeContainer.GetNode(AnimTrackNodeUid));
-				if (ExistingNode)
-				{
-					continue;
-				}
-
-				UInterchangeAnimationTrackNode* AnimTrackNode = NewObject<UInterchangeAnimationTrackNode>(&NodeContainer);
-				AnimTrackNode->InitializeNode(AnimTrackNodeUid, UniquePath, EInterchangeNodeContainerType::TranslatedAsset);
-				AnimTrackNode->SetCustomActorDependencyUid(*PrimPath);
-				AnimTrackNode->SetCustomPropertyTrack(*FoundTrackType);
-				AnimTrackNode->SetCustomAnimationPayloadKey(
-					UniquePath,
-					bIsBoolTrack ? EInterchangeAnimationPayLoadType::STEPCURVE : EInterchangeAnimationPayLoadType::CURVE
-				);
-
-				NodeContainer.AddNode(AnimTrackNode);
-
-				AddTrackSetNode(Impl, NodeContainer);
-				Impl.CurrentTrackSet->AddCustomAnimationTrackUid(AnimTrackNodeUid);
+				AddPropertyAnimationNode(PrimPath, UEPropertyName.ToString(), *FoundTrackType, PayloadType, Impl, NodeContainer);
 			}
+		}
+	}
+
+	// Some of the volume prim info is meant for the HeterogeneousVolume (HV) actor and the volumetric material,
+	// so we need to add it to the scene node (it's possible separate HV actors with different values for these
+	// end up sharing identical volume nodes)
+	void AddVolumeSceneNodeAttributes(
+		const UE::FUsdPrim& Prim,
+		UInterchangeSceneNode* SceneNode,
+		TArray<FString> AssetNodeUids,
+		const FString& VolumeMaterialInstanceUid,
+		bool bNeedsAnimationTrack,
+		UInterchangeUSDTranslatorImpl& Impl,
+		UInterchangeBaseNodeContainer& NodeContainer
+	)
+	{
+		if (!SceneNode)
+		{
+			return;
+		}
+		const FString& SceneNodeUid = SceneNode->GetUniqueID();
+
+		// Target the scene node from all the volume nodes to make it easy to find everything we need on the USD Pipeline
+		for (const FString& AssetNodeUid : AssetNodeUids)
+		{
+			if (const UInterchangeVolumeNode* VolumeNode = Cast<const UInterchangeVolumeNode>(NodeContainer.GetNode(AssetNodeUid)))
+			{
+				VolumeNode->AddTargetNodeUid(SceneNodeUid);
+			}
+		}
+
+		// Set our volumetric material as a "material override" directly on the scene node, which the USD Pipeline will also use
+		if (!VolumeMaterialInstanceUid.IsEmpty())
+		{
+			SceneNode->SetSlotMaterialDependencyUid(UE::Interchange::Volume::VolumetricMaterial, VolumeMaterialInstanceUid);
+		}
+
+		if (bNeedsAnimationTrack)
+		{
+			// Ideally we'd write some step curves, but Interchange doesn't support float step curves
+			const EInterchangeAnimationPayLoadType PayloadType = EInterchangeAnimationPayLoadType::CURVE;
+			const EInterchangePropertyTracks TrackType = EInterchangePropertyTracks::HeterogeneousVolumeFrame;
+			const static FName UEPropertyName = GET_MEMBER_NAME_CHECKED(UHeterogeneousVolumeComponent, Frame);
+
+			AddPropertyAnimationNode(SceneNodeUid, UEPropertyName.ToString(), TrackType, PayloadType, Impl, NodeContainer);
 		}
 	}
 
@@ -2487,7 +3033,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			FWriteScopeLock ScopedInfoWriteLock{TranslatorImpl.CachedTraversalInfoLock};
 			TranslatorImpl.NodeUidToCachedTraversalInfo.Add(SkeletonPrimNodeUid, Info);
 		}
-#endif
+#endif	  // WITH_EDITOR
 	}
 
 	template<typename T>
@@ -2612,36 +3158,38 @@ namespace UE::InterchangeUsdTranslator::Private
 		// Do this before generating other nodes as they may need the updated info
 		Info.UpdateWithCurrentPrim(Prim);
 
-		// Generate asset node if applicable
-		const FString* Prefix = nullptr;
+		FString VolumeMaterialInstanceUid;
+		bool bNeedsVolumeTrack = false;
+
+		// Generate asset node(s) if applicable
+		TArray<FString> AssetNodeUids;
 		if (Prim.IsA(TEXT("Material")))
 		{
-			Prefix = &MaterialPrefix;
-			TranslatorImpl.AddMaterialNode(Prim, TranslatorSettings, NodeContainer);
+			AssetNodeUids = {TranslatorImpl.AddMaterialNode(Prim, TranslatorSettings, NodeContainer)};
 		}
 		else if (Prim.IsA(TEXT("Mesh")))
 		{
-			Prefix = &MeshPrefix;
-			TranslatorImpl.AddMeshNode(Prim, NodeContainer, Info);
+			AssetNodeUids = {TranslatorImpl.AddMeshNode(Prim, NodeContainer, Info)};
 		}
 		else if (Prim.IsA(TEXT("Camera")))
 		{
-			Prefix = &CameraPrefix;
-			AddCameraNode(Prim, NodeContainer);
+			AssetNodeUids = {AddCameraNode(Prim, NodeContainer)};
 		}
 		else if (Prim.HasAPI(TEXT("LightAPI")))
 		{
-			Prefix = &LightPrefix;
-			AddLightNode(Prim, NodeContainer);
+			AssetNodeUids = {AddLightNode(Prim, NodeContainer)};
 		}
 		else if (Prim.IsA(TEXT("Gprim")) && !Prim.IsA(TEXT("PointBased")) && !Prim.IsA(TEXT("Volume")))
 		{
-			//PointBased prims are currently not supported apart from Meshes (which is taken care of in a previous branch).
-			//Volumes are also not currently supported.
+			// PointBased prims are currently not supported apart from Meshes (which is taken care of in a previous branch).
+			// Volumes are also not currently supported.
 
-			Prefix = &PrimitiveShapePrefix;
 			constexpr bool bPrimitiveShape_True = true;
-			TranslatorImpl.AddMeshNode(Prim, NodeContainer, Info, bPrimitiveShape_True);
+			AssetNodeUids = {TranslatorImpl.AddMeshNode(Prim, NodeContainer, Info, bPrimitiveShape_True)};
+		}
+		else if (Prim.IsA(TEXT("Volume")))
+		{
+			AssetNodeUids = TranslatorImpl.AddVolumeNodes(Prim, NodeContainer, VolumeMaterialInstanceUid, bNeedsVolumeTrack);
 		}
 
 		// Only prims that require rendering (and have a renderable parent) get a scene node.
@@ -2707,7 +3255,7 @@ namespace UE::InterchangeUsdTranslator::Private
 				TranslatorImpl.AddLODMeshNodes(Prim, NodeContainer, *SceneNode, TranslatorSettings, Info);
 			}
 
-			if (Info.bInsideLOD && Prefix == &MeshPrefix)
+			if (Info.bInsideLOD && Prim.IsA(TEXT("Mesh")))
 			{
 				TranslatorImpl.CurrentLODSceneNodes.Add(SceneNode);
 			}
@@ -2718,11 +3266,23 @@ namespace UE::InterchangeUsdTranslator::Private
 				AddSkeletonNodes(Prim, TranslatorImpl, *SceneNode, NodeContainer, Info);
 			}
 
-			// Connect scene node and asset node
-			if (Prefix)
+			if (Prim.IsA(TEXT("Volume")))
 			{
-				const FString AssetNodeUid = *Prefix + SceneNodeUid;
-				SceneNode->SetCustomAssetInstanceUid(AssetNodeUid);
+				AddVolumeSceneNodeAttributes(
+					Prim,
+					SceneNode,
+					AssetNodeUids,
+					VolumeMaterialInstanceUid,
+					bNeedsVolumeTrack,
+					TranslatorImpl,
+					NodeContainer
+				);
+			}
+
+			// Connect scene node and primary asset node
+			if (AssetNodeUids.Num() != 0)
+			{
+				SceneNode->SetCustomAssetInstanceUid(AssetNodeUids[0]);
 			}
 
 			// Connect parent and child scene nodes
@@ -2930,7 +3490,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			// to resolve all the bindings. The cached assignments come from AddMeshNode step, where
 			// we switch the active variant on the current stage and so get nice material bindings that
 			// resolve normally.
-		
+
 			// Note that we can't even use the info cache here, because it wouldn't have cached info
 			// about the inactive LOD variants
 			if (UsdUtils::FUsdPrimMaterialAssignmentInfo* CachedInfo = Impl.CachedMaterialAssignments.Find(PrimPath))
@@ -3012,8 +3572,77 @@ namespace UE::InterchangeUsdTranslator::Private
 		return UsdUtils::ApplyBlendShape(OutMeshDescription, BlendShape.GetPrim(), Weight, InbetweenName);
 	}
 
+	// Volume animations need a special property reader because in USD it's an animation of the file path attribute within
+	// the asset prims, while in UE we want a float track flipping through the volume frame indices
+	UsdToUnreal::FPropertyTrackReader CreateVolumeTrackReader(
+		const FString& InPrimPath,
+		const UInterchangeUSDTranslatorImpl& InImpl,
+		TArray<double>& OutTimeSampleUnion
+	)
+	{
+		UsdToUnreal::FPropertyTrackReader Result;
+
+		const TArray<UsdUtils::FVolumePrimInfo>* CollectedInfoForPrim = InImpl.PrimPathToVolumeInfo.Find(InPrimPath);
+		if (!CollectedInfoForPrim)
+		{
+			return Result;
+		}
+
+		const UsdUtils::FVolumePrimInfo* AnimatedInfo = nullptr;
+
+		for (const UsdUtils::FVolumePrimInfo& Info : *CollectedInfoForPrim)
+		{
+			if (Info.TimeSamplePathTimeCodes.Num() > 0)
+			{
+				if (AnimatedInfo != nullptr)
+				{
+					UE_LOG(
+						LogUsd,
+						Log,
+						TEXT(
+							"Only one animated SparseVolumeTexture can be driven via LevelSequences for each prim, for now. Prim '%s' has multiple, so the animation may not be correct."
+						),
+						*InPrimPath
+					);
+				}
+
+				AnimatedInfo = &Info;
+			}
+		}
+
+		if (AnimatedInfo)
+		{
+			// Detect whether we inserted the default opinion volume as the first frame of the animation
+			bool bInsertedDefaultOpinion = AnimatedInfo->TimeSamplePaths.Num() > 0
+										   && AnimatedInfo->TimeSamplePaths[0] != AnimatedInfo->SourceVDBFilePath;
+
+			OutTimeSampleUnion = AnimatedInfo->TimeSamplePathTimeCodes;
+			Result.FloatReader = [AnimatedInfo, bInsertedDefaultOpinion](double TimeCode) -> float
+			{
+				int32 FrameIndex = 0;
+				for (; FrameIndex + 1 < AnimatedInfo->TimeSamplePathTimeCodes.Num(); ++FrameIndex)
+				{
+					if (AnimatedInfo->TimeSamplePathTimeCodes[FrameIndex + 1] > TimeCode)
+					{
+						break;
+					}
+				}
+				FrameIndex = FMath::Clamp(FrameIndex, 0, AnimatedInfo->TimeSamplePathTimeCodes.Num() - 1);
+
+				if (bInsertedDefaultOpinion)
+				{
+					FrameIndex += 1;
+				}
+
+				return static_cast<float>(FrameIndex);
+			};
+		}
+
+		return Result;
+	}
+
 	bool GetPropertyAnimationCurvePayloadData(
-		const UE::FUsdStage& UsdStage,
+		const UInterchangeUSDTranslatorImpl& Impl,
 		const FString& PayloadKey,
 		Interchange::FAnimationPayloadData& OutPayloadData
 	)
@@ -3026,7 +3655,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			return false;
 		}
 
-		UE::FUsdPrim Prim = UsdStage.GetPrimAtPath(UE::FSdfPath{*PrimPath});
+		UE::FUsdPrim Prim = Impl.UsdStage.GetPrimAtPath(UE::FSdfPath{*PrimPath});
 		FName UEPropertyName = *UEPropertyNameStr;
 		if (!Prim || UEPropertyName == NAME_None)
 		{
@@ -3034,30 +3663,40 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		TArray<double> TimeSampleUnion;
-		TArray<UE::FUsdAttribute> Attrs = UsdUtils::GetAttributesForProperty(Prim, UEPropertyName);
-		bool bSuccess = UE::FUsdAttribute::GetUnionedTimeSamples(Attrs, TimeSampleUnion);
-		if (!bSuccess)
+		UsdToUnreal::FPropertyTrackReader Reader;
+
+		if (Prim.IsA(TEXT("Volume")) && UEPropertyNameStr == GET_MEMBER_NAME_CHECKED(UHeterogeneousVolumeComponent, Frame))
 		{
-			return false;
+			Reader = CreateVolumeTrackReader(PrimPath, Impl, TimeSampleUnion);
+		}
+		else
+		{
+			TArray<UE::FUsdAttribute> Attrs = UsdUtils::GetAttributesForProperty(Prim, UEPropertyName);
+			bool bSuccess = UE::FUsdAttribute::GetUnionedTimeSamples(Attrs, TimeSampleUnion);
+			if (!bSuccess)
+			{
+				return false;
+			}
+
+			const bool bIgnorePrimLocalTransform = false;
+			Reader = UsdToUnreal::CreatePropertyTrackReader(Prim, UEPropertyName, bIgnorePrimLocalTransform);
 		}
 
-		const bool bIgnorePrimLocalTransform = false;
-		UsdToUnreal::FPropertyTrackReader Reader = UsdToUnreal::CreatePropertyTrackReader(Prim, UEPropertyName, bIgnorePrimLocalTransform);
 		if (Reader.BoolReader)
 		{
-			return ReadBools(UsdStage, TimeSampleUnion, Reader.BoolReader, OutPayloadData);
+			return ReadBools(Impl.UsdStage, TimeSampleUnion, Reader.BoolReader, OutPayloadData);
 		}
 		else if (Reader.ColorReader)
 		{
-			return ReadColors(UsdStage, TimeSampleUnion, Reader.ColorReader, OutPayloadData);
+			return ReadColors(Impl.UsdStage, TimeSampleUnion, Reader.ColorReader, OutPayloadData);
 		}
 		else if (Reader.FloatReader)
 		{
-			return ReadFloats(UsdStage, TimeSampleUnion, Reader.FloatReader, OutPayloadData);
+			return ReadFloats(Impl.UsdStage, TimeSampleUnion, Reader.FloatReader, OutPayloadData);
 		}
 		else if (Reader.TransformReader)
 		{
-			return ReadTransforms(UsdStage, TimeSampleUnion, Reader.TransformReader, OutPayloadData);
+			return ReadTransforms(Impl.UsdStage, TimeSampleUnion, Reader.TransformReader, OutPayloadData);
 		}
 
 		return false;
@@ -3349,6 +3988,10 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		return true;
 	}
+#else
+	class UInterchangeUSDTranslatorImpl
+	{
+	};
 #endif	  // USE_USD_SDK
 }	 // namespace UE::InterchangeUsdTranslator::Private
 
@@ -3400,6 +4043,9 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	using namespace UE::InterchangeUsdTranslator::Private;
 	using namespace UsdToUnreal;
 
+	// Reset impl as we don't want to share internal state with a previous translation, as the file
+	// (or our settings) may have changed, which should lead to different nodes / data
+	Impl = MakeUnique<UE::InterchangeUsdTranslator::Private::UInterchangeUSDTranslatorImpl>();
 	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
 	if (!ImplPtr)
 	{
@@ -3536,21 +4182,21 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 
 void UInterchangeUSDTranslator::ReleaseSource()
 {
+#if USE_USD_SDK
 	UE::InterchangeUsdTranslator::Private::UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
-	if (!ImplPtr)
+	if (ImplPtr)
 	{
-		return;
-	}
+		ImplPtr->TranslationContext.Reset();	// This holds a reference to the stage
+		ImplPtr->UsdStage = UE::FUsdStage{};
+		ImplPtr->InfoCache = nullptr;
+		ImplPtr->CurrentTrackSet = nullptr;
 
-	ImplPtr->TranslationContext.Reset();	// This holds a reference to the stage
-	ImplPtr->UsdStage = UE::FUsdStage{};
-	ImplPtr->InfoCache = nullptr;
-	ImplPtr->CurrentTrackSet = nullptr;
-
-	{
-		FWriteScopeLock Lock{ImplPtr->PrimPathToVariantToStageLock};
-		ImplPtr->PrimPathToVariantToStage.Reset();
+		{
+			FWriteScopeLock Lock{ImplPtr->PrimPathToVariantToStageLock};
+			ImplPtr->PrimPathToVariantToStage.Reset();
+		}
 	}
+#endif	  // USE_USD_SDK
 
 	if (TranslatorSettings)
 	{
@@ -3576,12 +4222,6 @@ UInterchangeTranslatorSettings* UInterchangeUSDTranslator::GetSettings() const
 {
 	using namespace UE::InterchangeUsdTranslator::Private;
 
-	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
-	if (!ImplPtr)
-	{
-		return nullptr;
-	}
-
 	if (!TranslatorSettings)
 	{
 		TranslatorSettings = DuplicateObject<UInterchangeUsdTranslatorSettings>(
@@ -3599,12 +4239,6 @@ UInterchangeTranslatorSettings* UInterchangeUSDTranslator::GetSettings() const
 void UInterchangeUSDTranslator::SetSettings(const UInterchangeTranslatorSettings* InterchangeTranslatorSettings)
 {
 	using namespace UE::InterchangeUsdTranslator::Private;
-
-	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
-	if (!ImplPtr)
-	{
-		return;
-	}
 
 	if (TranslatorSettings)
 	{
@@ -3763,6 +4397,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 	using namespace UE::InterchangeUsdTranslator::Private;
 
 	TOptional<UE::Interchange::FImportImage> TexturePayloadData;
+#if USE_USD_SDK
 
 	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
 	if (!ImplPtr)
@@ -3770,7 +4405,6 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 		return TexturePayloadData;
 	}
 
-#if USE_USD_SDK
 	FString FilePath;
 	TextureGroup TextureGroup;
 	bool bDecoded = DecodeTexturePayloadKey(PayloadKey, FilePath, TextureGroup);
@@ -3795,16 +4429,15 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 			TexturePayloadData->CompressionSettings = TextureGroup == TEXTUREGROUP_WorldNormalMap ? TC_Normalmap : TC_Default;
 		}
 	}
-#endif	  // USE_USD_SDK
 
 	// We did not find a suitable Payload in USD Translator, let's find one in one of the Translators (MaterialX for the moment)
 	// The best way would be to have a direct association between the payload and the right Translator, but we don't have a suitable way of knowing
 	// which Payload belongs to which Translator So let's just loop over them all
 	if (!TexturePayloadData.IsSet())
 	{
-		for (const TPair<FString, UInterchangeTranslatorBase*>& Pair : Impl->Translators)
+		for (const TPair<FString, TStrongObjectPtr<UInterchangeTranslatorBase>>& Pair : Impl->Translators)
 		{
-			if (IInterchangeTexturePayloadInterface* TexturePayloadInterface = Cast<IInterchangeTexturePayloadInterface>(Pair.Value))
+			if (IInterchangeTexturePayloadInterface* TexturePayloadInterface = Cast<IInterchangeTexturePayloadInterface>(Pair.Value.Get()))
 			{
 				TexturePayloadData = TexturePayloadInterface->GetTexturePayloadData(PayloadKey, AlternateTexturePath);
 				if (TexturePayloadData.IsSet())
@@ -3822,6 +4455,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 		TexturePayloadData = GetMaterialXTexturePayloadData(PayloadKey, AlternateTexturePath, this, *ImplPtr);
 	}
 
+#endif	  // USE_USD_SDK
 	return TexturePayloadData;
 }
 
@@ -3832,15 +4466,15 @@ TOptional<UE::Interchange::FImportBlockedImage> UInterchangeUSDTranslator::GetBl
 {
 	using namespace UE::InterchangeUsdTranslator::Private;
 
+	UE::Interchange::FImportBlockedImage BlockData;
+
+#if USE_USD_SDK
 	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
 	if (!ImplPtr)
 	{
 		return {};
 	}
 
-	UE::Interchange::FImportBlockedImage BlockData;
-
-#if USE_USD_SDK
 	FString FilePath;
 	TextureGroup TextureGroup;
 	bool bDecoded = DecodeTexturePayloadKey(PayloadKey, FilePath, TextureGroup);
@@ -3930,6 +4564,7 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeUSDTranslator::GetAni
 	// This is the results we return
 	TArray<UE::Interchange::FAnimationPayloadData> AnimationPayloads;
 
+#if USE_USD_SDK
 	// Maps to help sorting the queries by payload type
 	TArray<int32> BakeQueryIndexes;
 	TArray<TArray<UE::Interchange::FAnimationPayloadData>> BakeAnimationPayloads;
@@ -3951,8 +4586,6 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeUSDTranslator::GetAni
 			CurveQueryIndexes.Add(PayloadIndex);
 		}
 	}
-
-#if USE_USD_SDK
 
 	// Import the Baked curve payloads
 	if (BakeQueryIndexes.Num() > 0)
@@ -4019,7 +4652,7 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeUSDTranslator::GetAni
 				// We're fine handling these in isolation (currently GetAnimationPayloadData is called with
 				// a single query at a time for these): Emit a separate task for each right away
 				FAnimationPayloadData AnimationPayLoadData{PayloadQuery.SceneNodeUniqueID, PayloadQuery.PayloadKey};
-				if (GetPropertyAnimationCurvePayloadData(Impl->UsdStage, PayloadQuery.PayloadKey.UniqueId, AnimationPayLoadData))
+				if (GetPropertyAnimationCurvePayloadData(*Impl, PayloadQuery.PayloadKey.UniqueId, AnimationPayLoadData))
 				{
 					CurveAnimationPayloads[PayloadIndex].Emplace(AnimationPayLoadData);
 				}
@@ -4081,6 +4714,21 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeUSDTranslator::GetAni
 #endif	  // USE_USD_SDK
 
 	return AnimationPayloads;
+}
+
+TOptional<UE::Interchange::FVolumePayloadData> UInterchangeUSDTranslator::GetVolumePayloadData(const UE::Interchange::FVolumePayloadKey& PayloadKey
+) const
+{
+#if USE_USD_SDK
+	TStrongObjectPtr<UInterchangeTranslatorBase> ExistingTranslator = Impl->Translators.FindRef(PayloadKey.FileName);
+	const IInterchangeVolumePayloadInterface* VolumeInterface = Cast<IInterchangeVolumePayloadInterface>(ExistingTranslator.Get());
+	if (VolumeInterface)
+	{
+		return VolumeInterface->GetVolumePayloadData(PayloadKey);
+	}
+#endif	  // USE_USD_SDK
+
+	return {};
 }
 
 #undef LOCTEXT_NAMESPACE

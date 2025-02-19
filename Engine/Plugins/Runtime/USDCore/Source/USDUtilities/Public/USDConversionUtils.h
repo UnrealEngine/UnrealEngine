@@ -50,6 +50,7 @@ PXR_NAMESPACE_CLOSE_SCOPE
 #endif	  // #if USE_USD_SDK
 
 class UAssetImportData;
+class UMaterial;
 class USceneComponent;
 class UUsdAssetImportData;
 class UUsdAssetUserData;
@@ -337,6 +338,47 @@ namespace UsdUtils
 	 * Will return EUsdDrawMode::Default in case the prim should be drawn as usual instead, or in case of error.
 	 */
 	USDUTILITIES_API EUsdDrawMode GetAppliedDrawMode(const pxr::UsdPrim& Prim);
+
+	/** Copy-pasted from OpenVDBImportOptions.h because that is editor-only, and we want to avoid spreading more #if WITH_EDITORs around */
+	enum class ESparseVolumeAttributesFormat : uint8
+	{
+		Unorm8 = 0,
+		Float16 = 1,
+		Float32 = 2,
+	};
+
+	struct FVolumePrimInfo
+	{
+		FString SourceVDBFilePath;
+
+		TArray<double> TimeSamplePathTimeCodes;
+		TArray<int32> TimeSamplePathIndices;
+		TArray<FString> TimeSamplePaths;	// First item may equal SourceVDBFilePath. May have duplicate entries
+
+		// Fields on the Volume prim that were connected to this .vdb file
+		TArray<FString> VolumeFieldNames;
+		TArray<FString> SourceOpenVDBAssetPrimPaths;
+
+		// e.g. {'velocity': {'AttributesA.R': 'X', 'AttributesA.G': 'Y', 'AttributesA.B': 'Z'}}
+		TMap<FString, TMap<FString, FString>> GridNameToChannelComponentMapping;
+		TOptional<ESparseVolumeAttributesFormat> AttributesAFormat;
+		TOptional<ESparseVolumeAttributesFormat> AttributesBFormat;
+	};
+
+	/**
+	 * Collects an FVolumePrimInfo for each SparseVolumeTexture that should be generated for VolumePrim.
+	 * The map keys are FilePathHashes, because some of these SparseVolumeTextures may consume multiple .vdb files (e.g .animations)
+	 */
+	USDUTILITIES_API TMap<FString, FVolumePrimInfo> GetVolumeInfoByFilePathHash(const pxr::UsdPrim& VolumePrim);
+
+	/**
+	 * Extracts from the volume prim a desired mapping between Unreal material parameter and the volume field name
+	 * (note the corresponding VolumeFieldNames field within FVolumePrimInfo)
+	 */
+	USDUTILITIES_API TMultiMap<FString, FString> GetVolumeMaterialParameterToFieldNameMap(const pxr::UsdPrim& VolumePrim);
+
+	/** Gets the names of all SparseVolumeTexture material parameters within the provided material */
+	USDUTILITIES_API TArray<FString> GetSparseVolumeTextureParameterNames(const UMaterial* Material);
 
 	/**
 	 * Returns all prims of type SchemaType (or a descendant type) in the subtree of prims rooted at StartPrim.

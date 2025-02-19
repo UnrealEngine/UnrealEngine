@@ -294,6 +294,7 @@ public:
 	INTERCHANGECORE_API bool SetCustomReferenceObject(const FSoftObjectPath& AttributeValue);
 
 	static INTERCHANGECORE_API FString BuildFactoryNodeUid(const FString& TranslatedNodeUid);
+	static INTERCHANGECORE_API FString BuildTranslatedNodeUid(const FString& InFactoryNodeUid);
 
 	/**
 	 * Adds the delegates that will read and write the attribute value to a UObject.

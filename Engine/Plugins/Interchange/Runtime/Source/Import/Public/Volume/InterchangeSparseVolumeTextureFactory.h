@@ -3,6 +3,7 @@
 #pragma once
 
 #include "InterchangeFactoryBase.h"
+#include "Volume/InterchangeVolumePayloadData.h"
 
 #include "CoreMinimal.h"
 #include "EditorFramework/AssetImportData.h"
@@ -13,11 +14,18 @@
 #include "InterchangeSparseVolumeTextureFactory.generated.h"
 
 class UInterchangeSparseVolumeTextureFactoryNode;
+class USparseVolumeTexture;
 namespace UE::Interchange
 {
-	struct FVolumePayloadData;
 	struct FVolumePayloadKey;
 }
+
+struct FVolumePayload
+{
+	FString VolumeNodeUid;
+	TArray<int32> PayloadFrameIndices;
+	TOptional<UE::Interchange::FVolumePayloadData> PayloadData;
+};
 
 UCLASS(BlueprintType)
 class INTERCHANGEIMPORT_API UInterchangeSparseVolumeTextureFactory : public UInterchangeFactoryBase
@@ -46,8 +54,6 @@ private:
 	bool HasValidPayloads() const;
 
 private:
-	TOptional<FString> AlternateTexturePath;
-
 #if WITH_EDITORONLY_DATA
 	// The data for the source files will be collecetd here during the import during an async task,
 	// and later be added to AssetImportData
@@ -55,7 +61,7 @@ private:
 #endif
 
 	// Where we retain the processed payloads between the different factory interface function calls
-	TArray<TOptional<UE::Interchange::FVolumePayloadData>> ProcessedPayloads;
+	TArray<FVolumePayload> ProcessedPayloads;
 
 	// We turn this to true when we run into an existing asset that we shouldn't overwrite/modify (e.g. when reimporting
 	// some other asset type, like reimporting a material and finding an existing SVT that it wants to use)

@@ -20,19 +20,19 @@ public:
 public:
 	/** Gets the data type of the AttributesA texture of the SparseVolumeTexture we'll create */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomAttributesADataType(EInterchangeSparseVolumeTextureFormat& DataType) const;
+	bool GetCustomAttributesAFormat(EInterchangeSparseVolumeTextureFormat& Format) const;
 
 	/** Sets the data type of the AttributesA texture of the SparseVolumeTexture we'll create */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomAttributesADataType(EInterchangeSparseVolumeTextureFormat DataType);
+	bool SetCustomAttributesAFormat(EInterchangeSparseVolumeTextureFormat Format);
 
 	/** Gets the data type of the AttributesB texture of the SparseVolumeTexture we'll create */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomAttributesBDataType(EInterchangeSparseVolumeTextureFormat& DataType) const;
+	bool GetCustomAttributesBFormat(EInterchangeSparseVolumeTextureFormat& Format) const;
 
 	/** Sets the data type of the AttributesB texture of the SparseVolumeTexture we'll create */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomAttributesBDataType(EInterchangeSparseVolumeTextureFormat DataType);
+	bool SetCustomAttributesBFormat(EInterchangeSparseVolumeTextureFormat Format);
 
 	/** Gets the grid name and component index that will be assigned to the AttributesA texture, channel X (e.g. "density_0" or "temperature_2") */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
@@ -98,6 +98,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
 	bool SetCustomAttributesBChannelW(FString GridNameAndComponentIndex);
 
+	/** Gets the animation ID of the volume nodes that were grouped together to create this animated SparseVolumeTextureFactoryNode, if any */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	bool GetCustomAnimationID(FString& OutAnimationID) const;
+
+	/** Sets the animation ID of the volume nodes that were grouped together to create this animated SparseVolumeTextureFactoryNode, if any */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	bool SetCustomAnimationID(const FString& InAnimationID);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AttributesADataType)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AttributesBDataType)
@@ -111,4 +119,6 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AttributesBChannelY)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AttributesBChannelZ)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AttributesBChannelW)
+
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(AnimationID)
 };

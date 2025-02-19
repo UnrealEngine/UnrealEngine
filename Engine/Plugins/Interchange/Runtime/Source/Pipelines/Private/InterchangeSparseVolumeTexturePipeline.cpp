@@ -5,6 +5,7 @@
 #include "InterchangePipelineLog.h"
 #include "InterchangeSparseVolumeTextureFactoryNode.h"
 #include "InterchangeVolumeNode.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "Volume/InterchangeVolumeDefinitions.h"
 
 #include "Engine/Texture.h"
@@ -92,7 +93,7 @@ namespace UE::Interchange::Private
 		TArray<const UInterchangeVolumeGridNode*> GridNodes;
 		{
 			TArray<FString> GridNodeUids;
-			VolumeNode->GetGridDependencies(GridNodeUids);
+			VolumeNode->GetCustomGridDependecies(GridNodeUids);
 
 			for (int32 GridIndex = 0; GridIndex < GridNodeUids.Num(); ++GridIndex)
 			{
@@ -143,18 +144,18 @@ namespace UE::Interchange::Private
 		const bool bOptimizedDensityAssignment = DensityGridIndex != INDEX_NONE && (NumNonDensity <= 4 && NumNonDensity != 3);
 		if (bOptimizedDensityAssignment)
 		{
-			VolumeFactoryNode->SetCustomAttributesADataType(EInterchangeSparseVolumeTextureFormat::Unorm8);
+			VolumeFactoryNode->SetCustomAttributesAFormat(EInterchangeSparseVolumeTextureFormat::Unorm8);
 			VolumeFactoryNode->SetCustomAttributesAChannelX(DensityGridName + GridNameAndComponentIndexSeparator + TEXT("0"));
 
-			VolumeFactoryNode->SetCustomAttributesBDataType(EInterchangeSparseVolumeTextureFormat::Float16);
+			VolumeFactoryNode->SetCustomAttributesBFormat(EInterchangeSparseVolumeTextureFormat::Float16);
 
 			SetterIndex = 4;	// Start at SetCustomAttributesBChannelX() instead, as our AttributesA texture will hold just the density
 		}
 		else
 		{
-			VolumeFactoryNode->SetCustomAttributesADataType(EInterchangeSparseVolumeTextureFormat::Float16);
+			VolumeFactoryNode->SetCustomAttributesAFormat(EInterchangeSparseVolumeTextureFormat::Float16);
 
-			VolumeFactoryNode->SetCustomAttributesBDataType(EInterchangeSparseVolumeTextureFormat::Float16);
+			VolumeFactoryNode->SetCustomAttributesBFormat(EInterchangeSparseVolumeTextureFormat::Float16);
 		}
 
 		// Actually distribute the remaining grid/components across the channels in order
@@ -357,112 +358,135 @@ void UInterchangeSparseVolumeTexturePipeline::ExecutePipeline(
 
 	TArray<UInterchangeSparseVolumeTextureFactoryNode*> CreatedFactoryNodes;
 
-	// We need to group up all the volume nodes that seem to refer to the same sequence, according to their filename.
-	// These could have been manually added by the user somehow, or discovered via the OpenVDB translator.
-	if (bImportAnimatedSparseVolumeTextures)
+	struct FNodeAndAnimationIndex
 	{
-		struct FNodeAndTrailingIndex
-		{
-			const UInterchangeVolumeNode* Node;
-			int32 Index;
-		};
+		const UInterchangeVolumeNode* Node;
+		int32 Index;
+	};
 
-		TMap<FString, TArray<FNodeAndTrailingIndex>> NodesWithSamePrefix;
-		NodesWithSamePrefix.Reserve(VolumeNodes.Num());
+	// Group up volume nodes by animation ID
+	//
+	// Note: A volume may show up in multiple animation IDs, but that's supported.
+	TSet<UInterchangeVolumeNode*> VolumeNodesWithNoAnimationID;
+	TMap<FString, TArray<FNodeAndAnimationIndex>> AnimationIDToVolumeNodes;
+	for (UInterchangeVolumeNode* VolumeNode : VolumeNodes)
+	{
+		FString AnimationID;
 
-		// Group up volume nodes by the same filename prefix
-		for (UInterchangeVolumeNode* VolumeNode : VolumeNodes)
+		// Animated volume
+		if (bImportAnimatedSparseVolumeTextures && VolumeNode->GetCustomAnimationID(AnimationID) && !AnimationID.IsEmpty())
 		{
-			FString FileName;
-			bool bSuccess = VolumeNode->GetCustomFileName(FileName);
-			if (!bSuccess || FileName.IsEmpty())
+			TArray<int32> AnimationIndices;
+			VolumeNode->GetCustomFrameIndicesInAnimation(AnimationIndices);
+
+			for (const int32 Index : AnimationIndices)
 			{
-				continue;
+				AnimationIDToVolumeNodes.FindOrAdd(AnimationID).Emplace(VolumeNode, Index);
 			}
-			FileName = FPaths::GetBaseFilename(FileName);
-
-			// Note: Suffix may be INDEX_NONE, but that should be alright (they'll just be grouped together
-			// at the front, if any)
-			FString Prefix;
-			int32 Suffix;
-			SplitNumberedSuffix(FileName, Prefix, Suffix);
-
-			FNodeAndTrailingIndex& NodeAndIndex = NodesWithSamePrefix.FindOrAdd(Prefix).Emplace_GetRef();
-			NodeAndIndex.Node = VolumeNode;
-			NodeAndIndex.Index = Suffix;
 		}
-
-		for (TPair<FString, TArray<FNodeAndTrailingIndex>>& Pair : NodesWithSamePrefix)
+		// Static volume
+		else
 		{
-			TArray<FNodeAndTrailingIndex>& NodeAndIndices = Pair.Value;
-			if (NodeAndIndices.Num() == 0)
-			{
-				continue;
-			}
-
-			// Sort them according to their suffix integers (note: We need all this because just sorting the filename
-			// strings is not enough in case the files have numbered suffixes without zero padding.
-			// i.e. lexicographic sort would produce an order like ["tornado_1", "tornado_12", "tornado_2", "tornado_24", etc.])
-			NodeAndIndices.Sort(
-				[](const FNodeAndTrailingIndex& LHS, const FNodeAndTrailingIndex& RHS)
-				{
-					return LHS.Index < RHS.Index;
-				}
-			);
-
-			const FString& Prefix = Pair.Key;
-			const UInterchangeVolumeNode* FirstVolume = NodeAndIndices[0].Node;
-
-			FString DisplayLabel;
-			if (NodeAndIndices.Num() == 1)
-			{
-				DisplayLabel = FirstVolume->GetDisplayLabel();
-			}
-			else
-			{
-				// Splitting the numbered suffix likely left us with something like "tornado_" as the prefix.
-				// If we're going to use that as the asset name, let's strip any separators that were left at the end like that
-				DisplayLabel = RemoveTrailingSeparators(Prefix);
-			}
-
-			const FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(FirstVolume->GetUniqueID());
-
-			UInterchangeSparseVolumeTextureFactoryNode* FactoryNode = CreateTextureFactoryNode(DisplayLabel, FactoryNodeUid, BaseNodeContainer);
-			if (!FactoryNode)
-			{
-				continue;
-			}
-			CreatedFactoryNodes.Add(FactoryNode);
-
-			for (const FNodeAndTrailingIndex& NodeAndIndex : NodeAndIndices)
-			{
-				FactoryNode->AddTargetNodeUid(NodeAndIndex.Node->GetUniqueID());
-				NodeAndIndex.Node->AddTargetNodeUid(FactoryNode->GetUniqueID());
-			}
-
-			SetupDefaultOpenVDBGridAssignment(FactoryNode, BaseNodeContainer);
+			VolumeNodesWithNoAnimationID.Add(VolumeNode);
 		}
 	}
-	// No grouping: Each volume node becomes it's own factory node
-	else
-	{
-		for (UInterchangeVolumeNode* VolumeNode : VolumeNodes)
-		{
-			const FString DisplayLabel = VolumeNode->GetDisplayLabel();
-			const FString NodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(VolumeNode->GetUniqueID());
 
-			UInterchangeSparseVolumeTextureFactoryNode* FactoryNode = CreateTextureFactoryNode(DisplayLabel, NodeUid, BaseNodeContainer);
-			if (!FactoryNode)
+	// Create static factory nodes for ungrouped volume nodes (no animation id)
+	for (const UInterchangeVolumeNode* VolumeNode : VolumeNodesWithNoAnimationID)
+	{
+		const FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(VolumeNode->GetUniqueID());
+
+		UInterchangeSparseVolumeTextureFactoryNode* FactoryNode = CreateTextureFactoryNode(
+			VolumeNode->GetDisplayLabel(),
+			FactoryNodeUid,
+			BaseNodeContainer
+		);
+		if (!FactoryNode)
+		{
+			continue;
+		}
+
+		CreatedFactoryNodes.Add(FactoryNode);
+
+		const bool bAddSourceNodeName = false;
+		UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(VolumeNode, FactoryNode, bAddSourceNodeName);
+
+		FactoryNode->AddTargetNodeUid(VolumeNode->GetUniqueID());
+		VolumeNode->AddTargetNodeUid(FactoryNode->GetUniqueID());
+
+		SetupDefaultOpenVDBGridAssignment(FactoryNode, BaseNodeContainer);
+	}
+
+	// Create animated factory nodes for each animation ID
+	for (TPair<FString, TArray<FNodeAndAnimationIndex>>& Pair : AnimationIDToVolumeNodes)
+	{
+		const FString& AnimationID = Pair.Key;
+		TArray<FNodeAndAnimationIndex>& NodeAndIndices = Pair.Value;
+		if (NodeAndIndices.Num() == 0)
+		{
+			continue;
+		}
+
+		// Sort them according to their animation indices
+		NodeAndIndices.Sort(
+			[](const FNodeAndAnimationIndex& LHS, const FNodeAndAnimationIndex& RHS)
+			{
+				if (LHS.Index == RHS.Index)
+				{
+					// Fallback for a consistent order in case the animation IDs collide
+					return LHS.Node->GetUniqueID() < RHS.Node->GetUniqueID();
+				}
+
+				return LHS.Index < RHS.Index;
+			}
+		);
+
+		const UInterchangeVolumeNode* FirstVolume = NodeAndIndices[0].Node;
+
+		FString FileName;
+		bool bSuccess = FirstVolume->GetCustomFileName(FileName);
+		if (!bSuccess || FileName.IsEmpty())
+		{
+			continue;
+		}
+		FileName = FPaths::GetBaseFilename(FileName);				// e.g. "tornado_223"
+
+		FString Prefix;												// e.g. "tornado_"
+		int32 NumberSuffix;											// e.g. 223
+		SplitNumberedSuffix(FileName, Prefix, NumberSuffix);
+		FString DisplayLabel = RemoveTrailingSeparators(Prefix);	// e.g. "tornado"
+
+		const FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(FirstVolume->GetUniqueID());
+
+		UInterchangeSparseVolumeTextureFactoryNode* FactoryNode = CreateTextureFactoryNode(DisplayLabel, FactoryNodeUid, BaseNodeContainer);
+		if (!FactoryNode)
+		{
+			continue;
+		}
+		CreatedFactoryNodes.Add(FactoryNode);
+
+		const bool bAddSourceNodeName = false;
+		UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(FirstVolume, FactoryNode, bAddSourceNodeName);
+
+		// Just record this for information's sake, as we won't really use this for anything after this point
+		FactoryNode->SetCustomAnimationID(AnimationID);
+
+		TSet<const UInterchangeVolumeNode*> AddedNodes;
+		for (const FNodeAndAnimationIndex& NodeAndIndex : NodeAndIndices)
+		{
+			// We may have multiple FNodeAndAnimationIndex for the same node, if the same volume frame shows up
+			// multiple times in an animation. We don't want to add it as a target multiple times though
+			if (AddedNodes.Contains(NodeAndIndex.Node))
 			{
 				continue;
 			}
-			CreatedFactoryNodes.Add(FactoryNode);
+			AddedNodes.Add(NodeAndIndex.Node);
 
-			FactoryNode->AddTargetNodeUid(VolumeNode->GetUniqueID());
-			VolumeNode->AddTargetNodeUid(FactoryNode->GetUniqueID());
-
-			SetupDefaultOpenVDBGridAssignment(FactoryNode, BaseNodeContainer);
+			FactoryNode->AddTargetNodeUid(NodeAndIndex.Node->GetUniqueID());
+			NodeAndIndex.Node->AddTargetNodeUid(FactoryNode->GetUniqueID());
 		}
+
+		SetupDefaultOpenVDBGridAssignment(FactoryNode, BaseNodeContainer);
 	}
 
 	// Set an override asset name if we have exactly one factory node

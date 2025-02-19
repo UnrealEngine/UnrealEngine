@@ -2,17 +2,22 @@
 
 #include "InterchangeUSDPipeline.h"
 
+#include "InterchangeHeterogeneousVolumeActorFactoryNode.h"
 #include "InterchangeManager.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialFactoryNode.h"
-#include "InterchangeMeshNode.h"
 #include "InterchangeMeshFactoryNode.h"
+#include "InterchangeMeshNode.h"
+#include "InterchangePipelineLog.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
+#include "InterchangeSparseVolumeTextureFactoryNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
-#include "InterchangePipelineLog.h"
+#include "InterchangeVolumeNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
+#include "Usd/InterchangeUsdDefinitions.h"
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Engine/StaticMesh.h"
@@ -28,18 +33,20 @@
 #include "StaticMeshOperations.h"
 
 #include "UnrealUSDWrapper.h"
+#include "USDConversionUtils.h"
 #include "USDMaterialUtils.h"
-#include "Usd/InterchangeUsdDefinitions.h"
+#include "USDProjectSettings.h"
 #include "UsdWrappers/SdfPath.h"
 
 #if WITH_EDITORONLY_DATA
 #include "AssetUtils/Texture2DBuilder.h"
-#endif // WITH_EDITORONLY_DATA
+#endif	  // WITH_EDITORONLY_DATA
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeUSDPipeline)
 
 namespace UE::InterchangeUsdPipeline::Private
 {
+#if USE_USD_SDK
 	const FString& GetPseudoRootTranslatedNodeUid()
 	{
 		const static FString Result = UE::FSdfPath::AbsoluteRootPath().GetString();
@@ -281,6 +288,9 @@ namespace UE::InterchangeUsdPipeline::Private
 		UInterchangeMaterialInstanceFactoryNode* NewFactoryNode = NewObject<UInterchangeMaterialInstanceFactoryNode>(&NodeContainer);
 		NewFactoryNode->InitializeNode(MaterialFactoryNodeUid, MaterialFactoryNodeName, EInterchangeNodeContainerType::FactoryData);
 
+		const bool bAddSourceNodeName = false;
+		UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(&ShaderGraphNode, NewFactoryNode, bAddSourceNodeName);
+
 		SetCustomParentMaterial(ShaderGraphNode, *NewFactoryNode);
 
 		// Pick material instance class
@@ -428,6 +438,286 @@ namespace UE::InterchangeUsdPipeline::Private
 		}
 	}
 
+	// Move custom attribute info from first volume nodes into corresponding factory nodes.
+	// This info originally came from the USD codeless SparseVolumeTextureAPI schema.
+	void MoveCustomAttributesToVolumeFactoryNode(const UInterchangeVolumeNode* VolumeNode, UInterchangeSparseVolumeTextureFactoryNode* FactoryNode)
+	{
+		using namespace UE::Interchange;
+		using namespace UE::Interchange::USD;
+
+		using StringSetterFunc = decltype(&UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesAChannelX);
+		using EnumSetterFunc = decltype(&UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesAFormat);
+
+		const static TMap<FAttributeKey, StringSetterFunc> StringSetters{
+			{FAttributeKey{SparseVolumeTexture::AttributesAChannelR}, &UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesAChannelX},
+			{FAttributeKey{SparseVolumeTexture::AttributesAChannelG}, &UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesAChannelY},
+			{FAttributeKey{SparseVolumeTexture::AttributesAChannelB}, &UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesAChannelZ},
+			{FAttributeKey{SparseVolumeTexture::AttributesAChannelA}, &UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesAChannelW},
+			{FAttributeKey{SparseVolumeTexture::AttributesBChannelR}, &UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesBChannelX},
+			{FAttributeKey{SparseVolumeTexture::AttributesBChannelG}, &UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesBChannelY},
+			{FAttributeKey{SparseVolumeTexture::AttributesBChannelB}, &UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesBChannelZ},
+			{FAttributeKey{SparseVolumeTexture::AttributesBChannelA}, &UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesBChannelW},
+		};
+
+		const static TMap<FAttributeKey, EnumSetterFunc> EnumSetters{
+			{FAttributeKey{SparseVolumeTexture::AttributesAFormat}, &UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesAFormat},
+			{FAttributeKey{SparseVolumeTexture::AttributesBFormat}, &UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesBFormat},
+		};
+
+		TArray<FAttributeKey> AttributeKeys;
+		VolumeNode->GetAttributeKeys(AttributeKeys);
+
+		for (const FAttributeKey& AttributeKey : AttributeKeys)
+		{
+			if (StringSetterFunc FoundStringSetter = StringSetters.FindRef(AttributeKey))
+			{
+				FString Value;
+				if (VolumeNode->GetStringAttribute(AttributeKey.ToString(), Value))
+				{
+					(FactoryNode->*FoundStringSetter)(Value);
+				}
+			}
+			else if (EnumSetterFunc FoundEnumSetter = EnumSetters.FindRef(AttributeKey))
+			{
+				int32 Value = 0;
+				if (VolumeNode->GetInt32Attribute(AttributeKey.ToString(), Value))
+				{
+					(FactoryNode->*FoundEnumSetter)(static_cast<EInterchangeSparseVolumeTextureFormat>(Value));
+				}
+			}
+		}
+	}
+
+	void ProcessHeterogeneousVolumeSceneNode(const UInterchangeSceneNode* SceneNode, UInterchangeBaseNodeContainer& NodeContainer)
+	{
+		// Find the corresponding actor factory node
+		UInterchangeHeterogeneousVolumeActorFactoryNode* ActorFactoryNode = nullptr;
+		{
+			TArray<FString> TargetNodeUids;
+			SceneNode->GetTargetNodeUids(TargetNodeUids);
+
+			for (const FString& TargetNodeUid : TargetNodeUids)
+			{
+				UInterchangeFactoryBaseNode* FactoryBaseNode = NodeContainer.GetFactoryNode(TargetNodeUid);
+				ActorFactoryNode = Cast<UInterchangeHeterogeneousVolumeActorFactoryNode>(FactoryBaseNode);
+				if (ActorFactoryNode)
+				{
+					break;
+				}
+			}
+		}
+
+		// Find the material it is using
+		UInterchangeMaterialInstanceFactoryNode* MaterialFactoryNode = nullptr;
+		{
+			TMap<FString, FString> OutMaterialDependencies;
+			SceneNode->GetSlotMaterialDependencies(OutMaterialDependencies);
+
+			if (FString* MaterialInstanceUid = OutMaterialDependencies.Find(UE::Interchange::Volume::VolumetricMaterial))
+			{
+				const FString MaterialFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(*MaterialInstanceUid);
+				MaterialFactoryNode = Cast<UInterchangeMaterialInstanceFactoryNode>(NodeContainer.GetFactoryNode(MaterialFactoryNodeUid));
+			}
+		}
+		if (!MaterialFactoryNode)
+		{
+			return;
+		}
+
+		// Make sure we spawn our actor after the material has finished generating, as we need to assign the
+		// material to the actor
+		if (ActorFactoryNode && MaterialFactoryNode)
+		{
+			ActorFactoryNode->AddFactoryDependencyUid(MaterialFactoryNode->GetUniqueID());
+		}
+
+		// Fixup the SVT assignment on the material, if needed
+		//
+		// Reference: CollectMaterialParameterTextureAssignment from USDVolVolumeTranslator.cpp
+		// We don't refactor/reuse the function as the logic/data is slightly different
+		//
+		// The USDTranslator has already translated into string attributes the best SVT to material parameter assignment
+		// we could come up with so far, which includes the fallback of interpreting the field names as material parameter names.
+		// In here, we check if it used that fallback, and if so we check if it will work or not, and if not we use another fallback.
+		// The intent here is to make sure that we get *something* assigned to the SVT material, like the legacy schema translator does
+		{
+			TMap<FString, FString> CleanAttributeNamesToVolumes;
+			bool bIsFallbackCase = false;
+
+			TArray<UE::Interchange::FAttributeKey> AllAttributeKeys;
+			MaterialFactoryNode->GetAttributeKeys(AllAttributeKeys);
+			for (const UE::Interchange::FAttributeKey& AttributeKey : AllAttributeKeys)
+			{
+				const UE::Interchange::EAttributeTypes AttributeType = MaterialFactoryNode->GetAttributeType(AttributeKey);
+				if (AttributeType != UE::Interchange::EAttributeTypes::String)
+				{
+					continue;
+				}
+
+				const FString AttributeKeyString = AttributeKey.ToString();
+				if (!AttributeKeyString.Contains(UE::Interchange::USD::VolumeFieldNameMaterialParameterPrefix))
+				{
+					continue;
+				}
+
+				bIsFallbackCase = true;
+
+				FString AttributeValue;
+				if (!MaterialFactoryNode->GetStringAttribute(AttributeKeyString, AttributeValue))
+				{
+					continue;
+				}
+
+				// e.g. go from "Inputs:USD_FieldName_density:Value" to "USD_FieldName_density"
+				FString CleanAttributeName = UInterchangeShaderPortsAPI::MakeInputName(AttributeKeyString);
+
+				// e.g. go "USD_FieldName_density" to "density"
+				CleanAttributeName.RemoveFromStart(UE::Interchange::USD::VolumeFieldNameMaterialParameterPrefix);
+
+				CleanAttributeNamesToVolumes.Add(CleanAttributeName, AttributeValue);
+
+				// We definitely don't want the fallback attrs to continue past this pipeline, as they have no meaning for Interchange itself
+				ensure(MaterialFactoryNode->RemoveAttribute(AttributeKeyString));
+			}
+			if (!bIsFallbackCase)
+			{
+				// If the translator didn't emit any of these VolumeFieldNameMaterialParameterPrefix attributes then we're not
+				// in a fallback material assignment case and can just stop now
+				return;
+			}
+
+			// Get the actual SVT parameter names from the material we're using on this actor
+			TArray<FString> SparseVolumeTextureParameterNames;
+			{
+				FString ParentMaterialContentPath;
+				if (!MaterialFactoryNode->GetCustomParent(ParentMaterialContentPath))
+				{
+					return;
+				}
+
+				FSoftObjectPath ReferencedObject{ParentMaterialContentPath};
+
+				// This is why this entire pipeline needs to be on the game thread
+				UMaterial* ParentMaterial = nullptr;
+				if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(ReferencedObject.TryLoad()))
+				{
+					ParentMaterial = MaterialInterface->GetMaterial();
+				}
+				if (!ParentMaterial)
+				{
+					return;
+				}
+
+				SparseVolumeTextureParameterNames = UsdUtils::GetSparseVolumeTextureParameterNames(ParentMaterial);
+			}
+
+			// Compensate for how parameter names are usually upper case in UE and field names are lower case in USD
+			TMap<FString, FString> LowercaseParamNamesToOriginal;
+			LowercaseParamNamesToOriginal.Reserve(SparseVolumeTextureParameterNames.Num());
+			for (const FString& ParamName : SparseVolumeTextureParameterNames)
+			{
+				LowercaseParamNamesToOriginal.Add(ParamName.ToLower(), ParamName);
+			}
+
+			// Check if our volume prim field names actually match material parameters (if we disregard casing)
+			bool bFoundFieldNameMatch = false;
+			for (const TPair<FString, FString>& AttrPair : CleanAttributeNamesToVolumes)
+			{
+				const FString& CleanAttributeName = AttrPair.Key;
+				const FString& VolumeUid = AttrPair.Value;
+
+				if (FString* FoundParamName = LowercaseParamNamesToOriginal.Find(CleanAttributeName.ToLower()))
+				{
+					bFoundFieldNameMatch = true;
+
+					const FString ParameterKey = UInterchangeShaderPortsAPI::MakeInputValueKey(*FoundParamName);
+					MaterialFactoryNode->AddStringAttribute(ParameterKey, VolumeUid);
+				}
+			}
+			if (bFoundFieldNameMatch)
+			{
+				// If we found any kind of match with the field names let's just take that
+				return;
+			}
+
+			// As a final fallback case just assign SVTs to the material parameters in alphabetical order like the legacy
+			// schema translator does
+
+			TArray<FString> VolumeUids;
+			{
+				TSet<FString> UniqueVolumeIds;
+				UniqueVolumeIds.Reserve(CleanAttributeNamesToVolumes.Num());
+				for (const TPair<FString, FString>& ParamPair : CleanAttributeNamesToVolumes)
+				{
+					UniqueVolumeIds.Add(ParamPair.Value);
+				}
+				VolumeUids = UniqueVolumeIds.Array();
+			}
+
+			SparseVolumeTextureParameterNames.Sort();
+			VolumeUids.Sort();
+
+			for (int32 Index = 0; Index < VolumeUids.Num() && Index < SparseVolumeTextureParameterNames.Num(); ++Index)
+			{
+				const FString& VolumeUid = VolumeUids[Index];
+				const FString& ParameterName = SparseVolumeTextureParameterNames[Index];
+				const FString ParameterKey = UInterchangeShaderPortsAPI::MakeInputValueKey(ParameterName);
+
+				MaterialFactoryNode->AddStringAttribute(ParameterKey, VolumeUid);
+			}
+		}
+	}
+
+	void ProcessVolumeNodes(UInterchangeBaseNodeContainer& NodeContainer)
+	{
+		using namespace UE::Interchange;
+		using namespace UE::Interchange::USD;
+
+		TMap<const UInterchangeSceneNode*, const UInterchangeVolumeNode*> SceneNodeToFirstVolume;
+		TMap<const UInterchangeVolumeNode*, UInterchangeSparseVolumeTextureFactoryNode*> FirstVolumeToFactoryNode;
+
+		// Collect all the node pairings we need
+		NodeContainer.IterateNodesOfType<UInterchangeSparseVolumeTextureFactoryNode>(
+			[&SceneNodeToFirstVolume,
+			 &NodeContainer,
+			 &FirstVolumeToFactoryNode](const FString& FactoryNodeUid, UInterchangeSparseVolumeTextureFactoryNode* FactoryNode)
+			{
+				FString FirstVolumeUid = UInterchangeFactoryBaseNode::BuildTranslatedNodeUid(FactoryNodeUid);
+
+				const UInterchangeVolumeNode* FirstVolume = Cast<const UInterchangeVolumeNode>(NodeContainer.GetNode(FirstVolumeUid));
+				ensure(FirstVolume);
+
+				FirstVolumeToFactoryNode.Add(FirstVolume, FactoryNode);
+
+				// Find our scene node too
+				TArray<FString> TargetNodeUids;
+				FirstVolume->GetTargetNodeUids(TargetNodeUids);
+				for (const FString& TargetNodeUid : TargetNodeUids)
+				{
+					const UInterchangeBaseNode* BaseNode = NodeContainer.GetNode(TargetNodeUid);
+					if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(BaseNode))
+					{
+						SceneNodeToFirstVolume.Add(SceneNode, FirstVolume);
+						break;
+					}
+				}
+			}
+		);
+
+		for (TPair<const UInterchangeVolumeNode*, UInterchangeSparseVolumeTextureFactoryNode*> Pair : FirstVolumeToFactoryNode)
+		{
+			const UInterchangeVolumeNode* VolumeNode = Pair.Key;
+			UInterchangeSparseVolumeTextureFactoryNode* FactoryNode = Pair.Value;
+			MoveCustomAttributesToVolumeFactoryNode(VolumeNode, FactoryNode);
+		}
+
+		for (const TPair<const UInterchangeSceneNode*, const UInterchangeVolumeNode*>& Pair : SceneNodeToFirstVolume)
+		{
+			const UInterchangeSceneNode* SceneNode = Pair.Key;
+			ProcessHeterogeneousVolumeSceneNode(SceneNode, NodeContainer);
+		}
+	}
+
 	void RemovePseudoRootFactoryNode(UInterchangeBaseNodeContainer& NodeContainer)
 	{
 		const FString& FactoryNodeUid = GetPseudoRootFactoryNodeUid();
@@ -460,7 +750,7 @@ namespace UE::InterchangeUsdPipeline::Private
 			[NodeContainer](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
 			{
 				if (FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MeshNode->GetUniqueID());
-					UInterchangeMeshFactoryNode * MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUid)))
+					UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUid)))
 				{
 					if (int32 NumPrimvar; MeshNode->GetInt32Attribute(USD::Primvar::Number, NumPrimvar))
 					{
@@ -479,11 +769,13 @@ namespace UE::InterchangeUsdPipeline::Private
 							}
 
 							FString ShaderNodeTextureSampleAttribute = USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index);
-							if (FString ShaderNodeTextureSampleUID;  MeshNode->GetStringAttribute(ShaderNodeTextureSampleAttribute, ShaderNodeTextureSampleUID))
+							if (FString ShaderNodeTextureSampleUID;
+								MeshNode->GetStringAttribute(ShaderNodeTextureSampleAttribute, ShaderNodeTextureSampleUID))
 							{
-								// At this stage the USD pipeline should be the latest one in the stack, we should retrieve the MaterialExpression Factory Node associated to this ShaderNode
+								// At this stage the USD pipeline should be the latest one in the stack, we should retrieve the MaterialExpression
+								// Factory Node associated to this ShaderNode
 								FString TextureSampleFactoryNodeUID = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderNodeTextureSampleUID);
-								
+
 								if (Cast<UInterchangeMaterialExpressionFactoryNode>(NodeContainer->GetFactoryNode(TextureSampleFactoryNodeUID)))
 								{
 									MeshFactoryNode->AddStringAttribute(ShaderNodeTextureSampleAttribute, TextureSampleFactoryNodeUID);
@@ -492,18 +784,24 @@ namespace UE::InterchangeUsdPipeline::Private
 						}
 					}
 				}
-			});
+			}
+		);
 	}
 
 	class FUsdPrimvarBaker
 	{
 	public:
 
-		FUsdPrimvarBaker(UStaticMesh* StaticMeshAsset, const UInterchangeBaseNodeContainer* NodeContainer, const UInterchangeFactoryBaseNode* FactoryNode)
-			: NodeContainer{ NodeContainer }
-			, FactoryNode{ FactoryNode }
-			, StaticMeshAsset{ StaticMeshAsset }
-		{}
+		FUsdPrimvarBaker(
+			UStaticMesh* StaticMeshAsset,
+			const UInterchangeBaseNodeContainer* NodeContainer,
+			const UInterchangeFactoryBaseNode* FactoryNode
+		)
+			: NodeContainer{NodeContainer}
+			, FactoryNode{FactoryNode}
+			, StaticMeshAsset{StaticMeshAsset}
+		{
+		}
 
 		void Bake()
 		{
@@ -533,21 +831,22 @@ namespace UE::InterchangeUsdPipeline::Private
 					FactoryNode->GetStringAttribute(USD::Primvar::Name + FString::FromInt(Index), PrimvarName);
 					FactoryNode->GetBooleanAttribute(USD::Primvar::TangentSpace + FString::FromInt(Index), bTangentSpace);
 
-					TVertexInstanceAttributesRef<FVector4f> Primvar = MeshDescriptionPrimvar.VertexInstanceAttributes().GetAttributesRef<FVector4f>(*PrimvarName);
-					
-					if (!(Primvar.IsValid()
-						&& Primvar.GetNumElements() == VertexColors.GetNumElements()
-						&& Primvar.GetNumElements() == Normals.GetNumElements()))
+					TVertexInstanceAttributesRef<FVector4f> Primvar = MeshDescriptionPrimvar.VertexInstanceAttributes().GetAttributesRef<FVector4f>(
+						*PrimvarName
+					);
+
+					if (!(Primvar.IsValid() && Primvar.GetNumElements() == VertexColors.GetNumElements()
+						  && Primvar.GetNumElements() == Normals.GetNumElements()))
 					{
 						continue;
 					}
 
-					// We put the primvar in the Color/Normal channel, that way during the conversion to a DynamicMesh it will also handle the non-manifold case
+					// We put the primvar in the Color/Normal channel, that way during the conversion to a DynamicMesh it will also handle the
+					// non-manifold case
 					for (const int32 VertexInstanceID : MeshDescriptionPrimvar.VertexInstances().GetElementIDs())
 					{
-						bTangentSpace
-							? Normals.Set(VertexInstanceID, Primvar.Get(VertexInstanceID))
-							: VertexColors.Set(VertexInstanceID, Primvar.Get(VertexInstanceID));
+						bTangentSpace ? Normals.Set(VertexInstanceID, Primvar.Get(VertexInstanceID))
+									  : VertexColors.Set(VertexInstanceID, Primvar.Get(VertexInstanceID));
 					}
 
 					FDynamicMesh3 DynamicMesh;
@@ -557,10 +856,7 @@ namespace UE::InterchangeUsdPipeline::Private
 					const FDynamicMeshAABBTree3 DetailSpatial(&DynamicMesh);
 					FMeshBakerDynamicMeshSampler DetailSampler(&DynamicMesh, &DetailSpatial);
 					TSharedPtr<FMeshPropertyMapEvaluator> PropertyEval = MakeShared<FMeshPropertyMapEvaluator>();
-					PropertyEval->Property =
-						bTangentSpace
-						? EMeshPropertyMapType::Normal
-						: EMeshPropertyMapType::VertexColor;
+					PropertyEval->Property = bTangentSpace ? EMeshPropertyMapType::Normal : EMeshPropertyMapType::VertexColor;
 
 					constexpr int32 TextureSize = 1024;
 					const FImageDimensions ImageDimensions(TextureSize, TextureSize);
@@ -578,11 +874,12 @@ namespace UE::InterchangeUsdPipeline::Private
 					Baker.SetGutterSize(4);
 					Baker.SetTileSize(TextureSize);
 					Baker.Bake();
-										
+
 					FTexture2DBuilder TextureBuilder;
 					const FTexture2DBuilder::ETextureType TextureType = GetTextureType(TextureSampleExpression);
 
-					TextureBuilder.InitializeAndReplaceExistingTexture(Cast<UTexture2D>(TextureSampleExpression->Texture.Get()), TextureType, ImageDimensions);
+					TextureBuilder
+						.InitializeAndReplaceExistingTexture(Cast<UTexture2D>(TextureSampleExpression->Texture.Get()), TextureType, ImageDimensions);
 					TextureBuilder.Copy(*Baker.GetBakeResults(0)[0]);
 					TextureBuilder.Commit();
 
@@ -606,11 +903,14 @@ namespace UE::InterchangeUsdPipeline::Private
 
 			FString ShaderNodeTextureSampleUID;
 			FactoryNode->GetStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(IndexPrimvar), ShaderNodeTextureSampleUID);
-			if (UInterchangeMaterialExpressionFactoryNode* TextureSampleExpressionFactoryNode = Cast<UInterchangeMaterialExpressionFactoryNode>(NodeContainer->GetFactoryNode(ShaderNodeTextureSampleUID)))
+			if (UInterchangeMaterialExpressionFactoryNode* TextureSampleExpressionFactoryNode = Cast<UInterchangeMaterialExpressionFactoryNode>(
+					NodeContainer->GetFactoryNode(ShaderNodeTextureSampleUID)
+				))
 			{
-				if (FString ExpressionPath; TextureSampleExpressionFactoryNode->GetStringAttribute(Factory::Expression::Path.ToString(), ExpressionPath))
+				if (FString ExpressionPath;
+					TextureSampleExpressionFactoryNode->GetStringAttribute(Factory::Expression::Path.ToString(), ExpressionPath))
 				{
-					MaterialExpressionTextureSample = Cast<UMaterialExpressionTextureSample>(FSoftObjectPath{ ExpressionPath }.TryLoad());
+					MaterialExpressionTextureSample = Cast<UMaterialExpressionTextureSample>(FSoftObjectPath{ExpressionPath}.TryLoad());
 				}
 			}
 
@@ -635,7 +935,7 @@ namespace UE::InterchangeUsdPipeline::Private
 
 				for (const int32 VertexInstanceID : MeshDescription->VertexInstances().GetElementIDs())
 				{
-					VertexInstanceUVs.Set(VertexInstanceID, UVChannel, FVector2f{ UVs[VertexInstanceID] });
+					VertexInstanceUVs.Set(VertexInstanceID, UVChannel, FVector2f{UVs[VertexInstanceID]});
 				}
 			}
 
@@ -663,17 +963,17 @@ namespace UE::InterchangeUsdPipeline::Private
 
 		UE::Geometry::FTexture2DBuilder::ETextureType GetTextureType(UMaterialExpressionTextureSample* TextureSampleExpression)
 		{
-			using namespace UE::Geometry;			
+			using namespace UE::Geometry;
 			switch (TextureSampleExpression->SamplerType)
 			{
-			case EMaterialSamplerType::SAMPLERTYPE_Color:
-				return FTexture2DBuilder::ETextureType::Color;
+				case EMaterialSamplerType::SAMPLERTYPE_Color:
+					return FTexture2DBuilder::ETextureType::Color;
 
-			case EMaterialSamplerType::SAMPLERTYPE_Normal:
-				return FTexture2DBuilder::ETextureType::NormalMap;
+				case EMaterialSamplerType::SAMPLERTYPE_Normal:
+					return FTexture2DBuilder::ETextureType::NormalMap;
 
-			default:
-				return FTexture2DBuilder::ETextureType::ColorLinear;
+				default:
+					return FTexture2DBuilder::ETextureType::ColorLinear;
 			}
 		}
 
@@ -695,8 +995,7 @@ namespace UE::InterchangeUsdPipeline::Private
 
 			static FORCEINLINE bool Matches(ElementInitType A, ElementInitType B)
 			{
-				return FMath::IsNearlyEqual(A.X, B.X, Threshold) &&
-					   FMath::IsNearlyEqual(A.Y, B.Y, Threshold);
+				return FMath::IsNearlyEqual(A.X, B.X, Threshold) && FMath::IsNearlyEqual(A.Y, B.Y, Threshold);
 			}
 		};
 
@@ -729,7 +1028,8 @@ namespace UE::InterchangeUsdPipeline::Private
 		TArray<UMaterialExpressionTextureSample*> MaterialExpressionTextureSamples;
 		int32 UVChannel = 0;
 	};
-#endif // WITH_EDITORONLY_DATA
+#endif	  // WITH_EDITORONLY_DATA
+#endif	  // USE_USD_SDK
 }	 // namespace UE::InterchangeUsdPipeline::Private
 
 UInterchangeUsdPipeline::UInterchangeUsdPipeline()
@@ -738,8 +1038,14 @@ UInterchangeUsdPipeline::UInterchangeUsdPipeline()
 {
 }
 
-void UInterchangeUsdPipeline::ExecutePostFactoryPipeline(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& NodeKey, UObject* CreatedAsset, bool bIsAReimport)
+void UInterchangeUsdPipeline::ExecutePostFactoryPipeline(
+	const UInterchangeBaseNodeContainer* BaseNodeContainer,
+	const FString& NodeKey,
+	UObject* CreatedAsset,
+	bool bIsAReimport
+)
 {
+#if USE_USD_SDK && WITH_EDITORONLY_DATA
 	if (!BaseNodeContainer || !CreatedAsset)
 	{
 		return;
@@ -751,14 +1057,13 @@ void UInterchangeUsdPipeline::ExecutePostFactoryPipeline(const UInterchangeBaseN
 		return;
 	}
 
-#if WITH_EDITORONLY_DATA
 	if (UStaticMesh* StaticMeshAsset = Cast<UStaticMesh>(CreatedAsset))
 	{
-		using namespace UE::InterchangeUsdPipeline::Private;		
+		using namespace UE::InterchangeUsdPipeline::Private;
 		FUsdPrimvarBaker Baker(StaticMeshAsset, BaseNodeContainer, FactoryNode);
 		Baker.Bake();
 	}
-#endif // WITH_EDITORONLY_DATA
+#endif	  // USE_USD_SDK && WITH_EDITORONLY_DATA
 }
 
 void UInterchangeUsdPipeline::ExecutePipeline(
@@ -771,6 +1076,7 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 
 	Super::ExecutePipeline(NodeContainer, InSourceDatas, ContentBasePath);
 
+#if USE_USD_SDK
 	if (!NodeContainer)
 	{
 		return;
@@ -780,6 +1086,8 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 
 	RepairMaterialInstanceFactoryNodes(*NodeContainer);
 
+	ProcessVolumeNodes(*NodeContainer);
+
 	if (!bImportPseudoRoot)
 	{
 		RemovePseudoRootFactoryNode(*NodeContainer);
@@ -787,10 +1095,13 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 
 #if WITH_EDITORONLY_DATA
 	AddPrimvarAttributesToFactoryNodes(NodeContainer);
-#endif // WITH_EDITORONLY_DATA
+#endif	  // WITH_EDITORONLY_DATA
+#endif	  // USE_USD_SDK
 }
 
 bool UInterchangeUsdPipeline::CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask)
 {
-	return true;
+	// TODO: Only the volume node material handling needs to be on the game thread. Maybe that can be split into
+	// a separate USDGameThreadPipeline?
+	return false;
 }

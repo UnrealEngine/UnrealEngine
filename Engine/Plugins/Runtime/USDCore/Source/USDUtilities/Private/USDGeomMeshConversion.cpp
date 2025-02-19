@@ -80,6 +80,7 @@
 #include "pxr/usd/usdSkel/skeletonQuery.h"
 #include "pxr/usd/usdSkel/skinningQuery.h"
 #include "pxr/usd/usdSkel/utils.h"
+#include "pxr/usd/usdVol/volume.h"
 #include "pxr/usdImaging/usdImaging/implicitSurfaceMeshUtils.h"
 #include "USDIncludesEnd.h"
 
@@ -982,7 +983,8 @@ namespace UE::UsdGeomMeshConversion::Private
 		}
 		// Check for primitive types directly (don't just check for Gprim here because if we get something else like a UsdVolVolume or
 		// UsdGeomBasisCurves ConvertGeomPrimitive will return false and we will dump our MeshDescription)
-		else if (Prim.IsA<pxr::UsdGeomCapsule>() || Prim.IsA<pxr::UsdGeomCone>() || Prim.IsA<pxr::UsdGeomCube>() || Prim.IsA<pxr::UsdGeomCylinder>() || Prim.IsA<pxr::UsdGeomPlane>() || Prim.IsA<pxr::UsdGeomSphere>())
+		else if (Prim.IsA<pxr::UsdGeomCapsule>() || Prim.IsA<pxr::UsdGeomCone>() || Prim.IsA<pxr::UsdGeomCube>() || Prim.IsA<pxr::UsdGeomCylinder>()
+				 || Prim.IsA<pxr::UsdGeomPlane>() || Prim.IsA<pxr::UsdGeomSphere>())
 		{
 			bSuccess = UsdToUnreal::ConvertGeomPrimitive(Prim, OutMeshDescription, OutMaterialAssignments, Options);
 		}
@@ -1125,7 +1127,7 @@ namespace UE::UsdGeomMeshConversion::Private
 		return UsdUtils::CombinePrimvarsIntoUVSets(AllPrimvars, PreferredPrimvars);
 	}
 
-	struct FUsdRawBoneInfluence // just weight, vertex, and Bone, sorted in CopySkinWeightsToAttribute
+	struct FUsdRawBoneInfluence	   // just weight, vertex, and Bone, sorted in CopySkinWeightsToAttribute
 	{
 		float Weight;
 		int32 VertexIndex;
@@ -1194,8 +1196,8 @@ namespace UE::UsdGeomMeshConversion::Private
 		TOptional<int32> ProvidedNumUVSets;
 		int32 MaterialIndexOffset = 0;
 
-		//Attributes for SkeletalMesh:
-		TArray <FUsdRawBoneInfluence> Influences;
+		// Attributes for SkeletalMesh:
+		TArray<FUsdRawBoneInfluence> Influences;
 	};
 
 	namespace USDSkeletalDataConversion
@@ -1233,12 +1235,14 @@ namespace UE::UsdGeomMeshConversion::Private
 			// Make a copy of the weights, sort them by vertex id and go by equal vertex-id strides.
 			// We could do an indirection but the traversal + setup cost is probably not worth it.
 			TArray<FUsdRawBoneInfluence> SortedInfluences(InInfluences);
-			SortedInfluences.Sort([](const FUsdRawBoneInfluence& A, const FUsdRawBoneInfluence& B)
+			SortedInfluences.Sort(
+				[](const FUsdRawBoneInfluence& A, const FUsdRawBoneInfluence& B)
 				{
 					return A.VertexIndex < B.VertexIndex;
-				});
+				}
+			);
 
-			// Do the base skin weights first. We do the alternate skin weights later, since they may require geometric remapping. 
+			// Do the base skin weights first. We do the alternate skin weights later, since they may require geometric remapping.
 			TArray<FBoneWeight> BoneWeights;
 			for (int32 StartStride = 0, EndStride = 0; EndStride != SortedInfluences.Num(); StartStride = EndStride)
 			{
@@ -1277,7 +1281,7 @@ namespace UE::UsdGeomMeshConversion::Private
 				OutSkinWeightsAttribute.Set(InVertexIDMap[VertexIndex], BoneWeights);
 			}
 		}
-	}
+	}	 // namespace USDSkeletalDataConversion
 
 	void CollectPrimvarData(
 		const pxr::UsdPrim& Prim,
@@ -1458,7 +1462,7 @@ namespace UE::UsdGeomMeshConversion::Private
 				InOutMeshData.PointInterpolation = GetAttrInterpolation(PointsAttr, pxr::UsdGeomTokens->vertex);
 			}
 
-			//Apply Skinning if applicable.
+			// Apply Skinning if applicable.
 			if (bProcessSkeletalAttributes)
 			{
 				SkinningQuery->ComputeSkinnedPoints(MeshToSkeletonRestPose, &InOutMeshData.Points, Options.TimeCode);
@@ -1601,7 +1605,7 @@ namespace UE::UsdGeomMeshConversion::Private
 			}
 		}
 
-		//Joint Indices/Weights
+		// Joint Indices/Weights
 		if (bProcessSkeletalAttributes)
 		{
 			const pxr::UsdPrim& SkinningPrim = SkinningQuery->GetPrim();
@@ -1609,8 +1613,8 @@ namespace UE::UsdGeomMeshConversion::Private
 			if (SkelBindingAPI)
 			{
 				// ComputeJointInfluences returns the influences per bone that applies to all the points of the mesh
-				// ComputeVaryingJointInfluences returns the joint influences for each points, expanding the influences to all points if the mesh is rigidly
-				// deformed
+				// ComputeVaryingJointInfluences returns the joint influences for each points, expanding the influences to all points if the mesh is
+				// rigidly deformed
 				pxr::VtArray<int> JointIndices;
 				pxr::VtArray<float> JointWeights;
 				size_t NumPoints = InOutMeshData.Points.size();
@@ -1635,8 +1639,8 @@ namespace UE::UsdGeomMeshConversion::Private
 						// The JointIndices/JointWeights contain the influences data for NumPoints * NumInfluencesPerComponent
 						for (uint32 InfluenceIndex = 0; InfluenceIndex < NumInfluencesPerComponent; ++InfluenceIndex, ++JointIndex)
 						{
-							// BoneWeight could be 0 if the actual number of influences were less than NumInfluencesPerComponent for a given point so just ignore
-							// it
+							// BoneWeight could be 0 if the actual number of influences were less than NumInfluencesPerComponent for a given point so
+							// just ignore it
 							float BoneWeight = JointWeights[JointIndex];
 							if (BoneWeight != 0.f)
 							{
@@ -1669,10 +1673,12 @@ namespace UE::UsdGeomMeshConversion::Private
 								}
 
 								// Use the AnimMapper to produce the indices of the Mesh's joints within the Skeleton's list of joints.
-								// Example: Imagine skeleton had { "Root", "Root/Hip", "Root/Hip/Shoulder", "Root/Hip/Shoulder/Arm", "Root/Hip/Shoulder/Arm/Elbow"
-								// }, and so BoneIndexRemapping was { 0, 1, 2, 3, 4 }. Consider a Mesh that specifies the explicit joints { "Root/Hip/Shoulder",
-								// "Root/Hip/Shoulder/Arm" }, and so uses the indices 0 and 1 to refer to Shoulder and Arm. After the Remap call
-								// SkeletonBoneIndices will hold { 2, 3 }, as those are the indices of Shoulder and Arm within the skeleton's bones
+								// Example: Imagine skeleton had { "Root", "Root/Hip", "Root/Hip/Shoulder", "Root/Hip/Shoulder/Arm",
+								// "Root/Hip/Shoulder/Arm/Elbow"
+								// }, and so BoneIndexRemapping was { 0, 1, 2, 3, 4 }. Consider a Mesh that specifies the explicit joints {
+								// "Root/Hip/Shoulder", "Root/Hip/Shoulder/Arm" }, and so uses the indices 0 and 1 to refer to Shoulder and Arm. After
+								// the Remap call SkeletonBoneIndices will hold { 2, 3 }, as those are the indices of Shoulder and Arm within the
+								// skeleton's bones
 								pxr::VtArray<int> BoneIndexRemapping;
 								if (AnimMapper->Remap(SkeletonBoneIndices, &BoneIndexRemapping))
 								{
@@ -1680,10 +1686,10 @@ namespace UE::UsdGeomMeshConversion::Private
 									{
 										FUsdRawBoneInfluence& Influence = InOutMeshData.Influences[AddedInfluenceIndex];
 
-										// We have to remove our "NumAdditionalBones" offset from the influence's bone index because that's a UE concept that
-										// the BoneIndexRemapping array doesn't really know about. After that, we have a bone index that matches the USD Skeleton
-										// joint order, then we can remap with BoneIndexRemapping and add our NumAdditionalBones back in so that it matches our
-										// USkeleton
+										// We have to remove our "NumAdditionalBones" offset from the influence's bone index because that's a UE
+										// concept that the BoneIndexRemapping array doesn't really know about. After that, we have a bone index that
+										// matches the USD Skeleton joint order, then we can remap with BoneIndexRemapping and add our
+										// NumAdditionalBones back in so that it matches our USkeleton
 										Influence.BoneIndex = NumAdditionalBones + BoneIndexRemapping[Influence.BoneIndex - NumAdditionalBones];
 									}
 								}
@@ -2093,7 +2099,8 @@ namespace UE::UsdGeomMeshConversion::Private
 			InOutMeshData.CreaseLengths,
 			InOutMeshData.CreaseSharpnesses,
 			InOutMeshData.CornerIndices,
-			InOutMeshData.CornerSharpnesses};
+			InOutMeshData.CornerSharpnesses
+		};
 
 		pxr::PxOsdMeshTopology Topology{
 			InOutMeshData.SubdivScheme,
@@ -2101,7 +2108,8 @@ namespace UE::UsdGeomMeshConversion::Private
 			InOutMeshData.FaceVertexCounts,
 			InOutMeshData.FaceVertexIndices,
 			InOutMeshData.HoleIndices,
-			SubdivTags};
+			SubdivTags
+		};
 
 		std::vector<pxr::VtArray<int>> FaceVaryingTopologies;
 		FaceVaryingTopologies.resize(FaceVaryingChannelCounter);
@@ -3805,7 +3813,8 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UsdUtils::GetPrimMaterialAssignments);
 
-	if (!UsdPrim)
+	// We handle sections when calling this on the parent Mesh prims, not when calling on the sections themselves
+	if (!UsdPrim || UsdPrim.IsA<pxr::UsdGeomSubset>())
 	{
 		return {};
 	}
@@ -3883,10 +3892,6 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 	{
 		pxr::VtArray<int> FaceVertexCounts = UsdGeomMeshImpl::GetFaceVertexCounts(UsdPrim, TimeCode);
 		NumFaces = FaceVertexCounts.size();
-		if (NumFaces < 1)
-		{
-			return Result;
-		}
 
 		if (bProvideMaterialIndices)
 		{
@@ -3908,7 +3913,7 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 		}
 	}
 
-	FString MeshPrimPath = UsdToUnreal::ConvertPath(UsdPrim.GetPath());
+	FString PrimPath = UsdToUnreal::ConvertPath(UsdPrim.GetPath());
 
 	bool bNeedsMainAssignment = true;
 
@@ -4068,7 +4073,7 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 					Slot.MaterialSource = UnrealMaterial.GetValue();
 					Slot.AssignmentType = UsdUtils::EPrimAssignmentType::UnrealMaterial;
 					Slot.bMeshIsDoubleSided = bIsDoubleSided;
-					Slot.PrimPaths.Add(MeshPrimPath);
+					Slot.PrimPaths.Add(PrimPath);
 
 					bHasMainAssignment = true;
 				}
@@ -4083,7 +4088,7 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 					Slot.MaterialSource = UnrealMaterial.GetValue();
 					Slot.AssignmentType = UsdUtils::EPrimAssignmentType::UnrealMaterial;
 					Slot.bMeshIsDoubleSided = bIsDoubleSided;
-					Slot.PrimPaths.Add(MeshPrimPath);
+					Slot.PrimPaths.Add(PrimPath);
 
 					bHasMainAssignment = true;
 				}
@@ -4099,7 +4104,7 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 				Slot.MaterialSource = BoundMaterial.GetValue();
 				Slot.AssignmentType = UsdUtils::EPrimAssignmentType::MaterialPrim;
 				Slot.bMeshIsDoubleSided = bIsDoubleSided;
-				Slot.PrimPaths.Add(MeshPrimPath);
+				Slot.PrimPaths.Add(PrimPath);
 
 				bHasMainAssignment = true;
 			}
@@ -4117,7 +4122,7 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 				Slot.MaterialSource = DisplayColor.GetValue().ToString();
 				Slot.AssignmentType = UsdUtils::EPrimAssignmentType::DisplayColor;
 				Slot.bMeshIsDoubleSided = bIsDoubleSided;
-				Slot.PrimPaths.Add(MeshPrimPath);
+				Slot.PrimPaths.Add(PrimPath);
 
 				bHasMainAssignment = true;
 			}
@@ -4168,6 +4173,7 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 	{
 		Result.Slots.Emplace();
 	}
+
 	return Result;
 }
 

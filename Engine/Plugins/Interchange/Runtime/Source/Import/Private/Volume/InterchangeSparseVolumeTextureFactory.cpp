@@ -72,7 +72,7 @@ namespace UE::InterchangeSparseVolumeTextureFactory::Private
 		}
 
 		TArray<FString> GridNodeUids;
-		VolumeNode->GetGridDependencies(GridNodeUids);
+		VolumeNode->GetCustomGridDependecies(GridNodeUids);
 
 		TArray<const UInterchangeVolumeGridNode*> Result;
 		Result.Reserve(GridNodeUids.Num());
@@ -133,12 +133,7 @@ namespace UE::InterchangeSparseVolumeTextureFactory::Private
 	}
 #endif	  // WITH_EDITOR
 
-	// Actually fills in the provided SVT asset with the payload / source data
-	void SetupSparseVolumeTexture(
-		USparseVolumeTexture* SparseVolumeTexture,
-		TArray<TOptional<UE::Interchange::FVolumePayloadData>>& ProcessedPayloads,
-		bool bIsReimport
-	)
+	void FillSparseVolumeTextureWithPayloadData(USparseVolumeTexture* SparseVolumeTexture, TArray<FVolumePayload>& ProcessedPayloads)
 	{
 		UStreamableSparseVolumeTexture* Streamable = Cast<UStreamableSparseVolumeTexture>(SparseVolumeTexture);
 		int32 NumPayloads = ProcessedPayloads.Num();
@@ -153,14 +148,62 @@ namespace UE::InterchangeSparseVolumeTextureFactory::Private
 			return;
 		}
 
-		for (TOptional<UE::Interchange::FVolumePayloadData>& ProcessedPayload : ProcessedPayloads)
+		// Setup some temp structure to help us sort the animation frames, if any
+		struct FPayloadAndIndex
 		{
-			if (!ProcessedPayload.IsSet())
+			FVolumePayload* Payload = nullptr;
+			int32 FrameIndex;
+		};
+
+		TArray<FPayloadAndIndex> PayloadAndIndices;
+		PayloadAndIndices.Reserve(ProcessedPayloads.Num());
+
+		for (FVolumePayload& VolumePayload : ProcessedPayloads)
+		{
+			if (VolumePayload.PayloadFrameIndices.Num() == 0)
+			{
+				// No animation index --> Not animated, so pretend it's the earliest frame possible
+				PayloadAndIndices.Emplace(&VolumePayload, TNumericLimits<int32>::Lowest());
+			}
+			else
+			{
+				for (const int32 FrameIndex : VolumePayload.PayloadFrameIndices)
+				{
+					PayloadAndIndices.Emplace(&VolumePayload, FrameIndex);
+				}
+			}
+		}
+
+		PayloadAndIndices.Sort(
+			[](const FPayloadAndIndex& LHS, const FPayloadAndIndex& RHS)
+			{
+				if (LHS.FrameIndex == RHS.FrameIndex)
+				{
+					// Fallback compare on the volume node UID for consistency, or else the order could change for identical imports
+					return LHS.Payload->VolumeNodeUid < RHS.Payload->VolumeNodeUid;
+				}
+
+				return LHS.FrameIndex < RHS.FrameIndex;
+			}
+		);
+
+		// Note that we have no deduplication past this point: If a frame is repeated in the animated SVT, it will be added to the
+		// SVT twice (we did only fetch the payload for it once though).
+		//
+		// We could maybe add this in the future, but it's probably a premature optimization that is just more prone to lead to confusion
+		// than anything else. This because the way we compensate for removing those duplicated frames from the SVT is by playing the
+		// unique frame multiple times on the LevelSequence. We can't help with that if the import is asset only (or if LevelSequences
+		// aren't being imported, etc.), so it's probably best to just always add all the frames and make the animated SVT asset work
+		// as intended on its own
+		for (FPayloadAndIndex& PayloadAndIndex : PayloadAndIndices)
+		{
+			TOptional<UE::Interchange::FVolumePayloadData>& PayloadData = PayloadAndIndex.Payload->PayloadData;
+			if (!PayloadData.IsSet())
 			{
 				continue;
 			}
 
-			bSucess = Streamable->AppendFrame(ProcessedPayload->TextureData, ProcessedPayload->Transform);
+			bSucess = Streamable->AppendFrame(PayloadData->TextureData, PayloadData->Transform);
 			if (!bSucess)
 			{
 				return;
@@ -203,7 +246,7 @@ namespace UE::InterchangeSparseVolumeTextureFactory::Private
 			// If we're importing multiple volume nodes, it's implied that they're separate frames of the same animated SparseVolumeTexture,
 			// and that means they should have the same grid and assignment, so picking any volume node should do
 			TArray<FString> GridNodeUids;
-			VolumeNodes[0]->GetGridDependencies(GridNodeUids);
+			VolumeNodes[0]->GetCustomGridDependecies(GridNodeUids);
 
 			OrderedGridNodes.Reserve(GridNodeUids.Num());
 			for (const FString& GridNodeUid : GridNodeUids)
@@ -228,13 +271,13 @@ namespace UE::InterchangeSparseVolumeTextureFactory::Private
 			EInterchangeSparseVolumeTextureFormat Format;
 
 			Result.Attributes[0].Format = EInterchangeSparseVolumeTextureFormat::Float16;
-			if (FactoryNode->GetCustomAttributesADataType(Format))
+			if (FactoryNode->GetCustomAttributesAFormat(Format))
 			{
 				Result.Attributes[0].Format = Format;
 			}
 
 			Result.Attributes[1].Format = EInterchangeSparseVolumeTextureFormat::Float16;
-			if (FactoryNode->GetCustomAttributesBDataType(Format))
+			if (FactoryNode->GetCustomAttributesBFormat(Format))
 			{
 				Result.Attributes[1].Format = Format;
 			}
@@ -545,12 +588,74 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 			return ImportAssetResult;
 		}
 
+#if WITH_EDITOR
+		// We have to collect all the info we can from the previous asset before we stomp it for reimport, as we will need
+		// to apply it back to the new asset
+		TStrongObjectPtr<UAssetImportData> OldAssetImportData = nullptr;
+#endif	  // WITH_EDITOR
+		TArray<TStrongObjectPtr<UAssetUserData>> OldAssetUserData;
+
+		if (UStreamableSparseVolumeTexture* OriginalTexture = Cast<UStreamableSparseVolumeTexture>(Arguments.ReimportObject))
+		{
+#if WITH_EDITOR
+			if (OriginalTexture->AssetImportData)
+			{
+				OldAssetImportData.Reset(OriginalTexture->AssetImportData);
+
+				UObject* NewOuter = GetTransientPackage();
+				FName NewName = MakeUniqueObjectName(NewOuter, OriginalTexture->AssetImportData->GetClass());
+				ensure(OldAssetImportData->Rename(*NewName.ToString(), NewOuter, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty));
+
+				OriginalTexture->AssetImportData = nullptr;
+			}
+#endif	  // WITH_EDITOR
+
+			OldAssetUserData.Reserve(OriginalTexture->AssetUserData.Num());
+			for (UAssetUserData* UserData : OriginalTexture->AssetUserData)
+			{
+				OldAssetUserData.Emplace(UserData);
+
+				UObject* NewOuter = GetTransientPackage();
+				FName NewName = MakeUniqueObjectName(NewOuter, UserData->GetClass());
+				ensure(UserData->Rename(*NewName.ToString(), NewOuter, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty));
+			}
+			OldAssetUserData.Reset();
+		}
+
 		SparseVolumeTexture = NewObject<USparseVolumeTexture>(Arguments.Parent, ClassToUse, *Arguments.AssetName, RF_Public | RF_Standalone);
 		if (!SparseVolumeTexture)
 		{
 			HandleFailure(LOCTEXT("SparseVolumeTextureFactory_TextureCreateFail", "SparseVolumeTexture creation failed."));
 			return ImportAssetResult;
 		}
+
+#if WITH_EDITOR
+		// Let's set these back right away and pretend they were always there, as that's what Interchange will expect of a reimported asset
+		if (UStreamableSparseVolumeTexture* NewTexture = Cast<UStreamableSparseVolumeTexture>(SparseVolumeTexture))
+		{
+			if (OldAssetImportData)
+			{
+				NewTexture->AssetImportData = OldAssetImportData.Get();
+
+				UObject* NewOuter = NewTexture;
+				FName NewName = MakeUniqueObjectName(NewOuter, OldAssetImportData->GetClass());
+				ensure(OldAssetImportData->Rename(*NewName.ToString(), NewOuter, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty));
+			}
+
+			if (OldAssetUserData.Num() > 0)
+			{
+				NewTexture->AssetUserData.Reserve(OldAssetUserData.Num() + NewTexture->AssetUserData.Num());
+				for (const TStrongObjectPtr<UAssetUserData>& UserData : OldAssetUserData)
+				{
+					NewTexture->AssetUserData.Add(UserData.Get());
+
+					UObject* NewOuter = NewTexture;
+					FName NewName = MakeUniqueObjectName(NewOuter, UserData->GetClass());
+					ensure(UserData->Rename(*NewName.ToString(), NewOuter, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty));
+				}
+			}
+		}
+#endif	  // WITH_EDITOR
 
 		ImportAssetResult.ImportedObject = SparseVolumeTexture;
 	}
@@ -656,14 +761,24 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 	FIntVector3 VolumeBoundsMax;
 	ComputeExpandedVolumeBounds(VolumeNodes, Arguments.NodeContainer, VolumeBoundsMin, VolumeBoundsMax);
 
-	// Collect the payload keys from each volume node
-	bool bAtLeastOneValidPayload = false;
+	bool bAtLeastOneValidPayloadKey = false;
+
+	TSet<int32> FrameIndices;
+
 	TArray<FVolumePayloadKey> PayloadKeys;
 	PayloadKeys.Reserve(VolumeNodes.Num());
+
+	TArray<FVolumePayload> VolumePayloads;
+	VolumePayloads.Reserve(VolumeNodes.Num());
+
+	// Collect the payload keys from each volume node
 	for (const UInterchangeVolumeNode* VolumeNode : VolumeNodes)
 	{
 		// Emplace even if we fail so that we keep a one-to-one match with the VolumeNodes array
 		FVolumePayloadKey& Key = PayloadKeys.Emplace_GetRef();
+		FVolumePayload& Payload = VolumePayloads.Emplace_GetRef();
+
+		Payload.VolumeNodeUid = VolumeNode->GetUniqueID();
 
 		FString FileName;
 		bool bSuccess = VolumeNode->GetCustomFileName(FileName);
@@ -672,12 +787,25 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 			continue;
 		}
 
-		bAtLeastOneValidPayload = true;
+		bAtLeastOneValidPayloadKey = true;
 		Key.FileName = FileName;
 		Key.AssignmentInfo = AssignmentInfo.GetValue();
 		Key.VolumeBoundsMin = VolumeBoundsMin;
+
+		VolumeNode->GetCustomFrameIndicesInAnimation(Payload.PayloadFrameIndices);
+
+		if (Payload.PayloadFrameIndices.Num() == 0)
+		{
+			// No animated frames --> Volume node wants to become a static SVT. Let's consider it as one frame,
+			// as that is how we'll process its payload later in FillSparseVolumeTextureWithPayloadData()
+			FrameIndices.Add(TNumericLimits<int32>::Lowest());
+		}
+		else
+		{
+			FrameIndices.Append(Payload.PayloadFrameIndices);
+		}
 	}
-	if (!bAtLeastOneValidPayload)
+	if (!bAtLeastOneValidPayloadKey)
 	{
 		HandleFailure(
 			LOCTEXT("SparseVolumeTextureFactory_InvalidPayloadKey", "None of the translated UInterchangeVolumeGridNodes has a valid payload key.")
@@ -685,32 +813,27 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 		return ImportAssetResult;
 	}
 
-	// TODO: Handle this properly when implementing the USD translator's usage of the OpenVDB translator
-	AlternateTexturePath.Reset();
-
 	// Fetch the actual payloads in parallel (presumably they're all different files, but it should work even in the edge case
 	// that the same file shows up more than once somehow)
-	TArray<TOptional<FVolumePayloadData>> PayloadData;
-	PayloadData.SetNum(VolumeNodes.Num());
 	const int32 NumBatches = PayloadKeys.Num();
 	ParallelFor(
 		NumBatches,
-		[&PayloadKeys, &PayloadData, TranslatorInterface](int32 Index)
+		[&PayloadKeys, &VolumePayloads, TranslatorInterface](int32 Index)
 		{
-			PayloadData[Index] = TranslatorInterface->GetVolumePayloadData(PayloadKeys[Index]);
+			VolumePayloads[Index].PayloadData = TranslatorInterface->GetVolumePayloadData(PayloadKeys[Index]);
 		}
 	);
 
-	bool bAtLeastOnePayloadIsValid = false;
-	for (const TOptional<FVolumePayloadData>& PayloadDataEntry : PayloadData)
+	bool bAtLeastOneValidPayloadData = false;
+	for (const FVolumePayload& VolumePayload : VolumePayloads)
 	{
-		if (PayloadDataEntry.IsSet())
+		if (VolumePayload.PayloadData.IsSet())
 		{
-			bAtLeastOnePayloadIsValid = true;
+			bAtLeastOneValidPayloadData = true;
 			break;
 		}
 	}
-	if (!bAtLeastOnePayloadIsValid)
+	if (!bAtLeastOneValidPayloadData)
 	{
 		HandleFailure(LOCTEXT(
 			"SparseVolumeTextureFactory_Async_CannotRetrievePayload",
@@ -720,14 +843,14 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 	}
 
 	// Check if the payload is valid for the Texture
-	bool bCanSetup = bAtLeastOnePayloadIsValid;
+	bool bCanSetup = bAtLeastOneValidPayloadData;
 	if (UStaticSparseVolumeTexture* StaticVolumeTexture = Cast<UStaticSparseVolumeTexture>(SparseVolumeTexture))
 	{
-		bCanSetup = bCanSetup && PayloadKeys.Num() == 1;
+		bCanSetup = bCanSetup && FrameIndices.Num() == 1;
 	}
 	else if (UAnimatedSparseVolumeTexture* AnimatedVolumeTexture = Cast<UAnimatedSparseVolumeTexture>(SparseVolumeTexture))
 	{
-		bCanSetup = bCanSetup && PayloadKeys.Num() >= 1;
+		bCanSetup = bCanSetup && FrameIndices.Num() >= 1;
 	}
 	if (!bCanSetup)
 	{
@@ -749,7 +872,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 	}
 #endif	  // WITH_EDITOR
 
-	ProcessedPayloads = MoveTemp(PayloadData);
+	ProcessedPayloads = MoveTemp(VolumePayloads);
 	return ImportAssetResult;
 }
 
@@ -762,44 +885,86 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 	using namespace UE::InterchangeSparseVolumeTextureFactory::Private;
 
 	FImportAssetResult ImportAssetResult;
-	ImportAssetResult.bIsFactorySkipAsset = bSkipImport;
 
-	if (!Arguments.AssetNode)
+	// If we're not meant to modify the asset just return early
+	if (bSkipImport)
+	{
+		ImportAssetResult.bIsFactorySkipAsset = true;
+		return ImportAssetResult;
+	}
+
+	// We only handle SVT factory nodes
+	UInterchangeSparseVolumeTextureFactoryNode* FactoryNode = Cast<UInterchangeSparseVolumeTextureFactoryNode>(Arguments.AssetNode);
+	if (!FactoryNode)
 	{
 		return ImportAssetResult;
 	}
 
-	UObject* ExistingAsset = nullptr;
-	FSoftObjectPath ReferenceObject;
-	if (Arguments.AssetNode->GetCustomReferenceObject(ReferenceObject))
+	// Get the asset we're currently importing
+	USparseVolumeTexture* ImportedSparseVolumeTexture = nullptr;
 	{
-		ExistingAsset = ReferenceObject.TryLoad();
-	}
-	if (!ExistingAsset)
-	{
-		return ImportAssetResult;
-	}
-
-	if (USparseVolumeTexture* SparseVolumeTexture = Cast<USparseVolumeTexture>(ExistingAsset))
-	{
-		ImportAssetResult.ImportedObject = SparseVolumeTexture;
-
-		if (!HasValidPayloads())
+		FSoftObjectPath ReferenceObject;
+		if (FactoryNode->GetCustomReferenceObject(ReferenceObject))
 		{
-			if (!Arguments.ReimportObject)
-			{
-				// Abandon asset
-				ImportAssetResult.ImportedObject = nullptr;
-				SparseVolumeTexture->RemoveFromRoot();
-				SparseVolumeTexture->MarkAsGarbage();
-				Arguments.AssetNode->SetCustomReferenceObject(nullptr);
-			}
+			ImportedSparseVolumeTexture = Cast<USparseVolumeTexture>(ReferenceObject.TryLoad());
+		}
 
-			Arguments.AssetNode->SetEnabled(false);
-			bSkipImport = true;
-			ImportAssetResult.bIsFactorySkipAsset = bSkipImport;
+		if (!ImportedSparseVolumeTexture)
+		{
+			return ImportAssetResult;
 		}
 	}
+
+	const bool bIsReimport = Arguments.ReimportObject != nullptr;
+
+	if (HasValidPayloads())
+	{
+		ImportAssetResult.ImportedObject = ImportedSparseVolumeTexture;
+	}
+	// Abandon asset if it failed to import
+	else
+	{
+		// Dispose of asset if it's not a reimport
+		if (!bIsReimport)
+		{
+			ImportedSparseVolumeTexture->RemoveFromRoot();
+			ImportedSparseVolumeTexture->MarkAsGarbage();
+			FactoryNode->SetCustomReferenceObject(nullptr);
+		}
+
+		FactoryNode->SetEnabled(false);
+
+		bSkipImport = true;
+		ImportAssetResult.ImportedObject = nullptr;
+		ImportAssetResult.bIsFactorySkipAsset = bSkipImport;
+		return ImportAssetResult;
+	}
+
+	FillSparseVolumeTextureWithPayloadData(ImportedSparseVolumeTexture, ProcessedPayloads);
+
+#if WITH_EDITOR
+	if (bIsReimport)
+	{
+		if (UStreamableSparseVolumeTexture* OriginalTexture = Cast<UStreamableSparseVolumeTexture>(Arguments.ReimportObject))
+		{
+			if (UInterchangeAssetImportData* AssetImportData = Cast<UInterchangeAssetImportData>(OriginalTexture->AssetImportData))
+			{
+				UInterchangeFactoryBaseNode* PreviousNode = AssetImportData->GetStoredFactoryNode(AssetImportData->NodeUniqueID);
+
+				// Create a factory node filled with the property values we can extract from our new imported asset
+				UInterchangeFactoryBaseNode* CurrentNode = NewObject<UInterchangeSparseVolumeTextureFactoryNode>(GetTransientPackage());
+				UInterchangeBaseNode::CopyStorage(FactoryNode, CurrentNode);
+				CurrentNode->FillAllCustomAttributeFromObject(ImportedSparseVolumeTexture);
+
+				UE::Interchange::FFactoryCommon::ApplyReimportStrategyToAsset(ImportedSparseVolumeTexture, PreviousNode, CurrentNode, FactoryNode);
+			}
+		}
+	}
+	else
+	{
+		FactoryNode->ApplyAllCustomAttributeToObject(ImportedSparseVolumeTexture);
+	}
+#endif	  // WITH_EDITOR
 
 	return ImportAssetResult;
 }
@@ -815,55 +980,6 @@ void UInterchangeSparseVolumeTextureFactory::SetupObject_GameThread(const FSetup
 		return;
 	}
 
-	UInterchangeSparseVolumeTextureFactoryNode* SparseVolumeTextureFactoryNode = Cast<UInterchangeSparseVolumeTextureFactoryNode>(
-		Arguments.FactoryNode
-	);
-
-	USparseVolumeTexture* SparseVolumeTexture = Cast<USparseVolumeTexture>(Arguments.ImportedObject);
-
-	if (SparseVolumeTexture && SparseVolumeTextureFactoryNode && HasValidPayloads())
-	{
-		SetupSparseVolumeTexture(SparseVolumeTexture, ProcessedPayloads, Arguments.bIsReimport);
-
-#if WITH_EDITOR
-		if (!Arguments.bIsReimport)
-		{
-			SparseVolumeTextureFactoryNode->ApplyAllCustomAttributeToObject(SparseVolumeTexture);
-		}
-		else
-		{
-			UInterchangeAssetImportData* InterchangeAssetImportData = nullptr;
-			{
-				UStreamableSparseVolumeTexture* Streamable = Cast<UStreamableSparseVolumeTexture>(SparseVolumeTexture);
-				InterchangeAssetImportData = Cast<UInterchangeAssetImportData>(Streamable->AssetImportData);
-			}
-
-			UInterchangeFactoryBaseNode* PreviousNode = nullptr;
-			if (InterchangeAssetImportData)
-			{
-				PreviousNode = InterchangeAssetImportData->GetStoredFactoryNode(InterchangeAssetImportData->NodeUniqueID);
-			}
-
-			UInterchangeFactoryBaseNode* CurrentNode = NewObject<UInterchangeSparseVolumeTextureFactoryNode>(GetTransientPackage());
-			UInterchangeBaseNode::CopyStorage(SparseVolumeTextureFactoryNode, CurrentNode);
-			CurrentNode->FillAllCustomAttributeFromObject(SparseVolumeTexture);
-
-			UE::Interchange::FFactoryCommon::ApplyReimportStrategyToAsset(
-				SparseVolumeTexture,
-				PreviousNode,
-				CurrentNode,
-				SparseVolumeTextureFactoryNode
-			);
-		}
-#endif	  // WITH_EDITOR
-	}
-	else if (!Arguments.bIsReimport)
-	{
-		// Import failed, so let's abandon the asset
-		SparseVolumeTexture->RemoveFromRoot();
-		SparseVolumeTexture->MarkAsGarbage();
-	}
-
 	Super::SetupObject_GameThread(Arguments);
 
 #if WITH_EDITOR
@@ -871,7 +987,7 @@ void UInterchangeSparseVolumeTextureFactory::SetupObject_GameThread(const FSetup
 	//
 	// The Streamable derived class is the one that stores the AssetImportData, but all SVT classes that are actual assets
 	// derive it, so it should be safe to assume we have a Streamable here
-	UStreamableSparseVolumeTexture* Streamable = Cast<UStreamableSparseVolumeTexture>(SparseVolumeTexture);
+	UStreamableSparseVolumeTexture* Streamable = Cast<UStreamableSparseVolumeTexture>(Arguments.ImportedObject);
 	if (Streamable && Arguments.SourceData && HasValidPayloads())
 	{
 		// We must call the Update of the asset source file in the main thread because UAssetImportData::Update execute some delegate we do not
@@ -888,13 +1004,6 @@ void UInterchangeSparseVolumeTextureFactory::SetupObject_GameThread(const FSetup
 		SetImportAssetDataParameters.SourceFiles = MoveTemp(SourceFiles);
 
 		Streamable->AssetImportData = UE::Interchange::FFactoryCommon::SetImportAssetData(SetImportAssetDataParameters);
-
-		if (AlternateTexturePath.IsSet())
-		{
-			// A file different from the source data has been used to create the texture.
-			// Set this file's path as the first file name
-			Streamable->AssetImportData->AddFileName(AlternateTexturePath.GetValue(), 0);
-		}
 	}
 #endif	  // WITH_EDITOR
 }
@@ -955,9 +1064,9 @@ void UInterchangeSparseVolumeTextureFactory::ClearBackupSourceData(const UObject
 
 bool UInterchangeSparseVolumeTextureFactory::HasValidPayloads() const
 {
-	for (const TOptional<UE::Interchange::FVolumePayloadData>& Payload : ProcessedPayloads)
+	for (const FVolumePayload& Payload : ProcessedPayloads)
 	{
-		if (Payload.IsSet())
+		if (Payload.PayloadData.IsSet())
 		{
 			return true;
 		}

@@ -4,16 +4,27 @@
 
 namespace UE::Interchange
 {
-	const FAttributeKey& FInterchangeVolumeNodeStaticData::GetGridDependenciesBaseKey()
+	const FAttributeKey& FInterchangeVolumeNodeStaticData::GetCustomGridDependeciesBaseKey()
 	{
 		static FAttributeKey AttributeKey(TEXT("__GridDependencies__"));
+		return AttributeKey;
+	}
+
+	const FAttributeKey& FInterchangeVolumeNodeStaticData::GetCustomFrameIndicesInAnimationBaseKey()
+	{
+		static FAttributeKey AttributeKey(TEXT("__FrameIndexInAnimation__"));
 		return AttributeKey;
 	}
 }
 
 UInterchangeVolumeNode::UInterchangeVolumeNode()
 {
-	GridDependencies.Initialize(Attributes, UE::Interchange::FInterchangeVolumeNodeStaticData::GetGridDependenciesBaseKey().ToString());
+	GridDependencies.Initialize(Attributes, UE::Interchange::FInterchangeVolumeNodeStaticData::GetCustomGridDependeciesBaseKey().ToString());
+
+	IndexInVolumeAnimation.Initialize(
+		Attributes,
+		UE::Interchange::FInterchangeVolumeNodeStaticData::GetCustomFrameIndicesInAnimationBaseKey().ToString()
+	);
 }
 
 FString UInterchangeVolumeNode::GetTypeName() const
@@ -31,29 +42,59 @@ bool UInterchangeVolumeNode::SetCustomFileName(const FString& AttributeValue)
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(FileName, FString);
 }
 
-int32 UInterchangeVolumeNode::GetGridDependeciesCount() const
+int32 UInterchangeVolumeNode::GetCustomGridDependeciesCount() const
 {
 	return GridDependencies.GetCount();
 }
 
-void UInterchangeVolumeNode::GetGridDependencies(TArray<FString>& OutDependencies) const
+void UInterchangeVolumeNode::GetCustomGridDependecies(TArray<FString>& OutDependencies) const
 {
 	GridDependencies.GetItems(OutDependencies);
 }
 
-void UInterchangeVolumeNode::GetGridDependency(const int32 Index, FString& OutDependency) const
+void UInterchangeVolumeNode::GetCustomGridDependency(const int32 Index, FString& OutDependency) const
 {
 	GridDependencies.GetItem(Index, OutDependency);
 }
 
-bool UInterchangeVolumeNode::AddGridDependencyUid(const FString& DependencyUid)
+bool UInterchangeVolumeNode::AddCustomGridDependency(const FString& DependencyUid)
 {
 	return GridDependencies.AddItem(DependencyUid);
 }
 
-bool UInterchangeVolumeNode::RemoveGridDependencyUid(const FString& DependencyUid)
+bool UInterchangeVolumeNode::RemoveCustomGridDependency(const FString& DependencyUid)
 {
 	return GridDependencies.RemoveItem(DependencyUid);
+}
+
+bool UInterchangeVolumeNode::GetCustomAnimationID(FString& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AnimationID, FString);
+}
+
+bool UInterchangeVolumeNode::SetCustomAnimationID(const FString& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AnimationID, FString);
+}
+
+void UInterchangeVolumeNode::GetCustomFrameIndicesInAnimation(TArray<int32>& OutVolumeIndices) const
+{
+	IndexInVolumeAnimation.GetItems(OutVolumeIndices);
+}
+
+void UInterchangeVolumeNode::GetCustomFrameIndexInAnimation(int32 IndexIndex, int32& OutIndex) const
+{
+	IndexInVolumeAnimation.GetItem(IndexIndex, OutIndex);
+}
+
+bool UInterchangeVolumeNode::AddCustomFrameIndexInAnimation(int32 Index)
+{
+	return IndexInVolumeAnimation.AddItem(Index);
+}
+
+bool UInterchangeVolumeNode::RemoveCustomFrameIndexInAnimation(int32 FrameIndex)
+{
+	return IndexInVolumeAnimation.RemoveItem(FrameIndex);
 }
 
 FString UInterchangeVolumeGridNode::GetTypeName() const

@@ -7,10 +7,12 @@
 #include "Mesh/InterchangeMeshPayloadInterface.h"
 #include "Texture/InterchangeBlockedTexturePayloadInterface.h"
 #include "Texture/InterchangeTexturePayloadInterface.h"
-#include "UObject/Object.h"
-#include "UObject/ObjectMacros.h"
+#include "Volume/InterchangeVolumePayloadInterface.h"
 
 #include "USDStageOptions.h"
+
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
 
 #include "InterchangeUsdTranslator.generated.h"
 
@@ -72,6 +74,7 @@ class UInterchangeUSDTranslator
 	, public IInterchangeTexturePayloadInterface
 	, public IInterchangeBlockedTexturePayloadInterface
 	, public IInterchangeAnimationPayloadInterface
+	, public IInterchangeVolumePayloadInterface
 {
 	GENERATED_BODY()
 
@@ -110,10 +113,12 @@ public:
 	virtual TArray<UE::Interchange::FAnimationPayloadData> GetAnimationPayloadData(
 		const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries
 	) const override;
+
+	virtual TOptional<UE::Interchange::FVolumePayloadData> GetVolumePayloadData(const UE::Interchange::FVolumePayloadKey& PayloadKey) const override;
 	/** End Interchange payload interfaces */
 
 private:
-	TUniquePtr<UE::InterchangeUsdTranslator::Private::UInterchangeUSDTranslatorImpl> Impl;
+	mutable TUniquePtr<UE::InterchangeUsdTranslator::Private::UInterchangeUSDTranslatorImpl> Impl;
 
 	UPROPERTY(Transient, DuplicateTransient)
 	mutable TObjectPtr<UInterchangeUsdTranslatorSettings> TranslatorSettings = nullptr;

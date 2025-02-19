@@ -32,6 +32,27 @@ namespace UE::Interchange::USD
 	// attributes.
 	const FString NeedsVTParentIdentifier = TEXT("USD_MI_NeedsVTParent");
 
+	// Used for volumetric material parameters, whenever we assign an SVT to a material as a fallback due
+	// to it's field name only
+	const FString VolumeFieldNameMaterialParameterPrefix = TEXT("USD_FieldName_");
+
+	// Custom attribute keys used to describe SVT info extracted from the USD custom schemas.
+	// We add these to the Volume nodes that the USD translator emits.
+	namespace SparseVolumeTexture
+	{
+		const FString AttributesAFormat = TEXT("USD_AttributesA_Format");
+		const FString AttributesBFormat = TEXT("USD_AttributesB_Format");
+
+		const FString AttributesAChannelR = TEXT("USD_AttributesA_R");
+		const FString AttributesAChannelG = TEXT("USD_AttributesA_G");
+		const FString AttributesAChannelB = TEXT("USD_AttributesA_B");
+		const FString AttributesAChannelA = TEXT("USD_AttributesA_A");
+		const FString AttributesBChannelR = TEXT("USD_AttributesB_R");
+		const FString AttributesBChannelG = TEXT("USD_AttributesB_G");
+		const FString AttributesBChannelB = TEXT("USD_AttributesB_B");
+		const FString AttributesBChannelA = TEXT("USD_AttributesB_A");
+	}
+
 	namespace Primvar
 	{
 		const FString Number = TEXT("USD_PrimvarNumber");
@@ -41,4 +62,4 @@ namespace UE::Interchange::USD
 		// Attribute that informs about the UID of a ShaderNode of type TextureSample
 		const FString ShaderNodeTextureSample = TEXT("USD_ShaderNodeTextureSample");
 	}
-}
+}	 // namespace UE::Interchange::USD

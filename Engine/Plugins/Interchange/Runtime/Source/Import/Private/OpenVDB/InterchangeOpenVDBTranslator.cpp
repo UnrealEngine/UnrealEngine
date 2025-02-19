@@ -26,6 +26,15 @@ static FAutoConsoleVariableRef CVarInterchangeEnableOpenVDBImport(
 	TEXT("Whether OpenVDB support is enabled via Interchange")
 );
 
+static int32 GMaxParallelFileReads = 16;
+static FAutoConsoleVariableRef CVarNumPerPrimLocks(
+	TEXT("Interchange.FeatureFlags.Import.OpenVDB.NumFileReadLocks"),
+	GMaxParallelFileReads,
+	TEXT("Maximum number of .vdb files that can be read concurrently. This uses system mutexes, which are limited and vary depending on your system."
+	),
+	ECVF_ReadOnly	 // We'll keep a static array of these for simplicity, so changing it during the session would be annoying to handle
+);
+
 namespace UE::InterchangeOpenVDBTranslator::Private
 {
 #if WITH_EDITOR
@@ -33,6 +42,16 @@ namespace UE::InterchangeOpenVDBTranslator::Private
 	{
 		TArray64<uint8> FileBytes;
 		TArray<FOpenVDBGridInfo> GridInfo;
+
+	private:
+		friend class UInterchangeOpenVDBTranslatorImpl;
+
+		// Index of our lock within the Impl's FileLocks. Having multiple locks allows concurrent file reads
+		int32 LockIndex = INDEX_NONE;
+
+		// We set this to true if we failed to load/open this file, so that we don't try again later and violate the
+		// assumption that the FileInfos are going to be read-only after they're returned from GetOrLoadFileInfo
+		bool bFailed = false;
 	};
 
 	EVolumeGridElementType GridTypeToInterchangeGridType(EOpenVDBGridType Type)
@@ -70,7 +89,115 @@ namespace UE::InterchangeOpenVDBTranslator::Private
 	class UInterchangeOpenVDBTranslatorImpl
 	{
 	public:
-		TMap<FString, FOpenVDBFileInfo> FileNameToInfo;
+		UInterchangeOpenVDBTranslatorImpl()
+		{
+			FileLocks = new FRWLock[GMaxParallelFileReads]();
+		}
+
+		~UInterchangeOpenVDBTranslatorImpl()
+		{
+			delete[] FileLocks;
+		}
+
+		UInterchangeOpenVDBTranslatorImpl(const UInterchangeOpenVDBTranslatorImpl& Other) = delete;
+		UInterchangeOpenVDBTranslatorImpl& operator=(const UInterchangeOpenVDBTranslatorImpl& Other) = delete;
+
+	public:
+		void ClearFileInfoEntries()
+		{
+			FWriteScopeLock WriteLock(FileNameToInfoLock);
+
+			FileNameToInfo.Reset();
+		}
+
+		void EnsureFileInfoEntries(const TArray<FString>& Filenames)
+		{
+			FWriteScopeLock WriteLock(FileNameToInfoLock);
+
+			for (const FString& Filename : Filenames)
+			{
+				if (FileNameToInfo.Contains(Filename))
+				{
+					continue;
+				}
+
+				TUniquePtr<FOpenVDBFileInfo> NewInfo = MakeUnique<FOpenVDBFileInfo>();
+				NewInfo->LockIndex = NextFileLockIndex++;
+
+				FileNameToInfo.Add(Filename, MoveTemp(NewInfo));
+			}
+		}
+
+		const FOpenVDBFileInfo* GetOrLoadFileInfo(const FString& Filename)
+		{
+			FOpenVDBFileInfo* Info = nullptr;
+			{
+				FReadScopeLock ReadLock(FileNameToInfoLock);
+
+				if (TUniquePtr<FOpenVDBFileInfo>* FoundInfo = FileNameToInfo.Find(Filename))
+				{
+					Info = FoundInfo->Get();
+				}
+			}
+			if (!Info)
+			{
+				return nullptr;
+			}
+
+			// Load on-demand if we need to
+			//
+			// Only try to do this once, and set bFailed to true if we failed, so that we can assume
+			// that nothing ever writes to this after we first try this on-demand load. With this assumption,
+			// we don't need to use read locks everywhere
+			{
+				FWriteScopeLock WriteLock(FileLocks[Info->LockIndex % GMaxParallelFileReads]);
+
+				if (!Info->bFailed && Info->FileBytes.Num() == 0)
+				{
+					if (!FPaths::FileExists(Filename))
+					{
+						UE_LOG(LogInterchangeImport, Error, TEXT("OpenVDB file could not be found: %s"), *Filename);
+						Info->bFailed = true;
+						return nullptr;
+					}
+
+					if (!FFileHelper::LoadFileToArray(Info->FileBytes, *Filename))
+					{
+						UE_LOG(LogInterchangeImport, Error, TEXT("OpenVDB file could not be loaded: %s"), *Filename);
+						Info->bFailed = true;
+						return nullptr;
+					}
+
+					const bool bCreateStrings = true;
+					if (!GetOpenVDBGridInfo(Info->FileBytes, bCreateStrings, &Info->GridInfo))
+					{
+						UE_LOG(LogInterchangeImport, Error, TEXT("Failed to read OpenVDB file: %s"), *Filename);
+						Info->bFailed = true;
+						return nullptr;
+					}
+				}
+			}
+
+			return Info;
+		}
+
+		const TMap<FString, TUniquePtr<FOpenVDBFileInfo>>& GetAllFileInfo() const
+		{
+			return FileNameToInfo;
+		}
+
+	private:
+		// We don't need this when translating files directly, as we can ensure FileNameToInfo only receives
+		// new entries on the game thread. If this translator is used indirectly however (i.e. through another
+		// translator like USDTranslator) we may be asked to return payload data for a file we never seen
+		// before and may need to open on-demand. Since payload retrieval can be multi-threaded, we may
+		// have multiple threads trying to add entries to FileNameToInfo at the same time, which is what
+		// this lock is for.
+		FRWLock FileNameToInfoLock;
+		TMap<FString, TUniquePtr<FOpenVDBFileInfo>> FileNameToInfo;
+
+		FRWLock* FileLocks = nullptr;
+		int32 NextFileLockIndex = 0;
 	};
 #else
 	class UInterchangeOpenVDBTranslatorImpl
@@ -146,12 +273,28 @@ bool UInterchangeOpenVDBTranslator::Translate(UInterchangeBaseNodeContainer& Nod
 		}
 	}
 
-	// Create all the entries we'll need in one thread
-	ImplPtr->FileNameToInfo.Reset();
-	for (const FString& Filename : Filenames)
+	// Group up multiple VDB files in a single animation ID, so that the SVT pipeline makes one animated SVT factory node out of the group.
+	//
+	// We try using the ID specified in the settings first, because it's handy to be able to drive this via the USD translator as
+	// the AnimationID will make it's way into the volume / grid node UIDs, which is cumbersome to patch up afterwards
+	FString AnimationID = Settings->AnimationID;
+	if (AnimationID.IsEmpty() && Filenames.Num() > 1)
 	{
-		ImplPtr->FileNameToInfo.Add(Filename);
+		FSHA1 SHA1;
+		for (const FString& Filename : Filenames)
+		{
+			SHA1.UpdateWithString(*Filename, Filename.Len());
+		}
+		SHA1.Final();
+
+		FSHAHash FilePathHash;
+		SHA1.GetHash(&FilePathHash.Hash[0]);
+		AnimationID = FilePathHash.ToString();
 	}
+
+	// Create all the entries we'll need in one thread
+	ImplPtr->ClearFileInfoEntries();
+	ImplPtr->EnsureFileInfoEntries(Filenames);
 
 	// Collect all the frame info in parallel
 	const int32 NumBatches = Filenames.Num();
@@ -160,35 +303,30 @@ bool UInterchangeOpenVDBTranslator::Translate(UInterchangeBaseNodeContainer& Nod
 		[ImplPtr, &Filenames](int32 FilenameIndex)
 		{
 			const FString& Filename = Filenames[FilenameIndex];
-			FOpenVDBFileInfo& FileInfo = ImplPtr->FileNameToInfo[Filename];
-
-			if (!FPaths::FileExists(Filename))
-			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("OpenVDB file could not be found: %s"), *Filename);
-				return;
-			}
-
-			if (!FFileHelper::LoadFileToArray(FileInfo.FileBytes, *Filename))
-			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("OpenVDB file could not be loaded: %s"), *Filename);
-				return;
-			}
-
-			const bool bCreateStrings = true;
-			if (!GetOpenVDBGridInfo(FileInfo.FileBytes, bCreateStrings, &FileInfo.GridInfo))
-			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("Failed to read OpenVDB file: %s"), *Filename);
-				return;
-			}
+			ImplPtr->GetOrLoadFileInfo(Filename);
 		}
 	);
 
-	for (const TPair<FString, FOpenVDBFileInfo>& Pair : ImplPtr->FileNameToInfo)
+	// Note that Filenames are sorted inside FindOpenVDBSequenceFileNames, so this is also our volume frame index into the animation,
+	// if we do have any (e.g. filenames [tornado_23.vdb, tornado_47.vdb, tornado_77.vdb] --> indices [0, 1, 2])
+	for (int32 FilenameIndex = 0; FilenameIndex < Filenames.Num(); ++FilenameIndex)
 	{
-		const FString& Filename = Pair.Key;
-		const FOpenVDBFileInfo& FileInfo = Pair.Value;
+		const FString& Filename = Filenames[FilenameIndex];
+		const FOpenVDBFileInfo* FileInfo = ImplPtr->GetOrLoadFileInfo(Filenames[FilenameIndex]);
+		if (!FileInfo)
+		{
+			continue;
+		}
 
-		const FString VolumeNodeUid = FPaths::GetBaseFilename(Filename);
+		const static FString VolumePrefix = TEXT("\\Volume\\");
+		const FString BaseFilename = FPaths::GetBaseFilename(Filename);
+
+		// Full filename helps prevent name collisions.
+		// AnimationID because the same volume may be used for different animations in the same import (e.g. via USD). In that case,
+		// we want to emit a factory node for each animation, but it is nice to retain the correspondence between translated node
+		// and factory node UIDs of just having the extra factory node prefix. That directly implies we need a separate volume node
+		// for each animation ID, and so the animation ID must be part of the node UID
+		const FString VolumeNodeUid = VolumePrefix + Filename + TEXT("\\") + AnimationID;
 
 		// Generate node for this file
 		UInterchangeVolumeNode* VolumeNode = nullptr;
@@ -200,14 +338,20 @@ bool UInterchangeOpenVDBTranslator::Translate(UInterchangeBaseNodeContainer& Nod
 			}
 
 			VolumeNode = NewObject<UInterchangeVolumeNode>(&NodeContainer);
-			VolumeNode->InitializeNode(VolumeNodeUid, VolumeNodeUid, EInterchangeNodeContainerType::TranslatedAsset);
+			VolumeNode->InitializeNode(VolumeNodeUid, BaseFilename, EInterchangeNodeContainerType::TranslatedAsset);
 			VolumeNode->SetAssetName(VolumeNodeUid);
 			VolumeNode->SetCustomFileName(Filename);
+			if (!AnimationID.IsEmpty())
+			{
+				VolumeNode->SetCustomAnimationID(AnimationID);
+				VolumeNode->AddCustomFrameIndexInAnimation(FilenameIndex);
+			}
+
 			NodeContainer.AddNode(VolumeNode);
 		}
 
 		// Generate nodes for each volume grid
-		for (const FOpenVDBGridInfo& GridInfo : FileInfo.GridInfo)
+		for (const FOpenVDBGridInfo& GridInfo : FileInfo->GridInfo)
 		{
 			const FString& GridName = GridInfo.Name;
 			const FString GridNodeUid = VolumeNodeUid + TEXT("_") + GridName;
@@ -227,7 +371,7 @@ bool UInterchangeOpenVDBTranslator::Translate(UInterchangeBaseNodeContainer& Nod
 			GridNode->SetCustomGridActiveAABBMax(GridInfo.VolumeActiveAABBMax);
 			GridNode->SetCustomGridActiveDimensions(GridInfo.VolumeActiveDim);
 
-			VolumeNode->AddGridDependencyUid(GridNodeUid);
+			VolumeNode->AddCustomGridDependency(GridNodeUid);
 
 			NodeContainer.AddNode(GridNode);
 			NodeContainer.SetNodeParentUid(GridNodeUid, VolumeNodeUid);
@@ -249,7 +393,7 @@ void UInterchangeOpenVDBTranslator::ReleaseSource()
 		return;
 	}
 
-	ImplPtr->FileNameToInfo.Reset();
+	ImplPtr->ClearFileInfoEntries();
 
 	if (TranslatorSettings)
 	{
@@ -328,10 +472,17 @@ TOptional<UE::Interchange::FVolumePayloadData> UInterchangeOpenVDBTranslator::Ge
 		return {};
 	}
 
-	FOpenVDBFileInfo* FoundInfo = ImplPtr->FileNameToInfo.Find(PayloadKey.FileName);
-	if (!FoundInfo)
+	// Note: We shouldn't need to lock FoundInfo's mutex to read from it after we got it:
+	// We're not going to write to it after the initial load anyway
+	const FOpenVDBFileInfo* FoundInfo = nullptr;
 	{
-		return {};
+		ImplPtr->EnsureFileInfoEntries({PayloadKey.FileName});
+
+		FoundInfo = ImplPtr->GetOrLoadFileInfo(PayloadKey.FileName);
+		if (!FoundInfo)
+		{
+			return {};
+		}
 	}
 
 	// Convert our custom struct to the one used by ConvertOpenVDBToSparseVolumeTexture
@@ -359,7 +510,7 @@ TOptional<UE::Interchange::FVolumePayloadData> UInterchangeOpenVDBTranslator::Ge
 
 	UE::Interchange::FVolumePayloadData Result;
 	bool bSucess = ConvertOpenVDBToSparseVolumeTexture(
-		FoundInfo->FileBytes,
+		const_cast<TArray64<uint8>&>(FoundInfo->FileBytes),	   // This function needs non-const access but it shouldn't ever write to anything
 		ImportOptions,
 		PayloadKey.VolumeBoundsMin,
 		Result.TextureData,

@@ -267,7 +267,28 @@ bool UInterchangeFactoryBaseNode::SetCustomReferenceObject(const FSoftObjectPath
 
 FString UInterchangeFactoryBaseNode::BuildFactoryNodeUid(const FString& TranslatedNodeUid)
 {
-	return TEXT("Factory_") + TranslatedNodeUid;
+	const static FString FactoryPrefix = TEXT("Factory_");
+
+	if (TranslatedNodeUid.StartsWith(FactoryPrefix))
+	{
+		return TranslatedNodeUid;
+	}
+
+	return FactoryPrefix + TranslatedNodeUid;
+}
+
+FString UInterchangeFactoryBaseNode::BuildTranslatedNodeUid(const FString& InFactoryNodeUid)
+{
+	const static FString FactoryPrefix = TEXT("Factory_");
+
+	FStringView View{InFactoryNodeUid};
+	if (View.StartsWith(FactoryPrefix))
+	{
+		View.RemovePrefix(FactoryPrefix.Len());
+		return FString{View};
+	}
+
+	return InFactoryNodeUid;
 }
 
 void UInterchangeFactoryBaseNode::ApplyAllCustomAttributeToObject(UObject* Object) const
@@ -314,7 +335,7 @@ void UInterchangeFactoryBaseNode::RestoreAllCustomAttributeDelegates()
 	{
 		AttributesAppliedThroughDelegatesKeySet.Add(Key);
 	}
-	
+
 	OnRestoreAllCustomAttributeDelegates();
 }
 

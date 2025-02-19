@@ -340,8 +340,10 @@ enum class EInterchangePropertyTracks : int32
 	StaticMeshForcedLodModel,
 	StaticMeshReverseCulling,
 	StaticMeshWorldPositionOffsetDisableDistance,
-
 	StaticMesh,
+
+	/** Heterogeneous Volume Component Properties */
+	HeterogeneousVolumeFrame,
 
 	None = -1 UMETA(hidden),
 	Visibility UE_DEPRECATED(5.6, "Renamed to 'ActorHiddenInGame'") = ActorHiddenInGame UMETA(hidden)

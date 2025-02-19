@@ -23,22 +23,22 @@ UClass* UInterchangeSparseVolumeTextureFactoryNode::GetObjectClass() const
 #endif
 }
 
-bool UInterchangeSparseVolumeTextureFactoryNode::GetCustomAttributesADataType(EInterchangeSparseVolumeTextureFormat& AttributeValue) const
+bool UInterchangeSparseVolumeTextureFactoryNode::GetCustomAttributesAFormat(EInterchangeSparseVolumeTextureFormat& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AttributesADataType, EInterchangeSparseVolumeTextureFormat);
 }
 
-bool UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesADataType(EInterchangeSparseVolumeTextureFormat AttributeValue)
+bool UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesAFormat(EInterchangeSparseVolumeTextureFormat AttributeValue)
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AttributesADataType, EInterchangeSparseVolumeTextureFormat);
 }
 
-bool UInterchangeSparseVolumeTextureFactoryNode::GetCustomAttributesBDataType(EInterchangeSparseVolumeTextureFormat& AttributeValue) const
+bool UInterchangeSparseVolumeTextureFactoryNode::GetCustomAttributesBFormat(EInterchangeSparseVolumeTextureFormat& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AttributesBDataType, EInterchangeSparseVolumeTextureFormat);
 }
 
-bool UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesBDataType(EInterchangeSparseVolumeTextureFormat AttributeValue)
+bool UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesBFormat(EInterchangeSparseVolumeTextureFormat AttributeValue)
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AttributesBDataType, EInterchangeSparseVolumeTextureFormat);
 }
@@ -121,4 +121,14 @@ bool UInterchangeSparseVolumeTextureFactoryNode::GetCustomAttributesBChannelW(FS
 bool UInterchangeSparseVolumeTextureFactoryNode::SetCustomAttributesBChannelW(FString AttributeValue)
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AttributesBChannelW, FString);
+}
+
+bool UInterchangeSparseVolumeTextureFactoryNode::GetCustomAnimationID(FString& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AnimationID, FString);
+}
+
+bool UInterchangeSparseVolumeTextureFactoryNode::SetCustomAnimationID(const FString& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AnimationID, FString);
 }

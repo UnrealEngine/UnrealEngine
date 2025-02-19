@@ -15,6 +15,7 @@
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDProjectSettings.h"
+#include "USDShadeConversion.h"
 #include "USDSkeletalDataConversion.h"
 #include "USDTypesConversion.h"
 #include "USDUnrealAssetInfo.h"
@@ -50,6 +51,7 @@
 #include "GroomCache.h"
 #include "InstancedFoliageActor.h"
 #include "LandscapeProxy.h"
+#include "Materials/Material.h"
 #include "Misc/PackageName.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Sound/AmbientSound.h"
@@ -114,6 +116,15 @@ static FAutoConsoleVariableRef CVarCheapUniquePrimPathGeneration(
 	GCheapUniquePrimPathGeneration,
 	TEXT(
 		"When exporting Levels and LevelSequences, we'll by default use a mechanism of ensuring unique prim paths that guarantees a unique path for each UObject. It can be somewhat expensive depending on the use-case, so if you have other ways of ensuring actor labels are unique, you can set this to true to use another method of producing unique prim paths that is much faster, but can't handle some kinds of actor label collisions."
+	)
+);
+
+static bool bRemoveDuplicates = true;
+static FAutoConsoleVariableRef CVarRemoveDuplicates(
+	TEXT("USD.Volume.RemoveDuplicateAnimatedFrames"),
+	bRemoveDuplicates,
+	TEXT(
+		"If this is true (default), the contents of a .VDB file are added only once to animated Sparse Volume Textures (SVT), even if the same file shows in multiple different time samples. If this is false, every OpenVDBAsset prim filePath time sample is parsed as a new frame on the animated SVT."
 	)
 );
 
@@ -1689,6 +1700,395 @@ EUsdDrawMode UsdUtils::GetAppliedDrawMode(const pxr::UsdPrim& Prim)
 		ensure(false);
 		return EUsdDrawMode::Default;
 	}
+}
+
+TMap<FString, UsdUtils::FVolumePrimInfo> UsdUtils::GetVolumeInfoByFilePathHash(const pxr::UsdPrim& VolumePrim)
+{
+	// Collect all the .vdb files that this prim wants to parse, and the desired fields/grids from them.
+	//
+	// In VDB terminology a "grid" is essentially a 3D texture, and can have formats like float, double3, half, etc.
+	// In USD the analogous term is "field", but essentially means the same thing. Possibly the terminology is abstracted
+	// to also fit the Field3D library, which we don't support it. Field/grid will be used interchangeably here.
+	//
+	// USD is very flexible and allows the user to reference specific grids from of each .vdb file. The syntax makes it
+	// difficult to find out at once all the grids we'll need to parse from each the .vdb files, so here we need to group them
+	// up first before deferring to the SparseVolumeTextureFactory.
+	//
+	// Note that USD allows a single Volume prim to reference grids from multiple .vdb files, and to also "timeSample" the
+	// file reference to allow for volume animations. This means that in UE a "Volume" prim corresponds to a single
+	// HeterogeneousVolumeActor, but which in turn can have any number of Sparse Volume Textures (one for each .vdb file referenced).
+
+	pxr::UsdVolVolume Volume{VolumePrim};
+	if (!Volume)
+	{
+		return {};
+	}
+
+	TMap<FString, FVolumePrimInfo> FilePathHashToInfo;
+
+	FScopedUsdAllocs UsdAllocs;
+
+	pxr::UsdStageRefPtr Stage = Volume.GetPrim().GetStage();
+
+	const std::map<pxr::TfToken, pxr::SdfPath>& FieldMap = Volume.GetFieldPaths();
+	for (std::map<pxr::TfToken, pxr::SdfPath>::const_iterator Iter = FieldMap.cbegin(); Iter != FieldMap.end(); ++Iter)
+	{
+		// This field name is the name of the field for the Volume prim, which can be anything and differ from the
+		// grid name within the .vdb files
+		const pxr::TfToken& FieldName = Iter->first;
+		const pxr::SdfPath& AssetPrimPath = Iter->second;
+
+		pxr::UsdPrim OpenVDBPrim = Stage->GetPrimAtPath(AssetPrimPath);
+		pxr::UsdVolOpenVDBAsset OpenVDBPrimSchema = pxr::UsdVolOpenVDBAsset{OpenVDBPrim};
+		if (OpenVDBPrimSchema)
+		{
+			pxr::UsdAttribute FilePathAttr = OpenVDBPrimSchema.GetFilePathAttr();
+
+			FString ResolvedVDBPath = UsdUtils::GetResolvedAssetPath(FilePathAttr, pxr::UsdTimeCode::Default());
+
+			// Find timesampled paths, if any
+			TArray<double> TimeSamplePathTimeCodes;
+			TArray<int32> TimeSamplePathIndices;
+			TArray<FString> TimeSamplePaths;
+
+			TMap<FString, int32> PathToIndex;
+
+			std::vector<double> TimeSamples;
+			if (FilePathAttr.GetTimeSamples(&TimeSamples) && TimeSamples.size() > 0)
+			{
+				UE::FSdfLayerOffset CombinedOffset = UsdUtils::GetPrimToStageOffset(UE::FUsdPrim{OpenVDBPrim});
+
+				TimeSamplePathTimeCodes.Reserve(TimeSamples.size());
+				TimeSamplePaths.Reserve(TimeSamples.size());
+				TimeSamplePathIndices.Reserve(TimeSamples.size());
+				for (double TimeSample : TimeSamples)
+				{
+					// We always want to store on the AssetUserData (which is where this stuff will end up in)
+					// the time codes in the layer where the actual OpenVDBPrim is authored. If that layer is referenced
+					// by a parent layer through an offset and scale, TimeSample will contain that offset and scale here,
+					// which we need to undo
+					double LayerLocalTimeCode = (TimeSample - CombinedOffset.Offset) / CombinedOffset.Scale;
+					TimeSamplePathTimeCodes.Add(LayerLocalTimeCode);
+
+					FString ResolvedFramePath = UsdUtils::GetResolvedAssetPath(FilePathAttr, TimeSample);
+
+					// If we had no default time sample to act as the "main file", take the first frame
+					if (ResolvedVDBPath.IsEmpty())
+					{
+						ResolvedVDBPath = ResolvedFramePath;
+					}
+
+					if (bRemoveDuplicates)
+					{
+						if (int32* FoundIndex = PathToIndex.Find(ResolvedFramePath))
+						{
+							TimeSamplePathIndices.Add(*FoundIndex);
+						}
+						else
+						{
+							TimeSamplePaths.Add(ResolvedFramePath);
+
+							const int32 NewIndex = TimeSamplePaths.Num() - 1;
+							PathToIndex.Add(ResolvedFramePath, NewIndex);
+							TimeSamplePathIndices.Add(NewIndex);
+						}
+					}
+					else
+					{
+						TimeSamplePaths.Add(ResolvedFramePath);
+
+						const int32 NewIndex = TimeSamplePaths.Num() - 1;
+						TimeSamplePathIndices.Add(NewIndex);
+					}
+				}
+			}
+
+			// Hash all the relevant file paths here: The collection of file paths to parse determines the SVT, and
+			// we want one FSparseVolumeTextureInfo per SVT
+			FString FilePathHashString;
+			{
+				FSHA1 SHA1;
+				SHA1.UpdateWithString(*ResolvedVDBPath, ResolvedVDBPath.Len());
+				for (const FString& TimeSamplePath : TimeSamplePaths)
+				{
+					SHA1.UpdateWithString(*TimeSamplePath, TimeSamplePath.Len());
+				}
+				SHA1.Final();
+
+				FSHAHash FilePathHash;
+				SHA1.GetHash(&FilePathHash.Hash[0]);
+
+				FilePathHashString = FilePathHash.ToString();
+			}
+
+			if (!ResolvedVDBPath.IsEmpty())
+			{
+				FVolumePrimInfo& SparseVolumeTextureInfo = FilePathHashToInfo.FindOrAdd(FilePathHashString);
+				SparseVolumeTextureInfo.SourceOpenVDBAssetPrimPaths.AddUnique(UsdToUnreal::ConvertPath(AssetPrimPath));
+				SparseVolumeTextureInfo.SourceVDBFilePath = ResolvedVDBPath;
+				SparseVolumeTextureInfo.TimeSamplePathTimeCodes = MoveTemp(TimeSamplePathTimeCodes);
+				SparseVolumeTextureInfo.TimeSamplePathIndices = MoveTemp(TimeSamplePathIndices);
+				SparseVolumeTextureInfo.TimeSamplePaths = MoveTemp(TimeSamplePaths);
+
+				FString FieldNameStr = UsdToUnreal::ConvertToken(FieldName);
+				SparseVolumeTextureInfo.VolumeFieldNames.AddUnique(FieldNameStr);
+
+				pxr::TfToken GridName;
+				pxr::UsdAttribute Attr = OpenVDBPrimSchema.GetFieldNameAttr();
+				if (Attr && Attr.Get<pxr::TfToken>(&GridName))
+				{
+					FString GridNameStr = UsdToUnreal::ConvertToken(GridName);
+
+					// Note we want this to add an entry to SparseVolumeTexture.GridNameToChannelNames even if we won't
+					// find the schema on the prim, as we'll use these entries to make sure the generated Sparse Volume
+					// Texture contains theses desired fields
+					TMap<FString, FString>& ChannelToComponent = SparseVolumeTextureInfo.GridNameToChannelComponentMapping.FindOrAdd(GridNameStr);
+
+					if (UsdUtils::PrimHasSchema(OpenVDBPrim.GetPrim(), UnrealIdentifiers::SparseVolumeTextureAPI))
+					{
+						// Parse desired data types for AttributesA and AttributesB channels
+						TFunction<void(pxr::TfToken, TOptional<ESparseVolumeAttributesFormat>&)> HandleAttribute =
+							[&OpenVDBPrim,
+							 &AssetPrimPath,
+							 &ResolvedVDBPath](pxr::TfToken AttrName, TOptional<ESparseVolumeAttributesFormat>& AttributeFormat)
+						{
+							using FormatMapType = std::unordered_map<pxr::TfToken, ESparseVolumeAttributesFormat, pxr::TfHash>;
+							using InverseFormatMapType = std::unordered_map<ESparseVolumeAttributesFormat, FString>;
+
+							// clang-format off
+							const static FormatMapType FormatMap = {
+								{pxr::TfToken("unorm8"),  ESparseVolumeAttributesFormat::Unorm8},
+								{pxr::TfToken("float16"), ESparseVolumeAttributesFormat::Float16},
+								{pxr::TfToken("float32"), ESparseVolumeAttributesFormat::Float32},
+							};
+							const static InverseFormatMapType InverseFormatMap = {
+								{ESparseVolumeAttributesFormat::Unorm8,  TEXT("unorm8")},
+								{ESparseVolumeAttributesFormat::Float16, TEXT("float16")},
+								{ESparseVolumeAttributesFormat::Float32, TEXT("float32")},
+							};
+							// clang-format on
+
+							pxr::TfToken DataType;
+							pxr::UsdAttribute AttrA = OpenVDBPrim.GetAttribute(AttrName);
+							if (AttrA && AttrA.Get<pxr::TfToken>(&DataType))
+							{
+								FormatMapType::const_iterator Iter = FormatMap.find(DataType);
+								if (Iter != FormatMap.end())
+								{
+									ESparseVolumeAttributesFormat TargetFormat = Iter->second;
+
+									// Check in case multiple OpenVDBAsset prims want different values for the data type
+									const bool bIsSet = AttributeFormat.IsSet();
+									if (bIsSet && AttributeFormat.GetValue() != TargetFormat)
+									{
+										const FString* ExistingFormat = nullptr;
+										InverseFormatMapType::const_iterator ExistingIter = InverseFormatMap.find(AttributeFormat.GetValue());
+										if (ExistingIter != InverseFormatMap.end())
+										{
+											ExistingFormat = &ExistingIter->second;
+										}
+
+										UE_LOG(
+											LogUsd,
+											Warning,
+											TEXT(
+												"OpenVDBAsset prims disagree on the attribute channel format for the Sparse Volume Texture generated for VDB file '%s' (encountered '%s' and '%s'). If there are multiple opinions for the attribute channel formats from different OpenVDBAsset prims, they must all agree!"
+											),
+											*ResolvedVDBPath,
+											*UsdToUnreal::ConvertToken(DataType),
+											ExistingFormat ? **ExistingFormat : TEXT("unknown")
+										);
+									}
+									else if (!bIsSet)
+									{
+										AttributeFormat = TargetFormat;
+									}
+								}
+								else
+								{
+									UE_LOG(
+										LogUsd,
+										Warning,
+										TEXT(
+											"Invalid Sparse Volume Texture attribute channel format '%s'. Available formats: 'unorm8', 'float16' and 'float32'."
+										),
+										*UsdToUnreal::ConvertToken(DataType),
+										*UsdToUnreal::ConvertPath(AssetPrimPath)
+									);
+								}
+							}
+						};
+						HandleAttribute(UnrealIdentifiers::UnrealSVTAttributesADataType, SparseVolumeTextureInfo.AttributesAFormat);
+						HandleAttribute(UnrealIdentifiers::UnrealSVTAttributesBDataType, SparseVolumeTextureInfo.AttributesBFormat);
+
+						// Parse desired channel assignment
+						pxr::VtArray<pxr::TfToken> DesiredChannels;
+						pxr::VtArray<pxr::TfToken> DesiredComponents;
+						pxr::UsdAttribute ComponentsAttr = OpenVDBPrim.GetAttribute(UnrealIdentifiers::UnrealSVTMappedGridComponents);
+						pxr::UsdAttribute ChannelsAttr = OpenVDBPrim.GetAttribute(UnrealIdentifiers::UnrealSVTMappedAttributeChannels);
+						if (ChannelsAttr &&														 //
+							ComponentsAttr &&													 //
+							ChannelsAttr.Get<pxr::VtArray<pxr::TfToken>>(&DesiredChannels) &&	 //
+							ComponentsAttr.Get<pxr::VtArray<pxr::TfToken>>(&DesiredComponents))
+						{
+							// These must always match of course
+							if (DesiredChannels.size() == DesiredComponents.size())
+							{
+								// If we have more than one OpenVDBAsset prim reading from the same VDB file, the declared component to
+								// channel mappings must be compatible
+								for (uint32 Index = 0; Index < DesiredChannels.size(); ++Index)
+								{
+									FString Channel = UsdToUnreal::ConvertString(DesiredChannels[Index]);
+									FString Component = UsdToUnreal::ConvertString(DesiredComponents[Index]);
+
+									if (const FString* ExistingComponentMapping = ChannelToComponent.Find(Channel))
+									{
+										if (Component != *ExistingComponentMapping)
+										{
+											UE_LOG(
+												LogUsd,
+												Warning,
+												TEXT(
+													"Found multiple OpenVDBAsset prims (including '%s') targetting the same grid '%s', but with with conflicting grid component to Sparse Volume Texture attribute channel mapping (for example, both components '%s' and '%s' are mapped to the same channel '%s', which is not allowed)"
+												),
+												*UsdToUnreal::ConvertPath(AssetPrimPath),
+												*GridNameStr,
+												**ExistingComponentMapping,
+												*Component,
+												*Channel
+											);
+										}
+									}
+									else
+									{
+										ChannelToComponent.Add(Channel, Component);
+									}
+								}
+							}
+							else
+							{
+								UE_LOG(
+									LogUsd,
+									Warning,
+									TEXT(
+										"Failed to parse custom component to attribute mapping from OpenVDBAsset prim '%s': The '%s' and '%s' attributes should have the same number of entries, but the former has %u entries while the latter has %u"
+									),
+									*UsdToUnreal::ConvertPath(AssetPrimPath),
+									*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedGridComponents),
+									*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedAttributeChannels),
+									DesiredComponents.size(),
+									DesiredChannels.size()
+								);
+							}
+						}
+					}
+				}
+			}
+			else
+			{
+				UE_LOG(
+					LogUsd,
+					Warning,
+					TEXT("Failed to find the VDB file '%s' referenced by OpenVDBAsset prim at path '%s'"),
+					*ResolvedVDBPath,
+					*UsdToUnreal::ConvertPath(AssetPrimPath)
+				);
+			}
+		}
+		else
+		{
+			UE_LOG(
+				LogUsd,
+				Warning,
+				TEXT("Failed to find an OpenVDBAsset prim at path '%s' for field '%s' of prim '%s'"),
+				*UsdToUnreal::ConvertPath(AssetPrimPath),
+				*UsdToUnreal::ConvertToken(FieldName),
+				*UsdToUnreal::ConvertPath(Volume.GetPrim().GetPath())
+			);
+		}
+	}
+
+	return FilePathHashToInfo;
+}
+
+TMultiMap<FString, FString> UsdUtils::GetVolumeMaterialParameterToFieldNameMap(const pxr::UsdPrim& VolumePrim)
+{
+	if (!VolumePrim)
+	{
+		return {};
+	}
+
+	FScopedUsdAllocs Allocs;
+
+	if (!UsdUtils::PrimHasSchema(VolumePrim, UnrealIdentifiers::SparseVolumeTextureAPI))
+	{
+		return {};
+	}
+
+	pxr::UsdAttribute FieldsAttr = VolumePrim.GetAttribute(UnrealIdentifiers::UnrealSVTMappedFields);
+	pxr::UsdAttribute ParametersAttr = VolumePrim.GetAttribute(UnrealIdentifiers::UnrealSVTMappedMaterialParameters);
+	if (!FieldsAttr || !ParametersAttr)
+	{
+		return {};
+	}
+
+	pxr::VtArray<pxr::TfToken> MappedFields;
+	pxr::VtArray<pxr::TfToken> MappedParameters;
+	if (!FieldsAttr.Get<pxr::VtArray<pxr::TfToken>>(&MappedFields) || !ParametersAttr.Get<pxr::VtArray<pxr::TfToken>>(&MappedParameters))
+	{
+		return {};
+	}
+
+	if (MappedFields.size() != MappedParameters.size())
+	{
+		UE_LOG(
+			LogUsd,
+			Warning,
+			TEXT(
+				"Failed to parse custom parsed texture to material parameter mapping from volume prim '%s': The '%s' and '%s' attributes should have the same number of entries, but the former has %u entries while the latter has %u"
+			),
+			*UsdToUnreal::ConvertPath(VolumePrim.GetPrimPath()),
+			*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedFields),
+			*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedMaterialParameters),
+			MappedFields.size(),
+			MappedParameters.size()
+		);
+		return {};
+	}
+
+	TMultiMap<FString, FString> MaterialParameterToFieldName;
+	for (uint32 Index = 0; Index < MappedFields.size(); ++Index)
+	{
+		FString FieldName = UsdToUnreal::ConvertString(MappedFields[Index]);
+		FString MaterialParameter = UsdToUnreal::ConvertString(MappedParameters[Index]);
+		MaterialParameterToFieldName.Add(MaterialParameter, FieldName);
+	}
+
+	return MaterialParameterToFieldName;
+}
+
+TArray<FString> UsdUtils::GetSparseVolumeTextureParameterNames(const UMaterial* Material)
+{
+	if (!Material)
+	{
+		return {};
+	}
+
+	TArray<FString> Result;
+
+	TMap<FMaterialParameterInfo, FMaterialParameterMetadata> SparseVolumeTextureParameters;
+	Material->GetAllParametersOfType(EMaterialParameterType::SparseVolumeTexture, SparseVolumeTextureParameters);
+
+	Result.Reserve(SparseVolumeTextureParameters.Num());
+	for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& ParameterPair : SparseVolumeTextureParameters)
+	{
+		const FMaterialParameterInfo& ParameterInfo = ParameterPair.Key;
+		FString ParameterName = ParameterInfo.Name.ToString();
+
+		Result.Add(ParameterName);
+	}
+
+	return Result;
 }
 
 TArray<TUsdStore<pxr::UsdPrim>> UsdUtils::GetAllPrimsOfType(
