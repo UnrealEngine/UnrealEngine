@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Injection/AnimNextModuleInjectionComponent.h"
 
@@ -193,4 +193,24 @@ uint32 FAnimNextModuleInjectionComponent::IncrementSerialNumber()
 		++SerialNumber;
 	}
 	return SerialNumber;
+}
+
+void FAnimNextModuleInjectionComponent::AddStructReferencedObjects(FReferenceCollector& Collector)
+{
+	for (TPair<FName, FInjectionRecord>& RequestPair : CurrentRequests)
+	{
+		RequestPair.Value.AddReferencedObjects(Collector);
+	}
+}
+
+void FAnimNextModuleInjectionComponent::FInjectionRecord::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (GraphRequest.IsValid())
+	{
+		GraphRequest->AddReferencedObjects(Collector);
+	}
+	if (ModifierRequest.IsValid())
+	{
+		ModifierRequest->AddReferencedObjects(Collector);
+	}
 }

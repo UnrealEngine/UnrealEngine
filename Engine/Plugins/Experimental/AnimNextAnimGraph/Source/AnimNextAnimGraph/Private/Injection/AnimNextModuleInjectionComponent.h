@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,6 +6,7 @@
 #include "DataInterface/AnimNextDataInterfaceHost.h"
 #include "Injection/InjectionRequest.h"
 #include "Module/AnimNextModuleInstanceComponent.h"
+#include "UObject/GCObject.h"
 #include "AnimNextModuleInjectionComponent.generated.h"
 
 namespace UE::AnimNext
@@ -25,6 +26,8 @@ struct FAnimNextModuleInjectionComponent : public FAnimNextModuleInstanceCompone
 
 	// Get the cached injection info for our module 
 	const UE::AnimNext::FInjectionInfo& GetInjectionInfo() const { return InjectionInfo; }
+
+	void AddStructReferencedObjects(class FReferenceCollector& Collector);
 
 private:
 	// FAnimNextModuleInstanceComponent interface
@@ -49,6 +52,8 @@ private:
 			return GraphRequest.IsValid() || ModifierRequest.IsValid();
 		}
 
+		void AddReferencedObjects(FReferenceCollector& Collector);
+
 		TSharedPtr<UE::AnimNext::FInjectionRequest> GraphRequest;
 		TSharedPtr<UE::AnimNext::FInjectionRequest> ModifierRequest;
 		uint32 SerialNumber = 0;
@@ -59,4 +64,13 @@ private:
 
 	// Serial number used to identify forwarded requests
 	uint32 SerialNumber = 0;
+};
+
+template<>
+struct TStructOpsTypeTraits<FAnimNextModuleInjectionComponent> : public TStructOpsTypeTraitsBase2<FAnimNextModuleInjectionComponent>
+{
+	enum
+	{
+		WithAddStructReferencedObjects = true,
+	};
 };
