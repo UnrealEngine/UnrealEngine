@@ -423,11 +423,12 @@ protected:
 	struct FScopedDataTableChange
 	{
 		FScopedDataTableChange(UDataTable* InTable);
+		FScopedDataTableChange(UDataTable* InTable,FName Row);
 		~FScopedDataTableChange();
 
 	private:
 		UDataTable* Table;
-
+		FName RowName;
 		static TMap<UDataTable*, int32> ScopeCount;
 		static FTransactionallySafeCriticalSection CriticalSection;
 	};
