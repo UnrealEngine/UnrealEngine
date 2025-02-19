@@ -102,6 +102,7 @@
 #include "MeshDrawCommandStats.h"
 #include "LocalFogVolumeRendering.h"
 #include "OIT/OIT.h"
+#include "TranslucentLighting.h"
 #include "Rendering/CustomRenderPass.h"
 #include "Stats/ThreadIdleStats.h"
 #include "CustomRenderPassSceneCapture.h"
@@ -2716,7 +2717,8 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 			ShouldRenderVolumetricCloudWithBlueNoise_GameThread(Scene, *ViewInfo) ||
 			UseVirtualShadowMaps(Scene->GetShaderPlatform(), Scene->GetFeatureLevel()) ||
 			Substrate::IsGlintEnabled(ViewInfo->GetShaderPlatform()) ||
-			IsHairStrandsSupported(EHairStrandsShaderType::Strands, ViewInfo->GetShaderPlatform());
+			IsHairStrandsSupported(EHairStrandsShaderType::Strands, ViewInfo->GetShaderPlatform()) ||
+			IsTranslucencyLightingVolumeUsingBlueNoise();
 		GEngine->LoadBlueNoiseTexture(LoadVector2BlueNoiseTexture);
 
 		if (Substrate::IsGlintEnabled(ViewInfo->GetShaderPlatform()))

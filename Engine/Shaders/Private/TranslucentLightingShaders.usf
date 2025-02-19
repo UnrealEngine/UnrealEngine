@@ -8,10 +8,7 @@
 #include "Common.ush"
 #include "SHCommon.ush"
 #include "SceneTexturesCommon.ush"
-
-#if INJECTION_PIXEL_SHADER
-	#include "ShadowProjectionCommon.ush"
-#endif
+#include "BlueNoise.ush"
 
 struct FWriteToSliceVertexOutput
 {
@@ -94,8 +91,40 @@ SamplerState TranslucencyLightingVolumeAmbientSampler;
 Texture3D TranslucencyLightingVolumeDirectional;
 SamplerState TranslucencyLightingVolumeDirectionalSampler;
 
+Texture3D HistoryAmbient;
+Texture3D HistoryDirectional;
+
+SamplerState HistoryAmbientSampler;
+SamplerState HistoryDirectionalSampler;
+
 uint3 VolumeSize;
 float TexelSize;
+
+float4 PrevTranslucencyLightingVolumeMin;
+float4 PrevTranslucencyLightingVolumeInvSize;
+
+float3 HistoryTextureBilinearUVMin;
+float3 HistoryTextureBilinearUVMax;
+
+float3 GetTranslatedWorldPositionFromTranslucencyLightingVolumeUVW(float3 UVW)
+{
+	return View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].xyz + UVW / View.TranslucencyLightingVolumeInvSize[VolumeCascadeIndex].xyz;
+}
+
+float GetBorderLerpFactor(float3 UVW)
+{
+	// Larger values result in a shorter transition distance
+	float TransitionScale = 10;
+
+	// Rescale the UVs to make the fade go to 0 before the edge of the volume
+	float3 FadeUVs = UVW * (1 + 4 * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w) - 2 * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w;
+	// Setup a 3d lerp factor going to 0 near the edge of the outer volume
+	float3 LerpFactors = saturate((.5f - abs(FadeUVs - .5f)) * TransitionScale);
+	float FinalLerpFactor = LerpFactors.x * LerpFactors.y * LerpFactors.z;
+	
+	//FinalLerpFactor = 1.0f;
+	return FinalLerpFactor;
+}
 
 /** Filters the volume lighting to reduce aliasing. */
 [numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, THREADGROUP_SIZE_Z)]
@@ -115,6 +144,38 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 #define USE_FILTER 1
 
 #if USE_FILTER
+
+#if USE_TEMPORAL_REPROJECTION
+
+	TextureValue0 = Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV);
+	TextureValue1 = Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV);
+
+	float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromTranslucencyLightingVolumeUVW(VolumeUV);
+	float3 HistoryUV = (TranslatedWorldPosition - PrevTranslucencyLightingVolumeMin.xyz) * PrevTranslucencyLightingVolumeInvSize.xyz;
+
+	float4 HistoryTextureValue0 = Texture3DSample(HistoryAmbient, HistoryAmbientSampler, HistoryUV);
+	float4 HistoryTextureValue1 = Texture3DSample(HistoryDirectional, HistoryDirectionalSampler, HistoryUV);
+
+	float HistoryAlpha = 0.9f;
+
+	if (any(HistoryUV < HistoryTextureBilinearUVMin) || any(HistoryUV > HistoryTextureBilinearUVMax))
+	{
+		HistoryAlpha = 0;
+	}
+
+	if (VolumeCascadeIndex == 1)
+	{
+		// fade out at border to prevent issues with usage of clamped sampler during shading passes
+		HistoryAlpha *= GetBorderLerpFactor(VolumeUV);
+	}
+
+
+	TextureValue0 = lerp(TextureValue0, HistoryTextureValue0, HistoryAlpha);
+	TextureValue1 = lerp(TextureValue1, HistoryTextureValue1, HistoryAlpha);
+
+	float InvWeight = 1;
+
+#else // !USE_TEMPORAL_REPROJECTION
 
 	// Use trilinear filtering to filter neighbors to the current voxel with minimal texture fetches
 	TextureValue0 += Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV + .5f * TexelSize * float3(1, 1, 1));
@@ -136,6 +197,8 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	TextureValue1 += Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV + .5f * TexelSize * float3(-1, -1, -1));
 
 	float InvWeight = 1.0f / 8;
+
+#endif // !USE_TEMPORAL_REPROJECTION
 
 #else
 

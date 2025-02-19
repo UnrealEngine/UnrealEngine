@@ -1000,6 +1000,19 @@ uint64 FStochasticLightingViewState::GetGPUSizeBytes(bool bLogSizes) const
 		GetRenderTargetGPUSizeBytes(SceneNormalHistory, bLogSizes);
 }
 
+uint64 FTranslucencyLightingViewState::GetGPUSizeBytes(bool bLogSizes) const
+{
+	uint64 TotalSize = 0;
+
+	for (int32 Index = 0; Index < TVC_MAX; Index++)
+	{
+		TotalSize += GetRenderTargetGPUSizeBytes(HistoryAmbient[Index], bLogSizes);
+		TotalSize += GetRenderTargetGPUSizeBytes(HistoryDirectional[Index], bLogSizes);
+	}
+
+	return TotalSize;
+}
+
 uint64 FPersistentGlobalDistanceFieldData::GetGPUSizeBytes(bool bLogSizes) const
 {
 	uint64 TotalSize =
@@ -1096,6 +1109,7 @@ uint64 FSceneViewState::GetGPUSizeBytes(bool bLogSizes) const
 	TotalSize += GetRenderTargetGPUSizeBytes(SubsurfaceScatteringQualityHistoryRT, bLogSizes);
 	TotalSize += Lumen.GetGPUSizeBytes(bLogSizes);
 	TotalSize += MegaLights.GetGPUSizeBytes(bLogSizes);
+	TotalSize += TranslucencyLighting.GetGPUSizeBytes(bLogSizes);
 	TotalSize += GetRenderTargetGPUSizeBytes(BloomFFTKernel.Spectral, bLogSizes);
 	TotalSize += GetBufferGPUSizeBytes(BloomFFTKernel.ConstantsBuffer, bLogSizes);
 	TotalSize += GetBufferGPUSizeBytes(FilmGrainCache.ConstantsBuffer, bLogSizes);

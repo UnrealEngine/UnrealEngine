@@ -48,6 +48,7 @@
 #include "MegaLights/MegaLightsViewState.h"
 #include "StochasticLighting/StochasticLightingViewState.h"
 #include "VolumetricRenderTargetViewStateData.h"
+#include "TranslucentLightingViewState.h"
 #include "GPUScene.h"
 #include "DynamicBVH.h"
 #include "OIT/OIT.h"
@@ -1003,6 +1004,8 @@ public:
 
 	// Shared by Lumen and Mega Lights
 	FStochasticLightingViewState StochasticLighting;
+
+	FTranslucencyLightingViewState TranslucencyLighting;
 
 	// Heterogeneous Volumes cached data stores
 	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters> OrthoVoxelGridUniformBuffer = nullptr;

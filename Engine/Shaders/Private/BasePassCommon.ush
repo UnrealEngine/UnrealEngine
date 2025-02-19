@@ -120,6 +120,8 @@ struct FSharedBasePassInterpolants
 #define TranslucencyLightingVolumeDirectionalInner TranslucentBasePass.TranslucencyLightingVolumeDirectionalInner
 #define TranslucencyLightingVolumeDirectionalOuter TranslucentBasePass.TranslucencyLightingVolumeDirectionalOuter
 
+#define TranslucencyLightingRandomPositionOffsetRadius TranslucentBasePass.TranslucencyLightingRandomPositionOffsetRadius
+
 #include "TranslucencyVolumeCommon.ush"
 
 #include "SphericalGaussian.ush"

@@ -48,10 +48,11 @@ struct FTranslucencyLightingVolumeTextures
 };
 
 BEGIN_SHADER_PARAMETER_STRUCT(FTranslucencyLightingVolumeParameters, )
-SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeAmbientInner)
-SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeAmbientOuter)
-SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeDirectionalInner)
-SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeDirectionalOuter)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeAmbientInner)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeAmbientOuter)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeDirectionalInner)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyLightingVolumeDirectionalOuter)
+	SHADER_PARAMETER(float, TranslucencyLightingRandomPositionOffsetRadius)
 END_SHADER_PARAMETER_STRUCT()
 
 /** Utility for batching together multiple lighting injections */
@@ -112,6 +113,8 @@ public:
 
 /** Initializes translucency volume lighting shader parameters from an optional textures struct. If null or uninitialized, fallback textures are used. */
 FTranslucencyLightingVolumeParameters GetTranslucencyLightingVolumeParameters(FRDGBuilder& GraphBuilder, const FTranslucencyLightingVolumeTextures& Textures, const FViewInfo& View);
+
+bool IsTranslucencyLightingVolumeUsingBlueNoise();
 
 void InjectTranslucencyLightingVolume(
 	FRDGBuilder& GraphBuilder,

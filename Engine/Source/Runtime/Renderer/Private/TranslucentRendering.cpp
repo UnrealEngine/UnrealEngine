@@ -1154,7 +1154,7 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 	OIT::SetOITParameters(GraphBuilder, View, BasePassParameters.OIT, OITData);
 
 	// Only use blue noise resources if VSM quality is set to high
-	if (IsVSMTranslucentHighQualityEnabled())
+	if (IsVSMTranslucentHighQualityEnabled() || IsTranslucencyLightingVolumeUsingBlueNoise())
 	{
 		BasePassParameters.BlueNoise = GetBlueNoiseParameters();
 	}
