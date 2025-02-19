@@ -12,9 +12,12 @@ class UMaterialExpressionExternalCodeBase : public UMaterialExpression
 	GENERATED_BODY()
 
 public:
-	/** Identifier of the external HLSL code this expression inserts into the material shader. */
+	/**
+	 * List of identifiers of the external HLSL code this expression inserts into the material shader.
+	 * If the number of elements is 1, the single element will always be used. Otherwise, OutputIndex selects the respective identifier.
+	 */
 	UPROPERTY(Config)
-	FName ExternalCodeIdentifier;
+	TArray<FName> ExternalCodeIdentifiers;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

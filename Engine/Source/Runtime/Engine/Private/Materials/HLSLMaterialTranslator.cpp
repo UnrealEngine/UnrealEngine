@@ -12284,37 +12284,37 @@ int32 FHLSLMaterialTranslator::SceneDepthWithoutWater(int32 Offset, int32 Viewpo
 
 int32 FHLSLMaterialTranslator::GetCloudSampleAltitude()
 {
-	return AddCodeChunk(MCT_Float, TEXT("MaterialExpressionCloudSampleAltitude(Parameters)"));
+	return AddExternalCodeChunk(TEXT("GetCloudSampleAltitude"));
 }
 
 int32 FHLSLMaterialTranslator::GetCloudSampleAltitudeInLayer()
 {
-	return AddCodeChunk(MCT_Float, TEXT("MaterialExpressionCloudSampleAltitudeInLayer(Parameters)"));
+	return AddExternalCodeChunk(TEXT("GetCloudSampleAltitudeInLayer"));
 }
 
 int32 FHLSLMaterialTranslator::GetCloudSampleNormAltitudeInLayer()
 {
-	return AddCodeChunk(MCT_Float, TEXT("MaterialExpressionCloudSampleNormAltitudeInLayer(Parameters)"));
+	return AddExternalCodeChunk(TEXT("GetCloudSampleNormAltitudeInLayer"));
 }
 
 int32 FHLSLMaterialTranslator::GetCloudSampleShadowSampleDistance()
 {
-	return AddCodeChunk(MCT_Float, TEXT("MaterialExpressionVolumeSampleShadowSampleDistance(Parameters)"));
+	return AddExternalCodeChunk(TEXT("GetCloudSampleShadowSampleDistance"));
 }
 
 int32 FHLSLMaterialTranslator::GetVolumeSampleConservativeDensity()
 {
-	return AddCodeChunk(MCT_Float4, TEXT("MaterialExpressionVolumeSampleConservativeDensity(Parameters)"));
+	return AddExternalCodeChunk(TEXT("GetVolumeSampleConservativeDensity"));
 }
 
 int32 FHLSLMaterialTranslator::GetCloudEmptySpaceSkippingSphereCenterWorldPosition()
 {
-	return AddCodeChunk(MCT_Float3, TEXT("MaterialExpressionCloudEmptySpaceSkippingSphereCenterWorldPosition(Parameters)"));
+	return AddExternalCodeChunk(TEXT("GetCloudEmptySpaceSkippingSphereCenterWorldPosition"));
 }
 
 int32 FHLSLMaterialTranslator::GetCloudEmptySpaceSkippingSphereRadius()
 {
-	return AddCodeChunk(MCT_Float1, TEXT("MaterialExpressionCloudEmptySpaceSkippingSphereRadius(Parameters)"));
+	return AddExternalCodeChunk(TEXT("GetCloudEmptySpaceSkippingSphereRadius"));
 }
 
 int32 FHLSLMaterialTranslator::CustomPrimitiveData(int32 OutputIndex, EMaterialValueType Type)

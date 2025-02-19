@@ -593,14 +593,23 @@ void UMaterialExpressionTangent::Build(MIR::FEmitter& Emitter)
 
 void UMaterialExpressionExternalCodeBase::Build(MIR::FEmitter& Emitter)
 {
-	if (const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifier))
+	if (ExternalCodeIdentifiers.IsEmpty())
 	{
-		MIR::FValue* Value = Emitter.EmitExternalCode(ExternalCodeDeclaration);
-		Emitter.Output(0, Value);
+		Emitter.Error(TEXT("Material expression is missing external code identifiers"));
+		return;
 	}
-	else
+
+	for (int32 OutputIndex = 0; OutputIndex < ExternalCodeIdentifiers.Num(); ++OutputIndex)
 	{
-		Emitter.Errorf(TEXT("Missing external code declaration for '%s'"), *ExternalCodeIdentifier.ToString());
+		if (const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifiers[OutputIndex]))
+		{
+			MIR::FValue* Value = Emitter.EmitExternalCode(ExternalCodeDeclaration);
+			Emitter.Output(OutputIndex, Value);
+		}
+		else
+		{
+			Emitter.Errorf(TEXT("Missing external code declaration for '%s' [OutputIndex=%d]"), *ExternalCodeIdentifiers[OutputIndex].ToString(), OutputIndex);
+		}
 	}
 }
 

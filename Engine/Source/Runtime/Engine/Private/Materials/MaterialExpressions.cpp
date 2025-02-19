@@ -3808,11 +3808,24 @@ UMaterialExpressionMeshPaintTextureObject::UMaterialExpressionMeshPaintTextureOb
 
 int32 UMaterialExpressionExternalCodeBase::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	if (const FMaterialExternalCodeDeclaration* ExternalCode = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifier))
+	// Validate output index for given number of code identifiers
+	if (ExternalCodeIdentifiers.Num() == 1)
 	{
-		return Compiler->ExternalCode(*ExternalCode);
+		OutputIndex = 0;
 	}
-	return Compiler->Errorf(TEXT("Missing external code declaration for '%s'"), *ExternalCodeIdentifier.ToString());
+	else if (OutputIndex < 0 || OutputIndex >= ExternalCodeIdentifiers.Num())
+	{
+		return Compiler->Errorf(TEXT("OutputIndex (%d) out of range, material expression has only %d external code entry/entries"), OutputIndex, ExternalCodeIdentifiers.Num());
+	}
+	
+	// Find identifier in external code registry
+	const FMaterialExternalCodeDeclaration* ExternalCode = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifiers[OutputIndex]);
+	if (!ExternalCode)
+	{
+		return Compiler->Errorf(TEXT("Missing external code declaration for '%s'"), *ExternalCodeIdentifiers[OutputIndex].ToString());
+	}
+
+	return Compiler->ExternalCode(*ExternalCode);
 }
 
 #endif
@@ -22203,20 +22216,6 @@ UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput::UMaterialExpressionVo
 }
 
 #if WITH_EDITOR
-int32 UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (OutputIndex == 0)
-	{
-		return Compiler->GetCloudEmptySpaceSkippingSphereCenterWorldPosition();
-	}
-	else if (OutputIndex == 1)
-	{
-		return Compiler->GetCloudEmptySpaceSkippingSphereRadius();
-	}
-
-	return Compiler->Errorf(TEXT("Invalid input parameter"));
-}
-
 void UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Volumetric Cloud Empty Space Skipping Input <Experimental>"));
@@ -22307,28 +22306,6 @@ UMaterialExpressionCloudSampleAttribute::UMaterialExpressionCloudSampleAttribute
 }
 
 #if WITH_EDITOR
-int32 UMaterialExpressionCloudSampleAttribute::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (OutputIndex == 0)
-	{
-		return Compiler->GetCloudSampleAltitude();
-	}
-	else if (OutputIndex == 1)
-	{
-		return Compiler->GetCloudSampleAltitudeInLayer();
-	}
-	else if (OutputIndex == 2)
-	{
-		return Compiler->GetCloudSampleNormAltitudeInLayer();
-	}
-	else if (OutputIndex == 3)
-	{
-		return Compiler->GetCloudSampleShadowSampleDistance();
-	}
-
-	return Compiler->Errorf(TEXT("Invalid input parameter"));
-}
-
 void UMaterialExpressionCloudSampleAttribute::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Cloud Sample Attributes"));
