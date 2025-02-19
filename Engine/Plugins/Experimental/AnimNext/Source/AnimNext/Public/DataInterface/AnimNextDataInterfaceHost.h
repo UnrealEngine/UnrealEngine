@@ -30,7 +30,7 @@ private:
 	virtual const UAnimNextDataInterface* GetDataInterface() const = 0;
 
 	// Get the memory for the supplied variable, at the specified index
-	// @param    InVariableIndex    The index into the data interface of the variable
+	// @param    InVariableIndex    The index into the variables of the host
 	// @param    InVariableName     The name of the variable
 	// @param    InVariableProperty The property of the variable
 	virtual uint8* GetMemoryForVariable(int32 InVariableIndex, FName InVariableName, const FProperty* InVariableProperty) const = 0;

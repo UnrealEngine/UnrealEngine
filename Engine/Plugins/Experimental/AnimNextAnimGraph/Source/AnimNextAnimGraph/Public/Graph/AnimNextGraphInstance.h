@@ -186,17 +186,24 @@ private:
 		{
 			FVariable() = default;
 
-			FVariable(const FName& InVariableName, int32 InVariableIndex, const FProperty* InProperty, uint8* InMemory)
+			FVariable(const FName& InVariableName, int32 InInterfaceVariableIndex, const FProperty* InProperty, uint8* InMemory)
 				: VariableName(InVariableName)
-				, VariableIndex(InVariableIndex)
+				, InterfaceVariableIndex(InInterfaceVariableIndex)
 				, Property(InProperty)
 				, Memory(InMemory)
 			{
 			}
 
+			// Name of the variable
 			FName VariableName;
-			int32 VariableIndex = INDEX_NONE;
+
+			// Index of the variable in the public variables property bag for DataInterface
+			int32 InterfaceVariableIndex = INDEX_NONE;
+
+			// Cached property of the variable, used for type validation
 			const FProperty* Property = nullptr;
+
+			// Memory of the variable, bound to the 'outermost' container's property bag that implements DataInterface
 			uint8* Memory = nullptr;
 		};
 
