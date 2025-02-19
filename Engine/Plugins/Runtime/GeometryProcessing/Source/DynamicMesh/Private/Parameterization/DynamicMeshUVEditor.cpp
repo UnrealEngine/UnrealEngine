@@ -1718,7 +1718,7 @@ bool FDynamicMeshUVEditor::UDIMPack(int32 TargetTextureResolution, float GutterS
 }
 
 
-double  FDynamicMeshUVEditor::DetermineAreaFromUVs(const FDynamicMeshUVOverlay& UVOverlay, const TArray<int32>& Triangles, FAxisAlignedBox2f* BoundingBox)
+double FDynamicMeshUVEditor::DetermineAreaFromUVs(const FDynamicMeshUVOverlay& UVOverlay, const TArray<int32>& Triangles, FAxisAlignedBox2f* BoundingBox)
 {
 	if (BoundingBox)
 	{
@@ -1743,3 +1743,24 @@ double  FDynamicMeshUVEditor::DetermineAreaFromUVs(const FDynamicMeshUVOverlay& 
 
 	return Area2D;
 }
+
+void FDynamicMeshUVEditor::TransformTriangleSelectionUVs(FDynamicMeshUVOverlay& UVOverlay, TConstArrayView<int32> Triangles, TFunctionRef<FVector2f(const FVector2f&)> TransformFunc)
+{
+	TSet<int32> Elements;
+	for (int32 TID : Triangles)
+	{
+		FIndex3i Tri = UVOverlay.GetTriangle(TID);
+		if (Tri.A != INDEX_NONE)
+		{
+			Elements.Add(Tri.A);
+			Elements.Add(Tri.B);
+			Elements.Add(Tri.C);
+		}
+	}
+	for (int32 EID : Elements)
+	{
+		FVector2f UV = UVOverlay.GetElement(EID);
+		UVOverlay.SetElement(EID, TransformFunc(UV));
+	}
+}
+

@@ -11,6 +11,7 @@ namespace UE::Dataflow
 	{
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAddUVChannelDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAutoUnwrapUVDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMergeUVIslandsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoxProjectUVDataflowNode);
 	}
 }
@@ -57,6 +58,72 @@ void FAddUVChannelDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const 
 
 		SetValue(Context, MoveTemp(InCollection), &Collection);
 		SetValue(Context, NewUVChannel, &UVChannel);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////
+
+FMergeUVIslandsDataflowNode::FMergeUVIslandsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&FaceSelection);
+	RegisterInputConnection(&UVChannel);
+	RegisterInputConnection(&AreaDistortionThreshold).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxNormalDeviationDeg).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&NormalSmoothingRounds).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&NormalSmoothingAlpha).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterOutputConnection(&Collection, &Collection);
+}
+
+void FMergeUVIslandsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const int32 FaceCount = InCollection.NumElements(FGeometryCollection::FacesGroup);
+		if (FaceCount == 0)
+		{
+			// nothing to do : forward and exit 
+			SafeForwardInput(Context, &Collection, &Collection);
+			return;
+		}
+
+		const int32 InUVChannel = GetValue(Context, &UVChannel);
+		UE::PlanarCut::FMergeIslandSettings MergeIslandSettings;
+		MergeIslandSettings.MaxNormalDeviationDeg = GetValue(Context, &MaxNormalDeviationDeg);
+		MergeIslandSettings.AreaDistortionThreshold = GetValue(Context, &AreaDistortionThreshold);
+		MergeIslandSettings.NormalSmoothingAlpha = GetValue(Context, &NormalSmoothingAlpha);
+		MergeIslandSettings.NormalSmoothingRounds = GetValue(Context, &NormalSmoothingRounds);
+
+		TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InCollection.NewCopy<FGeometryCollection>());
+		check(GeomCollection.IsValid());
+
+		if (IsConnected(&FaceSelection))
+		{
+			const FDataflowFaceSelection& InFaceSelection = GetValue(Context, &FaceSelection);
+			if (InFaceSelection.Num() > 0)
+			{
+				TArray<bool> FacesToUnwrap;
+				FacesToUnwrap.SetNumUninitialized(InFaceSelection.Num());
+				for (int32 Index = 0; Index < InFaceSelection.Num(); ++Index)
+				{
+					FacesToUnwrap[Index] = InFaceSelection.IsSelected(Index);
+				}
+
+				UE::PlanarCut::MergeUVIslands(InUVChannel, *GeomCollection, MergeIslandSettings,
+					FacesToUnwrap, nullptr /* progress */);
+			}
+		}
+		else
+		{
+			// All visible faces
+			TArray<bool> FacesToUnwrap = GeomCollection->Visible.GetAsBoolArray();
+			UE::PlanarCut::MergeUVIslands(InUVChannel, *GeomCollection, MergeIslandSettings,
+				FacesToUnwrap, nullptr /* progress */);
+		}
+
+		SetValue(Context, (const FManagedArrayCollection&)(*GeomCollection), &Collection);
 	}
 }
 

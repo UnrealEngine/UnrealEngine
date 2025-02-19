@@ -18,6 +18,7 @@
 
 #include "Implicit/Solidify.h"
 
+#include "Parameterization/PatchBasedMeshUVGenerator.h"
 #include "Parameterization/UVPacking.h"
 #include "Sampling/MeshCurvatureMapBaker.h"
 #include "Sampling/MeshOcclusionMapBaker.h"
@@ -102,6 +103,63 @@ namespace UE
 	}
 } // namespace UE::UVPacking
 
+namespace UE::PrivateUVHelpers
+{
+	// Helper to update geometry UVs for meshes in specified bones via some processing that operates on a dynamic mesh
+	bool ApplyDynamicMeshBasedUVProcessing(
+		int32 TargetUVLayer, FGeometryCollection& Collection, 
+		TArrayView<const int32> TransformIndices, TFunctionRef<bool(FDynamicMesh3&, int32 TransformIndex)> ProcessMesh,
+		bool bWeldUVs = true, bool bSaveIsolatedVertices = true, bool bNeedsSplitAttributes = true)
+	{
+		using namespace UE::PlanarCut;
+
+		int32 NumUVLayers = Collection.NumUVLayers();
+		if (TargetUVLayer < 0 || TargetUVLayer >= NumUVLayers)
+		{
+			return false;
+		}
+
+		FDynamicMeshCollection CollectionMeshes(&Collection, TransformIndices, FTransform::Identity, bSaveIsolatedVertices);
+
+		bool bAnyUpdate = false;
+
+		for (int MeshIdx = 0; MeshIdx < CollectionMeshes.Meshes.Num(); MeshIdx++)
+		{
+			int32 TransformIdx = CollectionMeshes.Meshes[MeshIdx].TransformIndex;
+			FDynamicMesh3& Mesh = CollectionMeshes.Meshes[MeshIdx].AugMesh;
+
+			FMeshNormals::InitializeOverlayToPerVertexNormals(Mesh.Attributes()->PrimaryNormals(), true);
+			AugmentedDynamicMesh::InitializeOverlayToPerVertexTangents(Mesh);
+			AugmentedDynamicMesh::InitializeOverlayToPerVertexUVs(Mesh, NumUVLayers, 0);
+
+			// Optionally weld edges so we won't have artificial UV seams on sharp edges, etc
+			if (bWeldUVs)
+			{
+				FMergeCoincidentMeshEdges EdgeWelder(&Mesh);
+				EdgeWelder.Apply();
+			}
+
+			if (ProcessMesh(Mesh, TransformIdx))
+			{
+				bAnyUpdate = true;
+				Mesh.CompactInPlace();
+				// Geometry collection requires split attributes, so we always need to re-split them if we've welded above.
+				// We also re-split them if requested (i.e., if not welding, set this if ProcessMesh may create un-split vertices)
+				if (bWeldUVs || bNeedsSplitAttributes)
+				{
+					AugmentedDynamicMesh::SplitOverlayAttributesToPerVertex(Mesh, true, true);
+				}
+			}
+		}
+
+		if (bAnyUpdate)
+		{
+			CollectionMeshes.UpdateAllCollections(Collection);
+		}
+
+		return bAnyUpdate;
+	}
+}
 
 namespace UE { namespace PlanarCut {
 
@@ -376,6 +434,114 @@ struct FGeomFlatUVMesh
 };
 
 
+bool MergeUVIslands(
+	int32 TargetUVLayer,
+	FGeometryCollection& Collection,
+	FMergeIslandSettings MergeIslandSettings,
+	TArrayView<bool> FaceSelection,
+	FProgressCancel* Progress
+)
+{
+	TSet<int32> ActiveTransformIndexSet;
+	for (int32 FaceIdx = 0; FaceIdx < FaceSelection.Num(); ++FaceIdx)
+	{
+		ActiveTransformIndexSet.Add(Collection.BoneMap[Collection.Indices[FaceIdx].X]);
+	}
+	TArray<int32> TransformIndices = ActiveTransformIndexSet.Array();
+
+	return UE::PrivateUVHelpers::ApplyDynamicMeshBasedUVProcessing(
+		TargetUVLayer, Collection,
+		TransformIndices, [&MergeIslandSettings, &FaceSelection, &Collection, TargetUVLayer](FDynamicMesh3& Mesh, int32 TransformIndex) -> bool
+		{
+
+			FDynamicMeshUVOverlay* UVLayer = Mesh.Attributes()->GetUVLayer(TargetUVLayer);
+			if (!ensure(UVLayer))
+			{
+				return false;
+			}
+
+			// Pull the selected faces for the current mesh from the overall FaceSelection, via the mesh TransformIndex
+			int32 GeometryIndex = Collection.TransformToGeometryIndex[TransformIndex];
+			int32 FaceStart = Collection.FaceStart[GeometryIndex];
+			// Note: Mesh must have the same triangle count as the corresponding geometry, and the triangles must be compact
+			if (!ensure(Collection.FaceCount[GeometryIndex] == Mesh.TriangleCount() && Mesh.IsCompactT()))
+			{
+				return false;
+			}
+			TArray<int32> TargetTris;
+			for (int TID : Mesh.TriangleIndicesItr())
+			{
+				if (FaceSelection[TID + FaceStart])
+				{
+					TargetTris.Add(TID);
+				}
+			}
+			if (TargetTris.IsEmpty())
+			{
+				return false;
+			}
+			FPatchBasedMeshUVGenerator PatchUVGen;
+			PatchUVGen.MergingThreshold = MergeIslandSettings.AreaDistortionThreshold;
+			PatchUVGen.MaxNormalDeviationDeg = MergeIslandSettings.MaxNormalDeviationDeg;
+			PatchUVGen.NormalSmoothingAlpha = MergeIslandSettings.NormalSmoothingAlpha;
+			PatchUVGen.NormalSmoothingRounds = MergeIslandSettings.NormalSmoothingRounds;
+			FMeshConnectedComponents InitialComponents(&Mesh);
+			InitialComponents.FindConnectedTriangles(TargetTris, [&Mesh, &UVLayer](int32 TA, int32 TB) -> bool
+				{
+					return UVLayer->AreTrianglesConnected(TA, TB);
+				}
+			);
+			TArray<TArray<int32>> MergedIslands;
+			PatchUVGen.ComputeIslandsByRegionMerging(Mesh, *UVLayer, InitialComponents, true, MergedIslands);
+			if (MergedIslands.IsEmpty())
+			{
+				// nothing merged, no need update
+				return false;
+			}
+
+			TArray<double> OriginalUVAreas;
+			TArray<FVector2f> RefUVPos;
+			OriginalUVAreas.SetNumZeroed(MergedIslands.Num());
+			RefUVPos.SetNumZeroed(MergedIslands.Num());
+			for (int32 IslandIdx = 0; IslandIdx < MergedIslands.Num(); ++IslandIdx)
+			{
+				OriginalUVAreas[IslandIdx] = FDynamicMeshUVEditor::DetermineAreaFromUVs(*UVLayer, MergedIslands[IslandIdx]);
+				// Find any valid UV as a reference position
+				for (int32 TID : MergedIslands[IslandIdx])
+				{
+					FIndex3i ElTri = UVLayer->GetTriangle(TID);
+					if (ElTri.A != INDEX_NONE)
+					{
+						RefUVPos[IslandIdx] = UVLayer->GetElement(ElTri.A);
+						break;
+					}
+				}
+			}
+
+			TArray<bool> ValidUVsComputed;
+			int32 NumSolvesFailed = PatchUVGen.ComputeUVsFromTriangleSets(Mesh, *UVLayer, MergedIslands, ValidUVsComputed);
+
+			for (int32 IslandIdx = 0; IslandIdx < MergedIslands.Num(); ++IslandIdx)
+			{
+				double NewAreaSum = FDynamicMeshUVEditor::DetermineAreaFromUVs(*UVLayer, MergedIslands[IslandIdx]);
+				if (OriginalUVAreas[IslandIdx] > 0 && NewAreaSum > 0)
+				{
+					float Scale = (float)FMath::Sqrt(OriginalUVAreas[IslandIdx] / NewAreaSum);
+					FVector2f Origin = RefUVPos[IslandIdx];
+					FDynamicMeshUVEditor::TransformTriangleSelectionUVs(*UVLayer, MergedIslands[IslandIdx], [Scale, Origin](const FVector2f& UV)
+					{
+						return (UV - Origin) * Scale + Origin;
+					});
+				}
+			}
+
+			return true;
+		},
+		true
+	);
+}
+
+
 bool BoxProjectUVs(
 	int32 TargetUVLayer,
 	FGeometryCollection& Collection,
@@ -393,45 +559,32 @@ bool BoxProjectUVs(
 	{
 		TransformIndices.Add(Collection.TransformIndex[GeomIdx]);
 	}
-	FDynamicMeshCollection CollectionMeshes(&Collection, TransformIndices, FTransform::Identity, false);
 	TSet<int32> TargetMaterials;
-	for (int32 MatID : WhichMaterials)
-	{
-		TargetMaterials.Add(MatID);
-	}
+	TargetMaterials.Append(WhichMaterials);
 
-	int32 NumUVLayers = Collection.NumUVLayers();
-	if (TargetUVLayer >= NumUVLayers)
-	{
-		return false;
-	}
-
-	for (int MeshIdx = 0; MeshIdx < CollectionMeshes.Meshes.Num(); MeshIdx++)
-	{
-		int32 TransformIdx = CollectionMeshes.Meshes[MeshIdx].TransformIndex;
-		FDynamicMesh3& Mesh = CollectionMeshes.Meshes[MeshIdx].AugMesh;
-
-		FMeshNormals::InitializeOverlayToPerVertexNormals(Mesh.Attributes()->PrimaryNormals(), true);
-		AugmentedDynamicMesh::InitializeOverlayToPerVertexTangents(Mesh);
-		AugmentedDynamicMesh::InitializeOverlayToPerVertexUVs(Mesh, NumUVLayers, 0);
-
-		// Apply coincident edge merge so that projection can re-determine the UV islands without having to keep existing seams
-		FMergeCoincidentMeshEdges EdgeWelder(&Mesh);
-		EdgeWelder.Apply();
-
-		TArray<int32> TargetTris;
-		for (int TID : Mesh.TriangleIndicesItr())
+	return UE::PrivateUVHelpers::ApplyDynamicMeshBasedUVProcessing(
+		TargetUVLayer, Collection,
+		TransformIndices, 
+		[&TargetMaterials, TargetUVLayer, &BoxDimensions, TargetFaces, &WhichMaterials, &OffsetUVs,
+		bOverrideBoxDimensionsWithBounds, bCenterBoxAtPivot, bUniformProjectionScale]
+		(FDynamicMesh3& Mesh, int32 TransformIndex) -> bool
 		{
-			bool bIsTextureTri = IsTriActive(
-				AugmentedDynamicMesh::GetVisibility(Mesh, TID), AugmentedDynamicMesh::GetInternal(Mesh, TID),
-				Mesh.Attributes()->GetMaterialID()->GetValue(TID), TargetMaterials, true, TargetFaces);
-			if (bIsTextureTri)
+			TArray<int32> TargetTris;
+			for (int TID : Mesh.TriangleIndicesItr())
 			{
-				TargetTris.Add(TID);
+				bool bIsTextureTri = IsTriActive(
+					AugmentedDynamicMesh::GetVisibility(Mesh, TID), AugmentedDynamicMesh::GetInternal(Mesh, TID),
+					Mesh.Attributes()->GetMaterialID()->GetValue(TID), TargetMaterials, true, TargetFaces);
+				if (bIsTextureTri)
+				{
+					TargetTris.Add(TID);
+				}
 			}
-		}
-		if (TargetTris.Num() > 0)
-		{
+			if (TargetTris.IsEmpty())
+			{
+				return false;
+			}
+
 			FDynamicMeshUVEditor UVEd(&Mesh, TargetUVLayer, false);
 			FFrame3d BoxFrame; // defaults to origin / no rotation
 			FVector3d UseBoxDimensions = bUniformProjectionScale ? FVector3d(BoxDimensions.X) : BoxDimensions;
@@ -455,17 +608,9 @@ bool BoxProjectUVs(
 			{
 				Overlap->SetElement(ElemID, OffsetUVs + Overlap->GetElement(ElemID));
 			}
-		}
-
-		Mesh.CompactInPlace();
-
-		// Re-split vertices with different UVs/normals/tangents and transfer attributes back (required because we weld edges above)
-		AugmentedDynamicMesh::SplitOverlayAttributesToPerVertex(Mesh, true, true);
-	}
-
-	CollectionMeshes.UpdateAllCollections(Collection);
-
-	return true;
+			return true;
+		},
+		true);
 }
 
 

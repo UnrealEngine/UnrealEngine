@@ -341,6 +341,24 @@ bool FPatchBasedMeshUVGenerator::ComputeIslandsByRegionMerging(
 	TArray<TArray<int32>>& IslandsOut,
 	FProgressCancel* Progress)
 {
+	return ComputeIslandsByRegionMerging(
+		TargetMesh,
+		TargetUVOverlay,
+		ConnectedComponents,
+		false,
+		IslandsOut,
+		Progress);
+}
+
+
+bool FPatchBasedMeshUVGenerator::ComputeIslandsByRegionMerging(
+	FDynamicMesh3& TargetMesh,
+	FDynamicMeshUVOverlay& TargetUVOverlay,
+	const FMeshConnectedComponents& ConnectedComponents,
+	bool bOnlyOutputMergedRegions,
+	TArray<TArray<int32>>& IslandsOut,
+	FProgressCancel* Progress)
+{
 	if (Progress && Progress->Cancelled())
 	{
 		return false;
@@ -571,22 +589,25 @@ bool FPatchBasedMeshUVGenerator::ComputeIslandsByRegionMerging(
 
 	// accumulate remaining valid regions
 
-	int32 NumValidRegions = 0;
-	for (int32 rid : RemainingRegions)
+	auto KeepRegion = [bOnlyOutputMergedRegions, &ConnectedComponents, &RegionGraph](int32 RID) -> bool
 	{
-		if (RegionGraph.IsRegion(rid) && RegionGraph.GetRegionTris(rid).Num() > 0)
-		{
-			NumValidRegions++;
-		}
+		int32 KeepAboveTriCount = bOnlyOutputMergedRegions ? ConnectedComponents[RID].Indices.Num() : 0;
+		return RegionGraph.GetRegionTriCount(RID) > KeepAboveTriCount;
+	};
+
+	int32 NumValidRegions = 0;
+	for (int32 RID : RemainingRegions)
+	{
+		NumValidRegions += int32(KeepRegion(RID));
 	}
 
 	IslandsOut.Reserve(NumValidRegions);
 
-	for (int32 rid : RemainingRegions)
+	for (int32 RID : RemainingRegions)
 	{
-		if (RegionGraph.IsRegion(rid))
+		if (KeepRegion(RID))
 		{
-			IslandsOut.Add(RegionGraph.MoveRegionTris(rid));
+			IslandsOut.Add(RegionGraph.MoveRegionTris(RID));
 		}
 		if (Progress && Progress->Cancelled())
 		{

@@ -70,6 +70,49 @@ public:
 };
 
 /**
+ * Merge adjacent UV Islands with similar normals for a specific UV channel
+ */
+USTRUCT()
+struct FMergeUVIslandsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMergeUVIslandsDataflowNode, "MergeUVIslands", "GeometryCollection|UV", "")
+
+private:
+	/** Target Collection */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Faces to auto unwrap, no selection means all faces */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowFaceSelection FaceSelection;
+
+	/** UV channel to unwrap into ( 0 by default ) */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, ClampMax = 7, UIMin = 0, UIMax = 7))
+	int32 UVChannel = 0;
+
+
+	// Threshold for allowed area distortion from merging islands (when we use ExpMap to compute new UVs for the merged island)
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, ClampMax = 10, UIMin = 0, UIMax = 10))
+	double AreaDistortionThreshold = 1.5;
+	// Threshold for allowed normal deviation between merge-able islands
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, ClampMax = 180, UIMin = 0, UIMax = 90))
+	double MaxNormalDeviationDeg = 45.0;
+
+	// Amount of normal smoothing to apply when computing new UVs for merged islands. More smoothing will result in UV maps that are less sensitive to local surface shape.
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, ClampMin = 0, ClampMax = 500, UIMin = 0, UIMax = 100))
+	int32 NormalSmoothingRounds = 0;
+	// Strength of normal smoothing to apply when computing new UVs for merged islands. Stronger smoothing will result in UV maps that are less sensitive to local surface shape.
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, ClampMin = 0, ClampMax = 1, UIMin = 0, UIMax = 1))
+	double NormalSmoothingAlpha = 0.25;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FMergeUVIslandsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
  * Generates UVs using a box projection
  */
 USTRUCT()

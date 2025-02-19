@@ -87,7 +87,9 @@ public:
 
 	/**
 	 * Incrementally combine existing mesh patches into larger patches that meet the various criteria defined
-	 * by the parameters above
+	 * by the parameters above.
+	 * Note: This overload always outputs all islands (i.e., equivalent to calling the other overload with bOnlyOutputMergedRegions=false)
+	 * 
 	 * @param InitialComponents the initial mesh patches, ie triangle lists
 	 * @param IslandsOut the set of output mesh patches / triangle lists
 	 * @return false if catastrophic failure ocurred (ie IslandsOut is invalid) or if Progress was cancelled
@@ -96,6 +98,23 @@ public:
 		FDynamicMesh3& TargetMesh,
 		FDynamicMeshUVOverlay& TargetUVOverlay,
 		const FMeshConnectedComponents& InitialComponents, 
+		TArray<TArray<int32>>& IslandsOut,
+		FProgressCancel* Progress = nullptr);
+
+	/**
+	 * Incrementally combine existing mesh patches into larger patches that meet the various criteria defined
+	 * by the parameters above
+	 * 
+	 * @param InitialComponents the initial mesh patches, ie triangle lists
+	 * @param bOnlyOutputMergedRegions whether to restrict IslandsOut to just the regions where components were merged, skipping unchanged islands
+	 * @param IslandsOut the set of output mesh patches / triangle lists
+	 * @return false if catastrophic failure ocurred (ie IslandsOut is invalid) or if Progress was cancelled
+	 */
+	bool ComputeIslandsByRegionMerging(
+		FDynamicMesh3& TargetMesh,
+		FDynamicMeshUVOverlay& TargetUVOverlay,
+		const FMeshConnectedComponents& InitialComponents,
+		bool bOnlyOutputMergedRegions,
 		TArray<TArray<int32>>& IslandsOut,
 		FProgressCancel* Progress = nullptr);
 

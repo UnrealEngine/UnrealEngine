@@ -81,8 +81,40 @@ inline bool BoxProjectUVs(
 	return BoxProjectUVs(TargetUVLayer, Collection, BoxDimensions, TargetFaces, WhichMaterials, OffsetUVs, bOverrideBoxDimensionsWithBounds, bCenterBoxAtPivot, bUniformProjectionScale);
 }
 
+struct FMergeIslandSettings
+{
+	//
+	// Parameters for island merging
+	//
+
+	// Threshold for allowed area distortion from merging islands (when we use ExpMap to compute new UVs for the merged island)
+	double AreaDistortionThreshold = 1.5;
+	// Threshold for allowed normal deviation between merge-able islands
+	double MaxNormalDeviationDeg = 45.0;
+
+	//
+	// ExpMap parameters, for computing new UVs of merged islands
+	//
+
+	int32 NormalSmoothingRounds = 0;
+	double NormalSmoothingAlpha = 0.25;
+};
+
 /**
- * Make a UV atlas of non-overlapping UV charts for a geometry collection
+ * Merge existing UV islands on the chosen faces and UV Layer, based on a normal angle threshold and a distortion threshold.
+ * The Exponential Map algorithm will be used to compute new UVs for the merged islands.
+ */
+bool PLANARCUT_API MergeUVIslands(
+	int32 TargetUVLayer,
+	FGeometryCollection& Collection,
+	FMergeIslandSettings MergeIslandSettings,
+	TArrayView<bool> FaceSelection,
+	FProgressCancel* Progress = nullptr
+);
+
+
+/**
+ * Make a UV atlas of non-overlapping UV charts for a geometry collection, using the existing UV islands
  *
  * @param TargetUVLayer		Which UV layer to update with new UV coordinates
  * @param Collection		The collection to be atlas'd

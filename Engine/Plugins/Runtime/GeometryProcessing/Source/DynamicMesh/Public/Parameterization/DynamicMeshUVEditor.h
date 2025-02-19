@@ -348,6 +348,11 @@ public:
 	*/
 	static double DetermineAreaFromUVs(const FDynamicMeshUVOverlay& UVOverlay, const TArray<int32>& Triangles, FAxisAlignedBox2f* BoundingBox = nullptr);
 
+	/**
+	 * Transform UVs of the specified triangles
+	 */
+	static void TransformTriangleSelectionUVs(FDynamicMeshUVOverlay& UVOverlay, TConstArrayView<int32> Triangles, TFunctionRef<FVector2f(const FVector2f&)> TransformFunc);
+
 private: 
 
 	struct FSetUVsFromConformalOptions
@@ -365,7 +370,6 @@ private:
 
 	// Helper to split bowties on element IDs
 	void SplitBowtiesOnUVElements(TArray<int32>& UVElementIDs, bool bAddNewElementsToInputArray = true);
-	
 };
 
 
