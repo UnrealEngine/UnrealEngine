@@ -39,6 +39,7 @@ AFFTOceanPatchActor::AFFTOceanPatchActor(const FObjectInitializer& ObjectInitial
 
 void AFFTOceanPatchActor::PostLoad()
 {
+	Super::PostLoad();
 
 	if (NiagaraOceanSimulation == nullptr)
 	{
