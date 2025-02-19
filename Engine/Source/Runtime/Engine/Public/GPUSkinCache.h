@@ -47,6 +47,9 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/SkinnedAssetCommon.h"
 
+enum class EGPUSkinCacheDispatchFlags : uint8;
+enum class EGPUSkinCacheBufferBits : uint8;
+
 class FGPUSkinPassthroughVertexFactory;
 class FGPUBaseSkinVertexFactory;
 class FMorphVertexBuffer;
@@ -118,7 +121,7 @@ public:
 	struct FDispatchEntry
 	{
 		FGPUSkinCacheEntry* SkinCacheEntry = nullptr;
-		uint32 Section = 0;	
+		uint32 Section = 0;
 	};
 
 	struct FSortedDispatchEntry
@@ -204,29 +207,32 @@ public:
 	{
 		friend struct FRWBufferTracker;
 
-		FRWBuffersAllocation(uint32 InNumVertices, bool InWithTangents, bool InUseIntermediateTangents, uint32 InIntermediateAccumulatedTangentsSize, FRHICommandList& RHICmdList, const FName& OwnerName);
+		static uint64 CalculateRequiredMemory(EGPUSkinCacheBufferBits BufferBits, uint32 NumVertices, uint32 IntermediateAccumulatedTangentsSize);
+
+		FRWBuffersAllocation(FRHICommandList& RHICmdList, EGPUSkinCacheBufferBits BufferBits, uint32 NumVertices, uint32 IntermediateAccumulatedTangentsSize, const FName& OwnerName);
 		~FRWBuffersAllocation();
 
-		static uint64 CalculateRequiredMemory(uint32 InNumVertices, bool InWithTangents, bool InUseIntermediateTangents, uint32 InIntermediateAccumulatedTangentsSize);
+		void AllocateTangents();
 
 		uint64 GetNumBytes() const
 		{
-			return CalculateRequiredMemory(NumVertices, WithTangents, UseIntermediateTangents, IntermediateAccumulatedTangentsSize);
+			return CalculateRequiredMemory(BufferBits, NumVertices, IntermediateAccumulatedTangentsSize);
 		}
 
-		FSkinCacheRWBuffer* GetTangentBuffer()
-		{
-			return WithTangents ? &Tangents : nullptr;
-		}
+		FSkinCacheRWBuffer* GetTangentBuffer();
 
-		FSkinCacheRWBuffer* GetIntermediateTangentBuffer()
-		{
-			return (WithTangents && UseIntermediateTangents) ? &IntermediateTangents : nullptr;
-		}
+		FSkinCacheRWBuffer* GetIntermediateTangentBuffer();
 
 		FSkinCacheRWBuffer* GetIntermediateAccumulatedTangentBuffer()
 		{
 			return IntermediateAccumulatedTangentsSize > 0 ? &IntermediateAccumulatedTangents : nullptr;
+		}
+
+		bool HasPreviousBuffer() const;
+
+		FSkinCacheRWBuffer& GetPositionBuffer()
+		{
+			return PositionBuffers[0];
 		}
 
 		void RemoveAllFromTransitionArray(TSet<FSkinCacheRWBuffer*>& BuffersToTransition);
@@ -240,9 +246,8 @@ public:
 		FSkinCacheRWBuffer IntermediateAccumulatedTangents;	// Intermediate buffer used to accumulate results of triangle pass to be passed onto vertex pass
 
 		const uint32 NumVertices;
-		const bool WithTangents;
-		const bool UseIntermediateTangents;
 		const uint32 IntermediateAccumulatedTangentsSize;
+		EGPUSkinCacheBufferBits BufferBits;
 
 		static const uint32 PosBufferBytesPerElement = 4;
 		static const uint32 TangentBufferBytesPerElement = 8;
@@ -355,14 +360,6 @@ public:
 	inline bool HasWork() const { return !BatchDispatches.IsEmpty(); }
 
 protected:
-	struct FDispatchSetupContext
-	{
-		TArray<FSkinCacheRWBuffer*> BuffersToTransition;
-	};
-
-	void SetupDispatch(FRHICommandList& RHICmdList, FDispatchSetupContext& SetupContext);
-	void DoDispatch(FRHICommandList& RHICmdList, FDispatchSetupContext& SetupContext);
-
 	void WaitForDispatchSetupTask()
 	{
 		check(IsInRenderingThread());
@@ -374,6 +371,27 @@ protected:
 		}
 	}
 
+	struct FDispatchSetupContext
+	{
+		TArray<FSkinCacheRWBuffer*> BuffersToTransition;
+		TArray<FSortedDispatchEntry> SortedDispatches;
+		TArray<FRHIUnorderedAccessView*> SkinningBuffersToOverlap;
+
+		FRHICommandList* RHICmdListDispatch = nullptr;
+
+		struct
+		{
+			int32 NumRayTracingDispatches = 0;
+			int32 NumRayTracingBuffers = 0;
+			int32 NumBuffers = 0;
+
+		} Stats;
+	};
+
+	void DispatchSetupForeground(FRHICommandList& RHICmdList, FDispatchSetupContext& SetupContext);
+	void DispatchSetupBackground(FRHICommandList& RHICmdList, FDispatchSetupContext& SetupContext);
+	void DispatchPassExecute(FRHICommandList& RHICmdList, FDispatchSetupContext& SetupContext);
+
 	void TransitionBuffers(FRHICommandList& RHICmdList, TArray<FSkinCacheRWBuffer*>& Buffers, ERHIAccess ToState);
 	void TransitionBufferUAVs(FRHICommandList& RHICmdList, const TArray<FSkinCacheRWBuffer*>& InBuffers, TArray<FRHIUnorderedAccessView*>& OutUAVs);
 	void TransitionAllToReadable(FRHICommandList& RHICmdList, TConstArrayView<FSkinCacheRWBuffer*> BuffersToTransitionToRead);
@@ -383,15 +401,10 @@ protected:
 	TSet<FGPUSkinCacheEntry*> PendingProcessRTGeometryEntries;
 	TArray<FDispatchEntry> BatchDispatches;
 
-	FRWBuffersAllocation* TryAllocBuffer(uint32 NumVertices, bool WithTangnents, bool UseIntermediateTangents, uint32 InIntermediateAccumulatedTangentsSize, FRHICommandList& RHICmdList, const FName& OwnerName);
+	FRWBuffersAllocation* TryAllocBuffer(FRHICommandList& RHICmdList, EGPUSkinCacheBufferBits BufferBits, uint32 NumVertices, uint32 InIntermediateAccumulatedTangentsSize, const FName& OwnerName);
 	void DispatchUpdateSkinTangents(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* Entry, int32 SectionIndex, FSkinCacheRWBuffer*& StagingBuffer, bool bTrianglePass);
 
-	void PrepareUpdateSkinning(
-		FGPUSkinCacheEntry* Entry, 
-		int32 Section, 
-		uint32 RevisionNumber, 
-		TArray<FSkinCacheRWBuffer*>* OverlappedUAVs
-		);
+	void PrepareUpdateSkinning(FGPUSkinCacheEntry* Entry, int32 Section, FDispatchSetupContext& Context);
 
 	void DispatchUpdateSkinning(
 		FRHICommandList& RHICmdList, 
@@ -438,5 +451,3 @@ DECLARE_MEMORY_STAT_EXTERN(TEXT("Total Memory Bytes Used"), STAT_GPUSkinCache_To
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Intermediate buffer for Recompute Tangents"), STAT_GPUSkinCache_TangentsIntermediateMemUsed, STATGROUP_GPUSkinCache, );
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Triangles for Recompute Tangents"), STAT_GPUSkinCache_NumTrianglesForRecomputeTangents, STATGROUP_GPUSkinCache, );
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Sections Processed"), STAT_GPUSkinCache_NumSectionsProcessed, STATGROUP_GPUSkinCache, );
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num SetVertexStreams"), STAT_GPUSkinCache_NumSetVertexStreams, STATGROUP_GPUSkinCache, );
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num PreGDME"), STAT_GPUSkinCache_NumPreGDME, STATGROUP_GPUSkinCache, );
