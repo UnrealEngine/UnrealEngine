@@ -8,6 +8,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Net/OnlineEngineInterface.h"
 
 void UEditorEngine::StartPlayInNewProcessSession(FRequestPlaySessionParams& InRequestParams)
 {
@@ -296,6 +297,13 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 		if ((WindowSize.X <= 0 || WindowSize.X > DisplayMetrics.PrimaryDisplayWidth) || (WindowSize.Y <= 0 || WindowSize.Y > DisplayMetrics.PrimaryDisplayHeight))
 		{
 			CommandLine += TEXT(" -ForceRes");
+		}
+
+		// Pass through `-AUTH_LOGIN` etc arguments for external processes using the PIE credentials, if applicable.
+		const int32 NumLogins = UOnlineEngineInterface::Get()->GetNumPIELogins();
+		if (SupportsOnlinePIE() && InInstanceNum >= 0 && InInstanceNum < NumLogins)
+		{
+			CommandLine += UOnlineEngineInterface::Get()->GetPIELoginCommandLineArgs(InInstanceNum);
 		}
 	}
 

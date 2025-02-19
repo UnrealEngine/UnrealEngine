@@ -250,6 +250,8 @@ public:
 	virtual void SetShouldTryOnlinePIE(bool bShouldTry) {}
 	/** @return number of logins stored with the editor for logging in via Play In Editor (PIE) */
 	virtual int32 GetNumPIELogins() { return 0; }
+	/** @return a string with all three components (type, id, token) for the login with the given index for logging in via Play in Editor (PIE) */
+	virtual FString GetPIELoginCommandLineArgs(int32 Index) { return TEXT(""); }
 	/** Force the online subsystem to treat itself like a dedicated server */
 	virtual void SetForceDedicated(FName OnlineIdentifier, bool bForce) {}
 	/** Login a local user to the online subsystem before starting a Play In Editor (PIE) instance, using credentials stored in the editor */
