@@ -137,10 +137,12 @@ public:
 			}
 			else if (!RequiredCanonicalRootObjectId.IsValid())
 			{
-				UObject* Object = StaticFindObjectFastInternal(RequiredObjectId);
-				UObject* const RootObject = FindCanonicalRootObjectForSerialization(Object);
-				const FRemoteObjectId CanonicalRootObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(RootObject);
-				ActiveRequest->RequiredObjectsCanonicalRoot[RequiredObjectIndex] = CanonicalRootObjectId;
+				if (UObject* Object = StaticFindObjectFastInternal(RequiredObjectId))
+				{
+					UObject* const RootObject = FindCanonicalRootObjectForSerialization(Object);
+					const FRemoteObjectId CanonicalRootObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(RootObject);
+					ActiveRequest->RequiredObjectsCanonicalRoot[RequiredObjectIndex] = CanonicalRootObjectId;
+				}
 			}
 		}
 	}
@@ -258,7 +260,7 @@ UObject* MigrateObjectFromObjectData(FRemoteServerId OwnerServerId, FRemoteObjec
 
 	TArray<FRemoteObjectId> ReceivedObjectRemoteIds;
 	TArray<UObject*> ReceivedObjects;
-	int32 RequestedObjectIndex = DeserializeObjectData(OwnerServerId, ObjectData, ReceivedObjectRemoteIds, ReceivedObjects);
+	int32 RequestedObjectIndex = DeserializeObjectData(ObjectData, ReceivedObjectRemoteIds, ReceivedObjects);
 
 	checkf(ReceivedObjects.Num() > 0, TEXT("PeerId:%s unable to deserialize object data (%d bytes)"), *GetGlobalServerId().ToString(), ObjectData.Bytes.Num());
 
@@ -282,15 +284,31 @@ UObject* MigrateObjectFromObjectData(FRemoteServerId OwnerServerId, FRemoteObjec
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+	const bool bAssignedOwnership = EnumHasAnyFlags(MigrationFlags, EObjectMigrationFlags::ChangeOwnership);
+
 	FPostMigrateParams PostMigrateParams;
 	PostMigrateParams.RequestingServerId = RemoteServerId;
 	PostMigrateParams.DestinationServerId = GetGlobalServerId();
-	PostMigrateParams.MigrationFlags = MigrationFlags;
 	for (UObject* ReceivedObject : ReceivedObjects)
 	{
+		PostMigrateParams.MigrationFlags = MigrationFlags;
+
+		// Recompute the flags as having only changed ownership if we're being assigned ownership we don't already have
+		const bool bAlreadyOwned = UE::RemoteObject::Handle::IsOwned(ReceivedObject);
+		if (bAssignedOwnership && bAlreadyOwned)
+		{
+			EnumRemoveFlags(PostMigrateParams.MigrationFlags, EObjectMigrationFlags::ChangeOwnership);
+		}
+
 		ReceivedObject->PostMigrate(PostMigrateParams);
 	}
 #endif
+
+	// Set the ownership to the correct server id
+	for (UObject* ReceivedObject : ReceivedObjects)
+	{
+		UE::RemoteObject::Handle::ChangeOwnerServerId(ReceivedObject, OwnerServerId);
+	}
 
 	// Notify that objects have been migrated from a remote server
 	OnObjectsReceivedDelegate.Broadcast(ReceivedObjects, RemoteServerId, MigrationFlags);

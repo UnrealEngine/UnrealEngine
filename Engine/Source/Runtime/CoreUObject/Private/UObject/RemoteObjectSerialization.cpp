@@ -52,7 +52,7 @@ void SerializeNameTables(FArchive& Ar, FRemoteObjectData& InObjectData)
 {
 	FNameIndexType NumNames = IntCastChecked<FNameIndexType>(InObjectData.Names.Num());
 	Ar << NumNames;
-	for (FName& Name : InObjectData.Names)
+	for (const FName& Name : InObjectData.Names)
 	{
 		FString NameString = Name.ToString();
 		Ar << NameString;
@@ -978,7 +978,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectC
 	return Object;
 }
 
-void ResolvePathNames(FRemoteObjectData& InObjectData, TArray<UObject*>& OutResolvedObjects)
+void ResolvePathNames(const FRemoteObjectData& InObjectData, TArray<UObject*>& OutResolvedObjects)
 {
 	for (const FRemoteObjectPathName& PathName : InObjectData.PathNames)
 	{
@@ -1114,8 +1114,6 @@ void ResetRemoteObject(UObject* InObject)
 	}
 
 	{
-		const FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
-
 		// Deserialize archetype data on top of the object (and its subobjects) to restore their state to the archetype values
 		TArray<UObject*> DeserializedObjects;
 		TArray<FRemoteObjectId> DeserializedIds;
@@ -1124,12 +1122,18 @@ void ResetRemoteObject(UObject* InObject)
 		// Use any existing objects and deserialize archetype delta on top of them avoiding re-construction which may lead to undiserable side-effects
 		// Additionally we don't want to recursively re-enter this function so let the deserialization process know we're already resetting migrated object(s)
 		ERemoteObjectSerializationFlags DeserializationFlags = ERemoteObjectSerializationFlags::PreserveRemoteReferences | ERemoteObjectSerializationFlags::UseExistingObjects | ERemoteObjectSerializationFlags::Resetting;
-		DeserializeObjectData(LocalServerId, *ArchetypeDelta, DeserializedIds, DeserializedObjects, DeserializationFlags);
+		DeserializeObjectData(*ArchetypeDelta, DeserializedIds, DeserializedObjects, DeserializationFlags);
+
+		const FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
+		for (UObject* DeserializedObject : DeserializedObjects)
+		{
+			UE::RemoteObject::Handle::ChangeOwnerServerId(DeserializedObject, LocalServerId);
+		}
 	}
 	delete ArchetypeDelta;
 }
 
-int32 DeserializeObjectData(FRemoteServerId OwnerServerId, FRemoteObjectData& ObjectData, TArray<FRemoteObjectId>& OutObjectRemoteIds, TArray<UObject*>& OutObjects, ERemoteObjectSerializationFlags DeserializeFlags)
+int32 DeserializeObjectData(FRemoteObjectData& ObjectData, TArray<FRemoteObjectId>& OutObjectRemoteIds, TArray<UObject*>& OutObjects, ERemoteObjectSerializationFlags DeserializeFlags)
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
@@ -1202,13 +1206,12 @@ int32 DeserializeObjectData(FRemoteServerId OwnerServerId, FRemoteObjectData& Ob
 		const bool bResetting = EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::Resetting);
 		if (!bResetting)
 		{
-			// ensure remote object stubs are created and ownership is assigned
+			// ensure remote object stubs are created (ownership will be assigned after PostMigrate)
 			for (int32 ObjectIndex = 0; ObjectIndex < OutObjects.Num(); ++ObjectIndex)
 			{
 				if (UObject* Object = OutObjects[ObjectIndex])
 				{
 					UE::RemoteObject::Private::RegisterRemoteObjectId(FRemoteObjectId(Object), LocalServerId);
-					ChangeOwnerServerId(Object, OwnerServerId);
 				}
 			}
 

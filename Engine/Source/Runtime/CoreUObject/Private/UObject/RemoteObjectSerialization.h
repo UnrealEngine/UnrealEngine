@@ -78,7 +78,6 @@ namespace UE::RemoteObject::Serialization
 
 	/**
 	* Deserializes remote object data
-	* @param OwnerServerId New Owner Server Id of the objects that are about to be created and deserialized (it may be identicaly to their previous owner if the objects were borrowed)
 	* @param ObjectData to be deserialized
 	* @param OutObjectRemoteIds Remote IDs of the deserialized objects
 	* @param OutReceivedObjects All deserialized objects
@@ -86,7 +85,7 @@ namespace UE::RemoteObject::Serialization
 	* @return Index of an object in OutReceivedObjects that was the main object the migration request was triggered for 
 	* (usually 0 but if a migration requests a default subobject then its parent is also migrated and the return value will be > 0)
 	*/
-	int32 DeserializeObjectData(FRemoteServerId OwnerServerId, FRemoteObjectData& ObjectData, TArray<FRemoteObjectId>& OutObjectRemoteIds, TArray<UObject*>& OutReceivedObjects, ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None);
+	int32 DeserializeObjectData(FRemoteObjectData& ObjectData, TArray<FRemoteObjectId>& OutObjectRemoteIds, TArray<UObject*>& OutReceivedObjects, ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None);
 
 	/**
 	* Finds the canonical 'root' object that is used for remote object serialization
