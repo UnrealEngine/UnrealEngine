@@ -593,7 +593,13 @@ public:
 	/**
 	 * Returns this MultiBlocks location
 	 */
+	UE_DEPRECATED(5.6, "Use the const version of GetMultiBlockLocation")
 	virtual EMultiBlockLocation::Type GetMultiBlockLocation() = 0;
+	
+	/**
+	 * Returns this MultiBlocks location
+	 */
+	virtual EMultiBlockLocation::Type GetMultiBlockLocation() const = 0;
 
 	/**
 	 * Returns true if editing this widget
@@ -621,7 +627,9 @@ public:
 	SLATE_API virtual void SetMultiBlock(TSharedRef<const FMultiBlock> InMultiBlock) override;
 	SLATE_API virtual void SetOptionsBlockWidget(TSharedPtr<SWidget> InOptionsBlock) override;
 	SLATE_API virtual void SetMultiBlockLocation(EMultiBlockLocation::Type InLocation, bool bInSectionContainsIcons) override;
+	UE_DEPRECATED(5.6, "Use the const version of GetMultiBlockLocation")
 	SLATE_API virtual EMultiBlockLocation::Type GetMultiBlockLocation() override;
+	SLATE_API virtual EMultiBlockLocation::Type GetMultiBlockLocation() const override;
 	SLATE_API virtual bool IsInEditMode() const override;
 
 	/** SWidget Interface */

@@ -181,6 +181,11 @@ EMultiBlockLocation::Type SMultiBlockBaseWidget::GetMultiBlockLocation()
 	return Location;
 }
 
+EMultiBlockLocation::Type SMultiBlockBaseWidget::GetMultiBlockLocation() const
+{
+	return Location;
+}
+
 void SMultiBlockBaseWidget::OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
 {
 	if ( DragDropEvent.GetOperationAs<FUICommandDragDropOp>().IsValid() )

@@ -364,7 +364,9 @@ void SToolBarButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, con
 			];
 		}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	EMultiBlockLocation::Type BlockLocation = GetMultiBlockLocation();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	// What type of UI should we create for this block?
 	TWeakPtr<const FUICommandInfo> Action = ToolBarButtonBlock->GetAction();

@@ -217,7 +217,9 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 		// clang-format on
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	EMultiBlockLocation::Type BlockLocation = GetMultiBlockLocation();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FName BlockStyle = EMultiBlockLocation::ToName(ISlateStyle::Join(StyleName, ".Button"), BlockLocation);
 	const FButtonStyle* ButtonStyle = BlockLocation == EMultiBlockLocation::None ? &ToolBarStyle.ButtonStyle : &StyleSet->GetWidgetStyle<FButtonStyle>(BlockStyle);
 	const FComboButtonStyle* ComboStyle = &ToolBarStyle.ComboButtonStyle;
@@ -246,7 +248,18 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 		// If we have a UICommand, then this is specified in the command.
 		UserInterfaceType = UICommand->GetUserInterfaceType();
 	}
-
+	
+	if ((UserInterfaceType == EUserInterfaceActionType::ToggleButton || UserInterfaceType == EUserInterfaceActionType::RadioButton)
+		&& !((MultiBlock->GetActionList().IsValid() && MultiBlock->GetAction().IsValid()) || MultiBlock->GetDirectActions().IsBound()))
+	{
+		// There are no bound actions; a toggle or radio button wouldn't actually do anything.
+		// Interpret this button as a normal button.
+		UserInterfaceType = EUserInterfaceActionType::Button;
+	}
+	
+	// Cache the checkbox style for icon coloration
+	CheckBoxStyle = GetCheckBoxStyle(StyleSet, StyleName);
+	
 	if (UserInterfaceType == EUserInterfaceActionType::Button)
 	{
 		// clang-format off
@@ -275,31 +288,10 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 				 || UserInterfaceType == EUserInterfaceActionType::RadioButton
 			 ))
 	{
-		FName ToggleBlockStyle = EMultiBlockLocation::ToName(ISlateStyle::Join(StyleName, ".ToggleButton"), BlockLocation);
-
-		const FCheckBoxStyle* CheckStyle;
-		if (!MultiBlock->HasIcon())
-		{
-			CheckStyle = &FCoreStyle::Get().GetWidgetStyle<FCheckBoxStyle>("Checkbox");
-		}
-		else if (BlockLocation == EMultiBlockLocation::None)
-		{
-			CheckStyle = &ToolBarStyle.ToggleButton;
-		}
-		else
-		{
-			CheckStyle = &StyleSet->GetWidgetStyle<FCheckBoxStyle>(ToggleBlockStyle);
-		}
-
-		if (OptionsBlockWidget.IsValid())
-		{
-			CheckStyle = &ToolBarStyle.SettingsToggleButton;
-		}
-
 		// clang-format off
 		SAssignNew(CheckBoxWidget, SCheckBox)
 			// Use the tool bar style for this check box
-			.Style(CheckStyle)
+			.Style(CheckBoxStyle)
 			.CheckBoxContentUsesAutoWidth(false)
 			.OnCheckStateChanged(this, &SToolBarComboButtonBlock::OnCheckStateChanged)
 			.OnGetMenuContent(this, &SToolBarComboButtonBlock::OnGetMenuContent)
@@ -414,6 +406,34 @@ void SToolBarComboButtonBlock::OnCheckStateChanged(const ECheckBoxState NewCheck
 	OnClicked();
 }
 
+const FCheckBoxStyle* SToolBarComboButtonBlock::GetCheckBoxStyle(const ISlateStyle* StyleSet, const FName& StyleName) const
+{
+	const FToolBarStyle& ToolBarStyle = StyleSet->GetWidgetStyle<FToolBarStyle>(StyleName);
+	EMultiBlockLocation::Type BlockLocation = GetMultiBlockLocation();
+
+	const FCheckBoxStyle* CheckStyle;
+	
+	if (!MultiBlock->HasIcon())
+	{
+		CheckStyle = &FCoreStyle::Get().GetWidgetStyle<FCheckBoxStyle>("Checkbox");
+	}
+	else if (BlockLocation == EMultiBlockLocation::None)
+	{
+		CheckStyle = &ToolBarStyle.ToggleButton;
+	}
+	else
+	{
+		CheckStyle = &StyleSet->GetWidgetStyle<FCheckBoxStyle>(EMultiBlockLocation::ToName(ISlateStyle::Join(StyleName, ".ToggleButton"), BlockLocation));
+	}
+
+	if (OptionsBlockWidget.IsValid())
+	{
+		CheckStyle = &ToolBarStyle.SettingsToggleButton;
+	}
+	
+	return CheckStyle;
+}
+
 ECheckBoxState SToolBarComboButtonBlock::GetCheckState() const
 {
 	TSharedPtr<const FUICommandList> ActionList = MultiBlock->GetActionList();
@@ -502,7 +522,20 @@ FSlateColor SToolBarComboButtonBlock::GetIconForegroundColor() const
 	{
 		return FLinearColor::White;
 	}
-
+	
+	if (CheckBoxStyle)
+	{
+		switch (GetCheckState())
+		{
+		case ECheckBoxState::Unchecked:
+			return CheckBoxStyle->ForegroundColor;
+		case ECheckBoxState::Checked:
+			return CheckBoxStyle->CheckedForeground;
+		case ECheckBoxState::Undetermined:
+			return CheckBoxStyle->UndeterminedForeground;
+		}
+	}
+	
 	return FSlateColor::UseForeground();
 }
 

@@ -184,6 +184,11 @@ protected:
 	SLATE_API bool IsEnabled() const;
 
 	/**
+	 * @return Gets the effective checkbox style for this widget. 
+	 */
+	const FCheckBoxStyle* GetCheckBoxStyle(const ISlateStyle* StyleSet, const FName& StyleName) const;
+	
+	/**
 	 * Called by Slate to determine if this button is visible
 	 *
 	 * @return EVisibility::Visible or EVisibility::Collapsed, depending on if the button should be displayed
@@ -231,6 +236,9 @@ private:
 
 	/** The hovered style for the entire block used when the block has multiple widgets */
 	const FSlateBrush* BlockHovered = nullptr;
+	
+	/** The checkbox style to be used for simulating checkbox foreground color. */
+	const FCheckBoxStyle* CheckBoxStyle = nullptr;
 
 	/** Whether this toolbar should always use small icons, regardless of the current settings */
 	bool bForceSmallIcons;
