@@ -8,6 +8,7 @@
 #include "NavigationSystem.h"
 #include "AI/NavigationSystemBase.h"
 #include "Misc/CommandLine.h"
+#include "Misc/DateTime.h"
 
 ALearningAgentsGymsManager::ALearningAgentsGymsManager()
 {
@@ -99,6 +100,11 @@ void ALearningAgentsGymsManager::InitializeRandomStream()
 			UE_LOG(LogLearning, Log, TEXT("Removed leading '=' from RandomSeedInput: %s"), *RandomSeedInput);
 		}
 		RandomSeed = FCString::Atoi(*RandomSeedInput);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("GymsManagerRandomizeNoSeed")))
+	{
+		RandomSeed = FDateTime::Now().GetTicks();
+		UE_LOG(LogLearning, Log, TEXT("Commandline flag -GymsManagerRandomizeNoSeed is active! Using randomly generated seed from timestamp: %d."), RandomSeed);
 	}
 	RandomStream = MakeShareable(new FRandomStream);
 	RandomStream->Initialize(RandomSeed);
