@@ -276,6 +276,8 @@ struct FSkeletalMeshUpdater::FTaskData
 		{
 			RHICmdList->FinishRecording();
 		}
+
+		Packets.Empty();
 	}
 
 	void ProcessForeground()
