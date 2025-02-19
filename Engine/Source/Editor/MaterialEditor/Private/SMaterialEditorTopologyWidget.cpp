@@ -4,7 +4,6 @@
 
 #include "EditorWidgetsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Materials/MaterialInterface.h"
 #include "MaterialEditor.h"
 #include "MaterialInstanceEditor.h"
 #include "SubstrateDefinitions.h"
@@ -116,10 +115,9 @@ void SMaterialEditorTopologyWidget::Tick(const FGeometry& AllottedGeometry, cons
 	if (MaterialEditorPtr.IsValid())
 	{
 		TSharedPtr<IMaterialEditor> MaterialEditorPinned = MaterialEditorPtr.Pin();
-		UMaterialInterface* MaterialInterface = MaterialEditorPinned->GetMaterialInterface();
-		FMaterialResource* MaterialResource = MaterialInterface ? MaterialInterface->GetMaterialResource(GMaxRHIFeatureLevel) : nullptr;
+		FMaterialResource* MaterialResource = MaterialEditorPinned->GetMaterialInterface()->GetMaterialResource(GMaxRHIFeatureLevel);
 
-		if (MaterialInterface && MaterialInterface->IsA<UMaterial>())
+		if (Cast<UMaterial>(MaterialEditorPinned->GetMaterialInterface()))
 		{
 			TSharedPtr<FMaterialEditor> MaterialEditor = StaticCastSharedPtr<FMaterialEditor>(MaterialEditorPinned);
 			UMaterial* MaterialForStats = MaterialEditor->bStatsFromPreviewMaterial ? MaterialEditor->Material : MaterialEditor->OriginalMaterial;
@@ -128,7 +126,7 @@ void SMaterialEditorTopologyWidget::Tick(const FGeometry& AllottedGeometry, cons
 
 		SubstrateMaterialDescription = FText::FromString(FString(TEXT("SubstrateMaterialDescription")));
 		
-		if (MaterialInterface && MaterialResource)
+		if (MaterialResource)
 		{
 			FString MaterialDescription;
 			FString MaterialBudget;
@@ -145,13 +143,8 @@ void SMaterialEditorTopologyWidget::Tick(const FGeometry& AllottedGeometry, cons
 				// Now generate a visual representation of the material from the topology tree of operators.
 				if (CompilationOutput.RootOperatorIndex >= 0)
 				{
-					FMaterialLayersFunctions LayersFunctions;
-					if (MaterialInterface->GetMaterialLayers(LayersFunctions))
-					{
-						MaterialInterface->SyncLayersRuntimeGraphCache(&LayersFunctions);
-					}
-					MaterialBox->SetContent(ProcessOperatorAsThumbnails(CompilationOutput, &LayersFunctions));
-					MaterialInterface->SyncLayersRuntimeGraphCache(nullptr);
+					const FMaterialLayersFunctions* LayersFunctions = MaterialResource->GetMaterialLayers();
+					MaterialBox->SetContent(ProcessOperatorAsThumbnails(CompilationOutput, LayersFunctions));
 				}
 				else
 				{

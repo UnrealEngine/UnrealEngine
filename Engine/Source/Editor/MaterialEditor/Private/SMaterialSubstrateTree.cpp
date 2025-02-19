@@ -1310,33 +1310,44 @@ void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsConte
 		{
 			UObject* AssetObject = nullptr;
 			ChildProperty->ParameterHandle->GetValue(AssetObject);
-			if (AssetObject)
+			if(Substrate::IsMaterialLayeringSupportEnabled())
 			{
-				if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] == nullptr)
+				if (AssetObject)
 				{
-					MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] = (NewObject<UMaterialInstanceConstant>(MaterialEditorInstance, NAME_None));
-				}
-				UMaterialInterface* EditedMaterial = Cast<UMaterialFunctionInterface>(AssetObject)->GetPreviewMaterial();
-				if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] && MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->Parent != EditedMaterial)
-				{
-					MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->SetParentEditorOnly(EditedMaterial);
-				}
-				UMaterialInterface* MaterialInterface = MaterialEditorInstance->GetMaterialInterface();
-				const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(ERHIFeatureLevel::SM6);
-				const FMaterialLayersFunctions* LayersFunctions = MaterialResource->GetMaterialLayers();
-				
-				if(Substrate::IsMaterialLayeringSupportEnabled())
-				{
-					TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions->RuntimeGraphCache;
-					if (LayerTreeCache)
+					UMaterialInterface* MaterialInterface = MaterialEditorInstance->GetMaterialInterface();
+					FMaterialLayersFunctions LayersFunctions;
+					if (MaterialInterface && MaterialInterface->GetMaterialLayers(LayersFunctions))
 					{
-						LayerTreeCache->NodePreviewMaterials[InNodeId] = (UMaterial*)EditedMaterial;
+						MaterialInterface->SyncLayersRuntimeGraphCache(&LayersFunctions);
+						if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] == nullptr)
+						{
+							MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] = (NewObject<UMaterialInstanceConstant>(MaterialEditorInstance, NAME_None));
+						}
+						UMaterialInterface* EditedMaterial = Cast<UMaterialFunctionInterface>(AssetObject)->GetPreviewMaterial();
+						if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] && MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->Parent != EditedMaterial)
+						{
+							MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->SetParentEditorOnly(EditedMaterial);
+						}
+
+						TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions.RuntimeGraphCache;
+						if (LayerTreeCache)
+						{
+							if(FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(ERHIFeatureLevel::SM6))
+							{
+								const FMaterialLayersFunctions* LayersFunctions_Original = MaterialResource->GetMaterialLayers();
+								TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> OriginalTreeCache = LayersFunctions_Original ? LayersFunctions_Original->RuntimeGraphCache : nullptr;
+								if (OriginalTreeCache)
+								{
+									LayerTreeCache->NodePreviewMaterials = OriginalTreeCache->NodePreviewMaterials;									
+								}
+								MaterialResource->FeedbackMaterialLayersInstancedGraphFromCompilation(&LayersFunctions);
+							}
+							LayerTreeCache->NodePreviewMaterials[InNodeId] = (UMaterial*)EditedMaterial;
+						}						
+						MaterialInterface->SyncLayersRuntimeGraphCache(nullptr);
 					}
 				}
-			}
-			else if(Substrate::IsMaterialLayeringSupportEnabled())
-			{
-				if(UMaterialInterface* MaterialInterface = MaterialEditorInstance->GetMaterialInterface())
+				else if(UMaterialInterface* MaterialInterface = MaterialEditorInstance->GetMaterialInterface())
 				{
 					FMaterialLayersFunctions LayersFunctions;
 					if(MaterialInterface->GetMaterialLayers(LayersFunctions))
@@ -1362,6 +1373,18 @@ void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsConte
 						}
 						MaterialInterface->SyncLayersRuntimeGraphCache(nullptr);
 					}
+				}
+			}
+			else if (AssetObject)
+			{
+				if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] == nullptr)
+				{
+					MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] = (NewObject<UMaterialInstanceConstant>(MaterialEditorInstance, NAME_None));
+				}
+				UMaterialInterface* EditedMaterial = Cast<UMaterialFunctionInterface>(AssetObject)->GetPreviewMaterial();
+				if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] && MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->Parent != EditedMaterial)
+				{
+					MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->SetParentEditorOnly(EditedMaterial);
 				}
 			}
 		}
