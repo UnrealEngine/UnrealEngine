@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraStackGraphUtilitiesAdapterLibrary.h"
 #include "Distributions/DistributionFloatParameterBase.h"
@@ -16,6 +16,8 @@
 #include "Particles/Acceleration/ParticleModuleAccelerationDragScaleOverLife.h"
 #include "Particles/Attractor/ParticleModuleAttractorPoint.h"
 #include "Particles/Acceleration/ParticleModuleAccelerationOverLifetime.h"
+#include "Particles/Beam/ParticleModuleBeamSource.h"
+#include "Particles/Beam/ParticleModuleBeamTarget.h"
 #include "Particles/Collision/ParticleModuleCollision.h"
 #include "Particles/Camera/ParticleModuleCameraOffset.h"
 #include "Particles/Color/ParticleModuleColor.h"
@@ -28,6 +30,8 @@
 #include "Particles/Location/ParticleModuleLocationDirect.h"
 #include "Particles/Location/ParticleModuleLocationPrimitiveCylinder.h"
 #include "Particles/Location/ParticleModuleLocationPrimitiveSphere.h"
+#include "Particles/Location/ParticleModuleLocationWorldOffset.h"
+#include "Particles/Location/ParticleModuleLocationSkelVertSurface.h"
 #include "Particles/Material/ParticleModuleMeshMaterial.h"
 #include "Particles/Modules/Location/ParticleModulePivotOffset.h"
 #include "Particles/Orientation/ParticleModuleOrientationAxisLock.h"
@@ -38,6 +42,8 @@
 #include "Particles/RotationRate/ParticleModuleMeshRotationRate.h"
 #include "Particles/RotationRate/ParticleModuleMeshRotationRateMultiplyLife.h"
 #include "Particles/RotationRate/ParticleModuleRotationRate.h"
+#include "Particles/RotationRate/ParticleModuleMeshRotationRateOverLife.h"
+#include "Particles/RotationRate/ParticleModuleRotationRateMultiplyLife.h"
 #include "Particles/Size/ParticleModuleSize.h"
 #include "Particles/Size/ParticleModuleSizeScale.h"
 #include "Particles/Size/ParticleModuleSizeScaleBySpeed.h"
@@ -149,6 +155,11 @@ TArray<UParticleEmitter*> UFXConverterUtilitiesLibrary::GetCascadeSystemEmitters
 	return System->Emitters;
 }
 
+float UFXConverterUtilitiesLibrary::GetWarmupTime(const UParticleSystem* System)
+{
+	return System->WarmupTime;
+}
+
 UParticleLODLevel* UFXConverterUtilitiesLibrary::GetCascadeEmitterLodLevel(UParticleEmitter* Emitter, const int32 Idx)
 {
 	return Emitter->GetLODLevel(Idx);
@@ -177,6 +188,11 @@ UParticleModuleRequired* UFXConverterUtilitiesLibrary::GetLodLevelRequiredModule
 UParticleModuleTypeDataBase* UFXConverterUtilitiesLibrary::GetLodLevelTypeDataModule(UParticleLODLevel* LodLevel)
 {
 	return LodLevel->TypeDataModule;
+}
+
+bool UFXConverterUtilitiesLibrary::GetParticleModuleIsEnabled(UParticleModule* Module)
+{
+	return Module->bEnabled;
 }
 
 FName UFXConverterUtilitiesLibrary::GetCascadeEmitterName(UParticleEmitter* Emitter)
@@ -210,7 +226,7 @@ FAssetData UFXConverterUtilitiesLibrary::CreateAssetData(FString InPath)
 UNiagaraScriptConversionContext* UFXConverterUtilitiesLibrary::CreateScriptContext(const FCreateScriptContextArgs& Args)
 {
 	UNiagaraScriptConversionContext* ScriptContext = NewObject<UNiagaraScriptConversionContext>();
-	if (Args.bScriptVersionSet)
+	if (Args.bScriptVersionSet || Args.ScriptVersion.MajorVersion != 0 || Args.ScriptVersion.MinorVersion != 0)
 	{
 		ScriptContext->Init(Args.ScriptAsset, Args.ScriptVersion);
 	}
@@ -229,6 +245,16 @@ UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScript
 	const FNiagaraTypeDefinition& TargetTypeDef = UNiagaraClipboardEditorScriptingUtilities::GetRegisteredTypeDefinitionByName(InputTypeName);
 	UNiagaraScriptConversionContextInput* Input = NewObject<UNiagaraScriptConversionContextInput>();
 	Input->Init(NewInput, InputType, TargetTypeDef); 
+	return Input;
+}
+
+UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScriptInputLinkedParameterEx(FString ParameterNameString, UNiagaraScriptConversionContextInput* InBaseInput)
+{
+	const FName InputTypeName = InBaseInput->TypeDefinition.GetFName();
+	UNiagaraClipboardFunctionInput* NewInput = UNiagaraClipboardEditorScriptingUtilities::CreateLinkedValueInput(GetTransientPackage(), FName(), InputTypeName, false, false, FName(ParameterNameString));
+//	const FNiagaraTypeDefinition& TargetTypeDef = UNiagaraClipboardEditorScriptingUtilities::GetRegisteredTypeDefinitionByName(InputTypeName);
+	UNiagaraScriptConversionContextInput* Input = NewObject<UNiagaraScriptConversionContextInput>();
+	Input->Init(NewInput, ENiagaraScriptInputType::Enum, InBaseInput->TypeDefinition); 
 	return Input;
 }
 
@@ -271,6 +297,22 @@ UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScript
 	return nullptr;
 }
 
+static UNiagaraClipboardFunctionInput* CreateEnumLocalValueInput(UObject* InOuter, FName InInputName, bool bInHasEditCondition, bool bInEditCoditionValue, UEnum* InEnumType, int32 InEnumValue)
+{
+	FNiagaraTypeDefinition InputType = FNiagaraTypeDefinition(InEnumType);
+	TArray<uint8> EnumValue;
+	EnumValue.AddUninitialized(sizeof(int32));
+	FMemory::Memcpy(EnumValue.GetData(), &InEnumValue, sizeof(int32));
+
+	return const_cast<UNiagaraClipboardFunctionInput*>(UNiagaraClipboardFunctionInput::CreateLocalValue(
+		InOuter != nullptr ? InOuter : GetTransientPackage(),
+		InInputName,
+		InputType,
+		bInHasEditCondition ? TOptional<bool>(bInEditCoditionValue) : TOptional<bool>(),
+		EnumValue)
+	);
+}
+
 UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScriptInputEnum(const FString& UserDefinedEnumAssetPath, const FString& UserDefinedEnumValueNameString)
 {
 	UUserDefinedEnum* UserDefinedEnum = LoadObject<UUserDefinedEnum>(nullptr, *UserDefinedEnumAssetPath, nullptr);
@@ -290,7 +332,12 @@ UNiagaraScriptConversionContextInput* UFXConverterUtilitiesLibrary::CreateScript
 	}
 
 	const int32 Int32UserDefinedEnumValue = UserDefinedEnumValue;
-	UNiagaraClipboardFunctionInput* NewInput = UNiagaraClipboardEditorScriptingUtilities::CreateEnumLocalValueInput(GetTransientPackage(), FName(), false, false, UserDefinedEnum, Int32UserDefinedEnumValue);
+	UEnum* Enum = UserDefinedEnum;
+	if (UserDefinedEnumAssetPath == L"/Niagara/Enums/ENiagaraCoordinateSpace.ENiagaraCoordinateSpace")
+	{
+		Enum = StaticEnum<ENiagaraCoordinateSpace>();
+	}
+	UNiagaraClipboardFunctionInput* NewInput = CreateEnumLocalValueInput(GetTransientPackage(), FName(), false, false, Enum, Int32UserDefinedEnumValue);
 	if (NewInput != nullptr)
 	{
 		UNiagaraScriptConversionContextInput* Input = NewObject<UNiagaraScriptConversionContextInput>();
@@ -459,6 +506,12 @@ UNiagaraSystemConversionContext* UFXConverterUtilitiesLibrary::CreateSystemConve
 void UFXConverterUtilitiesLibrary::GetParticleModuleTypeDataGpuProps(UParticleModuleTypeDataGpu* ParticleModule)
 {
 	// empty impl, method arg taking UParticleModuleTypeDataGpu exposes this UObject type to python scripting reflection
+	return;
+}
+
+void UFXConverterUtilitiesLibrary::GetParticleModuleTypeDataBeam2Props(UParticleModuleTypeDataBeam2* ParticleModule)
+{
+	// empty impl, method arg taking UParticleModuleTypeDataBeam2 exposes this UObject type to python scripting reflection
 	return;
 }
 
@@ -937,6 +990,11 @@ void UFXConverterUtilitiesLibrary::GetParticleModuleRotationRateProps(UParticleM
 	OutStartRotationRate = ParticleModule->StartRotationRate.Distribution;
 }
 
+void UFXConverterUtilitiesLibrary::GetParticleModuleRotationRateMultiplyLifeProps(UParticleModuleRotationRateMultiplyLife* ParticleModule, UDistribution*& OutLifeMultiplier)
+{
+	OutLifeMultiplier = ParticleModule->LifeMultiplier.Distribution;
+}
+
 void UFXConverterUtilitiesLibrary::GetParticleModuleMeshRotationRateProps(UParticleModuleMeshRotationRate* ParticleModule, UDistribution*& OutStartRotationRate)
 {
 	OutStartRotationRate = ParticleModule->StartRotationRate.Distribution;
@@ -951,6 +1009,12 @@ void UFXConverterUtilitiesLibrary::GetParticleModuleRotationOverLifetimeProps(UP
 void UFXConverterUtilitiesLibrary::GetParticleModuleMeshRotationRateMultiplyLifeProps(UParticleModuleMeshRotationRateMultiplyLife* ParticleModule, UDistribution*& OutLifeMultiplier)
 {
 	OutLifeMultiplier = ParticleModule->LifeMultiplier.Distribution;
+}
+
+void UFXConverterUtilitiesLibrary::GetParticleModuleMeshRotationRateOverLifeProps(UParticleModuleMeshRotationRateOverLife* ParticleModule, UDistribution*& OutRotRate, bool& bOutScaleRotRate)
+{
+	OutRotRate = ParticleModule->RotRate.Distribution;
+	bOutScaleRotRate = ParticleModule->bScaleRotRate;
 }
 
 void UFXConverterUtilitiesLibrary::GetParticleModulePivotOffsetProps(UParticleModulePivotOffset* ParticleModule, FVector2D& OutPivotOffset)
@@ -1160,6 +1224,58 @@ void UFXConverterUtilitiesLibrary::GetParticleModuleLocationBoneSocketProps(
 	OutEditorSkelMesh = ParticleModule->EditorSkelMesh;
 }
 
+void UFXConverterUtilitiesLibrary::GetParticleModuleLocationWorldOffsetProps(
+	UParticleModuleLocationWorldOffset* ParticleModule
+	, UDistribution*& OutStartLocation
+	, float& OutDistributeOverNPoints
+	, float& OutDistributeThreshold
+)
+{
+	GetParticleModuleLocationProps(ParticleModule
+		, OutStartLocation
+		, OutDistributeOverNPoints
+		, OutDistributeThreshold);
+}
+
+void UFXConverterUtilitiesLibrary::GetParticleModuleLocationSkelVertSurfaceProps(
+	UParticleModuleLocationSkelVertSurface* ParticleModule
+	, TEnumAsByte<enum ELocationSkelVertSurfaceSource>& OutSourceType
+	, FVector& OutUniversalOffset
+	, bool& bOutUpdatePositionEachFrame
+	, bool& bOutOrientMeshEmitters
+	, bool& bOutInheritBoneVelocity
+	, float& OutInheritVelocityScale
+	, FName& OutSkelMeshActorParamName
+	, USkeletalMesh*& OutEditorSkelMesh
+	, TArray<FName>& OutValidAssociatedBones
+	, bool& bOutEnforceNormalCheck
+	, FVector& OutNormalToCompare
+	, float& OutNormalCheckToleranceDegrees
+	, float& OutNormalCheckTolerance
+	, TArray<int32>& OutValidMaterialIndices
+	, bool& bOutInheritVertexColor
+	, bool& bOutInheritUV
+	, int32& OutInheritUVChannel)
+{
+	OutSourceType = ParticleModule->SourceType;
+	OutUniversalOffset = ParticleModule->UniversalOffset;
+	bOutUpdatePositionEachFrame = ParticleModule->bUpdatePositionEachFrame;
+	bOutOrientMeshEmitters = ParticleModule->bOrientMeshEmitters;
+	bOutInheritBoneVelocity = ParticleModule->bInheritBoneVelocity;
+	OutInheritVelocityScale = ParticleModule->InheritVelocityScale;
+	OutSkelMeshActorParamName = ParticleModule->SkelMeshActorParamName;
+	OutEditorSkelMesh = ParticleModule->EditorSkelMesh;
+	OutValidAssociatedBones = ParticleModule->ValidAssociatedBones;
+	bOutEnforceNormalCheck = ParticleModule->bEnforceNormalCheck;
+	OutNormalToCompare = ParticleModule->NormalToCompare;
+	OutNormalCheckToleranceDegrees = ParticleModule->NormalCheckToleranceDegrees;
+	OutNormalCheckTolerance = ParticleModule->NormalCheckTolerance;
+	OutValidMaterialIndices = ParticleModule->ValidMaterialIndices;
+	bOutInheritVertexColor = ParticleModule->bInheritVertexColor;
+	bOutInheritUV = ParticleModule->bInheritUV;
+	OutInheritUVChannel = (int32)ParticleModule->InheritUVChannel;
+}
+
 void UFXConverterUtilitiesLibrary::GetParticleModuleKillBoxProps(
 	UParticleModuleKillBox* ParticleModule
 	, UDistribution*& OutLowerLeftCorner
@@ -1207,6 +1323,20 @@ void UFXConverterUtilitiesLibrary::GetParticleModuleLightProps(
 void UFXConverterUtilitiesLibrary::GetParticleModuleMeshMaterialProps(UParticleModuleMeshMaterial* ParticleModule, TArray<UMaterialInterface*>& OutMeshMaterials)
 {
 	OutMeshMaterials = ParticleModule->MeshMaterials;
+}
+
+void UFXConverterUtilitiesLibrary::GetParticleModuleBeamSourceProps(UParticleModuleBeamSource* ParticleModule, UDistribution*& OutSource)
+{
+	OutSource = ParticleModule->Source.Distribution;
+}
+
+void UFXConverterUtilitiesLibrary::GetParticleModuleBeamTargetProps(UParticleModuleBeamTarget* ParticleModule, UDistribution*& OutTarget)
+{
+	OutTarget = ParticleModule->Target.Distribution;
+}
+
+void UFXConverterUtilitiesLibrary::GetParticleModuleBeamNoiseProps(UParticleModuleBeamNoise* ParticleModule)
+{
 }
 
 void UFXConverterUtilitiesLibrary::SetMeshRendererMaterialOverridesFromCascade(UNiagaraMeshRendererProperties* MeshRendererProps, TArray<UMaterialInterface*> MeshMaterials)
@@ -1659,6 +1789,16 @@ UNiagaraEmitterConversionContext* UNiagaraSystemConversionContext::AddEmptyEmitt
 	return EmitterConversionContext;
 }
 
+void UNiagaraSystemConversionContext::SetWarmupTime(float InWarmupTime)
+{
+	this->System->SetWarmupTime(InWarmupTime);
+}
+
+void UNiagaraSystemConversionContext::SetWarmupTickDelta(float InWarmupTickDelta)
+{
+	this->System->SetWarmupTickDelta(InWarmupTickDelta);
+}
+
 void UNiagaraSystemConversionContext::Finalize()
 {
 	// Resolve events before stack entries, as events may add stack categories for the stack entries.
@@ -2006,7 +2146,6 @@ void UNiagaraEmitterConversionContext::InternalFinalizeStackEntryAddActions()
 				UNiagaraMessageDataText* NewMessageDataText = NewObject<UNiagaraMessageDataText>(PastedFunctionCallNode);
 				const FName TopicName = Message.bIsVerbose ? FNiagaraConverterMessageTopics::VerboseConversionEventTopicName : FNiagaraConverterMessageTopics::ConversionEventTopicName;
 				NewMessageDataText->Init(FText::FromString(Message.Message), Message.MessageSeverity, TopicName);
-				NewMessageDataText->SetAllowDismissal(true);
 				OwningSystemViewModel->AddStackMessage(NewMessageDataText, PastedFunctionCallNode);
 			}
 			PastedFunctionCallNode = nullptr;
@@ -2060,7 +2199,6 @@ void UNiagaraEmitterConversionContext::InternalFinalizeStackEntryAddActions()
 		UNiagaraMessageDataText* NewMessageDataText = NewObject<UNiagaraMessageDataText>(Emitter.Emitter);
 		const FName TopicName = Message.bIsVerbose ? FNiagaraConverterMessageTopics::VerboseConversionEventTopicName : FNiagaraConverterMessageTopics::ConversionEventTopicName;
 		NewMessageDataText->Init(FText::FromString(Message.Message), Message.MessageSeverity, TopicName);
-		NewMessageDataText->SetAllowDismissal(true);
 		EmitterHandleViewModel->AddMessage(NewMessageDataText);
 	}
 }

@@ -51,6 +51,8 @@ class UParticleModuleLocationDirect;
 class UParticleModuleLocationPrimitiveBase;
 class UParticleModuleLocationPrimitiveCylinder;
 class UParticleModuleLocationPrimitiveSphere;
+class UParticleModuleLocationWorldOffset;
+class UParticleModuleLocationSkelVertSurface;
 class UParticleModuleMeshMaterial;
 class UParticleModuleMeshRotation;
 class UParticleModuleMeshRotationRate;
@@ -60,6 +62,7 @@ class UParticleModulePivotOffset;
 class UParticleModuleRotation;
 class UParticleModuleRotationOverLifetime;
 class UParticleModuleRotationRate;
+class UParticleModuleRotationRateMultiplyLife;
 class UParticleModuleSize;
 class UParticleModuleSizeMultiplyLife;
 class UParticleModuleSizeScale;
@@ -94,6 +97,7 @@ enum EParticleSourceSelectionMethod : int;
 enum ESubUVBoundingVertexCount : int;
 enum ETrail2SourceMethod : int;
 enum ETrailsRenderAxisOption : int;
+enum ELocationSkelVertSurfaceSource : int;
 enum class ENiagaraMessageSeverity : uint8;
 enum class ENiagaraRendererSourceDataMode : uint8;
 enum class ENiagaraSimTarget : uint8;
@@ -102,7 +106,6 @@ struct FInterpCurveTwoVectors;
 struct FInterpCurveVector2D;
 struct FInterpCurveVector;
 struct FLightingChannels;
-
 class UNiagaraScriptConversionContextInput;
 class UNiagaraScriptConversionContext;
 class UNiagaraSystem;
@@ -365,7 +368,15 @@ struct FRichCurveKeyBP : public FRichCurveKey
 		:FRichCurveKey(Other) 
 	{};
 
-	FRichCurveKey ToBase() const { return FRichCurveKey(Time, Value, ArriveTangent, LeaveTangent, InterpMode); };
+	FRichCurveKey ToBase() const {
+		FRichCurveKey baseKey = FRichCurveKey(Time, Value, ArriveTangent, LeaveTangent, InterpMode);
+		// There are elements that have not been copied, so I will compensate them.
+		baseKey.TangentMode         = TangentMode;
+		baseKey.TangentWeightMode   = TangentWeightMode;
+		baseKey.ArriveTangentWeight = ArriveTangentWeight;
+		baseKey.LeaveTangentWeight  = LeaveTangentWeight;
+		return baseKey;
+	};
 
 	static TArray<FRichCurveKey> KeysToBase(const TArray<FRichCurveKeyBP>& InKeyBPs);
 };
@@ -540,7 +551,7 @@ public:
 	{};
 
 	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient)
-	int32 MajorVersion = 1;
+	int32 MajorVersion = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = AssetData, transient)
 	int32 MinorVersion = 0;
@@ -628,6 +639,12 @@ public:
 	/** Add an empty emitter to the system and return an emitter conversion context. */
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	UNiagaraEmitterConversionContext* AddEmptyEmitter(FString NewEmitterNameString);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	void SetWarmupTime(float InWarmupTime);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	void SetWarmupTickDelta(float InWarmupTickDelta);
 
 	/**
 	 * Apply all pending UNiagaraScriptConversionContexts and UNiagaraRendererProperties to the owned
@@ -933,6 +950,9 @@ public:
 	static TArray<UParticleEmitter*> GetCascadeSystemEmitters(const UParticleSystem* System);
 
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
+	static float GetWarmupTime(const UParticleSystem* System);
+
+	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
 	static UParticleLODLevel* GetCascadeEmitterLodLevel(UParticleEmitter* Emitter, const int32 Idx);
 
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
@@ -951,6 +971,9 @@ public:
 	static UParticleModuleTypeDataBase* GetLodLevelTypeDataModule(UParticleLODLevel* LodLevel);
 
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
+	static bool GetParticleModuleIsEnabled(UParticleModule* Module);
+
+	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
 	static FName GetCascadeEmitterName(UParticleEmitter* Emitter);
 
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
@@ -967,6 +990,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static UNiagaraScriptConversionContextInput* CreateScriptInputLinkedParameter(FString ParameterNameString, ENiagaraScriptInputType InputType);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static UNiagaraScriptConversionContextInput* CreateScriptInputLinkedParameterEx(FString ParameterNameString, UNiagaraScriptConversionContextInput* InBaseInput);
 
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static UNiagaraScriptConversionContextInput* CreateScriptInputFloat(float Value);
@@ -1040,6 +1066,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
 	static void GetParticleModuleTypeDataGpuProps(UParticleModuleTypeDataGpu* ParticleModule);
+
+	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
+	static void GetParticleModuleTypeDataBeam2Props(UParticleModuleTypeDataBeam2* ParticleModule);
 
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
 	static void GetParticleModuleTypeDataMeshProps(
@@ -1325,6 +1354,9 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static void GetParticleModuleRotationRateProps(UParticleModuleRotationRate* ParticleModule, UDistribution*& OutStartRotationRate);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static void GetParticleModuleRotationRateMultiplyLifeProps(UParticleModuleRotationRateMultiplyLife* ParticleModule, UDistribution*& OutLifeMultiplier);
 	
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static void GetParticleModuleMeshRotationRateProps(UParticleModuleMeshRotationRate* ParticleModule, UDistribution*& OutStartRotationRate);
@@ -1334,6 +1366,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static void GetParticleModuleMeshRotationRateMultiplyLifeProps(UParticleModuleMeshRotationRateMultiplyLife* ParticleModule, UDistribution*& OutLifeMultiplier);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static void GetParticleModuleMeshRotationRateOverLifeProps(UParticleModuleMeshRotationRateOverLife* ParticleModule, UDistribution*& OutRotRate, bool& bOutScaleRotRate);
 	
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static void GetParticleModulePivotOffsetProps(UParticleModulePivotOffset* ParticleModule, FVector2D& OutPivotOffset);
@@ -1460,6 +1495,36 @@ public:
 		, int32& OutNumPreSelectedIndices
 		, USkeletalMesh*& OutEditorSkelMesh
 	);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static void GetParticleModuleLocationWorldOffsetProps(
+		UParticleModuleLocationWorldOffset* ParticleModule
+		, UDistribution*& OutStartLocation
+		, float& OutDistributeOverNPoints
+		, float& OutDistributeThreshold
+	);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static void GetParticleModuleLocationSkelVertSurfaceProps(
+		UParticleModuleLocationSkelVertSurface* ParticleModule
+		, TEnumAsByte<ELocationSkelVertSurfaceSource>& OutSourceType
+		, FVector& OutUniversalOffset
+		, bool& bOutUpdatePositionEachFrame
+		, bool& bOutOrientMeshEmitters
+		, bool& bOutInheritBoneVelocity
+		, float& OutInheritVelocityScale
+		, FName& OutSkelMeshActorParamName
+		, USkeletalMesh*& OutEditorSkelMesh
+		, TArray<FName>& OutValidAssociatedBones
+		, bool& bOutEnforceNormalCheck
+		, FVector& OutNormalToCompare
+		, float& OutNormalCheckToleranceDegrees
+		, float& OutNormalCheckTolerance
+		, TArray<int32>& OutValidMaterialIndices
+		, bool& bOutInheritVertexColor
+		, bool& bOutInheritUV
+		, int32& OutInheritUVChannel
+	);
 	
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static void GetParticleModuleKillBoxProps(
@@ -1490,6 +1555,13 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static void GetParticleModuleMeshMaterialProps(UParticleModuleMeshMaterial* ParticleModule, TArray<UMaterialInterface*>& OutMeshMaterials);
+
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static void GetParticleModuleBeamSourceProps(UParticleModuleBeamSource* ParticleModule, UDistribution*& OutSource);
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static void GetParticleModuleBeamTargetProps(UParticleModuleBeamTarget* ParticleModule, UDistribution*& OutTarget);
+	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
+	static void GetParticleModuleBeamNoiseProps(UParticleModuleBeamNoise* ParticleModule);
 	
 	UFUNCTION(BlueprintCallable, Category = "FXConverterUtilities")
 	static void SetMeshRendererMaterialOverridesFromCascade(UNiagaraMeshRendererProperties* MeshRendererProps, TArray<UMaterialInterface*> MeshMaterials);
@@ -1599,3 +1671,26 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Results")
 		bool bCancelledByPythonError;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
+#include "CascadeToNiagaraConverterModule.h"
+#include "CoreMinimal.h"
+#include "NiagaraMessages.h"
+#include "Particles/Acceleration/ParticleModuleAccelerationDragScaleOverLife.h"
+#include "Particles/Acceleration/ParticleModuleAccelerationOverLifetime.h"
+#include "Particles/Attractor/ParticleModuleAttractorParticle.h"
+#include "Particles/Camera/ParticleModuleCameraOffset.h"
+#include "Particles/Collision/ParticleModuleCollisionBase.h"
+#include "Particles/Location/ParticleModuleLocationPrimitiveCylinder.h"
+#include "Particles/Orientation/ParticleModuleOrientationAxisLock.h"
+#include "Particles/ParticleModuleRequired.h"
+#include "Particles/ParticleSpriteEmitter.h"
+#include "Particles/SubUVAnimation.h"
+#include "Particles/Trail/ParticleModuleTrailSource.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
+#include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
+#include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
+#include "Particles/Velocity/ParticleModuleVelocityInheritParent.h"
+#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+#endif
+
