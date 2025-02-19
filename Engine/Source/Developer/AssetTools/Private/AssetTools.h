@@ -157,6 +157,9 @@ public:
 	virtual bool SanitizeName(FString& NameToSanitize) override;
 	virtual void RegisterSanitizeNameDelegate(const FName OwnerName, FSanitizeName Delegate) override;
 	virtual void UnregisterSanitizeNameDelegate(const FName OwnerName) override;
+	virtual TOptional<FString> GetDefaultAssetNameForClass(const UClass* Class) const override;
+	virtual void RegisterDefaultAssetNameForClass(const UClass* Class, const FString& DefaultName) override;
+	virtual void UnregisterDefaultAssetNameForClass(const UClass* Class) override;
 	virtual void RegisterCanMigrateAsset(const FName OwnerName, UE::AssetTools::FCanMigrateAsset Delegate) override;
 	virtual void UnregisterCanMigrateAsset(const FName OwnerName) override;
 	virtual bool CanAssetBePublic(FStringView AssetPath) const override;
@@ -278,6 +281,9 @@ private:
 
 	/** List of sub content paths denied for every mount. */
 	TArray<FString> SubContentDenyListPaths;
+
+	/** Default names to use when creating new assets */
+	TMap<const UClass*, FString> DefaultNewAssetNames;
 
 	bool CreateAssetsAsExternallyReferenceable;
 	UE::AssetTools::FShouldCreateAssetsAsExternallyReferenceableForPath CreateAssetsAsExternallyReferenceableForPathDelegate;

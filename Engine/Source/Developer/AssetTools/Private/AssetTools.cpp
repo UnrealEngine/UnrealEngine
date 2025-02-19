@@ -1783,9 +1783,16 @@ void UAssetToolsImpl::CreateAssetsFrom(TConstArrayView<UObject*> SourceObjects, 
 			if (UFactory* Factory = FactoryConstructor(SourceObject))
 			{
 				// Create an appropriate and unique name 
+				const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(CreateAssetType);
+
+				const FString BasePackageName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : SourceObject->GetName();
+				const FString Suffix = DefaultAssetName.IsSet() ? FString() : DefaultSuffix;
+
+				const FString PackagePath = FPackageName::GetLongPackagePath(SourceObject->GetPackage()->GetName());
+
 				FString Name;
 				FString PackageName;
-				CreateUniqueAssetName(SourceObject->GetOutermost()->GetName(), DefaultSuffix, PackageName, Name);
+				CreateUniqueAssetName(PackagePath / BasePackageName, Suffix, PackageName, Name);
 
 				FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 				ContentBrowserModule.Get().CreateNewAsset(Name, FPackageName::GetLongPackagePath(PackageName), CreateAssetType, Factory);
@@ -1803,9 +1810,16 @@ void UAssetToolsImpl::CreateAssetsFrom(TConstArrayView<UObject*> SourceObjects, 
 				if (UFactory* Factory = FactoryConstructor(SourceObject))
 				{
 					// Determine an appropriate name
+					const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(CreateAssetType);
+
+					const FString BasePackageName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : SourceObject->GetName();
+					const FString Suffix = DefaultAssetName.IsSet() ? FString() : DefaultSuffix;
+
+					const FString PackagePath = FPackageName::GetLongPackagePath(SourceObject->GetPackage()->GetName());
+
 					FString Name;
 					FString PackageName;
-					CreateUniqueAssetName(SourceObject->GetOutermost()->GetName(), DefaultSuffix, PackageName, Name);
+					CreateUniqueAssetName(PackagePath / BasePackageName, Suffix, PackageName, Name);
 					
 					if (UObject* NewAsset = CreateAsset(Name, FPackageName::GetLongPackagePath(PackageName), CreateAssetType, Factory, CallingContext))
 					{
@@ -1836,9 +1850,13 @@ UObject* UAssetToolsImpl::CreateAssetWithDialog(UClass* AssetClass, UFactory* Fa
 			AssetPath = TEXT("/Game");
 		}
 
+		// Determine an appropriate name
+		const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(AssetClass);
+		const FString BaseAssetName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : Factory->GetDefaultNewAssetName();
+
 		FString PackageName;
 		FString AssetName;
-		CreateUniqueAssetName(AssetPath / Factory->GetDefaultNewAssetName(), TEXT(""), PackageName, AssetName);
+		CreateUniqueAssetName(AssetPath / BaseAssetName, TEXT(""), PackageName, AssetName);
 
 		return CreateAssetWithDialog(AssetName, AssetPath, AssetClass, Factory, CallingContext);
 	}
@@ -6383,6 +6401,27 @@ void UAssetToolsImpl::RegisterSanitizeNameDelegate(const FName OwnerName, FSanit
 void UAssetToolsImpl::UnregisterSanitizeNameDelegate(const FName OwnerName)
 {
 	SanitizeNameDelegates.Remove(OwnerName);
+}
+
+TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClass(const UClass* Class) const
+{
+	if (const FString* AssetName = DefaultNewAssetNames.Find(Class))
+	{
+		return *AssetName;
+	}
+
+	return TOptional<FString>();
+}
+
+void UAssetToolsImpl::RegisterDefaultAssetNameForClass(const UClass* Class, const FString& DefaultName)
+{
+	FString SantizedDefaultName = ObjectTools::SanitizeInvalidChars(DefaultName, INVALID_LONGPACKAGE_CHARACTERS INVALID_OBJECTNAME_CHARACTERS);
+	DefaultNewAssetNames.Add(Class, SantizedDefaultName);
+}
+
+void UAssetToolsImpl::UnregisterDefaultAssetNameForClass(const UClass* Class)
+{
+	DefaultNewAssetNames.Remove(Class);
 }
 
 void UAssetToolsImpl::RegisterCanMigrateAsset(const FName OwnerName, UE::AssetTools::FCanMigrateAsset Delegate)

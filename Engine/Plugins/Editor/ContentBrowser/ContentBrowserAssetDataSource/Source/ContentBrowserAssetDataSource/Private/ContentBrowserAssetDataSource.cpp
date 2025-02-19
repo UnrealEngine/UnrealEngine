@@ -3856,11 +3856,14 @@ void UContentBrowserAssetDataSource::OnNewAssetRequested(const FName InPath, TWe
 		{
 			FEditorDelegates::OnNewAssetCreated.Broadcast(NewFactory);
 
-			FString DefaultAssetName;
-			FString PackageNameToUse;
-			AssetTools->CreateUniqueAssetName(InPath.ToString() / NewFactory->GetDefaultNewAssetName(), FString(), PackageNameToUse, DefaultAssetName);
+			const TOptional<FString> DefaultAssetName = AssetTools->GetDefaultAssetNameForClass(NewFactory->GetSupportedClass());
+			const FString BaseAssetName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : NewFactory->GetDefaultNewAssetName();
 
-			OnBeginCreateAsset(*DefaultAssetName, InPath, NewFactory->GetSupportedClass(), NewFactory, InOnBeginItemCreation);
+			FString UniqueAssetName;
+			FString PackageNameToUse;
+			AssetTools->CreateUniqueAssetName(InPath.ToString() / BaseAssetName, FString(), PackageNameToUse, UniqueAssetName);
+
+			OnBeginCreateAsset(*UniqueAssetName, InPath, NewFactory->GetSupportedClass(), NewFactory, InOnBeginItemCreation);
 		}
 	}
 }
