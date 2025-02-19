@@ -1004,7 +1004,7 @@ public class BlobService : IBlobService
 		// remove the object from the tracking first, if this times out we do not want to end up with a inconsistent blob index
 		// if the blob store delete fails on the other hand we will still run a delete again during GC (as the blob is still orphaned at that point)
 		// this assumes that blob gc is based on scanning the root blob store
-		await _blobIndex.RemoveBlobFromRegionAsync(ns, blob, cancellationToken: cancellationToken);
+		await _blobIndex.RemoveBlobFromAllRegionsAsync(ns, blob, cancellationToken: cancellationToken);
 		await _blobIndex.RemoveReferencesAsync(ns, blob, null, cancellationToken);
 
 		foreach (IBlobStore store in _blobStores)
@@ -1051,7 +1051,7 @@ public class BlobService : IBlobService
 
 		await Parallel.ForEachAsync(namespaces, cancellationToken, async (ns, token) =>
 		{
-			await _blobIndex.RemoveBlobFromRegionAsync(ns, blob, cancellationToken: cancellationToken);
+			await _blobIndex.RemoveBlobFromAllRegionsAsync(ns, blob, cancellationToken: cancellationToken);
 			await _blobIndex.RemoveReferencesAsync(ns, blob, null, cancellationToken);
 		});
 

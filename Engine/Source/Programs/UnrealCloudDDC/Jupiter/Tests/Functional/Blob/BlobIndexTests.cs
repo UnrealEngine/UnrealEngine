@@ -147,11 +147,11 @@ namespace Jupiter.FunctionalTests.Storage
 				response.EnsureSuccessStatusCode();
 			}
 
-			List<string> regions = await index.GetBlobRegionsAsync(_testNamespaceName, contentHash);
-
-			bool hasRegions = regions.Any();
-			// but the blob info will not contain the current region
-			Assert.IsTrue(!hasRegions);
+			// verify that the blob can no longer be found
+			await Assert.ThrowsExceptionAsync<BlobNotFoundException>(async () =>
+			{
+				await index.GetBlobRegionsAsync(_testNamespaceName, contentHash);
+			});
 		}
 
 		[TestMethod]

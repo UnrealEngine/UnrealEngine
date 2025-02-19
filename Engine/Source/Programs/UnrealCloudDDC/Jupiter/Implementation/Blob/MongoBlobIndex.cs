@@ -86,6 +86,13 @@ public class MongoBlobIndex : MongoStore, IBlobIndex
 
 	}
 
+	public async Task RemoveBlobFromAllRegionsAsync(NamespaceId ns, BlobId id, CancellationToken cancellationToken = default)
+	{
+		IMongoCollection<MongoBlobIndexModelV0> collection = GetCollection<MongoBlobIndexModelV0>();
+		FilterDefinition<MongoBlobIndexModelV0> filter = Builders<MongoBlobIndexModelV0>.Filter.Where(m => m.Ns == ns.ToString() && m.BlobId == id.ToString());
+		await collection.DeleteOneAsync(filter, cancellationToken);
+	}
+	
 	public async IAsyncEnumerable<BaseBlobReference> GetBlobReferencesAsync(NamespaceId ns, BlobId id, [EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		MongoBlobIndexModelV0? blobInfo = await GetBlobInfoAsync(ns, id, cancellationToken);
@@ -200,7 +207,7 @@ public class MongoBlobIndex : MongoStore, IBlobIndex
 		MongoBlobIndexModelV0? blobInfo = await GetBlobInfoAsync(ns, blob, cancellationToken);
 		if (blobInfo == null)
 		{
-			return new List<string>();
+			throw new BlobNotFoundException(ns, blob);
 		}
 		return blobInfo.Regions.ToList();
 	}

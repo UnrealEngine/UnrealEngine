@@ -98,6 +98,14 @@ public class MemoryBlobIndex : IBlobIndex
 		return Task.CompletedTask;
 	}
 
+	public Task RemoveBlobFromAllRegionsAsync(NamespaceId ns, BlobId id, CancellationToken cancellationToken = default)
+	{
+		ConcurrentDictionary<BlobId, MemoryBlobInfo> index = GetNamespaceContainer(ns);
+
+		index.Remove(id, out MemoryBlobInfo? _);
+		return Task.CompletedTask;
+	}
+
 	public async Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId blobIdentifier, string? region = null, CancellationToken cancellationToken = default)
 	{
 		string expectedRegion = region ?? _jupiterSettings.CurrentValue.CurrentSite;
