@@ -26,7 +26,7 @@
 namespace UE::TargetDomain
 {
 
-bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses, const FAssetPackageData* OverrideAssetPackageData)
+bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses)
 {
 	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
 	if (!AssetRegistry)
@@ -34,34 +34,28 @@ bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses, const FAssetPa
 		return false;
 	}
 	
-	if (!OverrideAssetPackageData)
+	TOptional<FAssetPackageData> PackageDataOpt = AssetRegistry->GetAssetPackageDataCopy(PackageName);
+	if(!PackageDataOpt)
 	{
-		TOptional<FAssetPackageData> PackageDataOpt = AssetRegistry->GetAssetPackageDataCopy(PackageName);
-		if(PackageDataOpt)
+		TStringBuilder<256> PackageNameStr(EInPlace::InPlace, PackageName);
+		const UPackage* Package = FindPackage(nullptr, *PackageNameStr);
+		if (!Package)
 		{
-			OverrideAssetPackageData = PackageDataOpt.GetPtrOrNull();
+			return false;
 		}
-		else
+
+		bool bInMemoryPackage = Package->HasAnyPackageFlags(PKG_InMemoryOnly);
+		if (!bInMemoryPackage)
 		{
-			TStringBuilder<256> PackageNameStr(EInPlace::InPlace, PackageName);
-			const UPackage* Package = FindPackage(nullptr, *PackageNameStr);
-			if (!Package)
-			{
-				return false;
-			}
-
-			bool bInMemoryPackage = Package->HasAnyPackageFlags(PKG_InMemoryOnly);
-			if (!bInMemoryPackage)
-			{
-				// Strange case where the package does not exist on disk nor in memory.
-				return false;
-			}
-
-			//This is an in memory package
-			return true;
+			// Strange case where the package does not exist on disk nor in memory.
+			return false;
 		}
+
+		//This is an in memory package
+		return true;
 	}
-	const FAssetPackageData& PackageData = *OverrideAssetPackageData;
+
+	const FAssetPackageData& PackageData = *PackageDataOpt.GetPtrOrNull();
 
 	if (!bAllowAllClasses)
 	{

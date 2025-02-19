@@ -24,8 +24,7 @@ namespace UE::TargetDomain
 void CookInitialize();
 
 /** Return whether iterative cook is enabled for the given packagename, based on used-class allowlist/blocklist. */
-bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses,
-	const FAssetPackageData* OverrideAssetPackageData = nullptr);
+bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses);
 
 /** Store extra information derived during save and used by the cooker for the given EditorDomain package. */
 void CommitEditorDomainCookAttachments(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments);

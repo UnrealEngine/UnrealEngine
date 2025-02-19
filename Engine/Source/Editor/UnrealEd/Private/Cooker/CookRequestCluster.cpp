@@ -1535,7 +1535,6 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 		FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
 
 		UE::Cook::FPackageArtifacts& Artifacts = QueryPlatformData.CookAttachments.Artifacts;
-		const FAssetPackageData* OverrideAssetPackageData = nullptr;
 		FPackageData* ParentPackageData = nullptr;
 		TRefCountPtr<FGenerationHelper> GenerationHelper;
 		if (!PackageData->IsGenerated())
@@ -1572,16 +1571,13 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 			continue;
 		}
 
-		if (!IsIterativeEnabled(PackageName, Cluster.COTFS.bHybridIterativeAllowAllClasses, OverrideAssetPackageData))
-		{
-			SetIsIterativelyUnmodified(PlatformIndex, false, PackagePlatformData);
-			continue;
-		}
 		// Generated packages of a generator that is not IterativelyEnabled are also not iteratively enabled, even
 		// if they would otherwise qualify for iterative on their own. e.g. if worlds are iteratively disallowed,
 		// then streamingobject generated packages of the world are also disallowed.
-		if (ParentPackageData && !IsIterativeEnabled(ParentPackageData->GetPackageName(),
-			Cluster.COTFS.bHybridIterativeAllowAllClasses))
+		FName PackageNameForIterativeTest = ParentPackageData ? ParentPackageData->GetPackageName() : PackageName;
+		bool bIsIterativeEnabled = IsIterativeEnabled(PackageNameForIterativeTest, Cluster.COTFS.bHybridIterativeAllowAllClasses);
+		
+		if (!bIsIterativeEnabled)
 		{
 			SetIsIterativelyUnmodified(PlatformIndex, false, PackagePlatformData);
 			continue;
