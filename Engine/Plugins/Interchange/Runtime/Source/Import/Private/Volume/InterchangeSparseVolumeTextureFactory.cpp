@@ -163,13 +163,17 @@ namespace UE::InterchangeSparseVolumeTextureFactory::Private
 			if (VolumePayload.PayloadFrameIndices.Num() == 0)
 			{
 				// No animation index --> Not animated, so pretend it's the earliest frame possible
-				PayloadAndIndices.Emplace(&VolumePayload, TNumericLimits<int32>::Lowest());
+				FPayloadAndIndex& NewEntry = PayloadAndIndices.Emplace_GetRef();
+				NewEntry.Payload = &VolumePayload;
+				NewEntry.FrameIndex = TNumericLimits<int32>::Lowest();
 			}
 			else
 			{
 				for (const int32 FrameIndex : VolumePayload.PayloadFrameIndices)
 				{
-					PayloadAndIndices.Emplace(&VolumePayload, FrameIndex);
+					FPayloadAndIndex& NewEntry = PayloadAndIndices.Emplace_GetRef();
+					NewEntry.Payload = &VolumePayload;
+					NewEntry.FrameIndex = FrameIndex;
 				}
 			}
 		}

@@ -381,7 +381,9 @@ void UInterchangeSparseVolumeTexturePipeline::ExecutePipeline(
 
 			for (const int32 Index : AnimationIndices)
 			{
-				AnimationIDToVolumeNodes.FindOrAdd(AnimationID).Emplace(VolumeNode, Index);
+				FNodeAndAnimationIndex& NewEntry = AnimationIDToVolumeNodes.FindOrAdd(AnimationID).Emplace_GetRef();
+				NewEntry.Node = VolumeNode;
+				NewEntry.Index = Index;
 			}
 		}
 		// Static volume
