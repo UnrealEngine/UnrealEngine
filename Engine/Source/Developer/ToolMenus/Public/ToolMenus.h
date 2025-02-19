@@ -257,6 +257,10 @@ public:
 
 	/** Removes a string based command handler. */
 	void UnregisterStringCommandHandler(const FName InName);
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStringCommandExecuted, FName MenuName, FName TypeName);
+	/** Called when we execute a string command. Useful for analytics */
+	FOnStringCommandExecuted OnStringCommandExecuted;
 	
 	/** Sets delegate to setup timer for deferred one off ticks */
 	void AssignSetTimerForNextTickDelegate(const FSimpleDelegate& InDelegate);
@@ -416,7 +420,7 @@ private:
 	static FUIAction ConvertUIAction(const FToolDynamicUIAction& Actions, const FToolMenuContext& Context);
 	static FUIAction ConvertScriptObjectToUIAction(UToolMenuEntryScript* ScriptObject, const FToolMenuContext& Context);
 
-	static void ExecuteStringCommand(const FToolMenuStringCommand StringCommand, const FToolMenuContext Context);
+	static void ExecuteStringCommand(const FToolMenuStringCommand StringCommand, FName MenuName, const FToolMenuContext Context);
 
 	void PopulateSubMenu(FMenuBuilder& Builder, TWeakObjectPtr<UToolMenu> InParent, const FToolMenuEntry InEntry, const FName InBlockName);
 	void PopulateSubMenuWithoutName(FMenuBuilder& MenuBuilder, TWeakObjectPtr<UToolMenu> InParent, const FToolMenuEntry InEntry);

@@ -68,11 +68,11 @@ FName FToolMenuStringCommand::GetTypeName() const
 	return NAME_None;
 }
 
-FExecuteAction FToolMenuStringCommand::ToExecuteAction(const FToolMenuContext& Context) const
+FExecuteAction FToolMenuStringCommand::ToExecuteAction(FName MenuName, const FToolMenuContext& Context) const
 {
 	if (IsBound())
 	{
-		return FExecuteAction::CreateStatic(&UToolMenus::ExecuteStringCommand, *this, Context);
+		return FExecuteAction::CreateStatic(&UToolMenus::ExecuteStringCommand, *this, MenuName, Context);
 	}
 
 	return FExecuteAction();
@@ -2241,7 +2241,7 @@ FUIAction UToolMenus::ConvertUIAction(const FToolMenuEntry& Block, const FToolMe
 
 	if (!UIAction.ExecuteAction.IsBound() && Block.StringExecuteAction.IsBound())
 	{
-		UIAction.ExecuteAction = Block.StringExecuteAction.ToExecuteAction(Context);
+		UIAction.ExecuteAction = Block.StringExecuteAction.ToExecuteAction(Block.Name, Context);
 	}
 
 	return UIAction;
@@ -2412,7 +2412,7 @@ FUIAction UToolMenus::ConvertScriptObjectToUIAction(UToolMenuEntryScript* Script
 	return UIAction;
 }
 
-void UToolMenus::ExecuteStringCommand(const FToolMenuStringCommand StringCommand, const FToolMenuContext Context)
+void UToolMenus::ExecuteStringCommand(const FToolMenuStringCommand StringCommand, FName MenuName, FToolMenuContext Context)
 {
 	if (StringCommand.IsBound())
 	{
@@ -2429,6 +2429,8 @@ void UToolMenus::ExecuteStringCommand(const FToolMenuStringCommand StringCommand
 		{
 			UE_LOG(LogToolMenus, Warning, TEXT("Unknown string command handler type: '%s'"), *TypeName.ToString());
 		}
+
+		ToolMenus->OnStringCommandExecuted.Broadcast(MenuName, TypeName);
 	}
 }
 

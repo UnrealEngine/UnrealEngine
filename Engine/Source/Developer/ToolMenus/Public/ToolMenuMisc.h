@@ -49,7 +49,7 @@ private:
 
 	bool IsBound() const { return String.Len() > 0; }
 
-	FExecuteAction ToExecuteAction(const FToolMenuContext& Context) const;
+	FExecuteAction ToExecuteAction(FName MenuName, const FToolMenuContext& Context) const;
 
 	FName GetTypeName() const;
 };
