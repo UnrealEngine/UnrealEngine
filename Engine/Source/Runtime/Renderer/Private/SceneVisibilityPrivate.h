@@ -112,7 +112,7 @@ public:
 					ReleaseNumCommands(NumProcessedCommands);
 				}
 
-			}, PrerequisiteTask);
+			}, PrerequisiteTask, UE::Tasks::ETaskPriority::High);
 		}
 	}
 
