@@ -671,18 +671,17 @@ FSlateIcon GetIconFromCoordSystem(ECoordSystem InCoordSystem)
 	}
 	else if (InCoordSystem == COORD_Parent)
 	{
-		static const FName ParentIcon("Icons.ConstraintManager.ParentHierarchy");
+		static const FName ParentIcon("EditorViewport.RelativeCoordinateSystem_Parent");
 		return FSlateIcon(FAppStyle::GetAppStyleSetName(), ParentIcon);
 	}
 	else if (InCoordSystem == COORD_Explicit)
 	{
-		// TODO: find a better icon for this
-		static const FName GimbalIcon("EditorViewport.RotateMode");
-		return FSlateIcon(FAppStyle::GetAppStyleSetName(), GimbalIcon);
+		static const FName ExplicitIcon("EditorViewport.RelativeCoordinateSystem_Explicit");
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), ExplicitIcon);
 	}
 	else
 	{
-		static FName LocalIcon("Icons.Transform");
+		static FName LocalIcon("EditorViewport.RelativeCoordinateSystem_Local");
 		return FSlateIcon(FAppStyle::GetAppStyleSetName(), LocalIcon);
 	}
 }
