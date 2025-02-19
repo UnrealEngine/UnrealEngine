@@ -4,6 +4,13 @@
 
 namespace Chaos
 {
+	namespace Private
+	{
+		// This is required to be able to track continuous collisions (so that we can detect the "no collision" state)
+		bool bEventManagerDispatchEmptyEvents = true;
+		FAutoConsoleVariableRef CVarEventManagerDispatchEmptyEvent(TEXT("p.Chaos.EventManager.DispatchEmptyEvents"), bEventManagerDispatchEmptyEvents, TEXT("Whether to dispatch events even if the event buffers are empty"));
+	}
+
 	void FEventManager::Reset()
 	{
 		ContainerLock.WriteLock();

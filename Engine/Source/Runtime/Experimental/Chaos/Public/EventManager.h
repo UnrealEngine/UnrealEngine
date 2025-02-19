@@ -12,6 +12,10 @@
 
 namespace Chaos
 {
+	namespace Private
+	{
+		extern bool bEventManagerDispatchEmptyEvents;
+	}
 
 	//#todo : need to enable disable events, or not register them if disabled.
 	//#todo : add timers
@@ -298,10 +302,16 @@ namespace Chaos
 		virtual void DispatchConsumerData()
 		{
 			const PayloadType* Buffer = EventBuffer.Get()->GetConsumerBuffer();
-			if (IsEventDataEmpty(Buffer))
+
+			// We dispatch events even when the event buffers are empty because the absence
+			// of collisions/breaks/etc is required information for some use-cases like
+			// tracking continuous collisions.
+			const bool bDispatchEmptyEvents = Private::bEventManagerDispatchEmptyEvents;
+			if (IsEventDataEmpty(Buffer) && !bDispatchEmptyEvents)
 			{
 				return;
 			}
+
 			UnregisterDeferedHandler();
 			HandlerLock.ReadLock();
 			const TMap<IPhysicsProxyBase*, TArray<int32>>* Map = GetProxyToIndexMap(Buffer); // Use t his map to get all proxies used in the event buffer
