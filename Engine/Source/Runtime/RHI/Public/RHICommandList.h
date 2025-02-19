@@ -3141,12 +3141,22 @@ public:
 
 	FORCEINLINE_DEBUGGABLE void SetTrackedAccess(TArrayView<const FRHITransitionInfo> Infos)
 	{
+		FRHITrackedAccessInfo* TrackedAccessInfos = reinterpret_cast<FRHITrackedAccessInfo*>(Alloc(sizeof(FRHITrackedAccessInfo) * Infos.Num(), alignof(FRHITrackedAccessInfo)));
+		int32 NumTrackedAccessInfos = 0;
+
 		for (const FRHITransitionInfo& Info : Infos)
 		{
+			ensureMsgf(Info.IsWholeResource(), TEXT("The Transition method only supports whole resource transitions."));
+
 			if (FRHIViewableResource* Resource = GetViewableResource(Info))
 			{
-				SetTrackedAccess({ FRHITrackedAccessInfo(Resource, Info.AccessAfter) });
+				new (&TrackedAccessInfos[NumTrackedAccessInfos++]) FRHITrackedAccessInfo(Resource, Info.AccessAfter);
 			}
+		}
+
+		if (NumTrackedAccessInfos > 0)
+		{
+			SetTrackedAccess(TArrayView<FRHITrackedAccessInfo>(TrackedAccessInfos, NumTrackedAccessInfos));
 		}
 	}
 

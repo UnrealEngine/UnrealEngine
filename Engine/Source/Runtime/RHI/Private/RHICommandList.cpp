@@ -1714,16 +1714,7 @@ void FRHICommandListImmediate::EndFrame()
 void FRHIComputeCommandList::Transition(TArrayView<const FRHITransitionInfo> Infos, ERHITransitionCreateFlags CreateFlags)
 {
 	TransitionInternal(Infos, CreateFlags);
-
-	for (const FRHITransitionInfo& Info : Infos)
-	{
-		ensureMsgf(Info.IsWholeResource(), TEXT("The Transition method only supports whole resource transitions."));
-
-		if (FRHIViewableResource* Resource = GetViewableResource(Info))
-		{
-			SetTrackedAccess({ FRHITrackedAccessInfo(Resource, Info.AccessAfter) });
-		}
-	}
+	SetTrackedAccess(Infos);
 }
 
 void FRHIComputeCommandList::Transition(TArrayView<const FRHITransitionInfo> Infos, ERHIPipeline SrcPipelines, ERHIPipeline DstPipelines, ERHITransitionCreateFlags TransitionCreateFlags)
@@ -1845,7 +1836,7 @@ void* FDynamicRHI::RHILockBuffer(class FRHICommandListBase& RHICmdList, FRHIBuff
 	if (RHICmdList.IsTopOfPipe())
 	{
 		bool bBuffer = CVarRHICmdBufferWriteLocks.GetValueOnRenderThread() > 0;
-		if (!bBuffer || LockMode != RLM_WriteOnly)
+		if (!bBuffer || LockMode == RLM_ReadOnly)
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_LockBuffer_FlushAndLock);
 			CSV_SCOPED_TIMING_STAT(RHITFlushes, LockBuffer_BottomOfPipe);
