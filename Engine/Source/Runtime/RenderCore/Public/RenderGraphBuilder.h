@@ -308,6 +308,11 @@ public:
 		return ParallelSetup.bEnabled;
 	}
 
+	inline bool IsAsyncComputeEnabled() const
+	{
+		return bSupportsAsyncCompute;
+	}
+
 	/** Tells the builder to delete unused RHI resources. The behavior of this method depends on whether RDG immediate mode is enabled:
 	 *   Deferred:  RHI resource flushes are performed prior to execution.
 	 *   Immediate: RHI resource flushes are performed immediately.

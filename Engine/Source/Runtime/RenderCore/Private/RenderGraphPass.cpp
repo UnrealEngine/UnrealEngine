@@ -138,6 +138,25 @@ FRHICommandList* FRDGDispatchPassBuilder::CreateCommandList()
 	return RHICmdList;
 }
 
+void FRDGDispatchPassBuilder::AddExistingCommandList(FRHICommandList* RHICmdList)
+{
+#if RDG_ENABLE_DEBUG
+	for (FRHICommandListImmediate::FQueuedCommandList& QueuedCmdList : Pass->CommandLists)
+	{
+		checkf(QueuedCmdList.CmdList != RHICmdList, TEXT("Command list was already added!"));
+	}
+#endif
+
+	// When parallel executing we have to create a prologue command list to absorb the barriers and scopes.
+	if (Pass->bParallelExecute && Pass->CommandLists.IsEmpty())
+	{
+		FRHICommandList* RHICmdListPrologue = CreateCommandList();
+		RHICmdListPrologue->FinishRecording();
+	}
+
+	Pass->CommandLists.Emplace(RHICmdList);
+}
+
 void FRDGDispatchPassBuilder::Finish()
 {
 	// With serial execution the pass commands are embedded in the immediate command list instead.
