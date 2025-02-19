@@ -597,6 +597,8 @@ void UModelResources::InitCookData()
 
 void UCustomizableObjectPrivate::LoadCompiledDataFromDisk()
 {
+	MUTABLE_CPUPROFILER_SCOPE(UCustomizableObjectPrivate::LoadCompiledDataFromDisk)
+	
 	ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
 	const ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
 	check(RunningPlatform);
