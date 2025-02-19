@@ -9,33 +9,28 @@
 #include "Containers/Map.h"
 #include "Templates/SharedPointer.h"
 #include "AnimSequencerInstanceProxy.h"
+#include "Systems/MovieSceneRootMotionSystem.h"
 #include "MovieSceneAnimMixerSystem.generated.h"
 
 struct FAnimNextEvaluationTask;
 
 namespace UE
 {
-	namespace MovieScene
-	{
-		struct EntityID;
-	}
 	namespace AnimNext
 	{
 		struct FEvaluationProgram;
 	}
 }
 
-
 struct FMovieSceneAnimMixerEntry
 {
 	UE::MovieScene::FMovieSceneEntityID EntityID;
 	TSharedPtr<FAnimNextEvaluationTask> EvalTask;
-	double PoseWeight;
-	int32 Priority;
+	double PoseWeight = 1.0;
+	int32 Priority = 0;
 	bool bAdditive = false;
 	bool bRequiresBlend = true;
-	ESwapRootBone RootMotionType = ESwapRootBone::SwapRootBone_None;
-
+	TOptional<FMovieSceneRootMotionSettings> RootMotionSettings;
 	FORCEINLINE bool operator<(const FMovieSceneAnimMixerEntry& RHS) const
 	{
 		return Priority < RHS.Priority;
@@ -69,6 +64,7 @@ struct FMovieSceneAnimMixer
 	UE::MovieScene::FMovieSceneEntityID MixerEntityID;
 	TArray<FMovieSceneAnimMixerEntry> Entries;
 	TSharedPtr<UE::AnimNext::FEvaluationProgram> EvaluationProgram;
+	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion;
 };
 
 // Takes in evaluation tasks with optional pose weight, masks, priority and a given animation target.

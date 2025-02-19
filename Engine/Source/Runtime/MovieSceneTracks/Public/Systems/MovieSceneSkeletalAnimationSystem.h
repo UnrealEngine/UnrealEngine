@@ -102,7 +102,7 @@ public:
 
 	UMovieSceneSkeletalAnimationSystem(const FObjectInitializer& ObjInit);
 
-	static UObject* ResolveSkeletalMeshComponentBinding(UObject* InObject);
+	MOVIESCENETRACKS_API static UObject* ResolveSkeletalMeshComponentBinding(UObject* InObject);
 
 	MOVIESCENETRACKS_API FTransform GetRootMotionOffset(UObject* InObject) const;
 	MOVIESCENETRACKS_API void UpdateRootMotionOffset(UObject* InObject);

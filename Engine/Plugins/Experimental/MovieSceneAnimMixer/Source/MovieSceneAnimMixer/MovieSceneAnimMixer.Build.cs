@@ -26,6 +26,15 @@ namespace UnrealBuildTool.Rules
 					"MovieSceneTracks",
 				}
 			);
+
+			if (Target.bBuildWithEditorOnlyData && Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.AddRange(new string[]
+					{
+						"EditorFramework",
+						"UnrealEd"
+					});
+			}
 		}
 	}
 }

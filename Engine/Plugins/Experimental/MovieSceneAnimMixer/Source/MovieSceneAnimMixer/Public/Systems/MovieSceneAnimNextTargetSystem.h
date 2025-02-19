@@ -25,7 +25,7 @@ struct FMovieSceneAnimMixerEvaluationModifier : public UE::AnimNext::IEvaluation
 
 	virtual void PostEvaluate(UE::AnimNext::FEvaluateTraversalContext& Context) const override;
 
-	TSharedPtr<FAnimNextEvaluationTask> TaskToInject;
+	TSharedPtr<FAnimNextEvaluationTask> TaskToInject = nullptr;
 
 };
 
@@ -50,10 +50,10 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovi
 
 struct FMovieSceneAnimNextTargetData
 {
-	TWeakObjectPtr<UAnimNextComponent> AnimNextComponent;
-	FName InjectionSiteName;
-	UE::AnimNext::FInjectionRequestPtr InjectionRequestHandle;
-	TSharedPtr<FMovieSceneAnimMixerEvaluationModifier> Modifier;
+	TWeakObjectPtr<UAnimNextComponent> AnimNextComponent = nullptr;
+	FName InjectionSiteName = FName();
+	UE::AnimNext::FInjectionRequestPtr InjectionRequestHandle = nullptr;
+	TSharedPtr<FMovieSceneAnimMixerEvaluationModifier> Modifier = nullptr;
 };
 
 // System that handles applying animation mixer evaluation tasks to an injection site in an Anim Next module

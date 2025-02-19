@@ -65,7 +65,7 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 			AnimMixerComponents->Priority,
 			AnimMixerComponents->Target,
 			AnimMixerComponents->Task,
-			AnimMixerComponents->RootMotionType,
+			AnimMixerComponents->RootMotionSettings,
 			AnimMixerComponents->Tags.RequiresBlending
 		});
 	}
@@ -78,7 +78,7 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 		TComponentWriter<TInstancedStruct<FMovieSceneMixedAnimationTarget>> OutAnimTargets = Allocation->WriteComponents(AnimMixerComponents->Target, WriteContext);
 		TComponentWriter<TSharedPtr<FAnimNextEvaluationTask>> OutTasks = Allocation->WriteComponents(AnimMixerComponents->Task, WriteContext);
 		TComponentWriter<int32> OutPriorities = Allocation->WriteComponents(AnimMixerComponents->Priority, WriteContext);
-		TComponentWriter<ESwapRootBone> OutRootMotionTypes = Allocation->WriteComponents(AnimMixerComponents->RootMotionType, WriteContext);
+		TComponentWriter<FMovieSceneRootMotionSettings> OutRootMotionSettings = Allocation->WriteComponents(AnimMixerComponents->RootMotionSettings, WriteContext);
 		for (int32 Index = 0; Index < Num; ++Index)
 		{
 			// Initialize a null (empty) task, will be written during evaluation
@@ -99,7 +99,8 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 				}
 
 				OutPriorities[Index] = SkeletalAnim.Section->MixedAnimationPriority;
-				OutRootMotionTypes[Index] = SkeletalAnim.Section->Params.SwapRootBone;
+				OutRootMotionSettings[Index].SwapRootBone = SkeletalAnim.Section->Params.SwapRootBone;
+				OutRootMotionSettings[Index].RootMotionSpace = EMovieSceneRootMotionSpace::AnimationSpace;
 			}
 		}
 	}
@@ -247,9 +248,6 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::AnimNext::FEvaluati
 		FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(bIsAdditive);
 
 		const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequencePtr, Keyframe.Pose);
-
-
-		bool bGrabbedRootTransform = false;
 
 		TOptional<FTransform> RootBoneTransform;
 

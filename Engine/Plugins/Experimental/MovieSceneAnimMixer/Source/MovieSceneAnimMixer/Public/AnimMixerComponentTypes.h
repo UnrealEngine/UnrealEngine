@@ -11,6 +11,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "EvaluationVM/EvaluationTask.h"
 #include "AnimSequencerInstanceProxy.h"
+#include "Systems/MovieSceneRootMotionSystem.h"
 
 namespace UE::MovieScene
 {
@@ -20,14 +21,15 @@ namespace UE::MovieScene
 		MOVIESCENEANIMMIXER_API static void Destroy();
 
 		// A root motion transform in animation space to be applied (after space conversion)
-		static const UE::Anim::FAttributeId RootTransformAttributeId;
+		MOVIESCENEANIMMIXER_API static const UE::Anim::FAttributeId RootTransformAttributeId;
 
 		TComponentTypeID<int32> Priority;
 		TComponentTypeID<TInstancedStruct<FMovieSceneMixedAnimationTarget>> Target;
 		TComponentTypeID<TSharedPtr<FAnimNextEvaluationTask>> Task;
 		TComponentTypeID<TSharedPtr<FAnimNextEvaluationTask>> MixerTask;
-		TComponentTypeID<ESwapRootBone> RootMotionType;
+		TComponentTypeID<FMovieSceneRootMotionSettings> RootMotionSettings;
 		TComponentTypeID<FObjectComponent> MeshComponent;
+		TComponentTypeID<TSharedPtr<FMovieSceneMixerRootMotionComponentData>> MixerRootMotion;
 
 		struct
 		{

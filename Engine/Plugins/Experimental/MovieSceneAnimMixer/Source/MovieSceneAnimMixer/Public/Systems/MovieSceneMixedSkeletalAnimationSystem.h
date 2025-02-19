@@ -45,19 +45,19 @@ struct FMixedAnimSkeletalAnimationData
 	TOptional<FSkeletalAnimationRootMotionOverride> RootMotionOverride;
 
 	UPROPERTY()
-	double FromPosition;
+	double FromPosition = -1.0f;
 
 	UPROPERTY()
-	double ToPosition;
+	double ToPosition = -1.0f;
 
 	UPROPERTY()
-	bool bFireNotifies;
+	bool bFireNotifies = true;
 
 	UPROPERTY()
-	ESwapRootBone SwapRootBone;
+	ESwapRootBone SwapRootBone = ESwapRootBone::SwapRootBone_None;
 
 	UPROPERTY()
-	bool bAdditive;
+	bool bAdditive = false;
 };
 
 USTRUCT()
