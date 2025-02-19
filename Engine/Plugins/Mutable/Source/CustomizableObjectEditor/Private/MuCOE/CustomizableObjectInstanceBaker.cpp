@@ -5,7 +5,6 @@
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
-#include "MuCO/CustomizableObjectSystem.h"
 #include "MuCOE/CustomizableObjectInstanceBakingUtils.h"
 
 
@@ -27,7 +26,7 @@ void UCustomizableObjectInstanceBaker::BakeInstance(UCustomizableObjectInstance*
 		return;
 	}
 
-	// We clone the InTargetInstance to ensure that the baked it is not open in a COI edior.
+	// We clone the InTargetInstance to ensure that the baked it is not open in a COI editor.
 	InstanceToBake = InTargetInstance->Clone();
 	
 	if (Configuration.OutputPath.IsEmpty())
@@ -52,7 +51,7 @@ void UCustomizableObjectInstanceBaker::UpdateInstance()
 	UpdateDelegate.AddUObject(this, &UCustomizableObjectInstanceBaker::OnInstanceUpdate);
 	
 	// Once the update finishes successfully the baking operation will engage
-	UpdateInstanceForBaking(*InstanceToBake, UpdateDelegate);
+	ScheduleInstanceUpdateForBaking(*InstanceToBake, UpdateDelegate);
 }
 
 

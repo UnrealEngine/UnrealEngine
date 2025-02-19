@@ -1571,7 +1571,7 @@ void FCustomizableObjectEditorViewportClient::BakeInstance()
 	// Call the instance update async method
 	FInstanceUpdateNativeDelegate UpdateDelegate;
 	UpdateDelegate.AddRaw(this, &FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate);
-	UpdateInstanceForBaking(*BakeTempInstance, UpdateDelegate);
+	ScheduleInstanceUpdateForBaking(*BakeTempInstance, UpdateDelegate);
 }
 
 

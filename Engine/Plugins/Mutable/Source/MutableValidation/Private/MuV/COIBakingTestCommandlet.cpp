@@ -71,7 +71,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 			return 1;
 		}
 
-		UE_LOG(LogMutable,Display,TEXT("Succesfully loaded %s Customizable Object Instance!"), *TargetInstance->GetName());
+		UE_LOG(LogMutable,Display,TEXT("Successfully loaded %s Customizable Object Instance!"), *TargetInstance->GetName());
 	}
 
 	// Perform a blocking search to ensure all assets used by mutable are reachable using the AssetRegistry
@@ -99,7 +99,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 	TSharedRef<FCustomizableObjectCompilationUtility> CompilationUtility = MakeShared<FCustomizableObjectCompilationUtility>();
 	if( !CompilationUtility->CompileCustomizableObject(InstanceCustomizableObject, true, &CompilationOptions ))
 	{
-		UE_LOG(LogMutable,Error,TEXT("Failed to compile the target CO. Exitting commandlet."));
+		UE_LOG(LogMutable,Error,TEXT("Failed to compile the target CO. Exiting commandlet."));
 		return 1;
 	}
 	
@@ -117,7 +117,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		
 		bIsInstanceBeingUpdated = true;
 		UE_LOG(LogMutable, Display, TEXT("Scheduling instance update."));
-		UpdateInstanceForBaking(*TargetInstance, InstanceUpdateDelegate);
+		ScheduleInstanceUpdateForBaking(*TargetInstance, InstanceUpdateDelegate);
 		
 		// Now tick the engine so the instance gets updated while running in the commandlet context
         while (bIsInstanceBeingUpdated)

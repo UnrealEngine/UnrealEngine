@@ -38,6 +38,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuCO/EditorImageProvider.h"
+#include "MuT/UnrealPixelFormatOverride.h"
 #else
 #include "Engine/Engine.h"
 #endif
@@ -175,6 +176,73 @@ static void CVarMutableSinkFunction()
 		PrivateSystem->SkeletalMeshMinLodQualityLevel = CVarSkeletalMeshMinLodQualityLevelCVarName ? CVarSkeletalMeshMinLodQualityLevelCVarName->GetInt() : INDEX_NONE;
 	}
 }
+
+#if WITH_EDITOR
+
+FMutableSystemSettingsOverrides::FMutableSystemSettingsOverrides(bool bUseProgressiveMipStreaming, bool bOnlyGenerateRequestedLODs,
+	mu::FImageOperator::FImagePixelFormatFunc InImagePixelFormatFunc)
+{
+	// Cache previous settings
+	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
+	bOldIsProgressiveMipStreamingEnabled = System->IsProgressiveMipStreamingEnabled();
+	bOldIsOnlyGenerateRequestedLODsEnabled = System->IsOnlyGenerateRequestedLODsEnabled();
+	OldImagePixelFormatFunc = System->GetPrivate()->ImageFormatOverrideFunc;
+	
+	// Cache desired settings
+	bIsProgressiveMipStreamingEnabled = bUseProgressiveMipStreaming;
+	bIsOnlyGenerateRequestedLODsEnabled = bOnlyGenerateRequestedLODs;
+	ImagePixelFormatFunc = InImagePixelFormatFunc;
+}
+
+
+void FMutableSystemSettingsOverrides::ApplySettingsOverrides() const
+{
+	UE_LOG(LogMutable, Display, TEXT("Overriding system settings for this instance update."))
+	
+	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
+	System->SetProgressiveMipStreamingEnabled(bIsProgressiveMipStreamingEnabled);
+	System->SetOnlyGenerateRequestedLODsEnabled(bIsOnlyGenerateRequestedLODsEnabled);
+	
+	if (ensure(IsInGameThread()))
+	{
+		PrepareUnrealCompression();
+		
+		UCustomizableObjectSystemPrivate* Private = System->GetPrivate();
+		check(Private)
+		Private->ImageFormatOverrideFunc = ImagePixelFormatFunc;
+	}
+	else
+	{
+		UE_LOG(LogMutable, Error, TEXT("Failed to apply the MutableSystem Pixel Format override. Invocation of method performed outside the MainThread"))
+	}
+}
+
+
+void FMutableSystemSettingsOverrides::RestoreSettings() const
+{
+	UE_LOG(LogMutable, Display, TEXT("Restoring system settings."))
+	
+ 	// apply the settings to the system using the old data
+ 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
+ 	System->SetProgressiveMipStreamingEnabled(bOldIsProgressiveMipStreamingEnabled);
+ 	System->SetOnlyGenerateRequestedLODsEnabled(bOldIsOnlyGenerateRequestedLODsEnabled);
+
+	if (ensure(IsInGameThread()))
+	{
+		PrepareUnrealCompression();
+		
+		UCustomizableObjectSystemPrivate* Private = System->GetPrivate();
+		check(Private)
+		Private->ImageFormatOverrideFunc = OldImagePixelFormatFunc;
+	}
+	else
+	{
+		UE_LOG(LogMutable, Error, TEXT("Failed to restore the MutableSystem Pixel Format override. Invocation of method performed outside the MainThread"))
+	}
+}
+
+#endif
+
 
 static FAutoConsoleVariableSink CVarMutableSink(FConsoleCommandDelegate::CreateStatic(&CVarMutableSinkFunction));
 
@@ -1081,7 +1149,16 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 
 	FUpdateContext ContextPublic;
 	ContextPublic.UpdateResult = Context->UpdateResult;
-		
+
+#if WITH_EDITORONLY_DATA
+	// Restore the overriden system settings (bake operation)
+	if (Context->UpdateSettingsOverride)
+	{
+		Context->UpdateSettingsOverride->RestoreSettings();
+		Context->UpdateSettingsOverride = nullptr;
+	}
+#endif
+	
 	Context->UpdateCallback.ExecuteIfBound(ContextPublic);
 	Context->UpdateNativeCallback.Broadcast(ContextPublic);
 
@@ -4172,6 +4249,14 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 				UCustomizableObjectInstance* PendingInstance = PendingInstanceUpdateFound->Context->Instance.Get();
 				check(PendingInstance);
 
+#if WITH_EDITORONLY_DATA
+				// Used for the baking of instances so we do not want it to be possible to run in a package
+				if (PendingInstanceUpdateFound->Context->UpdateSettingsOverride)
+				{
+					PendingInstanceUpdateFound->Context->UpdateSettingsOverride->ApplySettingsOverrides();
+				}
+#endif
+				
 				// Maybe there's a LODUpdate that has the same instance, merge both updates as an optimization
 				FMutableUpdateCandidate* LODUpdateWithSameInstance = RequestedLODUpdates.Find(PendingInstance);
 				
@@ -4528,6 +4613,7 @@ void UCustomizableObjectSystem::SetOnlyGenerateRequestedLODsEnabled(bool bIsEnab
 
 
 #if WITH_EDITOR
+UE_DEPRECATED(5.6, "This method has been deprecated.")
 void UCustomizableObjectSystem::SetImagePixelFormatOverride(const mu::FImageOperator::FImagePixelFormatFunc& InFunc)
 {
 	if (Private != nullptr)

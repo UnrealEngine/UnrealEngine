@@ -13,8 +13,8 @@ public class CustomizableObject : ModuleRules
 		bAllowConfidentialPlatformDefines = true;
 		//bUseUnity = false;
 
-		PrivateDependencyModuleNames.AddRange(new string[] {
-            "InputCore",
+		PrivateDependencyModuleNames.AddRange([
+			"InputCore",
             "SlateCore",
             "CoreUObject",
             "RenderCore",
@@ -25,19 +25,19 @@ public class CustomizableObject : ModuleRules
 			"ClothingSystemRuntimeInterface",
 			//"ClothingSystemEditor",
 			"UMG",
-			"ImageCore",
-		});
+			"ImageCore"
+		]);
 
-        PublicDependencyModuleNames.AddRange(new string[] {
-            "Slate",
+        PublicDependencyModuleNames.AddRange([
+	        "Slate",
 			"Core",
             "Engine",
 			"SkeletalMerging",
 			"ClothingSystemRuntimeCommon",
             "GameplayTags",
 			"MutableRuntime",
-			"AnimGraphRuntime",
-		});
+			"AnimGraphRuntime"
+        ]);
 
 		if (TargetRules.bBuildEditor == true)
         {
@@ -45,6 +45,8 @@ public class CustomizableObject : ModuleRules
             PublicDependencyModuleNames.Add("DerivedDataCache");
             PublicDependencyModuleNames.Add("EditorStyle");
             PublicDependencyModuleNames.Add("MessageLog");
+
+            PrivateDependencyModuleNames.Add("MutableTools");		// COI Baking muSystem settings override
         }
     }
 }

@@ -2914,6 +2914,23 @@ int32 UCustomizableInstancePrivate::FindProjectorParameterNameIndex(const FStrin
 }
 
 
+#if WITH_EDITOR
+
+void UCustomizableInstancePrivate::UpdateSkeletalMeshAsyncResult(FInstanceUpdateNativeDelegate Callback, bool bIgnoreCloseDist, bool bForceHighPriority, TSharedPtr<FMutableSystemSettingsOverrides> MutableSystemSettingsOverride)
+{
+	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
+
+	const TSharedRef<FUpdateContextPrivate> Context = MakeShared<FUpdateContextPrivate>(*GetPublic());
+	Context->bIgnoreCloseDist = bIgnoreCloseDist;
+	Context->bForceHighPriority = bForceHighPriority;
+	Context->UpdateNativeCallback = Callback;
+	Context->UpdateSettingsOverride = MutableSystemSettingsOverride;
+	
+	SystemPrivate->EnqueueUpdateSkeletalMesh(Context);
+}
+
+#endif
+
 void UCustomizableObjectInstance::SetRandomValues()
 {
 	Descriptor.SetRandomValues();

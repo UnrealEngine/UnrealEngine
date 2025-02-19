@@ -25,7 +25,7 @@ DECLARE_DELEGATE(FOnBakerFinishedWork);
  *
  * Since the update of the instance for baking requires of some static changes in the instance updating system so the parallel update of instances
  * for baking is not allowed. This prohibition is enforced by the update methods that we call prior to the baking operation. No more than one update for baking can
- * be ran at the same time.
+ * be run at the same time.
  */
 UCLASS()
 class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectInstanceBaker : public UObject
@@ -37,8 +37,7 @@ public:
 	 * Execute this method in order to bake the provided instance. It will schedule a special type of instance update before proceeding with the bake itself.
 	 * @param InTargetInstance The instance we want to bake
 	 * @param InBakingConfig Configuration structure that determines how the baking is going to be made
-	 * @param InOnBakerFinishedWork Delegate used to determine if the baker has completed it's operation. Does not provide any other data than that so we can remove it from
-	 * the root safely (or perform any other cleanup)
+	 * @param InOnBakerFinishedWork Delegate used to determine if the baker has completed its operation. Does not provide any other data than that so we can perform some post-bake actions.
 	 */
 	void BakeInstance(UCustomizableObjectInstance* InTargetInstance, const FBakingConfiguration& InBakingConfig, const TSharedPtr<const FOnBakerFinishedWork> InOnBakerFinishedWork = nullptr);
 	
@@ -81,7 +80,7 @@ private:
 	TObjectPtr<UCustomizableObjectInstance> InstanceToBake;	
 	
 	/**
-	 * Optional delegate used to report when the baker has completed it's work (and it not running or making other systems run)
+	 * Optional delegate used to report when the baker has completed it's work (and it is not running or making other systems run)
 	 * It will be called after we have given the end user the data about the success state of the baking and also the resources saved.
 	 */
 	TSharedPtr<const FOnBakerFinishedWork> OnWorkFinished;

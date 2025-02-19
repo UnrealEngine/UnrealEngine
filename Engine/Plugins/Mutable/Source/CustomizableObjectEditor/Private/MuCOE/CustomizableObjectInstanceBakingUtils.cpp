@@ -283,72 +283,42 @@ bool ManageBakingAction(const FString& InAssetSavePath, const FString& InObjName
 	return true;
 }
 
+static bool bIsBakeOperationAlreadyScheduled = false;
 
-namespace PreBakeSystemSettings
+
+void ResetBakeOperationAlreadyRunning(const FUpdateContext& Result)
 {
-	bool bIsProgressiveMipStreamingEnabled = false;
-	bool bIsOnlyGenerateRequestedLODsEnabled = false;
+	bIsBakeOperationAlreadyScheduled = false;
 }
 
 
-// Prevents the execution of the baking in parallel for the baking operation. It will not prevent other updates from running (not baking updates)
-// So you are encouraged to halt all other updates while you are baking instances
-static bool bIsUpdateForBakingRunning = false;
-
-
-void PrepareForBaking()
+void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate)
 {
-	// Implementation of the bake operation
-	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
-	
-	// The instance in the editor viewport does not have high quality mips in the platform data because streaming is enabled.
-	// Disable streaming and retry with a newly generated temp instance.
-	PreBakeSystemSettings::bIsProgressiveMipStreamingEnabled = System->IsProgressiveMipStreamingEnabled();
-	System->SetProgressiveMipStreamingEnabled(false);
-	// Disable requested LOD generation as it will prevent the new instance from having all the LODs
-	PreBakeSystemSettings::bIsOnlyGenerateRequestedLODsEnabled = System->IsOnlyGenerateRequestedLODsEnabled();
-	System->SetOnlyGenerateRequestedLODsEnabled(false);
-	// Force high quality texture compression for this instance
-	PrepareUnrealCompression();
-	System->SetImagePixelFormatOverride(UnrealPixelFormatFunc);
-}
-
-
-void RestoreCustomizableObjectSettings(const FUpdateContext& Result)
-{
-	// Reenable Mutable texture streaming and requested LOD generation as they had been disabled to bake the textures
-	UCustomizableObjectSystem* System =  UCustomizableObjectSystem::GetInstanceChecked();
-	System->SetProgressiveMipStreamingEnabled(PreBakeSystemSettings::bIsProgressiveMipStreamingEnabled);
-	System->SetOnlyGenerateRequestedLODsEnabled(PreBakeSystemSettings::bIsOnlyGenerateRequestedLODsEnabled);
-	System->SetImagePixelFormatOverride(nullptr);
-
-	// Tell the system we have finished the update and that we can schedule another "for baking" update
-	bIsUpdateForBakingRunning = false;
-}
-
-
-void UpdateInstanceForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate)
-{
-	if (bIsUpdateForBakingRunning)
+	// This prevents the queue of updates to have more than one instance for baking.
+	if (bIsBakeOperationAlreadyScheduled)
 	{
 		UE_LOG(LogMutable, Error, TEXT("The COInstance update for baking could not be scheduled. Another instance is being updated for baking."));
 		InInstanceUpdateDelegate.Broadcast({EUpdateResult::Error});
 		return;
 	}
 
-	// Set the update for the baking of the instance as running so we prevent other baking updates while we do run our own
-	bIsUpdateForBakingRunning = true;
+	// Allow the baking of more instances once the bake of this one has completed (or at least until the callbacks have been broadcast)
+	InInstanceUpdateDelegate.AddStatic(&ResetBakeOperationAlreadyRunning);
 	
-	// Prepare the customizable object system for baking
-	PrepareForBaking();
-	
-	// Ensure we clear the changes in the COSystem after performing the update so later updates do not get affected
-	InInstanceUpdateDelegate.AddStatic(&RestoreCustomizableObjectSettings);
+	// Desired System settings for the update part of a baking operation
+	TSharedPtr<FMutableSystemSettingsOverrides> SystemSettingsOverride =
+		MakeShared<FMutableSystemSettingsOverrides>(
+			false,
+			false,
+			UnrealPixelFormatFunc);
 	
 	// Schedule the update
-	InInstance.UpdateSkeletalMeshAsyncResult(InInstanceUpdateDelegate,true,true);
-
-	UE_LOG(LogMutable, Display, TEXT("The COInstance Update operation for baking was succesfuly scheduled."));
+	check (InInstance.GetPrivate());
+	InInstance.GetPrivate()->UpdateSkeletalMeshAsyncResult(InInstanceUpdateDelegate,true,true, SystemSettingsOverride);
+	
+	// Tell the baking system that an instance for baking will be processed
+	bIsBakeOperationAlreadyScheduled = true;
+	UE_LOG(LogMutable, Display, TEXT("The COInstance Update operation for baking has been scheduled for the instance '%s'."), *InInstance.GetName());
 }
 
 
@@ -371,7 +341,7 @@ bool BakeCustomizableObjectInstance(
 	if (!InstanceCO || InstanceCO->GetPrivate()->IsLocked())
 	{
 		FCustomizableObjectEditorLogger::CreateLog(
-		LOCTEXT("CustomizableObjecInstanceBakingUtils_LockedObject", "Please wait until the Customizable Object is compiled"))
+		LOCTEXT("CustomizableObjectInstanceBakingUtils_LockedObject", "Please wait until the Customizable Object is compiled"))
 		.Category(ELoggerCategory::COInstanceBaking)
 		.CustomNotification()
 		.Notification(true)
@@ -383,7 +353,7 @@ bool BakeCustomizableObjectInstance(
 	if (InstanceCO->GetPrivate()->Status.Get() == FCustomizableObjectStatus::EState::Loading)
 	{
 		FCustomizableObjectEditorLogger::CreateLog(
-			LOCTEXT("CustomizableObjecInstanceBakingUtils_LoadingObject","Please wait unitl Customizable Object is loaded"))
+			LOCTEXT("CustomizableObjectInstanceBakingUtils_LoadingObject","Please wait until the Customizable Object is loaded"))
 		.Category(ELoggerCategory::COInstanceBaking)
 		.CustomNotification()
 		.Notification(true)
@@ -425,7 +395,7 @@ bool BakeCustomizableObjectInstance(
 	if (ModelResources->bCompiledWithHDTextureCompression == false)
 	{
 		FCustomizableObjectEditorLogger::CreateLog(
-		LOCTEXT("CustomizableObjecInstanceBakingUtils_LowQualityTextures", "The Customizable Object wasn't compiled with high quality textures. For the best baking results, change the Texture Compression setting and recompile it."))
+		LOCTEXT("CustomizableObjectInstanceBakingUtils_LowQualityTextures", "The Customizable Object wasn't compiled with high quality textures. For the best baking results, change the Texture Compression setting and recompile it."))
 		.Category(ELoggerCategory::COInstanceBaking)
 		.CustomNotification()
 		.Notification(true)

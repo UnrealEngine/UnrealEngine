@@ -10,7 +10,7 @@
  * @param InInstanceUpdateDelegate Delegate to be called after the instance gets updated.
  */
 CUSTOMIZABLEOBJECTEDITOR_API
-void UpdateInstanceForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate);
+void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate);
 
 
 /**

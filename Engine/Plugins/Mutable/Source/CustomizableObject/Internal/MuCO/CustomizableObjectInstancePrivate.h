@@ -366,6 +366,10 @@ public:
 
 	/** Finds in ProjectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
 	int32 FindProjectorParameterNameIndex(const FString& ParamName) const;
+
+#if WITH_EDITOR
+	void UpdateSkeletalMeshAsyncResult(FInstanceUpdateNativeDelegate Callback, bool bIgnoreCloseDist = false, bool bForceHighPriority = false, TSharedPtr<FMutableSystemSettingsOverrides> MutableSystemSettingsOverride = nullptr);
+#endif
 	
 	UCustomizableObjectInstance* GetPublic() const;
 

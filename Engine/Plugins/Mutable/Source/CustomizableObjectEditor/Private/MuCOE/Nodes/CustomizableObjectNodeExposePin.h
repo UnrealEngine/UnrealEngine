@@ -54,7 +54,7 @@ public:
 		return FindPin(InputPinName);
 	}
 
-	/** Broadcasted when the UPROPERTY Name changes. */
+	/** Will be broadcast when the UPROPERTY Name changes. */
 	FOnNameChangedDelegate OnNameChangedDelegate;
 	
 private:

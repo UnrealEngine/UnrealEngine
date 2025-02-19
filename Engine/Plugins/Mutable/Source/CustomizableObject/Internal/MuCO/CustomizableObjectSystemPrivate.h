@@ -50,6 +50,40 @@ extern TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading;
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
 
 
+#if WITH_EDITOR
+
+/**
+ * Class used to hold some MutableSystem settings to be used during the update of a given instance.
+ * It will store the settings used by the system during the setup of this object and so later can be reverted back.
+ */
+class CUSTOMIZABLEOBJECT_API FMutableSystemSettingsOverrides
+{
+public:
+	FMutableSystemSettingsOverrides(bool bUseProgressiveMipStreaming, bool bOnlyGenerateRequestedLODs, mu::FImageOperator::FImagePixelFormatFunc InImagePixelFormatFunc);
+	
+	/** Apply the settings set in this object to the mutable system. */
+	void ApplySettingsOverrides() const;
+
+	/** Restore the mutable system settings to a state prior to the setup of this object */
+	void RestoreSettings() const;
+
+
+private:
+	
+	// Requested values
+	bool bIsProgressiveMipStreamingEnabled = false;
+	bool bIsOnlyGenerateRequestedLODsEnabled = false;
+	mu::FImageOperator::FImagePixelFormatFunc ImagePixelFormatFunc;
+	
+	// previous values. Cached at the time of creating this object
+	bool bOldIsProgressiveMipStreamingEnabled = false;
+	bool bOldIsOnlyGenerateRequestedLODsEnabled = false;
+	mu::FImageOperator::FImagePixelFormatFunc OldImagePixelFormatFunc;
+};
+
+#endif
+
+
 /** Strongly typed index for the index of a component in a UCustomizableObjectInstance. */
 class FCustomizableObjectInstanceComponentIndex
 {
@@ -664,7 +698,11 @@ public:
 	TSet<TWeakObjectPtr<UCustomizableObjectInstanceUsage>> AttachedParentUpdated;
 	
 	/** Hard references to objects. Avoids GC to collect them. */
-	TArray<TStrongObjectPtr<const UObject>> Objects;	
+	TArray<TStrongObjectPtr<const UObject>> Objects;
+
+#if WITH_EDITORONLY_DATA
+	TSharedPtr<class FMutableSystemSettingsOverrides> UpdateSettingsOverride = nullptr;
+#endif
 };
 
 
