@@ -11,9 +11,11 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml.Serialization;
 using EpicGames.Core;
+using EpicGames.Horde.Jobs.Graphs;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using UnrealBuildBase;
+using static UnrealBuildTool.XmlConfig;
 
 namespace UnrealBuildTool
 {
@@ -778,8 +780,168 @@ namespace UnrealBuildTool
 
 		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
 		{
-			// Temporarily turn of shared response files since current hololens toolchain does not support it
 			return CompileEnvironment;
+		}
+
+		CPPOutput PreprocessCppFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph, out List<IExternalAction> PreprocessActions)
+		{
+			// Preprocess the source files with the regular toolchain
+			CppCompileEnvironment PreprocessCompileEnvironment = new CppCompileEnvironment(CompileEnvironment);
+			PreprocessCompileEnvironment.bPreprocessOnly = true;
+			PreprocessCompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Off; // Not sure why THIRD_PARTY_INCLUDES_START doesn't pick this up; the _Pragma appears in the preprocessed output. Perhaps in preprocess-only mode the compiler doesn't respect these?
+			PreprocessCompileEnvironment.AdditionalArguments += " /wd4005 /wd4828 /wd5105";
+			PreprocessCompileEnvironment.Definitions.Add("PVS_STUDIO");
+
+			PreprocessActions = new List<IExternalAction>();
+			return InnerToolChain.CompileAllCPPFiles(PreprocessCompileEnvironment, InputFiles, OutputDir, ModuleName, new ActionGraphCapture(Graph, PreprocessActions));
+		}
+
+		void AnalyzeCppFile(VCCompileAction PreprocessAction, CppCompileEnvironment CompileEnvironment, DirectoryReference OutputDir, CPPOutput Result, IActionGraphBuilder Graph)
+		{
+			FileItem SourceFileItem = PreprocessAction.SourceFile!;
+			FileItem PreprocessedFileItem = PreprocessAction.PreprocessedFile!;
+
+			// Write the PVS studio config file
+			StringBuilder ConfigFileContents = new StringBuilder();
+			foreach (DirectoryReference IncludePath in Target.WindowsPlatform.Environment!.IncludePaths)
+			{
+				ConfigFileContents.AppendFormat("exclude-path={0}\n", IncludePath.FullName);
+			}
+			if (ApplicationSettings != null && ApplicationSettings.PathMasks != null)
+			{
+				foreach (string PathMask in ApplicationSettings.PathMasks)
+				{
+					if (PathMask.Contains(':') || PathMask.Contains('\\') || PathMask.Contains('/'))
+					{
+						if (Path.IsPathRooted(PathMask) && !PathMask.Contains(':'))
+						{
+							ConfigFileContents.AppendFormat("exclude-path=*{0}*\n", PathMask);
+						}
+						else
+						{
+							ConfigFileContents.AppendFormat("exclude-path={0}\n", PathMask);
+						}
+					}
+				}
+			}
+			if (Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+			{
+				ConfigFileContents.Append("platform=x64\n");
+			}
+			else
+			{
+				throw new BuildException("PVS-Studio does not support this platform");
+			}
+			ConfigFileContents.Append("preprocessor=visualcpp\n");
+
+			bool shouldCompileAsC = ShouldCompileAsC(String.Join(" ", PreprocessAction.Arguments), SourceFileItem.AbsolutePath);
+			ConfigFileContents.AppendFormat("language={0}\n", shouldCompileAsC ? "C" : "C++");
+
+			ConfigFileContents.Append("skip-cl-exe=yes\n");
+
+			WindowsCompiler WindowsCompiler = Target.WindowsPlatform.Compiler;
+			bool isVisualCppCompiler = WindowsCompiler.IsMSVC();
+			if (AnalyzerVersion.CompareTo(new Version("7.07")) >= 0 && !shouldCompileAsC)
+			{
+				VersionNumber compilerVersion = Target.WindowsPlatform.Environment.CompilerVersion;
+				string languageStandardForCfg = GetLangStandForCfgFile(CompileEnvironment.CppStandard, compilerVersion);
+
+				ConfigFileContents.AppendFormat("std={0}\n", languageStandardForCfg);
+
+				bool disableMsExtentinsFromArgs = PreprocessAction.Arguments.Any(arg => arg.Equals("/Za") || arg.Equals("-Za") || arg.Equals("/permissive-"));
+				bool disableMsExtentions = isVisualCppCompiler && (languageStandardForCfg == CPP_20 || disableMsExtentinsFromArgs);
+				ConfigFileContents.AppendFormat("disable-ms-extensions={0}\n", disableMsExtentions ? "yes" : "no");
+			}
+
+			if (isVisualCppCompiler && PreprocessAction.Arguments.Any(arg => arg.StartsWith("/await")))
+			{
+				ConfigFileContents.Append("msvc-await=yes\n");
+			}
+
+			if (Settings.EnableNoNoise)
+			{
+				ConfigFileContents.Append("no-noise=yes\n");
+			}
+
+			if (Settings.EnableReportDisabledRules)
+			{
+				ConfigFileContents.Append("report-disabled-rules=yes\n");
+			}
+
+			// TODO: Investigate into this disabled error
+			if (SourceFileItem.Location.IsUnderDirectory(Unreal.RootDirectory))
+			{
+				ConfigFileContents.AppendFormat("errors-off=V1102\n");
+			}
+
+			foreach (string error in CompileEnvironment.StaticAnalyzerPVSDisabledErrors.OrderBy(x => x))
+			{
+				ConfigFileContents.AppendFormat($"errors-off={error}\n");
+			}
+
+			int Timeout = (int)(Settings.AnalysisTimeoutFlag == AnalysisTimeoutFlags.No_timeout ? 0 : Settings.AnalysisTimeoutFlag);
+			ConfigFileContents.AppendFormat("timeout={0}\n", Timeout);
+
+			if (AnalyzerVersion.CompareTo(new Version("7.28")) >= 0)
+			{
+				ConfigFileContents.Append("silent-exit-code-mode=yes\n");
+			}
+
+			if (AnalyzerVersion.CompareTo(new Version("7.30")) >= 0)
+			{
+				ConfigFileContents.Append("new-output-format=yes\n");
+			}
+
+			if (AnalyzerVersion.CompareTo(new Version("7.34")) >= 0)
+			{
+				if (Target.bStaticAnalyzerProjectOnly)
+				{
+					ConfigFileContents.Append($"analysis-paths=skip={Unreal.EngineSourceDirectory}\n");
+				}
+				if (!Target.bStaticAnalyzerIncludeGenerated)
+				{
+					ConfigFileContents.Append($"analysis-paths=skip=*.gen.cpp\n");
+					ConfigFileContents.Append($"analysis-paths=skip=*.generated.h\n");
+				}
+			}
+
+			string BaseFileName = PreprocessedFileItem.Location.GetFileName();
+
+			FileReference ConfigFileLocation = FileReference.Combine(OutputDir, BaseFileName + ".cfg");
+			FileItem ConfigFileItem = Graph.CreateIntermediateTextFile(ConfigFileLocation, ConfigFileContents.ToString());
+
+			// Run the analyzer on the preprocessed source file
+			FileReference OutputFileLocation = FileReference.Combine(OutputDir, BaseFileName + OutputFileExtension);
+			FileItem OutputFileItem = FileItem.GetItemByFileReference(OutputFileLocation);
+
+			Action AnalyzeAction = Graph.CreateAction(ActionType.Compile);
+			AnalyzeAction.CommandDescription = "Analyzing";
+			AnalyzeAction.StatusDescription = BaseFileName;
+			AnalyzeAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+			AnalyzeAction.CommandPath = AnalyzerFile;
+
+			List<string> Arguments =
+			[
+				$"--source-file \"{SourceFileItem.AbsolutePath}\"",
+				$"--output-file \"{OutputFileItem.AbsolutePath}\"",
+				$"--cfg \"{ConfigFileItem.AbsolutePath}\"",
+				$"--i-file=\"{PreprocessedFileItem.AbsolutePath}\"",
+				$"--analysis-mode {(uint)Settings.ModeFlags}",
+				$"--lic-name \"{ApplicationSettings?.UserName}\" --lic-key \"{ApplicationSettings?.SerialNumber}\"",
+			];
+
+			AnalyzeAction.CommandArguments = String.Join(' ', Arguments);
+
+			AnalyzeAction.PrerequisiteItems.Add(SourceFileItem);
+			AnalyzeAction.PrerequisiteItems.Add(ConfigFileItem);
+			AnalyzeAction.PrerequisiteItems.Add(PreprocessedFileItem);
+			AnalyzeAction.ProducedItems.Add(OutputFileItem);
+			AnalyzeAction.DeleteItems.Add(OutputFileItem); // PVS Studio will append by default, so need to delete produced items
+			AnalyzeAction.bCanExecuteRemotely = true;
+			AnalyzeAction.bCanExecuteRemotelyWithSNDBS = false;
+			AnalyzeAction.bCanExecuteRemotelyWithXGE = false;
+
+			Result.ObjectFiles.AddRange(AnalyzeAction.ProducedItems);
 		}
 
 		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
@@ -789,24 +951,11 @@ namespace UnrealBuildTool
 				return new CPPOutput();
 			}
 
-			// Ignore generated files
-			if (InputFiles.All(x => x.Location.GetFileName().EndsWith(".gen.cpp") || CompileEnvironment.FileMatchesExtraGeneratedCPPTypes(x.Location.GetFileName())))
-			{
-				return new CPPOutput();
-			}
-
 			// Use a subdirectory for PVS output, to avoid clobbering regular build artifacts
 			OutputDir = DirectoryReference.Combine(OutputDir, "PVS");
 
 			// Preprocess the source files with the regular toolchain
-			CppCompileEnvironment PreprocessCompileEnvironment = new CppCompileEnvironment(CompileEnvironment);
-			PreprocessCompileEnvironment.bPreprocessOnly = true;
-			PreprocessCompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Off; // Not sure why THIRD_PARTY_INCLUDES_START doesn't pick this up; the _Pragma appears in the preprocessed output. Perhaps in preprocess-only mode the compiler doesn't respect these?
-			PreprocessCompileEnvironment.AdditionalArguments += " /wd4005 /wd4828 /wd5105";
-			PreprocessCompileEnvironment.Definitions.Add("PVS_STUDIO");
-
-			List<IExternalAction> PreprocessActions = new List<IExternalAction>();
-			CPPOutput Result = InnerToolChain.CompileAllCPPFiles(PreprocessCompileEnvironment, InputFiles, OutputDir, ModuleName, new ActionGraphCapture(Graph, PreprocessActions));
+			CPPOutput Result = PreprocessCppFiles(CompileEnvironment, InputFiles, OutputDir, ModuleName, Graph, out List<IExternalAction> PreprocessActions);
 
 			// Run the source files through PVS-Studio
 			for (int Idx = 0; Idx < PreprocessActions.Count; Idx++)
@@ -824,154 +973,20 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				FileItem? PreprocessedFileItem = PreprocessAction.PreprocessedFile;
-				if (PreprocessedFileItem == null)
+				if (PreprocessAction.PreprocessedFile == null)
 				{
 					Logger.LogWarning("Unable to find preprocessed output file from {File}", SourceFileItem.Location.GetFileName());
 					continue;
 				}
 
-				// Write the PVS studio config file
-				StringBuilder ConfigFileContents = new StringBuilder();
-				foreach (DirectoryReference IncludePath in Target.WindowsPlatform.Environment!.IncludePaths)
-				{
-					ConfigFileContents.AppendFormat("exclude-path={0}\n", IncludePath.FullName);
-				}
-				if (ApplicationSettings != null && ApplicationSettings.PathMasks != null)
-				{
-					foreach (string PathMask in ApplicationSettings.PathMasks)
-					{
-						if (PathMask.Contains(':') || PathMask.Contains('\\') || PathMask.Contains('/'))
-						{
-							if (Path.IsPathRooted(PathMask) && !PathMask.Contains(':'))
-							{
-								ConfigFileContents.AppendFormat("exclude-path=*{0}*\n", PathMask);
-							}
-							else
-							{
-								ConfigFileContents.AppendFormat("exclude-path={0}\n", PathMask);
-							}
-						}
-					}
-				}
-				if (Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
-				{
-					ConfigFileContents.Append("platform=x64\n");
-				}
-				else
-				{
-					throw new BuildException("PVS-Studio does not support this platform");
-				}
-				ConfigFileContents.Append("preprocessor=visualcpp\n");
-
-				bool shouldCompileAsC = ShouldCompileAsC(String.Join(" ", PreprocessAction.Arguments), SourceFileItem.AbsolutePath);
-				ConfigFileContents.AppendFormat("language={0}\n", shouldCompileAsC ? "C" : "C++");
-
-				ConfigFileContents.Append("skip-cl-exe=yes\n");
-
-				WindowsCompiler WindowsCompiler = Target.WindowsPlatform.Compiler;
-				bool isVisualCppCompiler = WindowsCompiler.IsMSVC();
-				if (AnalyzerVersion.CompareTo(new Version("7.07")) >= 0 && !shouldCompileAsC)
-				{
-					VersionNumber compilerVersion = Target.WindowsPlatform.Environment.CompilerVersion;
-					string languageStandardForCfg = GetLangStandForCfgFile(PreprocessCompileEnvironment.CppStandard, compilerVersion);
-
-					ConfigFileContents.AppendFormat("std={0}\n", languageStandardForCfg);
-
-					bool disableMsExtentinsFromArgs = PreprocessAction.Arguments.Any(arg => arg.Equals("/Za") || arg.Equals("-Za") || arg.Equals("/permissive-"));
-					bool disableMsExtentions = isVisualCppCompiler && (languageStandardForCfg == CPP_20 || disableMsExtentinsFromArgs);
-					ConfigFileContents.AppendFormat("disable-ms-extensions={0}\n", disableMsExtentions ? "yes" : "no");
-				}
-
-				if (isVisualCppCompiler && PreprocessAction.Arguments.Any(arg => arg.StartsWith("/await")))
-				{
-					ConfigFileContents.Append("msvc-await=yes\n");
-				}
-
-				if (Settings.EnableNoNoise)
-				{
-					ConfigFileContents.Append("no-noise=yes\n");
-				}
-
-				if (Settings.EnableReportDisabledRules)
-				{
-					ConfigFileContents.Append("report-disabled-rules=yes\n");
-				}
-
-				// TODO: Investigate into this disabled error
-				if (SourceFileItem.Location.IsUnderDirectory(Unreal.RootDirectory))
-				{
-					ConfigFileContents.AppendFormat("errors-off=V1102\n");
-				}
-
-				foreach (string error in CompileEnvironment.StaticAnalyzerPVSDisabledErrors.OrderBy(x => x))
-				{
-					ConfigFileContents.AppendFormat($"errors-off={error}\n");
-				}
-
-				int Timeout = (int)(Settings.AnalysisTimeoutFlag == AnalysisTimeoutFlags.No_timeout ? 0 : Settings.AnalysisTimeoutFlag);
-				ConfigFileContents.AppendFormat("timeout={0}\n", Timeout);
-
-				if (AnalyzerVersion.CompareTo(new Version("7.28")) >= 0)
-				{
-					ConfigFileContents.Append("silent-exit-code-mode=yes\n");
-				}
-
-				if (AnalyzerVersion.CompareTo(new Version("7.30")) >= 0)
-				{
-					ConfigFileContents.Append("new-output-format=yes\n");
-				}
-
-				if (AnalyzerVersion.CompareTo(new Version("7.34")) >= 0)
-				{
-					if (Target.bStaticAnalyzerProjectOnly)
-					{
-						ConfigFileContents.Append($"analysis-paths=skip={Unreal.EngineSourceDirectory}\n");
-					}
-					if (!Target.bStaticAnalyzerIncludeGenerated)
-					{
-						ConfigFileContents.Append($"analysis-paths=skip=*.gen.cpp\n");
-						ConfigFileContents.Append($"analysis-paths=skip=*.generated.h\n");
-					}
-				}
-
-				string BaseFileName = PreprocessedFileItem.Location.GetFileName();
-
-				FileReference ConfigFileLocation = FileReference.Combine(OutputDir, BaseFileName + ".cfg");
-				FileItem ConfigFileItem = Graph.CreateIntermediateTextFile(ConfigFileLocation, ConfigFileContents.ToString());
-
-				// Run the analzyer on the preprocessed source file
-				FileReference OutputFileLocation = FileReference.Combine(OutputDir, BaseFileName + OutputFileExtension);
-				FileItem OutputFileItem = FileItem.GetItemByFileReference(OutputFileLocation);
-
-				Action AnalyzeAction = Graph.CreateAction(ActionType.Compile);
-				AnalyzeAction.CommandDescription = "Analyzing";
-				AnalyzeAction.StatusDescription = BaseFileName;
-				AnalyzeAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-				AnalyzeAction.CommandPath = AnalyzerFile;
-
-				List<string> Arguments = new();
-				Arguments.Add($"--source-file \"{SourceFileItem.AbsolutePath}\"");
-				Arguments.Add($"--output-file \"{OutputFileItem.AbsolutePath}\"");
-				Arguments.Add($"--cfg \"{ConfigFileItem.AbsolutePath}\"");
-				Arguments.Add($"--i-file=\"{PreprocessedFileItem.AbsolutePath}\"");
-				Arguments.Add($"--analysis-mode {(uint)Settings.ModeFlags}");
-				Arguments.Add($"--lic-name \"{ApplicationSettings?.UserName}\" --lic-key \"{ApplicationSettings?.SerialNumber}\"");
-	
-				AnalyzeAction.CommandArguments = String.Join(' ', Arguments);
-
-				AnalyzeAction.PrerequisiteItems.Add(ConfigFileItem);
-				AnalyzeAction.PrerequisiteItems.Add(PreprocessedFileItem);
-				AnalyzeAction.PrerequisiteItems.UnionWith(InputFiles); // Add the InputFiles as PrerequisiteItems so that in SingleFileCompile mode the PVSAnalyze step is not filtered out
-				AnalyzeAction.ProducedItems.Add(OutputFileItem);
-				AnalyzeAction.DeleteItems.Add(OutputFileItem); // PVS Studio will append by default, so need to delete produced items
-				AnalyzeAction.bCanExecuteRemotely = true;
-				AnalyzeAction.bCanExecuteRemotelyWithSNDBS = false;
-				AnalyzeAction.bCanExecuteRemotelyWithXGE = false;
-
-				Result.ObjectFiles.AddRange(AnalyzeAction.ProducedItems);
+				AnalyzeCppFile(PreprocessAction, CompileEnvironment, OutputDir, Result, Graph);
 			}
 			return Result;
+		}
+
+		public override void GenerateTypeLibraryHeader(CppCompileEnvironment CompileEnvironment, ModuleRules.TypeLibrary TypeLibrary, FileReference OutputFile, FileReference? OutputHeader, IActionGraphBuilder Graph)
+		{
+			InnerToolChain.GenerateTypeLibraryHeader(CompileEnvironment, TypeLibrary, OutputFile, OutputHeader, Graph);
 		}
 
 		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)

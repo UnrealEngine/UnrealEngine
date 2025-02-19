@@ -18,9 +18,7 @@ namespace UnrealBuildTool.Rules
 			PublicSystemIncludePaths.Add(ModuleDirectory);
 
 			if (!OperatingSystem.IsWindows() ||
-				Target.Platform != UnrealBuildTool.UnrealTargetPlatform.Win64 ||
-				Target.StaticAnalyzer == StaticAnalyzer.PVSStudio ||
-				Target.WindowsPlatform.Compiler.IsClang())
+				Target.Platform != UnrealTargetPlatform.Win64)
 			{
 				PublicDefinitions.Add("WITH_VISUALSTUDIO_DTE=0");
 			}
