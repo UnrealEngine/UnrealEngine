@@ -20,6 +20,8 @@ void UNavigationInvokerComponent::Activate(bool bReset)
 {
 	Super::Activate(bReset);
 
+	UNavigationSystemBase::OnNavigationInitStartStaticDelegate().AddUObject(this, &UNavigationInvokerComponent::OnNavigationInitStart);
+
 	AActor* Owner = GetOwner();
 	if (Owner)
 	{
@@ -36,6 +38,8 @@ void UNavigationInvokerComponent::Deactivate()
 	{
 		UNavigationSystemV1::UnregisterNavigationInvoker(*Owner);
 	}
+
+	UNavigationSystemBase::OnNavigationInitStartStaticDelegate().RemoveAll(this);
 }
 
 void UNavigationInvokerComponent::PostInitProperties()
@@ -60,4 +64,19 @@ void UNavigationInvokerComponent::SetGenerationRadii(const float GenerationRadiu
 {
 	TileGenerationRadius = GenerationRadius;
 	TileRemovalRadius = RemovalRadius;
+}
+
+void UNavigationInvokerComponent::OnNavigationInitStart(const UNavigationSystemBase& NavSys)
+{
+	if (NavSys.GetWorld() != GetWorld())
+	{
+		return;
+	}
+
+	AActor* Owner = GetOwner();
+	if (Owner)
+	{
+		UNavigationSystemV1::UnregisterNavigationInvoker(*Owner);
+		UNavigationSystemV1::RegisterNavigationInvoker(*Owner, TileGenerationRadius, TileRemovalRadius, SupportedAgents, Priority);
+	}
 }

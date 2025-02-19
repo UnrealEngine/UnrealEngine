@@ -53,4 +53,7 @@ public:
 	NAVIGATIONSYSTEM_API virtual void Activate(bool bReset = false) override;
 	NAVIGATIONSYSTEM_API virtual void Deactivate() override;
 	NAVIGATIONSYSTEM_API virtual void PostInitProperties() override;
+
+private:
+	void OnNavigationInitStart(const class UNavigationSystemBase& NavSys);
 };
