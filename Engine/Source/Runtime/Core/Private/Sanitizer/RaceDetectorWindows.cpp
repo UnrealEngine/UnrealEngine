@@ -29,6 +29,7 @@ namespace UE::Sanitizer::RaceDetector {
 	extern void InitializeBoot();
 	extern void SanitizerThreadRun(volatile bool& bContinue);
 	extern volatile bool bIsResettingShadow;
+	extern void WriteToLog(FString&& Message);
 }
 
 #define START_WINAPI_INSTRUMENTATION(DoIfNotInstrumenting) \
@@ -56,7 +57,9 @@ struct FInstrumentedStartThreadArgs {
 	// ClockBank inherited from the CreateThread call
 	FClockBank ClockBank;
 
-	std::atomic<HANDLE> ThreadHandle{ nullptr };
+	// Can't use std::atomic here because it causes reentrancy in the instrumentation
+	// during thread shutdown and ends up recreating context we're trying to delete.
+	volatile HANDLE ThreadHandle{ nullptr };
 };
 
 // This is actually really important since we need to set back the same
@@ -176,7 +179,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES HANDLE WINAPI DetouredCreateThread(LPSECURIT
 	HANDLE Handle = TrueCreateThread(lpThreadAttributes, dwStackSize, InstrumentedStartThread, Args, dwCreationFlags, lpThreadId);
 	if (Handle)
 	{
-		Args->ThreadHandle.store(Handle);
+		Args->ThreadHandle = Handle;
 	}
 	return Handle;
 }
@@ -203,7 +206,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT WINAPI Detoured_beginthreadex(void* 
 	Context.ThreadCreationDepth--;
 	if (Handle)
 	{
-		Args->ThreadHandle.store((HANDLE)Handle);
+		Args->ThreadHandle = (HANDLE)Handle;
 	}
 	return Handle;
 }
@@ -844,6 +847,25 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool IsDebuggerPresent()
 	{
 		return ::IsDebuggerPresent();
+	}
+	
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void GetCurrentThreadStackLimits(void** LowLimit, void** HighLimit)
+	{
+		::GetCurrentThreadStackLimits(LowLimit, HighLimit);
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool IsThreadAlive(uint32 ThreadId)
+	{
+		HANDLE ThreadHandle = ::OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, ThreadId);
+		if (ThreadHandle != NULL)
+		{
+			DWORD ExitCode = 0;
+			BOOL bResult = ::GetExitCodeThread(ThreadHandle, &ExitCode);
+			::CloseHandle(ThreadHandle);
+			return bResult && ExitCode == STILL_ACTIVE;
+		}
+
+		return false;
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void InitShadowMemory()

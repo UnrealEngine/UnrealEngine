@@ -430,6 +430,12 @@ namespace UE::Sanitizer::RaceDetector {
 		Platform::UnmapShadowMemory();
 	}
 
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void WriteToLog(FString&& Msg)
+	{
+		UE::TScopeLock Lock(RaceReportsLock);
+		RaceReports.Emplace(MoveTemp(Msg));
+	}
+
 	TOptional<TRaceCallbackFn> RaceCallbackFn;
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ReportRace(FContext& Context, void* Pointer, const FMemoryAccess& CurrentAccess, const FMemoryAccess& RacingAccess, const FCallstackLocation& FirstLocation)
 	{
@@ -505,6 +511,14 @@ namespace UE::Sanitizer::RaceDetector {
 				}
 			}
 
+			void* LowLimit = 0; void *HighLimit = 0;
+			Platform::GetCurrentThreadStackLimits(&LowLimit, &HighLimit);
+			bool bIsRaceOnStack = false;
+			if (Pointer >= LowLimit && Pointer < HighLimit)
+			{
+				bIsRaceOnStack = true;
+			}
+
 			FFullLocation FirstFullLocation = FirstLocation.GetFullLocation();
 			FFullLocation SecondFullLocation = SecondLocation.GetFullLocation();
 
@@ -533,9 +547,9 @@ namespace UE::Sanitizer::RaceDetector {
 			Report.Appendf(
 				TEXT("=========================================") LINE_TERMINATOR
 				TEXT("WARNING: RaceDetector: data race detected") LINE_TERMINATOR
-				TEXT("%s of size %d at %p made at clock %lu by thread %s (%d) which is now at clock %lu:") LINE_TERMINATOR 
+				TEXT("%s of size %d at %p %smade at clock %lu by thread %s (%d) which is now at clock %lu:") LINE_TERMINATOR 
 				TEXT("%s") LINE_TERMINATOR
-				TEXT("Previous %s of size %d at %p at clock %lu by thread %s (%d) which is now at clock %lu:") LINE_TERMINATOR
+				TEXT("Previous %s of size %d at %p at clock %lu by thread %s (%d %s) which is now at clock %lu:") LINE_TERMINATOR
 				TEXT("%s") LINE_TERMINATOR
 				TEXT("Last known sync clock between both threads is %lu:") LINE_TERMINATOR
 				TEXT("%s") LINE_TERMINATOR
@@ -543,6 +557,7 @@ namespace UE::Sanitizer::RaceDetector {
 				AccessTypeToString(CurrentAccess.AccessType),
 				CurrentAccess.GetSize(),
 				(void*)((UPTRINT)AlignedPointer + CurrentAccess.GetOffset()),
+				bIsRaceOnStack ? TEXT("(Stack) ") : TEXT(""),
 				CurrentAccess.Clock,
 				*FirstThreadName,
 				FirstThreadId,
@@ -554,6 +569,7 @@ namespace UE::Sanitizer::RaceDetector {
 				RacingAccess.Clock,
 				*SecondThreadName,
 				SecondThreadId,
+				Platform::IsThreadAlive(SecondThreadId) ? TEXT("alive") : TEXT("exited"),
 				RacingContext->CurrentClock(),
 				bFoundLocation ? *SecondFullLocation.ToString(Alignment) : *NotFoundMessage,
 				LastSyncClock,
@@ -564,8 +580,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 			// We do as little as possible from within the race since it might cause reentrancy depending on where the race happens.
 			// Send the report to be properly logged to file in another thread.
-			UE::TScopeLock Lock(RaceReportsLock);
-			RaceReports.Emplace(Report.ToString());
+			WriteToLog(Report.ToString());
 		}
 		
 		if (GRaceDetectorBreakOnRace && FPlatformMisc::IsDebuggerPresent())
@@ -1352,22 +1367,27 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 
 		// Just make sure we're not initializing the stack from an access that comes from this function
-		FInstrumentationScope InstrumentationScope;
-
-		bRaceDetectorActive = bEnable;
-		if (!bEnable)
 		{
-			UnhookInstrumentation();
+			FInstrumentationScope InstrumentationScope;
 
-			ResetShadow();
+			bRaceDetectorActive = bEnable;
+			if (!bEnable)
+			{
+				UnhookInstrumentation();
+
+				ResetShadow();
+			}
+			else
+			{
+				GlobalEpoch++;
+
+				HookInstrumentation();
+			}
 		}
-		else
-		{
-			GlobalEpoch++;
 
-			HookInstrumentation();
-		}
-
+		// This needs to be properly instrumented because it does synchronize with another thread so if the
+		// instrumentation doesn't see the atomics being used from this thread, a future race will be
+		// detected when the stack memory used as synchronization during logging starts being reused.
 		UE_LOG(LogRaceDetector, Log, TEXT("Race detector has been toggled %s"), bEnable ? TEXT("on") : TEXT("off"));
 	}
 

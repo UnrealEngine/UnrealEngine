@@ -69,6 +69,10 @@ namespace UE::Sanitizer::RaceDetector {
 		void DeactivateTrampoline(void* PatchableFunctionAddress, bool bUseRETBypass);
 		// This needs to be called after trampoline activation or deactivation to make sure it takes effect immediately.
 		void FlushInstructionCache();
+		// Get the limits of the stack for the current thread.
+		void GetCurrentThreadStackLimits(void** LowLimit, void** HighLimit);
+		// Check if the thread id given is currently alive
+		bool IsThreadAlive(uint32 ThreadId);
 	}
 
 	// Returns whether we should instrument depending on the current context state.
