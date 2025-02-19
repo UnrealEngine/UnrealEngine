@@ -274,8 +274,7 @@ bool FDataflowOutput::EvaluateImpl(UE::Dataflow::FContext& Context) const
 	{
 		UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowOutput::EvaluateImpl(): Node [%s], Output [%s]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString());
 
-		UE::Dataflow::FContextScopedCallstack Callstack(Context, this);
-		if (Callstack.IsLoopDetected())
+		if (Context.IsInCallstack(this))
 		{
 			ensureMsgf(false, TEXT("Connection %s is already in the callstack, this is certainly because of a loop in the graph"), *GetName().ToString());
 			return false;
@@ -287,8 +286,11 @@ bool FDataflowOutput::EvaluateImpl(UE::Dataflow::FContext& Context) const
 			UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowOutput::EvaluateImpl(): Context has data, NodeTimestamp [%ul], CacheTimestamp [%lu]"), OwningNode->GetTimestamp().Value, Context.GetTimestamp(CacheKey()).Value);
 			return true;
 		}
-		// if not, evaluate
+
+		// if not, add to the callstack and evaluate
 		UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowNode::Evaluate(): Node [%s], Output [%s], NodeTimestamp [%lu]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString(), OwningNode->GetTimestamp().Value);
+
+		UE::Dataflow::FContextScopedCallstack Callstack(Context, this);
 		OwningNode->Evaluate(Context, this);
 		
 		// Validation

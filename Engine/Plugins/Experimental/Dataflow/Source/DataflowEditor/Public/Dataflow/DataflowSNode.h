@@ -11,6 +11,7 @@
 class UDataflowEdNode;
 class SCheckBox;
 class SImage;
+class STextBlock;
 
 //
 // SDataflowEdNode
@@ -68,6 +69,7 @@ private:
 	FCheckBoxStyle CheckBoxStyle;
 	TSharedPtr<SCheckBox> RenderCheckBoxWidget;
 	TSharedPtr<SImage> FreezeImageWidget;
+	TSharedPtr<STextBlock> PerfWidget;
 
 	//FCheckBoxStyle CacheStatusStyle;
 	//TSharedPtr<SCheckBox> CacheStatus;

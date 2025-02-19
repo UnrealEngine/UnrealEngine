@@ -16,6 +16,7 @@
 #include "Styling/AppStyle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Editor/Transactor.h"
@@ -24,6 +25,12 @@
 #include "Dataflow/DataflowSPin.h"
 
 #define LOCTEXT_NAMESPACE "SDataflowEdNode"
+
+namespace Dataflow::Private
+{
+	static bool bShowPerfData = true;
+	static FAutoConsoleVariableRef CVarChaosBoxCalcBoundsISPCEnabled(TEXT("p.Dataflow.ShowPerfData"), bShowPerfData, TEXT("Whether to display perf data on top of dataflow nodes"));
+}
 
 const FSlateBrush* SDataflowEdNode::GetPinButtonImage() const
 {
@@ -62,6 +69,9 @@ void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNod
 				}
 				return EVisibility::Collapsed;
 			});
+
+	PerfWidget = SNew(STextBlock);
+
 
 	//
 	//  Cached
@@ -222,6 +232,42 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 			FreezeImageInfo.OverlayOffset = WidgetSize - FreezeImageSize + FreezeImageOverhang;
 			FreezeImageInfo.Widget = FreezeImageWidget;
 			Widgets.Add(FreezeImageInfo);
+		}
+
+		if (Dataflow::Private::bShowPerfData)
+		{
+			if (TSharedPtr<UE::Dataflow::FContext> Context = DataflowInterface->GetDataflowContext())
+			{
+				if (TSharedPtr<const FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
+				{
+					UE::Dataflow::FContextPerfData::FData PerfData = Context->GetPerfDataForNode(*DataflowNode);
+					if (PerfData.ExclusiveTimeMs > 0 && PerfData.InclusiveTimeMs > 0)
+					{
+						constexpr double FadeTimeMs = 5000;
+						const double MsSinceUpdate = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - PerfData.LastTimestamp.Value);
+						const double LerpFactor = FMath::Clamp(MsSinceUpdate / FadeTimeMs, 0.0, 1.0);
+						const FLinearColor Color = FMath::Lerp(FLinearColor::Red, FLinearColor::White, LerpFactor);
+						PerfWidget->SetColorAndOpacity(Color);
+						PerfWidget->SetVisibility(EVisibility::Visible);
+						FNumberFormattingOptions FmtOptions;
+						FmtOptions.MaximumFractionalDigits = 2;
+						FmtOptions.MinimumFractionalDigits = 2;
+
+						PerfWidget->SetText(FText::Format(LOCTEXT("DataflowNodePerfDataFormat", "Time: {0} ms"), FText::AsNumber(PerfData.ExclusiveTimeMs, &FmtOptions)));
+					}
+					else
+					{
+						PerfWidget->SetVisibility(EVisibility::Collapsed);
+						PerfWidget->SetText(FText());
+					}
+
+					static const FVector2D FreezeImageOverhang(10.f);  // The icon must slightly overhang to make space for the lower output pins
+					FOverlayWidgetInfo PerfWidgetInfo;
+					PerfWidgetInfo.OverlayOffset = FVector2D{ 0, -20 };
+					PerfWidgetInfo.Widget = PerfWidget;
+					Widgets.Add(PerfWidgetInfo);
+				}
+			}
 		}
 	}
 

@@ -12,8 +12,84 @@
 
 namespace UE::Dataflow
 {
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void FContextPerfData::Reset()
+	{
+		DataPerOutput.Reset();
+	}
+
+	void FContextPerfData::Accumulate(const FDataflowConnection* Connection, uint64 TotalTime, uint64 ExternalTime)
+	{
+		if (Connection)
+		{
+			FData& Data = DataPerOutput.FindOrAdd(Connection->GetGuid());
+			Data.ExclusiveTimeMs = FMath::Max(Data.ExclusiveTimeMs, (float)FPlatformTime::ToMilliseconds64(TotalTime - ExternalTime));
+			Data.InclusiveTimeMs = FMath::Max(Data.InclusiveTimeMs, (float)FPlatformTime::ToMilliseconds64(TotalTime));
+			Data.LastTimestamp = Connection->GetOwningNodeTimestamp();
+		}
+	}
+	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void FContextCallstack::Push(const FDataflowConnection* Connection)
+	{
+		FEntry Entry
+		{
+			.Connection = Connection,
+			.StartTime = FPlatformTime::Cycles64(),
+			.ExternalTime = 0,
+		};
+		Callstack.Push(Entry);
+	}
+
+	void FContextCallstack::Pop(const FDataflowConnection* Connection, uint64& OutTotalTime, uint64& OutExternalTime)
+	{
+		OutTotalTime = 0;
+		if (ensure(!Callstack.IsEmpty()))
+		{
+			FEntry& Entry = Callstack.Top();
+			OutTotalTime = FPlatformTime::Cycles64() - Entry.StartTime;
+			OutExternalTime = Entry.ExternalTime;
+
+			Callstack.Pop();
+
+			if (Callstack.Num() > 0)
+			{
+				FEntry& PreviousEntry = Callstack.Top();
+				PreviousEntry.ExternalTime += OutTotalTime;
+			}
+		}
+	}
+
+	const FDataflowConnection* FContextCallstack::Top() const
+	{
+		if (Callstack.IsEmpty())
+		{
+			return nullptr;
+		}
+		return Callstack.Top().Connection;
+	}
+
+	int32 FContextCallstack::Num() const
+	{
+		return Callstack.Num();
+	}
+
+	const FDataflowConnection* FContextCallstack::operator[](int32 Index)
+	{
+		return Callstack[Index].Connection;
+	}
+
+	bool FContextCallstack::Contains(const FDataflowConnection* Connection) const
+	{
+		return (Callstack.FindByKey(Connection) != nullptr);
+	}
+
 	uint64 FTimestamp::Invalid = 0;
 	uint64 FTimestamp::Current() { return FPlatformTime::Cycles64(); }
+
+	//////////////////////////////////////////////////////////////////////
 
 	FTimestamp FContext::GetTimestamp(FContextCacheKey Key) const
 	{
@@ -22,6 +98,45 @@ namespace UE::Dataflow
 			return (*Cache)->GetTimestamp();
 		}
 		return FTimestamp::Invalid;
+	}
+
+	FContextPerfData::FData FContext::GetPerfDataForNode(const FDataflowNode& Node) const
+	{
+		FContextPerfData::FData NodeData;
+#if DATAFLOW_EDITOR_EVALUATION
+		for (FDataflowOutput* Output : Node.GetOutputs())
+		{
+			if (Output)
+			{
+				if (const FContextPerfData::FData* OutputData = PerfData.DataPerOutput.Find(Output->GetGuid()))
+				{
+					NodeData.ExclusiveTimeMs += OutputData->ExclusiveTimeMs;
+					NodeData.InclusiveTimeMs += OutputData->InclusiveTimeMs;
+				}
+			}
+		}
+#endif
+		NodeData.LastTimestamp = Node.GetTimestamp();
+		return NodeData;
+	}
+
+	void FContext::ResetPerfDataForNode(const FDataflowNode& Node)
+	{
+#if DATAFLOW_EDITOR_EVALUATION
+		for (FDataflowOutput* Output : Node.GetOutputs())
+		{
+			if (Output)
+			{
+				if (const FContextPerfData::FData* OutputData = PerfData.DataPerOutput.Find(Output->GetGuid()))
+				{
+					if (Node.GetTimestamp().Value > OutputData->LastTimestamp.Value)
+					{
+						PerfData.DataPerOutput.Remove(Output->GetGuid());
+					}
+				}
+			}
+		}
+#endif
 	}
 
 	void FContext::PushToCallstack(const FDataflowConnection* Connection)
@@ -35,7 +150,10 @@ namespace UE::Dataflow
 	{
 #if DATAFLOW_EDITOR_EVALUATION
 		ensure(Connection == Callstack.Top());
-		Callstack.Pop();
+		uint64 TotalTime = 0;
+		uint64 ExternalTime = 0;
+		Callstack.Pop(Connection, TotalTime, ExternalTime);
+		PerfData.Accumulate(Connection, TotalTime, ExternalTime);
 #endif
 	}
 
@@ -147,6 +265,7 @@ namespace UE::Dataflow
 		, Connection(InConnection)
 	{
 		bLoopDetected = Context.IsInCallstack(Connection);
+		Context.ResetPerfDataForNode(*Connection->GetOwningNode());
 		Context.PushToCallstack(Connection);
 	}
 

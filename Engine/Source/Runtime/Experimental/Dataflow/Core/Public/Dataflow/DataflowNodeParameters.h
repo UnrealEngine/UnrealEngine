@@ -339,9 +339,45 @@ inline FArchive& operator<<(FArchive& Ar, UE::Dataflow::FContextCache& ValueIn)
 	return Ar;
 }
 
-
 namespace UE::Dataflow
 {
+	struct FContextPerfData
+	{
+		void Reset();
+		void Accumulate(const FDataflowConnection* Connection, uint64 TotalTime, uint64 ExternalTime);
+
+		struct FData
+		{
+			float InclusiveTimeMs = 0;
+			float ExclusiveTimeMs = 0;
+			UE::Dataflow::FTimestamp LastTimestamp = UE::Dataflow::FTimestamp(0); // timestamp of the owner node when data was last collected
+		};
+		TMap<FGuid, FData> DataPerOutput;
+	};
+
+	struct FContextCallstack
+	{
+		void Push(const FDataflowConnection* Connection);
+		void Pop(const FDataflowConnection* Connection, uint64& OutTotalTime, uint64& OutExternalTime);
+		const FDataflowConnection* Top() const;
+
+		int32 Num() const;
+		const FDataflowConnection* operator[](int32 Index);
+		bool Contains(const FDataflowConnection* Connection) const;
+
+		struct FEntry
+		{
+			const FDataflowConnection* Connection;
+			uint64 StartTime = 0;
+			uint64 ExternalTime = 0;
+
+			bool operator==(const FDataflowConnection* OtherConnection) const
+			{
+				return (OtherConnection == Connection);
+			}
+		};
+		TArray<FEntry> Callstack;
+	};
 
 	class FContext
 	{
@@ -494,6 +530,9 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API void PopFromCallstack(const FDataflowConnection* Connection);
 		DATAFLOWCORE_API bool IsInCallstack(const FDataflowConnection* Connection) const;
 
+		DATAFLOWCORE_API FContextPerfData::FData GetPerfDataForNode(const FDataflowNode& Node) const;
+		DATAFLOWCORE_API void ResetPerfDataForNode(const FDataflowNode& Node);
+
 		DATAFLOWCORE_API bool IsCacheEntryAfterTimestamp(FContextCacheKey InKey, const FTimestamp InTimestamp) const;
 
 		DATAFLOWCORE_API void Info(const FString& InInfo, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
@@ -529,7 +568,8 @@ namespace UE::Dataflow
 
 	private:
 #if DATAFLOW_EDITOR_EVALUATION
-		TArray<const FDataflowConnection*> Callstack;
+		FContextCallstack Callstack;
+		FContextPerfData PerfData;
 #endif
 		TSet<const FDataflowNode*> NodesWithInfo;
 		TSet<const FDataflowNode*> NodesWithWarning;
