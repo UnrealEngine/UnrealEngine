@@ -5,10 +5,9 @@
 #include "Engine/DataTable.h"
 #include "UITag.h"
 #include "CommonInputModeTypes.h"
+#include "CommonInputTypeEnum.h"
 #include "Engine/EngineBaseTypes.h"
 #include "InputAction.h"
-
-enum class ECommonInputType : uint8;
 
 struct COMMONUI_API FBindUIActionArgs
 {
@@ -65,7 +64,7 @@ struct COMMONUI_API FBindUIActionArgs
 	 * By default, the action bar only displays prompts for actions with keys valid for the current input type, any input types added here will
 	 * skip that check and display this action regardless of the bound keys
 	 */
-	TSet<ECommonInputType> InputTypesExemptFromValidKeyCheck;
+	TSet<ECommonInputType> InputTypesExemptFromValidKeyCheck = { ECommonInputType::MouseAndKeyboard, ECommonInputType::Touch };
 
 	/**
 	 * A persistent binding is always registered and will be executed regardless of the activation status of the binding widget's parentage.
