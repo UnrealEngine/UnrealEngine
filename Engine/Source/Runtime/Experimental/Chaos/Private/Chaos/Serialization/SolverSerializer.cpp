@@ -34,6 +34,7 @@ namespace Chaos
 
 		if (!ensure(InParticleHandle))
 		{
+			UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize particle | Invalid Handle"), __func__);
 			return;
 		}
 
@@ -56,6 +57,7 @@ namespace Chaos
 
 		if (!ensure(ConstraintHandlePtr))
 		{
+			UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize constraint | Invalid Handle"), __func__);
 			return;
 		}
 

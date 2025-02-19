@@ -3873,7 +3873,7 @@ void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 
 		if (MigratedStateData->GetDataAsByteArrayRef().IsEmpty())
 		{
-			UE_LOG(LogSkeletalMesh, Warning, TEXT("Migrated an empty physics state | [%s] will use its default physics state."), *GetPathNameSafe(this))
+			UE_LOG(LogSkeletalMesh, Verbose, TEXT("Migrated an empty physics state (this might be expected if during migration no physics state was available) | [%s] will use its default physics state."), *GetPathNameSafe(this));
 			return;
 		}
 

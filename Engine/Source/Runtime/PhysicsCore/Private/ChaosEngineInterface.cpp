@@ -2097,6 +2097,7 @@ void FChaosEngineInterface::SerializeParticleStateToBuffer(const FPhysicsActorHa
 {
 	if (!IsValid(InActorHandle))
 	{
+		UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize particle | Invalid Actor Handle."), __func__);
 		return;
 	}
 
@@ -2113,7 +2114,11 @@ void FChaosEngineInterface::SerializeParticleStateToBuffer(const FPhysicsActorHa
 			if (FSerializedDataBufferPtr PendingDataHandle = Solver->GetSerializer().PopPendingSerializedStateForProxy(InActorHandle))
 			{
 				OutSerializedData.GetDataAsByteArrayRef().Append(PendingDataHandle->GetDataAsByteArrayRef());
-			}	
+			}
+			else
+			{
+				UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize particle | Owner [%s] | Invalid PT Handle and no pending state available."), __func__, *GetNameSafe(InActorHandle->GetOwner()));
+			}
 		}
 	}
 }
@@ -2135,6 +2140,7 @@ void FChaosEngineInterface::SerializeConstraintStateToBuffer(const FPhysicsConst
 {
 	if (!ConstraintHandle.IsValid())
 	{
+		UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to constraint particle | Invalid Actor Handle."), __func__);
 		return;
 	}
 
@@ -2159,6 +2165,10 @@ void FChaosEngineInterface::SerializeConstraintStateToBuffer(const FPhysicsConst
 						if (FSerializedDataBufferPtr PendingData = Solver->GetSerializer().PopPendingSerializedStateForProxy(JointProxy))
 						{
 							OutSerializedData.GetDataAsByteArrayRef().Append(PendingData->GetDataAsByteArrayRef());
+						}
+						else
+						{
+							UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize constraint | Invalid PT Handle and no pending state available."),__func__);
 						}
 					}
 				}

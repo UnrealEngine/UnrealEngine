@@ -1280,7 +1280,7 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 
 		if (MigratedStateDataBuffer->GetDataAsByteArrayRef().IsEmpty())
 		{
-			UE_LOG(LogPrimitiveComponent, Warning, TEXT("Migrated an empty physics state | [%s] will use its default physics state."), *GetPathNameSafe(this))
+			UE_LOG(LogPrimitiveComponent, Verbose, TEXT("Migrated an empty physics state (this might be expected if during migration no physics state was available) | [%s] will use its default physics state."), *GetPathNameSafe(this));
 			return;
 		}
 
