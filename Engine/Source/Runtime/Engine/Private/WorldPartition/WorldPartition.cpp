@@ -2383,19 +2383,21 @@ bool UWorldPartition::ConvertContainerPathToEditorPath(const FActorContainerID& 
 
 FBox UWorldPartition::GetEditorWorldBounds() const
 {
-	check(EditorHash);
-
-	if (IsStreamingEnabled())
+	if (ensure(EditorHash))
 	{
-		const FBox EditorWorldBounds = EditorHash->GetEditorWorldBounds();
-		
-		if (EditorWorldBounds.IsValid)
+		if (IsStreamingEnabled())
 		{
-			return EditorWorldBounds;
+			const FBox EditorWorldBounds = EditorHash->GetEditorWorldBounds();
+		
+			if (EditorWorldBounds.IsValid)
+			{
+				return EditorWorldBounds;
+			}
 		}
-	}
 
-	return EditorHash->GetNonSpatialBounds();
+		return EditorHash->GetNonSpatialBounds();
+	}
+	return FBox();
 }
 
 FBox UWorldPartition::GetRuntimeWorldBounds() const
