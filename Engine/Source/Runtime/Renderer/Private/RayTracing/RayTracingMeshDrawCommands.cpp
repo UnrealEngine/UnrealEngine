@@ -128,6 +128,11 @@ void FRayTracingMeshCommand::SetShader(const TShaderRef<FShader>& Shader)
 	SceneUniformBufferParameter = Shader->GetUniformBufferParameter<FSceneUniformParameters>();
 	NaniteUniformBufferParameter = Shader->GetUniformBufferParameter<FNaniteRayTracingUniformParameters>();
 	ShaderBindings.Initialize(Shader);
+
+	if (NaniteUniformBufferParameter.IsBound())
+	{
+		check(bNaniteRayTracing);
+	}
 }
 
 void FRayTracingMeshCommand::SetShaders(const FMeshProcessorShaders& Shaders)
@@ -137,7 +142,7 @@ void FRayTracingMeshCommand::SetShaders(const FMeshProcessorShaders& Shaders)
 
 bool FRayTracingMeshCommand::IsUsingNaniteRayTracing() const
 {
-	return NaniteUniformBufferParameter.IsBound();
+	return bNaniteRayTracing;
 }
 
 void FRayTracingMeshCommand::UpdateFlags(FRayTracingCachedMeshCommandFlags& Flags) const

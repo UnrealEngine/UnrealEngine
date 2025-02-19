@@ -82,6 +82,7 @@ public:
 	bool bIsTranslucent : 1 = false;
 	bool bTwoSided : 1 = false;
 	bool bReverseCulling : 1 = false;
+	bool bNaniteRayTracing : 1 = false;
 	bool bCanBeCached : 1 = false;
 
 	RENDERER_API void SetRayTracingShaderBindingsForHitGroup(
