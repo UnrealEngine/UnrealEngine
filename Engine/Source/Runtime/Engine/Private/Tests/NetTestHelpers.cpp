@@ -531,6 +531,43 @@ bool FTestWorlds::DoesReplicatedObjectExistOnClient(UObject* ServerObject, uint3
 	return IsValid(FindReplicatedObjectOnClient(ServerObject, ClientIndex));
 }
 
+bool FTestWorlds::IsServerObjectReplicated(const UObject* ServerObject, uint32 ClientIndex) const
+{
+	using namespace UE::Net;
+
+	if (ServerObject->GetWorld() != Server.GetWorld() && ServerObject->GetOuter() != GetTransientPackage())
+	{
+		ensureMsgf(false, TEXT("FTestWorlds::FindReplicatedObjectOnClient received object %s not part of the Server world"), *GetFullNameSafe(ServerObject));
+		return false;
+	}
+
+	const FTestWorldInstance::FContext ServerContext = Server.GetTestContext();
+	const FTestWorldInstance::FContext ClientContext = Clients[ClientIndex].GetTestContext();
+	
+	if (ServerContext.NetDriver->IsUsingIrisReplication())
+	{
+#if UE_WITH_IRIS
+		const FNetRefHandle NetHandle = ServerContext.IrisRepBridge->GetReplicatedRefHandle(ServerObject);
+		if (!NetHandle.IsValid())
+		{
+			return false;
+		}
+		return ClientContext.IrisRepBridge->GetReplicatedObject(NetHandle) != nullptr;
+#else
+		return false;
+#endif
+	}
+	else
+	{
+		const FNetworkGUID NetGUID = ServerContext.NetDriver->GetNetGuidCache()->GetNetGUID(ServerObject);
+		if (!NetGUID.IsValid())
+		{
+			return false;
+		}
+		return ClientContext.NetDriver->GetNetGuidCache()->GetObjectFromNetGUID(NetGUID, false) != nullptr;
+	}
+}
+
 //------------------------------------------------------------------------
 
 FScopedCVarOverrideInt::FScopedCVarOverrideInt(const TCHAR* VariableName, int32 Value)
