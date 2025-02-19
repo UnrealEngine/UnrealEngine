@@ -1160,7 +1160,6 @@ void CacheRayTracingPrimitive(
 			{
 				FPrimitiveSceneInfo::FRayTracingLODData& LODData = RayTracingLODData[LODIndex];
 				LODData.CachedMeshCommandFlags.InstanceMask = GetFarFieldRayTracingInstanceMask(RayTracingType);
-				LODData.CachedMeshCommandFlags.bIsFarField = true;
 			}
 		}
 
