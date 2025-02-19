@@ -211,12 +211,6 @@ FString FUNCTIONALTESTING_API LexToString(const EFunctionalTestResult TestResult
 /** Return a dot-separated path prefix string representing the map that contains a test */
 FString FUNCTIONALTESTING_API MapPackageToAutomationPath(const FString& MapPackageName);
 
-/**
- * Return a dot-separated path prefix string representing the map that contains a test.
- * If the map defines a "TestPathOverride" AR tag, it'll take its value instead of building the default prefix.
- */
-FString FUNCTIONALTESTING_API MapPackageToAutomationPath(const FAssetData& MapAsset);
-
 /** Registration information for an individual test */
 struct FFunctionalTestInfo
 {

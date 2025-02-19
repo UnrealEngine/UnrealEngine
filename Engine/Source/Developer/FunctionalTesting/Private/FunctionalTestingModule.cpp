@@ -145,7 +145,7 @@ void FFunctionalTestingModule::GetMapTests(bool bEditorOnlyTests, TArray<FFuncti
 				FString MapAssetPath = MapAsset.GetObjectPathString();
 				FString MapPackageName = MapAsset.PackageName.ToString();
 				if (!IsDeveloperDirectoryIncluded && MapPackageName.Find(TEXT("/Game/Developers")) == 0) continue;
-				FString PartialSuiteName = MapPackageToAutomationPath(MapAsset);
+				FString PartialSuiteName = MapPackageToAutomationPath(MapPackageName);
 
 				TArray<FString> MapTests;
 				FAssetDataTagMapSharedView::FFindTagResult MapAssetNamesResult = MapAsset.TagsAndValues.FindTag(bEditorOnlyTests ? TEXT("TestNamesEditor") : TEXT("TestNames"));
