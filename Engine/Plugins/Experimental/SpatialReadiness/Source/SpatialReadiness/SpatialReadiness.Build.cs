@@ -10,6 +10,7 @@ public class SpatialReadiness : ModuleRules
             new string[]
             {
                 "Engine",
+				"CoreUObject",
             });
 
         PublicDependencyModuleNames.AddRange(
@@ -17,5 +18,7 @@ public class SpatialReadiness : ModuleRules
                 "Core",
             }
         );
+
+		SetupModulePhysicsSupport(Target);
     }
 }
