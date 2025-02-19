@@ -48,15 +48,11 @@ namespace EpicGames.Core
 		void ValidateRecursively(Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords, FileReference projectPath);
 
 		/// <summary>
-		/// (Optional) Sets of existing build records that are valid
+		/// Test to see if the given file spec has any wild cards
 		/// </summary>
-		/// <param name="records">The records to set</param>
-		void SetValidBuildRecords(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> records);
-
-		/// <summary>
-		/// (Optional) Collection of existing build records for projects already been registered as valid, which could be skipped when building
-		/// </summary>
-		IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> ValidBuildRecords { get; }
+		/// <param name="fileSpec">File spec to test</param>
+		/// <returns>True if wildcards are present</returns>
+		bool HasWildcards(string fileSpec);
 
 		/// <summary>
 		/// Unreal engine directory

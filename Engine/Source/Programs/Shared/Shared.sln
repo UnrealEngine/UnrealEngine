@@ -17,6 +17,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.Horde", "EpicGame
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.IoHash", "EpicGames.IoHash\EpicGames.IoHash.csproj", "{CA4FD834-55B7-456F-AB35-514B1A32E206}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.Jupiter", "EpicGames.Jupiter\EpicGames.Jupiter.csproj", "{F101781E-C6C6-416A-B9B5-00D49D3B8CFB}"
+EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.MongoDB", "EpicGames.MongoDB\EpicGames.MongoDB.csproj", "{6BB33021-EC24-4B03-8EE1-6ACDC2DE0C34}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.MsBuild", "EpicGames.MsBuild\EpicGames.MsBuild.csproj", "{1AFF485C-3EAB-4D56-94EB-CD80A162FF93}"
@@ -34,8 +36,6 @@ EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.ProjectStore", "EpicGames.ProjectStore\EpicGames.ProjectStore.csproj", "{C36763BC-85F6-4CE9-9D77-98DD27D1EBC2}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.Redis", "EpicGames.Redis\EpicGames.Redis.csproj", "{6EE8CAA9-76EA-433C-A61B-9096A3518261}"
-EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.ScriptBuild", "EpicGames.ScriptBuild\EpicGames.ScriptBuild.csproj", "{60EA1122-1D21-80DB-A86B-0FCD05DF5BDF}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.Serialization", "EpicGames.Serialization\EpicGames.Serialization.csproj", "{8E8C6CDD-DB65-46AB-8CBC-BA512E34C945}"
 EndProject
@@ -128,6 +128,14 @@ Global
 		{CA4FD834-55B7-456F-AB35-514B1A32E206}.Development|Any CPU.Build.0 = Development|Any CPU
 		{CA4FD834-55B7-456F-AB35-514B1A32E206}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{CA4FD834-55B7-456F-AB35-514B1A32E206}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F101781E-C6C6-416A-B9B5-00D49D3B8CFB}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{F101781E-C6C6-416A-B9B5-00D49D3B8CFB}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{F101781E-C6C6-416A-B9B5-00D49D3B8CFB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F101781E-C6C6-416A-B9B5-00D49D3B8CFB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F101781E-C6C6-416A-B9B5-00D49D3B8CFB}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{F101781E-C6C6-416A-B9B5-00D49D3B8CFB}.Development|Any CPU.Build.0 = Development|Any CPU
+		{F101781E-C6C6-416A-B9B5-00D49D3B8CFB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F101781E-C6C6-416A-B9B5-00D49D3B8CFB}.Release|Any CPU.Build.0 = Release|Any CPU
 		{6BB33021-EC24-4B03-8EE1-6ACDC2DE0C34}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
 		{6BB33021-EC24-4B03-8EE1-6ACDC2DE0C34}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
 		{6BB33021-EC24-4B03-8EE1-6ACDC2DE0C34}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
@@ -312,14 +320,6 @@ Global
 		{D19D3943-51AF-450D-8DB6-BAD04C3EC8EC}.Development|Any CPU.Build.0 = Development|Any CPU
 		{D19D3943-51AF-450D-8DB6-BAD04C3EC8EC}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{D19D3943-51AF-450D-8DB6-BAD04C3EC8EC}.Release|Any CPU.Build.0 = Release|Any CPU
-		{60EA1122-1D21-80DB-A86B-0FCD05DF5BDF}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
-		{60EA1122-1D21-80DB-A86B-0FCD05DF5BDF}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
-		{60EA1122-1D21-80DB-A86B-0FCD05DF5BDF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{60EA1122-1D21-80DB-A86B-0FCD05DF5BDF}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{60EA1122-1D21-80DB-A86B-0FCD05DF5BDF}.Development|Any CPU.ActiveCfg = Development|Any CPU
-		{60EA1122-1D21-80DB-A86B-0FCD05DF5BDF}.Development|Any CPU.Build.0 = Development|Any CPU
-		{60EA1122-1D21-80DB-A86B-0FCD05DF5BDF}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{60EA1122-1D21-80DB-A86B-0FCD05DF5BDF}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
