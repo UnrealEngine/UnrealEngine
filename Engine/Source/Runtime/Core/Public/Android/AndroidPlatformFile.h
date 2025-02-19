@@ -18,6 +18,22 @@
 class IAndroidPlatformFile : public IPhysicalPlatformFile
 {
 public:
+	// Methods that expose an argument for allowing Android Assets (i.e. `assets` directory in Gradle project) to be considered.  By default, they are
+	// not, because Asset stat can be very slow on some devices.
+	virtual bool FileExists(const TCHAR* Filename, bool bAllowAssets) = 0;
+	virtual int64 FileSize(const TCHAR* Filename, bool bAllowAssets) = 0;
+	virtual FFileStatData GetStatData(const TCHAR* FilenameOrDirectory, bool bAllowAssets) = 0;
+	virtual bool DirectoryExists(const TCHAR* Directory, bool bAllowAssets) = 0;
+	virtual bool IterateDirectory(const TCHAR* Directory, FDirectoryVisitor& Visitor, bool bAllowAssets) = 0;
+	virtual bool IterateDirectoryStat(const TCHAR* Directory, FDirectoryStatVisitor& Visitor, bool bAllowAssets) = 0;
+	// Using statements avoid a compiler warning - this says, "yes I am intending to add virtual overloads in a subclass, no it's not a mistake".
+	using IPlatformFile::FileExists;
+	using IPlatformFile::FileSize;
+	using IPlatformFile::GetStatData;
+	using IPlatformFile::DirectoryExists;
+	using IPlatformFile::IterateDirectory;
+	using IPlatformFile::IterateDirectoryStat;
+
 	static CORE_API IAndroidPlatformFile & GetPlatformPhysical();
 
 #if USE_ANDROID_FILE
