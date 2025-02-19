@@ -2667,7 +2667,7 @@ DWORD Detoured_SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtensi
 	}
 
 	DWORD res = True_SearchPathW(lpPath, lpFileName, lpExtension, nBufferLength, lpBuffer, lpFilePart);
-	if (res && IsVfsEnabled())
+	if (res && IsVfsEnabled() && !StartsWith(lpBuffer, g_systemRoot.data))
 	{
 		UBA_ASSERT(res < nBufferLength);
 		StringBuffer<> temp(lpBuffer);
