@@ -3765,12 +3765,17 @@ public:
 		CreateLightPrimitiveInteractionsTask.Wait();
 	}
 
-	UE::Tasks::FTask GetCreateLightPrimitiveInteractionsTask() const
+	const UE::Tasks::FTask& GetCreateLightPrimitiveInteractionsTask() const
 	{
 		return CreateLightPrimitiveInteractionsTask;
 	}
 
-	UE::Tasks::FTask GetGPUSkinCacheTask() const
+	const UE::Tasks::FTask& GetGPUSkinUpdateTask() const
+	{
+		return GPUSkinUpdateTask;
+	}
+
+	const UE::Tasks::FTask& GetGPUSkinCacheTask() const
 	{
 		return GPUSkinCacheTask;
 	}
@@ -3783,7 +3788,7 @@ public:
 		CacheMeshDrawCommandsTask.Wait();
 	}
 
-	UE::Tasks::FTask GetCacheMeshDrawCommandsTask() const
+	const UE::Tasks::FTask& GetCacheMeshDrawCommandsTask() const
 	{
 		return CacheMeshDrawCommandsTask;
 	}
@@ -3794,7 +3799,7 @@ public:
 		CacheNaniteMaterialBinsTask.Wait();
 	}
 
-	UE::Tasks::FTask GetCacheNaniteMaterialBinsTask() const
+	const UE::Tasks::FTask& GetCacheNaniteMaterialBinsTask() const
 	{
 		return CacheNaniteMaterialBinsTask;
 	}
@@ -3806,7 +3811,7 @@ public:
 		CacheRayTracingPrimitivesTask.Wait();
 	}
 
-	UE::Tasks::FTask GetCacheRayTracingPrimitivesTask()
+	const UE::Tasks::FTask& GetCacheRayTracingPrimitivesTask()
 	{
 		return CacheRayTracingPrimitivesTask;
 	}
@@ -4010,6 +4015,7 @@ private:
 	TArray<FLevelCommand> LevelCommands;
 
 	UE::Tasks::FTask CreateLightPrimitiveInteractionsTask;
+	UE::Tasks::FTask GPUSkinUpdateTask;
 	UE::Tasks::FTask GPUSkinCacheTask;
 	UE::Tasks::FTask CacheMeshDrawCommandsTask;
 	UE::Tasks::FTask CacheNaniteMaterialBinsTask;
