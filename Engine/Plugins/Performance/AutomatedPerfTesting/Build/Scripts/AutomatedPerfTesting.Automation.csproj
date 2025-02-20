@@ -12,7 +12,7 @@
     <Configurations>Debug;Release;Development</Configurations>
     <RootNamespace>AutomatedPerfTesting.Automation</RootNamespace>
     <AssemblyName>AutomatedPerfTesting.Automation</AssemblyName>
-    <OutputPath>$(EngineDir)\Binaries\DotNET\AutomationTool\AutomationScripts</OutputPath>
+    <OutputPath>$(EngineDir)\Binaries\DotNET\AutomationTool\AutomationScripts\AutomatedPerfTesting</OutputPath>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsNotAsErrors>612,618</WarningsNotAsErrors>
     <DebugType>pdbonly</DebugType>

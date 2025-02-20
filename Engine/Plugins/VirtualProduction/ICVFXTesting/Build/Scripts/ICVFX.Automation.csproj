@@ -13,7 +13,7 @@
     <RootNamespace>ICVFX.Automation</RootNamespace>
     <AssemblyName>ICVFX.Automation</AssemblyName>
     <WarningsNotAsErrors>612,618</WarningsNotAsErrors>
-    <OutputPath>..\..\..\..\..\Binaries\DotNET\AutomationTool\AutomationScripts\</OutputPath>
+    <OutputPath>..\..\..\..\..\Binaries\DotNET\AutomationTool\AutomationScripts\ICVFX</OutputPath>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <DebugType>pdbonly</DebugType>
   </PropertyGroup>
