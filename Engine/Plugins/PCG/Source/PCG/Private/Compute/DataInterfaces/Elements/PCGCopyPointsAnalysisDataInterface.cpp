@@ -55,23 +55,29 @@ void UPCGCopyPointsAnalysisDataInterface::GetHLSL(FString& OutHLSL, FString cons
 		), TemplateArgs);
 }
 
-UComputeDataProvider* UPCGCopyPointsAnalysisDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGCopyPointsAnalysisDataInterface::CreateDataProvider() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCopyPointsAnalysisDataInterface::CreateDataProvider);
+	return NewObject<UPCGCopyPointsAnalysisDataProvider>();
+}
+
+void UPCGCopyPointsAnalysisDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCopyPointsAnalysisDataProvider::Initialize);
+
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGCopyPointsAnalysisDataInterface* DataInterface = CastChecked<UPCGCopyPointsAnalysisDataInterface>(InDataInterface);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 
-	TObjectPtr<UPCGCopyPointsAnalysisDataProvider> DataProvider = NewObject<UPCGCopyPointsAnalysisDataProvider>();
-	DataProvider->Settings = CastChecked<UPCGCopyPointsSettings>(ProducerKernel->GetSettings());
+	Settings = CastChecked<UPCGCopyPointsSettings>(DataInterface->ProducerKernel->GetSettings());
 
 	// Resolve attribute IDs from incoming data.
-	const FName MatchAttributeName = DataProvider->Settings->MatchAttribute;
-	DataProvider->MatchAttributeId = Binding->GetAttributeId(MatchAttributeName, EPCGKernelAttributeType::Int);
-	ensure(DataProvider->MatchAttributeId != INDEX_NONE);
+	const FName MatchAttributeName = Settings->MatchAttribute;
+	MatchAttributeId = Binding->GetAttributeId(MatchAttributeName, EPCGKernelAttributeType::Int);
+	ensure(MatchAttributeId != INDEX_NONE);
 
-	DataProvider->SelectedFlagAttributeId = Binding->GetAttributeId(PCGCopyPointsConstants::SelectedFlagAttributeName, EPCGKernelAttributeType::Bool);
-	ensure(DataProvider->SelectedFlagAttributeId != INDEX_NONE);
-
-	return DataProvider;
+	SelectedFlagAttributeId = Binding->GetAttributeId(PCGCopyPointsConstants::SelectedFlagAttributeName, EPCGKernelAttributeType::Bool);
+	ensure(SelectedFlagAttributeId != INDEX_NONE);
 }
 
 FComputeDataProviderRenderProxy* UPCGCopyPointsAnalysisDataProvider::GetRenderProxy()

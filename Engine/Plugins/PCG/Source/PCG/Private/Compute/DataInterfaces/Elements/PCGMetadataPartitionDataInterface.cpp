@@ -80,14 +80,19 @@ void UPCGMetadataPartitionDataInterface::GetHLSL(FString& OutHLSL, FString const
 	), TemplateArgs);
 }
 
-UComputeDataProvider* UPCGMetadataPartitionDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGMetadataPartitionDataInterface::CreateDataProvider() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadataPartitionDataInterface::CreateDataProvider);
+	return NewObject<UPCGMetaDataPartitionDataProvider>();
+}
 
-	UPCGMetaDataPartitionDataProvider* DataProvider = NewObject<UPCGMetaDataPartitionDataProvider>();
-	DataProvider->Kernel = ProducerKernel;
+void UPCGMetaDataPartitionDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetaDataPartitionDataProvider::Initialize);
 
-	return DataProvider;
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGMetadataPartitionDataInterface* DataInterface = CastChecked<UPCGMetadataPartitionDataInterface>(InDataInterface);
+	Kernel = DataInterface->ProducerKernel;
 }
 
 bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -130,6 +135,18 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 FComputeDataProviderRenderProxy* UPCGMetaDataPartitionDataProvider::GetRenderProxy()
 {
 	return new FPCGMetaDataPartitionProviderProxy(PartitionAttributeId, NumInputData, NumPartitions, MaxAttributeValue, UniqueStringKeyValues);
+}
+
+void UPCGMetaDataPartitionDataProvider::Reset()
+{
+	Kernel = nullptr;
+	PartitionAttributeId = INDEX_NONE;
+	NumInputData = 0;
+	NumPartitions = 0;
+	MaxAttributeValue = INDEX_NONE;
+	UniqueStringKeyValues.Empty();
+
+	Super::Reset();
 }
 
 bool FPCGMetaDataPartitionProviderProxy::IsValid(FValidationData const& InValidationData) const

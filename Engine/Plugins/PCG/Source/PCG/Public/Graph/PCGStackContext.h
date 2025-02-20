@@ -144,6 +144,9 @@ public:
 	/** Walks up the stack to find nearest dynamic subgraph frame and if found returns the graph. */
 	const UPCGGraph* GetNearestDynamicSubgraphForCurrentFrame() const;
 
+	/** Walks up the stack to find the nearest non-inlined graph (either dynamic subgraph or the top graph). */
+	const UPCGGraph* GetNearestNonInlinedGraphForCurrentFrame() const;
+
 	/** If current frame (top of stack) corresponds to a node returns that node, otherwise returns null. */
 	const UPCGNode* GetCurrentFrameNode() const;
 

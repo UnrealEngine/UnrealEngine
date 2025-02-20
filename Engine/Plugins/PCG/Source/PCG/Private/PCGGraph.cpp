@@ -41,6 +41,11 @@ namespace PCGGraph
 		TEXT("pcg.Graph.FixInvalidEdgesOnPostLoad"),
 		true,
 		TEXT("Validates all edges are connected to valid pins/nodes and removes any invalid edges"));
+
+	static TAutoConsoleVariable<bool> CVarEnableComputeGraphInstancePooling(
+		TEXT("pcg.GPU.ComputeGraphInstancePooling"),
+		false,
+		TEXT("Caches compute graph instances rather than creating each instance and its data providers from scratch each time."));
 }
 
 namespace PCGGraphUtils
@@ -729,10 +734,20 @@ void UPCGGraph::BeginDestroy()
 
 void UPCGGraph::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
-#if WITH_EDITOR
 	UPCGGraph* This = CastChecked<UPCGGraph>(InThis);
+
+	for (TPair<FComputeGraphInstanceKey, TArray<FComputeGraphInstance>>& Entry : This->ComputeGraphInstancePool)
+	{
+		for (FComputeGraphInstance& Instance : Entry.Value)
+		{
+			Collector.AddPropertyReferences(FComputeGraphInstance::StaticStruct(), &Instance);
+		}
+	}
+
+#if WITH_EDITOR
 	Collector.AddReferencedObject(This->PCGEditorGraph, This);
 #endif
+
 	Super::AddReferencedObjects(InThis, Collector);
 }
 
@@ -740,6 +755,36 @@ uint32 UPCGGraph::GetDefaultGridSize() const
 {
 	ensure(IsHierarchicalGenerationEnabled());
 	return PCGHiGenGrid::IsValidGrid(HiGenGridSize) ? (PCGHiGenGrid::GridToGridSize(HiGenGridSize) * (1 << HiGenExponential)) : PCGHiGenGrid::UnboundedGridSize();
+}
+
+bool UPCGGraph::RetrieveComputeGraphInstanceFromPool(const FComputeGraphInstanceKey& InKey, FComputeGraphInstance& OutInstance) const
+{
+	check(IsInGameThread());
+
+	if (PCGGraph::CVarEnableComputeGraphInstancePooling.GetValueOnGameThread())
+	{
+		TArray<FComputeGraphInstance>* Instances = ComputeGraphInstancePool.Find(InKey);
+		if (Instances && !Instances->IsEmpty())
+		{
+			OutInstance = MoveTemp(Instances->Last());
+			Instances->RemoveAt(Instances->Num() - 1, EAllowShrinking::No);
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void UPCGGraph::ReturnComputeGraphInstanceToPool(const FComputeGraphInstanceKey& InKey, FComputeGraphInstance InInstance) const
+{
+	check(IsInGameThread());
+
+	if (PCGGraph::CVarEnableComputeGraphInstancePooling.GetValueOnGameThread())
+	{
+		TArray<FComputeGraphInstance>& Instances = ComputeGraphInstancePool.FindOrAdd(InKey);
+		Instances.Add(MoveTemp(InInstance));
+	}
 }
 
 UPCGNode* UPCGGraph::AddNodeOfType(TSubclassOf<class UPCGSettings> InSettingsClass, UPCGSettings*& OutDefaultNodeSettings)
@@ -1571,6 +1616,10 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 			FPropertyChangedEvent EmptyEvent{ nullptr };
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, EmptyEvent);
 		}
+
+		// Any non-trivial change to graph may change compute graphs.
+		check(IsInGameThread());
+		ComputeGraphInstancePool.Empty(ComputeGraphInstancePool.Num());
 	}
 
 	OnGraphChangedDelegate.Broadcast(this, ChangeType);

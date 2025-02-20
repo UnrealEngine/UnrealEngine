@@ -171,39 +171,56 @@ void UPCGStaticMeshSpawnerDataInterface::GetHLSL(FString& OutHLSL, FString const
 	), TemplateArgs);
 }
 
-UComputeDataProvider* UPCGStaticMeshSpawnerDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGStaticMeshSpawnerDataInterface::CreateDataProvider() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshSpawnerDataInterface::CreateDataProvider);
-	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
+	return NewObject<UPCGStaticMeshSpawnerDataProvider>();
+}
 
-	const UPCGStaticMeshSpawnerKernel* Kernel = CastChecked<UPCGStaticMeshSpawnerKernel>(ProducerKernel);
+void UPCGStaticMeshSpawnerDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshSpawnerDataProvider::Initialize);
+
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGStaticMeshSpawnerDataInterface* DataInterface = CastChecked<UPCGStaticMeshSpawnerDataInterface>(InDataInterface);
+	const UPCGStaticMeshSpawnerKernel* Kernel = CastChecked<UPCGStaticMeshSpawnerKernel>(DataInterface->ProducerKernel);
+	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 	check(Kernel->Settings);
 
-	TObjectPtr<UPCGStaticMeshSpawnerDataProvider> DataProvider = NewObject<UPCGStaticMeshSpawnerDataProvider>();
-	
 	// If there were 0 input points for this execution, we will not have created any primitives, so check for null.
 	if (const FPCGSpawnerPrimitives* Primitives = Binding->MeshSpawnersToPrimitives.Find(Kernel))
 	{
-		DataProvider->AttributeIdOffsetStrides = Primitives->AttributeIdOffsetStrides;
-		DataProvider->SelectionCDF = Primitives->SelectionCDF;
-		DataProvider->PrimitiveStringKeys = Primitives->PrimitiveStringKeys;
-		DataProvider->PrimitiveMeshBounds = Primitives->PrimitiveMeshBounds;
+		AttributeIdOffsetStrides = Primitives->AttributeIdOffsetStrides;
+		SelectionCDF = Primitives->SelectionCDF;
+		PrimitiveStringKeys = Primitives->PrimitiveStringKeys;
+		PrimitiveMeshBounds = Primitives->PrimitiveMeshBounds;
 
 		// We only know name at compile time (not type), so we resolved this Id at execution time by inspecting the data arriving on the input pin. 
-		DataProvider->SelectorAttributeId = Primitives->SelectorAttributeId;
+		SelectorAttributeId = Primitives->SelectorAttributeId;
 
 		// We know the name and type of the selected mesh attribute statically and declared the attribute in GetKernelAttributeKeys,
 		// so the attribute ID should be present in the attribute table.
-		DataProvider->SelectedMeshAttributeId = Binding->GetAttributeId(Kernel->Settings->OutAttributeName, EPCGKernelAttributeType::StringKey);
-		ensure(DataProvider->SelectedMeshAttributeId != INDEX_NONE);
+		SelectedMeshAttributeId = Binding->GetAttributeId(Kernel->Settings->OutAttributeName, EPCGKernelAttributeType::StringKey);
+		ensure(SelectedMeshAttributeId != INDEX_NONE);
 	}
-
-	return DataProvider;
 }
 
 FComputeDataProviderRenderProxy* UPCGStaticMeshSpawnerDataProvider::GetRenderProxy()
 {
 	return new FPCGStaticMeshSpawnerDataProviderProxy(AttributeIdOffsetStrides, SelectorAttributeId, PrimitiveStringKeys, SelectionCDF, SelectedMeshAttributeId, PrimitiveMeshBounds);
+}
+
+void UPCGStaticMeshSpawnerDataProvider::Reset()
+{
+	AttributeIdOffsetStrides.Empty();
+	PrimitiveStringKeys.Empty();
+	PrimitiveMeshBounds.Empty();
+	SelectionCDF.Empty();
+	SelectorAttributeId = INDEX_NONE;
+	NumInputPoints = 0;
+	SelectedMeshAttributeId = INDEX_NONE;
+
+	Super::Reset();
 }
 
 bool FPCGStaticMeshSpawnerDataProviderProxy::IsValid(FValidationData const& InValidationData) const

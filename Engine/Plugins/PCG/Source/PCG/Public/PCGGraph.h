@@ -9,6 +9,7 @@
 #include "Graph/PCGStackContext.h"
 #include "Helpers/PCGGraphParameterExtension.h"
 
+#include "ComputeFramework/ComputeGraphInstance.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/ObjectPtr.h"
 
@@ -278,6 +279,15 @@ public:
 	bool IsHierarchicalGenerationEnabled() const { return bUseHierarchicalGeneration; }
 	bool Use2DGrid() const { return bUse2DGrid; }
 
+	using FComputeGraphInstanceKey = TPair</*GridSize*/uint32, /*Compute graph index*/int32>;
+	using FComputeGraphInstancePool = TMap<FComputeGraphInstanceKey, TArray<FComputeGraphInstance>>;
+
+	/** Attempt to retrieve a pooled compute graph instance for the given key. Returns true on success. */
+	bool RetrieveComputeGraphInstanceFromPool(const FComputeGraphInstanceKey& InKey, FComputeGraphInstance& OutInstance) const;
+
+	/** Places given compute graph instance into pool. No-ops if pooling is disabled. */
+	void ReturnComputeGraphInstanceToPool(const FComputeGraphInstanceKey& InKey, FComputeGraphInstance InInstance) const;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable)
 	FText Category;
@@ -526,8 +536,10 @@ public:
 	// Will call the callback function with a mutable property bag and will trigger the updates when it's done.
 	void UpdateUserParametersStruct(TFunctionRef<void(FInstancedPropertyBag&)> Callback);
 
-#if WITH_EDITOR
 private:
+	mutable FComputeGraphInstancePool ComputeGraphInstancePool;
+
+#if WITH_EDITOR
 	/** Sends a change notification. Demotes change if the compiled tasks are not significantly changed. */
 	void NotifyGraphStructureChanged(EPCGChangeType ChangeType, bool bForce = false);
 

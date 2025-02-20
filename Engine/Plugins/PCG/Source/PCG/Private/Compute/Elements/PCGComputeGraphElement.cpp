@@ -37,12 +37,25 @@ FPCGComputeGraphContext::~FPCGComputeGraphContext()
 		}
 	}
 
-	ComputeGraphInstance.DestroyDataProviders();
+	if (bComputeGraphInstanceInitialized)
+	{
+		ComputeGraphInstance.ResetDataProviders();
+
+		// Return instance to pool.
+		if (const UPCGGraph* Graph = Stack ? Stack->GetNearestNonInlinedGraphForCurrentFrame() : nullptr; ensure(Graph))
+		{
+			const UPCGGraph::FComputeGraphInstanceKey Key = { SourceComponent->GetGenerationGridSize(), ComputeGraphIndex };
+			Graph->ReturnComputeGraphInstanceToPool(Key, MoveTemp(ComputeGraphInstance));
+		}
+	}
 }
 
 void FPCGComputeGraphContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
-	Collector.AddPropertyReferences(FComputeGraphInstance::StaticStruct(), &ComputeGraphInstance);
+	if (bComputeGraphInstanceInitialized)
+	{
+		Collector.AddPropertyReferences(FComputeGraphInstance::StaticStruct(), &ComputeGraphInstance);
+	}
 
 	for (TObjectPtr<UComputeDataProvider> Provider : ProvidersWithBufferExports)
 	{
@@ -97,6 +110,8 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			return true;
 		}
+
+		Context->ComputeGraphIndex = ComputeGraphIndex;
 	}
 
 	// Drive the execution of a compute graph. The stages are commented below and numbered by the sequence in which they are executed.
@@ -191,10 +206,19 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->SourceComponent->NotifyProceduralInstancesInUse();
 		}
 
+		const UPCGGraph* Graph = Context->Stack ? Context->Stack->GetNearestNonInlinedGraphForCurrentFrame() : nullptr;
+		const UPCGGraph::FComputeGraphInstanceKey Key = { Context->SourceComponent->GetGenerationGridSize(), ComputeGraphIndex };
+
+		if (Graph && Graph->RetrieveComputeGraphInstanceFromPool(Key, Context->ComputeGraphInstance))
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(ComputeGraphInstance.CreateDataProviders);
+			Context->ComputeGraphInstance.InitializeDataProviders(Context->ComputeGraph.Get(), 0, Context->DataBinding.Get());
+		}
+		else
+		{
 			Context->ComputeGraphInstance.CreateDataProviders(Context->ComputeGraph.Get(), 0, Context->DataBinding.Get());
 		}
+
+		Context->bComputeGraphInstanceInitialized = true;
 
 		// Register all providers running async operations.
 		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance.GetDataProviders())
@@ -213,7 +237,9 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 				TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProviderWeak = DataProvider;
 
-				DataProvider->OnDataExported_GameThread().AddLambda([ContextHandle=Context->GetOrCreateHandle(), DataProviderWeak]()
+				const uint64 OriginatingGenerationCount = DataProvider->GenerationCounter;
+
+				DataProvider->OnDataExported_GameThread().AddLambda([ContextHandle=Context->GetOrCreateHandle(), DataProviderWeak, GenerationCount=OriginatingGenerationCount]()
 				{
 					check(IsInGameThread());
 
@@ -221,13 +247,12 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 					FPCGComputeGraphContext* ContextPtr = static_cast<FPCGComputeGraphContext*>(SharedHandle ? SharedHandle->GetContext() : nullptr);
 					UPCGDataCollectionDataProvider* DataProvider = DataProviderWeak.Get();
 
-					if (!DataProvider || !ContextPtr)
+					if (!DataProvider || !ContextPtr || GenerationCount != DataProvider->GenerationCounter)
 					{
 						// Safe to just jump out. The GPU buffer is ref counted.
 						return;
 					}
 
-					ensure(ContextPtr->ProvidersWithBufferExports.Contains(DataProvider));
 					ContextPtr->ProvidersWithBufferExports.Remove(DataProvider);
 
 					if (ContextPtr->ProvidersWithBufferExports.IsEmpty())

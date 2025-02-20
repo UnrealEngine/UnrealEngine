@@ -126,16 +126,23 @@ void UPCGInstanceDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataI
 	}
 }
 
-UComputeDataProvider* UPCGInstanceDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGInstanceDataInterface::CreateDataProvider() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGInstanceDataInterface::CreateDataProvider);
-	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-	check(ProducerKernel);
+	return NewObject<UPCGInstanceDataProvider>();
+}
 
-	TObjectPtr<UPCGInstanceDataProvider> DataProvider = NewObject<UPCGInstanceDataProvider>();
+void UPCGInstanceDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGInstanceDataProvider::Initialize);
+
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGInstanceDataInterface* DataInterface = CastChecked<UPCGInstanceDataInterface>(InDataInterface);
+	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
+	check(DataInterface->ProducerKernel);
 
 	// If there were 0 input points (or too many input points) for this execution, we will not have created any primitives, so check for null.
-	if (FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(Cast<UPCGStaticMeshSpawnerKernel>(ProducerKernel)))
+	if (FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(Cast<UPCGStaticMeshSpawnerKernel>(DataInterface->ProducerKernel)))
 	{
 		if (!ensure(FoundPrimitives->Primitives.Num() <= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))
 		{
@@ -143,12 +150,10 @@ UComputeDataProvider* UPCGInstanceDataInterface::CreateDataProvider(TObjectPtr<U
 			FoundPrimitives->Primitives.SetNum(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
 		}
 
-		DataProvider->Primitives = FoundPrimitives->Primitives;
-		DataProvider->NumInstancesAllPrimitives = FoundPrimitives->NumInstancesAllPrimitives;
-		DataProvider->NumCustomFloatsPerInstance = FoundPrimitives->NumCustomFloats;
+		Primitives = FoundPrimitives->Primitives;
+		NumInstancesAllPrimitives = FoundPrimitives->NumInstancesAllPrimitives;
+		NumCustomFloatsPerInstance = FoundPrimitives->NumCustomFloats;
 	}
-
-	return DataProvider;
 }
 
 FComputeDataProviderRenderProxy* UPCGInstanceDataProvider::GetRenderProxy()
@@ -168,6 +173,15 @@ FComputeDataProviderRenderProxy* UPCGInstanceDataProvider::GetRenderProxy()
 	}
 
 	return new FPCGInstanceDataProviderProxy(MoveTemp(PrimitiveProxies), NumInstancesAllPrimitives, NumCustomFloatsPerInstance);
+}
+
+void UPCGInstanceDataProvider::Reset()
+{
+	Primitives.Empty();
+	NumInstancesAllPrimitives = 0;
+	NumCustomFloatsPerInstance = 0;
+
+	Super::Reset();
 }
 
 FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(TArray<FPrimitiveSceneProxy*>&& InPrimitiveSceneProxies, uint32 InNumInstancesAllPrimitives, uint32 InNumCustomFloatsPerInstance)

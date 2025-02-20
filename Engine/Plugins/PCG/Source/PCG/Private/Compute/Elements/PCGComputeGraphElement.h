@@ -26,8 +26,13 @@ public:
 	TStrongObjectPtr<UPCGDataBinding> DataBinding = nullptr;
 	TStrongObjectPtr<UPCGComputeGraph> ComputeGraph = nullptr;
 
+	int32 ComputeGraphIndex = INDEX_NONE;
+
 	/** Data providers created from data interfaces and data bindings. */
 	FComputeGraphInstance ComputeGraphInstance;
+
+	/** Whether the compute graph instance has been initialized (data providers created, etc). */
+	bool bComputeGraphInstanceInitialized = false;
 
 	/** Graph enqueued (scheduled for execution by GPU). */
 	bool bGraphEnqueued = false;

@@ -440,44 +440,53 @@ void UPCGDataCollectionDataInterface::GetHLSL(FString& OutHLSL, FString const& I
 	}
 }
 
-UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataInterface::CreateDataProvider);
-	check(ProducerSettings);
+	return NewObject<UPCGDataCollectionDataProvider>();
+}
 
-	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
+void UPCGDataCollectionDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::Initialize);
 
-	UPCGDataCollectionDataProvider* Provider = NewObject<UPCGDataCollectionDataProvider>();
-	Provider->Binding = Binding;
-	Provider->ProducerSettings = ProducerSettings;
-	Provider->GraphBindingIndex = GraphBindingIndex;
+	// Bump counter so any async callbacks from previous usages of this provider will be invalidated.
+	++GenerationCounter;
 
-	Provider->ExportMode = bRequiresExport ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
-	Provider->ElementCountMultiplier = ElementCountMultiplier;
+	const UPCGDataCollectionDataInterface* DataInterface = CastChecked<UPCGDataCollectionDataInterface>(InDataInterface);
 
-	Provider->bExposeElementCounters = bExposeElementCounters;
+	Binding = CastChecked<UPCGDataBinding>(InBinding);
+
+	check(DataInterface->ProducerSettings);
+
+	ProducerSettings = DataInterface->ProducerSettings;
+	GraphBindingIndex = DataInterface->GraphBindingIndex;
+
+	ExportMode = DataInterface->bRequiresExport ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
+
+	ElementCountMultiplier = DataInterface->ElementCountMultiplier;
+
+	bExposeElementCounters = DataInterface->bExposeElementCounters;
 
 #if WITH_EDITOR
 	const UPCGComponent* SourceComponent = Binding->GetSourceComponent().Get();
 	if (ProducerSettings->bIsInspecting && SourceComponent && SourceComponent->IsInspecting())
 	{
-		Provider->ExportMode |= EPCGExportMode::Inspection;
+		ExportMode |= EPCGExportMode::Inspection;
 	}
 
 	if (ProducerSettings->bDebug)
 	{
-		Provider->ExportMode |= EPCGExportMode::DebugVisualization;
+		ExportMode |= EPCGExportMode::DebugVisualization;
 	}
 #endif
 
 	// Use the aliased label for normal data output as this is the output from the compute graph.
-	Provider->OutputPinLabelAlias = OutputPinLabelAlias;
+	OutputPinLabelAlias = DataInterface->OutputPinLabelAlias;
 
 	// The original label is needed to store inspection data.
-	Provider->OutputPinLabel = OutputPinLabel;
-
-	return Provider;
+	OutputPinLabel = DataInterface->OutputPinLabel;
 }
 
 bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -522,11 +531,18 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 
 	if (bExposeElementCounters)
 	{
-		Proxy->AsyncReadbackCallback_RenderThread = [ThisWeak=TWeakObjectPtr<UPCGDataCollectionDataProvider>(this)](const void* InData, int InNumBytes)
+		const uint64 GenerationCount = GenerationCounter;
+
+		Proxy->AsyncReadbackCallback_RenderThread = [ThisWeak=TWeakObjectPtr<UPCGDataCollectionDataProvider>(this), /*InitStack=InitStack, ProviderName,*/ GenerationCount](const void* InData, int InNumBytes)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::ProcessReadbackData_RenderThread);
 			TStrongObjectPtr<UPCGDataCollectionDataProvider> This = ThisWeak.Pin();
 			if (!This)
+			{
+				return;
+			}
+
+			if (This->GenerationCounter != GenerationCount)
 			{
 				return;
 			}
@@ -543,10 +559,10 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 
 			This->bReadbackComplete = true;
 
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ThisWeak=ThisWeak, OutputPinLabelAlias=This->OutputPinLabelAlias]()
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ThisWeak=ThisWeak, OutputPinLabelAlias=This->OutputPinLabelAlias, GenerationCount]()
 			{
 				TStrongObjectPtr<UPCGDataCollectionDataProvider> This = ThisWeak.Pin();
-				if (This)
+				if (This && This->GenerationCounter == GenerationCount)
 				{
 					if (This->Binding.IsValid())
 					{
@@ -560,6 +576,28 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 	}
 
 	return Proxy;
+}
+
+void UPCGDataCollectionDataProvider::Reset()
+{
+	// Bump counter so any async callbacks from usages of this provider will be invalidated.
+	++GenerationCounter;
+
+	OnDataExported = {};
+	OnCountersReadBack = {};
+	ProducerSettings = nullptr;
+	Binding.Reset();
+	GraphBindingIndex = INDEX_NONE;
+	ExportMode = EPCGExportMode::NoExport;
+	ElementCountMultiplier = 0;
+	bExposeElementCounters = false;
+	OutputPinLabel = NAME_None;
+	OutputPinLabelAlias = NAME_None;
+	PinDesc = {};
+	bReadbackComplete = false;
+	ReadbackCounters.Empty();
+
+	Super::Reset();
 }
 
 FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(
@@ -578,6 +616,8 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(
 	, OutputPinLabel(InOutputPinLabel)
 	, OutputPinLabelAlias(InOutputPinLabelAlias)
 {
+	OriginatingGenerationCount = InDataProvider->GenerationCounter;
+
 	SizeBytes = PinDesc.ComputePackedSizeBytes();
 }
 
@@ -682,14 +722,25 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 		const TRefCountPtr<FRDGPooledBuffer> ExportedPooledBuffer = GraphBuilder.ConvertToExternalBuffer(Buffer);
 		GraphBuilder.SetBufferAccessFinal(Buffer, ERHIAccess::CopySrc);
 
-		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedPooledBuffer, DataProviderWeakPtr=DataProviderWeakPtr, PinDesc=PinDesc, OutputPinLabel=OutputPinLabel, SizeBytes=SizeBytes, ExportMode=ExportMode, OutputPinLabelAlias=OutputPinLabelAlias]()
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedPooledBuffer, DataProviderWeakPtr=DataProviderWeakPtr, PinDesc=PinDesc, OutputPinLabel=OutputPinLabel, SizeBytes=SizeBytes, ExportMode=ExportMode, OutputPinLabelAlias=OutputPinLabelAlias, GenerationCount=OriginatingGenerationCount]()
 		{
 			// Obtain objects. No ensures added because a graph cancellation could feasibly destroy some or all of these.
 			UPCGDataCollectionDataProvider* DataProvider = DataProviderWeakPtr.Get();
+			if (!DataProvider)
+			{
+				UE_LOG(LogPCG, Error, TEXT("Could not resolve UPCGDataCollectionDataProvider object to pass back buffer handle."));
+				return;
+			}
+
+			if (DataProvider->GenerationCounter != GenerationCount)
+			{
+				return;
+			}
+
 			UPCGDataBinding* Binding = DataProvider ? DataProvider->Binding.Get() : nullptr;
 			UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld();
 
-			if (DataProvider && Binding && Subsystem)
+			if (Binding && Subsystem)
 			{
 				TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU = MakeShared<FPCGProxyForGPUDataCollection>(ExportedPooledBuffer, SizeBytes, PinDesc, Binding->GetStringTable());
 
@@ -701,14 +752,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 					// TODO - binding is doing a lot of work. Could store a context handle in the data provider instead?
 					Binding->ReceiveDataFromGPU_GameThread(Proxy, DataProvider->ProducerSettings, ExportMode, OutputPinLabel, OutputPinLabelAlias);
 				}
-			}
-			else
-			{
-				UE_LOG(LogPCG, Error, TEXT("Could not resolve UPCGDataCollectionDataProvider object to pass back buffer handle."));
-			}
 
-			if (DataProvider)
-			{
 				DataProvider->OnDataExported_GameThread().Broadcast();
 			}
 		});

@@ -70,35 +70,6 @@ private:
 	TArray<float> HeightValues;
 };
 
-/** Manages the resources created by this DI. */
-class FPCGLandscapeResource
-{
-public:
-	struct FResourceKey
-	{
-		TWeakObjectPtr<const ALandscape> Source = nullptr;
-		TArray<FIntPoint> CapturedRegions;
-		FIntPoint MinCaptureRegion = FIntPoint(ForceInitToZero);
-		FIntPoint MaxCaptureRegion = FIntPoint(ForceInitToZero);
-		bool bIncludesHeight = false;
-	};
-
-	FPCGLandscapeResource() {}
-	FPCGLandscapeResource(const FResourceKey& InKey);
-	~FPCGLandscapeResource();
-
-	FPCGLandscapeTextureResource* LandscapeTextures = nullptr;
-	FVector3f LandscapeLWCTile = FVector3f::ZeroVector;
-	FMatrix ActorToWorldTransform = FMatrix::Identity;
-	FMatrix WorldToActorTransform = FMatrix::Identity;
-	FVector4 UvScaleBias = FVector4(1.0f, 1.0f, 0.0f, 0.0f);
-	FIntPoint CellCount = FIntPoint(ForceInitToZero);
-	FVector2D TextureWorldGridSize = FVector2D(1.0f, 1.0f);
-
-private:
-	FResourceKey ResourceKey;
-};
-
 FPCGLandscapeResource::FPCGLandscapeResource(const FResourceKey& InKey)
 	: ResourceKey(InKey)
 {
@@ -240,9 +211,18 @@ void UPCGLandscapeDataInterface::GetHLSL(FString& OutHLSL, FString const& InData
 	}
 }
 
-UComputeDataProvider* UPCGLandscapeDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGLandscapeDataInterface::CreateDataProvider() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataInterface::CreateDataProvider);
+	return NewObject<UPCGLandscapeDataProvider>();
+}
+
+void UPCGLandscapeDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataProvider::Initialize);
+
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGLandscapeDataInterface* DataInterface = CastChecked<UPCGLandscapeDataInterface>(InDataInterface);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 	const UPCGComponent* SourceComponent = Binding->GetSourceComponent().Get();
 	check(SourceComponent);
@@ -269,11 +249,9 @@ UComputeDataProvider* UPCGLandscapeDataInterface::CreateDataProvider(TObjectPtr<
 		return false;
 	};
 
-	TObjectPtr<UPCGLandscapeDataProvider> DataProvider = NewObject<UPCGLandscapeDataProvider>();
-
 	// Take any input pin label alias to obtain the data from the input data collection.
-	check(!DownstreamInputPinLabelAliases.IsEmpty());
-	const TArray<FPCGTaggedData> TaggedDatas = Binding->InputDataCollection.GetInputsByPin(DownstreamInputPinLabelAliases[0]);
+	check(!DataInterface->DownstreamInputPinLabelAliases.IsEmpty());
+	const TArray<FPCGTaggedData> TaggedDatas = Binding->InputDataCollection.GetInputsByPin(DataInterface->DownstreamInputPinLabelAliases[0]);
 
 	if (!TaggedDatas.IsEmpty())
 	{
@@ -290,7 +268,7 @@ UComputeDataProvider* UPCGLandscapeDataInterface::CreateDataProvider(TObjectPtr<
 					{
 						if (TestLandscape(Landscape))
 						{
-							DataProvider->Init(Landscape, ComponentBounds);
+							InitFromLandscape(Landscape, ComponentBounds);
 							break;
 						}
 					}
@@ -298,13 +276,11 @@ UComputeDataProvider* UPCGLandscapeDataInterface::CreateDataProvider(TObjectPtr<
 			}
 		}
 	}
-
-	return DataProvider;
 }
 
-void UPCGLandscapeDataProvider::Init(ALandscape* InLandscape, const FBox& Bounds)
+void UPCGLandscapeDataProvider::InitFromLandscape(ALandscape* InLandscape, const FBox& Bounds)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataProvider::Initialize);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataProvider::Init);
 	check(IsInGameThread());
 
 	const ULandscapeInfo* LandscapeInfo = InLandscape ? InLandscape->GetLandscapeInfo() : nullptr;
@@ -397,13 +373,19 @@ void UPCGLandscapeDataProvider::Init(ALandscape* InLandscape, const FBox& Bounds
 		}
 	}
 
-	Resource = MakeUnique<FPCGLandscapeResource>(Key);
+	Resource = MakeShared<FPCGLandscapeResource>(Key);
 }
 
 FComputeDataProviderRenderProxy* UPCGLandscapeDataProvider::GetRenderProxy()
 {
-	FPCGLandscapeDataProviderProxy* Proxy = new FPCGLandscapeDataProviderProxy(Resource.Get());
-	return Proxy;
+	return new FPCGLandscapeDataProviderProxy(Resource);
+}
+
+void UPCGLandscapeDataProvider::Reset()
+{
+	Resource.Reset();
+
+	Super::Reset();
 }
 
 bool FPCGLandscapeDataProviderProxy::IsValid(FValidationData const& InValidationData) const

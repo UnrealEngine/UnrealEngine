@@ -19,20 +19,23 @@
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
 
-UComputeDataProvider* UPCGDataCollectionUploadDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGDataCollectionUploadDataInterface::CreateDataProvider() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionUploadDataInterface::CreateDataProvider);
-	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
+	return NewObject<UPCGDataProviderDataCollectionUpload>();
+}
 
-	UPCGDataProviderDataCollectionUpload* Provider = NewObject<UPCGDataProviderDataCollectionUpload>();
-	Provider->Binding = Binding;
-	Provider->GraphBindingIndex = GraphBindingIndex;
+void UPCGDataProviderDataCollectionUpload::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataProviderDataCollectionUpload::Initialize);
+
+	const UPCGDataCollectionUploadDataInterface* DataInterface = CastChecked<UPCGDataCollectionUploadDataInterface>(InDataInterface);
+
+	Binding = CastChecked<UPCGDataBinding>(InBinding);
+	GraphBindingIndex = DataInterface->GraphBindingIndex;
 
 	// Pick the data items from input data collection using any of the compute graph element virtual input pin labels.
-	check(!DownstreamInputPinLabelAliases.IsEmpty());
-	Provider->DownstreamInputPinLabels = DownstreamInputPinLabelAliases;
-
-	return Provider;
+	check(!DataInterface->DownstreamInputPinLabelAliases.IsEmpty());
+	DownstreamInputPinLabels = DataInterface->DownstreamInputPinLabelAliases;
 }
 
 bool UPCGDataProviderDataCollectionUpload::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -87,6 +90,14 @@ FComputeDataProviderRenderProxy* UPCGDataProviderDataCollectionUpload::GetRender
 #endif
 
 	return Proxy;
+}
+
+void UPCGDataProviderDataCollectionUpload::Reset()
+{
+	DownstreamInputPinLabels.Empty();
+	DataAdaptor.Reset();
+
+	Super::Reset();
 }
 
 FPCGDataProviderDataCollectionUploadProxy::FPCGDataProviderDataCollectionUploadProxy(

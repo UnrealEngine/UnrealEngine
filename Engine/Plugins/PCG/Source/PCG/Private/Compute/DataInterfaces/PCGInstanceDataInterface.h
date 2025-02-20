@@ -28,7 +28,7 @@ public:
 	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	bool GetRequiresPostSubmitCall() const override { return true; }
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
 public:
@@ -47,7 +47,9 @@ class UPCGInstanceDataProvider : public UComputeDataProvider
 
 public:
 	//~ Begin UComputeDataProvider Interface
+	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
+	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
 	UPROPERTY()

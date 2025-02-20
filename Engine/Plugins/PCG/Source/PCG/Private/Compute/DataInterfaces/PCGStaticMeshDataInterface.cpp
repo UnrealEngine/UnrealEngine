@@ -147,17 +147,9 @@ void UPCGStaticMeshDataInterface::GetHLSL(FString& OutHLSL, FString const& InDat
 	}
 }
 
-UComputeDataProvider* UPCGStaticMeshDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGStaticMeshDataInterface::CreateDataProvider() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshDataInterface::CreateDataProvider);
-
-	TObjectPtr<UPCGStaticMeshDataProvider> DataProvider = NewObject<UPCGStaticMeshDataProvider>();
-
-	// Take any input pin label alias to obtain the data from the input data collection.
-	check(!DownstreamInputPinLabelAliases.IsEmpty());
-	DataProvider->DownstreamInputPinLabels = DownstreamInputPinLabelAliases;
-
-	return DataProvider;
+	return NewObject<UPCGStaticMeshDataProvider>();;
 }
 
 bool UPCGStaticMeshDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -198,9 +190,31 @@ bool UPCGStaticMeshDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 	return false;
 }
 
+void UPCGStaticMeshDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshDataProvider::Initialize);
+
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGStaticMeshDataInterface* DataInterface = CastChecked<UPCGStaticMeshDataInterface>(InDataInterface);
+
+	// Take any input pin label alias to obtain the data from the input data collection.
+	check(!DataInterface->DownstreamInputPinLabelAliases.IsEmpty());
+	DownstreamInputPinLabels = DataInterface->DownstreamInputPinLabelAliases;
+}
+
 FComputeDataProviderRenderProxy* UPCGStaticMeshDataProvider::GetRenderProxy()
 {
 	return new FPCGStaticMeshDataProviderProxy(LoadedStaticMesh.Get());
+}
+
+void UPCGStaticMeshDataProvider::Reset()
+{
+	LoadedStaticMesh = nullptr;
+	DownstreamInputPinLabels.Empty();
+	LoadHandle.Reset();
+
+	Super::Reset();
 }
 
 FPCGStaticMeshDataProviderProxy::FPCGStaticMeshDataProviderProxy(const UStaticMesh* InStaticMesh)

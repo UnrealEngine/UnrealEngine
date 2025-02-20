@@ -61,39 +61,46 @@ bool UPCGDebugDataInterface::GetRequiresReadback() const
 	return DebugBufferSizeFloats > 0;
 }
 
-UComputeDataProvider* UPCGDebugDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGDebugDataInterface::CreateDataProvider() const
 {
-	UPCGDebugDataProvider* Provider = NewObject<UPCGDebugDataProvider>();
-	Provider->DebugBufferSizeFloats = DebugBufferSizeFloats;
-	return Provider;
+	return NewObject<UPCGDebugDataProvider>();
+}
+
+void UPCGDebugDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDebugDataProvider::Initialize);
+
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGDebugDataInterface* DataInterface = CastChecked<UPCGDebugDataInterface>(InDataInterface);
+
+	DebugBufferSizeFloats = DataInterface->DebugBufferSizeFloats;
 }
 
 FComputeDataProviderRenderProxy* UPCGDebugDataProvider::GetRenderProxy()
 {
-	TWeakObjectPtr<UPCGDebugDataProvider> ThisWeakPtr(this);
-
-	auto ProcessReadbackData_RenderThread = [ThisWeakPtr](const void* InData, int InNumBytes)
+	auto ProcessReadbackData_RenderThread = [](const void* InData, int InNumBytes)
 	{
-		if (!ThisWeakPtr.IsValid() || !ThisWeakPtr.Get() || !InData)
+		if (!InData)
 		{
 			return;
 		}
 
-		check(ThisWeakPtr->DebugBufferSizeFloats * sizeof(float) == InNumBytes);
-
-		UPCGDebugDataProvider* DataProvider = ThisWeakPtr.Get();
-		
 		const float* DataAsFloat = static_cast<const float*>(InData);
-
-		UE_LOG(LogPCG, Warning, TEXT("Logging kernel debug..."));
-
 		for (int Index = 0; Index < InNumBytes / sizeof(float); ++Index)
 		{
 			UE_LOG(LogPCG, Warning, TEXT("\t%d:\t%f"), Index, DataAsFloat[Index]);
 		}
 	};
 
-	return new FPCGDebugDataProviderProxy(DebugBufferSizeFloats, ProcessReadbackData_RenderThread);
+	return new FPCGDebugDataProviderProxy(DebugBufferSizeFloats, MoveTemp(ProcessReadbackData_RenderThread));
+}
+
+void UPCGDebugDataProvider::Reset()
+{
+	DebugBufferSizeFloats = 0;
+
+	Super::Reset();
 }
 
 bool FPCGDebugDataProviderProxy::IsValid(FValidationData const& InValidationData) const

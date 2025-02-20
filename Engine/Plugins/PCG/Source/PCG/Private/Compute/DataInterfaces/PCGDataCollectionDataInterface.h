@@ -35,7 +35,7 @@ public:
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	// This data interface only uses the CF readback functionality for the element counters.
 	bool GetRequiresReadback() const override { return bExposeElementCounters; }
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
 	void SetProducerSettings(const UPCGSettings* InProducerSettings) { ProducerSettings = InProducerSettings; }
@@ -46,7 +46,7 @@ public:
 
 	void SetExposeElementCounters(bool bInExposeElementCounters) { bExposeElementCounters = bInExposeElementCounters; }
 
-protected:
+public:
 	/** Settings of node that produces this data, normally the upstream node. */
 	UPROPERTY()
 	TObjectPtr<const UPCGSettings> ProducerSettings;
@@ -61,6 +61,7 @@ protected:
 	UPROPERTY()
 	bool bExposeElementCounters = false;
 
+protected:
 	static TCHAR const* TemplateFilePath;
 };
 
@@ -76,7 +77,9 @@ public:
 	//~ End UPCGComputeDataProvider Interface
 
 	//~ Begin UComputeDataProvider Interface
+	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
+	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
 	/** Returns true if the generated buffer should be exported to a persistent buffer to be passed to downstream nodes. */
@@ -112,6 +115,9 @@ public:
 
 	UPROPERTY()
 	FName OutputPinLabelAlias;
+
+	/** Bumped each time the data provider is initialized or reset, so that async callbacks can detect if they originated from a previous usage of the data provider and no-op. */
+	std::atomic<uint64> GenerationCounter = 0;
 
 protected:
 	FPCGDataCollectionDesc PinDesc;
@@ -152,6 +158,9 @@ public:
 
 public:
 	FReadbackCallback AsyncReadbackCallback_RenderThread;
+
+	/** Generation count of the data provider when the proxy was created. */
+	uint64 OriginatingGenerationCount = 0;
 
 protected:
 	uint32 SizeBytes = 0;

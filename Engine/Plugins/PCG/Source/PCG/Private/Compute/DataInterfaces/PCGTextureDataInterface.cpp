@@ -93,27 +93,34 @@ void UPCGTextureDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataIn
 	}
 }
 
-UComputeDataProvider* UPCGTextureDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGTextureDataInterface::CreateDataProvider() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureDataInterface::CreateDataProvider);
+	return NewObject<UPCGTextureDataProvider>();
+}
+
+void UPCGTextureDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureDataProvider::Initialize);
+
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGTextureDataInterface* DataInterface = CastChecked<UPCGTextureDataInterface>(InDataInterface);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 
-	TObjectPtr<UPCGTextureDataProvider> DataProvider = NewObject<UPCGTextureDataProvider>();
-
 	// Take any input pin label alias to obtain the data from the input data collection.
-	check(!DownstreamInputPinLabelAliases.IsEmpty());
-	const TArray<FPCGTaggedData> InputTaggedData = Binding->InputDataCollection.GetInputsByPin(DownstreamInputPinLabelAliases[0]);
-	
+	check(!DataInterface->DownstreamInputPinLabelAliases.IsEmpty());
+	const TArray<FPCGTaggedData> InputTaggedData = Binding->InputDataCollection.GetInputsByPin(DataInterface->DownstreamInputPinLabelAliases[0]);
+
 	if (InputTaggedData.Num() >= PCGTextureDataInterfaceConstants::MAX_NUM_TEXTURES)
 	{
 		UE_LOG(LogPCG, Warning, TEXT("Texture data interface on pin '%s' received too many data items (%d), only first %d valid textures will be used."),
-			*DownstreamInputPinLabelAliases[0].ToString(),
+			*DataInterface->DownstreamInputPinLabelAliases[0].ToString(),
 			InputTaggedData.Num(),
 			PCGTextureDataInterfaceConstants::MAX_NUM_TEXTURES);
 	}
 
 	const int NumInputTextures = FMath::Min(InputTaggedData.Num(), (int)PCGTextureDataInterfaceConstants::MAX_NUM_TEXTURES);
-	TArray<FPCGInputTextureInfo> TextureInfos;
+
 	TextureInfos.SetNum(NumInputTextures);
 
 	for (int InputTextureIndex = 0; InputTextureIndex < NumInputTextures; ++InputTextureIndex)
@@ -144,15 +151,18 @@ UComputeDataProvider* UPCGTextureDataInterface::CreateDataProvider(TObjectPtr<UO
 			TextureInfo.bIsTextureArray = TextureInfo.Texture->GetDesc().Dimension == ETextureDimension::Texture2DArray;
 		}
 	}
-
-	DataProvider->TextureInfos = MoveTemp(TextureInfos);
-
-	return DataProvider;
 }
 
 FComputeDataProviderRenderProxy* UPCGTextureDataProvider::GetRenderProxy()
 {
 	return new FPCGTextureDataProviderProxy(TextureInfos);
+}
+
+void UPCGTextureDataProvider::Reset()
+{
+	TextureInfos.Empty();
+
+	Super::Reset();
 }
 
 bool FPCGTextureDataProviderProxy::IsValid(FValidationData const& InValidationData) const
@@ -207,26 +217,7 @@ void FPCGTextureDataProviderProxy::GatherDispatchData(FDispatchData const& InDis
 
 void FPCGTextureDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
-	// TODO: Move this to somewhere more generic where it runs once, rather than for every PCGTextureDataInterface?
-	// Copied from GSystemTextures.GetBlackDummy(GraphBuilder));
-	const FRHITextureCreateDesc DummyTextureDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("PCGDummyTexture"), 1, 1, PF_G8)
-		.SetFlags(ETextureCreateFlags::ShaderResource);
-
-	FTextureRHIRef Texture = RHICreateTexture(DummyTextureDesc);
-
-	{
-		uint32 DestStride;
-		float* DestBuffer = (float*)RHILockTexture2D(Texture, 0, RLM_WriteOnly, DestStride, false);
-		*DestBuffer = 0;
-		RHIUnlockTexture2D(Texture, 0, false);
-	}
-
-	// Create a dummy texture to bind.
-	TRefCountPtr<IPooledRenderTarget> BlackDummyTarget = CreateRenderTarget(Texture, TEXT("PCGDummyRenderTarget"));
-	check(BlackDummyTarget.IsValid());
-
-	FRDGTextureRef DummyTextureRDG = GraphBuilder.RegisterExternalTexture(BlackDummyTarget);
+	FRDGTextureRef DummyTextureRDG = nullptr;
 
 	for (int DataIndex = 0; DataIndex < PCGTextureDataInterfaceConstants::MAX_NUM_TEXTURES; ++DataIndex)
 	{
@@ -247,6 +238,29 @@ void FPCGTextureDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, 
 
 		if (!TextureRDG)
 		{
+			if (!DummyTextureRDG)
+			{
+				// Copied from GSystemTextures.GetBlackDummy(GraphBuilder));
+				const FRHITextureCreateDesc DummyTextureDesc =
+					FRHITextureCreateDesc::Create2D(TEXT("PCGDummyTexture"), 1, 1, PF_G8)
+					.SetFlags(ETextureCreateFlags::ShaderResource);
+
+				FTextureRHIRef Texture = RHICreateTexture(DummyTextureDesc);
+
+				{
+					uint32 DestStride;
+					float* DestBuffer = (float*)RHILockTexture2D(Texture, 0, RLM_WriteOnly, DestStride, false);
+					*DestBuffer = 0;
+					RHIUnlockTexture2D(Texture, 0, false);
+				}
+
+				// Create a dummy texture to bind.
+				TRefCountPtr<IPooledRenderTarget> BlackDummyTarget = CreateRenderTarget(Texture, TEXT("PCGDummyRenderTarget"));
+				check(BlackDummyTarget.IsValid());
+
+				DummyTextureRDG = GraphBuilder.RegisterExternalTexture(BlackDummyTarget);
+			}
+
 			// Fallback to blank dummy texture if no texture was provided.
 			TextureRDG = DummyTextureRDG;
 		}

@@ -68,16 +68,22 @@ void UPCGDataLabelResolverDataInterface::GetHLSL(FString& OutHLSL, FString const
 		TemplateArgs);
 }
 
-UComputeDataProvider* UPCGDataLabelResolverDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGDataLabelResolverDataInterface::CreateDataProvider() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataLabelResolverDataInterface::CreateDataProvider);
+	return NewObject<UPCGDataLabelResolverDataProvider>();
+}
 
-	UPCGDataLabelResolverDataProvider* DataProvider = NewObject<UPCGDataLabelResolverDataProvider>();
-	DataProvider->Kernel = Kernel;
-	DataProvider->PinLabel = PinLabel;
-	DataProvider->bIsInput = bIsInput;
+void UPCGDataLabelResolverDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataLabelResolverDataProvider::Initialize);
 
-	return DataProvider;
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGDataLabelResolverDataInterface* DataInterface = CastChecked<UPCGDataLabelResolverDataInterface>(InDataInterface);
+
+	Kernel = DataInterface->Kernel;
+	PinLabel = DataInterface->PinLabel;
+	bIsInput = DataInterface->bIsInput;
 }
 
 bool UPCGDataLabelResolverDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -137,6 +143,16 @@ bool UPCGDataLabelResolverDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 FComputeDataProviderRenderProxy* UPCGDataLabelResolverDataProvider::GetRenderProxy()
 {
 	return new FPCGDataLabelResolverDataProviderProxy(DataIdToDataIndexMap);
+}
+
+void UPCGDataLabelResolverDataProvider::Reset()
+{
+	Kernel = nullptr;
+	PinLabel = NAME_None;
+	bIsInput = false;
+	DataIdToDataIndexMap.Empty();
+
+	Super::Reset();
 }
 
 bool FPCGDataLabelResolverDataProviderProxy::IsValid(FValidationData const& InValidationData) const

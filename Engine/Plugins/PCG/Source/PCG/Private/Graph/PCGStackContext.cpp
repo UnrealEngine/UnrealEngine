@@ -203,6 +203,12 @@ const UPCGGraph* FPCGStack::GetNearestDynamicSubgraphForCurrentFrame() const
 	return nullptr;
 }
 
+const UPCGGraph* FPCGStack::GetNearestNonInlinedGraphForCurrentFrame() const
+{
+	const UPCGGraph* NearestDynamicSubgraph = GetNearestDynamicSubgraphForCurrentFrame();
+	return NearestDynamicSubgraph ? NearestDynamicSubgraph : GetRootGraph();
+}
+
 const UPCGNode* FPCGStack::GetCurrentFrameNode() const
 {
 	return StackFrames.IsEmpty() ? nullptr : Cast<const UPCGNode>(StackFrames.Last().Object.Get());

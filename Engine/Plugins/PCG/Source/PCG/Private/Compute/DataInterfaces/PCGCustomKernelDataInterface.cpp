@@ -89,27 +89,32 @@ void UPCGCustomKernelDataInterface::GetHLSL(FString& OutHLSL, FString const& InD
 		TemplateArgs);
 }
 
-UComputeDataProvider* UPCGCustomKernelDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGCustomKernelDataInterface::CreateDataProvider() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomKernelDataInterface::CreateDataProvider);
-	check(Settings);
-	check(Kernel);
+	return NewObject<UPCGCustomComputeKernelDataProvider>();
+}
+
+void UPCGCustomComputeKernelDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomComputeKernelDataProvider::Initialize);
+
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGCustomKernelDataInterface* DataInterface = CastChecked<UPCGCustomKernelDataInterface>(InDataInterface);
 
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-
 	const UPCGComponent* SourceComponent = Binding->GetSourceComponent().Get();
 	check(SourceComponent);
+	check(DataInterface->Settings);
+	check(DataInterface->Kernel);
 
-	UPCGCustomComputeKernelDataProvider* Provider = NewObject<UPCGCustomComputeKernelDataProvider>();
-	Provider->Kernel = Kernel;
-	Provider->ThreadCountMultiplier = Kernel->GetThreadCountMultiplier();
-	Provider->Seed = static_cast<uint32>(Settings->GetSeed(SourceComponent));
-	Provider->SeedSettings = static_cast<uint32>(Settings->Seed);
-	Provider->SeedComponent = static_cast<uint32>(SourceComponent->Seed);
+	Kernel = DataInterface->Kernel;
+	ThreadCountMultiplier = DataInterface->Kernel->GetThreadCountMultiplier();
+	Seed = static_cast<uint32>(DataInterface->Settings->GetSeed(SourceComponent));
+	SeedSettings = static_cast<uint32>(DataInterface->Settings->Seed);
+	SeedComponent = static_cast<uint32>(SourceComponent->Seed);
 
-	Provider->SourceComponentBounds = SourceComponent->GetGridBounds();
-
-	return Provider;
+	SourceComponentBounds = SourceComponent->GetGridBounds();
 }
 
 bool UPCGCustomComputeKernelDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -121,6 +126,19 @@ bool UPCGCustomComputeKernelDataProvider::PrepareForExecute_GameThread(UPCGDataB
 FComputeDataProviderRenderProxy* UPCGCustomComputeKernelDataProvider::GetRenderProxy()
 {
 	return new FPCGCustomComputeKernelDataProviderProxy(ThreadCount, ThreadCountMultiplier, Seed, SeedSettings, SeedComponent, SourceComponentBounds);
+}
+
+void UPCGCustomComputeKernelDataProvider::Reset()
+{
+	Kernel = nullptr;
+	ThreadCount = -1;
+	ThreadCountMultiplier = 0;
+	Seed = 42;
+	SeedSettings = 42;
+	SeedComponent = 42;
+	SourceComponentBounds = {};
+
+	Super::Reset();
 }
 
 bool FPCGCustomComputeKernelDataProviderProxy::IsValid(FValidationData const& InValidationData) const

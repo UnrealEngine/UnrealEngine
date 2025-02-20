@@ -29,13 +29,13 @@ public:
 		OutputPinLabelAlias = InOptionalOutputPinLabelAlias ? *InOptionalOutputPinLabelAlias : InOutputPinLabel;
 	}
 
+public:
 	UPROPERTY()
 	int32 GraphBindingIndex = INDEX_NONE;
 
 	UPROPERTY()
 	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
 
-protected:
 	/** Label of output pin that this data interface is associated with. */
 	UPROPERTY()
 	FName OutputPinLabel;
