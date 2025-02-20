@@ -65,6 +65,7 @@
 | [VK_KHR_maintenance3](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_maintenance3.html) | 1.1 Core | 1.1 Core | 1.1 Core | 1.1 Core | 1.1 Core | 1.1 Core |
 | [VK_KHR_maintenance4](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_maintenance4.html) | :x: | :x: | :x: | :x: | 1.3 Core | 1.3 Core |
 | [VK_KHR_multiview](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_multiview.html) | 1.1 Core | 1.1 Core | 1.1 Core | 1.1 Core | 1.1 Core | 1.1 Core |
+| [VK_KHR_pipeline_library](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_pipeline_library.html) | :x: | :x: | :x: | :x: | :heavy_check_mark: | :heavy_check_mark: |
 | [VK_KHR_ray_query](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_ray_query.html) | :x: | :x: | :x: | :heavy_check_mark: | :x: | :heavy_check_mark: |
 | [VK_KHR_ray_tracing_pipeline](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_ray_tracing_pipeline.html) | :x: | :x: | :x: | :x: | :x: | :heavy_check_mark: |
 | [VK_KHR_ray_tracing_position_fetch](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_ray_tracing_position_fetch.html) | :x: | :x: | :x: | :x: | :x: | :heavy_check_mark: |
@@ -89,6 +90,7 @@
 | [VK_KHR_vulkan_memory_model](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_vulkan_memory_model.html) | :x: | :x: | :x: | 1.2 Core | 1.2 Core | 1.2 Core |
 | [VK_KHR_zero_initialize_workgroup_memory](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_KHR_zero_initialize_workgroup_memory.html) | :x: | :x: | :x: | :x: | 1.3 Core | 1.3 Core |
 | [VK_EXT_4444_formats](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_4444_formats.html) | :x: | :x: | :x: | :x: | 1.3 Core | 1.3 Core |
+| [VK_EXT_calibrated_timestamps](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_calibrated_timestamps.html) | :x: | :x: | :x: | :x: | :heavy_check_mark: | :heavy_check_mark: |
 | [VK_EXT_descriptor_buffer](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_descriptor_buffer.html) | :x: | :x: | :x: | :x: | :x: | :heavy_check_mark: |
 | [VK_EXT_descriptor_indexing](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_descriptor_indexing.html) | :x: | :x: | :x: | 1.2 Core | :heavy_check_mark: | :heavy_check_mark: |
 | [VK_EXT_extended_dynamic_state](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VK_EXT_extended_dynamic_state.html) | :x: | :x: | :x: | :x: | 1.3 Core | 1.3 Core |
@@ -186,6 +188,7 @@
 |----------|----------------------------|------------------|--------------------------|-----------------------------|------------------|---------------------|
 | **Vulkan 1.0** |
 | [maxBoundDescriptorSets (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceLimits.html) | - | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">4</span> | - | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">7</span> | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">9</span> | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">9</span> |
+| [timestampComputeAndGraphics](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceLimits.html) | - | - | - | - | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">VK_TRUE</span> | <span title="defined in VkPhysicalDeviceProperties (Vulkan 1.0)">VK_TRUE</span> |
 | **VK_EXT_mesh_shader** |
 | [maxMeshWorkGroupInvocations (max)](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkPhysicalDeviceMeshShaderPropertiesEXT.html) | - | - | - | - | <span title="defined in VkPhysicalDeviceMeshShaderPropertiesEXT (VK_EXT_mesh_shader)">128</span> | <span title="defined in VkPhysicalDeviceMeshShaderPropertiesEXT (VK_EXT_mesh_shader)">128</span> |
 
@@ -211,4 +214,21 @@
 | Profiles | VP_UE_Vulkan_ES3_1_Android | VP_UE_Vulkan_SM5 | VP_UE_Vulkan_SM5_Android | VP_UE_Vulkan_SM5_Android_RT | VP_UE_Vulkan_SM6 | VP_UE_Vulkan_SM6_RT |
 |----------|----------------------------|------------------|--------------------------|-----------------------------|------------------|---------------------|
 | **VK_FORMAT_R64_UINT** |
-| [optimalTilingFeatures](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkFormatProperties3.html) |  |  |  |  | <span title="defined in VkFormatProperties (Vulkan 1.0)">(VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT)</span> | <span title="defined in VkFormatProperties (Vulkan 1.0)">(VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT)</span> |
+| [optimalTilingFeatures](https://www.khronos.org/registry/vulkan/specs/1.1-extensions/man/html/VkFormatProperties3.html) |  |  |  |  | <span title="defined in VkFormatProperties (Vulkan 1.0)">(VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT \| VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT)</span> | <span title="defined in VkFormatProperties (Vulkan 1.0)">(VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT \| VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT)</span> |
+
+## Vulkan Profile Video Profiles
+
+The table below lists the video profiles (or class of video profiles) that any profile defines requirements for.
+Video profile names take the following form:
+> `"(General|[<codec>] <category>) [([<subsampling>] [<bits>])] [<codecSpecificProfileInfo>]"`
+* "General" refers to general requirements for all video profiles.
+* `<category>` is the category of the video profile requirements (e.g. "Decode" or "Encode").
+* `<codec>` identifies the specific codec (e.g. H.264, H.265, AV1) the requirements apply to. If not indicated, the requirements apply to all supported video profiles falling in the specified category.
+* `<subsampling>` indicates the chroma subsampling (e.g. 4:2:0, 4:2:2, 4:4:4, or monochrome). If not indicated, the requirements apply to all supported chroma subsampling modes.
+* `<bits>` indicates the luma and chroma bit depth (e.g. 8-bit, 10-bit, or e.g. 10:8-bit for mixed bit depths). If not indicated, the requirements apply to all supported bit depths. Partial, luma-only or chroma-only "wildcard" requirements are indicated with an asterisk in place of the corresponding bit depth (e.g. 10:\*-bit or \*:8-bit).
+* `<codecSpecificProfileInfo>` indicates additional codec-specific video profile information (e.g. "Main", "High"). If not indicated, the requirements apply to all video profiles of the codec.
+* :heavy_check_mark: indicates that the profile defines requirements for the video profile (or class of video profiles)
+* :x: indicates that that the profile does not define requirements for the video profile (or class of video profiles)
+
+| Profiles | VP_UE_Vulkan_ES3_1_Android | VP_UE_Vulkan_SM5 | VP_UE_Vulkan_SM5_Android | VP_UE_Vulkan_SM5_Android_RT | VP_UE_Vulkan_SM6 | VP_UE_Vulkan_SM6_RT |
+|----------|----------------------------|------------------|--------------------------|-----------------------------|------------------|---------------------|

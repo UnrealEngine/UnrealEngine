@@ -7,7 +7,7 @@
             "features": {
             },
             "properties": {
-            }
+			}
         },
 		"SM5": {
             "extensions": {
@@ -27,10 +27,12 @@
 		},
 		"SM6": {
             "extensions": {
-                "VK_EXT_shader_image_atomic_int64": 1,
+				"VK_EXT_calibrated_timestamps": 1,
+				"VK_EXT_shader_image_atomic_int64": 1,
 				"VK_EXT_descriptor_indexing": 1,
 				"VK_EXT_scalar_block_layout": 1,
-				"VK_EXT_mesh_shader": 1
+				"VK_EXT_mesh_shader": 1,
+				"VK_KHR_pipeline_library" : 1
 			},
 			
             "features": {
@@ -75,7 +77,8 @@
             "properties": {
                 "VkPhysicalDeviceProperties": {
                     "limits": {
-                        "maxBoundDescriptorSets": 9                
+                        "maxBoundDescriptorSets": 9,
+                        "timestampComputeAndGraphics": true
 					}
                 },
 				"VkPhysicalDeviceMeshShaderPropertiesEXT": {

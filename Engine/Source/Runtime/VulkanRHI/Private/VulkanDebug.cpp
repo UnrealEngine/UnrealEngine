@@ -1511,7 +1511,17 @@ void FWrapLayer::CreateInstance(VkResult Result, const VkInstanceCreateInfo* Cre
 	}
 }
 
-void FWrapLayer::EnumeratePhysicalDevices(VkResult Result, VkInstance Instance, uint32* PhysicalDeviceCount, VkPhysicalDevice* PhysicalDevices)
+void FWrapLayer::EnumeratePhysicalDevices(VkResult Result, uint32_t* ApiVersion)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBegin(FString::Printf(TEXT("vkEnumeratePhysicalDevices()")));
+#endif
+	}
+}
+
+void FWrapLayer::EnumerateInstanceVersion(VkResult Result, VkInstance Instance, uint32* PhysicalDeviceCount, VkPhysicalDevice* PhysicalDevices)
 {
 	if (Result == VK_RESULT_MAX_ENUM)
 	{

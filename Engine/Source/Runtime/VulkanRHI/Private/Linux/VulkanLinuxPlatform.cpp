@@ -51,6 +51,8 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 	}
 	bAttemptedLoad = true;
 
+	const FString UEVulkanBinariesPath = FPaths::EngineDir() + TEXT("Binaries/ThirdParty/Vulkan/Linux");
+
 #if VULKAN_HAS_DEBUGGING_ENABLED
 	const FString VulkanSDK = FPlatformMisc::GetEnvironmentVariable(TEXT("VULKAN_SDK"));
 	UE_LOG(LogVulkanRHI, Display, TEXT("Found VULKAN_SDK=%s"), *VulkanSDK);
@@ -64,15 +66,13 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 	// Change behavior of loading Vulkan layers by setting environment variable "VarToUse" to UE specific directory
 	FString VarToUse = (bHasVulkanSDK)?TEXT("VK_ADD_LAYER_PATH"):TEXT("VK_LAYER_PATH");
 	FString PreviousEnvVar = FPlatformMisc::GetEnvironmentVariable(*VarToUse);
-	FString UELayerPath = FPaths::EngineDir();
-	UELayerPath.Append(TEXT("Binaries/ThirdParty/Vulkan/Linux"));
 	
 	if(!PreviousEnvVar.IsEmpty())
 	{
 		PreviousEnvVar.Append(TEXT(":"));
 	}
 
-	PreviousEnvVar.Append(*UELayerPath);
+	PreviousEnvVar.Append(*UEVulkanBinariesPath);
 	FPlatformMisc::SetEnvironmentVar(*VarToUse, *PreviousEnvVar);
 	UE_LOG(LogVulkanRHI, Display, TEXT("Updated %s=%s"), *VarToUse, *PreviousEnvVar);
 
@@ -82,13 +82,24 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 		PreviousLibPath.Append(TEXT(":"));
 	}
 
-	PreviousLibPath.Append(*UELayerPath);
+	PreviousLibPath.Append(*UEVulkanBinariesPath);
 	FPlatformMisc::SetEnvironmentVar(TEXT("LD_LIBRARY_PATH"), *PreviousLibPath);
 	UE_LOG(LogVulkanRHI, Display, TEXT("Updated LD_LIBRARY_PATH=%s"), *PreviousLibPath);
 #endif // VULKAN_HAS_DEBUGGING_ENABLED
 
-	// try to load libvulkan.so
-	VulkanLib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+	// Try to load libvulkan.so from the included SDK
+	if (!FParse::Param(FCommandLine::Get(), TEXT("SkipLocalVulkanLoader")))
+	{
+		FAnsiString VulkanLoaderPath(UEVulkanBinariesPath);
+		VulkanLoaderPath.Append("/libvulkan.so");
+		VulkanLib = dlopen(*VulkanLoaderPath, RTLD_NOW | RTLD_LOCAL);
+	}
+
+	if (VulkanLib == nullptr)
+	{
+		// Try to load the default libvulkan.so
+		VulkanLib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+	}
 
 	if (VulkanLib == nullptr)
 	{

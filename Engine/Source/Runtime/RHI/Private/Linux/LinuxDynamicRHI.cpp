@@ -110,6 +110,8 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 						}
 						else
 						{
+							UE_LOG(LogRHI, Display, TEXT("Skipping %s..."), *ShaderFormatName.ToString());
+
 							bVulkanFailed = true;
 						}
 					}
