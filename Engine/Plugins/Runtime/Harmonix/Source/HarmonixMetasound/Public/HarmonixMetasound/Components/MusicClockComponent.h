@@ -73,30 +73,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::MetaSound"))
 	TObjectPtr<UAudioComponent> MetasoundsAudioComponent;
 
-	UPROPERTY(EditDefaultsOnly, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::WallClock"))
-	TObjectPtr<UMidiFile> TempoMap;
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	float GetTempo() const;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
-	float Tempo = 120.0f;
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	int GetTimeSignatureNumerator() const;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
-	int TimeSignatureNum = 4;
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	int GetTimeSignatureDenominator() const;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
-	int TimeSignatureDenom = 4;
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	float GetCurrentBeatDurationSeconds() const;
 
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "MusicClock")
-	float CurrentBeatDurationSec = 0.5f;
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	float GetCurrentBarDurationSeconds() const;
 
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "MusicClock")
-	float CurrentBarDurationSec = 2.0f;
-
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "MusicClock")
-	float CurrentClockAdvanceRate = 1.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock")
-	bool RunPastMusicEnd = false;
-
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	float GetCurrentClockAdvanceRate() const;
+	
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	void Start();
 
@@ -110,9 +104,7 @@ public:
 	void Stop();
 
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	EMusicClockState GetState() const { return State; }
-
-	// Getters for all of the fields in mCurrentSongPos...
+	EMusicClockState GetState() const;
 	
 	// Time from the beginning of the authored music content.
 	// NOTE: INCLUDES time for count-in and pickup bars.
@@ -327,6 +319,30 @@ private:
 	UPROPERTY(BlueprintGetter = GetCurrentRawAudioRenderSongPos, Category = "MusicClock")
 	FMidiSongPos CurrentRawAudioRenderSongPos;
 
+	UPROPERTY(EditDefaultsOnly, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::WallClock"))
+    TObjectPtr<UMidiFile> TempoMap;
+
+    UPROPERTY(BlueprintGetter = GetTempo,  EditAnywhere, Category = "MusicClock|Defaults")
+    float Tempo = 120.0f;
+
+    UPROPERTY(BlueprintGetter = GetTimeSignatureNumerator, EditAnywhere, Category = "MusicClock|Defaults")
+    int TimeSignatureNum = 4;
+
+    UPROPERTY(BlueprintGetter = GetTimeSignatureDenominator, EditAnywhere, Category = "MusicClock|Defaults")
+    int TimeSignatureDenom = 4;
+
+    UPROPERTY(BlueprintGetter = GetCurrentBeatDurationSeconds, Transient, VisibleAnywhere, Category = "MusicClock")
+    float CurrentBeatDurationSec = 0.5f;
+
+    UPROPERTY(BlueprintGetter = GetCurrentBarDurationSeconds, Transient, VisibleAnywhere, Category = "MusicClock")
+    float CurrentBarDurationSec = 2.0f;
+
+    UPROPERTY(BlueprintGetter = GetCurrentClockAdvanceRate, Transient, VisibleAnywhere, Category = "MusicClock")
+    float CurrentClockAdvanceRate = 1.0f;
+
+    UPROPERTY(EditAnywhere, Category = "MusicClock")
+    bool RunPastMusicEnd = false;
+
 public:
 	// Getter functions for the Blueprint properties exposed above...
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MusicClock")
@@ -369,7 +385,7 @@ public:
 	// Note: Not const as it might cause the clock to update from its source.
 	FMidiSongPos CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
-	const FMidiSongPos& GetRawUnsmoothedAudioRenderPos() const { return CurrentRawAudioRenderSongPos; }
+	const FMidiSongPos& GetRawUnsmoothedAudioRenderPos() const;
 
 	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
 	virtual FMusicalTime GetMusicalTime() const override;
@@ -385,86 +401,27 @@ public:
 	void TickComponentInternal();
 	
 private:
-	friend struct FMusicClockDriverBase;
-	friend struct FMetasoundMusicClockDriver;
-	friend struct FWallClockMusicClockDriver;
 	friend class  UMidiClockUpdateSubsystem;
 
 	TSharedPtr<FMusicClockDriverBase> ClockDriver;
 
-	EMusicClockState State = EMusicClockState::Stopped;
-
 	FSongMaps DefaultMaps;
-
-	// TODO shouldn't these deltas be rolled into the MidiSongPos?
-	float RawAudioRenderDeltaBarF = 0.0f;
-	float RawAudioRenderDeltaBeatF = 0.0f;
-	float AudioRenderDeltaBarF = 0.0f;
-	float AudioRenderDeltaBeatF = 0.0f;
-	float PlayerExperienceDeltaBarF = 0.0f;
-	float PlayerExperienceDeltaBeatF = 0.0f;
-	float VideoRenderDeltaBarF = 0.0f;
-	float VideoRenderDeltaBeatF = 0.0f;
+	
 	int32 LastBroadcastBar = -1;
 	int32 LastBroadcastBeat = -1;
 	FSongSection LastBroadcastSongSection;
-
-	bool AudioRenderSeekDetected = false;
-	bool AudioRenderLoopDetected = false;
-	bool PlayerExperiencedSeekDetected = false;
-	bool PlayerExperiencedLoopDetected = false;
-	bool VideoRenderSeekDetected = false;
-	bool VideoRenderLoopDetected = false;
-
-	FMidiSongPos PrevRawAudioRenderSongPos;
-	FMidiSongPos PrevAudioRenderSongPos;
-	FMidiSongPos PrevPlayerExperiencedSongPos;
-	FMidiSongPos PrevVideoRenderSongPos;
-
-	uint64 LastUpdateFrame = 0;
-
+	
 	void CreateClockDriver();
 	void BroadcastSongPosChanges();
 	void BroadcastSeekLoopDetections() const;
+	const FMusicTimeDiscontinuityEvent* GetMusicTimeDiscontinuityEventEventInternal(ECalibratedMusicTimebase Timebase) const;
 	void MakeDefaultSongMap();
 	bool ConnectToMetasound();
 	void ConnectToWallClock();
 	void DisconnectFromClockDriver();
-
-	// Ensures the clock will be updated once per frame.  Should only get called on the game thread.
-	void EnsureClockIsValidForGameFrame() const;// TODO: Cleanup task - UE-205069 - If we find we are able to use the new 
-												// MidiClock/MusicClockComponent ticking methods, this function should be
-												// deleted and all of the call sites cleaned up... as only this next, 
-												// non-const "Ensure" function will be required...
+	
 	void EnsureClockIsValidForGameFrameFromSubsystem();
 	const FMidiSongPos& GetCurrentSongPosInternal(ECalibratedMusicTimebase Timebase) const;
 	const FMidiSongPos& GetPreviousSongPosInternal(ECalibratedMusicTimebase Timebase) const;
-};
-
-struct FMusicClockDriverBase : public TSharedFromThis<FMusicClockDriverBase>
-{
-public:
-	FMusicClockDriverBase() = delete;
-	FMusicClockDriverBase(UMusicClockComponent* DrivenClock)
-		: ClockComponent(DrivenClock)
-	{}
-	virtual ~FMusicClockDriverBase() = default;
-
-	void EnsureClockIsValidForGameFrame();
-
-	virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const = 0;
-
-	virtual void Disconnect() = 0;
-	virtual void OnStart() = 0;
-	virtual void OnPause() = 0;
-	virtual void OnContinue() = 0;
-	virtual void OnStop() = 0;
-	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const = 0;
-
-protected:
-	UMusicClockComponent* ClockComponent;
-
-private:
-	virtual bool RefreshCurrentSongPos() = 0;
 };
 
