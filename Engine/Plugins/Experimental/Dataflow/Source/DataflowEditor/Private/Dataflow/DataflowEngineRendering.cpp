@@ -168,6 +168,50 @@ namespace UE::Dataflow
 			}
 		}
 
+
+		void RenderDynamicMeshUV(GeometryCollection::Facades::FRenderingFacade& RenderCollection,
+			const FString& GeometryGroupName,
+			const UE::Geometry::FDynamicMesh3& DynamicMesh)
+		{
+			using namespace UE::Geometry;
+
+			const int32 NumVertices = DynamicMesh.VertexCount();
+			const int32 NumTriangles = DynamicMesh.TriangleCount();
+			const int32 NumUVLayers = DynamicMesh.Attributes()->NumUVLayers();
+
+			if (NumVertices > 0 && NumTriangles > 0 && NumUVLayers > 0)
+			{
+				const FDynamicMeshUVOverlay* const UVOverlay = DynamicMesh.Attributes()->PrimaryUV();
+
+				TArray<FIntVector> Tris; 
+				Tris.Reserve(DynamicMesh.TriangleCount());
+				for (const int32 TriangleID : DynamicMesh.TriangleIndicesItr())
+				{
+					const FIndex3i UVTriangle = UVOverlay->GetTriangle(TriangleID);
+					Tris.Add(FIntVector(UVTriangle.A, UVTriangle.B, UVTriangle.C));
+				}
+
+				TArray<FVector3f> UVVertices; 
+				UVVertices.AddZeroed(UVOverlay->ElementCount());
+				for (int32 ElementID : UVOverlay->ElementIndicesItr())
+				{
+					UVVertices[ElementID] = FVector3f(UVOverlay->GetElement(ElementID)[0], UVOverlay->GetElement(ElementID)[1], 0.0f);
+				}
+
+				TArray<FVector3f> VertexNormals;
+				VertexNormals.Init(FVector3f(0.0, 0.0, 1.0), UVVertices.Num());
+
+				TArray<FLinearColor> VertexColors;
+				VertexColors.Init(FLinearColor(0,0,0,0), UVVertices.Num());
+
+				const int32 GeometryIndex = RenderCollection.StartGeometryGroup(GeometryGroupName);
+
+				RenderCollection.AddSurface(MoveTemp(UVVertices), MoveTemp(Tris), MoveTemp(VertexNormals), MoveTemp(VertexColors));
+
+				RenderCollection.EndGeometryGroup(GeometryIndex);
+			}
+		}
+
 	}
 
 	void RenderBasicGeometryCollection(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const UE::Dataflow::FGraphRenderingState& State, TArray<FLinearColor>* VertexColorOverride = nullptr)
@@ -598,7 +642,7 @@ namespace UE::Dataflow
 
 		virtual bool CanRender(const UE::Dataflow::IDataflowConstructionViewMode& ViewMode) const override
 		{
-			return (ViewMode.GetName() == FDataflowConstruction3DViewMode::Name);
+			return (ViewMode.GetName() == FDataflowConstruction3DViewMode::Name || ViewMode.GetName() == FDataflowConstructionUVViewMode::Name);
 		}
 
 		virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const FGraphRenderingState& State) override
@@ -612,7 +656,14 @@ namespace UE::Dataflow
 				{
 					if (const UE::Geometry::FDynamicMesh3* const DynamicMesh = Mesh->GetDynamicMesh())
 					{
-						Private::RenderDynamicMesh(RenderCollection, State.GetGuid().ToString(), *DynamicMesh, Mesh->GetMaterials());
+						if (State.GetViewMode().GetName() == Dataflow::FDataflowConstruction3DViewMode::Name)
+						{
+							Private::RenderDynamicMesh(RenderCollection, State.GetGuid().ToString(), *DynamicMesh, Mesh->GetMaterials());
+						}
+						else if (State.GetViewMode().GetName() == Dataflow::FDataflowConstructionUVViewMode::Name)
+						{
+							Private::RenderDynamicMeshUV(RenderCollection, State.GetGuid().ToString(), *DynamicMesh);
+						}
 					}
 				}
 			}

@@ -57,6 +57,22 @@ namespace UE::Dataflow
 		return FText(LOCTEXT("3DViewTooltipText", "Default 3D View"));
 	}
 
+	FName FDataflowConstructionUVViewMode::Name = FName("UVView");
+
+	FName FDataflowConstructionUVViewMode::GetName() const
+	{
+		return Name;
+	}
+
+	FText FDataflowConstructionUVViewMode::GetButtonText() const
+	{
+		return FText(LOCTEXT("UVViewButtonText", "UVView"));
+	}
+
+	FText FDataflowConstructionUVViewMode::GetTooltipText() const
+	{
+		return FText(LOCTEXT("UVViewTooltipText", "UV/Texture Coordinate View"));
+	}
 
 	//
 	// Factory
@@ -67,6 +83,7 @@ namespace UE::Dataflow
 		// Default modes
 		ViewModeMap.Add(FDataflowConstruction2DViewMode::Name, MakeUnique<FDataflowConstruction2DViewMode>());
 		ViewModeMap.Add(FDataflowConstruction3DViewMode::Name, MakeUnique<FDataflowConstruction3DViewMode>());
+		ViewModeMap.Add(FDataflowConstructionUVViewMode::Name, MakeUnique<FDataflowConstructionUVViewMode>());
 	}
 
 	FRenderingViewModeFactory& FRenderingViewModeFactory::GetInstance()

@@ -77,6 +77,19 @@ namespace UE::Dataflow
 		DATAFLOWEDITOR_API virtual FText GetTooltipText() const override;
 	};
 
+	// UV view mode (same as 2D but with a different name and button text)
+	class FDataflowConstructionUVViewMode : public FDataflowConstruction2DViewModeBase
+	{
+	public:
+		DATAFLOWEDITOR_API static FName Name;
+		virtual ~FDataflowConstructionUVViewMode() = default;
+	private:
+		DATAFLOWEDITOR_API virtual FName GetName() const override;
+		DATAFLOWEDITOR_API virtual FText GetButtonText() const override;
+		DATAFLOWEDITOR_API virtual FText GetTooltipText() const override;
+	};
+
+
 	//
 	// ViewMode registry/factory
 	//
