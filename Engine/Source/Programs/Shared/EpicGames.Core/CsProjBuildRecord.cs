@@ -36,7 +36,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Version number making it possible to quickly invalidate written records.
 		/// </summary>
-		public static readonly int CurrentVersion = 5;
+		public static readonly int CurrentVersion = 6;
 
 		/// <summary>
 		/// Version number for this record
@@ -66,14 +66,9 @@ namespace EpicGames.Core
 		public List<CsProjBuildRecordRef> ProjectReferencesAndTimes { get; set; } = [];
 
 		/// <summary>
-		/// file dependencies from non-glob sources
+		/// file dependencies. Any globs are resolved
 		/// </summary>
 		public HashSet<string> Dependencies { get; set; } = [];
-
-		/// <summary>
-		/// file dependencies from globs
-		/// </summary>
-		public HashSet<string> GlobbedDependencies { get; set; } = [];
 
 		/// <summary>
 		/// A glob pattern
