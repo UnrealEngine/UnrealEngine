@@ -583,32 +583,10 @@ bool UTG_Pin::SetValue(const float* Value, size_t Count)
 
 bool UTG_Pin::SetValue(const FTG_TextureDescriptor& Value)
 {
-	if (IsArgTexture())
-	{
-		Modify();
-
-		if (IsArgVariant())
-		{
-			EditSelfVar()->EditAs<FTG_Variant>().EditTexture().Descriptor = Value;
-		}
-		else if (IsArgTextureArray())
-		{
-			FTG_VariantArray& VarArray = EditSelfVar()->EditAs<FTG_VariantArray>();
-			for (int Index = 0; Index < VarArray.Num(); Index++)
-			{
-				VarArray.Get(Index).GetTexture().Descriptor = Value;
-			}
-		}
-		else
-		{
-			EditSelfVar()->EditAs<FTG_Texture>().Descriptor = Value;
-		}
-
-		NotifyPinSelfVarChanged();
-		return true;
-	}
-
-	return false;
+	Modify(true);
+	EditSelfVar()->EditAs<FTG_TextureDescriptor>() = Value;
+	NotifyPinSelfVarChanged();
+	return true;
 }
 
 bool UTG_Pin::SetValue(float Value)
