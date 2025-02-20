@@ -31,6 +31,10 @@ template<typename ValueType>
 class TBaseEvaluator
 {
 protected:
+
+	/** whether the spline is closed */
+	bool bClosedLoop = false;
+	
 	/** Start point in parent space */
 	float ParentStart = 0.0f;
     
@@ -50,29 +54,31 @@ public:
 	/**
 	 * Serializes evaluator data to/from an archive
 	 * @param Ar - Archive to serialize to/from
-	 * @param Evaluator 
 	 */
-	friend void operator<<(FArchive& Ar, TBaseEvaluator& Evaluator)
+	virtual void Serialize(FArchive& Ar)
 	{
+		Ar << bClosedLoop;
+
 		// Serialize parameter range
-		Ar << Evaluator.ParentStart;
-		Ar << Evaluator.ParentEnd;
-        
+		Ar << ParentStart;
+		Ar << ParentEnd;
+
 		// Serialize infinity modes
-		uint8 PreMode = static_cast<uint8>(Evaluator.PreInfinityMode);
-		uint8 PostMode = static_cast<uint8>(Evaluator.PostInfinityMode);
+		uint8 PreMode = static_cast<uint8>(PreInfinityMode);
+		uint8 PostMode = static_cast<uint8>(PostInfinityMode);
 		Ar << PreMode;
 		Ar << PostMode;
         
 		if (Ar.IsLoading())
 		{
-			Evaluator.PreInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PreMode);
-			Evaluator.PostInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PostMode);
+			PreInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PreMode);
+			PostInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PostMode);
 		}
 	}
-	void Serialize(FArchive& Ar)
+	friend FArchive& operator<<(FArchive& Ar, TBaseEvaluator& Evaluator)
 	{
-		Ar << *this;
+		Evaluator.Serialize(Ar);
+		return Ar;	
 	}
 	
 	/** Get the polynomial degree of the evaluator */
@@ -185,6 +191,9 @@ public:
 		return Result;
 	}
 
+	virtual void SetClosedLoop(bool bInClosedLoop){ bClosedLoop = bInClosedLoop; };
+	bool IsClosedLoop() const { return bClosedLoop; }
+
 	/** Set the mapping range in parent space */
 	void SetParentSpaceRange(float InStart, float InEnd)
 	{
@@ -241,6 +250,7 @@ public:
         
 		Ar << PreMode;
 		Ar << PostMode;
+		Ar << bClosedLoop;
         
 		if (Ar.IsLoading())
 		{

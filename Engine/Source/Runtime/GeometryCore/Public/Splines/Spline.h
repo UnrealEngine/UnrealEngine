@@ -151,6 +151,7 @@ public:
         
 		return Ar;
 	}
+
 	/**
 	  * Creates an attribute channel with a custom evaluator
 	  * @tparam AttrType - Custom attribute type
@@ -393,6 +394,16 @@ public:
 	EOutOfBoundsHandlingMode GetPostInfinityMode() const
 	{
 		return GetEvaluator().GetPostInfinityMode();
+	}
+
+	virtual void SetClosedLoop(bool bInClosedLoop)
+	{
+		GetEvaluator().SetClosedLoop(bInClosedLoop);
+	}
+	
+	bool IsClosedLoop() const
+	{
+		return GetEvaluator().IsClosedLoop();
 	}
 
 	/** Retrieves the main evaluator from the Values channel */

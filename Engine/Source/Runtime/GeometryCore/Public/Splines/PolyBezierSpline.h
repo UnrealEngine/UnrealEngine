@@ -20,7 +20,7 @@ class TPolyBezierEvaluator : public TBSplineEvaluator<T, D, 3>
 	using Base = TBSplineEvaluator<T, D, 3>;
 
 private:
-    float NumSegments = 0.0f;
+    int32 NumSegments = 0;
     
 public:
     TPolyBezierEvaluator():
@@ -30,15 +30,65 @@ public:
         this->SetClampedEnds(true);
     }
 
-    friend FArchive& operator<<(FArchive& Ar, TPolyBezierEvaluator& Evaluator)
+    bool UpdateSegmentStructure(int32 InNumSegments, int32 InNumValues)
+    {
+        NumSegments = InNumSegments;
+
+        // For Bezier curves:
+        // - Each segment has degree 3
+        // - For closed loop, we need n + 2*p + 1 knots where:
+        //   n = number of control points
+        //   p = degree (3 for cubic Bezier)
+        const int32 NumKnots = this->IsClosedLoop() ? 
+            (InNumValues + (2 * 3) + 1) :  // closed loop: n + 2p + 1
+            (InNumValues + 4);         // normal case: n + p + 1 where p = 3
+        
+        // Generate appropriate knot vector for PolyBezier
+        TArray<float> BezierKnots;
+        BezierKnots.SetNum(NumKnots);
+
+        // Set up knot vector with multiple knots at segment boundaries
+        int32 CurrentKnot = 0;
+
+        // Start knots with multiplicity 4
+        for (int32 i = 0; i < 4; ++i)
+        {
+            BezierKnots[CurrentKnot++] = 0.0f;
+        }
+
+        // For closed loop, add an extra segment to connect back to start
+        const int32 NumSegmentsToProcess = this->IsClosedLoop() ? (NumSegments + 1) : NumSegments;
+
+        // Interior knots at segment boundaries with multiplicity 3
+        for (int32 i = 1; i < NumSegmentsToProcess; ++i)
+        {
+            const float t = static_cast<float>(i);
+            for (int32 j = 0; j < 3; ++j)
+            {
+                BezierKnots[CurrentKnot++] = t;
+            }
+        }
+
+        // End knots with multiplicity 4
+        const float EndKnot = static_cast<float>(NumSegmentsToProcess);
+        while (CurrentKnot < NumKnots)
+        {
+            BezierKnots[CurrentKnot++] = EndKnot;
+        }
+
+        return Base::SetCustomKnots(BezierKnots, InNumValues);
+    }
+    /**
+     * Serializes evaluator data to/from an archive
+     * @param Ar - Archive to serialize to/from
+     */
+    virtual void Serialize(FArchive& Ar) override
     {
         // Serialize base evaluator first
-        Ar << static_cast<Base&>(Evaluator);
+        Base::Serialize(Ar);
         
         // Serialize PolyBezier-specific data
-        Ar << Evaluator.NumSegments;
-        
-        return Ar;
+        Ar << NumSegments;
     }
     
     virtual TUniquePtr<TBaseEvaluator<ValueType>> Clone() const override
@@ -61,20 +111,45 @@ public:
         
         // Find which segment we're in
         const float ClampedParam = FMath::Clamp(ParentParam, 0.0f, NumSegments);
-        const int32 SegmentIndex = FMath::Min(FMath::FloorToInt(ClampedParam), static_cast<int32>(NumSegments) - 1);
-        
-        // Get the four control points for this segment
-        const int32 BaseIndex = SegmentIndex * 4;
-        if (BaseIndex + 3 >= Entries.Num())
-        {
-            return Window;
-        }
+        int32 SegmentIndex = FMath::Min(FMath::FloorToInt(ClampedParam), static_cast<int32>(NumSegments) - 1);
 
-        // Add the four Bezier control points to the window
-        Window.Add(&Entries[BaseIndex].Value);     // P0 need 
-        Window.Add(&Entries[BaseIndex + 1].Value); // P1
-        Window.Add(&Entries[BaseIndex + 2].Value); // P2
-        Window.Add(&Entries[BaseIndex + 3].Value); // P3
+        if (this->IsClosedLoop())
+        {
+            // For closed loop, wrap the segment index
+            SegmentIndex = SegmentIndex % NumSegments;
+            if (SegmentIndex < 0) SegmentIndex += NumSegments;
+        }
+        
+        // Each Bezier segment has exactly 4 control points
+        const int32 BaseIndex = SegmentIndex * 4;
+        Window.Reserve(4);
+
+        if (this->IsClosedLoop())
+        {
+            // Handle wrapping for closed loop
+            const int32 NumPoints = Entries.Num();
+            auto WrapIndex = [NumPoints](int32 Index) -> int32
+            {
+                return ((Index % NumPoints) + NumPoints) % NumPoints;
+            };
+
+            Window.Add(&Entries[WrapIndex(BaseIndex)].Value);     // P0 
+            Window.Add(&Entries[WrapIndex(BaseIndex + 1)].Value); // P1
+            Window.Add(&Entries[WrapIndex(BaseIndex + 2)].Value); // P2
+            Window.Add(&Entries[WrapIndex(BaseIndex + 3)].Value); // P3
+        }
+        else
+        {
+            // Standard case - no wrapping
+            if (BaseIndex + 3 >= Entries.Num())
+            {
+                return Window;
+            }
+            Window.Add(&Entries[BaseIndex].Value);     // P0 
+            Window.Add(&Entries[BaseIndex + 1].Value); // P1
+            Window.Add(&Entries[BaseIndex + 2].Value); // P2
+            Window.Add(&Entries[BaseIndex + 3].Value); // P3
+        }
 
         return Window;
     }
@@ -104,56 +179,18 @@ public:
         const float t2 = t * t;
         const float OneMinusT2 = OneMinusT * OneMinusT;
 
-        TArray<float> Basis;
-        Basis.SetNum(4);
-        
         // Cubic Bernstein polynomials
-        Basis[0] = OneMinusT * OneMinusT2;     // (1-t)³
-        Basis[1] = 3.0f * t * OneMinusT2;      // 3t(1-t)²
-        Basis[2] = 3.0f * t2 * OneMinusT;      // 3t²(1-t)
-        Basis[3] = t * t2;                     // t³
+        const float Basis[4] =
+        {
+            OneMinusT * OneMinusT2,     // (1-t)³
+            3.0f * t * OneMinusT2,      // 3t(1-t)²
+            3.0f * t2 * OneMinusT,      // 3t²(1-t)
+            t * t2                       // t³
+        };
 
         return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, Basis);
     }
 
-    virtual bool SetCustomKnots(const TArray<float>& NewKnots, int32 InNumValues) override
-    {
-        // Update number of segments based on control points (4 points per segment)
-        NumSegments = InNumValues / 4;
-        
-        // Generate appropriate knot vector for PolyBezier
-        TArray<float> BezierKnots;
-        const int32 RequiredKnots = InNumValues + 4;  // n + p + 1 where p = 3
-        BezierKnots.SetNum(RequiredKnots);
-
-        // Set up knot vector with multiple knots at segment boundaries
-        int32 CurrentKnot = 0;
-
-        // Start knots with multiplicity 4
-        for (int32 i = 0; i < 4; ++i)
-        {
-            BezierKnots[CurrentKnot++] = 0.0f;
-        }
-
-        // Interior knots at segment boundaries with multiplicity 3
-        for (int32 i = 1; i < NumSegments; ++i)
-        {
-            const float t = static_cast<float>(i);
-            for (int32 j = 0; j < 3; ++j)
-            {
-                BezierKnots[CurrentKnot++] = t;
-            }
-        }
-
-        // End knots with multiplicity 4
-        const float EndKnot = static_cast<float>(NumSegments);
-        while (CurrentKnot < RequiredKnots)
-        {
-            BezierKnots[CurrentKnot++] = EndKnot;
-        }
-
-        return Base::SetCustomKnots(BezierKnots, InNumValues);
-    }
     /** 
      * Evaluate nth derivative at parameter
      * @param Order - The derivative order (0 = position, 1 = first derivative, etc.)
@@ -179,12 +216,12 @@ public:
    
     virtual float GetParentSpaceMapping(float NormalizedParam) const override
     {
-        return NormalizedParam * NumSegments;
+        return NormalizedParam * static_cast<float>(NumSegments);
     }
 
     virtual float GetNormalizedSpaceMapping(float ParentParam) const override
     {
-        return NumSegments > 0.0f ? ParentParam / NumSegments : 0.0f;
+        return NumSegments > 0 ? ParentParam / static_cast<float>(NumSegments) : 0.0f;
     }
 };
 
@@ -208,10 +245,15 @@ public:
     // Virtual destructor
     virtual ~TPolyBezierSpline() = default;
 
-    virtual TSharedPtr<Base> CreateNewInstance() const override
+    virtual void SetClosedLoop(bool bInClosedLoop) override
     {
-        return MakeShared<TPolyBezierSpline>();
+        if (this->IsClosedLoop() != bInClosedLoop)
+        {
+            this->GetEvaluator().SetClosedLoop(bInClosedLoop);
+            UpdateSegmentStructure();
+        }
     }
+    
     /**
      * Adds a new Bezier segment to the spline
      * @param P0 Start point
@@ -242,8 +284,8 @@ public:
         Base::AddValue(P2, SegmentT);
         Base::AddValue(P3, SegmentT);
 
-        // Let evaluator handle knot vector update
-        Base::GetEvaluator().SetCustomKnots(TArray<float>(), Base::GetNumKeys());
+        // Update segment structure
+        UpdateSegmentStructure();
         
         return NumPoints / 4;
     }
@@ -301,7 +343,8 @@ public:
     /** Returns the number of Bezier segments in the spline */
     int32 GetNumSegments() const
     {
-        return Base::GetNumKeys() / 4;
+        const int32 NumPoints = this->GetNumKeys();
+        return NumPoints/4;//this->IsClosedLoop() ? NumPoints/4 : (NumPoints/4 - 1);
     }
 
     /** Gets the endpoint of a segment */
@@ -316,6 +359,19 @@ public:
     bool IsValidSegmentIndex(int32 Index) const
     {
         return Index >= 0 && Index < GetNumSegments();
+    }
+    
+protected:
+    virtual TSharedPtr<Base> CreateNewInstance() const override
+    {
+        return MakeShared<TPolyBezierSpline>();
+    }
+private:
+    void UpdateSegmentStructure()
+    {
+        const int32 NumPoints = this->GetNumKeys();
+        
+        this->GetEvaluator().UpdateSegmentStructure(GetNumSegments(), NumPoints);
     }
 };
 

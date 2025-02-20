@@ -71,15 +71,31 @@ public:
 		}
 
 		const float MappedParam = Base::MapToParentSpace(Parameter);
-		const int32 Span = FindKnotSpan(MappedParam);
-
-		// Get control points based on knot vector
-		for (int32 i = 0; i <= Degree; ++i)
+		int32 Span = FindKnotSpan(MappedParam);
+		// For closed loop, we need to ensure the span wraps properly
+		if (this->IsClosedLoop())
 		{
-			const int32 Index = Span - Degree + i;
-			if (Index >= 0 && Index < Entries.Num())
+			// For closed loop:
+			// - Span needs to wrap around number of control points
+			// - Window indices wrap around array
+			const int32 NumPoints = Entries.Num();
+			for (int32 i = 0; i <= Degree; ++i)
 			{
+				int32 Index = (Span - Degree + i) % NumPoints;
+				if (Index < 0) Index += NumPoints;
 				Window.Add(&Entries[Index].Value);
+			}
+		}
+		else
+		{
+			// Get control points for the window
+			for (int32 i = 0; i <= Degree; ++i)
+			{
+				const int32 Index = Span - Degree + i;
+				if (Index >= 0 && Index < Entries.Num())
+				{
+					Window.Add(&Entries[Index].Value);
+				}
 			}
 		}
 
@@ -99,38 +115,45 @@ public:
 		return Degree;
 	}
 
-	friend FArchive& operator<<(FArchive& Ar, TBSplineEvaluator& Evaluator)
+	/**
+	 * Serializes evaluator data to/from an archive
+	 * @param Ar - Archive to serialize to/from
+	 */
+	virtual void Serialize(FArchive& Ar) override
 	{
 		// Serialize base evaluator first
-		Ar << static_cast<Base&>(Evaluator);
+		Base::Serialize(Ar);
         
 		// Serialize BSpline-specific data
-		Ar << Evaluator.KnotVector;
-		Ar << Evaluator.NumValues;
+		Ar << KnotVector;
+		Ar << NumValues;
         
-		uint8 KnotModeInt = static_cast<uint8>(Evaluator.KnotMode);
+		uint8 KnotModeInt = static_cast<uint8>(KnotMode);
 		Ar << KnotModeInt;
         
 		if (Ar.IsLoading())
 		{
-			Evaluator.KnotMode = static_cast<EBSplineKnotMode>(KnotModeInt);
+			KnotMode = static_cast<EBSplineKnotMode>(KnotModeInt);
 		}
         
-		Ar << Evaluator.bClampEnds;
+		Ar << bClampEnds;
         
-		return Ar;
 	}
-
 	/**
 	 * Sets a custom knot vector and switches to custom knot mode
 	 * @param NewKnots - Array of knot values. Must be non-decreasing and have correct length (n + p + 1)
 	 * @param InNumValues - Number of values (control points) in the spline
 	 * @return True if the knot vector was valid and set successfully
 	 */
-	virtual bool SetCustomKnots(const TArray<float>& NewKnots, int32 InNumValues)
+	bool SetCustomKnots(const TArray<float>& NewKnots, int32 InNumValues)
 	{
 		NumValues = InNumValues;
-		const int32 RequiredKnots = NumValues + Degree + 1;
+		
+		// For closed loops, we repeat the first Degree points at the end
+		const int32 RequiredKnots = this->IsClosedLoop() ? 
+			(NumValues + 2 * Degree + 1) : // Extra knots for closure
+			(NumValues + Degree + 1);      // Standard case
+		
 		if (NewKnots.Num() < RequiredKnots)
 		{
 			UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector size. Need %d knots, got %d."), 
@@ -510,30 +533,53 @@ private:
      */
 	void GenerateUniformKnots(int32 KnotCount)
 	{
-		for (int32 i = 0; i < KnotCount; ++i)
+		if (this->IsClosedLoop())
 		{
-			if (bClampEnds)
+			// For a closed B-spline of degree d with n points:
+			// - Need additional d points wrapping from start
+			// - Need n+2d+1 knots total
+			// - Knot spacing should be uniform to maintain periodicity
+			const int32 n = NumValues;
+			const int32 d = Degree; 
+			const int32 NumKnots = n + 2*d + 1;
+        
+			KnotVector.SetNum(NumKnots);
+
+			// For periodic B-splines, use uniform knot spacing
+			for (int32 i = 0; i < NumKnots; ++i)
 			{
-				if (i <= Degree)
+				// Map to [0,n] range for n segments
+				KnotVector[i] = static_cast<float>(i);
+			}
+		}
+		else
+		{
+			KnotVector.SetNum(KnotCount);
+			for (int32 i = 0; i < KnotCount; ++i)
+			{
+				if (bClampEnds)
 				{
-					// Multiple knots at start for endpoint interpolation
-					KnotVector[i] = 0.0f;
-				}
-				else if (i >= KnotCount - Degree - 1)
-				{
-					// Multiple knots at end for endpoint interpolation
-					KnotVector[i] = KnotCount - 2 * Degree;
+					if (i <= Degree)
+					{
+						// Multiple knots at start for endpoint interpolation
+						KnotVector[i] = 0.0f;
+					}
+					else if (i >= KnotCount - Degree - 1)
+					{
+						// Multiple knots at end for endpoint interpolation
+						KnotVector[i] = KnotCount - 2 * Degree;
+					}
+					else
+					{
+						// Uniform spacing for internal knots
+						KnotVector[i] = i - Degree;
+					}
 				}
 				else
 				{
-					// Uniform spacing for internal knots
-					KnotVector[i] = i - Degree;
+					// Simple uniform spacing when not clamped
+					KnotVector[i] = static_cast<float>(i);
 				}
-			}
-			else
-			{
-				// Simple uniform spacing when not clamped
-				KnotVector[i] = static_cast<float>(i);
 			}
 		}
 
@@ -556,6 +602,11 @@ private:
             GenerateUniformKnots(KnotCount);
             return;
         }
+		
+		const int32 n = NumValues;
+		const int32 d = Degree;
+		const int32 NumKnots = this->IsClosedLoop() ? (n + 2*d + 1) : KnotCount;
+		KnotVector.SetNum(NumKnots);
 
         // Calculate chord lengths between consecutive points
         TArray<float> Chords;
@@ -569,39 +620,58 @@ private:
             TotalLength += Length;
         }
 
-        // Generate knot vector based on accumulated chord lengths
-        for (int32 i = 0; i < KnotCount; ++i)
-        {
-            if (bClampEnds)
-            {
-                if (i <= Degree)
-                {
-                    KnotVector[i] = 0.0f;
-                }
-                else if (i >= KnotCount - Degree - 1)
-                {
-                    KnotVector[i] = 1.0f;
-                }
-                else
-                {
-                    // Accumulate normalized chord lengths
-                    const int32 Segment = (i - Degree);
-                    float Param = 0.0f;
-                    for (int32 j = 0; j < Segment; ++j)
-                    {
-                        Param += (TotalLength > UE_SMALL_NUMBER) ? 
-                            (Chords[j] / TotalLength) : 
-                            (1.0f / (float)(Points.Num() - 1));
-                    }
-                    KnotVector[i] = Param;
-                }
-            }
-            else
-            {
-                const float Param = static_cast<float>(i) / static_cast<float>(KnotCount - 1);
-                KnotVector[i] = Param * TotalLength;
-            }
-        }
+		// For closed loop, add the closing segment length
+		if (this->IsClosedLoop() && Points.Num() > 0)
+		{
+			const float ClosureLength = static_cast<float>((Points[0].Value - Points.Last().Value).Size());
+			Chords.Add(ClosureLength);
+			TotalLength += ClosureLength;
+		}
+
+		if (this->IsClosedLoop())
+		{
+			// For closed loop, generate periodic knot vector based on chord lengths
+			for (int32 i = 0; i < NumKnots; ++i)
+			{
+				KnotVector[i] = static_cast<float>(i) * TotalLength / (n + d);
+			}
+		}
+		else
+		{
+			// Generate knot vector based on accumulated chord lengths
+			for (int32 i = 0; i < KnotCount; ++i)
+			{
+				if (bClampEnds)
+				{
+					if (i <= Degree)
+					{
+						KnotVector[i] = 0.0f;
+					}
+					else if (i >= KnotCount - Degree - 1)
+					{
+						KnotVector[i] = 1.0f;
+					}
+					else
+					{
+						// Accumulate normalized chord lengths
+						const int32 Segment = (i - Degree);
+						float Param = 0.0f;
+						for (int32 j = 0; j < Segment; ++j)
+						{
+							Param += (TotalLength > UE_SMALL_NUMBER) ? 
+								(Chords[j] / TotalLength) : 
+								(1.0f / (float)(Points.Num() - 1));
+						}
+						KnotVector[i] = Param;
+					}
+				}
+				else
+				{
+					const float Param = static_cast<float>(i) / static_cast<float>(KnotCount - 1);
+					KnotVector[i] = Param * TotalLength;
+				}
+			}
+		}
     }
 
     /**
@@ -617,6 +687,11 @@ private:
 			return;
 		}
 
+		const int32 n = NumValues;
+		const int32 d = Degree;
+		const int32 NumKnots = this->IsClosedLoop() ? (n + 2*d + 1) : KnotCount;
+		KnotVector.SetNum(NumKnots);
+		
 		TArray<float> Lengths;
 		Lengths.Reserve(Points.Num() - 1);
 		float TotalLength = 0.0f;
@@ -627,36 +702,54 @@ private:
 			Lengths.Add(Length);
 			TotalLength += Length;
 		}
-
-		for (int32 i = 0; i < KnotCount; ++i)
+		// For closed loop, add the closing segment
+		if (this->IsClosedLoop() && Points.Num() > 0)
 		{
-			if (bClampEnds)
+			const float ClosureLength = FMath::Sqrt(static_cast<float>((Points[0].Value - Points.Last().Value).Size()));
+			Lengths.Add(ClosureLength);
+			TotalLength += ClosureLength;
+		}
+
+		if (this->IsClosedLoop())
+		{
+			// Generate periodic knot vector using centripetal parameterization
+			for (int32 i = 0; i < NumKnots; ++i)
 			{
-				if (i <= Degree)
+				KnotVector[i] = static_cast<float>(i) * TotalLength / (n + d);
+			}
+		}
+		else
+		{
+			for (int32 i = 0; i < KnotCount; ++i)
+			{
+				if (bClampEnds)
 				{
-					KnotVector[i] = 0.0f;
-				}
-				else if (i >= KnotCount - Degree - 1)
-				{
-					KnotVector[i] = 1.0f;
+					if (i <= Degree)
+					{
+						KnotVector[i] = 0.0f;
+					}
+					else if (i >= KnotCount - Degree - 1)
+					{
+						KnotVector[i] = 1.0f;
+					}
+					else
+					{
+						const int32 Segment = (i - Degree);
+						float Param = 0.0f;
+						for (int32 j = 0; j < Segment; ++j)
+						{
+							Param += (TotalLength > UE_SMALL_NUMBER) ? 
+								(Lengths[j] / TotalLength) : 
+								(1.0f / (float)(Points.Num() - 1));
+						}
+						KnotVector[i] = Param;
+					}
 				}
 				else
 				{
-					const int32 Segment = (i - Degree);
-					float Param = 0.0f;
-					for (int32 j = 0; j < Segment; ++j)
-					{
-						Param += (TotalLength > UE_SMALL_NUMBER) ? 
-							(Lengths[j] / TotalLength) : 
-							(1.0f / (float)(Points.Num() - 1));
-					}
-					KnotVector[i] = Param;
+					const float Param = static_cast<float>(i) / static_cast<float>(KnotCount - 1);
+					KnotVector[i] = Param * TotalLength;
 				}
-			}
-			else
-			{
-				const float Param = static_cast<float>(i) / static_cast<float>(KnotCount - 1);
-				KnotVector[i] = Param * TotalLength;
 			}
 		}
 	}
@@ -760,6 +853,15 @@ public:
 	{
 		Base::GetEvaluator().SetClampedEnds(bInClampEnds);
 		Base::GetEvaluator().UpdateKnotVector(Base::Values.GetStorage().GetEntries());
+	}
+
+	virtual void SetClosedLoop(bool bInClosedLoop) override
+	{
+		if (this->IsClosedLoop() != bInClosedLoop)
+		{
+			this->GetEvaluator().SetClosedLoop(bInClosedLoop);
+			this->GetEvaluator().UpdateKnotVector(Base::Values.GetStorage().GetEntries());
+		}
 	}
 };
 
