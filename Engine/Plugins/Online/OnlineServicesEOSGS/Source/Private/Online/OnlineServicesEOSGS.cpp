@@ -65,13 +65,6 @@ void FOnlineServicesEOSGS::Destroy()
 #endif
 }
 
-void FOnlineServicesEOSGS::FlushTick(float DeltaSeconds)
-{
-	Super::FlushTick(DeltaSeconds);
-
-	GetEOSPlatformHandle()->Tick();
-}
-
 void FOnlineServicesEOSGS::WarnIfEncryptionKeyMissing(const FString& InterfaceName) const
 {
 	if (IEOSSDKManager* Manager = IEOSSDKManager::Get())

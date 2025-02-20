@@ -69,4 +69,11 @@ void FOnlineServicesEpicCommon::RemoveEOSSDKFastTick(FOnlineAsyncOp& InAsyncOp)
 	}
 }
 
+void FOnlineServicesEpicCommon::FlushTick(float DeltaSeconds)
+{
+	Super::FlushTick(DeltaSeconds);
+
+	GetEOSPlatformHandle()->Tick();
+}
+
 /* UE::Online */ }

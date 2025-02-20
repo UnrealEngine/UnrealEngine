@@ -27,6 +27,8 @@ public:
 	void RemoveEOSSDKFastTick(FOnlineAsyncOp& InAsyncOp);
 
 protected:
+	virtual void FlushTick(float DeltaSeconds) override;
+
 	IEOSPlatformHandlePtr EOSPlatformHandle;
 
 	bool bEnableAsyncOpFastTick = true;
