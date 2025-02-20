@@ -1507,16 +1507,14 @@ void FVulkanDevice::Destroy()
 	delete RenderPassManager;
 	RenderPassManager = nullptr;
 
-	for (FVulkanOcclusionQueryPool* Pool : UsedOcclusionQueryPools)
+	for (TArray<FVulkanQueryPool*>& PoolArray : FreeQueryPools)
 	{
-		delete Pool;
+		for (FVulkanQueryPool* Pool : PoolArray)
+		{
+			delete Pool;
+		}
+		PoolArray.Empty();
 	}
-	UsedOcclusionQueryPools.SetNum(0, EAllowShrinking::No);
-	for (FVulkanOcclusionQueryPool* Pool : FreeOcclusionQueryPools)
-	{
-		delete Pool;
-	}
-	FreeOcclusionQueryPools.SetNum(0, EAllowShrinking::No);
 
 	delete PipelineStateCache;
 	PipelineStateCache = nullptr;
@@ -1668,7 +1666,39 @@ FVulkanTransientHeapCache& FVulkanDevice::GetOrCreateTransientHeapCache()
 	return *TransientHeapCache;
 }
 
-#if (RHI_NEW_GPU_PROFILER == 0)
+#if RHI_NEW_GPU_PROFILER
+void FVulkanDevice::GetCalibrationTimestamp(FVulkanTiming& InOutTiming)
+{
+	// TimestampPeriod is the number of nanoseconds required for a timestamp query to be incremented by 1
+	InOutTiming.GPUFrequency = (uint64)((1000.0 * 1000.0 * 1000.0) / (double)GetDeviceProperties().limits.timestampPeriod);
+	InOutTiming.CPUFrequency = uint64(1.0 / FPlatformTime::GetSecondsPerCycle64());
+
+	if (GetOptionalExtensions().HasEXTCalibratedTimestamps)
+	{
+		uint64_t Timestamps[2] = { 0, 0 };
+		uint64_t MaxDeviations[2] = { 0, 0 };
+		VkCalibratedTimestampInfoKHR CalibratedTimestampInfo[2];
+		ZeroVulkanStruct(CalibratedTimestampInfo[0], VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR);
+		ZeroVulkanStruct(CalibratedTimestampInfo[1], VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR);
+		CalibratedTimestampInfo[0].timeDomain = VK_TIME_DOMAIN_DEVICE_KHR;
+		CalibratedTimestampInfo[1].timeDomain = FVulkanPlatform::GetTimeDomain();
+
+		const bool bHasHostTimeDomain = (CalibratedTimestampInfo[1].timeDomain != VK_TIME_DOMAIN_DEVICE_KHR);
+		const uint32 TimestampCount = bHasHostTimeDomain ? 2 : 1;
+
+		VERIFYVULKANRESULT(VulkanDynamicAPI::vkGetCalibratedTimestampsEXT(GetInstanceHandle(), TimestampCount, CalibratedTimestampInfo, Timestamps, MaxDeviations));
+
+		InOutTiming.GPUTimestamp = Timestamps[0];
+		InOutTiming.CPUTimestamp = bHasHostTimeDomain ? Timestamps[1] : FPlatformTime::Cycles64();
+		check(InOutTiming.CPUTimestamp <= FPlatformTime::Cycles64());
+	}
+	else
+	{
+		InOutTiming.GPUTimestamp = 0;
+		InOutTiming.CPUTimestamp = 0;
+	}
+}
+#else
 FGPUTimingCalibrationTimestamp FVulkanDevice::GetCalibrationTimestamp()
 {
 	auto ToMicroseconds = [](uint64_t Timestamp)

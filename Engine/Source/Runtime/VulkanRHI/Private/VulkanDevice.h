@@ -9,6 +9,7 @@
 #include "VulkanMemory.h"
 #include "VulkanResources.h"
 #include "VulkanQueue.h"
+#include "VulkanQuery.h"
 #include "GPUProfiler.h"
 
 class FVulkanSamplerState;
@@ -20,7 +21,6 @@ class FVulkanBindlessDescriptorManager;
 class FVulkanCommandListContextImmediate;
 class FVulkanTransientHeapCache;
 class FVulkanDeviceExtension;
-class FVulkanOcclusionQueryPool;
 class FVulkanRenderPassManager;
 class FVulkanRayTracingCompactionRequestHandler;
 
@@ -267,22 +267,22 @@ public:
 
 	void WaitUntilIdle();
 
-	inline EGpuVendorId GetVendorId() const
+	EGpuVendorId GetVendorId() const
 	{
 		return VendorId;
 	}
 
-	inline bool HasAsyncComputeQueue() const
+	bool HasAsyncComputeQueue() const
 	{
 		return bAsyncComputeQueue;
 	}
 
-	inline bool CanPresentOnComputeQueue() const
+	bool CanPresentOnComputeQueue() const
 	{
 		return bPresentOnComputeQueue;
 	}
 
-	inline bool IsRealAsyncComputeContext(const FVulkanCommandListContext* InContext) const
+	bool IsRealAsyncComputeContext(const FVulkanCommandListContext* InContext) const
 	{
 		if (bAsyncComputeQueue)
 		{
@@ -293,54 +293,54 @@ public:
 		return false;
 	}
 
-	inline FVulkanQueue* GetGraphicsQueue()
+	FVulkanQueue* GetGraphicsQueue()
 	{
 		return Queues[(int32)EVulkanQueueType::Graphics];
 	}
 
-	inline FVulkanQueue* GetComputeQueue()
+	FVulkanQueue* GetComputeQueue()
 	{
 		return Queues[(int32)EVulkanQueueType::AsyncCompute];
 	}
 
-	inline FVulkanQueue* GetTransferQueue()
+	FVulkanQueue* GetTransferQueue()
 	{
 		return Queues[(int32)EVulkanQueueType::Transfer];
 	}
 
-	inline FVulkanQueue* GetPresentQueue()
+	FVulkanQueue* GetPresentQueue()
 	{
 		return PresentQueue;
 	}
 
 	void ForEachQueue(TFunctionRef<void(FVulkanQueue&)> Callback);
 
-	inline VkPhysicalDevice GetPhysicalHandle() const
+	VkPhysicalDevice GetPhysicalHandle() const
 	{
 		return Gpu;
 	}
 
-	inline const VkPhysicalDeviceProperties& GetDeviceProperties() const
+	const VkPhysicalDeviceProperties& GetDeviceProperties() const
 	{
 		return GpuProps;
 	}
 
-	inline VkExtent2D GetBestMatchedFragmentSize(EVRSShadingRate Rate) const
+	VkExtent2D GetBestMatchedFragmentSize(EVRSShadingRate Rate) const
 	{
 		return FragmentSizeMap[Rate];
 	}
 
-	inline const VkPhysicalDeviceLimits& GetLimits() const
+	const VkPhysicalDeviceLimits& GetLimits() const
 	{
 		return GpuProps.limits;
 	}
 
-	inline const VkPhysicalDeviceIDPropertiesKHR& GetDeviceIdProperties() const
+	const VkPhysicalDeviceIDPropertiesKHR& GetDeviceIdProperties() const
 	{
 		return GpuIdProps;
 	}
 
-	inline const VkPhysicalDeviceSubgroupProperties& GetDeviceSubgroupProperties() const
+	const VkPhysicalDeviceSubgroupProperties& GetDeviceSubgroupProperties() const
 	{
 		return GpuSubgroupProps;
 	}
@@ -351,104 +351,104 @@ public:
 	void CleanUpRayTracing();
 
 #if VULKAN_SUPPORTS_VALIDATION_CACHE
-	inline VkValidationCacheEXT GetValidationCache() const
+	VkValidationCacheEXT GetValidationCache() const
 	{
 		return ValidationCache;
 	}
 #endif
 
-	inline const FVulkanPhysicalDeviceFeatures& GetPhysicalDeviceFeatures() const
+	const FVulkanPhysicalDeviceFeatures& GetPhysicalDeviceFeatures() const
 	{
 		return PhysicalDeviceFeatures;
 	}
 
-	inline bool HasUnifiedMemory() const
+	bool HasUnifiedMemory() const
 	{
 		return DeviceMemoryManager.HasUnifiedMemory();
 	}
 
 	bool SupportsBindless() const;
 
-	inline uint64 GetTimestampValidBitsMask() const
+	uint64 GetTimestampValidBitsMask() const
 	{
 		return TimestampValidBitsMask;
 	}
 
 	const VkComponentMapping& GetFormatComponentMapping(EPixelFormat UEFormat) const;
 
-	inline VkDevice GetInstanceHandle() const
+	VkDevice GetInstanceHandle() const
 	{
 		return Device;
 	}
 
-	inline const FVulkanSamplerState& GetDefaultSampler() const
+	const FVulkanSamplerState& GetDefaultSampler() const
 	{
 		return *DefaultSampler;
 	}
 
 	const VkFormatProperties& GetFormatProperties(VkFormat InFormat) const;
 
-	inline VulkanRHI::FDeviceMemoryManager& GetDeviceMemoryManager()
+	VulkanRHI::FDeviceMemoryManager& GetDeviceMemoryManager()
 	{
 		return DeviceMemoryManager;
 	}
 
-	inline const VkPhysicalDeviceMemoryProperties& GetDeviceMemoryProperties() const
+	const VkPhysicalDeviceMemoryProperties& GetDeviceMemoryProperties() const
 	{
 		return DeviceMemoryManager.GetMemoryProperties();
 	}
 
-	inline VulkanRHI::FMemoryManager& GetMemoryManager()
+	VulkanRHI::FMemoryManager& GetMemoryManager()
 	{
 		return MemoryManager;
 	}
 
-	inline VulkanRHI::FDeferredDeletionQueue2& GetDeferredDeletionQueue()
+	VulkanRHI::FDeferredDeletionQueue2& GetDeferredDeletionQueue()
 	{
 		return DeferredDeletionQueue;
 	}
 
-	inline VulkanRHI::FStagingManager& GetStagingManager()
+	VulkanRHI::FStagingManager& GetStagingManager()
 	{
 		return StagingManager;
 	}
 
-	inline VulkanRHI::FFenceManager& GetFenceManager()
+	VulkanRHI::FFenceManager& GetFenceManager()
 	{
 		return FenceManager;
 	}
 
-	inline VulkanRHI::FTempBlockAllocator& GetTempBlockAllocator()
+	VulkanRHI::FTempBlockAllocator& GetTempBlockAllocator()
 	{
 		return *TempBlockAllocator;
 	}
 
-	inline FVulkanRenderPassManager& GetRenderPassManager()
+	FVulkanRenderPassManager& GetRenderPassManager()
 	{
 		return *RenderPassManager;
 	}
 
-	inline FVulkanDescriptorSetCache& GetDescriptorSetCache()
+	FVulkanDescriptorSetCache& GetDescriptorSetCache()
 	{
 		return *DescriptorSetCache;
 	}
 
-	inline FVulkanDescriptorPoolsManager& GetDescriptorPoolsManager()
+	FVulkanDescriptorPoolsManager& GetDescriptorPoolsManager()
 	{
 		return *DescriptorPoolsManager;
 	}
 
-	inline FVulkanBindlessDescriptorManager* GetBindlessDescriptorManager()
+	FVulkanBindlessDescriptorManager* GetBindlessDescriptorManager()
 	{
 		return BindlessDescriptorManager;
 	}
 
-	inline TMap<uint32, FSamplerStateRHIRef>& GetSamplerMap()
+	TMap<uint32, FSamplerStateRHIRef>& GetSamplerMap()
 	{
 		return SamplerMap;
 	}
 
-	inline FVulkanShaderFactory& GetShaderFactory()
+	FVulkanShaderFactory& GetShaderFactory()
 	{
 		return ShaderFactory;
 	}
@@ -461,24 +461,26 @@ public:
 	void NotifyDeletedImage(VkImage Image, bool bRenderTarget);
 
 #if VULKAN_ENABLE_DRAW_MARKERS
-	inline PFN_vkCmdBeginDebugUtilsLabelEXT GetCmdBeginDebugLabel() const
+	PFN_vkCmdBeginDebugUtilsLabelEXT GetCmdBeginDebugLabel() const
 	{
 		return DebugMarkers.CmdBeginDebugLabel;
 	}
 
-	inline PFN_vkCmdEndDebugUtilsLabelEXT GetCmdEndDebugLabel() const
+	PFN_vkCmdEndDebugUtilsLabelEXT GetCmdEndDebugLabel() const
 	{
 		return DebugMarkers.CmdEndDebugLabel;
 	}
 
-	inline PFN_vkSetDebugUtilsObjectNameEXT GetSetDebugName() const
+	PFN_vkSetDebugUtilsObjectNameEXT GetSetDebugName() const
 	{
 		return DebugMarkers.SetDebugName;
 	}
 #endif
 
-	FVulkanOcclusionQueryPool* AcquireOcclusionQueryPool(FVulkanContextCommon* InCommonContext, uint32 NumQueries);
-	void ReleaseUnusedOcclusionQueryPools();
+	FVulkanOcclusionQueryPool* AcquireOcclusionQueryPool(uint32 NumQueries);
+	FVulkanTimingQueryPool* AcquireTimingQueryPool();
+	void ReleaseQueryPool(FVulkanQueryPool* Pool);
+	void RemoveStaleQueryPools();
 
 	inline class FVulkanPipelineStateCacheManager* GetPipelineStateCache()
 	{
@@ -529,7 +531,9 @@ public:
 
 	const TArray<const ANSICHAR*>& GetDeviceExtensions() { return DeviceExtensions; }
 
-#if (RHI_NEW_GPU_PROFILER == 0)
+#if RHI_NEW_GPU_PROFILER
+	void GetCalibrationTimestamp(FVulkanTiming& InOutTiming);
+#else
 	// Performs a GPU and CPU timestamp at nearly the same time.
 	// This allows aligning GPU and CPU events on the same timeline in profile visualization.
 	FGPUTimingCalibrationTimestamp GetCalibrationTimestamp();
@@ -591,9 +595,10 @@ private:
 	// Info for formats that are not in the core Vulkan spec (i.e. extensions)
 	mutable TMap<VkFormat, VkFormatProperties> ExtensionFormatProperties;
 
-	FCriticalSection OcclusionQueryPoolLock;
-	TArray<FVulkanOcclusionQueryPool*> UsedOcclusionQueryPools;
-	TArray<FVulkanOcclusionQueryPool*> FreeOcclusionQueryPools;
+	// Reusable query pools
+	FCriticalSection QueryPoolLock;
+	uint32 OcclusionQueryPoolSize = 256;
+	TStaticArray<TArray<FVulkanQueryPool*>, (int32)EVulkanQueryPoolType::Count> FreeQueryPools;
 
 	uint64 TimestampValidBitsMask = 0;
 

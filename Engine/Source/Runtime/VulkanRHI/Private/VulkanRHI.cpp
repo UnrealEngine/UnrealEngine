@@ -815,6 +815,8 @@ void FVulkanDynamicRHI::SelectDevice()
 	}
 
 	GRHIPersistentThreadGroupCount = 1440; // TODO: Revisit based on vendor/adapter/perf query
+
+	GRHIGlobals.SupportsTimestampRenderQueries = FVulkanPlatform::SupportsTimestampRenderQueries() && (Device->GetLimits().timestampPeriod > 0.0f);
 }
 
 void FVulkanDynamicRHI::InitInstance()
@@ -849,7 +851,6 @@ void FVulkanDynamicRHI::InitInstance()
 		GSupportsDepthBoundsTest = Device->GetPhysicalDeviceFeatures().Core_1_0.depthBounds != 0;
 		GSupportsRenderTargetFormat_PF_G8 = false;	// #todo-rco
 		GRHISupportsTextureStreaming = true;
-		GSupportsTimestampRenderQueries = FVulkanPlatform::SupportsTimestampRenderQueries();
 		GRHISupportsGPUTimestampBubblesRemoval = true;
 		GSupportsMobileMultiView = Device->GetOptionalExtensions().HasKHRMultiview ? true : false;
 		GRHISupportsMSAAShaderResolve = Device->GetOptionalExtensions().HasQcomRenderPassShaderResolve ? true : false;
@@ -1082,6 +1083,8 @@ void FVulkanDynamicRHI::InitInstance()
 
 void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
+	// @todo dev-pr - refactor RHIEndFrame_RenderThread to reduce use of the immediate command list, and move cleanup work to RHIEndFrame() below.
+
 	RHICmdList.EnqueueLambdaMultiPipe(ERHIPipeline::Graphics, FRHICommandListBase::EThreadFence::Enabled, TEXT("Vulkan EndFrame"),
 		[this](FVulkanContextArray const& Contexts)
 	{
@@ -1090,7 +1093,6 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 		check(Context.IsImmediate());
 
 #if (RHI_NEW_GPU_PROFILER == 0)
-		Context.ReadAndCalculateGPUFrameTime();
 		Context.GpuProfiler.EndFrame();
 #endif
 
@@ -1107,7 +1109,7 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 		}
 		Context.Device.GetDescriptorPoolsManager().GC();
 
-		Context.Device.ReleaseUnusedOcclusionQueryPools();
+		Context.Device.RemoveStaleQueryPools();
 
 		Context.Device.GetPipelineStateCache()->TickLRU();
 
@@ -1142,8 +1144,70 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 
 void FVulkanDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
-	// @todo dev-pr - refactor RHIEndFrame_RenderThread to reduce use of the immediate command list, and move cleanup work to here.
+#if RHI_NEW_GPU_PROFILER
+	// Close the previous frame's timing and start a new one
+	auto Lambda = [this, OldTiming = MoveTemp(CurrentTimingPerQueue)]()
+	{
+		TArray<UE::RHI::GPUProfiler::FEventStream, TInlineAllocator<(int32)EVulkanQueueType::Count>> Streams;
+		for (auto const& Timing : OldTiming)
+		{
+			Streams.Add(MoveTemp(Timing->EventStream));
+		}
+		UE::RHI::GPUProfiler::ProcessEvents(Streams);
+	};
+
+	EnqueueEndOfPipeTask(MoveTemp(Lambda), [&](FVulkanPayload& Payload)
+		{
+			// Modify the payloads the EOP task will submit to include
+			// a new timing struct and a frame boundary event.
+
+			Payload.Timing = CurrentTimingPerQueue.CreateNew(Payload.Queue);
+
+			ERHIPipeline Pipeline;
+			switch (Payload.Queue.QueueType)
+			{
+			default: checkNoEntry(); [[fallthrough]];
+			case EVulkanQueueType::Graphics:     Pipeline = ERHIPipeline::Graphics; break;
+			case EVulkanQueueType::AsyncCompute: Pipeline = ERHIPipeline::AsyncCompute; break;
+
+			case EVulkanQueueType::Transfer:
+				// There is currently no high level RHI copy queue support
+				Pipeline = ERHIPipeline::None;
+				break;
+			}
+
+			// CPU timestamp for the frame boundary event is filled in by the submission thread
+			Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(0, Args.FrameNumber
+#if WITH_RHI_BREADCRUMBS
+				, (Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr
+#endif
+#if STATS
+				, Args.StatsFrame
+#endif
+			);
+		});
+#else
+	{
+		FVulkanPlatformCommandList* Payloads = new FVulkanPlatformCommandList;
+		FVulkanPayload* Payload = new FVulkanPayload(*Device->GetGraphicsQueue());
+		Payload->bEndFrame = true;
+		Payloads->Add(Payload);
+		PendingPayloadsForSubmission.Enqueue(Payloads);
+	}
+#endif
+
+	// Pump the interrupt queue to gather completed events
+	// (required if we're not using an interrupt thread).
+	ProcessInterruptQueueUntil(nullptr);
 }
+
+#if RHI_NEW_GPU_PROFILER
+FVulkanTiming::FVulkanTiming(FVulkanQueue& InQueue)
+	: Queue(InQueue)
+	, EventStream(InQueue.GetProfilerQueue())
+{
+}
+#endif
 
 void FVulkanCommandListContext::RHIBeginDrawingViewport(FRHIViewport* ViewportRHI, FRHITexture* RenderTargetRHI)
 {
@@ -1175,8 +1239,6 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
 	check(!CommandBuffer.HasEnded() && !CommandBuffer.IsInsideRenderPass());
 
-	WriteEndTimestamp(&CommandBuffer);
-
 	bool bNativePresent = Viewport->Present(*this, Device.GetPresentQueue(), bLockToVsync);
 	if (bNativePresent)
 	{
@@ -1184,8 +1246,6 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 	}
 
 	RHI->DrawingViewport = nullptr;
-
-	WriteBeginTimestamp(GetActiveCmdBuffer());
 }
 
 #if WITH_RHI_BREADCRUMBS
@@ -1218,7 +1278,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 				Label.color[1] = LColor.G;
 				Label.color[2] = LColor.B;
 				Label.color[3] = LColor.A;
-				CmdBeginLabel(GetActiveCmdBuffer()->GetHandle(), &Label);
+				CmdBeginLabel(GetCommandBuffer().GetHandle(), &Label);
 			}
 		#endif
 
@@ -1231,7 +1291,19 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 		#endif
 		}
 		
-	#if (RHI_NEW_GPU_PROFILER == 0)
+#if RHI_NEW_GPU_PROFILER
+		{
+			FlushProfilerStats();
+
+			if (GRHIGlobals.SupportsTimestampRenderQueries)
+			{
+				auto& Event = GetCommandBuffer().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
+				FVulkanTimingQueryPool* CurrentPool = GetCurrentTimestampQueryPool();
+				const uint32 IndexInPool = CurrentPool->ReserveQuery(&Event.GPUTimestampTOP);
+				VulkanRHI::vkCmdWriteTimestamp(GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, CurrentPool->GetHandle(), IndexInPool);
+			}
+		}
+#else
 		if (IsImmediate())
 		{
 		#if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
@@ -1245,12 +1317,24 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 				GpuProfiler.PushEvent(GetNameStr(), Color);
 			}
 		}
-	#endif // (RHI_NEW_GPU_PROFILER == 0)
+#endif // RHI_NEW_GPU_PROFILER
 	}
 
 	void FVulkanCommandListContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 	{
-	#if (RHI_NEW_GPU_PROFILER == 0)
+#if RHI_NEW_GPU_PROFILER
+		{
+			FlushProfilerStats();
+
+			if (GRHIGlobals.SupportsTimestampRenderQueries)
+			{
+				auto& Event = GetCommandBuffer().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
+				FVulkanTimingQueryPool* CurrentPool = GetCurrentTimestampQueryPool();
+				const uint32 IndexInPool = CurrentPool->ReserveQuery(&Event.GPUTimestampBOP);
+				VulkanRHI::vkCmdWriteTimestamp(GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, CurrentPool->GetHandle(), IndexInPool);
+			}
+		}
+#else
 		//only valid on immediate context currently.  needs to be fixed for parallel rhi execute
 		if (IsImmediate())
 		{
@@ -1266,7 +1350,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 			}
 		#endif
 		}
-	#endif // (RHI_NEW_GPU_PROFILER == 0)
+#endif // RHI_NEW_GPU_PROFILER
 
 		if (ShouldEmitBreadcrumbs())
 		{
@@ -1280,7 +1364,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 		#if VULKAN_ENABLE_DRAW_MARKERS
 			if (auto CmdEndLabel = Device.GetCmdEndDebugLabel())
 			{
-				CmdEndLabel(GetActiveCmdBuffer()->GetHandle());
+				CmdEndLabel(GetCommandBuffer().GetHandle());
 			}
 		#endif
 		}
@@ -1547,11 +1631,13 @@ void FVulkanDynamicRHI::RHIFinishExternalComputeWork(VkCommandBuffer InCommandBu
 
 void FVulkanDynamicRHI::RHIRegisterWork(uint32 NumPrimitives)
 {
+#if (RHI_NEW_GPU_PROFILER == 0)
 	FVulkanCommandListContextImmediate& ImmediateContext = GetDevice()->GetImmediateContext();
 	if (FVulkanPlatform::RegisterGPUWork() && ImmediateContext.IsImmediate())
 	{
 		ImmediateContext.RegisterGPUWork(NumPrimitives);
 	}
+#endif
 }
 
 void FVulkanDynamicRHI::RHISubmitUploadCommandBuffer()

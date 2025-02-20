@@ -8,10 +8,10 @@
 
 #include "IVulkanDynamicRHI.h"
 #include "VulkanConfiguration.h"
+#include "VulkanQueue.h"
 
 class FVulkanFramebuffer;
 class FVulkanDevice;
-class FVulkanQueue;
 class FVulkanUniformBuffer;
 class FVulkanViewport;
 class FVulkanPayload;
@@ -47,6 +47,23 @@ struct FOptionalVulkanInstanceExtensions
 		Packed = 0;
 	}
 };
+
+#if RHI_NEW_GPU_PROFILER
+// Encapsulates the state required for tracking GPU queue performance across a frame.
+class FVulkanTiming
+{
+public:
+	FVulkanTiming(FVulkanQueue& InQueue);
+
+	FVulkanQueue& Queue;
+
+	// Timer calibration data
+	uint64 GPUFrequency = 0, GPUTimestamp = 0;
+	uint64 CPUFrequency = 0, CPUTimestamp = 0;
+
+	UE::RHI::GPUProfiler::FEventStream EventStream;
+};
+#endif
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -306,6 +323,7 @@ public:
 
 	void ProcessInterruptQueueUntil(FGraphEvent* GraphEvent);
 	void EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TUniqueFunction<void(FVulkanPayload&)> ModifyPayloadCallback = {});
+	void CompletePayload(FVulkanPayload* Payload);
 
 protected:
 	void InitializeSubmissionPipe();
@@ -315,6 +333,17 @@ protected:
 	bool WaitAndProcessInterruptQueue();
 	void KickSubmissionThread();
 	void KickInterruptThread();
+
+#if RHI_NEW_GPU_PROFILER
+	struct FVulkanTimingArray : public TArray<TUniquePtr<FVulkanTiming>, TInlineAllocator<EVulkanQueueType::Count>>
+	{
+		FVulkanTiming* CreateNew(FVulkanQueue& Queue)
+		{
+			return Emplace_GetRef(MakeUnique<FVulkanTiming>(Queue)).Get();
+		}
+	};
+	FVulkanTimingArray CurrentTimingPerQueue;
+#endif
 
 	FCriticalSection SubmissionCS;
 	FVulkanThread* SubmissionThread = nullptr;

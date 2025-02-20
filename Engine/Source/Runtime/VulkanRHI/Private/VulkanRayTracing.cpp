@@ -1768,9 +1768,9 @@ void FVulkanRayTracingCompactedSizeQueryPool::EndBatch(FVulkanCommandListContext
 	SyncPoint = CommandContext.GetContextSyncPoint();
 }
 
-void FVulkanRayTracingCompactedSizeQueryPool::Reset(FVulkanCommandBuffer* InCmdBuffer)
+void FVulkanRayTracingCompactedSizeQueryPool::Reset(FVulkanCommandBuffer& InCmdBuffer)
 {
-	VulkanRHI::vkCmdResetQueryPool(InCmdBuffer->GetHandle(), QueryPool, 0, MaxQueries);
+	VulkanRHI::vkCmdResetQueryPool(InCmdBuffer.GetHandle(), QueryPool, 0, MaxQueries);
 	SyncPoint = nullptr;
 	check(QueryOutput.Num() == MaxQueries);
 	FMemory::Memzero(QueryOutput.GetData(), MaxQueries * sizeof(uint64));
@@ -1854,11 +1854,11 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 			{
 				if (ActiveRequests[BLASIndex] != nullptr)
 				{
-					ActiveRequests[BLASIndex]->CompactAccelerationStructure(CmdBuffer, QueryPool->GetResultValue(BLASIndex));
+					ActiveRequests[BLASIndex]->CompactAccelerationStructure(CmdBuffer, QueryPool->QueryOutput[BLASIndex]);
 				}
 			}
 
-			QueryPool->Reset(&CmdBuffer);
+			QueryPool->Reset(CmdBuffer);
 
 			ActiveBLASes.Empty(GVulkanRayTracingMaxBatchedCompaction);
 

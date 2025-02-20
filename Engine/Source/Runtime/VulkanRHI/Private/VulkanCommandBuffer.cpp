@@ -25,22 +25,14 @@ static FAutoConsoleVariableRef CVarVulkanUseSingleQueue(
 const uint32 GNumberOfFramesBeforeDeletingDescriptorPool = 300;
 
 FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanCommandBufferPool* InCommandBufferPool)
-	: CurrentStencilRef(0)
-	, State(EState::NotAllocated)
-	, bNeedsDynamicStateSet(1)
-	, bHasPipeline(0)
-	, bHasViewport(0)
-	, bHasScissor(0)
-	, bHasStencilRef(0)
-	, Device(InDevice)
-	, CommandBufferHandle(VK_NULL_HANDLE)
+	: Device(InDevice)
 	, CommandBufferPool(InCommandBufferPool)
-	, LastValidTiming(0)
+#if RHI_NEW_GPU_PROFILER
+	, EventStream(InCommandBufferPool->GetContext().Queue.GetProfilerQueue())
+#endif
 {
-	{
-		FScopeLock ScopeLock(CommandBufferPool->GetCS());
-		AllocMemory();
-	}
+	FScopeLock ScopeLock(CommandBufferPool->GetCS());
+	AllocMemory();
 }
 
 void FVulkanCommandBuffer::AllocMemory()
@@ -128,52 +120,34 @@ void FVulkanCommandBuffer::BeginRenderPass(const FVulkanRenderTargetLayout& Layo
 	}
 }
 
-
-void FVulkanCommandBuffer::AddPendingTimestampQuery(uint64 Index, uint64 Count, VkQueryPool PoolHandle, FVulkanTimingQueryResult* Results, bool bBlocking)
-{
-	FPendingTimestampQuery PendingQuery;
-	PendingQuery.Index = Index;
-	PendingQuery.Count = Count;
-	PendingQuery.PoolHandle = PoolHandle;
-	PendingQuery.Results = Results;
-	PendingQuery.bBlocking = bBlocking;
-	PendingTimestampQueries.Add(PendingQuery);
-}
-
-
-void FVulkanCommandBuffer::ResolvePendingTimestampQueries()
-{
-	for (const FPendingTimestampQuery& PendingQuery : PendingTimestampQueries)
-	{
-		const VkQueryResultFlags BlockingQueryResultFlags = PendingQuery.bBlocking ? VK_QUERY_RESULT_WAIT_BIT : 0;
-		const VkResult Result = VulkanRHI::vkGetQueryPoolResults(
-			Device.GetInstanceHandle(),
-			PendingQuery.PoolHandle,
-			PendingQuery.Index, 
-			PendingQuery.Count, 
-			PendingQuery.Count * sizeof(FVulkanTimingQueryResult),
-			(uint64_t*)PendingQuery.Results,
-			sizeof(FVulkanTimingQueryResult),
-			VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT | BlockingQueryResultFlags);
-		VERIFYVULKANRESULT_EXPANDED(Result);
-	}
-
-	PendingTimestampQueries.Reset();
-}
-
-
-void FVulkanCommandBuffer::End()
+void FVulkanCommandBuffer::End(FVulkanTimingQueryPool* QueryPool)
 {
 	checkf(IsOutsideRenderPass(), TEXT("Can't End as we're inside a render pass! CmdBuffer 0x%p State=%d"), CommandBufferHandle, (int32)State);
+
+#if RHI_NEW_GPU_PROFILER
+	if (QueryPool)
+	{
+		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>(0);
+		const uint32 IndexInPool = QueryPool->ReserveQuery(&Event.GPUTimestampBOP);
+		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, QueryPool->GetHandle(), IndexInPool);
+	}
+#else
+	if (QueryPool)
+	{
+		const uint32 IndexInPool = QueryPool->ReserveQuery(&EndTimestamp);
+		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, QueryPool->GetHandle(), IndexInPool);
+	}
+#endif
+
 	VERIFYVULKANRESULT(VulkanRHI::vkEndCommandBuffer(GetHandle()));
 	State = EState::HasEnded;
 }
 
-void FVulkanCommandBuffer::Begin()
+void FVulkanCommandBuffer::Begin(FVulkanTimingQueryPool* QueryPool)
 {
 	{
 		FScopeLock ScopeLock(CommandBufferPool->GetCS());
-		if(State == EState::NeedReset)
+		if (State == EState::NeedReset)
 		{
 			VulkanRHI::vkResetCommandBuffer(CommandBufferHandle, VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT);
 		}
@@ -201,6 +175,23 @@ void FVulkanCommandBuffer::Begin()
 	}
 
 	bNeedsDynamicStateSet = true;
+
+#if RHI_NEW_GPU_PROFILER
+	if (QueryPool)
+	{
+		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0, UINT64_MAX);
+		const uint32 IndexInPool = QueryPool->ReserveQuery(&Event.GPUTimestampTOP);
+		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, QueryPool->GetHandle(), IndexInPool);
+	}
+#else
+	if (QueryPool)
+	{
+		StartTimestamp = 0;
+		EndTimestamp = 0;
+		const uint32 IndexInPool = QueryPool->ReserveQuery(&StartTimestamp);
+		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, QueryPool->GetHandle(), IndexInPool);
+	}
+#endif
 }
 
 void FVulkanCommandBuffer::AcquirePoolSetContainer()

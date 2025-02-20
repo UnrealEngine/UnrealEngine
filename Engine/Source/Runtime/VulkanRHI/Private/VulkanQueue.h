@@ -12,6 +12,7 @@
 class FVulkanDynamicRHI;
 class FVulkanDevice;
 class FVulkanPayload;
+class FVulkanTiming;
 
 namespace VulkanRHI
 {
@@ -77,6 +78,10 @@ public:
 	int32 SubmitQueuedPayloads(TSet<VkSemaphore>& SignaledSemas);
 	int32 ProcessInterruptQueue(uint64 Timeout);
 
+#if RHI_NEW_GPU_PROFILER
+	UE::RHI::GPUProfiler::FQueue GetProfilerQueue() const;
+#endif
+
 private:
 	void SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkSemaphore>& InOutSignaledSemas);
 	void Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFence* Fence);
@@ -107,6 +112,11 @@ private:
 
 	TQueue<FVulkanPayload*, EQueueMode::Mpsc> PendingSubmission;
 	TQueue<FVulkanPayload*, EQueueMode::Spsc> PendingInterrupt;
+
+#if RHI_NEW_GPU_PROFILER
+	// The active timing struct on this queue. Updated / accessed by the interrupt thread.
+	FVulkanTiming* Timing = nullptr;
+#endif
 
 	void FillSupportedStageBits();
 };

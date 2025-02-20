@@ -318,13 +318,16 @@ class FVulkanRayTracingCompactedSizeQueryPool : public FVulkanQueryPool
 {
 public:
 	FVulkanRayTracingCompactedSizeQueryPool(FVulkanDevice& InDevice, uint32 InMaxQueries)
-		: FVulkanQueryPool(InDevice, nullptr, InMaxQueries, VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, false)
-	{}
+		: FVulkanQueryPool(InDevice, InMaxQueries, EVulkanQueryPoolType::ASCompactedSize)
+	{
+		QueryOutput.SetNumZeroed(InMaxQueries);
+	}
 
 	void EndBatch(FVulkanCommandListContext& CommandContext);
 	bool TryGetResults(uint32 NumResults);
-	void Reset(FVulkanCommandBuffer* InCmdBuffer);
+	void Reset(FVulkanCommandBuffer& InCmdBuffer);
 
+	TArray<uint64> QueryOutput;
 	FVulkanSyncPointRef SyncPoint;
 };
 

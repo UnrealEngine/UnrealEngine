@@ -12,15 +12,43 @@ class FVulkanDevice;
 class FVulkanQueue;
 class FVulkanContextCommon;
 class FVulkanCommandBuffer;
-class FVulkanOcclusionQuery;
+class FVulkanRenderQuery;
+class FVulkanDynamicRHI;
 
 using FVulkanSyncPoint = FGraphEvent;
 using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
 
+
+enum class EVulkanQueryPoolType : uint8
+{
+	Occlusion,
+	PipelineStats,
+	Timestamp,
+	ASCompactedSize,
+
+	Count
+};
+
+constexpr VkQueryType GetVkQueryType(EVulkanQueryPoolType Type)
+{
+	switch (Type)
+	{
+	case EVulkanQueryPoolType::Occlusion:       return VK_QUERY_TYPE_OCCLUSION;
+	case EVulkanQueryPoolType::PipelineStats:   return VK_QUERY_TYPE_PIPELINE_STATISTICS;
+	case EVulkanQueryPoolType::Timestamp:       return VK_QUERY_TYPE_TIMESTAMP;
+	case EVulkanQueryPoolType::ASCompactedSize: return VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR;
+
+	case EVulkanQueryPoolType::Count:
+	default:
+		checkNoEntry();
+		return VK_QUERY_TYPE_MAX_ENUM;
+	}
+}
+
 class FVulkanQueryPool
 {
 public:
-	FVulkanQueryPool(FVulkanDevice& InDevice, FVulkanContextCommon* InCommonContext, uint32 InMaxQueries, VkQueryType InQueryType, bool bInShouldAddReset = true);
+	FVulkanQueryPool(FVulkanDevice& InDevice, uint32 InMaxQueries, EVulkanQueryPoolType InQueryType);
 	virtual ~FVulkanQueryPool();
 
 	uint32 GetMaxQueries() const
@@ -33,9 +61,9 @@ public:
 		return QueryPool;
 	}
 
-	uint64 GetResultValue(uint32 Index) const
+	EVulkanQueryPoolType GetPoolType() const
 	{
-		return QueryOutput[Index];
+		return QueryType;
 	}
 
 	FVulkanDevice& GetDevice()
@@ -43,162 +71,74 @@ public:
 		return Device;
 	}
 
+	bool IsFull() const
+	{
+		return (CurrentQueryCount >= MaxQueries);
+	}
+
+	void ReserveQuery(FVulkanRenderQuery* Query);
+	uint32 ReserveQuery(uint64* ResultPtr);
+
+	void Reset(FVulkanCommandBuffer& InCmdBuffer);
+	bool IsStale() const;
+
+	void IncrementUnusedFrameCount()
+	{
+		UnusedFrameCount++;
+	}
+
 protected:
 	FVulkanDevice& Device;
 	VkQueryPool QueryPool;
 	const uint32 MaxQueries;
-	const VkQueryType QueryType;
-	TArray<uint64> QueryOutput;
+	const EVulkanQueryPoolType QueryType;
+	TArray<TRefCountPtr<FVulkanRenderQuery>> QueryRefs;
+	TArray<uint64*> QueryResults;
+	uint32 CurrentQueryCount = 0;
+	int32 UnusedFrameCount = 0;
+
+	friend FVulkanDynamicRHI;
 };
 
 class FVulkanOcclusionQueryPool : public FVulkanQueryPool
 {
 public:
-	FVulkanOcclusionQueryPool(FVulkanDevice& InDevice, FVulkanContextCommon* InContext, uint32 InMaxQueries)
-		: FVulkanQueryPool(InDevice, InContext, InMaxQueries, VK_QUERY_TYPE_OCCLUSION)
+	FVulkanOcclusionQueryPool(FVulkanDevice& InDevice, uint32 InMaxQueries)
+		: FVulkanQueryPool(InDevice, InMaxQueries, EVulkanQueryPoolType::Occlusion)
 	{
-		AcquiredIndices.AddZeroed(Align(InMaxQueries, 64) / 64);
-		AllocatedQueries.AddZeroed(InMaxQueries);
 	}
-
-	inline uint32 AcquireIndex(FVulkanOcclusionQuery* Query)
-	{
-		check(NumUsedQueries < MaxQueries);
-		const uint32 Index = NumUsedQueries;
-		const uint32 Word = Index / 64;
-		const uint32 Bit = Index % 64;
-		const uint64 Mask = (uint64)1 << (uint64)Bit;
-		const uint64& WordValue = AcquiredIndices[Word];
-		AcquiredIndices[Word] = WordValue | Mask;
-		++NumUsedQueries;
-		ensure(AllocatedQueries[Index] == nullptr);
-		AllocatedQueries[Index] = Query;
-		return Index;
-	}
-
-	inline void ReleaseIndex(uint32 Index)
-	{
-		check(Index < NumUsedQueries);
-		const uint32 Word = Index / 64;
-		const uint32 Bit = Index % 64;
-		const uint64 Mask = (uint64)1 << (uint64)Bit;
-		const uint64& WordValue = AcquiredIndices[Word];
-		ensure((WordValue & Mask) == Mask);
-		AcquiredIndices[Word] = WordValue & (~Mask);
-		AllocatedQueries[Index] = nullptr;
-	}
-
-	void EndBatch()
-	{
-		ensure(State == EState::RHIT_PostBeginBatch);
-		State = EState::RHIT_PostEndBatch;
-	}
-
-	bool CanBeReused();
-
-	bool GetResults();
-
-	void Reset(FVulkanCommandBuffer* InCmdBuffer, uint32 InFrameNumber);
-
-	bool IsStalePool() const;
-
-	void FlushAllocatedQueries();
-
-	enum EState
-	{
-		Undefined,
-		RHIT_PostBeginBatch,
-		RHIT_PostEndBatch,
-		RT_PostGetResults,
-	};
-	EState State = Undefined;
-
-	// frame number when pool was placed into free list
-	uint32 FreedFrameNumber = UINT32_MAX;
-protected:
-	uint32 NumUsedQueries = 0;
-	TArray<FVulkanOcclusionQuery*> AllocatedQueries;
-	TArray<uint64> AcquiredIndices;
-
-	uint32 FrameNumber = UINT32_MAX;
-};
-
-struct FVulkanTimingQueryResult
-{
-	uint64 Value = 0;
-	uint64 Availability = 0;
 };
 
 class FVulkanTimingQueryPool : public FVulkanQueryPool
 {
 public:
-	FVulkanTimingQueryPool(FVulkanDevice& InDevice, FVulkanContextCommon* InContext, uint32 InBufferedCount)
-		: FVulkanQueryPool(InDevice, InContext, InBufferedCount * 2, VK_QUERY_TYPE_TIMESTAMP, false)
-		, BufferedCount(InBufferedCount)
+	FVulkanTimingQueryPool(FVulkanDevice& InDevice, uint32 InBufferedCount)
+		: FVulkanQueryPool(InDevice, InBufferedCount * 2, EVulkanQueryPoolType::Timestamp)
 	{
-		TimestampArray.AddDefaulted(GetMaxQueries());
 	}
-
-	virtual ~FVulkanTimingQueryPool();
-
-	uint32 CurrentTimestampIndex = 0;
-	uint32 NumIssuedTimestamps = 0;
-	const uint32 BufferedCount;
-
-	struct FTimestampData
-	{
-		FVulkanSyncPointRef SyncPoint;
-		FVulkanTimingQueryResult Result;
-	};
-	TArray<FTimestampData> TimestampArray;
 };
 
 class FVulkanRenderQuery : public FRHIRenderQuery
 {
 public:
-	FVulkanRenderQuery(ERenderQueryType InType)
-		: QueryType(InType)
-	{
-	}
+	FVulkanRenderQuery(ERenderQueryType InType);
+	virtual ~FVulkanRenderQuery();
 
-	virtual ~FVulkanRenderQuery() {}
+	EVulkanQueryPoolType GetQueryPoolType()
+	{
+		if (QueryType == RQT_Occlusion)
+		{
+			return EVulkanQueryPoolType::Occlusion;
+		}
+		else 
+		{
+			check(QueryType == RQT_AbsoluteTime);
+			return EVulkanQueryPoolType::Timestamp;
+		}
+	}
 
 	const ERenderQueryType QueryType;
 	uint64 Result = 0;
-
 	uint32 IndexInPool = UINT32_MAX;
-
 	FVulkanSyncPointRef SyncPoint;
 };
-
-class FVulkanOcclusionQuery : public FVulkanRenderQuery
-{
-public:
-	FVulkanOcclusionQuery();
-	virtual ~FVulkanOcclusionQuery();
-
-	enum class EState
-	{
-		Undefined,
-		RHI_PostBegin,
-		RHI_PostEnd,
-		RT_GotResults,
-		FlushedFromPoolHadResults,
-	};
-
-	FVulkanOcclusionQueryPool* Pool = nullptr;
-
-	void ReleaseFromPool();
-
-	EState State = EState::Undefined;
-};
-
-class FVulkanTimingQuery : public FVulkanRenderQuery
-{
-public:
-	FVulkanTimingQuery();
-	virtual ~FVulkanTimingQuery();
-
-	FVulkanTimingQueryPool* Pool = nullptr;
-};
-

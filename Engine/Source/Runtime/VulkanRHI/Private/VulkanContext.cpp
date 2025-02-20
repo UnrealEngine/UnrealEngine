@@ -7,6 +7,7 @@
 #include "VulkanRHIPrivate.h"
 #include "VulkanDevice.h"
 #include "VulkanPendingState.h"
+#include "VulkanQuery.h"
 #include "DynamicRHI.h"
 
 
@@ -36,9 +37,10 @@ void FVulkanContextCommon::EndPayload()
 	{
 		FlushPendingSyncPoints();
 
-		if (Payloads.Last()->CommandBuffers.Num() > 0)
+		FVulkanPayload* Payload = Payloads.Last();
+		if (Payload->CommandBuffers.Num() > 0)
 		{
-			FVulkanCommandBuffer* CommandBuffer = Payloads.Last()->CommandBuffers.Last();
+			FVulkanCommandBuffer* CommandBuffer = Payload->CommandBuffers.Last();
 			checkSlow(!CommandBuffer->IsSubmitted() && CommandBuffer->HasBegun());
 
 			if (!CommandBuffer->IsOutsideRenderPass())
@@ -47,7 +49,7 @@ void FVulkanContextCommon::EndPayload()
 				CommandBuffer->EndRenderPass();
 			}
 
-			CommandBuffer->End();
+			CommandBuffer->End(GRHIGlobals.SupportsTimestampRenderQueries ? GetCurrentTimestampQueryPool(*Payload) : nullptr);
 		}
 	}
 }
@@ -66,40 +68,7 @@ void FVulkanContextCommon::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 
 	EndPayload();
 
-	if (FVulkanPayload* ResetPayload = FlushResetQueryPools())
-	{
-		OutPayloads.Add(ResetPayload);
-	}
-
 	OutPayloads.Append(MoveTemp(Payloads));
-}
-
-void FVulkanContextCommon::AddQueryPoolForReset(VkQueryPool QueryPool, uint32 Size)
-{
-	FScopeLock ScopeLock(&Pool.CS);
-	FQueryPoolReset QPR = { QueryPool, Size };
-	PoolResets.Add(QPR);
-}
-
-FVulkanPayload* FVulkanContextCommon::FlushResetQueryPools()
-{
-	FScopeLock ScopeLock(&Pool.CS);
-	if (PoolResets.Num())
-	{
-		FVulkanCommandBuffer* PoolResetCommandBuffer = PrepareNewCommandBuffer(false);
-		const VkCommandBuffer CommandBufferHandle = PoolResetCommandBuffer->GetHandle();
-		for (FQueryPoolReset& QPR : PoolResets)
-		{
-			VulkanRHI::vkCmdResetQueryPool(CommandBufferHandle, QPR.Pool, 0, QPR.Size);
-		}
-		PoolResetCommandBuffer->End();
-
-		FVulkanPayload* ResetPayload = new FVulkanPayload(Queue);
-		ResetPayload->CommandBuffers.Add(PoolResetCommandBuffer);
-		PoolResets.Empty();
-		return ResetPayload;
-	}
-	return nullptr;
 }
 
 void FVulkanContextCommon::FlushCommands(EVulkanFlushFlags FlushFlags)
@@ -173,7 +142,7 @@ void FVulkanContextCommon::FreeUnusedCmdBuffers(bool bTrimMemory)
 #endif
 }
 
-FVulkanCommandBuffer* FVulkanContextCommon::PrepareNewCommandBuffer(bool bTransferLayoutMgr)
+void FVulkanContextCommon::PrepareNewCommandBuffer(FVulkanPayload& Payload)
 {
 	FScopeLock ScopeLock(&Pool.CS);
 
@@ -199,17 +168,10 @@ FVulkanCommandBuffer* FVulkanContextCommon::PrepareNewCommandBuffer(bool bTransf
 		NewCommandBuffer = Pool.Create();
 	}
 
-	NewCommandBuffer->Begin();
-	return NewCommandBuffer;
-}
+	Payload.CommandBuffers.Add(NewCommandBuffer);
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-uint32 FVulkanContextCommon::CalculateGPUTime()
-{
-	uint32 Time = 0;
-	return Time;
+	NewCommandBuffer->Begin(GRHIGlobals.SupportsTimestampRenderQueries ? GetCurrentTimestampQueryPool(Payload) : nullptr);
 }
-#endif // (RHI_NEW_GPU_PROFILER == 0)
 
 
 FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice, FVulkanQueue& InQueue, FVulkanCommandListContext* InImmediate)
@@ -224,12 +186,6 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, F
 	FrameTiming = new FVulkanGPUTiming(this, &InDevice);
 	FrameTiming->Initialize();
 #endif
-
-	if (IsImmediate())
-	{
-		// Insert the Begin frame timestamp query. On EndDrawingViewport() we'll insert the End and immediately after a new Begin()
-		WriteBeginTimestamp(GetActiveCmdBuffer());
-	}
 
 	// Create Pending state, contains pipeline states such as current shader and etc..
 	PendingGfxState = new FVulkanPendingGfxState(&Device, *this);

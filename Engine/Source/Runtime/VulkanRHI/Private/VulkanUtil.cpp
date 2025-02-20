@@ -68,7 +68,6 @@ void FVulkanGPUTiming::CalibrateTimers(FVulkanDevice& Device)
 
 FVulkanGPUTiming::~FVulkanGPUTiming()
 {
-	check(!Pool);
 }
 
 /**
@@ -79,12 +78,6 @@ void FVulkanGPUTiming::Initialize(uint32 PoolSize)
 	StaticInitialize(this, PlatformStaticInitialize);
 
 	bIsTiming = false;
-
-	if (FVulkanPlatform::SupportsTimestampRenderQueries() && GIsSupported)
-	{
-		check(!Pool);
-		Pool = new FVulkanTimingQueryPool(*Device, Context, PoolSize);
-	}
 }
 
 /**
@@ -92,57 +85,40 @@ void FVulkanGPUTiming::Initialize(uint32 PoolSize)
  */
 void FVulkanGPUTiming::Release()
 {
-	if (FVulkanPlatform::SupportsTimestampRenderQueries() && GIsSupported)
-	{
-		check(Pool);
-		delete Pool;
-		Pool = nullptr;
-	}
 }
 
 /**
  * Start a GPU timing measurement.
  */
-void FVulkanGPUTiming::StartTiming(FVulkanCommandBuffer* CmdBuffer)
+void FVulkanGPUTiming::StartTiming(FVulkanContextCommon* InContext)
 {
 	// Issue a timestamp query for the 'start' time.
 	if (GIsSupported && !bIsTiming)
 	{
-		if (CmdBuffer == nullptr)
+		if (InContext == nullptr)
 		{
-			CmdBuffer = Context->GetActiveCmdBuffer();
+			InContext = Context;
 		}
 
 		// In case we aren't reading queries, remove oldest
-		if (NumPendingQueries >= Pool->BufferedCount)
+		if (NumPendingQueries >= MaxPendingQueries)
 		{
 			DiscardOldestQuery();
-			if (NumPendingQueries >= Pool->BufferedCount)
+			if (NumPendingQueries >= MaxPendingQueries)
 			{
 				return;
 			}
 		}
 
-		Pool->CurrentTimestampIndex = (Pool->CurrentTimestampIndex + 1) % Pool->BufferedCount;
-		const uint32 QueryStartIndex = Pool->CurrentTimestampIndex * 2;
-		FVulkanTimingQueryPool::FTimestampData& StartQueryData = Pool->TimestampArray[QueryStartIndex];
+		check(!ActiveQuery);
+		ActiveQuery = new FPendingQuery;
 
-		// Since we use non-blocking queries, we need to reset them before using them
-		// Use host query resets if supported since there's no need to consider host/GPU sync
-		if (Device->GetOptionalExtensions().HasEXTHostQueryReset)
-		{
-			VulkanRHI::vkResetQueryPoolEXT(Device->GetInstanceHandle(), Pool->GetHandle(), QueryStartIndex, 2);
-		}
-		else
-		{
-			VulkanRHI::vkCmdResetQueryPool(CmdBuffer->GetHandle(), Pool->GetHandle(), QueryStartIndex, 2);
-		}
+		FVulkanTimingQueryPool* CurrentPool = InContext->GetCurrentTimestampQueryPool();
+		const uint32 IndexInPool = CurrentPool->ReserveQuery(&ActiveQuery->StartResult);
+		VulkanRHI::vkCmdWriteTimestamp(InContext->GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, CurrentPool->GetHandle(), IndexInPool);
+		ActiveQuery->StartSyncPoint = InContext->GetContextSyncPoint();
 
-		VulkanRHI::vkCmdWriteTimestamp(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, Pool->GetHandle(), QueryStartIndex);
-		StartQueryData.SyncPoint = Context->GetContextSyncPoint();
 		bIsTiming = true;
-
-		CmdBuffer->AddPendingTimestampQuery(QueryStartIndex, 1, Pool->GetHandle(), &StartQueryData.Result, false);
 	}
 }
 
@@ -150,61 +126,46 @@ void FVulkanGPUTiming::StartTiming(FVulkanCommandBuffer* CmdBuffer)
  * End a GPU timing measurement.
  * The timing for this particular measurement will be resolved at a later time by the GPU.
  */
-void FVulkanGPUTiming::EndTiming(FVulkanCommandBuffer* CmdBuffer)
+void FVulkanGPUTiming::EndTiming(FVulkanContextCommon* InContext)
 {
 	// Issue a timestamp query for the 'end' time.
 	if (GIsSupported && bIsTiming)
 	{
-		if (CmdBuffer == nullptr)
+		if (InContext == nullptr)
 		{
-			CmdBuffer = Context->GetActiveCmdBuffer();
+			InContext = Context;
 		}
-		check(Pool->CurrentTimestampIndex < Pool->BufferedCount);
-		const uint32 QueryStartIndex = Pool->CurrentTimestampIndex * 2;
-		const uint32 QueryEndIndex = QueryStartIndex + 1;
 
-		FVulkanTimingQueryPool::FTimestampData& EndQueryData = Pool->TimestampArray[QueryEndIndex];
+		check(ActiveQuery);
 
-		PendingQueries.Enqueue(Pool->CurrentTimestampIndex);
+		FVulkanTimingQueryPool* CurrentPool = InContext->GetCurrentTimestampQueryPool();
+		const uint32 IndexInPool = CurrentPool->ReserveQuery(&ActiveQuery->EndResult);
+		VulkanRHI::vkCmdWriteTimestamp(InContext->GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, CurrentPool->GetHandle(), IndexInPool);
+		ActiveQuery->EndSyncPoint = InContext->GetContextSyncPoint();
+
+		PendingQueries.Enqueue(ActiveQuery);
 		NumPendingQueries++;
-
-		VulkanRHI::vkCmdWriteTimestamp(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, Pool->GetHandle(), QueryEndIndex);
-		Pool->TimestampArray[QueryEndIndex].SyncPoint = Context->GetContextSyncPoint();
-		Pool->NumIssuedTimestamps = FMath::Min<uint32>(Pool->NumIssuedTimestamps + 1, Pool->BufferedCount);
+		ActiveQuery = nullptr;
 
 		bIsTiming = false;
 		bEndTimestampIssued = true;
-
-		CmdBuffer->AddPendingTimestampQuery(QueryEndIndex, 1, Pool->GetHandle(), &EndQueryData.Result, false);
 	}
 }
 
 void FVulkanGPUTiming::DiscardOldestQuery()
 {
-	auto CanBeDiscarded = [&](uint32 QueryIndex)
+	FPendingQuery* PendingQuery = nullptr;
+	if (PendingQueries.Peek(PendingQuery))
 	{
-		// It can only be competed if the sync point was signaled (queries hold a pointer they will write to when completed)
-		FVulkanTimingQueryPool::FTimestampData& QueryData = Pool->TimestampArray[QueryIndex];
-		if (!QueryData.SyncPoint->IsComplete())
+		if (!PendingQuery->StartSyncPoint->IsComplete() || !PendingQuery->EndSyncPoint->IsComplete())
 		{
 			FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(nullptr);  // leave null, we don't want to force a wait on the SyncPoint
 		}
-		return QueryData.SyncPoint->IsComplete();
-	};
 
-	uint32 OldestTimestamp;
-	if (PendingQueries.Peek(OldestTimestamp))
-	{
-		const uint32 QueryStartIndex = OldestTimestamp * 2;
-		const uint32 QueryEndIndex = QueryStartIndex + 1;
-
-		const bool StartQueryExpired = CanBeDiscarded(QueryStartIndex);
-		const bool EndQueryExpired = CanBeDiscarded(QueryEndIndex);
-
-		if (StartQueryExpired || EndQueryExpired)
+		if (PendingQuery->StartSyncPoint->IsComplete() && PendingQuery->EndSyncPoint->IsComplete())
 		{
-			// If the queries is no good anymore, throw it away and try the next one
 			PendingQueries.Pop();
+			delete PendingQuery;
 			NumPendingQueries--;
 		}
 	}
@@ -220,61 +181,38 @@ uint64 FVulkanGPUTiming::GetTiming(bool bGetCurrentResultsAndBlock)
 {
 	if (GIsSupported)
 	{
-		checkf(Pool->CurrentTimestampIndex < Pool->BufferedCount, TEXT("Timestamp index out of bounds!"));
-		uint32 TimestampIndex;
-		while (PendingQueries.Peek(TimestampIndex))
+		FPendingQuery* PendingQuery = nullptr;
+		while (PendingQueries.Peek(PendingQuery))
 		{
-			const uint32 QueryStartIndex = TimestampIndex * 2;
-			const uint32 QueryEndIndex = QueryStartIndex + 1;
-
-			const FVulkanTimingQueryPool::FTimestampData& StartQueryData = Pool->TimestampArray[QueryStartIndex];
-			const FVulkanTimingQueryPool::FTimestampData& EndQueryData = Pool->TimestampArray[QueryEndIndex];
-
-			if (bGetCurrentResultsAndBlock && StartQueryData.SyncPoint.IsValid() && EndQueryData.SyncPoint.IsValid())
+			if (bGetCurrentResultsAndBlock && PendingQuery->StartSyncPoint.IsValid() && PendingQuery->EndSyncPoint.IsValid())
 			{
 				SCOPE_CYCLE_COUNTER(STAT_RenderQueryResultTime);
 				{
 					FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUQuery);
 
 					// CPU wait for query results to be ready.
-					if (!StartQueryData.SyncPoint->IsComplete())
+					if (!PendingQuery->StartSyncPoint->IsComplete())
 					{
-						FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(StartQueryData.SyncPoint);
+						FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(PendingQuery->StartSyncPoint);
 					}
-					if (!EndQueryData.SyncPoint->IsComplete())
+					if (!PendingQuery->EndSyncPoint->IsComplete())
 					{
-						FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(EndQueryData.SyncPoint);
+						FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(PendingQuery->EndSyncPoint);
 					}
 				}
 			}
 
-			if (EndQueryData.SyncPoint->IsComplete() && StartQueryData.SyncPoint->IsComplete())
+			if (PendingQuery->EndSyncPoint->IsComplete() && PendingQuery->StartSyncPoint->IsComplete())
 			{
-				if (!StartQueryData.Result.Availability)
+				if (PendingQuery->EndResult > PendingQuery->StartResult)
 				{
-					const VkQueryResultFlags QueryResultFlags = VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT;
-					const VkResult Result = VulkanRHI::vkGetQueryPoolResults(
-						Device->GetInstanceHandle(), Pool->GetHandle(),
-						QueryStartIndex, 1, sizeof(uint64), (uint64_t*)&StartQueryData.Result.Value, sizeof(uint64), QueryResultFlags);
-					VERIFYVULKANRESULT(Result);
-				}
-				if (!EndQueryData.Result.Availability)
-				{
-					const VkQueryResultFlags QueryResultFlags = VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT;
-					const VkResult Result = VulkanRHI::vkGetQueryPoolResults(
-						Device->GetInstanceHandle(), Pool->GetHandle(),
-						QueryStartIndex, 1, sizeof(uint64), (uint64_t*)&EndQueryData.Result.Value, sizeof(uint64), QueryResultFlags);
-					VERIFYVULKANRESULT(Result);
+					// Only keep the most recent result
+					LastTime = PendingQuery->EndResult - PendingQuery->StartResult;
 				}
 
 				PendingQueries.Pop();
+				delete PendingQuery;
 				NumPendingQueries--;
-
-				if (EndQueryData.Result.Value > StartQueryData.Result.Value)
-				{
-					// Only keep the most recent result
-					LastTime = EndQueryData.Result.Value - StartQueryData.Result.Value;
-				}
 			}
 			else
 			{

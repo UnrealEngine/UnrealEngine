@@ -10,9 +10,6 @@
 #include "VulkanConfiguration.h"
 #include "VulkanBarriers.h"
 
-extern int32 GVulkanProfileCmdBuffers;
-extern int32 GVulkanUseCmdBufferTimingForGPUTime;
-
 class FVulkanDevice;
 class FVulkanCommandBufferPool;
 class FVulkanContextCommon;
@@ -20,7 +17,7 @@ class FVulkanRenderTargetLayout;
 class FVulkanQueue;
 class FVulkanDescriptorPoolSetContainer;
 class FVulkanGPUTiming;
-struct FVulkanTimingQueryResult;
+class FVulkanTimingQueryPool;
 
 namespace VulkanRHI
 {
@@ -78,8 +75,8 @@ public:
 		return CommandBufferHandle;
 	}
 
-	void Begin();
-	void End();
+	void Begin(FVulkanTimingQueryPool* QueryPool);
+	void End(FVulkanTimingQueryPool* QueryPool);
 
 	enum class EState : uint8
 	{
@@ -94,13 +91,13 @@ public:
 
 	TArray<VkViewport, TInlineAllocator<2>> CurrentViewports;
 	TArray<VkRect2D, TInlineAllocator<2>> CurrentScissors;
-	uint32 CurrentStencilRef;
-	EState State;
-	uint8 bNeedsDynamicStateSet			: 1;
-	uint8 bHasPipeline					: 1;
-	uint8 bHasViewport					: 1;
-	uint8 bHasScissor					: 1;
-	uint8 bHasStencilRef				: 1;
+	uint32 CurrentStencilRef = 0;
+	EState State = EState::NotAllocated;
+	uint8 bNeedsDynamicStateSet			: 1 = 1;
+	uint8 bHasPipeline					: 1 = 0;
+	uint8 bHasViewport					: 1 = 0;
+	uint8 bHasScissor					: 1 = 0;
+	uint8 bHasStencilRef				: 1 = 0;
 
 	// You never want to call Begin/EndRenderPass directly as it will mess up the layout manager.
 	void BeginRenderPass(const FVulkanRenderTargetLayout& Layout, class FVulkanRenderPass* RenderPass, class FVulkanFramebuffer* Framebuffer, const VkClearValue* AttachmentClearValues);
@@ -111,36 +108,66 @@ public:
 
 	bool AcquirePoolSetAndDescriptorsIfNeeded(const class FVulkanDescriptorSetsLayout& Layout, bool bNeedDescriptors, VkDescriptorSet* OutDescriptors);
 
-	struct FPendingTimestampQuery
+#if RHI_NEW_GPU_PROFILER
+	template <typename TEventType, typename... TArgs>
+	TEventType& EmplaceProfilerEvent(TArgs&&... Args)
 	{
-		uint64 Index;
-		uint64 Count;
-		FVulkanTimingQueryResult* Results;
-		VkQueryPool PoolHandle;
-		bool bBlocking;
-	};
-	void AddPendingTimestampQuery(uint64 Index, uint64 Count, VkQueryPool PoolHandle, FVulkanTimingQueryResult* Results, bool bBlocking);
-	void ResolvePendingTimestampQueries();
+		TEventType& Data = EventStream.Emplace<TEventType>(Forward<TArgs>(Args)...);
+
+		if constexpr (std::is_same_v<UE::RHI::GPUProfiler::FEvent::FBeginWork, TEventType>)
+		{
+			// Store BeginEvents in a separate array as the CPUTimestamp field needs updating at submit time.
+			BeginEvents.Add(&Data);
+		}
+
+		return Data;
+	}
+
+	void FlushProfilerEvents(UE::RHI::GPUProfiler::FEventStream& Destination, uint64 CPUTimestamp)
+	{
+		for (UE::RHI::GPUProfiler::FEvent::FBeginWork* BeginEvent : BeginEvents)
+		{
+			BeginEvent->CPUTimestamp = CPUTimestamp;
+		}
+
+		Destination.Append(MoveTemp(EventStream));
+	}
+#else
+	uint64 GetBusyCycles() const
+	{
+		if (EndTimestamp > StartTimestamp)
+		{
+			return (EndTimestamp - StartTimestamp);
+		}
+		return 0;
+	}
+#endif
 
 	// Public immutable reference to be accessed directly
 	FVulkanDevice& Device;
 
 private:
-	VkCommandBuffer CommandBufferHandle;
+	VkCommandBuffer CommandBufferHandle = VK_NULL_HANDLE;
 	double SubmittedTime = 0.0f;
-
-	TArray<FPendingTimestampQuery> PendingTimestampQueries;
 
 	void ResetFenceStatus();
 
-	FVulkanCommandBufferPool* CommandBufferPool;
+	FVulkanCommandBufferPool* CommandBufferPool = nullptr;
 
-	uint64 LastValidTiming;
+	uint64 LastValidTiming = 0;
 
 	void AcquirePoolSetContainer();
 
 	void AllocMemory();
 	void FreeMemory();
+
+#if RHI_NEW_GPU_PROFILER
+	UE::RHI::GPUProfiler::FEventStream EventStream;
+	TArray<UE::RHI::GPUProfiler::FEvent::FBeginWork*, TInlineAllocator<8>> BeginEvents;
+#else
+	uint64 StartTimestamp = 0;
+	uint64 EndTimestamp = 0;
+#endif
 
 public:
 	//#todo-rco: Hide this

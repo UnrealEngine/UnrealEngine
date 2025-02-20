@@ -17,6 +17,9 @@ class FVulkanTimingQueryPool;
 
 #if (RHI_NEW_GPU_PROFILER == 0)
 
+using FVulkanSyncPoint = FGraphEvent;
+using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
+
 class FVulkanGPUTiming : public FGPUTiming
 {
 public:
@@ -33,13 +36,13 @@ public:
 	/**
 	 * Start a GPU timing measurement.
 	 */
-	void StartTiming(FVulkanCommandBuffer* CmdBuffer = nullptr);
+	void StartTiming(FVulkanContextCommon* InContext = nullptr);
 
 	/**
 	 * End a GPU timing measurement.
 	 * The timing for this particular measurement will be resolved at a later time by the GPU.
 	 */
-	void EndTiming(FVulkanCommandBuffer* CmdBuffer = nullptr);
+	void EndTiming(FVulkanContextCommon* InContext = nullptr);
 
 	/**
 	 * Retrieves the most recently resolved timing measurement.
@@ -65,6 +68,11 @@ public:
 		return true;
 	}
 
+	bool IsTiming() const
+	{
+		return bIsTiming;
+	}
+
 	static void CalibrateTimers(FVulkanDevice& Device);
 
 private:
@@ -83,9 +91,18 @@ private:
 	bool bIsTiming;
 	bool bEndTimestampIssued;
 	uint64 LastTime = 0;
+
+	struct FPendingQuery
+	{
+		FVulkanSyncPointRef StartSyncPoint;
+		uint64 StartResult = 0;
+		FVulkanSyncPointRef EndSyncPoint;
+		uint64 EndResult = 0;
+	};
+	const uint32 MaxPendingQueries = 4;
 	uint32 NumPendingQueries = 0;
-	TQueue<uint32> PendingQueries;
-	FVulkanTimingQueryPool* Pool = nullptr;
+	TQueue<FPendingQuery*> PendingQueries;
+	FPendingQuery* ActiveQuery = nullptr;
 };
 
 /** A single perf event node, which tracks information about a appBeginDrawEvent/appEndDrawEvent range. */

@@ -76,7 +76,7 @@ public:
 
 		if (Payload.CommandBuffers.Num() == 0)
 		{
-			Payload.CommandBuffers.Add(PrepareNewCommandBuffer(true));
+			PrepareNewCommandBuffer(Payload);
 		}
 
 		return *Payload.CommandBuffers.Last();
@@ -120,16 +120,10 @@ public:
 	// payloads to the given array. Resets the context so new commands can be recorded.
 	virtual void Finalize(TArray<FVulkanPayload*>& OutPayloads);
 
-	void AddQueryPoolForReset(VkQueryPool Pool, uint32 Size);
-
 	VkCommandPool GetHandle() const
 	{
 		return Pool.GetHandle();
 	}
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	uint32 CalculateGPUTime();
-#endif
 
 	void FreeUnusedCmdBuffers(bool bTrimMemory);
 
@@ -190,23 +184,28 @@ public:
 		return ContextSyncPoint;
 	}
 
+	TArray<FVulkanQueryPool*>& GetQueryPoolArray(EVulkanQueryPoolType Type)
+	{
+		FVulkanPayload& Payload = GetPayload(EPhase::Execute);
+		return Payload.QueryPools[(int32)Type];
+	}
+
+	FVulkanTimingQueryPool* GetCurrentTimestampQueryPool()
+	{
+		return GetCurrentTimestampQueryPool(GetPayload(EPhase::Execute));
+	}
+
 protected:
 	// Number of times EndFrame() has been called on this context
 	uint64 FrameCounter = 0;
 
 private:
-	FVulkanCommandBuffer* PrepareNewCommandBuffer(bool bTransferLayoutMgr);
-	FVulkanPayload* FlushResetQueryPools();
+	FVulkanTimingQueryPool* GetCurrentTimestampQueryPool(FVulkanPayload& Payload);
+	void PrepareNewCommandBuffer(FVulkanPayload& Payload);
 	void NewPayload();
 	void EndPayload();
 
 	FVulkanCommandBufferPool Pool;
-	struct FQueryPoolReset
-	{
-		VkQueryPool Pool;
-		uint32 Size;
-	};
-	TArray<FQueryPoolReset> PoolResets;
 
 	TArray<FVulkanPayload*> Payloads;
 	EPhase CurrentPhase = EPhase::Wait;
@@ -297,7 +296,17 @@ public:
 	virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 
-#if (RHI_NEW_GPU_PROFILER == 0)
+#if RHI_NEW_GPU_PROFILER
+	void FlushProfilerStats()
+	{
+		// Flush accumulated draw stats
+		if (StatEvent)
+		{
+			GetCommandBuffer().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FStats>() = StatEvent;
+			StatEvent = {};
+		}
+	}
+#else
 	virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery) final override;
 #endif
 
@@ -356,12 +365,7 @@ public:
 		return CurrentFramebuffer;
 	}
 
-	void WriteBeginTimestamp(FVulkanCommandBuffer* CmdBuffer);
-	void WriteEndTimestamp(FVulkanCommandBuffer* CmdBuffer);
-
 #if (RHI_NEW_GPU_PROFILER == 0)
-	void ReadAndCalculateGPUFrameTime();
-	
 	inline FVulkanGPUProfiler& GetGPUProfiler()
 	{
 		return GpuProfiler;
@@ -375,19 +379,18 @@ public:
 
 	void ReleasePendingState();
 
+	FVulkanOcclusionQueryPool* GetCurrentOcclusionQueryPool();
+
 protected:
 	FVulkanDynamicRHI* RHI;
 	FVulkanCommandListContext* Immediate;
 
-	void BeginOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer, uint32 NumQueriesInBatch);
-	void EndOcclusionQueryBatch();
+	void BeginOcclusionQueryBatch(uint32 NumQueriesInBatch);
 
 	TArray<FString> EventStack;
 
 	FVulkanRenderPass* CurrentRenderPass = nullptr;
 	FVulkanFramebuffer* CurrentFramebuffer = nullptr;
-
-	FVulkanOcclusionQueryPool* CurrentOcclusionQueryPool = nullptr;
 
 	FVulkanPendingGfxState* PendingGfxState = nullptr;
 	FVulkanPendingComputeState* PendingComputeState = nullptr;
@@ -417,10 +420,7 @@ private:
 	friend class FVulkanDevice;
 	friend class FVulkanDynamicRHI;
 
-#if RHI_NEW_GPU_PROFILER
-	void RegisterGPUWork(uint32 NumPrimitives = 0, uint32 NumVertices = 0)	{ checkNoEntry(); } // @todo - new gpu profiler
-	void RegisterGPUDispatch(FIntVector GroupCount)	                        { checkNoEntry(); } // @todo - new gpu profiler
-#else
+#if (RHI_NEW_GPU_PROFILER == 0)
 	void RegisterGPUWork(uint32 NumPrimitives = 0, uint32 NumVertices = 0)	{ GpuProfiler.RegisterGPUWork(NumPrimitives, NumVertices); }
 	void RegisterGPUDispatch(FIntVector GroupCount)	                        { GpuProfiler.RegisterGPUDispatch(GroupCount); }
 

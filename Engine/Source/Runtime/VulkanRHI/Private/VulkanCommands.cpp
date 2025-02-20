@@ -290,10 +290,12 @@ void FVulkanCommandListContext::RHIDispatchComputeShader(uint32 ThreadGroupCount
 
 	VulkanRHI::vkCmdDispatch(CommandBufferHandle, ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
 		RegisterGPUDispatch(FIntVector(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ));	
 	}
+#endif
 
 	VulkanRHI::DebugHeavyWeightBarrier(CommandBufferHandle, 2);
 }
@@ -314,10 +316,12 @@ void FVulkanCommandListContext::RHIDispatchIndirectComputeShader(FRHIBuffer* Arg
 
 	VulkanRHI::vkCmdDispatchIndirect(CommandBufferHandle, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset);
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (FVulkanPlatform::RegisterGPUWork()/* && IsImmediate()*/)
 	{
 		RegisterGPUDispatch(FIntVector(1, 1, 1));	
 	}
+#endif
 
 	VulkanRHI::DebugHeavyWeightBarrier(CommandBufferHandle, 2);
 }
@@ -627,10 +631,12 @@ void FVulkanCommandListContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 
 
 	VulkanRHI::vkCmdDraw(CommandBuffer.GetHandle(), NumVertices, NumInstances, BaseVertexIndex, 0);
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
 		RegisterGPUWork(NumPrimitives * NumInstances, NumVertices * NumInstances);
 	}
+#endif
 }
 
 void FVulkanCommandListContext::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
@@ -652,10 +658,12 @@ void FVulkanCommandListContext::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuf
 
 	VulkanRHI::vkCmdDrawIndirect(CommandBufferHandle, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawIndirectCommand));
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
 		RegisterGPUWork(1);
 	}
+#endif
 }
 
 void FVulkanCommandListContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI, int32 BaseVertexIndex, uint32 FirstInstance,
@@ -679,10 +687,12 @@ void FVulkanCommandListContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferR
 	uint32 NumIndices = GetVertexCountForPrimitiveCount(NumPrimitives, PendingGfxState->PrimitiveType);
 	VulkanRHI::vkCmdDrawIndexed(CommandBufferHandle, NumIndices, NumInstances, StartIndex, BaseVertexIndex, FirstInstance);
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
 		RegisterGPUWork(NumPrimitives * NumInstances, NumVertices * NumInstances);
 	}
+#endif
 }
 
 void FVulkanCommandListContext::RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, int32 DrawArgumentsIndex, uint32 /*NumInstances*/)
@@ -706,10 +716,12 @@ void FVulkanCommandListContext::RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRH
 
 	VulkanRHI::vkCmdDrawIndexedIndirect(CommandBufferHandle, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawIndexedIndirectCommand));
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
 		RegisterGPUWork(1);
 	}
+#endif
 }
 
 void FVulkanCommandListContext::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
@@ -732,10 +744,12 @@ void FVulkanCommandListContext::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* Inde
 
 	VulkanRHI::vkCmdDrawIndexedIndirect(CommandBufferHandle, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawIndexedIndirectCommand));
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
 		RegisterGPUWork(1); 
 	}
+#endif
 }
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
@@ -751,10 +765,12 @@ void FVulkanCommandListContext::RHIDispatchMeshShader(uint32 ThreadGroupCountX, 
 
 	VulkanRHI::vkCmdDrawMeshTasksEXT(CommandBuffer.GetHandle(), ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
 		RegisterGPUWork(1);
 	}
+#endif
 }
 
 void FVulkanCommandListContext::RHIDispatchIndirectMeshShader(FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
@@ -771,10 +787,12 @@ void FVulkanCommandListContext::RHIDispatchIndirectMeshShader(FRHIBuffer* Argume
 
 	VulkanRHI::vkCmdDrawMeshTasksIndirectEXT(CommandBuffer.GetHandle(), ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawMeshTasksIndirectCommandEXT));
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
 		RegisterGPUWork(1);
 	}
+#endif
 }
 #endif
 

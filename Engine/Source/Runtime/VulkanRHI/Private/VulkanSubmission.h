@@ -7,14 +7,15 @@
 #pragma once 
 
 #include "VulkanRHIPrivate.h"
+#include "VulkanQuery.h"
 
 class FVulkanDevice;
 class FVulkanDynamicRHI;
-class FVulkanOcclusionQueryPool;
 class FVulkanPendingGfxState;
 class FVulkanPendingComputeState;
 class FVulkanQueue;
 class FVulkanSwapChain;
+class FVulkanTiming;
 
 // NOTE: typedef to FGraphEvent for now, but eventually move all syncs inside a FVulkanSyncPoint class
 using FVulkanSyncPoint = FGraphEvent;
@@ -34,11 +35,15 @@ class FVulkanPayload
 public:
 	FVulkanPayload(FVulkanQueue& InQueue)
 		: Queue(InQueue)
+#if RHI_NEW_GPU_PROFILER
+		, EventStream(InQueue.GetProfilerQueue())
+#endif
 	{}
 
 	~FVulkanPayload();
 
 protected:
+
 	FVulkanQueue& Queue;
 	TArray<VkPipelineStageFlags> WaitFlags;  // flags that match 1:1 with WaitSemaphores
 	TArray<VulkanRHI::FSemaphore*> WaitSemaphores; // wait before command buffers
@@ -54,6 +59,22 @@ protected:
 
 	// Used to sync other CPU work to payload completion
 	TArray<FVulkanSyncPointRef> SyncPoints;
+
+	// Queries used in the command lists of this payload
+	TStaticArray<TArray<FVulkanQueryPool*>, (int32)EVulkanQueryPoolType::Count> QueryPools;
+
+#if WITH_RHI_BREADCRUMBS
+	FRHIBreadcrumbRange BreadcrumbRange{};
+	TSharedPtr<FRHIBreadcrumbAllocatorArray> BreadcrumbAllocators{};
+#endif
+
+#if RHI_NEW_GPU_PROFILER
+	TOptional<FVulkanTiming*> Timing;
+	TOptional<UE::RHI::GPUProfiler::FEvent::FFrameBoundary> EndFrameEvent;
+	UE::RHI::GPUProfiler::FEventStream EventStream;
+#else
+	bool bEndFrame = false;
+#endif
 };
 
 struct FVulkanPlatformCommandList : public IRHIPlatformCommandList, public TArray<FVulkanPayload*>

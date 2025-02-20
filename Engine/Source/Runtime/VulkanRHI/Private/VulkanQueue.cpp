@@ -152,6 +152,8 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkS
 	CommandBufferStorage.Reserve(NumCommandBuffers);
 	SubmitInfos.Reserve(NumPayloads);
 
+	const uint64 SubmitTime = FPlatformTime::Cycles64();
+
 	for (FVulkanPayload* Payload : Payloads)
 	{
 		VkSubmitInfo& SubmitInfo = SubmitInfos.AddZeroed_GetRef();
@@ -188,6 +190,10 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkS
 
 				CommandBuffer->State = FVulkanCommandBuffer::EState::Submitted;
 				CommandBuffer->SubmittedTime = FPlatformTime::Seconds();
+
+#if RHI_NEW_GPU_PROFILER
+				CommandBuffer->FlushProfilerEvents(Payload->EventStream, SubmitTime);
+#endif // RHI_NEW_GPU_PROFILER
 			}
 			SubmitInfo.commandBufferCount = Payload->CommandBuffers.Num();
 			SubmitInfo.pCommandBuffers = &CommandBufferStorage[FirstIndex];
@@ -205,6 +211,23 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkS
 			SubmitInfo.signalSemaphoreCount = Payload->SignalSemaphores.Num();
 			SubmitInfo.pSignalSemaphores = &SemaphoreStorage[FirstSempahoreIndex];
 		}
+
+#if RHI_NEW_GPU_PROFILER
+		if (Payload->EndFrameEvent.IsSet())
+		{
+			Payload->EndFrameEvent->CPUTimestamp = SubmitTime;
+			Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(*Payload->EndFrameEvent);
+		}
+
+		if (Payload->Timing.IsSet())
+		{
+			if (FVulkanTiming* LocalTiming = *Payload->Timing)
+			{
+				SCOPED_NAMED_EVENT(CalibrateClocks, FColor::Red);
+				Device.GetCalibrationTimestamp(*LocalTiming);
+			}
+		}
+#endif // RHI_NEW_GPU_PROFILER
 
 		if (bUseTimelineSemaphores)
 		{
@@ -329,19 +352,8 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 			++NumPayloads;
 			PendingInterrupt.Pop();
 
-			for (FVulkanCommandBuffer* CommandBuffer : Payload->CommandBuffers)
-			{
-				CommandBuffer->ResolvePendingTimestampQueries();
-				CommandBuffer->ResetFenceStatus();
-			}
-
-			for (FVulkanSyncPointRef& SyncPoint : Payload->SyncPoints)
-			{
-				SyncPoint->DispatchSubsequents();
-			}
-			Payload->SyncPoints.Empty();
-
-			delete Payload;
+			// Resolve any pending actions and delete the payload
+			FVulkanDynamicRHI::Get().CompletePayload(Payload);
 		}
 
 	} while (bSuccess);
@@ -415,3 +427,22 @@ void FVulkanQueue::FillSupportedStageBits()
 		SupportedStages |= VK_PIPELINE_STAGE_TRANSFER_BIT;
 	}
 }
+
+#if RHI_NEW_GPU_PROFILER
+UE::RHI::GPUProfiler::FQueue FVulkanQueue::GetProfilerQueue() const
+{
+	UE::RHI::GPUProfiler::FQueue ProfilerQueue;
+	ProfilerQueue.GPU = 0;
+	ProfilerQueue.Index = 0;
+
+	switch (QueueType)
+	{
+	default: checkNoEntry(); [[fallthrough]];
+	case EVulkanQueueType::Graphics:     ProfilerQueue.Type = UE::RHI::GPUProfiler::FQueue::EType::Graphics; break;
+	case EVulkanQueueType::AsyncCompute: ProfilerQueue.Type = UE::RHI::GPUProfiler::FQueue::EType::Compute;  break;
+	case EVulkanQueueType::Transfer:     ProfilerQueue.Type = UE::RHI::GPUProfiler::FQueue::EType::Copy;     break;
+	}
+
+	return ProfilerQueue;
+}
+#endif // RHI_NEW_GPU_PROFILER

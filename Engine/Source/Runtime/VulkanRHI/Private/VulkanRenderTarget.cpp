@@ -511,13 +511,11 @@ bool FVulkanCommandListContext::IsSwapchainImage(FRHITexture* InTexture) const
 
 void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName)
 {
-	FVulkanCommandBuffer* CmdBuffer = GetActiveCmdBuffer();
-
 	RenderPassInfo = InInfo;
 
 	if (InInfo.NumOcclusionQueries > 0)
 	{
-		BeginOcclusionQueryBatch(CmdBuffer, InInfo.NumOcclusionQueries);
+		BeginOcclusionQueryBatch(InInfo.NumOcclusionQueries);
 	}
 
 	FRHITexture* DSTexture = InInfo.DepthStencilRenderTarget.DepthStencilTarget;
@@ -571,7 +569,7 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 
 	FVulkanFramebuffer* Framebuffer = Device.GetRenderPassManager().GetOrCreateFramebuffer(RTInfo, RTLayout, RenderPass);
 	checkf(RenderPass != nullptr && Framebuffer != nullptr, TEXT("RenderPass not started! Bad combination of values? Depth %p #Color %d Color0 %p"), (void*)InInfo.DepthStencilRenderTarget.DepthStencilTarget, InInfo.GetNumColorRenderTargets(), (void*)InInfo.ColorRenderTargets[0].RenderTarget);
-	Device.GetRenderPassManager().BeginRenderPass(*this, Device, CmdBuffer, InInfo, RTLayout, RenderPass, Framebuffer);
+	Device.GetRenderPassManager().BeginRenderPass(*this, Device, &GetCommandBuffer(), InInfo, RTLayout, RenderPass, Framebuffer);
 
 	check(!CurrentRenderPass);
 	CurrentRenderPass = RenderPass;
@@ -586,8 +584,6 @@ void FVulkanCommandListContext::RHIEndRenderPass()
 	const bool bHasOcclusionQueries = (RenderPassInfo.NumOcclusionQueries > 0);
 	if (bHasOcclusionQueries)
 	{
-		EndOcclusionQueryBatch();
-
 		// Force the syncs points to be signaled right after the render pass containing the queries
 		FlushPendingSyncPoints();
 	}
