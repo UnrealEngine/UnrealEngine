@@ -69,6 +69,8 @@ namespace uba
 		FileHandle GetPersistentFile(u32 index) { return m_storage[MappedView_Persistent].files[index].file; }
 		u64 GetPersistentSize(u32 index) { return m_storage[MappedView_Persistent].files[index].size; }
 
+		u64 GetFileMappingCapacity();
+
 	private:
 		struct File
 		{

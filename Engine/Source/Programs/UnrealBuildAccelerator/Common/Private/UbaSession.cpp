@@ -528,7 +528,7 @@ namespace uba
 		return newSize;
 	}
 
-	bool Session::CreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressed, u64 alignment)
+	bool Session::CreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressed, u64 alignment, const tchar* hint)
 	{
 		TimerScope ts(Stats().waitMmapFromFile);
 
@@ -607,6 +607,9 @@ namespace uba
 		}
 		else
 		{
+			if (size > m_fileMappingBuffer.GetFileMappingCapacity())
+				return m_logger.Error(TC("File %s has a size (%llu) that is too large to fit in mapping buffer (%s)"), fileName, size, hint);
+
 			auto mappedView = m_fileMappingBuffer.AllocAndMapView(MappedView_Transient, size, alignment, fileName, false);
 			if (!mappedView.memory)
 				return false;
@@ -699,6 +702,9 @@ namespace uba
 			}
 			else
 			{
+				if (size > m_fileMappingBuffer.GetFileMappingCapacity())
+					return m_logger.Error(TC("File %s has a size (%llu) that is too large to fit in mapping buffer (CreateMemoryMapFromView)"), fileName, size);
+
 				auto mappedViewWrite = m_fileMappingBuffer.AllocAndMapView(MappedView_Transient, size, alignment, fileName);
 				if (!mappedViewWrite.memory)
 					return false;
@@ -2244,7 +2250,7 @@ namespace uba
 				if (u64 alignment = GetMemoryMapAlignment(fileName))
 				{
 					MemoryMap map;
-					if (CreateMemoryMapFromFile(map, fileNameKey, fileName.data, false, alignment))
+					if (CreateMemoryMapFromFile(map, fileNameKey, fileName.data, false, alignment, TC("CreateFile")))
 					{
 						out.size = map.size;
 						out.fileName.Append(map.name);

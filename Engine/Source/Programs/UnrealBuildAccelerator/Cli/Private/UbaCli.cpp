@@ -675,22 +675,24 @@ namespace uba
 			u64 fileSize = fa.GetSize();
 			u8* mem = fa.GetData();
 
+			if (fileSize < 16)
+				return logger.Error(TC("File %s is too small to be compressed. Requires at least 16 bytes"), testDecompress.c_str());
+
 			StorageCreateInfo storageInfo(g_rootDir.data, logWriter);
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
 			storageInfo.workManager = &workManager;
 			StorageImpl storage(storageInfo);
 
-			auto& h = *(CompressedObjFileHeader*)mem;
-			if (!h.IsValid())
-				return logger.Error(TC("File %s is not a compressed file"), testDecompress.c_str());
-
 			BinaryReader reader(mem, 0, fileSize);
-			reader.Skip(sizeof(CompressedObjFileHeader));
+
+			auto& h = *(CompressedObjFileHeader*)mem;
+			if (h.IsValid())
+				reader.Skip(sizeof(CompressedObjFileHeader));
 			u64 decompressedSize = reader.ReadU64();
 
 			if (testCompressOriginalSize && decompressedSize != testCompressOriginalSize)
-				return logger.Error(TC("Compressed file %s has wrong decompressed size."), testDecompress.c_str());
+				return logger.Error(TC("Compressed file %s has wrong decompressed size. (Is it compressed?)"), testDecompress.c_str());
 
 			StringBuffer<> dest;
 			dest.Append(storage.GetTempPath()).Append(TC("TestDecompress.tmp"));

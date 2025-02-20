@@ -399,6 +399,11 @@ namespace uba
 		CloseMappingStorage(m_storage[MappedView_Persistent]);
 	}
 
+	u64 FileMappingBuffer::GetFileMappingCapacity()
+	{
+		return (IsWindows ? 32ull : 8ull) * 1024 * 1024 * 1024; // Linux can't have larger than 8gb
+	}
+
 	bool FileMappingBuffer::AddTransient(const tchar* name)
 	{
 		MappingStorage& storage = m_storage[MappedView_Transient];
@@ -532,7 +537,7 @@ namespace uba
 				if (!file->handle.IsValid())
 				{
 					UBA_ASSERT(&storage == &m_storage[MappedView_Transient]);
-					u64 capacity = (IsWindows ? 32ull : 8ull) * 1024 * 1024 * 1024; // Linux can't have larger than 8gb
+					u64 capacity = GetFileMappingCapacity();
 					file-> handle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE | SEC_RESERVE, capacity, nullptr, TC("FileMappingBuffer"));
 					if (!file->handle.IsValid())
 					{
