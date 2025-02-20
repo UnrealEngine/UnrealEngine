@@ -152,7 +152,6 @@ namespace Chaos
 		}
 	}
 
-	// @todo(chaos): This does not handle Unions
 	template <typename SweptGeometry>
 	bool SweepQuery(const FImplicitObject& A, const FRigidTransform3& ATM, const SweptGeometry& B, const FRigidTransform3& BTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD)
 	{
@@ -178,7 +177,9 @@ namespace Chaos
 		const FVec3 LocalDir = ATM.InverseTransformVectorNoScale(Dir);
 
 		// We can optimize some sweeps as a raycast. Sweeps can have zero length and most raycast functions don't handle this.
-		bool bSweepAsRaycast = BType == ImplicitObjectType::Sphere && !bComputeMTD && Length != 0;
+		// Do not allow unions to do this optimization. A union could contain a non-uniform scaled object which would break the optimization.
+		// Each internal object in the union will do the optimization if possible.
+		bool bSweepAsRaycast = BType == ImplicitObjectType::Sphere && !bComputeMTD && Length != 0 && (AType != ImplicitObjectType::Union && AType != ImplicitObjectType::UnionClustered);
 		if (bSweepAsRaycast && IsScaled(AType))
 		{
 			const auto& Scaled = TImplicitObjectScaledGeneric<FReal, 3>::AsScaledChecked(A);
@@ -233,7 +234,6 @@ namespace Chaos
 		}
 		else
 		{
-			//todo: pass bComputeMTD into these functions
 			switch (AType)
 			{
 				case ImplicitObjectType::HeightField:

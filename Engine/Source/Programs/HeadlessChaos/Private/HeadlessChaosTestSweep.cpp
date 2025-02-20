@@ -885,7 +885,37 @@ namespace ChaosTest
 		EXPECT_NEAR(WorldPosition.Z, 303.77856, KINDA_SMALL_NUMBER);
 	}
 
-	struct FTriangleMeshSweepFixture : public testing::Test
+	struct FSphereSweepFixture : public testing::Test
+	{
+		struct FSweepResultData
+		{
+			bool bResult;
+			FReal TOI;
+			FVec3 Position, Normal, FaceNormal;
+			int32 FaceId;
+		};
+
+		FSweepResultData SweepQuerySphere(const FImplicitObject& TestObject, const FRigidTransform3& TestObjectTransform, const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
+		{
+			const Chaos::FSphere Sphere(FVec3::ZeroVector, SphereRadius);
+			const FRigidTransform3 StartTM(SweepStart, TRotation<FReal, 3>::Identity);
+			const FVec3 NormalizedSweepDirection = SweepDirection.GetSafeNormal();
+
+			FSweepResultData Result;
+			Result.bResult = SweepQuery(TestObject, TestObjectTransform, Sphere, StartTM, NormalizedSweepDirection, SweepLength, Result.TOI, Result.Position, Result.Normal, Result.FaceId, Result.FaceNormal, 0.0, bComputeMTD);
+			return Result;
+		}
+
+		FSweepResultData SweepQuerySphere(const FImplicitObject& TestObject, const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
+		{
+			return SweepQuerySphere(TestObject, FRigidTransform3(), SweepStart, SweepDirection, SweepLength);
+		}
+
+		FReal SphereRadius = 25;
+		bool bComputeMTD = true;
+	};
+
+	struct FTriangleMeshSweepFixture : public FSphereSweepFixture
 	{
 		struct FMeshInitData
 		{
@@ -901,14 +931,6 @@ namespace ChaosTest
 					Materials.Emplace(0);
 				}
 			}
-		};
-
-		struct FSweepResultData
-		{
-			bool bResult;
-			FReal TOI;
-			FVec3 Position, Normal, FaceNormal;
-			int32 FaceId;
 		};
 
 		static FMeshInitData CreateSimpleTriInitData()
@@ -949,13 +971,12 @@ namespace ChaosTest
 
 		FSweepResultData SweepSphere(const FTriangleMeshImplicitObject& TriangleMesh, const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
 		{
-			const FReal SphereRadius = 25;
 			const Chaos::FSphere Sphere(FVec3::ZeroVector, SphereRadius);
 			const FRigidTransform3 StartTM(SweepStart, TRotation<FReal, 3>::Identity);
 			const FVec3 NormalizedSweepDirection = SweepDirection.GetSafeNormal();
 
 			FSweepResultData Result;
-			Result.bResult = TriangleMesh.SweepGeom(Sphere, StartTM, NormalizedSweepDirection, SweepLength, Result.TOI, Result.Position, Result.Normal, Result.FaceId, Result.FaceNormal, 0.0, true);
+			Result.bResult = TriangleMesh.SweepGeom(Sphere, StartTM, NormalizedSweepDirection, SweepLength, Result.TOI, Result.Position, Result.Normal, Result.FaceId, Result.FaceNormal, 0.0, bComputeMTD);
 			return Result;
 		}
 
@@ -1218,7 +1239,6 @@ namespace ChaosTest
 
 		FSweepResultData SweepSphere(const TImplicitObjectScaled<FTriangleMeshImplicitObject>& TriangleMesh, const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
 		{
-			const FReal SphereRadius = 25;
 			const Chaos::FSphere Sphere(FVec3::ZeroVector, SphereRadius);
 			const FRigidTransform3 StartTM(SweepStart, TRotation<FReal, 3>::Identity);
 			const FVec3 NormalizedSweepDirection = SweepDirection.GetSafeNormal();
@@ -1419,5 +1439,57 @@ namespace ChaosTest
 		FSweepResultData Result = SweepSphereVsSimpleTri(FVec3(0, 0, 10), FVec3(1, 0, -ValueWithinParallelEpsilon));
 
 		EXPECT_EQ(Result.bResult, true);
+	}
+
+	TEST_F(FSphereSweepFixture, TransformedUnionContainingNonUniformScaledObject_SweepSphere_ResultsAreExpected)
+	{
+		// This test is to catch a bug where a Transformed union with a scaled object would 
+		// ensure because it attempted to go down the sweep as raycast path when there was a non-uniform scale.
+		bComputeMTD = false;
+		SphereRadius = 1;
+
+		
+		// Create a union that has a scaled and non-scaled object
+		FImplicitObjectPtr SphereObjPtr = new FImplicitSphere3(FVec3(0, 0, 5), 1);
+		FImplicitObjectPtr ScaledBoxObjPtr = new TImplicitObjectScaled<FImplicitBox3>(new FImplicitBox3(FVec3(-1), FVec3(1)), FVec3(2, 1, 1));
+		TArray<FImplicitObjectPtr> Objects{ ScaledBoxObjPtr, SphereObjPtr };
+		FImplicitObjectPtr UnionObjectPtr = new FImplicitObjectUnion(MoveTemp(Objects));
+		// Build a transform around the union (this is necessary to produce the bug)
+		FRigidTransform3 ObjTransform(FVec3::Zero(), FRotation3::Identity, FVec3(1));
+		TImplicitObjectTransformed<FReal, 3> TestObject(UnionObjectPtr, ObjTransform);
+
+		// Test a few configurations to make sure we hit and don't hit where expected
+		FSweepResultData Result;
+
+		// To the left of the box
+		Result = SweepQuerySphere(TestObject, FVec3(-3.1, 20, 0), FVec3(0, -1, 0));
+		EXPECT_EQ(Result.bResult, false);
+
+		// Should hit left edge of the box
+		Result = SweepQuerySphere(TestObject, FVec3(-2, 20, 0), FVec3(0, -1, 0));
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 18, KINDA_SMALL_NUMBER);
+
+		// Should hit right edge of the box
+		Result = SweepQuerySphere(TestObject, FVec3(2, 20, 0), FVec3(0, -1, 0));
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 18, KINDA_SMALL_NUMBER);
+
+		// To the right of the box
+		Result = SweepQuerySphere(TestObject, FVec3(3.1, 20, 0), FVec3(0, -1, 0));
+		EXPECT_EQ(Result.bResult, false);
+
+		// Center of the sphere
+		Result = SweepQuerySphere(TestObject, FVec3(0, 20, 5), FVec3(0, -1, 0));
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 18, KINDA_SMALL_NUMBER);
+
+		// To the left of the sphere
+		Result = SweepQuerySphere(TestObject, FVec3(-2.1, 20, 5), FVec3(0, -1, 0));
+		EXPECT_EQ(Result.bResult, false);
+
+		// To the right of the sphere
+		Result = SweepQuerySphere(TestObject, FVec3(2.1, 20, 5), FVec3(0, -1, 0));
+		EXPECT_EQ(Result.bResult, false);
 	}
 }
