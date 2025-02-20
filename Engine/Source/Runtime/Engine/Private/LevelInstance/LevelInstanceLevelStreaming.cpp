@@ -331,13 +331,15 @@ void ULevelStreamingLevelInstance::ResetLevelInstanceLoaders()
 			LinkerLoad->DetachLoader();
 		}
 
-		ForEachObjectWithOuter(LoadedLevel, [](UObject* InObject)
+		TArray<UObject*> PackagesToReset;
+		ForEachObjectWithOuter(LoadedLevel, [&PackagesToReset](UObject* InObject)
 		{
 			if (InObject && InObject->IsPackageExternal())
 			{
-				ResetLoaders(InObject->GetExternalPackage());
+				PackagesToReset.Add(InObject->GetExternalPackage());
 			}
 		}, /*bIncludeNestedObjects*/ true);
+		ResetLoaders(PackagesToReset);
 
 		bResetLoadersCalled = true;
 	}
