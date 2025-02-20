@@ -958,9 +958,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	  **/
 	TOptional<bool> HadLayersContentAtPostLoadTime;
 
-	/** Enable compressed heightmap texture storage. This setting can be overridden by the per-platform CVar landscape.HeightmapCompressionMode */
-	UPROPERTY(EditAnywhere, Category = Landscape, AdvancedDisplay, meta = (LandscapeInherited))
-	bool bUseCompressedHeightmapStorage = false;
+	UE_DEPRECATED(5.6, "This has been replaced by the per-platform CVar landscape.HeightmapCompressionMode")
+	UPROPERTY()
+	bool bUseCompressedHeightmapStorage_DEPRECATED = false;
 
 	/** Strip Physics/collision components when cooked for client */
 	UPROPERTY(EditAnywhere, Category = Landscape, AdvancedDisplay, meta = (LandscapeOverridable))

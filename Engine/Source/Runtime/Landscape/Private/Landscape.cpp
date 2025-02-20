@@ -233,9 +233,8 @@ static FAutoConsoleVariableRef CVarLandscapeHeightmapCompressionMode(
 	TEXT("landscape.HeightmapCompressionMode"),
 	GLandscapeHeightmapCompressionMode,
 	TEXT("Defines whether compression is applied to landscapes.  Can be defined per platform.\n")
-	TEXT(" 0: use the per-landscape setting bUseCompressedHeightmapStorage\n")
-	TEXT(" 1: force enable heightmap compression on all landscapes, regardless of the per-landscape setting bUseCompressedHeightmapStorage (default)\n")
-	TEXT(" -1: force disable heightmap compression on all landscapes\n"),
+	TEXT(" 0: force disable heightmap compression on all landscapes\n")
+	TEXT(" 1: force enable heightmap compression on all landscapes (default)\n"),
 	ECVF_Preview | ECVF_ReadOnly);
 
 int32 GLandscapeHeightmapCompressionMipThreshold = 32;
@@ -3872,7 +3871,7 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			CVarLandscapeHeightmapCompressionMipThreshold->GetValue(HeightmapCompressionMipThreshold);
 		}
 
-		const bool bShouldCompressHeightmap = (HeightmapCompressionMode == 0) ? bUseCompressedHeightmapStorage : (HeightmapCompressionMode > 0);
+		const bool bShouldCompressHeightmap = (HeightmapCompressionMode > 0);
 		const bool bIsStreamingProxy = this->IsA<ALandscapeStreamingProxy>();
 		const bool bUseEdgeFixups = bIsStreamingProxy;
 		const bool bUpdateSnapshotNow = true;
