@@ -490,7 +490,7 @@ void FAssetDataDiscoveryCache::QueueAdd(FString DirName, FFileJournalFileHandle 
 	{
 		return;
 	}
-	ScanQueueDirHandles.Enqueue(FDiscoveredSubDirData(MoveTemp(DirName), MoveTemp(JournalHandle), bIsReparsePoint));
+	ScanQueueDirHandles.Enqueue(FDiscoveredSubDirData{MoveTemp(DirName), MoveTemp(JournalHandle), bIsReparsePoint});
 }
 
 void FCachedVolumeInfo::ConditionalConstruct(const FString& InVolumeName)
