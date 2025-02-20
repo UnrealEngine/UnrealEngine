@@ -752,9 +752,10 @@ namespace Gauntlet
 			{
 				if (ex.InnerException != null && ex.InnerException is WebException
 					&& (ex.InnerException as WebException).Response != null
-					&& ((ex.InnerException as WebException).Response as HttpWebResponse).StatusCode == HttpStatusCode.Conflict)
+					&& ((ex.InnerException as WebException).Response is HttpWebResponse WebResponse)
+					&& WebResponse.StatusCode == HttpStatusCode.Conflict)
 				{
-					// Reservation failed for lack of devices
+					// Reservation failed, usually for lack of devices
 					// Return false to let attempt loop to kick in
 					Log.Info(ex.Message);
 					return false;
@@ -766,7 +767,7 @@ namespace Gauntlet
 
 		public bool TryReserveDevices(int Attempts)
 		{
-			for (; Attempts > 0; --Attempts)
+			for (int RemainingAttempts = Attempts; RemainingAttempts > 0; --RemainingAttempts)
 			{
 				if(Globals.CancelSignalled)
 				{
@@ -784,7 +785,7 @@ namespace Gauntlet
 				}
 			}
 
-			Log.Error("Failed to reserve devices after {Attempts}", Attempts);
+			Log.Error("Failed to reserve devices after {Attempts} attempts", Attempts);
 			ReleaseSessionDevices();
 			return false;
 		}
@@ -862,7 +863,7 @@ namespace Gauntlet
 				}
 				catch (Exception Ex)
 				{
-					if(IsOutOfSpaceException(Ex) || IsOverlayException(Ex))
+					if(IsOutOfSpaceException(Ex) || IsOverlayException(Ex) || Ex is not DeviceException)
 					{
 						RemainingAttempts = 0;
 						ReleaseSessionDevices();
