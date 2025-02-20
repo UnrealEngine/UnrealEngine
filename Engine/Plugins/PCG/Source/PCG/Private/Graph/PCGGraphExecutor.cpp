@@ -66,7 +66,7 @@ namespace PCGGraphExecutor
 
 	TAutoConsoleVariable<bool> CVarGraphMultithreading(
 		TEXT("pcg.GraphMultithreading"),
-		false,
+		true,
 		TEXT("Controls whether the graph can dispatch multiple tasks at the same time"));
 
 #if WITH_EDITOR
