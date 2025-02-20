@@ -1080,15 +1080,15 @@ public:
 	FORCEINLINE_STATS ~FScopeCycleCounterUObject()
 	{
 #if ENABLE_STATNAMEDEVENTS_UOBJECT && CPUPROFILERTRACE_ENABLED
-		AutoRTFM::PopOnAbortHandler(this);
-
-		UE_AUTORTFM_OPEN
+		if (bPop)
 		{
-			if (bPop)
+			AutoRTFM::PopOnAbortHandler(this);
+
+			UE_AUTORTFM_OPEN
 			{
 				FCpuProfilerTrace::OutputEndEvent();
-			}
-		};
+			};
+		}
 #endif
 	}
 };

@@ -80,15 +80,14 @@ namespace UE::Stats::Private
 
 		FORCEINLINE ~TScopeCycleCounterBase()
 		{
-			AutoRTFM::PopOnAbortHandler(this);
-
-			UE_AUTORTFM_OPEN
+			if (bPop)
 			{
-				if (bPop)
+				AutoRTFM::PopOnAbortHandler(this);
+				UE_AUTORTFM_OPEN
 				{
 					FPlatformMisc::EndNamedEvent();
-				}
-			};
+				};
+			}
 		}
 
 		FORCEINLINE static bool CanEmitStat(const TStatId& Stat)
