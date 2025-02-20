@@ -899,9 +899,10 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 	: IoStore(InIoStore)
 	, Cache(MoveTemp(InCache))
 	, Stats(BackendStatus)
-	, DefaultHostGroup(FName("Default"))
 	, CurrentThreadPriority(EThreadPriority::TPri_Num)
 {
+	DefaultHostGroup = FHostGroupManager::Get().Register(FName("DefaultOnDemand")).ConsumeValueOrDie();
+
 	EndpointTestPath = Config.TocPath;
 	if (Config.DistributionUrl.IsEmpty() == false)
 	{
@@ -1248,7 +1249,7 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 
 	// Currently all requests are assigned the DefaultHostGroup
 	// TODO: When next fixing this, make sure we deal with the !DefaultHostGroup.IsConnected() above
-	ChunkRequest->HostGroup = DefaultHostGroup;
+	ChunkRequest->HostGroup = ChunkInfo.HostGroup();
 
 	Stats.OnHttpEnqueue();
 	HttpRequests.EnqueueByPriority(ChunkRequest);

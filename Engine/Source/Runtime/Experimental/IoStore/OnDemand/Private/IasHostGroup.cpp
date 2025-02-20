@@ -2,6 +2,7 @@
 
 #include "IasHostGroup.h"
 
+#include "Algo/Find.h"
 #include "HAL/IConsoleManager.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandHostGroup.h"
@@ -284,6 +285,50 @@ int32 FIASHostGroup::GetPrimaryHostIndex() const
 TConstArrayView<FAnsiString> FIASHostGroup::GetHostUrls() const
 {
 	return Impl->HostGroup.Hosts();
+}
+
+FHostGroupManager& FHostGroupManager::Get()
+{
+	static FHostGroupManager Instance;
+	return Instance;
+}
+
+TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name)
+{
+	FIASHostGroup HostGroup(Name);
+
+	HostGroups.Add(HostGroup);
+
+	return MoveTemp(HostGroup);
+}
+
+TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name, TConstArrayView<FAnsiString> HostUrls)
+{
+	TIoStatusOr<FIASHostGroup> Result = FIASHostGroup::Create(Name, HostUrls);
+
+	if (Result.IsOk())
+	{
+		HostGroups.Add(Result.ValueOrDie());
+	}
+
+	return Result;
+}
+
+FIASHostGroup FHostGroupManager::Find(FName Name)
+{
+	FIASHostGroup* FoundHostGroup = Algo::FindByPredicate(HostGroups, [Name](const FIASHostGroup& HostGroup)->bool
+	{
+		return HostGroup.GetName() == Name;
+	});
+
+	if (FoundHostGroup != nullptr)
+	{
+		return *FoundHostGroup;
+	}
+	else
+	{
+		return FIASHostGroup();
+	}
 }
 
 } //namespace UE::IoStore

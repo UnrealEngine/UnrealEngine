@@ -63,4 +63,24 @@ private:
 	
 };
 
+class FHostGroupManager final
+{
+	FHostGroupManager() =default;
+	~FHostGroupManager() = default;
+
+public:
+
+	static FHostGroupManager& Get(); 
+
+	// TODO: Note that currently we have no way to remove FIASHostGroups
+
+	TIoStatusOr<FIASHostGroup> Register(FName Name); // <- Unresolved
+	TIoStatusOr<FIASHostGroup> Register(FName Name, TConstArrayView<FAnsiString> HostUrls); // <- Resolved
+
+	FIASHostGroup				Find(FName Name);
+private:
+
+	TArray<FIASHostGroup> HostGroups;
+};
+
 } //namespace UE::IoStore

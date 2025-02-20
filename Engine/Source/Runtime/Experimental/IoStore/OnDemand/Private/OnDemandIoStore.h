@@ -8,10 +8,11 @@
 #include "Containers/AnsiString.h"
 #include "Containers/BitArray.h"
 #include "IO/IoBuffer.h"
-#include "IO/IoStoreOnDemand.h"
-#include "IO/IoHash.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoChunkId.h"
+#include "IO/IoHash.h"
+#include "IO/IoStoreOnDemand.h"
+#include "IasHostGroup.h"
 #include "Misc/AES.h"
 #include "Misc/EnumClassFlags.h"
 
@@ -150,6 +151,7 @@ struct FOnDemandContainer
 	FAES::FAESKey							EncryptionKey;
 	FSharedContainerHeader					Header;
 	FOnDemandHostGroup						HostGroup;
+	FIASHostGroup							IasHostGroup;
 	FString									EncryptionKeyGuid;
 	FString									Name;
 	FString									MountId;
@@ -248,7 +250,7 @@ struct FOnDemandChunkInfo
 	inline TConstArrayView<FIoBlockHash>	BlockHashes() const;
 	FAnsiStringView							ChunksDirectory() const { return SharedContainer->ChunksDirectory; }
 	const FOnDemandChunkEntry&				ChunkEntry() const { return Entry; }
-	inline FOnDemandHostGroup				HostGroup() const;
+	inline FIASHostGroup					HostGroup() const;
 
 	bool									IsValid() const { return SharedContainer.IsValid(); }
 	operator								bool() const { return IsValid(); }
@@ -279,9 +281,9 @@ TConstArrayView<FIoBlockHash> FOnDemandChunkInfo::BlockHashes() const
 		: TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + Entry.BlockOffset, Entry.BlockCount);
 }
 
-FOnDemandHostGroup FOnDemandChunkInfo::HostGroup() const
+FIASHostGroup FOnDemandChunkInfo::HostGroup() const
 {
-	return SharedContainer->HostGroup;
+	return SharedContainer->IasHostGroup;
 }
 
 FOnDemandChunkInfo FOnDemandChunkInfo::Find(FSharedOnDemandContainer Container, const FIoChunkId& ChunkId)
