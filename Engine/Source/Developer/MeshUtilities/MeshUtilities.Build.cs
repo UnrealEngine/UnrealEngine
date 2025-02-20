@@ -81,6 +81,6 @@ public class MeshUtilities : ModuleRules
             AddEngineThirdPartyPrivateStaticDependencies(Target, "DX9");
 		}
 
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "Embree3");
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "Embree");
 	}
 }

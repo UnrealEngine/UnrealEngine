@@ -26,7 +26,7 @@ namespace UnrealBuildTool.Rules
 			PrivateIncludePathModuleNames.Add("MeshUtilitiesCommon");
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "metis");
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "MikkTSpace");
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "Embree3");
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "Embree");
 		}
 	}
 }

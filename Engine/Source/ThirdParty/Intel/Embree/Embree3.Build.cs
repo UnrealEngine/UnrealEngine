@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
+using System;
 using System.IO;
 using System.Collections.Generic;
 
+[Obsolete("Embree3 is deprecated since UE 5.6 - use Embree (with no version number) instead.")]
 public class Embree3 : ModuleRules
 {
 	public Embree3(ReadOnlyTargetRules Target) : base(Target)
