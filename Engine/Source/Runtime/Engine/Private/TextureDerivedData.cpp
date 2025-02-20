@@ -22,6 +22,7 @@
 #include "VT/VirtualTextureBuiltData.h"
 #include "Misc/ConfigCacheIni.h"
 #include "RenderingThread.h"
+#include "Interfaces/ITextureFormat.h"
 
 #if WITH_EDITOR
 
@@ -36,7 +37,6 @@
 #include "ImageUtils.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Interfaces/ITextureFormat.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "UObject/ArchiveCookContext.h"
 #include "VT/LightmapVirtualTexture.h"
@@ -2583,33 +2583,8 @@ int32 FTexturePlatformData::GetNumNonStreamingMips(bool bIsStreamingPossible) co
 	}
 	else
 	{
-		int32 MipCount = Mips.Num();
-		int32 NumNonStreamingMips = 1;
 		// MipCount >= 2 and bIsStreamingPossible
-
-		// Take in to account the min resident limit.
-		NumNonStreamingMips = FMath::Max(NumNonStreamingMips, (int32)GetNumMipsInTail());
-		NumNonStreamingMips = FMath::Max(NumNonStreamingMips, UTexture2D::GetStaticMinTextureResidentMipCount());
-		NumNonStreamingMips = FMath::Min(NumNonStreamingMips, MipCount);
-
-		if ( RequiresBlock4Alignment(PixelFormat) )
-		{
-			// ensure the top non-streamed mip (and all streamed mips) size is >= BlockSize (and a multiple of block size!)
-			
-			// note: this is not right for non pow 2; NeverStream should set !bIsStreamingPossible in that case
-			if ( FMath::IsPowerOfTwo(Mips[0].SizeX) && FMath::IsPowerOfTwo(Mips[0].SizeY) )
-			{
-				NumNonStreamingMips = FMath::Max<int32>(NumNonStreamingMips, MipCount - FPlatformMath::FloorLog2(Mips[0].SizeX / 4));
-				NumNonStreamingMips = FMath::Max<int32>(NumNonStreamingMips, MipCount - FPlatformMath::FloorLog2(Mips[0].SizeY / 4));
-			}
-			else
-			{
-				// should have !bIsStreamingPossible, so we should not hit this branch, but it's not reliable
-				NumNonStreamingMips = MipCount;
-			}
-		}
-
-		return NumNonStreamingMips;
+		return GetNumNonStreamingMipsDirect(Mips.Num(), Mips[0].SizeX, Mips[0].SizeY, PixelFormat, GetNumMipsInTail(), UTexture2D::GetStaticMinTextureResidentMipCount());
 	}
 }
 

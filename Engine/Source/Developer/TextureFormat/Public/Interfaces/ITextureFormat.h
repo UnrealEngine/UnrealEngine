@@ -108,6 +108,9 @@ struct FEncodedTextureExtendedData
 * "Inline" textures are loaded with the texture asset, and streaming textures are loaded on demand.
 * Generally, 7 of the smallest mips are inlined, however some platforms pack a lot of mips in to a single
 * allocation ("packed mip tail" = NumMipsInTail). Those mips must all be inlined.
+*
+* This function is used primarily for determining where to put mips in the DDC. Runtime inlining is subject
+* to further constraints and must use the GetNumNonStreamingMipsDirect() function.
 * 
 * InNumMips			    The total mips that the texture contains.
 * InExtendedData	    If the texture is being built for a platform that provides extended data, pass it
@@ -140,6 +143,56 @@ static int32 GetNumStreamingMipsDirect(int32 InNumMips, bool bInCubeMap, bool bI
 	}
 	return NumStreamingMips;
 }
+
+/**
+	Return how many mips need to be inlined for the given texture properties. This pays attention to runtime
+	size restrictions and should be used for serializing cooked data.
+
+	InNumMips, InTopMipSizeX, InTopMipSizeY must all be sizes _before_ any LOD stripping during cook, with the expectation
+	that the returned value is verified against the remaining mip count after LOD stripping.
+
+	This function is not valid if streaming is disabled for the texture.
+*/
+static int32 GetNumNonStreamingMipsDirect(int32 InNumMips, int32 InTopMipSizeX, int32 InTopMipSizeY, EPixelFormat InPixelFormat, int32 InNumMipsInTail, int32 InNumInlineDerivedMips)
+{
+	if (InNumMips <= 1)
+	{
+		return InNumMips;
+	}
+
+	int32 NumNonStreamingMips = 1;
+
+	// Take the min resident limit into account.
+	if (InNumMipsInTail)
+	{
+		// If we have a tail, it can't be broken up so the whole thing must be non streaming.
+		NumNonStreamingMips = FMath::Max(NumNonStreamingMips, InNumMipsInTail);
+	}
+	NumNonStreamingMips = FMath::Max(NumNonStreamingMips, InNumInlineDerivedMips);
+	NumNonStreamingMips = FMath::Min(NumNonStreamingMips, InNumMips);
+
+	if ( RequiresBlock4Alignment(InPixelFormat) )
+	{
+		// ensure the top non-streamed mip (and all streamed mips) size is >= BlockSize (and a multiple of block size!)
+			
+		// note: this is not right for non pow 2; NeverStream should set !bIsStreamingPossible in that case
+		if ( FMath::IsPowerOfTwo(InTopMipSizeX) && FMath::IsPowerOfTwo(InTopMipSizeY) )
+		{
+			// This is not right for textures smaller than 4x4, however such textures are already non-streaming due to
+			// NumInlineDerivedMips (which is functionally hard coded to 7).
+			NumNonStreamingMips = FMath::Max<int32>(NumNonStreamingMips, InNumMips - FPlatformMath::FloorLog2(InTopMipSizeX / 4));
+			NumNonStreamingMips = FMath::Max<int32>(NumNonStreamingMips, InNumMips - FPlatformMath::FloorLog2(InTopMipSizeY / 4));
+		}
+		else
+		{
+			// should never get here as streaming should be disabled in this case, so we should not hit this branch, but it's not reliable
+			NumNonStreamingMips = InNumMips;
+		}
+	}
+
+	return NumNonStreamingMips;
+}
+
 
 // Everything necessary to know the memory layout for an encoded untiled unpacked texture (i.e. enough information
 // to describe the texture entirely to a PC hardware API).
@@ -280,9 +333,29 @@ struct FEncodedTextureDescription
 		return WidthInBlocks * GPixelFormats[PixelFormat].BlockBytes;
 	}
 
+	// This is the number of streaming mips without any restrictions associated with block size alignment. It's used
+	// primarily for where mips go in the DDC.
 	int32 GetNumStreamingMips(const FEncodedTextureExtendedData* InExtendedData, const FTextureEngineParameters& InEngineParameters) const
 	{
 		return GetNumStreamingMipsDirect(NumMips, bCubeMap, bVolumeTexture, bTextureArray, InExtendedData, InEngineParameters);
+	}
+
+	// This is the number of nonstreaming mips that works for cooking and thus is aware of block alignment concerns for runtime use.
+	// Only call this if streaming is possible.
+	int32 GetNumNonStreamingMips(const FEncodedTextureExtendedData* InExtendedData, const FTextureEngineParameters& InEngineParameters)
+	{
+		return GetNumNonStreamingMipsDirect(NumMips, TopMipSizeX, TopMipSizeY, PixelFormat, InExtendedData ? InExtendedData->NumMipsInTail : 0, InEngineParameters.NumInlineDerivedMips);
+	}
+
+	// Fills out the given array with linear mip sizes for the number of mips this texture has. These sizes are only valid
+	// if the texture is linear and has no packed mip tail (i.e. no associated FEncodedTextureExtendedData).
+	void GetLinearMipSizesInBytes(TArray<uint64, TInlineAllocator<FEncodedTextureExtendedData::MAX_TEXTURE_MIP_COUNT>>& OutMipSizesInBytes) const
+	{
+		OutMipSizesInBytes.SetNumUninitialized(NumMips);
+		for (int32 MipIndex = 0; MipIndex < NumMips; MipIndex++)
+		{
+			OutMipSizesInBytes[MipIndex] = GetMipSizeInBytes(MipIndex);
+		}
 	}
 
 	// Convenience function for iterating over the encoded mips when you need to know how many mips are represented. Use as:
@@ -534,11 +607,7 @@ public:
 	[[nodiscard]] virtual FEncodedTextureExtendedData GetExtendedDataForTexture(const FEncodedTextureDescription& InTextureDescription, int8 InLODBias) const
 	{
 		FEncodedTextureExtendedData ExtendedData;
-		ExtendedData.MipSizesInBytes.SetNumUninitialized(InTextureDescription.NumMips);
-		for (int32 MipIndex = 0; MipIndex < InTextureDescription.NumMips; MipIndex++)
-		{
-			ExtendedData.MipSizesInBytes[MipIndex] = InTextureDescription.GetMipSizeInBytes(MipIndex);
-		}
+		InTextureDescription.GetLinearMipSizesInBytes(ExtendedData.MipSizesInBytes);
 		return ExtendedData;
 	}
 

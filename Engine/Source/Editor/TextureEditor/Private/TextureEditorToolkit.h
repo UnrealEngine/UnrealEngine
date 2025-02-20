@@ -334,7 +334,7 @@ private:
 	TSharedRef<SDockTab> HandleTabSpawnerSpawnProperties(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> HandleTabSpawnerSpawnViewport( const FSpawnTabArgs& Args );
 	TSharedRef<SDockTab> HandleTabSpawnerSpawnOodle(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> HandleTabSpawnerSpawnFormats(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> HandleTabSpawnerSpawnPlatforms(const FSpawnTabArgs& Args);
 
 	// Callback for toggling the Texture Border action.
 	void HandleTextureBorderActionExecute( );
@@ -404,7 +404,7 @@ private:
 
 	/** Oodle tab */
 	TSharedPtr<SVerticalBox> OodleTabContainer;
-	TSharedPtr<SVerticalBox> FormatsTabContainer;
+	TSharedPtr<SVerticalBox> PlatformsTabContainer;
 
 	/** Properties tab */
 	TSharedPtr<SVerticalBox> TextureProperties;
@@ -526,10 +526,22 @@ public:
 		// Pixel formats for whether we detected alpha in the texture source. Only
 		// matters for Auto* texture formats. If we don't know the texture source alpha
 		// information we show both.
-		EPixelFormat PixelFormat_AlphaTrue;
-		EPixelFormat PixelFormat_AlphaFalse;
-		bool bKnowAlphaTransparency;
-		bool bHasTransparentAlpha;
+		EPixelFormat PixelFormat_AlphaTrue = PF_Unknown;
+		EPixelFormat PixelFormat_AlphaFalse = PF_Unknown;
+		bool bKnowAlphaTransparency = false;
+		bool bHasTransparentAlpha = false;
+		bool bIsVirtual = false;
+		int32 Width = 0;
+		int32 Height = 0;
+		int32 NumMips_TotalAfterLOD = 0;
+		int32 NumMips_Optional = 0;
+		int32 NumMips_Streaming = 0;
+		int32 NumMips_Tail = 0;
+		int8 LODBias = 0;
+		uint64 MipChainSizeInBytes_Streaming = 0;
+		uint64 MipChainSizeInBytes_Inline = 0;
+		uint64 MipChainSizeInBytes_Optional = 0;
+		TArray<uint64, TInlineAllocator<MAX_TEXTURE_MIP_COUNT>> MipSizesInBytes;
 	};
 private:
 
@@ -606,5 +618,5 @@ private:
 	static const FName ViewportTabId;
 	static const FName PropertiesTabId;
 	static const FName OodleTabId;
-	static const FName FormatsTabId;
+	static const FName PlatformsTabId;
 };
