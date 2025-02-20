@@ -227,6 +227,12 @@ namespace Jupiter
 		/// Max number of keys returned in a single request when listing S3
 		/// </summary>
 		public int PerPrefixMaxKeys { get; set; } = 10_000;
+
+		/// <summary>
+		/// Max size of bytes that is buffered into memory before switching to filesystem buffers
+		/// Larger value means more RAM used but less load on the filesystem.
+		/// </summary>
+		public int MultiPartMaxMemoryBufferSize { get; set; } = int.MaxValue;
 	}
 
 	public class GCSettings

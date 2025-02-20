@@ -509,7 +509,7 @@ namespace Jupiter.Implementation
 						});
 
 						long totalSize = lengths.Sum();
-						if (totalSize < int.MaxValue)
+						if (totalSize < _settings.CurrentValue.MultiPartMaxMemoryBufferSize)
 						{
 							Stream s = new MemoryStream(new byte[(int)totalSize]);
 							for (int i = 0; i < parts.Length; i++)
