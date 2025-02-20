@@ -205,6 +205,11 @@ bool UPCGMetadataTransformSettings::IsPinDefaultValueEnabled(const FName PinLabe
 
 EPCGMetadataTypes UPCGMetadataTransformSettings::GetPinDefaultValueType(const FName PinLabel) const
 {
+	return GetPinInitialDefaultValueType(PinLabel);
+}
+
+EPCGMetadataTypes UPCGMetadataTransformSettings::GetPinInitialDefaultValueType(const FName PinLabel) const
+{
 	if (PinLabel == PCGMetadataSettingsBaseConstants::LerpRatioLabel)
 	{
 		return EPCGMetadataTypes::Double;

@@ -61,6 +61,7 @@ public:
 	//~Begin IPCGSettingsDefaultValueProvider interface
 	virtual bool IsPinDefaultValueEnabled(FName PinLabel) const override;
 	virtual EPCGMetadataTypes GetPinDefaultValueType(FName PinLabel) const override;
+	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override;
 	//~End IPCGSettingsDefaultValueProvider interface
 protected:
 	//~Begin UPCGSettings interface
