@@ -5122,7 +5122,7 @@ namespace VulkanRHI
 
 
 
-	FSemaphore::FSemaphore(FVulkanDevice& InDevice, EVulkanSemaphoreFlags InFlags)
+	FSemaphore::FSemaphore(FVulkanDevice& InDevice, EVulkanSemaphoreFlags InFlags, uint64 InInitialTimelineValue)
 		: Device(InDevice)
 		, SemaphoreHandle(VK_NULL_HANDLE)
 		, Flags(InFlags)
@@ -5137,7 +5137,7 @@ namespace VulkanRHI
 			checkf(InDevice.GetOptionalExtensions().HasKHRTimelineSemaphore, TEXT("Trying to create timeline semaphore without device support!"));
 			ZeroVulkanStruct(TypeCreateInfo, VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO);
 			TypeCreateInfo.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
-			TypeCreateInfo.initialValue = 0;
+			TypeCreateInfo.initialValue = (uint64_t)InInitialTimelineValue;
 			CreateInfo.pNext = &TypeCreateInfo;
 		}
 
