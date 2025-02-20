@@ -21,13 +21,12 @@ public class PhysicsControl : ModuleRules
 			{
 				"AnimationCore",
 				"AnimGraphRuntime",
-				"Chaos",
-				"ChaosCore",
 				"Core",
 				"CoreUObject",
-				"Engine",
-				"PhysicsCore"
+				"Engine"
 			}
 		);
+
+		SetupModulePhysicsSupport(Target);
 	}
 }

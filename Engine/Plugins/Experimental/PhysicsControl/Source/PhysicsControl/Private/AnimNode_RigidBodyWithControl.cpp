@@ -30,6 +30,10 @@
 
 #include "Chaos/PBDJointConstraintTypes.h"
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
+#include "ChaosVDRuntimeModule.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_RigidBodyWithControl)
 
 LLM_DEFINE_TAG(Animation_RigidBodyWithControl);
@@ -990,6 +994,12 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 	if(bEnabled)
 	{
 		PhysicsSimulation = new ImmediatePhysics::FSimulation();
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		PhysicsSimulation->GetChaosVDContextData().Id = FChaosVDRuntimeModule::Get().GenerateUniqueID();
+		PhysicsSimulation->GetChaosVDContextData().Type = static_cast<int32>(EChaosVDContextType::Solver);
+#endif
+
 		PhysicsSimulation->SetRewindVelocities(true);
 
 		const int32 NumBodies = PhysicsAssetToUse->SkeletalBodySetups.Num();

@@ -20,16 +20,15 @@ public class ControlRigPhysics : ModuleRules
 			new string[]
 			{
 				"ControlRig",
-				"Chaos",
-				"ChaosCore",
 				"Core",
 				"CoreUObject",
 				"Engine",
-				"PhysicsCore",
 				"RigVM"
 			}
 		);
-		
+
+		SetupModulePhysicsSupport(Target);
+
 		if (Target.bBuildEditor == true)
 		{
 			PrivateDependencyModuleNames.AddRange(

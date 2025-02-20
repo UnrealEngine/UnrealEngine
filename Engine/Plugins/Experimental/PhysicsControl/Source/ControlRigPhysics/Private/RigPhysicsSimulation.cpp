@@ -36,6 +36,10 @@
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/BodySetup.h"
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
+#include "ChaosVDRuntimeModule.h"
+#endif
+
 #include "Logging/LogMacros.h"
 
 DEFINE_LOG_CATEGORY(LogRigPhysics);
@@ -109,6 +113,12 @@ void FRigPhysicsSimulation::InitialiseSimulation(const FRigPhysicsSolverComponen
 	DestroyPhysicsSimulation();
 
 	Simulation = MakeShared<ImmediatePhysics::FSimulation>();
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	Simulation->GetChaosVDContextData().Id = FChaosVDRuntimeModule::Get().GenerateUniqueID();
+	Simulation->GetChaosVDContextData().Type = static_cast<int32>(EChaosVDContextType::Solver);
+#endif
+
 	// This is needed so that when using a fixed timestep, velocities are rewound as well as
 	// positions. This is not only more accurate, but it's needed in order to get soft constraint
 	// behavior (in particular, for controls) that behave fairly independently of the control-rig
