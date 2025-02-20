@@ -7,10 +7,12 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "Evaluation/MovieSceneEvalTemplate.h"
+#include "GameFramework/Actor.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Sections/MovieSceneHookSection.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "Compilation/IMovieSceneTrackTemplateProducer.h"
+
 #include "MovieSceneTestObjects.generated.h"
 
 USTRUCT()
@@ -156,3 +158,43 @@ public:
 		return TriggerTimes;
 	}
 };
+
+USTRUCT(BlueprintType)
+struct FTestMovieSceneStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	float First = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	float Second = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	FVector Vector;
+};
+
+UCLASS(MinimalAPI, BlueprintType)
+class ATestMovieSceneArrayPropertiesActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	FVector TestVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TArray<float> MultipleFloats;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	FTestMovieSceneStruct SingleStruct;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
+	TArray<FTestMovieSceneStruct> MultipleStructs;
+
+	ATestMovieSceneArrayPropertiesActor(const FObjectInitializer& ObjInit)
+		: AActor(ObjInit)
+	{}
+};
+

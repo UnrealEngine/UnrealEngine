@@ -132,7 +132,20 @@ protected:
 
 private:
 
-	void AddPropertyMenuItems(FMenuBuilder& AddTrackMenuBuilder, TArray<FPropertyPath> KeyableProperties, int32 PropertyNameIndexStart, int32 PropertyNameIndexEnd);
+	struct FPropertyMenuData
+	{
+		FString MenuName;
+		FPropertyPath PropertyPath;
+
+		bool operator< (const FPropertyMenuData& Other) const
+		{
+			int32 CompareResult = MenuName.Compare(Other.MenuName);
+			return CompareResult < 0;
+		}
+	};
+
+	void AddPropertyMenuItems(FMenuBuilder& AddTrackMenuBuilder, int32 NumStartingBlocks, TArray<FPropertyPath> KeyablePropertyPaths, int32 PropertyNameIndexStart);
+	void AddPropertyMenuItem(FMenuBuilder& AddTrackMenuBuilder, const FPropertyMenuData& KeyablePropertyMenuData);
 	void HandleAddTrackSubMenuNew(FMenuBuilder& AddTrackMenuBuilder, TArray<FPropertyPath> KeyablePropertyPaths, int32 PropertyNameIndexStart);
 	void HandlePropertyMenuItemExecute(FPropertyPath PropertyPath);
 
