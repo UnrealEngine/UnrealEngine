@@ -21,11 +21,12 @@ public:
 	static TIoStatusOr<FIASHostGroup> Create(FName Name, TConstArrayView<FString> HostUrls);
 
 	FIASHostGroup();
-	FIASHostGroup(FName Name);
+	FIASHostGroup(FName Name, FAnsiStringView TestPath);
 	FIASHostGroup(FName Name, FOnDemandHostGroup&& HostGroup);
 	~FIASHostGroup() = default;
 
 	FName GetName() const;
+	const FAnsiString& GetTestPath() const;
 
 	bool IsResolved() const;
 	bool IsConnected() const;
@@ -43,7 +44,7 @@ public:
 		FailedToConnect,
 	};
 
-	EReconnectionResult AttemptReconnection(FAnsiStringView TestPath, uint32 TimeoutMs, std::atomic_bool& CancellationToken);
+	EReconnectionResult AttemptReconnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken);
 
 	void OnSuccessfulResponse();
 	bool OnFailedResponse();
@@ -74,7 +75,7 @@ public:
 
 	// TODO: Note that currently we have no way to remove FIASHostGroups
 
-	TIoStatusOr<FIASHostGroup> Register(FName Name); // <- Unresolved
+	TIoStatusOr<FIASHostGroup> Register(FName Name, FAnsiStringView TestPath); // <- Unresolved
 	TIoStatusOr<FIASHostGroup> Register(FName Name, TConstArrayView<FAnsiString> HostUrls); // <- Resolved
 
 	FIASHostGroup				Find(FName Name);

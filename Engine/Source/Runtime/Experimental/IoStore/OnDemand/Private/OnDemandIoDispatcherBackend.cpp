@@ -851,7 +851,6 @@ public:
 private:
 	bool Resolve(FIoRequestImpl* Request);
 
-	const FAnsiString& GetEndpointTestPath() const;
 	void ConditionallyStartBackendThread();
 	void CompleteRequest(FChunkRequest* ChunkRequest);
 	void CompleteCacheRead(FChunkRequest* ChunkRequest);
@@ -882,7 +881,7 @@ private:
 	FDistributedEndpointUrl DistributionUrl;
 	FEventRef DistributedEndpointEvent;
 	FIASHostGroup DefaultHostGroup;
-	FAnsiString EndpointTestPath;
+
 	EThreadPriority CurrentThreadPriority;
 
 	mutable FRWLock Lock;
@@ -901,9 +900,9 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 	, Stats(BackendStatus)
 	, CurrentThreadPriority(EThreadPriority::TPri_Num)
 {
-	DefaultHostGroup = FHostGroupManager::Get().Register(FName("DefaultOnDemand")).ConsumeValueOrDie();
+	FAnsiString EndpointTestPath = StringCast<ANSICHAR>(*Config.TocPath).Get();
 
-	EndpointTestPath = StringCast<ANSICHAR>(*Config.TocPath);
+	DefaultHostGroup = FHostGroupManager::Get().Register(FName("DefaultOnDemand"), EndpointTestPath).ConsumeValueOrDie();
 
 	if (Config.DistributionUrl.IsEmpty() == false)
 	{
@@ -991,11 +990,6 @@ void FOnDemandIoBackend::Shutdown()
 	UE_CLOG(NumPending > 0, LogIas, Warning, TEXT("%d request(s) still pending after shutdown"), NumPending);
 
 	BackendContext.Reset();
-}
-
-const FAnsiString& FOnDemandIoBackend::GetEndpointTestPath() const
-{
-	return EndpointTestPath;
 }
 
 void FOnDemandIoBackend::UpdateThreadPriorityIfNeeded()
@@ -1673,7 +1667,7 @@ uint32 FOnDemandIoBackend::Run()
 
 	const double InitStart = FPlatformTime::Seconds();
 
-	if (ConnectionTest(DefaultHostGroup.GetPrimaryHostUrl(), GetEndpointTestPath(), GIasHttpTimeOutMs))
+	if (ConnectionTest(DefaultHostGroup.GetPrimaryHostUrl(), DefaultHostGroup.GetTestPath(), GIasHttpTimeOutMs))
 	{
 		BackendStatus.SetHttpEnabled(true);
 		Stats.OnHttpConnected();
@@ -1694,7 +1688,7 @@ uint32 FOnDemandIoBackend::Run()
 
 		if (!bStopRequested)
 		{
-			if (DefaultHostGroup.AttemptReconnection(GetEndpointTestPath(), GIasHttpTimeOutMs, bStopRequested) == FIASHostGroup::EReconnectionResult::Reconnected)
+			if (DefaultHostGroup.AttemptReconnection(GIasHttpTimeOutMs, bStopRequested) == FIASHostGroup::EReconnectionResult::Reconnected)
 			{
 				Stats.OnHttpConnected();
 			}

@@ -61,8 +61,9 @@ private:
 struct FIASHostGroup::FImpl
 {
 	FImpl() = default;
-	FImpl(FName InName)
-		: Name(InName)
+	FImpl(FName InName, FAnsiStringView InTestPath)
+		: TestPath(InTestPath)
+		, Name(InName)
 	{
 	}
 	FImpl(FName InName, FOnDemandHostGroup& InHostGroup)
@@ -81,6 +82,7 @@ struct FIASHostGroup::FImpl
 
 	FOnDemandHostGroup HostGroup;
 	FBitWindow HttpErrorHistory;
+	FAnsiString TestPath;
 	FName Name;
 	bool bHttpEnabled = true;
 };
@@ -120,8 +122,8 @@ FIASHostGroup::FIASHostGroup()
 {
 }
 
-FIASHostGroup::FIASHostGroup(FName Name)
-	: Impl(MakeShared<FImpl>(Name))
+FIASHostGroup::FIASHostGroup(FName Name, FAnsiStringView TestPath)
+	: Impl(MakeShared<FImpl>(Name, TestPath))
 {
 }
 
@@ -138,6 +140,11 @@ FIASHostGroup::FIASHostGroup(FIASHostGroup::FSharedImpl&& InImpl)
 FName FIASHostGroup::GetName() const
 {
 	return Impl->Name;
+}
+
+const FAnsiString& FIASHostGroup::GetTestPath() const
+{
+	return Impl->TestPath;
 }
 
 bool FIASHostGroup::IsResolved() const
@@ -205,13 +212,13 @@ void FIASHostGroup::Disconnect()
 	SetPrimaryHost(INDEX_NONE);
 }
 
-FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(FAnsiStringView TestPath, uint32 TimeoutMs, std::atomic_bool& CancellationToken)
+FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken)
 {
 	if (!IsConnected())
 	{
 		UE_LOGFMT(LogIas, Log, "[{HostName}] Trying to reconnect to any available endpoint...", GetName());
 
-		if (const int32 Idx = ConnectionTest(GetHostUrls(), TestPath, TimeoutMs, CancellationToken); Idx != INDEX_NONE)
+		if (const int32 Idx = ConnectionTest(GetHostUrls(), Impl->TestPath, TimeoutMs, CancellationToken); Idx != INDEX_NONE)
 		{
 			Connect(Idx);
 
@@ -225,7 +232,7 @@ FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(FAnsiStrin
 	}
 	else if (GetPrimaryHostIndex() != 0)
 	{
-		if (const int32 Idx = ConnectionTest(GetHostUrls().Left(1), TestPath, TimeoutMs, CancellationToken); Idx != INDEX_NONE)
+		if (const int32 Idx = ConnectionTest(GetHostUrls().Left(1), Impl->TestPath, TimeoutMs, CancellationToken); Idx != INDEX_NONE)
 		{
 			SetPrimaryHost(Idx);
 			UE_LOGFMT(LogIas, Log, "[{HostName}] Reconnected to primary host '{Url}'", GetPrimaryHostUrl(), GetName());
@@ -293,9 +300,9 @@ FHostGroupManager& FHostGroupManager::Get()
 	return Instance;
 }
 
-TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name)
+TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name, FAnsiStringView TestPath)
 {
-	FIASHostGroup HostGroup(Name);
+	FIASHostGroup HostGroup(Name, TestPath);
 
 	HostGroups.Add(HostGroup);
 
