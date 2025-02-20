@@ -108,7 +108,7 @@ void FStringTokenStore::WriteTokenData(FNetSerializationContext& Context, FNetTo
 	WriteString(Context.GetBitStreamWriter(), FStringView(StoredStrings[TokenStoreKey.GetKeyIndex()]));
 }
 
-void FStringTokenStore::WriteTokenData(FArchive& Ar, FNetTokenStoreKey TokenStoreKey) const
+void FStringTokenStore::WriteTokenData(FArchive& Ar, FNetTokenStoreKey TokenStoreKey, UPackageMap* Map /*= nullptr*/) const
 {
 	FString Temp(StoredStrings[TokenStoreKey.GetKeyIndex()]);
 	Ar << Temp;
@@ -132,7 +132,7 @@ FNetTokenDataStore::FNetTokenStoreKey FStringTokenStore::ReadTokenData(FNetSeria
 	}
 }
 
-FNetTokenDataStore::FNetTokenStoreKey FStringTokenStore::ReadTokenData(FArchive& Ar, const FNetToken& NetToken)
+FNetTokenDataStore::FNetTokenStoreKey FStringTokenStore::ReadTokenData(FArchive& Ar, const FNetToken& NetToken, UPackageMap* Map /*= nullptr*/)
 {
 	// Read the token data and add it to the string store without assigning LocalToken
 	FString Temp;

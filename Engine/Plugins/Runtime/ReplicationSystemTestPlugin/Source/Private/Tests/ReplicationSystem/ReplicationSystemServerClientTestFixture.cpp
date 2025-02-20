@@ -10,10 +10,54 @@
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
 #include "Iris/ReplicationSystem/ReplicationReader.h"
 #include "Iris/PacketControl/PacketNotification.h"
+#include "Iris/ReplicationSystem/NetTokenStore.h"
 #include "Net/Core/Trace/NetTrace.h"
 
 namespace UE::Net
 {
+
+void FNetTokenDataStoreTestUtil::SetUp()
+{
+	StoreNetTokenStoreConfig();
+	AddNetTokenStoreTypeIdPair(TEXT("StringTokenStore"), 0);
+	AddNetTokenStoreTypeIdPair(TEXT("NameTokenStore"), 1);
+}
+
+void FNetTokenDataStoreTestUtil::TearDown()
+{
+	RestoreNetTokenStoreConfig();
+}
+
+void FNetTokenDataStoreTestUtil::AddNetTokenStoreTypeIdPair(FString StoreTypeName, uint32 TypeID)
+{
+	bool bFound = false;
+	for (const auto& Elem :  NetTokenTypeIdConfig->ReservedTypeIds)
+	{
+		if (Elem.StoreTypeName == StoreTypeName)
+		{
+			bFound = true;
+			break;
+		}
+	}
+	if (!bFound)
+	{
+		FNetTokenStoreTypeIdPair TypeIdPair = {.StoreTypeName = StoreTypeName, .TypeID = TypeID};
+		NetTokenTypeIdConfig->ReservedTypeIds.Add(TypeIdPair);
+	}
+}
+
+void FNetTokenDataStoreTestUtil::StoreNetTokenStoreConfig()
+{
+	GetDefault<UNetTokenTypeIdConfig>();
+	NetTokenTypeIdConfig = static_cast<UNetTokenTypeIdConfig*>(GetMutableDefault<UNetTokenTypeIdConfig>());
+	check(NetTokenTypeIdConfig != nullptr);
+	OriginalReservedTypeIds = NetTokenTypeIdConfig->ReservedTypeIds;
+}
+
+void FNetTokenDataStoreTestUtil::RestoreNetTokenStoreConfig()
+{
+	Swap(NetTokenTypeIdConfig->ReservedTypeIds, OriginalReservedTypeIds);
+}
 
 // FDataStreamTestUtil implementation
 FDataStreamTestUtil::FDataStreamTestUtil()
@@ -81,6 +125,8 @@ void FReplicationSystemTestNode::Setup(bool bIsServer, const TCHAR* Name, FRepli
 	{
 		using namespace UE::Net;
 
+		NetTokenDataStoreUtil.SetUp();
+		
 		NetTokenStore = MakeUnique<FNetTokenStore>();
 
 		FNetTokenStore::FInitParams NetTokenStoreInitParams;
@@ -127,6 +173,7 @@ FReplicationSystemTestNode::~FReplicationSystemTestNode()
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Error);
 	FReplicationSystemFactory::DestroyReplicationSystem(ReplicationSystem);
 	CreatedObjects.Empty();
+	NetTokenDataStoreUtil.TearDown();
 
 	// End NetTrace session for this instance
 	UE_NET_TRACE_END_SESSION(NetTraceId);
@@ -532,6 +579,8 @@ void FReplicationSystemServerClientTestFixture::SetUp()
 	DataStreamUtil.AddDataStreamDefinition(TEXT("Replication"), TEXT("/Script/IrisCore.ReplicationDataStream"));
 	DataStreamUtil.FixupDefinitions();
 
+	NetTokenDataStoreUtil.SetUp();
+
 	Server = new FReplicationSystemTestServer(GetName());
 }
 
@@ -543,6 +592,7 @@ void FReplicationSystemServerClientTestFixture::TearDown()
 	}
 	delete Server;
 	DataStreamUtil.TearDown();
+	NetTokenDataStoreUtil.TearDown();
 
 	FNetworkAutomationTestSuiteFixture::TearDown();
 }

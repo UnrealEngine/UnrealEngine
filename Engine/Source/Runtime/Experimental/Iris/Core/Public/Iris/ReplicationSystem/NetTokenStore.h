@@ -6,7 +6,10 @@
 #include "Net/Core/NetToken/NetToken.h"
 #include "UObject/NameTypes.h"
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Templates/Tuple.h"
+
+#include "NetTokenStore.generated.h"
 
 /** 
 * The idea with NetTokens is to allow export of "stable"-pieces of data such as string and names by replacing them with a NetToken during quantization/serialization.
@@ -54,9 +57,41 @@ namespace UE::Net
 	}
 }
 
+USTRUCT()
+struct FNetTokenStoreTypeIdPair
+{
+	GENERATED_BODY()
+	UPROPERTY()
+	FString StoreTypeName;
+	UPROPERTY()
+	uint32 TypeID;
+	bool operator<(const FNetTokenStoreTypeIdPair& Other) const
+	{
+		return TypeID < Other.TypeID;
+	}
+};
+	
+UCLASS(Transient, MinimalAPI, config=Engine)
+class UNetTokenTypeIdConfig : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(Config)
+	TArray<FNetTokenStoreTypeIdPair> ReservedTypeIds;
+
+	uint32 GetTypeID(const FString& TypeName) const;
+	uint32 GetTypeID(const FName& TypeName) const
+	{
+		return GetTypeID(TypeName.ToString());
+	}
+	
+protected:
+	bool ReservedTypeIdsAppearValid() const;
+};
+
 namespace UE::Net
 {
-
 /**
  * NetTokenDataStore
  * Implemented per type to store and serialize data associated with a NetToken.
@@ -118,10 +153,11 @@ protected:
 	virtual void WriteTokenData(FNetSerializationContext& Context, FNetTokenStoreKey Key) const = 0;
 	virtual FNetTokenDataStore::FNetTokenStoreKey ReadTokenData(FNetSerializationContext& Context, const FNetToken& NetToken) = 0;
 
-	virtual void WriteTokenData(FArchive& Ar, FNetTokenStoreKey Key) const = 0;
-	virtual FNetTokenDataStore::FNetTokenStoreKey ReadTokenData(FArchive& Ar, const FNetToken& NetToken) = 0;
-
-	FNetTokenDataStore::FNetTokenStoreKey GetTokenKey(FNetToken Token, const FNetTokenStoreState& TokenStoreState) const;
+	//Do not export things through the UPackageMap. This will break things.
+	virtual void WriteTokenData(FArchive& Ar, FNetTokenStoreKey Key, UPackageMap* Map = nullptr) const = 0;
+	virtual FNetTokenDataStore::FNetTokenStoreKey ReadTokenData(FArchive& Ar, const FNetToken& NetToken, UPackageMap* Map = nullptr) = 0;
+	
+	IRISCORE_API FNetTokenDataStore::FNetTokenStoreKey GetTokenKey(FNetToken Token, const FNetTokenStoreState& TokenStoreState) const;
 
 	inline FNetToken::FTypeId GetTypeId() const
 	{
@@ -181,6 +217,9 @@ public:
 	/** Register DataStore and return true if it was registered. */
 	IRISCORE_API bool RegisterDataStore(TUniquePtr<FNetTokenDataStore> DataStore, FName TokenStoreName);
 
+	/** UnRegister  a DataStore and return true if it was registered. */
+	IRISCORE_API bool UnRegisterDataStore(FName TokenStoreName);
+
 	/** Get const access to data store by name. */
 	IRISCORE_API const FNetTokenDataStore* GetDataStore(FName Name) const;
 
@@ -194,6 +233,13 @@ public:
 		TUniquePtr<FNetTokenDataStore> NetTokenDataStore(MakeUnique<T>(*this));
 		
 		return RegisterDataStore(MakeUnique<T>(*this), T::GetTokenStoreName());
+	}
+	
+	/** Unregister a data store of specified type. */
+	template<typename T>
+	bool DeleteAndUnRegisterDataStore()
+	{
+		return UnRegisterDataStore(T::GetTokenStoreName());
 	}
 
 	/** Return data store of specified type. */
@@ -240,11 +286,11 @@ public:
 	/** Read data associated with the NetToken. */
 	IRISCORE_API void ReadTokenData(FNetSerializationContext& Context, const FNetToken NetToken, FNetTokenStoreState& RemoteNetTokenStoreState);
 
-	/** Write data associated with the NetToken. */
-	IRISCORE_API void WriteTokenData(FArchive& Ar, const FNetToken NetToken) const;
-
-	/** Read data associated with the NetToken. */
-	IRISCORE_API void ReadTokenData(FArchive& Ar, const FNetToken NetToken, FNetTokenStoreState& RemoteNetTokenStoreState);
+	/** Write data associated with the NetToken. Do not export anything via the UPackageMap. */
+	IRISCORE_API void WriteTokenData(FArchive& Ar, const FNetToken NetToken, UPackageMap* Map = nullptr) const;
+	
+	/** Read data associated with the NetToken. Do not export anything via the UPackageMap. */
+	IRISCORE_API void ReadTokenData(FArchive& Ar, const FNetToken NetToken, FNetTokenStoreState& RemoteNetTokenStoreState, UPackageMap* Map = nullptr);
 
 	/** Conditionally write NetTokenData unless already exported. */
 	IRISCORE_API void ConditionalWriteNetTokenData(FNetSerializationContext& Context, Private::FNetExportContext* ExportContext, const FNetToken NetToken) const;
@@ -374,5 +420,4 @@ inline FNetTokenDataStore::FNetTokenStoreKey FNetTokenDataStore::GetNextNetToken
 
 	return FNetTokenStoreKey();
 }
-
 }

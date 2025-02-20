@@ -5,6 +5,7 @@
 #include "NetworkAutomationTest.h"
 #include "NetworkAutomationTestMacros.h"
 #include "ReplicatedTestObject.h"
+#include "ReplicationSystemServerClientTestFixture.h"
 #include "Containers/Array.h"
 #include "Templates/UniquePtr.h"
 #include "Iris/Core/IrisLog.h"
@@ -35,6 +36,8 @@ protected:
 		{
 			using namespace UE::Net;
 
+			NetTokenDataStoreUtil.SetUp();
+			
 			NetTokenStore = MakeUnique<FNetTokenStore>();
 
 			FNetTokenStore::FInitParams NetTokenStoreInitParams;
@@ -71,6 +74,7 @@ protected:
 		FReplicationSystemFactory::DestroyReplicationSystem(ReplicationSystem);
 		LogIris.SetVerbosity(IrisLogVerbosity);
 		CreatedObjects.Empty();
+		NetTokenDataStoreUtil.TearDown();
 	}
 
 	// Creates a test object without components
@@ -124,6 +128,7 @@ protected:
 		return CreatedObject;
 	}
 
+	FNetTokenDataStoreTestUtil NetTokenDataStoreUtil;
 	TUniquePtr<UE::Net::FNetTokenStore> NetTokenStore;
 	UReplicationSystem* ReplicationSystem;
 	UReplicatedTestObjectBridge* ReplicationBridge;

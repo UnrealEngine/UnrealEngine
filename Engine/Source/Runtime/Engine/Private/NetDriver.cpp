@@ -1637,6 +1637,7 @@ bool UNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FU
 		NetTokenStore->CreateAndRegisterDataStore<FStringTokenStore>();
 		NetTokenStore->CreateAndRegisterDataStore<FNameTokenStore>();
 		NetTokenStore->CreateAndRegisterDataStore<FGameplayTagTokenStore>();
+		OnNetTokenStoreReadyDelegate.Broadcast(this);
 	}
 #endif
 	

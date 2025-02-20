@@ -1983,6 +1983,17 @@ public:
 	/** Returns NetTokenStore that is required to create and serialize NetTokens */
 	const UE::Net::FNetTokenStore* GetNetTokenStore() const { return NetTokenStore.Get(); }
 	UE::Net::FNetTokenStore* GetNetTokenStore() { return NetTokenStore.Get(); }
+	
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnNetTokenStoreReady, UNetDriver*);
+private:
+	FOnNetTokenStoreReady OnNetTokenStoreReadyDelegate;
+public:
+	/** Fired when the NetTokenStore is ready for use and has been initialized, but before it will be used for any NetSerializations */
+	FOnNetTokenStoreReady::RegistrationType& OnNetTokenStoreReady()
+	{
+		return OnNetTokenStoreReadyDelegate;
+	}
+
 #else
 	/** Returns NetTokenStore that is required to create and serialize NetTokens */
 	const UE::Net::FNetTokenStore* GetNetTokenStore() const { return nullptr; }

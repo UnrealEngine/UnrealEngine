@@ -11,6 +11,7 @@ namespace UE::Net
 {
 	class FNetHandle;
 	class FNetRefHandle;
+	class FNetToken;
 }
 
 namespace UE::Net
@@ -140,6 +141,8 @@ inline FTestMessage& operator<<(FTestMessage& Message, const FVector3f& Vector)
 FTestMessage& operator<<(FTestMessage& Message, const FNetHandle& NetHandle);
 
 FTestMessage& operator<<(FTestMessage& Message, const FNetRefHandle& NetRefHandle);
+
+FTestMessage& operator<<(FTestMessage& Message, const FNetToken& NetToken);
 
 #if defined(_WIN32) && !defined(_WIN64)
 inline FTestMessage& operator<<(FTestMessage& Message, SIZE_T Value)

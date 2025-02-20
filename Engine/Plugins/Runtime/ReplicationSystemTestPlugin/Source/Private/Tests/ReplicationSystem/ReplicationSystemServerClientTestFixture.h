@@ -11,6 +11,7 @@
 
 #include "Iris/DataStream/DataStreamDefinitions.h"
 #include "Iris/DataStream/DataStreamManager.h"
+#include "Iris/ReplicationSystem/NetTokenStore.h"
 #include "Iris/ReplicationSystem/NetTokenDataStream.h"
 #include "Iris/ReplicationSystem/ReplicationDataStream.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -53,6 +54,20 @@ protected:
 	TArray<FDataStreamDefinition>* CurrentDataStreamDefinitions;
 	TArray<FDataStreamDefinition> PreviousDataStreamDefinitions;
 	bool* PointerToFixupComplete;
+};
+
+class FNetTokenDataStoreTestUtil
+{
+public:
+	void SetUp();
+	void TearDown();
+	void StoreNetTokenStoreConfig();
+	void RestoreNetTokenStoreConfig();
+	void AddNetTokenStoreTypeIdPair(FString StoreTypeName, uint32 TypeID);
+
+private:
+	UNetTokenTypeIdConfig* NetTokenTypeIdConfig = nullptr;
+	TArray<FNetTokenStoreTypeIdPair> OriginalReservedTypeIds;
 };
 
 // Implements everything we need to drive the replication system to test the system
@@ -185,6 +200,7 @@ public:
 	EReplicationSystemSendPass CurrentSendPass = EReplicationSystemSendPass::Invalid;
 
 private:
+	FNetTokenDataStoreTestUtil NetTokenDataStoreUtil;
 	TArray<FConnectionInfo> Connections;
 	uint32 PacketId = 0U;
 };
@@ -240,6 +256,7 @@ protected:
 	void DestroyClient(FReplicationSystemTestClient* Client);
 
 	FDataStreamTestUtil DataStreamUtil;
+	FNetTokenDataStoreTestUtil NetTokenDataStoreUtil;
 	FReplicationSystemTestServer* Server;
 	TArray<FReplicationSystemTestClient*> Clients;
 };

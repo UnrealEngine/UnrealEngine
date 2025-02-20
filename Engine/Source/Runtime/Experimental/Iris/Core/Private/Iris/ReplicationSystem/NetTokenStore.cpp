@@ -13,6 +13,8 @@
 
 namespace UE::Net
 {
+class FNetSerializationContext;
+	
 
 class FNetTokenStoreState
 {
@@ -303,16 +305,58 @@ bool FNetTokenStore::RegisterDataStore(TUniquePtr<FNetTokenDataStore> DataStore,
 		return false;
 	}
 
-	if (!ensure(DataStore->GetTypeId() == FNetToken::InvalidTokenTypeId))
+	const UNetTokenTypeIdConfig* TypeIDConfig = GetDefault<UNetTokenTypeIdConfig>();
+	const uint32 TypeId = TypeIDConfig->GetTypeID(TokenStoreName);
+	DataStore->TypeId = TypeId;
+	if (!ensureAlwaysMsgf(DataStore->TypeId != FNetToken::InvalidTokenTypeId, TEXT("No TypeID information found in [/Script/IrisCore.NetTokenTypeIdConfig] Engine.ini for %s"), *TokenStoreName.ToString()))
 	{
-		// Already registered
+		UE_LOG(LogNetToken, Error, TEXT("No TypeID information found in [/Script/IrisCore.NetTokenTypeIdConfig] Engine.ini for %s"), *TokenStoreName.ToString());
 		return false;
 	}
 
-	DataStore->TypeId = TokenDataStores.Num();
-	TokenDataStores.Emplace(TokenStoreName, MoveTemp(DataStore));
+	if (!ensure(TypeId != FNetToken::InvalidTokenTypeId && TypeId < FNetToken::MaxTypeIdCount))
+	{
+		UE_LOG(LogNetToken, Error, TEXT("Invalid TypeID information found for %s"), *TokenStoreName.ToString());
+		return false;
+	}
+
+	bool bLargeEnough = static_cast<uint32>(TokenDataStores.Num()) > DataStore->TypeId;
+	bool bSomethingAlreadyExists = bLargeEnough ? TokenDataStores[DataStore->TypeId].Value.IsValid() : false;
+	FName ExistingName = bLargeEnough ? TokenDataStores[DataStore->TypeId].Key : NAME_None;
+	if (!ensureAlwaysMsgf(!bSomethingAlreadyExists, TEXT("An existing TokenDataStore (Name %s) has been created with that TypeId when Trying to add New TokenDataStore with name: %s"),*ExistingName.ToString(),*TokenStoreName.ToString()))
+	{
+		UE_LOG(LogNetToken, Error, TEXT("An existing TokenDataStore (Name %s) has been created with that TypeId when Trying to add New TokenDataStore with name: %s"),*ExistingName.ToString(),*TokenStoreName.ToString());
+		return false;
+	}
+
+	// Need to resize to
+	if (!bLargeEnough)
+	{
+		TokenDataStores.SetNum(DataStore->TypeId + 1);
+	}
+
+	TokenDataStores.EmplaceAt(DataStore->TypeId, TokenStoreName, MoveTemp(DataStore));
 
 	return true;
+}
+
+bool FNetTokenStore::UnRegisterDataStore(FName TokenStoreName)
+{
+	if (TokenDataStores.Num() >= FNetToken::MaxTypeIdCount)
+	{
+		return false;
+	}
+	
+	if (FNetTokenDataStore* DataStore = GetDataStore(TokenStoreName))
+	{
+		// Delete but don't resize the array
+		TokenDataStores[DataStore->TypeId].Value.Reset();
+		TokenDataStores[DataStore->TypeId].Key = NAME_None;
+		return true;
+	}
+
+	// Failed
+	return false;
 }
 
 void FNetTokenStore::WriteTokenData(FNetSerializationContext& Context, const FNetToken NetToken) const
@@ -328,7 +372,7 @@ void FNetTokenStore::WriteTokenData(FNetSerializationContext& Context, const FNe
 	}
 }
 
-void FNetTokenStore::WriteTokenData(FArchive& Ar, const FNetToken NetToken) const
+void FNetTokenStore::WriteTokenData(FArchive& Ar, const FNetToken NetToken, UPackageMap* Map /*= nullptr*/) const
 {
 	if (NetToken.IsValid())
 	{
@@ -344,7 +388,7 @@ void FNetTokenStore::WriteTokenData(FArchive& Ar, const FNetToken NetToken) cons
 		const FNetTokenStoreKey TokenKey = LocalNetTokenStoreState->TokenInfoArray[NetToken.GetTypeId()][NetToken.GetIndex()];
 
 		// Write token data
-		TokenDataStores[NetToken.GetTypeId()].Get<1>()->WriteTokenData(Ar, TokenKey);
+		TokenDataStores[NetToken.GetTypeId()].Get<1>()->WriteTokenData(Ar, TokenKey, Map);
 	}
 }
 
@@ -408,7 +452,7 @@ void FNetTokenStore::ReadTokenData(FNetSerializationContext& Context, const FNet
 	}
 }
 
-void FNetTokenStore::ReadTokenData(FArchive& Ar, const FNetToken NetToken, FNetTokenStoreState& RemoteNetTokenStoreState)
+void FNetTokenStore::ReadTokenData(FArchive& Ar, const FNetToken NetToken, FNetTokenStoreState& RemoteNetTokenStoreState, UPackageMap* Map /*= nullptr*/)
 {
 	if (NetToken.IsValid())
 	{
@@ -424,7 +468,7 @@ void FNetTokenStore::ReadTokenData(FArchive& Ar, const FNetToken NetToken, FNetT
 		}
 
 		FNetTokenDataStore* DataStore = TokenDataStores[TokenTypeId].Get<1>().Get();
-		const FNetTokenStoreKey StoreKey = DataStore->ReadTokenData(Ar, NetToken);
+		const FNetTokenStoreKey StoreKey = DataStore->ReadTokenData(Ar, NetToken, Map);
 
 		if (!ValidateAndStoreNetTokenData(*DataStore, RemoteNetTokenStoreState, NetToken, StoreKey))
 		{
@@ -509,4 +553,48 @@ TArray<FNetToken> FNetTokenStore::GetAllNetTokens() const
 	return MoveTemp(Result);
 }
 
+}
+
+uint32 UNetTokenTypeIdConfig::GetTypeID(const FString& TypeName) const
+{
+	// Need to reevaluate every retrieval in the event of hotfixes, or ini changes due to GFP loading/unloading.
+	bool bTypeIdsAppearValid = ReservedTypeIdsAppearValid();
+	if (!ensureAlwaysMsgf(bTypeIdsAppearValid, TEXT("Duplicate or Invalid TypeIds detected!")))
+	{
+		return UE::Net::FNetToken::InvalidTokenTypeId;
+	}
+	for (const FNetTokenStoreTypeIdPair& TypePair : ReservedTypeIds)
+	{
+		if (TypePair.StoreTypeName == TypeName)
+		{
+			return TypePair.TypeID;
+		}
+	}
+	checkf(false, TEXT("Unknown Token Store Type %s. StoreType MUST be declared in Engine.ini."), *TypeName);
+	return UE::Net::FNetToken::InvalidTokenTypeId;
+}
+
+bool UNetTokenTypeIdConfig::ReservedTypeIdsAppearValid() const
+{
+	if (ReservedTypeIds.Num() == 0)
+	{
+		UE_LOG(LogNetToken, Error, TEXT("No TypeID information found in [/Script/IrisCore.NetTokenTypeIdConfig] Engine.ini"));
+		return false;
+	}
+	TMap<uint32,FString> Found;
+	for (const FNetTokenStoreTypeIdPair& TypeIdPair : ReservedTypeIds)
+	{
+		if (!ensureAlwaysMsgf(TypeIdPair.TypeID < UE::Net::FNetToken::MaxTypeIdCount, TEXT("TypeID %d found for %s that is larger than FNetToken::MaxIdCount %d"), TypeIdPair.TypeID, *TypeIdPair.StoreTypeName, UE::Net::FNetToken::MaxTypeIdCount))
+		{
+			UE_LOG(LogNetToken, Error, TEXT("TypeID %d found for %s that is larger than FNetToken::MaxIdCount %d"), TypeIdPair.TypeID, *TypeIdPair.StoreTypeName, UE::Net::FNetToken::MaxTypeIdCount);
+			return false;
+		}
+		if (!ensureAlwaysMsgf(!Found.Contains(TypeIdPair.TypeID), TEXT("Duplicate TypeIDs found: %s and %s with TypeId: %u"), *Found[TypeIdPair.TypeID], *TypeIdPair.StoreTypeName, TypeIdPair.TypeID))
+		{
+			UE_LOG(LogNetToken, Error, TEXT("Duplicate TypeID information found in [/Script/IrisCore.NetTokenTypeIdConfig] Engine.ini for%s and %s with TypeId: %u"), *Found[TypeIdPair.TypeID], *TypeIdPair.StoreTypeName, TypeIdPair.TypeID);
+			return false;
+		}
+		Found.Add(TypeIdPair.TypeID, TypeIdPair.StoreTypeName);
+	}
+	return true;
 }
