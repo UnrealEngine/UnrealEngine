@@ -55,6 +55,12 @@ private:
 	/** Callback when one of the production menu entries is selected, which will cause its panel to be displayed on the right side of the production wizard */
 	void OnProductionMenuSelectionChanged(TSharedPtr<FProductionWizardMenuEntry> SelectedEntry, ESelectInfo::Type SelectInfo);
 
+	/** Cycles backwards through the available panels */
+	FReply OnBackClicked();
+
+	/** Cycles forwards through the available panels */
+	FReply OnNextClicked();
+
 private:
 	/** Slots for the menu and menu entry content panels */
 	SSplitter::FSlot* MenuPanelSlot = nullptr;
