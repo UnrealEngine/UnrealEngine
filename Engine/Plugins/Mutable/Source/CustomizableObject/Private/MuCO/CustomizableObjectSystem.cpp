@@ -313,8 +313,8 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 	
 	if (const UModelResources* ModelResources = InObject->GetPrivate()->GetModelResources())
 	{
-		FirstLODAvailable = ModelResources->ComponentFirstLODAvailable;
-		FirstResidentLOD = ModelResources->ComponentNumLODsToStream;
+		FirstLODAvailable = ModelResources->FirstLODAvailable;
+		FirstResidentLOD = ModelResources->NumLODsToStream;
 		ComponentNames = ModelResources->ComponentNamesPerObjectComponent;
 	}
 

@@ -1987,7 +1987,7 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) con
 
 	if (LocalModelResources)
 	{
-		if (const uint8* Result = LocalModelResources->ComponentFirstLODAvailable.Find(ComponentName))
+		if (const uint8* Result = LocalModelResources->FirstLODAvailable.Find(ComponentName))
 		{
 			FirstLODAvailable = *Result;
 		}

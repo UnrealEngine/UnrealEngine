@@ -1306,15 +1306,15 @@ public:
 	
 	/** Max number of LODs in the compiled Model. */
 	UPROPERTY()
-	TMap<FName, uint8> ComponentLODs;
+	TMap<FName, uint8> NumLODsAvailable;
 
 	/** Max number of LODs to stream. Mutable will always generate at least one LOD. */
 	UPROPERTY()
-	TMap<FName, uint8> ComponentNumLODsToStream;
+	TMap<FName, uint8> NumLODsToStream;
 
 	/** First LOD available, some platforms may remove lower LODs when cooking, this MinLOD represents the first LOD we can generate */
 	UPROPERTY()
-	TMap<FName, uint8> ComponentFirstLODAvailable;
+	TMap<FName, uint8> FirstLODAvailable;
 
 	/** Name of all possible components. Index is the ObjectComponentIndex. */
 	UPROPERTY()

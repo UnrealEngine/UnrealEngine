@@ -755,6 +755,21 @@ struct FPendingReleaseSkeletalMeshInfo
 };
 
 
+/** Private part, hidden from outside the plugin.
+ *
+ * Small diagram to help understanding Mutable LOD nomenclature:
+ * 
+ * [- NumLODsAvailable -----------------------------] = 8
+ * [- Stripped --[- Packaged -----------------------]
+ * 0      1      2      3      4      5      6      7    
+ * |------|------|------|------|------|------|------|
+ *               [- Streaming --------[- Residents -]
+ *               ^                    ^
+ *               |                    |
+ *               FirstLODAvailable    FirstResidentLOD
+ *               MinLOD (when not using Quality Levels)
+ * 
+ * [- NumLODsToStream ----------------] = 6 */
 UCLASS()
 class UCustomizableObjectSystemPrivate : public UObject, public IStreamingManager
 {

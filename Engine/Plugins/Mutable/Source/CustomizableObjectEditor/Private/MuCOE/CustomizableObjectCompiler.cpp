@@ -974,21 +974,21 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 			ModelResources->ReleaseVersion = VersionBridge->GetCurrentVersionAsString();
 		}
 
-		ModelResources->ComponentLODs = GenerationContext.NumLODs;
+		ModelResources->NumLODsAvailable = GenerationContext.NumLODs;
 
 		if (GenerationContext.bEnableLODStreaming)
 		{
-			ModelResources->ComponentNumLODsToStream = GenerationContext.NumMaxLODsToStream;
+			ModelResources->NumLODsToStream = GenerationContext.NumMaxLODsToStream;
 		}
 		else
 		{
-			for (TTuple<FName, uint8>& Pair : ModelResources->ComponentNumLODsToStream)
+			for (TTuple<FName, uint8>& Pair : ModelResources->NumLODsToStream)
 			{
 				Pair.Value = 0;
 			}
 		}
 
-		ModelResources->ComponentFirstLODAvailable = GenerationContext.FirstLODAvailable;
+		ModelResources->FirstLODAvailable = GenerationContext.FirstLODAvailable;
 		
 		ModelResources->ParticipatingObjects = MoveTemp(ParticipatingObjects);
 		
