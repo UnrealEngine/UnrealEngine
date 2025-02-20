@@ -397,10 +397,13 @@ struct FSoftObjectPath
 
 	[[nodiscard]] FORCEINLINE friend uint32 GetTypeHash(FSoftObjectPath const& This)
 	{
-		uint32 Hash = 0;
+		uint32 Hash = GetTypeHash(This.AssetPath);
+			
+		if (!This.SubPathString.IsEmpty())
+		{
+			Hash = HashCombineFast(Hash, GetTypeHash(This.SubPathString));
+		}
 
-		Hash = HashCombine(Hash, GetTypeHash(This.AssetPath));
-		Hash = HashCombine(Hash, GetTypeHash(This.SubPathString));
 		return Hash;
 	}
 
