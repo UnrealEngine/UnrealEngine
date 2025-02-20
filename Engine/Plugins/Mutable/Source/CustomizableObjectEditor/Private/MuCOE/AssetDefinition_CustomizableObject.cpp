@@ -15,7 +15,6 @@
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectSystem.h"
-#include "MuCO/ICustomizableObjectEditorModule.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenus.h"
 #include "MuCO/LoadUtils.h"
@@ -120,6 +119,8 @@ namespace MenuExtension_CustomizableObject
 
 					Instance->SetObject(Object);
 
+					FAssetRegistryModule::AssetCreated(Instance);
+					
 					ObjectsToSync.Add(Instance);
 				}
 			}

@@ -5,17 +5,13 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "MuCO/CustomizableSkeletalComponentPrivate.h"
 #include "Engine/SkeletalMesh.h"
 #include "Modules/ModuleManager.h"
 #include "MuCO/CustomizableObjectInstance.h"
-#include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableSkeletalComponent.h"
 #include "MuCO/CustomizableSkeletalMeshActor.h"
 #include "MuCO/CustomizableSkeletalMeshActorPrivate.h"
 #include "MuCO/LoadUtils.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
-#include "MuCO/UnrealPortabilityHelpers.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectInstanceFactory"
 
@@ -62,7 +58,7 @@ UObject* UCustomizableObjectInstanceFactory::GetAssetFromActorInstance(AActor* A
 		const TArray<TObjectPtr<UCustomizableSkeletalComponent>>& Components = CSMActor->GetPrivate()->GetComponents();
 		if (Components.IsValidIndex(0))
 		{
-			return Components[0];
+			return Components[0]; 
 		}
 	}
 	
