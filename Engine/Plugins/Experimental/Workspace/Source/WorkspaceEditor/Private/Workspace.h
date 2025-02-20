@@ -60,7 +60,7 @@ struct FWorkspaceAssetRegistryExports
 	TArray<FWorkspaceAssetRegistryExportEntry> Assets;
 };
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UWorkspace : public UObject
 {
 	GENERATED_BODY()
