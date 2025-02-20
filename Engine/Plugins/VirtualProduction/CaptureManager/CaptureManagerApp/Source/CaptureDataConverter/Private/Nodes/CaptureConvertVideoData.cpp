@@ -218,6 +218,7 @@ void FCaptureConvertVideoData::OnWrite(FWritingContext InContext)
 
 	EMediaOrientation Orientation = ConvertOrientation(Video.Orientation.Get(FTakeMetadata::FVideo::EOrientation::Original));
 	VideoSample->Orientation = Orientation;
+	VideoSample->Rotation = VideoParams.Rotation;
 	VideoSample->DesiredFormat = VideoParams.OutputPixelFormat;
 
 	TOptional<FText> WriterResult = Writer->Append(VideoSample.Get());
@@ -250,7 +251,7 @@ EMediaOrientation FCaptureConvertVideoData::ConvertOrientation(FTakeMetadata::FV
 {
 	switch (InOrientation)
 	{
-	case FTakeMetadata::FVideo::EOrientation::CW90:
+		case FTakeMetadata::FVideo::EOrientation::CW90:
 			return EMediaOrientation::CW90;
 		case FTakeMetadata::FVideo::EOrientation::CW180:
 			return EMediaOrientation::CW180;

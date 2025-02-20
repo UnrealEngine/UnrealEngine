@@ -253,7 +253,8 @@ void FCaptureManagerPanelController::OnFinishedEditingJobProperties(const FPrope
 				{
 					.Format = StaticEnum<EOutputImageFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EOutputImageFormat>>(Settings->ImageFormat)).ToString(),
 					.FileNamePrefix = Settings->ImageFileNamePrefix,
-					.ImagePixelFormat = Settings->ImagePixelFormat
+					.ImagePixelFormat = Settings->ImagePixelFormat,
+					.ImageRotation = Settings->ImageRotation
 				},
 				.AudioSettings =
 				{

@@ -21,6 +21,7 @@ UDefaultJobPreset::UDefaultJobPreset(const FObjectInitializer& ObjectInitializer
 	ImageFormat = EOutputImageFormat::JPEG;
 	ImageFileNamePrefix = TEXT("frame");
 	ImagePixelFormat = EImagePixelFormat::U8_BGRA;
+	ImageRotation = EImageRotation::None;
 	AudioFormat = EAudioFormat::WAV;
 	AudioFileNamePrefix = TEXT("audio");
 }

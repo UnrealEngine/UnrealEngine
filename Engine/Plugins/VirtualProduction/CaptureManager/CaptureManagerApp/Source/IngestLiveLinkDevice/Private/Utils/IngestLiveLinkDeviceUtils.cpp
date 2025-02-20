@@ -43,6 +43,22 @@ EMediaTexturePixelFormat ConvertPixelFormat(EIngestCapability_ImagePixelFormat I
 	}
 }
 
+EMediaOrientation ConvertImageRotation(EIngestCapability_ImageRotation InImageRotation)
+{
+	switch (InImageRotation)
+	{
+		case EIngestCapability_ImageRotation::CW_90:
+			return EMediaOrientation::CW90;
+		case EIngestCapability_ImageRotation::CW_180:
+			return EMediaOrientation::CW180;
+		case EIngestCapability_ImageRotation::CW_270:
+			return EMediaOrientation::CW270;
+		case EIngestCapability_ImageRotation::None:
+		default:
+			return EMediaOrientation::Original;
+	}
+}
+
 FString ErrorOriginToString(FTakeMetadataParserError::EOrigin InOrigin)
 {
 	switch (InOrigin)

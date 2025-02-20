@@ -34,16 +34,16 @@ TUniquePtr<IImageWriter> FWindowsImageWriterFactory::CreateImageWriter()
 namespace UE::CaptureManager::Private
 {
 
-WICBitmapTransformOptions ConvertToWindowsTransformOptions(EMediaOrientation InOrientation)
+WICBitmapTransformOptions ConvertToWindowsTransformOptions(EMediaOrientation InRotation)
 {
-	switch (InOrientation)
+	switch (InRotation)
 	{
 		case EMediaOrientation::CW90:
-			return WICBitmapTransformRotate270;
+			return WICBitmapTransformRotate90;
 		case EMediaOrientation::CW180:
 			return WICBitmapTransformRotate180;
 		case EMediaOrientation::CW270:
-			return WICBitmapTransformRotate90;
+			return WICBitmapTransformRotate270;
 		case EMediaOrientation::Original:
 		default:
 			return WICBitmapTransformRotate0;
@@ -52,7 +52,7 @@ WICBitmapTransformOptions ConvertToWindowsTransformOptions(EMediaOrientation InO
 
 FIntPoint GetNewDimensions(const FMediaTextureSample* InNewSample)
 {
-	switch (InNewSample->Orientation)
+	switch (InNewSample->Rotation)
 	{
 		case EMediaOrientation::CW90:
 		case EMediaOrientation::CW270:
@@ -340,12 +340,12 @@ TOptional<FText> FWindowsImageWriter::Append(UE::CaptureManager::FMediaTextureSa
 	TComPtr<IWICBitmapFlipRotator> Rotator = nullptr;
 
 	GUID EncoderGuid = GetEncoderGuidBasedOnFormat(Format);
-	if (InSample->Orientation != EMediaOrientation::Original && EncoderGuid != GUID_ContainerFormatJpeg)
+	if (InSample->Rotation != EMediaOrientation::Original && EncoderGuid != GUID_ContainerFormatJpeg)
 	{
 		Result = WindowsImagingFactory->CreateBitmapFlipRotator(&Rotator);
 		WINIW_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("Open_FailedToCreateRotator", "Failed to create Rotator object"));
 
-		Result = Rotator->Initialize(Source, Private::ConvertToWindowsTransformOptions(InSample->Orientation));
+		Result = Rotator->Initialize(Source, Private::ConvertToWindowsTransformOptions(InSample->Rotation));
 		WINIW_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("Append_FailedToInitializeRotator", "Failed to initialize rotator from memory"));
 
 		Source = Rotator;
@@ -383,7 +383,7 @@ TOptional<FText> FWindowsImageWriter::Append(UE::CaptureManager::FMediaTextureSa
 		VARIANT Variant;
 		VariantInit(&Variant);
 		Variant.vt = VT_UI1;
-		Variant.bVal = Private::ConvertToWindowsTransformOptions(InSample->Orientation);
+		Variant.bVal = Private::ConvertToWindowsTransformOptions(InSample->Rotation);
 		constexpr ULONG NumberOfProperties = 1;
 		PropertyBag->Write(NumberOfProperties, &Options, &Variant);
 	}

@@ -226,6 +226,8 @@ void FCaptureConvertDepthData::OnWrite(FWritingContext InContext)
 
 	IImageWriter* Writer = InContext.Writer;
 
+	DepthSample->Rotation = DepthParams.Rotation;
+
 	TOptional<FText> WriterResult = Writer->Append(DepthSample.Get());
 
 	if (WriterResult.IsSet())

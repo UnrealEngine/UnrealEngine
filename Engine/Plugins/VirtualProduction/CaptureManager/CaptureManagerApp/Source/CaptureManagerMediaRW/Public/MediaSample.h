@@ -61,6 +61,7 @@ struct FMediaTextureSample
 	EMediaTexturePixelFormat DesiredFormat;
 	FTimespan Time;
 	EMediaOrientation Orientation;
+	EMediaOrientation Rotation;
 };
 
 CAPTUREMANAGERMEDIARW_API uint32 GetNumberOfChannels(EMediaTexturePixelFormat InPixelFormat);

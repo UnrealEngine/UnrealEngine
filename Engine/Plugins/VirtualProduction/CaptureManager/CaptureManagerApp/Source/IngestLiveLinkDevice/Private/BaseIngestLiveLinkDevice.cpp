@@ -211,6 +211,7 @@ FCaptureDataConverterResult<void> UBaseIngestLiveLinkDevice::FImpl::RunConversio
 	VideoParams.Format = InIngestOptions->Video.Format;
 	VideoParams.ImageFileName = InIngestOptions->Video.FileNamePrefix;
 	VideoParams.OutputPixelFormat = Private::ConvertPixelFormat(InIngestOptions->Video.PixelFormat);
+	VideoParams.Rotation = Private::ConvertImageRotation(InIngestOptions->Video.Rotation);
 
 	InParams.VideoOutputParams = MoveTemp(VideoParams);
 
@@ -222,6 +223,7 @@ FCaptureDataConverterResult<void> UBaseIngestLiveLinkDevice::FImpl::RunConversio
 
 	FCaptureConvertDepthOutputParams DepthParams;
 	DepthParams.ImageFileName = TEXT("depth");
+	DepthParams.Rotation = Private::ConvertImageRotation(InIngestOptions->Video.Rotation); // Apply the same rotation as video to depth stream
 
 	InParams.DepthOutputParams = MoveTemp(DepthParams);
 

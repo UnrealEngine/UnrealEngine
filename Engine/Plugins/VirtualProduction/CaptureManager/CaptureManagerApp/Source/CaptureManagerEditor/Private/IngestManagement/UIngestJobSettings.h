@@ -24,6 +24,15 @@ enum class EImagePixelFormat : uint8
 };
 
 UENUM()
+enum class EImageRotation : uint8
+{
+	None = 0			UMETA(DisplayName = "None"),
+	CW_90				UMETA(DisplayName = "Clockwise 90°"),
+	CW_180				UMETA(DisplayName = "Clockwise 180°"),
+	CW_270				UMETA(DisplayName = "Clockwise 270°"),
+};
+
+UENUM()
 enum class EAudioFormat : uint8
 {
 	WAV = 0				UMETA(DisplayName = "wav")
@@ -52,6 +61,9 @@ public:
 
 	UPROPERTY(Category = Video, EditAnywhere)
 	EImagePixelFormat ImagePixelFormat;
+
+	UPROPERTY(Category = Video, EditAnywhere)
+	EImageRotation ImageRotation;
 
 	UPROPERTY(Category = Audio, EditAnywhere)
 	EAudioFormat AudioFormat;

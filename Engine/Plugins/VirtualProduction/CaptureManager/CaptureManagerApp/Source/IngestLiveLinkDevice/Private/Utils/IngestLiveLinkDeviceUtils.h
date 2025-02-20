@@ -12,6 +12,7 @@ namespace UE::CaptureManager::Private
 
 TSharedRef<FCommunicationManager> GetCommunicationManager();
 EMediaTexturePixelFormat ConvertPixelFormat(EIngestCapability_ImagePixelFormat InImagePixelFormat);
+EMediaOrientation ConvertImageRotation(EIngestCapability_ImageRotation InImageRotation);
 FString ErrorOriginToString(FTakeMetadataParserError::EOrigin InOrigin);
 
 }

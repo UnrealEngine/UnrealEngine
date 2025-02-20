@@ -20,19 +20,19 @@ DEFINE_LOG_CATEGORY_STATIC(LogCaptureConvertVideoDataThirdParty, Log, All);
 namespace UE::CaptureManager::Private
 {
 
-static void ConvertOrientation(FTakeMetadata::FVideo::EOrientation InOrientation, TArray<FString>& OutFilterArray)
+static void ConvertOrientation(EMediaOrientation InOrientation, TArray<FString>& OutFilterArray)
 {
-	if (InOrientation == FTakeMetadata::FVideo::EOrientation::CW90)
-	{
-		OutFilterArray.Add(TEXT("transponse=cclock"));
-	}
-	else if (InOrientation == FTakeMetadata::FVideo::EOrientation::CW180)
-	{
-		OutFilterArray.Add(TEXT("transponse=clock,transponse=clock"));
-	}
-	else if (InOrientation == FTakeMetadata::FVideo::EOrientation::CW270)
+	if (InOrientation == EMediaOrientation::CW90)
 	{
 		OutFilterArray.Add(TEXT("transpose=clock"));
+	}
+	else if (InOrientation == EMediaOrientation::CW180)
+	{
+		OutFilterArray.Add(TEXT("transpose=clock,transpose=clock"));
+	}
+	else if (InOrientation == EMediaOrientation::CW270)
+	{
+		OutFilterArray.Add(TEXT("transpose=cclock"));
 	}
 }
 
@@ -84,7 +84,7 @@ static void ConvertPixelFormat(EMediaTexturePixelFormat InPixelFormat, TArray<FS
 	}
 }
 
-static FString CreateConversionArguments(EMediaTexturePixelFormat InPixelFormat, FTakeMetadata::FVideo::EOrientation InOrientation)
+static FString CreateConversionArguments(EMediaTexturePixelFormat InPixelFormat, EMediaOrientation InOrientation)
 {
 	TArray<FString> FilterArray;
 
@@ -157,9 +157,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 	const FString ImageFileName = FString::Format(TEXT("{0}_%06d.{1}"), { VideoParams.ImageFileName, VideoParams.Format });
 	const FString ImageFilePath = FPaths::Combine(DestinationDirectory, ImageFileName);
 
-	FTakeMetadata::FVideo::EOrientation Orientation = Video.Orientation.Get(FTakeMetadata::FVideo::EOrientation::Original);
-
-	FString ConversionArguments = Private::CreateConversionArguments(VideoParams.OutputPixelFormat, Orientation);
+	FString ConversionArguments = Private::CreateConversionArguments(VideoParams.OutputPixelFormat, VideoParams.Rotation);
 
 	if (ThirdPartyEncoder.CommandArguments.IsEmpty())
 	{

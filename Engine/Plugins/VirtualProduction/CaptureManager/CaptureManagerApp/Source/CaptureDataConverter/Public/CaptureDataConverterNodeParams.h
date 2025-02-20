@@ -19,6 +19,7 @@ struct FCaptureConvertVideoOutputParams
 	FString ImageFileName = TEXT("frame");
 	FString Format;
 	UE::CaptureManager::EMediaTexturePixelFormat OutputPixelFormat;
+	EMediaOrientation Rotation;
 };
 
 struct FCaptureConvertAudioOutputParams
@@ -31,6 +32,7 @@ struct FCaptureConvertDepthOutputParams
 {
 	FString ImageFileName = TEXT("depth");
 	bool bShouldCompressFiles = true;
+	EMediaOrientation Rotation;
 };
 
 struct FCaptureConvertCalibrationOutputParams

@@ -24,6 +24,17 @@ enum class EIngestCapability_ImagePixelFormat
 	Default = U8_RGB	UMETA(DisplayName = "Default (U8_RGB)")
 };
 
+UENUM()
+enum class EIngestCapability_ImageRotation
+{
+	None = 0			UMETA(DisplayName = "None"),
+	CW_90				UMETA(DisplayName = "Clockwise 90°"),
+	CW_180				UMETA(DisplayName = "Clockwise 180°"),
+	CW_270				UMETA(DisplayName = "Clockwise 270°"),
+
+	Default = None		UMETA(DisplayName = "Default (None)")
+};
+
 USTRUCT(BlueprintType)
 struct LIVELINKCAPABILITIES_API FIngestCapability_VideoOptions
 {
@@ -37,6 +48,9 @@ struct LIVELINKCAPABILITIES_API FIngestCapability_VideoOptions
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
 	EIngestCapability_ImagePixelFormat PixelFormat;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
+	EIngestCapability_ImageRotation Rotation;
 };
 
 USTRUCT(BlueprintType)

@@ -27,6 +27,7 @@ public:
 			FString Format;
 			FString FileNamePrefix;
 			::EImagePixelFormat ImagePixelFormat;
+			::EImageRotation ImageRotation;
 		};
 
 		struct FAudioSettings

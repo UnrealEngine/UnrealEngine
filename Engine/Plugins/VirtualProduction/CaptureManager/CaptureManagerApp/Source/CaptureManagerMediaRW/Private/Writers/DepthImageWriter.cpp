@@ -79,9 +79,9 @@ TOptional<FText> FDepthExrImageWriter::Append(UE::CaptureManager::FMediaTextureS
 
 	const FString ExrFilePath = FPaths::Combine(Directory, FString::Printf(TEXT("%s_%06d.exr"), *FileName, FrameNumber));
 
-	FIntPoint OutputSize = GetOutputSize(InSample->Dimensions, InSample->Orientation);
+	FIntPoint OutputSize = GetOutputSize(InSample->Dimensions, InSample->Rotation);
 
-	TArray<float> RotatedData = Transform(MoveTemp(InSample->Buffer), InSample->Dimensions, InSample->Orientation);
+	TArray<float> RotatedData = Transform(MoveTemp(InSample->Buffer), InSample->Dimensions, InSample->Rotation);
 
 	if (!ImageWrapper->SetRaw(RotatedData.GetData(), RotatedData.Num() * sizeof(float), OutputSize.X, OutputSize.Y, ERGBFormat::GrayF, sizeof(float) * 8))
 	{
@@ -138,7 +138,7 @@ TArray<float> FDepthExrImageWriter::Transform(TArray<uint8> InDepthArray, FIntPo
 			{
 				for (int32 X = 0; X < OutputSize.X; ++X)
 				{
-					int32 Index = X * InDimensions.X + (OutputSize.Y - Y - 1);
+					int32 Index = (OutputSize.X - X - 1) * InDimensions.X + Y;
 					RotatedData[Y * OutputSize.X + X] = ConvertedData[Index] / TrueDepthResolutionPerCentimeter;
 				}
 			}
@@ -158,7 +158,7 @@ TArray<float> FDepthExrImageWriter::Transform(TArray<uint8> InDepthArray, FIntPo
 			{
 				for (int32 X = 0; X < OutputSize.X; ++X)
 				{
-					int32 Index = (OutputSize.X - X - 1) * InDimensions.X + Y;
+					int32 Index = X * InDimensions.X + (OutputSize.Y - Y - 1);
 					RotatedData[Y * OutputSize.X + X] = ConvertedData[Index] / TrueDepthResolutionPerCentimeter;
 				}
 			}
