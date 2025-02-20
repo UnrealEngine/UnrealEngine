@@ -39,7 +39,7 @@ public:
 	//~End UPCGMetadataSettingsBase interface
 
 	//~Begin IPCGSettingsDefaultValueProvider interface
-	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override { return EPCGMetadataTypes::String; }
+	virtual bool DefaultValuesAreEnabled() const override { return false; }
 	//~End IPCGSettingsDefaultValueProvider interface
 
 public:

@@ -114,12 +114,12 @@ uint32 UPCGMetadataSettingsBase::GetInputPinIndex(const FName InPinLabel) const
 
 bool UPCGMetadataSettingsBase::IsPinDefaultValueEnabled(const FName PinLabel) const
 {
-	return GetInputPinIndex(PinLabel) != INDEX_NONE && PCGMetadataHelpers::MetadataTypeSupportsDefaultValues(GetPinDefaultValueType(PinLabel));
+	return DefaultValuesAreEnabled() && (GetInputPinIndex(PinLabel) != INDEX_NONE) && PCGMetadataHelpers::MetadataTypeSupportsDefaultValues(GetPinDefaultValueType(PinLabel));
 }
 
 bool UPCGMetadataSettingsBase::IsPinDefaultValueActivated(const FName PinLabel) const
 {
-	if (!IsPinDefaultValueEnabled(PinLabel))
+	if (!DefaultValuesAreEnabled() || !IsPinDefaultValueEnabled(PinLabel))
 	{
 		return false;
 	}
