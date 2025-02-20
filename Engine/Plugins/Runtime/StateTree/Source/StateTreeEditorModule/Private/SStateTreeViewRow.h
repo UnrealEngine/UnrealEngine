@@ -34,8 +34,31 @@ public:
 	void RequestRename() const;
 
 private:
+	enum class ETransitionDescRequirement : uint8
+	{
+		Any,
+		RequiredTrue,
+		RequiredFalse,
+	};
+
+	/**
+	 * Filtering options used to build the description of the transitions.
+	 * The default setup includes only enabled transition,
+	 * with or without breakpoints and requires exact trigger match (no partial mask)
+	 */
+	struct FTransitionDescFilterOptions
+	{
+		FTransitionDescFilterOptions() {};
+		ETransitionDescRequirement Enabled = ETransitionDescRequirement::RequiredTrue;
+		ETransitionDescRequirement WithBreakpoint = ETransitionDescRequirement::Any;
+		bool bUseMask = false;
+	};
+
 	TSharedRef<SWidget> MakeTasksWidget(const TSharedPtr<SScrollBox>& ViewBox);
 	TSharedRef<SWidget> MakeConditionsWidget(const TSharedPtr<SScrollBox>& ViewBox);
+	void MakeTransitionsWidget();
+	TSharedRef<SWidget> MakeTransitionWidget(const EStateTreeTransitionTrigger Trigger, const FSlateBrush* Icon);
+	TSharedRef<SWidget> MakeTransitionWidgetInternal(const EStateTreeTransitionTrigger Trigger, const FTransitionDescFilterOptions FilterOptions = {});
 	void MakeFlagsWidget();
 
 	FSlateColor GetTitleColor(const float Alpha = 1.0f, const float Lighten = 0.0f) const;
@@ -81,28 +104,6 @@ private:
 	FText GetStateDescription() const;
 
 	EVisibility GetTransitionDashVisibility() const;
-	
-	enum class ETransitionDescRequirement : uint8
-	{
-		Any,
-		RequiredTrue,
-		RequiredFalse,
-	};
-
-	/**
-	 * Filtering options used to build the description of the transitions.
-	 * The default setup includes only enabled transition,
-	 * with or without breakpoints and requires exact trigger match (no partial mask)
-	 */
-	struct FTransitionDescFilterOptions
-	{
-		FTransitionDescFilterOptions() {};
-		ETransitionDescRequirement Enabled = ETransitionDescRequirement::RequiredTrue;
-		ETransitionDescRequirement WithBreakpoint = ETransitionDescRequirement::Any;
-		bool bUseMask = false;
-	};
-
-	TSharedRef<SWidget> MakeTransitionWidgets(const EStateTreeTransitionTrigger Trigger, const FTransitionDescFilterOptions FilterOptions = {});
 
 	FText GetLinkTooltip(const FStateTreeStateLink& Link, const FGuid NodeID) const;
 	FText GetTransitionsDesc(const EStateTreeTransitionTrigger Trigger, const FTransitionDescFilterOptions FilterOptions = {}) const;
@@ -125,12 +126,14 @@ private:
 	FReply HandleAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TWeakObjectPtr<UStateTreeState> TargetState) const;
 
 	void HandleAssetChanged();
-
+	void HandleStatesChanged(const TSet<UStateTreeState*>& ChangedStates, const FPropertyChangedEvent& PropertyChangedEvent);
 	TSharedPtr<FStateTreeViewModel> StateTreeViewModel;
 	TWeakObjectPtr<UStateTreeState> WeakState;
 	TWeakObjectPtr<UStateTreeEditorData> WeakEditorData;
 	TSharedPtr<SInlineEditableTextBlock> NameTextBlock;
 	TSharedPtr<SBorder> FlagsContainer;
+	TSharedPtr<SHorizontalBox> TransitionsContainer;
 
 	FDelegateHandle AssetChangedHandle;
+	FDelegateHandle StatesChangedHandle;
 };

@@ -448,20 +448,11 @@ void SStateTreeView::HandleModelStatesChanged(const TSet<UStateTreeState*>& Affe
 	// When the tasks or conditions array changed(this includes both normal array operations: Add, Remove. Clear, Move,
 	// and Paste or Duplicate an element in the array), The TreeView needs to be rebuilt because new elements came in or old elements have gone or both.
 	// This will not rebuild the list when we change an inner property in a condition or in a task node because of InstanceStruct wrapper
+	// @todo: change it to cache and re-set the content of the widget instead of rebuilding the whole list for perf
 	if (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, Tasks)
 		|| PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, EnterConditions)
 		|| PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, bHasRequiredEventToEnter)
 		|| PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, RequiredEventToEnter))
-	{
-		TreeView->RebuildList();
-	}
-	//@todo: find a better way to fetch/update Transition information so we don't have to hardcode the rules here
-	// We cache the information of Transitions when making SStateTreeViewRow and using cached info to display
-	// So we need to rebuild the list whenever the relevant information changes to update the view
-	// For State Transitions, this will cover any changes made on the Array and on each Transition
-	// For Task Transitions, LinkType is the only exposed one in the editor
-	else if (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, Transitions)
-		|| PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeStateLink, LinkType))
 	{
 		TreeView->RebuildList();
 	}
