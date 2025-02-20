@@ -53,7 +53,7 @@ void UCustomizableObjectNodeObjectGroup::PostEditChangeProperty(FPropertyChanged
 				if (CurrentRootNode->ParentObject)
 				{
 					TArray<const UCustomizableObject*> VisitedObjects;
-					CurrentRootNode = GetFullGraphRootNodeObject(CurrentRootNode, VisitedObjects);
+					CurrentRootNode = GraphTraversal::GetFullGraphRootNode(CurrentRootNode->ParentObject, VisitedObjects);
 				}
 				if (!CurrentRootNode->ParentObject)
 				{

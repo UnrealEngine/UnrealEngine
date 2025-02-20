@@ -2,6 +2,7 @@
 
 #include "MuCOE/CustomizableObjectEditorModule.h"
 
+#include "Animation/AnimBlueprint.h"
 #include "AssetToolsModule.h"
 #include "GameFramework/Pawn.h"
 #include "ISettingsModule.h"
@@ -97,6 +98,7 @@
 #include "Nodes/CustomizableObjectNodeComponentMeshDetails.h"
 #include "Nodes/CustomizableObjectNodeModifierTransformInMeshDetails.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 
 
 class AActor;
@@ -512,26 +514,59 @@ void GetReferencingPackages(const UCustomizableObject& Object, TArray<FAssetData
 }
 
 
-bool FCustomizableObjectEditorModule::IsCompilationOutOfDate(UCustomizableObject& Object, bool bSkipIndirectReferences, TArray<FName>& OutOfDatePackages, TArray<FName>& AddedPackages, TArray<FName>& RemovedPackages, bool& bReleaseVersion) const
+bool FCustomizableObjectEditorModule::IsCompilationOutOfDate(const UCustomizableObject& Object, bool bSkipIndirectReferences, TArray<FName>& OutOfDatePackages, TArray<FName>& OutAddedPackages, TArray<FName>& OutRemovedPackages, bool& bOutReleaseVersion) const
 {
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::IsCompilationOutOfDate)
+	bool Result;
 	
-	// TODO CO Custom version
-	// TODO List of plugins and their custom versions
-	// Maybe use BuildDerivedDataKey? BuildDerivedDataKey should also consider bSkipIndirectReferences
-	
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-
-	const UModelResources* ModelResources = Object.GetPrivate()->GetModelResources();
-	if (!ModelResources)
+	auto Callback = [&](bool bOutOfDate, bool bVersionDiff, TArray<FName> OfDatePackages, TArray<FName> AddedPackages, TArray<FName> RemovedPackages)
 	{
-		return true;
-	}
+		Result = bOutOfDate;
+		OutOfDatePackages = OfDatePackages;
+		OutAddedPackages = AddedPackages;
+		OutRemovedPackages = RemovedPackages;
+		bOutReleaseVersion = bVersionDiff;
+	};
 
-	const TMap<FName, FGuid>& OldParticipatingObjects = ModelResources->ParticipatingObjects;
+	IsCompilationOutOfDate(Object, bSkipIndirectReferences, TNumericLimits<float>::Max(), Callback);
 	
-	for (const TTuple<FName, FGuid>& ParticipatingObject : OldParticipatingObjects)
+	return Result;
+}
+
+
+struct FCompilationOutOfDateContext
+{
+	TArray<TPair<FName, FGuid>> ParticipatingObjects;
+
+	int32 IndexParticipatingObject = 0;
+
+	float MaxTime = 0;
+	
+	TArray<FName> OutOfDatePackages;
+	TArray<FName> AddedPackages;
+	TArray<FName> RemovedPackages;
+
+	bool bVersionDiff = false;
+	
+	ICustomizableObjectEditorModule::IsCompilationOutOfDateCallback Callback;
+};
+
+
+/** Async because work is split in between ticks. */
+void IsCompilationOutOfDate_Async(const TSharedRef<FCompilationOutOfDateContext>& Context)
+{
+	MUTABLE_CPUPROFILER_SCOPE(IsCompilationOutOfDate_Async)
+
+	check(IsInGameThread());
+	
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	
+	const double StartTime = FPlatformTime::Seconds();
+	
+	while (FPlatformTime::Seconds() - StartTime < Context->MaxTime &&
+		Context->IndexParticipatingObject < Context->ParticipatingObjects.Num())
 	{
+		const TPair<FName, FGuid>& ParticipatingObject = Context->ParticipatingObjects[Context->IndexParticipatingObject];
+			
 		TSoftObjectPtr SoftObjectPtr(FSoftObjectPath(ParticipatingObject.Key.ToString()));
 		if (SoftObjectPtr) // If loaded
 		{
@@ -542,17 +577,17 @@ bool FCustomizableObjectEditorModule::IsCompilationOutOfDate(UCustomizableObject
 			
 			if (PackageGuid != ParticipatingObject.Value)
 			{
-				OutOfDatePackages.AddUnique(ParticipatingObject.Key);
+				Context->OutOfDatePackages.Add(ParticipatingObject.Key);
 			}
 		}
 		else // Not loaded
 		{
 			FAssetPackageData AssetPackageData;
-			const UE::AssetRegistry::EExists Result = AssetRegistryModule.Get().TryGetAssetPackageData(ParticipatingObject.Key, AssetPackageData);
+			const UE::AssetRegistry::EExists Result = AssetRegistry.TryGetAssetPackageData(ParticipatingObject.Key, AssetPackageData);
 				
 			if (Result != UE::AssetRegistry::EExists::Exists)
 			{
-				OutOfDatePackages.AddUnique(ParticipatingObject.Key);
+				Context->RemovedPackages.Add(ParticipatingObject.Key);
 			}
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -561,49 +596,98 @@ bool FCustomizableObjectEditorModule::IsCompilationOutOfDate(UCustomizableObject
 			
 			if (PackageGuid != ParticipatingObject.Value)
 			{
-				OutOfDatePackages.AddUnique(ParticipatingObject.Key);
+				Context->OutOfDatePackages.Add(ParticipatingObject.Key);
 			}
 		}
+
+		++Context->IndexParticipatingObject;
 	}
+
+	if (Context->IndexParticipatingObject == Context->ParticipatingObjects.Num())
+	{
+		const bool bOutOfDate = Context->bVersionDiff || !Context->OutOfDatePackages.IsEmpty() || !Context->AddedPackages.IsEmpty() || !Context->RemovedPackages.IsEmpty();
+		Context->Callback(bOutOfDate, Context->bVersionDiff, Context->OutOfDatePackages, Context->AddedPackages, Context->RemovedPackages);
+	}
+	else
+	{
+		GEditor->GetTimerManager()->SetTimerForNextTick([=]()
+		{
+			IsCompilationOutOfDate_Async(Context);
+		});
+	}
+}
+
+
+void FCustomizableObjectEditorModule::IsCompilationOutOfDate(const UCustomizableObject& Object, bool bSkipIndirectReferences, float MaxTime, const IsCompilationOutOfDateCallback& Callback) const
+{
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::IsCompilationOutOfDate)
+
+	check(IsInGameThread());
 	
+	// TODO CO Custom version
+	// TODO List of plugins and their custom versions
+	// Maybe use BuildDerivedDataKey? BuildDerivedDataKey should also consider bSkipIndirectReferences
+	
+	const UModelResources* ModelResources = Object.GetPrivate()->GetModelResources();
+	if (!ModelResources)
+	{
+		Callback(true, false, {}, {}, {});
+		return;
+	}
+
+	TSharedRef<FCompilationOutOfDateContext> Context = MakeShared<FCompilationOutOfDateContext>();
+	Context->ParticipatingObjects = ModelResources->ParticipatingObjects.Array();
+	Context->MaxTime = MaxTime;
+	Context->Callback = Callback;
+	
+	Context->bVersionDiff = false;
+	if (ICustomizableObjectVersionBridgeInterface* VersionBridge = Cast<ICustomizableObjectVersionBridgeInterface>(Object.VersionBridge))
+	{
+		Context->bVersionDiff = ModelResources->ReleaseVersion != VersionBridge->GetCurrentVersionAsString();
+	}
+
+	check(MaxTime == TNumericLimits<float>::Max()  || bSkipIndirectReferences); // If async, bSkipIndirectReferences must be false since it is very expensive and can not be split in subtasks.
+
 	// Check that we have the exact same set of participating object as before. This can change due to indirect references and versioning.
 	if (!bSkipIndirectReferences)
 	{
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+
+		const TMap<FName, FGuid>& OldParticipatingObjects = ModelResources->ParticipatingObjects;
+
+		const int32 Num = OldParticipatingObjects.Num();
+
+		Context->AddedPackages.Reserve(Num);
+		
 		// Due to performance issues, we will skip loading all objects. We can do that since loading/not loading objects do not affect the number of indirect objects discovered
 		// (e.g., we will traverse the same number of COs/Tables regardless if we do not load meshes/textures...). 
 		TMap<FName, FGuid> ParticipatingObjects = GetParticipatingObjects(&Object);
 		
 		for (const TTuple<FName, FGuid>& ParticipatingObject : ParticipatingObjects)
 		{
-			// Since here we are if the smaller set (objects found now without loading all objects) is contained in the larger set (objects found in the compilation pass),
+			// Since here we are checking if the smaller set (objects found now without loading all objects) is contained in the larger set (objects found in the compilation pass),
 			// there is no need to check if the asset is a indirect reference (CO or Table).
 			if (!OldParticipatingObjects.Contains(ParticipatingObject.Key))
 			{
-				AddedPackages.AddUnique(ParticipatingObject.Key);
+				Context->AddedPackages.AddUnique(ParticipatingObject.Key);
 			}
 		}
 
 		for (const TTuple<FName, FGuid>& OldParticipatingObject : OldParticipatingObjects)
 		{
-			FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(OldParticipatingObject.Key.ToString()));
+			FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(OldParticipatingObject.Key.ToString()));
 			if (AssetData.AssetClassPath == UCustomizableObject::StaticClass()->GetClassPathName() ||
 				AssetData.AssetClassPath == UDataTable::StaticClass()->GetClassPathName())
 			{
 				if (!ParticipatingObjects.Contains(OldParticipatingObject.Key))
 				{
-					RemovedPackages.AddUnique(OldParticipatingObject.Key);
+					Context->RemovedPackages.AddUnique(OldParticipatingObject.Key);
 				}
 			}
 		}
 	}
 
-	bReleaseVersion = false;
-	if (ICustomizableObjectVersionBridgeInterface* VersionBridge = Cast<ICustomizableObjectVersionBridgeInterface>(Object.VersionBridge))
-	{
-		bReleaseVersion = ModelResources->ReleaseVersion != VersionBridge->GetCurrentVersionAsString();
-	}
-
-	return bReleaseVersion || !OutOfDatePackages.IsEmpty() || !AddedPackages.IsEmpty() || !RemovedPackages.IsEmpty();
+	IsCompilationOutOfDate_Async(Context);
 }
 
 
@@ -691,211 +775,209 @@ USkeletalMesh* FCustomizableObjectEditorModule::GetReferenceSkeletalMesh(const U
 }
 
 
-TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(UCustomizableObject* Object, const FCompilationOptions* InOptions) const
+TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(const UCustomizableObject* Object, const FCompilationOptions* InOptions) const
 {
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::GetParticipatingObjectsNew);
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::GetParticipatingObjects);
 
 	FCompilationOptions Options = InOptions ? *InOptions : Object->GetPrivate()->GetCompileOptions();
 	FMutableCompilationContext CompilationContext(Object, nullptr, Options);
 	FMutableGraphGenerationContext Context(CompilationContext);
 
-
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	
 	// Store the list of participating assets here
 	TMap<FName, FGuid> Result;
+		
+	auto VisitDependencies = [&AssetRegistry](const FSoftObjectPath& RootAsset, const TArray<UClass*>& FilterClasses, bool bRecursively, const TFunction<void(const FSoftObjectPath&)>& VisitFunc)
+	{
+		TArray<FSoftObjectPath> References;
+		
+		TArray<FName> PackageDependencies;
+		AssetRegistry.GetDependencies(RootAsset.GetLongPackageFName(), PackageDependencies);
 
+		FARFilter Filter;
+		Filter.bRecursivePaths = bRecursively;
+		
+		for (const FName& PackageName : PackageDependencies)
+		{
+			if (!PackageName.ToString().StartsWith(TEXT("/TempAutosave")))
+			{
+				Filter.PackageNames.Add(PackageName);
+			}
+		}
+
+		TArray<FAssetData> Assets;
+		AssetRegistry.GetAssets(Filter, Assets);
+
+		for (const FAssetData& Asset : Assets)
+		{
+			if (!FilterClasses.Contains(Asset.GetClass(EResolveClass::Yes)))
+			{
+				VisitFunc(Asset.GetSoftObjectPath());
+			}
+		}
+	};
+	
 	// Use these 2 helpers to add assets to the list.
-	auto AddObject = [&Result]
-	(UObject* Candidate)
+	auto AddObject = [&Result](UObject* Candidate)
+	{
+		if (Candidate)
 		{
-			if (Candidate)
-			{
-				// TODO UE-226453
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				const FGuid PackageGuid = Candidate->GetPackage()->GetGuid();
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-				FName PackageName = Candidate->GetPackage()->GetFName();
-				Result.Emplace(PackageName, PackageGuid);
-			}
-		};
-
-	auto AddObjectSoft = [&Result, &AssetRegistryModule]
-	(const FSoftObjectPath& SoftPath)
-		{
-			FAssetPackageData AssetPackageData;
-			const UE::AssetRegistry::EExists Query = AssetRegistryModule.Get().TryGetAssetPackageData(SoftPath.GetLongPackageFName(), AssetPackageData);
-			if (Query != UE::AssetRegistry::EExists::Exists)
-			{
-				return;
-			}
-
+			// TODO UE-226453
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			const FGuid PackageGuid = AssetPackageData.PackageGuid;
+			const FGuid PackageGuid = Candidate->GetPackage()->GetGuid();
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-			Result.Emplace(SoftPath.GetLongPackageFName(), PackageGuid);
-		};
+			FName PackageName = Candidate->GetPackage()->GetFName();
+			Result.Emplace(PackageName, PackageGuid);
+		}
+	};
 
-	// Gather all related COs
-	TSet<UCustomizableObject*> AllObjects;
-	GetAllObjectsInGraph(Object, AllObjects);
-
-	// Scan all nodes in each CO
-	for (UCustomizableObject* CO : AllObjects)
+	auto AddObjectSoft = [&Result, &AssetRegistry](const FSoftObjectPath& SoftPath)
 	{
-		AddObject(CO);
-
-		UEdGraph* Graph = CO->GetPrivate()->GetSource();
-
-		// For each node, based on its type.
-		// This could also be implemented as a virtual method on the nodes, but only a few of them are relevant.
-		for ( UEdGraphNode* GenericNode : Graph->Nodes )
+		FAssetPackageData AssetPackageData;
+		const UE::AssetRegistry::EExists Query = AssetRegistry.TryGetAssetPackageData(SoftPath.GetLongPackageFName(), AssetPackageData);
+		if (Query != UE::AssetRegistry::EExists::Exists)
 		{
-			if (UCustomizableObjectNodeSkeletalMesh* SkeletalNode = Cast<UCustomizableObjectNodeSkeletalMesh>(GenericNode))
+			return;
+		}
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const FGuid PackageGuid = AssetPackageData.PackageGuid;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		Result.Emplace(SoftPath.GetLongPackageFName(), PackageGuid);
+	};
+	
+	auto Visit = [&](UCustomizableObjectNode& Node)
+	{
+		if (UCustomizableObjectNodeObject* NodeObject = Cast<UCustomizableObjectNodeObject>(&Node))
+		{
+			AddObject(GraphTraversal::GetObject(*NodeObject));
+		}
+		
+		if (UCustomizableObjectNodeSkeletalMesh* SkeletalNode = Cast<UCustomizableObjectNodeSkeletalMesh>(&Node))
+		{
 			{
-				AddObjectSoft(SkeletalNode->SkeletalMesh.ToSoftObjectPath());
+				const FSoftObjectPath SoftObjectPath = SkeletalNode->AnimInstance.ToSoftObjectPath();
+				AddObjectSoft(SoftObjectPath);
+				VisitDependencies(SoftObjectPath, { UAnimBlueprint::StaticClass() }, false, AddObjectSoft);
 			}
 
-			else if (UCustomizableObjectNodeStaticMesh* StaticMeshNode = Cast<UCustomizableObjectNodeStaticMesh>(GenericNode))
 			{
-				AddObjectSoft(StaticMeshNode->StaticMesh.ToSoftObjectPath());
+				const FSoftObjectPath SoftObjectPath = SkeletalNode->SkeletalMesh.ToSoftObjectPath();
+				AddObjectSoft(SoftObjectPath);
+				VisitDependencies(SoftObjectPath, { UPhysicsAsset::StaticClass(), USkeleton::StaticClass() }, false, AddObjectSoft);
+				VisitDependencies(SoftObjectPath, { UTexture::StaticClass() }, true, AddObjectSoft);
+			}
+		}
+
+		else if (UCustomizableObjectNodeStaticMesh* StaticMeshNode = Cast<UCustomizableObjectNodeStaticMesh>(&Node))
+		{
+			const FSoftObjectPath SoftObjectPath = StaticMeshNode->StaticMesh.ToSoftObjectPath();
+
+			AddObjectSoft(SoftObjectPath);
+		}
+
+		else if (UCustomizableObjectNodeAnimationPose* PoseNode = Cast<UCustomizableObjectNodeAnimationPose>(&Node))
+		{
+			AddObjectSoft(PoseNode->PoseAsset);
+		}
+
+		else if (UCustomizableObjectNodeCurve* CurveNode = Cast<UCustomizableObjectNodeCurve>(&Node))
+		{
+			AddObjectSoft(CurveNode->CurveAsset);
+		}
+
+		else if (UCustomizableObjectNodeComponentMesh* CompNode = Cast<UCustomizableObjectNodeComponentMesh>(&Node))
+		{
+			AddObjectSoft(CompNode->ReferenceSkeletalMesh);
+		}
+
+		else if (UCustomizableObjectNodeTexture* TexNode = Cast<UCustomizableObjectNodeTexture>(&Node))
+		{
+			AddObjectSoft(TexNode->Texture);
+		}
+
+		else if (UCustomizableObjectNodeTextureProject* ProjectNode = Cast<UCustomizableObjectNodeTextureProject>(&Node))
+		{
+			AddObjectSoft(ProjectNode->ReferenceTexture);
+		}
+
+		else if (UCustomizableObjectNodeTextureTransform* TransformNode = Cast<UCustomizableObjectNodeTextureTransform>(&Node))
+		{
+			AddObjectSoft(TransformNode->ReferenceTexture);
+		}
+
+		else if (UCustomizableObjectNodeMaterial* MatNode = Cast<UCustomizableObjectNodeMaterial>(&Node))
+		{
+			AddObjectSoft(MatNode->GetMaterial());
+			int32 NumImages = MatNode->GetNumParameters(EMaterialParameterType::Texture);
+			for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
+			{
+				AddObject(MatNode->GetImageReferenceTexture(ImageIndex));
+			}
+		}
+
+		else if (UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(&Node))
+		{
+			UDataTable* DataTable = nullptr;
+				
+			if (TableNode->TableDataGatheringMode == ETableDataGatheringSource::ETDGM_AssetRegistry)
+			{
+				DataTable = GenerateDataTableFromStruct(TableNode, Context);
+			}
+			else
+			{
+				DataTable = TableNode->Table;
 			}
 
-			else if (UCustomizableObjectNodeAnimationPose* PoseNode = Cast<UCustomizableObjectNodeAnimationPose>(GenericNode))
+			if (DataTable)
 			{
-				AddObjectSoft(PoseNode->PoseAsset);
-			}
+				AddObject(DataTable);
 
-			else if (UCustomizableObjectNodeCurve* CurveNode = Cast<UCustomizableObjectNodeCurve>(GenericNode))
-			{
-				AddObjectSoft(CurveNode->CurveAsset);
-			}
+				TArray<FName> RowNames = TableNode->GetEnabledRows(*DataTable);
 
-			else if (UCustomizableObjectNodeComponentMesh* CompNode = Cast<UCustomizableObjectNodeComponentMesh>(GenericNode))
-			{
-				AddObjectSoft(CompNode->ReferenceSkeletalMesh);
-			}
-
-			else if (UCustomizableObjectNodeTexture* TexNode = Cast<UCustomizableObjectNodeTexture>(GenericNode))
-			{
-				AddObjectSoft(TexNode->Texture);
-			}
-
-			else if (UCustomizableObjectNodeTextureProject* ProjectNode = Cast<UCustomizableObjectNodeTextureProject>(GenericNode))
-			{
-				AddObjectSoft(ProjectNode->ReferenceTexture);
-			}
-
-			else if (UCustomizableObjectNodeTextureTransform* TransformNode = Cast<UCustomizableObjectNodeTextureTransform>(GenericNode))
-			{
-				AddObjectSoft(TransformNode->ReferenceTexture);
-			}
-
-			else if (UCustomizableObjectNodeMaterial* MatNode = Cast<UCustomizableObjectNodeMaterial>(GenericNode))
-			{
-				AddObjectSoft(MatNode->GetMaterial());
-				int32 NumImages = MatNode->GetNumParameters(EMaterialParameterType::Texture);
-				for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
+				TArray<FName> ExpectedPropNames = DataTableUtils::GetStructPropertyNames(DataTable->RowStruct);
+				for (const FName& ColumnName : ExpectedPropNames)
 				{
-					AddObject(MatNode->GetImageReferenceTexture(ImageIndex));
-				}
-			}
-
-			else if (UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(GenericNode))
-			{
-				UDataTable* DataTable = nullptr;
-					
-				if (TableNode->TableDataGatheringMode == ETableDataGatheringSource::ETDGM_AssetRegistry)
-				{
-					DataTable = GenerateDataTableFromStruct(TableNode, Context);
-				}
-				else
-				{
-					DataTable = TableNode->Table;
-				}
-
-				if (DataTable)
-				{
-					AddObject(DataTable);
-
-					TArray<FName> RowNames = TableNode->GetEnabledRows(*DataTable);
-
-					TArray<FName> ExpectedPropNames = DataTableUtils::GetStructPropertyNames(DataTable->RowStruct);
-					for (const FName& ColumnName : ExpectedPropNames)
+					FProperty* ColumnProperty = DataTable->FindTableProperty(ColumnName);
+					if (!ColumnProperty)
 					{
-						FProperty* ColumnProperty = DataTable->FindTableProperty(ColumnName);
-						if (!ColumnProperty)
-						{
-							continue;
-						}
+						continue;
+					}
 
-						const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty);
-						if (!SoftObjectProperty)
-						{
-							continue;
-						}
+					const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty);
+					if (!SoftObjectProperty)
+					{
+						continue;
+					}
 
-						for (const FName& RowName : RowNames )
+					for (const FName& RowName : RowNames )
+					{
+						uint8* RowData = DataTable->FindRowUnchecked(RowName);
+						if (RowData)
 						{
-							uint8* RowData = DataTable->FindRowUnchecked(RowName);
-							if (RowData)
+							uint8* CellData = ColumnProperty->ContainerPtrToValuePtr<uint8>(RowData, 0);
+							if (CellData)
 							{
-								uint8* CellData = ColumnProperty->ContainerPtrToValuePtr<uint8>(RowData, 0);
-								if (CellData)
-								{
-									const FSoftObjectPtr& Path = SoftObjectProperty->GetPropertyValue(CellData);
-									AddObjectSoft(Path.ToSoftObjectPath());
-								}
+								const FSoftObjectPtr& Path = SoftObjectProperty->GetPropertyValue(CellData);
+								AddObjectSoft(Path.ToSoftObjectPath());
 							}
 						}
 					}
 				}
 			}
 		}
-	}
+	};
 
-	// Get one level of references for each participating object
-	// This will add some unnecessary assets. It could be further refined by filtering asset types or ignoring assets in Engine.
-	// If more fine-tunning is needed, assets could specificy a recursion level when added to the list from nodes.
+	TArray<const UCustomizableObject*> VisitedObjects;
+    UCustomizableObjectNodeObject* RootNode = GraphTraversal::GetFullGraphRootNode(Object, VisitedObjects);
 
-	// Copy the original asset list since we will be modifying it on every iteration.
-	TMap<FName, FGuid> ResultCopy = Result;
-	{
-		TArray<FAssetData> Assets;
-		TArray<FSoftObjectPath> References;
-		for (const TPair<FName, FGuid>& Entry : ResultCopy)
-		{
-			Assets.Reset();
-			References.Reset();
-			TArray<FName> PackageDependencies;
-			AssetRegistryModule.Get().GetDependencies(Entry.Key, PackageDependencies);
-
-			FARFilter Filter;
-			for (const FName& PackageName : PackageDependencies)
-			{
-				if (!PackageName.ToString().StartsWith(TEXT("/TempAutosave")))
-				{
-					Filter.PackageNames.Add(PackageName);
-				}
-			}
-			AssetRegistryModule.Get().GetAssets(Filter, Assets);
-
-			for (const FAssetData& Dep : Assets)
-			{
-				// Assets could be filtered like this:
-				//const UClass* AssetClass = Dep.GetClass(EResolveClass::Yes);
-				//if (AssetClass == USkeleton::StaticClass())
-
-				AddObjectSoft(Dep.GetSoftObjectPath());
-			}
-		}
-
-	}
-
+	GraphTraversal::VisitNodes(*RootNode, Visit);
+	
 	// Done
-	return MoveTemp(Result);
+	return Result;
 }
 
 

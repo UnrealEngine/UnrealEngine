@@ -135,7 +135,7 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::RefreshMorphOptions
 	// Add all morphs if no candidate is found
 	if (MorphOptionsSource.IsEmpty())
 	{
-		UCustomizableObject* ThisNodeObject = GetRootObject(*Node);
+		UCustomizableObject* ThisNodeObject = GraphTraversal::GetObject(*Node);
 		UCustomizableObject* RootObject = GraphTraversal::GetRootObject(ThisNodeObject);
 
 		TSet<UCustomizableObject*> AllCustomizableObject;

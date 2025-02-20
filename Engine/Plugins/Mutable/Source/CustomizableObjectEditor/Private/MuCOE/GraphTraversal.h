@@ -53,7 +53,7 @@ UEdGraphPin* FollowOutputPin(const UEdGraphPin& Pin, bool* CycleDetected = nullp
 TArray<UEdGraphPin*> ReverseFollowPinArray(const UEdGraphPin& Pin, bool bIgnoreOrphan = false, bool* bOutCycleDetected = nullptr);
 
 /** Returns the root Object Node of the Customizable Object's graph */
-UCustomizableObjectNodeObject* GetRootNode(const UCustomizableObject* Object, bool& bOutMultipleBaseObjectsFound);
+UCustomizableObjectNodeObject* GetRootNode(const UCustomizableObject* Object);
 
 /** Return in ArrayNodeObject the roots nodes in each Customizable Object graph until the whole root node is found (i.e. the one with parent = nullptr)
  * return false if a cycle is found between Customizable Objects */
@@ -65,11 +65,11 @@ bool HasCandidateAsParent(UCustomizableObjectNodeObject* Node, UCustomizableObje
 /** Return the full graph Customizable Object root of the given node. */
 UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject* Node, TArray<UCustomizableObject*>& VisitedObjects);
 
-/** Return Customizable Object of the given node. */
-UCustomizableObject* GetRootObject(const UCustomizableObjectNode& Node);
-
 namespace GraphTraversal
 {
+	/** Return Customizable Object of the given node. */
+	UCustomizableObject* GetObject(const UCustomizableObjectNode& Node);
+
 	/** Provided a CO object it provides the root CO it is connected. In other words : it returns the root of the entire
 		 * mutable graph.
 		 * @param InObject Customizable object whose root CO we are asking for.
@@ -83,11 +83,11 @@ namespace GraphTraversal
 	 *   @param StartNode Node to start the visit.
 	 *   @param ObjectGroupMap Key is the Object Group node id, values are the attached Child Object nodes. Used to prune the traversal.
 	 *   @param VisitFunction Called for each UCustomizableObjectNode node found. Order is not guaranteed. */
-	void VisitNodes(UCustomizableObjectNode& StartNode, const TMultiMap<FGuid, UCustomizableObjectNodeObject*>& ObjectGroupMap, const TFunction<void(UCustomizableObjectNode&)>& VisitFunction);
+	void VisitNodes(UCustomizableObjectNode& StartNode, const TFunction<void(UCustomizableObjectNode&)>& VisitFunction, const TMultiMap<FGuid, UCustomizableObjectNodeObject*>* ObjectGroupMap = nullptr);
+	
+	/** Return the full graph Customizable Object Node root of the node given as parameter */
+	UCustomizableObjectNodeObject* GetFullGraphRootNode(const UCustomizableObject* Object, TArray<const UCustomizableObject*>& VisitedObjects);
 }
-
-/** Return the full graph Customizable Object Node root of the node given as parameter */
-UCustomizableObjectNodeObject* GetFullGraphRootNodeObject(const UCustomizableObjectNodeObject* Node, TArray<const UCustomizableObject*>& VisitedObjects);
 
 /** Given an output pin, return the output pin where the mesh is located. */
 const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLookForStaticMesh);

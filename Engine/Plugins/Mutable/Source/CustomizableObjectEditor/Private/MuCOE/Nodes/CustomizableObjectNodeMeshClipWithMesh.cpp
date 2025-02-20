@@ -69,7 +69,7 @@ void UCustomizableObjectNodeModifierClipWithMesh::BackwardsCompatibleFixup(int32
 
 				// If the tag was added to another CO, keep track of the addition to be able to repeat it in case
 				// that CO is not re-saved but this one is.
-				UCustomizableObject* ThisNodeObject = GetRootObject(*this);
+				UCustomizableObject* ThisNodeObject = GraphTraversal::GetObject(*this);
 				if (CustomizableObjectToClipWith_DEPRECATED != ThisNodeObject)
 				{
 					FLegacyTag LegacyTag;

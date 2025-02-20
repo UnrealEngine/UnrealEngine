@@ -248,13 +248,17 @@ void FMutableSystemSettingsOverrides::RestoreSettings() const
 static FAutoConsoleVariableSink CVarMutableSink(FConsoleCommandDelegate::CreateStatic(&CVarMutableSinkFunction));
 
 
-constexpr float OnScreenWarningsTickerTime = 1.0f;
+/** How often update the on screen warnings (seconds). */
+constexpr float OnScreenWarningsTickerTime = 5.0f;
+
+/** Duration of the on screen warning messages (seconds). */
+constexpr float WarningDisplayTime = OnScreenWarningsTickerTime * 2.0f;
 
 
-int64 GetOnScreenMessageKey(const UCustomizableObject& Object, TMap<TWeakObjectPtr<const UCustomizableObject>, uint64>& KeyMap)
+int64 GetOnScreenMessageKey(const TWeakObjectPtr<const UCustomizableObject>& Object, TMap<TWeakObjectPtr<const UCustomizableObject>, uint64>& KeyMap)
 {
 	uint64 Key;
-	if (uint64* Result = KeyMap.Find(&Object))
+	if (uint64* Result = KeyMap.Find(Object))
 	{
 		Key = *Result;
 	}
@@ -266,7 +270,7 @@ int64 GetOnScreenMessageKey(const UCustomizableObject& Object, TMap<TWeakObjectP
 			++Key;
 		}
 		
-		KeyMap.Add(TWeakObjectPtr(&Object), Key);
+		KeyMap.Add(Object, Key);
 	}
 
 	return Key;
@@ -328,11 +332,120 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 }
 
 
+#if WITH_EDITOR
+struct FOutOfDateWarningContext
+{
+	TArray<TWeakObjectPtr<const UCustomizableObject>> Objects;
+
+	int32 IndexObject = 0;
+
+	double StartTime = 0.0f;
+};
+
+
+/** If true, the warning is being executed asynchronously. */
+bool bOutOfDateAsync  = false;
+
+
+/** Async because work is split in between ticks. */
+void OutOfDateWarning_Async(const TSharedRef<FOutOfDateWarningContext>& Context)
+{
+	MUTABLE_CPUPROFILER_SCOPE(OutOfDateWarning_Async)
+
+	check(IsInGameThread());
+	
+	static TMap<TWeakObjectPtr<const UCustomizableObject>, uint64> KeysOutOfDate;
+
+	constexpr float MaxTime = 1.0 / 1000.0 * 2.0; // 2ms
+
+	if (FPlatformTime::Seconds() - Context->StartTime >= MaxTime)
+	{
+		// Time limit reached. Reschedule itself.
+		GEditor->GetTimerManager()->SetTimerForNextTick([=]()
+		{
+			Context->StartTime = FPlatformTime::Seconds();
+			OutOfDateWarning_Async(Context);
+		});
+
+		return;
+	}
+
+	const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get();	
+	if (!Module)
+	{
+		bOutOfDateAsync = false; // End async task.
+		return;	
+	}
+	
+	// Find the next Customizable Object still alive.
+	const UCustomizableObject* Object = nullptr;
+	while (Context->IndexObject < Context->Objects.Num())
+	{
+		Object = Context->Objects[Context->IndexObject].Get();
+
+		if (Object)
+		{
+			break;
+		}
+		
+		++Context->IndexObject;
+	}
+	
+	// If all Customizable Objects processed, end async task.
+	if (Context->IndexObject == Context->Objects.Num())
+	{
+		RemoveUnusedOnScreenMessages(KeysOutOfDate); // Clean old message keys.
+
+		bOutOfDateAsync = false; // End async task.
+		return;
+	}
+	
+	ICustomizableObjectEditorModule::IsCompilationOutOfDateCallback Callback = [Context](bool bOutOfDate, bool bVersionDiff, const TArray<FName>& OutOfDatePackages,
+		const TArray<FName>& AddedPackages, const TArray<FName>& RemovedPackages)
+	{
+		check(IsInGameThread());
+
+		const TWeakObjectPtr<const UCustomizableObject>& WeakObject = Context->Objects[Context->IndexObject];
+
+		if (const UCustomizableObject* Object = WeakObject.Get())
+		{
+			if (bOutOfDate)
+			{
+				const uint64 Key = GetOnScreenMessageKey(WeakObject, KeysOutOfDate);
+			
+				if (!GEngine->OnScreenDebugMessageExists(Key))
+				{
+					UE_LOG(LogMutable, Display, TEXT("Customizable Object [%s] compilation out of date. Changes since last compilation:"), *Object->GetName());
+					PrintParticipatingPackagesDiff(OutOfDatePackages, AddedPackages, RemovedPackages, bVersionDiff);
+				}
+			
+				FString Msg = FString::Printf(TEXT("Customizable Object [%s] compilation out of date. See the Output Log for more information."), *Object->GetName());
+				GEngine->AddOnScreenDebugMessage(Key, WarningDisplayTime, FColor::Yellow, Msg);
+			}
+			else if (uint64* Key = KeysOutOfDate.Find(WeakObject))
+			{
+				GEngine->RemoveOnScreenDebugMessage(*Key);
+			}
+		}
+
+		// Process the next Customizable Object.
+		++Context->IndexObject;
+		OutOfDateWarning_Async(Context);
+	};
+
+	Module->IsCompilationOutOfDate(*Object, true, MaxTime, Callback);
+}
+#endif
+
+
 bool TickWarnings(float DeltaTime)
 {
+	MUTABLE_CPUPROFILER_SCOPE(TickWarnings);
+
+	const double StartTime = FPlatformTime::Seconds();
+	
 	static TMap<TWeakObjectPtr<const UCustomizableObject>, uint64> KeysNotCompiled;
 	static TMap<TWeakObjectPtr<const UCustomizableObject>, uint64> KeysNotOptimized;
-	static TMap<TWeakObjectPtr<const UCustomizableObject>, uint64> KeysOutOfDate;
 	
 	TSet<const UCustomizableObject*> Objects;
 	
@@ -372,78 +485,76 @@ bool TickWarnings(float DeltaTime)
 		{
 			continue;
 		}
-
-		Objects.Add(Object);
-	}
-
-	for (const UCustomizableObject* Object : Objects)
-	{
-		constexpr float DisplayTime = OnScreenWarningsTickerTime * 2.0f;
 		
-		if (!Object->IsLoading() && !Object->IsCompiled())
-		{
-			const uint64 Key = GetOnScreenMessageKey(*Object, KeysNotCompiled);
-			FString Msg = FString::Printf(TEXT("Customizable Object [%s] not compiled."), *Object->GetName());
-			GEngine->AddOnScreenDebugMessage(Key, DisplayTime, FColor::Red, Msg);
-		}
-		else if (uint64* Key = KeysNotCompiled.Find(TWeakObjectPtr(Object)))
-		{
-			GEngine->RemoveOnScreenDebugMessage(*Key);
-		}
-
-		const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources();
-		if (!ModelResources)
-		{
-			continue;
-		}
-
 		if (Object->GetPrivate()->Status.Get() != FCustomizableObjectStatus::EState::ModelLoaded)
 		{
 			continue;
 		}
 
-#if WITH_EDITORONLY_DATA
-		if (!ModelResources->bIsCompiledWithOptimization)
+		Objects.Add(Object);
+	}
+
+	// Not compiled warning.
+	{
+		for (const UCustomizableObject* Object : Objects)
 		{
-			const uint64 Key = GetOnScreenMessageKey(*Object, KeysNotOptimized);
+			TWeakObjectPtr<const UCustomizableObject> WeakObject = TWeakObjectPtr(Object);
+		
+			if (!Object->IsLoading() && !Object->IsCompiled())
+			{
+				const uint64 Key = GetOnScreenMessageKey(WeakObject, KeysNotCompiled);
+				FString Msg = FString::Printf(TEXT("Customizable Object [%s] not compiled."), *Object->GetName());
+				GEngine->AddOnScreenDebugMessage(Key, WarningDisplayTime, FColor::Red, Msg);
+			}
+			else if (uint64* Key = KeysNotCompiled.Find(TWeakObjectPtr(Object)))
+			{
+				GEngine->RemoveOnScreenDebugMessage(*Key);
+			}
+		}
+		
+		RemoveUnusedOnScreenMessages(KeysNotCompiled);
+	}
+
+	// Compiled without optimizations warning.
+#if WITH_EDITOR
+	for (const UCustomizableObject* Object : Objects)
+	{
+		TWeakObjectPtr<const UCustomizableObject> WeakObject = TWeakObjectPtr(Object);
+		
+		if (!Object->GetPrivate()->GetModelResourcesChecked().bIsCompiledWithOptimization)
+		{
+			const uint64 Key = GetOnScreenMessageKey(WeakObject, KeysNotOptimized);
 			FString Msg = FString::Printf(TEXT("Customizable Object [%s] was compiled without optimization."), *Object->GetName());
-			GEngine->AddOnScreenDebugMessage(Key, DisplayTime, FColor::Yellow, Msg);
+			GEngine->AddOnScreenDebugMessage(Key, WarningDisplayTime, FColor::Yellow, Msg);
 		}
 		else if (uint64* Key = KeysNotOptimized.Find(TWeakObjectPtr(Object)))
 		{
 			GEngine->RemoveOnScreenDebugMessage(*Key);
 		}
-#endif
-
-#if WITH_EDITOR
-		TArray<FName> OutOfDatePackages;
-		TArray<FName> AddedPackages;
-		TArray<FName> RemovedPackages;
-		bool bReleaseVersion;
-		if (Object->GetPrivate()->IsCompilationOutOfDate(true, OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion))
-		{
-			const uint64 Key = GetOnScreenMessageKey(*Object, KeysOutOfDate);
-			
-			if (!GEngine->OnScreenDebugMessageExists(Key))
-			{
-				UE_LOG(LogMutable, Display, TEXT("Customizable Object [%s] compilation out of date. Changes since last compilation:"), *Object->GetName());
-				PrintParticipatingPackagesDiff(OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersion);
-			}
-			
-			FString Msg = FString::Printf(TEXT("Customizable Object [%s] compilation out of date. See the Output Log for more information."), *Object->GetName());
-			GEngine->AddOnScreenDebugMessage(Key, DisplayTime, FColor::Yellow, Msg);
-		}
-		else if (uint64* Key = KeysOutOfDate.Find(TWeakObjectPtr(Object)))
-		{
-			GEngine->RemoveOnScreenDebugMessage(*Key);
-		}
-#endif
 	}
 
-	RemoveUnusedOnScreenMessages(KeysNotCompiled);
 	RemoveUnusedOnScreenMessages(KeysNotOptimized);
-	RemoveUnusedOnScreenMessages(KeysOutOfDate);
+#endif
+	
 
+	// Is compilation out of date warning.
+#if WITH_EDITOR
+	if (!bOutOfDateAsync)
+	{
+		bOutOfDateAsync = true;
+
+		TSharedRef<FOutOfDateWarningContext> Context = MakeShareable(new FOutOfDateWarningContext);
+		Context->StartTime = StartTime;
+		
+		for (const UCustomizableObject* Object : Objects)
+		{
+			Context->Objects.Add(Object);
+		}
+		
+		OutOfDateWarning_Async(Context);
+	}
+#endif
+	
 	return true;
 }
 
@@ -4650,7 +4761,7 @@ void UCustomizableObjectSystemPrivate::OnMutableEnabledChanged(IConsoleVariable*
 
 		if (!SystemPrivate->TickWarningsDelegateHandle.IsValid())
 		{
-			// SystemPrivate->TickWarningsDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickWarnings), OnScreenWarningsTickerTime); // TODO GMT Temporally disabled due to performance
+			SystemPrivate->TickWarningsDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickWarnings), OnScreenWarningsTickerTime);
 		}
 #endif // !UE_SERVER
 	}

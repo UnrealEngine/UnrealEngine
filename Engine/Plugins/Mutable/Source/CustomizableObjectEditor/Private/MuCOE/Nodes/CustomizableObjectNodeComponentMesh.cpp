@@ -35,7 +35,7 @@ void UCustomizableObjectNodeComponentMesh::BackwardsCompatibleFixup(int32 Custom
 	
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ComponentsArray)
 	{
-		UCustomizableObject* Object = GetRootObject(*this);
+		UCustomizableObject* Object = GraphTraversal::GetObject(*this);
 
 		if (FMutableMeshComponentData* Result = Object->GetPrivate()->MutableMeshComponents_DEPRECATED.FindByPredicate([&](const FMutableMeshComponentData& ComponentData)
 		{

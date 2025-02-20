@@ -75,7 +75,7 @@ bool UCustomizableObjectNodeModifierBase::IsApplicableTo(UCustomizableObjectNode
 void UCustomizableObjectNodeModifierBase::GetPossiblyModifiedNodes(TArray<UCustomizableObjectNode*>& CandidateNodes)
 {
 	// Scan all potential receivers
-	UCustomizableObject* ThisNodeObject = GetRootObject(*this);
+	UCustomizableObject* ThisNodeObject = GraphTraversal::GetObject(*this);
 	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(ThisNodeObject);
 
 	TSet<UCustomizableObject*> AllCustomizableObject;

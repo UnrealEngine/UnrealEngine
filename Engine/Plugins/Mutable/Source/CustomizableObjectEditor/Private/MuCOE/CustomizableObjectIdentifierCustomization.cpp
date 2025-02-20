@@ -55,10 +55,9 @@ void FCustomizableObjectIdentifierCustomization::CustomizeHeader(TSharedRef<clas
 
 			if (CustomizableObject)
 			{
-				bool bOutMultipleBaseObjectsFound = false;
-				UCustomizableObjectNodeObject* RootNode = GetRootNode(CustomizableObject, bOutMultipleBaseObjectsFound);
+				UCustomizableObjectNodeObject* RootNode = GetRootNode(CustomizableObject);
 
-				if (RootNode && !bOutMultipleBaseObjectsFound && RootNode->Identifier == Guid)
+				if (RootNode && RootNode->Identifier == Guid)
 				{
 					SelectedCustomizableObject = CustomizableObject;
 					break;
@@ -100,10 +99,7 @@ void FCustomizableObjectIdentifierCustomization::OnEventChanged(const FAssetData
 
 	if (SelectedCustomizableObject)
 	{
-		bool bOutMultipleBaseObjectsFound = false;
-		UCustomizableObjectNodeObject* RootNode = GetRootNode(SelectedCustomizableObject, bOutMultipleBaseObjectsFound);
-
-		if (RootNode && !bOutMultipleBaseObjectsFound)
+		if (UCustomizableObjectNodeObject* RootNode = GetRootNode(SelectedCustomizableObject))
 		{
 			if (!RootNode->Identifier.IsValid())
 			{

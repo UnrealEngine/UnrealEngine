@@ -30,13 +30,29 @@
 
 TArray<UEdGraphPin*> FollowPinArray(const UEdGraphPin& Pin, bool bIgnoreOrphan, bool* bOutCycleDetected)
 {
+	MUTABLE_CPUPROFILER_SCOPE(FollowPinArray)
+	
 	bool bCycleDetected = false;
 		
 	TArray<UEdGraphPin*> Result;
+
+	// Early out optimization
+	if (Pin.LinkedTo.IsEmpty())
+	{
+		if (bOutCycleDetected)
+		{
+			*bOutCycleDetected = bCycleDetected;	
+		}
+
+		return Result;
+	}
 	
 	TSet<const UEdGraphPin*> Visited;
+	Visited.Reserve(32);
 
 	TArray<const UEdGraphPin*> PinsToVisit;
+	PinsToVisit.Reserve(32);
+	
 	PinsToVisit.Add(&Pin);
 	while (PinsToVisit.Num())
 	{
@@ -59,24 +75,10 @@ TArray<UEdGraphPin*> FollowPinArray(const UEdGraphPin& Pin, bool bIgnoreOrphan, 
 			{
 				continue;
 			}
-			
-			if (const UCustomizableObjectNodeExposePin* ExposePinNode = Cast<UCustomizableObjectNodeExposePin>(LinkedPin->GetOwningNodeUnchecked()))
-			{
-				check(Pin.Direction == EGPD_Output);
 
-				for (TObjectIterator<UCustomizableObjectNodeExternalPin> It; It; ++It)
-				{
-					const UCustomizableObjectNodeExternalPin* LinkedNode = *It;
-					
-					if (IsValid(LinkedNode) &&
-						!LinkedNode->IsTemplate() &&
-						LinkedNode->GetNodeExposePin() == ExposePinNode)
-					{
-						const UEdGraphPin* ExternalPin = LinkedNode->GetExternalPin();
-						check(ExternalPin);
-						PinsToVisit.Add(ExternalPin);
-					}
-				}
+			if (const UCustomizableObjectNodeReroute* NodeReroute = Cast<UCustomizableObjectNodeReroute>(LinkedPin->GetOwningNodeUnchecked()))
+			{
+				PinsToVisit.Add(Pin.Direction == EGPD_Input ? NodeReroute->GetInputPin() : NodeReroute->GetOutputPin());
 			}
 			else if (const UCustomizableObjectNodeExternalPin* ExternalPinNode = Cast<UCustomizableObjectNodeExternalPin>(LinkedPin->GetOwningNodeUnchecked()))
 			{
@@ -89,9 +91,22 @@ TArray<UEdGraphPin*> FollowPinArray(const UEdGraphPin& Pin, bool bIgnoreOrphan, 
 					PinsToVisit.Add(ExposePin);
 				}
 			}
-			else if (const UCustomizableObjectNodeReroute* NodeReroute = Cast<UCustomizableObjectNodeReroute>(LinkedPin->GetOwningNodeUnchecked()))
+			else if (const UCustomizableObjectNodeExposePin* ExposePinNode = Cast<UCustomizableObjectNodeExposePin>(LinkedPin->GetOwningNodeUnchecked()))
 			{
-				PinsToVisit.Add(Pin.Direction == EGPD_Input ? NodeReroute->GetInputPin() : NodeReroute->GetOutputPin());
+				check(Pin.Direction == EGPD_Output);
+
+				for (TObjectIterator<UCustomizableObjectNodeExternalPin> It; It; ++It)
+				{
+					const UCustomizableObjectNodeExternalPin* LinkedNode = *It;
+					
+					if (LinkedNode &&
+						LinkedNode->GetNodeExposePin() == ExposePinNode)
+					{
+						const UEdGraphPin* ExternalPin = LinkedNode->GetExternalPin();
+						check(ExternalPin);
+						PinsToVisit.Add(ExternalPin);
+					}
+				}
 			}
 			else
 			{
@@ -244,53 +259,35 @@ TArray<UEdGraphPin*> ReverseFollowPinArray(const UEdGraphPin& Pin, bool bIgnoreO
 }
 
 
-UCustomizableObjectNodeObject* GetRootNode(const UCustomizableObject* Object, bool& bOutMultipleBaseObjectsFound)
+UCustomizableObjectNodeObject* GetRootNode(const UCustomizableObject* Object)
 {
-	// Look for the base object node
-	UCustomizableObjectNodeObject* Root = nullptr;
-	TArray<UCustomizableObjectNodeObject*> ObjectNodes;
-
-	if (Object)
+	if (!Object)
 	{
-		if (const UCustomizableObjectPrivate* Private = Object->GetPrivate())
+		return nullptr;
+	}
+	
+	for (UEdGraphNode* Node : Object->GetPrivate()->GetSource()->Nodes)
+	{
+		if (UCustomizableObjectNodeObject* NodeObject = Cast<UCustomizableObjectNodeObject>(Node))
 		{
-			if (TObjectPtr<UEdGraph> Source = Private->GetSource())
+			if (NodeObject->bIsBase)
 			{
-				Source->GetNodesOfClass<UCustomizableObjectNodeObject>(ObjectNodes);
+				return NodeObject;
 			}
 		}
 	}
 
-	bOutMultipleBaseObjectsFound = false;
-
-	for (TArray<UCustomizableObjectNodeObject*>::TIterator It(ObjectNodes); It; ++It)
-	{
-		if ((*It)->bIsBase)
-		{
-			if (Root)
-			{
-				bOutMultipleBaseObjectsFound = true;
-				break;
-			}
-			else
-			{
-				Root = *It;
-			}
-		}
-	}
-
-	return Root;
+	return nullptr;
 }
 
 
 bool GetParentsUntilRoot(const UCustomizableObject* Object, TArray<UCustomizableObjectNodeObject*>& ArrayNodeObject, TArray<const  UCustomizableObject*>& ArrayCustomizableObject)
 {
-	bool MultipleBaseObjectsFound;
-	UCustomizableObjectNodeObject* Root = GetRootNode(Object, MultipleBaseObjectsFound);
+	UCustomizableObjectNodeObject* Root = GetRootNode(Object);
 
 	bool bSuccess = true;
 
-	if (!MultipleBaseObjectsFound && (Root != nullptr))
+	if (Root)
 	{
 		if (!ArrayCustomizableObject.Contains(Object))
 		{
@@ -322,16 +319,15 @@ bool HasCandidateAsParent(UCustomizableObjectNodeObject* Node, UCustomizableObje
 
 	if (Node->ParentObject != nullptr)
 	{
-		bool MultipleBaseObjectsFound;
-		UCustomizableObjectNodeObject* ParentNodeObject = GetRootNode(Node->ParentObject, MultipleBaseObjectsFound);
+		UCustomizableObjectNodeObject* ParentNodeObject = GetRootNode(Node->ParentObject);
 
-		if ((ParentNodeObject->ParentObject == nullptr) || MultipleBaseObjectsFound)
+		if (ParentNodeObject->ParentObject)
 		{
-			return false;
+			return HasCandidateAsParent(ParentNodeObject, ParentCandidate);
 		}
 		else
 		{
-			return HasCandidateAsParent(ParentNodeObject, ParentCandidate);
+			return false;
 		}
 	}
 
@@ -345,19 +341,11 @@ UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject*
 	{
 		VisitedObjects.Add(Node->ParentObject);
 
-		bool MultipleBaseObjectsFound;
-		UCustomizableObjectNodeObject* Root = GetRootNode(Node->ParentObject, MultipleBaseObjectsFound);
+		UCustomizableObjectNodeObject* Root = GetRootNode(Node->ParentObject);
 
 		if (Root->ParentObject == nullptr)
 		{
-			if (MultipleBaseObjectsFound)
-			{
-				return nullptr;
-			}
-			else
-			{
-				return Node->ParentObject;
-			}
+			return Node->ParentObject;
 		}
 		else
 		{
@@ -377,7 +365,7 @@ UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject*
 }
 
 
-UCustomizableObject* GetRootObject(const UCustomizableObjectNode& Node)
+UCustomizableObject* GraphTraversal::GetObject(const UCustomizableObjectNode& Node)
 {
 	return CastChecked<UCustomizableObject>(Node.GetGraph()->GetOuter());
 }
@@ -393,8 +381,7 @@ UCustomizableObject* GraphTraversal::GetRootObject(UCustomizableObject* ChildObj
 const UCustomizableObject* GraphTraversal::GetRootObject(const UCustomizableObject* ChildObject)
 {
 	// Grab a node to start the search -> Get the root since it should be always present
-	bool bMultipleBaseObjectsFound = false;
-	UCustomizableObjectNodeObject* ObjectRootNode = GetRootNode(ChildObject, bMultipleBaseObjectsFound);
+	UCustomizableObjectNodeObject* ObjectRootNode = GetRootNode(ChildObject);
 
 	if (ObjectRootNode && ObjectRootNode->ParentObject)
 	{
@@ -408,13 +395,20 @@ const UCustomizableObject* GraphTraversal::GetRootObject(const UCustomizableObje
 }
 
 
-void GraphTraversal::VisitNodes(UCustomizableObjectNode& StartNode, const TMultiMap<FGuid, UCustomizableObjectNodeObject*>& ObjectGroupMap, const TFunction<void(UCustomizableObjectNode&)>& VisitFunction)
+void GraphTraversal::VisitNodes(UCustomizableObjectNode& StartNode, const TFunction<void(UCustomizableObjectNode&)>& VisitFunction, const TMultiMap<FGuid, UCustomizableObjectNodeObject*>* ObjectGroupMap)
 {
 	TSet<UCustomizableObjectNode*> VisitedNodes;
 	
 	TArray<UCustomizableObjectNode*> NodesToVisit;
 	NodesToVisit.Add(&StartNode);
 
+	TMultiMap<FGuid, UCustomizableObjectNodeObject*> LocalObjectGroupMap;
+	if (!ObjectGroupMap)
+	{
+		LocalObjectGroupMap = GetNodeGroupObjectNodeMapping(GetObject(StartNode));
+		ObjectGroupMap = &LocalObjectGroupMap;
+	}
+	
 	while (!NodesToVisit.IsEmpty())
 	{
 		UCustomizableObjectNode* CurrentNode = NodesToVisit.Pop();
@@ -428,13 +422,18 @@ void GraphTraversal::VisitNodes(UCustomizableObjectNode& StartNode, const TMulti
 
 		VisitFunction(*CurrentNode);
 
-		for (UEdGraphPin* Pin : CurrentNode->GetAllNonOrphanPins())
+		for (UEdGraphPin* Pin : CurrentNode->Pins)
 		{
 			if (Pin->Direction != EGPD_Input)
 			{
 				continue;
 			}
 
+			if (IsPinOrphan(*Pin))
+			{
+				continue;
+			}
+			
 			for (UEdGraphPin* ConnectedPin : FollowInputPinArray(*Pin))
 			{
 				UEdGraphNode* ConnectedNode = ConnectedPin->GetOwningNode();
@@ -442,16 +441,16 @@ void GraphTraversal::VisitNodes(UCustomizableObjectNode& StartNode, const TMulti
 				if (UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(ConnectedNode))
 				{
 					NodesToVisit.Add(Node);
-				}
-
-				if (UCustomizableObjectNodeObjectGroup* ObjectGroupNode = Cast<UCustomizableObjectNodeObjectGroup>(ConnectedNode))
-				{
-					TArray<UCustomizableObjectNodeObject*> ChildObjectNodes;
-					ObjectGroupMap.MultiFind(ObjectGroupNode->NodeGuid, ChildObjectNodes);
-						
-					for (UCustomizableObjectNodeObject* ChildObjectNode : ChildObjectNodes)
+					
+					if (UCustomizableObjectNodeObjectGroup* ObjectGroupNode = Cast<UCustomizableObjectNodeObjectGroup>(ConnectedNode))
 					{
-						NodesToVisit.Add(ChildObjectNode);
+						TArray<UCustomizableObjectNodeObject*> ChildObjectNodes;
+						ObjectGroupMap->MultiFind(ObjectGroupNode->NodeGuid, ChildObjectNodes);
+						
+						for (UCustomizableObjectNodeObject* ChildObjectNode : ChildObjectNodes)
+						{
+							NodesToVisit.Add(ChildObjectNode);
+						}
 					}
 				}
 			}
@@ -460,25 +459,17 @@ void GraphTraversal::VisitNodes(UCustomizableObjectNode& StartNode, const TMulti
 }
 
 
-UCustomizableObjectNodeObject* GetFullGraphRootNodeObject(const UCustomizableObjectNodeObject* Node, TArray<const UCustomizableObject*>& VisitedObjects)
+UCustomizableObjectNodeObject* GraphTraversal::GetFullGraphRootNode(const UCustomizableObject* Object, TArray<const UCustomizableObject*>& VisitedObjects)
 {
-	if (Node->ParentObject != nullptr)
+	if (Object != nullptr)
 	{
-		VisitedObjects.Add(Node->ParentObject);
+		VisitedObjects.Add(Object);
 
-		bool MultipleBaseObjectsFound;
-		UCustomizableObjectNodeObject* Root = GetRootNode(Node->ParentObject, MultipleBaseObjectsFound);
+		UCustomizableObjectNodeObject* Root = GetRootNode(Object);
 
 		if (Root->ParentObject == nullptr)
 		{
-			if (MultipleBaseObjectsFound)
-			{
-				return nullptr;
-			}
-			else
-			{
-				return Root;
-			}
+			return Root;
 		}
 		else
 		{
@@ -489,7 +480,7 @@ UCustomizableObjectNodeObject* GetFullGraphRootNodeObject(const UCustomizableObj
 			}
 			else
 			{
-				return GetFullGraphRootNodeObject(Root, VisitedObjects);
+				return GetFullGraphRootNode(Root->ParentObject, VisitedObjects);
 			}
 		}
 	}
@@ -648,14 +639,16 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 }
 
 
-void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, FAssetRegistryModule& AssetRegistryModule, TSet<UCustomizableObject*>& Visited, TMultiMap<FGuid, UCustomizableObjectNodeObject*>& Mapping)
+void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, IAssetRegistry& AssetRegistry, TSet<UCustomizableObject*>& Visited, TMultiMap<FGuid, UCustomizableObjectNodeObject*>& Mapping)
 {
 	Visited.Add(Object);
 
 	TArray<FName> ArrayReferenceNames;
-	AssetRegistryModule.Get().GetReferencers(*Object->GetOuter()->GetPathName(), ArrayReferenceNames, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard);
+	AssetRegistry.GetReferencers(*Object->GetOuter()->GetPathName(), ArrayReferenceNames, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard);
 
 	FARFilter Filter;
+	Filter.bIncludeOnlyOnDiskAssets = false;
+	
 	for (const FName& ReferenceName : ArrayReferenceNames)
 	{
 		if (!ReferenceName.ToString().StartsWith(TEXT("/TempAutosave")))
@@ -664,10 +657,8 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, FAssetR
 		}
 	}
 	
-	Filter.bIncludeOnlyOnDiskAssets = false;
-	
 	TArray<FAssetData> ArrayAssetData;
-	AssetRegistryModule.Get().GetAssets(Filter, ArrayAssetData);
+	AssetRegistry.GetAssets(Filter, ArrayAssetData);
 
 	for (FAssetData& AssetData : ArrayAssetData)
 	{
@@ -679,10 +670,7 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, FAssetR
 
 		if (ChildObject != Object && !ChildObject->HasAnyFlags(RF_Transient))
 		{
-			bool bMultipleBaseObjectsFound = false;
-			UCustomizableObjectNodeObject* ChildRoot = GetRootNode(ChildObject, bMultipleBaseObjectsFound);
-
-			if (ChildRoot && !bMultipleBaseObjectsFound)
+			if (UCustomizableObjectNodeObject* ChildRoot = GetRootNode(ChildObject))
 			{
 				if (ChildRoot->ParentObject == Object)
 				{
@@ -693,7 +681,7 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, FAssetR
 
 		if (!Visited.Contains(ChildObject))
 		{
-			GetNodeGroupObjectNodeMappingImmersive(ChildObject, AssetRegistryModule, Visited, Mapping);
+			GetNodeGroupObjectNodeMappingImmersive(ChildObject, AssetRegistry, Visited, Mapping);
 		}
 	}
 }
@@ -701,12 +689,14 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, FAssetR
 
 TMultiMap<FGuid, UCustomizableObjectNodeObject*> GetNodeGroupObjectNodeMapping(UCustomizableObject* Object)
 {
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	MUTABLE_CPUPROFILER_SCOPE(GetNodeGroupObjectNodeMapping);
+
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 
 	TSet<UCustomizableObject*> Visited;
 	TMultiMap<FGuid, UCustomizableObjectNodeObject*> Mapping;
 
-	GetNodeGroupObjectNodeMappingImmersive(Object, AssetRegistryModule, Visited, Mapping);
+	GetNodeGroupObjectNodeMappingImmersive(Object, AssetRegistry, Visited, Mapping);
 	
 	return Mapping;
 }
@@ -723,8 +713,8 @@ void GetAllObjectsInGraph(UCustomizableObject* Object, TSet<UCustomizableObject*
 	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(Object);
 	TMultiMap<FGuid, UCustomizableObjectNodeObject*> DummyMap;
 
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	GetNodeGroupObjectNodeMappingImmersive(RootObject, AssetRegistryModule, OutObjects, DummyMap);
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	GetNodeGroupObjectNodeMappingImmersive(RootObject, AssetRegistry, OutObjects, DummyMap);
 }
 
 

@@ -456,8 +456,6 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 		return;
 	}
 	
-	bool bMultipleBaseObjectsFound = false;
-	
 	TArray<FAssetData> AssetDataArray;
 
 	FARFilter Filter;
@@ -481,7 +479,7 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 			continue;
 		}
 
-		UCustomizableObjectNodeObject* Root = GetRootNode(ChildObject, bMultipleBaseObjectsFound);
+		UCustomizableObjectNodeObject* Root = GetRootNode(ChildObject);
 		if (!Root)
 		{
 			continue;
@@ -511,32 +509,29 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 			}
 		}
 		
-		if (!bMultipleBaseObjectsFound)
+		if (const FGroupNodeIdsTempData* GroupGuid = GenerationContext.DuplicatedGroupNodeIds.FindPair(ParentObject, FGroupNodeIdsTempData(Root->ParentObjectGroupId)))
 		{
-			if (const FGroupNodeIdsTempData* GroupGuid = GenerationContext.DuplicatedGroupNodeIds.FindPair(ParentObject, FGroupNodeIdsTempData(Root->ParentObjectGroupId)))
+			Root->ParentObjectGroupId = GroupGuid->NewGroupNodeId;
+		}
+
+		GenerationContext.GroupIdToExternalNodeMap.Add(Root->ParentObjectGroupId, Root);
+
+		TArray<UCustomizableObjectNodeObjectGroup*> GroupNodes;
+		ChildObject->GetPrivate()->GetSource()->GetNodesOfClass<UCustomizableObjectNodeObjectGroup>(GroupNodes);
+
+		if (GroupNodes.Num() > 0) // Only grafs with group nodes should have child grafs
+		{
+			for (int32 i = 0; i < GroupNodes.Num(); ++i)
 			{
-				Root->ParentObjectGroupId = GroupGuid->NewGroupNodeId;
-			}
-
-			GenerationContext.GroupIdToExternalNodeMap.Add(Root->ParentObjectGroupId, Root);
-
-			TArray<UCustomizableObjectNodeObjectGroup*> GroupNodes;
-			ChildObject->GetPrivate()->GetSource()->GetNodesOfClass<UCustomizableObjectNodeObjectGroup>(GroupNodes);
-
-			if (GroupNodes.Num() > 0) // Only grafs with group nodes should have child grafs
-			{
-				for (int32 i = 0; i < GroupNodes.Num(); ++i)
+				const FGuid NodeId = GenerationContext.GetNodeIdUnique(GroupNodes[i]);
+				if (NodeId != GroupNodes[i]->NodeGuid)
 				{
-					const FGuid NodeId = GenerationContext.GetNodeIdUnique(GroupNodes[i]);
-					if (NodeId != GroupNodes[i]->NodeGuid)
-					{
-						GenerationContext.DuplicatedGroupNodeIds.Add(ChildObject, FGroupNodeIdsTempData(GroupNodes[i]->NodeGuid, NodeId));
-						GroupNodes[i]->NodeGuid = NodeId;
-					}
+					GenerationContext.DuplicatedGroupNodeIds.Add(ChildObject, FGroupNodeIdsTempData(GroupNodes[i]->NodeGuid, NodeId));
+					GroupNodes[i]->NodeGuid = NodeId;
 				}
-
-				ProcessChildObjectsRecursively(ChildObject, GenerationContext);
 			}
+
+			ProcessChildObjectsRecursively(ChildObject, GenerationContext);
 		}
 	}
 }
@@ -562,15 +557,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 		return nullptr;
 	}
 
-	bool bMultipleBaseObjectsFound;
-	UCustomizableObjectNodeObject* LocalRootNodeObject = GetRootNode(Object, bMultipleBaseObjectsFound);
-
-	if (bMultipleBaseObjectsFound)
-	{
-		GenerationContext.Log(LOCTEXT("MultipleBaseRoot","Multiple base object nodes found."));
-		return nullptr;
-	}
-
+	UCustomizableObjectNodeObject* LocalRootNodeObject = GetRootNode(Object);
 	if (!LocalRootNodeObject)
 	{
 		GenerationContext.Log(LOCTEXT("NoRootBase","No base object node found. Object not built."));
@@ -582,14 +569,8 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 
 	GenerationContext.RootVersionBridge = RootObject->VersionBridge;
 
-	UCustomizableObjectNodeObject* RootNodeObject = GetRootNode(RootObject, bMultipleBaseObjectsFound);
+	UCustomizableObjectNodeObject* RootNodeObject = GetRootNode(RootObject);
 	GenerationContext.Root = RootNodeObject;
-	
-	if (bMultipleBaseObjectsFound)
-	{
-		GenerationContext.Log(LOCTEXT("MultipleBaseActualRoot", "Multiple base object nodes found."));
-		return nullptr;
-	}
 
 	if (!RootNodeObject)
 	{
@@ -676,13 +657,14 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 	// First pass. Only used to recollect info required for the primary pass.
 	// Notice that the traversal is different form the primary pass. Here we follow all pins indiscriminately,
 	// while the primary pass follows the Mutable Source structure (which may cut branches).
-	GraphTraversal::VisitNodes(*RootNodeObject, GenerationContext.GroupIdToExternalNodeMap, [&GenerationContext](UCustomizableObjectNode& Node)
+	GraphTraversal::VisitNodes(*RootNodeObject, [&GenerationContext](UCustomizableObjectNode& Node)
 	{
 		if (UCustomizableObjectNodeComponentMesh* NodeComponentMesh = Cast<UCustomizableObjectNodeComponentMesh>(&Node))
 		{
 			FirstPass(*NodeComponentMesh, GenerationContext);
 		}
-	});
+	},
+	&GenerationContext.GroupIdToExternalNodeMap);
 	
     GenerationContext.CompilationContext.RealTimeMorphTargetsOverrides = RootNodeObject->RealTimeMorphSelectionOverrides;
 

@@ -181,7 +181,7 @@ void SMutableTagComboBox::RefreshOptions()
 	TagComboOptionsSource.SetNum(0, EAllowShrinking::No);
 
 	// Scan all potential receivers
-	UCustomizableObject* ThisNodeObject = GetRootObject(*Node);
+	UCustomizableObject* ThisNodeObject = GraphTraversal::GetObject(*Node);
 	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(ThisNodeObject);
 
 	TSet<UCustomizableObject*> AllCustomizableObject;

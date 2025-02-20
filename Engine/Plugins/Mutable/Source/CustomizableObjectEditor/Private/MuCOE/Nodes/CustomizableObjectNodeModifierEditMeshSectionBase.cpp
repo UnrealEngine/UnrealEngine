@@ -45,7 +45,7 @@ void UCustomizableObjectNodeModifierEditMeshSectionBase::BackwardsCompatibleFixu
 
 			// If the tag was added to another CO, keep track of the addition to be able to repeat it in case
 			// that CO is not re-saved but this one is.
-			UCustomizableObject* ThisNodeObject = GetRootObject(*this);
+			UCustomizableObject* ThisNodeObject = GraphTraversal::GetObject(*this);
 			if (ParentMaterialObject_DEPRECATED != ThisNodeObject)
 			{
 				FLegacyTag LegacyTag;
