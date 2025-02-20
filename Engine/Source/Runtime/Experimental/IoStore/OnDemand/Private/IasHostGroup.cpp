@@ -205,7 +205,7 @@ void FIASHostGroup::Disconnect()
 	SetPrimaryHost(INDEX_NONE);
 }
 
-FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(FStringView TestPath, uint32 TimeoutMs, std::atomic_bool& CancellationToken)
+FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(FAnsiStringView TestPath, uint32 TimeoutMs, std::atomic_bool& CancellationToken)
 {
 	if (!IsConnected())
 	{

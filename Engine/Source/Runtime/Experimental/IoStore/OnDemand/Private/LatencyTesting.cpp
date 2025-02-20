@@ -14,7 +14,7 @@
 namespace UE::IoStore
 {
 
-void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 TimeOutMs, TArrayView<int32> OutResults)
+void LatencyTest(FAnsiStringView InUrl, FAnsiStringView InPath, uint32 TimeOutMs, TArrayView<int32> OutResults)
 {
 	using namespace HTTP;
 
@@ -93,7 +93,7 @@ void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 TimeOutMs, TA
 	}
 }
 
-bool ConnectionTest(FAnsiStringView Url, FStringView Path, uint32 TimeoutMs)
+bool ConnectionTest(FAnsiStringView Url, FAnsiStringView Path, uint32 TimeoutMs)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::ConnectionTest);
 
@@ -115,7 +115,7 @@ bool ConnectionTest(FAnsiStringView Url, FStringView Path, uint32 TimeoutMs)
 	}
 }
 
-int32 ConnectionTest(TConstArrayView<FAnsiString> Urls, FStringView Path, uint32 TimeoutMs, std::atomic_bool& bCancel)
+int32 ConnectionTest(TConstArrayView<FAnsiString> Urls, FAnsiStringView Path, uint32 TimeoutMs, std::atomic_bool& bCancel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::ConnectionTest);
 

@@ -47,7 +47,7 @@
 /** When enabled we will run some limited testing on start up for issues that are hard to reproduce with normal gameplay */
 #define UE_ENABLE_IAS_TESTING 0 && !UE_BUILD_SHIPPING
 
-/** When enabled it is possible to disable request cancelation via the cvar '' */
+/** When enabled it is possible to disable request cancellation via the cvar '' */
 #define UE_ALLOW_DISABLE_CANCELLING 1 && !UE_BUILD_SHIPPING
 
 namespace UE::IoStore
@@ -851,7 +851,7 @@ public:
 private:
 	bool Resolve(FIoRequestImpl* Request);
 
-	const FString& GetEndpointTestPath() const;
+	const FAnsiString& GetEndpointTestPath() const;
 	void ConditionallyStartBackendThread();
 	void CompleteRequest(FChunkRequest* ChunkRequest);
 	void CompleteCacheRead(FChunkRequest* ChunkRequest);
@@ -882,7 +882,7 @@ private:
 	FDistributedEndpointUrl DistributionUrl;
 	FEventRef DistributedEndpointEvent;
 	FIASHostGroup DefaultHostGroup;
-	FString EndpointTestPath;
+	FAnsiString EndpointTestPath;
 	EThreadPriority CurrentThreadPriority;
 
 	mutable FRWLock Lock;
@@ -903,7 +903,8 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 {
 	DefaultHostGroup = FHostGroupManager::Get().Register(FName("DefaultOnDemand")).ConsumeValueOrDie();
 
-	EndpointTestPath = Config.TocPath;
+	EndpointTestPath = StringCast<ANSICHAR>(*Config.TocPath);
+
 	if (Config.DistributionUrl.IsEmpty() == false)
 	{
 		DistributionUrl = { Config.DistributionUrl, Config.FallbackUrl };
@@ -992,7 +993,7 @@ void FOnDemandIoBackend::Shutdown()
 	BackendContext.Reset();
 }
 
-const FString& FOnDemandIoBackend::GetEndpointTestPath() const
+const FAnsiString& FOnDemandIoBackend::GetEndpointTestPath() const
 {
 	return EndpointTestPath;
 }
