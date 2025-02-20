@@ -38,10 +38,6 @@
 
 #define LOCTEXT_NAMESPACE "GeometryCacheLevelSequenceBaker"
 
-// At the moment there are meshes with MeshToImportVertexMap not matching their mesh description for some reason
-// Once the root cause is determined we can remove this
-#define USE_MESH_TO_IMPORT_VERTEX_MAP 0
-
 const int32 FGeometryCacheLevelSequenceBaker::LODIndexToBake = 0;
 const float FGeometryCacheLevelSequenceBaker::TotalAmountOfWork = 1.0f;
 const float FGeometryCacheLevelSequenceBaker::AmountOfWorkGatherStage = TotalAmountOfWork / 2.0f;
@@ -220,6 +216,7 @@ void FGeometryCacheLevelSequenceBaker::Bake(TSharedRef<ISequencer> InSequencer)
 	BakeTask->FixedDeltaTimeScope = MakeUnique<FEngineFixedDeltaTimeScope>(DeltaTime);
 	BakeTask->SequencerStateScope = MakeUnique<FSequencerSettingScope>(Sequencer);
 	BakeTask->ConsoleVariableOverrideScope = MakeUnique<FConsoleVariableOverrideScope>();
+	BakeTask->WorldTickEndDelegateScope = MakeUnique<FWorldTickEndDelegateScope>();
 }
 
 TArray<FGuid> FGeometryCacheLevelSequenceBaker::GetBindingsToBake(TSharedRef<ISequencer> InSequencer)
@@ -380,7 +377,10 @@ void FGeometryCacheLevelSequenceBaker::Tick(float DeltaTime)
 
 		if (!CurrentBakeTask->IsSequencerPlaying())
 		{
-			check(CurrentBakeTask->CurrentSampleIndex == CurrentBakeTask->NumSamples);
+			if (CurrentBakeTask->CurrentSampleIndex < CurrentBakeTask->NumSamples)
+			{
+				return;
+			}
 			
 			CurrentBakeTask->CurrentSampleIndex = 0;
 			CurrentBakeTask->GatherStageComponentSettingScopes.Reset();
@@ -402,7 +402,11 @@ void FGeometryCacheLevelSequenceBaker::Tick(float DeltaTime)
 		
 		if (!CurrentBakeTask->IsSequencerPlaying())
 		{
-			check(CurrentBakeTask->CurrentSampleIndex == CurrentBakeTask->NumSamples);
+			if (CurrentBakeTask->CurrentSampleIndex < CurrentBakeTask->NumSamples)
+			{
+				return;
+			}
+
 			CurrentBakeTask->Stage = EStage::WriteToAsset;
 		}
 	}
@@ -423,7 +427,8 @@ void FGeometryCacheLevelSequenceBaker::Tick(float DeltaTime)
 	}
 }
 
-void FGeometryCacheLevelSequenceBaker::OnSequencerEvaluated()
+
+void FGeometryCacheLevelSequenceBaker::OnWorldTickEnd(UWorld*, ELevelTick, float)
 {
 	if (CurrentBakeTask->Stage == EStage::Gather)
 	{
@@ -472,15 +477,6 @@ void FGeometryCacheLevelSequenceBaker::SetupComponentBakeTasks()
 			ComponentTask.ComponentInfo = ComponentInfo.Value;
 			ComponentTask.NumSamplesPending = CurrentBakeTask->NumSamples;
 			ComponentTask.GeometrySamples.Init({}, ComponentTask.NumSamplesPending);
-		
-			const FSkeletalMeshLODModel& LODModel = ComponentTask.ComponentInfo.SkeletalMeshAsset->GetImportedModel()->LODModels[LODIndexToBake];
-			for (FFrameData& Sample : ComponentTask.GeometrySamples)
-			{
-				Sample.Positions.Init({}, LODModel.NumVertices);
-				Sample.Normals.Init({}, LODModel.NumVertices);
-				Sample.TangentsX.Init({}, LODModel.NumVertices);
-			}
-			
 			ComponentTask.VisibilitySamples.Init({}, ComponentTask.NumSamplesPending);
 		}
 	}
@@ -634,12 +630,13 @@ void FGeometryCacheLevelSequenceBaker::RequestReadback()
 
 			FTransform Transform = Component->GetComponentTransform();
 			TUniquePtr<FMeshDeformerGeometryReadbackRequest> Request = MakeUnique<FMeshDeformerGeometryReadbackRequest>();
-			Request->MeshDescriptionCallback_AnyThread =
+
+			Request->VertexDataArraysCallback_AnyThread =
 				[
 					Transform,
 					SampleIndex = CurrentBakeTask->CurrentSampleIndex,
 					TaskIndex
-				](const FMeshDescription& MeshDescription)
+				](const FMeshDeformerGeometryReadbackVertexDataArrays& VertexDataArrays)
 				{
 					// Making sure current bake task is alive when this callback is invoked on a worker thread
 					FScopeLock BakeTaskLifeTimeLock(&Get().CurrentBakeTaskLifeTimeCriticalSection);
@@ -649,61 +646,44 @@ void FGeometryCacheLevelSequenceBaker::RequestReadback()
 						return;
 					}
 
+					int32 NumVertices = VertexDataArrays.Positions.Num();
+					
 					FComponentTask& ComponentTask = BakeTask->ComponentTasks[TaskIndex];
-
-					bool bMeshAvailable = false;
-					if (!MeshDescription.IsEmpty())
+					FFrameData& FrameData = ComponentTask.GeometrySamples[SampleIndex];
+					
+					bool bMeshAvailable = true;
+					if (VertexDataArrays.LODIndex == INDEX_NONE || NumVertices == 0)
 					{
-						bMeshAvailable = true;
-						
-						const USkeletalMesh* MeshAsset = ComponentTask.ComponentInfo.SkeletalMeshAsset;
-						const FSkeletalMeshLODModel& LODModel = MeshAsset->GetImportedModel()->LODModels[LODIndexToBake];
-#if USE_MESH_TO_IMPORT_VERTEX_MAP
-						const TArray<int32>& RenderToImportedMap = LODModel.MeshToImportVertexMap;
-#else
-						const TArray<uint32>& RenderToImportedMap = LODModel.GetRawPointIndices();
-#endif
-						
-						TMeshAttributesRef<FVertexID, const FVector3f> PositionAttribute =
-							MeshDescription.VertexAttributes().GetAttributesRef<FVector3f>(MeshAttribute::Vertex::Position);
-						TMeshAttributesRef<FVertexInstanceID, const FVector3f> NormalAttribute =
-							MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector3f>(MeshAttribute::VertexInstance::Normal);
-						TMeshAttributesRef<FVertexInstanceID, const FVector3f> TangentAttribute =
-							MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector3f>(MeshAttribute::VertexInstance::Tangent);
-
-						ParallelFor(LODModel.NumVertices,
-						[
-							&RenderToImportedMap,
-							&MeshDescription,
-							&PositionAttribute,
-							&NormalAttribute,
-							&TangentAttribute,
-							&FrameData = ComponentTask.GeometrySamples[SampleIndex],
-							&Transform
-						](int32 Index)
+						bMeshAvailable = false;
+					}
+					else if (ComponentTask.ActualLODIndexBaked != INDEX_NONE && ComponentTask.ActualLODIndexBaked != VertexDataArrays.LODIndex) // LOD changed during bake, not supported
+					{
+						bMeshAvailable = false;
+					}
+					
+					if (bMeshAvailable)
+					{
+						 if (ComponentTask.ActualLODIndexBaked == INDEX_NONE)
 						{
-							FVertexID ID = RenderToImportedMap[Index];
-
-							FrameData.Positions[Index] = FVector3f(Transform.TransformPosition(FVector(PositionAttribute[ID])));
-
-							const TArrayView<const FVertexInstanceID> VertexInstances = MeshDescription.
-								GetVertexVertexInstanceIDs(ID);
-
-							// Some vertices for some reason have no vertex instances, dangling verts?
-							if (VertexInstances.Num() == 0)
+							ComponentTask.ActualLODIndexBaked = VertexDataArrays.LODIndex;
+						}
+						
+						FrameData.Positions.Init({}, NumVertices);
+						FrameData.Normals.Init({}, NumVertices);
+						FrameData.TangentsX.Init({}, NumVertices);
+						
+						for (int32 Index = 0; Index < NumVertices; Index++)
+						{
+							FrameData.Positions[Index] = FVector3f(Transform.TransformPosition(FVector(VertexDataArrays.Positions[Index])));
+							if (VertexDataArrays.Normals.IsValidIndex(Index))
 							{
-								return;
+								FrameData.Normals[Index] = FVector3f(Transform.TransformVector(FVector(VertexDataArrays.Normals[Index])));
 							}
-							
-							// Normal
-							FVector3f Normal = NormalAttribute[VertexInstances[0]];
-
-							FrameData.Normals[Index] = FVector3f(Transform.TransformVector(FVector(Normal)));
-
-							// TangentX
-							FVector3f TangentX = TangentAttribute[VertexInstances[0]];
-							FrameData.TangentsX[Index] = FVector3f(Transform.TransformVector(FVector(TangentX)));
-						});	
+							if (VertexDataArrays.Tangents.IsValidIndex(Index))
+							{
+								FrameData.TangentsX[Index] = FVector3f(Transform.TransformVector(FVector(VertexDataArrays.Tangents[Index])));
+							}
+						}
 					}
 
 					OnReadbackResultConfirmed(ComponentTask, SampleIndex, bMeshAvailable);	
@@ -752,6 +732,8 @@ void FGeometryCacheLevelSequenceBaker::WriteToAsset()
 			continue;
 		}
 
+		int32 NumVertices = Task.GeometrySamples[FirstVisibleFrameIndex].Positions.Num();
+		
 		// Copy neighbor frames when visibility is changing such that frame interpolation works well
 		for (const FVisibilitySample& VisibilitySample : Task.VisibilitySamples)
 		{	
@@ -780,7 +762,22 @@ void FGeometryCacheLevelSequenceBaker::WriteToAsset()
 			Task.GeometrySamples[0] = Task.GeometrySamples[Task.VisibilitySamples[FirstVisibleFrameIndex].FrameIndex];
 		}
 
-		int32 TrackIndex = AddTrackWriterFromSkinnedAssetAndMaterials(Writer, *(Task.ComponentInfo.SkeletalMeshAsset), Task.ComponentInfo.Materials);
+		for (int32 Frame = 0; Frame < Task.GeometrySamples.Num(); ++Frame)
+		{
+			FFrameData& FrameData = Task.GeometrySamples[Frame];
+			
+			if (FrameData.Positions.Num() != Task.GeometrySamples[0].Positions.Num())
+			{
+				if (ensure(FrameData.Positions.Num() == 0))
+				{
+					FrameData.Positions.Init({}, NumVertices);
+					FrameData.Normals.Init({}, NumVertices);
+					FrameData.TangentsX.Init({}, NumVertices);	
+				}
+			}
+		}
+
+		int32 TrackIndex = AddTrackWriterFromSkinnedAssetAndMaterials(Writer, *(Task.ComponentInfo.SkeletalMeshAsset), Task.ActualLODIndexBaked, Task.ComponentInfo.Materials);
 
 		FTrackWriter& TrackWriter = Writer.GetTrackWriter(TrackIndex);
 
@@ -850,7 +847,10 @@ void FGeometryCacheLevelSequenceBaker::OnReadbackResultConfirmed(FComponentTask&
 	{
 		FFunctionGraphTask::CreateAndDispatchWhenReady([]()
 		{
-			Get().CurrentBakeTask->UpdateBakeProgress();
+			if (Get().CurrentBakeTask)
+			{
+				Get().CurrentBakeTask->UpdateBakeProgress();
+			}
 		}, TStatId(), NULL, ENamedThreads::GameThread);
 	}
 
@@ -882,8 +882,6 @@ FGeometryCacheLevelSequenceBaker::FSequencerSettingScope::FSequencerSettingScope
 	PreviousLoopMode = InSequencer->GetSequencerSettings()->GetLoopMode();
 	InSequencer->GetSequencerSettings()->SetLoopMode(ESequencerLoopMode::SLM_NoLoop);
 
-	OnGlobalTimeChangedDelegateHandle = InSequencer->OnGlobalTimeChanged().AddRaw(&Get(), &FGeometryCacheLevelSequenceBaker::OnSequencerEvaluated);
-
 	UMovieSceneSequence* MovieSceneSequence = InSequencer->GetFocusedMovieSceneSequence();
 	UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
 
@@ -902,7 +900,6 @@ FGeometryCacheLevelSequenceBaker::FSequencerSettingScope::~FSequencerSettingScop
 		MovieScene->SetClockSource(PreviousClockSource);
 		Sequencer.Pin()->ResetTimeController();
 		
-		Sequencer.Pin()->OnGlobalTimeChanged().Remove(OnGlobalTimeChangedDelegateHandle);
 		Sequencer.Pin()->GetSequencerSettings()->SetLoopMode(PreviousLoopMode);
 		Sequencer.Pin()->SetGlobalTime(PreviousGlobalTime.Time);
 	}
@@ -936,6 +933,16 @@ FGeometryCacheLevelSequenceBaker::FConsoleVariableOverrideScope::~FConsoleVariab
 	{
 		CVarSkeletalMeshLODBias->Set(PreviousSkeletalMeshLODBias);
 	}
+}
+
+FGeometryCacheLevelSequenceBaker::FWorldTickEndDelegateScope::FWorldTickEndDelegateScope()
+{
+	OnWorldTickEndDelegate = FWorldDelegates::OnWorldTickEnd.AddRaw(&Get(), &FGeometryCacheLevelSequenceBaker::OnWorldTickEnd);
+}
+
+FGeometryCacheLevelSequenceBaker::FWorldTickEndDelegateScope::~FWorldTickEndDelegateScope()
+{
+	FWorldDelegates::OnWorldTickEnd.Remove(OnWorldTickEndDelegate);
 }
 
 bool FGeometryCacheLevelSequenceBaker::FBakeTask::IsSequencerPlaying()

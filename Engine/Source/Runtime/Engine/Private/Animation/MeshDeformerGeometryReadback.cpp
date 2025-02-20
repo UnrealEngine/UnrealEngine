@@ -5,12 +5,21 @@
 
 FMeshDeformerGeometryReadbackRequest::~FMeshDeformerGeometryReadbackRequest()
 {
-	if (!bHandled)
+	// Signal to the requester that the request was not successfully fulfilled
+	
+	if (MeshDescriptionCallback_AnyThread.IsSet())
 	{
-		if (MeshDescriptionCallback_AnyThread.IsSet())
+		if (!bMeshDescriptionHandled)
 		{
-			// Signal to the requester that the request was not successfully fullfilled
 			MeshDescriptionCallback_AnyThread(FMeshDescription());
+		}
+	}
+	
+	if (VertexDataArraysCallback_AnyThread.IsSet())
+	{
+		if (!bVertexDataArraysHandled)
+		{
+			VertexDataArraysCallback_AnyThread(FMeshDeformerGeometryReadbackVertexDataArrays());
 		}
 	}
 }

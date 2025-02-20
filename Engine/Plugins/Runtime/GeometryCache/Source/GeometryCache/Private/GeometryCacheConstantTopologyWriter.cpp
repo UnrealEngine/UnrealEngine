@@ -184,9 +184,8 @@ namespace UE::GeometryCacheHelpers
 			return BatchesInfo;
 		}
 
-		TArray<uint32> GetImportedVertexNumbers(const USkinnedAsset& Asset)
+		TArray<uint32> GetImportedVertexNumbers(const USkinnedAsset& Asset, int32 LODIndex)
 		{
-			constexpr int32 LODIndex = 0;
 			const FSkeletalMeshModel* const ImportedModel = Asset.GetImportedModel();
 			if (!ImportedModel || !ImportedModel->LODModels.IsValidIndex(LODIndex))
 			{
@@ -448,13 +447,13 @@ namespace UE::GeometryCacheHelpers
 
 	int32 AddTrackWriterFromSkinnedAsset(FGeometryCacheConstantTopologyWriter& Writer, const USkinnedAsset& Asset)
 	{
-		return AddTrackWriterFromSkinnedAssetAndMaterials(Writer, Asset, {});
+		constexpr int32 LODIndex = 0;
+		return AddTrackWriterFromSkinnedAssetAndMaterials(Writer, Asset, LODIndex, {});
 	}
 
-	int32 AddTrackWriterFromSkinnedAssetAndMaterials(FGeometryCacheConstantTopologyWriter& Writer, const USkinnedAsset& Asset, const TArray<TObjectPtr<UMaterialInterface>>& Materials)
+	int32 AddTrackWriterFromSkinnedAssetAndMaterials(FGeometryCacheConstantTopologyWriter& Writer, const USkinnedAsset& Asset, int32 LODIndex, const TArray<TObjectPtr<UMaterialInterface>>& Materials)
 	{
 		const FSkeletalMeshRenderData* RenderData = Asset.GetResourceForRendering();
-		constexpr int32 LODIndex = 0;
 		if (!RenderData || !RenderData->LODRenderData.IsValidIndex(LODIndex))
 		{
 			return INDEX_NONE;
@@ -472,7 +471,7 @@ namespace UE::GeometryCacheHelpers
 		TrackWriter.Indices = Indices;
 		TrackWriter.UVs = UVs;
 		TrackWriter.Colors = Colors;
-		TrackWriter.ImportedVertexNumbers = GetImportedVertexNumbers(Asset);
+		TrackWriter.ImportedVertexNumbers = GetImportedVertexNumbers(Asset, LODIndex);
 		const int32 MaterialOffset = Writer.GetNumMaterials();
 		TrackWriter.BatchesInfo = GetBatchesInfo(LODData, MaterialOffset);
 

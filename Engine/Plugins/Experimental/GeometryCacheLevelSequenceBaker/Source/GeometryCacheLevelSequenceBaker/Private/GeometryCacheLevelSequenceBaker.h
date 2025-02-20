@@ -38,7 +38,7 @@ public:
 	static bool GetGeometryCacheAssetPathFromUser(FString& OutPackageName, FString& OutAssetName);
 
 	void Tick(float DeltaTime) override;
-	void OnSequencerEvaluated();
+	void OnWorldTickEnd(UWorld*, ELevelTick, float);
 	bool IsTickable() const override;
 	TStatId GetStatId() const override {RETURN_QUICK_DECLARE_CYCLE_STAT(FBlueprintActionDatabase, STATGROUP_Tickables);}
 	
@@ -85,7 +85,8 @@ private:
 		FGuid Binding;
 
 		FComponentInfo ComponentInfo;
-		
+
+		int32 ActualLODIndexBaked = INDEX_NONE;
 		TArray<FFrameData> GeometrySamples;
 		std::atomic<uint32> NumSamplesPending = 0;
 		TArray<FVisibilitySample> VisibilitySamples;
@@ -108,7 +109,6 @@ private:
 		TWeakPtr<ISequencer> Sequencer;
 		FQualifiedFrameTime PreviousGlobalTime;
 		ESequencerLoopMode PreviousLoopMode;
-		FDelegateHandle OnGlobalTimeChangedDelegateHandle;
 		EUpdateClockSource PreviousClockSource;
 		
 		FSequencerSettingScope(TSharedPtr<ISequencer> InSequencer);
@@ -121,6 +121,13 @@ private:
 		int32 PreviousSkeletalMeshLODBias = 0;
 		FConsoleVariableOverrideScope();
 		~FConsoleVariableOverrideScope();
+	};
+	
+	struct FWorldTickEndDelegateScope
+	{
+		FDelegateHandle OnWorldTickEndDelegate;
+		FWorldTickEndDelegateScope();
+		~FWorldTickEndDelegateScope();
 	};
 
 	enum class EStage
@@ -157,6 +164,7 @@ private:
 		TUniquePtr<FEngineFixedDeltaTimeScope> FixedDeltaTimeScope;
 		TUniquePtr<FSequencerSettingScope> SequencerStateScope;
 		TUniquePtr<FConsoleVariableOverrideScope> ConsoleVariableOverrideScope;
+		TUniquePtr<FWorldTickEndDelegateScope> WorldTickEndDelegateScope;
 
 		FDelegateHandle OnEndFrameDelegateHandle;
 
