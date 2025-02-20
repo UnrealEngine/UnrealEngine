@@ -378,6 +378,33 @@ bool UPackage::IsPostLoadThreadSafe() const
 	return true;
 }
 
+bool UPackage::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
+{
+#if WITH_METADATA
+	const FName OldPackageName = GetFName();
+#endif
+
+	if (!Super::Rename(InName, NewOuter, Flags))
+	{
+		return false;
+	}
+
+	if (Flags & REN_Test)
+	{
+		return true;
+	}
+
+#if WITH_METADATA
+	const FName NewPackageName = GetFName();
+	if (OldPackageName != NewPackageName)
+	{
+		MetaData.RemapObjectKeys(OldPackageName, NewPackageName);
+	}
+#endif
+
+	return true;
+}
+
 #if WITH_EDITORONLY_DATA
 
 FIoHash UPackage::GetSavedHash()

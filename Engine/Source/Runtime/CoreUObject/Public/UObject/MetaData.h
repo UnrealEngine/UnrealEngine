@@ -73,6 +73,9 @@ public:
 	 */
 	TMap< FName, FString > RootMetaDataMap;
 
+	/** Remap all object keys when renaming the owner package. */
+	void RemapObjectKeys(FName OldPackageName, FName NewPackageName);
+
 public:
 	// MetaData utility functions
 

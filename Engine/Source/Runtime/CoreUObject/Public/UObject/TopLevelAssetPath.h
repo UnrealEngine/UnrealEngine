@@ -80,6 +80,9 @@ struct FTopLevelAssetPath
 	bool TrySetPath(const CharType* Path) { return TrySetPath(TStringView<CharType>(Path)); }
 	bool TrySetPath(const FString& Path) { return TrySetPath(FStringView(Path)); }
 
+	/** Remap the package to handle renames. */
+	COREUOBJECT_API bool RemapPackage(FName OldPackageName, FName NewPackageName);
+
 	/** Return the package name part e.g. /Path/To/Package as an FName. */
 	FName GetPackageName() const { return PackageName; }
 

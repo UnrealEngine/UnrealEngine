@@ -278,6 +278,14 @@ void UDEPRECATED_MetaData::InitializeRedirectMap()
 
 TMap<FName, FName> FMetaData::KeyRedirectMap;
 
+void FMetaData::RemapObjectKeys(FName OldPackageName, FName NewPackageName)
+{
+	for (TMap<FSoftObjectPath, TMap<FName, FString>>::TIterator It(ObjectMetaDataMap); It; ++It)
+	{
+		It.Key().RemapPackage(OldPackageName, NewPackageName);
+	}
+}
+
 /**
  * Return the value for the given key in the given property
  * @param Object the object to lookup the metadata for

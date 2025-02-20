@@ -274,6 +274,9 @@ struct FSoftObjectPath
 		SetPath(FStringView(Path));
 	}
 
+	/** Remap the package to handle renames. */
+	COREUOBJECT_API bool RemapPackage(FName OldPackageName, FName NewPackageName);
+
 	/**
 	 * Attempts to load the asset, this will call LoadObject which can be very slow
 	 * @param InLoadContext Optional load context when called from nested load callstack

@@ -77,6 +77,16 @@ void FTopLevelAssetPath::ToString(FString& OutString) const
 	AppendString(OutString);
 }
 
+bool FTopLevelAssetPath::RemapPackage(FName OldPackageName, FName NewPackageName)
+{
+	if (PackageName == OldPackageName)
+	{
+		PackageName = NewPackageName;
+		return true;
+	}
+	return false;
+}
+
 bool FTopLevelAssetPath::TrySetPath(FName InPackageName, FName InAssetName)
 {
 	PackageName = InPackageName;

@@ -631,6 +631,11 @@ bool FSoftObjectPath::SerializeFromMismatchedTag(struct FPropertyTag const& Tag,
 	return bReturn;
 }
 
+bool FSoftObjectPath::RemapPackage(FName OldPackageName, FName NewPackageName)
+{
+	return AssetPath.RemapPackage(OldPackageName, NewPackageName);
+}
+
 UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext) const
 {
 	UObject* LoadedObject = nullptr;
