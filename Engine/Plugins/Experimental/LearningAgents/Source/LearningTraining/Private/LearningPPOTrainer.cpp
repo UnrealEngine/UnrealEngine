@@ -82,6 +82,7 @@ int32 ULearningSocketPPOTrainerServerCommandlet::Main(const FString& Commandline
 	UE_LOG(LogLearning, Display, TEXT("LogSettings: %s"), LogSettings == UE::Learning::ELogSetting::Normal ? TEXT("Normal") : TEXT("Silent"));
 
 	UE::Learning::FSocketTrainerServerProcess ServerProcess(
+		TEXT("Training"),
 		UE::Learning::Trainer::GetProjectPythonContentPath(),
 		TEXT("train_ppo"),
 		PythonExecutiblePath,

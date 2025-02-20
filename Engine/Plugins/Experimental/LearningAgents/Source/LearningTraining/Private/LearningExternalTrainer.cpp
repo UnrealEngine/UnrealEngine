@@ -587,6 +587,7 @@ namespace UE::Learning
 	}
 
 	FSocketTrainerServerProcess::FSocketTrainerServerProcess(
+		const FString& TaskName,
 		const FString& CustomTrainerPath,
 		const FString& TrainerFileName,
 		const FString& PythonExecutablePath,
@@ -604,8 +605,9 @@ namespace UE::Learning
 		check(FPaths::DirectoryExists(PythonContentPath));
 
 		IFileManager& FileManager = IFileManager::Get();
-		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" Training -p \"%s\" -m \"%s\" \"%s\" Socket \"%s:%i\" \"%s\""),
+		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" \"%s\" -p \"%s\" -m \"%s\" \"%s\" Socket \"%s:%i\" \"%s\""),
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*(PythonContentPath / TEXT("train.py"))),
+			*TaskName,
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*CustomTrainerPath),
 			*TrainerFileName,
 			LogSettings == ELogSetting::Normal ? TEXT("-l") : TEXT(""),

@@ -107,6 +107,10 @@ public:
 
 	FLearningAgentsTrainerProcessSettings();
 
+	/** Training task name. Used to avoid filename collisions with other training processes running on the same machine. */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents")
+	FString TaskName = TEXT("Training");
+
 	/** The relative path to the engine for editor builds. Defaults to FPaths::EngineDir. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (RelativePath))
 	FDirectoryPath EditorEngineRelativePath;

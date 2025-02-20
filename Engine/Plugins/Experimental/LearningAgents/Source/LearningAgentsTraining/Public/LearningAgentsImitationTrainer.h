@@ -109,6 +109,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
 	bool bSaveSnapshots = false;
 
+	/** If true, MLflow will be used for experiment tracking. */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents")
+	bool bUseMLflow = false;
+
+	/** The URI of the MLflow Tracking Server to log to. */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents")
+	FString MLflowTrackingUri = "";
+
 	TSharedRef<FJsonObject> AsJsonConfig() const;
 };
 

@@ -59,7 +59,7 @@ FLearningAgentsSharedMemoryTrainerProcess ULearningAgentsCommunicatorLibrary::Sp
 	}
 
 	TrainerProcess.TrainerProcess = MakeShared<UE::Learning::FSharedMemoryTrainerServerProcess>(
-		SharedMemorySettings.TaskName,
+		TrainerProcessSettings.TaskName,
 		CustomTrainerModulePath,
 		TrainerProcessSettings.TrainerFileName,
 		PythonExecutablePath,
@@ -117,7 +117,7 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSharedMemory
 	}
 
 	Communicator.Trainer = MakeShared<UE::Learning::FSharedMemoryTrainer>(
-		bTaskNameOverridden ? CmdLineTaskName : SharedMemorySettings.TaskName,
+		bTaskNameOverridden ? CmdLineTaskName : TrainerProcessSettings.TaskName,
 		TrainerProcess.TrainerProcess,
 		FParse::Param(FCommandLine::Get(), TEXT("LearningAgentsUseExternalTrainingProcess")) || SharedMemorySettings.bUseExternalTrainingProcess,
 		CmdLineControlsGuid.IsValid() ? CmdLineControlsGuid : SharedMemorySettings.ControlsGuid,
@@ -172,6 +172,7 @@ FLearningAgentsSocketTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSoc
 	}
 
 	TrainerProcess.TrainerProcess = MakeShared<UE::Learning::FSocketTrainerServerProcess>(
+		TrainerProcessSettings.TaskName,
 		CustomTrainerModulePath,
 		TrainerProcessSettings.TrainerFileName,
 		PythonExecutablePath,

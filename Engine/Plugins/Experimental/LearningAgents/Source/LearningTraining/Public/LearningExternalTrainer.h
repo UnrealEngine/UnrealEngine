@@ -309,6 +309,7 @@ namespace UE::Learning
 		/**
 		* Creates a training server as a subprocess
 		*
+		* @param TaskName					The name of this training task
 		* @param CustomTrainerPath			Path to check for custom trainer files
 		* @param TrainerFileName			The name of the training file to use
 		* @param PythonExecutablePath		Path to the python executable used for training. In general should be the python shipped with Unreal Editor.
@@ -320,6 +321,7 @@ namespace UE::Learning
 		* @param LogSettings				Logging settings to use
 		*/
 		FSocketTrainerServerProcess(
+			const FString& TaskName,
 			const FString& CustomTrainerPath,
 			const FString& TrainerFileName,
 			const FString& PythonExecutablePath,

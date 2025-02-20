@@ -31,6 +31,8 @@ TSharedRef<FJsonObject> FLearningAgentsImitationTrainerTrainingSettings::AsJsonC
 	ConfigObject->SetStringField(TEXT("Device"), UE::Learning::Trainer::GetDeviceString(UE::Learning::Agents::GetTrainingDevice(Device)));
 	ConfigObject->SetBoolField(TEXT("UseTensorBoard"), bUseTensorboard);
 	ConfigObject->SetBoolField(TEXT("SaveSnapshots"), bSaveSnapshots);
+	ConfigObject->SetBoolField(TEXT("UseMLflow"), bUseMLflow);
+	ConfigObject->SetStringField(TEXT("MLflowTrackingUri"), MLflowTrackingUri);
 
 	return ConfigObject;
 }

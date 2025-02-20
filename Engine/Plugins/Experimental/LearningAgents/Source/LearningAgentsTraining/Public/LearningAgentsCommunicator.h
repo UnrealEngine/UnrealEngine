@@ -29,10 +29,6 @@ struct LEARNINGAGENTSTRAINING_API FLearningAgentsSharedMemoryCommunicatorSetting
 
 public:
 
-	/** Training task name. Used to avoid filename collisions with other training processes running on the same machine. */
-	UPROPERTY(EditAnywhere, Category = "LearningAgents")
-	FString TaskName = TEXT("Training");
-
 	/** Time in seconds to wait for the training process before timing out. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float Timeout = 10.0f;
