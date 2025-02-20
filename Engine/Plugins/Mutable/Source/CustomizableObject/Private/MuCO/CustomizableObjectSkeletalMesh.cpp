@@ -35,6 +35,8 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 {
 	UCustomizableObject& CustomizableObject = *InOperationData->Object;
 
+	ModelStreamableBulkData = CustomizableObject.GetPrivate()->GetModelStreamableBulkData();
+	
 	// Debug info
 	CustomizableObjectPathName = GetNameSafe(&CustomizableObject);
 
@@ -76,7 +78,7 @@ bool UCustomizableObjectSkeletalMesh::StreamIn(int32 NewMipCount, bool bHighPrio
 			? FRenderAssetUpdate::TT_Async
 			: FRenderAssetUpdate::TT_Render;
 
-		PendingUpdate = new FCustomizableObjectMeshStreamIn(this, bHighPrio, CreateResourcesThread);
+		PendingUpdate = new FCustomizableObjectMeshStreamIn(this, bHighPrio, CreateResourcesThread, ModelStreamableBulkData);
 
 		return !PendingUpdate->IsCancelled();
 	}

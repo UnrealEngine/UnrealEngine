@@ -42,6 +42,7 @@
 #include "Engine/Engine.h"
 #endif
 
+#include "MutableStreamRequest.h"
 #include "MuCO/LoadUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectSystem)
@@ -159,6 +160,7 @@ TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading(
 	TEXT("Mutable.EnableLoadingAssetsWithHighPriority"),
 	true,
 	TEXT("If enabled, the request to load additional assets will have high priority."));
+
 
 int32 UCustomizableObjectSystemPrivate::SkeletalMeshMinLodQualityLevel = -1;
 
@@ -533,16 +535,6 @@ FCustomizableObjectComponentIndex FUpdateContextPrivate::GetObjectComponentIndex
 		ObjectComponentIndex.Invalidate();
 	}
 	return ObjectComponentIndex;
-}
-
-
-FInstanceUpdateData::FRealTimeMorphsComponentData* FUpdateContextPrivate::GetComponentMorphTargets(FCustomizableObjectComponentIndex ObjectComponentIndex)
-{
-	return InstanceUpdateData.RealTimeMorphTargets.FindByPredicate(
-		[ObjectComponentIndex](const FInstanceUpdateData::FRealTimeMorphsComponentData& Elem)
-		{
-			return Elem.ObjectComponentIndex == ObjectComponentIndex;
-		});
 }
 
 
@@ -2234,13 +2226,14 @@ namespace impl
 		}
 	}
 
-	void Subtask_Mutable_PrepareRealTimeMorphData(const TSharedRef<FUpdateContextPrivate>& OperationData)
+	
+	void Subtask_Mutable_PrepareRealTimeMorphData(const TSharedRef<FUpdateContextPrivate>& OperationData) 
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildMorphTargetsData);
 
 		FInstanceUpdateData& UpdateData = OperationData->InstanceUpdateData;
 
-		const TMap<uint32, FInstanceUpdateData::FMorphTargetMeshData>& ResourceIdToMeshDataMap =
+		const TMap<uint32, FMorphTargetMeshData>& ResourceIdToMeshDataMap =
 				UpdateData.RealTimeMorphTargetMeshData;
 
 		if (ResourceIdToMeshDataMap.IsEmpty())
@@ -2248,63 +2241,49 @@ namespace impl
 			return;
 		}
 		
-		int32 NumNotFoundLoadedMorphsResources = 0;
-		
 		const int32 NumInstanceComponents = OperationData->InstanceUpdateData.Components.Num();
 		check(OperationData->InstanceUpdateData.RealTimeMorphTargets.IsEmpty());
 		OperationData->InstanceUpdateData.RealTimeMorphTargets.Reserve(NumInstanceComponents);
 		for ( int32 InstanceComponentIndex = 0; InstanceComponentIndex< NumInstanceComponents; ++InstanceComponentIndex)
 		{
 			FInstanceUpdateData::FComponent& Component = OperationData->InstanceUpdateData.Components[InstanceComponentIndex];
-			FInstanceUpdateData::FRealTimeMorphsComponentData& ComponentMorphTargetsData = OperationData->InstanceUpdateData.RealTimeMorphTargets.Emplace_GetRef();
-			ComponentMorphTargetsData.ObjectComponentIndex = Component.Id;
-			check(ComponentMorphTargetsData.ObjectComponentIndex.IsValid());
+			check(Component.Id.IsValid());
 
-			struct FMorphTargetMeshData
-			{
-				TArray<int32> NameResolutionMap;
-				TArrayView<const FMorphTargetVertexData> DataView;
-			};
+			const FName& ComponentName = OperationData->ComponentNames[Component.Id.GetValue()];
 
-			TArray<FName>& MorphTargetNames = ComponentMorphTargetsData.RealTimeMorphTargetNames;
-			MorphTargetNames.Empty();
+			FSkeletalMeshMorphTargets& ComponentMorphTargetsData = OperationData->InstanceUpdateData.RealTimeMorphTargets.Add(ComponentName);
+			
+			ComponentMorphTargetsData.RealTimeMorphTargetNames.Empty();
 
-			TMap<uint32, FMorphTargetMeshData> MorphTargetMeshData;
+			TMap<uint32, FMappedMorphTargetMeshData> MorphTargetMeshData;
 			MorphTargetMeshData.Reserve(ResourceIdToMeshDataMap.Num());
 			
-			for (const TPair<uint32, FInstanceUpdateData::FMorphTargetMeshData>& MorphTargetResource : ResourceIdToMeshDataMap)
+			for (const TPair<uint32, FMorphTargetMeshData>& MorphTargetResource : ResourceIdToMeshDataMap)
 			{
-				FMorphTargetMeshData& MeshData = MorphTargetMeshData.FindOrAdd(MorphTargetResource.Key);
-				MeshData.DataView = MakeArrayView(MorphTargetResource.Value.Data);
+				FMappedMorphTargetMeshData& MeshData = MorphTargetMeshData.FindOrAdd(MorphTargetResource.Key);
+				MeshData.DataView = &MorphTargetResource.Value.Data;
 
 				const int32 NumMorphNames = MorphTargetResource.Value.NameResolutionMap.Num();
 				MeshData.NameResolutionMap.SetNumUninitialized(NumMorphNames);
 
 				for (int32 NameIndex = 0; NameIndex < NumMorphNames; ++NameIndex)
 				{
-					const int32 ResolvedNameIndex = MorphTargetNames.AddUnique(MorphTargetResource.Value.NameResolutionMap[NameIndex]);
+					const int32 ResolvedNameIndex = ComponentMorphTargetsData.RealTimeMorphTargetNames.AddUnique(MorphTargetResource.Value.NameResolutionMap[NameIndex]);
 					MeshData.NameResolutionMap[NameIndex] = ResolvedNameIndex;
 				}
 			}
 
 			// Allocate Morph data for used morphs.
 			TArray<TArray<FMorphTargetLODModel>>& MorphsData = ComponentMorphTargetsData.RealTimeMorphsLODData;
-			const int32 NumMorphs = MorphTargetNames.Num();
-
-			const FName& ComponentName = OperationData->ComponentNames[ComponentMorphTargetsData.ObjectComponentIndex.GetValue()];
-
+			const int32 NumMorphs = ComponentMorphTargetsData.RealTimeMorphTargetNames.Num();
+			
 			const int32 NumLODsInThisComponent = OperationData->NumLODsAvailable[ComponentName];
 
-			MorphsData.SetNum(MorphTargetNames.Num());
+			MorphsData.SetNum(ComponentMorphTargetsData.RealTimeMorphTargetNames.Num());
 			for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
 			{
 				MorphsData[MorphIndex].SetNum(NumLODsInThisComponent);
 			}
-
-			TArray<int32> SectionMorphTargetVerticesCount;
-			SectionMorphTargetVerticesCount.SetNumZeroed(ComponentMorphTargetsData.RealTimeMorphTargetNames.Num());
-
-			int32 NumInvalidVertexMorphNamesFound = 0;
 			
 			const int32 FirstGeneratedLOD = FMath::Max(OperationData->GetRequestedLODs()[ComponentName], OperationData->GetMinLOD()[ComponentName]);
 			for (int32 LODIndex = FirstGeneratedLOD; LODIndex < NumLODsInThisComponent; ++LODIndex)
@@ -2316,141 +2295,20 @@ namespace impl
 				{
 					continue;
 				}
-				
-				const mu::FMeshBufferSet& MeshSet = LOD.Mesh->GetVertexBuffers();
 
-				int32 VertexMorphsInfoIndexAndCountBufferIndex, VertexMorphsInfoIndexAndCountBufferChannel;
-				MeshSet.FindChannel(mu::EMeshBufferSemantic::Other, 0, &VertexMorphsInfoIndexAndCountBufferIndex, &VertexMorphsInfoIndexAndCountBufferChannel);
+				TArray<FMorphTargetLODModel> MorphTargets;
+				ReconstructMorphTargets(*LOD.Mesh.Get(), ComponentMorphTargetsData.RealTimeMorphTargetNames, MorphTargetMeshData, MorphTargets);
 
-				int32 VertexMorphsResourceIdBufferIndex, VertexMorphsResourceIdBufferChannel;
-				MeshSet.FindChannel(mu::EMeshBufferSemantic::Other, 1, &VertexMorphsResourceIdBufferIndex, &VertexMorphsResourceIdBufferChannel);
-
-				if (VertexMorphsInfoIndexAndCountBufferIndex < 0 || VertexMorphsResourceIdBufferIndex < 0)
+				for (int32 NameIndex = 0; NameIndex < ComponentMorphTargetsData.RealTimeMorphTargetNames.Num(); NameIndex++)
 				{
-					continue;
-				}
-
-				const uint32* const VertexMorphsInfoIndexAndCountBuffer = reinterpret_cast<const uint32*>(MeshSet.GetBufferData(VertexMorphsInfoIndexAndCountBufferIndex));
-				TArrayView<const uint32> VertexMorphsInfoIndexAndCountView(VertexMorphsInfoIndexAndCountBuffer, MeshSet.GetElementCount());
-
-				const uint32* const VertexMorphsResourceIdBuffer = reinterpret_cast<const uint32*>(MeshSet.GetBufferData(VertexMorphsResourceIdBufferIndex));
-				TArrayView<const uint32> VertexMorphsResourceIdView(VertexMorphsResourceIdBuffer, MeshSet.GetElementCount());
-					
-				const int32 SurfaceCount = LOD.Mesh->GetSurfaceCount();
-				for (int32 Section = 0; Section < SurfaceCount; ++Section)
-				{
-					// Reset SectionMorphTargets.
-					for (int32& Elem : SectionMorphTargetVerticesCount)
+					if (MorphTargets.IsValidIndex(NameIndex))
 					{
-						Elem = 0;
-					}
-
-					int32 FirstVertex, VerticesCount, FirstIndex, IndiciesCount, UnusedBoneIndex, UnusedBoneCount;
-					LOD.Mesh->GetSurface(Section, FirstVertex, VerticesCount, FirstIndex, IndiciesCount, UnusedBoneIndex, UnusedBoneCount);
-
-					for (int32 VertexIdx = FirstVertex; VertexIdx < FirstVertex + VerticesCount;)
-					{
-						// Find a span with the same VertexMorphResourceId to amortise the cost of finding 
-						// in the loaded resources map. It is expected to find large consecutive mesh sections pointing to
-						// the same loaded resource.
-
-						const int32 SpanStart = VertexIdx++;
-						const uint32 CurrentResourceId = VertexMorphsResourceIdView[SpanStart];
-
-						// Vertex with no morphs are marked with 0, skip vertex if the case.
-						if (CurrentResourceId == 0)
-						{
-							continue;
-						}
-
-						for (; VertexIdx < FirstVertex + VerticesCount; ++VertexIdx)
-						{
-							const int32 VertexResourceId = VertexMorphsResourceIdView[VertexIdx];
-							// we can skip vertices with no morph without breaking the span.
-							if (VertexResourceId == 0)
-							{
-								continue;
-							}
-
-							if (CurrentResourceId != VertexResourceId)
-							{
-								break;
-							}
-						}
-						const int32 SpanEnd = VertexIdx;
-
-						const FMorphTargetMeshData* MorphTargetReconstructionData = MorphTargetMeshData.Find(CurrentResourceId);
-
-						if (!MorphTargetReconstructionData)
-						{
-							++NumNotFoundLoadedMorphsResources;
-							continue;
-						}
-
-						TArrayView<const FMorphTargetVertexData> SpanMorphData = MorphTargetReconstructionData->DataView;
-						const int32 NumNamesInResolutionMap = MorphTargetReconstructionData->NameResolutionMap.Num();
-
-						for (int32 SpanVertexIdx = SpanStart; SpanVertexIdx < SpanEnd; ++SpanVertexIdx)
-						{
-							const uint32 MorphOffsetAndCount = VertexMorphsInfoIndexAndCountView[SpanVertexIdx];
-							if (MorphOffsetAndCount == 0)
-							{
-								continue;
-							}
-
-							// See encoding in GenerateMutableSourceMesh.cpp.
-							constexpr uint32 Log2MaxNumVerts = 23;
-							
-							TArrayView<const FMorphTargetVertexData> MorphsVertexDataView = MakeArrayView(
-									SpanMorphData.GetData() + (MorphOffsetAndCount & ((1 << Log2MaxNumVerts) - 1)), 
-									MorphOffsetAndCount >> Log2MaxNumVerts);
-
-							for (const FMorphTargetVertexData& SourceVertex : MorphsVertexDataView)
-							{
-								if (SourceVertex.MorphNameIndex >= (uint32)NumNamesInResolutionMap)
-								{
-									++NumInvalidVertexMorphNamesFound;
-									continue;
-								}
-
-								const uint32 ResolvedNameIndex =
-										MorphTargetReconstructionData->NameResolutionMap[SourceVertex.MorphNameIndex];
-
-								FMorphTargetLODModel& DestMorphLODModel = MorphsData[ResolvedNameIndex][LODIndex];
-
-								DestMorphLODModel.Vertices.Emplace(
-										FMorphTargetDelta 
-										{ 
-											SourceVertex.PositionDelta, 
-											SourceVertex.TangentZDelta, 
-											static_cast<uint32>(SpanVertexIdx) 
-										});
-
-								++SectionMorphTargetVerticesCount[ResolvedNameIndex];
-							}
-						}
-					}
-
-					const int32 SectionMorphTargetsNum = SectionMorphTargetVerticesCount.Num();
-					for (int32 MorphIdx = 0; MorphIdx < SectionMorphTargetsNum; ++MorphIdx)
-					{
-						if (SectionMorphTargetVerticesCount[MorphIdx] > 0)
-						{
-							FMorphTargetLODModel& MorphTargetLodModel = MorphsData[MorphIdx][LODIndex];
-
-							MorphTargetLodModel.SectionIndices.Add(Section);
-							MorphTargetLodModel.NumVertices += SectionMorphTargetVerticesCount[MorphIdx];
-						}
+						ComponentMorphTargetsData.RealTimeMorphsLODData[NameIndex][LODIndex] = MoveTemp(MorphTargets[NameIndex]);
 					}
 				}
 			}
-	
-			if (NumInvalidVertexMorphNamesFound > 0)
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Invalid real-time morphs names found in instance vertices. Some morph may not work as expected."));
-			}
-	
-			// Remove empty morph targets;
+			
+			// Remove empty morph targets
 			for (int32 MorphIndex = 0; MorphIndex < NumMorphs; ++MorphIndex)
 			{
 				const int32 NumLODs = MorphsData[MorphIndex].Num();
@@ -2469,16 +2327,10 @@ namespace impl
 					MorphsData[MorphIndex].Empty();
 				}
 			}
-
 		}
 
 		// Free unneeded data memory.
 		UpdateData.RealTimeMorphTargetMeshData.Empty();
-		
-		if (NumNotFoundLoadedMorphsResources > 0)
-		{
-			UE_LOG(LogMutable, Warning, TEXT("Needed realtime morph reconstruction data was not loaded properly. Some realtime morphs may not work correctly."));
-		}
 	}
 
 	/** End of the GetMeshes tasks. */
@@ -4928,4 +4780,201 @@ int32 UCustomizableObjectSystemPrivate::BlockTillAllRequestsFinished(float TimeL
 	}
 
 	return 0;
+}
+
+
+void LoadMorphTargets(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult)
+{
+	MUTABLE_CPUPROFILER_SCOPE(RealTimeMorphStreaming);
+
+	if (!CVarEnableRealTimeMorphTargets.GetValueOnAnyThread())
+	{
+		return;
+	}
+
+	const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData = MutableDataStreamer.GetModelStreamableBulkData();
+	
+	TArray<uint32> RealTimeMorphStreamableBlocksToStream;
+	
+	for (uint64 ResourceId : Mesh->GetStreamedResources())
+	{
+		const FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
+			
+		if (TypedResourceId.Type == static_cast<uint8>(FCustomizableObjectStreameableResourceId::EType::RealTimeMorphTarget))
+		{
+			check(TypedResourceId.Id != 0 && TypedResourceId.Id <= TNumericLimits<uint32>::Max());
+
+			if (ModelStreamableBulkData->RealTimeMorphStreamables.Contains(static_cast<uint32>(TypedResourceId.Id)))
+			{
+				RealTimeMorphStreamableBlocksToStream.AddUnique(TypedResourceId.Id);
+			}
+			else
+			{
+				UE_LOG(LogMutable, Error, TEXT("Invalid streamed real time morph target data block [%d] found."), TypedResourceId.Id);
+			}
+		}
+	}
+	
+	for (const int32 BlockId : RealTimeMorphStreamableBlocksToStream)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(RealTimeMorphStreamingRequest_Alloc);
+
+		const FRealTimeMorphStreamable& Streamable = ModelStreamableBulkData->RealTimeMorphStreamables[BlockId];
+		const FMutableStreamableBlock& Block = Streamable.Block; 
+		
+		FMorphTargetMeshData& ReadDestData = StreamingResult.FindOrAdd(BlockId);
+
+		// Only request blocks once.
+		if (ReadDestData.Data.Num())
+		{
+			continue;
+		}
+
+		ReadDestData.NameResolutionMap = ModelStreamableBulkData->RealTimeMorphStreamables[BlockId].NameResolutionMap;
+
+		check(Streamable.Size % sizeof(FMorphTargetVertexData) == 0);
+		uint32 NumElems = Streamable.Size / sizeof(FMorphTargetVertexData);
+
+		ReadDestData.Data.SetNumUninitialized(NumElems);
+
+		MutableDataStreamer.AddBlock(
+			Block,
+			MutablePrivate::EStreamableDataType::RealTimeMorph,
+			MakeArrayView(reinterpret_cast<uint8*>(ReadDestData.Data.GetData()), ReadDestData.Data.Num() * sizeof(FMorphTargetVertexData)));
+	}
+}
+
+
+void ReconstructMorphTargets(const mu::FMesh& Mesh, const TArray<FName>& GlobalNames, const TMap<uint32, FMappedMorphTargetMeshData>& MappedMorphTargets, TArray<FMorphTargetLODModel>& OutMorphTargets)
+{
+	const mu::FMeshBufferSet& MeshSet = Mesh.GetVertexBuffers();
+
+	int32 VertexMorphsInfoIndexAndCountBufferIndex, VertexMorphsInfoIndexAndCountBufferChannel;
+	MeshSet.FindChannel(mu::EMeshBufferSemantic::Other, 0, &VertexMorphsInfoIndexAndCountBufferIndex, &VertexMorphsInfoIndexAndCountBufferChannel);
+
+	int32 VertexMorphsResourceIdBufferIndex, VertexMorphsResourceIdBufferChannel;
+	MeshSet.FindChannel(mu::EMeshBufferSemantic::Other, 1, &VertexMorphsResourceIdBufferIndex, &VertexMorphsResourceIdBufferChannel);
+
+	if (VertexMorphsInfoIndexAndCountBufferIndex < 0 || VertexMorphsResourceIdBufferIndex < 0)
+	{
+		return;
+	}
+
+	OutMorphTargets.SetNum(GlobalNames.Num());
+
+	const uint32* const VertexMorphsInfoIndexAndCountBuffer = reinterpret_cast<const uint32*>(MeshSet.GetBufferData(VertexMorphsInfoIndexAndCountBufferIndex));
+	TArrayView<const uint32> VertexMorphsInfoIndexAndCountView(VertexMorphsInfoIndexAndCountBuffer, MeshSet.GetElementCount());
+
+	const uint32* const VertexMorphsResourceIdBuffer = reinterpret_cast<const uint32*>(MeshSet.GetBufferData(VertexMorphsResourceIdBufferIndex));
+	TArrayView<const uint32> VertexMorphsResourceIdView(VertexMorphsResourceIdBuffer, MeshSet.GetElementCount());
+
+	TArray<int32> SectionMorphTargetVerticesCount;
+	SectionMorphTargetVerticesCount.SetNumZeroed(GlobalNames.Num());
+	
+	const int32 SurfaceCount = Mesh.GetSurfaceCount();
+	for (int32 Section = 0; Section < SurfaceCount; ++Section)
+	{
+		// Reset SectionMorphTargets.
+		for (int32& Elem : SectionMorphTargetVerticesCount)
+		{
+			Elem = 0;
+		}
+
+		int32 FirstVertex, VerticesCount, FirstIndex, IndiciesCount, UnusedBoneIndex, UnusedBoneCount;
+		Mesh.GetSurface(Section, FirstVertex, VerticesCount, FirstIndex, IndiciesCount, UnusedBoneIndex, UnusedBoneCount);
+
+		for (int32 VertexIdx = FirstVertex; VertexIdx < FirstVertex + VerticesCount;)
+		{
+			// Find a span with the same VertexMorphResourceId to amortise the cost of finding 
+			// in the loaded resources map. It is expected to find large consecutive mesh sections pointing to
+			// the same loaded resource.
+
+			const int32 SpanStart = VertexIdx++;
+			const uint32 CurrentResourceId = VertexMorphsResourceIdView[SpanStart];
+
+			// Vertex with no morphs are marked with 0, skip vertex if the case.
+			if (CurrentResourceId == 0)
+			{
+				continue;
+			}
+
+			for (; VertexIdx < FirstVertex + VerticesCount; ++VertexIdx)
+			{
+				const int32 VertexResourceId = VertexMorphsResourceIdView[VertexIdx];
+				// we can skip vertices with no morph without breaking the span.
+				if (VertexResourceId == 0)
+				{
+					continue;
+				}
+
+				if (CurrentResourceId != VertexResourceId)
+				{
+					break;
+				}
+			}
+			const int32 SpanEnd = VertexIdx;
+
+			const FMappedMorphTargetMeshData* MorphTargetReconstructionData = MappedMorphTargets.Find(CurrentResourceId);
+
+			if (!MorphTargetReconstructionData)
+			{
+				ensureMsgf(false, TEXT("Needed realtime morph reconstruction data was not loaded properly. Some realtime morphs may not work correctly."));
+				continue;
+			}
+
+			const TArray<FMorphTargetVertexData>& SpanMorphData = *MorphTargetReconstructionData->DataView;
+			const int32 NumNamesInResolutionMap = MorphTargetReconstructionData->NameResolutionMap.Num();
+
+			for (int32 SpanVertexIdx = SpanStart; SpanVertexIdx < SpanEnd; ++SpanVertexIdx)
+			{
+				const uint32 MorphOffsetAndCount = VertexMorphsInfoIndexAndCountView[SpanVertexIdx];
+				if (MorphOffsetAndCount == 0)
+				{
+					continue;
+				}
+
+				// See encoding in GenerateMutableSourceMesh.cpp.
+				constexpr uint32 Log2MaxNumVerts = 23;
+				
+				TArrayView<const FMorphTargetVertexData> MorphsVertexDataView = MakeArrayView(
+						SpanMorphData.GetData() + (MorphOffsetAndCount & ((1 << Log2MaxNumVerts) - 1)), 
+						MorphOffsetAndCount >> Log2MaxNumVerts);
+
+				for (const FMorphTargetVertexData& SourceVertex : MorphsVertexDataView)
+				{
+					if (SourceVertex.MorphNameIndex >= (uint32)NumNamesInResolutionMap)
+					{
+						ensureMsgf(false, TEXT("Invalid real-time morphs names found in instance vertices. Some morph may not work as expected."));
+						continue;
+					}
+
+					const uint32 ResolvedNameIndex = MorphTargetReconstructionData->NameResolutionMap[SourceVertex.MorphNameIndex];
+
+					FMorphTargetLODModel& DestMorphLODModel = OutMorphTargets[ResolvedNameIndex];
+
+					DestMorphLODModel.Vertices.Emplace(
+							FMorphTargetDelta 
+							{ 
+								SourceVertex.PositionDelta, 
+								SourceVertex.TangentZDelta, 
+								static_cast<uint32>(SpanVertexIdx) 
+							});
+
+					++SectionMorphTargetVerticesCount[ResolvedNameIndex];
+				}
+			}
+		}
+
+		const int32 SectionMorphTargetsNum = SectionMorphTargetVerticesCount.Num();
+		for (int32 MorphIdx = 0; MorphIdx < SectionMorphTargetsNum; ++MorphIdx)
+		{
+			if (SectionMorphTargetVerticesCount[MorphIdx] > 0)
+			{
+				FMorphTargetLODModel& MorphTargetLodModel = OutMorphTargets[MorphIdx];
+
+				MorphTargetLodModel.SectionIndices.Add(Section);
+				MorphTargetLodModel.NumVertices += SectionMorphTargetVerticesCount[MorphIdx];
+			}
+		}
+	}
 }

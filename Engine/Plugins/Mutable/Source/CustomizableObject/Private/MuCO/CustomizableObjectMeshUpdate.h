@@ -7,11 +7,14 @@ CustomizableObjectMeshUpdate.h: Helpers to stream in skeletal mesh LODs.
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "Streaming/SkeletalMeshUpdate.h"
 
 #include "MuR/System.h"
 #include "MuR/Mesh.h"
 
+struct FModelStreamableBulkData;
 class UCustomizableObjectSkeletalMesh;
 
 namespace mu 
@@ -21,10 +24,12 @@ namespace mu
 
 struct FMutableMeshOperationData
 {
-	/** Mutable */
 	TSharedPtr<mu::FSystem> System;
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 	TSharedPtr<const mu::FParameters> Parameters;
+
+	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
+	
 	int32 State = -1;
 
 	// IDs of the meshes to generate per LOD.
@@ -32,6 +37,11 @@ struct FMutableMeshOperationData
 
 	// Meshes generated per LOD
 	TArray<TSharedPtr<const mu::FMesh>> Meshes;
+
+	/** Serialized data per block. */
+	TMap<uint32, FMorphTargetMeshData> MorphTargetMeshData;
+
+	UE::Tasks::FTaskEvent Event = UE::Tasks::FTaskEvent(TEXT("Task_Mutable_UpdateMesh_End"));
 
 	/** SkeletalMesh */
 	/** The resident first LOD resource index.With domain = [0, ResourceState.NumLODs[.NOT THE ASSET LOD INDEX! */ 
@@ -53,7 +63,11 @@ extern template class TRenderAssetUpdate<FSkelMeshUpdateContext>;
 class FCustomizableObjectMeshStreamIn : public FSkeletalMeshStreamIn
 {
 public:
-	FCustomizableObjectMeshStreamIn(const UCustomizableObjectSkeletalMesh* InMesh, bool bHighPrio, EThreadType CreateResourcesThread);
+	FCustomizableObjectMeshStreamIn(
+		const UCustomizableObjectSkeletalMesh* InMesh,
+		bool bInHighPrio,
+		EThreadType CreateResourcesThread,
+		const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData);
 
 	void OnUpdateMeshFinished();
 

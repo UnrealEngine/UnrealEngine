@@ -17,6 +17,7 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "MaterialDomain.h"
+#include "MutableStreamRequest.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Optional.h"
@@ -4165,45 +4166,77 @@ void UCustomizableInstancePrivate::BuildOrCopyMorphTargetsData(const TSharedRef<
 	FCustomizableObjectComponentIndex ObjectComponentIndex = OperationData->GetObjectComponentIndex(InstanceComponentIndex);
 	const FName ComponentName = OperationData->ComponentNames[ObjectComponentIndex.GetValue()];
 
-	FInstanceUpdateData::FRealTimeMorphsComponentData* ComponentMorphTargets = OperationData->GetComponentMorphTargets(ObjectComponentIndex);
+	FSkeletalMeshMorphTargets* ComponentMorphTargets = OperationData->InstanceUpdateData.RealTimeMorphTargets.Find(ComponentName);
 	if (!ComponentMorphTargets)
 	{
 		return;
 	}
 
-	TArray<TObjectPtr<UMorphTarget>>& MorphTargets = SkeletalMesh->GetMorphTargets();
-
-	MorphTargets.Empty(ComponentMorphTargets->RealTimeMorphTargetNames.Num());
+	const int32 NumMorphTargets = ComponentMorphTargets->RealTimeMorphTargetNames.Num();
 	
-	const int32 NumMorphs = ComponentMorphTargets->RealTimeMorphTargetNames.Num();
-	for (int32 I = 0; I < NumMorphs; ++I)
+	TArray<TObjectPtr<UMorphTarget>>& MorphTargets = SkeletalMesh->GetMorphTargets();
+	MorphTargets.Empty(NumMorphTargets);
+	
+	for (int32 MorphTargetIndex = 0; MorphTargetIndex < NumMorphTargets; ++MorphTargetIndex)
 	{
-		if (ComponentMorphTargets->RealTimeMorphsLODData[I].IsEmpty())
+		TArray<FMorphTargetLODModel>& MorphTargetData = ComponentMorphTargets->RealTimeMorphsLODData[MorphTargetIndex];
+
+		if (MorphTargetData.IsEmpty())
 		{
 			continue;
 		}
+		
+		const FName& MorphTargetName = ComponentMorphTargets->RealTimeMorphTargetNames[MorphTargetIndex];
 
-		UMorphTarget* NewMorphTarget = NewObject<UMorphTarget>(SkeletalMesh, ComponentMorphTargets->RealTimeMorphTargetNames[I]);
+		UMorphTarget* NewMorphTarget = NewObject<UMorphTarget>(SkeletalMesh, MorphTargetName);
 		NewMorphTarget->BaseSkelMesh = SkeletalMesh;
-		NewMorphTarget->GetMorphLODModels() = MoveTemp(ComponentMorphTargets->RealTimeMorphsLODData[I]);
+
+		TArray<FMorphTargetLODModel>& MorphLODModels = NewMorphTarget->GetMorphLODModels();
+
+		if (OperationData->bStreamMeshLODs)
+		{
+			MorphLODModels.SetNum(ComponentMorphTargets->RealTimeMorphsLODData[MorphTargetIndex].Num());
+			
+			// Streamed LODs
+			const int32 FirstGeneratedLOD = FMath::Max(OperationData->GetRequestedLODs()[ComponentName], OperationData->GetMinLOD()[ComponentName]);
+			for (int32 LODIndex = FirstGeneratedLOD; LODIndex < OperationData->FirstResidentLOD[ComponentName]; ++LODIndex)
+			{
+				// Copy data required for streaming
+				MorphLODModels[LODIndex].NumVertices = 1; // Trick the engine
+				MorphLODModels[LODIndex].SectionIndices = MoveTemp(MorphTargetData[LODIndex].SectionIndices);
+			}
+			
+			// Residents LODs
+			for (int32 LODIndex = OperationData->FirstResidentLOD[ComponentName]; LODIndex < OperationData->NumLODsAvailable[ComponentName]; ++LODIndex)
+			{
+				MorphLODModels[LODIndex] = ComponentMorphTargets->RealTimeMorphsLODData[MorphTargetIndex][LODIndex];
+			}
+		}
+		else
+		{
+			MorphLODModels = MoveTemp(ComponentMorphTargets->RealTimeMorphsLODData[MorphTargetIndex]);
+		}
+
 		MorphTargets.Add(NewMorphTarget);
 	}
-
-	// Copy MorphTargets from the FirstGeneratedLOD to the LODs below
-	const int32 FirstGeneratedLOD = FMath::Max(OperationData->GetRequestedLODs()[ComponentName], OperationData->GetMinLOD()[ComponentName]);
-	for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < FirstGeneratedLOD; ++LODIndex)
+	
+	if (!OperationData->bStreamMeshLODs)
 	{
-		MUTABLE_CPUPROFILER_SCOPE(CopyMorphTargetsData);
-
-		const int32 NumMorphTargets = MorphTargets.Num();
-		for (int32 MorphTargetIndex = 0; MorphTargetIndex < NumMorphTargets; ++MorphTargetIndex)
+		// Copy MorphTargets from the FirstGeneratedLOD to the LODs below
+		const int32 FirstGeneratedLOD = FMath::Max(OperationData->GetRequestedLODs()[ComponentName], OperationData->GetMinLOD()[ComponentName]);
+		for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < FirstGeneratedLOD; ++LODIndex)
 		{
-			MorphTargets[MorphTargetIndex]->GetMorphLODModels()[LODIndex] =
-					MorphTargets[MorphTargetIndex]->GetMorphLODModels()[FirstGeneratedLOD];
+			MUTABLE_CPUPROFILER_SCOPE(CopyMorphTargetsData);
+
+			for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargets.Num(); ++MorphTargetIndex)
+			{
+				MorphTargets[MorphTargetIndex]->GetMorphLODModels()[LODIndex] = MorphTargets[MorphTargetIndex]->GetMorphLODModels()[FirstGeneratedLOD];
+			}
 		}
 	}
 
-	SkeletalMesh->InitMorphTargets();
+	const bool bInKeepEmptyMorphTargets = OperationData->bStreamMeshLODs;
+	SkeletalMesh->InitMorphTargets(bInKeepEmptyMorphTargets); // True to avoid removing streamed Morph Targets.
 }
 
 namespace 
@@ -4983,12 +5016,13 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 
 	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 	const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
+	
+	FMutableStreamRequest StreamRequest(ModelStreamableBulkData);
 
 	TArray<FSoftObjectPath> AssetsToStream;
 	TArray<uint32> RealTimeMorphStreamableBlocksToStream;
 	TArray<uint32> ClothingStreamableBlocksToStream;
 
-	TArray<FInstanceUpdateData::FLOD>& LODs = OperationData->InstanceUpdateData.LODs;
 	TArray<FInstanceUpdateData::FComponent>& Components = OperationData->InstanceUpdateData.Components;
 
 	ObjectToInstanceIndexMap.Empty();
@@ -5090,8 +5124,9 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 			}
 		}
 	}
-
-	const bool bMorphTargetsEnabled = CVarEnableRealTimeMorphTargets.GetValueOnAnyThread();
+	
+	bool bHasInvalidMesh = false;
+	const bool bUpdateMeshes = DoComponentsNeedUpdate(GetPublic(), OperationData, bHasInvalidMesh);
 
 	// Load assets coming from SubMeshes of the newly generated Mesh
 	if (OperationData->InstanceUpdateData.LODs.Num())
@@ -5124,6 +5159,11 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 					continue;
 				}
 
+				if (bUpdateMeshes)
+				{
+					LoadMorphTargets(StreamRequest, MutableMesh.ToSharedRef(), OperationData->InstanceUpdateData.RealTimeMorphTargetMeshData);
+				}
+				
 				const TArray<uint64>& StreamedResources = MutableMesh->GetStreamedResources();
 
 				for (uint64 ResourceId : StreamedResources)
@@ -5137,23 +5177,6 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 						OperationData->StreamedResourceIndex.AddUnique(ResourceIndex); // Used to hold/release streamed resources in non-editor builds.
 #endif
 						ComponentData->StreamedResourceIndex.AddUnique(ResourceIndex);
-					}
-					else if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::RealTimeMorphTarget)
-					{
-						if (bMorphTargetsEnabled)
-						{
-							check(TypedResourceId.Id != 0 && TypedResourceId.Id <= TNumericLimits<uint32>::Max());
-
-							const TMap<uint32, FRealTimeMorphStreamable>& MorphsStreamables = ModelStreamableBulkData->RealTimeMorphStreamables;
-							if (MorphsStreamables.Contains((uint32)TypedResourceId.Id))
-							{
-								RealTimeMorphStreamableBlocksToStream.AddUnique(TypedResourceId.Id);
-							}
-							else
-							{
-								UE_LOG(LogMutable, Error, TEXT("Invalid streamed real time morph target data block [%d] found."), TypedResourceId.Id);
-							}
-						}
 					}
 					else if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::Clothing)
 					{
@@ -5193,15 +5216,8 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 							UE_LOG(LogMutable, Error, TEXT("Invalid streamed clothing data block [%d] found."), TypedResourceId.Id);
 						}
 					}
-					else
-					{
-						UE_LOG(LogMutable, Error, TEXT("Unknown streamed resource type found."));
-						check(false);
-					}
 				}
-
-				const bool bReplacePhysicsAssets = HasCOInstanceFlags(ReplacePhysicsAssets);
-
+				
 				for (int32 TagIndex = 0; TagIndex < MutableMesh->GetTagCount(); ++TagIndex)
 				{
 					FString Tag = MutableMesh->GetTag(TagIndex);
@@ -5381,13 +5397,10 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 #endif
 	}
 	
-	const bool bEnableHighPriorityLoading = CVarMutableHighPriorityLoading.GetValueOnAnyThread();
-
-	TArray<UE::Tasks::FTaskEvent> StreamingCompletionEvents;
 	if (AssetsToStream.Num() > 0)
 	{
 		check(AssetAsyncLoadCompletionEvent.IsCompleted());
-		AssetAsyncLoadCompletionEvent = StreamingCompletionEvents.Emplace_GetRef(TEXT("AssetAsyncLoadCompletionEvent"));
+		AssetAsyncLoadCompletionEvent = UE::Tasks::FTaskEvent(TEXT("AssetsStreamed"));
 
 #if WITH_EDITOR
 		// TODO: Remove with UE-217665 when the underlying bug in the ColorPicker is solved
@@ -5401,120 +5414,21 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 		PrivateSystem->StreamableManager->RequestAsyncLoad(
 			AssetsToStream,
 			FStreamableDelegate::CreateUObject(this, &UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded, OperationData),
-			bEnableHighPriorityLoading ? FStreamableManager::AsyncLoadHighPriority : FStreamableManager::DefaultAsyncLoadPriority);
+			CVarMutableHighPriorityLoading.GetValueOnAnyThread() ? FStreamableManager::AsyncLoadHighPriority : FStreamableManager::DefaultAsyncLoadPriority);
 	}
 	
-	// File handles will end up owned by the gather task.
-	TArray<TUniquePtr<IAsyncReadFileHandle>> OpenFileHandles;
-	TArray<UE::Tasks::TTask<TUniquePtr<IAsyncReadRequest>>> ReadRequestTasks;
-	TArray<UE::Tasks::TTask<TUniquePtr<IBulkDataIORequest>>> BulkReadRequestTasks;
-	
-	bool bHasInvalidMesh = false;
-	bool bUpdateMeshes = DoComponentsNeedUpdate(GetPublic(), OperationData, bHasInvalidMesh);
-
-	bool bIsDataBlocksStreamNeeded = RealTimeMorphStreamableBlocksToStream.Num() || ClothingStreamableBlocksToStream.Num();
-
-	if (bIsDataBlocksStreamNeeded && bUpdateMeshes)
+	if (bUpdateMeshes)
 	{
-#if WITH_EDITOR
-		const int32 BulkDataFileOffset = sizeof(MutableCompiledDataStreamHeader);
-		const bool bUseFBulkData = false;
-
-		const FString FullFileName = CustomizableObject->GetPrivate()->GetCompiledDataFileName(nullptr, true);
-
-		TArray<uint32> OpenFilesIds;
-		auto OpenOrGetFileHandleForBlock = [&OpenFilesIds, &OpenFileHandles, FullFileName](const FMutableStreamableBlock& Block, MutablePrivate::EStreamableDataType DataType)
-			-> IAsyncReadFileHandle*
-		{
-			int32 FileHandleIndex = OpenFilesIds.Find(Block.FileId);
-			if (FileHandleIndex == INDEX_NONE)
-			{
-				IAsyncReadFileHandle* ReadFileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*(FullFileName + UCustomizableObjectPrivate::GetDataTypeExtension(DataType)));
-				OpenFileHandles.Emplace(ReadFileHandle);
-
-				FileHandleIndex = OpenFilesIds.Add(Block.FileId);
-				check(OpenFileHandles.Num() == OpenFilesIds.Num());
-			}
-
-			if (OpenFileHandles.IsValidIndex(FileHandleIndex))
-			{
-				return OpenFileHandles[FileHandleIndex].Get();
-			}
-
-			return nullptr;
-		};
-#else
-		const int32 BulkDataFileOffset = 0;
-		const bool bUseFBulkData = !ModelStreamableBulkData->StreamableBulkData.IsEmpty();
-#endif
-
-
-		MUTABLE_CPUPROFILER_SCOPE(RealTimeMorphStreaming);
-
-		struct FBlockReadInfo
-		{
-			uint64 Offset;
-			IAsyncReadFileHandle* FileHandle;
-			TArrayView<uint8> AllocatedMemoryView;
-			uint32 FileId;
-		};
-
-		TArray<FBlockReadInfo> BlockReadInfos;
-		BlockReadInfos.Reserve(16);
-
-		if (bMorphTargetsEnabled)
-		{
-			const int32 NumMorphBlocks = RealTimeMorphStreamableBlocksToStream.Num();
-			for (int32 I = 0; I < NumMorphBlocks; ++I)
-			{
-				MUTABLE_CPUPROFILER_SCOPE(RealTimeMorphStreamingRequest_Alloc);
-
-				const int32 BlockId = RealTimeMorphStreamableBlocksToStream[I];
-				const FRealTimeMorphStreamable& Streamable = ModelStreamableBulkData->RealTimeMorphStreamables[BlockId];
-				const FMutableStreamableBlock& Block = Streamable.Block; 
-			
-				FInstanceUpdateData::FMorphTargetMeshData& ReadDestData = 
-						OperationData->InstanceUpdateData.RealTimeMorphTargetMeshData.FindOrAdd(BlockId);
-
-				// Only request blocks once.
-				if (ReadDestData.Data.Num())
-				{
-					continue;
-				}
-
-				ReadDestData.NameResolutionMap = ModelStreamableBulkData->RealTimeMorphStreamables[BlockId].NameResolutionMap;
-
-				check(Streamable.Size % sizeof(FMorphTargetVertexData) == 0);
-				uint32 NumElems = Streamable.Size / sizeof(FMorphTargetVertexData);
-
-				ReadDestData.Data.SetNumUninitialized(NumElems);
-
-#if WITH_EDITOR
-				IAsyncReadFileHandle* FileHandle = OpenOrGetFileHandleForBlock(Block, MutablePrivate::EStreamableDataType::RealTimeMorph);
-#else
-				IAsyncReadFileHandle* FileHandle = nullptr;
-#endif
-
-				BlockReadInfos.Emplace(FBlockReadInfo
-				{
-					BulkDataFileOffset + Block.Offset,
-					FileHandle,
-					MakeArrayView(reinterpret_cast<uint8*>(ReadDestData.Data.GetData()), ReadDestData.Data.Num()*sizeof(FMorphTargetVertexData)),
-					Block.FileId
-				});
-			}
-		}
-		const int32 NumClothBlocks = ClothingStreamableBlocksToStream.Num();
-		for (int32 I = 0; I < NumClothBlocks; ++I)
+		// Clothing blocks to stream 
+		for (const int32 BlockId : ClothingStreamableBlocksToStream)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(ClothingStreamingRequest_Alloc);
 
-			const int32 BlockId = ClothingStreamableBlocksToStream[I];
 			const FClothingStreamable& ClothingStreamable = ModelStreamableBulkData->ClothingStreamables[BlockId];
 			const FMutableStreamableBlock& Block = ClothingStreamable.Block;
-		
+
 			FInstanceUpdateData::FClothingMeshData& ReadDestData = 
-					OperationData->InstanceUpdateData.ClothingMeshData.FindOrAdd(BlockId);
+				OperationData->InstanceUpdateData.ClothingMeshData.FindOrAdd(BlockId);
 
 			// Only request blocks once.
 			if (ReadDestData.Data.Num())
@@ -5531,134 +5445,19 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 
 			ReadDestData.Data.SetNumUninitialized(NumElems);
 
-#if WITH_EDITOR
-			IAsyncReadFileHandle* FileHandle = OpenOrGetFileHandleForBlock(Block, MutablePrivate::EStreamableDataType::Clothing);
-#else
-			IAsyncReadFileHandle* FileHandle = nullptr;
-#endif
-
-			BlockReadInfos.Emplace(FBlockReadInfo
-			{
-				BulkDataFileOffset + Block.Offset,
-				FileHandle,
-				MakeArrayView(reinterpret_cast<uint8*>(ReadDestData.Data.GetData()), ReadDestData.Data.Num()*sizeof(FCustomizableObjectMeshToMeshVertData)),
-				Block.FileId
-			});
-		}
-
-		for (const FBlockReadInfo& BlockReadInfo : BlockReadInfos)
-		{
-			if (bUseFBulkData)
-			{
-				BulkReadRequestTasks.Emplace(UE::Tasks::Launch(TEXT("CustomizableObjectInstanceBulkReadRequestTask"),
-					[
-						OwnedOperationData = OperationData.ToSharedPtr(), // Keep a reference to make sure allocated memory is always alive.
-							ModelStreamableBulkData,
-							ReadDataReadyEvent = StreamingCompletionEvents.Emplace_GetRef(TEXT("AsyncReadDataReadyEvent")),
-							Block = BlockReadInfo,
-							Priority = bEnableHighPriorityLoading ? AIOP_High : AIOP_Normal
-					]() -> TUniquePtr<IBulkDataIORequest>
-					{
-						MUTABLE_CPUPROFILER_SCOPE(CustomizableInstanceLoadBlocksAsyncRead_Request);
-						FBulkDataIORequestCallBack IOCallback =
-							[OwnedOperationData, ReadDataReadyEvent, FileId = Block.FileId](bool bWasCancelled, IBulkDataIORequest*) mutable
-							{
-								if (bWasCancelled)
-								{
-									UE_LOG(LogMutable, Warning, TEXT("An AsyncReadRequest to file %08x was cancelled. The file may not exist."), FileId);
-								}
-								ReadDataReadyEvent.Trigger();
-							};
-
-						check(ModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block.FileId));
-						FByteBulkData& ByteBulkData = ModelStreamableBulkData->StreamableBulkData[Block.FileId];
-
-						return TUniquePtr<IBulkDataIORequest>(ByteBulkData.CreateStreamingRequest(
-							Block.Offset,
-							(int64)Block.AllocatedMemoryView.Num(),
-							Priority,
-							&IOCallback,
-							Block.AllocatedMemoryView.GetData()));
-					},
-					bEnableHighPriorityLoading ? UE::Tasks::ETaskPriority::High : UE::Tasks::ETaskPriority::Normal));
-			}
-			else if (BlockReadInfo.FileHandle)
-			{
-				ReadRequestTasks.Emplace(UE::Tasks::Launch(TEXT("CustomizableObjectInstanceReadRequestTask"),
-					[
-						OwnedOperationData = OperationData.ToSharedPtr(), // Keep a reference to make sure allocated memory is always alive.
-							ReadDataReadyEvent = StreamingCompletionEvents.Emplace_GetRef(TEXT("AsyncReadDataReadyEvent")),
-							Block = BlockReadInfo,
-							Priority = bEnableHighPriorityLoading ? AIOP_High : AIOP_Normal
-					]() -> TUniquePtr<IAsyncReadRequest>
-					{
-						MUTABLE_CPUPROFILER_SCOPE(CustomizableInstanceLoadBlocksAsyncRead_Request);
-						FAsyncFileCallBack ReadRequestCallBack =
-							[OwnedOperationData, ReadDataReadyEvent, FileId = Block.FileId](bool bWasCancelled, IAsyncReadRequest*) mutable
-							{
-								if (bWasCancelled)
-								{
-									UE_LOG(LogMutable, Warning, TEXT("An AsyncReadRequest to file %08x was cancelled. The file may not exist."), FileId);
-								}
-								ReadDataReadyEvent.Trigger();
-							};
-
-						return TUniquePtr<IAsyncReadRequest>(Block.FileHandle->ReadRequest(
-							Block.Offset,
-							(int64)Block.AllocatedMemoryView.Num(),
-							Priority,
-							&ReadRequestCallBack,
-							Block.AllocatedMemoryView.GetData()));
-					},
-					bEnableHighPriorityLoading ? UE::Tasks::ETaskPriority::High : UE::Tasks::ETaskPriority::Normal));
-			}
+			StreamRequest.AddBlock(
+				Block,
+				MutablePrivate::EStreamableDataType::Clothing,
+				MakeArrayView(reinterpret_cast<uint8*>(ReadDestData.Data.GetData()), ReadDestData.Data.Num() * sizeof(FCustomizableObjectMeshToMeshVertData)));
 		}
 	}
 	
-	if (AssetsToStream.Num() > 0 || OpenFileHandles.Num() > 0 || BulkReadRequestTasks.Num() > 0)
-	{
-		return UE::Tasks::Launch(TEXT("GatherStreamingRequestsCompletionTask"),
-				[
-					ReadRequestTasks = MoveTemp(ReadRequestTasks),
-					OpenFileHandles  = MoveTemp(OpenFileHandles),
-					BulkReadRequestTasks = MoveTemp(BulkReadRequestTasks)
-				]() mutable 
-				{
-					for (UE::Tasks::TTask<TUniquePtr<IAsyncReadRequest>>& ReadRequestTask : ReadRequestTasks)
-					{
-						// GetResult() may wait for the task to complete, this should not be a problem as this task
-						// prerequisites guarantee ReadRequestTask has at least started execution.
-						TUniquePtr<IAsyncReadRequest>& ReadRequest = ReadRequestTask.GetResult();
-						if (ReadRequest)
-						{
-							ReadRequest->WaitCompletion();
-						}
-					}
-					
-					for (UE::Tasks::TTask<TUniquePtr<IBulkDataIORequest>>& BulkReadRequestTask : BulkReadRequestTasks)
-					{
-						// GetResult() may wait for the task to complete, this should not be a problem as this task
-						// prerequisites guarantee ReadRequestTask has at least started execution.
-						TUniquePtr<IBulkDataIORequest>& ReadRequest = BulkReadRequestTask.GetResult();
-						if (ReadRequest)
-						{
-							ReadRequest->WaitCompletion();
-						}
-					}
-
-					ReadRequestTasks.Empty();
-					OpenFileHandles.Empty();
-					BulkReadRequestTasks.Empty();
-				},
-				StreamingCompletionEvents,
-				bEnableHighPriorityLoading ? UE::Tasks::ETaskPriority::High : UE::Tasks::ETaskPriority::Normal);
-	}
-	else
-	{
-		check(ReadRequestTasks.Num() == 0);
-		check(BulkReadRequestTasks.Num() == 0);
-		return UE::Tasks::MakeCompletedTask<void>();
-	}
+	// Stream files
+	UE::Tasks::FTask StreamingTask = StreamRequest.Stream();
+	
+	return UE::Tasks::Launch(TEXT("CaptureOperationData"), [OperationData]() {}, // Keep a reference to make sure allocated memory is always alive.
+	UE::Tasks::Prerequisites(AssetAsyncLoadCompletionEvent, StreamingTask),
+	UE::Tasks::ETaskPriority::Inherit);
 }
 
 FCustomizableObjectInstanceDescriptor& UCustomizableInstancePrivate::GetDescriptor() const

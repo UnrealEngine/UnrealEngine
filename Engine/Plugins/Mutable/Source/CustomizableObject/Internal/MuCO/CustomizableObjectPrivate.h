@@ -1484,7 +1484,7 @@ public:
 	void SetModelStreamableBulkData(const TSharedPtr<FModelStreamableBulkData>& StreamableData, bool bIsCooking);
 #endif
 	
-	TSharedPtr<FModelStreamableBulkData> GetModelStreamableBulkData(bool bIsCooking = false);
+	TSharedPtr<FModelStreamableBulkData> GetModelStreamableBulkData(bool bIsCooking = false) const;
 
 	// See UCustomizableObjectSystem::LockObject()
 	bool IsLocked() const;
@@ -1517,7 +1517,7 @@ public:
 	static FString GetDataTypeExtension(MutablePrivate::EStreamableDataType DataType);
 
 	/** Compose file name. */
-	FString GetCompiledDataFileName(const ITargetPlatform* InTargetPlatform = nullptr, bool bIsDiskStreamer = false);
+	FString GetCompiledDataFileName(const ITargetPlatform* InTargetPlatform = nullptr, bool bIsDiskStreamer = false) const;
 
 	/** DDC helpers. BuildDerivedDataKey is expensive, try to cache it as much as possible. */
 	TArray<uint8> BuildDerivedDataKey(FCompilationOptions Options);

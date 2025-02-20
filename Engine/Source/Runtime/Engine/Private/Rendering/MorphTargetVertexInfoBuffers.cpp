@@ -172,7 +172,7 @@ private:
 	int32 			NumPendingBits;
 };
 
-void FMorphTargetVertexInfoBuffers::InitMorphResources(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<UMorphTarget*>& MorphTargets, int NumVertices, int32 LODIndex, float TargetPositionErrorTolerance)
+void FMorphTargetVertexInfoBuffers::InitMorphResources(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<UMorphTarget*>& MorphTargets, int32 NumVertices, int32 LODIndex, float TargetPositionErrorTolerance)
 {
 	check(!IsRHIInitialized());
 	check(!IsMorphResourcesInitialized());
@@ -188,6 +188,41 @@ void FMorphTargetVertexInfoBuffers::InitMorphResources(EShaderPlatform ShaderPla
 
 	bIsMorphCPUDataValid = true;
 
+	TArray<const FMorphTargetLODModel*> MorphTargetLODs;
+	MorphTargetLODs.Reserve(MorphTargets.Num());
+	
+	TBitArray UsesBuiltinMorphTargetCompression;
+	UsesBuiltinMorphTargetCompression.Reserve(MorphTargets.Num());
+
+	for (UMorphTarget* MorphTarget : MorphTargets)
+	{
+		TArray<FMorphTargetLODModel>& MorphLODModels = MorphTarget->GetMorphLODModels();
+		
+		const FMorphTargetLODModel* MorphTargetLOD = MorphLODModels.IsValidIndex(LODIndex) ? &MorphLODModels[LODIndex] : nullptr;
+		MorphTargetLODs.Add(MorphTargetLOD);
+		UsesBuiltinMorphTargetCompression.Add(MorphTarget->UsesBuiltinMorphTargetCompression());
+	}
+
+	Compress(RenderSections, MorphTargetLODs, UsesBuiltinMorphTargetCompression, NumVertices, TargetPositionErrorTolerance);
+	
+	ValidateVertexBuffers(true);
+}
+
+void FMorphTargetVertexInfoBuffers::InitMorphResourcesStreaming(const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<const FMorphTargetLODModel*>& MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance)
+{
+	ResetCPUData();
+
+	const TBitArray UsesBuiltinMorphTargetCompression(true, MorphTargets.Num());
+	Compress(RenderSections, MorphTargets, UsesBuiltinMorphTargetCompression, NumVertices, TargetPositionErrorTolerance);
+	
+	bRHIInitialized = false;
+	bIsMorphCPUDataValid = true;
+	bResourcesInitialized = true;
+	ValidateVertexBuffers(true);
+}
+
+void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<const FMorphTargetLODModel*>& MorphTargets, const TBitArray<>& UsesBuiltinMorphTargetCompression, int32 NumVertices, float TargetPositionErrorTolerance)
+{
 	// Simple Morph compression 0.1
 	// Instead of storing vertex deltas individually they are organized into batches of 64.
 	// Each batch has a header that describes how many bits are allocated to each of the vertex components.
@@ -273,11 +308,11 @@ void FMorphTargetVertexInfoBuffers::InitMorphResources(EShaderPlatform ShaderPla
 
 		float MaximumValues[4] = { -FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX };
 		float MinimumValues[4] = { +FLT_MAX, +FLT_MAX, +FLT_MAX, +FLT_MAX };
-		UMorphTarget* MorphTarget = MorphTargets[AnimIdx];
-		int32 NumSrcDeltas = 0;
-		const FMorphTargetDelta* MorphDeltas = MorphTarget->GetMorphTargetDelta(LODIndex, NumSrcDeltas);
 
-		if (NumSrcDeltas == 0 || !MorphTarget->UsesBuiltinMorphTargetCompression())
+		const FMorphTargetLODModel* MorphModel = MorphTargets[AnimIdx];
+		int32 NumSrcDeltas = MorphModel ? MorphModel->Vertices.Num() : 0;
+		
+		if (NumSrcDeltas == 0 || !UsesBuiltinMorphTargetCompression[AnimIdx])
 		{
 			MaximumValues[0] = 0.0f;
 			MaximumValues[1] = 0.0f;
@@ -291,6 +326,8 @@ void FMorphTargetVertexInfoBuffers::InitMorphResources(EShaderPlatform ShaderPla
 		}
 		else
 		{
+			const FMorphTargetDelta* MorphDeltas = MorphModel->Vertices.GetData();
+
 			struct FQuantizedDelta
 			{
 				FIntVector	Position;
@@ -487,8 +524,6 @@ void FMorphTargetVertexInfoBuffers::InitMorphResources(EShaderPlatform ShaderPla
 	}
 
 	// UE_LOG(LogStaticMesh, Log, TEXT("Morph compression time: [%.2fs]"), FPlatformTime::ToMilliseconds(FPlatformTime::Cycles() - StartTime) / 1000.0f);
-
-	ValidateVertexBuffers(true);
 }
 
 bool FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(EShaderPlatform ShaderPlatform)

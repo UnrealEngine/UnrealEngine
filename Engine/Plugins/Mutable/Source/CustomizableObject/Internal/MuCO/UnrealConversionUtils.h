@@ -11,6 +11,8 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 
+struct FMorphTargetMeshData;
+
 namespace mu
 {
 	class FMesh;
@@ -130,4 +132,6 @@ namespace UnrealConversionUtils
 	CUSTOMIZABLEOBJECT_API void UpdateSkeletalMeshLODRenderDataBuffersSize(
 		FSkeletalMeshLODRenderData& LODResource
 	);
+
+	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const mu::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex);
 }

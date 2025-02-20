@@ -33,10 +33,8 @@
 
 #include "CustomizableObjectSystemPrivate.generated.h"
 
-#if WITH_EDITORONLY_DATA
+class FMutableStreamRequest;
 class UEditorImageProvider;
-#endif
-
 class UCustomizableObjectSystem;
 namespace LowLevelTasks { enum class ETaskPriority : int8; }
 struct FTexturePlatformData;
@@ -44,7 +42,45 @@ struct FTexturePlatformData;
 // Split StreamedBulkData into chunks smaller than MUTABLE_STREAMED_DATA_MAXCHUNKSIZE
 #define MUTABLE_STREAMED_DATA_MAXCHUNKSIZE		(512 * 1024 * 1024)
 
+
 extern TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading;
+
+
+/** Final data to create a UMorphTarget. */
+struct FMorphTargetMeshData
+{
+	/** Names of the Morph Targets. */
+	TArray<FName> NameResolutionMap;
+
+	/** Vertex data. Each vertex contains an index to the NameResolutionMap. */
+	TArray<FMorphTargetVertexData> Data;
+};
+
+
+/** Mapping of FMorphTargetVertexData local names to global names. */
+struct FMappedMorphTargetMeshData
+{
+	/** Index is the local name. Value is the index to a global name table. */
+	TArray<int32> NameResolutionMap;
+
+	/** Pointer to the original data with indices to local names. */
+	const TArray<FMorphTargetVertexData>* DataView = nullptr;
+};
+
+
+/* Reconstruct the final Morph Targets using the global names.
+ * @param Mesh Used to know which MappedMorphTargets vertices must be removed.
+ * @param GlobalNames
+ * @param OutMorphTargets resulting Morph Targets with the indices pointing to GlobalNames. */
+void ReconstructMorphTargets(const mu::FMesh& Mesh, const TArray<FName>& GlobalNames, const TMap<uint32, FMappedMorphTargetMeshData>& MappedMorphTargets, TArray<FMorphTargetLODModel>& OutMorphTargets);
+
+
+/** Request the Mutable Data Streamer to load Morph Target blocks. Does not stream them.
+ *  @param MutableDataStreamer Streamer to request the blocks.
+ *  @param Mesh Mutable mesh to obtain which blocks to load.
+ *  @param StreamingResult Key is the block. Value is the container where the data will be deserialized once streamed. */
+void LoadMorphTargets(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
+
 
 /** End a Customizable Object Instance Update. All code paths of an update have to end here. */
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
@@ -348,6 +384,17 @@ struct FGeneratedMaterial
 };
 
 
+/** Final data per component. */
+struct FSkeletalMeshMorphTargets
+{
+	/** Name of the Morph Target. */
+	TArray<FName> RealTimeMorphTargetNames;
+
+	/** First index is the Morph Target (in sync with RealTimeMorphTargetNames). Second index is the LOD. */
+	TArray<TArray<FMorphTargetLODModel>> RealTimeMorphsLODData; 
+};
+
+
 // Mutable data generated during the update steps.
 // We keep it from begin to end update, and it is used in several steps.
 struct FInstanceUpdateData
@@ -460,28 +507,12 @@ struct FInstanceUpdateData
 
 		bool operator==(const mu::FBoneName& OtherName) const { return Name == OtherName; };
 	};
-
 	
-	struct FMorphTargetMeshData
-	{
-		TArray<FName> NameResolutionMap;
-		TArray<FMorphTargetVertexData> Data;
-	};
-
+	/** Key is the Block Id. Value is the LoadAdditionalAssetsAndData read destination. */
 	TMap<uint32, FMorphTargetMeshData> RealTimeMorphTargetMeshData;
-
-
-	struct FRealTimeMorphsComponentData
-	{
-		FCustomizableObjectComponentIndex ObjectComponentIndex = FCustomizableObjectComponentIndex(INDEX_NONE);
-
-		TArray<FName> RealTimeMorphTargetNames;
-		TArray<TArray<FMorphTargetLODModel>> RealTimeMorphsLODData; 
-	};
-
-	// Index in this array is not related to any other index.
-	TArray<FRealTimeMorphsComponentData> RealTimeMorphTargets;
 	
+	/** Key is the Component Name. Value is the final Morph Target data to copy into the Skeletal Mesh. */
+	TMap<FName, FSkeletalMeshMorphTargets> RealTimeMorphTargets;
 
 	struct FClothingMeshData
 	{
@@ -573,9 +604,7 @@ public:
 
 	/** Return the object component index associated with a component in this instance. */
 	FCustomizableObjectComponentIndex GetObjectComponentIndex(FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
-
-	FInstanceUpdateData::FRealTimeMorphsComponentData* GetComponentMorphTargets(FCustomizableObjectComponentIndex ObjectComponentIndex);
-
+	
 private:
 	/** Descriptor which the update will be performed on. */
 	FCustomizableObjectInstanceDescriptor CapturedDescriptor;

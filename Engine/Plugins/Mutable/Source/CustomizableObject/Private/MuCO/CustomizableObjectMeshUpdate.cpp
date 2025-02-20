@@ -7,6 +7,7 @@ CustomizableObjectMeshUpdate.cpp: Helpers to stream in CustomizableObject skelet
 
 #include "MuCO/CustomizableObjectMeshUpdate.h"
 
+#include "MutableStreamRequest.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/CustomizableObjectSkeletalMesh.h"
@@ -32,8 +33,12 @@ FAutoConsoleVariableRef CVarMutableEnableGCHangFix(
 	TEXT("If true, TaskSynchronization decrement will happen in the Abort method instead of DoCancelMeshUpdate.")
 );
 
-FCustomizableObjectMeshStreamIn::FCustomizableObjectMeshStreamIn(const UCustomizableObjectSkeletalMesh* InMesh, bool bInHighPrio, EThreadType CreateResourcesThread)
-	: FSkeletalMeshStreamIn(InMesh, CreateResourcesThread),
+FCustomizableObjectMeshStreamIn::FCustomizableObjectMeshStreamIn(
+	const UCustomizableObjectSkeletalMesh* InMesh,
+	bool bInHighPrio,
+	EThreadType CreateResourcesThread,
+	const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData) :
+	FSkeletalMeshStreamIn(InMesh, CreateResourcesThread),
 	bHighPriority(bInHighPrio)
 {
 	OperationData = MakeShared<FMutableMeshOperationData>();
@@ -46,6 +51,8 @@ FCustomizableObjectMeshStreamIn::FCustomizableObjectMeshStreamIn(const UCustomiz
 	OperationData->Parameters = InMesh->Parameters;
 	OperationData->State = InMesh->State;
 
+	OperationData->ModelStreamableBulkData = ModelStreamableBulkData;
+	
 	OperationData->MeshIDs = InMesh->MeshIDs;
 	OperationData->Meshes.SetNum(InMesh->MeshIDs.Num());
 
@@ -156,7 +163,7 @@ namespace impl
 			OperationData->System->ClearWorkingMemory();
 		}
 
-		Task->OnUpdateMeshFinished();
+		OperationData->Event.Trigger();
 		
 		TRACE_END_REGION(UE_MUTABLE_UPDATE_MESH_REGION);
 	}
@@ -207,6 +214,7 @@ namespace impl
 		if (!Model || !Model->IsValid())
 		{
 			TRACE_END_REGION(UE_MUTABLE_UPDATE_MESH_REGION);
+			Task->Abort();
 			return;
 		}
 #endif
@@ -265,6 +273,39 @@ void FCustomizableObjectMeshStreamIn::RequestMeshUpdate(const FContext& Context)
 			impl::Task_Mutable_UpdateMesh(SharedOperationData, RefThis);
 		});
 
+	// Stream data (morphs, clothing...).
+	UE::Tasks::TTask StreamData = UE::Tasks::Launch(TEXT("StreamData"),
+		[RefThis = TRefCountPtr(this)]()
+		{
+			FMutableStreamRequest StreamRequest(RefThis->OperationData->ModelStreamableBulkData);
+
+			// Get morphs to be streamed.
+			for (TSharedPtr<const mu::FMesh>& Mesh : RefThis->OperationData->Meshes)
+			{
+				if (!Mesh)
+				{
+					continue;
+				}
+				
+				LoadMorphTargets(StreamRequest, Mesh.ToSharedRef(), RefThis->OperationData->MorphTargetMeshData);
+			}
+
+			// Stream data.
+			UE::Tasks::AddNested(StreamRequest.Stream());
+		},
+		OperationData->Event,
+		UE::Tasks::ETaskPriority::Inherit);
+
+	// Go to next step.
+	UE::Tasks::Launch(TEXT("OnUpdateMeshFinished"),
+		[RefThis = TRefCountPtr(this)]()
+		{
+			RefThis->OnUpdateMeshFinished();
+		},
+		StreamData,
+		UE::Tasks::ETaskPriority::Inherit,
+		UE::Tasks::EExtendedTaskPriority::Inline);
+	
 	if (IsCancelled() && TaskSynchronization.GetValue() > 0 && bEnableGCHangFix)
 	{
 		TaskSynchronization.Set(0);
@@ -337,10 +378,12 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
 		UnrealConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh.Get(), bNeedsCPUAccess);
 		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get());
 		UnrealConversionUtils::CopyMutableSkinWeightProfilesBuffers(LODResource, *const_cast<UCustomizableObjectSkeletalMesh*>(Mesh), LODIndex, MutableMesh.Get(), Mesh->SkinWeightProfileIDs);
+		UnrealConversionUtils::MorphTargetVertexInfoBuffers(LODResource, *Mesh, *MutableMesh.Get(), OperationData->MorphTargetMeshData, LODIndex);
 
-		// TODO PERE: Implement missing buffers
-		// MorphTargets (MorphTargetVertexInfoBuffers)
 		// Clothing (ClothVertexBuffer)
+		{
+			// TODO PERE
+		}
 
 		UnrealConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
 	}

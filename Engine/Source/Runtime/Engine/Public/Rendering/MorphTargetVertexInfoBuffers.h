@@ -7,6 +7,7 @@
 #include "Math/Vector4.h"
 
 struct FSkelMeshRenderSection;
+struct FMorphTargetLODModel;
 class UMorphTarget;
 
 class FMorphTargetVertexInfoBuffers : public FRenderResource
@@ -15,7 +16,9 @@ public:
 	ENGINE_API FMorphTargetVertexInfoBuffers();
 	ENGINE_API ~FMorphTargetVertexInfoBuffers();
 
-	ENGINE_API void InitMorphResources(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<UMorphTarget*>& MorphTargets, int NumVertices, int32 LODIndex, float TargetPositionErrorTolerance);
+	ENGINE_API void InitMorphResources(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<UMorphTarget*>& MorphTargets, int32 NumVertices, int32 LODIndex, float TargetPositionErrorTolerance);
+
+	ENGINE_API void InitMorphResourcesStreaming(const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<const FMorphTargetLODModel*>& MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance);
 
 	inline bool IsMorphResourcesInitialized() const { return bResourcesInitialized; }
 	inline bool IsRHIInitialized() const { return bRHIInitialized; }
@@ -87,6 +90,8 @@ protected:
 	ENGINE_API void ValidateVertexBuffers(bool bMorphTargetsShouldBeValid);
 	ENGINE_API void Serialize(FArchive& Ar);
 
+	void Compress(const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<const FMorphTargetLODModel*>& MorphTargets, const TBitArray<>& UsesBuiltinMorphTargetCompression, int32 NumVertices, float TargetPositionErrorTolerance);
+	
 	// Transient data. Gets deleted as soon as the GPU resource has been initialized (unless excplicitly disabled by bEmptyMorphCPUDataOnInitRHI).
 	TResourceArray<uint32> MorphData;
 

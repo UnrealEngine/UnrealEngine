@@ -8,6 +8,7 @@
 #include "GPUSkinVertexFactory.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
@@ -747,5 +748,58 @@ namespace UnrealConversionUtils
 		{
 			LODResource.BuffersSize += LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetResourceDataSize();
 		}
+	}
+
+
+	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const mu::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex)
+	{
+		// Get the global names.
+		const TMap<FName, int32>& IndexMap = Owner.GetMorphTargetIndexMap();
+	
+		int32 MaxIndex = 0;
+		for (const TPair<FName, int32>& Pair : IndexMap)
+		{
+			MaxIndex = FMath::Max(MaxIndex, Pair.Value);
+		}
+
+		TArray<FName> GlobalNames;
+		GlobalNames.SetNum(MaxIndex + 1);
+
+		for (const TPair<FName, int32>& Pair : IndexMap)
+		{
+			GlobalNames[Pair.Value] = Pair.Key;
+		}
+
+		// Map the local names to the global names.
+		TMap<uint32, FMappedMorphTargetMeshData> GlobalMorphTargets; // Key is the block id. Value data needed to reconstruct the Morp Targets.
+		for (const TPair<uint32, FMorphTargetMeshData>& Pair : MorphTargetMeshData)
+		{
+			FMappedMorphTargetMeshData& MappedMorphsData = GlobalMorphTargets.FindOrAdd(Pair.Key);
+
+			// Remapping to global names.
+			MappedMorphsData.NameResolutionMap.SetNum(Pair.Value.NameResolutionMap.Num());
+			for (int32 NameIndex = 0; NameIndex < Pair.Value.NameResolutionMap.Num(); ++NameIndex)
+			{
+				MappedMorphsData.NameResolutionMap[NameIndex] = GlobalNames.Find(Pair.Value.NameResolutionMap[NameIndex]);
+			}
+
+			// Pointer to the serialized data
+			MappedMorphsData.DataView = &Pair.Value.Data;
+		}
+
+		// Reconstruct the final Morph Targets using the global names.
+		TArray<FMorphTargetLODModel> MorphTargetLODs;
+		ReconstructMorphTargets(MutableMesh, GlobalNames, GlobalMorphTargets, MorphTargetLODs);
+
+		TArray<const FMorphTargetLODModel*> MorphsToInit;
+		MorphsToInit.Reserve(MorphTargetLODs.Num());
+		for (FMorphTargetLODModel& MorphTargetLOD : MorphTargetLODs)
+		{
+			MorphsToInit.Add(&MorphTargetLOD);
+		}
+
+		const TBitArray UsesBuiltinMorphTargetCompression(true, MorphTargetLODs.Num());
+		const float ErrorTolerance = Owner.GetLODInfo(LODIndex)->MorphTargetPositionErrorTolerance;
+		LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(LODResource.RenderSections, MorphsToInit, LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(), ErrorTolerance);
 	}
 }

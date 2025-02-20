@@ -786,7 +786,7 @@ FString UCustomizableObjectPrivate::GetCompiledDataFolderPath()
 }
 
 
-FString UCustomizableObjectPrivate::GetCompiledDataFileName(const ITargetPlatform* InTargetPlatform, bool bIsDiskStreamer)
+FString UCustomizableObjectPrivate::GetCompiledDataFileName(const ITargetPlatform* InTargetPlatform, bool bIsDiskStreamer) const
 {
 	const FString FilePath = GetCompiledDataFolderPath();
 	const FString PlatformName = InTargetPlatform ? InTargetPlatform->PlatformName() : FPlatformProperties::PlatformName();
@@ -2203,7 +2203,7 @@ void UCustomizableObjectPrivate::SetModelStreamableBulkData(const TSharedPtr<FMo
 }
 #endif
 
-TSharedPtr<FModelStreamableBulkData> UCustomizableObjectPrivate::GetModelStreamableBulkData(bool bIsCooking)
+TSharedPtr<FModelStreamableBulkData> UCustomizableObjectPrivate::GetModelStreamableBulkData(bool bIsCooking) const
 {
 #if WITH_EDITOR
 	if (bIsCooking)

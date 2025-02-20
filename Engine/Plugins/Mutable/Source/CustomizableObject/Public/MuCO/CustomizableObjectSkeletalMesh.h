@@ -19,8 +19,8 @@ class UCustomizableObjectInstance;
 class UCustomizableObject;
 class UCustomizableInstancePrivate;
 class FUpdateContextPrivate;
-
 class FCustomizableObjectMeshStreamIn;
+struct FModelStreamableBulkData;
 
 FName GenerateUniqueNameFromCOInstance(const UCustomizableObjectInstance& Instance, FName ComponentName);
 
@@ -48,6 +48,8 @@ private:
 
 	FString CustomizableObjectPathName;
 
+	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
+
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 	
 	/** Instance parameters at the time of creation. */
@@ -57,5 +59,4 @@ private:
 	/** Mesh IDs per LOD */
 	TArray<mu::FResourceID> MeshIDs;
 	TArray<TPair<uint32, FName>> SkinWeightProfileIDs;
-
 };
