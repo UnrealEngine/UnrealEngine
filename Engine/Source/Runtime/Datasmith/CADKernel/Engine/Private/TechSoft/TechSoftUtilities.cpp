@@ -313,7 +313,7 @@ namespace UE::CADKernel
 		TechSoft::TUniqueObject<A3DTopoFaceData> TopoFaceData(TopoFace);
 		if (!TopoFaceData.IsValid())
 		{
-			return FVector2d::ZeroVector;
+			return FVector2d::UnitVector;
 		}
 
 		TechSoft::TUniqueObject<A3DDomainData> Domain;

@@ -10,6 +10,7 @@
 
 #include "Containers/Queue.h"
 #include "MeshDescriptionBuilder.h"
+#include "StaticMeshOperations.h"
 
 namespace UE::CADKernel::MeshUtilities
 {
@@ -76,6 +77,8 @@ namespace UE::CADKernel::MeshUtilities
 			VertexInstanceTangents[VertexInstanceID] = FVector3f(ForceInitToZero);
 			VertexInstanceBinormalSigns[VertexInstanceID] = 0.0f;
 		}
+
+		FStaticMeshOperations::DetermineEdgeHardnessesFromVertexInstanceNormals(Mesh);
 
 		bIsFinalized = true;
 	}
@@ -316,7 +319,7 @@ namespace UE::CADKernel::MeshUtilities
 	bool FMeshDescriptionWrapper::StartFaceTriangles(int32 TriangleCount, const TArray<FVector3f>& InNormals, const TArray<FVector2f>& InTexCoords)
 	{
 		const int32 ArraySize = InNormals.Num();
-		ensure(ArraySize == InTexCoords.Num());
+		ensure(InTexCoords.IsEmpty() || (ArraySize == InTexCoords.Num()));
 
 		Normals = InNormals;
 		for (FVector3f& Normal : Normals)
@@ -334,7 +337,7 @@ namespace UE::CADKernel::MeshUtilities
 	bool FMeshDescriptionWrapper::StartFaceTriangles(const TArrayView<FVector>& InNormals, const TArrayView<FVector2d>& InTexCoords)
 	{
 		const int32 ArraySize = InNormals.Num();
-		ensure(ArraySize == InTexCoords.Num());
+		ensure(InTexCoords.IsEmpty() || (ArraySize == InTexCoords.Num()));
 
 		Normals.Reserve(ArraySize);
 		TexCoords.Reserve(ArraySize);
@@ -342,7 +345,10 @@ namespace UE::CADKernel::MeshUtilities
 		for (int32 Index = 0; Index < ArraySize; ++Index)
 		{
 			Normals.Emplace(FVector3f(InNormals[Index].X, InNormals[Index].Y, InNormals[Index].Z).GetSafeNormal());
-			TexCoords.Emplace(InTexCoords[Index].X, InTexCoords[Index].Y);
+			if (!InTexCoords.IsEmpty())
+			{
+				TexCoords.Emplace(InTexCoords[Index].X, InTexCoords[Index].Y);
+			}
 		}
 
 		ConvertVectorArray(Context.ModelParams.ModelCoordSys, Normals);
@@ -374,9 +380,12 @@ namespace UE::CADKernel::MeshUtilities
 			}
 
 			// Fill up arrays associated with vertex instances
-			VertexInstanceUVs.Set(VertexInstanceIDs[0], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[0]]] * ScaleUV));
-			VertexInstanceUVs.Set(VertexInstanceIDs[1], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[1]]] * ScaleUV));
-			VertexInstanceUVs.Set(VertexInstanceIDs[2], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[2]]] * ScaleUV));
+			if (!TexCoords.IsEmpty())
+			{
+				VertexInstanceUVs.Set(VertexInstanceIDs[0], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[0]]] * ScaleUV));
+				VertexInstanceUVs.Set(VertexInstanceIDs[1], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[1]]] * ScaleUV));
+				VertexInstanceUVs.Set(VertexInstanceIDs[2], 0/*UVChannel*/, FVector2f(TexCoords[FaceTriangle.TexCoords[Orientation[2]]] * ScaleUV));
+			}
 
 			VertexInstanceNormals[VertexInstanceIDs[0]] = Normals[FaceTriangle.Normals[Orientation[0]]];
 			VertexInstanceNormals[VertexInstanceIDs[1]] = Normals[FaceTriangle.Normals[Orientation[1]]];

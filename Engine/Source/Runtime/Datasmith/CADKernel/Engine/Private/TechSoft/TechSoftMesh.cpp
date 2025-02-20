@@ -59,6 +59,21 @@ namespace UE::CADKernel::TechSoftUtilities
 		void AddFaceTriangleStripeWithUniqueNormal(const uint32 TriCount, uint32& StartIndexInOut);
 		void AddFaceTriangleStripeWithUniqueNormalAndTexture(const uint32 TriCount, const uint32 TexOffset, uint32& StartIndexInOut);
 
+		void AddTriangle(const FArray3i& VertexIndices, const FArray3i& NormalIndices)
+		{
+			const int32 NextIndex = FaceNormals.Num();
+			const FArray3i OtherIndices{ NextIndex + 0, NextIndex + 1, NextIndex + 2 };
+
+			const FVector3f Normals[3]{
+				{FVector3f(TessellationNormals[NormalIndices[0] / 3])},
+				{FVector3f(TessellationNormals[NormalIndices[1] / 3])},
+				{FVector3f(TessellationNormals[NormalIndices[2] / 3])},
+			};
+			FaceNormals.Append(Normals, 3);
+
+			FaceTriangles.Emplace(GroupID, MaterialID, VertexIndices, OtherIndices, OtherIndices);
+		}
+
 		void AddTriangle(const FArray3i& VertexIndices, const FArray3i& NormalIndices, const FArray3i& TexCoordIndicies)
 		{
 			const int32 NextIndex = FaceNormals.Num();
@@ -292,7 +307,6 @@ namespace UE::CADKernel::TechSoftUtilities
 	{
 		FArray3i VertexIndices;
 		FArray3i NormalIndices;
-		FArray3i TexCoordIndices;
 
 		NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
 		VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
@@ -304,7 +318,7 @@ namespace UE::CADKernel::TechSoftUtilities
 			NormalIndices[2] = TriangulatedIndexes[StartIndexInOut++];
 			VertexIndices[2] = TriangulatedIndexes[StartIndexInOut++] / 3;
 
-			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+			AddTriangle(VertexIndices, NormalIndices);
 
 			Index++;
 			if (Index == TriCount)
@@ -318,7 +332,7 @@ namespace UE::CADKernel::TechSoftUtilities
 			NormalIndices[0] = TriangulatedIndexes[StartIndexInOut++];
 			VertexIndices[0] = TriangulatedIndexes[StartIndexInOut++] / 3;
 
-			AddTriangle(VertexIndices, NormalIndices, TexCoordIndices);
+			AddTriangle(VertexIndices, NormalIndices);
 
 			Swap(VertexIndices[0], VertexIndices[1]);
 			Swap(NormalIndices[0], NormalIndices[1]);
@@ -722,21 +736,10 @@ namespace UE::CADKernel::TechSoftUtilities
 			}
 		}
 
-		if (BRepFaces.IsEmpty())
-		{
-			return false;
-		}
-
 		TechSoft::TUniqueObject<A3DTess3DData> TessellationData(TessellationBase);
 
 		if (!TessellationData.IsValid() || TessellationData->m_uiFaceTessSize == 0)
 		{
-			return false;
-		}
-
-		if (TessellationData->m_uiFaceTessSize != BRepFaces.Num())
-		{
-			BRepFaces.Empty();
 			return false;
 		}
 
@@ -801,8 +804,6 @@ namespace UE::CADKernel::TechSoftUtilities
 		TArrayView<FVector> TriangleNormals((FVector*)TessellationData->m_pdNormals, TessellationData->m_uiNormalSize / 3);
 		TArrayView<FVector2d> TriangleTexCoords((FVector2d*)TessellationData->m_pdTextureCoords, TessellationData->m_uiTextureCoordSize / 2);
 
-		ensure(TriangleNormals.Num() == TriangleTexCoords.Num());
-
 		FFaceTriangleCollector TriangleCollector(TessellationData->m_puiTriangulatedIndexes, TriangleNormals, TriangleTexCoords);
 		FFaceTriangleCollector::FCollectionResult CollectionResult;
 
@@ -815,7 +816,7 @@ namespace UE::CADKernel::TechSoftUtilities
 				continue;
 			}
 
-			const A3DTopoFace* TopoFace = BRepFaces[Index];
+			const A3DTopoFace* TopoFace = BRepFaces.IsValidIndex(Index) ? BRepFaces[Index] : nullptr;
 
 			TechSoft::TUniqueObject<A3DRootBaseData> RootBaseData(TopoFace);
 			int32 GroupID = RootBaseData.IsValid() ? (int32)RootBaseData->m_uiPersistentId : Index;
@@ -863,11 +864,7 @@ namespace UE::CADKernel::TechSoftUtilities
 
 		int32 TriangleCount;
 		TArray<A3DTopoFace*> BRepFaces;
-		if (!CollectBRepFaces(BRepFaces, TriangleCount))
-		{
-			return false;
-		}
-
+		CollectBRepFaces(BRepFaces, TriangleCount);
 		ParseTriangles(BRepFaces);
 
 		return true;
