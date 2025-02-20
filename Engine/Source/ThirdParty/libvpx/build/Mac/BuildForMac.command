@@ -62,6 +62,22 @@ mkdir -p ${TMPDIR} > /dev/null 2>&1
 checkoutFiles ${LIBFILES[@]}
 saveFileStates ${LIBFILES[@]}
 
+###################
+# Determine the python binary
+# Check if "python" is available
+if command -v python &>/dev/null; then
+    PYTHON_CMD="python"
+# If "python" is not found, check for "python3"
+elif command -v python3 &>/dev/null; then
+    PYTHON_CMD="python3"
+else
+    echo "Error: Python is not installed." >&2
+    exit 1
+fi
+
+echo "Using $PYTHON_CMD for running Python commands."
+
+
 ####################
 # vpx specific steps
 
@@ -70,6 +86,8 @@ saveFileStates ${LIBFILES[@]}
 
 # don't forget to match archive options with tarball type (bz/gz)
 TARBALL=${SCRIPT_DIR}/../$VER.tar.gz
+PYTHONFILE=add_build_version.py
+SRC_PYTHONFILE=${SCRIPT_DIR}/$PYTHONFILE
 
 # includ PID in scratch dir - needs to be absolute
 SCRATCH_DIR=${TMPDIR}/build
@@ -94,11 +112,18 @@ if [ $? -ne 0 ]; then
 	exit 1
 fi
 
+####################
+# copy python script to add build version to asm files
+cp $SRC_PYTHONFILE $SOURCE_DIR/$PYTHONFILE
+
 #####################
 # build
 
 cd $SOURCE_DIR
 echo changed to $PWD
+
+echo "Running python script to add build version to asm files"
+$PYTHON_CMD $PYTHONFILE 
 
 if [ "$BUILD_UNIVERSAL" = true ] ; then
 	SLICES=( 
@@ -113,8 +138,8 @@ fi
 
 for SLICE in "${SLICES[@]}"
 do
-	BUILD_CFLAGS="-fvisibility=hidden -mmacosx-version-min=10.9"
-	BUILD_CXXFLAGS="-fvisibility=hidden -mmacosx-version-min=10.9"
+	BUILD_CFLAGS="-fvisibility=hidden -mmacosx-version-min=14.0"
+	BUILD_CXXFLAGS="-fvisibility=hidden -mmacosx-version-min=15.1"
 	CONFIG_OPTIONS="--enable-postproc --enable-multi-res-encoding --enable-temporal-denoising --enable-vp9-temporal-denoising --enable-vp9-postproc --size-limit=16384x16384 --enable-realtime-only --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-libyuv --enable-vp9-highbitdepth --disable-avx512 --disable-neon-dotprod --disable-shared --enable-static --as=yasm"
 
 	echo "#######################################"
