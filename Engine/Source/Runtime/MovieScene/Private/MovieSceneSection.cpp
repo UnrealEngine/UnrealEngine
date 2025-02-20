@@ -25,6 +25,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSection)
 
+#if WITH_EDITORONLY_DATA
+FOnMovieSceneSectionAddedToTrack UMovieSceneSection::OnAddedToTrackEvent;
+FOnMovieSceneSectionChanged UMovieSceneSection::OnRemovedFromTrackEvent;
+#endif
+
 UMovieSceneSection::UMovieSceneSection(const FObjectInitializer& ObjectInitializer)
 	: Super( ObjectInitializer )
 	, PreRollFrames(0)
@@ -128,6 +133,20 @@ void UMovieSceneSection::Serialize(FArchive& Ar)
 	}
 }
 
+#if WITH_EDITORONLY_DATA
+
+FOnMovieSceneSectionAddedToTrack& UMovieSceneSection::GetOnSectionAddedToTrack()
+{
+	return OnAddedToTrackEvent;
+}
+
+FOnMovieSceneSectionChanged& UMovieSceneSection::GetOnSectionRemovedFromTrack()
+{
+	return OnRemovedFromTrackEvent;
+}
+
+#endif  // WITH_EDITORONLY_DATA
+
 void UMovieSceneSection::OnAddedToTrack(UMovieSceneTrack* Track)
 {
 	OnAddedToTrackImpl(Track);
@@ -142,6 +161,10 @@ void UMovieSceneSection::OnAddedToTrack(UMovieSceneTrack* Track)
 			}
 		}
 	}
+
+#if WITH_EDITORONLY_DATA
+	OnAddedToTrackEvent.Broadcast(Track, this);
+#endif
 }
 
 void UMovieSceneSection::OnRemovedFromTrack()
@@ -158,6 +181,10 @@ void UMovieSceneSection::OnRemovedFromTrack()
 			}
 		}
 	}
+
+#if WITH_EDITORONLY_DATA
+	OnRemovedFromTrackEvent.Broadcast(this);
+#endif
 }
 
 void UMovieSceneSection::OnDecorationAdded(UObject* NewDecoration)

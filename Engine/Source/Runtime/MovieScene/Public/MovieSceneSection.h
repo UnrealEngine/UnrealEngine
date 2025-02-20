@@ -78,6 +78,10 @@ enum class EMovieSceneChannelProxyType : uint8
 	Dynamic
 };
 
+/** Delegate for when a section is added to a track. */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMovieSceneSectionAddedToTrack, UMovieSceneTrack*, UMovieSceneSection*);
+/** Delegate for when a section is removed from a track. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnMovieSceneSectionChanged, UMovieSceneSection*);
 
 USTRUCT()
 struct FMovieSceneSectionEvalOptions
@@ -712,6 +716,22 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	MOVIESCENE_API static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+#endif
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** A delegate for when a section is added to a track. */
+	MOVIESCENE_API static FOnMovieSceneSectionAddedToTrack& GetOnSectionAddedToTrack();
+	/** A delegate for when a section is removed from a track. */
+	MOVIESCENE_API static FOnMovieSceneSectionChanged& GetOnSectionRemovedFromTrack();
+
+private:
+
+	static FOnMovieSceneSectionAddedToTrack OnAddedToTrackEvent;
+	static FOnMovieSceneSectionChanged OnRemovedFromTrackEvent;
+
 #endif
 
 protected:
