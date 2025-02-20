@@ -38,13 +38,6 @@ namespace SlateAttributePrivate
 		static bool IdenticalTo(const ISlateAttributeContainer& Container, const ObjectType& Lhs, const ObjectType& Rhs) { return FComparePredicate::IdenticalTo(Container.GetContainerWidget(), Lhs, Rhs); }
 
 	private:
-		void UpdateNowOnBind(ContainerType& Widget)
-		{
-#if UE_SLATE_WITH_ATTRIBUTE_INITIALIZATION_ON_BIND
-			ProtectedUpdateNow(Widget, InAttributeType);
-#endif
-		}
-
 		void VerifyOwningWidget(const SWidget& Widget) const
 		{
 #if UE_SLATE_WITH_MEMBER_ATTRIBUTE_DEBUGGING
@@ -354,12 +347,12 @@ namespace SlateAttributePrivate
 		 * @see Set
 		 * @return true if the getter was assigned or if the value is considered different and an invalidation occurred.
 		 */
-		bool Assign(ContainerType& Widget, const TAttribute<ObjectType>& OtherAttribute)
+		bool Assign(ContainerType& Widget, const TAttribute<ObjectType>& OtherAttribute, ESlateAttributeBindAction Actions = UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION)
 		{
 			VerifyOwningWidget(Widget);
 			if (OtherAttribute.IsBound())
 			{
-				return AssignBinding(Widget, OtherAttribute.GetBinding());
+				return AssignBinding(Widget, OtherAttribute.GetBinding(), Actions);
 			}
 			else if (OtherAttribute.IsSet())
 			{
@@ -372,12 +365,12 @@ namespace SlateAttributePrivate
 			}
 		}
 
-		bool Assign(ContainerType& Widget, TAttribute<ObjectType>&& OtherAttribute)
+		bool Assign(ContainerType& Widget, TAttribute<ObjectType>&& OtherAttribute, ESlateAttributeBindAction Actions = UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION)
 		{
 			VerifyOwningWidget(Widget);
 			if (OtherAttribute.IsBound())
 			{
-				return AssignBinding(Widget, MoveTemp(OtherAttribute.Steal().template Get<FGetter>()));
+				return AssignBinding(Widget, MoveTemp(OtherAttribute.Steal().template Get<FGetter>()), Actions);
 			}
 			else if (OtherAttribute.IsSet())
 			{
@@ -390,12 +383,12 @@ namespace SlateAttributePrivate
 			}
 		}
 
-		bool Assign(ContainerType& Widget, const TAttribute<ObjectType>& OtherAttribute, const ObjectType& DefaultValue)
+		bool Assign(ContainerType& Widget, const TAttribute<ObjectType>& OtherAttribute, const ObjectType& DefaultValue, ESlateAttributeBindAction Actions = UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION)
 		{
 			VerifyOwningWidget(Widget);
 			if (OtherAttribute.IsBound())
 			{
-				return AssignBinding(Widget, OtherAttribute.GetBinding());
+				return AssignBinding(Widget, OtherAttribute.GetBinding(), Actions);
 			}
 			else if (OtherAttribute.IsSet())
 			{
@@ -407,12 +400,12 @@ namespace SlateAttributePrivate
 			}
 		}
 
-		bool Assign(ContainerType& Widget, TAttribute<ObjectType>&& OtherAttribute, const ObjectType& DefaultValue)
+		bool Assign(ContainerType& Widget, TAttribute<ObjectType>&& OtherAttribute, const ObjectType& DefaultValue, ESlateAttributeBindAction Actions = UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION)
 		{
 			VerifyOwningWidget(Widget);
 			if (OtherAttribute.IsBound())
 			{
-				return AssignBinding(Widget, MoveTemp(OtherAttribute.Steal().template Get<FGetter>()));
+				return AssignBinding(Widget, MoveTemp(OtherAttribute.Steal().template Get<FGetter>()), Actions);
 			}
 			else if (OtherAttribute.IsSet())
 			{
@@ -424,12 +417,12 @@ namespace SlateAttributePrivate
 			}
 		}
 
-		bool Assign(ContainerType& Widget, const TAttribute<ObjectType>& OtherAttribute, ObjectType&& DefaultValue)
+		bool Assign(ContainerType& Widget, const TAttribute<ObjectType>& OtherAttribute, ObjectType&& DefaultValue, ESlateAttributeBindAction Actions = UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION)
 		{
 			VerifyOwningWidget(Widget);
 			if (OtherAttribute.IsBound())
 			{
-				return AssignBinding(Widget, OtherAttribute.GetBinding());
+				return AssignBinding(Widget, OtherAttribute.GetBinding(), Actions);
 			}
 			else if (OtherAttribute.IsSet())
 			{
@@ -441,12 +434,12 @@ namespace SlateAttributePrivate
 			}
 		}
 
-		bool Assign(ContainerType& Widget, TAttribute<ObjectType>&& OtherAttribute, ObjectType&& DefaultValue)
+		bool Assign(ContainerType& Widget, TAttribute<ObjectType>&& OtherAttribute, ObjectType&& DefaultValue, ESlateAttributeBindAction Actions = UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION)
 		{
 			VerifyOwningWidget(Widget);
 			if (OtherAttribute.IsBound())
 			{
-				return AssignBinding(Widget, MoveTemp(OtherAttribute.Steal().template Get<FGetter>()));
+				return AssignBinding(Widget, MoveTemp(OtherAttribute.Steal().template Get<FGetter>()), Actions);
 			}
 			else if (OtherAttribute.IsSet())
 			{
@@ -516,37 +509,43 @@ namespace SlateAttributePrivate
 		}
 
 	private:
-		void ConstructWrapper(ContainerType& Widget, const FGetter& Getter)
+		void ConstructWrapper(ContainerType& Widget, const FGetter& Getter, ESlateAttributeBindAction Actions = UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION)
 		{
 			TUniquePtr<ISlateAttributeGetter> Wrapper = MakeUniqueGetter(*this, Getter);
 			ProtectedRegisterAttribute(Widget, InAttributeType, MoveTemp(Wrapper));
-			UpdateNowOnBind(Widget);
+			if (EnumHasAllFlags(Actions, ESlateAttributeBindAction::Initialize))
+			{
+				ProtectedUpdateNow(Widget, InAttributeType);
+			}
 		}
 
-		void ConstructWrapper(ContainerType& Widget, FGetter&& Getter)
+		void ConstructWrapper(ContainerType& Widget, FGetter&& Getter, ESlateAttributeBindAction Actions = UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION)
 		{
 			TUniquePtr<ISlateAttributeGetter> Wrapper = MakeUniqueGetter(*this, MoveTemp(Getter));
 			ProtectedRegisterAttribute(Widget, InAttributeType, MoveTemp(Wrapper));
-			UpdateNowOnBind(Widget);
+			if (EnumHasAllFlags(Actions, ESlateAttributeBindAction::Initialize))
+			{
+				ProtectedUpdateNow(Widget, InAttributeType);
+			}
 		}
 
-		bool AssignBinding(ContainerType& Widget, const FGetter& Getter)
+		bool AssignBinding(ContainerType& Widget, const FGetter& Getter, ESlateAttributeBindAction Actions = UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION)
 		{
 			const FDelegateHandle PreviousGetterHandle = ProtectedFindGetterHandle(Widget, InAttributeType);
 			if (PreviousGetterHandle != Getter.GetHandle())
 			{
-				ConstructWrapper(Widget, Getter);
+				ConstructWrapper(Widget, Getter, Actions);
 				return true;
 			}
 			return false;
 		}
 
-		bool AssignBinding(ContainerType& Widget, FGetter&& Getter)
+		bool AssignBinding(ContainerType& Widget, FGetter&& Getter, ESlateAttributeBindAction Actions = UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION)
 		{
 			const FDelegateHandle PreviousGetterHandle = ProtectedFindGetterHandle(Widget, InAttributeType);
 			if (PreviousGetterHandle != Getter.GetHandle())
 			{
-				ConstructWrapper(Widget, MoveTemp(Getter));
+				ConstructWrapper(Widget, MoveTemp(Getter), Actions);
 				return true;
 			}
 			return false;

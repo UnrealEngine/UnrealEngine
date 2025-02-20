@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/Attribute.h"
+#include "Misc/EnumClassFlags.h"
 #include "Templates/EqualTo.h"
 #include "Widgets/InvalidateWidgetReason.h"
 
@@ -163,6 +164,17 @@
 
 class SWidget;
 
+enum class ESlateAttributeBindAction
+{
+	None = 0, // Do nothing when an attribute is bound.
+	Initialize = 1, // Initialize the attribute value from the binding.
+};
+ENUM_CLASS_FLAGS(ESlateAttributeBindAction)
+#if UE_SLATE_WITH_ATTRIBUTE_INITIALIZATION_ON_BIND
+#	define UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION ESlateAttributeBindAction::Initialize
+#else
+#	define UE_SLATE_WITH_ATTRIBUTE_DEFAULT_INITIALIZATION_ACTION ESlateAttributeBindAction::None
+#endif
 
 /** Base struct of all SlateAttribute type. */
 struct FSlateAttributeBase
