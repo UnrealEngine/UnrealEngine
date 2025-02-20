@@ -25,6 +25,7 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"Media",
 					"MediaAssets",
+					"MediaUtils",
 					"RenderCore",
 					"RHI",
 				});

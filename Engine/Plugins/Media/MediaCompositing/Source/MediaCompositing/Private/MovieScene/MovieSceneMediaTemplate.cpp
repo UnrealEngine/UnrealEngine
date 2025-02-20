@@ -3,6 +3,7 @@
 #include "MovieSceneMediaTemplate.h"
 
 #include "IMediaAssetsModule.h"
+#include "IMediaCache.h"
 #include "Math/UnrealMathUtility.h"
 #include "MediaPlayer.h"
 #include "MediaPlayerFacade.h"
@@ -54,6 +55,51 @@ namespace FMediaSectionBaseMediaUtils
 			}
 		}
 		return cs;
+	}
+
+	/**
+	 * Check if we have a sample available for the desired time, either in the sample queue or already enqueued in video sink.
+	 */
+	bool IsVideoSampleAvailableForTime(const TSharedRef<FMediaPlayerFacade>& InMediaPlayerFacade, const FTimespan& InTime)
+	{
+		// Todo: For Protron, this doesn't work on loops. Only works for preroll.
+		// Preroll is caught by the first test. But doesn't work on loops.
+		// For loops, the QueryCacheState should catch it, but Protron never has any "loaded" samples.
+		
+		// Check LastVideoSampleProcessedTimeRange to see if the sample has already been consumed.
+		const TRange<FMediaTimeStamp> LastVideoSampleTimeRange = InMediaPlayerFacade->GetLastProcessedVideoSampleTimeRange();
+		if (!LastVideoSampleTimeRange.IsEmpty())
+		{
+			// Remark: ignoring sequence and loop indices for now.
+			const TRange<FTimespan> TimeRange(LastVideoSampleTimeRange.GetLowerBoundValue().Time, LastVideoSampleTimeRange.GetUpperBoundValue().Time);
+			if (TimeRange.Contains(InTime))
+			{
+				return true;
+			}
+		}
+
+		// Query the cache state.
+		TRangeSet<FTimespan> CacheRangeSet;
+		InMediaPlayerFacade->QueryCacheState(EMediaTrackType::Video, EMediaCacheState::Loaded, CacheRangeSet);
+		return CacheRangeSet.Contains(InTime);
+	}
+
+	/**
+	 * Checks if the player needs to seek to specified time.
+	 */
+	bool ShouldSeekForTime(const UMediaPlayer* InMediaPlayer, const FTimespan& InTime)
+	{
+		const TSharedRef<FMediaPlayerFacade> MediaPlayerFacade = InMediaPlayer->GetPlayerFacade();
+
+		// Check if already seeking to desired target.
+		const FMediaTimeStamp SeekTarget = MediaPlayerFacade->GetSeekTarget();
+		if (SeekTarget.IsValid() && SeekTarget.Time == InTime)
+		{
+			return false;	// Don't need to seek if already seeking to that specified time.
+		}
+
+		// Otherwise, check if we have a sample available for the desired time, either in the sample queue or already processed.
+		return IsVideoSampleAvailableForTime(MediaPlayerFacade, InTime);
 	}
 }
 
@@ -282,7 +328,12 @@ struct FMediaSectionExecutionToken
 		{
 			if (!MediaPlayer->IsPlaying())
 			{
-				SeekPlayer(Context, MediaPlayer, MediaTime);
+				// If the player has pre-rolled, it is ready and doesn't need to seek.
+				if (!FMediaSectionBaseMediaUtils::ShouldSeekForTime(MediaPlayer, MediaTime))
+				{
+					SeekPlayer(Context, MediaPlayer, MediaTime);
+				}
+
 				// Set rate
 				// (note that the DIRECTION is important, but the magnitude is not - as we use blocked playback, the range setup to block on will serve as external clock to the player,
 				//  the direction is taken into account as hint for internal operation of the player)
@@ -296,7 +347,8 @@ struct FMediaSectionExecutionToken
 			}
 			else
 			{
-				if (Context.HasJumped())
+				// Todo: avoid seek on loop. Causes loop index to be different between player and facade.
+				if (Context.HasJumped()) // && !FMediaSectionBaseMediaUtils::ShouldSeekForTime(MediaPlayer, MediaTime))
 				{
 					SeekPlayer(Context, MediaPlayer, MediaTime);
 				}

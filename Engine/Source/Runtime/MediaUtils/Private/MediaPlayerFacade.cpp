@@ -520,6 +520,11 @@ TOptional<FTimecode> FMediaPlayerFacade::GetVideoTimecode() const
 	return MostRecentlyDeliveredVideoFrameTimecode;
 }
 
+TRange<FMediaTimeStamp> FMediaPlayerFacade::GetLastProcessedVideoSampleTimeRange() const
+{
+	FScopeLock Lock(&LastTimeValuesCS);
+	return LastVideoSampleProcessedTimeRange;
+}
 
 FMediaTimeStamp FMediaPlayerFacade::GetTimeStampInternal(bool bForDisplay) const
 {
@@ -1289,6 +1294,12 @@ bool FMediaPlayerFacade::IsSeeking() const
 	// - GetCurrentPlaybackTimeRange reads it outside of a scope lock.
 	FScopeLock Lock(&LastTimeValuesCS);
 	return SeekTargetTime.IsValid();
+}
+
+FMediaTimeStamp FMediaPlayerFacade::GetSeekTarget() const
+{
+	FScopeLock Lock(&LastTimeValuesCS);
+	return SeekTargetTime;
 }
 
 void FMediaPlayerFacade::SetNextSeek(const FTimespan& InTime)

@@ -407,6 +407,11 @@ public:
 	MEDIAUTILS_API TOptional<FTimecode> GetVideoTimecode() const;
 
 	/**
+	 *	Returns the last video sample time range that has been enqueued in the video sink.
+	 */
+	MEDIAUTILS_API TRange<FMediaTimeStamp> GetLastProcessedVideoSampleTimeRange() const;
+
+	/**
 	 * Get the human readable name of the specified track.
 	 *
 	 * @param TrackType The type of track.
@@ -620,7 +625,13 @@ public:
 	 * @see Seek
 	 */
 	MEDIAUTILS_API bool IsSeeking() const;
-
+	
+	/**
+	 * If valid, returns the current seek request.
+	 * @see Seek, IsSeeking
+	 */
+	MEDIAUTILS_API FMediaTimeStamp GetSeekTarget() const;
+	
 	/**
 	 *	Set seek to be done after current seek is completed.
 	 *	@remark This value is reset if Seek is called directly.
