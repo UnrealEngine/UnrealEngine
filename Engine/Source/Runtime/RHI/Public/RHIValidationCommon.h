@@ -43,6 +43,7 @@ class FRHIRayTracingPipelineState;
 struct FRayTracingShaderBindingTableInitializer;
 struct FRayTracingLocalShaderBindings;
 
+enum class ERayTracingShaderBindingTableLifetime : uint8;
 enum class ERayTracingBindingType : uint8;
 enum class ERayTracingShaderBindingMode : uint8;
 enum class ERayTracingHitGroupIndexingMode : uint8;
@@ -578,7 +579,8 @@ namespace RHIValidation
 		}
 
 	private:
-						
+		
+		ERayTracingShaderBindingTableLifetime LifeTime;
 		ERayTracingShaderBindingMode ShaderBindingMode;
 		ERayTracingHitGroupIndexingMode HitGroupIndexingMode;
 		bool bIsDirty = true;
