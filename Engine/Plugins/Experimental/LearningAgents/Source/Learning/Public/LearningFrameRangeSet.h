@@ -153,11 +153,17 @@ namespace UE::Learning
 		/** Checks if two frame range sets are equal */
 		LEARNING_API bool Equal(const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs);
 
+		/** Computes the union of a frame set and frame range set */
+		LEARNING_API void Union(FFrameRangeSet& OutFrameRangeSet, const FFrameSet& FrameSet, const FFrameRangeSet& FrameRangeSet);
+
 		/** Computes the intersection of a frame set and frame range set */
 		LEARNING_API void Intersection(FFrameSet& OutFrameSet, const FFrameSet& FrameSet, const FFrameRangeSet& FrameRangeSet);
 
 		/** Computes the difference of a frame set and frame range set */
 		LEARNING_API void Difference(FFrameSet& OutFrameSet, const FFrameSet& FrameSet, const FFrameRangeSet& FrameRangeSet);
+
+		/** Computes the difference of a frame range set and a frame set */
+		LEARNING_API void Difference(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet);
 
 		/** Computes the union of two frame range sets */
 		LEARNING_API void Union(FFrameRangeSet& Out, const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs);
