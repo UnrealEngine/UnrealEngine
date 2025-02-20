@@ -718,6 +718,8 @@ private:
 	UPROPERTY(Transient)
 	bool bSplineLayerUpdateRequested;
 
+	bool bWarnedLayerMergeResolution = false;
+
 	ELandscapeEditLayersMergeMode CurrentEditLayersMergeMode = ELandscapeEditLayersMergeMode::GlobalMerge;
 
 	struct FWaitingForResourcesNotificationHelper

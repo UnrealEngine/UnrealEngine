@@ -213,10 +213,11 @@ static FAutoConsoleVariable CVarSilenceSharedPropertyDeprecationFixup(
 	true,
 	TEXT("Silently performs the fixup of discrepancies in shared properties when handling data modified before the enforcement introduction."));
 
-static FAutoConsoleVariable CVarLandscapeSupressMapCheckWarnings_Nanite(
-	TEXT("landscape.SupressMapCheckWarnings.Nanite"),
+static FAutoConsoleVariable CVarLandscapeSilenceMapCheckWarnings_Nanite(
+	TEXT("landscape.Nanite.SilenceMapCheckWarnings"),
 	false,
 	TEXT("Issue MapCheck Info messages instead of warnings if Nanite Data is out of date"));
+static FAutoConsoleVariableDeprecated CVarLandscapeSuppressMapCheckWarnings_Nanite_Deprecated(TEXT("landscape.SupressMapCheckWarnings.Nanite"), TEXT("landscape.Nanite.SilenceMapCheckWarnings"), TEXT("5.6"));
 
 FAutoConsoleVariable CVarStripLayerTextureMipsOnLoad(
 	TEXT("landscape.StripLayerMipsOnLoad"),
@@ -4424,7 +4425,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		auto CreateMapCheckMessage = [](FMessageLog& MessageLog)
 		{
-			if (CVarLandscapeSupressMapCheckWarnings_Nanite->GetBool())
+			if (CVarLandscapeSilenceMapCheckWarnings_Nanite->GetBool())
 			{
 				return MessageLog.Info();
 			}
