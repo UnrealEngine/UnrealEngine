@@ -28,6 +28,11 @@ void UOptimusDeformerDynamicInstanceManager::ReleaseResources()
 {
 	// Typically called during recreate render state
 	
+#if WITH_EDITORONLY_DATA
+	// Immediately release readback requests that won't be fulfilled, 
+	GeometryReadbackRequests.Reset();
+#endif // WITH_EDITORONLY_DATA	
+	
 	DefaultInstance->ReleaseResources();
 	
 	for (TPair<FGuid, TObjectPtr<UOptimusDeformerInstance>>& GuidToInstance : GuidToInstanceMap)

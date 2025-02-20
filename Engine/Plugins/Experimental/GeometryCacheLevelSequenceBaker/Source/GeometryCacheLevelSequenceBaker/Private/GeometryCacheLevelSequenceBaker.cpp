@@ -33,6 +33,7 @@
 #include "StaticMeshAttributes.h"
 #include "Animation/MeshDeformerGeometryReadback.h"
 #include "Async/ParallelFor.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 
 #define LOCTEXT_NAMESPACE "GeometryCacheLevelSequenceBaker"
@@ -551,7 +552,18 @@ void FGeometryCacheLevelSequenceBaker::Gather()
 						FComponentInfo Info;
 						Info.Name = Name;
 						Info.SkeletalMeshAsset = SkeletalMesh;
-						Info.Materials = SkeletalMeshComponent->GetMaterials();
+						// We need to reference the material assets instead of the dynamic instances on the component to avoid GC failure when changing level
+						for (UMaterialInterface* MaterialInterface : SkeletalMeshComponent->GetMaterials())
+						{
+							UMaterialInterface* MaterialAsset = MaterialInterface;
+							if (UMaterialInstanceDynamic* AsDynamic = Cast<UMaterialInstanceDynamic>(MaterialInterface))
+							{
+								MaterialAsset = AsDynamic->Parent;
+							}
+
+							check(MaterialAsset->IsAsset());
+							Info.Materials.Add(MaterialAsset);
+						}
 						ComponentInfosRef.Add(Name, MoveTemp(Info));
 					}
 
@@ -868,20 +880,31 @@ FGeometryCacheLevelSequenceBaker::FSequencerSettingScope::FSequencerSettingScope
 	Sequencer = InSequencer;
 	PreviousGlobalTime = InSequencer->GetGlobalTime();
 	PreviousLoopMode = InSequencer->GetSequencerSettings()->GetLoopMode();
-
 	InSequencer->GetSequencerSettings()->SetLoopMode(ESequencerLoopMode::SLM_NoLoop);
 
 	OnGlobalTimeChangedDelegateHandle = InSequencer->OnGlobalTimeChanged().AddRaw(&Get(), &FGeometryCacheLevelSequenceBaker::OnSequencerEvaluated);
+
+	UMovieSceneSequence* MovieSceneSequence = InSequencer->GetFocusedMovieSceneSequence();
+	UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
+
+	// ensure 1 sample per tick
+	PreviousClockSource = MovieScene->GetClockSource();
+	MovieScene->SetClockSource(EUpdateClockSource::Tick);
+	InSequencer->ResetTimeController();
 }
 
 FGeometryCacheLevelSequenceBaker::FSequencerSettingScope::~FSequencerSettingScope()
 {
 	if (ensure(Sequencer.Pin()))
 	{
+		UMovieSceneSequence* MovieSceneSequence = Sequencer.Pin()->GetFocusedMovieSceneSequence();
+		UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
+		MovieScene->SetClockSource(PreviousClockSource);
+		Sequencer.Pin()->ResetTimeController();
+		
 		Sequencer.Pin()->OnGlobalTimeChanged().Remove(OnGlobalTimeChangedDelegateHandle);
 		Sequencer.Pin()->GetSequencerSettings()->SetLoopMode(PreviousLoopMode);
 		Sequencer.Pin()->SetGlobalTime(PreviousGlobalTime.Time);
-		
 	}
 }
 

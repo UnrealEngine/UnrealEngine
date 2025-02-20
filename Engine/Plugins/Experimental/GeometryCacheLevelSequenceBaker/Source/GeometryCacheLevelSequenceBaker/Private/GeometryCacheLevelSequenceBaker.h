@@ -109,7 +109,7 @@ private:
 		FQualifiedFrameTime PreviousGlobalTime;
 		ESequencerLoopMode PreviousLoopMode;
 		FDelegateHandle OnGlobalTimeChangedDelegateHandle;
-
+		EUpdateClockSource PreviousClockSource;
 		
 		FSequencerSettingScope(TSharedPtr<ISequencer> InSequencer);
 		~FSequencerSettingScope();
