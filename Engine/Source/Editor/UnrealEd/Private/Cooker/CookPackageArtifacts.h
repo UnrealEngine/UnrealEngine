@@ -26,6 +26,7 @@ struct FSavePackageResultStruct;
 template <typename FuncType> class TUniqueFunction;
 
 namespace UE::Cook { class FPackageArtifacts; }
+namespace UE::Cook { class ICookInfo; }
 namespace UE::Cook { struct FBuildDefinitionList; }
 namespace UE::Cook { struct FGenerationHelper; }
 namespace UE::Cook { struct FIncrementalCookAttachments; }
@@ -125,24 +126,26 @@ public:
 	 * Read dependencies for the given targetplatform of the given package out of global dependency trackers
 	 * that have recorded its data during the package's load operations in the current cook session.
 	 */
-	static FBuildDependencySet CollectLoadedPackage(const UPackage* Package,
+	static FBuildResultDependenciesMap CollectLoadedPackage(const UPackage* Package,
 		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
 
 	/**
 	 * Internal helper for FBuildDependencySet::Collect and FPackageArtifacts::Collect. Handles all arguments
-	 * used by either of them, and returns an unsorted,non-unique array of CookDependencies rather than a normalized
-	 * FBuildDependencySet.
+	 * used by either of them, and returns a map of BuildResultDependencies. Each returned map entry contains the
+	 * dependencies for a BuildResult (e.g. NAME_Save); those dependencies are not yet sorted or unique.
 	 * 
+	 * @param DefaultBuildResult - into which build result (NAME_Load or NAME_Save) detected dependencies should be
+	 *                             added onto, for each dependency that does not already have a buildresult specified.
 	 * @param TargetPlatform - If null, collects dependencies reported by all platforms. If non-null, only collects
 	 *                         dependencies reported for the given platform or reported as platform-agnostic.
 	 * @param SaveResult - If non-null, contains data reported from the SavePackage call.
 	 * @param GenerationHelper - If non-null, provides the lookup for the AssetPackageData of generated packages.
 	 *                           Must be provided if any generated packages are in the dependencies.
 	 */
-	static bool TryCollectInternal(TArray<FCookDependency>& OutBuildDependencies, TArray<FName>& OutRuntimeDependencies,
-		const UPackage* Package, const ITargetPlatform* TargetPlatform, const FSavePackageResultStruct* SaveResult,
-		FGenerationHelper* GenerationHelper, bool bGenerated,
-		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages);
+	static bool TryCollectInternal(FBuildResultDependenciesMap& InOutResultDependencies,
+		TArray<FName>& InOutRuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages,
+		FName DefaultBuildResult, const UPackage* Package, const ITargetPlatform* TargetPlatform,
+		TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper, bool bGenerated);
 
 	/**
 	 * Collect the dependencies referenced by a given settingsobject from e.g. config. Globally cached for the current
@@ -204,10 +207,6 @@ public:
 
 	FBuildDependencySet& FindOrAddBuildDependencySet(FName ResultName);
 	FBuildDependencySet* FindBuildDependencySet(FName ResultName);
-	/** The fixed name used for the SavePackage BuildResult. */
-	static FName NAME_Save;
-	/** The fixed name used for the LoadPackage BuildResult. */
-	static FName NAME_Load;
 
 	/** Get all of the runtime dependencies reported by the package, both script and content. */
 	const TArray<FName>& GetRuntimeDependencies() const;
@@ -240,9 +239,9 @@ public:
 	 *                           Must be provided if any generated packages are in the dependencies.
 	 */
 	static FPackageArtifacts Collect(const UPackage* Package, const ITargetPlatform* TargetPlatform,
-		const FBuildDependencySet* InLoadDependencies, const FSavePackageResultStruct* SaveResult,
-		FGenerationHelper* GenerationHelper, bool bGenerated, TArray<FName>&& InRuntimeDependencies,
-		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
+		FBuildResultDependenciesMap&& InResultDependencies, bool bHasSaveResult,
+		TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper, bool bGenerated,
+		TArray<FName>&& InRuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
 
 	// Fetch function to load the dependencies from a PackageStore is not yet implemented independently for
 	// this structure. Use FIncrementalCookAttachments instead.
@@ -324,9 +323,9 @@ struct FIncrementalCookAttachments
 		ICookedPackageWriter* PackageWriter,
 		TUniqueFunction<void(FName PackageName, FIncrementalCookAttachments&& Result)>&& Callback);
 	static FIncrementalCookAttachments Collect(const UPackage* Package,
-		const ITargetPlatform* TargetPlatform, const FBuildDependencySet* LoadDependencies,
-		const FSavePackageResultStruct* SaveResult, FGenerationHelper* GenerationHelper, bool bGenerated,
-		TArray<FName>&& RuntimeDependencies);
+		const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
+		bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
+		bool bGenerated, TArray<FName>&& RuntimeDependencies);
 };
 
 } // namespace UE::Cook

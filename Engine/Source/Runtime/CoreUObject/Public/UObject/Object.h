@@ -18,6 +18,8 @@ struct FAssetData;
 class FAssetRegistryTagsContext;
 namespace UE::AssetRegistry { class FAssetRegistryImpl; }
 namespace UE::ConfigAccessTracking { struct FConfigAccessData; }
+namespace UE::Cook { class FCookEventContext; }
+namespace UE::Cook { enum class ECookEvent : uint32; }
 class FConfigCacheIni;
 class FCustomPropertyConditionState;
 class FEditPropertyChain;
@@ -289,6 +291,14 @@ public:
 	COREUOBJECT_API virtual void CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext);
 
 #if WITH_EDITOR
+	/**
+	 * Called during cooking for various events that happen on each UObject in a package during load/transform/save.
+	 * @see UE::Cook::ECookEvent for the possible events.
+	 */
+	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& Context)
+	{
+	}
+
 	/**
 	 * Note that the object will be modified.  If we are currently recording into the 
 	 * transaction buffer (undo/redo), save a copy of this object into the buffer and 

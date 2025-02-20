@@ -24,6 +24,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/StructureEditorUtils.h"
 #include "FindInBlueprintManager.h"
+#include "Cooker/CookEvents.h"
 #include "CookerSettings.h"
 #include "Editor.h"
 #include "Logging/MessageLog.h"
@@ -399,13 +400,6 @@ void UBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		// Cache the BP for use (immediate, since we're about to save)
 		FFindInBlueprintSearchManager::Get().AddOrUpdateBlueprintSearchMetadata(this, Flags, OverrideVersion);
 	}
-	
-#if WITH_EDITORONLY_DATA
-	if (ObjectSaveContext.IsCooking())
-	{
-		PreSaveCook(ObjectSaveContext);
-	}
-#endif
 }
 
 void UBlueprint::GetPreloadDependencies(TArray<UObject*>& OutDeps)
@@ -871,18 +865,23 @@ void UBlueprint::DebuggingWorldRegistrationHelper(UObject* ObjectProvidingWorld,
 	}
 }
 
-#if WITH_EDITORONLY_DATA
-void UBlueprint::PreSaveCook(FObjectPreSaveContext ObjectSaveContext)
+#if WITH_EDITOR
+void UBlueprint::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
 	using namespace UE::Cook;
-	static bool bIgnoreBlueprintCookDependencies = FParse::Param(FCommandLine::Get(), TEXT("IgnoreBlueprintCookDependencies"));
-	if (bIgnoreBlueprintCookDependencies)
+	Super::OnCookEvent(CookEvent, CookContext);
+
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
 	{
-		return;
+		static bool bIgnoreBlueprintCookDependencies = FParse::Param(FCommandLine::Get(), TEXT("IgnoreBlueprintCookDependencies"));
+		if (bIgnoreBlueprintCookDependencies)
+		{
+			return;
+		}
+
+		CookContext.AddLoadBuildDependency(
+			UE::Private::BlueprintDependencies::RecordCookDependencies(this));
 	}
-	
-	ObjectSaveContext.AddCookBuildDependency(
-		UE::Private::BlueprintDependencies::RecordCookDependencies(this));
 }
 #endif
 

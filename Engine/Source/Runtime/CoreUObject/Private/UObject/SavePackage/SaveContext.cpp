@@ -166,8 +166,9 @@ UObject* FSaveContext::ResolveForSave(TObjectPtr<UObject> InObject, UE::SavePack
 		{
 			// Declare the build dependencies necessary for our use of the object.
 #if WITH_EDITOR
-			ObjectSaveContext.CookBuildDependencies.Add(FCookDependency::Package(Object->GetPackage()->GetFName()));
-			ObjectSaveContext.CookBuildDependencies.Add(FCookDependency::NativeClass(Object->GetClass()));
+			TArray<FCookDependency>& SaveDependencies = ObjectSaveContext.BuildResultDependencies.FindOrAdd(BuildResult::NAME_Save);
+			SaveDependencies.Add(FCookDependency::Package(Object->GetPackage()->GetFName()));
+			SaveDependencies.Add(FCookDependency::NativeClass(Object->GetClass()));
 #endif
 			Status.bDeclaredSaveBuildDependency = true;
 		}
@@ -243,7 +244,7 @@ FSavePackageResultStruct FSaveContext::GetFinalResult()
 			ResultData.SoftPackageReferences.Add(PackageDependency);
 		}
 	}
-	ResultData.CookDependencies = MoveTemp(ObjectSaveContext.CookBuildDependencies);
+	ResultData.BuildResultDependencies = MoveTemp(ObjectSaveContext.BuildResultDependencies);
 #endif
 
 	const TSet<FName>& UntrackedPackageReferenceList = GetUntrackedSoftPackageReferenceList();
@@ -349,24 +350,33 @@ void FSaveContext::UpdateEditorRealmPackageBuildDependencies()
 	}
 
 #if WITH_EDITOR
-	PackageBuildDependencies.Reserve(ObjectSaveContext.CookBuildDependencies.Num());
-	for (UE::Cook::FCookDependency& CookDependency : ObjectSaveContext.CookBuildDependencies)
+	for (const TPair<FName, TArray<FCookDependency>>& BuildResultPair : ObjectSaveContext.BuildResultDependencies)
 	{
-		FName PackageName = NAME_None;
-		switch (CookDependency.GetType())
-		{
-		case ECookDependency::Package: [[fallthrough]];
-		case ECookDependency::TransitiveBuild:
-			PackageName = CookDependency.GetPackageName();
-			break;
-		default:
-			break;
-		}
-		if (PackageName.IsNone())
+		// Only consider Load and Save BuildResults; other BuildResults on the package do not contribute to the runtime references
+		// of the cooked package (or if they do, then they are also added to the Save result), so we don't need to report them to
+		// the AssetManager's chunk assignment graph traversal.
+		if (BuildResultPair.Key != UE::Cook::BuildResult::NAME_Load && BuildResultPair.Key != UE::Cook::BuildResult::NAME_Save)
 		{
 			continue;
 		}
-		PackageBuildDependencies.Add(PackageName);
+		for (const UE::Cook::FCookDependency& CookDependency : BuildResultPair.Value)
+		{
+			FName PackageName = NAME_None;
+			switch (CookDependency.GetType())
+			{
+			case ECookDependency::Package: [[fallthrough]];
+			case ECookDependency::TransitiveBuild:
+				PackageName = CookDependency.GetPackageName();
+				break;
+			default:
+				break;
+			}
+			if (PackageName.IsNone())
+			{
+				continue;
+			}
+			PackageBuildDependencies.Add(PackageName);
+		}
 	}
 	PackageBuildDependencies.Sort(FNameLexicalLess());
 	PackageBuildDependencies.SetNum(Algo::Unique(PackageBuildDependencies));
@@ -411,10 +421,15 @@ void FSaveContext::AddExportedClassesToDependencies()
 	}
 
 	//Finally add those missing class to the dependencies
-	TArray<UE::Cook::FCookDependency>& CookDependencies = GetObjectSaveContext().CookBuildDependencies;
-	for (const UClass* Class : UniqueClassesToAdd)
-		CookDependencies.Add(UE::Cook::FCookDependency::NativeClass(Class));
-
+	if (!UniqueClassesToAdd.IsEmpty())
+	{
+		TArray<UE::Cook::FCookDependency>& CookSaveDependencies
+			= GetObjectSaveContext().BuildResultDependencies.FindOrAdd(UE::Cook::BuildResult::NAME_Save);
+		for (const UClass* Class : UniqueClassesToAdd)
+		{
+			CookSaveDependencies.Add(UE::Cook::FCookDependency::NativeClass(Class));
+		}
+	}
 #endif // WITH_EDITOR
 }
 

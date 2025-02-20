@@ -16,6 +16,7 @@
 #include "Misc/OutputDeviceError.h"
 #include "ObjectMacros.h"
 #include "Serialization/ArchiveCookData.h"
+#include "Serialization/ArchiveUObject.h"
 #include "Serialization/FileRegions.h"
 #include "Serialization/PackageWriter.h"
 #include "Templates/Function.h"
@@ -41,6 +42,7 @@ class FPackagePath;
 class FSavePackageContext;
 class IPackageWriter;
 namespace UE { class FLogRecord; }
+struct FArchiveSavePackageData;
 struct FObjectSaveContextData;
 
 /**
@@ -304,6 +306,11 @@ namespace UE::SavePackageUtilities
 	/** Call the PreSave function on the given object and log a warning if there is an incorrect override. */
 	COREUOBJECT_API void CallPreSave(UObject* Object, FObjectSaveContextData& ObjectSaveContext);
 
+#if WITH_EDITOR
+	/** Call the CookEvent UE::Cook::ECookEvent::PlatformCookDependencies on the given object. */
+	COREUOBJECT_API void CallCookEventPlatformCookDependencies(UObject* Object, FObjectSaveContextData& ObjectSaveContext);
+#endif
+
 	/** Call the PreSaveRoot function on the given object. */
 	COREUOBJECT_API void CallPreSaveRoot(UObject* Object, FObjectSaveContextData& ObjectSaveContext);
 
@@ -343,6 +350,34 @@ namespace UE::SavePackageUtilities
 	 */
 	extern COREUOBJECT_API FAddResaveOnDemandPackage OnAddResaveOnDemandPackage;
 #endif
+
+}
+
+namespace UE::SavePackageUtilities::Private
+{
+
+/**
+ * Base archive class for Archives used during SavePackage to implement the flags used for SavePackage Serialization
+ * used to setup all the common flags. This type is an implementation detail of SavePackage (placed in this public
+ * header so it can be shared with some SavePackage implementation present in the cooker) and might change without deprecation.
+ */
+class FArchiveSavePackageCollector : public FArchiveUObject
+{
+public:
+	/** The default constructor sets no flags and relies on subclass calling SetArchiveFlags later instead. */
+	COREUOBJECT_API FArchiveSavePackageCollector() = default;
+	/** Convenience constructor that calls SetArchiveFlags. */
+	COREUOBJECT_API FArchiveSavePackageCollector(FArchiveSavePackageData& InSavePackageData,
+		bool bFilterEditorOnly, bool bSaveUnversioned, bool bCooking);
+
+	/** Set up the Archive with flags and properties needed to act as a collector of references during SavePackage. */
+	COREUOBJECT_API void SetArchiveFlags(FArchiveSavePackageData& InSavePackageData,
+		bool bFilterEditorOnly, bool bSaveUnversioned, bool bCooking);
+};
+
+/** The portflags used for SavePackage archives. */
+COREUOBJECT_API uint32 GetSavePackagePortFlags();
+
 }
 
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogSavePackage, Log, All);

@@ -2009,9 +2009,11 @@ bool TrySavePackage(UPackage* Package)
 
 	if (bStorageResultValid)
 	{
+		UE::Cook::FBuildResultDependenciesMap ExistingResultDependencies;
 		UE::Cook::FIncrementalCookAttachments CookAttachments =
 			UE::Cook::FIncrementalCookAttachments::Collect(
-				Package, nullptr /* TargetPlatform */, nullptr /* LoadDependencies */, nullptr /* SaveResult */,
+				Package, nullptr /* TargetPlatform */, MoveTemp(ExistingResultDependencies),
+				false /* bHasSaveResult */, TConstArrayView<FName>() /* UntrackedSoftPackageReferences */,
 				nullptr /* GenerationHelper */, false /* bGenerated */, TArray<FName>());
 		TArray<IPackageWriter::FCommitAttachmentInfo> Attachments;
 		CookAttachments.AppendCommitAttachments(Attachments);

@@ -24,6 +24,10 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITOR
+#include "Cooker/CookEvents.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ComputeGraph)
 
 UComputeGraph::UComputeGraph() = default;
@@ -149,14 +153,14 @@ UE_COOK_DEPENDENCY_FUNCTION(HashComputeGraphDependenciesForCook, ComputeFramewor
 #endif // WITH_EDITOR
 
 
-void UComputeGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
-{
-	Super::PreSave(ObjectSaveContext);
 #if WITH_EDITOR
-	if (ObjectSaveContext.IsCooking())
+void UComputeGraph::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
 	{
 		TArray<FName> ShaderFormats;
-		if (ITargetPlatform const* TargetPlatform = ObjectSaveContext.GetTargetPlatform())
+		if (ITargetPlatform const* TargetPlatform = CookContext.GetTargetPlatform())
 		{
 			TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
 		}
@@ -184,10 +188,10 @@ void UComputeGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		Writer << ShaderFormats;
 		Writer << ShaderVirtualPaths;
 
-		ObjectSaveContext.AddCookBuildDependency(UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(HashComputeGraphDependenciesForCook), Writer.Save()));
+		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(HashComputeGraphDependenciesForCook), Writer.Save()));
 	}
-#endif
 }
+#endif
 
 bool UComputeGraph::ValidateGraph(FString* OutErrors)
 {

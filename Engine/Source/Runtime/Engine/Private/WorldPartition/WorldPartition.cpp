@@ -31,6 +31,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartition)
 
 #if WITH_EDITOR
+#include "Cooker/CookEvents.h"
 #include "LevelUtils.h"
 #include "Selection.h"
 #include "HAL/FileManager.h"
@@ -588,13 +589,13 @@ void UWorldPartition::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 	}
 }
 
-void UWorldPartition::PreSave(FObjectPreSaveContext ObjectContext)
+void UWorldPartition::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
-	Super::PreSave(ObjectContext);
-	if (ObjectContext.IsCooking())
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
 	{
 		FARFilter Filter = FExternalObjectAndActorDependencyGatherer::GetQueryFilter(GetPackage()->GetFName());
-		ObjectContext.AddCookBuildDependency(UE::Cook::FCookDependency::AssetRegistryQuery(MoveTemp(Filter)));
+		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::AssetRegistryQuery(MoveTemp(Filter)));
 	}
 }
 

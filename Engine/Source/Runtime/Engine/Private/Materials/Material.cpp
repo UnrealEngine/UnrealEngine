@@ -97,6 +97,7 @@
 #endif
 
 #if WITH_EDITOR
+#include "Cooker/CookEvents.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
@@ -1136,17 +1137,24 @@ void UMaterial::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	Super::PreSave(ObjectSaveContext);
 #if WITH_EDITOR
 	GMaterialsWithDirtyUsageFlags.RemoveAnnotation(this);
-	if (ObjectSaveContext.IsCooking())
+#endif
+}
+
+#if WITH_EDITOR
+void UMaterial::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
 	{
-		const ITargetPlatform* TargetPlatform = ObjectSaveContext.GetTargetPlatform();
+		const ITargetPlatform* TargetPlatform = CookContext.GetTargetPlatform();
 		check(TargetPlatform);
 
 		TArray<FMaterialResourceForCooking>* Resources = CachedMaterialResourcesForCooking.Find(TargetPlatform);
-		UE::MaterialInterface::Private::RecordMaterialDependenciesForCook(ObjectSaveContext,
+		UE::MaterialInterface::Private::RecordMaterialDependenciesForCook(CookContext,
 			Resources ? *Resources : TArray<FMaterialResourceForCooking>());
 	}
-#endif
 }
+#endif
 
 void UMaterial::PostInitProperties()
 {

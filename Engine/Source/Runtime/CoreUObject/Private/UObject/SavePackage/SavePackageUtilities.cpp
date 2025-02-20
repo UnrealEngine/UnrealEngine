@@ -8,6 +8,7 @@
 #include "AssetRegistry/CookTagList.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -688,6 +689,17 @@ void CallPreSave(UObject* Object, FObjectSaveContextData& ObjectSaveContext)
 	}
 }
 
+#if WITH_EDITOR
+void CallCookEventPlatformCookDependencies(UObject* Object, FObjectSaveContextData& ObjectSaveContext)
+{
+	SCOPED_SAVETIMER_TEXT(*WriteToString<256>(GetClassTraceScope(Object), TEXTVIEW("_PlatformCookDependencies")));
+
+	using namespace UE::Cook;
+	FCookEventContext CookEventContext(ObjectSaveContext);
+	Object->OnCookEvent(ECookEvent::PlatformCookDependencies, CookEventContext);
+}
+#endif
+
 void CallPreSaveRoot(UObject* Object, FObjectSaveContextData& ObjectSaveContext)
 {
 	SCOPED_SAVETIMER_TEXT(*WriteToString<256>(GetClassTraceScope(Object), TEXTVIEW("_PreSave")));
@@ -748,11 +760,12 @@ FAddResaveOnDemandPackage OnAddResaveOnDemandPackage;
 
 } // end namespace UE::SavePackageUtilities
 
-// Constructor/Destructor defined here in cpp rather than header so we can 
-// avoid needing the definition of FCookDependency in the header; it is needed
-// for construct/destruct of TArray<FCookDependency>.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FObjectSaveContextData::FObjectSaveContextData() = default;
 FObjectSaveContextData::~FObjectSaveContextData() = default;
+FObjectSaveContextData::FObjectSaveContextData(const FObjectSaveContextData& Other) = default;
+FObjectSaveContextData::FObjectSaveContextData(FObjectSaveContextData&& Other) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FObjectSaveContextData::FObjectSaveContextData(UPackage* Package, const ITargetPlatform* InTargetPlatform, const TCHAR* InTargetFilename, uint32 InSaveFlags)
 {
@@ -783,7 +796,7 @@ void HarvestCookRuntimeDependencies(FObjectSaveContextData& Data, UObject* Harve
 	// Don't store the input Data on the ArchiveSavePackageData; we just want to harvest the serialized
 	// FSoftObjectPaths, not allow direct writes to its cookdependencies or other data. We only set
 	// ArchiveSavePackageData to provide access to the CookContext.
-	FArchiveCookContext CookContext(PackageBeingSaved, Data.CookType, Data.CookingDLC, Data.TargetPlatform);
+	FArchiveCookContext CookContext(PackageBeingSaved, Data.CookType, Data.CookingDLC, Data.TargetPlatform, Data.CookInfo);
 	FArchiveSavePackageDataBuffer SavePackageData(CookContext);
 
 	FImportExportCollector Collector(HarvestReferencesFrom->GetPackage());
@@ -810,7 +823,7 @@ void HarvestCookRuntimeDependencies(FObjectSaveContextData& Data, UObject* Harve
 
 void FObjectPreSaveContext::AddCookBuildDependency(UE::Cook::FCookDependency BuildDependency)
 {
-	Data.CookBuildDependencies.Add(MoveTemp(BuildDependency));
+	Data.BuildResultDependencies.Add(UE::Cook::BuildResult::NAME_Load, MoveTemp(BuildDependency));
 }
 void FObjectPreSaveContext::AddCookRuntimeDependency(FSoftObjectPath RuntimeDependency)
 {
@@ -835,23 +848,43 @@ void FObjectPreSaveContext::RegisterDeterminismHelper(
 	}
 }
 
+bool FObjectSavePackageSerializeContext::IsHarvestingCookDependencies() const
+{
+	return (Data.ObjectSaveContextPhase == EObjectSaveContextPhase::Harvest)
+		| (Data.ObjectSaveContextPhase == EObjectSaveContextPhase::CookDependencyHarvest);
+}
 void FObjectSavePackageSerializeContext::AddCookBuildDependency(UE::Cook::FCookDependency BuildDependency)
 {
-	if (GetPhase() != EObjectSaveContextPhase::Harvest)
+	AddCookLoadDependency(MoveTemp(BuildDependency));
+}
+void FObjectSavePackageSerializeContext::AddCookLoadDependency(UE::Cook::FCookDependency BuildDependency)
+{
+	if (!IsHarvestingCookDependencies())
 	{
 		UE_LOG(LogSavePackage, Error,
-			TEXT("AddCookBuildDependency called when GetPhase() != EObjectSaveContextPhase::Harvest. This is invalid and will be ignored."));
+			TEXT("AddCookLoadDependency called when !IsHarvestingCookDependencies(). This is invalid and will be ignored."));
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return;
 	}
-	Data.CookBuildDependencies.Add(MoveTemp(BuildDependency));
+	Data.BuildResultDependencies.Add(UE::Cook::BuildResult::NAME_Load, MoveTemp(BuildDependency));
+}
+void FObjectSavePackageSerializeContext::AddCookSaveDependency(UE::Cook::FCookDependency BuildDependency)
+{
+	if (!IsHarvestingCookDependencies())
+	{
+		UE_LOG(LogSavePackage, Error,
+			TEXT("AddCookSaveDependency called when !IsHarvestingCookDependencies(). This is invalid and will be ignored."));
+		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
+		return;
+	}
+	Data.BuildResultDependencies.Add(UE::Cook::BuildResult::NAME_Save, MoveTemp(BuildDependency));
 }
 void FObjectSavePackageSerializeContext::AddCookRuntimeDependency(FSoftObjectPath RuntimeDependency)
 {
-	if (GetPhase() != EObjectSaveContextPhase::Harvest)
+	if (!IsHarvestingCookDependencies())
 	{
 		UE_LOG(LogSavePackage, Error,
-			TEXT("AddCookRuntimeDependency called when GetPhase() != EObjectSaveContextPhase::Harvest. This is invalid and will be ignored."));
+			TEXT("AddCookRuntimeDependency called when !IsHarvestingCookDependencies(). This is invalid and will be ignored."));
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return;
 	}
@@ -2433,7 +2466,7 @@ void WritePackageData(FStructuredArchiveRecord& ParentRecord, bool bIsCooking, c
 	if (TargetPlatform)
 	{
 		FArchiveCookContext CookContext(const_cast<UPackage*>(Package), UE::Cook::ECookType::Unknown,
-			UE::Cook::ECookingDLC::Unknown, TargetPlatform);
+			UE::Cook::ECookingDLC::Unknown, TargetPlatform, nullptr /* CookInfo */);
 		WritePackageData(ParentRecord, &CookContext, Package, Linker, ImportsUsedInGame, SoftPackagesUsedInGame,
 			OutAssetDatas, true /* bProceduralSave */);
 	}

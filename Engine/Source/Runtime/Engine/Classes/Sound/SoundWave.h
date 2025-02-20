@@ -1089,7 +1089,8 @@ public:
 
 	ENGINE_API void PostImport();
 	
-	ENGINE_API virtual void PreSave(FObjectPreSaveContext SaveContext);
+	ENGINE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 
 private:
 	friend class FSoundWaveCompilingManager;

@@ -134,10 +134,13 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		FPaths::ProjectSavedDir() +
 		FString(TEXT("Temp/")) + DestinationSubfolder + Package->GetName() + TEXT(".uasset"));
 
+	// TODO: Create an ICookInfo provider that does not require UCookOnTheFlyServer and pass it in so we can collect
+	// manual BuildDependencies.
+	ICookInfo* CookInfo = nullptr; // TODO: NeedSimpleCookInfoClass
 	FArchiveCookContext ArchiveCookContext(Package,
 		UE::Cook::ECookType::ByTheBook,
 		UE::Cook::ECookingDLC::No, // used only by UMaterialInterface::Serialize, we could expose via command line arguments
-		TargetPlatform);
+		TargetPlatform, CookInfo);
 	FArchiveCookData CookData(*TargetPlatform, ArchiveCookContext);
 
 	// The AsyncIODelete object optimizes the cleaning of the saved/cook directory. Happily not relevant
@@ -177,17 +180,7 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 	}
 
 	TArray<TPair<ELogVerbosity::Type, FString>> Messages;
-	FBuildDependencySet LoadDependencies = FBuildDependencySet::CollectLoadedPackage(Package, &Messages);
-	if (!LoadDependencies.IsValid())
-	{
-		TStringBuilder<256> ErrorMessage;
-		ErrorMessage << TEXT("Error collecting cook load dependencies:");
-		for (TPair<ELogVerbosity::Type, FString>& MessagePair : Messages)
-		{
-			ErrorMessage << TEXT("\n\t") << MessagePair.Value;
-		}
-		UE_LOG(LogCook, Warning, TEXT("%s"), *ErrorMessage);
-	}
+	FBuildResultDependenciesMap LoadDependencies = FBuildDependencySet::CollectLoadedPackage(Package, &Messages);
 
 	// TODO: Execute the asynchronous transformation steps that packages go through after loading and before saving
 	// BeginCacheForCookedPlatformData(); // Call once on each object
@@ -229,11 +222,20 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		// routine at this time.
 		UE::Cook::FGenerationHelper* GenerationHelper = nullptr;
 		bool bGenerated = false;
-		TArray<FName> RuntimeDepsTodo; // I don't believe we need valid data in here at this time
 		Messages.Reset();
 
-		FPackageArtifacts Deps = FPackageArtifacts::Collect(Package, TargetPlatform, &LoadDependencies, &Result,
-			GenerationHelper, bGenerated, MoveTemp(RuntimeDepsTodo), &Messages);
+		// TODO: Call OnCookEvent(ECookEvent::PlatformLoadDependencies) on every object in the package, as is done in
+		// FSaveCookedPackageContext::CalculateCookDependencies.
+		// Doing this requires implementing the NeedSimpleCookInfoClass TODO first.
+		FBuildResultDependenciesMap& BuildResultDependencies = Result.BuildResultDependencies;
+		BuildResultDependencies.Append(LoadDependencies);
+		// TODO: Populate RuntimeDependencies in the same way they are calculated in
+		// FSaveCookedPackageContext::CalculateCookDependencies
+		TArray<FName> RuntimeDependencies;
+
+		FPackageArtifacts Deps = FPackageArtifacts::Collect(Package, TargetPlatform,
+			MoveTemp(BuildResultDependencies), true /* bHasSaveResult */, Result.UntrackedSoftPackageReferences,
+			GenerationHelper, bGenerated, MoveTemp(RuntimeDependencies), &Messages);
 		if (!Deps.IsValid())
 		{
 			TStringBuilder<256> ErrorMessage;

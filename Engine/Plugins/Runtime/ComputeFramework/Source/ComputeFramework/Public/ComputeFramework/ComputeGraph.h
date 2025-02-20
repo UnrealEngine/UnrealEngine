@@ -140,8 +140,8 @@ protected:
 	//~ Begin UObject Interface.
 	void Serialize(FArchive& Ar) override;
 	void PostLoad() override;
-	void PreSave(FObjectPreSaveContext ObjectSaveContext);
 #if WITH_EDITOR
+	void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 	void BeginCacheForCookedPlatformData(ITargetPlatform const* TargetPlatform) override;
 	bool IsCachedCookedPlatformDataLoaded(ITargetPlatform const* TargetPlatform) override;
 	void ClearCachedCookedPlatformData(ITargetPlatform const* TargetPlatform) override;

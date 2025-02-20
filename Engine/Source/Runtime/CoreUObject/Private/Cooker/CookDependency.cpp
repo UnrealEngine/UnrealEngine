@@ -51,6 +51,14 @@ FName None(TEXT("UE_Cook_ResultProjection_None"));
 
 }
 
+namespace BuildResult
+{
+
+FName NAME_Save(TEXT("Save"));
+FName NAME_Load(TEXT("Load"));
+
+}
+
 FCookDependency FCookDependency::File(FStringView InFileName)
 {
 	FCookDependency Result(ECookDependency::File);

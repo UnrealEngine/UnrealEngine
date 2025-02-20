@@ -36,6 +36,10 @@
 #include "IO/IoHash.h"
 #endif
 
+#if WITH_EDITOR
+#include "Cooker/BuildResultDependenciesMap.h"
+#endif
+
 class Error;
 class FArchive;
 class FLinkerLoad;
@@ -125,7 +129,9 @@ struct FSavePackageResultStruct
 	TArray<FName> UntrackedSoftPackageReferences;
 
 #if WITH_EDITOR
+	UE_DEPRECATED(5.6, "Use BuildResultDependencies instead..")
 	TArray<UE::Cook::FCookDependency> CookDependencies;
+	UE::Cook::FBuildResultDependenciesMap BuildResultDependencies;
 #endif
 
 	/** Constructors, it will implicitly construct from the result enum */

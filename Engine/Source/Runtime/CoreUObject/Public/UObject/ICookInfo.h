@@ -357,4 +357,7 @@ struct FCookLoadScope
 	}
 };
 
+// Provide a forward declare but no definition for ICookInfo, to remove the need to have WITH_EDITOR around some types that include a pointer to it
+namespace UE::Cook { class ICookInfo; }
+
 #endif // WITH_EDITOR

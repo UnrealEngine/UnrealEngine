@@ -896,9 +896,6 @@ private:
 	/** Sets the current object being debugged */
 	ENGINE_API void DebuggingWorldRegistrationHelper(UObject* ObjectProvidingWorld, UObject* ValueToRegister);
 	
-#if WITH_EDITORONLY_DATA
-	void PreSaveCook(FObjectPreSaveContext ObjectSaveContext);
-#endif
 public:
 
 	/** @return the current object being debugged, which can be nullptr */
@@ -1004,6 +1001,9 @@ public:
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	ENGINE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #endif // WITH_EDITORONLY_DATA
+#if WITH_EDITOR
+	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+#endif
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual FString GetDesc(void) override;
 	ENGINE_API virtual void TagSubobjects(EObjectFlags NewFlags) override;

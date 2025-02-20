@@ -35,10 +35,10 @@ class FCbWriter;
 class UCookOnTheFlyServer;
 class UObject;
 class UPackage;
-namespace UE::Cook { class FBuildDependencySet; }
 namespace UE::Cook { class FCookWorkerClient; }
 namespace UE::Cook { class FPackagePreloader; }
 namespace UE::Cook { class FRequestCluster; }
+namespace UE::Cook { struct FBuildResultDependenciesMap; }
 namespace UE::Cook { struct FConstructPackageData; }
 namespace UE::Cook { struct FDiscoveredPlatformSet; }
 
@@ -577,7 +577,7 @@ public:
 	 * incremental cook oplog and are used by CookRequestCluster to test invalidation of previous cookresults for the
 	 * package and for other packages that have the package as a transitive build dependency.
 	 */
-	FBuildDependencySet* GetLoadDependencies();
+	const FBuildResultDependenciesMap* GetLoadDependencies() const;
 	/** Calculate the LoadDependencies if not already created. */
 	void CreateLoadDependencies();
 	void ClearLoadDependencies();
@@ -845,7 +845,7 @@ private:
 	TArray<FCachedObjectInOuter> CachedObjectsInOuter;
 	FCompletionCallback CompletionCallback;
 	TUniquePtr<TMap<FPackageData*, EInstigator>> Unsolicited;
-	TUniquePtr<UE::Cook::FBuildDependencySet> LoadDependencies;
+	TUniquePtr<FBuildResultDependenciesMap> LoadDependencies;
 	FName PackageName;
 	FName FileName;
 	FName ParentGenerator;

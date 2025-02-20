@@ -43,6 +43,7 @@ ENGINE_API const TCHAR* EnumToString(ESoundWaveLoadingBehavior InCurrentState);
 class USoundWave;
 class USoundClass;
 class ITargetPlatform;
+namespace UE::Cook { class FCookEventContext; }
 
 class ISoundWaveLoadingBehaviorUtil
 {
@@ -67,7 +68,7 @@ public:
 
 namespace UE::SoundWaveLoadingUtil::Private
 {
-	void RecordSoundWaveLoadingBehaviorDependenciesForCook(FObjectPreSaveContext ObjectSaveContext, const USoundWave* SoundWave);
+	void RecordSoundWaveLoadingBehaviorDependenciesForCook(UE::Cook::FCookEventContext& CookContext, const USoundWave* SoundWave);
 };
 
 #endif //WITH_EDITOR

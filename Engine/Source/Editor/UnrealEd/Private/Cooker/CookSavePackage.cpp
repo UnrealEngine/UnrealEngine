@@ -8,6 +8,7 @@
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDeterminismManager.h"
 #include "Cooker/CookDiagnostics.h"
+#include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
 #include "Cooker/CookPackageArtifacts.h"
@@ -41,6 +42,7 @@
 #include "Trace/Trace.h"
 #include "UObject/CookEnums.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/ObjectSaveOverride.h"
 #include "UObject/SavePackage.h"
 #include "UObject/SoftObjectPath.h"
@@ -184,6 +186,10 @@ void UCookOnTheFlyServer::CommitUncookedPackage(UE::Cook::FSaveCookedPackageCont
 	using namespace UE::Cook;
 
 	UPackage* Package = Context.Package;
+	FOnScopeExit ScopedPackageFlags([Package, OriginalPackageFlags = Package->GetPackageFlags()]()
+		{
+			Package->SetPackageFlagsTo(OriginalPackageFlags);
+		});
 	Context.SetupPackage();
 
 	for (int32 PlatformIndex = 0; PlatformIndex < Context.PlatformsForPackage.Num(); ++PlatformIndex)
@@ -255,13 +261,13 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 	SavePackageContext = &CookContext->SaveContext;
 	PackageWriter = CookContext->PackageWriter;
 
+	ArchiveCookContext.Emplace(Package,
+		COTFS.IsDirectorCookByTheBook() ? UE::Cook::ECookType::ByTheBook : UE::Cook::ECookType::OnTheFly,
+		COTFS.IsCookingDLC() ? UE::Cook::ECookingDLC::Yes : UE::Cook::ECookingDLC::No,
+		TargetPlatform, &COTFS);
+
 	if (CommitType == EReachability::Runtime)
 	{
-		ArchiveCookContext.Emplace(Package,
-			COTFS.IsDirectorCookByTheBook() ? UE::Cook::ECookType::ByTheBook : UE::Cook::ECookType::OnTheFly,
-			COTFS.IsCookingDLC() ? UE::Cook::ECookingDLC::Yes : UE::Cook::ECookingDLC::No,
-			TargetPlatform);
-
 		// don't save Editor resources from the Engine if the target doesn't have editoronly data
 		if (COTFS.IsCookFlagSet(ECookInitializationFlags::SkipEditorContent) &&
 			(PackageName.StartsWith(TEXT("/Engine/Editor")) || PackageName.StartsWith(TEXT("/Engine/VREditor"))) &&
@@ -453,7 +459,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 	{
 		CalculatePlatformAgnosticRuntimeDependencies();
 		CalculatePlatformRuntimeDependencies();
-		// Note CalculateCookDependencies mutates this->SaveResult; it moves CookDependencies out of it
+		// Note CalculateCookDependencies mutates this->SaveResult; it moves BuildResultDependencies out of it
 		CalculateCookDependencies(GenerationHelper.GetReference(), bGenerated, OverridePackageDependencies.GetPtrOrNull());
 		RecordPlatformBuildDependencies();
 
@@ -518,13 +524,12 @@ void FSaveCookedPackageContext::FinishPlatform()
 		bAnySaveSucceeded |= bSuccessful;
 
 		bHasRetryErrorCode |= bIsRetryErrorCode;
-
-		ArchiveCookContext.Reset();
 	}
 	else
 	{
 		PackageData.SetPlatformCommitted(TargetPlatform);
 	}
+	ArchiveCookContext.Reset();
 	PlatformIndex = -1;
 }
 
@@ -735,13 +740,43 @@ TArray<FName> FSaveCookedPackageContext::GetPlatformRuntimeDependencies() const
 	return PlatformDependencyNames;
 }
 
+/** FArchive used to collect BuildResultDependencies from structs on UObjects in a package being recorded as a BuildDependency. */
+class FBuildDependencyHarvestArchive : public UE::SavePackageUtilities::Private::FArchiveSavePackageCollector
+{
+public:
+	FBuildDependencyHarvestArchive(UPackage* InPackage, FArchiveCookContext& ArchiveCookContext,
+		FObjectSaveContextData& InObjectSaveContextData)
+		: ObjectSaveContextData(InObjectSaveContextData)
+		, ObjectSavePackageSerializeContext(ObjectSaveContextData)
+		, ArchiveSavePackageData(ObjectSavePackageSerializeContext,
+			InObjectSaveContextData.TargetPlatform, &ArchiveCookContext)
+	{
+		SetArchiveFlags(ArchiveSavePackageData, InPackage->HasAnyPackageFlags(PKG_FilterEditorOnly),
+			(ObjectSaveContextData.SaveFlags & SAVE_Unversioned) != 0, true /* bCooking */);
+	}
+
+	// We use the empty operator<< functions defined on the parent class. The function of this class is not to interpret
+	// any serialized data, it is instead only to provide structs and UObjects access to the
+	// FObjectSavePackageSerializeContext API, which they get by calling
+	// Archive.GetSavePackageData()->SavePackageContext.
+
+private:
+	FObjectSaveContextData ObjectSaveContextData;
+	FObjectSavePackageSerializeContext ObjectSavePackageSerializeContext;
+	FArchiveSavePackageData ArchiveSavePackageData;
+};
+
 void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* GenerationHelper, bool bGenerated,
 	TArray<FAssetDependency>* OverrideDependencies)
 {
 	if (COTFS.bHybridIterativeEnabled)
 	{
 		UE_SCOPED_HIERARCHICAL_COOKTIMER(TargetDomainDependencies);
-		TArray<FName> PlatformRuntimeDependencies = GetPlatformRuntimeDependencies();
+		FBuildResultDependenciesMap BuildResultDependencies;
+		TArray<FName> PlatformRuntimeDependencies;
+		TConstArrayView<FName> UntrackedSoftPackageReferences;
+		
+		PlatformRuntimeDependencies = GetPlatformRuntimeDependencies();
 		if (OverrideDependencies)
 		{
 			PlatformRuntimeDependencies.Reserve(PlatformRuntimeDependencies.Num() + OverrideDependencies->Num());
@@ -750,14 +785,65 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 				PlatformRuntimeDependencies.Add(Dependency.AssetId.PackageName);
 			}
 		}
-		FBuildDependencySet* LoadDependencies = PackageData.GetLoadDependencies();
+		bool bHasSavePackageResult = HasSavePackageResult();
+		FSavePackageResultStruct* LocalSavePackageResult = bHasSavePackageResult ? &SavePackageResult : nullptr;
+
+		if (!bHasSavePackageResult)
+		{
+			// During cook saves of a Package, SavePackage is responsible for collecting BuildResultDependencies from
+			// objects, but if this SaveCookedPackage call is instead for the recording of a BuildDependency package,
+			// we need to collect them here.
+			// Call OnCookEvent(ECookEvent::LoadDependencies) on every UObject in the package, and to support UStructs,
+			// also serialize each object into an FArchive that identifies as a SavePackage archive and contains an
+			// FArchiveCookContext.
+			// Pass the reported BuildResult dependencies into FIncrementalCookAttachments::Collect.
+			FObjectSaveContextData ObjectSaveContextData;
+			ObjectSaveContextData.Set(Package, TargetPlatform, FPackagePath(), SaveFlags);
+			ObjectSaveContextData.CookType = COTFS.GetCookType();
+			ObjectSaveContextData.CookingDLC = COTFS.GetCookingDLC();
+			ObjectSaveContextData.CookInfo = &COTFS;
+			ObjectSaveContextData.ObjectSaveContextPhase = EObjectSaveContextPhase::CookDependencyHarvest;
+
+			UE::Cook::FCookEventContext CookEventContext(ObjectSaveContextData);
+			FBuildDependencyHarvestArchive Harvester(Package, *ArchiveCookContext, ObjectSaveContextData);
+
+			for (FCachedObjectInOuter& CachedObjectInOuter : PackageData.GetCachedObjectsInOuter())
+			{
+				UObject* Object = CachedObjectInOuter.Object.Get();;
+				ObjectSaveContextData.Object = Object;
+				if (Object)
+				{
+					Object->OnCookEvent(ECookEvent::PlatformCookDependencies, CookEventContext);
+					Object->Serialize(Harvester);
+				}
+			}
+
+			BuildResultDependencies = MoveTemp(ObjectSaveContextData.BuildResultDependencies);
+			for (FSoftObjectPath& RuntimeDependency : ObjectSaveContextData.CookRuntimeDependencies)
+			{
+				FName PackageDependency = RuntimeDependency.GetLongPackageFName();
+				if (!PackageDependency.IsNone())
+				{
+					PlatformRuntimeDependencies.Add(PackageDependency);
+				}
+			}
+		}
+
+		if (bHasSavePackageResult)
+		{
+			BuildResultDependencies.Append(MoveTemp(LocalSavePackageResult->BuildResultDependencies));
+			PlatformRuntimeDependencies.Append(MoveTemp(LocalSavePackageResult->SoftPackageReferences));
+			UntrackedSoftPackageReferences = LocalSavePackageResult->UntrackedSoftPackageReferences;
+		}
+		const FBuildResultDependenciesMap* LoadDependencies = PackageData.GetLoadDependencies();
 		checkf(LoadDependencies,
 			TEXT("LoadDependencies not found during save of package %s. LoadDependencies are supposted to be created by LoadPackageInQueue before entering the Save state."),
 			*PackageData.GetPackageName().ToString());
-		FSavePackageResultStruct* LocalSavePackageResult = HasSavePackageResult() ? &SavePackageResult : nullptr;
+		BuildResultDependencies.Append(*LoadDependencies);
 
-		PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform, LoadDependencies,
-			LocalSavePackageResult, GenerationHelper, bGenerated, MoveTemp(PlatformRuntimeDependencies));
+		PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
+			MoveTemp(BuildResultDependencies), bHasSavePackageResult, UntrackedSoftPackageReferences, GenerationHelper,
+			bGenerated, MoveTemp(PlatformRuntimeDependencies));
 	}
 }
 

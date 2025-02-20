@@ -151,6 +151,32 @@ extern COREUOBJECT_API FName None;
 }	
 
 /**
+ * BuildResults are groups of data collected during BuildOperations during incremental cooks. Each BuildResult is owned
+ * by a BuildOperation and stored in the cook's oplog, and it has a name, a set of dependencies used to create it, and
+ * an explicit or implicit data object that was created by the build operation. In Unreal, most examples of
+ * BuildOperations are package BuildOperations: the load of a package, the transform of its data into the format that
+ * will be used at runtime, and the save of the package.
+ * 
+ * The generic BuildResults are @see UE::Cook::BuildResult::NAME_Load and UE::Cook::BuildResult::NAME_Save. Other
+ * BuildResults are system-specific. The declaration of system-specific build results, and the reporting of
+ * dependencies for the generic and system-specific BuildResults, are done during native UClass's overrides of
+ * UObject::OnCookEvent(UE::Cook::ECookEvent::PlatformCookDependencies,...).
+ */
+namespace BuildResult
+{
+
+/** The BuildResult that is the bytes of the cooked package. */
+extern COREUOBJECT_API FName NAME_Save;
+
+/**
+ * The BuildResult that is the loaded bytes of editor package in memory. This is the default BuildResult used
+ * in transitive build dependencies.
+ */
+extern COREUOBJECT_API FName NAME_Load;
+
+}
+
+/**
  * TargetDomain dependencies that can be reported from the class instances in a package. These dependencies are
  * stored in the cook oplog and are evaluated during incremental cook. If any of them changes, the package is
  * invalidated and must be recooked (loaded/saved). These dependencies do not impact whether DDC keys built

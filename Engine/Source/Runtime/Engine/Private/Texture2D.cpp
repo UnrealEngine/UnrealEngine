@@ -51,6 +51,7 @@
 
 #if WITH_EDITOR
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "Interfaces/ITargetPlatform.h"
 #endif
 
@@ -681,14 +682,6 @@ void UTexture2D::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		UpdateResource();
 	}
 
-	if (ObjectSaveContext.IsCooking())
-	{
-		const ITargetPlatform* TargetPlatform = ObjectSaveContext.GetTargetPlatform();
-		check(TargetPlatform);
-		ObjectSaveContext.AddCookBuildDependency(UE::Cook::FCookDependency::SettingsObject(
-			&TargetPlatform->GetTextureLODSettings()));
-	}
-
 	// #TODO DC This is redundant code coming from UTexture::Presave that can be removed once we remove the above streaming code.
 
 	// Ensure that compilation has finished before saving the package
@@ -700,6 +693,20 @@ void UTexture2D::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	}
 #endif
 }
+
+#if WITH_EDITOR
+void UTexture2D::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		const ITargetPlatform* TargetPlatform = CookContext.GetTargetPlatform();
+		check(TargetPlatform);
+		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::SettingsObject(
+			&TargetPlatform->GetTextureLODSettings()));
+	}
+}
+#endif
 
 void UTexture2D::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
 {

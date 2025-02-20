@@ -13,7 +13,7 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
 
-class FObjectPreSaveContext;
+namespace UE::Cook { class FCookEventContext; }
 struct FAppendToClassSchemaContext;
 struct FMaterialResourceForCooking;
 
@@ -21,7 +21,7 @@ namespace UE::MaterialInterface::Private
 {
 
 /** Record the instance-specific cook dependencies (config, hlsl) from the resources for a UMaterialInterface. */
-void RecordMaterialDependenciesForCook(FObjectPreSaveContext ObjectSaveContext,
+void RecordMaterialDependenciesForCook(UE::Cook::FCookEventContext CookContext,
 	TConstArrayView<FMaterialResourceForCooking> Resources);
 
 /** Record the cook dependencies that apply to every UMaterialInterface. */

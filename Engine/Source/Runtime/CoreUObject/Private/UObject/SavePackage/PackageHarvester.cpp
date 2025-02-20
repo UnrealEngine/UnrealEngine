@@ -7,6 +7,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/PackageAccessTracking.h"
 #include "UObject/OverridableManager.h"
+#include "UObject/PropertyPortFlags.h"
 #include "UObject/SavePackage/SaveContext.h"
 #include "UObject/SavePackage/SavePackageUtilities.h"
 #include "UObject/UObjectGlobals.h"
@@ -193,25 +194,37 @@ bool DoesObjectNeedLoadForEditorGame(UObject* InObject)
 	return bNeedsLoadForEditorGame;
 }
 
-FArchiveSavePackageCollector::FArchiveSavePackageCollector(FSaveContext& SaveContext)
+namespace UE::SavePackageUtilities::Private
+{
+
+FArchiveSavePackageCollector::FArchiveSavePackageCollector(FArchiveSavePackageData& InSavePackageData,
+	bool bFilterEditorOnly, bool bSaveUnversioned, bool bCooking)
 	: FArchiveUObject()
 {
-	SetArchiveFlags(SaveContext);
+	SetArchiveFlags(InSavePackageData, bFilterEditorOnly, bSaveUnversioned, bCooking);
 }
 
-void FArchiveSavePackageCollector::SetArchiveFlags(FSaveContext& SaveContext)
+void FArchiveSavePackageCollector::SetArchiveFlags(FArchiveSavePackageData& InSavePackageData,
+	bool bFilterEditorOnly, bool bSaveUnversioned, bool bCooking)
 {
 	this->SetIsSaving(true);
 	this->SetIsPersistent(true);
 	ArIsObjectReferenceCollector = true;
 	ArShouldSkipBulkData = true;
-	ArIgnoreClassGeneratedByRef = SaveContext.IsCooking();
+	ArIgnoreClassGeneratedByRef = bCooking;
 
-	this->SetPortFlags(SaveContext.GetPortFlags());
-	this->SetFilterEditorOnly(SaveContext.IsFilterEditorOnly());
-	this->SetSavePackageData(&SaveContext.GetArchiveSavePackageData());
-	this->SetUseUnversionedPropertySerialization(SaveContext.IsSaveUnversionedProperties());
+	this->SetPortFlags(GetSavePackagePortFlags());
+	this->SetFilterEditorOnly(bFilterEditorOnly);
+	this->SetSavePackageData(&InSavePackageData);
+	this->SetUseUnversionedPropertySerialization(bSaveUnversioned);
 }
+
+uint32 GetSavePackagePortFlags()
+{
+	return PPF_DeepCompareInstances | PPF_DeepCompareDSOsOnly;
+}
+
+} // namespace UE::SavePackageUtilities::Private
 
 FPackageHarvester::FExportScope::FExportScope(FPackageHarvester& InHarvester, const FExportWithContext& InToProcess)
 	: Harvester(InHarvester)
@@ -456,7 +469,8 @@ bool FPackageHarvester::HasAnyExportHarvestingRealms()
 }
 
 FPackageHarvester::FPackageHarvester(FSaveContext& InContext)
-	: FArchiveSavePackageCollector(InContext)
+	: UE::SavePackageUtilities::Private::FArchiveSavePackageCollector(InContext.GetArchiveSavePackageData(),
+		InContext.IsFilterEditorOnly(), InContext.IsSaveUnversionedProperties(), InContext.IsCooking())
 	, SaveContext(InContext)
 {
 	ResolveOverrides();

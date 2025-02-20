@@ -13,6 +13,7 @@
 
 #if WITH_EDITOR
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "UObject/ObjectSaveContext.h"
 #include "WorldPartition/LevelInstance/LevelInstanceActorDesc.h"
 #include "LevelInstance/LevelInstanceEditorPivotActor.h"
@@ -205,14 +206,17 @@ void ALevelInstance::PostLoad()
 #endif
 }
 
-void ALevelInstance::PreSave(FObjectPreSaveContext SaveContext)
+void ALevelInstance::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
-	Super::PreSave(SaveContext);
+	Super::OnCookEvent(CookEvent, CookContext);
 
-	FName WorldPackageName = FName(GetWorldAsset().GetLongPackageName());
-	if (!WorldPackageName.IsNone())
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies)
 	{
-		SaveContext.AddCookBuildDependency(UE::Cook::FCookDependency::Package(WorldPackageName));
+		FName WorldPackageName = FName(GetWorldAsset().GetLongPackageName());
+		if (!WorldPackageName.IsNone())
+		{
+			CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(WorldPackageName));
+		}
 	}
 }
 

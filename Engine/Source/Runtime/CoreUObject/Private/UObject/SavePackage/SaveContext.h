@@ -565,6 +565,9 @@ public:
 		{
 			ObjectSaveContext.CookType = SaveArgs.ArchiveCookData->CookContext.GetCookType();
 			ObjectSaveContext.CookingDLC = SaveArgs.ArchiveCookData->CookContext.GetCookingDLC();
+#if WITH_EDITOR
+			ObjectSaveContext.CookInfo = SaveArgs.ArchiveCookData->CookContext.GetCookInfo();
+#endif
 		}
 		ArchiveSavePackageData.TargetPlatform = ObjectSaveContext.TargetPlatform;
 		ArchiveSavePackageData.CookContext = SaveArgs.ArchiveCookData ? &SaveArgs.ArchiveCookData->CookContext : nullptr;
@@ -804,11 +807,6 @@ public:
 		EDLCookChecker = InCookChecker;
 	}
 
-	uint32 GetPortFlags() const
-	{
-		return PPF_DeepCompareInstances | PPF_DeepCompareDSOsOnly;
-	}
-
 	bool GetPostSaveRootRequired() const
 	{
 		return bPostSaveRootRequired;
@@ -972,8 +970,16 @@ public:
 	}
 
 	/**
-	 * PackageBuildDependencies are copied from CookBuildDependencies, and they are only needed
-	 * for the Editor realm.
+	 * We copy manually-declared CookBuildDependencies from native class OnCookEvent functions into the AssetRegistry
+	 * dependencies recorded for the editor save of a package. These build dependencies are used for the management
+	 * database created by the AssetManager (UpdateManagementDatabase) that assigns chunks from PrimaryAssets out to
+	 * all of the Assets that each PrimaryAsset depends on. We need to include CookBuildDependencies in that graph
+	 * traversal because we can have some editoronly references that are read during cook to put data into the cooked
+	 * version of the package that references them. We also use editoronly references to hide references that are used
+	 * in game, but only on some platforms. To follow those references during the AssetManager's graph traversal, we
+	 * need to report them in some other way than as used-in-game dependencies (because used-in-game dependencies
+	 * would incorrectly mark them as used-in-game for all platforms). We implement that with build dependencies.
+	 * See FMaterialOverrideNanite for an example of editor-only dependencies that are used-in-game on some platforms.
 	*/
 	void UpdateEditorRealmPackageBuildDependencies();
 

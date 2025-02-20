@@ -44,6 +44,7 @@
 #include "Algo/Sort.h"
 #include "Containers/AnsiString.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MaterialCachedData.h"
 #include "MaterialKeyGeneratorContext.h"
@@ -486,10 +487,10 @@ void HashMaterialDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookD
 
 UE_COOK_DEPENDENCY_FUNCTION(HashMaterialDependenciesForCook, UE::MaterialInterface::Private::HashMaterialDependenciesForCook);
 
-void RecordMaterialDependenciesForCook(FObjectPreSaveContext ObjectSaveContext,
+void RecordMaterialDependenciesForCook(UE::Cook::FCookEventContext CookContext,
 	TConstArrayView<FMaterialResourceForCooking> Resources)
 {
-	const ITargetPlatform* TargetPlatform = ObjectSaveContext.GetTargetPlatform();
+	const ITargetPlatform* TargetPlatform = CookContext.GetTargetPlatform();
 	check(TargetPlatform); // Caller should call only when cooking
 
 	TArray<FRecordedMaterialResourceForCooking> RecordedResources;
@@ -523,12 +524,12 @@ void RecordMaterialDependenciesForCook(FObjectPreSaveContext ObjectSaveContext,
 	}
 
 	// Store the FRecordedMaterialResourceForCooking in compact binary and pass them to the cooker to save in 
-	// ObjectSaveContext's list of dependencies for our package.
+	// CookContext's list of dependencies for our package.
 	FCbWriter Writer;
 	Writer << HashMaterialDependenciesForCookArgsVersion;
 	Writer << RecordedResources;
 
-	ObjectSaveContext.AddCookBuildDependency(
+	CookContext.AddLoadBuildDependency(
 		UE::Cook::FCookDependency::Function(
 			UE_COOK_DEPENDENCY_FUNCTION_CALL(HashMaterialDependenciesForCook), Writer.Save()));
 }

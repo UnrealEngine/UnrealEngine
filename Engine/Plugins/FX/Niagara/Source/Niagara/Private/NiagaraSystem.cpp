@@ -39,6 +39,7 @@
 #include "Algo/RemoveIf.h"
 #include "Algo/StableSort.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -98,7 +99,7 @@ namespace NiagaraSystemPrivate
 #if WITH_EDITOR
 	constexpr int32 CookDependenciesArgsVersion = 1;
 	void HashDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context);
-	void RegisterCookDependencies(FObjectPreSaveContext ObjectSaveContext, bool bIncludeGpuTarget);
+	void RegisterCookDependencies(UE::Cook::FCookEventContext& CookContext, bool bIncludeGpuTarget);
 
 	struct FCookDependency
 	{
@@ -353,17 +354,20 @@ void UNiagaraSystem::PreSave(FObjectPreSaveContext ObjectSaveContext)
 #if WITH_EDITORONLY_DATA
 	WaitForCompilationComplete();
 #endif
-
-#if WITH_EDITOR
-	if (ObjectSaveContext.IsCooking())
-	{
-		UpdateHasGPUEmitters();
-		NiagaraSystemPrivate::RegisterCookDependencies(ObjectSaveContext, bHasAnyGPUEmitters);
-	}
-#endif
 }
 
 #if WITH_EDITOR
+void UNiagaraSystem::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		UpdateHasGPUEmitters();
+		NiagaraSystemPrivate::RegisterCookDependencies(CookContext, bHasAnyGPUEmitters);
+	}
+}
+
 void UNiagaraSystem::BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPlatform)
 {
 	//UE_LOG(LogNiagara, Display, TEXT("UNiagaraSystem::BeginCacheForCookedPlatformData %s %s"), *GetFullName(), GIsSavingPackage ? TEXT("Saving...") : TEXT("Not Saving..."));
@@ -4419,9 +4423,9 @@ void HashDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependenc
 	}
 }
 
-void RegisterCookDependencies(FObjectPreSaveContext ObjectSaveContext, bool bIncludeGpuTarget)
+void RegisterCookDependencies(UE::Cook::FCookEventContext& CookContext, bool bIncludeGpuTarget)
 {
-	const ITargetPlatform* TargetPlatform = ObjectSaveContext.GetTargetPlatform();
+	const ITargetPlatform* TargetPlatform = CookContext.GetTargetPlatform();
 
 	FCookDependency CookDependency;
 	if (bIncludeGpuTarget)
@@ -4438,7 +4442,7 @@ void RegisterCookDependencies(FObjectPreSaveContext ObjectSaveContext, bool bInc
 
 	CookDependency.Save(Writer);
 
-	ObjectSaveContext.AddCookBuildDependency(
+	CookContext.AddLoadBuildDependency(
 		UE::Cook::FCookDependency::Function(
 			UE_COOK_DEPENDENCY_FUNCTION_CALL(HashNiagaraSystemDependenciesForCook), Writer.Save()));
 }

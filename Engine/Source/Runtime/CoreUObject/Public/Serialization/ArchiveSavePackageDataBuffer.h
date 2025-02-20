@@ -7,6 +7,8 @@
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/ObjectSaveContext.h"
 
+namespace UE::Cook { class ICookInfo; }
+
 /**
  * This is the structure that should be used by most callers of an archive (other than SavePackage which handles
  * the full complexity) that need to provide SavePackage or Cook information to the archive.
@@ -20,14 +22,15 @@
 struct FArchiveSavePackageDataBuffer : public FArchiveSavePackageData
 {
 public:
-	FArchiveSavePackageDataBuffer(const ITargetPlatform* InTargetPlatform = nullptr, UPackage* Package = nullptr)
+	FArchiveSavePackageDataBuffer(const ITargetPlatform* InTargetPlatform = nullptr, UPackage* Package = nullptr,
+		UE::Cook::ICookInfo* CookInfo = nullptr)
 		// warning V1050 : The uninitialized class member 'ObjectSavePackageSerializeContextBuffer' is used when initializing the base class 'FArchiveSavePackageData'.
 		// This warning can be ignored because the base class only records the pointer and does not dereference it
 		: FArchiveSavePackageData(ObjectSavePackageSerializeContextBuffer, nullptr, nullptr) // -V1050
 		, ObjectSaveContextData(FObjectSaveContextData())
 		, ObjectSavePackageSerializeContextBuffer(*ObjectSaveContextData)
 		, CookContextBuffer(Package, UE::Cook::ECookType::Unknown, UE::Cook::ECookingDLC::Unknown,
-			InTargetPlatform)
+			InTargetPlatform, CookInfo)
 	{
 		SetConstructorTargetPlatform(InTargetPlatform);
 	}
@@ -44,7 +47,7 @@ public:
 	FArchiveSavePackageDataBuffer(FObjectSaveContextData& InData, UPackage* InPackage = nullptr)
 		: FArchiveSavePackageData(ObjectSavePackageSerializeContextBuffer, nullptr, nullptr)
 		, ObjectSavePackageSerializeContextBuffer(InData)
-		, CookContextBuffer(InPackage, InData.CookType, InData.CookingDLC, InData.TargetPlatform)
+		, CookContextBuffer(InPackage, InData.CookType, InData.CookingDLC, InData.TargetPlatform, InData.CookInfo)
 	{
 		SetConstructorTargetPlatform(InData.TargetPlatform);
 	}

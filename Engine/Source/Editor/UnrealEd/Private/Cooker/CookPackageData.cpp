@@ -11,6 +11,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/ParallelFor.h"
 #include "CompactBinaryTCP.h"
+#include "Cooker/BuildResultDependenciesMap.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookPackagePreloader.h"
@@ -1239,7 +1240,7 @@ void FPackageData::OnPackagePreloaderDestroyed(FPackagePreloader& InPackagePrelo
 	PackagePreloader = nullptr;
 }
 
-FBuildDependencySet* FPackageData::GetLoadDependencies()
+const FBuildResultDependenciesMap* FPackageData::GetLoadDependencies() const
 {
 	return LoadDependencies.Get();
 }
@@ -1252,7 +1253,7 @@ void FPackageData::CreateLoadDependencies()
 		checkf(LocalPackage != nullptr,
 			TEXT("CreateLoadDependencies failed for package %s because this->Package == nullptr. It can only be called after the Package has been set."),
 			*GetPackageName().ToString());
-		LoadDependencies.Reset(new FBuildDependencySet(FBuildDependencySet::CollectLoadedPackage(LocalPackage)));
+		LoadDependencies.Reset(new FBuildResultDependenciesMap(FBuildDependencySet::CollectLoadedPackage(LocalPackage)));
 	}
 }
 

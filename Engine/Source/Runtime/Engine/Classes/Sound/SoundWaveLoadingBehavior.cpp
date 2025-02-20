@@ -16,9 +16,9 @@
 #if WITH_EDITOR
 #include "Algo/Sort.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
-#include "UObject/ObjectSaveContext.h"
 #endif
 
 #ifndef CASE_ENUM_TO_TEXT
@@ -292,7 +292,7 @@ private:
 	mutable TMap<FName, FAnnotatedClassData> CacheClassLoadingBehaviors;
 	mutable FCriticalSection CacheCS;
 	friend void UE::SoundWaveLoadingUtil::Private::HashSoundWaveLoadingBehaviorDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context);
-	friend void UE::SoundWaveLoadingUtil::Private::RecordSoundWaveLoadingBehaviorDependenciesForCook(FObjectPreSaveContext ObjectSaveContext,	const USoundWave* SoundWave);
+	friend void UE::SoundWaveLoadingUtil::Private::RecordSoundWaveLoadingBehaviorDependenciesForCook(UE::Cook::FCookEventContext& CookContext, const USoundWave* SoundWave);
 };
 
 namespace UE { namespace SoundWaveLoadingUtil { namespace Private {
@@ -334,7 +334,7 @@ void HashSoundWaveLoadingBehaviorDependenciesForCook(FCbFieldViewIterator Args, 
 
 UE_COOK_DEPENDENCY_FUNCTION(HashSoundWaveLoadingBehaviorDependenciesForCook, HashSoundWaveLoadingBehaviorDependenciesForCook);
 
-void RecordSoundWaveLoadingBehaviorDependenciesForCook(FObjectPreSaveContext ObjectSaveContext,
+void RecordSoundWaveLoadingBehaviorDependenciesForCook(UE::Cook::FCookEventContext& CookContext,
 	const USoundWave* SoundWave)
 {
 	// Cooking of USoundWaves depends on a bunch of indirect state that we want to cooker to know about for incremental cook invalidation
@@ -349,7 +349,7 @@ void RecordSoundWaveLoadingBehaviorDependenciesForCook(FObjectPreSaveContext Obj
 	// HashSoundWaveLoadingBehaviorDependenciesForCook is used to package up that query and make it deterministic for the cooker
 	// dependency checking
 	
-	ObjectSaveContext.AddCookBuildDependency(
+	CookContext.AddLoadBuildDependency(
 		UE::Cook::FCookDependency::Function(
 			UE_COOK_DEPENDENCY_FUNCTION_CALL(HashSoundWaveLoadingBehaviorDependenciesForCook), Writer.Save()));
 
@@ -367,12 +367,12 @@ void RecordSoundWaveLoadingBehaviorDependenciesForCook(FObjectPreSaveContext Obj
 
 		for (FName SoundCue : SoundCueHierarchyDependencies)
 		{
-			ObjectSaveContext.AddCookBuildDependency(UE::Cook::FCookDependency::Package(SoundCue));
+			CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(SoundCue));
 		}
 	}
 
 	// 3. Finally, we depend on the value of the default loading behavior cvar
-	ObjectSaveContext.AddCookBuildDependency(UE::Cook::FCookDependency::ConsoleVariable(USoundWave::GetDefaultLoadingBehaviorCVarName()));
+	CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::ConsoleVariable(USoundWave::GetDefaultLoadingBehaviorCVarName()));
 }
 }}}
 

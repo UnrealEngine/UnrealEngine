@@ -65,6 +65,7 @@
 
 #if WITH_EDITOR
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "String/ParseTokens.h"
 #endif
 
@@ -5141,28 +5142,29 @@ void UMaterialInstance::GetLightingGuidChain(bool bIncludeTextures, TArray<FGuid
 #endif
 }
 
-void UMaterialInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
-{
-	// @TODO : Remove any duplicate data from parent? Aims at improving change propagation (if controlled by parent)
-	Super::PreSave(ObjectSaveContext);
 #if WITH_EDITOR
-	if (ObjectSaveContext.IsCooking())
+void UMaterialInstance::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
 	{
-		const ITargetPlatform * TargetPlatform = ObjectSaveContext.GetTargetPlatform();
+		// @TODO : Remove any duplicate data from parent? Aims at improving change propagation (if controlled by parent)
+		const ITargetPlatform* TargetPlatform = CookContext.GetTargetPlatform();
 		check(TargetPlatform);
 		TArray<FMaterialResourceForCooking>* Resources = CachedMaterialResourcesForCooking.Find(TargetPlatform);
-		UE::MaterialInterface::Private::RecordMaterialDependenciesForCook(ObjectSaveContext,
+		UE::MaterialInterface::Private::RecordMaterialDependenciesForCook(CookContext,
 			Resources ? *Resources : TArray<FMaterialResourceForCooking>());
 
 		UMaterialInterface* EffectiveParent = Parent ? Parent : UMaterial::GetDefaultMaterial(MD_Surface);
 		if (EffectiveParent && EffectiveParent->GetPackage() != GetPackage())
 		{
-			ObjectSaveContext.AddCookBuildDependency(UE::Cook::FCookDependency::TransitiveBuild(
+			CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::TransitiveBuild(
 				EffectiveParent->GetPackage()->GetFName()));
 		}
 	}
-#endif
 }
+#endif
+
 
 #if !WITH_EDITOR
 FTextureSamplingInfo UMaterialInstance::CalculateTexturesSamplingInfo(UTexture* Texture)

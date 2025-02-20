@@ -2,13 +2,17 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "Serialization/ArchiveSavePackageData.h"
 #include "Templates/RefCounting.h"
 #include "UObject/CookEnums.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectSaveOverride.h"
 #if WITH_EDITOR
+#include "Cooker/BuildResultDependenciesMap.h"
 #include "Cooker/CookDependency.h"
 #endif
 
@@ -17,6 +21,7 @@ class IPackageWriter;
 class ITargetPlatform;
 class UPackage;
 struct FSoftObjectPath;
+namespace UE::Cook { class ICookInfo; }
 #if WITH_EDITOR
 namespace UE::Cook { class IDeterminismHelper; }
 #endif
@@ -41,6 +46,14 @@ enum class EObjectSaveContextPhase : uint8
 	 */
 	Harvest,
 	/**
+	 * The Archive is coming from the cooker, outside of a SavePackage. It is discarding all results other than
+	 * AddCook*Dependency results. No other save functions (BeginCacheForCookedPlatformData, PreSave, PostSave) have
+	 * been called or will be called. Objects and structs serializing with this archive should serialize the same
+	 * structures and UObject pointers that they serialize when serializing Harvest.
+	 * This phase is executed during cook for packages that are build dependencies but are not cooked themselves.
+	 */
+	CookDependencyHarvest,
+	/**
 	 * SavePackage is calling Serialize(FArchive&) on objects in the package. The FArchive is recording the blobs of
 	 * data from each exported UObject that will be written to disk.
 	 * It is not valid and will cause an error if build dependencies are written during this phase.
@@ -57,6 +70,9 @@ struct FObjectSaveContextData
 {
 	COREUOBJECT_API FObjectSaveContextData();
 	COREUOBJECT_API ~FObjectSaveContextData();
+	COREUOBJECT_API FObjectSaveContextData(const FObjectSaveContextData& Other);
+	COREUOBJECT_API FObjectSaveContextData(FObjectSaveContextData&& Other);
+
 	/** Standard constructor; calculates derived fields from the given externally-specified fields. */
 	COREUOBJECT_API FObjectSaveContextData(UPackage* Package, const ITargetPlatform* InTargetPlatform, const TCHAR* InTargetFilename, uint32 InSaveFlags);
 	COREUOBJECT_API FObjectSaveContextData(UPackage* Package, const ITargetPlatform* InTargetPlatform, const FPackagePath& TargetPath, uint32 InSaveFlags);
@@ -91,6 +107,9 @@ struct FObjectSaveContextData
 
 	/** The target platform of the save, if cooking. Null if not cooking. */
 	const ITargetPlatform* TargetPlatform = nullptr;
+
+	/** The CookInfo providing extended information about the current cook. Null if not cooking. */
+	UE::Cook::ICookInfo* CookInfo = nullptr;
 
 	/** The PackageWriter passed to SavePackage, may be null. */
 	IPackageWriter* PackageWriter = nullptr;
@@ -141,7 +160,11 @@ struct FObjectSaveContextData
 
 	// Collection variables that are written but not read during the PreSave/PostSave functions
 #if WITH_EDITOR
-	TArray<UE::Cook::FCookDependency> CookBuildDependencies;
+	UE_DEPRECATED(5.6, "Use BuildResultDependencies instead.")
+	TArray<UE::Cook::FCookDependency> CookDependencies;
+	/** Output variable for BuildResult names and their dependencies, reported by AddBuildDependency functions. */
+	UE::Cook::FBuildResultDependenciesMap BuildResultDependencies;
+	/** Output variable for runtime dependencies reported by AddRuntimeDependency functions. */
 	TArray<FSoftObjectPath> CookRuntimeDependencies;
 #endif
 
@@ -255,21 +278,11 @@ public:
 	EObjectSaveContextPhase GetPhase() const { return Data.ObjectSaveContextPhase; }
 
 #if WITH_EDITOR
-	/**
-	 * Add the given FCookDependency to the build dependencies for the package being cook-saved. Iterative cooks will
-	 * invalidate the package and recook it if the CookDependency changes.
-	 * CookBuildDependencies of type FCookDependency::CreatePackage are also used when saving an editor package rather
-	 * than a cooked package. They are saved into the AssetRegistry dependency data for the package, as
-	 * EDependencyProperty::Build properties.
-	 */
+	UE_DEPRECATED(5.6, "These dependencies should instead be reported in OnCookEvent(UE::Cook::ECookEvent::PlatformCookDependencies, ...) by calling FCookEventContext.AddLoadBuildDependency (@see CookEvents.h).")
 	COREUOBJECT_API void AddCookBuildDependency(UE::Cook::FCookDependency BuildDependency);
-	/**
-	 * Add the given UObject's package as a runtime dependency for the package being cook-saved. It will
-	 * be cooked for the current platform even if it is not otherwise referenced, and even if the object
-	 * being PreSaved does not end up saving into the package's exports for the current platform.
-	 */
+	UE_DEPRECATED(5.6, "These dependencies should instead be reported in OnCookEvent(UE::Cook::ECookEvent::PlatformCookDependencies, ...) by calling FCookEventContext.AddRuntimeDependency (@see CookEvents.h).")
 	COREUOBJECT_API void AddCookRuntimeDependency(FSoftObjectPath Dependency);
-	/** Serialize an object to find all packages that it references, and AddCookRuntimeDependency for each one. */
+	UE_DEPRECATED(5.6, "These dependencies should instead be reported in OnCookEvent(UE::Cook::ECookEvent::PlatformCookDependencies, ...) by calling FCookEventContext.HarvestCookRuntimeDependencies (@see CookEvents.h).")
 	COREUOBJECT_API void HarvestCookRuntimeDependencies(UObject* HarvestReferencesFrom);
 
 	/**
@@ -358,13 +371,30 @@ public:
 
 #if WITH_EDITOR
 	/**
+	 * Return true if the archive is listening to AddCookBuildDependency and AddCookRuntimeDependency
+	 * calls. If it returns true, objects must add their dependencies, failing to do so will cause
+	 * false positive incremental skips.
+	 */
+	COREUOBJECT_API bool IsHarvestingCookDependencies() const;
+
+	UE_DEPRECATED(5.6, "Use AddCookLoadDependency.")
+	COREUOBJECT_API void AddCookBuildDependency(UE::Cook::FCookDependency BuildDependency);
+
+	/**
+	 * Add the given FCookDependency to the build dependencies for the package being cook-saved. Iterative cooks will
+	 * invalidate the package and recook it if the CookDependency changes. Other packages that incorporate the loaded
+	 * data of the package into their own cooked results will also be recooked if this build dependency changes.
+	 * Calling this function during editor save (rather than cook save) has another meaning. It is ignored for
+	 * FCookDependency of type other than FCookDependency::Package, but for FCookDependency::Package it identifies
+	 * a reference that propagates chunk management in the AssetRegistry, but does not cause its target to be cooked.
+	 */
+	COREUOBJECT_API void AddCookLoadDependency(UE::Cook::FCookDependency BuildDependency);
+
+	/**
 	 * Add the given FCookDependency to the build dependencies for the package being cook-saved. Iterative cooks will
 	 * invalidate the package and recook it if the CookDependency changes.
-	 * CookBuildDependencies of type FCookDependency::CreatePackage are also used when saving an editor package rather
-	 * than a cooked package. They are saved into the AssetRegistry dependency data for the package, as
-	 * EDependencyProperty::Build properties.
 	 */
-	COREUOBJECT_API void AddCookBuildDependency(UE::Cook::FCookDependency BuildDependency);
+	COREUOBJECT_API void AddCookSaveDependency(UE::Cook::FCookDependency BuildDependency);
 	/**
 	 * Add the given UObject's package as a runtime dependency for the package being cook-saved. It will
 	 * be cooked for the current platform even if it is not otherwise referenced, and even if the object

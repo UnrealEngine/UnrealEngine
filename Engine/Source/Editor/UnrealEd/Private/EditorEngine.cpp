@@ -4408,6 +4408,7 @@ FSavePackageResultStruct UEditorEngine::Save(UPackage* InOuter, UObject* InAsset
 	{
 		ObjectSaveContext.CookType = InSaveArgs.ArchiveCookData->CookContext.GetCookType();
 		ObjectSaveContext.CookingDLC = InSaveArgs.ArchiveCookData->CookContext.GetCookingDLC();
+		ObjectSaveContext.CookInfo = InSaveArgs.ArchiveCookData->CookContext.GetCookInfo();
 	}
 	UWorld *OriginalOwningWorld = nullptr;
 	if ( World )

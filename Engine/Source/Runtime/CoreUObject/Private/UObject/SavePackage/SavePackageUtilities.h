@@ -386,7 +386,9 @@ bool IsEditorOnlyObjectInternal(const UObject* InObject, EEditorOnlyObjectFlags 
 bool IsEditorOnlyObjectInternal(const UObject* InObject, EEditorOnlyObjectFlags Flags);
 #endif
 
-}
+void HarvestCookRuntimeDependencies(FObjectSaveContextData& Data, UObject* HarvestReferencesFrom);
+
+} // namespace UE::SavePackageUtilities
 
 #if ENABLE_COOK_STATS
 struct FSavePackageStats

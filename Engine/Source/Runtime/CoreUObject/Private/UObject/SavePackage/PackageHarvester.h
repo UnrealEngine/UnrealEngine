@@ -5,9 +5,9 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/Queue.h"
-#include "Serialization/ArchiveUObject.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/SavePackage.h"
 
 enum class ESaveableStatus;
 enum class ESaveRealm : uint32;
@@ -19,20 +19,11 @@ struct FWeakObjectPtr;
 struct FLazyObjectPtr;
 struct FSoftObjectPath;
 
-/* Base archive class for FPackageHarvester and FPostSaveArchive used to setup all the common flags. */
-class FArchiveSavePackageCollector : public FArchiveUObject
-{
-public:
-	FArchiveSavePackageCollector(FSaveContext& SaveContext);
-
-	void SetArchiveFlags(FSaveContext& SaveContext);
-};
-
 /**
  * Helper class used to gather all package exports, imports and dependencies to build linker tables when saving packages
  * Gather Export, Imports, Referenced Names, SoftObjectPaths, Custom Object Versions
  */
-class FPackageHarvester : public FArchiveSavePackageCollector
+class FPackageHarvester : public UE::SavePackageUtilities::Private::FArchiveSavePackageCollector
 {
 public:
 	using FExportingRealmsArray = TArray<ESaveRealm, TInlineAllocator<2>>;

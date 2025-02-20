@@ -28,6 +28,8 @@ int32 USavePackageUtilitiesCommandlet::Main(const FString& Params)
 {
 	InitParameters(Params);
 
+	UE::Cook::ICookInfo* CookInfo = nullptr; // TODO: NeedSimpleCookInfoClass
+
 	for (const FString& PackageName : PackageNames)
 	{
 		// Load Package
@@ -41,7 +43,7 @@ int32 USavePackageUtilitiesCommandlet::Main(const FString& Params)
 		if (TargetPlatform != nullptr)
 		{
 			CookContext.Emplace(Package, UE::Cook::ECookType::Unknown,
-				UE::Cook::ECookingDLC::Unknown, TargetPlatform);
+				UE::Cook::ECookingDLC::Unknown, TargetPlatform, CookInfo);
 			CookData.Emplace(*TargetPlatform, *CookContext);
 		}
 

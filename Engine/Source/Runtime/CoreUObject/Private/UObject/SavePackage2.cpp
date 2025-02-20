@@ -9,6 +9,7 @@
 #include "Async/ParallelFor.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
 #include "Internationalization/PackageLocalizationManager.h"
@@ -273,13 +274,14 @@ ESavePackageResult RoutePresave(FSaveContext& SaveContext)
 	// objects likely to not be export will probably not care about PreSave and should be mainly noop
 	TArray<UObject*> ObjectsInPackage;
 	GetObjectsWithPackage(SaveContext.GetPackage(), ObjectsInPackage);
+
+	FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
 	for (UObject* Object : ObjectsInPackage)
 	{
 		// Do not emit unsaveable warning while routing presave. 
 		// this is to prevent warning on objects which won't be harvested later since they are unreferenced
 		if (!SaveContext.IsUnsaveable(Object, SaveContext.GetCachedObjectStatus(Object), false/*bEmitWarning*/))
 		{
-			FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
 			ObjectSaveContext.Object = Object;
 			if (SaveContext.IsCooking() && Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 			{
@@ -288,6 +290,9 @@ ESavePackageResult RoutePresave(FSaveContext& SaveContext)
 				FString PathNameBefore = Object->GetPathName();
 				int32 Before = CrcArchive.Crc32(Object);
 				UE::SavePackageUtilities::CallPreSave(Object, ObjectSaveContext);
+#if WITH_EDITOR
+				UE::SavePackageUtilities::CallCookEventPlatformCookDependencies(Object, ObjectSaveContext);
+#endif
 				int32 After = CrcArchive.Crc32(Object);
 
 				if (Before != After)
@@ -322,6 +327,9 @@ ESavePackageResult RoutePresave(FSaveContext& SaveContext)
 			else
 			{
 				UE::SavePackageUtilities::CallPreSave(Object, ObjectSaveContext);
+#if WITH_EDITOR
+				UE::SavePackageUtilities::CallCookEventPlatformCookDependencies(Object, ObjectSaveContext);
+#endif
 			}
 		}
 	}
@@ -471,9 +479,9 @@ ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 		SaveContext.AddExportedClassesToDependencies();
 	}
 
-	// Contractually all CookBuildDependencies (which come from PreSave or from Serialize) must be declared by this point.
-	// Copy PackageBuildDependencies from CookBuildDependencies and implement our contract that PackageBuildDependencies
-	// are in the name map.
+	// Contractually all BuildResultDependencies (which come from PreSave or from Serialize) must be
+	// declared by this point. Copy PackageBuildDependencies from those lists and implement our contract that
+	// PackageBuildDependencies are in the name map.
 	SaveContext.UpdateEditorRealmPackageBuildDependencies();
 
 	return ReturnSuccessOrCancel();
@@ -1167,7 +1175,7 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 		// Use the custom versions we harvested from the dependency harvesting pass
 		SaveContext.GetLinker()->Summary.SetCustomVersionContainer(SaveContext.GetCustomVersions());
 
-		SaveContext.GetLinker()->SetPortFlags(SaveContext.GetPortFlags());
+		SaveContext.GetLinker()->SetPortFlags(UE::SavePackageUtilities::Private::GetSavePackagePortFlags());
 		if (SaveContext.IsSaveAutoOptional() && SaveContext.GetCurrentHarvestingRealm() == ESaveRealm::Optional)
 		{
 			// Do not filter editor only data when automatically creating optional data using full uncooked objects
@@ -2778,11 +2786,12 @@ ESavePackageResult BeginCachePlatformCookedData(FSaveContext& SaveContext)
  * Archive used during post save serialization.
  * It ignores serialization of primitive types. It is just used to provide a callback hook for UStruct::Serialize and UObject::Serialize to execute custom code.
  */
-class FPostSaveArchive : public FArchiveSavePackageCollector
+class FPostSaveArchive : public UE::SavePackageUtilities::Private::FArchiveSavePackageCollector
 {
 public:
 	FPostSaveArchive(FSaveContext& InContext)
-		: FArchiveSavePackageCollector(InContext)
+		: FArchiveSavePackageCollector(InContext.GetArchiveSavePackageData(), InContext.IsFilterEditorOnly(),
+			InContext.IsSaveUnversionedProperties(), InContext.IsCooking())
 	{
 		//disable the delta serialization to make sure the objects are serialized no matter what.
 		ArNoDelta = true;
