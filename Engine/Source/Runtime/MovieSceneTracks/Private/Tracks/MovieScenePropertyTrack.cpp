@@ -348,7 +348,7 @@ UMovieSceneSection* UMovieScenePropertyTrack::FindOrAddSection(FFrameNumber Time
 	NewSection->SetFlags(RF_Transactional);
 	NewSection->SetRange(TRange<FFrameNumber>::Inclusive(Time, Time));
 
-	Sections.Add(NewSection);
+	UMovieSceneTrack::AddSection(FSectionParameter(*NewSection));
 	
 	bSectionAdded = true;
 
