@@ -1,13 +1,16 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using AutomationTool;
 using Gauntlet;
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.IO;
 using System.Linq;
 using System.Net;
-using System;
-using UnrealBuildTool;
-using AutomationTool;
 using System.Net.NetworkInformation;
-using System.Collections.Generic;
+using UnrealBuildBase;
+using UnrealBuildTool;
 
 namespace EpicGame
 {
@@ -85,6 +88,12 @@ namespace EpicGame
 		/// </summary>
 		[AutoParam]
 		public bool RequiresLogin = false;
+
+		/// <summary>
+		/// Set traces to collect for editor roles, saved to a generated file.
+		/// </summary>
+		[AutoParam]
+		public string EditorTraces { get; set; }
 
 
 		// incrementing value to ensure we can assign unique values to ports etc
@@ -271,6 +280,15 @@ namespace EpicGame
 				if (ConfigRole.Platform == UnrealTargetPlatform.Android)
 				{
 					AppConfig.CommandLine += " -nocrashlytics";
+				}
+			}
+
+			if (ConfigRole.RoleType.IsEditor())
+			{
+				if (!string.IsNullOrEmpty(EditorTraces))
+				{
+					string GeneratedTraceFile = Path.Combine(Unreal.EngineDirectory.FullName, "Programs", "AutomationTool", "Saved", "Logs", "EditorTraces.utrace");
+					AppConfig.CommandLine += $" -trace={EditorTraces} -tracefile={GeneratedTraceFile}";
 				}
 			}
 		}		

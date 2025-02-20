@@ -1,16 +1,16 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using AutomationTool;
 using AutomationTool.DeviceReservation;
-using UnrealBuildTool;
-using System.IO;
 using EpicGames.Core;
-using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using UnrealBuildBase;
+using UnrealBuildTool;
 
 namespace Gauntlet
 {
