@@ -10,6 +10,7 @@
 #include "VisualLogger/VisualLogger.h"
 #include "Engine/World.h"
 #include "MassCommandBuffer.h"
+#include "MassEntityTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassProcessingPhaseManager)
 
@@ -525,6 +526,8 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 		HandlePendingDynamicProcessorOperations(PhaseAsInt);
 	}
 
+	UE_TRACE_MASS_PHASE_BEGIN(PhaseAsInt)
+
 	if (Owner.IsValid()
 		&& ensure(Phase.Phase != EMassProcessingPhase::MAX)
 		&& (ProcessingGraphBuildStates[PhaseAsInt].bNewArchetypes || ProcessingGraphBuildStates[PhaseAsInt].bProcessorsNeedRebuild)
@@ -568,6 +571,7 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 void FMassProcessingPhaseManager::OnPhaseEnd(FMassProcessingPhase& Phase)
 {
 	ensure(CurrentPhase == Phase.Phase);
+	UE_TRACE_MASS_PHASE_END(static_cast<int32>(CurrentPhase))
 	CurrentPhase = EMassProcessingPhase::MAX;
 
 	// The VERY LAST thing we do in FrameEnd is change the Pause state if needed.

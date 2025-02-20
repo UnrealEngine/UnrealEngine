@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassProcessingTypes.h"
+#include "MassEntityTrace.h"
 #if WITH_MASSENTITY_DEBUG
 #include "Containers/ContainersFwd.h"
 #include "MassEntityQuery.h"
@@ -19,6 +20,7 @@ class UMassProcessor;
 struct FMassEntityQuery;
 struct FMassEntityManager;
 struct FMassArchetypeHandle;
+struct FMassArchetypeChunk;
 struct FMassFragmentRequirements;
 struct FMassFragmentRequirementDescription;
 enum class EMassFragmentAccess : uint8;
@@ -71,6 +73,7 @@ namespace UE::Mass::Debug
 	extern MASSENTITY_API bool bAllowProceduralDebuggedEntitySelection;
 	extern MASSENTITY_API bool bAllowBreakOnDebuggedEntity;
 	extern MASSENTITY_API bool bTestSelectedEntityAgainstProcessorQueries;
+	using FArchetypeFunction = TFunction<void(FMassArchetypeHandle)>;
 } // namespace UE::Mass::Debug
 
 #define MASS_IF_ENTITY_DEBUGGED(Manager, EntityHandle) (FMassDebugger::GetSelectedEntity(Manager) == EntityHandle)
@@ -148,9 +151,12 @@ struct MASSENTITY_API FMassDebugger
 		TMultiMap<const UMassProcessor*, FMassEntityHandle> ProcessorBreakpoints;
 		TMultiMap<const UScriptStruct*, FMassEntityHandle> FragmentWriteBreakpoints;
 
-		explicit FEnvironment(const FMassEntityManager& InEntityManager)
-			: EntityManager(InEntityManager.AsWeak())
-		{}
+#if UE_MASS_TRACE_ENABLED
+		FDelegateHandle TraceStartedDelegateHandle;
+#endif
+
+		explicit FEnvironment(const FMassEntityManager& InEntityManager);
+		~FEnvironment();
 
 		bool IsValid() const { return EntityManager.IsValid(); }
 
@@ -172,8 +178,19 @@ struct MASSENTITY_API FMassDebugger
 	static void GetQueryExecutionRequirements(const FMassEntityQuery& Query, FMassExecutionRequirements& OutExecutionRequirements);
 	static TArray<FMassEntityHandle> GetEntitiesMatchingQuery(const FMassEntityManager& EntityManager, const FMassEntityQuery& Query);
 
+	static void ForEachArchetype(const FMassEntityManager& EntitySubsystem, const UE::Mass::Debug::FArchetypeFunction& Function);
 	static TArray<FMassArchetypeHandle> GetAllArchetypes(const FMassEntityManager& EntitySubsystem);
 	static const FMassArchetypeCompositionDescriptor& GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle);
+
+	static uint64 GetArchetypeTraceID(const FMassArchetypeData& ArchetypeData);
+	static uint64 GetArchetypeTraceID(const FMassArchetypeHandle& ArchetypeHandle);
+	
+	static TConstArrayView<FMassEntityHandle> GetEntitiesViewOfArchetype(
+		const FMassArchetypeData& ArchetypeData,
+		const FMassArchetypeChunk& Chunk);
+
+	static const FMassArchetypeData* GetArchetypeData(const FMassArchetypeHandle& ArchetypeHandle);
+	static void EnumerateChunks(const FMassArchetypeData& Archetype, TFunctionRef<void(const FMassArchetypeChunk&)> Fn);
 
 	static void GetArchetypeEntityStats(const FMassArchetypeHandle & ArchetypeHandle, UE::Mass::Debug::FArchetypeStats & OutStats);
 	static const TConstArrayView<FName> GetArchetypeDebugNames(const FMassArchetypeHandle& ArchetypeHandle);

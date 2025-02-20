@@ -10,6 +10,7 @@
 #include "Async/ParallelFor.h"
 #include "Containers/UnrealString.h"
 #include "MassProcessor.h"
+#include "MassEntityTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityQuery)
 
@@ -71,17 +72,20 @@ struct FScopedEntityQueryContext
 //-----------------------------------------------------------------------------
 FMassEntityQuery::FMassEntityQuery(UMassProcessor& Owner)
 {
+	UE_TRACE_MASS_QUERY_CREATED()
 	RegisterWithProcessor(Owner);
 }
 
 FMassEntityQuery::FMassEntityQuery(const TSharedPtr<FMassEntityManager>& EntityManager)
 	: FMassFragmentRequirements(EntityManager)
 {
+	UE_TRACE_MASS_QUERY_CREATED()
 }
 
 FMassEntityQuery::FMassEntityQuery(const TSharedRef<FMassEntityManager>& EntityManager, std::initializer_list<UScriptStruct*> InitList)
 	: FMassFragmentRequirements(EntityManager)
 {
+	UE_TRACE_MASS_QUERY_CREATED()
 	for (const UScriptStruct* FragmentType : InitList)
 	{
 		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
@@ -91,6 +95,7 @@ FMassEntityQuery::FMassEntityQuery(const TSharedRef<FMassEntityManager>& EntityM
 FMassEntityQuery::FMassEntityQuery(const TSharedRef<FMassEntityManager>& EntityManager, TConstArrayView<const UScriptStruct*> InitList)
 	: FMassFragmentRequirements(EntityManager)
 {
+	UE_TRACE_MASS_QUERY_CREATED()
 	for (const UScriptStruct* FragmentType : InitList)
 	{
 		AddRequirement(FragmentType, EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
@@ -99,6 +104,8 @@ FMassEntityQuery::FMassEntityQuery(const TSharedRef<FMassEntityManager>& EntityM
 
 void FMassEntityQuery::RegisterWithProcessor(UMassProcessor& Owner)
 {
+	UE_TRACE_MASS_QUERY_REGISTERED_TO_PROCESSOR(&Owner)
+
 	ExpectedContextType = EMassExecutionContextType::Processor;
 	Owner.RegisterQuery(*this);
 #if WITH_MASSENTITY_DEBUG
@@ -221,6 +228,8 @@ void FMassEntityQuery::ForEachEntityChunk(const FMassArchetypeEntityCollection& 
 
 void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction)
 {
+	UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH()
+
 	checkf(CachedEntityManager == ExecutionContext.GetSharedEntityManager() && CachedEntityManager.IsValid()
 		, TEXT("FMassEntityQuery needs to be initialized with a valid EntityManager and the execution context has to come from the same manager"));
 
@@ -281,6 +290,9 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			ExecutionContext.ApplyFragmentRequirements(*this);
 
 			FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+			
+			UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
+			
 			ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction
 				, GetRequirementsMappingForArchetype(ArchetypeHandle)
 				, ExecutionContext.GetEntityCollection().GetRanges()
@@ -297,6 +309,9 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			{
 				const FMassArchetypeHandle& ArchetypeHandle = ValidArchetypes[ArchetypeIndex];
 				FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+				
+				UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
+
 				ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ChunkCondition);
 				ExecutionContext.ClearFragmentViews(*this);
 			}

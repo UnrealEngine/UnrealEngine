@@ -492,6 +492,7 @@ FMassArchetypeHandle FMassEntityManager::CreateArchetype(const FMassArchetypeCom
 		}
 
 		OnNewArchetypeEvent.Broadcast(FMassArchetypeHandle(ArchetypeDataPtr));
+		UE_TRACE_MASS_ARCHETYPE_CREATED(ArchetypeDataPtr)
 	}
 
 	return FMassArchetypeHelper::ArchetypeHandleFromData(ArchetypeDataPtr);
@@ -573,6 +574,7 @@ FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const FM
 		}
 
 		OnNewArchetypeEvent.Broadcast(FMassArchetypeHandle(ArchetypeDataPtr));
+		UE_TRACE_MASS_ARCHETYPE_CREATED(ArchetypeDataPtr)
 	}
 
 	return FMassArchetypeHelper::ArchetypeHandleFromData(ArchetypeDataPtr);
@@ -817,6 +819,7 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Batch
 	}
 
 	TargetArchetypeHandle.DataPtr->BatchAddEntities(EntityHandles, SharedFragmentValues, TargetArchetypeEntityRanges);
+	UE_TRACE_MASS_ENTITIES_CREATED(EntityHandles, *TargetArchetypeHandle.DataPtr.Get())
 
 	if (EncodedEntitiesWithPayload.GetPayload().IsEmpty() == false)
 	{
@@ -885,6 +888,8 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Inter
 	FMassArchetypeEntityCollection::FEntityRangeArray TargetArchetypeEntityRanges;
 	ArchetypeData->BatchAddEntities(ReservedEntities, SharedFragmentValues, TargetArchetypeEntityRanges);
 
+	UE_TRACE_MASS_ENTITIES_CREATED(ReservedEntities, *ArchetypeData)
+
 	return GetOrMakeCreationContext(ReservedEntities, FMassArchetypeEntityCollection(ArchetypeHandle, MoveTemp(TargetArchetypeEntityRanges)));
 }
 
@@ -901,6 +906,8 @@ void FMassEntityManager::DestroyEntity(FMassEntityHandle Entity)
 		ObserverManager.OnPreEntityDestroyed(Archetype->GetCompositionDescriptor(), Entity);
 		Archetype->RemoveEntity(Entity);
 	}
+	
+	UE_TRACE_MASS_ENTITY_DESTROYED(Entity)
 
 	InternalReleaseEntity(Entity);
 }
@@ -932,6 +939,8 @@ void FMassEntityManager::BatchDestroyEntities(TConstArrayView<FMassEntityHandle>
 		}
 		// else it's a "reserved" entity so it has not been assigned to an archetype yet, no archetype nor observers to notify
 	}
+	
+	UE_TRACE_MASS_ENTITIES_DESTROYED(InEntities)
 
 	GetEntityStorageInterface().Release(InEntities);
 }
@@ -1236,6 +1245,8 @@ void FMassEntityManager::InternalBuildEntity(FMassEntityHandle Entity, const FMa
 	const TSharedPtr<FMassArchetypeData>& NewArchetype = ArchetypeHandle.DataPtr;
 	GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, ArchetypeHandle.DataPtr);
 	NewArchetype->AddEntity(Entity, SharedFragmentValues);
+	
+	UE_TRACE_MASS_ENTITY_CREATED(Entity, *NewArchetype)
 
 	if (IsAllowedToTriggerObservers())
 	{

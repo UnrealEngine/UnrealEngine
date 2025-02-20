@@ -462,6 +462,9 @@ void FMassArchetypeData::MoveEntityToAnotherArchetype(const FMassEntityHandle En
 	const int32 NewIndexWithinChunk = NewAbsoluteIndex % NewArchetype.NumEntitiesPerChunk;
 	FMassArchetypeChunk& NewChunk = NewArchetype.Chunks[NewChunkIndex];
 
+	UE_TRACE_MASS_ARCHETYPE_CREATED(NewArchetype)
+	UE_TRACE_MASS_ENTITY_MOVED(Entity, NewArchetype)
+
 	MoveFragmentsToAnotherArchetypeInternal(NewArchetype, { NewChunk.GetRawMemory(), NewIndexWithinChunk }, { Chunk.GetRawMemory(), IndexWithinChunk }, /*Count=*/1);
 
 	RemoveEntityInternal(AbsoluteIndex);

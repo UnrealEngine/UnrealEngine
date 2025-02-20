@@ -2,6 +2,7 @@
 
 #include "MassDebugger.h"
 #if WITH_MASSENTITY_DEBUG
+#include "Algo/ForEach.h"
 #include "MassProcessor.h"
 #include "MassEntityManager.h"
 #include "MassEntityManagerStorage.h"
@@ -15,6 +16,7 @@
 #include "Engine/Engine.h"
 #include "MassEntityUtils.h"
 #include "MassCommandBuffer.h"
+#include "MassEntityTrace.h"
 
 
 namespace UE::Mass::Debug
@@ -522,6 +524,17 @@ TArray<FMassEntityHandle> FMassDebugger::GetEntitiesMatchingQuery(const FMassEnt
 	return Entities;
 }
 
+void FMassDebugger::ForEachArchetype(const FMassEntityManager& EntityManager, const UE::Mass::Debug::FArchetypeFunction& Function)
+{
+	for (auto& KVP : EntityManager.FragmentHashToArchetypeMap)
+	{
+		for (const TSharedPtr<FMassArchetypeData>& Archetype : KVP.Value)
+		{
+			Function(FMassArchetypeHelper::ArchetypeHandleFromData(Archetype));
+		}
+	}
+}
+
 TArray<FMassArchetypeHandle> FMassDebugger::GetAllArchetypes(const FMassEntityManager& EntityManager)
 {
 	TArray<FMassArchetypeHandle> Archetypes;
@@ -541,6 +554,38 @@ const FMassArchetypeCompositionDescriptor& FMassDebugger::GetArchetypeCompositio
 {
 	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
 	return ArchetypeData.CompositionDescriptor;
+}
+
+uint64 FMassDebugger::GetArchetypeTraceID(const FMassArchetypeData& ArchetypeData)
+{
+	return reinterpret_cast<uint64>(&ArchetypeData);
+}
+
+uint64 FMassDebugger::GetArchetypeTraceID(const FMassArchetypeHandle& ArchetypeHandle)
+{ 
+	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+	return GetArchetypeTraceID(ArchetypeData);
+}
+
+TConstArrayView<FMassEntityHandle> FMassDebugger::GetEntitiesViewOfArchetype(const FMassArchetypeData& ArchetypeData, const FMassArchetypeChunk& Chunk)
+{
+	FMassArchetypeChunk& MutableChunk = const_cast<FMassArchetypeChunk&>(Chunk);
+	TConstArrayView<FMassEntityHandle> View(&MutableChunk.GetEntityArrayElementRef(ArchetypeData.EntityListOffsetWithinChunk, 0), Chunk.GetNumInstances());
+	return View;
+}
+
+const FMassArchetypeData* FMassDebugger::GetArchetypeData(const FMassArchetypeHandle& ArchetypeHandle)
+{
+	FMassArchetypeData* ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandle(ArchetypeHandle);
+	return ArchetypeData;
+}
+
+void FMassDebugger::EnumerateChunks(const FMassArchetypeData& Archetype, TFunctionRef<void(const FMassArchetypeChunk&)> Fn)
+{
+	for (const FMassArchetypeChunk& Chunk : Archetype.Chunks)
+	{
+		Fn(Chunk);
+	}
 }
 
 void FMassDebugger::GetArchetypeEntityStats(const FMassArchetypeHandle& ArchetypeHandle, UE::Mass::Debug::FArchetypeStats& OutStats)
@@ -1160,6 +1205,37 @@ FMassDebugger::FEnvironment& FMassDebugger::GetActiveEnvironment(const FMassEnti
 	checkf(Index != INDEX_NONE, TEXT("Mass Debug Environment not found for specified EntitManager"));
 
 	return ActiveEnvironments[Index];
+}
+
+FMassDebugger::FEnvironment::FEnvironment(const FMassEntityManager& InEntityManager)
+	: EntityManager(InEntityManager.AsWeak())
+{
+#if UE_MASS_TRACE_ENABLED
+	TraceStartedDelegateHandle = FTraceAuxiliary::OnTraceStarted.AddLambda([this](FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+	{
+		if (!EntityManager.IsValid())
+		{
+			return;
+		}
+
+		const FMassEntityManager& Manager = *EntityManager.Pin();
+
+		ForEachArchetype(Manager, [](FMassArchetypeHandle ArchetypeHandle)
+		{
+			UE_TRACE_MASS_ARCHETYPE_CREATED(ArchetypeHandle)
+		});
+
+		FMassTrace::PopulateEntities(Manager);
+
+	});
+#endif
+}
+
+FMassDebugger::FEnvironment::~FEnvironment()
+{
+#if UE_MASS_TRACE_ENABLED
+	FTraceAuxiliary::OnTraceStarted.Remove(TraceStartedDelegateHandle);
+#endif
 }
 
 void FMassDebugger::FEnvironment::ClearBreakpoints()
