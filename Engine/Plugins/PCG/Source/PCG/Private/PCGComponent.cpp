@@ -1170,7 +1170,7 @@ AActor* UPCGComponent::ClearPCGLink(UClass* TemplateActorClass)
 		{
 			Cleanup(true);
 		}
-		else if (NewActor)
+		else
 		{
 			NewActor->Destroy();
 			NewActor = nullptr;
