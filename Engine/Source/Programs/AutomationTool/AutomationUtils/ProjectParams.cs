@@ -30,6 +30,7 @@ namespace AutomationTool
 	[ParamHelp("run", "Run the game after it is built (including server, if -server)", ParamType = typeof(bool))]
 	[ParamHelp("zenstore", "Save cooked output data to the Zen storage server", ParamType = typeof(bool))]
 	[ParamHelp("iterate", "Uses the iterative cooking/deploy", ParamType = typeof(bool))]
+	[ParamHelp("snapshot", "Uses incremental cook on top of the most recently published snapshot", ParamType = typeof(bool))]
 	public interface IProjectParamsHelpers
 	{
 	}
@@ -399,6 +400,7 @@ namespace AutomationTool
 			this.IgnoreCookErrors = InParams.IgnoreCookErrors;
 			this.KeepFileOpenLog = InParams.KeepFileOpenLog;
 			this.FastCook = InParams.FastCook;
+			this.Snapshot = InParams.Snapshot;
 			this.Devices = InParams.Devices;
 			this.DeviceNames = InParams.DeviceNames;
 			this.ServerDevice = InParams.ServerDevice;
@@ -606,6 +608,7 @@ namespace AutomationTool
 			string AdditionalPackageOptions = null,
 			bool? IterativeDeploy = null,
 			bool? FastCook = null,
+			bool? Snapshot = null,
 			bool? IgnoreCookErrors = null,
 			bool? KeepFileOpenLog = null,
 			bool? CodeSign = null,
@@ -956,6 +959,7 @@ namespace AutomationTool
 
 			this.IterativeDeploy = GetParamValueIfNotSpecified(Command, IterativeDeploy, this.IterativeDeploy, new string[] {"iterativedeploy", "iterate" } );
 			this.FastCook = GetParamValueIfNotSpecified(Command, FastCook, this.FastCook, "FastCook");
+			this.Snapshot = GetParamValueIfNotSpecified(Command, Snapshot, this.Snapshot, "Snapshot");
 			this.IgnoreCookErrors = GetParamValueIfNotSpecified(Command, IgnoreCookErrors, this.IgnoreCookErrors, "IgnoreCookErrors");
 			this.KeepFileOpenLog = GetParamValueIfNotSpecified(Command, KeepFileOpenLog, this.KeepFileOpenLog, "KeepFileOpenLog");
 
@@ -2033,6 +2037,12 @@ namespace AutomationTool
 
 		[Help("FastCook", "Uses fast cook path if supported by target")]
 		public bool FastCook;
+
+		/// <summary>
+		/// Cook: Retrieve the most recently published snapshot and cook incrementally on top of that
+		/// </summary>
+		[Help("Snapshot", "Uses incremental cooking on top of the most recently published snapshot for the project")]
+		public bool Snapshot;
 
 		/// <summary>
 		/// Cook: Ignores cook errors and continues with packaging etc.

@@ -11,8 +11,10 @@ using AutomationTool;
 using UnrealBuildTool;
 using System.Collections.Concurrent;
 using EpicGames.Core;
+using EpicGames.ProjectStore;
 using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
+using System.Runtime.InteropServices;
 
 namespace AutomationScripts
 {
@@ -52,6 +54,10 @@ namespace AutomationScripts
 			if (Params.FastCook)
 			{
 				CommandletParams += " -FastCook";
+			}
+			if (Params.Snapshot)
+			{
+				CommandletParams += " -cookincremental";
 			}
 			if (Params.IterativeCooking)
 			{
@@ -291,6 +297,11 @@ namespace AutomationScripts
 					// get the parameters to CBTB
 					GetCookByTheBookCommandletParams(Params, out CommandletParams, out MapsToCook, out DirectoriesToCook, out InternationalizationPreset, out CulturesToCook, out PlatformsToCook);
 
+					if (Params.Snapshot)
+					{
+						ImportSnapshots(Params, PlatformsToCook);
+					}
+
 					// run a blocking cook
 					CookCommandlet(Params.RawProjectPath, Params.UnrealExe, MapsToCook, DirectoriesToCook, InternationalizationPreset, CulturesToCook, PlatformsToCook, CommandletParams);
 				}
@@ -323,6 +334,68 @@ namespace AutomationScripts
 
 			Logger.LogInformation("Cook command time: {0:0.00} s", (DateTime.UtcNow - StartTime).TotalMilliseconds / 1000);
 			Logger.LogInformation("********** COOK COMMAND COMPLETED **********");
+		}
+
+		private struct CloudConfiguration
+		{
+			public string Host = "";
+			public string BuildsNamespace = "";
+			public string OAuthProviderIdentifier = "";
+
+			public CloudConfiguration()
+			{
+			}
+		}
+
+		private static void ImportSnapshots(ProjectParams Params, string PlatformsToCook)
+		{
+			FileReference ZenLaunchExe = new FileReference(Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", HostPlatform.Current.HostEditorPlatform.ToString(), String.Format("ZenLaunch{0}", RuntimePlatform.ExeExtension)));
+			StringBuilder ZenLaunchCommandline = new StringBuilder();
+			ZenLaunchCommandline.AppendFormat("{0} -SponsorProcessID={1}", CommandUtils.MakePathSafeToUseWithCommandLine(Params.RawProjectPath.FullName), Environment.ProcessId);
+			CommandUtils.Run(ZenLaunchExe.FullName, ZenLaunchCommandline.ToString());
+
+			ConfigHierarchy HostPlatformConfig = Params.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
+			if (!HostPlatformConfig.TryGetValueGeneric("StorageServers", "Cloud", out CloudConfiguration cloudConfig))
+			{
+				throw new AutomationException("Failed to read config values for storage servers");
+			}
+
+			UnrealCloudDDCBuildIndex BuildIndex = new UnrealCloudDDCBuildIndex(cloudConfig.Host.Split(";")[0], cloudConfig.BuildsNamespace, cloudConfig.OAuthProviderIdentifier, (string app, string commandLine) => CommandUtils.Run(app, commandLine));
+
+			DirectoryReference PlatformCookedDirectory;
+			if (String.IsNullOrEmpty(Params.CookOutputDir))
+			{
+				PlatformCookedDirectory = new DirectoryReference(Path.Combine(Params.RawProjectPath.Directory.FullName, "Saved", "Cooked", "{Platform}"));
+			}
+			else
+			{
+				PlatformCookedDirectory = new DirectoryReference(Params.CookOutputDir);
+			}
+
+			List<string> Platforms = PlatformsToCook.Split("+").ToList();
+			List<string> Runtimes = new List<string>();
+
+			if (Params.HasGameTargetDetected)
+			{
+				Runtimes.Add("game");
+			}
+			else if (Params.HasClientTargetDetected)
+			{
+				Runtimes.Add("client");
+			}
+			if (Params.DedicatedServer)
+			{
+				Runtimes.Add("server");
+			}
+
+			foreach (string Platform in Platforms)
+			{
+				foreach (string Runtime in Runtimes)
+				{
+					EpicGames.ProjectStore.Build Snapshot = BuildIndex.GetBuild(CommandUtils.P4Env.Branch, Params.ShortProjectName, Platform, Runtime, CommandUtils.P4Env.Changelist, true);
+					Snapshot.Import(Params.RawProjectPath, PlatformCookedDirectory, false, false);
+				}
+			}
 		}
 
 		public struct FileInfo
