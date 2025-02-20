@@ -3506,9 +3506,16 @@ void AppendShaderDependencies(
 	for (const FShaderTypeDependency& ShaderTypeDependency : ShaderTypeDependencies)
 	{
 		const FShaderType* ShaderType = FindShaderTypeByName(ShaderTypeDependency.ShaderTypeName);
-		checkf(ShaderType != nullptr,
-			TEXT("Failed to find FShaderType for dependency %hs (total in the NameToTypeMap: %d)"),
-			ShaderTypeDependency.ShaderTypeName.GetDebugString().String.Get(), FShaderType::GetNameToTypeMap().Num());
+		if (ShaderType == nullptr)
+		{
+			// If we're reading a serialized dependency that no longer exists, simply continue.
+			// This will generate a new key and invalidate the asset, causing the asset to be re-cooked.
+			UE_LOG(
+				LogShaders, Display, TEXT("Failed to find FShaderType for dependency %hs (total in the NameToTypeMap: %d)"),
+				ShaderTypeDependency.ShaderTypeName.GetDebugString().String.Get(), FShaderType::GetNameToTypeMap().Num()
+			);
+			continue;
+		}
 
 		KeyGen.AppendSeparator();
 		KeyGen.Append(ShaderType->GetName());
@@ -3547,9 +3554,16 @@ void AppendShaderDependencies(
 	for (const FShaderPipelineTypeDependency& Dependency : ShaderPipelineTypeDependencies)
 	{
 		const FShaderPipelineType* ShaderPipelineType = FShaderPipelineType::GetShaderPipelineTypeByName(Dependency.ShaderPipelineTypeName);
-		checkf(ShaderPipelineType != nullptr,
-			TEXT("Failed to find FShaderPipelineType for dependency %hs (total in the NameToTypeMap: %d)"),
-			Dependency.ShaderPipelineTypeName.GetDebugString().String.Get(), FShaderType::GetNameToTypeMap().Num());
+		if (ShaderPipelineType == nullptr)
+		{
+			// If we're reading a serialized dependency that no longer exists, simply continue.
+			// This will generate a new key and invalidate the asset, causing the asset to be re-cooked.
+			UE_LOG(
+				LogShaders, Display, TEXT("Failed to find FShaderPipelineType for dependency %hs (total in the NameToTypeMap: %d)"),
+				Dependency.ShaderPipelineTypeName.GetDebugString().String.Get(), FShaderType::GetNameToTypeMap().Num()
+			);
+			continue;
+		}
 
 		KeyGen.AppendSeparator();
 		KeyGen.Append(ShaderPipelineType->GetName());

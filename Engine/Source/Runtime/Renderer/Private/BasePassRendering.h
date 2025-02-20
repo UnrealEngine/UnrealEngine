@@ -797,7 +797,40 @@ bool GetBasePassShaders(
 	TShaderRef<TBasePassVertexShaderPolicyParamType<LightMapPolicyType>>* VertexShader,
 	TShaderRef<TBasePassPixelShaderPolicyParamType<LightMapPolicyType>>* PixelShader,
 	bool bIsForOITPass = false
-);
+)
+{
+	FMaterialShaderTypes ShaderTypes;
+	if (VertexShader)
+	{
+		ShaderTypes.AddShaderType<TBasePassVS<LightMapPolicyType>>();
+	}
+
+	if (PixelShader)
+	{
+		switch (GBufferLayout)
+		{
+		case GBL_Default:
+			AddBasePassPixelShader<LightMapPolicyType, GBL_Default>(bEnableSkyLight, ShaderTypes, bIsForOITPass);
+			break;
+		case GBL_ForceVelocity:
+			AddBasePassPixelShader<LightMapPolicyType, GBL_ForceVelocity>(bEnableSkyLight, ShaderTypes, bIsForOITPass);
+			break;
+		default:
+			check(false);
+			break;
+		}
+	}
+
+	FMaterialShaders Shaders;
+	if (!Material.TryGetShaders(ShaderTypes, VertexFactoryType, Shaders))
+	{
+		return false;
+	}
+
+	Shaders.TryGetVertexShader(VertexShader);
+	Shaders.TryGetPixelShader(PixelShader);
+	return true;
+}
 
 template <>
 bool GetBasePassShaders<FUniformLightMapPolicy>(
