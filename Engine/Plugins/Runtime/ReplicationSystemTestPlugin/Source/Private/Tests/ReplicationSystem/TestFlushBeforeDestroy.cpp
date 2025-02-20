@@ -8,6 +8,7 @@
 #include "Misc/ScopeExit.h"
 #include "NetBlob/PartialNetBlobTestFixture.h"
 #include "NetBlob/MockNetBlob.h"
+#include "UObject/CoreNetTypes.h"
 
 namespace UE::Net::Private
 {
