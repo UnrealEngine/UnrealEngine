@@ -428,19 +428,49 @@ public:
 		double NearestT;
 		int TID;
 		FVector3d BaryCoords;
-		FindNearestHitTriangle(Ray, NearestT, TID, BaryCoords, Options);
+		FindNearestHitTriangleImpl<FRay3d>(Ray, NearestT, TID, BaryCoords, Options);
 		return TID;
 	}
 
 	virtual bool FindNearestHitTriangle(const FRay3d& Ray, double& NearestT, int& TID, const FQueryOptions& Options = FQueryOptions()) const override
 	{
 		FVector3d BaryCoords;
-		return FindNearestHitTriangle(Ray, NearestT, TID, BaryCoords, Options);
+		return FindNearestHitTriangleImpl<FRay3d>(Ray, NearestT, TID, BaryCoords, Options);
 	}
 
 	virtual bool FindNearestHitTriangle(
 		const FRay3d& Ray, double& NearestT, int& TID, FVector3d& BaryCoords,
 		const FQueryOptions& Options = FQueryOptions()) const override
+	{
+		return FindNearestHitTriangleImpl<FRay3d>(Ray, NearestT, TID, BaryCoords, Options);
+	}
+
+	bool FindNearestHitTriangle(
+		const FWatertightRay3d& Ray, double& NearestT, int& TID, FVector3d& BaryCoords,
+		const FQueryOptions& Options = FQueryOptions()) const
+	{
+		return FindNearestHitTriangleImpl<FWatertightRay3d>(Ray, NearestT, TID, BaryCoords, Options);
+	}
+	
+	virtual bool FindAllHitTriangles(
+		const FRay3d& Ray, TArray<MeshIntersection::FHitIntersectionResult>& OutHits,
+		const FQueryOptions& Options = FQueryOptions()) const override
+	{
+		return FindAllHitTrianglesImpl<FRay3d>(Ray, OutHits, Options);
+	}
+
+	bool FindAllHitTriangles(
+		const FWatertightRay3d& Ray, TArray<MeshIntersection::FHitIntersectionResult>& OutHits,
+		const FQueryOptions& Options = FQueryOptions()) const
+	{
+		return FindAllHitTrianglesImpl<FWatertightRay3d>(Ray, OutHits, Options);
+	}
+private:
+
+	template<typename RayType>
+	bool FindNearestHitTriangleImpl(
+		const RayType& Ray, double& NearestT, int& TID, FVector3d& BaryCoords,
+		const FQueryOptions& Options = FQueryOptions()) const
 	{
 		TID = IndexConstants::InvalidID;
 		BaryCoords = FVector3d::Zero();
@@ -458,10 +488,11 @@ public:
 		FindHitTriangle(RootIndex, Ray, NearestT, TID, BaryCoords, Options);
 		return TID != IndexConstants::InvalidID;
 	}
-	
-	virtual bool FindAllHitTriangles(
-		const FRay3d& Ray, TArray<MeshIntersection::FHitIntersectionResult>& OutHits,
-		const FQueryOptions& Options = FQueryOptions()) const override
+
+	template<typename RayType>
+	bool FindAllHitTrianglesImpl(
+		const RayType& Ray, TArray<MeshIntersection::FHitIntersectionResult>& OutHits,
+		const FQueryOptions& Options = FQueryOptions()) const
 	{
 		if ( ensure(IsValid(Options.bAllowUnsafeModifiedMeshQueries)) == false )
 		{
@@ -487,8 +518,9 @@ public:
 	}
 
 protected:
+	template<typename RayType = FRay3d>
 	void FindHitTriangle(
-		int IBox, const FRay3d& Ray, double& NearestT, int& TID, FVector3d& BaryCoords,
+		int IBox, const RayType& Ray, double& NearestT, int& TID, FVector3d& BaryCoords,
 		const FQueryOptions& Options = FQueryOptions()) const
 	{
 		int idx = BoxToIndex[IBox];
@@ -505,7 +537,7 @@ protected:
 				}
 
 				Mesh->GetTriVertices(ti, Triangle.V[0], Triangle.V[1], Triangle.V[2]);
-				FIntrRay3Triangle3d Query = FIntrRay3Triangle3d(Ray, Triangle);
+				TIntrRay3Triangle3<double, RayType> Query(Ray, Triangle);
 				if (Query.Find())
 				{
 					if (Query.RayParameter < NearestT)
@@ -564,8 +596,9 @@ protected:
 		}
 	}
 
+	template<typename RayType = FRay3d>
 	void FindHitTriangles(
-		int IBox, const FRay3d& Ray, TArray<MeshIntersection::FHitIntersectionResult>& Intersections,
+		int IBox, const RayType& Ray, TArray<MeshIntersection::FHitIntersectionResult>& Intersections,
 		const FQueryOptions& Options = FQueryOptions()) const
 	{
 		// Note: using TNumericLimits<float>::Max() here because we need to use <= to compare Box hit
@@ -588,7 +621,7 @@ protected:
 				}
 
 				Mesh->GetTriVertices(ti, Triangle.V[0], Triangle.V[1], Triangle.V[2]);
-				FIntrRay3Triangle3d Query = FIntrRay3Triangle3d(Ray, Triangle);
+				TIntrRay3Triangle3<double, RayType> Query(Ray, Triangle);
 				if (Query.Find() && Query.RayParameter <= MaxDistance + e)
 				{
 					MeshIntersection::FHitIntersectionResult NewIntersection({ti, Query.RayParameter, Query.TriangleBaryCoords});
@@ -676,6 +709,7 @@ protected:
 					continue;
 				}
 				Mesh->GetTriVertices(ti, A, B, C);
+				// TODO: RayTriangleTest does most of the work of Query.Find(); test if it's faster to just do Query.Find() directly.
 				if ( IntersectionUtil::RayTriangleTest(Ray.Origin, Ray.Direction, A,B,C) ) 
 				{
 					FIntrRay3Triangle3d Query = FIntrRay3Triangle3d(Ray, FTriangle3d(A,B,C));
@@ -1136,14 +1170,15 @@ public:
 		return Box.Contains(P);
 	}
 
-	double box_ray_intersect_t(int IBox, const FRay3d& Ray) const
+	template<typename RayType>
+	double box_ray_intersect_t(int IBox, const RayType& Ray) const
 	{
 		const FVector3d& c = BoxCenters[IBox];
 		FVector3d e = BoxExtents[IBox] + BoxEps;
 		FAxisAlignedBox3d Box(c - e, c + e);
 
 		double ray_t = TNumericLimits<double>::Max();
-		if (FIntrRay3AxisAlignedBox3d::FindIntersection(Ray, Box, ray_t))
+		if (FIntrRay3AxisAlignedBox3d::FindIntersection(Ray.Origin, Ray.Direction, Box, ray_t))
 		{
 			return ray_t;
 		}

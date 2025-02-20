@@ -451,12 +451,13 @@ public:
 	/**
 	 * convenience function to construct a IntrRay3Triangle3 object for a Mesh triangle
 	 */
-	static FIntrRay3Triangle3d RayTriangleIntersection(const TriangleMeshType& Mesh, int TriIdx, const FRay3d& Ray)
+	template<typename RayType = FRay3d>
+	static FIntrRay3Triangle3d RayTriangleIntersection(const TriangleMeshType& Mesh, int TriIdx, const RayType& Ray)
 	{
 		FTriangle3d Triangle;
 		Mesh.GetTriVertices(TriIdx, Triangle.V[0], Triangle.V[1], Triangle.V[2]);
 
-		FIntrRay3Triangle3d Query(Ray, Triangle);
+		TIntrRay3Triangle3<double, RayType> Query(Ray, Triangle);
 		Query.Find();
 		return Query;
 	}

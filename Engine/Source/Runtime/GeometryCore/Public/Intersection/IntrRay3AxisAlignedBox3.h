@@ -107,7 +107,19 @@ public:
 	 * @param RayParamOut ray intersect T-value, or TNumericLimits::Max()
 	 * @return true if ray intersects box
 	 */
-	static bool FindIntersection(const TRay<RealType>& Ray, const TAxisAlignedBox3<RealType>& Box, RealType& RayParamOut)
+	inline static bool FindIntersection(const TRay<RealType>& Ray, const TAxisAlignedBox3<RealType>& Box, RealType& RayParamOut)
+	{
+		return FindIntersection(Ray.Origin, Ray.Direction, Box, RayParamOut);
+	}
+	/**
+	 * Find intersection of ray with AABB and returns ray T-value of intersection point (or TNumericLimits::Max() on miss)
+	 * @param Origin query ray origin
+	 * @param Direction query ray direction
+	 * @param Box query box
+	 * @param RayParamOut ray intersect T-value, or TNumericLimits::Max()
+	 * @return true if ray intersects box
+	 */
+	static bool FindIntersection(const TVector<RealType>& Origin, const TVector<RealType>& Direction, const TAxisAlignedBox3<RealType>& Box, RealType& RayParamOut)
 	{
 		RealType RayParam0 = 0.0;
 		RealType RayParam1 = TNumericLimits<RealType>::Max();
@@ -115,7 +127,7 @@ public:
 		TVector<RealType> Point0 = TVector<RealType>::Zero();
 		TVector<RealType> Point1 = TVector<RealType>::Zero();
 		EIntersectionType Type = EIntersectionType::Empty;
-		DoClipping(RayParam0, RayParam1, Ray.Origin, Ray.Direction, Box,
+		DoClipping(RayParam0, RayParam1, Origin, Direction, Box,
 			true, Quantity, Point0, Point1, Type);
 
 		if (Type != EIntersectionType::Empty) 

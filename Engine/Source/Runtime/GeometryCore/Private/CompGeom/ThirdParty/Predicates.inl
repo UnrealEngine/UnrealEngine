@@ -1471,6 +1471,8 @@ REAL orient2dslow(const REAL *pa, const REAL *pb, const REAL *pc)
 }
 
 // @UE BEGIN
+#if UE_EXACT_PREDICATE_DOUBLE_PRECISION
+// The double precision case -- use dekker two_product for additional precision
 REAL orient2dadapt_origin(const REAL acx, const REAL acy, const REAL bcx, const REAL bcy)
 {
 	// for the case where c is 0,0, orient2dadapt boils down to just doing the dekker double-REAL approximation
@@ -1499,42 +1501,33 @@ REAL orient2dadapt_origin(const REAL acx, const REAL acy, const REAL bcx, const 
 	det = estimate(4, B);
 	return det;
 }
+#else
+// The single precision case -- just use doubles for the required extra precision
+REAL orient2dadapt_origin(const REAL ax, const REAL ay, const REAL bx, const REAL by)
+{
+	double detleft = double(ax) * double(by);
+	double detright = double(ay) * double(bx);
+	return REAL(detleft - detright);
+}
+#endif
 
 REAL orient2d_origin(const REAL ax, const REAL ay, const REAL bx, const REAL by)
 {
 	REAL detleft, detright, det;
-	REAL detsum, errbound;
 
 	detleft = ax * by;
 	detright = ay * bx;
 	det = detleft - detright;
 
-	if (detleft > 0.0) {
-		if (detright <= 0.0) {
-			return det;
-		}
-		else {
-			detsum = detleft + detright;
-		}
+	// since float rounding happens after multiply, and should preserve order, only ambiguous case is the exact zero
+	if (det == 0)
+	{
+		return orient2dadapt_origin(ax, ay, bx, by);
 	}
-	else if (detleft < 0.0) {
-		if (detright >= 0.0) {
-			return det;
-		}
-		else {
-			detsum = -detleft - detright;
-		}
-	}
-	else {
+	else
+	{
 		return det;
 	}
-
-	errbound = ccwerrboundA * detsum;
-	if ((det >= errbound) || (-det >= errbound)) {
-		return det;
-	}
-
-	return orient2dadapt_origin(ax, ay, bx, by);
 }
 // @UE END
 

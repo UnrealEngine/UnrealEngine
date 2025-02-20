@@ -152,7 +152,9 @@ namespace ShewchukExactPredicatesFloat
 {
 
 #define REAL float
+#define UE_EXACT_PREDICATE_DOUBLE_PRECISION 0
 #include "Predicates.inl"
+#undef UE_EXACT_PREDICATE_DOUBLE_PRECISION
 
 } // namespace ShewchukExactPredicatesFloat
 
@@ -161,7 +163,9 @@ namespace ShewchukExactPredicates
 {
 
 #define REAL double
+#define UE_EXACT_PREDICATE_DOUBLE_PRECISION 1
 #include "Predicates.inl"
+#undef UE_EXACT_PREDICATE_DOUBLE_PRECISION
 
 } // namespace ShewchukExactPredicates
 
