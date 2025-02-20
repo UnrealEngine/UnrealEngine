@@ -281,6 +281,8 @@ UMovieSceneDoubleVectorSection::UMovieSceneDoubleVectorSection(const FObjectInit
 {
 	ChannelsUsed = 0;
 	bSupportsInfiniteRange = true;
+
+	EvalOptions.EnableAndSetCompletionMode(EMovieSceneCompletionMode::ProjectDefault);
 	BlendType = EMovieSceneBlendType::Absolute;
 }
 
