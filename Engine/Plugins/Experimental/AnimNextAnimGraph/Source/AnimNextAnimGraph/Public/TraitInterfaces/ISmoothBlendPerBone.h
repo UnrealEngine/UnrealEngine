@@ -19,7 +19,7 @@ namespace UE::AnimNext
 	 */
 	struct ANIMNEXTANIMGRAPH_API ISmoothBlendPerBone : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(ISmoothBlendPerBone, 0xb29ee376)
+		DECLARE_ANIM_TRAIT_INTERFACE(ISmoothBlendPerBone)
 
 		// Returns the desired blend profile for the specified child
 		virtual TSharedPtr<const IBlendProfileInterface> GetBlendProfile(FExecutionContext& Context, const TTraitBinding<ISmoothBlendPerBone>& Binding, int32 ChildIndex) const;

@@ -19,7 +19,7 @@ namespace UE::AnimNext
 	 */
 	struct ANIMNEXTANIMGRAPH_API IInertializerBlend : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(IInertializerBlend, 0x3856b8e9)
+		DECLARE_ANIM_TRAIT_INTERFACE(IInertializerBlend)
 
 		// Returns the desired blend time for the specified child
 		virtual float GetBlendTime(FExecutionContext& Context, const TTraitBinding<IInertializerBlend>& Binding, int32 ChildIndex) const;

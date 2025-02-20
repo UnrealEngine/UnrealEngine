@@ -17,7 +17,7 @@ namespace UE::AnimNext
 	 */
 	struct ANIMNEXTANIMGRAPH_API IGarbageCollection : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(IGarbageCollection, 0x231a2017)
+		DECLARE_ANIM_TRAIT_INTERFACE(IGarbageCollection)
 
 
 		// Registers the provided binding for GC callback

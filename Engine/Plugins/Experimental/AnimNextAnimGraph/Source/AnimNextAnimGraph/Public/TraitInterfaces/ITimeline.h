@@ -190,7 +190,7 @@ namespace UE::AnimNext
 	 */
 	struct ANIMNEXTANIMGRAPH_API ITimeline : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(ITimeline, 0x53760727)
+		DECLARE_ANIM_TRAIT_INTERFACE(ITimeline)
 
 		// Returns the sync markers of this timeline sorted by time
 		virtual void GetSyncMarkers(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const;

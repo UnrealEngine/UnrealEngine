@@ -231,7 +231,7 @@ namespace UE::AnimNext
 
 	struct IScopedTagInterface : IScopedTraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(IScopedTagInterface, 0xb8f4b397)
+		DECLARE_ANIM_TRAIT_INTERFACE(IScopedTagInterface)
 
 		virtual FName GetTag(const FExecutionContext& Context, const TTraitBinding<IScopedTagInterface>& Binding) const;
 
@@ -359,7 +359,7 @@ namespace UE::AnimNext
 
 	struct ITraitInterfaceTestA : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(ITraitInterfaceTestA, 0xc6d4bde9)
+		DECLARE_ANIM_TRAIT_INTERFACE(ITraitInterfaceTestA)
 
 	#if WITH_EDITOR
 		virtual const FText& GetDisplayName() const override
@@ -379,7 +379,7 @@ namespace UE::AnimNext
 
 	struct ITraitInterfaceTestB : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(ITraitInterfaceTestB, 0xc0eadb31)
+		DECLARE_ANIM_TRAIT_INTERFACE(ITraitInterfaceTestB)
 
 	#if WITH_EDITOR
 		virtual const FText& GetDisplayName() const override

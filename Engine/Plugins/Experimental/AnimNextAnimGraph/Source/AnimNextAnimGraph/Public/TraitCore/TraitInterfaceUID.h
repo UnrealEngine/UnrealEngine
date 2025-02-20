@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Hash/Fnv.h"
 
 namespace UE::AnimNext
 {
@@ -13,32 +14,37 @@ namespace UE::AnimNext
 	 * FTraitInterfaceUID
 	 *
 	 * Encapsulates an interface global UID.
-	 * The string is exposed in non-shipping builds for logging and debugging purposes.
-	 * The UID should be generated from the provided string using FNV1a with 32 bits.
 	 *
-	 * The whole struct is meant to be 'constexpr' to allow inlining in interface queries.
+	 * The whole struct is meant to be 'constexpr' to allow inlining within the assembly as constants.
 	 */
 	struct FTraitInterfaceUID final
 	{
 		// Constructs an invalid UID
 		constexpr FTraitInterfaceUID()
 			: UID(INVALID_UID)
-#if !UE_BUILD_SHIPPING
+#if !UE_BUILD_SHIPPING || WITH_EDITOR
 			, InterfaceName(TEXT("<Invalid Interface UID>"))
 #endif
 		{}
 
-		// Constructs an interface UID
-		explicit constexpr FTraitInterfaceUID(FTraitInterfaceUIDRaw InUID, const TCHAR* InInterfaceName = TEXT("<Unknown Trait Interface Name>"))
+		// Constructs an interface UID from its raw value
+		explicit constexpr FTraitInterfaceUID(FTraitInterfaceUIDRaw InUID)
 			: UID(InUID)
-#if !UE_BUILD_SHIPPING
-			, InterfaceName(InInterfaceName)
+#if !UE_BUILD_SHIPPING || WITH_EDITOR
+			, InterfaceName(TEXT("<Unknown Trait Interface Name>"))
 #endif
 		{
 		}
 
-#if !UE_BUILD_SHIPPING
-		// Returns a literal string to the interface name
+		// Constructs a trait UID from a string literal
+		template<typename CharType, int32 Len>
+		static UE_CONSTEVAL FTraitInterfaceUID MakeUID(const CharType(&InInterfaceName)[Len]) noexcept
+		{
+			return FTraitInterfaceUID(UE::HashStringFNV1a<FTraitInterfaceUIDRaw>(MakeStringView(InInterfaceName, Len - 1)), InInterfaceName);
+		}
+
+#if !UE_BUILD_SHIPPING || WITH_EDITOR
+		// Returns a string literal to the interface name
 		constexpr const TCHAR* GetInterfaceName() const { return InterfaceName; }
 #endif
 
@@ -50,6 +56,15 @@ namespace UE::AnimNext
 
 	private:
 		static constexpr FTraitInterfaceUIDRaw INVALID_UID = 0;
+
+		// Constructs an interface UID
+		explicit constexpr FTraitInterfaceUID(FTraitInterfaceUIDRaw InUID, const TCHAR* InInterfaceName) noexcept
+			: UID(InUID)
+#if !UE_BUILD_SHIPPING || WITH_EDITOR
+			, InterfaceName(InInterfaceName)
+#endif
+		{
+		}
 
 		FTraitInterfaceUIDRaw		UID;
 

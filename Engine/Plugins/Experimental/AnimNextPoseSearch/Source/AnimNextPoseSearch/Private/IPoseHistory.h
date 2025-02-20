@@ -18,7 +18,7 @@ namespace UE::AnimNext
 	 */
 	struct IPoseHistory : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(IPoseHistory, 0x1c2cffc4)
+		DECLARE_ANIM_TRAIT_INTERFACE(IPoseHistory)
 
 		virtual const UE::PoseSearch::IPoseHistory* GetPoseHistory(FExecutionContext& Context, const TTraitBinding<IPoseHistory>& Binding) const;
 

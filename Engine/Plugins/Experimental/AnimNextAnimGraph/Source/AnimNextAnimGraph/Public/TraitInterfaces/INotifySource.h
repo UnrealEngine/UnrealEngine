@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -17,7 +17,7 @@ namespace UE::AnimNext
 	 */
 	struct ANIMNEXTANIMGRAPH_API INotifySource : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(INotifySource, 0x0be015e0)
+		DECLARE_ANIM_TRAIT_INTERFACE(INotifySource)
 
 		// Returns the events of this timeline in the specified time interval
 		virtual void GetNotifies(FExecutionContext& Context, const TTraitBinding<INotifySource>& Binding, float StartPosition, float Duration, bool bLooping, TArray<FAnimNotifyEventReference>& OutNotifies) const;

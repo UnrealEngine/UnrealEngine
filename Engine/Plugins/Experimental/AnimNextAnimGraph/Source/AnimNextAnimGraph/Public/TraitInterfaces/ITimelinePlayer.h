@@ -15,7 +15,7 @@ namespace UE::AnimNext
 	 */
 	struct ANIMNEXTANIMGRAPH_API ITimelinePlayer : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(ITimelinePlayer, 0xce8c6566)
+		DECLARE_ANIM_TRAIT_INTERFACE(ITimelinePlayer)
 
 		// Advances time by the provided delta time (positive or negative) on this timeline player
 		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const;

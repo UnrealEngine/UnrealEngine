@@ -20,7 +20,7 @@ namespace UE::AnimNext
 	 */
 	struct ANIMNEXTANIMGRAPH_API IBlendStack : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(IBlendStack, 0xf3468e64)
+		DECLARE_ANIM_TRAIT_INTERFACE(IBlendStack)
 
 		enum class EBlendMode : uint8
 		{

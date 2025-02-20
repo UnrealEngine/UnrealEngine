@@ -23,7 +23,7 @@ namespace UE::AnimNext
 	 */
 	struct ANIMNEXTANIMGRAPH_API IAttributeProvider : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(IAttributeProvider, 0x698139d1)
+		DECLARE_ANIM_TRAIT_INTERFACE(IAttributeProvider)
 
 		// Returns a callback that can be used to extract root motion at a later time
 		virtual FOnExtractRootMotionAttribute GetOnExtractRootMotionAttribute(FExecutionContext& Context, const TTraitBinding<IAttributeProvider>& Binding) const;

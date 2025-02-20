@@ -21,7 +21,7 @@ namespace UE::AnimNext
 	 */
 	struct IHierarchy : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(IHierarchy, 0x846d8a37)
+		DECLARE_ANIM_TRAIT_INTERFACE(IHierarchy)
 
 		// Returns the number of children of the trait implementation (not the whole stack)
 		// Includes inactive children

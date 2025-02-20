@@ -13,9 +13,9 @@ namespace UE::AnimNext
 // Helper macros
 
 // In a trait interface struct declaration, this macro declares the necessary boilerplate we require
-#define DECLARE_ANIM_TRAIT_INTERFACE(InterfaceName, InterfaceNameHash) \
+#define DECLARE_ANIM_TRAIT_INTERFACE(InterfaceName) \
 	/* Globally unique UID for this interface */ \
-	static constexpr UE::AnimNext::FTraitInterfaceUID InterfaceUID = UE::AnimNext::FTraitInterfaceUID(InterfaceNameHash, TEXT(#InterfaceName)); \
+	static constexpr UE::AnimNext::FTraitInterfaceUID InterfaceUID = UE::AnimNext::FTraitInterfaceUID::MakeUID(TEXT(#InterfaceName)); \
 	virtual UE::AnimNext::FTraitInterfaceUID GetInterfaceUID() const override { return InterfaceUID; }
 
 // Allows a trait interface to auto-register and unregister within the current execution scope
@@ -40,7 +40,7 @@ namespace UE::AnimNext
 		// The globally unique UID for this interface
 		// Derived types will have their own InterfaceUID member that hides/aliases/shadows this one
 		// @see DECLARE_ANIM_TRAIT_INTERFACE
-		static constexpr FTraitInterfaceUID InterfaceUID = FTraitInterfaceUID(0xcdc27733, TEXT("ITraitInterface"));
+		static constexpr FTraitInterfaceUID InterfaceUID = FTraitInterfaceUID::MakeUID(TEXT("ITraitInterface"));
 
 		// Returns the globally unique UID for this interface
 		virtual FTraitInterfaceUID GetInterfaceUID() const { return InterfaceUID; };

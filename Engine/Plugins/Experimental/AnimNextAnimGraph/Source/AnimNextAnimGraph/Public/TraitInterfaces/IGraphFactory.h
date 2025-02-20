@@ -19,7 +19,7 @@ namespace UE::AnimNext
 	 */
 	struct ANIMNEXTANIMGRAPH_API IGraphFactory : ITraitInterface
 	{
-		DECLARE_ANIM_TRAIT_INTERFACE(IGraphFactory, 0xb5c08dd6)
+		DECLARE_ANIM_TRAIT_INTERFACE(IGraphFactory)
 
 		// Gets a graph and a set of native interfaces from an object
 		// @param	InObject				The object to manufacture a graph for (e.g. AnimSequence). If this is a UAnimNextAnimationGraph, it should be returned verbatim
