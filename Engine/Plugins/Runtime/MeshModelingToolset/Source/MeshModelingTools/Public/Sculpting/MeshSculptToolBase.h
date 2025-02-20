@@ -333,13 +333,24 @@ public:
 	{
 		FText Name;
 		int32 Identifier;
+
+		bool operator==( const FBrushTypeInfo& Other ) const
+		{
+			return Other.Identifier == Identifier &&
+					Other.Name.EqualTo(Name);
+		}
+
+		friend uint32 GetTypeHash(const FBrushTypeInfo& Other)
+		{
+			return HashCombine(GetTypeHash(Other.Identifier), GetTypeHash(Other.Name.ToString()));
+		}
 	};
-	const TArray<FBrushTypeInfo>& GetRegisteredPrimaryBrushTypes() const { return RegisteredPrimaryBrushTypes; }
-	const TArray<FBrushTypeInfo>& GetRegisteredSecondaryBrushTypes() const { return RegisteredSecondaryBrushTypes; }
+	const TSet<FBrushTypeInfo>& GetRegisteredPrimaryBrushTypes() const { return RegisteredPrimaryBrushTypes; }
+	const TSet<FBrushTypeInfo>& GetRegisteredSecondaryBrushTypes() const { return RegisteredSecondaryBrushTypes; }
 
 protected:
-	TArray<FBrushTypeInfo> RegisteredPrimaryBrushTypes;
-	TArray<FBrushTypeInfo> RegisteredSecondaryBrushTypes;
+	TSet<FBrushTypeInfo> RegisteredPrimaryBrushTypes;
+	TSet<FBrushTypeInfo> RegisteredSecondaryBrushTypes;
 
 	UPROPERTY()
 	TMap<int32, TObjectPtr<UMeshSculptBrushOpProps>> BrushOpPropSets;

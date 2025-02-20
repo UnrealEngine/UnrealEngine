@@ -386,7 +386,12 @@ void UMeshSculptToolBase::RegisterBrushType(int32 Identifier, FText Name, TUniqu
 	TypeInfo.Identifier = Identifier;
 	RegisteredPrimaryBrushTypes.Add(TypeInfo);
 
-	check(BrushOpPropSets.Contains(Identifier) == false && BrushOpFactories.Contains(Identifier) == false);
+	// ensure we are not adding duplicates of PropSets when brush registration occurs
+	if (TObjectPtr<UMeshSculptBrushOpProps>* OldPropSet = BrushOpPropSets.Find(Identifier))
+	{
+		RemoveToolPropertySource(*OldPropSet);
+	}
+
 	BrushOpPropSets.Add(Identifier, PropSet);
 	BrushOpFactories.Add(Identifier, MoveTemp(Factory));
 
@@ -404,7 +409,12 @@ void UMeshSculptToolBase::RegisterSecondaryBrushType(int32 Identifier, FText Nam
 	TypeInfo.Identifier = Identifier;
 	RegisteredSecondaryBrushTypes.Add(TypeInfo);
 
-	check(SecondaryBrushOpPropSets.Contains(Identifier) == false && SecondaryBrushOpFactories.Contains(Identifier) == false);
+	// ensure we are not adding duplicates of PropSets when brush registration occurs
+	if (TObjectPtr<UMeshSculptBrushOpProps>* OldPropSet = SecondaryBrushOpPropSets.Find(Identifier))
+	{
+		RemoveToolPropertySource(*OldPropSet);
+	}
+	
 	SecondaryBrushOpPropSets.Add(Identifier, PropSet);
 	SecondaryBrushOpFactories.Add(Identifier, MoveTemp(Factory));
 
