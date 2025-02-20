@@ -143,14 +143,14 @@ const UPCGPointData* UPCGVolumeData::CreatePointData(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGVolumeData::CreatePointData);
 
-	return Cast<UPCGPointData>(CreateBasePointData(Context, UPCGPointData::StaticClass()));
+	return CastChecked<UPCGPointData>(CreateBasePointData(Context, UPCGPointData::StaticClass()), ECastCheckedType::NullAllowed);
 }
 
 const UPCGPointArrayData* UPCGVolumeData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGVolumeData::CreatePointArrayData);
 
-	return Cast<UPCGPointArrayData>(CreateBasePointData(Context, UPCGPointArrayData::StaticClass()));
+	return CastChecked<UPCGPointArrayData>(CreateBasePointData(Context, UPCGPointArrayData::StaticClass()), ECastCheckedType::NullAllowed);
 }
 
 const UPCGBasePointData* UPCGVolumeData::CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const

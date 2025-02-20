@@ -97,14 +97,14 @@ const UPCGPointData* UPCGCollisionShapeData::CreatePointData(FPCGContext* Contex
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCollisionShapeData::CreatePointData);
 
-	return Cast<UPCGPointData>(CreateBasePointData(Context, UPCGPointData::StaticClass()));
+	return CastChecked<UPCGPointData>(CreateBasePointData(Context, UPCGPointData::StaticClass()), ECastCheckedType::NullAllowed);
 }
 
 const UPCGPointArrayData* UPCGCollisionShapeData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCollisionShapeData::CreatePointArrayData);
 
-	return Cast<UPCGPointArrayData>(CreateBasePointData(Context, UPCGPointArrayData::StaticClass()));
+	return CastChecked<UPCGPointArrayData>(CreateBasePointData(Context, UPCGPointArrayData::StaticClass()), ECastCheckedType::NullAllowed);
 }
 
 const UPCGBasePointData* UPCGCollisionShapeData::CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const
