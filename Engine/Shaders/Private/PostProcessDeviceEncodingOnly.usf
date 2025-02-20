@@ -61,6 +61,7 @@ float4 DeviceEncodingOnlyCommonPS(
 
 	half4 SceneColor = SampleSceneColor(SceneUV);
 
+	const float3x3 AP1_2_sRGB = mul( XYZ_2_sRGB_MAT, mul( D60_2_D65_CAT, AP1_2_XYZ_MAT ) );
 	const float3x3 AP1_2_Output  = OuputGamutMappingMatrix( OutputGamut );
 
 	// Apply "gamma" curve adjustment.
@@ -118,7 +119,7 @@ float4 DeviceEncodingOnlyCommonPS(
 		float3 ODTColor = ACESOutputTransform(FilmColor, (float3x3) WorkingColorSpace.ToAP0, AcesParams);
 
 		// Apply conversion to ScRGB
-		OutDeviceColor = ST2084ToScRGB( LinearToST2084( ODTColor ), GetOutputDevice(), OutputMaxLuminance );
+		OutDeviceColor = mul( AP1_2_sRGB, ODTColor / UE_SCRGB_WHITE_NITS );
 	}
 	
 	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_LinearEXR)

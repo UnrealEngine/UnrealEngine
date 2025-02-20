@@ -546,11 +546,7 @@ float4 TonemapCommonPS(
 		#endif
 
 		BRANCH
-		if(GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitScRGB || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitScRGB)
-		{
-			OutColor.xyz = ST2084ToScRGB(OutColor.xyz, GetOutputDevice(), OutputMaxLuminance);
-		}
-		else if(GetOutputDevice() == TONEMAPPER_OUTPUT_LinearEXR)
+		if(GetOutputDevice() == TONEMAPPER_OUTPUT_LinearEXR)
 		{
 			OutColor.xyz = ST2084ToLinear(OutColor.xyz);
 		}
