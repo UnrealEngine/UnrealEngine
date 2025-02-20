@@ -1090,7 +1090,6 @@ TSharedPtr<SWidget> FNiagaraDataInterfaceNodeActionProvider_DataChannelRead::Get
 		AllowedTypes.Add(FNiagaraTypeHelper::GetVector2DDef());
 		AllowedTypes.Add(FNiagaraTypeHelper::GetVectorDef());
 		AllowedTypes.Add(FNiagaraTypeHelper::GetVector4Def());
-		AllowedTypes.Add(FNiagaraTypeDefinition::GetPositionDef());
 	}
 
 	return SNew(SNiagaraFunctionSpecifierNDCVariablesSelector)
