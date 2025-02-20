@@ -158,6 +158,7 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(DepthOfFieldOcclusion);
 		UE_SET_PP(DepthOfFieldSkyFocusDistance);
 		UE_SET_PP(DepthOfFieldVignetteSize);
+		UE_SET_PP(DepthOfFieldAspectRatioScalar);
 		UE_SET_PP(MotionBlurAmount);
 		UE_SET_PP(MotionBlurMax);
 		UE_SET_PP(MotionBlurPerObjectSize);
@@ -448,6 +449,7 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 		UE_LERP_PP(DepthOfFieldOcclusion);
 		UE_LERP_PP(DepthOfFieldSkyFocusDistance);
 		UE_LERP_PP(DepthOfFieldVignetteSize);
+		UE_LERP_PP(DepthOfFieldAspectRatioScalar);
 		UE_LERP_PP(MotionBlurAmount);
 		UE_LERP_PP(MotionBlurMax);
 		UE_LERP_PP(MotionBlurPerObjectSize);

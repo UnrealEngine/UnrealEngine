@@ -375,7 +375,11 @@ void FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(FMinimalViewI
 
 void FMinimalViewInfo::CalculateProjectionMatrixGivenView(FMinimalViewInfo& ViewInfo, TEnumAsByte<enum EAspectRatioAxisConstraint> AspectRatioAxisConstraint, FViewport* Viewport, FSceneViewProjectionData& InOutProjectionData)
 {
-	FIntRect ViewExtents = Viewport->CalculateViewExtents(ViewInfo.AspectRatio, InOutProjectionData.GetViewRect());
+	// Factor in any asymmetric crop, which can change the output aspect ratio
+	const float CropAspectRatio = (ViewInfo.AsymmetricCropFraction.X + ViewInfo.AsymmetricCropFraction.Y) / (ViewInfo.AsymmetricCropFraction.Z + ViewInfo.AsymmetricCropFraction.W);
+	const float AspectRatio = ViewInfo.AspectRatio * CropAspectRatio;
+
+	FIntRect ViewExtents = Viewport->CalculateViewExtents(AspectRatio, InOutProjectionData.GetViewRect());
 	CalculateProjectionMatrixGivenViewRectangle(ViewInfo, AspectRatioAxisConstraint, ViewExtents, InOutProjectionData);
 }
 
@@ -515,8 +519,65 @@ void FMinimalViewInfo::ApplyOverscan(float InOverscan, bool bScaleResolutionWith
 		
 		OrthoWidth *= OverscanScalar;
 
-		OverscanResolutionFraction *= bScaleResolutionWithOverscan ? OverscanScalar : 1.0;
+		if (bScaleResolutionWithOverscan)
+		{
+			// Ensure that the resolution fraction stays between 1.0 and 2.0
+			OverscanResolutionFraction = FMath::Clamp(OverscanResolutionFraction * OverscanScalar, 1.0f, 2.0f);
+		}
+
 		CropFraction *= bCropOverscan ? 1.0f / OverscanScalar : 1.0f;
+	}
+}
+
+void FMinimalViewInfo::ApplyAsymmetricOverscan(const FVector4f& InAsymmetricOverscan, bool bScaleResolutionWithOverscan, bool bCropOverscan)
+{
+	if (!FMath::IsNearlyZero(InAsymmetricOverscan.Size()))
+	{
+		// Clamp the incoming overscan so that the new total overscan can never be less than zero
+		const FVector4f InverseAsymmetricOverscan = FVector4f(
+			(AsymmetricOverscan.Y - AsymmetricOverscan.X + 2.0f) / (AsymmetricOverscan.X + AsymmetricOverscan.Y + 2.0f) - 1.0f,
+			(AsymmetricOverscan.X - AsymmetricOverscan.Y + 2.0f) / (AsymmetricOverscan.X + AsymmetricOverscan.Y + 2.0f) - 1.0f,
+			(AsymmetricOverscan.W - AsymmetricOverscan.Z + 2.0f) / (AsymmetricOverscan.Z + AsymmetricOverscan.W + 2.0f) - 1.0f,
+			(AsymmetricOverscan.Z - AsymmetricOverscan.W + 2.0f) / (AsymmetricOverscan.Z + AsymmetricOverscan.W + 2.0f) - 1.0f);
+		
+		const FVector4f ClampedAsymmetricOverscan = FVector4f(
+			FMath::Max(InAsymmetricOverscan.X, InverseAsymmetricOverscan.X),
+			FMath::Max(InAsymmetricOverscan.Y, InverseAsymmetricOverscan.Y),
+			FMath::Max(InAsymmetricOverscan.Z, InverseAsymmetricOverscan.Z),
+			FMath::Max(InAsymmetricOverscan.W, InverseAsymmetricOverscan.W));
+	
+		// Keep track of the total amount of asymmetric overscan that has been applied to the view. Mathematically,
+		// this formula is derived from 1 + TotalOverscan = (1 + Overscan) * (1 + InOverscan)
+		AsymmetricOverscan = AsymmetricOverscan * (ClampedAsymmetricOverscan + 1.0f) + ClampedAsymmetricOverscan;
+
+		// By convention, 0.0 means no overscan, so add 1 to compute the scalar needed for altering projection values
+		FVector4f AsymmetricOverscanScalar = ClampedAsymmetricOverscan + 1.0f;
+		
+		// Overscan directly scales the view frustum, but can be accomplished by scaling the FOV.
+		// However, must scale the tangent of the half-FOV to accomplish the same mathematical transform.
+		const float HalfFOVInRadians = FMath::DegreesToRadians(0.5f * FOV);
+		const float OverscannedFOV = FMath::Atan(0.5f * (AsymmetricOverscanScalar.X + AsymmetricOverscanScalar.Y) * FMath::Tan(HalfFOVInRadians));
+		FOV = 2.0f * FMath::RadiansToDegrees(OverscannedFOV);
+
+		OrthoWidth *= 0.5f * (AsymmetricOverscanScalar.X + AsymmetricOverscanScalar.Y);
+	
+		AspectRatio *= (AsymmetricOverscanScalar.X + AsymmetricOverscanScalar.Y) / (AsymmetricOverscanScalar.Z + AsymmetricOverscanScalar.W);
+		OffCenterProjectionOffset.X += (AsymmetricOverscanScalar.Y - AsymmetricOverscanScalar.X) / (AsymmetricOverscanScalar.X + AsymmetricOverscanScalar.Y);
+		OffCenterProjectionOffset.Y += (AsymmetricOverscanScalar.Z - AsymmetricOverscanScalar.W) / (AsymmetricOverscanScalar.Z + AsymmetricOverscanScalar.W);
+
+		FVector4f InvAsymmetricOverscanScalar = FVector4f(
+			(AsymmetricOverscanScalar.Y - AsymmetricOverscanScalar.X + 2.0f) / (AsymmetricOverscanScalar.X + AsymmetricOverscanScalar.Y),
+			(AsymmetricOverscanScalar.X - AsymmetricOverscanScalar.Y + 2.0f) / (AsymmetricOverscanScalar.X + AsymmetricOverscanScalar.Y),
+			(AsymmetricOverscanScalar.W - AsymmetricOverscanScalar.Z + 2.0f) / (AsymmetricOverscanScalar.Z + AsymmetricOverscanScalar.W),
+			(AsymmetricOverscanScalar.Z - AsymmetricOverscanScalar.W + 2.0f) / (AsymmetricOverscanScalar.Z + AsymmetricOverscanScalar.W));
+
+		if (bScaleResolutionWithOverscan)
+		{
+			// Ensure that the resolution fraction stays between 1.0 and 2.0
+			const float MaxResScale = FMath::Max(0.5f * (AsymmetricOverscanScalar.X + AsymmetricOverscanScalar.Y), 0.5f * (AsymmetricOverscanScalar.Z + AsymmetricOverscanScalar.W));
+			OverscanResolutionFraction = FMath::Clamp(OverscanResolutionFraction * MaxResScale, 1.0f, 2.0f);
+		}
+		AsymmetricCropFraction *= bCropOverscan ? InvAsymmetricOverscanScalar : FVector4f::One();
 	}
 }
 
@@ -528,8 +589,21 @@ void FMinimalViewInfo::ClearOverscan()
 		// Inverse overscan derived from (1 + Overscan) * (1 + InverseOverscan) = 1
 		const float InverseOverscan = - Overscan / (1.0f + Overscan);
 		ApplyOverscan(InverseOverscan);
-
-		OverscanResolutionFraction = 1.0f;
-		CropFraction = 1.0f;
 	}
+	
+	if (AsymmetricOverscan.Size() > 0)
+	{
+		// Apply the inverse overscan to the view frustum to obtain the original frustum values (field of view, ortho width, etc)
+		const FVector4f InverseAsymmetricOverscan = FVector4f(
+			(AsymmetricOverscan.Y - AsymmetricOverscan.X + 2.0f) / (AsymmetricOverscan.X + AsymmetricOverscan.Y + 2.0f) - 1.0f,
+			(AsymmetricOverscan.X - AsymmetricOverscan.Y + 2.0f) / (AsymmetricOverscan.X + AsymmetricOverscan.Y + 2.0f) - 1.0f,
+			(AsymmetricOverscan.W - AsymmetricOverscan.Z + 2.0f) / (AsymmetricOverscan.Z + AsymmetricOverscan.W + 2.0f) - 1.0f,
+			(AsymmetricOverscan.Z - AsymmetricOverscan.W + 2.0f) / (AsymmetricOverscan.Z + AsymmetricOverscan.W + 2.0f) - 1.0f);
+
+		ApplyAsymmetricOverscan(InverseAsymmetricOverscan);
+	}
+	
+	OverscanResolutionFraction = 1.0f;
+	CropFraction = 1.0f;
+	AsymmetricCropFraction = FVector4f::One();
 }

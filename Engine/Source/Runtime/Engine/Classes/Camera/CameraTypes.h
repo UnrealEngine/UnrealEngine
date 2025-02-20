@@ -138,10 +138,23 @@ struct FMinimalViewInfo
 	/** The fraction between 0.0 and 1.0 of the view to crop to during the final post process upscale, with 1.0 meaning no crop */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Camera, meta=(ClampMin=0.0, UIMin=0.0, ClampMax=1.0, UIMax=1.0))
 	float CropFraction;
+
+	/**
+	 * Experimental: The fraction for each edge between 0.0 and 1.0 of the view to crop to during the final post process upscale, with 1.0 meaning no crop.
+	 * By convention, X is the left edge, Y is the right edge, Z is the top edge, and W is the bottom edge. Stacks with uniform CropFraction.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Camera, meta=(ClampMin=0.0, UIMin=0.0, ClampMax=1.0, UIMax=1.0))
+	FVector4f AsymmetricCropFraction;
 	
 private:
 	/** The amount of overscan that has been applied to the view's frustum, with 0.0 meaning no overscan and 1.0 meaning 100% overscan */
 	float Overscan;
+
+	/**
+	 * Experimental: The amount of asymmetric overscan that has been applied to the view's frustum, with 0.0 meaning no overscan and 1.0 meaning 100% overscan.
+	 * By convention, X is the left overscan, Y is the right overscan, Z is the top overscan, and W is the bottom overscan. Stacks with uniform Overscan.
+	 */
+	FVector4f AsymmetricOverscan;
 	
 	// Only used for Ortho camera auto plane calculations, tells the Near plane of the extra distance that needs to be added.
 	FVector CameraToViewTarget;
@@ -172,7 +185,9 @@ public:
 		, OffCenterProjectionOffset(ForceInitToZero)
 		, OverscanResolutionFraction(1.0f)
 		, CropFraction(1.0f)
+		, AsymmetricCropFraction(FVector4f::One())
 		, Overscan(0.0f)
+		, AsymmetricOverscan(FVector4f::Zero())
 		, CameraToViewTarget(FVector::ZeroVector)
 	{
 	}
@@ -238,11 +253,22 @@ public:
 	 */
 	ENGINE_API void ApplyOverscan(float InOverscan, bool bScaleResolutionWithOverscan = false, bool bCropOverscan = false);
 
+	/**
+	 * Experimental: Apply asymmetric overscan to the view info, which scales the field of view, ortho width, aspect ratio, and off-center projection to
+	 * simulate expanding the view frustum asymmetrically.
+	 * 
+	 * @param InAsymmetricOverscan - The amount of asymmetric overscan to apply, from 0.0 meaning no overscan to 1.0 meaning 100% overscan. By convention,
+	 *								 X is the left overscan, Y is the right overscan, Z is the top overscan, and W is the bottom overscan.
+	 * @param bScaleResolutionWithOverscan - Indicates that the view's resolution should be scaled with the amount of overscan, so that the original frustum remains the same resolution
+	 * @param bCropOverscan - Indicates that the view should be cropped during the final post process pass to remove the overscanned pixels
+	 */
+	ENGINE_API void ApplyAsymmetricOverscan(const FVector4f& InAsymmetricOverscan, bool bScaleResolutionWithOverscan = false, bool bCropOverscan = false);
+	
 	/** Gets the total amount of overscan that has been applied to the view's frustum, with 0.0 meaning no overscan and 1.0 meaning 100% overscan */
 	ENGINE_API float GetOverscan() const { return Overscan; }
 	
 	/**
-	 * Removes all overscan from the view info.
+	 * Removes all overscan (uniform and asymmetric) from the view info.
 	 */
 	ENGINE_API void ClearOverscan();
 };

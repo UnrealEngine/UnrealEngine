@@ -136,6 +136,16 @@ class UCameraComponent : public USceneComponent
 	float Overscan;
 	UFUNCTION(BlueprintCallable, Category = Camera)
 	void SetOverscan(float InOverscan) { Overscan = InOverscan; }
+
+	/**
+	 * Experimental: Amount to increase each side of the view frustum by, from 0.0 for no increase to 1.0 for 100% increase.
+	 * By convention, X is the left overscan, Y is the right overscan, Z is the top overscan, and W is the bottom overscan. Stacks with uniform Overscan.
+	 * Not currently exposed to the editor or blueprints, intended for internal use for now
+	 */
+	UPROPERTY(meta = (UIMin="0.0", ClampMin="0.0", UIMax="1.0", ClampMax="1.0"))
+	FVector4f AsymmetricOverscan = FVector4f::Zero();
+	UFUNCTION()
+	void SetAsymmetricOverscan(const FVector4f& InAsymmetricOverscan) { AsymmetricOverscan = InAsymmetricOverscan; }
 	
 	/**
 	 * Indicates that the resolution should be scaled by the overscan amount so that the original view frustum remains the same resolution.

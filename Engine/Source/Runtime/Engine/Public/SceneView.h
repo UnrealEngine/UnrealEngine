@@ -248,6 +248,12 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 
 	/** Fraction of the view to crop to during the secondary upscale pass, with 1.0 meaning no crop */
 	float CropFraction = 1.0f;
+
+	/**
+	 * The fraction for each edge between 0.0 and 1.0 of the view to crop to during the final post process upscale, with 1.0 meaning no crop.
+	 * By convention, X is the left edge, Y is the right edge, Z is the top edge, and W is the bottom edge. Stacks with uniform CropFraction.
+	 */
+	FVector4f AsymmetricCropFraction = FVector4f::One();
 	
 #if WITH_EDITOR
 	/** default to 0'th view index, which is a bitfield of 1 */

@@ -247,6 +247,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "VirtualCamera")
 	static bool IsAssetDirty(const FAssetData& AssetData);
 
+	/**
+	 * Adds asymmetric overscan to the camera.
+	 *
+	 * @param InCameraComponent - The camera to add overscan to
+	 * @param InAsymmetricOverscan - The amount of asymmetric overscan to apply, from 0.0 meaning no overscan to 1.0 meaning 100% overscan. By convention,
+	 *								 X is the left overscan, Y is the right overscan, Z is the top overscan, and W is the bottom overscan.
+	 *	@param bScaleResolution - Indicates if the render resolution should be scaled up so that the original frustum of the camera remains the same resolution
+	 */
+	UFUNCTION(BlueprintCallable, Category = "VirtualCamera")
+	static void SetCameraOverscan(UCineCameraComponent* InCameraComponent, const FVector4f& InAsymmetricOverscan, bool bScaleResolution = false);
+
+	/** Clears any overscan from the camera */
+	UFUNCTION(BlueprintCallable, Category = "VirtualCamera")
+	static void ClearCameraOverscan(UCineCameraComponent* InCameraComponent);
+	
 private:
 
 #if WITH_EDITOR

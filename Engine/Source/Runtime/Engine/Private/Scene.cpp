@@ -569,6 +569,7 @@ FPostProcessSettings::FPostProcessSettings()
 	DepthOfFieldPetzvalBokehFalloff = 1.0f;
 	DepthOfFieldPetzvalExclusionBoxExtents = FVector2f::ZeroVector;
 	DepthOfFieldPetzvalExclusionBoxRadius = 0.0f;
+	DepthOfFieldAspectRatioScalar = 1.0f;
 	DepthOfFieldFocalRegion = 0.0f;
 	DepthOfFieldNearTransitionRegion = 300.0f;
 	DepthOfFieldFarTransitionRegion = 500.0f;
