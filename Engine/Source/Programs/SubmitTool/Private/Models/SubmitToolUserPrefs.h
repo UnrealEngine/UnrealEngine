@@ -34,6 +34,9 @@ struct FSubmitToolUserPrefs
 	FVector2D WindowSize = FVector2D();
 	
 	UPROPERTY()
+	float TagSectionSize = FLT_MAX;
+
+	UPROPERTY()
 	float P4SectionSize = 34;
 	
 	UPROPERTY()

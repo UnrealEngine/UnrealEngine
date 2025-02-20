@@ -17,6 +17,7 @@
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Input/SHyperlink.h"
@@ -94,16 +95,47 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 		];
 
 	/**** Tags ****/
-	Contents->AddSlot()
-		.AutoHeight()
-		.MaxHeight(147)
-		.Padding(0,0,0,3)
+	TSharedRef<STagSectionWidget> TagSection = SNew(STagSectionWidget)
+		.ParentWindow(InArgs._ParentWindow)
+		.ModelInterface(InArgs._ModelInterface);
+
+	TSharedRef<SBox> TagSectionBox =
+		SNew(SBox)
+		.MaxDesiredHeight_Lambda([TagSection]{ return FMath::Min(TagSection->GetDesiredSize().Y, FSubmitToolUserPrefs::Get()->TagSectionSize);})
 		[
-			SNew(STagSectionWidget)
-			.ParentWindow(InArgs._ParentWindow)
-			.ModelInterface(InArgs._ModelInterface)
+			TagSection
 		];
 
+	Contents->AddSlot()
+		.AutoHeight()
+		[
+			TagSectionBox
+		];
+
+	TSharedPtr<SBorder> ResizeBorder;
+
+	Contents->AddSlot()
+		.AutoHeight()
+		[
+			SAssignNew(ResizeBorder, SBorder)
+			.OnMouseButtonUp_Lambda([](const FGeometry& Geometry, const FPointerEvent& PointerEvent) { return FReply::Handled().ReleaseMouseCapture(); })
+			.OnMouseMove_Lambda([TagSection, this](const FGeometry& Geometry, const FPointerEvent& PointerEvent){
+				if (PointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+				{
+					FSubmitToolUserPrefs::Get()->TagSectionSize = FMath::Clamp(FSubmitToolUserPrefs::Get()->TagSectionSize + PointerEvent.GetCursorDelta().Y, ModelInterface->GetTagsArray().Num() == 0 ? 0 : 35, TagSection->GetDesiredSize().Y);
+					return FReply::Handled();
+				}
+
+				return FReply::Unhandled();
+			
+			})
+			[
+				SNew(SSeparator).Thickness(5)
+				.Cursor(EMouseCursor::ResizeUpDown)
+			]			
+		];
+
+	ResizeBorder->SetOnMouseButtonDown(FPointerEventHandler::CreateLambda([ResizeBorder](const FGeometry& Geometry, const FPointerEvent& PointerEvent) { return FReply::Handled().CaptureMouse(ResizeBorder.ToSharedRef()); }));
 	TSharedPtr<SSplitter> Splitter;
 
 	Contents->AddSlot()
