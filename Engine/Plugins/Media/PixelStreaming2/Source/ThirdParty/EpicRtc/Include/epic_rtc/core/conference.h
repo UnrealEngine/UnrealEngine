@@ -22,48 +22,44 @@ public:
      * Gets instance Id
      * @return Id
      */
-    virtual EMRTC_API EpicRtcStringView GetId() = 0;
+    virtual EPICRTC_API EpicRtcStringView GetId() = 0;
 
     /**
      * Creates session with specified config.
      * @param InConfig Session config.
      * @return New session.
      */
-    virtual EMRTC_API EpicRtcErrorCode CreateSession(const EpicRtcSessionConfig& inConfig, EpicRtcSessionInterface** outSession) = 0;
+    virtual EPICRTC_API EpicRtcErrorCode CreateSession(const EpicRtcSessionConfig& inConfig, EpicRtcSessionInterface** outSession) = 0;
 
     /**
      * Gets EpicRtcSessionInterface
      * @param InSessionId Session id
      * @return EMRTC Session or nullptr
      */
-    virtual EMRTC_API EpicRtcErrorCode GetSession(const EpicRtcStringView& inSessionId, EpicRtcSessionInterface** outSession) = 0;
+    virtual EPICRTC_API EpicRtcErrorCode GetSession(const EpicRtcStringView& inSessionId, EpicRtcSessionInterface** outSession) = 0;
 
     // FIXME: discuss self-destruction on disconnect
-    virtual EMRTC_API void RemoveSession(const EpicRtcStringView& inSessionId) = 0;
+    virtual EPICRTC_API void RemoveSession(const EpicRtcStringView& inSessionId) = 0;
 
     /**
      * Should be called from thread to process observed events. Returns false if the queue was empty.
      */
-    virtual EMRTC_API EpicRtcBool Tick() = 0;
+    virtual EPICRTC_API EpicRtcBool Tick() = 0;
 
     /**
-     * Indicates whether there are any observed events that require processing with Tick(). This is not relevant
-     * for TickAudio and TickVideo which (if required) need to be called regularly regardless of the state of
-     * the task queue.
+     * Indicates whether there are any observed events that require processing with Tick().
      */
-    virtual EMRTC_API EpicRtcBool NeedsTick() = 0;
+    virtual EPICRTC_API EpicRtcBool NeedsTick() = 0;
 
     /**
-     * In case incoming audio usage is based only on EpicRtcAudioTrackInterface::OnFrame event
-     * (e.g. there is no call to EpicRtcAudioTrackInterface::PopFrame) this must be called every 10ms or less.
+     * Enable stats subsystem
      */
-    virtual EMRTC_API void TickAudio() = 0;
+    virtual EPICRTC_API void EnableStats() = 0;
 
     /**
-     * Process stats tasks (gathering and events)
-     * @return true if any tasks were processed, otherwise false
+     * Disable stats subsystem
      */
-    virtual EMRTC_API EpicRtcBool TickStats() = 0;
+    virtual EPICRTC_API void DisableStats() = 0;
 };
 
 #pragma pack(pop)

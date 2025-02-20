@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Utf8String.h"
 #include "Video/DependencyDescriptor.h"
 #include "Video/GenericFrameInfo.h"
 #include "Video/VideoEncoder.h"
@@ -19,6 +20,34 @@ FORCEINLINE bool operator==(const EpicRtcVideoResolution& Lhs, const EpicRtcVide
 
 namespace UE::PixelStreaming2
 {
+	class PIXELSTREAMING2RTC_API FEpicRtcString : public EpicRtcStringInterface
+	{
+	public:
+		FEpicRtcString() = default;
+		FEpicRtcString(const FString& String)
+			: String(String)
+		{
+		}
+
+		virtual const char* Get() const override
+		{
+			return (const char*)*String;
+		}
+
+		virtual uint64_t Length() const override
+		{
+			return String.Len();
+		}
+
+	private:
+		FUtf8String String;
+
+	public:
+		// Begin EpicRtcRefCountInterface
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
+		// End EpicRtcRefCountInterface
+	};
+
 	class PIXELSTREAMING2RTC_API FEpicRtcEncodedVideoBuffer : public EpicRtcEncodedVideoBufferInterface
 	{
 	public:
@@ -86,6 +115,123 @@ namespace UE::PixelStreaming2
 		// End EpicRtcRefCountInterface
 	};
 
+	class PIXELSTREAMING2RTC_API FEpicRtcParameterPair : public EpicRtcParameterPairInterface
+	{
+	public:
+		FEpicRtcParameterPair(EpicRtcStringInterface* Key, EpicRtcStringInterface* Value)
+			: Key(Key)
+			, Value(Value)
+		{
+		}
+
+		virtual EpicRtcStringInterface* GetKey() override
+		{
+			return Key;
+		}
+
+		virtual EpicRtcStringInterface* GetValue() override
+		{
+			return Value;
+		}
+
+	private:
+		TRefCountPtr<EpicRtcStringInterface> Key;
+		TRefCountPtr<EpicRtcStringInterface> Value;
+
+	public:
+		// Begin EpicRtcRefCountInterface
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
+		// End EpicRtcRefCountInterface
+	};
+
+	class PIXELSTREAMING2RTC_API FEpicRtcVideoParameterPairArray : public EpicRtcVideoParameterPairArrayInterface
+	{
+	public:
+		FEpicRtcVideoParameterPairArray() = default;
+
+		virtual ~FEpicRtcVideoParameterPairArray()
+		{
+			for (auto& ParameterPair : Data)
+			{
+				if (ParameterPair != nullptr)
+				{
+					ParameterPair->Release();
+				}
+			}
+		}
+
+		FEpicRtcVideoParameterPairArray(const TArray<TRefCountPtr<EpicRtcParameterPairInterface>>& ParameterPairs)
+		{
+			for (auto& ParameterPair : ParameterPairs)
+			{
+				Data.Add(ParameterPair.GetReference());
+				if (ParameterPair.GetReference() != nullptr)
+				{
+					ParameterPair->AddRef();
+				}
+			}
+		}
+
+		FEpicRtcVideoParameterPairArray(const TArray<EpicRtcParameterPairInterface*>& ParameterPairs)
+		{
+			for (auto& ParameterPair : ParameterPairs)
+			{
+				Data.Add(ParameterPair);
+				if (ParameterPair != nullptr)
+				{
+					ParameterPair->AddRef();
+				}
+			}
+		}
+
+		FEpicRtcVideoParameterPairArray(std::initializer_list<EpicRtcParameterPairInterface*> ParameterPairs)
+		{
+			for (auto& ParameterPair : ParameterPairs)
+			{
+				Data.Add(ParameterPair);
+				if (ParameterPair != nullptr)
+				{
+					ParameterPair->AddRef();
+				}
+			}
+		}
+
+		virtual EpicRtcParameterPairInterface* const* Get() const override
+		{
+			return Data.GetData();
+		}
+
+		virtual EpicRtcParameterPairInterface** Get() override
+		{
+			return Data.GetData();
+		}
+
+		virtual uint64_t Size() const override
+		{
+			return Data.Num();
+		}
+
+		void Append(std::initializer_list<EpicRtcParameterPairInterface*> ParameterPairs)
+		{
+			for (auto& ParameterPair : ParameterPairs)
+			{
+				Data.Add(ParameterPair);
+				if (ParameterPair != nullptr)
+				{
+					ParameterPair->AddRef();
+				}
+			}
+		}
+
+	private:
+		TArray<EpicRtcParameterPairInterface*> Data;
+
+	public:
+		// Begin EpicRtcRefCountInterface
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
+		// End EpicRtcRefCountInterface
+	};
+
 	class PIXELSTREAMING2RTC_API FEpicRtcScalabilityModeArray : public EpicRtcVideoScalabilityModeArrayInterface
 	{
 	public:
@@ -142,7 +288,7 @@ namespace UE::PixelStreaming2
 	class PIXELSTREAMING2RTC_API FEpicRtcVideoCodecInfo : public EpicRtcVideoCodecInfoInterface
 	{
 	public:
-		FEpicRtcVideoCodecInfo(EpicRtcVideoCodec Codec, bool bIsHardwareAccelerated = false, EpicRtcParameterPairArrayInterface* Parameters = new FEpicRtcParameterPairArray(), EpicRtcVideoScalabilityModeArrayInterface* ScalabilityModes = new FEpicRtcScalabilityModeArray())
+		FEpicRtcVideoCodecInfo(EpicRtcVideoCodec Codec, bool bIsHardwareAccelerated = false, EpicRtcVideoParameterPairArrayInterface* Parameters = new FEpicRtcVideoParameterPairArray(), EpicRtcVideoScalabilityModeArrayInterface* ScalabilityModes = new FEpicRtcScalabilityModeArray())
 			: Codec(Codec)
 			, bIsHardwareAccelerated(bIsHardwareAccelerated)
 			, Parameters(Parameters)
@@ -157,7 +303,7 @@ namespace UE::PixelStreaming2
 			return Codec;
 		}
 
-		EpicRtcParameterPairArrayInterface* GetParameters()
+		virtual EpicRtcVideoParameterPairArrayInterface* GetParameters() override
 		{
 			return Parameters;
 		}
@@ -175,7 +321,7 @@ namespace UE::PixelStreaming2
 	private:
 		EpicRtcVideoCodec										Codec;
 		bool													bIsHardwareAccelerated;
-		TRefCountPtr<EpicRtcParameterPairArrayInterface>		Parameters;
+		TRefCountPtr<EpicRtcVideoParameterPairArrayInterface>	Parameters;
 		TRefCountPtr<EpicRtcVideoScalabilityModeArrayInterface> ScalabilityModes;
 
 	public:

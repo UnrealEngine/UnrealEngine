@@ -13,14 +13,14 @@
 class EpicRtcVideoDecoderCallbackInterface : public EpicRtcRefCountInterface
 {
 public:
-    virtual EMRTC_API void Decoded(const EpicRtcVideoFrame& frame, const uint64_t decodeTimeMs, const uint8_t qp) = 0;
+    virtual EPICRTC_API void Decoded(const EpicRtcVideoFrame& frame, const uint64_t decodeTimeMs, const uint8_t qp) = 0;
 
     EpicRtcVideoDecoderCallbackInterface(const EpicRtcVideoDecoderCallbackInterface&) = delete;
     EpicRtcVideoDecoderCallbackInterface& operator=(const EpicRtcVideoDecoderCallbackInterface&) = delete;
 
 protected:
-    EMRTC_API EpicRtcVideoDecoderCallbackInterface() = default;
-    virtual EMRTC_API ~EpicRtcVideoDecoderCallbackInterface() = default;
+    EPICRTC_API EpicRtcVideoDecoderCallbackInterface() = default;
+    virtual EPICRTC_API ~EpicRtcVideoDecoderCallbackInterface() = default;
 };
 
 #pragma pack(pop)

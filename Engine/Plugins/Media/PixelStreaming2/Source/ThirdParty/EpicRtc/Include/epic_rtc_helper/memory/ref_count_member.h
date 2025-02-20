@@ -5,7 +5,6 @@
 #include "epic_rtc_helper/memory/ref_count_ptr.h"
 #include "epic_rtc/core/ref_count.h"
 
-#include <cassert>
 #include <cstdint>
 #include <utility>
 #include <type_traits>

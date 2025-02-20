@@ -14,31 +14,31 @@
 class EpicRtcVideoBufferInterface : public EpicRtcRefCountInterface
 {
 public:
-    virtual EMRTC_API void* GetData() = 0;
-    virtual EMRTC_API EpicRtcPixelFormat GetFormat() = 0;
-    virtual EMRTC_API int32_t GetWidth() = 0;
-    virtual EMRTC_API int32_t GetHeight() = 0;
+    virtual EPICRTC_API void* GetData() = 0;
+    virtual EPICRTC_API EpicRtcPixelFormat GetFormat() = 0;
+    virtual EPICRTC_API int32_t GetWidth() = 0;
+    virtual EPICRTC_API int32_t GetHeight() = 0;
 
     EpicRtcVideoBufferInterface(const EpicRtcVideoBufferInterface&) = delete;
     EpicRtcVideoBufferInterface& operator=(const EpicRtcVideoBufferInterface&) = delete;
 
 protected:
-    EMRTC_API EpicRtcVideoBufferInterface() = default;
-    virtual EMRTC_API ~EpicRtcVideoBufferInterface() = default;
+    EPICRTC_API EpicRtcVideoBufferInterface() = default;
+    virtual EPICRTC_API ~EpicRtcVideoBufferInterface() = default;
 };
 
 class EpicRtcEncodedVideoBufferInterface : public EpicRtcRefCountInterface
 {
 public:
-    virtual EMRTC_API const uint8_t* GetData() const = 0;
-    virtual EMRTC_API uint64_t GetSize() const = 0;
+    virtual EPICRTC_API const uint8_t* GetData() const = 0;
+    virtual EPICRTC_API uint64_t GetSize() const = 0;
 
     EpicRtcEncodedVideoBufferInterface(const EpicRtcEncodedVideoBufferInterface&) = delete;
     EpicRtcEncodedVideoBufferInterface& operator=(const EpicRtcEncodedVideoBufferInterface&) = delete;
 
 protected:
-    EMRTC_API EpicRtcEncodedVideoBufferInterface() = default;
-    virtual EMRTC_API ~EpicRtcEncodedVideoBufferInterface() = default;
+    EPICRTC_API EpicRtcEncodedVideoBufferInterface() = default;
+    virtual EPICRTC_API ~EpicRtcEncodedVideoBufferInterface() = default;
 };
 
 #pragma pack(pop)

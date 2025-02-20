@@ -167,6 +167,19 @@ namespace UE::PixelStreaming2
 					Streamer->RefreshStreamBitrate();
 				});
 			});
+			Delegates->OnWebRTCDisableStatsChanged.AddLambda([this](IConsoleVariable* Var) {
+				if (EpicRtcConference)
+				{
+					if (Var->GetBool())
+					{
+						EpicRtcConference->DisableStats();
+					}
+					else
+					{
+						EpicRtcConference->EnableStats();
+					}
+				}
+			});
 		}
 
 		bStartupCompleted = true;

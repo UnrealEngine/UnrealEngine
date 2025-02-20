@@ -9,7 +9,7 @@
 /**
  * Port allocation bit fields.
  */
-enum class EpicRtcPortAllocatorOptions: uint32_t  
+enum class EpicRtcPortAllocatorOptions : uint32_t
 {
     None = 0,
     /**
@@ -40,14 +40,14 @@ enum class EpicRtcPortAllocatorOptions: uint32_t
      * STUN candidate will be.
      */
     DisableDefaultLocalCandidate = 0x800,
-    
+
     /**
      * Disallow use of UDP when connecting to a relay server. Since proxy servers
      * usually don't handle UDP, using UDP will leak the IP address.
      */
     DisableUdpRelay = 0x1000,
 
-    /** 
+    /**
      * When multiple networks exist, do not gather candidates on the ones with
      * high cost. So if both Wi-Fi and cellular networks exist, gather only on the
      * Wi-Fi network. If a network type is "unknown", it has a cost lower than
@@ -139,7 +139,7 @@ struct EpicRtcBitrate
     EpicRtcBool _hasStartBitrateBps;
 };
 
-static_assert(sizeof(EpicRtcBitrate) == 24); 
+static_assert(sizeof(EpicRtcBitrate) == 24);
 
 struct EpicRtcPortAllocator
 {

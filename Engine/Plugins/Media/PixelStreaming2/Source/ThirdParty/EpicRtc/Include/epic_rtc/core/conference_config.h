@@ -189,7 +189,7 @@ struct EpicRtcConfig
         /**
          * If true, EpicRtcConnectionStats will contain json string only.
          */
-         EpicRtcBool _jsonFormatOnly;
+        EpicRtcBool _jsonFormatOnly;
     } _stats;
     static_assert(sizeof(Stats) == 24);  // Ensure Stats is expected size on all platforms
 };

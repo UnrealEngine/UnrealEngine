@@ -219,7 +219,7 @@ struct EpicRtcLocalVideoTrackStats
 {
     EpicRtcStringView _trackId;
     EpicRtcVideoSourceStats _source;
-    //Simulcast has rtp stats for every encoding, hence the span here
+    // Simulcast has rtp stats for every encoding, hence the span here
     EpicRtcLocalTrackRtpStatsSpan _rtp;
     EpicRtcCodecStats _codec;
     EpicRtcStringView _transportId;
@@ -438,15 +438,16 @@ static_assert(sizeof(EpicRtcStatsReport) == 24);
 class EpicRtcStatsCollectorCallbackInterface : public EpicRtcRefCountInterface
 {
 public:
-    virtual EMRTC_API void OnStatsDelivered(const EpicRtcStatsReport& report) = 0;
+    virtual EPICRTC_API void OnStatsDelivered(const EpicRtcStatsReport& report) = 0;
 
     // Prevent copying
     EpicRtcStatsCollectorCallbackInterface(const EpicRtcStatsCollectorCallbackInterface&) = delete;
     EpicRtcStatsCollectorCallbackInterface& operator=(const EpicRtcStatsCollectorCallbackInterface&) = delete;
+
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcStatsCollectorCallbackInterface() = default;
-    virtual EMRTC_API ~EpicRtcStatsCollectorCallbackInterface() = default;
+    EPICRTC_API EpicRtcStatsCollectorCallbackInterface() = default;
+    virtual EPICRTC_API ~EpicRtcStatsCollectorCallbackInterface() = default;
 };
 
 #pragma pack(pop)

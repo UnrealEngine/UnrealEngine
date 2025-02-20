@@ -57,8 +57,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcDataFrameInterface() = default;
-    virtual EMRTC_API ~EpicRtcDataFrameInterface() = default;
+    EPICRTC_API EpicRtcDataFrameInterface() = default;
+    virtual EPICRTC_API ~EpicRtcDataFrameInterface() = default;
 };
 
 /**
@@ -71,39 +71,39 @@ public:
      * Gets instance Id.
      * @return Id.
      */
-    virtual EMRTC_API EpicRtcStringView GetId() = 0;
+    virtual EPICRTC_API EpicRtcStringView GetId() = 0;
 
     /**
      * Gets instance label.
      * @return Label.
      */
-    virtual EMRTC_API EpicRtcStringView GetLabel() = 0;
+    virtual EPICRTC_API EpicRtcStringView GetLabel() = 0;
 
     /**
      * Pop frame for processing. The user must call release on the frame else it will leak.
      * @param outFrame next available frame. The user must call release on the frame.
      * @return False if no frame was available or failed to pop the frame
      */
-    virtual EMRTC_API EpicRtcBool PopFrame(EpicRtcDataFrameInterface** outFrame) = 0;
+    virtual EPICRTC_API EpicRtcBool PopFrame(EpicRtcDataFrameInterface** outFrame) = 0;
 
     /**
      * Supply frame for processing.
      * @param InFrame Frame to process.
      * @return False if error pushing frame.
      */
-    virtual EMRTC_API EpicRtcBool PushFrame(const EpicRtcDataFrameInput& inFrame) = 0;
+    virtual EPICRTC_API EpicRtcBool PushFrame(const EpicRtcDataFrameInput& inFrame) = 0;
 
     /**
      * Indicates the track belongs to the remote participant.
      * @return True if the track belongs to the remote participant.
      */
-    virtual EMRTC_API EpicRtcBool IsRemote() = 0;
+    virtual EPICRTC_API EpicRtcBool IsRemote() = 0;
 
     /**
      * Gets track state.
      * @return State of the track.
      */
-    virtual EMRTC_API EpicRtcTrackState GetState() = 0;
+    virtual EPICRTC_API EpicRtcTrackState GetState() = 0;
 
     // Prevent copying
     EpicRtcDataTrackInterface(const EpicRtcDataTrackInterface&) = delete;
@@ -111,8 +111,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcDataTrackInterface() = default;
-    virtual EMRTC_API ~EpicRtcDataTrackInterface() = default;
+    EPICRTC_API EpicRtcDataTrackInterface() = default;
+    virtual EPICRTC_API ~EpicRtcDataTrackInterface() = default;
 };
 
 #pragma pack(pop)

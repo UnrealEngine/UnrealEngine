@@ -20,7 +20,7 @@ enum class EpicRtcAudioCodec : uint32_t
 {
     Unknown = 0,
     Opus = EpicRtcCommon::FourValueEnum('O', 'P', 'U', 'S'), /*< Opus Codec */
-                                              // ACC = FourValueEnum('A', 'C', 'C', '0')
+                                                             // ACC = FourValueEnum('A', 'C', 'C', '0')
 };
 
 /**

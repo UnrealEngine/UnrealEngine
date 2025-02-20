@@ -34,19 +34,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcStringInterface* const* Get() const = 0;
+    virtual EPICRTC_API EpicRtcStringInterface* const* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcStringInterface** Get() = 0;
+    virtual EPICRTC_API EpicRtcStringInterface** Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcStringArrayInterface(const EpicRtcStringArrayInterface&) = delete;
@@ -54,8 +54,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcStringArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcStringArrayInterface() = default;
+    EPICRTC_API EpicRtcStringArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcStringArrayInterface() = default;
 };
 
 /**
@@ -68,19 +68,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const int32_t* Get() const = 0;
+    virtual EPICRTC_API const int32_t* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API int32_t* Get() = 0;
+    virtual EPICRTC_API int32_t* Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcInt32ArrayInterface(const EpicRtcInt32ArrayInterface&) = delete;
@@ -88,8 +88,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcInt32ArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcInt32ArrayInterface() = default;
+    EPICRTC_API EpicRtcInt32ArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcInt32ArrayInterface() = default;
 };
 
 /**
@@ -102,19 +102,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const EpicRtcBool* Get() const = 0;
+    virtual EPICRTC_API const EpicRtcBool* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcBool* Get() = 0;
+    virtual EPICRTC_API EpicRtcBool* Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcBoolArrayInterface(const EpicRtcBoolArrayInterface&) = delete;
@@ -122,8 +122,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcBoolArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcBoolArrayInterface() = default;
+    EPICRTC_API EpicRtcBoolArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcBoolArrayInterface() = default;
 };
 
 /**
@@ -136,19 +136,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const EpicRtcVideoScalabilityMode* Get() const = 0;
+    virtual EPICRTC_API const EpicRtcVideoScalabilityMode* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcVideoScalabilityMode* Get() = 0;
+    virtual EPICRTC_API EpicRtcVideoScalabilityMode* Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcVideoScalabilityModeArrayInterface(const EpicRtcVideoScalabilityModeArrayInterface&) = delete;
@@ -156,8 +156,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcVideoScalabilityModeArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcVideoScalabilityModeArrayInterface() = default;
+    EPICRTC_API EpicRtcVideoScalabilityModeArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcVideoScalabilityModeArrayInterface() = default;
 };
 
 /**
@@ -170,19 +170,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const EpicRtcVideoResolutionBitrateLimits* Get() const = 0;
+    virtual EPICRTC_API const EpicRtcVideoResolutionBitrateLimits* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcVideoResolutionBitrateLimits* Get() = 0;
+    virtual EPICRTC_API EpicRtcVideoResolutionBitrateLimits* Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcVideoResolutionBitrateLimitsArrayInterface(const EpicRtcVideoResolutionBitrateLimitsArrayInterface&) = delete;
@@ -190,8 +190,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcVideoResolutionBitrateLimitsArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcVideoResolutionBitrateLimitsArrayInterface() = default;
+    EPICRTC_API EpicRtcVideoResolutionBitrateLimitsArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcVideoResolutionBitrateLimitsArrayInterface() = default;
 };
 
 /**
@@ -204,19 +204,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const EpicRtcPixelFormat* Get() const = 0;
+    virtual EPICRTC_API const EpicRtcPixelFormat* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcPixelFormat* Get() = 0;
+    virtual EPICRTC_API EpicRtcPixelFormat* Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcPixelFormatArrayInterface(const EpicRtcPixelFormatArrayInterface&) = delete;
@@ -224,8 +224,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcPixelFormatArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcPixelFormatArrayInterface() = default;
+    EPICRTC_API EpicRtcPixelFormatArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcPixelFormatArrayInterface() = default;
 };
 
 /**
@@ -238,19 +238,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcVideoCodecInfoInterface* const* Get() const = 0;
+    virtual EPICRTC_API EpicRtcVideoCodecInfoInterface* const* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcVideoCodecInfoInterface** Get() = 0;
+    virtual EPICRTC_API EpicRtcVideoCodecInfoInterface** Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcVideoCodecInfoArrayInterface(const EpicRtcVideoCodecInfoArrayInterface&) = delete;
@@ -258,8 +258,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcVideoCodecInfoArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcVideoCodecInfoArrayInterface() = default;
+    EPICRTC_API EpicRtcVideoCodecInfoArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcVideoCodecInfoArrayInterface() = default;
 };
 
 class EpicRtcParameterPairArrayInterface : public EpicRtcRefCountInterface
@@ -269,19 +269,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const EpicRtcParameterPair* Get() const = 0;
+    virtual EPICRTC_API const EpicRtcParameterPair* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcParameterPair* Get() = 0;
+    virtual EPICRTC_API EpicRtcParameterPair* Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcParameterPairArrayInterface(const EpicRtcParameterPairArrayInterface&) = delete;
@@ -289,8 +289,39 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcParameterPairArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcParameterPairArrayInterface() = default;
+    EPICRTC_API EpicRtcParameterPairArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcParameterPairArrayInterface() = default;
+};
+
+class EpicRtcVideoParameterPairArrayInterface : public EpicRtcRefCountInterface
+{
+public:
+    /**
+     * Get the pointer to the data.
+     * @return The data.
+     */
+    virtual EPICRTC_API EpicRtcParameterPairInterface* const* Get() const = 0;
+
+    /**
+     * Get the pointer to the data.
+     * @return The data.
+     */
+    virtual EPICRTC_API EpicRtcParameterPairInterface** Get() = 0;
+
+    /**
+     * Get the size of the array.
+     * @return the size of the array.
+     */
+    virtual EPICRTC_API uint64_t Size() const = 0;
+
+    // Prevent copying
+    EpicRtcVideoParameterPairArrayInterface(const EpicRtcVideoParameterPairArrayInterface&) = delete;
+    EpicRtcVideoParameterPairArrayInterface& operator=(const EpicRtcVideoParameterPairArrayInterface&) = delete;
+
+protected:
+    // Only class Implementation can be constructed or destroyed
+    EPICRTC_API EpicRtcVideoParameterPairArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcVideoParameterPairArrayInterface() = default;
 };
 
 /**
@@ -303,13 +334,13 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const EpicRtcAudioCodecInfo* Get() const = 0;
+    virtual EPICRTC_API const EpicRtcAudioCodecInfo* Get() const = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 };
 /**
  * A reference counted Array container that allows arrays to be copied over ABI and DLL boundary.
@@ -321,13 +352,13 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const EpicRtcVideoFrameType* Get() const = 0;
+    virtual EPICRTC_API const EpicRtcVideoFrameType* Get() const = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcVideoFrameTypeArrayInterface(const EpicRtcVideoFrameTypeArrayInterface&) = delete;
@@ -335,8 +366,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcVideoFrameTypeArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcVideoFrameTypeArrayInterface() = default;
+    EPICRTC_API EpicRtcVideoFrameTypeArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcVideoFrameTypeArrayInterface() = default;
 };
 
 /**
@@ -349,19 +380,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const EpicRtcSpatialLayer* Get() const = 0;
+    virtual EPICRTC_API const EpicRtcSpatialLayer* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcSpatialLayer* Get() = 0;
+    virtual EPICRTC_API EpicRtcSpatialLayer* Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcSpatialLayerArrayInterface(const EpicRtcSpatialLayerArrayInterface&) = delete;
@@ -369,8 +400,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcSpatialLayerArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcSpatialLayerArrayInterface() = default;
+    EPICRTC_API EpicRtcSpatialLayerArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcSpatialLayerArrayInterface() = default;
 };
 
 /**
@@ -383,19 +414,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const EpicRtcDecodeTargetIndication* Get() const = 0;
+    virtual EPICRTC_API const EpicRtcDecodeTargetIndication* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcDecodeTargetIndication* Get() = 0;
+    virtual EPICRTC_API EpicRtcDecodeTargetIndication* Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcDecodeTargetIndicationArrayInterface(const EpicRtcDecodeTargetIndicationArrayInterface&) = delete;
@@ -403,8 +434,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcDecodeTargetIndicationArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcDecodeTargetIndicationArrayInterface() = default;
+    EPICRTC_API EpicRtcDecodeTargetIndicationArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcDecodeTargetIndicationArrayInterface() = default;
 };
 
 /**
@@ -417,19 +448,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const EpicRtcCodecBufferUsage* Get() const = 0;
+    virtual EPICRTC_API const EpicRtcCodecBufferUsage* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcCodecBufferUsage* Get() = 0;
+    virtual EPICRTC_API EpicRtcCodecBufferUsage* Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcCodecBufferUsageArrayInterface(const EpicRtcCodecBufferUsageArrayInterface&) = delete;
@@ -437,8 +468,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcCodecBufferUsageArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcCodecBufferUsageArrayInterface() = default;
+    EPICRTC_API EpicRtcCodecBufferUsageArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcCodecBufferUsageArrayInterface() = default;
 };
 
 /**
@@ -451,19 +482,19 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API const EpicRtcVideoResolution* Get() const = 0;
+    virtual EPICRTC_API const EpicRtcVideoResolution* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcVideoResolution* Get() = 0;
+    virtual EPICRTC_API EpicRtcVideoResolution* Get() = 0;
 
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcVideoResolutionArrayInterface(const EpicRtcVideoResolutionArrayInterface&) = delete;
@@ -471,8 +502,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcVideoResolutionArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcVideoResolutionArrayInterface() = default;
+    EPICRTC_API EpicRtcVideoResolutionArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcVideoResolutionArrayInterface() = default;
 };
 
 /**
@@ -485,18 +516,18 @@ public:
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcGenericFrameInfoInterface* const* Get() const = 0;
+    virtual EPICRTC_API EpicRtcGenericFrameInfoInterface* const* Get() const = 0;
 
     /**
      * Get the pointer to the data.
      * @return The data.
      */
-    virtual EMRTC_API EpicRtcGenericFrameInfoInterface** Get() = 0;
+    virtual EPICRTC_API EpicRtcGenericFrameInfoInterface** Get() = 0;
     /**
      * Get the size of the array.
      * @return the size of the array.
      */
-    virtual EMRTC_API uint64_t Size() const = 0;
+    virtual EPICRTC_API uint64_t Size() const = 0;
 
     // Prevent copying
     EpicRtcGenericFrameInfoArrayInterface(const EpicRtcGenericFrameInfoArrayInterface&) = delete;
@@ -504,8 +535,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcGenericFrameInfoArrayInterface() = default;
-    virtual EMRTC_API ~EpicRtcGenericFrameInfoArrayInterface() = default;
+    EPICRTC_API EpicRtcGenericFrameInfoArrayInterface() = default;
+    virtual EPICRTC_API ~EpicRtcGenericFrameInfoArrayInterface() = default;
 };
 
 #pragma pack(pop)

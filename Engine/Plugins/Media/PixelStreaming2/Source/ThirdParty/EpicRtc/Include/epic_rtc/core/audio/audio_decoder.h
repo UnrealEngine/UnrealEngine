@@ -20,34 +20,34 @@ public:
     /**
      * Get uniquely identifiable Encoder implementation name
      */
-    virtual EMRTC_API EpicRtcStringView GetName() const = 0;
+    virtual EPICRTC_API EpicRtcStringView GetName() const = 0;
 
     /**
      * Get current configuration of decoder instance
      */
-    virtual EMRTC_API EpicRtcAudioDecoderConfig GetConfig() const = 0;
+    virtual EPICRTC_API EpicRtcAudioDecoderConfig GetConfig() const = 0;
 
     /**
      * Set configuration of decoder instance
      * @note be careful when manually setting this as it is likely set automatically internal of the API
      */
-    virtual EMRTC_API EpicRtcMediaResult SetConfig(const EpicRtcAudioDecoderConfig& inAudioDecoderConfig) = 0;
+    virtual EPICRTC_API EpicRtcMediaResult SetConfig(const EpicRtcAudioDecoderConfig& inAudioDecoderConfig) = 0;
 
     /**
      * Function that does actual encoding of audio expected to be blocking and synchronous
      * @return EpicRtcAudioFrame memory could be accessed asynchronously so memory should only be deallocated with Release method
      */
-    virtual EMRTC_API EpicRtcAudioFrame Decode(EpicRtcEncodedAudioFrame& inEncodedAudioFrame) = 0;
+    virtual EPICRTC_API EpicRtcAudioFrame Decode(EpicRtcEncodedAudioFrame& inEncodedAudioFrame) = 0;
 
     /**
      * Resets decoder to zeroed state
      */
-    virtual EMRTC_API void Reset() = 0;
+    virtual EPICRTC_API void Reset() = 0;
 
     /**
      * Internal usage only, overload if you know what you are doing
      */
-    virtual EMRTC_API EpicRtcBool IsInbuilt() const { return false; }
+    virtual EPICRTC_API EpicRtcBool IsInbuilt() const { return false; }
 };
 
 /**
@@ -56,8 +56,8 @@ public:
 class EpicRtcAudioDecoderInitializerInterface : public EpicRtcRefCountInterface
 {
 public:
-    virtual EMRTC_API EpicRtcErrorCode CreateDecoder(const EpicRtcAudioCodecInfo& codecInfo, EpicRtcAudioDecoderInterface** outDecoder) = 0;
-    virtual EMRTC_API EpicRtcAudioCodecInfoArrayInterface* GetSupportedCodecs() = 0;
+    virtual EPICRTC_API EpicRtcErrorCode CreateDecoder(const EpicRtcAudioCodecInfo& codecInfo, EpicRtcAudioDecoderInterface** outDecoder) = 0;
+    virtual EPICRTC_API EpicRtcAudioCodecInfoArrayInterface* GetSupportedCodecs() = 0;
 };
 
 #pragma pack(pop)

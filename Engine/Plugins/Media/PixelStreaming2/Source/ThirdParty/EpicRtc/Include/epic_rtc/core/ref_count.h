@@ -18,19 +18,19 @@ public:
      * Increment reference count.
      * @return The reference count, used for testing only.
      */
-    virtual EMRTC_API uint32_t AddRef() = 0;
+    virtual EPICRTC_API uint32_t AddRef() = 0;
 
     /**
      * Decrement Reference count and free if no references exist.
      * @return The reference count, used for testing only.
      */
-    virtual EMRTC_API uint32_t Release() = 0;
+    virtual EPICRTC_API uint32_t Release() = 0;
 
     /**
      * Get reference Count. Use is only for testing purposes.
      * @return The reference count, used for testing only.
      */
-    virtual EMRTC_API uint32_t Count() const = 0;
+    virtual EPICRTC_API uint32_t Count() const = 0;
 
     // Prevent copying
     EpicRtcRefCountInterface(const EpicRtcRefCountInterface&) = delete;
@@ -38,8 +38,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcRefCountInterface() = default;
-    virtual EMRTC_API ~EpicRtcRefCountInterface() = default;
+    EPICRTC_API EpicRtcRefCountInterface() = default;
+    virtual EPICRTC_API ~EpicRtcRefCountInterface() = default;
 };
 
 #pragma pack(pop)

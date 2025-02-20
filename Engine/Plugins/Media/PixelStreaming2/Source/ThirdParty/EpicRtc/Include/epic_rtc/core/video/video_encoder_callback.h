@@ -10,14 +10,15 @@
 class EpicRtcVideoEncoderCallbackInterface : public EpicRtcRefCountInterface
 {
 public:
-    virtual EMRTC_API EpicRtcVideoEncodedResult Encoded(const EpicRtcEncodedVideoFrame& frame, const EpicRtcCodecSpecificInfo& codecSpecificInfo) = 0;
-    virtual EMRTC_API void OnDroppedFrame(EpicRtcVideoFrameDropReason reason) = 0;
+    virtual EPICRTC_API EpicRtcVideoEncodedResult Encoded(const EpicRtcEncodedVideoFrame& frame, const EpicRtcCodecSpecificInfo& codecSpecificInfo) = 0;
+    virtual EPICRTC_API void OnDroppedFrame(EpicRtcVideoFrameDropReason reason) = 0;
 
     EpicRtcVideoEncoderCallbackInterface(const EpicRtcVideoEncoderCallbackInterface&) = delete;
     EpicRtcVideoEncoderCallbackInterface& operator=(const EpicRtcVideoEncoderCallbackInterface&) = delete;
+
 protected:
-    EMRTC_API EpicRtcVideoEncoderCallbackInterface() = default;
-    virtual EMRTC_API ~EpicRtcVideoEncoderCallbackInterface() = default;
+    EPICRTC_API EpicRtcVideoEncoderCallbackInterface() = default;
+    virtual EPICRTC_API ~EpicRtcVideoEncoderCallbackInterface() = default;
 };
 
 #pragma pack(pop)

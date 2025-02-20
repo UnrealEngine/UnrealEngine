@@ -11,21 +11,21 @@
 class EpicRtcVideoBitrateAllocationInterface
 {
 public:
-    virtual EMRTC_API EpicRtcBool HasBitrate(uint64_t spatialIndex, uint64_t temporalIndex) const = 0;
+    virtual EPICRTC_API EpicRtcBool HasBitrate(uint64_t spatialIndex, uint64_t temporalIndex) const = 0;
 
-    virtual EMRTC_API uint32_t GetBitrate(uint64_t spatialIndex, uint64_t temporalIndex) const = 0;
+    virtual EPICRTC_API uint32_t GetBitrate(uint64_t spatialIndex, uint64_t temporalIndex) const = 0;
 
-    virtual EMRTC_API EpicRtcBool IsSpatialLayerUsed(uint64_t spatialIndex) const = 0;
+    virtual EPICRTC_API EpicRtcBool IsSpatialLayerUsed(uint64_t spatialIndex) const = 0;
 
-    virtual EMRTC_API uint32_t GetSpatialLayerSum(uint64_t spatialIndex) const = 0;
+    virtual EPICRTC_API uint32_t GetSpatialLayerSum(uint64_t spatialIndex) const = 0;
 
-    virtual EMRTC_API uint32_t GetTemporalLayerSum(uint64_t spatialIndex, uint64_t temporalIndex) const = 0;
+    virtual EPICRTC_API uint32_t GetTemporalLayerSum(uint64_t spatialIndex, uint64_t temporalIndex) const = 0;
 
-    virtual EMRTC_API EpicRtcUint32Span GetTemporalLayerAllocation(uint64_t spatialIndex) const = 0;
+    virtual EPICRTC_API EpicRtcUint32Span GetTemporalLayerAllocation(uint64_t spatialIndex) const = 0;
 
-    virtual EMRTC_API uint32_t GetSumBps() const = 0;
+    virtual EPICRTC_API uint32_t GetSumBps() const = 0;
 
-    virtual EMRTC_API EpicRtcBool IsBwLimited() const = 0;
+    virtual EPICRTC_API EpicRtcBool IsBwLimited() const = 0;
 };
 
 struct EpicRtcVideoRateControlParameters

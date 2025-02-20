@@ -17,12 +17,12 @@ public:
     /**
      * Indicates SDP type
      */
-    virtual EMRTC_API EpicRtcSdpType GetType() const = 0;
+    virtual EPICRTC_API EpicRtcSdpType GetType() const = 0;
 
     /**
      * SDP representation
      */
-    virtual EMRTC_API EpicRtcStringView GetSdp() const = 0;
+    virtual EPICRTC_API EpicRtcStringView GetSdp() const = 0;
 
     // Prevent copying
     EpicRtcSdpInterface(const EpicRtcSdpInterface&) = delete;
@@ -30,8 +30,8 @@ public:
 
 protected:
     // Only class Implementation can be constructed or destroyed
-    EMRTC_API EpicRtcSdpInterface() = default;
-    virtual EMRTC_API ~EpicRtcSdpInterface() = default;
+    EPICRTC_API EpicRtcSdpInterface() = default;
+    virtual EPICRTC_API ~EpicRtcSdpInterface() = default;
 };
 
 #pragma pack(pop)

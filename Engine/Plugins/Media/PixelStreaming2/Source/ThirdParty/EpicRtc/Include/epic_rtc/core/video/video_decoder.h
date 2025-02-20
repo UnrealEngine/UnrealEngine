@@ -13,35 +13,38 @@
 class EpicRtcVideoDecoderInterface : public EpicRtcRefCountInterface
 {
 public:
-    [[nodiscard]] virtual EMRTC_API EpicRtcStringView GetName() const = 0;
-    virtual EMRTC_API EpicRtcVideoDecoderConfig GetConfig() const = 0;
-    virtual EMRTC_API EpicRtcMediaResult SetConfig(const EpicRtcVideoDecoderConfig& config) = 0;
-    virtual EMRTC_API EpicRtcMediaResult Decode(const EpicRtcEncodedVideoFrame& frame) = 0;
-    virtual EMRTC_API void RegisterCallback(EpicRtcVideoDecoderCallbackInterface* callback) = 0;
-    virtual EMRTC_API void Reset() = 0;
+    [[nodiscard]] virtual EPICRTC_API EpicRtcStringView GetName() const = 0;
+    virtual EPICRTC_API EpicRtcVideoDecoderConfig GetConfig() const = 0;
+    virtual EPICRTC_API EpicRtcMediaResult SetConfig(const EpicRtcVideoDecoderConfig& config) = 0;
+    virtual EPICRTC_API EpicRtcMediaResult Decode(const EpicRtcEncodedVideoFrame& frame) = 0;
+    virtual EPICRTC_API void RegisterCallback(EpicRtcVideoDecoderCallbackInterface* callback) = 0;
+    virtual EPICRTC_API void Reset() = 0;
 
     EpicRtcVideoDecoderInterface(const EpicRtcVideoDecoderInterface&) = delete;
     EpicRtcVideoDecoderInterface& operator=(const EpicRtcVideoDecoderInterface&) = delete;
 
 protected:
-    EMRTC_API EpicRtcVideoDecoderInterface() = default;
-    virtual EMRTC_API ~EpicRtcVideoDecoderInterface() = default;
+    EPICRTC_API EpicRtcVideoDecoderInterface() = default;
+    virtual EPICRTC_API ~EpicRtcVideoDecoderInterface() = default;
 };
 
 class EpicRtcVideoDecoderInitializerInterface : public EpicRtcRefCountInterface
 {
 public:
     // TODO(Nazar.Rudenko): return should be an EpicRtcError, change once enum is available for use
-    virtual EMRTC_API void CreateDecoder(EpicRtcVideoCodecInfoInterface* codecInfo, EpicRtcVideoDecoderInterface** outDecoder) = 0;
-    virtual EMRTC_API EpicRtcStringView GetName() = 0;
-    virtual EMRTC_API EpicRtcVideoCodecInfoArrayInterface* GetSupportedCodecs() = 0;
+    virtual EPICRTC_API void CreateDecoder(EpicRtcVideoCodecInfoInterface* codecInfo, EpicRtcVideoDecoderInterface** outDecoder) = 0;
+    virtual EPICRTC_API EpicRtcStringView GetName() = 0;
+    virtual EPICRTC_API EpicRtcVideoCodecInfoArrayInterface* GetSupportedCodecs() = 0;
 
     EpicRtcVideoDecoderInitializerInterface(const EpicRtcVideoDecoderInitializerInterface&) = delete;
     EpicRtcVideoDecoderInitializerInterface& operator=(const EpicRtcVideoDecoderInitializerInterface&) = delete;
 
 protected:
-    EMRTC_API EpicRtcVideoDecoderInitializerInterface() = default;
-    virtual EMRTC_API ~EpicRtcVideoDecoderInitializerInterface() = default;
+    EPICRTC_API EpicRtcVideoDecoderInitializerInterface() = default;
+    virtual EPICRTC_API ~EpicRtcVideoDecoderInitializerInterface() = default;
 };
+
+// Global function for accessing EpicRtcVideoDecoder for SW decoders (VP8, VP9)
+extern "C" EPICRTC_API EpicRtcErrorCode GetDefaultDecoderInitializer(const EpicRtcVideoCodec inCodec, EpicRtcVideoDecoderInitializerInterface** outPlatform);
 
 #pragma pack(pop)

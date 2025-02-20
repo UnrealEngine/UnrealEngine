@@ -166,7 +166,6 @@ enum class EpicRtcErrorCode : uint32_t
      */
     DataTrackOperationErrorWithData = 2011,
 
-
     /**
      * unknown error occurred.
      */
@@ -241,8 +240,8 @@ enum class EpicRtcConnectionState : uint8_t
 /**
  * Describe direction of the media source.
  */
- enum class EpicRtcMediaSourceDirection : uint8_t
- {
+enum class EpicRtcMediaSourceDirection : uint8_t
+{
     /**
      * Indicates that the media source will only be sending media.
      */
@@ -256,7 +255,7 @@ enum class EpicRtcConnectionState : uint8_t
      * Use this type to let the other party know that you are prepared to receive media but don't have any to send.
      */
     RecvOnly
- };
+};
 
 enum class EpicRtcDataSourceProtocol : uint8_t
 {
@@ -469,17 +468,18 @@ struct EpicRtcCommon
     // Use symbols of ASCII format (for example FourValueEnum('O', 'P', 'U', 'S'))
     static constexpr uint32_t FourValueEnum(char a, char b, char c, char d)
     {
-		enum HlEndianness : uint32_t {
-			HlLittleEndian = 0x00000001,
-			HlBigEndian = 0x01000000,
-		};
+        enum HlEndianness : uint32_t
+        {
+            HlLittleEndian = 0x00000001,
+            HlBigEndian = 0x01000000,
+        };
 
-		if ((1 & 0xFFFFFFFF) == HlLittleEndian)
-		{
-			return FourValueEnumLittleEndian(a, b, c, d);
-		}
+        if ((1 & 0xFFFFFFFF) == HlLittleEndian)
+        {
+            return FourValueEnumLittleEndian(a, b, c, d);
+        }
 
-        return FourValueEnumBigEndian(a,b,c,d);
+        return FourValueEnumBigEndian(a, b, c, d);
     }
 };
 

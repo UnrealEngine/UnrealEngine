@@ -8,23 +8,23 @@
     #ifdef _WIN32
 
         #ifdef EMRTC_LIBRARY_IMPL
-            #define EMRTC_API __declspec(dllexport)
+            #define EPICRTC_API __declspec(dllexport)
         #else
-            #define EMRTC_API __declspec(dllimport)
+            #define EPICRTC_API __declspec(dllimport)
         #endif
 
     #else  // _WIN32
 
         #if __has_attribute(visibility) && defined(EMRTC_LIBRARY_IMPL)
-            #define EMRTC_API __attribute__((visibility("default")))
+            #define EPICRTC_API __attribute__((visibility("default")))
         #endif
 
     #endif  // _WIN32
 
 #endif  // EMRTC_STATIC
 
-#ifndef EMRTC_API
-    #define EMRTC_API
+#ifndef EPICRTC_API
+    #define EPICRTC_API
 #endif
 
 #pragma pack(pop)

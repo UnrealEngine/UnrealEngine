@@ -49,8 +49,13 @@ struct EpicRtcTrackInfo
      * Track's type
      */
     EpicRtcTrackType _type;
+
+    /**
+     * Remote flag
+     */
+    EpicRtcBool _remote;
 };
 
-static_assert(sizeof(EpicRtcTrackInfo) == 3 * 16 + 8 + 4 + 2 * 2);  // Ensure EpicRtcTrackInfo is expected size on all platforms
+static_assert(sizeof(EpicRtcTrackInfo) == 3 * 16 + 4 + 4 + 2 * 2 + 4);  // Ensure EpicRtcTrackInfo is expected size on all platforms
 
 #pragma pack(pop)
