@@ -359,7 +359,7 @@ namespace LowLevelTests
 		/// </summary>
 		public IAppInstance InstallAndRunNativeTestApp()
 		{
-			if(!Globals.Params.ParseParam("ExperimentalLaunchFlow"))
+			if(!Globals.UseExperimentaFeatures)
 			{
 				return Legacy_InstallAndRunNativeTestApp();
 			}

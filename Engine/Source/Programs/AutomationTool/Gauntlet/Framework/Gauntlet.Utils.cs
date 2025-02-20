@@ -56,6 +56,14 @@ namespace Gauntlet
 			}
 		}
 
+		/// <summary>
+		/// This acts as a broad feature flag to allow for a smoother integration of large flow changes without impacting licensees.
+		/// When true, Gauntlet will execute alternative "experimental" code paths in several areas of project, primarily effecting executions of RunUnreal
+		/// Most notable areas this is used:
+		///		- UnrealSession	| Modifies the code path of LaunchSession to better reserve, setup, and handle errors for devices.
+		///		- DevicePool	| Removes the strict expectation that Horde is used as a device service. Allows users to specify new services, such as a cloud provider.
+		/// </summary>
+		public static bool UseExperimentaFeatures => Params.ParseParam("Experimental") || Params.ParseParam("ExperimentalLaunchFlow");
 
 		public static string TempDir
 		{
