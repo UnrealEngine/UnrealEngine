@@ -97,7 +97,7 @@ bool FPCGTransformPointsElement::ExecuteInternal(FPCGContext* Context) const
 		UPCGBasePointData* OutputData = FPCGContext::NewPointData_AnyThread(Context);
 		
 		OutputData->InitializeFromData(PointData);
-		OutputData->SetNumPoints(PointData->GetNumPoints());
+		OutputData->SetNumPoints(PointData->GetNumPoints(), /*bInitializeValues=*/false);
 
 		const EPCGPointNativeProperties PropertiesToAllocate = bApplyToAttribute ? EPCGPointNativeProperties::MetadataEntry : (bRecomputeSeed ? (EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed) : EPCGPointNativeProperties::Transform);
 

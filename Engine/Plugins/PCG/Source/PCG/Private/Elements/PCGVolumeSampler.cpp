@@ -107,7 +107,7 @@ namespace PCGVolumeSampler
 
 		auto InitializeFunc = [NumIterations, OutputData]()
 		{
-			OutputData->SetNumPoints(NumIterations);
+			OutputData->SetNumPoints(NumIterations, /*bInitializeValues=*/false);
 			// Volume->SamplePoint could write to all properties
 			OutputData->AllocateProperties(EPCGPointNativeProperties::All);
 		};

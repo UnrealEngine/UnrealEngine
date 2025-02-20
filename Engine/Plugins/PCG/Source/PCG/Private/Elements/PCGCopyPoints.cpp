@@ -285,7 +285,7 @@ bool FPCGCopyPointsElement::ExecuteInternal(FPCGContext* Context) const
 
 		auto InitializeFunc = [OutPointData, SourcePointData, TargetPointData, NumPoints, bProcessMetadata, ColorInheritance, SeedInheritance, OptionalProperties]()
 		{
-			OutPointData->SetNumPoints(NumPoints);
+			OutPointData->SetNumPoints(NumPoints, /*bInitializeValues=*/false);
 			EPCGPointNativeProperties SourceAllocatedProperties = SourcePointData->GetAllocatedProperties();
 			EPCGPointNativeProperties TargetAllocatedProperties = TargetPointData->GetAllocatedProperties();
 						

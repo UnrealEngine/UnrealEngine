@@ -111,7 +111,7 @@ bool FPCGSelectPointsElement::ExecuteInternal(FPCGContext* Context) const
 
 			auto InitializeFunc = [SampledData, OriginalData]()
 			{
-				SampledData->SetNumPoints(OriginalData->GetNumPoints());
+				SampledData->SetNumPoints(OriginalData->GetNumPoints(), /*bInitializeValues=*/false);
 				SampledData->AllocateProperties(OriginalData->GetAllocatedProperties());
 				OriginalData->CopyUnallocatedPropertiesTo(SampledData);
 			};

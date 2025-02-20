@@ -15,61 +15,62 @@ FPCGPointArray::FPCGPointArray()
 	MetadataEntry.SetValue(DefaultPoint.MetadataEntry);
 }
 
-void FPCGPointArray::SetNumPoints(int32 InNumPoints)
+void FPCGPointArray::SetNumPoints(int32 InNumPoints, bool bInitializeValues)
 {
 	NumPoints = InNumPoints;
-	
+	bInitializedValues = bInitializeValues;
+
 	// Reallocate arrays that are currently allocated
-	Transform.SetNum(NumPoints, /*bAllocate=*/false);
-	Density.SetNum(NumPoints, /*bAllocate=*/false);
-	BoundsMin.SetNum(NumPoints, /*bAllocate=*/false);
-	BoundsMax.SetNum(NumPoints, /*bAllocate=*/false);
-	Color.SetNum(NumPoints, /*bAllocate=*/false);
-	Steepness.SetNum(NumPoints, /*bAllocate=*/false);
-	Seed.SetNum(NumPoints, /*bAllocate=*/false);
-	MetadataEntry.SetNum(NumPoints, /*bAllocate=*/false);
+	Transform.SetNum(NumPoints, /*bAllocate=*/false, bInitializedValues);
+	Density.SetNum(NumPoints, /*bAllocate=*/false, bInitializedValues);
+	BoundsMin.SetNum(NumPoints, /*bAllocate=*/false, bInitializedValues);
+	BoundsMax.SetNum(NumPoints, /*bAllocate=*/false, bInitializedValues);
+	Color.SetNum(NumPoints, /*bAllocate=*/false, bInitializedValues);
+	Steepness.SetNum(NumPoints, /*bAllocate=*/false, bInitializedValues);
+	Seed.SetNum(NumPoints, /*bAllocate=*/false, bInitializedValues);
+	MetadataEntry.SetNum(NumPoints, /*bAllocate=*/false, bInitializedValues);
 }
 
 void FPCGPointArray::Allocate(EPCGPointNativeProperties InProperties)
 {
 	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Transform))
 	{
-		Transform.Allocate();
+		Transform.Allocate(bInitializedValues);
 	}
 
 	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Density))
 	{
-		Density.Allocate();
+		Density.Allocate(bInitializedValues);
 	}
 
 	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::BoundsMin))
 	{
-		BoundsMin.Allocate();
+		BoundsMin.Allocate(bInitializedValues);
 	}
 
 	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::BoundsMax))
 	{
-		BoundsMax.Allocate();
+		BoundsMax.Allocate(bInitializedValues);
 	}
 
 	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Color))
 	{
-		Color.Allocate();
+		Color.Allocate(bInitializedValues);
 	}
 
 	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Steepness))
 	{
-		Steepness.Allocate();
+		Steepness.Allocate(bInitializedValues);
 	}
 
 	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Seed))
 	{
-		Seed.Allocate();
+		Seed.Allocate(bInitializedValues);
 	}
 
 	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::MetadataEntry))
 	{
-		MetadataEntry.Allocate();
+		MetadataEntry.Allocate(bInitializedValues);
 	}
 }
 

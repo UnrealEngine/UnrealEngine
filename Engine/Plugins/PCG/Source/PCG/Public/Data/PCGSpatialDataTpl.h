@@ -72,8 +72,9 @@ namespace FPCGSpatialDataProcessing
 
 		auto Initialize = [TargetData, SourceData, NumIterations, PropertiesToAllocate]()
 		{
-			TargetData->SetNumPoints(NumIterations);
+			TargetData->SetNumPoints(NumIterations, /*bInitializeValues=*/false);
 			TargetData->AllocateProperties(PropertiesToAllocate);
+			SourceData->CopyUnallocatedPropertiesTo(TargetData);
 		};
 
 		auto ProcessRange = [RangeFunc = MoveTemp(InProcessRange), SourceData, TargetData](int32 StartReadIndex, int32 StartWriteIndex, int32 Count) -> int32

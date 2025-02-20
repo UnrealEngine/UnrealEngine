@@ -314,11 +314,18 @@ void UPCGPointData::SetPoints(const TArray<FPCGPoint>& InPoints)
 	GetMutablePoints() = InPoints;
 }
 
-void UPCGPointData::SetNumPoints(int32 InNumPoints)
+void UPCGPointData::SetNumPoints(int32 InNumPoints, bool bInitializeValues)
 { 
 	if (Points.Num() != InNumPoints)
 	{
-		Points.SetNum(InNumPoints);
+		if (bInitializeValues)
+		{
+			Points.SetNum(InNumPoints);
+		}
+		else
+		{
+			Points.SetNumUninitialized(InNumPoints);
+		}
 		DirtyCache();
 	}
 }

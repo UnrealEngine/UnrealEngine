@@ -26,6 +26,11 @@ template<typename T>
 struct FPCGPointArrayProperty
 {
 public:
+	FPCGPointArrayProperty()
+	{
+		static_assert(std::is_trivially_copyable_v<T>, "FPCGPointArrayProperty type must be trivially copyable");
+	}
+
 	/** Defined for serialization purposes(FPCGPointArray trait WithIdenticalViaEquality) */
 	[[nodiscard]] FORCEINLINE bool operator==(const FPCGPointArrayProperty<T>& Other) const
 	{
@@ -63,13 +68,13 @@ public:
 	}
 	
 	/** If 'Values' isn't currently allocated, allocate it and copy 'Value' at every index of 'Values[0, NumValues - 1]' */
-	FORCEINLINE void Allocate()
+	FORCEINLINE void Allocate(bool bInitializeValues)
 	{
-		SetNum(NumValues, /*bAllocate=*/true);
+		SetNum(NumValues, /*bAllocate=*/true, bInitializeValues);
 	}
 
 	/** Set the 'NumValues', optionally allocating 'Values' */
-	FORCEINLINE void SetNum(int32 NewNum, bool bAllocate)
+	FORCEINLINE void SetNum(int32 NewNum, bool bAllocate, bool bInitializeValues)
 	{
 		NumValues = NewNum;
 
@@ -81,10 +86,13 @@ public:
 
 		if (OldNum > 0 || bAllocate)
 		{
-			Values.SetNum(NewNum);
-			for (int32 i = OldNum; i < NewNum; ++i)
+			Values.SetNumUninitialized(NewNum);
+			if (bInitializeValues)
 			{
-				Values[i] = Value;
+				for (int32 i = OldNum; i < NewNum; ++i)
+				{
+					Values[i] = Value;
+				}
 			}
 		}
 	};
@@ -158,12 +166,12 @@ public:
 	}
 
 	/** Returns a TPCGValueRange<T> of NumValues and optionally allocate 'Values' */
-	[[nodiscard]] FORCEINLINE TPCGValueRange<T> GetValueRange(bool bAllocate)
+	[[nodiscard]] FORCEINLINE TPCGValueRange<T> GetValueRange(bool bAllocate, bool bInitializeValues)
 	{
 		if (bAllocate)
 		{
 			// Allocate when getting non-const version
-			SetNum(NumValues, /*bForce=*/true);
+			SetNum(NumValues, /*bForce=*/true, bInitializeValues);
 		}
 
 		return TPCGValueRange<T>(IsAllocated() ? MakeStridedView(Values) : MakeStridedView(sizeof(Value), &Value, 1), NumValues);
@@ -237,7 +245,7 @@ public:
 
 	friend bool operator==(const FPCGPointArray&, const FPCGPointArray&) = default;
 
-	void SetNumPoints(int32 InNumPoints);
+	void SetNumPoints(int32 InNumPoints, bool bInitializeValues);
 	int32 GetNumPoints() const { return NumPoints; }
 		
 	EPCGPointNativeProperties GetAllocatedProperties() const;
@@ -259,14 +267,14 @@ public:
 
 	TArray<FTransform> GetTransformCopy() const;
 
-	TPCGValueRange<FTransform> GetTransformValueRange(bool bAllocate) { return Transform.GetValueRange(bAllocate); }
-	TPCGValueRange<float> GetDensityValueRange(bool bAllocate) { return Density.GetValueRange(bAllocate); }
-	TPCGValueRange<FVector> GetBoundsMinValueRange(bool bAllocate) { return BoundsMin.GetValueRange(bAllocate); }
-	TPCGValueRange<FVector> GetBoundsMaxValueRange(bool bAllocate) { return BoundsMax.GetValueRange(bAllocate); }
-	TPCGValueRange<FVector4> GetColorValueRange(bool bAllocate) { return Color.GetValueRange(bAllocate); }
-	TPCGValueRange<float> GetSteepnessValueRange(bool bAllocate) { return Steepness.GetValueRange(bAllocate); }
-	TPCGValueRange<int32> GetSeedValueRange(bool bAllocate) { return Seed.GetValueRange(bAllocate); }
-	TPCGValueRange<int64> GetMetadataEntryValueRange(bool bAllocate) { return MetadataEntry.GetValueRange(bAllocate); }
+	TPCGValueRange<FTransform> GetTransformValueRange(bool bAllocate) { return Transform.GetValueRange(bAllocate, bInitializedValues); }
+	TPCGValueRange<float> GetDensityValueRange(bool bAllocate) { return Density.GetValueRange(bAllocate, bInitializedValues); }
+	TPCGValueRange<FVector> GetBoundsMinValueRange(bool bAllocate) { return BoundsMin.GetValueRange(bAllocate, bInitializedValues); }
+	TPCGValueRange<FVector> GetBoundsMaxValueRange(bool bAllocate) { return BoundsMax.GetValueRange(bAllocate, bInitializedValues); }
+	TPCGValueRange<FVector4> GetColorValueRange(bool bAllocate) { return Color.GetValueRange(bAllocate, bInitializedValues); }
+	TPCGValueRange<float> GetSteepnessValueRange(bool bAllocate) { return Steepness.GetValueRange(bAllocate, bInitializedValues); }
+	TPCGValueRange<int32> GetSeedValueRange(bool bAllocate) { return Seed.GetValueRange(bAllocate, bInitializedValues); }
+	TPCGValueRange<int64> GetMetadataEntryValueRange(bool bAllocate) { return MetadataEntry.GetValueRange(bAllocate, bInitializedValues); }
 
 	TConstPCGValueRange<FTransform> GetConstTransformValueRange() const { return Transform.GetConstValueRange(); }
 	TConstPCGValueRange<float> GetConstDensityValueRange() const { return Density.GetConstValueRange(); }
@@ -353,6 +361,9 @@ private:
 	FPCGPointArrayProperty<int64>		MetadataEntry;
 
 	int32 NumPoints = 0;
+
+	// Last call to SetNumPoints param value
+	bool bInitializedValues = false;
 };
 
 template<>

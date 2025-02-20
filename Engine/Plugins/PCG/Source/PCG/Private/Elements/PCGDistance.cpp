@@ -194,7 +194,7 @@ bool FPCGDistanceElement::ExecuteInternal(FPCGContext* Context) const
 
 		UPCGBasePointData* OutputData = FPCGContext::NewPointData_AnyThread(Context);
 		OutputData->InitializeFromData(SourcePointData);
-		OutputData->SetNumPoints(SourcePointData->GetNumPoints());
+		OutputData->SetNumPoints(SourcePointData->GetNumPoints(), /*bInitializeValues=*/false);
 
 		if (!OutputData->HasSpatialDataParent())
 		{

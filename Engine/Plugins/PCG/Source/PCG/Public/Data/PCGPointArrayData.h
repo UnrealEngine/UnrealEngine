@@ -33,7 +33,7 @@ public:
 	virtual bool IsValidRef(const PCGPointOctree::FPointRef& InPointRef) const override { return InPointRef.Index >= 0 && InPointRef.Index < GetNumPoints(); }
 	
 	virtual int32 GetNumPoints() const override { return PointArray.GetNumPoints(); }
-	virtual void SetNumPoints(int32 InNumPoints) override;
+	virtual void SetNumPoints(int32 InNumPoints, bool bInitializeValues = true) override;
 		
 	virtual void AllocateProperties(EPCGPointNativeProperties Properties) override;
 	virtual void FreeProperties(EPCGPointNativeProperties Properties) override;
@@ -215,7 +215,11 @@ private:
 		// Should not be equal since InheritedProperties contains that property
 		if (ensure(InheritedProperty != Property))
 		{
-			Property->Allocate();
+			if (InheritedProperty->IsAllocated())
+			{
+				Property->Allocate(/*bInitializeValues=*/false);
+			}
+
 			check(InheritedProperty->Num() == Property->Num());
 			InheritedProperty->CopyTo(*Property, 0, 0, Property->Num());
 		}

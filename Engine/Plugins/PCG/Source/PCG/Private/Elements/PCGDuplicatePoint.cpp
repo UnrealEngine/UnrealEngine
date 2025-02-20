@@ -69,7 +69,7 @@ bool FPCGDuplicatePointElement::ExecuteInternal(FPCGContext* Context) const
 
 		auto InitializeFunc = [NumIterations, OutPointData, InputPointData]()
 		{
-			OutPointData->SetNumPoints(NumIterations);
+			OutPointData->SetNumPoints(NumIterations, /*bInitializeValues=*/false);
 			OutPointData->AllocateProperties(InputPointData->GetAllocatedProperties() | EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed);
 		};
 

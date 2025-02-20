@@ -106,7 +106,7 @@ bool FPCGCreatePointsElement::ExecuteInternal(FPCGContext* Context) const
 
 	UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(Context);
 	check(PointData); 
-	PointData->SetNumPoints(PointsToLoopOn.Num());
+	PointData->SetNumPoints(PointsToLoopOn.Num(), /*bInitializeValues=*/false);
 
 	// @todo_pcg: Could probably be optimzed by comparing the source points to find the properties that are default but this could also be expensive
 	PointData->AllocateProperties(EPCGPointNativeProperties::All);

@@ -634,7 +634,7 @@ void UPCGBasePointData::SetPoints(const UPCGBasePointData* From, UPCGBasePointDa
 	check(From);
 
 	const int32 NumPoints = bCopyAll ? From->GetNumPoints() : InDataIndices.Num();
-	To->SetNumPoints(NumPoints);
+	To->SetNumPoints(NumPoints, /*bInitializeValues=*/false);
 	To->AllocateProperties(From->GetAllocatedProperties());
 
 	if (NumPoints == 0)

@@ -86,7 +86,7 @@ bool FPCGDensityFilterElement::ExecuteInternal(FPCGContext* Context) const
 
 		auto InitializeFunc = [FilteredData, OriginalData]()
 		{
-			FilteredData->SetNumPoints(OriginalData->GetNumPoints());
+			FilteredData->SetNumPoints(OriginalData->GetNumPoints(), /*bInitializeValues=*/false);
 			FilteredData->AllocateProperties(OriginalData->GetAllocatedProperties());
 			OriginalData->CopyUnallocatedPropertiesTo(FilteredData);
 		};

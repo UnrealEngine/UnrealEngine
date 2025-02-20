@@ -57,7 +57,7 @@ bool FPCGPointOperationElementBase::PreparePointOperationData(ContextType* InCon
 			// Create and initialize the output points
 			OutState.OutputData = SupportsBasePointDataInputs(InContext) ? FPCGContext::NewPointData_AnyThread(InContext) : FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
 			OutState.OutputData->InitializeFromData(OutState.InputData);
-			OutState.OutputData->SetNumPoints(OutState.NumPoints);
+			OutState.OutputData->SetNumPoints(OutState.NumPoints, /*bInitializeValues=*/false);
 
 			// Allocate properties that we are going to modify
 			EPCGPointNativeProperties PropertiesToAllocate = GetPropertiesToAllocate(InContext);

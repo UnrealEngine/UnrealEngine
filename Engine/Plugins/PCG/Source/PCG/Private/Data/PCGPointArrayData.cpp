@@ -192,7 +192,7 @@ void UPCGPointArrayData::FlattenPropertiesIfNeeded(EPCGPointNativeProperties Pro
 	}
 }
 
-void UPCGPointArrayData::SetNumPoints(int32 InNumPoints)
+void UPCGPointArrayData::SetNumPoints(int32 InNumPoints, bool bInitializeValues)
 {
 	if (ParentData && ParentData->GetNumPoints() != InNumPoints)
 	{
@@ -201,7 +201,7 @@ void UPCGPointArrayData::SetNumPoints(int32 InNumPoints)
 
 	if (InNumPoints != PointArray.GetNumPoints())
 	{
-		PointArray.SetNumPoints(InNumPoints);
+		PointArray.SetNumPoints(InNumPoints, bInitializeValues);
 		DirtyCache();
 	}
 }

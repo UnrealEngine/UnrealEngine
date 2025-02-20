@@ -223,12 +223,15 @@ public:
 		: IPCGAttributeAccessorKeys(/*bInReadOnly=*/false)
 		, PointData(InPointData)
 	{
+		MetadataEntryKeys = PointData->GetMetadataEntryValueRange(/*bAllocate=*/false);
+		ConstMetadataEntryKeys = PointData->GetConstMetadataEntryValueRange();
 	}
 
 	FPCGAttributeAccessorKeysPointIndices(const UPCGBasePointData* InPointData)
 		: IPCGAttributeAccessorKeys(/*bInReadOnly=*/true)
 		, PointData(const_cast<UPCGBasePointData*>(InPointData))
 	{
+		ConstMetadataEntryKeys = PointData->GetConstMetadataEntryValueRange();
 	}
 
 	virtual bool GetKeyIndices(int32 InStart, int32 InCount, TArray<int32>& OutKeyIndices, bool& bOutContiguous) const override
@@ -267,7 +270,7 @@ protected:
 			return false;
 		}
 
-		TPCGValueRange<int64> MetadataEntryKeys = PointData->GetMetadataEntryValueRange();
+		check(!MetadataEntryKeys.IsEmpty());
 
 		for (int32 Index = 0; Index < OutEntryKeys.Num(); ++Index)
 		{
@@ -285,12 +288,12 @@ protected:
 			return false;
 		}
 
-		const TConstPCGValueRange<int64> MetadataEntryKeys = PointData->GetConstMetadataEntryValueRange();
+		check(!ConstMetadataEntryKeys.IsEmpty());
 
 		for (int32 Index = 0; Index < OutEntryKeys.Num(); ++Index)
 		{
-			int32 EntryIndex = (InStart + Index) % MetadataEntryKeys.Num();
-			OutEntryKeys[Index] = &MetadataEntryKeys[EntryIndex];
+			int32 EntryIndex = (InStart + Index) % ConstMetadataEntryKeys.Num();
+			OutEntryKeys[Index] = &ConstMetadataEntryKeys[EntryIndex];
 		}
 
 		return true;
@@ -298,6 +301,8 @@ protected:
 
 private:
 	UPCGBasePointData* PointData = nullptr;
+	TPCGValueRange<int64> MetadataEntryKeys;
+	TConstPCGValueRange<int64> ConstMetadataEntryKeys;
 };
 
 namespace PCGCustomAccessor

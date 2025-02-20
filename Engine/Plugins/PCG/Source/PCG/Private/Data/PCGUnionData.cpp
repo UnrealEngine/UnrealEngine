@@ -413,7 +413,7 @@ void UPCGUnionData::CreateSequentialPointData(FPCGContext* Context, TArray<const
 		PropertiesToAllocate |= PointInputDatas[Index]->GetAllocatedProperties();
 	}
 	
-	OutPointData->SetNumPoints(PointInputCount);
+	OutPointData->SetNumPoints(PointInputCount, /*bInitializeValues=*/false);
 	OutPointData->AllocateProperties(PropertiesToAllocate);
 
 	struct FIndexParams

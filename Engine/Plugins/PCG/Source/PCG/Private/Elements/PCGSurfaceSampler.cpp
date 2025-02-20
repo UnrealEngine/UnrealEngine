@@ -184,9 +184,8 @@ namespace PCGSurfaceSampler
 				
 		auto InitializeFunc = [&SamplerData, SampledData]()
 		{
-			SampledData->SetNumPoints(SamplerData.CellCount);
+			SampledData->SetNumPoints(SamplerData.CellCount, /*bInitializeValues=*/false);
 			SampledData->SetSteepness(SamplerData.Params.PointSteepness);
-			SampledData->SetDensity(1.0f);
 
 			FPCGPoint DefaultPoint;
 			PCGPointHelpers::SetExtents(SamplerData.Params.PointExtents, DefaultPoint.BoundsMin, DefaultPoint.BoundsMax);
@@ -207,8 +206,6 @@ namespace PCGSurfaceSampler
 		{
 			TPCGValueRange<FTransform> TransformRange = SampledData->GetTransformValueRange(/*bAllocate=*/false);
 			TPCGValueRange<float> DensityRange = SampledData->GetDensityValueRange(/*bAllocate=*/false);
-			TPCGValueRange<FVector> BoundsMinRange = SampledData->GetBoundsMinValueRange(/*bAllocate=*/false);
-			TPCGValueRange<FVector> BoundsMaxRange = SampledData->GetBoundsMaxValueRange(/*bAllocate=*/false);
 			TPCGValueRange<int32> SeedRange = SampledData->GetSeedValueRange(/*bAllocate=*/false);
 			TPCGValueRange<int64> MetadataEntryRange = SampledData->GetMetadataEntryValueRange(/*bAllocate=*/false);
 			TPCGValueRange<FVector4> ColorRange = SampledData->GetColorValueRange(/*bAllocate=*/false);
@@ -258,7 +255,10 @@ namespace PCGSurfaceSampler
 				{
 					continue;
 				}
-											
+					
+				// Set default density
+				DensityRange[WriteIndex] = 1.0f;
+
 				// Now run gauntlet of shape network (if there is one) to accept or reject the point.
 				if (InBoundingShape)
 				{
