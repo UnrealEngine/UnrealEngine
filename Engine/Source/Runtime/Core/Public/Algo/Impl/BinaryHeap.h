@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Templates/Invoke.h" // for older _MSVC_FULL_VER only - see usage below
+#include "Templates/Invoke.h" // for older _MSC_FULL_VER only - see usage below
 #include "Templates/Projection.h"
 #include "Templates/ReversePredicate.h"
 
@@ -59,7 +59,7 @@ namespace AlgoImpl
 	FORCEINLINE void HeapSiftDown(RangeValueType* Heap, IndexType Index, const IndexType Count, const ProjectionType& InProj, const PredicateType& Predicate)
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
+#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
 		const ProjectionType& Proj = InProj;
 #else
 		auto&& Proj = Projection(InProj);
@@ -73,14 +73,18 @@ namespace AlgoImpl
 			if (RightChildIndex < Count)
 			{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
+#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
 				MinChildIndex = Predicate( Invoke(Proj, Heap[LeftChildIndex]), Invoke(Proj, Heap[RightChildIndex]) ) ? LeftChildIndex : RightChildIndex;
 #else
 				MinChildIndex = Predicate( Proj(Heap[LeftChildIndex]), Proj(Heap[RightChildIndex]) ) ? LeftChildIndex : RightChildIndex;
 #endif
 			}
 
+#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
+			if (!Predicate( Invoke(Proj, Heap[MinChildIndex]), Invoke(Proj, Heap[Index]) ))
+#else
 			if (!Predicate( Proj(Heap[MinChildIndex]), Proj(Heap[Index]) ))
+#endif
 			{
 				break;
 			}
@@ -105,7 +109,7 @@ namespace AlgoImpl
 	FORCEINLINE IndexType HeapSiftUp(RangeValueType* Heap, IndexType RootIndex, IndexType NodeIndex, const ProjectionType& InProj, const PredicateType& Predicate)
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
+#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
 		const ProjectionType& Proj = InProj;
 #else
 		auto&& Proj = Projection(InProj);
@@ -114,8 +118,8 @@ namespace AlgoImpl
 		{
 			IndexType ParentIndex = HeapGetParentIndex(NodeIndex);
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
-			if (!Predicate( Invoke(Projection, Heap[NodeIndex]), Invoke(Projection, Heap[ParentIndex]) ))
+#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
+			if (!Predicate( Invoke(Proj, Heap[NodeIndex]), Invoke(Proj, Heap[ParentIndex]) ))
 #else
 			if (!Predicate( Proj(Heap[NodeIndex]), Proj(Heap[ParentIndex]) ))
 #endif

@@ -5,7 +5,7 @@
 #include "Algo/Impl/BinaryHeap.h"
 #include "Math/UnrealMathUtility.h"
 #include "Templates/IdentityFunctor.h"
-#include "Templates/Invoke.h" // for older _MSVC_FULL_VER only - see usage below
+#include "Templates/Invoke.h" // for older _MSC_FULL_VER only - see usage below
 #include "Templates/Projection.h"
 #include "Templates/Less.h"
 #include "Templates/UnrealTemplate.h" // For GetData, GetNum
@@ -62,7 +62,7 @@ namespace AlgoImpl
 					for( Max=Current.Min, Item=Current.Min+1; Item<=Current.Max; Item++ )
 					{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
+#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
 						if( Invoke( Predicate, Invoke( Proj, *Max ), Invoke( Proj, *Item ) ) )
 #else
 						if( Predicate( Proj( *Max ), Proj( *Item ) ) )
@@ -85,7 +85,7 @@ namespace AlgoImpl
 				for( ; ; )
 				{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
+#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
 					while( ++Inner.Min<=Current.Max && !Invoke( Predicate, Invoke( Proj, *Current.Min ), Invoke( Proj, *Inner.Min ) ) );
 					while( --Inner.Max> Current.Min && !Invoke( Predicate, Invoke( Proj, *Inner.Max ), Invoke( Proj, *Current.Min ) ) );
 #else
@@ -173,7 +173,7 @@ namespace Algo
 	FORCEINLINE void IntroSortBy(RangeType&& Range, ProjectionType Proj)
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
+#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
 		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), MoveTemp(Proj), TLess<>());
 #else
 		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), Projection(MoveTemp(Proj)), TLess<>());
@@ -191,7 +191,7 @@ namespace Algo
 	FORCEINLINE void IntroSortBy(RangeType&& Range, ProjectionType Proj, PredicateType Predicate)
 	{
 // Workaround for a codegen bug that was discovered related to member function pointer projections that are virtual
-#if defined(_MSVC_FULL_VER) && _MSVC_FULL_VER < 194134123
+#if defined(_MSC_FULL_VER) && _MSC_FULL_VER < 194134123
 		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), MoveTemp(Proj), MoveTemp(Predicate));
 #else
 		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), Projection(MoveTemp(Proj)), Projection(MoveTemp(Predicate)));
