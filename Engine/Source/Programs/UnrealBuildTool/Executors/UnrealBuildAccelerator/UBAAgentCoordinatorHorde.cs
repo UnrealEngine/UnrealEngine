@@ -584,8 +584,8 @@ namespace UnrealBuildTool
 						arguments.Add("-MaxCon=8");
 						arguments.Add("-MaxWorkers=64");
 						arguments.Add("-MaxIdle=15");
-						//arguments.Add("-UseCrawler");
-						//arguments.Add("-ProxyUseLocalStorage"); // If set then agent's cas storage will be used by proxy
+						arguments.Add("-UseCrawler");
+						arguments.Add("-ProxyUseLocalStorage"); // If set then agent's cas storage will be used by proxy
 						//arguments.Add("-NoStore"); // This means that no cas files will be written to disk.. so no state is stored between runs
 
 						if (!String.IsNullOrEmpty(desc))
