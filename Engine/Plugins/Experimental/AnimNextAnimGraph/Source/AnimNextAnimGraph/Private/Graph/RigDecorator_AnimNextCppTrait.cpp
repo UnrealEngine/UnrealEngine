@@ -50,7 +50,8 @@ void FRigDecorator_AnimNextCppDecorator::GetProgrammaticPins(URigVMController* I
 	// Generate the shared data struct pins
 	OutPinArray.AddPins(DecoratorSharedDataStruct, InController, ERigVMPinDirection::Invalid, InParentPinIndex, DefaultValueTypeGetter, DefaultValueMemoryScope.GetStructMemory(), true);
 
-	for (int32 PinIndex = StartPinIndex; PinIndex < OutPinArray.Num(); ++PinIndex)
+	const int32 NumPins = OutPinArray.Num();
+	for (int32 PinIndex = StartPinIndex; PinIndex < NumPins; ++PinIndex)
 	{
 		FRigVMPinInfo& PinInfo = OutPinArray[PinIndex];
 
@@ -74,7 +75,20 @@ void FRigDecorator_AnimNextCppDecorator::GetProgrammaticPins(URigVMController* I
 		// Except for trait handles which are never lazy since they just encode graph connectivity
 		if (InParentPinIndex == PinInfo.ParentIndex && !bIsHidden && !bIsInline && !bIsTraitHandle)
 		{
-			PinInfo.bIsLazy = true;
+			if (Trait->IsPropertyLatent(PinInfo.Property->GetFName()))
+			{
+				PinInfo.bIsLazy = true;
+			}
+			else
+			{
+				// This can occur when a property is latent (default) and wasn't included in the GENERATE_TRAIT_LATENT_PROPERTIES enumerator
+				InController->ReportErrorf(TEXT("Shared data property '%s' is latent but is missing from the latent property enumerator"), *PinInfo.Name.ToString());
+				PinInfo.bIsLazy = false;
+			}
+		}
+		else
+		{
+			PinInfo.bIsLazy = false;
 		}
 
 		// Remove our property because we configure the pin explicitly

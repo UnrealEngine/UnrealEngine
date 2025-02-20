@@ -175,6 +175,14 @@ namespace UE::AnimNext
 					continue;	// Skip non-latent properties
 				}
 
+				if (!IsPropertyLatent(Property->GetFName()))
+				{
+					// Skip properties not part of the latent macro enumerator
+					// This can occur if the property is missing from the enumerator by mistake
+					// in which case we'll warn during compilation
+					continue;
+				}
+
 				FLatentPropertyMetadata Metadata;
 				Metadata.Name = Property->GetFName();
 				Metadata.RigVMIndex = GetTraitLatentPropertyIndex(Property->GetFName());
