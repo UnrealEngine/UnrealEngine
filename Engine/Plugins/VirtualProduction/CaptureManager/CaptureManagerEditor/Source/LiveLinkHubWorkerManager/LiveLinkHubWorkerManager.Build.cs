@@ -21,6 +21,7 @@ public class LiveLinkHubWorkerManager : ModuleRules
 		{
 			"LiveLinkHubCaptureMessaging",
 			"ContentBrowserData",
+			"DeveloperSettings",
 			"MessagingCommon",
 			"LiveLinkHubExportServer",
 			"DataIngestCore",

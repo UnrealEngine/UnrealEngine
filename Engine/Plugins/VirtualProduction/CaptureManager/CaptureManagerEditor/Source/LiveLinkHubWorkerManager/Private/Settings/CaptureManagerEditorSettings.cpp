@@ -9,6 +9,8 @@
 
 #include "LiveLinkHubExportServerModule.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CaptureManagerEditorSettings)
+
 namespace UE::CaptureManager::Private
 {
 constexpr FStringView DefaultUploadDirectory = TEXTVIEW("CaptureManagerUpload"); 

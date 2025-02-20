@@ -4,11 +4,13 @@
 
 #include "UObject/Object.h"
 
+#include "Engine/DeveloperSettings.h"
+
 #include "CaptureManagerEditorSettings.generated.h"
 
 
-UCLASS(config = Editor, defaultconfig)
-class UCaptureManagerEditorSettings : public UObject
+UCLASS(config = EditorPerProjectUserSettings, meta = (DisplayName = "Capture Manager"), defaultconfig)
+class UCaptureManagerEditorSettings : public UDeveloperSettings
 {
 public:
 	GENERATED_BODY()

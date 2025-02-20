@@ -8,14 +8,11 @@
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Misc/CoreDelegates.h"
 
-#define LOCTEXT_NAMESPACE "CaptureManagerEditorSettings"
-
 void FLiveLinkHubWorkerManagerModule::StartupModule()
 {
 	Manager = MakeShared<FLiveLinkHubWorkerManager>();
 
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLiveLinkHubWorkerManagerModule::PostEngineInit);
-	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FLiveLinkHubWorkerManagerModule::EnginePreExit);
 
 	static constexpr float DisconnectAfterDelaySeconds = 1.0f;
 	FTSTicker::GetCoreTicker()
@@ -35,25 +32,8 @@ TSharedRef<FLiveLinkHubWorkerManager> FLiveLinkHubWorkerManagerModule::GetManage
 
 void FLiveLinkHubWorkerManagerModule::PostEngineInit()
 {
-	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
-	{
-		UCaptureManagerEditorSettings* Settings = GetMutableDefault<UCaptureManagerEditorSettings>();
-		Settings->Initialize();
-
-		SettingsModule->RegisterSettings("Project", "Plugins", "Capture Manager",
-			LOCTEXT("CaptureManagerSettingsName", "Capture Manager"),
-			LOCTEXT("CaptureManagerDescription", "Configure Capture Manager."),
-			Settings
-		);
-	}
-}
-
-void FLiveLinkHubWorkerManagerModule::EnginePreExit()
-{
-	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
-	{
-		SettingsModule->UnregisterSettings("Project", "Plugins", "Capture Manager");
-	}
+	UCaptureManagerEditorSettings* Settings = GetMutableDefault<UCaptureManagerEditorSettings>();
+	Settings->Initialize();
 }
 
 bool FLiveLinkHubWorkerManagerModule::CheckExportServerAvailability(float InDelay)
@@ -73,5 +53,3 @@ bool FLiveLinkHubWorkerManagerModule::CheckExportServerAvailability(float InDela
 }
 
 IMPLEMENT_MODULE(FLiveLinkHubWorkerManagerModule, LiveLinkHubWorkerManager);
-
-#undef LOCTEXT_NAMESPACE
