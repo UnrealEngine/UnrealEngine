@@ -93,6 +93,10 @@ public:
 	UPROPERTY(Config)
 	EMaterialShaderFrequency ShaderFrequency = EMaterialShaderFrequency::Any;
 
+	/** List of material domains this external code can be used with. If this is empty, all material domains are accepted. */
+	UPROPERTY(Config)
+	TArray<TEnumAsByte<EMaterialDomain>> Domains;
+
 public:
 	/**
 	 * Function return type as material value type.

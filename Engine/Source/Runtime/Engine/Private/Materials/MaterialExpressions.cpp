@@ -10245,11 +10245,6 @@ void UMaterialExpressionIsOrthographic::GetCaption(TArray<FString>& OutCaptions)
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
-int32 UMaterialExpressionDeltaTime::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->DeltaTime();
-}
-
 void UMaterialExpressionDeltaTime::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("DeltaTime"));
@@ -20470,16 +20465,6 @@ UMaterialExpressionDecalColor::UMaterialExpressionDecalColor(const FObjectInitia
 }
 
 #if WITH_EDITOR
-int32 UMaterialExpressionDecalColor::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (Material && Material->MaterialDomain != MD_DeferredDecal)
-	{
-		return CompilerError(Compiler, TEXT("Node only works for the deferred decal material domain."));
-	}
-
-	return Compiler->DecalColor();
-}
-
 void UMaterialExpressionDecalColor::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Decal Color"));
@@ -20499,16 +20484,6 @@ UMaterialExpressionDecalLifetimeOpacity::UMaterialExpressionDecalLifetimeOpacity
 }
 
 #if WITH_EDITOR
-int32 UMaterialExpressionDecalLifetimeOpacity::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (Material && Material->MaterialDomain != MD_DeferredDecal)
-	{
-		return CompilerError(Compiler, TEXT("Node only works for the deferred decal material domain."));
-	}
-
-	return Compiler->DecalLifetimeOpacity();
-}
-
 void UMaterialExpressionDecalLifetimeOpacity::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Decal Lifetime Opacity"));

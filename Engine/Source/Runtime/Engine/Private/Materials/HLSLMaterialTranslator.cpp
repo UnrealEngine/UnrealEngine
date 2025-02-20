@@ -3848,11 +3848,29 @@ int32 FHLSLMaterialTranslator::AddExternalCodeChunk(const FName& InExternalCodeI
 
 int32 FHLSLMaterialTranslator::AddExternalCodeChunk(const FMaterialExternalCodeDeclaration& InExternalCode)
 {
+	// Validate this external code can be used in the current shader stage
 	if (((int32)InExternalCode.ShaderFrequency & (1 << (int32)ShaderFrequency)) == 0)
 	{
 		FName ShaderFrequencyName = StaticEnum<EMaterialShaderFrequency>()->GetNameByValue(1ull << (int32)ShaderFrequency);
 		return Errorf(TEXT("External code identifier '%s' is not available in the %s shader."), *InExternalCode.Name.ToString(), *ShaderFrequencyName.ToString());
 	}
+
+	// Validate this external code can be used for the current material domain. Empty list implies no restriction on material domains.
+	if (!InExternalCode.Domains.IsEmpty() && InExternalCode.Domains.Find(Material->GetMaterialDomain()) == INDEX_NONE)
+	{
+		TStringBuilder<1024> SupportedMaterialDomainsString;
+		for (EMaterialDomain Domain : InExternalCode.Domains)
+		{
+			if (SupportedMaterialDomainsString.Len() > 0)
+			{
+				SupportedMaterialDomainsString.Append(TEXT(", "));
+			}
+			SupportedMaterialDomainsString.Append(*MaterialDomainString(Domain));
+		}
+		return Errorf(TEXT("External code '%s' (asset: %s) is only available in the following material domains: %s"), *InExternalCode.Name.ToString(), *Material->GetAssetPath().ToString(), SupportedMaterialDomainsString.ToString());
+	}
+
+	// Emit external code definition as new code chunk
 	return AddCodeChunkInner(InExternalCode.GetReturnTypeValue(), InExternalCode.Derivative, InExternalCode.bIsInlined, TEXT("%s"), *InExternalCode.Definition);
 }
 
@@ -5455,7 +5473,7 @@ int32 FHLSLMaterialTranslator::DeltaTime()
 	// explicitly avoid trying to return previous frame's delta time for bCompilingPreviousFrame here
 	// DeltaTime expression is designed to be used when generating custom motion vectors, by using world position offset along with previous frame switch
 	// in this context, we will technically be evaluating the previous frame, but we want to use the current frame's delta tick in order to offset the vector used to create previous position
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("View.DeltaTime"));
+	return AddExternalCodeChunk(TEXT("DeltaTime"));
 }
 
 int32 FHLSLMaterialTranslator::PeriodicHint(int32 PeriodicCode)
@@ -5521,9 +5539,9 @@ int32 FHLSLMaterialTranslator::Cosine(int32 X)
 		}
 		else
 		{
-		return AddCodeChunk(GetParameterType(X),TEXT("cos(%s)"),*GetParameterCode(X));
+			return AddCodeChunk(GetParameterType(X),TEXT("cos(%s)"),*GetParameterCode(X));
+		}
 	}
-}
 }
 
 int32 FHLSLMaterialTranslator::Tangent(int32 X)
@@ -5546,9 +5564,9 @@ int32 FHLSLMaterialTranslator::Tangent(int32 X)
 		}
 		else
 		{
-		return AddCodeChunk(GetParameterType(X),TEXT("tan(%s)"),*GetParameterCode(X));
+			return AddCodeChunk(GetParameterType(X),TEXT("tan(%s)"),*GetParameterCode(X));
+		}
 	}
-}
 }
 
 int32 FHLSLMaterialTranslator::Arcsine(int32 X)
@@ -5571,9 +5589,9 @@ int32 FHLSLMaterialTranslator::Arcsine(int32 X)
 		}
 		else
 		{
-		return AddCodeChunk(GetParameterType(X),TEXT("asin(%s)"),*GetParameterCode(X));
+			return AddCodeChunk(GetParameterType(X),TEXT("asin(%s)"),*GetParameterCode(X));
+		}
 	}
-}
 }
 
 int32 FHLSLMaterialTranslator::ArcsineFast(int32 X)
@@ -5994,11 +6012,11 @@ int32 FHLSLMaterialTranslator::Abs(int32 X)
 	else
 	{
 		if (IsAnalyticDerivEnabled())
-	{
+		{
 			return DerivativeAutogen.GenerateExpressionFunc1(*this, FMaterialDerivativeAutogen::EFunc1::Abs, X);
-	}
-	else
-	{
+		}
+		else
+		{
 			return AddCodeChunk(GetParameterType(X), TEXT("abs(%s)"), *GetParameterCode(X));
 		}
 	}
@@ -7968,38 +7986,12 @@ int32 FHLSLMaterialTranslator::TextureDecalDerivative(bool bDDY)
 
 int32 FHLSLMaterialTranslator::DecalColor()
 {
-	if (Material->GetMaterialDomain() != MD_DeferredDecal)
-	{
-		return Errorf(TEXT("Decal color is only available in the decal material domain."));
-	}
-
-	if (ShaderFrequency != SF_Pixel)
-	{
-		return Errorf(TEXT("Decal color is only available in the pixel shader."));
-	}
-
-	return AddCodeChunkZeroDeriv(
-		MCT_Float4,
-		TEXT("DecalColor()")
-	);
+	return AddExternalCodeChunk(TEXT("DecalColor"));
 }
 
 int32 FHLSLMaterialTranslator::DecalLifetimeOpacity()
 {
-	if (Material->GetMaterialDomain() != MD_DeferredDecal)
-	{
-		return Errorf(TEXT("Decal lifetime fade is only available in the decal material domain."));
-	}
-
-	if (ShaderFrequency != SF_Pixel)
-	{
-		return Errorf(TEXT("Decal lifetime fade is only available in the pixel shader."));
-	}
-
-	return AddCodeChunkZeroDeriv(
-		MCT_Float,
-		TEXT("DecalLifetimeOpacity()")
-		);
+	return AddExternalCodeChunk(TEXT("DecalLifetimeOpacity"));
 }
 
 int32 FHLSLMaterialTranslator::PixelDepth()
