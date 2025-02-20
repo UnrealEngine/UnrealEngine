@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
-#include "HarmonixMetasound/Components/MusicClockDriverBase.h"
+#include "HarmonixMetasound/Components/MusicClockComponent.h"
 #include "HarmonixMidi/MidiFile.h"
 #include "UObject/StrongObjectPtr.h"
 
 struct FWallClockMusicClockDriver : public FMusicClockDriverBase
 {
 public:
-	FWallClockMusicClockDriver(UMidiFile* InTempoMap, UObject* WorldContextObj = nullptr)
-		: FMusicClockDriverBase(WorldContextObj)
+	FWallClockMusicClockDriver(UMusicClockComponent* InClock, UMidiFile* InTempoMap)
+		: FMusicClockDriverBase(InClock)
 		, TempoMapMidi(InTempoMap)
 	{}
 
@@ -21,9 +21,6 @@ public:
 	virtual void OnContinue() override;
 	virtual void OnStop() override {}
 	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const override;
-	
-	virtual bool LoopedThisFrame(ECalibratedMusicTimebase Timebase) const override { return false; }
-	virtual bool SeekedThisFrame(ECalibratedMusicTimebase Timebase) const override { return false; }
 
 private:
 	TWeakObjectPtr<UMidiFile> TempoMapMidi;

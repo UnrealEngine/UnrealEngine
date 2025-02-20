@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 #include "Harmonix/LocalMinimumMagnitudeTracker.h"
-#include "HarmonixMetasound/Components/MusicClockDriverBase.h"
+#include "HarmonixMetasound/Components/MusicClockComponent.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "MetasoundGeneratorHandle.h"
 #include "UObject/StrongObjectPtr.h"
@@ -14,8 +14,9 @@ namespace HarmonixMetasound::Analysis
 struct FMetasoundMusicClockDriver : public FMusicClockDriverBase
 {
 public:
-	FMetasoundMusicClockDriver(UObject* WorldContextObj = nullptr)
-		: FMusicClockDriverBase(WorldContextObj) {}
+	FMetasoundMusicClockDriver(UMusicClockComponent* InClock)
+		: FMusicClockDriverBase(InClock)
+	{}
 
 	virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const override;
 
@@ -26,15 +27,8 @@ public:
 	virtual void OnContinue() override;
 	virtual void OnStop() override;
 	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const override;
-	
-	virtual bool LoopedThisFrame(ECalibratedMusicTimebase Timebase) const override;
-	virtual bool SeekedThisFrame(ECalibratedMusicTimebase Timebase) const override;
-	
-	bool ConnectToAudioComponentsMetasound(
-		UAudioComponent* InAudioComponent,
-		FName MetasoundOuputPinName = "MIDI Clock",
-		UMetasoundGeneratorHandle::FOnAttached::FDelegate OnGeneratorAttachedCallback = UMetasoundGeneratorHandle::FOnAttached::FDelegate::CreateLambda([](){}),
-		UMetasoundGeneratorHandle::FOnDetached::FDelegate OnGeneratorDetachedCallback = UMetasoundGeneratorHandle::FOnDetached::FDelegate::CreateLambda([](){}));
+
+	bool ConnectToAudioComponentsMetasound(UAudioComponent* InAudioComponent, FName MetasoundOuputPinName = "MIDI Clock");
 
 protected:
 	void OnGeneratorAttached();
@@ -60,7 +54,6 @@ private:
 	TSharedPtr<const HarmonixMetasound::Analysis::FSongMapChain> CurrentMapChain;
 	
 	bool bRunning = false;
-	bool RunPastMusicEnd = false;
 	double FreeRunStartTimeSecs = 0.0;
 	bool WasEverConnected = false;
 	float SongPosOffsetMs = 0.0f;
@@ -88,20 +81,10 @@ private:
 	FPerTimebaseSmoothedClockState PlayerExperienceState;
 	FPerTimebaseSmoothedClockState VideoRenderState;
 
-	UMetasoundGeneratorHandle::FOnAttached::FDelegate OnAttachedDelegate;
-	UMetasoundGeneratorHandle::FOnDetached::FDelegate OnDetachedDelegate;
-	
 	FDelegateHandle GeneratorAttachedCallbackHandle;
 	FDelegateHandle GeneratorDetachedCallbackHandle;
 	FDelegateHandle GeneratorIOUpdatedCallbackHandle;
 	FDelegateHandle GraphChangedCallbackHandle;
-	
-	bool AudioRenderSeekDetected = false;
-	bool AudioRenderLoopDetected = false;
-	bool PlayerExperiencedSeekDetected = false;
-	bool PlayerExperiencedLoopDetected = false;
-	bool VideoRenderSeekDetected = false;
-	bool VideoRenderLoopDetected = false;
 
 	FMidiSongPos CalculateSongPosAtMsForLoopingOrMonotonicClock(float AbsoluteMs, float& PositionTick, bool& SeekDetected, bool& LoopDetected) const;
 	FMidiSongPos CalculateSongPosAtMsForOffsetClock(float PositionMs, float ClockTickOffsetFromDrivingClock, float& PositionTick, bool& SeekDetected) const;
@@ -110,10 +93,7 @@ private:
 	void UpdateCurrentTicksForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick);
 	void UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTick, float SmoothedTempoMapTick);
 
-	bool AttemptToConnectToAudioComponentsMetasound(
-		UAudioComponent* InAudioComponent,
-		UMetasoundGeneratorHandle::FOnAttached::FDelegate OnGeneratorAttachedCallback,
-		UMetasoundGeneratorHandle::FOnDetached::FDelegate OnGeneratorDetachedCallback);
+	bool AttemptToConnectToAudioComponentsMetasound();
 	void DetachAllCallbacks();
 	void RefreshCurrentSongPosFromWallClock();
 	void RefreshCurrentSongPosFromHistory();
@@ -134,4 +114,6 @@ private:
 		float LookBehindSeconds);
 
 	static FString HistoryFailureTypeToString(FMetasoundMusicClockDriver::EHistoryFailureType Error);
+
+	double GetWallClockTime();
 };
