@@ -2083,6 +2083,11 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage() const
 	return CacheUsage;
 }
 
+bool FOnDemandIoStore::IsOnDemandStreamingEnabled() const
+{
+	return StreamingBackend != nullptr;
+}
+
 void FOnDemandIoStore::SetStreamingOptions(EOnDemandStreamingOptions Options) 
 {
 	StreamingOptions = Options;

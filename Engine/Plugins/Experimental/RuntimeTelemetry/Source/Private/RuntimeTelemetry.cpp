@@ -28,7 +28,7 @@ void FRuntimeTelemetry::RecordEvent_IoStoreOnDemand(const FString& Context, TArr
 		if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
 		{
 			// Only record event data if IoStoreOnDemand is enabled
-			if (EnumHasAnyFlags(IoStore->GetStreamingOptions(), EOnDemandStreamingOptions::Enabled))
+			if (IoStore->IsOnDemandStreamingEnabled())
 			{
 				const int SchemaVersion = 1;
 

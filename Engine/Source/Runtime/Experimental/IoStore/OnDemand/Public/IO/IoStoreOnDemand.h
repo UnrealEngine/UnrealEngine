@@ -449,8 +449,8 @@ public:
 	virtual FIoStatus GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const = 0;
 	/** Returns the total cache size in bytes. */
 	virtual FOnDemandCacheUsage GetCacheUsage() const = 0;
-	/** Return the curren streaming optinos. */
-	virtual EOnDemandStreamingOptions GetStreamingOptions() const = 0;
+	/** Return if the OnDemand streaming system is enabled. */
+	virtual bool IsOnDemandStreamingEnabled() const = 0;
 	/** Set streaming options.*/
 	virtual void SetStreamingOptions(EOnDemandStreamingOptions Options) = 0;
 	/**
