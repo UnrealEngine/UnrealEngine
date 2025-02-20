@@ -252,7 +252,14 @@ public:
 	UE_DEPRECATED(5.5, "Use version with UPCGComponent")
 	FPCGTaskId ForAllOverlappingCells(const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes, bool bCanCreateActor, const TArray<FPCGTaskId>& Dependencies, TFunctionRef<FPCGTaskId(APCGPartitionActor*, const FBox&)> InFunc) const { return InvalidPCGTaskId;  }
 
-	FPCGTaskId ForAllOverlappingCells(UPCGComponent* InPCGComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes, bool bCanCreateActor, const TArray<FPCGTaskId>& Dependencies, TFunctionRef<FPCGTaskId(APCGPartitionActor*, const FBox&)> InFunc) const;
+	FPCGTaskId ForAllOverlappingCells(
+		UPCGComponent* InPCGComponent,
+		const FBox& InBounds,
+		const PCGHiGenGrid::FSizeArray& InGridSizes,
+		bool bCanCreateActor,
+		const TArray<FPCGTaskId>& Dependencies,
+		TFunctionRef<FPCGTaskId(APCGPartitionActor*, const FBox&)> InFunc,
+		TFunctionRef<FPCGTaskId(const FPCGGridDescriptor&, const FIntVector&, const FBox&)> InUnloadedFunc = [](const FPCGGridDescriptor&, const FIntVector&, const FBox&) { return InvalidPCGTaskId; }) const;
 		
 	/** Immediately cleanup the local components associated with an original component. */
 	void CleanupLocalComponentsImmediate(UPCGComponent* InOriginalComponent, bool bRemoveComponents);

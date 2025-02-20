@@ -80,32 +80,48 @@ namespace PCGComponent
 
 	struct FPCGManagedActorLoadingScope
 	{
+		FPCGManagedActorLoadingScope()
+		{
+#if WITH_EDITOR
+			bShouldLoadActors = CVarLoadManagedActorsForCleanup.GetValueOnAnyThread();
+#endif
+		}
+
+		FPCGManagedActorLoadingScope(bool bInShouldLoadActors)
+		{
+#if WITH_EDITOR
+			bShouldLoadActors = bInShouldLoadActors;
+#endif
+		}
+
 		void AddResources(UPCGComponent* InComponent, const TArray<UPCGManagedResource*>& InManagedResources)
 		{
 #if WITH_EDITOR
-			if (CVarLoadManagedActorsForCleanup.GetValueOnAnyThread())
+			if (!bShouldLoadActors)
 			{
-				if (!InComponent || !InComponent->GetWorld() || InComponent->GetWorld()->IsGameWorld())
-				{
-					return;
-				}
+				return;
+			}
 
-				UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(InComponent);
-				if (!WorldPartition)
-				{
-					return;
-				}
+			if (!InComponent || !InComponent->GetWorld() || InComponent->GetWorld()->IsGameWorld())
+			{
+				return;
+			}
 
-				for (UPCGManagedResource* ManagedResource : InManagedResources)
+			UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(InComponent);
+			if (!WorldPartition)
+			{
+				return;
+			}
+
+			for (UPCGManagedResource* ManagedResource : InManagedResources)
+			{
+				if (UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(ManagedResource))
 				{
-					if (UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(ManagedResource))
+					for (const TSoftObjectPtr<AActor>& ManagedActor : ManagedActors->GetConstGeneratedActors())
 					{
-						for (const TSoftObjectPtr<AActor>& ManagedActor : ManagedActors->GetConstGeneratedActors())
+						if (const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstanceByPath(ManagedActor.ToSoftObjectPath()))
 						{
-							if (const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstanceByPath(ManagedActor.ToSoftObjectPath()))
-							{
-								LoadedActors.Add(FWorldPartitionReference(WorldPartition, ActorDescInstance->GetGuid()));
-							}
+							LoadedActors.Add(FWorldPartitionReference(WorldPartition, ActorDescInstance->GetGuid()));
 						}
 					}
 				}
@@ -115,6 +131,7 @@ namespace PCGComponent
 
 #if WITH_EDITOR
 		TSet<FWorldPartitionReference> LoadedActors;
+		bool bShouldLoadActors;
 #endif
 	};
 }
@@ -1130,7 +1147,8 @@ AActor* UPCGComponent::ClearPCGLink(UClass* TemplateActorClass)
 	// First create a new actor that will be the new owner of all the resources
 	AActor* NewActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
 #if WITH_EDITOR
-	FActorLabelUtilities::SetActorLabelUnique(NewActor, DefaultName);
+	FActorLabelUtilities::SetActorLabelUnique(NewActor, GetOwner()->GetActorLabel() + TEXT("_") + DefaultName);
+	NewActor->SetFolderPath(GetOwner()->GetFolderPath());
 #endif
 
 	// Then move all resources linked to this component to this actor
@@ -1303,11 +1321,16 @@ bool UPCGComponent::MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChil
 	}
 
 	check(InNewActor);
-	AActor* NewActor = InNewActor;
-
+	AActor* ParentActor = InNewActor;
+	AActor* CreatedChildActor = nullptr;
+	
 	bool bHasMovedResources = false;
 
 	Modify(!IsInPreviewMode());
+
+#if WITH_EDITOR
+	FName FolderPath;
+#endif
 
 	if (bCreateChild)
 	{
@@ -1317,30 +1340,53 @@ bool UPCGComponent::MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChil
 		ActorSpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
 		ActorSpawnParams.OverrideLevel = Owner->GetLevel();
 
-		UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(GetWorld(), NewActor->GetClass(), Owner->GetTransform(), ActorSpawnParams);
+		UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(GetWorld(), ParentActor->GetClass(), Owner->GetTransform(), ActorSpawnParams);
 
 #if WITH_EDITOR
 		SpawnDefaultActorParams.DataLayerInstances = Owner->GetDataLayerInstances();
 		SpawnDefaultActorParams.HLODLayer = Owner->GetHLODLayer();
 #endif
 
-		NewActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
+		CreatedChildActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
 #if WITH_EDITOR
-		FActorLabelUtilities::SetActorLabelUnique(NewActor, DefaultName);
+		FActorLabelUtilities::SetActorLabelUnique(CreatedChildActor, DefaultName);
+
+		if (InNewActor->GetFolderPath() != NAME_None)
+		{
+			FolderPath = FName(*(InNewActor->GetFolderPath().ToString() / InNewActor->GetActorLabel()));
+		}
+		else
+		{
+			FolderPath = FName(*InNewActor->GetActorLabel());
+		}
 #endif
-		NewActor->AttachToActor(InNewActor, FAttachmentTransformRules::KeepWorldTransform);
-		check(NewActor);
 	}
 
+#if WITH_EDITOR
 	// Trying to move all resources for now. Perhaps in the future we won't want that.
+	TSet<TSoftObjectPtr<AActor>> MovedActors;
+
+	// Do not rely on CVar to load actors when Clearing PCG Link
+	PCGComponent::FPCGManagedActorLoadingScope Scope(/*bInShouldLoadActors=*/true);
+#endif
 	{
 		FScopeLock ResourcesLock(&GeneratedResourcesLock);
 		check(!GeneratedResourcesInaccessible);
+#if WITH_EDITOR
+		Scope.AddResources(this, GeneratedResources);
+#endif
 		for (TObjectPtr<UPCGManagedResource>& GeneratedResource : GeneratedResources)
 		{
 			if (GeneratedResource)
 			{
-				GeneratedResource->MoveResourceToNewActor(NewActor, Owner);
+#if WITH_EDITOR
+				if (UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(GeneratedResource))
+				{
+					MovedActors.Append(ManagedActors->GetConstGeneratedActors());
+				}
+#endif
+				AActor* MoveToActor = CreatedChildActor ? CreatedChildActor : ParentActor;
+				GeneratedResource->MoveResourceToNewActor(MoveToActor, Owner);
 				TSet<TSoftObjectPtr<AActor>> Dummy;
 				GeneratedResource->ReleaseIfUnused(Dummy);
 				bHasMovedResources = true;
@@ -1354,11 +1400,54 @@ bool UPCGComponent::MoveResourcesToNewActor(AActor* InNewActor, bool bCreateChil
 		GeneratedResources.Empty();
 	}
 
-	if (!bHasMovedResources && bCreateChild)
+	if (CreatedChildActor)
 	{
-		// There was no resource moved, delete the newly spawned actor.
-		GetWorld()->DestroyActor(NewActor);
-		return false;
+		// No resources moved destroy stamp actor
+		if (!bHasMovedResources)
+		{
+			GetWorld()->DestroyActor(CreatedChildActor);
+			return false;
+		}
+
+		USceneComponent* RootComponent = CreatedChildActor->GetRootComponent();
+		check(RootComponent);
+
+		TArray<AActor*> AttachedActors;
+		CreatedChildActor->GetAttachedActors(AttachedActors);
+
+		// Set Folder Path if actor is not going to be deleted or if we have moved actors
+		const bool bDestroyActor = RootComponent->GetNumChildrenComponents() == 0 && AttachedActors.IsEmpty();
+
+#if WITH_EDITOR
+		const bool bSetFolderPath = !MovedActors.IsEmpty() || !bDestroyActor;
+		if (bSetFolderPath)
+		{
+			CreatedChildActor->SetFolderPath(FolderPath);
+		}
+
+		// Move Generated Actors
+		if (!MovedActors.IsEmpty())
+		{
+			FString OutGeneratedFolderStr;
+			PCGHelpers::GetGeneratedActorsFolderPath(CreatedChildActor, OutGeneratedFolderStr);
+			FName GeneratedFolder(*OutGeneratedFolderStr);
+
+			for (const TSoftObjectPtr<AActor>& MovedActorPtr : MovedActors)
+			{
+				if (AActor* MovedActor = MovedActorPtr.Get())
+				{
+					MovedActor->SetFolderPath(GeneratedFolder);
+				}
+			}
+		}
+#endif
+
+		// No moved components destroy stamp actor
+		if (bDestroyActor)
+		{
+			GetWorld()->DestroyActor(CreatedChildActor);
+			return false;
+		}
 	}
 
 	return bHasMovedResources;

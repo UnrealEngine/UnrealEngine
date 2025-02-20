@@ -30,6 +30,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 #else
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -130,6 +131,19 @@ namespace PCGSubsystemConsole
 
 #if WITH_EDITOR
 TSet<UWorld*> UPCGSubsystem::DisablePartitionActorCreationForWorld;
+
+struct FPCGPartitionActorLoaderAdapter : public FLoaderAdapterShape
+{
+public:
+	FPCGPartitionActorLoaderAdapter(UWorld* InWorld, const FBox& InBoundingBox, const FString& InLabel)
+		: FLoaderAdapterShape(InWorld, InBoundingBox, InLabel)
+	{ }
+
+	virtual bool PassActorDescFilter(const FWorldPartitionHandle& Actor) const override
+	{
+		return FLoaderAdapterShape::PassActorDescFilter(Actor) && Actor->GetActorNativeClass() && Actor->GetActorNativeClass()->IsChildOf<APCGPartitionActor>();
+	}
+};
 #endif
 
 UPCGSubsystem::UPCGSubsystem()
@@ -1027,7 +1041,7 @@ void UPCGSubsystem::ForAllOverlappingComponentsInHierarchy(UPCGComponent* InComp
 	});
 }
 
-FPCGTaskId UPCGSubsystem::ForAllOverlappingCells(UPCGComponent* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes, bool bCanCreateActor, const TArray<FPCGTaskId>& Dependencies, TFunctionRef<FPCGTaskId(APCGPartitionActor*, const FBox&)> InFunc) const
+FPCGTaskId UPCGSubsystem::ForAllOverlappingCells(UPCGComponent* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes, bool bCanCreateActor, const TArray<FPCGTaskId>& Dependencies, TFunctionRef<FPCGTaskId(APCGPartitionActor*, const FBox&)> InFunc, TFunctionRef<FPCGTaskId(const FPCGGridDescriptor&, const FIntVector&, const FBox&)> InUnloadedFunc) const
 {
 	if (!GraphExecutor || !PCGWorldActor)
 	{
@@ -1065,13 +1079,26 @@ FPCGTaskId UPCGSubsystem::ForAllOverlappingCells(UPCGComponent* InComponent, con
 		}
 
 		// Helper lambda to apply 'InFunc' to the specified grid cell. Only applies if the cell overlaps the modified bounds, and the actor can be found or created and is not unloaded.
-		auto ApplyOnCell = [this, &CellTasks, ModifiedInBounds, bCanCreateActor, &Descriptor, &InFunc](const FIntVector& CellCoord, const FBox& CellBounds)
+		auto ApplyOnCell = [this, &CellTasks, ModifiedInBounds, bCanCreateActor, &Descriptor, &InFunc, InUnloadedFunc](const FIntVector& CellCoord, const FBox& CellBounds)
 		{
 			const FBox IntersectedBounds = ModifiedInBounds.Overlap(CellBounds);
 
 			if (IntersectedBounds.IsValid)
 			{
-				if (APCGPartitionActor* Actor = FindOrCreatePCGPartitionActor(Descriptor, CellCoord, bCanCreateActor))
+				APCGPartitionActor* Actor = FindOrCreatePCGPartitionActor(Descriptor, CellCoord, bCanCreateActor);
+#if WITH_EDITOR
+				if (!Actor && !GetWorld()->IsGameWorld() && ActorAndComponentMapping.DoesPartitionActorRecordExist(Descriptor, CellCoord))
+				{
+					FPCGTaskId ExecuteTaskId = InUnloadedFunc(Descriptor, CellCoord, IntersectedBounds);
+					
+					if (ExecuteTaskId != InvalidPCGTaskId)
+					{
+						CellTasks.Add(ExecuteTaskId);
+					}
+				}
+				else 
+#endif
+				if(Actor)
 				{
 					FPCGTaskId ExecuteTaskId = InFunc(Actor, IntersectedBounds);
 
@@ -1108,8 +1135,9 @@ FPCGTaskId UPCGSubsystem::ForAllOverlappingCells(UPCGComponent* InComponent, con
 	// Create a dummy task to wait on dependencies, which creates a dummy task to wait on all cells.
 	if (!CellTasks.IsEmpty())
 	{
-		const FPCGTaskId DependenciesTaskId = GraphExecutor->ScheduleGeneric([]() { return true; }, /*InSourceComponent=*/nullptr, Dependencies);
-		return GraphExecutor->ScheduleGeneric([]() { return true; }, /*InSourceComponent=*/nullptr, { DependenciesTaskId });
+		TArray<FPCGTaskId> AllDependencies(Dependencies);
+		AllDependencies.Append(CellTasks);
+		return GraphExecutor->ScheduleGeneric([]() { return true; }, /*InSourceComponent=*/nullptr, AllDependencies);
 	}
 	else
 	{
@@ -1408,21 +1436,43 @@ void UPCGSubsystem::ClearPCGLink(UPCGComponent* InComponent, const FBox& InBound
 	TWeakObjectPtr<AActor> NewActorPtr(InNewActor);
 	TWeakObjectPtr<UPCGComponent> ComponentPtr(InComponent);
 
-	auto ScheduleTask = [this, NewActorPtr, ComponentPtr](APCGPartitionActor* PCGActor, const FBox& InIntersectedBounds)
+	auto MoveTask = [this, NewActorPtr, ComponentPtr](APCGPartitionActor* PCGActor, const FBox& InIntersectedBounds)
 	{
-		auto MoveTask = [this, NewActorPtr, ComponentPtr, PCGActor]()
-		{
-			check(NewActorPtr.IsValid() && ComponentPtr.IsValid() && PCGActor != nullptr);
+		check(NewActorPtr.IsValid() && ComponentPtr.IsValid() && PCGActor != nullptr);
 
-			if (TObjectPtr<UPCGComponent> LocalComponent = PCGActor->GetLocalComponent(ComponentPtr.Get()))
+		if (TObjectPtr<UPCGComponent> LocalComponent = PCGActor->GetLocalComponent(ComponentPtr.Get()))
+		{
+			LocalComponent->MoveResourcesToNewActor(NewActorPtr.Get(), /*bCreateChild=*/true);
+		}
+
+		return true;
+	};
+
+	auto ScheduleTask = [this, ComponentPtr, MoveTask](APCGPartitionActor* InPCGActor, const FBox& InIntersectedBounds)
+	{
+		auto MoveTaskInternal = [MoveTask, InPCGActor, InIntersectedBounds]()
+		{
+			return MoveTask(InPCGActor, InIntersectedBounds);
+		};
+
+		return GraphExecutor->ScheduleGeneric(MoveTaskInternal, ComponentPtr.Get(), /*TaskExecutionDependencies=*/{});
+	};
+
+	auto ScheduleUnloadedTask = [this, ComponentPtr, MoveTask](const FPCGGridDescriptor& InGridDescriptor, const FIntVector& InGridCoord, const FBox& InIntersectedBounds)
+	{
+		auto MoveTaskInternal = [this, MoveTask, InGridDescriptor, InGridCoord, InIntersectedBounds]()
+		{
+			TUniquePtr<IWorldPartitionActorLoaderInterface::ILoaderAdapter> LoaderAdapter = MakeUnique<FPCGPartitionActorLoaderAdapter>(GetWorld(), InIntersectedBounds, TEXT("UPCGSubsystem::ClearPCGLink"));
+			LoaderAdapter->Load();
+			if (APCGPartitionActor* PCGActor = FindOrCreatePCGPartitionActor(InGridDescriptor, InGridCoord, /*bCanCreateActor=*/false))
 			{
-				LocalComponent->MoveResourcesToNewActor(NewActorPtr.Get(), /*bCreateChild=*/true);
+				return MoveTask(PCGActor, InIntersectedBounds);
 			}
 
 			return true;
 		};
 
-		return GraphExecutor->ScheduleGeneric(MoveTask, ComponentPtr.Get(), /*TaskExecutionDependencies=*/{});
+		return GraphExecutor->ScheduleGeneric(MoveTaskInternal, ComponentPtr.Get(), /*TaskExecutionDependencies=*/{});
 	};
 
 	bool bHasUnbounded = false;
@@ -1432,7 +1482,8 @@ void UPCGSubsystem::ClearPCGLink(UPCGComponent* InComponent, const FBox& InBound
 	FPCGTaskId TaskId = InvalidPCGTaskId;
 	if (!GridSizes.IsEmpty())
 	{
-		TaskId = ForAllOverlappingCells(InComponent, InBounds, GridSizes, /*bCanCreateActor=*/false, /*Dependencies=*/{}, ScheduleTask);
+		// Load unloaded PAs to make sure Clear PCG Link is not partial
+		TaskId = ForAllOverlappingCells(InComponent, InBounds, GridSizes, /*bCanCreateActor=*/false, /*Dependencies=*/{}, ScheduleTask, ScheduleUnloadedTask);
 	}
 
 	// Verify if the NewActor has some components attached to its root or attached actors. If not, destroy it.
