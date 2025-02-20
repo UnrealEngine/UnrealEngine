@@ -548,7 +548,7 @@ void UGameViewportClient::Init(struct FWorldContext& WorldContext, UGameInstance
 	}
 
 	// Create the cursor Widgets
-	UUserInterfaceSettings* UISettings = GetMutableDefault<UUserInterfaceSettings>(UUserInterfaceSettings::StaticClass());
+	const UUserInterfaceSettings* UISettings = GetDefault<UUserInterfaceSettings>(UUserInterfaceSettings::StaticClass());
 
 	if (GEngine)
 	{
@@ -598,7 +598,7 @@ void UGameViewportClient::Init(struct FWorldContext& WorldContext, UGameInstance
 
 void UGameViewportClient::RebuildCursors()
 {
-	UUserInterfaceSettings* UISettings = GetMutableDefault<UUserInterfaceSettings>(UUserInterfaceSettings::StaticClass());
+	const UUserInterfaceSettings* UISettings = GetDefault<UUserInterfaceSettings>(UUserInterfaceSettings::StaticClass());
 	// Set all the software cursors.
 	for (auto& Entry : UISettings->SoftwareCursors)
 	{
@@ -2270,7 +2270,7 @@ void UGameViewportClient::Precache()
 
 TOptional<bool> UGameViewportClient::QueryShowFocus(const EFocusCause InFocusCause) const
 {
-	UUserInterfaceSettings* UISettings = GetMutableDefault<UUserInterfaceSettings>(UUserInterfaceSettings::StaticClass());
+	const UUserInterfaceSettings* UISettings = GetDefault<UUserInterfaceSettings>(UUserInterfaceSettings::StaticClass());
 
 	if ( UISettings->RenderFocusRule == ERenderFocusRule::Never ||
 		(UISettings->RenderFocusRule == ERenderFocusRule::NonPointer && InFocusCause == EFocusCause::Mouse) ||

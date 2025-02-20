@@ -29,9 +29,9 @@ class UWidgetStateSettings : public UDeveloperSettings
 
 public:
 		
-	static UWidgetStateSettings* Get() 
+	static const UWidgetStateSettings* Get() 
 	{ 
-		return GetMutableDefault<UWidgetStateSettings>();
+		return GetDefault<UWidgetStateSettings>();
 	}
 
 	//~ Begin UObject Interface.

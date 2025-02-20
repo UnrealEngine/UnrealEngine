@@ -1402,7 +1402,7 @@ ESoundAssetCompressionType USoundWave::GetSoundAssetCompressionType() const
 
 		if (!bDefaultCompressionTypeCached)
 		{
-			UAudioSettings* Settings = GetMutableDefault<UAudioSettings>();
+			const UAudioSettings* Settings = GetDefault<UAudioSettings>();
 			DefaultAudioCompressionType = Audio::ToSoundAssetCompressionType(Settings->DefaultAudioCompressionType);
 			bDefaultCompressionTypeCached = true;
 		}
@@ -3509,7 +3509,7 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 
 			if (SoundClassProperties->bApplyEffects)
 			{
-				UAudioSettings* Settings = GetMutableDefault<UAudioSettings>();
+				const UAudioSettings* Settings = GetDefault<UAudioSettings>();
 				WaveInstance->SoundSubmix = Cast<USoundSubmix>(FSoftObjectPtr(Settings->EQSubmix).Get());
 			}
 			else if (SoundClassProperties->DefaultSubmix)

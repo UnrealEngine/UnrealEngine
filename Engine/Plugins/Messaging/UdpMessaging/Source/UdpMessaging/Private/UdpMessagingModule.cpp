@@ -46,7 +46,7 @@ protected:
 
 		if (FParse::Command(&Cmd, TEXT("STATUS")))
 		{
-			UUdpMessagingSettings* Settings = GetMutableDefault<UUdpMessagingSettings>();
+			const UUdpMessagingSettings* Settings = GetDefault<UUdpMessagingSettings>();
 
 			// general information
 			Ar.Logf(TEXT("Protocol Version: %i"), UDP_MESSAGING_TRANSPORT_PROTOCOL_VERSION);

@@ -1129,7 +1129,7 @@ TScriptInterface<class ICameraLensEffectInterface> APlayerCameraManager::FindGen
 		const UObject* LensEffectObject = LensEffectInterface.GetObject();
 
 		// we have to use GetMutableDefault here because TScriptInterface cannot handle a const UObject* and requires a non-const qualified pointer.
-		const TScriptInterface<class ICameraLensEffectInterface> OtherEffectDefaultInterface = GetMutableDefault<AActor>(LensEffectEmitterClass);
+		const TScriptInterface<const class ICameraLensEffectInterface> OtherEffectDefaultInterface = GetDefault<AActor>(LensEffectEmitterClass);
 
 		// if the lens effect in our list is valid, and either it treats the requested effect as the same
 		// or if the requested effect would treat our existing lens effect as the same...
@@ -1154,7 +1154,7 @@ TScriptInterface<class ICameraLensEffectInterface> APlayerCameraManager::AddGene
 	{
 		TScriptInterface<class ICameraLensEffectInterface> SpawnedLensEffectInterface = NULL;
 
-		const TScriptInterface<class ICameraLensEffectInterface> DesiredLensEffect_DefaultInterface = GetMutableDefault<AActor>(LensEffectEmitterClass);
+		const TScriptInterface<const class ICameraLensEffectInterface> DesiredLensEffect_DefaultInterface = GetDefault<AActor>(LensEffectEmitterClass);
 		const AActor* DesiredLensEffect_DefaultObject = Cast<AActor>(DesiredLensEffect_DefaultInterface.GetObject());
 
 		if (DesiredLensEffect_DefaultInterface && !DesiredLensEffect_DefaultInterface->ShouldAllowMultipleInstances())

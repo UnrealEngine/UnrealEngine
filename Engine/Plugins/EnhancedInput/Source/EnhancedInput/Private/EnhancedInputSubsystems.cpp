@@ -319,7 +319,7 @@ void UEnhancedInputWorldSubsystem::AddDefaultMappingContexts()
 {
 	if (GetDefault<UEnhancedInputDeveloperSettings>()->bEnableDefaultMappingContexts)
 	{
-		for (const FDefaultContextSetting& ContextSetting : GetMutableDefault<UEnhancedInputDeveloperSettings>()->DefaultWorldSubsystemMappingContexts)
+		for (const FDefaultContextSetting& ContextSetting : GetDefault<UEnhancedInputDeveloperSettings>()->DefaultWorldSubsystemMappingContexts)
 		{
 			if (const UInputMappingContext* IMC = ContextSetting.InputMappingContext.LoadSynchronous())
 			{
@@ -348,7 +348,7 @@ void UEnhancedInputWorldSubsystem::RemoveDefaultMappingContexts()
 {
 	if (GetDefault<UEnhancedInputDeveloperSettings>()->bEnableDefaultMappingContexts)
 	{
-		for (const FDefaultContextSetting& ContextSetting : GetMutableDefault<UEnhancedInputDeveloperSettings>()->DefaultWorldSubsystemMappingContexts)
+		for (const FDefaultContextSetting& ContextSetting : GetDefault<UEnhancedInputDeveloperSettings>()->DefaultWorldSubsystemMappingContexts)
 		{
 			if (const UInputMappingContext* IMC = ContextSetting.InputMappingContext.LoadSynchronous())
 			{

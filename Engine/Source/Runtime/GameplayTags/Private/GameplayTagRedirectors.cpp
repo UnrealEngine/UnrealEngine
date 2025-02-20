@@ -74,8 +74,8 @@ void FGameplayTagRedirectors::RefreshTagRedirects()
 	TagRedirects.Empty();
 
 	// Check settings object
-	UGameplayTagsSettings* MutableDefault = GetMutableDefault<UGameplayTagsSettings>();
-	AddRedirects(MutableDefault->GameplayTagRedirects);
+	const UGameplayTagsSettings* Default = GetDefault<UGameplayTagsSettings>();
+	AddRedirects(Default->GameplayTagRedirects);
 
 	// Add redirects from all TagList sources
 	UGameplayTagsManager& GameplayTagsManager = UGameplayTagsManager::Get();

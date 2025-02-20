@@ -78,14 +78,14 @@ void ULocalizationSettings::PostEditChangeProperty(FPropertyChangedEvent& Proper
 
 ULocalizationTargetSet* ULocalizationSettings::GetEngineTargetSet()
 {
-	ULocalizationSettings* LocalizationSettings = GetMutableDefault<ULocalizationSettings>();
+	const ULocalizationSettings* LocalizationSettings = GetDefault<ULocalizationSettings>();
 	check(LocalizationSettings);
 	return LocalizationSettings->EngineTargetSet;
 }
 
 ULocalizationTargetSet* ULocalizationSettings::GetGameTargetSet()
 {
-	ULocalizationSettings* LocalizationSettings = GetMutableDefault<ULocalizationSettings>();
+	const ULocalizationSettings* LocalizationSettings = GetDefault<ULocalizationSettings>();
 	check(LocalizationSettings);
 	return LocalizationSettings->GameTargetSet;
 }

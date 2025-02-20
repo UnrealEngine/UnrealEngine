@@ -230,7 +230,7 @@ void UUserInterfaceSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 
 #endif
 
-void UUserInterfaceSettings::ForceLoadResources(bool bForceLoadEverything)
+void UUserInterfaceSettings::ForceLoadResources(bool bForceLoadEverything) const
 {
 	bool bShouldLoadCursors = true;
 

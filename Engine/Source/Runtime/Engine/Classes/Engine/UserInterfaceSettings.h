@@ -218,7 +218,7 @@ public:
 	ENGINE_API virtual void PostInitProperties() override;
 
 	/** Loads assets, if bForceLoadEverything is true it will load despite environment */
-	ENGINE_API void ForceLoadResources(bool bForceLoadEverything = false);
+	ENGINE_API void ForceLoadResources(bool bForceLoadEverything = false) const;
 
 	/** Gets the current scale of the UI based on the size of a viewport */
 	ENGINE_API float GetDPIScaleBasedOnSize(FIntPoint Size) const;
@@ -274,8 +274,9 @@ public:
 	bool bEnableDistanceFieldFontRasterization;
 
 private:
+	// This is just holding on to references to prevent GC in the Editor (tied to the lifetime of this object)
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UObject>> CursorClasses;
+	mutable TArray<TObjectPtr<UObject>> CursorClasses;
 
 	UPROPERTY(Transient)
 	mutable TObjectPtr<UClass> CustomScalingRuleClassInstance;

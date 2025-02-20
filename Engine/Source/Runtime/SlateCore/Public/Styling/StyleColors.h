@@ -151,12 +151,12 @@ public:
 		return *GetMutableDefault<USlateThemeManager>();
 	}
 
-	const FLinearColor& GetColor(EStyleColor Color)
+	const FLinearColor& GetColor(EStyleColor Color) const
 	{
 		return ActiveColors.StyleColors[static_cast<int32>(Color)];
 	}
 
-	const FGuid& GetCurrentThemeID()
+	const FGuid& GetCurrentThemeID() const
 	{
 		return CurrentThemeId; 
 	}

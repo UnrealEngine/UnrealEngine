@@ -211,14 +211,14 @@ void UGameplayTagsManager::LoadGameplayTagTables(bool bAllowAsyncLoad)
 {
 	SCOPE_CYCLE_COUNTER(STAT_GameplayTags_LoadGameplayTags);
 
-	UGameplayTagsSettings* MutableDefault = GetMutableDefault<UGameplayTagsSettings>();
+	const UGameplayTagsSettings* Default = GetDefault<UGameplayTagsSettings>();
 	GameplayTagTables.Empty();
 
 #if !WITH_EDITOR
 	// If we're a cooked build and in a safe spot, start an async load so we can pipeline it
-	if (bAllowAsyncLoad && !IsLoading() && MutableDefault->GameplayTagTableList.Num() > 0)
+	if (bAllowAsyncLoad && !IsLoading() && Default->GameplayTagTableList.Num() > 0)
 	{
-		for (FSoftObjectPath DataTablePath : MutableDefault->GameplayTagTableList)
+		for (FSoftObjectPath DataTablePath : Default->GameplayTagTableList)
 		{
 			LoadPackageAsync(DataTablePath.GetLongPackageName());
 		}
@@ -228,7 +228,7 @@ void UGameplayTagsManager::LoadGameplayTagTables(bool bAllowAsyncLoad)
 #endif // !WITH_EDITOR
 
 	SCOPE_LOG_GAMEPLAYTAGS(TEXT("UGameplayTagsManager::LoadGameplayTagTables"));
-	for (FSoftObjectPath DataTablePath : MutableDefault->GameplayTagTableList)
+	for (FSoftObjectPath DataTablePath : Default->GameplayTagTableList)
 	{
 		UDataTable* TagTable = LoadObject<UDataTable>(nullptr, *DataTablePath.ToString(), nullptr, LOAD_None, nullptr);
 
@@ -444,10 +444,8 @@ void UGameplayTagsManager::ConstructGameplayTagTree()
 	{
 		GameplayRootTag = MakeShareable(new FGameplayTagNode());
 
-		UGameplayTagsSettings* MutableDefault = GetMutableDefault<UGameplayTagsSettings>();
-
 		// Copy invalid characters, then add internal ones
-		InvalidTagCharacters = MutableDefault->InvalidTagCharacters;
+		InvalidTagCharacters = GetDefault<UGameplayTagsSettings>()->InvalidTagCharacters;
 		InvalidTagCharacters.Append(TEXT("\r\n\t"));
 
 		// Add prefixes first
@@ -505,13 +503,15 @@ void UGameplayTagsManager::ConstructGameplayTagTree()
 			SCOPE_LOG_GAMEPLAYTAGS(TEXT("UGameplayTagsManager::ConstructGameplayTagTree: ImportINI tags"));
 
 #if WITH_EDITOR
-			MutableDefault->SortTags();
+			GetMutableDefault<UGameplayTagsSettings>()->SortTags();
 #endif
+
+			const UGameplayTagsSettings* Default = GetDefault<UGameplayTagsSettings>();
 
 			FName TagSource = FGameplayTagSource::GetDefaultName();
 			FGameplayTagSource* DefaultSource = FindOrAddTagSource(TagSource, EGameplayTagSourceType::DefaultTagList);
 
-			for (const FGameplayTagTableRow& TableRow : MutableDefault->GameplayTagList)
+			for (const FGameplayTagTableRow& TableRow : Default->GameplayTagList)
 			{
 				AddTagTableRow(TableRow, TagSource);
 			}
@@ -544,9 +544,12 @@ void UGameplayTagsManager::ConstructGameplayTagTree()
 #endif
 		{
 			SCOPE_LOG_GAMEPLAYTAGS(TEXT("UGameplayTagsManager::ConstructGameplayTagTree: Request common tags"));
+
+			const UGameplayTagsSettings* Default = GetDefault<UGameplayTagsSettings>();
+
 			// Grab the commonly replicated tags
 			CommonlyReplicatedTags.Empty();
-			for (FName TagName : MutableDefault->CommonlyReplicatedTags)
+			for (FName TagName : Default->CommonlyReplicatedTags)
 			{
 				if (TagName.IsNone())
 				{
@@ -565,21 +568,21 @@ void UGameplayTagsManager::ConstructGameplayTagTree()
 				}
 			}
 
-			bUseFastReplication = MutableDefault->FastReplication;
-			bUseDynamicReplication = MutableDefault->bDynamicReplication;
-			bShouldWarnOnInvalidTags = MutableDefault->WarnOnInvalidTags;
-			NumBitsForContainerSize = MutableDefault->NumBitsForContainerSize;
-			NetIndexFirstBitSegment = MutableDefault->NetIndexFirstBitSegment;
+			bUseFastReplication = Default->FastReplication;
+			bUseDynamicReplication = Default->bDynamicReplication;
+			bShouldWarnOnInvalidTags = Default->WarnOnInvalidTags;
+			NumBitsForContainerSize = Default->NumBitsForContainerSize;
+			NetIndexFirstBitSegment = Default->NetIndexFirstBitSegment;
 
 #if WITH_EDITOR
 			if (GIsEditor)
 			{
-				bShouldAllowUnloadingTags = MutableDefault->AllowEditorTagUnloading;
+				bShouldAllowUnloadingTags = Default->AllowEditorTagUnloading;
 			}
 			else
 #endif
 			{
-				bShouldAllowUnloadingTags = MutableDefault->AllowGameTagUnloading;
+				bShouldAllowUnloadingTags = Default->AllowGameTagUnloading;
 			}
 
 		}
@@ -714,21 +717,7 @@ void UGameplayTagsManager::PopDeferOnGameplayTagTreeChangedBroadcast()
 
 bool UGameplayTagsManager::ShouldImportTagsFromINI() const
 {
-	UGameplayTagsSettings* MutableDefault = GetMutableDefault<UGameplayTagsSettings>();
-
-	// Deprecated path
-	bool ImportFromINI = false;
-	if (GConfig->GetBool(TEXT("GameplayTags"), TEXT("ImportTagsFromConfig"), ImportFromINI, GEngineIni))
-	{
-		if (ImportFromINI)
-		{
-			MutableDefault->ImportTagsFromConfig = ImportFromINI;
-			UE_LOG(LogGameplayTags, Log, TEXT("ImportTagsFromConfig is in a deprecated location, open and save GameplayTag settings to fix"));
-		}
-		return ImportFromINI;
-	}
-
-	return MutableDefault->ImportTagsFromConfig;
+	return GetDefault<UGameplayTagsSettings>()->ImportTagsFromConfig;
 }
 
 bool UGameplayTagsManager::ShouldUnloadTags() const
@@ -783,11 +772,11 @@ void UGameplayTagsManager::ClearShouldDeferGameplayTagTreeRebuilds(bool bRebuild
 
 void UGameplayTagsManager::GetRestrictedTagConfigFiles(TArray<FString>& RestrictedConfigFiles) const
 {
-	UGameplayTagsSettings* MutableDefault = GetMutableDefault<UGameplayTagsSettings>();
+	const UGameplayTagsSettings* Default = GetDefault<UGameplayTagsSettings>();
 
-	if (MutableDefault)
+	if (Default)
 	{
-		for (const FRestrictedConfigInfo& Config : MutableDefault->RestrictedConfigFiles)
+		for (const FRestrictedConfigInfo& Config : Default->RestrictedConfigFiles)
 		{
 			RestrictedConfigFiles.Add(FString::Printf(TEXT("%sTags/%s"), *FPaths::SourceConfigDir(), *Config.RestrictedConfigName));
 		}
@@ -820,11 +809,11 @@ void UGameplayTagsManager::GetRestrictedTagSources(TArray<const FGameplayTagSour
 
 void UGameplayTagsManager::GetOwnersForTagSource(const FString& SourceName, TArray<FString>& OutOwners) const
 {
-	UGameplayTagsSettings* MutableDefault = GetMutableDefault<UGameplayTagsSettings>();
+	const UGameplayTagsSettings* Default = GetDefault<UGameplayTagsSettings>();
 
-	if (MutableDefault)
+	if (Default)
 	{
-		for (const FRestrictedConfigInfo& Config : MutableDefault->RestrictedConfigFiles)
+		for (const FRestrictedConfigInfo& Config : Default->RestrictedConfigFiles)
 		{
 			if (Config.RestrictedConfigName.Equals(SourceName))
 			{
@@ -1002,30 +991,6 @@ UE_AUTORTFM_ALWAYS_OPEN void UGameplayTagsManager::InitializeManager()
 
 	SingletonManager = NewObject<UGameplayTagsManager>(GetTransientPackage(), NAME_None);
 	SingletonManager->AddToRoot();
-
-	UGameplayTagsSettings* MutableDefault = nullptr;
-	{
-		SCOPE_LOG_GAMEPLAYTAGS(TEXT("UGameplayTagsManager::InitializeManager: Load settings"));
-		MutableDefault = GetMutableDefault<UGameplayTagsSettings>();
-	}
-
-	{
-		SCOPE_LOG_GAMEPLAYTAGS(TEXT("UGameplayTagsManager::InitializeManager: Load deprecated"));
-
-		TArray<FString> GameplayTagTablePaths;
-		GConfig->GetArray(TEXT("GameplayTags"), TEXT("+GameplayTagTableList"), GameplayTagTablePaths, GEngineIni);
-
-		// Report deprecation
-		if (GameplayTagTablePaths.Num() > 0)
-		{
-			UE_LOG(LogGameplayTags, Log, TEXT("GameplayTagTableList is in a deprecated location, open and save GameplayTag settings to fix"));
-			for (const FString& DataTable : GameplayTagTablePaths)
-			{
-				MutableDefault->GameplayTagTableList.AddUnique(DataTable);
-			}
-		}
-	}
-
 	SingletonManager->LoadGameplayTagTables(true);
 	SingletonManager->ConstructGameplayTagTree();
 
