@@ -970,7 +970,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 
 		const uint32 TargetCommandsPerTask = 4096;
 
-		const uint32 NumTotalCallableCommands = Scene->RayTracingScene.CallableCommands.Num();
+		const uint32 NumTotalCallableCommands = Scene->RayTracingSBT.CallableCommands.Num();
 		const uint32 NumTasks = FMath::Max(1u, FMath::DivideAndRoundUp(NumTotalCallableCommands, TargetCommandsPerTask));
 		const uint32 CommandsPerTask = FMath::DivideAndRoundUp(NumTotalCallableCommands, NumTasks); // Evenly divide commands between tasks (avoiding potential short last task)
 
@@ -979,7 +979,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 		for (uint32 TaskIndex = 0; TaskIndex < NumTasks; ++TaskIndex)
 		{
 			const uint32 TaskBaseCommandIndex = TaskIndex * CommandsPerTask;
-			const FRayTracingShaderCommand* TaskCallableCommands = Scene->RayTracingScene.CallableCommands.GetData() + TaskBaseCommandIndex;
+			const FRayTracingShaderCommand* TaskCallableCommands = Scene->RayTracingSBT.CallableCommands.GetData() + TaskBaseCommandIndex;
 			const uint32 NumCommands = FMath::Min(CommandsPerTask, NumTotalCallableCommands - TaskBaseCommandIndex);
 
 			FRayTracingLocalShaderBindingWriter* BindingWriter = new FRayTracingLocalShaderBindingWriter();

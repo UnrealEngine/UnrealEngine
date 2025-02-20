@@ -126,11 +126,7 @@ public:
 	/**
 	 * Get the persistent SBT RHI shader binding table for rendering and might recreate the RHI object if needed (will mark all currently cached bindings as dirty in all persistent SBTs on recreate)
 	 */	
-	RENDERER_API void CheckPersistentRHI(
-		FRHICommandListBase& RHICmdList, 
-		uint32 NumMissShaderSlots, 
-		uint32 NumCallableShaderSlots, 
-		uint32 MaxLocalBindingDataSize);
+	RENDERER_API void CheckPersistentRHI(FRHICommandListBase& RHICmdList, uint32 MaxLocalBindingDataSize);
 		 
 	/**
 	 * Allocate RHI shader binding table which can contain all static allocations and all current dynamic allocations - transient single frame SBT
@@ -138,9 +134,7 @@ public:
 	RENDERER_API FShaderBindingTableRHIRef AllocateTransientRHI(
 		FRHICommandListBase& RHICmdList, 
 		ERayTracingShaderBindingMode ShaderBindingMode, 
-		ERayTracingHitGroupIndexingMode HitGroupIndexingMode, 
-		uint32 NumMissShaderSlots, 
-		uint32 NumCallableShaderSlots, 
+		ERayTracingHitGroupIndexingMode HitGroupIndexingMode,
 		uint32 LocalBindingDataSize) const;
 	 
 	/**
@@ -175,6 +169,16 @@ public:
 	RENDERER_API void ResetDynamicAllocationData();
 
 	/**
+	 * Resets the arrays and counters of miss and callable shaders since they're not persistent
+	 */
+	void ResetMissAndCallableShaders();
+
+	/**
+	 * Clears data / resources tied to a single frame.
+	 */
+	void EndFrame();
+
+	/**
 	 * Reset the static allocation lock again (used for validation)
 	 */
 	void ResetStaticAllocationLock()
@@ -196,6 +200,15 @@ public:
 	 * Check if SBTs are persistently allocated
 	 */
 	bool IsPersistent() const;
+
+public:
+
+	uint32 NumMissShaderSlots = 1; // we must have a default miss shader, so always include it from the start
+	uint32 NumCallableShaderSlots = 0;
+	TArray<FRayTracingShaderCommand> CallableCommands;
+
+	// Helper array to hold references to single frame uniform buffers used in SBTs
+	TArray<FUniformBufferRHIRef> TransientUniformBuffers;
 
 private:
 

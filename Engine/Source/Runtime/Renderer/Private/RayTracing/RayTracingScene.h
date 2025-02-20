@@ -161,13 +161,6 @@ public:
 
 	// Public members for initial refactoring step (previously were public members of FViewInfo).
 
-	uint32 NumMissShaderSlots = 1; // we must have a default miss shader, so always include it from the start
-	uint32 NumCallableShaderSlots = 0;
-	TArray<FRayTracingShaderCommand> CallableCommands;
-
-	// Helper array to hold references to single frame uniform buffers used in SBTs
-	TArray<FUniformBufferRHIRef> UniformBuffers;
-
 	// Geometries which still have a pending build request but are used this frame and require a force build.
 	TArray<const FRayTracingGeometry*> GeometriesToBuild;
 

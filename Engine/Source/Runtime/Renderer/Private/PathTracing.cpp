@@ -869,7 +869,7 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	const bool bVolumeCloudsVisible = ShouldRenderVolumetricCloud(Scene, ShowFlags)
 		&& bUseReferenceAtmosphere
 		&& CVarPathTracingEnableReferenceClouds.GetValueOnRenderThread() != 0
-		&& (bVolumeCloudMapEnabled || uint32(View.PathTracingVolumetricCloudCallableShaderIndex) < Scene->RayTracingScene.NumCallableShaderSlots);
+		&& (bVolumeCloudMapEnabled || uint32(View.PathTracingVolumetricCloudCallableShaderIndex) < Scene->RayTracingSBT.NumCallableShaderSlots);
 
 	// Merge all volume flags into one uint
 	PathTracingData.VolumeFlags = 0;
@@ -1735,8 +1735,8 @@ void PreparePathTracingCloudMaterial(FScene* Scene, TArrayView<FViewInfo> Views)
 
 	for (FViewInfo& View : Views)
 	{
-		uint32 BaseCallableSlotIndex = Scene->RayTracingScene.NumCallableShaderSlots;
-		FRayTracingShaderCommand& Command = Scene->RayTracingScene.CallableCommands.AddDefaulted_GetRef();
+		uint32 BaseCallableSlotIndex = Scene->RayTracingSBT.NumCallableShaderSlots;
+		FRayTracingShaderCommand& Command = Scene->RayTracingSBT.CallableCommands.AddDefaulted_GetRef();
 
 		Command.SetShader(CallableShader);
 		Command.SlotInScene = BaseCallableSlotIndex;
@@ -1749,12 +1749,12 @@ void PreparePathTracingCloudMaterial(FScene* Scene, TArrayView<FViewInfo> Views)
 			Params,
 			EUniformBufferUsage::UniformBuffer_SingleFrame
 		);
-		Scene->RayTracingScene.UniformBuffers.Add(CloudParametersUB); // Hold uniform buffer ref in RayTracingScene since FMeshDrawSingleShaderBindings doesn't
+		Scene->RayTracingSBT.TransientUniformBuffers.Add(CloudParametersUB); // Hold uniform buffer ref in RayTracingSBT since FMeshDrawSingleShaderBindings doesn't
 
 		FMeshDrawSingleShaderBindings SingleShaderBindings = Command.ShaderBindings.GetSingleShaderBindings(SF_RayCallable);
 		CallableShader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), *CloudVolumeMaterialProxy, *MaterialResource, View, CloudParametersUB, SingleShaderBindings);
 
-		Scene->RayTracingScene.NumCallableShaderSlots++;
+		Scene->RayTracingSBT.NumCallableShaderSlots++;
 	}
 }
 
@@ -2073,8 +2073,8 @@ FRayTracingLightFunctionMap GatherLightFunctionLightsPathTracing(FScene* Scene, 
 				// Getting the shader here has the side-effect of populating the raytracing miss shader library which is used when building the raytracing pipeline
 				MaterialShaderMap->GetShader<FPathTracingLightingMS>().GetRayTracingShader();
 
-				int32 Index = Scene->RayTracingScene.NumMissShaderSlots;
-				Scene->RayTracingScene.NumMissShaderSlots++;
+				int32 Index = Scene->RayTracingSBT.NumMissShaderSlots;
+				Scene->RayTracingSBT.NumMissShaderSlots++;
 				RayTracingLightFunctionMap.Add(LightSceneInfo, Index);
 			}
 		}

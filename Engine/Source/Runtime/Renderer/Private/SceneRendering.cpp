@@ -4860,6 +4860,7 @@ static void CleanupViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdLis
 
 #if RHI_RAYTRACING
 	Scene->RayTracingScene.EndFrame();
+	Scene->RayTracingSBT.EndFrame();
 #endif
 
 	// Update scene memory stats that couldn't be tracked continuously

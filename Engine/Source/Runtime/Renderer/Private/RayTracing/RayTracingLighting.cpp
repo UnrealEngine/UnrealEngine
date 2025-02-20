@@ -443,7 +443,7 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 				if (LightFunctionIndex)
 				{
 					check(uint32(*LightFunctionIndex) > RAY_TRACING_MISS_SHADER_SLOT_LIGHTING);
-					check(uint32(*LightFunctionIndex) < Scene->RayTracingScene.NumMissShaderSlots);
+					check(uint32(*LightFunctionIndex) < Scene->RayTracingSBT.NumMissShaderSlots);
 					LightDataElement.LightMissShaderIndex = *LightFunctionIndex;
 				}
 			}
@@ -658,8 +658,8 @@ FRayTracingLightFunctionMap GatherLightFunctionLights(FScene* Scene, const FEngi
 				// Getting the shader here has the side-effect of populating the raytracing miss shader library which is used when building the raytracing pipeline
 				MaterialShaderMap->GetShader<FLightFunctionRayTracingShader>().GetRayTracingShader();
 
-				int32 Index = Scene->RayTracingScene.NumMissShaderSlots;
-				Scene->RayTracingScene.NumMissShaderSlots++;
+				int32 Index = Scene->RayTracingSBT.NumMissShaderSlots;
+				Scene->RayTracingSBT.NumMissShaderSlots++;
 				RayTracingLightFunctionMap.Add(LightSceneInfo, Index);
 			}
 		}

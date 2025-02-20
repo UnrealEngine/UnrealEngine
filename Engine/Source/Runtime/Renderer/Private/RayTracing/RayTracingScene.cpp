@@ -979,12 +979,7 @@ void FRayTracingScene::Reset(bool bInInstanceDebugDataEnabled)
 
 	InstanceStatsBuffer = nullptr;
 
-	CallableCommands.Reset();
-	UniformBuffers.Reset();
 	GeometriesToBuild.Reset();
-
-	NumMissShaderSlots = 1;
-	NumCallableShaderSlots = 0;
 
 	Allocator.Flush();
 
@@ -1005,8 +1000,6 @@ void FRayTracingScene::EndFrame()
 			Layers[LayerIndex] = {};
 		}
 
-		CallableCommands.Empty();
-		UniformBuffers.Empty();
 		GeometriesToBuild.Empty();
 
 		ReleaseFeedbackReadbackBuffers();

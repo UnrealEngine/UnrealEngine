@@ -767,12 +767,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 	if (ShaderBindingMode != ERayTracingShaderBindingMode::Disabled)
 	{
-		const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
-		Scene->RayTracingSBT.CheckPersistentRHI(
-			GraphBuilder.RHICmdList,
-			RayTracingScene.NumMissShaderSlots,
-			RayTracingScene.NumCallableShaderSlots,
-			MaxLocalBindingDataSize);
+		Scene->RayTracingSBT.CheckPersistentRHI(GraphBuilder.RHICmdList, MaxLocalBindingDataSize);
 
 		MaterialSBT = Scene->MaterialRayTracingSBTID != INDEX_NONE ? Scene->RayTracingSBT.GetPersistentSBT(Scene->MaterialRayTracingSBTID) : nullptr;
 		LumenSBT = Scene->LumenRayTracingSBTID != INDEX_NONE ? Scene->RayTracingSBT.GetPersistentSBT(Scene->LumenRayTracingSBTID) : nullptr;
@@ -1781,6 +1776,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #if RHI_RAYTRACING
 		// Prepare the scene for rendering this frame.
 		RayTracingScene.Reset(IsRayTracingInstanceDebugDataEnabled(ReferenceView)); // Resets the internal arrays, but does not release any resources.
+		
+		RayTracingSBT.ResetMissAndCallableShaders();
 
 		if (ViewFamily.EngineShowFlags.PathTracing)
 		{
@@ -1792,9 +1789,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 				{
 					FViewInfo& View = Views[ViewIndex];
-					View.RayTracingDecalUniformBuffer = CreateRayTracingDecalData(GraphBuilder, *Scene, View, RayTracingScene.NumCallableShaderSlots);
+					View.RayTracingDecalUniformBuffer = CreateRayTracingDecalData(GraphBuilder, *Scene, View, RayTracingSBT.NumCallableShaderSlots);
 					View.bHasRayTracingDecals = true;
-					RayTracingScene.NumCallableShaderSlots += Scene->Decals.Num();
+					RayTracingSBT.NumCallableShaderSlots += Scene->Decals.Num();
 				}
 			}
 			else
@@ -1820,7 +1817,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			{
 				// get the default lighting miss shader (to implicitly fill in the MissShader library before the RT pipeline is created)
 				GetRayTracingLightingMissShader(ReferenceView.ShaderMap);
-				RayTracingScene.NumMissShaderSlots++;
+				RayTracingSBT.NumMissShaderSlots++;
 			}
 
 			if (ViewFamily.EngineShowFlags.LightFunctions)

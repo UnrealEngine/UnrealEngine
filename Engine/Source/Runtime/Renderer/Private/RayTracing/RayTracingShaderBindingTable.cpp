@@ -139,6 +139,21 @@ void FRayTracingShaderBindingTable::ResetDynamicAllocationData()
 	CurrentDynamicRangeOffset = StartDynamicRangeOffset;
 }
 
+void FRayTracingShaderBindingTable::ResetMissAndCallableShaders()
+{
+	CallableCommands.Reset();
+
+	NumMissShaderSlots = 1;
+	NumCallableShaderSlots = 0;
+}
+
+void FRayTracingShaderBindingTable::EndFrame()
+{
+	TransientUniformBuffers.Reset();
+
+	ResetMissAndCallableShaders();
+}
+
 FRayTracingShaderBindingDataOneFrameArray FRayTracingShaderBindingTable::GetDirtyBindings(const FRayTracingShaderBindingDataOneFrameArray& VisibleBindings, bool bForceNonPersistent)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingShaderBindingTable::GetDirtyBindings);
@@ -243,15 +258,11 @@ FRayTracingPersistentShaderBindingTableID FRayTracingShaderBindingTable::Allocat
 	return ResultID;
 }
 
-void FRayTracingShaderBindingTable::CheckPersistentRHI(
-	FRHICommandListBase& RHICmdList, 	 
-	uint32 InNumMissShaderSlots, 
-	uint32 NumCallableShaderSlots, 
-	uint32 LocalBindingDataSize)
+void FRayTracingShaderBindingTable::CheckPersistentRHI(FRHICommandListBase& RHICmdList, uint32 LocalBindingDataSize)
 {		
 	uint32 NumPersistentStaticGeometrySegments = FMath::Max(uint32(GMinStaticGeometrySegments), FMath::RoundUpToPowerOfTwo(GetMaxAllocatedStaticSegmentCount()));
 	uint32 NumPersistentDynamicGeometrySegments = FMath::Max(uint32(GMinDynamicGeometrySegments), FMath::RoundUpToPowerOfTwo(MaxNumDynamicGeometrySegments));
-	uint32 NumMissShaderSlots = FMath::RoundUpToPowerOfTwo(InNumMissShaderSlots);
+	uint32 NumMissShaderSlotsAligned = FMath::RoundUpToPowerOfTwo(NumMissShaderSlots);
 
 	// Build the new SBT initializer
 	FRayTracingShaderBindingTableInitializer NewSBTInitializer;
@@ -260,7 +271,7 @@ void FRayTracingShaderBindingTable::CheckPersistentRHI(
 	NewSBTInitializer.HitGroupIndexingMode = PersistentSBTInitializer.HitGroupIndexingMode;
 	NewSBTInitializer.NumShaderSlotsPerGeometrySegment = NumShaderSlotsPerGeometrySegment;
 	NewSBTInitializer.NumGeometrySegments = FMath::Max(NumPersistentStaticGeometrySegments + NumPersistentDynamicGeometrySegments, PersistentSBTInitializer.NumGeometrySegments);
-	NewSBTInitializer.NumMissShaderSlots = FMath::Max(NumMissShaderSlots, PersistentSBTInitializer.NumMissShaderSlots);
+	NewSBTInitializer.NumMissShaderSlots = FMath::Max(NumMissShaderSlotsAligned, PersistentSBTInitializer.NumMissShaderSlots);
 	NewSBTInitializer.NumCallableShaderSlots = FMath::Max(NumCallableShaderSlots, PersistentSBTInitializer.NumCallableShaderSlots);
 	NewSBTInitializer.LocalBindingDataSize = FMath::Max(LocalBindingDataSize, PersistentSBTInitializer.LocalBindingDataSize);
 
@@ -327,8 +338,6 @@ FShaderBindingTableRHIRef FRayTracingShaderBindingTable::AllocateTransientRHI(
 	FRHICommandListBase& RHICmdList, 
 	ERayTracingShaderBindingMode ShaderBindingMode, 
 	ERayTracingHitGroupIndexingMode HitGroupIndexingMode,
-	uint32 NumMissShaderSlots, 
-	uint32 NumCallableShaderSlots, 
 	uint32 LocalBindingDataSize) const
 {
 	uint32 AllocatedStaticSegmentSize = GetMaxAllocatedStaticSegmentCount();
