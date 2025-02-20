@@ -20,6 +20,130 @@
 #include "TargetDomain/TargetDomainUtils.h"
 #include "UObject/ReferenceChainSearch.h"
 
+//////////////////////////////////////////////////////////////////////////
+// FPopulateContext
+
+ICookPackageSplitter::FPopulateContext::FPopulateContext(UE::Cook::CookPackageSplitter::FPopulateContextData& InData)
+	: Data(InData)
+{
+}
+
+UPackage* ICookPackageSplitter::FPopulateContext::GetOwnerPackage() const
+{
+	return Data.OwnerPackage;
+}
+
+UObject* ICookPackageSplitter::FPopulateContext::GetOwnerObject() const
+{
+	return Data.OwnerObject;
+}
+
+TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate>& ICookPackageSplitter::FPopulateContext::GetGeneratedPackages()
+{
+	return Data.GeneratedPackages;
+}
+
+bool ICookPackageSplitter::FPopulateContext::IsCalledOnGenerator() const
+{
+	return Data.TargetGeneratedPackage == nullptr;
+}
+
+UPackage* ICookPackageSplitter::FPopulateContext::GetTargetPackage() const
+{
+	return Data.TargetGeneratedPackage ? Data.TargetGeneratedPackage->Package : Data.OwnerPackage;
+}
+
+const ICookPackageSplitter::FGeneratedPackageForPopulate* ICookPackageSplitter::FPopulateContext::GetTargetGeneratedPackage() const
+{
+	return Data.TargetGeneratedPackage;
+}
+
+void ICookPackageSplitter::FPopulateContext::ReportObjectToMove(UObject* Object)
+{
+	Data.ObjectsToMove.Add(Object);
+}
+
+void ICookPackageSplitter::FPopulateContext::ReportObjectsToMove(TConstArrayView<UObject*> Objects)
+{
+	Data.ObjectsToMove.Append(Objects);
+}
+
+void ICookPackageSplitter::FPopulateContext::ReportKeepReferencedPackage(UPackage* Package)
+{
+	Data.KeepReferencedPackages.Add(Package);
+}
+
+void ICookPackageSplitter::FPopulateContext::ReportKeepReferencedPackages(TConstArrayView<UPackage*> Packages)
+{
+	Data.KeepReferencedPackages.Append(Packages);
+}
+
+bool ICookPackageSplitter::PopulateGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+	const TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& GeneratedPackages, TArray<UObject*>& OutObjectsToMove,
+	TArray<UPackage*>& OutKeepReferencedPackages)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	bDeprecatedVirtualCalledAsExpected = true;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+	return true;
+}
+
+bool ICookPackageSplitter::PreSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+	const TArray<FGeneratedPackageForPopulate>& PlaceholderPackages, TArray<UPackage*>& OutKeepReferencedPackages)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	bDeprecatedVirtualCalledAsExpected = true;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+	return true;
+}
+
+void ICookPackageSplitter::PostSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	bDeprecatedVirtualCalledAsExpected = true;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+}
+
+bool ICookPackageSplitter::PopulateGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+	const FGeneratedPackageForPopulate& GeneratedPackage, TArray<UObject*>& OutObjectsToMove,
+	TArray<UPackage*>& OutKeepReferencedPackages)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	bDeprecatedVirtualCalledAsExpected = true;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+	return true;
+}
+
+bool ICookPackageSplitter::PreSaveGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+	const FGeneratedPackageForPopulate& GeneratedPackage, TArray<UPackage*>& OutKeepReferencedPackages)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	bDeprecatedVirtualCalledAsExpected = true;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+	return true;
+};
+
+void ICookPackageSplitter::PostSaveGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+	const FGeneratedPackageForPopulate& GeneratedPackage)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	bDeprecatedVirtualCalledAsExpected = true;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+}
+
+void ICookPackageSplitter::WarnIfDeprecatedVirtualNotCalled(const TCHAR* FunctionName)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	if (!bDeprecatedVirtualCalledAsExpected)
+	{
+		UE_LOG(LogCook, Warning,
+			TEXT("ICookPackageSplitter::%s has been deprecated. Implement version that takes FPopulateContext instead."),
+			FunctionName);
+	}
+	bDeprecatedVirtualCalledAsExpected = false;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+}
+
 namespace UE::Cook
 {
 
@@ -901,7 +1025,7 @@ bool FGenerationHelper::TryGenerateList()
 }
 
 bool FGenerationHelper::TryCallPopulateGeneratorPackage(
-	TArray<ICookPackageSplitter::FGeneratedPackageForPreSave>& InOutGeneratedPackagesForPresave)
+	TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& InOutGeneratedPackagesForPopulate)
 {
 	if (OwnerInfo.HasCalledPopulate())
 	{
@@ -928,7 +1052,7 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 		return false;
 	}
 	UPackage* LocalOwnerPackage = LocalSplitDataObject->GetPackage();
-	if (!COTFS.TryConstructGeneratedPackagesForPresave(OwnerPackageData, *this, InOutGeneratedPackagesForPresave))
+	if (!COTFS.TryConstructGeneratedPackagesForPopulate(OwnerPackageData, *this, InOutGeneratedPackagesForPopulate))
 	{
 		UE_LOG(LogCook, Error,
 			TEXT("PackageSplitter unexpected failure: could not ConstructGeneratedPackagesForPreSave. Splitter=%s"),
@@ -942,19 +1066,29 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 		FName()
 #endif
 	);
-	TArray<UPackage*> KeepReferencedPackages;
-	TArray<UObject*> ObjectsToMove;
-	bool bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratorPackage(LocalOwnerPackage,
-		LocalSplitDataObject, InOutGeneratedPackagesForPresave, ObjectsToMove, KeepReferencedPackages);
+	UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
+	ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
+	PopulateData.OwnerPackage = LocalOwnerPackage;
+	PopulateData.OwnerObject = LocalSplitDataObject;
+	PopulateData.GeneratedPackages = InOutGeneratedPackagesForPopulate;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	bool bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratorPackage(PopulateData.OwnerPackage,
+		PopulateData.OwnerObject, InOutGeneratedPackagesForPopulate, PopulateData.ObjectsToMove,
+		PopulateData.KeepReferencedPackages);
+	CookPackageSplitterInstance->WarnIfDeprecatedVirtualNotCalled(TEXT("PopulateGeneratorPackage"));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+	bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratorPackage(PopulateContext) && bPopulateSucceeded;
+
 	if (!bPopulateSucceeded)
 	{
 		UE_LOG(LogCook, Error, TEXT("CookPackageSplitter returned false from PopulateGeneratorPackage. Splitter=%s"),
 			*GetSplitDataObjectName().ToString());
 		return false;
 	}
-	OwnerInfo.AddKeepReferencedPackages(*this, KeepReferencedPackages);
-	OwnerObjectsToMove.Reserve(ObjectsToMove.Num());
-	for (UObject* Object : ObjectsToMove)
+	OwnerInfo.AddKeepReferencedPackages(*this, PopulateData.KeepReferencedPackages);
+	OwnerObjectsToMove.Reserve(PopulateData.ObjectsToMove.Num());
+	for (UObject* Object : PopulateData.ObjectsToMove)
 	{
 		if (Object)
 		{
@@ -1010,9 +1144,23 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 		FName()
 #endif
 	);
-	TArray<UPackage*> KeepReferencedPackages;
-	bool bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratedPackage(Package,
-		LocalSplitDataObject, SplitterInfo, OutObjectsToMove, KeepReferencedPackages);
+	UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
+	ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
+	PopulateData.OwnerPackage = GetOwnerPackage();
+	PopulateData.OwnerObject = LocalSplitDataObject;
+	PopulateData.TargetGeneratedPackage = &SplitterInfo;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	bool bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratedPackage(
+		// Bug in the deprecated API: First argument was supposed to be OwnerPackage, but we were passing in the target generated package
+		// Keep passing in the target generated package in the deprecated version. This is fixed in the new API function.
+		PopulateData.TargetGeneratedPackage->Package,
+		PopulateData.OwnerObject, *PopulateData.TargetGeneratedPackage, PopulateData.ObjectsToMove,
+		PopulateData.KeepReferencedPackages);
+	CookPackageSplitterInstance->WarnIfDeprecatedVirtualNotCalled(TEXT("PopulateGeneratedPackage"));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+	bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratedPackage(PopulateContext) && bPopulateSucceeded;
+
 	if (!bPopulateSucceeded)
 	{
 		UE_LOG(LogCook, Error,
@@ -1022,7 +1170,8 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 		return false;
 	}
 
-	Info.AddKeepReferencedPackages(*this, KeepReferencedPackages);
+	OutObjectsToMove.Append(PopulateData.ObjectsToMove);
+	Info.AddKeepReferencedPackages(*this, PopulateData.KeepReferencedPackages);
 
 	// Contract Point 1: We will not call populate again until the splitter has been destroyed
 	// Contract Point 2: We will not call populate again without garbage collecting the generator package
@@ -1410,9 +1559,19 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 				FName()
 #endif
 			);
+
+			UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
+			ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
+			PopulateData.OwnerPackage = LocalOwnerPackage;
+			PopulateData.OwnerObject = SplitObject;
+			ICookPackageSplitter* LocalSplitterInstance = GetCookPackageSplitterInstance();
 			if (Info.IsGenerator())
 			{
-				GetCookPackageSplitterInstance()->PostSaveGeneratorPackage(Package, SplitObject);
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+				LocalSplitterInstance->PostSaveGeneratorPackage(PopulateData.OwnerPackage, PopulateData.OwnerObject);
+				LocalSplitterInstance->WarnIfDeprecatedVirtualNotCalled(TEXT("PostSaveGeneratorPackage"));
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+				LocalSplitterInstance->PostSaveGeneratorPackage(PopulateContext);
 			}
 			else
 			{
@@ -1421,8 +1580,13 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 				PopulateInfo.GeneratedRootPath = Info.GeneratedRootPath;
 				PopulateInfo.bCreatedAsMap = Info.IsCreateAsMap();
 				PopulateInfo.Package = Package;
-				GetCookPackageSplitterInstance()->PostSaveGeneratedPackage(LocalOwnerPackage, SplitObject,
-					PopulateInfo);
+				PopulateData.TargetGeneratedPackage = &PopulateInfo;
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+				LocalSplitterInstance->PostSaveGeneratedPackage(PopulateData.OwnerPackage, PopulateData.OwnerObject,
+					*PopulateData.TargetGeneratedPackage);
+				LocalSplitterInstance->WarnIfDeprecatedVirtualNotCalled(TEXT("PostSaveGeneratedPackage"));
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+				LocalSplitterInstance->PostSaveGeneratedPackage(PopulateContext);
 			}
 		}
 	}

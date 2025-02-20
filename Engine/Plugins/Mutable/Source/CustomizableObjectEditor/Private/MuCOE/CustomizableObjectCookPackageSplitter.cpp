@@ -210,11 +210,7 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FCustomizableObjectCookPackageSp
 	return Result;
 }
 
-bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(
-	UPackage* OwnerPackage,
-	UObject* OwnerObject,
-	const TArray<ICookPackageSplitter::FGeneratedPackageForPreSave>& PlaceholderPackages,
-	TArray<UPackage*>& OutKeepReferencedPackages)
+bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(FPopulateContext& PopulateContext)
 {
 	// The CO is just about to be saved (i.e. produce the cooked version of the asset), so this
 	// function needs to:
@@ -226,7 +222,8 @@ bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(
 	//		the CO is loaded
 	//
 	// 3.	Fix up the soft references to point to the streamed data's new location
-	const auto& PreSavePackage = [] (const ICookPackageSplitter::FGeneratedPackageForPreSave& GeneratedPackage,
+	TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate>& PlaceholderPackages = PopulateContext.GetGeneratedPackages();
+	const auto& PreSavePackage = [] (const ICookPackageSplitter::FGeneratedPackageForPopulate& GeneratedPackage,
 		TArray<FCustomizableObjectStreamedResourceData>& StreamedResources
 		) -> bool
 	{
@@ -254,7 +251,7 @@ bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(
 		return true;
 	};
 
-	UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
+	UCustomizableObject* Object = CastChecked<UCustomizableObject>(PopulateContext.GetOwnerObject());
 
 	UModelResources* ModelResources = FindModelResources(*Object);
 	if (!ModelResources)
@@ -278,7 +275,7 @@ bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(
 
 	for (int32 Index = 0; Index < NumStreamedData; ++Index)
 	{
-		const ICookPackageSplitter::FGeneratedPackageForPreSave& GeneratedPackage = PlaceholderPackages[Index];
+		const ICookPackageSplitter::FGeneratedPackageForPopulate& GeneratedPackage = PlaceholderPackages[Index];
 		if (!PreSavePackage(GeneratedPackage, ModelResources->StreamedResourceData))
 		{
 			return false;
@@ -289,7 +286,7 @@ bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(
 
 	for (int32 Index = 0; Index < NumStreamedExtensionData; ++Index)
 	{
-		const ICookPackageSplitter::FGeneratedPackageForPreSave& GeneratedPackage = PlaceholderPackages[NumStreamedData + Index];
+		const ICookPackageSplitter::FGeneratedPackageForPopulate& GeneratedPackage = PlaceholderPackages[NumStreamedData + Index];
 		if (!PreSavePackage(GeneratedPackage, ModelResources->StreamedExtensionData))
 		{
 			return false;
@@ -301,12 +298,12 @@ bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(
 	return true;
 }
 
-void FCustomizableObjectCookPackageSplitter::PostSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject)
+void FCustomizableObjectCookPackageSplitter::PostSaveGeneratorPackage(FPopulateContext& PopulateContext)
 {
 	// Move the streamed data back into the CO's package and restore the StreamedResourceData and StreamedExtensionData
 	// array on the CO to how it was before PreSaveGeneratorPackage.
 
-	UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
+	UCustomizableObject* Object = CastChecked<UCustomizableObject>(PopulateContext.GetOwnerObject());
 	UModelResources* ModelResources = FindModelResources(*Object);
 	if (!ModelResources)
 	{
@@ -329,8 +326,8 @@ void FCustomizableObjectCookPackageSplitter::PostSaveGeneratorPackage(UPackage* 
 		}
 
 		UCustomizableObjectResourceDataContainer* Container = nullptr;
-		EMoveContainerError Error = MoveContainerToNewOuter(OwnerObject, ResourceData, Container);
-		UE_CLOG(Error != EMoveContainerError::None, LogMutable, Warning, TEXT("Failed to move container %s back to %s - %s"), *ContainerName, *GetPathNameSafe(OwnerObject), LexToString(Error));
+		EMoveContainerError Error = MoveContainerToNewOuter(Object, ResourceData, Container);
+		UE_CLOG(Error != EMoveContainerError::None, LogMutable, Warning, TEXT("Failed to move container %s back to %s - %s"), *ContainerName, *GetPathNameSafe(Object), LexToString(Error));
 
 		NewArray.Emplace(Container);
 	}
@@ -351,8 +348,8 @@ void FCustomizableObjectCookPackageSplitter::PostSaveGeneratorPackage(UPackage* 
 		}
 
 		UCustomizableObjectResourceDataContainer* Container = nullptr;
-		EMoveContainerError Error = MoveContainerToNewOuter(OwnerObject, ResourceData, Container);
-		UE_CLOG(Error != EMoveContainerError::None, LogMutable, Warning, TEXT("Failed to move container %s back to %s - %s"), *ContainerName, *GetPathNameSafe(OwnerObject), LexToString(Error));
+		EMoveContainerError Error = MoveContainerToNewOuter(Object, ResourceData, Container);
+		UE_CLOG(Error != EMoveContainerError::None, LogMutable, Warning, TEXT("Failed to move container %s back to %s - %s"), *ContainerName, *GetPathNameSafe(Object), LexToString(Error));
 
 		NewArray.Emplace(Container);
 	}
@@ -360,16 +357,12 @@ void FCustomizableObjectCookPackageSplitter::PostSaveGeneratorPackage(UPackage* 
 	ModelResources->StreamedExtensionData = NewArray;
 }
 
-bool FCustomizableObjectCookPackageSplitter::PopulateGeneratedPackage(
-	UPackage* OwnerPackage,
-	UObject* OwnerObject,
-	const FGeneratedPackageForPopulate& GeneratedPackage,
-	TArray<UObject*>& OutObjectsToMove,
-	TArray<UPackage*>& OutKeepReferencedPackages)
+bool FCustomizableObjectCookPackageSplitter::PopulateGeneratedPackage(FPopulateContext& PopulateContext)
 {
 	// Move the container into its newly generated package
 
-	UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
+	const FGeneratedPackageForPopulate& GeneratedPackage = *PopulateContext.GetTargetGeneratedPackage();
+	UCustomizableObject* Object = CastChecked<UCustomizableObject>(PopulateContext.GetOwnerObject());
 	UModelResources* ModelResources = FindModelResources(*Object);
 
 	FCustomizableObjectStreamedResourceData* ResourceData = FindStreamedResourceData(ModelResources->StreamedResourceData, GeneratedPackage.RelativePath);
@@ -404,20 +397,18 @@ bool FCustomizableObjectCookPackageSplitter::PopulateGeneratedPackage(
 		return false;
 	}
 
-	OutObjectsToMove.Add(Container);
+	PopulateContext.ReportObjectToMove(Container);
 
 	return true;
 }
 
-void FCustomizableObjectCookPackageSplitter::PostSaveGeneratedPackage(
-	UPackage* OwnerPackage,
-	UObject* OwnerObject,
-	const FGeneratedPackageForPopulate& GeneratedPackage)
+void FCustomizableObjectCookPackageSplitter::PostSaveGeneratedPackage(FPopulateContext& PopulateContext)
 {
 	// Now that the generated package has been saved/cooked, move the container back to the CO, so
 	// that everything is the same as it was before cooking.
 
-	UCustomizableObject* Object = CastChecked<UCustomizableObject>(OwnerObject);
+	const FGeneratedPackageForPopulate& GeneratedPackage = *PopulateContext.GetTargetGeneratedPackage();
+	UCustomizableObject* Object = CastChecked<UCustomizableObject>(PopulateContext.GetOwnerObject());
 	UModelResources* ModelResources = FindModelResources(*Object);
 
 	FCustomizableObjectStreamedResourceData* ResourceData = FindStreamedResourceData(ModelResources->StreamedResourceData, GeneratedPackage.RelativePath);
@@ -435,9 +426,9 @@ void FCustomizableObjectCookPackageSplitter::PostSaveGeneratedPackage(
 	}
 
 	UCustomizableObjectResourceDataContainer* Container = nullptr;
-	EMoveContainerError Error = MoveContainerToNewOuter(OwnerObject, ResourceData, Container);
+	EMoveContainerError Error = MoveContainerToNewOuter(Object, ResourceData, Container);
 	UE_CLOG(Error != EMoveContainerError::None, LogMutable, Warning, 
-		TEXT("Failed to move container %s back to %s - %s"), *ResourceData->GetPath().ToSoftObjectPath().ToString(), *GetPathNameSafe(OwnerObject), LexToString(Error));
+		TEXT("Failed to move container %s back to %s - %s"), *ResourceData->GetPath().ToSoftObjectPath().ToString(), *GetPathNameSafe(Object), LexToString(Error));
 }
 
 void FCustomizableObjectCookPackageSplitter::Teardown(ETeardown Status)

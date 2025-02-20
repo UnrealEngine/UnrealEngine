@@ -6,6 +6,7 @@
 
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/List.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
@@ -23,6 +24,8 @@ class UObject;
 class UPackage;
 struct FAssetDependency;
 template <typename FuncType> class TFunctionRef;
+
+namespace UE::Cook::CookPackageSplitter { struct FPopulateContextData; }
 
 /**
  * This class is used for packages that need to be split into multiple runtime packages.
@@ -159,41 +162,103 @@ public:
 	/** Return the list of packages to generate. */
 	virtual TArray<FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage, const UObject* OwnerObject) = 0;
 
-	/** Representation of a generated package that is provided when populating the generator package. */
-	struct FGeneratedPackageForPreSave
+	/** Representation of generated packages prepared by the cooker. */
+	struct FGeneratedPackageForPopulate
 	{
 		/** RelativePath returned from GetGenerateList */
 		FString RelativePath;
 		/** Root returned from GetGenerateList */
 		FString GeneratedRootPath;
 		/**
-		 * Non-null UPackage. Possibly an empty placeholder package. Provided so that the generator package
+		 * Non-null UPackage. Possibly an empty placeholder package, but may contain modifications
+		 * that were made during PopulateGeneratorPackage. Provided so that the generator package
 		 * can create import references to objects that will be stored in the generated package.
 		 */
 		UPackage* Package = nullptr;
 		/** *GetCreateAsMap returned from GetGenerateList. The package filename extension has already been set based on this. */
 		bool bCreatedAsMap = false;
 	};
+
+	/**
+	 * Context passed into Populate, PreSave, and PostSave functions, on the Generator package and on the Generated
+	 * packages. Some functions are only applicable in certain calls, see the description of each function.
+	 */
+	struct FPopulateContext
+	{
+	public:
+		explicit FPopulateContext(UE::Cook::CookPackageSplitter::FPopulateContextData& InData);
+
+		/** The generator package being split. */
+		UNREALED_API UPackage* GetOwnerPackage() const;
+		/** The SplitDataClass instance that this CookPackageSplitter instance was created for. */
+		UNREALED_API UObject* GetOwnerObject() const;
+		/**
+		 * Placeholder UPackage and relative path information for all packages that will be generated.
+		 * 
+		 * This function is only available in Populate and PreSave calls. It returns an empty array during PostSave.
+		 * This function is only available in calls on the generator package. It returns an empty array during calls to
+		 * generated packages.
+		 */
+		UNREALED_API TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate>& GetGeneratedPackages();
+
+		/**
+		 * Returns true during calls on the generator package (e.g. PopulateGeneratorPackage). Returns false during
+		 * calls on the generated packages (e.g. PopulateGeneratedPackage).
+		 */
+		UNREALED_API bool IsCalledOnGenerator() const;
+
+		/**
+		 * Returns the UPackage for which the event is being called. Returns the OwnerPackage if IsCalledOnGenerator,
+		 * returns the targetgenerated package if !IsCalledOnGenerator.
+		 * Guaranteed to not return nullptr.
+		 */
+		UNREALED_API UPackage* GetTargetPackage() const;
+
+		/**
+		 * Returns the FGeneratedPackageForPopulate for the package for which the event is being called.
+		 * 
+		 * Guaranteed to return non-null if !IsCalledOnGenerator().
+		 * Returns null if IsCalledOnGenerator().
+		 */
+		UNREALED_API const FGeneratedPackageForPopulate* GetTargetGeneratedPackage() const;
+
+		/**
+		 * Report objects that will be moved into the Generator or Generated package during its save.
+		 * This is optional - these reported objects are processed (BeginCacheForCookPlatformData) asynchronously
+		 * instead of synchronously during save.
+		 *
+		 * This callback is only valid during Populate functions. It is ignored during PreSave and PostSave functions.
+		 */
+		UNREALED_API void ReportObjectToMove(UObject* Object);
+		UNREALED_API void ReportObjectsToMove(TConstArrayView<UObject*> Objects);
+
+		/**
+		 * Report a package to keep referenced until the generator/generated package finishes save.
+		 * When called for a Generator, if DoesGeneratedRequireGenerator() >= Populate, these will also be kept
+		 * referenced until all generated packages finish saving or the splitter is destroyed.
+		 *
+		 * This is partially optional; the CookPackageSplitter can also manage the lifetime of the objects
+		 * internally. But allowing objects necessary for the save to be garbage collected will cause performance
+		 * problems and possibly errors, so either this method or some other internal method must be used.
+		 * 
+		 * This callback is only valid during Populate and PreSave functions. It is ignored during PostSave functions.
+		 */
+		UNREALED_API void ReportKeepReferencedPackage(UPackage* Package);
+		UNREALED_API void ReportKeepReferencedPackages(TConstArrayView<UPackage*> Packages);
+	private:
+		UE::Cook::CookPackageSplitter::FPopulateContextData& Data;
+	};
+
 	/**
 	 * Called before presaving the parent generator package, to give the generator a chance to inform the cooker which
 	 * objects will be moved into the generator package that are not already present in it.
-	 * 
+	 *
 	 * PopulateGeneratorPackage is guaranteed to not be called again until the splitter has been destroyed and the
 	 * generator package has been garbage collected.
 	 *
-	 * @param OwnerPackage				The generator package being split
-	 * @param OwnerObject				The SplitDataClass instance that this CookPackageSplitter instance was created for
-	 * @param GeneratedPackages			Placeholder UPackage and relative path information for all packages that will be generated
-	 * @param OutObjectsToMove			List of all the objects that will be moved into the Generator package during its save
-	 * @param OutKeepReferencedPackages Packages to keep referenced until the generator package finishes save.
-	 *                                  If DoesGeneratedRequireGenerator() >= Populate, these will also be kept referenced until
-	 *                                  all generated packages finish saving or the splitter is destroyed.
-	 *
-	 * @return							True if successfully populated, false on error (this will cause a cook error).
+	 * @return True if successfully populated, false on error (this will cause a cook error).
 	 */
-	virtual bool PopulateGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject,
-		const TArray<ICookPackageSplitter::FGeneratedPackageForPreSave>& GeneratedPackages, TArray<UObject*>& OutObjectsToMove,
-		TArray<UPackage*>& OutKeepReferencedPackages)
+	virtual bool PopulateGeneratorPackage(FPopulateContext& PopulateContext)
 	{
 		return true;
 	}
@@ -201,18 +266,9 @@ public:
 	/**
 	 * Called before saving the parent generator package, after PopulateGeneratorPackage but before PopulateGeneratedPackage for any
 	 * generated packages. Make any required adjustments to the parent package before it is saved into the target domain.
-	 *
-	 * @param OwnerPackage				The generator package being split
-	 * @param OwnerObject				The SplitDataClass instance that this CookPackageSplitter instance was created for
-	 * @param GeneratedPackages			Placeholder UPackage and relative path information for all packages that will be generated
-	 * @param OutKeepReferencedPackages Packages to keep referenced until the generator package finishes save.
-	 *                                  If DoesGeneratedRequireGenerator() >= Populate, these will also be kept referenced until
-	 *                                  all generated packages finish saving or the splitter is destroyed.
-	 *
-	 * @return							True if successfully presaved, false on error (this will cause a cook error).
+	 * @return True if successfully presaved, false on error (this will cause a cook error).
 	 */
-	virtual bool PreSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject,
-		const TArray<FGeneratedPackageForPreSave>& PlaceholderPackages, TArray<UPackage*>& OutKeepReferencedPackages)
+	virtual bool PreSaveGeneratorPackage(FPopulateContext& PopulateContext)
 	{
 		return true;
 	}
@@ -222,25 +278,9 @@ public:
 	 * were made in PreSaveGeneratorPackage, so that the package is once again ready for use in the editor or in
 	 * future GetGenerateList or PreSaveGeneratedPackage calls
 	 */
-	virtual void PostSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject)
+	virtual void PostSaveGeneratorPackage(FPopulateContext& PopulateContext)
 	{
 	}
-
-	/** Representation of a generated package when it itself is being populated. */
-	struct FGeneratedPackageForPopulate
-	{
-		/** RelativePath returned from GetGenerateList */
-		FString RelativePath;
-		/** Root returned from GetGenerateList */
-		FString GeneratedRootPath;
-		/**
-		 * The UPackage that has been created for the package. Possibly empty, but may also contain still have modifications
-		 * that were made during PopulateGeneratorPackage.
-		 */
-		UPackage* Package = nullptr;
-		/** *GetCreateAsMap returned from GetGenerateList. The package filename extension has already been set based on this. */
-		bool bCreatedAsMap = false;
-	};
 
 	/**
 	 * Try to populate a generated package.
@@ -252,18 +292,10 @@ public:
 	 * 
 	 * PopulateGeneratedPackage is guaranteed to not be called again on the same generated package until the splitter
 	 * has been destroyed and the generator package has been garbage collected.
-	 *
-	 * @param OwnerPackage				The parent package being split
-	 * @param OwnerObject				The SplitDataClass instance that this CookPackageSplitter instance was created for
-	 * @param GeneratedPackage			Pointer and information about the package to populate
-	 * @param OutObjectsToMove			List of all the objects that will be moved into the generated package during its save
-	 * @param OutKeepReferencedPackages Packages to keep referenced until the generated package finishes save.
 	 * 
-	 * @return							True if successfully populated, false on error (this will cause a cook error).
+	 * @return True if successfully populated, false on error (this will cause a cook error).
 	 */
-	virtual bool PopulateGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
-		const FGeneratedPackageForPopulate& GeneratedPackage, TArray<UObject*>& OutObjectsToMove,
-		TArray<UPackage*>& OutKeepReferencedPackages)
+	virtual bool PopulateGeneratedPackage(FPopulateContext& PopulateContext)
 	{
 		return true;
 	}
@@ -272,15 +304,9 @@ public:
 	 * Called before saving a generated package, after PopulateGeneratedPackage. Make any required adjustments to the
 	 * generated package before it is saved into the target domain.
 	 * 
-	 * @param OwnerPackage				The parent package being split
-	 * @param OwnerObject				The SplitDataClass instance that this CookPackageSplitter instance was created for
-	 * @param GeneratedPackage			Pointer and information about the package to populate
-	 * @param OutKeepReferencedPackages Packages to keep referenced until the generated package finishes save.
-	 * 
-	 * @return							True if successfully presaved, false on error (this will cause a cook error).
+	 * @return True if successfully presaved, false on error (this will cause a cook error).
 	 */
-	virtual bool PreSaveGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
-		const FGeneratedPackageForPopulate& GeneratedPackage, TArray<UPackage*>& OutKeepReferencedPackages)
+	virtual bool PreSaveGeneratedPackage(FPopulateContext& PopulateContext)
 	{
 		return true;
 	};
@@ -290,8 +316,7 @@ public:
 	 * were made in PreSaveGeneratedPackage, so that the parent package is once again ready for use in the editor or in
 	 * future PreSaveGeneratedPackage calls.
 	 */
-	virtual void PostSaveGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
-		const FGeneratedPackageForPopulate& GeneratedPackage)
+	virtual void PostSaveGeneratedPackage(FPopulateContext& PopulateContext)
 	{
 	}
 
@@ -312,6 +337,38 @@ public:
 	 */
 	UNREALED_API static FString ConstructGeneratedPackageName(FName OwnerPackageName, FStringView RelPath,
 		FStringView GeneratedRootOverride = FStringView());
+
+
+	// FGeneratedPackageForPreSave and FGeneratedPackageForPopulate were two different structs that were so far identical,
+	// given separate identical definitions because we wanted to reserve the ability to change one but not the other.
+	// But to simplify the API we have given up on that flexibility, and now use FGeneratedPackageForPopulate everywhere.
+	UE_DEPRECATED(5.6, "Use FGeneratedPackageForPopulate instead.")
+	typedef FGeneratedPackageForPopulate FGeneratedPackageForPreSave;
+	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
+	UNREALED_API virtual bool PopulateGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+		const TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& GeneratedPackages,
+		TArray<UObject*>& OutObjectsToMove, TArray<UPackage*>& OutKeepReferencedPackages);
+	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
+	UNREALED_API virtual bool PreSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+		const TArray<FGeneratedPackageForPopulate>& PlaceholderPackages, TArray<UPackage*>& OutKeepReferencedPackages);
+	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
+	UNREALED_API virtual void PostSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject);
+	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
+	UNREALED_API virtual bool PopulateGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+		const FGeneratedPackageForPopulate& GeneratedPackage, TArray<UObject*>& OutObjectsToMove,
+		TArray<UPackage*>& OutKeepReferencedPackages);
+	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
+	UNREALED_API virtual bool PreSaveGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+		const FGeneratedPackageForPopulate& GeneratedPackage, TArray<UPackage*>& OutKeepReferencedPackages);
+	UE_DEPRECATED(5.6, "Implement version that takes an FPopulateContext instead.")
+	UNREALED_API virtual void PostSaveGeneratedPackage(UPackage* OwnerPackage, UObject* OwnerObject,
+		const FGeneratedPackageForPopulate& GeneratedPackage);
+	UE_DEPRECATED(5.6, "Deprecation support, do not call outside of cooker code.")
+	UNREALED_API void WarnIfDeprecatedVirtualNotCalled(const TCHAR* FunctionName);
+
+private:
+	UE_DEPRECATED(5.6, "Deprecation support, do not read/write outside of cooker code.")
+	bool bDeprecatedVirtualCalledAsExpected = false;
 };
 
 namespace UE::Cook::Private

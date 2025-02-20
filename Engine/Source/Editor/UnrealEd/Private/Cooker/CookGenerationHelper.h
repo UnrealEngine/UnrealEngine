@@ -28,6 +28,22 @@ class UCookOnTheFlyServer;
 namespace UE::Cook { class FCookGCDiagnosticContext; }
 namespace UE::EditorDomain { struct FPackageDigest; }
 
+namespace UE::Cook::CookPackageSplitter
+{
+
+/** Data necessary to support the ICookPackageSplitter::FPopulateContext interface. */
+struct FPopulateContextData
+{
+	TArray<UPackage*> KeepReferencedPackages;
+	TArray<UObject*> ObjectsToMove;
+	TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate> GeneratedPackages;
+	UPackage* OwnerPackage = nullptr;
+	UObject* OwnerObject = nullptr;
+	const ICookPackageSplitter::FGeneratedPackageForPopulate* TargetGeneratedPackage = nullptr;
+};
+
+} // namespace UE::Cook::CookPackageSplitter::Private
+
 namespace UE::Cook
 {
 
@@ -256,7 +272,7 @@ public:
 	 * errors and returns false on failure.
 	 */
 	bool TryCallPopulateGeneratorPackage(
-		TArray<ICookPackageSplitter::FGeneratedPackageForPreSave>& InOutGeneratedPackagesForPresave);
+		TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& InOutGeneratedPackagesForPresave);
 	/**
 	 * Call the Splitter's PopulateGeneratedPackage if not yet called. Assumes GenerateList has been called. Logs
 	 * errors and returns false on failure.

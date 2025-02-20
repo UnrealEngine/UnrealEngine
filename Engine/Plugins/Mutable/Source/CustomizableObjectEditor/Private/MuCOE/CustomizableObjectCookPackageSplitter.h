@@ -19,25 +19,13 @@ public:
 		const UPackage* OwnerPackage,
 		const UObject* OwnerObject) override;
 	
-	virtual bool PreSaveGeneratorPackage(
-		UPackage* OwnerPackage,
-		UObject* OwnerObject,
-		const TArray<ICookPackageSplitter::FGeneratedPackageForPreSave>& PlaceholderPackages,
-		TArray<UPackage*>& OutKeepReferencedPackages) override;
+	virtual bool PreSaveGeneratorPackage(FPopulateContext& PopulateContext) override;
 
-	virtual void PostSaveGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject) override;
+	virtual void PostSaveGeneratorPackage(FPopulateContext& PopulateContext) override;
 
-	virtual bool PopulateGeneratedPackage(
-		UPackage* OwnerPackage,
-		UObject* OwnerObject,
-		const FGeneratedPackageForPopulate& GeneratedPackage,
-		TArray<UObject*>& OutObjectsToMove,
-		TArray<UPackage*>& OutKeepReferencedPackages) override;
+	virtual bool PopulateGeneratedPackage(FPopulateContext& PopulateContext) override;
 
-	virtual void PostSaveGeneratedPackage(
-		UPackage* OwnerPackage,
-		UObject* OwnerObject,
-		const FGeneratedPackageForPopulate& GeneratedPackage) override;
+	virtual void PostSaveGeneratedPackage(FPopulateContext& PopulateContext) override;
 
 	/** Do teardown actions after all packages have saved, or when the cook is cancelled. Always called before destruction. */
 	virtual void Teardown(ETeardown Status) override;
