@@ -13,4 +13,13 @@ namespace Gauntlet
 
 		public override string PlatformFolderPrefix { get { return "Linux"; } }
 	}
+
+	public class LinuxArmBuildSource : StagedBuildSource<StagedBuild>
+	{
+		public override string BuildName { get { return "LinuxArm64StagedBuild"; } }
+
+		public override UnrealTargetPlatform Platform { get { return UnrealTargetPlatform.LinuxArm64; } }
+
+		public override string PlatformFolderPrefix { get { return "LinuxArm64"; } }
+	}
 }
