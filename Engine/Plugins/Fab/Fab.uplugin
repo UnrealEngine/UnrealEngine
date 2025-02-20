@@ -33,7 +33,13 @@
 		},
 		{
 			"Name": "EOSShared",
-			"Enabled": true
+			"Enabled": true,
+			"PlatformAllowList" :
+			[
+				"Linux",
+				"Win64",
+				"Mac"
+			]
 		}
 	],
 	"Modules": [
