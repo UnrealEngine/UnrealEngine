@@ -3361,7 +3361,7 @@ void UNiagaraDataInterfaceSkeletalMesh::SetShaderParameters(const FNiagaraDataIn
 			if (SkelMeshObject)
 			{
 				FCachedGeometry CacheGeometry;
-				bool bCacheValid = SkelMeshObject->GetCachedGeometry(CacheGeometry);
+				bool bCacheValid = SkelMeshObject->GetCachedGeometry(Context.GetGraphBuilder(), CacheGeometry);
 				bCacheValid &= CacheGeometry.Sections.Num() > 0;
 				bCacheValid &= StaticBuffers->GetLODIndex() == CacheGeometry.LODIndex;
 				if (bCacheValid)

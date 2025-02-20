@@ -125,7 +125,10 @@ public:
 
 	ENGINE_API virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const final override;
 
-	ENGINE_API bool GetCachedGeometry(struct FCachedGeometry& OutCachedGeometry) const;
+	ENGINE_API bool GetCachedGeometry(FRDGBuilder& GraphBuilder, struct FCachedGeometry& OutCachedGeometry) const;
+
+	UE_DEPRECATED(5.6, "GetCachedGeometry now requires a GraphBuilder.")
+	bool GetCachedGeometry(struct FCachedGeometry& OutCachedGeometry) const { return false; }
 
 	const FSkeletalMeshObject* GetMeshObject() const { return MeshObject; }
 

@@ -244,6 +244,8 @@ void FSkeletalMeshUpdater::Shutdown()
 	}
 }
 
+RDG_REGISTER_BLACKBOARD_STRUCT(FSkeletalMeshUpdater::FSubmitTasks);
+
 struct FSkeletalMeshUpdater::FTaskData
 {
 	FTaskData(FRDGBuilder& GraphBuilder)
@@ -309,13 +311,13 @@ struct FSkeletalMeshUpdater::FTaskData
 		}
 	}
 
-	void ProcessBackground()
+	void ProcessUpload()
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshUpdater::ProcessBackground);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshUpdater::ProcessUpload);
 
 		for (auto& UpdatePacket : Packets)
 		{
-			UpdatePacket->ProcessStage_Background(*RHICmdList);
+			UpdatePacket->ProcessStage_Upload(*RHICmdList);
 		}
 	}
 
@@ -375,17 +377,40 @@ FSkeletalMeshUpdater::FSubmitTasks FSkeletalMeshUpdater::Submit(FRDGBuilder& Gra
 
 	GraphBuilder.AddSetupTask([this, &TaskData]
 	{
-		TaskData.ProcessBackground();
+		TaskData.ProcessUpload();
 		TaskData.End();
 
 		bSubmitting = false;
 
 	}, ForegroundTask, UE::Tasks::ETaskPriority::BackgroundHigh);
 
-	return FSubmitTasks
+	return GraphBuilder.Blackboard.Create<FSubmitTasks>(FSubmitTasks
 	{
 		  .MeshDeformer = TaskData.Tasks.MeshDeformer
 		, .Inline       = TaskData.Tasks.Inline
-		, .SkinCache    = ForegroundTask
-	};
+		, .SkinCache    = MoveTemp(ForegroundTask)
+	});
+}
+
+void FSkeletalMeshUpdater::WaitForStage(FRDGBuilder& GraphBuilder, ESkeletalMeshUpdateStage Stage)
+{
+	if (FSubmitTasks* SubmitTasks = GraphBuilder.Blackboard.GetMutable<FSubmitTasks>())
+	{
+		switch (Stage)
+		{
+		default: checkNoEntry();
+		case ESkeletalMeshUpdateStage::MeshDeformer:
+			SubmitTasks->MeshDeformer.Wait();
+			SubmitTasks->MeshDeformer = {};
+			break;
+		case ESkeletalMeshUpdateStage::Inline:
+			SubmitTasks->Inline.Wait();
+			SubmitTasks->Inline = {};
+			break;
+		case ESkeletalMeshUpdateStage::SkinCache:
+			SubmitTasks->SkinCache.Wait();
+			SubmitTasks->SkinCache = {};
+			break;
+		}
+	}
 }

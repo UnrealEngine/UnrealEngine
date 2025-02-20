@@ -4268,9 +4268,6 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 	// Each relevance task should have this as a prerequisite, but in case there aren't any tasks we make it explicit.
 	Tasks.ComputeRelevance.AddPrerequisites(Scene.GetCacheMeshDrawCommandsTask());
 
-	// Wait on the GPU skin cache task prior to GDME.
-	Tasks.DynamicMeshElementsPrerequisites.AddPrerequisites(Scene.GetGPUSkinCacheTask());
-
 	bool bAllocatePrimitiveViewMasks = true;
 
 	if (TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel)
@@ -4745,8 +4742,6 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 			{
 				if (Scene && IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()))
 				{
-					Scene->WaitForGPUSkinUpdateTask();
-
 					// 1.Update binding surfaces
 					// Prepare surface data (MeshLODData)
 					RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessBindingSurfaceUpdate, Parameters);

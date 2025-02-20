@@ -3775,14 +3775,7 @@ public:
 		return GPUSkinCacheTask;
 	}
 
-	void WaitForGPUSkinUpdateTask()
-	{
-		if (GPUSkinUpdateTask.IsValid())
-		{
-			GPUSkinUpdateTask.Wait();
-			GPUSkinUpdateTask = {};
-		}
-	}
+	void SyncAsyncComputeGPUSkinCache(FRDGBuilder& GraphBuilder);
 
 	void WaitForCacheMeshDrawCommandsTask()
 	{
@@ -4017,7 +4010,6 @@ private:
 	TArray<FLevelCommand> LevelCommands;
 
 	UE::Tasks::FTask CreateLightPrimitiveInteractionsTask;
-	UE::Tasks::FTask GPUSkinUpdateTask;
 	UE::Tasks::FTask GPUSkinCacheTask;
 	UE::Tasks::FTask CacheMeshDrawCommandsTask;
 	UE::Tasks::FTask CacheNaniteMaterialBinsTask;

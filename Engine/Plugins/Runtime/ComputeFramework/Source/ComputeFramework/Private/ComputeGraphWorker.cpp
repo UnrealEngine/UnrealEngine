@@ -14,6 +14,7 @@
 #include "RenderGraphUtils.h"
 #include "RHIDefinitions.h"
 #include "RHIGPUReadback.h"
+#include "SkeletalMeshUpdater.h"
 
 DECLARE_GPU_STAT_NAMED(ComputeFramework_ExecuteBatches, TEXT("ComputeFramework::ExecuteBatches"));
 
@@ -119,6 +120,9 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 	// Reset our scratch memory arrays.
 	SubmitDescs.Reset();
 	Shaders.Reset();
+
+	// Sync mesh deformer updater tasks so that calls to FSkeletalMeshDeformerHelpers can access data.
+	FSkeletalMeshUpdater::WaitForStage(GraphBuilder, ESkeletalMeshUpdateStage::MeshDeformer);
 
 	FRDGExternalAccessQueue ExternalAccessQueue;
 

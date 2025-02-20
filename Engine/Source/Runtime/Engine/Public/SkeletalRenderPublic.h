@@ -29,6 +29,7 @@ class FGPUSkinCacheEntry;
 class FMeshDeformerGeometry;
 class FRayTracingGeometry;
 class FRHICommandList;
+class FRDGBuilder;
 
 namespace UE::SkeletalRender::Settings
 {
@@ -179,7 +180,10 @@ public:
 	/**
 	 * If we are caching geometry deformation through skin-cache/mesh-deformers or other, then this returns the currently cached geoemtry.
 	 */
-	virtual bool GetCachedGeometry(FCachedGeometry& OutCachedGeometry) const { return false; }
+	virtual bool GetCachedGeometry(FRDGBuilder& GraphBuilder, FCachedGeometry& OutCachedGeometry) const { return false; }
+
+	UE_DEPRECATED(5.6, "GetCachedGeometry now requires a GraphBuilder")
+	bool GetCachedGeometry(FCachedGeometry& OutCachedGeometry) const { return false; }
 
 	/**
 	*	Will force re-evaluating which Skin Weight buffer should be used for skinning, determined by checking for any override weights or a skin weight profile being set.

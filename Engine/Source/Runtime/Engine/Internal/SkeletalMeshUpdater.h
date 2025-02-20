@@ -102,6 +102,13 @@ private:
 
 ///////////////////////////////////////////////////////////////////////////////
 
+enum class ESkeletalMeshUpdateStage : uint8
+{
+	MeshDeformer,
+	Inline,
+	SkinCache
+};
+
 class FSkeletalMeshUpdatePacket
 {
 public:
@@ -130,7 +137,7 @@ public:
 	virtual void ProcessStage_Inline(FRHICommandList&) {}
 
 	// Process all enqueued commands that must be synced prior to completing the scene render.
-	virtual void ProcessStage_Background(FRHICommandList&) {}
+	virtual void ProcessStage_Upload(FRHICommandList&) {}
 
 	//////////////////////////////////////////////////////////////////////////////
 
@@ -261,6 +268,9 @@ public:
 
 	// Issues setup tasks to process commands pushed from the game side. Use the provided tasks to sync stages as needed. The builder automatically syncs otherwise.
 	ENGINE_API FSubmitTasks Submit(FRDGBuilder& GraphBuilder);
+
+	// Waits for tasks associated with the provided update stage.
+	ENGINE_API static void WaitForStage(FRDGBuilder& GraphBuilder, ESkeletalMeshUpdateStage Stage);
 
 	//////////////////////////////////////////////////////////////////////////
 

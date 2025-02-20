@@ -694,6 +694,8 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 		}
 	}
 
+	Scene->SyncAsyncComputeGPUSkinCache(GraphBuilder);
+
 	TArray<Nanite::FRasterResults, TInlineAllocator<2>> NaniteRasterResults;
 	if (bNaniteEnabled)
 	{

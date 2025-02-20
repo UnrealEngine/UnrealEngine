@@ -31,6 +31,7 @@
 #include "SkeletalMeshDeformerHelpers.h"
 #include "HairStrandsInterface.h"
 #include "ShaderPlatformCachedIniValue.h"
+#include "SkeletalMeshUpdater.h"
 
 DECLARE_GPU_STAT(HairStrandsInterpolationCurve);
 DECLARE_GPU_STAT(HairGuideInterpolation);
@@ -648,7 +649,7 @@ static FCachedGeometry GetCacheGeometryForHair(
 			if (const FSkeletalMeshSceneProxy* SceneProxy = static_cast<const FSkeletalMeshSceneProxy*>(PrimitiveSceneInfo->Proxy))
 			{
 				// 1. Get cached geometry from GPU SkinCache, if enabled
-				SceneProxy->GetCachedGeometry(Out);
+				SceneProxy->GetCachedGeometry(GraphBuilder, Out);
 				if (Out.Sections.Num() > 0)
 				{
 					OutHairGeometryCache.AddDebug(Instance, SceneProxy, Out, PositionUpdateType, FHairGeometryCache::ECacheType::SkinCache);
@@ -656,6 +657,9 @@ static FCachedGeometry GetCacheGeometryForHair(
 				// 2. If no cached geometry is  extracted from the skel. mesh proxy, compute it using the manual hair skin cache
 				else if (IsHairManualSkinCacheEnabled())
 				{
+					// Sync the async update tasks since we will be accessing bone buffers.
+					FSkeletalMeshUpdater::WaitForStage(GraphBuilder, ESkeletalMeshUpdateStage::SkinCache);
+
 					uint32 OutTotalSectionCount = 0;
 					GetOrAllocateCachedGeometry(GraphBuilder, ShaderMap, SceneProxy, RootResource, bOutputTriangleData, Out, OutHairGeometryCache, OutTotalSectionCount);
 					OutHairGeometryCache.AddDebug(Instance, SceneProxy, Out, PositionUpdateType, FHairGeometryCache::ECacheType::HairCache, OutTotalSectionCount);

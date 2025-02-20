@@ -384,7 +384,7 @@ public:
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
 	virtual const TArray<FMatrix44f>& GetReferenceToLocalMatrices() const override;
-	virtual bool GetCachedGeometry(FCachedGeometry& OutCachedGeometry) const override;
+	virtual bool GetCachedGeometry(FRDGBuilder& GraphBuilder, FCachedGeometry& OutCachedGeometry) const override;
 	
 	FMeshDeformerGeometry& GetDeformerGeometry(int32 LODIndex);
 

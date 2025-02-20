@@ -442,7 +442,7 @@ void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmedia
 			// Flush all batched up skin cache dispatches
 			if (FGPUSkinCache* GPUSkinCache = GetSceneInterface()->GetGPUSkinCache())
 			{
-				GPUSkinCache->DoDispatch(RHICmdList);
+				GPUSkinCache->Dispatch(RHICmdList);
 			}
 
 			// Make a temporary ViewInfo

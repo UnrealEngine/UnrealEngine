@@ -5587,6 +5587,14 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 	return ChangeSet;
 }
 
+void FScene::SyncAsyncComputeGPUSkinCache(FRDGBuilder& GraphBuilder)
+{
+	if (GPUSkinCache)
+	{
+		GPUSkinCache->EndDispatch(GraphBuilder);
+	}
+}
+
 void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Parameters)
 {
 	LLM_SCOPE(ELLMTag::SceneRender);
@@ -5603,12 +5611,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	if (SkeletalMeshUpdater)
 	{
 		GPUSkinTasks = SkeletalMeshUpdater->Submit(GraphBuilder);
-		GPUSkinUpdateTask = GPUSkinTasks.SkinCache;
 	}
 
 	if (GPUSkinCache && (GPUSkinTasks.SkinCache.IsValid() || GPUSkinCache->HasWork()))
 	{
-		GPUSkinCacheTask = GPUSkinCache->DoDispatch(GraphBuilder, GPUSkinTasks.SkinCache);
+		GPUSkinCacheTask = GPUSkinCache->BeginDispatch(GraphBuilder, GPUSkinTasks.SkinCache);
 	}
 
 	// Add interface to blackboard to receive scene updates from compute.
@@ -5627,9 +5634,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	{
 		if (ComputeTaskWorker->HasWork(ComputeTaskExecutionGroup::EndOfFrameUpdate))
 		{
-			GPUSkinTasks.MeshDeformer.Wait();
-			GPUSkinTasks.MeshDeformer = {};
-
 			ComputeTaskWorker->SubmitWork(GraphBuilder, ComputeTaskExecutionGroup::EndOfFrameUpdate, FeatureLevel);
 		}
 	}

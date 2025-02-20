@@ -2071,6 +2071,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	auto RenderPrepassAndVelocity = [&](auto& InViews, auto& InNaniteBasePassVisibility, auto& NaniteRasterResults, auto& PrimaryNaniteViews)
 	{
+		Scene->SyncAsyncComputeGPUSkinCache(GraphBuilder);
+
 		FRDGTextureRef FirstStageDepthBuffer = nullptr;
 		{
 			// Both compute approaches run earlier, so skip clearing stencil here, just load existing.

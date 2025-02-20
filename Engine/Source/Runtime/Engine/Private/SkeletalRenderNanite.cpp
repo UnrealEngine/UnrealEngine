@@ -237,7 +237,7 @@ public:
 	void UpdateImmediate(FRHICommandList& RHICmdList, FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData);
 	void Add(FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData);
 	void ProcessStage_SkinCache(FRHICommandList& RHICmdList) override;
-	void ProcessStage_Background(FRHICommandList& RHICmdList) override;
+	void ProcessStage_Upload(FRHICommandList& RHICmdList) override;
 	void Free(FDynamicSkelMeshObjectDataNanite* DynamicData);
 
 private:
@@ -285,7 +285,7 @@ void FSkeletalMeshUpdatePacketNanite::ProcessStage_SkinCache(FRHICommandList& RH
 #endif
 }
 
-void FSkeletalMeshUpdatePacketNanite::ProcessStage_Background(FRHICommandList& RHICmdList)
+void FSkeletalMeshUpdatePacketNanite::ProcessStage_Upload(FRHICommandList& RHICmdList)
 {
 #if RHI_RAYTRACING
 	for (FSkeletalMeshObjectNanite* MeshObject : SkinCacheRayTracing)

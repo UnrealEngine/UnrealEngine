@@ -736,9 +736,9 @@ FDesiredLODLevel FSkeletalMeshSceneProxy::GetDesiredLODLevel_RenderThread(const 
 	return FDesiredLODLevel::CreateFixed(MeshObject->GetLOD());
 }
 
-bool FSkeletalMeshSceneProxy::GetCachedGeometry(FCachedGeometry& OutCachedGeometry) const 
+bool FSkeletalMeshSceneProxy::GetCachedGeometry(FRDGBuilder& GraphBuilder, FCachedGeometry& OutCachedGeometry) const 
 {
-	return MeshObject != nullptr && MeshObject->GetCachedGeometry(OutCachedGeometry); 
+	return MeshObject != nullptr && MeshObject->GetCachedGeometry(GraphBuilder, OutCachedGeometry); 
 }
 
 void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, 

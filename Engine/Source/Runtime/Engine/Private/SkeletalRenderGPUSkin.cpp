@@ -306,7 +306,7 @@ public:
 	void ProcessStage_MeshDeformer(FRHICommandList& RHICmdList) override;
 	void ProcessStage_Inline(FRHICommandList& RHICmdList) override;
 	void ProcessStage_SkinCache(FRHICommandList& RHICmdList) override;
-	void ProcessStage_Background(FRHICommandList& RHICmdList) override;
+	void ProcessStage_Upload(FRHICommandList& RHICmdList) override;
 
 private:
 	FGPUBaseSkinVertexFactory::FUpdateScope UpdateScope;
@@ -401,7 +401,7 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Inline(FRHICommandList& RHIC
 	ProcessUpdatedDynamicData(Inline, RHICmdList);
 }
 
-void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Background(FRHICommandList& RHICmdList)
+void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Upload(FRHICommandList& RHICmdList)
 {
 	for (FSkeletalMeshObjectGPUSkin* MeshObject : MeshDeformer)
 	{
@@ -2427,7 +2427,7 @@ FMeshDeformerGeometry& FSkeletalMeshObjectGPUSkin::GetDeformerGeometry(int32 LOD
 	return LODs[LODIndex].DeformerGeometry;
 }
 
-bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FCachedGeometry& OutCachedGeometry) const
+bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FRDGBuilder& GraphBuilder, FCachedGeometry& OutCachedGeometry) const
 {
 	OutCachedGeometry = FCachedGeometry();
 
@@ -2459,17 +2459,17 @@ bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FCachedGeometry& OutCachedGeo
 		if (SkinCacheEntry != nullptr)
 		{
 			// Get the cached geometry SRVs from the skin cache.
-			FRWBuffer* PositionBuffer = FGPUSkinCache::GetPositionBuffer(SkinCacheEntry, SectionIndex);
+			FRWBuffer* PositionBuffer = FGPUSkinCache::GetPositionBuffer(GraphBuilder, SkinCacheEntry, SectionIndex);
 			if (!PositionBuffer)
 			{
 				return false;
 			}
-			FRWBuffer* PreviousPositionBuffer = FGPUSkinCache::GetPreviousPositionBuffer(SkinCacheEntry, SectionIndex);
+			FRWBuffer* PreviousPositionBuffer = FGPUSkinCache::GetPreviousPositionBuffer(GraphBuilder, SkinCacheEntry, SectionIndex);
 
 			CachedSection.PositionBuffer = PositionBuffer->SRV;
 			CachedSection.PreviousPositionBuffer = PreviousPositionBuffer ? PreviousPositionBuffer->SRV : PositionBuffer->SRV;
 
-			FRWBuffer* TangentBuffer = FGPUSkinCache::GetTangentBuffer(SkinCacheEntry, SectionIndex);
+			FRWBuffer* TangentBuffer = FGPUSkinCache::GetTangentBuffer(GraphBuilder, SkinCacheEntry, SectionIndex);
 			CachedSection.TangentBuffer = TangentBuffer ? TangentBuffer->SRV : nullptr;
 		}
 		else
@@ -2489,7 +2489,7 @@ bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FCachedGeometry& OutCachedGeo
 			CachedSection.PreviousPositionBuffer = DeformerGeometry.PrevPositionSRV;
 			CachedSection.PreviousPositionBuffer = CachedSection.PreviousPositionBuffer != nullptr ? CachedSection.PreviousPositionBuffer : CachedSection.PositionBuffer;
 		}
-				
+
 		CachedSection.IndexBuffer = LODRenderData.MultiSizeIndexContainer.GetIndexBuffer()->GetSRV();
 		CachedSection.TotalIndexCount = LODRenderData.MultiSizeIndexContainer.GetIndexBuffer()->Num();
 		CachedSection.TotalVertexCount = LODRenderData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
@@ -2505,7 +2505,7 @@ bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FCachedGeometry& OutCachedGeo
 		CachedSection.IndexBaseIndex = Section.BaseIndex;
 		CachedSection.VertexBaseIndex = Section.BaseVertexIndex;
 	}
-			
+
 	OutCachedGeometry.LODIndex = LodIndex;
 	OutCachedGeometry.LocalToWorld = FTransform(GetTransform());
 	return true;
