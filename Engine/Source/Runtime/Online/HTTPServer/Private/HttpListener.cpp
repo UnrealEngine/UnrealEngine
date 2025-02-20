@@ -136,7 +136,7 @@ void FHttpListener::StopListening()
 	if (ListenSocket)
 	{
 		UE_LOG(LogHttpListener, Log,
-			TEXT("HttListener stopping listening on Port %u"), ListenPort);
+			TEXT("HttpListener stopping listening on Port %u"), ListenPort);
 
 		ListenSocket.Reset();
 	}
