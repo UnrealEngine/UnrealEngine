@@ -11,11 +11,13 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
+#include "ToolMenus.h"
 #include "GroomVisualizationData.h"
 #include "Misc/AssertionMacros.h"
 #include "Styling/AppStyle.h"
 #include "UObject/UnrealNames.h"
 #include "GroomVisualizationData.h"
+#include "SEditorViewport.h"
 
 #define LOCTEXT_NAMESPACE "GroomVisualizationMenuCommands"
 
@@ -144,6 +146,51 @@ void FGroomVisualizationMenuCommands::BuildVisualisationSubMenuForGroomEditor(FM
 	InternalBuildVisualisationSubMenu(Menu, true);
 }
 
+FToolMenuEntry FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItem(const TWeakPtr<SEditorViewport>& Viewport)
+{
+	return InternalBuildVisualizationSubMenuItem(Viewport, false);
+}
+
+FToolMenuEntry FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItemForGroomEditor(const TWeakPtr<SEditorViewport>& Viewport)
+{
+	return InternalBuildVisualizationSubMenuItem(Viewport, true);
+}
+
+FToolMenuEntry FGroomVisualizationMenuCommands::InternalBuildVisualizationSubMenuItem(const TWeakPtr<SEditorViewport>& Viewport, bool bIsGroomEditor)
+{
+	FToolMenuEntry MenuEntry = FToolMenuEntry::InitSubMenu(
+		"VisualizeGroomViewMode",
+		LOCTEXT("VisualizeGroomViewModeDisplayName", "Groom"),
+		LOCTEXT("GroomVisualizationMenu_ToolTip", "Select a mode for Groom visualization"),
+		FNewMenuDelegate::CreateStatic(
+			bIsGroomEditor
+			? &FGroomVisualizationMenuCommands::BuildVisualisationSubMenuForGroomEditor
+			: &FGroomVisualizationMenuCommands::BuildVisualisationSubMenu
+		),
+		FUIAction(
+			FExecuteAction(),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda(
+				[WeakViewport = Viewport]()
+				{
+					if (TSharedPtr<SEditorViewport> Viewport = WeakViewport.Pin())
+					{
+						if (const TSharedPtr<FEditorViewportClient>& Client = Viewport->GetViewportClient())
+						{
+							return Client->IsViewModeEnabled(VMI_VisualizeGroom);
+						}
+					}
+					return false;
+				}
+			)
+		),
+		EUserInterfaceActionType::RadioButton,
+		/* bInOpenSubMenuOnClick = */ false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeGroomMode")
+	);
+	
+	return MenuEntry;
+}
 
 bool FGroomVisualizationMenuCommands::AddCommandTypeToMenu(FMenuBuilder& Menu, const EGroomViewMode Mode) const
 {

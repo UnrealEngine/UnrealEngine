@@ -13,6 +13,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Font.h"
 #include "CanvasItem.h"
+#include "ToolMenus.h"
 #include "DrawDebugHelpers.h"
 #include "AdvancedPreviewScene.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -24,7 +25,11 @@
 #include "GroomVisualizationMenuCommands.h"
 #include "EditorViewportCommands.h"
 #include "AssetViewerSettings.h"
+#include "PreviewProfileController.h"
+#include "SLevelViewport.h"
 #include "Editor/EditorPerProjectUserSettings.h"
+#include "Tests/ToolMenusTestUtilities.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "SGroomEditorViewport"
 
@@ -356,6 +361,141 @@ TSharedPtr<SWidget> SGroomEditorViewport::MakeViewportToolbar()
 	return SNew(SGroomEditorViewportToolbar, SharedThis(this));
 }
 
+TSharedPtr<SWidget> SGroomEditorViewport::BuildViewportToolbar()
+{
+	const FName ViewportToolbarName = "GroomEditor.ViewportToolbar";
+	
+	if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarName))
+	{
+		UToolMenu* ToolMenu = UToolMenus::Get()->RegisterMenu(ViewportToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		ToolMenu->StyleName = "ViewportToolbar";
+		
+		ToolMenu->FindOrAddSection("Left");
+		
+		FToolMenuSection& RightSection = ToolMenu->FindOrAddSection("Right");
+		RightSection.Alignment = EToolMenuSectionAlign::Last;
+		
+		
+		RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
+		
+		{
+			// View Modes
+			RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+			UToolMenu* ViewMenu = UToolMenus::Get()->ExtendMenu(UToolMenus::JoinMenuPaths(ViewportToolbarName, "ViewModes"));
+			FToolMenuSection& GroomViewSection = ViewMenu->FindOrAddSection("Groom", LOCTEXT("GroomViewSectionName", "Groom"));
+			
+			GroomViewSection.AddDynamicEntry("GroomDynamicViewModes", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+			{
+				const UUnrealEdViewportToolbarContext* ToolbarContext = Section.Context.FindContext<UUnrealEdViewportToolbarContext>();
+				if (!ToolbarContext || !ToolbarContext->Viewport.IsValid())
+				{
+					return;
+				}
+				
+				FToolMenuEntry Entry = FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItemForGroomEditor(ToolbarContext->Viewport); 
+				
+				Entry.SetShowInToolbarTopLevel(true);
+				
+				// Customize the top-level menu to include the option to return to lit
+				Entry.ToolBarData.ComboButtonContextMenuGenerator.NewMenuLegacy.BindLambda([](FMenuBuilder& MenuBuilder)
+				{
+					MenuBuilder.AddMenuEntry(FEditorViewportCommands::Get().LitMode, NAME_None, UViewModeUtils::GetViewModeDisplayName(VMI_Lit));
+					MenuBuilder.AddSeparator();
+					FGroomVisualizationMenuCommands::BuildVisualisationSubMenuForGroomEditor(MenuBuilder);
+				});
+				
+				Section.AddEntry(Entry);
+			}));
+		}
+		
+		{
+			// LOD Menu
+			FToolMenuEntry& Entry = RightSection.AddDynamicEntry("DynamicLOD", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+			{
+				UUnrealEdViewportToolbarContext* Context = Section.FindContext<UUnrealEdViewportToolbarContext>();
+				if (!Context)
+				{
+					return;
+				}
+				
+				TSharedPtr<SEditorViewport> EditorViewport = Context->Viewport.Pin();
+				if (!EditorViewport)
+				{
+					return;
+				}
+				
+				TSharedPtr<SGroomEditorViewport> GroomViewport = StaticCastSharedPtr<SGroomEditorViewport>(EditorViewport);
+				
+				Section.AddSubMenu(
+					"LOD",
+					TAttribute<FText>::CreateLambda([WeakViewport = GroomViewport.ToWeakPtr()]
+					{
+						if (TSharedPtr<SGroomEditorViewport> Viewport = WeakViewport.Pin())
+						{
+							const int32 LODSelectionType = Viewport->GetLODSelection();
+							if (LODSelectionType >= 0)
+							{
+								return FText::Format(LOCTEXT("LodMenu_LabelFormat", "LOD {0}"), LODSelectionType);
+							}
+						}
+						return LOCTEXT("LODMenu_AutoLabel", "LOD Auto");
+					}),
+					LOCTEXT("LodMenu_Tooltip", "Set the Level of Detail of the viewport."),
+					FNewMenuDelegate::CreateLambda([WeakViewport = GroomViewport.ToWeakPtr()](FMenuBuilder& Menu)
+					{
+						TSharedPtr<SGroomEditorViewport> Viewport = WeakViewport.Pin();
+						if (!Viewport)
+						{
+							return;
+						}
+						
+						Menu.BeginSection("GroomViewportPreviewLODs", LOCTEXT("ShowLOD_PreviewLabel", "Preview LODs"));
+						{
+							Menu.AddMenuEntry(FGroomViewportLODCommands::Get().LODAuto);
+							Menu.AddMenuEntry(FGroomViewportLODCommands::Get().LOD0);
+
+							const int32 LODCount = Viewport->GetLODModelCount();
+							for (int32 LODId = 1; LODId < LODCount; ++LODId)
+							{
+								FString TitleLabel = FString::Printf(TEXT(" LOD %d"), LODId);
+
+								FUIAction Action(
+									FExecuteAction::CreateSP(Viewport.Get(), &SGroomEditorViewport::OnSetLODModel, LODId),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateSP(Viewport.Get(), &SGroomEditorViewport::IsLODModelSelected, LODId)
+								);
+
+								Menu.AddMenuEntry(FText::FromString(TitleLabel), FText::GetEmpty(), FSlateIcon(), Action, NAME_None, EUserInterfaceActionType::RadioButton);
+							}
+						}
+						Menu.EndSection();
+					})
+				);
+			}));
+			
+			Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+		}
+		
+		RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
+		RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+	}
+	
+	FToolMenuContext ViewportToolbarContext;
+	ViewportToolbarContext.AppendCommandList(GetCommandList());
+	ViewportToolbarContext.AddExtender(GetExtenders());
+	
+	UUnrealEdViewportToolbarContext* const ContextObject = UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
+	
+	ViewportToolbarContext.AddObject(ContextObject);
+	
+	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
+}
+
+TSharedPtr<IPreviewProfileController> SGroomEditorViewport::CreatePreviewProfileController()
+{
+	return MakeShared<FPreviewProfileController>();
+}
+
 EVisibility SGroomEditorViewport::OnGetViewportContentVisibility() const
 {
 	EVisibility BaseVisibility = SEditorViewport::OnGetViewportContentVisibility();
@@ -364,15 +504,6 @@ EVisibility SGroomEditorViewport::OnGetViewportContentVisibility() const
 		return BaseVisibility;
 	}
 	return IsVisible() ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-void SGroomEditorViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay)
-{	
-		Overlay->AddSlot()
-		.VAlign(VAlign_Top)
-		[
-			SNew(SGroomEditorViewportToolbar, SharedThis(this))
-		];	
 }
 
 TSharedRef<class SEditorViewport> SGroomEditorViewport::GetViewportWidget()
@@ -393,13 +524,20 @@ void SGroomEditorViewport::OnFloatingButtonClicked()
 
 int32 SGroomEditorViewport::GetLODSelection() const
 {
-	return GroomComponent->GetForcedLOD();
+	if (GroomComponent)
+	{
+		return GroomComponent->GetForcedLOD();
+	}
+	return -1;
 }
 
 int32 SGroomEditorViewport::GetLODModelCount() const
 {
-	
-	return GroomComponent->GetNumLODs();
+	if (GroomComponent)
+	{
+		return GroomComponent->GetNumLODs();
+	}
+	return -1;
 }
 
 #undef LOCTEXT_NAMESPACE

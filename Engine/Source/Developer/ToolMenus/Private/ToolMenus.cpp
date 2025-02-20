@@ -1905,60 +1905,51 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 			);
 		}
 	}
-	else if (Block.Type == EMultiBlockType::ToolBarComboButton
-			 || (Block.Type == EMultiBlockType::MenuEntry && Block.IsSubMenu()))
+	else if (Block.Type == EMultiBlockType::ToolBarComboButton || (Block.Type == EMultiBlockType::MenuEntry && Block.IsSubMenu()))
 	{
-		FOnGetContent OnGetContent = ConvertWidgetChoice(
-			Block.ToolBarData.ComboButtonContextMenuGenerator, MenuData->Context);
-		if (OnGetContent.IsBound())
+		bool bCouldHaveChildren = false;
+		FOnGetContent OnGetContent = ConvertWidgetChoice(Block.ToolBarData.ComboButtonContextMenuGenerator, MenuData->Context);
+		
+		// Allow non-tool-menu-creating choices to be applied
+		if (!OnGetContent.IsBound() && !Block.SubMenuData.ConstructMenu.NewToolMenu.IsBound())
 		{
-			ToolBarBuilder.AddComboButton(
-				UIAction,
-				OnGetContent,
-				Block.Label,
-				Block.ToolTip,
-				Block.Icon,
-				Block.ToolBarData.bSimpleComboBox,
-				Block.TutorialHighlightName,
-				VisibilityOverride,
-				ToolbarLabelOverride,
-				Block.ToolBarData.PlacementOverride,
-				Block.UserInterfaceActionType,
-				ActualResizeParams
-			);
+			OnGetContent = ConvertWidgetChoice(Block.SubMenuData.ConstructMenu, MenuData->Context);
 		}
-		else
+		
+		if (!OnGetContent.IsBound())
 		{
+			// Handle tool-menu-generating lambdas.
 			// Make sure to keep a strong reference to this submenu so it stays around until it is opened. This is
 			// needed here because we're could be a submenu of a submenu, so not even our parent is added to the Menus
 			// map and therefore our parent could have been gargage collected before this submenu is opened.
-			FOnGetContent Delegate = FOnGetContent::CreateLambda(
+			OnGetContent = FOnGetContent::CreateLambda(
 				[this, StrongMenuData = TStrongObjectPtr<UToolMenu>(MenuData), BlockName = Block.Name]() -> TSharedRef<SWidget>
 				{
 					return this->GenerateToolbarComboButtonMenu(StrongMenuData.Get(), BlockName);
 				}
 			);
-
-			ToolBarBuilder.AddComboButton(
-				UIAction,
-				Delegate,
-				Block.Label,
-				Block.ToolTip,
-				Block.Icon,
-				Block.ToolBarData.bSimpleComboBox,
-				Block.TutorialHighlightName,
-				VisibilityOverride,
-				ToolbarLabelOverride,
-				Block.ToolBarData.PlacementOverride,
-				Block.UserInterfaceActionType,
-				ActualResizeParams
-			);
-
-			// Also add any top-level flagged children to the toolbar.
-			if (!bIsRaisingToTopLevel)
-			{
-				PopulateToolBarBuilderWithTopLevelChildren(ToolBarBuilder, MenuData, Block, !bIsLastBlockOfLastSection);
-			}
+			bCouldHaveChildren = true;
+		}
+		
+		ToolBarBuilder.AddComboButton(
+			UIAction,
+			OnGetContent,
+			Block.Label,
+			Block.ToolTip,
+			Block.Icon,
+			Block.ToolBarData.bSimpleComboBox,
+			Block.TutorialHighlightName,
+			VisibilityOverride,
+			ToolbarLabelOverride,
+			Block.ToolBarData.PlacementOverride,
+			Block.UserInterfaceActionType,
+			ActualResizeParams
+		);
+			
+		// Also add any top-level flagged children to the toolbar.
+		if (bCouldHaveChildren && !bIsRaisingToTopLevel)
+		{
+			PopulateToolBarBuilderWithTopLevelChildren(ToolBarBuilder, MenuData, Block, !bIsLastBlockOfLastSection);
 		}
 	}
 	else if (Block.Type == EMultiBlockType::Separator)

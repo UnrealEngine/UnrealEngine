@@ -1026,28 +1026,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 	if (IsGroomEnabled())
 	{
 		FToolMenuSection& Section = InMenu->FindOrAddSection("ViewMode");
-		Section.AddSubMenu(
-			"VisualizeGroomViewMode",
-			LOCTEXT("VisualizeGroomViewModeDisplayName", "Groom"),
-			LOCTEXT("GroomVisualizationMenu_ToolTip", "Select a mode for Groom visualization"),
-			FNewMenuDelegate::CreateStatic(&FGroomVisualizationMenuCommands::BuildVisualisationSubMenu),
-			FUIAction(
-				FExecuteAction(),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda(
-					[WeakViewport = LevelViewport.ToWeakPtr()]()
-					{
-						const TSharedPtr<::SLevelViewport> Viewport = WeakViewport.Pin();
-						check(Viewport.IsValid());
-						FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
-						return ViewportClient.IsViewModeEnabled(VMI_VisualizeGroom);
-					}
-				)
-			),
-			EUserInterfaceActionType::RadioButton,
-			/* bInOpenSubMenuOnClick = */ false,
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeGroomMode")
-		);
+		Section.AddEntry(FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItem(LevelViewport.ToWeakPtr()));
 	}
 
 	{
