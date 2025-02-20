@@ -3731,6 +3731,12 @@ void UNiagaraEmitter::ResolveScalabilitySettings()
 				}
 			}
 		}
+
+		// Clear out any allocation estimates as changing scalability could change the max spawn count
+		if (EmitterData.RuntimeEstimation.AllocationEstimate > 0)
+		{
+			EmitterData.ClearRuntimeAllocationEstimate(INDEX_NONE);
+		}
 	}
 }
 
