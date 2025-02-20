@@ -4,7 +4,6 @@
 #include "MassEntityTestTypes.h"
 #include "MassTypeManager.h"
 
-
 #define LOCTEXT_NAMESPACE "MassTest"
 
 UE_DISABLE_OPTIMIZATION_SHIP
@@ -30,3 +29,5 @@ namespace UE::Mass::Test
 } // UE::Mass::Test
 
 UE_ENABLE_OPTIMIZATION_SHIP
+
+#undef LOCTEXT_NAMESPACE
