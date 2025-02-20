@@ -170,6 +170,9 @@ private:
 	/** Overrides the DefaultAssetNames property of the asset tools project settings based on the active production setting */
 	void OverrideDefaultAssetNames();
 
+	/** Apply the active production's namespace deny list to the input set of namespace names */
+	void FilterNamingTokenNamespaces(TSet<FString>& Namespaces);
+
 	/** Set the active production name and write out the new value to EditorPerProjectUserSettings.ini */
 	void SetActiveProductionName();
 

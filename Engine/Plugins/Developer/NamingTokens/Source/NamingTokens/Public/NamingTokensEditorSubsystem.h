@@ -10,6 +10,8 @@
 
 class UNamingTokens;
 
+DECLARE_DELEGATE_OneParam(FFilterNamespace, TSet<FString>& /*Namespaces*/);
+
 USTRUCT(BlueprintType)
 struct FNamingTokenFilterArgs
 {
@@ -89,6 +91,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
 	TArray<FString> GetAllNamespaces() const;
 
+	/** Register a delegate to filter the list of namespaces that can be used to evaluate tokens */
+	void RegisterNamespaceFilter(const FName OwnerName, FFilterNamespace Delegate);
+
+	/** Remove a delegate from the list of namespace filters */
+	void UnregisterNamespaceFilter(const FName OwnerName);
+
 	/** Locate all reference naming token namespaces from a given string. */
 	TSet<FString> GetNamingTokenNamespacesFromString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs()) const;
 	
@@ -109,4 +117,7 @@ private:
 
 	/** Namespaces considered global (don't need to include namespace to access). */
 	TSet<FString> GlobalNamespaces;
+
+	/** Filters that will execute just before evaluating a token string */
+	TMap<FName, FFilterNamespace> FilterNamespaceDelegates;
 };

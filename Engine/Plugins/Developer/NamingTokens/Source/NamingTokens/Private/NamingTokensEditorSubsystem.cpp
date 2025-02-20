@@ -198,6 +198,14 @@ FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenText(const FTe
 	Result.EvaluatedText = ProcessedTokenText; // Set so we always have something in case no tokens were evaluated.
 
 	TSet<FString> Namespaces = GetNamingTokenNamespacesFromString(InTokenText.ToString(), InFilter);
+
+	// These external filters are intentionally executed before adding any namespaces from the input FNamingTokenFilterArgs filter. 
+	// This allows the caller of this function to guarantee that the namespaces they want included will always be allowed, regardless of other filters that may execute.
+	for (const TPair<FName, FFilterNamespace>& DelegatePair : FilterNamespaceDelegates)
+	{
+		DelegatePair.Value.Execute(Namespaces);
+	}
+
 	Namespaces.Append(InFilter.NamespacesToInclude); // Tokens could have been written without the namespace but should still be scoped to the filter.
 
 	const FNamingTokensEvaluationData EvaluationData;
@@ -245,6 +253,16 @@ bool UNamingTokensEditorSubsystem::IsGlobalNamespaceRegistered(const FString& In
 TArray<FString> UNamingTokensEditorSubsystem::GetGlobalNamespaces() const
 {
 	return GlobalNamespaces.Array();
+}
+
+void UNamingTokensEditorSubsystem::RegisterNamespaceFilter(const FName OwnerName, FFilterNamespace Delegate)
+{
+	FilterNamespaceDelegates.Add(OwnerName, MoveTemp(Delegate));
+}
+
+void UNamingTokensEditorSubsystem::UnregisterNamespaceFilter(const FName OwnerName)
+{
+	FilterNamespaceDelegates.Remove(OwnerName);
 }
 
 TSet<FString> UNamingTokensEditorSubsystem::GetNamingTokenNamespacesFromString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter) const

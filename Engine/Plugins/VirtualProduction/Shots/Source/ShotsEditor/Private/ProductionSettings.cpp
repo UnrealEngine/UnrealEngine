@@ -2,11 +2,14 @@
 #include "ProductionSettings.h"
 
 #include "AssetToolsModule.h"
+#include "Editor.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "LevelSequenceProjectSettings.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "MovieSceneToolsProjectSettings.h"
+#include "NamingTokensEditorSubsystem.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "SourceControlHelpers.h"
 
@@ -89,6 +92,15 @@ void UProductionSettings::PostInitProperties()
 	{
 		ApplyProjectOverrides();
 	}
+
+	// Register a filter with the naming tokens subsystem to apply the active production's namespace deny list when evaluating tokens
+	auto RegisterNamespaceFilter = [this]()
+		{
+			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+			NamingTokensSubsystem->RegisterNamespaceFilter("CinematicProductionSettings", FFilterNamespace::CreateUObject(this, &UProductionSettings::FilterNamingTokenNamespaces));
+		};
+
+	FCoreDelegates::OnPostEngineInit.AddLambda(RegisterNamespaceFilter);
 }
 
 void UProductionSettings::ApplyProjectOverrides()
@@ -490,6 +502,17 @@ void UProductionSettings::RemoveNamespaceFromDenyList(FGuid ProductionID, const 
 	{
 		Production->NamingTokenNamespaceDenyList.Remove(Namespace);
 		TryUpdateDefaultConfigFile();
+	}
+}
+
+void UProductionSettings::FilterNamingTokenNamespaces(TSet<FString>& Namespaces)
+{
+	if (ActiveProduction)
+	{
+		for (const FString& Namespace : ActiveProduction->NamingTokenNamespaceDenyList)
+		{
+			Namespaces.Remove(Namespace);
+		}
 	}
 }
 
