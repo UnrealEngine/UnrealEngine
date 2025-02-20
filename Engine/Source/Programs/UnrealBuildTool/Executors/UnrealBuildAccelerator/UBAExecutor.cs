@@ -439,7 +439,7 @@ namespace UnrealBuildTool
 								{
 									_cacheClient.Dispose();
 									_cacheClient = null;
-									_session.UpdateStatus(1, 6, "Not connected", LogEntryType.Info);
+									_session.UpdateStatus(1, 6, "Failed to connect", LogEntryType.Info);
 								}
 							}
 
@@ -552,8 +552,11 @@ namespace UnrealBuildTool
 			ImmediateActionQueueRunner crossArchitectureRemoteRunner = queue.CreateManualRunner(action => RunActionRemote(queue, action, true));
 			queue.CancellationToken.Register(onCancel);
 
-			queue.OnArtifactsRead += (action) => { UpdateCacheProgress(queue); UpdateProgress(queue); };
-			queue.OnArtifactsMiss += (action) => UpdateCacheProgress(queue);
+			if (actionArtifactCache != null)
+			{
+				queue.OnArtifactsRead += (action) => { UpdateCacheProgress(queue); UpdateProgress(queue); };
+				queue.OnArtifactsMiss += (action) => UpdateCacheProgress(queue);
+			}
 
 			UpdateProgress(queue);
 
