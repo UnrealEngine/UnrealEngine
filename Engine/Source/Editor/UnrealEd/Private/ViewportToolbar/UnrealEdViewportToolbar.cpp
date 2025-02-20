@@ -866,7 +866,20 @@ FToolMenuEntry CreateTransformsSubmenu()
 											);
 										}
 
+										FToolUIAction CycleCoordSystemAction;
+										{
+											CycleCoordSystemAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
+												[](const FToolMenuContext& InContext)
+												{
+													if (const FUIAction* Action = InContext.GetActionForCommand(FEditorViewportCommands::Get().CycleTransformGizmoCoordSystem))
+													{
+														Action->Execute();
+													}
+												});
+										}
+
 										CoordinateSystemSubmenu.ToolBarData.LabelOverride = FText();
+										CoordinateSystemSubmenu.ToolBarData.ActionOverride = CycleCoordSystemAction;
 										CoordinateSystemSubmenu.SetShowInToolbarTopLevel(true);
 									}
 								}

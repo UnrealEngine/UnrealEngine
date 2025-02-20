@@ -12,6 +12,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Styling/ToolBarStyle.h"
 #include "Widgets/Images/SLayeredImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/SToolTip.h"
 
 FToolBarComboButtonBlock::FToolBarComboButtonBlock(
@@ -153,6 +154,14 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 	if (MultiBox->GetType() == EMultiBoxType::SlimHorizontalToolBar
 		|| MultiBox->GetType() == EMultiBoxType::SlimHorizontalUniformToolBar)
 	{
+		TSharedPtr<SWidget> ButtonIcon = IconWidget;
+
+		if (ToolBarComboButtonBlock->UserInterfaceActionType == EUserInterfaceActionType::Button && HasAction())
+		{
+			// Don't add an icon to the SComboButton if we're a button with an action, since it'll have a separate SButton to host the icon
+			ButtonIcon = SNullWidget::NullWidget;
+		}
+
 		// clang-format off
 		ButtonContent =
 			SNew(SHorizontalBox)
@@ -162,7 +171,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Center)
 			[
-				IconWidget
+				ButtonIcon.ToSharedRef()
 			]
 			// Label text
 			+ SHorizontalBox::Slot()
@@ -250,7 +259,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 	}
 	
 	if ((UserInterfaceType == EUserInterfaceActionType::ToggleButton || UserInterfaceType == EUserInterfaceActionType::RadioButton)
-		&& !((MultiBlock->GetActionList().IsValid() && MultiBlock->GetAction().IsValid()) || MultiBlock->GetDirectActions().IsBound()))
+		&& !HasAction())
 	{
 		// There are no bound actions; a toggle or radio button wouldn't actually do anything.
 		// Interpret this button as a normal button.
@@ -260,25 +269,42 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 	// Cache the checkbox style for icon coloration
 	CheckBoxStyle = GetCheckBoxStyle(StyleSet, StyleName);
 	
+	LeftHandSideWidget = SNullWidget::NullWidget;
+
 	if (UserInterfaceType == EUserInterfaceActionType::Button)
 	{
-		// clang-format off
-		ChildSlot
-		[
-			SAssignNew(ComboButtonWidget, SComboButton)
-			.AddMetaData<FTagMetaData>(FTagMetaData(TagName))
-			.ContentPadding(0.f)
-			.ComboButtonStyle(ComboStyle)
+		if (HasAction())
+		{
+			ComboStyle = &ToolBarStyle.SettingsComboButton;
+
+			// clang-format off
+			SAssignNew(LeftHandSideWidget, SButton)
 			.ButtonStyle(ButtonStyle)
-			.ToolTipText(ToolBarComboButtonBlock->ToolTip)
-			.MenuPlacement(ToolBarComboButtonBlock->PlacementOverride)
-			.ForegroundColor(this, &SToolBarComboButtonBlock::OnGetForegroundColor)
-			// Route the content generator event
-			.OnGetMenuContent(this, &SToolBarComboButtonBlock::OnGetMenuContent)
-			.ButtonContent()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.ContentPadding(0.f)
+			.OnClicked(this, &SToolBarComboButtonBlock::OnClicked)
+			.IsEnabled(this, &SToolBarComboButtonBlock::IsEnabled)
 			[
-				ButtonContent
-			]
+				IconWidget
+			];
+			// clang-format on
+		}
+
+		// clang-format off
+		SAssignNew(ComboButtonWidget, SComboButton)
+		.AddMetaData<FTagMetaData>(FTagMetaData(TagName))
+		.ContentPadding(0.f)
+		.ComboButtonStyle(ComboStyle)
+		.ButtonStyle(ButtonStyle)
+		.ToolTipText(ToolBarComboButtonBlock->ToolTip)
+		.MenuPlacement(ToolBarComboButtonBlock->PlacementOverride)
+		.ForegroundColor(this, &SToolBarComboButtonBlock::OnGetForegroundColor)
+		// Route the content generator event
+		.OnGetMenuContent(this, &SToolBarComboButtonBlock::OnGetMenuContent)
+		.ButtonContent()
+		[
+			ButtonContent
 		];
 		// clang-format on
 	}
@@ -289,7 +315,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 			 ))
 	{
 		// clang-format off
-		SAssignNew(CheckBoxWidget, SCheckBox)
+		SAssignNew(LeftHandSideWidget, SCheckBox)
 			// Use the tool bar style for this check box
 			.Style(CheckBoxStyle)
 			.CheckBoxContentUsesAutoWidth(false)
@@ -322,7 +348,10 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 				.Margin(0)
 			];
 		// clang-format on
+	}
 
+	if (LeftHandSideWidget && ComboButtonWidget)
+	{
 		// clang-format off
 		ChildSlot
 		[
@@ -338,7 +367,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 				.AutoWidth()
 				.VAlign(VAlign_Fill)
 				[
-					CheckBoxWidget.ToSharedRef()
+					LeftHandSideWidget.ToSharedRef()
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -465,6 +494,12 @@ bool SToolBarComboButtonBlock::IsEnabled() const
 	return true;
 }
 
+bool SToolBarComboButtonBlock::HasAction() const
+{
+	return (MultiBlock->GetActionList().IsValid() && MultiBlock->GetAction().IsValid()) ||
+		MultiBlock->GetDirectActions().IsBound();
+}
+
 EVisibility SToolBarComboButtonBlock::GetVisibility() const
 {
 	// Let the visibility override take prescedence here.
@@ -565,7 +600,8 @@ FSlateColor SToolBarComboButtonBlock::OnGetForegroundColor() const
 
 const FSlateBrush* SToolBarComboButtonBlock::GetBorderImage() const
 {
-	if ((ComboButtonWidget && ComboButtonWidget->IsHovered()) || (CheckBoxWidget && CheckBoxWidget->IsHovered()))
+	if ((ComboButtonWidget && ComboButtonWidget->IsHovered()) ||
+		(LeftHandSideWidget && LeftHandSideWidget->IsHovered()))
 	{
 		return BlockHovered;
 	}

@@ -1767,7 +1767,17 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 		);
 	}
 
-	const FUIAction UIAction = UToolMenus::ConvertUIAction(Block, MenuData->Context);
+	const FUIAction UIAction = [&Block, MenuData]()
+		{
+			if (Block.ToolBarData.ActionOverride.IsSet())
+			{
+				return UToolMenus::ConvertUIAction(Block.ToolBarData.ActionOverride.GetValue(), MenuData->Context);
+			}
+			else
+			{
+				return UToolMenus::ConvertUIAction(Block, MenuData->Context);
+			}
+		}();
 
 	TAttribute<FText> ToolbarLabelOverride;
 	if (Block.ToolBarData.LabelOverride.IsSet())

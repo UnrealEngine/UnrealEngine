@@ -26,13 +26,13 @@ public:
 	 *
 	 * @param	InAction					UI action that sets the enabled state for this combo button
 	 * @param	InMenuContentGenerator		Delegate that generates a widget for this combo button's menu content.
-	 * Called when the menu is summoned.
+	 *										Called when the menu is summoned.
 	 * @param	InLabel						Optional label for this combo button.
 	 * @param	InToolTip					Tool tip string (required!)
 	 * @param	InIcon						Optional icon to use for the tool bar image
 	 * @param	bInSimpleComboBox			If true, the icon and label won't be displayed
 	 * @param	InToolbarLabelOverride		Optional label to use when the block appears in a toolbar. If omitted, then the
-	 * label override or command name will be used instead.
+	 *										label override or command name will be used instead.
 	 * @param	InPlacementOverride			Optional override placement to customize menu placement once opened via e.g. a toolbar menu button.
 	 * @param	InUserInterfaceActionType	Optional type of user interface action to use. If a command is bound, the user interface action type associated with the command will be used instead.
 	 */
@@ -183,6 +183,9 @@ protected:
 	 */
 	SLATE_API bool IsEnabled() const;
 
+	/** True if we have an action bound */
+	bool HasAction() const;
+
 	/**
 	 * @return Gets the effective checkbox style for this widget. 
 	 */
@@ -228,7 +231,7 @@ private:
 	/** Optional overridden icon for this tool bar button.  IF not set, then the action's icon will be used instead. */
 	TAttribute<FSlateIcon> Icon;
 
-	TSharedPtr<SCheckBox> CheckBoxWidget;
+	TSharedPtr<SWidget> LeftHandSideWidget; // Widget that comes before the combo button
 	TSharedPtr<SComboButton> ComboButtonWidget;
 
 	/** The foreground color for button when the combo button is open */
