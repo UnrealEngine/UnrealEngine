@@ -212,6 +212,7 @@ namespace Gauntlet
 					if (string.IsNullOrEmpty(PlatformRoleString) == false)
 					{
 						RequestedPlatform = UnrealTargetPlatform.Parse(PlatformRoleString);
+						ContextOptions.RolePlatformOverrides[Type] = RequestedPlatform;
 					}
 
 					if (string.IsNullOrEmpty(ConfigString) == false)
@@ -255,10 +256,13 @@ namespace Gauntlet
 					// TODO - the below is a bit rigid, but maybe that's good enough since the "actually use the editor.." option
 					// is specific to clients and servers
 
-					// client can override platform and config
+					if (ContextOptions.RolePlatformOverrides.ContainsKey(Type))
+					{
+						Role.Platform = ContextOptions.RolePlatformOverrides[Type];
+					}
+					
 					if (Type.IsClient())
 					{
-						Role.Platform = RequestedPlatform;
 						Role.Configuration = RequestedConfiguration;
 
 						if (UsesEditor)
@@ -273,7 +277,6 @@ namespace Gauntlet
 					}
 					else if (Type.IsServer())
 					{
-						// server can only override config
 						Role.Configuration = RequestedConfiguration;
 
 						if (UsesEditor)

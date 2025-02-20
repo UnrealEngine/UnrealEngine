@@ -86,6 +86,11 @@ namespace Gauntlet
 		public List<ArgumentWithParams> PlatformList = new List<ArgumentWithParams>();
 
 		/// <summary>
+		/// Optional set of platform overrides for a given role
+		/// </summary>
+		public Dictionary<UnrealTargetRole, UnrealTargetPlatform> RolePlatformOverrides = new Dictionary<UnrealTargetRole, UnrealTargetPlatform>();
+
+		/// <summary>
 		/// Tests to run and their params.
 		/// </summary>
 		public List<TestRequest> TestList = new List<TestRequest>();
