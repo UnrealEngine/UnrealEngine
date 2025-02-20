@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
-#include "CoreMinimal.h"
+#if WITH_TESTS
 #include "UObject/Package.h"
 #include "Misc/AutomationTest.h"
 #include "Engine/DataTable.h"
@@ -8,6 +7,10 @@
 #include "GameplayTagsManager.h"
 #include "GameplayTagsModule.h"
 #include "Stats/StatsMisc.h"
+#include "Tests/TestHarnessAdapter.h"
+#if WITH_LOW_LEVEL_TESTS
+#include "TestCommon/Expectations.h"
+#endif
 
 #if WITH_AUTOMATION_WORKER
 
@@ -416,3 +419,98 @@ bool FGameplayTagTest::RunTest(const FString& Parameters)
 }
 
 #endif //WITH_AUTOMATION_WORKER
+
+TEST_CASE_NAMED(
+	FSystem__GameplayTags__Manager__IsValidGameplayTagString,
+	"System::GameplayTags::Manager::IsValidGameplayTagString",
+	"[ApplicationContextMask][EngineFilter]")
+{
+	UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
+
+	SECTION("Valid tag: no modifications required")
+	{
+		FText Error;
+		bool bValid = Manager.IsValidGameplayTagString(TEXT("Valid.Tag"), &Error);
+		CHECK(bValid);
+		CHECK(Error.IsEmpty());
+	}
+
+	SECTION("Tag with a leading period")
+	{
+		FText Error;
+		FString FixedTag;
+		bool bValid = Manager.IsValidGameplayTagString(TEXT(".Tag"), &Error, &FixedTag);
+		CHECK(!bValid);
+		CHECK_FALSE(Error.IsEmpty());
+		INFO(Error.ToString());
+		CHECK(Manager.IsValidGameplayTagString(FixedTag));
+	}
+
+	SECTION("Tag with a trailing period")
+	{
+		FText Error;
+		FString FixedTag;
+		bool bValid = Manager.IsValidGameplayTagString(TEXT("Tag."), &Error, &FixedTag);
+		CHECK(!bValid);
+		CHECK_FALSE(Error.IsEmpty());
+		INFO(Error.ToString());
+		CHECK(Manager.IsValidGameplayTagString(FixedTag));
+	}
+
+	SECTION("Tag with a leading space")
+	{
+		FText Error;
+		FString FixedTag;
+		bool bValid = Manager.IsValidGameplayTagString(TEXT(" Tag"), &Error, &FixedTag);
+		CHECK(!bValid);
+		CHECK_FALSE(Error.IsEmpty());
+		INFO(Error.ToString());
+		CHECK(Manager.IsValidGameplayTagString(FixedTag));
+	}
+
+	SECTION("Tag with a trailing space")
+	{
+		FText Error;
+		FString FixedTag;
+		bool bValid = Manager.IsValidGameplayTagString(TEXT("Tag "), &Error, &FixedTag);
+		CHECK(!bValid);
+		CHECK_FALSE(Error.IsEmpty());
+		INFO(Error.ToString());
+		CHECK(Manager.IsValidGameplayTagString(FixedTag));
+	}
+
+	SECTION("Tag with both leading and trailing unwanted characters")
+	{
+		FText Error;
+		FString FixedTag;
+		bool bValid = Manager.IsValidGameplayTagString(TEXT(" . Tag . "), &Error, &FixedTag);
+		CHECK(!bValid);
+		CHECK_FALSE(Error.IsEmpty());
+		INFO(Error.ToString());
+		CHECK(Manager.IsValidGameplayTagString(FixedTag));
+	}
+
+	SECTION("Tag with an invalid character inside")
+	{
+		FText Error;
+		FString FixedTag;
+		bool bValid = Manager.IsValidGameplayTagString(TEXT("Tag\t,Name"), &Error, &FixedTag);
+		CHECK(!bValid);
+		CHECK_FALSE(Error.IsEmpty());
+		INFO(Error.ToString());
+		CHECK(Manager.IsValidGameplayTagString(FixedTag));
+	}
+
+	SECTION("Tag with both leading and trailing unwanted characters and invalid characters inside")
+	{
+		FText Error;
+		FString FixedTag;
+		bool bValid = Manager.IsValidGameplayTagString(TEXT(" . Tag\t,Name . "), &Error, &FixedTag);
+		CHECK(!bValid);
+		CHECK_FALSE(Error.IsEmpty());
+		INFO(Error.ToString());
+		CHECK(Manager.IsValidGameplayTagString(FixedTag));
+	}
+}
+
+#endif // WITH_TESTS

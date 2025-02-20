@@ -18,6 +18,7 @@
 #include "GameplayTagsModule.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Misc/AsciiSet.h"
 #include "Misc/CoreDelegates.h"
 #include "HAL/IConsoleManager.h"
 #include "NativeGameplayTags.h"
@@ -2038,73 +2039,125 @@ FGameplayTag UGameplayTagsManager::RequestGameplayTag(FName TagName, bool ErrorI
 	return FGameplayTag();
 }
 
-bool UGameplayTagsManager::IsValidGameplayTagString(const FString& TagString, FText* OutError, FString* OutFixedString)
+namespace UE::GameplayTags::Private
+{
+
+template <typename FixedStringType>
+bool IsValidGameplayTagString(const FStringView& TagString, FText* OutError, FixedStringType* OutFixedString, const FString& InvalidTagCharacters)
 {
 	bool bIsValid = true;
-	FString FixedString = TagString;
-	FText ErrorText;
+	FStringView FixedString = TagString;
+	TArray<FText> Errors;
 
 	if (FixedString.IsEmpty())
 	{
-		ErrorText = LOCTEXT("EmptyStringError", "Tag is empty");
+		Errors.Add(LOCTEXT("EmptyStringError", "Tag may not be empty"));
 		bIsValid = false;
 	}
 
-	while (FixedString.StartsWith(TEXT("."), ESearchCase::CaseSensitive))
-	{
-		ErrorText = LOCTEXT("StartWithPeriod", "Tag starts with .");
-		FixedString.RemoveAt(0);
-		bIsValid = false;
-	}
+	constexpr FAsciiSet Period(".");
+	constexpr FAsciiSet Space(" ");
+	constexpr FAsciiSet TrimSet = Period | Space;
 
-	while (FixedString.EndsWith(TEXT("."), ESearchCase::CaseSensitive))
+	if (const FStringView Trimmed = FAsciiSet::TrimPrefixWith(FixedString, TrimSet); Trimmed.Len() != FixedString.Len())
 	{
-		ErrorText = LOCTEXT("EndWithPeriod", "Tag ends with .");
-		FixedString.RemoveAt(FixedString.Len() - 1);
-		bIsValid = false;
-	}
-
-	while (FixedString.StartsWith(TEXT(" "), ESearchCase::CaseSensitive))
-	{
-		ErrorText = LOCTEXT("StartWithSpace", "Tag starts with space");
-		FixedString.RemoveAt(0);
-		bIsValid = false;
-	}
-
-	while (FixedString.EndsWith(TEXT(" "), ESearchCase::CaseSensitive))
-	{
-		ErrorText = LOCTEXT("EndWithSpace", "Tag ends with space");
-		FixedString.RemoveAt(FixedString.Len() - 1);
-		bIsValid = false;
-	}
-
-	FText TagContext = LOCTEXT("GameplayTagContext", "Tag");
-	if (!FName::IsValidXName(TagString, InvalidTagCharacters, &ErrorText, &TagContext))
-	{
-		for (TCHAR& TestChar : FixedString)
+		if (OutError)
 		{
-			for (TCHAR BadChar : InvalidTagCharacters)
+			const FStringView Removed = FixedString.LeftChop(Trimmed.Len());
+			if (FAsciiSet::HasAny(Removed, Period))
 			{
-				if (TestChar == BadChar)
+				Errors.Add(LOCTEXT("StartWithPeriod", "Tag may not begin with a period ('.')"));
+			}
+			if (FAsciiSet::HasAny(Removed, Space))
+			{
+				Errors.Add(LOCTEXT("StartWithSpace", "Tag may not begin with a space"));
+			}
+		}
+		bIsValid = false;
+		FixedString = Trimmed;
+	}
+
+	if (const FStringView Trimmed = FAsciiSet::TrimSuffixWith(FixedString, TrimSet); Trimmed.Len() != FixedString.Len())
+	{
+		if (OutError)
+		{
+			const FStringView Removed = FixedString.RightChop(Trimmed.Len());
+			if (FAsciiSet::HasAny(Removed, Period))
+			{
+				Errors.Add(LOCTEXT("EndWithPeriod", "Tag may not end with a period ('.')"));
+			}
+			if (FAsciiSet::HasAny(Removed, Space))
+			{
+				Errors.Add(LOCTEXT("EndWithSpace", "Tag may not end with a space"));
+			}
+		}
+		bIsValid = false;
+		FixedString = Trimmed;
+	}
+
+	FText ErrorText;
+	const FText TagContext = LOCTEXT("GameplayTagContext", "Tag");
+	if (!FName::IsValidXName(FixedString, InvalidTagCharacters, OutError ? &ErrorText : nullptr, &TagContext))
+	{
+		if (OutError)
+		{
+			Errors.Add(MoveTemp(ErrorText));
+		}
+		if (OutFixedString)
+		{
+			OutFixedString->Reset();
+			OutFixedString->Reserve(FixedString.Len());
+			for (const TCHAR& Char : FixedString)
+			{
+				int32 CharIndex;
+				if (InvalidTagCharacters.FindChar(Char, CharIndex))
 				{
-					TestChar = TEXT('_');
+					*OutFixedString += TEXT('_');
+				}
+				else
+				{
+					*OutFixedString += Char;
 				}
 			}
 		}
-
 		bIsValid = false;
+	}
+	else if (OutFixedString)
+	{
+		OutFixedString->Reset();
+		*OutFixedString += FixedString;
 	}
 
 	if (OutError)
 	{
-		*OutError = ErrorText;
-	}
-	if (OutFixedString)
-	{
-		*OutFixedString = FixedString;
+		if (!Errors.IsEmpty())
+		{
+			*OutError = FText::Join(LOCTEXT("ErrorDelimiter", ", "), Errors);
+		}
+		else
+		{
+			*OutError = FText();
+		}
 	}
 
 	return bIsValid;
+}
+
+} // namespace UE::GameplayTags::Private
+
+bool UGameplayTagsManager::IsValidGameplayTagString(const TCHAR* TagString, FText* OutError /*= nullptr*/, FString* OutFixedString /*= nullptr*/)
+{
+	return UE::GameplayTags::Private::IsValidGameplayTagString(FStringView(TagString), OutError, OutFixedString, InvalidTagCharacters);
+}
+
+bool UGameplayTagsManager::IsValidGameplayTagString(const FString& TagString, FText* OutError /*= nullptr*/, FString* OutFixedString /*= nullptr*/)
+{
+	return UE::GameplayTags::Private::IsValidGameplayTagString(FStringView(TagString), OutError, OutFixedString, InvalidTagCharacters);
+}
+
+bool UGameplayTagsManager::IsValidGameplayTagString(const FStringView& TagString, FText* OutError /*= nullptr*/, FStringBuilderBase* OutFixedString /*= nullptr*/)
+{
+	return UE::GameplayTags::Private::IsValidGameplayTagString(FStringView(TagString), OutError, OutFixedString, InvalidTagCharacters);
 }
 
 FGameplayTag UGameplayTagsManager::FindGameplayTagFromPartialString_Slow(FString PartialString) const
