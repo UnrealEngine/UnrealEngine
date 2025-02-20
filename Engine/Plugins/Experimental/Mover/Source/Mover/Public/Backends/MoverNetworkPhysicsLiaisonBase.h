@@ -26,6 +26,9 @@ struct MOVER_API FNetworkPhysicsMoverInputs : public FNetworkPhysicsData
 	/**  Build the data from the network physics component */
 	virtual void BuildData(const UActorComponent* NetworkComponent) override;
 
+	/** Decay input during resimulation and forward prediction */
+	virtual void DecayData(float DecayAmount) override;
+
 	/**  Serialize data function that will be used to transfer the struct across the network */
 	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 

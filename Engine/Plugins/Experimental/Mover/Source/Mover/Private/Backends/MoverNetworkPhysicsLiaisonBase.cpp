@@ -46,6 +46,11 @@ void FNetworkPhysicsMoverInputs::BuildData(const UActorComponent* NetworkCompone
 	}
 }
 
+void FNetworkPhysicsMoverInputs::DecayData(float DecayAmount)
+{
+	InputCmdContext.InputCollection.Decay(DecayAmount);
+}
+
 bool FNetworkPhysicsMoverInputs::NetSerialize(FArchive& Ar, class UPackageMap* PackageMap, bool& bOutSuccess)
 {
 	SerializeFrames(Ar);

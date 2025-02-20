@@ -94,6 +94,20 @@ void FMovementSettingsInputs::Merge(const FMoverDataStructBase& From)
 {
 }
 
+static float MovementSettingsInputsDecayAmountMultiplier = 0.25f;
+FAutoConsoleVariableRef CVarMovementSettingsInputsDecayAmountMultiplier(
+	TEXT("Mover.Input.MovementSettingsInputsDecayAmountMultiplier"),
+	MovementSettingsInputsDecayAmountMultiplier,
+	TEXT("Multiplier to use when decaying MovementSettingsInputs."));
+
+void FMovementSettingsInputs::Decay(float DecayAmount)
+{
+	DecayAmount *= MovementSettingsInputsDecayAmountMultiplier;
+
+	MaxSpeed *= (1.0f - DecayAmount);
+	Acceleration *= (1.0f - DecayAmount);
+}
+
 
 //////////////////////////////////////////////////////////////////////////
 // FMoverAIInputs

@@ -215,6 +215,13 @@ void FMoverDataCollection::Merge(const FMoverDataCollection& From)
 	}
 }
 
+void FMoverDataCollection::Decay(float DecayAmount)
+{
+	for (const TSharedPtr<FMoverDataStructBase>& Element : DataArray)
+	{
+		Element->Decay(DecayAmount);
+	}
+}
 
 void FMoverDataCollection::AddStructReferencedObjects(FReferenceCollector& Collector) const
 {

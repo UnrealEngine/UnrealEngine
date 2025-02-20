@@ -140,6 +140,21 @@ void FCharacterDefaultInputs::Merge(const FMoverDataStructBase& From)
 	bIsJumpPressed |= TypedFrom.bIsJumpPressed;
 }
 
+static float CharacterDefaultInputsDecayAmountMultiplier = 0.25f;
+FAutoConsoleVariableRef CVarCharacterDefaultInputsDecayAmountMultiplier(
+	TEXT("Mover.Input.CharacterDefaultInputsDecayAmountMultiplier"),
+	CharacterDefaultInputsDecayAmountMultiplier,
+	TEXT("Multiplier to use when decaying CharacterDefaultInputs."));
+
+void FCharacterDefaultInputs::Decay(float DecayAmount)
+{
+	DecayAmount *= CharacterDefaultInputsDecayAmountMultiplier;
+
+	MoveInput *= (1.0f - DecayAmount);
+
+	// Single use inputs
+	bIsJumpJustPressed = FMath::IsNearlyZero(DecayAmount) ? bIsJumpJustPressed : false;
+}
 
 // FMoverDefaultSyncState //////////////////////////////////////////////////////////////
 

@@ -162,6 +162,13 @@ struct MOVER_API FMoverDataStructBase
 	 * Override for: Types that compose INPUT data for physics-based movement
 	 */
 	virtual void Merge(const FMoverDataStructBase& From);
+	
+	/**
+	 * Decays contained data during resimulation if data is forward predicted. For more information, see the comments on FNetworkPhysicsData::DecayData.
+	 * @param DecayAmount = Total amount of decay as a multiplier. 10% decay = 0.1.
+	 * Override for: Types that compose INPUT data for physics-based movement
+	 */
+	virtual void Decay(float DecayAmount) {};
 };
 
 template<>
@@ -209,7 +216,10 @@ struct MOVER_API FMoverDataCollection
 
 	/** Merge a previous frame's collection with this collection */
 	void Merge(const FMoverDataCollection& From);
-	
+
+	/** Decay input based on DecayAmount for resimulation and forward prediction */
+	void Decay(float DecayAmount);
+
 	/** Exposes references to GC system */
 	void AddStructReferencedObjects(FReferenceCollector& Collector) const;
 
