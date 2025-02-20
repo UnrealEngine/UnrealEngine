@@ -5,6 +5,7 @@
 #include "SceneTextures.h"
 #include "../LightRendering.h"
 #include "../ShadowRendering.h"
+#include "../FirstPersonSceneExtension.h"
 #include "RenderGraphUtils.h"
 #include "PixelShaderUtils.h"
 #include "HZB.h"
@@ -200,11 +201,33 @@ bool ShouldRenderFirstPersonSelfShadow(const FSceneViewFamily& ViewFamily)
 		&& HasFirstPersonGBufferBit(ViewFamily.GetShaderPlatform());
 }
 
-bool ShouldRenderFirstPersonSelfShadowForLight(const FSceneViewFamily& ViewFamily, const FLightSceneInfo& LightSceneInfo)
+static bool IsViewFirstPersonSelfShadowRelevant(const FViewInfo& View, const FFirstPersonViewBounds& FirstPersonViewBounds, const FLightSceneInfo& LightSceneInfo)
 {
-	// TODO: Check light for overlap with a bounding box of all first person geometry?
-	// First person primitives can be expected to all be very close to one another, so lights will usually either fully affect all of them or none.
-	return ShouldRenderFirstPersonSelfShadow(ViewFamily) && LightSceneInfo.Proxy->CastsFirstPersonSelfShadow();
+	// First person primitives can be expected to all be very close to one another, so lights will usually either fully affect all of them or none,
+	// which is why we use a single FBoxSphereBounds object for all first person primitives visible in the view.
+	return FirstPersonViewBounds.bHasFirstPersonPrimitives && LightSceneInfo.ShouldRenderLight(View) && LightSceneInfo.Proxy->AffectsBounds(FirstPersonViewBounds.FirstPersonBounds);
+}
+
+bool ShouldRenderFirstPersonSelfShadowForLight(const FSceneRendererBase& SceneRenderer, const FSceneViewFamily& ViewFamily, const TArray<FViewInfo>& Views, const FLightSceneInfo& LightSceneInfo)
+{
+	const bool bSelfShadowSupported = ShouldRenderFirstPersonSelfShadow(ViewFamily);
+	const bool bLightCastsSelfShadow = LightSceneInfo.Proxy->CastsFirstPersonSelfShadow();
+	if (bSelfShadowSupported && bLightCastsSelfShadow)
+	{
+		const FFirstPersonSceneExtensionRenderer* FPRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>();
+		if (ensure(FPRenderer))
+		{
+			// Return true if any view is relevant, not only if all views are relevant. We can filter out individual views later.
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+			{
+				if (IsViewFirstPersonSelfShadowRelevant(Views[ViewIndex], FPRenderer->GetFirstPersonViewBounds(Views[ViewIndex]), LightSceneInfo))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
 }
 
 FFirstPersonSelfShadowInputs CreateFirstPersonSelfShadowInputs(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& Views, const FMinimalSceneTextures& SceneTextures)
@@ -263,10 +286,17 @@ FFirstPersonSelfShadowInputs CreateFirstPersonSelfShadowInputs(FRDGBuilder& Grap
 	return Result;
 }
 
-void RenderFirstPersonSelfShadow(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& Views, FRDGTextureRef ScreenShadowMaskTexture, const FFirstPersonSelfShadowInputs& Inputs, const FLightSceneInfo& LightSceneInfo)
+void RenderFirstPersonSelfShadow(FRDGBuilder& GraphBuilder, const FSceneRendererBase& SceneRenderer, const TArray<FViewInfo>& Views, FRDGTextureRef ScreenShadowMaskTexture, const FFirstPersonSelfShadowInputs& Inputs, const FLightSceneInfo& LightSceneInfo)
 {
 	static_assert((bool)ERHIZBuffer::IsInverted, "Inverted depth buffer is assumed because FPixelShaderUtils::AddFullscreenPass is drawing at depth 0!");
 	check(ScreenShadowMaskTexture);
+	check(LightSceneInfo.Proxy->CastsFirstPersonSelfShadow());
+
+	const FFirstPersonSceneExtensionRenderer* FPRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>();
+	if (!ensure(FPRenderer))
+	{
+		return;
+	}
 	const FLightSceneProxy* RESTRICT LightProxy = LightSceneInfo.Proxy;
 	const ELightComponentType LightType = (ELightComponentType)LightProxy->GetLightType();
 	const bool bIsRadial = LightType != LightType_Directional;
@@ -277,7 +307,7 @@ void RenderFirstPersonSelfShadow(FRDGBuilder& GraphBuilder, const TArray<FViewIn
 	{
 		const FViewInfo& View = Views[ViewIndex];
 
-		if (!LightSceneInfo.ShouldRenderLight(View))
+		if (!IsViewFirstPersonSelfShadowRelevant(View, FPRenderer->GetFirstPersonViewBounds(View), LightSceneInfo))
 		{
 			continue;
 		}

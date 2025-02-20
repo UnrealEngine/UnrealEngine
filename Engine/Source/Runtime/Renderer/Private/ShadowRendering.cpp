@@ -1996,7 +1996,7 @@ bool FSceneRenderer::CheckForProjectedShadows( const FLightSceneInfo* LightScene
 {
 	// First person self shadow is currently implemented as screen space shadow but serves as a standalone shadowing solution
 	// for first person primitives as they are not supported by any other shadowing method.
-	if (ShouldRenderFirstPersonSelfShadowForLight(ViewFamily, *LightSceneInfo))
+	if (ShouldRenderFirstPersonSelfShadowForLight(*this, ViewFamily, Views, *LightSceneInfo))
 	{
 		return true;
 	}

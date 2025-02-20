@@ -11,6 +11,7 @@ class FLumenCardTracingParameters;
 class FLumenMeshSDFGridParameters;
 class FRDGBuilder;
 class FScene;
+class FSceneRendererBase;
 class FSceneTextureParameters;
 class FSceneView;
 class FSceneViewFamily;
@@ -151,6 +152,7 @@ namespace LumenReflections
 extern void TraceReflections(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
+	const FSceneRendererBase& SceneRenderer,
 	const FViewInfo& View,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	bool bTraceMeshObjects,

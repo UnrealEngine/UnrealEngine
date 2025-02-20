@@ -1678,7 +1678,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				const bool bDrawHairShadow = bDrawShadows && bUseHairLighting;
 				const bool bUseHairDeepShadow = bDrawShadows && bUseHairLighting && LightSceneProxy.CastsHairStrandsDeepShadow();
 				const bool bRunHairLighting = bUseHairLighting && (bIsHairPass || OcclusionType == FLightOcclusionType::Raytraced);
-				const bool bDrawFirstPersonSelfShadow = bDrawShadows && !bIsHairPass && ShouldRenderFirstPersonSelfShadowForLight(ViewFamily, LightSceneInfo);
+				const bool bDrawFirstPersonSelfShadow = bDrawShadows && !bIsHairPass && ShouldRenderFirstPersonSelfShadowForLight(*this, ViewFamily, Views, LightSceneInfo);
 
 				bool bUsedShadowMaskTexture = false;
 
@@ -2180,7 +2180,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 					// First person self shadow
 					if (bDrawFirstPersonSelfShadow)
 					{
-						RenderFirstPersonSelfShadow(GraphBuilder, Views, ScreenShadowMaskTexture, FirstPersonSelfShadowInputs, LightSceneInfo);
+						RenderFirstPersonSelfShadow(GraphBuilder, *this, Views, ScreenShadowMaskTexture, FirstPersonSelfShadowInputs, LightSceneInfo);
 					}
 
 					bUsedShadowMaskTexture = true;

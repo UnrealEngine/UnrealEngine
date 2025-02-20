@@ -1204,6 +1204,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	TraceReflections(
 		GraphBuilder, 
 		Scene,
+		*this,
 		View, 
 		FrameTemporaries,
 		bTraceMeshObjects,

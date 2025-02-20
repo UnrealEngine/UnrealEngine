@@ -14,6 +14,7 @@
 #include "LumenHardwareRayTracingCommon.h"
 #include "LumenTracingUtils.h"
 #include "ShaderPrintParameters.h"
+#include "FirstPersonSceneExtension.h"
 
 int32 GLumenReflectionScreenTraces = 1;
 FAutoConsoleVariableRef CVarLumenReflectionScreenTraces(
@@ -183,6 +184,14 @@ static TAutoConsoleVariable<int32> CVarLumenReflectionsHardwareRayTracingTranslu
 	TEXT("r.Lumen.Reflections.HardwareRayTracing.Translucent.MaxRefractionBounces"),
 	0,
 	TEXT("The maximum count of refraction event to trace."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenReflectionsHardwareRayTracingFirstPersonMinimumHitDistance(
+	TEXT("r.Lumen.Reflections.HardwareRayTracing.FirstPersonMinimumHitDistance"),
+	4.0f,
+	TEXT("The minimum hit distance when handing off a ray to HWRT after missing in screen space but potentially intersecting first person world space representation primitives.\n")
+	TEXT("These primitives are not visible on screen, so we must ensure HWRT has a chance to intersect them, but we also want to ensure that screen tracing covers a minimum distance to avoid self intersection artifacts between Nanite geometry and the fallback meshes in the BVH."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -391,6 +400,8 @@ class FReflectionTraceScreenTexturesCS : public FGlobalShader
 		SHADER_PARAMETER(float, RelativeDepthThickness)
 		SHADER_PARAMETER(float, HistoryDepthTestRelativeThickness)
 		SHADER_PARAMETER(uint32, MinimumTracingThreadOccupancy)
+		SHADER_PARAMETER(FVector4f, FirstPersonWorldSpaceRepresentationBounds)
+		SHADER_PARAMETER(float, FirstPersonMinimumHitDistanceOnScreenTraceMiss)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTracingParameters, ReflectionTracingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTileParameters, ReflectionTileParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenIndirectTracingParameters, IndirectTracingParameters)
@@ -1054,6 +1065,7 @@ FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 void TraceReflections(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
+	const FSceneRendererBase& SceneRenderer,
 	const FViewInfo& View,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	bool bTraceMeshObjects,
@@ -1117,6 +1129,17 @@ void TraceReflections(
 		PassParameters->RelativeDepthThickness = GLumenReflectionHierarchicalScreenTraceRelativeDepthThreshold * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 		PassParameters->HistoryDepthTestRelativeThickness = GLumenReflectionHierarchicalScreenTraceHistoryDepthTestRelativeThickness * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 		PassParameters->MinimumTracingThreadOccupancy = GLumenReflectionScreenTracesMinimumOccupancy;
+		PassParameters->FirstPersonWorldSpaceRepresentationBounds = FVector4f::Zero();
+		PassParameters->FirstPersonMinimumHitDistanceOnScreenTraceMiss = FMath::Max(CVarLumenReflectionsHardwareRayTracingFirstPersonMinimumHitDistance.GetValueOnRenderThread(), UE_SMALL_NUMBER);
+
+		if (const FFirstPersonSceneExtensionRenderer* FPRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>())
+		{
+			const FFirstPersonViewBounds FirstPersonViewBounds = FPRenderer->GetFirstPersonViewBounds(View);
+			if (FirstPersonViewBounds.bHasFirstPersonWorldSpaceRepresentationPrimitives)
+			{
+				PassParameters->FirstPersonWorldSpaceRepresentationBounds = FVector4f(FVector3f(FirstPersonViewBounds.WorldSpaceRepresentationBounds.Origin + View.ViewMatrices.GetPreViewTranslation()), FirstPersonViewBounds.WorldSpaceRepresentationBounds.SphereRadius);
+			}
+		}
 
 		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
 		PassParameters->ReflectionTileParameters = ReflectionTileParameters;

@@ -61,6 +61,8 @@ float MaxHierarchicalScreenTraceIterations;
 float RelativeDepthThickness;
 float HistoryDepthTestRelativeThickness;
 uint MinimumTracingThreadOccupancy;
+float4 FirstPersonWorldSpaceRepresentationBounds; // Collective bounding sphere for all the invisible primitives tagged as FirstPersonWorldSpaceRepresentation
+float FirstPersonMinimumHitDistanceOnScreenTraceMiss;
 
 #ifdef ReflectionTraceScreenTexturesCS
 
@@ -223,6 +225,22 @@ void ReflectionTraceScreenTexturesCS(
 			}
 
 			float HitDistance = min(sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz)), MaxTraceDistance);
+
+#if HAS_FIRST_PERSON_GBUFFER_BIT
+			// First person world space representation primitives are invisible to the camera but visible in shadows and HWRT reflections.
+			// Screen traces can miss intersections with these invisible meshes, so when HWRT picks up, we end up seeing holes and other artifacts
+			// in the reflected meshes. To work around this issue, we move the ray position at which we hand off to HWRT outside the bounds of the
+			// invisible geometry such that HWRT has a chance to intersect it.
+			if (!bHit && FirstPersonWorldSpaceRepresentationBounds.w > 0.0f)
+			{
+				const float2 Intersections = RayIntersectSphere(TranslatedRayOrigin, RayData.Direction, FirstPersonWorldSpaceRepresentationBounds);
+				if (all(Intersections != -1.0f))
+				{
+					HitDistance = min(HitDistance, max(Intersections.x, FirstPersonMinimumHitDistanceOnScreenTraceMiss));
+				}
+			}
+#endif // HAS_FIRST_PERSON_GBUFFER_BIT
+
 			RWTraceHit[ReflectionTracingCoord.CoordFlatten] = EncodeRayDistance(HitDistance, bHit);
 		}
 	}
