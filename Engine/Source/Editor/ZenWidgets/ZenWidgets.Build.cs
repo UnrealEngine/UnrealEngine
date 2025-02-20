@@ -17,7 +17,6 @@ public class ZenWidgets : ModuleRules
 				"Projects",	
 				"Slate",
 				"SlateCore",
-				"StandaloneRenderer",
 				"Zen",
 			});
 
