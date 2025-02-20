@@ -3,6 +3,7 @@
 #include "Widgets/Wizard/SNiagaraModuleWizard.h"
 
 #include "NiagaraClipboard.h"
+#include "NiagaraNodeOp.h"
 #include "NiagaraNodeParameterMapGet.h"
 #include "NiagaraNodeParameterMapSet.h"
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
@@ -230,6 +231,18 @@ UNiagaraNodeFunctionCall* Utilities::CreateFunctionCallNode(UNiagaraScript* Func
 		return FuncNode;
 	}
 	return nullptr;
+}
+
+UNiagaraNodeOp* Utilities::CreateOpNode(const FName& OpName, UNiagaraGraph* Graph)
+{
+	UNiagaraNodeOp* NewOpNode = NewObject<UNiagaraNodeOp>(Graph);
+	NewOpNode->OpName = OpName;
+	NewOpNode->SetFlags(RF_Transactional);
+	Graph->AddNode(NewOpNode, false, false);
+	NewOpNode->CreateNewGuid();
+	NewOpNode->PostPlacedNewNode();
+	NewOpNode->AllocateDefaultPins();
+	return NewOpNode;
 }
 
 void Utilities::SetDefaultBinding(UNiagaraGraph* Graph, const FName& VarName, const FName& DefaultBinding)

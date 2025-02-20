@@ -108,6 +108,11 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, Category = "Advanced")
 	bool bAutoTransformPositionData = true;
+
+	/**If true then min and max spawn counts are multiplied by emitter spawn count scale, similar to existing spawn modules like spawn rate or spawn burst.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Advanced")
+	bool bModifySpawnCountByScalability = true;
 };
 
 UENUM()

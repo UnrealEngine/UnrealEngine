@@ -120,6 +120,7 @@ namespace UE::Niagara::Wizard
 		NIAGARAEDITOR_API TSharedRef<IDetailsView> CreateDetailsView();
 		NIAGARAEDITOR_API UNiagaraNodeFunctionCall* CreateDataInterfaceFunctionNode(const TSubclassOf<UNiagaraDataInterface>& DataInterfaceClass, const FName& FunctionName, UNiagaraGraph* Graph);
 		NIAGARAEDITOR_API UNiagaraNodeFunctionCall* CreateFunctionCallNode(UNiagaraScript* FunctionScript, UNiagaraGraph* Graph);
+		NIAGARAEDITOR_API UNiagaraNodeOp* CreateOpNode(const FName& OpName, UNiagaraGraph* Graph);
 
 		template <typename T>
 		NIAGARAEDITOR_API void SetDefaultValue(UNiagaraGraph* Graph, const FName& VarName, const FNiagaraTypeDefinition& TypeDef, T Value)
@@ -129,6 +130,7 @@ namespace UE::Niagara::Wizard
 				// create temp var for data storage
 				FNiagaraVariable Var(TypeDef, FName("Var"));
 				Var.SetValue(Value);
+				ScriptVariable->DefaultMode = ENiagaraDefaultMode::Value;
 				ScriptVariable->SetDefaultValueData(Var.GetData());
 				Graph->ScriptVariableChanged(ScriptVariable->Variable);
 			}
