@@ -71,6 +71,18 @@ namespace AutomatedPerfTest
 		public bool DoLLM;
 
 		/// <summary>
+		/// Whether to run GPU perf test, that is, dynres is fixed, while GPU async work gets reduced, serializing passes to be timed separately
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.DoGPUPerf")]
+		public bool DoGPUPerf;
+
+		/// <summary>
+		/// Whether to lock dynamic resolution. This is applied automatically when GPUPerf test is run.
+		/// </summary>
+		[AutoParamWithNames(false,"AutomatedPerfTest.LockDynamicRes")]
+		public bool LockDynamicRes;
+
+		/// <summary>
 		/// Let BuildGraph tell us where we should output the Insights trace after running a test so that we know where to grab it from when we're done
 		/// </summary>
 		[AutoParamWithNames("", "AutomatedPerfTest.PerfCacheRoot")]

@@ -24,11 +24,31 @@
 DEFINE_LOG_CATEGORY(LogAutomatedPerfTest)
 CSV_DEFINE_CATEGORY(AutomatedPerfTest, true);
 
+static float GAPTDynamicResLockedScreenPercentage = 100.f;
+static FAutoConsoleVariableRef CVarDynamicResLockedScreenPercentage(
+	TEXT("APT.DynamicRes.LockedScreenPercentage"),
+	GAPTDynamicResLockedScreenPercentage,
+	TEXT("Target resolution percentage, configurable per platform. Use -AutomatedPerfTest.LockDynamicRes to force the resolution to this"),
+	ECVF_Default
+);
 
 void UAutomatedPerfTestControllerBase::OnPreWorldInitializeInternal(UWorld* World, const UWorld::InitializationValues IVS)
 {
 	TryEarlyExec(World);
 	OnPreWorldInitialize(World);
+
+	if (RequestsLockedDynRes())
+	{
+		IConsoleVariable* CVarTestScreenPercentage = IConsoleManager::Get().FindConsoleVariable(TEXT("r.dynamicres.testscreenpercentage"));
+		if (ensure(CVarTestScreenPercentage))
+		{
+			if (CVarTestScreenPercentage->GetFloat() != GAPTDynamicResLockedScreenPercentage)
+			{
+				UE_LOG(LogAutomatedPerfTest, Display, TEXT("Locking screen percentage to %.2f"), GAPTDynamicResLockedScreenPercentage);
+				CVarTestScreenPercentage->Set(GAPTDynamicResLockedScreenPercentage);
+			}
+		}
+	}
 }
 
 void UAutomatedPerfTestControllerBase::OnPreWorldInitialize(UWorld* World)
@@ -94,6 +114,7 @@ UAutomatedPerfTestControllerBase::UAutomatedPerfTestControllerBase(const FObject
 	, bRequestsInsightsTrace(false)
 	, bRequestsCSVProfiler(false)
 	, bRequestsVideoCapture(false)
+	, bRequestsLockedDynRes(false)
     , CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Single)
 {
 	// cache this off once, so that it's consistent throughout a session
@@ -153,6 +174,11 @@ bool UAutomatedPerfTestControllerBase::RequestsFPSChart() const
 bool UAutomatedPerfTestControllerBase::RequestsVideoCapture() const
 {
 	return bRequestsVideoCapture;
+}
+
+bool UAutomatedPerfTestControllerBase::RequestsLockedDynRes() const
+{
+	return bRequestsLockedDynRes;
 }
 
 bool UAutomatedPerfTestControllerBase::TryStartInsightsTrace()
@@ -497,25 +523,30 @@ void UAutomatedPerfTestControllerBase::OnInit()
 	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.DeviceProfileOverride="), DeviceProfileOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.TestID="), TestID);
 	
-	if(FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoInsightsTrace")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoInsightsTrace")))
 	{
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Insights Trace Requested"))
 		bRequestsInsightsTrace = true;
 	}
-	if(FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoCSVProfiler")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoCSVProfiler")))
 	{
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("CSV Profiler Requested"))
 		bRequestsCSVProfiler = true;
 	}
-	if(FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoFPSChart")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoFPSChart")))
 	{
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("FPSCharts Requested"))
 		bRequestsFPSChart = true;
 	}
-	if(FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoVideoCapture")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoVideoCapture")))
 	{
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Video Capture Requested"))
 		bRequestsVideoCapture = true;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.LockDynamicRes")))
+	{
+		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Locking dynamic res requested"))
+		bRequestsLockedDynRes = true;
 	}
 	
 	FWorldDelegates::OnPreWorldInitialization.AddUObject(this, &ThisClass::OnPreWorldInitializeInternal);

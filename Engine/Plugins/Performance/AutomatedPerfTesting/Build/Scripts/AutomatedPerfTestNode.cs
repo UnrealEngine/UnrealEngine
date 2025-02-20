@@ -283,13 +283,16 @@ namespace AutomatedPerfTest
 					// to preserve them until we're ready to make our report on the final iteration.
 					CopyPerfFilesToTempDir(ArtifactPath);
 
+					bool bGeneratedLocalReport = false;
+					bool bGeneratedPRSReport = false;
+
 					// Local report generation is useful for people conducting tests locally without a centralized server (for A/B testing for instance).
 					// To make it work out of the box, enable by default for non-build machine runs
 					if (Globals.Params.ParseParam("LocalReports") || (!CommandUtils.IsBuildMachine && !Globals.Params.ParseParam("NoLocalReports")))
 					{
 						// NOTE: This does not currently work with long paths due to the CsvTools not properly supporting them.
 						Log.Info("Generating performance reports using PerfReportTool.");
-						GenerateLocalPerfReport(Context.GetRoleContext(UnrealTargetRole.Client).Platform, ArtifactPath);
+						bGeneratedLocalReport = GenerateLocalPerfReport(Context.GetRoleContext(UnrealTargetRole.Client).Platform, ArtifactPath);
 					}
 
 					// On build machines, default to producing PRS report
@@ -304,6 +307,8 @@ namespace AutomatedPerfTest
 						Log.Info("Creating perf server importer with build name {BuildName}", OriginalBuildName);
 						string DataSourceName = GetConfiguration().DataSourceName;
 						string ImportDirOverride = Globals.Params.ParseValue("PerfReportServerImportDir", null);
+						Logger.LogInformation("Creating PRS Importer for data source '{0}' and import dir override (if any) '{1}'.",
+							DataSourceName, ImportDirOverride);
 						ICsvImporter Importer = ReportGenUtils.CreatePerfReportServerImporter(DataSourceName, OriginalBuildName,
 							CommandUtils.IsBuildMachine, ImportDirOverride, CommonDataSourceFields);
 						if (Importer != null)
@@ -363,10 +368,21 @@ namespace AutomatedPerfTest
 
 							// Create the import batch
 							Importer.Import(CsvImportEntries);
+							// trust blindly for now...
+							bGeneratedPRSReport = true;
+						}
+						else
+						{
+							Logger.LogWarning("Unable to create PRS Importer.");
 						}
 
 						// Cleanup the temp dir
 						TempPerfCSVDir.Delete(recursive: true);
+					}
+
+					if (!bGeneratedLocalReport && !bGeneratedPRSReport)
+					{
+						Logger.LogWarning("Did not generate neither local nor a PRS report.");
 					}
 				}
 			}
@@ -382,7 +398,7 @@ namespace AutomatedPerfTest
 		/// Produces a detailed csv report using PerfReportTool.
 		/// Also, stores perf data in the perf cache, and generates a historic report using the data the cache contains.
 		/// </summary>
-		private void GenerateLocalPerfReport(UnrealTargetPlatform Platform, string ArtifactPath)
+		private bool GenerateLocalPerfReport(UnrealTargetPlatform Platform, string ArtifactPath)
 		{
 			var ReportCacheDir = GetCachedConfiguration().PerfCacheRoot;	// see if this is appropriate
 
@@ -393,7 +409,7 @@ namespace AutomatedPerfTest
 			if (!FileReference.Exists(ToolPath))
 			{
 				Logger.LogError("Failed to find perf report utility at this path: \"{ToolPath}\".", ToolPath);
-				return;
+				return false;
 			}
 
 			var ReportConfigDir = GetCachedConfiguration().ReportConfigDir;
@@ -430,7 +446,7 @@ namespace AutomatedPerfTest
 			if (DiscoveredCsvs.Count == 0)
 			{
 				Logger.LogError("Test completed successfully but no csv profiling results were found. Searched paths were:\r\n  {Paths}", string.Join("\r\n  ", CsvsPaths.Select(s => $"\"{s}\"")));
-				return;
+				return false;
 			}
 
 			// Find the newest csv file and get its directory
@@ -453,7 +469,7 @@ namespace AutomatedPerfTest
 				catch (Exception Ex)
 				{
 					Logger.LogError("Failed to create perf report cache directory \"{ReportCacheDir}\". {Ex}", ReportCacheDir, Ex);
-					return;
+					return false;
 				}
 			}
 			if (!Directory.Exists(ReportPath))
@@ -462,7 +478,7 @@ namespace AutomatedPerfTest
 				catch (Exception Ex)
 				{
 					Logger.LogError("Failed to create perf report output directory \"{ReportPath}\". {Ex}", ReportPath, Ex);
-					return;
+					return false;
 				}
 			}
 
@@ -522,6 +538,8 @@ namespace AutomatedPerfTest
 					Logger.LogError("PerfReportTool returned error code \"{ErrorCode}\" while generating historic report.", ErrorCode);
 				}
 			}
+
+			return true;
 		}
 
 		private void CopyPerfFilesToTempDir(string ArtifactPath)
@@ -602,6 +620,11 @@ namespace AutomatedPerfTest
 				return "LLM";
 			}
 
+			if (Config.DoGPUPerf)
+			{
+				return "GPUPerf";
+			}
+
 			return "Perf";
 		}
 
@@ -648,7 +671,30 @@ namespace AutomatedPerfTest
 				ClientRole.CommandLineParams.Add("llmcsv");
 			}
 
-			if (Config.DoFPSChart)
+			if (Config.DoGPUPerf)
+			{
+				// see ReplayRun.py, reducedAsyncComputeCommands
+				// We enable r.nanite.asyncrasterization.shadowdepths because nanite overlaps with itself, so it's possible to time accurately without distorting other timings
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.StencilLODMode 1");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.VolumetricRenderTarget.PreferAsyncCompute 0");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.LumenScene.Lighting.AsyncCompute 0");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.Lumen.DiffuseIndirect.AsyncCompute 0");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.Bloom.AsyncCompute 0");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.nanite.asyncrasterization.shadowdepths 1");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.TSR.AsyncCompute 0");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.RayTracing.AsyncBuild 0");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.DFShadowAsyncCompute 0");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.AmbientOcclusion.Compute 1"); // 1 here means compute on the graphics pipe
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.LocalFogVolume.TileCullingUseAsync 0");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.SkyAtmosphereASyncCompute 0");
+			}
+
+			if (Config.DoGPUPerf || Config.LockDynamicRes)
+			{
+				ClientRole.CommandLineParams.Add("AutomatedPerfTest.LockDynamicRes");
+			}
+
+			if(Config.DoFPSChart)
 			{
 				ClientRole.CommandLineParams.Add("AutomatedPerfTest.DoFPSChart");
 			}
@@ -670,6 +716,11 @@ namespace AutomatedPerfTest
 				{
 					CsvMetadata.Add("branch=" + Context.BuildInfo.Branch);
 					CsvMetadata.Add("changelist=" + Context.BuildInfo.Changelist);
+				}
+
+				if (Config.DoGPUPerf)
+				{
+					CsvMetadata.Add("ReducedAsyncCompute=1");
 				}
 
 				ClientRole.CommandLineParams.Add("csvMetadata", "\"" + String.Join(",", CsvMetadata) + "\"");

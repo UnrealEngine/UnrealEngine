@@ -81,6 +81,7 @@ public:
 	bool RequestsCSVProfiler() const;
 	bool RequestsFPSChart() const;
 	bool RequestsVideoCapture() const;
+	bool RequestsLockedDynRes() const;
 
 	bool TryStartInsightsTrace();
 	bool TryStopInsightsTrace();
@@ -137,6 +138,7 @@ private:
 	bool bRequestsInsightsTrace;
 	bool bRequestsCSVProfiler;
 	bool bRequestsVideoCapture;
+	bool bRequestsLockedDynRes;
 
 	FText VideoRecordingTitle;
 	
