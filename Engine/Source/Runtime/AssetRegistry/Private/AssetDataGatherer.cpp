@@ -2050,7 +2050,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 
 			FCachedDirScanDir CacheDataToAdd;
 			auto ProcessIterData = [this, &Data, &CacheDataToAdd]
-			(const TCHAR* IterFilename, bool bIsDirectory, const FDateTime& ModificationTime, FFileJournalFileHandle JournalHandle)
+			(const TCHAR* IterFilename, bool bIsDirectory, const FDateTime& ModificationTime, FFileJournalFileHandle JournalHandle, bool bIsReparsePoint)
 			{
 				FStringView LocalAbsPath(IterFilename);
 				FStringView RelPath;
@@ -2087,7 +2087,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 					if (Cache.IsWriteEnabled() != EFeatureEnabled::Never)
 					{
 						CacheDataToAdd.SubDirRelPaths.Add(FString(RelPath));
-						Cache.QueueAdd(FString(LocalAbsPath), JournalHandle);
+						Cache.QueueAdd(FString(LocalAbsPath), JournalHandle, bIsReparsePoint);
 					}
 
 					FPathViews::AppendPath(Data.DirLongPackageName, RelPath);
@@ -2140,7 +2140,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 					[this, &Data, &CacheDataToAdd, &ProcessIterData]
 					(const TCHAR* IterFilename, const FFileJournalData& IterData)
 					{
-						return ProcessIterData(IterFilename, IterData.bIsDirectory, IterData.ModificationTime, IterData.JournalHandle);
+						return ProcessIterData(IterFilename, IterData.bIsDirectory, IterData.ModificationTime, IterData.JournalHandle, IterData.bIsReparsePoint);
 					});
 
 				Cache.QueueAdd(FString(Data.DirLocalAbsPath), MoveTemp(CacheDataToAdd));
@@ -2151,7 +2151,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 					[this, &Data, &ProcessIterData]
 					(const TCHAR* IterFilename, const FFileStatData& IterData)
 					{
-						return ProcessIterData(IterFilename, IterData.bIsDirectory, IterData.ModificationTime, FFileJournalFileHandle());
+						return ProcessIterData(IterFilename, IterData.bIsDirectory, IterData.ModificationTime, FFileJournalFileHandle(), false /* bIsReparsePoint */);
 					});
 			}
 

@@ -63,8 +63,27 @@ struct FCachedDirScanDir
 	TArray<FCachedDirScanFile> Files;
 	FFileJournalFileHandle JournalHandle = FileJournalFileHandleInvalid;
 	bool bCacheValid = false;
+
+	/** bIsReparse True when this directory is a reparse point (symlink/junction/etc)
+	  *			   It is optionally set to true or false when found during a directory scan
+	  *			   If it is never found or set we will have to do an explicit IsSymLink on this directory
+	*/
+	TOptional<bool> bIsReparsePoint;
+
+	/** bIsInsideReparsePoint True when this directory, or one of its parent directories are a ReparsePoint
+	  *						  It is optional set when checking if this directory contains any ReparsePoints, Parent directories included
+	*/
+	TOptional<bool> bIsInsideReparsePoint;
 };
 FArchive& operator<<(FArchive& Ar, FCachedDirScanDir& Data);
+
+/** Stores data from QueueAdd for subdirectories discovered during the directory scan, to be read during QueueConsume. */
+struct FDiscoveredSubDirData
+{
+	FString DirNameAbsPath;
+	FFileJournalFileHandle JournalHandle;
+	TOptional<bool> bIsReparsePoint;
+};
 
 /** Data about a volume used by FAssetDataDiscoveryCache to avoid the IO cost of rescanning directories on the volume. */
 class FCachedVolumeInfo
@@ -129,12 +148,14 @@ public:
 
 	void QueueConsume();
 	void QueueAdd(FString DirName, FCachedDirScanDir DirData);
-	void QueueAdd(FString DirName, FFileJournalFileHandle JournalHandle);
+	void QueueAdd(FString DirName, FFileJournalFileHandle JournalHandle, bool bIsReparsePoint);
 
 private:
 	bool TryReadCacheFile();
 	void SerializeReadCacheFile(FArchive& Ar);
 	void SerializeWriteCacheFile(FArchive& Ar);
+
+	bool FindOrAddIsReparsePoint(FStringView DirName, FCachedVolumeInfo& CachedVolume);
 
 private:
 	/** Cached information about each volume on disk that has mounted directories. */
@@ -142,7 +163,7 @@ private:
 	/** Childpath information about directories collected from ParallelFor during scanning. */
 	TMpscQueue<TPair<FString, FCachedDirScanDir>> ScanQueueDirFullDatas;
 	/** JournalHandle information about directories collected during ParallelFor during scanning. */
-	TMpscQueue<TPair<FString, FFileJournalFileHandle>> ScanQueueDirHandles;
+	TMpscQueue<FDiscoveredSubDirData> ScanQueueDirHandles;
 
 	/** Used to implement initialization on demand. */
 	bool bInitialized = false;

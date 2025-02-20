@@ -299,8 +299,8 @@ void FAssetDataDiscoveryCache::Shutdown()
 	}
 	while (!ScanQueueDirHandles.IsEmpty())
 	{
-		TPair<FString, FFileJournalFileHandle> Pair;
-		ScanQueueDirHandles.Dequeue(Pair);
+		FDiscoveredSubDirData SubDirData;
+		ScanQueueDirHandles.Dequeue(SubDirData);
 	}
 }
 
@@ -367,23 +367,57 @@ FCachedDirScanDir* FAssetDataDiscoveryCache::FindDir(FStringView Path, FCachedVo
 	return Volume->FindDir(Path);
 }
 
+bool FAssetDataDiscoveryCache::FindOrAddIsReparsePoint(FStringView DirName, FCachedVolumeInfo& Volume)
+{
+	if (DirName.IsEmpty())
+	{
+		return false;
+	}
+
+	FCachedDirScanDir& Existing = Volume.FindOrAddDir(DirName);
+
+	if (!Existing.bIsInsideReparsePoint.IsSet())
+	{
+		// Usually bIsReparsePoint is already set because we calculated it when we encountered this directory in the directory scan of its parent directory.
+		// But for top-level directories or directories that were found to be modified by the journal, we did not already encounter it.
+		// Calculate it now manually if it is not already set.
+		if (!Existing.bIsReparsePoint.IsSet())
+		{
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			Existing.bIsReparsePoint = PlatformFile.IsSymlink(DirName.GetData()) == ESymlinkResult::Symlink;
+		}
+
+		// Base case for when we have found a reparse point, end the recursion and set true for all our previous calls
+		if (Existing.bIsReparsePoint.GetValue())
+		{
+			Existing.bIsInsideReparsePoint = true;
+			return true;
+		}
+
+		Existing.bIsInsideReparsePoint = FindOrAddIsReparsePoint(FPaths::GetPath(DirName.GetData()), Volume);
+	}
+
+	return Existing.bIsInsideReparsePoint.GetValue();
+}
+
 void FAssetDataDiscoveryCache::QueueConsume()
 {
 	if (WriteEnabled == EFeatureEnabled::Never)
 	{
 		return;
 	}
-	TPair<FString, FFileJournalFileHandle> HandlePair;
-	while (ScanQueueDirHandles.Dequeue(HandlePair))
+	FDiscoveredSubDirData SubDirData;
+	while (ScanQueueDirHandles.Dequeue(SubDirData))
 	{
-		FString& DirName = HandlePair.Key;
+		FString& DirName = SubDirData.DirNameAbsPath;
 		FCachedVolumeInfo& Volume = FindOrAddVolume(DirName);
 		if (!Volume.bJournalAvailable && WriteEnabled != EFeatureEnabled::Always)
 		{
 			continue;
 		}
 		FCachedDirScanDir& Existing = Volume.FindOrAddDir(DirName);
-		Existing.JournalHandle = MoveTemp(HandlePair.Value);
+		Existing.JournalHandle = MoveTemp(SubDirData.JournalHandle);
+		Existing.bIsReparsePoint = SubDirData.bIsReparsePoint;
 	}
 
 	TPair<FString, FCachedDirScanDir> ScanDirPair;
@@ -392,6 +426,10 @@ void FAssetDataDiscoveryCache::QueueConsume()
 		FString& DirName = ScanDirPair.Key;
 		FCachedDirScanDir& ScanDir = ScanDirPair.Value;
 		FCachedVolumeInfo& Volume = FindOrAddVolume(DirName);
+		if (FindOrAddIsReparsePoint(DirName, Volume))
+		{
+			continue;
+		}
 		if (!Volume.bJournalAvailable && WriteEnabled != EFeatureEnabled::Always)
 		{
 			continue;
@@ -428,6 +466,10 @@ void FAssetDataDiscoveryCache::QueueConsume()
 			}
 		}
 
+		// These values get set in FindOrAddIsReparsePoint, make sure they dont get lost here
+		ScanDir.bIsReparsePoint = Existing.bIsReparsePoint;
+		ScanDir.bIsInsideReparsePoint = Existing.bIsInsideReparsePoint;
+
 		Existing = MoveTemp(ScanDir);
 		Existing.bCacheValid = true;
 	}
@@ -442,13 +484,13 @@ void FAssetDataDiscoveryCache::QueueAdd(FString DirName, FCachedDirScanDir DirDa
 	ScanQueueDirFullDatas.Enqueue(TPair<FString, FCachedDirScanDir>(MoveTemp(DirName), MoveTemp(DirData)));
 }
 
-void FAssetDataDiscoveryCache::QueueAdd(FString DirName, FFileJournalFileHandle JournalHandle)
+void FAssetDataDiscoveryCache::QueueAdd(FString DirName, FFileJournalFileHandle JournalHandle, bool bIsReparsePoint)
 {
 	if (WriteEnabled == EFeatureEnabled::Never)
 	{
 		return;
 	}
-	ScanQueueDirHandles.Enqueue(TPair<FString, FFileJournalFileHandle>(MoveTemp(DirName), MoveTemp(JournalHandle)));
+	ScanQueueDirHandles.Enqueue(FDiscoveredSubDirData(MoveTemp(DirName), MoveTemp(JournalHandle), bIsReparsePoint));
 }
 
 void FCachedVolumeInfo::ConditionalConstruct(const FString& InVolumeName)

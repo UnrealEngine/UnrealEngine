@@ -272,6 +272,7 @@ struct FFileJournalData
 	FFileJournalFileHandle JournalHandle = FileJournalFileHandleInvalid;
 	bool bIsValid : 1;
 	bool bIsDirectory : 1;
+	bool bIsReparsePoint : 1;
 };
 
 /** Stores custom error messages from the engine along with an optional system error code that can provider more detailed information */
@@ -1017,6 +1018,7 @@ inline bool FFileJournalFileHandle::operator!=(const FFileJournalFileHandle& Oth
 inline FFileJournalData::FFileJournalData()
 	: bIsValid(false)
 	, bIsDirectory(false)
+	, bIsReparsePoint(false)
 {
 }
 

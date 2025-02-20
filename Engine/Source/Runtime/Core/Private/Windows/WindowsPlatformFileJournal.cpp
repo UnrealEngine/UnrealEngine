@@ -254,6 +254,7 @@ bool FWindowsPlatformFile::FileJournalIterateDirectory(const TCHAR* Directory,
 				FileData.ModificationTime = WindowsFileTimeToUEDateTime(LastWriteTime);
 				FileData.bIsValid = true;
 				FileData.bIsDirectory = !!(Info->FileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+				FileData.bIsReparsePoint = !!(Info->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
 				FileData.JournalHandle = ToFileHandle(Info->FileId);
 
 				if (!Visitor(*LocalAbsPath, FileData))
@@ -345,6 +346,7 @@ FFileJournalData FWindowsPlatformFile::FileJournalGetFileData(const TCHAR* Filen
 	}
 
 	OutResult.bIsDirectory = !!(Info->FileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+	OutResult.bIsReparsePoint = !!(Info->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
 	FILETIME LastWriteTime;
 	LastWriteTime.dwLowDateTime = Info->LastWriteTime.LowPart;
 	LastWriteTime.dwHighDateTime = Info->LastWriteTime.HighPart;
