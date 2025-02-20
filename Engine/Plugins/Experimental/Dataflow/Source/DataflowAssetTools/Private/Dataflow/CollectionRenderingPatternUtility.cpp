@@ -76,9 +76,19 @@ namespace UE::Dataflow
 
 				FDynamicMeshNormalOverlay* const NormalOverlay = DynamicMesh.Attributes()->PrimaryNormals();
 				NormalOverlay->CreateFromPredicate([](int ParentVID, int TriIDA, int TriIDB) { return true; }, 0.f);
-				for (int ElemIdx : NormalOverlay->ElementIndicesItr())
+				auto SetOverlayNormalsFromVertexNormals = [&](int TriangleID)
 				{
-					NormalOverlay->SetElement(ElemIdx, Normals[ElemIdx]);
+					const FIndex3i Tri = DynamicMesh.GetTriangle(TriangleID);
+					const FIndex3i NormalElementTri = NormalOverlay->GetTriangle(TriangleID);
+					for (int TriVertIndex = 0; TriVertIndex < 3; ++TriVertIndex)
+					{
+						FVector3f Normal(Normals[Remapping[Tri[TriVertIndex]]]);
+						NormalOverlay->SetElement(NormalElementTri[TriVertIndex], Normal);
+					}
+				};
+				for (const int TriangleID : DynamicMesh.TriangleIndicesItr())
+				{
+					SetOverlayNormalsFromVertexNormals(TriangleID);
 				}
 
 				DynamicMesh.Attributes()->EnablePrimaryColors();
@@ -104,7 +114,7 @@ namespace UE::Dataflow
 				FDynamicMeshMaterialAttribute* const MaterialIDAttrib = DynamicMesh.Attributes()->GetMaterialID();
 				for (const int TriangleID : DynamicMesh.TriangleIndicesItr())
 				{
-					MaterialIDAttrib->SetValue(TriangleID, FacadeMaterialID[TriangleID] - StartMaterials);
+					MaterialIDAttrib->SetValue(TriangleID, FacadeMaterialID[TriangleID + StartTriangles] - StartMaterials);
 				}
 
 				const int32 NumUVLayers = Remapping.Num() > 0 ? UVs[Remapping[0]].Num() : 0;
