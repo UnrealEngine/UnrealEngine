@@ -191,13 +191,13 @@ FText SAvaStaggerTool::GetSelectionText() const
 		return FText::GetEmpty();
 	}
 
-	if (StaggerTool->IsLayerBarSelection())
+	if (StaggerTool->IsBarSelection())
 	{
 		const FText SelectionCountText = FText::FromString(FString::FromInt(StaggerTool->GetSelectionCount()));
 		return FText::Format(LOCTEXT("LayerBarSelectionDetails", "{0} Layer Bars Selected"), SelectionCountText);
 	}
 
-	if (StaggerTool->IsKeyFrameSelection())
+	if (StaggerTool->IsKeySelection())
 	{
 		const FText SelectionCountText = FText::FromString(FString::FromInt(StaggerTool->GetSelectionCount()));
 		return FText::Format(LOCTEXT("KeyFrameSelectionDetails", "{0} Key Frames Selected"), SelectionCountText);

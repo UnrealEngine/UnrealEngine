@@ -174,7 +174,7 @@ EVisibility FAvaStaggerToolSettingsDetailsCustomization::GetStartPositionPropert
 EVisibility FAvaStaggerToolSettingsDetailsCustomization::GetOperationPointPropertyVisibility() const
 {
 	// Keyframes have no range to use
-	if (WeakTool.IsValid() && !WeakTool.Pin()->IsLayerBarSelection())
+	if (WeakTool.IsValid() && WeakTool.Pin()->IsKeySelection())
 	{
 		return EVisibility::Collapsed;
 	}

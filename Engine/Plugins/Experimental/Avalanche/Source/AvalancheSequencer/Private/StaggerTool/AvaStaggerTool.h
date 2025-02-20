@@ -16,25 +16,25 @@
 class SAvaStaggerTool;
 class SWindow;
 class UAvaStaggerCurve;
+struct FAvaStaggerBarElement;
 
 namespace UE::Sequencer
 {
 	class FChannelModel;
-	class FLayerBarModel;
 }
 
 class FAvaStaggerTool : public FAvaSequencerAction
 {
 public:
 	explicit FAvaStaggerTool(FAvaSequencer& InOwner);
-	virtual ~FAvaStaggerTool();
+	virtual ~FAvaStaggerTool() override;
 
 	TObjectPtr<UAvaSequencerStaggerSettings> GetSettings() const;
 
 	bool HasValidSelection() const;
 
-	bool IsLayerBarSelection() const;
-	bool IsKeyFrameSelection() const;
+	bool IsBarSelection() const;
+	bool IsKeySelection() const;
 
 	int32 GetSelectionCount() const;
 
@@ -50,18 +50,9 @@ public:
 	void CloseToolWindow();
 
 private:
-	struct FStaggerLayerBarElement
+	struct FAvaStaggerKeyElement
 	{
-		explicit FStaggerLayerBarElement(UE::Sequencer::TViewModelPtr<UE::Sequencer::FLayerBarModel> InLayerBarModel);
-
-		UE::Sequencer::TViewModelPtr<UE::Sequencer::FLayerBarModel> LayerBarModel;
-		FFrameNumber OriginalFrame;
-		FFrameNumber LastOffset;
-	};
-
-	struct FStaggerKeyFrameElement
-	{
-		explicit FStaggerKeyFrameElement(UE::Sequencer::TViewModelPtr<UE::Sequencer::FChannelModel> InKeyChannelModel
+		explicit FAvaStaggerKeyElement(UE::Sequencer::TViewModelPtr<UE::Sequencer::FChannelModel> InKeyChannelModel
 			, FKeyHandle InKeyHandle, FFrameNumber InOriginalFrame = 0);
 
 		UE::Sequencer::TViewModelPtr<UE::Sequencer::FChannelModel> KeyChannelModel;
@@ -126,35 +117,33 @@ private:
 
 	FFrameNumber GetInterval(const FFrameNumber InRangeSize, const int32 InElementCount, const FFrameNumber InElementSize = 0) const;
 
-	FFrameNumber GetLayerBarOperationOffset(const UE::Sequencer::TViewModelPtr<UE::Sequencer::FLayerBarModel>& InLayerBarModel) const;
+	FFrameNumber GetBarElementOperationOffset(const FAvaStaggerBarElement& InElement) const;
 
-	static FFrameNumber CalculateLayerBarFrameSpan(const TArray<FStaggerLayerBarElement>& InStaggerElements, const int32 InStopIndex = INDEX_NONE);
+	static FFrameNumber CalculateBarElementFrameSpan(const TArray<FAvaStaggerBarElement>& InElements, const int32 InStopIndex = INDEX_NONE);
 
 	void CacheOriginalElements();
 
-	FFrameNumber FindFirstLayerBarStaggerPoint() const;
-	FFrameNumber FindFirstKeyframeStaggerPoint() const;
+	FFrameNumber FindFirstBarStaggerPoint() const;
+	FFrameNumber FindFirstKeyStaggerPoint() const;
 
-	TArray<UE::Sequencer::TViewModelPtr<UE::Sequencer::FLayerBarModel>> GatherAllSelectedLayerBars() const;
-
-	TArray<FStaggerLayerBarElement> GatherSelectionLayerBarElements() const;
-	TArray<FStaggerKeyFrameElement> GatherSelectionKeyFrameElements() const;
+	TArray<FAvaStaggerBarElement> GatherSelectionBarElements(const TSharedPtr<UE::Sequencer::FSequencerSelection>& InSequencerSelection) const;
+	TArray<FAvaStaggerKeyElement> GatherSelectionKeyElements() const;
 
 	FFrameNumber CalculateLocalCurveOffset(const float InCurveTime, const TRange<FFrameNumber>& InRange) const;
 
-	FFrameNumber FindNextStaggerLocation(const FStaggerLayerBarElement& InElement
+	FFrameNumber FindNextStaggerLocation(const FAvaStaggerBarElement& InElement
 		, const int32 InElementIndex
 		, const FFrameNumber InFirstFrame
 		, const FFrameNumber InCurrentFrame) const;
-	FFrameNumber FindNextStaggerLocation(const FStaggerKeyFrameElement& InElement
+	FFrameNumber FindNextStaggerLocation(const FAvaStaggerKeyElement& InElement
 		, const int32 InElementIndex
 		, const FFrameNumber InFirstFrame
 		, const FFrameNumber InCurrentFrame) const;
 
-	void StaggerLayers();
-    void StaggerKeyFrames();
+	void StaggerBarElements();
+    void StaggerKeyElements();
 
-	static void SetKeyFrameElementTime(const FStaggerKeyFrameElement& InElement, const FFrameNumber InKeyTime);
+	static void SetKeyElementTime(const FAvaStaggerKeyElement& InElement, const FFrameNumber InKeyTime);
 
 	template<typename InElementType>
 	static void FindFirstFrameInTimeline(const TArray<InElementType>& InElements, FFrameNumber& OutFrame)
@@ -177,11 +166,11 @@ private:
 	TStrongObjectPtr<UAvaSequencerStaggerSettings> Settings;
 
 	// Cached values at the start of auto-updating
-	TArray<FStaggerLayerBarElement> OriginalLayerBarElements;
-	TArray<FStaggerKeyFrameElement> OriginalKeyFrameElements;
+	TArray<FAvaStaggerBarElement> OriginalBarElements;
+	TArray<FAvaStaggerKeyElement> OriginalKeyElements;
 
-	int32 CachedLayerBarCount = 0;
-	int32 CachedKeyframeCount = 0;
+	int32 CachedBarCount = 0;
+	int32 CachedKeyCount = 0;
 
 	TRange<FFrameNumber> CachedRange;
 	FFrameNumber CachedRangeSize = 0;
