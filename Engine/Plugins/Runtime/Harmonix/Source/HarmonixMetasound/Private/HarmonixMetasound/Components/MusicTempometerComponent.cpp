@@ -11,6 +11,7 @@ UMusicTempometerComponent::UMusicTempometerComponent()
 	SetTickGroup(TG_PrePhysics);
 
 	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bAllowTickOnDedicatedServer = false;
 	PrimaryComponentTick.SetPriorityIncludingPrerequisites(true);
 }
 
