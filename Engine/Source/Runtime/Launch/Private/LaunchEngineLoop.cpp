@@ -2716,6 +2716,13 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	// Add the default engine shader dir
 	AddShaderSourceDirectoryMapping(TEXT("/Engine"), FPlatformProcess::ShaderDir());
 
+	// Add <PROJECT>/Shaders/ folder to virtual shader include directories
+	const FString ProjectShaderPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders"));
+	if (FPaths::DirectoryExists(ProjectShaderPath))
+	{
+		AddShaderSourceDirectoryMapping(TEXT("/Project"), ProjectShaderPath);
+	}
+
 #if WITH_EDITOR
 	{
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
