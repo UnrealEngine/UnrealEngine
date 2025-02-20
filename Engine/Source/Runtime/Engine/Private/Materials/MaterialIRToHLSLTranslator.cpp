@@ -466,17 +466,33 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerDimensional(const MIR::FDimensional* Dimensional) 
 	{
+		TArrayView<MIR::FValue* const> Components = Dimensional->GetComponents();
 		MIR::FPrimitiveTypePtr ArithmeticType = Dimensional->Type->AsPrimitive();
-		check(ArithmeticType && ArithmeticType->IsVector());
-
-		Printer << ScalarKindToString(ArithmeticType->ScalarKind) << ArithmeticType->NumRows << BeginArgs;
-
-		for (MIR::FValue* Component : Dimensional->GetComponents())
+		check(ArithmeticType && !ArithmeticType->IsScalar());
+		
+		// In order to generate smaller and tidier HLSL, first check whether all components
+		// of this dimensional are actually the same. If so, we can simply emit the 
+		// component and cast it to the type.
+		bool bSameComponents = true;
+		for (int32 i = 1; bSameComponents && i < Components.Num(); ++i)
 		{
-			Printer << ListSeparator << LowerValue(Component);
+			bSameComponents &= (Components[i] == Components[0]);
+		}
+		
+		if (bSameComponents)
+		{
+			Printer << TEXT("(") << LowerType(ArithmeticType) << TEXT(")") << LowerValue(Components[0]);
+		}
+		else
+		{
+			Printer << LowerType(ArithmeticType) << BeginArgs;
+			for (MIR::FValue* Component : Components)
+			{
+				Printer << ListSeparator << LowerValue(Component);
+			}
+			Printer << EndArgs;
 		}
 
-		Printer << EndArgs;
 	}
 
 	void LowerSetMaterialOutput(const MIR::FSetMaterialOutput* Output)
