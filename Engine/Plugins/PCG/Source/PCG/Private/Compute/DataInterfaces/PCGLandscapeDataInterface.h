@@ -39,7 +39,7 @@ class UPCGLandscapeDataProvider : public UComputeDataProvider
 	GENERATED_BODY()
 
 public:
-	void Initialize(ALandscape* InLandscape, const FBox& Bounds);
+	void Init(ALandscape* InLandscape, const FBox& Bounds);
 
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;

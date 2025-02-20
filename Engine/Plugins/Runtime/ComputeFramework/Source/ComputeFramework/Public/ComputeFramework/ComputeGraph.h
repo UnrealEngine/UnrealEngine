@@ -109,12 +109,14 @@ public:
 	bool ValidateGraph(FString* OutErrors = nullptr);
 
 	/** 
-	 * Create UComputeDataProvider objects to match the current UComputeDataInterface objects. 
+	 * Create UComputeDataProvider objects to match the current UComputeDataInterface objects and initialize them. 
 	 * We attempt to setup bindings from the InBindingObjects.
 	 * The caller is responsible for any data provider binding not handled by the default behavior.
 	 */
 	void CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject>& InBindingObject, TArray< TObjectPtr<UComputeDataProvider> >& InOutDataProviders) const;
 
+	/** Initialize the data providers. */
+	void InitializeDataProviders(int32 InBindingIndex, TObjectPtr<UObject>& InBindingObject, TArray< TObjectPtr<UComputeDataProvider> >& InDataProviders) const;
 
 	/** Returns true if there is a valid DataProvider entry for each of our DataInterfaces. */
 	bool ValidateProviders(TArray< TObjectPtr<UComputeDataProvider> > const& DataProviders) const;
@@ -156,6 +158,8 @@ private:
 	FComputeGraphRenderProxy* CreateRenderProxy() const;
 	/** Release the render proxy. */
 	void ReleaseRenderProxy(FComputeGraphRenderProxy* InProxy) const;
+	/** Returns input and output masks for the given data interface. */
+	void GetDataInterfaceInputOutputMasks(int32 InDataInterfaceIndex, uint64& OutInputMask, uint64& OutOutputMask) const;
 
 #if WITH_EDITOR
 	/** Build the HLSL source for a kernel with its linked data interfaces. */

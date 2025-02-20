@@ -7,6 +7,7 @@
 #include "Containers/StridedView.h"
 #include "ComputeDataProvider.generated.h"
 
+class UComputeDataInterface;
 class FComputeDataProviderRenderProxy;
 struct FComputeKernelPermutationVector;
 class FRDGBuilder;
@@ -23,6 +24,9 @@ class COMPUTEFRAMEWORK_API UComputeDataProvider : public UObject
 	GENERATED_BODY()
 
 public:
+	/** Set up the data provider from the given data interface and binding. */
+	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) {}
+
 	/** Return false if the provider has not been fully initialized. */
 	UE_DEPRECATED(5.2, "Implement any validation in FComputeDataProviderRenderProxy::IsValid().")
 	virtual bool IsValid() const { return true; }
@@ -32,6 +36,9 @@ public:
 	 * Currently these are created and destroyed per frame by the FComputeGraphInstance.
 	 */
 	virtual FComputeDataProviderRenderProxy* GetRenderProxy() { return nullptr; }
+
+	/** Reset state and release any held resources. */
+	virtual void Reset() {}
 };
 
 /**

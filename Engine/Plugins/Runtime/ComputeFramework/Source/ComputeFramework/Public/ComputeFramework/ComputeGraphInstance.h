@@ -26,10 +26,19 @@ public:
 	void SetGraphSortPriority(uint8 InPriority) { GraphSortPriority = InPriority; }
 
 	/** 
-	 * Create the Data Provider objects for a single binding of a ComputeGraph. 
+	 * Create and initialize the Data Provider objects for a single binding of a ComputeGraph. 
 	 * The type of binding object is expected to match the associated Binding on the UComputeGraph.
 	 */
 	void CreateDataProviders(UComputeGraph* InComputeGraph, int32 InBindingIndex, TObjectPtr<UObject> InBindingObject);
+
+	/**
+	 * Initialize the Data Provider objects for a single binding of a ComputeGraph.
+	 * The type of binding object is expected to match the associated Binding on the UComputeGraph.
+	 */
+	void InitializeDataProviders(UComputeGraph* InComputeGraph, int32 InBindingIndex, TObjectPtr<UObject> InBindingObject);
+
+	/** Clear the state within the Data Provider objects. */
+	void ResetDataProviders();
 
 	/** Create the Data Provider objects. */
 	void DestroyDataProviders();

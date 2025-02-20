@@ -290,7 +290,7 @@ UComputeDataProvider* UPCGLandscapeDataInterface::CreateDataProvider(TObjectPtr<
 					{
 						if (TestLandscape(Landscape))
 						{
-							DataProvider->Initialize(Landscape, ComponentBounds);
+							DataProvider->Init(Landscape, ComponentBounds);
 							break;
 						}
 					}
@@ -302,7 +302,7 @@ UComputeDataProvider* UPCGLandscapeDataInterface::CreateDataProvider(TObjectPtr<
 	return DataProvider;
 }
 
-void UPCGLandscapeDataProvider::Initialize(ALandscape* InLandscape, const FBox& Bounds)
+void UPCGLandscapeDataProvider::Init(ALandscape* InLandscape, const FBox& Bounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataProvider::Initialize);
 	check(IsInGameThread());

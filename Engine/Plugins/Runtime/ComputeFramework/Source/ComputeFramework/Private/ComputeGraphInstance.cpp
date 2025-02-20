@@ -21,6 +21,25 @@ void FComputeGraphInstance::CreateDataProviders(UComputeGraph* InComputeGraph, i
 	}
 }
 
+void FComputeGraphInstance::InitializeDataProviders(UComputeGraph* InComputeGraph, int32 InBindingIndex, TObjectPtr<UObject> InBindingObject)
+{
+	if (InComputeGraph != nullptr)
+	{
+		InComputeGraph->InitializeDataProviders(InBindingIndex, InBindingObject, DataProviders);
+	}
+}
+
+void FComputeGraphInstance::ResetDataProviders()
+{
+	for (UComputeDataProvider* DataProvider : DataProviders)
+	{
+		if (DataProvider)
+		{
+			DataProvider->Reset();
+		}
+	}
+}
+
 void FComputeGraphInstance::DestroyDataProviders()
 {
 	DataProviders.Reset();

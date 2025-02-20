@@ -245,6 +245,8 @@ bool UComputeGraph::ValidateProviders(TArray< TObjectPtr<UComputeDataProvider> >
 
 void UComputeGraph::CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject>& InBindingObject, TArray< TObjectPtr<UComputeDataProvider> >& InOutDataProviders) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UComputeGraph::CreateDataProviders);
+
 	InOutDataProviders.SetNumZeroed(DataInterfaces.Num());
 
 	if (ensure(Bindings.IsValidIndex(InBindingIndex)) && (!InBindingObject || InBindingObject.IsA(Bindings[InBindingIndex])))
@@ -261,25 +263,50 @@ void UComputeGraph::CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject
 					// Gather which input/output bindings are connected in the graph.
 					uint64 InputMask = 0;
 					uint64 OutputMask = 0;
-					for (FComputeGraphEdge const& GraphEdge : GraphEdges)
-					{
-						if (GraphEdge.DataInterfaceIndex == DataInterfaceIndex)
-						{
-							if (GraphEdge.bKernelInput)
-							{
-								InputMask |= 1llu << GraphEdge.DataInterfaceBindingIndex;
-							}
-							else
-							{
-								OutputMask |= 1llu << GraphEdge.DataInterfaceBindingIndex;
-							}
-						}
-					}
+					GetDataInterfaceInputOutputMasks(DataInterfaceIndex, InputMask, OutputMask);
 
-					DataProvider = DataInterface->CreateDataProvider(InBindingObject, InputMask, OutputMask);
+					DataProvider = DataInterface->CreateDataProvider();
+
+					if (DataProvider)
+					{
+						DataProvider->Initialize(DataInterface, InBindingObject, InputMask, InputMask);
+					}
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					else
+					{
+						// Legacy fall back - try to use previous CreateDataProvider path.
+						DataProvider = DataInterface->CreateDataProvider(InBindingObject, InputMask, OutputMask);
+					}
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 
 				InOutDataProviders[DataInterfaceIndex] = DataProvider;
+			}
+		}
+	}
+}
+
+void UComputeGraph::InitializeDataProviders(int32 InBindingIndex, TObjectPtr<UObject>& InBindingObject, TArray< TObjectPtr<UComputeDataProvider> >& InDataProviders) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UComputeGraph::InitializeDataProviders);
+
+	if (ensure(Bindings.IsValidIndex(InBindingIndex)) && (!InBindingObject || InBindingObject.IsA(Bindings[InBindingIndex])))
+	{
+		for (int32 DataInterfaceIndex = 0; DataInterfaceIndex < DataInterfaces.Num(); ++DataInterfaceIndex)
+		{
+			if (ensure(DataInterfaceToBinding.IsValidIndex(DataInterfaceIndex)) && DataInterfaceToBinding[DataInterfaceIndex] == InBindingIndex
+				&& ensure(InDataProviders.IsValidIndex(DataInterfaceIndex)) && ensure(InDataProviders[DataInterfaceIndex]))
+			{
+				UComputeDataInterface const* DataInterface = DataInterfaces[DataInterfaceIndex];
+				if (DataInterface != nullptr)
+				{
+					// Gather which input/output bindings are connected in the graph.
+					uint64 InputMask = 0;
+					uint64 OutputMask = 0;
+					GetDataInterfaceInputOutputMasks(DataInterfaceIndex, InputMask, OutputMask);
+
+					InDataProviders[DataInterfaceIndex]->Initialize(DataInterface, InBindingObject, InputMask, InputMask);
+				}
 			}
 		}
 	}
@@ -515,6 +542,24 @@ void UComputeGraph::ReleaseRenderProxy(FComputeGraphRenderProxy* InRenderProxy) 
 		{
 			delete InRenderProxy;
 		});
+	}
+}
+
+void UComputeGraph::GetDataInterfaceInputOutputMasks(int32 InDataInterfaceIndex, uint64& OutInputMask, uint64& OutOutputMask) const
+{
+	for (FComputeGraphEdge const& GraphEdge : GraphEdges)
+	{
+		if (GraphEdge.DataInterfaceIndex == InDataInterfaceIndex)
+		{
+			if (GraphEdge.bKernelInput)
+			{
+				OutInputMask |= 1llu << GraphEdge.DataInterfaceBindingIndex;
+			}
+			else
+			{
+				OutOutputMask |= 1llu << GraphEdge.DataInterfaceBindingIndex;
+			}
+		}
 	}
 }
 

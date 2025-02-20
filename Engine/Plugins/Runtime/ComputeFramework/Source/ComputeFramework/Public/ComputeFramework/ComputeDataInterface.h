@@ -56,5 +56,8 @@ public:
 	/** Get class of UObject required to instantiate a UComputeDataProvider from this interface. */
 	virtual UClass* GetBindingType() const { return nullptr; }
 	/** Instantiate an associated UComputeDataProvider. */
+	virtual UComputeDataProvider* CreateDataProvider() const { return nullptr; }
+
+	UE_DEPRECATED(5.6, "Use the no-argument version together with UComputeDataProvider::Initialize()")
 	virtual UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const { return nullptr; }
 };
