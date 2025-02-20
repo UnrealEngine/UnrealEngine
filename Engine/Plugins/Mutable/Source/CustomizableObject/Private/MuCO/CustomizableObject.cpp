@@ -2592,7 +2592,7 @@ namespace MutablePrivate
 						NewFile.DataType = CategoryID.DataType;
 						NewFile.ResourceType = CategoryID.ResourceType;
 						NewFile.Flags = CategoryID.Flags;
-						NewFile.Id = FileID; 
+						NewFile.Id = FileID + Category->FirstFile;
 
 						FileIndex = NumBulkDataFiles;
 						++NumBulkDataFiles;
