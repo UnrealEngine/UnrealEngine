@@ -470,16 +470,21 @@ FIoBlockHash FIoChunkEncoding::HashBlock(FMemoryView Block)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FIoChunkBlockDecoder::Set(IIoChunkBlockDecoder& InDefault)
+void FIoChunkBlockDecoder::Set(IIoChunkBlockDecoder& InInstance)
 {
-	check(Default == nullptr);
-	Default = &InDefault;
+	check(Instance == nullptr);
+	Instance = &InInstance;
 }
 
 IIoChunkBlockDecoder& FIoChunkBlockDecoder::Get()
 {
-	check(Default);
-	return *Default;
+	check(Instance);
+	return *Instance;
 }
 
-IIoChunkBlockDecoder* FIoChunkBlockDecoder::Default = nullptr;
+void FIoChunkBlockDecoder::Release()
+{
+	Instance = nullptr;
+}
+
+IIoChunkBlockDecoder* FIoChunkBlockDecoder::Instance = nullptr;

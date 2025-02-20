@@ -2,6 +2,7 @@
 
 #include "IPlatformFilePak.h"
 #include "HAL/FileManager.h"
+#include "IO/PlatformIoDispatcher.h"
 #include "Math/GuardedInt.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/CommandLine.h"
@@ -35,6 +36,7 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Async/MappedFileHandle.h"
 #include "IoDispatcherFileBackend.h"
+#include "FileIoDispatcherBackend.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
 
@@ -5640,7 +5642,15 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 			}
 
 			FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
-			IoDispatcherFileBackend = CreateIoDispatcherFileBackend();
+			// Use the new file I/O store backend if the platform I/O dispatcher is enabled
+			if (UE::IPlatformIoDispatcher* PlatformIoDispatcher = UE::FPlatformIoDispatcher::TryGet())
+			{
+				IoDispatcherFileBackend = UE::IoStore::MakeFileIoDispatcherBackend();
+			}
+			else
+			{
+				IoDispatcherFileBackend = CreateIoDispatcherFileBackend();
+			}
 			IoDispatcher.Mount(IoDispatcherFileBackend.ToSharedRef());
 			PackageStoreBackend = MakeShared<FFilePackageStoreBackend>();
 			FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef());

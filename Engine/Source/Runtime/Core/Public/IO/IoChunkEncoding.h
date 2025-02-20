@@ -157,9 +157,10 @@ public:
 class FIoChunkBlockDecoder
 {
 public:
-	CORE_API static void					Set(IIoChunkBlockDecoder& Default); 
+	CORE_API static void					Set(IIoChunkBlockDecoder& Instance);
 	CORE_API static IIoChunkBlockDecoder&	Get();
+	CORE_API static void					Release();
 
 private:
-	static IIoChunkBlockDecoder* Default;
+	static IIoChunkBlockDecoder* Instance;
 };

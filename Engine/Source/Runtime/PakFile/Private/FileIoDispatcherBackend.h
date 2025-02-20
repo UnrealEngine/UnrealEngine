@@ -22,4 +22,6 @@ public:
 	virtual void							ReopenAllFileHandles() = 0;
 };
 
+TSharedPtr<IFileIoDispatcherBackend> MakeFileIoDispatcherBackend();
+
 } // namespace UE::IoStore

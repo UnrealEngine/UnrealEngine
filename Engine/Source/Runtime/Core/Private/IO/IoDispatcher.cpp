@@ -3,13 +3,18 @@
 #include "IO/IoDispatcher.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "Async/Fundamental/Scheduler.h"
 #include "Containers/Ticker.h"
+#include "Misc/CommandLine.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/Event.h"
 #include "IO/IoDispatcherBackend.h"
+#include "IO/IoDispatcherConfig.h"
+#include "IO/IoDispatcherChunkDecoder.h"
 #include "IO/IoDispatcherPrivate.h"
 #include "IO/IoOffsetLength.h"
+#include "IO/PlatformIoDispatcher.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ScopeLock.h"
@@ -343,6 +348,34 @@ public:
 			RequestAllocator->Trim();
 			BatchAllocator.Trim();
 		});
+
+		ChunkBlockDecoder.Initialize(GIoDispatcherDecompressionWorkerCount, GIoDispatcherMaxConsecutiveDecompressionJobs, UE::Tasks::ETaskPriority::BackgroundNormal);
+		FIoChunkBlockDecoder::Set(ChunkBlockDecoder);
+
+		OversubscriptionLimitReached = 
+			LowLevelTasks::FScheduler::Get().GetOversubscriptionLimitReachedEvent().AddLambda(
+				[this]()
+				{
+					bTaskSchedulerOversubscribed.store(true, std::memory_order_relaxed);
+					DispatcherEvent->Trigger();
+				}
+			);
+
+		if (IsPlatformIoDispatcherEnabled())
+		{
+			UE::FPlatformIoDispatcherCreateParams CreateParams
+			{
+				.bMultithreaded = bInIsMultithreaded,
+				.bForceGeneric	= !bInIsMultithreaded
+			};
+#if !UE_BUILD_SHIPPING
+			if (FParse::Param(FCommandLine::Get(), TEXT("forcegenericio")))
+			{
+				CreateParams.bForceGeneric = true;
+			}
+#endif
+			UE::FPlatformIoDispatcher::Create(MoveTemp(CreateParams));
+		}
 	}
 
 	~FIoDispatcherImpl()
@@ -355,6 +388,8 @@ public:
 		FCoreDelegates::GetMemoryTrimDelegate().Remove(MemoryTrimDelegateHandle);
 		BackendContext->WakeUpDispatcherThreadDelegate.Unbind();
 		RequestAllocator->ReleaseRef();
+		FIoChunkBlockDecoder::Release();
+		UE::FPlatformIoDispatcher::Shutdown();	
 	}
 
 	void Initialize()
@@ -364,6 +399,7 @@ public:
 			return;
 		}
 		bIsInitialized = true;
+		UE::FPlatformIoDispatcher::Initialize();
 		if (!Backends.IsEmpty())
 		{
 			for (const FBackendAndPriority& Backend : Backends)
@@ -604,6 +640,16 @@ public:
 		{
 			LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
 			ProcessIncomingRequests();
+			if (UE::IPlatformIoDispatcher* PlatformDispatcher = UE::FPlatformIoDispatcher::TryGet())
+			{
+				for (;;)
+				{
+					if (PlatformDispatcher->Tick() == false)
+					{
+						break;
+					}
+				}
+			}
 			while (PendingIoRequestsCount > 0)
 			{
 				ProcessCompletedRequests();
@@ -874,6 +920,10 @@ private:
 			}
 			ProcessIncomingRequests();
 			ProcessCompletedRequests();
+			while(bTaskSchedulerOversubscribed.load(std::memory_order_relaxed))
+			{
+				bTaskSchedulerOversubscribed = ChunkBlockDecoder.TryRetractAndExecuteDecodeTasks();
+			}
 		}
 
 		ProcessIncomingRequests();
@@ -909,9 +959,12 @@ private:
 	uint64 PendingIoRequestsCount = 0;
 	int64 TotalLoaded = 0;
 	FIoRequestStats RequestStats;
+	UE::FIoDispatcherChunkBlockDecoder ChunkBlockDecoder;
 	bool bIsInitialized = false;
 	UE::FMutex WaitingMutex;
 	UE::FMutex UpdateMutex;
+	FDelegateHandle OversubscriptionLimitReached;
+	std::atomic_bool bTaskSchedulerOversubscribed{false};
 };
 
 FIoDispatcher::FIoDispatcher()

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IO/IoDispatcherConfig.h"
+#include "Misc/CommandLine.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/Parse.h"
 
 int32 GIoDispatcherBufferSizeKB = 256;
 static FAutoConsoleVariableRef CVar_IoDispatcherBufferSizeKB(
@@ -95,9 +97,34 @@ static FAutoConsoleVariableRef CVar_GIoDispatcherDecompressOnIdle(
 	TEXT("When enabled the I/O dispatcher thread will help out decompress chunk blocks when idle.")
 );
 
-int32 GIoDispatcherMaxConsecutiveDecompressionJobs = 2;
+int32 GIoDispatcherMaxConsecutiveDecompressionJobs = 4;
 static FAutoConsoleVariableRef CVar_IoDispatcherMaxConsecutiveDecompressionJobs(
 	TEXT("s.IoDispatcherMaxConsecutiveDecompressionJobs"),
 	GIoDispatcherMaxConsecutiveDecompressionJobs,
 	TEXT("Max consecutive decompression jobs before re-launching tasks.")
 );
+
+int32 GIoDispatcherMaxResolveBatchSize = 512;
+static FAutoConsoleVariableRef CVar_IoDispatcherMaxResolveBatchSize(
+	TEXT("s.IoDispatcherMaxResolveBatchSize"),
+	GIoDispatcherMaxResolveBatchSize,
+	TEXT("")
+);
+
+bool IsPlatformIoDispatcherEnabled()
+{
+#if !UE_BUILD_SHIPPING
+	static struct FIoDispatcherConfig
+	{
+		bool bPlatformIoDispatcherEnabled;
+		FIoDispatcherConfig(const TCHAR* CmdLine)
+		{
+			bPlatformIoDispatcherEnabled = FParse::Param(CmdLine, TEXT("PlatformIo"));
+		}
+	} IoDispatcherConfig(FCommandLine::Get());
+
+	return IoDispatcherConfig.bPlatformIoDispatcherEnabled;
+#else
+	return false;
+#endif
+}

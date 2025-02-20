@@ -62,6 +62,7 @@ class FOutputDevice;
 class IAsyncReadFileHandle;
 class IMappedFileHandle;
 namespace UE::PakFile::Private { class FPakFileDirectoryVisitorBase; }
+namespace UE::IoStore { class IFileIoDispatcherBackend; }
 struct FIoContainerHeader;
 
 PAKFILE_API DECLARE_LOG_CATEGORY_EXTERN(LogPakFile, Log, All);
@@ -1985,7 +1986,7 @@ class FPakPlatformFile : public IPlatformFile
 	FString IniFileExtension;
 	/** The filename for the gameusersettings ini file, used for excluding ini files, but not gameusersettings */
 	FString GameUserSettingsIniFilename;
-	TSharedPtr<FFileIoStore> IoDispatcherFileBackend;
+	TSharedPtr<UE::IoStore::IFileIoDispatcherBackend> IoDispatcherFileBackend;
 	TSharedPtr<FFilePackageStoreBackend> PackageStoreBackend;
 
 	FTSTicker::FDelegateHandle RetireReadersHandle;

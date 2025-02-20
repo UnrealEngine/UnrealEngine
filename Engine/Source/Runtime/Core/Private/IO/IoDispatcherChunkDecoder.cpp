@@ -7,6 +7,7 @@ namespace UE
 {
 
 TRACE_DECLARE_INT_COUNTER(ChunkDecoderQueueCount, TEXT("IoDispatcher/ChunkDecoderQueueCount"));
+TRACE_DECLARE_INT_COUNTER(AvailableChunkDecoderWorkerCount, TEXT("IoDispatcher/AvailableChunkDecoderWorkerCount"));
 
 void FIoDispatcherChunkBlockDecoder::Enqueue(FIoChunkBlockDecodeRequest&& DecodeRequest)
 {
@@ -20,6 +21,7 @@ void FIoDispatcherChunkBlockDecoder::Enqueue(FIoChunkBlockDecodeRequest&& Decode
 			Ctx				= NextFreeContext;
 			NextFreeContext	= Ctx->Next;
 			Ctx->Next		= nullptr;
+			TRACE_COUNTER_DECREMENT(AvailableChunkDecoderWorkerCount);
 		}
 		else
 		{
@@ -47,6 +49,7 @@ void FIoDispatcherChunkBlockDecoder::Initialize(uint32 InMaxWorkerCount, uint32 
 	{
 		Ctx.Next		= NextFreeContext;
 		NextFreeContext	= &Ctx;
+		TRACE_COUNTER_INCREMENT(AvailableChunkDecoderWorkerCount);
 	}
 }
 
@@ -67,7 +70,10 @@ bool FIoDispatcherChunkBlockDecoder::TryRetractAndExecuteDecodeTasks()
 			Task = DecodeContexts[ContextIndex].Task;
 			ContextIndex++;
 		}
-		Task.TryRetractAndExecute();
+		if (Task.IsValid())
+		{
+			Task.TryRetractAndExecute();
+		}
 		bOversubscribed = LowLevelTasks::FScheduler::Get().IsOversubscriptionLimitReached(TaskPriority);
 	}
 
@@ -141,6 +147,7 @@ void FIoDispatcherChunkBlockDecoder::TryDequeueAndLaunchDecodeTasks()
 			DecodeRequest			= MoveTemp(QueueEntry->Request);
 			QueueEntryAllocator.Destroy(QueueEntry);
 			TRACE_COUNTER_DECREMENT(ChunkDecoderQueueCount);
+			TRACE_COUNTER_DECREMENT(AvailableChunkDecoderWorkerCount);
 		}
 
 		check(DecodeRequest.IsValid());
@@ -173,6 +180,7 @@ void FIoDispatcherChunkBlockDecoder::LaunchDecodeTask(FDecodeContext& Ctx, FIoCh
 				UE::TUniqueLock Lock(Mutex);
 				Ctx.Next		= NextFreeContext;
 				NextFreeContext = &Ctx;
+				TRACE_COUNTER_INCREMENT(AvailableChunkDecoderWorkerCount);
 
 				if (DecodeRequest.IsValid())
 				{
