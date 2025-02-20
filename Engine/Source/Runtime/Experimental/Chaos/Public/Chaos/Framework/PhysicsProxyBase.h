@@ -340,6 +340,11 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 
 	virtual const bool DirectionalDecay(Chaos::FVec3 Direction, float ErrorDirectionalDecayMultiplier) override
 	{
+		if (ErrorX.IsNearlyZero())
+		{
+			return false;
+		}
+
 		ErrorDirectionalDecayMultiplier = ErrorInterpolationSettings.Get() ? ErrorInterpolationSettings.Get()->ErrorDirectionalDecayMultiplier : ErrorDirectionalDecayMultiplier;
 		if (ErrorDirectionalDecayMultiplier > 0.0f && IsErrorSmoothing() && SimTicks > 0)
 		{
