@@ -913,9 +913,9 @@ public:
 	inline EShaderFrequency GetFrequency() const { return Target.GetFrequency(); }
 	inline const FShaderTarget GetTarget() const { return Target; }
 	inline bool IsFrozen() const { return Type.IsFrozen(); }
-	inline uint32 GetNumInstructions() const { return NumInstructions; }
 
 #if WITH_EDITORONLY_DATA
+	inline uint32 GetNumInstructions() const { return NumInstructions; }
 	inline uint32 GetNumTextureSamplers() const { return NumTextureSamplers; }
 	inline uint32 GetCodeSize() const { return CodeSize; }
 	inline void SetNumInstructions(uint32 Value) { NumInstructions = Value; }
@@ -926,8 +926,10 @@ public:
 		return DummyStatMap;
 	}
 #else
+	inline uint32 GetNumInstructions() const { return 0u; }
 	inline uint32 GetNumTextureSamplers() const { return 0u; }
 	inline uint32 GetCodeSize() const { return 0u; }
+	inline void SetNumInstructions(uint32 Value) { }
 #endif
 
 	/** Finds an automatically bound uniform buffer matching the given uniform buffer type if one exists, or returns an unbound parameter. */
@@ -1024,7 +1026,7 @@ private:
 	LAYOUT_FIELD(int32, ResourceIndex);
 
 	/** The number of instructions the shader takes to execute. */
-	LAYOUT_FIELD(uint32, NumInstructions);
+	LAYOUT_FIELD_EDITORONLY(uint32, NumInstructions);
 
 	/** Truncated version of OutputHash, intended for sorting. Not suitable for unique shader identification. */
 	LAYOUT_FIELD(uint32, SortKey);

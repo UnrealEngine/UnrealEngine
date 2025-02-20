@@ -10,4 +10,4 @@ OpenColorIOShaderDerivedDataVersion.h: Derived data version for OpenColorIO shad
 
 // In case of merge conflicts with DDC versions, you MUST generate a new GUID and set this new
 // guid as version
-#define OPENCOLORIO_DERIVEDDATA_VER		TEXT("1D868D37-BB45-4052-A0D7-85FFDD870812")
+#define OPENCOLORIO_DERIVEDDATA_VER		TEXT("A03A807F-923B-48AE-AA2A-77A1E51A6394")
