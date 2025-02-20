@@ -2458,6 +2458,9 @@ int32 UHierarchicalInstancedStaticMeshComponent::AddInstance(const FTransform& I
 {
 	SCOPE_CYCLE_COUNTER(STAT_HISMCAddInstance);
 
+	// Initialize the seed here even if the rebuild doesn't happen now to prevent races with being renamed by the time the mesh compiles
+	InitializeInstancingRandomSeed();
+
 	int32 InstanceIndex = UInstancedStaticMeshComponent::AddInstance(InstanceTransform, bWorldSpace);
 
 	// The tree will be fully rebuilt once the static mesh compilation is finished, no need for incremental update in that case.
@@ -2488,6 +2491,9 @@ int32 UHierarchicalInstancedStaticMeshComponent::AddInstance(const FTransform& I
 TArray<int32> UHierarchicalInstancedStaticMeshComponent::AddInstances(const TArray<FTransform>& InstanceTransforms, bool bShouldReturnIndices, bool bWorldSpace, bool bUpdateNavigation)
 {
 	SCOPE_CYCLE_COUNTER(STAT_HISMCAddInstances);
+
+	// Initialize the seed here even if the rebuild doesn't happen now to prevent races with being renamed by the time the mesh compiles
+	InitializeInstancingRandomSeed();
 
 	TArray<int32> InstanceIndices = UInstancedStaticMeshComponent::AddInstances(InstanceTransforms, true, bWorldSpace, bUpdateNavigation);
 
