@@ -576,6 +576,11 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 						}
 						Payload.RoughnessData.y = MakeRoughnessSafe(Haziness.Roughness, PackedPayload.GetPathRoughness());
 						Payload.RoughnessData.z = Haziness.Weight;
+					#if CLEAR_COAT_BOTTOM_NORMAL
+						Payload.BottomNormalOct16bits = SLAB_HAZINESS(BSDF) >> 16;
+					#else
+						Payload.BottomNormalOct16bits = 0;
+					#endif
 					}
 					Payload.Anisotropy = BSDF_GETHASANISOTROPY(BSDF) ? SLAB_ANISOTROPY(BSDF) : 0.0;
 					if (BSDF_GETHASFUZZ(BSDF))

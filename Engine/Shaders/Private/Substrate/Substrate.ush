@@ -740,6 +740,11 @@ float3 SubstrateGetSimpleCoatBottomNormal(float2 BottomNormalOct, float3 TopWorl
 	return OctahedronToUnitVector(OctNormal);
 }
 
+float2 UnpackBottomNormalOct(uint BottomNormalOct16bits)
+{
+	return float2(UnpackR8((BottomNormalOct16bits >> 0) & 0xFF), UnpackR8((BottomNormalOct16bits >> 8) & 0xFF));
+}
+
 FHaziness InitialiseHaziness()
 {
 	FHaziness Haziness = (FHaziness)0;
@@ -764,8 +769,7 @@ FHaziness UnpackHaziness(uint Data)
 	Haziness.Weight				= float(uint((Data>>8) & 0x7F)) * (1.0f / 127.0f);
 	Haziness.Roughness			= UnpackR8(Data);
 #if CLEAR_COAT_BOTTOM_NORMAL
-	Haziness.BottomNormalOct.x = UnpackR8((Data >> 16) & 0xFF);
-	Haziness.BottomNormalOct.y = UnpackR8((Data >> 24) & 0xFF);
+	Haziness.BottomNormalOct = UnpackBottomNormalOct(Data >> 16);
 #endif
 	return Haziness;
 }

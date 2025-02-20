@@ -149,6 +149,20 @@ float4 PayloadDecodeRoughnessAniso(uint rgba)
 	return float4(r, g, b, a);
 }
 
+uint PayloadEncodeFuzzAndBottomNormal(float FuzzAmount, float FuzzRoughness, uint BottomNormalOct16bits)
+{
+	uint r = uint(floor(saturate(FuzzAmount) * 255.0 + 0.5));
+	uint g = uint(floor(saturate(FuzzRoughness) * 255.0 + 0.5));
+	return (r << 24) | (g << 16) | (BottomNormalOct16bits & 0xFFFF);
+}
+
+void PayloadDecodeFuzzAndBottomNormal(uint rgba, inout float FuzzAmount, inout float FuzzRoughness, inout uint BottomNormalOct16bits)
+{
+	FuzzAmount = float((rgba >> 24)) * (1.0 / 255.0);
+	FuzzRoughness = float((rgba >> 16) & 255) * (1.0 / 255.0);
+	BottomNormalOct16bits = rgba & 0xFFFF;
+}
+
 float3 AdjustShadingNormal(float3 ShadingNormal, float3 GeoNormal, float3 RayDirection)
 {
 	// Clip shading normal in a view dependent way such that the reflection stays above the geometric normal
@@ -289,7 +303,6 @@ struct FPackedPathTracingPayload : FMinimalPayload
 	                                                  f16tof32(PackedData[12])); }
 	float UnpackPhaseG()              { return f16tof32(PackedData[12] >> 16); }
 	float3 UnpackFuzzColor()          { return PayloadDecodeLDRColor(PackedData[13]); }
-	float2 UnpackFuzzData()           { return UnpackFloat2FromUInt(PackedData[14]); }
 	float3 UnpackWeightV()            { return PayloadDecodeLDRColor(PackedData[15]); }
 	float3 UnpackTransmittanceN()     { return PayloadDecodeLDRColor(PackedData[16]); }
 
@@ -455,6 +468,7 @@ struct FPathTracingPayload : FMinimalPayload
 	float3 SpecularColor;
 	float3 SpecularEdgeColor;
 	float3 RoughnessData; // r0,r1,rblend
+	uint BottomNormalOct16bits;
 	float  Anisotropy;
 	float3 WorldTangent;
 	float3 MeanFreePath;
@@ -774,7 +788,7 @@ FPackedPathTracingPayload PackPathTracingPayload(FPathTracingPayload Input)
 	Output.PackedData[11] = PackFloat2ToUInt(float2(Input.MeanFreePath.xy));
 	Output.PackedData[12] = PackFloat2ToUInt(float2(Input.MeanFreePath.z, Input.PhaseG));
 	Output.PackedData[13] = PayloadEncodeLDRColor(Input.FuzzColor);
-    Output.PackedData[14] = PackFloat2ToUInt(float2(Input.FuzzAmount, Input.FuzzRoughness));
+	Output.PackedData[14] = PayloadEncodeFuzzAndBottomNormal(Input.FuzzAmount, Input.FuzzRoughness, Input.BottomNormalOct16bits);
 	Output.PackedData[15] = PayloadEncodeLDRColor(Input.WeightV);
 	Output.PackedData[16] = PayloadEncodeLDRColor(Input.TransmittanceN);
 	Output.PackedData[17] = PackFloat2ToUInt(float2(Input.SpecularProfileId, abs(Input.CoverageAboveAlongN)));
@@ -845,9 +859,7 @@ FPathTracingPayload UnpackPathTracingPayload(FPackedPathTracingPayload Input, FR
 	Output.MeanFreePath        = Input.UnpackMeanFreePath();
 	Output.PhaseG              = Input.UnpackPhaseG();
 	Output.FuzzColor           = Input.UnpackFuzzColor();
-	const float2 FuzzData      = Input.UnpackFuzzData();
-	Output.FuzzAmount          = FuzzData.x;
-	Output.FuzzRoughness       = FuzzData.y;
+	PayloadDecodeFuzzAndBottomNormal(Input.PackedData[14], Output.FuzzAmount, Output.FuzzRoughness, Output.BottomNormalOct16bits);
 	Output.WeightV             = Input.UnpackWeightV();
 	Output.TransmittanceN      = Input.UnpackTransmittanceN();
 	Output.CoverageAboveAlongN = Input.UnpackCoverageAboveAlongN();
