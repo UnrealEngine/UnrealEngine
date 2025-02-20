@@ -21,6 +21,12 @@ inline const TCHAR* TPropertyTypeFundamentals<Verse::TWriteBarrier<Verse::VValue
 	return TEXT("Verse::TWriteBarrier<Verse::VValue>");
 }
 
+template <typename T>
+struct TIsZeroConstructType<Verse::TWriteBarrier<T>>
+{
+	enum { Value = true };
+};
+
 template <>
 inline const TCHAR* TPropertyTypeFundamentals<Verse::VRestValue>::GetTypeName()
 {
@@ -30,14 +36,20 @@ inline const TCHAR* TPropertyTypeFundamentals<Verse::VRestValue>::GetTypeName()
 template <>
 inline Verse::VRestValue TPropertyTypeFundamentals<Verse::VRestValue>::GetDefaultPropertyValue()
 {
-	return Verse::VRestValue(0);
+	return Verse::VRestValue(Verse::EDefaultConstructVRestValue::UnsafeDoNotUse);
 }
 
 template <>
 inline Verse::VRestValue* TPropertyTypeFundamentals<Verse::VRestValue>::InitializePropertyValue(void* A)
 {
-	return new (A) Verse::VRestValue(0);
+	return new (A) Verse::VRestValue(Verse::EDefaultConstructVRestValue::UnsafeDoNotUse);
 }
+
+template <>
+struct TIsZeroConstructType<Verse::VRestValue>
+{
+	enum { Value = true };
+};
 
 // Template base class for the verse property types
 template <typename InTCppType>

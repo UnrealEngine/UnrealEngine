@@ -12,8 +12,14 @@ namespace Verse
 {
 struct VFrame;
 
+enum class EDefaultConstructVRestValue
+{
+	UnsafeDoNotUse
+}; // So we can construct empty VRestValues for VNI
+
 struct VRestValue
 {
+	VRestValue(EDefaultConstructVRestValue) {}
 	VRestValue(const VRestValue&) = default;
 	VRestValue& operator=(const VRestValue&) = default;
 

@@ -353,11 +353,15 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context)
 	// TODO: Migrate FSolarisInstantiationScope functionality here to determine Outer and SetFlags
 	// TODO: Set instancing graph properly
 	Parameters.Outer = GetTransientPackage();
-	Parameters.SetFlags = RF_NoFlags;
+	// We are using RF_BeingRegenerated to signal to UVerseClass::PostInitInstance that we don't want the root constructor to run on this object
+	// It is safe to repurpose this flag since it is otherwise just used for UClasses, and this object is guaranteed to not be a UClass
+	checkSlow(!ObjectUClass->IsChildOf(UClass::StaticClass()));
+	Parameters.SetFlags = RF_BeingRegenerated;
 	UObject* NewObject = StaticConstructObject_Internal(Parameters);
 	V_DIE_UNLESS(NewObject);
-	VNativeConstructorWrapper& WrappedObject = VNativeConstructorWrapper::New(Context, *NewObject);
+	NewObject->ClearFlags(RF_BeingRegenerated); // No longer needed once the object has been created
 
+	VNativeConstructorWrapper& WrappedObject = VNativeConstructorWrapper::New(Context, *NewObject);
 	return WrappedObject;
 }
 
@@ -748,6 +752,9 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		AddRedirect(ECoreRedirectFlags::Type_Class);
 
 		UeClassOrStruct = UeClass = NewObject<UVerseClass>(UePackage, FName(UeName), RF_Public /* | RF_Transient*/);
+
+		checkf(UeClass->GetDefaultObject(false) == nullptr, TEXT("Class `%s` instantiated twice!"), *UeClass->GetName());
+
 		UeClass->Class.Set(Context, this);
 		AssociatedUEType.Set(Context, UeClass);
 
@@ -918,7 +925,6 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 
 		// Setup the CDO
 
-		checkf(UeClass->GetDefaultObject(false) == nullptr, TEXT("Class `%s` instantiated twice!"), *UeClass->GetName());
 		UObject* CDO = UeClass->GetDefaultObject();
 		V_DIE_UNLESS(CDO);
 		FOpResult InitResult = InitInstance(Context, *UeClass->Shape, CDO);
@@ -945,7 +951,7 @@ FOpResult VClass::InitInstance(FAllocationContext Context, VShape& Shape, void* 
 			// If the entry has a default value initializer for it, this is where we set it in the object that's being created.
 			if (Entry.IsConstant() && !Entry.IsMethod())
 			{
-				FOpResult Result = VObject::SetField(Context, Shape, *FieldName, Data, Entry.Value.Get());
+				FOpResult Result = VObject::SetField(Context, Shape, *FieldName, Data, Entry.Value.Follow());
 				if (!Result.IsReturn())
 				{
 					return Result;

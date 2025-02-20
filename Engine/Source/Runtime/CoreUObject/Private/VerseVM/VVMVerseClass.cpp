@@ -29,7 +29,10 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/VerseValueProperty.h"
-#include <VerseVM/VVMGlobalHeapRoot.h>
+#include "VerseVM/Inline/VVMEnterVMInline.h"
+#include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
+#include "VerseVM/VVMFunction.h"
+#include "VerseVM/VVMGlobalHeapRoot.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -406,10 +409,14 @@ void UVerseClass::PostLoadInstance(UObject* InObj)
 		InstanceNewSubobjects(InObj);
 	}
 
+	// For VerseVM: The loaded object should already contain everything it needs
+	// and additionally calling the constructor should not be necessary
+#if WITH_VERSE_BPVM
 	// #jira SOL-6303: What should we do with a failing transaction?
 	AutoRTFM::Transact([this, InObj] {
 		CallInitInstanceFunctions(InObj, nullptr);
 	});
+#endif
 
 	AddSessionVars(InObj);
 }
@@ -613,9 +620,10 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 	InObj->SetFlags(RF_Transactional);
 #endif
 
-	if (InObj->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+	if (InObj->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_BeingRegenerated))
 	{
 		// The construction of the CDO should not invoke class blocks.
+		// RF_BeingRegenerated being set means that this object is constructed via the interpreter loop which will take care of initialization itself.
 		return;
 	}
 	if (InstanceGraph && InObj == InstanceGraph->GetDestinationRoot())
@@ -633,6 +641,7 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 		return;
 	}
 
+#if WITH_VERSE_BPVM
 	if (InitInstanceFunction)
 	{
 		// Make sure the function has been loaded and PostLoaded
@@ -645,6 +654,26 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 	}
 
 	CallPropertyInitInstanceFunctions(InObj, InstanceGraph);
+#else
+	// DANGER ZONE: We're allowing VM code to potentially run during post load so fingers crossed it has no side effects
+	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+	Verse::FOpResult OpResult{Verse::FOpResult::Error};
+	if (Class)
+	{
+		AutoRTFM::Open([&] {
+			Context.EnterVM([&] {
+				Verse::VNativeConstructorWrapper& WrappedObject = Verse::VNativeConstructorWrapper::New(Context, *InObj);
+				OpResult = Class->GetConstructor().InvokeWithSelf(Context, Verse::VValue(WrappedObject), {Verse::VValue()}); // Empty VValue argument means "Construct super as well"
+			});
+		});
+		ensure(OpResult.IsReturn());
+	}
+	else
+	{
+		// Only instances of UClasses are allowed to not have a VClass
+		ensure(InObj->IsA<UClass>());
+	}
+#endif
 }
 
 void UVerseClass::CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph)
