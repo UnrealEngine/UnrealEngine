@@ -341,9 +341,10 @@ namespace UE::MovieScene
 				// if we're using same anim blueprint, we don't want to keep reinitializing it. 
 				Component->SetAnimationMode(InOutCachedValue.AnimationMode);
 			}
-			if (InOutCachedValue.CachedAnimInstance.Get())
+			UAnimInstance* PreviousAnimInstance = InOutCachedValue.CachedAnimInstance.Get();
+			if (PreviousAnimInstance && IsValid(PreviousAnimInstance) && PreviousAnimInstance->GetSkelMeshComponent() == Component)
 			{
-				Component->AnimScriptInstance = InOutCachedValue.CachedAnimInstance.Get();
+				Component->AnimScriptInstance = PreviousAnimInstance;
 				InOutCachedValue.CachedAnimInstance.Reset();
 				if (Component->AnimScriptInstance && Component->GetSkeletalMeshAsset() && Component->AnimScriptInstance->CurrentSkeleton != Component->GetSkeletalMeshAsset()->GetSkeleton())
 				{
