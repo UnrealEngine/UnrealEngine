@@ -6,6 +6,8 @@
 
 #include "InterchangeGeometryCacheFactory.generated.h"
 
+class UGeometryCacheTrack;
+
 UCLASS(BlueprintType)
 class INTERCHANGEIMPORT_API UInterchangeGeometryCacheFactory : public UInterchangeFactoryBase
 {
@@ -29,4 +31,7 @@ public:
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
+
+private:
+	TArray<TObjectPtr<UGeometryCacheTrack>> Tracks;
 };

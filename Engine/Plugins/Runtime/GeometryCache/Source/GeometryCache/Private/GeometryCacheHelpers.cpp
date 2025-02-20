@@ -12,8 +12,7 @@ namespace UE::GeometryCache::Utils
 	void GetGeometryCacheMeshDataFromMeshDescription(
 		FGeometryCacheMeshData& OutMeshData,
 		FMeshDescription& MeshDescription,
-		int32 MaterialIndex,
-		float FramesPerSecond
+		const FMeshDataConversionArguments& Args
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GetGeometryCacheMeshDataFromMeshDescription);
@@ -47,7 +46,7 @@ namespace UE::GeometryCache::Utils
 			VertexInstanceVelocities = MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector3f>(MeshAttribute::VertexInstance::Velocity
 			);
 
-		const bool bHasVelocities = VertexInstanceVelocities.IsValid();
+		const bool bHasVelocities = Args.bUseVelocitiesAsMotionVectors && VertexInstanceVelocities.IsValid();
 		OutMeshData.VertexInfo.bHasMotionVectors = bHasVelocities;
 
 		const int32 NumVertices = MeshDescription.Vertices().Num();
@@ -64,8 +63,15 @@ namespace UE::GeometryCache::Utils
 			OutMeshData.MotionVectors.Reserve(NumMeshDataVertices);
 		}
 
+		const bool bHasImportedVertexNumbers = (NumVertices > 0) && Args.bStoreImportedVertexNumbers;
+		if (bHasImportedVertexNumbers)
+		{
+			OutMeshData.ImportedVertexNumbers.Reserve(NumMeshDataVertices);
+		}
+
 		FBox BoundingBox(EForceInit::ForceInitToZero);
 		int32 VertexIndex = 0;
+		int32 MaterialIndex = Args.MaterialOffset;
 		for (FPolygonGroupID PolygonGroupID : MeshDescription.PolygonGroups().GetElementIDs())
 		{
 			// Skip empty polygon groups
@@ -85,9 +91,15 @@ namespace UE::GeometryCache::Utils
 				{
 					for (FVertexInstanceID VertexInstanceID : MeshDescription.GetTriangleVertexInstances(TriangleID))
 					{
-						const FVector3f& Position = VertexPositions[MeshDescription.GetVertexInstanceVertex(VertexInstanceID)];
+						FVertexID VertexID = MeshDescription.GetVertexInstanceVertex(VertexInstanceID);
+						const FVector3f& Position = VertexPositions[VertexID];
 						OutMeshData.Positions.Add(Position);
 						BoundingBox += (FVector)Position;
+
+						if (bHasImportedVertexNumbers)
+						{
+							OutMeshData.ImportedVertexNumbers.Add(VertexID);
+						}
 
 						OutMeshData.Indices.Add(VertexIndex++);
 
@@ -106,7 +118,7 @@ namespace UE::GeometryCache::Utils
 						if (bHasVelocities)
 						{
 							FVector3f MotionVector = VertexInstanceVelocities[VertexInstanceID];
-							MotionVector *= (-1.f / FramesPerSecond);	 // Velocity is per seconds but we need per frame for motion vectors
+							MotionVector *= (-1.f / Args.FramesPerSecond);	 // Velocity is per seconds but we need per frame for motion vectors
 
 							OutMeshData.MotionVectors.Add(MotionVector);
 						}

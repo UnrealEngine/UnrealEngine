@@ -25,5 +25,13 @@ struct FMeshDescription;
 
 namespace UE::GeometryCache::Utils
 {
-	GEOMETRYCACHE_API void GetGeometryCacheMeshDataFromMeshDescription(FGeometryCacheMeshData& OutMeshData, FMeshDescription& MeshDescription, int32 MaterialIndex, float FramesPerSecond);
+	struct FMeshDataConversionArguments
+	{	
+		int32 MaterialOffset = 0;
+		float FramesPerSecond = 24.0f;
+		bool bUseVelocitiesAsMotionVectors = true;
+		bool bStoreImportedVertexNumbers = false;
+	};
+
+	GEOMETRYCACHE_API void GetGeometryCacheMeshDataFromMeshDescription(FGeometryCacheMeshData& OutMeshData, FMeshDescription& MeshDescription, const FMeshDataConversionArguments& Args);
 }

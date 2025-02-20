@@ -248,6 +248,49 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches")
 	bool bImportGeometryCaches = true;
 
+	/** Whether or not to merge all vertex animation into one track */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches")
+	bool bFlattenTracks = true;
+
+	/** Precision used for compressing vertex positions (lower = better result but less compression, higher = more lossy compression but smaller size) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches", meta = (ClampMin = "0.000001", ClampMax = "1000", UIMin = "0.0001", UIMax = "10"))
+	float CompressedPositionPrecision = 0.01f;
+
+	/** Bit-precision used for compressing texture coordinates (hight = better result but less compression, lower = more lossy compression but smaller size) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches", meta = (ClampMin = "1", ClampMax = "31", UIMin = "4", UIMax = "16"))
+	int32 CompressedTextureCoordinatesNumberOfBits = 10;
+
+	/** If enabled, override the imported animation range. Otherwise, the imported range is automatically set to the range of non-empty animated frames */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches", meta = (SubCategory = "Sampling"))
+	bool bOverrideTimeRange = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches", meta = (SubCategory = "Sampling", editcondition = "bOverrideTimeRange == true"))
+	int32 FrameStart = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches", meta = (SubCategory = "Sampling", editcondition = "bOverrideTimeRange == true"))
+	int32 FrameEnd = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches", AdvancedDisplay)
+	EInterchangeMotionVectorsHandling MotionVectors = EInterchangeMotionVectorsHandling::NoMotionVectors;
+
+	/**
+	 * Force the preprocessor to only do optimization once instead of when the preprocessor decides. This may lead to some problems with certain meshes but makes sure motion
+	 * blur always works if the topology is constant. 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches", AdvancedDisplay)
+	bool bApplyConstantTopologyOptimizations = false;
+
+	/**
+	 * Store the imported vertex numbers. This lets you know the vertex numbers inside the DCC.
+	 * The values of each vertex number will range from 0 to 7 for a cube. Even if the number of positions might be 24.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches", AdvancedDisplay)
+	bool bStoreImportedVertexNumbers = false;
+
+	/** Optimizes index buffers for each unique frame, to allow better cache coherency on the GPU. Very costly and time-consuming process, recommended to OFF. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches", AdvancedDisplay)
+	bool bOptimizeIndexBuffers = false;
+
 	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
 
 	virtual void PreDialogCleanup(const FName PipelineStackName) override;
@@ -385,6 +428,7 @@ private:
 		, bool& bAutoDetectConvertStaticMeshToSkeletalMesh
 		, bool& bContainStaticMesh
 		, bool& bContainSkeletalMesh
+		, bool& bContainGeometryCache
 		, bool& bContainStaticMeshAnimationNode
 		, bool& bIgnoreStaticMeshes) const;
 

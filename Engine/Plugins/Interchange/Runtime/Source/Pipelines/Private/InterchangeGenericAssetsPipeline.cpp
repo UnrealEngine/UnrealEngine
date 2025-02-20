@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Framework/Docking/TabManager.h"
+#include "GeometryCache.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeAnimSequenceFactoryNode.h"
@@ -209,6 +210,7 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 
 		TArray<FString> SkeletalMeshes;
 		TArray<FString> StaticMeshes;
+		TArray<FString> GeometryCaches;
 		int32 RawStaticMesh = 0;
 		int32 RawSkeletalMesh = 0;
 		int32 RawMorphTargetShape = 0;
@@ -224,6 +226,12 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 			if (StaticMeshes.Num() == 0)
 			{
 				PipelineMeshesUtilities->GetAllStaticMeshGeometry(StaticMeshes);
+			}
+
+			PipelineMeshesUtilities->GetAllGeometryCacheInstance(GeometryCaches);
+			if (GeometryCaches.Num() == 0)
+			{
+				PipelineMeshesUtilities->GetAllGeometryCacheGeometry(GeometryCaches);
 			}
 
 			InBaseNodeContainer->IterateNodesOfType<UInterchangeMeshNode>([&RawStaticMesh, &RawSkeletalMesh, &RawMorphTargetShape](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
@@ -275,6 +283,7 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 		//Found which categories to hide
 		bool bHideStaticMeshes = false;
 		bool bHideSkeletalMeshes = false;
+		bool bHideGeometryCaches = GeometryCaches.Num() == 0;
 		bool bHideCommonMeshes = false;
 		bool bHideCommonSkeletalMeshesAndAnimations = false;
 		bool bHideCommonSkeletalMeshesAndAnimations_StaticMesh = false;
@@ -351,6 +360,10 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 		if (bHideSkeletalMeshes)
 		{
 			HideFullCategory(UInterchangeGenericMeshPipeline::GetPipelineCategory(USkeletalMesh::StaticClass()), MeshPipeline);
+		}
+		if (bHideGeometryCaches)
+		{
+			HideFullCategory(UInterchangeGenericMeshPipeline::GetPipelineCategory(UGeometryCache::StaticClass()), MeshPipeline);
 		}
 		if(bHideCommonMeshes)
 		{

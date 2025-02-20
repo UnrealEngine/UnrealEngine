@@ -73,92 +73,39 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 		}
 	}
 
-	// Create a new geometry cache or overwrite existing asset, if possible
-	UGeometryCache* GeometryCache = nullptr;
-	if (!ExistingAsset)
-	{
-		GeometryCache = NewObject<UGeometryCache>(Arguments.Parent, *Arguments.AssetName, RF_Public | RF_Standalone);
-	}
-	else
-	{
-		// This is a reimport, we are just re-updating the source data
-		GeometryCache = Cast<UGeometryCache>(ExistingAsset);
-		if (GeometryCache)
-		{
-			GeometryCache->ClearForReimporting();
-		}
-	}
+	// Query the build settings
+	bool bFlattenTracks = true;
+	GeometryCacheFactoryNode->GetCustomFlattenTracks(bFlattenTracks);
 
-	if (!GeometryCache)
+	float PositionPrecision = 0.01f;
+	GeometryCacheFactoryNode->GetCustomPositionPrecision(PositionPrecision);
+
+	int32 NumBitsForUVs = 10;
+	GeometryCacheFactoryNode->GetCustomNumBitsForUVs(NumBitsForUVs);
+
+	TOptional<int32> FrameStartOverride;
+	if (int32 FrameStart = 0; GeometryCacheFactoryNode->GetCustomStartFrame(FrameStart))
 	{
-		if (!Arguments.ReimportObject)
-		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create GeometryCache asset %s."), *Arguments.AssetName);
-		}
-		return ImportAssetResult;
+		FrameStartOverride = FrameStart;
 	}
 
-#if WITH_EDITOR
-	GeometryCache->PreEditChange(nullptr);
-#endif // WITH_EDITOR
-
-	TArray<FString> MeshUids;
-	GeometryCacheFactoryNode->GetTargetNodeUids(MeshUids);
-
-	// Create a track for each mesh to be processed and add it to the GeometryCache
-	for (int32 MeshIndex = 0; MeshIndex < MeshUids.Num(); ++MeshIndex)
+	TOptional<int32> FrameEndOverride;
+	if (int32 FrameEnd = 0; GeometryCacheFactoryNode->GetCustomEndFrame(FrameEnd))
 	{
-		const FString& MeshUid = MeshUids[MeshIndex];
-
-		// Extract the mesh name
-		// #ueent_todo: Make this more generic as this is currently based on the USD uids
-		TArray<FString> MeshUidTokens;
-		MeshUid.ParseIntoArray(MeshUidTokens, TEXT("/"));
-		FString MeshName = MeshUidTokens[MeshUidTokens.Num() - 1];
-
-		FName CodecName = MakeUniqueObjectName(GeometryCache, UGeometryCacheCodecV1::StaticClass(), FName(MeshName + FString(TEXT("_Codec"))));
-		UGeometryCacheCodecV1* Codec = NewObject<UGeometryCacheCodecV1>(GeometryCache, CodecName, RF_Public);
-
-#if WITH_EDITORONLY_DATA
-		// #ueent_todo: Expose geometry cache settings
-		// Compression settings for good quality
-		const float VertexQuantizationPrecision = 0.0005f;
-		const int32 UVBits = 16;
-		Codec->InitializeEncoder(VertexQuantizationPrecision, UVBits);
-#endif
-
-		FName TrackName = MakeUniqueObjectName(GeometryCache, UGeometryCacheTrackStreamable::StaticClass(), FName(MeshName));
-		UGeometryCacheTrackStreamable* Track = NewObject<UGeometryCacheTrackStreamable>(GeometryCache, TrackName, RF_Public);
-
-#if WITH_EDITORONLY_DATA
-		const bool bForceSingleOptimization = false;
-		const bool bCalculateMotionVectors = false;
-		const bool bOptimizeIndexBuffers = false;
-		Track->BeginCoding(Codec, bForceSingleOptimization, bCalculateMotionVectors, bOptimizeIndexBuffers);
-		// EndCoding has to be called from the main thread once all the frame data have been added to the track
-#endif
-
-		GeometryCache->AddTrack(Track);
-
-		TArray<FMatrix> Mats;
-		Mats.Add(FMatrix::Identity);
-		Mats.Add(FMatrix::Identity);
-
-		TArray<float> MatTimes;
-		MatTimes.Add(0.0f);
-		MatTimes.Add(0.0f);
-		Track->SetMatrixSamples(Mats, MatTimes);
+		FrameEndOverride = FrameEnd;
 	}
 
-	const bool bReimport = Arguments.ReimportObject && GeometryCache;
+	EInterchangeMotionVectorsHandling MotionVectors = EInterchangeMotionVectorsHandling::NoMotionVectors;
+	GeometryCacheFactoryNode->GetCustomMotionVectorsImport(MotionVectors);
 
-	//Call the mesh helper to create the missing material and to use the unmatched existing slot with the unmatched import slot
-	{
-		using namespace UE::Interchange::Private::MeshHelper;
-		TMap<FString, FString> SlotMaterialDependencies;
-		GeometryCacheFactoryNode->GetSlotMaterialDependencies(SlotMaterialDependencies);
-		GeometryCacheFactorySetupAssetMaterialArray(GeometryCache->Materials, GeometryCache->MaterialSlotNames, SlotMaterialDependencies, Arguments.NodeContainer, bReimport);
-	}
+	bool bApplyConstantTopologyOptimizations = false;
+	GeometryCacheFactoryNode->GetCustomApplyConstantTopologyOptimization(bApplyConstantTopologyOptimizations);
+
+	bool bStoreImportedVertexNumbers = false;
+	GeometryCacheFactoryNode->GetCustomStoreImportedVertexNumbers(bStoreImportedVertexNumbers);
+
+	bool bOptimizeIndexBuffers = false;
+	GeometryCacheFactoryNode->GetCustomOptimizeIndexBuffers(bOptimizeIndexBuffers);
 
 	FTransform GlobalOffsetTransform = FTransform::Identity;
 	if (UInterchangeCommonPipelineDataFactoryNode* CommonPipelineDataFactoryNode = UInterchangeCommonPipelineDataFactoryNode::GetUniqueInstance(Arguments.NodeContainer))
@@ -166,19 +113,24 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 		CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
 	}
 
-	const int32 MaxWorkerThreads = FTaskGraphInterface::Get().GetNumWorkerThreads();
-	const int32 NumFrameThreads = FMath::Clamp(MaxWorkerThreads, 1, GGeometryCacheParallelFrameReads);
+	struct FNodeInfo
+	{
+		FString Uid;
+		const UInterchangeGeometryCacheNode* Node = nullptr;
+		FTransform GlobalTransform;
+		double FrameRate = 24.0;
+		bool bConstantTopology = true;
+	};
 
-	// For each mesh, retrieve their payloads (frames) and process them into their respective tracks.
-	// The GeometryCache data is processed in the game thread since the payloads are queried in
-	// parallel but need to be processed in order. This allows to minimize memory usage since
-	// only NumFrameThreads amount of data will be in memory at a time.
+	TArray<FNodeInfo> ValidatedNodes;
+	int32 FrameStart = MIN_int32;
+	int32 FrameEnd = MAX_int32;
+	bool bGloballyConstantTopology = true;
 
-	int32 StartFrame = MIN_int32;
-	int32 EndFrame = MAX_int32;
-	int32 MaterialOffset = 0;
-	int32 NumMeshes = MeshUids.Num();
-	for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
+	TArray<FString> MeshUids;
+	GeometryCacheFactoryNode->GetTargetNodeUids(MeshUids);
+	const FString& AssetName = Arguments.AssetName;
+	for (int32 MeshIndex = 0; MeshIndex < MeshUids.Num(); ++MeshIndex)
 	{
 		const FString& MeshUid = MeshUids[MeshIndex];
 
@@ -191,7 +143,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 			const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(Node);
 			if (!ensure(SceneNode))
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid mesh reference when importing GeometryCache asset %s."), *Arguments.AssetName);
+				UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid mesh reference when importing GeometryCache asset %s."), *AssetName);
 				continue;
 			}
 
@@ -219,127 +171,362 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 
 		if (!ensure(GeometryCacheNode))
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid mesh reference when importing GeometryCache asset %s."), *Arguments.AssetName);
+			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid mesh reference when importing GeometryCache asset %s."), *AssetName);
 			continue;
 		}
 
-		TOptional<FInterchangeMeshPayLoadKey> OptionalPayLoadKey = GeometryCacheNode->GetPayLoadKey();
-		if (!ensure(OptionalPayLoadKey.IsSet()))
+		// Cache the node info for the validated node
+		FNodeInfo& NodeInfo = ValidatedNodes.Emplace_GetRef();
+		NodeInfo.Uid = MeshUid;
+		NodeInfo.Node = GeometryCacheNode;
+		NodeInfo.GlobalTransform = GlobalMeshTransform;
+
+		GeometryCacheNode->GetCustomHasConstantTopology(NodeInfo.bConstantTopology);
+		bGloballyConstantTopology &= NodeInfo.bConstantTopology;
+
+		int32 MeshFrameStart = 0;
+		GeometryCacheNode->GetCustomStartFrame(MeshFrameStart);
+		FrameStart = FMath::Max(FrameStart, MeshFrameStart);
+
+		int32 MeshFrameEnd = 0;
+		GeometryCacheNode->GetCustomEndFrame(MeshFrameEnd);
+		FrameEnd = FMath::Min(FrameEnd, MeshFrameEnd);
+
+		GeometryCacheNode->GetCustomFrameRate(NodeInfo.FrameRate);
+	}
+
+	// Apply the time range overrides if enabled
+	if (FrameStartOverride.IsSet())
+	{
+		FrameStart = FrameStartOverride.GetValue();
+	}
+
+	if (FrameEndOverride.IsSet())
+	{
+		FrameEnd = FrameEndOverride.GetValue();
+	}
+
+	// Make sure there's at least one frame in the animation
+	if (FrameEnd <= FrameStart)
+	{
+		FrameEnd = FrameStart + 1;
+	}
+
+	if (ValidatedNodes.Num() == 0)
+	{
+		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import geometry cache. No valid mesh to import."));
+		return ImportAssetResult;
+	}
+
+	// Create a new geometry cache or overwrite existing asset, if possible
+	UGeometryCache* GeometryCache = nullptr;
+	if (!ExistingAsset)
+	{
+		GeometryCache = NewObject<UGeometryCache>(Arguments.Parent, *Arguments.AssetName, RF_Public | RF_Standalone);
+	}
+	else
+	{
+		// This is a reimport, we are just re-updating the source data
+		GeometryCache = Cast<UGeometryCache>(ExistingAsset);
+		if (GeometryCache)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Empty mesh reference payload when importing GeometryCache asset %s."), *Arguments.AssetName);
-			continue;
+			GeometryCache->ClearForReimporting();
 		}
+	}
 
-		int32 MeshStartFrame = 0;
-		GeometryCacheNode->GetCustomStartFrame(MeshStartFrame);
-		StartFrame = FMath::Max(StartFrame, MeshStartFrame);
+	if (!GeometryCache)
+	{
+		if (!Arguments.ReimportObject)
+		{
+			UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create GeometryCache asset %s."), *AssetName);
+		}
+		return ImportAssetResult;
+	}
 
-		int32 MeshEndFrame = 0;
-		GeometryCacheNode->GetCustomEndFrame(MeshEndFrame);
-		EndFrame = FMath::Min(EndFrame, MeshEndFrame);
+#if WITH_EDITOR
+	GeometryCache->PreEditChange(nullptr);
+#endif // WITH_EDITOR
 
-		double FrameRate = 24.0;
-		GeometryCacheNode->GetCustomFrameRate(FrameRate);
-
-		bool bConstantTopology = true;
-		GeometryCacheNode->GetCustomHasConstantTopology(bConstantTopology);
-
-		FString MeshName = GeometryCacheNode->GetDisplayLabel();
-		FString Title = FString::Format(TEXT("Importing frames for {0} (Mesh {1}/{2})"), { MeshName, MeshIndex + 1,  NumMeshes });
-		FScopedSlowTask SlowTask(static_cast<float>((MeshEndFrame + 1) - MeshStartFrame), FText::FromString(Title));
-		SlowTask.MakeDialog(true);
-
-		FEvent* FrameWrittenEvent = FPlatformProcess::GetSynchEventFromPool();
-		std::atomic<int32> WriteFrameIndex = MeshStartFrame;
-		FCriticalSection Mutex;
-		float CompletedFrames = 0.0f;
-
-		// Parallel frame read: frame data can be read concurrently but have to be processed in order for AddMeshSample
-		ParallelFor(
-			NumFrameThreads,
-			[MeshStartFrame,
-			MeshEndFrame,
-			FrameRate,
-			&OptionalPayLoadKey,
-			&MeshTranslatorPayloadInterface,
-			&GlobalMeshTransform,
-			MaterialOffset,
-			&WriteFrameIndex,
-			FrameWrittenEvent,
-			&Mutex,
-			StreamableTrack = Cast<UGeometryCacheTrackStreamable>(GeometryCache->Tracks[MeshIndex]),
-			bConstantTopology,
-			&SlowTask,
-			&CompletedFrames,
-			NumFrameThreads](int32 FrameThreadIndex)
-			{
-				int32 FrameIndex = MeshStartFrame + FrameThreadIndex;
-
-				while (FrameIndex < MeshEndFrame)
-				{
-					FInterchangeMeshPayLoadKey PayLoadKey(OptionalPayLoadKey->UniqueId, FrameIndex);
-					TOptional<UE::Interchange::FMeshPayloadData> PayloadData = MeshTranslatorPayloadInterface->GetMeshPayloadData(PayLoadKey, GlobalMeshTransform);
-
-					if (PayloadData.IsSet() && !PayloadData->MeshDescription.IsEmpty())
-					{
-						// Compute the normals and tangents for the mesh
-						const float ComparisonThreshold = THRESH_POINTS_ARE_SAME;
-
-						// This function make sure the Polygon Normals Tangents Binormals are computed and also remove degenerated triangle from the render mesh
-						// description.
-						FStaticMeshOperations::ComputeTriangleTangentsAndNormals(PayloadData->MeshDescription, ComparisonThreshold);
-
-						// Compute any missing normals or tangents.
-						// Static meshes always blend normals of overlapping corners.
-						EComputeNTBsFlags ComputeNTBsOptions = EComputeNTBsFlags::BlendOverlappingNormals;
-						ComputeNTBsOptions |= EComputeNTBsFlags::IgnoreDegenerateTriangles;
-						ComputeNTBsOptions |= EComputeNTBsFlags::UseMikkTSpace;
-
-						FStaticMeshOperations::ComputeTangentsAndNormals(PayloadData->MeshDescription, ComputeNTBsOptions);
-
-						// Convert the MeshDescription to MeshData
-						FGeometryCacheMeshData MeshData;
-						UE::GeometryCache::Utils::GetGeometryCacheMeshDataFromMeshDescription(MeshData, PayloadData->MeshDescription, MaterialOffset, FrameRate);
-
-						// Wait until it's our turn to process this frame.
-						while (WriteFrameIndex < FrameIndex)
-						{
-							const uint32 WaitTimeInMs = 10;
-							FrameWrittenEvent->Wait(WaitTimeInMs);
-						}
-
-						{
-							FScopeLock WriteLock(&Mutex);
+	const bool bCalculateMotionVectors = MotionVectors == EInterchangeMotionVectorsHandling::CalculateMotionVectorsDuringImport;
+	auto CreateTrack = [GeometryCache, PositionPrecision, NumBitsForUVs, bApplyConstantTopologyOptimizations, bCalculateMotionVectors, bOptimizeIndexBuffers](const FString& Name, bool bConstantTopology)
+	{
+		FName CodecName = MakeUniqueObjectName(GeometryCache, UGeometryCacheCodecV1::StaticClass(), FName(Name + FString(TEXT("_Codec"))));
+		UGeometryCacheCodecV1* Codec = NewObject<UGeometryCacheCodecV1>(GeometryCache, CodecName, RF_Public);
 
 #if WITH_EDITORONLY_DATA
-							// Add it to the track
-							StreamableTrack->AddMeshSample(MeshData, (FrameIndex - MeshStartFrame) / FrameRate, bConstantTopology);
+		Codec->InitializeEncoder(PositionPrecision, NumBitsForUVs);
 #endif
 
-							// Mark the next frame index as ready for processing.
-							++WriteFrameIndex;
+		FName TrackName = MakeUniqueObjectName(GeometryCache, UGeometryCacheTrackStreamable::StaticClass(), FName(Name));
+		UGeometryCacheTrackStreamable* Track = NewObject<UGeometryCacheTrackStreamable>(GeometryCache, TrackName, RF_Public);
 
-							++CompletedFrames;
-							if (IsInGameThread())
-							{
-								SlowTask.EnterProgressFrame(CompletedFrames);
-								CompletedFrames = 0.0f;
-							}
+#if WITH_EDITORONLY_DATA
+		const bool bCanApplyConstantTopologyOptimizations = bApplyConstantTopologyOptimizations && bConstantTopology;
+		Track->BeginCoding(Codec, bCanApplyConstantTopologyOptimizations, bCalculateMotionVectors, bOptimizeIndexBuffers);
+		// EndCoding has to be called from the main thread once all the frame data have been added to the track
+#endif
+		return Track;
+	};
 
-							FrameWrittenEvent->Trigger();
+	// No need to flatten tracks if there's only one mesh
+	bFlattenTracks &= ValidatedNodes.Num() > 1;
+	if (bFlattenTracks)
+	{
+		Tracks.Add(CreateTrack(AssetName, bGloballyConstantTopology));
+	}
+	else
+	{
+		// Create a track for each mesh to be processed
+		for (const FNodeInfo& NodeInfo : ValidatedNodes)
+		{
+			const FString& MeshUid = NodeInfo.Uid;
+
+			// Extract the mesh name
+			// #ueent_todo: Make this more generic as this is currently based on the USD uids
+			TArray<FString> MeshUidTokens;
+			MeshUid.ParseIntoArray(MeshUidTokens, TEXT("/"));
+			FString MeshName = MeshUidTokens[MeshUidTokens.Num() - 1];
+
+			Tracks.Add(CreateTrack(MeshName, NodeInfo.bConstantTopology));
+		}
+	}
+
+	const bool bReimport = Arguments.ReimportObject && GeometryCache;
+
+	//Call the mesh helper to create the missing material and to use the unmatched existing slot with the unmatched import slot
+	{
+		using namespace UE::Interchange::Private::MeshHelper;
+		TMap<FString, FString> SlotMaterialDependencies;
+		GeometryCacheFactoryNode->GetSlotMaterialDependencies(SlotMaterialDependencies);
+		GeometryCacheFactorySetupAssetMaterialArray(GeometryCache->Materials, GeometryCache->MaterialSlotNames, SlotMaterialDependencies, Arguments.NodeContainer, bReimport);
+	}
+
+	int32 NumFrames = FrameEnd - FrameStart;
+	FString Title = FString::Format(TEXT("Importing frames for {0} ({1}/{2})"), { AssetName, 0,  NumFrames });
+	FScopedSlowTask SlowTask(static_cast<float>(FrameEnd - FrameStart), FText::FromString(Title));
+	SlowTask.MakeDialog(true);
+
+	const int32 MaxWorkerThreads = FTaskGraphInterface::Get().GetNumWorkerThreads();
+	const int32 NumFrameThreads = FMath::Clamp(MaxWorkerThreads, 1, GGeometryCacheParallelFrameReads);
+
+	// The GeometryCache data is processed in the game thread since the payloads are queried in
+	// parallel but need to be processed in order. This allows to minimize memory usage since
+	// only NumFrameThreads amount of data will be in memory at a time.
+	// 
+	// ProcessFrames takes a delegate to handle the conversion to FGeometryCacheMeshData, which
+	// can be merged into a single mesh (flattened) or kept separate (one per track)
+	auto ProcessFrames = [MeshTranslatorPayloadInterface, NumFrameThreads, FrameStart, FrameEnd, &SlowTask, &Tracks = Tracks, &ValidatedNodes, &AssetName, NumFrames](auto ConvertMeshes)
+	{
+		// Fetch the payloads for all meshes at time FrameIndex and return their processed MeshDescriptions
+		auto ReadFrame = [&ValidatedNodes, &AssetName, MeshTranslatorPayloadInterface](int32 FrameIndex)
+		{
+			TArray<FMeshDescription> MeshDescriptions;
+			for (const FNodeInfo& NodeInfo : ValidatedNodes)
+			{
+				const UInterchangeGeometryCacheNode* GeometryCacheNode = NodeInfo.Node;
+
+				TOptional<FInterchangeMeshPayLoadKey> OptionalPayLoadKey = GeometryCacheNode->GetPayLoadKey();
+				if (!ensure(OptionalPayLoadKey.IsSet()))
+				{
+					MeshDescriptions.Add({});
+					UE_LOG(LogInterchangeImport, Warning, TEXT("Empty mesh reference payload when importing GeometryCache asset %s."), *AssetName);
+					continue;
+				}
+
+				FInterchangeMeshPayLoadKey PayLoadKey(OptionalPayLoadKey->UniqueId, FrameIndex);
+				TOptional<UE::Interchange::FMeshPayloadData> PayloadData = MeshTranslatorPayloadInterface->GetMeshPayloadData(PayLoadKey, NodeInfo.GlobalTransform);
+
+				if (PayloadData.IsSet() && !PayloadData->MeshDescription.IsEmpty())
+				{
+					// Compute the normals and tangents for the mesh
+					const float ComparisonThreshold = THRESH_POINTS_ARE_SAME;
+
+					// This function make sure the Polygon Normals Tangents Binormals are computed and also remove degenerated triangle from the render mesh
+					// description.
+					FStaticMeshOperations::ComputeTriangleTangentsAndNormals(PayloadData->MeshDescription, ComparisonThreshold);
+
+					// Compute any missing normals or tangents.
+					// Static meshes always blend normals of overlapping corners.
+					EComputeNTBsFlags ComputeNTBsOptions = EComputeNTBsFlags::BlendOverlappingNormals;
+					ComputeNTBsOptions |= EComputeNTBsFlags::IgnoreDegenerateTriangles;
+					ComputeNTBsOptions |= EComputeNTBsFlags::UseMikkTSpace;
+
+					FStaticMeshOperations::ComputeTangentsAndNormals(PayloadData->MeshDescription, ComputeNTBsOptions);
+
+					MeshDescriptions.Emplace(PayloadData->MeshDescription);
+				}
+				else
+				{
+					MeshDescriptions.Add({});
+				}
+			}
+			return MeshDescriptions;
+		};
+
+		// Frame data can be read concurrently but will be processed sequentially.
+		std::atomic<int32> WriteFrameIndex = FrameStart;
+		FCriticalSection Mutex;
+		FEvent* FrameWrittenEvent = FPlatformProcess::GetSynchEventFromPool();
+		int32 TotalFrames = 0;
+		float CompletedFrames = 0.0f;
+		bool bIsCancelled = false;
+
+		ParallelFor(NumFrameThreads, 
+			[FrameStart, 
+			FrameEnd,
+			&bIsCancelled,
+			&SlowTask,
+			ReadFrame,
+			ConvertMeshes,
+			&WriteFrameIndex,
+			&Mutex,
+			&FrameWrittenEvent,
+			&Tracks, 
+			&ValidatedNodes, 
+			&AssetName,
+			&TotalFrames, 
+			&CompletedFrames, 
+			NumFrames,
+			NumFrameThreads](int32 ThreadIndex)
+		{
+			int32 FrameIndex = FrameStart + ThreadIndex;
+
+			while (FrameIndex < FrameEnd && !bIsCancelled)
+			{
+				if (IsInGameThread() && SlowTask.ShouldCancel())
+				{
+					bIsCancelled = true;
+					break;
+				}
+
+				// Read frame data into memory
+				TArray<FMeshDescription> MeshDescriptions = ReadFrame(FrameIndex);
+
+				// And convert it to flattened mesh or separate meshes
+				TArray<FGeometryCacheMeshData> MeshData = ConvertMeshes(FrameIndex, MeshDescriptions);
+
+				// Wait until it's our turn to process this frame.
+				while (WriteFrameIndex < FrameIndex)
+				{
+					const uint32 WaitTimeInMs = 10;
+					FrameWrittenEvent->Wait(WaitTimeInMs);
+				}
+
+				{
+					FScopeLock WriteLock(&Mutex);
+
+#if WITH_EDITORONLY_DATA
+					// Add the mesh data to the tracks
+					for (int32 Index = 0; Index < MeshData.Num(); ++Index)
+					{
+						if (UGeometryCacheTrackStreamable* Track = Cast<UGeometryCacheTrackStreamable>(Tracks[Index].Get()))
+						{
+							const FNodeInfo& NodeInfo = ValidatedNodes[Index];
+							Track->AddMeshSample(MeshData[Index], (FrameIndex - FrameStart) / NodeInfo.FrameRate, NodeInfo.bConstantTopology);
 						}
 					}
-					// Get new frame index to read for next run cycle
-					FrameIndex += NumFrameThreads;
+#endif
+
+					// Mark the next frame index as ready for processing.
+					++WriteFrameIndex;
+
+					++CompletedFrames;
+					if (IsInGameThread())
+					{
+						TotalFrames += int32(CompletedFrames);
+						FString Title = FString::Format(TEXT("Importing frames for {0} ({1}/{2})"), { AssetName, TotalFrames,  NumFrames });
+
+						SlowTask.EnterProgressFrame(CompletedFrames, FText::FromString(Title));
+						CompletedFrames = 0.0f;
+					}
+
+					FrameWrittenEvent->Trigger();
 				}
-			});
+
+				// Get new frame index to read for next run cycle
+				FrameIndex += NumFrameThreads;
+			}
+		});
 
 		FPlatformProcess::ReturnSynchEventToPool(FrameWrittenEvent);
 
-		++MaterialOffset;
+		return !bIsCancelled;
+	};
+
+	bool bSuccess = false;
+	const bool bUseVelocitiesAsMotionVectors = MotionVectors == EInterchangeMotionVectorsHandling::ImportVelocitiesAsMotionVectors;
+	if (bFlattenTracks)
+	{
+		auto MergeMeshes = [FrameRate = ValidatedNodes[0].FrameRate, bUseVelocitiesAsMotionVectors, bStoreImportedVertexNumbers](int32 FrameIndex, TArray<FMeshDescription>& MeshDescriptions)
+		{
+			// Take the first MeshDescription as the base on which to append the others
+			FMeshDescription MergedMesh = MoveTemp(MeshDescriptions[0]);
+
+			TArray<const FMeshDescription*> MeshDescriptionPtrs;
+			MeshDescriptionPtrs.Reserve(MeshDescriptions.Num());
+			for (int32 Index = 1; Index < MeshDescriptions.Num(); ++Index)
+			{
+				MeshDescriptionPtrs.Add(&MeshDescriptions[Index]);
+			}
+
+			FStaticMeshOperations::FAppendSettings AppendSettings;
+			FStaticMeshOperations::AppendMeshDescriptions(MeshDescriptionPtrs, MergedMesh, AppendSettings);
+
+			UE::GeometryCache::Utils::FMeshDataConversionArguments ConversionArgs;
+			ConversionArgs.MaterialOffset = 0;
+			ConversionArgs.FramesPerSecond = FrameRate;
+			ConversionArgs.bUseVelocitiesAsMotionVectors = bUseVelocitiesAsMotionVectors;
+			ConversionArgs.bStoreImportedVertexNumbers = bStoreImportedVertexNumbers;
+
+			FGeometryCacheMeshData MeshData;
+			UE::GeometryCache::Utils::GetGeometryCacheMeshDataFromMeshDescription(MeshData, MergedMesh, ConversionArgs);
+
+			return TArray<FGeometryCacheMeshData>{MeshData};
+		};
+
+		bSuccess = ProcessFrames(MergeMeshes);
+	}
+	else
+	{
+		auto OneMeshPerTrack = [&ValidatedNodes, bUseVelocitiesAsMotionVectors, bStoreImportedVertexNumbers](int32 FrameIndex, TArray<FMeshDescription>& MeshDescriptions)
+		{
+			TArray<FGeometryCacheMeshData> AllMeshData;
+			AllMeshData.Reserve(ValidatedNodes.Num());
+			int32 MaterialOffset = 0;
+			for (int32 Index = 0; Index < ValidatedNodes.Num(); ++Index)
+			{
+				if (MeshDescriptions[Index].IsEmpty())
+				{
+					AllMeshData.Add({});
+					continue;
+				}
+
+				// Convert the MeshDescription to MeshData
+				UE::GeometryCache::Utils::FMeshDataConversionArguments ConversionArgs;
+				ConversionArgs.MaterialOffset = MaterialOffset;
+				ConversionArgs.FramesPerSecond = ValidatedNodes[Index].FrameRate;
+				ConversionArgs.bUseVelocitiesAsMotionVectors = bUseVelocitiesAsMotionVectors;
+				ConversionArgs.bStoreImportedVertexNumbers = bStoreImportedVertexNumbers;
+
+				FGeometryCacheMeshData MeshData;
+				UE::GeometryCache::Utils::GetGeometryCacheMeshDataFromMeshDescription(MeshData, MeshDescriptions[Index], ConversionArgs);
+				AllMeshData.Emplace(MeshData);
+
+				++MaterialOffset;
+			}
+			return AllMeshData;
+		};
+
+		bSuccess = ProcessFrames(OneMeshPerTrack);
 	}
 
-	GeometryCache->SetFrameStartEnd(StartFrame, EndFrame);
+	if (!bSuccess)
+	{
+		GeometryCache->MarkAsGarbage();
+		return ImportAssetResult;
+	}
+
+	GeometryCache->SetFrameStartEnd(FrameStart, FrameEnd);
 
 	ImportAssetResult.ImportedObject = GeometryCache;
 	return ImportAssetResult;
@@ -412,11 +599,23 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::En
 
 #if WITH_EDITORONLY_DATA
 	// Finalize the coding for all tracks
-	for (int32 Index = 0; Index < GeometryCache->Tracks.Num(); ++Index)
+	for (UGeometryCacheTrack* Track : Tracks)
 	{
-		if (UGeometryCacheTrackStreamable* StreamableTrack = Cast<UGeometryCacheTrackStreamable>(GeometryCache->Tracks[Index]))
+		if (UGeometryCacheTrackStreamable* StreamableTrack = Cast<UGeometryCacheTrackStreamable>(Track))
 		{
-			StreamableTrack->EndCoding();
+			if (StreamableTrack->EndCoding())
+			{
+				TArray<FMatrix> Mats;
+				Mats.Add(FMatrix::Identity);
+				Mats.Add(FMatrix::Identity);
+
+				TArray<float> MatTimes;
+				MatTimes.Add(0.0f);
+				MatTimes.Add(0.0f);
+				Track->SetMatrixSamples(Mats, MatTimes);
+
+				GeometryCache->AddTrack(StreamableTrack);
+			}
 		}
 	}
 #endif

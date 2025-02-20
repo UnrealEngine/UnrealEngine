@@ -70,6 +70,13 @@ static FAutoConsoleVariableRef CVarEnableSubdiv(
 		 "StaticMeshes")
 );
 
+static bool GStoreImportedVertexNumbers = false;
+static FAutoConsoleVariableRef CVarStoreImportedVertexNumbers(
+	TEXT("USD.GeometryCache.Import.StoreImportedVertexNumbers"),
+	GStoreImportedVertexNumbers,
+	TEXT("Whether to store the imported vertex numbers. This lets you know the vertex numbers inside the DCC.")
+);
+
 namespace UsdGeometryCacheTranslatorImpl
 {
 	bool ProcessGeometryCacheMaterials(
@@ -274,7 +281,12 @@ namespace UsdGeometryCacheTranslatorImpl
 
 			FStaticMeshOperations::ComputeTangentsAndNormals(MeshDescription, ComputeNTBsOptions);
 
-			UE::GeometryCache::Utils::GetGeometryCacheMeshDataFromMeshDescription(OutMeshData, MeshDescription, MaterialOffset, Args.FramesPerSecond);
+			UE::GeometryCache::Utils::FMeshDataConversionArguments ConversionArgs;
+			ConversionArgs.MaterialOffset = MaterialOffset;
+			ConversionArgs.FramesPerSecond = Args.FramesPerSecond;
+			ConversionArgs.bUseVelocitiesAsMotionVectors = true;
+			ConversionArgs.bStoreImportedVertexNumbers = GStoreImportedVertexNumbers;
+			UE::GeometryCache::Utils::GetGeometryCacheMeshDataFromMeshDescription(OutMeshData, MeshDescription, ConversionArgs);
 
 			return true;
 		}

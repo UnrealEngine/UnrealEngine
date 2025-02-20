@@ -5,6 +5,7 @@
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "GeometryCache.h"
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeGenericAssetsPipeline.h"
 #include "InterchangeMeshNode.h"
@@ -34,6 +35,10 @@ FString UInterchangeGenericMeshPipeline::GetPipelineCategory(UClass* AssetClass)
 		{
 			return TEXT("Skeletal Meshes");
 		}
+		else if (AssetClass->IsChildOf(UGeometryCache::StaticClass()))
+		{
+			return TEXT("Geometry Caches");
+		}
 	}
 	return TEXT("Static Meshes");
 }
@@ -54,9 +59,10 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 	bool bAutoDetectConvertStaticMeshToSkeletalMesh = false;
 	bool bContainStaticMesh = false;
 	bool bContainSkeletalMesh = false;
+	bool bContainGeometryCache = false;
 	bool bContainStaticMeshAnimationNode = false;
 	bool bIgnoreStaticMesh = false;
-	GetMeshesInformationFromTranslatedData(ContextParams.BaseNodeContainer, bAutoDetectConvertStaticMeshToSkeletalMesh, bContainStaticMesh, bContainSkeletalMesh, bContainStaticMeshAnimationNode, bIgnoreStaticMesh);
+	GetMeshesInformationFromTranslatedData(ContextParams.BaseNodeContainer, bAutoDetectConvertStaticMeshToSkeletalMesh, bContainStaticMesh, bContainSkeletalMesh, bContainGeometryCache, bContainStaticMeshAnimationNode, bIgnoreStaticMesh);
 
 	//Avoid creating physics asset when importing a LOD or the alternate skinning
 	if (ContextParams.ContextType == EInterchangePipelineContext::AssetCustomLODImport
@@ -153,6 +159,7 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 	const FString CommonMeshesCategory = UInterchangeGenericCommonMeshesProperties::GetPipelineCategory(nullptr);
 	const FString StaticMeshesCategory = UInterchangeGenericMeshPipeline::GetPipelineCategory(UStaticMesh::StaticClass());
 	const FString SkeletalMeshesCategory = UInterchangeGenericMeshPipeline::GetPipelineCategory(USkeletalMesh::StaticClass());
+	const FString GeometryCachesCategory = UInterchangeGenericMeshPipeline::GetPipelineCategory(UGeometryCache::StaticClass());
 	const FString CommonSkeletalMeshesAndAnimationCategory = UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::GetPipelineCategory(nullptr);
 
 	TArray<FString> HideCategories;
@@ -173,6 +180,7 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 			}
 			bImportStaticMeshes = false;
 			HideCategories.Add(StaticMeshesCategory);
+			HideCategories.Add(GeometryCachesCategory);
 			if(!bContainSkeletalMesh
 				|| SkeletalMeshImportContentType == EInterchangeSkeletalMeshContentType::Geometry
 				|| CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_StaticMesh)
@@ -183,6 +191,7 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(ContextParams.ReimportAsset))
 		{
 			HideCategories.Add(SkeletalMeshesCategory);
+			HideCategories.Add(GeometryCachesCategory);
 			HideCategories.Add(CommonSkeletalMeshesAndAnimationCategory);
 			bImportSkeletalMeshes = false;
 			if (!bContainStaticMesh
@@ -195,12 +204,21 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 		{
 			HideCategories.Add(StaticMeshesCategory);
 			HideCategories.Add(SkeletalMeshesCategory);
+			HideCategories.Add(GeometryCachesCategory);
 			HideCategories.Add(CommonMeshesCategory);
+		}
+		else if (UGeometryCache* GeometryCache = Cast<UGeometryCache>(ContextParams.ReimportAsset))
+		{
+			HideCategories.Add(StaticMeshesCategory);
+			HideCategories.Add(SkeletalMeshesCategory);
+			HideCategories.Add(CommonMeshesCategory);
+			HideCategories.Add(CommonSkeletalMeshesAndAnimationCategory);
 		}
 		else if (ContextParams.ReimportAsset)
 		{
 			HideCategories.Add(StaticMeshesCategory);
 			HideCategories.Add(SkeletalMeshesCategory);
+			HideCategories.Add(GeometryCachesCategory);
 			HideCategories.Add(CommonMeshesCategory);
 			HideCategories.Add(CommonSkeletalMeshesAndAnimationCategory);
 		}
@@ -208,6 +226,11 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 
 	if (UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter())
 	{
+		if (bContainGeometryCache)
+		{
+			HideProperty(OuterMostPipeline, CommonMeshesProperties.Get(), GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, ForceAllMeshAsType));
+		}
+
 		constexpr bool bDoTransientSubPipeline = true;
 		if (UInterchangeGenericAssetsPipeline* ParentPipeline = Cast<UInterchangeGenericAssetsPipeline>(OuterMostPipeline))
 		{
@@ -299,6 +322,7 @@ void UInterchangeGenericMeshPipeline::GetMeshesInformationFromTranslatedData(con
 	, bool& bAutoDetectConvertStaticMeshToSkeletalMesh
 	, bool& bContainStaticMesh
 	, bool& bContainSkeletalMesh
+	, bool& bContainGeometryCache
 	, bool& bContainStaticMeshAnimationNode
 	, bool& bIgnoreStaticMeshes) const
 {
@@ -310,15 +334,23 @@ void UInterchangeGenericMeshPipeline::GetMeshesInformationFromTranslatedData(con
 	bAutoDetectConvertStaticMeshToSkeletalMesh = false;
 	bContainStaticMesh = false;
 	bContainSkeletalMesh = false;
+	bContainGeometryCache = false;
 	bContainStaticMeshAnimationNode = false;
 	bIgnoreStaticMeshes = false;
 	{
 		TArray<FString> StaticMeshNodeUids;
-		InBaseNodeContainer->IterateNodesOfType<UInterchangeMeshNode>([&bContainSkeletalMesh, &StaticMeshNodeUids](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+		InBaseNodeContainer->IterateNodesOfType<UInterchangeMeshNode>([&bContainSkeletalMesh, &bContainGeometryCache, &StaticMeshNodeUids](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
 			{
 				if (!MeshNode->IsMorphTarget())
 				{
-					MeshNode->IsSkinnedMesh() ? bContainSkeletalMesh = true : StaticMeshNodeUids.Add(NodeUid);
+					if (Cast<UInterchangeGeometryCacheNode>(MeshNode))
+					{
+						bContainGeometryCache = true;
+					}
+					else
+					{
+						MeshNode->IsSkinnedMesh() ? bContainSkeletalMesh = true : StaticMeshNodeUids.Add(NodeUid);
+					}
 				}
 			});
 		bContainStaticMesh = !StaticMeshNodeUids.IsEmpty();
@@ -372,9 +404,10 @@ UInterchangePipelineMeshesUtilities* UInterchangeGenericMeshPipeline::CreateMesh
 	bool bAutoDetectConvertStaticMeshToSkeletalMesh = false;
 	bool bContainStaticMesh = false;
 	bool bContainSkeletalMesh = false;
+	bool bContainGeometryCache = false;
 	bool bContainStaticMeshAnimationNode = false;
 	bool bIgnoreStaticMeshes = false;
-	Pipeline->GetMeshesInformationFromTranslatedData(InBaseNodeContainer, bAutoDetectConvertStaticMeshToSkeletalMesh, bContainStaticMesh, bContainSkeletalMesh, bContainStaticMeshAnimationNode, bIgnoreStaticMeshes);
+	Pipeline->GetMeshesInformationFromTranslatedData(InBaseNodeContainer, bAutoDetectConvertStaticMeshToSkeletalMesh, bContainStaticMesh, bContainSkeletalMesh, bContainGeometryCache, bContainStaticMeshAnimationNode, bIgnoreStaticMeshes);
 
 	//Set the context option to use when querying the pipeline mesh utilities
 	FInterchangePipelineMeshesUtilitiesContext DataContext;

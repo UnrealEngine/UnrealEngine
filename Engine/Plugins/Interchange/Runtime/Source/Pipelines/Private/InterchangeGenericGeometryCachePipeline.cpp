@@ -111,6 +111,21 @@ UInterchangeGeometryCacheFactoryNode* UInterchangeGenericMeshPipeline::CreateGeo
 	GeometryCacheFactoryNode->SetCustomUseBackwardsCompatibleF16TruncUVs(CommonMeshesProperties->bUseBackwardsCompatibleF16TruncUVs);
 	GeometryCacheFactoryNode->SetCustomRemoveDegenerates(CommonMeshesProperties->bRemoveDegenerates);
 
+	GeometryCacheFactoryNode->SetCustomFlattenTracks(bFlattenTracks);
+	GeometryCacheFactoryNode->SetCustomPositionPrecision(CompressedPositionPrecision);
+	GeometryCacheFactoryNode->SetCustomNumBitsForUVs(CompressedTextureCoordinatesNumberOfBits);
+
+	if (bOverrideTimeRange)
+	{
+		GeometryCacheFactoryNode->SetCustomStartFrame(FrameStart);
+		GeometryCacheFactoryNode->SetCustomEndFrame(FrameEnd);
+	}
+
+	GeometryCacheFactoryNode->SetCustomMotionVectorsImport(MotionVectors);
+	GeometryCacheFactoryNode->SetCustomApplyConstantTopologyOptimization(bApplyConstantTopologyOptimizations);
+	GeometryCacheFactoryNode->SetCustomStoreImportedVertexNumbers(bStoreImportedVertexNumbers);
+	GeometryCacheFactoryNode->SetCustomOptimizeIndexBuffers(bOptimizeIndexBuffers);
+
 	return GeometryCacheFactoryNode;
 }
 
