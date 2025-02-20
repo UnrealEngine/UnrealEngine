@@ -5755,7 +5755,7 @@ FDetailWidgetRow& FRigControlElementDetails::CreateEnumValueWidgetRow(
 		else
 		{
 			// If the key was not found for selected elements, it might be a child channel of one of the elements
-			for (const FPerElementInfo ElementInfo : PerElementInfos)
+			for (const FPerElementInfo& ElementInfo : PerElementInfos)
 			{
 				if (const FRigControlElement* ControlElement = ElementInfo.GetElement<FRigControlElement>())
 				{
