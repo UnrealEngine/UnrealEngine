@@ -10129,10 +10129,10 @@ private:
     //-------------------------------------------------------------------------------------------------
     struct SOverload
     {
-        const CDefinition* Definition;
-        const TArray<SInstantiatedTypeVariable> InstantiatedTypeVariables;
-        const CFunctionType* FunctionType;
-        const CTypeBase* NegativeReturnType;
+        const CDefinition* _Definition;
+        const TArray<SInstantiatedTypeVariable> _InstantiatedTypeVariables;
+        const CFunctionType* _FunctionType;
+        const CTypeBase* _NegativeReturnType;
     };
 
     //-------------------------------------------------------------------------------------------------
@@ -10187,11 +10187,11 @@ private:
             const SOverload& Overload = Overloads[OverloadIndex];
             StringBuilder.Append("\n    ");
             // TODO (SOL-2673) add file and line number information.
-            if (!Overload.FunctionType)
+            if (!Overload._FunctionType)
             {
                 StringBuilder.Append("type function introduced by ");
             }
-            StringBuilder.Append(DescribeAmbiguousDefinition(*Overload.Definition));
+            StringBuilder.Append(DescribeAmbiguousDefinition(*Overload._Definition));
         }
         return StringBuilder.MoveToString();
     }
@@ -11168,6 +11168,84 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    template<typename TWhere, typename TPossibleDefinitions> 
+    void CreateGlitchForMissingUsing(const TWhere& Where, EDiagnostic Diagnostic, const CUTF8String& Message, const TPossibleDefinitions& PossibleDefinitions)
+    {
+        TSet<CUTF8String> UsingStatements;
+        TSet<CUTF8String> RelativeVersePaths;
+        for (const auto& PossibleDefinition : PossibleDefinitions)
+        {
+            // Test if the definition comes from the same Verse path as the current context.
+            // In this case a relative path can be used, but not if it's an extension method.
+            const CDefinition* Definition = PossibleDefinition._Definition;
+            if ((!Definition->IsA<CFunction>() || Definition->AsChecked<CFunction>()._ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::Function) &&
+                Definition->_EnclosingScope.GetPackage() && _Context._Scope->GetPackage() &&
+                Definition->_EnclosingScope.GetPackage()->_VersePath == _Context._Scope->GetPackage()->_VersePath)
+            {
+                CUTF8String ScopePath = _Context._Scope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+                CUTF8String DefinitionPath = Definition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+                CUTF8String RelativeVersePath = ConvertFullVersePathToRelativeDotSyntax(DefinitionPath, ScopePath);
+
+                if (!RelativeVersePath.IsEmpty())
+                {
+                    RelativeVersePath += ".";
+                }
+                RelativeVersePath += Definition->AsNameCString();
+                RelativeVersePaths.Insert(RelativeVersePath);
+            }
+            else
+            {
+                // We need a using statement
+                UsingStatements.Insert(Definition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString());
+            }
+        }
+        // Make something readable from the available information.
+        CUTF8String Extra;
+        if (!RelativeVersePaths.IsEmpty())
+        {
+            Extra = " Did you mean ";
+            if (RelativeVersePaths.Num() > 1)
+            {
+                Extra += "any of: ";
+                for (const CUTF8String& RelativeVersePath : RelativeVersePaths)
+                {
+                    Extra += CUTF8String("\n%s", RelativeVersePath.AsCString());
+                }
+            }
+            else 
+            {
+                Extra += *RelativeVersePaths.begin();
+            }
+        }
+        if (!UsingStatements.IsEmpty())
+        {
+            if (RelativeVersePaths.IsEmpty())
+            {
+                Extra += " Did you forget to specify ";
+            }
+            else
+            {
+                Extra += " or did you forget to specify ";
+            }
+            if (UsingStatements.Num() > 1) {
+                Extra += "one of:";
+                for (const CUTF8String& UsingStatement : UsingStatements)
+                {
+                    Extra += CUTF8String("\nusing { %s }", UsingStatement.AsCString());
+                }
+            } else {
+                Extra += CUTF8String("using { %s }", (*UsingStatements.begin()).AsCString());
+            }
+        }
+
+        AppendGlitch(
+            Where,
+            Diagnostic,
+            CUTF8String("%s%s", Message.AsCString(), Extra.AsCString())
+        );
+    }
+
+    //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> AnalyzeIdentifier(CExprIdentifierUnresolved& Identifier, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
         // The desugarer creates identifiers for infix operator calls that don't have an associated VST node,
@@ -11389,20 +11467,8 @@ private:
                 }
                 else if (!SemanticTypeUtils::IsUnknownType(ContextNormalValueType))
                 {
-                    if (OutOfScopeDefinitions.Num() == 0)
-                    {
-                        AppendGlitch(
-                            VstNode,
-                            EDiagnostic::ErrSemantic_UnknownIdentifier,
-                            CUTF8String("Unknown member `%s` in `%s`.", Identifier._Symbol.AsCString(), ContextNormalType.AsCode().AsCString()));
-                    }
-                    else
-                    {
-                        AppendGlitch(
-                            VstNode,
-                            EDiagnostic::ErrSemantic_UnknownIdentifier_WithUsing,
-                            CUTF8String("Unknown member `%s` in '%s'. Did you forget to specify using { %s }?", Identifier._Symbol.AsCString(), ContextNormalType.AsCode().AsCString(), OutOfScopeDefinitions[0]._Definition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString()));
-                    }
+                    CUTF8String Message("Unknown member `%s` in `%s`.", Identifier._Symbol.AsCString(), ContextNormalType.AsCode().AsCString());
+                    CreateGlitchForMissingUsing(VstNode, EDiagnostic::ErrSemantic_UnknownIdentifier, Message, OutOfScopeDefinitions);
                 }
             }
 
@@ -11675,39 +11741,14 @@ private:
                     else
                     {
                         CScope::ResolvedDefnsAppend(&Definitions, LogicalScope.FindDefinitions(Identifier._Symbol));
-                        return Definitions.Num() ? EVisitResult::Stop : EVisitResult::Continue;
+                        return EVisitResult::Continue;
                     }
                 });
 
                 if (Definitions.Num())
                 {
-                    // Test if the definition comes from the same Verse path as the current context. In this case we need to provide a relative path to the definition and not a using statement.
-                    if (Definitions[0]._Definition->_EnclosingScope.GetPackage() && _Context._Scope->GetPackage() &&
-                        Definitions[0]._Definition->_EnclosingScope.GetPackage()->_VersePath == _Context._Scope->GetPackage()->_VersePath)
-                    {
-                        CUTF8String ScopePath = _Context._Scope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
-                        CUTF8String DefinitionPath = Definitions[0]._Definition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
-                        CUTF8String RelativeVersePath = ConvertFullVersePathToRelativeDotSyntax(DefinitionPath, ScopePath);
-
-                        if (!RelativeVersePath.IsEmpty())
-                        {
-                            RelativeVersePath += ".";
-                        }
-
-                        RelativeVersePath += Definitions[0]._Definition->AsNameCString();
-
-                        AppendGlitch(
-                            VstNode,
-                            EDiagnostic::ErrSemantic_UnknownIdentifier,
-                            CUTF8String("Unknown identifier `%s`. Did you mean `%s`?", Identifier._Symbol.AsCString(), RelativeVersePath.AsCString()));
-                    }
-                    else
-                    {
-                        AppendGlitch(
-                            VstNode,
-                            EDiagnostic::ErrSemantic_UnknownIdentifier,
-                        CUTF8String("Unknown identifier `%s`. Did you forget to specify using { %s }?", Identifier._Symbol.AsCString(), Definitions[0]._Definition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString()));
-                    }
+                    CUTF8String Message("Unknown identifier `%s`.", Identifier._Symbol.AsCString());
+                    CreateGlitchForMissingUsing(VstNode, EDiagnostic::ErrSemantic_UnknownIdentifier, Message, Definitions);
                 }
                 else
                 {
@@ -12548,7 +12589,7 @@ private:
         if (ResolvedOverloads.Num() == 1)
         {
             const SOverload& ResolvedOverload = ResolvedOverloads[0];
-            const CFunction* Function = static_cast<const CFunction*>(ResolvedOverload.Definition);
+            const CFunction* Function = static_cast<const CFunction*>(ResolvedOverload._Definition);
 
             if (!OverloadedCallee._bAllowUnrestrictedAccess)
             {
@@ -12563,9 +12604,9 @@ private:
             {
                 Invocation.SetCallee(ReplaceMapping(OverloadedCallee, TSRef<CExprIdentifierFunction>::New(
                     *Function,
-                    ResolvedOverload.InstantiatedTypeVariables,
-                    ResolvedOverload.FunctionType,
-                    OverloadedCallee._bConstructor ? ResolvedOverload.NegativeReturnType : nullptr,
+                    ResolvedOverload._InstantiatedTypeVariables,
+                    ResolvedOverload._FunctionType,
+                    OverloadedCallee._bConstructor ? ResolvedOverload._NegativeReturnType : nullptr,
                     OverloadedCallee.TakeContext(),
                     OverloadedCallee.TakeQualifier(),
                     false)));
@@ -12574,15 +12615,15 @@ private:
             {
                 Invocation.SetCallee(ReplaceMapping(OverloadedCallee, TSRef<CExprIdentifierFunction>::New(
                     *Function,
-                    ResolvedOverload.InstantiatedTypeVariables,
-                    ResolvedOverload.FunctionType,
-                    OverloadedCallee._bConstructor ? ResolvedOverload.NegativeReturnType : nullptr,
+                    ResolvedOverload._InstantiatedTypeVariables,
+                    ResolvedOverload._FunctionType,
+                    OverloadedCallee._bConstructor ? ResolvedOverload._NegativeReturnType : nullptr,
                     TSPtr<CExpressionBase>(), // Context is used as first argument
                     OverloadedCallee.TakeQualifier(),
                     false)));
                 Invocation.SetArgument(Move(ExtensionArgument));
             }
-            return ResolvedOverload.FunctionType;
+            return ResolvedOverload._FunctionType;
         }
         else if (SemanticTypeUtils::IsUnknownType(&ArgumentsType))
         {
@@ -12638,39 +12679,12 @@ private:
                 TArrayG<SOverload, TInlineElementAllocator<4>> OutOfScopeResolvedOverloads;
                 ResolveOverloads(OutOfScopeFunctionOverloads, ArgumentsType, ExtensionArgumentsType, OutOfScopeResolvedOverloads);
 
-                if (OutOfScopeResolvedOverloads.Num() == 1)
+                if (!OutOfScopeResolvedOverloads.IsEmpty())
                 {
-                    AppendGlitch(
-                        Invocation,
-                        EDiagnostic::ErrSemantic_IncompatibleArgument,
-                        CUTF8String("No overload of the function `%s` matches the provided arguments (%s). Did you forget to specify using { %s }?",
-                            OverloadedCallee._Symbol.AsCString(),
-                            FormatParameterList(CFunctionType::AsParamTypes(&ArgumentsType)).AsCString(),
-                            OutOfScopeResolvedOverloads[0].Definition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString()));
-                    return nullptr;
-                }
-                else if (OutOfScopeResolvedOverloads.Num() > 1)
-                {
-                    // make a set of unique `using` statements, any of which could resolve the overload.
-                    TSet<CUTF8String> UsingStatements;
-                    for (const SOverload& Overload : OutOfScopeResolvedOverloads)
-                    {
-                        UsingStatements.Insert(Overload.Definition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString());
-                    }
-                    CUTF8StringBuilder UsingStatementsString;
-                    for (const CUTF8String& Using : UsingStatements)
-                    {
-                        UsingStatementsString.Append(Using);
-                        UsingStatementsString.Append("\n");
-                    }
-
-                    AppendGlitch(
-                        Invocation,
-                        EDiagnostic::ErrSemantic_IncompatibleArgument,
-                        CUTF8String("No overload of the function `%s` matches the provided arguments (%s). Did you forget to specify one of the following?\n%s",
-                            OverloadedCallee._Symbol.AsCString(),
-                            FormatParameterList(CFunctionType::AsParamTypes(&ArgumentsType)).AsCString(),
-                            UsingStatementsString.AsCString()));
+                    CUTF8String Message("No overload of the function `%s` matches the provided arguments (%s)",
+                        OverloadedCallee._Symbol.AsCString(),
+                        FormatParameterList(CFunctionType::AsParamTypes(&ArgumentsType)).AsCString());
+                    CreateGlitchForMissingUsing(Invocation, EDiagnostic::ErrSemantic_IncompatibleArgument, Message, OutOfScopeResolvedOverloads);
                     return nullptr;
                 }
             }
