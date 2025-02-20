@@ -167,7 +167,20 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 	FAnimationPoseData OutputPoseData(Output);
 	
 	// Blend poses
-	FAnimationRuntime::BlendTwoPosesTogetherPerBone(BasePoseContext.Pose, TargetPose, CurrentBoneBlendWeights, OutputPoseData.GetPose());
+	{
+		if (bMeshSpaceRotationBlend)
+		{
+			FAnimationRuntime::ConvertPoseToMeshRotation(BasePoseContext.Pose);
+			FAnimationRuntime::ConvertPoseToMeshRotation(TargetPose);
+		}
+
+		FAnimationRuntime::BlendTwoPosesTogetherPerBone(BasePoseContext.Pose, TargetPose, CurrentBoneBlendWeights, OutputPoseData.GetPose());
+
+		if (bMeshSpaceRotationBlend)
+		{
+			FAnimationRuntime::ConvertMeshRotationPoseToLocalSpace(OutputPoseData.GetPose());
+		}
+	}
 
 	// Blend curves
 	{

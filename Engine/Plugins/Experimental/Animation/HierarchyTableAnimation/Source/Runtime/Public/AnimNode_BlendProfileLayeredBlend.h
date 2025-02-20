@@ -33,6 +33,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config, meta = (PinHiddenByDefault))
 	TObjectPtr<UHierarchyTable> MaskTable;
 
+	/** Whether to blend bone rotations in mesh space or in local space */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config)
+	bool bMeshSpaceRotationBlend;
+
 protected:
 	// Guids for skeleton used to determine whether the HierarchyTableBlendProfile need rebuilding
 	UPROPERTY()
