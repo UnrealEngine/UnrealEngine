@@ -41,6 +41,7 @@ public:
 	virtual void RequestForceRefresh() = 0;
 	
 	virtual TSharedPtr<class FAssetThumbnailPool> GetThumbnailPool() const = 0;
+	virtual void NotifyStartedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) = 0;
 	virtual void NotifyFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) = 0;
 	virtual bool HasClassDefaultObject() const = 0;
 	virtual const TArray<TWeakObjectPtr<UObject>>& GetSelectedObjects() const = 0;

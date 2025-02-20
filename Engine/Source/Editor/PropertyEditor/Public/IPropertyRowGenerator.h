@@ -108,6 +108,7 @@ public:
 	virtual void UnregisterInstancedCustomPropertyTypeLayout(FName PropertyTypeName, TSharedPtr<IPropertyTypeIdentifier> Identifier = nullptr) = 0;
 
 	virtual FOnFinishedChangingProperties& OnFinishedChangingProperties() = 0;
+	virtual FOnNotifyStartedChangingProperties& OnNotifyStartedChangingProperties() = 0;
 
 	/* Use this function to set a callback on FPropertyRowGenerator that will override the ValidatePropertyNodes function.
 	 * This is useful if your implementation doesn't need to validate nodes every tick or needs to perform some other form of validation. */

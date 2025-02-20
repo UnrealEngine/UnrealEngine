@@ -78,6 +78,14 @@ public:
 			: TSharedPtr<class FAssetThumbnailPool>();
 	}
 
+	virtual void NotifyStartedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent)
+	{
+		if (Generator != nullptr)
+		{
+			Generator->OnNotifyStartedChangingProperties().Broadcast(PropertyChangedEvent);
+		}
+	}
+
 	virtual void NotifyFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) override 
 	{
 		if (Generator)

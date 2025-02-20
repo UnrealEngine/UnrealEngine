@@ -112,6 +112,12 @@ DECLARE_DELEGATE_RetVal_OneParam(FName, FPropertyHandleLayoutOverride, const IPr
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnFinishedChangingProperties, const FPropertyChangedEvent&);
 
 /**
+ * A delegate which is called before properties have been edited and PreEditChange has been called on all objects.
+ * This can be used to identify what precisely changed.
+ */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnNotifyStartedChangingProperties, const FPropertyChangedEvent&);
+
+/**
  * A property row extension arguments is displayed at the end of a property row, either inline or as a button.
  */
 struct FOnGenerateGlobalRowExtensionArgs

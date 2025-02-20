@@ -82,6 +82,9 @@ public:
 	virtual void NotifyFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) override
 	{}
 
+	virtual void NotifyStartedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) override
+	{}
+
 	virtual bool DontUpdateValueWhileEditing() const override
 	{
 		return false;

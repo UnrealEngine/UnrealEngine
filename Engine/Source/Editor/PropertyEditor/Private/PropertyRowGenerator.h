@@ -119,6 +119,7 @@ public:
 
 	const FCustomPropertyTypeLayoutMap& GetInstancedPropertyTypeLayoutMap() const;
 	void UpdateDetailRows();
+	virtual FOnNotifyStartedChangingProperties& OnNotifyStartedChangingProperties() override { return OnNotifyStartedChangingPropertiesDelegate; }
 	virtual FOnFinishedChangingProperties& OnFinishedChangingProperties() override { return OnFinishedChangingPropertiesDelegate; }
 
 private:
@@ -158,6 +159,8 @@ private:
 	TSharedRef<IPropertyGenerationUtilities> PropertyGenerationUtilities;
 	/** Delegate called when the details panel finishes editing a property (after post edit change is called) */
 	FOnFinishedChangingProperties OnFinishedChangingPropertiesDelegate;
+	/** Delegate called before the details panel finishes editing a property (after pre edit change is called) */
+	FOnNotifyStartedChangingProperties OnNotifyStartedChangingPropertiesDelegate;
 	/** The ValidatePropertyNodes function can be overridden with this member, if set. Useful if your implementation doesn't require this kind of validation each Tick. */
 	FOnValidatePropertyRowGeneratorNodes CustomValidatePropertyNodesFunction;
 	/** If specified only nodes for these properties will be generated */
