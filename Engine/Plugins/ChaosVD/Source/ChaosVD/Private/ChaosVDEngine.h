@@ -36,7 +36,8 @@ public:
 	}
 
 	void Initialize();
-	void CloseActiveSessions();
+	void CloseActiveTraceSessions();
+	void StopActiveTraceSessions();
 
 	void DeInitialize();
 
@@ -65,7 +66,7 @@ public:
 	bool HasAnyLiveSessionActive() const;
 
 	void LoadRecording(const FString& FilePath, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
-	bool ConnectToLiveSession(int32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
+	bool ConnectToLiveSession(uint32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
 
 	void OpenSession(const FChaosVDTraceSessionDescriptor& SessionDescriptor, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
 	

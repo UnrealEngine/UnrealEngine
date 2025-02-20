@@ -330,6 +330,8 @@ void FChaosVDRecording::AddFrameForSolver(const int32 SolverID, FChaosVDSolverFr
 		{
 			CurrentFrameNumber = 0;
 			RecordedFramesDataPerSolver.Add(SolverID, {}).Emplace(MoveTemp(InFrameData));
+
+			CommitSolverID_AssumesLocked(SolverID);
 		}
 	}
 
@@ -372,6 +374,12 @@ FChaosVDGameFrameData* FChaosVDRecording::GetLastGameFrameData_AssumesLocked()
 int32 FChaosVDRecording::GetLowestGameFrameNumberAtCycle(uint64 Cycle)
 {
 	FReadScopeLock ReadLock(RecordingDataLock);
+	return GetLowestGameFrameNumberAtCycle_AssumesLocked(Cycle);
+	
+}
+
+int32 FChaosVDRecording::GetLowestGameFrameNumberAtCycle_AssumesLocked(uint64 Cycle)
+{
 	return Algo::LowerBoundBy(GameFrames, Cycle, &FChaosVDGameFrameData::FirstCycle);
 }
 
@@ -468,7 +476,36 @@ void FChaosVDRecording::SetCollisionChannelsInfoContainer(const TSharedPtr<FChao
 
 bool FChaosVDRecording::HasSolverID(int32 SolverID)
 {
-	return RecordedFramesDataPerSolver.Contains(SolverID);
+	FReadScopeLock ReadLock(RecordingDataLock);
+	return HasSolverID_AssumesLocked(SolverID);
+}
+
+bool FChaosVDRecording::HasSolverID_AssumesLocked(int32 SolverID)
+{
+	return SolverIDs.Contains(SolverID) || ReservedSolverIDs.Contains(SolverID);
+}
+
+void FChaosVDRecording::ReserveSolverID(int32 SolverID)
+{
+	FWriteScopeLock ReadLock(RecordingDataLock);
+	ReserveSolverID_AssumesLocked(SolverID);
+}
+
+void FChaosVDRecording::ReserveSolverID_AssumesLocked(int32 SolverID)
+{
+	ReservedSolverIDs.Emplace(SolverID);
+}
+
+void FChaosVDRecording::CommitSolverID(int32 SolverID)
+{
+	FWriteScopeLock ReadLock(RecordingDataLock);
+	CommitSolverID_AssumesLocked(SolverID);
+}
+
+void FChaosVDRecording::CommitSolverID_AssumesLocked(int32 SolverID)
+{
+	SolverIDs.Emplace(SolverID);
+	ReservedSolverIDs.Remove(SolverID);
 }
 
 void FChaosVDRecording::AddImplicitObject(const uint32 ID, const Chaos::FImplicitObject* InImplicitObject)

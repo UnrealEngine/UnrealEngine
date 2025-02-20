@@ -24,6 +24,17 @@ struct FChaosVDTraceSessionDescriptor
 	bool IsValid() const { return !SessionName.IsEmpty(); }
 };
 
+/** Objects that allows us to use TLS to temporarily store and access a ptr to an existing instance.
+ * This is temporary to workaround the lack of an API method we need in the trace API, and will be removed in the future.
+ * either when we add that to the API, or find another way to pass an existing CVD recording to the trace provider before anaislis starts
+ */
+class FChaosVDTraceManagerThreadContext : public TThreadSingleton<FChaosVDTraceManagerThreadContext>
+{
+public:
+
+	TWeakPtr<FChaosVDRecording> PendingExternalRecordingWeakPtr;
+};
+
 /** Manager class used by Chaos VD to interact/control UE Trace systems */
 class FChaosVDTraceManager
 {
@@ -53,12 +64,18 @@ public:
 	/** Stops and de-registers a trace session registered with the provided session name */
 	void CloseSession(const FString& InSessionName);
 
+	/** Stops a trace session registered with the provided session name */
+	void StopSession(const FString& InSessionName);
+
 	template<typename TVisitor>
 	static void EnumerateActiveSessions(FStringView InSessionHost, TVisitor Callback);
+	static const UE::Trace::FStoreClient::FSessionInfo* GetTraceSessionInfo(FStringView InSessionHost, FGuid TraceGuid);
 
 private:
-	
-	void HandleTraceSessionStarted(const FString& InTraceName, const TSharedRef<const TraceServices::IAnalysisSession>& InNewSession, const TSharedPtr<FChaosVDRecording>& InExistingRecordingPtr);
+
+	/** Temporary workaround method to set an existing recording structure in CVD's trace provider before the trace analysis starts
+	 * in the Trace analysis thread.*/
+	void SetPendingExternalRecordingToProcess(const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr);
 
 	/** The trace analysis session. */
 	TMap<FString, TSharedPtr<const TraceServices::IAnalysisSession>> AnalysisSessionByName;

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosVDRecordingStateScreenMessageHandler.h"
+#include "Chaos/ChaosVDEngineEditorBridge.h"
+
+#include "GameFramework/PlayerController.h"
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
@@ -11,7 +13,7 @@
 #include "Engine/Engine.h"
 #include "Serialization/MemoryWriter.h"
 
-void FChaosVDRecordingStateScreenMessageHandler::AddOnScreenRecordingMessage()
+void FChaosVDEngineEditorBridge::AddOnScreenRecordingMessage()
 {
 	if (!GEngine)
 	{
@@ -30,7 +32,7 @@ void FChaosVDRecordingStateScreenMessageHandler::AddOnScreenRecordingMessage()
 	GEngine->AddOnScreenDebugMessage(CVDRecordingMessageKey, MessageDurationSeconds, FColor::Red,ChaosVDRecordingStartedMessage.ToString());
 }
 
-void FChaosVDRecordingStateScreenMessageHandler::RemoveOnScreenRecordingMessage()
+void FChaosVDEngineEditorBridge::RemoveOnScreenRecordingMessage()
 {
 	if (!GEngine)
 	{
@@ -43,19 +45,27 @@ void FChaosVDRecordingStateScreenMessageHandler::RemoveOnScreenRecordingMessage(
 	}
 }
 
-void FChaosVDRecordingStateScreenMessageHandler::HandleCVDRecordingStarted()
+void FChaosVDEngineEditorBridge::HandleCVDRecordingStarted()
 {
 	SerializeCollisionChannelsNames();
 
 	AddOnScreenRecordingMessage();
+
+	BroadcastSessionStatus(FApp::GetDeltaTime());
+
+	constexpr float UpdateInterval = 0.5f;
+	RecordingStatusUpdateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::BroadcastSessionStatus), UpdateInterval);
 }
 
-void FChaosVDRecordingStateScreenMessageHandler::HandleCVDRecordingStopped()
+void FChaosVDEngineEditorBridge::HandleCVDRecordingStopped()
 {
 	RemoveOnScreenRecordingMessage();
+
+	FTSTicker::GetCoreTicker().RemoveTicker(RecordingStatusUpdateHandle);
+	BroadcastSessionStatus(FApp::GetDeltaTime());
 }
 
-void FChaosVDRecordingStateScreenMessageHandler::HandleCVDRecordingStartFailed(const FText& InFailureReason) const
+void FChaosVDEngineEditorBridge::HandleCVDRecordingStartFailed(const FText& InFailureReason) const
 {
 #if !WITH_EDITOR
 	// In non-editor builds we don't have an error pop-up, therefore we want to show the error message on screen
@@ -66,7 +76,7 @@ void FChaosVDRecordingStateScreenMessageHandler::HandleCVDRecordingStartFailed(c
 #endif
 }
 
-void FChaosVDRecordingStateScreenMessageHandler::HandlePIEStarted(UGameInstance* GameInstance)
+void FChaosVDEngineEditorBridge::HandlePIEStarted(UGameInstance* GameInstance)
 {
 	// If we were already recording, show the message
 	if (FChaosVDRuntimeModule::Get().IsRecording())
@@ -75,7 +85,21 @@ void FChaosVDRecordingStateScreenMessageHandler::HandlePIEStarted(UGameInstance*
 	}
 }
 
-void FChaosVDRecordingStateScreenMessageHandler::SerializeCollisionChannelsNames()
+void FChaosVDEngineEditorBridge::HandleDataChannelChanged(TWeakPtr<FChaosVDDataDataChannel> ChannelWeakPtr)
+{
+	if (TSharedPtr<FChaosVDDataDataChannel> DataChannelPtr = ChannelWeakPtr.Pin())
+	{
+		FChaosVDChannelStateChangeResponseMessage NewChannelState;
+		NewChannelState.InstanceID = FApp::GetInstanceId();
+		NewChannelState.NewState.bIsEnabled = DataChannelPtr->IsChannelEnabled();
+		NewChannelState.NewState.ChannelName = DataChannelPtr->GetId().ToString();
+		NewChannelState.NewState.bCanChangeChannelState = DataChannelPtr->CanChangeEnabledState();
+		
+		RemoteSessionsManager->PublishDataChannelStateChangeUpdate(NewChannelState);
+	}
+}
+
+void FChaosVDEngineEditorBridge::SerializeCollisionChannelsNames()
 {
 	TArray<uint8> CollisionChannelsDataBuffer;
 	FMemoryWriter MemWriterAr(CollisionChannelsDataBuffer);
@@ -100,20 +124,43 @@ void FChaosVDRecordingStateScreenMessageHandler::SerializeCollisionChannelsNames
 	CVD_TRACE_BINARY_DATA(CollisionChannelsDataBuffer, FChaosVDCollisionChannelsInfoContainer::WrapperTypeName, EChaosVDTraceBinaryDataOptions::ForceTrace)
 }
 
-FChaosVDRecordingStateScreenMessageHandler& FChaosVDRecordingStateScreenMessageHandler::Get()
+FChaosVDEngineEditorBridge& FChaosVDEngineEditorBridge::Get()
 {
-	static FChaosVDRecordingStateScreenMessageHandler MessageHandler;
-	return MessageHandler;
+	static FChaosVDEngineEditorBridge CVDEngineEditorBridge;
+	return CVDEngineEditorBridge;
 }
 
-void FChaosVDRecordingStateScreenMessageHandler::Initialize()
+bool FChaosVDEngineEditorBridge::BroadcastSessionStatus(float DeltaTime)
 {
-	RecordingStartedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStartedCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDRecordingStateScreenMessageHandler::HandleCVDRecordingStarted));
-	RecordingStoppedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDRecordingStateScreenMessageHandler::HandleCVDRecordingStopped));
-	RecordingStartFailedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStartFailedCallback(FChaosVDRecordingStartFailedDelegate::FDelegate::CreateRaw(this, &FChaosVDRecordingStateScreenMessageHandler::HandleCVDRecordingStartFailed));
+	FChaosVDRuntimeModule& RuntimeModule = FChaosVDRuntimeModule::Get();
+
+	FChaosVDRecordingStatusMessage StatusMessage;
+	StatusMessage.InstanceId = FApp::GetInstanceId();
+	StatusMessage.bIsRecording = RuntimeModule.IsRecording();
+	StatusMessage.ElapsedTime = RuntimeModule.GetAccumulatedRecordingTime();
+	StatusMessage.TraceDetails = RuntimeModule.GetCurrentTraceSessionDetails();
+
+	RemoteSessionsManager->PublishRecordingStatusUpdate(StatusMessage);
+
+	return true;
+}
+
+void FChaosVDEngineEditorBridge::Initialize()
+{
+	FChaosVDRuntimeModule& Module = FChaosVDRuntimeModule::Get();
+
+	FChaosVDTraceDetails TraceDetails = Module.GetCurrentTraceSessionDetails();
+
+	RemoteSessionsManager->Initialize();
+
+	RecordingStartedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStartedCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDRecordingStarted));
+	RecordingStoppedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDRecordingStopped));
+	RecordingStartFailedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStartFailedCallback(FChaosVDRecordingStartFailedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDRecordingStartFailed));
+
+	Chaos::VisualDebugger::FChaosVDDataChannelsManager::Get().OnChannelStateChanged().AddRaw(this, &FChaosVDEngineEditorBridge::HandleDataChannelChanged);
 
 #if WITH_EDITOR
-	PIEStartedHandle = FWorldDelegates::OnPIEStarted.AddRaw(this, &FChaosVDRecordingStateScreenMessageHandler::HandlePIEStarted);
+	PIEStartedHandle = FWorldDelegates::OnPIEStarted.AddRaw(this, &FChaosVDEngineEditorBridge::HandlePIEStarted);
 #endif
 
 	// If we were already recording, show the message
@@ -123,8 +170,10 @@ void FChaosVDRecordingStateScreenMessageHandler::Initialize()
 	}
 }
 
-void FChaosVDRecordingStateScreenMessageHandler::TearDown()
+void FChaosVDEngineEditorBridge::TearDown()
 {
+	FTSTicker::GetCoreTicker().RemoveTicker(RecordingStatusUpdateHandle);
+
 	// Note: This works during engine shutdown because the Module Manager doesn't free the dll on module unload to account for use cases like this
 	// If this appears in a callstack crash it means that assumption changed or was not correct to begin with.
 	// A possible solution is just check if the module is loaded querying the module manager just using the module's name
@@ -142,7 +191,16 @@ void FChaosVDRecordingStateScreenMessageHandler::TearDown()
 		{
 			HandleCVDRecordingStopped();
 		}
-	}
 
+		RemoteSessionsManager->Shutdown();
+	}
 }
+#else
+
+FChaosVDEngineEditorBridge& FChaosVDEngineEditorBridge::Get()
+{
+	static FChaosVDEngineEditorBridge CVDEngineEditorBridge;
+	return CVDEngineEditorBridge;
+}
+
 #endif

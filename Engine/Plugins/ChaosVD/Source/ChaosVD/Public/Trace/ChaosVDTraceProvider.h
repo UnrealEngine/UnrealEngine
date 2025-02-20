@@ -134,6 +134,7 @@ public:
 	virtual void EditAccessCheck() const override{};
 	
 	int32 CHAOSVD_API GetRemappedSolverID(int32 SolverID);
+	int32 CHAOSVD_API GetRemappedSolverID_AssumesLocked(int32 SolverID);
 
 	bool DoesOwnRecordingInstance() const
 	{
@@ -177,7 +178,7 @@ private:
 	bool bHasRecordingOverride = false;
 
 	TMap<int32, int32> CurrentNetworkTickOffsets;
-	TSortedMap<int32, int32> RemappedSolversID;
+	TSortedMap<int32, int32> RemappedSolversIDs;
 
 	int32 RemappedGameThreadTrackID = INDEX_NONE;
 

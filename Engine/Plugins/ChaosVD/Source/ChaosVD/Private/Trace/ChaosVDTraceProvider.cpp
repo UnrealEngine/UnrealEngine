@@ -122,20 +122,21 @@ FString FChaosVDTraceProvider::GenerateFormattedStringListFromSet(const TSet<FSt
 int32 FChaosVDTraceProvider::RemapSolverID(int32 SolverID)
 {
 	int32 RemappedSolverID = SolverID;
-	if (InternalRecording->HasSolverID(SolverID))
-	{
-		do
-		{
-			RemappedSolverID = FMath::RandRange(RemappedSolverID, std::numeric_limits<int32>::max());
-		}
-		while (InternalRecording->HasSolverID(RemappedSolverID));
 
-		RemappedSolversID.Emplace(SolverID, RemappedSolverID);
-	}
-	else
 	{
-		RemappedSolversID.Emplace(SolverID, SolverID);
+		// Lock the recording until we manage to reserve a unique solver ID replacement
+		FWriteScopeLock WriteLock(InternalRecording->RecordingDataLock);
+
+		while (InternalRecording->HasSolverID_AssumesLocked(RemappedSolverID))
+		{
+			constexpr int32 MaxValue = std::numeric_limits<int32>::max() -1;
+			RemappedSolverID = FMath::RandRange(RemappedSolverID, MaxValue);
+		}
+
+		InternalRecording->ReserveSolverID_AssumesLocked(RemappedSolverID);
 	}
+
+	RemappedSolversIDs.Emplace(SolverID, RemappedSolverID);
 
 	return RemappedSolverID;
 }
@@ -144,16 +145,13 @@ int32 FChaosVDTraceProvider::GetRemappedSolverID(int32 SolverID)
 {
 	int32 RemappedSolverID = SolverID;
 
-	if (InternalRecording && EnumHasAnyFlags(InternalRecording->GetAttributes(), EChaosVDRecordingAttributes::Merged))
+	if (int32* SolverIDPtr = RemappedSolversIDs.Find(SolverID))
 	{
-		if (int32* SolverIDPtr = RemappedSolversID.Find(SolverID))
-        {
-        	RemappedSolverID = *SolverIDPtr;
-        }
-		else
-        {
-			RemappedSolverID = INDEX_NONE; 
-        }
+		RemappedSolverID = *SolverIDPtr;
+	}
+	else
+	{
+		RemappedSolverID = INDEX_NONE; 
 	}
 
 	return RemappedSolverID;

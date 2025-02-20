@@ -37,22 +37,10 @@ bool FChaosVDTrackInfo::AreSameTrack(const TSharedRef<const FChaosVDTrackInfo>& 
 FChaosVDPlaybackController::FChaosVDPlaybackController(const TWeakPtr<FChaosVDScene>& InSceneToControl) : ActiveTrack(MakeShared<FChaosVDTrackInfo>())
 {
 	SceneToControl = InSceneToControl;
-
-#if WITH_CHAOS_VISUAL_DEBUGGER
-	RecordingStoppedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDPlaybackController::HandleDisconnectedFromSession));
-#endif
 }
 
 FChaosVDPlaybackController::~FChaosVDPlaybackController()
 {
-#if WITH_CHAOS_VISUAL_DEBUGGER
-	// There is a chance the Runtime module is unloaded by now if we had the tool open and we are closing the editor
-	if (FChaosVDRuntimeModule::IsLoaded())
-	{
-		FChaosVDRuntimeModule::Get().RemoveRecordingStopCallback(RecordingStoppedHandle);
-	}
-#endif
-
 	UnloadCurrentRecording(EChaosVDUnloadRecordingFlags::Silent);
 }
 

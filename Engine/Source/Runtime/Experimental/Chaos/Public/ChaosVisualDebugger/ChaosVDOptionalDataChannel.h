@@ -5,6 +5,7 @@
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
 #include "Templates/SharedPointer.h"
+#include "Delegates/Delegate.h"
 
 class FText;
 class FName;
@@ -98,6 +99,16 @@ namespace Chaos::VisualDebugger
 			return nullptr;
 		}
 
+	private:
+
+		DECLARE_MULTICAST_DELEGATE_OneParam(FChannelStateChangedDelegate, TWeakPtr<FChaosVDOptionalDataChannel> DataChannelChanged);
+		FChannelStateChangedDelegate ChannelStateChangedDelegate;
+
+	public:
+		FChannelStateChangedDelegate& OnChannelStateChanged()
+		{
+			return ChannelStateChangedDelegate;
+		}
 	private:
 		
 		/** Registers a CVD Data channel instance - Do not call directly */

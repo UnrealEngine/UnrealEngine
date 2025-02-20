@@ -18,7 +18,7 @@ namespace Chaos::VisualDebugger
 	/** Serialized Name entry that can be loaded by its recorded ID */
 	struct CHAOS_API FChaosVDSerializedNameEntry
 	{
-		inline static FStringView WrapperTypeName = TEXT("FChaosVDSerializedNameEntry");
+		static FStringView WrapperTypeName;
 
 		uint64 NameID = 0;
 		int32 NameNumber = NAME_NO_NUMBER;

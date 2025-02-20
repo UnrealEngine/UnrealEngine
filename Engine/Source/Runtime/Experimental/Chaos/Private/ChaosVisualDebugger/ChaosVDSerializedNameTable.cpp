@@ -9,6 +9,8 @@
 
 namespace Chaos::VisualDebugger
 {
+	FStringView FChaosVDSerializedNameEntry::WrapperTypeName = TEXT("FChaosVDSerializedNameEntry");
+
 	uint64 FChaosVDSerializableNameTable::AddNameToTable(FName Name)
 	{
 		const uint64 NameID = Name.ToUnstableInt();

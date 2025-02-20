@@ -668,14 +668,23 @@ void SChaosVDMainTab::BrowseChaosVDRecordingFromFolder(FStringView FolderPath, E
 			FolderPath.GetData(),
 			TEXT(""),
 			*ExtensionStr,
-			EFileDialogFlags::None,
+			EFileDialogFlags::Multiple,
 			OutOpenFilenames
 		);
 	}
 
-	if (OutOpenFilenames.Num() > 0)
+	// Ideally, we should not need to do this, but the UI to support multi source is not robust yet, The UI improvement task to avoid this scenario is planned as UE-197418
+	if (const bool bShouldOverrideMode = OutOpenFilenames.Num() > 0 && LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
 	{
-		LoadCVDFile(OutOpenFilenames[0], LoadingMode);
+		GetChaosVDEngineInstance()->CloseActiveTraceSessions();
+		LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource;
+	
+		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Single source mode was selected with multiple files. Overriding mode to Multi Source..."), ANSI_TO_TCHAR(__FUNCTION__));
+	}
+
+	for (const FString& Filename : OutOpenFilenames)
+	{
+		LoadCVDFile(Filename, LoadingMode);
 	}
 }
 

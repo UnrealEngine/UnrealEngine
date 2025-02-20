@@ -19,6 +19,7 @@
 #include "Misc/ScopedSlowTask.h"
 #endif
 
+#include "ChaosVDRecordingDetails.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
@@ -131,6 +132,20 @@ FString FChaosVDRuntimeModule::GetLastRecordingFileNamePath() const
 	return LastRecordingFileNamePath;
 }
 
+FChaosVDTraceDetails FChaosVDRuntimeModule::GetCurrentTraceSessionDetails() const
+{
+	FChaosVDTraceDetails Details;
+	if (bool bIsConnected = FTraceAuxiliary::IsConnected(Details.SessionGuid, Details.TraceGuid))
+	{
+		Details.TraceTarget = FTraceAuxiliary::GetTraceDestinationString();
+		Details.Mode = FTraceAuxiliary::GetConnectionType() == FTraceAuxiliary::EConnectionType::File ? EChaosVDRecordingMode::File : EChaosVDRecordingMode::Live;
+		Details.bIsConnected = bIsConnected;
+		return Details;
+	}
+
+	return Details;
+}
+
 void FChaosVDRuntimeModule::StopTrace()
 {
 	bRequestedStop = true;
@@ -211,15 +226,21 @@ void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
 		bIsRecording = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *LastRecordingFileNamePath, nullptr, &TracingOptions);
 
 		LastRecordingFileNamePath = bIsRecording ? FTraceAuxiliary::GetTraceDestinationString() : TEXT("");
+		
+		CurrentRecordingMode = EChaosVDRecordingMode::File;
 	}
 	else if(Args[0] == TEXT("Server"))
 	{
 		const FString Target = Args.IsValidIndex(1) ? Args[1] : TEXT("127.0.0.1");
 
+		LastRecordingFileNamePath = Target;
+
 		bIsRecording = FTraceAuxiliary::Start(
 		FTraceAuxiliary::EConnectionType::Network,
 		*Target,
 		nullptr, &TracingOptions);
+		
+		CurrentRecordingMode = EChaosVDRecordingMode::Live;
 	}
 	else
 	{
@@ -259,7 +280,9 @@ void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
 		{
 			UE::TReadScopeLock ReadLock(DelegatesRWLock);
 			RecordingStartFailedDelegate.Broadcast(FailureReason);
-		}	
+		}
+
+		CurrentRecordingMode = EChaosVDRecordingMode::Invalid;
 	}
 }
 
@@ -291,14 +314,14 @@ void FChaosVDRuntimeModule::StopRecording()
 		FTSTicker::GetCoreTicker().RemoveTicker(RecordingTimerHandle);
 		RecordingTimerHandle.Reset();
 	}
+	
+	bIsRecording = false;
+	AccumulatedRecordingTime = 0.0f;
 
 	{
 		UE::TReadScopeLock ReadLock(DelegatesRWLock);
 		RecordingStopDelegate.Broadcast();
 	}
-
-	bIsRecording = false;
-	AccumulatedRecordingTime = 0.0f;
 }
 
 void FChaosVDRuntimeModule::HandleTraceStopRequest(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)

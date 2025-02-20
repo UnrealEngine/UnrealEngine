@@ -544,6 +544,7 @@ struct CHAOSVDDATA_API FChaosVDRecording
 	 * @return Found Game frame number. INDEX_NONE if no frame is found for the specified cycle
 	 */
 	int32 GetLowestGameFrameNumberAtCycle(uint64 Cycle);
+	int32 GetLowestGameFrameNumberAtCycle_AssumesLocked(uint64 Cycle);
 
 	/**
 	 * Searches and returns the lowest game frame number at the specified cycle
@@ -618,15 +619,23 @@ struct CHAOSVDDATA_API FChaosVDRecording
 
 	void AddAttributes(EChaosVDRecordingAttributes Attributes)
 	{
+		FWriteScopeLock WriteLock(RecordingDataLock);
 		EnumAddFlags(RecordingAttributes, Attributes);
 	}
 
 	void RemoveAttributes(EChaosVDRecordingAttributes Attributes)
 	{
+		FWriteScopeLock WriteLock(RecordingDataLock);
 		EnumAddFlags(RecordingAttributes, Attributes);
 	}
 
 	EChaosVDRecordingAttributes GetAttributes() const
+	{
+		FReadScopeLock ReadLock(RecordingDataLock);
+		return GetAttributes_AssumesLocked();
+	}
+
+	EChaosVDRecordingAttributes GetAttributes_AssumesLocked() const
 	{
 		return RecordingAttributes;
 	}
@@ -666,6 +675,13 @@ struct CHAOSVDDATA_API FChaosVDRecording
 	void SetCollisionChannelsInfoContainer(const TSharedPtr<FChaosVDCollisionChannelsInfoContainer>& InCollisionChannelsInfo);
 
 	bool HasSolverID(int32 SolverID);
+	bool HasSolverID_AssumesLocked(int32 SolverID);
+
+	void ReserveSolverID(int32 SolverID);
+	void ReserveSolverID_AssumesLocked(int32 SolverID);
+
+	void CommitSolverID(int32 SolverID);
+	void CommitSolverID_AssumesLocked(int32 SolverID);
 
 protected:
 
@@ -706,6 +722,9 @@ protected:
 	Chaos::VisualDebugger::FChaosVDArchiveHeader HeaderData;
 
 	TSharedPtr<FChaosVDCollisionChannelsInfoContainer> CollisionChannelsInfoContainer;
+
+	TSet<int32> ReservedSolverIDs;
+	TSet<int32> SolverIDs;
 
 	friend class FChaosVDTraceProvider;
 	friend class FChaosVDTraceImplicitObjectProcessor;

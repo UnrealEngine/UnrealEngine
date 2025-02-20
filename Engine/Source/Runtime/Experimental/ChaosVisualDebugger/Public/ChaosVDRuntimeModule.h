@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #if WITH_CHAOS_VISUAL_DEBUGGER
+
+#include "ChaosVDRecordingDetails.h"
 #include "Templates/SharedPointer.h"
 #include "Modules/ModuleInterface.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
@@ -19,6 +22,7 @@ enum class EChaosVDFullCaptureFlags : int32
 	Particles = 1 << 1,
 };
 ENUM_CLASS_FLAGS(EChaosVDFullCaptureFlags)
+
 
 DECLARE_MULTICAST_DELEGATE(FChaosVDRecordingStateChangedDelegate)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDCaptureRequestDelegate, EChaosVDFullCaptureFlags)
@@ -102,6 +106,13 @@ public:
 	/** Returns the full path of the active recording file*/
 	FString GetLastRecordingFileNamePath() const;
 
+	FChaosVDTraceDetails GetCurrentTraceSessionDetails() const;
+
+	EChaosVDRecordingMode GetCurrentRecordingMode() const
+	{
+		return CurrentRecordingMode;
+	}
+
 private:
 
 	/** Stops the current Trace session */
@@ -144,6 +155,8 @@ private:
 	FString LastRecordingFileNamePath;
 
 	TMap<FString, bool> OriginalTraceChannelsState;
+
+	EChaosVDRecordingMode CurrentRecordingMode = EChaosVDRecordingMode::Invalid;
 
 	static FTransactionallySafeRWLock DelegatesRWLock;
 };

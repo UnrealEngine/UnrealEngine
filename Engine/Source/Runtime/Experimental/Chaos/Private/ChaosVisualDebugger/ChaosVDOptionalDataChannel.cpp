@@ -50,6 +50,8 @@ namespace Chaos::VisualDebugger
 	void FChaosVDOptionalDataChannel::SetChannelEnabled(bool bNewEnabled)
 	{
 		bIsEnabled = bNewEnabled;
+
+		FChaosVDDataChannelsManager::Get().OnChannelStateChanged().Broadcast(AsWeak());
 	}
 
 	FChaosVDDataChannelsManager& FChaosVDDataChannelsManager::Get()

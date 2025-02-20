@@ -51,6 +51,8 @@ public class ChaosVD : ModuleRules
 				"CommonMenuExtensions", 
 				"EditorWidgets", 
 				"TedsOutliner",
+				"ChaosSolverEngine",
+				"Sockets",
 			}
 			);
 

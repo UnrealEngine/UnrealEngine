@@ -10,7 +10,7 @@
 #include "Chaos/ChaosDebugDrawSubsystem.h"
 #include "Chaos/ChaosSolverActor.h"
 #include "ChaosSolversModule.h"
-#include "ChaosVDRecordingStateScreenMessageHandler.h"
+#include "Chaos/ChaosVDEngineEditorBridge.h"
 
 class FChaosSolverEnginePlugin : public IChaosSolverEnginePlugin
 {
@@ -34,7 +34,10 @@ void FChaosSolverEnginePlugin::StartupModule()
 #endif
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
-	FChaosVDRecordingStateScreenMessageHandler::Get().Initialize();
+	FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([]()
+	{
+		FChaosVDEngineEditorBridge::Get().Initialize();
+	});
 #endif
 
 }
@@ -46,7 +49,7 @@ void FChaosSolverEnginePlugin::ShutdownModule()
 #endif
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
-	FChaosVDRecordingStateScreenMessageHandler::Get().TearDown();
+	FChaosVDEngineEditorBridge::Get().TearDown();
 #endif
 
 }

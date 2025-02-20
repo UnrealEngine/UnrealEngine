@@ -7,6 +7,7 @@
 #include "ChaosVDRuntimeModule.h"
 #include "ChaosVDScene.h"
 #include "ChaosVDSettingsManager.h"
+#include "Chaos/ChaosVDEngineEditorBridge.h"
 #include "Settings/ChaosVDMiscSettings.h"
 #include "Trace/ChaosVDTraceManager.h"
 
@@ -23,27 +24,29 @@ void FChaosVDEngine::Initialize()
 
 	PlaybackController = MakeShared<FChaosVDPlaybackController>(CurrentScene);
 
-	// Listen for the recording stop event to clear the live session flag
-	// TODO: We do something similar for the live flag on the CVD recording instance. We should unify both and have a single place where to check the live state
-	// of a session, so we also have one single place to clear the flag
-
-#if WITH_CHAOS_VISUAL_DEBUGGER
-	LiveSessionStoppedDelegateHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateLambda([WeakThis = AsWeak()]()
+	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
 	{
-		if (const TSharedPtr<FChaosVDEngine> CVDEngine = WeakThis.Pin())
+		LiveSessionStoppedDelegateHandle = RemoteSessionManager->OnSessionRecordingStopped().AddLambda([WeakThis = AsWeak()](TWeakPtr<FChaosVDSessionInfo> Session)
 		{
-			if (CVDEngine->HasAnyLiveSessionActive())
+			if (const TSharedPtr<FChaosVDEngine> CVDEngine = WeakThis.Pin())
 			{
-				CVDEngine->CloseActiveSessions();
-			}
-		}
-	}));
-#endif
+				if (CVDEngine->HasAnyLiveSessionActive())
+				{
+					CVDEngine->StopActiveTraceSessions();
 
+					if (CVDEngine->PlaybackController)
+					{
+						CVDEngine->PlaybackController->HandleDisconnectedFromSession();
+					}
+				}
+			}
+		});
+	}
+	
 	bIsInitialized = true;
 }
 
-void FChaosVDEngine::CloseActiveSessions()
+void FChaosVDEngine::CloseActiveTraceSessions()
 {
 	if (const TSharedPtr<FChaosVDTraceManager> CVDTraceManager = FChaosVDModule::Get().GetTraceManager())
 	{
@@ -53,6 +56,19 @@ void FChaosVDEngine::CloseActiveSessions()
 
 			CVDTraceManager->CloseSession(SessionDescriptor.SessionName);
 			SessionDescriptor.bIsLiveSession = false;
+		}
+	}
+
+	CurrentSessionDescriptors.Reset();
+}
+
+void FChaosVDEngine::StopActiveTraceSessions()
+{
+	if (const TSharedPtr<FChaosVDTraceManager> CVDTraceManager = FChaosVDModule::Get().GetTraceManager())
+	{
+		for (FChaosVDTraceSessionDescriptor& SessionDescriptor : CurrentSessionDescriptors)
+		{
+			CVDTraceManager->StopSession(SessionDescriptor.SessionName);
 		}
 	}
 }
@@ -68,16 +84,12 @@ void FChaosVDEngine::DeInitialize()
 	CurrentScene.Reset();
 	PlaybackController.Reset();
 
-	CloseActiveSessions();
-	
-	CurrentSessionDescriptors.Reset();
-	
-#if WITH_CHAOS_VISUAL_DEBUGGER
-	if (FChaosVDRuntimeModule::IsLoaded())
+	CloseActiveTraceSessions();
+
+	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
 	{
-		FChaosVDRuntimeModule::Get().RemoveRecordingStopCallback(LiveSessionStoppedDelegateHandle);
+		RemoteSessionManager->OnSessionRecordingStopped().Remove(LiveSessionStoppedDelegateHandle);
 	}
-#endif
 
 	LiveSessionStoppedDelegateHandle = FDelegateHandle();
 
@@ -151,7 +163,7 @@ void FChaosVDEngine::LoadRecording(const FString& FilePath, EChaosVDLoadRecorded
 	}
 }
 
-bool FChaosVDEngine::ConnectToLiveSession(int32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode)
+bool FChaosVDEngine::ConnectToLiveSession(uint32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode)
 {
 	FChaosVDTraceSessionDescriptor NewSessionFromFileDescriptor;
 
@@ -169,7 +181,7 @@ bool FChaosVDEngine::ConnectToLiveSession(int32 SessionID, const FString& InSess
 
 	if (NewSessionFromFileDescriptor.IsValid())
 	{
-		OpenSession(NewSessionFromFileDescriptor);
+		OpenSession(NewSessionFromFileDescriptor, LoadingMode);
 		bSuccess = true;
 	}
 
@@ -180,10 +192,9 @@ void FChaosVDEngine::OpenSession(const FChaosVDTraceSessionDescriptor& SessionDe
 {
 	if (LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
 	{
-		CloseActiveSessions();
-		CurrentSessionDescriptors.Reset();
+		CloseActiveTraceSessions();
 	}
-	
+
 	CurrentSessionDescriptors.Emplace(SessionDescriptor);
 
 	if (CurrentSessionDescriptors.Num() <= 1)
