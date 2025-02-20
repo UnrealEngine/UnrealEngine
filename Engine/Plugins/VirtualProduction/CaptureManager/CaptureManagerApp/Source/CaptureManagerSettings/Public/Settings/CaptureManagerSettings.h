@@ -6,6 +6,7 @@
 
 #include "CaptureManagerSettings.generated.h"
 
+class UCaptureManagerNamingTokens;
 
 UCLASS(config = Editor, defaultconfig)
 class CAPTUREMANAGERSETTINGS_API UCaptureManagerSettings : public UObject
@@ -14,6 +15,9 @@ public:
 	GENERATED_BODY()
 
 	void Initialize();
+
+	/** Get the naming tokens for Capture Manager. */
+	TObjectPtr<const UCaptureManagerNamingTokens> GetNamingTokens() const;
 
 	/** Default location to where the converted data will be stored. It can be overriden when configuring the Ingest Job. */
 	UPROPERTY(config, EditAnywhere, Category = "Conversion")
@@ -32,27 +36,38 @@ public:
 	bool bEnableThirdPartyEncoder = false;
 
 	/** Location to the third party encoder executable. */
-	UPROPERTY(config, EditAnywhere, Category = "Conversion", 
-			  meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	UPROPERTY(config, EditAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
 	FFilePath ThirdPartyEncoder;
 
 	/** Custom video command arguments to be used for executing the third party encoder.
 	 * NOTE: Leave empty to use the arguments generated from the Job settings.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Conversion",
-			  meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
 	FString CustomVideoCommandArguments;
 
-	/** Custom audio command arguments to be used for executing the third party encoder. 
+	/** Custom audio command arguments to be used for executing the third party encoder.
 	 * NOTE: Leave empty to use the arguments generated from the Job settings.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Conversion",
-			  meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
 	FString CustomAudioCommandArguments;
+
+	/** Placeholder for a list of the automatic tokens, set from the customization. */
+	UPROPERTY(VisibleAnywhere, Category = "Templates")
+	FText AutomaticTokens;
 
 private:
 
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 
 	void InitializeValuesIfNotSet();
+
+	/**
+	* Naming tokens for Capture Manager, instantiated each load based on the naming tokens class.
+	* This isn't serialized to the config file, and exists here for singleton-like access.
+	*/
+	UPROPERTY(Instanced, Transient)
+	TObjectPtr<UCaptureManagerNamingTokens> NamingTokens;
 };

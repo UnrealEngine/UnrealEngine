@@ -15,7 +15,8 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
-	"Hidden" :  true,
+	"Hidden": true,
+	"SupportedPrograms": [ "LiveLinkHub" ],
 	"Modules": [
 		{
 			"Name": "CaptureManagerEditor",
@@ -86,6 +87,10 @@
 	"Plugins": [
 		{
 			"Name": "LiveLinkHub",
+			"Enabled": true
+		},
+		{
+			"Name": "NamingTokens",
 			"Enabled": true
 		},
 		{

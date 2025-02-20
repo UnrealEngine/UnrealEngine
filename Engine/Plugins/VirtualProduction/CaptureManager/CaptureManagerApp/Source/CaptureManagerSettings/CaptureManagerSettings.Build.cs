@@ -17,7 +17,13 @@ public class CaptureManagerSettings : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"Settings"
+			"Engine",
+			"NamingTokens",
+			"PropertyEditor",
+			"Slate",
+			"SlateCore",
+			"Settings",
+			"UnrealEd"
 		});
 	}
 }

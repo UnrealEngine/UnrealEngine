@@ -9,6 +9,15 @@
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 #include "LiveLinkDeviceSubsystem.h"
 #include "LiveLinkDevice.h"
+#include "Settings/CaptureManagerSettings.h"
+
+#include "Async/HelperFunctions.h"
+
+#include "Editor.h"
+#include "GlobalNamingTokens.h"
+#include "NamingTokenData.h"
+#include "NamingTokensEditorSubsystem.h"
+#include "Settings/CaptureManagerTemplateTokens.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerIngestJobExecutor, Log, All);
 
@@ -19,11 +28,11 @@ EIngestCapability_ImagePixelFormat ConvertPixelFormat(::EImagePixelFormat InImag
 {
 	switch (InImagePixelFormat)
 	{
-		case ::EImagePixelFormat::U8_Mono:
-			return EIngestCapability_ImagePixelFormat::U8_Mono;
-		case ::EImagePixelFormat::U8_BGRA:
-		default:
-			return EIngestCapability_ImagePixelFormat::U8_BGRA;
+	case ::EImagePixelFormat::U8_Mono:
+		return EIngestCapability_ImagePixelFormat::U8_Mono;
+	case ::EImagePixelFormat::U8_BGRA:
+	default:
+		return EIngestCapability_ImagePixelFormat::U8_BGRA;
 	}
 }
 
@@ -74,7 +83,7 @@ uint32 FIngestJobExecutor::Run()
 			check(!IngestProcessHandle);
 
 			IngestProcessHandle = MoveTemp(TakeProcessHandle);
-			
+
 			// There's a period between RunIngest and the assignment of the member handle, during which Stop() may have
 			// been called. If so, immediately terminate (as Cancel() will not be called otherwise).
 			if (bStopRequested && !Future.IsReady() && IngestProcessHandle)
@@ -125,6 +134,66 @@ void FIngestJobExecutor::Exit()
 
 UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob, TPromise<void>& InPromise)
 {
+	if (!GEditor)
+	{
+		UE_LOG(
+			LogCaptureManagerIngestJobExecutor,
+			Error,
+			TEXT("[%s] Ingest failed, GEditor unavailble"), *ExecutorName
+		);
+
+		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
+		InJob.SetProcessingState(FIngestJob::EProcessingState::Aborted);
+		InPromise.SetValue();
+		return nullptr;
+	}
+
+	UIngestCapability_Options* IngestOptions = NewObject<UIngestCapability_Options>();
+
+	// Naming tokens subsystem consults asset registry so need to run on the game thread
+	CallOnGameThread(
+		[&InJob, IngestOptions]()
+		{
+			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+
+			FNamingTokenFilterArgs NamingTokenArgs;
+			if (const TObjectPtr<const UCaptureManagerNamingTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetNamingTokens())
+			{
+				NamingTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+			}
+
+			const FIngestJob::FSettings Settings = InJob.GetSettings();
+
+			FStringFormatNamedArguments NamedArgs;
+			{
+				using namespace UE::CaptureManager;		
+				NamedArgs.Add(UCaptureManagerNamingTokens::ArchiveTokens[FString(GuidKey)].Name, InJob.GetTakeMetadata().UniqueId);
+				NamedArgs.Add(UCaptureManagerNamingTokens::ArchiveTokens[FString(DeviceKey)].Name, InJob.GetTakeMetadata().Device.UserId);
+				NamedArgs.Add(UCaptureManagerNamingTokens::ArchiveTokens[FString(SlateKey)].Name, InJob.GetTakeMetadata().Slate);
+				NamedArgs.Add(UCaptureManagerNamingTokens::ArchiveTokens[FString(TakeKey)].Name, InJob.GetTakeMetadata().TakeNumber);
+			}
+
+			FString WorkingDirectory = FString::Format(*Settings.LocalWorkFolder, NamedArgs);
+			FNamingTokenResultData WorkingDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(WorkingDirectory, NamingTokenArgs);
+			IngestOptions->WorkingDirectory = WorkingDirectoryResult.EvaluatedText.ToString();
+
+			FString FileNamePrefix = FString::Format(*Settings.VideoSettings.FileNamePrefix, NamedArgs);
+			FNamingTokenResultData VideoPrefixResult = NamingTokensSubsystem->EvaluateTokenString(FileNamePrefix, NamingTokenArgs);
+			FIngestCapability_VideoOptions VideoOptions;
+			VideoOptions.FileNamePrefix = VideoPrefixResult.EvaluatedText.ToString();
+			VideoOptions.Format = Settings.VideoSettings.Format;
+			VideoOptions.PixelFormat = ConvertPixelFormat(Settings.VideoSettings.ImagePixelFormat);
+			IngestOptions->Video = VideoOptions;
+
+			FString AudioPrefix = FString::Format(*Settings.AudioSettings.FileNamePrefix, NamedArgs);
+			FNamingTokenResultData AudioPrefixResult = NamingTokensSubsystem->EvaluateTokenString(AudioPrefix, NamingTokenArgs);
+			FIngestCapability_AudioOptions AudioOptions;
+			AudioOptions.FileNamePrefix = AudioPrefixResult.EvaluatedText.ToString();
+			AudioOptions.Format = Settings.AudioSettings.Format;
+			IngestOptions->Audio = AudioOptions;
+		}
+	);
+
 	ULiveLinkDeviceSubsystem* DeviceSubsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
 
 	const TObjectPtr<ULiveLinkDevice>* DevicePtr = DeviceSubsystem->GetDeviceMap().Find(InJob.GetCaptureDeviceId());
@@ -197,20 +266,6 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 
 	ProcessHandle->ProcessFinishedReporter = MoveTemp(ProcessFinished);
 	ProcessHandle->ProcessProgressReporter = MoveTemp(ProgressReporter);
-
-	const FIngestJob::FSettings Settings = InJob.GetSettings();
-
-	UIngestCapability_Options* IngestOptions = NewObject<UIngestCapability_Options>();
-	IngestOptions->WorkingDirectory = Settings.LocalWorkFolder;
-	FIngestCapability_VideoOptions VideoOptions;
-	VideoOptions.FileNamePrefix = Settings.VideoSettings.FileNamePrefix;
-	VideoOptions.Format = Settings.VideoSettings.Format;
-	VideoOptions.PixelFormat = ConvertPixelFormat(Settings.VideoSettings.ImagePixelFormat);
-	IngestOptions->Video = VideoOptions;
-	FIngestCapability_AudioOptions AudioOptions;
-	AudioOptions.FileNamePrefix = Settings.AudioSettings.FileNamePrefix;
-	AudioOptions.Format = Settings.AudioSettings.Format;
-	IngestOptions->Audio = AudioOptions;
 
 	ProcessHandle->Run(IngestOptions);
 	return ProcessHandle;

@@ -3,8 +3,11 @@
 #include "CaptureManagerSettingsModule.h"
 
 #include "ISettingsModule.h"
-#include "Settings/CaptureManagerSettings.h"
 #include "Misc/CoreDelegates.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "Settings/CaptureManagerSettings.h"
+#include "Settings/CaptureManagerSettingsCustomization.h"
 
 #define LOCTEXT_NAMESPACE "CaptureManagerSettings"
 
@@ -12,6 +15,9 @@ void FCaptureManagerSettingsModule::StartupModule()
 {
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCaptureManagerSettingsModule::PostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FCaptureManagerSettingsModule::EnginePreExit);
+
+	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyModule.RegisterCustomClassLayout(UCaptureManagerSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FCaptureManagerSettingsCustomization::MakeInstance));
 }
 
 void FCaptureManagerSettingsModule::ShutdownModule()
