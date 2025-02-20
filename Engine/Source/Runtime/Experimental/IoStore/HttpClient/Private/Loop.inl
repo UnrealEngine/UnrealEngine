@@ -89,9 +89,8 @@ static FOutcome DoRecvPeer(FActivity* Activity, FHttpPeer& Peer, int32& MaxRecvS
 	check(Outcome.IsOk());
 
 	int32 Result = Outcome.GetResult();
-	check(Result <= MaxRecvSize);
 	Activity->StateParam += Result;
-	MaxRecvSize -= Result;
+	MaxRecvSize = FMath::Max(MaxRecvSize - Result, 0);
 
 	return Outcome;
 }
