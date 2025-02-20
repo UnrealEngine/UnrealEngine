@@ -2827,11 +2827,34 @@ void FPCGEditor::OnNodeDoubleClicked(UEdGraphNode* Node)
 		UObject* Object = Node->GetJumpTargetForDoubleClick();
 
 		// "Normal" node
-		if (UPCGSettings* PCGSettings = Cast<UPCGSettings>(Object))
+		if (const UPCGSettings* PCGSettings = Cast<UPCGSettings>(Object))
 		{
-			JumpToDefinition(PCGSettings->GetClass());
+			// Functions may require the GraphEditorWidget's node selection, so set it manually to be safe.
+			GraphEditorWidget->SetNodeSelection(Node, /*bSelect=*/true);
+
+			switch (GetDefault<UPCGEditorSettings>()->NodeDoubleClickAction)
+			{
+				case EPCGEditorDoubleClickAction::ToggleInspectNode:
+					if (CanToggleInspected())
+					{
+						OnToggleInspected();
+					}
+					break;
+				case EPCGEditorDoubleClickAction::ToggleDebugNode:
+					if (CanToggleDebug())
+					{
+						OnToggleDebug();
+					}
+					break;
+				case EPCGEditorDoubleClickAction::JumpToSourceFile:
+					JumpToDefinition(PCGSettings->GetClass());
+					break;
+				case EPCGEditorDoubleClickAction::DoNothing: // fall-through
+				default:
+					break;
+			}
 		}
-		else
+		else // Special options with non-UPCGSettings based targets.
 		{
 			const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<const UPCGEditorGraphNodeBase>(Node);
 			const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
@@ -2867,33 +2890,7 @@ void FPCGEditor::JumpToDefinition(const UClass* Class) const
 {
 	if (ensure(GUnrealEd) && GUnrealEd->GetUnrealEdOptions()->IsCPPAllowed())
 	{
-		const bool bEnableNavigateToNativeNodes = GetDefault<UPCGEditorSettings>()->bEnableNavigateToNativeNodes;
-		if (bEnableNavigateToNativeNodes)
-		{
-			FSourceCodeNavigation::NavigateToClass(Class);
-		}
-		else
-		{
-			// Inform user that the node is native, give them opportunity to enable navigation to native nodes:
-			FNotificationInfo Info(LOCTEXT("NavigateToNativeDisabled", "Navigation to Native (c++) PCG Nodes Disabled"));
-			Info.ExpireDuration = 10.0f;
-			Info.CheckBoxState = bEnableNavigateToNativeNodes ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-
-			Info.CheckBoxStateChanged = FOnCheckStateChanged::CreateStatic(
-				[](ECheckBoxState NewState)
-				{
-					const FScopedTransaction Transaction(LOCTEXT("ChangeEnableNavigateToNativeNodes", "Change Enable Navigate to Native Nodes Setting"));
-
-					UPCGEditorSettings* MutableEditorSettings = GetMutableDefault<UPCGEditorSettings>();
-					MutableEditorSettings->Modify();
-					MutableEditorSettings->bEnableNavigateToNativeNodes = (NewState == ECheckBoxState::Checked) ? true : false;
-					MutableEditorSettings->SaveConfig();
-				}
-			);
-			Info.CheckBoxText = LOCTEXT("EnableNavigationToNative", "Enable Navigate to Native Nodes?");
-
-			FSlateNotificationManager::Get().AddNotification(Info);
-		}
+		FSourceCodeNavigation::NavigateToClass(Class);
 	}
 }
 

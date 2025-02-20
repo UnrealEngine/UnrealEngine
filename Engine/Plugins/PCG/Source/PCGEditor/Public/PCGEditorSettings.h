@@ -12,6 +12,15 @@ class UPCGBuilderSettings;
 
 struct FEdGraphPinType;
 
+UENUM(BlueprintType)
+enum class EPCGEditorDoubleClickAction : uint8
+{
+	DoNothing,
+	ToggleInspectNode UMETA(DisplayName = "Toggle Inspection on Node"),
+	ToggleDebugNode UMETA(DisplayName = "Toggle Debug on Node"),
+	JumpToSourceFile UMETA(DisplayName = "View Source File (C++)")
+};
+
 UCLASS(config=Editor, meta=(DisplayName="PCG"))
 class PCGEDITOR_API UPCGEditorProjectSettings : public UDeveloperSettings
 {
@@ -207,9 +216,9 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Wire, meta = (ClampMin="0", ClampMax="1"))
 	float EmptyEdgeDebugDesaturateFactor = 0.5f;
 
-	/** Specify if we want to jump to definition in case of double click on native PCG Nodes */
-	UPROPERTY(EditAnywhere, config, Category = Workflow)
-	bool bEnableNavigateToNativeNodes = true;
+	/** Specify an action to take upon double-clicking a native PCG node. */
+	UPROPERTY(EditAnywhere, Config, Category = "Workflow")
+	EPCGEditorDoubleClickAction NodeDoubleClickAction = EPCGEditorDoubleClickAction::ToggleInspectNode;
 
 	/** Specify if we want to disable CPU Throttling when a PCG Graph is executing, this will improve execution time when app is out of focus/minimized */
 	UPROPERTY(EditAnywhere, config, Category = "Editor Performance", meta = (DisplayName = "Disable CPU throttling during graph execution"))
@@ -258,4 +267,9 @@ public:
 	/** Display node 'Determinism' actions on the right click context menu. */
 	UPROPERTY(EditAnywhere, config, Category = "Graph UI")
 	bool bShowNodeDeterminismActionsRightClickContext = true;
+
+	// Begin deprecated properties
+	UE_DEPRECATED(5.6, "bEnableNavigateToNativeNodes has been replaced by NodeDoubleClickAction.")
+	UPROPERTY()
+	bool bEnableNavigateToNativeNodes = true;
 };
