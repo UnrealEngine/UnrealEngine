@@ -23,7 +23,15 @@ public:
 		TArray<uint8> Mem;
 		TUniquePtr<IMappedFileHandle> MappedCacheFile;
 		TUniquePtr<IMappedFileRegion> MappedRegion;
+	};
+
+	struct FMetalLibDataOwner : public FShaderLibDataOwner
+	{
 		MTLLibraryPtr Library;
+		FString MetalLibraryFilePath;
+		UE::FMutex LibraryLock;
+
+		~FMetalLibDataOwner();
 	};
 #if !USE_MMAPPED_SHADERARCHIVE
     using FShaderCodeArrayType = TArray<uint8>;
@@ -40,7 +48,7 @@ public:
         const FMetalShaderLibraryHeader& InHeader,
         FSerializedShaderArchive&& InSerializedShaders,
         FShaderCodeArrayType&& InShaderCode,
-		TArray<TUniquePtr<FShaderLibDataOwner>>&& InLibraryMemOwner,
+		TArray<TUniquePtr<FMetalLibDataOwner>>&& InLibraryMemOwner,
         TUniquePtr<FShaderLibDataOwner>&& InMemOwner)
         :
         FMetalShaderLibrary(Device, Platform, Name, InShaderLibraryFilename, InHeader, MoveTemp(InSerializedShaders), MoveTemp(InShaderCode), MoveTemp(InLibraryMemOwner))
@@ -59,7 +67,7 @@ public:
 						const FMetalShaderLibraryHeader& InHeader,
 						FSerializedShaderArchive&& InSerializedShaders,
 						FShaderCodeArrayType&& InShaderCode,
-						TArray<TUniquePtr<FShaderLibDataOwner>>&& InLibraryMemOwner);
+						TArray<TUniquePtr<FMetalLibDataOwner>>&& InLibraryMemOwner);
 
 	virtual ~FMetalShaderLibrary();
 
@@ -89,7 +97,7 @@ private:
 	FMetalShaderLibraryHeader Header;
 	FSerializedShaderArchive SerializedShaders;
 	FShaderCodeArrayType ShaderCode;
-	TArray<TUniquePtr<FShaderLibDataOwner>> LibraryMemOwner;
+	TArray<TUniquePtr<FMetalLibDataOwner>> LibraryMemOwner;
 #if !UE_BUILD_SHIPPING
 	class FMetalShaderDebugZipFile* DebugFile;
 #endif

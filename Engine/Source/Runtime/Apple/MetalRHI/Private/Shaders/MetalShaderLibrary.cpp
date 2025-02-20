@@ -12,6 +12,13 @@
 #endif // !UE_BUILD_SHIPPING
 #include "MetalShaderTypes.h"
 
+static bool GPersistentMappingMetallib = 1;
+static FAutoConsoleVariableRef CVarPersistentMappingMetallib(
+	TEXT("r.Metal.PersistentMappingMetallib"),
+	GPersistentMappingMetallib,
+	TEXT("Makes the metallib file mapping persistent."),
+	ECVF_Default
+);
 
 //------------------------------------------------------------------------------
 
@@ -44,7 +51,15 @@ TMap<FString, FRHIShaderLibrary*> FMetalShaderLibrary::LoadedShaderLibraryMap;
 //------------------------------------------------------------------------------
 
 #pragma mark - Metal Shader Library Class
-
+FMetalShaderLibrary::FMetalLibDataOwner::~FMetalLibDataOwner()
+{
+	// Intentionally leak the metallib file handle to workaround driver bug
+	if (GPersistentMappingMetallib > 0)
+	{
+		MappedCacheFile.Release();
+		MappedRegion.Release();
+	}
+}
 
 FMetalShaderLibrary::FMetalShaderLibrary(FMetalDevice& MetalDevice,
 										 EShaderPlatform Platform,
@@ -53,7 +68,7 @@ FMetalShaderLibrary::FMetalShaderLibrary(FMetalDevice& MetalDevice,
 										 const FMetalShaderLibraryHeader& InHeader,
 										 FSerializedShaderArchive&& InSerializedShaders,
 										 FShaderCodeArrayType&& InShaderCode,
-										 TArray<TUniquePtr<FShaderLibDataOwner>>&& InLibraryMemOwner)
+										 TArray<TUniquePtr<FMetalLibDataOwner>>&& InLibraryMemOwner)
 	: FRHIShaderLibrary(Platform, Name)
 	, Device(MetalDevice)
 	, ShaderLibraryFilename(InShaderLibraryFilename)
@@ -137,6 +152,33 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 
 	const TArrayView<const uint8> Code = MakeArrayView(ShaderCode.GetData() + ShaderEntry.Offset, ShaderEntry.Size);
 	const int32 LibraryIndex = Index / Header.NumShadersPerLibrary;
+
+	{
+		TUniquePtr<FMetalLibDataOwner>& LibraryMemOwnerRef = LibraryMemOwner[LibraryIndex];
+		UE::TScopeLock Lock(LibraryMemOwnerRef->LibraryLock);
+		if (LibraryMemOwnerRef->Library.get() == nullptr)
+		{
+			NS::Error* Error;
+			if (LibraryMemOwnerRef->MappedRegion.IsValid())
+			{
+				UE_LOG(LogMetal, Display, TEXT("mmapping %s, %d bytes"), *LibraryMemOwnerRef->MetalLibraryFilePath, LibraryMemOwnerRef->MappedCacheFile->GetFileSize());
+				dispatch_data_t data = dispatch_data_create(LibraryMemOwnerRef->MappedRegion->GetMappedPtr(), LibraryMemOwnerRef->MappedRegion->GetMappedSize(), nil, ^ {});
+				LibraryMemOwnerRef->Library = NS::TransferPtr(Device.GetDevice()->newLibrary(data, &Error));
+				dispatch_release(data);
+			}
+			else
+			{
+				TArray<uint8>& FileData = LibraryMemOwnerRef->Mem;
+				if (FFileHelper::LoadFileToArray(FileData, *LibraryMemOwnerRef->MetalLibraryFilePath))
+				{
+					UE_LOG(LogMetal, Display, TEXT("emulating mmapping %s, %d bytes!"), *LibraryMemOwnerRef->MetalLibraryFilePath, FileData.Num());
+					dispatch_data_t data = dispatch_data_create(FileData.GetData(), FileData.Num(), nil, ^ {});
+					LibraryMemOwnerRef->Library = NS::TransferPtr(Device.GetDevice()->newLibrary(data, &Error));
+					dispatch_release(data);
+				}
+			}
+		}
+	}
 
 	TRefCountPtr<FRHIShader> Shader;
 	switch (ShaderEntry.Frequency)
