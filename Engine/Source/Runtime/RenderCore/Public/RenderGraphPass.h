@@ -752,12 +752,6 @@ public:
 	/** Create a new command list to record into and inserts it. Call FinishRecording() on the task when done. */
 	RENDERCORE_API FRHICommandList* CreateCommandList();
 
-	/** Insert a user-allocated command list into the dispatch pass. This version is useful if the command list
-     *  is recorded in a task that was launched prior to inserting the dispatch pass. Prefer CreateCommandList
-     *  if possible for performance. Call FinishRecording() on the task when done.
-     */
-	RENDERCORE_API void AddExistingCommandList(FRHICommandList* RHICmdList);
-
 private:
 	FRDGDispatchPassBuilder(FRDGDispatchPass* InPass)
 		: Pass(InPass)

@@ -1346,8 +1346,6 @@ void FGPUSkinCache::TransitionBufferUAVs(FRHICommandList& RHICmdList, const TArr
 
 UE::Tasks::FTask FGPUSkinCache::DoDispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask)
 {
-	check(!DispatchSetupTask.IsValid());
-
 	if (!GraphBuilder.IsParallelSetupEnabled())
 	{
 		PrerequisitesTask.Wait();
@@ -1371,29 +1369,13 @@ UE::Tasks::FTask FGPUSkinCache::DoDispatch(FRDGBuilder& GraphBuilder, const UE::
 	{
 		FTaskTagScope TagScope(ETaskTag::EParallelRenderingThread);
 		DispatchSetupBackground(*RHICmdListSetup, *SetupContext);
+		DispatchPassExecute(*RHICmdListSetup, *SetupContext);
 		RHICmdListSetup->FinishRecording();
-
-		// Execute the dispatches in a separate command list that is enqueued into RDG.
-		FRHICommandList*& RHICmdListDispatch = SetupContext->RHICmdListDispatch;
-		RHICmdListDispatch = new FRHICommandList();
-		RHICmdListDispatch->SwitchPipeline(ERHIPipeline::Graphics);
-		DispatchPassExecute(*RHICmdListDispatch, *SetupContext);
-		RHICmdListDispatch->FinishRecording();
 
 	}, DispatchSetupTask, UE::Tasks::ETaskPriority::BackgroundHigh);
 
 	// Submit the setup command list here to start processing the RHI work ASAP.
 	GraphBuilder.RHICmdList.QueueAsyncCommandListSubmit(RHICmdListSetup);
-
-	// We use a dispatch pass here to insert the work into RDG, but the work is recorded during setup rather than kicking a task within the dispatch pass.
-	// This is because we can't record the dispatches asynchronously after the RDG frame ends because new render commands will modify the skin cache. Putting
-	// the work into RDG allows for stat scopes to work properly.
-	FEmptyShaderParameters* PassParameters = GraphBuilder.AllocParameters<FEmptyShaderParameters>();
-	GraphBuilder.AddDispatchPass(RDG_EVENT_NAME("GPUSkinCache"), PassParameters, ERDGPassFlags::Compute | ERDGPassFlags::NeverCull, [this, SetupContext](FRDGDispatchPassBuilder& DispatchPassBuilder)
-	{
-		DispatchPassBuilder.AddExistingCommandList(SetupContext->RHICmdListDispatch);
-		DispatchSetupTask = {};
-	});
 
 	return DispatchSetupTask;
 }
