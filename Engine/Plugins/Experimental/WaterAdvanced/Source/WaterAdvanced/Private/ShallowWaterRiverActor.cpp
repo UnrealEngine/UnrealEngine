@@ -635,8 +635,14 @@ void UShallowWaterRiverComponent::Rebuild()
 		return;
 	}
 		
+	if (OceanPatchActor->OceanNormalRT == nullptr)
+	{
+		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - ocean patch actor isn't initialized"));
+		return;
+	}
+
 	NormalDetailRT = OceanPatchActor->OceanNormalRT;
-		RiverSimSystem->SetVariableTextureRenderTarget(FName("NormalDetailRT"), NormalDetailRT);
+	RiverSimSystem->SetVariableTextureRenderTarget(FName("NormalDetailRT"), NormalDetailRT);
 
 	bIsInitialized = true;
 }
@@ -965,9 +971,16 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 	TObjectPtr<AFFTOceanPatchActor> OceanPatchActor = FindOrCreateFFTOceanPatchSingleton(GetWorld());
 	if (OceanPatchActor == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - No valid ocean patch actor can be found"));
+		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - No valid ocean patch actor can be found"));
 		return;
 	}
+
+	if (OceanPatchActor->OceanNormalRT == nullptr)
+	{
+		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - ocean patch actor isn't initialized"));
+		return;
+	}
+
 	NormalDetailRT = OceanPatchActor->OceanNormalRT;
 
 	if (BakedSimMaterial == nullptr)

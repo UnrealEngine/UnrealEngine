@@ -31,4 +31,6 @@ public:
 	TObjectPtr<UTextureRenderTarget2D> OceanNormalRT;
 
 	virtual void PostLoad() override;
+
+	void Initialize();
 };

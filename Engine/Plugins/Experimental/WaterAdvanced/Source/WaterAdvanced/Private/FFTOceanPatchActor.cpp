@@ -46,23 +46,31 @@ void AFFTOceanPatchActor::PostLoad()
 		NiagaraOceanSimulation = LoadObject<UNiagaraSystem>(nullptr, TEXT("/WaterAdvanced/Niagara/Systems/Grid2D_OceanPatch.Grid2D_OceanPatch"));
 	}
 
-	FFTOceanSystem = NewObject<UNiagaraComponent>(this, NAME_None, RF_Public);	
-	
-	if (GetWorld() && GetWorld()->bIsWorldInitialized)
+	if (FFTOceanSystem == nullptr)
 	{
-		if (!FFTOceanSystem->IsRegistered())
+		FFTOceanSystem = NewObject<UNiagaraComponent>(this, NAME_None, RF_Public);	
+	
+		if (GetWorld() && GetWorld()->bIsWorldInitialized)
 		{
-			FFTOceanSystem->RegisterComponentWithWorld(GetWorld());
+			if (!FFTOceanSystem->IsRegistered())
+			{
+				FFTOceanSystem->RegisterComponentWithWorld(GetWorld());
+			}
 		}
-
-		FFTOceanSystem->SetVisibleFlag(true);
-		FFTOceanSystem->SetAsset(NiagaraOceanSimulation);
-
-		OceanNormalRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
-		OceanNormalRT->InitAutoFormat(1, 1);
-		FFTOceanSystem->SetVariableTextureRenderTarget(FName("OceanNormalRT"), OceanNormalRT);
-		FFTOceanSystem->ReinitializeSystem();
-		FFTOceanSystem->ResetSystem();
-		FFTOceanSystem->Activate();
 	}
+
+	Initialize();
+}
+
+void AFFTOceanPatchActor::Initialize()
+{		
+	FFTOceanSystem->SetVisibleFlag(true);
+	FFTOceanSystem->SetAsset(NiagaraOceanSimulation);
+
+	OceanNormalRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
+	OceanNormalRT->InitAutoFormat(1, 1);
+	FFTOceanSystem->SetVariableTextureRenderTarget(FName("OceanNormalRT"), OceanNormalRT);
+	FFTOceanSystem->ReinitializeSystem();
+	FFTOceanSystem->ResetSystem();
+	FFTOceanSystem->Activate();
 }
