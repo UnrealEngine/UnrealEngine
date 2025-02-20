@@ -116,7 +116,6 @@ private:
 
 	const UObject* GetMainAnimContext() const;
 	const AActor* GetMainActor() const;
-	bool CanPerformSearch(const UObject* AnimContext) const;
 
 	struct FPreTickFunction : public FTickFunction
 	{
@@ -149,10 +148,6 @@ private:
 	bool bSearchPerfomed = false;
 
 	UPoseSearchInteractionSubsystem* InteractionSubsystem = nullptr;
-
-#if UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
-	FCriticalSection SearchResultsMutex;
-#endif // UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 
 #if ENABLE_ANIM_DEBUG
 	// used to analyze thread safety

@@ -33,17 +33,13 @@ static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResu
 
 	for (int32 AnimContextIndex = 0; AnimContextIndex < AnimContextsNum; ++AnimContextIndex)
 	{
-		if (const UObject* AnimContext = SearchContext.AnimContexts[AnimContextIndex].Get())
+		const UObject* AnimContext = SearchContext.AnimContexts[AnimContextIndex].Get();
+		const USkeleton* Skeleton = AnimContext ? GetContextSkeleton(AnimContext) : nullptr;
+		const IPoseHistory* PoseHistory = SearchContext.PoseHistories[AnimContextIndex];
+		if (Skeleton && PoseHistory)
 		{
-			InteractionSearchResult.ActorRootTransforms[AnimContextIndex] = GetContextTransform(AnimContext);
-			if (const IPoseHistory* PoseHistory = SearchContext.PoseHistories[AnimContextIndex])
-			{
-				PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex], GetContextSkeleton(AnimContext), RootBoneIndexType, ComponentSpaceIndexType);
-			}
-			else
-			{
-				InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex] = FTransform::Identity;
-			}
+			PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootTransforms[AnimContextIndex], Skeleton, ComponentSpaceIndexType, WorldSpaceIndexType);
+			PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex], Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
 		}
 		else
 		{
@@ -533,7 +529,7 @@ void FInteractionIsland::AddTickDependencies(UActorComponent* TickActorComponent
 
 void FInteractionIsland::RemoveTickDependencies(bool bValidateTickDependencies)
 {
-	// Called by UPoseSearchInteractionSubsystem::Tick when there aren't animation jobs flying. No need to FScopeLock Lock(&Mutex);
+	// Called by UPoseSearchInteractionSubsystem::Tick when there aren't animation jobs flying.
 	check(IsInGameThread());
 
 	check(TickActorComponents.Num() == IslandAnimContexts.Num());
@@ -730,13 +726,6 @@ const AActor* FInteractionIsland::GetMainActor() const
 	return nullptr;
 }
 
-bool FInteractionIsland::CanPerformSearch(const UObject* AnimContext) const
-{
-	// searches are performed only on the MainAnimContext / MainActor
-	check(AnimContext);
-	return AnimContext == GetMainAnimContext();
-}
-
 #if ENABLE_ANIM_DEBUG
 // recursion safe FTickFunction logging functions
 static void ShowPrerequistes(const FTickFunction& NestedTick, int32 Indent, int32 MaxIndent)
@@ -822,163 +811,109 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FP
 {
 	check(AnimContext);
 
-	bool bDoPerfomSearch = false;
+	if (bSearchPerfomed)
 	{
-		// thread safety note!
-		// goal:	avoiding deadlock between SearchResultsMutex lock and waiting for UAnimInstance::HandleExistingParallelEvaluationTask.
-		// why:		UPoseSearchLibrary::MotionMatch could call via AnimContext GetProxyOnAnyThread<FAnimInstanceProxy>() that, if on GameThread, 
-		//			could call UAnimInstance::HandleExistingParallelEvaluationTask 
-		// fix:		avoid UPoseSearchLibrary::MotionMatch calls wrapped by any lock, at the cost of eventually (by design should be NEVER) performing the searches twice
-		//			By design we should inject ticks dependencies (added by FInteractionIsland::InjectToActor via AddTickPrerequisiteComponent), so concurrently 
-		//			fly of FInteractionIsland within the same island that requires searches is forbidden
-#if UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
-		FScopeLock Lock(&SearchResultsMutex);
-#endif // UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
-		bDoPerfomSearch = !bSearchPerfomed;
-
-		if (bDoPerfomSearch)
-		{
-			if (!CanPerformSearch(AnimContext))
-			{
-				// search failed, because AnimContext is not the context from the main actor. continuing the search would lead to threading issues,
-				// since the threading model expect the main actor to perform the search! (this happens when recompiling animation blue prints..)
-				bSearchPerfomed = true;
-				InitSearchResults(SearchResults, TConstArrayView<FSearchResult>(), TConstArrayView<FInteractionSearchContext>());
-
-				Result = FPoseSearchInteractionBlueprintResult();
-				return false;
-			}
-		}
-		else
-		{
-			return GetResult_AnyThread(AnimContext, Result);
-		}
-	}
-
-	if (bDoPerfomSearch)
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionInteractionIsland_Search);
-
-		FMemMark Mark(FMemStack::Get());
-
-		TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
-		TArray<FSearchResult, TMemStackAllocator<>> PoseSearchResults;
-
-		// SearchContexts are modified only by UPoseSearchInteractionSubsystem::Tick and constant otherwise, so it's safe to access them in a threaded enviroment without locks
-		PoseSearchResults.SetNum(SearchContexts.Num());
-
-		for (int32 SearchIndex = 0; SearchIndex < SearchContexts.Num(); ++SearchIndex)
-		{
-			FInteractionSearchContext& SearchContext = SearchContexts[SearchIndex];
-			const UPoseSearchDatabase* Database = SearchContext.Database.Get();
-			if (!Database)
-			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread invalid context database"));
-				return false;
-			}
-
-			if (!Database->Schema)
-			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread invalid schema for context database %s"), *Database->GetName());
-				return false;
-			}
-
-			AnimContexts.Reset();
-			for (const TWeakObjectPtr<const UObject>& AnimContextPtr : SearchContext.AnimContexts)
-			{
-				const UObject* SearchContextAnimContext = AnimContextPtr.Get();
-				if (!SearchContextAnimContext)
-				{
-					UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread null anim context"));
-					return false;
-				}
-
-				AnimContexts.Add(SearchContextAnimContext);
-			}
-
-			const UObject* AssetsToSearch[] = { Database };
-			FPoseSearchFutureProperties PoseSearchFutureProperties;
-
-			FPoseSearchContinuingProperties ContinuingPropertiesToUse = SearchContext.GetContinuingProperties();
-
-			// @todo: implement this carefully, since it'll cause thread safety concerns depending on which actors is calling the query first 
-			// and if their animations get integrated by different play rates
-			
-			//if (ContinuingProperties.PlayingAsset)
-			//{
-			//	if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(ContinuingProperties.PlayingAsset))
-			//	{
-			//		// @todo: if they are compatible... etcetc MultiAnimAsset->GetNumRoles
-			//		ContinuingPropertiesToUse = ContinuingProperties;
-			//	}
-			//	else if (const UMultiAnimAsset* SearchContextMultiAnimAsset = Cast<UMultiAnimAsset>(SearchContext.ContinuingProperties.PlayingAsset))
-			//	{
-			//		for (int32 RoleIndex = 0; RoleIndex < SearchContextMultiAnimAsset->GetNumRoles(); ++RoleIndex)
-			//		{
-			//			if (SearchContextMultiAnimAsset->GetAnimationAsset(SearchContextMultiAnimAsset->GetRole(RoleIndex)) == ContinuingProperties.PlayingAsset)
-			//			{
-			//				ContinuingPropertiesToUse.PlayingAssetAccumulatedTime = ContinuingProperties.PlayingAssetAccumulatedTime;
-			//				break;
-			//			}
-			//		}
-			//	}
-			//	else if (!SearchContext.ContinuingProperties.PlayingAsset)
-			//	{
-			//		// @todo: should we scan all the database iterating over the UMultiAnimAsset to look for ContinuingProperties.PlayingAsset?
-			//	}
-			//	else
-			//	{
-			//	}
-			//}
-
-			// @todo: we could perform multiple UPoseSearchLibrary::MotionMatch in parallel!
-			PoseSearchResults[SearchIndex] = UPoseSearchLibrary::MotionMatch(AnimContexts, SearchContext.Roles,
-				SearchContext.PoseHistories, AssetsToSearch, ContinuingPropertiesToUse, PoseSearchFutureProperties, FPoseSearchEvent());
-		}
-		
-#if UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
-		// locking to update SearchResults and bSearchPerfomed
-		FScopeLock Lock(&SearchResultsMutex);
-#endif // UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
-
-		if (!bSearchPerfomed)
-		{
-			InitSearchResults(SearchResults, PoseSearchResults, SearchContexts);
-
-			bSearchPerfomed = true;
-		}
-		else
-		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::DoSearch_AnyThread performance warning: performed duplicated search :("));
-				
-#if DO_CHECK
-			TArray<FInteractionSearchResult> CompareSearchResults;
-			InitSearchResults(CompareSearchResults, PoseSearchResults, SearchContexts);
-
-			if (CompareSearchResults != SearchResults)
-			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread duplicated search differs from original one. Searches are NOT deterministic!"));
-			}
-#endif // DO_CHECK
-		}
-	
-		// calling this funtion within this scope since we already locked SearchResultsMutex
+		check(AnimContext != GetMainAnimContext());
 		return GetResult_AnyThread(AnimContext, Result);
 	}
 
-	checkNoEntry();
-	Result = FPoseSearchInteractionBlueprintResult();
-	return false;
+	// searches are performed only on the MainAnimContext / MainActor
+	if (AnimContext != GetMainAnimContext())
+	{
+		// search failed, because AnimContext is not the context from the main actor. continuing the search would lead to threading issues,
+		// since the threading model expect the main actor to perform the search! (this happens when recompiling animation blue prints..)
+		Result = FPoseSearchInteractionBlueprintResult();
+		return false;
+	}
+
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionInteractionIsland_Search);
+
+	FMemMark Mark(FMemStack::Get());
+
+	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
+	TArray<FSearchResult, TMemStackAllocator<>> PoseSearchResults;
+
+	// SearchContexts are modified only by UPoseSearchInteractionSubsystem::Tick and constant otherwise, so it's safe to access them in a threaded enviroment without locks
+	PoseSearchResults.SetNum(SearchContexts.Num());
+
+	for (int32 SearchIndex = 0; SearchIndex < SearchContexts.Num(); ++SearchIndex)
+	{
+		FInteractionSearchContext& SearchContext = SearchContexts[SearchIndex];
+		const UPoseSearchDatabase* Database = SearchContext.Database.Get();
+		if (!Database)
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread invalid context database"));
+			return false;
+		}
+
+		if (!Database->Schema)
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread invalid schema for context database %s"), *Database->GetName());
+			return false;
+		}
+
+		AnimContexts.Reset();
+		for (const TWeakObjectPtr<const UObject>& AnimContextPtr : SearchContext.AnimContexts)
+		{
+			const UObject* SearchContextAnimContext = AnimContextPtr.Get();
+			if (!SearchContextAnimContext)
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread null anim context"));
+				return false;
+			}
+
+			AnimContexts.Add(SearchContextAnimContext);
+		}
+
+		const UObject* AssetsToSearch[] = { Database };
+		FPoseSearchFutureProperties PoseSearchFutureProperties;
+
+		FPoseSearchContinuingProperties ContinuingPropertiesToUse = SearchContext.GetContinuingProperties();
+
+		// @todo: implement this carefully, since it'll cause thread safety concerns depending on which actors is calling the query first 
+		// and if their animations get integrated by different play rates
+			
+		//if (ContinuingProperties.PlayingAsset)
+		//{
+		//	if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(ContinuingProperties.PlayingAsset))
+		//	{
+		//		// @todo: if they are compatible... etcetc MultiAnimAsset->GetNumRoles
+		//		ContinuingPropertiesToUse = ContinuingProperties;
+		//	}
+		//	else if (const UMultiAnimAsset* SearchContextMultiAnimAsset = Cast<UMultiAnimAsset>(SearchContext.ContinuingProperties.PlayingAsset))
+		//	{
+		//		for (int32 RoleIndex = 0; RoleIndex < SearchContextMultiAnimAsset->GetNumRoles(); ++RoleIndex)
+		//		{
+		//			if (SearchContextMultiAnimAsset->GetAnimationAsset(SearchContextMultiAnimAsset->GetRole(RoleIndex)) == ContinuingProperties.PlayingAsset)
+		//			{
+		//				ContinuingPropertiesToUse.PlayingAssetAccumulatedTime = ContinuingProperties.PlayingAssetAccumulatedTime;
+		//				break;
+		//			}
+		//		}
+		//	}
+		//	else if (!SearchContext.ContinuingProperties.PlayingAsset)
+		//	{
+		//		// @todo: should we scan all the database iterating over the UMultiAnimAsset to look for ContinuingProperties.PlayingAsset?
+		//	}
+		//	else
+		//	{
+		//	}
+		//}
+
+		// @todo: we could perform multiple UPoseSearchLibrary::MotionMatch in parallel!
+		PoseSearchResults[SearchIndex] = UPoseSearchLibrary::MotionMatch(AnimContexts, SearchContext.Roles,
+			SearchContext.PoseHistories, AssetsToSearch, ContinuingPropertiesToUse, PoseSearchFutureProperties, FPoseSearchEvent());
+	}
+		
+	InitSearchResults(SearchResults, PoseSearchResults, SearchContexts);
+	bSearchPerfomed = true;
+	
+	return GetResult_AnyThread(AnimContext, Result);
 }
 
 bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result, bool bCompareOwningActors)
 {
 	check(AnimContext);
-
-#if UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
-	// locking to read SearchResults
-	FScopeLock Lock(&SearchResultsMutex);
-#endif // UE_POSE_SEARCH_ENABLE_ISLAND_CRITICAL_SECTION
 
 	const AActor* Actor = bCompareOwningActors ? GetContextOwningActor(AnimContext) : nullptr;
 

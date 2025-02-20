@@ -199,9 +199,4 @@ private:
 	TArray<UE::PoseSearch::FInteractionIsland*> Islands;
 
 	TArray<UE::PoseSearch::FValidInteractionSearch> ValidInteractionSearches;
-
-#if UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
-	// critical section to retrieve the subsystem in a thread safe manner
-	static FCriticalSection RetrieveSubsystemMutex;
-#endif // UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
 };

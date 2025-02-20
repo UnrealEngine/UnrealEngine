@@ -23,6 +23,8 @@ namespace UE::AnimNext
 
 	void FWarpTestTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
+		IUpdate::PreUpdate(Context, Binding, TraitState);
+
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		check(SharedData);
 
@@ -51,14 +53,7 @@ namespace UE::AnimNext
 				InstanceData->CurrentTime -= SecondsToWait;
 				InstanceData->CurrentTransformIndex = (InstanceData->CurrentTransformIndex + 1) % Transforms.Num();
 			}
-
-			if (InstanceData->CurrentTransformIndex < Transforms.Num())
-			{
-				InstanceData->WarpTo = Transforms[InstanceData->CurrentTransformIndex];
-			}
 		}
-
-		IUpdate::PreUpdate(Context, Binding, TraitState);
 	}
 
 	void FWarpTestTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
@@ -71,7 +66,7 @@ namespace UE::AnimNext
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		check(InstanceData);
 
-		// hacky way to retrieve the mesh transform until we find a better way
+		// @todo: WIP hacky, non thread safe (unless proper tick dependencies are in place) way to retrieve the mesh transform until we find a better way
 		if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 		{
 			if (const UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject()))
@@ -80,26 +75,21 @@ namespace UE::AnimNext
 				check(Actor);
 				if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
 				{
-					InstanceData->ComponentTransform = SkeletalMeshComponent->GetComponentTransform();
+					const TArray<FTransform>& Transforms = SharedData->GetTransforms(Binding);
+					
+					FAnimNextWarpTestTask Task;
+					Task.ComponentTransform = SkeletalMeshComponent->GetComponentTransform();
+					Task.WarpToTransform = Transforms[InstanceData->CurrentTransformIndex];
+		
+#if ENABLE_ANIM_DEBUG 
+					Task.HostObject = Context.GetHostObject();
+#endif //ENABLE_ANIM_DEBUG 
+					Context.AppendTask(Task);
 				}
 			}
-		}
-
-#if ENABLE_ANIM_DEBUG 
-		InstanceData->HostObject = Context.GetHostObject();
-#endif // ENABLE_ANIM_DEBUG 
-
-		Context.AppendTask(FAnimNextWarpTestTask::Make(InstanceData));
+		}		
 	}
 } // namespace UE::AnimNext
-
-
-FAnimNextWarpTestTask FAnimNextWarpTestTask::Make(UE::AnimNext::FWarpTestTrait::FInstanceData* InstanceData)
-{
-	FAnimNextWarpTestTask Task;
-	Task.InstanceData = InstanceData;
-	return Task;
-}
 
 void FAnimNextWarpTestTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 {
@@ -116,19 +106,16 @@ void FAnimNextWarpTestTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 		// FTransform ThisFrameRootMotionTransform = FTransform::Identity;
 		// if (RootMotionProvider->ExtractRootMotion(Keyframe->Get()->Attributes, ThisFrameRootMotionTransform))
 		
-		const FTransform& WarpTo = InstanceData->WarpTo;
-		const FTransform& ComponentTransform = InstanceData->ComponentTransform;
-
 #if ENABLE_ANIM_DEBUG 
 		static const TCHAR* LogName = TEXT("WarpTest");
-		UE_VLOG_SEGMENT_THICK(InstanceData->HostObject, LogName, Display, WarpTo.GetLocation(), WarpTo.GetRotation().GetAxisX() * 100.f + WarpTo.GetLocation(), FColor::Red, 1, TEXT(""));
-		UE_VLOG_SEGMENT_THICK(InstanceData->HostObject, LogName, Display, WarpTo.GetLocation(), WarpTo.GetRotation().GetAxisY() * 100.f + WarpTo.GetLocation(), FColor::Blue, 1, TEXT(""));
+		UE_VLOG_SEGMENT_THICK(HostObject, LogName, Display, WarpToTransform.GetLocation(), WarpToTransform.GetRotation().GetAxisX() * 100.f + WarpToTransform.GetLocation(), FColor::Red, 1, TEXT(""));
+		UE_VLOG_SEGMENT_THICK(HostObject, LogName, Display, WarpToTransform.GetLocation(), WarpToTransform.GetRotation().GetAxisY() * 100.f + WarpToTransform.GetLocation(), FColor::Blue, 1, TEXT(""));
 
-		UE_VLOG_SEGMENT_THICK(InstanceData->HostObject, LogName, Display, ComponentTransform.GetLocation(), ComponentTransform.GetRotation().GetAxisX() * 80.f + ComponentTransform.GetLocation(), FColor::Black, 1, TEXT(""));
-		UE_VLOG_SEGMENT_THICK(InstanceData->HostObject, LogName, Display, ComponentTransform.GetLocation(), ComponentTransform.GetRotation().GetAxisY() * 80.f + ComponentTransform.GetLocation(), FColor::Green, 1, TEXT(""));
+		UE_VLOG_SEGMENT_THICK(HostObject, LogName, Display, ComponentTransform.GetLocation(), ComponentTransform.GetRotation().GetAxisX() * 80.f + ComponentTransform.GetLocation(), FColor::Black, 1, TEXT(""));
+		UE_VLOG_SEGMENT_THICK(HostObject, LogName, Display, ComponentTransform.GetLocation(), ComponentTransform.GetRotation().GetAxisY() * 80.f + ComponentTransform.GetLocation(), FColor::Green, 1, TEXT(""));
 #endif // ENABLE_ANIM_DEBUG 
 
-		const FTransform RootMotion = WarpTo.GetRelativeTransform(ComponentTransform);
+		const FTransform RootMotion = WarpToTransform.GetRelativeTransform(ComponentTransform);
 
 		RootMotionProvider->OverrideRootMotion(RootMotion, Keyframe->Get()->Attributes);
 	}

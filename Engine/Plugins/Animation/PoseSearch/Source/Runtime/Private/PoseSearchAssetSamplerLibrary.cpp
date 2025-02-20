@@ -89,6 +89,8 @@ FTransform UPoseSearchAssetSamplerLibrary::GetTransformByName(UPARAM(ref) FPoseS
 
 void UPoseSearchAssetSamplerLibrary::Draw(const UAnimInstance* AnimInstance, UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose)
 {
+	check(IsInGameThread());
+
 #if ENABLE_DRAW_DEBUG
 	static float DebugDrawSamplerRootAxisLength = 20.f;
 	static float DebugDrawSamplerSize = 6.f;
@@ -103,6 +105,8 @@ void UPoseSearchAssetSamplerLibrary::Draw(const UAnimInstance* AnimInstance, UPA
 #if ENABLE_VISUAL_LOG
 void UPoseSearchAssetSamplerLibrary::VLogDraw(const UObject* VLogContext, const USkeletalMeshComponent* Mesh, const TCHAR* VLogName, const FColor Color, float DebugDrawSamplerRootAxisLength)
 {
+	check(IsInGameThread());
+
 	if (!Mesh)
 	{
 		return;

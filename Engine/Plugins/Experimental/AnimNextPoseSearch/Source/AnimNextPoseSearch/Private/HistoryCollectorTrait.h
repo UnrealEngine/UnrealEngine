@@ -115,9 +115,6 @@ struct FAnimNextHistoryCollectorTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextHistoryCollectorTask)
 
-	static FAnimNextHistoryCollectorTask Make(UE::PoseSearch::FPoseHistory* PoseHistory, const FAnimNextHistoryCollectorTraitSharedData* SharedData, bool bStoreScales, float DeltaTime);
-
-	// Task entry point
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	UE::PoseSearch::FPoseHistory* PoseHistory = nullptr;

@@ -50,15 +50,9 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 		Reset();
 	}
 
-	MeshWithoutOffset = GetContextTransform(Context.AnimInstanceProxy->GetAnimInstanceObject());
-	if (UE::AnimationWarping::FRootOffsetProvider* RootOffsetProvider = Context.GetMessage<UE::AnimationWarping::FRootOffsetProvider>())
-	{
-		MeshWithOffset = RootOffsetProvider->GetRootTransform();
-	}
-	else
-	{
-		MeshWithOffset = MeshWithoutOffset;
-	}
+	const UE::AnimationWarping::FRootOffsetProvider* RootOffsetProvider = Context.GetMessage<UE::AnimationWarping::FRootOffsetProvider>();
+	MeshWithoutOffset = Context.AnimInstanceProxy->GetComponentTransform();
+	MeshWithOffset = RootOffsetProvider ? RootOffsetProvider->GetRootTransform() : MeshWithoutOffset;
 
 	UpdateCounter.SynchronizeWith(Context.AnimInstanceProxy->GetUpdateCounter());
 	CachedDeltaTime = Context.GetDeltaTime();

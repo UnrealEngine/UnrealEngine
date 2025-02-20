@@ -18,6 +18,9 @@ namespace UE::PoseSearch
 	
 const FTransform& GetContextTransform(const UObject* AnimContext)
 {
+	// thread unsafe code. making sure we're on game thread!
+	check(IsInGameThread());
+
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
 		return AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
@@ -42,6 +45,9 @@ const FTransform& GetContextTransform(const UObject* AnimContext)
 
 const USkeleton* GetContextSkeleton(const UObject* AnimContext)
 {
+	// @todo: make sure this is not called from worker threads!
+	// check(IsInGameThread());
+
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
 		return AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
@@ -68,6 +74,9 @@ const USkeleton* GetContextSkeleton(const UObject* AnimContext)
 
 const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext)
 {
+	// thread unsafe code. making sure we're on game thread!
+	check(IsInGameThread());
+
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
 		return AnimInstance->GetSkelMeshComponent();
@@ -86,6 +95,9 @@ const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* Ani
 
 const FBoneContainer GetBoneContainer(const UObject* AnimContext)
 {
+	// thread unsafe code. making sure we're on game thread!
+	check(IsInGameThread());
+
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
 		return AnimInstance->GetRequiredBonesOnAnyThread();
@@ -847,35 +859,39 @@ FTransform FSearchContext::GetWorldRootBoneTransformAtTime(float SampleTime, con
 			return PoseHistoryTransformAtTime;
 		}
 
+		// @ todo: should we use the component transform here in case we lack the root bone transform?
 		// NoTe: when GetTransformAtTime returns false PoseHistoryTransformAtTime doesn't contain a valid root bone transform in world space, BUT a valid ComponentToWorldTransform!
 		// So we use PoseHistoryTransformAtTime as such below (in the form of "const FTransform& ComponentToWorldTransform = PoseHistory ? PoseHistoryTransformAtTime : ...)
 	}
 
-	const UObject* AnimContext = GetAnimContext(SampleRole);
-	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
-	{
-		if (AnimInstance && AnimInstance->CurrentSkeleton)
-		{
-			const FTransform& RootBoneTransform = AnimInstance->CurrentSkeleton->GetReferenceSkeleton().GetRefBonePose()[RootSchemaBoneIdx];
-			const FTransform& ComponentToWorldTransform = PoseHistory ? PoseHistoryTransformAtTime : AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
-			return RootBoneTransform * ComponentToWorldTransform;
-		}
-	}
-	else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
-	{
-		const AActor* Actor = ActorComponent->GetOwner();
-		check(Actor);
-		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
-		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
-		{
-			if (const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
-			{
-				const FTransform& RootBoneTransform = SkeletalMesh->GetSkeleton()->GetReferenceSkeleton().GetRefBonePose()[RootSchemaBoneIdx];
-				const FTransform& ComponentToWorldTransform = PoseHistory ? PoseHistoryTransformAtTime : SkeletalMeshComponent->GetComponentTransform();
-				return RootBoneTransform * ComponentToWorldTransform;
-			}
-		}
-	}
+	// accessing AnimInstance or SkeletalMesh properties is not thread unsafe from a worker thread! Logging an error and returning identity transform
+	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetWorldRootBoneTransformAtTime - Couldn't find root bone transform at time %f for role %s for schema %s!"), SampleTime, *SampleRole.ToString(), *Schema->GetName());
+	
+	//const UObject* AnimContext = GetAnimContext(SampleRole);
+	//if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+	//{
+	//	if (AnimInstance && AnimInstance->CurrentSkeleton)
+	//	{
+	//		const FTransform& RootBoneTransform = AnimInstance->CurrentSkeleton->GetReferenceSkeleton().GetRefBonePose()[RootSchemaBoneIdx];
+	//		const FTransform& ComponentToWorldTransform = PoseHistory ? PoseHistoryTransformAtTime : AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
+	//		return RootBoneTransform * ComponentToWorldTransform;
+	//	}
+	//}
+	//else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+	//{
+	//	const AActor* Actor = ActorComponent->GetOwner();
+	//	check(Actor);
+	//	// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
+	//	if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+	//	{
+	//		if (const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
+	//		{
+	//			const FTransform& RootBoneTransform = SkeletalMesh->GetSkeleton()->GetReferenceSkeleton().GetRefBonePose()[RootSchemaBoneIdx];
+	//			const FTransform& ComponentToWorldTransform = PoseHistory ? PoseHistoryTransformAtTime : SkeletalMeshComponent->GetComponentTransform();
+	//			return RootBoneTransform * ComponentToWorldTransform;
+	//		}
+	//	}
+	//}
 
 	return FTransform::Identity;
 }

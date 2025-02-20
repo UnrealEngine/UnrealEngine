@@ -43,12 +43,6 @@ struct FWarpTestTrait : FAdditiveTrait, IUpdate, IEvaluate
 	{
 		int32 CurrentTransformIndex = 0;
 		float CurrentTime = 0.f;
-		FTransform WarpTo = FTransform::Identity;
-		FTransform ComponentTransform = FTransform::Identity;
-#if ENABLE_ANIM_DEBUG 
-		/** Debug Object for VisualLogger */
-		TObjectPtr<const UObject> HostObject = nullptr;
-#endif // ENABLE_ANIM_DEBUG 
 	};
 
 	// IUpdate impl 
@@ -67,9 +61,13 @@ struct FAnimNextWarpTestTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextWarpTestTask)
 
-	static FAnimNextWarpTestTask Make(UE::AnimNext::FWarpTestTrait::FInstanceData* InstanceData);
-
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
-	UE::AnimNext::FWarpTestTrait::FInstanceData* InstanceData = nullptr;
+	FTransform ComponentTransform = FTransform::Identity;
+	FTransform WarpToTransform = FTransform::Identity;
+
+#if ENABLE_ANIM_DEBUG
+	// Debug Object for VisualLogger
+	const UObject* HostObject = nullptr;
+#endif // ENABLE_ANIM_DEBUG
 };

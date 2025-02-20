@@ -133,10 +133,6 @@ static void GeneratePermutations(int32 DataCardinality, int32 CombinationCardina
 
 } // namespace UE::PoseSearch
 
-#if UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
-FCriticalSection UPoseSearchInteractionSubsystem::RetrieveSubsystemMutex;
-#endif // UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
-
 UE::PoseSearch::FInteractionIsland& UPoseSearchInteractionSubsystem::CreateIsland()
 {
 	return *Islands.Add_GetRef(new UE::PoseSearch::FInteractionIsland(ToRawPtr(GetWorld()->PersistentLevel), this));
@@ -467,10 +463,6 @@ UPoseSearchInteractionSubsystem* UPoseSearchInteractionSubsystem::GetSubsystem_A
 	{
 		if (UWorld* World = AnimContext->GetWorld())
 		{
-#if UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
-			FScopeLock Lock(&RetrieveSubsystemMutex);
-#endif // UE_POSE_SEARCH_ENABLE_INTERACTION_SUBSYSTEM_CRITICAL_SECTION
-
 			// We expect the subsystem to be already created from the GameThread.
 			// We don't create the subsystem from any thread
 			if (World->HasSubsystem<UPoseSearchInteractionSubsystem>())

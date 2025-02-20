@@ -7,6 +7,7 @@
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "TraitCore/Trait.h"
 #include "TraitCore/TraitSharedData.h"
+#include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "MotionMatchingTrait.generated.h"
 
@@ -70,6 +71,15 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	bool bValidateResultAgainstAvailabilities = true;
 
+	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
+	bool bWarpUsingRootBone = true;
+
+	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
+	float WarpingRotationRatio = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
+	float WarpingTranslationRatio = 1.f;
+
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(Databases) \
@@ -86,6 +96,9 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(NextUpdateInterruptMode) \
 		GeneratorMacro(Availabilities) \
 		GeneratorMacro(bValidateResultAgainstAvailabilities) \
+		GeneratorMacro(bWarpUsingRootBone) \
+		GeneratorMacro(WarpingRotationRatio) \
+		GeneratorMacro(WarpingTranslationRatio) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FMotionMatchingTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
@@ -94,7 +107,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 namespace UE::AnimNext
 {
 
-struct FMotionMatchingTrait : FAdditiveTrait, IUpdate
+struct FMotionMatchingTrait : FAdditiveTrait, IUpdate, IEvaluate
 {
 	DECLARE_ANIM_TRAIT(FMotionMatchingTrait, FAdditiveTrait)
 
@@ -111,6 +124,31 @@ struct FMotionMatchingTrait : FAdditiveTrait, IUpdate
 	// IUpdate impl
 	virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
 	virtual void OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
+
+	// IEvaluate impl
+	virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
 };
 
 } // namespace UE::AnimNext
+
+USTRUCT(Experimental)
+struct FAnimNextMotionMatchingTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextMotionMatchingTask)
+
+	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+
+	FTransform ComponentTransform = FTransform::Identity;
+	UE::AnimNext::FMotionMatchingTrait::FInstanceData* InstanceData = nullptr;
+	int32 CurrentResultRoleIndex = INDEX_NONE;
+	bool bWarpUsingRootBone = true;
+	float WarpingRotationRatio = 1.f;
+	float WarpingTranslationRatio = 1.f;
+
+#if ENABLE_ANIM_DEBUG
+	// Debug Object for VisualLogger
+	const UObject* HostObject = nullptr;
+#endif // ENABLE_ANIM_DEBUG 
+};

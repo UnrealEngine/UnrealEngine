@@ -7,17 +7,6 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "GenerationTools.h"
 
-FAnimNextHistoryCollectorTask FAnimNextHistoryCollectorTask::Make(UE::PoseSearch::FPoseHistory* PoseHistory, const FAnimNextHistoryCollectorTraitSharedData* SharedData, bool bStoreScales, float DeltaTime)
-{
-	check(PoseHistory);
-	FAnimNextHistoryCollectorTask Task;
-	Task.PoseHistory = PoseHistory;
-	Task.SharedData = SharedData;
-	Task.bStoreScales = bStoreScales;
-	Task.DeltaTime = DeltaTime;
-	return Task;
-}
-
 namespace UE::AnimNext
 {
 	// @todo: revisit this code once a FCSPose<FLODPoseStack> is implemented!
@@ -194,7 +183,12 @@ namespace UE::AnimNext
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const bool bStoreScales = SharedData->GetbStoreScales(Binding);
 
-		Context.AppendTask(FAnimNextHistoryCollectorTask::Make(&InstanceData->PoseHistory, SharedData, bStoreScales, InstanceData->DeltaTime));
+		FAnimNextHistoryCollectorTask Task;
+		Task.PoseHistory = &InstanceData->PoseHistory;
+		Task.SharedData = SharedData;
+		Task.bStoreScales = bStoreScales;
+		Task.DeltaTime = InstanceData->DeltaTime;
+		Context.AppendTask(Task);
 	}
 
 	const UE::PoseSearch::IPoseHistory* FHistoryCollectorTrait::GetPoseHistory(FExecutionContext& Context, const TTraitBinding<IPoseHistory>& Binding) const

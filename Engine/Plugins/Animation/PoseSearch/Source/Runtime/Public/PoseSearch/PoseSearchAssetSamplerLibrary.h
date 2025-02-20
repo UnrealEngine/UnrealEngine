@@ -149,6 +149,8 @@ public:
 	template<typename FComponentSpacePoseType>
 	static void VLogDraw(const UObject* VLogContext, FComponentSpacePoseType& ComponentSpacePose, const FTransform& RootTransform, const TCHAR* VLogName, const FColor Color = FColor::Red, float DebugDrawSamplerRootAxisLength = 20.f)
 	{
+		check(IsInGameThread());
+
 		check(VLogName);
 		if (VLogContext)
 		{

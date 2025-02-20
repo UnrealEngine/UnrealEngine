@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MotionMatchingTrait.h"
-
+#include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
 #include "AnimNextAnimGraphSettings.h"
+#include "Component/AnimNextComponent.h"
 #include "DataInterface/DataInterfaceStructAdapter.h"
+#include "EvaluationVM/EvaluationVM.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_BlendSpacePlayer.h"
@@ -14,10 +16,12 @@
 #include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
+#include "PoseSearch/PoseSearchInteractionUtils.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ITimeline.h"
+#include "VisualLogger/VisualLogger.h"
 
 #if ENABLE_ANIM_DEBUG
 namespace UE::Private
@@ -45,14 +49,15 @@ namespace UE::AnimNext
 {
 	AUTO_REGISTER_ANIM_TRAIT(FMotionMatchingTrait)
 
-	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
+#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(IUpdate) \
+		GeneratorMacro(IEvaluate) \
 
-	// Trait implementation boilerplate
-	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FMotionMatchingTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
-	#undef TRAIT_INTERFACE_ENUMERATOR
+		// Trait implementation boilerplate
+		GENERATE_ANIM_TRAIT_IMPLEMENTATION(FMotionMatchingTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
+#undef TRAIT_INTERFACE_ENUMERATOR
 
-	void FMotionMatchingTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+		void FMotionMatchingTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
 		IUpdate::OnBecomeRelevant(Context, Binding, TraitState);
 
@@ -113,7 +118,7 @@ namespace UE::AnimNext
 		{
 			bNeedsReset = true;
 		}
-	#endif // WITH_EDITOR
+#endif // WITH_EDITOR
 
 		// If we just became relevant and haven't been initialized yet, then reset motion matching state, otherwise update the asset time using the player node.
 		if (bNeedsReset)
@@ -144,7 +149,7 @@ namespace UE::AnimNext
 						const float TimelineDuration = TimelineState.GetDuration();
 						if (TimelineDuration > 0.0f)
 						{
-                            // NOTE: This doesn't work because AnimNext normalized time does not much database indexing normalized time.
+							// NOTE: This doesn't work because AnimNext normalized time does not much database indexing normalized time.
 							TimelinePosition /= TimelineState.GetDuration();
 						}
 					}
@@ -278,7 +283,6 @@ namespace UE::AnimNext
 				FAnimNextNativeDataInterface_BlendSpacePlayer& NewNativeInterface = NewPayload.InitializeAs<FAnimNextNativeDataInterface_BlendSpacePlayer>();
 				NewNativeInterface.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
 
-
 				NewNativeInterface.XAxisSamplePoint = BlendSpaceParameters.X;
 				NewNativeInterface.YAxisSamplePoint = BlendSpaceParameters.Y;
 
@@ -299,7 +303,7 @@ namespace UE::AnimNext
 			GraphPayload.AddNative(MoveTemp(NewPayload));
 
 			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, AnimationAsset, GraphPayload);
-			if(AnimationGraph != nullptr)
+			if (AnimationGraph != nullptr)
 			{
 				NewGraphRequest.GraphPayload = MoveTemp(GraphPayload);
 				NewGraphRequest.AnimationGraph = AnimationGraph;
@@ -336,4 +340,134 @@ namespace UE::AnimNext
 			}
 		}
 	}
+
+	void FMotionMatchingTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
+	{
+		using namespace UE::PoseSearch;
+
+		IEvaluate::PostEvaluate(Context, Binding);
+
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		check(InstanceData);
+
+		// if it's not a multi character interaction we can skip the warping logic entirely
+		if (!InstanceData->MotionMatchingInteractionState.SelectedAnimation)
+		{
+			return;
+		}
+
+		const FPoseSearchInteractionBlueprintResult& CurrentResult = InstanceData->MotionMatchingInteractionState;
+		if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(CurrentResult.SelectedAnimation))
+		{
+			const int32 CurrentResultRoleIndex = GetRoleIndex(MultiAnimAsset, CurrentResult.Role);
+			if (CurrentResultRoleIndex != INDEX_NONE)
+			{
+				// @todo: WIP hacky, non thread safe (unless proper tick dependencies are in place) way to retrieve the mesh transform until we find a better way
+				if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
+				{
+					if (const UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject()))
+					{
+						const AActor* Actor = AnimNextComponent->GetOwner();
+						check(Actor);
+						if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+						{
+							const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+							check(SharedData);
+		
+							FAnimNextMotionMatchingTask Task;
+							Task.ComponentTransform = SkeletalMeshComponent->GetComponentTransform();
+							Task.InstanceData = InstanceData;
+							Task.CurrentResultRoleIndex = CurrentResultRoleIndex;
+							Task.bWarpUsingRootBone = SharedData->GetbWarpUsingRootBone(Binding);
+							Task.WarpingRotationRatio = SharedData->GetWarpingRotationRatio(Binding);
+							Task.WarpingTranslationRatio = SharedData->GetWarpingTranslationRatio(Binding);
+#if ENABLE_ANIM_DEBUG
+							// Debug Object for VisualLogger
+							Task.HostObject = Context.GetHostObject();
+#endif // ENABLE_ANIM_DEBUG 
+
+							Context.AppendTask(Task);
+						}
+					}
+				}
+			}
+		}
+	}
+} // UE::AnimNext
+
+void FAnimNextMotionMatchingTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+{
+	using namespace UE::AnimNext;
+	using namespace UE::PoseSearch;
+
+	check(CurrentResultRoleIndex != INDEX_NONE);
+
+	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
+	if (!RootMotionProvider)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNextMotionMatchingTask::Execute, missing RootMotionProvider"));
+		return;
+	}
+	
+	const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0);
+	if (!Keyframe)
+	{
+		return;
+	}
+
+	const FPoseSearchInteractionBlueprintResult& CurrentResult = InstanceData->MotionMatchingInteractionState;
+	const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(CurrentResult.SelectedAnimation);
+	if (!MultiAnimAsset)
+	{
+		return;
+	}
+
+	const int32 NumRoles = MultiAnimAsset->GetNumRoles();
+	if (CurrentResult.ActorRootTransforms.Num() != NumRoles)
+	{
+		// warping is supported only for UMultiAnimAsset(s)
+		return;
+	}
+
+	FTransform RootMotionDelta = FTransform::Identity;
+	if (!RootMotionProvider->ExtractRootMotion(Keyframe->Get()->Attributes, RootMotionDelta))
+	{
+		return;
+	}
+			
+	TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedTransforms;
+	FullAlignedTransforms.SetNum(NumRoles);
+
+	CalculateFullAlignedTransforms(CurrentResult, bWarpUsingRootBone, FullAlignedTransforms);
+
+	// @todo: implement this properly once we have UE::AnimationWarping::FRootOffsetProvider
+	const FTransform& MeshWithoutOffset = ComponentTransform;
+	const FTransform& MeshWithOffset = MeshWithoutOffset;
+
+	// NoTe: keep in mind DeltaAlignment is relative to the previous execution frame so we still need to extract and and apply the current animation root motion transform to get to the current frame full aligned transform.
+	const FTransform DeltaAlignment = CalculateDeltaAlignment(MeshWithoutOffset, MeshWithOffset, FullAlignedTransforms[CurrentResultRoleIndex], WarpingRotationRatio, WarpingTranslationRatio);
+	
+	const FTransform DeltaAlignmentWithRootMotion = DeltaAlignment * RootMotionDelta;
+
+	RootMotionProvider->OverrideRootMotion(DeltaAlignmentWithRootMotion, Keyframe->Get()->Attributes);
+
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		static const TCHAR* LogName = TEXT("FAnimNextMotionMatchingTask");
+
+		for (int32 Index = 0; Index < NumRoles; ++Index)
+		{
+			const FTransform& ActorRootTransform = CurrentResult.ActorRootTransforms[Index];
+			const FTransform& FullAlignedTransform = FullAlignedTransforms[Index];
+
+			UE_VLOG_SEGMENT_THICK(HostObject, LogName, Display, FullAlignedTransform.GetLocation(), ActorRootTransform.GetLocation(), FColorList::Orange, 1.f, TEXT(""));
+			UE_VLOG_SEGMENT_THICK(HostObject, LogName, Display, ActorRootTransform.GetLocation(), ActorRootTransform.GetLocation() + ActorRootTransform.GetRotation().GetForwardVector() * 35, FColorList::LightGrey, 3.f, TEXT(""));
+			UE_VLOG_SEGMENT_THICK(HostObject, LogName, Display, FullAlignedTransform.GetLocation(), FullAlignedTransform.GetLocation() + FullAlignedTransform.GetRotation().GetForwardVector() * 30, FColorList::Orange, 2.f, TEXT(""));
+		}
+
+		UE_VLOG_SEGMENT_THICK(HostObject, LogName, Display, MeshWithOffset.GetLocation(), MeshWithOffset.GetLocation() + MeshWithOffset.GetRotation().GetForwardVector() * 35, FColorList::Blue, 3.f, TEXT(""));
+		UE_VLOG_SEGMENT_THICK(HostObject, LogName, Display, MeshWithoutOffset.GetLocation(), MeshWithoutOffset.GetLocation() + MeshWithoutOffset.GetRotation().GetForwardVector() * 40, FColorList::Cyan, 4.f, TEXT(""));
+	}
+#endif
 }
