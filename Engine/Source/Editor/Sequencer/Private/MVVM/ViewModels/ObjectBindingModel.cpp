@@ -46,6 +46,7 @@
 #include "SequencerCommands.h"
 #include "SequencerNodeTree.h"
 #include "SequencerSettings.h"
+#include "StructUtils/PropertyBag.h"
 #include "MVVM/Views/ViewUtilities.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
@@ -73,7 +74,7 @@ void GetKeyablePropertyPaths(UClass* Class, void* ValuePtr, UStruct* PropertySou
 	{
 		FProperty* Property = *PropertyIterator;
 
-		if (Property && !Property->HasAnyPropertyFlags(CPF_Deprecated))
+		if (Property && !Property->HasAnyPropertyFlags(CPF_Deprecated) && !Property->GetBoolMetaData(TEXT("SequencerHideProperty")))
 		{
 			PropertyPath.AddProperty(FPropertyInfo(Property));
 
@@ -108,9 +109,29 @@ void GetKeyablePropertyPaths(UClass* Class, void* ValuePtr, UStruct* PropertySou
 			}
 			else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 			{
-				// It's a struct property that we don't know how to key directly, so add property paths for its own properties.
-				// The user will have to key them individually.
-				GetKeyablePropertyPaths(Class, StructProperty->ContainerPtrToValuePtr<void>(ValuePtr), StructProperty->Struct, PropertyPath, Sequencer, KeyablePropertyPaths);
+				if (StructProperty->Struct == FInstancedPropertyBag::StaticStruct() && StructProperty->GetBoolMetaData(TEXT("InterpBagProperties")))
+				{
+					// It's a property bag. Show the properties inside if we have been explicitly allowed to do so. Note that we are
+					// using a custom metadata ("InterpBagProperties") because the built-in "Interp" tag only works on BlueprintTypes.
+					FInstancedPropertyBag* PropertyBag = StructProperty->ContainerPtrToValuePtr<FInstancedPropertyBag>(ValuePtr);
+					FStructProperty* PropertyBagValueProperty = CastFieldChecked<FStructProperty>(StructProperty->Struct->FindPropertyByName(TEXT("Value")));
+					PropertyPath.AddProperty(FPropertyInfo(PropertyBagValueProperty));
+					const UPropertyBag* PropertyBagStruct = PropertyBag->GetPropertyBagStruct();
+					GetKeyablePropertyPaths(Class, PropertyBag, const_cast<UPropertyBag*>(PropertyBagStruct), PropertyPath, Sequencer, KeyablePropertyPaths);
+				}
+				else if (StructProperty->Struct == FInstancedStruct::StaticStruct() && StructProperty->GetBoolMetaData(TEXT("InterpStructProperties")))
+				{
+					// As above, but for an instanced struct.
+					FInstancedStruct* InstancedStruct = StructProperty->ContainerPtrToValuePtr<FInstancedStruct>(ValuePtr);
+					const UScriptStruct* InstancedStructType = InstancedStruct->GetScriptStruct();
+					GetKeyablePropertyPaths(Class, InstancedStruct, const_cast<UScriptStruct*>(InstancedStructType), PropertyPath, Sequencer, KeyablePropertyPaths);
+				}
+				else
+				{
+					// It's a struct property that we don't know how to key directly, so add property paths for its own properties.
+					// The user will have to key them individually.
+					GetKeyablePropertyPaths(Class, StructProperty->ContainerPtrToValuePtr<void>(ValuePtr), StructProperty->Struct, PropertyPath, Sequencer, KeyablePropertyPaths);
+				}
 			}
 
 			PropertyPath = *PropertyPath.TrimPath(1);

@@ -23,6 +23,7 @@
 #include "EntitySystem/MovieSceneSequenceInstance.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "Conditions/MovieSceneGroupCondition.h"
+#include "StructUtils/InstancedStruct.h"
 
 bool MovieSceneHelpers::IsSectionKeyable(const UMovieSceneSection* Section)
 {
@@ -1358,8 +1359,21 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 
 		if (InPropertyNames.IsValidIndex(Index + 1))
 		{
-			void* StructContainer = StructProp->ContainerPtrToValuePtr<void>(BasePointer);
-			return ResolvePropertyRecursive(Bindings, StructContainer, StructProp->Struct, InPropertyNames, Index + 1);
+			// Instanced structs are technically just a memory buffer with no real sub-properties, but
+			// they do have sub-properties if we ask them about their "logical" struct type. Let's do that,
+			// which makes it possible to animate the properties inside.
+			if (StructProp->Struct == FInstancedStruct::StaticStruct())
+			{
+				FInstancedStruct* InstancedStruct = StructProp->ContainerPtrToValuePtr<FInstancedStruct>(BasePointer);
+				const UScriptStruct* InstancedStructType = InstancedStruct->GetScriptStruct();
+				uint8* InstancedStructMemory = InstancedStruct->GetMutableMemory();
+				return ResolvePropertyRecursive(Bindings, InstancedStructMemory, const_cast<UScriptStruct*>(InstancedStructType), InPropertyNames, Index + 1);
+			}
+			else
+			{
+				void* StructContainer = StructProp->ContainerPtrToValuePtr<void>(BasePointer);
+				return ResolvePropertyRecursive(Bindings, StructContainer, StructProp->Struct, InPropertyNames, Index + 1);
+			}
 		}
 		else
 		{

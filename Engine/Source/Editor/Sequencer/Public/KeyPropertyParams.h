@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "Math/UnrealMathSSE.h"
 #include "PropertyPath.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/Field.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakFieldPtr.h"
@@ -99,11 +100,11 @@ public:
 			const FPropertyInfo& PropertyInfo = PropertyPath.GetPropertyInfo(i);
 			if (const FProperty* Property = PropertyInfo.Property.Get())
 			{
-				int32 ArrayIndex = FMath::Max(0, PropertyInfo.ArrayIndex);
 				if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(Property))
 				{
 					// Sometimes property paths have the array property twice, first with no array index,
 					// then a second so we skip over this property if that's the case
+					int32 ArrayIndex = FMath::Max(0, PropertyInfo.ArrayIndex);
 					if (PropertyInfo.ArrayIndex == INDEX_NONE && i < PropertyPath.GetNumProperties()-1)
 					{
 						const FPropertyInfo& InnerPropertyInfo = PropertyPath.GetPropertyInfo(i+1);
@@ -122,9 +123,21 @@ public:
 					}
 					ContainerPtr = ParentArrayHelper.GetRawPtr(ArrayIndex);
 				}
-				else if (ArrayIndex >= 0 && ArrayIndex < Property->ArrayDim)
+				else if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
 				{
-					ContainerPtr = Property->ContainerPtrToValuePtr<ValueType>(ContainerPtr, ArrayIndex);
+					if (StructProp->Struct == FInstancedStruct::StaticStruct())
+					{
+						FInstancedStruct* InstancedStruct = Property->ContainerPtrToValuePtr<FInstancedStruct>(ContainerPtr);
+						ContainerPtr = InstancedStruct->GetMutableMemory();
+					}
+					else
+					{
+						ContainerPtr = Property->ContainerPtrToValuePtr<void>(ContainerPtr);
+					}
+				}
+				else
+				{
+					ContainerPtr = Property->ContainerPtrToValuePtr<void>(ContainerPtr);
 				}
 			}
 		}
