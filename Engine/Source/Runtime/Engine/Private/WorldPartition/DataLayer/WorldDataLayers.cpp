@@ -738,6 +738,17 @@ int32 AWorldDataLayers::RemoveDataLayers(const TArray<UDataLayerInstance*>& InDa
 			{
 				DeprecatedDataLayerNameToDataLayerInstance.Remove(DataLayerInstance->GetDataLayerFName());
 			}
+			else if (!DeprecatedDataLayerNameToDataLayerInstance.IsEmpty())
+			{
+				for (TMap<FName, TWeakObjectPtr<UDataLayerInstance>>::TIterator It = DeprecatedDataLayerNameToDataLayerInstance.CreateIterator(); It; ++It)
+				{
+					if (It.Value().Get() == DataLayerInstance)
+					{
+						It.RemoveCurrent();
+						break;
+					}
+				}
+			}
 			if (DataLayerInstance->IsPackageExternal())
 			{
 				DataLayerInstance->MarkAsGarbage();
