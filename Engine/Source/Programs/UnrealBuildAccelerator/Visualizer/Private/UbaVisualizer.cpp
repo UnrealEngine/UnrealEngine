@@ -483,6 +483,7 @@ namespace uba
 			m_recvColor = RGB(0, 170, 255);
 			m_cpuColor = RGB(170, 170, 0);
 			m_memColor = RGB(170, 0, 255);
+			m_driveColor = RGB(170, 65, 55);
 		}
 		else
 		{
@@ -518,6 +519,7 @@ namespace uba
 			m_recvColor = RGB(63, 72, 204); // Blue
 			m_cpuColor = RGB(200, 130, 0); // Orange
 			m_memColor = RGB(170, 0, 255); // Purple
+			m_driveColor = RGB(255, 115, 96);
 		}
 
 		m_textPen = CreatePen(PS_SOLID, 1, m_textColor);
@@ -525,6 +527,7 @@ namespace uba
 		m_recvPen = CreatePen(PS_SOLID, 1, m_recvColor);
 		m_cpuPen = CreatePen(PS_SOLID, 1, m_cpuColor);
 		m_memPen = CreatePen(PS_SOLID, 1, m_memColor);
+		m_drivePen = CreatePen(PS_SOLID, 1, m_driveColor);
 	}
 
 	void Visualizer::ThreadLoop()
@@ -1275,7 +1278,8 @@ namespace uba
 							u64 prevTime = 0;
 							int prevX = 0;
 							int prevY = 0;
-							for (u64 i=0, e=session.updates.size(); i!=e; ++i)
+							u64 e = Min(values.size(), session.updates.size());
+							for (u64 i=0; i!=e; ++i)
 							{
 								u64 updateTime = session.updates[i];
 								auto value = values[i];
@@ -1336,6 +1340,10 @@ namespace uba
 						drawGraph(session.cpuLoad, 0.0f, -1.0, m_cpuPen, false);
 						drawGraph(session.memAvail, session.memTotal, 1.0, m_memPen, false);
 					}
+
+					for (auto& pair : session.drives)
+						if (pair.second.busyHighest)
+							drawGraph(pair.second.busyPercent, 0, -0.01, m_drivePen, false);
 
 				}
 				posY += GraphHeight;
@@ -2106,7 +2114,8 @@ namespace uba
 			logger.AddWidth(3);
 			logger.AddSpace(2);
 
-			Vector<TString>& summary = m_traceView.sessions[m_sessionSelectedIndex].summary;
+			auto& session = m_traceView.sessions[m_sessionSelectedIndex];
+			Vector<TString>& summary = session.summary;
 			if (summary.empty())
 			{
 				if (m_traceView.finished)
@@ -2114,11 +2123,18 @@ namespace uba
 				else
 					logger.Info(L" Session summary not available until session is done");
 			}
-			else
-				logger.AddTextOffset(-10); // Remove spaces in the front
 
+			logger.AddTextOffset(-10); // Remove spaces in the front
 			for (auto& line : summary)
 				logger.Log(LogEntryType_Info, line);
+			logger.AddTextOffset(0);
+
+			for (auto& pair : session.drives)
+			{
+				auto& d = pair.second;
+				logger.Info(L"  %c: Read: %s (%u) Write: %s (%u)", pair.first, BytesToText(d.totalReadBytes).str, d.totalReadCount, BytesToText(d.totalWriteBytes).str, d.totalWriteCount);
+			}
+
 			logger.AddSpace(3);
 			logger.DrawAtCursor();
 		}
@@ -2129,10 +2145,18 @@ namespace uba
 			logger.AddSpace(3);
 			logger.SetColor(m_cpuColor).Info(L"  Cpu: %.1f%%", m_stats.cpuLoad * 100.0f);
 			logger.SetColor(m_memColor).Info(L"  Mem: %ls/%ls", BytesToText(m_stats.memTotal - m_stats.memAvail).str, BytesToText(m_stats.memTotal).str);
-			logger.SetColor(m_recvColor).Info(L"  Recv: %lsps", BytesToText(m_stats.recvBytesPerSecond*8).str);
-			logger.SetColor(m_sendColor).Info(L"  Send: %lsps", BytesToText(m_stats.sendBytesPerSecond*8).str);
+			if (m_stats.recvBytes || m_stats.sendBytes)
+			{
+				logger.SetColor(m_recvColor).Info(L"  Recv: %lsps", BytesToText(m_stats.recvBytesPerSecond*8).str);
+				logger.SetColor(m_sendColor).Info(L"  Send: %lsps", BytesToText(m_stats.sendBytesPerSecond*8).str);
+			}
 			if (m_stats.ping)
 				logger.Info(L"  Ping: %ls", TimeToText(m_stats.ping, false, m_traceView.frequency).str);
+
+
+			for (auto& pair : m_stats.drives)
+				logger.SetColor(m_driveColor).Info(L"  %c: %u%%", pair.first, pair.second);
+
 			logger.AddSpace(3);
 			logger.DrawAtCursor();
 		}
@@ -2813,6 +2837,8 @@ namespace uba
 						if (pos.x + hitOffset >= prevX && pos.x + hitOffset <= x)
 						{
 							double duration = TimeToS(updateTime - prevTime);
+							outResult.stats.recvBytes = updateRecv;
+							outResult.stats.sendBytes = updateSend;
 							outResult.stats.recvBytesPerSecond = u64(float(updateRecv - prevRecv) / duration);
 							outResult.stats.sendBytesPerSecond = u64(float(updateSend - prevSend) / duration);
 							outResult.stats.ping = session.ping[i];
@@ -2820,6 +2846,9 @@ namespace uba
 							outResult.stats.cpuLoad = session.cpuLoad[i];
 							outResult.stats.memTotal = session.memTotal;
 							outResult.statsSelected = true;
+
+							for (auto& pair : session.drives)
+								outResult.stats.drives[pair.first].busyPercent = pair.second.busyPercent[i];
 							return;
 						}
 

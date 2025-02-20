@@ -81,6 +81,20 @@ namespace uba
 			TString link;
 		};
 
+		struct Drive
+		{
+			u8 busyHighest = 0;
+			u32 totalReadCount = 0;
+			u32 totalWriteCount = 0;
+			u64 totalReadBytes = 0;
+			u64 totalWriteBytes = 0;
+			Vector<u8> busyPercent;
+			Vector<u32> readCount;
+			Vector<u32> writeCount;
+			Vector<u64> readBytes;
+			Vector<u64> writeBytes;
+		};
+
 		struct Session
 		{
 			TString name;
@@ -101,6 +115,7 @@ namespace uba
 			Vector<FileTransfer> fetchedFiles;
 			UnorderedMap<CasKey, u32> storedFilesActive;
 			Vector<FileTransfer> storedFiles;
+			Map<char, Drive> drives;
 			TString notification;
 			u64 fetchedFilesBytes = 0;
 			u64 storedFilesBytes = 0;

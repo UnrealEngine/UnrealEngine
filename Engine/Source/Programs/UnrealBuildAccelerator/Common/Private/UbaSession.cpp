@@ -1271,6 +1271,10 @@ namespace uba
 		m_localEnvironmentVariables.insert(TC("PROCESSOR_REVISION"));
 		#endif
 
+		if (info.useFakeVolumeSerial && !m_runningRemote)
+			if (!m_volumeCache.Init(m_logger))
+				return false;
+
 		StringBuffer<> traceName;
 		if (info.traceName && *info.traceName)
 			traceName.Append(info.traceName);
@@ -1333,10 +1337,6 @@ namespace uba
 				out.lastWriteTime = entry.lastWriteTime;
 				return true;
 			});
-
-		if (info.useFakeVolumeSerial && !m_runningRemote)
-			if (!m_volumeCache.Init(m_logger))
-				return false;
 
 		return true;
 	}

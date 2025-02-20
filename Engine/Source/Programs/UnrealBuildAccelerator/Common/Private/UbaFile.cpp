@@ -5,6 +5,7 @@
 #include "UbaEvent.h"
 #include "UbaPathUtils.h"
 #include "UbaProcessStats.h"
+#include <algorithm>
 
 #if PLATFORM_WINDOWS
 #include <io.h>
@@ -922,11 +923,19 @@ namespace uba
 		return true;
 	};
 
+	VolumeCache::~VolumeCache()
+	{
+		#if PLATFORM_WINDOWS
+		for (auto& volume : volumes)
+			CloseHandle(asHANDLE(volume.handle));
+		#endif
+	}
+
 	bool VolumeCache::Init(Logger& logger)
 	{
 		#if PLATFORM_WINDOWS
-		tchar rootPathName[MAX_PATH] = {0};
-		HANDLE hFind = FindFirstVolumeW(rootPathName, ARRAYSIZE(rootPathName));
+		tchar volumeName[MAX_PATH] = {0};
+		HANDLE hFind = FindFirstVolumeW(volumeName, sizeof_array(volumeName));
 
 		if (hFind == INVALID_HANDLE_VALUE)
 			return logger.Error(TC("FindFirstVolume failed (%s)"), LastErrorToText().data);
@@ -934,14 +943,41 @@ namespace uba
 		do
 		{
 			DWORD serialNumber = 0;
-			if (GetVolumeInformationW(rootPathName, nullptr, 0, &serialNumber, nullptr, nullptr, nullptr, 0))
-				volumeSerials.push_back(serialNumber);
+			if (!GetVolumeInformationW(volumeName, nullptr, 0, &serialNumber, nullptr, nullptr, nullptr, 0))
+				continue;
+			Volume& volume = volumes.emplace_back();
+			volume.serialNumber = serialNumber;
+
+
+			tchar driveLetters[MAX_PATH] = {0};
+			if (GetVolumePathNamesForVolumeNameW(volumeName, driveLetters, sizeof_array(driveLetters), NULL))
+			{
+				StringBuffer<128> drives;
+				for (tchar* p = driveLetters; *p; p += TStrlen(p) + 1)
+					drives.Append(p);
+				volume.drives = drives.data;
+			}
+
+			u32 volumeNameLen = TStrlen(volumeName);
+			if (volumeName[volumeNameLen - 1] == PathSeparator)
+				volumeName[volumeNameLen - 1] = 0;
+
+			volume.handle = (FileHandle)(u64)::CreateFileW(volumeName, 0, FILE_SHARE_READ|FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
 		}
-		while (FindNextVolumeW(hFind, rootPathName, ARRAYSIZE(rootPathName)));
+		while (FindNextVolumeW(hFind, volumeName, sizeof_array(volumeName)));
 
 		FindVolumeClose(hFind);
 
-		volumeSerials.push_back(0);
+		std::sort(volumes.begin(), volumes.end(), [](const Volume& a, const Volume& b)
+			{
+				bool aempt = a.drives.empty();
+				bool bempt = b.drives.empty();
+				if (aempt != bempt)
+					return bempt;
+				if (!aempt)
+					return a.drives < b.drives;
+				return a.serialNumber < b.serialNumber;
+			});
 		#endif
 		return true;
 	}
@@ -950,28 +986,74 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		u32 index = 1;
-		for (auto s : volumeSerials)
+		for (auto& volume : volumes)
 		{
-			if (s == volumeSerial)
+			if (volume.serialNumber == volumeSerial)
 				return index;
 			++index;
 		}
+		if (!volumeSerial)
+			return index;
 		#endif
 		return volumeSerial;
 	}
 
 	void VolumeCache::Write(BinaryWriter& writer)
 	{
-		writer.WriteU16(u16(volumeSerials.size()));
-		for (u32 serial : volumeSerials)
-			writer.WriteU32(serial);
+		writer.WriteU16(u16(volumes.size()));
+		for (auto& volume : volumes)
+			writer.WriteU32(volume.serialNumber);
 	}
 
 	void VolumeCache::Read(BinaryReader& reader)
 	{
 		u32 count = reader.ReadU16();
-		volumeSerials.resize(count);
+		volumes.resize(count);
 		for (u32 i=0; i!=count;++i)
-			volumeSerials[i] = reader.ReadU32();
+			volumes[i].serialNumber = reader.ReadU32();
+	}
+
+	bool VolumeCache::Volume::UpdateStats(u8& outBusyPercent, u32& outReadCount, u64& outReadBytes, u32& outWriteCount, u64& outWriteBytes)
+	{
+		outBusyPercent = 0;
+		outReadCount = 0;
+		outReadBytes = 0;
+		outWriteCount = 0;
+		outWriteBytes = 0;
+
+		#if PLATFORM_WINDOWS
+		DISK_PERFORMANCE perf = {};
+		DWORD bytesReturned;
+		if (!::DeviceIoControl(asHANDLE(handle), IOCTL_DISK_PERFORMANCE, NULL, 0, &perf, sizeof(perf), &bytesReturned, NULL))
+		{
+			::CloseHandle(asHANDLE(handle));
+			handle = InvalidFileHandle;
+			return false;
+		}
+
+		u64 queryTime = perf.QueryTime.QuadPart;
+		u64 idleTime = perf.IdleTime.QuadPart;
+		u32 readCount = perf.ReadCount;
+		u32 writeCount = perf.WriteCount;
+		u64 readBytes = perf.BytesRead.QuadPart;
+		u64 writeBytes = perf.BytesWritten.QuadPart;
+
+		if (prevQueryTime)
+		{
+			outBusyPercent = (u8)(100.0 - 100.0*(double(idleTime - prevIdleTime) / double(queryTime - prevQueryTime)));
+			outReadCount = readCount - prevReadCount;
+			outReadBytes = readBytes - prevReadBytes;
+			outWriteCount = writeCount - prevWriteCount;
+			outWriteBytes = writeBytes - prevWriteBytes;
+		}
+		prevQueryTime = queryTime;
+		prevIdleTime = idleTime;
+
+		prevReadCount = readCount;
+		prevReadBytes = readBytes;
+		prevWriteCount = writeCount;
+		prevWriteBytes = writeBytes;
+		#endif
+		return true;
 	}
 }

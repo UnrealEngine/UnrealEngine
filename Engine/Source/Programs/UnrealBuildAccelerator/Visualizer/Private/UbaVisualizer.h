@@ -98,7 +98,14 @@ namespace uba
 			u64 ping = 0;
 			u64 memAvail = 0;
 			u64 memTotal = 0;
+			u64 recvBytes = 0;
+			u64 sendBytes = 0;
 			float cpuLoad = 0;
+			struct Drive
+			{
+				u8 busyPercent;
+			};
+			Map<char, Drive> drives;
 		};
 		struct HitTestResult
 		{
@@ -184,6 +191,7 @@ namespace uba
 		COLORREF m_recvColor = {};
 		COLORREF m_cpuColor = {};
 		COLORREF m_memColor = {};
+		COLORREF m_driveColor = {};
 		HBRUSH m_backgroundBrush = 0;
 		HBRUSH m_tooltipBackgroundBrush = 0;
 		HPEN m_textPen = 0;
@@ -192,6 +200,7 @@ namespace uba
 		HPEN m_recvPen = 0;
 		HPEN m_cpuPen = 0;
 		HPEN m_memPen = 0;
+		HPEN m_drivePen = 0;
 		HPEN m_processUpdatePen = 0;
 		HPEN m_checkboxPen = 0;
 		int m_boxHeight = 12;

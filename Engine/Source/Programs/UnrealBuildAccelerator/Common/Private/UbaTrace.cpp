@@ -203,6 +203,12 @@ namespace uba
 	}
 
 	#define BEGIN_TRACE_ENTRY(x) \
+		BEGIN_TRACE_ENTRY_IMPL(x, true)
+
+	#define BEGIN_TRACE_ENTRY_NOTIME(x) \
+		BEGIN_TRACE_ENTRY_IMPL(x, false)
+
+	#define BEGIN_TRACE_ENTRY_IMPL(x, writeTime) \
 		if (!m_memoryBegin) \
 			return; \
 		u64 time = GetTime() - m_startTime; \
@@ -210,7 +216,8 @@ namespace uba
 		if (!writer.IsValid()) \
 			return; \
 		writer.WriteByte(TraceType_##x); \
-		writer.Write7BitEncoded(time);
+		if (writeTime) \
+			writer.Write7BitEncoded(time);
 
 	void Trace::SessionAdded(u32 sessionId, u32 clientId, const StringView& name, const StringView& info)
 	{
@@ -418,6 +425,17 @@ namespace uba
 		writer.WriteString(statusText);
 		writer.WriteByte(statusType);
 		writer.WriteString(statusLink ? statusLink : TC(""));
+	}
+
+	void Trace::DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes)
+	{
+		BEGIN_TRACE_ENTRY_NOTIME(DriveUpdate);
+		writer.WriteByte((u8)drive);
+		writer.WriteByte(busyPercent);
+		writer.Write7BitEncoded(readCount);
+		writer.Write7BitEncoded(readBytes);
+		writer.Write7BitEncoded(writeCount);
+		writer.Write7BitEncoded(writeBytes);
 	}
 
 	void Trace::RemoteExecutionDisabled()

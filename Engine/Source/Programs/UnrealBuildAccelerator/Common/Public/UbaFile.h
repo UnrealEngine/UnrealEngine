@@ -140,10 +140,27 @@ namespace uba
 
 	struct VolumeCache
 	{
+		~VolumeCache();
 		bool Init(Logger& logger);
 		u32 GetSerialIndex(u32 volumeSerial);
 		void Write(BinaryWriter& writer);
 		void Read(BinaryReader& reader);
-		Vector<u32> volumeSerials;
+
+		struct Volume
+		{
+			u32 serialNumber = 0;
+			TString drives;
+			FileHandle handle = InvalidFileHandle;
+			u64 prevQueryTime = 0;
+			u64 prevIdleTime = 0;
+			u32 prevReadCount = 0;
+			u32 prevWriteCount = 0;
+			u64 prevReadBytes = 0;
+			u64 prevWriteBytes = 0;
+
+			bool UpdateStats(u8& outBusyPercent, u32& outReadCount, u64& outReadBytes, u32& outWriteCount, u64& outWriteBytes);
+		};
+
+		Vector<Volume> volumes;
 	};
 }

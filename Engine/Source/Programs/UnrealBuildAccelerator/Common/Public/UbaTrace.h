@@ -60,6 +60,7 @@ namespace uba
 		UBA_TRACE_TYPE(FileFetchSize) \
 		UBA_TRACE_TYPE(ProcessBreadcrumbs) \
 		UBA_TRACE_TYPE(WorkHint) \
+		UBA_TRACE_TYPE(DriveUpdate) \
 
 	enum TraceType : u8
 	{
@@ -103,6 +104,7 @@ namespace uba
 		void WorkEnd(u32 workIndex);
 		void ProgressUpdate(u32 processesTotal, u32 processesDone, u32 errorCount);
 		void StatusUpdate(u32 statusRow, u32 statusColumn, const tchar* statusText, LogEntryType statusType, const tchar* statusLink);
+		void DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes);
 		void RemoteExecutionDisabled();
 
 		void CacheBeginFetch(u32 fetchId, const tchar* description);

@@ -2167,6 +2167,24 @@ namespace uba
 		float cpuLoad = UpdateCpuLoad();
 		u64 memAvail = m_memAvail;
 		u64 memTotal = m_memTotal;
+
+
+		if (m_detailedTrace)
+		{
+			for (auto& volume : m_volumeCache.volumes)
+			{
+				if (volume.drives.empty())
+					continue;
+				u8 busyPercent;
+				u32 readCount;
+				u64 readBytes;
+				u32 writeCount;
+				u64 writeBytes;
+				volume.UpdateStats(busyPercent, readCount, readBytes, writeCount, writeBytes);
+				m_trace.DriveUpdate(volume.drives[0], busyPercent, readCount, readBytes, writeCount, writeBytes);
+			}
+		}
+
 		m_trace.SessionUpdate(0, 0, serverSend, serverRecv, 0, memAvail, memTotal, cpuLoad);
 	}
 

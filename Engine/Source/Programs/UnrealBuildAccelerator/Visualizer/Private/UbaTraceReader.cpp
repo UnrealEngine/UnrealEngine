@@ -356,7 +356,7 @@ namespace uba
 		u64 readPos = reader.GetPosition();
 		u8 traceType = reader.ReadByte();
 		u64 time = 0;
-		if (out.version >= 15 && traceType != TraceType_String)
+		if (out.version >= 15 && traceType != TraceType_String && traceType != TraceType_DriveUpdate)
 		{
 			time = ConvertTime(out, reader.Read7BitEncoded());
 			if (time > maxTime)
@@ -1086,6 +1086,30 @@ namespace uba
 			out.progressProcessesTotal = u32(reader.Read7BitEncoded());
 			out.progressProcessesDone = u32(reader.Read7BitEncoded());
 			out.progressErrorCount = u32(reader.Read7BitEncoded());
+			break;
+		}
+		case TraceType_DriveUpdate:
+		{
+			u8 driveLetter = reader.ReadByte();
+			u8 busyPercent = reader.ReadByte();
+			u32 readCount = u32(reader.Read7BitEncoded());
+			u64 readBytes = reader.Read7BitEncoded();
+			u32 writeCount = u32(reader.Read7BitEncoded());
+			u64 writeBytes = reader.Read7BitEncoded();
+
+			if (out.sessions.empty())
+				break;
+			auto& drive = out.sessions[0].drives[driveLetter];
+			drive.busyHighest = Max(drive.busyHighest, busyPercent);
+			drive.busyPercent.push_back(busyPercent);
+			drive.totalReadCount += readCount;
+			drive.totalWriteCount += writeCount;
+			drive.totalReadBytes += readBytes;
+			drive.totalWriteBytes += writeBytes;
+			drive.readCount.push_back(readCount);
+			drive.readBytes.push_back(readBytes);
+			drive.writeCount.push_back(writeCount);
+			drive.writeBytes.push_back(writeBytes);
 			break;
 		}
 		case TraceType_StatusUpdate:
