@@ -402,10 +402,11 @@ namespace ConfigRules
 			FindEnd
 		};
 
-		FAnsiStringView ConfigRulesAnsi((const char*)ConfigRulesData.GetData(), ConfigRulesData.Num());
 		// TODO: we should be able to parse this entire file without conversion to tchar.
 		// Some functions such as ParseLines, LexFromString etc. expect tchar.
-		FString ConfigRules = StringCast<TCHAR>(ConfigRulesAnsi.GetData()).Get();
+		auto ConvertedString = StringCast<TCHAR>((const char*)ConfigRulesData.GetData(), ConfigRulesData.Num());
+		FStringView ConfigRules = FStringView(ConvertedString.Get(), ConvertedString.Length());
+
 		TMap<FString, FString> ConfigRuleVars;
 		ConfigRuleVars.Append(MoveTemp(PredefinedVariables));
 		TArray<EConfRuleState> StateStack;
