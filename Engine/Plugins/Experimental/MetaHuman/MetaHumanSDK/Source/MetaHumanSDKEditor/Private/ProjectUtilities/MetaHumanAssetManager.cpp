@@ -1,0 +1,319 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ProjectUtilities/MetaHumanAssetManager.h"
+
+#include "Import/MetaHumanAssetUpdateHandler.h"
+#include "Import/MetaHumanImport.h"
+#include "MetaHumanAssetReport.h"
+#include "MetaHumanSDKEditor.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
+
+#include "Animation/Skeleton.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Developer/FileUtilities/Public/FileUtilities/ZipArchiveReader.h"
+#include "Developer/FileUtilities/Public/FileUtilities/ZipArchiveWriter.h"
+#include "EditorAssetLibrary.h"
+#include "Framework/Text/ISlateRun.h"
+#include "GroomAsset.h"
+#include "GroomBindingAsset.h"
+#include "HAL/PlatformFileManager.h"
+#include "IO/PackageStore.h"
+#include "JsonObjectConverter.h"
+#include "K2Node_Variable.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/FileHelper.h"
+
+using namespace UE::MetaHuman;
+#define LOCTEXT_NAMESPACE "MetaHumanAssetManager"
+
+FMetaHumanAssetDescription::FMetaHumanAssetDescription(const FAssetData& InAssetData, EMetaHumanAssetType InAssetType, const FName& DisplayName) :
+	Name(DisplayName.IsNone() ? InAssetData.AssetName : DisplayName),
+	AssetData(InAssetData),
+	AssetType(InAssetType)
+{
+	// Find all dependent packages
+	DependentPackages.Reset();
+
+	TQueue<FName> ToProcess;
+	DependentPackages.Add(AssetData.PackageName);
+	ToProcess.Enqueue(AssetData.PackageName);
+	TSet<FName> Seen = {AssetData.PackageName};
+
+	FString RootPath = AssetData.PackagePath.ToString();
+	if (InAssetType == EMetaHumanAssetType::MetaHuman)
+	{
+		RootPath = FPaths::GetPath(RootPath);
+	}
+
+	FName ThisPackage;
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	while (ToProcess.Dequeue(ThisPackage))
+	{
+		TArray<FName> Dependencies;
+		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
+		for (const FName& Dependency : Dependencies)
+		{
+			if (!Seen.Contains(Dependency))
+			{
+				Seen.Add(Dependency);
+				// Note we are excluding all dependencies outside the root folder for the asset. Verification will have
+				// to check that any references to packages outside that folder are allowed (i.e. Engine, HairStrands etc.).
+				if (FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
+				{
+					DependentPackages.Add(Dependency);
+					ToProcess.Enqueue(Dependency);
+				}
+			}
+		}
+	}
+}
+
+FString GetFilename(const FString& PackageName)
+{
+	FString Filename;
+	FPackageName::TryConvertLongPackageNameToFilename(PackageName, Filename, FPackageName::GetAssetPackageExtension());
+	return Filename;
+}
+
+FString WriteToArchive(const FString& Filename, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter)
+{
+	TArray<uint8> Data;
+	FFileHelper::LoadFileToArray(Data, *Filename);
+	FString RelativeFilename = Filename;
+	FPaths::MakePathRelativeTo(RelativeFilename, *RootPackagePath);
+	ArchiveWriter.AddFile(RelativeFilename, Data, FDateTime::Now());
+	return RelativeFilename;
+}
+
+template <typename T>
+void AddJsonToArchive(const T& StructReference, FString Filename, FZipArchiveWriter& ArchiveWriter)
+{
+	FString JsonString;
+	FJsonObjectConverter::CustomExportCallback EmbedVerificationReport = FJsonObjectConverter::CustomExportCallback::CreateLambda([](FProperty* Property, const void* Value) -> TSharedPtr<FJsonValue>
+	{
+		if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+		{
+			if (ObjectProperty->GetName() == TEXT("VerificationReport"))
+			{
+				if (const UMetaHumanAssetReport* Report = Cast<UMetaHumanAssetReport>(ObjectProperty->GetObjectPropertyValue(Value)))
+				{
+					TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
+					FJsonObjectConverter::UStructToJsonObject(UMetaHumanAssetReport::StaticClass(), Report, Out);
+					return MakeShared<FJsonValueObject>(Out);
+				}
+			}
+		}
+		// Returning nullptr will fall-through to default serialisation handling
+		return nullptr;
+	});
+	FJsonObjectConverter::UStructToJsonObjectString(StructReference, JsonString, 0, 0, 0, &EmbedVerificationReport);
+	TStringConversion<TStringConvert<TCHAR, char>> Convert = StringCast<ANSICHAR>(*JsonString);
+	const TConstArrayView<uint8> JsonView(reinterpret_cast<const uint8*>(Convert.Get()), Convert.Length());
+	ArchiveWriter.AddFile(Filename, JsonView, FDateTime::Now());
+}
+
+FMetaHumanArchiveContents UMetaHumanAssetManager::CreateArchive(const FMetaHumanAssetDescription& Asset, const FString& ArchivePath)
+{
+	// TODO - these zips are uncompressed, use Jarl's zlib support.
+	IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*ArchivePath);
+	FZipArchiveWriter ArchiveWriter(ArchiveFile);
+
+	const FString RootPackageFilename = GetFilename(Asset.AssetData.PackageName.ToString());
+	const FString RootPackagePath = FPaths::GetPath(RootPackageFilename);
+
+	FMetaHumanArchiveContents Contents;
+	Contents.Files.Add(WriteToArchive(RootPackageFilename, RootPackagePath, ArchiveWriter));
+	for (const FName& Dependency : Asset.DependentPackages)
+	{
+		Contents.Files.Add(WriteToArchive(GetFilename(Dependency.ToString()), RootPackagePath, ArchiveWriter));
+	}
+
+	const FString VersionFile = RootPackagePath / TEXT("VersionInfo.txt");
+	if (IFileManager::Get().FileExists(*VersionFile))
+	{
+		Contents.Files.Add(WriteToArchive(VersionFile, RootPackagePath, ArchiveWriter));
+	}
+
+	// TODO: Add other sidecar files such as DNA if desired.
+
+	AddJsonToArchive(Asset, TEXT("Manifest.json"), ArchiveWriter);
+	AddJsonToArchive(Contents, TEXT("FileList.json"), ArchiveWriter);
+
+	return Contents;
+}
+
+TArray<FMetaHumanAssetDetailsEntry> UMetaHumanAssetManager::GetAssetDetails(const FMetaHumanAssetDescription& Asset)
+{
+	TArray<FMetaHumanAssetDetailsEntry> Details;
+	for (const FName& Package : Asset.DependentPackages)
+	{
+		FMetaHumanAssetDetailsEntry Detail;
+		Detail.Name = FText::FromName(Package);
+		FString Filename = GetFilename(Package.ToString());
+		Detail.Size = IFileManager::Get().FileSize(*Filename);
+	}
+	return Details;
+}
+
+FString GetFolderForAssetType(const EMetaHumanAssetType AssetType)
+{
+	if (AssetType == EMetaHumanAssetType::Groom)
+	{
+		return "/Game/Grooms";
+	}
+	if (AssetType == EMetaHumanAssetType::Clothing)
+	{
+		return "/Game/Clothing";
+	}
+	return "/Game/Characters";
+}
+
+TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackaging(EMetaHumanAssetType AssetType)
+{
+	TArray<FMetaHumanAssetDescription> FoundAssets;
+	if (AssetType == EMetaHumanAssetType::MetaHuman)
+	{
+		FString CharactersRoot;;
+		if (FPackageName::TryConvertLongPackageNameToFilename(GetFolderForAssetType(EMetaHumanAssetType::MetaHuman), CharactersRoot))
+		{
+			const FString CharactersRootSearchpath = CharactersRoot / TEXT("*");
+			TArray<FString> DirectoryList;
+			IFileManager::Get().FindFiles(DirectoryList, *CharactersRootSearchpath, false, true);
+			for (const FString& Name : DirectoryList)
+			{
+				TArray<FInstalledMetaHuman> FoundMetaHumans = FInstalledMetaHuman::GetInstalledMetaHumans(CharactersRoot / Name, CharactersRoot / Name / "Common");
+				if (!FoundMetaHumans.IsEmpty())
+				{
+					FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath::ConstructFromStringPath(FoundMetaHumans[0].GetRootAsset()), true);
+					FoundAssets.Emplace(AssetData, EMetaHumanAssetType::MetaHuman, FName(FoundMetaHumans[0].GetName()));
+				}
+			}
+		}
+	}
+	else
+	{
+		TArray<FAssetData> PotentialAssets;
+		const UClass* TemplateClass = AssetType == EMetaHumanAssetType::Groom ? UGroomAsset::StaticClass() : USkeletalMesh::StaticClass();
+		IAssetRegistry::GetChecked().GetAssetsByClass(TemplateClass->GetClassPathName(), PotentialAssets);
+		for (const FAssetData& AssetData : PotentialAssets)
+		{
+			if (IsAssetOfType(AssetData.PackageName, AssetType))
+			{
+				FoundAssets.Emplace(AssetData, AssetType);
+			}
+		}
+	}
+
+	return FoundAssets;
+}
+
+bool UMetaHumanAssetManager::IsAssetOfType(const FName& RootPackage, EMetaHumanAssetType AssetType)
+{
+	// Ensure the assets are in the correct folder.
+	if (!FPaths::IsUnderDirectory(RootPackage.ToString(), GetFolderForAssetType(AssetType)))
+	{
+		return false;
+	}
+
+	// Simple asset-type specific tests to check if an asset is worth presenting to the user for verification and packaging.
+	if (AssetType == EMetaHumanAssetType::Groom)
+	{
+		TArray<FAssetData> PackageAssets;
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(RootPackage, PackageAssets);
+		return PackageAssets.Num() && PackageAssets[0].AssetClassPath == UGroomAsset::StaticClass()->GetClassPathName();
+	}
+
+	if (AssetType == EMetaHumanAssetType::Clothing)
+	{
+		if (RootPackage.ToString().EndsWith(TEXT("body")) || RootPackage.ToString().EndsWith(TEXT("preview")))
+		{
+			return false;
+		}
+
+		TArray<FAssetData> PackageAssets;
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(RootPackage, PackageAssets);
+		if (PackageAssets.Num() && PackageAssets[0].AssetClassPath == USkeletalMesh::StaticClass()->GetClassPathName())
+		{
+			USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(PackageAssets[0].GetAsset());
+			if (SkelMesh && SkelMesh->GetSkeleton())
+			{
+				FString SkeletonName = SkelMesh->GetSkeleton()->GetName();
+				if (SkeletonName == "metahuman_base_skel")
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	if (AssetType == EMetaHumanAssetType::MetaHuman)
+	{
+		FString ContainingFolder = FPaths::GetPath(FPaths::GetPath(RootPackage.ToString()));
+		TArray<FInstalledMetaHuman> FoundMetaHumans = FInstalledMetaHuman::GetInstalledMetaHumans(ContainingFolder, ContainingFolder / "Common");
+		return !FoundMetaHumans.IsEmpty() && FoundMetaHumans[0].GetRootPackage() == RootPackage;
+	}
+
+	return false;
+}
+
+TFuture<bool> UMetaHumanAssetManager::ImportArchive(const FString& ArchivePath, const FMetaHumanImportOptions& ImportOptions, UMetaHumanAssetReport* Report)
+{
+	// Read the manifest from the archive
+	IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*ArchivePath);
+	TSharedPtr<FZipArchiveReader> ZipReader = MakeShared<FZipArchiveReader>(ArchiveFile);
+	TArray<uint8> FileContents;
+	ZipReader->TryReadFile(TEXT("Manifest.json"), FileContents);
+	FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
+
+	Report->SetVerbose(ImportOptions.bVerbose);
+
+	FMetaHumanAssetDescription SourceDescription;
+	FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription);
+
+	if (SourceDescription.AssetType == EMetaHumanAssetType::MetaHuman)
+	{
+		FString SourcePath = FPaths::GetPath(FPaths::GetPath(SourceDescription.DependentPackages[0].ToString()));
+		FMetaHumanImportDescription ImportParams{
+			SourceDescription.Name.ToString(),
+			TEXT("Common"),
+			SourceDescription.Name.ToString(),
+			"",
+			false,
+			SourcePath,
+			FMetaHumanImportDescription::DefaultDestinationPath,
+			{},
+			ImportOptions.bForceUpdate,
+			false,
+			ZipReader,
+			Report
+		};
+		return FMetaHumanAssetUpdateHandler::Enqueue(ImportParams);
+	}
+
+	//TODO: Grooms and clothing
+
+	// Failure to handle package import
+	TPromise<bool> ImportResultPromise;
+	TFuture<bool> ImportResultFuture = ImportResultPromise.GetFuture();
+	Report->AddError({LOCTEXT("UnsupportedImportOperation", "An attempt was made to import an unsupported archive type")});
+	ImportResultPromise.SetValue(false);
+
+	return ImportResultFuture;
+}
+FMetaHumanAssetDescription UMetaHumanAssetManager::InspectArchive(const FString& ArchiveFilePath)
+{
+	// Read the manifest from the archive
+	TUniquePtr<IFileHandle> ArchiveFile(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*ArchiveFilePath));
+	FZipArchiveReader ZipReader(ArchiveFile.Release());
+	TArray<uint8> FileContents;
+	ZipReader.TryReadFile(TEXT("Manifest.json"), FileContents);
+	FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
+
+	FMetaHumanAssetDescription SourceDescription;
+	FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription);
+	return SourceDescription;
+}
+
+#undef LOCTEXT_NAMESPACE

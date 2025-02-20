@@ -10,6 +10,7 @@
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/MetaData.h"
 
@@ -58,7 +59,6 @@ FSourceMetaHuman::FSourceMetaHuman(const FString& InCharacterPath, const FString
 
 FSourceMetaHuman::FSourceMetaHuman(FZipArchiveReader* Reader)
 {
-	/* To be uncommented when the MetaHumanArchiveManager is added
 	TArray<uint8> FileContents;
 	Reader->TryReadFile(TEXT("Manifest.json"), FileContents);
 	FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
@@ -67,13 +67,12 @@ FSourceMetaHuman::FSourceMetaHuman(FZipArchiveReader* Reader)
 	FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription);
 
 	// Read manifest
-	Name = SourceDescription.GetName().ToString();
+	Name = SourceDescription.Name.ToString();
 	CharacterPath = Name;
 	CommonPath = "Common";
 
 	const FString VersionFilePath = CharacterPath / TEXT("VersionInfo.txt");
-	Version = FMetaHumanVersion::ReadFromFile(VersionFilePath, Reader);
-	*/
+	Version = FMetaHumanVersion::ReadFromArchive(VersionFilePath, Reader);
 }
 
 FMetaHumanVersion FMetaHumanVersion::ReadFromFile(const FString& VersionFilePath)

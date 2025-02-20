@@ -28,6 +28,7 @@ public class MetaHumanSDKEditor : ModuleRules
 			new string[]
 			{
 				"Core",
+				"Engine",
 				// ... add other public dependencies that you statically link with here ...
 			}
 		);
@@ -43,7 +44,6 @@ public class MetaHumanSDKEditor : ModuleRules
 				"CoreUObject",
 				"DerivedDataCache",
 				"EditorScriptingUtilities",
-				"Engine",
 				"FileUtilities",
 				"HTTP",
 				"HairStrandsCore",

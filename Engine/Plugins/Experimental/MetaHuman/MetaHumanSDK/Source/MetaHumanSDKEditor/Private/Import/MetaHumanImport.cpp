@@ -7,7 +7,7 @@
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanSDKSettings.h"
 #include "MetaHumanTypesEditor.h"
-//#include "ProjectUtilities/MetaHumanArchiveManager.h"
+#include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "AssetRegistry/AssetData.h"
@@ -123,7 +123,7 @@ class FMetaHumanImportContext
 		}
 		if (!bFound)
 		{
-			AddMessage(ELogVerbosity::Warning, FText::Format(LOCTEXT("FileCopyNotFoundWarning", "Failed to find expected file {MissingFile}."), FText::FromString(SourceFilePath)));
+			AddMessage(ELogVerbosity::Warning, FText::Format(LOCTEXT("FileCopyNotFoundWarning", "Failed to find expected file {0}."), FText::FromString(SourceFilePath)));
 			return;
 		}
 
@@ -134,11 +134,11 @@ class FMetaHumanImportContext
 		}
 		else
 		{
-			bSuccess = IFileManager::Get().Copy(*DestinationFilePath, *SourceFilePath, true, true) != 0;
+			bSuccess = IFileManager::Get().Copy(*DestinationFilePath, *SourceFilePath, true, true) == COPY_OK;
 		}
 		if (!bSuccess)
 		{
-			AddMessage(ELogVerbosity::Error, FText::Format(LOCTEXT("FileCopyFailureError", "Failed to copy file {MissingFile} to {Destination}."), FText::FromString(SourceFilePath), FText::FromString(DestinationFilePath)));
+			AddMessage(ELogVerbosity::Error, FText::Format(LOCTEXT("FileCopyFailureError", "Failed to copy file {0} to {1}."), FText::FromString(SourceFilePath), FText::FromString(DestinationFilePath)));
 		}
 	}
 
@@ -474,7 +474,6 @@ bool FMetaHumanImportContext::Import()
 			return false;
 		}
 		FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
-		/* To be uncommented when the MetaHumanArchiveManager is added
 		FMetaHumanArchiveContents FilesList;
 		FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &FilesList);
 
@@ -483,7 +482,6 @@ bool FMetaHumanImportContext::Import()
 			// No version information for files yet, hence a silly high value to ensure we override whatever is in the project already.
 			VersionInfo.Add(File, {99, 9});
 		}
-		*/
 	}
 	else
 	{
@@ -496,7 +494,7 @@ bool FMetaHumanImportContext::Import()
 		}
 		FString VersionInfoString;
 		FFileHelper::LoadFileToString(VersionInfoString, *SourceAssetVersionFilePath);
-		VersionInfo = ParseVersionInfo(SourceAssetVersionFilePath);
+		VersionInfo = ParseVersionInfo(VersionInfoString);
 	}
 	const FAssetOperationPaths AssetOperations = DetermineAssetOperations(VersionInfo, ImportPaths);
 
