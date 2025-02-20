@@ -17,18 +17,28 @@ TSubclassOf<ULiveLinkRole> FMetaHumanCalibrationPreProcessorWorker::GetRole() co
 
 bool FMetaHumanCalibrationPreProcessorWorker::PreProcessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrame)
 {
-	const FMetaHumanLiveLinkSourceStaticData& MetaHumanStaticData = *InStaticData.Cast<FMetaHumanLiveLinkSourceStaticData>();
-	FMetaHumanLiveLinkSourceFrameData& MetaHumanFrameData = *InOutFrame.Cast<FMetaHumanLiveLinkSourceFrameData>();
+	const FMetaHumanLiveLinkSourceStaticData* MetaHumanLiveLinkSourceStaticData = InStaticData.Cast<FMetaHumanLiveLinkSourceStaticData>();
+	if (!ensureMsgf(MetaHumanLiveLinkSourceStaticData, TEXT("Unexpected static data type when applying MetaHuman calibration pre-processor")))
+	{
+		return false;
+	}
+
+	FMetaHumanLiveLinkSourceFrameData* MetaHumanLiveLinkSourceFrameData = InOutFrame.Cast<FMetaHumanLiveLinkSourceFrameData>();
+	if (!ensureMsgf(MetaHumanLiveLinkSourceFrameData, TEXT("Unexpected frame data type when applying MetaHuman calibration pre-processor")))
+	{
+		return false;
+	}
+
+	TArray<float>& FrameData = MetaHumanLiveLinkSourceFrameData->PropertyValues;
 	
 	if (bCaptureNeutralFrame)
 	{
-		const TArray<float>& NeutralFrame = MetaHumanFrameData.PropertyValues;
-		Calibration.SetNeutralFrame(NeutralFrame);
-		OnNeutralFrameCaptured.ExecuteIfBound(NeutralFrame);
+		Calibration.SetNeutralFrame(FrameData);
+		OnNeutralFrameCaptured.ExecuteIfBound(FrameData);
 		bCaptureNeutralFrame = false;
 	}
 	
-	return Calibration.ProcessFrame(MetaHumanStaticData.PropertyNames, MetaHumanFrameData.PropertyValues);
+	return Calibration.ProcessFrame(MetaHumanLiveLinkSourceStaticData->PropertyNames, FrameData);
 }
 
 void FMetaHumanCalibrationPreProcessorWorker::SetProperties(const TArray<FName>& InProperties)

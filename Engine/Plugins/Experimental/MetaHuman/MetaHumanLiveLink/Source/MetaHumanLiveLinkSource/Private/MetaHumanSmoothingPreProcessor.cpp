@@ -16,10 +16,19 @@ TSubclassOf<ULiveLinkRole> UMetaHumanSmoothingPreProcessor::FMetaHumanSmoothingP
 
 bool UMetaHumanSmoothingPreProcessor::FMetaHumanSmoothingPreProcessorWorker::PreProcessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrame)
 {
-	const FMetaHumanLiveLinkSourceStaticData& MetaHumanStaticData = *InStaticData.Cast<FMetaHumanLiveLinkSourceStaticData>();
-	FMetaHumanLiveLinkSourceFrameData& MetaHumanFrameData = *InOutFrame.Cast<FMetaHumanLiveLinkSourceFrameData>();
+	const FMetaHumanLiveLinkSourceStaticData* MetaHumanLiveLinkSourceStaticData = InStaticData.Cast<FMetaHumanLiveLinkSourceStaticData>();
+	if (!ensureMsgf(MetaHumanLiveLinkSourceStaticData, TEXT("Unexpected static data type when applying MetaHuman smoothing pre-processor")))
+	{
+		return false;
+	}
 
-	return ProcessFrame(MetaHumanStaticData.PropertyNames, MetaHumanFrameData.PropertyValues);
+	FMetaHumanLiveLinkSourceFrameData* MetaHumanLiveLinkSourceFrameData = InOutFrame.Cast<FMetaHumanLiveLinkSourceFrameData>();
+	if (!ensureMsgf(MetaHumanLiveLinkSourceFrameData, TEXT("Unexpected frame data type when applying MetaHuman smoothing pre-processor")))
+	{
+		return false;
+	}
+	
+	return ProcessFrame(MetaHumanLiveLinkSourceStaticData->PropertyNames, MetaHumanLiveLinkSourceFrameData->PropertyValues);
 }
 
 UMetaHumanSmoothingPreProcessor::UMetaHumanSmoothingPreProcessor()
