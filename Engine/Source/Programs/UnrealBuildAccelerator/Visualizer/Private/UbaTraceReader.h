@@ -39,17 +39,6 @@ namespace uba
 			Vector<Process> processes;
 		};
 
-		struct SessionUpdate
-		{
-			u64 time;
-			u64 send;
-			u64 recv;
-			u64 ping;
-			u64 memAvail;
-			float cpuLoad;
-			u8 connectionCount;
-		};
-
 		struct WorkRecordLogEntry
 		{
 			u64 time = 0;
@@ -99,7 +88,14 @@ namespace uba
 			TString hyperlink;
 			Guid clientUid;
 			Vector<Processor> processors;
-			Vector<SessionUpdate> updates;
+			Vector<u64> updates;
+			Vector<u64> networkSend;
+			Vector<u64> networkRecv;
+			Vector<u64> ping;
+			Vector<u64> memAvail;
+			Vector<float> cpuLoad;
+			Vector<u16> connectionCount;
+
 			Vector<TString> summary;
 			UnorderedMap<CasKey, u32> fetchedFilesActive;
 			Vector<FileTransfer> fetchedFiles;

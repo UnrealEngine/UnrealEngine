@@ -504,14 +504,21 @@ namespace uba
 				session.prevRecv = 0;
 				session.memTotal = 0;
 				if (!session.updates.empty())
-					session.updates.push_back({ time, 0, 0, lastPing, memAvail, cpuLoad, connectionCount });
+				{
+					session.updates.push_back(time);
+					session.networkSend.push_back(0);
+					session.networkRecv.push_back(0);
+					session.ping.push_back(lastPing);
+					session.memAvail.push_back(memAvail);
+					session.cpuLoad.push_back(cpuLoad);
+					session.connectionCount.push_back(connectionCount);
+				}
 			}
 			else
 			{
-				auto& prevUpdate = session.updates.back();
-				session.prevSend = prevUpdate.send;
-				session.prevRecv = prevUpdate.recv;
-				session.prevUpdateTime = session.updates.back().time;
+				session.prevSend = session.networkSend.back();
+				session.prevRecv = session.networkRecv.back();
+				session.prevUpdateTime = session.updates.back();
 			}
 
 			if (totalSend < session.prevSend)
@@ -522,7 +529,13 @@ namespace uba
 			//session.lastPing = lastPing;
 			//session.memAvail = memAvail;
 			session.memTotal = memTotal;
-			session.updates.push_back({time, totalSend, totalRecv, lastPing, memAvail, cpuLoad, connectionCount});
+			session.updates.push_back(time);
+			session.networkSend.push_back(totalSend);
+			session.networkRecv.push_back(totalRecv);
+			session.ping.push_back(lastPing);
+			session.memAvail.push_back(memAvail);
+			session.cpuLoad.push_back(cpuLoad);
+			session.connectionCount.push_back(connectionCount);
 			
 			if (session.prevUpdateTime)
 			{
