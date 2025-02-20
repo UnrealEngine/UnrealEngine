@@ -1949,3 +1949,30 @@ TSharedPtr<FDetailsDisplayManager> SDetailsViewBase::GetDisplayManager()
 	}
 	return DisplayManager;
 }
+
+FVector2D SDetailsViewBase::GetScrollDistance()
+{
+	if (!DetailTree.IsValid())
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	return DetailTree->GetScrollDistance();
+
+}
+
+FVector2D SDetailsViewBase::GetScrollDistanceRemaining()
+{
+	if (!DetailTree.IsValid())
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	return DetailTree->GetScrollDistanceRemaining();
+
+}
+
+TSharedRef<SWidget> SDetailsViewBase::GetScrollWidget()
+{
+	return SharedThis(this);
+}

@@ -7,6 +7,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "PropertyEditorDelegates.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Framework/Layout/IScrollableWidget.h"
 #include "DetailsViewArgs.h"
 
 class FDetailTreeNode;
@@ -31,7 +32,7 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FOnValidateDetailsViewPropertyNodes, cons
 /**
  * Interface class for all detail views
  */
-class IDetailsView : public SCompoundWidget
+class IDetailsView : public SCompoundWidget, public IScrollableWidget
 {
 public:
 	/** Sets the callback for when the property view changes */
@@ -319,4 +320,10 @@ public:
    	*/
    	virtual bool IsDefaultStyle() const = 0;
 
+
+	// IScrollableWidget interface
+	virtual FVector2D GetScrollDistance() = 0;
+	virtual FVector2D GetScrollDistanceRemaining() = 0;
+	virtual TSharedRef<SWidget> GetScrollWidget() = 0;
+	// End of IScrollableWidget interface
 };

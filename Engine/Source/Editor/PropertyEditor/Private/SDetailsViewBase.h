@@ -200,6 +200,12 @@ public:
 	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	// End of SWidget interface
 
+	// IScrollableWidget interface
+	virtual FVector2D GetScrollDistance() override;
+	virtual FVector2D GetScrollDistanceRemaining() override;
+	virtual TSharedRef<SWidget> GetScrollWidget() override;
+	// End of IScrollableWidget interface
+
 protected:
 	/**
 	 * Called when a color property is changed from a color picker
