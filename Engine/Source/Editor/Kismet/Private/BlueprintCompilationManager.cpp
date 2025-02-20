@@ -2150,7 +2150,7 @@ void FBlueprintCompilationManagerImpl::SaveConstructionHashes(const TArray<FComp
 		{
 			if( const UObject* CDO = OriginalClass->ClassDefaultObject )
 			{
-				if( FOverridableManager::Get().IsEnabled(*CDO) )
+				if( FOverridableManager::Get().IsEnabled(CDO) )
 				{
 					return;
 				}
@@ -2669,9 +2669,9 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 			OldCDO = OldClass->ClassDefaultObject;
 			if (OldCDO && ReinstancingJob.Reinstancer.IsValid())
 			{
-				// Object using overridable serialization need to use delta serialization for it do work appropriatly
+				// Object using overridable serialization need to use delta serialization for it do work appropriately
 				// Eventually we should do this to all BP classes CDO no matter what
-				const bool bUsingOverrideSerialization = FOverridableManager::Get().IsEnabled(*OldCDO);
+				const bool bUsingOverrideSerialization = FOverridableManager::Get().IsEnabled(OldCDO);
 				const bool bUseDeltaSerialization = bUsingOverrideSerialization ? true : (ReinstancingJob.Reinstancer.IsValid() ? ReinstancingJob.Reinstancer->bUseDeltaSerializationToCopyProperties : false);
 				UClass* NewClass = ReinstancingJob.OldToNew.Value;
 
@@ -2837,7 +2837,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 				{ 
 					bool bIsArchetype = 
 						Obj->HasAnyFlags(RF_ArchetypeObject|RF_InheritableComponentTemplate)
-						|| (FOverridableManager::Get().IsEnabled(*Obj) && Obj->GetOutermostObject()->HasAnyFlags(RF_ClassDefaultObject))
+						|| (FOverridableManager::Get().IsEnabled(Obj) && Obj->GetOutermostObject()->HasAnyFlags(RF_ClassDefaultObject))
 						|| Obj->GetTypedOuter<UBlueprintGeneratedClass>()
 						|| Obj->GetTypedOuter<UBlueprint>();
 					// remove if this is not an archetype or its already in the transient package, note
@@ -2887,7 +2887,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 							}
 
 							// this handles nested subobjects:
-							if (FOverridableManager::Get().IsEnabled(*Archetype))
+							if (FOverridableManager::Get().IsEnabled(Archetype))
 							{
 								ForEachObjectWithOuter(Iter, [Archetype, &ArchetypeReferencers](UObject* SubObject)
 								{

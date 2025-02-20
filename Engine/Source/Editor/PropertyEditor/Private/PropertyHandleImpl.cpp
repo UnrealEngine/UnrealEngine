@@ -551,7 +551,7 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 				{
 					// propagate the changes to instances unless the object is using overridable serialization, 
 					// the propagation is done via reinstantiation
-					if (!FOverridableManager::Get().IsEnabled(*CurObject))
+					if (!FOverridableManager::Get().IsEnabled(CurObject))
 					{
 						InPropertyNode->PropagatePropertyChange(CurObject, *NewValue, PreviousContainerValue.IsEmpty() ? PreviousValue : PreviousContainerValue);
 					}

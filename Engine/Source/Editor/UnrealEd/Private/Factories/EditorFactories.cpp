@@ -5391,7 +5391,7 @@ void FCustomizableTextObjectFactory::ProcessBuffer(UObject* InParent, EObjectFla
 					}
 					else
 					{
-						FOverridableManager::Get().Disable(*CreatedObject);
+						FOverridableManager::Get().Disable(CreatedObject);
 					}
 				}
 

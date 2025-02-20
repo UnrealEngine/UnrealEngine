@@ -34,7 +34,6 @@
 #include "InstancedFoliage.h"
 #include "Components/BrushComponent.h"
 #include "Algo/Transform.h"
-#include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEditorObject, Log, All);
@@ -268,7 +267,7 @@ static const TCHAR* ImportProperties(
 	FOverriddenPropertySet* OverriddenProperties = nullptr;
 	if (SubobjectOuter && FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::T3DSerialization))
 	{
-		OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(*SubobjectOuter);
+		OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(SubobjectOuter);
 	}
 	FEnableOverridableSerializationScope Scope(OverriddenProperties != nullptr, OverriddenProperties);
 
@@ -661,7 +660,7 @@ static const TCHAR* ImportProperties(
 					//
 					// Ideally this rule should be applied more widely but for now we limit it to the Prefab system
 					// which we could identify using the fact it uses overridable serialization.
-					const bool bShouldUseDedicatedInstancingGraph = FOverridableManager::Get().IsEnabled(*SubobjectOuter);
+					const bool bShouldUseDedicatedInstancingGraph = FOverridableManager::Get().IsEnabled(SubobjectOuter);
 					FObjectInstancingGraph InstanceGraphForNewObject;
 
 					ComponentTemplate = NewObject<UObject>(
@@ -729,7 +728,7 @@ static const TCHAR* ImportProperties(
 					}
 					else
 					{
-						FOverridableManager::Get().Disable(*ComponentTemplate);
+						FOverridableManager::Get().Disable(ComponentTemplate);
 					}
 				}
 
@@ -1346,7 +1345,7 @@ static const TCHAR* ImportCreateSubObjectsStep(
 					}
 					else
 					{
-						FOverridableManager::Get().Disable(*ComponentTemplate);
+						FOverridableManager::Get().Disable(ComponentTemplate);
 					}
 				}
 
@@ -1405,7 +1404,7 @@ static const TCHAR* ImportPropertiesStep(
 	FOverriddenPropertySet* OverriddenProperties = nullptr;
 	if (SubobjectOuter && FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::T3DSerialization))
 	{
-		OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(*SubobjectOuter);
+		OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(SubobjectOuter);
 	}
 	FEnableOverridableSerializationScope Scope(OverriddenProperties != nullptr, OverriddenProperties);
 

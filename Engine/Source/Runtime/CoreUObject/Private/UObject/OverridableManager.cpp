@@ -19,7 +19,7 @@ void FOverridableManager::Create()
 	}
 }
 
-bool FOverridableManager::IsEnabled(const UObject& Object)
+bool FOverridableManager::IsEnabled(TNotNull<const UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
 	return OverriddenObjectAnnotations.IsEnabled(Object);
@@ -28,36 +28,36 @@ bool FOverridableManager::IsEnabled(const UObject& Object)
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::Enable(UObject& Object)
+void FOverridableManager::Enable(TNotNull<UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
 	OverriddenObjectAnnotations.FindOrAdd(Object);
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::Disable(UObject& Object, bool bPropagateToSubObject/*= false*/)
+void FOverridableManager::Disable(TNotNull<UObject*> Object, bool bPropagateToSubObject/*= false*/)
 {
 #if WITH_EDITORONLY_DATA
-	OverriddenObjectAnnotations.RemoveAnnotation(&Object);
+	OverriddenObjectAnnotations.RemoveAnnotation(Object);
 
 	if (bPropagateToSubObject)
 	{
 		TArray<UObject*> InstancedSubObjects;
 		constexpr bool bIncludeNestedObjects = false;
-		GetObjectsWithOuter(&Object, InstancedSubObjects, bIncludeNestedObjects);
+		GetObjectsWithOuter(Object, InstancedSubObjects, bIncludeNestedObjects);
 		for (UObject* InstancedSubObject : InstancedSubObjects)
 		{
 			checkf(InstancedSubObject, TEXT("Expecting non null SubObjects"));
-			DisableInstancedSubObject(Object, *InstancedSubObject);
+			DisableInstancedSubObject(Object, InstancedSubObject);
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::DisableInstancedSubObject(const UObject& Object, UObject& InstancedSubObject)
+void FOverridableManager::DisableInstancedSubObject(TNotNull<const UObject*> Object, TNotNull<UObject*> InstancedSubObject)
 {
 #if WITH_EDITORONLY_DATA
-	if (InstancedSubObject.IsIn(&Object))
+	if (InstancedSubObject->IsIn(Object))
 	{
 		Disable(InstancedSubObject, /*bPropagateToSubObject*/ true);
 	}
@@ -65,13 +65,13 @@ void FOverridableManager::DisableInstancedSubObject(const UObject& Object, UObje
 }
 
 
-void FOverridableManager::InheritEnabledFrom(UObject& Object, const UObject* DefaultData)
+void FOverridableManager::InheritEnabledFrom(TNotNull<UObject*> Object, const UObject* DefaultData)
 {
 #if WITH_EDITORONLY_DATA
 	if (!OverriddenObjectAnnotations.IsEnabled(Object))
 	{
-		const UObject* Outer = Object.GetOuter();
-		if ((Outer && IsEnabled(*Outer)) || (DefaultData && IsEnabled(*DefaultData)))
+		const UObject* Outer = Object->GetOuter();
+		if ((Outer && IsEnabled(Outer)) || (DefaultData && IsEnabled(DefaultData)))
 		{
 			Enable(Object);
 		}
@@ -79,7 +79,7 @@ void FOverridableManager::InheritEnabledFrom(UObject& Object, const UObject* Def
 #endif // WITH_EDITORONLY_DATA
 }
 
-bool FOverridableManager::NeedSubObjectTemplateInstantiation(const UObject& Object)
+bool FOverridableManager::NeedSubObjectTemplateInstantiation(TNotNull<const UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
 	if (const FOverriddenPropertySet* OverriddenProperties = OverriddenObjectAnnotations.Find(Object))
@@ -88,11 +88,11 @@ bool FOverridableManager::NeedSubObjectTemplateInstantiation(const UObject& Obje
 	}
 	return false;
 #else
-	return NeedsSubobjectTemplateInstantiation.Get(&Object);
+	return NeedsSubobjectTemplateInstantiation.Get(Object);
 #endif // WITH_EDITORONLY_DATA
 }
 
-FOverriddenPropertySet* FOverridableManager::GetOverriddenProperties(UObject& Object)
+FOverriddenPropertySet* FOverridableManager::GetOverriddenPropertiesInternal(TNotNull<UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
 	return OverriddenObjectAnnotations.Find(Object);
@@ -101,7 +101,7 @@ FOverriddenPropertySet* FOverridableManager::GetOverriddenProperties(UObject& Ob
 #endif // WITH_EDITORONLY_DATA
 }
 
-const FOverriddenPropertySet* FOverridableManager::GetOverriddenProperties(const UObject& Object)
+const FOverriddenPropertySet* FOverridableManager::GetOverriddenPropertiesInternal(TNotNull<const UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
 	return OverriddenObjectAnnotations.Find(Object);
@@ -114,14 +114,14 @@ const FOverriddenPropertySet* FOverridableManager::GetOverriddenProperties(const
 FOverriddenPropertySet* FOverridableManager::RestoreOverrideOperation(TNotNull<UObject*> Object, EOverriddenPropertyOperation Operation, const bool bNeedsSubobjectTemplateInstantiation)
 {
 	// When sub property overrides are going to be restored, it will turn this object back to modified, so let's not restore that operation.
-	// This allows cleanup of the modified state if we endup not overriding any sub properties
+	// This allows cleanup of the modified state if we end up not overriding any sub properties
 	if (Operation == EOverriddenPropertyOperation::Modified)
 	{
 		Operation = EOverriddenPropertyOperation::None;
 	}
 
 #if WITH_EDITORONLY_DATA
-	FOverriddenPropertySet& ObjectOverriddenProperties = OverriddenObjectAnnotations.FindOrAdd(*Object);
+	FOverriddenPropertySet& ObjectOverriddenProperties = OverriddenObjectAnnotations.FindOrAdd(Object);
 	ObjectOverriddenProperties.Reset();
 	ObjectOverriddenProperties.SetOverriddenPropertyOperation(Operation, /*CurrentPropertyChain*/nullptr, /*Property*/nullptr);
 	ObjectOverriddenProperties.bNeedsSubobjectTemplateInstantiation = bNeedsSubobjectTemplateInstantiation;
@@ -142,22 +142,22 @@ FOverriddenPropertySet* FOverridableManager::RestoreOverrideOperation(TNotNull<U
 
 void FOverridableManager::RestoreOverrideState(TNotNull<const UObject*> OldObject, TNotNull<UObject*> NewObject)
 {
-	if (const FOverriddenPropertySet* OldOverriddenProperties = GetOverriddenProperties(*OldObject))
+	if (const FOverriddenPropertySet* OldOverriddenProperties = GetOverriddenProperties(OldObject))
 	{
-		if (FOverriddenPropertySet* NewOverriddenProperties = GetOverriddenProperties(*NewObject))
+		if (FOverriddenPropertySet* NewOverriddenProperties = GetOverriddenProperties(NewObject))
 		{
 			NewOverriddenProperties->RestoreOverriddenState(*OldOverriddenProperties);
 		}
 	}
 }
 
-EOverriddenState FOverridableManager::GetOverriddenState(UObject& Object)
+EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
 	if(const FOverriddenPropertySet* OverriddenProperties = GetOverriddenProperties(Object))
 	{
 		// Transient should not affect the overridden state
-		if (Object.HasAnyFlags(RF_Transient))
+		if (Object->HasAnyFlags(RF_Transient))
 		{
 			return EOverriddenState::NoOverrides;
 		}
@@ -179,19 +179,19 @@ EOverriddenState FOverridableManager::GetOverriddenState(UObject& Object)
 			case EOverriddenPropertyOperation::None:
 				break;
 			default:
-				checkf(false, TEXT("Unsupported operation(%s) on object(%p:%s)"), *GetOverriddenOperationString(Operation), &Object, *Object.GetName());
+				checkf(false, TEXT("Unsupported operation(%s) on object(%p:%s)"), *GetOverriddenOperationString(Operation), static_cast<UObject*>(Object), *Object->GetName());
 		}
 
-		auto GetSubObjectState = [this](UObject& Object, auto& Recurse) -> EOverriddenState
+		auto GetSubObjectState = [this](TNotNull<UObject*> Object, auto& Recurse) -> EOverriddenState
 		{
 			// Need to check subobjects
-			for (TPropertyValueIterator<FObjectProperty> ObjPropIt(Object.GetClass(), &Object); ObjPropIt; ++ObjPropIt)
+			for (TPropertyValueIterator<FObjectProperty> ObjPropIt(Object->GetClass(), Object); ObjPropIt; ++ObjPropIt)
 			{
 				if (UObject* InstancedSubObject = ObjPropIt.Key()->GetObjectPropertyValue(ObjPropIt.Value()))
 				{
-					if (InstancedSubObject->IsIn(&Object))
+					if (InstancedSubObject->IsIn(Object))
 					{
-						if (const FOverriddenPropertySet* OverriddenProperties = GetOverriddenProperties(*InstancedSubObject))
+						if (const FOverriddenPropertySet* OverriddenProperties = GetOverriddenProperties(InstancedSubObject))
 						{
 							const EOverriddenPropertyOperation Operation = OverriddenProperties->GetOverriddenPropertyOperation((FArchiveSerializedPropertyChain*)nullptr, (FProperty*)nullptr);
 							if (Operation != EOverriddenPropertyOperation::None)
@@ -199,7 +199,7 @@ EOverriddenState FOverridableManager::GetOverriddenState(UObject& Object)
 								return EOverriddenState::HasOverrides;
 							}
 
-							if (Recurse(*InstancedSubObject, Recurse) != EOverriddenState::NoOverrides)
+							if (Recurse(InstancedSubObject, Recurse) != EOverriddenState::NoOverrides)
 							{
 								return EOverriddenState::HasOverrides;
 							}
@@ -221,28 +221,28 @@ EOverriddenState FOverridableManager::GetOverriddenState(UObject& Object)
 	return EOverriddenState::NoOverrides;
 }
 
-void FOverridableManager::OverrideObject(UObject& Object)
+void FOverridableManager::OverrideObject(TNotNull<UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
 	if (FOverriddenPropertySet* ThisObjectOverriddenProperties = OverriddenObjectAnnotations.Find(Object))
 	{
 		// Passing no property node means we are overriding the object itself
-		ThisObjectOverriddenProperties->OverrideProperty(FPropertyVisitorPath::InvalidIterator(), &Object);
+		ThisObjectOverriddenProperties->OverrideProperty(FPropertyVisitorPath::InvalidIterator(), Object);
 	}
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::OverrideInstancedSubObject(const UObject& Object, UObject& InstancedSubObject)
+void FOverridableManager::OverrideInstancedSubObject(TNotNull<const UObject*> Object, TNotNull<UObject*> InstancedSubObject)
 {
 #if WITH_EDITORONLY_DATA
-	if (InstancedSubObject.IsIn(&Object))
+	if (InstancedSubObject->IsIn(Object))
 	{
 		OverrideObject(InstancedSubObject);
 	}
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::PropagateOverrideToInstancedSubObjects(UObject& Object)
+void FOverridableManager::PropagateOverrideToInstancedSubObjects(TNotNull<UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
 	// Do not use TPropertyValueIterator<FObjectProperty> to be consistent with PropagateClearOverridesToInstancedSubObjects
@@ -250,26 +250,26 @@ void FOverridableManager::PropagateOverrideToInstancedSubObjects(UObject& Object
 	// the object class setup correctly when this is called from PostInit
 	TArray<UObject*> InstancedSubObjects;
 	constexpr bool bIncludeNestedObjects = false;
-	GetObjectsWithOuter(&Object, InstancedSubObjects, bIncludeNestedObjects);
+	GetObjectsWithOuter(Object, InstancedSubObjects, bIncludeNestedObjects);
 	for (UObject* InstancedSubObject : InstancedSubObjects)
 	{
 		checkf(InstancedSubObject, TEXT("Expecting non null SubObjects"));
-		OverrideInstancedSubObject(Object, *InstancedSubObject);
+		OverrideInstancedSubObject(Object, InstancedSubObject);
 	}
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::OverrideProperty(UObject& Object, const FPropertyVisitorPath& PropertyPath)
+void FOverridableManager::OverrideProperty(TNotNull<UObject*> Object, const FPropertyVisitorPath& PropertyPath)
 {
 #if WITH_EDITORONLY_DATA
 	if (FOverriddenPropertySet* ThisObjectOverriddenProperties = OverriddenObjectAnnotations.Find(Object))
 	{
-		ThisObjectOverriddenProperties->OverrideProperty(PropertyPath.GetRootIterator(), &Object);
+		ThisObjectOverriddenProperties->OverrideProperty(PropertyPath.GetRootIterator(), Object);
 	}
 #endif // WITH_EDITORONLY_DATA
 }
 
-bool FOverridableManager::ClearOverriddenProperty(UObject& Object, FPropertyVisitorPath::Iterator PropertyIterator)
+bool FOverridableManager::ClearOverriddenProperty(TNotNull<UObject*> Object, FPropertyVisitorPath::Iterator PropertyIterator)
 {
 #if WITH_EDITORONLY_DATA
 	if (FOverriddenPropertySet* ThisObjectOverriddenProperties = OverriddenObjectAnnotations.Find(Object))
@@ -280,31 +280,31 @@ bool FOverridableManager::ClearOverriddenProperty(UObject& Object, FPropertyVisi
 	return false;
 }
 
-void FOverridableManager::PreOverrideProperty(UObject& Object, const FPropertyVisitorPath& PropertyPath)
+void FOverridableManager::PreOverrideProperty(TNotNull<UObject*> Object, const FPropertyVisitorPath& PropertyPath)
 {
 #if WITH_EDITORONLY_DATA
 	NotifyPropertyChange(EPropertyNotificationType::PreEdit, Object, PropertyPath.GetRootIterator(), EPropertyChangeType::Unspecified);
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::PostOverrideProperty(UObject& Object, const FPropertyVisitorPath& PropertyPath, const EPropertyChangeType::Type ChangeType)
+void FOverridableManager::PostOverrideProperty(TNotNull<UObject*> Object, const FPropertyVisitorPath& PropertyPath, const EPropertyChangeType::Type ChangeType)
 {
 #if WITH_EDITORONLY_DATA
 	NotifyPropertyChange(EPropertyNotificationType::PostEdit, Object, PropertyPath.GetRootIterator(), ChangeType);
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::NotifyPropertyChange(const EPropertyNotificationType Notification, UObject& Object, FPropertyVisitorPath::Iterator PropertyIterator, const EPropertyChangeType::Type ChangeType)
+void FOverridableManager::NotifyPropertyChange(const EPropertyNotificationType Notification, TNotNull<UObject*> Object, FPropertyVisitorPath::Iterator PropertyIterator, const EPropertyChangeType::Type ChangeType)
 {
 #if WITH_EDITORONLY_DATA
 	if (FOverriddenPropertySet* ThisObjectOverriddenProperties = OverriddenObjectAnnotations.Find(Object))
 	{
-		ThisObjectOverriddenProperties->NotifyPropertyChange(Notification, PropertyIterator, ChangeType, &Object);
+		ThisObjectOverriddenProperties->NotifyPropertyChange(Notification, PropertyIterator, ChangeType, Object);
 	}
 #endif // WITH_EDITORONLY_DATA
 }
 
-EOverriddenPropertyOperation FOverridableManager::GetOverriddenPropertyOperation(UObject& Object, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation)
+EOverriddenPropertyOperation FOverridableManager::GetOverriddenPropertyOperation(TNotNull<UObject*> Object, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation)
 {
 #if WITH_EDITORONLY_DATA
 	if (const FOverriddenPropertySet* ThisObjectOverriddenProperties = OverriddenObjectAnnotations.Find(Object))
@@ -315,7 +315,7 @@ EOverriddenPropertyOperation FOverridableManager::GetOverriddenPropertyOperation
 	return EOverriddenPropertyOperation::None;
 }
 
-void FOverridableManager::ClearOverrides(UObject& Object)
+void FOverridableManager::ClearOverrides(TNotNull<UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
 	if(FOverriddenPropertySet* ThisObjectOverriddenProperties = OverriddenObjectAnnotations.Find(Object))
@@ -326,17 +326,17 @@ void FOverridableManager::ClearOverrides(UObject& Object)
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::ClearInstancedSubObjectOverrides(const UObject& Object, UObject& InstancedSubObject)
+void FOverridableManager::ClearInstancedSubObjectOverrides(TNotNull<const UObject*> Object, TNotNull<UObject*> InstancedSubObject)
 {
 #if WITH_EDITORONLY_DATA
-	if (InstancedSubObject.IsIn(&Object))
+	if (InstancedSubObject->IsIn(Object))
 	{
 		ClearOverrides(InstancedSubObject);
 	}
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::PropagateClearOverridesToInstancedSubObjects(UObject& Object)
+void FOverridableManager::PropagateClearOverridesToInstancedSubObjects(TNotNull<UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
 	// Cannot use TPropertyValueIterator<FObjectProperty> here because the object might not have 
@@ -344,18 +344,18 @@ void FOverridableManager::PropagateClearOverridesToInstancedSubObjects(UObject& 
 	// @todo: need to figure out why this is a problem. Maybe we should not even this method during PostInit.
 	TArray<UObject*> InstancedSubObjects;
 	constexpr bool bIncludeNestedObjects = false;
-	GetObjectsWithOuter(&Object, InstancedSubObjects, bIncludeNestedObjects);
+	GetObjectsWithOuter(Object, InstancedSubObjects, bIncludeNestedObjects);
 	for (UObject* InstancedSubObject : InstancedSubObjects)
 	{
 		checkf(InstancedSubObject, TEXT("Expecting non null SubObjects"));
 
 		// There are some cases where the property has information about that should be an instanced subobject, but it is not owned by us.
-		ClearInstancedSubObjectOverrides(Object, *InstancedSubObject);
+		ClearInstancedSubObjectOverrides(Object, InstancedSubObject);
 	}
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::SerializeOverriddenProperties(UObject& Object, FStructuredArchive::FRecord ObjectRecord)
+void FOverridableManager::SerializeOverriddenProperties(TNotNull<UObject*> Object, FStructuredArchive::FRecord ObjectRecord)
 {
 #if WITH_EDITORONLY_DATA
 	const FArchiveState& ArchiveState = ObjectRecord.GetArchiveState();
@@ -368,7 +368,7 @@ void FOverridableManager::SerializeOverriddenProperties(UObject& Object, FStruct
 
 		if (ArchiveState.IsLoading())
 		{
-			OverriddenProperties = RestoreOverrideOperation(&Object, Operation, /*bNeedsSubobjectTemplateInstantiation*/false);
+			OverriddenProperties = RestoreOverrideOperation(Object, Operation, /*bNeedsSubobjectTemplateInstantiation*/false);
 			checkf(OverriddenProperties, TEXT("Expecting a overridden property set returned"));
 		}
 

@@ -267,7 +267,7 @@ FOverriddenPropertyNodeID FOverriddenPropertyNodeID::FromMapKey(const FProperty*
 	{
 		if (const UObject* Object = KeyObjectProperty->GetObjectPropertyValue(KeyData))
 		{
-			return FOverriddenPropertyNodeID(*Object);
+			return FOverriddenPropertyNodeID(Object);
 		}
 	}
 	else
@@ -292,7 +292,7 @@ int32 FOverriddenPropertyNodeID::ToMapInternalIndex(FScriptMapHelper& MapHelper)
 		{
 			if (UObject* CurrentObject = KeyObjectProperty->GetObjectPropertyValue(MapHelper.GetKeyPtr(It)))
 			{
-				if ((*this) == FOverriddenPropertyNodeID(*CurrentObject))
+				if ((*this) == FOverriddenPropertyNodeID(CurrentObject))
 				{
 					return It.GetInternalIndex();
 				}
@@ -430,7 +430,7 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 				if (UObject* SubObject = ObjectProperty->GetObjectPropertyValue(SubValuePtr))
 				{
 					// This should not be needed in the property grid, as it should already been called on the subobject.
-					return OverridableManager.GetOverriddenPropertyOperation(*SubObject, NextPropertyIterator, bOutInheritedOperation);
+					return OverridableManager.GetOverriddenPropertyOperation(SubObject, NextPropertyIterator, bOutInheritedOperation);
 				}
 			}
 		}
@@ -452,12 +452,12 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 						if (NextPropertyIterator)
 						{
 							// Forward any sub queries to the subobject
-							return OverridableManager.GetOverriddenPropertyOperation(*SubObject, NextPropertyIterator, bOutInheritedOperation);
+							return OverridableManager.GetOverriddenPropertyOperation(SubObject, NextPropertyIterator, bOutInheritedOperation);
 						}
 						else if(CurrentOverriddenPropertyNode)
 						{
 							// Caller wants to know about any override state on the reference of the subobject itself
-							const FOverriddenPropertyNodeID  SubObjectID(*SubObject);
+							const FOverriddenPropertyNodeID  SubObjectID(SubObject);
 							if (const FOverriddenPropertyNodeID* CurrentPropKey = CurrentOverriddenPropertyNode->SubPropertyNodeKeys.Find(SubObjectID))
 							{
 								const FOverriddenPropertyNode* SubObjectOverriddenPropertyNode = OverriddenPropertyNodes.Find(*CurrentPropKey);
@@ -492,7 +492,7 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 					{
 						if (UObject* ValueSubObject = ValueInstancedObjectProperty->GetObjectPropertyValue(MapHelper.GetValuePtr(InternalMapIndex)))
 						{
-							return OverridableManager.GetOverriddenPropertyOperation(*ValueSubObject, NextPropertyIterator, bOutInheritedOperation);
+							return OverridableManager.GetOverriddenPropertyOperation(ValueSubObject, NextPropertyIterator, bOutInheritedOperation);
 						}
 					}
 				}
@@ -563,11 +563,11 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 			{
 				if (NextPropertyIterator)
 				{
-					return OverridableManager.ClearOverriddenProperty(*SubObject, NextPropertyIterator);
+					return OverridableManager.ClearOverriddenProperty(SubObject, NextPropertyIterator);
 				}
 				else
 				{
-					OverridableManager.ClearOverrides(*SubObject);
+					OverridableManager.ClearOverrides(SubObject);
 					bClearedOverrides = true;
 				}
 			}
@@ -593,7 +593,7 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 						{
 							if (UObject* SubObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)))
 							{
-								OverridableManager.ClearInstancedSubObjectOverrides(*Owner, *SubObject);
+								OverridableManager.ClearInstancedSubObjectOverrides(Owner, SubObject);
 							}
 						}
 						bClearedOverrides = true;
@@ -604,16 +604,16 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 						{
 							if (NextPropertyIterator)
 							{
-								return OverridableManager.ClearOverriddenProperty(*SubObject, NextPropertyIterator);
+								return OverridableManager.ClearOverriddenProperty(SubObject, NextPropertyIterator);
 							}
 							else if(CurrentOverriddenPropertyNode)
 							{
-								const FOverriddenPropertyNodeID  SubObjectID(*SubObject);
+								const FOverriddenPropertyNodeID  SubObjectID(SubObject);
 								FOverriddenPropertyNodeID CurrentPropKey;
 								if (CurrentOverriddenPropertyNode->SubPropertyNodeKeys.RemoveAndCopyValue(SubObjectID, CurrentPropKey))
 								{
 									verifyf(OverriddenPropertyNodes.Remove(CurrentPropKey), TEXT("Expecting a node to be removed"));
-									OverridableManager.ClearInstancedSubObjectOverrides(*Owner, *SubObject);
+									OverridableManager.ClearInstancedSubObjectOverrides(Owner, SubObject);
 									return true;
 								}
 							}
@@ -642,7 +642,7 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 					checkf(MapProperty->ValueProp, TEXT("Expecting a value type for Maps"));
 					if (UObject* ValueSubObject = ValueInstancedObjectProperty ? ValueInstancedObjectProperty->GetObjectPropertyValue(MapHelper.GetValuePtr(InternalMapIndex)) : nullptr)
 					{
-						return OverridableManager.ClearOverriddenProperty(*ValueSubObject, NextPropertyIterator);
+						return OverridableManager.ClearOverriddenProperty(ValueSubObject, NextPropertyIterator);
 					}
 				}
 			}
@@ -657,7 +657,7 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 					{
 						if (UObject* ValueSubObject = ValueInstancedObjectProperty->GetObjectPropertyValue(MapHelper.GetValuePtr(It.GetInternalIndex())))
 						{
-							OverridableManager.ClearInstancedSubObjectOverrides(*Owner, *ValueSubObject);
+							OverridableManager.ClearInstancedSubObjectOverrides(Owner, ValueSubObject);
 						}
 					}
 				}
@@ -676,7 +676,7 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 					if (UObject* ValueSubObject = ValueInstancedObjectProperty ? ValueInstancedObjectProperty->GetObjectPropertyValue(MapHelper.GetValuePtr(InternalMapIndex)) : nullptr)
 					{
 						// In the case of a instanced subobject, clear all the overrides on the subobject as well
-						OverridableManager.ClearInstancedSubObjectOverrides(*Owner, *ValueSubObject);
+						OverridableManager.ClearInstancedSubObjectOverrides(Owner, ValueSubObject);
 					}
 
 					return true;
@@ -755,7 +755,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			checkf(RootNode, TEXT("Expecting to always have a "));
 			if (RootNode == ParentPropertyNode)
 			{
-				OverridableManager.PropagateOverrideToInstancedSubObjects(*Owner);
+				OverridableManager.PropagateOverrideToInstancedSubObjects(Owner);
 			}
 		}
 		return;
@@ -841,12 +841,12 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 							{
 								if(SubPropertyNode)
 								{
-									const FOverriddenPropertyNodeID SubObjectID(*SubObject);
+									const FOverriddenPropertyNodeID SubObjectID(SubObject);
 									FOverriddenPropertyNode& SubObjectNode = FindOrAddNode(*SubPropertyNode, SubObjectID);
 									SubObjectNode.Operation = EOverriddenPropertyOperation::Replace;
 								}
 
-								OverridableManager.OverrideInstancedSubObject(*Owner, *SubObject);
+								OverridableManager.OverrideInstancedSubObject(Owner, SubObject);
 							}
 						}
 					};
@@ -858,12 +858,12 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 						{
 							if(SubPropertyNode)
 							{
-								const FOverriddenPropertyNodeID  AddedSubObjectID(*AddedSubObject);
+								const FOverriddenPropertyNodeID  AddedSubObjectID(AddedSubObject);
 								FOverriddenPropertyNode& AddedSubObjectNode = FindOrAddNode(*SubPropertyNode, AddedSubObjectID);
 								AddedSubObjectNode.Operation = EOverriddenPropertyOperation::Add;
 
 								// Notify the subobject that it was added
-								if (FOverriddenPropertySet* AddedSubObjectOverriddenProperties = OverridableManager.GetOverriddenProperties(*AddedSubObject))
+								if (FOverriddenPropertySet* AddedSubObjectOverriddenProperties = OverridableManager.GetOverriddenProperties(AddedSubObject))
 								{
 									AddedSubObjectOverriddenProperties->bWasAdded = true;
 								}
@@ -882,7 +882,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 								UObject* RemovedSubObjectArchetype = RemovedSubObject->GetArchetype();
 								if (RemovedSubObjectArchetype && !RemovedSubObjectArchetype->HasAnyFlags(RF_ClassDefaultObject))
 								{
-									const FOverriddenPropertyNodeID RemovedSubObjectID (*RemovedSubObjectArchetype);
+									const FOverriddenPropertyNodeID RemovedSubObjectID (RemovedSubObjectArchetype);
 									FOverriddenPropertyNode& RemovedSubObjectNode = FindOrAddNode(*SubPropertyNode, RemovedSubObjectID);
 									if (RemovedSubObjectNode.Operation == EOverriddenPropertyOperation::Add)
 									{
@@ -902,7 +902,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 								else
 								{
 									// Figure out if it is a remove of a previously added element
-									const FOverriddenPropertyNodeID RemovedSubObjectID (*RemovedSubObject);
+									const FOverriddenPropertyNodeID RemovedSubObjectID (RemovedSubObject);
 									if (const FOverriddenPropertyNodeID* AddedSubObjectID = SubPropertyNode->SubPropertyNodeKeys.Find(RemovedSubObjectID))
 									{
 										FOverriddenPropertyNode* AddedSubObjectNode = OverriddenPropertyNodes.Find(*AddedSubObjectID);
@@ -1003,7 +1003,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 					if (UObject* SubObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(ArrayIndex)))
 					{
 						// This should not be needed in the property grid, as it should already been called on the subobject itself.
-						OverridableManager.NotifyPropertyChange(Notification, *SubObject, NextPropertyIterator, ChangeType);
+						OverridableManager.NotifyPropertyChange(Notification, SubObject, NextPropertyIterator, ChangeType);
 						return;
 					}
 				}
@@ -1098,11 +1098,11 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 					// @todo support instanced object as a key in maps
 					//if (UObject* KeySubObject = KeyInstancedObjectProperty ? KeyInstancedObjectProperty->GetObjectPropertyValue(MapHelper.GetKeyPtr(*It)) : nullptr)
 					//{
-					//	OverridableManager.OverrideInstancedSubObject(*Owner, *KeySubObject);
+					//	OverridableManager.OverrideInstancedSubObject(Owner, KeySubObject);
 					//}
 					if (UObject* ValueSubObject = ValueInstancedObjectProperty ? ValueInstancedObjectProperty->GetObjectPropertyValue(MapHelper.GetValuePtr(It.GetInternalIndex())) : nullptr)
 					{
-						OverridableManager.OverrideInstancedSubObject(*Owner, *ValueSubObject);
+						OverridableManager.OverrideInstancedSubObject(Owner, ValueSubObject);
 					}
 				}
 			};
@@ -1232,7 +1232,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			if (UObject* SubObject = ValueInstancedObjectProperty ? ValueInstancedObjectProperty->GetObjectPropertyValue(MapHelper.GetValuePtr(InternalMapIndex)) : nullptr)
 			{
 				// This should not be needed in the property grid, as it should already been called on the subobject.
-				OverridableManager.NotifyPropertyChange(Notification, *SubObject, NextPropertyIterator, ChangeType);
+				OverridableManager.NotifyPropertyChange(Notification, SubObject, NextPropertyIterator, ChangeType);
 				return;
 			}
 		}
@@ -1264,7 +1264,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 		else if (UObject* SubObject = ObjectProperty->GetObjectPropertyValue(SubValuePtr))
 		{
 			// This should not be needed in the property grid, as it should already been called on the subobject.
-			OverridableManager.NotifyPropertyChange(Notification, *SubObject, NextPropertyIterator, ChangeType);
+			OverridableManager.NotifyPropertyChange(Notification, SubObject, NextPropertyIterator, ChangeType);
 		}
 		return;
 	}
@@ -1475,13 +1475,13 @@ FOverriddenPropertyNode* FOverriddenPropertySet::SetSubPropertyOperation(EOverri
 
 FOverriddenPropertyNode* FOverriddenPropertySet::SetSubObjectOperation(EOverriddenPropertyOperation Operation, FOverriddenPropertyNode& Node, TNotNull<UObject*> SubObject)
 {
-	const FOverriddenPropertyNodeID SubObjectID(*SubObject);
+	const FOverriddenPropertyNodeID SubObjectID(SubObject);
 	FOverriddenPropertyNode* SubObjectNode = SetSubPropertyOperation(Operation, Node, SubObjectID);
 
 	if (Operation == EOverriddenPropertyOperation::Add)
 	{
 		// Notify the subobject that it was added
-		if (FOverriddenPropertySet* AddedSubObjectOverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(*SubObject))
+		if (FOverriddenPropertySet* AddedSubObjectOverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(SubObject))
 		{
 			AddedSubObjectOverriddenProperties->bWasAdded = true;
 		}

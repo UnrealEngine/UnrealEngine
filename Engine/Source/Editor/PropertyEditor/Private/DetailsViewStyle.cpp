@@ -130,7 +130,7 @@ TAttribute<EVisibility> FOverridesWidgetStyleKey::GetVisibilityAttribute(const T
 		
 	    if ( OverriddenObjectWeakPtr.IsValid() )
 	    {
-		    UObject& OverriddenObject = *OverriddenObjectWeakPtr.Get();
+		    UObject* OverriddenObject = OverriddenObjectWeakPtr.Get();
 
 			bool bIsVisible = false;
 			if (bIsProperty)

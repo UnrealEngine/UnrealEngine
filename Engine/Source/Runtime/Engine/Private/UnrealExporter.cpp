@@ -34,7 +34,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogExporter, Log, All);
 
 namespace UnrealExporterPrivate
 {
-	FOverriddenPropertySet* GetOverriddenProperties(UObject& Object)
+	FOverriddenPropertySet* GetOverriddenProperties(TNotNull<UObject*> Object)
 	{
 		if (FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::T3DSerialization))
 		{
@@ -488,7 +488,7 @@ void UExporter::EmitBeginObject( FOutputDevice& Ar, UObject* Obj, uint32 PortFla
 			Ar.Logf(TEXT(" Archetype=%s"), *FObjectPropertyBase::GetExportPath(Archetype, nullptr, /*ExportRootScope =*/nullptr, (PortFlags | PPF_Delimited) & ~PPF_ExportsNotFullyQualified));
 		}
 
-		if (FOverriddenPropertySet* ObjectOverriddenProperties = UnrealExporterPrivate::GetOverriddenProperties(*Obj))
+		if (FOverriddenPropertySet* ObjectOverriddenProperties = UnrealExporterPrivate::GetOverriddenProperties(Obj))
 		{
 			const EOverriddenPropertyOperation Operation = ObjectOverriddenProperties->GetOverriddenPropertyOperation((FArchiveSerializedPropertyChain*)nullptr, (FProperty*)nullptr);
 			Ar.Logf(TEXT(" OverriddenOperation=%s"), *GetOverriddenOperationString(Operation));
@@ -680,8 +680,8 @@ void ExportProperties_Overrides
 {
 	check(ObjectClass != NULL);
 
-	FOverriddenPropertySet* OverriddenProperties = Object ? UnrealExporterPrivate::GetOverriddenProperties(*(UObject*)Object) : nullptr;
-	FEnableOverridableSerializationScope Scope(OverriddenProperties!= nullptr, OverriddenProperties);
+	FOverriddenPropertySet* OverriddenProperties = Object ? UnrealExporterPrivate::GetOverriddenProperties((UObject*)Object) : nullptr;
+	FEnableOverridableSerializationScope Scope(OverriddenProperties != nullptr, OverriddenProperties);
 
 	for (FProperty* Property = ObjectClass->PropertyLink; Property; Property = Property->PropertyLinkNext)
 	{
@@ -849,7 +849,7 @@ void ExportProperties_Overrides
 							{
 								if (UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)))
 								{
-									if (ObjectToFind == FOverriddenPropertyNodeID(*CurrentObject))
+									if (ObjectToFind == FOverriddenPropertyNodeID(CurrentObject))
 									{
 										return i;
 									}

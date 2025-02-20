@@ -2292,7 +2292,7 @@ static void ReplaceObjectHelper(UObject*& OldObject, UClass* OldClass, UObject*&
 	Options.bSkipCompilerGeneratedDefaults = true;
 	Options.bOnlyHandleDirectSubObjects = true;
 	Options.OptionalReplacementMappings = &OldToNewInstanceMap;
-	if (FOverridableManager::Get().IsEnabled(*OldObject))
+	if (FOverridableManager::Get().IsEnabled(OldObject))
 	{
 		Options.bReplaceInternalReferenceUponRead = true;
 		Options.OptionalOldToNewClassMappings = &OldToNewClassMap;
@@ -3218,7 +3218,7 @@ void FBlueprintCompileReinstancer::CopyPropertiesForUnrelatedObjects(UObject* Ol
 	Params.OptionalReplacementMappings = OldToNewInstanceMap;
 	Params.bOnlyHandleDirectSubObjects = bOnlyHandleDirectSubObjects;
 	// Overridable serialization needs this to be able to merge back containers of subobjects.
-	if (FOverridableManager::Get().IsEnabled(*OldObject))
+	if (FOverridableManager::Get().IsEnabled(OldObject))
 	{
 		Params.bReplaceInternalReferenceUponRead = true;
 		Params.OptionalOldToNewClassMappings = OldToNewClassMap;
@@ -3239,7 +3239,7 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(
 	// Scoped only for OS object for now as it is the only case so far that has problem with this filtering.
 	TSet<UObject*> OldInstancedSubObjects;
 	TSet<UObject*>* OldInstancedSubObjectsPtr = nullptr;
-	if (!FOverridableManager::Get().IsEnabled(*OldObject) || !OldObject->HasAnyFlags(RF_NeedPostLoad))
+	if (!FOverridableManager::Get().IsEnabled(OldObject) || !OldObject->HasAnyFlags(RF_NeedPostLoad))
 	{
 		OldInstancedSubObjectsPtr = &OldInstancedSubObjects;
 		UE::Private::FReplaceReferenceHelper::GetOwnedSubobjectsRecursive(OldObject, OldInstancedSubObjects);

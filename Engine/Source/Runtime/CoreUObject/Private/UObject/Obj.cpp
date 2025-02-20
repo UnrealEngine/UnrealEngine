@@ -528,7 +528,7 @@ void UObject::PreEditChange( FEditPropertyChain& PropertyAboutToChange )
 		PropagatePreEditChange(Objects, PropertyAboutToChange);
 	}
 
-	FOverridableManager::Get().PreOverrideProperty(*this, PropertyAboutToChange);
+	FOverridableManager::Get().PreOverrideProperty(this, PropertyAboutToChange);
 }
 
 
@@ -601,7 +601,7 @@ void UObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyCh
 
 	PostEditChangeProperty(PropertyEvent);
 
-	FOverridableManager::Get().PostOverrideProperty(*this, PropertyChangedEvent, PropertyChangedEvent.PropertyChain);
+	FOverridableManager::Get().PostOverrideProperty(this, PropertyChangedEvent, PropertyChangedEvent.PropertyChain);
 	UE::FPropertyBagRepository::PostEditChangeChainProperty(this, PropertyChangedEvent);
 }
 
@@ -620,7 +620,7 @@ void UObject::PropagatePreEditChange( TArray<UObject*>& AffectedObjects, FEditPr
 {
 	// This feature is not essential for overridable serialization
 	// Disable it until we fix the fact that do it will create overrides on all the instances
-	if (FOverridableManager::Get().IsEnabled(*this))
+	if (FOverridableManager::Get().IsEnabled(this))
 	{
 		return;
 	}
@@ -712,7 +712,7 @@ void UObject::PropagatePostEditChange( TArray<UObject*>& AffectedObjects, FPrope
 {
 	// This feature is not essential for overridable serialization
 	// Disable it until we fix the fact that do it will create overrides on all the instances
-	if (FOverridableManager::Get().IsEnabled(*this))
+	if (FOverridableManager::Get().IsEnabled(this))
 	{
 		return;
 	}
@@ -1404,7 +1404,7 @@ void UObject::PostLoadSubobjects( FObjectInstancingGraph* OuterInstanceGraph/*=N
 		// 
 		// @todo_LoadPerf - Consider modifying to bypass this for cooked packages if the class doesn't include any instanced editor-only fields.
 		// Currently we do not have a flag that indicates this scenario, and it might be expensive to iterate over the linked property chain here.
-		if (!FPlatformProperties::RequiresCookedData() || FOverridableManager::Get().NeedSubObjectTemplateInstantiation(*this))
+		if (!FPlatformProperties::RequiresCookedData() || FOverridableManager::Get().NeedSubObjectTemplateInstantiation(this))
 		{
 			FObjectInstancingGraph CurrentInstanceGraph;
 
@@ -1711,13 +1711,13 @@ void UObject::Serialize(FStructuredArchive::FRecord Record)
 		// Handle derived UClass objects (exact UClass objects are native only and shouldn't be touched)
 		if (ObjClass != UClass::StaticClass())
 		{
-			// Serializing the overriden properties if using UPS (like object duplication)
+			// Serializing the overridden properties if using UPS (like object duplication)
 			// Also needed for transactions using TPS
 			if (!UnderlyingArchive.IsCooking() && 
 				!UnderlyingArchive.IsLoadingFromCookedPackage() &&
 				(UnderlyingArchive.UseUnversionedPropertySerialization() || UnderlyingArchive.IsTransacting()))
 			{
-				FOverridableManager::Get().SerializeOverriddenProperties(*this, Record);
+				FOverridableManager::Get().SerializeOverriddenProperties(this, Record);
 #if WITH_EDITORONLY_DATA
 				UE::FInitializedPropertyValueState(this).Serialize(Record);
 #endif

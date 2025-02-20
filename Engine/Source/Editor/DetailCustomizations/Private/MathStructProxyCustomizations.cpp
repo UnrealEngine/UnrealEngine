@@ -546,7 +546,7 @@ bool FMatrixStructCustomization<T>::FlushValues( TWeakPtr<IPropertyHandle> Prope
 				OuterObjects[ValueIndex]->GetArchetypeInstances(ArchetypeInstances);
 				for (UObject* ArchetypeInstance : ArchetypeInstances)
 				{
-					if (!FOverridableManager::Get().IsEnabled(*ArchetypeInstance))
+					if (!FOverridableManager::Get().IsEnabled(ArchetypeInstance))
 					{
 						UE::Math::TMatrix<T>* CurrentValue = reinterpret_cast<UE::Math::TMatrix<T>*>(PropertyHandle->GetValueBaseAddress(reinterpret_cast<uint8*>(ArchetypeInstance)));
 						if (CurrentValue && CurrentValue->Equals(PreviousValue))
@@ -707,7 +707,7 @@ bool FTransformStructCustomization<T>::FlushValues( TWeakPtr<IPropertyHandle> Pr
 				OuterObjects[ValueIndex]->GetArchetypeInstances(ArchetypeInstances);
 				for (UObject* ArchetypeInstance : ArchetypeInstances)
 				{
-					if (!FOverridableManager::Get().IsEnabled(*ArchetypeInstance))
+					if (!FOverridableManager::Get().IsEnabled(ArchetypeInstance))
 					{
 						UE::Math::TTransform<T>* CurrentValue = reinterpret_cast<UE::Math::TTransform<T>*>(PropertyHandle->GetValueBaseAddress(reinterpret_cast<uint8*>(ArchetypeInstance)));
 						if (CurrentValue && CurrentValue->Equals(PreviousValue))
@@ -853,7 +853,7 @@ bool FQuatStructCustomization<T>::FlushValues(TWeakPtr<IPropertyHandle> Property
 				OuterObjects[ValueIndex]->GetArchetypeInstances(ArchetypeInstances);
 				for (UObject* ArchetypeInstance : ArchetypeInstances)
 				{
-					if (!FOverridableManager::Get().IsEnabled(*ArchetypeInstance))
+					if (!FOverridableManager::Get().IsEnabled(ArchetypeInstance))
 					{
 						UE::Math::TQuat<T>* CurrentValue = reinterpret_cast<UE::Math::TQuat<T>*>(PropertyHandle->GetValueBaseAddress(reinterpret_cast<uint8*>(ArchetypeInstance)));
 						if (CurrentValue && CurrentValue->Equals(PreviousValue))

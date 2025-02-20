@@ -202,12 +202,12 @@ struct FOverriddenPropertyNodeID
 
 	FOverriddenPropertyNodeID(const FProperty* Property = nullptr);
 
-	FOverriddenPropertyNodeID(const UObject& InObject)
-		: Object(&InObject)
+	FOverriddenPropertyNodeID(TNotNull<const UObject*> InObject)
+		: Object(InObject)
 	{
 		// Note: Using ObjectIndex by itself is not sufficient for an enduring unique identifier
 		// as re-instantiation can cause a reuse of the index for another object. Appending the serial solves this issue
-		const int32 ObjectIndex = GUObjectArray.ObjectToIndex(&InObject);
+		const int32 ObjectIndex = GUObjectArray.ObjectToIndex(InObject);
 		Path = *(FString::Printf(TEXT("%d%d"), ObjectIndex, GUObjectArray.AllocateSerialNumber(ObjectIndex)));
 	}
 	FOverriddenPropertyNodeID(const FOverriddenPropertyNodeID& ParentNodeID, const FOverriddenPropertyNodeID& SubNodeID);
@@ -319,8 +319,8 @@ struct COREUOBJECT_API FOverriddenPropertySet
 public:
 
 	FOverriddenPropertySet() = default;
-	FOverriddenPropertySet(UObject& InOwner)
-		: Owner(&InOwner)
+	FOverriddenPropertySet(TNotNull<UObject*> InOwner)
+		: Owner(InOwner)
 	{}
 
 	/**

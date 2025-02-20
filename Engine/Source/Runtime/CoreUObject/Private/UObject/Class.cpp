@@ -1557,7 +1557,7 @@ struct FSerializationControlExtensionContext
 		EClassSerializationControlExtension SerializationExtension = EClassSerializationControlExtension::NoExtension;
 	
 		// Overridable serialization information initialization
-		if (FOverriddenPropertySet* ObjectOverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(*(UObject*)Data))
+		if (FOverriddenPropertySet* ObjectOverriddenProperties = FOverridableManager::Get().GetOverriddenProperties((UObject*)Data))
 		{
 			SerializationExtension |= EClassSerializationControlExtension::OverridableSerializationInformation;
 			bEnableOverridableSerialization = true;
@@ -1611,7 +1611,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 					ControlContext.OverriddenProperties = nullptr;
 					if (UnderlyingArchive.ArMergeOverrides)
 					{
-						ControlContext.OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(*(UObject*)Data);
+						ControlContext.OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties((UObject*)Data);
 					}
 					if (!ControlContext.OverriddenProperties)
 					{

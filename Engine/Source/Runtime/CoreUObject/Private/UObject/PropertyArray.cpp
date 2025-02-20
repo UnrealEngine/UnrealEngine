@@ -458,7 +458,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 							{
 								if (UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)); CurrentObject && (!bFilterExternalObjects || !CurrentObject->IsPackageExternal()))
 								{
-									if (ObjectToFind == FOverriddenPropertyNodeID(*CurrentObject))
+									if (ObjectToFind == FOverriddenPropertyNodeID(CurrentObject))
 									{
 										return i;
 									}

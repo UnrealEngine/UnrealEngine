@@ -3927,7 +3927,7 @@ void UObject::PostInitProperties()
 	GetClass()->CreatePersistentUberGraphFrame(this, true);
 	if (FOverridableManager* Manager = FOverridableManager::TryGet())
 	{
-		Manager->ClearOverrides(*this);
+		Manager->ClearOverrides(this);
 	}
 }
 
@@ -4500,7 +4500,7 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 
 	if (FOverridableManager* Manager = FOverridableManager::TryGet())
 	{
-		Manager->InheritEnabledFrom(*Obj, DefaultData);
+		Manager->InheritEnabledFrom(Obj, DefaultData);
 	}
 
 	UClass* Class = Obj->GetClass();
