@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/MovieGraphQuickRenderSettings.h"
 
@@ -12,14 +12,17 @@
 #include "Settings/EditorLoadingSavingSettings.h"
 #endif
 
-UMovieGraphQuickRenderSettings::UMovieGraphQuickRenderSettings()
-	: GraphPreset(FSoftObjectPath(TEXT("/MovieRenderPipeline/DefaultQuickRenderGraph.DefaultQuickRenderGraph")))
+UMovieGraphQuickRenderModeSettings* UMovieGraphQuickRenderSettings::GetSavedQuickRenderModeSettings(const EMovieGraphQuickRenderMode SettingsMode)
 {
+	// Some modes share the same settings, so here we map the mode to an internal settings grouping. Each settings group shares the same settings.
+	static const TMap<EMovieGraphQuickRenderMode, FName> ModeToInternalName =
+	{
+		{ EMovieGraphQuickRenderMode::CurrentSequence, FName(TEXT("Sequence"))},
+		{ EMovieGraphQuickRenderMode::CurrentViewport, FName(TEXT("CurrentViewport"))},
+		{ EMovieGraphQuickRenderMode::SelectedCameras, FName(TEXT("SelectedCameras"))},
+		{ EMovieGraphQuickRenderMode::UseViewportCameraInSequence, FName(TEXT("Sequence"))},
+	};
 	
-}
-
-UMovieGraphQuickRenderSettings* UMovieGraphQuickRenderSettings::GetSavedQuickRenderSettings()
-{
 	UMovieGraphQuickRenderSettings* QuickRenderSettings = nullptr;
 	
 	if (const UPackage* QuickRenderSettingsPackage = LoadPackage(nullptr, *QuickRenderSettingsPackagePath, LOAD_None))
@@ -35,17 +38,18 @@ UMovieGraphQuickRenderSettings* UMovieGraphQuickRenderSettings::GetSavedQuickRen
 		QuickRenderSettings = NewObject<UMovieGraphQuickRenderSettings>(NewSettingsPackage);
 	}
 
-	return QuickRenderSettings;
-}
-
-void UMovieGraphQuickRenderSettings::RefreshVariableAssignments(UMovieGraphQuickRenderSettings* InSettings)
-{
-	if (!InSettings)
+	// Get the settings for the mode specified. Create them if they don't exist yet.
+	const FName& InternalSettingsGroupName = ModeToInternalName.FindChecked(SettingsMode);
+	const TObjectPtr<UMovieGraphQuickRenderModeSettings>* ModeSettings = QuickRenderSettings->ModeSettings.Find(InternalSettingsGroupName);
+	if (!ModeSettings || !IsValid(*ModeSettings))
 	{
-		return;
+		UMovieGraphQuickRenderModeSettings* NewModeSettings = NewObject<UMovieGraphQuickRenderModeSettings>(QuickRenderSettings, NAME_None, RF_Transactional);
+		QuickRenderSettings->ModeSettings.Add(InternalSettingsGroupName, NewModeSettings);
+
+		return NewModeSettings;
 	}
-	
-	MoviePipeline::RefreshVariableAssignments(InSettings->GraphPreset.LoadSynchronous(), InSettings->GraphVariableAssignments, InSettings);
+
+	return ModeSettings->Get();
 }
 
 #if WITH_EDITOR
@@ -75,10 +79,8 @@ void UMovieGraphQuickRenderSettings::SaveSettings(const UMovieGraphQuickRenderSe
 		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to save Quick Render settings. Could not save to destination file [%s]."), *PackageFileName);
 	}
 }
-#endif	// WITH_EDITOR
 
-#if WITH_EDITOR
-void UMovieGraphQuickRenderSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UMovieGraphQuickRenderSettings::NotifyNeedsSave()
 {
 	if (OnEnginePreExitHandle.IsValid())
 	{
@@ -91,13 +93,39 @@ void UMovieGraphQuickRenderSettings::PostEditChangeProperty(FPropertyChangedEven
 	{
 		SaveSettings(this);
 	});
+}
+#endif	// WITH_EDITOR
+
+UMovieGraphQuickRenderModeSettings::UMovieGraphQuickRenderModeSettings()
+	: GraphPreset(FSoftObjectPath(TEXT("/MovieRenderPipeline/DefaultQuickRenderGraph.DefaultQuickRenderGraph")))
+{
+}
+
+void UMovieGraphQuickRenderModeSettings::RefreshVariableAssignments(UMovieGraphQuickRenderModeSettings* InSettings)
+{
+	if (!InSettings)
+	{
+		return;
+	}
 	
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderSettings, GraphPreset))
+	MoviePipeline::RefreshVariableAssignments(InSettings->GraphPreset.LoadSynchronous(), InSettings->GraphVariableAssignments, InSettings);
+}
+
+#if WITH_EDITOR
+void UMovieGraphQuickRenderModeSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderModeSettings, GraphPreset))
 	{
 		// Refresh the variable assignments if the graph preset changes
 		RefreshVariableAssignments(this);
 		
 		OnGraphChangedDelegate.Broadcast();
+	}
+
+	// Let the parent settings object know that it is dirty and should queue up a save
+	if (UMovieGraphQuickRenderSettings* QuickRenderSettings = GetTypedOuter<UMovieGraphQuickRenderSettings>())
+	{
+		QuickRenderSettings->NotifyNeedsSave();
 	}
 	
 	Super::PostEditChangeProperty(PropertyChangedEvent);

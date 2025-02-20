@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "UObject/StrongObjectPtr.h"
 
-#include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphQuickRenderSettings.h"
 #include "LevelSequence.h"
 #include "MoviePipelineQueue.h"
@@ -20,8 +19,8 @@ class FEditorViewportClient;
 class MOVIERENDERPIPELINEEDITOR_API FMovieGraphQuickRender
 {
 public:
-	/* Begins a quick render using the provided settings. */
-	static void BeginQuickRender(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
+	/* Begins a quick render using the provided mode and settings. */
+	static void BeginQuickRender(const EMovieGraphQuickRenderMode QuickRenderMode, const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings);
 
 private:
 	/** Data that was cached prior to PIE starting. */
@@ -44,7 +43,7 @@ private:
 	static UMovieGraphConfig* GetQuickRenderGraph(UMovieGraphConfig* InUserSpecifiedGraph, TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>& OutOriginalToDupeMap);
 
 	/** Applies all necessary updates to the duplicated graph to prepare it for a quick render (adjusting start/end frames, etc). */
-	static void ApplyQuickRenderUpdatesToDuplicateGraph(const UMovieGraphQuickRenderSettings& InQuickRenderSettings, UWorld* InEditorWorld, UMoviePipelineExecutorJob* InJob);
+	static void ApplyQuickRenderUpdatesToDuplicateGraph(const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings, UWorld* InEditorWorld, UMoviePipelineExecutorJob* InJob);
 
 	/** Helper for ApplyQuickRenderUpdatesToDuplicateGraph() that applies actor editor visibility (by injecting a visibility modifier into the graph). */
 	static void ApplyQuickRenderUpdatesToDuplicateGraph_ApplyEditorVisibility(const UWorld* InEditorWorld);
@@ -62,16 +61,16 @@ private:
 	static void CachePrePieData(UWorld* InEditorWorld);
 
 	/** Handles restoring data after PIE ends. */
-	static void RestorePreRenderState(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
+	static void RestorePreRenderState(const EMovieGraphQuickRenderMode QuickRenderMode);
 
 	/**
 	 * Populates RenderingLevelSequence with the current level sequence, or sets up a new level sequence for rendering (depending on the mode that
 	 * Quick Render is using).
 	 */
-	static void SetUpRenderingLevelSequence(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
+	static void SetUpRenderingLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode);
 
 	/** Populates UtilityLevelSequence with a level sequence used for utility purposes, or does nothing if no utility sequence is needed for the current mode. */
-	static void SetUpUtilityLevelSequence(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
+	static void SetUpUtilityLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode);
 
 	/** Gets the first world found of the specified type. */
 	static UWorld* GetWorldOfType(EWorldType::Type WorldType);
@@ -80,10 +79,10 @@ private:
 	 * Gets the explicitly-set playback range of the level sequence being rendered (set either by a selection in Sequencer, or custom start/end
 	 * frames). If using the unaltered playback range of the level sequence, this will return an empty range.
 	 */
-	static TRange<FFrameNumber> GetPlaybackRange(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
+	static TRange<FFrameNumber> GetPlaybackRange(const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings);
 
 	/** Does any setup needed in the PIE world prior to the render starting. */
-	static void PerformPreRenderSetup(const UMovieGraphQuickRenderSettings& InQuickRenderSettings);
+	static void PerformPreRenderSetup(const EMovieGraphQuickRenderMode QuickRenderMode);
 
 private:
 	/** The temporary queue that is used by quick render. */

@@ -4,8 +4,6 @@
 
 #include "CoreMinimal.h"
 
-#include "MovieGraphNamedResolution.h"
-
 #include "MovieGraphQuickRenderSettings.generated.h"
 
 class UMovieGraphConfig;
@@ -79,31 +77,53 @@ enum class EMovieGraphQuickRenderViewportLookFlags : uint8
 };
 ENUM_CLASS_FLAGS(EMovieGraphQuickRenderViewportLookFlags)
 
-/** TODO: Docs */
-UENUM(BlueprintType)
-enum class EMovieGraphQuickRenderSettingsCategory : uint8
-{
-	Camera,
-	Sequence,
-	Viewport
-};
-
 #if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE(FOnMovieGraphQuickRenderGraphChanged);
 #endif
 
-/** Data that specifies user-configurable aspects of a quick render. */
+/** Data that specifies user-configurable aspects of a quick render. Settings are stored for each mode separately. */
 UCLASS(BlueprintType)
 class MOVIERENDERPIPELINECORE_API UMovieGraphQuickRenderSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphQuickRenderSettings();
+	UMovieGraphQuickRenderSettings() = default;
 	
-	/** Gets the Quick Render settings that have been persisted to disk (Saved/MovieRenderPipeline/QuickRenderSettings.uasset). */
+	/** Gets the Quick Render settings (for a specific mode) that have been persisted to disk (Saved/MovieRenderPipeline/QuickRenderSettings.uasset). */
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
-	static UMovieGraphQuickRenderSettings* GetSavedQuickRenderSettings();
+	static UMovieGraphQuickRenderModeSettings* GetSavedQuickRenderModeSettings(EMovieGraphQuickRenderMode SettingsMode);
+
+private:
+	inline static const FString QuickRenderSettingsPackagePath = TEXT("/Temp/MovieRenderPipeline/QuickRenderSettings");
+	inline static FDelegateHandle OnEnginePreExitHandle;
+
+	/**
+	 * Individual settings for each mode. Some modes have shared settings, hence why this is keyed by FName (an internal identifier) instead of
+	 * the mode enum.
+	 */
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UMovieGraphQuickRenderModeSettings>> ModeSettings;
+
+private:
+#if WITH_EDITOR
+	/** Saves the settings to a uasset file (Saved/MovieRenderPipeline/QuickRenderSettings.uasset). The file will be created if it doesn't exist. */
+	static void SaveSettings(const UMovieGraphQuickRenderSettings* InSettings);
+
+	// Individual mode settings objects need to notify this parent settings container that it should save.
+	friend class UMovieGraphQuickRenderModeSettings;
+	void NotifyNeedsSave();
+#endif	// WITH_EDITOR
+};
+
+/** Settings for a specific mode within Quick Render. Note that some modes share settings. */
+UCLASS(BlueprintType)
+class MOVIERENDERPIPELINECORE_API UMovieGraphQuickRenderModeSettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UMovieGraphQuickRenderModeSettings();
 
 	/**
 	 * Within the settings object provided, refreshes the variable assignments in the settings to match the setting's GraphPreset. Note that
@@ -111,25 +131,8 @@ public:
 	 * run manually.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
-	static void RefreshVariableAssignments(UMovieGraphQuickRenderSettings* InSettings);
+	static void RefreshVariableAssignments(UMovieGraphQuickRenderModeSettings* InSettings);
 
-private:
-	inline static const FString QuickRenderSettingsPackagePath = TEXT("/Temp/MovieRenderPipeline/QuickRenderSettings");
-	inline static FDelegateHandle OnEnginePreExitHandle;
-
-private:
-#if WITH_EDITOR
-	/** Saves the settings to a uasset file (Saved/MovieRenderPipeline/QuickRenderSettings.uasset). The file will be created if it doesn't exist. */
-	static void SaveSettings(const UMovieGraphQuickRenderSettings* InSettings);
-#endif
-
-#if WITH_EDITOR
-	//~ Begin UObject Interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	//~ End UObject Interface
-#endif
-
-public:
 #if WITH_EDITOR
 	FOnMovieGraphQuickRenderGraphChanged OnGraphChangedDelegate;
 #endif
@@ -169,23 +172,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Primary Graph Variables")
 	TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>> GraphVariableAssignments;
 
-	// 
-	// ---- The settings below should generally not need to be controlled outside of the UI. ----
-	//
-
-	/** TODO: Docs */
-	UPROPERTY()
-	EMovieGraphQuickRenderSettingsCategory SettingsCategory;
-
-	/** What mode the quick render mode button is using. */
-	UPROPERTY()
-	EMovieGraphQuickRenderButtonMode QuickAccessButtonMode = EMovieGraphQuickRenderButtonMode::NormalMovieRenderQueue;
-
-	/** The mode that Quick Render will use when a render begins. Generally dictates the level sequence and camera(s) that will be used. */
-	UPROPERTY()
-	EMovieGraphQuickRenderMode QuickRenderMode = EMovieGraphQuickRenderMode::CurrentSequence;
-
-	/** Whether the settings dialog should be shown before a quick render is started. */
-	UPROPERTY()
-	bool bShowSettingsBeforeQuickRender = false;
+private:
+#if WITH_EDITOR
+	//~ Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject Interface
+#endif
 };

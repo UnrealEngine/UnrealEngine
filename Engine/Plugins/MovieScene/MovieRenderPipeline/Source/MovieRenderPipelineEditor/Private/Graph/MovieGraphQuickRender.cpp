@@ -43,7 +43,7 @@
 
 #define LOCTEXT_NAMESPACE "FMovieGraphQuickRender"
 
-void FMovieGraphQuickRender::BeginQuickRender(const UMovieGraphQuickRenderSettings& InQuickRenderSettings)
+void FMovieGraphQuickRender::BeginQuickRender(const EMovieGraphQuickRenderMode QuickRenderMode, const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings)
 {
 	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
 	check(Subsystem);
@@ -58,17 +58,17 @@ void FMovieGraphQuickRender::BeginQuickRender(const UMovieGraphQuickRenderSettin
 	const TSubclassOf<UMoviePipelineExecutorBase> ExecutorClass = UMoviePipelinePIEExecutor::StaticClass();
 
 	// Get/create the level sequence that should be rendered from (varies depending on the Quick Render mode).
-	SetUpRenderingLevelSequence(InQuickRenderSettings);
+	SetUpRenderingLevelSequence(QuickRenderMode);
 	if (!RenderingLevelSequence.IsValid())
 	{
 		return;
 	}
 
 	// Also set up the utility level sequence. This is not expected to be valid for most modes, so we don't need to check that this was successfully created.
-	SetUpUtilityLevelSequence(InQuickRenderSettings);
+	SetUpUtilityLevelSequence(QuickRenderMode);
 
 	// Don't do additional work if the selected mode doesn't have what it needs to do a render. AreModePrerequisitesMet() will output the appropriate warnings.
-	if (!AreModePrerequisitesMet(InQuickRenderSettings.QuickRenderMode))
+	if (!AreModePrerequisitesMet(QuickRenderMode))
 	{
 		return;
 	}
@@ -143,9 +143,9 @@ void FMovieGraphQuickRender::BeginQuickRender(const UMovieGraphQuickRenderSettin
 	UMoviePipelinePIEExecutor* Executor = Cast<UMoviePipelinePIEExecutor>(Subsystem->RenderQueueInstanceWithExecutor(TemporaryQueue.Get(), ExecutorClass));
 
 	// Do any needed setup in the PIE world before rendering starts
-	Executor->OnIndividualJobStarted().AddLambda([&InQuickRenderSettings](UMoviePipelineExecutorJob* InJob)
+	Executor->OnIndividualJobStarted().AddLambda([QuickRenderMode](UMoviePipelineExecutorJob* InJob)
 	{
-		PerformPreRenderSetup(InQuickRenderSettings);
+		PerformPreRenderSetup(QuickRenderMode);
 	});
 
 	// View the job's rendered frame(s)/video(s) if requested
@@ -160,9 +160,9 @@ void FMovieGraphQuickRender::BeginQuickRender(const UMovieGraphQuickRenderSettin
 	});
 
 	// Clean up
-	Executor->OnExecutorFinished().AddLambda([&InQuickRenderSettings](UMoviePipelineExecutorBase* InExecutor, bool bSuccess)
+	Executor->OnExecutorFinished().AddLambda([QuickRenderMode](UMoviePipelineExecutorBase* InExecutor, bool bSuccess)
 	{
-		RestorePreRenderState(InQuickRenderSettings);
+		RestorePreRenderState(QuickRenderMode);
 
 		// The temp objects are part of the transient package, so manually release them when the render is finished
 		TemporaryQueue.Reset();
@@ -206,7 +206,7 @@ UMovieGraphConfig* FMovieGraphQuickRender::GetQuickRenderGraph(UMovieGraphConfig
 	return TemporaryGraph.Get();
 }
 
-void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const UMovieGraphQuickRenderSettings& InQuickRenderSettings, UWorld* InEditorWorld, UMoviePipelineExecutorJob* InJob)
+void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings, UWorld* InEditorWorld, UMoviePipelineExecutorJob* InJob)
 {
 	check(TemporaryGraph.IsValid());
 
@@ -508,7 +508,7 @@ void FMovieGraphQuickRender::CachePrePieData(UWorld* InEditorWorld)
 	CopyToWeakArray(CachedPrePieData.SelectedCameras, CameraActors);
 }
 
-void FMovieGraphQuickRender::RestorePreRenderState(const UMovieGraphQuickRenderSettings& InQuickRenderSettings)
+void FMovieGraphQuickRender::RestorePreRenderState(const EMovieGraphQuickRenderMode QuickRenderMode)
 {
 	// Restore the modified level sequences to the way they were before the render.
 	for (const TWeakObjectPtr<ALevelSequenceActor>& LevelSequenceActor : CachedPrePieData.ModifiedLevelSequenceActors)
@@ -522,7 +522,7 @@ void FMovieGraphQuickRender::RestorePreRenderState(const UMovieGraphQuickRenderS
 	CachedPrePieData.SelectedCameras.Empty();
 
 	// If we're rendering with the Viewport Camera in Current Sequence mode, remove the subsequence track that was added
-	if (InQuickRenderSettings.QuickRenderMode == EMovieGraphQuickRenderMode::UseViewportCameraInSequence)
+	if (QuickRenderMode == EMovieGraphQuickRenderMode::UseViewportCameraInSequence)
 	{
 		const ULevelSequence* CurrentLevelSequence = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence();
 		check(CurrentLevelSequence);
@@ -547,7 +547,7 @@ void FMovieGraphQuickRender::RestorePreRenderState(const UMovieGraphQuickRenderS
 	}
 }
 
-void FMovieGraphQuickRender::SetUpRenderingLevelSequence(const UMovieGraphQuickRenderSettings& InQuickRenderSettings)
+void FMovieGraphQuickRender::SetUpRenderingLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode)
 {
 	auto GetCurrentLevelSequenceOrWarn = [](EMovieGraphQuickRenderMode ActiveQuickRenderMode) -> ULevelSequence*
 	{
@@ -564,8 +564,6 @@ void FMovieGraphQuickRender::SetUpRenderingLevelSequence(const UMovieGraphQuickR
 
 		return CurrentLevelSequence;
 	};
-	
-	const EMovieGraphQuickRenderMode QuickRenderMode = InQuickRenderSettings.QuickRenderMode;
 	
 	// For the CurrentViewport and SelectedCameras modes, a temporary level sequence will be used to drive the render.
 	if ((QuickRenderMode == EMovieGraphQuickRenderMode::CurrentViewport) || (QuickRenderMode == EMovieGraphQuickRenderMode::SelectedCameras))
@@ -589,11 +587,11 @@ void FMovieGraphQuickRender::SetUpRenderingLevelSequence(const UMovieGraphQuickR
 	RenderingLevelSequence.Reset(CurrentLevelSequence);
 }
 
-void FMovieGraphQuickRender::SetUpUtilityLevelSequence(const UMovieGraphQuickRenderSettings& InQuickRenderSettings)
+void FMovieGraphQuickRender::SetUpUtilityLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode)
 {
 	// This mode needs a utility sequence that contains a camera cut with a high hierarchical bias, which will allow it to override all cameras in
 	// the level sequence being rendered.
-	if (InQuickRenderSettings.QuickRenderMode == EMovieGraphQuickRenderMode::UseViewportCameraInSequence)
+	if (QuickRenderMode == EMovieGraphQuickRenderMode::UseViewportCameraInSequence)
 	{
 		ULevelSequence* UtilitySequence = NewObject<ULevelSequence>(GetTransientPackage(), TEXT("QuickRenderUtilitySequence"), RF_Transient);
 		UtilitySequence->Initialize();
@@ -617,7 +615,7 @@ UWorld* FMovieGraphQuickRender::GetWorldOfType(EWorldType::Type WorldType)
 	return World;
 }
 
-TRange<FFrameNumber> FMovieGraphQuickRender::GetPlaybackRange(const UMovieGraphQuickRenderSettings& InQuickRenderSettings)
+TRange<FFrameNumber> FMovieGraphQuickRender::GetPlaybackRange(const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings)
 {
 	FFrameNumber StartFrame;
 	FFrameNumber EndFrame;
@@ -652,7 +650,7 @@ TRange<FFrameNumber> FMovieGraphQuickRender::GetPlaybackRange(const UMovieGraphQ
 	return TRange<FFrameNumber>::Inclusive(StartFrame, EndFrame);
 }
 
-void FMovieGraphQuickRender::PerformPreRenderSetup(const UMovieGraphQuickRenderSettings& InQuickRenderSettings)
+void FMovieGraphQuickRender::PerformPreRenderSetup(const EMovieGraphQuickRenderMode QuickRenderMode)
 {
 	// Adds the specified camera to the Camera Cut track in the given level sequence.
 	// If there's already a camera cut section within the Camera Cut track, a new one will be added immediately after.
@@ -729,12 +727,12 @@ void FMovieGraphQuickRender::PerformPreRenderSetup(const UMovieGraphQuickRenderS
 		return NewCamera;
 	};
 	
-	if (InQuickRenderSettings.QuickRenderMode == EMovieGraphQuickRenderMode::CurrentViewport)
+	if (QuickRenderMode == EMovieGraphQuickRenderMode::CurrentViewport)
 	{
 		ACameraActor* NewCamera = DuplicateViewportCamera();
 		AddCameraToLevelSequence(NewCamera, RenderingLevelSequence.Get());
 	}
-	else if (InQuickRenderSettings.QuickRenderMode == EMovieGraphQuickRenderMode::UseViewportCameraInSequence)
+	else if (QuickRenderMode == EMovieGraphQuickRenderMode::UseViewportCameraInSequence)
 	{
 		UMovieScene* CurrentMovieScene = RenderingLevelSequence.Get()->GetMovieScene();
 		const TRange<FFrameNumber> CurrentPlaybackRange = CurrentMovieScene->GetPlaybackRange();
@@ -753,7 +751,7 @@ void FMovieGraphQuickRender::PerformPreRenderSetup(const UMovieGraphQuickRenderS
 		ACameraActor* NewCamera = DuplicateViewportCamera();
 		AddCameraToLevelSequence(NewCamera, UtilityLevelSequence.Get(), CurrentPlaybackRange);
 	}
-	else if (InQuickRenderSettings.QuickRenderMode == EMovieGraphQuickRenderMode::SelectedCameras)
+	else if (QuickRenderMode == EMovieGraphQuickRenderMode::SelectedCameras)
 	{
 		for (const TWeakObjectPtr<ACameraActor>& SelectedCamera : CachedPrePieData.SelectedCameras)
 		{

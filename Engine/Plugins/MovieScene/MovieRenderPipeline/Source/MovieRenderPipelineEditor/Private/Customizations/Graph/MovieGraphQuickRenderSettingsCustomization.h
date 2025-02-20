@@ -35,9 +35,9 @@ public:
 		
 		UPackage::PackageSavedWithContextEvent.RemoveAll(this);
 
-		if (QuickRenderSettings.IsValid())
+		if (QuickRenderModeSettings.IsValid())
 		{
-			QuickRenderSettings->OnGraphChangedDelegate.RemoveAll(this);
+			QuickRenderModeSettings->OnGraphChangedDelegate.RemoveAll(this);
 		}
 	}
 
@@ -54,7 +54,7 @@ protected:
 		DetailBuilder->ForceRefreshDetails();
 
 		// Refresh the variable assignments (since the variables within the graph may have changed, thus the variable assignments need to be updated)
-		MoviePipeline::RefreshVariableAssignments(QuickRenderSettings->GraphPreset.LoadSynchronous(), QuickRenderSettings->GraphVariableAssignments, QuickRenderSettings.Get());
+		MoviePipeline::RefreshVariableAssignments(QuickRenderModeSettings->GraphPreset.LoadSynchronous(), QuickRenderModeSettings->GraphVariableAssignments, QuickRenderModeSettings.Get());
 	}
 
 	void RefreshLayout() const
@@ -77,19 +77,19 @@ protected:
 			return;
 		}
 
-		QuickRenderSettings = Cast<UMovieGraphQuickRenderSettings>(ObjectsBeingCustomized[0]);
-		if (!QuickRenderSettings.IsValid())
+		QuickRenderModeSettings = Cast<UMovieGraphQuickRenderModeSettings>(ObjectsBeingCustomized[0]);
+		if (!QuickRenderModeSettings.IsValid())
 		{
 			return;
 		}
 
 		// Hide the original assignments property (since it presents an asset picker).
 		const TSharedRef<IPropertyHandle> GraphVariableAssignmentsProperty =
-			InDetailBuilder.GetProperty(TEXT("GraphVariableAssignments"), UMovieGraphQuickRenderSettings::StaticClass());
+			InDetailBuilder.GetProperty(TEXT("GraphVariableAssignments"), UMovieGraphQuickRenderModeSettings::StaticClass());
 		InDetailBuilder.HideProperty(GraphVariableAssignmentsProperty);
 
 		// Refresh the UI if the graph preset changes (so the new variable assignments are displayed).
-		QuickRenderSettings->OnGraphChangedDelegate.AddSP(this, &FMovieGraphQuickRenderSettingsCustomization::RefreshLayout);
+		QuickRenderModeSettings->OnGraphChangedDelegate.AddSP(this, &FMovieGraphQuickRenderSettingsCustomization::RefreshLayout);
 
 		// Set up the category for variable assignments.
 		IDetailCategoryBuilder& PrimaryGraphVariablesCategory = InDetailBuilder.EditCategory(
@@ -101,7 +101,7 @@ protected:
 
 		// Set the variable assignments category as hidden by default, and add the variable assignments. Individual categories will be made visible if variables are added under them.
 		PrimaryGraphVariablesCategory.SetCategoryVisibility(false);
-		UE::MovieRenderPipelineEditor::Private::AddVariableAssignments(QuickRenderSettings->GraphVariableAssignments, PrimaryGraphVariablesCategory, DetailBuilder);
+		UE::MovieRenderPipelineEditor::Private::AddVariableAssignments(QuickRenderModeSettings->GraphVariableAssignments, PrimaryGraphVariablesCategory, DetailBuilder);
 
 		// Give the categories a specific ordering.
 		int32 SortOrder = 0;
@@ -115,8 +115,8 @@ private:
 	/** The details builder associated with the customization. */
 	IDetailLayoutBuilder* DetailBuilder = nullptr;
 
-	/** The quick render settings being displayed. */
-	TWeakObjectPtr<UMovieGraphQuickRenderSettings> QuickRenderSettings = nullptr;
+	/** The quick render mode settings being displayed. */
+	TWeakObjectPtr<UMovieGraphQuickRenderModeSettings> QuickRenderModeSettings = nullptr;
 };
 
 #undef LOCTEXT_NAMESPACE
