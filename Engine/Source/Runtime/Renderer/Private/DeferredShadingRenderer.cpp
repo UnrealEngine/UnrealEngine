@@ -1199,7 +1199,8 @@ void FDeferredShadingSceneRenderer::CommitFinalPipelineState()
 void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& InViews, FSceneTextures& SceneTextures, bool bIsEarlyDepthComplete,
 	FNaniteBasePassVisibility& InNaniteBasePassVisibility,
 	TArray<Nanite::FRasterResults, TInlineAllocator<2>>& NaniteRasterResults,
-	TArray<Nanite::FPackedView, SceneRenderingAllocator>& PrimaryNaniteViews)
+	TArray<Nanite::FPackedView, SceneRenderingAllocator>& PrimaryNaniteViews,
+	FRDGTextureRef FirstStageDepthBuffer)
 {
 	LLM_SCOPE_BYTAG(Nanite);
 	TRACE_CPUPROFILER_EVENT_SCOPE(InitNaniteRaster);
@@ -1446,7 +1447,8 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 					bDrawSceneViewsInOneNanitePass,
 					RasterResults,
 					SceneTextures.Depth.Target,
-					VelocityBuffer
+					VelocityBuffer,
+					FirstStageDepthBuffer
 				);
 				
 				// Sanity check (always force Z prepass)
@@ -2107,7 +2109,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			if (bNaniteEnabled && InViews.Num() > 0)
 			{
-				RenderNanite(GraphBuilder, InViews, SceneTextures, bIsEarlyDepthComplete, InNaniteBasePassVisibility, NaniteRasterResults, PrimaryNaniteViews);
+				RenderNanite(GraphBuilder, InViews, SceneTextures, bIsEarlyDepthComplete, InNaniteBasePassVisibility, NaniteRasterResults, PrimaryNaniteViews, FirstStageDepthBuffer);
 			}
 		}
 

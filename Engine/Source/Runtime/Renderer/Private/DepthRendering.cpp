@@ -600,18 +600,15 @@ void FDeferredShadingSceneRenderer::RenderPrePass(FRDGBuilder& GraphBuilder, TAr
 		// Copy depth buffer and render secondary depth pass if needed.
 		if(bUsesSecondStageDepthPass)
 		{
-			// We cannot use AddCopyTexturePass which do not support depth HTile copy on some platforms. So we do a custom copy using compute through UAV.
-			// On some platforms, this will also trigger a HTILE decompress when transitioning the depth surface as SRV (because the depth format cannot be read as is). So the source texture loses HTile optimizations.
-			// As such, the base pass might get slower.
-			// TODO: A proper solution would be an update to AddCopyTexturePass that also maintain the source texture HTile data.
-			FRDGTextureDesc FirstStageDepthBufferDesc = FRDGTextureDesc::Create2D(SceneDepthTexture->Desc.Extent, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV);
+			FRDGTextureDesc FirstStageDepthBufferDesc = FRDGTextureDesc::Create2D(SceneDepthTexture->Desc.Extent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_DepthStencilTargetable | TexCreate_ShaderResource);
 			*FirstStageDepthBuffer = GraphBuilder.CreateTexture(FirstStageDepthBufferDesc, TEXT("FirstStageDepthBuffer"));
+
 			for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
 			{
 				FViewInfo& View = InViews[ViewIndex];
-				if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly && View.bUsesSecondStageDepthPass)
+				if (View.bUsesSecondStageDepthPass)
 				{
-					AddViewDepthCopyCSPass(GraphBuilder, View, SceneDepthTexture, *FirstStageDepthBuffer);
+					DepthCopy::AddViewDepthCopyPSPass(GraphBuilder, View, SceneDepthTexture, *FirstStageDepthBuffer);
 				}
 			}
 

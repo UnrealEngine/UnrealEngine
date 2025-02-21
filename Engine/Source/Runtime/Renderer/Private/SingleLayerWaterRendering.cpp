@@ -24,6 +24,9 @@
 #include "RenderCore.h"
 #include "UnrealEngine.h"
 
+#include "DepthCopy.h"
+using namespace DepthCopy;
+
 DECLARE_GPU_STAT_NAMED(RayTracingWaterReflections, TEXT("Ray Tracing Water Reflections"));
 
 DECLARE_GPU_DRAWCALL_STAT(SingleLayerWaterDepthPrepass);
@@ -420,29 +423,6 @@ class FWaterRefractionCopyPS : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FWaterRefractionCopyPS, "/Engine/Private/SingleLayerWaterComposite.usf", "WaterRefractionCopyPS", SF_Pixel);
-
-class FCopyDepthPS : public FGlobalShader
-{
-public:
-	DECLARE_GLOBAL_SHADER(FCopyDepthPS);
-	SHADER_USE_PARAMETER_STRUCT(FCopyDepthPS, FGlobalShader);
-
-	class FMSAASampleCount : SHADER_PERMUTATION_SPARSE_INT("MSAA_SAMPLE_COUNT", 1, 2, 4, 8);
-	using FPermutationDomain = TShaderPermutationDomain<FMSAASampleCount>;
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS, DepthTextureMS)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FCopyDepthPS, "/Engine/Private/CopyDepthTexture.usf", "CopyDepthPS", SF_Pixel);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSingleLayerWaterDepthPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
