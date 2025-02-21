@@ -71,10 +71,7 @@ FSocketSubsystemEOS* FSocketSubsystemEOS::GetSocketSubsystemForWorld(UWorld* InW
 			if (NewWorld == InWorld)
 			{
 				SocketSubsystemEOSPerWorldMap.Add(InWorld, SocketSubsystem);
-
-				Result = &SocketSubsystem;
-
-				break;
+				return SocketSubsystem;
 			}
 		}
 	}
