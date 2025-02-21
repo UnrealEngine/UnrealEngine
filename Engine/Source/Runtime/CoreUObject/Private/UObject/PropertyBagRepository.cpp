@@ -623,7 +623,7 @@ UObject* FPropertyBagRepository::DuplicateInstanceDataObject(UObject* SourceOwne
 		// construct InstanceDataObject
 		FStaticConstructObjectParameters Params(SourceData->InstanceDataObject->GetClass());
 		Params.SetFlags |= EObjectFlags::RF_Transactional;
-		Params.Name = MakeUniqueObjectName(Outer, Params.Class, DestOwner->GetFName());
+		Params.Name = MakeUniqueObjectName(Outer, Params.Class, DestOwner->GetFName(), EUniqueObjectNameOptions::UniversallyUnique);
 		Params.Outer = Outer;
 		DestData.InstanceDataObject = StaticConstructObject_Internal(Params);
 		InstanceDataObjectToOwner.Add(DestData.InstanceDataObject, DestOwner);
@@ -809,7 +809,7 @@ UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchi
 	// Construct the IDO.
 	FStaticConstructObjectParameters Params(InstanceDataObjectClass);
 	Params.SetFlags |= EObjectFlags::RF_Transactional;
-	Params.Name = MakeUniqueObjectName(Outer, Params.Class, Owner->GetFName());
+	Params.Name = MakeUniqueObjectName(Outer, Params.Class, Owner->GetFName(), EUniqueObjectNameOptions::UniversallyUnique);
 	Params.Outer = Outer;
 	UObject* InstanceDataObject = StaticConstructObject_Internal(Params);
 
