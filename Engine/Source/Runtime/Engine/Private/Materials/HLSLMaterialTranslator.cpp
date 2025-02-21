@@ -7222,6 +7222,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 			case MD_Surface:
 			case MD_DeferredDecal:
 			case MD_PostProcess:
+			case MD_UI:
 				break;
 			default:
 				return Errorf(TEXT("Sampling a virtual texture is not supported for the %s material domain."), *MaterialDomainString(Domain));

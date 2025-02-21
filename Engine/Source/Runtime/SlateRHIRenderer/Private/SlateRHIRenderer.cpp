@@ -55,6 +55,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SlatePostProcessor.h"
 #include "Stats/ThreadIdleStats.h"
+#include "VT/VirtualTextureFeedbackResource.h"
 
 #if WITH_EDITORONLY_DATA
 #include "ShaderCompiler.h"
@@ -769,6 +770,12 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 		FSlateBatchData& BatchData = WindowElementList.GetBatchData();
 		FSlateBatchData& BatchDataHDR = WindowElementList.GetBatchDataHDR();
 
+		const bool bRequiresVirtualTextureFeedback = BatchData.IsVirtualTextureFeedbackRequired() || BatchDataHDR.IsVirtualTextureFeedbackRequired();
+		if (bRequiresVirtualTextureFeedback)
+		{
+			VirtualTexture::BeginFeedback(GraphBuilder);
+		}
+
 		const FSlateElementsBuffers SlateElementsBuffers = BuildSlateElementsBuffers(GraphBuilder, BatchData);
 		const FSlateElementsBuffers SlateElementsBuffersHDR = BuildSlateElementsBuffers(GraphBuilder, BatchDataHDR);
 
@@ -898,6 +905,11 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 			{
 				GEngine->StereoRenderingDevice->RenderTexture_RenderThread(RHICmdList, SwapChainTextureRHI, ViewportTextureRHI, WindowSize);
 			});
+		}
+
+		if (bRequiresVirtualTextureFeedback)
+		{
+			VirtualTexture::EndFeedback(GraphBuilder);
 		}
 
 		OnAddBackBufferReadyToPresentPassDelegate.Broadcast(GraphBuilder, *Inputs.Window, OutputTexture);

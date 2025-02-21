@@ -2087,34 +2087,6 @@ int32 SWorldPartitionEditorGrid2D::PaintMinimap(const FGeometry& AllottedGeometr
 				USlateThemeManager::Get().GetColor(EStyleColor::Black)
 			);
 		}
-
-		if (Texture2D->IsCurrentlyVirtualTextured())
-		{
-			FVirtualTexture2DResource* VTResource = static_cast<FVirtualTexture2DResource*>(Texture2D->GetResource());
-			const FVector2D ViewportSize = AllottedGeometry.GetLocalSize();
-			const FVector2D ScreenSpaceSize = MinimapBounds.GetSize();
-			const FVector2D ViewportPosition = MinimapBounds.Min;
-
-			FBox2D UVRegion = WorldMiniMapBrush.GetUVRegion();
-			const FVector2D UV0 = UVRegion.Min;
-			const FVector2D UV1 = UVRegion.Max;
-
-			const ERHIFeatureLevel::Type InFeatureLevel = GMaxRHIFeatureLevel;
-			const int32 MipLevel = -1;
-
-			UE::RenderCommandPipe::FSyncScope SyncScope;
-
-			ENQUEUE_RENDER_COMMAND(MakeTilesResident)(
-				[InFeatureLevel, VTResource, ScreenSpaceSize, ViewportPosition, ViewportSize, UV0, UV1, MipLevel](FRHICommandListImmediate& RHICmdList)
-			{
-				// AcquireAllocatedVT() must happen on render thread
-				IAllocatedVirtualTexture* AllocatedVT = VTResource->AcquireAllocatedVT();
-
-				IRendererModule& RenderModule = GetRendererModule();
-				RenderModule.RequestVirtualTextureTiles(AllocatedVT, ScreenSpaceSize, ViewportPosition, ViewportSize, UV0, UV1, MipLevel);
-				RenderModule.LoadPendingVirtualTextureTiles(RHICmdList, InFeatureLevel);
-			});
-		}
 	}
 
 	return LayerId;
