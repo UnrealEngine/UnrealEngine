@@ -109,7 +109,7 @@ UE::Tasks::FTask FMutableStreamRequest::Stream()
 					FByteBulkData& ByteBulkData = ModelStreamableBulkData->StreamableBulkData[Block.FileId];
 
 					HeapMemory->BulkReadRequests.Add(TSharedPtr<IBulkDataIORequest>(ByteBulkData.CreateStreamingRequest(
-						Block.Offset,
+						BulkDataFileOffset + Block.Offset,
 						(int64)Block.AllocatedMemoryView.Num(),
 						Priority,
 						&IOCallback,
@@ -124,7 +124,7 @@ UE::Tasks::FTask FMutableStreamRequest::Stream()
 						};
 
 					HeapMemory->ReadRequests.Add(TSharedPtr<IAsyncReadRequest>(Block.FileHandle->ReadRequest(
-						Block.Offset,
+						BulkDataFileOffset + Block.Offset,
 						(int64)Block.AllocatedMemoryView.Num(),
 						Priority,
 						&ReadRequestCallBack,
