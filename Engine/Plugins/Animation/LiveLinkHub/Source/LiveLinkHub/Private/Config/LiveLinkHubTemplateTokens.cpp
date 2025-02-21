@@ -27,9 +27,15 @@ void ULiveLinkHubNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& T
 void ULiveLinkHubNamingTokens::OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData)
 {
 	Super::OnPreEvaluate_Implementation(InEvaluationData);
-	if (const TSharedPtr<ILiveLinkHubSessionManager> SessionManager = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub").GetLiveLinkHub()->GetSessionManager())
+	if (const FLiveLinkHubModule* LiveLinkHubModule = FModuleManager::Get().GetModulePtr<FLiveLinkHubModule>("LiveLinkHub"))
 	{
-		SessionName = FPaths::GetBaseFilename(SessionManager->GetLastConfigPath());
+		if (const TSharedPtr<FLiveLinkHub> LiveLinkHub = LiveLinkHubModule->GetLiveLinkHub())
+		{
+			if (const TSharedPtr<ILiveLinkHubSessionManager> SessionManager = LiveLinkHub->GetSessionManager())
+			{
+				SessionName = FPaths::GetBaseFilename(SessionManager->GetLastConfigPath());
+			}
+		}
 	}
 }
 
