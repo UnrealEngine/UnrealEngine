@@ -979,6 +979,9 @@ namespace UnrealBuildTool
 					continue;
 				}
 
+				// We don't want to run these remotely since they are very lightweight but has lots of I/O
+				PreprocessAction.bCanExecuteRemotely = false;
+
 				AnalyzeCppFile(PreprocessAction, CompileEnvironment, OutputDir, Result, Graph);
 			}
 			return Result;
