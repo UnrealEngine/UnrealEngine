@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothPatternToDynamicMesh.h"
 #include "ChaosClothAsset/ClothPatternToDynamicMeshMappingSupport.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
+#include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Materials/MaterialInterface.h"
@@ -172,4 +173,71 @@ void FChaosClothAssetUpdateClothFromDynamicMeshNode::Evaluate(UE::Dataflow::FCon
 	}
 }
 
+FChaosClothAssetExtractWeightMapNode::FChaosClothAssetExtractWeightMapNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&WeightMap.StringValue, GET_MEMBER_NAME_CHECKED(FChaosClothAssetConnectableIStringValue, StringValue));
+	RegisterInputConnection(&DynamicMesh)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterOutputConnection(&ExtractedWeightMap);
+}
+
+void FChaosClothAssetExtractWeightMapNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&ExtractedWeightMap))
+	{
+		using namespace UE::Chaos::ClothAsset;
+
+		TArray<float> Result;
+
+		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
+		FCollectionClothConstFacade ClothFacade(ClothCollection);
+		if (ClothFacade.IsValid())
+		{
+			const FName WeightMapName(*GetValue<FString>(Context, &WeightMap.StringValue));
+			switch (MeshTarget)
+			{
+			default:
+			case EChaosClothAssetWeightMapMeshTarget::Simulation:
+				if (ClothFacade.HasWeightMap(WeightMapName))
+				{
+					Result = ClothFacade.GetWeightMap(WeightMapName);
+				}
+				break;
+			case EChaosClothAssetWeightMapMeshTarget::Render:
+				if (ClothFacade.HasUserDefinedAttribute<float>(WeightMapName, ClothCollectionGroup::RenderVertices))
+				{
+					Result = ClothFacade.GetUserDefinedAttribute<float>(WeightMapName, ClothCollectionGroup::RenderVertices);
+				}
+				break;
+			}
+
+			if (bReorderForDynamicMesh && !Result.IsEmpty())
+			{
+				if (const TObjectPtr<const UDynamicMesh> InMesh = GetValue(Context, &DynamicMesh))
+				{
+					const UE::Geometry::FDynamicMesh3& DynMesh = InMesh->GetMeshRef();
+					FClothPatternToDynamicMeshMappingSupport ClothMapping(DynMesh);
+
+					TArray<float> ReorderedResult;
+					ReorderedResult.Init(0.f, DynMesh.MaxVertexID());
+					for (int32 VertexID : DynMesh.VertexIndicesItr())
+					{
+						const int32 ClothMeshID = ClothMapping.GetOriginalVertexID(VertexID);
+						if (Result.IsValidIndex(ClothMeshID))
+						{
+							ReorderedResult[VertexID] = Result[ClothMeshID];
+						}
+					}
+
+					Result = MoveTemp(ReorderedResult);
+				}
+			}
+		}
+		SetValue(Context, MoveTemp(Result), &ExtractedWeightMap);
+	}
+}
 #undef LOCTEXT_NAMESPACE

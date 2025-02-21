@@ -3,6 +3,8 @@
 #pragma once 
 
 #include "Dataflow/DataflowNode.h"
+#include "ChaosClothAsset/ConnectableValue.h"
+#include "ChaosClothAsset/WeightMapNode.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "ClothCollectionToDynamicMeshNode.generated.h"
 
@@ -86,4 +88,44 @@ private:
 	/** Which UV Channel to use at Sim2D Positions */
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection", meta = (EditCondition = "bCopyUVsToSim2DPositions", EditConditionHides))
 	int32 UVChannelIndex = 0;
+};
+
+/** Extract a weight map from a Cloth Collection.
+ */
+USTRUCT(Meta = (DataflowCloth, Experimental))
+struct FChaosClothAssetExtractWeightMapNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetExtractWeightMapNode, "ExtractClothWeightMap", "Cloth", "Extract Cloth Weight Map")
+
+public:
+
+	FChaosClothAssetExtractWeightMapNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+private:
+
+	UPROPERTY(Meta = (DataflowInput))
+	FManagedArrayCollection Collection;
+
+	/** Name of the weight map to be extracted */
+	UPROPERTY(EditAnywhere, Category = "Extract Weight Map", Meta = (DataflowInput))
+	FChaosClothAssetConnectableIStringValue WeightMap = { TEXT("WeightMap") };
+
+	/** Type of the weight map to be extracted */
+	UPROPERTY(EditAnywhere, Category = "Extract Weight Map")
+	EChaosClothAssetWeightMapMeshTarget MeshTarget = EChaosClothAssetWeightMapMeshTarget::Simulation;
+
+	/** Reorder extracted weights to match the order of a DynamicMesh that was created via ClothCollectionToDynamicMesh */
+	UPROPERTY(EditAnywhere, Category = "Extract Weight Map")
+	bool bReorderForDynamicMesh = true;
+
+	/** Dynamic mesh used to reorder weights. */
+	UPROPERTY(meta = (DataflowInput, EditCondition = "bReorderForDynamicMesh"))
+	TObjectPtr<UDynamicMesh> DynamicMesh;
+
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<float> ExtractedWeightMap;
+
 };
