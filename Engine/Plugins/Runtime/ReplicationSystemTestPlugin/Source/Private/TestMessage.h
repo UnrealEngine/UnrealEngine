@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ObjectPtr.h"
 #include "Math/Vector.h"
 #include <cinttypes>
 
@@ -150,5 +151,11 @@ inline FTestMessage& operator<<(FTestMessage& Message, SIZE_T Value)
 	return Message << TStringBuilder<32>().Appendf(TEXT("%" SIZE_T_FMT), Value).ToString();
 }
 #endif
+
+template<typename T>
+inline FTestMessage& operator<<(FTestMessage& Message, const TObjectPtr<T>& ObjectPtr)
+{
+	return Message << TStringBuilder<512>().Appendf(TEXT("%s (%p)"), ToCStr(ObjectPtr.GetName()), ObjectPtr.Get());
+}
 
 }
