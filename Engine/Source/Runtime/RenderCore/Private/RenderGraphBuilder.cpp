@@ -632,7 +632,13 @@ FRDGBuilder::FAsyncDeleter::~FAsyncDeleter()
 	if (Function)
 	{
 		// Launch the task with a prerequisite on any previously launched RDG async delete task.
-		LastTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Function = MoveTemp(Function)]() mutable {}, MakeArrayView({ LastTask, Prerequisites }));
+		LastTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Function = MoveTemp(Function)] () mutable
+		{
+			// Call and release the contents of the function inside the task lamda.
+			Function();
+			Function = {};
+
+		}, MakeArrayView({ LastTask, Prerequisites }));
 	}
 }
 
