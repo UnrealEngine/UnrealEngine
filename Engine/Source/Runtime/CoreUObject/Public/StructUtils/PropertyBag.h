@@ -774,7 +774,7 @@ protected:
 	const void* GetValueAddress(const FPropertyBagPropertyDesc* Desc) const;
 	void* GetMutableValueAddress(const FPropertyBagPropertyDesc* Desc);
 	
-	UPROPERTY(EditAnywhere, Category="")
+	UPROPERTY(EditAnywhere, Category="", meta=(SequencerUseParentPropertyName=true))
 	FInstancedStruct Value;
 };
 
