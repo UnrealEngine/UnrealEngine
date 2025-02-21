@@ -96,6 +96,27 @@ namespace UE
 
 		namespace Private
 		{
+			void FindAllSockets(const UInterchangeBaseNodeContainer* NodeContainer, const FString& JointNodeId, const FString JointDisplayLabel, TMap<FString, TArray<FString>>& OutSocketsPerBoneMap)
+			{
+				const TArray<FString> ChildrenIds = NodeContainer->GetNodeChildrenUids(JointNodeId);
+				for (int32 ChildIndex = 0; ChildIndex < ChildrenIds.Num(); ++ChildIndex)
+				{
+					const FString& ChildUid = ChildrenIds[ChildIndex];
+					if (const UInterchangeSceneNode* ChildJointNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(ChildUid)))
+					{
+						if (FSkeletonHelper::IsValidSocket(NodeContainer, ChildJointNode))
+						{
+							//We found a socket add it to the map
+							TArray<FString>& Sockets = OutSocketsPerBoneMap.FindOrAdd(JointDisplayLabel);
+							Sockets.AddUnique(ChildUid);
+							//Socket cannot have children
+							continue;
+						}
+						FindAllSockets(NodeContainer, ChildrenIds[ChildIndex], ChildJointNode->GetDisplayLabel(), OutSocketsPerBoneMap);
+					}
+				}
+			}
+			
 			void FillMorphTargetMeshDescriptionsPerMorphTargetName(const FMeshNodeContext& MeshNodeContext
 																 , TMap<FString, TOptional<UE::Interchange::FMeshPayloadData>>& MorphTargetMeshDescriptionsPerMorphTargetName
 																 , UInterchangeSkeletalMeshFactory::FLodPayloads& LodPayloads
@@ -1053,7 +1074,8 @@ namespace UE
 				, UInterchangeSkeletalMeshFactory::FImportAssetObjectLODData& ImportAssetObjectLODDataRef
 				, const FTransform& GlobalOffsetTransform
 				, const UInterchangeSkeletalMeshLodDataNode* LodDataNode
-				, const bool bBakeMeshes)
+				, const bool bBakeMeshes
+				, bool bImportSockets)
 			{
 				if (!LodDataNode)
 				{
@@ -1093,7 +1115,8 @@ namespace UE
 					, ImportAssetObjectLODDataRef.RefBonesBinary
 					, ImportAssetObjectLODDataRef.bUseTimeZeroAsBindPose
 					, ImportAssetObjectLODDataRef.bDiffPose
-					, BoneNotBindNames);
+					, BoneNotBindNames
+					, bImportSockets);
 
 				FTransform RootJointNodeGlobalTransform;
 				ensure(RootJointNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, RootJointNodeGlobalTransform));
@@ -1243,6 +1266,9 @@ void UInterchangeSkeletalMeshFactory::CreatePayloadTasks(const FImportAssetObjec
 	bool bImportMorphTarget = true;
 	SkeletalMeshFactoryNode->GetCustomImportMorphTarget(bImportMorphTarget);
 
+	bool bImportSockets = false;
+	SkeletalMeshFactoryNode->GetCustomImportSockets(bImportSockets);
+
 	int32 LodCount = SkeletalMeshFactoryNode->GetLodDataCount();
 	TArray<FString> LodDataUniqueIds;
 	SkeletalMeshFactoryNode->GetLodDataUniqueIds(LodDataUniqueIds);
@@ -1295,6 +1321,7 @@ void UInterchangeSkeletalMeshFactory::CreatePayloadTasks(const FImportAssetObjec
 			, GlobalOffsetTransform
 			, LodDataNode
 			, bBakeMeshes
+			, bImportSockets
 		);
 
 		struct FInternalInstanceData
@@ -1393,6 +1420,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Beg
 	{
 		return ImportAssetResult;
 	}
+
+	bool bImportSockets = false;
+	SkeletalMeshFactoryNode->GetCustomImportSockets(bImportSockets);
 
 	UObject* ExistingAsset = Arguments.ReimportObject;
 	if (!ExistingAsset)
@@ -1594,7 +1624,8 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Beg
 			, RootJointNodeId
 			, ImportAssetObjectLODData.RefBonesBinary
 			, ImportAssetObjectLODData.bUseTimeZeroAsBindPose
-			, ImportAssetObjectLODData.bDiffPose);
+			, ImportAssetObjectLODData.bDiffPose
+			, bImportSockets);
 
 		if (bSpecifiedSkeleton && !SkeletonReference->IsCompatibleMesh(SkeletalMesh))
 		{
@@ -2177,6 +2208,88 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::End
 				Sockets.RemoveAt(SocketIndex, EAllowShrinking::No);
 			}
 		}
+
+		//Add imported sockets
+		bool bImportSockets = false;
+		SkeletalMeshFactoryNode->GetCustomImportSockets(bImportSockets);
+		UE::Interchange::Private::FContentInfo ContentInfo = UE::Interchange::Private::GetContentInfo(SkeletalMeshFactoryNode, ImportAssetObjectData.bIsReImport);
+		if (bImportSockets && !ContentInfo.bApplySkinningOnly)
+		{
+			FString RootSkeletonNodeUid;
+			//Find the Root skeleton uid
+			{
+				TArray<FString> LodDataUniqueIds;
+				SkeletalMeshFactoryNode->GetLodDataUniqueIds(LodDataUniqueIds);
+				//We import socket only for the base lod
+				const int32 LodIndex = 0;
+				if(LodDataUniqueIds.IsValidIndex(LodIndex))
+				{
+					FString LodUniqueId = LodDataUniqueIds[LodIndex];
+					const UInterchangeSkeletalMeshLodDataNode* LodDataNode = Cast<UInterchangeSkeletalMeshLodDataNode>(Arguments.NodeContainer->GetNode(LodUniqueId));
+					if (LodDataNode)
+					{
+						FString SkeletonNodeUid;
+						if (LodDataNode->GetCustomSkeletonUid(SkeletonNodeUid))
+						{
+							const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = Cast<UInterchangeSkeletonFactoryNode>(Arguments.NodeContainer->GetNode(SkeletonNodeUid));
+							if (SkeletonFactoryNode)
+							{
+								SkeletonFactoryNode->GetCustomRootJointUid(RootSkeletonNodeUid);
+							}
+						}
+					}
+				}
+			}
+			//If we find the root skeleton uid we can create the sockets
+			if(!RootSkeletonNodeUid.IsEmpty())
+			{
+				const FReferenceSkeleton& RefSkeleton = SkeletonReference->GetReferenceSkeleton();
+				TMap<FString, TArray<FString>> SocketsPerBoneMap;
+				UE::Interchange::Private::FindAllSockets(Arguments.NodeContainer, RootSkeletonNodeUid, RootSkeletonNodeUid, SocketsPerBoneMap);
+				for (const TPair<FString, TArray<FString>>& BoneAndSockets : SocketsPerBoneMap)
+				{
+					//Find the bone in the skeleton
+					const FString& BoneName = BoneAndSockets.Key;
+					int32 BoneIndex = RefSkeleton.FindBoneIndex(*BoneName);
+					if (RefSkeleton.IsValidIndex(BoneIndex))
+					{
+						//Add or update sockets
+						for (const FString& SocketNodeUid : BoneAndSockets.Value)
+						{
+							if (const UInterchangeSceneNode* SocketSceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(SocketNodeUid)))
+							{
+								const FString SocketNameString = SocketSceneNode->GetDisplayLabel();
+								
+								//Remove the SOCKET_ prefix from the socket node name
+								const int32 SocketPrefixLength = UInterchangeMeshFactoryNode::GetMeshSocketPrefix().Len();
+								FName SocketName = (SocketNameString.Len() > SocketPrefixLength) ? *FString(SocketNameString.RightChop(SocketPrefixLength)) : *SocketNameString;
+								USkeletalMeshSocket* Socket = SkeletalMesh->FindSocket(SocketName);
+								if (!Socket)
+								{
+									//Create the socket
+									Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh);
+									Socket->SocketName = SocketName;
+									Sockets.Add(Socket);
+								}
+
+								if(ensure(Socket))
+								{
+									//Update the socket bone here in case the socket exist but the bone change
+									Socket->BoneName = *BoneName;
+
+									FTransform LocalSocketTransform;
+									SocketSceneNode->GetCustomLocalTransform(LocalSocketTransform);
+									Socket->RelativeLocation = LocalSocketTransform.GetLocation();
+									Socket->RelativeRotation = LocalSocketTransform.GetRotation().Rotator();
+									Socket->RelativeScale = LocalSocketTransform.GetScale3D();
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
 		Sockets.Shrink();
 	}
 	else

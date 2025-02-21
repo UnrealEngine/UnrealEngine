@@ -195,20 +195,21 @@ private:
 	virtual bool SetNodeClassFromClassAttribute() override;
 
 	const UE::Interchange::FAttributeKey ClassNameAttributeKey = UE::Interchange::FBaseNodeStaticData::ClassTypeAttributeKey();
-	const UE::Interchange::FAttributeKey Macro_CustomImportMorphTargetKey = UE::Interchange::FAttributeKey(TEXT("ImportMorphTarget"));
-	const UE::Interchange::FAttributeKey Macro_CustomAddCurveMetadataToSkeletonKey = UE::Interchange::FAttributeKey(TEXT("AddCurveMetadataToSkeleton"));
-	const UE::Interchange::FAttributeKey Macro_CustomImportVertexAttributesKey = UE::Interchange::FAttributeKey(TEXT("ImportVertexAttributes"));
-	const UE::Interchange::FAttributeKey Macro_CustomSkeletonSoftObjectPathKey = UE::Interchange::FAttributeKey(TEXT("SkeletonSoftObjectPath"));
-	const UE::Interchange::FAttributeKey Macro_CustomCreatePhysicsAssetKey = UE::Interchange::FAttributeKey(TEXT("CreatePhysicsAsset"));
-	const UE::Interchange::FAttributeKey Macro_CustomPhysicAssetSoftObjectPathKey = UE::Interchange::FAttributeKey(TEXT("PhysicAssetSoftObjectPath"));
-	const UE::Interchange::FAttributeKey Macro_CustomImportContentTypeKey = UE::Interchange::FAttributeKey(TEXT("ImportContentType"));
-	const UE::Interchange::FAttributeKey Macro_CustomUseHighPrecisionSkinWeightsKey = UE::Interchange::FAttributeKey(TEXT("UseHighPrecisionSkinWeights"));
-	const UE::Interchange::FAttributeKey Macro_CustomThresholdPositionKey = UE::Interchange::FAttributeKey(TEXT("ThresholdPosition"));
-	const UE::Interchange::FAttributeKey Macro_CustomThresholdTangentNormalKey = UE::Interchange::FAttributeKey(TEXT("ThresholdTangentNormal"));
-	const UE::Interchange::FAttributeKey Macro_CustomThresholdUVKey = UE::Interchange::FAttributeKey(TEXT("ThresholdUV"));
-	const UE::Interchange::FAttributeKey Macro_CustomMorphThresholdPositionKey = UE::Interchange::FAttributeKey(TEXT("MorphThresholdPosition"));
-	const UE::Interchange::FAttributeKey Macro_CustomBoneInfluenceLimitKey = UE::Interchange::FAttributeKey(TEXT("BoneInfluenceLimit"));
-	const UE::Interchange::FAttributeKey Macro_CustomMergeMorphTargetShapeWithSameNameKey = UE::Interchange::FAttributeKey(TEXT("MergeMorphTargetShapeWithSameName"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ImportMorphTarget)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(AddCurveMetadataToSkeleton)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ImportVertexAttributes)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SkeletonSoftObjectPath)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(CreatePhysicsAsset)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(PhysicAssetSoftObjectPath)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ImportContentType)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseHighPrecisionSkinWeights)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ThresholdPosition)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ThresholdTangentNormal)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ThresholdUV)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(MorphThresholdPosition)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(BoneInfluenceLimit)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(MergeMorphTargetShapeWithSameName)
+	
 
 	bool ApplyCustomUseHighPrecisionSkinWeightsToAsset(UObject* Asset) const;
 	bool FillCustomUseHighPrecisionSkinWeightsFromAsset(UObject* Asset);

@@ -1833,6 +1833,14 @@ bool UInterchangeStaticMeshFactory::ImportConvexCollision(const FImportAssetObje
 
 bool UInterchangeStaticMeshFactory::ImportSockets(const FImportAssetObjectParams& Arguments, UStaticMesh* StaticMesh, const UInterchangeStaticMeshFactoryNode* FactoryNode)
 {
+	bool bImportSockets = false;
+	FactoryNode->GetCustomImportSockets(bImportSockets);
+	if (!bImportSockets)
+	{
+		//Skip Import sockets
+		return true;
+	}
+
 	TArray<FString> SocketUids;
 	FactoryNode->GetSocketUids(SocketUids);
 
@@ -1857,9 +1865,9 @@ bool UInterchangeStaticMeshFactory::ImportSockets(const FImportAssetObjectParams
 		if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(SocketUid)))
 		{
 			FString NodeDisplayName = SceneNode->GetDisplayLabel();
-			if (NodeDisplayName.StartsWith(TEXT("SOCKET_")))
+			if (NodeDisplayName.StartsWith(UInterchangeMeshFactoryNode::GetMeshSocketPrefix()))
 			{
-				NodeDisplayName.RightChopInline(sizeof("SOCKET_") - 1, EAllowShrinking::No);
+				NodeDisplayName.RightChopInline(UInterchangeMeshFactoryNode::GetMeshSocketPrefix().Len(), EAllowShrinking::No);
 			}
 			FName SocketName = FName(NodeDisplayName);
 			ImportedSocketNames.Add(SocketName);

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Nodes/InterchangeBaseNode.h"
+#include "InterchangeMeshFactoryNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -176,7 +177,7 @@ static bool IsSceneNodeASocket(const UInterchangeSceneNode* SceneNode)
 	// Generic pipeline determines where a scene node should be considered as a socket from its naming convention.
 	// This is no longer decided by the translator.
 	FString NodeDisplayName = SceneNode->GetDisplayLabel();
-	return NodeDisplayName.StartsWith(TEXT("SOCKET_"));
+	return NodeDisplayName.StartsWith(UInterchangeMeshFactoryNode::GetMeshSocketPrefix());
 }
 
 bool FInterchangePipelineMeshesUtilitiesContext::IsStaticMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer)

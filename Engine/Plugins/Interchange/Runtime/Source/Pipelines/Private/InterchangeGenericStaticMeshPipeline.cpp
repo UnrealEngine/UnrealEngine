@@ -427,6 +427,9 @@ UInterchangeStaticMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateStatic
 
 	StaticMeshFactoryNode->InitializeStaticMeshNode(StaticMeshUid, DisplayLabel, UStaticMesh::StaticClass()->GetName());
 	BaseNodeContainer->AddNode(StaticMeshFactoryNode);
+	
+	//Set the pipeline import sockets property
+	StaticMeshFactoryNode->SetCustomImportSockets(CommonMeshesProperties->bImportSockets);
 
 	if (CommonMeshesProperties->bKeepSectionsSeparate)
 	{

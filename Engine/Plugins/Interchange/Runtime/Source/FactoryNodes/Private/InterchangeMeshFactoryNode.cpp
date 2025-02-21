@@ -172,6 +172,12 @@ bool UInterchangeMeshFactoryNode::ShouldHideAttribute(const UE::Interchange::FAt
 
 #endif //WITH_EDITOR
 
+const FString& UInterchangeMeshFactoryNode::GetMeshSocketPrefix()
+{
+	static FString StaticMeshSocketPrefix = TEXT("SOCKET_");
+	return StaticMeshSocketPrefix;
+}
+
 int32 UInterchangeMeshFactoryNode::GetLodDataCount() const
 {
 	return LodDependencies.GetCount();
@@ -230,6 +236,15 @@ bool UInterchangeMeshFactoryNode::GetCustomKeepSectionsSeparate(bool& AttributeV
 bool UInterchangeMeshFactoryNode::SetCustomKeepSectionsSeparate(const bool& AttributeValue)
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(KeepSectionsSeparate, bool)
+}
+
+bool UInterchangeMeshFactoryNode::GetCustomImportSockets(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(ImportSockets, bool)
+}
+bool UInterchangeMeshFactoryNode::SetCustomImportSockets(const bool& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(ImportSockets, bool)
 }
 
 void UInterchangeMeshFactoryNode::GetSlotMaterialDependencies(TMap<FString, FString>& OutMaterialDependencies) const

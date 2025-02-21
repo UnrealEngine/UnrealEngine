@@ -50,6 +50,9 @@ public:
 #endif //WITH_EDITOR
 
 public:
+
+	static const FString& GetMeshSocketPrefix();
+
 	/** Return the number of LODs this static mesh has.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
 	int32 GetLodDataCount() const;
@@ -94,6 +97,14 @@ public:
 	/** Set whether sections with matching materials are kept separate and will not get combined. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
 	bool SetCustomKeepSectionsSeparate(const bool& AttributeValue);
+
+	/** Query whether the mesh factory should create sockets.*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool GetCustomImportSockets(bool& AttributeValue) const;
+
+	/** Set whether the mesh factory should create sockets.*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool SetCustomImportSockets(const bool& AttributeValue);
 
 	/** Retrieve the correspondence table between slot names and assigned materials for this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
@@ -191,19 +202,20 @@ public:
 
 private:
 
-	const UE::Interchange::FAttributeKey Macro_CustomVertexColorReplaceKey = UE::Interchange::FAttributeKey(TEXT("VertexColorReplace"));
-	const UE::Interchange::FAttributeKey Macro_CustomVertexColorIgnoreKey = UE::Interchange::FAttributeKey(TEXT("VertexColorIgnore"));
-	const UE::Interchange::FAttributeKey Macro_CustomVertexColorOverrideKey = UE::Interchange::FAttributeKey(TEXT("VertexColorOverride"));
-	const UE::Interchange::FAttributeKey Macro_CustomKeepSectionsSeparateKey = UE::Interchange::FAttributeKey(TEXT("KeepSectionsSeparate"));
-	const UE::Interchange::FAttributeKey Macro_CustomLODGroupKey = UE::Interchange::FAttributeKey(TEXT("LODGroup"));
-	const UE::Interchange::FAttributeKey Macro_CustomRecomputeNormalsKey = UE::Interchange::FAttributeKey(TEXT("RecomputeNormals"));
-	const UE::Interchange::FAttributeKey Macro_CustomRecomputeTangentsKey = UE::Interchange::FAttributeKey(TEXT("RecomputeTangents"));
-	const UE::Interchange::FAttributeKey Macro_CustomUseMikkTSpaceKey = UE::Interchange::FAttributeKey(TEXT("UseMikkTSpace"));
-	const UE::Interchange::FAttributeKey Macro_CustomComputeWeightedNormalsKey = UE::Interchange::FAttributeKey(TEXT("ComputeWeightedNormals"));
-	const UE::Interchange::FAttributeKey Macro_CustomUseHighPrecisionTangentBasisKey = UE::Interchange::FAttributeKey(TEXT("UseHighPrecisionTangentBasis"));
-	const UE::Interchange::FAttributeKey Macro_CustomUseFullPrecisionUVsKey = UE::Interchange::FAttributeKey(TEXT("UseFullPrecisionUVs"));
-	const UE::Interchange::FAttributeKey Macro_CustomUseBackwardsCompatibleF16TruncUVsKey = UE::Interchange::FAttributeKey(TEXT("UseBackwardsCompatibleF16TruncUVs"));
-	const UE::Interchange::FAttributeKey Macro_CustomRemoveDegeneratesKey = UE::Interchange::FAttributeKey(TEXT("RemoveDegenerates"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(VertexColorReplace)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(VertexColorIgnore)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(VertexColorOverride)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(KeepSectionsSeparate)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(LODGroup)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(RecomputeNormals)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(RecomputeTangents)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseMikkTSpace)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ComputeWeightedNormals)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseHighPrecisionTangentBasis)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseFullPrecisionUVs)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseBackwardsCompatibleF16TruncUVs)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(RemoveDegenerates)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ImportSockets)
 
 	UE::Interchange::TArrayAttributeHelper<FString> LodDependencies;
 	UE::Interchange::TMapAttributeHelper<FString, FString> SlotMaterialDependencies;
