@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RenderGraphDefinitions.h"
+#include "RHIUtilities.h"
 #include "CoreMinimal.h"
 
 #if RHI_RAYTRACING
@@ -11,21 +12,7 @@ class FGPUScene;
 struct FRayTracingCullingParameters;
 struct FDFVector3;
 
-/*
-* 
-* Each FRayTracingGeometryInstance can translate to multiple native TLAS instances (see FRayTracingGeometryInstance::NumTransforms).
-* 
-* The FRayTracingGeometryInstance array (ie: FRayTracingScene::Instances) used to create FRayTracingSceneRHI
-* can have mix of instances using GPUScene or CPU transforms.
-* In order to reduce the number of dispatches to build the native RayTracing Instance Buffer,
-* the upload buffer containing FRayTracingInstanceDescriptor is split in 2 sections, [GPUSceneInstances] [CPUInstances].
-* This way native GPUScene and CPU instance descriptors can be built in a single dispatch per type.
-* 
-* If the ray tracing scene contains multiple layers, the instance buffer is divided into multiple subranges as expected by the RHI.
-* 
-*/
-
-struct FRayTracingInstanceDescriptor
+struct UE_DEPRECATED(5.6, "Use FRayTracingInstanceBufferBuilder instead.") FRayTracingInstanceDescriptor
 {
 	uint32 GPUSceneInstanceOrTransformIndex;
 	uint32 OutputDescriptorIndex;
@@ -36,22 +23,14 @@ struct FRayTracingInstanceDescriptor
 	uint32 bApplyLocalBoundsTransform;
 };
 
-struct FRayTracingInstanceGroup
-{
-	uint32 BaseInstanceIndex : 30;
-	uint32 bIncrementUserDataPerInstance : 1;
-	uint32 bReuseInstance : 1;
-};
-
-static_assert(sizeof(FRayTracingInstanceGroup) == sizeof(uint32), "FRayTracingInstanceGroup is expected be same size as uint32.");
-
-struct FRayTracingInstanceGroupEntryRef
+struct UE_DEPRECATED(5.6, "Use FRayTracingInstanceBufferBuilder instead.") FRayTracingInstanceGroupEntryRef
 {
 	uint32 GroupIndex;
 	uint32 BaseIndexInGroup;
 };
 
-struct FRayTracingSceneInitializationData
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+struct UE_DEPRECATED(5.6, "Use FRayTracingInstanceBufferBuilder instead.") FRayTracingSceneInitializationData
 {
 	uint32 NumGPUInstanceGroups;
 	uint32 NumCPUInstanceGroups;
@@ -79,37 +58,19 @@ struct FRayTracingSceneInitializationData
 	UE_DEPRECATED(5.5, "No longer used as 'inline SBT' is managed using FShaderBindingTable.")
 	TArray<FRHIRayTracingGeometry*> PerInstanceGeometries;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRayTracingSceneInitializationData() = default;
 	FRayTracingSceneInitializationData(const FRayTracingSceneInitializationData&) = default;
 	FRayTracingSceneInitializationData& operator=(const FRayTracingSceneInitializationData&) = default;
 	FRayTracingSceneInitializationData(FRayTracingSceneInitializationData&&) = default;
 	FRayTracingSceneInitializationData& operator=(FRayTracingSceneInitializationData&&) = default;
 	~FRayTracingSceneInitializationData() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
+UE_DEPRECATED(5.6, "Use FRayTracingInstanceBufferBuilder instead.")
 RENDERER_API FRayTracingSceneInitializationData BuildRayTracingSceneInitializationData(TConstArrayView<FRayTracingGeometryInstance> Instances);
 
-// Helper function to fill upload buffers required by BuildRayTracingInstanceBuffer with instance descriptors
-// Transforms of CPU instances are copied to OutTransformData
+UE_DEPRECATED(5.6, "Use FRayTracingInstanceBufferBuilder instead.")
 RENDERER_API void FillRayTracingInstanceUploadBuffer(
-	FVector PreViewTranslation,
-	TConstArrayView<FRayTracingGeometryInstance> Instances,
-	TConstArrayView<uint32> InstanceGeometryIndices,
-	TConstArrayView<uint32> BaseUploadBufferOffsets,
-	TConstArrayView<uint32> BaseInstancePrefixSum,
-	TConstArrayView<FRayTracingInstanceGroupEntryRef> InstanceGroupEntryRefs,
-	uint32 NumGPUInstanceGroups,
-	uint32 NumCPUInstanceGroups,
-	uint32 NumGPUInstanceDescriptors,
-	uint32 NumCPUInstanceDescriptors,
-	TArrayView<FRayTracingInstanceGroup> OutInstanceGroupUploadData,
-	TArrayView<FRayTracingInstanceDescriptor> OutInstanceUploadData,
-	TArrayView<FVector4f> OutTransformData);
-
-UE_DEPRECATED(5.6, "No longer need to provide RayTracingSceneRHI.")
-inline void FillRayTracingInstanceUploadBuffer(
 	FRayTracingSceneRHIRef RayTracingSceneRHI,
 	FVector PreViewTranslation,
 	TConstArrayView<FRayTracingGeometryInstance> Instances,
@@ -119,78 +80,72 @@ inline void FillRayTracingInstanceUploadBuffer(
 	uint32 NumNativeGPUSceneInstances,
 	uint32 NumNativeCPUInstances,
 	TArrayView<FRayTracingInstanceDescriptor> OutInstanceUploadData,
-	TArrayView<FVector4f> OutTransformData)
-{
-	FillRayTracingInstanceUploadBuffer(
-		PreViewTranslation,
-		Instances,
-		InstanceGeometryIndices,
-		BaseUploadBufferOffsets,
-		BaseInstancePrefixSum,
-		{},
-		0,
-		0,
-		NumNativeGPUSceneInstances,
-		NumNativeCPUInstances,
-		{},
-		OutInstanceUploadData,
-		OutTransformData);
-}
+	TArrayView<FVector4f> OutTransformData);
 
+UE_DEPRECATED(5.6, "Use FRayTracingInstanceBufferBuilder instead.")
 RENDERER_API void BuildRayTracingInstanceBuffer(
 	FRHICommandList& RHICmdList,
 	const FGPUScene* GPUScene,
 	const FDFVector3& PreViewTranslation,
 	FRHIUnorderedAccessView* InstancesUAV,
-	FRHIShaderResourceView* InstanceGroupUploadSRV,
 	FRHIShaderResourceView* InstanceUploadSRV,
 	FRHIShaderResourceView* AccelerationStructureAddressesSRV,
 	FRHIShaderResourceView* CPUInstanceTransformSRV,
 	uint32 NumNativeGPUSceneInstances,
 	uint32 NumNativeCPUInstances,
-	uint32 NumGPUGroups,
-	uint32 NumCPUGroups,
-	uint32 NumGPUInstanceDescriptors,
-	uint32 NumCPUInstanceDescriptors,
 	const FRayTracingCullingParameters* CullingParameters,
 	FRHIUnorderedAccessView* OutputStatsUAV,
-	uint32 OutputStatsOffset,
 	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV);
 
-UE_DEPRECATED(5.6, "Need to provide InstanceGroupUploadSRV.")
-inline void BuildRayTracingInstanceBuffer(
-	FRHICommandList& RHICmdList,
-	const FGPUScene* GPUScene,
-	const FDFVector3& PreViewTranslation,
-	FRHIUnorderedAccessView* InstancesUAV,
-	FRHIShaderResourceView* InstanceUploadSRV,
-	FRHIShaderResourceView* AccelerationStructureAddressesSRV,
-	FRHIShaderResourceView* CPUInstanceTransformSRV,
-	uint32 NumNativeGPUSceneInstances,
-	uint32 NumNativeCPUInstances,
-	const FRayTracingCullingParameters* CullingParameters,
-	FRHIUnorderedAccessView* OutputStatsUAV,
-	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+class FRayTracingInstanceBufferBuilder
 {
-	BuildRayTracingInstanceBuffer(
-		RHICmdList,
-		GPUScene,
-		PreViewTranslation,
-		InstancesUAV,
-		nullptr,
-		InstanceUploadSRV,
-		AccelerationStructureAddressesSRV,
-		CPUInstanceTransformSRV,
-		NumNativeGPUSceneInstances,
-		NumNativeCPUInstances,
-		0,
-		0,
-		0,
-		0,
-		CullingParameters,
-		OutputStatsUAV,
-		0,
-		DebugInstanceGPUSceneIndexUAV);
-}
+public:
+
+	RENDERER_API void Init(TConstArrayView<FRayTracingGeometryInstance> InInstances, FVector InPreViewTranslation);
+
+	RENDERER_API void FillRayTracingInstanceUploadBuffer(FRHICommandList& RHICmdList);
+	RENDERER_API void FillAccelerationStructureAddressesBuffer(FRHICommandList& RHICmdList);
+
+	RENDERER_API void BuildRayTracingInstanceBuffer(
+		FRHICommandList& RHICmdList,
+		const FGPUScene* GPUScene,
+		const FRayTracingCullingParameters* CullingParameters,
+		FRHIUnorderedAccessView* InstancesUAV,
+		FRHIUnorderedAccessView* OutputStatsUAV,
+		uint32 OutputStatsOffset,
+		FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	RENDERER_API uint32 GetMaxNumInstances() const { return Data.NumNativeGPUSceneInstances + Data.NumNativeCPUInstances; }
+
+	RENDERER_API TConstArrayView<FRHIRayTracingGeometry*> GetReferencedGeometries() const { return Data.ReferencedGeometries; }
+	RENDERER_API TConstArrayView<uint32> GetInstanceGeometryIndices() const { return Data.InstanceGeometryIndices; }
+	RENDERER_API TConstArrayView<uint32> GetBaseInstancePrefixSum() const { return Data.BaseInstancePrefixSum; }
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+private:
+
+	TConstArrayView<FRayTracingGeometryInstance> Instances;
+	FVector PreViewTranslation;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRayTracingSceneInitializationData Data;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	FBufferRHIRef InstanceGroupUploadBuffer;
+	FShaderResourceViewRHIRef InstanceGroupUploadSRV;
+
+	FBufferRHIRef InstanceUploadBuffer;
+	FShaderResourceViewRHIRef InstanceUploadSRV;
+
+	FBufferRHIRef TransformUploadBuffer;
+	FShaderResourceViewRHIRef TransformUploadSRV;
+
+	FByteAddressBuffer AccelerationStructureAddressesBuffer;
+};
 
 #endif // RHI_RAYTRACING

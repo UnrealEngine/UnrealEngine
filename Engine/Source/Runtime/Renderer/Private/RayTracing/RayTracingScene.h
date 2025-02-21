@@ -180,7 +180,7 @@ private:
 
 	struct FLayer
 	{
-		FRayTracingSceneInitializationData InitializationData;
+		FRayTracingInstanceBufferBuilder InstanceBufferBuilder;
 
 		FRayTracingSceneRHIRef RayTracingSceneRHI;
 
@@ -197,17 +197,6 @@ private:
 		TRefCountPtr<FRDGPooledBuffer> RayTracingScenePooledBuffer;
 		FRDGBufferRef RayTracingSceneBufferRDG;
 		FRDGBufferSRVRef RayTracingSceneBufferSRV;
-
-		FBufferRHIRef InstanceGroupUploadBuffer;
-		FShaderResourceViewRHIRef InstanceGroupUploadSRV;
-
-		FBufferRHIRef InstanceUploadBuffer;
-		FShaderResourceViewRHIRef InstanceUploadSRV;
-
-		FBufferRHIRef TransformUploadBuffer;
-		FShaderResourceViewRHIRef TransformUploadSRV;
-
-		FByteAddressBuffer AccelerationStructureAddressesBuffer;
 
 		// Special data for debugging purposes
 		FRDGBufferRef InstanceDebugBuffer = nullptr;
