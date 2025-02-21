@@ -35,7 +35,7 @@
 #include "PipelineStateCache.h"
 #include "ClearQuad.h"
 #include "RendererModule.h"
-#include "VT/VirtualTextureFeedback.h"
+#include "VT/VirtualTextureFeedbackResource.h"
 #include "VT/VirtualTextureSystem.h"
 #include "GPUScene.h"
 #include "PathTracing.h"
@@ -3563,7 +3563,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
 			RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTextureUpdate);
 
-			VirtualTextureFeedbackEnd(GraphBuilder);
+			VirtualTexture::EndFeedback(GraphBuilder);
 		}
 
 		// After AddPostProcessingPasses in case of Lumen Visualizations writing to feedback

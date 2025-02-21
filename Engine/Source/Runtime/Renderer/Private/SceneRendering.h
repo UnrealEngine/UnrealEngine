@@ -2923,8 +2923,6 @@ private:
 
 // The noise textures need to be set in Slate too.
 RENDERER_API void UpdateNoiseTextureParameters(FViewUniformShaderParameters& ViewUniformShaderParameters);
-// The virtual texture feedback also needs to be set in Slate.
-RENDERER_API void UpdateVirtualTextureFeedbackParameters(FViewUniformShaderParameters& ViewUniformShaderParameters);
 
 struct FFastVramConfig
 {
@@ -3024,9 +3022,6 @@ void AddResolveSceneDepthPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewI
 
 /** Prepares virtual textures for feedback updates. */
 void VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FIntPoint SceneTextureExtent);
-
-/** Finalizes feedback and submits for readback. */
-void VirtualTextureFeedbackEnd(FRDGBuilder& GraphBuilder);
 
 /** Creates a half resolution checkerboard min / max depth buffer from the input full resolution depth buffer. */
 FRDGTextureRef CreateHalfResolutionDepthCheckerboardMinMax(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FRDGTextureRef SceneDepth);

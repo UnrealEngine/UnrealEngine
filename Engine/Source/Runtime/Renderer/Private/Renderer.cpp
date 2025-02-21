@@ -32,6 +32,7 @@
 #include "EditorPrimitivesRendering.h"
 #include "VisualizeTexturePresent.h"
 #include "ScreenSpaceDenoise.h"
+#include "VT/VirtualTextureFeedbackResource.h"
 #include "VT/VirtualTextureSystem.h"
 #include "PostProcess/TemporalAA.h"
 #include "CanvasRender.h"
@@ -575,7 +576,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
 			RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTextureUpdate);
 
-			VirtualTextureFeedbackEnd(GraphBuilder);
+			VirtualTexture::EndFeedback(GraphBuilder);
 		}
 	}
 }

@@ -53,7 +53,7 @@
 #include "MaterialSceneTextureId.h"
 #include "SkyAtmosphereRendering.h"
 #include "VisualizeTexture.h"
-#include "VT/VirtualTextureFeedback.h"
+#include "VT/VirtualTextureFeedbackResource.h"
 #include "VT/VirtualTextureSystem.h"
 #include "GPUSortManager.h"
 #include "MobileBasePassRendering.h"
@@ -1558,7 +1558,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTextureUpdate);
-		VirtualTextureFeedbackEnd(GraphBuilder);
+		VirtualTexture::EndFeedback(GraphBuilder);
 	}
 
 	if (bRendererOutputFinalSceneColor && bShouldRenderHZB && !bRequiresMultiPass)

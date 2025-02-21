@@ -57,8 +57,6 @@
 #include "VisualizeTexture.h"
 #include "VisualizeTexturePresent.h"
 #include "MeshDrawCommands.h"
-#include "VT/VirtualTextureSystem.h"
-#include "VT/VirtualTextureFeedback.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "IXRTrackingSystem.h"
 #include "IXRCamera.h"
@@ -110,6 +108,7 @@
 #include "EnvironmentComponentsFlags.h"
 #include "Math/RotationMatrix.h"
 #include "VolumetricCloudProxy.h"
+#include "VT/VirtualTextureFeedbackResource.h"
 #include "VT/VirtualTextureScalability.h"
 #include "VT/VirtualTextureSystem.h"
 #include "SceneRenderBuilder.h"
@@ -122,8 +121,6 @@
 -----------------------------------------------------------------------------*/
 
 DEFINE_LOG_CATEGORY(LogSceneCapture);
-
-static TGlobalResource<FVirtualTextureFeedbackBuffer> GVirtualTextureFeedbackBuffer;
 
 // This is an experimental optimization switch to render pre-pass depth for scene capture without calling the entire FDeferredShadingSceneRenderer::Render()
 int32 GSceneCaptureDepthPrepassOptimization = 0;
@@ -1152,33 +1149,6 @@ void UpdateNoiseTextureParameters(FViewUniformShaderParameters& ViewUniformShade
 	check(ViewUniformShaderParameters.SobolSamplingTexture);
 }
 
-static uint32 AlignVirtualTextureFeedbackTileSize(uint32 InTileSize)
-{
-	// Round to nearest power of two to ensure that shader maths is efficient and sampling sequence logic is simple.
-	return FMath::RoundUpToPowerOfTwo(FMath::Max(InTileSize, 1u));
-}
-
-static void UpdateVirtualTextureFeedbackParameters(uint32 InFrameIndex, uint32 InVirtualTextureFeedbackTileSize, FViewUniformShaderParameters& ViewUniformShaderParameters)
-{
-	ViewUniformShaderParameters.VTFeedbackBuffer = GVirtualTextureFeedbackBuffer.GetUAV();
-	ViewUniformShaderParameters.VirtualTextureFeedbackBufferSize = GVirtualTextureFeedbackBuffer.GetBufferSize();
-	
-	ViewUniformShaderParameters.VirtualTextureFeedbackShift = FMath::FloorLog2(InVirtualTextureFeedbackTileSize);
-	ViewUniformShaderParameters.VirtualTextureFeedbackMask = InVirtualTextureFeedbackTileSize - 1;
-	// Use some low(ish) discrepancy sequence to run over every pixel in the virtual texture feedback tile.
-	ViewUniformShaderParameters.VirtualTextureFeedbackJitterOffset = SampleVirtualTextureFeedbackSequence(InFrameIndex, InVirtualTextureFeedbackTileSize);
-	// SampleOffset is used to cycle through all VT samples in a material. It just needs to monotonically increase.
-	ViewUniformShaderParameters.VirtualTextureFeedbackSampleOffset = InFrameIndex;
-
-	ViewUniformShaderParameters.GlobalVirtualTextureMipBias = FVirtualTextureSystem::Get().GetGlobalMipBias();
-}
-
-void UpdateVirtualTextureFeedbackParameters(FViewUniformShaderParameters& ViewUniformShaderParameters)
-{
-	const uint32 VirtualTextureFeedbackTileSize = AlignVirtualTextureFeedbackTileSize(VirtualTextureScalability::GetVirtualTextureFeedbackFactor());
-	UpdateVirtualTextureFeedbackParameters(GFrameNumber, VirtualTextureFeedbackTileSize, ViewUniformShaderParameters);
-}
-
 void SetupPrecomputedVolumetricLightmapUniformBufferParameters(const FScene* Scene, FEngineShowFlags EngineShowFlags, FViewUniformShaderParameters& ViewUniformShaderParameters)
 {
 	if (Scene && Scene->VolumetricLightmapSceneData.HasData() && EngineShowFlags.VolumetricLightmap)
@@ -2056,8 +2026,12 @@ void FViewInfo::SetupUniformBufferParameters(
 	}
 
 	const uint32 VirtualTextureFrameIndex = ViewState ? ViewState->GetFrameIndex() : Family->FrameNumber;
-	const uint32 VirtualTextureFeedbackTileSize = AlignVirtualTextureFeedbackTileSize(Family->VirtualTextureFeedbackFactor);
-	UpdateVirtualTextureFeedbackParameters(VirtualTextureFrameIndex, VirtualTextureFeedbackTileSize, ViewUniformShaderParameters);
+	const uint32 VirtualTextureFeedbackTileSize = Family->VirtualTextureFeedbackFactor;
+	VirtualTexture::FFeedbackShaderParams Params;
+	VirtualTexture::GetFeedbackShaderParams(VirtualTextureFrameIndex, VirtualTextureFeedbackTileSize, Params);
+	VirtualTexture::UpdateViewUniformShaderParameters(Params, ViewUniformShaderParameters);
+
+	ViewUniformShaderParameters.GlobalVirtualTextureMipBias = FVirtualTextureSystem::Get().GetGlobalMipBias();
 
 	// GGX/Sheen LTC (used as BSDF or for rect light integration)
 	if (GSystemTextures.GGXLTCMat.IsValid() && GSystemTextures.GGXLTCAmp.IsValid())
@@ -6078,19 +6052,11 @@ void AddResolveSceneDepthPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewI
 
 void VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FIntPoint SceneTextureExtent)
 {
-	FIntPoint EffectiveBufferSize = SceneTextureExtent;
-	EffectiveBufferSize.X = FMath::Max(EffectiveBufferSize.X, 1);
-	EffectiveBufferSize.Y = FMath::Max(EffectiveBufferSize.Y, 1);
+	const FIntPoint FeedbackViewSize = FIntPoint(FMath::Max(SceneTextureExtent.X, 1), FMath::Max(SceneTextureExtent.Y, 1));
 	const uint32 FeedbackTileSize = Views.Num() > 0 ? Views[0].Family->VirtualTextureFeedbackFactor : VirtualTextureScalability::GetVirtualTextureFeedbackFactor();
-	const int32 FeedbackBufferSize = GetVirtualTextureFeedbackBufferSize(EffectiveBufferSize, AlignVirtualTextureFeedbackTileSize(FeedbackTileSize));
 	const ERHIFeatureLevel::Type FeatureLevel = Views.Num() > 0 ? Views[0].GetFeatureLevel() : GMaxRHIFeatureLevel;
 	
-	GVirtualTextureFeedbackBuffer.Begin(GraphBuilder, FeedbackBufferSize, FeatureLevel);
-}
-
-void VirtualTextureFeedbackEnd(FRDGBuilder& GraphBuilder)
-{
-	GVirtualTextureFeedbackBuffer.End(GraphBuilder);
+	VirtualTexture::BeginFeedback(GraphBuilder, FeedbackViewSize, FeedbackTileSize, FeatureLevel);
 }
 
 static TAutoConsoleVariable<int32> CVarHalfResDepthNoFastClear(
