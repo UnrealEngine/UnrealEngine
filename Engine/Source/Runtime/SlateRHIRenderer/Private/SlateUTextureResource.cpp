@@ -6,11 +6,17 @@
 FSlateBaseUTextureResource::FSlateBaseUTextureResource(UTexture* InTexture)
 	: TextureObject(InTexture)
 	, CachedSlatePostBuffers(ESlatePostRT::None)
+	, CachedIsVirtualTexture(false)
 {
 #if SLATE_CHECK_UOBJECT_RENDER_RESOURCES
 	ObjectWeakPtr = InTexture;
 	UpdateDebugName();
 #endif
+
+	if (TextureObject&& TextureObject->IsCurrentlyVirtualTextured())
+	{
+		CachedIsVirtualTexture = true;
+	}
 }
 
 FSlateBaseUTextureResource::~FSlateBaseUTextureResource()
@@ -35,6 +41,11 @@ ESlateShaderResource::Type FSlateBaseUTextureResource::GetType() const
 ESlatePostRT FSlateBaseUTextureResource::GetUsedSlatePostBuffers() const
 {
 	return CachedSlatePostBuffers;
+}
+
+bool FSlateBaseUTextureResource::RequiresVirtualTextureFeedback() const
+{
+	return CachedIsVirtualTexture;
 }
 
 #if SLATE_CHECK_UOBJECT_RENDER_RESOURCES

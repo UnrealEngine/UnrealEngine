@@ -75,6 +75,11 @@ public:
 	 */
 	virtual ESlatePostRT GetUsedSlatePostBuffers() const { return ESlatePostRT::None; }
 
+	/**
+	 * Does this resource require virtual texture feedback?
+	*/
+	virtual bool RequiresVirtualTextureFeedback() const { return false; }
+
 #if SLATE_CHECK_UOBJECT_RENDER_RESOURCES
 	virtual void CheckForStaleResources() const { }
 	bool Debug_IsDestroyed() const { return DestroyState != 0x21; }

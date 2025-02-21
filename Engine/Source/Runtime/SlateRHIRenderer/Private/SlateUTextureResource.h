@@ -22,6 +22,7 @@ public:
 	virtual uint32 GetHeight() const;
 	virtual ESlateShaderResource::Type GetType() const;
 	virtual ESlatePostRT GetUsedSlatePostBuffers() const override;
+	virtual bool RequiresVirtualTextureFeedback() const override;
 
 	/** Gets the RHI resource used for rendering and updates the last render time for texture streaming */
 	FTextureRHIRef AccessRHIResource()
@@ -60,6 +61,8 @@ protected:
 
 	/** Cached slate SlatePostRT assets / buffers in use */
 	ESlatePostRT CachedSlatePostBuffers;
+	/** Cached result of whether we use virtual textures */
+	bool CachedIsVirtualTexture;
 };
 
 

@@ -73,6 +73,7 @@ FSlateMaterialResource::FSlateMaterialResource(const UMaterialInterface& InMater
 	, Width(FMath::RoundToInt(InImageSize.X))
 	, Height(FMath::RoundToInt(InImageSize.Y))
 	, CachedSlatePostBuffers(ESlatePostRT::None)
+	, CachedUsesVirtualTextures(false)
 {
 #if SLATE_CHECK_UOBJECT_RENDER_RESOURCES
 	SlateMaterialResource::CheckInvalidUMaterial(InMaterialResource, NAME_None);
@@ -112,6 +113,8 @@ FSlateMaterialResource::FSlateMaterialResource(const UMaterialInterface& InMater
 						CachedSlatePostBuffers |= SlatePostBitflag;
 					}
 				}
+
+				CachedUsesVirtualTextures |= (OutUsedTexture && OutUsedTexture->IsCurrentlyVirtualTextured());
 			}
 		}
 	}
@@ -133,6 +136,11 @@ FSlateMaterialResource::~FSlateMaterialResource()
 ESlatePostRT FSlateMaterialResource::GetUsedSlatePostBuffers() const
 {
 	return CachedSlatePostBuffers;
+}
+
+bool FSlateMaterialResource::RequiresVirtualTextureFeedback() const
+{
+	return CachedUsesVirtualTextures;
 }
 
 bool FSlateMaterialResource::IsResourceValid() const

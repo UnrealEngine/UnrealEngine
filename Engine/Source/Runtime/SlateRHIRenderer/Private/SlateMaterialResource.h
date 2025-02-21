@@ -22,6 +22,7 @@ public:
 	virtual uint32 GetHeight() const override { return Height; }
 	virtual ESlateShaderResource::Type GetType() const override { return ESlateShaderResource::Material; }
 	virtual ESlatePostRT GetUsedSlatePostBuffers() const override;
+	virtual bool RequiresVirtualTextureFeedback() const override;
 	virtual bool IsResourceValid() const override;
 	//~ End FSlateShaderResource Interface.
 
@@ -65,6 +66,9 @@ private:
 
 	/** Cached slate SlatePostRT assets / buffers in use */
 	ESlatePostRT CachedSlatePostBuffers;
+
+	/** Cached result of whether we use virtual textures */
+	bool CachedUsesVirtualTextures;
 
 private:
 #if SLATE_CHECK_UOBJECT_RENDER_RESOURCES

@@ -164,6 +164,9 @@ public:
 	/** True if stencil buffer / clipping is needed. */
 	SLATECORE_API bool IsStencilClippingRequired() const;
 
+	/** True if virtual texture feedback is needed. */
+	SLATECORE_API bool IsVirtualTextureFeedbackRequired() const;
+
 	int32 GetFirstRenderBatchIndex() const { return FirstRenderBatchIndex; }
 	/** @return Total number of batched layers */
 	int32 GetNumLayers() const { return NumLayers; }
@@ -229,8 +232,10 @@ private:
 	/** Number of final render batches.  it is not the same as RenderBatches.Num(); */
 	int32 NumBatches;
 
-	/** */
+	/** true if slate rendering pass requires a stencil buffer */
 	bool bIsStencilBufferRequired;
+	/** true if slate rendering pass requires a virtual texture feedback buffer */
+	bool bRequiresVirtualTextureFeedback;
 };
 
 

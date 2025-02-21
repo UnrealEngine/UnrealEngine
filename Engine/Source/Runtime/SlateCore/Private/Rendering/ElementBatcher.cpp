@@ -80,6 +80,7 @@ FSlateBatchData::FSlateBatchData()
 	, NumLayers(0)
 	, NumBatches(0)
 	, bIsStencilBufferRequired(false)
+	, bRequiresVirtualTextureFeedback(false)
 {}
 
 FSlateBatchData::~FSlateBatchData() = default;
@@ -98,6 +99,7 @@ void FSlateBatchData::ResetData()
 	NumLayers = 0;
 
 	bIsStencilBufferRequired = false;
+	bRequiresVirtualTextureFeedback = false;
 }
 
 #define MAX_VERT_ARRAY_RECYCLE (200)
@@ -106,6 +108,11 @@ void FSlateBatchData::ResetData()
 bool FSlateBatchData::IsStencilClippingRequired() const
 {
 	return bIsStencilBufferRequired;
+}
+
+bool FSlateBatchData::IsVirtualTextureFeedbackRequired() const
+{
+	return bRequiresVirtualTextureFeedback;
 }
 
 FSlateRenderBatch& FSlateBatchData::AddRenderBatch(int32 InLayer, const FShaderParams& InShaderParams, const FSlateShaderResource* InResource, ESlateDrawPrimitive InPrimitiveType, ESlateShader InShaderType, ESlateDrawEffect InDrawEffects, ESlateBatchDrawFlag InDrawFlags, int8 SceneIndex)
@@ -235,6 +242,11 @@ void FSlateBatchData::MergeRenderBatches()
 			if (CurBatch.ClippingState)
 			{
 				bIsStencilBufferRequired |= CurBatch.ClippingState->GetClippingMethod() == EClippingMethod::Stencil;
+			}
+
+			if (const FSlateShaderResource* ShaderResource = CurBatch.GetShaderResource())
+			{
+				bRequiresVirtualTextureFeedback |= ShaderResource->RequiresVirtualTextureFeedback();
 			}
 
 #if 1  // Do batching at all?
