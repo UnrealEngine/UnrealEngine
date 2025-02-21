@@ -28,6 +28,8 @@ public:
 	{
 		FString SourceFilename;
 		bool bIsGeneratedByEngine = false;
+		int32 GeneratedFromLodIndex = INDEX_NONE;
+		bool bIsValidLodMorph = false;
 	};
 	TArray<FMorphLodInfo> MorphLodInfos;
 
