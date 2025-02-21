@@ -525,7 +525,12 @@ private:
 
 	/*Internal function for adding ControlRig*/
 	void AddControlRigInternal(UControlRig* InControlRig);
-	void TickManipulatableObjects(float DeltaTime);
+
+	/**
+	 * Updates the bound components (skeletal meshes or control rig component) and the control shapes so that all transform data are updated.
+	 * if InRig is empty, all rigs / control shapes will be updated.
+	 */
+	void TickManipulatableObjects(const TArray<TWeakObjectPtr<UControlRig>>& InRigs = TArray<TWeakObjectPtr<UControlRig>>()) const;
 
 	/* Check on tick to see if movie scene has changed, returns true if it has*/
 	bool CheckMovieSceneSig();
@@ -567,7 +572,13 @@ private:
 
 	// Post pose update handler
 	void OnPoseInitialized();
-	void PostPoseUpdate(const FEditorViewportClient* InViewportClient = nullptr) const;
+
+	/**
+	 * Updates the control shapes properties (transform, visibility, ...) depending on the current viewport state.
+	 * If InRig is empty, all control shapes will be updated.
+	 */
+	void PostPoseUpdate(const FEditorViewportClient* InViewportClient = nullptr, const TArray<TWeakObjectPtr<UControlRig>>& InRigs = TArray<TWeakObjectPtr<UControlRig>>()) const;
+	
 	void UpdateSelectabilityOnSkeletalMeshes(UControlRig* InControlRig, bool bEnabled);
 
 	bool IsMovingCamera(const FViewport* InViewport) const;
