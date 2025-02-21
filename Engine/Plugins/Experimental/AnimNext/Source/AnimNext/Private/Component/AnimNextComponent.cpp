@@ -44,7 +44,11 @@ void UAnimNextComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (InitMethod == EAnimNextModuleInitMethod::InitializeAndRun)
+	UWorld* World = GetWorld();
+	check(World);
+
+	if (InitMethod == EAnimNextModuleInitMethod::InitializeAndRun
+	|| (InitMethod == EAnimNextModuleInitMethod::InitializeAndPauseInEditor && World->WorldType != EWorldType::Editor && World->WorldType != EWorldType::EditorPreview))
 	{
 		SetEnabled(true);
 	}
