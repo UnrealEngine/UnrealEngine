@@ -557,7 +557,8 @@ void FGeometryCacheLevelSequenceBaker::Gather()
 								MaterialAsset = AsDynamic->Parent;
 							}
 
-							check(MaterialAsset->IsAsset());
+							check(MaterialAsset == nullptr || MaterialAsset->IsAsset());
+							
 							Info.Materials.Add(MaterialAsset);
 						}
 						ComponentInfosRef.Add(Name, MoveTemp(Info));
