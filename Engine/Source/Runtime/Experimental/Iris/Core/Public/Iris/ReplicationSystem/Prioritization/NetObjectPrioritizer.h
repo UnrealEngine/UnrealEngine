@@ -11,12 +11,27 @@ struct FNetObjectPrioritizationInfo;
 class UReplicationSystem;
 namespace UE::Net
 {
+	typedef uint32 FNetObjectPrioritizerHandle;
 	struct FReplicationInstanceProtocol;
 	struct FReplicationProtocol;
 	struct FReplicationView;
 }
 
-typedef uint32 FNetObjectPrioritizerHandle;
+namespace UE::Net
+{
+
+/** Used to represent an invalid handle to a prioritizer. */
+constexpr FNetObjectPrioritizerHandle InvalidNetObjectPrioritizerHandle = ~FNetObjectPrioritizerHandle(0);
+
+/**
+ * The handle of the default prioritizer.
+ * The first valid prioritizer definition will assume the role as default spatial prioritizer. All objects with a RepTag_WorldLocation tag 
+ * will be added to the default prioritizer. To override the behavior a prioritizer must be set via calls to the ReplicationSystem.
+ * @see UNetObjectPrioritizerDefinitions
+ */
+constexpr FNetObjectPrioritizerHandle DefaultSpatialNetObjectPrioritizerHandle = FNetObjectPrioritizerHandle(0);
+
+}
 
 /**
   * Parameters passed to UNetObjectPrioritizer::Prioritize.
@@ -187,14 +202,3 @@ public:
 protected:
 	IRISCORE_API UNetObjectPrioritizer();
 };
-
-/** Used to represent an invalid handle to a prioritizer. */
-constexpr FNetObjectPrioritizerHandle InvalidNetObjectPrioritizerHandle = ~FNetObjectPrioritizerHandle(0);
-
-/**
- * The handle of the default prioritizer.
- * The first valid prioritizer definition will assume the role as default spatial prioritizer. All objects with a RepTag_WorldLocation tag 
- * will be added to the default prioritizer. To override the behavior a prioritizer must be set via calls to the ReplicationSystem.
- * @see UNetObjectPrioritizerDefinitions
- */
-constexpr FNetObjectPrioritizerHandle DefaultSpatialNetObjectPrioritizerHandle = FNetObjectPrioritizerHandle(0);

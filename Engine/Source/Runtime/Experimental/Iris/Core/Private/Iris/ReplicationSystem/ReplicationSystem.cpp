@@ -1098,7 +1098,7 @@ void UReplicationSystem::SetStaticPriority(FNetRefHandle Handle, float Priority)
 	return Impl->ReplicationSystemInternal.GetPrioritization().SetStaticPriority(ObjectInternalIndex, Priority);
 }
 
-bool UReplicationSystem::SetPrioritizer(FNetRefHandle Handle, FNetObjectPrioritizerHandle Prioritizer)
+bool UReplicationSystem::SetPrioritizer(FNetRefHandle Handle, UE::Net::FNetObjectPrioritizerHandle Prioritizer)
 {
 	using namespace UE::Net::Private;
 
@@ -1117,7 +1117,7 @@ bool UReplicationSystem::SetPrioritizer(FNetRefHandle Handle, FNetObjectPrioriti
 	return ReplicationSystemInternal.GetPrioritization().SetPrioritizer(ObjectInternalIndex, Prioritizer);
 }
 
-FNetObjectPrioritizerHandle UReplicationSystem::GetPrioritizerHandle(const FName PrioritizerName) const
+UE::Net::FNetObjectPrioritizerHandle UReplicationSystem::GetPrioritizerHandle(const FName PrioritizerName) const
 {
 	return Impl->ReplicationSystemInternal.GetPrioritization().GetPrioritizerHandle(PrioritizerName);
 }
