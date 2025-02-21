@@ -3,6 +3,7 @@
 #include "MetaHumanVideoBaseLiveLinkSubjectCustomization.h"
 #include "MetaHumanVideoBaseLiveLinkSubjectSettings.h"
 #include "MetaHumanVideoBaseLiveLinkSubjectMonitorWidget.h"
+#include "MetaHumanLocalLiveLinkSubjectMonitorWidget.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
@@ -32,6 +33,8 @@ void FMetaHumanVideoBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 
 	IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Monitor", LOCTEXT("Monitor", "Monitor"), ECategoryPriority::Important);
 
+	TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> LocalLiveLinkSubjectMonitorWidget = SNew(SMetaHumanLocalLiveLinkSubjectMonitorWidget, Settings);
+
 	MonitorCategory.AddCustomRow(LOCTEXT("Monitor", "Monitor"))
 		.WholeRowContent()
 		[
@@ -39,7 +42,12 @@ void FMetaHumanVideoBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 			+ SVerticalBox::Slot()
 			.MaxHeight(400)
 			[
-				SNew(SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget, Settings)
+				SNew(SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget, Settings, LocalLiveLinkSubjectMonitorWidget)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				LocalLiveLinkSubjectMonitorWidget.ToSharedRef()
 			]
 		];
 }

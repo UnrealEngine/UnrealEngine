@@ -3,6 +3,7 @@
 #include "MetaHumanAudioBaseLiveLinkSubjectCustomization.h"
 #include "MetaHumanAudioBaseLiveLinkSubjectSettings.h"
 #include "MetaHumanAudioBaseLiveLinkSubjectMonitorWidget.h"
+#include "MetaHumanLocalLiveLinkSubjectMonitorWidget.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
@@ -32,6 +33,8 @@ void FMetaHumanAudioBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 
 	IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Monitor", LOCTEXT("Monitor", "Monitor"), ECategoryPriority::Important);
 
+	TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> LocalLiveLinkSubjectMonitorWidget = SNew(SMetaHumanLocalLiveLinkSubjectMonitorWidget, Settings);
+
 	MonitorCategory.AddCustomRow(LOCTEXT("Monitor", "Monitor"))
 		.WholeRowContent()
 		[
@@ -40,6 +43,11 @@ void FMetaHumanAudioBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 			.AutoHeight()
 			[
 				SNew(SMetaHumanAudioBaseLiveLinkSubjectMonitorWidget, Settings)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				LocalLiveLinkSubjectMonitorWidget.ToSharedRef()
 			]
 		];
 }

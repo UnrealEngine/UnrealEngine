@@ -14,14 +14,25 @@ void SMetaHumanLocalLiveLinkSubjectMonitorWidget::Construct(const FArguments& In
 {
 	Info = SNew(STextBlock);
 
+	StateLED = SNew(STextBlock)
+		.Font(FAppStyle::Get().GetFontStyle("FontAwesome.8"))
+		.Text(FText::FromString(FString(TEXT("\xf111")))); // = FEditorFontGlyphs::Circle but that is an editor module and we need runtime
+
+	StateLED->SetColorAndOpacity(StateColour);
+
 	ChildSlot
 	[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(0, 0, 0, 10)
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
 		[
 			Info.ToSharedRef()
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0, 0, 5, 0)
+		[
+			StateLED.ToSharedRef()
 		]
 	];
 
@@ -45,13 +56,18 @@ void SMetaHumanLocalLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::MetaHu
 		}
 		else
 		{
-			Info->SetText(FText::FromString(InPipelineData->GetErrorNodeMessage()));
+			Info->SetText(FText::FromString(FString::Printf(TEXT("State = Error (%s)"), *InPipelineData->GetErrorNodeMessage())));
+			StateLED->SetColorAndOpacity(FColor::Red);
 		}
 	}
 	else
 	{
 		FString InfoString;
-		InfoString += FString::Printf(TEXT("Frame = %05d"), InPipelineData->GetFrameNumber());
+		InfoString += FString::Printf(TEXT("State = %s"), *StateString);
+
+		InfoString += ExtraInfo;
+
+		InfoString += FString::Printf(TEXT("\nFrame = %05d"), InPipelineData->GetFrameNumber());
 
 		double Now = FPlatformTime::Seconds();
 
@@ -80,6 +96,15 @@ void SMetaHumanLocalLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::MetaHu
 
 		Info->SetText(FText::FromString(InfoString));
 	}
+}
+
+void SMetaHumanLocalLiveLinkSubjectMonitorWidget::SetState(const FString& InStateString, const FColor& InStateColour, const FString& InExtraInfo)
+{
+	StateString = InStateString;
+	StateColour = InStateColour;
+	ExtraInfo = InExtraInfo;
+
+	StateLED->SetColorAndOpacity(StateColour);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MetaHumanVideoBaseLiveLinkSubjectSettings.h"
+#include "MetaHumanLocalLiveLinkSubjectMonitorWidget.h"
 #include "SMetaHumanImageViewer.h"
 
 #include "Pipeline/PipelineData.h"
@@ -19,7 +20,7 @@ public:
 	SLATE_BEGIN_ARGS(SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings);
+	void Construct(const FArguments& InArgs, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings, TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> InLocalLiveLinkSubjectMonitorWidget);
 
 	//~Begin FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
@@ -30,7 +31,7 @@ private:
 
 	void OnUpdate(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 
-	TSharedPtr<STextBlock> Info;
+	TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> LocalLiveLinkSubjectMonitorWidget;
 
 	// 2D Image review window
 	TSharedPtr<SMetaHumanImageViewer> ImageViewer;

@@ -33,18 +33,24 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 		return;
 	}
 
-	IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Monitor", LOCTEXT("Monitor", "Monitor"), ECategoryPriority::Important);
+	// Only create the monitor widget if derived class of the settings has not already created it
+	TArray<FName> CategoryNames;
+	InDetailBuilder.GetCategoryNames(CategoryNames);
+	if (!CategoryNames.Contains("Monitor"))
+	{
+		IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Monitor", LOCTEXT("Monitor", "Monitor"), ECategoryPriority::Important);
 
-	MonitorCategory.AddCustomRow(LOCTEXT("Monitor", "Monitor"))
-		.WholeRowContent()
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
+		MonitorCategory.AddCustomRow(LOCTEXT("Monitor", "Monitor"))
+			.WholeRowContent()
 			[
-				SNew(SMetaHumanLocalLiveLinkSubjectMonitorWidget, Settings)
-			]
-		];
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SMetaHumanLocalLiveLinkSubjectMonitorWidget, Settings)
+				]
+			];
+	}
 
 	IDetailCategoryBuilder& RemoveCategory = InDetailBuilder.EditCategory("Remove", LOCTEXT("Remove", "Remove"), ECategoryPriority::Important);
 

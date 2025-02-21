@@ -24,6 +24,15 @@ enum class EHyprsenseRealtimeNodeDebugImage : uint8
 	Solver
 };
 
+UENUM()
+enum class EHyprsenseRealtimeNodeState : uint8
+{
+	Unknown = 0,
+	OK,
+	NoFace,
+	SubjectTooFar,
+};
+
 namespace UE::MetaHuman::Pipeline
 {
 

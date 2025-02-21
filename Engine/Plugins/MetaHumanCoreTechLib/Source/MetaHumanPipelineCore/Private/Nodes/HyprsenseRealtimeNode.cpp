@@ -130,6 +130,7 @@ FHyprsenseRealtimeNode::FHyprsenseRealtimeNode(const FString& InName) : FNode("H
 	Pins.Add(FPin("Animation Out", EPinDirection::Output, EPinType::Animation));
 	Pins.Add(FPin("Confidence Out", EPinDirection::Output, EPinType::Float));
 	Pins.Add(FPin("Debug UE Image Out", EPinDirection::Output, EPinType::UE_Image));
+	Pins.Add(FPin("State Out", EPinDirection::Output, EPinType::Int));
 }
 
 void FHyprsenseRealtimeNode::SetDebugImage(EHyprsenseRealtimeNodeDebugImage InDebugImage)
@@ -264,6 +265,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 	const FUEImageDataType& Input = InPipelineData->GetData<FUEImageDataType>(Pins[0]);
 	FFrameAnimationData AnimOut;
 	FUEImageDataType DebugImageOut;
+	EHyprsenseRealtimeNodeState State = EHyprsenseRealtimeNodeState::Unknown;
 	TArray<UE::NNE::FTensorBindingCPU> Inputs, Outputs;
 	bool bHaveFace = false;
 	float FaceScore = 0;
@@ -343,7 +345,8 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		const TArray<Bbox> ResultBoxes = HardNMS(Scores, Boxes, IouThreshold, ProbThreshold, DetectorOutSize, TopK);
 		if (ResultBoxes.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("No face detected"));
+			UE_LOG(LogMetaHumanPipeline, Verbose, TEXT("No face detected"));
+			State = EHyprsenseRealtimeNodeState::NoFace;
 		}
 		else
 		{
@@ -422,6 +425,8 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		if (FaceScore <= FaceScoreThreshold)
 		{
 			bFaceDetected = false;
+			UE_LOG(LogMetaHumanPipeline, Verbose, TEXT("No face detected"));
+			State = EHyprsenseRealtimeNodeState::NoFace;
 		}
 		else
 		{
@@ -603,12 +608,16 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			AnimOut.AnimationData = GuiToRawControlsUtils::ConvertGuiToRawControls(SolverControlMap);
 			AnimOut.AnimationQuality = EFrameAnimationQuality::PostFiltered;
 			check(AnimOut.AnimationData.Num() == 269);
+
+			// A head transform scale of less than 2 is an arbitrary indicator of subject being too far away 
+			State = HeadposeTransform(0, 0) > 2 ? EHyprsenseRealtimeNodeState::OK : EHyprsenseRealtimeNodeState::SubjectTooFar;
 		}
 	}
 
 	InPipelineData->SetData<FFrameAnimationData>(Pins[1], MoveTemp(AnimOut));
 	InPipelineData->SetData<float>(Pins[2], FaceScore);
 	InPipelineData->SetData<FUEImageDataType>(Pins[3], MoveTemp(DebugImageOut));
+	InPipelineData->SetData<int32>(Pins[4], static_cast<int32>(State));
 
 	return true;
 }
