@@ -43,7 +43,6 @@ from switchboard.devices.unreal.uassetparser import UassetParser
 from switchboard.listener_client import ListenerClient
 from switchboard.switchboard_logging import LOGGER
 from switchboard.tools.insights_launcher import InsightsLauncher
-from switchboard.util import p4_changelist_inspection
 from . import version_helpers
 from .listener_watcher import ListenerWatcher
 from .redeploy_dialog import RedeployListenerDialog
@@ -487,11 +486,11 @@ class MediaProfileSetting(LiveLinkPresetSetting):
 
 class SyncCategoryOption:
     ''' Used to represent a UGS sync filter category within a Setting. '''
-    def __init__(self, id: Union[str, uuid.UUID], name: str):
-        if isinstance(id, str):
-            id = uuid.UUID(id)
+    def __init__(self, catid: Union[str, uuid.UUID], name: str):
+        if isinstance(catid, str):
+            catid = uuid.UUID(catid)
 
-        self.id = id
+        self.catid = catid
         self.name = name
 
     def __str__(self) -> str:
@@ -501,7 +500,7 @@ class SyncCategoryOption:
     def __eq__(self, other: object):
         ''' Two category options compare equal if their UUIDs are equal. '''
         if isinstance(other, SyncCategoryOption):
-            return self.id == other.id
+            return self.catid == other.catid
         else:
             return False
 
@@ -761,7 +760,7 @@ class DeviceUnreal(Device):
             tool_tip='UnrealGameSync filter categories to include during sync',
             category="Source Control Settings",
         ).with_get_json_override_fn(
-            lambda val_list: [(str(x.id), x.name) for x in val_list]
+            lambda val_list: [(str(x.catid), x.name) for x in val_list]
         ).with_config_set_override_fn(
             lambda val_list: [
                 SyncCategoryOption(uuid.UUID(x[0]), x[1])
@@ -786,6 +785,16 @@ class DeviceUnreal(Device):
                 'this Switchboard configuration \n'),
             category="UE Settings",
         ),
+        'editor_target_override': StringSetting(
+            attr_name='editor_target_override',
+            nice_name='Editor Target Name Override',
+            value='',
+            placeholder_text='$(ProjectName)Editor',
+            tool_tip=(
+                "The name of your project's editor target. Typically $(ProjectName)Editor (which is inferred "
+                "automatically). This override only needs to be set if deviating from the standard convention."),
+            category='UE Settings',
+        )
     }
 
     if ENABLE_UGS_SUPPORT:
@@ -1073,9 +1082,32 @@ class DeviceUnreal(Device):
         self.auto_connect = False
 
         self.runtime_str = ""
+
+        # The CLs returned via p4 cstat query, or optimistically
+        # updated with the "inflight" values upon successful sync
+        # (Defined in the base class, documented here for context)
+        #self._project_changelist: Optional[int] = None
+        #self._engine_changelist: Optional[int] = None
+
+        # The CLs for which outstanding p4 syncs have been queued
         self.inflight_project_cl = None
         self.inflight_engine_cl = None
         self.inflight_sync_hash: Optional[str] = None
+
+        # The fields read from Build.version JSON
+        # (Written during sync by UGS/sbl_helper.py)
+        self._synced_changelist: Optional[int] = None
+        self._synced_compatible_cl: Optional[int] = None
+
+        # The fields read from UnrealEditor.version JSON
+        # (Written by UBT following a successful build of ANY project)
+        self._built_eng_changelist: Optional[int] = None
+        self._built_eng_compatible_cl: Optional[int] = None
+
+        # The fields read from (Project)Editor.target JSON
+        # (Written by UBT following a successful build of the active project)
+        self._built_proj_changelist: Optional[int] = None
+        self._built_proj_compatible_cl: Optional[int] = None
 
         listener_qt_handler = self.unreal_client.listener_qt_handler
         listener_qt_handler.listener_connecting.connect(
@@ -1460,7 +1492,7 @@ class DeviceUnreal(Device):
                 self._request_engine_changelist_number()
         else:
             self.widget.engine_changelist_label.hide()
-            self.widget.update_build_info(synched_cl=self.engine_changelist, built_cl=self.built_engine_changelist)
+            self.widget.update_build_info(self)
 
     def on_setting_exclude_from_build_changed(self, exclude_from_build):
         self.widget.update_exclude_from_build(exclude_from_build, not self.is_disconnected)
@@ -1500,16 +1532,35 @@ class DeviceUnreal(Device):
         _, msg = message_protocol.create_copy_file_from_listener_message(roles_file_path)
         self.unreal_client.send_message(msg)
 
-    def _request_unreal_editor_version_file(self):
+    def _request_version_files(self):
         '''
-        Requests the Engine/Binaries/[platform]/UnrealEditor.version file.
-        On success _on_receive_editor_version is called with the file content.
+        Requests the Build.version, UnrealEditor.version and $(Proj)Editor.target files.
+        On success, _on_receive_version_file is called with the file content.
         '''
-        engine_path = CONFIG.ENGINE_DIR.get_value(self.name).replace('"', '')
+        engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
+        uproj_path = CONFIG.UPROJECT_PATH.get_value(self.name)
+        proj_dir = os.path.dirname(uproj_path)
         platform_dir = self.platform_binary_directory
-        roles_file_path = os.path.join(os.path.dirname(engine_path), "Engine", "Binaries", platform_dir, "UnrealEditor.version")
-        _, msg = message_protocol.create_copy_file_from_listener_message(roles_file_path)
+
+        proj_name, _ = os.path.splitext(os.path.basename(uproj_path))
+        editor_target = DeviceUnreal.csettings['editor_target_override'].get_value()
+        if not editor_target:
+            editor_target = f'{proj_name}Editor'
+
+        build_version_path = os.path.join(engine_dir, 'Build', 'Build.version')
+        _, msg = message_protocol.create_copy_file_from_listener_message(build_version_path)
         self.unreal_client.send_message(msg)
+
+        editor_version_path = os.path.join(engine_dir, 'Binaries', platform_dir,
+                                           'UnrealEditor.version')
+        _, msg = message_protocol.create_copy_file_from_listener_message(editor_version_path)
+        self.unreal_client.send_message(msg)
+
+        proj_target_path = os.path.join(proj_dir, 'Binaries', platform_dir,
+                                        f'{editor_target}.target')
+        _, msg = message_protocol.create_copy_file_from_listener_message(proj_target_path)
+        self.unreal_client.send_message(msg)
+
 
     def _request_project_changelist_number(self):
         if not CONFIG.P4_ENABLED.get_value():
@@ -1747,8 +1798,8 @@ class DeviceUnreal(Device):
             incl_categories: list[SyncCategoryOption] = self.csettings[
                 'included_sync_categories'].get_value()
             if incl_categories:
-                incl_categories.sort(key=lambda cat: cat.id)
-                include_str = ','.join(str(cat.id) for cat in incl_categories)
+                incl_categories.sort(key=lambda cat: cat.catid)
+                include_str = ','.join(str(cat.catid) for cat in incl_categories)
                 sync_args += f' --include-categories="{include_str}"'
 
             if custom_view_str:
@@ -2587,7 +2638,7 @@ class DeviceUnreal(Device):
 
             # If you build and sync the engine, update its CL
             if CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
-
+                self._request_version_files()
                 if self.inflight_engine_cl:
                     self.engine_changelist = self.inflight_engine_cl
                     self.inflight_engine_cl = None
@@ -2631,7 +2682,7 @@ class DeviceUnreal(Device):
                 self._request_project_changelist_number()
                 if CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
                     self._request_engine_changelist_number()
-                    self._request_unreal_editor_version_file()
+                    self._request_version_files()
 
         elif UnrealJobs.CstatPrefix.value in program_name:
             output = get_stdout_str()
@@ -2697,9 +2748,9 @@ class DeviceUnreal(Device):
     def on_file_received(self, source_path, content):
         if source_path.endswith(DeviceUnreal.csettings["roles_filename"].get_value(self.name)):
             self._on_receive_roles(content)
-        elif "UnrealEditor" in source_path and source_path.endswith(".version"):
-            self._on_receive_editor_version(content)
-        
+        elif source_path.endswith('.version') or source_path.endswith('.target'):
+            self._on_receive_version_file(source_path, content)
+
     def _on_receive_roles(self, content):
         decoded_content = base64.b64decode(content).decode()
         tags = parse_unreal_tag_file(decoded_content.splitlines())
@@ -2716,15 +2767,31 @@ class DeviceUnreal(Device):
                 f"{self.name}: Please change the roles for this device in "
                 "the settings or in the unreal project settings!")
 
-    def _on_receive_editor_version(self, content):
+    def _on_receive_version_file(self, source_path: str, content):
         '''
-        Receives the Engine/Binaries/[platform]/UnrealEditor.version file _request_unreal_editor_version_file
+        Handles .version/.target files (see _request_version_files)
         '''
         decoded_content = base64.b64decode(content).decode()
         data = json.loads(decoded_content)
-        compatible_cl = data.get("CompatibleChangelist", None)
+
+        if source_path.endswith('.target'):
+            data = data.get('Version')
+
+        changelist = data.get('Changelist')
+        compatible_cl = data.get('CompatibleChangelist')
+
         for device in self.devices_sharing_workspace():
-            device.built_engine_changelist = compatible_cl
+            if source_path.endswith('Build.version'):
+                device._synced_changelist = changelist
+                device._synced_compatible_cl = compatible_cl
+            elif source_path.endswith('UnrealEditor.version'):
+                device._built_eng_changelist = changelist
+                device._built_eng_compatible_cl = compatible_cl
+            elif source_path.endswith('.target'):
+                device._built_proj_changelist = changelist
+                device._built_proj_compatible_cl = compatible_cl
+
+        self.device_qt_handler.signal_device_built_changelist_changed.emit(self)
 
     def on_file_receive_failed(self, source_path, error):
         if source_path.endswith(DeviceUnreal.csettings["roles_filename"].get_value(self.name)):
@@ -2733,7 +2800,8 @@ class DeviceUnreal(Device):
                 LOGGER.error(
                     f"{self.name}: Error receiving role file from listener and "
                     f"device claims to have these roles: {' | '.join(roles)}")
-                LOGGER.error(f"Error: {error}")
+
+        LOGGER.error(f"{self.name}: Error retrieving file {source_path}: {error}")
 
     def on_listener_programstdout(self, message):
         ''' Handles updates to stdout of programs
@@ -2910,7 +2978,7 @@ class DeviceUnreal(Device):
 
         if CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
             self._request_engine_changelist_number()
-            self._request_unreal_editor_version_file()
+            self._request_version_files()
 
     def transport_paths(self, device_recording):
         '''
@@ -3657,20 +3725,26 @@ class DeviceWidgetUnreal(DeviceWidget):
 
         self.project_changelist_label.show()
 
-    def update_engine_changelist(self, required_cl: str, synched_cl: str, built__cl: str):
+    def update_engine_changelist(
+        self,
+        required_cl: str,
+        device: DeviceUnreal,
+    ):
         if not CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
             return
 
-        self.engine_changelist_label.setText(f'E: {synched_cl}')
+        synced_cl = device.engine_changelist
+
+        self.engine_changelist_label.setText(f'E: {synced_cl}')
         if not self.exclude_from_build:
             self.engine_changelist_label.show()
 
         self.sync_button.show()
         self.build_button.show()
 
-        is_synched = required_cl is None or required_cl == synched_cl
+        is_synched = required_cl is None or required_cl == synced_cl
         self._set_engine_changelist_is_synched(is_synched)
-        self.update_build_info(synched_cl=synched_cl, built_cl=built__cl)
+        self.update_build_info(device)
 
     def _set_project_changelist_is_synched(self, is_synched: bool):
         self._is_project_synched = is_synched
@@ -3690,26 +3764,40 @@ class DeviceWidgetUnreal(DeviceWidget):
         needs_resync = not self._is_project_synched or not self._is_engine_synched
         sb_widgets.set_qt_property(self.sync_button, 'not_synched', needs_resync)
 
-    def update_build_info(self, synched_cl: str, built_cl: str):
-        if built_cl is not None and synched_cl is not None and CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
-            try:
-                earlier_cl = min(int(built_cl), int(synched_cl))
-                later_cl = max(int(built_cl), int(synched_cl))
-                self._needs_rebuild = p4_changelist_inspection.has_source_code_changes(
-                    earlier_cl,
-                    later_cl,
-                    CONFIG.P4_ENGINE_PATH.get_value()
-                )
-            except p4_changelist_inspection.P4Error as error:
-                LOGGER.error(f"Couldn't check {built_cl} - {built_cl} for source code changes."
-                             f" Reason: {error.message}")
-                # Assume that non-equal CL numbers have source changes
-                self._needs_rebuild = int(built_cl) != int(synched_cl)
-        else:
-            self._needs_rebuild = False
+    def update_build_info(
+        self,
+        device: DeviceUnreal,
+    ):
+        self._needs_rebuild = False
+        details = ''
 
-        desired_tooltip = f"Build changelist.\n\nBuild required.\nSynched: {synched_cl}\nBuilt: {built_cl}" \
-            if self._needs_rebuild else f"Build changelist (not required - built CL {built_cl} matches synched CL)"
+        if CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
+            eng_differs = device._built_eng_changelist != device._synced_changelist
+            eng_code_differs = device._built_eng_compatible_cl != device._synced_compatible_cl
+            if (eng_differs or eng_code_differs):
+                self._needs_rebuild = True
+                details += (f"\nBuilt engine CL {device._built_eng_changelist}"
+                            f" (Code {device._built_eng_compatible_cl})")
+
+            proj_differs = device._built_proj_changelist != device._synced_changelist
+            proj_code_differs = device._built_proj_compatible_cl != device._synced_compatible_cl
+            if (proj_differs or proj_code_differs):
+                self._needs_rebuild = True
+                details += (f"\nBuilt project CL {device._built_proj_changelist}"
+                            f" (Code {device._built_proj_compatible_cl})")
+
+        desired_tooltip = 'Build changelist'
+
+        if self._needs_rebuild:
+            desired_tooltip += "\n\nBuild required.\n\n"
+        else:
+            desired_tooltip += " (not required - built CL matches synced CL)\n\n"
+
+        desired_tooltip += (f"Synced: {device._synced_changelist} "
+                            f"(Code {device._synced_compatible_cl})")
+
+        desired_tooltip += details
+
         self._desired_build_button_tooltip = desired_tooltip
         self._update_build_button_tooltip()
         self._refresh_build_info_ui()
@@ -3746,10 +3834,10 @@ class DeviceWidgetUnreal(DeviceWidget):
         tooltip = base_tooltip
 
         if not is_synched:
-            tooltip += "\nNot synched to selected CL"
+            tooltip += "\nNot synced to selected CL"
 
         if self._needs_rebuild:
-            tooltip += "\nSynched CL not built"
+            tooltip += "\nSynced CL not built"
 
         label.setToolTip(tooltip)
 
