@@ -3354,7 +3354,7 @@ void ULevel::FixupActorFolders()
 							Folder->SetParent(*KeptParent);
 						}
 					}
-					Parent = Parent = Parent->GetParent();
+					Parent = Parent->GetParent();
 				}
 			}
 
