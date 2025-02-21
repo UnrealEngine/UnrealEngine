@@ -264,6 +264,18 @@ enum class EOnlineServices : uint8
 	Reserved_26,
 	Reserved_27,
 	// For game specific Online Services
+	// To make use of GameDefined_x, ideally it should do all these steps in module startup:
+	//	1. Read the EOnlineServices value from config, to avoid conflict with any other plugin while keeping it data-driven;
+	//			EOnlineServices XxxServices = EOnlineServices::GameDefined_0;
+	//			FString ConfigStr;
+	//			if (GConfig->GetString(TEXT("OnlineServicesXxx"), TEXT("ServicesEnumEntry"), ConfigStr, GEngineIni))
+	//			{
+	//				LexFromString(XxxServices, *ConfigStr);
+	//			}
+	//	2. Register the factory with that value;
+	//			FOnlineServicesRegistry::Get().RegisterServicesFactory(XxxServices, ...);
+	//	3. Optionally register the alias based on the value read from config  
+	//			RegisterAliasForGameDefined(XxxServices, TEXT("Xxx"));
 	GameDefined_0 = 28,
 	GameDefined_1,
 	GameDefined_2,
@@ -276,6 +288,7 @@ enum class EOnlineServices : uint8
 	Default = 255
 };
 
+COREONLINE_API void RegisterAliasForGameDefined(EOnlineServices Value, const TCHAR* InStr);
 COREONLINE_API const TCHAR* LexToString(EOnlineServices Value);
 COREONLINE_API void LexFromString(EOnlineServices& OutValue, const TCHAR* InStr);
 

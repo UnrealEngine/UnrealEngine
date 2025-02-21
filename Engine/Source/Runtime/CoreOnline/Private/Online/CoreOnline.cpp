@@ -5,10 +5,34 @@
 #include "Misc/LazySingleton.h"
 #include "Online/CoreOnlinePrivate.h"
 
+#define UE_ONLINE_ONLINESERVICES_MAX_LENGTH 16
+
 namespace UE::Online {
+
+static const uint32 OnlineServicesAliasArraySize = 4;
+TCHAR OnlineServicesAliasArray[OnlineServicesAliasArraySize][UE_ONLINE_ONLINESERVICES_MAX_LENGTH] = {};
+
+void RegisterAliasForGameDefined(EOnlineServices Value, const TCHAR* InStr)
+{
+	uint32 Index = (uint8)Value - (uint8)EOnlineServices::GameDefined_0;
+	check(Index >= 0 && Index < OnlineServicesAliasArraySize);
+	check(FCString::Strlen(InStr) < UE_ONLINE_ONLINESERVICES_MAX_LENGTH);
+	FCString::Strcpy(&OnlineServicesAliasArray[Index][0], UE_ONLINE_ONLINESERVICES_MAX_LENGTH, InStr);
+}
 
 const TCHAR* LexToString(EOnlineServices Value)
 {
+	if (Value >= EOnlineServices::GameDefined_0 && Value <= EOnlineServices((uint8)EOnlineServices::GameDefined_0 + OnlineServicesAliasArraySize))
+	{
+		uint32 Index = (uint8)Value - (uint8)EOnlineServices::GameDefined_0;
+		check(Index >= 0 && Index < OnlineServicesAliasArraySize);
+		const TCHAR* Alias = &OnlineServicesAliasArray[Index][0];
+		if (Alias[0] != TEXT('\0'))
+		{
+			return Alias;
+		}
+	}
+
 	switch (Value)
 	{
 	case EOnlineServices::Null:				return TEXT("Null");
@@ -194,6 +218,16 @@ void LexFromString(EOnlineServices& OutValue, const TCHAR* InStr)
 	}
 	else
 	{
+		for (uint32 Index = 0; Index < OnlineServicesAliasArraySize; ++Index)
+		{
+			const TCHAR* Alias = &OnlineServicesAliasArray[Index][0];
+			if (FCString::Stricmp(InStr, Alias) == 0)
+			{
+				OutValue = EOnlineServices((uint32)EOnlineServices::GameDefined_0 + Index);
+				return;
+			}
+		}
+
 		// Empty string is ok and gets mapped to "None". Anything else implies we are missing a case.
 		check(FCString::Strlen(InStr) == 0);
 		OutValue = EOnlineServices::None;
