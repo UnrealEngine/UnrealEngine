@@ -118,6 +118,26 @@ struct FMusicTempometerMPCParameterNames
 				!TimeSignatureDenominatorParameterName.IsNone() ||
 				!TempoParameterName.IsNone();
 	}
+
+	bool operator==(const FMusicTempometerMPCParameterNames& Other)
+	{
+		return	SecondsIncludingCountInParameterName == Other.SecondsIncludingCountInParameterName &&
+			BarsIncludingCountInParameterName == Other.BarsIncludingCountInParameterName &&
+			BeatsIncludingCountInParameterName == Other.BeatsIncludingCountInParameterName &&
+			SecondsFromBarOneParameterName == Other.SecondsFromBarOneParameterName &&
+			TimestampBarParameterName == Other.TimestampBarParameterName &&
+			TimestampBeatInBarParameterName == Other.TimestampBeatInBarParameterName &&
+			BarProgressParameterName == Other.BarProgressParameterName &&
+			BeatProgressParameterName == Other.BeatProgressParameterName &&
+			TimeSignatureNumeratorParameterName == Other.TimeSignatureNumeratorParameterName &&
+			TimeSignatureDenominatorParameterName == Other.TimeSignatureDenominatorParameterName &&
+			TempoParameterName == Other.TempoParameterName;
+	}
+
+	bool operator!=(const FMusicTempometerMPCParameterNames& Other)
+	{
+		return	!operator==(Other);
+	}
 };
 /**
  * Parameters used when creating/updating the corresponding Material Parameter Collection

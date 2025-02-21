@@ -21,6 +21,17 @@ void UMusicTempometerComponent::PostLoad()
 
 	// Fix up deprecated properties
 	const FName DeprecatedErroneousName = GetFName();
+
+	if (UMusicTempometerComponent* DefaultTempometer = GetClass()->GetDefaultObject<UMusicTempometerComponent>())
+	{
+		// If the CDO's parameter names and these parameter names don't match, they've already been edited.
+		// Don't overwrite with the deprecated names.
+		if (MPCParameters.CurrentFrameParameterNames != DefaultTempometer->MPCParameters.CurrentFrameParameterNames)
+		{
+			return;
+		}
+	}
+
 	if (SecondsIncludingCountInParameterName_DEPRECATED != DeprecatedErroneousName)
 	{
 		MPCParameters.CurrentFrameParameterNames.SecondsIncludingCountInParameterName = SecondsIncludingCountInParameterName_DEPRECATED;
