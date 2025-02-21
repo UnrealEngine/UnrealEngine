@@ -54,6 +54,7 @@ private:
 		else
 		{
 			static_assert(sizeof(ArgType) == 0, "Unsupported argument type passed to TStringOverload");
+			return false;
 		}
 	}
 
