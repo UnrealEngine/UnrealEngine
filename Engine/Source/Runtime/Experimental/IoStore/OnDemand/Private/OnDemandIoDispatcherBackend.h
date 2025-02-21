@@ -79,8 +79,6 @@ public:
 	virtual ~IOnDemandIoDispatcherBackend() = default;
 
 	virtual void SetBulkOptionalEnabled(bool bInEnabled) = 0;
-	virtual void SetEnabled(bool bInEnabled) = 0;
-	virtual bool IsEnabled() const = 0;
 	virtual void AbandonCache() = 0;
 	virtual void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const = 0;
 	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const = 0;

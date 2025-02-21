@@ -639,7 +639,7 @@ FIoStatus FOnDemandIoStore::InitializeStreamingBackend(const FOnDemandEndpointCo
 	{
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Failed to create streaming backend"));
 	}
-	StreamingBackend->SetEnabled(EnumHasAnyFlags(StreamingOptions, EOnDemandStreamingOptions::Enabled));
+
 	StreamingBackend->SetBulkOptionalEnabled(EnumHasAnyFlags(StreamingOptions, EOnDemandStreamingOptions::OptionalBulkDataDisabled) == false);
 
 	int32 BackendPriority = -10;
@@ -2093,7 +2093,6 @@ void FOnDemandIoStore::SetStreamingOptions(EOnDemandStreamingOptions Options)
 	StreamingOptions = Options;
 	if (StreamingBackend.IsValid())
 	{
-		StreamingBackend->SetEnabled(EnumHasAnyFlags(Options, EOnDemandStreamingOptions::Enabled));
 		StreamingBackend->SetBulkOptionalEnabled(EnumHasAnyFlags(Options, EOnDemandStreamingOptions::OptionalBulkDataDisabled) == false);
 	}
 }

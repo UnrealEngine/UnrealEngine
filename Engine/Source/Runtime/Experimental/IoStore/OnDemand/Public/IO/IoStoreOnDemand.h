@@ -393,12 +393,10 @@ public:
 /** Streaming options (IAS). */
 enum class EOnDemandStreamingOptions
 {
-	/** On-demand streaming disabled. */
-	Disabled					= 0,
-	/** On-demand streaming enabled. */
-	Enabled						= (1 << 0),
+	/** No special options enabled. */
+	Default						= 0,
 	/** Optional bulk data disabled. */
-	OptionalBulkDataDisabled	= (1 << 1)
+	OptionalBulkDataDisabled	= (1 << 0)
 };
 ENUM_CLASS_FLAGS(EOnDemandStreamingOptions);
 

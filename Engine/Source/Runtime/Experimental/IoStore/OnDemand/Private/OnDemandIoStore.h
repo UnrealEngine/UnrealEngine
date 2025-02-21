@@ -398,7 +398,7 @@ private:
 	TArray<FSharedPurgeRequest>				PurgeRequests;
 	UE::FMutex								RequestMutex;
 
-	EOnDemandStreamingOptions				StreamingOptions = EOnDemandStreamingOptions::Enabled;
+	EOnDemandStreamingOptions				StreamingOptions = EOnDemandStreamingOptions::Default;
 	bool									bTicking = false;
 	bool									bTickRequested = false;
 	TFuture<void>							TickFuture;

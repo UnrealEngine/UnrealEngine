@@ -834,8 +834,6 @@ public:
 
 	// I/O Http backend
 	virtual void SetBulkOptionalEnabled(bool bEnabled) override;
-	virtual void SetEnabled(bool bEnabled) override;
-	virtual bool IsEnabled() const override;
 	virtual void AbandonCache() override;
 	
 	virtual void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override;
@@ -1457,16 +1455,6 @@ void FOnDemandIoBackend::SetBulkOptionalEnabled(bool bEnabled)
 	BackendStatus.SetHttpOptionalBulkEnabled(bEnabled);
 }
 
-void FOnDemandIoBackend::SetEnabled(bool bEnabled)
-{
-	BackendStatus.SetHttpEnabled(bEnabled);
-}
-
-bool FOnDemandIoBackend::IsEnabled() const
-{
-	return BackendStatus.IsHttpEnabled();
-}
-
 void FOnDemandIoBackend::AbandonCache()
 {
 	BackendStatus.SetCacheEnabled(false);
@@ -1646,8 +1634,6 @@ uint32 FOnDemandIoBackend::Run()
 {
 	LLM_SCOPE_BYTAG(Ias);
 
-	BackendStatus.SetHttpEnabled(false); // Http is disabled until the thread starts up successfully
-
 	if (!CreateDefaultHostGroup())
 	{
 		return 0;
@@ -1669,13 +1655,15 @@ uint32 FOnDemandIoBackend::Run()
 
 	if (ConnectionTest(DefaultHostGroup.GetPrimaryHostUrl(), DefaultHostGroup.GetTestPath(), GIasHttpTimeOutMs))
 	{
-		BackendStatus.SetHttpEnabled(true);
 		Stats.OnHttpConnected();
+		
 	}
 	else
 	{
 		DefaultHostGroup.Disconnect();
 	}
+
+	BackendStatus.SetHttpEnabled(true);
 
 	const double InitTime = FPlatformTime::Seconds() - InitStart;
 	UE_LOG(LogIas, Display, TEXT("HostGroup init took %.3f seconds"), InitTime);
