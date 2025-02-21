@@ -213,7 +213,6 @@ struct CONTROLRIG_API FChannelMapInfo
 	TArray<uint32> ConstraintsIndex; //constraints data
 };
 
-
 struct FMovieSceneControlRigSpaceChannel;
 
 /**
@@ -367,11 +366,28 @@ public:
 	//Function to save control rig key when recording.
 	void RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode);
 
+	struct FLoadAnimSequenceData
+	{
+		//key reduce
+		bool bKeyReduce = false;
+		// key reduction tolerance
+		float Tolerance = 0.5;
+		//Whether to rest to default control states
+		bool bResetControls = true;
+		//Frame to Insert at
+		FFrameNumber StartFrame;
+		//If set only load the animation from the specified range
+		TOptional<TRange<FFrameNumber>> AnimFrameRange;
+	};
+	
 	//Function to load an Anim Sequence into this section. It will automatically resize to the section size.
-	//Will return false if fails or is canceled
+	//Will return false if fails or is canceled	
+	virtual bool LoadAnimSequenceIntoThisSection(UAnimSequence* Sequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, const FLoadAnimSequenceData& LoadData, EMovieSceneKeyInterpolation Interpolation);
+	
+	UE_DEPRECATED(5.6, "LoadAnimSequenceIntoThisSection without taking FLoadAnimSequenceData data is deprecated")
 	virtual bool LoadAnimSequenceIntoThisSection(UAnimSequence* Sequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, const FFrameNumber& InStartFrame, EMovieSceneKeyInterpolation InInterpolation);
 
-	UE_DEPRECATED(5.5, "LoadAnimSequenceIntoThisSection without taking a sequence start frame is deprecated, use version that takes start frame instead")
+	UE_DEPRECATED(5.5, "LoadAnimSequenceIntoThisSection without taking FLoadAnimSequenceData data is deprecated")
 	virtual bool LoadAnimSequenceIntoThisSection(UAnimSequence* Sequence, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, FFrameNumber InStartFrame , EMovieSceneKeyInterpolation InInterpolation);
 #endif
 	

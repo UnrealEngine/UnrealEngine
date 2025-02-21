@@ -1273,8 +1273,9 @@ void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSeq
 							FSmartReduceParams SmartReduce;
 							SmartReduce.TolerancePercentage = KeyReduceTolerance;
 							SmartReduce.SampleRate = BakeFrameRate;
+							TOptional<TRange<FFrameNumber>> AnimFrameRamge; //use whole range there
 							FControlRigParameterTrackEditor::LoadAnimationIntoSection(SequencerPtr, AnimSequence, SkelMeshComp, FFrameNumber(0),
-								bKeyReduce, SmartReduce, bResetControls, ParamSection);
+								bKeyReduce, SmartReduce, bResetControls, AnimFrameRamge, ParamSection);
 						}
 						SequencerPtr->EmptySelection();
 						SequencerPtr->SelectSection(ParamSection);

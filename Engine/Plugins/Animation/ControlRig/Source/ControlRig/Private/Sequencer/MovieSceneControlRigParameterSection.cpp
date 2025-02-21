@@ -3439,10 +3439,28 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAnimSequence* AnimSequence, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, FFrameNumber InStartFrame, EMovieSceneKeyInterpolation InInterpolation)
 {
 	FFrameNumber SequenceStart = UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
-	return LoadAnimSequenceIntoThisSection(AnimSequence, SequenceStart, MovieScene, BoundObject, bKeyReduce, Tolerance, bResetControls, InStartFrame, InInterpolation);
+	UMovieSceneControlRigParameterSection::FLoadAnimSequenceData Data;
+	Data.bKeyReduce = bKeyReduce;
+	Data.Tolerance = Tolerance;
+	Data.bResetControls = bResetControls;
+	Data.StartFrame = InStartFrame;
+	return LoadAnimSequenceIntoThisSection(AnimSequence, SequenceStart, MovieScene, BoundObject, Data, InInterpolation);
 }
 
 bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAnimSequence* AnimSequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, bool bKeyReduce, float Tolerance, bool bResetControls, const FFrameNumber& InStartFrame, EMovieSceneKeyInterpolation InInterpolation)
+{
+	UMovieSceneControlRigParameterSection::FLoadAnimSequenceData Data;
+	Data.bKeyReduce = bKeyReduce;
+	Data.Tolerance = Tolerance;
+	Data.bResetControls = bResetControls;
+	Data.StartFrame = InStartFrame;
+
+	return LoadAnimSequenceIntoThisSection(AnimSequence, SequenceStart, MovieScene, BoundObject, Data, InInterpolation);
+}
+
+//Function to load an Anim Sequence into this section. It will automatically resize to the section size.
+//Will return false if fails or is canceled	
+bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAnimSequence* AnimSequence, const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject, const FLoadAnimSequenceData& LoadData, EMovieSceneKeyInterpolation InInterpolation)
 {
 	USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(BoundObject);
 	
@@ -3474,7 +3492,7 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 	float Length = AnimSequence->GetPlayLength();
 	const FFrameRate& FrameRate = AnimSequence->GetSamplingFrameRate();
 
-	FFrameNumber StartFrame = SequenceStart + InStartFrame;
+	FFrameNumber StartFrame = SequenceStart + LoadData.StartFrame;
 	FFrameNumber EndFrame = TickResolution.AsFrameNumber(Length) + StartFrame;
 
 	Modify();
@@ -3486,9 +3504,10 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 	}
 	ControlRig->Modify();
 
+	
 	const int32 NumberOfKeys = AnimSequence->GetDataModel()->GetNumberOfKeys();
 	FFrameNumber FrameRateInFrameNumber = TickResolution.AsFrameNumber(FrameRate.AsInterval());
-	int32 ExtraProgress = bKeyReduce ? FloatChannels.Num() : 0;
+	int32 ExtraProgress = LoadData.bKeyReduce ? FloatChannels.Num() : 0;
 	
 	FScopedSlowTask Progress(NumberOfKeys + ExtraProgress, LOCTEXT("BakingToControlRig_SlowTask", "Baking To Control Rig..."));	
 	Progress.MakeDialog(true);
@@ -3517,7 +3536,7 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 
 	// copy the hierarchy from the CDO into the target control rig.
 	// this ensures that the topology version matches in case of a dynamic hierarchy
-	if (bResetControls)
+	if (LoadData.bResetControls)
 	{
 		if(!ControlRig->GetClass()->IsNative())
 		{
@@ -3537,18 +3556,29 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 	{
 		ControlRig->SetBoneInitialTransformsFromRefSkeleton(Skeleton->GetReferenceSkeleton());
 	}
-	if (bResetControls)
+	if (LoadData.bResetControls)
 	{
 		ControlRig->RequestConstruction();
 		ControlRig->Evaluate_AnyThread();
 	}
 
-	for (int32 Index = 0; Index < NumberOfKeys; ++Index)
+	int32 Index = 0;
+	int32 EndIndex = NumberOfKeys - 1; 
+	const int32 LastIndex = EndIndex;
+	if (LoadData.AnimFrameRange.IsSet())
+	{
+		Index = (int32)(LoadData.AnimFrameRange.GetValue().GetLowerBoundValue().Value);
+		Index = Index > (LastIndex) ? LastIndex : Index;
+		EndIndex = (int32)(LoadData.AnimFrameRange.GetValue().GetUpperBoundValue().Value);
+		EndIndex = EndIndex > (LastIndex) ? LastIndex : EndIndex;
+	}
+	int32 KeyIndex = 0;
+	for (; Index <= EndIndex; ++Index)
 	{
 		const float SequenceSecond = AnimSequence->GetTimeAtFrame(Index);
-		const FFrameNumber FrameNumber = StartFrame + (FMath::Max(FrameRateInFrameNumber.Value, 1) * Index);
-
-		if (bResetControls)
+		const FFrameNumber FrameNumber = StartFrame + (FMath::Max(FrameRateInFrameNumber.Value, 1) * KeyIndex);
+		++KeyIndex;
+		if (LoadData.bResetControls)
 		{
 			SourceHierarchy->ResetPoseToInitial();
 			SourceHierarchy->ResetCurveValues();
@@ -3581,14 +3611,14 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 			}
 		}
 
-		if (Index == 0)
+		if (KeyIndex == 0)
 		{
 			//to make sure the first frame looks good we need to do this first. UE-100069
 			ControlRig->Execute(FRigUnit_InverseExecution::EventName);
 		}
 		ControlRig->Execute(FRigUnit_InverseExecution::EventName);
 
-		RecordControlRigKey(FrameNumber, Index == 0, InInterpolation);
+		RecordControlRigKey(FrameNumber, KeyIndex == 0, InInterpolation);
 		Progress.EnterProgressFrame(1);
 		if (Progress.ShouldCancel())
 		{
@@ -3596,11 +3626,11 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 		}
 	}
 
-	if (bKeyReduce)
+	if (LoadData.bKeyReduce)
 	{
 		FKeyDataOptimizationParams Params;
 		Params.bAutoSetInterpolation = true;
-		Params.Tolerance = Tolerance;
+		Params.Tolerance = LoadData.Tolerance;
 		for (FMovieSceneFloatChannel* Channel : FloatChannels)
 		{
 			Channel->Optimize(Params); //should also auto tangent

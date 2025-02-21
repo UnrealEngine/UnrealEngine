@@ -1357,8 +1357,13 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 						DefaultInterpolation = WeakSequencer.Pin()->GetKeyInterpolation();
 					}
 					FFrameNumber StartFrame = MovieScene->GetPlaybackRange().GetLowerBoundValue();
+					UMovieSceneControlRigParameterSection::FLoadAnimSequenceData Data;
+					Data.bKeyReduce = bReduceKeys;
+					Data.Tolerance = Tolerance;
+					Data.bResetControls = bResetControls;
+					Data.StartFrame = FFrameNumber(0);
 					ParamSection->LoadAnimSequenceIntoThisSection(TempAnimSequence, StartFrame, MovieScene, SkeletalMeshComp,
-						bReduceKeys, Tolerance, bResetControls, FFrameNumber(0), DefaultInterpolation);
+						Data, DefaultInterpolation);
 
 					//Turn Off Any Skeletal Animation Tracks
 					UMovieSceneSkeletalAnimationTrack* SkelTrack = Cast<UMovieSceneSkeletalAnimationTrack>(MovieScene->FindTrack(UMovieSceneSkeletalAnimationTrack::StaticClass(), Binding.BindingID, NAME_None));
@@ -1405,8 +1410,18 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 	return bResult;
 }
 
+//deprecreated 5.6
 bool UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSection(UMovieSceneSection* MovieSceneSection, UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp,
-	FFrameNumber InStartFrame, EMovieSceneTimeUnit TimeUnit,bool bKeyReduce, float Tolerance, EMovieSceneKeyInterpolation Interpolation, bool bResetControls)
+	FFrameNumber InStartFrame, EMovieSceneTimeUnit TimeUnit, bool bKeyReduce, float Tolerance, EMovieSceneKeyInterpolation Interpolation, bool bResetControls)
+{
+	return  UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWithRange(MovieSceneSection, AnimSequence, SkelMeshComp, InStartFrame,
+		false, FFrameNumber(0), FFrameNumber(0),
+		TimeUnit, bKeyReduce, Tolerance, Interpolation, bResetControls);
+}
+
+bool UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWithRange(UMovieSceneSection* MovieSceneSection, UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp,
+	FFrameNumber InStartFrame, bool bUseCustomAnimRange, FFrameNumber AnimStartRange, FFrameNumber AnimEndRange,
+	EMovieSceneTimeUnit TimeUnit,bool bKeyReduce, float Tolerance, EMovieSceneKeyInterpolation Interpolation, bool bResetControls)
 {
 	if (MovieSceneSection == nullptr || AnimSequence == nullptr || SkelMeshComp == nullptr)
 	{
@@ -1424,7 +1439,19 @@ bool UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSection(UM
 			InStartFrame = FFrameRate::TransformTime(FFrameTime(InStartFrame, 0), MovieScene->GetDisplayRate(),MovieScene->GetTickResolution()).RoundToFrame();
 		}
 		FFrameNumber StartFrame  = MovieScene->GetPlaybackRange().GetLowerBoundValue();
-		return Section->LoadAnimSequenceIntoThisSection(AnimSequence, StartFrame,  MovieScene, SkelMeshComp, bKeyReduce, Tolerance, bResetControls, InStartFrame, Interpolation);
+		UMovieSceneControlRigParameterSection::FLoadAnimSequenceData Data;
+		Data.bKeyReduce = bKeyReduce;
+		Data.Tolerance = Tolerance;
+		Data.bResetControls = bResetControls;
+		Data.StartFrame = InStartFrame;
+		if (bUseCustomAnimRange)
+		{
+			TRange<FFrameNumber> Range{ 0 };
+			Range.SetLowerBoundValue(AnimStartRange);
+			Range.SetUpperBoundValue(AnimEndRange);
+			Data.AnimFrameRange = Range;
+		}
+		return Section->LoadAnimSequenceIntoThisSection(AnimSequence, StartFrame,  MovieScene, SkelMeshComp, Data, Interpolation);
 	}
 	return false;
 }

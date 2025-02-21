@@ -447,17 +447,18 @@ namespace UE::USDLevelSequenceHelper::Private
 			Track->SetTrackName(FName(*ObjectName));
 			Track->SetDisplayName(FText::FromString(ObjectName));
 
-			const bool bResetControls = true;
 			const FFrameNumber SequenceStart{0};
+			UMovieSceneControlRigParameterSection::FLoadAnimSequenceData Data;
+			Data.bKeyReduce = bReduceKeys;
+			Data.Tolerance = Tolerance;
+			Data.bResetControls = true;
+			Data.StartFrame = ControlRigSectionStartFrame;
 			ParamSection->LoadAnimSequenceIntoThisSection(
 				AnimSequence,
 				SequenceStart,
 				MovieScene,
 				SkeletalMeshComp,
-				bReduceKeys,
-				Tolerance,
-				bResetControls,
-				ControlRigSectionStartFrame,
+				Data,
 				EMovieSceneKeyInterpolation::SmartAuto
 			);
 

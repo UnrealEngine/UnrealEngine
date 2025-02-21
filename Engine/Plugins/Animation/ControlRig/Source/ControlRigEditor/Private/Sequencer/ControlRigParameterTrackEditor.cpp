@@ -87,6 +87,7 @@
 #include "Animation/SkeletalMeshActor.h"
 #include "TimerManager.h"
 #include "BakeToControlRigSettings.h"
+#include "LoadAnimToControlRigSettings.h"
 #include "UnrealEdGlobals.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Toolkits/IToolkitHost.h"
@@ -109,6 +110,7 @@
 #include "LevelSequence.h"
 #include "ISequencerModule.h"
 #include "CurveModel.h"
+#include "Sequencer/SLoadAnimToControlRig.h"
 #include "FrontendFilterBase.h"
 
 #define LOCTEXT_NAMESPACE "FControlRigParameterTrackEditor"
@@ -1164,14 +1166,19 @@ void FControlRigParameterTrackEditor::SmartReduce(const TSharedPtr<ISequencer>& 
 }
 
 bool FControlRigParameterTrackEditor::LoadAnimationIntoSection(const TSharedPtr<ISequencer>& SequencerPtr, UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp,
-	FFrameNumber StartFrame, bool bReduceKeys, const FSmartReduceParams& ReduceParams, bool bResetControls, UMovieSceneControlRigParameterSection* ParamSection)
+	FFrameNumber StartFrame, bool bReduceKeys, const FSmartReduceParams& ReduceParams, bool bResetControls, const TOptional<TRange<FFrameNumber>>& InAnimFrameRange, UMovieSceneControlRigParameterSection* ParamSection)
 {
 	EMovieSceneKeyInterpolation DefaultInterpolation = SequencerPtr->GetKeyInterpolation();
 	UMovieSceneSequence* OwnerSequence = SequencerPtr->GetFocusedMovieSceneSequence();
 	UMovieScene* OwnerMovieScene = OwnerSequence ? OwnerSequence->GetMovieScene() : nullptr;
-	
+	UMovieSceneControlRigParameterSection::FLoadAnimSequenceData Data;
+	Data.bKeyReduce = false; //use smart reduce
+	Data.Tolerance = 0.0;
+	Data.bResetControls = bResetControls;
+	Data.StartFrame = StartFrame;
+	Data.AnimFrameRange = InAnimFrameRange;
 	if (ParamSection->LoadAnimSequenceIntoThisSection(AnimSequence, FFrameNumber(0), OwnerMovieScene, SkelMeshComp,
-		false, 0.0, bResetControls, StartFrame, DefaultInterpolation))
+		Data, DefaultInterpolation))
 	{
 		if (bReduceKeys)
 		{
@@ -1328,9 +1335,10 @@ void FControlRigParameterTrackEditor::BakeToControlRig(UClass* InClass, FGuid Ob
 					Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 					TOptional<TRange<FFrameNumber>> OptionalRange = Sequencer->GetSubSequenceRange();
 					FFrameNumber StartFrame = OptionalRange.IsSet() ? OptionalRange.GetValue().GetLowerBoundValue() : OwnerMovieScene->GetPlaybackRange().GetLowerBoundValue();
+					TOptional<TRange<FFrameNumber>> AnimLoadFrameRamge; //do whole range
 
 					LoadAnimationIntoSection(Sequencer, TempAnimSequence, SkelMeshComp, StartFrame,
-						BakeSettings->bReduceKeys, BakeSettings->SmartReduce, BakeSettings->bResetControls, ParamSection);
+						BakeSettings->bReduceKeys, BakeSettings->SmartReduce, BakeSettings->bResetControls, AnimLoadFrameRamge, ParamSection);
 
 					//Turn Off Any Skeletal Animation Tracks
 					TArray<UMovieSceneSkeletalAnimationTrack*> SkelAnimationTracks;
@@ -5961,7 +5969,7 @@ void FControlRigParameterSection::BuildSectionContextMenu(FMenuBuilder& MenuBuil
 			{
 				MenuBuilder.AddSubMenu(
 					LOCTEXT("ImportAnimSequenceIntoThisSection", "Import Anim Sequence Into This Section"), NSLOCTEXT("Sequencer", "ImportAnimSequenceIntoThisSectionTP", "Import Anim Sequence Into This Section"),
-					FNewMenuDelegate::CreateRaw(this, &FControlRigParameterSection::AddAnimationSubMenuForFK, InObjectBinding, Skeleton, ParameterSection)
+					FNewMenuDelegate::CreateRaw(this, &FControlRigParameterSection::LoadAnimationIntoSection, InObjectBinding, Skeleton, ParameterSection)
 				);
 			}
 		}
@@ -6280,19 +6288,19 @@ bool FControlRigParameterSection::RequestDeleteKeyArea(const TArray<FName>& KeyA
 }
 
 
-void FControlRigParameterSection::AddAnimationSubMenuForFK(FMenuBuilder& MenuBuilder, FGuid ObjectBinding, USkeleton* Skeleton, UMovieSceneControlRigParameterSection* Section)
+void FControlRigParameterSection::LoadAnimationIntoSection(FMenuBuilder& MenuBuilder, FGuid ObjectBinding, USkeleton* Skeleton, UMovieSceneControlRigParameterSection* Section)
 {
 	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
 	UMovieSceneSequence* Sequence = SequencerPtr.IsValid() ? SequencerPtr->GetFocusedMovieSceneSequence() : nullptr;
 
 	FAssetPickerConfig AssetPickerConfig;
 	{
-		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FControlRigParameterSection::OnAnimationAssetSelectedForFK, ObjectBinding, Section);
-		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateRaw(this, &FControlRigParameterSection::OnAnimationAssetEnterPressedForFK, ObjectBinding, Section);
+		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FControlRigParameterSection::OnAnimationAssetSelected, ObjectBinding, Section);
+		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateRaw(this, &FControlRigParameterSection::OnAnimationAssetEnterPressed, ObjectBinding, Section);
 		AssetPickerConfig.bAllowNullSelection = false;
 		AssetPickerConfig.bAddFilterUI = true;
 		AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
-		AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateRaw(this, &FControlRigParameterSection::ShouldFilterAssetForFK);
+		AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateRaw(this, &FControlRigParameterSection::ShouldFilterAsset);
 		AssetPickerConfig.Filter.bRecursiveClasses = true;
 		AssetPickerConfig.Filter.ClassPaths.Add(UAnimSequenceBase::StaticClass()->GetClassPathName());
 		AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateUObject(Skeleton, &USkeleton::ShouldFilterAsset, TEXT("Skeleton"));
@@ -6316,7 +6324,7 @@ void FControlRigParameterSection::AddAnimationSubMenuForFK(FMenuBuilder& MenuBui
 }
 
 
-void FControlRigParameterSection::OnAnimationAssetSelectedForFK(const FAssetData& AssetData, FGuid ObjectBinding, UMovieSceneControlRigParameterSection* Section)
+void FControlRigParameterSection::OnAnimationAssetSelected(const FAssetData& AssetData, FGuid ObjectBinding, UMovieSceneControlRigParameterSection* Section)
 {
 	FSlateApplication::Get().DismissAllMenus();
 
@@ -6332,20 +6340,34 @@ void FControlRigParameterSection::OnAnimationAssetSelectedForFK(const FAssetData
 
 		if (AnimSequence && SkelMeshComp && AnimSequence->GetDataModel()->GetNumBoneTracks() > 0)
 		{
-			FBakeToControlDelegate BakeCallback = FBakeToControlDelegate::CreateLambda([this, Section,
+			//if we get a new anim sequence we change the start and end range times so it can be the same as the anim sequence
+			static uint32 LastAnimSequenceID = (uint32)(-1);
+			if (AnimSequence->GetUniqueID() != LastAnimSequenceID)
+			{
+				ULoadAnimToControlRigSettings* LoadSettings = GetMutableDefault<ULoadAnimToControlRigSettings>();
+				LoadSettings->StartFrame = 0;
+				LoadSettings->EndFrame = AnimSequence->GetDataModel()->GetNumberOfFrames();
+				LastAnimSequenceID = AnimSequence->GetUniqueID();
+			}
+			FLoadAnimToControlRigDelegate LoadCallback = FLoadAnimToControlRigDelegate::CreateLambda([this, Section,
 				AnimSequence, SkelMeshComp]
-				(bool bKeyReduce, float KeyReduceTolerance, FFrameRate BakeFrameRate, bool bResetControls)
+				(ULoadAnimToControlRigSettings* LoadSettings)
 				{
 					if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
 					{
-						FScopedTransaction Transaction(LOCTEXT("BakeAnimation_Transaction", "Bake Animation To FK Control Rig"));
+						FScopedTransaction Transaction(LOCTEXT("LoadAnimation", "Load Animation"));
 						Section->Modify();
 						FFrameNumber StartFrame = SequencerPtr->GetLocalTime().Time.GetFrame();
-						FSmartReduceParams SmartReduce;
-						SmartReduce.TolerancePercentage = KeyReduceTolerance;
-						SmartReduce.SampleRate = BakeFrameRate;
+						TOptional<TRange<FFrameNumber>> AnimLoadFrameRamge; //do whole range
+						if (LoadSettings->bUseCustomTimeRange)
+						{
+							TRange<FFrameNumber> Range{ 0 };
+							Range.SetLowerBoundValue(LoadSettings->StartFrame);
+							Range.SetUpperBoundValue(LoadSettings->EndFrame);
+							AnimLoadFrameRamge = Range;
+						}
 						if (!FControlRigParameterTrackEditor::LoadAnimationIntoSection(SequencerPtr, AnimSequence, SkelMeshComp, StartFrame,
-							bKeyReduce, SmartReduce, bResetControls, Section))
+							LoadSettings->bReduceKeys, LoadSettings->SmartReduce, LoadSettings->bResetControls, AnimLoadFrameRamge, Section))
 						{
 							Transaction.Cancel();
 						}
@@ -6354,13 +6376,13 @@ void FControlRigParameterSection::OnAnimationAssetSelectedForFK(const FAssetData
 					
 				});
 
-			FOnWindowClosed BakeClosedCallback = FOnWindowClosed::CreateLambda([](const TSharedRef<SWindow>&) {});
-			BakeToControlRigDialog::GetBakeParams(BakeCallback, BakeClosedCallback);
+			FOnWindowClosed LoadClosedCallback = FOnWindowClosed::CreateLambda([](const TSharedRef<SWindow>&) {});
+			FLoadAnimToControlRigDialog::GetLoadAnimParams(LoadCallback, LoadClosedCallback);
 		}
 	}
 }
 
-bool FControlRigParameterSection::ShouldFilterAssetForFK(const FAssetData& AssetData)
+bool FControlRigParameterSection::ShouldFilterAsset(const FAssetData& AssetData)
 {
 	// we don't want 
 
@@ -6380,11 +6402,11 @@ bool FControlRigParameterSection::ShouldFilterAssetForFK(const FAssetData& Asset
 
 }
 
-void FControlRigParameterSection::OnAnimationAssetEnterPressedForFK(const TArray<FAssetData>& AssetData, FGuid  ObjectBinding, UMovieSceneControlRigParameterSection* Section)
+void FControlRigParameterSection::OnAnimationAssetEnterPressed(const TArray<FAssetData>& AssetData, FGuid  ObjectBinding, UMovieSceneControlRigParameterSection* Section)
 {
 	if (AssetData.Num() > 0)
 	{
-		OnAnimationAssetSelectedForFK(AssetData[0].GetAsset(), ObjectBinding, Section);
+		OnAnimationAssetSelected(AssetData[0].GetAsset(), ObjectBinding, Section);
 	}
 }
 
