@@ -38,6 +38,11 @@ static TAutoConsoleVariable<bool> CVarAllowActorReuse(
 	true,
 	TEXT("Controls whether PCG spawned actors can be reused and skipped when re-executing"));
 
+namespace PCGGraphExecutor
+{
+	extern TAutoConsoleVariable<bool> CVarEnableDynamicDependencies;
+}
+
 class FPCGSpawnActorPartitionByAttribute : public FPCGDataPartitionBase<FPCGSpawnActorPartitionByAttribute, TSubclassOf<AActor>>
 {
 public:
@@ -675,25 +680,32 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 		Context->bScheduledSubgraph = true;
 		Context->bIsPaused = true;
 
-		Subsystem->ScheduleGeneric(
-			[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
-			{
-				if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+		if (PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
+		{
+			Context->DynamicDependencies.Append(Context->SubgraphTaskIds);
+		}
+		else
+		{
+			Subsystem->ScheduleGeneric(
+				[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
 				{
-					ContextPtr->bIsPaused = false;
-				}
-				return true;
-			}, 
-			[ContextHandle = Context->GetOrCreateHandle()]() // On Abort: Wake up & cancel
-			{
-				if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+					if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+					{
+						ContextPtr->bIsPaused = false;
+					}
+					return true;
+				},
+				[ContextHandle = Context->GetOrCreateHandle()]() // On Abort: Wake up & cancel
 				{
-					ContextPtr->bIsPaused = false;
-					ContextPtr->OutputData.bCancelExecution = true;
-				}
-			},
-			Context->SourceComponent.Get(), 
-			Context->SubgraphTaskIds);
+					if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+					{
+						ContextPtr->bIsPaused = false;
+						ContextPtr->OutputData.bCancelExecution = true;
+					}
+				},
+				Context->SourceComponent.Get(),
+				Context->SubgraphTaskIds);
+		}
 
 		return false;
 	}

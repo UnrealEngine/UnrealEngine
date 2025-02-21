@@ -89,6 +89,7 @@ struct PCG_API FPCGContext
 	FPCGTaskId TaskId = InvalidPCGTaskId;
 	FPCGTaskId CompiledTaskId = InvalidPCGTaskId;
 	bool bIsPaused = false;
+	TSet<FPCGTaskId> DynamicDependencies;
 
 	EPCGExecutionPhase CurrentPhase = EPCGExecutionPhase::NotExecuted;
 	TArray<TPair<FPCGDataCollection, FPCGDataCollection>> CachedInputToOutputInternalResults;

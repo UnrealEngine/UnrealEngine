@@ -17,6 +17,11 @@
 
 #define LOCTEXT_NAMESPACE "PCGLoopElement"
 
+namespace PCGGraphExecutor
+{
+	extern TAutoConsoleVariable<bool> CVarEnableDynamicDependencies;
+}
+
 #if WITH_EDITOR
 FText UPCGLoopSettings::GetDefaultNodeTitle() const
 {
@@ -322,27 +327,42 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->bScheduledSubgraph = true;
 			Context->bIsPaused = true;
 
-			Subsystem->ScheduleGeneric(
-				[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
+			// In the case of a feedback loop we only need to depend on the last scheduled task since all other tasks depend on each other
+			if (PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
+			{
+				if (bIsFeedbackLoop)
 				{
-					if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
-					{
-						ContextPtr->bIsPaused = false;
-					}
-					return true;
-				},
-				[ContextHandle = Context->GetOrCreateHandle()]() // On abort: wakeup and cancel, forget subgraphs
+					Context->DynamicDependencies.Add(Context->SubgraphTaskIds.Last());
+				}
+				else
 				{
-					if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+					Context->DynamicDependencies.Append(Context->SubgraphTaskIds);
+				}
+			}
+			else
+			{
+				Subsystem->ScheduleGeneric(
+					[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
 					{
-						ContextPtr->bIsPaused = false;
-						ContextPtr->SubgraphTaskIds.Reset();
-						ContextPtr->OutputData.bCancelExecution = true;
-					}
-					return true;
-				},
-				Context->SourceComponent.Get(),
-				Context->SubgraphTaskIds);
+						if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+						{
+							ContextPtr->bIsPaused = false;
+						}
+						return true;
+					},
+					[ContextHandle = Context->GetOrCreateHandle()]() // On abort: wakeup and cancel, forget subgraphs
+					{
+						if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+						{
+							ContextPtr->bIsPaused = false;
+							ContextPtr->SubgraphTaskIds.Reset();
+							ContextPtr->OutputData.bCancelExecution = true;
+						}
+						return true;
+					},
+					Context->SourceComponent.Get(),
+					Context->SubgraphTaskIds);
+			}
 
 			return false;
 		}

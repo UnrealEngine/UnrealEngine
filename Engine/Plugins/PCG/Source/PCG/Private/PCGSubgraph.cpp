@@ -18,6 +18,11 @@
 
 #define LOCTEXT_NAMESPACE "PCGSubgraphElement"
 
+namespace PCGGraphExecutor
+{
+	extern TAutoConsoleVariable<bool> CVarEnableDynamicDependencies;
+}
+
 namespace PCGSubgraphSettings
 {
 	void RemoveAdvancedAndInvisibleOnConnectedPins(const UPCGGraph* Subgraph, TArray<FPCGPinProperties>& InOutPinProperties, const bool bIsInput)
@@ -788,29 +793,36 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 					Context->SubgraphTaskIds.Add(SubgraphTaskId);
 					Context->bScheduledSubgraph = true;
 					Context->bIsPaused = true;
-					
-					// add a trivial task after the output task that wakes up this task
-					Subsystem->ScheduleGeneric(
-						[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
-						{
-							if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+
+					if (PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
+					{
+						Context->DynamicDependencies.Add(SubgraphTaskId);
+					}
+					else
+					{
+						// add a trivial task after the output task that wakes up this task
+						Subsystem->ScheduleGeneric(
+							[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
 							{
-								ContextPtr->bIsPaused = false;
-							}					
-							return true;
-						}, 
-						[ContextHandle = Context->GetOrCreateHandle()]() // On Abort: Wake up and cancel the execution
-						{
-							if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+								if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+								{
+									ContextPtr->bIsPaused = false;
+								}
+								return true;
+							},
+							[ContextHandle = Context->GetOrCreateHandle()]() // On Abort: Wake up and cancel the execution
 							{
-								ContextPtr->bIsPaused = false;
-								ContextPtr->OutputData.bCancelExecution = true;
-								ContextPtr->SubgraphTaskIds.Reset();
-							}
-							return true;
-						},
-						Context->SourceComponent.Get(), 
-						Context->SubgraphTaskIds);
+								if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+								{
+									ContextPtr->bIsPaused = false;
+									ContextPtr->OutputData.bCancelExecution = true;
+									ContextPtr->SubgraphTaskIds.Reset();
+								}
+								return true;
+							},
+							Context->SourceComponent.Get(),
+							Context->SubgraphTaskIds);
+					}
 
 					return false;
 				}

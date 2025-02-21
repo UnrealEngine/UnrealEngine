@@ -200,7 +200,7 @@ struct FPCGGraphActiveTask : TSharedFromThis<FPCGGraphActiveTask>
 
 	// Used to know if task should be in ActiveTasks or ActiveTasksGameThreadOnly
 	bool bIsGameThreadOnly = false;
-	// TaskIndex inside ActiveTasks/ActiveTasksGameThreadOnly/SleepingTasks for fast removal
+	// TaskIndex inside ActiveTasks/ActiveTasksGameThreadOnly/PausedTasks for fast removal
 	int32 TaskIndex = INDEX_NONE;
 
 	static int32 NumExecuting;

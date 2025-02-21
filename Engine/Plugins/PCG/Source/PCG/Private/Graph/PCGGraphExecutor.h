@@ -305,7 +305,7 @@ private:
 	TArray<TSharedPtr<FPCGGraphActiveTask>> PausedTasks;
 	bool bNeedToCheckPausedTasks = false;
 
-	/** Lock level 3 */
+	/** Lock level leaf */
 	FPCGLock CollectGCReferenceTasksLock;
 	TSet<TSharedPtr<FPCGGraphActiveTask>> CollectGCReferenceTasks;
 			
@@ -323,11 +323,15 @@ private:
 	};
 
 	/** Lock level 4 */
+	UE::FSpinLock PausedTaskSuccessorsLock;
+	TMap<FPCGTaskId, TArray<TSharedPtr<FPCGGraphActiveTask>>> PausedTaskSuccessors;
+	
+	/** Lock level leaf */
 	FPCGLock CachingResultsLock;
 	// Used to keep GC references to in flight caching results (not yet stored to output and might not be in cache anymore)
 	TMap<FPCGTaskId, TUniquePtr<FCachedResult>> CollectGCCachingResults;
 
-	/** Lock level 4 */
+	/** Lock level leaf */
 	FPCGLock TaskOutputsLock;
 	TMap<FPCGTaskId, FOutputDataInfo> TaskOutputs;
 	

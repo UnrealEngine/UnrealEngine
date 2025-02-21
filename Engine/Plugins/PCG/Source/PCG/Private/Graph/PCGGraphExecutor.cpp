@@ -96,6 +96,11 @@ namespace PCGGraphExecutor
 		true,
 		TEXT("Whether proxies for GPU data are cached in per pin output data and passed through grid links. If false data is read back to CPU."));
 
+	TAutoConsoleVariable<bool> CVarEnableDynamicDependencies(
+		TEXT("pcg.Experimental.EnableDynamicDependencies"),
+		false,
+		TEXT("Support re-scheduling of paused tasks through dynamic dependencies"));
+
 	void ClearAsyncFlags(TSet<TObjectPtr<UObject>>& AsyncObjects)
 	{
 		// Remove Async Flags from Objects created in Async PCG Tasks so that they can get tracked by the GarbageCollector properly
@@ -116,6 +121,16 @@ namespace PCGGraphExecutor
 					SubObject->ClearInternalFlags(EInternalObjectFlags::Async);
 				}, true);
 			}
+		}
+	}
+
+	// Needs to be called by owner of LiveTasksLock
+	void InsertToActiveTaskArrayNoLock(int32 Index, TArray<TSharedPtr<FPCGGraphActiveTask>>& ActiveTaskArray, TSharedPtr<FPCGGraphActiveTask> ActiveTask)
+	{
+		ActiveTaskArray.Insert(ActiveTask, Index);
+		for (int32 i = Index; i < ActiveTaskArray.Num(); ++i)
+		{
+			ActiveTaskArray[i]->TaskIndex = i;
 		}
 	}
 
@@ -565,6 +580,7 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 			TArray<TSharedPtr<FPCGGraphActiveTask>> CancelledPausedTasks;
 			{
 				PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+				PCGGraphExecutor::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
 				for (int32 PausedTaskIndex = PausedTasks.Num() - 1; PausedTaskIndex >= 0; --PausedTaskIndex)
 				{
 					TSharedPtr<FPCGGraphActiveTask> Task = PausedTasks[PausedTaskIndex];
@@ -574,6 +590,26 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 						CancelledPausedTasks.Add(Task);
 						PCGGraphExecutor::RemoveAtFromActiveTaskArrayNoLock(PausedTasks, PausedTaskIndex);
 						Task->TaskIndex = INDEX_NONE;
+
+						if (!Task->Context->DynamicDependencies.IsEmpty())
+						{
+							// Remove this task from the PausedTaskSuccessors
+							for (FPCGTaskId DynamicDependency : Task->Context->DynamicDependencies)
+							{
+								if (TArray<TSharedPtr<FPCGGraphActiveTask>>* Successors = PausedTaskSuccessors.Find(DynamicDependency))
+								{
+									Successors->Remove(Task);
+
+									// If there are no more successors, remove the entry all together
+									if (Successors->IsEmpty())
+									{
+										PausedTaskSuccessors.Remove(DynamicDependency);
+									}
+								}
+							}
+							Task->Context->OutputData.bCancelExecution = true;
+							Task->Context->DynamicDependencies.Empty();
+						}
 					}
 				}
 			}
@@ -874,6 +910,7 @@ bool FPCGGraphExecutor::ProcessScheduledTasks()
 
 			PCGGraphExecutor::TScopeLock ScopeLock(TasksLock);
 			PCGGraphExecutor::TScopeLock ChildScopeLock(LiveTasksLock);
+			PCGGraphExecutor::TScopeLock PausedLock(PausedTaskSuccessorsLock);
 			PCGGraphExecutor::TScopeLock CachingResultsScopeLock(CachingResultsLock);
 			// This is a safeguard to check if we're in a stuck state
 			if (CollectGCCachingResults.Num() == 0 && ReadyTasks.Num() == 0 && ActiveTasks.Num() == 0 && ActiveTasksGameThreadOnly.Num() == 0 && PausedTasks.Num() == 0 && Tasks.Num() > 0)
@@ -969,10 +1006,40 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 			const int32 TaskRemoveIndex = ActiveTask.TaskIndex;
 			check(TaskRemoveIndex != INDEX_NONE && ActiveTaskArrayToRemove[TaskRemoveIndex] == ActiveTaskPtr);
 
-			if (ActiveTask.Context->bIsPaused)
+			const bool bHasPausedDependencies = !ActiveTask.Context->DynamicDependencies.IsEmpty();
+			if (ActiveTask.Context->bIsPaused || bHasPausedDependencies)
 			{
-				PCGGraphExecutor::AddToActiveTaskArrayNoLock(PausedTasks, ActiveTaskPtr);
-				PCGGraphExecutor::RemoveAtFromActiveTaskArrayNoLock(ActiveTaskArrayToRemove, TaskRemoveIndex);
+				ActiveTask.Context->bIsPaused = true;
+								
+				bool bMoveFromActiveToPaused = !bHasPausedDependencies;
+
+				// When using DynamicDependencies the task will be un-paused  (bIsPaused will toggle back to false) after completion of those dependency tasks.
+				// It is not possible for a task to have DynamicDependencies and some other external mechanism to unpause (like polling).
+				// This could be supported but for now we have no use for this added complexity.
+				if (bHasPausedDependencies)
+				{
+					PCGGraphExecutor::TScopeLock PauseLock(PausedTaskSuccessorsLock);
+					PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
+					for (FPCGTaskId DependencyId : ActiveTask.Context->DynamicDependencies)
+					{
+						if (!TaskOutputs.Contains(DependencyId))
+						{
+							PausedTaskSuccessors.FindOrAdd(DependencyId).Add(ActiveTaskPtr);
+							bMoveFromActiveToPaused = true;
+						}
+					}
+				}
+
+				if (bMoveFromActiveToPaused)
+				{
+					PCGGraphExecutor::AddToActiveTaskArrayNoLock(PausedTasks, ActiveTaskPtr);
+					PCGGraphExecutor::RemoveAtFromActiveTaskArrayNoLock(ActiveTaskArrayToRemove, TaskRemoveIndex);
+				}
+				else
+				{
+					// All the paused dependencies have completed
+					ActiveTask.Context->bIsPaused = false;
+				}							
 			}
 			else if (ActiveTask.bIsGameThreadOnly != ActiveTask.CanExecuteOnlyOnMainThread())
 			{
@@ -1391,7 +1458,7 @@ bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphAc
 					TArray<TSharedPtr<FPCGGraphActiveTask>>& ActiveTaskArray = bIsGameThreadOnly ? ActiveTasksGameThreadOnly : ActiveTasks;
 					PausedTask->bIsGameThreadOnly = bIsGameThreadOnly;
 
-					PCGGraphExecutor::AddToActiveTaskArrayNoLock(ActiveTaskArray, PausedTask);
+					PCGGraphExecutor::InsertToActiveTaskArrayNoLock(0, ActiveTaskArray, PausedTask);
 					PCGGraphExecutor::RemoveAtFromActiveTaskArrayNoLock(PausedTasks, PausedTaskIndex);
 					bStateChanged = true;
 				}
@@ -1545,8 +1612,14 @@ bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphAc
 
 							if (bIsDone || bIsPaused)
 							{
+								// If this task is paused it is possible it scheduled some new tasks, process those new tasks before calling ExecuteScheduling (so we are not one frame behind)
+								if (bIsPaused)
+								{
+									ProcessScheduledTasks();
+								}
+
 								// Budget is provided by CVarAsyncOutOfTickBudgetInMilliseconds
-								ExecuteScheduling(-1.0);
+								ExecuteScheduling(-1.0, nullptr,  /*bForceCheckPausedTasks=*/bIsPaused);
 							}
 
 							return bIsDone;
@@ -1669,6 +1742,7 @@ void FPCGGraphExecutor::ClearAllTasks()
 	ActiveTasks.Reset();
 	ActiveTasksGameThreadOnly.Reset();
 	PausedTasks.Reset();
+	PausedTaskSuccessors.Reset();
 }
 
 TArray<FPCGGraphExecutor::FCachedResult*> FPCGGraphExecutor::QueueNextTasksInternal(FPCGTaskId FinishedTask)
@@ -1718,6 +1792,24 @@ TArray<FPCGGraphExecutor::FCachedResult*> FPCGGraphExecutor::QueueNextTasksInter
 	{
 		OnTaskInputsReady(NewReadyTask, CachedResults, bIsInGameThread);
 		--NewReadyTaskCount;
+	}
+
+	{
+		PCGGraphExecutor::TScopeLock PauseScopeLock(PausedTaskSuccessorsLock);
+
+		TArray<TSharedPtr<FPCGGraphActiveTask>> ActiveTaskSuccessors;
+
+		if (PausedTaskSuccessors.RemoveAndCopyValue(FinishedTask, ActiveTaskSuccessors))
+		{
+			for (const TSharedPtr<FPCGGraphActiveTask>& ActiveTask : ActiveTaskSuccessors)
+			{
+				ActiveTask->Context->DynamicDependencies.Remove(FinishedTask);
+				if (ActiveTask->Context->DynamicDependencies.IsEmpty())
+				{
+					ActiveTask->Context->bIsPaused = false;
+				}
+			}
+		}
 	}
 	
 	return CachedResults;
