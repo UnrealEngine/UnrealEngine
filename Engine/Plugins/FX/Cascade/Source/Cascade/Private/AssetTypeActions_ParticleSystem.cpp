@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AssetTypeActions/AssetTypeActions_ParticleSystem.h"
+#include "AssetTypeActions_ParticleSystem.h"
 #include "ToolMenus.h"
 #include "Misc/FeedbackContext.h"
 #include "CascadeModule.h"

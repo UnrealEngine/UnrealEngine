@@ -199,7 +199,6 @@ public class UnrealEd : ModuleRules
 				"FontEditor",
 				"StaticMeshEditor",
 				"TextureEditor",
-				"Cascade",
 				"UMGEditor",
 				"ClassViewer",
 				"StructViewer",

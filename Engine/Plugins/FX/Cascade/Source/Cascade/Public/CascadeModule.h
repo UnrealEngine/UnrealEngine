@@ -9,6 +9,7 @@
 #include "Toolkits/IToolkit.h"
 #include "UObject/NameTypes.h"
 
+class IAssetTypeActions;
 class FCascade;
 class ICascade;
 class IToolkitHost;
@@ -35,4 +36,7 @@ public:
 
 	/** Converts all the modules in the specified particle system to seeded modules */
 	virtual void ConvertModulesToSeeded(UParticleSystem* ParticleSystem) = 0;
+	
+protected:
+	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 };

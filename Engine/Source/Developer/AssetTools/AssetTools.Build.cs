@@ -64,7 +64,6 @@ public class AssetTools : ModuleRules
 				"PackagesDialog",
 				"Persona",
                 "AnimationEditor",
-				"Cascade",
 				"VirtualTexturingEditor"
 			}
 		);

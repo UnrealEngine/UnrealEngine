@@ -24,7 +24,9 @@ public class Cascade : ModuleRules
 				"SlateCore",
 				"DistCurveEditor",
 				"EditorFramework",
+				"ApplicationCore",
 				"UnrealEd",
+				"ToolMenus",
 				"RHI",
 				"RenderCore",
 				"PhysicsCore"

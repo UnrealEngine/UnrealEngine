@@ -75674,6 +75674,7 @@
     <File Name="Engine/Plugins/Experimental/Web/WebAPI/WebAPIGeneratorApp/templates/subTemplates/structToQueryDefn.liquid" Hash="89a6a5c58803f9377f9fbbc66e6d757b93372442" />
     <File Name="Engine/Plugins/Experimental/Web/WebAPI/WebAPIGeneratorApp/templates/subsystemDecl.liquid" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Experimental/WebSocketMessaging/Resources/Icon128.png" Hash="93a789250479444cf2ad830a3a68adab239ca7fc" />
+    <File Name="Engine/Plugins/FX/Cascade/Resources/Icon128.png" Hash="b7f58fee3ddc3c9f9224740b2e3003ef77cb8aaa" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/NiagaraScripts/DynamicInputScripts/MakeQuatFromEuler.uasset" Hash="acade1d8f72f7e541f7b85ea487aef976ed20425" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/NiagaraScripts/DynamicInputScripts/SequentialInt.uasset" Hash="94519642666060230929cf506d30653049eabf5a" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/NiagaraScripts/Enumerations/ENiagara_ApplyOwnerScaleMode.uasset" Hash="601d75d8c9c42bd0d3d52cc820666b4e9217ffe6" />
@@ -152769,7 +152770,7 @@
     <Blob Hash="b7f4860e42ad7836b60882362236c06bebb6f1ff" Size="6079" PackHash="a59a07b4baff35e7e3f4b6b062c843b014be71cb" PackOffset="634584" />
     <Blob Hash="b7f4aa743b93c1941404e87b6a8fd84c1ccd8c6e" Size="37957" PackHash="4681216c3ad7b2147b2996b9b7615c71fe566f1d" PackOffset="237204" />
     <Blob Hash="b7f4aab7621679df1af8aa9747d7fda1f845d91a" Size="151" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="857789" />
-    <Blob Hash="b7f58fee3ddc3c9f9224740b2e3003ef77cb8aaa" Size="10771" PackHash="8eed58f66ec52ec0c7f7e91ac0b238ba855e4dfd" PackOffset="60548" />
+    <Blob Hash="b7f58fee3ddc3c9f9224740b2e3003ef77cb8aaa" Size="10771" PackHash="d5dfa8325337794ca5bcf150a1676a94cf144420" PackOffset="8" />
     <Blob Hash="b7f6ded244d7c57810003d55aba6e6d35dcfdc5d" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="699948" />
     <Blob Hash="b7f719a4c8f3dd2afa1dceafb28a417d0d25e050" Size="59980" PackHash="71dc7b6768fdbf4d0b542af39ade6b5b3b2f4b03" PackOffset="1951431" />
     <Blob Hash="b7f728ec591ed9dd9028ed3deb6a536d0038c8d6" Size="191832" PackHash="5efc965daa2e529cedf37691b97d19c721e97ac1" PackOffset="844045" />
