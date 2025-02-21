@@ -6,9 +6,10 @@
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/StringFwd.h"
+#include "Containers/StringOverload.h"
 #include "Containers/StringView.h"
+#include "Containers/Utf8String.h"
 #include "Containers/UnrealString.h"
-#include "Containers/StringView.h"
 #include "CoreTypes.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "HAL/ThreadSingleton.h"
@@ -33,6 +34,9 @@ class FOutputDevice;
 struct FPropertyTag;
 struct FUObjectSerializeContext;
 
+// Wrapper for UE_DEPRECATED that can be selectively enabled.
+#define UE_SOFTOBJECTPATH_FSTRING_DEPRECATED(Version, Message) /*UE_DEPRECATED(Version, Message)*/
+
 /** Delegate called on completion of async loading a soft object. The UObject will be null if the load failed */
 DECLARE_DELEGATE_TwoParams(FLoadSoftObjectPathAsyncDelegate, const FSoftObjectPath&, UObject*);
 
@@ -56,20 +60,25 @@ struct FSoftObjectPath
 	{
 		SetPath(FStringView(Path));
 	}
-	[[nodiscard]] explicit FSoftObjectPath(FTopLevelAssetPath InAssetPath, FString InSubPathString)
+	UE_SOFTOBJECTPATH_FSTRING_DEPRECATED(5.6, "FSoftObjectPath with a wide string subpath has been deprecated - please use a UTF8 subpath instead.")
+	[[nodiscard]] explicit FSoftObjectPath(FTopLevelAssetPath InAssetPath, TStringOverload<FWideString> InSubPathString)
 	{
-		SetPath(InAssetPath, MoveTemp(InSubPathString));
+		SetPath(InAssetPath, FUtf8String(InSubPathString.MoveTemp()));
+	}
+	[[nodiscard]] explicit FSoftObjectPath(FTopLevelAssetPath InAssetPath, TStringOverload<FUtf8String> InSubPathString)
+	{
+		SetPath(InAssetPath, InSubPathString.MoveTemp());
 	}
 	UE_DEPRECATED(5.6, "FSoftObjectPath which takes a package name and asset name has been deprecated - please pass FTopLevelAssetPath instead.")
-	[[nodiscard]] explicit FSoftObjectPath(FName InPackageName, FName InAssetName, FString InSubPathString)
+	[[nodiscard]] explicit FSoftObjectPath(FName InPackageName, FName InAssetName, const FString& InSubPathString)
 	{
-		SetPath(FTopLevelAssetPath(InPackageName, InAssetName), MoveTemp(InSubPathString));
+		SetPath(FTopLevelAssetPath(InPackageName, InAssetName), FUtf8String(InSubPathString));
 	}
 
 	/** Explicitly extend a top-level object path with an empty subobject path. */
 	[[nodiscard]] explicit FSoftObjectPath(FTopLevelAssetPath InAssetPath)
 	{
-		SetPath(InAssetPath, FString());
+		SetPath(InAssetPath);
 	}
 	[[nodiscard]] explicit FSoftObjectPath(FWideStringView Path)
 	{
@@ -129,12 +138,11 @@ struct FSoftObjectPath
 	/** Static methods for more meaningful construction sites. */
 	UE_DEPRECATED(5.6, "FSoftObjectPath::ConstructFromPackageAssetSubpath has been deprecated - please use ConstructFromAssetPathAndSubpath instead.")
 	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromPackageAssetSubpath(FName InPackageName, FName InAssetName, const FString& InSubPathString);
-	UE_DEPRECATED(5.6, "FSoftObjectPath::ConstructFromPackageAssetSubpath has been deprecated - please use ConstructFromAssetPathAndSubpath instead.")
-	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromPackageAssetSubpath(FName InPackageName, FName InAssetName, FString&& InSubPathString);
 	UE_DEPRECATED(5.6, "FSoftObjectPath::ConstructFromPackageAsset has been deprecated - please use ConstructFromAssetPath instead.")
 	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromPackageAsset(FName InPackageName, FName InAssetName);
-	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, const FString& InSubPathString);
-	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, FString&& InSubPathString);
+	UE_SOFTOBJECTPATH_FSTRING_DEPRECATED(5.6, "FSoftObjectPath::ConstructFromAssetPathAndSubpath with a wide string subpath has been deprecated - please use a UTF8 subpath instead.")
+	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, TStringOverload<FWideString> InSubPathString);
+	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, TStringOverload<FUtf8String> InSubPathString);
 	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromAssetPath(FTopLevelAssetPath InAssetPath);
 	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromStringPath(FString&& InPath);
 	[[nodiscard]] COREUOBJECT_API static FSoftObjectPath ConstructFromStringPath(FStringView InPath);
@@ -204,7 +212,7 @@ struct FSoftObjectPath
 	/** Returns this path without the SubPath component, restricting the result to a top level asset but keeping the type as FSoftObjectPath in contrast to GetAssetPath. */
 	[[nodiscard]] FSoftObjectPath GetWithoutSubPath() const
 	{
-		return FSoftObjectPath(AssetPath, {});
+		return FSoftObjectPath(AssetPath);
 	}
 
 	/** Returns string version of asset path, including both package and asset but not sub object */
@@ -219,14 +227,24 @@ struct FSoftObjectPath
 	}
 
 	/** Returns the sub path, which is often empty */
-	[[nodiscard]] FORCEINLINE const FString& GetSubPathString() const
+	UE_SOFTOBJECTPATH_FSTRING_DEPRECATED(5.6, "FSoftObjectPath::GetSubPathString has been deprecated - please use GetSubPathUtf8String() instead.")
+	[[nodiscard]] FORCEINLINE FString GetSubPathString() const
+	{
+		return FString(SubPathString);
+	}
+	[[nodiscard]] FORCEINLINE const FUtf8String& GetSubPathUtf8String() const
 	{
 		return SubPathString;
 	}
 
-	FORCEINLINE void SetSubPathString(const FString& InSubPathString)
+	UE_SOFTOBJECTPATH_FSTRING_DEPRECATED(5.6, "FSoftObjectPath::ConstructFromAssetPathAndSubpath with a wide string subpath has been deprecated - please use a UTF8 subpath instead.")
+	FORCEINLINE void SetSubPathString(TStringOverload<FWideString> InSubPathString)
 	{
-		SubPathString = InSubPathString;
+		SubPathString = FUtf8String(InSubPathString.MoveTemp());
+	}
+	FORCEINLINE void SetSubPathString(TStringOverload<FUtf8String> InSubPathString)
+	{
+		SubPathString = InSubPathString.MoveTemp();
 	}
 
 	/** Returns /package/path, leaving off the asset name and sub object */
@@ -256,7 +274,10 @@ struct FSoftObjectPath
 	}
 
 	/** Sets asset path of this reference based on a string path */
-	COREUOBJECT_API void SetPath(const FTopLevelAssetPath& InAssetPath, FString InSubPathString = FString());
+	COREUOBJECT_API void SetPath(const FTopLevelAssetPath& InAssetPath);
+	UE_SOFTOBJECTPATH_FSTRING_DEPRECATED(5.6, "FSoftObjectPath::SetPath with a wide string subpath has been deprecated - please use a UTF8 subpath instead.")
+	COREUOBJECT_API void SetPath(const FTopLevelAssetPath& InAssetPath, TStringOverload<FWideString> InSubPathString);
+	COREUOBJECT_API void SetPath(const FTopLevelAssetPath& InAssetPath, TStringOverload<FUtf8String> InSubPathString);
 	COREUOBJECT_API void SetPath(FWideStringView Path);
 	COREUOBJECT_API void SetPath(FAnsiStringView Path);
 	COREUOBJECT_API void SetPath(FUtf8StringView Path);
@@ -442,7 +463,7 @@ private:
 	FTopLevelAssetPath AssetPath;
 
 	/** Optional FString for subobject within an asset. This is the sub path after the : */
-	FString SubPathString;
+	FUtf8String SubPathString;
 
 	/** Package names currently being duplicated, needed by FixupForPIE */
 	static COREUOBJECT_API TSet<FName> PIEPackageNames;
@@ -672,7 +693,7 @@ struct FSoftObjectPathFixupArchive : public FArchiveUObject
 		{
 			if (!Value.IsNull() && Value.GetAssetPathString().Equals(OldAssetPathString, ESearchCase::IgnoreCase))
 			{
-				Value = FSoftObjectPath(NewAssetPath, Value.GetSubPathString());
+				Value = FSoftObjectPath(NewAssetPath, Value.GetSubPathUtf8String());
 			}
 		})
 	{

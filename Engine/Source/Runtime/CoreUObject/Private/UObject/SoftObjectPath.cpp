@@ -36,12 +36,7 @@ FName FSoftObjectPath::NAME_Untracked(TEXT("Untracked"));
 /** Static methods for more meaningful construction sites. */
 FSoftObjectPath FSoftObjectPath::ConstructFromPackageAssetSubpath(FName InPackageName, FName InAssetName, const FString& InSubPathString)
 {
-	return FSoftObjectPath(FTopLevelAssetPath(InPackageName, InAssetName), InSubPathString);
-}
-
-FSoftObjectPath FSoftObjectPath::ConstructFromPackageAssetSubpath(FName InPackageName, FName InAssetName, FString&& InSubPathString)
-{
-	return FSoftObjectPath(FTopLevelAssetPath(InPackageName, InAssetName), MoveTemp(InSubPathString));
+	return FSoftObjectPath(FTopLevelAssetPath(InPackageName, InAssetName), FUtf8String(InSubPathString));
 }
 
 FSoftObjectPath FSoftObjectPath::ConstructFromPackageAsset(FName InPackageName, FName InAssetName)
@@ -49,14 +44,14 @@ FSoftObjectPath FSoftObjectPath::ConstructFromPackageAsset(FName InPackageName, 
 	return FSoftObjectPath(FTopLevelAssetPath(InPackageName, InAssetName), {});
 }
 
-FSoftObjectPath FSoftObjectPath::ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, const FString& InSubPathString)
+FSoftObjectPath FSoftObjectPath::ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, TStringOverload<FWideString> InSubPathString)
 {
-	return FSoftObjectPath(InAssetPath, InSubPathString);
+	return FSoftObjectPath(InAssetPath, FUtf8String(InSubPathString.MoveTemp()));
 }
 
-FSoftObjectPath FSoftObjectPath::ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, FString&& InSubPathString)
+FSoftObjectPath FSoftObjectPath::ConstructFromAssetPathAndSubpath(FTopLevelAssetPath InAssetPath, TStringOverload<FUtf8String> InSubPathString)
 {
-	return FSoftObjectPath(InAssetPath, MoveTemp(InSubPathString));
+	return FSoftObjectPath(InAssetPath, InSubPathString.MoveTemp());
 }
 
 FSoftObjectPath FSoftObjectPath::ConstructFromAssetPath(FTopLevelAssetPath InAssetPath)
@@ -174,10 +169,22 @@ static FString GetObjectBeingSerializedForSoftObjectPath()
 	return Result;
 }
 
-void FSoftObjectPath::SetPath(const FTopLevelAssetPath& InAssetPath, FString InSubPathString)
+void FSoftObjectPath::SetPath(const FTopLevelAssetPath& InAssetPath)
 {
 	AssetPath = InAssetPath;
-	SubPathString = MoveTemp(InSubPathString);
+	SubPathString.Empty();
+}
+
+void FSoftObjectPath::SetPath(const FTopLevelAssetPath& InAssetPath, TStringOverload<FWideString> InSubPathString)
+{
+	AssetPath = InAssetPath;
+	SubPathString = FUtf8String(InSubPathString.MoveTemp());
+}
+
+void FSoftObjectPath::SetPath(const FTopLevelAssetPath& InAssetPath, TStringOverload<FUtf8String> InSubPathString)
+{
+	AssetPath = InAssetPath;
+	SubPathString = InSubPathString.MoveTemp();
 }
 
 void FSoftObjectPath::SetPath(FWideStringView Path)
@@ -239,8 +246,8 @@ void FSoftObjectPath::SetPath(FWideStringView Path)
 
 		// Replace delimiters in subpath string with . to normalize
 		AssetPath = FTopLevelAssetPath(FName(PackageNameView), FName(AssetNameView));
-		SubPathString = Path;
-		SubPathString.ReplaceCharInline(SUBOBJECT_DELIMITER_CHAR, '.');
+		SubPathString = UE_PRIVATE_TO_UTF8_STRING(Path);
+		SubPathString.ReplaceCharInline(UTF8TEXT(SUBOBJECT_DELIMITER_CHAR_ANSI), UTF8TEXT('.'));
 	}
 }
 
@@ -655,7 +662,7 @@ UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext) const
 			// it knows how to load that specific object.
 			if (!LoadedObject && TopLevelObject)
 			{
-				TopLevelObject->ResolveSubobject(*SubPathString, LoadedObject, /*bLoadIfExists*/true);
+				TopLevelObject->ResolveSubobject(*UE_PRIVATE_TO_WIDE_STRING(SubPathString), LoadedObject, /*bLoadIfExists*/true);
 			}
 		}
 		else
@@ -770,7 +777,7 @@ UObject* FSoftObjectPath::ResolveObjectInternal() const
 		// it knows how to load that specific object.
 		if (TopLevelObject)
 		{
-			TopLevelObject->ResolveSubobject(*SubPathString, FoundObject, /*bLoadIfExists*/false);
+			TopLevelObject->ResolveSubobject(*UE_PRIVATE_TO_WIDE_STRING(SubPathString), FoundObject, /*bLoadIfExists*/false);
 		}
 	}
 
@@ -1016,7 +1023,7 @@ void SerializeForLog(FCbWriter& Writer, const FSoftObjectPath& Value)
 	Writer.AddString(ANSITEXTVIEW("$text"), WriteToUtf8String<256>(Value));
 	Writer.AddString(ANSITEXTVIEW("PackageName"), WriteToUtf8String<256>(Value.GetLongPackageFName()));
 	Writer.AddString(ANSITEXTVIEW("AssetName"), WriteToUtf8String<256>(Value.GetAssetFName()));
-	Writer.AddString(ANSITEXTVIEW("SubPath"), Value.GetSubPathString());
+	Writer.AddString(ANSITEXTVIEW("SubPath"), Value.GetSubPathUtf8String());
 	Writer.EndObject();
 }
 
