@@ -805,6 +805,14 @@
 			"interval": "00:30:00"
 		},
 		{
+			"id": "ubt-uba-cache-rate",
+			"filter": "$[?( $(IsUBAExecutor) )]",
+			"groupBy": "$.Payload.Build_BranchName",
+			"property": "$.Payload.CacheRate",
+			"function": "Average",
+			"interval": "00:30:00"
+		},
+		{
 			"id": "ubt-completed-duration",
 			"filter": "$[?(@.Payload.EventName == 'Core.UBT.Completed' )]",
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Target,$.Payload.Mode,$.Payload.Configuration,$.Payload.Platform",
