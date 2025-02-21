@@ -83,6 +83,12 @@ public:
 	FInstancedActorsManagerHandle GetManagerHandle() const;
 
 	/** 
+	 * Performs setup after all Instances have been loaded. Canonically called from PostLoad(), but may need to be called manually
+	 * if this AInstancedActorsManager is created at cook/runtime
+	 */
+	void SetupLoadedInstances();
+
+	/** 
 	 * Initializes all PerActorClassInstanceData, applies pre-spawn modifiers, spawns entities then applies post-spawn modifiers.
 	 * 
 	 * Called either directly in OnAddedToSubsystem or deferred and time-sliced in UInstancedActorsSubsystem::Tick if
@@ -299,9 +305,11 @@ protected:
 	FBox CalculateLocalInstanceBounds() const;
 
 #if WITH_EDITOR
+public:
 	/** Helper function to create and initialize per-actor-class UInstancedActorsData's, optionally further partitioned by AdditionalInstanceTags */
-	UInstancedActorsData& GetOrCreateActorInstanceData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags);
+	UInstancedActorsData& GetOrCreateActorInstanceData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags, bool bCreateEditorPreviewISMCs = true);
 
+protected:
 	virtual UInstancedActorsData* CreateNextInstanceActorData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags);
 
 	/** Used to set the right properties on the editor ISMCs so we can do per-instance selection. */
@@ -326,6 +334,9 @@ protected:
 	/** True if SpawnEntities has been called to spawn entities. Reset in EndPlay */
 	UPROPERTY(Transient)
 	bool bHasSpawnedEntities = false;
+
+	/** True if SetupLoadedInstances has ever been called */
+	bool bHasSetupLoadedInstances : 1 = false;
 
 	/** 
 	 * Incremented in GetOrCreateActorInstanceData to provide IAD's with a stable, unique identifier

@@ -197,6 +197,10 @@ public:
 	// Returns true if InstanceHandle refers to this instance data and we have current information for an
 	// instance at InstanceHandle.InstanceIndex
 	bool IsValidInstance(const FInstancedActorsInstanceHandle& InstanceHandle) const;
+	
+	// Performs setup after all Instances have been loaded. Canonically called from PostLoad(), but may need to be called manually
+	// if this UInstancedActorsData is created at cook/runtime
+	void SetupLoadedInstances();
 
 #if WITH_EDITOR
 	// Add's an instance of this actor type at Transform
@@ -445,6 +449,9 @@ protected:
 	// @return The unlinked actor (if one was currently linked, nullptr otherwise)
 	AActor* UnlinkActor(FInstancedActorsInstanceIndex InstanceToUnlink);
 
+	// True if SetupLoadedInstances has ever been called
+	bool bHasSetupLoadedInstances : 1 = false;
+	
 	// True if Initialize has ever been called
 	bool bHasEverInitialized : 1 = false;
 

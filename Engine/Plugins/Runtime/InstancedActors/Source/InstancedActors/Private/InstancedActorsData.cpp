@@ -806,6 +806,18 @@ void UInstancedActorsData::PostLoad()
 {
 	Super::PostLoad();
 
+	SetupLoadedInstances();
+}
+
+void UInstancedActorsData::SetupLoadedInstances()
+{
+	if (bHasSetupLoadedInstances)
+	{
+		return;
+	}
+	
+	bHasSetupLoadedInstances = true;
+	
 	NumInstances = InstanceTransforms.Num();
 
 	// Cache asset bounds

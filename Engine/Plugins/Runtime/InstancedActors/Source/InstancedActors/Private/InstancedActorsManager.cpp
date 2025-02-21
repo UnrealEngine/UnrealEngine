@@ -431,6 +431,18 @@ void AInstancedActorsManager::PostLoad()
 {
 	Super::PostLoad();
 
+	SetupLoadedInstances();
+}
+
+void AInstancedActorsManager::SetupLoadedInstances()
+{
+	if (bHasSetupLoadedInstances)
+	{
+		return;
+	}
+	
+	bHasSetupLoadedInstances = true;
+
 	// @todo need default implementation of GUID and set it here via SetSavedActorGUID
 
 	for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
@@ -768,7 +780,7 @@ UInstancedActorsData* AInstancedActorsManager::CreateNextInstanceActorData(TSubc
 	return NewInstanceData;
 }
 
-UInstancedActorsData& AInstancedActorsManager::GetOrCreateActorInstanceData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags)
+UInstancedActorsData& AInstancedActorsManager::GetOrCreateActorInstanceData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags, bool bCreateEditorPreviewISMCs)
 {
 	checkf(HasActorBegunPlay() == false, TEXT("AInstancedActorsManager doesn't yet support runtime addition of instances"));
 
@@ -786,29 +798,32 @@ UInstancedActorsData& AInstancedActorsManager::GetOrCreateActorInstanceData(TSub
 	UInstancedActorsData* NewInstanceData = CreateNextInstanceActorData(ActorClass, AdditionalInstanceTags);
 	PerActorClassInstanceData.Add(NewInstanceData);
 
-	// Get or create exemplar actor to derive entities from
-	UWorld* World = GetWorld();
-	check(World);
-	UInstancedActorsSubsystem* EditorInstancedActorSubsystem = UE::InstancedActors::Utils::GetInstancedActorsSubsystem(*World);
-	check(EditorInstancedActorSubsystem);
-	// @todo For performance reasons it would be helpful to be able to cache this into UInstancedActorsData::ExemplarActorData
-	// This would mean that undo-ing a conversion of actors to IAM in Editor will not clear or destroy the exemplar actor/map entry,
-	// which is the reason for the sanity-check of the actor ptr in UInstancedActorsSubsystem::GetOrCreateExemplarActor().
-	// We need to also investigate why converting the IAM to actors (destroying the IAM) does not seem to trigger GC on the UInstancedActorsData
-	TSharedPtr<UE::InstancedActors::FExemplarActorData> ExemplarActorData = EditorInstancedActorSubsystem->GetOrCreateExemplarActor(ActorClass);
-	const AActor* const ExemplarActor = ExemplarActorData->Actor.Get();
-	check(ExemplarActor);
+	if (bCreateEditorPreviewISMCs)
+	{
+		// Get or create exemplar actor to derive entities from
+		UWorld* World = GetWorld();
+		check(World);
+		UInstancedActorsSubsystem* EditorInstancedActorSubsystem = UE::InstancedActors::Utils::GetInstancedActorsSubsystem(*World);
+		check(EditorInstancedActorSubsystem);
+		// @todo For performance reasons it would be helpful to be able to cache this into UInstancedActorsData::ExemplarActorData
+		// This would mean that undo-ing a conversion of actors to IAM in Editor will not clear or destroy the exemplar actor/map entry,
+		// which is the reason for the sanity-check of the actor ptr in UInstancedActorsSubsystem::GetOrCreateExemplarActor().
+		// We need to also investigate why converting the IAM to actors (destroying the IAM) does not seem to trigger GC on the UInstancedActorsData
+		TSharedPtr<UE::InstancedActors::FExemplarActorData> ExemplarActorData = EditorInstancedActorSubsystem->GetOrCreateExemplarActor(ActorClass);
+		const AActor* const ExemplarActor = ExemplarActorData->Actor.Get();
+		check(ExemplarActor);
 
-	// Create stand-in 'editor only' ISMC's to preview instances in the level editor. These will be stripped
-	// out at cook time and in PostLoad for game worlds (PIE)
-	FInstancedActorsVisualizationDesc DefaultVisualiation = EditorInstancedActorSubsystem->CreateVisualDescriptionFromActor(*ExemplarActor);
-	CreateISMComponents(DefaultVisualiation, NewInstanceData->SharedSettings, NewInstanceData->EditorPreviewISMComponents, /*bEditorPreviewISMCs*/ true);
+		// Create stand-in 'editor only' ISMC's to preview instances in the level editor. These will be stripped
+		// out at cook time and in PostLoad for game worlds (PIE)
+		FInstancedActorsVisualizationDesc DefaultVisualiation = EditorInstancedActorSubsystem->CreateVisualDescriptionFromActor(*ExemplarActor);
+		CreateISMComponents(DefaultVisualiation, NewInstanceData->SharedSettings, NewInstanceData->EditorPreviewISMComponents, /*bEditorPreviewISMCs*/ true);
 
-	// Add EditorPreviewISMComponents to the known ISMComponent-to-InstanceData map (ISMComponentToInstanceDataMap)
-	// so that we can identify Instanced Actors instances by ISM instance id coming from one of the EditorPreviewISMComponents
-	// (like when the instance is clicked in the editor). 
-	// @see ActorInstanceHandleFromFSMInstanceId 
-	RegisterInstanceDatasComponents(*NewInstanceData, NewInstanceData->EditorPreviewISMComponents);
+		// Add EditorPreviewISMComponents to the known ISMComponent-to-InstanceData map (ISMComponentToInstanceDataMap)
+		// so that we can identify Instanced Actors instances by ISM instance id coming from one of the EditorPreviewISMComponents
+		// (like when the instance is clicked in the editor). 
+		// @see ActorInstanceHandleFromFSMInstanceId 
+		RegisterInstanceDatasComponents(*NewInstanceData, NewInstanceData->EditorPreviewISMComponents);		
+	}
 
 	// Cache asset bounds for use during instance population
 	NewInstanceData->CachedLocalBounds = CalculateBounds(ActorClass);
