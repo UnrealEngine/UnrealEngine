@@ -34,92 +34,28 @@ void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
 	if (ThreadIndex >= GetNumThreads().x) return;
 
+	uint Out_DataIndex, Out_ElemIndex;
+	if (!Out_GetThreadData(ThreadIndex, Out_DataIndex, Out_ElemIndex))
+	{
+		return;
+	}
+
 	const uint SourceNumData = Source_GetNumData();
 	const uint TargetNumData = Target_GetNumData();
-	const uint TargetPointsCount = Target_GetNumElements();
-	const uint bCopyEachSourceOnEveryTarget = CopyPoints_GetCopyEachSourceOnEveryTarget();
+	const uint CopyEachSourceOnEveryTarget = CopyPoints_GetCopyEachSourceOnEveryTarget();
 
-	// Data must be non-zero, and NxM (when bCopyEachSourceOnEveryTarget == true), N:N, 1:N, or N:1
-	if (SourceNumData == 0 || TargetNumData == 0 || (!bCopyEachSourceOnEveryTarget && SourceNumData != TargetNumData && SourceNumData != 1 && TargetNumData != 1))
-	{
-		// TODO: Runtime error diagnostics
-		return;
-	}
-	
-	uint SourceDataIndex, SourcePointIndexInData;
-	uint TargetDataIndex, TargetPointIndexInData;
+	// Get source and target data indices for this output data index.
+	uint SourceDataIndex, TargetDataIndex;
+	CopyPoints_GetSourceAndTargetDataIndices(Out_DataIndex, SourceNumData, TargetNumData, SourceDataIndex, TargetDataIndex);
 
-	if (bCopyEachSourceOnEveryTarget)
-	{
-		const uint SourcePointIndex = ThreadIndex / TargetPointsCount;
-		const uint TargetPointIndex = ThreadIndex % TargetPointsCount;
-
-		if (!Source_GetThreadData(SourcePointIndex, SourceDataIndex, SourcePointIndexInData))
-		{
-			return;
-		}
-
-		if (!Target_GetThreadData(TargetPointIndex, TargetDataIndex, TargetPointIndexInData))
-		{
-			return;
-		}
-	}
-	else
-	{
-		const uint NumIterations = max(SourceNumData, TargetNumData);
-
-		bool bFoundInData = false;
-		uint TotalElementCount = 0;
-
-		for (uint DataIndex = 0; DataIndex < NumIterations; ++DataIndex)
-		{
-			SourceDataIndex = min(DataIndex, SourceNumData - 1);
-			TargetDataIndex = min(DataIndex, TargetNumData - 1);
-
-			const uint SourceElemCount = Source_GetNumElements(SourceDataIndex);
-			const uint TargetElemCount = Target_GetNumElements(TargetDataIndex);
-
-			const uint ElemCount = SourceElemCount * TargetElemCount;
-
-			if (TotalElementCount + ElemCount > ThreadIndex)
-			{
-				const uint ElementIndex = ThreadIndex - TotalElementCount;
-				SourcePointIndexInData = ElementIndex / TargetElemCount;
-				TargetPointIndexInData = ElementIndex % TargetElemCount;
-				bFoundInData = true;
-				break;
-			}
-
-			TotalElementCount += ElemCount;
-		}
-
-		if (!bFoundInData)
-		{
-			return;
-		}
-	}
-
-	uint OutNumData = 0;
-
-	if (bCopyEachSourceOnEveryTarget)
-	{
-		OutNumData = SourceNumData * TargetNumData;
-	}
-	else
-	{
-		OutNumData = max(SourceNumData, TargetNumData);
-	}
-
-	uint OutDataIndex, OutElemIndex;
-	if (!Out_GetThreadData(ThreadIndex, OutDataIndex, OutElemIndex))
-	{
-		return;
-	}
+	const uint NumTargetPoints = Target_GetNumElements(TargetDataIndex);
+	uint SourcePointIndexInData = Out_ElemIndex / NumTargetPoints;
+	uint TargetPointIndexInData = Out_ElemIndex % NumTargetPoints;
 
 	// Propagate the 'Removed' status to the output point if either source or target point is removed. Otherwise, this point will not be culled.
 	if (Source_IsPointRemoved(SourceDataIndex, SourcePointIndexInData) || Target_IsPointRemoved(TargetDataIndex, TargetPointIndexInData))
 	{
-		Out_RemovePoint(OutDataIndex, OutElemIndex);
+		Out_RemovePoint(Out_DataIndex, Out_ElemIndex);
 		return;
 	}
 
@@ -205,39 +141,39 @@ void PCGCopyPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex
 	}
 	
 	// Write output
-	Out_SetPosition(OutDataIndex, OutElemIndex, OutPosition);
-	Out_SetRotation(OutDataIndex, OutElemIndex, OutRotation);
-	Out_SetScale(OutDataIndex, OutElemIndex, OutScale);
-	Out_SetColor(OutDataIndex, OutElemIndex, OutColor);
-	Out_SetSeed(OutDataIndex, OutElemIndex, OutSeed);
+	Out_SetPosition(Out_DataIndex, Out_ElemIndex, OutPosition);
+	Out_SetRotation(Out_DataIndex, Out_ElemIndex, OutRotation);
+	Out_SetScale(Out_DataIndex, Out_ElemIndex, OutScale);
+	Out_SetColor(Out_DataIndex, Out_ElemIndex, OutColor);
+	Out_SetSeed(Out_DataIndex, Out_ElemIndex, OutSeed);
 
 	// These properties do not have an inheritance mode, simply copy from the source data.
-	Out_SetBoundsMin(OutDataIndex, OutElemIndex, Source_GetBoundsMin(SourceDataIndex, SourcePointIndexInData));
-	Out_SetBoundsMax(OutDataIndex, OutElemIndex, Source_GetBoundsMax(SourceDataIndex, SourcePointIndexInData));
-	Out_SetDensity(OutDataIndex, OutElemIndex, Source_GetDensity(SourceDataIndex, SourcePointIndexInData));
-	Out_SetSteepness(OutDataIndex, OutElemIndex, Source_GetSteepness(SourceDataIndex, SourcePointIndexInData));
+	Out_SetBoundsMin(Out_DataIndex, Out_ElemIndex, Source_GetBoundsMin(SourceDataIndex, SourcePointIndexInData));
+	Out_SetBoundsMax(Out_DataIndex, Out_ElemIndex, Source_GetBoundsMax(SourceDataIndex, SourcePointIndexInData));
+	Out_SetDensity(Out_DataIndex, Out_ElemIndex, Source_GetDensity(SourceDataIndex, SourcePointIndexInData));
+	Out_SetSteepness(Out_DataIndex, Out_ElemIndex, Source_GetSteepness(SourceDataIndex, SourcePointIndexInData));
 
 	// Copy attributes
 	if (AttributeInheritance == COPY_POINTS_METADATA_INHERITANCE_MODE_SourceOnly)
 	{
-		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Source, OutDataIndex, OutElemIndex, SourceDataIndex, SourcePointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
+		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Source, Out_DataIndex, Out_ElemIndex, SourceDataIndex, SourcePointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
 	}
 	else if (AttributeInheritance == COPY_POINTS_METADATA_INHERITANCE_MODE_TargetOnly)
 	{
-		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Target, OutDataIndex, OutElemIndex, TargetDataIndex, TargetPointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
+		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Target, Out_DataIndex, Out_ElemIndex, TargetDataIndex, TargetPointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
 	}
 	else if (AttributeInheritance == COPY_POINTS_METADATA_INHERITANCE_MODE_SourceFirst)
 	{
-		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Target, OutDataIndex, OutElemIndex, TargetDataIndex, TargetPointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
+		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Target, Out_DataIndex, Out_ElemIndex, TargetDataIndex, TargetPointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
 
 		// Don't allow Source to initialize non-copied attributes in the output, otherwise it will overwrite attributes from Target.
-		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Source, OutDataIndex, OutElemIndex, SourceDataIndex, SourcePointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/false);
+		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Source, Out_DataIndex, Out_ElemIndex, SourceDataIndex, SourcePointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/false);
 	}
 	else if (AttributeInheritance == COPY_POINTS_METADATA_INHERITANCE_MODE_TargetFirst)
 	{
-		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Source, OutDataIndex, OutElemIndex, SourceDataIndex, SourcePointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
+		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Source, Out_DataIndex, Out_ElemIndex, SourceDataIndex, SourcePointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/true);
 
 		// Don't allow Target to initialize non-copied attributes in the output, otherwise it will overwrite attributes from Source.
-		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Target, OutDataIndex, OutElemIndex, TargetDataIndex, TargetPointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/false);
+		PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, Target, Out_DataIndex, Out_ElemIndex, TargetDataIndex, TargetPointIndexInData, /*bMetadataOnly=*/true, /*bInitNonCopiedAttributes=*/false);
 	}
 }

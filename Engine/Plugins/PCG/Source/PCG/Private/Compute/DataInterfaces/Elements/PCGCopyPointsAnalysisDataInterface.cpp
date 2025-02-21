@@ -27,11 +27,16 @@ void UPCGCopyPointsAnalysisDataInterface::GetSupportedInputs(TArray<FShaderFunct
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("CopyPoints_GetSelectedFlagAttributeId"))
 		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Int));
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("CopyPoints_GetCopyEachSourceOnEveryTarget"))
+		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGCopyPointsAnalysisDataInterfaceParameters,)
 	SHADER_PARAMETER(int32, MatchAttributeId)
 	SHADER_PARAMETER(int32, SelectedFlagAttributeId)
+	SHADER_PARAMETER(uint32, CopyEachSourceOnEveryTarget)
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGCopyPointsAnalysisDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -49,9 +54,11 @@ void UPCGCopyPointsAnalysisDataInterface::GetHLSL(FString& OutHLSL, FString cons
 	OutHLSL += FString::Format(TEXT(
 		"int {DataInterfaceName}_MatchAttributeId;\n"
 		"int {DataInterfaceName}_SelectedFlagAttributeId;\n"
+		"uint {DataInterfaceName}_CopyEachSourceOnEveryTarget;\n"
 		"\n"
 		"int CopyPoints_GetMatchAttributeId_{DataInterfaceName}() { return {DataInterfaceName}_MatchAttributeId; }\n"
 		"int CopyPoints_GetSelectedFlagAttributeId_{DataInterfaceName}() { return {DataInterfaceName}_SelectedFlagAttributeId; }\n"
+		"uint CopyPoints_GetCopyEachSourceOnEveryTarget_{DataInterfaceName}() { return {DataInterfaceName}_CopyEachSourceOnEveryTarget; }\n"
 		), TemplateArgs);
 }
 
@@ -78,16 +85,16 @@ void UPCGCopyPointsAnalysisDataProvider::Initialize(const UComputeDataInterface*
 
 	SelectedFlagAttributeId = Binding->GetAttributeId(PCGCopyPointsConstants::SelectedFlagAttributeName, EPCGKernelAttributeType::Bool);
 	ensure(SelectedFlagAttributeId != INDEX_NONE);
+
+	bCopyEachSourceOnEveryTarget = Settings->bCopyEachSourceOnEveryTarget;
 }
 
 FComputeDataProviderRenderProxy* UPCGCopyPointsAnalysisDataProvider::GetRenderProxy()
 {
-	const UPCGCopyPointsSettings* SettingsPtr = Settings;
-	check(SettingsPtr);
-
 	FPCGCopyPointsAnalysisDataProviderProxy::FCopyPointsAnalysisData_RenderThread ProxyData;
 	ProxyData.MatchAttributeId = MatchAttributeId;
 	ProxyData.SelectedFlagAttributeId = SelectedFlagAttributeId;
+	ProxyData.bCopyEachSourceOnEveryTarget = bCopyEachSourceOnEveryTarget;
 
 	return new FPCGCopyPointsAnalysisDataProviderProxy(MoveTemp(ProxyData));
 }
@@ -105,5 +112,6 @@ void FPCGCopyPointsAnalysisDataProviderProxy::GatherDispatchData(FDispatchData c
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.MatchAttributeId = Data.MatchAttributeId;
 		Parameters.SelectedFlagAttributeId = Data.SelectedFlagAttributeId;
+		Parameters.CopyEachSourceOnEveryTarget = Data.bCopyEachSourceOnEveryTarget ? 1 : 0;
 	}
 }

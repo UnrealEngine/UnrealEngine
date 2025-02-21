@@ -225,17 +225,7 @@ int UPCGCopyPointsKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 FString UPCGCopyPointsKernel::GetCookedSource(const UPCGComputeGraph* InComputeGraph) const
 {
 	FString TemplateFile;
-
-	// todo_pcg: Figure out how permutations work (GetPermutations/GatherPermutations) so we can unify the two shader files into one.
-	if (Settings && Settings->bMatchBasedOnAttribute)
-	{
-		ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGCopyPointsConditional.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
-	}
-	else
-	{
-		ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGCopyPoints.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
-	}
-
+	ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGCopyPoints.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
 	return TemplateFile;
 }
 

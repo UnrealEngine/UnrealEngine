@@ -14,12 +14,6 @@ bool PCGCopyPointsKernel::IsKernelValid(const UPCGComputeKernel* InKernel, const
 {
 	if (InCopyPointSettings->bMatchBasedOnAttribute)
 	{
-		if (!InCopyPointSettings->bCopyEachSourceOnEveryTarget)
-		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, InCopyPointSettings, bQuiet, LOCTEXT("CopyEachSourceOnEveryTargetNotSupported", "Copy Each Source On Every Target must be enabled when Match Based On Attribute is enabled."));
-			return false;
-		}
-
 		if (const UPCGDataBinding* DataBinding = InContext->DataBinding.Get(); ensure(DataBinding))
 		{
 			auto ValidateAttributeExists = [InContext, DataBinding, InKernel, InCopyPointSettings, bQuiet](FName InputPin) -> bool

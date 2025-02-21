@@ -21,12 +21,10 @@ void PCGCopyPointsAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gr
 
 	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
 
-	const uint SourceNumData = Source_GetNumData();
-	const uint NumTargetPointsTotal = Target_GetNumElements();
-
-	if (ThreadIndex >= SourceNumData * NumTargetPointsTotal)
+	// We dispatched one thread per copy points output data and the output data is a single attribute set with num data elements.
+	uint Dummy, CopyOutputDataIndex;
+	if (!Out_GetThreadData(ThreadIndex, Dummy, CopyOutputDataIndex))
 	{
-		// Discard threads outside of data range.
 		return;
 	}
 
@@ -34,18 +32,29 @@ void PCGCopyPointsAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gr
 	if (MatchAttributeId == -1)
 	{
 		// No match attribute, early out with no copy.
-		Out_SetBool(0, ThreadIndex, CopyPoints_GetSelectedFlagAttributeId(), false);
+		Out_SetBool(0, CopyOutputDataIndex, CopyPoints_GetSelectedFlagAttributeId(), false);
 		return;
 	}
 
-	const uint NumDataTarget = Target_GetNumData();
+	const uint SourceNumData = Source_GetNumData();
+	const uint TargetNumData = Target_GetNumData();
 
-	// todo_pcg: Needs both modes of copy points.
+	uint SourceDataIndex = 0;
+	uint TargetDataIndex = 0;
 
-	// Output is attribute set with SourceNumData * TargetNumData bools. Kernel executes one thread per output.
-	// copypoints(S = ((src 0), (src 1)), T = ((tgt 0), (tgt 1))) = (src 0 x tgt 0), (src 0 x tgt 1), (src 1 x tgt 0), (src 1 tgt 1))
-	const uint SourceDataIndex = ThreadIndex / NumDataTarget;
-	const uint TargetDataIndex = ThreadIndex % NumDataTarget;
+	if (CopyPoints_GetCopyEachSourceOnEveryTarget())
+	{
+		// Output is attribute set with SourceNumData * TargetNumData bools. Kernel executes one thread per output.
+		// copypoints(S = ((src 0), (src 1)), T = ((tgt 0), (tgt 1))) = (src 0 x tgt 0), (src 0 x tgt 1), (src 1 x tgt 0), (src 1 tgt 1))
+		SourceDataIndex = CopyOutputDataIndex / TargetNumData;
+		TargetDataIndex = CopyOutputDataIndex % TargetNumData;
+	}
+	else
+	{
+		// Output is attribute set with max(SourceNumData, TargetNumData) bools. (S, T) can be (N, N), (1, N) or (N, 1).
+		SourceDataIndex = clamp(CopyOutputDataIndex, 0, -1 + (int)SourceNumData);
+		TargetDataIndex = clamp(CopyOutputDataIndex, 0, -1 + (int)TargetNumData);
+	}
 
 	if (Source_GetNumElements(SourceDataIndex) > 0 && Target_GetNumElements(TargetDataIndex) > 0)
 	{
@@ -58,11 +67,11 @@ void PCGCopyPointsAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gr
 
 			if (SourceValue == TargetValue)
 			{
-				Out_SetBool(/*DataIndex=*/0, ThreadIndex, CopyPoints_GetSelectedFlagAttributeId(), true);
+				Out_SetBool(/*DataIndex=*/0, CopyOutputDataIndex, CopyPoints_GetSelectedFlagAttributeId(), true);
 				return;
 			}
 		}
 	}
 
-	Out_SetBool(0, ThreadIndex, CopyPoints_GetSelectedFlagAttributeId(), false);
+	Out_SetBool(0, CopyOutputDataIndex, CopyPoints_GetSelectedFlagAttributeId(), false);
 }

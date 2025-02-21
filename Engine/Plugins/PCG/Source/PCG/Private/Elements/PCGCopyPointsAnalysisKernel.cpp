@@ -81,7 +81,18 @@ bool UPCGCopyPointsAnalysisKernel::ComputeOutputBindingDataDesc(const UPCGComput
 
 	FPCGDataDesc& DataDesc = OutDesc.DataDescs.Emplace_GetRef();
 	DataDesc.Type = EPCGDataType::Param;
-	DataDesc.ElementCount = NumSourceDatas * NumTargetDatas;
+
+	const UPCGCopyPointsSettings* CopyPointSettings = CastChecked<UPCGCopyPointsSettings>(Settings);
+
+	if (CopyPointSettings->bCopyEachSourceOnEveryTarget)
+	{
+		DataDesc.ElementCount = NumSourceDatas * NumTargetDatas;
+	}
+	else
+	{
+		// Validation should have ensured already that these are valid: (S, T) = (N, N), (N, 1) or (1, N).
+		DataDesc.ElementCount = FMath::Max(NumSourceDatas, NumTargetDatas);
+	}
 
 	FPCGKernelAttributeKey SelectedFlagAttributeKey = FPCGKernelAttributeKey(PCGCopyPointsConstants::SelectedFlagAttributeName, EPCGKernelAttributeType::Bool);
 	DataDesc.AddAttribute(SelectedFlagAttributeKey, InBinding);

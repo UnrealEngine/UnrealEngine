@@ -46,6 +46,9 @@ public:
 
 	UPROPERTY()
 	int32 SelectedFlagAttributeId = INDEX_NONE;
+
+	UPROPERTY()
+	bool bCopyEachSourceOnEveryTarget = true;
 };
 
 class FPCGCopyPointsAnalysisDataProviderProxy : public FComputeDataProviderRenderProxy
@@ -55,6 +58,7 @@ public:
 	{
 		int32 MatchAttributeId = 0;
 		int32 SelectedFlagAttributeId = 0;
+		bool bCopyEachSourceOnEveryTarget = true;
 	};
 
 	FPCGCopyPointsAnalysisDataProviderProxy(FCopyPointsAnalysisData_RenderThread InData)
