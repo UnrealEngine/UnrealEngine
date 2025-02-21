@@ -42,6 +42,7 @@ class MASSLOD_API UMassSimulationLODTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
 
+protected:
 	UPROPERTY(Category = "Config", EditAnywhere)
 	FMassSimulationLODParameters Params;
 
@@ -51,6 +52,5 @@ class MASSLOD_API UMassSimulationLODTrait : public UMassEntityTraitBase
 	UPROPERTY(Category = "Config", EditAnywhere, meta = (EditCondition = "bEnableVariableTicking", EditConditionHides))
 	FMassSimulationVariableTickParameters VariableTickParams;
 
-protected:
 	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 };
