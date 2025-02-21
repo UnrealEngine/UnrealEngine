@@ -37,6 +37,14 @@
 #include "GeometryCollection/Facades/CollectionTransformFacade.h"
 #include "DynamicMesh/MeshTransforms.h"
 #include "DynamicMesh/DynamicMesh3.h"
+#include "Dataflow/DataflowDebugDraw.h"
+#include "Dataflow/DataflowSimpleDebugDrawMesh.h"
+#include "DynamicMesh/DynamicMesh3.h"
+#include "Generators/SphereGenerator.h"
+#include "Generators/BoxSphereGenerator.h"
+#include "Generators/CapsuleGenerator.h"
+#include "Generators/SweepGenerator.h"
+#include "Generators/GridBoxMeshGenerator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionMakeNodes)
 
@@ -65,6 +73,10 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeLiteralFloatDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeLiteralIntDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeLiteralBoolDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeSphereMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeCapsuleMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeCylinderMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeBoxMeshDataflowNode);
 	}
 }
 
@@ -84,6 +96,31 @@ void FMakeLiteralStringDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context
 	}
 }
 
+/*--------------------------------------------------------------------------------------------------------*/
+
+void FMakePointsDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		FVector Min(UE_BIG_NUMBER);
+		FVector Max(-UE_BIG_NUMBER);
+
+		// Compute (Min, Max) of BoundingBox
+		for (const FVector& Pt : Point)
+		{
+			Min = FVector::Min(Pt, Min);
+			Max = FVector::Max(Pt, Max);
+		}
+
+		DataflowRenderingInterface.SetLineWidth(1.0);
+		DataflowRenderingInterface.SetWireframe(true);
+		DataflowRenderingInterface.SetWorldPriority();
+		DataflowRenderingInterface.SetColor(FLinearColor::Gray);
+		
+		DataflowRenderingInterface.DrawBox(0.5 * FVector(Max - Min), FQuat::Identity, 0.5 * FVector(Min + Max), 1.0);
+	}
+}
+
 void FMakePointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<TArray<FVector>>(&Points))
@@ -91,6 +128,8 @@ void FMakePointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 		SetValue(Context, Point, &Points);
 	}
 }
+
+/*--------------------------------------------------------------------------------------------------------*/
 
 void FMakeBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -113,6 +152,7 @@ void FMakeBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FData
 	}
 }
 
+/*--------------------------------------------------------------------------------------------------------*/
 
 void FMakeSphereDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -124,6 +164,24 @@ void FMakeSphereDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 		SetValue(Context, FSphere(CenterVal, RadiusVal), &Sphere);
 	}
 }
+
+void FMakeSphereDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		FVector Min = Center - FVector(Radius);
+		FVector Max = Center + FVector(Radius);
+
+		DataflowRenderingInterface.SetLineWidth(1.0);
+		DataflowRenderingInterface.SetWireframe(true);
+		DataflowRenderingInterface.SetWorldPriority();
+		DataflowRenderingInterface.SetColor(FLinearColor::Gray);
+
+		DataflowRenderingInterface.DrawBox(0.5 * FVector(Max - Min), FQuat::Identity, 0.5 * FVector(Min + Max), 1.0);
+	}
+}
+
+/*--------------------------------------------------------------------------------------------------------*/
 
 void FMakeLiteralFloatDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -346,3 +404,133 @@ void FBreakTransformDataflowNode::Evaluate(UE::Dataflow::FContext& Context, cons
 }
 
 /* -------------------------------------------------------------------------------- */
+
+FMakeSphereMeshDataflowNode::FMakeSphereMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterOutputConnection(&Mesh);
+}
+
+void FMakeSphereMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+
+	if (Out->IsA(&Mesh))
+	{
+		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+		NewMesh->Reset();
+
+		FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
+
+		FSphereGenerator SphereGenerator;
+		SphereGenerator.Radius = FMath::Max(FMathf::ZeroTolerance, Radius);
+		SphereGenerator.NumPhi = FMath::Max(3, NumPhi);
+		SphereGenerator.NumTheta = FMath::Max(3, NumTheta);
+		SphereGenerator.bPolygroupPerQuad = false;
+		SphereGenerator.Generate();
+
+		DynMesh.Copy(&SphereGenerator);
+		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
+FMakeCapsuleMeshDataflowNode::FMakeCapsuleMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterOutputConnection(&Mesh);
+}
+
+void FMakeCapsuleMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+
+	if (Out->IsA(&Mesh))
+	{
+		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+		NewMesh->Reset();
+
+		FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
+
+		FCapsuleGenerator CapsuleGenerator;
+		CapsuleGenerator.Radius = FMath::Max(FMathf::ZeroTolerance, Radius);
+		CapsuleGenerator.SegmentLength = FMath::Max(FMathf::ZeroTolerance, SegmentLength);
+		CapsuleGenerator.NumHemisphereArcSteps = FMath::Max(5, NumHemisphereArcSteps);
+		CapsuleGenerator.NumCircleSteps = FMath::Max(3, NumCircleSteps);
+		CapsuleGenerator.NumSegmentSteps = FMath::Max(0, NumSegmentSteps);
+		CapsuleGenerator.bPolygroupPerQuad = false;
+		CapsuleGenerator.Generate();
+
+		DynMesh.Copy(&CapsuleGenerator);
+		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
+FMakeCylinderMeshDataflowNode::FMakeCylinderMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterOutputConnection(&Mesh);
+}
+
+void FMakeCylinderMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+
+	if (Out->IsA(&Mesh))
+	{
+		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+		NewMesh->Reset();
+
+		FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
+
+		FCylinderGenerator CylinderGenerator;
+		CylinderGenerator.Radius[0] = FMath::Max(FMathf::ZeroTolerance, Radius1);
+		CylinderGenerator.Radius[1] = FMath::Max(FMathf::ZeroTolerance, Radius2);
+		CylinderGenerator.Height = FMath::Max(FMathf::ZeroTolerance, Height);
+		CylinderGenerator.LengthSamples = LengthSamples;
+		CylinderGenerator.AngleSamples = AngleSamples;
+		CylinderGenerator.bCapped = true;
+		CylinderGenerator.bPolygroupPerQuad = false;
+		CylinderGenerator.Generate();
+
+		DynMesh.Copy(&CylinderGenerator);
+		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
+FMakeBoxMeshDataflowNode::FMakeBoxMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterOutputConnection(&Mesh);
+}
+
+void FMakeBoxMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+
+	if (Out->IsA(&Mesh))
+	{
+		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+		NewMesh->Reset();
+
+		FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
+
+		FGridBoxMeshGenerator GridBoxMeshGenerator;
+		GridBoxMeshGenerator.Box = UE::Geometry::FOrientedBox3d(Center, 0.5 * Size);
+		GridBoxMeshGenerator.EdgeVertices = FIndex3i(SubdivisionsX + 1, SubdivisionsY + 1, SubdivisionsZ + 1);
+		GridBoxMeshGenerator.bPolygroupPerQuad = false;
+		GridBoxMeshGenerator.Generate();
+
+		DynMesh.Copy(&GridBoxMeshGenerator);
+		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
+

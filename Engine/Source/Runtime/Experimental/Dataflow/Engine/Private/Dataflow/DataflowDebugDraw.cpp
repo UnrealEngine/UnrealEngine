@@ -115,6 +115,8 @@ void FDataflowDebugDraw::DrawMesh(const IDebugDrawMesh& Mesh) const
 
 	if (bWireframe)		// FDebugRenderSceneProxy only renders solid meshes
 	{
+		DebugRenderSceneProxy->Lines.Reserve(DebugRenderSceneProxy->Lines.Num() + Mesh.GetMaxTriangleIndex() * 3);
+
 		for (int32 TriangleIndex = 0; TriangleIndex < Mesh.GetMaxTriangleIndex(); ++TriangleIndex)
 		{
 			if (Mesh.IsValidTriangle(TriangleIndex))
@@ -140,7 +142,7 @@ void FDataflowDebugDraw::DrawMesh(const IDebugDrawMesh& Mesh) const
 
 		for (int32 VertexIndex = 0; VertexIndex < Mesh.GetMaxVertexIndex(); ++VertexIndex)
 		{
-			if (Mesh.IsValidVertex(VertexIndex))
+			if (!Mesh.IsValidVertex(VertexIndex))
 			{
 				SceneProxyMesh.Vertices.Add(FDynamicMeshVertex(FVector3f(0.0f), FVector2f(0.f), FColor(0)));
 			}

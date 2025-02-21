@@ -7,6 +7,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Dataflow/DataflowSelection.h"
 #include "FractureEngineFracturing.h"
+#include "Dataflow/DataflowDebugDraw.h"
 
 #include "GeometryCollectionFracturingNodes.generated.h"
 
@@ -605,7 +606,7 @@ public:
 	FManagedArrayCollection Collection;
 
 	/** Bound for plane centers */
-	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	UPROPERTY(meta = (DataflowInput))
 	FBox BoundingBox = FBox(ForceInit);
 
 	/** Pieces to cut */
@@ -661,7 +662,7 @@ public:
 
 	/** Distance (in cm) between vertices on cut surfaces where noise is added.  Larger spacing between vertices will create more efficient meshes with fewer triangles, but less resolution to see the shape of the added noise  */
 	UPROPERTY(EditAnywhere, Category = "Noise", meta = (DataflowInput, UIMin = 0.f));
-	float PointSpacing = 10.f;
+	float PointSpacing = 20.f;
 
 	/**
 	 * If enabled, add extra vertices (without triangles) to the geometry in regions where vertices are spaced too far apart (e.g. across large triangles)
@@ -679,8 +680,26 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Collision", meta = (DataflowInput, UIMin = 0.f, EditCondition = "AddSamplesForCollision"));
 	float CollisionSampleSpacing = 50.f;
 
+	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	EDataflowDebugDrawRenderType RenderType = EDataflowDebugDrawRenderType::Wireframe;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (UIMin = "1.0", UIMax = "10.0", ClampMin = "1.0", ClampMax = "10.0"));
+	float PlaneSizeMultiplier = 2.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (EditCondition = "RenderType==EDataflowDebugDrawRenderType::Shaded"));
+	bool bTranslucent = true;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw");
+	bool bRandomizeColors = true;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (UIMin = "0"));
+	int32 ColorRandomSeed = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (UIMin = "0.1", UIMax = "10.0", ClampMin = "0.1", ClampMax = "10.0"));
+	float LineWidthMultiplier = 1.f;
+
 	/** Fractured Pieces */
-	UPROPERTY(meta = (DataflowOutput, DisplayName = "FracturedTransformSelection "))
+	UPROPERTY(meta = (DataflowOutput, DisplayName = "FracturedTransformSelection "));
 	FDataflowTransformSelection NewGeometryTransformSelection;
 
 	FPlaneCutterDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
@@ -707,6 +726,8 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
 };
 
 /**

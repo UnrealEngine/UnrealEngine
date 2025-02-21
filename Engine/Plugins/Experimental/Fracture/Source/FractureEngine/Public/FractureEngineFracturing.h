@@ -103,6 +103,12 @@ public:
 		bool InAddSamplesForCollision,
 		float InCollisionSampleSpacing);
 
+	static void GenerateSliceTransforms(
+		const FBox& InBoundingBox,
+		const int32 InRandomSeed,
+		const int32 InNumPlanes,
+		TArray<FTransform>& OutCuttingPlaneTransforms);
+	
 	static int32 PlaneCutter(FManagedArrayCollection& InOutCollection,
 		FDataflowTransformSelection InTransformSelection,
 		const FBox& InBoundingBox,

@@ -31,6 +31,7 @@ public:
 		virtual int32 GetMaxVertexIndex() const = 0;
 		virtual bool IsValidVertex(int32 VertexIndex) const = 0;
 		virtual FVector GetVertexPosition(int32 VertexIndex) const = 0;
+		virtual FVector GetVertexNormal(int32 VertexIndex) const = 0;
 
 		virtual int32 GetMaxTriangleIndex() const = 0;
 		virtual bool IsValidTriangle(int32 TriangleIndex) const = 0;
@@ -45,3 +46,5 @@ public:
 	// TODO: More draw functions
 
 };
+
+

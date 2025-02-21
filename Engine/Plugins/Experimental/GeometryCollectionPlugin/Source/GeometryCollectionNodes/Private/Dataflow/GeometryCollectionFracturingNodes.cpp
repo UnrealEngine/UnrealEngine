@@ -36,6 +36,7 @@
 #include "DynamicMeshToMeshDescription.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "StaticMeshAttributes.h"
+#include "Dataflow/DataflowSimpleDebugDrawMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionFracturingNodes)
 
@@ -492,12 +493,39 @@ void FPlaneCutterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 	}
 }
 
+/*--------------------------------------------------------------------------------------------------------*/
+
+static FLinearColor GetRandomColor(const int32 RandomSeed, int32 Idx)
+{
+	FRandomStream RandomStream(RandomSeed * 23 + Idx * 4078);
+	
+	const uint8 R = static_cast<uint8>(RandomStream.FRandRange(128, 255));
+	const uint8 G = static_cast<uint8>(RandomStream.FRandRange(128, 255));
+	const uint8 B = static_cast<uint8>(RandomStream.FRandRange(128, 255));
+
+	return FLinearColor(FColor(R, G, B, 255));
+}
+
 void FPlaneCutterDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FManagedArrayCollection>(&Collection) ||
 		Out->IsA<FDataflowTransformSelection>(&TransformSelection) ||
 		Out->IsA<FDataflowTransformSelection>(&NewGeometryTransformSelection))
 	{
+		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		FBox InBoundingBox = GetValue(Context, &BoundingBox);
+
+		//
+		// If not connected get bounding box of incoming collection
+		//
+		if (!IsConnected(&BoundingBox))
+		{
+			GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
+			const FBox& BoundingBoxInCollectionSpace = BoundsFacade.GetBoundingBoxInCollectionSpace();
+
+			InBoundingBox = BoundingBoxInCollectionSpace;
+		}
+
 		FDataflowTransformSelection InTransformSelection = GetValue<FDataflowTransformSelection>(Context, &TransformSelection);
 
 		//
@@ -505,8 +533,6 @@ void FPlaneCutterDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, cons
 		//
 		if (!IsConnected<FDataflowTransformSelection>(&TransformSelection))
 		{
-			const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-
 			GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
 			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectAll();
 
@@ -519,25 +545,23 @@ void FPlaneCutterDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, cons
 
 		if (InTransformSelection.AnySelected())
 		{
-			FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-
 			int32 ResultGeometryIndex = FFractureEngineFracturing::PlaneCutter(InCollection,
 				InTransformSelection,
-				GetValue<FBox>(Context, &BoundingBox),
-				GetValue<FTransform>(Context, &Transform),
+				InBoundingBox,
+				GetValue(Context, &Transform),
 				NumPlanes,
-				GetValue<int32>(Context, &RandomSeed),
-				GetValue<float>(Context, &ChanceToFracture),
+				GetValue(Context, &RandomSeed),
+				GetValue(Context, &ChanceToFracture),
 				SplitIslands,
-				GetValue<float>(Context, &Grout),
-				GetValue<float>(Context, &Amplitude),
-				GetValue<float>(Context, &Frequency),
-				GetValue<float>(Context, &Persistence),
-				GetValue<float>(Context, &Lacunarity),
-				GetValue<int32>(Context, &OctaveNumber),
-				GetValue<float>(Context, &PointSpacing),
+				GetValue(Context, &Grout),
+				GetValue(Context, &Amplitude),
+				GetValue(Context, &Frequency),
+				GetValue(Context, &Persistence),
+				GetValue(Context, &Lacunarity),
+				GetValue(Context, &OctaveNumber),
+				GetValue(Context, &PointSpacing),
 				AddSamplesForCollision,
-				GetValue<float>(Context, &CollisionSampleSpacing));
+				GetValue(Context, &CollisionSampleSpacing));
 
 			FDataflowTransformSelection NewSelection;
 			FDataflowTransformSelection OriginalSelection;
@@ -580,6 +604,106 @@ void FPlaneCutterDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, cons
 		SetValue(Context, FDataflowTransformSelection(), &NewGeometryTransformSelection);
 	}
 }
+
+void FPlaneCutterDataflowNode_v2::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		FBox InBoundingBox = GetValue(Context, &BoundingBox);
+
+		if (!IsConnected(&BoundingBox))
+		{
+			GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
+			const FBox& BoundingBoxInCollectionSpace = BoundsFacade.GetBoundingBoxInCollectionSpace();
+
+			InBoundingBox = BoundingBoxInCollectionSpace;
+		}
+
+		float PrincipalAxisLength = 2.f * FMath::Max3(InBoundingBox.GetExtent().X, InBoundingBox.GetExtent().Y, InBoundingBox.GetExtent().Z);
+		float PlaneSize = PrincipalAxisLength * PlaneSizeMultiplier;
+
+		const int32 InNumPlanes = GetValue(Context, &NumPlanes);
+
+		FNoiseSettings NoiseSettings;
+		NoiseSettings.Amplitude = GetValue(Context, &Amplitude);
+		NoiseSettings.Frequency = GetValue(Context, &Frequency);
+		NoiseSettings.Lacunarity = GetValue(Context, &Lacunarity);
+		NoiseSettings.Persistence = GetValue(Context, &Persistence);
+		NoiseSettings.Octaves = GetValue(Context, &OctaveNumber);
+		NoiseSettings.PointSpacing = GetValue(Context, &PointSpacing);
+
+		const int32 InRandomSeed = GetValue<int32>(Context, &RandomSeed);
+
+		TArray<FTransform> PlaneTransforms;
+
+		FFractureEngineFracturing::GenerateSliceTransforms(InBoundingBox, InRandomSeed, NumPlanes, PlaneTransforms);
+
+		if (PlaneTransforms.IsEmpty())
+		{
+			return;
+		}
+
+		FVector Center(0, 0, 0);
+
+		DataflowRenderingInterface.SetLineWidth(LineWidthMultiplier);
+		if (RenderType == EDataflowDebugDrawRenderType::Shaded)
+		{
+			DataflowRenderingInterface.SetShaded(true);
+			DataflowRenderingInterface.SetTranslucent(bTranslucent);
+			DataflowRenderingInterface.SetWireframe(true);
+		}
+		else
+		{
+			DataflowRenderingInterface.SetShaded(false);
+			DataflowRenderingInterface.SetWireframe(true);
+		}
+		DataflowRenderingInterface.SetWorldPriority();
+		DataflowRenderingInterface.SetColor(FLinearColor::Gray);
+
+		FRandomStream RandomStream(InRandomSeed);
+		FNoiseOffsets NoiseOffset(RandomStream);
+
+		TArray<FSimpleDebugDrawMesh> DebugMeshes;
+		DebugMeshes.SetNum(PlaneTransforms.Num());
+
+		for (int32 PlaneIdx = 0; PlaneIdx < PlaneTransforms.Num(); ++PlaneIdx)
+		{
+			if (bRandomizeColors)
+			{
+				DataflowRenderingInterface.SetColor(GetRandomColor(ColorRandomSeed, PlaneIdx));
+			}
+
+			const float Width = PlaneSize;
+			const float Height = PlaneSize;
+
+			constexpr int32 MaxCountPerDim = 2000;
+			const int32 WidthVertexCount = FMath::Min(MaxCountPerDim, Width / NoiseSettings.PointSpacing);
+			const int32 HeightVertexCount = FMath::Min(MaxCountPerDim, Height / NoiseSettings.PointSpacing);
+
+			const FTransform& PlaneTransform = PlaneTransforms[PlaneIdx];
+			const FVector NoisePivot = GetValue(Context, &Transform).GetLocation();
+			FVector Normal = PlaneTransform.GetUnitAxis(EAxis::Z);
+
+			FSimpleDebugDrawMesh Mesh;
+			DebugMeshes[PlaneIdx] = Mesh;
+
+			DebugMeshes[PlaneIdx].MakeRectangleMesh(Center, Width, Height, WidthVertexCount, HeightVertexCount);
+
+			for (int32 VertexIdx = 0; VertexIdx < DebugMeshes[PlaneIdx].GetMaxVertexIndex(); ++VertexIdx)
+			{
+				FVector WorldPos = PlaneTransforms[PlaneIdx].TransformPosition(DebugMeshes[PlaneIdx].Vertices[VertexIdx]);
+				FVector NewWorldPos = WorldPos + NoiseSettings.NoiseVector(WorldPos - NoisePivot, NoiseOffset).Dot(Normal) * Normal;
+				
+				DebugMeshes[PlaneIdx].Vertices[VertexIdx] = NewWorldPos;
+			}
+
+			DataflowRenderingInterface.DrawMesh(DebugMeshes[PlaneIdx]);
+		}
+	}
+}
+
+/*--------------------------------------------------------------------------------------------------------*/
 
 void FExplodedViewDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {

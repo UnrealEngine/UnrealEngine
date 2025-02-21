@@ -7,6 +7,8 @@
 #include "Engine/EngineTypes.h"
 #include "Math/Color.h"
 
+#include "DataflowDebugDraw.generated.h"
+
 class FDataflowDebugDraw : public IDataflowDebugDrawInterface
 {
 public:
@@ -43,5 +45,12 @@ private:
 
 	FLinearColor ColorWithTranslucency = FLinearColor::White;
 	FDebugRenderSceneProxy::EDrawType DrawType = FDebugRenderSceneProxy::EDrawType::Invalid;
+};
+
+UENUM(BlueprintType)
+enum class EDataflowDebugDrawRenderType : uint8
+{
+	Wireframe UMETA(DisplayName = "Wireframe"),
+	Shaded UMETA(DisplayName = "Shaded"),
 };
 

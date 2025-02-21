@@ -93,6 +93,8 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
 };
 
 
@@ -180,6 +182,8 @@ public:
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
 };
 
 /**
@@ -350,11 +354,11 @@ public:
 
 
 /**
- *
- *
- *
+ * Make a vector
+ * Deprecated(5.6)
+ * Use MakeVector3 instead
  */
-USTRUCT()
+USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FMakeLiteralVectorDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -636,6 +640,174 @@ private:
 
 public:
 	FBreakTransformDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+UENUM(BlueprintType)
+enum class EMakeMeshTypeEnum : uint8
+{
+	Sphere UMETA(DisplayName = "Sphere"),
+	Capsule UMETA(DisplayName = "Capsule"),
+	Cylinder UMETA(DisplayName = "Cylinder"),
+};
+
+/**
+ * Make a sphere mesh
+ */
+USTRUCT()
+struct FMakeSphereMeshDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeSphereMeshDataflowNode, "MakeSphereMesh", "Generators|Mesh", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FDynamicMesh3"), "Mesh")
+
+private:
+	/** Sphere Radius */
+	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (UIMin = "0.01"));
+	float Radius = 1.f;
+
+	/** Sphere numphi */
+	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DisplayName = "Steps Phi", UIMin = "3"));
+	int32 NumPhi = 12;
+
+	/** Sphere numtheta */
+	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DisplayName = "Steps Theta", UIMin = "3"));
+	int32 NumTheta = 12;
+
+	/** Output mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UDynamicMesh> Mesh;
+
+public:
+	FMakeSphereMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Make a capsule mesh
+ */
+USTRUCT()
+struct FMakeCapsuleMeshDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeCapsuleMeshDataflowNode, "MakeCapsuleMesh", "Generators|Mesh", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FDynamicMesh3"), "Mesh")
+
+private:
+	/** Radius of capsule */
+	UPROPERTY(EditAnywhere, Category = "Capsule", meta = (UIMin = "0.01"));
+	float Radius = 1.f;
+
+	/** Length of capsule line segment, so total height is SegmentLength + 2*Radius */
+	UPROPERTY(EditAnywhere, Category = "Capsule", meta = (UIMin = "0.1"));
+	float SegmentLength = 1.f;
+
+	/** Number of vertices along the 90-degree arc from the pole to edge of spherical cap. */
+	UPROPERTY(EditAnywhere, Category = "Capsule", meta = (UIMin = "5"));
+	int32 NumHemisphereArcSteps = 5;
+
+	/** Number of vertices along each circle */
+	UPROPERTY(EditAnywhere, Category = "Capsule", meta = (UIMin = "3"));
+	int32 NumCircleSteps = 6;
+
+	/** Number of subdivisions lengthwise along the cylindrical section */
+	UPROPERTY(EditAnywhere, Category = "Capsule", meta = (UIMin = "0"));
+	int32 NumSegmentSteps = 0;
+
+	/** Output mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UDynamicMesh> Mesh;
+
+public:
+	FMakeCapsuleMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Make a cylinder mesh
+ */
+USTRUCT()
+struct FMakeCylinderMeshDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeCylinderMeshDataflowNode, "MakeCylinderMesh", "Generators|Mesh", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FDynamicMesh3"), "Mesh")
+
+private:
+	/** Radius1 of cylinder */
+	UPROPERTY(EditAnywhere, Category = "Cylinder", meta = (UIMin = "0.01"));
+	float Radius1 = 1.f;
+
+	/** Radius2 of cylinder */
+	UPROPERTY(EditAnywhere, Category = "Cylinder", meta = (UIMin = "0.01"));
+	float Radius2 = 1.f;
+
+	/** Height of cylinder */
+	UPROPERTY(EditAnywhere, Category = "Cylinder", meta = (UIMin = "0.01"));
+	float Height = 5.f;
+
+	/** LengthSamples of cylinder */
+	UPROPERTY(EditAnywhere, Category = "Cylinder", meta = (UIMin = "0"));
+	int32 LengthSamples = 0;
+
+	/** LengthSamples of cylinder */
+	UPROPERTY(EditAnywhere, Category = "Cylinder", meta = (UIMin = "0"));
+	int32 AngleSamples = 12;
+
+	/** Output mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UDynamicMesh> Mesh;
+
+public:
+	FMakeCylinderMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Make a box mesh
+ */
+USTRUCT()
+struct FMakeBoxMeshDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeBoxMeshDataflowNode, "MakeBoxMesh", "Generators|Mesh", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FDynamicMesh3"), "Mesh")
+
+private:
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Box");
+	FVector Center = FVector(0.0);
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (UIMin = "0.1"));
+	FVector Size = FVector(5.0);
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (UIMin = "1"));
+	int32 SubdivisionsX = 3;
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (UIMin = "1"));
+	int32 SubdivisionsY = 3;
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (UIMin = "1"));
+	int32 SubdivisionsZ = 3;
+
+	/** Output mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UDynamicMesh> Mesh;
+
+public:
+	FMakeBoxMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;

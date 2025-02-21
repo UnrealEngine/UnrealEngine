@@ -471,6 +471,24 @@ int32 FFractureEngineFracturing::VoronoiFracture(FManagedArrayCollection& InOutC
 }
 
 
+void FFractureEngineFracturing::GenerateSliceTransforms(const FBox& InBoundingBox,
+	const int32 InRandomSeed,
+	const int32 InNumPlanes,
+	TArray<FTransform>& OutCuttingPlaneTransforms)
+{
+	FRandomStream RandStream(InRandomSeed);
+
+	FBox Bounds = InBoundingBox;
+	const FVector Extent(Bounds.Max - Bounds.Min);
+
+	OutCuttingPlaneTransforms.Reserve(OutCuttingPlaneTransforms.Num() + InNumPlanes);
+	for (int32 Idx = 0; Idx < InNumPlanes; ++Idx)
+	{
+		FVector Position(Bounds.Min + FVector(RandStream.FRand(), RandStream.FRand(), RandStream.FRand()) * Extent);
+		OutCuttingPlaneTransforms.Emplace(FTransform(FRotator(RandStream.FRand() * 360.0f, RandStream.FRand() * 360.0f, 0.0f), Position));
+	}
+}
+
 int32 FFractureEngineFracturing::PlaneCutter(FManagedArrayCollection& InOutCollection,
 	FDataflowTransformSelection InTransformSelection,
 	const FBox& InBoundingBox,
@@ -495,17 +513,7 @@ int32 FFractureEngineFracturing::PlaneCutter(FManagedArrayCollection& InOutColle
 		TArray<FPlane> CuttingPlanes;
 		TArray<FTransform> CuttingPlaneTransforms;
 
-		FRandomStream RandStream(InRandomSeed);
-
-		FBox Bounds = InBoundingBox;
-		const FVector Extent(Bounds.Max - Bounds.Min);
-
-		CuttingPlaneTransforms.Reserve(CuttingPlaneTransforms.Num() + InNumPlanes);
-		for (int32 ii = 0; ii < InNumPlanes; ++ii)
-		{
-			FVector Position(Bounds.Min + FVector(RandStream.FRand(), RandStream.FRand(), RandStream.FRand()) * Extent);
-			CuttingPlaneTransforms.Emplace(FTransform(FRotator(RandStream.FRand() * 360.0f, RandStream.FRand() * 360.0f, 0.0f), Position));
-		}
+		FFractureEngineFracturing::GenerateSliceTransforms(InBoundingBox, InRandomSeed, InNumPlanes, CuttingPlaneTransforms);
 
 		for (const FTransform& Transform : CuttingPlaneTransforms)
 		{
