@@ -863,13 +863,9 @@ public:
 	UFUNCTION(BlueprintPure = false, Category = Spline)
 	ENGINE_API bool ConvertSplineToPolyline_InTimeRange(ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, float StartTimeAlongSpline, float EndTimeAlongSpline, bool bUseConstantVelocity, TArray<FVector>& OutPoints, TArray<double>& OutDistancesAlongSpline, bool bAllowWrappingIfClosed = true) const;
 
-	UE_DEPRECATED(5.6, "Mutable access to SplinePointsPosition is deprecated, please use USplineComponent functions for indirect access.")
+	// todo: deprecate
 	FInterpCurveVector& GetSplinePointsPosition() { return WarninglessSplineCurves().Position; }
-	
-	UE_DEPRECATED(5.6, "Mutable access to SplinePointsRotation is deprecated, please use USplineComponent functions for indirect access.")
 	FInterpCurveQuat& GetSplinePointsRotation() { return WarninglessSplineCurves().Rotation; }
-	
-	UE_DEPRECATED(5.6, "Mutable access to SplinePointsScale is deprecated, please use USplineComponent functions for indirect access.")
 	FInterpCurveVector& GetSplinePointsScale() { return WarninglessSplineCurves().Scale; }
 
 protected:
