@@ -62,7 +62,7 @@ void FVulkanContextCommon::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 
 	if (ContextSyncPoint.IsValid())
 	{
-		AddSyncPoints(MakeArrayView<FVulkanSyncPointRef>(&ContextSyncPoint, 1));
+		SignalSyncPoint(ContextSyncPoint);
 		ContextSyncPoint = nullptr;
 	}
 

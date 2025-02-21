@@ -917,8 +917,7 @@ void FVulkanCommandListContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferR
 
 void FVulkanCommandListContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 {
-	FVulkanGPUFence* Fence = ResourceCast(FenceRHI);
-	Fence->SyncPoint = AddSyncPoint();
+	checkNoEntry(); // Should never be called
 }
 
 IRHIComputeContext* FVulkanDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)

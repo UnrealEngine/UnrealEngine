@@ -139,22 +139,11 @@ public:
 	FVulkanDevice& Device;
 	FVulkanQueue& Queue;
 
-	// Returns a sync point that will be triggered at the end of the current payload's accumulated work
-	FVulkanSyncPoint* AddSyncPoint()
+	// Add a provided sync point that will be signaled at the end of the current payload's accumulated work
+	void SignalSyncPoint(const FVulkanSyncPointRef& InSync)
 	{
 		FVulkanPayload& Payload = GetPayload(EPhase::Signal);
-		if (Payload.SyncPoints.Num() == 0)
-		{
-			Payload.SyncPoints.Add(CreateVulkanSyncPoint());
-		}
-		return Payload.SyncPoints[0];
-	}
-
-	// Add a provided sync point that will be triggered at the end of the current payload's accumulated work
-	void AddSyncPoints(TArrayView<FVulkanSyncPointRef> InSyncs)
-	{
-		FVulkanPayload& Payload = GetPayload(EPhase::Signal);
-		Payload.SyncPoints.Append(InSyncs);
+		Payload.SyncPoints.Add(InSync);
 	}
 
 	// Add provided sync points that will be appended next time a payload reaches the Signal phase

@@ -32,6 +32,7 @@ class FVulkanViewableResource;
 class FVulkanShaderResourceView;
 class FVulkanUnorderedAccessView;
 class FVulkanRenderQuery;
+class FVulkanDynamicRHI;
 
 using FVulkanSyncPoint = FGraphEvent;
 using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
@@ -1079,19 +1080,19 @@ private:
 class FVulkanGPUFence final : public FRHIGPUFence
 {
 public:
-	FVulkanGPUFence(FName InName)
-		: FRHIGPUFence(InName)
-	{
-	}
+	FVulkanGPUFence(FVulkanDevice& InDevice, FName InName);
+	virtual ~FVulkanGPUFence();
 
 	virtual void Clear() override;
 	virtual bool Poll() const override;
 	virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
 
 protected:
+	FVulkanDevice& Device;
 	FVulkanSyncPointRef SyncPoint;
 
 	friend class FVulkanCommandListContext;
+	friend class FVulkanDynamicRHI;
 };
 
 template<class T>

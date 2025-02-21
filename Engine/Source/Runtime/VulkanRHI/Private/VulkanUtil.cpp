@@ -693,17 +693,7 @@ FStagingBufferRHIRef FVulkanDynamicRHI::RHICreateStagingBuffer()
 void* FVulkanDynamicRHI::RHILockStagingBuffer(FRHIStagingBuffer* StagingBufferRHI, FRHIGPUFence* FenceRHI, uint32 Offset, uint32 NumBytes)
 {
 	FVulkanStagingBuffer* StagingBuffer = ResourceCast(StagingBufferRHI);
-
-	if (FenceRHI && !FenceRHI->Poll())
-	{
-		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-
-		// SubmitCommandsAndFlushGPU might update fence state if it was tied to a previously submitted command buffer.
-		// Its state will have been updated from Submitted to NeedReset, and would assert in WaitForCmdBuffer (which is not needed in such a case)
-		FenceRHI->Wait(RHICmdList, FRHIGPUMask::All());
-	}
-
+	checkSlow(!FenceRHI || FenceRHI->Poll());
 	return StagingBuffer->Lock(Offset, NumBytes);
 }
 
@@ -711,6 +701,16 @@ void FVulkanDynamicRHI::RHIUnlockStagingBuffer(FRHIStagingBuffer* StagingBufferR
 {
 	FVulkanStagingBuffer* StagingBuffer = ResourceCast(StagingBufferRHI);
 	StagingBuffer->Unlock();
+}
+
+FVulkanGPUFence::FVulkanGPUFence(FVulkanDevice& InDevice, FName InName)
+	: FRHIGPUFence(InName)
+	, Device(InDevice)
+{
+}
+
+FVulkanGPUFence::~FVulkanGPUFence()
+{
 }
 
 void FVulkanGPUFence::Clear()
@@ -733,7 +733,24 @@ void FVulkanGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPU
 
 FGPUFenceRHIRef FVulkanDynamicRHI::RHICreateGPUFence(const FName& Name)
 {
-	return new FVulkanGPUFence(Name);
+	return new FVulkanGPUFence(*Device, Name);
+}
+
+void FVulkanDynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList, FRHIGPUFence* FenceRHI)
+{
+	FVulkanGPUFence* Fence = ResourceCast(FenceRHI);
+	check(Fence);
+
+	checkf(!Fence->SyncPoint.IsValid(), TEXT("The fence for the current GPU node has already been issued."));
+	Fence->SyncPoint = CreateVulkanSyncPoint();
+
+	Fence->NumPendingWriteCommands.Increment();
+	RHICmdList.EnqueueLambda([Fence, SyncPoint = Fence->SyncPoint](FRHICommandListBase& CmdList)
+	{
+		FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(CmdList);
+		Context.SignalSyncPoint(SyncPoint);
+		Fence->NumPendingWriteCommands.Decrement();
+	});
 }
 
 namespace VulkanRHI
