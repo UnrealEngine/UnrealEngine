@@ -812,6 +812,11 @@ void FD3D12CommandContext::RHISetStaticUniformBuffers(const FUniformBufferStatic
 
 }
 
+void FD3D12CommandContext::RHISetStaticUniformBuffer(FUniformBufferStaticSlot InSlot, FRHIUniformBuffer* InBuffer)
+{
+	StaticUniformBuffers[InSlot] = InBuffer;
+}
+
 void FD3D12CommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRHIStagingBuffer* StagingBufferRHI, uint32 Offset, uint32 NumBytes)
 {
 	SCOPE_CYCLE_COUNTER(STAT_D3D12CopyToStagingBufferTime);

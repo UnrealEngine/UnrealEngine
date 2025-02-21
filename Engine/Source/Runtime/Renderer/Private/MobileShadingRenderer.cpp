@@ -1910,7 +1910,6 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 	{
 		FMobileRenderPassParameters PassParameters;
 		FInstanceCullingDrawParams MeshDecalSceneColorInstanceCullingDrawParams;
-		FInstanceCullingDrawParams TranslucencyInstanceCullingDrawParams;
 	};
 	auto SecondParameterCollection = GraphBuilder.AllocParameters<FForwardSecondPassParameterCollection>();
 
@@ -1930,7 +1929,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 	if (Scene->GPUScene.IsEnabled())
 	{
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::MeshDecal_SceneColor, View, Scene->GPUScene, InstanceCullingManager, SecondParameterCollection->MeshDecalSceneColorInstanceCullingDrawParams);
-		BuildMeshRenderingCommands(GraphBuilder, StandardTranslucencyMeshPass, View, Scene->GPUScene, InstanceCullingManager, SecondParameterCollection->TranslucencyInstanceCullingDrawParams);
+		BuildMeshRenderingCommands(GraphBuilder, StandardTranslucencyMeshPass, View, Scene->GPUScene, InstanceCullingManager, SecondPassParameters->InstanceCullingDrawParams);
 	}
 
 	GraphBuilder.AddPass(
@@ -1947,7 +1946,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		RenderModulatedShadowProjections(RHICmdList, ViewContext.ViewIndex, View);
 		RenderFog(RHICmdList, View);
 		// Draw translucency.
-		RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &SecondParameterCollection->TranslucencyInstanceCullingDrawParams);
+		RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &SecondPassParameters->InstanceCullingDrawParams);
 
 		if (bDoOcclusionQueries)
 		{
@@ -2334,31 +2333,23 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 
 			View.BeginRenderView();
 
-			struct FDeferredMultiPassDecalParameterCollection
-			{
-				FMobileRenderPassParameters PassParameters;
-				FInstanceCullingDrawParams MeshDecalSceneColorAndGBufferInstanceCullingDrawParams;
-			};
-			auto ParameterCollection = GraphBuilder.AllocParameters<FDeferredMultiPassDecalParameterCollection>();
-
-			auto PassParameters = &ParameterCollection->PassParameters;
+			auto PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 			PassParameters->View = View.GetShaderParameters();
 			PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, EMobileSceneTextureSetupMode::SceneDepth);
 			PassParameters->RenderTargets = BasePassRenderTargets;
 
 			if (Scene->GPUScene.IsEnabled())
 			{
-				BuildMeshRenderingCommands(GraphBuilder, EMeshPass::MeshDecal_SceneColor, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
-				BuildMeshRenderingCommands(GraphBuilder, EMeshPass::MeshDecal_SceneColorAndGBuffer, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->MeshDecalSceneColorAndGBufferInstanceCullingDrawParams);
+				BuildMeshRenderingCommands(GraphBuilder, EMeshPass::MeshDecal_SceneColorAndGBuffer, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 			}
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("Decals"),
 				PassParameters,
 				ERDGPassFlags::Raster,
-				[this, ParameterCollection, &View](FRHICommandList& RHICmdList)
+				[this, PassParameters, &View](FRHICommandList& RHICmdList)
 				{
-					RenderDecals(RHICmdList, View, &ParameterCollection->MeshDecalSceneColorAndGBufferInstanceCullingDrawParams);
+					RenderDecals(RHICmdList, View, &PassParameters->InstanceCullingDrawParams);
 				});
 		}
 	}

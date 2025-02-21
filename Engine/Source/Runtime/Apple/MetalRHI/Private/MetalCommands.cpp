@@ -476,6 +476,11 @@ void FMetalRHICommandContext::RHISetStaticUniformBuffers(const FUniformBufferSta
 	}
 }
 
+void FMetalRHICommandContext::RHISetStaticUniformBuffer(FUniformBufferStaticSlot InSlot, FRHIUniformBuffer* InBuffer)
+{
+	GlobalUniformBuffers[InSlot] = InBuffer;
+}
+
 struct FMetalShaderBinder
 {
     FMetalStateCache& StateCache;

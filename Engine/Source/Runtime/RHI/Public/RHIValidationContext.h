@@ -317,6 +317,11 @@ public:
 		RHIContext->RHISetStaticUniformBuffers(InUniformBuffers);
 	}
 
+	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* UniformBuffer) override final
+	{
+		RHIContext->RHISetStaticUniformBuffer(Slot, UniformBuffer);
+	}
+
 #if WITH_RHI_BREADCRUMBS
 	virtual void RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb) final override
 	{
@@ -907,6 +912,11 @@ public:
 	{
 		InUniformBuffers.Bind(State.StaticUniformBuffers.Bindings);
 		RHIContext->RHISetStaticUniformBuffers(InUniformBuffers);
+	}
+
+	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* UniformBuffer) override final
+	{
+		RHIContext->RHISetStaticUniformBuffer(Slot, UniformBuffer);
 	}
 
 	virtual void RHISetStencilRef(uint32 StencilRef) override final

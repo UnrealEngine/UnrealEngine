@@ -346,6 +346,11 @@ void FD3D11DynamicRHI::RHISetStaticUniformBuffers(const FUniformBufferStaticBind
 	}
 }
 
+void FD3D11DynamicRHI::RHISetStaticUniformBuffer(FUniformBufferStaticSlot InSlot, FRHIUniformBuffer* InBuffer)
+{
+	StaticUniformBuffers[InSlot] = InBuffer;
+}
+
 template<EShaderFrequency ShaderFrequency>
 struct FD3D11ResourceBinder
 {

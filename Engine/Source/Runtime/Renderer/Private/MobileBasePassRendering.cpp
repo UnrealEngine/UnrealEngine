@@ -598,13 +598,22 @@ void FMobileSceneRenderer::RenderMobileEditorPrimitives(FRHICommandList& RHICmdL
 			}
 		});
 		
-		// DrawDynamicMeshPass may change BatchedPrimitive binding, so we need to restore it
-		FUniformBufferStaticSlot BatchedPrimitiveSlot = FInstanceCullingContext::GetUniformBufferViewStaticSlot(View.GetShaderPlatform());
-		if (IsUniformBufferStaticSlotValid(BatchedPrimitiveSlot) && InstanceCullingDrawParams->BatchedPrimitive)
+		// DrawDynamicMeshPass may change global InstanceCulling binding, so we need to restore it
+		if (UseGPUScene(View.GetShaderPlatform(), FeatureLevel))
 		{
-			FRHIUniformBuffer* BatchedPrimitiveBufferRHI = InstanceCullingDrawParams->BatchedPrimitive.GetUniformBuffer()->GetRHI();
-			check(BatchedPrimitiveBufferRHI);
-			RHICmdList.SetStaticUniformBuffer(BatchedPrimitiveSlot, BatchedPrimitiveBufferRHI);
+			FRHIUniformBuffer* InstanceCullingBufferRHI = nullptr;
+			if (PlatformGPUSceneUsesUniformBufferView(View.GetShaderPlatform()))
+			{
+				InstanceCullingBufferRHI = InstanceCullingDrawParams->BatchedPrimitive.GetUniformBuffer()->GetRHI();
+			}
+			else
+			{
+				InstanceCullingBufferRHI = InstanceCullingDrawParams->InstanceCulling.GetUniformBuffer()->GetRHI();
+			}
+			check(InstanceCullingBufferRHI);
+			
+			FUniformBufferStaticSlot InstanceCullingStaticSlot = FInstanceCullingContext::GetStaticUniformBufferSlot(View.GetShaderPlatform());
+			RHICmdList.SetStaticUniformBuffer(InstanceCullingStaticSlot, InstanceCullingBufferRHI);
 		}
 
 		// Draw the view's batched simple elements(lines, sprites, etc).
