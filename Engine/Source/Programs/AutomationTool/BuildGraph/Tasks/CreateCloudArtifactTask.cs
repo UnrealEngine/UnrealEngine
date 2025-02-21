@@ -19,6 +19,7 @@ using EpicGames.Horde.Commits;
 using EpicGames.Horde.Streams;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
+using UnrealBuildTool;
 using IoHash = EpicGames.Core.IoHash;
 
 #nullable enable
@@ -57,8 +58,8 @@ namespace AutomationTool.Tasks
 		/// <summary>
 		/// The project this artifact is created for
 		/// </summary>
-		[TaskParameter]
-		public string Project { get; set; } = null!;
+		[TaskParameter(Optional = true)]
+		public FileReference Project { get; set; } = null!;
 
 		/// <summary>
 		/// The platform the artifact is created for
@@ -172,8 +173,12 @@ namespace AutomationTool.Tasks
 			List<string> metadataParam = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
 			Dictionary<string, object> metadata = new Dictionary<string, object>();
-			string project = _parameters.Project;
+			string project = _parameters.Project.GetFileNameWithoutExtension();
 			string platform = _parameters.Platform;
+
+			ProjectProperties properties = ProjectUtils.GetProjectProperties(_parameters.Project);
+			ConfigHierarchy config = properties.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
+			bool foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out CloudConfiguration cloudConfig);
 
 			foreach (string line in metadataParam)
 			{
@@ -232,9 +237,14 @@ namespace AutomationTool.Tasks
 			metadata.Add("stream", streamId);
 			
 			string baselineBranch = _parameters.BaselineBranch;
+			if (foundConfig && String.IsNullOrEmpty(baselineBranch))
+			{
+				// no explicit baseline branch set and we have found a storage server config, using that value
+				baselineBranch = cloudConfig.BuildsBaselineBranch;
+			}
 			if (String.IsNullOrEmpty(baselineBranch))
 			{
-				Logger.LogWarning("No baseline branch set, falling back to current stream as baseline. This will generate in-optimal de-dup for branches, make sure to set this to your mainline");
+				Logger.LogWarning("No baseline branch set, falling back to current stream as baseline. This will generate in-optimal de-dup for branches, make sure to set this to your mainline by specifying the property or setting this in your StorageServer section in your engine ini");
 				baselineBranch = streamId.ToString();
 			}
 
@@ -263,58 +273,74 @@ namespace AutomationTool.Tasks
 				// no commit specified, not required so ignoring
 			}
 
+			string publishHostEnvVar = "UE-CloudPublishHost";
+			if (!OperatingSystem.IsWindows())
+			{
+				publishHostEnvVar = publishHostEnvVar.Replace("-", "_", StringComparison.OrdinalIgnoreCase);
+			}
 			string host;
 			if (!String.IsNullOrEmpty(_parameters.Host))
 			{
 				host = _parameters.Host;
 			}
-			else
+			else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(publishHostEnvVar)))
 			{
-				string? cloudHostEnvVar = Environment.GetEnvironmentVariable("UE-CloudPublishHost");
-				if (!String.IsNullOrEmpty(cloudHostEnvVar))
+				host = Environment.GetEnvironmentVariable(publishHostEnvVar)!;
+			}
+			else if (foundConfig && !String.IsNullOrEmpty(cloudConfig.Host))
+			{
+				host = cloudConfig.Host;
+				if (host.Contains(';', StringComparison.OrdinalIgnoreCase))
 				{
-					host = cloudHostEnvVar;
-				}
-				else
-				{
-					throw new AutomationException("Missing UE-CloudPublishHost environment variable; unable to determine cloud host.");
+					// if its a list pick the first element
+					host = host.Split(";").First();
 				}
 			}
+			else
+			{
+				throw new AutomationException("Missing UE-CloudPublishHost environment variable; unable to determine cloud host. Please specify this environment variable or define it in your StorageServer section in your engine ini");
+			}
 
+			string publishNamespaceEnvVar = "UE-CloudPublishNamespace";
+			if (!OperatingSystem.IsWindows())
+			{
+				publishNamespaceEnvVar = publishNamespaceEnvVar.Replace("-", "_", StringComparison.OrdinalIgnoreCase);
+			}
 			string ns;
 			if (!String.IsNullOrEmpty(_parameters.Namespace))
 			{
 				ns = _parameters.Namespace;
 			}
+			else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(publishNamespaceEnvVar)))
+			{
+				ns = Environment.GetEnvironmentVariable(publishNamespaceEnvVar)!;
+			}
+			else if (foundConfig && !String.IsNullOrEmpty(cloudConfig.BuildsNamespace))
+			{
+				ns = cloudConfig.BuildsNamespace;
+			}
 			else
 			{
-				string? cloudDefaultNamespace = Environment.GetEnvironmentVariable("UE-CloudPublishNamespace");
-				if (!String.IsNullOrEmpty(cloudDefaultNamespace))
-				{
-					ns = cloudDefaultNamespace;
-				}
-				else
-				{
-					throw new AutomationException("Missing UE-CloudPublishNamespace environment variable; unable to default namespace please specify it in the task.");
-				}
+				throw new AutomationException("Missing UE-CloudPublishNamespace environment variable; unable to default namespace please specify it in the task or define it in your StorageServer section in your engine ini");
 			}
 
+			string accessTokenEnvVar = "UE-CloudDataCacheAccessToken";
+			if (!OperatingSystem.IsWindows())
+			{
+				accessTokenEnvVar = accessTokenEnvVar.Replace("-", "_", StringComparison.OrdinalIgnoreCase);
+			}
 			string accessToken;
 			if (!String.IsNullOrEmpty(_parameters.AccessToken))
 			{
 				accessToken = _parameters.AccessToken;
 			}
+			else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(accessTokenEnvVar)))
+			{
+				accessToken = Environment.GetEnvironmentVariable(accessTokenEnvVar)!;
+			}
 			else
 			{
-				string? cloudAccessTokenEnvVar = Environment.GetEnvironmentVariable("UE-CloudDataCacheAccessToken");
-				if (!String.IsNullOrEmpty(cloudAccessTokenEnvVar))
-				{
-					accessToken = cloudAccessTokenEnvVar;
-				}
-				else
-				{
-					throw new AutomationException("Missing UE-CloudDataCacheAccessToken environment variable; unable to find access token to use.");
-				}
+				throw new AutomationException("Missing UE-CloudDataCacheAccessToken environment variable; unable to find access token to use.");
 			}
 
 			// Resolve the files to include

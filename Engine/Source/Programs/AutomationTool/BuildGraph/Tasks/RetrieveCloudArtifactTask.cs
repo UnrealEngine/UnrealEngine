@@ -17,6 +17,7 @@ using EpicGames.Horde.Commits;
 using EpicGames.Horde.Streams;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
+using UnrealBuildTool;
 using Exception = System.Exception;
 
 #nullable enable
@@ -77,11 +78,10 @@ namespace AutomationTool.Tasks
 		public string Platform { get; set; } = null!;
 
 		/// <summary>
-		/// The project this artifact is created for
-		/// TODO: Can this be defaulted?
+		/// The path to the uproject this artifact is created for
 		/// </summary>
 		[TaskParameter]
-		public string Project { get; set; } = null!;
+		public FileReference Project { get; set; } = null!;
 
 		/// <summary>
 		/// The platform the artifact is created for
@@ -154,8 +154,12 @@ namespace AutomationTool.Tasks
 				throw new AutomationException("Cannot specify both Commit and MaxCommit parameters for retrieving an artifact.");
 			}
 
-			string project = _parameters.Project;
+			string project = _parameters.Project.GetFileNameWithoutExtension();
 			string platform = _parameters.Platform;
+
+			ProjectProperties properties = ProjectUtils.GetProjectProperties(_parameters.Project);
+			ConfigHierarchy config = properties.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
+			bool foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out CloudConfiguration cloudConfig);
 
 			// Figure out the current change and stream id
 			StreamId streamId;
@@ -181,6 +185,10 @@ namespace AutomationTool.Tasks
 			{
 				host = _parameters.Host;
 			}
+			else if (foundConfig && !String.IsNullOrEmpty(cloudConfig.Host))
+			{
+				host = cloudConfig.Host;
+			}
 			else
 			{
 				string? cloudHostEnvVar = Environment.GetEnvironmentVariable("UE-CloudPublishHost");
@@ -190,7 +198,7 @@ namespace AutomationTool.Tasks
 				}
 				else
 				{
-					throw new AutomationException("Missing UE-CloudPublishHost environment variable; unable to determine cloud host.");
+					throw new AutomationException("Missing UE-CloudPublishHost environment variable; unable to determine cloud host. Specify the environment variable or define it in your StorageServer section in your engine ini");
 				}
 			}
 
@@ -198,6 +206,10 @@ namespace AutomationTool.Tasks
 			if (!String.IsNullOrEmpty(_parameters.Namespace))
 			{
 				ns = _parameters.Namespace;
+			}
+			else if (foundConfig && !String.IsNullOrEmpty(cloudConfig.BuildsNamespace))
+			{
+				ns = cloudConfig.BuildsNamespace;
 			}
 			else
 			{
@@ -208,7 +220,7 @@ namespace AutomationTool.Tasks
 				}
 				else
 				{
-					throw new AutomationException("Missing UE-CloudPublishNamespace environment variable; unable to default namespace please specify it in the task.");
+					throw new AutomationException("Missing UE-CloudPublishNamespace environment variable; unable to default namespace please specify it in the task or define it in your StorageServer section in your engine ini.");
 				}
 			}
 

@@ -456,15 +456,6 @@ namespace AutomationTool.Tasks
 			return StringId.Sanitize(inString).ToString();
 		}
 
-		private struct CloudConfiguration
-		{
-#pragma warning disable IDE1006 // Static analysis wants these to be named differently, but they must be named the same as the config file properties
-			public string Host = "";
-			public string BuildsNamespace = "";
-#pragma warning restore IDE1006
-			public CloudConfiguration() {}
-		}
-
 		/// <summary>
 		/// ExecuteAsync the task.
 		/// </summary>
@@ -636,7 +627,7 @@ namespace AutomationTool.Tasks
 						string destinationId;
 						if (destinationStorageType == SnapshotStorageType.Builds)
 						{
-							if (!string.IsNullOrEmpty(_parameters.Metadata))
+							if (!String.IsNullOrEmpty(_parameters.Metadata))
 							{
 								exportSingleSourceCommandline.AppendFormat(" --builds-metadata \"{0}\"", _parameters.Metadata);
 							}
@@ -826,5 +817,16 @@ namespace AutomationTool.Tasks
 		{
 			yield break;
 		}
+	}
+
+	struct CloudConfiguration
+	{
+#pragma warning disable IDE1006 // Static analysis wants these to be named differently, but they must be named the same as the config file properties
+		public string Host = "";
+		public string BuildsNamespace = "";
+		public string BuildsBaselineBranch = "";
+#pragma warning restore IDE1006
+
+		public CloudConfiguration() {}
 	}
 }
