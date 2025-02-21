@@ -6313,7 +6313,10 @@ void UGeometryCollectionComponent::SetRootProxyLocalTransform(int32 Index, const
 		const int32 NumProxyMeshes = RestCollection->RootProxyData.ProxyMeshes.Num();
 		RootProxyLocalTransforms.Reserve(NumProxyMeshes);
 		RootProxyLocalTransforms.Append(RestCollection->RootProxyData.MeshTransforms);
-		RootProxyLocalTransforms.Append(&FTransform3f::Identity, (NumProxyMeshes - RootProxyLocalTransforms.Num()));
+		for (int32 TransformIndex = RootProxyLocalTransforms.Num(); TransformIndex < NumProxyMeshes; ++TransformIndex)
+		{
+			RootProxyLocalTransforms.Add(FTransform3f::Identity);
+		}
 	}
 	if (RootProxyLocalTransforms.IsValidIndex(Index))
 	{
