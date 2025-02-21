@@ -1302,12 +1302,10 @@ static void ClearPSODriverCache()
 		{
 			// NVIDIA used to have a global cache, but now also has a per-driver cache in a different folder in LocalLow.
 			FString GlobalPSOPath = FPaths::Combine(*LocalAppDataFolder, TEXT("NVIDIA"), TEXT("DXCache"));
-			ClearFolder(GlobalPSOPath, TEXT(".bin"));
-			ClearFolder(GlobalPSOPath, TEXT(".toc"));
+			ClearFolder(GlobalPSOPath, nullptr);
 
 			FString PerDriverPSOPath = FPaths::Combine(*LocalAppDataFolder, TEXT(".."), TEXT("LocalLow"), TEXT("NVIDIA"), TEXT("PerDriverVersion"), TEXT("DXCache"));
-			ClearFolder(PerDriverPSOPath, TEXT(".bin"));
-			ClearFolder(PerDriverPSOPath, TEXT(".toc"));
+			ClearFolder(PerDriverPSOPath, nullptr);
 		}
 		else if (IsRHIDeviceAMD())
 		{
