@@ -24,6 +24,20 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS // Remove this in UE 5.6 once RayTracingGeom
 
 #if RHI_RAYTRACING
 
+bool FRayTracingGeometry::HasValidInitializer() const
+{
+	bool bAllSegmentsAreValid = Initializer.Segments.Num() > 0 || Initializer.OfflineData;
+	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
+	{
+		if (!Segment.VertexBuffer)
+		{
+			bAllSegmentsAreValid = false;
+			break;
+		}
+	}
+	return bAllSegmentsAreValid;
+}
+
 void FRayTracingGeometry::SetInitializer(FRayTracingGeometryInitializer InInitializer)
 {
 	Initializer = MoveTemp(InInitializer);
@@ -132,17 +146,7 @@ void FRayTracingGeometry::CreateRayTracingGeometry(FRHICommandListBase& RHICmdLi
 		Initializer.OfflineData = nullptr;
 	}
 
-	bool bAllSegmentsAreValid = Initializer.Segments.Num() > 0 || Initializer.OfflineData;
-	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
-	{
-		if (!Segment.VertexBuffer)
-		{
-			bAllSegmentsAreValid = false;
-			break;
-		}
-	}
-
-	if (bAllSegmentsAreValid)
+	if (HasValidInitializer())
 	{
 		// Geometries with StreamingDestination type are initially created in invalid state until they are streamed in (see InitRHIForStreaming).
 		const bool bWithNativeResource = Initializer.Type != ERayTracingGeometryInitializerType::StreamingDestination;

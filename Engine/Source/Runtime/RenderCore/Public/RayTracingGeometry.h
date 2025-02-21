@@ -103,6 +103,7 @@ public:
 
 	RENDERCORE_API void SetInitializer(FRayTracingGeometryInitializer InInitializer);
 
+	RENDERCORE_API bool HasValidInitializer() const;
 	RENDERCORE_API bool IsValid() const;
 	RENDERCORE_API bool IsEvicted() const;
 
