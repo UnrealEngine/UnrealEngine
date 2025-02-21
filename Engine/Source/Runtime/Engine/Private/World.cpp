@@ -6473,7 +6473,7 @@ float UWorld::GetDefaultGravityZ() const
 }
 
 /** This is our global function for retrieving the current MapName **/
-ENGINE_API const FString GetMapNameStatic()
+const FString GetMapNameStatic()
 {
 	FString Retval;
 
