@@ -917,54 +917,6 @@ FNiagaraVariable FNiagaraParameterUtilities::ConvertVariableToRapidIterationCons
 	return FNiagaraUtilities::ConvertVariableToRapidIterationConstantName(InVar, InEmitterName, InUsage);
 }
 
-template<>
-FNiagaraCompilationGraphBridge::FParameterCollection TNiagaraParameterMapHistory<FNiagaraCompilationGraphBridge>::IsParameterCollectionParameter(FNiagaraVariable& InVar, bool& bMissingParameter)
-{
-	if (bParameterCollectionsSkipped)
-	{
-		UE_LOG(LogNiagaraEditor, Error, TEXT("NiagaraParameterCollection was skipped during history building.  History which require NPC data can not be generated during PostLoad()."));
-		return nullptr;
-	}
-
-	bMissingParameter = false;
-	FString VarName = InVar.GetName().ToString();
-	for (int32 i = 0; i < EncounteredParameterCollections.Collections.Num(); ++i)
-	{
-		FNameBuilder CollectionNameBuilder(EncounteredParameterCollections.CollectionNamespaces[i]);
-
-		if (VarName.StartsWith(CollectionNameBuilder))
-		{
-			bMissingParameter = !EncounteredParameterCollections.CollectionVariables[i].Contains(InVar);
-			return EncounteredParameterCollections.Collections[i];
-		}
-	}
-	return nullptr;
-}
-
-template<>
-FNiagaraCompilationDigestBridge::FParameterCollection TNiagaraParameterMapHistory<FNiagaraCompilationDigestBridge>::IsParameterCollectionParameter(FNiagaraVariable& InVar, bool& bMissingParameter)
-{
-	if (bParameterCollectionsSkipped)
-	{
-		UE_LOG(LogNiagaraEditor, Error, TEXT("NiagaraParameterCollection was skipped during history building.  History which require NPC data can not be generated during PostLoad()."));
-		return nullptr;
-	}
-
-	bMissingParameter = false;
-	FNameBuilder VarName(InVar.GetName());
-	for (const FNiagaraCompilationNPCHandle& CollectionHandle : EncounteredParameterCollections.Handles)
-	{
-		FNameBuilder CollectionName(CollectionHandle.Namespace);
-		if (VarName.ToView().StartsWith(CollectionName.ToView()))
-		{
-			bMissingParameter = CollectionHandle.Resolve()->Variables.Contains(InVar);
-			return CollectionHandle;
-		}
-	}
-
-	return FNiagaraCompilationNPCHandle();
-}
-
 template<typename GraphBridge>
 bool TNiagaraParameterMapHistory<GraphBridge>::ShouldIgnoreVariableDefault(const FNiagaraVariable& Var)const
 {

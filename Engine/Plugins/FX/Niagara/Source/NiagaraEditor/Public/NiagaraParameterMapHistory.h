@@ -368,13 +368,6 @@ public:
 	/** Get the default value for this variable.*/
 	const FInputPin* GetDefaultValuePin(int32 VarIdx) const;
 
-	/**
-	If this is variable is a parameter in one of our tracked collections, return it.
-	@param InVar	Variable to test.
-	@param bMissingParameter	bool set to mark if this parameter was a collection parameter but is now missing from it's collection.
-	*/
-	FParameterCollection IsParameterCollectionParameter(FNiagaraVariable& InVar, bool& bMissingParameter);
-
 	bool ShouldIgnoreVariableDefault(const FNiagaraVariable& Var)const;
 
 	void ConditionalUpdateAliasedVariable(int32 VariableIndex, const FNiagaraVariableBase& InAliasedVar);

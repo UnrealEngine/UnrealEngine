@@ -6392,7 +6392,7 @@ bool TNiagaraHlslTranslator<GraphBridge>::ParameterMapRegisterExternalConstantNa
 	FString ParameterMapInstanceName = GetParameterMapInstanceName(InParamMapHistoryIdx);
 
 	bool bMissingParameter = false;
-	FParameterCollection Collection = ParamMapHistories[InParamMapHistoryIdx].IsParameterCollectionParameter(InVariable, bMissingParameter);
+	FParameterCollection Collection = GraphBridge::IsParameterCollectionParameter(ParamMapHistories[InParamMapHistoryIdx], InVariable, bMissingParameter);
 	if (GraphBridge::IsCollectionValid(Collection) && bMissingParameter)
 	{
 		Error(FText::Format(LOCTEXT("MissingNPCParameterError", "Parameter named {0} of type {1} was not found in Parameter Collection {2}"),

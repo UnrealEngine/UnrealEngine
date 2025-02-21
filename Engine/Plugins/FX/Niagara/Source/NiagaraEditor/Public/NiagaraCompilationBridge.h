@@ -210,6 +210,7 @@ struct FNiagaraCompilationGraphBridge
 	static bool IsCollectionValid(FParameterCollection Collection);
 	static UNiagaraDataInterface* GetCollectionDataInterface(FParameterCollection Collection, const FNiagaraVariable& Variable);
 	static TObjectPtr<UObject> GetCollectionUObject(FParameterCollection Collection, const FNiagaraVariable& Variable);
+	static FParameterCollection IsParameterCollectionParameter(const FParamMapHistory& ParamMapHistory, const FNiagaraVariable& InVar, bool& bMissingParameter);
 
 	static const FOutputNode* AsOutputNode(const FNode* Node);
 	static bool IsParameterMapGet(const FNode* Node);
@@ -342,6 +343,7 @@ struct FNiagaraCompilationDigestBridge
 	static bool IsCollectionValid(FParameterCollection Collection);
 	static UNiagaraDataInterface* GetCollectionDataInterface(FParameterCollection Collection, const FNiagaraVariable& Variable);
 	static UObject* GetCollectionUObject(FParameterCollection Collection, const FNiagaraVariable& Variable);
+	static FParameterCollection IsParameterCollectionParameter(const FParamMapHistory& ParamMapHistory, const FNiagaraVariable& InVar, bool& bMissingParameter);
 
 	static const FOutputNode* AsOutputNode(const FNode* Node);
 	static bool IsParameterMapGet(const FNode* Node);

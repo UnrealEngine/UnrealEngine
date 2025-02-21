@@ -528,6 +528,29 @@ TObjectPtr<UObject> FNiagaraCompilationGraphBridge::GetCollectionUObject(FParame
 	return Collection->GetDefaultInstance()->GetParameterStore().GetUObject(Variable);
 }
 
+FNiagaraCompilationGraphBridge::FParameterCollection FNiagaraCompilationGraphBridge::IsParameterCollectionParameter(const FParamMapHistory& ParamMapHistory, const FNiagaraVariable& InVar, bool& bMissingParameter)
+{
+	if (ParamMapHistory.bParameterCollectionsSkipped)
+	{
+		UE_LOG(LogNiagaraEditor, Error, TEXT("NiagaraParameterCollection was skipped during history building.  History which require NPC data can not be generated during PostLoad()."));
+		return nullptr;
+	}
+
+	bMissingParameter = false;
+	FString VarName = InVar.GetName().ToString();
+	for (int32 i = 0; i < ParamMapHistory.EncounteredParameterCollections.Collections.Num(); ++i)
+	{
+		FNameBuilder CollectionNameBuilder(ParamMapHistory.EncounteredParameterCollections.CollectionNamespaces[i]);
+
+		if (VarName.StartsWith(CollectionNameBuilder))
+		{
+			bMissingParameter = !ParamMapHistory.EncounteredParameterCollections.CollectionVariables[i].Contains(InVar);
+			return ParamMapHistory.EncounteredParameterCollections.Collections[i];
+		}
+	}
+	return nullptr;
+}
+
 const UNiagaraNodeOutput* FNiagaraCompilationGraphBridge::AsOutputNode(const FNode* Node)
 {
 	return Cast<const FOutputNode>(Node);
