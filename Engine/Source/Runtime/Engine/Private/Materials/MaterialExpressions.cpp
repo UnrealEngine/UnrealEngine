@@ -9852,15 +9852,6 @@ UMaterialExpressionFontSignedDistance::UMaterialExpressionFontSignedDistance(con
 }
 
 #if WITH_EDITOR
-int32 UMaterialExpressionFontSignedDistance::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if(!Material || Material->MaterialDomain != MD_UI)
-	{
-		return Compiler->Errorf(TEXT("Font Signed Distance node is only compatible with UI materials"));
-	}
-	return Super::Compile(Compiler, OutputIndex);
-}
-
 void UMaterialExpressionFontSignedDistance::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Font Signed Distance"));
@@ -21486,16 +21477,6 @@ UMaterialExpressionPreSkinnedPosition::UMaterialExpressionPreSkinnedPosition(con
 }
 
 #if WITH_EDITOR
-int32 UMaterialExpressionPreSkinnedPosition::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (Compiler->GetCurrentShaderFrequency() != SF_Vertex)
-	{
-		return Compiler->Errorf(TEXT("Pre-skinned position is only available in the vertex shader, pass through custom interpolators if needed."));
-	}
-
-	return Super::Compile(Compiler, OutputIndex);
-}
-
 void UMaterialExpressionPreSkinnedPosition::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Pre-Skinned Local Position (deprecated)"));

@@ -3856,18 +3856,22 @@ int32 FHLSLMaterialTranslator::AddExternalCodeChunk(const FMaterialExternalCodeD
 	}
 
 	// Validate this external code can be used for the current material domain. Empty list implies no restriction on material domains.
-	if (!InExternalCode.Domains.IsEmpty() && InExternalCode.Domains.Find(Material->GetMaterialDomain()) == INDEX_NONE)
+	if (!InExternalCode.Domains.IsEmpty())
 	{
-		TStringBuilder<1024> SupportedMaterialDomainsString;
-		for (EMaterialDomain Domain : InExternalCode.Domains)
+		checkf(Material != nullptr, TEXT("Missing material while emitting external HLSL code '%s'"), *InExternalCode.Name.ToString());
+		if (InExternalCode.Domains.Find(Material->GetMaterialDomain()) == INDEX_NONE)
 		{
-			if (SupportedMaterialDomainsString.Len() > 0)
+			TStringBuilder<1024> SupportedMaterialDomainsString;
+			for (EMaterialDomain Domain : InExternalCode.Domains)
 			{
-				SupportedMaterialDomainsString.Append(TEXT(", "));
+				if (SupportedMaterialDomainsString.Len() > 0)
+				{
+					SupportedMaterialDomainsString.Append(TEXT(", "));
+				}
+				SupportedMaterialDomainsString.Append(*MaterialDomainString(Domain));
 			}
-			SupportedMaterialDomainsString.Append(*MaterialDomainString(Domain));
+			return Errorf(TEXT("External code '%s' (asset: %s) is only available in the following material domains: %s"), *InExternalCode.Name.ToString(), *Material->GetAssetPath().ToString(), SupportedMaterialDomainsString.ToString());
 		}
-		return Errorf(TEXT("External code '%s' (asset: %s) is only available in the following material domains: %s"), *InExternalCode.Name.ToString(), *Material->GetAssetPath().ToString(), SupportedMaterialDomainsString.ToString());
 	}
 
 	// Emit external code definition as new code chunk
