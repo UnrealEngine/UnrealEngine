@@ -8,6 +8,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/BuildResultDependenciesMap.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/MPCollector.h"
@@ -36,6 +37,7 @@ struct FPopulateContextData
 {
 	TArray<UPackage*> KeepReferencedPackages;
 	TArray<UObject*> ObjectsToMove;
+	UE::Cook::FBuildResultDependenciesMap BuildResultDependencies;
 	TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate> GeneratedPackages;
 	UPackage* OwnerPackage = nullptr;
 	UObject* OwnerObject = nullptr;
@@ -144,6 +146,7 @@ public:
 	FString GeneratedRootPath;
 	FBlake3Hash GenerationHash;
 	TArray<FAssetDependency> PackageDependencies;
+	FBuildResultDependenciesMap BuildResultDependencies;
 	/** Cannot be null, set in constructor */
 	FPackageData* PackageData;
 	TArray<TWeakObjectPtr<UPackage>> KeepReferencedPackages;
@@ -318,7 +321,7 @@ public:
 	 * Calculates AssetRegistryData.
 	 */
 	void FinishGeneratedPlatformSave(FPackageData& PackageData, FAssetPackageData& OutAssetPackageData,
-		TArray< FAssetDependency>& OutDependencies);
+		TArray< FAssetDependency>& OutARDependencies, FBuildResultDependenciesMap& OutBuildResultDependencies);
 	/**
 	 * Return the AssetPackageData that was created for the given PackageData, or loaded for it from a previous cook.
 	 * Will return nullptr if not loaded from a previous incremental cook and it has not yet been saved.

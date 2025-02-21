@@ -78,6 +78,11 @@ void ICookPackageSplitter::FPopulateContext::ReportKeepReferencedPackages(TConst
 	Data.KeepReferencedPackages.Append(Packages);
 }
 
+void ICookPackageSplitter::FPopulateContext::ReportSaveDependency(UE::Cook::FCookDependency CookDependency)
+{
+	Data.BuildResultDependencies.Add(UE::Cook::BuildResult::NAME_Save, MoveTemp(CookDependency));
+}
+
 bool ICookPackageSplitter::PopulateGeneratorPackage(UPackage* OwnerPackage, UObject* OwnerObject,
 	const TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& GeneratedPackages, TArray<UObject*>& OutObjectsToMove,
 	TArray<UPackage*>& OutKeepReferencedPackages)
@@ -1172,6 +1177,7 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 
 	OutObjectsToMove.Append(PopulateData.ObjectsToMove);
 	Info.AddKeepReferencedPackages(*this, PopulateData.KeepReferencedPackages);
+	Info.BuildResultDependencies.Append(MoveTemp(PopulateData.BuildResultDependencies));
 
 	// Contract Point 1: We will not call populate again until the splitter has been destroyed
 	// Contract Point 2: We will not call populate again without garbage collecting the generator package
@@ -1447,7 +1453,7 @@ void FGenerationHelper::FinishGeneratorPlatformSave(FPackageData& PackageData, b
 }
 
 void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, FAssetPackageData& OutAssetPackageData,
-	TArray<FAssetDependency>& OutDependencies)
+	TArray<FAssetDependency>& OutDependencies, FBuildResultDependenciesMap& OutBuildResultDependencies)
 {
 	ConditionalInitialize();
 
@@ -1461,8 +1467,12 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, F
 	UCookOnTheFlyServer& COTFS = Info->PackageData->GetPackageDatas().GetCookOnTheFlyServer();
 
 	// There should be no package dependencies present for the package from the global assetregistry
-	// because it is newly created. Add on the dependencies declared for it from the CookPackageSplitter.
+	// because it is newly created. Add on the package dependencies declared for it from the CookPackageSplitter.
+	// These dependencies are used in the AssetRegistry entry and runtime dependencies for the generated package
 	OutDependencies = Info->PackageDependencies;
+
+	// Add on the custom cook BuildResultDependencies declared for the generated package by the CookPackageSplitter.
+	OutBuildResultDependencies = Info->BuildResultDependencies;
 
 	// Update the AssetPackageData for each requested platform with Guid and ImportedClasses
 	TSet<UClass*> PackageClasses;
@@ -2239,6 +2249,7 @@ void FCookGenerationInfo::Uninitialize()
 	GeneratedRootPath.Empty();
 	GenerationHash.Reset();
 	PackageDependencies.Empty();
+	BuildResultDependencies.Empty();
 	// Keep PackageData; it is allowed in the uninitialized state
 	KeepReferencedPackages.Empty();
 	// CachedObjectsInOuterInfo should have been cleared before uninitialize, either by leaving the save state, or

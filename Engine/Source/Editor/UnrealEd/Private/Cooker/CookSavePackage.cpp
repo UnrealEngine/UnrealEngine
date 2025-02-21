@@ -421,6 +421,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 
 	// Calculate up-to-date assetregistry data for Generator and Generated packages
 	TOptional<TArray<FAssetDependency>> OverridePackageDependencies;
+	TOptional<FBuildResultDependenciesMap> GeneratedPackageBuildResultDependencies;
 	TOptional<FAssetPackageData> AssetPackageDataBuffer;
 	TOptional<FAssetPackageData> OverrideAssetPackageData;
 	const FAssetPackageData* AssetPackageData = nullptr;
@@ -440,7 +441,9 @@ void FSaveCookedPackageContext::FinishPlatform()
 			bGenerated = true;
 			OverrideAssetPackageData.Emplace();
 			OverridePackageDependencies.Emplace();
-			GenerationHelper->FinishGeneratedPlatformSave(PackageData, *OverrideAssetPackageData, *OverridePackageDependencies);
+			GeneratedPackageBuildResultDependencies.Emplace();
+			GenerationHelper->FinishGeneratedPlatformSave(PackageData, *OverrideAssetPackageData,
+				 *OverridePackageDependencies, *GeneratedPackageBuildResultDependencies);
 			AssetPackageData = OverrideAssetPackageData.GetPtrOrNull();
 		}
 		if (!AssetPackageData)
@@ -460,7 +463,9 @@ void FSaveCookedPackageContext::FinishPlatform()
 		CalculatePlatformAgnosticRuntimeDependencies();
 		CalculatePlatformRuntimeDependencies();
 		// Note CalculateCookDependencies mutates this->SaveResult; it moves BuildResultDependencies out of it
-		CalculateCookDependencies(GenerationHelper.GetReference(), bGenerated, OverridePackageDependencies.GetPtrOrNull());
+		CalculateCookDependencies(GenerationHelper.GetReference(), bGenerated,
+			OverridePackageDependencies.GetPtrOrNull() /** const, not modified */,
+			GeneratedPackageBuildResultDependencies.GetPtrOrNull() /** non-const, function sets it to empty */);
 		RecordPlatformBuildDependencies();
 
 		ICookedPackageWriter::FCommitPackageInfo Info;
@@ -767,7 +772,7 @@ private:
 };
 
 void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* GenerationHelper, bool bGenerated,
-	TArray<FAssetDependency>* OverrideDependencies)
+	const TArray<FAssetDependency>* ExtraArDependencies, FBuildResultDependenciesMap* ExtraBuildResultDependencies)
 {
 	if (COTFS.bHybridIterativeEnabled)
 	{
@@ -777,13 +782,17 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 		TConstArrayView<FName> UntrackedSoftPackageReferences;
 		
 		PlatformRuntimeDependencies = GetPlatformRuntimeDependencies();
-		if (OverrideDependencies)
+		if (ExtraArDependencies)
 		{
-			PlatformRuntimeDependencies.Reserve(PlatformRuntimeDependencies.Num() + OverrideDependencies->Num());
-			for (const FAssetDependency& Dependency : *OverrideDependencies)
+			PlatformRuntimeDependencies.Reserve(PlatformRuntimeDependencies.Num() + ExtraArDependencies->Num());
+			for (const FAssetDependency& Dependency : *ExtraArDependencies)
 			{
 				PlatformRuntimeDependencies.Add(Dependency.AssetId.PackageName);
 			}
+		}
+		if (ExtraBuildResultDependencies)
+		{
+			BuildResultDependencies.Append(MoveTemp(*ExtraBuildResultDependencies));
 		}
 		bool bHasSavePackageResult = HasSavePackageResult();
 		FSavePackageResultStruct* LocalSavePackageResult = bHasSavePackageResult ? &SavePackageResult : nullptr;
