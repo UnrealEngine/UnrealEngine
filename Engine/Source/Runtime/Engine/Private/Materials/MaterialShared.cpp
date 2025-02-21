@@ -111,8 +111,6 @@ static TAutoConsoleVariable<bool> CVarDisableVRSForCustomPrimitiveData(
 	TEXT("Controls whether or not to disable VRS for materials using Custom Primitive Data."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
-extern TAutoConsoleVariable<bool> CVarMaterialsTentativeNormalFix;
-
 bool IsUsingNewMaterialTranslatorPrototype()
 {
 	return CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnAnyThread();
@@ -1588,14 +1586,7 @@ void FMaterial::DiscardShaderMap()
 }
 
 EMaterialDomain FMaterialResource::GetMaterialDomain() const { return Material->MaterialDomain; }
-bool FMaterialResource::IsTangentSpaceNormal() const 
-{ 
-	if (IsSubstrateMaterial() || CVarMaterialsTentativeNormalFix.GetValueOnAnyThread())
-	{
-		return Material->bTangentSpaceNormal; // We do not need to check MP_Normal with Substrate as this cannot be specified on the root node anymore.
-	}
-	return Material->bTangentSpaceNormal || (!Material->IsPropertyConnected(MP_Normal) && !Material->bUseMaterialAttributes);
-}
+bool FMaterialResource::IsTangentSpaceNormal() const { return Material->bTangentSpaceNormal; }
 bool FMaterialResource::ShouldGenerateSphericalParticleNormals() const { return Material->bGenerateSphericalParticleNormals; }
 bool FMaterialResource::ShouldDisableDepthTest() const { return Material->bDisableDepthTest; }
 bool FMaterialResource::ShouldWriteOnlyAlpha() const { return Material->bWriteOnlyAlpha; }

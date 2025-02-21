@@ -130,13 +130,6 @@ static TAutoConsoleVariable<bool> CVarMaterialsDuplicateVerbatim(
 	TEXT("Default: false"),
 	ECVF_Default);
 
-TAutoConsoleVariable<bool> CVarMaterialsTentativeNormalFix(
-	TEXT("r.Material.TentativeNormalFix"),
-	false,
-	TEXT("It enables a fix that removes a hack regarding tangent normal space handling when the Normal material attribute is connected.\n")
-	TEXT("Default: false"),
-	ECVF_Default);
-
 namespace MaterialImpl
 {
 	// Filtered list of properties that we follow on mobile platforms.
@@ -6974,7 +6967,7 @@ int32 UMaterial::CompilePropertyEx( FMaterialCompiler* Compiler, const FGuid& At
 		case MP_Normal:
 			// If material is not using tangent space normals, and nothing is connected to the normal pin,
 			// instead of setting the normal to the constant use the vertex normal.
-			if (CVarMaterialsTentativeNormalFix.GetValueOnAnyThread() && !this->bTangentSpaceNormal && EditorOnly->Normal.UseConstant)
+			if (!this->bTangentSpaceNormal && EditorOnly->Normal.UseConstant)
 			{
 				return Compiler->VertexNormal();
 			}
