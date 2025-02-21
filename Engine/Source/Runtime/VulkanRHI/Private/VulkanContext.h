@@ -163,6 +163,13 @@ public:
 		PendingSyncPoints.Add(InSyncs);
 	}
 
+	// Add an event to be signaled with the current payload is submitted (does not alter phase)
+	void AddSubmissionEvent(FGraphEventRef& InEvent)
+	{
+		FVulkanPayload& Payload = GetPayload(CurrentPhase);
+		Payload.SubmissionEvents.Add(InEvent);
+	}
+
 	// Force pending syncs to be sent to a payload
 	void FlushPendingSyncPoints()
 	{

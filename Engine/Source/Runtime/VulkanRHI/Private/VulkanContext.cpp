@@ -83,7 +83,7 @@ void FVulkanContextCommon::FlushCommands(EVulkanFlushFlags FlushFlags)
 	if (EnumHasAnyFlags(FlushFlags, EVulkanFlushFlags::WaitForSubmission))
 	{
 		SubmissionEvent = FGraphEvent::CreateGraphEvent();
-		GetPayload(EPhase::Signal).SubmissionEvent = SubmissionEvent;
+		AddSubmissionEvent(SubmissionEvent);
 	}
 
 	FVulkanPlatformCommandList* FinalizedPayloads = new FVulkanPlatformCommandList;

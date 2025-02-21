@@ -282,11 +282,11 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkS
 	// Queue the submitted payloads in the interrupt queue
 	for (FVulkanPayload* Payload : Payloads)
 	{
-		if (Payload->SubmissionEvent.IsValid())
+		for (FGraphEventRef& SubmissionEvent : Payload->SubmissionEvents)
 		{
-			Payload->SubmissionEvent->DispatchSubsequents();
-			Payload->SubmissionEvent = nullptr;
+			SubmissionEvent->DispatchSubsequents();
 		}
+		Payload->SubmissionEvents.Reset();
 
 		PendingInterrupt.Enqueue(Payload);
 	}

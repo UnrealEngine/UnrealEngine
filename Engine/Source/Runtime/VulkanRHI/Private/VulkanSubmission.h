@@ -51,7 +51,7 @@ protected:
 	TArray<VulkanRHI::FSemaphore*> SignalSemaphores; // signaled after command buffers
 
 	// Signaled when the payload has been submitted to the GPU queue
-	FGraphEventRef SubmissionEvent;
+	TArray<FGraphEventRef> SubmissionEvents;
 
 	// For internal completion tracking of the payload
 	uint64 TimelineSemaphoreValue = 0;
