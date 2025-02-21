@@ -260,12 +260,21 @@ namespace UE::Dataflow
 		NodesFailed.Empty();
 	}
 
+	void FContext::ClearNodeData(const FDataflowNode* InNode)
+	{
+		NodesWithInfo.Remove(InNode);
+		NodesWithWarning.Remove(InNode);
+		NodesWithError.Remove(InNode);
+		NodesFailed.Remove(InNode);
+	}
+
 	FContextScopedCallstack::FContextScopedCallstack(FContext& InContext, const FDataflowConnection* InConnection)
 		: Context(InContext)
 		, Connection(InConnection)
 	{
 		bLoopDetected = Context.IsInCallstack(Connection);
 		Context.ResetPerfDataForNode(*Connection->GetOwningNode());
+		Context.ClearNodeData(Connection->GetOwningNode());
 		Context.PushToCallstack(Connection);
 	}
 

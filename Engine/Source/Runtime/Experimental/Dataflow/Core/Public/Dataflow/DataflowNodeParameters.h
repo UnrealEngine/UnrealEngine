@@ -547,6 +547,7 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API bool NodeFailed(const FDataflowNode* InNode) { return NodesFailed.Contains(InNode); };
 
 		DATAFLOWCORE_API void ClearNodesData();
+		DATAFLOWCORE_API void ClearNodeData(const FDataflowNode* InNode);
 
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNodeBeginEvaluateMulticast, const FDataflowNode* Node, const FDataflowOutput* Output);
 		FOnNodeBeginEvaluateMulticast OnNodeBeginEvaluateMulticast;
