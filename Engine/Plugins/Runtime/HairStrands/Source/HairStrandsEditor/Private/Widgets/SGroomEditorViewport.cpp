@@ -410,7 +410,7 @@ TSharedPtr<SWidget> SGroomEditorViewport::BuildViewportToolbar()
 		
 		{
 			// LOD Menu
-			FToolMenuEntry& Entry = RightSection.AddDynamicEntry("DynamicLOD", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+			RightSection.AddDynamicEntry("DynamicLOD", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
 			{
 				UUnrealEdViewportToolbarContext* Context = Section.FindContext<UUnrealEdViewportToolbarContext>();
 				if (!Context)
@@ -472,8 +472,6 @@ TSharedPtr<SWidget> SGroomEditorViewport::BuildViewportToolbar()
 					})
 				);
 			}));
-			
-			Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 		}
 		
 		RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());

@@ -965,7 +965,6 @@ FToolMenuEntry CreateTransformsSubmenu()
 		)
 	);
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.SelectMode");
-	Entry.InsertPosition.Position = EToolMenuInsertType::First;
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.ToolBarData.ResizeParams.ClippingPriority = 1000;
 
@@ -1287,7 +1286,6 @@ FToolMenuEntry CreateSnappingSubmenu()
 	);
 
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.Snap");
-	Entry.InsertPosition.Position = EToolMenuInsertType::First;
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.ToolBarData.ResizeParams.ClippingPriority = 900;
 	return Entry;
@@ -1845,7 +1843,6 @@ FToolMenuEntry CreateViewModesSubmenu()
 					false,
 					IconAttribute
 				);
-				Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 				Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 			}
 		)
@@ -2691,7 +2688,6 @@ FToolMenuEntry CreateCameraSubmenu()
 					false,
 					Icon
 				);
-				Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 				Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 			}
 		)
@@ -2806,7 +2802,6 @@ FToolMenuEntry CreateAssetViewerProfileSubmenu()
 					false,
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.PreviewSceneSettings")
 				);
-				Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 				Entry.ToolBarData.ResizeParams.ClippingPriority = 1100;
 			}
 		)
@@ -3497,7 +3492,6 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 		)
 	);
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability");
-	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 
@@ -3550,7 +3544,6 @@ FToolMenuEntry CreateDefaultShowSubmenu()
 	);
 
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 

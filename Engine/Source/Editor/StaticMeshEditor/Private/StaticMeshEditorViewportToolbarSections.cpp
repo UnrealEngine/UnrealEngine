@@ -125,7 +125,6 @@ FToolMenuEntry UE::StaticMeshEditor::CreateLODSubmenu()
 							}
 						)
 					);
-					Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 					Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 				}
 			}
@@ -148,7 +147,6 @@ FToolMenuEntry UE::StaticMeshEditor::CreateShowSubmenu()
 		)
 	);
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 

@@ -462,7 +462,6 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 						})
 					);
 					ShowMenu.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-					ShowMenu.InsertPosition.Position = EToolMenuInsertType::Last;
 					ShowMenu.ToolBarData.LabelOverride = FText();
 					ShowMenu.ToolBarData.ResizeParams.ClippingPriority = 800;
 				}

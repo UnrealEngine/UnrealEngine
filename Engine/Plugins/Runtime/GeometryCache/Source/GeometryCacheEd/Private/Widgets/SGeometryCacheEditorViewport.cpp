@@ -293,16 +293,8 @@ TSharedPtr<SWidget> SGeometryCacheEditorViewport::BuildViewportToolbar()
 			
 			// Performance and Scalability Submenu
 			{
-				FToolMenuEntry Entry = UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu();
-				{
-					Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability");
-					Entry.InsertPosition.Position = EToolMenuInsertType::Last;
-					Entry.ToolBarData.LabelOverride = FText();
-					Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
-				}
-
 				// Add Performance and Scalability Menu
-				RightSection.AddEntry(Entry);
+				RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
 
 				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "PerformanceAndScalability");
 				UToolMenu* Submenu = UToolMenus::Get()->ExtendMenu(SubmenuName);

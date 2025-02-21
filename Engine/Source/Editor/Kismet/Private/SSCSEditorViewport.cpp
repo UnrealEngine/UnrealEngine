@@ -466,7 +466,6 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 				);
 				ShowSubmenu.ToolBarData.LabelOverride = FText();
 				ShowSubmenu.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-				ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				ShowSubmenu.ToolBarData.ResizeParams.ClippingPriority = 800;
 				RightSection.AddEntry(ShowSubmenu);
 			}
@@ -493,7 +492,6 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 				);
 				PerfSubmenu.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability");
 				PerfSubmenu.ToolBarData.LabelOverride = FText();
-				PerfSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				PerfSubmenu.ToolBarData.ResizeParams.ClippingPriority = 800;
 				RightSection.AddEntry(PerfSubmenu);
 			}

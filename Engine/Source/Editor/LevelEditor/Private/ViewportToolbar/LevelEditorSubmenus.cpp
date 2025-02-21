@@ -1965,7 +1965,6 @@ FToolMenuEntry CreateShowSubmenu()
 		)
 	);
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 	return Entry;
@@ -2139,7 +2138,6 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 		)
 	);
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability");
-	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 	return Entry;
@@ -2418,7 +2416,6 @@ FToolMenuEntry CreateSettingsSubmenu()
 	);
 
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings");
-	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.ToolBarData.ResizeParams.ClippingPriority = 1000;
 	return Entry;
@@ -3009,7 +3006,6 @@ FToolMenuEntry CreateToolbarCameraSubmenu()
 						false,
 						Icon
 					);
-					Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 					Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 				}
 			}
