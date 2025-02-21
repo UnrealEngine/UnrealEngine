@@ -168,6 +168,12 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeWorldSpaceTraces(
 	TEXT("Whether to trace world space shadow rays for volume samples. Useful for debugging."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarMegaLightsDebugTraceStats(
+	TEXT("r.MegaLights.Debug.TraceStats"),
+	0,
+	TEXT("Whether to print ray tracing stats on screen."),
+	ECVF_RenderThreadSafe);
+
 namespace MegaLights
 {
 	bool IsSoftwareRayTracingSupported(const FSceneViewFamily& ViewFamily)
@@ -293,6 +299,15 @@ namespace MegaLights
 	{
 		return (EMaterialMode)FMath::Clamp(CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread(), 0, 2);
 	}
+
+	struct FTraceStats
+	{
+		FRDGBufferRef VSM = nullptr;
+		FRDGBufferRef Screen = nullptr;
+		FRDGBufferRef World = nullptr;
+		FRDGBufferRef WorldMaterialRetrace = nullptr;
+		FRDGBufferRef Volume = nullptr;
+	};
 };
 
 class FCompactLightSampleTracesCS : public FGlobalShader
@@ -405,6 +420,41 @@ class FInitCompactedTraceTexelIndirectArgsCS : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FInitCompactedTraceTexelIndirectArgsCS, "/Engine/Private/MegaLights/MegaLightsRayTracing.usf", "InitCompactedTraceTexelIndirectArgsCS", SF_Compute);
+
+class FPrintTraceStatsCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FPrintTraceStatsCS)
+	SHADER_USE_PARAMETER_STRUCT(FPrintTraceStatsCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VSMIndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ScreenIndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, WorldIndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, WorldMaterialRetraceIndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VolumeIndirectArgs)
+		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
+		END_SHADER_PARAMETER_STRUCT()
+
+		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return MegaLights::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+		OutEnvironment.SetDefine(TEXT("DEBUG_MODE"), 1);
+	}
+
+	static int32 GetGroupSize()
+	{
+		return 64;
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FPrintTraceStatsCS, "/Engine/Private/MegaLights/MegaLightsRayTracing.usf", "PrintTraceStatsCS", SF_Compute);
 
 #if RHI_RAYTRACING
 
@@ -1079,6 +1129,9 @@ void MegaLights::RayTraceLightSamples(
 {
 	const bool bDebug = MegaLights::GetDebugMode() != 0;
 	const bool bVolumeDebug = MegaLights::GetVolumeDebugMode() != 0;
+	const bool bTraceStats = CVarMegaLightsDebugTraceStats.GetValueOnRenderThread();
+
+	FTraceStats TraceStats;
 
 	if (VirtualShadowMapArray)
 	{
@@ -1089,6 +1142,8 @@ void MegaLights::RayTraceLightSamples(
 			LightSampleRays,
 			MegaLightsParameters,
 			/*bCompactForScreenSpaceTraces*/ false);
+
+		TraceStats.VSM = CompactedTraceParameters.IndirectArgs;
 
 		FVirtualShadowMapTraceLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVirtualShadowMapTraceLightSamplesCS::FParameters>();
 		PassParameters->CompactedTraceParameters = CompactedTraceParameters;
@@ -1119,6 +1174,8 @@ void MegaLights::RayTraceLightSamples(
 			LightSampleRays,
 			MegaLightsParameters,
 			/*bCompactForScreenSpaceTraces*/ true);
+
+		TraceStats.Screen = CompactedTraceParameters.IndirectArgs;
 
 		FScreenSpaceRayTraceLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenSpaceRayTraceLightSamplesCS::FParameters>();
 		PassParameters->CompactedTraceParameters = CompactedTraceParameters;
@@ -1166,6 +1223,8 @@ void MegaLights::RayTraceLightSamples(
 			MegaLightsParameters,
 			/*bCompactForScreenSpaceTraces*/ false);
 
+		TraceStats.World = CompactedTraceParameters.IndirectArgs;
+
 		FCompactedTraceParameters CompactedVolumeTraceParameters;
 		if (VolumeLightSamples && CVarMegaLightsVolumeWorldSpaceTraces.GetValueOnRenderThread() != 0)
 		{
@@ -1176,6 +1235,8 @@ void MegaLights::RayTraceLightSamples(
 				VolumeLightSamples,
 				MegaLightsParameters);
 		}
+
+		TraceStats.Volume = CompactedVolumeTraceParameters.IndirectArgs;
 
 		if (MegaLights::UseHardwareRayTracing(ViewFamily))
 		{
@@ -1285,6 +1346,8 @@ void MegaLights::RayTraceLightSamples(
 					MegaLightsParameters,
 					/*bCompactForScreenSpaceTraces*/ false);
 
+				TraceStats.WorldMaterialRetrace = RetraceCompactedTraceParameters.IndirectArgs;
+
 				FHardwareRayTraceLightSamples::FParameters* PassParameters = GraphBuilder.AllocParameters<FHardwareRayTraceLightSamples::FParameters>();
 				MegaLights::SetHardwareRayTracingPassParameters(
 					View,
@@ -1366,5 +1429,32 @@ void MegaLights::RayTraceLightSamples(
 					0);
 			}
 		}
+	}
+
+	if (bTraceStats)
+	{
+		FRDGBufferRef NullIndirectArgs = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((int32)ECompactedTraceIndirectArgs::MAX),
+			TEXT("MegaLights.NullIndirectArgs"));
+
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NullIndirectArgs, PF_R32_UINT), 0);
+
+		FPrintTraceStatsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPrintTraceStatsCS::FParameters>();
+		PassParameters->VSMIndirectArgs = GraphBuilder.CreateSRV(TraceStats.VSM ? TraceStats.VSM : NullIndirectArgs, PF_R32_UINT);
+		PassParameters->ScreenIndirectArgs = GraphBuilder.CreateSRV(TraceStats.Screen ? TraceStats.Screen : NullIndirectArgs, PF_R32_UINT);
+		PassParameters->WorldIndirectArgs = GraphBuilder.CreateSRV(TraceStats.World ? TraceStats.World : NullIndirectArgs, PF_R32_UINT);
+		PassParameters->WorldMaterialRetraceIndirectArgs = GraphBuilder.CreateSRV(TraceStats.WorldMaterialRetrace ? TraceStats.WorldMaterialRetrace : NullIndirectArgs, PF_R32_UINT);
+		PassParameters->VolumeIndirectArgs = GraphBuilder.CreateSRV(TraceStats.Volume ? TraceStats.Volume : NullIndirectArgs, PF_R32_UINT);
+
+		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
+
+		auto ComputeShader = View.ShaderMap->GetShader<FPrintTraceStatsCS>();
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("PrintTraceStats"),
+			ComputeShader,
+			PassParameters,
+			FIntVector(1, 1, 1));
 	}
 }

@@ -350,3 +350,45 @@ void SoftwareRayTraceLightSamplesCS(
 }
 
 #endif
+
+#ifdef PrintTraceStatsCS
+
+Buffer<uint> VSMIndirectArgs;
+Buffer<uint> ScreenIndirectArgs;
+Buffer<uint> WorldIndirectArgs;
+Buffer<uint> WorldMaterialRetraceIndirectArgs;
+Buffer<uint> VolumeIndirectArgs;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void PrintTraceStatsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (all(DispatchThreadId == 0))
+	{
+		FShaderPrintContext Context = InitShaderPrintContext(true, float2(0.8, 0.3));
+
+		Print(Context, TEXT("Trace Stats: "), FontTitle);
+		Newline(Context);
+
+		Print(Context, TEXT("VSM: "));
+		Print(Context, VSMIndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
+		Newline(Context);
+
+		Print(Context, TEXT("Screen: "));
+		Print(Context, ScreenIndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
+		Newline(Context);
+
+		Print(Context, TEXT("World: "));
+		Print(Context, WorldIndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
+		Newline(Context);
+
+		Print(Context, TEXT("World (material retrace): "));
+		Print(Context, WorldMaterialRetraceIndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
+		Newline(Context);
+
+		Print(Context, TEXT("Volume: "));
+		Print(Context, VolumeIndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
+		Newline(Context);
+	}
+}
+
+#endif // PrintTraceStatsCS
