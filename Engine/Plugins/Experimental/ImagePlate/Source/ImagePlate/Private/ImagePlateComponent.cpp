@@ -2,6 +2,7 @@
 
 #include "ImagePlateComponent.h"
 
+#include "UObject/ConstructorHelpers.h"
 #include "Engine/Texture.h"
 #include "PrimitiveViewRelevance.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -309,7 +310,7 @@ namespace
 }
 
 FImagePlateParameters::FImagePlateParameters()
-	: Material(LoadObject<UMaterialInterface>(nullptr, TEXT("/ImagePlate/DefaultImagePlateMaterial.DefaultImagePlateMaterial")))
+	: Material(nullptr)
 	, TextureParameterName("InputTexture")
 	, bFillScreen(true)
 	, FillScreenAmount(100, 100)
@@ -322,6 +323,9 @@ FImagePlateParameters::FImagePlateParameters()
 UImagePlateComponent::UImagePlateComponent(const FObjectInitializer& Init)
 	: Super(Init)
 {
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DefaultImagePlateMaterial(TEXT("/ImagePlate/DefaultImagePlateMaterial"));
+	Plate.Material = DefaultImagePlateMaterial.Object;
+
 	SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	bUseAsOccluder = false;
 	bTickInEditor = true;
@@ -371,6 +375,12 @@ void UImagePlateComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransfo
 void UImagePlateComponent::SetImagePlate(FImagePlateParameters NewPlate)
 {
 	Plate = NewPlate;
+
+	// Interpret a null material to mean the default material
+	if (!Plate.Material)
+	{
+		Plate.Material = GetDefault<UImagePlateComponent>()->Plate.Material;
+	}
 
 	UpdateMaterialParametersForMedia();
 }
