@@ -38,7 +38,8 @@ public class CaptureManagerEditor : ModuleRules
 			"CaptureDataCore",
 			"CaptureManagerSettings",
 			"ImageCore",
-			"NamingTokens"
+			"NamingTokens",
+			"Projects"
 		});
 	}
 }
