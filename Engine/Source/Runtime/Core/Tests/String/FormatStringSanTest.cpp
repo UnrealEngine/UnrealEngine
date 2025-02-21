@@ -7,6 +7,7 @@
 
 #include "String/FormatStringSan.h"
 #include "Containers/AnsiString.h"
+#include "Containers/UnrealString.h"
 #include "Containers/Utf8String.h"
 
 #include "Containers/EnumAsByte.h"
