@@ -150,6 +150,8 @@ void FJavaWrapper::FindClassesAndMethods(JNIEnv* Env)
 	AndroidThunkJava_IsScreenCaptureDisabled = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_IsScreenCaptureDisabled", "()Z", bIsOptional);
 	AndroidThunkJava_DisableScreenCapture = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_DisableScreenCapture", "(Z)V", bIsOptional);
 
+	// Native view click filtering
+	AndroidThunkJava_HasExtraIgnoreView = FindMethod(Env, GameActivityClassID, "HasExtraIgnoreView", "()Z", bIsOptional);;
 
 	// this is optional - only inserted if Oculus Mobile plugin enabled
 	AndroidThunkJava_IsOculusMobileApplication = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_IsOculusMobileApplication", "()Z", true);
@@ -549,6 +551,7 @@ jmethodID FJavaWrapper::AndroidThunkJava_SetSustainedPerformanceMode;
 jmethodID FJavaWrapper::AndroidThunkJava_PushSensorEvents;
 jmethodID FJavaWrapper::AndroidThunkJava_IsScreenCaptureDisabled;
 jmethodID FJavaWrapper::AndroidThunkJava_DisableScreenCapture;
+jmethodID FJavaWrapper::AndroidThunkJava_HasExtraIgnoreView;
 jmethodID FJavaWrapper::AndroidThunkJava_SetOrientation;
 jmethodID FJavaWrapper::AndroidThunkJava_HasSharedPreference;
 jmethodID FJavaWrapper::AndroidThunkJava_SetSharedPreferenceBoolean;
@@ -761,6 +764,16 @@ bool AndroidThunkCpp_VirtualInputIgnoreClick(int32 x, int32 y)
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
 		Result = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_VirtualInputIgnoreClick, x, y);
+	}
+	return Result;
+}
+
+bool AndroidThunkCpp_HasExtraIgnoreView()
+{
+	bool Result = false;
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		Result = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_HasExtraIgnoreView);
 	}
 	return Result;
 }

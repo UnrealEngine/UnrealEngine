@@ -90,9 +90,8 @@ public:
 	static jmethodID AndroidThunkJava_IsScreenCaptureDisabled;
 	static jmethodID AndroidThunkJava_DisableScreenCapture;
 
-	static jmethodID AndroidThunkCpp_VirtualInputIgnoreClick;
-	static jmethodID AndroidThunkCpp_IsVirtualKeyboardShown;
-	static jmethodID AndroidThunkCpp_IsWebViewShown;
+	// Native view click filtering
+	static jmethodID AndroidThunkJava_HasExtraIgnoreView;
 
 	// InputDeviceInfo member field ids
 	static jclass InputDeviceInfoClass;

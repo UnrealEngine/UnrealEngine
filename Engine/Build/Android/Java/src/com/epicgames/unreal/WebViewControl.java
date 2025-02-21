@@ -512,6 +512,7 @@ class WebViewControl
 				}
 				if (!bShown)
 				{
+					GameActivity.Get().AddExtraIgnoreView(webView);
 					bShown = true;
 					
 					// add to the activitiy, on top of the SurfaceView
@@ -605,6 +606,7 @@ class WebViewControl
 			{
 				if (bShown)
 				{
+					GameActivity.Get().RemoveExtraIgnoreView(webView);
 					ViewGroup parent = (ViewGroup)webView.getParent();
 					if (parent != null)
 					{

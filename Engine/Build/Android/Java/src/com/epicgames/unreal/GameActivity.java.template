@@ -397,6 +397,8 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	// number of times screen capturing has been disabled
 	private int NumTimesScreenCaptureDisabled = 0;
 
+	protected List<View> ExtraIgnoreClickViews = new ArrayList<View>();
+
 	// Virtual keyboard
 	AlertDialog virtualKeyboardAlert;
 	EditText virtualKeyboardInputBox;
@@ -6859,9 +6861,24 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 
 	}
 
+	public boolean HasExtraIgnoreView()
+	{
+		return !ExtraIgnoreClickViews.isEmpty();
+	}
+
+	public void AddExtraIgnoreView(View view)
+	{
+		ExtraIgnoreClickViews.add(view);
+	}
+
+	public void RemoveExtraIgnoreView(View view)
+	{
+		ExtraIgnoreClickViews.remove(view);
+	}
+
 	protected List<View> GetExtraIgnoreViews()
 	{
-		return null;
+		return ExtraIgnoreClickViews;
 	}
 
 	//check if the new virtual keyboard input has received a MOUSE_DOWN event
