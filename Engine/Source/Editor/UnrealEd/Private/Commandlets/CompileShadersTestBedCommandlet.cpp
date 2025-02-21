@@ -163,14 +163,30 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 			TArray<FName> DesiredShaderFormats;
 			Platform->GetAllTargetedShaderFormats(DesiredShaderFormats);
 
-			UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Compile global shaders"));
-
-			for (int32 FormatIndex = 0; FormatIndex < DesiredShaderFormats.Num(); FormatIndex++)
+			if (!DesiredShaderFormats.IsEmpty())
 			{
-				const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(DesiredShaderFormats[FormatIndex]);
-				CompileGlobalShaderMap(ShaderPlatform, Platform, false);
-				GShaderCompilingManager->ProcessAsyncResults(bLimitExecutationTime, true /* bBlockOnGlobalShaderCompilation */);
-				check(GGlobalShaderMap[ShaderPlatform]->IsComplete(Platform));
+				TStringBuilder<4086> ShaderFormatListString;
+				for (const FName& ShaderFormat : DesiredShaderFormats)
+				{
+					if (ShaderFormatListString.Len() > 0)
+					{
+						ShaderFormatListString.Append(TEXT(", "));
+					}
+					ShaderFormatListString.Append(*ShaderFormat.ToString());
+				}
+				UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Compile global shaders for %s"), ShaderFormatListString.GetData());
+
+				for (int32 FormatIndex = 0; FormatIndex < DesiredShaderFormats.Num(); FormatIndex++)
+				{
+					const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(DesiredShaderFormats[FormatIndex]);
+					CompileGlobalShaderMap(ShaderPlatform, Platform, false);
+					GShaderCompilingManager->ProcessAsyncResults(bLimitExecutationTime, true /* bBlockOnGlobalShaderCompilation */);
+					check(GGlobalShaderMap[ShaderPlatform]->IsComplete(Platform));
+				}
+			}
+			else
+			{
+				UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("No target shader formats available to compile global shaders"));
 			}
 		}
 
