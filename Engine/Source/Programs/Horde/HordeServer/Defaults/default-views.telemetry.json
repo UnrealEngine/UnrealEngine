@@ -634,7 +634,7 @@
 							"display": "Ratio",
 							"metrics": [
 								{
-									"id": "ubt-uba-cache-rate"
+									"id": "ubt-uba-cache-rate-avg"
 								}
 							]
 						},

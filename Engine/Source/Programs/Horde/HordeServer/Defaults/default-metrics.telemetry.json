@@ -749,6 +749,14 @@
 			"interval": "00:30:00"
 		},
 		{
+			"id": "ubt-uba-cache-rate-avg",
+			"filter": "$[?( $(IsUBAExecutor) )]",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.Target,$.Payload.Mode,$.Payload.Configuration,$.Payload.Platform",
+			"property": "$.Payload.CacheRate",
+			"function": "Average",
+			"interval": "00:30:00"
+		},
+		{
 			"id": "ubt-uba-local-actions-avg",
 			"filter": "$[?( $(IsUBAExecutor) )]",
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Target,$.Payload.Mode,$.Payload.Configuration,$.Payload.Platform",
@@ -805,7 +813,7 @@
 			"interval": "00:30:00"
 		},
 		{
-			"id": "ubt-uba-cache-rate",
+			"id": "ubt-uba-cache-rate-all",
 			"filter": "$[?( $(IsUBAExecutor) )]",
 			"groupBy": "$.Payload.Build_BranchName",
 			"property": "$.Payload.CacheRate",
