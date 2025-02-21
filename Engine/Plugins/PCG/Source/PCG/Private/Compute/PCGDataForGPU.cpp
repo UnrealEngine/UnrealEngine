@@ -219,8 +219,11 @@ namespace PCGDataForGPUHelpers
 			const FTransform Transform = Attribute->GetValue(ValueKey);
 
 			const bool bIsRotationNormalized = Transform.IsRotationNormalized();
-			ensureMsgf(bIsRotationNormalized, TEXT("Tried to pack transform for GPU data collection, but the transform's rotation is not normalized (%f, %f, %f, %f). Using identity instead."),
-				Transform.GetRotation().X, Transform.GetRotation().Y, Transform.GetRotation().Z, Transform.GetRotation().W);
+			if (!bIsRotationNormalized)
+			{
+				UE_LOG(LogPCG, Error, TEXT("Tried to pack transform for GPU data collection, but the transform's rotation is not normalized (%f, %f, %f, %f). Using identity instead."),
+					Transform.GetRotation().X, Transform.GetRotation().Y, Transform.GetRotation().Z, Transform.GetRotation().W);
+			}
 
 			// Note: ToMatrixWithScale() crashes if the transform is not normalized.
 			const FMatrix Matrix = bIsRotationNormalized ? Transform.ToMatrixWithScale() : FMatrix::Identity;
