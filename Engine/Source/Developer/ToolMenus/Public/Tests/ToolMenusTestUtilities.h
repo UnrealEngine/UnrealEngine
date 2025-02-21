@@ -9,12 +9,11 @@
 
 namespace UE::ToolMenus
 {
-	// @todo: account for extension points, ie. allow for other arbitrary entries, but enforce order of known entries to test against
-
 	enum class EExpectedOccurrence : uint8
 	{
-		Any,
-		ExactlyZero,
+		Any,			// Zero or more
+		All,			// Exact match
+		ExactlyZero,	// Should not match at all
 		ExactlyOne,
 		OneOrMore
 	};
@@ -23,16 +22,22 @@ namespace UE::ToolMenus
 	 * @note: that these parameters apply to the item type, not the children of that item (with some exceptions).
 	 * When used for sections, it applies to Sections in general and not entries within that section.
 	 */
-	struct TOOLMENUS_API FMenuMatchParameters
+	struct FMenuMatchParameters
 	{
-		/** All expected entries/sections must exist in the actual menu. */
-		bool bHasAllItems = false;
+		/**
+		 * If true, all expected entries/sections must exist in the actual menu.
+		 * If false, only one or more expected items are expected to be found, and the test will pass even if additional items are expected.
+		 */
+		bool bActualHasAllExpectedItems = false;
 
 		/** The expected entries/sections must be in the same order they are in the actual menu. */
-		bool bHasSameOrder = true;
+		bool bActualHasExpectedOrder = true;
 
-		/** Allow extra entries in the actual menu, skipping over them if they're found in actual but not expected. Relevant when bHasAllItems is true. */
-		bool bAllowExtraItems = true;
+		/**
+		 * If true, all of the actual items must be found in the expected menu.
+		 * If false, only one or more actual items are expected to be found, and the test will pass even if additional items are found in the actual menu.
+		 */
+		bool bExpectedHasAllActualItems = false;
 
 		/** Attempts to match children if any are expected, otherwise it skips them. */
 		bool bMatchChildrenIfAnyExpected = true;
@@ -211,7 +216,7 @@ namespace UE::ToolMenus
 
 	inline TSharedRef<FMenuEntry> Separator()
 	{
-		TSharedRef<FMenuEntry> Result = MakeShared<FMenuEntry>(NAME_All);
+		TSharedRef<FMenuEntry> Result = MakeShared<FMenuEntry>(NAME_None);
 		Result->Type = EMultiBlockType::Separator;
 		return Result;
 	}
@@ -250,8 +255,8 @@ namespace UE::ToolMenus
 		struct FToolMenuAutomationTestAdapterParameters
 		{
 			FToolMenuAutomationTestAdapterParameters()
-				: SectionMatchParameters({ true, true, true, true })
-				, EntryMatchParameters({ true, true, true, true })
+				: SectionMatchParameters({ true, true, false, true })
+				, EntryMatchParameters({ true, true, false, true })
 			{
 
 			}

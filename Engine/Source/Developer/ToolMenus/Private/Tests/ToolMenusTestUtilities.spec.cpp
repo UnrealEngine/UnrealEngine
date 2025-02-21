@@ -36,8 +36,8 @@ namespace UE::ToolMenus::Private
 				const UToolMenu* ActualMenu = GenerateTestMenu();
 
 				FToolMenuAutomationTestAdapter::FToolMenuAutomationTestAdapterParameters TestAdapterParameters;
-				TestAdapterParameters.SectionMatchParameters.bHasAllItems = true;
-				TestAdapterParameters.EntryMatchParameters.bHasAllItems = true;
+				TestAdapterParameters.SectionMatchParameters.bActualHasAllExpectedItems = true;
+				TestAdapterParameters.EntryMatchParameters.bActualHasAllExpectedItems = true;
 
 				TestMatch(
 					"Actual menu sections to (exactly) match the expected sections",
@@ -64,8 +64,8 @@ namespace UE::ToolMenus::Private
 				const UToolMenu* ActualMenu = GenerateTestMenu();
 
 				FToolMenuAutomationTestAdapter::FToolMenuAutomationTestAdapterParameters TestAdapterParameters;
-				TestAdapterParameters.SectionMatchParameters.bHasAllItems = false;
-				TestAdapterParameters.EntryMatchParameters.bHasAllItems = true;
+				TestAdapterParameters.SectionMatchParameters.bActualHasAllExpectedItems = false;
+				TestAdapterParameters.EntryMatchParameters.bActualHasAllExpectedItems = true;
 
 				TestMatch(
 					"Actual section entries to (exactly) match the expected section entries",
@@ -82,14 +82,36 @@ namespace UE::ToolMenus::Private
 				const FMenu ExpectedPartialMenuStructure(
 					"TestMenu",
 					{
+						Section("MiddleSection"),
+						Section("SectionThatDoesntExist")
+					});
+
+				const UToolMenu* ActualMenu = GenerateTestMenu();
+
+				FToolMenuAutomationTestAdapter::FToolMenuAutomationTestAdapterParameters TestAdapterParameters;
+				TestAdapterParameters.SectionMatchParameters.bActualHasAllExpectedItems = false;
+				TestAdapterParameters.EntryMatchParameters.bActualHasAllExpectedItems = false;
+
+				TestMatch(
+					"Actual menu sections to (partially) match the expected section(s)",
+					ExpectedPartialMenuStructure,
+					*ActualMenu,
+					TestAdapterParameters);
+			});
+
+			It("Should allow extra sections", [this]()
+			{
+				const FMenu ExpectedPartialMenuStructure(
+					"TestMenu",
+					{
 						Section("MiddleSection")
 					});
 
 				const UToolMenu* ActualMenu = GenerateTestMenu();
 
 				FToolMenuAutomationTestAdapter::FToolMenuAutomationTestAdapterParameters TestAdapterParameters;
-				TestAdapterParameters.SectionMatchParameters.bHasAllItems = false;
-				TestAdapterParameters.EntryMatchParameters.bHasAllItems = false;
+				TestAdapterParameters.SectionMatchParameters.bActualHasAllExpectedItems = true;
+				TestAdapterParameters.EntryMatchParameters.bActualHasAllExpectedItems = false;
 
 				TestMatch(
 					"Actual menu sections to (partially) match the expected section(s)",
@@ -110,9 +132,9 @@ namespace UE::ToolMenus::Private
 
 				const UToolMenu* ActualMenu = GenerateTestMenu();
 				FToolMenuAutomationTestAdapter::FToolMenuAutomationTestAdapterParameters TestAdapterParameters;
-				TestAdapterParameters.SectionMatchParameters.bHasAllItems = false;
-				TestAdapterParameters.SectionMatchParameters.bHasSameOrder = true;
-				TestAdapterParameters.EntryMatchParameters.bHasAllItems = false;
+				TestAdapterParameters.SectionMatchParameters.bActualHasAllExpectedItems = true; // otherwise the out-of-order section would be considered extra, and valid
+				TestAdapterParameters.SectionMatchParameters.bActualHasExpectedOrder = true;
+				TestAdapterParameters.EntryMatchParameters.bActualHasAllExpectedItems = false;
 
 				TestMismatch(
 					"Menu sections shouldn't match wrongly ordered sections",
@@ -135,8 +157,8 @@ namespace UE::ToolMenus::Private
 				const UToolMenu* ActualMenu = GenerateTestMenu();
 
 				FToolMenuAutomationTestAdapter::FToolMenuAutomationTestAdapterParameters TestAdapterParameters;
-				TestAdapterParameters.SectionMatchParameters.bHasAllItems = false;
-				TestAdapterParameters.EntryMatchParameters.bHasAllItems = false;
+				TestAdapterParameters.SectionMatchParameters.bActualHasAllExpectedItems = false;
+				TestAdapterParameters.EntryMatchParameters.bActualHasAllExpectedItems = false;
 
 				TestMatch(
 					"Actual menu entries to (partially) match the expected entries(s)",
@@ -159,9 +181,9 @@ namespace UE::ToolMenus::Private
 				const UToolMenu* ActualMenu = GenerateTestMenu();
 
 				FToolMenuAutomationTestAdapter::FToolMenuAutomationTestAdapterParameters TestAdapterParameters;
-				TestAdapterParameters.SectionMatchParameters.bHasAllItems = false;
-				TestAdapterParameters.EntryMatchParameters.bHasAllItems = false;
-				TestAdapterParameters.EntryMatchParameters.bHasSameOrder = true;
+				TestAdapterParameters.SectionMatchParameters.bActualHasAllExpectedItems = true; // otherwise the out-of-order entry would be considered extra, and valid
+				TestAdapterParameters.EntryMatchParameters.bActualHasAllExpectedItems = false;
+				TestAdapterParameters.EntryMatchParameters.bActualHasExpectedOrder = true;
 
 				TestMismatch(
 					"Menu entries shouldn't match wrongly ordered entries",
