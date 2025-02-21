@@ -130,6 +130,7 @@ void FAnimNextNotifyDispatcherComponent::OnTraitEvent(FAnimNextTraitEvent& Event
 	if(UE::AnimNext::FNotifyDispatchEvent* NotifyDispatchEvent = Event.AsType<UE::AnimNext::FNotifyDispatchEvent>())
 	{
 		NotifyQueue.AddAnimNotifies(NotifyDispatchEvent->Notifies, NotifyDispatchEvent->Weight);
+		NotifyDispatchEvent->MarkConsumed();
 	}
 }
 
