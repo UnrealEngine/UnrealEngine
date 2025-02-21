@@ -17,7 +17,7 @@ void RegisterAliasForGameDefined(EOnlineServices Value, const TCHAR* InStr)
 	uint32 Index = (uint8)Value - (uint8)EOnlineServices::GameDefined_0;
 	check(Index >= 0 && Index < OnlineServicesAliasArraySize);
 	check(FCString::Strlen(InStr) < UE_ONLINE_ONLINESERVICES_MAX_LENGTH);
-	FCString::Strcpy(&OnlineServicesAliasArray[Index][0], UE_ONLINE_ONLINESERVICES_MAX_LENGTH, InStr);
+	FCString::Strncpy(&OnlineServicesAliasArray[Index][0], InStr, UE_ONLINE_ONLINESERVICES_MAX_LENGTH);
 }
 
 const TCHAR* LexToString(EOnlineServices Value)
