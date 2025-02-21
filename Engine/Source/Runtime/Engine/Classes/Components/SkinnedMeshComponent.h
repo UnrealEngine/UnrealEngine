@@ -334,6 +334,8 @@ public:
 private:
 	/** Initializes the MeshDeformerInstances property */
 	void CreateMeshDeformerInstances(const FMeshDeformerSet& DeformerSet);
+	/** Release resource contents of MeshDeformerInstances */
+	void ReleaseMeshDeformerInstances();
 
 public:
 	UFUNCTION(BlueprintPure, Category = "Components|SkinnedMesh")
