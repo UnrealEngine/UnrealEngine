@@ -116,20 +116,18 @@ public:
 		return OnCompositionChanged(LocalContext, EntityCollection, Composition, Operation);
 	}
 
-	void OnPostFragmentOrTagAdded(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection)
+	void OnPostElementAdded(TNotNull<const UScriptStruct*> ElementType, const FMassArchetypeEntityCollection& EntityCollection)
 	{
-		OnFragmentOrTagOperation(FragmentOrTagType, EntityCollection, EMassObservedOperation::Add);
+		OnElementOperation(ElementType, EntityCollection, EMassObservedOperation::Add);
 	}
-	void OnPreFragmentOrTagRemoved(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection)
+	void OnPreElementRemoved(TNotNull<const UScriptStruct*> ElementType, const FMassArchetypeEntityCollection& EntityCollection)
 	{
-		OnFragmentOrTagOperation(FragmentOrTagType, EntityCollection, EMassObservedOperation::Remove);
+		OnElementOperation(ElementType, EntityCollection, EMassObservedOperation::Remove);
 	}
-	// @todo I don't love this name. Alternatively could be OnSingleFragmentOrTagOperation. Long term we'll switch to
-	// OnSingleFragmentOperation and advertise that Tags are a type of Fragment as well (conceptually).
-	void OnFragmentOrTagOperation(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection, const EMassObservedOperation Operation);
+	void OnElementOperation(TNotNull<const UScriptStruct*> ElementType, const FMassArchetypeEntityCollection& EntityCollection, const EMassObservedOperation Operation);
 
-	void AddObserverInstance(const UScriptStruct& FragmentOrTagType, const EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
-	void RemoveObserverInstance(const UScriptStruct& FragmentOrTagType, const EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
+	void AddObserverInstance(const UScriptStruct& ElementType, const EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
+	void RemoveObserverInstance(const UScriptStruct& ElementType, const EMassObservedOperation Operation, UMassProcessor& ObserverProcessor);
 
 	void DebugGatherUniqueProcessors(TArray<const UMassProcessor*>& OutProcessors) const;
 
@@ -159,18 +157,14 @@ protected:
 	FMassEntityManager& EntityManager;
 
 public:
-	UE_DEPRECATED(5.4, "This flavor of OnCompositionChanged is deprecated. Please use the one taking a FMassProcessingContext& parameter instead")
-	bool OnCompositionChanged(const FMassArchetypeEntityCollection& EntityCollection, const FMassArchetypeCompositionDescriptor& Composition, const EMassObservedOperation Operation, FMassProcessingContext* InProcessingContext)
-	{
-		if (InProcessingContext)
-		{
-			return OnCompositionChanged(*InProcessingContext, EntityCollection, Composition, Operation);
-		}
-		return OnCompositionChanged(EntityCollection, Composition, Operation);
-	}
-
 	UE_DEPRECATED(5.5, "This flavor of OnPostEntitiesCreated is deprecated. Please use the one taking a TConstArrayView<FMassArchetypeEntityCollection> parameter instead")
 	bool OnPostEntitiesCreated(FMassProcessingContext& InProcessingContext, const FMassArchetypeEntityCollection& EntityCollection);
+	UE_DEPRECATED(5.5, "*FragmentOrTag* functions have been renamed to *Element*. Please use those instead.")
+	void OnPostFragmentOrTagAdded(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection);
+	UE_DEPRECATED(5.5, "*FragmentOrTag* functions have been renamed to *Element*. Please use those instead.")
+	void OnPreFragmentOrTagRemoved(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection);
+	UE_DEPRECATED(5.5, "*FragmentOrTag* functions have been renamed to *Element*. Please use those instead.")
+	void OnFragmentOrTagOperation(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection, const EMassObservedOperation Operation);
 };
 
 template<>
