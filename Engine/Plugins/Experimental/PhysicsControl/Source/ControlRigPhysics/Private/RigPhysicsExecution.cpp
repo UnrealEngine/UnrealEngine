@@ -281,6 +281,21 @@ FRigUnit_HierarchySetJoint_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetJointDrive_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsComponent* Component = Cast<FRigPhysicsComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
+		{
+			Component->Joint.Drive = Drive;
+		}
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetPhysicsBodySourceBone_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

@@ -66,5 +66,9 @@ public:
 	virtual void OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController) override;
 
 	virtual void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey) override;
+
+	virtual FName GetDefaultComponentName() const override { return GetDefaultName(); }
+
+	static FName GetDefaultName() { return TEXT("PhysicsBody"); }
 };
 

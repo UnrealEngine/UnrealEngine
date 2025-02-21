@@ -496,57 +496,9 @@ void FRigPhysicsSimulation::InstantiatePhysicsJoints(const FRigPhysicsSolverComp
 			const FRigPhysicsDrive& Drive = PhysicsJoint.Drive;
 			if (ChildBodyRecord.JointHandle && Drive.bEnable)
 			{
-				float AngularSpring;
-				float AngularDamping;
-				const float MaxTorque = Drive.MaxTorque;
-
-				float LinearSpring;
-				float LinearDamping;
-				const float MaxForce = Drive.MaxForce;
-
-				UE::PhysicsControl::ConvertStrengthToSpringParams(
-					AngularSpring, AngularDamping,
-					Drive.AngularStrength, Drive.AngularDampingRatio, Drive.AngularExtraDamping);
-				UE::PhysicsControl::ConvertStrengthToSpringParams(
-					LinearSpring, LinearDamping,
-					Drive.LinearStrength, Drive.LinearDampingRatio, Drive.LinearExtraDamping);
-
 				if (Chaos::FPBDJointConstraintHandle* Constraint = ChildBodyRecord.JointHandle->GetConstraint())
 				{
 					Chaos::FPBDJointSettings Settings = Constraint->GetSettings();
-
-					// Linear
-					Settings.LinearDriveForceMode = Chaos::EJointForceMode::Acceleration;
-					const bool bLinearPositionDriveEnabled = LinearSpring > 0.0f;
-					const bool bLinearVelocityDriveEnabled = LinearDamping > 0.0f;
-					Settings.bLinearPositionDriveEnabled = { 
-						bLinearPositionDriveEnabled, bLinearPositionDriveEnabled, bLinearPositionDriveEnabled};
-					Settings.bLinearVelocityDriveEnabled = {
-						bLinearVelocityDriveEnabled, bLinearVelocityDriveEnabled, bLinearVelocityDriveEnabled};
-
-					// Angular
-					Settings.AngularDriveForceMode = Chaos::EJointForceMode::Acceleration;
-					// SLERP is generally better, but doesn't work if anything is locked
-					if (ConstraintSettings.AngularMotionTypes[0] == Chaos::EJointMotionType::Locked ||
-						ConstraintSettings.AngularMotionTypes[1] == Chaos::EJointMotionType::Locked ||
-						ConstraintSettings.AngularMotionTypes[2] == Chaos::EJointMotionType::Locked)
-					{
-						Settings.bAngularSwingPositionDriveEnabled = AngularSpring > 0.0f;
-						Settings.bAngularTwistPositionDriveEnabled = AngularSpring > 0.0f;
-						Settings.bAngularSwingVelocityDriveEnabled = AngularDamping > 0.0f;
-						Settings.bAngularTwistVelocityDriveEnabled = AngularDamping > 0.0f;
-					}
-					else
-					{
-						Settings.bAngularSLerpPositionDriveEnabled = AngularSpring > 0.0f;
-						Settings.bAngularSLerpVelocityDriveEnabled = AngularDamping > 0.0f;
-					}
-
-					Constraint->SetSettings(Settings);
-					Constraint->SetDriveParams(
-						Chaos::FVec3(LinearSpring), Chaos::FVec3(LinearDamping), Chaos::FVec3(MaxForce),
-						Chaos::FVec3(AngularSpring), Chaos::FVec3(AngularDamping), Chaos::FVec3(MaxTorque));
-
 					if (!Settings.bCollisionEnabled)
 					{
 						// Immediate physics doesn't actually honor the flag in settings, so do it manually
@@ -556,7 +508,7 @@ void FRigPhysicsSimulation::InstantiatePhysicsJoints(const FRigPhysicsSolverComp
 						IgnorePairs.Add(Pair);
 					}
 
-					// The target will be set in the pre-physics update
+					// The target and properties will be set in the pre-physics update
 				}
 			}
 		}
@@ -702,6 +654,67 @@ void FRigPhysicsSimulation::UpdatePrePhysics(
 				{
 					if (Chaos::FPBDJointConstraintHandle* Constraint = Record.JointHandle->GetConstraint())
 					{
+						// Set the drive strength etc
+						const FRigPhysicsDrive& Drive = PhysicsComponent->Joint.Drive;
+						if (Drive.bEnable)
+						{
+							float AngularSpring;
+							float AngularDamping;
+							const float MaxTorque = Drive.MaxTorque;
+
+							float LinearSpring;
+							float LinearDamping;
+							const float MaxForce = Drive.MaxForce;
+
+							UE::PhysicsControl::ConvertStrengthToSpringParams(
+								AngularSpring, AngularDamping,
+								Drive.AngularStrength, Drive.AngularDampingRatio, Drive.AngularExtraDamping);
+							UE::PhysicsControl::ConvertStrengthToSpringParams(
+								LinearSpring, LinearDamping,
+								Drive.LinearStrength, Drive.LinearDampingRatio, Drive.LinearExtraDamping);
+
+							Chaos::FPBDJointSettings Settings = Constraint->GetSettings();
+
+							// Linear
+							Settings.LinearDriveForceMode = Chaos::EJointForceMode::Acceleration;
+							const bool bLinearPositionDriveEnabled = LinearSpring > 0.0f;
+							const bool bLinearVelocityDriveEnabled = LinearDamping > 0.0f;
+							Settings.bLinearPositionDriveEnabled = {
+								bLinearPositionDriveEnabled, bLinearPositionDriveEnabled, bLinearPositionDriveEnabled };
+							Settings.bLinearVelocityDriveEnabled = {
+								bLinearVelocityDriveEnabled, bLinearVelocityDriveEnabled, bLinearVelocityDriveEnabled };
+
+							// Angular
+							Settings.AngularDriveForceMode = Chaos::EJointForceMode::Acceleration;
+							// SLERP is generally better, but doesn't work if anything is locked
+							if (Settings.AngularMotionTypes[0] == Chaos::EJointMotionType::Locked ||
+								Settings.AngularMotionTypes[1] == Chaos::EJointMotionType::Locked ||
+								Settings.AngularMotionTypes[2] == Chaos::EJointMotionType::Locked)
+							{
+								Settings.bAngularSwingPositionDriveEnabled = AngularSpring > 0.0f;
+								Settings.bAngularTwistPositionDriveEnabled = AngularSpring > 0.0f;
+								Settings.bAngularSwingVelocityDriveEnabled = AngularDamping > 0.0f;
+								Settings.bAngularTwistVelocityDriveEnabled = AngularDamping > 0.0f;
+							}
+							else
+							{
+								Settings.bAngularSLerpPositionDriveEnabled = AngularSpring > 0.0f;
+								Settings.bAngularSLerpVelocityDriveEnabled = AngularDamping > 0.0f;
+							}
+
+							Constraint->SetSettings(Settings);
+							Constraint->SetDriveParams(
+								Chaos::FVec3(LinearSpring), Chaos::FVec3(LinearDamping), Chaos::FVec3(MaxForce),
+								Chaos::FVec3(AngularSpring), Chaos::FVec3(AngularDamping), Chaos::FVec3(MaxTorque));
+						}
+						else
+						{
+							Constraint->SetDriveParams(
+								Chaos::FVec3(0), Chaos::FVec3(0), Chaos::FVec3(0),
+								Chaos::FVec3(0), Chaos::FVec3(0), Chaos::FVec3(0));
+						}
+
+						// Now set the actual target
 						const Chaos::FPBDJointSettings& Settings = Constraint->GetSettings();
 
 						if (Settings.AngularDriveStiffness.SquaredLength() > 0.0f ||

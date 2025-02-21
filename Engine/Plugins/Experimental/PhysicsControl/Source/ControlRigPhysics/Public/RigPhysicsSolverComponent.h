@@ -31,5 +31,10 @@ public:
 #if WITH_EDITOR
 	virtual const FSlateIcon& GetIconForUI() const override;
 #endif
+
+	virtual FName GetDefaultComponentName() const override { return GetDefaultName(); }
+
+	static FName GetDefaultName() { return TEXT("PhysicsSolver"); }
+
 };
 

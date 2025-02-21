@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RigPhysicsComponent.h"
+#include "RigPhysicsSolverComponent.h"
 #include "RigPhysicsSimulation.h"
 #include "PhysicsControlData.h"
 
@@ -31,6 +32,11 @@ USTRUCT(meta=(DisplayName="Add Physics Solver Component", Keywords="Construction
 struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
+
+	FRigUnit_AddPhysicsSolver()
+	{
+		Owner.Type = ERigElementType::Bone;
+	}
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
@@ -62,6 +68,12 @@ struct CONTROLRIGPHYSICS_API FRigUnit_InstantiatePhysics : public FRigUnit_Physi
 {
 	GENERATED_BODY()
 
+	FRigUnit_InstantiatePhysics()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
@@ -80,6 +92,12 @@ USTRUCT(meta = (DisplayName = "Step Physics Solver"))
 struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
+
+	FRigUnit_StepPhysicsSolver()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
@@ -111,6 +129,13 @@ USTRUCT(meta = (DisplayName = "Add Physics Body Component", Keywords = "Construc
 struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsBody : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
+
+	FRigUnit_AddPhysicsBody()
+	{
+		Owner.Type = ERigElementType::Bone;
+		Solver.PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		Solver.PhysicsSolverComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
@@ -154,6 +179,12 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyAutoCalculateCollision : public F
 {
 	GENERATED_BODY()
 
+	FRigUnit_HierarchyAutoCalculateCollision()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
+
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
@@ -171,6 +202,12 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetDynamics : public FRigUnit_Phy
 {
 	GENERATED_BODY()
 
+	FRigUnit_HierarchySetDynamics()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
+
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
@@ -187,6 +224,12 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetCollision : public FRigUnit_Ph
 {
 	GENERATED_BODY()
 
+	FRigUnit_HierarchySetCollision()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
+
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
@@ -197,11 +240,17 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetCollision : public FRigUnit_Ph
 	FRigPhysicsCollision Collision;
 };
 
-// Sets the collision for a physics component body
+// Sets the joint for a physics component body
 USTRUCT(meta = (DisplayName = "Set Physics Joint Properties", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJoint : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
+
+	FRigUnit_HierarchySetJoint()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
@@ -213,6 +262,28 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJoint : public FRigUnit_Physic
 	FRigPhysicsJoint Joint;
 };
 
+// Sets the joint drive for a physics component body
+USTRUCT(meta = (DisplayName = "Set Physics Joint Drive Properties", Varying))
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointDrive : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetJointDrive()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	UPROPERTY(meta = (Input))
+	FRigPhysicsDrive Drive;
+};
+
 /**
  * Sets what bone is used as a source transform for the physics body. This is used as a kinematic target, and when
  * initializing the simulation.
@@ -221,6 +292,13 @@ USTRUCT(meta = (DisplayName = "Set Source Bone", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySourceBone : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsBodySourceBone()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+		SourceBone.Type = ERigElementType::Bone;
+	}
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
@@ -239,6 +317,13 @@ USTRUCT(meta = (DisplayName = "Set Target Bone", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyTargetBone : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsBodyTargetBone()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+		TargetBone.Type = ERigElementType::Bone;
+	}
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
@@ -261,6 +346,12 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySparseData : public
 {
 	GENERATED_BODY()
 
+	FRigUnit_HierarchySetPhysicsBodySparseData()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
+
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
@@ -278,6 +369,12 @@ USTRUCT(meta = (DisplayName = "Set Kinematic Target", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyKinematicTarget : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsBodyKinematicTarget()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
@@ -301,6 +398,12 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyMovementType : publ
 {
 	GENERATED_BODY()
 
+	FRigUnit_HierarchySetPhysicsBodyMovementType()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
+
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
@@ -319,6 +422,12 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyCollisionType : pub
 {
 	GENERATED_BODY()
 
+	FRigUnit_HierarchySetPhysicsBodyCollisionType()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
+
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
@@ -336,6 +445,12 @@ USTRUCT(meta = (DisplayName = "Set Physics Body Gravity Multiplier", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyGravityMultiplier : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsBodyGravityMultiplier()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
@@ -356,6 +471,12 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight 
 {
 	GENERATED_BODY()
 
+	FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
+
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
@@ -374,6 +495,12 @@ USTRUCT(meta = (DisplayName = "Set Physics Body Use Skeletal Animation", Varying
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimation : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimation()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
@@ -394,6 +521,12 @@ USTRUCT(meta = (DisplayName = "Set Physics Body Update Kinematic From Simulation
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsComponent::GetDefaultName();
+	}
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
