@@ -308,7 +308,7 @@ namespace uba
 		applicationDirLower.Append(applicationDir).MakeLower();
 		KeyToString keyStr(ToStringKey(applicationDirLower));
 
-		return WriteBinFile(out, destFile.data, newKey, keyStr, fileAttributes);
+		return WriteBinFile(out, destFile, newKey, keyStr, fileAttributes);
 	}
 
 	bool SessionClient::PrepareProcess(ProcessStartInfoHolder& startInfo, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir)
@@ -376,7 +376,7 @@ namespace uba
 				if (const tchar* lastSeparator = TStrrchr(moduleName, PathSeparator))
 					moduleName = lastSeparator + 1;
 				StringBuffer<MaxPath> temp;
-				if (!WriteBinFile(temp, moduleName, newCasKey, keyStr, m.attributes))
+				if (!WriteBinFile(temp, ToView(moduleName), newCasKey, keyStr, m.attributes))
 					success = false;
 			}, AsView(TC("FetchModule")), true);
 
@@ -446,7 +446,7 @@ namespace uba
 		return m_environmentVariables.data();
 	}
 
-	bool SessionClient::WriteBinFile(StringBufferBase& out, const tchar* binaryName, const CasKey& casKey, const KeyToString& applicationDir, u32 fileAttributes)
+	bool SessionClient::WriteBinFile(StringBufferBase& out, const StringView& binaryName, const CasKey& casKey, const KeyToString& applicationDir, u32 fileAttributes)
 	{
 		UBA_ASSERT(fileAttributes);
 
@@ -473,7 +473,7 @@ namespace uba
 		//if (GetFileAttributesW(out.data) != INVALID_FILE_ATTRIBUTES)
 		//	return true;
 
-		if (TStrchr(binaryName, PathSeparator))
+		if (TStrchr(binaryName.data, PathSeparator))
 		{
 			StringBuffer<> binaryDir;
 			binaryDir.AppendDir(out);
@@ -481,9 +481,12 @@ namespace uba
 				return false;
 		}
 
+		// Special hack to prevent two identical dlls from pointing to the same file (dlls are deduplicated if they are the same file in the backend)
+		bool allowHardlink = !binaryName.GetFileName().StartsWith(TC("c2"));
+
 		constexpr bool writeCompressed = false;
 		constexpr bool isTemp = true;
-		return m_storage.CopyOrLink(casKey, out.data, fileAttributes, writeCompressed, {}, isTemp);
+		return m_storage.CopyOrLink(casKey, out.data, fileAttributes, writeCompressed, {}, isTemp, allowHardlink);
 	}
 
 	bool SessionClient::ProcessThreadStart(ProcessImpl& process)
@@ -1302,7 +1305,7 @@ namespace uba
 				key.a = i;
 				KeyToString dir(key);
 
-				if (!WriteBinFile(detoursFile[i], UBA_DETOURS_LIBRARY, detoursBinaryKey[i], dir, DefaultAttributes()))
+				if (!WriteBinFile(detoursFile[i], AsView(UBA_DETOURS_LIBRARY), detoursBinaryKey[i], dir, DefaultAttributes()))
 					return;
 			}
 		}

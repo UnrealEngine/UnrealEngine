@@ -2767,6 +2767,29 @@ HMODULE Recursive_LoadLibraryExW(LPCWSTR lpLibFileName, LPCWSTR originalName, DW
 	return res;
 }
 
+HMODULE GetModuleHandleNoSyscall(const tchar* moduleName)
+{
+#if 1
+	const tchar* moduleFileName = GetFileName(moduleName);
+	PPEB peb = (PPEB)__readgsqword(0x60);
+	PPEB_LDR_DATA ldr = peb->Ldr;
+	PLIST_ENTRY head = &ldr->InMemoryOrderModuleList;
+	PLIST_ENTRY entry = head->Flink;
+	while (entry != head)
+	{
+		PLDR_DATA_TABLE_ENTRY mod = CONTAINING_RECORD(entry, LDR_DATA_TABLE_ENTRY, InMemoryOrderLinks);
+		StringView view(mod->FullDllName.Buffer, mod->FullDllName.Length/2);
+		if (view.EndsWith(moduleFileName))
+			return (HMODULE)mod->DllBase;
+		entry = entry->Flink;
+	}
+	return NULL;  // Module not found
+#else
+	SuppressCreateFileDetourScope cfs;
+	return GetModuleHandle(moduleName);
+#endif
+}
+
 HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)
 {
 	if (!g_runningRemote && !g_trackInputsMem)
@@ -2780,10 +2803,7 @@ HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)
 		detourDll = g_runningRemote && GetFileAttributes(path.data) == INVALID_FILE_ATTRIBUTES; // It might be that remote machine actually doesn't have the file in system32. then we need to detour
 
 	if (detourDll)
-	{
-		SuppressCreateFileDetourScope cfs;
-		detourDll = !GetModuleHandle(lpLibFileName); // This internally can end up calling NtCreate and we don't want NtCreate to handle the download of the file because of paths
-	}
+		detourDll = !GetModuleHandleNoSyscall(lpLibFileName); // This internally can end up calling NtCreate and we don't want NtCreate to handle the download of the file because of paths
 
 	if (!detourDll)
 		return NULL;
@@ -3093,24 +3113,44 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		DEBUG_LOG_PIPE(L"CreateProcess", L"%ls %ls", application.data, originalCmd.data);
 	}
 
-	LPCSTR dlls[] = { dll };
+	auto handleFileDetour = [&](HANDLE& handle, HandleType type, const tchar* name, DWORD nativeHandleId)
+		{
+			if (!isDetouredHandle(handle))
+				return;
+			DetouredHandle& dh = asDetouredHandle(handle);
+			if (dh.type == type)
+			{
+				handle = g_isDetachedProcess ? 0 : True_GetStdHandle(nativeHandleId);
+				return;
+			}
 
-	if (isDetouredHandle(lpStartupInfo->hStdError))
-	{
-		DetouredHandle& dh = asDetouredHandle(lpStartupInfo->hStdError);
-		if (dh.type == HandleType_StdErr)
-			lpStartupInfo->hStdError = g_isDetachedProcess ? 0 : True_GetStdHandle(STD_ERROR_HANDLE);
-		else
-			UBA_ASSERTF(false, L"hStdError is detoured (%s)", lpApplicationName);
-	}
-	if (isDetouredHandle(lpStartupInfo->hStdOutput))
-	{
-		DetouredHandle& dh = asDetouredHandle(lpStartupInfo->hStdOutput);
-		if (dh.type == HandleType_StdOut)
-			lpStartupInfo->hStdOutput = g_isDetachedProcess ? 0 : True_GetStdHandle(STD_OUTPUT_HANDLE);
-		else
-			UBA_ASSERTF(false, L"hStdOutput is detoured (%s)", lpApplicationName);
-	}
+			handle = dh.trueHandle;
+			if (dh.trueHandle != INVALID_HANDLE_VALUE)
+				return;
+
+			auto assertGuard = MakeGuard([&]() { UBA_ASSERTF(false, L"%s is detoured and there is no proper handle (%s)", name, lpApplicationName); });
+			if (dh.type != HandleType_File)
+				return;
+			if (!dh.fileObject)
+				return;
+			auto& fo = *dh.fileObject;
+			if (!fo.fileInfo)
+				return;
+			FileInfo& fi = *fo.fileInfo;
+			auto mf = fi.memoryFile;
+			if (!mf)
+				return;
+			if (mf->isLocalOnly)
+				return;
+			// TODO: This is a memory file
+			assertGuard.Cancel();
+		};
+
+
+	handleFileDetour(lpStartupInfo->hStdError, HandleType_StdErr, TC("hStdError"), STD_ERROR_HANDLE);
+	handleFileDetour(lpStartupInfo->hStdOutput, HandleType_StdOut, TC("hStdOutput"), STD_OUTPUT_HANDLE);
+
+
 	if (isDetouredHandle(lpStartupInfo->hStdInput))
 	{
 		DetouredHandle& dh = asDetouredHandle(lpStartupInfo->hStdInput);
@@ -3139,6 +3179,9 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	u32 retryCount = 0;
 
 	++t_disallowDetour;
+
+	LPCSTR dlls[] = { dll };
+
 	while (true)
 	{
 		res = true;

@@ -107,7 +107,8 @@ namespace uba
 				}
 			}
 			#endif
-			return m_logger.Error(TC("ERROR opening file %s for write (%s%s)"), realFileName, LastErrorToText(lastError).data, additionalInfo.data);
+			const tchar* retryText = retryCount ? TC(" after retrying 10 times") : TC("");
+			return m_logger.Error(TC("ERROR opening file %s for write%s (%s%s)"), realFileName, retryText, LastErrorToText(lastError).data, additionalInfo.data);
 		}
 
 #if PLATFORM_WINDOWS
