@@ -3306,86 +3306,55 @@ void ULevel::FixupActorFolders()
 			});
 
 			TSet<UActorFolder*> FoldersToDelete;
-			auto HasParentToDelete = [&FoldersToDelete](UActorFolder* InFolder)
-			{
-				UActorFolder* Parent = InFolder->GetParent();
-				while (Parent)
-				{
-					if (FoldersToDelete.Contains(Parent))
-					{
-						return true;
-					}
-					Parent = Parent->GetParent();
-				}
-				return false;
-			};
-
-			TSet<UActorFolder*> FoldersToKeep;
-			auto FindFolderToKeep = [&FoldersToKeep, HasParentToDelete](TArray<UActorFolder*>& Folders)
-			{
-				UActorFolder* FolderToKeep = nullptr;
- 				// Check if folder is already marked to keep by one of its children
-				for (UActorFolder* Folder : Folders)
-				{
-					if (FoldersToKeep.Contains(Folder))
-					{
-						FolderToKeep = Folder;
-						break;
-					}
-				}
-				if (!FolderToKeep)
-				{
-					for (UActorFolder* Folder : Folders)
-					{
-						if (!HasParentToDelete(Folder))
-						{
-							FolderToKeep = Folder;
-							break;
-						}
-					}
-				}
-				return FolderToKeep;
-			};
-
+			TSet<UActorFolder*> FoldersToFixup;
 			TMap<UActorFolder*, UActorFolder*> DuplicateFolders;
+			TMap<FName, UActorFolder*> KeepDuplicateFolders;
+
+			// Fill DuplicateFolders & KeepDuplicateFolders
 			for (FName& DuplicatePath : SortedDuplicatePaths)
 			{
-				// Choose to keep the folder that has no parent to delete
 				TArray<UActorFolder*>& Folders = PathToFolders.FindChecked(DuplicatePath);
-				UActorFolder* FolderToKeep = FindFolderToKeep(Folders);
-				check(FolderToKeep);
-
-				// Mark folder to keep
-				check(!FoldersToDelete.Contains(FolderToKeep));
-				FoldersToKeep.Add(FolderToKeep);
-
-				// Also mark to keep the whole parent chain
-				UActorFolder* Parent = FolderToKeep->GetParent();
-				while (Parent)
+				for (int i = 0; i < Folders.Num(); ++i)
 				{
-					check(!FoldersToDelete.Contains(Parent));
-					FoldersToKeep.Add(Parent);
-					Parent = Parent->GetParent();
-				}
-
-				// All other folders are considered duplicated and will be marked as deleted
-				for (UActorFolder* Folder : Folders)
-				{
-					if (Folder != FolderToKeep)
+					if (i == 0)
 					{
-						check(!FoldersToKeep.Contains(Folder));
-						FoldersToDelete.Add(Folder);
+						KeepDuplicateFolders.Add(Folders[0]->GetPath(), Folders[0]);
+					}
+					else
+					{
+						UActorFolder* FolderToKeep = Folders[0];
+						UActorFolder* FolderToDelete = Folders[i];
+						check(!FoldersToDelete.Contains(FolderToDelete));
+						FoldersToDelete.Add(FolderToDelete);
 
 						// Cleanup FolderLabelToActorFolders from duplicate folder as we don't want GetActorFolder(Path) to resolve to a duplicate ActorFolder
-						FActorFolderSet* FoundSet = FolderLabelToActorFolders.Find(Folder->GetLabel());
+						FActorFolderSet* FoundSet = FolderLabelToActorFolders.Find(FolderToDelete->GetLabel());
 						// We should have at least 2 elements in the set (the one we keep and one or multiple duplicates)
-						check(FoundSet && FoundSet->GetActorFolders().Num() > 1 && FoundSet->GetActorFolders().Contains(Folder));
-						verify(FoundSet->Remove(Folder));
+						check(FoundSet&& FoundSet->GetActorFolders().Num() > 1 && FoundSet->GetActorFolders().Contains(FolderToDelete));
+						verify(FoundSet->Remove(FolderToDelete));
 						check(!FoundSet->IsEmpty());
 
 						// Keep a map that will be used to retrieve the folder we keep for each duplicate/deleted folder
-						DuplicateFolders.Add(Folder, FolderToKeep);
+						DuplicateFolders.Add(FolderToDelete, FolderToKeep);
 					}
+					FoldersToFixup.Add(Folders[i]);
+				}
+			}
+
+			// Fixup Parent Folders so that they reference a folder that we keep
+			for (UActorFolder* Folder : FoldersToFixup)
+			{
+				UActorFolder* Parent = Folder->GetParent();
+				while (Parent)
+				{
+					if (UActorFolder** KeptParent = KeepDuplicateFolders.Find(Parent->GetPath()))
+					{
+						if (Parent != *KeptParent)
+						{
+							Folder->SetParent(*KeptParent);
+						}
+					}
+					Parent = Parent = Parent->GetParent();
 				}
 			}
 
