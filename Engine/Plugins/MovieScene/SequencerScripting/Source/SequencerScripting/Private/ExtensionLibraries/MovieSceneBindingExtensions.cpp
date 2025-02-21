@@ -28,6 +28,16 @@ bool UMovieSceneBindingExtensions::IsValid(const FMovieSceneBindingProxy& InBind
 	return false;
 }
 
+bool UMovieSceneBindingExtensions::EqualEqual_MovieSceneBindingProxy(FMovieSceneBindingProxy A, FMovieSceneBindingProxy B)
+{
+	return A == B;
+}
+
+bool UMovieSceneBindingExtensions::NotEqual_MovieSceneBindingProxy(FMovieSceneBindingProxy A, FMovieSceneBindingProxy B)
+{
+	return A != B;
+}
+
 FGuid UMovieSceneBindingExtensions::GetId(const FMovieSceneBindingProxy& InBinding)
 {
 	return InBinding.BindingID;
