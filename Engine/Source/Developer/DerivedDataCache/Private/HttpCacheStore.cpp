@@ -2241,18 +2241,8 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 
 		if (StoreOwner)
 		{
-			bReadOnly = Params.bReadOnly;
-
-			// We are forcing remote cache stores to be read-only if the executable was clang compiled to ensure that differences in floating
-			// point precision don't cause writes to DDC keys with contents that differ from what an MSVC build would produce.
-#if PLATFORM_WINDOWS && WITH_EDITOR && defined(__clang__)
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Forcing read-only mode for clang build of editor on windows."),
-				*NodeName);
-			bReadOnly = true;
-#endif
 			const ECacheStoreFlags Flags = ECacheStoreFlags::Remote | ECacheStoreFlags::Query |
-				(bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store);
+				(Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store);
 			TStringBuilder<256> Path(InPlace, ResolvedHost, TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
 			StoreOwner->Add(this, Flags);
 			StoreStats = StoreOwner->CreateStats(this, Flags, TEXTVIEW("Unreal Cloud DDC"), Params.Name, Path);
