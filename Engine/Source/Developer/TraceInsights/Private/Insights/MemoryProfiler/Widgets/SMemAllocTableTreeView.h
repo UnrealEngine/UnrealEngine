@@ -76,6 +76,9 @@ public:
 	 */
 	virtual void RebuildTree(bool bResync);
 
+	bool HasHeapAllocs() const { return bIncludeHeapAllocs; }
+	bool HasSwapAllocs() const { return bIncludeSwapAllocs; }
+
 	struct FQueryParams
 	{
 		TSharedPtr<FMemoryRuleSpec> Rule;

@@ -10,6 +10,7 @@
 #include "ISourceCodeAccessModule.h"
 #include "ISourceCodeAccessor.h"
 #include "Logging/MessageLog.h"
+#include "Misc/Optional.h"
 #include "Modules/ModuleManager.h"
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
@@ -31,6 +32,7 @@
 // TraceInsightsCore
 #include "InsightsCore/Filter/ViewModels/FilterConfigurator.h"
 #include "InsightsCore/Filter/ViewModels/Filters.h"
+#include "InsightsCore/Table/ViewModels/TableCellValue.h"
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 
 // TraceInsights
@@ -162,6 +164,7 @@ TSharedPtr<SWidget> SMemAllocTableTreeView::ConstructFooter()
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SMemAllocTableTreeView::InternalCreateGroupings()
 {
 	STableTreeView::InternalCreateGroupings();
@@ -399,6 +402,15 @@ void SMemAllocTableTreeView::OnQueryInvalidated()
 
 void SMemAllocTableTreeView::ResetAndStartQuery()
 {
+	// Apply the "Default" or the "Heap" preset.
+	const TArray<TSharedRef<ITableTreeViewPreset>>* ViewPresets = GetAvailableViewPresets();
+	if (ViewPresets && ViewPresets->Num() > 3)
+	{
+		constexpr int32 DefaultPresetIndex = 0;
+		constexpr int32 HeapPresetIndex = 2;
+		SelectViewPreset((*ViewPresets)[HasHeapAllocs() ? HeapPresetIndex : DefaultPresetIndex].ToSharedPtr());
+	}
+
 	TableRowNodes.Reset();
 
 	TSharedPtr<FMemAllocTable> MemAllocTable = GetMemAllocTable();
@@ -825,13 +837,13 @@ void SMemAllocTableTreeView::UpdateSelectionStatsText()
 
 		for (const FTableTreeNodePtr& Node : SelectedNodes)
 		{
-			TOptional<FTableCellValue> CountValue = CountColumn->GetValue(*Node.Get());
+			const TOptional<FTableCellValue> CountValue = CountColumn->GetValue(*Node.Get());
 			if (CountValue.IsSet())
 			{
 				TotalAllocCount += CountValue.GetValue().AsInt64();
 			}
 
-			TOptional<FTableCellValue> SizeValue = SizeColumn->GetValue(*Node.Get());
+			const TOptional<FTableCellValue> SizeValue = SizeColumn->GetValue(*Node.Get());
 			if (SizeValue.IsSet())
 			{
 				TotalAllocSize += SizeValue.GetValue().AsInt64();

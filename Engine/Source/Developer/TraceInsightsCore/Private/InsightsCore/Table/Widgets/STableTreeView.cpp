@@ -3898,10 +3898,19 @@ void STableTreeView::UpdateBannerText()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FReply STableTreeView::OnApplyViewPreset(const ITableTreeViewPreset* InPreset)
+TSharedPtr<ITableTreeViewPreset> STableTreeView::GetSelectedViewPreset() const
 {
-	ApplyViewPreset(*InPreset);
-	return FReply::Handled();
+	return PresetComboBox->GetSelectedItem();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STableTreeView::SelectViewPreset(TSharedPtr<ITableTreeViewPreset> InPreset)
+{
+	if (PresetComboBox)
+	{
+		PresetComboBox->SetSelectedItem(InPreset);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

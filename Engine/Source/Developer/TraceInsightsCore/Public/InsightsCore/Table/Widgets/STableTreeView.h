@@ -465,9 +465,10 @@ protected:
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Presets
 
-	virtual void InitAvailableViewPresets() {};
+	virtual void InitAvailableViewPresets() {}
 	const TArray<TSharedRef<ITableTreeViewPreset>>* GetAvailableViewPresets() const { return &AvailableViewPresets; }
-	FReply OnApplyViewPreset(const ITableTreeViewPreset* InPreset);
+	TSharedPtr<ITableTreeViewPreset> GetSelectedViewPreset() const;
+	void SelectViewPreset(TSharedPtr<ITableTreeViewPreset> InPreset);
 	void ApplyViewPreset(const ITableTreeViewPreset& InPreset);
 	void ApplyColumnConfig(const TArrayView<FTableColumnConfig>& InTableConfig);
 	void ViewPreset_OnSelectionChanged(TSharedPtr<ITableTreeViewPreset> InPreset, ESelectInfo::Type SelectInfo);
