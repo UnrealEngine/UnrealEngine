@@ -71,6 +71,12 @@ public:
 	FPCGAttributePropertyInputSelector ApplyParentScaleAttribute;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Advanced, meta = (PCG_Overridable))
+	EPCGApplyHierarchyOption ApplyHierarchy;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Advanced, meta = (EditCondition = "ApplyHierarchy==EPCGApplyHierarchyOption::OptInByAttribute||ApplyHierarchy==EPCGApplyHierarchyOption::OptOutByAttribute", EditConditionHides, PCG_Overridable))
+	FPCGAttributePropertyInputSelector ApplyHierarchyAttribute;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Advanced, meta = (PCG_Overridable))
 	bool bWarnOnPointsWithInvalidParent = true;
 };
 
@@ -100,6 +106,9 @@ namespace PCGApplyHierarchyElement
 
 		TUniquePtr<const IPCGAttributeAccessor> ApplyScaleAccessor;
 		bool bInvertApplyScale = false;
+
+		TUniquePtr<const IPCGAttributeAccessor> ApplyHierarchyAccessor;
+		bool bInvertApplyHierarchy = false;
 		
 		// Built during execution
 		TArray<int32> ParentIndices;
