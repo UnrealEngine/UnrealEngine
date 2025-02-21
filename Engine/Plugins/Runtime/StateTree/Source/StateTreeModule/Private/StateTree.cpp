@@ -448,8 +448,7 @@ void UStateTree::PostLoad()
 	{
 		// Make sure all the fix up logic in the editor data has had chance to happen.
 		EditorData->ConditionalPostLoad();
-	}
-	{
+
 		TGuardValueAccessors<bool> IsEditorLoadingPackageGuard(UE::GetIsEditorLoadingPackage, UE::SetIsEditorLoadingPackage, true);
 		Compile();
 	}
