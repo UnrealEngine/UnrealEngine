@@ -275,8 +275,6 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 	{
 		if (HasAction())
 		{
-			ComboStyle = &ToolBarStyle.SettingsComboButton;
-
 			// clang-format off
 			SAssignNew(LeftHandSideWidget, SButton)
 			.ButtonStyle(ButtonStyle)
@@ -289,6 +287,9 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 				IconWidget
 			];
 			// clang-format on
+
+			ComboStyle = &ToolBarStyle.SettingsComboButton;
+			ButtonStyle = &ToolBarStyle.SettingsComboButton.ButtonStyle;
 		}
 
 		// clang-format off

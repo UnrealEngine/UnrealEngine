@@ -2673,14 +2673,24 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 
 			FComboButtonStyle ComboStyleRaised = FComboButtonStyle(ViewportToolbarStyle.ComboButtonStyle)
 				.SetDownArrowPadding(FMargin(2.0f, 0, 0, 0));
-				
+
+			FComboButtonStyle SettingsComboStyleRaised = ViewportToolbarStyle.SettingsComboButton;
+			{
+				SettingsComboStyleRaised.ButtonStyle
+					.SetNormalPadding(FMargin(2.f, 0.f))
+					.SetPressedPadding(FMargin(2.f, 0.f))
+					.SetHovered(HoveredButtonBrush)
+					.SetHoveredForeground(FStyleColors::ForegroundHover);
+			}
+
 			ViewportToolbarRaisedStyle
 				.SetButtonStyle(ButtonStyleRaised)
 				.SetToggleButtonStyle(ToggleButtonStyleRaised)
 				.SetComboButtonStyle(ComboStyleRaised)
 				.SetBlockHovered(BackgroundBrush)
 				.SetButtonPadding(FMargin(3.0f, 0))
-				.SetComboButtonPadding(FMargin(3.0f, 0));
+				.SetComboButtonPadding(FMargin(3.0f, 0))
+				.SetSettingsComboButtonStyle(SettingsComboStyleRaised);
 			
 			Set("ViewportToolbar.Raised", ViewportToolbarRaisedStyle);
 			
