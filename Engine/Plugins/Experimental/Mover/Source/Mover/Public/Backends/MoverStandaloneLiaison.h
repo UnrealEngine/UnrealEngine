@@ -114,6 +114,14 @@ public:
 
 	FTickFunction* FindTickFunction(EMoverTickPhase MoverTickPhase);
 
+	/**
+	 * Adds a tick dependency between another component and one of mover's tick functions.
+	 * @param OtherComponent		The component to add a dependency with.
+	 * @param TickOrder				What order OtherComponent's should have relative to TickPhase i.e. OtherComponent Before SimulateMovement.
+	 * @param TickPhase				The mover tick phase we want to a dependency with.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mover, meta = (Keywords = "Tick Dependency"))
+	void AddTickDependency(UActorComponent* OtherComponent, EMoverTickDependencyOrder TickOrder, EMoverTickPhase TickPhase);
 	
 	/** Sets whether this instance's produce input can run on worker threads or not. See @bUseAsyncProduceInput */
 	UFUNCTION(BlueprintCallable, Category = "Async Movement")

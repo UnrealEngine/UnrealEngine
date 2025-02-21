@@ -36,6 +36,14 @@ enum class EMoverTickPhase : uint8
 	ApplyState = 3          UMETA(DisplayName = "ApplyState")
 };
 
+/** List of tick dependency order of execution relative to the Mover tick function. */
+UENUM(BlueprintType)
+enum class EMoverTickDependencyOrder : uint8
+{
+	Before = 0,
+	After = 1,
+};
+
 /** Options for how to handle smoothing frame data from the backend. Typically this is for advancing the simulation at a lower or fixed rate versus the game thread/render rate. */
 UENUM(BlueprintType)
 enum class EMoverSmoothingMode : uint8

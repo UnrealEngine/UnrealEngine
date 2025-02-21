@@ -165,6 +165,29 @@ FTickFunction* UMoverStandaloneLiaisonComponent::FindTickFunction(EMoverTickPhas
 	return FoundFunction;
 }
 
+void UMoverStandaloneLiaisonComponent::AddTickDependency(UActorComponent* OtherComponent, EMoverTickDependencyOrder TickOrder, EMoverTickPhase TickPhase)
+{
+	ensure(OtherComponent);
+	FTickFunction* TickFunction = FindTickFunction(TickPhase);
+	if (OtherComponent && TickFunction)
+	{
+		switch (TickOrder)
+		{
+			case EMoverTickDependencyOrder::After:
+				TickFunction->RemovePrerequisite(OtherComponent, OtherComponent->PrimaryComponentTick);
+				OtherComponent->PrimaryComponentTick.AddPrerequisite(this, *TickFunction);
+				break;
+			case EMoverTickDependencyOrder::Before:
+				OtherComponent->PrimaryComponentTick.RemovePrerequisite(this, *TickFunction);
+				TickFunction->AddPrerequisite(OtherComponent, OtherComponent->PrimaryComponentTick);
+				break;
+			
+			default:
+				break;
+		}
+	}
+}
+
 void UMoverStandaloneLiaisonComponent::SetUseAsyncProduceInput(bool bUseAsyncInputProduction)
 {
 	bUseAsyncProduceInput = bUseAsyncInputProduction;
