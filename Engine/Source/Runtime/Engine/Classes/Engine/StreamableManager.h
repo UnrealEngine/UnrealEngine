@@ -33,7 +33,7 @@ enum class EStreamableErrorType : uint8
 	PackageLoadError,
 	/** Low-level package loading was canceled. This is different than canceling a FStreamableHandle which just detaches from the low level request. */
 	PackageLoadCanceled,
-	/** Error downloading assets, not implemented yet */
+	/** Error downloading assets */
 	DownloadError,
 };
 
@@ -128,6 +128,7 @@ struct FStreamableDownloadCachePin
 	ENGINE_API void Release();
 	ENGINE_API bool IsValid() const;
 	operator bool() const { return IsValid(); }
+	ENGINE_API bool operator==(FStreamableDownloadCachePin& Other) const;
 private:
 	UE::IoStore::FOnDemandContentHandle ContentHandle;
 	friend struct UE::StreamableManager::Private::FDownloadContext;
@@ -255,11 +256,14 @@ struct FStreamableHandle : public TSharedFromThis<FStreamableHandle>
 		return Error;
 	}
 
-	/** Get download cache pin */
+	/** Get download cache pin for this handle */
 	FStreamableDownloadCachePin GetDownloadCachePin() const
 	{
 		return DownloadCachePin;
 	}
+
+	/** Get download cache pins for this handle and all childern */
+	TArray<FStreamableDownloadCachePin> GetDownloadCachePins() const;
 
 	/** Returns true if we've done all the loading we can now, ie all handles are either completed or stalled */
 	ENGINE_API bool HasLoadCompletedOrStalled() const;
@@ -539,6 +543,7 @@ public:
 	static ENGINE_API const FString HandleDebugName_Preloading;
 	static ENGINE_API const FString HandleDebugName_AssetList;
 	static ENGINE_API const FString HandleDebugName_CombinedHandle;
+	static ENGINE_API const FString HandleDebugName_Error;
 
 private:
 	friend struct FStreamableManager;
@@ -816,6 +821,20 @@ struct FStreamableManager : public FGCObject
 		const FString& DebugName = FStreamableHandle::HandleDebugName_CombinedHandle,
 		EStreamableManagerCombinedHandleOptions Options = EStreamableManagerCombinedHandleOptions::None);
 
+	/**
+	 * Creates a canceled handle with an error set. Does not do any loading. Does not manage the handle.
+	 * Useful in situations where a handle needs to be returned with an error without starting an actual load occuring.
+	 *
+	 * @param Error					The error to set on the handle
+	 * @param Params				Load Parameters
+	 * @param DownloadParams		Additional Parameters to control downloading
+	 */
+	ENGINE_API TSharedPtr<FStreamableHandle> CreateErrorHandle(
+		FStreamableError&& Error,
+		FStreamableAsyncLoadParams&& Params,
+		TOptional<FStreamableDownloadParams> DownloadParams = {},
+		const FString& DebugName = FStreamableHandle::HandleDebugName_CombinedHandle);
+
 	/** 
 	 * Gets list of handles that are directly referencing this asset, returns true if any found.
 	 * Combined Handles will not be returned by this function.
@@ -1030,7 +1049,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
 {
 	if (!DownloadParams.CachePin)
 	{
-		DownloadParams.CachePin = FStreamableDownloadCachePin::Create(Forward<DebugNameType>(DebugNameOrLocation));
+		DownloadParams.CachePin = FStreamableDownloadCachePin::Create(DebugNameOrLocation);
 	}
 
 	if constexpr (std::is_same_v<std::decay_t<DebugNameType>, UE::FSourceLocation>)

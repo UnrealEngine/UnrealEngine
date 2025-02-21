@@ -364,6 +364,80 @@ GInitialBulkScan;
 static FDelayedAutoRegisterHelper GInitialBulkScanStopper(EDelayedRegisterRunPhase::StartOfEnginePreInit,
 	[] { FCoreDelegates::OnPostEngineInit.AddLambda([] { GInitialBulkScan.StopOnce(); }); } );
 
+namespace UE::AssetManager::Private
+{
+	static constexpr int MaxDebugWarningLen = 1024;
+	static constexpr int MaxEnsureMessageLen = 256;
+
+	static TArray<FSoftObjectPath> GetPreloadPrimaryAssetsLoadList(
+		const UAssetManager* Self, const TArray<FPrimaryAssetId>& AssetsToLoad, const TArray<FName>& LoadBundles, bool bLoadRecursive,
+		FStringBuilderBase& DebugValid, FStringBuilderBase& DebugInvalid)
+	{
+		TArray<FSoftObjectPath> PathsToLoad;
+		bool ExeededMaxLength = false;
+
+		for (const FPrimaryAssetId& PrimaryAssetId : AssetsToLoad)
+		{
+			if (Self->GetPrimaryAssetLoadList(PathsToLoad, PrimaryAssetId, LoadBundles, bLoadRecursive, false))
+			{
+				if (DebugValid.Len() < MaxDebugWarningLen)
+				{
+					DebugValid << (DebugValid.Len() > 0 ? TEXT(", ") : TEXT("")) << PrimaryAssetId.ToString();
+				}
+				else
+				{
+					ExeededMaxLength = true;
+				}
+			}
+			else
+			{
+				if (DebugInvalid.Len() < MaxDebugWarningLen)
+				{
+					DebugInvalid << (DebugInvalid.Len() > 0 ? TEXT(", ") : TEXT("")) << PrimaryAssetId.ToString();
+				}
+				else
+				{
+					ExeededMaxLength = true;
+				}
+			}
+		}
+
+		if (DebugInvalid.Len() > 0)
+		{
+			if (DebugValid.Len() > 0)
+			{
+				DebugInvalid << TEXT(" (Valid: ") << DebugValid << TEXT(")");
+			}
+
+			DebugInvalid << (ExeededMaxLength ? TEXT("...") : TEXT(""));
+
+			UE_LOG(LogAssetManager, Warning, TEXT("Requested preload of some Primary Assets failed: %s"), *DebugInvalid);
+
+			// Trim for shorter ensure message
+			int TrimEndLen = FMath::Max(0, DebugInvalid.Len() - MaxEnsureMessageLen);
+			if (TrimEndLen > 0)
+			{
+				DebugInvalid.RemoveSuffix(TrimEndLen);
+				DebugInvalid << TEXT("...");
+			}
+		}
+
+		return PathsToLoad;
+	}
+
+	void GetDownloadCachePinDebugName(const TArray<FPrimaryAssetId>& AssetsToLoad, FStringBuilderBase& Builder)
+	{
+		for (const FPrimaryAssetId& PrimaryAssetId : AssetsToLoad)
+		{
+			if (Builder.Len() >= MaxDebugWarningLen)
+			{
+				break;
+			}
+
+			Builder << (Builder.Len() > 0 ? TEXT(", ") : TEXT("")) << PrimaryAssetId.ToString();
+		}
+	}
+}
 
 UAssetManager::UAssetManager()
 {
@@ -1739,11 +1813,22 @@ void UAssetManager::GetPrimaryAssetTypeInfoList(TArray<FPrimaryAssetTypeInfo>& A
 	}
 }
 
-TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(const TArray<FPrimaryAssetId>& AssetsToChange, const TArray<FName>& AddBundles, const TArray<FName>& RemoveBundles, bool bRemoveAllBundles, FStreamableDelegate DelegateToCall, TAsyncLoadPriority Priority)
+TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
+	const TArray<FPrimaryAssetId>& AssetsToChange,
+	const TArray<FName>& AddBundles,
+	const TArray<FName>& RemoveBundles,
+	bool bRemoveAllBundles,
+	FAssetManagerLoadParams&& LoadParams)
 {
+	if (LoadParams.DownloadParams && !LoadParams.DownloadParams->CachePin)
+	{
+		TStringBuilder<256> DebugName;
+		UE::AssetManager::Private::GetDownloadCachePinDebugName(AssetsToChange, DebugName);
+		LoadParams.DownloadParams->CachePin = FStreamableDownloadCachePin::Create(DebugName);
+	}
+
 	TArray<TSharedPtr<FStreamableHandle> > NewHandles, ExistingHandles;
 	TArray<FPrimaryAssetId> NewAssets;
-	TSharedPtr<FStreamableHandle> ReturnHandle;
 	int32 MoviePlayerNumAssets = 0;
 	for (const FPrimaryAssetId& PrimaryAssetId : AssetsToChange)
 	{
@@ -1762,9 +1847,15 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(c
 		{
 			FPlatformMisc::PumpEssentialAppMessages();
 
+			// If a request has ever been made with a cache pin, require one for any subsequent requests.
+			// This can help prevent user error if downloads aren't consistently requested and prevent losing cache pins
+			// when a handle is destroyed.
+			const bool bDownloadCachePinRequired = 
+				(NameData->PendingState.Handle && NameData->PendingState.Handle->GetDownloadCachePin().IsValid()) ||
+				(NameData->CurrentState.Handle && NameData->CurrentState.Handle->GetDownloadCachePin().IsValid());
+
 			// Iterate list of changes, compute new bundle set
-			bool bLoadIfNeeded = false;
-			
+
 			// Use pending state if valid
 			TArray<FName, TInlineAllocator<32>> NewBundleState;
 
@@ -1814,14 +1905,14 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(c
 				// Dynamic types can have no base asset path
 				PathsToLoad.Add(AssetPath);
 			}
-			
+
 			for (const FName& BundleName : NewBundleState)
 			{
 				FAssetBundleEntry Entry = GetAssetBundleEntry(PrimaryAssetId, BundleName);
 
 				if (Entry.IsValid())
 				{
-					for (const FTopLevelAssetPath & Path : Entry.AssetPaths)
+					for (const FTopLevelAssetPath& Path : Entry.AssetPaths)
 					{
 						PathsToLoad.AddUnique(FSoftObjectPath(Path));
 					}
@@ -1861,19 +1952,48 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(c
 				DebugName << TEXT(")");
 			}
 
-			NewHandle = LoadAssetList(MoveTemp(PathsToLoad), FStreamableDelegate(), Priority, FString::ConstructFromPtrSize(DebugName.ToString(), DebugName.Len()));
+			// Callbacks will be bound to combined handle below.
+			FAssetManagerLoadParams LoadParamsWithoutCallbacks;
+			LoadParamsWithoutCallbacks.Priority = LoadParams.Priority;
+			if (LoadParams.DownloadParams)
+			{
+				LoadParamsWithoutCallbacks.DownloadParams = CopyTemp(*LoadParams.DownloadParams);
+				NewHandle = LoadAssetList(MoveTemp(PathsToLoad), MoveTemp(LoadParamsWithoutCallbacks), FString(DebugName));
+			}
+			else if (!bDownloadCachePinRequired)
+			{
+				NewHandle = LoadAssetList(MoveTemp(PathsToLoad), MoveTemp(LoadParamsWithoutCallbacks), FString(DebugName));
+			}
+			else
+			{
+				// The user previously use download params for requests with this primary asset, so we expect them going forward.
+				// See comment above where bDownloadCachePinRequired is delcared.
+				FStreamableAsyncLoadParams StreamableLoadParams;
+				StreamableLoadParams.TargetsToStream = MoveTemp(PathsToLoad);
+				NewHandle = StreamableManager.CreateErrorHandle(
+					FStreamableError(EStreamableErrorType::DownloadError, FString::Printf(TEXT("Expected DownloadParams for %s"), *PrimaryAssetId.ToString())),
+					MoveTemp(StreamableLoadParams), {}, FString(DebugName));
+			}
 
 			if (!NewHandle.IsValid())
 			{
-				// LoadAssetList already throws an error, no need to do it here as well
+				// LoadAssetList already logs an error, no need to do it here as well
 				continue;
 			}
 
 			if (NewHandle->HasLoadCompleted())
 			{
-				// Copy right into active
-				NameData->CurrentState.BundleNames = NewBundleState;
-				NameData->CurrentState.Handle = NewHandle;
+				// If an error occured, don't update the current state with a bad state
+				if (NewHandle->HasError())
+				{
+					UE_LOG(LogAssetManager, Warning, TEXT("ChangeBundleStateForPrimaryAssetsInternal: Error (%s) loading asset! (%s)"), *LexToString(*NewHandle->GetError()), *PrimaryAssetId.ToString());
+				}
+				else
+				{
+					// Copy right into active
+					NameData->CurrentState.BundleNames = NewBundleState;
+					NameData->CurrentState.Handle = NewHandle;
+				}
 			}
 			else
 			{
@@ -1881,7 +2001,12 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(c
 				NameData->PendingState.BundleNames = NewBundleState;
 				NameData->PendingState.Handle = NewHandle;
 
-				NewHandle->BindCompleteDelegate(FStreamableDelegate::CreateUObject(this, &UAssetManager::OnAssetStateChangeCompleted, PrimaryAssetId, NewHandle, FStreamableDelegate()));
+				NewHandle->BindCompleteDelegate(FStreamableDelegateWithHandle::CreateWeakLambda(this,
+					[this, PrimaryAssetId](const TSharedPtr<FStreamableHandle>& Handle)
+					{
+						OnAssetStateChangeCompleted(Handle, PrimaryAssetId, FStreamableDelegateWithHandle());
+					}
+				));
 			}
 
 			NewHandles.Add(NewHandle);
@@ -1893,23 +2018,13 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(c
 		}
 	}
 
+	TSharedPtr<FStreamableHandle> ReturnHandle;
 	if (NewHandles.Num() > 1 || ExistingHandles.Num() > 0)
 	{
 		// If multiple handles or we have an old handle, need to make wrapper handle
 		NewHandles.Append(ExistingHandles);
 
 		ReturnHandle = StreamableManager.CreateCombinedHandle(NewHandles, FString::Printf(TEXT("%s CreateCombinedHandle"), *GetName()));
-
-		// Call delegate or bind to meta handle
-		if (ReturnHandle->HasLoadCompleted())
-		{
-			FStreamableHandle::ExecuteDelegate(MoveTemp(DelegateToCall));
-		}
-		else
-		{
-			// Call external callback when completed
-			ReturnHandle->BindCompleteDelegate(MoveTemp(DelegateToCall));
-		}
 	}
 	else if (NewHandles.Num() == 1)
 	{
@@ -1917,37 +2032,54 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(c
 		ensure(NewAssets.Num() == 1);
 
 		// If only one handle, return it and add callback
+		// Call internal callback and external callback when it finishes
+		LoadParams.OnComplete = FStreamableDelegateWithHandle::CreateWeakLambda(this,
+			[this, PrimaryAssetId = NewAssets[0], DelegateToCall = MoveTemp(LoadParams.OnComplete)](const TSharedPtr<FStreamableHandle>& Handle) mutable
+			{
+				OnAssetStateChangeCompleted(Handle, PrimaryAssetId, MoveTemp(DelegateToCall));
+			});
+	}
+
+	if (ReturnHandle)
+	{
+		// Call delegate or bind to handle
 		if (ReturnHandle->HasLoadCompleted())
 		{
-			FStreamableHandle::ExecuteDelegate(MoveTemp(DelegateToCall));
+			FStreamableHandle::ExecuteDelegate(MoveTemp(LoadParams.OnComplete), ReturnHandle);
+		}
+		else if (ReturnHandle->WasCanceled())
+		{
+			FStreamableHandle::ExecuteDelegate(MoveTemp(LoadParams.OnCancel), ReturnHandle);
 		}
 		else
 		{
-			// Call internal callback and external callback when it finishes
-			ReturnHandle->BindCompleteDelegate(FStreamableDelegate::CreateUObject(this, &UAssetManager::OnAssetStateChangeCompleted, NewAssets[0], ReturnHandle, MoveTemp(DelegateToCall)));
+			// Call external callback when completed
+			ReturnHandle->BindCompleteDelegate(MoveTemp(LoadParams.OnComplete));
+			ReturnHandle->BindCancelDelegate(MoveTemp(LoadParams.OnCancel));
+			ReturnHandle->BindUpdateDelegate(MoveTemp(LoadParams.OnUpdate));
 		}
 	}
 	else
 	{
 		// Call completion callback, nothing to do
-		FStreamableHandle::ExecuteDelegate(MoveTemp(DelegateToCall));
+		FStreamableHandle::ExecuteDelegate(MoveTemp(LoadParams.OnComplete));
 	}
 
 	return ReturnHandle;
 }
 
-TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForMatchingPrimaryAssets(const TArray<FName>& NewBundles, const TArray<FName>& OldBundles, FStreamableDelegate DelegateToCall, TAsyncLoadPriority Priority)
+TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForMatchingPrimaryAssets(const TArray<FName>& NewBundles, const TArray<FName>& OldBundles, FAssetManagerLoadParams&& LoadParams)
 {
 	TArray<FPrimaryAssetId> AssetsToChange;
 
 	if (GetPrimaryAssetsWithBundleState(AssetsToChange, TArray<FPrimaryAssetType>(), OldBundles))
 	{
 		// This will call delegate when done
-		return ChangeBundleStateForPrimaryAssets(AssetsToChange, NewBundles, OldBundles, false, MoveTemp(DelegateToCall), Priority);
+		return ChangeBundleStateForPrimaryAssets(AssetsToChange, NewBundles, OldBundles, false, MoveTemp(LoadParams));
 	}
 
 	// Nothing to transition, call delegate now
-	DelegateToCall.ExecuteIfBound();
+	FStreamableHandle::ExecuteDelegate(MoveTemp(LoadParams.OnComplete));
 	return nullptr;
 }
 
@@ -2018,81 +2150,42 @@ bool UAssetManager::GetPrimaryAssetLoadList(TArray<FSoftObjectPath>& OutAssetLoa
 	return NameData != nullptr;
 }
 
-TSharedPtr<FStreamableHandle> UAssetManager::PreloadPrimaryAssets(const TArray<FPrimaryAssetId>& AssetsToLoad, const TArray<FName>& LoadBundles, bool bLoadRecursive, FStreamableDelegate DelegateToCall, TAsyncLoadPriority Priority)
+TSharedPtr<FStreamableHandle> UAssetManager::PreloadPrimaryAssets(const TArray<FPrimaryAssetId>& AssetsToLoad, const TArray<FName>& LoadBundles, bool bLoadRecursive, FAssetManagerLoadParams&& LoadParams)
 {
-	TArray<FSoftObjectPath> PathsToLoad;
 	TStringBuilder<256> DebugValid;
 	TStringBuilder<256> DebugInvalid;
-	TSharedPtr<FStreamableHandle> ReturnHandle;
-	const int MaxDebugWarningLen = 1024;
-	const int MaxEnsureMessageLen = 256;
-	bool ExeededMaxLength = false;
 
-	for (const FPrimaryAssetId& PrimaryAssetId : AssetsToLoad)
-	{
-		if (GetPrimaryAssetLoadList(PathsToLoad, PrimaryAssetId, LoadBundles, bLoadRecursive, false))
-		{
-			if (DebugValid.Len() < MaxDebugWarningLen)
-			{
-				DebugValid << (DebugValid.Len() > 0 ? TEXT(", ") : TEXT("")) << PrimaryAssetId.ToString();
-			}
-			else
-			{
-				ExeededMaxLength = true;
-			}
-		}
-		else
-		{
-			if (DebugInvalid.Len() < MaxDebugWarningLen)
-			{
-				DebugInvalid << (DebugInvalid.Len() > 0? TEXT(", ") : TEXT("")) << PrimaryAssetId.ToString();
-			}
-			else
-			{
-				ExeededMaxLength = true;
-			}
-		}
-	}
+	TArray<FSoftObjectPath> PathsToLoad = UE::AssetManager::Private::GetPreloadPrimaryAssetsLoadList(this, AssetsToLoad, LoadBundles, bLoadRecursive, DebugValid, DebugInvalid);
 
-	ReturnHandle = LoadAssetList(MoveTemp(PathsToLoad), MoveTemp(DelegateToCall), Priority, FString(*DebugValid));
-
-	if (DebugInvalid.Len() > 0)
-	{
-		if (DebugValid.Len() > 0)
-		{
-			DebugInvalid << TEXT(" (Valid: ") << DebugValid << TEXT(")");
-		}
-
-		DebugInvalid << (ExeededMaxLength ? TEXT("...") : TEXT(""));
-
-		UE_LOG(LogAssetManager, Warning, TEXT("Requested preload of some Primary Assets failed: %s"), *DebugInvalid);
-
-		// Trim for shorter ensure message
-		int TrimEndLen = FMath::Max(0, DebugInvalid.Len() - MaxEnsureMessageLen);
-		if (TrimEndLen > 0)
-		{
-			DebugInvalid.RemoveSuffix(TrimEndLen);
-			DebugInvalid << TEXT("...");
-		}
-	}
+	TSharedPtr<FStreamableHandle> ReturnHandle = LoadAssetList(MoveTemp(PathsToLoad), MoveTemp(LoadParams), FString(*DebugValid));
 
 	ensureMsgf(ReturnHandle.IsValid(), TEXT("Requested preload of Primary Assets failed: %s"), *DebugInvalid);
 
 	return ReturnHandle;
 }
 
-void UAssetManager::OnAssetStateChangeCompleted(FPrimaryAssetId PrimaryAssetId, TSharedPtr<FStreamableHandle> BoundHandle, FStreamableDelegate WrappedDelegate)
+void UAssetManager::OnAssetStateChangeCompleted(const TSharedPtr<FStreamableHandle>& BoundHandle, const FPrimaryAssetId& PrimaryAssetId, FStreamableDelegateWithHandle&& WrappedDelegate)
 {
 	FPrimaryAssetData* NameData = GetNameData(PrimaryAssetId);
 
 	if (NameData)
 	{
+		NotifyOnAssetStateChangeCompleted(PrimaryAssetId);
+
 		if (NameData->PendingState.Handle == BoundHandle)
 		{
-			NameData->CurrentState.Handle = NameData->PendingState.Handle;
-			NameData->CurrentState.BundleNames = NameData->PendingState.BundleNames;
+			// If an error occured, don't update the current state with a bad state
+			if (BoundHandle->HasError())
+			{
+				UE_LOG(LogAssetManager, Warning, TEXT("OnAssetStateChangeCompleted: Received error (%s) loading asset! (%s)"), *LexToString(*BoundHandle->GetError()), *PrimaryAssetId.ToString());
+			}
+			else
+			{
+				NameData->CurrentState.Handle = NameData->PendingState.Handle;
+				NameData->CurrentState.BundleNames = NameData->PendingState.BundleNames;
+			}
 
-			WrappedDelegate.ExecuteIfBound();
+			WrappedDelegate.ExecuteIfBound(BoundHandle);
 
 			// Clear old state, but don't cancel handle as we just copied it into current
 			NameData->PendingState.Reset(false);
@@ -2108,21 +2201,21 @@ void UAssetManager::OnAssetStateChangeCompleted(FPrimaryAssetId PrimaryAssetId, 
 	}
 }
 
-TSharedPtr<FStreamableHandle> UAssetManager::LoadPrimaryAssets(const TArray<FPrimaryAssetId>& AssetsToLoad, const TArray<FName>& LoadBundles, FStreamableDelegate DelegateToCall, TAsyncLoadPriority Priority)
+TSharedPtr<FStreamableHandle> UAssetManager::LoadPrimaryAssets(const TArray<FPrimaryAssetId>& AssetsToLoad, const TArray<FName>& LoadBundles, FAssetManagerLoadParams&& LoadParams)
 {
-	return ChangeBundleStateForPrimaryAssets(AssetsToLoad, LoadBundles, TArray<FName>(), true, MoveTemp(DelegateToCall), Priority);
+	return ChangeBundleStateForPrimaryAssets(AssetsToLoad, LoadBundles, TArray<FName>(), true, MoveTemp(LoadParams));
 }
 
-TSharedPtr<FStreamableHandle> UAssetManager::LoadPrimaryAsset(const FPrimaryAssetId& AssetToLoad, const TArray<FName>& LoadBundles, FStreamableDelegate DelegateToCall, TAsyncLoadPriority Priority)
+TSharedPtr<FStreamableHandle> UAssetManager::LoadPrimaryAsset(const FPrimaryAssetId& AssetToLoad, const TArray<FName>& LoadBundles, FAssetManagerLoadParams&& LoadParams)
 {
-	return LoadPrimaryAssets(TArray<FPrimaryAssetId>{AssetToLoad}, LoadBundles, MoveTemp(DelegateToCall), Priority);
+	return LoadPrimaryAssets(TArray<FPrimaryAssetId>{AssetToLoad}, LoadBundles, MoveTemp(LoadParams));
 }
 
-TSharedPtr<FStreamableHandle> UAssetManager::LoadPrimaryAssetsWithType(FPrimaryAssetType PrimaryAssetType, const TArray<FName>& LoadBundles, FStreamableDelegate DelegateToCall, TAsyncLoadPriority Priority)
+TSharedPtr<FStreamableHandle> UAssetManager::LoadPrimaryAssetsWithType(FPrimaryAssetType PrimaryAssetType, const TArray<FName>& LoadBundles, FAssetManagerLoadParams&& LoadParams)
 {
 	TArray<FPrimaryAssetId> Assets;
 	GetPrimaryAssetIdList(PrimaryAssetType, Assets);
-	return LoadPrimaryAssets(Assets, LoadBundles, MoveTemp(DelegateToCall), Priority);
+	return LoadPrimaryAssets(Assets, LoadBundles, MoveTemp(LoadParams));
 }
 
 TSharedPtr<FStreamableHandle> UAssetManager::GetPrimaryAssetHandle(const FPrimaryAssetId& PrimaryAssetId, bool bForceCurrent, TArray<FName>* Bundles) const
@@ -2266,7 +2359,7 @@ int32 UAssetManager::UnloadPrimaryAssetsWithType(FPrimaryAssetType PrimaryAssetT
 	return UnloadPrimaryAssets(Assets);
 }
 
-TSharedPtr<FStreamableHandle> UAssetManager::LoadAssetListInternal(TArray<FSoftObjectPath>&& AssetList, FStreamableDelegate&& DelegateToCall, TAsyncLoadPriority Priority, FString&& DebugName)
+TSharedPtr<FStreamableHandle> UAssetManager::LoadAssetListInternal(TArray<FSoftObjectPath>&& AssetList, FAssetManagerLoadParams&& LoadParams, FString&& DebugName)
 {
 	TSharedPtr<FStreamableHandle> NewHandle;
 	TArray<int32> MissingChunks, ErrorChunks;
@@ -2284,14 +2377,31 @@ TSharedPtr<FStreamableHandle> UAssetManager::LoadAssetListInternal(TArray<FSoftO
 	}
 
 	// SynchronousLoad doesn't make sense if chunks are missing
-	if (bShouldUseSynchronousLoad && MissingChunks.Num() == 0)
+	// SynchronousLoad doesn't make sense if we are going to download packages	
+	if (!LoadParams.DownloadParams && bShouldUseSynchronousLoad && MissingChunks.Num() == 0)
 	{
 		NewHandle = StreamableManager.RequestSyncLoad(MoveTemp(AssetList), false, MoveTemp(DebugName));
-		FStreamableHandle::ExecuteDelegate(MoveTemp(DelegateToCall));
+		FStreamableHandle::ExecuteDelegate(MoveTemp(LoadParams.OnComplete));
 	}
 	else
 	{
-		NewHandle = StreamableManager.RequestAsyncLoad(MoveTemp(AssetList), MoveTemp(DelegateToCall), Priority, false, MissingChunks.Num() > 0, MoveTemp(DebugName));
+		FStreamableAsyncLoadParams Params;
+		Params.TargetsToStream = MoveTemp(AssetList);
+		Params.OnComplete = MoveTemp(LoadParams.OnComplete);
+		Params.OnCancel = MoveTemp(LoadParams.OnCancel);
+		Params.OnUpdate = MoveTemp(LoadParams.OnUpdate);
+		Params.Priority = LoadParams.Priority;
+		Params.bManageActiveHandle = false;
+		Params.bStartStalled = MissingChunks.Num() > 0;
+
+		if (LoadParams.DownloadParams)
+		{
+			NewHandle = StreamableManager.RequestAsyncLoad(MoveTemp(Params), MoveTemp(*LoadParams.DownloadParams), MoveTemp(DebugName));
+		}
+		else
+		{
+			NewHandle = StreamableManager.RequestAsyncLoad(MoveTemp(Params), MoveTemp(DebugName));
+		}
 
 		if (MissingChunks.Num() > 0 && NewHandle.IsValid())
 		{
@@ -2466,13 +2576,15 @@ void UAssetManager::AcquireResourcesForAssetList(const TArray<FSoftObjectPath>& 
 	if (ErrorChunks.Num() > 0)
 	{
 		// At least one chunk doesn't exist, fail
-		FStreamableDelegate TempDelegate = FStreamableDelegate::CreateLambda([CompleteDelegate = MoveTemp(CompleteDelegate), MissingChunks]() { CompleteDelegate.ExecuteIfBound(false, MissingChunks); });
+		FStreamableDelegateWithHandle TempDelegate = FStreamableDelegateWithHandle::CreateLambda(
+			[CompleteDelegate = MoveTemp(CompleteDelegate), MissingChunks](const TSharedPtr<struct FStreamableHandle>&) { CompleteDelegate.ExecuteIfBound(false, MissingChunks); });
 		FStreamableHandle::ExecuteDelegate(MoveTemp(TempDelegate));
 	}
 	else if (MissingChunks.Num() == 0)
 	{
 		// All here, schedule the callback
-		FStreamableDelegate TempDelegate = FStreamableDelegate::CreateLambda([CompleteDelegate = MoveTemp(CompleteDelegate)]() { CompleteDelegate.ExecuteIfBound(true, TArray<int32>()); });
+		FStreamableDelegateWithHandle TempDelegate = FStreamableDelegateWithHandle::CreateLambda(
+			[CompleteDelegate = MoveTemp(CompleteDelegate)](const TSharedPtr<struct FStreamableHandle>&) { CompleteDelegate.ExecuteIfBound(true, TArray<int32>()); });
 		FStreamableHandle::ExecuteDelegate(MoveTemp(TempDelegate));
 	}
 	else
@@ -2737,7 +2849,6 @@ const FPrimaryAssetData* UAssetManager::GetNameData(const FPrimaryAssetId& Prima
 {
 	const TSharedRef<FPrimaryAssetTypeData>* FoundType = AssetTypeMap.Find(PrimaryAssetId.PrimaryAssetType);
 
-	// Try redirected name
 	if (FoundType)
 	{
 		const FPrimaryAssetData* FoundName = (*FoundType)->GetAssets().Find(PrimaryAssetId.PrimaryAssetName);
@@ -2748,6 +2859,7 @@ const FPrimaryAssetData* UAssetManager::GetNameData(const FPrimaryAssetId& Prima
 		}
 	}
 
+	// Try redirected name
 	if (bCheckRedirector)
 	{
 		FPrimaryAssetId RedirectedId = GetRedirectedPrimaryAssetId(PrimaryAssetId);
@@ -2760,10 +2872,6 @@ const FPrimaryAssetData* UAssetManager::GetNameData(const FPrimaryAssetId& Prima
 	}
 
 	return nullptr;
-}
-
-void UAssetManager::RebuildObjectReferenceList()
-{
 }
 
 void UAssetManager::OnObjectReferenceListInvalidated()

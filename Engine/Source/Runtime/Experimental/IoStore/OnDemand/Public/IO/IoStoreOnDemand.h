@@ -108,6 +108,11 @@ public:
 	/** Returns a string representing the content handle. */
 	UE_API friend FString LexToString(const FOnDemandContentHandle& Handle);
 
+	bool operator==(FOnDemandContentHandle& Other) const
+	{
+		return Handle == Other.Handle;
+	}
+
 private:
 	friend class FOnDemandIoStore;
 	FSharedInternalContentHandle Handle;

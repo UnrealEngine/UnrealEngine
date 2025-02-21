@@ -72,10 +72,15 @@ FStreamableDownloadCachePin::~FStreamableDownloadCachePin() = default;
 FString FStreamableDownloadCachePin::GetDebugName() const { return LexToString(ContentHandle); }
 void FStreamableDownloadCachePin::Release() { ContentHandle.Reset(); }
 bool FStreamableDownloadCachePin::IsValid() const { return ContentHandle.IsValid(); }
+bool FStreamableDownloadCachePin::operator==(FStreamableDownloadCachePin& Other) const
+{
+	return ContentHandle == Other.ContentHandle;
+}
 
 const FString FStreamableHandle::HandleDebugName_Preloading = FString(TEXT("Preloading"));
 const FString FStreamableHandle::HandleDebugName_AssetList = FString(TEXT("LoadAssetList"));
 const FString FStreamableHandle::HandleDebugName_CombinedHandle = FString(TEXT("CreateCombinedHandle"));
+const FString FStreamableHandle::HandleDebugName_Error = FString(TEXT("CreateErrorHandle"));
 
 /** Helper class that defers streamable manager delegates until the next frame */
 class FStreamableDelegateDelayHelper : public FTickableGameObject
@@ -670,6 +675,30 @@ EAsyncPackageState::Type FStreamableHandle::WaitUntilComplete(float Timeout, boo
 		ensureMsgf(HasLoadCompletedOrStalled() || WasCanceled(), TEXT("WaitUntilComplete failed for streamable handle %s, async loading is done but handle is not complete"), *GetDebugName());
 	}
 	return State;
+}
+
+TArray<FStreamableDownloadCachePin> FStreamableHandle::GetDownloadCachePins() const
+{
+	TArray<FStreamableDownloadCachePin> Pins;
+	
+	TArray<const FStreamableHandle*, TInlineAllocator<32>> Stack;
+	Stack.Push(this);
+
+	do
+	{
+		const FStreamableHandle* Current = Stack.Pop(EAllowShrinking::No);
+		if (Current->DownloadCachePin.IsValid())
+		{
+			Pins.AddUnique(Current->DownloadCachePin);
+		}
+
+		for (const TSharedPtr<FStreamableHandle>& ChildHandle : Current->ChildHandles)
+		{
+			Stack.Push(ChildHandle.Get());
+		}
+	} while (!Stack.IsEmpty());
+
+	return Pins;
 }
 
 bool FStreamableHandle::HasLoadCompletedOrStalled() const
@@ -2338,6 +2367,30 @@ TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(const TCo
 
 	// This may already be complete
 	NewRequest->UpdateCombinedHandle();
+
+	return NewRequest;
+}
+
+TSharedPtr<FStreamableHandle> FStreamableManager::CreateErrorHandle(FStreamableError&& Error, FStreamableAsyncLoadParams&& Params, TOptional<FStreamableDownloadParams> DownloadParams, const FString& DebugName)
+{
+	TSharedRef<FStreamableHandle> NewRequest = MakeShared<FStreamableHandle>(FStreamableHandle::FPrivateToken());
+	NewRequest->OwningManager = this;
+	NewRequest->RequestedAssets = MoveTemp(Params.TargetsToStream);
+	NewRequest->DebugName = DebugName;
+	NewRequest->Priority = Params.Priority;
+
+	if (DownloadParams)
+	{
+		if (!DownloadParams->CachePin)
+		{
+			DownloadParams->CachePin = FStreamableDownloadCachePin::Create(DebugName);
+		}
+
+		NewRequest->DownloadCachePin = DownloadParams->CachePin;
+	}
+
+	NewRequest->CancelHandle();
+	NewRequest->SetError(MoveTemp(Error));
 
 	return NewRequest;
 }
