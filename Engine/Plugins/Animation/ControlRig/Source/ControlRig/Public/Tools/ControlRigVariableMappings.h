@@ -101,6 +101,8 @@ struct CONTROLRIG_API FControlRigVariableMappings
 		, const TArray<FName>& SourcePropertyNames
 		, TArray<FName>& DestPropertyNames);
 
+	bool RequiresInitAfterConstruction() const;
+
 	void InitializeCustomProperties(UControlRig* TargetControlRig, const FCustomPropertyMappings& CustomPropertyMapping);
 	void ResetCustomProperties(int32 NewSize = 0);
 

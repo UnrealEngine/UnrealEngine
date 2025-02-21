@@ -169,12 +169,20 @@ void FAnimNode_ControlRig::CacheBones_AnyThread(const FAnimationCacheBonesContex
 	PropagateInputProperties(Context.AnimInstanceProxy->GetAnimInstanceObject());
 
 	// update the control rig instance just in case the dynamic control rig class has changed
-	if(const UAnimInstance* AnimInstance = Cast<UAnimInstance>(Context.GetAnimInstanceObject()))
+	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(Context.GetAnimInstanceObject());
+	if (AnimInstance != nullptr)
 	{
 		(void)UpdateControlRigIfNeeded(AnimInstance, Context.AnimInstanceProxy->GetRequiredBones());
 	}
 
 	FAnimNode_ControlRigBase::CacheBones_AnyThread(Context);
+
+	// The call to base cache bones might execute construction event, which will recreate the user generated controls
+	// In case one of these controls is exposed as public variable, we have to re-initialize variable mappings
+	if (AnimInstance != nullptr && ControlRigVariableMappings.RequiresInitAfterConstruction())
+	{
+		ControlRigVariableMappings.InitializeProperties(AnimInstance->GetClass(), TargetInstance, GetTargetClass(), SourcePropertyNames, DestPropertyNames);
+	}
 
 	ControlRigVariableMappings.ResetCurvesInputToControlCache();
 

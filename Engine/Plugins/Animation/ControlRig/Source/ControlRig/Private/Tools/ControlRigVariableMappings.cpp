@@ -100,6 +100,13 @@ void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceCla
 	}
 }
 
+bool FControlRigVariableMappings::RequiresInitAfterConstruction() const
+{
+	const bool bUseFunctions = AnimNodeLocals::bUseFunctions;
+
+	return bUseFunctions && UpdateFunctions.Num() > 0;
+}
+
 void FControlRigVariableMappings::InitializeCustomProperties(UControlRig* TargetControlRig, const FCustomPropertyMappings& CustomPropertyMapping)
 {
 	const TArray<FCustomPropertyData>& Mappings = CustomPropertyMapping.GetMappings();
