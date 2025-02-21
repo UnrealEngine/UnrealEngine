@@ -169,6 +169,14 @@ public:
 	static TArray<FMetaHumanAssetDetailsEntry> GetAssetDetails(const FMetaHumanAssetDescription& Asset);
 
 	/**
+	 * Updates the stored package dependencies for a MetaHuman Asset
+	 *
+	 * @param Asset The MetaHuman Asset to update
+	 */
+	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
+	static void UpdateAssetDependencies(UPARAM(ref) FMetaHumanAssetDescription& Asset);
+
+	/**
 	 * Asynchronously imports a MetaHuman Asset in to a project
 	 *
 	 * @param ArchivePath The file to import

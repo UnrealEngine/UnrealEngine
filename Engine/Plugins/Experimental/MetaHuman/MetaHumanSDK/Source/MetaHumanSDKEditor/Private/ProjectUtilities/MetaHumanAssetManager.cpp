@@ -32,41 +32,7 @@ FMetaHumanAssetDescription::FMetaHumanAssetDescription(const FAssetData& InAsset
 	AssetData(InAssetData),
 	AssetType(InAssetType)
 {
-	// Find all dependent packages
-	DependentPackages.Reset();
-
-	TQueue<FName> ToProcess;
-	DependentPackages.Add(AssetData.PackageName);
-	ToProcess.Enqueue(AssetData.PackageName);
-	TSet<FName> Seen = {AssetData.PackageName};
-
-	FString RootPath = AssetData.PackagePath.ToString();
-	if (InAssetType == EMetaHumanAssetType::MetaHuman)
-	{
-		RootPath = FPaths::GetPath(RootPath);
-	}
-
-	FName ThisPackage;
-	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	while (ToProcess.Dequeue(ThisPackage))
-	{
-		TArray<FName> Dependencies;
-		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
-		for (const FName& Dependency : Dependencies)
-		{
-			if (!Seen.Contains(Dependency))
-			{
-				Seen.Add(Dependency);
-				// Note we are excluding all dependencies outside the root folder for the asset. Verification will have
-				// to check that any references to packages outside that folder are allowed (i.e. Engine, HairStrands etc.).
-				if (FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
-				{
-					DependentPackages.Add(Dependency);
-					ToProcess.Enqueue(Dependency);
-				}
-			}
-		}
-	}
+	UMetaHumanAssetManager::UpdateAssetDependencies(*this);
 }
 
 FString GetFilename(const FString& PackageName)
@@ -154,6 +120,45 @@ TArray<FMetaHumanAssetDetailsEntry> UMetaHumanAssetManager::GetAssetDetails(cons
 		Detail.Size = IFileManager::Get().FileSize(*Filename);
 	}
 	return Details;
+}
+
+void UMetaHumanAssetManager::UpdateAssetDependencies(FMetaHumanAssetDescription& Asset)
+{
+	// Find all dependent packages
+	Asset.DependentPackages.Reset();
+
+	TQueue<FName> ToProcess;
+	Asset.DependentPackages.Add(Asset.AssetData.PackageName);
+	ToProcess.Enqueue(Asset.AssetData.PackageName);
+	TSet<FName> Seen = {Asset.AssetData.PackageName};
+
+	FString RootPath = Asset.AssetData.PackagePath.ToString();
+	if (Asset.AssetType == EMetaHumanAssetType::MetaHuman)
+	{
+		RootPath = FPaths::GetPath(RootPath);
+	}
+
+	FName ThisPackage;
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	while (ToProcess.Dequeue(ThisPackage))
+	{
+		TArray<FName> Dependencies;
+		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
+		for (const FName& Dependency : Dependencies)
+		{
+			if (!Seen.Contains(Dependency))
+			{
+				Seen.Add(Dependency);
+				// Note we are excluding all dependencies outside the root folder for the asset. Verification will have
+				// to check that any references to packages outside that folder are allowed (i.e. Engine, HairStrands etc.).
+				if (FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
+				{
+					Asset.DependentPackages.Add(Dependency);
+					ToProcess.Enqueue(Dependency);
+				}
+			}
+		}
+	}
 }
 
 FString GetFolderForAssetType(const EMetaHumanAssetType AssetType)
@@ -250,7 +255,7 @@ bool UMetaHumanAssetManager::IsAssetOfType(const FName& RootPackage, EMetaHumanA
 
 	if (AssetType == EMetaHumanAssetType::MetaHuman)
 	{
-		FString ContainingFolder = FPaths::GetPath(FPaths::GetPath(RootPackage.ToString()));
+		FString ContainingFolder = FPackageName::LongPackageNameToFilename(FPaths::GetPath(FPaths::GetPath(RootPackage.ToString())));
 		TArray<FInstalledMetaHuman> FoundMetaHumans = FInstalledMetaHuman::GetInstalledMetaHumans(ContainingFolder, ContainingFolder / "Common");
 		return !FoundMetaHumans.IsEmpty() && FoundMetaHumans[0].GetRootPackage() == RootPackage;
 	}
