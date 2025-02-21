@@ -774,10 +774,9 @@ void UAbilitySystemComponent::CheckForClearedAbilities()
 	for (int32 i = 0; i < ReplicatedAbilities.Num(); i++)
 	{
 		UGameplayAbility* Ability = ReplicatedAbilities[i];
-
 		if (!IsValid(Ability))
 		{
-			if (IsUsingRegisteredSubObjectList())
+			if (Ability && IsUsingRegisteredSubObjectList())
 			{
 				RemoveReplicatedSubObject(Ability);
 			}
