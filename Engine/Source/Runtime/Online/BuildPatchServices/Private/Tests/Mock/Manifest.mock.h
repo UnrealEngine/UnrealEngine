@@ -372,7 +372,8 @@ namespace BuildPatchServices
 
 		virtual TArray<FFileChunkPart> GetFilePartsForChunk(const FGuid& ChunkId) const override
 		{
-			return FilePartsForChunk.FindRef(ChunkId);
+			checkNoEntry(); // AFAICT this function is deprecated and never used.
+			return TArray<FFileChunkPart>();
 		}
 
 		virtual bool HasFileAttributes() const override
@@ -425,7 +426,6 @@ namespace BuildPatchServices
 		TMap<FGuid, uint64> FilePartHashes;
 		TSet<FGuid> ProducibleChunks;
 		TSet<FString> OutdatedFiles;
-		TMap<FGuid, TArray<FFileChunkPart>> FilePartsForChunk;
 	};
 
 	typedef TSharedPtr<BuildPatchServices::FMockManifest, ESPMode::ThreadSafe> FMockManifestPtr;
