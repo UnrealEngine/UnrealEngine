@@ -216,6 +216,12 @@ namespace UE::Learning
 		/** Compute the absolute value of a frame attribute. */
 		LEARNING_API void Abs(FFrameAttribute& Out, const FFrameAttribute& In);
 
+		/** Compute the log of a frame attribute. */
+		LEARNING_API void Log(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Compute the exp of a frame attribute. */
+		LEARNING_API void Exp(FFrameAttribute& Out, const FFrameAttribute& In);
+
 		/** Compute the length of a frame attribute over the channels dimension. */
 		LEARNING_API void Length(FFrameAttribute& Out, const FFrameAttribute& In);
 
@@ -324,6 +330,12 @@ namespace UE::Learning
 		/** Applies a Majority Vote filter to the ranges of values in the frame attribute. */
 		LEARNING_API void FilterMajorityVote(FFrameAttribute& Out, const FFrameAttribute& In, const float FilterWidthFrames);
 
+		/** Computes the mean and std across all frames. OutMean and OutStd should be size of the number of channels */
+		LEARNING_API void MeanStd(TLearningArrayView<1, float> OutMean, TLearningArrayView<1, float> OutStd, const FFrameAttribute& In);
+
+		/** Computes the mean and log std across all frames in the log space. OutMean and OutLogStd should be size of the number of channels */
+		LEARNING_API void LogMeanStd(TLearningArrayView<1, float> OutMean, TLearningArrayView<1, float> OutLogStd, const FFrameAttribute& In);
+
 		/** Computes the quaternion multiplication of two frame attributes. Both arguments are assumed to have 4 channels. */
 		LEARNING_API void QuatMul(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
 
@@ -335,6 +347,12 @@ namespace UE::Learning
 
 		/** Compute the quaternion closest to the identity quaternion for a frame attribute. Argument is assumed to have 4 channels. */
 		LEARNING_API void QuatAbs(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Compute a rotation vector from a quaternion. Argument is assumed to have 4 channels. */
+		LEARNING_API void QuatToRotationVector(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Compute a quaternion from a rotation vector. Argument is assumed to have 3 channels. */
+		LEARNING_API void QuatFromRotationVector(FFrameAttribute& Out, const FFrameAttribute& In);
 
 		/** Computes the quaternion inverse multiplication of two frame attributes. Both arguments are assumed to have 4 channels. */
 		LEARNING_API void QuatInvMul(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
@@ -392,5 +410,8 @@ namespace UE::Learning
 
 		/** Computes the quaternion between the given frame attribute and vector. Rhs is assumed to have 3 channels. */
 		LEARNING_API void QuatConstantBetween(FFrameAttribute& Out, const FVector3f Lhs, const FFrameAttribute& Rhs);
+
+		/** Computes the quaternion mean and std across all frames. */
+		LEARNING_API void QuatMeanStd(FQuat4f& OutMean, FVector3f& OutStd, const FFrameAttribute& In);
 	}
 }

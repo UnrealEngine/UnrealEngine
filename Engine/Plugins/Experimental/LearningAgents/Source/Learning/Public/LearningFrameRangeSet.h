@@ -186,14 +186,23 @@ namespace UE::Learning
 			const FFrameRangeSet& Lhs,
 			const FFrameRangeSet& Rhs);
 
-		/** Creates a new frame range set with the left-hand-side (i.e. the start) of all ranges trimmed by the given number of frames */
-		LEARNING_API void TrimLeft(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum);
+		/** Creates a new frame range set with the start of all ranges trimmed by the given number of frames */
+		LEARNING_API void TrimStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum);
 
-		/** Creates a new frame range set with the right-hand-side (i.e. the end) of all ranges trimmed by the given number of frames */
-		LEARNING_API void TrimRight(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum);
+		/** Creates a new frame range set with the end of all ranges trimmed by the given number of frames */
+		LEARNING_API void TrimEnd(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum);
 
-		/** Creates a new frame range set with both the start and the end of all ranges trimmed by the given number of frames */
-		LEARNING_API void TrimLeftAndRight(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum);
+		/** Creates a new frame range set with both the start and the end of all ranges trimmed by the given numbers of frames */
+		LEARNING_API void Trim(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimStartFrameNum, const int32 TrimEndFrameNum);
+
+		/** Creates a new frame range set with the start of all ranges padded by the given number of frames */
+		LEARNING_API void PadStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadFrameNum);
+
+		/** Creates a new frame range set with the end of all ranges padded by the given number of frames */
+		LEARNING_API void PadEnd(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadFrameNum);
+
+		/** Creates a new frame range set with both the start and the end of all ranges padded by the given numbers of frames */
+		LEARNING_API void Pad(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadStartFrameNum, int32 PadEndFrameNum);
 
 		/** Makes a Frame Range Set consisting of single-frame ranges from a frame set */
 		LEARNING_API void MakeFromFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameSet& FrameSet);

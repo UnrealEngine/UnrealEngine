@@ -14,8 +14,6 @@ namespace UE::Learning
 			const int32 FrameNum = Frames.Num();
 			for (int32 FrameIdx = 0; FrameIdx < FrameNum - 1; FrameIdx++)
 			{
-				check(Frames[FrameIdx + 0] >= 0);
-				check(Frames[FrameIdx + 1] >= 0);
 				check(Frames[FrameIdx + 0] < Frames[FrameIdx + 1]);
 			}
 		}
@@ -203,6 +201,13 @@ namespace UE::Learning
 				return RhsLengths.Num();
 			}
 
+			if (RhsStarts.IsEmpty())
+			{
+				Array::Copy(OutStarts.Slice(0, LhsFrames.Num()), LhsFrames);
+				Array::Set(OutLengths.Slice(0, LhsFrames.Num()), 1);
+				return LhsFrames.Num();
+			}
+
 			// Number of ranges in lhs and rhs
 			const int32 LhsNum = LhsFrames.Num();
 			const int32 RhsNum = RhsStarts.Num();
@@ -363,6 +368,9 @@ namespace UE::Learning
 			FramesCheck(LhsFrames);
 			RangesCheck(RhsStarts, RhsLengths);
 
+			if (LhsFrames.IsEmpty()) { return 0; }
+			if (RhsStarts.IsEmpty()) { return 0; }
+
 			// Number of frames/ranges in lhs and rhs
 			const int32 LhsNum = LhsFrames.Num();
 			const int32 RhsNum = RhsStarts.Num();
@@ -438,6 +446,14 @@ namespace UE::Learning
 
 			FramesCheck(LhsFrames);
 			RangesCheck(RhsStarts, RhsLengths);
+
+			if (LhsFrames.IsEmpty()) { return 0; }
+
+			if (RhsStarts.IsEmpty())
+			{
+				Array::Copy(OutFrames.Slice(0, LhsFrames.Num()), LhsFrames);
+				return LhsFrames.Num();
+			}
 
 			// Number of frames/ranges in lhs and rhs
 			const int32 LhsNum = LhsFrames.Num();
@@ -516,6 +532,15 @@ namespace UE::Learning
 
 			RangesCheck(LhsStarts, LhsLengths);
 			FramesCheck(RhsFrames);
+
+			if (LhsStarts.IsEmpty()) { return 0; }
+
+			if (RhsFrames.IsEmpty())
+			{
+				Array::Copy(OutStarts.Slice(0, LhsStarts.Num()), LhsStarts);
+				Array::Copy(OutLengths.Slice(0, LhsLengths.Num()), LhsLengths);
+				return LhsLengths.Num();
+			}
 
 			// Number of ranges in lhs and rhs
 			const int32 LhsNum = LhsStarts.Num();
@@ -650,6 +675,20 @@ namespace UE::Learning
 
 			RangesCheck(LhsStarts, LhsLengths);
 			RangesCheck(RhsStarts, RhsLengths);
+
+			if (LhsStarts.IsEmpty())
+			{
+				Array::Copy(OutStarts.Slice(0, RhsStarts.Num()), RhsStarts);
+				Array::Copy(OutLengths.Slice(0, RhsLengths.Num()), RhsLengths);
+				return RhsLengths.Num();
+			}
+
+			if (RhsStarts.IsEmpty())
+			{
+				Array::Copy(OutStarts.Slice(0, LhsStarts.Num()), LhsStarts);
+				Array::Copy(OutLengths.Slice(0, LhsLengths.Num()), LhsLengths);
+				return LhsLengths.Num();
+			}
 
 			if (RangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths))
 			{
@@ -820,6 +859,9 @@ namespace UE::Learning
 			RangesCheck(LhsStarts, LhsLengths);
 			RangesCheck(RhsStarts, RhsLengths);
 
+			if (LhsStarts.IsEmpty()) { return 0; }
+			if (RhsStarts.IsEmpty()) { return 0; }
+
 			if (RangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths))
 			{
 				Array::Copy(OutStarts.Slice(0, LhsStarts.Num()), LhsStarts);
@@ -952,6 +994,9 @@ namespace UE::Learning
 
 			RangesCheck(LhsStarts, LhsLengths);
 			RangesCheck(RhsStarts, RhsLengths);
+
+			if (LhsStarts.IsEmpty()) { return 0; }
+			if (RhsStarts.IsEmpty()) { return 0; }
 
 			if (RangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths))
 			{
@@ -1121,6 +1166,15 @@ namespace UE::Learning
 
 			RangesCheck(LhsStarts, LhsLengths);
 			RangesCheck(RhsStarts, RhsLengths);
+
+			if (LhsStarts.IsEmpty()) { return 0; }
+
+			if (RhsStarts.IsEmpty())
+			{
+				Array::Copy(OutStarts.Slice(0, LhsStarts.Num()), LhsStarts);
+				Array::Copy(OutLengths.Slice(0, LhsLengths.Num()), LhsLengths);
+				return LhsLengths.Num();
+			}
 
 			if (RangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths))
 			{
@@ -1665,6 +1719,9 @@ namespace UE::Learning
 
 			FrameSet.Check(); FrameRangeSet.Check();
 
+			if (FrameSet.IsEmpty()) { OutFrameSet.Empty(); return; }
+			if (FrameRangeSet.IsEmpty()) { OutFrameSet.Empty(); return; }
+
 			const int32 LhsEntryNum = FrameSet.GetEntryNum();
 			const int32 RhsEntryNum = FrameRangeSet.GetEntryNum();
 			const int32 LhsFrameNum = FrameSet.GetTotalFrameNum();
@@ -1736,6 +1793,9 @@ namespace UE::Learning
 			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FrameRangeSet::Difference);
 
 			FrameSet.Check(); FrameRangeSet.Check();
+
+			if (FrameSet.IsEmpty()) { OutFrameSet.Empty(); return; }
+			if (FrameRangeSet.IsEmpty()) { OutFrameSet = FrameSet; return; }
 
 			const int32 LhsEntryNum = FrameSet.GetEntryNum();
 			const int32 RhsEntryNum = FrameRangeSet.GetEntryNum();
@@ -1845,6 +1905,7 @@ namespace UE::Learning
 
 			FrameRangeSet.Check(); FrameSet.Check();
 
+			if (FrameRangeSet.IsEmpty()) { OutFrameRangeSet.Empty(); return; }
 			if (FrameSet.IsEmpty()) { OutFrameRangeSet = FrameRangeSet; return; }
 
 			const int32 LhsEntryNum = FrameRangeSet.GetEntryNum();
@@ -1966,6 +2027,8 @@ namespace UE::Learning
 
 			Lhs.Check(); Rhs.Check();
 
+			if (Lhs.IsEmpty()) { Out = Rhs; return; }
+			if (Rhs.IsEmpty()) { Out = Lhs; return; }
 			if (Equal(Lhs, Rhs)) { Out = Lhs; return; }
 
 			// Allocate potential maximum number of entries and ranges we might to output
@@ -2130,6 +2193,8 @@ namespace UE::Learning
 
 			Lhs.Check(); Rhs.Check();
 
+			if (Lhs.IsEmpty()) { Out.Empty(); return; }
+			if (Rhs.IsEmpty()) { Out.Empty(); return; }
 			if (Equal(Lhs, Rhs)) { Out = Lhs; return; }
 
 			const int32 LhsEntryNum = Lhs.GetEntryNum();
@@ -2212,6 +2277,8 @@ namespace UE::Learning
 
 			Lhs.Check(); Rhs.Check();
 
+			if (Lhs.IsEmpty()) { Out.Empty(); return; }
+			if (Rhs.IsEmpty()) { Out = Lhs; return; }
 			if (Equal(Lhs, Rhs)) { Out.Empty(); return; }
 
 			const int32 LhsEntryNum = Lhs.GetEntryNum();
@@ -2443,46 +2510,20 @@ namespace UE::Learning
 			return RangeIndex;
 		}
 
-		void TrimLeft(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum)
+		void TrimStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum)
 		{
-			check(TrimFrameNum >= 0);
-			FrameRangeSet.Check();
-
-			const int32 EntryNum = FrameRangeSet.GetEntryNum();
-
-			Out.Empty();
-
-			TArray<int32> RangeStartsAdded;
-			TArray<int32> RangeLengthsAdded;
-
-			int32 RangeOffset = 0;
-			for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
-			{
-				const int32 Sequence = FrameRangeSet.GetEntrySequence(EntryIdx);
-				const int32 RangeNum = FrameRangeSet.GetEntryRangeNum(EntryIdx);
-
-				RangeStartsAdded.Reset();
-				RangeLengthsAdded.Reset();
-				for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
-				{
-					const int32 RangeStart = FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx);
-					const int32 RangeLength = FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-					if (RangeLength - TrimFrameNum > 0)
-					{
-						RangeStartsAdded.Add(RangeStart + TrimFrameNum);
-						RangeLengthsAdded.Add(RangeLength - TrimFrameNum);
-					}
-				}
-
-				Out.AddEntry(Sequence, RangeStartsAdded, RangeLengthsAdded);
-			}
-
-			Out.Check();
+			Trim(Out, FrameRangeSet, TrimFrameNum, 0);
 		}
 
-		void TrimRight(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum)
+		void TrimEnd(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum)
 		{
-			check(TrimFrameNum >= 0);
+			Trim(Out, FrameRangeSet, 0, TrimFrameNum);
+		}
+
+		void Trim(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimStartFrameNum, const int32 TrimEndFrameNum)
+		{
+			check(TrimStartFrameNum >= 0);
+			check(TrimEndFrameNum >= 0);
 			FrameRangeSet.Check();
 
 			const int32 EntryNum = FrameRangeSet.GetEntryNum();
@@ -2502,12 +2543,12 @@ namespace UE::Learning
 				RangeLengthsAdded.Reset();
 				for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 				{
-					const int32 RangeStart = FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx);
-					const int32 RangeLength = FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-					if (RangeLength - TrimFrameNum > 0)
+					const int32 RangeStart = FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx) + TrimStartFrameNum;
+					const int32 RangeLength = FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx) - TrimStartFrameNum - TrimEndFrameNum;
+					if (RangeLength > 0)
 					{
 						RangeStartsAdded.Add(RangeStart);
-						RangeLengthsAdded.Add(RangeLength - TrimFrameNum);
+						RangeLengthsAdded.Add(RangeLength);
 					}
 				}
 
@@ -2517,9 +2558,20 @@ namespace UE::Learning
 			Out.Check();
 		}
 
-		void TrimLeftAndRight(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum)
+		void PadStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadFrameNum)
 		{
-			check(TrimFrameNum >= 0);
+			Pad(Out, FrameRangeSet, PadFrameNum, 0);
+		}
+
+		void PadEnd(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadFrameNum)
+		{
+			Pad(Out, FrameRangeSet, 0, PadFrameNum);
+		}
+
+		void Pad(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadStartFrameNum, int32 PadEndFrameNum)
+		{
+			check(PadStartFrameNum >= 0);
+			check(PadEndFrameNum >= 0);
 			FrameRangeSet.Check();
 
 			const int32 EntryNum = FrameRangeSet.GetEntryNum();
@@ -2537,14 +2589,46 @@ namespace UE::Learning
 
 				RangeStartsAdded.Reset();
 				RangeLengthsAdded.Reset();
+
+				bool bRangeActive = false;
+				int32 RangeActiveStart = INDEX_NONE;
+				int32 RangeActiveLength = INDEX_NONE;
+
 				for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 				{
-					const int32 RangeStart = FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx);
-					const int32 RangeLength = FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
-					if (RangeLength - 2 * TrimFrameNum > 0)
+					if (!bRangeActive)
 					{
-						RangeStartsAdded.Add(RangeStart + TrimFrameNum);
-						RangeLengthsAdded.Add(RangeLength - 2 * TrimFrameNum);
+						bRangeActive = true;
+						RangeActiveStart = FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx) - PadStartFrameNum;
+						RangeActiveLength = FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx) + PadStartFrameNum + PadEndFrameNum;
+					}
+
+					if (RangeIdx < RangeNum - 1)
+					{
+						const int32 NextRangeStart = FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx + 1) - PadStartFrameNum;
+						const int32 NextRangeLength = FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx + 1) + PadStartFrameNum + PadEndFrameNum;
+
+						if (NextRangeStart < RangeActiveStart + RangeActiveLength)
+						{
+							RangeActiveLength = NextRangeStart + NextRangeLength - RangeActiveStart;
+							continue;
+						}
+						else
+						{
+							RangeStartsAdded.Add(RangeActiveStart);
+							RangeLengthsAdded.Add(RangeActiveLength);
+							bRangeActive = false;
+							RangeActiveStart = INDEX_NONE;
+							RangeActiveLength = INDEX_NONE;
+						}
+					}
+					else
+					{
+						RangeStartsAdded.Add(RangeActiveStart);
+						RangeLengthsAdded.Add(RangeActiveLength);
+						bRangeActive = false;
+						RangeActiveStart = INDEX_NONE;
+						RangeActiveLength = INDEX_NONE;
 					}
 				}
 

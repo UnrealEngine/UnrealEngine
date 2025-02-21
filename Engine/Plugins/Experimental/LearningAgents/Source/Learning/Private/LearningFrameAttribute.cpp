@@ -153,6 +153,26 @@ namespace UE::Learning
 			}
 		}
 
+		static inline void Log(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> In)
+		{
+			check(Out.Num() == In.Num());
+			const int32 ValueNum = Out.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				Out[ValueIdx] = FMath::Loge(In[ValueIdx]);
+			}
+		}
+
+		static inline void Exp(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> In)
+		{
+			check(Out.Num() == In.Num());
+			const int32 ValueNum = Out.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				Out[ValueIdx] = FMath::Exp(In[ValueIdx]);
+			}
+		}
+
 		static inline void Sqrt(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> In)
 		{
 			check(Out.Num() == In.Num());
@@ -573,6 +593,36 @@ namespace UE::Learning
 #endif
 		}
 
+		static inline void MeanStd(float& OutMean, float& OutStd, const TLearningArrayView<1, const float> In)
+		{
+			const int32 Num = In.Num();
+
+			OutMean = 0.0f;
+			OutStd = 0.0f;
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				OutStd += (((float)Idx / Num) / (Idx + 1)) * FMath::Square(In[Idx] - OutMean);
+				OutMean += (In[Idx] - OutMean) / (Idx + 1);
+			}
+			OutStd = FMath::Sqrt(OutStd);
+		}
+
+		static inline void LogMeanStd(float& OutMean, float& OutLogStd, const TLearningArrayView<1, const float> In)
+		{
+			const int32 Num = In.Num();
+
+			OutMean = 0.0f;
+			OutLogStd = 0.0f;
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				const float Value = FMath::Loge(FMath::Max(In[Idx], UE_SMALL_NUMBER));
+				OutLogStd += (((float)Idx / Num) / (Idx + 1)) * FMath::Square(Value - OutMean);
+				OutMean += (Value - OutMean) / (Idx + 1);
+			}
+			OutMean = FMath::Exp(OutMean);
+			OutLogStd = FMath::Sqrt(OutLogStd);
+		}
+		
 		static inline void QuatInv(TLearningArrayView<2, float> Out, const TLearningArrayView<2, const float> In)
 		{
 			check(Out.Num<0>() == 4);
@@ -602,6 +652,41 @@ namespace UE::Learning
 			{
 				const FQuat4f InValue = FQuat4f(In[0][ValueIdx], In[1][ValueIdx], In[2][ValueIdx], In[3][ValueIdx]);
 				const FQuat4f OutValue = InValue.GetShortestArcWith(FQuat4f::Identity);
+				Out[0][ValueIdx] = OutValue.X;
+				Out[1][ValueIdx] = OutValue.Y;
+				Out[2][ValueIdx] = OutValue.Z;
+				Out[3][ValueIdx] = OutValue.W;
+			}
+		}
+
+		static inline void QuatToRotationVector(TLearningArrayView<2, float> Out, const TLearningArrayView<2, const float> In)
+		{
+			check(Out.Num<0>() == 3);
+			check(In.Num<0>() == 4);
+			check(Out.Num<1>() == In.Num<1>());
+
+			const int32 ValueNum = Out.Num<1>();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				const FQuat4f InValue = FQuat4f(In[0][ValueIdx], In[1][ValueIdx], In[2][ValueIdx], In[3][ValueIdx]);
+				const FVector3f OutValue = InValue.ToRotationVector();
+				Out[0][ValueIdx] = OutValue.X;
+				Out[1][ValueIdx] = OutValue.Y;
+				Out[2][ValueIdx] = OutValue.Z;
+			}
+		}
+
+		static inline void QuatFromRotationVector(TLearningArrayView<2, float> Out, const TLearningArrayView<2, const float> In)
+		{
+			check(Out.Num<0>() == 4);
+			check(In.Num<0>() == 3);
+			check(Out.Num<1>() == In.Num<1>());
+
+			const int32 ValueNum = Out.Num<1>();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				const FVector3f InValue = FVector3f(In[0][ValueIdx], In[1][ValueIdx], In[2][ValueIdx]);
+				const FQuat4f OutValue = FQuat4f::MakeFromRotationVector(InValue);
 				Out[0][ValueIdx] = OutValue.X;
 				Out[1][ValueIdx] = OutValue.Y;
 				Out[2][ValueIdx] = OutValue.Z;
@@ -973,6 +1058,101 @@ namespace UE::Learning
 				Out[2][ValueIdx] = OutValue.Z;
 				Out[3][ValueIdx] = OutValue.W;
 			}
+		}
+
+		// We need these custom Vector4 functions because the defaults for the FVector4f class will treat it like a Vector3
+
+		static inline float Vector4Length(const FVector4f X)
+		{
+			return FMath::Sqrt(X.X * X.X + X.Y * X.Y + X.Z * X.Z + X.W * X.W);
+		}
+
+		static inline FVector4f Vector4Normalize(const FVector4f X)
+		{
+			return X / Vector4Length(X);
+		}
+
+		static inline FVector4f DominantEigenVector(
+			const FMatrix44f& A,
+			const FVector4f V0,
+			const int32 Iterations,
+			const float Epsilon)
+		{
+			// Initial Guess at Eigen Vector & Value
+			FVector4f V = V0;
+			float EV = (A.TransformFVector4(V) / V).X;
+
+			for (int32 Iteration = 0; Iteration < Iterations; Iteration++)
+			{
+				// Power Iteration
+				const FVector4f Av = A.TransformFVector4(V);
+
+				// Next Guess at Eigen Vector & Value
+				const FVector4f VNew = Vector4Normalize(Av);
+				const float EVNew = (A.TransformFVector4(VNew) / VNew).X;
+
+				// Break if converged
+				if (FMath::Abs(EV - EVNew) < Epsilon)
+				{
+					break;
+				}
+
+				// Update best guess
+				V = VNew;
+				EV = EVNew;
+			}
+
+			return V;
+		}
+
+		static inline void QuatMeanStd(FQuat4f& OutMean, FVector3f& OutStd, const TLearningArrayView<2, const float> In)
+		{
+			check(In.Num<0>() == 4);
+
+			const int32 Num = In.Num<1>();
+
+			FMatrix44f Accum;
+			FPlatformMemory::Memzero(&Accum, sizeof(FMatrix44f));
+
+			for (int64 Idx = 0; Idx < Num; Idx++)
+			{
+				const FQuat4f Q = FQuat4f(In[0][Idx], In[1][Idx], In[2][Idx], In[3][Idx]);
+
+				Accum.M[0][0] += ((Q.X * Q.X) - Accum.M[0][0]) / (Idx + 1);
+				Accum.M[0][1] += ((Q.X * Q.Y) - Accum.M[0][1]) / (Idx + 1);
+				Accum.M[0][2] += ((Q.X * Q.Z) - Accum.M[0][2]) / (Idx + 1);
+				Accum.M[0][3] += ((Q.X * Q.W) - Accum.M[0][3]) / (Idx + 1);
+
+				Accum.M[1][0] += ((Q.Y * Q.X) - Accum.M[1][0]) / (Idx + 1);
+				Accum.M[1][1] += ((Q.Y * Q.Y) - Accum.M[1][1]) / (Idx + 1);
+				Accum.M[1][2] += ((Q.Y * Q.Z) - Accum.M[1][2]) / (Idx + 1);
+				Accum.M[1][3] += ((Q.Y * Q.W) - Accum.M[1][3]) / (Idx + 1);
+
+				Accum.M[2][0] += ((Q.Z * Q.X) - Accum.M[2][0]) / (Idx + 1);
+				Accum.M[2][1] += ((Q.Z * Q.Y) - Accum.M[2][1]) / (Idx + 1);
+				Accum.M[2][2] += ((Q.Z * Q.Z) - Accum.M[2][2]) / (Idx + 1);
+				Accum.M[2][3] += ((Q.Z * Q.W) - Accum.M[2][3]) / (Idx + 1);
+
+				Accum.M[3][0] += ((Q.W * Q.X) - Accum.M[3][0]) / (Idx + 1);
+				Accum.M[3][1] += ((Q.W * Q.Y) - Accum.M[3][1]) / (Idx + 1);
+				Accum.M[3][2] += ((Q.W * Q.Z) - Accum.M[3][2]) / (Idx + 1);
+				Accum.M[3][3] += ((Q.W * Q.W) - Accum.M[3][3]) / (Idx + 1);
+			}
+
+			const FVector4f AverageQuat = DominantEigenVector(Accum, FVector4f(0.0f, 0.0f, 0.0f, 1.0f), 128, 0.0f);
+			OutMean = FQuat4f(AverageQuat.X, AverageQuat.Y, AverageQuat.Z, AverageQuat.W);
+			check(OutMean.IsNormalized());
+
+			OutStd = FVector3f::ZeroVector;
+			for (int64 Idx = 0; Idx < Num; Idx++)
+			{
+				const FQuat4f Q = FQuat4f(In[0][Idx], In[1][Idx], In[2][Idx], In[3][Idx]);
+				const FQuat4f Diff = (Q * OutMean.Inverse()).GetShortestArcWith(FQuat4f::Identity);
+				OutStd += FMath::Square(Diff.ToRotationVector()) / Num;
+			}
+			OutStd.X = FMath::Sqrt(OutStd.X);
+			OutStd.Y = FMath::Sqrt(OutStd.Y);
+			OutStd.Z = FMath::Sqrt(OutStd.Z);
 		}
 
 	}
@@ -1498,6 +1678,44 @@ namespace UE::Learning
 					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
 					{
 						Private::Abs(
+							Out.GetChannelAttributeData(ChannelIdx),
+							In.GetChannelAttributeData(ChannelIdx));
+					}
+				});
+		}
+
+		void Log(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			UnaryOp(Out, In.GetChannelNum(), In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = Out.GetChannelNum();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						Private::Log(
+							Out.GetChannelAttributeData(ChannelIdx),
+							In.GetChannelAttributeData(ChannelIdx));
+					}
+				});
+		}
+
+		void Exp(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			UnaryOp(Out, In.GetChannelNum(), In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = Out.GetChannelNum();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						Private::Exp(
 							Out.GetChannelAttributeData(ChannelIdx),
 							In.GetChannelAttributeData(ChannelIdx));
 					}
@@ -2293,6 +2511,38 @@ namespace UE::Learning
 				});
 		}
 
+		void MeanStd(TLearningArrayView<1, float> OutMean, TLearningArrayView<1, float> OutStd, const FFrameAttribute& In)
+		{
+			ReduceOp(In, [&OutMean, &OutStd](
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = In.GetChannelNum();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						Private::MeanStd(OutMean[ChannelIdx], OutStd[ChannelIdx], In.GetChannelAttributeData(ChannelIdx));
+					}
+				});
+		}
+
+		void LogMeanStd(TLearningArrayView<1, float> OutMean, TLearningArrayView<1, float> OutLogStd, const FFrameAttribute& In)
+		{
+			ReduceOp(In, [&OutMean, &OutLogStd](
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = In.GetChannelNum();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						Private::LogMeanStd(OutMean[ChannelIdx], OutLogStd[ChannelIdx], In.GetChannelAttributeData(ChannelIdx));
+					}
+				});
+		}
+
 		void QuatMul(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs)
 		{
 			check(Lhs.GetChannelNum() == 4);
@@ -2343,9 +2593,7 @@ namespace UE::Learning
 				const TLearningArrayView<1, const int32> RangeOffsets,
 				const TLearningArrayView<1, const int32> RangeLengths) {
 
-					Private::QuatInv(
-						Out.GetAttributeData(),
-						In.GetAttributeData());
+					Private::QuatInv(Out.GetAttributeData(), In.GetAttributeData());
 				});
 		}
 
@@ -2359,9 +2607,35 @@ namespace UE::Learning
 				const TLearningArrayView<1, const int32> RangeOffsets,
 				const TLearningArrayView<1, const int32> RangeLengths) {
 
-					Private::QuatAbs(
-						Out.GetAttributeData(),
-						In.GetAttributeData());
+					Private::QuatAbs(Out.GetAttributeData(), In.GetAttributeData());
+				});
+		}
+
+		void QuatToRotationVector(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			check(In.GetChannelNum() == 4);
+
+			UnaryOp(Out, 3, In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+				
+					Private::QuatToRotationVector(Out.GetAttributeData(), In.GetAttributeData());
+				});
+		}
+
+		void QuatFromRotationVector(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			check(In.GetChannelNum() == 3);
+
+			UnaryOp(Out, 4, In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+				
+					Private::QuatFromRotationVector(Out.GetAttributeData(),	In.GetAttributeData());
 				});
 		}
 
@@ -2745,6 +3019,19 @@ namespace UE::Learning
 						Out.GetAttributeData(),
 						Lhs,
 						Rhs.GetAttributeData());
+				});
+		}
+
+		void QuatMeanStd(FQuat4f& OutMean, FVector3f& OutStd, const FFrameAttribute& In)
+		{
+			check(In.GetChannelNum() == 4);
+
+			ReduceOp(In, [&OutMean, &OutStd](
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					Private::QuatMeanStd(OutMean, OutStd, In.GetAttributeData());
 				});
 		}
 
