@@ -349,10 +349,10 @@ public:
 
 private:
 	FVec3 MCenterOfMass;
+	FReal MM;
 	FRotation3 MRotationOfMass;
 	TVec3<FRealSingle> MI;
 	TVec3<FRealSingle> MInvI;
-	FReal MM;
 	FReal MInvM;
 
 
@@ -697,9 +697,9 @@ private:
 	FImplicitObjectPtr MGeometry;
 	FUniqueIdx MUniqueIdx;
 	FSpatialAccelerationIdx MSpatialIdx;
-	FParticleID MParticleID;
 	EResimType MResimType;
 	bool MEnabledDuringResim;
+	FParticleID MParticleID;
 #if CHAOS_DEBUG_NAME
 	TSharedPtr<FString, ESPMode::ThreadSafe> MDebugName;
 #endif
