@@ -215,10 +215,7 @@ void SInterchangePipelineConfigurationDialog::SetEditPipeline(FInterchangePipeli
 	if (PipelineItemToEdit)
 	{
 		PipelineItemToEdit->ConflictInfos.Reset();
-		if (PipelineItemToEdit->ReimportObject)
-		{
-			PipelineItemToEdit->ConflictInfos = PipelineItemToEdit->Pipeline->GetConflictInfos(PipelineItemToEdit->ReimportObject, PipelineItemToEdit->Container, PipelineItemToEdit->SourceData);
-		}
+		PipelineItemToEdit->ConflictInfos = PipelineItemToEdit->Pipeline->GetConflictInfos(PipelineItemToEdit->ReimportObject, PipelineItemToEdit->Container, PipelineItemToEdit->SourceData);
 		FInterchangePipelineBaseDetailsCustomization::SetConflictsInfo(PipelineItemToEdit->ConflictInfos);
 
 		//Acquire ExtraInformation from SourceNode and pass it to FInterchangePipelineBaseDetailsCustomization:
@@ -378,10 +375,7 @@ void SInterchangePipelineConfigurationDialog::GatherConflictAndExtraInfo(TArray<
 	if (CurrentSelectedPipelineItem.IsValid())
 	{
 		TSharedPtr<FInterchangePipelineItemType> PipelineItem = CurrentSelectedPipelineItem.Pin();
-		if (PipelineItem->ReimportObject)
-		{
-			ConflictInfo = PipelineItem->Pipeline->GetConflictInfos(PipelineItem->ReimportObject, PipelineItem->Container, PipelineItem->SourceData);
-		}
+		ConflictInfo = PipelineItem->Pipeline->GetConflictInfos(PipelineItem->ReimportObject, PipelineItem->Container, PipelineItem->SourceData);
 
 		const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(PipelineItem->Container);
 		if (SourceNode)
@@ -1506,10 +1500,7 @@ void SInterchangePipelineConfigurationDialog::RefreshStack(bool bStackSelectionC
 			for (TSharedPtr<FInterchangePipelineItemType>& PiplineListViewItem : PipelineListViewItems)
 			{
 				PiplineListViewItem->ConflictInfos.Reset();
-				if (PiplineListViewItem->ReimportObject)
-				{
-					PiplineListViewItem->ConflictInfos = PiplineListViewItem->Pipeline->GetConflictInfos(PiplineListViewItem->ReimportObject, PiplineListViewItem->Container, PiplineListViewItem->SourceData);
-				}
+				PiplineListViewItem->ConflictInfos = PiplineListViewItem->Pipeline->GetConflictInfos(PiplineListViewItem->ReimportObject, PiplineListViewItem->Container, PiplineListViewItem->SourceData);
 			}
 		}
 	}

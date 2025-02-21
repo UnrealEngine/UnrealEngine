@@ -285,7 +285,7 @@ void FInterchangePipelineBaseDetailsCustomization::AddConflictSection()
 	}
 
 	TArray<FInterchangeConflictInfo> ConflictInfos = ConflictInfosStack.Pop(EAllowShrinking::No);
-	if (!InterchangePipeline->IsReimportContext() || ConflictInfos.Num() == 0)
+	if (ConflictInfos.Num() == 0)
 	{
 		return;
 	}
