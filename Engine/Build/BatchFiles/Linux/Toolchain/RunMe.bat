@@ -1,9 +1,9 @@
 @REM @echo off
-
-set TOOLCHAIN_VERSION=v23
-set LLVM_VERSION=18.1.0
-set LLVM_BRANCH=release/18.x
-set LLVM_TAG=llvmorg-18.1.0
+set BUILD_ONLY=0
+set TOOLCHAIN_VERSION=v24
+set LLVM_VERSION=19.1.7
+set LLVM_BRANCH=release/19.x
+set LLVM_TAG=llvmorg-19.1.7
 
 set CMAKE_BINARY=%CD%\..\..\..\..\Extras\ThirdPartyNotUE\CMake\bin\cmake.exe
 set PYTHON_BINARY=%CD%\..\..\..\..\Binaries\ThirdParty\Python\Win64\python.exe
@@ -30,20 +30,18 @@ echo Using VisualStudio: %VS_VERSION%
 @REM We need to build in a directory with shorter path, so we avoid hitting path max limit.
 set ROOT_DIR=%CD%
 
-rmdir /S /Q %TEMP%\clang-build-%LLVM_VERSION% > nul
+echo %BUILD_ONLY%
+if %BUILD_ONLY%==0 rmdir /S /Q %TEMP%\clang-build-%LLVM_VERSION% > nul
 mkdir %TEMP%\clang-build-%LLVM_VERSION%
 pushd %TEMP%\clang-build-%LLVM_VERSION%
 
+if %BUILD_ONLY%==1 goto :build
 
 rem The MS provided tar can be used to create and extract zip files on windows
 mkdir OUTPUT
 pushd OUTPUT
 tar xf %ROOT_DIR%\%FILENAME%-windows.zip
 popd
-
-echo Cloning rpmalloc to speed up clang/lld runtime operation
-git clone https://github.com/mjansson/rpmalloc -b main rpmalloc --depth 1
-
 
 echo Cloning LLVM (tag %LLVM_TAG% only)
 rem clone -b can also accept tag names
@@ -56,17 +54,15 @@ echo Applying patches
 pushd "source"
 rem set DRY_RUN=--dry-run
 set DRY_RUN=
-rem disabled but left in place in case testing reveals that they are still needed
-rem "%PATCH_BINARY%" %DRY_RUN% -p 1 -i %ROOT_DIR%\patches\clang\default-dwarf-4.patch 
-rem "%PATCH_BINARY%" %DRY_RUN% -p 1 -i %ROOT_DIR%\patches\compiler-rt\manually-define-AT_HWCAP2.diff 
-rem "%PATCH_BINARY%" %DRY_RUN% -p 1 -i %ROOT_DIR%\patches\llvm\disable-auto-upgrade-debug-info.patch 
+rem libSupport currently has some incorrect quoting resulting in opt.exe not building properly on windows.
+"%PATCH_BINARY%" %DRY_RUN% -p0 -i %ROOT_DIR%\patches\llvm\libSupport.patch
 popd
 
-
+:build
 echo Building LLVM, clang, lld, bolt
 mkdir build_all
 pushd build_all
-%CMAKE_BINARY% -G %VS_VERSION% -DLLVM_ENABLE_PROJECTS=llvm;clang;lld -DLLVM_INTEGRATED_CRT_ALLOC=../rpmalloc -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="/O2 /Ob3 /DNDEBUG /Zi /Gy" -DCMAKE_CXX_FLAGS_RELEASE="/O2 /Ob3 /DNDEBUG /Zi /Gy" -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF" -DCMAKE_INSTALL_PREFIX="..\install" -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_TARGETS_TO_BUILD="AArch64;X86" -DLLVM_ENABLE_ZLIB=FORCE_ON -DZLIB_LIBRARY="%ZLIB_PATH%/lib/Win64/Release/zlibstatic.lib" -DZLIB_INCLUDE_DIR="%ZLIB_PATH%/include/" -DCLANG_REPOSITORY_STRING="github.com/llvm/llvm-project" "..\source\llvm"
+%CMAKE_BINARY% -G %VS_VERSION% -DLLVM_ENABLE_PROJECTS=llvm;clang;lld -DLLVM_ENABLE_RPMALLOC=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="/O2 /Ob3 /DNDEBUG /Zi /Gy" -DCMAKE_CXX_FLAGS_RELEASE="/O2 /Ob3 /DNDEBUG /Zi /Gy" -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF" -DCMAKE_INSTALL_PREFIX="..\install" -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_TARGETS_TO_BUILD="AArch64;X86" -DLLVM_ENABLE_ZLIB=FORCE_ON -DZLIB_LIBRARY="%ZLIB_PATH%/lib/Win64/Release/zlibstatic.lib" -DZLIB_INCLUDE_DIR="%ZLIB_PATH%/include/" -DCLANG_REPOSITORY_STRING="github.com/llvm/llvm-project" "..\source\llvm"
 if ERRORLEVEL 1 goto endscript
 %CMAKE_BINARY% --build . --target install --config Release
 IF ERRORLEVEL 1 goto endscript

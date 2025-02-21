@@ -34,6 +34,9 @@ if ! [ -f "/.dockerenv" ]; then
   #echo Removing ${ImageName}...
   docker rm ${ImageName}
 
+  # Copy LibC++ files into place
+  update_libc++.sh
+
 else
 
 
@@ -75,7 +78,7 @@ else
 ##### Rocky Linux 8 stuff #####
 	dnf install -y 'dnf-command(config-manager)'
 	dnf config-manager --enable powertools
-	yum install -y ncurses-devel patch make cmake3 zip git wget which gcc-c++ bzip2 file unzip autoconf libtool glibc-devel libstdc++-devel xz flex bison file unzip autoconf libtool diffutils openssl openssl-devel rsync perl-libintl perl-Text-Unidecode mingw32-gcc mingw32-gcc-c++ mingw64-gcc mingw64-gcc-c++ glibc-static mingw32-winpthreads-static.noarch mingw64-winpthreads-static.noarch libstdc++-static texinfo help2man perl-Unicode-Normalize gettext python3
+	yum install -y ncurses-devel patch make cmake3 zip git wget which gcc-c++ bzip2 file unzip autoconf libtool glibc-devel libstdc++-devel xz flex bison file unzip autoconf libtool diffutils openssl openssl-devel rsync perl-libintl perl-Text-Unidecode mingw32-gcc mingw32-gcc-c++ mingw64-gcc mingw64-gcc-c++ glibc-static mingw32-winpthreads-static.noarch mingw64-winpthreads-static.noarch libstdc++-static texinfo help2man perl-Unicode-Normalize gettext python38
 
 ##### End Rocky Linux 8 stuff #####
   fi
