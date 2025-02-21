@@ -40,7 +40,8 @@ public:
 	TOptional<FQuat> GetInverseMeshToActorRotation() const;
 	void SetInverseMeshToActorRotation(const FQuat& InInverseMeshToActorRotation);
 
-	FTransform GetRootTransform() const;
+	TOptional<FTransform> GetRootTransform() const;
+	bool ConsumeRootTransform(FTransform& OutTransform);
 	void SetRootTransform(const FTransform& InTransform);
 
 	void Reset();
@@ -60,7 +61,7 @@ private:
 	TOptional<FQuat> InverseMeshToActorRotation;
 	
 	// Final mixed root transform
-	FTransform RootTransform;
+	TOptional<FTransform> RootTransform;
 
 	mutable FTransactionallySafeRWLock RootMotionLock;
 };

@@ -179,11 +179,24 @@ void FMovieSceneMixerRootMotionComponentData::SetInverseMeshToActorRotation(cons
 	InverseMeshToActorRotation = InInverseMeshToActorRotation;
 }
 
-FTransform FMovieSceneMixerRootMotionComponentData::GetRootTransform() const
+TOptional<FTransform> FMovieSceneMixerRootMotionComponentData::GetRootTransform() const
 {
 	UE::TReadScopeLock ScopeLock(RootMotionLock);
 	return RootTransform;
 }
+
+bool FMovieSceneMixerRootMotionComponentData::ConsumeRootTransform(FTransform& OutTransform)
+{
+	UE::TWriteScopeLock ScopeLock(RootMotionLock);
+	if (RootTransform.IsSet())
+	{
+		OutTransform = RootTransform.GetValue();
+		RootTransform.Reset();
+		return true;
+	}
+	return false;
+}
+
 
 void FMovieSceneMixerRootMotionComponentData::SetRootTransform(const FTransform& InTransform)
 {
@@ -197,7 +210,7 @@ void FMovieSceneMixerRootMotionComponentData::Reset()
 	UE::TWriteScopeLock ScopeLock(RootMotionLock);
 	SequenceAnimationTransform.Reset();
 	InverseMeshToActorRotation.Reset();
-	RootTransform.SetIdentity();
+	RootTransform.Reset();
 }
 
 FAnimNextConvertRootMotionToWorldSpaceTask::FAnimNextConvertRootMotionToWorldSpaceTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData)
@@ -447,8 +460,11 @@ void UMovieSceneRootMotionSystem::ApplyRootMotion()
 		{
 			if (RootMotion->Target.IsValid())
 			{
-				FTransform RelativeTransform = RootMotion->GetRootTransform();
-				RootMotion->Target->SetRelativeLocationAndRotation(RelativeTransform.GetLocation(), RelativeTransform.GetRotation().Rotator());
+				FTransform RelativeTransform;
+				if (RootMotion->ConsumeRootTransform(RelativeTransform))
+				{
+					RootMotion->Target->SetRelativeLocationAndRotation(RelativeTransform.GetLocation(), RelativeTransform.GetRotation().Rotator());
+				}
 			}
 		}
 	}
