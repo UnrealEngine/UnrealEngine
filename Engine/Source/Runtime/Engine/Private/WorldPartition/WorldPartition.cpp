@@ -2403,19 +2403,21 @@ FBox UWorldPartition::GetEditorWorldBounds() const
 
 FBox UWorldPartition::GetRuntimeWorldBounds() const
 {
-	check(EditorHash);
-
-	if (IsStreamingEnabled())
+	if (ensure(EditorHash))
 	{
-		const FBox RuntimeWorldBounds = EditorHash->GetRuntimeWorldBounds();
-		
-		if (RuntimeWorldBounds.IsValid)
+		if (IsStreamingEnabled())
 		{
-			return RuntimeWorldBounds;
+			const FBox RuntimeWorldBounds = EditorHash->GetRuntimeWorldBounds();
+		
+			if (RuntimeWorldBounds.IsValid)
+			{
+				return RuntimeWorldBounds;
+			}
 		}
-	}
 
-	return EditorHash->GetNonSpatialBounds();
+		return EditorHash->GetNonSpatialBounds();
+	}
+	return FBox();
 }
 
 void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
