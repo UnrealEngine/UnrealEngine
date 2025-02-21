@@ -1175,6 +1175,7 @@ TSharedRef<SWidget> SNiagaraOverviewStackNode::CreateScalabilityControls()
 		.AutoHeight()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
+		.Padding(2.f, 4.f)
 		[
 			// Toggle Button to enter & exit scalability mode
 			SNew(SCheckBox)
