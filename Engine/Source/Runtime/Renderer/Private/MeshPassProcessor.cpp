@@ -1802,8 +1802,8 @@ public:
 	{
 		// This Layout fully replicates BatchedPrimitive UB
 		// we replace RDG_SRV with a regular SRV to be able to update UB inside RDG passes
-		static FName BatchedPrimitiveSlotName = "BatchedPrimitive";
-		FRHIUniformBufferLayoutInitializer Initializer(TEXT("DynamicBatchedPrimitive"), 16u);
+		const static FName BatchedPrimitiveSlotName = "BatchedPrimitive";
+		FRHIUniformBufferLayoutInitializer Initializer(TEXT("FBatchedPrimitiveParameters"), 16u);
 		EnumAddFlags(Initializer.Flags, ERHIUniformBufferFlags::UniformView);
 		EnumAddFlags(Initializer.Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer); // implicit for UniformView
 		Initializer.Resources.Add({0, UBMT_RDG_BUFFER_SRV});
