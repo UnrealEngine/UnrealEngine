@@ -810,14 +810,9 @@ namespace UnrealBuildTool
 			return OutputFiles;
 		}
 
-		private static VersionNumber? AppleClangVersion = null;
-
 		protected virtual void GetLinkArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
 		{
-			if (AppleClangVersion == null)
-			{
-				AppleClangVersion = ((AppleToolChainInfo)GetToolChainInfo()).AppleClangVersion;
-			}
+			VersionNumber AppleClangVersion = ((AppleToolChainInfo)Info).AppleClangVersion;
 			// Temp solution for UE-191350
 			if (AppleClangVersion >= new VersionNumber(15) && AppleClangVersion < new VersionNumber(16))
 			{

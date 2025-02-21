@@ -226,6 +226,9 @@ namespace UnrealBuildTool
 			LazyInfo = new Lazy<ClangToolChainInfo>(() => { return GetToolChainInfo(); }); // Don't change to => GetToolChainInfo().. it doesnt produce correct code
 		}
 
+		/// <summary>
+		/// Create toolchain info. Do not call this function, use "Info" to get results
+		/// </summary>
 		protected abstract ClangToolChainInfo GetToolChainInfo();
 
 		public override FileReference? GetCppCompilerPath()
@@ -1234,7 +1237,7 @@ namespace UnrealBuildTool
 			// the LLVM versioning scheme that Clang uses), but ensure that we rebuild the source if the compiler has changed.
 			if (CompileEnvironment.bUseAutoRTFMCompiler)
 			{
-				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(GetToolChainInfo().Clang));
+				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Info.Clang));
 			}
 
 			CompileAction.Weight = CompileActionWeight;
