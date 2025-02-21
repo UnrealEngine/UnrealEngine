@@ -48,11 +48,17 @@ public:
 	// Create and assign a new NetHandle to the object
 	FNetRefHandle CreateObjectReferenceHandle(const UObject* Object);
 
+	// Create and assign a new pre-registered NetHandle to the object
+	FNetRefHandle PreRegisterObjectReferenceHandle(const UObject* Object);
+
 	// Get existing handle for object
 	FNetRefHandle GetObjectReferenceHandleFromObject(const UObject* Object, EGetRefHandleFlags GetRefHandleFlags = EGetRefHandleFlags::None) const;
 
 	// Get object from handle, only if the object is in the cache.
 	UObject* GetObjectFromReferenceHandle(FNetRefHandle RefHandle);
+
+	// Get object from handle, only if the object is in the cache and only if it was registered via PreregisterObjectReferenceHandle or AddPreregisteredReference.
+	UObject* GetPreRegisteredObjectFromReferenceHandle(FNetRefHandle RefHandle);
 
 	// Try to resolve the object reference and try to load it if the object cannot be found
 	UObject* ResolveObjectReferenceHandle(FNetRefHandle RefHandle, const FNetObjectResolveContext& ResolveContext);
@@ -66,6 +72,9 @@ public:
 	// Returns true of the provided NetRefHandle or one of its outers is pending async loading.
 	bool IsNetRefHandlePending(FNetRefHandle NetRefHandle, const FPendingBatches& PendingBatches) const;
 
+	// Returns true of the provided NetRefHandle was assigned via PreRegisterObjectReferenceHandle or AddPreregisteredReference.
+	bool IsNetRefHandlePreRegistered(FNetRefHandle NetRefHandle) const;
+
 	// Find replicated outer
 	FNetObjectReference GetReplicatedOuter(const FNetObjectReference& Reference) const;
 
@@ -77,6 +86,9 @@ public:
 
 	// Add reference for dynamically spawned object
 	void AddRemoteReference(FNetRefHandle RefHandle, const UObject* Object);
+
+	// Add reference for pre-registered object (client)
+	void AddPreRegisteredReference(FNetRefHandle RefHandle, const UObject* Object);
 
 	// Remove references to dynamic objects
 	void RemoveReference(FNetRefHandle RefHandle, const UObject* Object);
@@ -156,11 +168,12 @@ private:
 		FNetRefHandle OuterNetRefHandle;
 
 		// Flags
-		uint8 bNoLoad : 1;				// Don't load this, only do a find
-		uint8 bIgnoreWhenMissing : 1;
-		uint8 bIsPackage : 1;
-		uint8 bIsBroken : 1;
-		uint8 bIsPending : 1;
+		uint8 bNoLoad : 1 = false;				// Don't load this, only do a find
+		uint8 bIgnoreWhenMissing : 1 = false;
+		uint8 bIsPackage : 1 = false;
+		uint8 bIsBroken : 1 = false;
+		uint8 bIsPending : 1 = false;
+		uint8 bIsPreRegistered : 1 = false;		// True if assigned via PreregisterObjectReferenceHandle or AddPreregisteredReference
 	};
 
 	struct FQueuedBatchObjectReference

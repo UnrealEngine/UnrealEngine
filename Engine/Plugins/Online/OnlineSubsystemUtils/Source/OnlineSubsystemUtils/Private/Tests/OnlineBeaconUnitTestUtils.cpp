@@ -10,6 +10,7 @@
 #include "Engine/NetConnection.h"
 #include "Engine/World.h"
 #include "GameFramework/OnlineReplStructs.h"
+#include "GameFramework/WorldSettings.h"
 #include "IpNetDriver.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Online/CoreOnline.h"
@@ -150,6 +151,10 @@ public:
 		// Initialize world.
 		World = FAutomationEditorCommonUtils::CreateNewMap();
 		World->InitializeActorsForPlay(FURL());
+		if (World->GetWorldSettings())
+		{
+			World->GetWorldSettings()->NotifyBeginPlay();
+		}
 
 		// Bind delegates for handling network encryption.
 		BindNetEncryptionDelegates();
@@ -178,12 +183,27 @@ public:
 			TestBeaconNetdriverDefinition.DriverClassName = FName(UOnlineBeaconUnitTestNetDriver::StaticClass()->GetPathName());
 			GEngine->NetDriverDefinitions.Add(TestBeaconNetdriverDefinition);
 		}
+
+		// Install Iris netdriver config for the test driver.
+		const bool bIrisConfigExists = Algo::FindBy(GEngine->IrisNetDriverConfigs, BeaconUnitTest::NetDriverDefinitionName, [](const FIrisNetDriverConfig& IrisConfig)->const FName& { return IrisConfig.NetDriverDefinition; }) != nullptr;
+		if (ensure(!bIrisConfigExists))
+		{
+			FIrisNetDriverConfig TestBeaconNetDriverIrisConfig;
+			TestBeaconNetDriverIrisConfig.NetDriverDefinition = BeaconUnitTest::NetDriverDefinitionName;
+			TestBeaconNetDriverIrisConfig.bCanUseIris = true;
+			GEngine->IrisNetDriverConfigs.Add(TestBeaconNetDriverIrisConfig);
+		}
 	}
 
 	virtual ~FTestPrerequisitesImpl()
 	{
+		World->EndPlay(EEndPlayReason::EndPlayInEditor);
+
 		// Remove unit test net driver definition.
 		GEngine->NetDriverDefinitions.SetNum(Algo::RemoveIf(GEngine->NetDriverDefinitions, [&](const FNetDriverDefinition& Definition) -> bool { return Definition.DefName == BeaconUnitTest::NetDriverDefinitionName; }));
+
+		// Remove unit test net driver Iris config.
+		GEngine->IrisNetDriverConfigs.SetNum(Algo::RemoveIf(GEngine->IrisNetDriverConfigs, [&](const FIrisNetDriverConfig& IrisConfig) -> bool { return IrisConfig.NetDriverDefinition == BeaconUnitTest::NetDriverDefinitionName; }));
 
 		FWorldDelegates::OnWorldTickEnd.Remove(NetworkFlushDelegateHandle);
 		UnbindNetEncryptionDelegates();

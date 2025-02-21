@@ -89,6 +89,7 @@ public:
 	FNetObjectReference LevelReference; // Only when bUsePersistentLevel is false
 	
 	bool bUsePersistentLevel = false;
+	bool bIsPreRegistered = false;
 
 	bool Serialize(const FCreationHeaderContext& Context, UE::Net::Private::EActorNetSpawnInfoFlags SpawnFlags, const FActorNetSpawnInfo& DefaultSpawnInfo) const;
 	bool Deserialize(const FCreationHeaderContext& Context, const FActorNetSpawnInfo& DefaultSpawnInfo);

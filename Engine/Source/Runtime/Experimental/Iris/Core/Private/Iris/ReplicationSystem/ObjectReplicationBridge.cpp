@@ -282,6 +282,11 @@ UObject* UObjectReplicationBridge::GetReplicatedObject(FNetRefHandle Handle) con
 	return IsReplicatedHandle(Handle) ? GetObjectFromReferenceHandle(Handle) : nullptr;
 };
 
+UObject* UObjectReplicationBridge::GetPreRegisteredObject(FNetRefHandle Handle) const
+{
+	return GetObjectReferenceCache()->GetPreRegisteredObjectFromReferenceHandle(Handle);
+};
+
 UE::Net::FNetRefHandle UObjectReplicationBridge::GetReplicatedRefHandle(const UObject* Object, EGetRefHandleFlags GetRefHandleFlags) const
 {
 	const FNetRefHandle Handle = GetObjectReferenceCache()->GetObjectReferenceHandleFromObject(Object, GetRefHandleFlags);
@@ -302,6 +307,21 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::GetReplicatedRefHandle(FNetHand
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectInternalIndex);
 	return ObjectData.RefHandle;
+}
+
+bool UObjectReplicationBridge::IsNetRefHandlePreRegistered(FNetRefHandle Handle)
+{
+	return ObjectReferenceCache->IsNetRefHandlePreRegistered(Handle);
+}
+
+UE::Net::FNetRefHandle UObjectReplicationBridge::PreRegisterNewObjectReferenceHandle(UObject* Instance)
+{
+	return ObjectReferenceCache->PreRegisterObjectReferenceHandle(Instance);
+}
+
+void UObjectReplicationBridge::PreRegisterObjectWithReferenceHandle(const UObject* Instance, FNetRefHandle Handle)
+{
+	ObjectReferenceCache->AddPreRegisteredReference(Handle, Instance);
 }
 
 UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId)
@@ -553,6 +573,15 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 	checkf(!Instance->HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject), TEXT("Iris cannot replicate subobject %s owned by %s because it's an %s"), 
 		*GetNameSafe(Instance), *GetNameSafe(LocalNetRefHandleManager.GetReplicatedObjectInstance(LocalNetRefHandleManager.GetInternalIndex(Params.RootObjectHandle))), Instance->HasAnyFlags(RF_ArchetypeObject)?TEXT("Archetype"):TEXT("DefaultObject"));
 
+	// Pre-registering subobjects is not supported
+	FNetRefHandle PotentiallyPreRegisteredHandle = GetObjectReferenceCache()->GetObjectReferenceHandleFromObject(Instance);
+	if (PotentiallyPreRegisteredHandle.IsValid() && IsNetRefHandlePreRegistered(PotentiallyPreRegisteredHandle))
+	{
+		UE_LOG_OBJECTREPLICATIONBRIDGE(Error, TEXT("UObjectReplicationBridge::StartReplicatingSubObject attempted to replicate pre-registered object %s."), *GetFullNameSafe(Instance));
+		ensureMsgf(false, TEXT("Attempted to replicate a pre-registered subobject"));
+		return FNetRefHandle::GetInvalid();
+	}
+
 	FNetRefHandle SubObjectRefHandle = GetReplicatedRefHandle(Instance);
 	if (SubObjectRefHandle.IsValid())
 	{
@@ -560,7 +589,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 		check(Params.RootObjectHandle == LocalNetRefHandleManager.GetRootObjectOfSubObject(SubObjectRefHandle));
 		return SubObjectRefHandle;
 	}
-	
+
 	const EReplicationFragmentTraits Traits = EReplicationFragmentTraits::CanReplicate;
 	SubObjectRefHandle = StartReplicatingNetObject(Instance, Traits, NetFactoryId);
 

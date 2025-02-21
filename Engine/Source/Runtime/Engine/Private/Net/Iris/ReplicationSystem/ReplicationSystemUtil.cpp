@@ -438,7 +438,7 @@ void FReplicationSystemUtil::SetActorComponentNetCondition(const UActorComponent
 	}
 }
 
-void FReplicationSystemUtil::BeginReplicationForActorsInWorld(UWorld* World)
+void FReplicationSystemUtil::BeginReplicationForActorsInWorldForNetDriver(UWorld* World, UNetDriver* NetDriver)
 {
 	// We only do this if the world already is initialized
 	// Normally we rely on Begin/EndPlay to control if an actor is replicated or not.
@@ -447,7 +447,7 @@ void FReplicationSystemUtil::BeginReplicationForActorsInWorld(UWorld* World)
 		for (FActorIterator Iter(World); Iter; ++Iter)
 		{
 			AActor* Actor = *Iter;
-			if (IsValid(Actor) && Actor->HasActorBegunPlay() && ULevel::IsNetActor(Actor))
+			if (IsValid(Actor) && Actor->HasActorBegunPlay() && NetDriver->ShouldReplicateActor(Actor) && ULevel::IsNetActor(Actor))
 			{
 				Actor->BeginReplication();
 			}

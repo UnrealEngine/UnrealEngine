@@ -167,6 +167,32 @@ public:
 	/** Return the name of the default spatial filter config. @see UObjectReplicationBridgeConfig */
 	FName GetDefaultSpatialFilterName() const { return DefaultSpatialFilterName; }
 
+	/** Return true only if Handle was registered via PreRegisterNewObjectReferenceHandle or PreregisterObjectWithReferenceHandle */
+	IRISCORE_API bool IsNetRefHandlePreRegistered(FNetRefHandle Handle);
+
+	/** Get the Object from a handle, even if the object was pre-registered and hasn't replicated yet. */
+	IRISCORE_API UObject* GetPreRegisteredObject(FNetRefHandle Handle) const;
+
+	/**
+	 * Creates a NetRefHandle explicitly for object Instance and flags it as pre-registered in the ObjectReferenceCache.
+	 * If supported by an object factory, the pre-registered flag is meant to be serialized in a root object creation header
+	 * and when a client receives a dynamic object header with this flag, it will look for an instance already registered by
+	 * PreRegisterObjectWithReferenceHandle instead of creating a new instance of the object.
+	 * Meant for use by the NetDriver's CreateNetIDForObject function.
+	 * @see UNetDriver::CreateNetIDForObject, UObjectReplicationBridge::PreRegisterObjectWithReferenceHandle
+	 */
+	IRISCORE_API UE::Net::FNetRefHandle PreRegisterNewObjectReferenceHandle(UObject* Instance);
+
+	/**
+	 * Directly assigns Handle to object Instance and flags it as pre-registered in the ObjectReferenceCache.
+	 * If supported by the object factory, clients receiving an object creation header with the pre-registered flag
+	 * will look for existing instances registered by this function instead of creating a new instance and
+	 * use the found instance for replication.
+	 * Meant for use by the NetDriver's AssignNetIDToObject function.
+	 * @see UNetDriver::AssignNetIDToObject, UObjectReplicationBridge::PreRegisterNewObjectReferenceHandle
+	 */
+	IRISCORE_API void PreRegisterObjectWithReferenceHandle(const UObject* Instance, FNetRefHandle Handle);
+
 public:
 
 	struct FRootObjectReplicationParams

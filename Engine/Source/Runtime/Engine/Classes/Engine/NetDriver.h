@@ -357,6 +357,7 @@ namespace UE::Net
 namespace UE::Net
 {
 	class FNetTokenStore;
+	class FNetIDVariant;
 
 	class FScopedIgnoreStaticActorDestruction
 	{
@@ -2087,6 +2088,29 @@ public:
 	 * Returns true if the destruction info was sent, false if the actor isn't replicated or dormant/recently dormant.
 	 */
 	bool SendDestructionInfoForLevelUnloadIfDormant(AActor* ThisActor, UNetConnection* Connection);
+
+	/**
+	 * Explicitly generates and assigns a new network ID (FNetRefHandle if using Iris, FNetworkGUID if using generic replication)
+	 * to Object and returns it. This can be used in combination with AssignNetIDToObject to associate actor instances
+	 * that are spawned manually for replication, as opposed to the default behavior of letting the engine spawn
+	 * the client's instance of a replicated actor automatically.
+	 * This function would typically be called on a server, and the caller is responsible for communicating
+	 * the returned ID to the remote/client side and calling AssignNetIDToObject to associate the ID with
+	 * the client instance of the object.
+	 * Only actors or Iris root objects are supported.
+	 * @see UNetDriver::AssignNetIDToObject
+	 */
+	ENGINE_API UE::Net::FNetIDVariant CreateNetIDForObject(UObject* Object);
+
+	/**
+	 * Explicitly assigns NetID to Object. Can be called on clients that have received a NetID generated on
+	 * the server by a call to CreateNetIDForObject. These functions can be used to associate actor instances
+	 * that are spawned manually for replication, as opposed to the default behavior of letting the engine spawn
+	 * the client's instance of a replicated actor automatically.
+	 * Only actors or Iris root objects are supported.
+	 * @see UNetDriver::CreateNetIDForObject
+	 */
+	ENGINE_API void AssignNetIDToObject(UE::Net::FNetIDVariant NetID, const UObject* Object);
 
 protected:
 

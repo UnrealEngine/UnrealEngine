@@ -66,5 +66,7 @@ public class OnlineSubsystemUtils : ModuleRules
 		}
 
 		PublicDependencyModuleNames.Add("OnlineSubsystem");
+
+		SetupIrisSupport(Target);
 	}
 }

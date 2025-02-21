@@ -225,6 +225,29 @@ FNetRefHandle FObjectReferenceCache::CreateObjectReferenceHandle(const UObject* 
 	return Ref.GetRefHandle();
 }
 
+FNetRefHandle FObjectReferenceCache::PreRegisterObjectReferenceHandle(const UObject* Object)
+{
+	if (IsAuthority())
+	{
+		FNetObjectReference Ref;
+		CreateObjectReferenceInternal(Object, Ref);
+		FCachedNetObjectReference* CachedRef = ReferenceHandleToCachedReference.Find(Ref.GetRefHandle());
+		if (CachedRef)
+		{
+			CachedRef->bIsPreRegistered = true;
+		}
+
+		return Ref.GetRefHandle();
+	}
+	else
+	{
+		UE_LOG_REFERENCECACHE(Error, TEXT("FObjectReferenceCache::PreRegisterObjectReferenceHandle attempted to create new handle for object %s but this is not the reference authority (it's a client)."), *GetFullNameSafe(Object));
+		ensureMsgf(false, TEXT("FObjectReferenceCache::PreRegisterObjectReferenceHandle attempted to create new handle without having reference authority."));
+	}
+
+	return FNetRefHandle::GetInvalid();
+}
+
 bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object, FNetObjectReference& OutReference)
 {
 	if (!IsValid(Object))
@@ -522,6 +545,27 @@ void FObjectReferenceCache::AddRemoteReference(FNetRefHandle RefHandle, const UO
 	}
 }
 
+void FObjectReferenceCache::AddPreRegisteredReference(FNetRefHandle RefHandle, const UObject* Object)
+{
+	if (!IsAuthority())
+	{
+		// Promote to full handle
+		FNetRefHandle CompleteRefHandle = FNetRefHandleManager::MakeNetRefHandle(RefHandle.GetId(), ReplicationSystem->GetId());
+
+		AddRemoteReference(CompleteRefHandle, Object);
+
+		if (FCachedNetObjectReference* CacheObjectPtr = ReferenceHandleToCachedReference.Find(CompleteRefHandle))
+		{
+			CacheObjectPtr->bIsPreRegistered = true;
+		}
+	}
+	else
+	{
+		UE_LOG_REFERENCECACHE(Error, TEXT("FObjectReferenceCache::AddPreRegisteredReference attempted to associate handle %s with object %s on the reference authority (server)."), *RefHandle.ToString(), *GetFullNameSafe(Object));
+		ensureMsgf(false, TEXT("FObjectReferenceCache::AddPreRegisteredReference attempted to associate a handle with an object on the reference authority."));
+	}
+}
+
 void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObject* Object)
 {
 	// Cleanup cached data for dynamic instance
@@ -639,10 +683,25 @@ UObject* FObjectReferenceCache::GetObjectFromReferenceHandle(FNetRefHandle RefHa
 	return ResolvedObject;
 }
 
+UObject* FObjectReferenceCache::GetPreRegisteredObjectFromReferenceHandle(FNetRefHandle RefHandle)
+{
+	FCachedNetObjectReference* CachedObject = ReferenceHandleToCachedReference.Find(RefHandle);
+
+	UObject* ResolvedObject = (CachedObject && CachedObject->bIsPreRegistered) ? CachedObject->Object.Get() : nullptr;
+
+	return ResolvedObject;
+}
+
 bool FObjectReferenceCache::IsNetRefHandleBroken(FNetRefHandle RefHandle, bool bMustBeRegistered) const
 {
 	const FCachedNetObjectReference* CacheObjectPtr = ReferenceHandleToCachedReference.Find(RefHandle);	
 	return CacheObjectPtr ? CacheObjectPtr->bIsBroken : bMustBeRegistered;
+}
+
+bool FObjectReferenceCache::IsNetRefHandlePreRegistered(FNetRefHandle RefHandle) const
+{
+	const FCachedNetObjectReference* CacheObjectPtr = ReferenceHandleToCachedReference.Find(RefHandle);
+	return CacheObjectPtr ? CacheObjectPtr->bIsPreRegistered : false;
 }
 
 bool FObjectReferenceCache::IsNetRefHandlePending(FNetRefHandle NetRefHandle, const FPendingBatches& PendingBatches) const

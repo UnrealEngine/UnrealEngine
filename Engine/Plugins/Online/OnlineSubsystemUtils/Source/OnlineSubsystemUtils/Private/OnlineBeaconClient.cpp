@@ -479,13 +479,13 @@ void AOnlineBeaconClient::NotifyControlMessage(UNetConnection* Connection, uint8
 			}
 		case NMT_BeaconAssignGUID:
 			{
-				FNetworkGUID NetGUID;
+				UE::Net::FNetIDVariant NetID;
 
-				if (FNetControlMessage<NMT_BeaconAssignGUID>::Receive(Bunch, NetGUID))
+				if (FNetControlMessage<NMT_BeaconAssignGUID>::Receive(Bunch, NetID))
 				{
-					if (NetGUID.IsValid())
+					if (NetID.IsValid())
 					{
-						Connection->Driver->GetNetGuidCache()->RegisterNetGUID_Client(NetGUID, this);
+						Connection->Driver->AssignNetIDToObject(NetID, this);
 
 						FString BeaconType = GetBeaconType();
 						FNetControlMessage<NMT_BeaconNetGUIDAck>::Send(Connection, BeaconType);

@@ -223,6 +223,7 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetActorFactory::CreateAndFillHea
 		// Fill in Header
 		Header->ArchetypeReference = ActorBridge->GetOrCreateObjectReference(Archetype);
 		Header->bUsePersistentLevel = (UE::Net::Private::SerializeNewActorOverrideLevel == 0) || (ActorBridge->GetNetDriver()->GetWorld()->PersistentLevel == ActorLevel);
+		Header->bIsPreRegistered = ActorBridge->IsNetRefHandlePreRegistered(Handle);
 
 		if (!Header->bUsePersistentLevel)
 		{
@@ -365,8 +366,28 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 		return Result;
 	}
 
-	// For dynamic actors, spawn a new actor using the provided information
+	// For dynamic actors, spawn a new actor using the provided information, or find a pre-registered actor
 	const FDynamicActorNetCreationHeader* DynamicHeader = static_cast<const FDynamicActorNetCreationHeader*>(Header);
+
+	// If pre-registered, look for existing instance.
+	if (DynamicHeader->bIsPreRegistered)
+	{
+		UObject* FoundObject = Bridge->GetPreRegisteredObject(Context.Handle);
+		if (!FoundObject)
+		{
+			UE_LOG(LogIris, Error, TEXT("UNetActorFactory::InstantiateReplicatedObjectFromHeader Unable to find pre-registered actor: %s"), *Context.Handle.ToString());
+			return FInstantiateResult();
+		}
+
+		FInstantiateResult Result{ .Instance = FoundObject };
+
+		if (NetDriver->ShouldClientDestroyActor(Cast<AActor>(FoundObject)))
+		{
+			Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
+		}
+
+		return Result;
+	}
 
 	// Find archetype
 	AActor* Archetype = Cast<AActor>(Bridge->ResolveObjectReference(DynamicHeader->ArchetypeReference, Context.ResolveContext));
@@ -622,6 +643,8 @@ bool FDynamicActorNetCreationHeader::Serialize(const FCreationHeaderContext& Con
 	static constexpr float RotationEpsilon = 0.001f;
 	WriteRotator(Writer, SpawnInfo.Rotation, DefaultSpawnInfo.Rotation, RotationEpsilon);
 
+	Writer->WriteBool(bIsPreRegistered);
+
 	if (Writer->WriteBool(CustomCreationDataBitCount > 0))
 	{
 		Writer->WriteBits(CustomCreationDataBitCount - 1U, 16U);
@@ -653,6 +676,8 @@ bool FDynamicActorNetCreationHeader::Deserialize(const FCreationHeaderContext& C
 
 	ReadRotator(Reader, SpawnInfo.Rotation, DefaultSpawnInfo.Rotation);
 	
+	bIsPreRegistered = Reader->ReadBool();
+
 	if (Reader->ReadBool())
 	{
 		CustomCreationDataBitCount = 1U + Reader->ReadBits(16U);

@@ -25,6 +25,7 @@
 #include "EngineUtils.h"
 #include "Net/NetworkProfiler.h"
 #include "Engine/PackageMapClient.h"
+#include "Net/NetIDVariant.h"
 #include "Net/RepLayout.h"
 #include "Net/DataReplication.h"
 #include "Engine/ControlChannel.h"
@@ -58,6 +59,7 @@
 #include "Iris/Core/IrisProfiler.h"
 #include "Iris/Core/IrisMemoryTracker.h"
 #include "Net/Experimental/Iris/DataStreamChannel.h"
+#include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationView.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
@@ -6904,7 +6906,7 @@ void UNetDriver::SetWorld(class UWorld* InWorld)
 			}
 			else
 			{
-				UE::Net::FReplicationSystemUtil::BeginReplicationForActorsInWorld(InWorld);
+				UE::Net::FReplicationSystemUtil::BeginReplicationForActorsInWorldForNetDriver(InWorld, this);
 			}
 		}
 		else
@@ -7187,7 +7189,7 @@ void UNetDriver::SetReplicationSystem(UReplicationSystem* InReplicationSystem)
 		// When we run using Iris, we use ReplicationSystemId as our unique identifier
 		NetTraceId = ReplicationSystem->GetId();
 
-		UE::Net::FReplicationSystemUtil::BeginReplicationForActorsInWorld(GetWorld());
+		UE::Net::FReplicationSystemUtil::BeginReplicationForActorsInWorldForNetDriver(GetWorld(), this);
 	}
 }
 
@@ -8658,6 +8660,89 @@ void UNetDriver::UpdateNetworkStats()
 				Client->InPacketsThisFrame = 0;
 				Client->OutPacketsThisFrame = 0;
 			}
+		}
+	}
+}
+
+UE::Net::FNetIDVariant UNetDriver::CreateNetIDForObject(UObject* Object)
+{
+	using namespace UE::Net;
+
+#if UE_WITH_IRIS
+	if (bIsUsingIris)
+	{
+		if (ReplicationSystem)
+		{
+			UObjectReplicationBridge* ObjectBridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
+			if (ObjectBridge)
+			{
+				FNetRefHandle AllocatedRefHandle = ObjectBridge->PreRegisterNewObjectReferenceHandle(Object);
+				return FNetIDVariant(AllocatedRefHandle);
+			}
+			else
+			{
+				UE_LOG(LogNet, Warning, TEXT("UNetDriver::CreateNetIDForObject: failed to assign a NetRefHandle for object %s, no ObjectBridge. NetDriver %s."), *GetFullNameSafe(Object), *GetFullName());
+			}
+		}
+		else
+		{
+			UE_LOG(LogNet, Warning, TEXT("UNetDriver::CreateNetIDForObject: failed to assign a NetRefHandle for object %s, no ReplicationSystem. NetDriver %s."), *GetFullNameSafe(Object), *GetFullName());
+			ensureMsgf(false, TEXT("ReplicationSystem is null"));
+		}
+
+		return FNetIDVariant(FNetRefHandle());
+	}
+	else
+#endif
+	{
+		FNetworkGUID GUID = GuidCache->AssignNewNetGUID_Server(Object);
+		return FNetIDVariant(GUID);
+	}
+}
+
+void UNetDriver::AssignNetIDToObject(UE::Net::FNetIDVariant NetID, const UObject* Object)
+{
+#if UE_WITH_IRIS
+	if (bIsUsingIris)
+	{
+		if (NetID.GetVariant().IsType<UE::Net::FNetRefHandle>())
+		{
+			if (ReplicationSystem)
+			{
+				UObjectReplicationBridge* ObjectBridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
+				if (ObjectBridge)
+				{
+					ObjectBridge->PreRegisterObjectWithReferenceHandle(Object, NetID.GetVariant().Get<UE::Net::FNetRefHandle>());
+				}
+				else
+				{
+					UE_LOG(LogNet, Warning, TEXT("UNetDriver::AssignNetIDToObject: failed to register NetID %s for object %s with net driver %s, no ObjectBridge."), *NetID.ToString(), *GetFullNameSafe(Object), *GetFullName());
+				}
+			}
+			else
+			{
+				UE_LOG(LogNet, Warning, TEXT("UNetDriver::AssignNetIDToObject: failed to register NetID %s for object %s with net driver %s, no ReplicationSystem."), *NetID.ToString(), *GetFullNameSafe(Object), *GetFullName());
+				ensureMsgf(false, TEXT("NReplicationSystem is null"));
+			}
+		}
+		else
+		{
+			UE_LOG(LogNet, Warning, TEXT("UNetDriver::AssignNetIDToObject: NetID %s for object %s is not an FNetRefHandle but NetDriver %s is using Iris."), *NetID.ToString(), *GetFullNameSafe(Object), *GetFullName());
+			ensureMsgf(false, TEXT("NetID is not an FNetRefHandle"));
+		}
+	}
+	else
+#endif
+	{
+		if (NetID.GetVariant().IsType<FNetworkGUID>())
+		{
+			GuidCache->RegisterNetGUID_Client(NetID.GetVariant().Get<FNetworkGUID>(), Object);
+		}
+		else
+		{
+			const FString ErrorMessage = FString::Printf(TEXT("UNetDriver::AssignNetIDToObject: NetID %s for object %s is not a NetGUID but NetDriver %s is using generic replication."), *NetID.ToString(), *GetFullNameSafe(Object), *GetFullName());
+			UE_LOG(LogNet, Warning, TEXT("%s"), *ErrorMessage);
+			ensureMsgf(false, TEXT("%s"), *ErrorMessage);
 		}
 	}
 }
