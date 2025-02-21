@@ -6052,11 +6052,9 @@ void AddResolveSceneDepthPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewI
 
 void VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FIntPoint SceneTextureExtent)
 {
-	const FIntPoint FeedbackViewSize = FIntPoint(FMath::Max(SceneTextureExtent.X, 1), FMath::Max(SceneTextureExtent.Y, 1));
-	const uint32 FeedbackTileSize = Views.Num() > 0 ? Views[0].Family->VirtualTextureFeedbackFactor : VirtualTextureScalability::GetVirtualTextureFeedbackFactor();
+	const uint32 FeedbackTileSize = Views.Num() > 0 ? Views[0].Family->VirtualTextureFeedbackFactor : 0;
 	const ERHIFeatureLevel::Type FeatureLevel = Views.Num() > 0 ? Views[0].GetFeatureLevel() : GMaxRHIFeatureLevel;
-	
-	VirtualTexture::BeginFeedback(GraphBuilder, FeedbackViewSize, FeedbackTileSize, FeatureLevel);
+	VirtualTexture::BeginFeedback(GraphBuilder, SceneTextureExtent, FeedbackTileSize, FeatureLevel);
 }
 
 static TAutoConsoleVariable<int32> CVarHalfResDepthNoFastClear(

@@ -179,9 +179,9 @@ void FSlateElementPS::SetVirtualTextureParameters(FMeshDrawSingleShaderBindings&
 	VirtualTexture::GetFeedbackShaderParams(VirtualTextureFeedbackShaderParams);
 
 	const FUintVector4 FeedbackParams{ 
-		VirtualTextureFeedbackShaderParams.Mask, 
-		VirtualTextureFeedbackShaderParams.Shift, 
-		VirtualTextureFeedbackShaderParams.JitterOffset, 
+		VirtualTextureFeedbackShaderParams.TileMask, 
+		VirtualTextureFeedbackShaderParams.TileShift, 
+		VirtualTextureFeedbackShaderParams.TileJitterOffset, 
 		VirtualTextureFeedbackShaderParams.BufferSize };
 
 	FSlateElementVirtualTextureParams VTParams;

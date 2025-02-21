@@ -10,6 +10,13 @@
 #include "VT/VirtualTextureScalability.h"
 #include "VT/VirtualTextureSystem.h"
 
+int32 GVirtualTextureFeedbackDefaultBufferSize = 4 * 1024;
+static FAutoConsoleVariableRef CVarVirtualTextureFeedbackDefaultBufferSize(
+	TEXT("r.vt.FeedbackDefaultBufferSize"),
+	GVirtualTextureFeedbackDefaultBufferSize,
+	TEXT("Virtual texture feedback buffer size for cases where we don't calculate it based on screen size."),
+	ECVF_RenderThreadSafe);
+
 int32 GVirtualTextureFeedbackOverdrawFactor = 2;
 static FAutoConsoleVariableRef CVarVirtualTextureFeedbackOverdrawFactor(
 	TEXT("r.vt.FeedbackOverdrawFactor"),
@@ -264,10 +271,10 @@ void GetFeedbackShaderParams(int32 InFrameIndex, int32 InVirtualTextureFeedbackT
 	// Round to nearest power of two to ensure that shader maths is efficient and sampling sequence logic is simple.
 	InVirtualTextureFeedbackTileSize = AlignVirtualTextureFeedbackTileSize(InVirtualTextureFeedbackTileSize);
 
-	OutParams.Shift = FMath::FloorLog2(InVirtualTextureFeedbackTileSize);
-	OutParams.Mask = InVirtualTextureFeedbackTileSize - 1;
+	OutParams.TileShift = FMath::FloorLog2(InVirtualTextureFeedbackTileSize);
+	OutParams.TileMask = InVirtualTextureFeedbackTileSize - 1;
 	// Use some low(ish) discrepancy sequence to run over every pixel in the virtual texture feedback tile.
-	OutParams.JitterOffset = SampleVirtualTextureFeedbackSequence(InFrameIndex, InVirtualTextureFeedbackTileSize);
+	OutParams.TileJitterOffset = SampleVirtualTextureFeedbackSequence(InFrameIndex, InVirtualTextureFeedbackTileSize);
 	// SampleOffset is used to cycle through all VT samples in a material. It just needs to monotonically increase.
 	OutParams.SampleOffset = InFrameIndex;
 }
@@ -282,27 +289,26 @@ void UpdateViewUniformShaderParameters(FFeedbackShaderParams const& InParams, FV
 {
 	ViewUniformShaderParameters.VTFeedbackBuffer = InParams.BufferUAV;
 	ViewUniformShaderParameters.VirtualTextureFeedbackBufferSize = InParams.BufferSize;
-	ViewUniformShaderParameters.VirtualTextureFeedbackShift = InParams.Shift;
-	ViewUniformShaderParameters.VirtualTextureFeedbackMask = InParams.Mask;
-	ViewUniformShaderParameters.VirtualTextureFeedbackJitterOffset = InParams.JitterOffset;
+	ViewUniformShaderParameters.VirtualTextureFeedbackShift = InParams.TileShift;
+	ViewUniformShaderParameters.VirtualTextureFeedbackMask = InParams.TileMask;
+	ViewUniformShaderParameters.VirtualTextureFeedbackJitterOffset = InParams.TileJitterOffset;
 	ViewUniformShaderParameters.VirtualTextureFeedbackSampleOffset = InParams.SampleOffset;
 }
 
 void BeginFeedback(FRDGBuilder& GraphBuilder, uint32 InBufferSize, ERHIFeatureLevel::Type InFeatureLevel)
 {
-	GVirtualTextureFeedbackBufferResource.Begin(GraphBuilder, InBufferSize, InFeatureLevel);
-}
-
-void BeginFeedback(FRDGBuilder& GraphBuilder, uint32 InBufferSize)
-{
-	BeginFeedback(GraphBuilder, InBufferSize, GMaxRHIFeatureLevel);
+	const uint32 BufferSize = InBufferSize > 0 ? InBufferSize : GVirtualTextureFeedbackDefaultBufferSize;
+	const ERHIFeatureLevel::Type FeatureLevel = InFeatureLevel < ERHIFeatureLevel::Num ? InFeatureLevel : GMaxRHIFeatureLevel;
+	GVirtualTextureFeedbackBufferResource.Begin(GraphBuilder, BufferSize, FeatureLevel);
 }
 
 void BeginFeedback(FRDGBuilder& GraphBuilder, FIntPoint InViewportSize, uint32 InVirtualTextureFeedbackTileSize, ERHIFeatureLevel::Type InFeatureLevel)
 {
-	const int32 FeedbackBufferSize = GetVirtualTextureFeedbackBufferSize(InViewportSize, AlignVirtualTextureFeedbackTileSize(InVirtualTextureFeedbackTileSize));
-	BeginFeedback(GraphBuilder, FeedbackBufferSize, InFeatureLevel);
-
+	const FIntPoint ViewportSize = FIntPoint(FMath::Max(InViewportSize.X, 1), FMath::Max(InViewportSize.Y, 1));
+	const uint32 TileSize = InVirtualTextureFeedbackTileSize > 0 ? InVirtualTextureFeedbackTileSize : VirtualTextureScalability::GetVirtualTextureFeedbackFactor();
+	const uint32 AlignedTileSize = AlignVirtualTextureFeedbackTileSize(TileSize);
+	const uint32 BufferSize = GetVirtualTextureFeedbackBufferSize(ViewportSize, AlignedTileSize);
+	BeginFeedback(GraphBuilder, BufferSize, InFeatureLevel);
 }
 
 void EndFeedback(FRDGBuilder& GraphBuilder)

@@ -42,9 +42,9 @@ namespace VirtualTexture
 	{
 		FRHIUnorderedAccessView* BufferUAV = nullptr;
 		uint32 BufferSize = 0;
-		uint32 Shift = 0;
-		uint32 Mask = 0;
-		uint32 JitterOffset = 0;
+		uint32 TileShift = 0;
+		uint32 TileMask = 0;
+		uint32 TileJitterOffset = 0;
 		uint32 SampleOffset = 0;
 	};
 
@@ -52,8 +52,7 @@ namespace VirtualTexture
 	 * Begin a virtual texture feedback scope. 
 	 * Note that this uses a global FVirtualTextureFeedbackBufferResource object which is then read when calling GetFeedbackShaderParams().
 	 */
-	RENDERER_API void BeginFeedback(FRDGBuilder& GraphBuilder, uint32 InBufferSize);
-	RENDERER_API void BeginFeedback(FRDGBuilder& GraphBuilder, uint32 InBufferSize, ERHIFeatureLevel::Type InFeatureLevel);
+	RENDERER_API void BeginFeedback(FRDGBuilder& GraphBuilder, uint32 InBufferSize = 0, ERHIFeatureLevel::Type InFeatureLevel = GMaxRHIFeatureLevel);
 	void BeginFeedback(FRDGBuilder& GraphBuilder, FIntPoint InViewportSize, uint32 InVirtualTextureFeedbackTileSize, ERHIFeatureLevel::Type InFeatureLevel);
 
 	/** End a virtual texture feedback scope. */
