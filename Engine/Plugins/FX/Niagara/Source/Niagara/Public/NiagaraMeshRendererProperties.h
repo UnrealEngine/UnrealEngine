@@ -228,7 +228,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "SubUV", meta = (DisplayName = "Sub UV Blending Enabled"))
 	uint32 bSubImageBlend : 1;
 
-	/** Enables frustum culling of individual mesh particles */
+	/**
+	Enables frustum culling of individual mesh particles.
+	GPU Scene will already perform per particle culling for meshes renderers, therefore enabling this may result in redundant work.
+	*/
 	UPROPERTY(EditAnywhere, Category = "Visibility")
 	uint32 bEnableFrustumCulling : 1;
 
