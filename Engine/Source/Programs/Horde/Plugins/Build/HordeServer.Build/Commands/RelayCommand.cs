@@ -94,7 +94,7 @@ class RelayCommand : Command
 
 		using GrpcChannel channel = GrpcChannel.ForAddress(ServerUrl);
 		RelayRpc.RelayRpcClient relayGrpcClient = new(channel);
-		AgentRelayClient relayClient = new(ClusterId, AgentId, listenIps.ToList(), nftables, relayGrpcClient, logger);
+		AgentRelayClient relayClient = new(ClusterId, AgentId, listenIps.ToList(), nftables, relayGrpcClient, new DefaultClock(), logger);
 
 		logger.LogInformation("Listening for port mappings...");
 		await relayClient.ListenForPortMappingsAsync(cts.Token);
