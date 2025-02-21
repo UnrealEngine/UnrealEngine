@@ -140,6 +140,8 @@ FDebugDraw::FDebugDraw(UObject* InOwner)
 	: SceneProxyDesc(InOwner)
 	, SceneProxy(new FAnimNextDebugSceneProxy(SceneProxyDesc))
 {
+	check(IsInGameThread());
+
 	SceneInfoData = new FPrimitiveSceneInfoData();
 	SceneInfoData->SceneProxy = SceneProxy;
 	SceneInfoData->OwnerLastRenderTimePtr = nullptr;
@@ -155,11 +157,15 @@ FDebugDraw::FDebugDraw(UObject* InOwner)
 	Scene = InOwner->GetWorld()->Scene;
 
 	Scene->AddPrimitive(&SceneDesc);
+	bIsRegistered = true;
 }
 
-FDebugDraw::~FDebugDraw()
+void FDebugDraw::RemovePrimitive()
 {
+	FWriteScopeLock WriteLock(Lock);
+
 	Scene->RemovePrimitive(&SceneDesc);
+	bIsRegistered = false;
 
 	// Delete the scene info data on the RT as we no longer own it
 	ENQUEUE_RENDER_COMMAND(AnimNextDebugDraw)([SceneInfoData = SceneInfoData](FRHICommandList& RHICmdList)
@@ -170,6 +176,13 @@ FDebugDraw::~FDebugDraw()
 
 void FDebugDraw::Draw()
 {
+	FWriteScopeLock WriteLock(Lock);
+
+	if (!bIsRegistered)
+	{
+		return;
+	}
+
 	// Recalc bounds according to what we need to draw
 	CalcBounds();
 
@@ -188,6 +201,8 @@ void FDebugDraw::Draw()
 
 void FDebugDraw::SetEnabled(bool bInIsEnabled)
 {
+	check(IsInGameThread());
+
 	if(bInIsEnabled != bIsEnabled)
 	{
 		// Update the RT copy of the flag if it differs

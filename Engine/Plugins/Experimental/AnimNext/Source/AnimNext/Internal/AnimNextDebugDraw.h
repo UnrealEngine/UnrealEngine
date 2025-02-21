@@ -11,6 +11,7 @@
 class UObject;
 struct FRigVMDrawInterface;
 struct FAnimNextModuleInstance;
+class UAnimNextWorldSubsystem;
 
 namespace UE::AnimNext
 {
@@ -44,7 +45,6 @@ struct FDebugDraw
 {
 public:
 	explicit FDebugDraw(UObject* InOwner);
-	~FDebugDraw();
 
 	// Draw any debug items in DrawInterface
 	void Draw();
@@ -66,6 +66,9 @@ private:
 
 	void CalcBounds();
 
+	// Unregister the primitive from the RT
+	void RemovePrimitive();
+
 	FCustomSceneProxyDesc SceneProxyDesc;
 	FPrimitiveSceneDesc SceneDesc;
 	FPrimitiveSceneInfoData* SceneInfoData = nullptr;
@@ -79,8 +82,15 @@ private:
 	// Anim thread accessible enabled flag
 	bool bIsEnabled = false;
 
+	// Flag indicating whether we are registered with the RT
+	bool bIsRegistered = false;
+
+	// Lock to prevent unregistration during WT drawing
+	FRWLock Lock;
+
 	friend struct ::FAnimNextModuleInstance;
 	friend struct UE::AnimNext::FModuleEventTickFunction;
+	friend class ::UAnimNextWorldSubsystem;
 };
 
 #endif

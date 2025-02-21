@@ -172,8 +172,8 @@ void UAnimNextWorldSubsystem::UnregisterHandle(UE::AnimNext::FModuleHandle& InOu
 		FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
 		FModuleWriteGuard Guard(&Instance);
 #if UE_ENABLE_DEBUG_DRAWING
-		// Release debug drawing immediately as the renderer will need to know about this before EOF
-		Instance.DebugDraw.Reset();
+		// Remove debug drawing immediately as the renderer will need to know about this before EOF
+		Instance.DebugDraw->RemovePrimitive();
 #endif
 
 		// Remove all tick dependencies immediately, as once the handle has been invalidated there is no way for external systems to remove their dependencies
