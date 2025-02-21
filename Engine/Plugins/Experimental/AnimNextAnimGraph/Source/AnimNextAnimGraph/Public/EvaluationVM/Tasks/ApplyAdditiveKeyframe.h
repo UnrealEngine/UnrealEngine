@@ -7,6 +7,13 @@
 
 #include "ApplyAdditiveKeyframe.generated.h"
 
+struct FInputScaleBiasClamp;
+
+namespace UE::AnimNext
+{
+	struct FKeyframeState;
+}
+
 /*
  * Apply Additive Keyframe Task
  *
@@ -22,11 +29,23 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextApplyAdditiveKeyframeTask : public FAnimNe
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextApplyAdditiveKeyframeTask)
 
 	static FAnimNextApplyAdditiveKeyframeTask Make(float BlendWeight);
+	static FAnimNextApplyAdditiveKeyframeTask Make(const FName& AlphaSourceCurveName, const int8 AlphaCurveInputIndex, TFunction<float(float)> InputScaleBiasClampFn);
 
 	// Task entry point
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
+	// @TODO: Move this into shared method
+	// Compute the current alpha value for curves or return the interpolation alpha otherwise
+	float GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const;
+
 	// How much weight between the additive identity and the additive pose to apply: lerp(identity, additive, weight)
 	UPROPERTY()
 	float BlendWeight = 0.0f;
+
+	// The curve to evaluate and extract the interpolation alpha between the two input keyframes
+	FName AlphaSourceCurveName = NAME_None;
+
+	int8 AlphaCurveInputIndex = INDEX_NONE;
+
+	TFunction<float(float)> InputScaleBiasClampFn = nullptr;
 };

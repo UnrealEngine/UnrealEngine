@@ -25,8 +25,7 @@ void FPassthroughBlendTrait::FInstanceData::Construct(const FExecutionContext& C
 {
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 
-	InternalAlpha = SharedData->GetAlpha(Binding);
-	ComputedAlphaValue = InternalAlpha;
+	ComputedAlphaValue = SharedData->GetAlpha(Binding);;
 	AlphaBoolBlend = SharedData->GetAlphaBoolBlend(Binding);
 	AlphaScaleBiasClamp = SharedData->AlphaScaleBiasClamp;
 }
@@ -38,8 +37,7 @@ void FPassthroughBlendTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, 
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-	InstanceData->InternalAlpha = SharedData->GetAlpha(Binding);
-	InstanceData->ComputedAlphaValue = ComputeAlphaValue(SharedData->GetAlphaInputType(Binding), SharedData, InstanceData, TraitState.GetDeltaTime());
+	InstanceData->ComputedAlphaValue = ComputeAlphaValue(SharedData->GetAlphaInputType(Binding), SharedData, InstanceData, Binding, TraitState.GetDeltaTime());
 
 	InstanceData->AlphaBoolBlend.Reinitialize();
 	InstanceData->AlphaScaleBiasClamp.Reinitialize();
@@ -54,7 +52,8 @@ void FPassthroughBlendTrait::PreUpdate(FUpdateTraversalContext& Context, const T
 
 	const float DeltaTime = TraitState.GetDeltaTime();
 	InstanceData->DeltaTime = DeltaTime;
-	InstanceData->ComputedAlphaValue = ComputeAlphaValue(SharedData->GetAlphaInputType(Binding), SharedData, InstanceData, DeltaTime);
+
+	InstanceData->ComputedAlphaValue = ComputeAlphaValue(SharedData->GetAlphaInputType(Binding), SharedData, InstanceData, Binding, DeltaTime);
 }
 
 // IEvaluate impl
@@ -91,7 +90,7 @@ void FPassthroughBlendTrait::PostEvaluate(FEvaluateTraversalContext& Context, co
 }
 
 
-float FPassthroughBlendTrait::ComputeAlphaValue(const EAnimAlphaInputType AlphaInputType, const FPassthroughBlendTraitSharedData* SharedData, FInstanceData* InstanceData, float DeltaTime)
+float FPassthroughBlendTrait::ComputeAlphaValue(const EAnimAlphaInputType AlphaInputType, const FPassthroughBlendTraitSharedData* SharedData, FInstanceData* InstanceData, const TTraitBinding<IUpdate>& Binding, float DeltaTime)
 {
 	// alpha handlers
 	float CurrentAlpha = 0.f;
@@ -100,12 +99,12 @@ float FPassthroughBlendTrait::ComputeAlphaValue(const EAnimAlphaInputType AlphaI
 	{
 		case EAnimAlphaInputType::Float:
 		{
-			CurrentAlpha = SharedData->AlphaScaleBias.ApplyTo(InstanceData->AlphaScaleBiasClamp.ApplyTo(InstanceData->InternalAlpha, DeltaTime));
+			CurrentAlpha = SharedData->AlphaScaleBias.ApplyTo(InstanceData->AlphaScaleBiasClamp.ApplyTo(SharedData->GetAlpha(Binding), DeltaTime));
 			break;
 		}
 		case EAnimAlphaInputType::Bool:
 		{
-			CurrentAlpha = InstanceData->AlphaBoolBlend.ApplyTo(SharedData->bAlphaBoolEnabled, DeltaTime);
+			CurrentAlpha = InstanceData->AlphaBoolBlend.ApplyTo(SharedData->GetbAlphaBoolEnabled(Binding), DeltaTime);
 			break;
 		}
 		case EAnimAlphaInputType::Curve:

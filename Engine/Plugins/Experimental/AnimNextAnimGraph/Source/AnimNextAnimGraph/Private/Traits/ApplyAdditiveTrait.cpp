@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Traits/ApplyAdditiveTrait.h"
+#include "TraitInterfaces/Args/IAlphaInputArgs.h"
 
 #include "Animation/AnimTypes.h"
 #include "TraitCore/ExecutionContext.h"
@@ -18,6 +19,7 @@ namespace UE::AnimNext
 		GeneratorMacro(IUpdateTraversal) \
 		GeneratorMacro(IContinuousBlend) \
 
+	// Note: We don't require IAlphaInputArgs, as an IContinuousBlend can override our alpha
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FApplyAdditiveTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
 
@@ -45,7 +47,20 @@ namespace UE::AnimNext
 			Binding.GetStackInterface(ContinuousBlendTrait);
 
 			const float Alpha = ContinuousBlendTrait.GetBlendWeight(Context, 1);
-			Context.AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(Alpha));
+
+			// @TODO: Note in review, we could make this dissapear with some templating, But that approach doesn't scale well.
+			// Whenver the task may be very custom and have multiple considerations other than alpha. Expect consumers to perform this logic.
+			TTraitBinding<IAlphaInputArgs> AlphaInputArgsTrait;
+			if (Binding.GetStackInterface(AlphaInputArgsTrait) && AlphaInputArgsTrait.GetAlphaInputType(Context) == EAnimAlphaInputType::Curve)
+			{
+				// Assume weight for additive is on the base, not additive itself
+				static constexpr int32 AlphaSourceInputKeyframeIndex = 0;
+				Context.AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(AlphaInputArgsTrait.GetAlphaCurveName(Context), AlphaSourceInputKeyframeIndex, AlphaInputArgsTrait.GetInputScaleBiasClampCallback(Context)));
+			}
+			else
+			{
+				Context.AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(Alpha));
+			}
 		}
 		else
 		{
@@ -121,7 +136,20 @@ namespace UE::AnimNext
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		check(SharedData);
 
-		const float Alpha = SharedData->GetAlpha(Binding);
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		check(InstanceData);
+
+		float Alpha = 1.0f;
+		TTraitBinding<IAlphaInputArgs> AlphaInputArgsTrait;
+		if (Binding.GetStackInterface(AlphaInputArgsTrait))
+		{
+			Alpha = AlphaInputArgsTrait.GetCurrentAlphaValue(Context);
+		}
+		else
+		{
+			// @TODO: Fallback path, to be removed
+			Alpha = SharedData->GetAlpha(Binding);
+		}
 
 		if (ChildIndex == 0)
 		{

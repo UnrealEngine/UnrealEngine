@@ -68,7 +68,6 @@ struct FPassthroughBlendTrait : FAdditiveTrait, IUpdate, IEvaluate
 		FInputScaleBiasClamp AlphaScaleBiasClamp;
 
 		float DeltaTime = 0.f;
-		float InternalAlpha = 1.f;
 		float ComputedAlphaValue = 0.f;
 
 		void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
@@ -81,7 +80,7 @@ struct FPassthroughBlendTrait : FAdditiveTrait, IUpdate, IEvaluate
 	// IEvaluate impl
 	virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
 
-	static float ComputeAlphaValue(const EAnimAlphaInputType AlphaInputType, const FPassthroughBlendTraitSharedData* SharedData, FInstanceData* InstanceData, float DeltaTime);
+	static float ComputeAlphaValue(const EAnimAlphaInputType AlphaInputType, const FPassthroughBlendTraitSharedData* SharedData, FInstanceData* InstanceData, const TTraitBinding<IUpdate>& Binding, float DeltaTime);
 };
 
 } // namespace UE::AnimNext

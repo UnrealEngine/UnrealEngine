@@ -26,7 +26,12 @@ struct FAnimNextApplyAdditiveTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY()
 	FAnimNextTraitHandle Additive;
 
-	/** How much to apply our addtive, default is 1. */
+	/** 
+	 * Deprecated. Please add an IAlphaInputArgs addtive trait to set alpha.
+	 * @TODO: Remove pre 5.6 once removing latents doesn't cause crash
+	 * 
+	 * How much to apply our addtive, default is 1. 
+	 */
 	UPROPERTY(EditAnywhere, Category = "Default")
 	float Alpha = 1.0f;
 

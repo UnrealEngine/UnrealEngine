@@ -14,6 +14,15 @@ FAnimNextApplyAdditiveKeyframeTask FAnimNextApplyAdditiveKeyframeTask::Make(floa
 	return Task;
 }
 
+FAnimNextApplyAdditiveKeyframeTask FAnimNextApplyAdditiveKeyframeTask::Make(const FName& AlphaSourceCurveName, const int8 AlphaCurveInputIndex, TFunction<float(float)> InputScaleBiasClampFn)
+{
+	FAnimNextApplyAdditiveKeyframeTask Task;
+	Task.AlphaSourceCurveName = AlphaSourceCurveName;
+	Task.AlphaCurveInputIndex = AlphaCurveInputIndex;
+	Task.InputScaleBiasClampFn = MoveTemp(InputScaleBiasClampFn);
+	return Task;
+}
+
 void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 {
 	using namespace UE::AnimNext;
@@ -43,6 +52,8 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::AnimNext::FEvaluationVM& VM
 		return;
 	}
 
+	const float AdditiveWeight = GetInterpolationAlpha(BaseKeyframe.Get(), AdditiveKeyframe.Get());
+
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
 		check(BaseKeyframe->Pose.GetNumBones() == AdditiveKeyframe->Pose.GetNumBones());
@@ -53,11 +64,11 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::AnimNext::FEvaluationVM& VM
 		{
 			BlendWithIdentityAndAccumulateMesh(
 				BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(), 
-				AdditiveKeyframe->Pose.GetLODBoneIndexToParentLODBoneIndexMap(), BlendWeight);
+				AdditiveKeyframe->Pose.GetLODBoneIndexToParentLODBoneIndexMap(), AdditiveWeight);
 		}
 		else
 		{
-			BlendWithIdentityAndAccumulate(BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(), BlendWeight);
+			BlendWithIdentityAndAccumulate(BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(), AdditiveWeight);
 		}
 
 		NormalizeRotations(BaseTransformsView);
@@ -65,13 +76,34 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::AnimNext::FEvaluationVM& VM
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
 	{
-		BaseKeyframe->Curves.Accumulate(AdditiveKeyframe->Curves, BlendWeight);
+		BaseKeyframe->Curves.Accumulate(AdditiveKeyframe->Curves, AdditiveWeight);
 	}
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
 	{
-		UE::Anim::Attributes::AccumulateAttributes(AdditiveKeyframe->Attributes, BaseKeyframe->Attributes, BlendWeight, AAT_None);
+		UE::Anim::Attributes::AccumulateAttributes(AdditiveKeyframe->Attributes, BaseKeyframe->Attributes, AdditiveWeight, AAT_None);
 	}
 
 	VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(BaseKeyframe));
+}
+
+float FAnimNextApplyAdditiveKeyframeTask::GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const
+{
+	float Alpha = BlendWeight;
+
+	if (AlphaSourceCurveName != NAME_None && AlphaCurveInputIndex != INDEX_NONE)
+	{
+		if (ensure(KeyframeA != nullptr && KeyframeB != nullptr))
+		{
+			const FBlendedCurve& Curves = AlphaCurveInputIndex == 0 ? KeyframeA->Curves : KeyframeB->Curves;
+			Alpha = Curves.Get(AlphaSourceCurveName); // if the curve does not exist, it returns 0.f
+
+			if (InputScaleBiasClampFn.IsSet())
+			{
+				Alpha = InputScaleBiasClampFn(Alpha);
+			}
+		}
+	}
+
+	return FMath::Clamp(Alpha, 0.0f, 1.0f);
 }
