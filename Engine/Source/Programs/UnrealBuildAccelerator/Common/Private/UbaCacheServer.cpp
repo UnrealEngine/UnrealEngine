@@ -153,13 +153,14 @@ namespace uba
 
 	struct CacheServer::Bucket
 	{
-		Bucket(u64 id, u32 version) : m_pathTable(IsCaseInsensitive(id), 0, 0, version) {}
+		Bucket(u64 id, u32 version) : m_id(id), m_pathTable(IsCaseInsensitive(id), 0, 0, version) {}
 		ReaderWriterLock m_cacheEntryLookupLock;
 		UnorderedMap<CasKey, CacheEntries> m_cacheEntryLookup;
 
 		CompactPathTable m_pathTable;
 		CompactCasKeyTable m_casKeyTable;
 
+		u64 m_id;
 		u64 totalEntryCount;
 		u64 totalEntrySize;
 		Atomic<bool> hasDeletedEntries;
@@ -397,6 +398,19 @@ namespace uba
 
 		void WriteBytes(const void* data, u64 size)
 		{
+			if (size > TempBufferSize)
+			{
+				if (tempBufferPos)
+				{
+					written += tempBufferPos;
+					success &= file.Write(tempBuffer, tempBufferPos);
+					tempBufferPos = 0;
+				}
+				success &= file.Write(data, size);
+				written += size;
+				return;
+			}
+
 			u8* readPos = (u8*)data;
 			u64 left = size;
 			while (left)
@@ -453,7 +467,7 @@ namespace uba
 		FileAccessor file;
 	};
 
-	bool CacheServer::SaveBucket(u64 bucketId, Bucket& bucket, Vector<u8>& temp)
+	bool CacheServer::SaveBucket(Bucket& bucket, Vector<u8>& temp)
 	{
 		u64 saveStart = GetTime();
 
@@ -463,7 +477,7 @@ namespace uba
 			return false;
 		bucketsDir.EnsureEndsWithSlash();
 		StringBuffer<MaxPath> bucketsFile(bucketsDir);
-		bucketsFile.AppendValue(bucketId);
+		bucketsFile.AppendValue(bucket.m_id);
 
 		FileWriter file(m_logger, bucketsFile.data);
 		
@@ -511,33 +525,51 @@ namespace uba
 
 	bool CacheServer::SaveNoLock()
 	{
-		if (m_dbfileDirty)
-		{
-			StringBuffer<MaxPath> fileName(m_rootDir);
-			fileName.EnsureEndsWithSlash().Append(TC("cachedb"));
-
-			FileWriter file(m_logger, fileName.data);
-		
-			if (!file.Create())
-				return false;
-
-			file.Write(CacheFileVersion);
-
-			file.Write(m_creationTime);
-
-			if (!file.Close())
-				return false;
-			m_dbfileDirty = false;
-		}
-
-		StringBuffer<MaxPath> bucketsDir(m_rootDir);
-		bucketsDir.EnsureEndsWithSlash().Append(TC("buckets"));
-		if (!m_storage.CreateDirectory(bucketsDir.data))
+		if (!SaveDbNoLock())
 			return false;
-		bucketsDir.EnsureEndsWithSlash();
 
 		Atomic<bool> success = true;
 
+		DeleteEmptyBuckets();
+
+		m_server.ParallelFor(GetBucketWorkerCount(), m_buckets, [&, temp = Vector<u8>()](auto& it) mutable
+			{
+				Bucket& bucket = it->second;
+				if (!bucket.needsSave)
+					return;
+				if (SaveBucket(bucket, temp))
+					bucket.needsSave = false;
+				else
+					success = false;
+			});
+
+		return success;
+	}
+
+	bool CacheServer::SaveDbNoLock()
+	{
+		if (!m_dbfileDirty)
+			return true;
+		StringBuffer<MaxPath> fileName(m_rootDir);
+		fileName.EnsureEndsWithSlash().Append(TC("cachedb"));
+
+		FileWriter file(m_logger, fileName.data);
+		
+		if (!file.Create())
+			return false;
+
+		file.Write(CacheFileVersion);
+
+		file.Write(m_creationTime);
+
+		if (!file.Close())
+			return false;
+		m_dbfileDirty = false;
+		return true;
+	}
+
+	bool CacheServer::DeleteEmptyBuckets()
+	{
 		for (auto it=m_buckets.begin(); it!=m_buckets.end();)
 		{
 			Bucket& bucket = it->second;
@@ -553,19 +585,7 @@ namespace uba
 			m_logger.Detail(TC("    Bucket %u was empty. Deleted"), bucket.index);
 			it = m_buckets.erase(it);
 		}
-
-		m_server.ParallelFor(GetBucketWorkerCount(), m_buckets, [&, temp = Vector<u8>()](auto& it) mutable
-			{
-				Bucket& bucket = it->second;
-				if (!bucket.needsSave)
-					return;
-				if (SaveBucket(it->first, bucket, temp))
-					bucket.needsSave = false;
-				else
-					success = false;
-			});
-
-		return success;
+		return true;
 	}
 
 	void CacheServer::SetForceFullMaintenance()
@@ -1080,6 +1100,17 @@ namespace uba
 		if (shouldExit && shouldExit())
 			return true;
 
+
+		bool shouldSave = allowSave && (entriesAdded || deletedCasCount || deleteEntryCount || forceAllSteps);
+
+		Event saveCasEvent(true);
+		Event saveDbEvent(true);
+		if (shouldSave)
+		{
+			m_server.AddWork([&](const WorkContext&) { m_storage.SaveCasTable(false, false); saveCasEvent.Set(); }, 1, TC("SaveCas"));
+			m_server.AddWork([&](const WorkContext&) { SaveDbNoLock(); saveDbEvent.Set(); }, 1, TC("SaveDb"));
+		}
+
 		u64 maxCommittedMemory = 0;
 
 		m_server.ParallelFor(workerCountToUseForBuckets, sortedBuckets, [&](auto& it)
@@ -1087,6 +1118,17 @@ namespace uba
 			u64 bucketStartTime = GetTime();
 
 			Bucket& bucket = **it;
+
+			auto saveGuard = MakeGuard([&]()
+				{
+					if (shouldSave && !bucket.m_cacheEntryLookup.empty())
+					{
+						Vector<u8> temp;
+						if (SaveBucket(bucket, temp))
+							bucket.needsSave = false;
+					}
+				});
+
 			auto deleteContext = MakeGuard([&]() { delete bucket.m_maintenanceContext; bucket.m_maintenanceContext = nullptr; });
 
 			if (!bucket.hasDeletedEntries && !forceAllSteps)
@@ -1230,16 +1272,16 @@ namespace uba
 				m_logger.Detail(TC("    Bucket %u Updated cache entries with new tables (%s)"), bucket.index, TimeToText(GetTime() - updateEntriesStart).str);
 			}
 
+			{
+				SCOPED_FUTEX(globalStatsLock, l);
+				maxCommittedMemory = Max(maxCommittedMemory, memoryBlock.writtenSize);
+			}
 			bucket.needsSave = true;
 
 			u64 longestUnusedSeconds = 0;
 			if (bucket.oldestUsedTime)
 				longestUnusedSeconds = GetFileTimeAsSeconds(now - m_creationTime - bucket.oldestUsedTime);
 			m_logger.Info(TC("    Bucket %u Done (%s). CacheEntries: %s (%s) PathTable: %s CasTable: %s LongestUnused: %s"), bucket.index, TimeToText(GetTime() - bucketStartTime).str, CountToText(bucket.totalEntryCount).str, BytesToText(bucket.totalEntrySize).str, BytesToText(bucket.m_pathTable.GetSize()).str, BytesToText(bucket.m_casKeyTable.GetSize()).str, TimeToText(MsToTime(longestUnusedSeconds*1000), true).str);
-
-			SCOPED_FUTEX(globalStatsLock, l);
-			maxCommittedMemory = Max(maxCommittedMemory, memoryBlock.writtenSize);
-
 		}, AsView(TC("")), true);
 
 		// Need to make sure all cas entries are dropped before saving cas table
@@ -1249,15 +1291,11 @@ namespace uba
 		if (TimeToMs(dropCasDuration) > 10)
 			m_logger.Detail(TC("  Done deleting cas files (%s)"), TimeToText(dropCasDuration).str);
 
-		if (allowSave && (entriesAdded || deletedCasCount || deleteEntryCount || forceAllSteps))
+		if (shouldSave)
 		{
-			u64 saveStart = GetTime();
-			m_logger.Detail(TC("  Saving to disk (v%u)"), CacheFileVersion);
-			Event saveCasEvent(true);
-			m_server.AddWork([&](const WorkContext&) { m_storage.SaveCasTable(false, false); saveCasEvent.Set(); }, 1, TC("SaveCas"));
-			SaveNoLock();
+			DeleteEmptyBuckets();
 			saveCasEvent.IsSet();
-			m_logger.Detail(TC("  Save Done (%s)"), TimeToText(GetTime() - saveStart).str);
+			saveDbEvent.IsSet();
 		}
 
 		u64 oldestTime = oldest ? GetFileTimeAsTime(now - (m_creationTime + oldest)) : 0;
@@ -1646,6 +1684,7 @@ namespace uba
 		bool hasAllContent = true;
 		reader.SetPosition(outputStartOffset);
 		u64 left = outputCount;
+		UnorderedSet<CasKey> requestedOutputs;
 		while (left--)
 		{
 			u32 outputOffset = u32(reader.Read7BitEncoded());
@@ -1657,11 +1696,12 @@ namespace uba
 
 			bytesForOutput += Get7BitEncodedCount(casKeyOffset);
 
-			if (!m_storage.EnsureCasFile(casKey, nullptr))
-			{
-				writer.Write7BitEncoded(outputOffset);
-				hasAllContent = false;
-			}
+			if (!requestedOutputs.insert(casKey).second)
+				continue;
+			if (m_storage.EnsureCasFile(casKey, nullptr))
+				continue;
+			writer.Write7BitEncoded(outputOffset);
+			hasAllContent = false;
 		}
 
 		// Write outputs into buffer for entry

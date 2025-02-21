@@ -31,7 +31,7 @@ namespace uba
 			GetFullPathNameW(TC("~/" UE_APP_NAME), sizeof_array(buf), buf, nullptr);
 		return buf;
 		}();
-	u32				DefaultProcessorCount = []() { return GetLogicalProcessorCount(); }();
+	u32				DefaultWorkerCount = []() { return GetLogicalProcessorCount() + 4; }();
 
 	int PrintHelp(const tchar* message)
 	{
@@ -56,6 +56,7 @@ namespace uba
 		logger.Info(TC("  -nomaintenance          Skip all maintenance"));
 		logger.Info(TC("  -crash                  Force a crash (for testing)"));
 		logger.Info(TC("  -nosignalhandler        Will not hook up signal handler"));
+		logger.Info(TC("  -maxworkers=<number>    Max number of workers used by cache server. Defaults to \"%u\""), DefaultWorkerCount);
 
 		logger.Info(TC(" Example of how to register crypto key to cache server (when -http=80 is provided)"));
 		logger.Info(TC("   curl http://localhost/addcrypto?3f58aa57466db9999213456789123445"));
@@ -113,6 +114,7 @@ namespace uba
 		bool signalHandlerEnabled = true;
 		bool shouldCrash = false;
 		u32 expirationTimeSeconds = DefaultExpiration;
+		u32 maxWorkerCount = DefaultWorkerCount;
 		TString configFile;
 
 		for (int i=1; i!=argc; ++i)
@@ -179,6 +181,11 @@ namespace uba
 			{
 				signalHandlerEnabled = false;
 			}
+			else if (name.Equals(TC("-maxworkers")))
+			{
+				if (!value.Parse(maxWorkerCount))
+					return PrintHelp(TC("Invalid value for -maxworkers"));
+			}
 			else if (name.Equals(TC("-nomaintenance")))
 			{
 				maintenanceEnabled = false;
@@ -231,7 +238,7 @@ namespace uba
 		#if UBA_DEBUG
 		dbgStr = TC(" (DEBUG)");
 		#endif
-		logger.Info(TC("UbaCacheService v%s(%u)%s (Workers: %u, Rootdir: \"%s\", StoreCapacity: %uGb, Expiration: %s)"), Version, CacheNetworkVersion, dbgStr, GetLogicalProcessorCount(), g_rootDir.data, storageCapacityGb, TimeToText(MsToTime(expirationTimeSeconds)*1000, true).str);
+		logger.Info(TC("UbaCacheService v%s(%u)%s (Workers: %u, Rootdir: \"%s\", StoreCapacity: %uGb, Expiration: %s)"), Version, CacheNetworkVersion, dbgStr, maxWorkerCount, g_rootDir.data, storageCapacityGb, TimeToText(MsToTime(expirationTimeSeconds)*1000, true).str);
 
 		u64 maintenanceReserveSizeMb = 128;
 
@@ -268,7 +275,7 @@ namespace uba
 
 		NetworkServerCreateInfo nsci(logWriter);
 		nsci.Apply(config);
-		//nsci.workerCount = 4;
+		nsci.workerCount = maxWorkerCount;
 		nsci.logConnections = false; // Let the cache server report instead
 		nsci.receiveTimeoutSeconds = 2*60*60; // Two hours timeout
 		bool ctorSuccess = true;

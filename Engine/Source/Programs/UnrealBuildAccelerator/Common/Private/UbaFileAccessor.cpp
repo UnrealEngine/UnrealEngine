@@ -88,7 +88,10 @@ namespace uba
 			if (m_fileHandle != InvalidFileHandle)
 			{
 				if (retryCount)
-					m_logger.Info(TC("Had to retry %u times to open file %s for write (because is was being used%s)"), retryCount, realFileName, additionalInfo.data);
+				{
+					LogEntryType logType = retryCount > 10 ? LogEntryType_Warning : LogEntryType_Info;
+					m_logger.Logf(logType, TC("Had to retry for %u seconds to open file %s for write (because it was being used%s)"), retryCount/2, realFileName, additionalInfo.data);
+				}
 				break;
 			}
 			u32 lastError = GetLastError();
@@ -99,7 +102,7 @@ namespace uba
 				if (retryCount == 1)
 					GetProcessHoldingFile(additionalInfo, m_fileName);
 
-				if (retryCount < 10)
+				if (retryCount < 40)
 				{
 					Sleep(500);
 					++retryCount;
@@ -107,7 +110,7 @@ namespace uba
 				}
 			}
 			#endif
-			const tchar* retryText = retryCount ? TC(" after retrying 10 times") : TC("");
+			const tchar* retryText = retryCount ? TC(" after retrying for 20 seconds") : TC("");
 			return m_logger.Error(TC("ERROR opening file %s for write%s (%s%s)"), realFileName, retryText, LastErrorToText(lastError).data, additionalInfo.data);
 		}
 
@@ -465,8 +468,6 @@ namespace uba
 			delete[] m_writeThroughBuffer;
 			m_writeThroughBuffer = nullptr;
 		}
-
-
 
 		#if !PLATFORM_WINDOWS
 		if (m_tempPath)
