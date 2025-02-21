@@ -67,6 +67,7 @@ public class EOSSDK : ModuleRules
 	private string FindPlatformSubDir(string ParentDir)
 	{
 		string PlatformDir = Path.Combine(ParentDir, EOSSDKPlatformName);
+		
 		if (bHasMultiplePlatformSDKBuilds)
 		{
 			List<string> AvailableBuilds = Directory.GetDirectories(PlatformDir).ToList();
