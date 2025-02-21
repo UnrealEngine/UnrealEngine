@@ -33,14 +33,6 @@ half4 DrawFlags;
 Texture2D ElementTexture;
 SamplerState ElementTextureSampler;
 
-#if SAMPLE_VIRTUAL_TEXTURE
-Texture2D<uint4> InPageTableTexture;
-uint4 VTPackedPageTableUniform0;
-uint4 VTPackedPageTableUniform1;
-uint4 VTPackedUniform;
-float4 VTShaderParams;
-#endif // SAMPLE_VIRTUAL_TEXTURE
-
 /**
  * Applys a contrast about a midpoint squeezing the colors towards dark or light depending on
  * the midpoint.  Additionally - it increases the opaqueness of colors to try and seperate them from
@@ -214,6 +206,10 @@ half4 GetMaterialColor( VertexToPixelInterpolants InVertex, float2 MeshUV, float
 
 #endif // SUBSTRATE_ENABLED
 
+#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
+	FinalizeVirtualTextureFeedback(Parameters.VirtualTextureFeedback, Parameters.SvPosition, View.VTFeedbackBuffer);
+#endif
+
 	return OutColor;
 }
 #endif
@@ -224,26 +220,28 @@ half4 GetTextureColor( VertexToPixelInterpolants InVertex, float2 UV )
 	half4 BaseColor;
 
 	#if SAMPLE_VIRTUAL_TEXTURE
-			VTPageTableResult PageTableResult = TextureLoadVirtualPageTableLevel(InPageTableTexture, VTPageTableUniform_Unpack(VTPackedPageTableUniform0, VTPackedPageTableUniform1), UV, VTADDRESSMODE_WRAP, VTADDRESSMODE_WRAP, VTShaderParams.x); 
-			BaseColor = TextureVirtualSampleLevel(ElementTexture, ElementTextureSampler, PageTableResult, (uint)VTShaderParams.y, VTUniform_Unpack(VTPackedUniform));
+		FVirtualTextureFeedbackParams VirtualTextureFeedback;
+		InitializeVirtualTextureFeedback(VirtualTextureFeedback);
+		VTPageTableUniform PageTableUniform = VTPageTableUniform_Unpack(SlateElementVirtualTextureParams.PackedPageTableUniform0, SlateElementVirtualTextureParams.PackedPageTableUniform1);
+		VTPageTableResult PageTableResult = TextureLoadVirtualPageTable(SlateElementVirtualTextureParams.PageTableTexture, PageTableUniform, UV, VTADDRESSMODE_WRAP, VTADDRESSMODE_WRAP, 0.0f, InVertex.Position.xy, 0, VirtualTextureFeedback); 
+		BaseColor = TextureVirtualSampleLevel(ElementTexture, ElementTextureSampler, PageTableResult, SlateElementVirtualTextureParams.LayerIndex, VTUniform_Unpack(SlateElementVirtualTextureParams.PackedUniform));
+		FinalizeVirtualTextureFeedback(VirtualTextureFeedback, SlateElementVirtualTextureParams.FeedbackParams, InVertex.Position, SlateElementVirtualTextureParams.FeedbackBuffer);
 	#else
-
 		BaseColor = Texture2DSample(ElementTexture, ElementTextureSampler, UV );
-
-		#if USE_TEXTURE_GRAYSCALE
-			#if !USE_TEXTURE_ALPHA
-				BaseColor.rgb = BaseColor.rrr;
-				BaseColor.a = 1;
-			#else
-				BaseColor.a = BaseColor.r;
-				BaseColor.rgb = half3(1,1,1);
-			#endif
-		#endif
-
 	#endif
 
-	#if !USE_TEXTURE_ALPHA
-		BaseColor.a = 1.0f;
+	#if USE_TEXTURE_GRAYSCALE
+		#if !USE_TEXTURE_ALPHA
+			BaseColor.rgb = BaseColor.rrr;
+			BaseColor.a = 1;
+		#else
+			BaseColor.a = BaseColor.r;
+			BaseColor.rgb = half3(1,1,1);
+		#endif
+	#else
+		#if !USE_TEXTURE_ALPHA
+			BaseColor.a = 1.0f;
+		#endif
 	#endif
 
 	return BaseColor;

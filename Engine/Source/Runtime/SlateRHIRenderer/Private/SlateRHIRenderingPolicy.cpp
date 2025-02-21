@@ -35,6 +35,7 @@
 #include "Containers/StaticBitArray.h"
 #include "MeshPassProcessor.h"
 #include "PSOPrecacheValidation.h"
+#include "VT/VirtualTextureFeedbackResource.h"
 
 extern void UpdateNoiseTextureParameters(FViewUniformShaderParameters& ViewUniformShaderParameters);
 
@@ -675,7 +676,6 @@ private:
 		};
 
 		FViewUniformShaderParameters ViewUniformShaderParameters;
-		ViewUniformShaderParameters.VTFeedbackBuffer = GEmptyStructuredBufferWithUAV->UnorderedAccessViewRHI;
 
 		SetupCommonViewUniformBufferParameters(ViewUniformShaderParameters, Inputs.TextureExtent, 1, ViewRect, ViewMatrices, ViewMatrices, SetupViewUniformParameterInputs);
 
@@ -691,6 +691,11 @@ private:
 		ViewUniformShaderParameters.MobilePreviewMode = (FeatureLevel == ERHIFeatureLevel::ES3_1) && GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1 ? 1.0f : 0.0f;
 
 		UpdateNoiseTextureParameters(ViewUniformShaderParameters);
+
+		VirtualTexture::FFeedbackShaderParams VirtualTextureFeedbackShaderParams;
+		VirtualTexture::GetFeedbackShaderParams(VirtualTextureFeedbackShaderParams);
+		VirtualTexture::UpdateViewUniformShaderParameters(VirtualTextureFeedbackShaderParams, ViewUniformShaderParameters);
+
 		return TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(ViewUniformShaderParameters, UniformBuffer_SingleFrame);
 	}
 

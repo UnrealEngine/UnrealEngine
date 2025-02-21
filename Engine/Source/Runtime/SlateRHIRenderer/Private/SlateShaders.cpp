@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateShaders.h"
-#include "Rendering/RenderingCommon.h"
-#include "PipelineStateCache.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "PipelineStateCache.h"
+#include "Rendering/RenderingCommon.h"
+#include "VT/VirtualTextureFeedbackResource.h"
 
 /** Flag to determine if we are running with a color vision deficiency shader on */
 EColorVisionDeficiency GSlateColorDeficiencyType = EColorVisionDeficiency::NormalVision;
@@ -138,4 +139,60 @@ void FSlateMaskingVertexDeclaration::InitRHI(FRHICommandListBase& RHICmdList)
 void FSlateMaskingVertexDeclaration::ReleaseRHI()
 {
 	VertexDeclarationRHI.SafeRelease();
+}
+
+/** Uniform buffer layout for sampling virtual texture. */
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSlateElementVirtualTextureParams, )
+	SHADER_PARAMETER_TEXTURE(Texture2D<uint4>, PageTableTexture)
+	SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, FeedbackBuffer)
+	SHADER_PARAMETER(FUintVector4, PackedPageTableUniform0)
+	SHADER_PARAMETER(FUintVector4, PackedPageTableUniform1)
+	SHADER_PARAMETER(FUintVector4, PackedUniform)
+	SHADER_PARAMETER(FUintVector4, FeedbackParams)
+	SHADER_PARAMETER(uint32, LayerIndex)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSlateElementVirtualTextureParams, "SlateElementVirtualTextureParams");
+
+void FSlateElementPS::SetVirtualTextureParameters(FMeshDrawSingleShaderBindings& ShaderBindings, FVirtualTexture2DResource* InVirtualTexture)
+{
+	if (InVirtualTexture == nullptr)
+	{
+		return;
+	}
+
+	const uint32 LayerIndex = 0;
+
+	IAllocatedVirtualTexture* AllocatedVT = InVirtualTexture->AcquireAllocatedVT();
+	FRHIShaderResourceView* PhysicalView = AllocatedVT->GetPhysicalTextureSRV(LayerIndex, InVirtualTexture->bSRGB);
+
+	ShaderBindings.Add(TextureParameter, PhysicalView);
+	ShaderBindings.Add(TextureParameterSampler, InVirtualTexture->SamplerStateRHI);
+
+	FUintVector4 PackedPageTableUniform[2];
+	AllocatedVT->GetPackedPageTableUniform(PackedPageTableUniform);
+
+	FUintVector4 PackedUniform;
+	AllocatedVT->GetPackedUniform(&PackedUniform, LayerIndex);
+
+	VirtualTexture::FFeedbackShaderParams VirtualTextureFeedbackShaderParams;
+	VirtualTexture::GetFeedbackShaderParams(VirtualTextureFeedbackShaderParams);
+
+	const FUintVector4 FeedbackParams{ 
+		VirtualTextureFeedbackShaderParams.Mask, 
+		VirtualTextureFeedbackShaderParams.Shift, 
+		VirtualTextureFeedbackShaderParams.JitterOffset, 
+		VirtualTextureFeedbackShaderParams.BufferSize };
+
+	FSlateElementVirtualTextureParams VTParams;
+	VTParams.PageTableTexture = AllocatedVT->GetPageTableTexture(LayerIndex);
+	VTParams.FeedbackBuffer = VirtualTextureFeedbackShaderParams.BufferUAV;
+	VTParams.PackedPageTableUniform0 = PackedPageTableUniform[0];
+	VTParams.PackedPageTableUniform1 = PackedPageTableUniform[1];
+	VTParams.PackedUniform = PackedUniform;
+	VTParams.FeedbackParams = FeedbackParams;
+	VTParams.LayerIndex = LayerIndex;
+
+	TUniformBufferRef<FSlateElementVirtualTextureParams> VTParamsUB = CreateUniformBufferImmediate(VTParams, EUniformBufferUsage::UniformBuffer_SingleFrame);
+	ShaderBindings.Add(VirtualTextureParams, VTParamsUB);
 }

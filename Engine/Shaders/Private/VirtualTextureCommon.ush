@@ -53,23 +53,29 @@ void StoreVirtualTextureFeedback(in out FVirtualTextureFeedbackParams Params, ui
 }
 
 /** This should be called at the end of the pixel shader to write out the gathered VT feedback info to the OutputBuffer. */
-void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, float4 SvPosition, RWStructuredBuffer<uint> OutputBuffer)
+void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, in uint4 FeedbackViewParams, in float4 SvPosition, RWStructuredBuffer<uint> OutputBuffer)
 {
-	uint2 PixelTilePos = (uint2)SvPosition.xy & View.VirtualTextureFeedbackMask;
-	uint PixelTileIndex = (PixelTilePos.y << View.VirtualTextureFeedbackShift) + PixelTilePos.x;
+	uint2 PixelTilePos = (uint2)SvPosition.xy & FeedbackViewParams.x;
+	uint PixelTileIndex = (PixelTilePos.y << FeedbackViewParams.y) + PixelTilePos.x;
 
 	// This code will only run every few pixels...
-	[branch] if (PixelTileIndex == View.VirtualTextureFeedbackJitterOffset)
+	[branch] if (PixelTileIndex == FeedbackViewParams.z)
 	{
 		uint WriteOffset = 0;
 		InterlockedAdd(OutputBuffer[0], 1, WriteOffset);
 		WriteOffset += 1;
 
-		if (WriteOffset < View.VirtualTextureFeedbackBufferSize)
+		if (WriteOffset < FeedbackViewParams.w)
 		{
 			OutputBuffer[WriteOffset] = Params.Request;
 		}
 	}	
+}
+
+void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, float4 SvPosition, RWStructuredBuffer<uint> OutputBuffer)
+{
+	const uint4 FeedbackViewParams = uint4(View.VirtualTextureFeedbackMask, View.VirtualTextureFeedbackShift, View.VirtualTextureFeedbackJitterOffset, View.VirtualTextureFeedbackBufferSize);
+	FinalizeVirtualTextureFeedback(Params, FeedbackViewParams, SvPosition, OutputBuffer);
 }
 
 /**

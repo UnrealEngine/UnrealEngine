@@ -6,15 +6,12 @@
 #include "CoreMinimal.h"
 #include "RenderResource.h"
 #include "ShaderParameters.h"
-#include "Shader.h"
+#include "GlobalRenderResources.h"
 #include "GlobalShader.h"
-#include "ShaderParameterUtils.h"
-#include "Rendering/RenderingCommon.h"
-#include "RHIStaticStates.h"
-#include "TextureResource.h"
-#include "RenderUtils.h"
-#include "ShaderParameterStruct.h"
 #include "MeshDrawShaderBindings.h"
+#include "Rendering/RenderingCommon.h"
+#include "ShaderParameterStruct.h"
+#include "TextureResource.h"
 
 extern EColorVisionDeficiency GSlateColorDeficiencyType;
 extern int32 GSlateColorDeficiencySeverity;
@@ -88,14 +85,10 @@ public:
 	{
 		TextureParameter.Bind(Initializer.ParameterMap, TEXT("ElementTexture"));
 		TextureParameterSampler.Bind(Initializer.ParameterMap, TEXT("ElementTextureSampler"));
-		InPageTableTexture.Bind(Initializer.ParameterMap, TEXT("InPageTableTexture"));
-		VTPackedPageTableUniform0.Bind(Initializer.ParameterMap, TEXT("VTPackedPageTableUniform0"));
-		VTPackedPageTableUniform1.Bind(Initializer.ParameterMap, TEXT("VTPackedPageTableUniform1"));
-		VTPackedUniform.Bind(Initializer.ParameterMap, TEXT("VTPackedUniform"));
 		ShaderParams.Bind(Initializer.ParameterMap, TEXT("ShaderParams"));
 		ShaderParams2.Bind(Initializer.ParameterMap, TEXT("ShaderParams2"));
-		VTShaderParams.Bind(Initializer.ParameterMap, TEXT("VTShaderParams"));
 		GammaAndAlphaValues.Bind(Initializer.ParameterMap,TEXT("GammaAndAlphaValues"));
+		VirtualTextureParams.Bind(Initializer.ParameterMap, TEXT("SlateElementVirtualTextureParams"));
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
@@ -116,34 +109,7 @@ public:
 	 *
 	 * @param InVirtualTexture	Virtual Texture resource to use when this pixel shader is bound
 	 */
-	void SetVirtualTextureParameters(FMeshDrawSingleShaderBindings& ShaderBindings, FVirtualTexture2DResource* InVirtualTexture)
-	{
-		if (InVirtualTexture == nullptr)
-		{
-			return;
-		}
-
-		IAllocatedVirtualTexture* AllocatedVT = InVirtualTexture->AcquireAllocatedVT();
-		uint32 LayerIndex = 0;
-
-		FRHIShaderResourceView* PhysicalView = AllocatedVT->GetPhysicalTextureSRV(LayerIndex, InVirtualTexture->bSRGB);
-
-		FUintVector4 PageTableUniform[2];
-		FUintVector4 Uniform;
-		// VTParams.X = MipLevel, VTParams.Y = LayerIndex
-		FVector4f VTParams{ 0.f, static_cast<float>(LayerIndex), 0.f, 0.f };
-
-		AllocatedVT->GetPackedPageTableUniform(PageTableUniform);
-		AllocatedVT->GetPackedUniform(&Uniform, LayerIndex);
-
-		ShaderBindings.Add(TextureParameter, PhysicalView);
-		ShaderBindings.Add(TextureParameterSampler, InVirtualTexture->SamplerStateRHI);
-		ShaderBindings.Add(InPageTableTexture, AllocatedVT->GetPageTableTexture(0u));
-		ShaderBindings.Add(VTPackedPageTableUniform0, PageTableUniform[0]);
-		ShaderBindings.Add(VTPackedPageTableUniform1, PageTableUniform[1]);
-		ShaderBindings.Add(VTPackedUniform, Uniform);
-		ShaderBindings.Add(VTShaderParams, VTParams);
-	}
+	void SetVirtualTextureParameters(FMeshDrawSingleShaderBindings& ShaderBindings, FVirtualTexture2DResource* InVirtualTexture);
 
 	/**
 	 * Sets shader params used by the shader
@@ -171,14 +137,10 @@ public:
 private:
 	LAYOUT_FIELD(FShaderResourceParameter, TextureParameter);
 	LAYOUT_FIELD(FShaderResourceParameter, TextureParameterSampler);
-	LAYOUT_FIELD(FShaderResourceParameter, InPageTableTexture);
-	LAYOUT_FIELD(FShaderParameter, VTPackedPageTableUniform0);
-	LAYOUT_FIELD(FShaderParameter, VTPackedPageTableUniform1);
-	LAYOUT_FIELD(FShaderParameter, VTPackedUniform);
 	LAYOUT_FIELD(FShaderParameter, ShaderParams);
 	LAYOUT_FIELD(FShaderParameter, ShaderParams2);
-	LAYOUT_FIELD(FShaderParameter, VTShaderParams);
 	LAYOUT_FIELD(FShaderParameter, GammaAndAlphaValues);
+	LAYOUT_FIELD(FShaderUniformBufferParameter, VirtualTextureParams);
 };
 
 /** 
