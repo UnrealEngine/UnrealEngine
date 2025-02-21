@@ -1068,20 +1068,25 @@ void FPakFile::PruneDirectoryIndexInternal(FDirectoryIndex* InOutDirectoryIndex,
 			{
 				if (Pair.Value)
 				{
-					FString CurrentDirectory = Pair.Key;
-					FString UnusedCleanFileName;
+					FStringView CurrentDirectory = Pair.Key;
+					FStringView UnusedCleanFileName;
 					while (CurrentDirectory != MountPoint)
 					{
 						if (!SplitPathInline(CurrentDirectory, UnusedCleanFileName))
 						{
 							break;
 						}
-						bool& bOldValue = KeepDirectory.FindOrAdd(CurrentDirectory);
-						if (bOldValue)
+						const uint32 CurrentDirectoryHash = GetTypeHash(CurrentDirectory);
+						bool* bOldValue = KeepDirectory.FindByHash(CurrentDirectoryHash, CurrentDirectory);
+						if (!bOldValue)
+						{
+							bOldValue = &KeepDirectory.AddByHash(CurrentDirectoryHash, FString(CurrentDirectory));
+						}
+						if (*bOldValue)
 						{
 							break;
 						}
-						bOldValue = true;
+						*bOldValue = true;
 					}
 				}
 			}
@@ -1186,20 +1191,25 @@ void FPakFile::PruneDirectoryIndexInternal(FDirectoryIndex* InOutDirectoryIndex,
 			{
 				if (Pair.Value)
 				{
-					FString CurrentDirectory = Pair.Key;
-					FString UnusedCleanFileName;
+					FStringView CurrentDirectory = Pair.Key;
+					FStringView UnusedCleanFileName;
 					while (CurrentDirectory != MountPoint)
 					{
 						if (!SplitPathInline(CurrentDirectory, UnusedCleanFileName))
 						{
 							break;
 						}
-						bool& bOldValue = KeepDirectory.FindOrAdd(CurrentDirectory);
-						if (bOldValue)
+						const uint32 CurrentDirectoryHash = GetTypeHash(CurrentDirectory);
+						bool* bOldValue = KeepDirectory.FindByHash(CurrentDirectoryHash, CurrentDirectory);
+						if (!bOldValue)
+						{
+							bOldValue = &KeepDirectory.AddByHash(CurrentDirectoryHash, FString(CurrentDirectory));
+						}
+						if (*bOldValue)
 						{
 							break;
 						}
-						bOldValue = true;
+						*bOldValue = true;
 					}
 				}
 			}
@@ -1388,45 +1398,48 @@ void FPakFile::AddEntryToIndex(const FString& Filename, const FPakEntryLocation&
 
 	if (DirectoryIndex)
 	{
-		FString RelativeDirectoryFromMount = RelativePathFromMount;
-		FString CleanFileName;
+		FStringView RelativeDirectoryFromMount = RelativePathFromMount;
+		FStringView CleanFileName;
 		SplitPathInline(RelativeDirectoryFromMount, CleanFileName);
-		FPakDirectory* Directory = DirectoryIndex->Find(RelativeDirectoryFromMount);
+		const uint32 RelativeDirectoryFromMountHash = GetTypeHash(RelativeDirectoryFromMount);
+		FPakDirectory* Directory = DirectoryIndex->FindByHash(RelativeDirectoryFromMountHash, RelativeDirectoryFromMount);
 		if (Directory == nullptr)
 		{
 			// add the parent directories up to the mount point (mount point relative path is "/")
-			FString CurrentDirectory(RelativeDirectoryFromMount);
-			FString UnusedCleanFileName;
+			FStringView CurrentDirectory(RelativeDirectoryFromMount);
+			FStringView UnusedCleanFileName;
 			while (!CurrentDirectory.IsEmpty())
 			{
-				// FPaths::GetPath doesn't handle our / at the end of directories, so call FindLastChar(/)
 				if (!SplitPathInline(CurrentDirectory, UnusedCleanFileName))
 				{
 					break;
 				}
-				DirectoryIndex->FindOrAdd(CurrentDirectory);
+				const uint32 CurrentDirectoryHash = GetTypeHash(CurrentDirectory);
+				if (!DirectoryIndex->FindByHash(CurrentDirectoryHash, CurrentDirectory))
+				{
+					DirectoryIndex->AddByHash(CurrentDirectoryHash, FString(CurrentDirectory));
+				}
 			}
 
 			// Add the new directory; this has to come after the addition of the parent directories because we want to use the pointer afterwards and adding other directories would invalidate it
-			Directory = &DirectoryIndex->Add(RelativeDirectoryFromMount);
+			Directory = &DirectoryIndex->AddByHash(RelativeDirectoryFromMountHash, FString(RelativeDirectoryFromMount));
 		}
-		Directory->Add(CleanFileName, EntryLocation);
+		Directory->Add(FString(CleanFileName), EntryLocation);
 	}
 #if ENABLE_PAKFILE_USE_DIRECTORY_TREE
 	if (DirectoryTreeIndex)
 	{
-		FString RelativeDirectoryFromMount = RelativePathFromMount;
-		FString CleanFileName;
+		FStringView RelativeDirectoryFromMount = RelativePathFromMount;
+		FStringView CleanFileName;
 		SplitPathInline(RelativeDirectoryFromMount, CleanFileName);
 		FPakDirectory* Directory = DirectoryTreeIndex->Find(RelativeDirectoryFromMount);
 		if (Directory == nullptr)
 		{
 			// add the parent directories up to the mount point (mount point relative path is "/")
-			FString CurrentDirectory(RelativeDirectoryFromMount);
-			FString UnusedCleanFileName;
+			FStringView CurrentDirectory(RelativeDirectoryFromMount);
+			FStringView UnusedCleanFileName;
 			while (!CurrentDirectory.IsEmpty())
 			{
-				// FPaths::GetPath doesn't handle our / at the end of directories, so call FindLastChar(/)
 				if (!SplitPathInline(CurrentDirectory, UnusedCleanFileName))
 				{
 					break;
@@ -1437,7 +1450,7 @@ void FPakFile::AddEntryToIndex(const FString& Filename, const FPakEntryLocation&
 			// Add the new directory; this has to come after the addition of the parent directories because we want to use the pointer afterwards and adding other directories would invalidate it
 			Directory = &DirectoryTreeIndex->FindOrAdd(RelativeDirectoryFromMount);
 		}
-		Directory->Add(CleanFileName, EntryLocation);
+		Directory->Add(FString(CleanFileName), EntryLocation);
 	}
 #endif
 
@@ -2171,18 +2184,18 @@ const FPakEntryLocation* FPakFile::FindLocationFromIndex(const FString& FullPath
 	{
 		return nullptr;
 	}
-	const TCHAR* RelativePathFromMount = (*FullPath) + MountPoint.Len();
-	FString RelativeDirName(RelativePathFromMount);
-	FString CleanFileName;
+	FStringView RelativePathFromMount = FStringView(FullPath).Mid(MountPoint.Len());
+	FStringView RelativeDirName(RelativePathFromMount);
+	FStringView CleanFileName;
 	if (RelativeDirName.IsEmpty())
 	{
 		return nullptr;
 	}
 	SplitPathInline(RelativeDirName, CleanFileName);
-	const FPakDirectory* PakDirectory = DirectoryIndex.Find(RelativeDirName);
+	const FPakDirectory* PakDirectory = DirectoryIndex.FindByHash(GetTypeHash(RelativeDirName), RelativeDirName);
 	if (PakDirectory)
 	{
-		return PakDirectory->Find(CleanFileName);
+		return PakDirectory->FindByHash(GetTypeHash(CleanFileName), CleanFileName);
 	}
 	return nullptr;
 }
@@ -2196,16 +2209,16 @@ const FPakEntryLocation* FPakFile::FindLocationFromIndex(const FString& FullPath
 		const FPakEntryLocation* Result = nullptr;
 		if (FullPath.StartsWith(MountPoint))
 		{
-			const TCHAR* RelativePathFromMount = (*FullPath) + MountPoint.Len();
-			FString RelativeDirName(RelativePathFromMount);
-			FString CleanFileName;
+			FStringView RelativePathFromMount = FStringView(FullPath).Mid(MountPoint.Len());
+			FStringView RelativeDirName(RelativePathFromMount);
+			FStringView CleanFileName;
 			if (!RelativeDirName.IsEmpty())
 			{
 				SplitPathInline(RelativeDirName, CleanFileName);
 				const FPakDirectory* PakDirectory = InDirectoryTreeIndex.Find(RelativeDirName);
 				if (PakDirectory)
 				{
-					Result = PakDirectory->Find(CleanFileName);
+					Result = PakDirectory->FindByHash(GetTypeHash(CleanFileName), CleanFileName);
 				}
 			}
 		}

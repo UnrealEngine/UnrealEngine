@@ -1428,7 +1428,7 @@ public:
 	}
 
 	/** Helper function to split a PakDirectoryIndex-Formatted PathName into its PakDirectoryIndex-Formatted parent directory and the CleanFileName */
-	static bool SplitPathInline(FString& InOutPath, FString& OutFilename)
+	static bool SplitPathInline(FStringView& InOutPath, FStringView& OutFilename)
 	{
 		// FPaths::GetPath doesn't handle our / at the end of directories, so we have to do string manipulation ourselves
 		// The manipulation is less complicated than GetPath deals with, since we have normalized/path/strings, we have relative paths only, and we don't care about extensions
@@ -1442,7 +1442,7 @@ public:
 			if (InOutPath[0] == TEXT('/'))
 			{
 				// The root directory; it has no parent.
-				OutFilename.Empty();
+				OutFilename = FStringView();
 				return false;
 			}
 			else
@@ -1458,7 +1458,7 @@ public:
 			if (InOutPath[InOutPath.Len() - 1] == TEXT('/'))
 			{
 				// The input was a Directory; remove the trailing / since we don't keep those on the CleanFilename
-				InOutPath.LeftChopInline(1, EAllowShrinking::No);
+				InOutPath.LeftChopInline(1);
 			}
 
 			int32 Offset = 0;
@@ -1466,7 +1466,7 @@ public:
 			{
 				int32 FilenameStart = Offset + 1;
 				OutFilename = InOutPath.Mid(FilenameStart);
-				InOutPath.LeftInline(FilenameStart, EAllowShrinking::No); // The Parent Directory keeps the / at the end
+				InOutPath.LeftInline(FilenameStart); // The Parent Directory keeps the / at the end
 			}
 			else
 			{
@@ -1476,6 +1476,15 @@ public:
 			}
 			return true;
 		}
+	}
+
+	static bool SplitPathInline(FString& InOutPath, FString& OutFilename)
+	{
+		FStringView Path(InOutPath), Filename;
+		const bool bResult = SplitPathInline(Path, Filename);
+		OutFilename = Filename;
+		InOutPath = Path;
+		return bResult;
 	}
 
 	/**
