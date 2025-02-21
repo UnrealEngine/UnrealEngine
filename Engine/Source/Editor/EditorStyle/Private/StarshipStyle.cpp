@@ -2496,19 +2496,30 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 {
 	// New viewport toolbar.
 	{
+		const FSlateRoundedBoxBrush TransparentBrush(FLinearColor(0.f, 0.f, 0.f, 0.f), 0.f, FLinearColor(0.f, 0.f, 0.f, 0.f), 0.f);
+	
 		FLinearColor ToolbarBackgroundColor = FStyleColors::Dropdown.GetSpecifiedColor();
 		ToolbarBackgroundColor.A = .90f;
 		const FSlateRoundedBoxBrush BackgroundBrush(ToolbarBackgroundColor, 5.f, ToolbarBackgroundColor, 1.0f);
+		const FSlateRoundedBoxBrush BackgroundBrushStart(ToolbarBackgroundColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarBackgroundColor, 1.0f);
+		const FSlateRoundedBoxBrush BackgroundBrushMiddle(ToolbarBackgroundColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarBackgroundColor, 1.0f);
+		const FSlateRoundedBoxBrush BackgroundBrushEnd(ToolbarBackgroundColor, FVector4(0.f, 5.f, 5.f, 0.f), ToolbarBackgroundColor, 1.0f);
 
 		FLinearColor ToolbarHoveredColor = FStyleColors::Dropdown.GetSpecifiedColor();
 		ToolbarHoveredColor.R = FMath::Min(1.0f, ToolbarHoveredColor.R * 1.5f);
 		ToolbarHoveredColor.G = FMath::Min(1.0f, ToolbarHoveredColor.G * 1.5f);
 		ToolbarHoveredColor.B = FMath::Min(1.0f, ToolbarHoveredColor.B * 1.5f);
 		const FSlateRoundedBoxBrush HoveredButtonBrush(ToolbarHoveredColor, 5.f, ToolbarHoveredColor, 1.0f);
+		const FSlateRoundedBoxBrush HoveredButtonBrushStart(ToolbarHoveredColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarHoveredColor, 1.0f);
+		const FSlateRoundedBoxBrush HoveredButtonBrushMiddle(ToolbarHoveredColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarHoveredColor, 1.0f);
+		const FSlateRoundedBoxBrush HoveredButtonBrushEnd(ToolbarHoveredColor, FVector4(0.f, 5.f, 5.f, 0.f), ToolbarHoveredColor, 1.0f);
 
 		FLinearColor ToolbarPressedColor = FStyleColors::Recessed.GetSpecifiedColor();
 		ToolbarPressedColor.A = .50f;
 		const FSlateRoundedBoxBrush PressedButtonBrush(ToolbarPressedColor, 5.f, ToolbarPressedColor, 1.0f);
+		const FSlateRoundedBoxBrush PressedButtonBrushStart(ToolbarPressedColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarPressedColor, 1.0f);
+		const FSlateRoundedBoxBrush PressedButtonBrushMiddle(ToolbarPressedColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarPressedColor, 1.0f);
+		const FSlateRoundedBoxBrush PressedButtonBrushEnd(ToolbarPressedColor, FVector4(0.f, 5.f, 5.f, 0.f), ToolbarPressedColor, 1.0f);
 
 		FButtonStyle ButtonStyle;
 		{
@@ -2522,23 +2533,59 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetNormalPadding(FMargin(6.0f, 4.0f))
 				.SetPressedPadding(FMargin(6.0f, 4.0f));
 		}
+		
+		FButtonStyle ButtonStyleStart = FButtonStyle(ButtonStyle)
+			.SetNormal(BackgroundBrushStart)
+			.SetHovered(HoveredButtonBrushStart)
+			.SetPressed(PressedButtonBrushStart);
+		
+		FButtonStyle ButtonStyleMiddle = FButtonStyle(ButtonStyle)
+			.SetNormal(BackgroundBrushMiddle)
+			.SetHovered(HoveredButtonBrushMiddle)
+			.SetPressed(PressedButtonBrushMiddle);
+		
+		FButtonStyle ButtonStyleEnd = FButtonStyle(ButtonStyle)
+			.SetNormal(BackgroundBrushEnd)
+			.SetHovered(HoveredButtonBrushEnd)
+			.SetPressed(PressedButtonBrushEnd);
+		
 
 		const FToolBarStyle SlimToolBarStyle =
 			FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
 
-		FCheckBoxStyle ToggleButtonStyle = SlimToolBarStyle.ToggleButton;
-		{
-			const FSlateRoundedBoxBrush TransparentBrush(FLinearColor(0.f, 0.f, 0.f, 0.f), 0.f, FLinearColor(0.f, 0.f, 0.f, 0.f), 0.f);
-
-			ToggleButtonStyle.SetCheckedImage(TransparentBrush)
-				.SetCheckedHoveredImage(HoveredButtonBrush)
-				.SetCheckedPressedImage(PressedButtonBrush)
-				.SetUncheckedPressedImage(PressedButtonBrush)
-				.SetCheckedForegroundColor(FStyleColors::AccentBlue)
-				.SetCheckedHoveredForegroundColor(FStyleColors::AccentBlue)
-				.SetCheckedPressedForegroundColor(FStyleColors::AccentBlue)
-				.SetPadding(FMargin(4.0f));
-		}
+		FCheckBoxStyle ToggleButtonStyle = FCheckBoxStyle(SlimToolBarStyle.ToggleButton)
+			.SetCheckedImage(TransparentBrush)
+			.SetCheckedHoveredImage(HoveredButtonBrush)
+			.SetCheckedPressedImage(PressedButtonBrush)
+			.SetUncheckedPressedImage(PressedButtonBrush)
+			.SetCheckedForegroundColor(FStyleColors::AccentBlue)
+			.SetCheckedHoveredForegroundColor(FStyleColors::AccentBlue)
+			.SetCheckedPressedForegroundColor(FStyleColors::AccentBlue)
+			.SetPadding(FMargin(4.0f));
+		
+		FCheckBoxStyle ToggleButtonStyleStart = FCheckBoxStyle(ToggleButtonStyle)
+			.SetCheckedImage(BackgroundBrushStart)
+			.SetCheckedHoveredImage(HoveredButtonBrushStart)
+			.SetCheckedPressedImage(PressedButtonBrushStart)
+			.SetUncheckedImage(BackgroundBrushStart)
+			.SetUncheckedHoveredImage(HoveredButtonBrushStart)
+			.SetUncheckedPressedImage(PressedButtonBrushStart);
+		
+		FCheckBoxStyle ToggleButtonStyleMiddle = FCheckBoxStyle(ToggleButtonStyle)
+			.SetCheckedImage(BackgroundBrushMiddle)
+			.SetCheckedHoveredImage(HoveredButtonBrushMiddle)
+			.SetCheckedPressedImage(PressedButtonBrushMiddle)
+			.SetUncheckedImage(BackgroundBrushMiddle)
+			.SetUncheckedHoveredImage(HoveredButtonBrushMiddle)
+			.SetUncheckedPressedImage(PressedButtonBrushMiddle);
+		
+		FCheckBoxStyle ToggleButtonStyleEnd = FCheckBoxStyle(ToggleButtonStyle)
+			.SetCheckedImage(BackgroundBrushEnd)
+			.SetCheckedHoveredImage(HoveredButtonBrushEnd)
+			.SetCheckedPressedImage(PressedButtonBrushEnd)
+			.SetUncheckedImage(BackgroundBrushEnd)
+			.SetUncheckedHoveredImage(HoveredButtonBrushEnd)
+			.SetUncheckedPressedImage(PressedButtonBrushEnd);
 
 		FComboButtonStyle ComboButtonStyle = SlimToolBarStyle.ComboButtonStyle;
 		{
@@ -2559,7 +2606,7 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			ViewportToolbarStyle.SetIconSize(Icon16x16)
 				.SetButtonStyle(ButtonStyle)
 				.SetToggleButtonStyle(ToggleButtonStyle)
-				.SetButtonPadding(0.f)
+				.SetButtonPadding(FMargin(4.f, 0.f))
 				.SetComboButtonStyle(ComboButtonStyle)
 				.SetComboButtonPadding(FMargin(4.0f, 0.f))
 				.SetSeparatorBrush(SeparatorBrush)
@@ -2571,36 +2618,62 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetRaisedChildrenRightPadding(16.0f);
 
 			Set("ViewportToolbar", ViewportToolbarStyle);
+			
+			Set("ViewportToolbar.Button.Start", ButtonStyleStart);
+			Set("ViewportToolbar.Button.Middle", ButtonStyleMiddle);
+			Set("ViewportToolbar.Button.End", ButtonStyleEnd);
+			
+			Set("ViewportToolbar.ToggleButton.Start", ToggleButtonStyleStart);
+			Set("ViewportToolbar.ToggleButton.Middle", ToggleButtonStyleMiddle);
+			Set("ViewportToolbar.ToggleButton.End", ToggleButtonStyleEnd);
 		}
 
 		// Special styling for top-level raised buttons.
 		FToolBarStyle ViewportToolbarRaisedStyle = ViewportToolbarStyle;
 		{
-			FButtonStyle ButtonStyleRaised = ButtonStyle;
+			const auto& ConvertButtonToRaised = [&TransparentBrush](const FButtonStyle& ButtonStyle)
 			{
-				FLinearColor BackgroundColorRaised = FStyleColors::Dropdown.GetSpecifiedColor();
-				BackgroundColorRaised.A = .0f;
-				const FSlateRoundedBoxBrush BackgroundBrushRaised(BackgroundColorRaised, 5.f, BackgroundColorRaised, 1.0);
-
-				ButtonStyleRaised
-					.SetNormal(BackgroundBrushRaised)
+				return FButtonStyle(ButtonStyle)
+					.SetNormal(TransparentBrush)
 					.SetNormalForeground(FStyleColors::Foreground)
 					.SetNormalPadding(4.0f)
 					.SetPressedPadding(4.0f);
-			}
+			};
+		
+			FButtonStyle ButtonStyleRaised = ConvertButtonToRaised(ButtonStyle);
+			FButtonStyle ButtonStyleRaisedStart = ConvertButtonToRaised(ButtonStyleStart);
+			FButtonStyle ButtonStyleRaisedMiddle = ConvertButtonToRaised(ButtonStyleMiddle);
+			FButtonStyle ButtonStyleRaisedEnd = ConvertButtonToRaised(ButtonStyleEnd);
 			
-			FCheckBoxStyle ToggleButtonStyleRaised = ToggleButtonStyle;
-			{
-				ToggleButtonStyleRaised.SetUncheckedHoveredImage(HoveredButtonBrush)
-					.SetCheckedPressedImage(BackgroundBrush)
-					.SetUncheckedPressedImage(BackgroundBrush);
-			}
+			FCheckBoxStyle ToggleButtonStyleRaised = FCheckBoxStyle(ToggleButtonStyle)
+				.SetUncheckedHoveredImage(HoveredButtonBrush)
+				.SetCheckedPressedImage(BackgroundBrush)
+				.SetUncheckedPressedImage(BackgroundBrush);
+			
+			FCheckBoxStyle ToggleButtonStyleRaisedStart = FCheckBoxStyle(ToggleButtonStyleStart)
+				.SetUncheckedImage(TransparentBrush)
+				.SetCheckedImage(TransparentBrush)
+				.SetUncheckedHoveredImage(HoveredButtonBrushStart)
+				.SetCheckedPressedImage(BackgroundBrushStart)
+				.SetUncheckedPressedImage(BackgroundBrushStart);
+				
+			FCheckBoxStyle ToggleButtonStyleRaisedMiddle = FCheckBoxStyle(ToggleButtonStyleMiddle)
+				.SetUncheckedImage(TransparentBrush)
+				.SetCheckedImage(TransparentBrush)
+				.SetUncheckedHoveredImage(HoveredButtonBrushMiddle)
+				.SetCheckedPressedImage(BackgroundBrushMiddle)
+				.SetUncheckedPressedImage(BackgroundBrushMiddle);
+				
+			FCheckBoxStyle ToggleButtonStyleRaisedEnd = FCheckBoxStyle(ToggleButtonStyleEnd)
+				.SetUncheckedImage(TransparentBrush)
+				.SetCheckedImage(TransparentBrush)
+				.SetUncheckedHoveredImage(HoveredButtonBrushEnd)
+				.SetCheckedPressedImage(BackgroundBrushEnd)
+				.SetUncheckedPressedImage(BackgroundBrushEnd);
 
-			FComboButtonStyle ComboStyleRaised = ViewportToolbarStyle.ComboButtonStyle;
-			{
-				ComboButtonStyle.SetDownArrowPadding(FMargin(2.0f, 0, 0, 0));
-			}
-
+			FComboButtonStyle ComboStyleRaised = FComboButtonStyle(ViewportToolbarStyle.ComboButtonStyle)
+				.SetDownArrowPadding(FMargin(2.0f, 0, 0, 0));
+				
 			ViewportToolbarRaisedStyle
 				.SetButtonStyle(ButtonStyleRaised)
 				.SetToggleButtonStyle(ToggleButtonStyleRaised)
@@ -2610,6 +2683,14 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetComboButtonPadding(FMargin(3.0f, 0));
 			
 			Set("ViewportToolbar.Raised", ViewportToolbarRaisedStyle);
+			
+			Set("ViewportToolbar.Raised.Button.Start", ButtonStyleRaisedStart);
+			Set("ViewportToolbar.Raised.Button.Middle", ButtonStyleRaisedMiddle);
+			Set("ViewportToolbar.Raised.Button.End", ButtonStyleRaisedEnd);
+			
+			Set("ViewportToolbar.Raised.ToggleButton.Start", ToggleButtonStyleRaisedStart);
+			Set("ViewportToolbar.Raised.ToggleButton.Middle", ToggleButtonStyleRaisedMiddle);
+			Set("ViewportToolbar.Raised.ToggleButton.End", ToggleButtonStyleRaisedEnd);
 		}
 
 		// Create a special viewport toolbar style for the level editor. To accomodate the persistent top-right min/max

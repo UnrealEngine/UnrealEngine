@@ -62,6 +62,9 @@ public:
 
 	/** Optional style override used when this entry appears in a toolbar. */
 	FName StyleNameOverride = NAME_None;
+	
+	/** When set, entries with the same name will be grouped together. */
+	FName BlockGroupName = NAME_None;
 
 	/** Delegate that generates a widget for this combo button's menu content. Called when the menu is summoned. */
 	FNewToolMenuChoice ComboButtonContextMenuGenerator;

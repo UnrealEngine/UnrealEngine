@@ -485,8 +485,9 @@ void SToolBarButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, con
 	}
 	else
 	{
-		// Space between buttons. It does not make the buttons larger
-		ChildSlot.Padding(ToolBarStyle.ButtonPadding);
+		// Space between buttons. It does not make the buttons larger.
+		// Button groups eliminate spacing between buttons.
+		ChildSlot.Padding(EMultiBlockLocation::ToHorizontalMargin(MultiBox->GetType(), BlockLocation, ToolBarStyle.ButtonPadding));
 	}
 
 	// Bind our widget's visible state to whether or not the button should be visible

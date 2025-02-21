@@ -137,6 +137,46 @@ namespace EMultiBlockLocation
 		}
 		return StyleName;
 	}
+
+	/**
+	 * Trims a provided margin based on the block location. Grouped multiblocks want to be
+	 * directly next to each other so that they can be presented as a single visual item.
+	 * This function allows for defining a single "padding between items" value and have the
+	 * appropriate sides of that padding zeroed out. 
+	 * @param InBoxType The type of box the group is within. Used to determine horizontal/vertical flow.
+	 * @param InLocation The location of the block within the group. 
+	 * @param Margin The margin around a group or individual block.
+	 * @return The margin for the block at the given location.
+	 */
+	static FMargin ToHorizontalMargin(EMultiBoxType InBoxType, Type InLocation, FMargin Margin)
+	{
+		if (InBoxType == EMultiBoxType::VerticalToolBar || InBoxType == EMultiBoxType::Menu)
+		{
+			// Vertical groups cut off the tops & bottoms
+			switch (InLocation)
+			{
+			case Start:
+				return FMargin(Margin.Left, Margin.Top, Margin.Right, 0.f);
+			case Middle:
+				return FMargin(Margin.Left, 0.f, Margin.Right, 0.f);
+			case End:
+				return FMargin(Margin.Left, 0.f, Margin.Right, Margin.Bottom);
+			}
+			return Margin;
+		}
+		
+		// Horizontal groups cut off the left & right
+		switch (InLocation)
+		{
+		case Start:
+			return FMargin(Margin.Left, Margin.Top, 0.f, Margin.Bottom);
+		case Middle:
+			return FMargin(0.f, Margin.Top, 0.f, Margin.Bottom);
+		case End:
+			return FMargin(0.f, Margin.Top, Margin.Right, Margin.Bottom);
+		}
+		return Margin;
+	}
 }
 
 /** Contains various Style parameters and overrides. Not all are applicable to a given entry */

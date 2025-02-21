@@ -1590,6 +1590,7 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(
 	// Seed the previous section with the first blocks's section so we don't start with adding a separator because
 	// sections seem to have changed.
 	FName PreviousSectionName = BlocksToAdd[0].Get<2>();
+	FName PreviousBlockGroupName = NAME_None;
 	for (int i = 0; i < BlocksToAdd.Num(); ++i)
 	{
 		UToolMenu* const SubMenu = BlocksToAdd[i].Get<0>();
@@ -1649,6 +1650,20 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(
 		// Make sure we actually add the entry if the reason we added a separator above was that the section names changed.
 		if (Entry->Type != EMultiBlockType::Separator)
 		{
+			const FName EntryBlockGroupName = Entry->ToolBarData.BlockGroupName;
+			if (EntryBlockGroupName != PreviousBlockGroupName)
+			{
+				if (!PreviousBlockGroupName.IsNone())
+				{
+					ToolBarBuilder.EndBlockGroup();
+				}
+				if (!EntryBlockGroupName.IsNone())
+				{
+					ToolBarBuilder.BeginBlockGroup();
+				}
+			}
+			PreviousBlockGroupName = EntryBlockGroupName;
+		
 			constexpr bool bRaiseToTopLevel = true;
 			PopulateToolBarBuilderWithEntry(ToolBarBuilder, SubMenu, *Entry, bRaiseToTopLevel);
 			bHasRaisedEntrySinceLastSeparator = true;
@@ -1663,6 +1678,11 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(
 		}
 
 		PreviousSectionName = SectionName;
+	}
+	
+	if (!PreviousBlockGroupName.IsNone())
+	{
+		ToolBarBuilder.EndBlockGroup();
 	}
 
 	if (bAddSpaceAfterRaisedChildren)
@@ -2100,6 +2120,7 @@ void UToolMenus::PopulateToolBarBuilder(FToolBarBuilder& ToolBarBuilder, UToolMe
 			const bool bSectionShouldHaveSeparator = !bFirstSectionInAlignmentGroup;
 			ToolBarBuilder.BeginSection(Section.Name, bSectionShouldHaveSeparator);
 
+			FName PreviousBlockGroupName = NAME_None;
 			for (int BlockIndex = 0; BlockIndex < Section.Blocks.Num(); ++BlockIndex)
 			{
 				const bool bIsLastBlock = BlockIndex >= Section.Blocks.Num() - 1;
@@ -2107,7 +2128,27 @@ void UToolMenus::PopulateToolBarBuilder(FToolBarBuilder& ToolBarBuilder, UToolMe
 
 				const bool bRaiseToTopLevel = false;
 				const bool bIsLastBlockOfLastSection = bIsLastBlock && bIsLastSection;
+				
+				const FName EntryBlockGroupName = Block.ToolBarData.BlockGroupName;
+				if (EntryBlockGroupName != PreviousBlockGroupName)
+				{
+					if (!PreviousBlockGroupName.IsNone())
+					{
+						ToolBarBuilder.EndBlockGroup();
+					}
+					if (!EntryBlockGroupName.IsNone())
+					{
+						ToolBarBuilder.BeginBlockGroup();
+					}
+				}
+				PreviousBlockGroupName = EntryBlockGroupName;
+				
 				PopulateToolBarBuilderWithEntry(ToolBarBuilder, MenuData, Block, bRaiseToTopLevel, bIsLastBlockOfLastSection);
+			}
+			
+			if (!PreviousBlockGroupName.IsNone())
+			{
+				ToolBarBuilder.EndBlockGroup();
 			}
 
 			ToolBarBuilder.EndSection();
