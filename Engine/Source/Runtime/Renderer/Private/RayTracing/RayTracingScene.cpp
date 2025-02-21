@@ -56,10 +56,6 @@ END_SHADER_PARAMETER_STRUCT()
 
 const FRayTracingScene::FInstanceHandle FRayTracingScene::INVALID_INSTANCE_HANDLE = FInstanceHandle();
 
-// Round up buffer sizes to some multiple to avoid pathological growth reallocations.
-static constexpr uint32 AllocationGranularity = 8 * 1024;
-static constexpr uint64 BufferAllocationGranularity = 16 * 1024 * 1024;
-
 using FInstanceBufferStats = uint32;
 
 FRayTracingScene::FRayTracingScene()
@@ -95,6 +91,10 @@ void FRayTracingScene::InitPreViewTranslation(const FViewMatrices& ViewMatrices)
 
 void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FGPUScene* GPUScene, ERDGPassFlags ComputePassFlags)
 {
+	// Round up buffer sizes to some multiple to avoid pathological growth reallocations.
+	static constexpr uint32 AllocationGranularity = 8 * 1024;
+	static constexpr uint64 BufferAllocationGranularity = 16 * 1024 * 1024;
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingScene::Create);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RayTracingScene_Create);
 

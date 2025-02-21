@@ -746,10 +746,6 @@ void BuildRayTracingInstanceBuffer(
 		DebugInstanceGPUSceneIndexUAV);
 }
 
-// Round up buffer sizes to some multiple to avoid pathological growth reallocations.
-static constexpr uint32 AllocationGranularity = 8 * 1024;
-static constexpr uint64 BufferAllocationGranularity = 16 * 1024 * 1024;
-
 void FRayTracingInstanceBufferBuilder::Init(TConstArrayView<FRayTracingGeometryInstance> InInstances, FVector InPreViewTranslation)
 {
 	Instances = InInstances;
@@ -760,6 +756,10 @@ void FRayTracingInstanceBufferBuilder::Init(TConstArrayView<FRayTracingGeometryI
 
 void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRHICommandList& RHICmdList)
 {
+	// Round up buffer sizes to some multiple to avoid pathological growth reallocations.
+	static constexpr uint32 AllocationGranularity = 8 * 1024;
+	static constexpr uint64 BufferAllocationGranularity = 16 * 1024 * 1024;
+
 	const uint32 NumInstanceGroups = Data.NumGPUInstanceGroups + Data.NumCPUInstanceGroups;
 	const uint32 NumInstanceGroupsAligned = FMath::DivideAndRoundUp(FMath::Max(NumInstanceGroups, 1U), AllocationGranularity) * AllocationGranularity;
 
