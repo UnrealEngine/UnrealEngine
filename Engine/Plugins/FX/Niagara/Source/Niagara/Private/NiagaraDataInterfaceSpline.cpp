@@ -660,9 +660,9 @@ bool UNiagaraDataInterfaceSpline::PerInstanceTick(void* PerInstanceData, FNiagar
 
 		bool bShouldBuildLUT = (bUseLUT || IsUsedWithGPUScript()) && InstData->SplineLUT.MaxIndex < 0;
 		
-		if (InstData->SplineCurvesVersion != SplineComponent->SplineCurves.Version)
+		if (InstData->SplineCurvesVersion != SplineComponent->GetVersion())
 		{
-			InstData->SplineCurves = SplineComponent->SplineCurves;
+			InstData->SplineCurves = SplineComponent->GetSplineCurves();
 			InstData->SplineCurvesVersion = InstData->SplineCurves.Version;
 			InstData->bSyncedGPUCopy = false;
 			InstData->SplineLUT.Reset();

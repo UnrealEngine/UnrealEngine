@@ -924,7 +924,7 @@ void ULandscapeSplinesComponent::CopyToSplineComponent(USplineComponent* SplineC
 				// Populate first point's arrive tangent
 				if (SplineComponent->GetNumberOfSplinePoints() > 0)
 				{
-					const FVector LeaveTangent = SplineComponent->SplineCurves.Position.Points[0].LeaveTangent;
+					const FVector LeaveTangent = SplineComponent->GetLeaveTangentAtSplinePoint(0, ESplineCoordinateSpace::Local);
 					SplineComponent->SetTangentsAtSplinePoint(0, ArriveTangent, LeaveTangent, ESplineCoordinateSpace::World, false);
 				}
 			}

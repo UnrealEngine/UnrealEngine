@@ -65,7 +65,7 @@ void UBaseMeshFromSplinesTool::PollSplineUpdates()
 	int32 SplineIdx = 0;
 	EnumerateSplines([this, &bSplinesUpdated, &SplineIdx](USplineComponent* SplineComponent)
 	{
-		int32 Version = SplineComponent->SplineCurves.Version;
+		int32 Version = SplineComponent->GetVersion();
 		FTransform Transform = SplineComponent->GetComponentTransform();
 		if (SplineIdx >= LastSplineVersions.Num())
 		{

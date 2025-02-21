@@ -366,7 +366,7 @@ void UBuoyancySubsystem::UpdateSplineData()
 			UWaterSplineMetadata* SplineMetadata = WaterBodyComponent->GetWaterSplineMetadata();
 			UBakedShallowWaterSimulationComponent *BakedSim = WaterBodyComponent->GetBakedShallowWaterSimulation();
 			
-			if (UWaterSplineComponent* SplineComponent = WaterBodyComponent->GetWaterSpline())
+			if (const UWaterSplineComponent* SplineComponent = WaterBodyComponent->GetWaterSpline())
 			{
 				// Copy out water spline data into a shared ptr, to be associated with all
 				// child particles and marshaled to PT.
@@ -375,7 +375,7 @@ void UBuoyancySubsystem::UpdateSplineData()
 				const TOptional<FShallowWaterSimulationGrid> EmptyOptionalSimGrid;
 				TSharedPtr<FBuoyancyWaterSplineData> WaterSplineData = MakeShared<FBuoyancyWaterSplineData>(
 					WaterTransform,
-					SplineComponent->SplineCurves.Position,
+					SplineComponent->GetSplinePointsPosition(),
 					WaterBodyComponent->GetWaterBodyType(),
 					SplineMetadata ? SplineMetadata->RiverWidth : EmptyOptionalFloat,
 					SplineMetadata ? SplineMetadata->WaterVelocityScalar : EmptyOptionalFloat,

@@ -405,11 +405,12 @@ void AWaterBody::DeprecateData()
 	{
 		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MoveWaterMetadataToActor)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (SplineComp->SplineCurves.Metadata_DEPRECATED)
 			{
 				UWaterSplineMetadata* OldSplineMetadata = Cast<UWaterSplineMetadata>(SplineComp->SplineCurves.Metadata_DEPRECATED);
 				SplineComp->SplineCurves.Metadata_DEPRECATED = nullptr;
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (WaterSplineMetadata)
 				{
 					WaterSplineMetadata->Depth = OldSplineMetadata->Depth;

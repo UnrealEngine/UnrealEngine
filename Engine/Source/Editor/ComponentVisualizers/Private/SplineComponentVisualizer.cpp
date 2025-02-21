@@ -99,6 +99,18 @@ namespace SplineComponentVisualizerLocals
 
 		return NearestVisible < TNumericLimits<double>::Max();
 	}
+
+	bool IsCurvePointType(EInterpCurveMode SplinePointType)
+	{
+		FInterpCurvePoint<float> Dummy;
+		Dummy.InterpMode = SplinePointType;
+		return Dummy.IsCurveKey();
+	}
+
+	bool IsCurvePointType(ESplinePointType::Type SplinePointType)
+	{
+		return IsCurvePointType(ConvertSplinePointTypeToInterpCurveMode(SplinePointType));
+	}
 }
 
 int32 USplineComponentVisualizerSelectionState::GetVerifiedLastKeyIndexSelected(const int32 InNumSplinePoints) const
@@ -330,7 +342,7 @@ FSplineComponentVisualizer::FSplineComponentVisualizer()
 
 	SplineComponentVisualizerActions = MakeShareable(new FUICommandList);
 
-	SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(USplineComponent, SplineCurves));
+	SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), USplineComponent::GetSplinePropertyName());
 
 	SelectionState = NewObject<USplineComponentVisualizerSelectionState>(GetTransientPackage(), TEXT("SelectionState"), RF_Transactional);
 }
@@ -1142,7 +1154,8 @@ bool FSplineComponentVisualizer::GetWidgetLocation(const FEditorViewportClient* 
 	{
 		check(SelectionState);
 
-		const FInterpCurveVector& Position = SplineComp->GetSplinePointsPosition();
+		const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
+		
 		const TSet<int32>& SelectedKeys = SelectionState->GetSelectedKeys();
 		int32 LastKeyIndexSelected = SelectionState->GetLastKeyIndexSelected();
 
@@ -1151,19 +1164,21 @@ bool FSplineComponentVisualizer::GetWidgetLocation(const FEditorViewportClient* 
 		if (SelectedTangentHandle != INDEX_NONE)
 		{
 			// If tangent handle index is set, use that
-			check(SelectedTangentHandle < Position.Points.Num());
-			const auto& Point = Position.Points[SelectedTangentHandle];
+			check(SelectedTangentHandle < NumPoints);
+			const auto& Point = SplineComp->GetLocationAtSplinePoint(SelectedTangentHandle, ESplineCoordinateSpace::Local);
 
 			check(SelectedTangentHandleType != ESelectedTangentHandle::None);
 			const float TangentScale = GetDefault<ULevelEditorViewportSettings>()->SplineTangentScale;
 
 			if (SelectedTangentHandleType == ESelectedTangentHandle::Leave)
 			{
-				OutLocation = SplineComp->GetComponentTransform().TransformPosition(Point.OutVal + Point.LeaveTangent * TangentScale);
+				const FVector Tangent = SplineComp->GetLeaveTangentAtSplinePoint(SelectedTangentHandle, ESplineCoordinateSpace::Local);
+				OutLocation = SplineComp->GetComponentTransform().TransformPosition(Point + Tangent * TangentScale);
 			}
 			else if (SelectedTangentHandleType == ESelectedTangentHandle::Arrive)
 			{
-				OutLocation = SplineComp->GetComponentTransform().TransformPosition(Point.OutVal - Point.ArriveTangent * TangentScale);
+				const FVector Tangent = SplineComp->GetArriveTangentAtSplinePoint(SelectedTangentHandle, ESplineCoordinateSpace::Local);
+				OutLocation = SplineComp->GetComponentTransform().TransformPosition(Point - Tangent * TangentScale);
 			}
 
 			return true;
@@ -1172,11 +1187,10 @@ bool FSplineComponentVisualizer::GetWidgetLocation(const FEditorViewportClient* 
 		{
 			// Otherwise use the last key index set
 			check(LastKeyIndexSelected >= 0);
-			if (LastKeyIndexSelected < Position.Points.Num())
+			if (LastKeyIndexSelected < NumPoints)
 			{
 				check(SelectedKeys.Contains(LastKeyIndexSelected));
-				const FInterpCurvePointVector& Point = Position.Points[LastKeyIndexSelected];
-				OutLocation = SplineComp->GetComponentTransform().TransformPosition(Point.OutVal);
+				OutLocation = SplineComp->GetLocationAtSplinePoint(LastKeyIndexSelected, ESplineCoordinateSpace::World);
 				if (!DuplicateDelayAccumulatedDrag.IsZero())
 				{
 					OutLocation += DuplicateDelayAccumulatedDrag;
@@ -1359,14 +1373,10 @@ bool FSplineComponentVisualizer::TransformSelectedTangent(EPropertyChangeType::T
 	USplineComponent* SplineComp = GetEditedSplineComponent();
 	if (SplineComp != nullptr)
 	{
-		FInterpCurveVector& SplinePosition = SplineComp->GetSplinePointsPosition();
-
-		const int32 NumPoints = SplinePosition.Points.Num();
-
 		check(SelectionState);
 		int32 SelectedTangentHandle;
 		ESelectedTangentHandle SelectedTangentHandleType;
-		SelectionState->GetVerifiedSelectedTangentHandle(NumPoints, SelectedTangentHandle, SelectedTangentHandleType);
+		SelectionState->GetVerifiedSelectedTangentHandle(SplineComp->GetNumberOfSplinePoints(), SelectedTangentHandle, SelectedTangentHandleType);
 
 		if (!InDeltaTranslate.IsZero())
 		{
@@ -1374,28 +1384,27 @@ bool FSplineComponentVisualizer::TransformSelectedTangent(EPropertyChangeType::T
 
 			const float TangentScale = GetDefault<ULevelEditorViewportSettings>()->SplineTangentScale;
 
-			FInterpCurvePoint<FVector>& EditedPoint = SplinePosition.Points[SelectedTangentHandle];
 			if (SplineComp->bAllowDiscontinuousSpline)
 			{
 				if (SelectedTangentHandleType == ESelectedTangentHandle::Leave)
 				{
-					EditedPoint.LeaveTangent += SplineComp->GetComponentTransform().InverseTransformVector(InDeltaTranslate) / TangentScale;
+					const FVector ArriveTangent = SplineComp->GetArriveTangentAtSplinePoint(SelectedTangentHandle, ESplineCoordinateSpace::Local);
+					const FVector LeaveTangent = SplineComp->GetLeaveTangentAtSplinePoint(SelectedTangentHandle, ESplineCoordinateSpace::Local) + SplineComp->GetComponentTransform().InverseTransformVector(InDeltaTranslate) / TangentScale;
+					SplineComp->SetTangentsAtSplinePoint(SelectedTangentHandle, ArriveTangent, LeaveTangent, ESplineCoordinateSpace::Local, false);
 				}
 				else
 				{
-					EditedPoint.ArriveTangent += SplineComp->GetComponentTransform().InverseTransformVector(-InDeltaTranslate) / TangentScale;
+					const FVector ArriveTangent = SplineComp->GetArriveTangentAtSplinePoint(SelectedTangentHandle, ESplineCoordinateSpace::Local) + SplineComp->GetComponentTransform().InverseTransformVector(-InDeltaTranslate) / TangentScale;
+					const FVector LeaveTangent = SplineComp->GetLeaveTangentAtSplinePoint(SelectedTangentHandle, ESplineCoordinateSpace::Local);
+					SplineComp->SetTangentsAtSplinePoint(SelectedTangentHandle, ArriveTangent, LeaveTangent, ESplineCoordinateSpace::Local, false);
 				}
 			}
 			else
 			{
 				const FVector Delta = (SelectedTangentHandleType == ESelectedTangentHandle::Leave) ? InDeltaTranslate : -InDeltaTranslate;
-				const FVector Tangent = EditedPoint.LeaveTangent + SplineComp->GetComponentTransform().InverseTransformVector(Delta) / TangentScale;
-
-				EditedPoint.LeaveTangent = Tangent;
-				EditedPoint.ArriveTangent = Tangent;
+				const FVector Tangent = SplineComp->GetLeaveTangentAtSplinePoint(SelectedTangentHandle, ESplineCoordinateSpace::Local) + SplineComp->GetComponentTransform().InverseTransformVector(Delta) / TangentScale;
+				SplineComp->SetTangentAtSplinePoint(SelectedTangentHandle, Tangent, ESplineCoordinateSpace::Local, false);
 			}
-
-			EditedPoint.InterpMode = CIM_CurveUser;
 		}
 
 		SplineComp->UpdateSpline();
@@ -1414,11 +1423,7 @@ bool FSplineComponentVisualizer::TransformSelectedKeys(EPropertyChangeType::Type
 	USplineComponent* SplineComp = GetEditedSplineComponent();
 	if (SplineComp != nullptr)
 	{
-		FInterpCurveVector& SplinePosition = SplineComp->GetSplinePointsPosition();
-		FInterpCurveQuat& SplineRotation = SplineComp->GetSplinePointsRotation();
-		FInterpCurveVector& SplineScale = SplineComp->GetSplinePointsScale();
-
-		const int32 NumPoints = SplinePosition.Points.Num();
+		const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
 
 		check(SelectionState);
 		const TSet<int32>& SelectedKeys = SelectionState->GetSelectedKeys();
@@ -1433,61 +1438,42 @@ bool FSplineComponentVisualizer::TransformSelectedKeys(EPropertyChangeType::Type
 			check(SelectedKeyIndex >= 0); 
 			check(SelectedKeyIndex < NumPoints);
 
-			FInterpCurvePoint<FVector>& EditedPoint = SplinePosition.Points[SelectedKeyIndex];
-			FInterpCurvePoint<FQuat>& EditedRotPoint = SplineRotation.Points[SelectedKeyIndex];
-			FInterpCurvePoint<FVector>& EditedScalePoint = SplineScale.Points[SelectedKeyIndex];
-
-
 			if (!InDeltaTranslate.IsZero())
 			{
-				// Find key position in world space
-				const FVector CurrentWorldPos = SplineComp->GetComponentTransform().TransformPosition(EditedPoint.OutVal);
-				// Move in world space
-				const FVector NewWorldPos = CurrentWorldPos + InDeltaTranslate;
-
-				// Convert back to local space
-				EditedPoint.OutVal = SplineComp->GetComponentTransform().InverseTransformPosition(NewWorldPos);
+				const FVector NewPosition = SplineComp->GetLocationAtSplinePoint(SelectedKeyIndex, ESplineCoordinateSpace::World) + InDeltaTranslate;
+				SplineComp->SetLocationAtSplinePoint(SelectedKeyIndex, NewPosition, ESplineCoordinateSpace::World, false);
 			}
 
 			if (!InDeltaRotate.IsZero())
 			{
-				// Set point tangent as user controlled
-				EditedPoint.InterpMode = CIM_CurveUser;
-
-				// Rotate tangent according to delta rotation
-				FVector NewTangent = SplineComp->GetComponentTransform().GetRotation().RotateVector(EditedPoint.LeaveTangent); // convert local-space tangent vector to world-space
-				NewTangent = InDeltaRotate.RotateVector(NewTangent); // apply world-space delta rotation to world-space tangent
-				NewTangent = SplineComp->GetComponentTransform().GetRotation().Inverse().RotateVector(NewTangent); // convert world-space tangent vector back into local-space
-				EditedPoint.LeaveTangent = NewTangent;
-				EditedPoint.ArriveTangent = NewTangent;
+				// note [nickolas.drake]: removed tangent setting code here because we set tangent in the SetRotation call below.
 
 				// Rotate spline rotation according to delta rotation
-				FQuat NewRot = SplineComp->GetComponentTransform().GetRotation() * EditedRotPoint.OutVal; // convert local-space rotation to world-space
+				FQuat NewRot = SplineComp->GetQuaternionAtSplinePoint(SelectedKeyIndex, ESplineCoordinateSpace::World);
 				NewRot = InDeltaRotate.Quaternion() * NewRot; // apply world-space rotation
-				NewRot = SplineComp->GetComponentTransform().GetRotation().Inverse() * NewRot; // convert world-space rotation to local-space
-				EditedRotPoint.OutVal = NewRot;
+				SplineComp->SetQuaternionAtSplinePoint(SelectedKeyIndex, NewRot, ESplineCoordinateSpace::World, false);
 			}
 
 			if (InDeltaScale.X != 0.0f)
 			{
-				// Set point tangent as user controlled
-				EditedPoint.InterpMode = CIM_CurveUser;
-
-				const FVector NewTangent = EditedPoint.LeaveTangent * (1.0f + InDeltaScale.X);
-				EditedPoint.LeaveTangent = NewTangent;
-				EditedPoint.ArriveTangent = NewTangent;
+				const FVector NewTangent = SplineComp->GetLeaveTangentAtSplinePoint(SelectedKeyIndex, ESplineCoordinateSpace::Local) + InDeltaScale.X;
+				SplineComp->SetTangentsAtSplinePoint(SelectedKeyIndex, NewTangent, NewTangent, ESplineCoordinateSpace::Local, false);
 			}
 
 			if (InDeltaScale.Y != 0.0f)
 			{
 				// Scale in Y adjusts the scale spline
-				EditedScalePoint.OutVal.Y *= (1.0f + InDeltaScale.Y);
+				FVector NewScale = SplineComp->GetScaleAtSplinePoint(SelectedKeyIndex);
+				NewScale.Y += InDeltaScale.Y;
+				SplineComp->SetScaleAtSplinePoint(SelectedKeyIndex, NewScale, false);
 			}
 
 			if (InDeltaScale.Z != 0.0f)
 			{
 				// Scale in Z adjusts the scale spline
-				EditedScalePoint.OutVal.Z *= (1.0f + InDeltaScale.Z);
+				FVector NewScale = SplineComp->GetScaleAtSplinePoint(SelectedKeyIndex);
+				NewScale.Z += InDeltaScale.Z;
+				SplineComp->SetScaleAtSplinePoint(SelectedKeyIndex, NewScale, false);
 			}
 		}
 
@@ -1649,8 +1635,7 @@ bool FSplineComponentVisualizer::HandleBoxSelect(const FBox& InBox, FEditorViewp
 		bool bAppendToSelection = InViewportClient->IsShiftPressed();
 
 		const TSet<int32>& SelectedKeys = SelectionState->GetSelectedKeys();
-		const FInterpCurveVector& SplineInfo = SplineComp->GetSplinePointsPosition();
-		int32 NumPoints = SplineInfo.Points.Num();
+		int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
 
 		// Spline control point selection always uses transparent box selection.
 		for (int32 KeyIdx = 0; KeyIdx < NumPoints; KeyIdx++)
@@ -1694,8 +1679,7 @@ bool FSplineComponentVisualizer::HandleFrustumSelect(const FConvexVolume& InFrus
 		bool bAppendToSelection = InViewportClient->IsShiftPressed();
 
 		const TSet<int32>& SelectedKeys = SelectionState->GetSelectedKeys();
-		const FInterpCurveVector& SplineInfo = SplineComp->GetSplinePointsPosition();
-		int32 NumPoints = SplineInfo.Points.Num();
+		int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
 
 		// Spline control point selection always uses transparent box selection.
 		for (int32 KeyIdx = 0; KeyIdx < NumPoints; KeyIdx++)
@@ -1779,9 +1763,7 @@ bool FSplineComponentVisualizer::HandleSnapTo(const bool bInAlign, const bool bI
 
 			SplineComp->Modify();
 
-			FInterpCurveVector& SplinePosition = SplineComp->GetSplinePointsPosition();
-			FInterpCurveQuat& SplineRotation = SplineComp->GetSplinePointsRotation();
-			int32 NumPoints = SplinePosition.Points.Num();
+			int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
 
 			bool bMovedKey = false;
 
@@ -1793,41 +1775,34 @@ bool FSplineComponentVisualizer::HandleSnapTo(const bool bInAlign, const bool bI
 
 				FVector Direction = FVector(0.f, 0.f, -1.f);
 
-				FInterpCurvePoint<FVector>& EditedPoint = SplinePosition.Points[KeyIdx];
-				FInterpCurvePoint<FQuat>& EditedRotPoint = SplineRotation.Points[KeyIdx];
+				//FInterpCurvePoint<FVector>& EditedPoint = SplinePosition.Points[KeyIdx];
+				//FInterpCurvePoint<FQuat>& EditedRotPoint = SplineRotation.Points[KeyIdx];
 
 				FHitResult Hit(1.0f);
 				FCollisionQueryParams Params(SCENE_QUERY_STAT(MoveSplineKeyToTrace), true);
 
 				// Find key position in world space
-				const FVector CurrentWorldPos = SplineComp->GetComponentTransform().TransformPosition(EditedPoint.OutVal);
+				const FVector CurrentWorldPos = SplineComp->GetLocationAtSplinePoint(KeyIdx, ESplineCoordinateSpace::World);
 
 				if (SplineComp->GetWorld()->LineTraceSingleByChannel(Hit, CurrentWorldPos, CurrentWorldPos + Direction * WORLD_MAX, ECC_WorldStatic, Params))
 				{
-					// Convert back to local space
-					EditedPoint.OutVal = SplineComp->GetComponentTransform().InverseTransformPosition(Hit.Location);
+					SplineComp->SetLocationAtSplinePoint(KeyIdx, Hit.Location, ESplineCoordinateSpace::World, false);
 
 					if (bInAlign)
 					{		
-						// Set point tangent as user controlled
-						EditedPoint.InterpMode = CIM_CurveUser;
-
 						// Get delta rotation between up vector and hit normal
 						FVector WorldUpVector = SplineComp->GetUpVectorAtSplineInputKey((float)KeyIdx, ESplineCoordinateSpace::World);
 						FQuat DeltaRotate = FQuat::FindBetweenNormals(WorldUpVector, Hit.Normal);
 
 						// Rotate tangent according to delta rotation
-						FVector NewTangent = SplineComp->GetComponentTransform().GetRotation().RotateVector(EditedPoint.LeaveTangent); // convert local-space tangent vector to world-space
+						FVector NewTangent = SplineComp->GetLeaveTangentAtSplinePoint(KeyIdx, ESplineCoordinateSpace::World);
 						NewTangent = DeltaRotate.RotateVector(NewTangent); // apply world-space delta rotation to world-space tangent
-						NewTangent = SplineComp->GetComponentTransform().GetRotation().Inverse().RotateVector(NewTangent); // convert world-space tangent vector back into local-space
-						EditedPoint.LeaveTangent = NewTangent;
-						EditedPoint.ArriveTangent = NewTangent;
+						SplineComp->SetTangentAtSplinePoint(KeyIdx, NewTangent, ESplineCoordinateSpace::World, false);
 
 						// Rotate spline rotation according to delta rotation
-						FQuat NewRot = SplineComp->GetComponentTransform().GetRotation() * EditedRotPoint.OutVal; // convert local-space rotation to world-space
+						FQuat NewRot = SplineComp->GetRotationAtSplinePoint(KeyIdx, ESplineCoordinateSpace::World).Quaternion();
 						NewRot = DeltaRotate * NewRot; // apply world-space rotation
-						NewRot = SplineComp->GetComponentTransform().GetRotation().Inverse() * NewRot; // convert world-space rotation to local-space
-						EditedRotPoint.OutVal = NewRot;
+						SplineComp->SetRotationAtSplinePoint(KeyIdx, NewRot.Rotator(), ESplineCoordinateSpace::World, false);
 					}
 
 					bMovedKey = true;
@@ -1892,8 +1867,7 @@ void FSplineComponentVisualizer::OnSnapKeyToNearestSplinePoint(ESplineComponentS
 	check(SelectedKeys.Num() == 1);
 	check(SelectedKeys.Contains(LastKeyIndexSelected));
 
-	FInterpCurvePoint<FVector>& EditedPosition = SplineComp->GetSplinePointsPosition().Points[LastKeyIndexSelected];
-	const FVector WorldPos = SplineComp->GetComponentTransform().TransformPosition(EditedPosition.OutVal); // convert local-space position to world-space
+	const FVector WorldPos = SplineComp->GetLocationAtSplinePoint(LastKeyIndexSelected, ESplineCoordinateSpace::World);
 
 	double NearestDistanceSquared = 0.0f;
 	USplineComponent* NearestSplineComp = nullptr;
@@ -1917,8 +1891,7 @@ void FSplineComponentVisualizer::OnSnapKeyToNearestSplinePoint(ESplineComponentS
 
 	{
 		// Test non-adjacent points on current spline.
-		const FInterpCurveVector& SplineInfo = SplineComp->GetSplinePointsPosition();
-		const int32 NumPoints = SplineInfo.Points.Num();
+		const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
 
 		// Don't test against current or adjacent points
 		TSet<int32> IgnoreIndices;
@@ -1974,8 +1947,7 @@ void FSplineComponentVisualizer::OnSnapKeyToNearestSplinePoint(ESplineComponentS
 
 			if (TestComponentBoundingBox.IsInsideOrOn(WorldPos))
 			{
-				const FInterpCurveVector& SplineInfo = TestComponent->GetSplinePointsPosition();
-				const int32 NumPoints = SplineInfo.Points.Num();
+				const int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
 				for (int32 KeyIdx = 0; KeyIdx < NumPoints; KeyIdx++)
 				{
 					UpdateNearestKey(TestComponent, KeyIdx);
@@ -1990,10 +1962,8 @@ void FSplineComponentVisualizer::OnSnapKeyToNearestSplinePoint(ESplineComponentS
 		return;
 	}
 
-	const FInterpCurvePoint<FVector>& NearestPosition = NearestSplineComp->GetSplinePointsPosition().Points[NearestKeyIndex];
-
 	// Copy position
-	const FVector NearestWorldPos = NearestSplineComp->GetComponentTransform().TransformPosition(NearestPosition.OutVal); // convert local-space position to world-space
+	const FVector NearestWorldPos = SplineComp->GetLocationAtSplinePoint(NearestKeyIndex, ESplineCoordinateSpace::World);
 	FVector NearestWorldUpVector(0.0f, 0.0f, 1.0f);
 	FVector NearestWorldTangent(0.0f, 1.0f, 0.0f);
 	FVector NearestWorldScale(1.0f, 1.0f, 1.0f);
@@ -2002,7 +1972,7 @@ void FSplineComponentVisualizer::OnSnapKeyToNearestSplinePoint(ESplineComponentS
 	if (InSnapMode == ESplineComponentSnapMode::AlignToTangent || InSnapMode == ESplineComponentSnapMode::AlignPerpendicularToTangent)
 	{
 		// Get tangent
-		NearestWorldTangent = NearestSplineComp->GetComponentTransform().GetRotation().RotateVector(NearestPosition.ArriveTangent); // convert local-space tangent vectors to world-space
+		NearestWorldTangent = SplineComp->GetArriveTangentAtSplinePoint(NearestKeyIndex, ESplineCoordinateSpace::World); // convert local-space tangent vectors to world-space
 
 		// Get up vector
 		NearestWorldUpVector = NearestSplineComp->GetUpVectorAtSplinePoint(NearestKeyIndex, ESplineCoordinateSpace::World);
@@ -2010,8 +1980,8 @@ void FSplineComponentVisualizer::OnSnapKeyToNearestSplinePoint(ESplineComponentS
 		// Get scale, only when aligning parallel
 		if (InSnapMode == ESplineComponentSnapMode::AlignToTangent)
 		{
-			const FInterpCurvePoint<FVector>& NearestScale = NearestSplineComp->GetSplinePointsScale().Points[NearestKeyIndex];
-			NearestWorldScale = SplineComp->GetComponentTransform().GetScale3D() * NearestScale.OutVal; // convert local-space rotation to world-space
+			const FVector NearestScale = SplineComp->GetScaleAtSplinePoint(NearestKeyIndex);
+			NearestWorldScale = SplineComp->GetComponentTransform().GetScale3D() * NearestScale; // convert local-space rotation to world-space
 		}
 
 		// Get metadata (only when aligning)
@@ -2065,12 +2035,8 @@ void FSplineComponentVisualizer::SnapKeyToTransform(const ESplineComponentSnapMo
 		Owner->Modify();
 	}
 
-	FInterpCurvePoint<FVector>& EditedPosition = SplineComp->GetSplinePointsPosition().Points[LastKeyIndexSelected];
-	FInterpCurvePoint<FQuat>& EditedRotation = SplineComp->GetSplinePointsRotation().Points[LastKeyIndexSelected];
-	FInterpCurvePoint<FVector>& EditedScale = SplineComp->GetSplinePointsScale().Points[LastKeyIndexSelected];
-
 	// Copy position
-	EditedPosition.OutVal = SplineComp->GetComponentTransform().InverseTransformPosition(InWorldPos); // convert world-space position to local-space
+	SplineComp->SetLocationAtSplinePoint(LastKeyIndexSelected, InWorldPos, ESplineCoordinateSpace::World, false);
 
 	if (InSnapMode == ESplineComponentSnapMode::AlignToTangent || InSnapMode == ESplineComponentSnapMode::AlignPerpendicularToTangent)
 	{
@@ -2088,7 +2054,7 @@ void FSplineComponentVisualizer::SnapKeyToTransform(const ESplineComponentSnapMo
 			NewTangent = DeltaRotate.RotateVector(NewTangent);
 		}
 
-		const FVector Tangent = SplineComp->GetComponentTransform().GetRotation().RotateVector(EditedPosition.ArriveTangent); // convert local-space tangent vectors to world-space
+		const FVector Tangent = SplineComp->GetArriveTangentAtSplinePoint(LastKeyIndexSelected, ESplineCoordinateSpace::World);
 
 		// Swap the tangents if they are not pointing in the same general direction
 		double CurrentAngle = FMath::Acos(FVector::DotProduct(Tangent, NewTangent) / Tangent.Size());
@@ -2102,21 +2068,21 @@ void FSplineComponentVisualizer::SnapKeyToTransform(const ESplineComponentSnapMo
 		}
 
 		// Update tangent
-		EditedPosition.ArriveTangent = NewTangent;
-		EditedPosition.LeaveTangent = NewTangent;
-		EditedPosition.InterpMode = CIM_CurveUser;
+		SplineComp->SetTangentAtSplinePoint(LastKeyIndexSelected, NewTangent, ESplineCoordinateSpace::Local, false);
 
 		// Copy rotation, it is only used to determine up vector so no need to adjust it 
 		const FQuat Rot = FQuat::FindBetweenNormals(FVector(0.0f, 0.0f, 1.0f), WorldUpVector);
-		EditedRotation.OutVal = SplineComp->GetComponentTransform().GetRotation().Inverse() * Rot; // convert world-space rotation to local-space
+		SplineComp->SetRotationAtSplinePoint(LastKeyIndexSelected, Rot.Rotator(), ESplineCoordinateSpace::World, false);
 
 		// Copy scale, only when aligning parallel
 		if (InSnapMode == ESplineComponentSnapMode::AlignToTangent)
 		{
 			const FVector SplineCompScale = SplineComp->GetComponentTransform().GetScale3D();
-			EditedScale.OutVal.X = FMath::IsNearlyZero(SplineCompScale.X) ? InScale.X : InScale.X / SplineCompScale.X; // convert world-space scale to local-space
-			EditedScale.OutVal.Y = FMath::IsNearlyZero(SplineCompScale.Y) ? InScale.Y : InScale.Y / SplineCompScale.Y;
-			EditedScale.OutVal.Z = FMath::IsNearlyZero(SplineCompScale.Z) ? InScale.Z : InScale.Z / SplineCompScale.Z;
+			FVector NewScale;
+			NewScale.X = FMath::IsNearlyZero(SplineCompScale.X) ? InScale.X : InScale.X / SplineCompScale.X;
+			NewScale.Y = FMath::IsNearlyZero(SplineCompScale.Y) ? InScale.Y : InScale.Y / SplineCompScale.Y;
+			NewScale.Z = FMath::IsNearlyZero(SplineCompScale.Z) ? InScale.Z : InScale.Z / SplineCompScale.Z;
+			SplineComp->SetScaleAtSplinePoint(LastKeyIndexSelected, NewScale, false);
 		}
 
 	}
@@ -2290,22 +2256,14 @@ void FSplineComponentVisualizer::SnapKeysToLastSelectedAxisPosition(const EAxis:
 		Owner->Modify();
 	}
 
-	FInterpCurveVector& SplinePositions = SplineComp->GetSplinePointsPosition();
-	FInterpCurveQuat& SplineRotations = SplineComp->GetSplinePointsRotation();
-
-	const FVector WorldPos = SplineComp->GetComponentTransform().TransformPosition(SplinePositions.Points[LastKeyIndexSelected].OutVal); 
-
-	int32 NumPoints = SplinePositions.Points.Num();
+	const FVector WorldPos = SplineComp->GetLocationAtSplinePoint(LastKeyIndexSelected, ESplineCoordinateSpace::World);
 
 	for (int32 KeyIdx : InSnapKeys)
 	{
 		if (KeyIdx >= 0 && KeyIdx < SplineComp->GetNumberOfSplinePoints())
 		{
-			FInterpCurvePoint<FVector>& EditedPosition = SplinePositions.Points[KeyIdx];
-			FInterpCurvePoint<FQuat>& EditedRotation = SplineRotations.Points[KeyIdx];
-
 			// Copy position
-			FVector NewWorldPos = SplineComp->GetComponentTransform().TransformPosition(EditedPosition.OutVal); // convert local-space position to world-space
+			FVector NewWorldPos = SplineComp->GetLocationAtSplinePoint(KeyIdx, ESplineCoordinateSpace::World);
 			if (InAxis == EAxis::X)
 			{
 				NewWorldPos.X = WorldPos.X;
@@ -2319,12 +2277,12 @@ void FSplineComponentVisualizer::SnapKeysToLastSelectedAxisPosition(const EAxis:
 				NewWorldPos.Z = WorldPos.Z;
 			}
 
-			EditedPosition.OutVal = SplineComp->GetComponentTransform().InverseTransformPosition(NewWorldPos); // convert world-space position to local-space
+			SplineComp->SetLocationAtSplinePoint(KeyIdx, NewWorldPos, ESplineCoordinateSpace::World);
 
 			// Set point to auto so its tangents will be auto-adjusted after snapping
 			if (SplineComp->bAdjustTangentsOnSnap)
 			{
-				EditedPosition.InterpMode = CIM_CurveAuto;
+				SplineComp->SetSplinePointType(KeyIdx, ConvertInterpCurveModeToSplinePointType(CIM_CurveAuto));
 			}
 		}
 	}
@@ -2410,34 +2368,12 @@ void FSplineComponentVisualizer::OnDuplicateKey()
 	SelectedKeysSorted.Sort([](int32 A, int32 B) { return A > B; });
 
 	// Insert duplicates into the list, highest index first, so that the lower indices remain the same
-	FInterpCurveVector& SplinePosition = SplineComp->GetSplinePointsPosition();
-	FInterpCurveQuat& SplineRotation = SplineComp->GetSplinePointsRotation();
-	FInterpCurveVector& SplineScale = SplineComp->GetSplinePointsScale();
-	USplineMetadata* SplineMetadata = SplineComp->GetSplinePointsMetadata();
-
 	for (int32 SelectedKeyIndex : SelectedKeysSorted)
 	{
 		check(SelectedKeyIndex >= 0);
 		check(SelectedKeyIndex < SplineComp->GetNumberOfSplinePoints());
 
-		// Insert duplicates into arrays.
-		// It's necessary to take a copy because copying existing array items by reference isn't allowed (the array may reallocate)
-		SplinePosition.Points.Insert(FInterpCurvePoint<FVector>(SplinePosition.Points[SelectedKeyIndex]), SelectedKeyIndex);
-		SplineRotation.Points.Insert(FInterpCurvePoint<FQuat>(SplineRotation.Points[SelectedKeyIndex]), SelectedKeyIndex);
-		SplineScale.Points.Insert(FInterpCurvePoint<FVector>(SplineScale.Points[SelectedKeyIndex]), SelectedKeyIndex);
-
-		if (SplineMetadata)
-		{
-			SplineMetadata->DuplicatePoint(SelectedKeyIndex);
-		}
-
-		// Adjust input keys of subsequent points
-		for (int Index = SelectedKeyIndex + 1; Index < SplinePosition.Points.Num(); Index++)
-		{
-			SplinePosition.Points[Index].InVal += 1.0f;
-			SplineRotation.Points[Index].InVal += 1.0f;
-			SplineScale.Points[Index].InVal += 1.0f;
-		}
+		SplineComp->AddPoint(SplineComp->GetSplinePointAt(SelectedKeyIndex, ESplineCoordinateSpace::Local), false);
 	}
 
 	SelectionState->Modify();
@@ -2528,11 +2464,11 @@ bool FSplineComponentVisualizer::DuplicateKeyForAltDrag(const FVector& InDrag)
 	static const double Angle60 = 1.0472;
 
 	// Insert duplicates into the list, highest index first, so that the lower indices remain the same
-	FInterpCurveVector& SplinePosition = SplineComp->GetSplinePointsPosition();
+	//FInterpCurveVector& SplinePosition = SplineComp->GetSplinePointsPosition();
 
 	// Find key position in world space
 	int32 CurrentIndex = LastKeyIndexSelected;
-	const FVector CurrentKeyWorldPos = SplineComp->GetComponentTransform().TransformPosition(SplinePosition.Points[CurrentIndex].OutVal);
+	const FVector CurrentKeyWorldPos = SplineComp->GetLocationAtSplinePoint(CurrentIndex, ESplineCoordinateSpace::World);
 
 	// Determine direction to insert new point				
 	bool bHasPrevKey = SplineComp->IsClosedLoop() || CurrentIndex > 0;
@@ -2541,7 +2477,7 @@ bool FSplineComponentVisualizer::DuplicateKeyForAltDrag(const FVector& InDrag)
 	{
 		// Wrap index around for closed-looped splines
 		int32 PrevKeyIndex = (CurrentIndex > 0 ? CurrentIndex - 1 : NumPoints - 1);
-		FVector PrevKeyWorldPos = SplineComp->GetComponentTransform().TransformPosition(SplinePosition.Points[PrevKeyIndex].OutVal);
+		FVector PrevKeyWorldPos = SplineComp->GetLocationAtSplinePoint(PrevKeyIndex, ESplineCoordinateSpace::World);
 		FVector SegmentDirection = PrevKeyWorldPos - CurrentKeyWorldPos;
 		if (!SegmentDirection.IsZero())
 		{
@@ -2559,7 +2495,7 @@ bool FSplineComponentVisualizer::DuplicateKeyForAltDrag(const FVector& InDrag)
 	{
 		// Wrap index around for closed-looped splines
 		int32 NextKeyIndex = (CurrentIndex + 1 < NumPoints ? CurrentIndex + 1 : 0);
-		FVector NextKeyWorldPos = SplineComp->GetComponentTransform().TransformPosition(SplinePosition.Points[NextKeyIndex].OutVal);
+		FVector NextKeyWorldPos = SplineComp->GetLocationAtSplinePoint(NextKeyIndex, ESplineCoordinateSpace::World);
 		FVector SegmentDirection = NextKeyWorldPos - CurrentKeyWorldPos;
 		if (!SegmentDirection.IsZero())
 		{
@@ -2632,11 +2568,10 @@ float FSplineComponentVisualizer::FindNearest(const FVector& InLocalPos, int32 I
 	check(InSegmentIndex >= 0);
 	check(InSegmentIndex < SplineComp->GetNumberOfSplineSegments());
 
-	FInterpCurveVector& SplinePosition = SplineComp->GetSplinePointsPosition();
-	float OutSquaredDistance = 0.0f;
-	float t = SplinePosition.FindNearestOnSegment(InLocalPos, InSegmentIndex, OutSquaredDistance);
-	OutSplinePos = SplinePosition.Eval(t, FVector::ZeroVector);
-	OutSplineTangent = SplinePosition.EvalDerivative(t, FVector::ZeroVector);
+	FVector WorldPos = SplineComp->GetComponentTransform().InverseTransformPosition(InLocalPos);
+	float t = SplineComp->FindInputKeyOnSegmentClosestToWorldLocation(WorldPos, InSegmentIndex);
+	OutSplinePos = SplineComp->GetLocationAtSplineInputKey(t, ESplineCoordinateSpace::Local);
+	OutSplineTangent = SplineComp->GetTangentAtSplineInputKey(t, ESplineCoordinateSpace::Local);
 
 	return t;
 }
@@ -2679,84 +2614,36 @@ void FSplineComponentVisualizer::SplitSegment(const FVector& InWorldPos, int32 I
 	{
 		SegmentEndIndex = 0;
 	}
-
-	FInterpCurveVector& SplinePosition = SplineComp->GetSplinePointsPosition();
-	FInterpCurveQuat& SplineRotation = SplineComp->GetSplinePointsRotation();
-	FInterpCurveVector& SplineScale = SplineComp->GetSplinePointsScale();
-	USplineMetadata* SplineMetadata = SplineComp->GetSplinePointsMetadata();
 	
 	// Set adjacent points to CurveAuto so their tangents adjust automatically as new point moves.
-	if (SplinePosition.Points[SegmentBeginIndex].InterpMode == CIM_CurveUser)
+	if (SplineComp->GetSplinePointType(SegmentBeginIndex) == ConvertInterpCurveModeToSplinePointType(CIM_CurveUser))
 	{
-		SplinePosition.Points[SegmentBeginIndex].InterpMode = CIM_CurveAuto;
+		SplineComp->SetSplinePointType(SegmentBeginIndex, ConvertInterpCurveModeToSplinePointType(CIM_CurveAuto), false);
 	}
-	if (SplinePosition.Points[SegmentEndIndex].InterpMode == CIM_CurveUser)
+	if (SplineComp->GetSplinePointType(SegmentEndIndex) == ConvertInterpCurveModeToSplinePointType(CIM_CurveUser))
 	{
-		SplinePosition.Points[SegmentEndIndex].InterpMode = CIM_CurveAuto;
+		SplineComp->SetSplinePointType(SegmentEndIndex, ConvertInterpCurveModeToSplinePointType(CIM_CurveAuto), false);
 	}
 
 	// Compute interpolated scale
 	FVector NewScale;
-	FInterpCurvePoint<FVector>& PrevScale = SplineScale.Points[SegmentBeginIndex];
-	FInterpCurvePoint<FVector>& NextScale = SplineScale.Points[SegmentEndIndex];
-	NewScale = FMath::LerpStable(PrevScale.OutVal, NextScale.OutVal, t);
+	FVector PrevScale = SplineComp->GetScaleAtSplinePoint(SegmentBeginIndex);
+	FVector NextScale = SplineComp->GetScaleAtSplinePoint(SegmentEndIndex);
+	NewScale = FMath::LerpStable(PrevScale, NextScale, t);
 
 	// Compute interpolated rot
 	FQuat NewRot;
-	FInterpCurvePoint<FQuat>& PrevRot = SplineRotation.Points[SegmentBeginIndex];
-	FInterpCurvePoint<FQuat>& NextRot = SplineRotation.Points[SegmentEndIndex];
-	NewRot = FMath::Lerp(PrevRot.OutVal, NextRot.OutVal, t);
+	FQuat PrevRot = SplineComp->GetRotationAtSplinePoint(SegmentBeginIndex, ESplineCoordinateSpace::Local).Quaternion();
+	FQuat NextRot = SplineComp->GetRotationAtSplinePoint(SegmentEndIndex, ESplineCoordinateSpace::Local).Quaternion();
+	NewRot = FMath::Lerp(PrevRot, NextRot, t);
 
 	// Determine which index to use when copying interp mode
 	int32 SourceIndex = bCopyFromSegmentBeginIndex ? SegmentBeginIndex : SegmentEndIndex;
 
-	FInterpCurvePoint<FVector> NewPoint(
-		(float)SegmentSplitIndex,
-		SplinePos,
-		FVector::ZeroVector,
-		FVector::ZeroVector,
-		SplinePosition.Points[SourceIndex].InterpMode);
-
-	FInterpCurvePoint<FQuat> NewRotPoint(
-		(float)SegmentSplitIndex,
-		NewRot,
-		FQuat::Identity,
-		FQuat::Identity,
-		CIM_CurveAuto);
-
-	FInterpCurvePoint<FVector> NewScalePoint(
-		(float)SegmentSplitIndex,
-		NewScale,
-		FVector::ZeroVector,
-		FVector::ZeroVector,
-		CIM_CurveAuto);
-
-	if (SegmentEndIndex == 0)
-	{
-		// Splitting last segment of a closed-looped spline
-		SplinePosition.Points.Emplace(NewPoint);
-		SplineRotation.Points.Emplace(NewRotPoint);
-		SplineScale.Points.Emplace(NewScalePoint);
-	}
-	else
-	{
-		SplinePosition.Points.Insert(NewPoint, SegmentEndIndex);
-		SplineRotation.Points.Insert(NewRotPoint, SegmentEndIndex);
-		SplineScale.Points.Insert(NewScalePoint, SegmentEndIndex);
-	}
-
-	if (SplineMetadata)
-	{
-		SplineMetadata->InsertPoint(SegmentEndIndex, t, SplineComp->IsClosedLoop());
-	}
-
-	// Adjust input keys of subsequent points
-	for (int Index = SegmentSplitIndex + 1; Index < SplineComp->GetNumberOfSplinePoints(); Index++)
-	{
-		SplinePosition.Points[Index].InVal += 1.0f;
-		SplineRotation.Points[Index].InVal += 1.0f;
-		SplineScale.Points[Index].InVal += 1.0f;
-	}
+	SplineComp->AddSplinePointAtIndex(LocalPos, SegmentSplitIndex, ESplineCoordinateSpace::Local, false);
+	SplineComp->SetQuaternionAtSplinePoint(SegmentSplitIndex, NewRot, ESplineCoordinateSpace::Local, false);
+	SplineComp->SetScaleAtSplinePoint(SegmentSplitIndex, NewScale, false);
+	SplineComp->SetSplinePointType(SegmentSplitIndex, SplineComp->GetSplinePointType(SourceIndex), false);
 
 	// Set selection to new key
 	ChangeSelectionState(SegmentSplitIndex, false);
@@ -2807,14 +2694,8 @@ void FSplineComponentVisualizer::UpdateSplitSegment(const FVector& InDrag)
 		SegmentEndIndex = 0;
 	}
 
-	FInterpCurveVector& SplinePosition = SplineComp->GetSplinePointsPosition();
-	FInterpCurveVector& SplineScale = SplineComp->GetSplinePointsScale();
-	FInterpCurveQuat& SplineRotation = SplineComp->GetSplinePointsRotation();
-	USplineMetadata* SplineMetadata = SplineComp->GetSplinePointsMetadata();
-
 	// Find key position in world space
-	FInterpCurvePoint<FVector>& EditedPoint = SplinePosition.Points[SegmentSplitIndex];
-	const FVector CurrentWorldPos = SplineComp->GetComponentTransform().TransformPosition(EditedPoint.OutVal);
+	const FVector CurrentWorldPos = SplineComp->GetLocationAtSplinePoint(SegmentSplitIndex, ESplineCoordinateSpace::World);
 
 	// Move in world space
 	const FVector NewWorldPos = CurrentWorldPos + InDrag;
@@ -2842,22 +2723,20 @@ void FSplineComponentVisualizer::UpdateSplitSegment(const FVector& InDrag)
 	DuplicateCacheSplitSegmentParam = t;
 
 	// Update location
-	EditedPoint.OutVal = LocalPos;
+	SplineComp->SetLocationAtSplinePoint(SegmentStartIndex, LocalPos, ESplineCoordinateSpace::Local, false);
 
 	// Update scale
-	FInterpCurvePoint<FVector>& EditedScale = SplineScale.Points[SegmentSplitIndex];
-	FInterpCurvePoint<FVector>& PrevScale = SplineScale.Points[SegmentStartIndex];
-	FInterpCurvePoint<FVector>& NextScale = SplineScale.Points[SegmentEndIndex];
-	EditedScale.OutVal = FMath::LerpStable(PrevScale.OutVal, NextScale.OutVal, t);
+	const FVector PrevScale = SplineComp->GetScaleAtSplinePoint(SegmentStartIndex);
+	const FVector NextScale = SplineComp->GetScaleAtSplinePoint(SegmentEndIndex);
+	SplineComp->SetScaleAtSplinePoint(SegmentSplitIndex, FMath::LerpStable(PrevScale, NextScale, t), false);
 
 	// Update rot
-	FInterpCurvePoint<FQuat>& EditedRot = SplineRotation.Points[SegmentSplitIndex];
-	FInterpCurvePoint<FQuat>& PrevRot = SplineRotation.Points[SegmentStartIndex];
-	FInterpCurvePoint<FQuat>& NextRot = SplineRotation.Points[SegmentEndIndex];
-	EditedRot.OutVal = FMath::Lerp(PrevRot.OutVal, NextRot.OutVal, t);
+	FQuat PrevRot = SplineComp->GetRotationAtSplinePoint(SegmentStartIndex, ESplineCoordinateSpace::Local).Quaternion();
+	FQuat NextRot = SplineComp->GetRotationAtSplinePoint(SegmentEndIndex, ESplineCoordinateSpace::Local).Quaternion();
+	SplineComp->SetRotationAtSplinePoint(SegmentSplitIndex, FMath::Lerp(PrevRot, NextRot, t).Rotator(), ESplineCoordinateSpace::Local, false);
 
 	// Update metadata
-	if (SplineMetadata)
+	if (USplineMetadata* SplineMetadata = SplineComp->GetSplinePointsMetadata())
 	{
 		SplineMetadata->UpdatePoint(SegmentSplitIndex, t, SplineComp->IsClosedLoop());
 	}
@@ -2885,76 +2764,30 @@ void FSplineComponentVisualizer::AddSegment(const FVector& InWorldPos, bool bApp
 	int32 KeyIdx = 0;
 	int32 NewKeyIdx = 0;
 
-	FInterpCurveVector& SplinePosition = SplineComp->GetSplinePointsPosition();
-
 	if (bAppend)
 	{
-		NewKeyIdx = SplinePosition.Points.Num();
+		NewKeyIdx = SplineComp->GetNumberOfSplinePoints();
 		KeyIdx = NewKeyIdx - 1;
 	}
-
-	FInterpCurveQuat& SplineRotation = SplineComp->GetSplinePointsRotation();
-	FInterpCurveVector& SplineScale = SplineComp->GetSplinePointsScale();
-	USplineMetadata* SplineMetadata = SplineComp->GetSplinePointsMetadata();
 	
 	// Set adjacent point to CurveAuto so its tangent adjusts automatically as new point moves.
-	if (SplinePosition.Points[KeyIdx].InterpMode == CIM_CurveUser)
+	if (ConvertSplinePointTypeToInterpCurveMode(SplineComp->GetSplinePointType(KeyIdx)) == CIM_CurveUser)
 	{
-		SplinePosition.Points[KeyIdx].InterpMode = CIM_CurveAuto;
+		SplineComp->SetSplinePointType(KeyIdx, ConvertInterpCurveModeToSplinePointType(CIM_CurveAuto), false);
 	}
 
 	// Compute local pos
-	FVector LocalPos = SplineComp->GetComponentTransform().InverseTransformPosition(InWorldPos);
+	const FVector LocalPos = SplineComp->GetComponentTransform().InverseTransformPosition(InWorldPos);
 
-	FInterpCurvePoint<FVector> NewPoint(
-		(float)NewKeyIdx,
-		LocalPos,
-		FVector::ZeroVector,
-		FVector::ZeroVector,
-		SplinePosition.Points[KeyIdx].InterpMode);
+	// Must be saved before adding point so that KeyIdx remains valid while we use it to read from the existing data.
+	FQuat NewRot = SplineComp->GetQuaternionAtSplinePoint(KeyIdx, ESplineCoordinateSpace::Local);
+	FVector NewScale = SplineComp->GetScaleAtSplinePoint(KeyIdx);
+	ESplinePointType::Type NewType = SplineComp->GetSplinePointType(KeyIdx);
 
-	FInterpCurvePoint<FQuat> NewRotPoint(
-		(float)NewKeyIdx,
-		SplineRotation.Points[KeyIdx].OutVal,
-		FQuat::Identity,
-		FQuat::Identity,
-		CIM_CurveAuto);
-
-	FInterpCurvePoint<FVector> NewScalePoint(
-		(float)NewKeyIdx,
-		SplineScale.Points[KeyIdx].OutVal,
-		FVector::ZeroVector,
-		FVector::ZeroVector,
-		CIM_CurveAuto);
-
-	if (KeyIdx == 0)
-	{
-		SplinePosition.Points.Insert(NewPoint, KeyIdx);
-		SplineRotation.Points.Insert(NewRotPoint, KeyIdx);
-		SplineScale.Points.Insert(NewScalePoint, KeyIdx);
-	}
-	else
-	{
-		SplinePosition.Points.Emplace(NewPoint);
-		SplineRotation.Points.Emplace(NewRotPoint);
-		SplineScale.Points.Emplace(NewScalePoint);
-	}
-
-	// Adjust input keys of subsequent points
-	if (!bAppend)
-	{
-		for (int Index = 1; Index < SplinePosition.Points.Num(); Index++)
-		{
-			SplinePosition.Points[Index].InVal += 1.0f;
-			SplineRotation.Points[Index].InVal += 1.0f;
-			SplineScale.Points[Index].InVal += 1.0f;
-		}
-	}
-
-	if (SplineMetadata)
-	{
-		SplineMetadata->DuplicatePoint(KeyIdx);
-	}
+	SplineComp->AddSplinePointAtIndex(LocalPos, NewKeyIdx, ESplineCoordinateSpace::Local, false);
+	SplineComp->SetQuaternionAtSplinePoint(NewKeyIdx, NewRot, ESplineCoordinateSpace::Local, false);
+	SplineComp->SetScaleAtSplinePoint(NewKeyIdx, NewScale, false);
+	SplineComp->SetSplinePointType(NewKeyIdx, NewType, false);
 
 	// Set selection to key
 	ChangeSelectionState(NewKeyIdx, false);
@@ -2978,7 +2811,7 @@ void FSplineComponentVisualizer::UpdateAddSegment(const FVector& InDrag)
 	check(SelectedKeys.Contains(LastKeyIndexSelected));
 	// Only work on keys at either end of a non-closed-looped spline 
 	check(!SplineComp->IsClosedLoop());
-	check(LastKeyIndexSelected == 0 || LastKeyIndexSelected == SplineComp->GetSplinePointsPosition().Points.Num() - 1);
+	check(LastKeyIndexSelected == 0 || LastKeyIndexSelected == SplineComp->GetNumberOfSplinePoints() - 1);
 
 	SplineComp->Modify();
 	if (AActor* Owner = SplineComp->GetOwner())
@@ -2987,10 +2820,9 @@ void FSplineComponentVisualizer::UpdateAddSegment(const FVector& InDrag)
 	}
 
 	// Move added point to new position
-	FInterpCurvePoint<FVector>& AddedPoint = SplineComp->GetSplinePointsPosition().Points[LastKeyIndexSelected];
-	const FVector CurrentWorldPos = SplineComp->GetComponentTransform().TransformPosition(AddedPoint.OutVal);
+	const FVector CurrentWorldPos = SplineComp->GetLocationAtSplinePoint(LastKeyIndexSelected, ESplineCoordinateSpace::World);
 	const FVector NewWorldPos = CurrentWorldPos + InDrag;
-	AddedPoint.OutVal = SplineComp->GetComponentTransform().InverseTransformPosition(NewWorldPos);
+	SplineComp->SetLocationAtSplinePoint(LastKeyIndexSelected, NewWorldPos, ESplineCoordinateSpace::World);
 
 	SplineComp->UpdateSpline();
 	SplineComp->bSplineHasBeenEdited = true;
@@ -3040,28 +2872,9 @@ void FSplineComponentVisualizer::OnDeleteKey()
 	SelectedKeysSorted.Sort([](int32 A, int32 B) { return A > B; });
 
 	// Delete selected keys from list, highest index first
-	FInterpCurveVector& SplinePosition = SplineComp->GetSplinePointsPosition();
-	FInterpCurveQuat& SplineRotation = SplineComp->GetSplinePointsRotation();
-	FInterpCurveVector& SplineScale = SplineComp->GetSplinePointsScale();
-	USplineMetadata* SplineMetadata = SplineComp->GetSplinePointsMetadata();
-		
 	for (int32 SelectedKeyIndex : SelectedKeysSorted)
 	{
-		if (SplineMetadata)
-		{
-			SplineMetadata->RemovePoint(SelectedKeyIndex);
-		}
-		
-		SplinePosition.Points.RemoveAt(SelectedKeyIndex);
-		SplineRotation.Points.RemoveAt(SelectedKeyIndex);
-		SplineScale.Points.RemoveAt(SelectedKeyIndex);
-
-		for (int Index = SelectedKeyIndex; Index < SplinePosition.Points.Num(); Index++)
-		{
-			SplinePosition.Points[Index].InVal -= 1.0f;
-			SplineRotation.Points[Index].InVal -= 1.0f;
-			SplineScale.Points[Index].InVal -= 1.0f;
-		}
+		SplineComp->RemoveSplinePoint(SelectedKeyIndex, false);
 	}
 
 	// Select first key
@@ -3069,7 +2882,6 @@ void FSplineComponentVisualizer::OnDeleteKey()
 	SelectionState->Modify();
 	SelectionState->ClearSelectedSegmentIndex();
 	SelectionState->ClearSelectedTangentHandle();
-
 
 	SplineComp->UpdateSpline();
 	SplineComp->bSplineHasBeenEdited = true;
@@ -3093,7 +2905,7 @@ bool FSplineComponentVisualizer::CanDeleteKey() const
 	int32 LastKeyIndexSelected = SelectionState->GetLastKeyIndexSelected();
 	return (SplineComp != nullptr &&
 			SelectedKeys.Num() > 0 &&
-			SelectedKeys.Num() != SplineComp->SplineCurves.Position.Points.Num() &&
+			SelectedKeys.Num() != SplineComp->GetNumberOfSplinePoints() &&
 			LastKeyIndexSelected != INDEX_NONE);
 }
 
@@ -3142,10 +2954,9 @@ void FSplineComponentVisualizer::OnResetToAutomaticTangent(EInterpCurveMode Mode
 		const TSet<int32>& SelectedKeys = SelectionState->GetSelectedKeys();
 		for (int32 SelectedKeyIndex : SelectedKeys)
 		{
-			auto& Point = SplineComp->SplineCurves.Position.Points[SelectedKeyIndex];
-			if (Point.IsCurveKey())
+			if (SplineComponentVisualizerLocals::IsCurvePointType(SplineComp->GetSplinePointType(SelectedKeyIndex)))
 			{
-				Point.InterpMode = Mode;
+				SplineComp->SetSplinePointType(SelectedKeyIndex, ConvertInterpCurveModeToSplinePointType(Mode), false);
 			}
 		}
 
@@ -3172,8 +2983,8 @@ bool FSplineComponentVisualizer::CanResetToAutomaticTangent(EInterpCurveMode Mod
 		const TSet<int32>& SelectedKeys = SelectionState->GetSelectedKeys();
 		for (int32 SelectedKeyIndex : SelectedKeys)
 		{
-			const auto& Point = SplineComp->SplineCurves.Position.Points[SelectedKeyIndex];
-			if (Point.IsCurveKey() && Point.InterpMode != Mode)
+			ESplinePointType::Type CurrentMode = SplineComp->GetSplinePointType(SelectedKeyIndex);
+			if (SplineComponentVisualizerLocals::IsCurvePointType(CurrentMode) && ConvertSplinePointTypeToInterpCurveMode(CurrentMode) != Mode)
 			{
 				return true;
 			}
@@ -3206,7 +3017,7 @@ void FSplineComponentVisualizer::OnSetKeyType(EInterpCurveMode Mode)
 		{
 			check(SelectedKeyIndex >= 0);
 			check(SelectedKeyIndex < SplineComp->GetNumberOfSplinePoints());
-			SplineComp->SplineCurves.Position.Points[SelectedKeyIndex].InterpMode = Mode;
+			SplineComp->SetSplinePointType(SelectedKeyIndex, ConvertInterpCurveModeToSplinePointType(Mode), false);
 		}
 
 		SplineComp->UpdateSpline();
@@ -3237,8 +3048,8 @@ bool FSplineComponentVisualizer::IsKeyTypeSet(EInterpCurveMode Mode) const
 		{
 			check(SelectedKeyIndex >= 0);
 			check(SelectedKeyIndex < SplineComp->GetNumberOfSplinePoints());
-			const auto& SelectedPoint = SplineComp->SplineCurves.Position.Points[SelectedKeyIndex];
-			if ((Mode == CIM_CurveAuto && SelectedPoint.IsCurveKey()) || SelectedPoint.InterpMode == Mode)
+			const ESplinePointType::Type SelectedPointCurveType = SplineComp->GetSplinePointType(SelectedKeyIndex);
+			if ((Mode == CIM_CurveAuto && SplineComponentVisualizerLocals::IsCurvePointType(SelectedPointCurveType)) || SelectedPointCurveType == ConvertInterpCurveModeToSplinePointType(Mode))
 			{
 				return true;
 			}
@@ -3296,9 +3107,9 @@ void FSplineComponentVisualizer::OnSetDiscontinuousSpline()
 	// If not allowed discontinuous splines, set all ArriveTangents to match LeaveTangents
 	if (!SplineComp->bAllowDiscontinuousSpline)
 	{
-		for (int Index = 0; Index < SplineComp->SplineCurves.Position.Points.Num(); Index++)
+		for (int Index = 0; Index < SplineComp->GetNumberOfSplinePoints(); Index++)
 		{
-			SplineComp->SplineCurves.Position.Points[Index].ArriveTangent = SplineComp->SplineCurves.Position.Points[Index].LeaveTangent;
+			SplineComp->SetTangentAtSplinePoint(Index, SplineComp->GetLeaveTangentAtSplinePoint(Index, ESplineCoordinateSpace::Local), ESplineCoordinateSpace::Local, false);
 		}
 	}
 
@@ -3388,7 +3199,7 @@ bool FSplineComponentVisualizer::CanResetToDefault() const
 	USplineComponent* SplineComp = GetEditedSplineComponent();
 	if(SplineComp != nullptr)
     {
-        return SplineComp->SplineCurves != CastChecked<USplineComponent>(SplineComp->GetArchetype())->SplineCurves;
+        return SplineComp->CanResetToDefault();
     }
     else
     {
@@ -3544,8 +3355,7 @@ void FSplineComponentVisualizer::OnSelectAllSplinePoints()
 
 	if (USplineComponent* SplineComp = GetEditedSplineComponent())
 	{
-		const FInterpCurveVector& SplineInfo = SplineComp->GetSplinePointsPosition();
-		int32 NumPoints = SplineInfo.Points.Num();
+		int32 NumPoints = SplineComp->GetNumberOfSplinePoints();
 
 		check(SelectionState);
 		SelectionState->Modify();
@@ -3618,8 +3428,7 @@ void FSplineComponentVisualizer::GenerateContextMenuSections(FMenuBuilder& InMen
 			{
 				check(SelectedKeyIndex >= 0);
 				check(SelectedKeyIndex < SplineComp->GetNumberOfSplinePoints());
-				const auto& Point = SplineComp->SplineCurves.Position.Points[SelectedKeyIndex];
-				if (Point.IsCurveKey())
+				if (SplineComponentVisualizerLocals::IsCurvePointType(SplineComp->GetSplinePointType(SelectedKeyIndex)))
 				{
 					InMenuBuilder.AddSubMenu(
 						LOCTEXT("ResetToAutomaticTangent", "Reset to Automatic Tangent"),

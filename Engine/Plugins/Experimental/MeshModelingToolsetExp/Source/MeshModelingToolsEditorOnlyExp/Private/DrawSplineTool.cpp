@@ -744,7 +744,7 @@ FVector3d UDrawSplineTool::GetUpVectorToUse(const FVector3d& HitLocation, const 
 			// If there's only one point, GetUpVectorAtSplinePoint is unreliable because it seeks to build a
 			// quaternion from the tangent and the set up vector, and the tangent is zero. We want to use
 			// the "stored" up vector directly.
-			FVector3d LocalUpVector = WorkingSpline->SplineCurves.Rotation.Points[0].OutVal.RotateVector(WorkingSpline->DefaultUpVector);
+			FVector3d LocalUpVector = WorkingSpline->GetRotationAtSplinePoint(0, ESplineCoordinateSpace::Local).RotateVector(WorkingSpline->DefaultUpVector);
 			UpVectorToUse = WorkingSpline->GetComponentTransform().TransformVectorNoScale(LocalUpVector);
 		}
 		break;

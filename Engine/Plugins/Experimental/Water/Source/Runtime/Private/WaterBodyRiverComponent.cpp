@@ -107,7 +107,7 @@ static void AddVerticesForRiverSplineStep(
 	const FVector Normal = FVector::CrossProduct(Tangent, Up).GetSafeNormal();
 	const FVector Pos = SplineComp->GetLocationAtDistanceAlongSpline(DistanceAlongSpline, ESplineCoordinateSpace::Local);
 
-	const float Key = SplineComp->SplineCurves.ReparamTable.Eval(DistanceAlongSpline, 0.f);
+	const float Key = SplineComp->GetInputKeyValueAtDistanceAlongSpline(DistanceAlongSpline);
 	const float HalfWidth = WaterSplineMetadata->RiverWidth.Eval(Key) / 2;
 	float Velocity = WaterSplineMetadata->WaterVelocityScalar.Eval(Key);
 
@@ -235,7 +235,7 @@ static void AddTerminalVerticesForRiverSpline(
 	const FVector Normal = FVector::CrossProduct(Tangent, Up).GetSafeNormal();
 	const FVector Pos = SplineComp->GetLocationAtDistanceAlongSpline(DistanceAlongSpline, ESplineCoordinateSpace::Local);
 	
-	const float Key = SplineComp->SplineCurves.ReparamTable.Eval(DistanceAlongSpline, 0.f);
+	const float Key = SplineComp->GetInputKeyValueAtDistanceAlongSpline(DistanceAlongSpline);
 	const float HalfWidth = WaterSplineMetadata->RiverWidth.Eval(Key) / 2;
 
 	const float DilationAmount = Component->ShapeDilation;

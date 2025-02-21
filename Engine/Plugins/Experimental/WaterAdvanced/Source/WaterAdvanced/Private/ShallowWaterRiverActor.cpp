@@ -905,13 +905,13 @@ bool UShallowWaterRiverComponent::QueryWaterAtSplinePoint(TSoftObjectPtr<AWaterB
 
 			if (Metadata != nullptr)
 			{
-				OutPos = CurrSpline->SplineCurves.Position.Points[SplinePoint].OutVal;
+				OutPos = CurrSpline->GetLocationAtSplineInputKey(SplinePoint, ESplineCoordinateSpace::Local);
 				OutPos = CurrSpline->GetComponentTransform().TransformPosition(OutPos);
 
 				OutWidth = Metadata->RiverWidth.Points[SplinePoint].OutVal;
 				OutDepth = Metadata->Depth.Points[SplinePoint].OutVal;
 
-				OutTangent = CurrSpline->SplineCurves.Position.Points[SplinePoint].LeaveTangent;
+				OutTangent = CurrSpline->GetLeaveTangentAtSplinePoint(SplinePoint, ESplineCoordinateSpace::Local);
 
 				OutTangent = CurrSpline->GetComponentTransform().TransformVector(OutTangent);
 				OutTangent.Normalize();

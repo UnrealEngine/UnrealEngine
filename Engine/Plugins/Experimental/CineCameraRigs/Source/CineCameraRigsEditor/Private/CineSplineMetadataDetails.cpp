@@ -97,7 +97,7 @@ void SetValues(FCineSplineMetadataDetails& Details, TArray<FInterpCurvePoint<T>>
 
 	Details.SplineComp->UpdateSpline();
 	Details.SplineComp->bSplineHasBeenEdited = true;
-	static FProperty* SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(USplineComponent, SplineCurves));
+	static FProperty* SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), USplineComponent::GetSplinePropertyName());
 	FComponentVisualizer::NotifyPropertyModified(Details.SplineComp, SplineCurvesProperty);
 	Details.Update(Details.SplineComp, Details.SelectedKeys);
 

@@ -473,8 +473,7 @@ float FWaterSplineComponentVisualizer::ComputeDelta(UWaterSplineComponent* Water
 	check(WaterSplineComp);
 	check(SelectionState != nullptr);
 
-	FInterpCurveVector& SplinePosition = WaterSplineComp->GetSplinePointsPosition();
-	const int32 NumPoints = SplinePosition.Points.Num();
+	const int32 NumPoints = WaterSplineComp->GetNumberOfSplinePoints();
 	int32 LastKeyIndexSelected = SelectionState->GetVerifiedLastKeyIndexSelected(NumPoints);
 
 	const FTransform SplinePointToComponent = WaterSplineComp->GetTransformAtSplineInputKey(LastKeyIndexSelected, ESplineCoordinateSpace::Local, true);

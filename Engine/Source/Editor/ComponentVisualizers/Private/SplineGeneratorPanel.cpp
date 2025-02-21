@@ -63,7 +63,7 @@ void USplineGeneratorBase::Init(TWeakPtr<FSplineComponentVisualizer> InWeakSplin
 	StartKey = INDEX_NONE;
 	check(SplineVis->GetSelectedKeys().Num() == 1);
 	StartKey = *SplineVis->GetSelectedKeys().CreateConstIterator();
-	CachedSplineCurves = SelectedSplineComponent->SplineCurves;
+	CachedSplineCurves = SelectedSplineComponent->GetSplineCurves();
 }
 
 void USplineGeneratorBase::Reset()
@@ -84,14 +84,13 @@ void USplineGeneratorBase::Reset()
 			Owner->Modify();
 		}
 
-		SelectedSplineComponent->SplineCurves = CachedSplineCurves;
-
+		SelectedSplineComponent->SetSpline(CachedSplineCurves);
 		CachedSplineCurves = FSplineCurves();
 
 		SelectedSplineComponent->UpdateSpline();
 		SelectedSplineComponent->bSplineHasBeenEdited = true;
 
-		FProperty* SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(USplineComponent, SplineCurves));
+		FProperty* SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), USplineComponent::GetSplinePropertyName());
 		FComponentVisualizer::NotifyPropertyModified(SelectedSplineComponent.Get(), SplineCurvesProperty);
 
 		GEditor->RedrawLevelEditingViewports(true);
@@ -121,7 +120,7 @@ void USplineGeneratorBase::PreviewCurve()
 		SelectedSplineComponent->UpdateSpline();
 		SelectedSplineComponent->bSplineHasBeenEdited = true;
 
-		FProperty* SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(USplineComponent, SplineCurves));
+		FProperty* SplineCurvesProperty = FindFProperty<FProperty>(USplineComponent::StaticClass(), USplineComponent::GetSplinePropertyName());
 		FComponentVisualizer::NotifyPropertyModified(SelectedSplineComponent.Get(), SplineCurvesProperty);
 
 		GEditor->RedrawLevelEditingViewports(true);
@@ -193,7 +192,7 @@ double CalcTangentMultiplier(const float InRadius, const float InRotInc)
 void UCircleSplineGenerator::BuildCurve()
 {
 	// Re-set the cached spline keys so we can add to them
-	SelectedSplineComponent->SplineCurves = CachedSplineCurves;
+	SelectedSplineComponent->SetSpline(CachedSplineCurves);
 
 	// naming is a little weird, will fix
 	const float BranchRightFlip = ((bKeepFirstKeyTangent && bBranchRight) ? 1.f : -1.f);
@@ -217,8 +216,6 @@ void UCircleSplineGenerator::BuildCurve()
 		SelectedSplineComponent->AddSplinePointAtIndex(CircleItr, GetAddIndex(Index), ESplineCoordinateSpace::Local);
 	}
 
-	FInterpCurveQuat& SplineRotation = SelectedSplineComponent->GetSplinePointsRotation();
-
 	float StartTangentFlip = BranchRightFlip * (bReverseDir ? 1.f : -1.f);
 	const FVector StartCircleTangent = (bKeepFirstKeyTangent ? StartQuat.GetForwardVector() : StartQuat.GetRightVector()) * StartTangentFlip;
 
@@ -228,8 +225,8 @@ void UCircleSplineGenerator::BuildCurve()
 		for (int32 Index = NumberOfPoints - 1; Index >= -1; Index--)
 		{
 			const FVector Tangent = StartCircleTangent.RotateAngleAxis(RotIncrement * float(Index + 1), StartQuat.GetUpVector()).GetSafeNormal();
+			SelectedSplineComponent->SetRotationAtSplinePoint(GetItrIndex(Index), (FQuat::MakeFromEuler(FVector(0.f, 0.f, RotIncrement * float(Index + 1))) * StartQuat).Rotator(), ESplineCoordinateSpace::Local, false);
 			SelectedSplineComponent->SetTangentAtSplinePoint(GetItrIndex(Index), Tangent * TangentMult, ESplineCoordinateSpace::Local);
-			SplineRotation.Points[GetItrIndex(Index)].OutVal = (FQuat::MakeFromEuler(FVector(0.f, 0.f, RotIncrement * float(Index + 1))) * StartQuat);
 		}
 	}
 }
@@ -237,7 +234,7 @@ void UCircleSplineGenerator::BuildCurve()
 void UArcSplineGenerator::BuildCurve()
 {
 	// Re-set the cached spline keys so we can add to them
-	SelectedSplineComponent->SplineCurves = CachedSplineCurves;
+	SelectedSplineComponent->SetSpline(CachedSplineCurves);
 
 	// Prevent the curve from going whack
 	Degrees = FMath::Clamp(Degrees, 0.f, 180.f * float(NumberOfPoints));
@@ -262,8 +259,6 @@ void UArcSplineGenerator::BuildCurve()
 		SelectedSplineComponent->AddSplinePointAtIndex(CircleItr, GetAddIndex(Index), ESplineCoordinateSpace::Local);
 	}
 
-	FInterpCurveQuat& SplineRotation = SelectedSplineComponent->GetSplinePointsRotation();
-
 	float StartTangentFlip = (bReverseDir ? -1.f : 1.f);
  	const FVector StartCircleTangent = (bKeepFirstKeyTangent ? StartQuat.GetForwardVector() : StartQuat.GetRightVector()) * StartTangentFlip;
 
@@ -275,8 +270,8 @@ void UArcSplineGenerator::BuildCurve()
 		for (int32 Index = 0; Index < NumberOfPoints; Index++)
 		{
 			const FVector Tangent = StartCircleTangent.RotateAngleAxis(RotIncrement * float(Index + 1), StartQuat.GetUpVector()).GetSafeNormal();
+			SelectedSplineComponent->SetRotationAtSplinePoint(GetItrIndex(Index), (FQuat::MakeFromEuler(FVector(0.f, 0.f, RotIncrement * float(Index + 1))) * StartQuat).Rotator(), ESplineCoordinateSpace::Local, false);
 			SelectedSplineComponent->SetTangentAtSplinePoint(GetItrIndex(Index), Tangent * TangentMult, ESplineCoordinateSpace::Local);
-			SplineRotation.Points[GetItrIndex(Index)].OutVal = (FQuat::MakeFromEuler(FVector(0.f, 0.f, RotIncrement * float(Index + 1))) * StartQuat);
 		}
 	}
 }
@@ -284,7 +279,7 @@ void UArcSplineGenerator::BuildCurve()
 void UEllipseSplineGenerator::BuildCurve()
 {
 	// Re-set the cached spline keys so we can add to them
-	SelectedSplineComponent->SplineCurves = CachedSplineCurves;
+	SelectedSplineComponent->SetSpline(CachedSplineCurves);
 
 	const float BranchRightFlip = ((bKeepFirstKeyTangent && bBranchRight) ? 1.f : -1.f);
 	const float ReverseDirFlip = (bReverseDir ^ !(ShapeAddMode & (EShapeAddMode::AppendBefore | EShapeAddMode::InsertBefore)) ? -1.f : 1.f) * BranchRightFlip * -1.f;
@@ -295,8 +290,6 @@ void UEllipseSplineGenerator::BuildCurve()
 
 	const FVector CenterDir = bKeepFirstKeyTangent ? StartQuat.GetRightVector() * BranchRightFlip : StartQuat.GetForwardVector();
 	const FVector CircleCenter = StartPoint + (bKeepFirstKeyTangent ? Length * .5f : Width * .5f) * CenterDir;
-
-	FInterpCurveQuat& SplineRotation = SelectedSplineComponent->GetSplinePointsRotation();
 
 	// Add points around ellipse
 	float CycleInc = (2 * PI / float(NumberOfPoints)) * ReverseDirFlip;
@@ -315,15 +308,15 @@ void UEllipseSplineGenerator::BuildCurve()
 		const int32 AddIdx = GetAddIndex(Index);
 		SelectedSplineComponent->AddSplinePointAtIndex(RotatedEllipsePoint, AddIdx, ESplineCoordinateSpace::Local);
 		const FVector PrevTangent = SelectedSplineComponent->GetTangentAtSplinePoint(AddIdx, ESplineCoordinateSpace::Local);
+		SelectedSplineComponent->SetRotationAtSplinePoint(AddIdx, (FQuat::MakeFromEuler(FVector(0.f, 0.f, CycleItr)) * StartQuat).Rotator(), ESplineCoordinateSpace::Local, false);
 		SelectedSplineComponent->SetTangentAtSplinePoint(AddIdx, RotatedEllipseTangent * PrevTangent.Size(), ESplineCoordinateSpace::Local);
-		SplineRotation.Points[AddIdx].OutVal = (FQuat::MakeFromEuler(FVector(0.f, 0.f, CycleItr)) * StartQuat);
 	}
 }
 
 void USquareSplineGenerator::BuildCurve()
 {
 	// Re-set the cached spline keys so we can add to them
-	SelectedSplineComponent->SplineCurves = CachedSplineCurves;
+	SelectedSplineComponent->SetSpline(CachedSplineCurves);
 
 	const bool bPrepend = !(ShapeAddMode & (EShapeAddMode::AppendAfter | EShapeAddMode::InsertAfter));
 	const float LengthFlip = bPrepend ? -1.f : 1.f;
@@ -331,8 +324,6 @@ void USquareSplineGenerator::BuildCurve()
 	// Find starting features
 	const FVector StartPoint = SelectedSplineComponent->GetLocationAtSplinePoint(GetAddIndex(-1), ESplineCoordinateSpace::Local);
 	const FQuat StartQuat = SelectedSplineComponent->GetQuaternionAtSplinePoint(GetAddIndex(-1), ESplineCoordinateSpace::Local);
-
-	FInterpCurveQuat& SplineRotation = SelectedSplineComponent->GetSplinePointsRotation();
 
 	const float RotDir = bBranchRight ? 90.f : -90.f;
 
@@ -344,8 +335,8 @@ void USquareSplineGenerator::BuildCurve()
 		RectItr += DirItr * Length * LengthFlip;
 		const int32 AddIdx = GetAddIndex(Index);
 		SelectedSplineComponent->AddSplinePointAtIndex(RectItr, AddIdx, ESplineCoordinateSpace::Local);
-		SelectedSplineComponent->SplineCurves.Position.Points[bPrepend ? AddIdx : AddIdx - 1].InterpMode = EInterpCurveMode::CIM_Linear;
-		SplineRotation.Points[AddIdx].OutVal = FQuat::MakeFromEuler(FVector(0.f, 0.f, float(Index) * RotDir)) * StartQuat;
+		SelectedSplineComponent->SetSplinePointType(bPrepend ? AddIdx : AddIdx - 1, ConvertInterpCurveModeToSplinePointType(CIM_Linear));
+		SelectedSplineComponent->SetRotationAtSplinePoint(AddIdx, (FQuat::MakeFromEuler(FVector(0.f, 0.f, float(Index) * RotDir)) * StartQuat).Rotator(), ESplineCoordinateSpace::Local, false);
 		DirItr = DirItr.RotateAngleAxis(RotDir, StartQuat.GetUpVector());
 	}
 }
@@ -353,7 +344,7 @@ void USquareSplineGenerator::BuildCurve()
 void URectangleSplineGenerator::BuildCurve()
 {
 	// Re-set the cached spline keys so we can add to them
-	SelectedSplineComponent->SplineCurves = CachedSplineCurves;
+	SelectedSplineComponent->SetSpline(CachedSplineCurves);
 
 	const bool bPrepend = !(ShapeAddMode & (EShapeAddMode::AppendAfter | EShapeAddMode::InsertAfter));
 	const float LengthFlip = bPrepend ? -1.f : 1.f;
@@ -361,8 +352,6 @@ void URectangleSplineGenerator::BuildCurve()
 	// Find starting features
 	const FVector StartPoint = SelectedSplineComponent->GetLocationAtSplinePoint(GetAddIndex(-1), ESplineCoordinateSpace::Local);
 	const FQuat StartQuat = SelectedSplineComponent->GetQuaternionAtSplinePoint(GetAddIndex(-1), ESplineCoordinateSpace::Local);
-
-	FInterpCurveQuat& SplineRotation = SelectedSplineComponent->GetSplinePointsRotation();
 
 	const float RotDir = bBranchRight ? 90.f : -90.f;
 
@@ -375,8 +364,8 @@ void URectangleSplineGenerator::BuildCurve()
 		const int32 AddIdx = GetAddIndex(Index);
 		RectItr += DirItr * Length * LengthFlip;
 		SelectedSplineComponent->AddSplinePointAtIndex(RectItr, AddIdx, ESplineCoordinateSpace::Local);
-		SelectedSplineComponent->SplineCurves.Position.Points[bPrepend ? AddIdx : AddIdx - 1].InterpMode = EInterpCurveMode::CIM_Linear;
-		SplineRotation.Points[AddIdx].OutVal = FQuat::MakeFromEuler(FVector(0.f, 0.f, float(Index) * RotDir)) * StartQuat;
+		SelectedSplineComponent->SetSplinePointType(bPrepend ? AddIdx : AddIdx - 1, ConvertInterpCurveModeToSplinePointType(CIM_Linear));
+		SelectedSplineComponent->SetRotationAtSplinePoint(AddIdx, (FQuat::MakeFromEuler(FVector(0.f, 0.f, float(Index) * RotDir)) * StartQuat).Rotator(), ESplineCoordinateSpace::Local, false);
 		Index++;
 	}
 
@@ -386,8 +375,8 @@ void URectangleSplineGenerator::BuildCurve()
 		DirItr = DirItr.RotateAngleAxis(RotDir, StartQuat.GetUpVector());
 		RectItr += DirItr * Width * LengthFlip;
 		SelectedSplineComponent->AddSplinePointAtIndex(RectItr, AddIdx, ESplineCoordinateSpace::Local);
-		SelectedSplineComponent->SplineCurves.Position.Points[bPrepend ? AddIdx : AddIdx - 1].InterpMode = EInterpCurveMode::CIM_Linear;
-		SplineRotation.Points[AddIdx].OutVal = FQuat::MakeFromEuler(FVector(0.f, 0.f, float(Index) * RotDir)) * StartQuat;
+		SelectedSplineComponent->SetSplinePointType(bPrepend ? AddIdx : AddIdx - 1, ConvertInterpCurveModeToSplinePointType(CIM_Linear));
+		SelectedSplineComponent->SetRotationAtSplinePoint(AddIdx, (FQuat::MakeFromEuler(FVector(0.f, 0.f, float(Index) * RotDir)) * StartQuat).Rotator(), ESplineCoordinateSpace::Local, false);
 		Index++;
 	}
 
@@ -397,8 +386,8 @@ void URectangleSplineGenerator::BuildCurve()
 		DirItr = DirItr.RotateAngleAxis(RotDir, StartQuat.GetUpVector());
 		RectItr += DirItr * Length * LengthFlip;
 		SelectedSplineComponent->AddSplinePointAtIndex(RectItr, AddIdx, ESplineCoordinateSpace::Local);
-		SelectedSplineComponent->SplineCurves.Position.Points[bPrepend ? AddIdx : AddIdx - 1].InterpMode = EInterpCurveMode::CIM_Linear;
-		SplineRotation.Points[AddIdx].OutVal = FQuat::MakeFromEuler(FVector(0.f, 0.f, float(Index) * RotDir)) * StartQuat;
+		SelectedSplineComponent->SetSplinePointType(bPrepend ? AddIdx : AddIdx - 1, ConvertInterpCurveModeToSplinePointType(CIM_Linear));
+		SelectedSplineComponent->SetRotationAtSplinePoint(AddIdx, (FQuat::MakeFromEuler(FVector(0.f, 0.f, float(Index) * RotDir)) * StartQuat).Rotator(), ESplineCoordinateSpace::Local, false);
 		Index++;
 	}
 
@@ -408,8 +397,8 @@ void URectangleSplineGenerator::BuildCurve()
 		DirItr = DirItr.RotateAngleAxis(RotDir, StartQuat.GetUpVector());
 		RectItr += DirItr * Width * LengthFlip;
 		SelectedSplineComponent->AddSplinePointAtIndex(RectItr, AddIdx, ESplineCoordinateSpace::Local);
-		SelectedSplineComponent->SplineCurves.Position.Points[bPrepend ? AddIdx : AddIdx - 1].InterpMode = EInterpCurveMode::CIM_Linear;
-		SplineRotation.Points[AddIdx].OutVal = FQuat::MakeFromEuler(FVector(0.f, 0.f, float(Index) * RotDir)) * StartQuat;
+		SelectedSplineComponent->SetSplinePointType(bPrepend ? AddIdx : AddIdx - 1, ConvertInterpCurveModeToSplinePointType(CIM_Linear));
+		SelectedSplineComponent->SetRotationAtSplinePoint(AddIdx, (FQuat::MakeFromEuler(FVector(0.f, 0.f, float(Index) * RotDir)) * StartQuat).Rotator(), ESplineCoordinateSpace::Local, false);
 		Index++;
 	}
 }
@@ -417,7 +406,7 @@ void URectangleSplineGenerator::BuildCurve()
 void ULineSplineGenerator::BuildCurve()
 {
 	// Re-set the cached spline keys so we can add to them
-	SelectedSplineComponent->SplineCurves = CachedSplineCurves;
+	SelectedSplineComponent->SetSpline(CachedSplineCurves);
 
 	const bool bPrepend = !(ShapeAddMode & (EShapeAddMode::AppendAfter | EShapeAddMode::InsertAfter));
 	const double LengthFlip = bPrepend ? -1.f : 1.f;

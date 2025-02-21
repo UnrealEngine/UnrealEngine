@@ -249,11 +249,11 @@ FTransform UPaperTerrainComponent::GetTransformAtDistance(float InDistance) cons
 	const float SplineLength = AssociatedSpline->GetSplineLength();
 	InDistance = FMath::Clamp<float>(InDistance, 0.0f, SplineLength);
 
-	const float Param = AssociatedSpline->SplineCurves.ReparamTable.Eval(InDistance, 0.0f);
-	const FVector Position3D = AssociatedSpline->SplineCurves.Position.Eval(Param, FVector::ZeroVector);
+	const float Param = AssociatedSpline->GetInputKeyValueAtDistanceAlongSpline(InDistance);
+	const FVector Position3D = AssociatedSpline->GetLocationAtSplineInputKey(Param, ESplineCoordinateSpace::Local);
 
-	const FVector Tangent = AssociatedSpline->SplineCurves.Position.EvalDerivative(Param, FVector(1.0f, 0.0f, 0.0f)).GetSafeNormal();
-	const FVector NormalEst = AssociatedSpline->SplineCurves.Position.EvalSecondDerivative(Param, FVector(0.0f, 1.0f, 0.0f)).GetSafeNormal();
+	const FVector Tangent = AssociatedSpline->GetTangentAtSplineInputKey(Param, ESplineCoordinateSpace::Local).GetSafeNormal();
+	const FVector NormalEst = StaticCastPtr<const UPaperTerrainSplineComponent, UPaperTerrainSplineComponent>(AssociatedSpline)->GetSplinePointsPosition().EvalSecondDerivative(Param, FVector(0.0f, 1.0f, 0.0f)).GetSafeNormal();
 	const FVector Bitangent = FVector::CrossProduct(Tangent, NormalEst);
 	const FVector Normal = FVector::CrossProduct(Bitangent, Tangent);
 	const FVector Floop = FVector::CrossProduct(PaperAxisZ, Tangent);
@@ -368,16 +368,20 @@ void UPaperTerrainComponent::ConstrainSplinePointsToXZ()
 	if (AssociatedSpline != nullptr)
 	{
 		bool bSplineChanged = false;
-		auto& Points = AssociatedSpline->SplineCurves.Position.Points;
-		int32 NumPoints = Points.Num();
+		const int32 NumPoints = AssociatedSpline->GetNumberOfSplinePoints();
 		for (int PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
 		{
-			auto& CurrentPoint = Points[PointIndex];
-			if (CurrentPoint.ArriveTangent.Y != 0 || CurrentPoint.LeaveTangent.Y != 0 || CurrentPoint.OutVal.Y != 0)
+			const FSplinePoint Point = AssociatedSpline->GetSplinePointAt(PointIndex, ESplineCoordinateSpace::Local);
+			
+			if (Point.ArriveTangent.Y != 0 || Point.LeaveTangent.Y != 0 || Point.Position.Y != 0)
 			{
-				CurrentPoint.ArriveTangent.Y = 0;
-				CurrentPoint.LeaveTangent.Y = 0;
-				CurrentPoint.OutVal.Y = 0;
+				FVector NewArriveTangent = Point.ArriveTangent; NewArriveTangent.Y = 0;
+				FVector NewLeaveTangent = Point.LeaveTangent; NewLeaveTangent.Y = 0;
+				AssociatedSpline->SetTangentsAtSplinePoint(PointIndex, NewArriveTangent, NewLeaveTangent, ESplineCoordinateSpace::Local, false);
+				
+				FVector NewPosition = Point.Position; NewPosition.Y = 0;
+				AssociatedSpline->SetLocationAtSplinePoint(PointIndex, NewPosition, ESplineCoordinateSpace::Local, false);
+				
 				bSplineChanged = true;
 			}
 		}
@@ -417,8 +421,6 @@ void UPaperTerrainComponent::OnSplineEdited()
 		}
 
 		FRandomStream RandomStream(RandomSeed);
-
-		const FInterpCurveVector& SplineInfo = AssociatedSpline->SplineCurves.Position;
 
 		float SplineLength = AssociatedSpline->GetSplineLength();
 
@@ -620,8 +622,9 @@ void UPaperTerrainComponent::OnSplineEdited()
 				float CurrentTime = 0.0f;
 				while (CurrentTime < SplineLength)
 				{
-					const float Param = AssociatedSpline->SplineCurves.ReparamTable.Eval(CurrentTime, 0.0f);
-					const FVector Position3D = AssociatedSpline->SplineCurves.Position.Eval(Param, FVector::ZeroVector);
+					// note [nickolas.drake]: SplineLength is not measured in time, I am adapting this code in spite of the fact that it seems wrong at a glance.
+					const float Param = AssociatedSpline->GetInputKeyValueAtDistanceAlongSpline(CurrentTime);
+					const FVector Position3D = AssociatedSpline->GetLocationAtSplineInputKey(Param, ESplineCoordinateSpace::Local);
 					const FVector2D Position2D = FVector2D(FVector::DotProduct(Position3D, PaperAxisX), FVector::DotProduct(Position3D, PaperAxisY));
 
 					SplineBounds += Position2D;

@@ -72,7 +72,11 @@ ACameraRig_Rail* UVPCameraBlueprintLibrary::SpawnDollyTrackFromPoints(UObject* W
 	}
 
 	SplineComponent->UpdateSpline();
-	SplineComponent->SplineCurves.ReparamTable.AutoSetTangents(1.0, true);
+
+	// Note: We previously called AutoSetTangents on the reparameterization table here.
+	// With the recent refactor deprecating SplineCurves, there was no way to replace this code.
+	// It did have the effect of setting tangents, but these tangents were not actually
+	// used because the reparam points were all CIM_Linear, so evaluation did not require tangents.
 
 	return Cast<ACameraRig_Rail>(UGameplayStatics::FinishSpawningActor(DollyTrack, Points[0]));
 }
@@ -86,7 +90,6 @@ ACameraRig_Rail* UVPCameraBlueprintLibrary::SpawnDollyTrackFromPointsSmooth(UObj
 	{
 		USplineComponent* SplineComponent = DollyTrack->GetRailSplineComponent();
 
-		const float TotalLength = SplineComponent->SplineCurves.GetSplineLength();
 		const int32 Substeps = SplineComponent->ReparamStepsPerSegment;
 		const int32 NumPoints = Points.Num();
 		const float Base = static_cast<float>(NumPoints * Substeps - 1);
@@ -121,7 +124,11 @@ ACameraRig_Rail* UVPCameraBlueprintLibrary::SpawnDollyTrackFromPointsSmooth(UObj
 
 		SplineComponent->ClearSplinePoints(false);
 		SplineComponent->AddPoints(SplinePoints, /* bUpdateSpline= */ true);
-		SplineComponent->SplineCurves.ReparamTable.AutoSetTangents(1.0, true);
+		
+		// Note: We previously called AutoSetTangents on the reparameterization table here.
+		// With the recent refactor deprecating SplineCurves, there was no way to replace this code.
+		// It did have the effect of setting tangents, but these tangents were not actually
+		// used because the reparam points were all CIM_Linear, so evaluation did not require tangents.
 	}
 
 	return DollyTrack;
@@ -171,17 +178,17 @@ ACameraRig_Rail* UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints(UObject* Wo
 
 	if (Params.LinearApproximationMode != EVPCameraRigSpawnLinearApproximationMode::None)
 	{
-		const FSplineCurves& Curves = SplineComponent->SplineCurves;
+		const FSplineCurves CachedLegacySplineData = SplineComponent->GetSplineCurves();
 		TArray<FSplinePositionLinearApproximation> OutPoints;
 		float Density = Params.LinearApproximationParam;
 
 		if (Params.LinearApproximationMode == EVPCameraRigSpawnLinearApproximationMode::IntegrationStep)
 		{
 			// Convert integration step to density.
-			Density = FMath::CeilToFloat(1.f / (Curves.GetSplineLength() / FMath::Max(KINDA_SMALL_NUMBER, Density)));
+			Density = FMath::CeilToFloat(1.f / (CachedLegacySplineData.GetSplineLength() / FMath::Max(KINDA_SMALL_NUMBER, Density)));
 		}
 
-		FSplinePositionLinearApproximation::Build(Curves, OutPoints, Density);
+		FSplinePositionLinearApproximation::Build(CachedLegacySplineData, OutPoints, Density);
 
 		TArray<FVector> NewPoints;
 		NewPoints.Reserve(OutPoints.Num());

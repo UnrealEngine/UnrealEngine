@@ -7,9 +7,8 @@
 UCineSplineComponent::UCineSplineComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	SplineCurves.Position.Points.Reset(10);
-	SplineCurves.Rotation.Points.Reset(10);
-	SplineCurves.Scale.Points.Reset(10);
+	ClearSplinePoints(false);
+	
 	CineSplineMetadata = ObjectInitializer.CreateDefaultSubobject<UCineSplineMetadata>(this, TEXT("CineSplineMetadata"));
 	CineSplineMetadata->Reset(10);
 
@@ -55,7 +54,7 @@ TStructOnScope<FActorComponentInstanceData> UCineSplineComponent::GetComponentIn
 	if (bSplineHasBeenEdited)
 	{
 		SplineInstanceData->CineSplineMetadata = CineSplineMetadata;
-		SplineInstanceData->SplineCurves = SplineCurves;
+		SplineInstanceData->SplineCurves = GetSplineCurves();
 	}
 
 	SplineInstanceData->bSplineHasBeenEdited = bSplineHasBeenEdited;
@@ -82,7 +81,7 @@ void UCineSplineComponent::ApplyComponentInstanceData(FCineSplineInstanceData* S
 			// If we are restoring the saved state, unmark the SplineCurves property as 'modified'.
 			// We don't want to consider that these changes have been made through the UCS.
 			TArray<FProperty*> Properties;
-			Properties.Emplace(FindFProperty<FProperty>(UCineSplineComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(UCineSplineComponent, SplineCurves)));
+			Properties.Emplace(FindFProperty<FProperty>(UCineSplineComponent::StaticClass(), GetSplinePropertyName()));
 			RemoveUCSModifiedProperties(Properties);
 		}
 	}

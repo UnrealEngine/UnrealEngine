@@ -14,22 +14,11 @@ UWaterSplineComponent::UWaterSplineComponent(const FObjectInitializer& ObjectIni
 	//@todo_water: Remove once AWaterBody is not Blueprintable
 	{
 		// Add default spline points
-		SplineCurves.Position.Points.Empty(3);
-		SplineCurves.Rotation.Points.Empty(3);
-		SplineCurves.Scale.Points.Empty(3);
+		ClearSplinePoints();
 
-		SplineCurves.Position.Points.Emplace(0.0f, FVector(0, 0, 0), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
-		SplineCurves.Rotation.Points.Emplace(0.0f, FQuat::Identity, FQuat::Identity, FQuat::Identity, CIM_CurveAuto);
-		SplineCurves.Scale.Points.Emplace(0.0f, FVector(WaterSplineDefaults.DefaultWidth, WaterSplineDefaults.DefaultDepth, 1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
-
-		SplineCurves.Position.Points.Emplace(1.0f, FVector(7000, -3000, 0), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
-		SplineCurves.Rotation.Points.Emplace(1.0f, FQuat::Identity, FQuat::Identity, FQuat::Identity, CIM_CurveAuto);
-		SplineCurves.Scale.Points.Emplace(1.0f, FVector(WaterSplineDefaults.DefaultWidth, WaterSplineDefaults.DefaultDepth, 1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
-
-		SplineCurves.Position.Points.Emplace(2.0f, FVector(6500, 6500, 0), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
-		SplineCurves.Rotation.Points.Emplace(2.0f, FQuat::Identity, FQuat::Identity, FQuat::Identity, CIM_CurveAuto);
-		SplineCurves.Scale.Points.Emplace(2.0f, FVector(WaterSplineDefaults.DefaultWidth, WaterSplineDefaults.DefaultDepth, 1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
-
+		AddPoint(FSplinePoint(0.f, FVector(0, 0, 0), FVector::ZeroVector, FVector::ZeroVector, FQuat::Identity.Rotator(), FVector(WaterSplineDefaults.DefaultWidth, WaterSplineDefaults.DefaultDepth, 1.0f), ESplinePointType::Curve), false);
+		AddPoint(FSplinePoint(1.f, FVector(7000, -3000, 0), FVector::ZeroVector, FVector::ZeroVector, FQuat::Identity.Rotator(), FVector(WaterSplineDefaults.DefaultWidth, WaterSplineDefaults.DefaultDepth, 1.0f), ESplinePointType::Curve), false);
+		AddPoint(FSplinePoint(2.f, FVector(6500, 6500, 0), FVector::ZeroVector, FVector::ZeroVector, FQuat::Identity.Rotator(), FVector(WaterSplineDefaults.DefaultWidth, WaterSplineDefaults.DefaultDepth, 1.0f), ESplinePointType::Curve), false);
 	}
 }
 
@@ -209,15 +198,20 @@ bool UWaterSplineComponent::SynchronizeWaterProperties()
 	
 		for (int32 Point = 0; Point < GetNumberOfSplinePoints(); ++Point)
 		{
-			float Time = SplineCurves.Position.Points[Point].InVal;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (!SplineCurves.Scale.Points.IsValidIndex(Point))
 			{
-				SplineCurves.Scale.Points.Emplace(Time, FVector(WaterSplineDefaults.DefaultWidth, WaterSplineDefaults.DefaultDepth, 1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
+				float Param = GetInputKeyValueAtSplinePoint(Point);
+
+				SplineCurves.Scale.Points.Emplace(Param, FVector(WaterSplineDefaults.DefaultWidth, WaterSplineDefaults.DefaultDepth, 1.0f), FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto);
+				// Required for the direct write above. Unfortunate we do in loop body.
+				SynchronizeSplines();
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			bAnythingChanged |= Metadata->PropagateDefaultValue(Point, PreviousWaterSplineDefaults, WaterSplineDefaults);
 
-			FVector& Scale = SplineCurves.Scale.Points[Point].OutVal;
+			FVector Scale = GetScaleAtSplinePoint(Point);
 			float& DepthAtPoint = Metadata->Depth.Points[Point].OutVal;
 			float& WidthAtPoint = Metadata->RiverWidth.Points[Point].OutVal;
 
@@ -249,20 +243,7 @@ bool UWaterSplineComponent::SynchronizeWaterProperties()
 				Scale.Y = DepthAtPoint = FMath::Max(DepthAtPoint, KINDA_SMALL_NUMBER);
 			}
 
-			// #hack: temporarily clamp the tangents to a sensible range to prevent multiplicatively scaling until they hit infinity and cause a crash
-			auto ClampVec3 = [](const FVector& Vec3, double Min, double Max) {
-				FVector Result;
-				Result.X = FMath::Clamp(Vec3.X, Min, Max);
-				Result.Y = FMath::Clamp(Vec3.Y, Min, Max);
-				Result.Z = FMath::Clamp(Vec3.Z, Min, Max);
-				return Result;
-			};
-			FVector& ArriveTangent = SplineCurves.Position.Points[Point].ArriveTangent;
-			FVector& LeaveTangent = SplineCurves.Position.Points[Point].LeaveTangent;
-			
-			constexpr double MaxTangentValue = 1.e10L;
-			ArriveTangent = ClampVec3(ArriveTangent, -MaxTangentValue, MaxTangentValue);
-			LeaveTangent = ClampVec3(LeaveTangent, -MaxTangentValue, MaxTangentValue);
+			SetScaleAtSplinePoint(Point, Scale, false);
 		}
 	}
 

@@ -119,7 +119,7 @@ USplineNavModifierComponent::USplineNavModifierComponent(const FObjectInitialize
 	// If a spline is already attached, store its update-checking data
 	if (const USplineComponent* Spline = Cast<USplineComponent>(AttachedSpline.GetComponent(GetOwner())))
 	{
-		SplineVersion = Spline->SplineCurves.Version;
+		SplineVersion = Spline->GetVersion();
 		SplineTransform = Spline->GetComponentTransform();
 	}
 #endif // WITH_EDITORONLY_DATA
@@ -151,7 +151,7 @@ void USplineNavModifierComponent::TickComponent(const float DeltaTime, const ELe
 		{
 			bool bRequiresNavigationUpdate = false;
 	
-			const uint32 NextVersion = Spline->SplineCurves.Version;
+			const uint32 NextVersion = Spline->GetVersion();
 			if (SplineVersion != NextVersion)
 			{
 				SplineVersion = NextVersion;
@@ -174,7 +174,7 @@ void USplineNavModifierComponent::TickComponent(const float DeltaTime, const ELe
 		else
 		{
 			// The spline just became valid; store its data and use it to update nav data
-			SplineVersion = Spline->SplineCurves.Version;
+			SplineVersion = Spline->GetVersion();
 			SplineTransform = Spline->GetComponentTransform();
 
 			UpdateNavigationWithComponentData();

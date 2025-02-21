@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Components/PrimitiveComponent.h"
+#include "Curves/Spline.h"
 #include "Math/InterpCurve.h"
 #include "SplineComponent.generated.h"
 
@@ -60,6 +61,16 @@ struct FSplineCurves
 {
 	GENERATED_BODY()
 
+	static FSplineCurves FromSplineInterface(const FSpline& InProxy)
+	{
+		FSplineCurves NewCurve;
+		NewCurve.Position = InProxy.GetSplinePointsPosition();
+		NewCurve.Rotation = InProxy.GetSplinePointsRotation();
+		NewCurve.Scale = InProxy.GetSplinePointsScale();
+		NewCurve.ReparamTable = InProxy.GetSplineReparamTable();
+		return NewCurve;
+	}
+	
 	/** Spline built from position data. */
 	UPROPERTY()
 	FInterpCurveVector Position;
@@ -197,6 +208,18 @@ class USplineComponent : public UPrimitiveComponent
 {
 	GENERATED_UCLASS_BODY()
 
+protected:
+
+	// todo: replicate, but I believe we need to make the struct able to replicate in the first place.
+	UPROPERTY(EditAnywhere, Category=Points)
+	FSpline Spline;
+	
+public:
+
+	// Gives the name of the backing spline property to allow users
+	// the ability to correctly trigger property change events.
+	ENGINE_API static FName GetSplinePropertyName();
+	
 	UPROPERTY(EditAnywhere, Replicated, Category=Points)
 	FSplineCurves SplineCurves;
 
@@ -328,7 +351,6 @@ public:
 #endif
 	//~ End UPrimitiveComponent Interface.
 
-
 	//~ Begin USceneComponent Interface
 	ENGINE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	//~ End USceneComponent Interface
@@ -337,12 +359,19 @@ public:
 	static ENGINE_API void Draw(FPrimitiveDrawInterface* PDI, const FSceneView* View, const FInterpCurveVector& SplineInfo, const FMatrix& LocalToWorld, const FLinearColor& LineColor, uint8 DepthPriorityGroup);
 #endif
 
-	FInterpCurveVector& GetSplinePointsPosition() { return SplineCurves.Position; }
-	const FInterpCurveVector& GetSplinePointsPosition() const { return SplineCurves.Position; }
-	FInterpCurveQuat& GetSplinePointsRotation() { return SplineCurves.Rotation; }
-	const FInterpCurveQuat& GetSplinePointsRotation() const { return SplineCurves.Rotation; }
-	FInterpCurveVector& GetSplinePointsScale() { return SplineCurves.Scale; }
-	const FInterpCurveVector& GetSplinePointsScale() const { return SplineCurves.Scale; }
+	// Safe for caching spline data in the legacy format. Will auto convert data if necessary.
+	ENGINE_API FSplineCurves GetSplineCurves() const;
+	ENGINE_API void SetSpline(const FSpline& InSpline);
+	ENGINE_API void SetSpline(const FSplineCurves& InSplineCurves);
+	
+	/** Reset all spline data to match the current state of SplineCurves */
+	void SynchronizeSplines() { SetSpline(WarninglessSplineCurves()); }
+
+	ENGINE_API int32 GetVersion() const;
+	ENGINE_API const FInterpCurveVector& GetSplinePointsPosition() const;
+	ENGINE_API const FInterpCurveQuat& GetSplinePointsRotation() const;
+	ENGINE_API const FInterpCurveVector& GetSplinePointsScale() const;
+	ENGINE_API const FInterpCurveFloat& GetSplineReparamTable() const;
 
 	virtual USplineMetadata* GetSplinePointsMetadata() { return nullptr; }
 	virtual const USplineMetadata* GetSplinePointsMetadata() const { return nullptr; }
@@ -361,11 +390,11 @@ public:
 	/** Controls the visibility of the Spline point leave tangent editor in the details panel. */
 	virtual bool AllowsSplinePointLeaveTangentEditing() const { return true; }
 
-
 	ENGINE_API void ApplyComponentInstanceData(struct FSplineInstanceData* ComponentInstanceData, const bool bPostUCS);
 
 	/** Reset the spline to its default shape (a spline of two points) */
 	ENGINE_API void ResetToDefault();
+	ENGINE_API bool CanResetToDefault() const;
 
 	/** Update the spline tangents and SplineReparamTable */
 	UFUNCTION(BlueprintCallable, Category = Spline)
@@ -522,9 +551,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API void SetUpVectorAtSplinePoint(int32 PointIndex, const FVector& InUpVector, ESplineCoordinateSpace::Type CoordinateSpace, bool bUpdateSpline = true);
 
-	/** Set the rotation of an existing spline point */
+	/** Set the rotation of an existing spline point. This also aligns tangents with the forward vector of the rotation. */
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API void SetRotationAtSplinePoint(int32 PointIndex, const FRotator& InRotation, ESplineCoordinateSpace::Type CoordinateSpace, bool bUpdateSpline = true);
+	ENGINE_API void SetQuaternionAtSplinePoint(int32 PointIndex, const FQuat& InQuaternion, ESplineCoordinateSpace::Type CoordinateSpace, bool bUpdateSpline = true);
 
 	/** Set the scale at a given spline point */
 	UFUNCTION(BlueprintCallable, Category = Spline)
@@ -762,6 +792,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category=Spline)
 	ENGINE_API float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;
 
+	/** Given a location, in world space, return the input key closest to that location on the specified segment. */
+	UFUNCTION(BlueprintCallable, Category=Spline)
+	ENGINE_API float FindInputKeyOnSegmentClosestToWorldLocation(const FVector& WorldLocation, int32 Index) const;
+	
 	/** Given a location, in world space, return the point on the curve that is closest to the location. */
 	UFUNCTION(BlueprintCallable, Category=Spline)
 	ENGINE_API FVector FindLocationClosestToWorldLocation(const FVector& WorldLocation, ESplineCoordinateSpace::Type CoordinateSpace) const;
@@ -809,7 +843,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API bool DivideSplineIntoPolylineRecursiveWithDistances(float StartDistanceAlongSpline, float EndDistanceAlongSpline, ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints, TArray<double>& OutDistancesAlongSpline) const;
 
-
 	/** Given a threshold, returns a list of vertices along the spline segment that, treated as a list of segments (polyline), matches the spline shape. */
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API bool ConvertSplineSegmentToPolyLine(int32 SplinePointStartIndex, ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints) const;
@@ -830,19 +863,58 @@ public:
 	UFUNCTION(BlueprintPure = false, Category = Spline)
 	ENGINE_API bool ConvertSplineToPolyline_InTimeRange(ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, float StartTimeAlongSpline, float EndTimeAlongSpline, bool bUseConstantVelocity, TArray<FVector>& OutPoints, TArray<double>& OutDistancesAlongSpline, bool bAllowWrappingIfClosed = true) const;
 
+	UE_DEPRECATED(5.6, "Mutable access to SplinePointsPosition is deprecated, please use USplineComponent functions for indirect access.")
+	FInterpCurveVector& GetSplinePointsPosition() { return WarninglessSplineCurves().Position; }
+	
+	UE_DEPRECATED(5.6, "Mutable access to SplinePointsRotation is deprecated, please use USplineComponent functions for indirect access.")
+	FInterpCurveQuat& GetSplinePointsRotation() { return WarninglessSplineCurves().Rotation; }
+	
+	UE_DEPRECATED(5.6, "Mutable access to SplinePointsScale is deprecated, please use USplineComponent functions for indirect access.")
+	FInterpCurveVector& GetSplinePointsScale() { return WarninglessSplineCurves().Scale; }
+
+protected:
+
+	/** Returns the length of the specified spline segment up to the parametric value given */
+	ENGINE_API float GetSegmentLength(const int32 Index, const float Param = 1.0f) const;
+	
 private:
+	/**
+	 * This function takes on the roles of the previously existing functions GetPositionPointSafe, GetRotationPointSafe, and GetScalePointSafe.
+	 * Specifically, it makes sure that a provided index is valid by
+	 * 1) Specially handling Index == NumPoints if bClosedLoop is true in order to allow users to imagine the connecting point as an extra virtual point
+	 * 2) Preventing out of bound accesses by clamping the index. This clamping happens after 1).
+	 *
+	 * This function is only used where the 3 aforementioned functions were called. It should probably be used more widely and consistently in the future.
+	 */
+	int32 GetClampedIndex(int32 Index) const
+	{
+		// Treat Index == GetNumberOfSplinePoints() as Index == 0, then clamp to valid index range.
+		return FMath::Clamp(bClosedLoop && Index == GetNumberOfSplinePoints() ? 0 : Index, 0, GetNumberOfSplinePoints() - 1);
+	}
+	
 	/** The dummy value used for queries when there are no point in a spline */
 	static ENGINE_API const FInterpCurvePointVector DummyPointPosition;
 	static ENGINE_API const FInterpCurvePointQuat DummyPointRotation;
 	static ENGINE_API const FInterpCurvePointVector DummyPointScale;
 
-private:
+	// Remove when appending _DEPRECATED to SplineCurves.
+	FSplineCurves& WarninglessSplineCurves()
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return SplineCurves;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	// Remove when appending _DEPRECATED to SplineCurves.
+	const FSplineCurves& WarninglessSplineCurves() const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return SplineCurves;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/** Set the SplineCurves with the default shape i.e. a spline of two points (Used by default constructor) */
 	ENGINE_API void SetDefaultSpline();
-
-	/** Returns the length of the specified spline segment up to the parametric value given */
-	ENGINE_API float GetSegmentLength(const int32 Index, const float Param = 1.0f) const;
 
 	/** Returns the parametric value t which would result in a spline segment of the given length between S(0)...S(t) */
 	ENGINE_API float GetSegmentParamFromLength(const int32 Index, const float Length, const float SegmentLength) const;
@@ -851,54 +923,6 @@ private:
 	bool DivideSplineIntoPolylineRecursiveWithDistancesHelper(float StartDistanceAlongSpline, float EndDistanceAlongSpline, ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints, TArray<double>& OutDistancesAlongSpline) const;
 	// Internal helper function called by ConvertSplineSegmentToPolyLine -- assumes the input is within a half-segment, so testing the distance to midpoint will be an accurate guide to subdivision
 	bool DivideSplineIntoPolylineRecursiveHelper(float StartDistanceAlongSpline, float EndDistanceAlongSpline, ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints) const;
-
-	/** Returns a const reference to the specified position point, but gives back a dummy point if there are no points */
-	inline const FInterpCurvePointVector& GetPositionPointSafe(int32 PointIndex) const
-	{
-		const TArray<FInterpCurvePointVector>& Points = SplineCurves.Position.Points;
-		const int32 NumPoints = Points.Num();
-		if (NumPoints > 0)
-		{
-			const int32 ClampedIndex = (bClosedLoop && PointIndex >= NumPoints) ? 0 : FMath::Clamp(PointIndex, 0, NumPoints - 1);
-			return Points[ClampedIndex];
-		}
-		else
-		{
-			return DummyPointPosition;
-		}
-	}
-
-	/** Returns a const reference to the specified rotation point, but gives back a dummy point if there are no points */
-	inline const FInterpCurvePointQuat& GetRotationPointSafe(int32 PointIndex) const
-	{
-		const TArray<FInterpCurvePointQuat>& Points = SplineCurves.Rotation.Points;
-		const int32 NumPoints = Points.Num();
-		if (NumPoints > 0)
-		{
-			const int32 ClampedIndex = (bClosedLoop && PointIndex >= NumPoints) ? 0 : FMath::Clamp(PointIndex, 0, NumPoints - 1);
-			return Points[ClampedIndex];
-		}
-		else
-		{
-			return DummyPointRotation;
-		}
-	}
-
-	/** Returns a const reference to the specified scale point, but gives back a dummy point if there are no points */
-	inline const FInterpCurvePointVector& GetScalePointSafe(int32 PointIndex) const
-	{
-		const TArray<FInterpCurvePointVector>& Points = SplineCurves.Scale.Points;
-		const int32 NumPoints = Points.Num();
-		if (NumPoints > 0)
-		{
-			const int32 ClampedIndex = (bClosedLoop && PointIndex >= NumPoints) ? 0 : FMath::Clamp(PointIndex, 0, NumPoints - 1);
-			return Points[ClampedIndex];
-		}
-		else
-		{
-			return DummyPointScale;
-		}
-	}
 
 	// FSplineComponentVisualizer will access some private members when attempting to call NotifyPropertiesModified
 	friend class FSplineComponentVisualizer;
@@ -947,7 +971,6 @@ public:
 
 ENGINE_API EInterpCurveMode ConvertSplinePointTypeToInterpCurveMode(ESplinePointType::Type SplinePointType);
 ENGINE_API ESplinePointType::Type ConvertInterpCurveModeToSplinePointType(EInterpCurveMode InterpCurveMode);
-
 
 // Deprecated method definitions
 inline void USplineComponent::AddSplineWorldPoint(const FVector& Position) { AddSplinePoint(Position, ESplineCoordinateSpace::World); }

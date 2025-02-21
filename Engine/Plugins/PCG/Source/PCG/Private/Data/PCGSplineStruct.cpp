@@ -81,7 +81,7 @@ namespace PCGSplineStruct
 void FPCGSplineStruct::Initialize(const USplineComponent* InSplineComponent)
 {
 	check(InSplineComponent);
-	SplineCurves = InSplineComponent->SplineCurves;
+	SplineCurves = InSplineComponent->GetSplineCurves();
 	Transform = InSplineComponent->GetComponentTransform();
 	DefaultUpVector = InSplineComponent->DefaultUpVector;
 	ReparamStepsPerSegment = InSplineComponent->ReparamStepsPerSegment;
@@ -125,7 +125,7 @@ void FPCGSplineStruct::ApplyTo(USplineComponent* InSplineComponent) const
 	InSplineComponent->DefaultUpVector = DefaultUpVector;
 	InSplineComponent->ReparamStepsPerSegment = ReparamStepsPerSegment;
 
-	InSplineComponent->SplineCurves = SplineCurves;
+	InSplineComponent->SetSpline(SplineCurves);
 	InSplineComponent->bStationaryEndpoints = false;
 	// TODO: metadata? might not be needed
 	InSplineComponent->SetClosedLoop(bClosedLoop);

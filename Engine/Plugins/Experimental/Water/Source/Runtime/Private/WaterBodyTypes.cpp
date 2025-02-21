@@ -97,7 +97,7 @@ FWaterSplineDataPhysics::FWaterSplineDataPhysics(UWaterSplineComponent* WaterSpl
 	if (WaterSplineComponent)
 	{
 		ComponentTransform = WaterSplineComponent->GetComponentTransform();
-		SplineCurves = WaterSplineComponent->SplineCurves;
+		SplineCurves = WaterSplineComponent->GetSplineCurves();
 		DefaultUpVector = WaterSplineComponent->GetDefaultUpVector(ESplineCoordinateSpace::World);
 	}
 }
@@ -107,7 +107,7 @@ FWaterSplineDataPhysics& FWaterSplineDataPhysics::operator=(const UWaterSplineCo
 	if (WaterSplineComponent)
 	{
 		ComponentTransform = WaterSplineComponent->GetComponentTransform();
-		SplineCurves = WaterSplineComponent->SplineCurves;
+		SplineCurves = WaterSplineComponent->GetSplineCurves();
 		DefaultUpVector = WaterSplineComponent->GetDefaultUpVector(ESplineCoordinateSpace::World);
 	}
 	return *this;
