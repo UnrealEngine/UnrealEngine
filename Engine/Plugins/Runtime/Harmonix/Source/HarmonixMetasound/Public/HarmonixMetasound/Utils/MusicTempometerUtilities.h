@@ -103,6 +103,12 @@ struct FMusicTempometerMPCParameterNames
 	UPROPERTY(EditDefaultsOnly, Category = "MusicClock")
 	FName TempoParameterName = "MusicTempo";
 
+	/**
+	 * 0 or 1, represents whether the rest of the parameters are defaults (0) or the current state of a clock (1).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "MusicClock")
+	FName TimestampValidParameterName = "MusicTimestampValid";
+
 	bool IsValid() const
 	{
 		// Valid if there is an MPC collection assigned and at least one named parameter
@@ -116,7 +122,8 @@ struct FMusicTempometerMPCParameterNames
 				!BeatProgressParameterName.IsNone() ||
 				!TimeSignatureNumeratorParameterName.IsNone() ||
 				!TimeSignatureDenominatorParameterName.IsNone() ||
-				!TempoParameterName.IsNone();
+				!TempoParameterName.IsNone() ||
+				!TimestampValidParameterName.IsNone();
 	}
 
 	bool operator==(const FMusicTempometerMPCParameterNames& Other)
@@ -131,7 +138,8 @@ struct FMusicTempometerMPCParameterNames
 			BeatProgressParameterName == Other.BeatProgressParameterName &&
 			TimeSignatureNumeratorParameterName == Other.TimeSignatureNumeratorParameterName &&
 			TimeSignatureDenominatorParameterName == Other.TimeSignatureDenominatorParameterName &&
-			TempoParameterName == Other.TempoParameterName;
+			TempoParameterName == Other.TempoParameterName &&
+			TimestampValidParameterName == Other.TimestampValidParameterName;
 	}
 
 	bool operator!=(const FMusicTempometerMPCParameterNames& Other)

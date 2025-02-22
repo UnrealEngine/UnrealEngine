@@ -53,4 +53,5 @@ void MusicTempometerUtilities::UpdateMaterialParameterCollectionFromSongPos(cons
 	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.TimeSignatureNumeratorParameterName, InMidiSongPos.TimeSigNumerator);
 	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.TimeSignatureDenominatorParameterName, InMidiSongPos.TimeSigDenominator);
 	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.TempoParameterName, InMidiSongPos.Tempo);
+	InOutMaterialParameterCollectionInstance->SetScalarParameterValue(InMCPParameters.CurrentFrameParameterNames.TimestampValidParameterName, InMidiSongPos.IsValid() ? 1.0f : 0.0f);
 }
