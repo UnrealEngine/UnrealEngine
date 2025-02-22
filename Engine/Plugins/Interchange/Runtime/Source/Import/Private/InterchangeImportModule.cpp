@@ -21,7 +21,6 @@
 #include "Mesh/InterchangeStaticMeshFactory.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
-#include "OpenVDB/InterchangeOpenVDBTranslator.h"
 #include "Scene/InterchangeActorFactory.h"
 #include "Scene/InterchangeCameraActorFactory.h"
 #include "Scene/InterchangeDecalActorFactory.h"
@@ -103,13 +102,6 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterTranslator(UInterchangePSDTranslator::StaticClass());
 		InterchangeManager.RegisterTranslator(UInterchangeIESTranslator::StaticClass());
 
-		//Volumes
-#if WITH_EDITOR && OPENVDB_AVAILABLE
-		// Editor and OpenVDB-only because we use GetOpenVDBGridInfo and ConvertOpenVDBToSparseVolumeTexture
-		// which use OpenVDB and are in an Editor-only module
-		InterchangeManager.RegisterTranslator(UInterchangeOpenVDBTranslator::StaticClass());
-#endif
-
 		//Register the factories
 		InterchangeManager.RegisterFactory(UInterchangeTextureFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeMaterialFactory::StaticClass());
@@ -139,7 +131,7 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterFactory(UInterchangeSparseVolumeTextureFactory::StaticClass());
 #endif
 	};
-	
+
 	if (GEngine)
 	{
 		RegisterItems();

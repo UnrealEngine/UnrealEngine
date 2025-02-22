@@ -63,7 +63,6 @@ namespace UnrealBuildTool.Rules
 						"InterchangeFbxParser",
 						"MaterialEditor",
 						"SkeletalMeshUtilitiesCommon",
-						"SparseVolumeTexture",
 						"UnrealEd",
 						"VariantManager",
 					}

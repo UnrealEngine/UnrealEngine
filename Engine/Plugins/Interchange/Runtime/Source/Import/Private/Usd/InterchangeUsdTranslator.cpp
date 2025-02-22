@@ -49,10 +49,10 @@
 #include "InterchangeVolumeNode.h"
 #include "Mesh/InterchangeMeshPayload.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
-#include "OpenVDB/InterchangeOpenVDBTranslator.h"
 #include "Usd/InterchangeUsdContext.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "Volume/InterchangeVolumeDefinitions.h"
+#include "Volume/InterchangeVolumeTranslatorSettings.h"
 
 #include "MaterialX/MaterialXUtils/MaterialXBase.h"
 #include "MaterialX/MaterialXUtils/MaterialXManager.h"
@@ -971,7 +971,7 @@ namespace UE::InterchangeUsdTranslator::Private
 				}
 			}
 		);
-#endif // WITH_EDITOR
+#endif	  // WITH_EDITOR
 
 		// Now we need to check if we have to set the slot of the mesh nodes here
 		if (TArray<FMaterialSlotMesh>* SlotMeshes = PrimPathToSlotMeshNodes.Find(MaterialUid))
@@ -998,7 +998,7 @@ namespace UE::InterchangeUsdTranslator::Private
 							);
 						}
 					}
-#endif // WITH_EDITOR
+#endif	  // WITH_EDITOR
 					if (!MaterialSlotMesh.MeshNode->GetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID))
 					{
 						MaterialSlotMesh.MeshNode->SetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID);
@@ -2247,7 +2247,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		// this means we need a separate volume node *per animation*, so we'll also use "AnimationIDs" to differentiate them
 
 		TStrongObjectPtr<UInterchangeBaseNodeContainer> TempContainer = nullptr;
-		TStrongObjectPtr<UInterchangeOpenVDBTranslator> Translator = nullptr;
+		TStrongObjectPtr<UInterchangeTranslatorBase> Translator = nullptr;
 
 		// This is collected by path hash here because for animated SVTs we want to still have a single UsdUtils::FVolumePrimInfo for each
 		// group of animated volume frames, since they will become a separate SVT. If we just collected them by filepath we could run into
@@ -2325,24 +2325,31 @@ namespace UE::InterchangeUsdTranslator::Private
 
 					if (!Translator || !Translator->CanImportSourceData(SourceData))
 					{
-						// Check and create an OpenVDB translator directly for the file. Ideally we'd switch the cvar
-						// ourselves and just use UInterchangeManager::GetTranslatorForSourceData(), however we can only toggle
-						// cvars from the game thread, and translation can happen on any thread it seems
-						const bool bIncludeDot = false;
-						const FString Extension = FPaths::GetExtension(FilePath, bIncludeDot);
-						if (Extension.ToLower() == TEXT("vdb"))
-						{
-							Translator.Reset(NewObject<UInterchangeOpenVDBTranslator>(GetTransientPackage(), NAME_None));
-							Translator->SourceData = SourceData;
-						}
+						// Pass a USD context object to the translator, which is a signal that lets the OpenVDB translator
+						// be considered, even if its cvar is off (c.f. UInterchangeOpenVDBTranslator::CanImportSourceData)
+						UInterchangeUsdContext* Context = NewObject<UInterchangeUsdContext>();
+						SourceData->SetContextObjectByTag(UE::Interchange::USD::USDContextTag, Context);
+
+						UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
+						Translator.Reset(InterchangeManager.GetTranslatorForSourceData(SourceData));
 					}
 					if (!Translator)
 					{
-						UE_LOG(LogUsd, Warning, TEXT("Failed to retrieve a translator for filepath '%s'"), *FilePath);
+						const bool bIncludeDot = false;
+						const FString Extension = FPaths::GetExtension(FilePath, bIncludeDot).ToLower();
+						const bool bIsOpenVDB = Extension == TEXT("vdb");
+
+						UE_LOG(
+							LogUsd,
+							Error,
+							TEXT("Failed to find a compatible translator for file '%s'.%s"),
+							*FilePath,
+							bIsOpenVDB ? TEXT(" Is the 'Interchange OpenVDB Import' plugin enabled?") : TEXT("")
+						);
 						continue;
 					}
 
-					if (UInterchangeOpenVDBTranslatorSettings* Settings = Cast<UInterchangeOpenVDBTranslatorSettings>(Translator->GetSettings()))
+					if (UInterchangeVolumeTranslatorSettings* Settings = Cast<UInterchangeVolumeTranslatorSettings>(Translator->GetSettings()))
 					{
 						// We never want to discover new .vdb files via the OpenVDB translator for animations.
 						// If we should have animations via USD they will be described on the USD file explicictly

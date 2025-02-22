@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "OpenVDB/InterchangeOpenVDBTranslator.h"
+#include "InterchangeOpenVDBTranslator.h"
 
-#include "InterchangeImportLog.h"
 #include "InterchangeManager.h"
+#include "InterchangeOpenVDBImportLog.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeVolumeNode.h"
+#include "Usd/InterchangeUsdDefinitions.h"
+#include "Volume/InterchangeVolumeTranslatorSettings.h"
 
 #include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h"
@@ -156,14 +158,14 @@ namespace UE::InterchangeOpenVDBTranslator::Private
 				{
 					if (!FPaths::FileExists(Filename))
 					{
-						UE_LOG(LogInterchangeImport, Error, TEXT("OpenVDB file could not be found: %s"), *Filename);
+						UE_LOG(LogInterchangeOpenVDBImport, Error, TEXT("OpenVDB file could not be found: %s"), *Filename);
 						Info->bFailed = true;
 						return nullptr;
 					}
 
 					if (!FFileHelper::LoadFileToArray(Info->FileBytes, *Filename))
 					{
-						UE_LOG(LogInterchangeImport, Error, TEXT("OpenVDB file could not be loaded: %s"), *Filename);
+						UE_LOG(LogInterchangeOpenVDBImport, Error, TEXT("OpenVDB file could not be loaded: %s"), *Filename);
 						Info->bFailed = true;
 						return nullptr;
 					}
@@ -171,7 +173,7 @@ namespace UE::InterchangeOpenVDBTranslator::Private
 					const bool bCreateStrings = true;
 					if (!GetOpenVDBGridInfo(Info->FileBytes, bCreateStrings, &Info->GridInfo))
 					{
-						UE_LOG(LogInterchangeImport, Error, TEXT("Failed to read OpenVDB file: %s"), *Filename);
+						UE_LOG(LogInterchangeOpenVDBImport, Error, TEXT("Failed to read OpenVDB file: %s"), *Filename);
 						Info->bFailed = true;
 						return nullptr;
 					}
@@ -206,11 +208,6 @@ namespace UE::InterchangeOpenVDBTranslator::Private
 #endif	  // WITH_EDITOR
 }	 // namespace UE::InterchangeOpenVDBTranslator::Private
 
-UInterchangeOpenVDBTranslatorSettings::UInterchangeOpenVDBTranslatorSettings()
-	: bTranslateAdjacentNumberedFiles(true)
-{
-}
-
 UInterchangeOpenVDBTranslator::UInterchangeOpenVDBTranslator()
 	: Impl(MakeUnique<UE::InterchangeOpenVDBTranslator::Private::UInterchangeOpenVDBTranslatorImpl>())
 {
@@ -224,6 +221,24 @@ EInterchangeTranslatorType UInterchangeOpenVDBTranslator::GetTranslatorType() co
 EInterchangeTranslatorAssetType UInterchangeOpenVDBTranslator::GetSupportedAssetTypes() const
 {
 	return EInterchangeTranslatorAssetType::Textures;
+}
+
+bool UInterchangeOpenVDBTranslator::CanImportSourceData(const UInterchangeSourceData* InSourceData) const
+{
+	// Ignore the cvar's effect from GetSupportedFormats() in case we're being used by the USD translator
+	// to import USD+OpenVDB files (it will add this additional context object)
+	UObject* ContextObject = InSourceData->GetContextObjectByTag(UE::Interchange::USD::USDContextTag);
+	if (ContextObject)
+	{
+		const bool bIncludeDot = false;
+		const FString Extension = FPaths::GetExtension(InSourceData->GetFilename(), bIncludeDot).ToLower();
+		if (Extension == TEXT("vdb"))
+		{
+			return true;
+		}
+	}
+
+	return Super::CanImportSourceData(InSourceData);
 }
 
 TArray<FString> UInterchangeOpenVDBTranslator::GetSupportedFormats() const
@@ -252,7 +267,7 @@ bool UInterchangeOpenVDBTranslator::Translate(UInterchangeBaseNodeContainer& Nod
 		return false;
 	}
 
-	UInterchangeOpenVDBTranslatorSettings* Settings = Cast<UInterchangeOpenVDBTranslatorSettings>(GetSettings());
+	UInterchangeVolumeTranslatorSettings* Settings = Cast<UInterchangeVolumeTranslatorSettings>(GetSettings());
 	if (!Settings)
 	{
 		return false;
@@ -416,8 +431,8 @@ UInterchangeTranslatorSettings* UInterchangeOpenVDBTranslator::GetSettings() con
 
 	if (!TranslatorSettings)
 	{
-		TranslatorSettings = DuplicateObject<UInterchangeOpenVDBTranslatorSettings>(
-			UInterchangeOpenVDBTranslatorSettings::StaticClass()->GetDefaultObject<UInterchangeOpenVDBTranslatorSettings>(),
+		TranslatorSettings = DuplicateObject<UInterchangeVolumeTranslatorSettings>(
+			UInterchangeVolumeTranslatorSettings::StaticClass()->GetDefaultObject<UInterchangeVolumeTranslatorSettings>(),
 			GetTransientPackage()
 		);
 		TranslatorSettings->LoadSettings();
@@ -448,11 +463,11 @@ void UInterchangeOpenVDBTranslator::SetSettings(const UInterchangeTranslatorSett
 		TranslatorSettings->ClearInternalFlags(EInternalObjectFlags::Async);
 		TranslatorSettings = nullptr;
 	}
-	if (const UInterchangeOpenVDBTranslatorSettings* OpenVDBTranslatorSettings = Cast<UInterchangeOpenVDBTranslatorSettings>(
+	if (const UInterchangeVolumeTranslatorSettings* OpenVDBTranslatorSettings = Cast<UInterchangeVolumeTranslatorSettings>(
 			InterchangeTranslatorSettings
 		))
 	{
-		TranslatorSettings = DuplicateObject<UInterchangeOpenVDBTranslatorSettings>(OpenVDBTranslatorSettings, GetTransientPackage());
+		TranslatorSettings = DuplicateObject<UInterchangeVolumeTranslatorSettings>(OpenVDBTranslatorSettings, GetTransientPackage());
 		TranslatorSettings->ClearInternalFlags(EInternalObjectFlags::Async);
 		TranslatorSettings->SetFlags(RF_Standalone);
 	}

@@ -18,33 +18,7 @@ namespace UE::InterchangeOpenVDBTranslator::Private
 {
 	class UInterchangeOpenVDBTranslatorImpl;
 }
-
-UCLASS(BlueprintType, editinlinenew, MinimalAPI)
-class UInterchangeOpenVDBTranslatorSettings : public UInterchangeTranslatorSettings
-{
-	GENERATED_BODY()
-
-public:
-	/**
-	 * Whether we should search the same folder of the translated file for other .vdb files whose file names differ from it
-	 * only by a numbered suffix (e.g. "Tornado_0001.vdb, Tornado_0002.vdb, etc.), and translate those too.
-	 *
-	 * This is useful if you intend on importing an animated SparseVolumeTexture.
-	 */
-	UPROPERTY(EditAnywhere, Category = "OpenVDB Translator")
-	bool bTranslateAdjacentNumberedFiles;
-
-	/**
-	 * Identifier set on the generated volume nodes (via SetCustomAnimationID) if they are part of an animation, to identify said animation.
-	 * Volume nodes that share the same AnimationID belong to the same volume animation.
-	 * This can be left empty to have an ID automatically generated, or can be set to something to force it to that value.
-	 */
-	UPROPERTY()
-	FString AnimationID;
-
-public:
-	UInterchangeOpenVDBTranslatorSettings();
-};
+class UInterchangeVolumeTranslatorSettings;
 
 UCLASS(BlueprintType)
 class UInterchangeOpenVDBTranslator
@@ -59,6 +33,7 @@ public:
 	/** Begin UInterchangeTranslatorBase interface */
 	virtual EInterchangeTranslatorType GetTranslatorType() const override;
 	virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
+	virtual bool CanImportSourceData(const UInterchangeSourceData* InSourceData) const override;
 	virtual TArray<FString> GetSupportedFormats() const override;
 	virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
 	virtual void ReleaseSource() override;
@@ -74,5 +49,5 @@ private:
 	TUniquePtr<UE::InterchangeOpenVDBTranslator::Private::UInterchangeOpenVDBTranslatorImpl> Impl;
 
 	UPROPERTY(Transient, DuplicateTransient)
-	mutable TObjectPtr<UInterchangeOpenVDBTranslatorSettings> TranslatorSettings = nullptr;
+	mutable TObjectPtr<UInterchangeVolumeTranslatorSettings> TranslatorSettings = nullptr;
 };
