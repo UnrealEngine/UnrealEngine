@@ -2344,7 +2344,7 @@ namespace UE::InterchangeUsdTranslator::Private
 							Error,
 							TEXT("Failed to find a compatible translator for file '%s'.%s"),
 							*FilePath,
-							bIsOpenVDB ? TEXT(" Is the 'Interchange OpenVDB Import' plugin enabled?") : TEXT("")
+							bIsOpenVDB ? TEXT(" Is the 'Interchange OpenVDB Support' plugin enabled?") : TEXT("")
 						);
 						continue;
 					}
