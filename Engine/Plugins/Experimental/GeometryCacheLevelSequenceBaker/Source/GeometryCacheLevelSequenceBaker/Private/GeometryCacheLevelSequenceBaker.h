@@ -107,7 +107,7 @@ private:
 	struct FSequencerSettingScope
 	{
 		TWeakPtr<ISequencer> Sequencer;
-		FQualifiedFrameTime PreviousGlobalTime;
+		FQualifiedFrameTime PreviousLocalTime;
 		ESequencerLoopMode PreviousLoopMode;
 		EUpdateClockSource PreviousClockSource;
 		
@@ -172,7 +172,6 @@ private:
 
 		bool IsSequencerPlaying();
 		void PlaySequencer();
-		void SequencerSnapToStart();
 		
 		void UpdateGatherProgress();
 		void UpdateBakeProgress();

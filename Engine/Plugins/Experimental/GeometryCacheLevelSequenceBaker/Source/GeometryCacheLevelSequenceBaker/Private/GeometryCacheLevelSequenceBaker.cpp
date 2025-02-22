@@ -879,7 +879,7 @@ FGeometryCacheLevelSequenceBaker::FEngineFixedDeltaTimeScope::~FEngineFixedDelta
 FGeometryCacheLevelSequenceBaker::FSequencerSettingScope::FSequencerSettingScope(TSharedPtr<ISequencer> InSequencer)
 {
 	Sequencer = InSequencer;
-	PreviousGlobalTime = InSequencer->GetGlobalTime();
+	PreviousLocalTime = InSequencer->GetLocalTime();
 	PreviousLoopMode = InSequencer->GetSequencerSettings()->GetLoopMode();
 	InSequencer->GetSequencerSettings()->SetLoopMode(ESequencerLoopMode::SLM_NoLoop);
 
@@ -902,7 +902,7 @@ FGeometryCacheLevelSequenceBaker::FSequencerSettingScope::~FSequencerSettingScop
 		Sequencer.Pin()->ResetTimeController();
 		
 		Sequencer.Pin()->GetSequencerSettings()->SetLoopMode(PreviousLoopMode);
-		Sequencer.Pin()->SetGlobalTime(PreviousGlobalTime.Time);
+		Sequencer.Pin()->SetLocalTime(PreviousLocalTime.Time);
 	}
 }
 
@@ -953,13 +953,8 @@ bool FGeometryCacheLevelSequenceBaker::FBakeTask::IsSequencerPlaying()
 
 void FGeometryCacheLevelSequenceBaker::FBakeTask::PlaySequencer()
 {
-	Sequencer.Pin()->SetGlobalTime(StartFrame);
+	Sequencer.Pin()->SetLocalTime(StartFrame);
 	Sequencer.Pin()->PlayTo({EndFrame, EUpdatePositionMethod::Play});
-}
-
-void FGeometryCacheLevelSequenceBaker::FBakeTask::SequencerSnapToStart()
-{
-	Sequencer.Pin()->SetGlobalTime(StartFrame);
 }
 
 void FGeometryCacheLevelSequenceBaker::FBakeTask::UpdateGatherProgress()
