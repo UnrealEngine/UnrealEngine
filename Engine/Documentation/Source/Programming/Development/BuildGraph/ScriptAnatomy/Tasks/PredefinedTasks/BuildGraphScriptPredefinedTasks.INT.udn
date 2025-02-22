@@ -166,28 +166,28 @@ Uploads an artifact to Horde
 
 Uploads an artifact to Cloud DDC
 
-|                          |           |          |                                                                                                                                |
-| ------------------------ | --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Name                     | String    | Required | Name of the artifact                                                                                                           |
-| Type                     | String    | Required | The artifact type. Determines the permissions and expiration policy for the artifact.                                          |
-| Description              | String    | Optional | Description for the artifact. Will be shown through the Horde dashboard.                                                       |
-| Platform                 | String    | Required | The platform the artifact is created for                                                                                       |
-| Project                  | String    | Required | The project this artifact is created for                                                                                       |
-| Host                     | String    | Optional | The platform the artifact is created for                                                                                       |
-| Namespace                | String    | Optional | The platform the artifact is created for                                                                                       |
-| AccessToken              | String    | Optional | The access token to use                                                                                                        |
-| BaseDir                  | String    | Optional | Base path for the uploaded files. All the tagged files must be under this directory. Defaults to the workspace root directory. |
-| StreamId                 | String    | Optional | Stream containing the artifact.                                                                                                |
-| Commit                   | String    | Optional | Commit for the uploaded artifact.                                                                                              |
-| Files                    | FileSpec  | Required | Files to include in the artifact.                                                                                              |
-| Metadata                 | String    | Optional | Other metadata for the artifact, separated by semicolons.                                                                      |
-| Force                    | Boolean   | Optional | Force the blobs to be uploaded no matter if they exist or not                                                                  |
-| BaselineBranch           | String    | Required | The streamid used for your mainline, used to build content as patches on top of this branch if no other baselines exist.       |
-| MaxBlobUploadParallelism | Integer   | Optional | Set to upload more blobs in parallel, defaults to number of cores. Set to -1 to go as wide as possible.                        |
-| AllowMultipart           | Boolean   | Optional | Enable to use multipart endpoints if valuable                                                                                  |
-| UseZenCli                | Boolean   | Optional | Use the zen cli to upload the build. Generally faster but experimental.                                                        |
-| HttpVersion              | String    | Optional | Set the explicit http version to use. None to use http handshaking.                                                            |
-| If                       | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                              |
+|                          |               |          |                                                                                                                                |
+| ------------------------ | ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Name                     | String        | Required | Name of the artifact                                                                                                           |
+| Type                     | String        | Required | The artifact type. Determines the permissions and expiration policy for the artifact.                                          |
+| Description              | String        | Optional | Description for the artifact. Will be shown through the Horde dashboard.                                                       |
+| Platform                 | String        | Required | The platform the artifact is created for                                                                                       |
+| Project                  | FileReference | Optional | The project this artifact is created for                                                                                       |
+| Host                     | String        | Optional | The platform the artifact is created for                                                                                       |
+| Namespace                | String        | Optional | The platform the artifact is created for                                                                                       |
+| AccessToken              | String        | Optional | The access token to use                                                                                                        |
+| BaseDir                  | String        | Optional | Base path for the uploaded files. All the tagged files must be under this directory. Defaults to the workspace root directory. |
+| StreamId                 | String        | Optional | Stream containing the artifact.                                                                                                |
+| Commit                   | String        | Optional | Commit for the uploaded artifact.                                                                                              |
+| Files                    | FileSpec      | Required | Files to include in the artifact.                                                                                              |
+| Metadata                 | String        | Optional | Other metadata for the artifact, separated by semicolons.                                                                      |
+| Force                    | Boolean       | Optional | Force the blobs to be uploaded no matter if they exist or not                                                                  |
+| BaselineBranch           | String        | Optional | The streamid used for your mainline, used to build content as patches on top of this branch if no other baselines exist.       |
+| MaxBlobUploadParallelism | Integer       | Optional | Set to upload more blobs in parallel, defaults to number of cores. Set to -1 to go as wide as possible.                        |
+| AllowMultipart           | Boolean       | Optional | Enable to use multipart endpoints if valuable                                                                                  |
+| UseZenCli                | Boolean       | Optional | Use the zen cli to upload the build. Generally faster but experimental.                                                        |
+| HttpVersion              | String        | Optional | Set the explicit http version to use. None to use http handshaking.                                                            |
+| If                       | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                              |
 
 ### CsCompile
 
@@ -592,25 +592,25 @@ Retrieves an artifact from Horde
 
 Retrieves an artifact from Cloud DDC
 
-|                      |           |          |                                                                                       |
-| -------------------- | --------- | -------- | ------------------------------------------------------------------------------------- |
-| StreamId             | String    | Optional | Stream containing the artifact                                                        |
-| Commit               | String    | Optional | Change number for the artifact                                                        |
-| MaxCommit            | String    | Optional | Maximum commit for the artifact                                                       |
-| Name                 | String    | Optional | Name of the artifact                                                                  |
-| Type                 | String    | Required | The artifact type. Determines the permissions and expiration policy for the artifact. |
-| Keys                 | String    | Optional | Keys for the artifact                                                                 |
-| OutputDir            | String    | Required | Output directory for                                                                  |
-| Platform             | String    | Required | The platform the artifact is created for                                              |
-| Project              | String    | Required | The project this artifact is created for TODO: Can this be defaulted?                 |
-| Host                 | String    | Optional | The platform the artifact is created for                                              |
-| Namespace            | String    | Optional | The platform the artifact is created for                                              |
-| AccessToken          | String    | Optional | The access token to use                                                               |
-| AllowMultipleMatches | Boolean   | Optional | Set this to use the latest match if multiple artifacts are possible matches           |
-| AllowMultipart       | Boolean   | Optional | Enable to use multipart endpoints if valuable                                         |
-| UseZenCli            | Boolean   | Optional | Use the zen cli to upload the build. Generally faster but experimental.               |
-| HttpVersion          | String    | Optional | Set the explicit http version to use. None to use http handshaking.                   |
-| If                   | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.     |
+|                      |               |          |                                                                                       |
+| -------------------- | ------------- | -------- | ------------------------------------------------------------------------------------- |
+| StreamId             | String        | Optional | Stream containing the artifact                                                        |
+| Commit               | String        | Optional | Change number for the artifact                                                        |
+| MaxCommit            | String        | Optional | Maximum commit for the artifact                                                       |
+| Name                 | String        | Optional | Name of the artifact                                                                  |
+| Type                 | String        | Required | The artifact type. Determines the permissions and expiration policy for the artifact. |
+| Keys                 | String        | Optional | Keys for the artifact                                                                 |
+| OutputDir            | String        | Required | Output directory for                                                                  |
+| Platform             | String        | Required | The platform the artifact is created for                                              |
+| Project              | FileReference | Required | The path to the uproject this artifact is created for                                 |
+| Host                 | String        | Optional | The platform the artifact is created for                                              |
+| Namespace            | String        | Optional | The platform the artifact is created for                                              |
+| AccessToken          | String        | Optional | The access token to use                                                               |
+| AllowMultipleMatches | Boolean       | Optional | Set this to use the latest match if multiple artifacts are possible matches           |
+| AllowMultipart       | Boolean       | Optional | Enable to use multipart endpoints if valuable                                         |
+| UseZenCli            | Boolean       | Optional | Use the zen cli to upload the build. Generally faster but experimental.               |
+| HttpVersion          | String        | Optional | Set the explicit http version to use. None to use http handshaking.                   |
+| If                   | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.     |
 
 ### SanitizeReceipt
 
