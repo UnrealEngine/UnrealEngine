@@ -182,6 +182,9 @@ void FMediaPlateTrackEditor::AddTrackForComponent(UMediaPlateComponent* Componen
 		}
 	}
 
+	// Make sure the media plate's player is not playing
+	Component->Close();
+
 	// Does the media plate have autoplay?
 	if (Component->bAutoPlay)
 	{
@@ -195,6 +198,20 @@ void FMediaPlateTrackEditor::AddTrackForComponent(UMediaPlateComponent* Componen
 				Component->Modify();
 				Component->bAutoPlay = false;
 				break;
+		}
+	}
+
+	// Media Track doesn't support audio from the media player yet.
+	if (Component->bEnableAudio)
+	{
+		// Ask the user if it can be disabled.
+		const EAppReturnType::Type Reply = FMessageDialog::Open(EAppMsgType::YesNo,
+			LOCTEXT("Prompt_DisableAudio", "Would you like to disable audio on the MediaPlate actor (recommended)?"));
+
+		if (Reply == EAppReturnType::Yes)
+		{
+			Component->Modify();
+			Component->SetEnableAudio(false);
 		}
 	}
 }

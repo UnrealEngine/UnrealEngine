@@ -491,6 +491,15 @@ void UMediaPlateComponent::SetMediaPlateResource(const FMediaPlateResource& InMe
 	RefreshMediaPlateResource();
 }
 
+void UMediaPlateComponent::SetEnableAudio(bool bInEnableAudio)
+{
+	if (bEnableAudio != bInEnableAudio)
+	{
+		bEnableAudio = bInEnableAudio;
+		RefreshMediaSoundComponent();
+	}
+}
+
 void UMediaPlateComponent::SetMeshRange(FVector2D InMeshRange)
 {
 	MeshRange = InMeshRange;
@@ -1387,6 +1396,73 @@ void UMediaPlateComponent::RefreshMediaPlateResource()
 	}
 }
 
+void UMediaPlateComponent::RefreshMediaSoundComponent()
+{
+	// Are we turning on audio?
+	if (bEnableAudio)
+	{
+		// Create the component if missing.
+		if (!SoundComponent)
+		{
+			SoundComponent = CreateMediaSoundComponent();
+		}
+
+		if (SoundComponent)
+		{
+			SoundComponent->SetMediaPlayer(MediaPlayer);
+
+			if (!SoundComponent->IsRegistered())
+			{
+				// If called post undo: the component is marked as garbage and will not register again
+				// unless we clear the garbage flag.
+				SoundComponent->ClearGarbage();
+				SoundComponent->bAutoRegister = true;	// Restore auto-register (if the component is restored from undo)
+				SoundComponent->Initialize();
+				SoundComponent->RegisterComponent();
+			}
+		}
+	}
+	else
+	{
+		// Note that removing the component loses all settings that where done to it.
+		// This is why in the undo, we try to salvage the restored component rather than creating a new one.
+		RemoveMediaSoundComponent();
+	}
+}
+
+UMediaSoundComponent* UMediaPlateComponent::CreateMediaSoundComponent()
+{
+	// Media player must be valid.
+	if (!MediaPlayer)
+	{
+		UE_LOG(LogMediaPlate, Error, TEXT("Failed to create MediaSoundComponent: Missing Media Player."));
+		return nullptr;
+	}
+	
+	// Create a sound component.
+	if (UMediaSoundComponent* NewSoundComponent = NewObject<UMediaSoundComponent>(this, NAME_None))
+	{
+		NewSoundComponent->bIsUISound = true;
+		return NewSoundComponent;
+	}
+			
+	UE_LOG(LogMediaPlate, Error, TEXT("Failed to create MediaSoundComponent."));
+	return nullptr;
+}
+
+void UMediaPlateComponent::RemoveMediaSoundComponent()
+{
+	if (SoundComponent != nullptr)
+	{
+		SoundComponent->UnregisterComponent();
+		SoundComponent->SetMediaPlayer(nullptr);
+		SoundComponent->UpdatePlayer();
+		SoundComponent->DestroyComponent();
+		SoundComponent->bAutoRegister = false;	// Don't let the component register again.
+		SoundComponent = nullptr;
+	}
+}
+
 #if WITH_EDITOR
 
 void UMediaPlateComponent::SetVisibleMipsTilesCalculations(EMediaTextureVisibleMipsTiles InVisibleMipsTilesCalculations)
@@ -1408,35 +1484,7 @@ void UMediaPlateComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	// Has bEnableAudio changed?
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bEnableAudio))
 	{
-		// Are we turning on audio?
-		if (bEnableAudio)
-		{
-			// Get the media player.
-			if (MediaPlayer != nullptr)
-			{
-				// Create a sound component.
-				SoundComponent = NewObject<UMediaSoundComponent>(this, NAME_None);
-				if (SoundComponent != nullptr)
-				{
-					SoundComponent->bIsUISound = true;
-					SoundComponent->SetMediaPlayer(MediaPlayer);
-					SoundComponent->Initialize();
-					SoundComponent->RegisterComponent();
-				}
-			}
-		}
-		else
-		{
-			// Remove this sound component.
-			if (SoundComponent != nullptr)
-			{
-				SoundComponent->UnregisterComponent();
-				SoundComponent->SetMediaPlayer(nullptr);
-				SoundComponent->UpdatePlayer();
-				SoundComponent->DestroyComponent();
-				SoundComponent = nullptr;
-			}
-		}
+		RefreshMediaSoundComponent();
 	}
 	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bPlayOnlyWhenVisible))
 	{
@@ -1480,6 +1528,14 @@ void UMediaPlateComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	{
 		RefreshMediaPlateResource();
 	}
+}
+
+void UMediaPlateComponent::PostEditUndo()
+{
+	Super::PostEditUndo();
+	
+	// Try to salvage the restored component. 
+	RefreshMediaSoundComponent();
 }
 #endif // WITH_EDITOR
 

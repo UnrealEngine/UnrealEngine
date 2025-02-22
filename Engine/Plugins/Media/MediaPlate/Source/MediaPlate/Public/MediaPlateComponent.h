@@ -90,6 +90,7 @@ public:
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditUndo() override;
 #endif // WITH_EDITOR
 
 	/**
@@ -236,6 +237,9 @@ public:
 	/** Override the default cache settings. */
 	UPROPERTY(EditAnywhere, Category = "Cache", meta = (DisplayName = "Cache", ShowOnlyInnerProperties))
 	FMediaSourceCacheSettings CacheSettings;
+
+	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
+	void SetEnableAudio(bool bInEnableAudio);
 
 	/** Set the arc size in degrees used for visible mips and tiles calculations, specific to the sphere. */
 	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
@@ -595,4 +599,20 @@ private:
 	 * Can be called after updating MediaPlayerResource, to ensure the Playlist and player state are up to date
 	 */
 	void RefreshMediaPlateResource();
+
+	/**
+	 * Refresh the media sound component according to the bEnableAudio variable.
+	 */
+	void RefreshMediaSoundComponent();
+
+	/**
+	 * Create the media sound component with initial setup (but not registered).
+	 * @return created component on success, nullptr on failure.
+	 */
+	UMediaSoundComponent* CreateMediaSoundComponent();
+
+	/**
+	 * Removes the audio component.
+	 */
+	void RemoveMediaSoundComponent();
 };
