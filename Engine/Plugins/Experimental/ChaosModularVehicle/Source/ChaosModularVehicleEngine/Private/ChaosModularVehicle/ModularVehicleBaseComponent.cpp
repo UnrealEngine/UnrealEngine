@@ -663,6 +663,11 @@ void UModularVehicleBaseComponent::BeginPlay()
 	if (InputProducer)
 	{
 		InputProducer->InitializeContainer(CombinedInputConfiguration, InputNameMap);
+		if (InputProducer->GetTestInputBuffer())
+		{
+			// deliberate deep copy rather than copy pointer
+			VehicleSimulationPT->SetTestInputBuffer(*InputProducer->GetTestInputBuffer(), InputProducer->IsLoopingTestInputBuffer());
+		}
 	}
 
 	InputsContainer.Initialize(CombinedInputConfiguration, InputNameMap);

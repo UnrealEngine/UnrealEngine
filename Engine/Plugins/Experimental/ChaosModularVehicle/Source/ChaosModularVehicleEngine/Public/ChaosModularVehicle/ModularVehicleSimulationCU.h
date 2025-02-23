@@ -66,6 +66,14 @@ public:
 		StateNameMap = InNameMap;
 	}
 
+	void SetTestInputBuffer(TArray<FModuleInputContainer>& InTestInputBuffer, bool bInIsLoopBuffer)
+	{
+		UE::TWriteScopeLock InputConfigLock(InputConfigurationLock);
+		bIsLoopingTestInputBuffer = bInIsLoopBuffer;
+		TestInputBuffer = InTestInputBuffer;
+		TestInputBufferStartFrame = -1;
+	}
+
 	void CacheRootParticle(IPhysicsProxyBase* Proxy);
 
 	/** Update called from Physics Thread */
@@ -100,6 +108,12 @@ public:
 	FTransactionallySafeRWLock InputConfigurationLock;
 
 	int8 NetMode;
+
+	int32 TestInputBufferStartFrame = -1;
+	bool bIsLoopingTestInputBuffer = false;
+	bool ImplementsTestBuffer() { return TestInputBuffer.Num() > 0; }
+	bool ImplementsLoopingTestBuffer() { return bIsLoopingTestInputBuffer; }
+	TArray<FModuleInputContainer> TestInputBuffer;
 
 	Chaos::FPBDRigidParticleHandle* RootParticle = nullptr; // cached root particle
 

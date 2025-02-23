@@ -43,6 +43,12 @@ public:
 	/** produce input for PT simulation at PT frequency */
 	virtual void ProduceInput(int32 PhysicsStep, int32 NumSteps, const FInputNameMap& InNameMap, FModuleInputContainer& InOutContainer) override;
 
+	/** Special case override for providing test input straight onto the physics thread */
+	virtual TArray<FModuleInputContainer>* GetTestInputBuffer() { return &PlaybackBuffer; }
+
+	/** Special case override for providing test input straight onto the physics thread */
+	virtual bool IsLoopingTestInputBuffer() { return true; }
+
 	TArray<FModuleInputContainer> PlaybackBuffer;
 	int32 BufferLength = 150;
 	int32 StartStep = 0;

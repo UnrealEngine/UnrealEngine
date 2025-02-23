@@ -70,10 +70,10 @@ void UVehiclePlaybackInputProducer::ProduceInput(int32 PhysicsStep, int32 NumSte
 		StartStep = PhysicsStep;
 	}
 
-	int32 UseIndex = PhysicsStep - StartStep;
-	if (UseIndex >=0 && UseIndex <= BufferLength)
+	int32 UseIndex = PhysicsStep - StartStep + NumSteps - 1;
+	if (UseIndex >=0 && UseIndex < PlaybackBuffer.Num())
 	{
-		FModuleInputContainer& UseContainer = PlaybackBuffer[PhysicsStep - StartStep];
+		FModuleInputContainer& UseContainer = PlaybackBuffer[UseIndex];
 		InOutContainer = UseContainer;
 	}
 	else

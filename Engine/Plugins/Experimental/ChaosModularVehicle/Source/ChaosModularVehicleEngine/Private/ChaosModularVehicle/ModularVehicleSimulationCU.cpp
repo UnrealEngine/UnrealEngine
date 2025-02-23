@@ -90,6 +90,31 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 		UE::TReadScopeLock InputConfigLock(InputConfigurationLock);
 
 		FModuleInputContainer Container = InputData.PhysicsInputs.NetworkInputs.VehicleInputs.Container;
+
+		if (ImplementsTestBuffer())
+		{
+			Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(Proxy->GetSolver<Chaos::FPhysicsSolver>());
+			check(RigidsSolver);
+			const int32 CurrentPhysicsFrame = RigidsSolver->GetCurrentFrame();
+
+			if (TestInputBufferStartFrame < 0 || TestInputBufferStartFrame > CurrentPhysicsFrame)
+			{
+				TestInputBufferStartFrame = CurrentPhysicsFrame;
+			}
+			int32 InputFrame = (CurrentPhysicsFrame - TestInputBufferStartFrame);
+
+			if (ImplementsLoopingTestBuffer() && !TestInputBuffer.IsValidIndex(InputFrame))
+			{
+				TestInputBufferStartFrame = CurrentPhysicsFrame;
+				InputFrame = 0;
+			}
+
+			if (TestInputBuffer.IsValidIndex(InputFrame))
+			{
+				Container = TestInputBuffer[InputFrame];
+			}
+		}
+
 		FInputInterface InputInterface(InputNameMap, Container);
 
 		FModuleInputContainer StateInputContainer = InputData.PhysicsInputs.StateInputs.StateInputContainer;
