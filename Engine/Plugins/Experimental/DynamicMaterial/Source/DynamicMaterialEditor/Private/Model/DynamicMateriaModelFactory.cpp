@@ -40,7 +40,7 @@ UObject* UDynamicMaterialModelFactory::FactoryCreateNew(UClass* InClass, UObject
 		RF_Transactional
 	);
 
-	NewModel->EditorOnlyDataSI = TScriptInterface<IDynamicMaterialModelEditorOnlyDataInterface>(ModelEditorOnlyData);
+	NewModel->EditorOnlyDataSI = ModelEditorOnlyData;
 	ModelEditorOnlyData->MaterialModel = NewModel;
 
 	const FDMInitializationGuard InitGuard;

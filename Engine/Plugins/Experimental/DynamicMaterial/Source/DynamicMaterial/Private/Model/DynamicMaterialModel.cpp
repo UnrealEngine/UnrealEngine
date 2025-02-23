@@ -86,7 +86,7 @@ UDynamicMaterialModel::UDynamicMaterialModel()
 	DynamicMaterialInstance = nullptr;
 
 #if WITH_EDITOR
-	EditorOnlyDataSI.SetObject(nullptr);
+	EditorOnlyDataSI = nullptr;
 #endif
 
 	auto AddFloatParameter = [this](TObjectPtr<UDMMaterialValue>& InValuePtr, FName InPropertyName, FName InParameterName, float InDefaultValue = 1.f, bool bInSetRange = false)
@@ -364,14 +364,17 @@ UDMMaterialValue* UDynamicMaterialModel::GetValueByName(FName InName) const
 }
 
 #if WITH_EDITOR
+TScriptInterface<IDynamicMaterialModelEditorOnlyDataInterface> UDynamicMaterialModel::BP_GetEditorOnlyData() const
+{
+	TScriptInterface<IDynamicMaterialModelEditorOnlyDataInterface> Interface;
+	Interface.SetObject(EditorOnlyDataSI);
+
+	return Interface;
+}
+
 IDynamicMaterialModelEditorOnlyDataInterface* UDynamicMaterialModel::GetEditorOnlyData() const
 {
-	if (IsValid(EditorOnlyDataSI.GetObject()))
-	{
-		return EditorOnlyDataSI.GetInterface();
-	}
-
-	return nullptr;
+	return Cast<IDynamicMaterialModelEditorOnlyDataInterface>(EditorOnlyDataSI);
 }
 
 UDMMaterialValue* UDynamicMaterialModel::AddValue(TSubclassOf<UDMMaterialValue> InValueClass)

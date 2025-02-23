@@ -146,7 +146,7 @@ public:
 
 	/** Returns the editor only data for this model. */
 	UFUNCTION(BlueprintPure, Category = "Material Designer", Meta = (DisplayName = "Get Editor Only Data"))
-	TScriptInterface<IDynamicMaterialModelEditorOnlyDataInterface> BP_GetEditorOnlyData() const { return EditorOnlyDataSI; }
+	TScriptInterface<IDynamicMaterialModelEditorOnlyDataInterface> BP_GetEditorOnlyData() const;
 
 	/** Returns the editor only data for this model. */
 	DYNAMICMATERIAL_API IDynamicMaterialModelEditorOnlyDataInterface* GetEditorOnlyData() const;
@@ -246,8 +246,8 @@ protected:
 
 #if WITH_EDITORONLY_DATA
 	/** Object holding the editor-only data used by this model. */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Material Designer")
-	TScriptInterface<IDynamicMaterialModelEditorOnlyDataInterface> EditorOnlyDataSI;
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Instanced, Category = "Material Designer")
+	TObjectPtr<UObject> EditorOnlyDataSI;
 #endif
 
 	UPROPERTY(BlueprintReadOnly, Instanced, Category = "Material Designer")
