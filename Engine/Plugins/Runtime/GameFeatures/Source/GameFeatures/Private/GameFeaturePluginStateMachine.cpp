@@ -2668,11 +2668,6 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Mounting);
 		
-		if (AllowIniLoading())
-		{
-			UGameFeatureData::InitializeBasePluginIniFile(StateProperties.PluginInstalledFilename);
-		}
-
 		UpdateState_MountPlugin();
 		UpdateState_LoadAssetRegistry();
 
@@ -2681,6 +2676,11 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		// Post-mount
 		if (bComplete)
 		{
+			if (AllowIniLoading())
+			{
+				UGameFeatureData::InitializeBasePluginIniFile(StateProperties.PluginInstalledFilename);
+			}
+
 			FGameFeaturePostMountingContext Context(StateProperties.PluginName, [this](FStringView InPauserTag) { OnPostMountPauserCompleted(InPauserTag); });
 			NumExpectedPostMountPausers = INDEX_NONE;
 			UGameFeaturesSubsystem::Get().OnGameFeaturePostMounting(StateProperties.PluginName, StateProperties.PluginIdentifier, Context);
