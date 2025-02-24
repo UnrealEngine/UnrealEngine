@@ -105,6 +105,13 @@ const UWidgetPreview* FPreviewableWidgetVariant::AsWidgetPreview() const
 	return nullptr;
 }
 
+UWidgetPreview::UWidgetPreview(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+	, bShouldOverrideWidgetSize(false)
+{
+	OverriddenWidgetSize = FVector2D(100,100);
+}
+
 const TArray<FName>& UWidgetPreview::GetWidgetSlotNames() const
 {
 	return SlotNameCache;
@@ -354,6 +361,35 @@ void UWidgetPreview::SetSlotWidgetTypes(const TMap<FName, FPreviewableWidgetVari
 	}
 }
 
+const bool UWidgetPreview::GetbShouldOverrideWidgetSize() const
+{
+	return bShouldOverrideWidgetSize;
+}
+
+void UWidgetPreview::SetbShouldOverrideWidgetSize(bool InOverride)
+{
+	if (bShouldOverrideWidgetSize != InOverride)
+	{
+		bShouldOverrideWidgetSize = InOverride;
+		OnWidgetChanged().Broadcast(EWidgetPreviewWidgetChangeType::Resized);
+	}
+}
+
+const FVector2D UWidgetPreview::GetOverriddenWidgetSize() const
+{
+	return OverriddenWidgetSize;
+}
+
+void UWidgetPreview::SetOverriddenWidgetSize(FVector2D InWidgetSize)
+{
+	if (OverriddenWidgetSize != InWidgetSize)
+	{
+		OverriddenWidgetSize = InWidgetSize;
+		OnWidgetChanged().Broadcast(EWidgetPreviewWidgetChangeType::Resized);
+	}
+	
+}
+
 void UWidgetPreview::PostLoad()
 {
 	UObject::PostLoad();
@@ -373,6 +409,11 @@ void UWidgetPreview::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 		ClearWidgetInstance();
 		UpdateWidgets();
 		OnWidgetChanged().Broadcast(EWidgetPreviewWidgetChangeType::Assignment);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UWidgetPreview, bShouldOverrideWidgetSize)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(UWidgetPreview, OverriddenWidgetSize))
+	{
+		OnWidgetChanged().Broadcast(EWidgetPreviewWidgetChangeType::Resized);
 	}
 }
 

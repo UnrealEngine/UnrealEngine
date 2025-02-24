@@ -2,8 +2,11 @@
 
 #pragma once
 
+#include "Blueprint/UserWidget.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/ObjectPtr.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SOverlay.h"
 #include "WidgetPreview.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -41,17 +44,26 @@ namespace UE::UMGWidgetPreview::Private
 
 		TSharedRef<SWidget> GetCreatedSlateWidget() const;
 
+		void RebuildContainer();
+		FText GetPreviewSizeText() const;
+
 	private:
 		TWeakPtr<FWidgetPreviewToolkit> WeakToolkit;
 
 		TSharedPtr<SRetainerWidget> RetainerWidget;
 		TSharedPtr<SBorder> ContainerWidget;
+		TSharedPtr<SBox> SizeBoxWidget;
 		TWeakPtr<SWidget> CreatedSlateWidget;
+		SOverlay::FOverlaySlot* OverlaySlot;
 
 		bool bClearWidgetOnNextPaint = false;
 		bool bIsRetainedRender = false;
+		bool bSizeOverridden = false;
 
 		FDelegateHandle OnStateChangedHandle;
 		FDelegateHandle OnWidgetChangedHandle;
+
+		EDesignPreviewSizeMode CreatedWidgetPreviewSizeMode;
+		FVector2D CreatedWidgetPreviewCustomSize;
 	};
 }

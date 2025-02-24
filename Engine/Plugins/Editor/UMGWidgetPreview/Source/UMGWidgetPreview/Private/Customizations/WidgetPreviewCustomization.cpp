@@ -13,6 +13,7 @@ namespace UE::UMGWidgetPreview::Private
 	const FName FWidgetPreviewCustomization::WidgetTypePropertyName = "WidgetType";
 	const FName FWidgetPreviewCustomization::SlotWidgetTypesPropertyName = "SlotWidgetTypes";
 	const FName FWidgetPreviewCustomization::WidgetInstancePropertyName = "WidgetInstance";
+	const FName FWidgetPreviewCustomization::OverriddenSizePropertyName = "OverriddenWidgetSize";
 
 	TSharedRef<IDetailCustomization> FWidgetPreviewCustomization::MakeInstance()
 	{
@@ -27,6 +28,7 @@ namespace UE::UMGWidgetPreview::Private
 		TSharedRef<IPropertyHandle> WidgetTypePropertyHandle = DetailBuilder.GetProperty(WidgetTypePropertyName);
 		TSharedRef<IPropertyHandle> SlotWidgetTypesPropertyHandle = DetailBuilder.GetProperty(SlotWidgetTypesPropertyName);
 		TSharedRef<IPropertyHandle> WidgetInstancePropertyHandle = DetailBuilder.GetProperty(WidgetInstancePropertyName);
+		TSharedRef<IPropertyHandle> OverriddenSizePropertyHandle = DetailBuilder.GetProperty(OverriddenSizePropertyName);
 
 		static const FName WidgetCategoryName = "Widget";
 
@@ -36,6 +38,7 @@ namespace UE::UMGWidgetPreview::Private
 			{
 				IDetailCategoryBuilder& WidgetCategory = DetailBuilder.EditCategory(WidgetCategoryName);
 				WidgetCategory.AddProperty(WidgetTypePropertyHandle);
+				WidgetCategory.AddProperty(OverriddenSizePropertyHandle);
 
 				// Widget Instance
 				{

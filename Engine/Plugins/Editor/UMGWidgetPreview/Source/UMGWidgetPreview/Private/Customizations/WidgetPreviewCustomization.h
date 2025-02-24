@@ -36,5 +36,6 @@ namespace UE::UMGWidgetPreview::Private
 		static const FName WidgetTypePropertyName;
         static const FName SlotWidgetTypesPropertyName;
         static const FName WidgetInstancePropertyName;
+        static const FName OverriddenSizePropertyName;
 	};
 }

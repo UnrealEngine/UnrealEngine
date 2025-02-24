@@ -2,7 +2,6 @@
 
 #include "SWidgetPreview.h"
 
-#include "Blueprint/UserWidget.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -29,21 +28,36 @@ namespace UE::UMGWidgetPreview::Private
 			GetCreatedSlateWidget()
 		];
 
-		OnWidgetChanged(EWidgetPreviewWidgetChangeType::Assignment);
-
 		ChildSlot
 		[
 			SNew(SOverlay)
 			+ SOverlay::Slot()
+			.Expose(OverlaySlot)
 			[
-				SAssignNew(RetainerWidget, SRetainerWidget)
-				.RenderOnPhase(false)
-				.RenderOnInvalidation(false)
+				SAssignNew(SizeBoxWidget, SBox)
 				[
-					ContainerWidget.ToSharedRef()
+					SAssignNew(RetainerWidget, SRetainerWidget)
+					.RenderOnPhase(false)
+					.RenderOnInvalidation(false)
+					[
+						ContainerWidget.ToSharedRef()
+					]
 				]
 			]
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Bottom)
+			.Padding(0.0f, 0.0f, 6.0f, 2.0f)
+			[
+				SNew(STextBlock)
+				.TextStyle(FAppStyle::Get(), "Graph.ZoomText")
+				.Text(this, &SWidgetPreview::GetPreviewSizeText)
+				.ColorAndOpacity(FSlateColor(FLinearColor(1, 1, 1, 0.25f)))
+			]
 		];
+
+		OnWidgetChanged(EWidgetPreviewWidgetChangeType::Assignment);
+
 	}
 
 	SWidgetPreview::~SWidgetPreview()
@@ -113,7 +127,30 @@ namespace UE::UMGWidgetPreview::Private
 			return;
 		}
 
-		if (InChangeType != EWidgetPreviewWidgetChangeType::Destroyed)
+		if (InChangeType == EWidgetPreviewWidgetChangeType::Resized)
+		{
+			if (const TSharedPtr<FWidgetPreviewToolkit> Toolkit = WeakToolkit.Pin())
+			{
+				if (UWidgetPreview* Preview = Toolkit->GetPreview())
+				{
+					// Override with custom size if set
+					bSizeOverridden = Preview->GetbShouldOverrideWidgetSize();
+					if (bSizeOverridden)
+					{
+						CreatedWidgetPreviewSizeMode = EDesignPreviewSizeMode::Custom;
+						CreatedWidgetPreviewCustomSize = Preview->GetOverriddenWidgetSize();
+						
+					}
+					else
+					{
+						CreatedWidgetPreviewSizeMode = Preview->GetWidgetCDO()->DesignSizeMode;
+						CreatedWidgetPreviewCustomSize = Preview->GetWidgetCDO()->DesignTimeSize;
+					}
+					RebuildContainer();
+				}
+			}
+		}
+		else if (InChangeType != EWidgetPreviewWidgetChangeType::Destroyed)
 		{
 			if (const TSharedPtr<FWidgetPreviewToolkit> Toolkit = WeakToolkit.Pin())
 			{
@@ -133,6 +170,15 @@ namespace UE::UMGWidgetPreview::Private
 						CreatedSlateWidget = SNullWidget::NullWidget;
 					}
 
+					// Override with custom size if set
+					bSizeOverridden = Preview->GetbShouldOverrideWidgetSize();
+					if (!bSizeOverridden)
+					{
+						CreatedWidgetPreviewSizeMode = Preview->GetWidgetCDO()->DesignSizeMode;
+						CreatedWidgetPreviewCustomSize = Preview->GetWidgetCDO()->DesignTimeSize;
+					}
+
+					RebuildContainer();
 					ContainerWidget->SetContent(GetCreatedSlateWidget());
 				}
 			}
@@ -158,6 +204,101 @@ namespace UE::UMGWidgetPreview::Private
 
 		return SNullWidget::NullWidget;
 	}
+
+	void SWidgetPreview::RebuildContainer()
+	{
+		switch (CreatedWidgetPreviewSizeMode)
+		{
+			case EDesignPreviewSizeMode::Custom:
+			case EDesignPreviewSizeMode::CustomOnScreen:
+			{
+				if (SizeBoxWidget.IsValid())
+				{
+					SizeBoxWidget->SetWidthOverride(CreatedWidgetPreviewCustomSize.X);
+					SizeBoxWidget->SetHeightOverride(CreatedWidgetPreviewCustomSize.Y);
+				}
+				OverlaySlot->SetHorizontalAlignment(HAlign_Center);
+				OverlaySlot->SetVerticalAlignment(VAlign_Center);
+				break;
+			}
+			case EDesignPreviewSizeMode::Desired:
+			case EDesignPreviewSizeMode::DesiredOnScreen:
+			{
+				if (SizeBoxWidget.IsValid())
+				{
+					SizeBoxWidget->SetWidthOverride(FOptionalSize());
+					SizeBoxWidget->SetHeightOverride(FOptionalSize());
+				}
+				OverlaySlot->SetHorizontalAlignment(HAlign_Center);
+				OverlaySlot->SetVerticalAlignment(VAlign_Center);
+				break;
+			}
+			case EDesignPreviewSizeMode::FillScreen:
+			{
+				if (SizeBoxWidget.IsValid())
+				{
+					SizeBoxWidget->SetWidthOverride(FOptionalSize());
+					SizeBoxWidget->SetHeightOverride(FOptionalSize());
+				}
+				OverlaySlot->SetHorizontalAlignment(HAlign_Fill);
+				OverlaySlot->SetVerticalAlignment(VAlign_Fill);
+				break;
+			}
+			default:
+			{
+				checkf(false, TEXT("Invalid Widget Preview Size Mode"));
+				break;
+			}
+		}
+	}
+
+	FText SWidgetPreview::GetPreviewSizeText() const
+	{
+		
+
+		switch (CreatedWidgetPreviewSizeMode)
+		{
+			case EDesignPreviewSizeMode::Custom:
+			case EDesignPreviewSizeMode::CustomOnScreen:
+			{
+				FNumberFormattingOptions Options = FNumberFormattingOptions::DefaultNoGrouping();
+
+				if (bSizeOverridden)
+				{
+					return FText::Format(LOCTEXT("PreviewSizeTextCustom", "Preview Size: Overriden ({0}, {1})"),
+						FText::AsNumber(CreatedWidgetPreviewCustomSize.X, &FNumberFormattingOptions::DefaultNoGrouping()),
+						FText::AsNumber(CreatedWidgetPreviewCustomSize.Y, &FNumberFormattingOptions::DefaultNoGrouping()));
+				}
+				else
+				{
+					return FText::Format(LOCTEXT("PreviewSizeTextCustom", "Preview Size: Custom ({0}, {1})"),
+						FText::AsNumber(CreatedWidgetPreviewCustomSize.X, &FNumberFormattingOptions::DefaultNoGrouping()),
+						FText::AsNumber(CreatedWidgetPreviewCustomSize.Y, &FNumberFormattingOptions::DefaultNoGrouping()));
+				}
+				break;
+			}
+			case EDesignPreviewSizeMode::Desired:
+			case EDesignPreviewSizeMode::DesiredOnScreen:
+			{
+				return FText(LOCTEXT("PreviewSizeTextDesired", "Preview Size: Desired"));
+				break;
+			}
+			case EDesignPreviewSizeMode::FillScreen:
+			{
+				return FText(LOCTEXT("PreviewSizeTextFill", "Preview Size: Fill Screen"));
+				break;
+			}
+			default:
+			{
+				checkf(false, TEXT("Invalid Widget Preview Size Mode"));
+				break;
+			}
+		}
+
+
+		return FText();
+	}
+
 }
 
 #undef LOCTEXT_NAMESPACE

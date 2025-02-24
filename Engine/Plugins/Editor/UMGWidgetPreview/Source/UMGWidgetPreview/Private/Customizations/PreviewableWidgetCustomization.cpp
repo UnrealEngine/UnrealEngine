@@ -358,7 +358,10 @@ namespace UE::UMGWidgetPreview::Private
 
 	void FPreviewableWidgetCustomization::OnWidgetChanged(const EWidgetPreviewWidgetChangeType InChangeType)
 	{
-		PropertyUtilities->RequestForceRefresh();
+		if (InChangeType != EWidgetPreviewWidgetChangeType::Resized)
+		{
+			PropertyUtilities->RequestForceRefresh();
+		}
 	}
 }
 

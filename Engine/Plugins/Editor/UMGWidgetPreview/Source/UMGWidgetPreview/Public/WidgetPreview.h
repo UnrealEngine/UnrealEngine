@@ -20,7 +20,8 @@ enum class EWidgetPreviewWidgetChangeType : uint8
 	Reinstanced = 1,
 	Structure = 2,
 	ChildReference = 3,
-	Destroyed = 4				// Just before the Slate widget is destroyed, etc.
+	Destroyed = 4,				// Just before the Slate widget is destroyed, etc.
+	Resized = 5
 };
 
 USTRUCT(BlueprintType)
@@ -70,6 +71,9 @@ class UMGWIDGETPREVIEW_API UWidgetPreview
 	GENERATED_BODY()
 
 public:
+
+	UWidgetPreview(const FObjectInitializer& ObjectInitializer);
+
 	virtual void BeginDestroy() override;
 
 	/** Convenience function to check that all utilized widgets have bCanCallInitializedWithoutPlayerContext set to true, and reports any that don't. */
@@ -108,6 +112,12 @@ public:
 	const TMap<FName, FPreviewableWidgetVariant>& GetSlotWidgetTypes() const;
 	void SetSlotWidgetTypes(const TMap<FName, FPreviewableWidgetVariant>& InWidgets);
 
+	const bool GetbShouldOverrideWidgetSize() const;
+	void SetbShouldOverrideWidgetSize(bool InOverride);
+
+	const FVector2D GetOverriddenWidgetSize() const;
+	void SetOverriddenWidgetSize(FVector2D InWidgetSize);
+
 protected:
 	virtual void PostLoad() override;
 
@@ -135,6 +145,13 @@ private:
 	/** Widget per-slot, if WidgetType has any. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = "Widget", DisplayName = "Slot Widgets", meta = (AllowPrivateAccess = "true", GetKeyOptions = "GetAvailableWidgetSlotNames", ShowOnlyInnerProperties))
 	TMap<FName, FPreviewableWidgetVariant> SlotWidgetTypes;
+
+	/** Widget Custom Size Override */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = "Widget", DisplayName = "Override Widget Size", meta = (AllowPrivateAccess = "true", InlineEditConditionToggle))
+	bool bShouldOverrideWidgetSize;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = "Widget", DisplayName = "Widget Size", meta = (AllowPrivateAccess = "true", EditCondition="bShouldOverrideWidgetSize"))
+	FVector2D OverriddenWidgetSize;
 
 	UPROPERTY(DuplicateTransient)
 	TObjectPtr<UUserWidget> WidgetInstance;
