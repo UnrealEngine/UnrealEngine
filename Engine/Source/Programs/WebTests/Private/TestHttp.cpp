@@ -39,7 +39,6 @@
 #define HTTP_TEST_TIMEOUT_CHUNK_SIZE 16*1024 // Use a big chunk size so it triggers data received callback in time on all platforms
 
 extern TAutoConsoleVariable<bool> CVarHttpInsecureProtocolEnabled;
-extern TAutoConsoleVariable<bool> CVarHttpRetrySystemNonGameThreadSupportEnabled;
 extern TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests;
 extern TAutoConsoleVariable<int32> CVarHttpEventLoopEnableChance;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockFailure;
@@ -121,8 +120,6 @@ public:
 		ParseSettingsFromCommandLine();
 
 		CVarHttpEventLoopEnableChance->Set(bEventLoopEnabled ? 100 : 0);
-
-		bRetryEnabled &= CVarHttpRetrySystemNonGameThreadSupportEnabled.GetValueOnAnyThread();
 
 		InitModule();
 
@@ -2317,7 +2314,6 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry immediately without lock 
 	SetInvalidDomainToTestConnectTimeout();
 
 	FString InvalidDomain = UrlDomain();
-	AltDomains.Add(InvalidDomain);
 	AltDomains.Add(CorrectDomain);
 	FHttpRetrySystem::FRetryDomainsPtr RetryDomains = MakeShared<FHttpRetrySystem::FRetryDomains>(MoveTemp(AltDomains));
 	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
@@ -2341,6 +2337,83 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry immediately without lock 
 		CHECK(HttpResponse->GetResponseCode() == 200);
 	});
 	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry request with CompleteOnHttpThread policy won't add same duplicated request to http manager", HTTP_TAG)
+{
+	if (!bRetryEnabled)
+	{
+		return;
+	}
+
+	DisableWarningsInThisTest();
+
+	HttpModule->HttpConnectionTimeout = 1.0f;
+
+	FString OriginalUrl;
+
+	TArray<FString> AltDomains;
+	FString CorrectDomain = UrlDomain();
+
+	SECTION("With invalid domain")
+	{
+		SetInvalidDomainToTestConnectTimeout();
+		OriginalUrl = UrlToTestMethods();
+	}
+	SECTION("With mock connection failure for valid domain")
+	{
+		CVarHttpUrlPatternsToMockFailure->Set(TEXT("www.epicgames.com->0"));
+		OriginalUrl = UrlToTestMethods();
+		OriginalUrl = OriginalUrl.Replace(*UrlDomain(), TEXT("www.epicgames.com"));
+	}
+
+	AltDomains.Add(CorrectDomain);
+	FHttpRetrySystem::FRetryDomainsPtr RetryDomains = MakeShared<FHttpRetrySystem::FRetryDomains>(MoveTemp(AltDomains));
+	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
+		1/*InRetryLimitCountOverride*/,
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting()/*InRetryTimeoutRelativeSecondsOverride unused*/,
+		{ EHttpResponseCodes::TooManyRequests, EHttpResponseCodes::ServiceUnavail }/*InRetryResponseCodes*/,
+		FHttpRetrySystem::FRetryVerbs(),
+		RetryDomains
+	);
+
+	HttpRequest->SetURL(OriginalUrl);
+	HttpRequest->SetVerb(TEXT("GET"));
+	HttpRequest->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+	++ExpectingExtraCallbacks;
+	HttpRequest->OnRequestWillRetry().BindLambda([this](FHttpRequestPtr /*Request*/, FHttpResponsePtr /*Response*/, float LockoutPeriod) {
+		--ExpectingExtraCallbacks;
+		CHECK(LockoutPeriod == 0);
+	});
+	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+	});
+	HttpRequest->ProcessRequest();
+
+	CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
+}
+
+TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Will keep request reference with mock connection failure which using CompleteOnHttpThread policy until mocked connection timeout", HTTP_TAG)
+{
+	DisableWarningsInThisTest();
+
+	CVarHttpUrlPatternsToMockFailure->Set(TEXT("www.epicgames.com->0"));
+	HttpModule->HttpConnectionTimeout = 1.0f;
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(TEXT("https://www.epicgames.com"));
+	HttpRequest->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+	++ExpectingExtraCallbacks;
+	HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		--ExpectingExtraCallbacks;
+		CHECK(!bSucceeded);
+		REQUIRE(HttpResponse == nullptr);
+		bQuitRequested = true;
+	});
+	HttpRequest->ProcessRequest();
+	CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry will add default domain to alt domains", HTTP_TAG)

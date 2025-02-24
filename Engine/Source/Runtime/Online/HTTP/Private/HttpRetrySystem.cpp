@@ -15,19 +15,6 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 
-TAutoConsoleVariable<bool> CVarHttpRetrySystemNonGameThreadSupportEnabled(
-	TEXT("Http.RetrySystemNonGameThreadSupportEnabled"),
-	true,
-	TEXT("Enable retry system non-game thread support")
-);
-
-TAutoConsoleVariable<bool> CVarHttpAddDomainOfDefaultUrlToRetryDomainsEnabled(
-	TEXT("http.OnlySetUrlFromAltDomainInRetry"),
-	true,
-	TEXT("When enabled, add domain in default url into retry domains"),
-	ECVF_SaveForNextBoot
-);
-
 LLM_DEFINE_TAG(HTTP);
 
 namespace FHttpRetrySystem
@@ -152,21 +139,18 @@ bool FHttpRetrySystem::FRequest::ProcessRequest()
 
 	OriginalUrl = HttpRequest->GetURL();
 
-	if (CVarHttpAddDomainOfDefaultUrlToRetryDomainsEnabled.GetValueOnAnyThread())
+	if (RetryDomains.IsValid() && !RetryDomains->Domains.IsEmpty())
 	{
-		if (RetryDomains.IsValid() && !RetryDomains->Domains.IsEmpty())
+		FString OriginalUrlDomainAndPort = FPlatformHttp::GetUrlDomainAndPort(OriginalUrl);
+		int32 Index = RetryDomains->Domains.Find(OriginalUrlDomainAndPort);
+		if (Index == INDEX_NONE)
 		{
-			FString OriginalUrlDomainAndPort = FPlatformHttp::GetUrlDomainAndPort(OriginalUrl);
-			int32 Index = RetryDomains->Domains.Find(OriginalUrlDomainAndPort);
-			if (Index == INDEX_NONE)
-			{
-				RetryDomains->Domains.Insert(MoveTemp(OriginalUrlDomainAndPort), 0);
-			}
-			else if (Index > 0)
-			{
-				RetryDomains->Domains.RemoveAt(Index);
-				RetryDomains->Domains.Insert(MoveTemp(OriginalUrlDomainAndPort), 0);
-			}
+			RetryDomains->Domains.Insert(MoveTemp(OriginalUrlDomainAndPort), 0);
+		}
+		else if (Index > 0)
+		{
+			RetryDomains->Domains.RemoveAt(Index);
+			RetryDomains->Domains.Insert(MoveTemp(OriginalUrlDomainAndPort), 0);
 		}
 	}
 
@@ -235,11 +219,6 @@ void FHttpRetrySystem::FRequest::HttpOnRequestProgress(FHttpRequestPtr InHttpReq
 
 void FHttpRetrySystem::FRequest::HttpOnProcessRequestComplete(FHttpRequestPtr InHttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
 {
-	if (!CVarHttpRetrySystemNonGameThreadSupportEnabled.GetValueOnAnyThread())
-	{
-		return;
-	}
-
 	TSharedPtr<FManager> RetryManagerPtr = RetryManager.Pin();
 	if (!RetryManagerPtr)
 	{
@@ -335,11 +314,6 @@ void FHttpRetrySystem::FRequest::HttpOnStatusCodeReceived(FHttpRequestPtr Reques
 
 void FHttpRetrySystem::FRequest::HttpOnHeaderReceived(FHttpRequestPtr Request, const FString& HeaderName, const FString& NewHeaderValue)
 {
-	if (!CVarHttpRetrySystemNonGameThreadSupportEnabled.GetValueOnAnyThread())
-	{
-		return;
-	}
-
 	TSharedRef<FRequest> SelfPtr = StaticCastSharedRef<FRequest>(AsShared());
 	OnHeaderReceived().ExecuteIfBound(SelfPtr, HeaderName, NewHeaderValue);
 }
@@ -642,17 +616,14 @@ bool FHttpRetrySystem::FManager::ProcessRequest(TSharedRef<FHttpRetrySystem::FRe
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpRetrySystem_FManager_ProcessRequest);
 
-	if (CVarHttpRetrySystemNonGameThreadSupportEnabled.GetValueOnAnyThread())
+	// Let the request trigger timeout by itself, instead of ticking it in retry system
+	if (HttpRetryRequest->RetryTimeoutRelativeSecondsOverride.IsSet())
 	{
-		// Let the request trigger timeout by itself, instead of ticking it in retry system
-		if (HttpRetryRequest->RetryTimeoutRelativeSecondsOverride.IsSet())
-		{
-			HttpRetryRequest->SetTimeout(HttpRetryRequest->RetryTimeoutRelativeSecondsOverride.GetValue());
-		}
-		else if (RetryTimeoutRelativeSecondsDefault.IsSet())
-		{
-			HttpRetryRequest->SetTimeout(RetryTimeoutRelativeSecondsDefault.GetValue());
-		}
+		HttpRetryRequest->SetTimeout(HttpRetryRequest->RetryTimeoutRelativeSecondsOverride.GetValue());
+	}
+	else if (RetryTimeoutRelativeSecondsDefault.IsSet())
+	{
+		HttpRetryRequest->SetTimeout(RetryTimeoutRelativeSecondsDefault.GetValue());
 	}
 
 	FScopeLock ScopeLock(&RequestListLock);

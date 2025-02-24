@@ -31,6 +31,8 @@ TAutoConsoleVariable<int32> CVarHttpDurationInQueueToWarnInSeconds(
 	TEXT("If http request waited more than this duration in the queue, output a warning before starting")
 );
 
+extern TAutoConsoleVariable<bool> CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread;
+
 // Thread priority cvar (settable at runtime)
 // We declare these explicitly rather than just casting the cvar in case the enum changes in future
 const int32 GHttpThreadPriorities[] =
@@ -376,16 +378,25 @@ void FHttpThreadBase::FinishRequestsFromHttpThreadWithCallbacks(TArray<FHttpRequ
 
 			CompleteThreadedRequest(Request);
 
+			FHttpRequestRef RequestRef = Request->AsShared();
+
 			if (Request->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread)
 			{
 				FHttpManager& HttpManager = FHttpModule::Get().GetHttpManager();
+				if (CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread.GetValueOnAnyThread())
+				{
+					HttpManager.RemoveRequest(RequestRef);
+				}
 				HttpManager.MarkCurrentThreadCompletingRequest(true);
 				Request->FinishRequest();
-				HttpManager.BroadcastHttpRequestCompleted(Request->AsShared());
+				HttpManager.BroadcastHttpRequestCompleted(RequestRef);
 				HttpManager.MarkCurrentThreadCompletingRequest(false);
 			}
 
-			CompletedThreadedRequests.Enqueue(Request);
+			if (!CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread.GetValueOnAnyThread() || RequestRef->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnGameThread)
+			{
+				CompletedThreadedRequests.Enqueue(Request);
+			}
 		}
 		RequestsToComplete.Reset();
 	}

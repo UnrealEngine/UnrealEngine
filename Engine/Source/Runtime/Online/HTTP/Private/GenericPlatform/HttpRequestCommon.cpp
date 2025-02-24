@@ -109,13 +109,11 @@ bool FHttpRequestCommon::TriggerMockFailure()
 		if (MockResponseCode.GetValue() == EHttpResponseCodes::Unknown)
 		{
 			int32 HttpConnectionTimeout = FHttpModule::Get().GetHttpConnectionTimeout();
-			TWeakPtr<FHttpRequestCommon> RequestWeakPtr(SharedThis(this));
-			FHttpModule::Get().GetHttpManager().AddHttpThreadTask([RequestWeakPtr]() {
-				if (TSharedPtr<FHttpRequestCommon> RequestPtr = RequestWeakPtr.Pin())
-				{
-					RequestPtr->SetFailureReason(EHttpFailureReason::ConnectionError);
-					RequestPtr->FinishRequestNotInHttpManager();
-				}
+			TSharedPtr<FHttpRequestCommon> RequestPtr(SharedThis(this));
+			FHttpModule::Get().GetHttpManager().AddHttpThreadTask([RequestPtr]() mutable {
+				RequestPtr->SetFailureReason(EHttpFailureReason::ConnectionError);
+				RequestPtr->FinishRequestNotInHttpManager();
+				RequestPtr.Reset();
 			}, HttpConnectionTimeout);
 
 			// Connect timeout mocking will trigger FinishRequest after a delay, still make sure total timeout 

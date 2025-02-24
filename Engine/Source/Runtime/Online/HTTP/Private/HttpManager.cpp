@@ -46,6 +46,13 @@ TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockFailure(
 	ECVF_SaveForNextBoot
 );
 
+TAutoConsoleVariable<bool> CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread(
+	TEXT("http.RemoveRequestUsingHttpThreadPolicyOnHttpThread"),
+	true,
+	TEXT("When enabled, if http request use CompleteOnHttpThread, once complete it will be removed from http manager on http thread"),
+	ECVF_SaveForNextBoot
+);
+
 // FHttpManager
 
 const TCHAR* LexToString(const EHttpFlushReason& FlushReason)
@@ -521,6 +528,7 @@ bool FHttpManager::Tick(float DeltaSeconds)
 		{
 			FHttpRequestRef CompletedRequestRef = CompletedRequest->AsShared();
 
+			if (!CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThread.GetValueOnAnyThread() || CompletedRequest->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnGameThread)
 			{
 				FScopeLock ScopeLock(&RequestLock);
 				Requests.Remove(CompletedRequestRef);
