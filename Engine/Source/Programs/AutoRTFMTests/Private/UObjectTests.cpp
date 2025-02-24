@@ -818,3 +818,52 @@ TEST_CASE("UObject.FUObjectThreadContext")
 		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
 	}
 }
+
+TEST_CASE("UObject.AddRef")
+{
+	SECTION("Default")
+	{
+		UMyAutoRTFMTestObject* Object = NewObject<UMyAutoRTFMTestObject>();
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Object->AddRef();
+		});
+
+		Object->ReleaseRef();
+	}
+}
+
+TEST_CASE("UObject.ReleaseRef")
+{
+	SECTION("Default")
+	{
+		UMyAutoRTFMTestObject* Object = NewObject<UMyAutoRTFMTestObject>();
+
+		Object->AddRef();
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Object->ReleaseRef();
+		});
+	}
+
+	SECTION("With Cascading Abort")
+	{
+		UMyAutoRTFMTestObject* Object = NewObject<UMyAutoRTFMTestObject>();
+
+		Object->AddRef();
+
+		bool bFirst = true;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Object->ReleaseRef();
+
+			if (bFirst)
+			{
+				AutoRTFM::CascadingRetryTransaction([&] { bFirst = false; });
+			}
+		});
+	}
+}

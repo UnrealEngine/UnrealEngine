@@ -318,6 +318,12 @@ public:
 				SetRootFlags(EInternalObjectFlags::RefCounted);
 			}
 		};
+
+		// If the transaction is aborted we need to remember to release the reference we added in the open!
+		UE_AUTORTFM_ONABORT(this)
+		{
+			this->ReleaseRef();
+		};
 	}
 
 	void ReleaseRef()
@@ -332,6 +338,19 @@ public:
 			{
 				ClearRootFlags(EInternalObjectFlags::RefCounted);
 			}
+		};
+
+		// If the transaction is aborted we need to remember to re-add the reference we released in the open!
+		// Note: this is different to how we handle ref counts in general in UE. Elsewhere we will eagerly
+		// increment ref counts, but delay decrement. This is because `0` is normally the 'destroy the object'
+		// trigger. But for UObject's `0` just clears the `RefCounted` flag, and since GC cannot run between
+		// when we clear the flag and potentially re-add the flag below, the GC couldn't observe the state
+		// that the object wasn't being actively ref-counted and thus could be collected. We do it differently
+		// here because a bunch of the UObject systems depend on the ref count being correct after calls to
+		// add/release.
+		UE_AUTORTFM_ONABORT(this)
+		{
+			this->AddRef();
 		};
 	}
 
