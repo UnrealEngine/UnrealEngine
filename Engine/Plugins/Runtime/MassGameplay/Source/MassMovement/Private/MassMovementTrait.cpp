@@ -17,8 +17,14 @@ void UMassMovementTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCon
 
 	BuildContext.AddFragment<FMassVelocityFragment>();
 	BuildContext.AddFragment<FMassForceFragment>();
+	BuildContext.AddFragment<FMassDesiredMovementFragment>();
 
 	const FMassMovementParameters MovementValidated = Movement.GetValidated();
 	const FConstSharedStruct MovementFragment = EntityManager.GetOrCreateConstSharedFragment(MovementValidated);
 	BuildContext.AddConstSharedFragment(MovementFragment);
+
+	if (Movement.bIsCodeDrivenMovement)
+	{
+		BuildContext.AddTag<FMassCodeDrivenMovementTag>();
+	}
 }

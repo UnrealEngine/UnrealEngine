@@ -22,6 +22,7 @@ namespace UE::Mass::ProcessorGroupNames
 	const FName Behavior = FName(TEXT("Behavior"));
 	const FName Tasks = FName(TEXT("Tasks"));
 	const FName Avoidance = FName(TEXT("Avoidance"));
+	const FName ApplyForces = FName(TEXT("ApplyForces"));
 	const FName Movement = FName(TEXT("Movement"));
 }
 

@@ -13,6 +13,51 @@
 #define MOVEMENT_DEBUGDRAW 0	// Set to 1 to see heading debugdraw
 
 //----------------------------------------------------------------------//
+//  UMassApplyForceProcessor
+//----------------------------------------------------------------------//
+
+UMassApplyForceProcessor::UMassApplyForceProcessor()
+	: EntityQuery(*this)
+{
+	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::ApplyForces;
+	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::Avoidance);
+}
+
+void UMassApplyForceProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FMassDesiredMovementFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassForceFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddTagRequirement<FMassOffLODTag>(EMassFragmentPresence::None);
+}
+
+void UMassApplyForceProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	// Clamp max delta time to avoid force explosion on large time steps (i.e. during initialization).
+	const float DeltaTime = FMath::Min(0.1f, Context.GetDeltaTimeSeconds());
+
+	QUICK_SCOPE_CYCLE_COUNTER(UMassApplyForceProcessor);
+
+	EntityQuery.ForEachEntityChunk(Context, [this, DeltaTime](FMassExecutionContext& Context)
+	{
+		const TArrayView<FMassForceFragment> ForceList = Context.GetMutableFragmentView<FMassForceFragment>();
+		const TArrayView<FMassDesiredMovementFragment> MovementList = Context.GetMutableFragmentView<FMassDesiredMovementFragment>();
+
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			FMassForceFragment& Force = ForceList[EntityIt];
+			FMassDesiredMovementFragment& DesiredMovement = MovementList[EntityIt];
+
+			// Update desired velocity from steering forces.
+			DesiredMovement.DesiredVelocity += Force.Value * DeltaTime;
+
+			// Reset to zero after force is applied. Processors accumulate forces into the force fragment
+			Force.Value = FVector::ZeroVector;
+		}
+	});
+}
+
+//----------------------------------------------------------------------//
 //  UMassApplyMovementProcessor
 //----------------------------------------------------------------------//
 
@@ -21,16 +66,16 @@ UMassApplyMovementProcessor::UMassApplyMovementProcessor()
 {
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Movement;
-	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::Avoidance);
+	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::ApplyForces);
 }
 
 void UMassApplyMovementProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery.AddRequirement<FMassForceFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassDesiredMovementFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddTagRequirement<FMassOffLODTag>(EMassFragmentPresence::None);
-	EntityQuery.AddConstSharedRequirement<FMassMovementParameters>(EMassFragmentPresence::All);
+	EntityQuery.AddTagRequirement<FMassCodeDrivenMovementTag>(EMassFragmentPresence::All);
 }
 
 void UMassApplyMovementProcessor::Execute(FMassEntityManager& EntityManager,
@@ -39,24 +84,24 @@ void UMassApplyMovementProcessor::Execute(FMassEntityManager& EntityManager,
 	// Clamp max delta time to avoid force explosion on large time steps (i.e. during initialization).
 	const float DeltaTime = FMath::Min(0.1f, Context.GetDeltaTimeSeconds());
 
-	QUICK_SCOPE_CYCLE_COUNTER(HighRes);
+	QUICK_SCOPE_CYCLE_COUNTER(UMassApplyMovementProcessor);
 
 	EntityQuery.ForEachEntityChunk(Context, [this, DeltaTime](FMassExecutionContext& Context)
 	{
-		const FMassMovementParameters& MovementParams = Context.GetConstSharedFragment<FMassMovementParameters>();
-
 		const TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();
-		const TArrayView<FMassForceFragment> ForceList = Context.GetMutableFragmentView<FMassForceFragment>();
 		const TArrayView<FMassVelocityFragment> VelocityList = Context.GetMutableFragmentView<FMassVelocityFragment>();
+		const TConstArrayView<FMassDesiredMovementFragment> MovementList = Context.GetFragmentView<FMassDesiredMovementFragment>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			FMassForceFragment& Force = ForceList[EntityIt];
 			FMassVelocityFragment& Velocity = VelocityList[EntityIt];
-			FTransform& CurrentTransform = LocationList[EntityIt].GetMutableTransform();
 
-			// Update velocity from steering forces.
-			Velocity.Value += Force.Value * DeltaTime;
+			// For code driven, we just apply desired velocity as velocity
+			// This is basically the equivalent of the character movement component
+			// Smoothing / acceleration could be done here if we wanted
+			Velocity.Value = MovementList[EntityIt].DesiredVelocity;
+			
+			FTransform& CurrentTransform = LocationList[EntityIt].GetMutableTransform();
 
 #if WITH_MASSGAMEPLAY_DEBUG
 			if (UE::MassMovement::bFreezeMovement)
