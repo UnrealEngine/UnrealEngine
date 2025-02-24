@@ -22,6 +22,7 @@ uint DebugMode;
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
 RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
 
 float NearFieldSceneRadius;
 float NearFieldMaxTraceDistance;
@@ -159,7 +160,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 				FarFieldPayload.SetMinimalPayloadMode();
 				FarFieldPayload.SetRandom(0.5f); // Is an actual random number needed?
 
-				TraceLumenShadingRay(TLAS, RayFlags, LightingContext.InstanceMask, RAY_TRACING_SHADER_SLOT_SHADOW, RAY_TRACING_NUM_SHADER_SLOTS, 0, FarFieldRay.GetNativeDesc(), FarFieldPayload);
+				TraceLumenShadingRay(FarFieldTLAS, RayFlags, LightingContext.InstanceMask, RAY_TRACING_SHADER_SLOT_SHADOW, RAY_TRACING_NUM_SHADER_SLOTS, 0, FarFieldRay.GetNativeDesc(), FarFieldPayload);
 
 				TraceResult.bHit = FarFieldPayload.IsHit();
 				if (TraceResult.bHit)
@@ -184,7 +185,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 				FarFieldRay.TMax = max(FarFieldRay.TMin, min(MaxTraceDistance, LightingContext.FarFieldMaxTraceDistance));
 				LightingContext.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
 
-				TraceResult = TraceLumenMinimalRay(TLAS, FarFieldRay, LightingContext);
+				TraceResult = TraceLumenMinimalRay(FarFieldTLAS, FarFieldRay, LightingContext);
 			}
 		}
 		#endif

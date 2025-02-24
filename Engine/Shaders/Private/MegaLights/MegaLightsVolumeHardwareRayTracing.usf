@@ -18,6 +18,7 @@ float3 VolumeFrameJitterOffset;
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
 RaytracingAccelerationStructure TLAS;
+RaytracingAccelerationStructure FarFieldTLAS;
 
 float NearFieldSceneRadius;
 float NearFieldMaxTraceDistance;
@@ -111,7 +112,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 				FarFieldRay.TMax = max(FarFieldRay.TMin, min(MaxTraceDistance, LightingContext.FarFieldMaxTraceDistance));
 				LightingContext.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
 
-				TraceResult = TraceLumenMinimalRay(TLAS, FarFieldRay, LightingContext);
+				TraceResult = TraceLumenMinimalRay(FarFieldTLAS, FarFieldRay, LightingContext);
 			}
 		}
 		#endif
