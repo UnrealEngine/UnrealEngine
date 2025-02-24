@@ -35,6 +35,8 @@ struct FISMComponentDescriptorBase
 	ENGINE_API bool operator!=(const FISMComponentDescriptorBase& Other) const;
 	ENGINE_API bool operator==(const FISMComponentDescriptorBase& Other) const;
 
+	static UMaterialInterface* DuplicateMaterialInterface(const UMaterialInterface& InMaterialInterface, UObject& NewOuter);
+
 	friend inline uint32 GetTypeHash(const FISMComponentDescriptorBase& Key)
 	{
 		return Key.GetTypeHash();
