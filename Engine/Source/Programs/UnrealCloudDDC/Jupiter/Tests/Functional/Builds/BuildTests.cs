@@ -1297,7 +1297,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.BeginObject();
 				writer.BeginObject("query");
 				writer.BeginObject("changelist");
-				writer.WriteInteger("$gt", 1338);
+				writer.WriteInteger("$gt", 40091040);
 				writer.EndObject(); // changelist
 				writer.EndObject(); // query
 				writer.EndObject();
@@ -1325,7 +1325,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.BeginObject();
 				writer.BeginObject("query");
 				writer.BeginObject("changelist");
-				writer.WriteInteger("$gt", 1338);
+				writer.WriteInteger("$gt", 40091040);
 				writer.EndObject(); // changelist
 				writer.EndObject(); // query
 				writer.BeginObject("options");
@@ -1354,7 +1354,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.BeginObject();
 				writer.BeginObject("query");
 				writer.BeginObject("changelist");
-				writer.WriteInteger("$lt", 1338);
+				writer.WriteInteger("$lt", 40091040);
 				writer.EndObject(); // changelist
 				writer.EndObject(); // query
 				writer.EndObject();
@@ -1379,7 +1379,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.BeginObject();
 				writer.BeginObject("query");
 				writer.BeginObject("changelist");
-				writer.WriteInteger("$lte", 1338);
+				writer.WriteInteger("$lte", 40091040);
 				writer.EndObject(); // changelist
 				writer.EndObject(); // query
 				writer.EndObject();
@@ -1576,7 +1576,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.BeginObject("query");
 				writer.BeginObject("$or");
 				writer.BeginObject("changelist");
-				writer.WriteInteger("$lte", 1338);
+				writer.WriteInteger("$lte", 40091040);
 				writer.EndObject(); // changelist
 				writer.BeginObject("platform");
 				writer.WriteString("$eq", "linux");
