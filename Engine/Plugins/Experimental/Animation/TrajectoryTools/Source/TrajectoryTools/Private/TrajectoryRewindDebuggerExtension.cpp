@@ -158,8 +158,8 @@ void FRewindDebuggerTrajectory::GenerateMenu()
 		Section.AddSeparator("TrajectoryWorkflows");
 		{
 			static const FName Name = "Trajectories";
-			static const FText Label = LOCTEXT("ToggleDebugDrawTrajectoriesLabel", "Trajectories");
-			static const FText ToolTip = LOCTEXT("ToggleDebugDrawTrajectoriesTooltip", "Toggle trajectories to display in viewport");
+			static const FText Label = LOCTEXT("TrajectoriesMenuLabel", "Trajectories");
+			static const FText ToolTip = LOCTEXT("TrajectoriesMenuTooltip", "Toggle trajectories to display in viewport");
 			
 			Section.AddSubMenu(Name, Label, ToolTip, FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
 			{
