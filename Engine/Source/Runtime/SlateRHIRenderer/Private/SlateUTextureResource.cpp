@@ -45,7 +45,7 @@ ESlatePostRT FSlateBaseUTextureResource::GetUsedSlatePostBuffers() const
 
 bool FSlateBaseUTextureResource::RequiresVirtualTextureFeedback() const
 {
-#if WITH_EDITOR
+#if 0//WITH_EDITOR
 	// In editor we can't cache the state because it changes when texture is compiling.
 	return TextureObject && TextureObject->IsCurrentlyVirtualTextured();
 #else
