@@ -8,15 +8,33 @@
 #include "MassEntityManager.h"
 #include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
+#include "MassDebugDrawHelpers.h"
+
+
+namespace UE::Mass::Debug
+{
+	bool bDebugDrawAllEntities = false;
+
+	namespace
+	{
+		FAutoConsoleVariableRef AnonymousCVars[] = {
+			{TEXT("mass.debug.DrawAllEntities"), bDebugDrawAllEntities
+				, TEXT("When enabled will debug-draw debug shapes marking all entities that have a TransformFragment")
+				, ECVF_Cheat},
+		};
+	}
+}
 
 //----------------------------------------------------------------------//
 // UDebugVisLocationProcessor
 //----------------------------------------------------------------------//
 UDebugVisLocationProcessor::UDebugVisLocationProcessor()
 	: EntityQuery(*this)
+	, AllLocationEntitiesQuery(*this)
 {
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SyncWorldToMass);
 	bRequiresGameThreadExecution = true; // due to UMassDebuggerSubsystem access
+	QueryBasedPruning = EMassQueryBasedPruning::Never;
 }
 
 void UDebugVisLocationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
@@ -25,6 +43,8 @@ void UDebugVisLocationProcessor::ConfigureQueries(const TSharedRef<FMassEntityMa
 	EntityQuery.AddRequirement<FSimDebugVisFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddTagRequirement<FMassDebuggableTag>(EMassFragmentPresence::All);
 	EntityQuery.AddSubsystemRequirement<UMassDebuggerSubsystem>(EMassFragmentAccess::ReadWrite);
+
+	AllLocationEntitiesQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 }
 
 void UDebugVisLocationProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -32,41 +52,77 @@ void UDebugVisLocationProcessor::Execute(FMassEntityManager& EntityManager, FMas
 #if WITH_EDITORONLY_DATA
 	QUICK_SCOPE_CYCLE_COUNTER(DebugVisLocationProcessor_Run);
 
-	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
+	if (UE::Mass::Debug::bDebugDrawAllEntities == false)
 	{
-		UMassDebuggerSubsystem& Debugger = Context.GetMutableSubsystemChecked<UMassDebuggerSubsystem>();
-		UMassDebugVisualizationComponent* Visualizer = Debugger.GetVisualizationComponent();
-		check(Visualizer);
-		TArrayView<UHierarchicalInstancedStaticMeshComponent* const> VisualDataISMCs = Visualizer->GetVisualDataISMCs();
-		if (VisualDataISMCs.Num() > 0)
-		{
-			const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
-			const TConstArrayView<FSimDebugVisFragment> DebugVisList = Context.GetFragmentView<FSimDebugVisFragment>();
-
-			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 			{
-				const FSimDebugVisFragment& VisualComp = DebugVisList[EntityIt];
+				UMassDebuggerSubsystem& Debugger = Context.GetMutableSubsystemChecked<UMassDebuggerSubsystem>();
+				UMassDebugVisualizationComponent* Visualizer = Debugger.GetVisualizationComponent();
+				check(Visualizer);
+				TArrayView<UHierarchicalInstancedStaticMeshComponent* const> VisualDataISMCs = Visualizer->GetVisualDataISMCs();
+				if (VisualDataISMCs.Num() > 0)
+				{
+					const int32 NumEntities = Context.GetNumEntities();
+					const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
+					const TConstArrayView<FSimDebugVisFragment> DebugVisList = Context.GetFragmentView<FSimDebugVisFragment>();
 
-				// @todo: remove this code once the asset is exported with correct alignment SM_Mannequin.uasset
-				FTransform SMTransform = LocationList[EntityIt].GetTransform();
-				FQuat FromEngineToSM(FVector::UpVector, -HALF_PI);
-				SMTransform.SetRotation(FromEngineToSM * SMTransform.GetRotation());
+					for (int32 i = 0; i < NumEntities; ++i)
+					{
+						const FSimDebugVisFragment& VisualComp = DebugVisList[i];
 
-				VisualDataISMCs[VisualComp.VisualType]->UpdateInstanceTransform(VisualComp.InstanceIndex, SMTransform, true);
-			}
-		}
-		else
+						// @todo: remove this code once the asset is exported with correct alignment SM_Mannequin.uasset
+						FTransform SMTransform = LocationList[i].GetTransform();
+						FQuat FromEngineToSM(FVector::UpVector, -HALF_PI);
+						SMTransform.SetRotation(FromEngineToSM * SMTransform.GetRotation());
+
+						VisualDataISMCs[VisualComp.VisualType]->UpdateInstanceTransform(VisualComp.InstanceIndex, SMTransform, true);
+					}
+				}
+				else
+				{
+					UE_LOG(LogMassDebug, Log, TEXT("UDebugVisLocationProcessor: Trying to update InstanceStaticMeshes while none created. Check your debug visualization setup"));
+				}
+			});
+
+		UMassDebuggerSubsystem* Debugger = UWorld::GetSubsystem<UMassDebuggerSubsystem>(EntityManager.GetWorld());
+		if (ensure(Debugger))
 		{
-			UE_LOG(LogMassDebug, Log, TEXT("UDebugVisLocationProcessor: Trying to update InstanceStaticMeshes while none created. Check your debug visualization setup"));
+			Debugger->GetVisualizationComponent()->DirtyVisuals();
 		}
-	});
-
-	UMassDebuggerSubsystem* Debugger = UWorld::GetSubsystem<UMassDebuggerSubsystem>(EntityManager.GetWorld());
-	if (ensure(Debugger))
-	{
-		Debugger->GetVisualizationComponent()->DirtyVisuals();
 	}
 #endif // WITH_EDITORONLY_DATA
+	if (UE::Mass::Debug::bDebugDrawAllEntities)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			UE::Mass::Debug::FLineBatcher LineBatcher = UE::Mass::Debug::FLineBatcher::MakeLineBatcher(World);
+
+			AllLocationEntitiesQuery.ForEachEntityChunk(Context, [&LineBatcher](const FMassExecutionContext& Context)
+				{
+					const FColor ArchetypeColor =
+#if WITH_MASSENTITY_DEBUG
+						Context.DebugGetArchetypeColor();
+#else
+						FColor::Green;
+#endif // WITH_MASSENTITY_DEBUG
+
+					const FVector DebugDrawBoxExtent(20.);
+					constexpr float ArrowLength = 30.f;
+
+					const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
+
+					for (const FTransformFragment& LocationFragment : LocationList)
+					{
+						LineBatcher.DrawSolidBox(LocationFragment.GetTransform().GetLocation(), DebugDrawBoxExtent, ArchetypeColor);
+						if (LocationFragment.GetTransform().GetRotation().IsIdentity() == false)
+						{
+							
+							LineBatcher.DrawArrow(LocationFragment.GetTransform(), ArrowLength, ArchetypeColor);
+						}
+					}
+				});
+		}
+	}
 }
 
 //----------------------------------------------------------------------//
