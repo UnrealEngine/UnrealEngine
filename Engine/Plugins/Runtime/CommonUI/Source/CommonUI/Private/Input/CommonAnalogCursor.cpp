@@ -22,6 +22,11 @@
 const float AnalogScrollUpdatePeriod = 0.1f;
 const float ScrollDeadZone = 0.2f;
 
+static const TAutoConsoleVariable<bool> CVarShouldVirtualAcceptSimulateMouseButton(
+	TEXT("CommonUI.ShouldVirtualAcceptSimulateMouseButton"),
+	true,
+	TEXT("Controls if virtual_accept key events will be converted to left mouse button events."));
+
 bool IsEligibleFakeKeyPointerEvent(const FPointerEvent& PointerEvent)
 {
 	FKey EffectingButton = PointerEvent.GetEffectingButton();
@@ -403,6 +408,11 @@ int32 FCommonAnalogCursor::GetOwnerUserIndex() const
 void FCommonAnalogCursor::ShouldHandleRightAnalog(bool bInShouldHandleRightAnalog)
 {
 	bShouldHandleRightAnalog = bInShouldHandleRightAnalog;
+}
+
+bool FCommonAnalogCursor::ShouldVirtualAcceptSimulateMouseButton(const FKeyEvent& InKeyEvent, EInputEvent InputEvent) const
+{
+	return CVarShouldVirtualAcceptSimulateMouseButton.GetValueOnGameThread();
 }
 
 //void FCommonAnalogCursor::SetCursorMovementStick(EAnalogStick InCursorMovementStick)

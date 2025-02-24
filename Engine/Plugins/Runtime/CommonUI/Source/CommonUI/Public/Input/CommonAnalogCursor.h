@@ -53,7 +53,7 @@ public:
 
 	virtual bool IsAnalogMovementEnabled() const { return bIsAnalogMovementEnabled; }
 
-	virtual bool ShouldVirtualAcceptSimulateMouseButton(const FKeyEvent& InKeyEvent, EInputEvent InputEvent) const { return true; }
+	virtual bool ShouldVirtualAcceptSimulateMouseButton(const FKeyEvent& InKeyEvent, EInputEvent InputEvent) const;
 
 protected:
 	FCommonAnalogCursor(const UCommonUIActionRouterBase& InActionRouter);
