@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "Catch2Includes.h"
-#include <AutoRTFM/AutoRTFM.h>
 
 TEST_CASE("CopyAddInt64")
 {

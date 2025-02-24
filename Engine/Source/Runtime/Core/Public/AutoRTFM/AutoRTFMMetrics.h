@@ -2,19 +2,19 @@
 
 #pragma once
 
-#include "AutoRTFM/AutoRTFM.h"
+#include <cstdint>
 
 namespace AutoRTFM
 {
 
 struct FAutoRTFMMetrics
 {
-	int64 NumTransactionsStarted;
-	int64 NumTransactionsCommitted;
+	int64_t NumTransactionsStarted;
+	int64_t NumTransactionsCommitted;
 
-	int64 NumTransactionsAborted;
-	int64 NumTransactionsAbortedByRequest;
-	int64 NumTransactionsAbortedByLanguage;
+	int64_t NumTransactionsAborted;
+	int64_t NumTransactionsAbortedByRequest;
+	int64_t NumTransactionsAbortedByLanguage;
 };
 
 // reset the internal metrics tracking back to zero

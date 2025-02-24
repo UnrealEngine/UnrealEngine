@@ -6,6 +6,7 @@
 
 #include "ExternAPI.h"
 #include "Utils.h"
+
 #include <cstdint>
 
 namespace AutoRTFM

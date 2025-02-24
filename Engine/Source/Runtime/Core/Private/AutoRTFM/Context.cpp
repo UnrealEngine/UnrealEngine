@@ -3,18 +3,18 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "Context.h"
+#include "ContextInlines.h"
 
 #include "AutoRTFM/AutoRTFMMetrics.h"
 #include "CallNestInlines.h"
-#include "ContextInlines.h"
 #include "ExternAPI.h"
 #include "FunctionMap.h"
-#include "Misc/AssertionMacros.h"
 #include "ScopedGuard.h"
 #include "StackRange.h"
 #include "Stats.h"
 #include "Transaction.h"
 #include "TransactionInlines.h"
+#include "Utils.h"
 
 #if PLATFORM_WINDOWS
 extern "C" __declspec(dllimport) void __stdcall GetCurrentThreadStackLimits(void**, void**);
@@ -32,7 +32,7 @@ FContext* FContext::Instance = nullptr;
 
 FContext* FContext::Create()
 {
-	ensure(Instance == nullptr);
+	AUTORTFM_ENSURE(Instance == nullptr);
 	void* Memory = AutoRTFM::Allocate(sizeof(FContext), alignof(FContext));
 	Instance = new (Memory) FContext();
 	return Instance;
@@ -68,9 +68,9 @@ bool FContext::IsCommittingOrAborting() const
 
 void FContext::MaterializeDeferredTransactions()
 {
-	uint64 NumToAllocate = GetNumDeferredTransactions();
+	uint64_t NumToAllocate = GetNumDeferredTransactions();
 	NumDeferredTransactions = 0;
-	for (uint64 I = 0; I < NumToAllocate; ++I)
+	for (uint64_t I = 0; I < NumToAllocate; ++I)
 	{
 		StartNonDeferredTransaction(EMemoryValidationLevel::Disabled);
 	}
@@ -400,12 +400,12 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		return ETransactionResult::AbortedByLanguage;
 	}
 
-    if (UNLIKELY(EContextStatus::Committing == Status))
+    if (AUTORTFM_UNLIKELY(EContextStatus::Committing == Status))
     {
     	return ETransactionResult::AbortedByTransactInOnCommit;
     }
 
-    if (UNLIKELY(IsAborting()))
+    if (AUTORTFM_UNLIKELY(IsAborting()))
     {
     	return ETransactionResult::AbortedByTransactInOnAbort;
     }
@@ -482,7 +482,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				DumpState();
 				AUTORTFM_VERBOSE("Committing...");
 
-				if (UNLIKELY(!bTriedToRunOnce && AutoRTFM::ForTheRuntime::ShouldRetryNonNestedTransactions()))
+				if (AUTORTFM_UNLIKELY(!bTriedToRunOnce && AutoRTFM::ForTheRuntime::ShouldRetryNonNestedTransactions()))
 				{
 					// We skip trying to commit this time, and instead re-run the transaction.
 					Status = EContextStatus::AbortedByFailedLockAcquisition;
@@ -617,7 +617,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 			if (Status == EContextStatus::OnTrack)
 			{
-				if (UNLIKELY(!bTriedToRunOnce && AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo()))
+				if (AUTORTFM_UNLIKELY(!bTriedToRunOnce && AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo()))
 				{
 					// We skip trying to commit this time, and instead re-run the transaction.
 					Status = EContextStatus::AbortedByFailedLockAcquisition;

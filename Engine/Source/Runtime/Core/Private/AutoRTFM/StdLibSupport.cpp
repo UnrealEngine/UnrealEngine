@@ -5,16 +5,16 @@
 #include "AutoRTFM/AutoRTFM.h"
 #include "ContextInlines.h"
 #include "Utils.h"
+#include "Memcpy.h"
 
 #include <algorithm>
 #include <charconv>
+#include <float.h>
 #include <functional> // note: introduces additional math overloads
-#include "Memcpy.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
-#include <float.h>
 
 #ifdef __APPLE__
 #include <malloc/malloc.h>
@@ -33,7 +33,8 @@
 #include <unistd.h>
 #endif
 
-#if PLATFORM_HAS_ASAN_INCLUDE
+#if __has_include(<sanitizer/asan_interface.h>)
+#	include <sanitizer/asan_interface.h>
 #	if defined(__SANITIZE_ADDRESS__)
 #		define AUTORTFM_ASAN_ENABLED 1
 #	elif defined(__has_feature)
@@ -45,10 +46,6 @@
 
 #ifndef AUTORTFM_ASAN_ENABLED
 #define AUTORTFM_ASAN_ENABLED 0
-#endif
-
-#if AUTORTFM_ASAN_ENABLED
-#include <sanitizer/asan_interface.h>
 #endif
 
 #ifdef _MSC_VER

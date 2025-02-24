@@ -3,7 +3,10 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "Utils.h"
+
 #include "ContextInlines.h"
+
+#include <utility>
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
@@ -89,7 +92,7 @@ UE_AUTORTFM_API FORCENOINLINE void ReportError(const char* Format, ...)
 	else
 	{
 		TTask<void()> Task = [] { AUTORTFM_ENSURE(ForTheRuntime::SetAutoRTFMRuntime(ForTheRuntime::AutoRTFM_ForcedDisabled)); };
-		Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, MoveTemp(Task));
+		Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, std::move(Task));
 	}
 }
 

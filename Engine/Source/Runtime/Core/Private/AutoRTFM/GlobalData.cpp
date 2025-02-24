@@ -4,6 +4,7 @@
 
 #include "GlobalData.h"
 #include "Utils.h"
+
 #include <inttypes.h>
 
 #ifdef _MSC_VER
@@ -27,7 +28,7 @@ void InitializeGlobalDataIfNecessary()
 #pragma warning(disable : 4996)
 #endif
 
-    UE_CALL_ONCE([]
+    static bool bInitialized = []
     {
         // AutoRTFM is intended to be used primarily from monolithic UE binaries, where having
         // some additional DLL/so/dylib would just be annoying. However, we guard against the
@@ -55,7 +56,9 @@ void InitializeGlobalDataIfNecessary()
             snprintf(Buffer, sizeof(Buffer), "%s=%p", EnvName, GlobalData);
             putenv(Buffer);
         }
-    });
+        return true;
+    }();
+
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif

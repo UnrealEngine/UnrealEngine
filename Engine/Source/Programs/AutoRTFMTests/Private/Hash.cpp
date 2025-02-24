@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "Catch2Includes.h"
 #include "Hash/Blake3.h"
 #include "Memory/CompositeBuffer.h"
 #include "Memory/MemoryFwd.h"
-#include <AutoRTFM/AutoRTFM.h>
 
 TEST_CASE("Hash.Blake3")
 {

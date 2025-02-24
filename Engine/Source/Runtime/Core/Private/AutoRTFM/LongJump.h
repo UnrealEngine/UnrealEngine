@@ -5,6 +5,7 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "Utils.h"
+
 #include <setjmp.h>
 
 namespace AutoRTFM

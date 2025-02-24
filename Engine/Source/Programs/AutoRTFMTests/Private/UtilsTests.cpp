@@ -89,7 +89,6 @@ TEST_CASE("AlignUp")
 	REQUIRE(AutoRTFM::AlignUp(8, 8) == 8);
 }
 
-
 TEST_CASE("RoundDown")
 {
 	REQUIRE(AutoRTFM::RoundDown(0, 1) == 0);
@@ -254,4 +253,13 @@ TEST_CASE("RoundUp")
 	REQUIRE(AutoRTFM::RoundUp(6, 8) == 8);
 	REQUIRE(AutoRTFM::RoundUp(7, 8) == 8);
 	REQUIRE(AutoRTFM::RoundUp(8, 8) == 8);
+}
+
+TEST_CASE("Lerp")
+{
+	REQUIRE_THAT(AutoRTFM::Lerp(2.0, 4.0, -0.5), Catch::Matchers::WithinRel(1.0, 1e-5));
+	REQUIRE_THAT(AutoRTFM::Lerp(2.0, 4.0, +0.0), Catch::Matchers::WithinRel(2.0, 1e-5));
+	REQUIRE_THAT(AutoRTFM::Lerp(2.0, 4.0, +0.5), Catch::Matchers::WithinRel(3.0, 1e-5));
+	REQUIRE_THAT(AutoRTFM::Lerp(2.0, 4.0, +1.0), Catch::Matchers::WithinRel(4.0, 1e-5));
+	REQUIRE_THAT(AutoRTFM::Lerp(2.0, 4.0, +1.5), Catch::Matchers::WithinRel(5.0, 1e-5));
 }

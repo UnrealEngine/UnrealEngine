@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "AutoRTFM/Context.h"
 #include "AutoRTFM/ContextInlines.h"
 #include "AutoRTFM/Transaction.h"
 #include "Catch2Includes.h"
 #include "CrossCUTests.h"
-#include <AutoRTFM/AutoRTFMTesting.h>
+
 #include <chrono>
 #include <condition_variable>
 #include <mutex>

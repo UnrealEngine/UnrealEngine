@@ -3,8 +3,8 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM/AutoRTFM.h"
-#include "ExternAPI.h"
 #include "ContextInlines.h"
+#include "ExternAPI.h"
 #include "FunctionMapInlines.h"
 #include "Memcpy.h"
 
@@ -34,14 +34,14 @@ void CheckAlignment(FContext* Context, void* Ptr, size_t AlignmentMask)
 
 // Check for writes to null in development code, so that the inevitable crash will occur
 // in the caller's code rather than in the AutoRTFM runtime.
-#define UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr)  \
-    do                                      \
-    {                                       \
-        if (UNLIKELY(Ptr == nullptr))       \
-        {                                   \
-            return;                         \
-        }                                   \
-    }                                       \
+#define UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr)     \
+    do                                         \
+    {                                          \
+        if (AUTORTFM_UNLIKELY(Ptr == nullptr)) \
+        {                                      \
+            return;                            \
+        }                                      \
+    }                                          \
     while (0)
 
 #else

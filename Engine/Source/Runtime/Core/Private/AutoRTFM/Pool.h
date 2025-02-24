@@ -5,6 +5,7 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "BlockAllocator.h"
+
 #include <cstddef>
 #include <utility>
 

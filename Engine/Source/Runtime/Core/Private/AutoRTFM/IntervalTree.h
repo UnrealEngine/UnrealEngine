@@ -22,14 +22,14 @@ struct FIntervalTree final
 	FORCENOINLINE bool Insert(const void* const Address, const size_t Size)
     {        
         FRange NewRange(Address, Size);
-        return Insert(MoveTemp(NewRange));
+        return Insert(std::move(NewRange));
     }
 
     FORCENOINLINE bool Contains(const void* const Address, const size_t Size) const
     {
         const FRange NewRange(Address, Size);
 
-        if (UNLIKELY(IntervalTreeNodeIndexNone == Root))
+        if (AUTORTFM_UNLIKELY(IntervalTreeNodeIndexNone == Root))
         {
             return false;
         }
@@ -88,7 +88,7 @@ struct FIntervalTree final
 
             FRange Range = Other.NodeRanges[Current];
 
-            Insert(MoveTemp(Range));
+            Insert(std::move(Range));
 
             const FIntervalTreeNodeIndex Left = Other.NodeLefts[Current];
             const FIntervalTreeNodeIndex Right = Other.NodeRights[Current];
@@ -162,10 +162,10 @@ private:
 
     FORCENOINLINE bool Insert(FRange&& NewRange)
     {
-        if (UNLIKELY(IntervalTreeNodeIndexNone == Root))
+        if (AUTORTFM_UNLIKELY(IntervalTreeNodeIndexNone == Root))
         {
             AUTORTFM_ASSERT(NodeRanges.IsEmpty());
-			Root = AddNode(MoveTemp(NewRange));
+			Root = AddNode(std::move(NewRange));
             return true;
         }
 
@@ -175,14 +175,14 @@ private:
         {
             const FRange Range = NodeRanges[Current];
 
-            if (UNLIKELY((NewRange.Start < Range.End) && (Range.Start < NewRange.End)))
+            if (AUTORTFM_UNLIKELY((NewRange.Start < Range.End) && (Range.Start < NewRange.End)))
             {
                 return false;
             }
 
             if (NewRange.Start < Range.Start)
             {
-                if (UNLIKELY(NewRange.End == Range.Start))
+                if (AUTORTFM_UNLIKELY(NewRange.End == Range.Start))
                 {
                     AUTORTFM_ASSERT(NewRange.Start < Range.Start);
 
@@ -192,7 +192,7 @@ private:
                 }
                 else if (IntervalTreeNodeIndexNone == NodeLefts[Current])
                 {
-					const FIntervalTreeNodeIndex Index = AddNode(MoveTemp(NewRange), Current);
+					const FIntervalTreeNodeIndex Index = AddNode(std::move(NewRange), Current);
 					NodeLefts[Current] = Index;
                     Current = Index;
                     break;
@@ -202,7 +202,7 @@ private:
             }
             else
             {
-                if (UNLIKELY(NewRange.Start == Range.End))
+                if (AUTORTFM_UNLIKELY(NewRange.Start == Range.End))
                 {
                     AUTORTFM_ASSERT(NewRange.End > Range.End);
 
@@ -212,7 +212,7 @@ private:
                 }
                 else if (IntervalTreeNodeIndexNone == NodeRights[Current])
                 {
-                    const FIntervalTreeNodeIndex Index = AddNode(MoveTemp(NewRange), Current);
+                    const FIntervalTreeNodeIndex Index = AddNode(std::move(NewRange), Current);
 					NodeRights[Current] = Index;
                     Current = Index;
                     break;

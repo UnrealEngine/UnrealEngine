@@ -3,27 +3,43 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "OpenHashThrottler.h"
-#include "AutoRTFM/Utils.h"
-#include "Math/UnrealMathUtility.h"
-#include "Misc/AssertionMacros.h"
-#include "HAL/PlatformTime.h"
+
+#include "Utils.h"
 #include "WriteLog.h"
-#include <limits>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
 
 namespace AutoRTFM
 {
+
+namespace
+{
+
+double TimeInSeconds()
+{
+	using Clock = std::chrono::high_resolution_clock;
+	using Duration = std::chrono::duration<double>;
+	using TimePoint = std::chrono::time_point<Clock, Duration>;
+	TimePoint Now = Clock::now();
+	return Now.time_since_epoch().count();
+}
+
+}
 
 FOpenHashThrottler::FHashScope::FHashScope(FOpenHashThrottler& Throttler, const void* OpenReturnAddress, const FWriteLog& WriteLog)
 	: Throttler(Throttler)
 	, WriteLog(WriteLog)
 	, OpenReturnAddress(OpenReturnAddress)
-	, StartTime(FPlatformTime::Seconds())
+	, StartTime(TimeInSeconds())
 {
 }
 
 FOpenHashThrottler::FHashScope::~FHashScope()
 {
-	const FSeconds EndTime = FPlatformTime::Seconds();
+	const FSeconds EndTime = TimeInSeconds();
 	Throttler.OnHash(StartTime, EndTime, OpenReturnAddress, WriteLog);
 }
 
@@ -66,8 +82,9 @@ double FOpenHashThrottler::HashProbabilityFor(const void* OpenReturnAddress)
 
 bool FOpenHashThrottler::ShouldHashFor(const void* OpenReturnAddress)
 {
-	// Multiply the results of two calls to FMath::FRand() to get decent fractional precision.
-	const double RandSqr = static_cast<double>(FMath::FRand()) * static_cast<double>(FMath::FRand());
+	auto FRand = [] { return static_cast<double>(rand()) / static_cast<double>(RAND_MAX); };
+	// Multiply the results of two calls to FRand() to get decent fractional precision.
+	const double RandSqr = FRand() * FRand();
 	// Negate the probability as we want to bias towards not-hashing, and if
 	// either call to FRand() returns zero then RandSqr will be zero.
 	const double SkipProbability = 1.0 - HashProbabilityFor(OpenReturnAddress);
@@ -82,7 +99,7 @@ bool FOpenHashThrottler::ShouldHashFor(const void* OpenReturnAddress)
 
 void FOpenHashThrottler::Update(FSeconds DeltaTime /* = 0 */)
 {
-	const FSeconds Now = FPlatformTime::Seconds();
+	const FSeconds Now = TimeInSeconds();
 	if (DeltaTime == 0)
 	{
 		DeltaTime = (LastUpdateTimestamp > 0) ? (Now - LastUpdateTimestamp) : 0;
@@ -123,7 +140,7 @@ void FOpenHashThrottler::UpdateThrottlingData()
 	}
 
 	// Active is a superset of those that hashed.
-	ensure(NumActiveOpens >= NumOpensThatHashed);
+	AUTORTFM_ENSURE(NumActiveOpens >= NumOpensThatHashed);
 
 	if (NumActiveOpens == 0)
 	{
@@ -149,17 +166,17 @@ void FOpenHashThrottler::UpdateThrottlingData()
 		// exceed the budgeted time.
 		for (auto& It : ThrottlingData.Opens)
 		{
-			It.Value.Probability = FMath::Max(It.Value.Probability * TotalGain, MinProbability);
+			It.Value.Probability = std::max(It.Value.Probability * TotalGain, MinProbability);
 			It.Value.TimeSpentHashing = 0;
 			It.Value.bActive = false;
 		}
-		ThrottlingData.DefaultHashProbability = FMath::Max(ThrottlingData.DefaultHashProbability * TotalGain, MinProbability);
+		ThrottlingData.DefaultHashProbability = std::max(ThrottlingData.DefaultHashProbability * TotalGain, MinProbability);
 	}
 	else
 	{
 		// Average time spent hashing per open
 		const double AverageTimeSpentHashingPerOpen =
-			ThrottlingData.TotalTimeSpentHashing / static_cast<double>(FMath::Max<size_t>(NumOpensThatHashed, 1));
+			ThrottlingData.TotalTimeSpentHashing / static_cast<double>(std::max<size_t>(NumOpensThatHashed, 1));
 
 		// The new lowest probability across all active opens.
 		double LowestProbability = 1;
@@ -179,7 +196,7 @@ void FOpenHashThrottler::UpdateThrottlingData()
 			const FSeconds TimeSpentHashing = It.Value.TimeSpentHashing;
 			
 			// Target probability starts with the current probability
-			double TargetProbability = FMath::Max(It.Value.Probability, MinProbability);
+			double TargetProbability = std::max(It.Value.Probability, MinProbability);
 
 			// Adjust for the relative time spent hashing this open compared to the others.
 			if (TimeSpentHashing > 0)
@@ -195,7 +212,7 @@ void FOpenHashThrottler::UpdateThrottlingData()
 			}
 
 			// Finally clamp between 0..1
-			TargetProbability = FMath::Clamp(TargetProbability, 0, 1);
+			TargetProbability = std::clamp(TargetProbability, 0.0, 1.0);
 			
 			if (TargetProbability < It.Value.Probability)
 			{
@@ -207,11 +224,11 @@ void FOpenHashThrottler::UpdateThrottlingData()
 			{
 				// Probability is being increased.
 				// Interpolate to the new target probability at 15% per second.
-				It.Value.Probability = FMath::Lerp(TargetProbability, It.Value.Probability, FMath::Pow(0.85, ThrottlingData.TimeSinceLastUpdate));
+				It.Value.Probability = Lerp(TargetProbability, It.Value.Probability, std::pow(0.85, ThrottlingData.TimeSinceLastUpdate));
 			}
 
 			// Update LowestProbability if this is the new lowest probability.
-			LowestProbability = FMath::Min(LowestProbability, It.Value.Probability);
+			LowestProbability = std::min(LowestProbability, It.Value.Probability);
 
 			// Reset the TimeSpentHashing and bActive state for this open.
 			It.Value.TimeSpentHashing = 0;

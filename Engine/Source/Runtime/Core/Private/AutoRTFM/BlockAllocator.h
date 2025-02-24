@@ -4,8 +4,9 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "AutoRTFM/Utils.h"
+#include "Utils.h"
 #include "ExternAPI.h"
+
 #include <cstddef>
 
 namespace AutoRTFM
@@ -75,14 +76,12 @@ public:
 	}
 
 private:
-	UE_NONCOPYABLE(TBlockAllocator);
+	TBlockAllocator(TBlockAllocator&&) = delete;
+	TBlockAllocator(const TBlockAllocator&) = delete;
+	TBlockAllocator& operator=(const TBlockAllocator&) = delete;
+	TBlockAllocator& operator=(TBlockAllocator&&) = delete;
 	
 	static constexpr size_t BlockAlignment = std::max<size_t>(DataAlignment, 8);
-
-	static inline size_t AlignDown(size_t Value, size_t Alignment)
-	{
-		return Value & ~(Alignment-1);
-	}
 
 	struct alignas(BlockAlignment) FBlockHeader
 	{

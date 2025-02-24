@@ -5,6 +5,7 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM/AutoRTFM.h"
+
 #include <thread>
 
 namespace AutoRTFM

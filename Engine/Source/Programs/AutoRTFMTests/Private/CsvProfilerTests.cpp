@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Async/TaskGraphInterfaces.h"
 #include "API.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 #include "CoreTypes.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
-
-#include <AutoRTFM/AutoRTFMTesting.h>
 
 #if !CSV_PROFILER
 #error Test relies on CsvProfiler!

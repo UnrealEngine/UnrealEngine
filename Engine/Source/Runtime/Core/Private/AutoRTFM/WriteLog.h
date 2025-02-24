@@ -5,9 +5,8 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM/AutoRTFM.h"
-#include "HAL/Platform.h"
-#include "Misc/CoreMiscDefines.h"
 #include "Utils.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -73,7 +72,7 @@ namespace AutoRTFM
 			// the FBlock header.
 			explicit FBlock(size_t TotalSize)
 			{ 
-				ensure((TotalSize & (alignof(FRecord) - 1)) == 0);
+				AUTORTFM_ENSURE((TotalSize & (alignof(FRecord) - 1)) == 0);
 				std::byte* End = reinterpret_cast<std::byte*>(this) + TotalSize;
 				DataEnd = DataStart();
 				// Note: The initial empty state has LastRecord pointing one

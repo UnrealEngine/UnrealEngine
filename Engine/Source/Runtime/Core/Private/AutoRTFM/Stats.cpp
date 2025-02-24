@@ -3,7 +3,9 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "Stats.h"
+
 #include "Utils.h"
+
 #include <inttypes.h>
 
 template<> void AutoRTFM::FStats::Report<AutoRTFM::EStatsKind::Transaction>(const uint64_t Data) const
@@ -151,8 +153,6 @@ void AutoRTFM::FStats::Report() const
 #undef REPORT_CASE
 			}
 		}
-
-		UE_DEBUG_BREAK();
 	}
 }
 

@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "Catch2Includes.h"
-#include <AutoRTFM/AutoRTFMTesting.h>
 #include "Delegates/Delegate.h"
-#include "Utils.h"
 #include "MyAutoRTFMTestObject.h"
 #include "UObject/GCObject.h"
+#include "Utils.h"
 
 TEST_CASE("Delegate.Broadcast")
 {

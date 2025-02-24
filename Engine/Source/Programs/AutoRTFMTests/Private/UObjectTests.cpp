@@ -1,20 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "AutoRTFM/AutoRTFMTesting.h"
 #include "AutoRTFM/ScopedGuard.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/MallocLeakDetection.h"
+#include "MyAutoRTFMTestObject.h"
+#include "UObject/GCObject.h"
+#include "UObject/ReachabilityAnalysis.h"
+#include "UObject/UObjectAnnotation.h"
 #include "UObject/UObjectThreadContext.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "Catch2Includes.h"
 THIRD_PARTY_INCLUDES_END
 
-#include "MyAutoRTFMTestObject.h"
-#include <AutoRTFM/AutoRTFM.h>
-#include "UObject/GCObject.h"
-#include "UObject/ReachabilityAnalysis.h"
-#include "UObject/UObjectAnnotation.h"
 
 TEST_CASE("UObject.NewObject")
 {

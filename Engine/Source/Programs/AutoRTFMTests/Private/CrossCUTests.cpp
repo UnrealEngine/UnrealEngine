@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 #include "CoreTypes.h"
 #include "CrossCUTests.h"
-
-#include <AutoRTFM/AutoRTFMTesting.h>
 
 UE_DISABLE_OPTIMIZATION_SHIP
 

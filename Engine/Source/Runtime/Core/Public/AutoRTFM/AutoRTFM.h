@@ -2,6 +2,20 @@
 
 #pragma once
 
+#include "AutoRTFMConstants.h"
+
+#include <memory.h>
+#include <stdlib.h>
+
+#ifdef __cplusplus
+#include "AutoRTFMTask.h"
+#include <algorithm>
+#include <cstdarg>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#endif // __cplusplus
+
 #if (defined(__AUTORTFM) && __AUTORTFM)
 #define UE_AUTORTFM 1  // Compiler is 'verse-clang'
 #else
@@ -54,30 +68,13 @@
 #define UE_AUTORTFM_ASSUME_SAFE
 #endif
 
-#include "AutoRTFMConstants.h"
-
 #if defined(UE_AUTORTFM_STANDALONE)
-#include <stdarg.h> // for va_list
-#include <stdlib.h>
-#include <memory.h>
-#include <type_traits>
-#include <utility>
 #define UE_AUTORTFM_API
 #define UE_AUTORTFM_FORCEINLINE inline
-#define UE_AUTORTFM_MEMCPY ::memcpy
-#define UE_AUTORTFM_MOVE std::move
-#define PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
-#define PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
-#define LIKELY(EXPR) __builtin_expect(!!(EXPR), 1)
-#define PLATFORM_RETURN_ADDRESS() __builtin_return_address(0)
 #else
 #include <HAL/Platform.h>
-#include <HAL/PlatformMemory.h>
-#include <Templates/UnrealTemplate.h>
 #define UE_AUTORTFM_API CORE_API
 #define UE_AUTORTFM_FORCEINLINE FORCEINLINE
-#define UE_AUTORTFM_MEMCPY FPlatformMemory::Memcpy
-#define UE_AUTORTFM_MOVE MoveTemp
 #endif
 
 #if defined(UE_BUILD_DEBUG) && UE_BUILD_DEBUG
@@ -86,6 +83,17 @@
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE
 #undef UE_AUTORTFM_FORCEINLINE
 #define UE_AUTORTFM_FORCEINLINE inline
+#endif
+
+#ifdef _MSC_VER
+#define AUTORTFM_DISABLE_UNREACHABLE_CODE_WARNINGS \
+	__pragma (warning(push)) \
+	__pragma (warning(disable: 4702)) /* unreachable code */
+#define AUTORTFM_RESTORE_UNREACHABLE_CODE_WARNINGS \
+	__pragma (warning(pop))
+#else
+#define AUTORTFM_DISABLE_UNREACHABLE_CODE_WARNINGS
+#define AUTORTFM_RESTORE_UNREACHABLE_CODE_WARNINGS
 #endif
 
 #define UE_AUTORTFM_UNUSED(UNUSEDVAR) (void)UNUSEDVAR
@@ -341,16 +349,16 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_open_explicit_validation(autortfm_m
 #if UE_AUTORTFM_ENABLED
 [[nodiscard]] UE_AUTORTFM_API autortfm_status autortfm_close(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg);
 #else
-PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
+AUTORTFM_DISABLE_UNREACHABLE_CODE_WARNINGS
 [[nodiscard]] static UE_AUTORTFM_FORCEINLINE autortfm_status autortfm_close(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
 	UE_AUTORTFM_UNUSED(UninstrumentedWork);
 	UE_AUTORTFM_UNUSED(InstrumentedWork);
 	UE_AUTORTFM_UNUSED(Arg);
-    abort();
+	abort();
 	return autortfm_status_aborted_by_language;
 }
-PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
+AUTORTFM_RESTORE_UNREACHABLE_CODE_WARNINGS
 #endif
 
 #if UE_AUTORTFM_ENABLED
@@ -382,7 +390,7 @@ struct autortfm_open_to_closed_mapping
 
 // autortfm_open_to_closed_table holds a pointer to a null-terminated list of
 // autortfm_open_to_closed_mapping, and an intrusive linked-list pointer to the
-// next registered autortfm_open_to_closed_table.
+// previous and next registered autortfm_open_to_closed_table.
 struct autortfm_open_to_closed_table
 {
 	// Null-terminated open function to closed function mapping table.
@@ -500,10 +508,6 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_unreachable(const char* Message)
 
 #ifdef __cplusplus
 }
-
-#include "AutoRTFMTask.h"
-#include <algorithm>
-#include <tuple>
 
 namespace AutoRTFM
 {
@@ -851,7 +855,7 @@ static UE_AUTORTFM_FORCEINLINE ReturnType Open(const FunctorType& Functor)
 {
 	static_assert(IsSafeToReturnFromOpen<ReturnType>,
 		"function return type is not safe to return from Open()");
-
+#if UE_AUTORTFM
 	if (!autortfm_is_closed())
 	{
 		return Functor();
@@ -872,7 +876,7 @@ static UE_AUTORTFM_FORCEINLINE ReturnType Open(const FunctorType& Functor)
 
 			if constexpr (VALIDATION_LEVEL == EMemoryValidationLevel::Default)
 			{
-				autortfm_open(&FCallHelper::Call, const_cast<void*>(static_cast<const void*>(&Functor)), PLATFORM_RETURN_ADDRESS());
+				autortfm_open(&FCallHelper::Call, const_cast<void*>(static_cast<const void*>(&Functor)), __builtin_return_address(0));
 			}
 			else
 			{
@@ -880,7 +884,7 @@ static UE_AUTORTFM_FORCEINLINE ReturnType Open(const FunctorType& Functor)
 					static_cast<autortfm_memory_validation_level>(VALIDATION_LEVEL),
 					&FCallHelper::Call,
 					const_cast<void*>(static_cast<const void*>(&Functor)),
-					PLATFORM_RETURN_ADDRESS());
+					__builtin_return_address(0));
 			}
 		}
 		else
@@ -899,7 +903,7 @@ static UE_AUTORTFM_FORCEINLINE ReturnType Open(const FunctorType& Functor)
 			FCallHelper Helper{Functor};
 			if constexpr (VALIDATION_LEVEL == EMemoryValidationLevel::Default)
 			{
-				autortfm_open(&FCallHelper::Call, reinterpret_cast<void*>(&Helper), PLATFORM_RETURN_ADDRESS());
+				autortfm_open(&FCallHelper::Call, reinterpret_cast<void*>(&Helper), __builtin_return_address(0));
 			}
 			else
 			{
@@ -907,11 +911,14 @@ static UE_AUTORTFM_FORCEINLINE ReturnType Open(const FunctorType& Functor)
 					static_cast<autortfm_memory_validation_level>(VALIDATION_LEVEL),
 					&FCallHelper::Call,
 					reinterpret_cast<void*>(&Helper),
-					PLATFORM_RETURN_ADDRESS());
+					__builtin_return_address(0));
 			}
 			return Helper.ReturnValue;
 		}
 	}
+#else // UE_AUTORTFM
+	return Functor();
+#endif // UE_AUTORTFM
 }
 
 // Always executes the given code transactionally when called from a transaction nest
@@ -1439,7 +1446,7 @@ namespace AutoRTFM::Private
 		template<typename FunctorType>
 		void operator+(FunctorType F)
 		{
-			AutoRTFM::Open(UE_AUTORTFM_MOVE(F));
+			AutoRTFM::Open(std::move(F));
 		}
 	};
 	struct FOpenNoMemoryValidationHelper
@@ -1447,7 +1454,7 @@ namespace AutoRTFM::Private
 		template<typename FunctorType>
 		void operator+(FunctorType F)
 		{
-			AutoRTFM::Open<EMemoryValidationLevel::Disabled>(UE_AUTORTFM_MOVE(F));
+			AutoRTFM::Open<EMemoryValidationLevel::Disabled>(std::move(F));
 		}
 	};
 	struct FOnAbortHelper
@@ -1455,7 +1462,7 @@ namespace AutoRTFM::Private
 		template<typename FunctorType>
 		void operator+(FunctorType F)
 		{
-			AutoRTFM::OnAbort(UE_AUTORTFM_MOVE(F));
+			AutoRTFM::OnAbort(std::move(F));
 		}
 	};
 	struct FOnCommitHelper
@@ -1463,7 +1470,7 @@ namespace AutoRTFM::Private
 		template<typename FunctorType>
 		void operator+(FunctorType F)
 		{
-			AutoRTFM::OnCommit(UE_AUTORTFM_MOVE(F));
+			AutoRTFM::OnCommit(std::move(F));
 		}
 	};
 	struct FTransactHelper
@@ -1471,7 +1478,7 @@ namespace AutoRTFM::Private
 		template<typename FunctorType>
 		void operator+(FunctorType F)
 		{
-			AutoRTFM::Transact(UE_AUTORTFM_MOVE(F));
+			AutoRTFM::Transact(std::move(F));
 		}
 	};
 	namespace /* must have internal linkage */

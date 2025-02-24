@@ -5,7 +5,6 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM/AutoRTFMConstants.h"
-#include "Context.h"
 #include "FunctionMap.h"
 #include "Utils.h"
 
@@ -17,7 +16,7 @@ inline void* FunctionMapLookupSlow(void* OldFunction, const char* Where)
 	// Instead fall back to the slower function map lookup.
     void* const Result = FunctionMapTryLookup(OldFunction);
 
-	if (UNLIKELY(!Result))
+	if (AUTORTFM_UNLIKELY(!Result))
 	{
 		AUTORTFM_MUST_TAIL return FunctionMapLookupTryFollowingRelocation(OldFunction, Where);
 	}
@@ -33,9 +32,9 @@ inline void* FunctionMapLookup(void* OldFunction, const char* Where)
 	// 16-bits of the function pointer address as a magic constant check
 	// to give us a much higher confidence that there is actually a closed
 	// variant pointer residing 8-bytes before our function address.
-	uint64 PrefixData;
-	memcpy(&PrefixData, reinterpret_cast<char*>(OldFunction) - sizeof(uint64), sizeof(uint64));
-	if (LIKELY(Constants::MagicMike == (PrefixData & 0xffff000000000000)))
+	uint64_t PrefixData;
+	memcpy(&PrefixData, reinterpret_cast<char*>(OldFunction) - sizeof(uint64_t), sizeof(uint64_t));
+	if (AUTORTFM_LIKELY(Constants::MagicMike == (PrefixData & 0xffff000000000000)))
 	{
 		return reinterpret_cast<void*>(PrefixData & 0x0000ffffffffffff);
 	}
@@ -43,15 +42,15 @@ inline void* FunctionMapLookup(void* OldFunction, const char* Where)
 	// ends preceding our Magic Mike prefix. They use 0xc105cafe in the
 	// lower 32-bits to distinguish the 64-bit word containing their type
 	// hash. If we see it, check the preceding 64-bit word for our prefix.
-	else if (UNLIKELY(0xc105cafe == (PrefixData & 0x00000000ffffffff)))
+	else if (AUTORTFM_UNLIKELY(0xc105cafe == (PrefixData & 0x00000000ffffffff)))
 	{
-		memcpy(&PrefixData, reinterpret_cast<char*>(OldFunction) - sizeof(uint64) * 2, sizeof(uint64));
-		if (LIKELY(Constants::MagicMike == (PrefixData & 0xffff000000000000)))
+		memcpy(&PrefixData, reinterpret_cast<char*>(OldFunction) - sizeof(uint64_t) * 2, sizeof(uint64_t));
+		if (AUTORTFM_LIKELY(Constants::MagicMike == (PrefixData & 0xffff000000000000)))
 		{
 			return reinterpret_cast<void*>(PrefixData & 0x0000ffffffffffff);
 		}
 	}
-	
+
 	AUTORTFM_MUST_TAIL return FunctionMapLookupSlow(OldFunction, Where);
 }
 

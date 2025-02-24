@@ -3,6 +3,7 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "WriteLog.h"
+
 #include "Utils.h"
 
 namespace AutoRTFM

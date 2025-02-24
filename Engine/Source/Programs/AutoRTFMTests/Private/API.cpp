@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "API.h"
+
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 
-#include <AutoRTFM/AutoRTFMTesting.h>
 #include <memory>
 #include <thread>
 

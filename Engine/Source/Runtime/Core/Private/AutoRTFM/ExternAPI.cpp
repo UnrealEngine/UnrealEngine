@@ -4,6 +4,7 @@
 
 #include "ExternAPI.h"
 
+#include <cstdio>
 #include <memory>
 
 namespace AutoRTFM

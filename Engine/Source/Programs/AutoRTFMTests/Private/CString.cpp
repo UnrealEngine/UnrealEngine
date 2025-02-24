@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "AutoRTFM/AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 #include "CoreGlobals.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/FeedbackContext.h"
-#include <AutoRTFM/AutoRTFM.h>
+
 #include <catch_amalgamated.hpp>
 #include <charconv>
 #include <cstring>

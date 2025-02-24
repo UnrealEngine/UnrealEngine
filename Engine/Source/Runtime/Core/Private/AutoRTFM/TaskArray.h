@@ -8,6 +8,7 @@
 #include "Pool.h"
 #include "Stack.h"
 #include "Utils.h"
+
 #include <cstddef>
 
 namespace AutoRTFM
@@ -141,7 +142,7 @@ public:
 		{
 			KeyType Key = Iterator.Key;
 			TEntryStack& EntryStack = Iterator.Value;
-			Keyed.FindOrAdd(Key).PushAll(MoveTemp(EntryStack));
+			Keyed.FindOrAdd(Key).PushAll(std::move(EntryStack));
 		}
 
 		// Add in OtherArray's count.

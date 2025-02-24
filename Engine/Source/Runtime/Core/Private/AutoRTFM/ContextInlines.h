@@ -49,7 +49,7 @@ UE_AUTORTFM_FORCEINLINE void FContext::DidFree(void* LogicalAddress)
     // We can do free's in the open within a transaction *during* when the
     // transaction itself is being destroyed, so we need to check for that case.
 	FTransaction* Transaction = GetCurrentTransaction();
-	if (LIKELY(Transaction))
+	if (AUTORTFM_LIKELY(Transaction))
 	{
 		Transaction->DidFree(LogicalAddress);
 	}

@@ -2,7 +2,7 @@
 
 #include "AutoRTFM/TaskArray.h"
 #include "Catch2Includes.h"
-#include "Templates/UnrealTemplate.h"
+
 #include <memory>
 #include <random>
 #include <unordered_map>
@@ -267,7 +267,7 @@ TEST_CASE("TTaskArray")
 			Populate(Config);
 			std::swap(TaskArray, Second);
 
-			TaskArray->AddAll(MoveTemp(*Second));
+			TaskArray->AddAll(std::move(*Second));
 
 			Check();
 		});

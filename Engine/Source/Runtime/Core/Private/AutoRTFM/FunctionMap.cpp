@@ -3,16 +3,16 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "FunctionMap.h"
-#include "FunctionMapInlines.h"
-#include "ContextInlines.h"
+
 #include "Atomic.h"
 #include "FastLock.h"
+#include "FunctionMapInlines.h"
 #include "LockGuard.h"
 #include "Utils.h"
+
 #include <stdlib.h>
 #include <string.h>
 
-#include "AutoRTFM/AutoRTFMConstants.h"
 
 namespace AutoRTFM
 {
@@ -29,11 +29,11 @@ static inline void* FollowRelocation(void* Function)
 	// This handles the only relocation mode currently observed, but may need to
 	// support more modes in the future.
 	std::byte* Ptr = reinterpret_cast<std::byte*>(Function);
-	uint16 U16;
+	uint16_t U16;
 	memcpy(&U16, Ptr, 2);
 	if (U16 == 0x25ff) // jmp qword ptr [rip+<relative-address>]
 	{
-		uint32 RelativeAddress;
+		uint32_t RelativeAddress;
 		memcpy(&RelativeAddress, Ptr+2, 4);
 		Ptr += RelativeAddress + 6; // apply relative offset
 		memcpy(&Ptr, Ptr, 8);	   // load pointer
@@ -132,7 +132,7 @@ void FunctionMapAdd(void* OldFunction, void* NewFunction)
 
 void* FunctionMapLookupTryFollowingRelocation(void* Function, const char* Where)
 {
-	if (void* Ptr = FollowRelocation(Function); LIKELY(Ptr))
+	if (void* Ptr = FollowRelocation(Function); AUTORTFM_LIKELY(Ptr))
 	{
 		AUTORTFM_MUST_TAIL return FunctionMapLookup(Ptr, Where);
 	}

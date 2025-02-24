@@ -2,14 +2,16 @@
 
 #pragma once
 
-#include <type_traits>
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM/AutoRTFM.h"
 #include "ExternAPI.h"
 
+#include <algorithm>
 #include <cstdarg>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 // If 0 then verbose logging is compiled-out.
 #define AUTORTFM_VERBOSE_ENABLED 0
@@ -20,11 +22,7 @@ namespace AutoRTFM
 __attribute__((__format__(__printf__, 1, 2)))
 UE_AUTORTFM_API void ReportError(const char* Format, ...);
 
-[[noreturn]] inline void InternalUnreachable() //-V1082 Silence PVS [[noreturn]] false positive warning
-{
-	LowLevelFatalError(TEXT("Unreachable encountered!"));
-	__builtin_unreachable();
-}
+[[noreturn]] inline void InternalUnreachable(); //-V1082 Silence PVS [[noreturn]] false positive warning
 
 std::string GetFunctionDescription(void* FunctionPtr);
 
@@ -140,6 +138,13 @@ inline constexpr T RoundUp(T Value, T Multiple)
 	return RoundDown(Value + Multiple - 1, Multiple);
 }
 
+// Returns the linear interpolation between Start and End using the coefficient Fraction.
+template<typename T>
+inline constexpr T Lerp(T Start, T End, T Fraction)
+{
+	return Start + Fraction * (End - Start);
+}
+
 } // namespace AutoRTFM
 
 #define AUTORTFM_LIKELY(x) __builtin_expect(!!(x), 1)
@@ -227,7 +232,7 @@ inline constexpr T RoundUp(T Value, T Multiple)
 // Same funkiness as AUTORTFM_ASSERT, except that it doesn't cause a fatal error.
 // TODO: Maybe upgrade the Info -> Warning?
 #define AUTORTFM_EXPECT(exp) \
-	if (UNLIKELY(!(exp))) \
+	if (AUTORTFM_UNLIKELY(!(exp))) \
 	{ \
 		auto Lambda = [] \
 		{ \
@@ -253,5 +258,15 @@ inline constexpr T RoundUp(T Value, T Multiple)
 #if !defined(AUTORTFM_MUST_TAIL)
 #define AUTORTFM_MUST_TAIL
 #endif
+
+#if !defined(CA_SUPPRESS)
+#define CA_SUPPRESS( WarningNumber )
+#endif
+
+[[noreturn]] inline void AutoRTFM::InternalUnreachable() //-V1082 Silence PVS [[noreturn]] false positive warning
+{
+	AUTORTFM_FATAL("Unreachable encountered!");
+	__builtin_unreachable();
+}
 
 #endif // (defined(__AUTORTFM) && __AUTORTFM)

@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
-#include <AutoRTFM/AutoRTFMTesting.h>
+
 #include <atomic>
 #include <thread>
 

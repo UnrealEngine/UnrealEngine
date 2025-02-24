@@ -7,6 +7,8 @@
 #include "Toggles.h"
 #include "Utils.h"
 
+#include <cstring>
+
 namespace AutoRTFM
 {
 
@@ -111,7 +113,7 @@ struct FStats final
 {
 	FStats()
 	{
-		FMemory::Memset(Datas, 0, sizeof(Datas));
+		memset(Datas, 0, sizeof(Datas));
 	}
 
     ~FStats()

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "CoreMinimal.h"
 #include "Misc/EventPool.h"
 #include "Misc/LazySingleton.h"
@@ -33,6 +34,11 @@ public:
 };
 
 CATCH_REGISTER_LISTENER(FListener)
+
+void AutoRTFM::Testing::AssertionFailure(const char* Expression, const char* File, int Line)
+{
+	FAIL(File << ":" << Line << ": " << Expression);
+}
 
 // Checks for memory leaks. Returns true if no leaks were found, otherwise all
 // leaks are printed to stderr and false is returned.

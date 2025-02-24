@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM/AutoRTFM.h"
-#include "AutoRTFM/Context.h"
+#include "Context.h"
 #include "CoreGlobals.h"
 #include "ExternAPI.h"
-#include "HAL/Platform.h"
 #include "Transaction.h"
 
 #include <random>
+#include <tuple>
 
 #if UE_AUTORTFM
 static_assert(UE_AUTORTFM_ENABLED, "AutoRTFM/API.cpp requires the compiler flag '-fautortfm'");
@@ -389,8 +389,6 @@ namespace AutoRTFM
 #include "Toggles.h"
 #include "Utils.h"
 
-#include "Templates/Tuple.h"
-
 // This is the implementation of the AutoRTFM.h API. Ideally, functions here should just delegate to some internal API.
 // For now, I have these functions also perform some error checking.
 
@@ -466,7 +464,7 @@ AUTORTFM_CORE_API autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)
 {
 	FContext* const Context = FContext::Get();
 
-	if (LIKELY(InstrumentedWork))
+	if (AUTORTFM_LIKELY(InstrumentedWork))
 	{
 		InstrumentedWork(Arg);
 	}
@@ -487,7 +485,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open(autortf
 			= MemoryValidationLevel == autortfm_memory_validation_level_default
 			? ForTheRuntime::GetMemoryValidationLevel()
 			: static_cast<AutoRTFM::EMemoryValidationLevel>(MemoryValidationLevel);
-		Transaction->SetOpenActive(Level, PLATFORM_RETURN_ADDRESS());
+		Transaction->SetOpenActive(Level, __builtin_return_address(0));
 	}
 }
 
@@ -742,10 +740,10 @@ extern "C" autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_autortfm_transact_then_open(UninstrumentedWork, InstrumentedWork, Arg, PLATFORM_RETURN_ADDRESS());
+		return RTFM_autortfm_transact_then_open(UninstrumentedWork, InstrumentedWork, Arg, __builtin_return_address(0));
 	}
 
-	return TransactThenOpenImpl(UninstrumentedWork, Arg, PLATFORM_RETURN_ADDRESS());
+	return TransactThenOpenImpl(UninstrumentedWork, Arg, __builtin_return_address(0));
 }
 
 extern "C" void autortfm_commit(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
@@ -886,7 +884,7 @@ extern "C" autortfm_status autortfm_close(void (*UninstrumentedWork)(void*), voi
 
 		FContext* const Context = FContext::Get();
 
-		if (LIKELY(InstrumentedWork))
+		if (AUTORTFM_LIKELY(InstrumentedWork))
 		{
 			Result = static_cast<autortfm_status>(Context->CallClosedNest(InstrumentedWork, Arg));
 		}
@@ -1140,7 +1138,7 @@ extern "C" void autortfm_did_free(void* Ptr)
 	// We only need to process did free if we need to track allocation locations.
 	if constexpr (bTrackAllocationLocations)
 	{
-		if (UNLIKELY(GIsCriticalError))
+		if (AUTORTFM_UNLIKELY(GIsCriticalError))
 		{
 			return;
 		}
@@ -1177,7 +1175,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_check_abi(void* const Ptr, const
 	private:
 		auto Tied() const
 		{
-			return Tie(Major, Minor, Patch);
+			return std::make_tuple(Major, Minor, Patch);
 		}
 
 	public:

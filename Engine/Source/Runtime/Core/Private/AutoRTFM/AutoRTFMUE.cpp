@@ -6,18 +6,17 @@
 
 #include "AutoRTFM/AutoRTFM.h"
 #include "Containers/StringConv.h"
-#include "Logging/LogVerbosity.h"
-#include "Misc/AssertionMacros.h"
-#include <cstdarg>
-#include <cstdio>
-#include <memory>
-
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
+#include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
+
+#include <cstdarg>
+#include <cstdio>
+#include <memory>
 
 DECLARE_LOG_CATEGORY_EXTERN(LogAutoRTFM, Display, All)
 

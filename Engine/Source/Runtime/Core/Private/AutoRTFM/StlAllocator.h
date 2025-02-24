@@ -5,6 +5,7 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "ExternAPI.h"
+
 #include <cstddef>
 
 namespace AutoRTFM

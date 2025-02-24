@@ -4,9 +4,10 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "ContainerValidation.h"
 #include "ExternAPI.h"
 #include "Utils.h"
-#include "ContainerValidation.h"
+
 #include <cstddef>
 #include <type_traits>
 

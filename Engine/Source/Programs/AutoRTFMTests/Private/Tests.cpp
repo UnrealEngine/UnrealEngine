@@ -1,16 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Catch2Includes.h"
-#include <AutoRTFM/AutoRTFM.h>
+#include "AutoRTFM/AutoRTFM.h"
 #include "AutoRTFM/AutoRTFMTesting.h"
-#include <thread>
+#include "Catch2Includes.h"
+#include "Logging/LogMacros.h"
+
 #include <atomic>
-#include <vector>
-#include <cstring>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <stdio.h>
-#include "Logging/LogMacros.h"
+#include <thread>
+#include <vector>
 
 #if PLATFORM_CPU_X86_FAMILY
 #include <immintrin.h>

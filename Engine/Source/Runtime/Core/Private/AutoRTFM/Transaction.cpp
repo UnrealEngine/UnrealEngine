@@ -3,16 +3,16 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "Transaction.h"
-#include "ContextStatus.h"
-#include "CallNestInlines.h"
-#include "GlobalData.h"
 #include "TransactionInlines.h"
+
+#include "CallNestInlines.h"
+#include "ContextStatus.h"
+#include "GlobalData.h"
 #include "HitSet.h"
 #include "Utils.h"
 
 #include <cstddef>
 #include <cstdint>
-#include <type_traits>
 
 namespace AutoRTFM
 {
@@ -188,7 +188,7 @@ void FTransaction::Undo()
     {
 		FWriteLogEntry Entry = *Iter;
 		// No write records should be within the transaction's stack range.
-		ensure(!IsOnStack(Entry.LogicalAddress));
+		AUTORTFM_ENSURE(!IsOnStack(Entry.LogicalAddress));
 
 		memcpy(Entry.LogicalAddress, Entry.Data, Entry.Size);
 
@@ -262,8 +262,8 @@ void FTransaction::CommitNested()
 	}
 	DeferredPopAllOnAbortHandlers.Reset();
 
-    Parent->CommitTasks.AddAll(MoveTemp(CommitTasks));
-    Parent->AbortTasks.AddAll(MoveTemp(AbortTasks));
+    Parent->CommitTasks.AddAll(std::move(CommitTasks));
+    Parent->AbortTasks.AddAll(std::move(AbortTasks));
 
     Parent->NewMemoryTracker.Merge(NewMemoryTracker);
 }

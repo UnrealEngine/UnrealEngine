@@ -5,8 +5,8 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "IntrusivePool.h"
-#include "StackRange.h"
 #include "OpenHashThrottler.h"
+#include "StackRange.h"
 #include "TaskArray.h"
 #include "ThreadID.h"
 #include "Transaction.h"
@@ -59,13 +59,13 @@ public:
     // The rest of this is internalish.
     [[noreturn]] void AbortByLanguageAndThrow();
 
-	inline uint64 GetNumDeferredTransactions() const
+	inline uint64_t GetNumDeferredTransactions() const
 	{
 		return NumDeferredTransactions;
 	}
 	inline bool MustMaterializeDeferredTransactions() const
 	{
-		return (UNLIKELY(0 < GetNumDeferredTransactions()));
+		return (AUTORTFM_UNLIKELY(0 < GetNumDeferredTransactions()));
 	}
 	inline FTransaction* GetCurrentTransaction()
 	{
@@ -101,7 +101,7 @@ public:
 
 	inline void EnteringStaticLocalInitializer()
 	{
-		if (LIKELY(GetStatus() == EContextStatus::Idle))
+		if (AUTORTFM_LIKELY(GetStatus() == EContextStatus::Idle))
 		{
 			return;
 		}
@@ -120,7 +120,7 @@ public:
 
 	inline void LeavingStaticLocalInitializer()
 	{
-		if (LIKELY(GetStatus() == EContextStatus::Idle))
+		if (AUTORTFM_LIKELY(GetStatus() == EContextStatus::Idle))
 		{
 			return;
 		}
@@ -164,7 +164,7 @@ private:
 
 	// We defer allocating FTransactions at the top of the transaction stack.
 	// This allows us to make starting a transaction in the open a load, some math, and a store.
-	uint64 NumDeferredTransactions{0};
+	uint64_t NumDeferredTransactions{0};
     FTransaction* CurrentTransaction{nullptr}; 
 	FCallNest* CurrentNest{nullptr};
 
@@ -172,9 +172,9 @@ private:
 	void* ClosedStackAddress = nullptr;
     EContextStatus Status{EContextStatus::Idle};
 	FThreadID CurrentThreadId;
-	uint32 StackLocalInitializerDepth = 0;
+	uint32_t StackLocalInitializerDepth = 0;
 	TTask<void()> PostAbortCallback;
-	uint32 NumAbortAndRetries = 0;
+	uint32_t NumAbortAndRetries = 0;
 	FTaskPool TaskPool;
 	FTransactionPool TransactionPool;
 	FOpenHashThrottler OpenHashThrottler{

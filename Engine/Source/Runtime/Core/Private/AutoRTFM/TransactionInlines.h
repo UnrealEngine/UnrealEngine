@@ -5,15 +5,16 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "Context.h"
-#include "ScopedGuard.h"
 #include "HitSet.h"
+#include "ScopedGuard.h"
 #include "Transaction.h"
-
-#include "HAL/Platform.h"
 #include "Utils.h"
 #include "WriteLog.h"
 
-#if PLATFORM_HAS_ASAN_INCLUDE
+#include <utility>
+
+#if __has_include(<sanitizer/asan_interface.h>)
+#	include <sanitizer/asan_interface.h>
 #	if defined(__SANITIZE_ADDRESS__)
 #		define AUTORTFM_CHECK_ASAN_FAKE_STACKS 1
 #	elif defined(__has_feature)
@@ -25,10 +26,6 @@
 
 #ifndef AUTORTFM_CHECK_ASAN_FAKE_STACKS
 #define AUTORTFM_CHECK_ASAN_FAKE_STACKS 0
-#endif
-
-#if AUTORTFM_CHECK_ASAN_FAKE_STACKS
-#include <sanitizer/asan_interface.h>
 #endif
 
 namespace AutoRTFM
@@ -103,7 +100,7 @@ UE_AUTORTFM_FORCEINLINE bool FTransaction::ShouldRecordWrite(void* LogicalAddres
 AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE
 void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemoryValidation /* = false */)
 {
-	if (UNLIKELY(0 == Size))
+	if (AUTORTFM_UNLIKELY(0 == Size))
 	{
 		return;
 	}
@@ -142,7 +139,7 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemory
 	WriteLogEntry.LogicalAddress = static_cast<std::byte*>(LogicalAddress);
 	WriteLogEntry.Data = static_cast<std::byte*>(LogicalAddress);
 	WriteLogEntry.bNoMemoryValidation = bNoMemoryValidation;
-	if (UNLIKELY(Size > FWriteLogEntry::MaxSize))
+	if (AUTORTFM_UNLIKELY(Size > FWriteLogEntry::MaxSize))
 	{
 		WriteLogEntry.Size = FWriteLogEntry::MaxSize;
 		while (Size > FWriteLogEntry::MaxSize)
@@ -249,7 +246,7 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilCommit(TTask<void()>&& Call
 	// within a transactional context, and thus the memory is allocating under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
 	TTask<void()> Copy(Callback);
-    CommitTasks.Add(MoveTemp(Copy));
+    CommitTasks.Add(std::move(Copy));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilAbort(TTask<void()>&& Callback)
@@ -258,7 +255,7 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilAbort(TTask<void()>&& Callb
 	// within a transactional context, and thus the memory is allocating under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
 	TTask<void()> Copy(Callback);
-    AbortTasks.Add(MoveTemp(Copy));
+    AbortTasks.Add(std::move(Copy));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilCommitHandler(const void* Key, TTask<void()>&& Callback)
@@ -267,12 +264,12 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilCommitHandler(const voi
 	// within a transactional context, and thus the memory was allocated under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
 	TTask<void()> Copy(Callback);
-	CommitTasks.AddKeyed(Key, MoveTemp(Copy));
+	CommitTasks.AddKeyed(Key, std::move(Copy));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::PopDeferUntilCommitHandler(const void* Key)
 {
-	if (LIKELY(CommitTasks.DeleteKey(Key)))
+	if (AUTORTFM_LIKELY(CommitTasks.DeleteKey(Key)))
 	{
 		return;
 	}
@@ -294,12 +291,12 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilAbortHandler(const void
 	// within a transactional context, and thus the memory is allocating under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
 	TTask<void()> Copy(Callback);
-    AbortTasks.AddKeyed(Key, MoveTemp(Copy));
+    AbortTasks.AddKeyed(Key, std::move(Copy));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::PopDeferUntilAbortHandler(const void* Key)
 {
-	if (LIKELY(AbortTasks.DeleteKey(Key)))
+	if (AUTORTFM_LIKELY(AbortTasks.DeleteKey(Key)))
 	{
 		return;
 	}
