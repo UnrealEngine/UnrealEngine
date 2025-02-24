@@ -400,7 +400,7 @@ TArray<TSRef<CExpressionBase>> CClassDefinition::FindMembersWithPredictsAttribut
             Result.Add(Member);
         }
         else if (const auto& SourceFuncAst = uLang::AsNullable<CExprFunctionDefinition>(Member);
-                 SourceFuncAst && SourceFuncAst->_Function->_Signature.GetEffects()[EEffect::predicts])
+                 SourceFuncAst && SourceFuncAst->HasUserAddedPredictsEffect(GetProgram()))
         {
             Result.Add(Member);
         }

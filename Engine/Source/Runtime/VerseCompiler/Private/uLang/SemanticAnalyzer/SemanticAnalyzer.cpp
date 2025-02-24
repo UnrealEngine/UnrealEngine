@@ -4629,7 +4629,7 @@ private:
                          CUTF8String("Unable to find Verse path: '%s'. "
                                      "This can happen when the Verse standard library doesn't load properly. "
                                      "Does your project have any stale temporary files?",
-                                     Path));
+                                     *CUTF8String{Path}));
         }
         return Def;
     }
@@ -5986,8 +5986,8 @@ private:
             }
 
             {
-                // `dictate` removes <predicts>
-                SEffectSet AllowedEffects = ExprCtx.AllowedEffects & ~EffectSets::Predicts;
+                // `dictate` re-adds the <dictates> effect
+                SEffectSet AllowedEffects = ExprCtx.AllowedEffects | EEffect::dictates;
                 if (ExprCtx.ResultContext == ResultIsSpawned)
                 {
                     AllowedEffects |= EEffect::suspends;
@@ -6605,62 +6605,44 @@ private:
 
     SEffectSet GetEffectsFromAttributes(const CExpressionBase& AttributedNode, SEffectSet DefaultEffects)
     {
-        uLang::SEffectSet ResultEffects = DefaultEffects;
+        const TArray<SAttributeIdentiferSearchResult> AttributesFound =
+            FindAllAttributeIdentifiersHack(AttributedNode._Attributes, _Program->GetAllEffectClasses(), true);
 
-        const TArray<const CClass*>& AllEffectClasses = _Program->GetAllEffectClasses();
-
-        struct SEffectInstance
-        {
-            const CExprIdentifierBase* _Identifier;
-            const CClass* _AttributeClass;
-            const SEffectDescriptor& _Descriptor;
-        };
-
-        // 1. Find all effect attributes that are present
-        TArray<SAttributeIdentiferSearchResult> AttributesFound = FindAllAttributeIdentifiersHack(AttributedNode._Attributes, AllEffectClasses, true);
-
-        TArray<SEffectInstance> AllAttributeInstances;
+        TArray<const CClass*> EffectClassesFound;
         for (const auto& AttributePair : AttributesFound)
         {
-            AllAttributeInstances.Add({ AttributePair._Identifier, AttributePair._Class, _Program->FindEffectDescriptorChecked(AttributePair._Class, _Context._Package->_UploadedAtFNVersion) });
+            EffectClassesFound.Add(AttributePair._Class);
         }
 
-        // 2. For each attribute we discovered, make sure it is not mutually exclusive with the other attributes we found
-        int32_t FoundAttributesCount = AllAttributeInstances.Num();
-        for (int i = 0; i < FoundAttributesCount; ++i)
+        SConvertEffectClassesToEffectSetError Error;
+        const TOptional<SEffectSet> Result = _Program->ConvertEffectClassesToEffectSet(
+            EffectClassesFound,
+            DefaultEffects,
+            &Error,
+            _Context._Package->_UploadedAtFNVersion);
+        if (Result)
         {
-            const SEffectInstance& EffectInstanceA = AllAttributeInstances[i];
-
-            // Look for any mutual exclusions for this effect in subsequent effects
-            for (int32_t j = i + 1; j < FoundAttributesCount; ++j)
-            {
-                const SEffectInstance& EffectInstanceB = AllAttributeInstances[j];
-
-                if (EffectInstanceB._Descriptor._MutualExclusions.Contains(EffectInstanceA._AttributeClass))
-                {
-                    AppendGlitch(
-                        *EffectInstanceA._Identifier,
-                        EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
-                        CUTF8String("Effect attribute <%s> cannot be combined with <%s>",
-                            EffectInstanceA._Identifier->GetErrorDesc().AsCString(),
-                            EffectInstanceB._Identifier->GetErrorDesc().AsCString()));
-
-                    // don't over-report
-                    break;
-                }
-            }
-
-            // 3. For each effect, rescind any default effects
-            ResultEffects &= ~EffectInstanceA._Descriptor._RescindFromDefault;
+            return *Result;
         }
-        
-        // 4. Now that we've stripped off any defaults we don't want anymore, OR all the effects together to get the new effect set
-        for (const SEffectInstance& EffectInstance : AllAttributeInstances)
+
+        if (Error.InvalidPairs.IsEmpty())
         {
-            ResultEffects |= EffectInstance._Descriptor._EffectSet;
+            AppendGlitch(AttributedNode,
+                         EDiagnostic::ErrSemantic_Internal,
+                         CUTF8String("Encountered unknown error converting effect classes to effect set."));
         }
-        
-        return ResultEffects;
+        else
+        {
+            // only surface the first glitch (ie. don't over-report)
+            AppendGlitch(
+                AttributedNode,
+                EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
+                CUTF8String("Effect attribute <%s> cannot be combined with <%s>",
+                            Error.InvalidPairs[0].First->AsCode().AsCString(),
+                            Error.InvalidPairs[0].Second->AsCode().AsCString()));
+        }
+
+        return Error.ResultSet;
     }
 
     void RequireEffects(const CAstNode& ErrorNode, SEffectSet RequiredEffects, const SEffectSet AllowedEffects, const char* RequiredEffectSourceString, const char* AllowedEffectSourceString = "its context", EDiagnostic Diagnostic = EDiagnostic::ErrSemantic_EffectNotAllowed)
@@ -10853,20 +10835,10 @@ private:
                 Move(Context),
                 Move(Qualifier)));
 
-            bool bIsPredictsAccess =
+            const bool bIsPredictsAccess =
                 _Context._Function
                 && DataDefinition->GetPrototypeDefinition()->CanBeAccessedFromPredicts()
                 && SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition->GetPrototypeDefinition());
-
-            if (!DataDefinition->GetPrototypeDefinition()->CanBeAccessedFromPredicts()
-                && ExprCtx.AllowedEffects[EEffect::predicts]
-                && SemanticTypeUtils::EnclosingClassOfDataDefinition(DataDefinition->GetPrototypeDefinition()))
-            {
-                AppendGlitch(*Result,
-                             EDiagnostic::ErrSemantic_Inaccessible,
-                             "Non-<predicts> class data members may only be accessed from this code using the `dictate` macro, "
-                             "e.g. dictate { DoStuff(SomeVar); ... }.");
-            }
 
             if (DataDefinition->IsVar())
             {
@@ -10884,29 +10856,29 @@ private:
                     }
                     else
                     {
-                    TSRef<CExpressionBase> PointerToReference = Result;
+                        TSRef<CExpressionBase> PointerToReference = Result;
 
-                    RequireEffects(*IdentifierData, EffectSets::Reads, ExprCtx.AllowedEffects, "mutable data read");
+                        RequireEffects(*IdentifierData, EffectSets::Reads, ExprCtx.AllowedEffects, "mutable data read");
 
-                    Result = ReplaceMapping(*PointerToReference, TSRef<CExprReferenceToValue>::New(Move(Result)));
+                        Result = ReplaceMapping(*PointerToReference, TSRef<CExprReferenceToValue>::New(Move(Result)));
 
-                    EnqueueDeferredTask(Deferred_Type, [this, DataDefinition, Result, PointerToReference]
-                    {
-                        if (DataDefinition->GetType())
+                        EnqueueDeferredTask(Deferred_Type, [this, DataDefinition, Result, PointerToReference]
                         {
-                            const CNormalType& DataType = DataDefinition->GetType()->GetNormalType();
-                            const CPointerType& DataPointerType = DataType.AsChecked<CPointerType>();
-                            Result->SetResultType(DataPointerType.PositiveValueType());
-                        }
-                        else
-                        {
+                            if (DataDefinition->GetType())
+                            {
+                                const CNormalType& DataType = DataDefinition->GetType()->GetNormalType();
+                                const CPointerType& DataPointerType = DataType.AsChecked<CPointerType>();
+                                Result->SetResultType(DataPointerType.PositiveValueType());
+                            }
+                            else
+                            {
                                 AppendGlitch(*PointerToReference,
                                              EDiagnostic::ErrSemantic_Unimplemented,
                                              "Can't access a data definition's value from a preceding expression.");
-                            Result->SetResultType(_Program->GetDefaultUnknownType());
-                        }
-                    });
-                }
+                                Result->SetResultType(_Program->GetDefaultUnknownType());
+                            }
+                        });
+                    }
                 }
                 else if (ExprCtx.ReferenceableContext == InReferenceableContext && bIsPredictsAccess)
                 {
@@ -13145,26 +13117,6 @@ private:
         {
             AllowedEffects |= EEffect::suspends;
         }
-
-        if (FunctionType->GetEffects()[EEffect::predicts] && _Context._ClassBlockClause)
-        {
-            AppendGlitch(*Invocation,
-                         EDiagnostic::ErrSemantic_Unimplemented,
-                         "<predicts> functions cannot be called from class-scoped `block:` clauses yet.");
-        }
-        
-        if (ExprCtx.AllowedEffects[EEffect::predicts] && !FunctionType->CanBeCalledFromPredicts())
-        {
-            AppendGlitch(
-                *Invocation,
-                EDiagnostic::ErrSemantic_EffectNotAllowed,
-                "This code can only call non-<predicts> functions using the `dictate` macro, e.g. `dictate { MyFunc(); ... }`.");
-        }
-        else if (FunctionType->GetEffects()[EEffect::predicts])
-        {
-            AllowedEffects |= EEffect::predicts;
-        }
-
 
         RequireEffects(*Invocation, FunctionType->GetEffects(), AllowedEffects, "invocation calls a function that");
 
@@ -15430,12 +15382,15 @@ private:
             }
             else
             {
-                // Require the transacts effect to spawn.
-                RequireEffects(MacroCallAst, EffectSets::Transacts, ExprCtx.AllowedEffects, "'spawn' macro");
+                RequireEffects(MacroCallAst, EffectSets::Transacts & ~EffectSets::Dictates, ExprCtx.AllowedEffects, "'spawn' macro");
             }
 
             // Allow the transacts/no_rollback effects in the body.
-            const SEffectSet BodyAllowedEffects = EffectSets::Transacts | EffectSets::NoRollback;
+            SEffectSet BodyAllowedEffects = EffectSets::Transacts | EffectSets::NoRollback;
+            if (!ExprCtx.AllowedEffects[EEffect::dictates])
+            {
+                BodyAllowedEffects &= ~EffectSets::Dictates;
+            }
 
             const CTypeBase* ExprResultType = nullptr;
             if (NumValues >= 1)
@@ -17483,6 +17438,30 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------
+    bool IsPredictsVarLhs(const CExprAssignment& Assignment)
+    {
+        auto SetExpr = AsNullable<CExprSet>(Assignment.Lhs());
+        if (!SetExpr)
+        {
+            return false;
+        }
+
+        auto Invocation = AsNullable<CExprInvocation>(SetExpr->Operand());
+        if (!Invocation)
+        {
+            return false;
+        }
+
+        auto IdentifierFunc = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee());
+        if (!IdentifierFunc)
+        {
+            return false;
+        }
+
+        return &IdentifierFunc->_Function == _Program->_PredictsGetDataRef;
+    }
+    
+    //-------------------------------------------------------------------------------------------
     struct SCustomAccessorClassVarLhs
     {
         TSPtr<CExprPointerToReference> PointerToReference;
@@ -17808,8 +17787,12 @@ private:
                 Assignment.SetRhs(Move(NewRhs));
             }
 
-            // Require the transacts effect for assignment.
-            RequireEffects(Assignment, EffectSets::Transacts, ExprCtx.AllowedEffects, "assignment");
+            SEffectSet RequiredEffects = EffectSets::Transacts;
+            if (IsPredictsVarLhs(Assignment))
+            {
+                RequiredEffects &= ~EffectSets::Dictates;
+            }
+            RequireEffects(Assignment, RequiredEffects, ExprCtx.AllowedEffects, "assignment");
 
             Assignment.SetResultType(LhsReferenceType->PositiveValueType());
             return nullptr;

@@ -1668,18 +1668,18 @@ void CSemanticProgram::PopulateEffectDescriptorTable()
     ULANG_ASSERTF(!bEffectsTablePopulated, "Reinitializing the effects table is not allowed!");
     bEffectsTablePopulated = true;
 
-    //                            Effect Key              EffectSet to apply              Effect bits to rescind before applying effect                                                           Effect classes that can't coexist or are considered redundant with the key class                               Allow in decomposition
-    _EffectDescriptorTable.Insert(_readsClass,            { EffectSets::Reads,            EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                           { _transactsClass } });
-    _EffectDescriptorTable.Insert(_writesClass,           { EffectSets::Writes,           EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                           { _transactsClass } });
-    _EffectDescriptorTable.Insert(_allocatesClass,        { EffectSets::Allocates,        EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                           { _transactsClass, _variesClassDeprecated } });
-    _EffectDescriptorTable.Insert(_transactsClass,        { EffectSets::Transacts,        EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                           { _readsClass, _writesClass, _allocatesClass, _variesClassDeprecated, _computesClass, _convergesClass } });
-    _EffectDescriptorTable.Insert(_computesClass,         { EffectSets::Computes,         EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,       { _transactsClass, _variesClassDeprecated, _convergesClass } });
-    _EffectDescriptorTable.Insert(_convergesClass,        { EffectSets::Converges,        EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,       { _transactsClass, _variesClassDeprecated, _computesClass  } });
-    _EffectDescriptorTable.Insert(_suspendsClass,         { EffectSets::Suspends,         EEffect::suspends,                                                                                      {} });
-    _EffectDescriptorTable.Insert(_predictsClass,         { EffectSets::Predicts,         EEffect::predicts,                                                                                      {} });
-    _EffectDescriptorTable.Insert(_decidesClass,          { EffectSets::Decides,          EEffect::decides,                                                                                       {} });
+    //                            Effect Key              EffectSet to apply              Effect bits to rescind before applying effect                                                                               Effect classes that can't coexist or are considered redundant with the key class                               Allow in decomposition
+    _EffectDescriptorTable.Insert(_readsClass,            { EffectSets::Reads,            EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,                           { _transactsClass } });
+    _EffectDescriptorTable.Insert(_writesClass,           { EffectSets::Writes,           EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,                           { _transactsClass } });
+    _EffectDescriptorTable.Insert(_allocatesClass,        { EffectSets::Allocates,        EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,                           { _transactsClass, _variesClassDeprecated } });
+    _EffectDescriptorTable.Insert(_transactsClass,        { EffectSets::Transacts,        EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,                           { _readsClass, _writesClass, _allocatesClass, _variesClassDeprecated, _computesClass, _convergesClass } });
+    _EffectDescriptorTable.Insert(_computesClass,         { EffectSets::Computes,         EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,       { _transactsClass, _variesClassDeprecated, _convergesClass } });
+    _EffectDescriptorTable.Insert(_convergesClass,        { EffectSets::Converges,        EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback | EEffect::dictates,       { _transactsClass, _variesClassDeprecated, _computesClass  } });
+    _EffectDescriptorTable.Insert(_suspendsClass,         { EffectSets::Suspends,         EEffect::suspends,                                                                                                          {} });
+    _EffectDescriptorTable.Insert(_decidesClass,          { EffectSets::Decides,          EEffect::decides,                                                                                                           {} });
+    _EffectDescriptorTable.Insert(_predictsClass,         { {},                           EEffect::dictates,                                                                                                          {} });
 
-    _EffectDescriptorTable.Insert(_variesClassDeprecated, { EffectSets::VariesDeprecated, EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                           { _transactsClass, _allocatesClass, _computesClass, _convergesClass },                                         false });
+    _EffectDescriptorTable.Insert(_variesClassDeprecated, { EffectSets::VariesDeprecated, EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::no_rollback,                                               { _transactsClass, _allocatesClass, _computesClass, _convergesClass },                                         false });
 
     // Create any legacy effects tables that might come up
     {
@@ -1701,22 +1701,30 @@ void CSemanticProgram::PopulateEffectDescriptorTable()
     {
         if (DescPair._Value._AllowInDecomposition)
         {
-            _OrderedDecompositionData.Add({ DescPair._Value._EffectSet, DescPair._Key });
+            _OrderedEffectDecompositionData.Add({ DescPair._Value._EffectSet, DescPair._Key });
         }
     }
 
-    // Sort the decomp table to give us the heaviest effect classes (eg. transacts) first.
-    //  This will naturally favor the aggregate effect classes over many singles - ie. <transacts> instead of something like <reads><writes><allocates><computes>
-    _OrderedDecompositionData.Sort([](const SDecompositionMapping& A, const SDecompositionMapping& B) 
+    {
+        // (Stable!-)Sort the decomp table to give us the heaviest effect classes (eg. transacts) first.
+        //  This will naturally favor the aggregate effect classes over many singles - ie. <transacts> instead of something like <reads><writes><allocates><computes>
+        _OrderedEffectDecompositionData.StableSort([](const SDecompositionMapping& A, const SDecompositionMapping& B)
         {
             if (A.Effects.Num() == B.Effects.Num())
             {
-				// alphabetical sorting is important because this code is indirectly used in mangled symbol generation
+                // alphabetical sorting is important because this code is indirectly used in mangled symbol generation
                 return A.Class->Definition()->AsNameStringView() < B.Class->Definition()->AsNameStringView();
             }
             
             return A.Effects.Num() > B.Effects.Num();
         });
+
+        for (int32_t I = 0; I < _OrderedEffectDecompositionData.Num(); ++I)
+        {
+            const SDecompositionMapping& Mapping = _OrderedEffectDecompositionData[I];
+            _OrderedEffectDecompositionDataIndexFromClass.Insert(Mapping.Class, I);
+        }
+    }
 
     ValidateEffectDescriptorTable(_EffectDescriptorTable);
     ValidateEffectDescriptorTable(_EffectDescriptorTable_Pre3100);
@@ -1770,19 +1778,32 @@ const SEffectDescriptor& CSemanticProgram::FindEffectDescriptorChecked(const CCl
     return *ResultDescriptor;
 }
 
-TOptional<SEffectSet> CSemanticProgram::ConvertEffectClassesToEffectSet(const TArray<const CClass*>& EffectClasses, const SEffectSet& DefaultEffectSet, uint32_t UploadedAtFNVersion /*=Latest*/) const
+TOptional<SEffectSet> CSemanticProgram::ConvertEffectClassesToEffectSet(
+    const TArray<const CClass*>& EffectClasses,
+    const SEffectSet& DefaultEffectSet,
+    SConvertEffectClassesToEffectSetError* OutError /*= nullptr*/,
+    uint32_t UploadedAtFNVersion /*=Latest*/) const
 {
     ULANG_ASSERTF(bEffectsTablePopulated, "Effects descriptor table not populated!");
 
+    bool bFoundError{};
+
     // Check that all these effect classes can coexist
-    for (int i = 0; i < EffectClasses.Num(); ++i)
+    for (int I = 0; I < EffectClasses.Num(); ++I)
     {
-        const uLang::SEffectDescriptor& OuterDesc = FindEffectDescriptorChecked(EffectClasses[i], UploadedAtFNVersion);
-        for (int j = i + 1; j < EffectClasses.Num(); ++j)
+        const uLang::SEffectDescriptor& OuterDesc = FindEffectDescriptorChecked(EffectClasses[I], UploadedAtFNVersion);
+        for (int J = I + 1; J < EffectClasses.Num(); ++J)
         {
-            if (OuterDesc._MutualExclusions.Contains(EffectClasses[j]))
+            if (OuterDesc._MutualExclusions.Contains(EffectClasses[J]))
             {
-                return TOptional<SEffectSet>();
+                if (OutError)
+                {
+                    OutError->InvalidPairs.Add({EffectClasses[I], EffectClasses[J]});
+                }
+                if (!bFoundError)
+                {
+                    bFoundError = true;
+                }
             }
         }
     }
@@ -1801,88 +1822,95 @@ TOptional<SEffectSet> CSemanticProgram::ConvertEffectClassesToEffectSet(const TA
         }
     }
 
-    return TOptional<SEffectSet>(Result | AddedEffects);
+    if (EffectClasses.Contains(_predictsClass))
+    {
+        Result &= ~EffectSets::Dictates;
+        AddedEffects &= ~EffectSets::Dictates;
+    }
+
+    Result |= AddedEffects;
+
+    if (bFoundError)
+    {
+        if (OutError)
+        {
+            OutError->ResultSet = Result;
+        }
+        return {};
+    }
+
+    return Result;
 }
 
-// Convert an effect set into a reasonable set of code-side effect classes
-TOptional<TArray<const CClass*>> CSemanticProgram::ConvertEffectSetToEffectClasses(const SEffectSet& TargetSet, const SEffectSet& DefaultEffectSet) const
+// Convert an effect set into a set of code-side effect classes
+TOptional<TArray<const CClass*>> CSemanticProgram::ConvertEffectSetToEffectClasses(
+    const SEffectSet& TargetSet,
+    const SEffectSet& DefaultEffectSet) const
 {
-    ULANG_ASSERTF(bEffectsTablePopulated, "Effects descriptor table not populated!");
+    ULANG_ASSERTF(
+        bEffectsTablePopulated,
+        "Effects descriptor table must be populated before calling this function.");
 
-    // Early out if they're just asking for the default
-    if (TargetSet == DefaultEffectSet)
+    if (TArray<const CClass*>* Cached = _CachedEffectSetToEffectClasses.Find({TargetSet, DefaultEffectSet}))
     {
-        return TOptional<TArray<const CClass*>>(TArray<const CClass*>());
+        return {*Cached};
     }
 
-    // It is currently not necessary to support the Effect-set to Classes conversion with versioned effect tables.
-    // That's only used for digest creation and some current-version-only cases like the LSP.
-    const TMap<const CClass*, SEffectDescriptor>& EffectDescriptorTable = GetEffectDescriptorTableForVersion(VerseFN::UploadedAtFNVersion::Latest);
-
-    // This decomposition is an incomplete solution. In reality, this is something akin to a knapsack problem or the coins problem, but 
-    //  the standard dp solution doesn't have an obvious mapping. At a minimum, we should cache solutions instead of recalculating them
-    //  all the time. It might be practical to just brute-force the solutions into a table, but the table shifts depending on what the
-    //  specified default values are.
-    for (const SDecompositionMapping& OuterMapping : _OrderedDecompositionData)
+    auto&& ProducesTargetSet = [&](const TArray<const CClass*>& Candidate)
     {
-        if (const uLang::SEffectDescriptor* OuterDesc = EffectDescriptorTable.Find(OuterMapping.Class))
+        // It is currently not necessary to support the Effect-set to Classes conversion with
+        // versioned effect tables.  That's only used for digest creation and some
+        // current-version-only cases like the LSP.
+        const TOptional<SEffectSet> CandidateSet =
+            ConvertEffectClassesToEffectSet(Candidate, DefaultEffectSet, nullptr, VerseFN::UploadedAtFNVersion::Latest);
+        return CandidateSet && *CandidateSet == TargetSet;
+    };
+
+    TOptional<TArray<const CClass*>> Result;
+    TArray<const CClass*> Candidates;
+
+    TFunction<void(int32_t)> Search = [&](int32_t I)
+    {
+        if (I == _OrderedEffectDecompositionData.Num())
         {
-            SEffectSet SubtractiveSet = DefaultEffectSet & ~OuterDesc->_RescindFromDefault;
-            SEffectSet AdditiveSet = OuterDesc->_EffectSet;
-
-            SEffectSet ResultSet = SubtractiveSet | AdditiveSet;
-
-            TArray<const CClass*> WorkingEffectClasses;
-
-			// Only add the effect if it's not already the default effect. This prevents over-reporting for classes and modules in some cases
-            if (OuterDesc->_EffectSet != DefaultEffectSet)
+            if (ProducesTargetSet(Candidates) && (!Result || Candidates.Num() < Result->Num()))
             {
-                WorkingEffectClasses.Add(OuterMapping.Class);
+                Result = {Candidates};
             }
-
-            for (auto InnerMapping : _OrderedDecompositionData)
-            {
-                if (InnerMapping.Class == OuterMapping.Class)
-                {
-                    continue;
-                }
-
-                if (OuterDesc->_MutualExclusions.Contains(InnerMapping.Class))
-                {
-                    continue;
-                }
-
-                if (const uLang::SEffectDescriptor* InnerDesc = EffectDescriptorTable.Find(InnerMapping.Class))
-                {
-                    // Recompute the result if this effect was added
-                    SEffectSet TestSet = (SubtractiveSet & ~InnerDesc->_RescindFromDefault) | AdditiveSet | InnerDesc->_EffectSet;
-
-                    if (TargetSet.HasAll(TestSet)
-                        && !ResultSet.HasAll(TestSet))
-                    {
-                        SubtractiveSet &= ~InnerDesc->_RescindFromDefault;
-                        AdditiveSet |= InnerDesc->_EffectSet;
-
-			            if (InnerDesc->_EffectSet != DefaultEffectSet)
-						{
-                        	WorkingEffectClasses.Add(InnerMapping.Class);
-						}
-
-                        ResultSet = SubtractiveSet | AdditiveSet;
-                    }
-                }
-            }
-
-            // Did we get there?
-            if (TargetSet == ResultSet)
-            {
-                return TOptional<TArray<const CClass*>>(WorkingEffectClasses);
-            }
+            return;
         }
+
+        const CClass* Class = _OrderedEffectDecompositionData[I].Class;
+        // try without Class:
+        Search(I + 1);
+
+        // try with Class:
+        Candidates.Push(Class);
+        Search(I + 1);
+        Candidates.Pop();
+    };
+
+    Search(0);
+
+    if (Result)
+    {
+        // the above algorithm isn't stable, so we have to sort the result according to the effect
+        // classes' order of appearance in _OrderedEffectDecompositionData:
+        auto&& OrderedIndexOf = [&](const CClass& Class) -> int32_t
+        {
+            const int32_t* I = _OrderedEffectDecompositionDataIndexFromClass.Find(&Class);
+            ULANG_ASSERT(I);
+            return *I;
+        };
+        Result->StableSort([&](const CClass& A, const CClass& B)
+        {
+            return OrderedIndexOf(A) < OrderedIndexOf(B);
+        });
+
+        _CachedEffectSetToEffectClasses.Insert({TargetSet, DefaultEffectSet}, *Result);
     }
 
-    // Failure
-    return TOptional<TArray<const CClass*>>();
+    return Result;
 }
 
 CDefinition* CSemanticProgram::FindDefinitionByVersePathInternal(CUTF8StringView VersePath) const

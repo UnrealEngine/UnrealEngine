@@ -17,7 +17,7 @@ namespace uLang
     v(reads)        \
     v(writes)       \
     v(allocates)    \
-    v(predicts)     \
+    v(dictates)     \
     v(no_rollback)
 
 enum class EEffect
@@ -26,6 +26,10 @@ enum class EEffect
     VERSE_ENUM_EFFECTS(VISIT_EFFECT)
 #undef VISIT_EFFECT
 };
+
+#define VISIT(Name) 1 +
+inline constexpr int32_t EEffectNum = VERSE_ENUM_EFFECTS(VISIT) 0;
+#undef VISIT
 
 struct SEffectInfo
 {
@@ -201,6 +205,18 @@ constexpr SEffectSet operator|(const EEffect Lhs, const EEffect Rhs)
     return SEffectSet(Lhs) | SEffectSet(Rhs);
 }
 
+ULANG_FORCEINLINE uint32_t GetTypeHash(const SEffectSet& Effects)
+{
+    static_assert(EEffectNum <= sizeof(uint32_t) * 8);
+
+    uint32_t Hash{};
+    uint32_t I{};
+#define VISIT(Name) if (Effects[EEffect::Name]) { Hash |= (1 << I); } ++I;
+    VERSE_ENUM_EFFECTS(VISIT);
+#undef VISIT
+    return Hash;
+}
+
 namespace EffectSets
 {
     // Singular effects
@@ -208,14 +224,14 @@ namespace EffectSets
     constexpr SEffectSet Suspends           = EEffect::suspends;
     constexpr SEffectSet Computes           = EEffect::diverges;
     constexpr SEffectSet NoRollback         = EEffect::no_rollback;
-    constexpr SEffectSet Reads              = EEffect::reads;
-    constexpr SEffectSet Writes             = EEffect::writes;
-    constexpr SEffectSet Allocates          = EEffect::allocates;
     constexpr SEffectSet Decides            = EEffect::decides;
-    constexpr SEffectSet Predicts           = EEffect::predicts;
+    constexpr SEffectSet Dictates           = EEffect::dictates;
 
     // Aggregate effects
-    constexpr SEffectSet Transacts          = EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates;
+    constexpr SEffectSet Reads              = EEffect::reads | EEffect::dictates;
+    constexpr SEffectSet Writes             = EEffect::writes | EEffect::dictates;
+    constexpr SEffectSet Allocates          = EEffect::allocates | EEffect::dictates;
+    constexpr SEffectSet Transacts          = EEffect::diverges | EEffect::reads | EEffect::writes | EEffect::allocates | EEffect::dictates;
     constexpr SEffectSet VariesDeprecated   = Transacts;
 
     // Contextual defaults

@@ -324,11 +324,7 @@ CUTF8String CFunctionType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence
 bool CFunctionType::CanBeCalledFromPredicts() const
 {
     const SEffectSet Effects = GetEffects();
-    return Effects[EEffect::predicts]
-        || Effects == EffectSets::Computes
-        || Effects == EffectSets::Converges
-        || Effects == (EffectSets::Decides | EffectSets::Computes)
-        || Effects == (EffectSets::Decides | EffectSets::Converges);
+    return !Effects[EEffect::dictates];
 }
 
 //=======================================================================================

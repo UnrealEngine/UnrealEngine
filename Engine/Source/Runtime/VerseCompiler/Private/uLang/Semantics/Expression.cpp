@@ -1688,6 +1688,12 @@ const CTypeBase* CExprFunctionDefinition::GetResultType(const CSemanticProgram& 
     return _Function->_Signature.GetFunctionType();
 }
 
+//---------------------------------------------------------------------------------------
+bool CExprFunctionDefinition::HasUserAddedPredictsEffect(const CSemanticProgram& Program) const
+{
+    return Element() && Element()->HasAttributeClass(Program._predictsClass, Program);
+}
+
 
 //=======================================================================================
 // CExprTypeAliasDefinition Methods

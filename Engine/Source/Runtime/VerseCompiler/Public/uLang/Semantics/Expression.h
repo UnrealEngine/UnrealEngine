@@ -3034,6 +3034,8 @@ public:
     CExprFunctionDefinition(const TSRef<CFunction>& Function, TSPtr<CExpressionBase>&& Element, TSPtr<CExpressionBase>&& ValueDomain, TSPtr<CExpressionBase>&& Value, EVstMappingType = EVstMappingType::Ast);
     ~CExprFunctionDefinition();
 
+    bool HasUserAddedPredictsEffect(const CSemanticProgram& Program) const;
+
     virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_Function; }
     virtual CUTF8String  GetErrorDesc() const override                   { return "function definition"; }
     virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_Function && static_cast<const CExprFunctionDefinition&>(Other)._Function == _Function; }

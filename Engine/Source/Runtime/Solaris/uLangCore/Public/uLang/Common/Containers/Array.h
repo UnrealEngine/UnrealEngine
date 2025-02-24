@@ -3,6 +3,7 @@
 #pragma once
 
 #include "uLang/Common/Algo/Sort.h"
+#include "uLang/Common/Algo/StableSort.h"
 #include "uLang/Common/Memory/Allocator.h"
 #include "uLang/Common/Memory/MemoryOps.h"
 #include "uLang/Common/Misc/MathUtils.h"
@@ -1978,6 +1979,12 @@ public:
     void Sort(const PredicateType& Predicate)
     {
         Algo::Sort( *this, TDereferenceWrapper<PredicateType>( Predicate ) );
+    }
+
+    template <class PredicateType>
+    void StableSort(const PredicateType& Predicate)
+    {
+        Algo::StableSort(*this, TDereferenceWrapper<PredicateType>( Predicate ) );
     }
 
     /**

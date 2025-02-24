@@ -35,6 +35,35 @@ struct SDecompositionMapping
     const CClass* Class;
 };
 
+struct SCachedEffectSetToEffectClassesKey
+{
+    SEffectSet TargetEffects;
+    SEffectSet Default;
+
+    bool operator==(const SCachedEffectSetToEffectClassesKey& Other) const
+    {
+        return Other.TargetEffects == TargetEffects && Other.Default == Default;
+    }
+};
+
+struct SConvertEffectClassesToEffectSetError
+{
+    struct SMutuallyExclusiveEffectClassPair
+    {
+        const CClass* First{};
+        const CClass* Second{};
+    };
+
+    TArray<SMutuallyExclusiveEffectClassPair> InvalidPairs;
+    SEffectSet ResultSet;
+};
+
+ULANG_FORCEINLINE uint32_t GetTypeHash(const SCachedEffectSetToEffectClassesKey& Key)
+{
+    return HashCombineFast(GetTypeHash(Key.TargetEffects), GetTypeHash(Key.Default));
+}
+
+
 /**
  * Encapsulates a reference to an AST/IR package
  **/
@@ -585,7 +614,12 @@ public:
     const SEffectDescriptor& FindEffectDescriptorChecked(const CClass* effectKey, uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest) const;
     inline const TArray<const CClass*>& GetAllEffectClasses() const { return _AllEffectClasses; }
     
-    TOptional<SEffectSet> ConvertEffectClassesToEffectSet(const TArray<const CClass*>& EffectClasses, const SEffectSet& DefaultEffectSet, uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest) const;
+    TOptional<SEffectSet> ConvertEffectClassesToEffectSet(
+        const TArray<const CClass*>& EffectClasses,
+        const SEffectSet& DefaultEffectSet,
+        SConvertEffectClassesToEffectSetError* OutError = nullptr,
+        uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest) const;
+
     TOptional<TArray<const CClass*>> ConvertEffectSetToEffectClasses(const SEffectSet& EffectSet, const SEffectSet& DefaultEffectSet) const;
 
 #if WITH_VERSE_BPVM
@@ -657,13 +691,16 @@ private:
     TMap<const CClass*, SEffectDescriptor> _EffectDescriptorTable_Pre3100;
 
     TArray<const CClass*> _AllEffectClasses;
-    TArray <SDecompositionMapping> _OrderedDecompositionData;
+    TArray<SDecompositionMapping> _OrderedEffectDecompositionData;
+    TMap<const CClass*, int32_t> _OrderedEffectDecompositionDataIndexFromClass;
 
     bool bEffectsTablePopulated{ false };
     void PopulateEffectDescriptorTable();
     void ValidateEffectDescriptorTable(const TMap<const CClass*, SEffectDescriptor>& DescriptorTable) const;
     CDefinition* FindDefinitionByVersePathInternal(CUTF8StringView VersePath) const;
     const TMap<const CClass*, SEffectDescriptor>& GetEffectDescriptorTableForVersion(uint32_t UploadedAtFNVersion) const;
+
+    mutable TMap<SCachedEffectSetToEffectClassesKey, TArray<const CClass*>> _CachedEffectSetToEffectClasses;
 
 #if WITH_VERSE_BPVM
     // Caches of some profiling data structures
