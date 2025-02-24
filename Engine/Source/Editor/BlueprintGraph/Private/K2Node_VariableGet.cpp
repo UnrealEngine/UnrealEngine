@@ -427,36 +427,44 @@ void UK2Node_VariableGet::ValidateNodeDuringCompilation(FCompilerResultsLog& Mes
 	Super::ValidateNodeDuringCompilation(MessageLog);
 
 	// Some expansions, such as timelines, will create gets for non-blueprint visible properties, and we don't want to validate against that
-	if (!IsIntermediateNode())
+	if (IsIntermediateNode())
 	{
-		if (FProperty* Property = GetPropertyForVariable())
+		return;
+	}
+
+	// The validation below does not apply to local variables; they are always readable within their context.
+	if (VariableReference.IsLocalScope())
+	{
+		return;
+	}
+
+	if (FProperty* Property = GetPropertyForVariable())
+	{
+		const FBlueprintEditorUtils::EPropertyReadableState PropertyReadableState = FBlueprintEditorUtils::IsPropertyReadableInBlueprint(GetBlueprint(), Property);
+
+		if (PropertyReadableState != FBlueprintEditorUtils::EPropertyReadableState::Readable)
 		{
-			const FBlueprintEditorUtils::EPropertyReadableState PropertyReadableState = FBlueprintEditorUtils::IsPropertyReadableInBlueprint(GetBlueprint(), Property);
-
-			if (PropertyReadableState != FBlueprintEditorUtils::EPropertyReadableState::Readable)
+			FFormatNamedArguments Args;
+			if (UObject* Class = Property->GetOwner<UObject>())
 			{
-				FFormatNamedArguments Args;
-				if (UObject* Class = Property->GetOwner<UObject>())
-				{
-					Args.Add(TEXT("VariableName"), FText::AsCultureInvariant(FString::Printf(TEXT("%s.%s"), *Class->GetName(), *Property->GetName())));
-				}
-				else
-				{
-					Args.Add(TEXT("VariableName"), FText::AsCultureInvariant(Property->GetName()));
-				}
+				Args.Add(TEXT("VariableName"), FText::AsCultureInvariant(FString::Printf(TEXT("%s.%s"), *Class->GetName(), *Property->GetName())));
+			}
+			else
+			{
+				Args.Add(TEXT("VariableName"), FText::AsCultureInvariant(Property->GetName()));
+			}
 
-				if (PropertyReadableState == FBlueprintEditorUtils::EPropertyReadableState::NotBlueprintVisible)
-				{
-					MessageLog.Error(*FText::Format(LOCTEXT("UnableToGet_NotVisible", "{VariableName} is not blueprint visible (BlueprintReadOnly or BlueprintReadWrite). Please fix mark up or cease accessing as this will be made an error in a future release. @@"), Args).ToString(), this);
-				}
-				else if (PropertyReadableState == FBlueprintEditorUtils::EPropertyReadableState::Private)
-				{
-					MessageLog.Error(*FText::Format(LOCTEXT("UnableToGet_ReadOnly", "{VariableName} is private and not accessible in this context. Please fix mark up or cease accessing as this will be an error in a future release. @@"), Args).ToString(), this);
-				}
-				else
-				{
-					check(false);
-				}
+			if (PropertyReadableState == FBlueprintEditorUtils::EPropertyReadableState::NotBlueprintVisible)
+			{
+				MessageLog.Error(*FText::Format(LOCTEXT("UnableToGet_NotVisible", "{VariableName} is not blueprint visible (BlueprintReadOnly or BlueprintReadWrite). Please fix mark up or cease accessing as this will be made an error in a future release. @@"), Args).ToString(), this);
+			}
+			else if (PropertyReadableState == FBlueprintEditorUtils::EPropertyReadableState::Private)
+			{
+				MessageLog.Error(*FText::Format(LOCTEXT("UnableToGet_ReadOnly", "{VariableName} is private and not accessible in this context. Please fix mark up or cease accessing as this will be an error in a future release. @@"), Args).ToString(), this);
+			}
+			else
+			{
+				check(false);
 			}
 		}
 	}
