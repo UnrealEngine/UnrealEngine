@@ -221,9 +221,11 @@ public:
 	bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click);
 	void StartDragging() {};
 	bool IsSelected(FVector& OutVectorPosition) const;
+	void GetSelectedKeyPositions(TArray<FVector>& OutPositions) const;
 	bool IsSelected() const;
 	void OnSectionChanged();
-	void UpdateKeysInRange(const TRange<double>& ViewRange);
+	void UpdateKeys();
+	void UpdateViewRange(const TRange<FFrameNumber>& InViewRange);
 	void ClearSelection();
 	FTrailKeyInfo* FindKey(const FFrameNumber& FrameNumber) const;
 	TArray<FFrameNumber> SelectedKeyTimes() const;
@@ -234,22 +236,21 @@ public:
 	void DeleteSelectedKeys();
 	bool IsAllSelected() const { return Keys.Num() == CachedSelection.Num(); }
 	void GetAllKeys(TArray<FTrailKeyInfo*>& OutKeys) {Keys.GetAllKeys(OutKeys); }
-
+	const FSortedKeys& GetSortedKeys()const { return Keys; }
 	TArray<FFrameNumber> GetTimesFromModifiedTimes(const TArray<FFrameNumber>& Frames, const FFrameNumber& LastFrame, const FFrameNumber& Step);
 protected:
-
-	void UpdateSelectedKeysTransform();
+	TRange<FFrameNumber> CachedViewFrameRange;
+	void UpdateSelectedKeysTransform() const;
 	bool ShouldRebuildKeys();
 	void BuildKeys();
 	void DirtyKeyTransforms();
 	TArray<FKeyHandle> GetSelectedKeyHandles(FMovieSceneChannel* Channel);
 
-	//TSortedMap<FFrameNumber, TUniquePtr<FTrailKeyInfo>> Keys;
 	FSortedKeys Keys;
 	TSet<FTrailKeyInfo*> CachedSelection; //current selection
 
 	FMovieSceneTransformTrail* OwningTrail;
-	FTransform SelectedKeysTransform;
+	mutable FTransform SelectedKeysTransform;
 
 	friend class FMovieSceneTransformTrail;
 	friend class FMovieSceneComponentTransformTrail;

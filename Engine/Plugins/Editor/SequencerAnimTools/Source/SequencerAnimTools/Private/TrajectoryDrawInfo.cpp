@@ -3,11 +3,25 @@
 #include "TrajectoryDrawInfo.h"
 #include "SceneView.h"
 #include "TrajectoryCache.h"
+#include "Framework/Application/SlateApplication.h"
+
+
+int32 UE::SequencerAnimTools::FFrameCalculator::IndicesToCalculatePerBucket = 10;
+static FAutoConsoleVariableRef CVarIndicesToCalculatePerBucket(
+	TEXT("Sequencer.MotionTrailTickIterations"),
+	UE::SequencerAnimTools::FFrameCalculator::IndicesToCalculatePerBucket,
+	TEXT("Number of iterations to tick sequencer when calculating motion trails"));
 
 namespace UE
 {
 namespace SequencerAnimTools
 {
+
+/**********************************************************************************
+*
+*    FTrailspaceTransform
+*
+**********************************************************************************/
 
 TOptional<FVector2D> FTrailScreenSpaceTransform::ProjectPoint(const FVector& Point) const
 {
@@ -22,37 +36,242 @@ TOptional<FVector2D> FTrailScreenSpaceTransform::ProjectPoint(const FVector& Poi
 	return TOptional<FVector2D>();
 }
 
-FVector FTrajectoryDrawInfo::GetPoint(double InTime)
+/**********************************************************************************
+*
+*    FFrameCalculator
+*
+**********************************************************************************/
+
+void FFrameCalculator::SetUpFrameCalculator(const UE::AIE::FFrameTimeByIndex& InCurrentFrameTimes, TRange<FFrameNumber> ViewRange)
 {
-	FTransform Transform = TrajectoryCache->GetInterp(InTime);
-	return Transform.GetLocation();
+	CurrentFrameTimes = InCurrentFrameTimes;
+	//first makes sure viewrange is within eval range.
+	if (ViewRange.GetLowerBoundValue() < InCurrentFrameTimes.StartFrame)
+	{
+		ViewRange.SetLowerBoundValue(InCurrentFrameTimes.StartFrame);
+	}
+	if (ViewRange.GetUpperBoundValue() > InCurrentFrameTimes.EndFrame)
+	{
+		ViewRange.SetUpperBoundValue(InCurrentFrameTimes.EndFrame);
+	}
+
+	TRange<FFrameNumber> Range = ViewRange;
+	Ranges.Add(Range);
+	CurrentRangeStartIndex = 0;
+	CurrentRangeEndIndex = InCurrentFrameTimes.NumFrames - 1;
+
+	Reset();
+	CalculateStartEndIndices();
+	NumOfBuckets = FMath::RoundToInt32((float)(CurrentRangeEndIndex + 1 - CurrentRangeStartIndex) / (float)(IndicesToCalculatePerBucket));
 }
 
-void FTrajectoryDrawInfo::GetTrajectoryPointsForDisplay(const FDisplayContext& InDisplayContext, TArray<FVector>& TrajectoryPoints, TArray<double>& TrajectoryTimes)
-{	
-	CachedViewRange = InDisplayContext.TimeRange;
-
-	TrajectoryTimes = TrajectoryCache->GetAllTimesInRange(InDisplayContext.TimeRange);
-	TrajectoryPoints.Reserve(TrajectoryTimes.Num());
-	
-	for (const double Time : TrajectoryTimes)
+void FFrameCalculator::CalculateStartEndIndices()
+{
+	if (CurrentRange < Ranges.Num())
 	{
-		TrajectoryPoints.Add(TrajectoryCache->Get(Time).GetTranslation());
+		TRange<FFrameNumber>& Range = Ranges[CurrentRange];
+		CurrentRangeStartIndex = CurrentFrameTimes.CalculateIndex(Range.GetLowerBoundValue());
+		CurrentRangeEndIndex = CurrentFrameTimes.CalculateIndex(Range.GetUpperBoundValue());
 	}
 
 }
-
-void FTrajectoryDrawInfo::GetTickPointsForDisplay(const FDisplayContext& InDisplayContext, TArray<FVector2D>& Ticks, TArray<FVector2D>& TickNormals)
+void FFrameCalculator::AddMustHaveIndices(const TArray<int32>& InMustHaveIndices)
 {
-	const double FirstTick = FMath::FloorToDouble(InDisplayContext.TimeRange.GetLowerBoundValue() / InDisplayContext.SecondsPerTick) * InDisplayContext.SecondsPerTick;
-	const double Spacing = InDisplayContext.SecondsPerSegment;
+	MustHaveIndices = InMustHaveIndices;
+}
 
-	for (double TickItr = FirstTick + InDisplayContext.SecondsPerTick; TickItr < InDisplayContext.TimeRange.GetUpperBoundValue(); TickItr += InDisplayContext.SecondsPerTick)
+void FFrameCalculator::Reset()
+{
+	CurrentRange = 0;
+	CurrentBucket = -1; //-1 bucket is just MustHaveTimes
+	IndicesToCalculate.SetNum(0);
+}
+
+//calculate next set of indices in the IndicesToCalculate array
+//will return true if we need to calculate, will return false if this is the last time
+bool FFrameCalculator::CalculateIndices()
+{
+	IndicesToCalculate.SetNum(0);
+	//any mouse press just do base bucket
+	if (FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton) == true		||
+		FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::MiddleMouseButton) == true	||
+		FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::RightMouseButton) == true
+		)
 	{
-		FVector Interpolated = TrajectoryCache->GetInterp(TickItr).GetTranslation();
-		TOptional<FVector2D> Projected = InDisplayContext.ScreenSpaceTransform.ProjectPoint(Interpolated);
-		const double PrevSampleTime = TickItr + Spacing < InDisplayContext.TimeRange.GetUpperBoundValue() ? TickItr + Spacing : TickItr - Spacing;
-		TOptional<FVector2D> PrevProjected = InDisplayContext.ScreenSpaceTransform.ProjectPoint(TrajectoryCache->GetInterp(PrevSampleTime).GetTranslation());
+		CurrentBucket = -1;
+		CurrentRange = 0;
+	}
+	if (CurrentBucket >= 0)
+	{
+		for (int32 Index = 0; Index < IndicesToCalculatePerBucket; ++Index)
+		{
+			const int32 CalculatedIndex = CurrentRangeStartIndex + CurrentBucket + (Index * NumOfBuckets);
+			if (CalculatedIndex <= CurrentRangeEndIndex) //can go over
+			{
+				IndicesToCalculate.Add(CalculatedIndex);
+			}
+		}
+	}
+	else
+	{
+		IndicesToCalculate = MustHaveIndices;
+	}
+	++CurrentBucket;
+	if (CurrentBucket > NumOfBuckets)
+	{
+		++CurrentRange;
+		if (CurrentRange >= Ranges.Num())
+		{
+			return false;
+		}
+		CalculateStartEndIndices();
+	}
+	return true;
+}
+/**********************************************************************************
+*
+*    FCurrentFramesInfo
+*
+**********************************************************************************/
+
+void FCurrentFramesInfo::SetViewRange(const TRange<FFrameNumber>& InViewRange)
+{
+	ViewRange = InViewRange;
+	bViewRangeIsEvalRange = (CurrentFrameTimes.StartFrame == ViewRange.GetLowerBoundValue() &&
+		CurrentFrameTimes.EndFrame == ViewRange.GetUpperBoundValue());
+}
+void FCurrentFramesInfo::SetUpFrameTimes(const TRange<FFrameNumber>& InEvalFrameRange, const FFrameNumber& InFrameStep)
+{
+	CurrentFrameTimes = UE::AIE::FFrameTimeByIndex(InEvalFrameRange.GetLowerBoundValue(), InEvalFrameRange.GetUpperBoundValue(), InFrameStep);
+	SortedTransformIndices.Reserve(CurrentFrameTimes.NumFrames);
+	TransformIndices.Reserve(CurrentFrameTimes.NumFrames);
+	TransformIndices.Reset();
+
+	FrameCalculator.SetUpFrameCalculator(CurrentFrameTimes, ViewRange);
+}
+
+void FCurrentFramesInfo::AddMustHaveTimes(const TSet<FFrameNumber>& InMustHaveTimes)
+{
+	TArray<int32> MustHaveIndices;
+	for (const FFrameNumber& FrameNumber : InMustHaveTimes)
+	{
+		int32 Index = CurrentFrameTimes.CalculateIndex(FrameNumber);
+		MustHaveIndices.Add(Index);
+	}
+	FrameCalculator.AddMustHaveIndices(MustHaveIndices);
+}
+
+const TArray<int32>& FCurrentFramesInfo::IndicesToCalculate() const
+{
+	return FrameCalculator.IndicesToCalculate;
+}
+
+bool FCurrentFramesInfo::KeepCalculating()
+{
+	const bool bKeep = FrameCalculator.CalculateIndices();
+	for (int32 Index : FrameCalculator.IndicesToCalculate)
+	{
+		const FFrameNumber FrameNumber = CurrentFrameTimes.CalculateFrame(Index);
+		SortedTransformIndices.Add(Index, FrameNumber);
+	}
+	SortedTransformIndices.GenerateKeyArray(TransformIndices);
+	SortedTransformIndices.GenerateValueArray(CurrentFrames);
+	return bKeep;
+}
+
+void FCurrentFramesInfo::Reset()
+{
+	FrameCalculator.Reset();
+	SortedTransformIndices.Reset();
+	TransformIndices.Reset();
+	CurrentFrames.SetNum(0);
+}
+
+/**********************************************************************************
+*
+*    FTrajectoryDrawInfo
+*
+**********************************************************************************/
+void FTrajectoryDrawInfo::GetTrajectoryPointsForDisplay(const FTransform& OffsetTransform, const FTransform& ParentSpaceTransform, const FCurrentFramesInfo& InCurrentFramesInfo, bool bIsEvaluating,  TArray<FVector>& OutPoints, TArray<FFrameNumber>&  OutFrames)
+{
+	//if not evaluating we just sample the times that are in range
+	//if we are evaluating then we use the InCurrentFramesInfo.TransformIndices to get the sparse values
+	if (bIsEvaluating == false )
+	{
+		OutPoints.Reserve(InCurrentFramesInfo.TransformIndices.Num());
+		OutPoints.SetNum(0);
+		OutFrames.Reserve(InCurrentFramesInfo.TransformIndices.Num());
+		OutFrames.SetNum(0);
+		const int32 StartIndex = InCurrentFramesInfo.CurrentFrameTimes.CalculateIndex(InCurrentFramesInfo.ViewRange.GetLowerBoundValue());
+		const int32 EndIndex = InCurrentFramesInfo.CurrentFrameTimes.CalculateIndex(InCurrentFramesInfo.ViewRange.GetUpperBoundValue());
+		for (int64 Index = StartIndex; Index <= EndIndex; ++Index)
+		{
+			const FFrameNumber Frame = InCurrentFramesInfo.CurrentFrameTimes.CalculateFrame(Index);
+			FVector Position = ParentSpaceTransform.TransformPosition(ArrayOfTransforms->Transforms[Index].GetLocation());
+			Position = OffsetTransform.TransformPosition(Position);
+			OutPoints.Add(Position);
+			OutFrames.Add(Frame);
+		}
+	}
+	else //if (bIsEvaluating)
+	{
+		if (InCurrentFramesInfo.bViewRangeIsEvalRange)
+		{
+			OutPoints.SetNum(InCurrentFramesInfo.TransformIndices.Num());
+			OutFrames.SetNum(InCurrentFramesInfo.TransformIndices.Num());
+			for (int32 Index = 0; Index < InCurrentFramesInfo.TransformIndices.Num(); ++Index)
+			{
+				const int32 TransformIndex = InCurrentFramesInfo.TransformIndices[Index];
+				FVector Position = ParentSpaceTransform.TransformPosition(ArrayOfTransforms->Transforms[TransformIndex].GetLocation());
+				Position = OffsetTransform.TransformPosition(Position);
+				OutPoints[Index] = Position;
+				OutFrames[Index] = InCurrentFramesInfo.CurrentFrames[Index];
+			}
+		}
+		else
+		{
+			OutPoints.Reserve(InCurrentFramesInfo.TransformIndices.Num());
+			OutPoints.SetNum(0);
+			OutFrames.Reserve(InCurrentFramesInfo.TransformIndices.Num());
+			OutFrames.SetNum(0);
+			const int32 StartIndex = InCurrentFramesInfo.CurrentFrameTimes.CalculateIndex(InCurrentFramesInfo.ViewRange.GetLowerBoundValue());
+			const int32 EndIndex = InCurrentFramesInfo.CurrentFrameTimes.CalculateIndex(InCurrentFramesInfo.ViewRange.GetUpperBoundValue());
+			for (int32 Index = 0; Index < InCurrentFramesInfo.TransformIndices.Num(); ++Index)
+			{
+				const int32 TransformIndex = InCurrentFramesInfo.TransformIndices[Index];
+				if (TransformIndex >= StartIndex && TransformIndex <= EndIndex)
+				{
+					FVector Position = ParentSpaceTransform.TransformPosition(ArrayOfTransforms->Transforms[TransformIndex].GetLocation());
+					Position = OffsetTransform.TransformPosition(Position);
+					OutPoints.Add(Position);
+					OutFrames.Add(InCurrentFramesInfo.CurrentFrames[Index]);
+
+				}
+				else if (TransformIndex > EndIndex)
+				{
+					break;
+				}
+			}
+		}
+	}
+}
+
+void FTrajectoryDrawInfo::GetTickPointsForDisplay(const FTransform& OffsetTransform, const FTransform& ParentSpaceTransform, const FTrailScreenSpaceTransform& InScreenSpaceTransform, const FCurrentFramesInfo& InCurrentFramesInfo, bool bIsEvaluating, TArray<FVector2D>& Ticks, TArray<FVector2D>& TickNormals)
+{
+	if (ArrayOfTransforms.IsValid() == false || ArrayOfTransforms->Transforms.Num() == 0 || InCurrentFramesInfo.TransformIndices.Num() != InCurrentFramesInfo.CurrentFrames.Num())
+	{
+		return;
+	}
+	const FVector PrevInterpolated = GetPoint(OffsetTransform, ParentSpaceTransform, InCurrentFramesInfo, InCurrentFramesInfo.CurrentFrameTimes.StartFrame);
+	TOptional<FVector2D> PrevProjected = InScreenSpaceTransform.ProjectPoint(PrevInterpolated);
+	const int32 StartIndex = InCurrentFramesInfo.CurrentFrameTimes.CalculateIndex(InCurrentFramesInfo.ViewRange.GetLowerBoundValue());
+	const int32 EndIndex = InCurrentFramesInfo.CurrentFrameTimes.CalculateIndex(InCurrentFramesInfo.ViewRange.GetUpperBoundValue());
+	for (int64 Index = StartIndex; Index < EndIndex; ++Index)
+	{
+		const FFrameNumber Frame = InCurrentFramesInfo.CurrentFrameTimes.CalculateFrame(Index);
+		FVector Interpolated = GetPoint(OffsetTransform, ParentSpaceTransform, InCurrentFramesInfo, Frame);
+
+		TOptional<FVector2D> Projected = InScreenSpaceTransform.ProjectPoint(Interpolated);
 
 		if (Projected && PrevProjected)
 		{
@@ -63,8 +282,19 @@ void FTrajectoryDrawInfo::GetTickPointsForDisplay(const FDisplayContext& InDispl
 
 			TickNormals.Add(FVector2D(-Diff.Y, Diff.X));
 		}
+		PrevProjected = Projected;
 	}
+}
+
+FVector FTrajectoryDrawInfo::GetPoint(const FTransform& OffsetTransform, const FTransform& ParentSpaceTransform, const FCurrentFramesInfo& InCurrentFramesInfo, const FFrameNumber& InTime)
+{
+	FTransform Transform = ArrayOfTransforms->Interp(InTime, InCurrentFramesInfo.TransformIndices, InCurrentFramesInfo.CurrentFrames);
+	FVector Position = ParentSpaceTransform.TransformPosition(Transform.GetLocation());
+	Position = OffsetTransform.TransformPosition(Position);
+
+	return Position;
 }
 
 } // namespace SequencerAnimTools
 } // namespace UE
+

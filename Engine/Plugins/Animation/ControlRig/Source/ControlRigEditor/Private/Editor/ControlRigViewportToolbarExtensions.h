@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -11,7 +11,7 @@ namespace UE::ControlRig
 {
 
 void PopulateControlRigViewportToolbarTransformSubmenu(const FName InMenuName);
-void PopulateControlRigViewportToolbarShowSubmenu(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList);
+void PopulateControlRigViewportToolbarShowSubmenu(const FName InMenuName);
 
 void RemoveControlRigViewportToolbarExtensions();
 

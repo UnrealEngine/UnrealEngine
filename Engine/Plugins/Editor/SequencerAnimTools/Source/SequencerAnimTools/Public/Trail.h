@@ -5,6 +5,7 @@
 
 #include "Math/Box.h"
 #include "TrajectoryDrawInfo.h"
+#include "Tools/MotionTrailOptions.h"
 #include "HitProxies.h"
 #include "UObject/Object.h"
 #include "UObject/WeakObjectPtr.h"
@@ -16,6 +17,7 @@ struct FConvexVolume;
 class FEditorViewportClient;
 class FPrimitiveDrawInterface;
 class UMotionTrailEditorMode;
+class UMotionTrailToolOptions;
 
 namespace UE
 {
@@ -40,17 +42,18 @@ struct HBaseTrailProxy : public HHitProxy
 		,Guid(InGuid)
 	{}
 };
-struct HMotionTrailProxy : public HBaseTrailProxy
+
+struct HNewMotionTrailProxy : public HBaseTrailProxy
 {
 	DECLARE_HIT_PROXY();
 
 	FVector Point;
-	double Second;
+	FFrameNumber CurrentFrame;
 
-	HMotionTrailProxy(const FGuid& InGuid, const FVector& InPoint, double InSecond) 
+	HNewMotionTrailProxy(const FGuid& InGuid, const FVector& InPoint, const FFrameNumber& InFrame)
 		:HBaseTrailProxy(InGuid)
-		,Point(InPoint)
-		,Second(InSecond)
+		, Point(InPoint)
+		, CurrentFrame(InFrame)
 	{}
 
 };
@@ -63,6 +66,31 @@ enum class ETrailCacheState : uint8
 	NotUpdated = 3
 };
 
+//Status of trail, including possibly frames that must get updated on next evaluation
+struct FTrailCurrentStatus
+{
+	ETrailCacheState CacheState = ETrailCacheState::Stale;
+	TArray<FFrameNumber> FramesMustUpdate;
+};
+
+//struct to cacluate color. The same struct is meant to be used in same loop, and will be set up by the owner(trail hierarchy).
+struct  FColorState
+{
+	bool bFirstFrame = true;
+	FFrameNumber TicksPerFrame = FFrameNumber(100);
+	FFrameNumber StartFrame;
+	FFrameNumber SequencerTime;
+	bool bIsPinned = false;
+	EMotionTrailTrailStyle PinnedStyle;
+	FLinearColor CalculatedColor = FColor(0xffffff);
+	UMotionTrailToolOptions* Options = nullptr;
+
+	void Setup(FTrailHierarchy* TrailHierarchy);
+	void ReadyForTrail(bool bInIsPinned, EMotionTrailTrailStyle InPinnedStyle);
+	EMotionTrailTrailStyle GetStyle() const;
+};
+
+//main abstract class that trails implement
 class FTrail
 {
 public:
@@ -71,16 +99,14 @@ public:
 		: Owner(InOwner)
 		,CacheState(ETrailCacheState::Stale)
 		, bForceEvaluateNextTick(true)
-		, DrawInfo(nullptr)
 	{}
 
 	virtual ~FTrail() {}
 
-	// Public interface methods
-	struct FSceneContext
+	struct FNewSceneContext
 	{
+		bool bCheckForChange; 
 		FGuid YourNode;
-		const class FTrailEvaluateTimes& EvalTimes;
 		class FTrailHierarchy* TrailHierarchy;
 	};
 
@@ -88,54 +114,86 @@ public:
 	{ 
 		return (Owner.IsValid() ? Owner.Get() : nullptr);
 	}
+	//main function to update trail each tick
+	virtual FTrailCurrentStatus UpdateTrail(const FNewSceneContext& NewSceneContext) = 0;
+	//get the transform at a specified time
+	virtual void Interp(const FFrameNumber& Time, FTransform& OutTransform, FTransform& OutParentTransform) { OutTransform = FTransform::Identity; OutParentTransform = FTransform::Identity;
+	}
+	//when multiple frame update is finally finished
+	virtual void UpdateFinished(const TRange<FFrameNumber>& UpdatedRange, const TArray<int32>& IndicesToCalcluate) { ClearCachedData();  CacheState = ETrailCacheState::UpToDate; }
+	virtual FText GetName() const = 0;
 
-	virtual ETrailCacheState UpdateTrail(const FSceneContext& InSceneContext) = 0;
-	virtual FTrajectoryCache* GetTrajectoryTransforms() = 0;
-
+	//add set of important times for this trail to be used by the incremental evaluations, usually these are the edited times
+	virtual void AddImportantTimes(TSet<FFrameNumber>& InOutImportantTimes) {};
+	
 	//Additional Render/HitTest event handling for specific trails, usually let default renderer handle it
 	virtual void Render(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI) {};
+	virtual void RenderEvaluating(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI) {};
 	virtual void DrawHUD(const FSceneView* View, FCanvas* Canvas) {};
 	virtual bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click) { return false; }
 	virtual bool IsAnythingSelected() const { return false; }
 	virtual bool IsAnythingSelected(FVector& OutVectorPosition)const { return false;}
+	virtual bool IsAnythingSelected(TArray<FVector>& OutVectorPositions)const { return false; }
 	virtual bool IsTrailSelected() const { return false; }
 	virtual bool BoxSelect(FBox& InBox, bool InSelect = true) {return false;}
 	virtual bool FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect = true)  { return false; }
-
+	virtual void SetOffsetMode() {};
 	virtual bool StartTracking() { return false; }
-	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation) { return false; }
+	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset) { return false; }
 	virtual bool EndTracking() { return false; }
 	virtual void TranslateSelectedKeys(bool bRight) {};
 	virtual void DeleteSelectedKeys() {};
 	virtual void SelectNone() {};
-	virtual bool GetEditedTimes(const FTrailHierarchy* TrailHierarchy, const FFrameNumber& LastFrame, TArray<FFrameNumber>& OutEditedTimes) { return false; }
-	virtual void UpdateKeysInRange(const TRange<double>& ViewRange) {};
+	virtual void UpdateKeysInRange(const TRange<FFrameNumber>& ViewRange) {};
+	virtual void ClearCachedData() {};
+	virtual void HasStartedEvaluating() {};
+	virtual void ReadyToDrawTrail(FColorState& ColorState, const FCurrentFramesInfo* InCurrentFramesInfo,bool bIsEvaluating, bool bIsPinned) {};
+	virtual void ActorChanged(AActor* InActor) {};
 	// Optionally implemented methods
-	virtual TRange<double> GetEffectiveRange() const { return TRange<double>::Empty(); }
 	virtual TArray<FFrameNumber> GetKeyTimes() const { return TArray<FFrameNumber>(); }
 	virtual TArray<FFrameNumber> GetSelectedKeyTimes() const { return TArray<FFrameNumber>(); }
 
-	virtual void GetTrajectoryPointsForDisplay(const FDisplayContext& InDisplayContext, TArray<FVector>& OutPoints, TArray<double>& OutSeconds)
+	virtual void GetTrajectoryPointsForDisplay(const FCurrentFramesInfo& InCurrentFramesInfo, bool bIsEvaluating, TArray<FVector>& OutPoints, TArray<FFrameNumber>& OutFrames)
 	{
 		if (FTrajectoryDrawInfo* DI = GetDrawInfo())
 		{
-			DI->GetTrajectoryPointsForDisplay(InDisplayContext, OutPoints, OutSeconds);
+			DI->GetTrajectoryPointsForDisplay(GetOffsetTransform(), GetParentSpaceTransform(), InCurrentFramesInfo, bIsEvaluating, OutPoints, OutFrames);
 		}
 	}
-	virtual void GetTickPointsForDisplay(const FDisplayContext& InDisplayContext, TArray<FVector2D>& OutTicks, TArray<FVector2D>& OutTickTangents)
+	virtual void GetTickPointsForDisplay(const FTrailScreenSpaceTransform& InScreenSpaceTransform, const FCurrentFramesInfo& InCurrentFramesInfo, bool bIsEvaluating, TArray<FVector2D>& OutTicks, TArray<FVector2D>& OutTickTangents)
 	{
 		if (FTrajectoryDrawInfo* DI = GetDrawInfo())
 		{
-			DI->GetTickPointsForDisplay(InDisplayContext, OutTicks, OutTickTangents);
+			DI->GetTickPointsForDisplay(GetOffsetTransform(), GetParentSpaceTransform(), InScreenSpaceTransform, InCurrentFramesInfo, bIsEvaluating, OutTicks, OutTickTangents);
 		}
 	}
+
+	//offset the trail from current position
+	virtual FTransform GetOffsetTransform() const { return FTransform::Identity; }
+	virtual void ClearOffsetTransform() {};
+	virtual bool HasOffsetTransform() { return !GetOffsetTransform().Equals(FTransform::Identity); }
+	//set space and get space transform
+	virtual FTransform GetParentSpaceTransform() const { return FTransform::Identity; }
+	virtual void SetSpace(AActor* InActor, const FName& InComponentName) {};
+	virtual void ClearSpace() {};
 
 	virtual void ForceEvaluateNextTick() { bForceEvaluateNextTick = true; }
 
+	virtual void GetColor(const FFrameNumber& CurrentTime, FColorState& InOutColorState);
+	//get and restore trail from it's data
+	class FMotionTrailState
+	{
+	public:
+		virtual ~FMotionTrailState() {}
+		virtual void RestoreTrail(FTrailHierarchy* TrailHierarchy) = 0;
+	};
+	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const { return nullptr; }
 
-	FTrajectoryDrawInfo* GetDrawInfo() { return DrawInfo.Get(); }
+	FTrajectoryDrawInfo* GetDrawInfo() const { return DrawInfo.Get(); }
 
 	ETrailCacheState GetCacheState() const { return CacheState; }
+
+
 protected:
 
 	TWeakObjectPtr<UObject> Owner;
@@ -143,6 +201,8 @@ protected:
 
 	bool bForceEvaluateNextTick;
 	TUniquePtr<FTrajectoryDrawInfo> DrawInfo;
+
+
 };
 } // namespace MovieScene
 } // namespace UE

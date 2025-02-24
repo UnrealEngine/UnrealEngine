@@ -13,7 +13,6 @@ namespace UE
 namespace SequencerAnimTools
 {
 
-
 struct FTrailVisibilityManager
 {
 	bool IsTrailVisible(const FGuid& Guid, const FTrail* Trail) const
@@ -38,6 +37,14 @@ struct FTrailVisibilityManager
 		}
 	}
 
+	void Reset()
+	{
+		InactiveMask.Empty();
+		VisibilityMask.Empty();
+		AlwaysVisible.Empty();
+		Selected.Empty();
+		ControlSelected.Empty();
+	}
 
 	TSet<FGuid> InactiveMask; // Any trails whose cache state or parent's cache state has been marked as NotUpdated
 	TSet<FGuid> VisibilityMask; // Any trails masked out by the user interface, ex bone trails
@@ -73,11 +80,11 @@ class FTrailHierarchy
 public:
 
 	FTrailHierarchy()
-		: ViewRange(TRange<double>::All())
-		, EvalRange(TRange<double>::All())
-		, SecondsPerSegment(0.1)
-		, LastEvalRange(TRange<double>::All())
-		, LastSecondsPerSegment(0.1)
+		:TickViewRange(TRange<FFrameNumber>(0,0))
+		,TickEvalRange(TRange<FFrameNumber>(0,0))
+		,TicksPerSegment(1)
+		,LastTickEvalRange(TRange<FFrameNumber>(0,0))
+		,LastTicksPerSegment(1)
 		, AllTrails()
 		, TimingStats()
 		, VisibilityManager()
@@ -88,12 +95,16 @@ public:
 	virtual void Initialize() = 0;
 	virtual void Destroy() = 0; // TODO: make dtor?
 	virtual ITrailHierarchyRenderer* GetRenderer() const = 0;
-	virtual double GetSecondsPerFrame() const = 0;
-	virtual double GetSecondsPerSegment() const = 0;
 	virtual FFrameNumber GetFramesPerFrame() const = 0;
 	virtual FFrameNumber GetFramesPerSegment() const = 0;
 
-	// Optionally implemented methods
+	//new
+	virtual const FCurrentFramesInfo* GetCurrentFramesInfo() const = 0;
+	virtual bool IsVisible(const FGuid& InTrailGuid) const;
+	virtual bool CheckForChanges() = 0;
+	virtual bool IsTrailEvaluating(const FGuid& InTrailGuid, bool bIndirectlyOnly) const = 0;
+
+	//optional methods
 	virtual void CalculateEvalRangeArray();
 	virtual void Update();
 	virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click);
@@ -103,8 +114,8 @@ public:
 
 	//Get calculated center of all selections into one position, return false if not selected
 	virtual bool IsAnythingSelected(FVector& OutVectorPosition)const;
-	//Get each selected item's position, return false if not selected.
-	virtual bool IsAnythingSelected(TArray<FVector>& OutVectorPositions) const;
+	//Get each selected item's position, return false if not selected. if bAllPositions is true it will get all selected positions from each trail, otherwise will be the average
+	virtual bool IsAnythingSelected(TArray<FVector>& OutVectorPositions, bool bAllPositions = false) const;
 	virtual bool IsAnythingSelected() const;
 	virtual void SelectNone();
 	virtual bool IsSelected(const FGuid& Key) const;
@@ -114,13 +125,14 @@ public:
 	virtual void RemoveTrail(const FGuid& Key);
 
 	virtual bool StartTracking();
-	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation);
+	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset);
 	virtual bool EndTracking();
 
 	virtual void TranslateSelectedKeys(bool bRight);
 	virtual void DeleteSelectedKeys();
 
-	const TRange<double>& GetViewRange() const { return ViewRange; }
+	const TRange<FFrameNumber>& GetViewFrameRange() const { return TickViewRange; }
+	FFrameNumber GetTicksPerSegment() const { return TicksPerSegment; }
 	const TMap<FGuid, TUniquePtr<FTrail>>& GetAllTrails() const { return AllTrails; }
 
 	const TMap<FString, FTimespan>& GetTimingStats() const { return TimingStats; };
@@ -133,15 +145,11 @@ protected:
 
 	void OpenContextMenu(const FGuid& TrailGuid);
 protected:
-
-
-	TRange<double> ViewRange;
-	TRange<double> EvalRange;
-	TArray<double> EvalTimesArr;
-	double SecondsPerSegment;
-
-	TRange<double> LastEvalRange;
-	double LastSecondsPerSegment;
+	TRange<FFrameNumber> TickViewRange;
+	TRange<FFrameNumber> TickEvalRange;
+	FFrameNumber TicksPerSegment;
+	TRange<FFrameNumber> LastTickEvalRange = TRange<FFrameNumber>(0, 0);
+	FFrameNumber LastTicksPerSegment = FFrameNumber(1);
 
 	TMap<FGuid, TUniquePtr<FTrail>> AllTrails;
 

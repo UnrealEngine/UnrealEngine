@@ -8,9 +8,23 @@
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "ToolMenus.h"
 #include "Tools/MotionTrailOptions.h"
+#include "Tools/SMotionTrailOptions.h"
 #include "Widgets/Input/SSpinBox.h"
-
+#include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/Colors/SColorPicker.h"
+#include "MovieSceneCommonHelpers.h"
+#include "Widgets/Input/SComboBox.h"
+#include "LevelEditor.h"
+#include "SSocketChooser.h"
 #include "LevelEditorActions.h"
+#include "ActorPickerMode.h"
+#include "EditMode/SComponentPickerPopup.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "ILevelEditor.h"
+#include "LevelEditor.h"
+#include "InteractiveToolManager.h"
+#include "EditorModeManager.h"
+#include "EdModeInteractiveToolsContext.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigViewportToolbar"
 
@@ -21,6 +35,815 @@ const FName ControlRigOwnerName = "ControlRigViewportToolbar";
 
 } // namespace UE::ControlRig::Private
 
+
+void OffsetActionExecuteAction(const FToolMenuContext& InContext, UMotionTrailToolOptions* Settings, int32 Index)
+{
+	if (UMotionTrailToolOptions::FPinnedTrail* Trail = Settings->GetPinnedTrail(Index))
+	{
+		Settings->SetHasOffset(Index, !Trail->bHasOffset);
+	}
+}
+
+ECheckBoxState OffsetActionGetActionCheckState(const FToolMenuContext& Context, UMotionTrailToolOptions* Settings, int32 Index)
+{
+	if (UMotionTrailToolOptions::FPinnedTrail* Trail = Settings->GetPinnedTrail(Index))
+	{
+		return (Trail->bHasOffset) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+	return ECheckBoxState::Undetermined;
+}
+
+void SpaceActionExecuteAction(const FToolMenuContext& InContext, UMotionTrailToolOptions* Settings, int32 Index)
+{
+	if (UMotionTrailToolOptions::FPinnedTrail* Trail = Settings->GetPinnedTrail(Index))
+	{
+		if (Trail->SpaceName.IsSet() == false)
+		{
+			// FIXME temp approach for selecting the parent
+			FSlateApplication::Get().DismissAllMenus();
+
+			static const FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
+
+			ActorPickerMode.BeginActorPickingMode(
+				FOnGetAllowedClasses(),
+				FOnShouldFilterActor::CreateLambda([](const AActor* InActor)
+					{
+						return true; //todo make sure in sequencer
+					}),
+				FOnActorSelected::CreateLambda([Settings, Index](AActor* InActor)
+					{
+						FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+						TSharedPtr< ILevelEditor > LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+
+						TSharedPtr<SWidget> MenuWidget = SNew(SComponentPickerPopup)
+							.Actor(InActor)
+							.bCheckForSockets(false)
+							.OnComponentChosen_Lambda([Settings, Index, InActor](FName InComponentName) mutable
+								{
+									Settings->PutPinnnedInSpace(Index, InActor, InComponentName);
+								}
+							);
+						// Create as context menu
+						FSlateApplication::Get().PushMenu(
+							LevelEditor.ToSharedRef(),
+							FWidgetPath(),
+							MenuWidget.ToSharedRef(),
+							FSlateApplication::Get().GetCursorPos(),
+							FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+						);
+
+					})
+
+			);
+		}
+		else
+		{
+			Settings->PutPinnnedInSpace(Index, nullptr, NAME_None);
+		}
+	}
+}
+
+ECheckBoxState SpaceActionGetActionCheckState(const FToolMenuContext& Context, UMotionTrailToolOptions* Settings, int32 Index)
+{
+	if (UMotionTrailToolOptions::FPinnedTrail* Trail = Settings->GetPinnedTrail(Index))
+	{
+		return (Trail->SpaceName.IsSet()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+	return ECheckBoxState::Undetermined;
+}
+
+void CreatePinnedMenuDelegate(UToolMenu* SubMenu, UMotionTrailToolOptions* Settings, int32 Index)
+{
+	FToolMenuSection& Section = SubMenu->AddSection(NAME_None);
+
+	FToolUIAction OffsetAction;
+	OffsetAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&OffsetActionExecuteAction, Settings, Index);
+	OffsetAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateStatic(&OffsetActionGetActionCheckState, Settings, Index);
+
+	FToolMenuEntry OffsetEntry = FToolMenuEntry::InitMenuEntry(
+		"Offset",
+		LOCTEXT("OffsetLabel", "Offset"),
+		LOCTEXT("OffsetLabelTooltip", "Toggle offset on selects the curve in the viewport, and allows you to move it like shift select does. Toggling it off will remove any offset."),
+		FSlateIcon(),
+		OffsetAction,
+		EUserInterfaceActionType::ToggleButton
+	);
+	Section.AddEntry(OffsetEntry);
+
+	FToolUIAction SpaceAction;
+	SpaceAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&SpaceActionExecuteAction, Settings, Index);
+	SpaceAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateStatic(&SpaceActionGetActionCheckState, Settings, Index);
+
+	FToolMenuEntry SpaceEntry = FToolMenuEntry::InitMenuEntry(
+		"Space",
+		LOCTEXT("SpaceLabel", "Space"),
+		LOCTEXT("SpaceLabelTooltip", "Toggling on space will put you into eye drop selection mode to pick the scene compponent/socket that you want to have this trail in. Toggling it off puts it back in world space."),
+		FSlateIcon(),
+		SpaceAction,
+		EUserInterfaceActionType::ToggleButton
+	);
+	Section.AddEntry(SpaceEntry);
+}
+
+void CreatePinnedItems(UMotionTrailToolOptions* Settings, FToolMenuSection& PinnedTrails)
+{
+	const int32  NumPinned = Settings->GetNumPinned();
+	if (NumPinned > 0)
+	{
+		for (int32 Index = 0; Index < NumPinned; ++Index)
+		{
+			if (UMotionTrailToolOptions::FPinnedTrail* Trail = Settings->GetPinnedTrail(Index))
+			{
+				FNewToolMenuDelegate MakeMenuDelegate = FNewToolMenuDelegate::CreateStatic(&CreatePinnedMenuDelegate, Settings, Index);
+				FUIAction TogglePinnedAction(
+					FExecuteAction::CreateLambda([Settings, Index]()
+						{
+							if (UMotionTrailToolOptions::FPinnedTrail* Trail = Settings->GetPinnedTrail(Index))
+							{
+								Settings->DeletePinned(Index);
+							}
+						}
+					),
+					FCanExecuteAction()
+				);
+
+				FText Label = Trail->TrailName;
+				FName Name = FName(*Label.ToString());
+				FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+					Name,
+					Label,
+					// TODO: Update this and other labels/tooltips in this file.
+					LOCTEXT("PinnenTrailtip", "Modify Pinned States"),
+					MakeMenuDelegate,
+					TogglePinnedAction,
+					EUserInterfaceActionType::Button,
+					false,
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Pinned")
+				);
+				PinnedTrails.AddEntry(Entry);
+
+			}
+		}
+	}
+}
+
+TSharedRef<SWidget> CreateFramesBeforeWidget(UMotionTrailToolOptions* Settings)
+{
+	// clang-format off
+	return
+		SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+				.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+				.WidthOverride(100.0f)
+				[
+					SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+						.Padding(FMargin(1.0f))
+						[
+							SNew(SSpinBox<int32>)
+								.IsEnabled_Lambda([Settings]() { return !Settings->bShowFullTrail; })
+								.MinValue(0)
+								.MaxValue(100)
+								.MinDesiredWidth(50)
+								.ToolTipText_Lambda(
+									[Settings]() -> FText
+									{
+										return FText::AsNumber(
+
+											Settings->FramesBefore
+										);
+									}
+								)
+								.Value_Lambda(
+									[Settings]() -> float
+									{
+										return Settings->FramesBefore;
+									}
+								)
+								.OnValueChanged_Lambda(
+									[Settings](float InValue)
+									{
+										Settings->FramesBefore = InValue;
+									}
+								)
+						]
+				]
+		];
+
+	// clang-format on
+}
+
+
+FToolMenuEntry CreateFramesBefore(UMotionTrailToolOptions* Settings)
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitWidget("FramesBefore", CreateFramesBeforeWidget(Settings), LOCTEXT("FramesBefore", "Frames Before"));
+	return Entry;
+}
+
+TSharedRef<SWidget> CreateFramesAfterWidget(UMotionTrailToolOptions* Settings)
+{
+	// clang-format off
+	return
+		SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+				.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+				.WidthOverride(100.0f)
+				[
+					SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+						.Padding(FMargin(1.0f))
+						[
+							SNew(SSpinBox<int32>)
+								.IsEnabled_Lambda([Settings]() { return !Settings->bShowFullTrail; })
+								.MinValue(0)
+								.MaxValue(100)
+								.MinDesiredWidth(50)
+								.ToolTipText_Lambda(
+									[Settings]() -> FText
+									{
+										return FText::AsNumber(
+
+											Settings->FramesAfter
+										);
+									}
+								)
+								.Value_Lambda(
+									[Settings]() -> float
+									{
+										return Settings->FramesAfter;
+									}
+								)
+								.OnValueChanged_Lambda(
+									[Settings](float InValue)
+									{
+										Settings->FramesAfter = InValue;
+									}
+								)
+						]
+				]
+		];
+
+	// clang-format on
+}
+
+FToolMenuEntry CreateFramesAfter(UMotionTrailToolOptions* Settings)
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitWidget("FramesAfter", CreateFramesAfterWidget(Settings), LOCTEXT("FramesAfter", "Frames After"));
+
+	return Entry;
+}
+
+TSharedRef<SWidget> CreateTrailStyleWidget(UMotionTrailToolOptions* Settings)
+{
+	// clang-format off
+	return
+
+		SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+				.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+				.WidthOverride(100.0f)
+				[
+					SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+						.Padding(FMargin(1.0f))
+						[
+							SNew(SComboButton)
+								.OnGetMenuContent_Lambda([Settings]()
+									{
+
+										FMenuBuilder MenuBuilder(true, NULL); //maybe todo look at settting these up with commands
+
+										MenuBuilder.BeginSection("TrailStyles");
+
+										TArray <TPair<FText, FText>>& TrailStyles = Settings->GetTrailStyles();
+										for (int32 Index = 0; Index < TrailStyles.Num(); ++Index)
+										{
+											FUIAction ItemAction(FExecuteAction::CreateUObject(Settings, &UMotionTrailToolOptions::SetTrailStyle, Index));
+											MenuBuilder.AddMenuEntry(TrailStyles[Index].Key, TAttribute<FText>(), FSlateIcon(), ItemAction);
+										}
+
+										MenuBuilder.EndSection();
+
+										return MenuBuilder.MakeWidget();
+									})
+								.ButtonContent()
+								[
+									SNew(SHorizontalBox)
+										+ SHorizontalBox::Slot()
+										[
+											SNew(STextBlock)
+												.Text_Lambda([Settings]()
+													{
+														const int32 Index = Settings->GetTrailStyleIndex();
+														const TArray <TPair<FText, FText>>& TrailStyles = Settings->GetTrailStyles();
+														return TrailStyles[Index].Key;
+													})
+												.ToolTipText_Lambda([Settings]()
+													{
+
+														const int32 Index = Settings->GetTrailStyleIndex();
+														const TArray <TPair<FText, FText>>& TrailStyles = Settings->GetTrailStyles();
+														return TrailStyles[Index].Value;
+													})
+										]
+
+								]
+						]
+				]
+		];
+
+	// clang-format on
+}
+
+
+FToolMenuEntry CreateTrailStyle(UMotionTrailToolOptions* Settings)
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitWidget("TrailStyle", CreateTrailStyleWidget(Settings), LOCTEXT("TrailStyle", "Trail Style"));
+
+	return Entry;
+}
+
+
+void CreatePinnedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settings)
+{
+	FToolMenuSection& PinnedSection = InSubMenu->AddSection("PinnedSection", LOCTEXT("PinnedSection", "Pinned"));
+
+	FUIAction PinSelectedAction(
+		FExecuteAction::CreateLambda([Settings]()
+			{
+				Settings->PinSelection();
+			}
+		),
+		FCanExecuteAction()
+	);
+
+	FToolMenuEntry PinSelected = FToolMenuEntry::InitMenuEntry(
+		"PinSelected",
+		LOCTEXT("PinSelected", "Pin Selected"),
+		LOCTEXT("PinSelectedTrails", "Pin Selected Trails"),
+		FSlateIcon(),
+		PinSelectedAction,
+		EUserInterfaceActionType::Button
+	);
+	PinSelected.InsertPosition.Name = PinSelected.Name;
+	PinSelected.InsertPosition.Position = EToolMenuInsertType::First;
+	PinnedSection.AddEntry(PinSelected);
+
+	FUIAction SelectSocketAction(
+		FExecuteAction::CreateLambda([Settings]()
+			{
+				// FIXME temp approach for selecting the parent
+				FSlateApplication::Get().DismissAllMenus();
+
+				static const FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
+
+				ActorPickerMode.BeginActorPickingMode(
+					FOnGetAllowedClasses(),
+					FOnShouldFilterActor::CreateLambda([](const AActor* InActor)
+						{
+							UActorComponent* Component = InActor->GetComponentByClass(USkeletalMeshComponent::StaticClass());
+							return Component != nullptr;
+						}),
+					FOnActorSelected::CreateLambda([Settings](AActor* InActor)
+						{
+							FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+							TSharedPtr< ILevelEditor > LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+
+							if (USkeletalMeshComponent* Component = Cast<USkeletalMeshComponent>(InActor->GetComponentByClass(USkeletalMeshComponent::StaticClass())))
+							{
+								TSharedPtr<SWidget> MenuWidget =
+									SNew(SSocketChooserPopup)
+									.SceneComponent(Component)
+									.OnSocketChosen_Lambda([Settings, Component](FName InSocketName) mutable
+										{
+											Settings->PinComponent(Component, InSocketName);
+										}
+									);
+								// Create as context menu
+								FSlateApplication::Get().PushMenu(
+									LevelEditor.ToSharedRef(),
+									FWidgetPath(),
+									MenuWidget.ToSharedRef(),
+									FSlateApplication::Get().GetCursorPos(),
+									FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+								);
+							}
+						})
+				);
+			}
+		),
+		FCanExecuteAction()
+	);
+
+	FToolMenuEntry SelectSocket = FToolMenuEntry::InitMenuEntry(
+		"SelectSocket",
+		LOCTEXT("SelectSocket", "Pin Socket"),
+		LOCTEXT("SelectSocketTrails", "Pin a Skeletal Mesh Socket by selecting it"),
+		FSlateIcon(),
+		SelectSocketAction,
+		EUserInterfaceActionType::Button
+	);
+	SelectSocket.InsertPosition.Name = SelectSocket.Name;
+
+
+	PinnedSection.AddEntry(SelectSocket);
+
+	FUIAction UnpinAllAction(
+		FExecuteAction::CreateLambda([Settings]()
+			{
+				int32 NumPinned = Settings->GetNumPinned();
+				for (int32 Index = NumPinned - 1; Index >= 0; --Index)
+				{
+					Settings->DeletePinned(Index);
+				}
+			}
+		),
+		FCanExecuteAction()
+	);
+
+	FToolMenuEntry UnpinAll = FToolMenuEntry::InitMenuEntry(
+		"UnpinAll",
+		LOCTEXT("UnpinAll", "Unpin All"),
+		LOCTEXT("UnpinAllTrails", "Unpin All Trails"),
+		FSlateIcon(),
+		UnpinAllAction,
+		EUserInterfaceActionType::Button
+	);
+	UnpinAll.InsertPosition.Name = UnpinAll.Name;
+
+
+
+	PinnedSection.AddEntry(UnpinAll);
+
+	//add pinned items
+	if (Settings->GetNumPinned() > 0)
+	{
+		FToolMenuSection& PinnedTrails = InSubMenu->AddSection("PinnedTrails", LOCTEXT("PinnedTrails", "Pinned Trails"));
+		CreatePinnedItems(Settings, PinnedTrails);
+	}
+
+}
+
+TSharedRef<SWidget> CreateTrailColorWidget(UMotionTrailToolOptions* Settings, FName PropertyName)
+{
+	// clang-format off
+	return
+
+		SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+				.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+				.WidthOverride(100.0f)
+				[
+					SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+						.Padding(FMargin(1.0f))
+						[
+							SNew(SColorBlock).IsEnabled(true)
+								//.Size(FVector2D(6.0, 38.0))
+								.Color_Lambda([Settings, PropertyName]()
+									{
+										FTrackInstancePropertyBindings Binding(PropertyName, PropertyName.ToString());
+										FLinearColor Color = Binding.GetCurrentValue<FLinearColor>(*Settings);
+										return Color;
+									}
+								)
+
+								.OnMouseButtonDown_Lambda([Settings, PropertyName](const FGeometry&, const FPointerEvent&)
+									{
+
+										FColorPickerArgs PickerArgs;
+										PickerArgs.bUseAlpha = false;
+										FTrackInstancePropertyBindings Binding(PropertyName, PropertyName.ToString());
+										FLinearColor Color = Binding.GetCurrentValue<FLinearColor>(*Settings);
+										PickerArgs.InitialColor = Color;
+										PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateLambda([Settings, PropertyName](FLinearColor Color)
+											{
+												FTrackInstancePropertyBindings Binding(PropertyName, PropertyName.ToString());
+												Binding.CallFunction<FLinearColor>(*Settings, Color);
+												FPropertyChangedEvent Event(Binding.GetProperty(*Settings));
+												Settings->PostEditChangeProperty(Event);
+											});
+										OpenColorPicker(PickerArgs);
+										return FReply::Handled();
+									})
+						]
+				]
+		];
+
+	// clang-format on
+}
+
+FToolMenuEntry CreateTrailColor(UMotionTrailToolOptions* Settings, FName PropertyName)
+{
+	FText Text = FText::FromString(PropertyName.ToString());
+	FToolMenuEntry Entry = FToolMenuEntry::InitWidget(PropertyName, CreateTrailColorWidget(Settings, PropertyName), Text);
+
+	return Entry;
+}
+
+TSharedRef<SWidget> CreateDoublePropertyWidget(UMotionTrailToolOptions* Settings, FName PropertyName)
+{
+	// clang-format off
+	return
+		SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+				.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+				.WidthOverride(100.0f)
+				[
+					SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+						.Padding(FMargin(1.0f))
+						[
+							SNew(SSpinBox<double>)
+								.MinValue(0)
+								.MaxValue(100)
+								.MinDesiredWidth(50)
+								.ToolTipText_Lambda(
+									[Settings, PropertyName]() -> FText
+									{
+										FTrackInstancePropertyBindings Binding(PropertyName, PropertyName.ToString());
+										double Value = Binding.GetCurrentValue<double>(*Settings);
+										return FText::AsNumber(
+											Value
+										);
+									}
+								)
+								.Value_Lambda(
+									[Settings, PropertyName]() -> double
+									{
+										FTrackInstancePropertyBindings Binding(PropertyName, PropertyName.ToString());
+										double Value = Binding.GetCurrentValue<double>(*Settings);
+										return Value;
+									}
+								)
+								.OnValueChanged_Lambda(
+									[Settings, PropertyName](double InValue)
+									{
+										FTrackInstancePropertyBindings Binding(PropertyName, PropertyName.ToString());
+										Binding.CallFunction<double>(*Settings, InValue);
+										FPropertyChangedEvent Event(Binding.GetProperty(*Settings));
+										Settings->PostEditChangeProperty(Event);
+									}
+								)
+						]
+				]
+		];
+
+	// clang-format on
+}
+
+FToolMenuEntry CreateDoubleProperty(UMotionTrailToolOptions* Settings, FName PropertyName)
+{
+	FText Text = FText::FromString(PropertyName.ToString());
+	FToolMenuEntry Entry = FToolMenuEntry::InitWidget(PropertyName, CreateDoublePropertyWidget(Settings, PropertyName), Text);
+
+	return Entry;
+}
+
+
+void CreateAdvancedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settings)
+{
+	FToolMenuSection& TrailSettings = InSubMenu->AddSection("TrailSettings", LOCTEXT("TrailSettings", "Trail Settings"));
+
+	{
+		FUIAction Action;
+
+		Action.ExecuteAction = FExecuteAction::CreateLambda(
+			[Settings]() -> void
+			{
+				Settings->bShowKeys = !Settings->bShowKeys;
+				FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowKeys)));
+				Settings->PostEditChangeProperty(Event);
+			}
+		);
+		Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+			[Settings]() -> ECheckBoxState
+			{
+				return Settings->bShowKeys ? ECheckBoxState::Checked
+					: ECheckBoxState::Unchecked;
+			}
+		);
+
+		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+			"ShowKeys",
+			LOCTEXT("ShowKeys", "Show Keys"),
+			LOCTEXT("ShowKeysTooltip", "Show keys"),
+			FSlateIcon(),
+			Action,
+			EUserInterfaceActionType::Check
+		);
+		TrailSettings.AddEntry(Entry);
+	}
+
+	{
+		FUIAction Action;
+
+		Action.ExecuteAction = FExecuteAction::CreateLambda(
+			[Settings]() -> void
+			{
+				Settings->bShowMarks = !Settings->bShowMarks;
+				FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowMarks)));
+				Settings->PostEditChangeProperty(Event);
+			}
+		);
+		Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+			[Settings]() -> ECheckBoxState
+			{
+				return Settings->bShowMarks ? ECheckBoxState::Checked
+					: ECheckBoxState::Unchecked;
+			}
+		);
+
+		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+			"ShowMarks",
+			LOCTEXT("ShowMarks", "Show Marks"),
+			LOCTEXT("ShowMarksTooltip", "Show Marks"),
+			FSlateIcon(),
+			Action,
+			EUserInterfaceActionType::Check
+		);
+		TrailSettings.AddEntry(Entry);
+	}
+	{
+		const FName DoubleProperty("KeySize");
+		TrailSettings.AddEntry(CreateDoubleProperty(Settings, DoubleProperty));
+	}
+
+	{
+		const FName DoubleProperty("MarkSize");
+		TrailSettings.AddEntry(CreateDoubleProperty(Settings, DoubleProperty));
+	}
+	{
+		const FName DoubleProperty("TrailThickness");
+		TrailSettings.AddEntry(CreateDoubleProperty(Settings, DoubleProperty));
+	}
+
+	FToolMenuSection& ColorSettings = InSubMenu->AddSection("ColorSettings", LOCTEXT("ColorSettings", "Color Settings"));
+	{
+		const FName ColorProperty("DefaultColor");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+	}
+	{
+		const FName ColorProperty("TimePreColor");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+	}
+	{
+		const FName ColorProperty("TimePostColor");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+	}
+	{
+		const FName ColorProperty("DashPreColor");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+	}
+	{
+		const FName ColorProperty("DashPostColor");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+	}
+	{
+		const FName ColorProperty("KeyColor");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+	}
+
+
+}
+
+void CreateMotionTrailMenu(UToolMenu* InMenu)
+{
+	if (!InMenu)
+	{
+		return;
+	}
+
+	FToolMenuSection& PathModeSection = InMenu->AddSection("PathModeSection", LOCTEXT("PathMode", "Path Mode"));
+	UMotionTrailToolOptions* Settings = GetMutableDefault<UMotionTrailToolOptions>();
+
+
+	//show full trail
+	{
+		FUIAction Action;
+
+		Action.ExecuteAction = FExecuteAction::CreateLambda(
+			[Settings]() -> void
+			{
+				Settings->bShowFullTrail = !Settings->bShowFullTrail;
+				FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowFullTrail)));
+				Settings->PostEditChangeProperty(Event);
+			}
+		);
+		Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+			[Settings]() -> ECheckBoxState
+			{
+				return Settings->bShowFullTrail ? ECheckBoxState::Checked
+					: ECheckBoxState::Unchecked;
+			}
+		);
+
+		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+			"FullTrail",
+			LOCTEXT("FullTrailLabel", "Full trail"),
+			LOCTEXT("FullTrailTooltip", "Show full trail"),
+			FSlateIcon(),
+			Action,
+			EUserInterfaceActionType::RadioButton
+		);
+		PathModeSection.AddEntry(Entry);
+	}
+	//set frames (oppposite of full trail basically)
+	{
+		FUIAction Action;
+
+		Action.ExecuteAction = FExecuteAction::CreateLambda(
+			[Settings]() -> void
+			{
+				Settings->bShowFullTrail = !Settings->bShowFullTrail;
+				FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowFullTrail)));
+				Settings->PostEditChangeProperty(Event);
+			}
+		);
+		Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+			[Settings]() -> ECheckBoxState
+			{
+				return Settings->bShowFullTrail == false ? ECheckBoxState::Checked
+					: ECheckBoxState::Unchecked;
+			}
+		);
+
+		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+			"Set Frames",
+			LOCTEXT("SetFramesLabel", "Set Frames"),
+			LOCTEXT("SetframesTooltip", "Specify frame range"),
+			FSlateIcon(),
+			Action,
+			EUserInterfaceActionType::RadioButton
+		);
+		PathModeSection.AddEntry(Entry);
+	}
+	PathModeSection.AddEntry(CreateFramesBefore(Settings));
+	PathModeSection.AddEntry(CreateFramesAfter(Settings));
+
+	CreatePinnedSubMenu(InMenu, Settings);
+	/* in case design wants to go back to a subment
+	FToolMenuSection& PinnedSection = InMenu->AddSection(TEXT("Pinned"), LOCTEXT("Pinned", "Pinned"));
+	PinnedSection.AddSubMenu(TEXT("PinnedItems"), LOCTEXT("PinnedItems", "Pinned Items"), LOCTEXT("PinnedItems_tooltip", "Managed pinned motion trails"),
+		FNewToolMenuDelegate::CreateLambda([Settings](UToolMenu* InSubMenu)
+			{
+				CreatePinnedSubMenu(InSubMenu, Settings);
+
+			}));
+
+			*/
+	FToolMenuSection& PathOptionsMenu = InMenu->AddSection(TEXT("PathOptions"), LOCTEXT("PathOptions", "Path Options"));
+	//show selected trails
+	{
+		FUIAction Action;
+
+		Action.ExecuteAction = FExecuteAction::CreateLambda(
+			[Settings]() -> void
+			{
+				Settings->bShowSelectedTrails = !Settings->bShowSelectedTrails;
+				FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowSelectedTrails)));
+				Settings->PostEditChangeProperty(Event);
+			}
+		);
+		Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+			[Settings]() -> ECheckBoxState
+			{
+				return Settings->bShowSelectedTrails ? ECheckBoxState::Checked
+					: ECheckBoxState::Unchecked;
+			}
+		);
+
+		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+			"ShowSelectedtrails",
+			LOCTEXT("ShowSelectedtrailsLabel", "Show Trails On Selection"),
+			LOCTEXT("ShowSelectedtrailsLabelTooltip", "Show trails on selected sequencer items."),
+			FSlateIcon(),
+			Action,
+			EUserInterfaceActionType::ToggleButton
+		);
+		PathOptionsMenu.AddEntry(Entry);
+
+	}
+	PathOptionsMenu.AddEntry(CreateTrailStyle(Settings));
+
+	PathOptionsMenu.AddSubMenu(TEXT("Advanced"), LOCTEXT("Advanced", "Advanced"), LOCTEXT("Advanced_tooltip", "Advanced display options"),
+		FNewToolMenuDelegate::CreateLambda([Settings](UToolMenu* InSubMenu)
+			{
+				CreateAdvancedSubMenu(InSubMenu, Settings);
+
+			}));
+
+}
 void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FName InMenuName)
 {
 	FToolMenuOwnerScoped ScopeOwner(UE::ControlRig::Private::ControlRigOwnerName);
@@ -63,7 +886,6 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 			);
 			// We want to appear early in the section.
 			Entry.InsertPosition.Position = EToolMenuInsertType::First;
-			Entry.SetShowInToolbarTopLevel(true);
 			GizmoSection.AddEntry(Entry);
 		}
 
@@ -100,11 +922,128 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 			);
 			// We want to appear early in the section.
 			Entry.InsertPosition.Position = EToolMenuInsertType::First;
-			Entry.SetShowInToolbarTopLevel(true);
 			GizmoSection.AddEntry(Entry);
 		}
 	}
+	{
 
+		FToolMenuSection& PreviewToolsSection  = Menu->FindOrAddSection("PreviewTools", LOCTEXT("PreviewToolsLabel", "Preview Tools"));
+		{
+			// Add "Temporary Pivot" checkbox.
+			{
+				FUIAction Action;
+
+				Action.ExecuteAction = FExecuteAction::CreateLambda(
+					[]() -> void
+					{
+						if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+						{
+							TSharedPtr<ILevelEditor> LevelEditorPtr = LevelEditorModule->GetLevelEditorInstance().Pin();
+							if (LevelEditorPtr.IsValid())
+							{
+								FString ActiveToolName = LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->GetActiveToolName(EToolSide::Left);							
+								if (ActiveToolName == TEXT("SequencerPivotTool"))
+								{
+									LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->DeactivateTool(EToolSide::Left, EToolShutdownType::Completed);
+								}
+								else
+								{
+									LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->SelectActiveToolType(EToolSide::Left, TEXT("SequencerPivotTool"));
+									LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->ActivateTool(EToolSide::Left);
+								}
+							}
+						}
+					}
+				);
+				Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+					[]() -> ECheckBoxState
+					{
+						if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+						{
+							TSharedPtr<ILevelEditor> LevelEditorPtr = LevelEditorModule->GetLevelEditorInstance().Pin();
+							if (LevelEditorPtr.IsValid())
+							{
+								FString ActiveToolName = LevelEditorPtr->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->GetActiveToolName(EToolSide::Left);
+								if (ActiveToolName == TEXT("SequencerPivotTool"))
+								{
+									return ECheckBoxState::Checked;
+								}
+							}
+						}
+						return  ECheckBoxState::Unchecked;
+					}
+				);
+
+				FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+					"TemporaryPivot",
+					LOCTEXT("TemporaryPivotLabel", "Temporary Pivot"),
+					LOCTEXT(
+						"TemporaryPivotTooltip",
+						"Toggle Temporary Pivot Tool"
+					),
+					FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.TemporaryPivot")),
+					Action,
+					EUserInterfaceActionType::ToggleButton
+				);
+				Entry.SetShowInToolbarTopLevel(true);
+				PreviewToolsSection.AddEntry(Entry);
+			}
+		}
+		
+		FNewToolMenuDelegate MakeMenuDelegate = FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* Submenu)
+			{
+				UMotionTrailToolOptions* Settings = GetMutableDefault<UMotionTrailToolOptions>();
+				{
+					CreateMotionTrailMenu(Submenu);
+				}
+
+			}
+		);
+
+		UMotionTrailToolOptions* Settings = GetMutableDefault<UMotionTrailToolOptions>();
+
+		// Create the checkbox actions for the MotionPaths submenu itself.
+		FToolUIAction CheckboxMenuAction;
+		{
+			CheckboxMenuAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
+				[Settings](const FToolMenuContext& Context) -> void
+				{
+					Settings->bShowTrails = !Settings->bShowTrails;
+					FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
+					Settings->PostEditChangeProperty(ShowTrailEvent);
+				}
+			);
+			CheckboxMenuAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
+				[Settings](const FToolMenuContext& Context) -> ECheckBoxState
+				{
+					if (Settings->bShowTrails)
+					{
+						return ECheckBoxState::Checked;
+					}
+					else
+					{
+						return ECheckBoxState::Unchecked;
+					}
+				}
+			);
+		}
+
+		FToolMenuEntry MotionPathsSubmenu = FToolMenuEntry::InitSubMenu(
+			"MotionPaths",
+			LOCTEXT("MotionPathsLabel", "Motion Paths"),
+			// TODO: Update this and other labels/tooltips in this file.
+			LOCTEXT("MotionPathsTooltip", "Check to enable motion paths. Submenu contains settings for motion paths."),
+			MakeMenuDelegate,
+			CheckboxMenuAction,
+			EUserInterfaceActionType::ToggleButton,
+			false,
+			FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.EditableMotionTrails"))
+		);
+		MotionPathsSubmenu.SetShowInToolbarTopLevel(true);
+
+		PreviewToolsSection.AddEntry(MotionPathsSubmenu);
+	}
 	{
 		FToolMenuSection& SelectionSection = Menu->FindOrAddSection("Selection");
 
@@ -143,9 +1082,8 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 	}
 }
 
-void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(
-	const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList
-)
+
+void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(const FName InMenuName)
 {
 	FToolMenuOwnerScoped ScopeOwner(UE::ControlRig::Private::ControlRigOwnerName);
 
@@ -157,195 +1095,196 @@ void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(
 		LOCTEXT("AnimationLabel", "Animation"),
 		LOCTEXT("AnimationTooltip", "Animation-related show flags"),
 		FNewToolMenuDelegate::CreateLambda(
-			[WeakCommandList = InCommandList.ToWeakPtr()](UToolMenu* AnimationShowFlagsSubmenu)
+			[](UToolMenu* AnimationShowFlagsSubmenu)
 			{
 				FToolMenuSection& UnnamedSection = AnimationShowFlagsSubmenu->FindOrAddSection(NAME_None);
 
-				// TODO: These don't work because the commands have not yet been bound.
-				if (const TSharedPtr<const FUICommandList>& CommandList = WeakCommandList.Pin())
+				if (UControlRigEditModeSettings* const Settings = GetMutableDefault<UControlRigEditModeSettings>())
 				{
-					UnnamedSection.AddMenuEntryWithCommandList(
-						FControlRigEditorCommands::Get().ToggleDrawAxesOnSelection, CommandList
-					);
-					UnnamedSection.AddMenuEntryWithCommandList(
-						FControlRigEditorCommands::Get().ToggleControlsAsOverlay, CommandList
-					);
-					UnnamedSection.AddMenuEntryWithCommandList(
-						FControlRigEditorCommands::Get().ToggleControlVisibility, CommandList
-					);
-					UnnamedSection.AddMenuEntryWithCommandList(FControlRigEditorCommands::Get().ToggleDrawNulls, CommandList);
-					UnnamedSection.AddMenuEntryWithCommandList(FControlRigEditorCommands::Get().ToggleDrawSockets, CommandList);
-				}
-
-				FNewToolMenuDelegate MakeMenuDelegate = FNewToolMenuDelegate::CreateLambda(
-					[](UToolMenu* Submenu)
 					{
-						UMotionTrailToolOptions* Settings = GetMutableDefault<UMotionTrailToolOptions>();
-
-						// TODO: This section needs to be completed to show all radio buttons. Perhaps the settings
-						// object should be updated to better match the design, or the design updated to match what the
-						// settings object can express.
-						{
-							FToolMenuSection& PathModeSection =
-								Submenu->FindOrAddSection("PathMode", LOCTEXT("PathModeLabel", "Path Mode"));
-
-							// Add "Full Trail" radio button.
+						FUIAction Action;
+						Action.ExecuteAction = FExecuteAction::CreateLambda(
+							[Settings]() -> void
 							{
-								FUIAction Action;
-
-								Action.ExecuteAction = FExecuteAction::CreateLambda(
-									[Settings]() -> void
-									{
-										Settings->bShowFullTrail = true;
-										Settings->PostEditChange();
-									}
-								);
-								Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
-									[Settings]() -> ECheckBoxState
-									{
-										return Settings->bShowFullTrail ? ECheckBoxState::Checked
-																		: ECheckBoxState::Unchecked;
-									}
-								);
-
-								FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
-									"FullTrail",
-									LOCTEXT("FullTrailLabel", "Full trail"),
-									LOCTEXT("FullTrailTooltip", "Whether or not to show the full motion trail."),
-									FSlateIcon(),
-									Action,
-									EUserInterfaceActionType::RadioButton
-								);
-								PathModeSection.AddEntry(Entry);
+								Settings->bDisplayAxesOnSelection = !Settings->bDisplayAxesOnSelection;
 							}
-						}
-
-						{
-							FToolMenuSection& PathOptionsSection =
-								Submenu->FindOrAddSection("PathOptions", LOCTEXT("PathOptionsLabel", "Path Options"));
-
-							// Add "Show Keys" checkbox.
+						);
+						Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+							[Settings]() -> ECheckBoxState
 							{
-								FUIAction Action;
-
-								Action.ExecuteAction = FExecuteAction::CreateLambda(
-									[Settings]() -> void
-									{
-										Settings->bShowKeys = !Settings->bShowKeys;
-										Settings->PostEditChange();
-									}
-								);
-								Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
-									[Settings]() -> ECheckBoxState
-									{
-										return Settings->bShowKeys ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-									}
-								);
-
-								FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
-									"ShowKeys",
-									LOCTEXT("ShowKeysLabel", "Show Keys"),
-									LOCTEXT("ShowKeysTooltip", "Whether or not to show keys on the motion trail."),
-									FSlateIcon(),
-									Action,
-									EUserInterfaceActionType::ToggleButton
-								);
-								PathOptionsSection.AddEntry(Entry);
+								return Settings->bDisplayAxesOnSelection ? ECheckBoxState::Checked
+									: ECheckBoxState::Unchecked;
 							}
+						);
 
-							// TODO: This currently only uses FramesBefore. This should be updated to support all cases.
-							TSharedRef<SWidget> FramesShownWidget =
-								// clang-format off
-								SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.FillWidth(0.9f)
-								[
-									SNew(SSpinBox<int32>)
-										.MinValue(0)
-										.MaxValue(100)
-										.MinDesiredWidth(100)
-										.ToolTipText_Lambda(
-											[Settings]() -> FText
-											{
-												return FText::AsNumber(
-													
-													Settings->FramesBefore
-												);
-											}
-										)
-										.Value_Lambda(
-											[Settings]() -> float
-											{
-												return Settings->FramesBefore;
-											}
-										)
-										.OnValueChanged_Lambda(
-											[Settings](float InValue)
-											{
-												Settings->FramesBefore = InValue;
-											}
-										)
-								]
-								+ SHorizontalBox::Slot()
-								.FillWidth(0.1f);
-							// clang-format on
-							PathOptionsSection.AddEntry(FToolMenuEntry::InitWidget(
-								"FramesShown", FramesShownWidget, LOCTEXT("FramesShownLabel", "Frames Shown")
-							));
-						}
+						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+							"AxisOnSelection",
+							LOCTEXT("AxisOnSelectionLabel", "Axis On Selection"),
+							LOCTEXT("AxisOnSelectionTooltip", "Should we show axes for the selected elements"),
+							FSlateIcon(),
+							Action,
+							EUserInterfaceActionType::RadioButton
+						);
+						UnnamedSection.AddEntry(Entry);
+
 					}
-				);
-
-				UMotionTrailToolOptions* Settings = GetMutableDefault<UMotionTrailToolOptions>();
-
-				// Create the checkbox actions for the MotionPaths submenu itself.
-				FToolUIAction CheckboxMenuAction;
-				{
-					CheckboxMenuAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
-						[Settings](const FToolMenuContext& Context) -> void
-						{
-							Settings->bShowTrails = !Settings->bShowTrails;
-						}
-					);
-					CheckboxMenuAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
-						[Settings](const FToolMenuContext& Context) -> ECheckBoxState
-						{
-							if (Settings->bShowTrails)
-							{
-								return ECheckBoxState::Checked;
-							}
-							else
-							{
-								return ECheckBoxState::Unchecked;
-							}
-						}
-					);
-				}
-
-				FToolMenuEntry MotionPathsSubmenu = FToolMenuEntry::InitSubMenu(
-					"MotionPaths",
-					LOCTEXT("MotionPathsLabel", "Motion Paths"),
-					// TODO: Update this and other labels/tooltips in this file.
-					LOCTEXT("MotionPathsTooltip", "Check to enable motion paths. Submenu contains settings for motion paths."),
-					MakeMenuDelegate,
-					CheckboxMenuAction,
-					EUserInterfaceActionType::ToggleButton,
-					false,
-					// TODO: Temporary icon.
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "AnimGraph.Attribute.InertialBlending.Icon")
-				);
-				MotionPathsSubmenu.SetShowInToolbarTopLevel(true);
-				// Override the label when this item is raised to the top-level toolbar.
-				MotionPathsSubmenu.ToolBarData.LabelOverride = TAttribute<FText>::CreateLambda(
-					[Settings]() -> FText
 					{
-						// TODO: This only uses the FramesBefore value at the moment. It should be updated.
-						const int32 FramesShown = Settings->FramesBefore;
-						return FText::AsNumber(FramesShown);
-					}
-				);
+						FUIAction Action;
+						Action.ExecuteAction = FExecuteAction::CreateLambda(
+							[Settings]() -> void
+							{
+								Settings->bDisplayHierarchy = !Settings->bDisplayHierarchy;
+							}
+						);
+						Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+							[Settings]() -> ECheckBoxState
+							{
+								return Settings->bDisplayHierarchy ? ECheckBoxState::Checked
+									: ECheckBoxState::Unchecked;
+							}
+						);
 
-				UnnamedSection.AddEntry(MotionPathsSubmenu);
+						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+							"Hierarchy",
+							LOCTEXT("HierarchyLabel", "Hierarchy"),
+							LOCTEXT("HierarchyTooltip", "Whether to show all bones in the hierarchy"),
+							FSlateIcon(),
+							Action,
+							EUserInterfaceActionType::RadioButton
+						);
+						UnnamedSection.AddEntry(Entry);
+					}
+					{
+						FUIAction Action;
+						Action.ExecuteAction = FExecuteAction::CreateLambda(
+							[Settings]() -> void
+							{
+								Settings->bShowControlsAsOverlay = !Settings->bShowControlsAsOverlay;
+							}
+						);
+						Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+							[Settings]() -> ECheckBoxState
+							{
+								return Settings->bShowControlsAsOverlay ? ECheckBoxState::Checked
+									: ECheckBoxState::Unchecked;
+							}
+						);
+
+						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+							"ControlsAsOverlay",
+							LOCTEXT("ControlsAsOverlayLabel", "Controls As Overlay"),
+							LOCTEXT("ControlsAsOverlaylTooltip", "Whether to show controls as overlay"),
+							FSlateIcon(),
+							Action,
+							EUserInterfaceActionType::RadioButton
+						);
+						UnnamedSection.AddEntry(Entry);
+					}
+					{
+						FUIAction Action;
+						Action.ExecuteAction = FExecuteAction::CreateLambda(
+							[Settings]() -> void
+							{
+								Settings->bHideControlShapes = !Settings->bHideControlShapes;
+							}
+						);
+						Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+							[Settings]() -> ECheckBoxState
+							{
+								return Settings->bHideControlShapes == false ? ECheckBoxState::Checked
+									: ECheckBoxState::Unchecked;
+							}
+						);
+
+						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+							"ControlShapes",
+							LOCTEXT("ControlShapesLabel", "Control Shapes"),
+							LOCTEXT("ControlShapesTooltip", "Should we always hide control shapes in viewport"),
+							FSlateIcon(),
+							Action,
+							EUserInterfaceActionType::RadioButton
+						);
+						UnnamedSection.AddEntry(Entry);
+					}
+					{
+						FUIAction Action;
+						Action.ExecuteAction = FExecuteAction::CreateLambda(
+							[Settings]() -> void
+							{
+								Settings->bDisplayNulls = !Settings->bDisplayNulls;
+							}
+						);
+						Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+							[Settings]() -> ECheckBoxState
+							{
+								return Settings->bDisplayNulls ? ECheckBoxState::Checked
+									: ECheckBoxState::Unchecked;
+							}
+						);
+
+						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+							"Nulls",
+							LOCTEXT("NullsLabel", "Nulls"),
+							LOCTEXT("NullTooltip", "Whether to show all nulls in the hierarchy"),
+							FSlateIcon(),
+							Action,
+							EUserInterfaceActionType::RadioButton
+						);
+						UnnamedSection.AddEntry(Entry);
+					}
+					{
+						FUIAction Action;
+						Action.ExecuteAction = FExecuteAction::CreateLambda(
+							[Settings]() -> void
+							{
+								Settings->bShowAllProxyControls = !Settings->bShowAllProxyControls;
+							}
+						);
+						Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+							[Settings]() -> ECheckBoxState
+							{
+								return Settings->bShowAllProxyControls ? ECheckBoxState::Checked
+									: ECheckBoxState::Unchecked;
+							}
+						);
+
+						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+							"ProxyControls",
+							LOCTEXT("ProxyControlsLabel", "Proxy Controls"),
+							LOCTEXT("ProxyControlsTooltip", "Whether to show Proxy Controls"),
+							FSlateIcon(),
+							Action,
+							EUserInterfaceActionType::RadioButton
+						);
+						UnnamedSection.AddEntry(Entry);
+					}
+					{
+						FUIAction Action;
+						Action.ExecuteAction = FExecuteAction::CreateLambda(
+							[Settings]() -> void
+							{
+								Settings->bDisplaySockets = !Settings->bDisplaySockets;
+							}
+						);
+						Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+							[Settings]() -> ECheckBoxState
+							{
+								return Settings->bDisplaySockets ? ECheckBoxState::Checked
+									: ECheckBoxState::Unchecked;
+							}
+						);
+
+						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+							"Sockets",
+							LOCTEXT("SocketsLabel", "Sockets"),
+							LOCTEXT("SocketsTooltip", "Whether to show Sockets"),
+							FSlateIcon(),
+							Action,
+							EUserInterfaceActionType::RadioButton
+						);
+						UnnamedSection.AddEntry(Entry);
+					}
+				}
 			}
 		),
 		false,

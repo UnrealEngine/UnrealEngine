@@ -15,6 +15,7 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 
+
 namespace UE
 {
 namespace SequencerAnimTools
@@ -46,20 +47,22 @@ void FMotionTraiMovieScenelKeyTool::Render(const FGuid& Guid, const FSceneView* 
 		ClearSelection();
 		return;
 	}
+	const FTransform OffsetTransform = OwningTrail->GetOffsetTransform();
+	const FTransform ParentSpaceTransform = OwningTrail->GetParentSpaceTransform();
 	const bool bHitTesting = PDI && PDI->IsHitTesting();
 	const float KeySize = UMotionTrailToolOptions::GetTrailOptions()->KeySize;
 	for (const TPair<FFrameNumber, TUniquePtr<FTrailKeyInfo>>& FrameKeyPair : Keys.Keys)
 	{
-		if (OwningTrail->GetDrawInfo()->GetCachedViewRange().Contains(OwningTrail->WeakSequencer.Pin()->GetFocusedTickResolution().AsSeconds(FrameKeyPair.Value->FrameNumber)))
+		if (CachedViewFrameRange.Contains(FrameKeyPair.Value->FrameNumber))
 		{
 			FLinearColor KeyColor = CachedSelection.Contains(FrameKeyPair.Value.Get()) ? FLinearColor(1.0,1.0,0.0f) :  UMotionTrailToolOptions::GetTrailOptions()->KeyColor;
-
+			const FTransform Transform = FrameKeyPair.Value->Transform * OffsetTransform * ParentSpaceTransform;
 			if (bHitTesting)
 			{
-				PDI->SetHitProxy(new HMotionTrailMovieSceneKeyProxy(Guid, FrameKeyPair.Value->Transform, FrameKeyPair.Value.Get()));
+				PDI->SetHitProxy(new HMotionTrailMovieSceneKeyProxy(Guid, Transform, FrameKeyPair.Value.Get()));
 			}
 
-			PDI->DrawPoint(FrameKeyPair.Value->Transform.GetLocation(), KeyColor, KeySize, SDPG_MAX);
+			PDI->DrawPoint(Transform.GetLocation(), KeyColor, KeySize, SDPG_MAX);
 
 			if (bHitTesting)
 			{
@@ -71,6 +74,8 @@ void FMotionTraiMovieScenelKeyTool::Render(const FGuid& Guid, const FSceneView* 
 
 void FMotionTraiMovieScenelKeyTool::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 {
+	return;
+	/* no longer show frame number 
 	const bool bIsVisible = (UMotionTrailToolOptions::GetTrailOptions()->bShowKeys && UMotionTrailToolOptions::GetTrailOptions()->bShowFrameNumber);
 	if (!bIsVisible)
 	{
@@ -79,17 +84,21 @@ void FMotionTraiMovieScenelKeyTool::DrawHUD(const FSceneView* View, FCanvas* Can
 
 	FFrameRate TickResolution = OwningTrail->GetSequencer()->GetFocusedTickResolution();
 	FFrameRate DisplayRate = OwningTrail->GetSequencer()->GetFocusedDisplayRate();
+	const FTransform OffsetTransform = OwningTrail->GetOffsetTransform();
+	const FTransform ParentSpaceTransform = OwningTrail->GetParentSpaceTransform();
 
 	const float KeySize = UMotionTrailToolOptions::GetTrailOptions()->KeySize;
 	for (const TPair<FFrameNumber, TUniquePtr<FTrailKeyInfo>>& FrameKeyPair : Keys.Keys)
 	{
-		if (OwningTrail->GetDrawInfo()->GetCachedViewRange().Contains(OwningTrail->WeakSequencer.Pin()->GetFocusedTickResolution().AsSeconds(FrameKeyPair.Value->FrameNumber)))
+		if (CachedViewFrameRange.Contains(FrameKeyPair.Value->FrameNumber))
 		{
 			FLinearColor KeyColor = CachedSelection.Contains(FrameKeyPair.Value.Get()) ? FLinearColor(1.0, 1.0, 0.0f) : UMotionTrailToolOptions::GetTrailOptions()->KeyColor;
 
 
 			FVector2D PixelLocation;
-			if (View->WorldToPixel(FrameKeyPair.Value->Transform.GetLocation(), PixelLocation))
+			const FTransform Transform = FrameKeyPair.Value->Transform * OffsetTransform * ParentSpaceTransform;
+
+			if (View->WorldToPixel(Transform.GetLocation(), PixelLocation))
 			{
 				PixelLocation /= Canvas->GetDPIScale();
 
@@ -102,16 +111,32 @@ void FMotionTraiMovieScenelKeyTool::DrawHUD(const FSceneView* View, FCanvas* Can
 			}
 		}
 	}
+	*/
 }
 
 bool FMotionTraiMovieScenelKeyTool::IsSelected(FVector& OutVectorPosition) const
 {
 	if (CachedSelection.Num() > 0)
 	{
+		UpdateSelectedKeysTransform();
 		OutVectorPosition = SelectedKeysTransform.GetLocation();
 		return true;
 	}
 	return false;
+}
+
+void FMotionTraiMovieScenelKeyTool::GetSelectedKeyPositions(TArray<FVector>& OutPositions) const
+{
+	if (CachedSelection.Num() > 0)
+	{
+		const FTransform OffsetTransform = OwningTrail->GetOffsetTransform();
+		const FTransform ParentSpaceTransform = OwningTrail->GetParentSpaceTransform();
+		for (FTrailKeyInfo* KeyInfo : CachedSelection)
+		{
+			const FTransform Transform = KeyInfo->Transform * OffsetTransform * ParentSpaceTransform;
+			OutPositions.Add(Transform.GetLocation());
+		}
+	}
 }
 
 bool FMotionTraiMovieScenelKeyTool::IsSelected() const
@@ -162,15 +187,17 @@ bool FMotionTraiMovieScenelKeyTool::HandleClick(const FGuid& Guid, FEditorViewpo
 	return false;
 }
 
-
-void FMotionTraiMovieScenelKeyTool::UpdateSelectedKeysTransform()
+void FMotionTraiMovieScenelKeyTool::UpdateSelectedKeysTransform() const
 {
 	if (CachedSelection.Num() > 0)
 	{
+		const FTransform OffsetTransform = OwningTrail->GetOffsetTransform();
+		const FTransform ParentSpaceTransform = OwningTrail->GetParentSpaceTransform();
 		FVector NewGizmoLocation = FVector::ZeroVector;
 		for (FTrailKeyInfo* KeyInfo : CachedSelection)
 		{
-			NewGizmoLocation += KeyInfo->Transform.GetLocation();
+			const FTransform Transform = KeyInfo->Transform * OffsetTransform * ParentSpaceTransform;
+			NewGizmoLocation += Transform.GetLocation();
 		}
 		NewGizmoLocation /= (double)CachedSelection.Num();
 		SelectedKeysTransform.SetLocation(NewGizmoLocation);
@@ -564,28 +591,6 @@ bool FMotionTraiMovieScenelKeyTool::ShouldRebuildKeys()
 		{
 			return true;
 		}
-		for (int32 ChannelIdx = 0; ChannelIdx <= MaxChannel; ChannelIdx++)
-		{
-			const ETransformChannel TransformChannel = ETransformChannel(ChannelIdx);
-			if (DoubleChannels.Num() > MaxChannel)
-			{
-				if ((!TimeKeyPair.Value.Contains(TransformChannel) && Keys[TimeKeyPair.Key]->IdxMap.Contains(TransformChannel)) ||
-					(Keys[TimeKeyPair.Key]->IdxMap.Contains(TransformChannel) && DoubleChannels[int32(TransformChannel)]->GetData().GetIndex(Keys[TimeKeyPair.Key]->IdxMap[TransformChannel]) == INDEX_NONE) ||
-					(TimeKeyPair.Value.Contains(TransformChannel) && !Keys[TimeKeyPair.Key]->IdxMap.Contains(TransformChannel)))
-				{
-					return true;
-				}
-			}
-			else if (FloatChannels.Num() > MaxChannel)
-			{
-				if ((!TimeKeyPair.Value.Contains(TransformChannel) && Keys[TimeKeyPair.Key]->IdxMap.Contains(TransformChannel)) ||
-					(Keys[TimeKeyPair.Key]->IdxMap.Contains(TransformChannel) && FloatChannels[int32(TransformChannel)]->GetData().GetIndex(Keys[TimeKeyPair.Key]->IdxMap[TransformChannel]) == INDEX_NONE) ||
-					(TimeKeyPair.Value.Contains(TransformChannel) && !Keys[TimeKeyPair.Key]->IdxMap.Contains(TransformChannel)))
-				{
-					return true;
-				}
-			}
-		}
 	}
 	return false;
 }
@@ -602,8 +607,12 @@ void FMotionTraiMovieScenelKeyTool::DirtyKeyTransforms()
 		FrameKeyPair.Value->bDirty = true;
 	}
 }
+void FMotionTraiMovieScenelKeyTool::UpdateViewRange(const TRange<FFrameNumber>& InViewRange)
+{
+	CachedViewFrameRange = InViewRange;
+}
 
-void FMotionTraiMovieScenelKeyTool::UpdateKeysInRange(const TRange<double>& ViewRange)
+void FMotionTraiMovieScenelKeyTool::UpdateKeys()
 {
 	for (const TPair<FFrameNumber, TUniquePtr<FTrailKeyInfo>>& FrameKeyPair : Keys.Keys)
 	{
@@ -659,12 +668,12 @@ FTrailKeyInfo::FTrailKeyInfo(const FFrameNumber InFrameNumber, UMovieSceneSectio
 void FTrailKeyInfo::UpdateKeyTransform(EGetKeyFrom UpdateType)
 {	
 	bDirty = false;
-	 if (UpdateType == EGetKeyFrom::FromTrailCache)
+	if (UpdateType == EGetKeyFrom::FromTrailCache)
 	{
-		const double EvalTime = OwningTrail->GetSequencer()->GetFocusedTickResolution().AsSeconds(FrameNumber);
-		OwningTrail->GetTrajectoryTransforms()->GetInterp(EvalTime,Transform,ParentTransform);
+		 OwningTrail->Interp(FrameNumber, Transform, ParentTransform);
 	}
 }
 
 } // namespace MovieScene
 } // namespace UE
+

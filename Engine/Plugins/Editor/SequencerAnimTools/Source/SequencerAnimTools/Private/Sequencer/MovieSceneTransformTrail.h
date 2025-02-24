@@ -7,6 +7,8 @@
 #include "MotionTrailMovieSceneKey.h"
 #include "MovieSceneTrack.h"
 #include "TrajectoryCache.h"
+#include "Tools/EvaluateSequencerTools.h"
+#include "Misc/Optional.h"
 
 class IMovieScenePlayer;
 
@@ -21,68 +23,169 @@ namespace UE
 namespace SequencerAnimTools
 {
 
+class FSequencerTrailHierarchy;
 
+//caching of tracks ans sections to handle signature changes.
+struct FCachedGuidsPerSignedObject
+{
+	TWeakObjectPtr<const UMovieSceneSignedObject> SignedObject;
+	FGuid CachedGuid;
+};
+
+struct FCachedTrackAndSections
+{
+	FCachedGuidsPerSignedObject Track;
+	TMap<TWeakObjectPtr<const UMovieSceneSection>, FCachedGuidsPerSignedObject> Sections;
+};
+
+struct FCachedTracksAndSections
+{
+	TMap<TWeakObjectPtr<UMovieSceneTrack>, FCachedTrackAndSections> Tracks;
+	//checks if cache is equal and recreates it
+	bool IsCacheEqual(const TArray <TWeakObjectPtr<UMovieSceneTrack>>& InTracks);
+	UMovieSceneSection* GetSection() const;
+	void CreateFrom(const TArray <TWeakObjectPtr<UMovieSceneTrack>>& InTracks);
+};
+
+//space that a trail may be in, includes Actor/ optional component and it's sequencer tracks/sections
+struct FOptionalParentSpace
+{
+	FOptionalParentSpace() : bIsValid(false) { ParentSpace.Actor.Actor = nullptr; ParentSpace.Actor.Component = nullptr; };
+
+	UE::AIE::FActorAndWorldTransforms ParentSpace; //this contains the actor/component
+	
+	FCachedTracksAndSections CachedTracksGuids;
+	bool bIsValid;
+
+	//set space and make it valid
+	void SetSpace(AActor* InActor, const FName& InComponentName);
+	void ClearSpace();
+};
+
+struct FDrawCacheData
+{
+	TArray<FVector> PointsToDraw;
+	TArray<FFrameNumber> Frames;
+	TArray<FLinearColor> Color;
+};
 class FMovieSceneTransformTrail : public FTrail
 {
 public:
-	FMovieSceneTransformTrail(USceneComponent* SceneComponent,const FLinearColor& InColor, const bool bInIsVisible, TWeakObjectPtr<UMovieSceneTrack> InWeakTrack, TSharedPtr<ISequencer> InSequencer);
+
+	FMovieSceneTransformTrail(const FGuid& InBindingID, USceneComponent* SceneComponent, const bool bInIsVisible, TWeakObjectPtr<UMovieSceneTrack> InWeakTrack, TSharedPtr<ISequencer> InSequencer);
+
+
 	// Begin FTrail interface
-	virtual ETrailCacheState UpdateTrail(const FSceneContext& InSceneContext) override;
-	virtual FTrajectoryCache* GetTrajectoryTransforms() override { return TrajectoryCache.Get(); }
-	virtual TRange<double> GetEffectiveRange() const override { return CachedEffectiveRange; }
+	virtual FTrailCurrentStatus UpdateTrail(const FNewSceneContext& NewSceneContext) override;
+	virtual void Interp(const FFrameNumber& Time, FTransform& OutTransform, FTransform& OutParentTransform) override;
+	virtual void UpdateFinished(const TRange<FFrameNumber>& UpdatedRange, const TArray<int32>& IndicesToCalcluate) override;
+	virtual void AddImportantTimes(TSet<FFrameNumber>& InOutImportantTimes) override;
+	virtual FTransform GetOffsetTransform() const override { return OffsetTransform; }
+	virtual void ClearOffsetTransform();
+	virtual void SetOffsetMode(); 
+
+	virtual FTransform GetParentSpaceTransform() const;
+	virtual void SetSpace(AActor* InActor, const FName& InComponentName) override { ParentSpace.SetSpace(InActor, InComponentName); }
+	virtual void ClearSpace() override { ParentSpace.ClearSpace(); 	ClearCachedData();}
+	virtual void ClearCachedData() override;
+	virtual void ReadyToDrawTrail(FColorState& ColorState, const FCurrentFramesInfo* InCurrentFramesInfo, bool bIsEvaluating, bool bIsPinned) override;
+	virtual void ActorChanged(AActor* InActor);
+	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy);
+
 	virtual void Render(const FGuid& Guid, const FSceneView* View,  FPrimitiveDrawInterface* PDI) override;
+	virtual void RenderEvaluating(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual void DrawHUD(const FSceneView* View, FCanvas* Canvas) override;
 
 	virtual bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click) override;
 	virtual bool IsAnythingSelected() const override;
 	virtual bool IsAnythingSelected(FVector& OutVectorPosition)const override;
+	virtual bool IsAnythingSelected(TArray<FVector>& OutVectorPositions)const override;
 	virtual bool IsTrailSelected() const override;
 	virtual bool StartTracking() override;
-	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation) override;
+	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset) override;
 	virtual bool EndTracking() override;
+	virtual void HasStartedEvaluating() override;
 	virtual void TranslateSelectedKeys(bool bRight) override;
 	virtual void DeleteSelectedKeys() override;
 	virtual void SelectNone() override;
 	virtual int32 GetChannelOffset()const { return 0; }
-	virtual bool GetEditedTimes(const FTrailHierarchy* TrailHierarchy,const FFrameNumber& LastFrame, TArray<FFrameNumber>& OutEditedTimes);
-	virtual void UpdateKeysInRange(const TRange<double>& ViewRange) override;
 	virtual TArray<FFrameNumber> GetKeyTimes() const override;
 	virtual TArray<FFrameNumber> GetSelectedKeyTimes() const override;
 	virtual void ForceEvaluateNextTick() override;
+	virtual void GetColor(const FFrameNumber& CurrentTime, FColorState& InOutColorState) override;
 	// End FTrail interface
 
 	TSharedPtr<ISequencer> GetSequencer() const { return WeakSequencer.Pin(); }
 	FGuid GetCachedHierarchyGuid() const { return CachedHierarchyGuid; }
-	UMovieSceneTrack* GetTrack() const { return WeakTrack.Get(); }
 	UMovieSceneSection* GetSection() const;
+
+	void SetOffsetTransform(const FTransform& InOffsetTransform) { OffsetTransform = InOffsetTransform; ClearCachedData(); }
+	const UE::AIE::FSequencerTransformDependencies& GetTransformDependencies() { return TransformDependencies; }
 
 public:
 	TWeakPtr<ISequencer> WeakSequencer;
-	// Begin FMovieSceneTransformTrail interface
-	virtual void UpdateCacheTimes(const FSceneContext& InSceneContext) = 0;
+
 protected:
-	virtual bool HandleAltClick(FEditorViewportClient* InViewportClient, HMotionTrailProxy* Proxy, FInputClick Click);
-	// End FMovieSceneTransformTrail interface
+	virtual bool HandleAltClick(FEditorViewportClient* InViewportClient, HNewMotionTrailProxy* Proxy, FInputClick Click);
 
-	// when editing interactively the tool may specify just a specify range to recalculate
-	void CalculateEditedTimes(const FTrailHierarchy* TrailHierarchy, const FFrameNumber& LastFrame);
-	void ClearEditedTiimes() { EditedTimes.Reset(); }
+	//internal draw trail
+	void InternalDrawTrail(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI, const FDrawCacheData& InDrawData, bool bHitTesting) const;
 
-	IMovieScenePlayer* MovieScenePlayer;
-	TRange<double> GetEffectiveSectionRange(int32 ChannelOffset) const;
-	TRange<double> CachedEffectiveRange;
+	//if selected or selected and offset mode we draw different colors
+	TOptional<FLinearColor> GetOverrideColor() const;
 
+protected:
+	//some interactive states/modes
 	bool bIsSelected;
+	bool bIsOffsetMode;
 	FVector SelectedPos;
+	bool bIsTracking; 
 
+	//main tool for adjusting keys
 	TUniquePtr<FMotionTraiMovieScenelKeyTool> KeyTool;
-	TUniquePtr<FArrayTrajectoryCache> TrajectoryCache;
 
-	FGuid LastTransformSectionSig;
+	//previous parent space
+	mutable FTransform PreviousParentSpaceTM = FTransform::Identity;
+	//cached guid in the hierarchy
 	FGuid CachedHierarchyGuid;
-	TWeakObjectPtr<UMovieSceneTrack> WeakTrack;
+protected:
+	bool TrailHasChanged();
 
-	TOptional<TArray<FFrameNumber>> EditedTimes;
+protected: 
+	FGuid BindingID;
+	TWeakObjectPtr<UMovieSceneTrack> MainTrack;
+	UE::AIE::FSequencerTransformDependencies TransformDependencies;
+
+	FTransform OffsetTransform;
+	TSharedPtr<UE::AIE::FArrayOfTransforms> ArrayOfTransforms;
+	TSharedPtr<UE::AIE::FArrayOfTransforms> ParentArrayOfTransforms;
+	const FCurrentFramesInfo* CurrentFramesInfo;
+
+	//optional parent space
+	FOptionalParentSpace ParentSpace;
+	//cached drawing data
+	mutable FDrawCacheData CachedDrawData;
+	//old cached draw data used to draw the trail when we are updating it
+	FDrawCacheData PreviousCachedDrawData;
+	//cached color values for heat map
+	TArray<FLinearColor> CachedHeatMap;
+
+
+	class FMovieSceneTransformTrailState : public FTrail::FMotionTrailState
+	{
+	public:
+		FGuid BindingID;
+		TWeakObjectPtr<UMovieSceneTrack> MainTrack;
+		TWeakPtr<ISequencer> WeakSequencer;
+		FLinearColor Color;
+		EMotionTrailTrailStyle PinnedStyle;
+		FTransform OffsetTransform;
+		FOptionalParentSpace ParentSpace;
+		void SaveFromTrail(const FMovieSceneTransformTrail* InTrail);
+		void SetToTrail(FMovieSceneTransformTrail* InTrail) const;
+		 
+	};
+	friend class FMovieSceneTransformTrailState;
 };
 
 
@@ -90,51 +193,121 @@ class FMovieSceneComponentTransformTrail : public FMovieSceneTransformTrail
 {
 public:
 
-	FMovieSceneComponentTransformTrail(USceneComponent* InComponent, const FLinearColor& InColor, const bool bInIsVisible, TWeakObjectPtr<UMovieSceneTrack> InWeakTrack, TSharedPtr<ISequencer> InSequencer)
-		: FMovieSceneTransformTrail(InComponent, InColor, bInIsVisible, InWeakTrack, InSequencer),
+	FMovieSceneComponentTransformTrail(const FGuid& InBindingID, USceneComponent* InComponent, const bool bInIsVisible, TWeakObjectPtr<UMovieSceneTrack> InWeakTrack, TSharedPtr<ISequencer> InSequencer)
+		: FMovieSceneTransformTrail(InBindingID, InComponent, bInIsVisible, InWeakTrack, InSequencer),
 		Component(InComponent)
-		
 	{
 	}
+
+	//new
+	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy) override;
+	virtual FText GetName() const override;
+	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const;
 
 
 private:
 	TWeakObjectPtr<USceneComponent> Component;
 	// Begin FMovieSceneTransformTrail interface
-	virtual void UpdateCacheTimes(const FSceneContext& InSceneContext) override;
 	virtual bool StartTracking() override;
-	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation) override;
+	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset) override;
 	virtual bool EndTracking() override;
 
 protected:
-	virtual bool HandleAltClick(FEditorViewportClient* InViewportClient, HMotionTrailProxy* Proxy, FInputClick Click) override;
+	virtual bool HandleAltClick(FEditorViewportClient* InViewportClient, HNewMotionTrailProxy* Proxy, FInputClick Click) override;
 
 	// End FMovieSceneTransformTrail interface
+	class FMovieSceneComponentTransformTrailState : public FMovieSceneTransformTrailState
+	{
+	public:
+		TWeakObjectPtr<USceneComponent> Component;
+		virtual void RestoreTrail(FTrailHierarchy* TrailHierarchy) override;
+	};
+private:
+	bool bStartTracking = false;
 
+	friend class FMovieSceneComponentTransformTrailState;
 };
 
+class FMovieSceneSocketTransformTrail : public FMovieSceneTransformTrail
+{
+public:
+
+	FMovieSceneSocketTransformTrail(const FGuid& InBindingID, USceneComponent* InComponent, const FName& InSocketName,
+		 const bool bInIsVisible, TWeakObjectPtr<UMovieSceneTrack> InWeakTrack,
+		TSharedPtr<ISequencer> InSequencer)
+		: FMovieSceneTransformTrail(InBindingID, InComponent, bInIsVisible, InWeakTrack, InSequencer),
+		Component(InComponent),  SocketName(InSocketName)
+	{
+	}
+
+	//new
+	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy) override;
+	virtual FText GetName() const override;
+	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const;
+
+
+private:
+	// Begin FMovieSceneTransformTrail interface
+	virtual bool StartTracking() override;
+	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset) override;
+	virtual bool EndTracking() override;
+	virtual void DrawHUD(const FSceneView* View, FCanvas* Canvas) override;
+
+	virtual bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click) override;
+	virtual bool IsAnythingSelected() const override;
+	virtual bool IsAnythingSelected(FVector& OutVectorPosition)const override;
+
+protected:
+
+	// End FMovieSceneTransformTrail interface
+	TWeakObjectPtr<USceneComponent> Component;
+	FName SocketName;
+
+protected:
+	class FMovieSceneSocketTransformTrailState : public FMovieSceneTransformTrailState
+	{
+	public:
+		TWeakObjectPtr<USceneComponent> Component;
+		FName SocketName;
+		virtual void RestoreTrail(FTrailHierarchy* TrailHierarchy) override;
+	};
+};
 
 class FMovieSceneControlRigTransformTrail : public FMovieSceneTransformTrail
 {
 public:
 
-	FMovieSceneControlRigTransformTrail(USceneComponent* SceneComponent, const FLinearColor& InColor, const bool bInIsVisible, TWeakObjectPtr<UMovieSceneTrack> InWeakTrack, TSharedPtr<ISequencer> InSequencer, const FName& InControlName);
+	FMovieSceneControlRigTransformTrail(const FGuid& InBindingID, USceneComponent* SceneComponent,  const bool bInIsVisible, TWeakObjectPtr<UMovieSceneTrack> InWeakTrack,
+		TSharedPtr<ISequencer> InSequencer, const FName& InControlName, TSharedPtr<UE::AIE::FArrayOfTransforms>& InParentArrayOfTransforms);
 
-	virtual void UpdateCacheTimes(const FSceneContext& InSceneContext) override;
+	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy) override;
+	virtual FText GetName() const override;
+	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const;
+
 	virtual bool StartTracking() override;
-	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation) override;
+	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset) override;
 	virtual bool EndTracking() override;
 	virtual int32 GetChannelOffset() const override;
-	virtual void GetTrajectoryPointsForDisplay(const FDisplayContext& InDisplayContext, TArray<FVector>& OutPoints, TArray<double>& OutSeconds) override;
-	virtual void GetTickPointsForDisplay(const FDisplayContext& InDisplayContext, TArray<FVector2D>& OutTicks, TArray<FVector2D>& OutTickTangents) override;
 
-	void SetUseKeysForTrajectory(bool bVal);
 protected:
-	virtual bool HandleAltClick(FEditorViewportClient* InViewportClient, HMotionTrailProxy* Proxy, FInputClick Click) override;
+	virtual bool HandleAltClick(FEditorViewportClient* InViewportClient, HNewMotionTrailProxy* Proxy, FInputClick Click) override;
 
 private:
 	bool bUseKeysForTrajectory = false; //on when interatively moving
+	bool bStartTracking = false;
+
 	FName ControlName;
+
+private:
+	class FMovieSceneControlRigTransformTrailState : public FMovieSceneTransformTrailState
+	{
+	public:
+		TWeakObjectPtr<USkeletalMeshComponent> Owner;
+		FName ControlName;
+		virtual void RestoreTrail(FTrailHierarchy* TrailHierarchy) override;
+
+	};
+
 };
 
 } // namespace MovieScene

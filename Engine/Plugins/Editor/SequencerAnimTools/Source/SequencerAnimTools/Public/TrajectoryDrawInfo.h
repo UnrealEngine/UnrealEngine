@@ -6,7 +6,8 @@
 #include "Misc/Guid.h"
 #include "Math/Color.h"
 #include "Math/Range.h"
-
+#include "Tools/EvaluateSequencerTools.h"
+#include "Tools/MotionTrailOptions.h"
 
 class FSceneView;
 template <typename OptionalType> struct TOptional;
@@ -16,9 +17,6 @@ namespace UE
 namespace SequencerAnimTools
 {
 
-class FTrail;  
-class FMapTrajectoryCache;
-class FTrajectoryCache;
 
 class FTrailScreenSpaceTransform
 {
@@ -35,42 +33,99 @@ private:
 	const float DPIScale;
 };
 
-struct FDisplayContext
+
+//This struct will give set of indices to calculate based upon number of frames
+//and current bucket we are calculating. t
+struct FFrameCalculator
 {
-	FGuid YourNode;
-	const FTrailScreenSpaceTransform& ScreenSpaceTransform;
-	double SecondsPerTick;
-	const TRange<double>& TimeRange;
-	double SecondsPerSegment;
+	FFrameCalculator()
+	{
+		IndicesToCalculate.Reserve(IndicesToCalculatePerBucket);
+	}
+	//Set it up
+	void SetUpFrameCalculator(const UE::AIE::FFrameTimeByIndex& InCurrentFrameTimes, TRange<FFrameNumber> ViewRange);
+	//Add must have indices that you want to calculate first, usually start/end or key times
+	void AddMustHaveIndices(const TArray<int32>& InMustHaveIndices);
+	//reset calculated indices and bucket to zero
+	void Reset();
+
+	//calculate next set of indices in the IndicesToCalculate array
+	//will return true if we need to calculate, will return false if this is the last time
+	bool CalculateIndices();
+
+	static int32 IndicesToCalculatePerBucket; //this could be auto calculated based on frame rate, now it's also a CVAR
+	UE::AIE::FFrameTimeByIndex CurrentFrameTimes;
+	//set of ranges of time we calculate, if view range is same as eval range this will just be one range that's equal to the CurrentFrameTimesRange
+	TArray<TRange<FFrameNumber>> Ranges;
+	int32 CurrentRange;
+	int32 CurrentRangeStartIndex;
+	int32 CurrentRangeEndIndex;
+
+	int32 NumOfBuckets;
+	int32 CurrentBucket;
+	TArray<int32> IndicesToCalculate;
+	TArray<int32> MustHaveIndices;
+
+private:
+	void CalculateStartEndIndices();
+
+};
+
+// Holds set of currently calculating frames
+struct FCurrentFramesInfo
+{
+	void SetViewRange(const TRange<FFrameNumber>& InViewRange);
+	void SetUpFrameTimes(const TRange<FFrameNumber>& InEvalFrameRange, const FFrameNumber& InFrameStep);
+	void AddMustHaveTimes(const TSet<FFrameNumber>& InMustHaveTimes);
+	const TArray<int32>& IndicesToCalculate() const;
+	bool KeepCalculating();
+	void Reset();
+
+	//range and frame rate, this is fixed and will only change if evaluation range(sequencer range/display rate) changes.
+	UE::AIE::FFrameTimeByIndex CurrentFrameTimes; 
+	TRange<FFrameNumber> ViewRange;
+	bool bViewRangeIsEvalRange = false;
+	//this also contains the indices to calculate
+	FFrameCalculator  FrameCalculator;
+
+	//set of indices that slowly grow
+	TSortedMap<int32, FFrameNumber> SortedTransformIndices;
+	//cached array of the transform indices
+	TArray<int32> TransformIndices;  
+	// all trails share this now
+	TArray<FFrameNumber> CurrentFrames; 
 };
 
 
-class FTrajectoryDrawInfo
+struct FTrajectoryDrawInfo
 {
-public:
-
-	FTrajectoryDrawInfo(const FLinearColor& InColor, FTrajectoryCache* InTrajectoryCache)
+	FTrajectoryDrawInfo(EMotionTrailTrailStyle InStyle, const FLinearColor& InColor, TSharedPtr<UE::AIE::FArrayOfTransforms>& InArrayOfTransforms,
+		TSharedPtr<UE::AIE::FArrayOfTransforms>& InParentSpaceArrayOfTransforms)
 		: Color(InColor)
-		, CachedViewRange(TRange<double>::Empty())
-		, TrajectoryCache(InTrajectoryCache)
+		, ArrayOfTransforms(InArrayOfTransforms)
+		, ParentSpaceTransforms(InParentSpaceArrayOfTransforms)
 	{}
 
-	virtual ~FTrajectoryDrawInfo() {}
+	~FTrajectoryDrawInfo() {}
+	//new
+	void GetTrajectoryPointsForDisplay(const FTransform& OffsetTransform, const FTransform& ParentSpaceTransform, const FCurrentFramesInfo& InCurrentFramesInfo, bool bIsEvaluating,  TArray<FVector>& OutPoints, TArray<FFrameNumber>& OutFrames);
+	void GetTickPointsForDisplay(const FTransform& OffsetTransform, const FTransform& ParentSpaceTransform, const FTrailScreenSpaceTransform& ScreenSpaceTransform, const FCurrentFramesInfo & InCurrentFramesInfo, bool bIsEvaluating, TArray<FVector2D>& OutTicks, TArray<FVector2D>& OutTickTangents);
+	FVector GetPoint(const FTransform& OffsetTransform, const FTransform& ParentSpaceTransform, const FCurrentFramesInfo& InDisplayContext, const FFrameNumber& InTime);
 
-	void GetTrajectoryPointsForDisplay(const FDisplayContext& InDisplayContext, TArray<FVector>& OutPoints, TArray<double>& OutSeconds);
-	void GetTickPointsForDisplay(const FDisplayContext& InDisplayContext, TArray<FVector2D>& OutTicks, TArray<FVector2D>& OutTickTangents);
-	FVector GetPoint(double InTime);
 
-	// Optionally implemented methods
 	void SetColor(const FLinearColor& InColor) { Color = InColor; }
 	FLinearColor GetColor() const { return Color; }
+	void SetStyle(EMotionTrailTrailStyle InStyle) { Style = InStyle; }
+	EMotionTrailTrailStyle GetStyle() const { return Style; }
 
-	virtual const TRange<double>& GetCachedViewRange() const { return CachedViewRange; }
+
 protected:
+	EMotionTrailTrailStyle Style;
 	FLinearColor Color;
-	TRange<double> CachedViewRange;
-	FTrajectoryCache* TrajectoryCache;
+	TSharedPtr<UE::AIE::FArrayOfTransforms> ArrayOfTransforms;
+	TSharedPtr<UE::AIE::FArrayOfTransforms> ParentSpaceTransforms;
 };
+
 
 
 } // namespace MovieScene

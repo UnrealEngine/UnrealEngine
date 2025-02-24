@@ -59,11 +59,11 @@ static TAutoConsoleVariable<bool> CVarDrawMeshTrails(
 	true,
 	TEXT("Toggle to show or hide Level Sequence VR Editor trails"));
 
-//if true still use old motion trails for sequencer objects.
+//DEPRECRATED
 TAutoConsoleVariable<bool> CVarUseOldSequencerMotionTrails(
 	TEXT("Sequencer.UseOldSequencerTrails"),
 	true,
-	TEXT("If true show old motion trails, if false use new editable motion trails."));
+	TEXT("DEPRECRATED:  Will show old trails outside animation mode, otherwise will show newer version for all objects."));
 
 
 namespace UE
@@ -889,7 +889,10 @@ void FSequencerEdMode::DrawTracks3D(FPrimitiveDrawInterface* PDI)
 {
 	using namespace UE::Sequencer;
 
-	if (CVarUseOldSequencerMotionTrails->GetBool() == false)
+	//if in control rig mode(aka animation mode) we show new trails
+	const FName ControlRigEditModeModeName("EditMode.ControlRig");
+	const bool bIsInControlRigEditMode = GLevelEditorModeTools().GetActiveMode(ControlRigEditModeModeName) != nullptr;
+	if (bIsInControlRigEditMode == true)
 	{
 		return;
 	}

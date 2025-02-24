@@ -5548,11 +5548,26 @@ UMovieScene3DTransformSection* MovieSceneToolHelpers::GetTransformSection(
 	{
 		return nullptr;
 	}
+
+	UMovieScene3DTransformSection* TransformSection =
+		Cast<UMovieScene3DTransformSection>(TransformTrack->GetSectionToKey());
+	if (TransformSection)
+	{
+		return TransformSection;
+	}
+
+	TransformSection = TransformTrack->GetAllSections().Num() > 0 ? Cast<UMovieScene3DTransformSection>(TransformTrack->GetAllSections()[0]) : nullptr;
+	if (TransformSection)
+	{
+		return TransformSection;
+	}
+
+	//there really should be a section to key or at least one section, if not then we go through creating it.
 	TransformTrack->Modify();
 
 	static constexpr FFrameNumber Frame0;
 	bool bSectionAdded = false;
-	UMovieScene3DTransformSection* TransformSection =
+	TransformSection =
 		Cast<UMovieScene3DTransformSection>(TransformTrack->FindOrAddSection(Frame0, bSectionAdded));
 	if (!TransformSection)
 	{

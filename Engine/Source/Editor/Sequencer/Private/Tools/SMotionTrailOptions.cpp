@@ -16,6 +16,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
+#include "GameFramework/Actor.h"
 
 #define LOCTEXT_NAMESPACE "MotionTrail"
 
@@ -42,7 +43,6 @@ void SMotionTrailOptions::Construct(const FArguments& InArgs)
 			SNew(SBorder)
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
-			.Padding(FMargin(10.0,5.0,10.0,5.0))
 			[
 			SNew(SVerticalBox)
 			
@@ -56,6 +56,138 @@ void SMotionTrailOptions::Construct(const FArguments& InArgs)
 			
 		];
 }
+
+int32 UMotionTrailToolOptions::GetNumPinned() const
+{
+	return PinnedTrails.Num();
+}
+
+UMotionTrailToolOptions::FPinnedTrail* UMotionTrailToolOptions::GetPinnedTrail(int32 Index)  
+{
+	if (Index >= 0 && Index < PinnedTrails.Num())
+	{
+		return &(PinnedTrails[Index]);
+	}
+	return nullptr;
+}
+
+void UMotionTrailToolOptions::ResetPinnedItems()
+{
+	PinnedTrails.Reset();
+}
+
+void UMotionTrailToolOptions::AddPinned(const FPinnedTrail& InPinnedTrail)
+{
+	if (UMotionTrailToolOptions::FPinnedTrail* Trail = PinnedTrails.FindByKey(InPinnedTrail.TrailGuid))
+	{
+		return;
+	}
+	PinnedTrails.Add(InPinnedTrail);
+	OnAddPinned.Broadcast(InPinnedTrail.TrailGuid);
+}
+
+int32 UMotionTrailToolOptions::GetIndexFromGuid(FGuid InGuid) const
+{
+	return PinnedTrails.IndexOfByKey(InGuid);
+}
+
+void UMotionTrailToolOptions::PinSelection() const
+{
+	OnPinSelection.Broadcast(); //motion trails will handle this
+}
+
+void UMotionTrailToolOptions::PinComponent(USceneComponent* InSceneComponent, const FName& InSocketName) const
+{
+	OnPinComponent.Broadcast(InSceneComponent, InSocketName);
+}
+
+void UMotionTrailToolOptions::DeletePinned(int32 Index)
+{
+	if (Index >= 0 && Index < PinnedTrails.Num())
+	{
+		FGuid Guid = PinnedTrails[Index].TrailGuid;
+		PinnedTrails.RemoveAt(Index);
+		OnDeletePinned.Broadcast(Guid);
+	}
+}
+
+void UMotionTrailToolOptions::PutPinnnedInSpace(int32 Index, AActor* InActor, const FName& InComponentName)
+{
+	if (Index >= 0 && Index < PinnedTrails.Num())
+	{
+		FGuid Guid = PinnedTrails[Index].TrailGuid;
+		if (InActor)
+		{
+			PinnedTrails[Index].SpaceName = FText::FromString(InActor->GetActorLabel());
+		}
+		else
+		{
+			PinnedTrails[Index].SpaceName.Reset();
+		}
+		OnPutPinnedInSpace.Broadcast(Guid,InActor,InComponentName);
+	}
+}
+
+void UMotionTrailToolOptions::SetLinearColor(int32 Index, const FLinearColor& Color)
+{
+	if (Index >= 0 && Index < PinnedTrails.Num())
+	{
+		PinnedTrails[Index].TrailColor = Color;
+		OnSetLinearColor.Broadcast(PinnedTrails[Index].TrailGuid, Color);
+	}
+}
+
+void UMotionTrailToolOptions::SetHasOffset(int32 Index, bool bHasOffset)
+{
+	if (Index >= 0 && Index < PinnedTrails.Num())
+	{
+		PinnedTrails[Index].bHasOffset = bHasOffset;
+		OnSetHasOffset.Broadcast(PinnedTrails[Index].TrailGuid, bHasOffset);
+	}
+}
+
+
+TArray<TPair<FText, FText>>& UMotionTrailToolOptions::GetTrailStyles()  
+{
+	if (TrailStylesText.Num() == 0)
+	{
+		TPair<FText, FText> TextToAdd;
+		TextToAdd.Key = (LOCTEXT("Default", "Default"));
+		TextToAdd.Value = (LOCTEXT("DefaultTooltip", "Use specified single trail color"));
+		TrailStylesText.Add(TextToAdd);
+
+		TextToAdd.Key = (LOCTEXT("Dashed", "Dashed"));
+		TextToAdd.Value = (LOCTEXT("DashedTooltip", "Alternate color every other frame"));
+		TrailStylesText.Add(TextToAdd);
+
+		TextToAdd.Key = (LOCTEXT("Time", "Time"));
+		TextToAdd.Value = (LOCTEXT("TimeTooltip", "Alternate color before and after current Sequencer time"));
+		TrailStylesText.Add(TextToAdd);
+
+		TextToAdd.Key = (LOCTEXT("HeatMap", "Heat Map"));
+		TextToAdd.Value = (LOCTEXT("HeatMapTooltip", "Color shows speed from fast(Red) to slow(Blue)"));
+		TrailStylesText.Add(TextToAdd);
+
+	}
+	return TrailStylesText;
+}
+
+void UMotionTrailToolOptions::SetTrailStyle(int32 Index)
+{
+	if (Index >= 0 && Index < 4)
+	{
+		TrailStyle = (EMotionTrailTrailStyle)(uint8)(Index);
+		FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, TrailStyle)));
+		PostEditChangeProperty(Event);
+	}
+}
+
+int32 UMotionTrailToolOptions::GetTrailStyleIndex() const
+{
+	return (int32)TrailStyle;
+}
+
+
 
 
 #undef LOCTEXT_NAMESPACE

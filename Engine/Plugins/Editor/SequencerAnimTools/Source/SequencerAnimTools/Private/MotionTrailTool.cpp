@@ -52,6 +52,8 @@ void FMotionTrailCommands::RegisterCommands()
 	UI_COMMAND(TranslateSelectedKeysLeft, "Translate Selected Keys Left", "Translate selected keys one frame to the left", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::Left));
 	UI_COMMAND(TranslateSelectedKeysRight, "Translate Selected Keys Right", "Translate selected keys one frame to the right", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::Right));
 	UI_COMMAND(FrameSelection, "Frame Selection", "Frame camera around current key selection", EUserInterfaceActionType::Button, FInputChord(EKeys::F));
+	UI_COMMAND(DeselectAll, "Deslect All", "Deselect All Keys", EUserInterfaceActionType::Button, FInputChord(EKeys::Escape));
+
 }
 
 FString UMotionTrailTool::TrailKeyTransformGizmoInstanceIdentifier = TEXT("TrailKeyTransformGizmoInstanceIdentifier");
@@ -141,6 +143,11 @@ void UMotionTrailTool::SetupIntegration()
 	CommandBindings->MapAction(
 		Commands.FrameSelection,
 		FExecuteAction::CreateUObject(this, &UMotionTrailTool::FrameSelection),
+		FCanExecuteAction::CreateUObject(this, &UMotionTrailTool::SomeKeysAreSelected));
+
+	CommandBindings->MapAction(
+		Commands.DeselectAll,
+		FExecuteAction::CreateUObject(this, &UMotionTrailTool::SelectNone),
 		FCanExecuteAction::CreateUObject(this, &UMotionTrailTool::SomeKeysAreSelected));
 
 	CommandBindings->MapAction(
@@ -246,7 +253,6 @@ void UMotionTrailTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAP
 	}
 }
 
-
 void UMotionTrailTool::OnTick(float DeltaTime)
 {
 	for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
@@ -289,7 +295,8 @@ void UMotionTrailTool::GizmoTransformChanged(UTransformProxy* Proxy, FTransform 
 	for (const TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
 	{
 		FVector WidgetLocation = Transform.GetLocation();
-		bool bIsHandled = TrailHierarchy->ApplyDelta(LocationDiff, Diff.GetRotation().Rotator(), WidgetLocation);
+		const bool bShiftIsDown = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
+		bool bIsHandled = TrailHierarchy->ApplyDelta(LocationDiff, Diff.GetRotation().Rotator(), WidgetLocation, bShiftIsDown);
 		if (bIsHandled)
 		{
 			bManipulatorMadeChange = true;
@@ -393,26 +400,23 @@ void UMotionTrailTool::FrameSelection()
 {
 	if (SomeKeysAreSelected())
 	{
-		//if (CurrentViewportClient)
+		FBox Bounds(EForceInit::ForceInit);
+		TArray<FVector> Positions;
+		for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
 		{
-			FBox Bounds(EForceInit::ForceInit);
-			TArray<FVector> Positions;
-			for (TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>& TrailHierarchy : TrailHierarchies)
+			if (TrailHierarchy->IsAnythingSelected(Positions, true))
 			{
-				if (TrailHierarchy->IsAnythingSelected(Positions))
+				for (const FVector Pos : Positions)
 				{
-					for (const FVector Pos : Positions)
-					{
-						Bounds += Pos;
-						Bounds += Pos + FVector::OneVector * 5.f;
-						Bounds += Pos - FVector::OneVector * 5.f;
-					}
+					Bounds += Pos;
+					Bounds += Pos + FVector::OneVector * 5.f;
+					Bounds += Pos - FVector::OneVector * 5.f;
 				}
 			}
-			if (Bounds.IsValid)
-			{
-				//CurrentViewportClient->FocusViewportOnBox(Bounds);
-			}
+		}
+		if (Bounds.IsValid)
+		{
+			GEditor->MoveViewportCamerasToBox(Bounds, true);
 		}
 	}
 }

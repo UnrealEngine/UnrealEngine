@@ -5,11 +5,10 @@
 #include "Editor.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
-#include "Tracks/MovieSceneSkeletalAnimationTrack.h"
-
+#include "LevelEditorViewport.h"
 #include "Evaluation/MovieScenePlayback.h"
+#include "Tracks/MovieSceneSkeletalAnimationTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
-#include "AnimationBoneTrail.h"
 #include "LevelSequence.h"
 #include "Tools/MotionTrailOptions.h"
 #include "LevelSequenceCameraSettings.h"
@@ -20,12 +19,61 @@
 #include "MovieSceneToolHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Sequencer/MotionTrailMovieSceneKey.h"
+#include "ControlRigObjectBinding.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Selection.h"
+#include "Editor/UnrealEdEngine.h"
 
 namespace UE
 {
 namespace SequencerAnimTools
 {
 
+void FColorState::Setup(FTrailHierarchy* TrailHierarchy)
+{
+	Options = UMotionTrailToolOptions::GetTrailOptions();
+	if(Options)
+	{
+		FSequencerTrailHierarchy* SequencerTrailHierarchy = static_cast<FSequencerTrailHierarchy*>(TrailHierarchy);
+		SequencerTime = SequencerTrailHierarchy->GetLocalTime();
+		TicksPerFrame = SequencerTrailHierarchy->GetFramesPerFrame();
+	}
+}
+
+EMotionTrailTrailStyle FColorState::GetStyle() const
+{
+	if (bIsPinned)
+	{
+		return PinnedStyle;
+	}
+	if (Options)
+	{
+		return Options->TrailStyle;
+	}
+	return PinnedStyle;
+}
+
+void FColorState::ReadyForTrail(bool bInIsPinned, EMotionTrailTrailStyle InPinnedStyle)
+{
+	bFirstFrame = true;
+	bIsPinned = bInIsPinned;
+	PinnedStyle = InPinnedStyle;
+	CalculatedColor = FColor(0xffffff);
+}
+
+FFrameNumber FSequencerTrailHierarchy::GetLocalTime() const
+{
+	if(TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+	{
+		return Sequencer->GetLocalTime().Time.GetFrame();
+	}
+	return FFrameNumber(0);
+}
+
+	
+using namespace UE::AIE;
+TArray<TUniquePtr <FTrail::FMotionTrailState >> FSequencerTrailHierarchy::PreviouslyPinnedTrails;
 
 void FSequencerTrailHierarchy::Initialize()
 {
@@ -75,6 +123,51 @@ void FSequencerTrailHierarchy::Initialize()
 				GuidTrailPair.Value->ForceEvaluateNextTick();
 			}
 		}
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, TrailStyle) ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, DefaultColor) ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, TimePreColor) ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, TimePostColor) ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, DashPreColor) ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, DashPostColor)
+			)
+		{
+			for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
+			{
+				GuidTrailPair.Value->ClearCachedData();
+			}
+		}
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowSelectedTrails))
+		{
+			if (UMotionTrailToolOptions::GetTrailOptions()->bShowSelectedTrails == false)
+			{
+				TArray<FGuid> TrailsToRemove; //if trail is not visible we just get rid of it
+				// <parent, current>
+				for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
+				{
+					if(GetVisibilityManager().IsTrailAlwaysVisible(GuidTrailPair.Key) == false)
+					{
+						TrailsToRemove.Add(GuidTrailPair.Key);
+					}
+				}	
+				for (const FGuid& Key : TrailsToRemove)
+				{
+					RemoveTrail(Key);
+				}
+			}
+			else
+			{
+				TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+				if (Sequencer)
+				{
+					TArray<FGuid> SequencerSelectedObjects;
+					Sequencer->GetSelectedObjects(SequencerSelectedObjects);
+					UpdateSequencerBindings(SequencerSelectedObjects,
+						[this](UObject* Object, FTrail*, FGuid Guid) {
+							VisibilityManager.Selected.Add(Guid);
+						});
+				}
+			}
+		}
 	});
 
 
@@ -84,6 +177,20 @@ void FSequencerTrailHierarchy::Initialize()
 	GEngine->OnActorsMoved().AddRaw(this, &FSequencerTrailHierarchy::OnActorsChangedSomehow);
 	//GEditor->RegisterForUndo(this);
 
+	RegisterMotionTrailOptionDelegates();
+	
+	if (PreviouslyPinnedTrails.Num() > 0)
+	{
+		for (TUniquePtr <FTrail::FMotionTrailState >& PinnedState : PreviouslyPinnedTrails)
+		{
+			if (PinnedState.IsValid())
+			{
+				PinnedState->RestoreTrail(this);
+			}
+		}
+		PreviouslyPinnedTrails.Reset();
+	}
+	
 }
 
 void FSequencerTrailHierarchy::Destroy()
@@ -107,9 +214,26 @@ void FSequencerTrailHierarchy::Destroy()
 		}
 	}
 
+	PreviouslyPinnedTrails.Reset();
+	if (GetAllTrails().Num() > 0)
+	{
+		
+		for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
+		{
+			if (VisibilityManager.IsTrailAlwaysVisible(GuidTrailPair.Key)) //if not always visible then it's selected
+			{
+				TUniquePtr<FTrail::FMotionTrailState> State = GuidTrailPair.Value->GetMotionTrailState();
+				if (State.IsValid())
+				{
+					PreviouslyPinnedTrails.Add(MoveTemp(State));
+				}
+			}
+		}
+	}
+
 	ObjectsTracked.Reset();
-	BonesTracked.Reset();
 	ControlsTracked.Reset();
+	SocketsTracked.Reset();
 	AllTrails.Reset();
 
 	GEngine->OnLevelActorAdded().RemoveAll(this);
@@ -117,24 +241,18 @@ void FSequencerTrailHierarchy::Destroy()
 	GEngine->OnActorMoved().RemoveAll(this);
 	GEngine->OnActorsMoved().RemoveAll(this);
 	//GEditor->UnregisterForUndo(this);
+	VisibilityManager.Reset();
+	UnRegisterMotionTrailOptionDelegates();
 
+
+	UMotionTrailToolOptions::GetTrailOptions()->ResetPinnedItems();
 }
 
 void FSequencerTrailHierarchy::OnActorChangedSomehow(AActor* InActor)
 {
 	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
 	{
-		USceneComponent* Component = Cast<USceneComponent>(GuidTrailPair.Value->GetOwner());
-		if (Component)
-		{
-			TArray<const UObject*> ParentActors;
-			UObject* Parent = Component->GetOwner();
-			MovieSceneToolHelpers::GetParents(ParentActors, Parent);
-			if (ParentActors.Contains(InActor))
-			{
-				GuidTrailPair.Value->ForceEvaluateNextTick();
-			}
-		}
+		GuidTrailPair.Value->ActorChanged(InActor);
 	}
 }
 
@@ -144,25 +262,26 @@ void FSequencerTrailHierarchy::OnActorsChangedSomehow(TArray<AActor*>& InActors)
 	{
 		for (AActor* InActor : InActors)
 		{
-			USceneComponent* Component = Cast<USceneComponent>(GuidTrailPair.Value->GetOwner());
-			if (Component)
-			{
-				TArray<const UObject*> ParentActors;
-				UObject* Parent = Component->GetOwner();
-				MovieSceneToolHelpers::GetParents(ParentActors, Parent);
-				if (ParentActors.Contains(InActor))
-				{
-					GuidTrailPair.Value->ForceEvaluateNextTick();
-				}
-			}
+			GuidTrailPair.Value->ActorChanged(InActor);
 		}
 	}
 }
 
-double FSequencerTrailHierarchy::GetSecondsPerSegment() const 
-{ 
-	double SecondsPerFrame =  WeakSequencer.Pin()->GetFocusedDisplayRate().AsInterval();
-	return SecondsPerFrame; // no longer use this to avoid divide by zero options / double(UMotionTrailToolOptions::GetTrailOptions()->EvalsPerFrame);
+void FSequencerTrailHierarchy::CalculateEvalRangeArray()
+{
+	TicksPerSegment = GetFramesPerFrame();
+	CurrentFramesInfo.SetViewRange(TickViewRange);
+	if (LastTicksPerSegment != TicksPerSegment || TickEvalRange != LastTickEvalRange)
+	{	
+		LastTicksPerSegment = TicksPerSegment;
+		LastTickEvalRange = TickEvalRange;
+		for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
+		{
+			GuidTrailPair.Value->ForceEvaluateNextTick();
+		}
+		CurrentFramesInfo.SetUpFrameTimes(TickEvalRange, 
+			TicksPerSegment);
+	}
 }
 
 FFrameNumber FSequencerTrailHierarchy::GetFramesPerSegment() const
@@ -170,6 +289,11 @@ FFrameNumber FSequencerTrailHierarchy::GetFramesPerSegment() const
 	FFrameNumber FramesPerTick = FFrameRate::TransformTime(FFrameNumber(1), WeakSequencer.Pin()->GetFocusedDisplayRate(), 
 		WeakSequencer.Pin()->GetFocusedTickResolution()).RoundToFrame();
 	return FramesPerTick;
+}
+
+const FCurrentFramesInfo* FSequencerTrailHierarchy::GetCurrentFramesInfo() const
+{
+	return &CurrentFramesInfo;
 }
 
 FFrameNumber FSequencerTrailHierarchy::GetFramesPerFrame() const
@@ -189,7 +313,7 @@ void FSequencerTrailHierarchy::RemoveTrail(const FGuid& Key)
 	}
 	else
 	{
-		for (TPair<USkeletalMeshComponent*, TMap<FName, FGuid>>& CompMapPair : BonesTracked)
+		for (TPair<USceneComponent*, TMap<FName, FGuid>>& CompMapPair : SocketsTracked)
 		{
 			if (const FName* FoundBone = CompMapPair.Value.FindKey(Key))
 			{
@@ -197,16 +321,36 @@ void FSequencerTrailHierarchy::RemoveTrail(const FGuid& Key)
 				return;
 			}
 		}
-		for (TPair<UControlRig*, TMap<FName, FGuid>>& CompMapPair : ControlsTracked)
+		for (TPair<UControlRig*, FControlMapAndTransforms>& CompMapPair : ControlsTracked)
 		{
-			if (const FName* FoundControl = CompMapPair.Value.FindKey(Key))
+			if (const FName* FoundControl = CompMapPair.Value.NameToTrail.FindKey(Key))
 			{
-				CompMapPair.Value.Remove(*FoundControl);
+				CompMapPair.Value.NameToTrail.Remove(*FoundControl);
 				return;
 			}
 		}
 	}
 }
+
+bool FSequencerTrailHierarchy::IsTrailEvaluating(const FGuid& InGuid, bool bIndirectOnly) const
+{
+	if (EvaluatingTrails.Contains(InGuid))
+	{
+		if (bIndirectOnly)
+		{
+			if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
+			{
+				if (Trail->Get()->IsAnythingSelected())
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
 struct FTrailControlTransforms
 {
 	FName ControlName;
@@ -214,223 +358,149 @@ struct FTrailControlTransforms
 	TArray<FTransform> Transforms;
 };
 
-void FSequencerTrailHierarchy::UpdateControlRig(const TArray<FFrameNumber> &Frames,UControlRig* ControlRig, TMap<FName, FGuid >& CompMapPair, bool bUseEditedTimes)
+void FSequencerTrailHierarchy::EvaluateSequencerAndSetTransforms()
 {
-	if (TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
+	if (EvaluatingActors.Num() > 0 || EvaluatingControlRigs.Num() > 0)
 	{
-		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-		FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
-
-		UWorld* World = GEditor->GetEditorWorldContext().World();
-		FMovieSceneSequencePlaybackSettings Settings;
-		FLevelSequenceCameraSettings CameraSettings;
-		FMovieSceneSequenceIDRef Template = MovieSceneSequenceID::Root;
-		FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
-		IMovieScenePlayer* Player = Sequencer.Get();
-		ULevelSequence* LevelSequence = Cast<ULevelSequence>(Sequencer->GetFocusedMovieSceneSequence());
-
-		USceneComponent* Component = Cast<USceneComponent>(ObjectBinding->GetBoundObject());
-		if (Component && Player)
+		if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
 		{
-			AActor* Actor = Component->GetTypedOuter< AActor >();
-			if (Actor)
+			TSet<FFrameNumber> MustHaveTimes;
+			TSet<const UMovieSceneTrack*> DependentTracks;
+			MustHaveTimes.Add(TickEvalRange.GetLowerBoundValue().Value);
+			MustHaveTimes.Add(TickEvalRange.GetUpperBoundValue().Value);
+			FFrameNumber CurrentFrame = SequencerPtr->GetLocalTime().Time.GetFrame();
+
+			MustHaveTimes.Add(CurrentFrame);
+			if (TickViewRange.GetLowerBoundValue().Value != TickEvalRange.GetLowerBoundValue().Value)
 			{
-				TArray<FTransform> ControlRigParentWorldTransforms;
-				FActorForWorldTransforms ControlRigActorSelection;
-				ControlRigActorSelection.Actor = Actor;
-
-				MovieSceneToolHelpers::GetActorWorldTransforms(Player, LevelSequence, Template, ControlRigActorSelection, Frames, ControlRigParentWorldTransforms);
-
-				TArray<FTrailControlTransforms> TrailControlTransforms;
-				TrailControlTransforms.SetNum(CompMapPair.Num());
-				int32 PairIndex = 0;
-				for (TPair<FName, FGuid >& Pair : CompMapPair)
+				MustHaveTimes.Add(TickViewRange.GetLowerBoundValue().Value);
+			}
+			if (TickViewRange.GetUpperBoundValue().Value != TickEvalRange.GetUpperBoundValue().Value)
+			{
+				MustHaveTimes.Add(TickViewRange.GetUpperBoundValue().Value);
+			}
+			for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
+			{
+				if (EvaluatingTrails.Contains(GuidTrailPair.Key))
 				{
-					TrailControlTransforms[PairIndex].ElementGuid = Pair.Value;
-					TrailControlTransforms[PairIndex].ControlName = Pair.Key;
-					TrailControlTransforms[PairIndex].Transforms.SetNum(Frames.Num());
-					++PairIndex;
-				}
-
-				for (int32 Index = 0; Index < Frames.Num(); ++Index)
-				{
-					const FFrameNumber& FrameNumber = Frames[Index];
-					FFrameTime GlobalTime(FrameNumber);
-					GlobalTime = LocalToRootTransform.TryTransformTime(GlobalTime).Get(GlobalTime);
-
-					FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Player->GetPlaybackStatus()).SetHasJumped(true);
-
-					Player->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
-					ControlRig->Evaluate_AnyThread();
-					for (FTrailControlTransforms& TrailControlTransform : TrailControlTransforms)
+					GuidTrailPair.Value->AddImportantTimes(MustHaveTimes);
+					const UE::AIE::FSequencerTransformDependencies& TransformDependencies = (static_cast<FMovieSceneTransformTrail*>(GuidTrailPair.Value.Get()))->GetTransformDependencies();
+					for (const TPair<TWeakObjectPtr<UMovieSceneTrack>,FGuid>& Track : TransformDependencies.Tracks)
 					{
-						TrailControlTransform.Transforms[Index] = ControlRig->GetControlGlobalTransform(TrailControlTransform.ControlName) * ControlRigParentWorldTransforms[Index];
-						if (bUseEditedTimes)
+						if (Track.Key.IsValid())
 						{
-							double Sec = TickResolution.AsSeconds(FFrameTime(FrameNumber));
-							AllTrails[TrailControlTransform.ElementGuid]->GetTrajectoryTransforms()->Set(Sec, TrailControlTransform.Transforms[Index]);
+							DependentTracks.Add(Track.Key.Get());
 						}
 					}
 				}
-				for (FTrailControlTransforms& TrailControlTransform : TrailControlTransforms)
-				{
-					if (!AllTrails.Contains(TrailControlTransform.ElementGuid))
-					{
-						continue;
-					}
+			}
+			CurrentFramesInfo.AddMustHaveTimes(MustHaveTimes);
 
-					FTrail* Trail = AllTrails[TrailControlTransform.ElementGuid].Get();
-					if (bUseEditedTimes == false && Trail->GetTrajectoryTransforms())
-					{
-						Trail->GetTrajectoryTransforms()->SetTransforms(TrailControlTransform.Transforms, ControlRigParentWorldTransforms);
-					}
-					Trail->UpdateKeysInRange(GetViewRange());
+			bool bKeepCalculating = false;
+
+			UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+			if (World && CurrentFramesInfo.CurrentFrameTimes.NumFrames > 0)
+			{
+				bKeepCalculating = CurrentFramesInfo.KeepCalculating();
+
+				const TArray<int32>& IndicesToCalcluate = CurrentFramesInfo.IndicesToCalculate();
+				if (IndicesToCalcluate.Num() > 0)
+				{
+					UE::AIE::FEvalHelpers::CalculateWorldTransforms(World, SequencerPtr.Get(), CurrentFramesInfo.CurrentFrameTimes,
+						IndicesToCalcluate, EvaluatingActors, EvaluatingControlRigs, DependentTracks);
+				}
+
+			}
+			
+			const TRange<FFrameNumber> Range = TickEvalRange;
+			const TArray<int32>& IndicesToCalcluate = CurrentFramesInfo.IndicesToCalculate();
+			for (const FGuid& CurGuid : EvaluatingTrails)
+			{
+				if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(CurGuid))
+				{
+					(*Trail)->UpdateFinished(Range, IndicesToCalcluate);
 				}
 			}
-		}
-		if (Player)
-		{
-			FFrameTime StartTime = Sequencer->GetGlobalTime().Time;
-			FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(StartTime, TickResolution), Player->GetPlaybackStatus()).SetHasJumped(true);
-			Player->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
-			ControlRig->Evaluate_AnyThread();
+
+			if (bKeepCalculating == false)
+			{
+				EvaluatingActors.Reset();
+				EvaluatingControlRigs.Reset();
+				EvaluatingTrails.Reset();
+			}
 		}
 	}
 }
 
-void FSequencerTrailHierarchy::UpdateControlRig(const FTrailEvaluateTimes& EvaluateTimes,UControlRig* ControlRig, TMap<FName, FGuid > &CompMapPair)
+void FSequencerTrailHierarchy::EvaluateActor(const FGuid& InGuid, FActorForWorldTransforms& Actor, TSharedPtr<FArrayOfTransforms>& WorldTransforms, TSharedPtr<FArrayOfTransforms>& ParentWorldTransforms)
 {
-	if (TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
+	if (EvaluatingTrails.Contains(InGuid) == false)
 	{
-		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-		check(Sequencer);
-		FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
-		TArray<FFrameNumber> Frames;
-		bool bUseEditedTimes = false;
-
-		const FFrameTime LastFrame = EvaluateTimes.EvalTimes[EvaluateTimes.EvalTimes.Num() - 1] * TickResolution;
-		for (TPair<FName, FGuid >& Pair : CompMapPair)
+		if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
 		{
-			if (AllTrails[Pair.Value]->GetEditedTimes(this,LastFrame.RoundToFrame(), Frames))
-			{
-				bUseEditedTimes = true;
-				break;
-			}
+			(*Trail)->HasStartedEvaluating();
 		}
-		int32 Index = 0;
-		if (bUseEditedTimes == false)
-		{
-			//Todo mz make time in frames
-			Frames.SetNum(EvaluateTimes.EvalTimes.Num());
-			for (const double Time : EvaluateTimes.EvalTimes)
-			{
-				const FFrameTime TickTime = Time * TickResolution;
-				Frames[Index++] = TickTime.RoundToFrame();
-			}
-		}
-		UpdateControlRig(Frames, ControlRig, CompMapPair, bUseEditedTimes);
 	}
+
+	//something changed so we reset and recalculate our cache
+	CurrentFramesInfo.Reset();
+
+	FActorAndWorldTransforms ActorAndWorldTransforms(WorldTransforms, ParentWorldTransforms);
+	ActorAndWorldTransforms.Actor = Actor;
+	ActorAndWorldTransforms.SetNumOfTransforms(CurrentFramesInfo.CurrentFrameTimes.NumFrames);
+	EvaluatingActors.Add(ActorAndWorldTransforms);
+	EvaluatingTrails.Add(InGuid);
+
 }
+
+void FSequencerTrailHierarchy::EvaluateControlRig(const FGuid& InGuid, UControlRig* ControlRig, const FName& ControlName, TSharedPtr<FArrayOfTransforms>& WorldTransforms)
+{
+	if (EvaluatingTrails.Contains(InGuid) == false)
+	{
+		if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
+		{
+			(*Trail)->HasStartedEvaluating();
+		}
+	}
+	//something changed so we reset
+	CurrentFramesInfo.Reset();
+
+	WorldTransforms->SetNum(CurrentFramesInfo.CurrentFrameTimes.NumFrames);
+	if (FControlRigAndWorldTransforms* Existing = EvaluatingControlRigs.Find(ControlRig))
+	{
+		Existing->SetNumOfTransforms(CurrentFramesInfo.CurrentFrameTimes.NumFrames);
+		TSharedPtr<FArrayOfTransforms>& ExistingArray = Existing->ControlAndWorldTransforms.FindOrAdd(ControlName);
+		ExistingArray = WorldTransforms;
+	}
+	else
+	{
+		if (FControlMapAndTransforms* Map = ControlsTracked.Find(ControlRig))
+		{
+			FControlRigAndWorldTransforms ControlRigAndWorldTransforms;
+			ControlRigAndWorldTransforms.ControlRig = ControlRig;
+			ControlRigAndWorldTransforms.ParentTransforms = Map->ArrayOfTransforms;
+			ControlRigAndWorldTransforms.ParentTransforms->SetNum(CurrentFramesInfo.CurrentFrameTimes.NumFrames);
+			ControlRigAndWorldTransforms.ControlAndWorldTransforms.Add(ControlName, WorldTransforms);
+			EvaluatingControlRigs.Add(ControlRig, ControlRigAndWorldTransforms);
+		}
+	}
+	EvaluatingTrails.Add(InGuid);
+}
+
 void FSequencerTrailHierarchy::Update()
 {
 	const FDateTime UpdateStartTime = FDateTime::Now();
 
+	//set up the range
 	UpdateViewAndEvalRange();
-	FTrailHierarchy::Update();  //calculates EvalTimesArr
-	FTrailEvaluateTimes EvalTimes = FTrailEvaluateTimes(EvalTimesArr, SecondsPerSegment);
+	//remove dead trails and let us know if they need to get updated
+	FTrailHierarchy::Update(); 
 
-	for (TPair<UControlRig*, TMap<FName, FGuid>>& CompMapPair : ControlsTracked)
-	{
-		bool bNeedToUpdateControlRig = false;
-		FTrail* ForceTrail = nullptr;
-		for (TPair<FName, FGuid>& Pair : CompMapPair.Value)
-		{
-			if (AllTrails[Pair.Value]->GetCacheState() == ETrailCacheState::Stale)
-			{
-				bNeedToUpdateControlRig = true;
-				ForceTrail = AllTrails[Pair.Value].Get();
-				break;
-			}
-		}
-		if (bNeedToUpdateControlRig == true)
-		{
-			FMovieSceneControlRigTransformTrail* ControlRigTrail = static_cast<FMovieSceneControlRigTransformTrail*>(ForceTrail);
-				
-
-			//if the mouse is not down we update everything like normal making sure we don't use keys to draw the trajectory
-			//if mouse is down we make sure to just use keys to draw the trajectory and we figure out what times we just need to update
-			//which will be selected keys and the current time.
-			if (FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton) == false)
-			{
-				if (ControlRigTrail)
-				{
-					ControlRigTrail->SetUseKeysForTrajectory(false);
-				}
-				UpdateControlRig(EvalTimes, CompMapPair.Key, CompMapPair.Value);
-			}
-			else if(ForceTrail)
-			{
-				if (ControlRigTrail)
-				{
-					ControlRigTrail->SetUseKeysForTrajectory(true);
-				}
-				//just do selected key times and playback time
-				TArray<FFrameNumber> Frames = ForceTrail->GetSelectedKeyTimes();
-				TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-				FFrameNumber CurrentFrame = SequencerPtr->GetLocalTime().Time.GetFrame();
-				if (Frames.Contains(CurrentFrame) == false)
-				{
-					Frames.Add(CurrentFrame);
-				}
-				UpdateControlRig(Frames, CompMapPair.Key, CompMapPair.Value, true);
-				ForceTrail->ForceEvaluateNextTick();
-			}
-		}
-	}
+	//update new ones
+	EvaluateSequencerAndSetTransforms();
 
 	const FTimespan UpdateTimespan = FDateTime::Now() - UpdateStartTime;
 	TimingStats.Add("FSequencerTrailHierarchy::Update", UpdateTimespan);
-}
-
-void FSequencerTrailHierarchy::OnBoneVisibilityChanged(class USkeleton* Skeleton, const FName& BoneName, const bool bIsVisible)
-{
-	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-	check(Sequencer);
-
-	TArray<FGuid> SelectedSequencerGuids;
-	Sequencer->GetSelectedObjects(SelectedSequencerGuids);
-
-	// TODO: potentially expensive
-	for (const FGuid& SelectedGuid : SelectedSequencerGuids)
-	{
-		for (TWeakObjectPtr<> BoundObject : Sequencer->FindObjectsInCurrentSequence(SelectedGuid))
-		{
-			USkeletalMeshComponent* BoundComponent = Cast<USkeletalMeshComponent>(BoundObject.Get());
-			if (AActor* BoundActor = Cast<AActor>(BoundObject.Get()))
-			{
-				BoundComponent = BoundActor->FindComponentByClass<USkeletalMeshComponent>();
-			}
-
-			if (!BoundComponent || !BoundComponent->GetSkeletalMeshAsset() || !BoundComponent->GetSkeletalMeshAsset()->GetSkeleton() || !(BoundComponent->GetSkeletalMeshAsset()->GetSkeleton() == Skeleton) || !BonesTracked.Contains(BoundComponent))
-			{
-				continue;
-			}
-
-			const FGuid BoneTrailGuid = BonesTracked[BoundComponent][BoneName];
-			const int32 BoneIndex = Skeleton->GetReferenceSkeleton().FindBoneIndex(BoneName);
-			
-			if (bIsVisible)
-			{
-				VisibilityManager.VisibilityMask.Remove(BoneTrailGuid);
-				VisibilityManager.Selected.Add(BoneTrailGuid);
-			}
-			else
-			{
-				VisibilityManager.VisibilityMask.Add(BoneTrailGuid);
-				VisibilityManager.Selected.Remove(BoneTrailGuid);
-			}
-		}
-	}
 }
 
 void FSequencerTrailHierarchy::OnBindingVisibilityStateChanged(UObject* BoundObject, const EBindingVisibilityState VisibilityState)
@@ -444,7 +514,7 @@ void FSequencerTrailHierarchy::OnBindingVisibilityStateChanged(UObject* BoundObj
 		{
 			VisibilityManager.AlwaysVisible.Remove(Guid);
 		}
-	};
+		};
 
 	if (ObjectsTracked.Contains(BoundObject))
 	{
@@ -457,16 +527,20 @@ void FSequencerTrailHierarchy::OnBindingVisibilityStateChanged(UObject* BoundObj
 		return;
 	}
 
-	for (const TPair<FName, FGuid>& Pair : BonesTracked.FindRef(SkelMeshComp))
+	for (TPair<UControlRig*, FControlMapAndTransforms>& CompMapPair : ControlsTracked)
 	{
-		UpdateTrailVisibilityState(Pair.Value);
+		if (UControlRig* ControlRig = CompMapPair.Key)
+		{
+			if (ControlRig->GetObjectBinding() && ControlRig->GetObjectBinding()->GetBoundObject() == FControlRigObjectBinding::GetBindableObject(BoundObject))
+			{
+				for (TPair<FName, FGuid> NameGuid : CompMapPair.Value.NameToTrail)
+				{
+					UpdateTrailVisibilityState(NameGuid.Value);
+				}
+				break;
+			}
+		}
 	}
-	/* to do mz
-	for (const TPair<FName, FGuid>& Pair : ControlsTracked.FindRef(SkelMeshComp))
-	{
-		UpdateTrailVisibilityState(ControlsTracked[SkelMeshComp][Pair.Key]);
-	}
-	*/
 }
 
 void FSequencerTrailHierarchy::UpdateSequencerBindings(const TArray<FGuid>& SequencerBindings, TFunctionRef<void(UObject*, FTrail*, FGuid)> OnUpdated)
@@ -476,8 +550,58 @@ void FSequencerTrailHierarchy::UpdateSequencerBindings(const TArray<FGuid>& Sequ
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	check(Sequencer);
 
+	TArray<AActor*> SelectedActors;
+	GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors);
+	TArray<USceneComponent*> SelectedSceneComponents;
+	GEditor->GetSelectedActors()->GetSelectedObjects<USceneComponent>(SelectedSceneComponents);
 	for (FGuid BindingGuid : SequencerBindings)
 	{
+		bool bAddedControlRig = false;
+		if (UMovieSceneControlRigParameterTrack* CRParameterTrack = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieSceneControlRigParameterTrack>(BindingGuid))
+		{
+			for (TWeakObjectPtr<> BoundObject : Sequencer->FindBoundObjects(BindingGuid, Sequencer->GetFocusedTemplateID()))
+			{
+				if (!BoundObject.IsValid())
+				{
+					continue;
+				}
+
+				USkeletalMeshComponent* BoundComponent = Cast<USkeletalMeshComponent>(BoundObject.Get());
+				if (AActor* BoundActor = Cast<AActor>(BoundObject.Get()))
+				{
+					BoundComponent = BoundActor->FindComponentByClass<USkeletalMeshComponent>();
+				}
+
+				if (!BoundComponent || !BoundComponent->GetSkeletalMeshAsset() || !BoundComponent->GetSkeletalMeshAsset()->GetSkeleton())
+				{
+					continue;
+				};
+
+				//if we have a selected control rig don't add the transform track also, makes pinning messy
+				if (!ControlRigDelegateHandles.Contains(CRParameterTrack))
+				{
+					RegisterControlRigDelegates(BoundComponent, CRParameterTrack);
+					UControlRig* ControlRig = CRParameterTrack->GetControlRig();
+					if (ControlRig)
+					{
+						TArray<FName> Selected = ControlRig->CurrentControlSelection();
+						for (const FName& ControlName : Selected)
+						{
+							AddControlRigTrail(BoundComponent, ControlRig, CRParameterTrack, ControlName);
+							bAddedControlRig = true; 
+						}
+					}
+				}
+				if (bAddedControlRig)
+				{
+					continue;
+				}
+			}
+		} // if ControlRigParameterTrack
+		if (bAddedControlRig)
+		{
+			continue;
+		}	
 		if (UMovieScene3DTransformTrack* TransformTrack = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(BindingGuid))
 		{
 			for (TWeakObjectPtr<> BoundObject : Sequencer->FindBoundObjects(BindingGuid, Sequencer->GetFocusedTemplateID()))
@@ -486,21 +610,32 @@ void FSequencerTrailHierarchy::UpdateSequencerBindings(const TArray<FGuid>& Sequ
 				{
 					continue;
 				}
+			
+				/*
 				//if using old trails don't add new ones.
 				if (CVarUseOldSequencerMotionTrails->GetBool() == true)
 				{
 					continue;
 				}
+				*/
 
 				USceneComponent* BoundComponent = Cast<USceneComponent>(BoundObject.Get());
 				if (AActor* BoundActor = Cast<AActor>(BoundObject.Get()))
 				{
+					if (SelectedActors.Contains(BoundActor) == false)
+					{
+						continue;
+					}
 					BoundComponent = BoundActor->GetRootComponent();
+				}
+				else if (SelectedSceneComponents.Contains(BoundComponent) == false)
+				{
+					continue;
 				}
 
 				if (!ObjectsTracked.Contains(BoundComponent))
 				{
-					AddComponentToHierarchy(BoundComponent, TransformTrack);
+					AddComponentToHierarchy(BindingGuid, BoundComponent, TransformTrack);
 				}
 
 				if (!ObjectsTracked.Contains(BoundComponent))
@@ -522,95 +657,62 @@ void FSequencerTrailHierarchy::UpdateSequencerBindings(const TArray<FGuid>& Sequ
 				{
 					continue;
 				}
+				/*
 				if (CVarUseOldSequencerMotionTrails->GetBool() == true)
 				{
 					continue;
 				}
+				*/
 
 				USkeletalMeshComponent* BoundComponent = Cast<USkeletalMeshComponent>(BoundObject.Get());
 				if (AActor* BoundActor = Cast<AActor>(BoundObject.Get()))
 				{
+					if (SelectedActors.Contains(BoundActor) == false)
+					{
+						continue;
+					}
 					BoundComponent = BoundActor->FindComponentByClass<USkeletalMeshComponent>();
+				}
+				else if (SelectedSceneComponents.Contains(BoundComponent) == false)
+				{
+					continue;
 				}
 
 				if (!BoundComponent || !BoundComponent->GetSkeletalMeshAsset() || !BoundComponent->GetSkeletalMeshAsset()->GetSkeleton())
 				{
 					continue;
 				}
+
+				
 
 				if (!ObjectsTracked.Contains(BoundComponent))
 				{
 					if (UMovieScene3DTransformTrack* TransformTrack = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(BindingGuid))
 					{
-						AddComponentToHierarchy(BoundComponent, TransformTrack);
-					}
-				}
-
-				if (!ObjectsTracked.Contains(BoundComponent))
-				{
-					continue;
-				}
-
-				if (!BonesTracked.Contains(BoundComponent))
-				{
-					//AddSkeletonToHierarchy(BoundComponent); //need to revisit skeletals
-				}
-
-				if (!BonesTracked.Contains(BoundComponent))
-				{
-					continue;
-				}
-
-				for (const TPair<FName, FGuid>& BoneNameGuidPair : BonesTracked[BoundComponent])
-				{
-					if (AllTrails.Contains(BoneNameGuidPair.Value) && AllTrails[BoneNameGuidPair.Value].IsValid())
-					{
-						OnUpdated(BoundComponent, AllTrails[BoneNameGuidPair.Value].Get(), BoneNameGuidPair.Value);
+						AddComponentToHierarchy(BindingGuid,BoundComponent, TransformTrack);
 					}
 				}
 			}
 		}
-		if (UMovieSceneControlRigParameterTrack* CRParameterTrack = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieSceneControlRigParameterTrack>(BindingGuid))
-		{
-			for (TWeakObjectPtr<> BoundObject : Sequencer->FindBoundObjects(BindingGuid, Sequencer->GetFocusedTemplateID()))
-			{
-				if (!BoundObject.IsValid())
-				{
-					continue;
-				}
-
-				USkeletalMeshComponent* BoundComponent = Cast<USkeletalMeshComponent>(BoundObject.Get());
-				if (AActor* BoundActor = Cast<AActor>(BoundObject.Get()))
-				{
-					BoundComponent = BoundActor->FindComponentByClass<USkeletalMeshComponent>();
-				}
-
-				if (!BoundComponent || !BoundComponent->GetSkeletalMeshAsset() || !BoundComponent->GetSkeletalMeshAsset()->GetSkeleton())
-				{
-					continue;
-				};
-
-				if (!ControlRigDelegateHandles.Contains(CRParameterTrack))
-				{
-					RegisterControlRigDelegates(BoundComponent, CRParameterTrack);
-					UControlRig* ControlRig = CRParameterTrack->GetControlRig();
-					if (ControlRig)
-					{
-						TArray<FName> Selected = ControlRig->CurrentControlSelection();
-						for (const FName& ControlName : Selected)
-						{
-							AddControlRigTrail(BoundComponent,ControlRig, CRParameterTrack, ControlName);
-						}
-					}
-				}
-			}
-		} // if ControlRigParameterTrack
-
 	}
 	const FTimespan Timespan = FDateTime::Now() - StartTime;
 	TimingStats.Add("FSequencerTrailHierarchy::UpdateSequencerBindings", Timespan);
 }
 
+
+bool FSequencerTrailHierarchy::CheckForChanges()
+{
+	bool bHasChange = false;
+	if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+	{
+		if (Sequencer->GetFocusedMovieSceneSequence() && Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene())
+		{
+			bHasChange = LastValidMovieSceneGuid != Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetSignature();
+			LastValidMovieSceneGuid = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetSignature();
+		}
+	}
+	return bHasChange;
+}
 
 void FSequencerTrailHierarchy::UpdateViewAndEvalRange()
 {
@@ -620,8 +722,7 @@ void FSequencerTrailHierarchy::UpdateViewAndEvalRange()
 	FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
 	FFrameRate DisplayRate = Sequencer->GetFocusedDisplayRate();
 
-	TRange<FFrameNumber> TickViewRange;
-	TRange<FFrameNumber> EvalViewRange  = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
+	TickEvalRange  = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
 	if (!UMotionTrailToolOptions::GetTrailOptions()->bShowFullTrail)
 	{
 		FFrameTime SequenceTime = Sequencer->GetLocalTime().Time;
@@ -633,29 +734,16 @@ void FSequencerTrailHierarchy::UpdateViewAndEvalRange()
 	{
 		TickViewRange = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
 	}
-
-	const double StartViewSeconds = TickResolution.AsSeconds(FFrameTime(TickViewRange.GetLowerBoundValue()));
-	const double EndViewSeconds = TickResolution.AsSeconds(FFrameTime(TickViewRange.GetUpperBoundValue()));
-	ViewRange = TRange<double>(StartViewSeconds,EndViewSeconds);
-
-	const double StartEvalSeconds = TickResolution.AsSeconds(FFrameTime(EvalViewRange.GetLowerBoundValue()));
-	const double EndEvalSeconds = TickResolution.AsSeconds(FFrameTime(EvalViewRange.GetUpperBoundValue()));
-	EvalRange = TRange<double>(StartEvalSeconds, EndEvalSeconds);
-
-	// snap view range to ticks per segment
-	//const double TicksBetween = FMath::Fmod(StartSeconds, GetSecondsPerSegment());
-	//ViewRange = TRange<double>(StartSeconds - TicksBetween, EndSeconds - TicksBetween);
-
 }
 
-void FSequencerTrailHierarchy::AddComponentToHierarchy(USceneComponent* CompToAdd, UMovieScene3DTransformTrack* TransformTrack)
+FGuid FSequencerTrailHierarchy::AddComponentToHierarchy(const FGuid& InBindingGuid, USceneComponent* CompToAdd, UMovieScene3DTransformTrack* TransformTrack)
 {
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	check(Sequencer);
 	
 	const FGuid CurTrailGuid = ObjectsTracked.FindOrAdd(CompToAdd, FGuid::NewGuid());
 
-	TUniquePtr<FTrail> CurTrail = MakeUnique<FMovieSceneComponentTransformTrail>(CompToAdd,UMotionTrailToolOptions::GetTrailOptions()->TrailColor, false, TransformTrack, Sequencer);
+	TUniquePtr<FTrail> CurTrail = MakeUnique<FMovieSceneComponentTransformTrail>(InBindingGuid, CompToAdd, false, TransformTrack, Sequencer);
 	if (AllTrails.Contains(ObjectsTracked[CompToAdd])) 
 	{
 		AllTrails.Remove(ObjectsTracked[CompToAdd]);
@@ -663,58 +751,51 @@ void FSequencerTrailHierarchy::AddComponentToHierarchy(USceneComponent* CompToAd
 	CurTrail->ForceEvaluateNextTick();
 
 	AddTrail(ObjectsTracked[CompToAdd], MoveTemp(CurTrail));
+	return CurTrailGuid;
 }
 
-void FSequencerTrailHierarchy::AddSkeletonToHierarchy(class USkeletalMeshComponent* CompToAdd)
+FGuid FSequencerTrailHierarchy::AddControlRigTrail(USkeletalMeshComponent* Component, UControlRig* ControlRig, UMovieSceneControlRigParameterTrack* CRParameterTrack,const FName& ControlName)
 {
-	const FDateTime StartTime = FDateTime::Now();
-
-	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-	check(Sequencer);
-
-	TSharedPtr<FAnimTrajectoryCache> AnimTrajectoryCache = MakeShared<FAnimTrajectoryCache>(CompToAdd, Sequencer);
-	TMap<FName, FGuid>& BoneMap = BonesTracked.Add(CompToAdd, TMap<FName, FGuid>());
-	
-	USkeleton* MySkeleton = CompToAdd->GetSkeletalMeshAsset()->GetSkeleton();
-	const int32 NumBones = MySkeleton->GetReferenceSkeleton().GetNum();
-	for (int32 BoneIdx = 0; BoneIdx < NumBones; BoneIdx++)
+	FGuid NewGuid;
+	if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlName))
 	{
-		int32 ParentBoneIndex = MySkeleton->GetReferenceSkeleton().GetParentIndex(BoneIdx);
-		const FName BoneName = MySkeleton->GetReferenceSkeleton().GetBoneName(BoneIdx);
-
-		const FGuid BoneGuid = FGuid::NewGuid();
-		BoneMap.Add(BoneName, BoneGuid);
-		VisibilityManager.VisibilityMask.Add(BoneGuid);
-
-		if (ParentBoneIndex != INDEX_NONE)
+		if (ControlElement->IsAnimationChannel())
 		{
-			AllTrails.Add(BoneGuid, MakeUnique<FAnimationBoneTrail>(CompToAdd,UMotionTrailToolOptions::GetTrailOptions()->TrailColor, false, AnimTrajectoryCache, BoneName, false));
-
-		}
-		else // root bone
-		{
-			AllTrails.Add(BoneGuid, MakeUnique<FAnimationBoneTrail>(CompToAdd,UMotionTrailToolOptions::GetTrailOptions()->TrailColor, false, AnimTrajectoryCache, BoneName, true));
+			return NewGuid; // no shape
 		}
 	}
-
-	const FTimespan Timespan = FDateTime::Now() - StartTime;
-	TimingStats.Add("FSequencerTrailHierarchy::AddSkeletonToHierarchy", Timespan);
-}
-
-void FSequencerTrailHierarchy::AddControlRigTrail(USkeletalMeshComponent* Component, UControlRig* ControlRig, UMovieSceneControlRigParameterTrack* CRParameterTrack,const FName& ControlName)
-{
 	if (ControlsTracked.Find(ControlRig) == nullptr)
 	{
-		ControlsTracked.Add(ControlRig, TMap<FName, FGuid>());
+		FControlMapAndTransforms MapAndTransforms;
+		MapAndTransforms.ArrayOfTransforms = MakeShared<FArrayOfTransforms>();
+		
+		ControlsTracked.Add(ControlRig, MapAndTransforms);
 	}
-	if (!ControlsTracked[ControlRig].Contains(ControlName))
+	if (!ControlsTracked[ControlRig].NameToTrail.Contains(ControlName))
 	{
 		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 		if (Sequencer)
 		{
-			const FGuid ControlGuid = ControlsTracked.Find(ControlRig)->FindOrAdd(ControlName, FGuid::NewGuid());
-
-			TUniquePtr<FTrail> CurTrail = MakeUnique<FMovieSceneControlRigTransformTrail>(Component, UMotionTrailToolOptions::GetTrailOptions()->TrailColor, false, CRParameterTrack, Sequencer, ControlName);
+			//find binding id
+			TArray<UMovieSceneControlRigParameterTrack*> Tracks;
+			UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+			const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
+			FGuid BindingID;
+			for (const FMovieSceneBinding& Binding : Bindings)
+			{
+				TArray<UMovieSceneTrack*> FoundTracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
+				for (UMovieSceneTrack* Track : FoundTracks)
+				{
+					if (UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(Track))
+					{
+						BindingID = Binding.GetObjectGuid();
+						break;
+					}
+				}
+			}
+			const FGuid ControlGuid = ControlsTracked.Find(ControlRig)->NameToTrail.FindOrAdd(ControlName, FGuid::NewGuid());
+			TUniquePtr<FTrail> CurTrail = MakeUnique<FMovieSceneControlRigTransformTrail>(BindingID,Component, false, CRParameterTrack, Sequencer,
+				ControlName, ControlsTracked[ControlRig].ArrayOfTransforms);
 			if (AllTrails.Contains(ControlGuid))
 			{
 				AllTrails.Remove(ControlGuid);
@@ -722,16 +803,19 @@ void FSequencerTrailHierarchy::AddControlRigTrail(USkeletalMeshComponent* Compon
 			}
 			AddTrail(ControlGuid, MoveTemp(CurTrail));
 			VisibilityManager.ControlSelected.Add(ControlGuid);
+			NewGuid = ControlGuid;
 		}
 	}
 	else
 	{
-		const FGuid* ControlGuid = ControlsTracked.Find(ControlRig)->Find(ControlName);
+		const FGuid* ControlGuid = ControlsTracked.Find(ControlRig)->NameToTrail.Find(ControlName);
 		if (ControlGuid != nullptr)
 		{
 			VisibilityManager.ControlSelected.Add(*ControlGuid);
+			NewGuid = *ControlGuid;
 		}
 	}
+	return NewGuid;
 }
 
 void FSequencerTrailHierarchy::RegisterControlRigDelegates(USkeletalMeshComponent* Component, UMovieSceneControlRigParameterTrack* CRParameterTrack)
@@ -755,11 +839,11 @@ void FSequencerTrailHierarchy::RegisterControlRigDelegates(USkeletalMeshComponen
 
 			if (ControlsTracked.Find(ControlRig) != nullptr)
 			{
-				if (ControlsTracked[ControlRig].Contains(ControlElement->GetFName()))
+				if (ControlsTracked[ControlRig].NameToTrail.Contains(ControlElement->GetFName()))
 				{
 					if (bSelected == false)
 					{
-						const FGuid TrailGuid = ControlsTracked[ControlRig][ControlElement->GetFName()];
+						const FGuid TrailGuid = ControlsTracked[ControlRig].NameToTrail[ControlElement->GetFName()];
 						VisibilityManager.ControlSelected.Remove(TrailGuid);
 						RemoveTrailIfNotAlwaysVisible(TrailGuid);
 					}
@@ -768,10 +852,10 @@ void FSequencerTrailHierarchy::RegisterControlRigDelegates(USkeletalMeshComponen
 
 			//check to see if the seleced control rig is sill selected
 			TArray<FGuid> TrailsToRemove;
-			for (TPair<UControlRig*, TMap<FName, FGuid>>& CompMapPair : ControlsTracked)
-			{
+			for (TPair<UControlRig*, FControlMapAndTransforms>& CompMapPair : ControlsTracked)
+			{			
 				UControlRig* TrackedControlRig = CompMapPair.Key;
-				for (TPair<FName, FGuid> NameGuid : CompMapPair.Value)
+				for (TPair<FName, FGuid> NameGuid : CompMapPair.Value.NameToTrail)
 				{
 					if (TrackedControlRig->IsControlSelected(NameGuid.Key) == false)
 					{
@@ -803,30 +887,221 @@ void FSequencerTrailHierarchy::RegisterControlRigDelegates(USkeletalMeshComponen
 			
 			if(InNotif == ERigHierarchyNotification::ElementRemoved)
 			{
-				if (!ControlsTracked.Contains(ControlRig) || !ControlsTracked[ControlRig].Contains(ControlElement->GetFName())) // We only care about controls
+				if (!ControlsTracked.Contains(ControlRig) || !ControlsTracked[ControlRig].NameToTrail.Contains(ControlElement->GetFName())) // We only care about controls
 				{
 					return;
 				}
 				
-				const FGuid TrailGuid = ControlsTracked[ControlRig][ControlElement->GetFName()];
+				const FGuid TrailGuid = ControlsTracked[ControlRig].NameToTrail[ControlElement->GetFName()];
 				RemoveTrail(TrailGuid);
 			}
             else if(InNotif == ERigHierarchyNotification::ElementRenamed)
             {
             	const FName OldName = InHierarchy->GetPreviousName(ControlElement->GetKey());
 
-            	if (!ControlsTracked.Contains(ControlRig) || !ControlsTracked[ControlRig].Contains(OldName))
+            	if (!ControlsTracked.Contains(ControlRig) || !ControlsTracked[ControlRig].NameToTrail.Contains(OldName))
 				{
 					return;
 				}
 
-				const FGuid TempTrailGuid = ControlsTracked[ControlRig][OldName];
-				ControlsTracked[ControlRig].Remove(OldName);
-				ControlsTracked[ControlRig].Add(ControlElement->GetFName(), TempTrailGuid);
+				const FGuid TempTrailGuid = ControlsTracked[ControlRig].NameToTrail[OldName];
+				ControlsTracked[ControlRig].NameToTrail.Remove(OldName);
+				ControlsTracked[ControlRig].NameToTrail.Add(ControlElement->GetFName(), TempTrailGuid);
             }
         }
     );
 }
 
+void FSequencerTrailHierarchy::RegisterMotionTrailOptionDelegates()
+{
+	if (UMotionTrailToolOptions* TrailOptions = UMotionTrailToolOptions::GetTrailOptions())
+	{
+		TrailOptions->OnPinSelection.AddRaw(this, &FSequencerTrailHierarchy::OnPinSelection);
+		TrailOptions->OnPinComponent.AddRaw(this, &FSequencerTrailHierarchy::OnPinComponent);
+		TrailOptions->OnDeletePinned.AddRaw(this, &FSequencerTrailHierarchy::OnDeletePinned);
+		TrailOptions->OnPutPinnedInSpace.AddRaw(this, &FSequencerTrailHierarchy::OnPutPinnedInSpace);
+		TrailOptions->OnSetLinearColor.AddRaw(this, &FSequencerTrailHierarchy::OnSetLinearColor);
+		TrailOptions->OnSetHasOffset.AddRaw(this, &FSequencerTrailHierarchy::OnSetHasOffset);
+	}
+}
+
+void FSequencerTrailHierarchy::UnRegisterMotionTrailOptionDelegates()
+{
+	if (UMotionTrailToolOptions* TrailOptions = UMotionTrailToolOptions::GetTrailOptions())
+	{
+		TrailOptions->OnPinSelection.RemoveAll(this);
+		TrailOptions->OnPinComponent.RemoveAll(this);
+		TrailOptions->OnDeletePinned.RemoveAll(this);
+		TrailOptions->OnPutPinnedInSpace.RemoveAll(this);
+		TrailOptions->OnSetLinearColor.RemoveAll(this);
+		TrailOptions->OnSetHasOffset.RemoveAll(this);
+	}
+}
+
+void FSequencerTrailHierarchy::PinTrail(FGuid InGuid)
+{
+	if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
+	{
+		VisibilityManager.SetTrailAlwaysVisible(InGuid, true);
+		if ((*Trail)->GetDrawInfo())
+		{
+			(*Trail)->GetDrawInfo()->SetColor(UMotionTrailToolOptions::GetTrailOptions()->DefaultColor);
+			(*Trail)->GetDrawInfo()->SetStyle(UMotionTrailToolOptions::GetTrailOptions()->TrailStyle);
+
+			UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions();
+			UMotionTrailToolOptions::FPinnedTrail PinnedTrail;
+			PinnedTrail.TrailGuid = InGuid;
+			PinnedTrail.TrailName = (*Trail)->GetName();
+			PinnedTrail.TrailColor = (*Trail)->GetDrawInfo()->GetColor();
+			PinnedTrail.bHasOffset = (*Trail)->HasOffsetTransform();
+			Settings->AddPinned(PinnedTrail);
+		}
+	}
+}
+
+void FSequencerTrailHierarchy::OnPinSelection()
+{
+	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
+	{
+		if (VisibilityManager.IsTrailAlwaysVisible(GuidTrailPair.Key) == false) //if not always visible then it's selected
+		{
+			PinTrail(GuidTrailPair.Key);
+		}
+	}
+}
+
+void FSequencerTrailHierarchy::OnPinComponent(USceneComponent* InSceneComponent, FName InSocketName)
+{
+	PinComponent(InSceneComponent, InSocketName);
+}
+
+FGuid FSequencerTrailHierarchy::PinComponent(USceneComponent* InSceneComponent, FName InSocketName)
+{
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	check(Sequencer);
+	TArray<FMovieSceneObjectBindingID> Bindings;
+	Sequencer->GetEvaluationState()->FilterObjectBindings(InSceneComponent, *Sequencer, &Bindings);
+	if (Bindings.Num() <= 0)
+	{
+		AActor* ParentActor = InSceneComponent->GetOwner();
+		Sequencer->GetEvaluationState()->FilterObjectBindings(ParentActor, *Sequencer, &Bindings);
+
+	}
+	UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+	TWeakObjectPtr<UMovieSceneTrack> MainTrack = nullptr;
+	if (Bindings.Num() > 0)
+	{
+		const FMovieSceneObjectBindingID Binding = Bindings[0];
+		TArray<UMovieSceneTrack*> FoundCRTracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetGuid(), NAME_None);
+		TArray<UMovieSceneTrack*> FoundSkelAnimTracks = MovieScene->FindTracks(UMovieSceneSkeletalAnimationTrack::StaticClass(), Binding.GetGuid(), NAME_None);
+		TArray<UMovieSceneTrack*> FoundTransformTracks = MovieScene->FindTracks(UMovieScene3DTransformTrack::StaticClass(), Binding.GetGuid(), NAME_None);
+
+		if (FoundCRTracks.Num() > 0)
+		{
+			MainTrack = FoundCRTracks[0];
+		}
+		else if (FoundSkelAnimTracks.Num() > 0 && FoundSkelAnimTracks[0]->GetAllSections().Num() > 0)
+		{
+			MainTrack = FoundSkelAnimTracks[0];
+		}
+		else if (FoundTransformTracks.Num() > 0)
+		{
+			MainTrack = FoundTransformTracks[0];
+		}
+	}
+	if (MainTrack.IsValid() == false) //no binding or no tracks so bail
+	{
+		UE_LOG(LogTemp, Warning, TEXT("MotionTrails: No binding or tracks for pinned component. Please make sure it is added to Sequencer."));
+		return FGuid();
+	}
+
+	TMap<FName, FGuid>& BoneNameGuidPair = SocketsTracked.FindOrAdd(InSceneComponent);
+	const FGuid* Guid = BoneNameGuidPair.Find(InSocketName);
+	if (Guid)
+	{
+		if (AllTrails.Contains(*Guid))
+		{
+			AllTrails.Remove(*Guid);
+		}
+		VisibilityManager.AlwaysVisible.Remove(*Guid);
+	}
+	
+	const FMovieSceneObjectBindingID Binding = Bindings[0];
+	TUniquePtr<FTrail> CurTrail = MakeUnique<FMovieSceneSocketTransformTrail>(Binding.GetGuid(), InSceneComponent, InSocketName, false, MainTrack, Sequencer);
+	
+	CurTrail->ForceEvaluateNextTick();
+	const FGuid BoneGuid = FGuid::NewGuid();
+	BoneNameGuidPair.Add(InSocketName, BoneGuid);
+	VisibilityManager.AlwaysVisible.Add(BoneGuid);
+	if (UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions())
+	{
+		if (CurTrail->GetDrawInfo())
+		{
+			CurTrail->GetDrawInfo()->SetColor(UMotionTrailToolOptions::GetTrailOptions()->DefaultColor);
+			CurTrail->GetDrawInfo()->SetStyle(UMotionTrailToolOptions::GetTrailOptions()->TrailStyle);
+
+			UMotionTrailToolOptions::FPinnedTrail Trail;
+			Trail.TrailGuid = BoneGuid;
+			Trail.TrailName = CurTrail->GetName();
+			Trail.TrailColor = CurTrail->GetDrawInfo()->GetColor();
+			Trail.bHasOffset = CurTrail->HasOffsetTransform();
+			Settings->AddPinned(Trail);
+		}
+	}
+
+	AddTrail(BoneGuid, MoveTemp(CurTrail));
+	return BoneGuid;
+}
+
+void FSequencerTrailHierarchy::OnDeletePinned(FGuid InGuid)
+{
+	VisibilityManager.SetTrailAlwaysVisible(InGuid, false);
+	RemoveTrail(InGuid);
+}
+
+void FSequencerTrailHierarchy::OnPutPinnedInSpace(FGuid InGuid, AActor* InActor, FName InComponentName)
+{
+	if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
+	{
+		if (InActor)
+		{
+			(*Trail)->SetSpace(InActor, InComponentName);
+			(*Trail)->ForceEvaluateNextTick();
+
+		}
+		else
+		{
+			(*Trail)->ClearSpace();
+			(*Trail)->ForceEvaluateNextTick();
+		}
+	}
+}
+
+void FSequencerTrailHierarchy::OnSetLinearColor(FGuid InGuid, FLinearColor Color)
+{
+	if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
+	{
+		FTrajectoryDrawInfo* CurDrawInfo = (*Trail)->GetDrawInfo();
+		CurDrawInfo->SetColor(Color);
+	}
+}
+void FSequencerTrailHierarchy::OnSetHasOffset(FGuid InGuid, bool bOffset)
+{
+	if (const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(InGuid))
+	{
+		if (bOffset == false)
+		{
+			(*Trail)->ClearOffsetTransform();
+		}
+		else
+		{
+			(*Trail)->SetOffsetMode();
+		}
+
+	}
+}
+
 } // namespace MovieScene
 } // namespace UE
+
+

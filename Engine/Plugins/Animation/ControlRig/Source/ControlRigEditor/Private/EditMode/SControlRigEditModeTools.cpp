@@ -1306,6 +1306,7 @@ void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarB
 		EUserInterfaceActionType::Button
 	);
 
+	/*  leaving this around for a bit to get animator feedback on the new menu system
 	// Motion Trail
 	ToolBarBuilder.AddToolBarButton(
 		FExecuteAction::CreateRaw(OwningToolkit.Pin().Get(), &FControlRigEditModeToolkit::TryInvokeToolkitUI, FControlRigEditModeToolkit::MotionTrailTabName),
@@ -1315,6 +1316,7 @@ void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarB
 		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.EditableMotionTrails")),
 		EUserInterfaceActionType::Button
 	);
+	*/
 
 	// Anim Layer
 	ToolBarBuilder.AddToolBarButton(
@@ -1327,6 +1329,7 @@ void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarB
 	);
 
 	//Pivot
+	/** like motion trail leaving it in around for a bi
 	ToolBarBuilder.AddToolBarButton(
 		FUIAction(
 		FExecuteAction::CreateSP(this, &SControlRigEditModeTools::ToggleEditPivotMode),
@@ -1353,6 +1356,7 @@ void SControlRigEditModeTools::CustomizeToolBarPalette(FToolBarBuilder& ToolBarB
 		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.TemporaryPivot")),
 		EUserInterfaceActionType::ToggleButton
 		);
+		*/
 }
 
 void SControlRigEditModeTools::ToggleEditPivotMode()

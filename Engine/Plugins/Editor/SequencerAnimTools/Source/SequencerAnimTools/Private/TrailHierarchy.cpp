@@ -15,6 +15,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "CanvasTypes.h"
+#include "Sequencer/SequencerTrailHierarchy.h"
 
 #define LOCTEXT_NAMESPACE "MotionTrailEditorMode"
 
@@ -22,61 +23,91 @@ namespace UE
 {
 namespace SequencerAnimTools
 {
+using namespace UE::AIE;
+
 
 IMPLEMENT_HIT_PROXY(HBaseTrailProxy, HHitProxy);
-IMPLEMENT_HIT_PROXY(HMotionTrailProxy, HBaseTrailProxy);
+IMPLEMENT_HIT_PROXY(HNewMotionTrailProxy, HBaseTrailProxy);
+
+
+void FTrail::GetColor(const FFrameNumber& CurrentTime, FColorState& State)
+{
+	if (State.GetStyle() == EMotionTrailTrailStyle::Time)
+	{
+		if (CurrentTime < State.SequencerTime)
+		{
+			State.CalculatedColor = State.Options->TimePreColor;
+		}
+		else
+		{
+			State.CalculatedColor = State.Options->TimePostColor;
+		}
+	}
+	else if (State.GetStyle() == EMotionTrailTrailStyle::Dashed)
+	{
+
+		if (State.bFirstFrame == true)
+		{
+			State.bFirstFrame = false;
+			State.StartFrame = CurrentTime;
+		}
+
+		const int32 Index = (CurrentTime.Value - State.StartFrame.Value) / State.TicksPerFrame.Value;
+
+		if (Index % 2 == 0)
+		{
+			State.CalculatedColor = State.Options->DashPreColor;
+		}
+		else
+		{
+			State.CalculatedColor = State.Options->DashPostColor;
+		}
+	}
+	else
+	{
+		if (State.bIsPinned && DrawInfo.IsValid())
+		{
+			State.CalculatedColor = DrawInfo->GetColor();
+		}
+		else
+		{
+			State.CalculatedColor = State.Options->DefaultColor;
+		}
+	}
+}
 
 void FTrailHierarchyRenderer::Render(const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {
 	const FDateTime RenderStartTime = FDateTime::Now();
 	
-	const int32 NumEvalTimes = int32(OwningHierarchy->GetViewRange().Size<double>() / OwningHierarchy->GetSecondsPerSegment());
+	const int32 NumEvalTimes = int32((OwningHierarchy->GetViewFrameRange().GetUpperBoundValue().Value - OwningHierarchy->GetViewFrameRange().GetLowerBoundValue().Value) / OwningHierarchy->GetFramesPerFrame().Value) + 1;
 	const int32 NumLinesReserveSize = int32(NumEvalTimes * OwningHierarchy->GetAllTrails().Num() * 1.3);
 	PDI->AddReserveLines(SDPG_Foreground, NumLinesReserveSize);
 
 	TArray<FGuid> TrailsToRemove; //if trail is not visible we just get rid of it
 	// <parent, current>
+	FColorState ColorState;
+	ColorState.Setup(OwningHierarchy);
+	const FCurrentFramesInfo* CurrentFramesInfo = OwningHierarchy->GetCurrentFramesInfo();
 	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : OwningHierarchy->GetAllTrails())
 	{
 		FTrajectoryDrawInfo* CurDrawInfo = GuidTrailPair.Value->GetDrawInfo();
 		if (CurDrawInfo && OwningHierarchy->GetVisibilityManager().IsTrailVisible(GuidTrailPair.Key, GuidTrailPair.Value.Get()))
 		{
-			FDisplayContext DisplayContext = {
-				GuidTrailPair.Key,
-				FTrailScreenSpaceTransform(View),
-				UMotionTrailToolOptions::GetTrailOptions()->SecondsPerMark,
-				OwningHierarchy->GetViewRange(),
-				OwningHierarchy->GetSecondsPerSegment()
-			};
-
-			const bool bHitTesting = PDI && PDI->IsHitTesting();
-			TArray<FVector> PointsToDraw;
-			TArray<double> TrajectoryTimes;
-			GuidTrailPair.Value->GetTrajectoryPointsForDisplay(DisplayContext, PointsToDraw, TrajectoryTimes);
-			FLinearColor Color = OwningHierarchy->GetVisibilityManager().IsTrailAlwaysVisible(GuidTrailPair.Key) ? CurDrawInfo->GetColor() : UMotionTrailToolOptions::GetTrailOptions()->TrailColor;
-			Color = GuidTrailPair.Value->IsTrailSelected() ? FLinearColor(1.0f, 1.0f, 0.0f) : Color;
-			if (PointsToDraw.Num() > 1)
+			if (OwningHierarchy->IsTrailEvaluating(GuidTrailPair.Key, true))
 			{
-				const float TrailThickness = UMotionTrailToolOptions::GetTrailOptions()->TrailThickness;
-				FVector LastPoint = PointsToDraw[0];
-				for (int32 Idx = 1; Idx < PointsToDraw.Num(); Idx++)
-				{
-					if (bHitTesting)
-					{
-						const double CurSecond = TrajectoryTimes[Idx - 1];
-						PDI->SetHitProxy(new HMotionTrailProxy(GuidTrailPair.Key, LastPoint, CurSecond));
-					}
-					const FVector CurPoint = PointsToDraw[Idx];
-					PDI->DrawLine(LastPoint, CurPoint, Color, SDPG_Foreground,TrailThickness);
-					LastPoint = CurPoint;
-					if (bHitTesting)
-					{
-						PDI->SetHitProxy(nullptr);
-					}
-				}
+				GuidTrailPair.Value->RenderEvaluating(GuidTrailPair.Key, View, PDI);
+				continue;
 			}
+			if (GuidTrailPair.Value.Get()->GetCacheState() != ETrailCacheState::UpToDate)
+			{
+				continue;
+			}
+			//the above check so that if we are evaluating something that is getting drawn indirectly we skip drawing it, but if it is
+			//getting manipulated we still want to draw it. If it's not evaluating though we don't use sparse time values, instead do every frame.
+			const bool bTrailDirectlyEvaluating = OwningHierarchy->IsTrailEvaluating(GuidTrailPair.Key, false);
+			GuidTrailPair.Value->ReadyToDrawTrail(ColorState, CurrentFramesInfo, bTrailDirectlyEvaluating,  OwningHierarchy->GetVisibilityManager().IsTrailAlwaysVisible(GuidTrailPair.Key));
 			GuidTrailPair.Value->Render(GuidTrailPair.Key,View,PDI);
-
 		}
 		else
 		{
@@ -94,54 +125,49 @@ void FTrailHierarchyRenderer::Render(const FSceneView* View, FPrimitiveDrawInter
 
 void FTrailHierarchyRenderer::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 {
-
-	if (UMotionTrailToolOptions::GetTrailOptions()->bShowMarks == false)
+	if (UMotionTrailToolOptions::GetTrailOptions()->bShowMarks)
 	{
+		const FDateTime DrawHUDStartTime = FDateTime::Now();
+		const FFrameNumber FramesPerMark = OwningHierarchy->GetFramesPerFrame();
+
+		const int32 NumMarksPerTrail = int32((OwningHierarchy->GetViewFrameRange().GetUpperBoundValue().Value - OwningHierarchy->GetViewFrameRange().GetLowerBoundValue().Value) / FramesPerMark.Value) + 1;
+		const int32 PredictedNumMarks = int32(NumMarksPerTrail * OwningHierarchy->GetAllTrails().Num() * 1.3);
+
+		Canvas->GetBatchedElements(FCanvas::EElementType::ET_Line)->AddReserveLines(PredictedNumMarks);
+		FTrailScreenSpaceTransform Transform(View, Canvas->GetDPIScale());
+		const FCurrentFramesInfo* CurrentFramesInfo = OwningHierarchy->GetCurrentFramesInfo();
+
 		for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : OwningHierarchy->GetAllTrails())
 		{
-			GuidTrailPair.Value->DrawHUD( View, Canvas);
-		}
-		return;
-	}	
-
-	const FDateTime DrawHUDStartTime = FDateTime::Now();
-
-	const double SecondsPerMark = UMotionTrailToolOptions::GetTrailOptions()->bLockMarksToFrames ? OwningHierarchy->GetSecondsPerFrame() : UMotionTrailToolOptions::GetTrailOptions()->SecondsPerMark;
-	const int32 PredictedNumMarks = int32((OwningHierarchy->GetViewRange().Size<double>() / SecondsPerMark) * OwningHierarchy->GetAllTrails().Num() * 1.3); // Multiply by 1.3 to be safe
-	Canvas->GetBatchedElements(FCanvas::EElementType::ET_Line)->AddReserveLines(PredictedNumMarks);
-
-	for(const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : OwningHierarchy->GetAllTrails())
-	{
-		FTrajectoryDrawInfo* CurDrawInfo = GuidTrailPair.Value->GetDrawInfo();
-		if (CurDrawInfo && OwningHierarchy->GetVisibilityManager().IsTrailVisible(GuidTrailPair.Key, GuidTrailPair.Value.Get()))
-		{
-			FDisplayContext DisplayContext = {
-				GuidTrailPair.Key,
-				FTrailScreenSpaceTransform(View, Canvas->GetDPIScale()),
-				SecondsPerMark,
-				OwningHierarchy->GetViewRange(),
-				OwningHierarchy->GetSecondsPerSegment()
-
-			};
-
-			TArray<FVector2D> Marks, MarkNormals;
-			GuidTrailPair.Value->GetTickPointsForDisplay(DisplayContext, Marks, MarkNormals);
-			const FLinearColor Color = OwningHierarchy->GetVisibilityManager().IsTrailAlwaysVisible(GuidTrailPair.Key) ? CurDrawInfo->GetColor() : UMotionTrailToolOptions::GetTrailOptions()->MarkColor;
-			for (int32 Idx = 0; Idx < Marks.Num(); Idx++)
+			if (OwningHierarchy->GetVisibilityManager().IsTrailVisible(GuidTrailPair.Key, GuidTrailPair.Value.Get()))
 			{
-				const FVector2D StartPoint = Marks[Idx] - MarkNormals[Idx] * UMotionTrailToolOptions::GetTrailOptions()->MarkSize;
-				const FVector2D EndPoint = Marks[Idx] + MarkNormals[Idx] * UMotionTrailToolOptions::GetTrailOptions()->MarkSize;
-				FCanvasLineItem LineItem = FCanvasLineItem(StartPoint, EndPoint);
-				LineItem.SetColor(Color);
-				Canvas->DrawItem(LineItem);
+				if (OwningHierarchy->IsTrailEvaluating(GuidTrailPair.Key, true) || GuidTrailPair.Value.Get()->GetCacheState() != ETrailCacheState::UpToDate)
+				{
+					continue;
+				}
+				TArray<FVector2D> Marks, MarkNormals;
+				const bool bTrailDirectlyEvaluating = OwningHierarchy->IsTrailEvaluating(GuidTrailPair.Key, false);
+				GuidTrailPair.Value->GetTickPointsForDisplay(Transform, *CurrentFramesInfo, bTrailDirectlyEvaluating, Marks, MarkNormals);
+				if (Marks.Num() > 0)
+				{
+					const FLinearColor Color = UMotionTrailToolOptions::GetTrailOptions()->MarkColor;
+					for (int32 Idx = 0; Idx < Marks.Num(); Idx++)
+					{
+						const FVector2D StartPoint = Marks[Idx] - MarkNormals[Idx] * UMotionTrailToolOptions::GetTrailOptions()->MarkSize;
+						const FVector2D EndPoint = Marks[Idx] + MarkNormals[Idx] * UMotionTrailToolOptions::GetTrailOptions()->MarkSize;
+						FCanvasLineItem LineItem = FCanvasLineItem(StartPoint, EndPoint);
+						LineItem.SetColor(Color);
+						Canvas->DrawItem(LineItem);
+					}
+				}
 			}
+			GuidTrailPair.Value->DrawHUD(View, Canvas);
+
 		}
-		GuidTrailPair.Value->DrawHUD(View, Canvas);
 
+		const FTimespan DrawHUDTimespan = FDateTime::Now() - DrawHUDStartTime;
+		OwningHierarchy->GetTimingStats().Add("FTrailHierarchyRenderer::DrawHUD", DrawHUDTimespan);
 	}
-
-	const FTimespan DrawHUDTimespan = FDateTime::Now() - DrawHUDStartTime;
-	OwningHierarchy->GetTimingStats().Add("FTrailHierarchyRenderer::DrawHUD", DrawHUDTimespan);
 }
 
 class STrailOptionsPopup : public SCompoundWidget
@@ -153,7 +179,6 @@ public:
 
 	SLATE_ARGUMENT(FTrailVisibilityManager*, InVisibilityManager)
 	SLATE_ARGUMENT(FGuid, InTrailGuid)
-	SLATE_ARGUMENT(FTrajectoryDrawInfo*, InDrawInfo)
 
 	SLATE_END_ARGS()
 
@@ -161,21 +186,32 @@ public:
 public:
 	FTrailVisibilityManager* VisibilityManager;
 	FGuid TrailGuid;
-	FTrajectoryDrawInfo* DrawInfo;
 
-	void SetTrailAlwaysVisible(ECheckBoxState NewState)
+	void SetPinned(ECheckBoxState NewState)
 	{
-		bool bSet = (NewState == ECheckBoxState::Checked);
-		if (VisibilityManager)
+		UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions();
+		if (NewState == ECheckBoxState::Checked)
 		{
-			VisibilityManager->SetTrailAlwaysVisible(TrailGuid,bSet);
-			if (DrawInfo && bSet == true)
+			Settings->PinSelection();
+		}
+		else
+		{
+			if (Settings->GetNumPinned() > 0)
 			{
-				DrawInfo->SetColor(UMotionTrailToolOptions::GetTrailOptions()->TrailColor);
+				for (int32 Index = 0; Index < Settings->GetNumPinned(); ++Index)
+				{
+					if (UMotionTrailToolOptions::FPinnedTrail* Trail = Settings->GetPinnedTrail(Index))
+					{
+						if (Trail->TrailGuid == TrailGuid)
+						{
+							Settings->DeletePinned(Index);
+							break;
+						}
+					}
+				}
 			}
 		}
 	}
-
 	ECheckBoxState IsTrailAlwaysVisible() const
 	{
 		if (VisibilityManager)
@@ -196,7 +232,6 @@ public:
 	{
 		VisibilityManager = InArgs._InVisibilityManager;
 		TrailGuid = InArgs._InTrailGuid;
-		DrawInfo = InArgs._InDrawInfo;
 		// Then make widget
 		this->ChildSlot
 		[
@@ -216,7 +251,7 @@ public:
 					.VAlign(VAlign_Center)
 					[
 						SNew(SCheckBox)
-						.OnCheckStateChanged(this, &STrailOptionsPopup::SetTrailAlwaysVisible)
+						.OnCheckStateChanged(this, &STrailOptionsPopup::SetPinned)
 						.IsChecked(this, &STrailOptionsPopup::IsTrailAlwaysVisible)
 					]
 
@@ -226,17 +261,8 @@ public:
 					[
 						SNew(STextBlock)
 						.AutoWrapText(true)
-						.Text(LOCTEXT("AlwaysVisible", "Always Visible"))
+						.Text(LOCTEXT("Pinned", "Pinned"))
 					]	
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0.0f, 1.0f)
-				[
-					SNew(SButton)
-					.ContentPadding(FMargin(8, 2))
-					.Text(LOCTEXT("Show Options", "Show Options"))
-					.OnClicked(this, &STrailOptionsPopup::ShowOptions)
 				]
 			]
 		];
@@ -253,13 +279,10 @@ void FTrailHierarchy::OpenContextMenu(const FGuid& TrailGuid)
 	TSharedPtr<SWidget> MenuWidget;
 	if(const TUniquePtr<FTrail>* Trail = GetAllTrails().Find(TrailGuid))
 	{
-		FTrajectoryDrawInfo* CurDrawInfo = (*Trail)->GetDrawInfo();
-
 		MenuWidget =
 			SNew(STrailOptionsPopup)
 			.InVisibilityManager(&GetVisibilityManager())
-			.InTrailGuid(TrailGuid)
-			.InDrawInfo(CurDrawInfo);
+			.InTrailGuid(TrailGuid);
 
 		// Create as context menu
 		FSlateApplication::Get().PushMenu(
@@ -289,7 +312,7 @@ bool FTrailHierarchy::HandleClick(FEditorViewportClient* InViewportClient, HHitP
 {
 	bool bClickIsHandled = false;
 	
-	if (HMotionTrailProxy* HitProxy = HitProxyCast<HMotionTrailProxy>(InHitProxy))
+	if (HNewMotionTrailProxy* HitProxy = HitProxyCast<HNewMotionTrailProxy>(InHitProxy))
 	{
 		if (Click.bIsRightMouse)
 		{
@@ -346,16 +369,23 @@ bool FTrailHierarchy::IsAnythingSelected(FVector& OutVectorPosition) const
 	return (NumSelected > 0);
 }
 
-bool FTrailHierarchy::IsAnythingSelected(TArray<FVector>& OutVectorPositions) const
+bool FTrailHierarchy::IsAnythingSelected(TArray<FVector>& OutVectorPositions, bool bAllPositions) const
 {
 	OutVectorPositions.SetNum(0);
 	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
 	{
-		FVector Location;
-		bool bHandled = GuidTrailPair.Value->IsAnythingSelected(Location);
-		if (bHandled)
+		if (bAllPositions == false)
 		{
-			OutVectorPositions.Add(Location);
+			FVector Location;
+			bool bHandled = GuidTrailPair.Value->IsAnythingSelected(Location);
+			if (bHandled)
+			{
+				OutVectorPositions.Add(Location);
+			}
+		}
+		else
+		{
+			GuidTrailPair.Value->IsAnythingSelected(OutVectorPositions);
 		}
 	}
 	return (OutVectorPositions.Num() > 0);
@@ -392,6 +422,15 @@ void FTrailHierarchy::DeleteSelectedKeys()
 	{
 		GuidTrailPair.Value->DeleteSelectedKeys();
 	}
+}
+
+bool FTrailHierarchy::IsVisible(const FGuid& Key) const
+{
+	if (UMotionTrailToolOptions::GetTrailOptions()->bShowSelectedTrails == true)
+	{
+		return AllTrails.Contains(Key);
+	}
+	else return VisibilityManager.IsTrailAlwaysVisible(Key);
 }
 
 bool FTrailHierarchy::IsAlwaysVisible(const FGuid Key) const
@@ -441,13 +480,12 @@ bool FTrailHierarchy::StartTracking()
 	return bIsHandled;
 }
 
-bool FTrailHierarchy::ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector &WidgetLocation)
-
+bool FTrailHierarchy::ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector &WidgetLocation, bool bApplyToOffset)
 {
 	bool bIsHandled = false;
 	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
 	{
-		bool bHandled =  GuidTrailPair.Value->ApplyDelta(Pos,Rot,WidgetLocation);
+		bool bHandled =  GuidTrailPair.Value->ApplyDelta(Pos,Rot,WidgetLocation,bApplyToOffset);
 		if (bHandled)
 		{
 			bIsHandled = true;
@@ -470,66 +508,65 @@ bool FTrailHierarchy::EndTracking()
 	return bIsHandled;
 }
 
+
 void FTrailHierarchy::CalculateEvalRangeArray()
 {
-	// Generate times to evaluate
-	SecondsPerSegment = GetSecondsPerSegment();
+	// new
+	TicksPerSegment = GetFramesPerFrame();
 
-	EvalTimesArr.Reserve(int32(EvalRange.Size<double>() / SecondsPerSegment) + 1);
-	EvalTimesArr.SetNum(0);
-	for (double SecondsItr = EvalRange.GetLowerBoundValue(); SecondsItr <= EvalRange.GetUpperBoundValue() + SecondsPerSegment; SecondsItr += SecondsPerSegment)
-	{
-		EvalTimesArr.Add(SecondsItr);
-	}
-
-	if (LastSecondsPerSegment != SecondsPerSegment || EvalRange != LastEvalRange)
+	if (LastTicksPerSegment != TicksPerSegment || TickEvalRange != LastTickEvalRange)
 	{
 		for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
 		{
 			GuidTrailPair.Value->ForceEvaluateNextTick();
 		}
-		LastSecondsPerSegment = SecondsPerSegment;
-		LastEvalRange = EvalRange;
+		LastTicksPerSegment = TicksPerSegment;
+		LastTickEvalRange = TickEvalRange;
 	}
 }
 void FTrailHierarchy::Update()
 {
+	//new
 	const FDateTime UpdateStartTime = FDateTime::Now();
 	
 	CalculateEvalRangeArray();
-	FTrailEvaluateTimes EvalTimes = FTrailEvaluateTimes(EvalTimesArr, SecondsPerSegment);
-
 	VisibilityManager.InactiveMask.Reset();
 	TArray<FGuid> DeadTrails;
 
+	const bool bCheckForChange = CheckForChanges();
+
 	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
 	{
-		FGuid CurGuid = GuidTrailPair.Key;
 
-		FTrail::FSceneContext SceneContext = {
-			CurGuid,
-			EvalTimes,
-			this
+		const FGuid CurGuid = GuidTrailPair.Key;
+		FTrail::FNewSceneContext SceneContext = {
+				bCheckForChange,
+				CurGuid,
+				this
 		};
-
 		if (!AllTrails.Contains(CurGuid))
 		{
 			continue;
 		}
-
+		//don't update if not visible
+		if (IsVisible(GuidTrailPair.Key) == false)
+		{
+			continue;
+		}
 		// Update the trail
-		ETrailCacheState CurCacheState = AllTrails[CurGuid]->UpdateTrail(SceneContext);
-		if (CurCacheState == ETrailCacheState::Dead)
+		FTrailCurrentStatus Status = AllTrails[CurGuid]->UpdateTrail(SceneContext);
+
+		if (Status.CacheState == ETrailCacheState::Dead)
 		{
 			DeadTrails.Add(CurGuid);
 		}
-
-		if (CurCacheState == ETrailCacheState::NotUpdated)
+		if (Status.CacheState == ETrailCacheState::NotUpdated)
 		{
 			VisibilityManager.InactiveMask.Add(CurGuid);
 		}
 	}
 
+	//remove dead trails
 	for (const FGuid& TrailGuid : DeadTrails)
 	{
 		RemoveTrail(TrailGuid);
@@ -537,6 +574,7 @@ void FTrailHierarchy::Update()
 
 	const FTimespan UpdateTimespan = FDateTime::Now() - UpdateStartTime;
 	TimingStats.Add("FTrailHierarchy::Update", UpdateTimespan);
+
 }
 
 void FTrailHierarchy::AddTrail(const FGuid& Key, TUniquePtr<FTrail>&& TrailPtr)

@@ -26,6 +26,7 @@
 #include "Sequencer/AnimLayers/SAnimLayers.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Tween/SControlRigTweenWidget.h"
+#include "Tools/MotionTrailOptions.h"
 
 #define LOCTEXT_NAMESPACE "FControlRigEditModeToolkit"
 
@@ -35,7 +36,7 @@ namespace
 	const TArray<FName> AnimationPaletteNames = { AnimationName };
 }
 
-bool FControlRigEditModeToolkit::bMotionTrailsTabOpen = false;
+bool FControlRigEditModeToolkit::bMotionTrailsOn = false;
 bool FControlRigEditModeToolkit::bAnimLayerTabOpen = false;
 bool FControlRigEditModeToolkit::bPoseTabOpen = false;
 bool FControlRigEditModeToolkit::bSnapperTabOpen = false;
@@ -417,10 +418,6 @@ void FControlRigEditModeToolkit::InvokeUI()
 		{
 			CreateAndShowTweenOverlay();
 		}
-		if (bMotionTrailsTabOpen)
-		{
-			TryInvokeToolkitUI(MotionTrailTabName);
-		}
 		if (bAnimLayerTabOpen)
 		{
 			TryInvokeToolkitUI(AnimLayerTabName);
@@ -440,6 +437,16 @@ void FControlRigEditModeToolkit::InvokeUI()
 		if (bPoseTabOpen)
 		{
 			TryInvokeToolkitUI(PoseTabName);
+		}
+
+		if (bMotionTrailsOn)
+		{
+			if (UMotionTrailToolOptions* Settings = GetMutableDefault<UMotionTrailToolOptions>())
+			{
+				Settings->bShowTrails = true;
+				FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
+				Settings->PostEditChangeProperty(ShowTrailEvent);
+			}
 		}
 	}	
 }
@@ -468,16 +475,18 @@ void FControlRigEditModeToolkit::UnregisterAndRemoveFloatingTabs()
 		{
 			TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
 
-			TSharedPtr<SDockTab> MotionTrailTab = ModeUILayerPtr->GetTabManager()->FindExistingLiveTab(FTabId(MotionTrailTabName));
-			if (MotionTrailTab)
+			bMotionTrailsOn = false;
+			if (UMotionTrailToolOptions* Settings = GetMutableDefault<UMotionTrailToolOptions>())
 			{
-				bMotionTrailsTabOpen = true;
-				MotionTrailTab->RequestCloseTab();
+				if (Settings->bShowTrails)
+				{
+					bMotionTrailsOn = true;
+					Settings->bShowTrails = false;
+					FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
+					Settings->PostEditChangeProperty(ShowTrailEvent);
+				}
 			}
-			else
-			{
-				bMotionTrailsTabOpen = false;
-			}
+
 			ModeUILayerPtr->GetTabManager()->UnregisterTabSpawner(MotionTrailTabName);
 
 			TSharedPtr<SDockTab> AnimLayerTab = ModeUILayerPtr->GetTabManager()->FindExistingLiveTab(FTabId(AnimLayerTabName));

@@ -110,6 +110,9 @@ public:
 	/** Frame the selection*/
 	TSharedPtr<FUICommandInfo> FrameSelection;
 
+	/** Deselect All*/
+	TSharedPtr<FUICommandInfo> DeselectAll;
+
 	TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> Commands;
 };
 
@@ -221,7 +224,6 @@ protected:
 	bool bShiftModifierOn = false;
 	int32 CtrlModifierId = 2;
 	bool bCtrlModifierOn = false;
-	// note we are using shift+ctrl for alt
 	int32 AltModiferId = 3;
 	bool bAltModifierOn = false;
 

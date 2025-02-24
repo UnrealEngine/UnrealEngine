@@ -90,7 +90,7 @@ protected:
 	//this also saves the layout
 	void UnregisterAndRemoveFloatingTabs();
 
-	static bool bMotionTrailsTabOpen;
+	static bool bMotionTrailsOn;
 	static bool bAnimLayerTabOpen;
 	static bool bPoseTabOpen;
 	static bool bSnapperTabOpen;

@@ -8,15 +8,16 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/STableRow.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SListView.h"
 #include "Tools/ControlRigSnapper.h"
 #include "Misc/FrameNumber.h"
 #include "IDetailsView.h"
 #include "MovieSceneSequenceID.h"
 
-class UControlRig;
-class ISequencer;
-class AActor;
 
+class UControlRig;
 
 class SControlRigSnapper : public SCompoundWidget
 {

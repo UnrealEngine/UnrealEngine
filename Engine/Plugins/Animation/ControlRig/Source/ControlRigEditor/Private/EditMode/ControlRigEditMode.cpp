@@ -496,8 +496,7 @@ void FControlRigEditMode::Enter()
 
 	UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu("LevelEditor.ViewportToolbar.Transform");
 	UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(
-		"LevelEditor.ViewportToolbar.Show", GetToolkit()->GetToolkitCommands()
-	);
+		"LevelEditor.ViewportToolbar.Show");
 
 	RegisterPendingFocusMode();
 
