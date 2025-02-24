@@ -187,8 +187,15 @@ private:
 	uint32 CreatedArchetypeDataVersion = 0;
 
 #if WITH_MASSENTITY_DEBUG
-	// Arrays of names the archetype is referred as.
+	/** Arrays of names the archetype is referred as. */
 	TArray<FName> DebugNames;
+
+	/**
+	 * Color to be used when representing this archetype. If not set with FMassArchetypeCreationParams
+	 * will be deterministically set based on archetype's composition. Can be overridden at any point 
+	 * via SetDebugColor.
+	 */
+	FColor DebugColor;
 #endif // WITH_MASSENTITY_DEBUG
 
 	// Defaults to UMassEntitySettings.ChunkMemorySize. In near future will support being set via constructor.
@@ -346,6 +353,8 @@ public:
 	 */
 	void DebugPrintEntity(FMassEntityHandle Entity, FOutputDevice& Ar, const TCHAR* InPrefix = TEXT("")) const;
 #endif // WITH_MASSENTITY_DEBUG
+
+	void SetDebugColor(const FColor InDebugColor);
 
 	void REMOVEME_GetArrayViewForFragmentInChunk(int32 ChunkIndex, const UScriptStruct* FragmentType, void*& OutChunkBase, int32& OutNumEntities);
 

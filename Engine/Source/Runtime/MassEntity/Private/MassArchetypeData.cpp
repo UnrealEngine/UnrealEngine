@@ -39,6 +39,7 @@ FMassArchetypeData::FMassArchetypeData(const FMassArchetypeCreationParams& Creat
 {
 #if WITH_MASSENTITY_DEBUG
 	DebugNames.Add(CreationParams.DebugName);
+	DebugColor = CreationParams.DebugColor;
 #endif // WITH_MASSENTITY_DEBUG
 }
 
@@ -89,6 +90,10 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 	CompositionDescriptor.ConstSharedFragments = InCompositionDescriptor.ConstSharedFragments;
 
 	EntityListOffsetWithinChunk = 0;
+
+#if WITH_MASSENTITY_DEBUG
+	SetDebugColor(DebugColor);
+#endif // WITH_MASSENTITY_DEBUG
 }
 
 void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityManager, const FMassArchetypeData& BaseArchetype
@@ -116,6 +121,10 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityM
 	Groups = InGroups;
 
 	EntityListOffsetWithinChunk = 0;
+
+#if WITH_MASSENTITY_DEBUG
+	SetDebugColor(DebugColor);
+#endif // WITH_MASSENTITY_DEBUG
 }
 
 void FMassArchetypeData::ConfigureFragments(const FMassEntityManager& EntityManager)
@@ -479,6 +488,9 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 
 	// @todo do we really want users to check composition of the archetype being processed at the moment?
 	RunContext.SetCurrentArchetypeCompositionDescriptor(GetCompositionDescriptor());
+#if WITH_MASSENTITY_DEBUG
+	RunContext.DebugSetColor(DebugColor);
+#endif // WITH_MASSENTITY_DEBUG
 
 	uint32 PrevSharedFragmentValuesHash = UINT32_MAX;
 	for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
@@ -518,6 +530,9 @@ void FMassArchetypeData::ExecuteFunction(FMassExecutionContext& RunContext, cons
 	}
 
 	RunContext.SetCurrentArchetypeCompositionDescriptor(GetCompositionDescriptor());
+#if WITH_MASSENTITY_DEBUG
+	RunContext.DebugSetColor(DebugColor);
+#endif // WITH_MASSENTITY_DEBUG
 
 	uint32 PrevSharedFragmentValuesHash = UINT32_MAX;
 	for (FMassArchetypeChunk& Chunk : Chunks)
@@ -556,6 +571,10 @@ void FMassArchetypeData::ExecutionFunctionForChunk(FMassExecutionContext& RunCon
 
 		RunContext.SetCurrentArchetypeCompositionDescriptor(GetCompositionDescriptor());
 		RunContext.SetCurrentChunkSerialModificationNumber(Chunk.GetSerialModificationNumber());
+#if WITH_MASSENTITY_DEBUG
+		RunContext.DebugSetColor(DebugColor);
+#endif // WITH_MASSENTITY_DEBUG
+
 		BindChunkFragmentRequirements(RunContext, RequirementMapping.ChunkFragments, Chunk);
 
 		if (!ChunkCondition || ChunkCondition(RunContext))
@@ -1016,6 +1035,29 @@ void FMassArchetypeData::DebugPrintEntity(FMassEntityHandle Entity, FOutputDevic
 }
 
 #endif // WITH_MASSENTITY_DEBUG
+
+void FMassArchetypeData::SetDebugColor(const FColor InDebugColor)
+{
+#if WITH_MASSENTITY_DEBUG
+	if (InDebugColor == FColor{0})
+	{
+		// pick a color based on the composition
+		const uint32 Compositionhash = CompositionDescriptor.CalculateHash();
+		const uint8* Bytes = reinterpret_cast<const uint8*>(&Compositionhash);
+		
+		const FLinearColor AdjustedColor = FLinearColor::MakeFromHSV8(
+			static_cast<uint8>((Bytes[0] >> 1) + (Bytes[1] >> 1)),
+			static_cast<uint8>((Bytes[2] >> 1) + 128),
+			static_cast<uint8>((Bytes[3] >> 1) + 128)
+		);
+		DebugColor = AdjustedColor.ToFColorSRGB();
+	}
+	else
+	{
+		DebugColor = InDebugColor;
+	}
+#endif // WITH_MASSENTITY_DEBUG
+}
 
 void FMassArchetypeData::REMOVEME_GetArrayViewForFragmentInChunk(int32 ChunkIndex, const UScriptStruct* FragmentType, void*& OutChunkBase, int32& OutNumEntities)
 {

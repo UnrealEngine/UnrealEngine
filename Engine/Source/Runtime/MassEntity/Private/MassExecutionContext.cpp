@@ -58,6 +58,9 @@ void FMassExecutionContext::ClearExecutionData()
 	CurrentArchetypeCompositionDescriptor.Reset();
 	EntityListView = {};
 	ChunkSerialModificationNumber = -1;
+#if WITH_MASSENTITY_DEBUG
+	DebugColor = FColor();
+#endif // WITH_MASSENTITY_DEBUG
 }
 
 bool FMassExecutionContext::CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)

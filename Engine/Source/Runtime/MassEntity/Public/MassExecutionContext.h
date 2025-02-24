@@ -67,6 +67,9 @@ private:
 	float DeltaTimeSeconds = 0.0f;
 	int32 ChunkSerialModificationNumber = -1;
 	FMassArchetypeCompositionDescriptor CurrentArchetypeCompositionDescriptor;
+#if WITH_MASSENTITY_DEBUG
+	FColor DebugColor;
+#endif // WITH_MASSENTITY_DEBUG
 
 	TSharedRef<FMassEntityManager> EntityManager;
 
@@ -313,6 +316,13 @@ public:
 		return CurrentArchetypeCompositionDescriptor.Tags.Contains<T>();
 	}
 
+#if WITH_MASSENTITY_DEBUG
+	FColor DebugGetArchetypeColor() const
+	{
+		return DebugColor;
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
 	/** Chunk related operations */
 	void SetCurrentChunkSerialModificationNumber(const int32 SerialModificationNumber) { ChunkSerialModificationNumber = SerialModificationNumber; }
 	int32 GetChunkSerialModificationNumber() const { return ChunkSerialModificationNumber; }
@@ -516,6 +526,13 @@ public:
 	{
 		CurrentArchetypeCompositionDescriptor = Descriptor;
 	}
+
+#if WITH_MASSENTITY_DEBUG
+	void DebugSetColor(FColor InColor)
+	{
+		DebugColor = InColor;
+	}
+#endif // WITH_MASSENTITY_DEBUG
 
 	/** 
 	 * Processes SubsystemRequirements to fetch and cache all the indicated subsystems. If a UWorld is required to fetch

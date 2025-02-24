@@ -676,6 +676,10 @@ struct FMassArchetypeCreationParams
 
 	/** Name to identify the archetype while debugging*/
 	FName DebugName;
+
+#if WITH_MASSENTITY_DEBUG
+	FColor DebugColor{0};
+#endif // WITH_MASSENTITY_DEBUG
 };
 
 //-----------------------------------------------------------------------------
