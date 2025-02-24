@@ -1,8 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
-#include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
 #include "Misc/Optional.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -32,8 +32,8 @@ namespace UE::ConcertSyncCore
 			return {};
 		}
 		
-		FString SubPathString = ObjectPath.GetSubPathString();
-		const int32 CurrentIndex = SubPathString.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+		FUtf8String SubPathString = ObjectPath.GetSubPathUtf8String();
+		const int32 CurrentIndex = SubPathString.Find(".", ESearchCase::CaseSensitive, ESearchDir::FromEnd);
 		if (SubPathString.IsValidIndex(CurrentIndex))
 		{
 			SubPathString.LeftInline(CurrentIndex);

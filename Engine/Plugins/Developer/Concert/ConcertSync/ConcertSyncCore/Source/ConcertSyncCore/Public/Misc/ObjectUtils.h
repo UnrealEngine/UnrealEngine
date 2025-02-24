@@ -16,7 +16,7 @@ namespace UE::ConcertSyncCore
 	FORCEINLINE TOptional<FSoftObjectPath> GetActorPathIn(const FSoftObjectPath& Path) { return IsActor(Path) ? TOptional(Path) : GetActorOf(Path); }
 	
 	/** @return Gets the last object name in the subpath. */
-	CONCERTSYNCCORE_API FString ExtractObjectNameFromPath(const FSoftObjectPath& Object);
+	CONCERTSYNCCORE_API FUtf8String ExtractObjectNameFromPath(const FSoftObjectPath& Object);
 
 	/**
 	 * Replaces the package path and actor name from NewActor witht that of NewActor.
