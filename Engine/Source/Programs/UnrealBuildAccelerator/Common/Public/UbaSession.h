@@ -109,6 +109,7 @@ namespace uba
 		void PrintProcessStats(ProcessStats& stats, const tchar* logName);
 		void StartTrace(const tchar* traceName, u32 traceReserveSizeMb);
 		bool StopTrace(const tchar* writeFile);
+		void StartTraceThread();
 		void StopTraceThread();
 		u32 GetFileMappingSize();
 		u32 GetMemoryMapAlignment(const StringView& fileName) const;

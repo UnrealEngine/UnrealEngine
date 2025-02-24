@@ -1028,6 +1028,8 @@ namespace uba
 			m_logger.Logf(logType, TC("Failed to retrieve cas for %s from client %u (Needed to write %s)"), CasKeyString(casKey).str, connectionInfo.GetId(), destination.data);
 		}
 
+		auto writeResponse = MakeGuard([&]() { writer.WriteBool(success); });
+
 		bool shouldWriteToDisk = ShouldWriteToDisk(destination);
 		if (success)
 		{
@@ -1039,7 +1041,6 @@ namespace uba
 					m_logger.Error(TC("Failed to copy cas from %s to %s"), CasKeyString(casKey).str, logPath.data);
 				else if (!m_storage.DropCasFile(casKey, false, logPath.data))
 					m_logger.Error(TC("Failed to drop cas %s"), CasKeyString(casKey).str);
-				writer.WriteBool(true);
 				return true;
 			}
 
@@ -1060,7 +1061,6 @@ namespace uba
 				ubaPath.Append(TC(".uba"));
 				m_storage.CopyOrLink(casKey, ubaPath.data, attributes);
 				m_storage.DropCasFile(casKey, false, ubaPath.data);
-				writer.WriteBool(true);
 				return true;
 			}
 
@@ -1070,7 +1070,10 @@ namespace uba
 
 				ProcessHandle h = GetProcess(processId);
 				if (!h.IsValid())
-					return m_logger.Error(TC("Failed to find process for id %u when receiving SendFileToServer message"), processId);
+				{
+					success = false;
+					return m_logger.Warning(TC("Failed to find process for id %u when receiving SendFileToServer message"), processId);
+				}
 
 				RootsHandle rootsHandle = h.GetStartInfo().rootsHandle;
 
@@ -1102,7 +1105,6 @@ namespace uba
 				m_receivedFiles.try_emplace(destinationKey, casKey);
 			}
 		}
-		writer.WriteBool(success); 
 
 		if (success)
 		{

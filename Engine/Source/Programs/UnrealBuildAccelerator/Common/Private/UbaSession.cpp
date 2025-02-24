@@ -1975,14 +1975,19 @@ namespace uba
 		StringBuffer<> systemInfo;
 		GetSystemInfo(systemInfo);
 		m_trace.SessionAdded(0, {}, buf, systemInfo);
-		m_traceThreadEvent.Create(true);
-		m_traceThread.Start([this]() { ThreadTraceLoop(); return 0; }, TC("UbaTraceLoop"));
+		StartTraceThread();
 	}
 
 	bool Session::StopTrace(const tchar* writeFile)
 	{
 		StopTraceThread();
 		return m_trace.StopWrite(writeFile);
+	}
+
+	void Session::StartTraceThread()
+	{
+		m_traceThreadEvent.Create(true);
+		m_traceThread.Start([this]() { ThreadTraceLoop(); return 0; }, TC("UbaTraceLoop"));
 	}
 
 	void Session::StopTraceThread()

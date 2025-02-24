@@ -1345,6 +1345,10 @@ namespace uba
 			}
 			StartTrace(nullptr, 256);
 		}
+		else
+		{
+			StartTraceThread(); // We still use trace thread for ping messages
+		}
 
 		BuildEnvironmentVariables(reader);
 
@@ -2001,8 +2005,6 @@ namespace uba
 				firstCall = false;
 			}
 
-			SendPing(memAvail, memTotal);
-
 			//SendUpdateNameToHashTable(); // It is always nice to populate this at certain cadence since it might speed up running processes queries
 
 			m_waitToSendEvent.IsSet(waitTimeoutMs);
@@ -2051,12 +2053,12 @@ namespace uba
 		m_client.FlushWork();
 
 
+		StopTraceThread();
+
 		if (m_shouldSendTraceToServer)
 		{
 			// Can't disable this, it can cause race conditions
 			//m_client.SetWorkTracker(nullptr);
-
-			StopTraceThread();
 
 			StackBinaryWriter<SendMaxSize> writer;
 			WriteSummary(writer, [&](Logger& logger)
@@ -2582,6 +2584,12 @@ namespace uba
 
 	void SessionClient::TraceSessionUpdate()
 	{
+		if (m_memAvail)
+			SendPing(m_memAvail, m_memTotal);
+
+		if (!m_trace.IsWriting())
+			return;
+
 		u64 send;
 		u64 recv;
 		if (auto backend = m_client.GetFirstConnectionBackend())
