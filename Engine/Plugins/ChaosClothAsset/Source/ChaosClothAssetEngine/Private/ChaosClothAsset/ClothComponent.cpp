@@ -587,9 +587,16 @@ TSharedPtr<UE::Chaos::ClothAsset::FClothSimulationProxy> UChaosClothComponent::C
 
 void UChaosClothComponent::CreateClothSimulationProxyImpl()
 {
-	// Note: CreateClothSimulationProxy and ClothSimulationProxy::PostConstructor are both virtual.
-	ClothSimulationProxy = CreateClothSimulationProxy();
-	ClothSimulationProxy->PostConstructor();
+	static IConsoleVariable* const CVarClothPhysics = IConsoleManager::Get().FindConsoleVariable(TEXT("p.ClothPhysics"));
+	if (!CVarClothPhysics || CVarClothPhysics->GetBool())
+	{
+		// Note: CreateClothSimulationProxy and ClothSimulationProxy::PostConstructor are both virtual.
+		ClothSimulationProxy = CreateClothSimulationProxy();
+		if (ClothSimulationProxy)
+		{
+			ClothSimulationProxy->PostConstructor();
+		}
+	}
 }
 
 void UChaosClothComponent::AddCollisionSource(USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset, bool bUseSphylsOnly)
@@ -663,9 +670,10 @@ void UChaosClothComponent::HandleExistingParallelSimulation()
 		}
 	}
 
-	if (ClothSimulationProxy.IsValid())
+	if (ClothSimulationProxy.IsValid() && ClothSimulationProxy->IsParallelSimulationTaskValid())
 	{
 		ClothSimulationProxy->CompleteParallelSimulation_GameThread();
+		InvalidateCachedBounds();
 	}
 }
 
@@ -770,6 +778,7 @@ void UChaosClothComponent::ReadFromSimulation(const float /*DeltaTime*/, const b
 	if (ClothSimulationProxy.IsValid())
 	{
 		ClothSimulationProxy->PostSimulate_GameThread();
+		InvalidateCachedBounds();
 	}
 }
 

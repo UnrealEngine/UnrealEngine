@@ -348,6 +348,7 @@ protected:
 #endif
 
 	/** Bounds for this asset. */
+	UPROPERTY()
 	FBoxSphereBounds Bounds;
 
 private:

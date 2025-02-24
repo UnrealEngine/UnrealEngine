@@ -446,13 +446,13 @@ void UChaosClothAsset::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Cont
 	}
 
 	CalculateInvRefMatrices();
-	CalculateBounds();
 
 #if WITH_EDITOR
 	ReleaseAsyncProperty();
 #endif
 }
 
+#if WITH_EDITOR
 void UChaosClothAsset::CalculateBounds()
 {
 	using namespace UE::Chaos::ClothAsset;
@@ -472,6 +472,7 @@ void UChaosClothAsset::CalculateBounds()
 
 	Bounds = FBoxSphereBounds(BoundingBox);
 }
+#endif
 
 void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache)
 {
@@ -491,9 +492,6 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 
 	// Rebuild matrices
 	CalculateInvRefMatrices();
-
-	// Update bounds
-	CalculateBounds();
 
 	// Add LODs to the render data
 	const int32 NumLods = FMath::Max(GetClothCollections().Num(), 1);  // The render data will always look for at least one default LOD 0
@@ -547,6 +545,9 @@ void UChaosClothAsset::BuildMeshModel()
 		GetImportedModel()->LODModels.Add(new FSkeletalMeshLODModel());
 		FBuilder::BuildLod(GetImportedModel()->LODModels[LodIndex], *this, LodIndex, TargetPlatform);
 	}
+
+	// Update bounds
+	CalculateBounds();
 }
 #endif  // #if WITH_EDITOR
 

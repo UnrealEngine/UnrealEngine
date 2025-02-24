@@ -61,6 +61,12 @@ namespace UE::Chaos::ClothAsset
 		/** Wait for the parallel task to complete if one was running, and update the simulation data. */
 		void CompleteParallelSimulation_GameThread();
 
+		/** Returns true if a parallel simulation task has been launched and the simulation data has not been updated, i.e., CompleteParallelSimulation_GameThread will do something. */
+		bool IsParallelSimulationTaskValid() const
+		{
+			return IsValidRef(ParallelTask);
+		}
+
 		/** Prepare the proxy before the simulation is setup. For specialized usage when not calling Tick_GameThread. 
 		 * @param bForceWaitForInitialization will ignore the value of p.ChaosClothAsset.WaitForAsyncClothInitialization and force waiting for any in flight initialization, guaranteeing successful preprocessing..*/
 		void PreProcess_GameThread(float DeltaTime, bool bForceWaitForInitialization = false);

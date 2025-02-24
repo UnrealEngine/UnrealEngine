@@ -202,10 +202,10 @@ private:
 	virtual FString GetAsyncPropertyName(uint64 Property) const override;
 	//~ End USkinnedAsset interface
 
+#if WITH_EDITOR
 	/** Re-calculate the bounds for this asset. */
 	void CalculateBounds();
 
-#if WITH_EDITOR
 	/** Build the SkeletalMeshLODModel for this asset. */
 	void BuildMeshModel();
 #endif
