@@ -203,12 +203,12 @@ class UTextureRenderTarget2D : public UTextureRenderTarget
 	ENGINE_API ETextureSourceFormat GetTextureFormatForConversionToTexture2D() const;
 
 	//~ Begin UTextureRenderTarget Interface
-	virtual bool CanConvertToTexture(ETextureSourceFormat& OutTextureSourceFormat, EPixelFormat& OutPixelFormat, FText* OutErrorMessage) const override;
-	virtual TSubclassOf<UTexture> GetTextureUClass() const override;
-	virtual EPixelFormat GetFormat() const override;
-	virtual bool IsSRGB() const override;
-	virtual float GetDisplayGamma() const override;
-	virtual ETextureClass GetRenderTargetTextureClass() const override { return ETextureClass::TwoD; }
+	ENGINE_API virtual bool CanConvertToTexture(ETextureSourceFormat& OutTextureSourceFormat, EPixelFormat& OutPixelFormat, FText* OutErrorMessage) const override;
+	ENGINE_API virtual TSubclassOf<UTexture> GetTextureUClass() const override;
+	ENGINE_API virtual EPixelFormat GetFormat() const override;
+	ENGINE_API virtual bool IsSRGB() const override;
+	ENGINE_API virtual float GetDisplayGamma() const override;
+	ENGINE_API virtual ETextureClass GetRenderTargetTextureClass() const override { return ETextureClass::TwoD; }
 	//~ End UTextureRenderTarget Interface
 
 	/**
