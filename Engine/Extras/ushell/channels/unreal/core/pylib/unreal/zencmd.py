@@ -56,7 +56,10 @@ def _get_ips_powershell():
         "-Command",
         r'(Get-CimInstance -Query "SELECT * FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled=true"|Sort -Property IPConnectionMetric).IPAddress',
     )
-    with sp.Popen(ps_cmd, stdout=sp.PIPE, stderr=sp.DEVNULL, stdin=sp.DEVNULL) as proc:
+    startupinfo = sp.STARTUPINFO()
+    startupinfo.dwFlags = sp.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = sp.SW_HIDE
+    with sp.Popen(ps_cmd, stdout=sp.PIPE, stderr=sp.DEVNULL, stdin=sp.DEVNULL, startupinfo=startupinfo, creationflags=sp.CREATE_NEW_CONSOLE) as proc:
         ret = [x.strip().decode() for x in proc.stdout]
         proc.stdout.close()
     return ret if proc.returncode == 0 else None
@@ -459,6 +462,88 @@ class ZenBaseCmd(unrealcmd.Cmd):
         if import_result == 0:
             self.perform_clean_post_import(snapshotdescriptor, oplogid)
         return import_result
+
+    def get_workspaces(self):
+        conn = http.client.HTTPConnection(host="localhost", port=8558, timeout=0.1)
+        headers = {"Accept":"application/json"}
+        workspaces_obj = {}
+        try:
+            conn.request('GET', '/ws', headers=headers)
+            response = conn.getresponse()
+            workspaces_obj = json.loads(response.read().decode())
+        except OSError:
+            return None
+
+        if workspaces_obj:
+            return workspaces_obj["workspaces"]
+        return None
+
+    def get_workspace(self, workspaces, base_dir):
+        for workspace in workspaces:
+            if workspace['root_path'] == base_dir:
+                return workspace
+        return None
+
+    def get_workspaceshare(self, workspace, share_dir):
+        for share in workspace.get('shares', []):
+            if share['share_path'] == share_dir:
+                return share
+        return None
+
+    def create_workspace(self, workspacepath, dynamic):
+        workspaces = self.get_workspaces()
+        workspace_exists = False
+        for workspace in workspaces:
+            if workspace['root_path'] == workspacepath:
+                workspace_exists = True
+                break
+
+        if not workspace_exists:
+            args = [
+                "workspace",
+                "create",
+                workspacepath,
+                "--allow-share-create-from-http" if dynamic else None
+            ]
+            if self.run_zen_utility(args) != 0:
+                return None
+
+        workspaces = self.get_workspaces()
+        for workspace in workspaces:
+            if workspace['root_path'] == workspacepath:
+                return workspace
+
+        return None
+
+    def create_workspaceshare(self, workspacepath, sharepath, dynamic):
+        existing_workspace = None
+        workspaces = self.get_workspaces()
+        for workspace in workspaces:
+            if workspace['root_path'] == workspacepath:
+                existing_workspace = workspace
+                break
+
+        if existing_workspace is None:
+            existing_workspace = self.create_workspace(workspacepath, dynamic)
+            if existing_workspace is None:
+                return False
+
+        existing_share = None
+        for share in existing_workspace.get('shares', []):
+            if share["share_path"] == sharepath:
+                existing_share = share
+                break
+
+        if existing_share is None:
+            args = [
+                "workspace-share",
+                "create",
+                existing_workspace["id"],
+                sharepath
+            ]
+            return self.run_zen_utility(args) == 0
+
+        return True
 
 #-------------------------------------------------------------------------------
 class ZenUETargetBaseCmd(ZenBaseCmd):

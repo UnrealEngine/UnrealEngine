@@ -169,6 +169,14 @@ zen_importsnapshot = flow.describe.Command()
 zen_importsnapshot.source("cmds/zen.py", "ImportSnapshot")
 zen_importsnapshot.invoke("zen", "importsnapshot")
 
+zen_createworkspace = flow.describe.Command()
+zen_createworkspace.source("cmds/zen.py", "CreateWorkspace")
+zen_createworkspace.invoke("zen", "createworkspace")
+
+zen_createshare = flow.describe.Command()
+zen_createshare.source("cmds/zen.py", "CreateShare")
+zen_createshare.invoke("zen", "createshare")
+
 #-------------------------------------------------------------------------------
 sln_generate = flow.describe.Command()
 sln_generate.source("cmds/sln.py", "Generate")
