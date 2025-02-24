@@ -2965,3 +2965,12 @@ TEST_CASE("UECore.HeartBeat")
 		FDisableHitchDetectorScope _;
 	});
 }
+
+TEST_CASE("UECore.GetOSVersion")
+{
+	FString Version;
+	AutoRTFM::Testing::Commit([&]
+	{
+		Version = FPlatformMisc::GetOSVersion();
+	});
+}

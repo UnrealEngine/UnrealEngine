@@ -551,6 +551,7 @@ void FUnixPlatformMisc::GetOSVersions(FString& out_OSVersionLabel, FString& out_
 	}
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 FString FUnixPlatformMisc::GetOSVersion()
 {
 	TMap<FString, FString> OsInfo = ReadConfigurationFile(TEXT("/etc/os-release"));
