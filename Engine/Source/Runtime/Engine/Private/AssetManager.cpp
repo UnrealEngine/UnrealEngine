@@ -1972,7 +1972,7 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 				StreamableLoadParams.TargetsToStream = MoveTemp(PathsToLoad);
 				NewHandle = StreamableManager.CreateErrorHandle(
 					FStreamableError(EStreamableErrorType::DownloadError, FString::Printf(TEXT("Expected DownloadParams for %s"), *PrimaryAssetId.ToString())),
-					MoveTemp(StreamableLoadParams), {}, FString(DebugName));
+					MoveTemp(StreamableLoadParams), FString(DebugName));
 			}
 
 			if (!NewHandle.IsValid())
@@ -2393,15 +2393,9 @@ TSharedPtr<FStreamableHandle> UAssetManager::LoadAssetListInternal(TArray<FSoftO
 		Params.Priority = LoadParams.Priority;
 		Params.bManageActiveHandle = false;
 		Params.bStartStalled = MissingChunks.Num() > 0;
+		Params.DownloadParams = MoveTemp(LoadParams.DownloadParams);
 
-		if (LoadParams.DownloadParams)
-		{
-			NewHandle = StreamableManager.RequestAsyncLoad(MoveTemp(Params), MoveTemp(*LoadParams.DownloadParams), MoveTemp(DebugName));
-		}
-		else
-		{
-			NewHandle = StreamableManager.RequestAsyncLoad(MoveTemp(Params), MoveTemp(DebugName));
-		}
+		NewHandle = StreamableManager.RequestAsyncLoad(MoveTemp(Params), MoveTemp(DebugName));
 
 		if (MissingChunks.Num() > 0 && NewHandle.IsValid())
 		{

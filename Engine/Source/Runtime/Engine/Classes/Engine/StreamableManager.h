@@ -685,6 +685,17 @@ enum class EStreamableDownloadPriority : uint8
 	High
 };
 
+/** Additional parameters for downloading packages */
+struct FStreamableDownloadParams
+{
+	/** Handle to keep packages in the local cache. If no cache pin is provided, a new one will be created. */
+	FStreamableDownloadCachePin CachePin;
+	/** Download priority */
+	EStreamableDownloadPriority Priority = EStreamableDownloadPriority::Normal;
+	/** If set, any soft references will also be installed */
+	bool bInstallSoftReferences = false;
+};
+
 /** Parameters for an async load */
 struct FStreamableAsyncLoadParams
 {
@@ -702,17 +713,8 @@ struct FStreamableAsyncLoadParams
 	bool bManageActiveHandle = false;
 	/** [optional] If true, the handle will start in a stalled state and will not attempt to actually async load until StartStalledHandle is called on it */
 	bool bStartStalled = false;
-};
-
-/** Additional parameters for downloading packages */
-struct FStreamableDownloadParams
-{
-	/** Handle to keep packages in the local cache. If no cache pin is provided, a new one will be created. */
-	FStreamableDownloadCachePin CachePin;
-	/** Download priority */
-	EStreamableDownloadPriority Priority = EStreamableDownloadPriority::Normal;
-	/** If set, any soft references will also be installed */
-	bool bInstallSoftReferences = false;
+	/** [optional] If present, will attempt to download necessary packages with IoStoreOnDemand */
+	TOptional<FStreamableDownloadParams> DownloadParams;
 };
 
 /** A native class for managing streaming assets in and keeping them in memory. AssetManager is the global singleton version of this with blueprint access */
@@ -751,20 +753,6 @@ struct FStreamableManager : public FGCObject
 	template< typename DebugNameType = UE::FSourceLocation >
 	TSharedPtr<FStreamableHandle> RequestAsyncLoad(
 		FStreamableAsyncLoadParams&& Params,
-		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current());
-
-	/** 
-	 * This is the primary streamable operation. Requests streaming of one or more target objects. When complete, a delegate function is called. Returns a Streamable Handle.
-	 * This overload will download packages if needed.
-	 *
-	 * @param Params				Load Parameters
-	 * @param DownloadParams		Additional Parameters to control downloading
-	 * @param DebugName				[optional] Name of this handle, either FString or anything that can construct FString, will be reported in debug tools, will report Source Location if DebugName is not specified explicitly
-	 */ 
-	template< typename DebugNameType = UE::FSourceLocation >
-	TSharedPtr<FStreamableHandle> RequestAsyncLoad(
-		FStreamableAsyncLoadParams&& LoadParams,
-		FStreamableDownloadParams&& DownloadParams,
 		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current());
 
 	/** 
@@ -832,7 +820,6 @@ struct FStreamableManager : public FGCObject
 	ENGINE_API TSharedPtr<FStreamableHandle> CreateErrorHandle(
 		FStreamableError&& Error,
 		FStreamableAsyncLoadParams&& Params,
-		TOptional<FStreamableDownloadParams> DownloadParams = {},
 		const FString& DebugName = FStreamableHandle::HandleDebugName_CombinedHandle);
 
 	/** 
@@ -892,7 +879,7 @@ private:
 	void AsyncLoadCallback(FSoftObjectPath Request, UPackage* Package, EAsyncLoadingResult::Type Result);
 
 	ENGINE_API static bool ShouldStripDebugName();
-	ENGINE_API TSharedPtr<FStreamableHandle> RequestAsyncLoadInternal(FStreamableAsyncLoadParams&& Params, FStreamableDownloadParams&& DownloadParams, FString&& DebugName);
+	ENGINE_API TSharedPtr<FStreamableHandle> RequestAsyncLoadInternal(FStreamableAsyncLoadParams&& Params, FString&& DebugName);
 	ENGINE_API TSharedPtr<FStreamableHandle> RequestSyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, bool bManageActiveHandle, FString&& DebugName);
 
 	/** Map of paths to streamable objects, this will be the post-redirector name */
@@ -1008,14 +995,12 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
 	{
 		return RequestAsyncLoadInternal(
 			MoveTemp(Params),
-			FStreamableDownloadParams(),
 			ShouldStripDebugName() ? FString() : UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
 	}
 	else
 	{
 		return RequestAsyncLoadInternal(
 			MoveTemp(Params),
-			FStreamableDownloadParams(),
 			ShouldStripDebugName() ? FString() : FString{ Forward<DebugNameType>(DebugNameOrLocation) });
 	}
 }
@@ -1029,41 +1014,12 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
 	{
 		return RequestAsyncLoadInternal(
 			MoveTemp(Params),
-			FStreamableDownloadParams(),
 			ShouldStripDebugName() ? FString() : UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
 	}
 	else
 	{
 		return RequestAsyncLoadInternal(
 			MoveTemp(Params),
-			FStreamableDownloadParams(),
-			ShouldStripDebugName() ? FString() : FString{ Forward<DebugNameType>(DebugNameOrLocation) });
-	}
-}
-
-template< typename DebugNameType >
-TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
-	FStreamableAsyncLoadParams&& LoadParams,
-	FStreamableDownloadParams&& DownloadParams,
-	DebugNameType&& DebugNameOrLocation)
-{
-	if (!DownloadParams.CachePin)
-	{
-		DownloadParams.CachePin = FStreamableDownloadCachePin::Create(DebugNameOrLocation);
-	}
-
-	if constexpr (std::is_same_v<std::decay_t<DebugNameType>, UE::FSourceLocation>)
-	{
-		return RequestAsyncLoadInternal(
-			MoveTemp(LoadParams),
-			MoveTemp(DownloadParams),
-			ShouldStripDebugName() ? FString() : UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
-	}
-	else
-	{
-		return RequestAsyncLoadInternal(
-			MoveTemp(LoadParams),
-			MoveTemp(DownloadParams),
 			ShouldStripDebugName() ? FString() : FString{ Forward<DebugNameType>(DebugNameOrLocation) });
 	}
 }

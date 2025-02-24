@@ -1728,7 +1728,7 @@ bool FStreamableManager::ShouldStripDebugName()
 	return bShouldStripDebugName;
 }
 
-TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoadInternal(FStreamableAsyncLoadParams&& Params, FStreamableDownloadParams&& DownloadParams, FString&& DebugName)
+TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoadInternal(FStreamableAsyncLoadParams&& Params, FString&& DebugName)
 {
 	LLM_SCOPE(ELLMTag::StreamingManager);
 
@@ -1834,12 +1834,17 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoadInternal(FStre
 		ManagedActiveHandles.Add(NewRequest);
 	}
 
-	if (DownloadParams.CachePin)
+	if (Params.DownloadParams)
 	{
-		NewRequest->DownloadCachePin = DownloadParams.CachePin;
+		NewRequest->DownloadCachePin = Params.DownloadParams->CachePin;
+		if (!NewRequest->DownloadCachePin)
+		{
+			NewRequest->DownloadCachePin = FStreamableDownloadCachePin::Create(NewRequest->DebugName);
+		}
+
 		NewRequest->DownloadContext = MakeUnique<UE::StreamableManager::Private::FDownloadContext>();
-		NewRequest->DownloadContext->Priority = DownloadParams.Priority;
-		NewRequest->DownloadContext->bInstallSoftReferences = DownloadParams.bInstallSoftReferences;
+		NewRequest->DownloadContext->Priority = Params.DownloadParams->Priority;
+		NewRequest->DownloadContext->bInstallSoftReferences = Params.DownloadParams->bInstallSoftReferences;
 	}
 
 	if (Params.bStartStalled)
@@ -1867,7 +1872,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray
 	AsyncParams.bManageActiveHandle = bManageActiveHandle;
 
 	// Do an async load and wait to complete. In some cases this will do a sync load due to safety issues
-	TSharedPtr<FStreamableHandle> Request = RequestAsyncLoadInternal(MoveTemp(AsyncParams), FStreamableDownloadParams(), MoveTemp(DebugName));
+	TSharedPtr<FStreamableHandle> Request = RequestAsyncLoadInternal(MoveTemp(AsyncParams), MoveTemp(DebugName));
 
 	bForceSynchronousLoads = false;
 
@@ -2371,7 +2376,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(const TCo
 	return NewRequest;
 }
 
-TSharedPtr<FStreamableHandle> FStreamableManager::CreateErrorHandle(FStreamableError&& Error, FStreamableAsyncLoadParams&& Params, TOptional<FStreamableDownloadParams> DownloadParams, const FString& DebugName)
+TSharedPtr<FStreamableHandle> FStreamableManager::CreateErrorHandle(FStreamableError&& Error, FStreamableAsyncLoadParams&& Params, const FString& DebugName)
 {
 	TSharedRef<FStreamableHandle> NewRequest = MakeShared<FStreamableHandle>(FStreamableHandle::FPrivateToken());
 	NewRequest->OwningManager = this;
@@ -2379,14 +2384,14 @@ TSharedPtr<FStreamableHandle> FStreamableManager::CreateErrorHandle(FStreamableE
 	NewRequest->DebugName = DebugName;
 	NewRequest->Priority = Params.Priority;
 
-	if (DownloadParams)
+	if (Params.DownloadParams)
 	{
-		if (!DownloadParams->CachePin)
+		if (!Params.DownloadParams->CachePin)
 		{
-			DownloadParams->CachePin = FStreamableDownloadCachePin::Create(DebugName);
+			Params.DownloadParams->CachePin = FStreamableDownloadCachePin::Create(DebugName);
 		}
 
-		NewRequest->DownloadCachePin = DownloadParams->CachePin;
+		NewRequest->DownloadCachePin = Params.DownloadParams->CachePin;
 	}
 
 	NewRequest->CancelHandle();
