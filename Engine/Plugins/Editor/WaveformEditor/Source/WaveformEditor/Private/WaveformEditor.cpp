@@ -114,6 +114,10 @@ void FWaveformEditor::AddDefaultTransformations()
 					MaskedOuterFlags |= RF_ArchetypeObject;
 				}
 
+				//Adding default transformations does not mark the SoundWave to be saved
+				//Modify marks it as dirty to inform the user it needs to be saved if they want the default transformations to remain.
+				SoundWave->Modify();
+
 				UWaveformTransformationBase* TransformationToAdd = NewObject<UWaveformTransformationBase>(SoundWave, TransformationClass.Get(), NAME_None, MaskedOuterFlags);
 				SoundWave->Transformations.Add(TransformationToAdd);
 			}
@@ -124,6 +128,12 @@ void FWaveformEditor::AddDefaultTransformations()
 		}
 
 		TransformationChainConfig = SoundWave->UpdateTransformations();
+
+		//Update the content browser asset state to dirty
+		if (GEditor && !TransformationsSettings->LaunchTransformations.IsEmpty())
+		{
+			GEditor->BroadcastObjectReimported(SoundWave);
+		}
 	}
 }
 
