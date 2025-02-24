@@ -77,7 +77,9 @@ enum class EGeometryScriptBakeTypes : uint8
 	/* Constant value */
 	Constant,
 	/* UV Shell */
-	UVShell                UMETA(DisplayName = "UV Shell")
+	UVShell                UMETA(DisplayName = "UV Shell"),
+	/* Height */
+	Height
 };
 
 UENUM(BlueprintType)
@@ -178,6 +180,30 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_Curvature : public FGeo
 
 	/** Clamping applied to curvature values before color mapping */
 	EGeometryScriptBakeCurvatureClampMode Clamping = EGeometryScriptBakeCurvatureClampMode::None;
+};
+
+UENUM(BlueprintType)
+enum class EGeometryScriptBakeHeightRangeMode : uint8
+{
+	/** Height range defined in absolute units in object space */
+	Absolute,
+	/** Height range defined as a ratio of the maximal bounding box axis */
+	RelativeBounds
+};
+
+struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_Height : public FGeometryScriptBakeTypes
+{
+	/**
+	 * When set to Absolute, Inner/Outer distance are interpreted as an absolute distance range in object space.
+	 * When set to RelativeBounds, Inner/Outer distance are interpreted as a ratio of the maximal bounding box axis.
+	 */
+	EGeometryScriptBakeHeightRangeMode HeightRangeMode = EGeometryScriptBakeHeightRangeMode::Absolute;
+
+	/** The absolute or relative inner distance from the target mesh, in object space units. */
+	float InnerDistance = -1.0f;
+
+	/** The absolute or relative outer distance from the target mesh, in object space units. */
+	float OuterDistance = 1.0f;
 };
 
 struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeType_UVShell : public FGeometryScriptBakeTypes
@@ -577,6 +603,12 @@ public:
 		FLinearColor WireframeColor = FLinearColor::Blue,
 		FLinearColor ShellColor = FLinearColor::Gray,
 		FLinearColor BackgroundColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+
+	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
+	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeHeight(
+		EGeometryScriptBakeHeightRangeMode RangeMode = EGeometryScriptBakeHeightRangeMode::Absolute,
+		float InnerDistance = -1.0f,
+		float OuterDistance = 1.0f);
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|Bake")
 	static UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeConstant(

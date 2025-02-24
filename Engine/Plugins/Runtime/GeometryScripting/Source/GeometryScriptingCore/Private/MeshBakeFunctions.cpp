@@ -17,6 +17,7 @@
 #include "Sampling/MeshPropertyMapEvaluator.h"
 #include "Sampling/MeshUVShellMapEvaluator.h"
 #include "Sampling/MeshResampleImageEvaluator.h"
+#include "Sampling/MeshHeightMapEvaluator.h"
 
 #include "DynamicMesh/MeshTransforms.h"
 
@@ -154,6 +155,11 @@ namespace GeometryScriptBakeLocals
 			}
 			break;
 		}
+		case EMeshMapEvaluatorType::Height:
+		{
+			TexType = FTexture2DBuilder::ETextureType::ColorLinear;
+			break;
+		}
 		case EMeshMapEvaluatorType::UVShell:
 		{
 			TexType = FTexture2DBuilder::ETextureType::Color;
@@ -239,6 +245,21 @@ namespace GeometryScriptBakeLocals
 			break;
 		case EGeometryScriptBakeCurvatureClampMode::OnlyPositive:
 			Result = FMeshCurvatureMapEvaluator::EClampMode::Positive;
+			break;
+		}
+		return Result;
+	}
+
+	FMeshHeightMapEvaluator::EHeightRangeMode GetHeightRangeMode(EGeometryScriptBakeHeightRangeMode RangeMode)
+	{
+		FMeshHeightMapEvaluator::EHeightRangeMode Result = FMeshHeightMapEvaluator::EHeightRangeMode::Absolute;
+		switch (RangeMode)
+		{
+		case EGeometryScriptBakeHeightRangeMode::Absolute:
+			Result = FMeshHeightMapEvaluator::EHeightRangeMode::Absolute;
+			break;
+		case EGeometryScriptBakeHeightRangeMode::RelativeBounds:
+			Result = FMeshHeightMapEvaluator::EHeightRangeMode::RelativeBounds;
 			break;
 		}
 		return Result;
@@ -488,6 +509,15 @@ namespace GeometryScriptBakeLocals
 			TSharedPtr<FMeshPropertyMapEvaluator> PropertyEval = MakeShared<FMeshPropertyMapEvaluator>();
 			PropertyEval->Property = EMeshPropertyMapType::MaterialID;
 			Result = PropertyEval;
+			break;
+		}
+		case EGeometryScriptBakeTypes::Height:
+		{
+			FGeometryScriptBakeType_Height* HeightOptions = static_cast<FGeometryScriptBakeType_Height*>(Options.Options.Get());
+			TSharedPtr<FMeshHeightMapEvaluator> HeightEval = MakeShared<FMeshHeightMapEvaluator>();
+			HeightEval->RangeMode = GetHeightRangeMode(HeightOptions->HeightRangeMode);
+			HeightEval->Range = FInterval1f::MakeFromUnordered(HeightOptions->InnerDistance, HeightOptions->OuterDistance);
+			Result = HeightEval;
 			break;
 		}
 		case EGeometryScriptBakeTypes::UVShell:
@@ -823,7 +853,11 @@ namespace GeometryScriptBakeLocals
 			auto IsValidBakeType = [&BakeVertexPrefix](EGeometryScriptBakeTypes BakeType, TArray<FGeometryScriptDebugMessage>* Debug)
 			{
 				// The None bake type is permitted for PerChannel bakes since it allows users to specify a channel that should not be overwritten.
-				const bool bIsValid = (BakeType == EGeometryScriptBakeTypes::AmbientOcclusion || BakeType == EGeometryScriptBakeTypes::Curvature || BakeType == EGeometryScriptBakeTypes::Constant || BakeType == EGeometryScriptBakeTypes::None);
+				const bool bIsValid = (BakeType == EGeometryScriptBakeTypes::AmbientOcclusion
+					|| BakeType == EGeometryScriptBakeTypes::Curvature
+					|| BakeType == EGeometryScriptBakeTypes::Height
+					|| BakeType == EGeometryScriptBakeTypes::Constant
+					|| BakeType == EGeometryScriptBakeTypes::None);
 				if (!bIsValid)
 				{
 					const FText BakeTypeName = FText::FromName(StaticEnum<EGeometryScriptBakeTypes>()->GetNameByIndex(static_cast<int32>(BakeType)));
@@ -1141,6 +1175,18 @@ FGeometryScriptBakeTypeOptions UGeometryScriptLibrary_MeshBakeFunctions::MakeBak
 	UVShellOptions->ShellColor = ShellColor;
 	UVShellOptions->BackgroundColor = BackgroundColor;
 	Output.Options = UVShellOptions;
+	return Output;
+}
+
+FGeometryScriptBakeTypeOptions UGeometryScriptLibrary_MeshBakeFunctions::MakeBakeTypeHeight(EGeometryScriptBakeHeightRangeMode RangeMode, float InnerDistance, float OuterDistance)
+{
+	FGeometryScriptBakeTypeOptions Output;
+	Output.BakeType = EGeometryScriptBakeTypes::Height;
+	const TSharedPtr<FGeometryScriptBakeType_Height> HeightOptions = MakeShared<FGeometryScriptBakeType_Height>();
+	HeightOptions->HeightRangeMode = RangeMode;
+	HeightOptions->InnerDistance = InnerDistance;
+	HeightOptions->OuterDistance = OuterDistance;
+	Output.Options = HeightOptions;
 	return Output;
 }
 
