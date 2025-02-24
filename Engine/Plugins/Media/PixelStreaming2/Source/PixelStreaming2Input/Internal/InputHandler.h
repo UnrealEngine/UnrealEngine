@@ -95,6 +95,7 @@ namespace UE::PixelStreaming2Input
 		virtual bool OnXRSystem(EPixelStreaming2XRSystem System) override;
 
 	protected:
+		FVector2D	ConvertToNormalizedScreenLocation(FVector2D Point);
 		FIntPoint	ConvertFromNormalizedScreenLocation(const FVector2D& ScreenLocation, bool bIncludeOffset = true);
 		FWidgetPath FindRoutingMessageWidget(const FVector2D& Location) const;
 		FKey		TranslateMouseButtonToKey(const EMouseButtons::Type Button);
@@ -147,6 +148,12 @@ namespace UE::PixelStreaming2Input
 
 		void FindFocusedWidget();
 
+		/**
+		 * Create an artificial mouse 'movement' to allow widgets to focus under a
+		 * static mouse cursor. This will not actually change the cursor position.
+		 */
+		void SynthesizeMouseMove() const;
+
 		TArray<FKey> FilteredKeys;
 		void		 OnFilteredKeysChanged(IConsoleVariable* Var);
 		bool		 FilterKey(const FKey& Key);
@@ -188,6 +195,25 @@ namespace UE::PixelStreaming2Input
 		 * 2 characters for the length which are skipped
 		 */
 		const size_t MessageHeaderOffset = 1;
+
+		/**
+		 * Touch only. Location of the focused UI widget. If no UI widget is focused
+		 * then this has the UnfocusedPos value.
+		 */
+		FVector2D FocusedPos;
+
+		/**
+		 * Touch only. A special position which indicates that no UI widget is
+		 * focused.
+		 */
+		const FVector2D UnfocusedPos = FVector2D(-1.f, -1.f);
+
+		/**
+		 * Whether an artificial mouse 'movement' should be created the next time
+		 * a mouse button down event occurs. This allows a widget to be focused
+		 * immediately when the browser window is focused.
+		 */
+		bool bSynthesizeMouseMoveForNextMouseDown = false;
 
 		struct FPixelStreaming2XRController
 		{

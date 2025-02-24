@@ -31,6 +31,18 @@ namespace UE::PixelStreaming2
 		return *Value;
 	}
 
+	template <typename T>
+	inline size_t ValueSize(TArray<T>&& Value)
+	{
+		return Value.Num() * sizeof(T);
+	}
+
+	template <typename T>
+	inline const void* ValueLoc(TArray<T>&& Value)
+	{
+		return Value.GetData();
+	}
+
 	struct PIXELSTREAMING2RTC_API FBufferBuilder
 	{
 		TArray<uint8> Buffer;

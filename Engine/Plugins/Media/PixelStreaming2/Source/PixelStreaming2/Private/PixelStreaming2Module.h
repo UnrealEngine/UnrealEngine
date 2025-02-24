@@ -34,11 +34,6 @@ namespace UE::PixelStreaming2
 		virtual FString									  GetDefaultConnectionURL() override;
 		virtual void									  ForEachStreamer(const TFunction<void(TSharedPtr<IPixelStreaming2Streamer>)>& Func) override;
 
-		// These are staying on the module at the moment as theres no way of the BPs knowing which streamer they are relevant to
-		void								 AddInputComponent(UPixelStreaming2Input* InInputComponent);
-		void								 RemoveInputComponent(UPixelStreaming2Input* InInputComponent);
-		const TArray<UPixelStreaming2Input*> GetInputComponents();
-
 	private:
 		// Begin IModuleInterface
 		void StartupModule() override;
@@ -46,16 +41,11 @@ namespace UE::PixelStreaming2
 		// End IModuleInterface
 
 	private:
-		void RegisterCustomHandlers(TSharedPtr<IPixelStreaming2Streamer> Streamer);
-		void HandleUIInteraction(FMemoryReader Ar);
-
 		void InitDefaultStreamer();
 
 	private:
 		bool		bModuleReady = false;
 		FReadyEvent ReadyEvent;
-
-		TArray<UPixelStreaming2Input*> InputComponents;
 
 		// FPixelStreamingThread must exist before any AudioTask and AudioMixingCapturer(Which contains a audio task) to ensure it is destroyed last
 		TSharedPtr<class FPixelStreamingThread> PixelStreamingThread;

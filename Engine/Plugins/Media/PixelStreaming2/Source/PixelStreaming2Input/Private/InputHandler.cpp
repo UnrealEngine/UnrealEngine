@@ -43,6 +43,7 @@ namespace UE::PixelStreaming2Input
 		, bIsMouseActive(false)
 		, MessageHandler(FSlateApplication::Get().GetPlatformApplication()->GetMessageHandler())
 		, PixelStreamerApplicationWrapper(MakeShared<FPixelStreaming2ApplicationWrapper>(FSlateApplication::Get().GetPlatformApplication()))
+		, FocusedPos(UnfocusedPos)
 
 	{
 		// Register this input handler as an IMotionController. The module handles the registering as an IInputDevice
@@ -581,6 +582,13 @@ namespace UE::PixelStreaming2Input
 		// Force window focus
 		SlateApplication.ProcessApplicationActivationEvent(true);
 
+		if (bSynthesizeMouseMoveForNextMouseDown)
+		{
+			SynthesizeMouseMove();
+			bSynthesizeMouseMoveForNextMouseDown = false;
+		}
+
+		bool bHandled = false;
 		if (InputType == EPixelStreaming2InputType::RouteToWidget)
 		{
 			FWidgetPath WidgetPath = FindRoutingMessageWidget(ScreenLocation);
@@ -601,15 +609,19 @@ namespace UE::PixelStreaming2Input
 					0,
 					SlateApplication.GetPlatformApplication()->GetModifierKeys());
 
-				return SlateApplication.RoutePointerDownEvent(WidgetPath, MouseEvent).IsEventHandled();
+				bHandled = SlateApplication.RoutePointerDownEvent(WidgetPath, MouseEvent).IsEventHandled();
 			}
 		}
 		else if (InputType == EPixelStreaming2InputType::RouteToWindow)
 		{
-			return MessageHandler->OnMouseDown(PixelStreamerApplicationWrapper->GetWindowUnderCursor(), Button, ScreenLocation);
+			bHandled = MessageHandler->OnMouseDown(PixelStreamerApplicationWrapper->GetWindowUnderCursor(), Button, ScreenLocation);
 		}
 
-		return false;
+		// The browser may be faking a mouse when touching so it will send
+		// over a mouse down event.
+		FindFocusedWidget();
+
+		return bHandled;
 	}
 
 	bool FPixelStreaming2InputHandler::OnMouseMove(FIntPoint ScreenLocation, FIntPoint Delta)
@@ -833,6 +845,53 @@ namespace UE::PixelStreaming2Input
 		return !ElevatedCheck || ElevatedCheck(Id);
 	}
 
+	FVector2D FPixelStreaming2InputHandler::ConvertToNormalizedScreenLocation(FVector2D Pos)
+	{
+		FVector2D NormalizedLocation = FVector2D::ZeroVector;
+
+		TSharedPtr<SWindow> ApplicationWindow = TargetWindow.Pin();
+		if (ApplicationWindow.IsValid())
+		{
+			FVector2D WindowOrigin = ApplicationWindow->GetPositionInScreen();
+			if (TargetViewport.IsValid())
+			{
+				TSharedPtr<SViewport> ViewportWidget = TargetViewport.Pin();
+
+				if (ViewportWidget.IsValid())
+				{
+					FGeometry InnerWindowGeometry = ApplicationWindow->GetWindowGeometryInWindow();
+
+					// Find the widget path relative to the window
+					FArrangedChildren JustWindow(EVisibility::Visible);
+					JustWindow.AddWidget(FArrangedWidget(ApplicationWindow.ToSharedRef(), InnerWindowGeometry));
+
+					FWidgetPath PathToWidget(ApplicationWindow.ToSharedRef(), JustWindow);
+					if (PathToWidget.ExtendPathTo(FWidgetMatcher(ViewportWidget.ToSharedRef()), EVisibility::Visible))
+					{
+						FArrangedWidget ArrangedWidget = PathToWidget.FindArrangedWidget(ViewportWidget.ToSharedRef()).Get(FArrangedWidget::GetNullWidget());
+						FVector2D		WindowClientSize = ArrangedWidget.Geometry.GetAbsoluteSize();
+
+						NormalizedLocation = FVector2D(Pos / WindowClientSize);
+					}
+				}
+			}
+			else
+			{
+				FVector2D SizeInScreen = ApplicationWindow->GetSizeInScreen();
+				NormalizedLocation = FVector2D(Pos / SizeInScreen);
+			}
+		}
+		else if (TSharedPtr<FIntRect> ScreenRectPtr = TargetScreenRect.Pin())
+		{
+			FIntRect  ScreenRect = *ScreenRectPtr;
+			FIntPoint SizeInScreen = ScreenRect.Max - ScreenRect.Min;
+			NormalizedLocation = Pos / SizeInScreen;
+		}
+
+		NormalizedLocation *= uint16_MAX;
+		return NormalizedLocation;
+	}
+
 	FIntPoint FPixelStreaming2InputHandler::ConvertFromNormalizedScreenLocation(const FVector2D& ScreenLocation, bool bIncludeOffset)
 	{
 		FIntPoint OutVector((int32)ScreenLocation.X, (int32)ScreenLocation.Y);
@@ -1006,6 +1065,14 @@ namespace UE::PixelStreaming2Input
 		}
 	}
 
+	void FPixelStreaming2InputHandler::SynthesizeMouseMove() const
+	{
+		// Move the mouse back and forth so the net result does not result in
+		// moving the cursor.
+		MessageHandler->OnRawMouseMove(1, 0);
+		MessageHandler->OnRawMouseMove(-1, 0);
+	}
+
 	FKey FPixelStreaming2InputHandler::TranslateMouseButtonToKey(const EMouseButtons::Type Button)
 	{
 		FKey Key = EKeys::Invalid;
@@ -1040,6 +1107,7 @@ namespace UE::PixelStreaming2Input
 			static FName SEditableTextType(TEXT("SEditableText"));
 			static FName SMultiLineEditableTextType(TEXT("SMultiLineEditableText"));
 			bool		 bEditable = FocusedWidget && (FocusedWidget->GetType() == SEditableTextType || FocusedWidget->GetType() == SMultiLineEditableTextType);
+
 			if (bEditable)
 			{
 				if (FocusedWidget->GetType() == TEXT("SEditableText"))
@@ -1054,19 +1122,15 @@ namespace UE::PixelStreaming2Input
 				}
 			}
 
-			// Tell the browser that the focus has changed.
-			TSharedPtr<FJsonObject> JsonObject = MakeShareable(new FJsonObject);
-			JsonObject->SetStringField(TEXT("command"), TEXT("onScreenKeyboard"));
-			JsonObject->SetBoolField(TEXT("showOnScreenKeyboard"), bEditable);
-
+			FVector2D Pos = UnfocusedPos;
 			if (bEditable)
 			{
-				FVector2D			NormalizedLocation = FVector2D::ZeroVector;
+				Pos = FocusedWidget->GetCachedGeometry().GetAbsolutePosition();
+
 				TSharedPtr<SWindow> ApplicationWindow = TargetWindow.Pin();
 				if (ApplicationWindow.IsValid())
 				{
 					FVector2D WindowOrigin = ApplicationWindow->GetPositionInScreen();
-					FVector2D Pos = FocusedWidget->GetCachedGeometry().GetAbsolutePosition();
 					if (TargetViewport.IsValid())
 					{
 						TSharedPtr<SViewport> ViewportWidget = TargetViewport.Pin();
@@ -1088,64 +1152,65 @@ namespace UE::PixelStreaming2Input
 								FVector2D WindowClientSize = ArrangedWidget.Geometry.GetAbsoluteSize();
 
 								Pos = Pos - WindowClientOffset;
-								NormalizedLocation = FVector2D(Pos / WindowClientSize);
 							}
 						}
 					}
-					else
-					{
-						FVector2D SizeInScreen = ApplicationWindow->GetSizeInScreen();
-						NormalizedLocation = FVector2D(Pos / SizeInScreen);
-					}
 				}
-				else if (TSharedPtr<FIntRect> ScreenRectPtr = TargetScreenRect.Pin())
-				{
-					FIntRect  ScreenRect = *ScreenRectPtr;
-					FIntPoint SizeInScreen = ScreenRect.Max - ScreenRect.Min;
-					NormalizedLocation = FocusedWidget->GetCachedGeometry().GetAbsolutePosition() / SizeInScreen;
-				}
-
-				NormalizedLocation *= uint16_MAX;
-				// ConvertToNormalizedScreenLocation(Pos, NormalizedLocation);
-				JsonObject->SetNumberField(TEXT("x"), static_cast<uint16>(NormalizedLocation.X));
-				JsonObject->SetNumberField(TEXT("y"), static_cast<uint16>(NormalizedLocation.Y));
-
-				FText TextboxContents;
-				if (FocusedWidget->GetType() == TEXT("SEditableText"))
-				{
-					SEditableText* TextBox = static_cast<SEditableText*>(FocusedWidget.Get());
-					TextboxContents = TextBox->GetText();
-				}
-				else if (FocusedWidget->GetType() == TEXT("SMultiLineEditableText"))
-				{
-					SMultiLineEditableText* TextBox = static_cast<SMultiLineEditableText*>(FocusedWidget.Get());
-					TextboxContents = TextBox->GetText();
-				}
-
-				JsonObject->SetStringField(TEXT("contents"), TextboxContents.ToString());
 			}
 
-			FString															 Descriptor;
-			TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> JsonWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Descriptor);
-			FJsonSerializer::Serialize(JsonObject.ToSharedRef(), JsonWriter);
+			if (Pos != FocusedPos)
+			{
+				FocusedPos = Pos;
 
-			FBufferArchive Buffer;
-			Buffer << Descriptor;
-			TArray<uint8> Data(Buffer.GetData(), Buffer.Num());
+				// Tell the browser that the focus has changed.
+				TSharedPtr<FJsonObject> JsonObject = MakeShareable(new FJsonObject);
+				JsonObject->SetStringField(TEXT("command"), TEXT("onScreenKeyboard"));
+				JsonObject->SetBoolField(TEXT("showOnScreenKeyboard"), bEditable);
 
-			/**
-			 * Send the following JSON string in a "Command" message to all players
-			 * {
-			 *	"command": "onScreenKeyboard",
-			 *	"showOnScreenKeyboard": "true", //or false
-			 *   "x": 1, //some uint16
-			 *   "y": 1, //some uint16
-			 *   "contents": "text box contents" // whatever text the textbox has in it
-			 * }
-			 */
+				if (bEditable)
+				{
+					FVector2D NormalizedLocation = ConvertToNormalizedScreenLocation(Pos);
 
-			// Specific implementation for this method is handled per streamer
-			OnSendMessage.Broadcast(EPixelStreaming2FromStreamerMessage::Command, FMemoryReader(Data));
+					JsonObject->SetNumberField(TEXT("x"), static_cast<uint16>(NormalizedLocation.X));
+					JsonObject->SetNumberField(TEXT("y"), static_cast<uint16>(NormalizedLocation.Y));
+
+					FText TextboxContents;
+					if (FocusedWidget->GetType() == TEXT("SEditableText"))
+					{
+						SEditableText* TextBox = static_cast<SEditableText*>(FocusedWidget.Get());
+						TextboxContents = TextBox->GetText();
+					}
+					else if (FocusedWidget->GetType() == TEXT("SMultiLineEditableText"))
+					{
+						SMultiLineEditableText* TextBox = static_cast<SMultiLineEditableText*>(FocusedWidget.Get());
+						TextboxContents = TextBox->GetText();
+					}
+
+					JsonObject->SetStringField(TEXT("contents"), TextboxContents.ToString());
+				}
+
+				FString															 Descriptor;
+				TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> JsonWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Descriptor);
+				FJsonSerializer::Serialize(JsonObject.ToSharedRef(), JsonWriter);
+
+				FBufferArchive Buffer;
+				Buffer << Descriptor;
+				TArray<uint8> Data(Buffer.GetData(), Buffer.Num());
+
+				/**
+				 * Send the following JSON string in a "Command" message to all players
+				 * {
+				 *	"command": "onScreenKeyboard",
+				 *	"showOnScreenKeyboard": "true", //or false
+				 *   "x": 1, //some uint16
+				 *   "y": 1, //some uint16
+				 *   "contents": "text box contents" // whatever text the textbox has in it
+				 * }
+				 */
+
+				// Specific implementation for this method is handled per streamer
+				OnSendMessage.Broadcast(EPixelStreaming2FromStreamerMessage::Command, FMemoryReader(Data));
+			}
 		});
 	}
 

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
 
 #include "Components/ActorComponent.h"
-#include "PixelStreaming2Module.h"
 #include "PixelStreaming2InputComponent.generated.h"
 
 /**
@@ -58,8 +58,4 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "PixelStreaming2 Input")
 	void AddJsonStringValue(const FString& Descriptor, FString FieldName, FString StringValue, FString& NewDescriptor, bool& Success);
-
-private:
-	// For convenience we keep a reference to the Pixel Streaming plugin.
-	UE::PixelStreaming2::FPixelStreaming2Module* PixelStreaming2Module;
 };

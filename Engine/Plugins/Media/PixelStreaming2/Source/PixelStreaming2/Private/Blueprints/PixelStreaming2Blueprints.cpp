@@ -6,7 +6,6 @@
 #include "Logging.h"
 #include "Misc/FileHelper.h"
 #include "PixelStreaming2AudioComponent.h"
-#include "PixelStreaming2InputComponent.h"
 
 TSharedPtr<IPixelStreaming2Streamer> GetStreamer(FString StreamerId)
 {

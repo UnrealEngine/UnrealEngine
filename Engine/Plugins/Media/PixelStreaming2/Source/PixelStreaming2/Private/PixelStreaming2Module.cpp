@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "IPixelStreaming2Streamer.h"
 #include "Logging.h"
+#include "PixelStreaming2Common.h"
 #include "PixelStreaming2Delegates.h"
 #include "PixelStreaming2PluginSettings.h"
 #include "RHI.h"
@@ -18,6 +19,8 @@
 
 namespace UE::PixelStreaming2
 {
+	TArray<UPixelStreaming2Input*> InputComponents = {};
+
 	FPixelStreaming2Module* FPixelStreaming2Module::PixelStreaming2Module = nullptr;
 
 	FPixelStreaming2Module* FPixelStreaming2Module::GetModule()
@@ -200,8 +203,6 @@ namespace UE::PixelStreaming2
 		// Any time we create a new streamer, populate it's signalling server URL with whatever is in the ini, console or command line
 		NewStreamer->SetConnectionURL(UPixelStreaming2PluginSettings::CVarConnectionURL.GetValueOnAnyThread());
 
-		RegisterCustomHandlers(NewStreamer);
-
 		Streamers.Add(StreamerId, NewStreamer);
 
 		return NewStreamer;
@@ -291,106 +292,6 @@ namespace UE::PixelStreaming2
 			{
 				Func(Streamer);
 			}
-		}
-	}
-
-	void FPixelStreaming2Module::AddInputComponent(UPixelStreaming2Input* InInputComponent)
-	{
-		InputComponents.Add(InInputComponent);
-	}
-
-	void FPixelStreaming2Module::RemoveInputComponent(UPixelStreaming2Input* InInputComponent)
-	{
-		InputComponents.Remove(InInputComponent);
-	}
-
-	const TArray<UPixelStreaming2Input*> FPixelStreaming2Module::GetInputComponents()
-	{
-		return InputComponents;
-	}
-
-	void FPixelStreaming2Module::RegisterCustomHandlers(TSharedPtr<IPixelStreaming2Streamer> Streamer)
-	{
-		if (TSharedPtr<IPixelStreaming2InputHandler> InputHandler = Streamer->GetInputHandler().Pin())
-		{
-			// Set Encoder.MinQP Legacy CVar
-			InputHandler->SetCommandHandler(TEXT("Encoder.MinQP"), [](FString PlayerId, FString Descriptor, FString MinQPString) {
-				int MinQP = FCString::Atoi(*MinQPString);
-				UPixelStreaming2PluginSettings::CVarEncoderMaxQuality->SetWithCurrentPriority(FMath::RoundToFloat(100.0f * (1.0f - (FMath::Clamp<int32>(MinQP, 0, 51) / 51.0f))));
-			});
-
-			// Set Encoder.MaxQP Legacy CVar
-			InputHandler->SetCommandHandler(TEXT("Encoder.MaxQP"), [](FString PlayerId, FString Descriptor, FString MaxQPString) {
-				int MaxQP = FCString::Atoi(*MaxQPString);
-				UPixelStreaming2PluginSettings::CVarEncoderMinQuality->SetWithCurrentPriority(FMath::RoundToFloat(100.0f * (1.0f - (FMath::Clamp<int32>(MaxQP, 0, 51) / 51.0f))));
-			});
-
-			// Set Encoder.MinQuality CVar
-			InputHandler->SetCommandHandler(TEXT("Encoder.MinQuality"), [](FString PlayerId, FString Descriptor, FString MinQualityString) {
-				int MinQuality = FCString::Atoi(*MinQualityString);
-				UPixelStreaming2PluginSettings::CVarEncoderMinQuality->SetWithCurrentPriority(FMath::Clamp<int32>(MinQuality, 0, 100));
-			});
-
-			// Set Encoder.MaxQuality CVar
-			InputHandler->SetCommandHandler(TEXT("Encoder.MaxQuality"), [](FString PlayerId, FString Descriptor, FString MaxQualityString) {
-				int MaxQuality = FCString::Atoi(*MaxQualityString);
-				UPixelStreaming2PluginSettings::CVarEncoderMaxQuality->SetWithCurrentPriority(FMath::Clamp<int32>(MaxQuality, 0, 100));
-			});
-
-			// Set WebRTC max FPS
-			InputHandler->SetCommandHandler(TEXT("WebRTC.Fps"), [](FString PlayerId, FString Descriptor, FString FPSString) {
-				int FPS = FCString::Atoi(*FPSString);
-				UPixelStreaming2PluginSettings::CVarWebRTCFps->SetWithCurrentPriority(FPS);
-			});
-
-			// Set MinBitrate
-			InputHandler->SetCommandHandler(TEXT("WebRTC.MinBitrate"), [InputHandler](FString PlayerId, FString Descriptor, FString MinBitrateString) {
-				if (InputHandler->IsElevated(PlayerId))
-				{
-					int MinBitrate = FCString::Atoi(*MinBitrateString);
-					UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate->SetWithCurrentPriority(MinBitrate);
-				}
-			});
-
-			// Set MaxBitrate
-			InputHandler->SetCommandHandler(TEXT("WebRTC.MaxBitrate"), [InputHandler](FString PlayerId, FString Descriptor, FString MaxBitrateString) {
-				if (InputHandler->IsElevated(PlayerId))
-				{
-					int MaxBitrate = FCString::Atoi(*MaxBitrateString);
-					UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate->SetWithCurrentPriority(MaxBitrate);
-				}
-			});
-
-			InputHandler->RegisterMessageHandler(EPixelStreaming2ToStreamerMessage::UIInteraction, [this](FString PlayerId, FMemoryReader Ar) { HandleUIInteraction(Ar); });
-
-			// Handle special cases when the InputHandler itself wants to send a message out to all the peers.
-			// Some special cases include when virtual gamepads are connected and a controller id needs to be transmitted.
-			TWeakPtr<IPixelStreaming2Streamer> WeakStreamer = Streamer;
-			InputHandler->OnSendMessage.AddLambda([WeakStreamer](FString MessageName, FMemoryReader Ar) {
-				TSharedPtr<IPixelStreaming2Streamer> Streamer = WeakStreamer.Pin();
-				if (!Streamer)
-				{
-					return;
-				}
-				FString Descriptor;
-				Ar << Descriptor;
-				Streamer->SendAllPlayersMessage(MessageName, Descriptor);
-			});
-		}
-	}
-
-	void FPixelStreaming2Module::HandleUIInteraction(FMemoryReader Ar)
-	{
-		FString Res;
-		Res.GetCharArray().SetNumUninitialized(Ar.TotalSize() / 2 + 1);
-		Ar.Serialize(Res.GetCharArray().GetData(), Ar.TotalSize());
-
-		FString Descriptor = Res.Mid(1);
-
-		UE_LOG(LogPixelStreaming2, Verbose, TEXT("UIInteraction: %s"), *Descriptor);
-		for (UPixelStreaming2Input* InputComponent : InputComponents)
-		{
-			InputComponent->OnInputEvent.Broadcast(Descriptor);
 		}
 	}
 
