@@ -683,29 +683,13 @@ namespace Chaos
 		MEvolution->SetPreIntegrateCallback(
 			[this](FReal Dt)
 			{
-				for (ISimCallbackObject* Callback : SimCallbackObjects)
-				{
-					if (Callback->HasOption(ESimCallbackOptions::PreIntegrate))
-					{
-						FScopedTraceSolverCallback TraceCallback(Callback);
-						Callback->PreIntegrate_Internal();
-					}
-				}
-
-				PreIntegrateDebugDraw(Dt);
+				OnEvolutionPreIntegrate(Dt);
 			});
 
 		MEvolution->SetPostIntegrateCallback(
 			[this](FReal Dt)
 			{
-				for (ISimCallbackObject* Callback : SimCallbackObjects)
-				{
-					if (Callback->HasOption(ESimCallbackOptions::PostIntegrate))
-					{
-						FScopedTraceSolverCallback TraceCallback(Callback);
-						Callback->PostIntegrate_Internal();
-					}
-				}
+				OnEvolutionPostIntegrate(Dt);
 			});
 
 		MEvolution->SetPreSolveCallback(
@@ -736,6 +720,33 @@ namespace Chaos
 				}
 			});
 	}
+
+	void FPBDRigidsSolver::OnEvolutionPreIntegrate(FReal Dt)
+	{
+		for (ISimCallbackObject* Callback : SimCallbackObjects)
+		{
+			if (Callback->HasOption(ESimCallbackOptions::PreIntegrate))
+			{
+				FScopedTraceSolverCallback TraceCallback(Callback);
+				Callback->PreIntegrate_Internal();
+			}
+		}
+
+		PreIntegrateDebugDraw(Dt);
+	}
+
+	void FPBDRigidsSolver::OnEvolutionPostIntegrate(FReal Dt)
+	{
+		for (ISimCallbackObject* Callback : SimCallbackObjects)
+		{
+			if (Callback->HasOption(ESimCallbackOptions::PostIntegrate))
+			{
+				FScopedTraceSolverCallback TraceCallback(Callback);
+				Callback->PostIntegrate_Internal();
+			}
+		}
+	}
+
 
 #if CHAOS_DEBUG_NAME
 	void FPBDRigidsSolver::OnDebugNameChanged()
