@@ -208,10 +208,10 @@ static void AddFieldValue(FFormatNamedArguments& Out, const FCbFieldView& Field)
 
 } // UE::Logging::Private
 
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 namespace UE
 {
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FLogTemplate
 {
@@ -667,14 +667,16 @@ void FLogRecord::FormatMessageTo(FWideStringBuilderBase& Out) const
 	FormatRecordMessageTo(Out, *this);
 }
 
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 } // UE
 
-#if !NO_LOGGING
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace UE::Logging::Private
 {
+
+#if NO_LOGGING
+FLogCategory<ELogVerbosity::Fatal, ELogVerbosity::Fatal> LogFatal(TEXT("Fatal"));
+#endif
 
 thread_local FLogContext* LogContextHead = nullptr;
 thread_local FLogContext* LogContextTail = nullptr;
@@ -794,16 +796,16 @@ struct FStaticLogTemplateManager
 
 static FStaticLogTemplateManager GStaticLogTemplateManager;
 
+#if LOGTRACE_ENABLED
 // Tracing the log happens in its own function because that allows stack space for the message to
 // be returned before calling into the output devices.
 FORCENOINLINE static void LogToTrace(const void* LogPoint, const FLogRecord& Record)
 {
-#if LOGTRACE_ENABLED
 	TStringBuilder<1024> Message;
 	Record.FormatMessageTo(Message);
 	FLogTrace::OutputLogMessage(LogPoint, *Message);
-#endif
 }
+#endif
 
 // Serializing log fields to compact binary happens in its own function because that allows stack
 // space for the writer to be returned before calling into the output devices.
@@ -974,6 +976,8 @@ inline static void DispatchLogRecord(const FLogRecord& Record)
 	(OutputDevice ? OutputDevice : GLog)->SerializeRecord(Record);
 }
 
+#if !NO_LOGGING
+
 template <typename StaticLogRecordType>
 inline static void DispatchStaticLogRecord(const StaticLogRecordType& Log, const FLogRecord& Record)
 {
@@ -990,44 +994,37 @@ inline static void DispatchStaticLogRecord(const StaticLogRecordType& Log, const
 UE_AUTORTFM_ALWAYS_OPEN
 void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
-#if !NO_LOGGING
 	DispatchStaticLogRecord(Log, CreateLogRecord(Category, Log, Fields, FieldCount));
-#endif
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log)
 {
-#if !NO_LOGGING
 	// A non-null field pointer enables field validation in FLogTemplate::Create.
 	static constexpr FLogField EmptyField{};
 	LogWithFieldArray(Category, Log, &EmptyField, 0);
-#endif
 }
 
 UE_AUTORTFM_ALWAYS_OPEN
 void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
-#if !NO_LOGGING
 	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
 	Record.SetTextNamespace(Log.TextNamespace);
 	Record.SetTextKey(Log.TextKey);
 	DispatchStaticLogRecord(Log, Record);
-#endif
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log)
 {
-#if !NO_LOGGING
-	LogWithFieldArray(Category, Log, nullptr, 0);
-#endif
+	// A non-null field pointer enables field validation in FLogTemplate::Create.
+	static constexpr FLogField EmptyField{};
+	LogWithFieldArray(Category, Log, &EmptyField, 0);
 }
 
+#endif // !NO_LOGGING
+
 UE_AUTORTFM_ALWAYS_OPEN
-void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
+[[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount) //-V1082
 {
-#if !NO_LOGGING
 	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
 	TStringBuilder<512> Message;
 	Record.FormatMessageTo(Message);
@@ -1036,23 +1033,20 @@ void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRe
 
 	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
 	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
-#endif
+
+	for (;;);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log)
 {
-#if !NO_LOGGING
 	// A non-null field pointer enables field validation in FLogTemplate::Create.
 	static constexpr FLogField EmptyField{};
 	FatalLogWithFieldArray(Category, Log, &EmptyField, 0);
-#endif
 }
 
 UE_AUTORTFM_ALWAYS_OPEN
-void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
+[[noreturn]] void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount) //-V1082
 {
-#if !NO_LOGGING
 	FLogRecord Record = CreateLogRecord(Category, Log, Fields, FieldCount);
 	TStringBuilder<512> Message;
 	Record.FormatMessageTo(Message);
@@ -1061,17 +1055,15 @@ void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocal
 
 	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
 	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
-#endif
+
+	for (;;);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log)
 {
-#if !NO_LOGGING
 	// A non-null field pointer enables field validation in FLogTemplate::Create.
 	static constexpr FLogField EmptyField{};
 	FatalLogWithFieldArray(Category, Log, &EmptyField, 0);
-#endif
 }
 
 } // UE::Logging::Private
@@ -1292,5 +1284,3 @@ void VisitLogContext(TFunctionRef<void (const FCbField&)> Visitor)
 }
 
 } // UE
-
-#endif // !NO_LOGGING
