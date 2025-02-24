@@ -394,6 +394,11 @@ template<typename ValueType>
 void FInterchangeStepCurve::InternalRemoveRedundantKey(TArray<ValueType>& Values, TFunctionRef<bool(const ValueType& ValueA, const ValueType& ValueB)> CompareFunction)
 {
 	const int32 KeyCount = Values.Num();
+	if (KeyCount == 0)
+	{
+		return;
+	}
+
 	TArray<float> NewKeyTimes;
 	NewKeyTimes.Reserve(KeyCount);
 	TArray<ValueType> NewValues;
