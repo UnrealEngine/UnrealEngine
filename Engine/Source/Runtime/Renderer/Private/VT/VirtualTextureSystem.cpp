@@ -1575,6 +1575,7 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 			if (AdaptiveAllocationRequest != 0)
 			{
 				RequestList->AddAdaptiveAllocationRequest(AdaptiveAllocationRequest);
+				continue;
 			}
 		}
 
