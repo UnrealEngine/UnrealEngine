@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateUTextureResource.h"
+
+#include "RenderUtils.h"
 #include "SlateRHIRendererSettings.h"
 
 FSlateBaseUTextureResource::FSlateBaseUTextureResource(UTexture* InTexture)
@@ -13,10 +15,12 @@ FSlateBaseUTextureResource::FSlateBaseUTextureResource(UTexture* InTexture)
 	UpdateDebugName();
 #endif
 
-	if (TextureObject != nullptr && TextureObject->IsCurrentlyVirtualTextured())
-	{
-		CachedIsVirtualTexture = true;
-	}
+#if WITH_EDITOR
+	// Use a looser condition when in editor because the texture may still be compiling which would return false for IsCurrentlyVirtualTextured()
+	CachedIsVirtualTexture = TextureObject != nullptr && TextureObject->VirtualTextureStreaming && UseVirtualTexturing(GMaxRHIShaderPlatform);
+#else
+	CachedIsVirtualTexture = TextureObject != nullptr && TextureObject->IsCurrentlyVirtualTextured();
+#endif
 }
 
 FSlateBaseUTextureResource::~FSlateBaseUTextureResource()
@@ -45,12 +49,7 @@ ESlatePostRT FSlateBaseUTextureResource::GetUsedSlatePostBuffers() const
 
 bool FSlateBaseUTextureResource::RequiresVirtualTextureFeedback() const
 {
-#if 0//WITH_EDITOR
-	// In editor we can't cache the state because it changes when texture is compiling.
-	return TextureObject && TextureObject->IsCurrentlyVirtualTextured();
-#else
 	return CachedIsVirtualTexture;
-#endif
 }
 
 #if SLATE_CHECK_UOBJECT_RENDER_RESOURCES
