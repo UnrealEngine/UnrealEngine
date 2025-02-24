@@ -5,13 +5,13 @@
 #include "MuR/Ptr.h"
 #include "MuT/Node.h"
 #include "MuT/NodeRange.h"
+#include "Containers/UnrealString.h"
 
 namespace mu
 {
 
 	// Forward definitions
     class NodeScalar;
-
 
     class MUTABLETOOLS_API NodeRangeFromScalar : public NodeRange
 	{
