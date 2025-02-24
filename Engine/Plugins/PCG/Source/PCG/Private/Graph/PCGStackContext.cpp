@@ -143,6 +143,12 @@ bool FPCGStack::BeginsWith(const FPCGStack& Other) const
 
 	for (int32 StackIndex = 0; StackIndex < Other.GetStackFrames().Num(); ++StackIndex)
 	{
+		// Test hash first which is a lot faster (hash is cached) than testing for equality
+		if (GetTypeHash(Other.GetStackFrames()[StackIndex]) != GetTypeHash(GetStackFrames()[StackIndex]))
+		{
+			return false;
+		}
+
 		if (Other.GetStackFrames()[StackIndex] != GetStackFrames()[StackIndex])
 		{
 			return false;

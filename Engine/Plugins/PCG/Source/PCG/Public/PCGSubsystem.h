@@ -408,7 +408,7 @@ private:
 	FPCGActorAndComponentMapping ActorAndComponentMapping;
 
 	/** A record of stacks that were executed. Used to populate debugging tool UIs. */
-	TArray<FPCGStack> ExecutedStacks;
+	TSet<FPCGStack> ExecutedStacks;
 	mutable FRWLock ExecutedStacksLock;
 
 	/** Functions will be executed at the beginning of the tick and then removed from this array. */

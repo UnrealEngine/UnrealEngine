@@ -560,7 +560,7 @@ void UPCGSubsystem::OnScheduleGraph(const FPCGStackContext& StackContext)
 		FWriteScopeLock Lock(ExecutedStacksLock);
 		for (const FPCGStack& ExecutedStack : StackContext.GetStacks())
 		{
-			ExecutedStacks.AddUnique(ExecutedStack);
+			ExecutedStacks.Add(ExecutedStack);
 		}
 	}
 }
@@ -1893,13 +1893,13 @@ void UPCGSubsystem::ClearExecutedStacks(FPCGStack BeginningWithStack)
 {
 	FWriteScopeLock Lock(ExecutedStacksLock);
 
-	for (int StackIndex = ExecutedStacks.Num() - 1; StackIndex >= 0; --StackIndex)
+	for (auto It = ExecutedStacks.CreateIterator(); It; ++It)
 	{
 		// Clear any dynamic stack that starts with the given base stack, we don't know what stacks will
 		// execute so clean out everything.
-		if (ExecutedStacks[StackIndex].BeginsWith(BeginningWithStack))
+		if (It->BeginsWith(BeginningWithStack))
 		{
-			ExecutedStacks.RemoveAtSwap(StackIndex);
+			It.RemoveCurrent();
 		}
 	}
 }
@@ -1908,13 +1908,13 @@ void UPCGSubsystem::ClearExecutedStacks(const UPCGGraph* InContainingGraph)
 {
 	FWriteScopeLock Lock(ExecutedStacksLock);
 
-	for (int StackIndex = ExecutedStacks.Num() - 1; StackIndex >= 0; --StackIndex)
+	for (auto It = ExecutedStacks.CreateIterator(); It; ++It)
 	{
 		// Clear any dynamic stack that starts with the given base stack, we don't know what stacks will
 		// execute so clean out everything.
-		if (ExecutedStacks[StackIndex].HasObject(InContainingGraph))
+		if (It->HasObject(InContainingGraph))
 		{
-			ExecutedStacks.RemoveAtSwap(StackIndex);
+			It.RemoveCurrent();
 		}
 	}
 }
