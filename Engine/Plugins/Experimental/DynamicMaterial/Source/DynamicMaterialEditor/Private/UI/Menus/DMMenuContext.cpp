@@ -116,7 +116,7 @@ UDynamicMaterialModelBase* UDMMenuContext::GetModelBase() const
 {
 	if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
 	{
-		return EditorWidget->GetMaterialModelBase();
+		return EditorWidget->GetPreviewMaterialModelBase();
 	}
 
 	return nullptr;
@@ -126,7 +126,7 @@ UDynamicMaterialModel* UDMMenuContext::GetModel() const
 {
 	if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
 	{
-		return EditorWidget->GetMaterialModel();
+		return EditorWidget->GetPreviewMaterialModel();
 	}
 
 	return nullptr;
