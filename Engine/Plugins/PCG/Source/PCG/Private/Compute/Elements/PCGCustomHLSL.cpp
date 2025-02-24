@@ -786,13 +786,10 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 			Properties.AllowedTypes = EPCGDataType::Point;
 		}
 
-		if (!!(Properties.AllowedTypes & EPCGDataType::Landscape)
-			|| !!(Properties.AllowedTypes & EPCGDataType::Param))
+		if (!!(Properties.AllowedTypes & EPCGDataType::Landscape))
 		{
-			// Don't allow multiple data on this pin because we do not support a dynamic number of textures/landscapes bound to a
+			// Don't allow multiple data on this pin because we do not support a dynamic number of landscapes bound to a
 			// compute kernel.
-			// Also disallow multi-data for Attribute Sets, since we require attributes to be uniform on a pin, thus having different
-			// attribute sets wouldn't work as expected.
 			Properties.bAllowMultipleData = false;
 
 #if WITH_EDITOR
@@ -837,24 +834,10 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		Properties.bAllowEditMultipleConnections = false;
 #endif
 
-		if (!!(Properties.AllowedTypes & EPCGDataType::Param))
-		{
-			Properties.bAllowMultipleData = false;
-			Properties.PropertiesGPU.DataCountMode = EPCGDataCountMode::Fixed;
-			Properties.PropertiesGPU.DataCount = 1;
-
 #if WITH_EDITOR
-			Properties.bAllowEditMultipleData = false;
-			Properties.PropertiesGPU.bAllowEditDataCount = false;
+		Properties.bAllowEditMultipleData = true;
+		Properties.PropertiesGPU.bAllowEditDataCount = true;
 #endif
-		}
-		else
-		{
-#if WITH_EDITOR
-			Properties.bAllowEditMultipleData = true;
-			Properties.PropertiesGPU.bAllowEditDataCount = true;
-#endif
-		}
 	}
 }
 

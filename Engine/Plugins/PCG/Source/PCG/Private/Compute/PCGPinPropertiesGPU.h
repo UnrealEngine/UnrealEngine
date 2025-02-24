@@ -111,7 +111,7 @@ struct FPCGPinPropertiesGPUStruct
 	UPROPERTY(Transient)
 	bool bAllowEditInitMode = false;
 
-	/** Some types force single data, such as Attribute Sets. We should not allow data count to be edited for such types. */
+	/** Some types force single data. We should not allow data count to be edited for such types. */
 	UPROPERTY(Transient)
 	bool bAllowEditDataCount = false;
 
