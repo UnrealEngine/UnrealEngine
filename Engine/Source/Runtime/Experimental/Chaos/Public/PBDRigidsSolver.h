@@ -353,9 +353,6 @@ namespace Chaos
 		CHAOS_API virtual void ApplyCallbacks_Internal() override;
 		CHAOS_API FSolverSerializer& GetSerializer();
 
-		CHAOS_API void OnEvolutionPreIntegrate(FReal Dt);
-		CHAOS_API void OnEvolutionPostIntegrate(FReal Dt);
-
 	protected:
 
 #if CHAOS_DEBUG_NAME
