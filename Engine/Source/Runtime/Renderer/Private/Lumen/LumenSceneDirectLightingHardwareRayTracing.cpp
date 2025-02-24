@@ -119,6 +119,11 @@ class FLumenSceneDebugHardwareRayTracing : public FLumenHardwareRayTracingShader
 	{
 		return ERayTracingPayloadType::LumenMinimal;
 	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return EShaderPermutationPrecacheRequest::NotPrecached;
+	}
 };
 
 IMPLEMENT_LUMEN_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FLumenSceneDebugHardwareRayTracing)
