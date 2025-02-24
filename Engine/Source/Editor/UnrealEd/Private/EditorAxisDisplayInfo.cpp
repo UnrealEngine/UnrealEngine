@@ -10,10 +10,10 @@
 
 namespace UE::Editor::Private
 {
-	static TAutoConsoleVariable<bool> EditorUseForwardRightUpDisplayNames(
-		TEXT("Editor.UseForwardRightUpDisplayNames"),
-		false,
-		TEXT("When true, the editor uses (Forward, Right, Up) nomenclature for coordinate axes"),
+	static TAutoConsoleVariable<int> EditorAxisDisplayCoordinateSystem(
+		TEXT("Editor.AxisDisplayCoordinateSystem"),
+		0, // XYZ
+		TEXT("Sets the editor's axis display coordinate system { 0 = XYZ (default), 1 = FRU (deprecated), 2 = LUF }"),
 		ECVF_ReadOnly
 	);
 }
@@ -22,52 +22,101 @@ FEditorAxisDisplayInfo::FEditorAxisDisplayInfo()
 {
 	if (FProperty* XAxisColorProperty = UEditorStyleSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, XAxisColor)))
 	{
-		XAxisColorProperty->SetMetaData(TEXT("DisplayName"), *FText::Format(LOCTEXT("XAxisColorDisplayName", "{0} Axis Color"), GetAxisDisplayName(EAxisList::X)).ToString());
+		XAxisColorProperty->SetMetaData(TEXT("DisplayName"), *FText::Format(LOCTEXT("XAxisColorDisplayName", "{0} Axis Color"), GetAxisDisplayName(EAxisList::Forward)).ToString());
+		XAxisColorProperty->SetMetaData(TEXT("ToolTip"), *FText::Format(LOCTEXT("XAxisColorToolTip", "The color used for the {0} axis"), GetAxisDisplayName(EAxisList::Forward)).ToString());
 	}
 	if (FProperty* YAxisColorProperty = UEditorStyleSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, YAxisColor)))
 	{
-		YAxisColorProperty->SetMetaData(TEXT("DisplayName"), *FText::Format(LOCTEXT("YAxisColorDisplayName", "{0} Axis Color"), GetAxisDisplayName(EAxisList::Y)).ToString());
+		YAxisColorProperty->SetMetaData(TEXT("DisplayName"), *FText::Format(LOCTEXT("YAxisColorDisplayName", "{0} Axis Color"), GetAxisDisplayName(EAxisList::Left)).ToString());
+		YAxisColorProperty->SetMetaData(TEXT("ToolTip"), *FText::Format(LOCTEXT("YAxisColorToolTip", "The color used for the {0} axis"), GetAxisDisplayName(EAxisList::Left)).ToString());
 	}
 	if (FProperty* ZAxisColorProperty = UEditorStyleSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, ZAxisColor)))
 	{
-		ZAxisColorProperty->SetMetaData(TEXT("DisplayName"), *FText::Format(LOCTEXT("ZAxisColorDisplayName", "{0} Axis Color"), GetAxisDisplayName(EAxisList::Z)).ToString());
+		ZAxisColorProperty->SetMetaData(TEXT("DisplayName"), *FText::Format(LOCTEXT("ZAxisColorDisplayName", "{0} Axis Color"), GetAxisDisplayName(EAxisList::Up)).ToString());
+		ZAxisColorProperty->SetMetaData(TEXT("ToolTip"), *FText::Format(LOCTEXT("ZAxisColorToolTip", "The color used for the {0} axis"), GetAxisDisplayName(EAxisList::Up)).ToString());
 	}
+}
+
+EAxisList::Type FEditorAxisDisplayInfo::GetAxisDisplayCoordinateSystem()
+{
+	if (!AxisDisplayCoordinateSystem.IsSet())
+	{
+		const int EditorAxisDisplayCoordinateSystem = UE::Editor::Private::EditorAxisDisplayCoordinateSystem.GetValueOnAnyThread();
+		
+		if (EditorAxisDisplayCoordinateSystem == 2)
+		{
+			AxisDisplayCoordinateSystem = EAxisList::LeftUpForward;
+		}
+		else
+		{
+			// There is no enumeration for the deprecated (Forward,Right,Up) (EditorAxisDisplayCoordinateSystem == 1), it uses EAxisList::XYZ
+
+			ensureMsgf(EditorAxisDisplayCoordinateSystem == 0 || EditorAxisDisplayCoordinateSystem == 1,
+				TEXT("Unsupported Editor.AxisDisplayCoordinateSystem: %d"), EditorAxisDisplayCoordinateSystem);
+
+			AxisDisplayCoordinateSystem = EAxisList::XYZ;
+		}
+	}
+
+	return AxisDisplayCoordinateSystem.Get(EAxisList::XYZ/*DefaultValue*/);
 }
 
 FText FEditorAxisDisplayInfo::GetAxisDisplayName(EAxisList::Type Axis)
 {
+	static const FText XDisplayName = LOCTEXT("XDisplayName", "X");
+	static const FText YDisplayName = LOCTEXT("YDisplayName", "Y");
+	static const FText ZDisplayName = LOCTEXT("ZDisplayName", "Z");
+	static const FText RightDisplayName = LOCTEXT("RightDisplayName", "Right (was Y)");
+	static const FText LeftDisplayName = LOCTEXT("LeftDisplayName", "Left (was -Y)");
+	static const FText UpDisplayName = LOCTEXT("UpDisplayName", "Up (was Z)");
+	static const FText ForwardDisplayName = LOCTEXT("ForwardDisplayName", "Forward (was X)");
+	
+	Axis = MapAxis(Axis);
+
 	if (Axis == EAxisList::X)
 	{
 		if (UseForwardRightUpDisplayNames())
 		{
-			return LOCTEXT("ForwardDisplayName", "Forward (was X)");
+			return ForwardDisplayName;
 		}
 		else
 		{
-			return LOCTEXT("XDisplayName", "X");
+			return XDisplayName;
 		}
 	}
 	else if (Axis == EAxisList::Y)
 	{
 		if (UseForwardRightUpDisplayNames())
 		{
-			return LOCTEXT("RightDisplayName", "Right (was Y)");
+			return RightDisplayName;
 		}
 		else
 		{
-			return LOCTEXT("YDisplayName", "Y");
+			return YDisplayName;
 		}
 	}
 	else if (Axis == EAxisList::Z)
 	{
 		if (UseForwardRightUpDisplayNames())
 		{
-			return LOCTEXT("UpDisplayName", "Up (was Z)");
+			return UpDisplayName;
 		}
 		else
 		{
-			return LOCTEXT("ZDisplayName", "Z");
+			return ZDisplayName;
 		}
+	}
+	else if (Axis == EAxisList::Left)
+	{
+		return LeftDisplayName;
+	}
+	else if (Axis == EAxisList::Up)
+	{
+		return UpDisplayName;
+	}
+	else if (Axis == EAxisList::Forward)
+	{
+		return ForwardDisplayName;
 	}
 
 	ensureMsgf(false, TEXT("Unsupported Axis: %d"), Axis);
@@ -77,38 +126,60 @@ FText FEditorAxisDisplayInfo::GetAxisDisplayName(EAxisList::Type Axis)
 
 FText FEditorAxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::Type Axis)
 {
+	static const FText XDisplayNameShort = LOCTEXT("XDisplayNameShort", "X");
+	static const FText YDisplayNameShort = LOCTEXT("YDisplayNameShort", "Y");
+	static const FText ZDisplayNameShort = LOCTEXT("ZDisplayNameShort", "Z");
+	static const FText RightDisplayNameShort = LOCTEXT("RightDisplayNameShort", "R");
+	static const FText LeftDisplayNameShort = LOCTEXT("LeftDisplayNameShort", "L");
+	static const FText UpDisplayNameShort = LOCTEXT("UpDisplayNameShort", "U");
+	static const FText ForwardDisplayNameShort = LOCTEXT("ForwardDisplayNameShort", "F");
+
+	Axis = MapAxis(Axis);
+
 	if (Axis == EAxisList::X)
 	{
 		if (UseForwardRightUpDisplayNames())
 		{
-			return LOCTEXT("ForwardDisplayNameShort", "F");
+			return ForwardDisplayNameShort;
 		}
 		else
 		{
-			return LOCTEXT("XDisplayNameShort", "X");
+			return XDisplayNameShort;
 		}
 	}
 	else if (Axis == EAxisList::Y)
 	{
 		if (UseForwardRightUpDisplayNames())
 		{
-			return LOCTEXT("RightDisplayNameShort", "R");
+			return RightDisplayNameShort;
 		}
 		else
 		{
-			return LOCTEXT("YDisplayNameShort", "Y");
+			return YDisplayNameShort;
 		}
 	}
 	else if (Axis == EAxisList::Z)
 	{
 		if (UseForwardRightUpDisplayNames())
 		{
-			return LOCTEXT("UpDisplayNameShort", "U");
+			return UpDisplayNameShort;
 		}
 		else
 		{
-			return LOCTEXT("ZDisplayNameShort", "Z");
+			return ZDisplayNameShort;
 		}
+	}
+	else if (Axis == EAxisList::Left)
+	{
+		return LeftDisplayNameShort;
+	}
+	else if (Axis == EAxisList::Up)
+	{
+		return UpDisplayNameShort;
+	}
+	else if (Axis == EAxisList::Forward)
+	{
+		return ForwardDisplayNameShort;
 	}
 
 	ensureMsgf(false, TEXT("Unsupported Axis: %d"), Axis);
@@ -118,15 +189,17 @@ FText FEditorAxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::Type Axis)
 
 FLinearColor FEditorAxisDisplayInfo::GetAxisColor(EAxisList::Type Axis)
 {
-	if (Axis == EAxisList::X)
+	Axis = MapAxis(Axis);
+
+	if (Axis == EAxisList::X || Axis == EAxisList::Forward)
 	{
 		return GetDefault<UEditorStyleSettings>()->XAxisColor;
 	}
-	else if (Axis == EAxisList::Y)
+	else if (Axis == EAxisList::Y || Axis == EAxisList::Left)
 	{
 		return GetDefault<UEditorStyleSettings>()->YAxisColor;
 	}
-	else if (Axis == EAxisList::Z)
+	else if (Axis == EAxisList::Z || Axis == EAxisList::Up)
 	{
 		return GetDefault<UEditorStyleSettings>()->ZAxisColor;
 	}
@@ -140,10 +213,32 @@ bool FEditorAxisDisplayInfo::UseForwardRightUpDisplayNames()
 {
 	if (!bUseForwardRightUpDisplayNames.IsSet())
 	{
-		bUseForwardRightUpDisplayNames = UE::Editor::Private::EditorUseForwardRightUpDisplayNames.GetValueOnAnyThread();
+		const int EditorAxisDisplayCoordinateSystem = UE::Editor::Private::EditorAxisDisplayCoordinateSystem.GetValueOnAnyThread();
+		bUseForwardRightUpDisplayNames = (EditorAxisDisplayCoordinateSystem == 1);
 	}
 
 	return bUseForwardRightUpDisplayNames.Get(false/*DefaultValue*/);
+}
+
+EAxisList::Type FEditorAxisDisplayInfo::MapAxis(EAxisList::Type Axis)
+{
+	if (GetAxisDisplayCoordinateSystem() == EAxisList::XYZ)
+	{
+		if (Axis == EAxisList::Forward)
+		{
+			return EAxisList::X;
+		}
+		else if (Axis == EAxisList::Left)
+		{
+			return EAxisList::Y;
+		}
+		else if (Axis == EAxisList::Up)
+		{
+			return EAxisList::Z;
+		}
+	}
+
+	return Axis;
 }
 
 #undef LOCTEXT_NAMESPACE

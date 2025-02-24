@@ -10,6 +10,16 @@
 namespace AxisDisplayInfo
 {
 	/**
+	 * Gets the axis display coordinate system to use.
+	 *
+	 * The return value may be driven by the config system and therefore
+	 * it should not be cached until the editor has finished loading.
+	 *
+	 * @return The display coordinate system, either EAxisList::XYZ or EAxisList::LeftUpForward
+	 */
+	CORE_API EAxisList::Type GetAxisDisplayCoordinateSystem();
+
+	/**
 	 * Gets the display name to use for the given axis.
 	 * 
 	 * The return value may be driven by the config system and therefore
@@ -61,6 +71,16 @@ public:
 		static const FName Name = TEXT("AxisDisplayInfo");
 		return Name;
 	}
+
+	/**
+	 * Gets the axis display coordinate system to use.
+	 *
+	 * The return value may be driven by the config system and therefore
+	 * it should not be cached until the editor has finished loading.
+	 *
+	 * @return The display coordinate system, either EAxisList::XYZ or EAxisList::LeftUpForward
+	 */
+	virtual EAxisList::Type GetAxisDisplayCoordinateSystem() = 0;
 
 	/**
 	 * Gets the display name to use for the given axis.

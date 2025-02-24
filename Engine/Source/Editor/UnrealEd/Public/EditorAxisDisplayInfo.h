@@ -11,6 +11,8 @@ public:
 	FEditorAxisDisplayInfo();
 	virtual ~FEditorAxisDisplayInfo() = default;
 
+	virtual EAxisList::Type GetAxisDisplayCoordinateSystem() override;
+
 	virtual FText GetAxisDisplayName(EAxisList::Type Axis) override;
 
 	virtual FText GetAxisDisplayNameShort(EAxisList::Type Axis) override;
@@ -21,6 +23,10 @@ public:
 
 private:
 
+	// Maps the given axis from FLU -> XYZ if the AxisDisplayCoordinateSystem is XYZ
+	EAxisList::Type MapAxis(EAxisList::Type Axis);
+
 	TOptional<bool> bUseForwardRightUpDisplayNames;
+	TOptional<EAxisList::Type> AxisDisplayCoordinateSystem;
 
 };
