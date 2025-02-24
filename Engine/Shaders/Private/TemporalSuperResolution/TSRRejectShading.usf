@@ -2,6 +2,8 @@
 
 //------------------------------------------------------- INCLUDES
 
+#define CONFIG_THIN_GEOMETRY_DETECTION (DIM_THIN_GEOMETRY_DETECTION)
+
 #include "TSRShadingAnalysis.ush"
 #include "TSRReprojectionField.ush"
 
@@ -19,7 +21,6 @@
 
 #define CONFIG_HISTORY_RESURRECTION (DIM_HISTORY_RESURRECTION)
 
-#define CONFIG_THIN_GEOMETRY_DETECTION (DIM_THIN_GEOMETRY_DETECTION)
 
 //------------------------------------------------------- CONSTANTS
 
@@ -120,14 +121,20 @@ tsr_short2 ComputeElementOutputPixelPos(const uint ElementIndex)
 
 void FetchThinGeometryEdge(
 	tsr_tensor_short2 PixelPos,
-	out tsr_tensor_half IsThinGeometryEdge)
+	out tsr_tensor_half HistoryRelaxationWeight,
+	out tsr_tensor_bool IsClusterHoleRegion)
 {
 	UNROLL_N(SIMD_SIZE)
 	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
 	{
 		tsr_short2 ClampedFetchPixelPos = PixelPos.GetElement(ElementIndex);
+		uint EncodedThinGeometryWeight = ThinGeometryTexture[ClampedFetchPixelPos];
 		
-		IsThinGeometryEdge.SetElement(ElementIndex, tsr_half(ThinGeometryTexture[ClampedFetchPixelPos]) * rcp(tsr_half(255.0)));
+		tsr_half Weight = tsr_half(EncodedThinGeometryWeight >> 1) * rcp(tsr_half(127.0));
+		bool UseMultiplyOperation = bool(EncodedThinGeometryWeight & 0x1u);
+
+		HistoryRelaxationWeight.SetElement(ElementIndex, Weight);
+		IsClusterHoleRegion.SetElement(ElementIndex, UseMultiplyOperation);
 	}
 } // FetchMoireInput()
 
@@ -604,6 +611,14 @@ void MainCS(
 	tsr_tensor_half RejectionBlendFinal = tsr_tensor_half::Const(1.0);
 	tsr_tensor_half RejectionClampBlend = tsr_tensor_half::Const(1.0);
 	tsr_tensor_bool bAliasingIsVisible = tsr_tensor_bool::Const(false);
+#if CONFIG_THIN_GEOMETRY_DETECTION
+	tsr_tensor_half HistoryRelaxationFactor = tsr_tensor_half::Const(0);
+	{
+		tsr_tensor_short2 PixelPos = ComputePixelPos();
+		tsr_tensor_bool IsClusterHoleRegion;
+		FetchThinGeometryEdge(PixelPos, HistoryRelaxationFactor, IsClusterHoleRegion);
+	}
+#endif
 	#if CONFIG_HISTORY_RESURRECTION
 		tsr_tensor_bool bResurrectionIsCloser;
 	#endif
@@ -653,6 +668,10 @@ void MainCS(
 			/* InputC2 = */    ClampedInput,
 			/* HistoryC2 = */  ClampedHistory,
 			/* MoireError = */ MoireError,
+#if CONFIG_THIN_GEOMETRY_DETECTION
+			HistoryRelaxationFactor ,
+			true,
+#endif
 			/* bEnableMoireError = */ CONFIG_MOIRE_DETECTION != 0 && bEnableFlickeringHeuristic != 0,
 			/* out */ RejectionBlendFinal,
 			/* out */ RejectionClampBlend);
@@ -709,6 +728,10 @@ void MainCS(
 			/* InputC2 = */    ClampedResurrectedInput,
 			/* HistoryC2 = */  ClampedResurrectedHistory,
 			/* MoireError = */ tsr_tensor_half::Const(0.0),
+#if CONFIG_THIN_GEOMETRY_DETECTION
+			/*HistoryRelaxationFactor */tsr_tensor_half::Const(0),
+			false,
+#endif
 			/* bEnableMoireError = */ CONFIG_MOIRE_DETECTION != 0 && bEnableFlickeringHeuristic != 0,
 			/* out */ ResurrectionRejectionBlendFinal,
 			/* out */ ResurrectionRejectionClampBlend);
@@ -719,17 +742,6 @@ void MainCS(
 		RejectionClampBlend = select(bResurrectHistory, ResurrectionRejectionClampBlend, RejectionClampBlend);
 	} // if (bComputeResurrection)
 	#endif // CONFIG_HISTORY_RESURRECTION
-	
-    #if CONFIG_THIN_GEOMETRY_DETECTION
-	PLATFORM_SPECIFIC_ISOLATE
-	{
-		tsr_tensor_short2 PixelPos = ComputePixelPos();
-		tsr_tensor_half IsThinGeometryEdge;
-		FetchThinGeometryEdge(PixelPos, IsThinGeometryEdge);
-		RejectionBlendFinal = lerp(RejectionBlendFinal, tsr_tensor_half::Const(tsr_half(1.0)), IsThinGeometryEdge);
-		RejectionClampBlend = lerp(RejectionClampBlend, tsr_tensor_half::Const(tsr_half(1.0)), IsThinGeometryEdge);
-	}
-    #endif
 	
 	// Update the guide for next frame.
 	tsr_tensor_halfC FinalGuide;

@@ -48,6 +48,29 @@ bool4 not(bool4 x)
 	return !x;
 }
 
+uint bit_not(uint x)
+{
+	return ~x;
+}
+
+uint2 bit_not(uint2 x)
+{
+	return ~x;
+}
+
+#if PLATFORM_SUPPORTS_REAL_TYPES
+
+uint16_t bit_not(uint16_t x)
+{
+	return ~x;
+}
+
+uint16_t2 bit_not(uint16_t2 x)
+{
+	return ~x;
+}
+#endif
+
 bool2 v_pack_b32_b16(bool a, bool b)
 {
 	return bool2(a, b);
@@ -1436,7 +1459,7 @@ struct TLaneVector2D
 	CALL_SITE_DEBUGLOC
 	template<typename SourceScalarType>
 	static TLaneVector2D<ScalarType, VectorSize, SimdSizeX, SimdSizeY> CastFrom(
-		TLaneVector2D<SourceScalarType, 1, SimdSizeX, SimdSizeY> A)
+		TLaneVector2D<SourceScalarType, VectorSize, SimdSizeX, SimdSizeY> A)
 	{
 		TLaneVector2D<ScalarType, VectorSize, SimdSizeX, SimdSizeY> R;
 		if(SimdSize == 2)
@@ -1808,6 +1831,61 @@ struct TLaneVector2D
 		return R;
 	}
 
+	CALL_SITE_DEBUGLOC
+	TLaneVector2D<bool, VectorSize, SimdSizeX, SimdSizeY> operator != (TLaneVector2D<ScalarType, VectorSize, SimdSizeX, SimdSizeY> B)
+	{
+		TLaneVector2D<bool, VectorSize, SimdSizeX, SimdSizeY> R;
+
+		if(RegisterRowCount == 2)
+		{
+			R.Registers.SetRegisterRow(0, Registers.GetRegisterRow(0) != B.Registers.GetRegisterRow(0));
+			R.Registers.SetRegisterRow(1, Registers.GetRegisterRow(1) != B.Registers.GetRegisterRow(1));
+		}
+		else if(RegisterRowCount == 4)
+		{
+			R.Registers.SetRegisterRow(0, Registers.GetRegisterRow(0) != B.Registers.GetRegisterRow(0));
+			R.Registers.SetRegisterRow(1, Registers.GetRegisterRow(1) != B.Registers.GetRegisterRow(1));
+			R.Registers.SetRegisterRow(2, Registers.GetRegisterRow(2) != B.Registers.GetRegisterRow(2));
+			R.Registers.SetRegisterRow(3, Registers.GetRegisterRow(3) != B.Registers.GetRegisterRow(3));
+		}
+		else
+		{
+			UNROLL
+				for (uint RegisterRowIndex = 0; RegisterRowIndex < RegisterRowCount; RegisterRowIndex++)
+				{
+					R.Registers.SetRegisterRow(RegisterRowIndex, Registers.GetRegisterRow(RegisterRowIndex) != B.Registers.GetRegisterRow(RegisterRowIndex));
+				}
+		}
+		return R;
+	}
+
+	CALL_SITE_DEBUGLOC
+		TLaneVector2D<bool, VectorSize, SimdSizeX, SimdSizeY> operator == (TLaneVector2D<ScalarType, VectorSize, SimdSizeX, SimdSizeY> B)
+	{
+		TLaneVector2D<bool, VectorSize, SimdSizeX, SimdSizeY> R;
+
+		if(RegisterRowCount == 2)
+		{
+			R.Registers.SetRegisterRow(0, Registers.GetRegisterRow(0) == B.Registers.GetRegisterRow(0));
+			R.Registers.SetRegisterRow(1, Registers.GetRegisterRow(1) == B.Registers.GetRegisterRow(1));
+		}
+		else if(RegisterRowCount == 4)
+		{
+			R.Registers.SetRegisterRow(0, Registers.GetRegisterRow(0) == B.Registers.GetRegisterRow(0));
+			R.Registers.SetRegisterRow(1, Registers.GetRegisterRow(1) == B.Registers.GetRegisterRow(1));
+			R.Registers.SetRegisterRow(2, Registers.GetRegisterRow(2) == B.Registers.GetRegisterRow(2));
+			R.Registers.SetRegisterRow(3, Registers.GetRegisterRow(3) == B.Registers.GetRegisterRow(3));
+		}
+		else
+		{
+			UNROLL
+				for (uint RegisterRowIndex = 0; RegisterRowIndex < RegisterRowCount; RegisterRowIndex++)
+				{
+					R.Registers.SetRegisterRow(RegisterRowIndex, Registers.GetRegisterRow(RegisterRowIndex) == B.Registers.GetRegisterRow(RegisterRowIndex));
+				}
+		}
+		return R;
+	}
 
 }; // TLaneVector2D
 
@@ -1945,11 +2023,11 @@ void Deconcatenate(
 
 
 // ------------- 1 parameter
-
-#define TVECTOR_FUNCTION_1PARAMS(ReturnScalarType, FunctionName) \
+	
+#define TVECTOR_FUNCTION_1PARAMS_ALIASE_FUNCTION_NAME(ReturnScalarType, FunctionName,AliasFunctionName) \
 	CALL_SITE_DEBUGLOC \
 	template<typename ScalarType, uint VectorSize, uint SimdSizeX, uint SimdSizeY> \
-	TLaneVector2D<ReturnScalarType, VectorSize, SimdSizeX, SimdSizeY> FunctionName( \
+	TLaneVector2D<ReturnScalarType, VectorSize, SimdSizeX, SimdSizeY> AliasFunctionName( \
 		TLaneVector2D<ScalarType, VectorSize, SimdSizeX, SimdSizeY> A) \
 	{ \
 		TLaneVector2D<ReturnScalarType, VectorSize, SimdSizeX, SimdSizeY> R; \
@@ -1973,7 +2051,9 @@ void Deconcatenate(
 		} \
 		return R; \
 	} \
-	
+
+#define TVECTOR_FUNCTION_1PARAMS(ReturnScalarType, FunctionName) TVECTOR_FUNCTION_1PARAMS_ALIASE_FUNCTION_NAME(ReturnScalarType, FunctionName, FunctionName)
+
 TVECTOR_FUNCTION_1PARAMS(ScalarType, log);
 TVECTOR_FUNCTION_1PARAMS(ScalarType, log2);
 TVECTOR_FUNCTION_1PARAMS(ScalarType, sqrt);
@@ -1987,11 +2067,13 @@ TVECTOR_FUNCTION_1PARAMS(ScalarType, ceil);
 TVECTOR_FUNCTION_1PARAMS(ScalarType, round);
 TVECTOR_FUNCTION_1PARAMS(ScalarType, fast_sign);
 TVECTOR_FUNCTION_1PARAMS(bool, not);
-TVECTOR_FUNCTION_1PARAMS(uint, asuint);
+TVECTOR_FUNCTION_1PARAMS(uint, bit_not);
 #if PLATFORM_SUPPORTS_REAL_TYPES
 	TVECTOR_FUNCTION_1PARAMS(uint16_t, asuint16);
 #endif
-
+//Work around: cannot use keyword asuint and asfloat on struct.
+TVECTOR_FUNCTION_1PARAMS_ALIASE_FUNCTION_NAME(uint, asuint, azuint);
+TVECTOR_FUNCTION_1PARAMS_ALIASE_FUNCTION_NAME(float,asfloat, azfloat);
 
 // ------------- 2 parameters
 
@@ -2111,6 +2193,56 @@ TVECTOR_FUNCTION_3PARAMS(max3, ScalarType);
 
 
 // ------------- AnyElement & AllElement
+
+CALL_SITE_DEBUGLOC
+template<uint VectorSize, uint SimdSizeX, uint SimdSizeY>
+TLaneVector2D<bool, 1, SimdSizeX, SimdSizeY> AnyElement(TLaneVector2D<bool, VectorSize, SimdSizeX, SimdSizeY> A)
+{
+	TLaneVector2D<bool, 1, SimdSizeX, SimdSizeY> R;
+	R.SetElement(0, any(A.GetElement(0)));
+
+	if (SimdSizeX * SimdSizeY == 2)
+	{
+		R.SetElement(1, any(A.GetElement(1)));
+	}	
+	else if (SimdSizeX * SimdSizeY == 4)
+	{
+		R.SetElement(1, any(A.GetElement(1)));
+		R.SetElement(2, any(A.GetElement(2)));
+		R.SetElement(3, any(A.GetElement(3)));
+	}	
+	else
+	{
+		UNROLL for (uint SimdIndex = 1; SimdIndex < SimdSizeX * SimdSizeY; SimdIndex++) { R.SetElement(SimdIndex, any(A.GetElement(SimdIndex))); }
+	}
+
+	return R;
+}
+
+CALL_SITE_DEBUGLOC
+template<uint VectorSize, uint SimdSizeX, uint SimdSizeY>
+TLaneVector2D<bool, 1, SimdSizeX, SimdSizeY> AllElement(TLaneVector2D<bool, VectorSize, SimdSizeX, SimdSizeY> A)
+{
+	TLaneVector2D<bool, 1, SimdSizeX, SimdSizeY> R;
+	R.SetElement(0, all(A.GetElement(0)));
+
+	if (SimdSizeX * SimdSizeY == 2)
+	{
+		R.SetElement(1, all(A.GetElement(1)));
+	}	
+	else if (SimdSizeX * SimdSizeY == 4)
+	{
+		R.SetElement(1, all(A.GetElement(1)));
+		R.SetElement(2, all(A.GetElement(2)));
+		R.SetElement(3, all(A.GetElement(3)));
+	}	
+	else
+	{
+		UNROLL for (uint SimdIndex = 1; SimdIndex < SimdSizeX * SimdSizeY; SimdIndex++) { R.SetElement(SimdIndex, all(A.GetElement(SimdIndex))); }
+	}
+
+	return R;
+}
 
 CALL_SITE_DEBUGLOC
 template<uint VectorSize, uint SimdSizeX, uint SimdSizeY>

@@ -176,15 +176,14 @@ bool IsTSRLensDistortionSupported(EShaderPlatform ShaderPlatform);
 /** Returns whether TSR lens distortion is enabled (for runtime toggle). */
 bool IsTSRLensDistortionEnabled(EShaderPlatform ShaderPlatform);
 
-/** Returns whether a given view need to measure luminance of the scene color for moire anti-flickering. */
-bool NeedTSRMoireLuma(const FViewInfo& View);
+/** Returns whether a given view need to measure the scene for moire anti-flickering. */
+bool NeedTSRAntiFlickeringPass(const FViewInfo& View);
 
 /** Returns whether TSR internal visualization is enabled on the view. */
 bool IsVisualizeTSREnabled(const FViewInfo& View);
 
-/** Measure luminance of the scene color for anti-flickering. */
-FScreenPassTexture AddTSRMeasureFlickeringLuma(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FScreenPassTexture SceneColor);
-
+/** Measure different metrics of the scene for anti-flickering */
+FScreenPassTexture AddTSRMainAntiFlickeringPass(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FScreenPassTexture SceneColor, const FSceneTextures& SceneTextures);
 
 EMainTAAPassConfig GetMainTAAPassConfig(const FViewInfo& View);
 

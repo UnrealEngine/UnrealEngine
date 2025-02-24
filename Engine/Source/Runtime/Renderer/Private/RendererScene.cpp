@@ -804,6 +804,11 @@ uint64 FTSRHistory::GetGPUSizeBytes(bool bLogSizes) const
 		GetRenderTargetGPUSizeBytes(GuideArray, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(MoireArray, bLogSizes);
 
+	if (CoverageArray.IsValid())
+	{
+		TotalSize += GetRenderTargetGPUSizeBytes(CoverageArray, bLogSizes);
+	}
+
 	for (const TRefCountPtr <IPooledRenderTarget>& Texture : DistortingDisplacementTextures)
 	{
 		if (Texture.IsValid())

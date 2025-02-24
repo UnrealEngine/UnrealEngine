@@ -887,6 +887,7 @@ struct FTSRHistory
 	// Input resolution representation of the output
 	TRefCountPtr<IPooledRenderTarget> GuideArray;
 	TRefCountPtr<IPooledRenderTarget> MoireArray;
+	TRefCountPtr<IPooledRenderTarget> CoverageArray;
 
 	// Frame's input and output resolution.
 	FIntRect InputViewportRect;

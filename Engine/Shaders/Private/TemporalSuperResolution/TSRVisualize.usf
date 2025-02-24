@@ -203,13 +203,17 @@ tsr_half3 DisplayHistorySampleCount(FContext Ctx)
 
 tsr_half3 DisplayThinGeometry(FContext Ctx)
 {
-	tsr_half ThinGeometryType = saturate(tsr_half(ThinGeometryTexture[Ctx.InputPixelPos] * rcp(255.0f)));
-	ThinGeometryType = (View.FrameNumber % 240) > 120 ? ThinGeometryType : tsr_half(0);
-	tsr_half3 Color = kRed;
-	Color = lerp(kWhite,    Color, saturate((ThinGeometryType - 0.0) * 2.0));
+	tsr_ushort EncodedThinGeometryFlag = ThinGeometryTexture[Ctx.InputPixelPos];
+	bool bClusterHole = bool(EncodedThinGeometryFlag & 0x1u);
+	tsr_half HistoryRelaxation = saturate(tsr_half(EncodedThinGeometryFlag >> 0x1u)*rcp(tsr_half(127.0)));
+	bool bUseV2Rectifier = HistoryRelaxation > tsr_half(1.0 / 127.0);
+	tsr_half3 Color = select(bClusterHole, kWhite, kRed);
+	Color = lerp(kWhite,    Color, saturate((HistoryRelaxation - 0.0) * 2.0));
+	Color = lerp(Color,    kGreen, saturate(tsr_half(select(bClusterHole && bUseV2Rectifier, 0.5f, 0.0f))));
+	Color = lerp(Color,   kYellow, saturate(tsr_half(select(bClusterHole && !bUseV2Rectifier, 0.5f, 0.0f))));
 	Color = select(bCameraCut == 0, Color, kPink);
 
-	return SampleTSROutputColor(Ctx) * Color * tsr_half(View.PreExposure);   
+	return SampleTSROutputColor(Ctx) * Color;   
 }
 
 tsr_half3 DisplayHistoryRejection(FContext Ctx)

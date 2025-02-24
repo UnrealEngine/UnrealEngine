@@ -884,6 +884,45 @@ TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Clamp3x3(
 
 CALL_SITE_DEBUGLOC
 template<typename ScalarType, uint VectorSize, uint LaneStrideX, uint LaneStrideY>
+TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> LerpClamp3x3(
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> ToClamp,
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Boundary /*Boundary inside min max of ToClamp)*/,
+	TLaneVector2D<ScalarType, 1, LaneStrideX, LaneStrideY> LerpFactor)
+{
+    #if 0
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> BoundaryMin;
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> BoundaryMax;
+	MinMax3x3(Boundary, /* out */ BoundaryMin, /* out */ BoundaryMax);
+
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> ToClampBoundaryMin;
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> ToClampBoundaryMax;
+	MinMax3x3(ToClamp, /* out */ ToClampBoundaryMin, /* out */ ToClampBoundaryMax);
+
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> LerpFactorVector = TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>::Vectorize(LerpFactor);
+	BoundaryMin = lerp(BoundaryMin, ToClampBoundaryMin, LerpFactorVector);
+	BoundaryMax = lerp(BoundaryMax, ToClampBoundaryMax, LerpFactorVector);
+    #else
+	// register pressure is high
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> BoundaryMin;
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> BoundaryMax;
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> BoundaryLimit;
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> ToClampBoundaryLimit;
+	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> LerpFactorVector = TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY>::Vectorize(LerpFactor);
+
+	BoundaryLimit = Min3x3(Boundary);
+	ToClampBoundaryLimit = Min3x3(ToClamp);
+	BoundaryMin = lerp(BoundaryLimit, ToClampBoundaryLimit, LerpFactorVector);
+
+	BoundaryLimit = Max3x3(Boundary);
+	ToClampBoundaryLimit = Max3x3(ToClamp);
+	BoundaryMax = lerp(BoundaryLimit, ToClampBoundaryLimit, LerpFactorVector);
+    #endif
+
+	return fastClamp(ToClamp, BoundaryMin, BoundaryMax);
+}
+
+CALL_SITE_DEBUGLOC
+template<typename ScalarType, uint VectorSize, uint LaneStrideX, uint LaneStrideY>
 TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> AnnihilateToGuide3x3(
 	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> ToClamp,
 	TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> Guide)

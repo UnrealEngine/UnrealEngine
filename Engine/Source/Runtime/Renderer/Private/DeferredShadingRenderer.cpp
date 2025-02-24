@@ -3049,18 +3049,18 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		TArray<FScreenPassTexture, TInlineAllocator<4>> TSRFlickeringInputTextures;
 		if (!bHasRayTracedOverlay)
 		{
-			// Extract TSR's moire heuristic luminance before rendering translucency into the scene color.
+			// Extract TSR's moire heuristic luminance, thin geometry coverage before rendering translucency into the scene color.
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 			{
 				FViewInfo& View = Views[ViewIndex];
-				if (NeedTSRMoireLuma(View))
+				if (NeedTSRAntiFlickeringPass(View))
 				{
 					if (TSRFlickeringInputTextures.Num() == 0)
 					{
 						TSRFlickeringInputTextures.SetNum(Views.Num());
 					}
 
-					TSRFlickeringInputTextures[ViewIndex] = AddTSRMeasureFlickeringLuma(GraphBuilder, View.ShaderMap, FScreenPassTexture(SceneTextures.Color.Target, View.ViewRect));
+					TSRFlickeringInputTextures[ViewIndex] = AddTSRMainAntiFlickeringPass(GraphBuilder, View.ShaderMap, FScreenPassTexture(SceneTextures.Color.Target, View.ViewRect), SceneTextures);
 				}
 			}
 		}

@@ -9,6 +9,11 @@
 #include "TSRSpatialAntiAliasing.ush"
 #include "TSRConvolutionNetworkPass.ush"
 
+//------------------------------------------------------- CONFIG
+
+#ifndef CONFIG_THIN_GEOMETRY_DETECTION
+#define CONFIG_THIN_GEOMETRY_DETECTION 0
+#endif
 
 //------------------------------------------------------- CONSTANTS
 
@@ -448,6 +453,10 @@ void MeasureRejection(
 	tsr_tensor_halfC InputC2,
 	tsr_tensor_halfC HistoryC2,
 	tsr_tensor_half  MoireError,
+#if CONFIG_THIN_GEOMETRY_DETECTION
+	tsr_tensor_half HistoryRelaxationFactor,
+	const bool bEnableHistoryControl,
+#endif
 	bool bEnableMoireError,
 	out tsr_tensor_half OutRejectionBlendFinal,
 	out tsr_tensor_half OutRejectionClampBlend)
@@ -472,6 +481,19 @@ void MeasureRejection(
 	tsr_tensor_halfC FilteredBoxMin;
 	tsr_tensor_halfC FilteredBoxMax;
 	MinMax3x3(FilteredInput, /* out */ FilteredBoxMin, /* out */ FilteredBoxMax);
+
+#if CONFIG_THIN_GEOMETRY_DETECTION  
+	if (bEnableHistoryControl)
+	{
+		tsr_tensor_halfC LerpClampedHistoryInput = LerpClamp3x3(FilteredHistory, FilteredInput, HistoryRelaxationFactor);
+		tsr_tensor_halfC FilteredHistoryBoxMin = Min3x3(LerpClampedHistoryInput);
+		tsr_tensor_halfC FilteredHistoryBoxMax = Max3x3(LerpClampedHistoryInput);
+		tsr_tensor_halfC ScalingFactor = tsr_tensor_halfC::Vectorize((HistoryRelaxationFactor));
+		FilteredBoxMin = select(ScalingFactor > tsr_tensor_halfC::Const(tsr_half(1.0f / 127.0f)), FilteredHistoryBoxMin, FilteredBoxMin);
+		FilteredBoxMax = select(ScalingFactor > tsr_tensor_halfC::Const(tsr_half(1.0f / 127.0f)), FilteredHistoryBoxMax, FilteredBoxMax);
+	}
+#endif
+
 	FilteredBoxMin = FilteredBoxMin - ClampError;
 	FilteredBoxMax = FilteredBoxMax + ClampError;
 		

@@ -13,7 +13,7 @@
 //------------------------------------------------------- PARAMETERS
 
 Texture2D<tsr_half3> SceneColorTexture;
-RWTexture2D<tsr_half> FlickeringLumaOutput;
+RWTexture2DArray<tsr_half> FlickeringLumaOutput;
 
 
 //------------------------------------------------------- ENTRY POINT
@@ -62,7 +62,7 @@ void MainCS(
 
 				InputPixelPos.x = select(all(InputPixelPos < InputInfo_ViewportMax), InputPixelPos.x, uint(~0));
 
-				FlickeringLumaOutput[InputPixelPos] = GLuma;
+				FlickeringLumaOutput[int3(InputPixelPos, 0)] = GLuma;
 			}
 		}
 	}
