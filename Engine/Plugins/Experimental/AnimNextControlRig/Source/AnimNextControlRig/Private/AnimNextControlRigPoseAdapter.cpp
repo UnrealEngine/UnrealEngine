@@ -146,7 +146,10 @@ void FAnimNextControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControl
 				if (CompactPoseParentIndex.IsValid())
 				{
 					const FSkeletonPoseBoneIndex SkeletonIndex(InRefPose.GetSkeletonBoneIndexFromLODBoneIndex(CompactPoseParentIndex.GetInt()));
-					PoseParentName = RefSkeleton->GetBoneName(SkeletonIndex.GetInt());
+					if (SkeletonIndex.IsValid() && RefSkeleton->IsValidIndex(SkeletonIndex.GetInt()))
+					{
+						PoseParentName = RefSkeleton->GetBoneName(SkeletonIndex.GetInt());
+					}
 				}
 
 				if (HierarchyParentName.IsEqual(PoseParentName, ENameCase::CaseSensitive))
