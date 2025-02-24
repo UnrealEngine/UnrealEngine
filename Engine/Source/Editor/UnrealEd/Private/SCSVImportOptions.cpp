@@ -38,11 +38,13 @@ void SCSVImportOptions::Construct(const FArguments& InArgs)
 {
 	WidgetWindow = InArgs._WidgetWindow;
 	TempImportDataTable = InArgs._TempImportDataTable;
+	bReimportingCurveTable = InArgs._bReimportingCurveTable;
 
 	// Make array of enum pointers
 	TSharedPtr<ECSVImportType> DataTableTypePtr = MakeShareable(new ECSVImportType(ECSVImportType::ECSV_DataTable));
 	ImportTypes.Add( DataTableTypePtr );
-	ImportTypes.Add(MakeShareable(new ECSVImportType(ECSVImportType::ECSV_CurveTable)));
+	TSharedPtr<ECSVImportType> CurveTableTypePtr = MakeShareable(new ECSVImportType(ECSVImportType::ECSV_CurveTable));
+	ImportTypes.Add(CurveTableTypePtr);
 	ImportTypes.Add(MakeShareable(new ECSVImportType(ECSVImportType::ECSV_CurveFloat)));
 	ImportTypes.Add(MakeShareable(new ECSVImportType(ECSVImportType::ECSV_CurveVector)));
 	ImportTypes.Add(MakeShareable(new ECSVImportType(ECSVImportType::ECSV_CurveLinearColor)));
@@ -119,6 +121,8 @@ void SCSVImportOptions::Construct(const FArguments& InArgs)
 			[
 				SAssignNew(ImportTypeCombo, SComboBox< TSharedPtr<ECSVImportType> >)
 				.OptionsSource( &ImportTypes )
+				// If we are reimporting a curve table, we do not want to let the user pick a different import type
+				.IsEnabled(!bReimportingCurveTable)
 				.OnGenerateWidget( this, &SCSVImportOptions::MakeImportTypeItemWidget )
 				.OnSelectionChanged( this, &SCSVImportOptions::OnImportTypeSelected)
 				[
@@ -209,7 +213,7 @@ void SCSVImportOptions::Construct(const FArguments& InArgs)
 	];
 
 	// set-up selection
-	ImportTypeCombo->SetSelectedItem(DataTableTypePtr);
+	ImportTypeCombo->SetSelectedItem(bReimportingCurveTable ? CurveTableTypePtr : DataTableTypePtr);
 	PropertyView->SetObject(TempImportDataTable.Get());
 
 	// Populate the valid interpolation modes

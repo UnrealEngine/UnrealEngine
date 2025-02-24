@@ -56,11 +56,13 @@ public:
 		: _WidgetWindow()
 		, _FullPath()
 		, _TempImportDataTable()
+		, _bReimportingCurveTable()
 		{}
 
 		SLATE_ARGUMENT(TSharedPtr<SWindow>, WidgetWindow)
 		SLATE_ARGUMENT(FText, FullPath)
 		SLATE_ARGUMENT(UDataTable*, TempImportDataTable)
+		SLATE_ARGUMENT(bool, bReimportingCurveTable)
 	SLATE_END_ARGS()
 
 	SCSVImportOptions()
@@ -134,6 +136,9 @@ private:
 
 	/** Window that owns us */
 	TWeakPtr< SWindow >							WidgetWindow;
+
+	/** Whether we are reimporting a curve table */
+	bool										bReimportingCurveTable;
 
 	// Import type
 

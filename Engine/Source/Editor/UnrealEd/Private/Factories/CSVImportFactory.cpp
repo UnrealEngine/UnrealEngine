@@ -155,6 +155,7 @@ UObject* UCSVImportFactory::FactoryCreateText(UClass* InClass, UObject* InParent
 	FCSVImportSettings ImportSettings;
 
 	bool bHaveInfo = false;
+	bool bReimportingCurveTable = false;
 
 	if (IsAutomatedImport())
 	{
@@ -173,7 +174,7 @@ UObject* UCSVImportFactory::FactoryCreateText(UClass* InClass, UObject* InParent
 	else if (ExistingCurveTable != nullptr)
 	{
 		ImportSettings.ImportType = ECSVImportType::ECSV_CurveTable;
-		bHaveInfo = true;
+		bReimportingCurveTable = true;
 	}
 	else if (ExistingCurve != nullptr)
 	{
@@ -232,6 +233,7 @@ UObject* UCSVImportFactory::FactoryCreateText(UClass* InClass, UObject* InParent
 				.WidgetWindow(Window)
 				.FullPath(FText::FromString(ParentFullPath))
 				.TempImportDataTable(DataTableImportOptions)
+				.bReimportingCurveTable(bReimportingCurveTable)
 		);
 
 		FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
