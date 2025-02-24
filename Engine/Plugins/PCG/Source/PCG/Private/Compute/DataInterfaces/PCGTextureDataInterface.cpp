@@ -249,7 +249,7 @@ void FPCGTextureDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, 
 
 				{
 					uint32 DestStride;
-					float* DestBuffer = (float*)RHILockTexture2D(Texture, 0, RLM_WriteOnly, DestStride, false);
+					uint8* DestBuffer = (uint8*)RHILockTexture2D(Texture, 0, RLM_WriteOnly, DestStride, false);
 					*DestBuffer = 0;
 					RHIUnlockTexture2D(Texture, 0, false);
 				}
