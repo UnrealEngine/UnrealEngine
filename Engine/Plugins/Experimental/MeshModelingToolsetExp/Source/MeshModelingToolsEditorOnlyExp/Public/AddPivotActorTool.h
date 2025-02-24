@@ -38,6 +38,8 @@ class MESHMODELINGTOOLSEDITORONLYEXP_API UAddPivotActorToolBuilder : public UMul
 public:
 	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	virtual UMultiSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	
+	void InitializeNewTool(UMultiSelectionMeshEditingTool* NewTool, const FToolBuilderState& SceneState) const override;
 
 protected:
 	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;

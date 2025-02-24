@@ -11,7 +11,7 @@
 #include "Mechanics/DragAlignmentMechanic.h"
 #include "ModelingToolTargetUtil.h"
 #include "Selection/ToolSelectionUtil.h"
-#include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
+#include "TargetInterfaces/SceneComponentBackedTarget.h"
 #include "ToolTargetManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AddPivotActorTool)
@@ -38,7 +38,7 @@ namespace AddPivotActorToolLocals
 const FToolTargetTypeRequirements& UAddPivotActorToolBuilder::GetTargetRequirements() const
 {
 	static FToolTargetTypeRequirements TypeRequirements(
-		UPrimitiveComponentBackedTarget::StaticClass()
+		USceneComponentBackedTarget::StaticClass()
 		);
 	return TypeRequirements;
 }
@@ -81,6 +81,33 @@ UMultiSelectionMeshEditingTool* UAddPivotActorToolBuilder::CreateNewTool(const F
 	}
 
 	return NewTool;
+}
+
+void UAddPivotActorToolBuilder::InitializeNewTool(UMultiSelectionMeshEditingTool* NewTool, const FToolBuilderState& SceneState) const
+{
+	const FToolTargetTypeRequirements& Requirements = GetTargetRequirements();
+	TArray<TObjectPtr<UToolTarget>> Targets;
+	if (SceneState.SelectedComponents.Num() > 0)
+	{
+		Targets = SceneState.TargetManager->BuildAllSelectedTargetable(SceneState, Requirements);
+	}
+	else
+	{
+		// When dealing with actor selection, only consider root components.
+		SceneState.TargetManager->EnumerateSelectedAndTargetableComponents(SceneState, Requirements, [this, &SceneState, &Targets, &Requirements](UActorComponent* Component)
+		{
+			if (AActor* OwnerActor = Component->GetOwner())
+			{
+				if (OwnerActor->GetRootComponent() == Component)
+				{
+					Targets.Add(SceneState.TargetManager->BuildTarget(Component, Requirements));
+				}
+			}
+		});
+	}
+	
+	NewTool->SetTargets(Targets);
+	NewTool->SetWorld(SceneState.World);
 }
 
 void UAddPivotActorTool::Setup()
