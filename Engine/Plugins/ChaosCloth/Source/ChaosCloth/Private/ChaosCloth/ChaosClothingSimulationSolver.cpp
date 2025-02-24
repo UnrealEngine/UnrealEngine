@@ -778,11 +778,6 @@ TArrayView<Softs::FSolverVec3> FClothingSimulationSolver::GetAnimationVelocities
 
 int32 FClothingSimulationSolver::AddCollisionParticles(int32 NumCollisionParticles, uint32 GroupId, int32 RecycledCollisionRangeId)
 {
-	if (!NumCollisionParticles)
-	{
-		return INDEX_NONE;
-	}
-
 	constexpr bool bActivateFalse = false;
 
 	int32 CollisionRangeId = INDEX_NONE;
@@ -807,10 +802,13 @@ int32 FClothingSimulationSolver::AddCollisionParticles(int32 NumCollisionParticl
 				}
 			}
 		}
-		CollisionRangeId = Evolution->AddCollisionParticleRange(GroupId, NumCollisionParticles, bActivateFalse);
+		if (NumCollisionParticles)
+		{
+			CollisionRangeId = Evolution->AddCollisionParticleRange(GroupId, NumCollisionParticles, bActivateFalse);
 
-		// Add an empty ComplexColliders
-		ComplexColliders.Emplace(CollisionRangeId, MakeUnique<FClothComplexColliders>(Evolution.Get(), CollisionRangeId));
+			// Add an empty ComplexColliders
+			ComplexColliders.Emplace(CollisionRangeId, MakeUnique<FClothComplexColliders>(Evolution.Get(), CollisionRangeId));
+		}
 	}
 	else
 	{
@@ -832,21 +830,27 @@ int32 FClothingSimulationSolver::AddCollisionParticles(int32 NumCollisionParticl
 			PBDEvolution->ResetCollisionParticles(RecycledCollisionRangeId);
 		}
 
-		CollisionRangeId = PBDEvolution->AddCollisionParticleRange(NumCollisionParticles, GroupId, /*bActivate =*/ false);
+		if (NumCollisionParticles)
+		{
+			CollisionRangeId = PBDEvolution->AddCollisionParticleRange(NumCollisionParticles, GroupId, /*bActivate =*/ false);
+		}
 	}
 
-	// Always initialize the collision particle's transforms as otherwise setting the geometry will get NaNs detected during the bounding box updates
-	Softs::FSolverRotation3* const Rs = GetCollisionParticleRs(CollisionRangeId);
-	Softs::FSolverVec3* const Xs = GetCollisionParticleXs(CollisionRangeId);
-
-	for (int32 Index = 0; Index < NumCollisionParticles; ++Index)
+	if (CollisionRangeId != INDEX_NONE)
 	{
-		Xs[Index] = Softs::FSolverVec3(0.);
-		Rs[Index] = Softs::FSolverRotation3::FromIdentity();
-	}
+		// Always initialize the collision particle's transforms as otherwise setting the geometry will get NaNs detected during the bounding box updates
+		Softs::FSolverRotation3* const Rs = GetCollisionParticleRs(CollisionRangeId);
+		Softs::FSolverVec3* const Xs = GetCollisionParticleXs(CollisionRangeId);
 
-	// Always starts with particles disabled
-	EnableCollisionParticles(CollisionRangeId, false);
+		for (int32 Index = 0; Index < NumCollisionParticles; ++Index)
+		{
+			Xs[Index] = Softs::FSolverVec3(0.);
+			Rs[Index] = Softs::FSolverRotation3::FromIdentity();
+		}
+
+		// Always starts with particles disabled
+		EnableCollisionParticles(CollisionRangeId, false);
+	}
 
 	return CollisionRangeId;
 }

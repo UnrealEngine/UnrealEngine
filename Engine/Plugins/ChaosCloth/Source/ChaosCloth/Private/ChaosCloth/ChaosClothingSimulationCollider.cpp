@@ -117,10 +117,6 @@ void FClothingSimulationCollider::FLODData::Add(
 	const int32 NumComplexColliders = NumSkinnedLevelSets + NumMLLevelSets + NumSkinnedTriangleMeshes;
 
 	NumGeometries = NumSimpleColliders + (bSupportsComplexColliders ? NumComplexColliders : 0);
-	if(NumGeometries == 0)
-	{
-		return;
-	}
 
 	// Retrieve cloth group Id, or use INDEX_NONE if this collider applies to all cloths (when Cloth == nullptr)
 	const uint32 GroupId = Cloth ? Cloth->GetGroupId() : INDEX_NONE;
@@ -131,6 +127,12 @@ void FClothingSimulationCollider::FLODData::Add(
 	const bool bIsNewCollider = !CollisionRangeIdPtr;
 	int32& CollisionRangeId = bIsNewCollider ? CollisionRangeIds.Add(FSolverClothPair(Solver, Cloth)) : *CollisionRangeIdPtr;
 	CollisionRangeId = Solver->AddCollisionParticles(NumGeometries, GroupId, bIsNewCollider ? INDEX_NONE : CollisionRangeId);
+
+	// Must try to add collision particles even when zero, so it will remove any existing collisions
+	if (NumGeometries == 0)
+	{
+		return;
+	}
 
 	TArrayView<int32> BoneIndices = Solver->GetCollisionBoneIndicesView(CollisionRangeId);
 	TArrayView<Softs::FSolverRigidTransform3> BaseTransforms = Solver->GetCollisionBaseTransformsView(CollisionRangeId);
