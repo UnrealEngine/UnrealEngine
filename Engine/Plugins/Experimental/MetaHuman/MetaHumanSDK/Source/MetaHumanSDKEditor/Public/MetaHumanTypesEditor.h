@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "MetaHumanTypes.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "Misc/PackagePath.h"

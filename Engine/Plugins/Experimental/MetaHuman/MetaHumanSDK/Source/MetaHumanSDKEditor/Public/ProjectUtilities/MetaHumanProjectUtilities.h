@@ -6,19 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Misc/EnumRange.h"
 
-#include "MetaHumanProjectUtilities.generated.h"
-
-UENUM()
-enum class EMetaHumanQualityLevel : uint8
-{
-	Low,
-	Medium,
-	High,
-	Cinematic,
-
-	Count UMETA(Hidden)
-};
-ENUM_RANGE_BY_COUNT(EMetaHumanQualityLevel, EMetaHumanQualityLevel::Count);
+enum class EMetaHumanQualityLevel : uint8;
 
 class FZipArchiveReader;
 

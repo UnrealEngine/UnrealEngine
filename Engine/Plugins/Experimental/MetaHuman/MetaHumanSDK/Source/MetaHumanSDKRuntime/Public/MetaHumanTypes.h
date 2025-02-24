@@ -3,7 +3,7 @@
 #include "Misc/EnumRange.h"
 #include "MetaHumanTypes.generated.h"
 
-// Common data types used in various parts of the MetaHumanProjectUtilities module
+// Common data types used in various parts of the MetaHuman SDK
 
 
 /**
@@ -29,3 +29,16 @@ enum class ESynthesisedTextureType : uint8
 	Count UMETA(Hidden)
 };
 ENUM_RANGE_BY_COUNT(ESynthesisedTextureType, ESynthesisedTextureType::Count);
+
+
+UENUM()
+enum class EMetaHumanQualityLevel : uint8
+{
+	Low,
+	Medium,
+	High,
+	Cinematic,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanQualityLevel, EMetaHumanQualityLevel::Count);
