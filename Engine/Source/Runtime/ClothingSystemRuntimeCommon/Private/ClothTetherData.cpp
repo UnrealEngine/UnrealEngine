@@ -15,7 +15,8 @@ public:
 	FClothTetherDataPrivate(
 		const TConstArrayView<FVector3f>& Points,
 		const TConstArrayView<uint32>& Indices,
-		TFunctionRef<bool(int32 Index)> IsDynamic,
+		TFunctionRef<bool(int32 Index)> IsKinematic,
+		TFunctionRef<bool(int32 Index)> IsDynamicTetherEnd,
 		TFunctionRef<bool(int32 Index)> IsKinematicTetherEnd,
 		bool bUseGeodesicDistance);
 
@@ -35,15 +36,17 @@ private:
 
 	// Generate a map of tethers by following the triangle mesh network
 	// The choice of the tether is determined by the shortest geodesic (curvature) distance.
-	void GenerateGeodesicTethers(const TConstArrayView<FVector3f>& Points, TFunctionRef<bool(int32 Index)> IsKinematicTetherEnd);
+	void GenerateGeodesicTethers(const TConstArrayView<FVector3f>& Points,
+		TFunctionRef<bool(int32 Index)> IsKinematic);
 
 	// Update TetherNums after computing tethers.
 	void UpdateCounts();
 
 private:
 	TMap<int32, TSet<int32>> NodeToNeighbors;
-	TArray<int32> DynamicNodes;
-	TArray<int32> KinematicNodes;
+	TArray<int32> AllDynamicNodes;
+	TArray<int32> DynamicTetherNodesDynamicIndex; // Index into AllDynamicNodes, not Nodes.
+	TArray<int32> KinematicTetherNodes;
 	TArray<TArray<int32>> KinematicNodeIslands;
 	TArray<TArray<FTether>> TetherSlots;  // Each dynamic node has between 0 and MaxNumAttachments slots
 	TArray<int32> TetherNums;
@@ -64,6 +67,10 @@ void FClothTetherData::GenerateTethers(
 
 	// Calculate the tethers
 	const FClothTetherDataPrivate ClothTetherData(Points, Indices,
+		[&MaxDistances](int32 Node)
+		{
+			return MaxDistances[Node] < FClothTetherDataPrivate::KinematicDistanceThreshold;
+		},
 		[&MaxDistances](int32 Node)
 		{
 			return MaxDistances[Node] >= FClothTetherDataPrivate::KinematicDistanceThreshold;
@@ -94,6 +101,10 @@ void FClothTetherData::GenerateTethers(
 	const FClothTetherDataPrivate ClothTetherData(Points, Indices,
 		[&MaxDistances](int32 Node)
 		{
+			return MaxDistances[Node] < FClothTetherDataPrivate::KinematicDistanceThreshold;
+		},
+		[&MaxDistances](int32 Node)
+		{
 			return MaxDistances[Node] >= FClothTetherDataPrivate::KinematicDistanceThreshold;
 		},
 		[&TetherEnds](int32 Node)
@@ -121,6 +132,10 @@ void FClothTetherData::GenerateTethers(
 	const FClothTetherDataPrivate ClothTetherData(Points, Indices,
 		[&KinematicNodes](int32 Node)
 		{
+			return KinematicNodes.Contains(Node);
+		},
+		[&KinematicNodes](int32 Node)
+		{
 			return !KinematicNodes.Contains(Node);
 		},
 		[&KinematicNodes](int32 Node)
@@ -129,6 +144,40 @@ void FClothTetherData::GenerateTethers(
 		},
 		bUseGeodesicDistance);
 	ClothTetherData.GetBatchedTetherData(Tethers);
+}
+
+void FClothTetherData::GenerateTethers(
+	const TConstArrayView<FVector3f>& Points,  // Reference pose
+	const TConstArrayView<uint32>& Indices,  // Triangle mesh
+	const TSet<int32>& KinematicNodes,  // all kinematic indices
+	const TSet<int32>& FixedEndNodes,  // subset of kinematic indices used for fixed end.
+	const TSet<int32>& DynamicEndNodes,  // subset of dynamic indices to create tethers for.
+	bool bUseGeodesicDistance)
+{
+	// Early exit if there is no KinematicNodes or DynamicNodes set
+	if (FixedEndNodes.IsEmpty() || DynamicEndNodes.IsEmpty() || KinematicNodes.IsEmpty())
+	{
+		Tethers.Empty();
+		return;
+	}
+
+	// Calculate the tethers
+	const FClothTetherDataPrivate ClothTetherData(Points, Indices,
+		[&KinematicNodes](int32 Node)
+		{
+			return KinematicNodes.Contains(Node);
+		},
+		[&KinematicNodes, &DynamicEndNodes](int32 Node)
+		{
+			return DynamicEndNodes.Contains(Node) && !KinematicNodes.Contains(Node);
+		},
+		[&KinematicNodes, &FixedEndNodes](int32 Node)
+		{
+			return FixedEndNodes.Contains(Node) && KinematicNodes.Contains(Node);
+		},
+		bUseGeodesicDistance);
+	ClothTetherData.GetBatchedTetherData(Tethers);
+
 }
 
 void FClothTetherData::GenerateTethers(
@@ -156,7 +205,8 @@ bool FClothTetherData::Serialize(FArchive& Ar)
 FClothTetherDataPrivate::FClothTetherDataPrivate(
 	const TConstArrayView<FVector3f>& Points,
 	const TConstArrayView<uint32>& Indices,
-	TFunctionRef<bool(int32 Index)> IsDynamic,
+	TFunctionRef<bool(int32 Index)> IsKinematic,
+	TFunctionRef<bool(int32 Index)> IsDynamicTetherEnd,
 	TFunctionRef<bool(int32 Index)> IsKinematicTetherEnd,
 	bool bUseGeodesicDistance)
 {
@@ -179,28 +229,33 @@ FClothTetherDataPrivate::FClothTetherDataPrivate(
 	NodeToNeighbors.GenerateKeyArray(Nodes);
 
 	// Find all kinematic points to use as anchor points for the tethers and seed the path finding
-	DynamicNodes.Reserve(Points.Num());
-	KinematicNodes.Reserve(Points.Num());
+	AllDynamicNodes.Reserve(Points.Num());
+	DynamicTetherNodesDynamicIndex.Reserve(Points.Num());
+	KinematicTetherNodes.Reserve(Points.Num());
 	for (const int32 Node : Nodes)
 	{
-		if (IsDynamic(Node))
+		if (!IsKinematic(Node))
 		{
-			DynamicNodes.Add(Node);
+			const int32 DynamicIndex = AllDynamicNodes.Add(Node);
+			if (IsDynamicTetherEnd(Node))
+			{
+				DynamicTetherNodesDynamicIndex.Add(DynamicIndex);
+			}
+
 		}
 		else if (IsKinematicTetherEnd(Node))
 		{
-			KinematicNodes.Add(Node);
+			KinematicTetherNodes.Add(Node);
 		}
-		// Skip kinematic nodes that aren't tether ends 
 	}
 
-	if (KinematicNodes.Num())
+	if (KinematicTetherNodes.Num())
 	{
 		// Compute the islands of kinematic particles
 		ComputeKinematicNodeIslands();
 
 		// Allocate the tether batches, each node has a maximum of MaxNumAttachments slots
-		TetherSlots.SetNum(DynamicNodes.Num());
+		TetherSlots.SetNum(DynamicTetherNodesDynamicIndex.Num());
 
 		for (TArray<FTether>& TetherSlot : TetherSlots)
 		{
@@ -214,7 +269,7 @@ FClothTetherDataPrivate::FClothTetherDataPrivate(
 		}
 		else
 		{
-			GenerateGeodesicTethers(Points, IsKinematicTetherEnd);
+			GenerateGeodesicTethers(Points, IsKinematic);
 		}
 
 		UpdateCounts();
@@ -284,9 +339,9 @@ void FClothTetherDataPrivate::ComputeKinematicNodeIslands()
 	TArray<int32> FreeIslandIndices;
 
 	TMap<int32, int32> NodeToIslands;
-	NodeToIslands.Reserve(KinematicNodes.Num());
+	NodeToIslands.Reserve(KinematicTetherNodes.Num());
 
-	for (const int32 KinematicNode : KinematicNodes)
+	for (const int32 KinematicNode : KinematicTetherNodes)
 	{
 		// Assign this point an island, possibly unionizing existing islands
 		int32 IslandIndex = TNumericLimits<int32>::Max();
@@ -358,7 +413,7 @@ void FClothTetherDataPrivate::ComputeKinematicNodeIslands()
 	}
 
 	// Final sanity check
-	check(TotalNumIslandKinematicNodes == KinematicNodes.Num());
+	check(TotalNumIslandKinematicNodes == KinematicTetherNodes.Num());
 }
 
 void FClothTetherDataPrivate::GenerateEuclideanTethers(const TConstArrayView<FVector3f>& Points)
@@ -366,9 +421,9 @@ void FClothTetherDataPrivate::GenerateEuclideanTethers(const TConstArrayView<FVe
 	check(KinematicNodeIslands.Num());
 
 	// For each dynamic node
-	ParallelFor(DynamicNodes.Num(), [this, &Points](int32 Index)
+	ParallelFor(DynamicTetherNodesDynamicIndex.Num(), [this, &Points](int32 Index)
 	{
-		const int32 DynamicNode = DynamicNodes[Index];
+		const int32 DynamicNode = AllDynamicNodes[DynamicTetherNodesDynamicIndex[Index]];
 
 		// Measure the distance to all kinematic nodes, and keep the closest from each island
 		TArray<TPair<float, int32>> ClosestKinematicNodes;
@@ -417,7 +472,8 @@ void FClothTetherDataPrivate::GenerateEuclideanTethers(const TConstArrayView<FVe
 	});
 }
 
-void FClothTetherDataPrivate::GenerateGeodesicTethers(const TConstArrayView<FVector3f>& Points, TFunctionRef<bool(int32 Index)> IsKinematicTetherEnd)
+void FClothTetherDataPrivate::GenerateGeodesicTethers(const TConstArrayView<FVector3f>& Points,
+	TFunctionRef<bool(int32 Index)> IsKinematic)
 {
 	check(KinematicNodeIslands.Num());
 
@@ -436,7 +492,7 @@ void FClothTetherDataPrivate::GenerateGeodesicTethers(const TConstArrayView<FVec
 			const TSet<int32>& Neighbors = NodeToNeighbors[KinematicNode];
 			for (const int32 Neighbor : Neighbors)
 			{
-				if (!IsKinematicTetherEnd(Neighbor))
+				if (!IsKinematic(Neighbor))
 				{
 					SeedIslands[IslandIndex].Add(KinematicNode);
 					++NumSeeds;
@@ -464,15 +520,15 @@ void FClothTetherDataPrivate::GenerateGeodesicTethers(const TConstArrayView<FVec
 	for (const int32 Seed : Seeds)
 	{
 		TMap<int32, float>& SeedGeodesicDistances = GeodesicDistances.Emplace(Seed);
-		SeedGeodesicDistances.Reserve(DynamicNodes.Num());
+		SeedGeodesicDistances.Reserve(AllDynamicNodes.Num());
 
-		for (const int32 DynamicNode : DynamicNodes)
+		for (const int32 DynamicNode : AllDynamicNodes)
 		{
 			SeedGeodesicDistances.Emplace(DynamicNode, TNumericLimits<float>::Max());
 		}
 	}
 
-	ParallelFor(Seeds.Num(), [this, &Seeds, &GeodesicDistances, &Points, &IsKinematicTetherEnd](int32 Index)
+	ParallelFor(Seeds.Num(), [this, &Seeds, &GeodesicDistances, &Points, &IsKinematic](int32 Index)
 	{
 		const int32 Seed = Seeds[Index];
 		TMap<int32, float>& SeedGeodesicDistances = GeodesicDistances[Seed];
@@ -514,8 +570,8 @@ void FClothTetherDataPrivate::GenerateGeodesicTethers(const TConstArrayView<FVec
 			{
 				check(NeighborNode != ParentNode);
 
-				// Do not progress onto kinematic tether end nodes
-				if (IsKinematicTetherEnd(NeighborNode))
+				// Do not progress onto kinematic nodes
+				if (IsKinematic(NeighborNode))
 				{
 					continue;
 				}
@@ -547,7 +603,7 @@ void FClothTetherDataPrivate::GenerateGeodesicTethers(const TConstArrayView<FVec
 	});
 
 	// Initialize the tether slot arrays
-	TetherSlots.SetNum(DynamicNodes.Num());
+	TetherSlots.SetNum(DynamicTetherNodesDynamicIndex.Num());
 
 	for (TArray<FTether>& NewTethers : TetherSlots)
 	{
@@ -555,9 +611,9 @@ void FClothTetherDataPrivate::GenerateGeodesicTethers(const TConstArrayView<FVec
 	}
 
 	// Find the tether constraints starting from each dynamic node
-	ParallelFor(DynamicNodes.Num(), [this, &SeedIslands, &GeodesicDistances](int32 Index)
+	ParallelFor(DynamicTetherNodesDynamicIndex.Num(), [this, &SeedIslands, &GeodesicDistances](int32 Index)
 	{
-		const int32 DynamicNode = DynamicNodes[Index];
+		const int32 DynamicNode = AllDynamicNodes[DynamicTetherNodesDynamicIndex[Index]];
 
 		// Find the closest seeds in each island
 		TArray<int32, TInlineAllocator<32>> ClosestSeeds;

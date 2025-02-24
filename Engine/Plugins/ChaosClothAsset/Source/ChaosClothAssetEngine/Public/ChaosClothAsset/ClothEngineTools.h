@@ -19,5 +19,7 @@ namespace UE::Chaos::ClothAsset
 		/** Generate tether data. */
 		static void GenerateTethers(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& WeightMap, const bool bGeodesicTethers, const FVector2f& MaxDistanceValue = FVector2f(0.f, 1.f));
 		static void GenerateTethersFromSelectionSet(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& FixedEndSet, const bool bGeodesicTethers);
+		/** @param CustomTetherEndSets: First element of each pair is DynamicSet, second is FixedSet */
+		static void GenerateTethersFromCustomSelectionSets(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& FixedEndSet, const TArray<TPair<FName, FName>>& CustomTetherEndSets, const bool bGeodesicTethers);
 	};
 }  // End namespace UE::Chaos::ClothAsset

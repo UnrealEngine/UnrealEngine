@@ -88,4 +88,38 @@ void FClothEngineTools::GenerateTethersFromSelectionSet(const TSharedRef<FManage
 	}
 }
 
+void FClothEngineTools::GenerateTethersFromCustomSelectionSets(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& InFixedEndSet, const TArray<TPair<FName, FName>>& CustomTetherEndSets, const bool bGeodesicTethers)
+{
+	FClothGeometryTools::DeleteTethers(ClothCollection);
+	FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
+	if (SelectionFacade.HasSelection(InFixedEndSet) && SelectionFacade.GetSelectionGroup(InFixedEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D)
+	{
+
+		FCollectionClothFacade ClothFacade(ClothCollection);
+		TArray<uint32> SimIndices;
+		SimIndices.Reserve(ClothFacade.GetNumSimFaces() * 3);
+		for (const FIntVector3& Face : ClothFacade.GetSimIndices3D())
+		{
+			SimIndices.Add(Face[0]);
+			SimIndices.Add(Face[1]);
+			SimIndices.Add(Face[2]);
+		}
+
+		const TSet<int32>& FixedEndSet = SelectionFacade.GetSelectionSet(InFixedEndSet);
+
+		for (const TPair<FName, FName>& TetherEnds : CustomTetherEndSets)
+		{
+			const FName& CustomDynamicEndSet = TetherEnds.Get<0>();
+			const FName& CustomFixedEndSet = TetherEnds.Get<1>();
+			if (SelectionFacade.HasSelection(CustomFixedEndSet) && SelectionFacade.GetSelectionGroup(CustomFixedEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D &&
+				SelectionFacade.HasSelection(CustomDynamicEndSet) && SelectionFacade.GetSelectionGroup(CustomDynamicEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D)
+			{
+				FClothTetherData TetherData;
+				TetherData.GenerateTethers(ClothFacade.GetSimPosition3D(), TConstArrayView<uint32>(SimIndices), FixedEndSet, SelectionFacade.GetSelectionSet(CustomDynamicEndSet), SelectionFacade.GetSelectionSet(CustomFixedEndSet), bGeodesicTethers);
+				Private::AppendTetherData(ClothFacade, TetherData);
+			}
+		}
+	}
+}
+
 }  // End namespace UE::Chaos::ClothAsset

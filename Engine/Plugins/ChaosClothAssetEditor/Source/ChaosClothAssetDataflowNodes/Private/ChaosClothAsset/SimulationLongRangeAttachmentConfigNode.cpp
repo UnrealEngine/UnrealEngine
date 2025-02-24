@@ -18,6 +18,14 @@ FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2::FChaosClothAssetSimu
 	RegisterInputConnection(&TetherScale.WeightMap)
 		.SetCanHidePin(true)
 		.SetPinIsHidden(true);
+
+	// Start with one set of option pins.
+	for (int32 Index = 0; Index < NumInitialCustomTetherSets; ++Index)
+	{
+		AddPins();
+	}
+
+	check(GetNumInputs() == NumRequiredInputs + NumInitialCustomTetherSets * 2); // Update NumRequiredInputs if you add more Inputs. This is used by Serialize.
 }
 
 void FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2::AddProperties(FPropertyHelper& PropertyHelper) const
@@ -32,7 +40,125 @@ void FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2::EvaluateClothCo
 {
 	const FString InFixedEndSetString = GetValue<FString>(Context, &FixedEndSet.StringValue);
 	const FName InFixedEndSet(InFixedEndSetString);
-	UE::Chaos::ClothAsset::FClothEngineTools::GenerateTethersFromSelectionSet(ClothCollection, InFixedEndSet, bUseGeodesicTethers);
+	if (bEnableCustomTetherGeneration)
+	{
+		TArray<TPair<FName, FName>> TetherEndSets;
+		TetherEndSets.SetNumUninitialized(CustomTetherData.Num());
+		for (int32 Index = 0; Index < CustomTetherData.Num(); ++Index)
+		{
+			TetherEndSets[Index] = MakeTuple<FName, FName>(FName(*GetValue(Context, GetDynamicEndConnectionReference(Index))), FName(*GetValue(Context, GetFixedEndConnectionReference(Index))));
+		}
+		UE::Chaos::ClothAsset::FClothEngineTools::GenerateTethersFromCustomSelectionSets(ClothCollection, InFixedEndSet, TetherEndSets, bUseGeodesicTethers);
+	}
+	else
+	{
+		UE::Chaos::ClothAsset::FClothEngineTools::GenerateTethersFromSelectionSet(ClothCollection, InFixedEndSet, bUseGeodesicTethers);
+	}
+}
+
+TArray<UE::Dataflow::FPin> FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2::AddPins()
+{
+	const int32 Index = CustomTetherData.AddDefaulted();
+	TArray<UE::Dataflow::FPin> Pins;
+	Pins.Reserve(2);
+	{
+		const FDataflowInput& Input = RegisterInputArrayConnection(GetFixedEndConnectionReference(Index), GET_MEMBER_NAME_CHECKED(FChaosClothAssetConnectableIStringValue, StringValue));
+		Pins.Emplace(UE::Dataflow::FPin{ UE::Dataflow::FPin::EDirection::INPUT, Input.GetType(), Input.GetName() });
+	}
+	{
+		const FDataflowInput& Input = RegisterInputArrayConnection(GetDynamicEndConnectionReference(Index), GET_MEMBER_NAME_CHECKED(FChaosClothAssetConnectableIStringValue, StringValue));
+		Pins.Emplace(UE::Dataflow::FPin{ UE::Dataflow::FPin::EDirection::INPUT, Input.GetType(), Input.GetName() });
+	}
+	return Pins;
+}
+
+TArray<UE::Dataflow::FPin> FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2::GetPinsToRemove() const
+{
+	const int32 Index = CustomTetherData.Num() - 1;
+	check(CustomTetherData.IsValidIndex(Index));
+	TArray<UE::Dataflow::FPin> Pins;
+	Pins.Reserve(2);
+	if (const FDataflowInput* const Input = FindInput(GetFixedEndConnectionReference(Index)))
+	{
+		Pins.Emplace(UE::Dataflow::FPin{ UE::Dataflow::FPin::EDirection::INPUT, Input->GetType(), Input->GetName() });
+	}
+	if (const FDataflowInput* const Input = FindInput(GetDynamicEndConnectionReference(Index)))
+	{
+		Pins.Emplace(UE::Dataflow::FPin{ UE::Dataflow::FPin::EDirection::INPUT, Input->GetType(), Input->GetName() });
+	}
+	return Pins;
+}
+
+void FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2::OnPinRemoved(const UE::Dataflow::FPin& Pin)
+{
+	const int32 Index = CustomTetherData.Num() - 1;
+	check(CustomTetherData.IsValidIndex(Index));
+	const FDataflowInput* const FirstInput = FindInput(GetFixedEndConnectionReference(Index));
+	const FDataflowInput* const SecondInput = FindInput(GetDynamicEndConnectionReference(Index));
+	check(FirstInput || SecondInput);
+	const bool bIsFirstInput = FirstInput && FirstInput->GetName() == Pin.Name;
+	const bool bIsSecondInput = SecondInput && SecondInput->GetName() == Pin.Name;
+	if ((bIsFirstInput && !SecondInput) || (bIsSecondInput && !FirstInput))
+	{
+		// Both inputs removed. Remove array index.
+		CustomTetherData.SetNum(Index);
+	}
+	return Super::OnPinRemoved(Pin);
+}
+
+void FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2::PostSerialize(const FArchive& Ar)
+{
+	// Restore the pins when re-loading so they can get properly reconnected
+	if (Ar.IsLoading())
+	{
+		check(CustomTetherData.Num() >= NumInitialCustomTetherSets);
+		for (int32 Index = 0; Index < NumInitialCustomTetherSets; ++Index)
+		{
+			check(FindInput(GetFixedEndConnectionReference(Index)));
+			check(FindInput(GetDynamicEndConnectionReference(Index)));
+		}
+
+		for (int32 Index = NumInitialCustomTetherSets; Index < CustomTetherData.Num(); ++Index)
+		{
+			FindOrRegisterInputArrayConnection(GetFixedEndConnectionReference(Index), GET_MEMBER_NAME_CHECKED(FChaosClothAssetConnectableIStringValue, StringValue));
+			FindOrRegisterInputArrayConnection(GetDynamicEndConnectionReference(Index), GET_MEMBER_NAME_CHECKED(FChaosClothAssetConnectableIStringValue, StringValue));
+		}
+
+		if (Ar.IsTransacting())
+		{
+			const int32 OrigNumRegisteredInputs = GetNumInputs();
+			check(OrigNumRegisteredInputs >= NumRequiredInputs + NumInitialCustomTetherSets * 2);
+			const int32 OrigNumSets = CustomTetherData.Num();
+			const int32 OrigNumRegisteredSets = (OrigNumRegisteredInputs - NumRequiredInputs) / 2;
+
+			if (OrigNumRegisteredSets > OrigNumSets)
+			{
+				ensure(Ar.IsTransacting());
+				// Temporarily expand SelectionFilterSets so we can get connection references.
+				CustomTetherData.SetNum(OrigNumRegisteredSets);
+				for (int32 Index = OrigNumSets; Index < CustomTetherData.Num(); ++Index)
+				{
+					UnregisterInputConnection(GetDynamicEndConnectionReference(Index));
+					UnregisterInputConnection(GetFixedEndConnectionReference(Index));
+				}
+				CustomTetherData.SetNum(OrigNumRegisteredSets);
+			}
+		}
+		else
+		{
+			ensureAlways(CustomTetherData.Num() * 2 + NumRequiredInputs == GetNumInputs());
+		}
+	}
+}
+
+UE::Dataflow::TConnectionReference<FString> FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2::GetFixedEndConnectionReference(int32 Index) const
+{
+	return { &CustomTetherData[Index].CustomFixedEndSet.StringValue, Index, &CustomTetherData };
+}
+
+UE::Dataflow::TConnectionReference<FString> FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2::GetDynamicEndConnectionReference(int32 Index) const
+{
+	return { &CustomTetherData[Index].CustomDynamicEndSet.StringValue, Index, &CustomTetherData };
 }
 
 

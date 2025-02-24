@@ -6,6 +6,24 @@
 #include "ChaosClothAsset/WeightedValue.h"
 #include "SimulationLongRangeAttachmentConfigNode.generated.h"
 
+USTRUCT()
+struct FChaosClothAssetTetherGenerationSet
+{
+	GENERATED_BODY()
+
+	/**
+	* Set of Kinematic vertices that tethers will attach to. Will be intersected with (node level) FixedEndSet.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Long Range Attachment Properties")
+	FChaosClothAssetConnectableIStringValue CustomFixedEndSet = { TEXT("KinematicVertices3D") };
+
+	/**
+	* Set of Dynamic vertices that will attach to the closest vertex in FixedEndSelection. (Node level) FixedEndSet will be excluded. 
+	*/
+	UPROPERTY(EditAnywhere, Category = "Long Range Attachment Properties")
+	FChaosClothAssetConnectableIStringValue CustomDynamicEndSet = { TEXT("DynamicVertices3D") };
+};
+
 /** Long range attachment constraint property configuration node. */
 USTRUCT(Meta = (DataflowCloth))
 struct FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2 : public FChaosClothAssetSimulationBaseConfigNode
@@ -44,9 +62,22 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Long Range Attachment Properties")
 	bool bUseGeodesicTethers = true;
 
-	/** The name of the vertex selection set used as fixed tether ends. */
+	/**
+	* Enable more granular control over tether generation via custom selection sets.
+	* Otherwise, all dynamic particles will be connect to the closest kinematic vertex as defined by FixedEndSet.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Long Range Attachment Properties")
+	bool bEnableCustomTetherGeneration = false;
+
+	/** The name of the vertex selection set used as fixed tether ends.
+	* When using custom tether generation, this set is still needed to contain all kinematic vertices.
+	*/
 	UPROPERTY(EditAnywhere, Category = "Long Range Attachment Properties")
 	FChaosClothAssetConnectableIStringValue FixedEndSet = { TEXT("KinematicVertices3D") };
+
+	/** Pairs of vertex selections used for custom tether generation. */
+	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Long Range Attachment Properties", Meta = (EditCondition = "bEnableCustomTetherGeneration", SkipInDisplayNameChain))
+	TArray<FChaosClothAssetTetherGenerationSet> CustomTetherData;
 
 	FChaosClothAssetSimulationLongRangeAttachmentConfigNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
@@ -54,6 +85,19 @@ private:
 	virtual void AddProperties(FPropertyHelper& PropertyHelper) const override;
 
 	virtual void EvaluateClothCollection(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection) const override;
+
+	virtual TArray<UE::Dataflow::FPin> AddPins() override;
+	virtual bool CanAddPin() const override { return true; }
+	virtual bool CanRemovePin() const override { return CustomTetherData.Num() > NumInitialCustomTetherSets; }
+	virtual TArray<UE::Dataflow::FPin> GetPinsToRemove() const override;
+	virtual void OnPinRemoved(const UE::Dataflow::FPin& Pin) override;
+	virtual void PostSerialize(const FArchive& Ar) override;
+
+	UE::Dataflow::TConnectionReference<FString> GetFixedEndConnectionReference(int32 Index) const;
+	UE::Dataflow::TConnectionReference<FString> GetDynamicEndConnectionReference(int32 Index) const;
+
+	static constexpr int32 NumRequiredInputs = 4; // non-filter set inputs
+	static constexpr int32 NumInitialCustomTetherSets = 1;
 };
 
 /** Long range attachment constraint property configuration node. */
