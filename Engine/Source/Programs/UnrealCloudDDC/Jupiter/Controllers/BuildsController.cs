@@ -344,6 +344,7 @@ namespace Jupiter.Controllers
 			TimeSpan maxTimeToSpend = TimeSpan.FromMilliseconds(searchRequest.Options.MaxTimeMs);
 			bool includeTTL = searchRequest.Options.IncludeTTL;
 			bool partialResult = false;
+			TimeSpan timeSpent = TimeSpan.Zero;
 			await foreach (BuildMetadata build in _buildStore.ListBuildsAsync(ns, bucket, includeTTL))
 			{
 				if (!build.IsFinalized)
@@ -364,7 +365,7 @@ namespace Jupiter.Controllers
 					break;
 				}
 
-				TimeSpan timeSpent = DateTime.Now - startTime;
+				timeSpent = DateTime.Now - startTime;
 				if (checkForMaxTime && timeSpent > maxTimeToSpend)
 				{
 					// spent all the time we were given for this query
@@ -377,7 +378,7 @@ namespace Jupiter.Controllers
 				foreach (ISearchOp op in searchOps)
 				{
 					CbObject o = build.Metadata;
-					if (!op.Matches(o))
+					if (!op.Matches(o, _logger))
 					{
 						match = false;
 						break;
@@ -395,7 +396,8 @@ namespace Jupiter.Controllers
 					break;
 				}
 			}
-
+			_logger.LogDebug("Search completed in {Namespace} {Bucket} request: {@SearchRequest} Results: {CountOfResults} Considered: {CountOfBuildsConsidered} took {Duration}", ns, bucket, searchRequest, foundResults.Count, count, timeSpent);
+			Tracer.CurrentSpan.SetAttribute("countOfMatches", foundResults.Count);
 			return Ok(new SearchResult(foundResults, partialResult));
 		}
 		#endregion

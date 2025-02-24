@@ -7,12 +7,13 @@ using System;
 using System.Collections;
 using System.Linq;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace Jupiter.Implementation.Builds
 {
 	interface ISearchOp
 	{
-		bool Matches(CbObject o);
+		bool Matches(CbObject o, ILogger logger);
 	}
 
 	class CompareOp : ISearchOp
@@ -50,7 +51,7 @@ namespace Jupiter.Implementation.Builds
 			NotIn
 		};
 
-		private static bool MatchesJson(CbField field, JsonElement expectedField, OpType op)
+		private static bool MatchesJson(CbField field, JsonElement expectedField, OpType op, ILogger logger)
 		{
 			bool isComparable = field.IsFloat() || field.IsInteger() || field.IsDateTime() || field.IsTimeSpan() || field.IsString();
 			bool isCompareOp = op is OpType.GreaterThen or OpType.GreaterThenOrEquals or OpType.LessThen or OpType.LessThenOrEquals;
@@ -149,6 +150,7 @@ namespace Jupiter.Implementation.Builds
 				}
 
 				int compare = Comparer.Default.Compare(expectedType, actualType);
+				logger.LogDebug("Running compare between values {Expected} {Actual} result was {Result}", expectedType, actualType, compare);
 				switch (op)
 				{
 					case OpType.GreaterThen:
@@ -182,6 +184,8 @@ namespace Jupiter.Implementation.Builds
 			else if (isEquatableOp)
 			{
 				bool isEqual = FieldEquals(field, expectedField);
+				
+				logger.LogDebug("Ran equality check between values {Expected} {Actual} result was {Result}", field, expectedField, isEqual);
 				if (op == OpType.Equals)
 				{
 					return isEqual;
@@ -198,63 +202,42 @@ namespace Jupiter.Implementation.Builds
 		private static bool FieldEquals(CbField field, JsonElement jsonElement)
 		{
 			string jsonText = jsonElement.ToString();
-			if (field.IsInteger())
+			if (field.IsInteger() && long.TryParse(jsonText, out long longValue))
 			{
-				if (long.TryParse(jsonText, out long longValue))
-				{
-					return field.AsInt64().Equals(longValue);
-				}
+				return field.AsInt64().Equals(longValue);
 			}
-			if (field.IsFloat())
+			if (field.IsFloat() && float.TryParse(jsonText, out float floatValue))
 			{
-				if (float.TryParse(jsonText, out float floatValue))
-				{
-					return field.AsFloat().Equals(floatValue);
-				}
+				return field.AsFloat().Equals(floatValue);
 			} 
 			if (field.IsString())
 			{
 				return field.AsString().Equals(jsonText, StringComparison.OrdinalIgnoreCase);
 			} 
-			if (field.IsDateTime())
+			if (field.IsDateTime() && DateTime.TryParse(jsonText, out DateTime dtValue))
 			{
-				if (DateTime.TryParse(jsonText, out DateTime dtValue))
-				{
-					return field.AsDateTime().Equals(dtValue);
-				}
+				return field.AsDateTime().Equals(dtValue);
 			}
-			if (field.IsTimeSpan())
+			if (field.IsTimeSpan() && TimeSpan.TryParse(jsonText, out TimeSpan tsValue))
 			{
-				if (TimeSpan.TryParse(jsonText, out TimeSpan tsValue))
-				{
-					return field.AsTimeSpan().Equals(tsValue);
-				}
+				return field.AsTimeSpan().Equals(tsValue);
 			}
-			if (field.IsHash())
+			if (field.IsHash() && IoHash.TryParse(jsonText, out IoHash hashValue))
 			{
-				if (IoHash.TryParse(jsonText, out IoHash hashValue))
-				{
-					return field.AsHash().Equals(hashValue);
-				}
+				return field.AsHash().Equals(hashValue);
 			}
-			if (field.IsUuid())
+			if (field.IsUuid() && Guid.TryParse(jsonText, out Guid uuidValue))
 			{
-				if (Guid.TryParse(jsonText, out Guid uuidValue))
-				{
-					return field.AsUuid().Equals(uuidValue);
-				}
+				return field.AsUuid().Equals(uuidValue);
 			}
-			if (field.IsObjectId())
+			if (field.IsObjectId() && CbObjectId.TryParse(jsonText, out CbObjectId objectId))
 			{
-				if (CbObjectId.TryParse(jsonText, out CbObjectId objectId))
-				{
-					return field.AsObjectId().Equals(objectId);
-				}
+				return field.AsObjectId().Equals(objectId);
 			}
 			throw new NotImplementedException($"Unable to convert json type {jsonElement.ValueKind} to type that can be compared to field {field.Name} of type {field.TypeWithFlags}");
 		}
 
-		private static bool MatchesCB(CbField field, CbField expectedField, OpType op)
+		private static bool MatchesCB(CbField field, CbField expectedField, OpType op, ILogger logger)
 		{
 			bool isComparable = field.IsFloat() || field.IsInteger() || field.IsDateTime() || field.IsTimeSpan() || field.IsString();
 			bool isCompareOp = op is OpType.GreaterThen or OpType.GreaterThenOrEquals or OpType.LessThen or OpType.LessThenOrEquals;
@@ -365,6 +348,8 @@ namespace Jupiter.Implementation.Builds
 				}
 
 				int compare = Comparer.Default.Compare(expectedType, actualType);
+				logger.LogDebug("Running compare between values {Expected} {Actual} result was {CompareResult}", expectedType, actualType, compare);
+
 				switch (op)
 				{
 					case OpType.GreaterThen:
@@ -411,22 +396,23 @@ namespace Jupiter.Implementation.Builds
 			throw new UnsupportedOperationException($"Field {field.Name} not convertible to a type that supports operation: {op} against type {expectedField.Name}");
 		}
 
-		public bool Matches(CbObject o)
+		public bool Matches(CbObject o, ILogger logger)
 		{
 			CbField field = FindField(_fieldName, o);
 
 			if (field.Equals(CbField.Empty))
 			{
+				logger.LogDebug("Failed to find field with name {Name} in object. No Match", _fieldName);
 				return false;
 			}
 
 			if (_expectedFieldJson != null)
 			{
-				return MatchesJson(field, _expectedFieldJson.Value, _opType);
+				return MatchesJson(field, _expectedFieldJson.Value, _opType, logger);
 			}
 			else if (_expectedField != null)
 			{
-				return MatchesCB(field, _expectedField, _opType);
+				return MatchesCB(field, _expectedField, _opType, logger);
 			}
 
 			throw new NotImplementedException();
@@ -440,7 +426,7 @@ namespace Jupiter.Implementation.Builds
 			{
 				string key = fieldName.Substring(0, embeddedFieldSep);
 				fieldName = fieldName.Substring(embeddedFieldSep + 1);
-				CbField subField = cbObject.Find(key);
+				CbField subField = cbObject.FindIgnoreCase(key);
 
 				if (subField.Equals(CbField.Empty))
 				{
@@ -459,7 +445,7 @@ namespace Jupiter.Implementation.Builds
 			}
 
 			// not an embedded field, find the field name
-			CbField field = cbObject.Find(fieldName);
+			CbField field = cbObject.FindIgnoreCase(fieldName);
 			// if the field didn't exist it's an empty field which is what we expect to return anyway if it didn't exist
 			return field;
 		}
@@ -523,7 +509,7 @@ namespace Jupiter.Implementation.Builds
 
 		protected readonly List<ISearchOp> ChildOps;
 
-		public abstract bool Matches(CbObject o);
+		public abstract bool Matches(CbObject o, ILogger logger);
 	}
 
 	class AndOp : LogicalOp
@@ -532,11 +518,11 @@ namespace Jupiter.Implementation.Builds
 		{
 		}
 
-		public override bool Matches(CbObject o)
+		public override bool Matches(CbObject o, ILogger logger)
 		{
 			foreach (ISearchOp childOp in ChildOps)
 			{
-				if (!childOp.Matches(o))
+				if (!childOp.Matches(o, logger))
 				{
 					return false;
 				}
@@ -572,11 +558,11 @@ namespace Jupiter.Implementation.Builds
 		{
 		}
 
-		public override bool Matches(CbObject o)
+		public override bool Matches(CbObject o, ILogger logger)
 		{
 			foreach (ISearchOp childOp in ChildOps)
 			{
-				if (childOp.Matches(o))
+				if (childOp.Matches(o, logger))
 				{
 					return true;
 				}

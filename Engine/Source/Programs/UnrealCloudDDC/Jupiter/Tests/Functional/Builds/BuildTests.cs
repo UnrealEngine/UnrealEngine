@@ -215,7 +215,7 @@ namespace Jupiter.FunctionalTests.Builds
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
 
-				writer.WriteInteger("changelist", 1337);
+				writer.WriteInteger("changelist", 40091037);
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline);
 				writer.WriteString("name", "search-build-0");
@@ -229,7 +229,7 @@ namespace Jupiter.FunctionalTests.Builds
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
 
-				writer.WriteInteger("changelist", 1338);
+				writer.WriteInteger("changelist", 40091040);
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(1.1));
 				writer.WriteString("name", "search-build-1");
@@ -243,7 +243,7 @@ namespace Jupiter.FunctionalTests.Builds
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
 
-				writer.WriteInteger("changelist", 1339);
+				writer.WriteInteger("changelist", 40091045);
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(2.1));
 				writer.WriteString("name", "search-build-2");
@@ -257,7 +257,7 @@ namespace Jupiter.FunctionalTests.Builds
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
 
-				writer.WriteInteger("changelist", 1340);
+				writer.WriteInteger("changelist", 40091050);
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(3.1));
 				writer.WriteString("name", "search-build-3");
@@ -272,7 +272,7 @@ namespace Jupiter.FunctionalTests.Builds
 				writer.BeginObject();
 
 				// this is string on purpose to validate that we can handle fields accidentally written as strings
-				writer.WriteString("changelist", "1341"); 
+				writer.WriteString("changelist", "40091055"); 
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(4.1));
 				writer.WriteString("name", "search-build-4");
@@ -286,7 +286,7 @@ namespace Jupiter.FunctionalTests.Builds
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
 
-				writer.WriteInteger("changelist", 1341);
+				writer.WriteInteger("changelist", 40091060);
 				writer.WriteString("platform", "linux");
 				writer.WriteDateTime("createdAt", baseline.AddHours(5.1));
 				writer.WriteString("name", "search-build-5");
@@ -936,7 +936,7 @@ namespace Jupiter.FunctionalTests.Builds
 		{
 			// Greater then search
 			{
-				using StringContent content = new StringContent("{ \"query\": { \"changelist\": { \"$gt\": 1338 }}}");
+				using StringContent content = new StringContent("{ \"query\": { \"changelist\": { \"$gt\": 40091040 }}}");
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
 				request.Content = content;
@@ -955,7 +955,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// Greater then search with max results
 			{
-				using StringContent content = new StringContent("{ \"query\": { \"changelist\": { \"$gt\": 1338} }, \"options\": { \"limit\": 1 }}");
+				using StringContent content = new StringContent("{ \"query\": { \"changelist\": { \"$gt\": 40091040} }, \"options\": { \"limit\": 1 }}");
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
 				request.Content = content;
@@ -971,7 +971,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// Less then search
 			{
-				using StringContent content = new StringContent("{ \"query\": { \"changelist\": { \"$lt\": 1338} }}");
+				using StringContent content = new StringContent("{ \"query\": { \"changelist\": { \"$lt\": 40091040} }}");
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
 				request.Content = content;
@@ -987,7 +987,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// Less then or equal search
 			{
-				using StringContent content = new StringContent("{ \"query\": { \"changelist\": { \"$lte\": 1338} }}");
+				using StringContent content = new StringContent("{ \"query\": { \"changelist\": { \"$lte\": 40091040} }}");
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
 				request.Content = content;
@@ -1000,6 +1000,22 @@ namespace Jupiter.FunctionalTests.Builds
 
 				Assert.AreEqual(_searchBuild1Id, searchResult.Results[0].BuildId);
 				Assert.AreEqual(_searchBuild0Id, searchResult.Results[1].BuildId);
+			}
+
+			// Equal search integer
+			{
+				using StringContent content = new StringContent("{ \"query\": { \"changelist\": { \"$eq\": 40091040} }}");
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				Assert.AreEqual(1, searchResult.Results.Count);
+
+				Assert.AreEqual(_searchBuild1Id, searchResult.Results[0].BuildId);
 			}
 
 			// Equal search
@@ -1113,7 +1129,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			// Or Search
 			{
-				using StringContent content = new StringContent("{ \"query\": { \"$or\": { \"changelist\": { \"$lte\": 1338 }, \"platform\": { \"$eq\": \"linux\" } } } }");
+				using StringContent content = new StringContent("{ \"query\": { \"$or\": { \"changelist\": { \"$lte\": 40091040 }, \"platform\": { \"$eq\": \"linux\" } } } }");
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{SearchBucketId}/search", UriKind.Relative));
 				request.Content = content;
