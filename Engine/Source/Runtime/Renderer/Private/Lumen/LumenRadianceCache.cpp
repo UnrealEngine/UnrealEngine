@@ -1158,7 +1158,6 @@ bool UpdateRadianceCacheState(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 	{
 		FClipmapLevelGeometry LevelGeometry = ClipmapGeometry.GetLevel(LevelIndex);
 
-
 		const FVector WorldspaceCorner = LevelGeometry.GetCenterAlignedOrigin() - (LevelGeometry.Size / 2.0);
 		const FVector3f Corner = (FVector3f)(WorldspaceCorner + View.ViewMatrices.GetPreViewTranslation());
 		const float ClipmapExtent = LevelGeometry.Size.X / 2.0;
@@ -1170,7 +1169,6 @@ bool UpdateRadianceCacheState(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 		Clipmap.VolumeUVOffset = FVector(0.0f, 0.0f, 0.0f);
 		Clipmap.CornerTranslatedWorldSpace = Corner;
 		Clipmap.CellSize = CellSize;
-
 		
 		Clipmap.ProbeTMin = RadianceCacheInputs.CalculateIrradiance ? 0.0f : FVector(CellSize, CellSize, CellSize).Size() * RadianceCacheInputs.ProbeTMinScale;
 	}

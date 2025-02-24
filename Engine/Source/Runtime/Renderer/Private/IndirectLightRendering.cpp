@@ -955,6 +955,8 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 
 			if (ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen && bAsyncComputeReflections)
 			{
+				FLumenReflectionsConfig LumenReflectionsConfig;
+
 				ViewOutputs.IndirectLightingTextures.Textures[3] = RenderLumenReflections(
 					GraphBuilder,
 					View,
@@ -963,8 +965,7 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 					ViewOutputs.MeshSDFGridParameters,
 					ViewOutputs.RadianceCacheParameters,
 					ELumenReflectionPass::Opaque,
-					nullptr,
-					nullptr,
+					LumenReflectionsConfig,
 					ERDGPassFlags::AsyncCompute);
 			}
 
@@ -1089,6 +1090,8 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 					const auto& MeshSDFGridParams = bDoComposite ? MeshSDFGridParameters : AllViewOutputs[ViewIndex].MeshSDFGridParameters;
 					const auto& RadianceCacheParams = bDoComposite ? RadianceCacheParameters : AllViewOutputs[ViewIndex].RadianceCacheParameters;
 
+					FLumenReflectionsConfig LumenReflectionsConfig;
+
 					OutTextures.Textures[3] = RenderLumenReflections(
 						GraphBuilder,
 						View,
@@ -1097,8 +1100,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 						MeshSDFGridParams,
 						RadianceCacheParams,
 						ELumenReflectionPass::Opaque,
-						nullptr,
-						nullptr,
+						LumenReflectionsConfig,
 						ERDGPassFlags::Compute);
 				}
 			}
@@ -2035,6 +2037,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 		{
 			FLumenMeshSDFGridParameters MeshSDFGridParameters;
 			LumenRadianceCache::FRadianceCacheInterpolationParameters RadianceCacheParameters;
+			FLumenReflectionsConfig LumenReflectionsConfig;
 
 			ReflectionsColor = RenderLumenReflections(
 				GraphBuilder,
@@ -2044,8 +2047,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 				MeshSDFGridParameters,
 				RadianceCacheParameters,
 				ELumenReflectionPass::Opaque,
-				nullptr,
-				nullptr,
+				LumenReflectionsConfig,
 				ERDGPassFlags::Compute);
 		}
 		else if (ViewPipelineState.ReflectionsMethod == EReflectionsMethod::SSR)

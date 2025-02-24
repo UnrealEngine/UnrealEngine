@@ -47,6 +47,7 @@
 #include "../BlueNoise.ush"
 #include "MegaLightsShading.ush"
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
+#include "../StochasticLighting/StochasticLightingUpsample.ush"
 
 // For now, allow register spilling when Substrate is enabled, until we reduce register usage
 #if SUBSTRATE_ENABLED
@@ -239,37 +240,8 @@ void ShadeLightSamplesCS(
 					DownsampledScreenWeights = InterpolationWeights;
 				}
 
-				// Stochastic sample interpolation
-				uint2 StochasticBilinearOffset = 0;
-				{
-					float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
-
-					// Renormalize while guaranteeing RandomScaler = 1 is handled
-					float4 PreSum;
-					PreSum.x = DownsampledScreenWeights.x;
-					PreSum.y = PreSum.x + DownsampledScreenWeights.y;
-					PreSum.z = PreSum.y + DownsampledScreenWeights.z;
-					PreSum.w = PreSum.z + DownsampledScreenWeights.w;
-					float Epsilon = 0.00001f;
-					PreSum /= max(PreSum.w, Epsilon);
-
-					if (RandomScalar <= PreSum.x)
-					{
-						StochasticBilinearOffset = uint2(0, 0);
-					}
-					else if (RandomScalar <= PreSum.y)
-					{
-						StochasticBilinearOffset = uint2(1, 0);
-					}
-					else if (RandomScalar <= PreSum.z)
-					{
-						StochasticBilinearOffset = uint2(0, 1);
-					}
-					else
-					{
-						StochasticBilinearOffset = uint2(1, 1);
-					}
-				}
+				const float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
+				const uint2 StochasticBilinearOffset = GetStochasticUpsampleBilinearOffset(RandomScalar, DownsampledScreenWeights);
 #endif
 
 				if (DebugContext.bIsActive)

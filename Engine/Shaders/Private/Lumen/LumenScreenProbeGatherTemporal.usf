@@ -11,6 +11,7 @@
 #include "LumenFloatQuantization.ush"
 #include "LumenPosition.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
+#include "../StochasticLighting/StochasticLightingUpsample.ush"
 
 #if SHORT_RANGE_AO_MODE == 2
 
@@ -438,35 +439,7 @@ void ScreenProbeTemporalReprojectionCS(
 			UpsampleWeights *= NormalWeights;
 		}
 
-		// Stochastic sample interpolation
-		uint2 StochasticBilinearOffset = 0;
-		{
-			// Renormalize while guaranteeing RandomScaler = 1 is handled
-			float4 PreSum;
-			PreSum.x = UpsampleWeights.x;
-			PreSum.y = PreSum.x + UpsampleWeights.y;
-			PreSum.z = PreSum.y + UpsampleWeights.z;
-			PreSum.w = PreSum.z + UpsampleWeights.w;
-			float Epsilon = 0.00001f;
-			PreSum /= max(PreSum.w, Epsilon);
-
-			if (RandomScalar <= PreSum.x)
-			{
-				StochasticBilinearOffset = uint2(0, 0);
-			}
-			else if (RandomScalar <= PreSum.y)
-			{
-				StochasticBilinearOffset = uint2(1, 0);
-			}
-			else if (RandomScalar <= PreSum.z)
-			{
-				StochasticBilinearOffset = uint2(0, 1);
-			}
-			else
-			{
-				StochasticBilinearOffset = uint2(1, 1);
-			}
-		}
+		const uint2 StochasticBilinearOffset = GetStochasticUpsampleBilinearOffset(RandomScalar, UpsampleWeights);
 
 		#if INTEGRATE_DOWNSAMPLE_FACTOR != 1
 		{

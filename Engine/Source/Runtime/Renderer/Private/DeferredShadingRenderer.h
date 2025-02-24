@@ -34,6 +34,7 @@ class FDistanceFieldAOParameters;
 class UStaticMeshComponent;
 class FExponentialHeightFogSceneInfo;
 class FLumenCardScatterContext;
+struct FLumenReflectionsConfig;
 namespace LumenRadianceCache
 {
 	class FRadianceCacheInputs;
@@ -788,8 +789,7 @@ private:
 		const class FLumenMeshSDFGridParameters& MeshSDFGridParameters,
 		const LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
 		ELumenReflectionPass ReflectionPass,
-		const FTiledReflection* TiledReflectionInput,
-		const class FLumenFrontLayerTranslucencyGBufferParameters* FrontLayerReflectionGBuffer,
+		const FLumenReflectionsConfig& ReflectionsConfig,
 		ERDGPassFlags ComputePassFlags);
 
 	void RenderRayTracedTranslucencyView(

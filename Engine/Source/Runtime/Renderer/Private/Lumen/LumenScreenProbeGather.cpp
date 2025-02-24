@@ -1599,7 +1599,6 @@ void UpdateHistoryScreenProbeGather(
 	FRDGTextureRef OldFastUpdateModeHistory = nullptr;
 	FRDGTextureRef OldShortRangeAOHistory = nullptr;
 
-	// #kris_todo: reset on format change
 	// Load last frame's history
 	if (View.ViewState)
 	{

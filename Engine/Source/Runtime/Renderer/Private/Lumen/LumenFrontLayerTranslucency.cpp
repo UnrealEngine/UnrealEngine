@@ -549,9 +549,9 @@ void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections
 		FLumenMeshSDFGridParameters MeshSDFGridParameters;
 		LumenRadianceCache::FRadianceCacheInterpolationParameters RadianceCacheParameters;
 
-		FLumenFrontLayerTranslucencyGBufferParameters ReflectionGBuffer;
-		ReflectionGBuffer.FrontLayerTranslucencyNormal = FrontLayerTranslucencyData.Normal;
-		ReflectionGBuffer.FrontLayerTranslucencySceneDepth = FrontLayerTranslucencyData.SceneDepth;
+		FLumenReflectionsConfig LumenReflectionsConfig;
+		LumenReflectionsConfig.FrontLayerReflectionGBuffer.FrontLayerTranslucencyNormal = FrontLayerTranslucencyData.Normal;
+		LumenReflectionsConfig.FrontLayerReflectionGBuffer.FrontLayerTranslucencySceneDepth = FrontLayerTranslucencyData.SceneDepth;
 
 		FRDGTextureRef ReflectionTexture = RenderLumenReflections(
 			GraphBuilder,
@@ -561,14 +561,13 @@ void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections
 			MeshSDFGridParameters,
 			RadianceCacheParameters,
 			ELumenReflectionPass::FrontLayerTranslucency,
-			nullptr,
-			&ReflectionGBuffer,
+			LumenReflectionsConfig,
 			ERDGPassFlags::Compute);
 
 		View.LumenFrontLayerTranslucency.bEnabled = true;
 		View.LumenFrontLayerTranslucency.RelativeDepthThreshold = CVarLumenFrontLayerDepthThreshold.GetValueOnRenderThread();
 		View.LumenFrontLayerTranslucency.Radiance = ReflectionTexture;
-		View.LumenFrontLayerTranslucency.Normal = ReflectionGBuffer.FrontLayerTranslucencyNormal;
-		View.LumenFrontLayerTranslucency.SceneDepth = ReflectionGBuffer.FrontLayerTranslucencySceneDepth;
+		View.LumenFrontLayerTranslucency.Normal = FrontLayerTranslucencyData.Normal;
+		View.LumenFrontLayerTranslucency.SceneDepth = FrontLayerTranslucencyData.SceneDepth;
 	}
 }

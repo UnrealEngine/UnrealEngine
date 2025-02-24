@@ -453,7 +453,7 @@ void LumenReflectionDenoiserTemporalCS(
 				bool bReconstructedSample = false;
 				if (ReflectionDownsampleFactor > 1)
 				{
-					if (all(Coord.SvPosition % 2 == GetScreenTileJitter()))
+					if (all(Coord.SvPosition % 2 == GetScreenTileJitter(Coord.SvPosition / 2)))
 					{
 						bReconstructedSample = true;
 					}			

@@ -57,6 +57,24 @@ static TAutoConsoleVariable<int32> CVarWaterSingleLayerReflection(
 	TEXT("Reflection technique to use on single layer water. 0: Disabled, 1: Enabled (same as rest of scene), 2: Force Reflection Captures and Sky, 3: Force SSR"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+static TAutoConsoleVariable<int32> CVarWaterSingleLayerReflectionDownsampleFactor(
+	TEXT("r.Water.SingleLayer.Reflection.DownsampleFactor"),
+	1,
+	TEXT("Downsample factor for Single Layer Water Reflection. Downsampling will introduce extra noise, so it's recommend to be used together with denoising (r.Water.SingleLayer.Reflection.Denoiser 1)."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+static TAutoConsoleVariable<int32> CVarWaterSingleLayerReflectionScreenSpaceReconstruction(
+	TEXT("r.Water.SingleLayer.Reflection.ScreenSpaceReconstruction"),
+	0,
+	TEXT("Whether to use screen space reconstruction for Single Layer Water reflection traces. Usually not needed, as water has mostly mirror reflections."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+static TAutoConsoleVariable<int32> CVarWaterSingleLayerReflectionDenoising(
+	TEXT("r.Water.SingleLayer.Reflection.Denoising"),
+	0,
+	TEXT("Whether to use denoising for Single Layer Water reflection traces. Adds some cost and makes reflections softer, but removes noise and flickering."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
 static TAutoConsoleVariable<int32> CVarWaterSingleLayerTiledComposite(
 	TEXT("r.Water.SingleLayer.TiledComposite"), 1,
 	TEXT("Enable tiled optimization of the single layer water reflection rendering system."),
@@ -1006,6 +1024,12 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			FLumenMeshSDFGridParameters MeshSDFGridParameters;
 			LumenRadianceCache::FRadianceCacheInterpolationParameters RadianceCacheParameters;
 
+			FLumenReflectionsConfig LumenReflectionsConfig;
+			LumenReflectionsConfig.TiledReflection = &TiledScreenSpaceReflection;
+			LumenReflectionsConfig.DownsampleFactor = CVarWaterSingleLayerReflectionDownsampleFactor.GetValueOnRenderThread();
+			LumenReflectionsConfig.bScreenSpaceReconstruction = CVarWaterSingleLayerReflectionScreenSpaceReconstruction.GetValueOnRenderThread() != 0;
+			LumenReflectionsConfig.bDenoising = CVarWaterSingleLayerReflectionDenoising.GetValueOnRenderThread() != 0;
+
 			ReflectionsColor = RenderLumenReflections(
 				GraphBuilder,
 				View,
@@ -1014,8 +1038,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 				MeshSDFGridParameters,
 				RadianceCacheParameters,
 				ELumenReflectionPass::SingleLayerWater,
-				&TiledScreenSpaceReflection,
-				nullptr,
+				LumenReflectionsConfig,
 				ERDGPassFlags::Compute);
 		}
 		else if (ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::SSR)

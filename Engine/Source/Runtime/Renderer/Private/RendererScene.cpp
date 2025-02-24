@@ -935,6 +935,7 @@ uint64 FLumenViewState::GetGPUSizeBytes(bool bLogSizes) const
 		ScreenProbeGatherState.GetGPUSizeBytes(bLogSizes) +
 		ReflectionState.GetGPUSizeBytes(bLogSizes) +
 		TranslucentReflectionState.GetGPUSizeBytes(bLogSizes) +
+		WaterReflectionState.GetGPUSizeBytes(bLogSizes) +
 		GetRenderTargetGPUSizeBytes(TranslucencyVolume0, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(TranslucencyVolume1, bLogSizes) +
 		RadianceCacheState.GetGPUSizeBytes(bLogSizes) +

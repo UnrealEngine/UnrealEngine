@@ -4,6 +4,7 @@
 #include "../SceneTextureParameters.ush"
 #include "LumenReflectionCommon.ush"
 #include "LumenReflectionDenoiserCommon.ush"
+#include "../StochasticLighting/StochasticLightingUpsample.ush"
 #if DEBUG_MODE
 	#include "../ShaderPrint.ush"
 #endif
@@ -155,10 +156,10 @@ void LumenReflectionResolveCS(
 
 			// We trace 1 sample out of 2x2. One can be copied directly. Other three need be reconstructed using bilinear filtering.
 			int2 ScreenCoordOffset = max(ScreenCoord, View.ViewRectMinAndSize.xy + 1) - DownsampledScreenCoord00 * DOWNSAMPLE_FACTOR;
-			int2 SampleOffset00 = GetScreenTileJitter() + uint2(0, 0) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
-			int2 SampleOffset10 = GetScreenTileJitter() + uint2(1, 0) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
-			int2 SampleOffset01 = GetScreenTileJitter() + uint2(0, 1) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
-			int2 SampleOffset11 = GetScreenTileJitter() + uint2(1, 1) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
+			int2 SampleOffset00 = GetScreenTileJitter(DownsampledScreenCoord00 + uint2(0, 0)) + uint2(0, 0) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
+			int2 SampleOffset10 = GetScreenTileJitter(DownsampledScreenCoord00 + uint2(1, 0)) + uint2(1, 0) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
+			int2 SampleOffset01 = GetScreenTileJitter(DownsampledScreenCoord00 + uint2(0, 1)) + uint2(0, 1) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
+			int2 SampleOffset11 = GetScreenTileJitter(DownsampledScreenCoord00 + uint2(1, 1)) + uint2(1, 1) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
 
 			float4 UpsampleWeights;
 			UpsampleWeights.x = (2.0f - abs(SampleOffset00.x)) * (2.0f - abs(SampleOffset00.y));
@@ -194,6 +195,24 @@ void LumenReflectionResolveCS(
 			}
 			#endif
 
+#define STOCHASTIC_UPSAMPLE 0
+#if STOCHASTIC_UPSAMPLE
+			if (any(UpsampleWeights > 0.01f))
+			{
+				const float RandomScalar = BlueNoiseScalar(Coord.SvPositionFlatten.xy, ReflectionsStateFrameIndex);
+				const uint2 StochasticBilinearOffset = GetStochasticUpsampleBilinearOffset(RandomScalar, UpsampleWeights);
+
+				ReflectionScreenCoord_Flatten.xy = (int2(Coord.SvPositionFlatten.xy) - 1) / DOWNSAMPLE_FACTOR + StochasticBilinearOffset;
+				
+				Center.Lighting = TonemapLighting(TraceRadiance[ReflectionScreenCoord_Flatten]);
+				Center.WeightSum += 1.0f;
+
+				bool bHit;
+				Center.MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
+
+				BackgroundVisibility = TraceBackgroundVisibility[ReflectionScreenCoord_Flatten];
+			}
+#else
 			if (any(UpsampleWeights > 0.01f))
 			{
 				float Epsilon = 0.001f;
@@ -250,6 +269,7 @@ void LumenReflectionResolveCS(
 
 				Center.WeightSum += 1.0f;
 			}
+#endif //STOCHASTIC_UPSAMPLE
 		}
 		#endif
 
@@ -463,6 +483,15 @@ void LumenReflectionResolveCS(
 					Neighbor.Lighting  = NeighborFallback.Lighting;
 					Neighbor.WeightSum = NeighborFallback.WeightSum;
 					Center.MinRayHitT  = NeighborFallback.MinRayHitT;
+				}
+				#endif
+
+				#if DEBUG_MODE
+				if (bDebug)
+				{
+					Newline(Context);
+					Print(Context, TEXT("Neighbor.WeightSum:"));
+					Print(Context, Neighbor.WeightSum);
 				}
 				#endif
 

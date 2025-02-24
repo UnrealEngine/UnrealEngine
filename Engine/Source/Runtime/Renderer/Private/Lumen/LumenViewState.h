@@ -324,6 +324,7 @@ public:
 	FReSTIRGatherTemporalState ReSTIRGatherState;
 	FReflectionTemporalState ReflectionState;
 	FReflectionTemporalState TranslucentReflectionState;
+	FReflectionTemporalState WaterReflectionState;
 
 	// Translucency
 	TRefCountPtr<IPooledRenderTarget> TranslucencyVolume0;
@@ -338,6 +339,7 @@ public:
 		ReSTIRGatherState.SafeRelease();
 		ReflectionState.SafeRelease();
 		TranslucentReflectionState.SafeRelease();
+		WaterReflectionState.SafeRelease();
 
 		TranslucencyVolume0.SafeRelease();
 		TranslucencyVolume1.SafeRelease();

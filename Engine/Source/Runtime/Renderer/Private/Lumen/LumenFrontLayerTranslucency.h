@@ -6,6 +6,8 @@
 #include "RendererInterface.h"
 #include "RenderGraphResources.h"
 
+struct FTiledReflection;
+
 class FLumenFrontLayerTranslucency
 {
 public:
@@ -38,3 +40,12 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenFrontLayerTranslucencyReflectionParameters, 
 	SHADER_PARAMETER(float, SpecularScale)
 	SHADER_PARAMETER(float, Contrast)
 END_SHADER_PARAMETER_STRUCT()
+
+struct FLumenReflectionsConfig
+{
+	FTiledReflection* TiledReflection = nullptr;
+	int32 DownsampleFactor = -1;
+	bool bScreenSpaceReconstruction = true;
+	bool bDenoising = true;
+	FLumenFrontLayerTranslucencyGBufferParameters FrontLayerReflectionGBuffer;
+};

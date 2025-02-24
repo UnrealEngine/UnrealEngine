@@ -282,7 +282,7 @@ void ReflectionGenerateRaysCS(
 	bool bIsValid = all(ReflectionTracingCoord.xy < ReflectionTracingViewMin + ReflectionTracingViewSize);
 
 	// SvPositionForMaterialCoord is the SvPosition for primary sample, but is PixelCoord for overflow sample
-	float2 ScreenJitter = GetScreenTileJitter();
+	float2 ScreenJitter = GetScreenTileJitter(ReflectionTracingCoord.xy);
 	uint2 SvPositionForMaterialCoord = min(ReflectionTracingCoord.xy * ReflectionDownsampleFactor + uint2(ScreenJitter + .5f), View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1);
 
 	if (bIsValid)
@@ -360,8 +360,10 @@ void ReflectionGenerateRaysCS(
 			}
 
 			ConeAngle = max(ConeAngle, MinReflectionConeAngle);
-			ConeAngle = Material.bIsFirstPerson ? -ConeAngle : ConeAngle; // Encode first person-ness in the sign bit of ConeAngle/RayBuffer.w
-			RWRayBuffer[ReflectionTracingCoord] = float4(RayDirection, ConeAngle);
+
+			// Encode first person-ness in the sign bit of ConeAngle/RayBuffer.w
+			float PackedConeAngle = Material.bIsFirstPerson ? -ConeAngle : ConeAngle;
+			RWRayBuffer[ReflectionTracingCoord] = float4(RayDirection, PackedConeAngle);
 
 			float TraceDistance = MaxTraceDistance;
 			bool bUseRadianceCache = false;

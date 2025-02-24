@@ -157,7 +157,7 @@ void RenderHardwareRayTracingShortRangeAO(
 	const FRayTracingShaderBindingTable& RayTracingSBT = Scene->RayTracingSBT;
 
 	FLumenShortRangeAOHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenShortRangeAOHardwareRayTracing::FParameters>();
-	PassParameters->RWShortRangeAO = GraphBuilder.CreateUAV(ShortRangeAO); // #kris_todo: fixup
+	PassParameters->RWShortRangeAO = GraphBuilder.CreateUAV(ShortRangeAO);
 	PassParameters->RWDownsampledSceneDepth = BentNormalParameters.DownsampledSceneDepth ? GraphBuilder.CreateUAV(BentNormalParameters.DownsampledSceneDepth) : nullptr;
 	PassParameters->RWDownsampledSceneWorldNormal = BentNormalParameters.DownsampledSceneWorldNormal ? GraphBuilder.CreateUAV(BentNormalParameters.DownsampledSceneWorldNormal) : nullptr;
 	PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
