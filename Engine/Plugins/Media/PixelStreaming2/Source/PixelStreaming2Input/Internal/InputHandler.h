@@ -197,16 +197,16 @@ namespace UE::PixelStreaming2Input
 		const size_t MessageHeaderOffset = 1;
 
 		/**
-		 * Touch only. Location of the focused UI widget. If no UI widget is focused
-		 * then this has the UnfocusedPos value.
-		 */
-		FVector2D FocusedPos;
-
-		/**
 		 * Touch only. A special position which indicates that no UI widget is
 		 * focused.
 		 */
 		const FVector2D UnfocusedPos = FVector2D(-1.f, -1.f);
+
+		/**
+		 * Touch only. Location of the focused UI widget. If no UI widget is focused
+		 * then this has the UnfocusedPos value.
+		 */
+		FVector2D FocusedPos;
 
 		/**
 		 * Whether an artificial mouse 'movement' should be created the next time
