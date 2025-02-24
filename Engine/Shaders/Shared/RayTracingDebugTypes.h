@@ -30,6 +30,19 @@ struct FRayTracingInstanceDebugData
 #endif
 };
 
+struct FRayTracingInstanceExtraData
+{
+	UINT32_TYPE SceneInstanceIndex;
+	UINT32_TYPE GPUSceneInstanceId;
+
+#ifdef __cplusplus
+	FRayTracingInstanceExtraData()
+		: SceneInstanceIndex(-1)
+		, GPUSceneInstanceId(-1)
+	{}
+#endif
+};
+
 struct FRayTracingPickingFeedback
 {
 	// Hit data
@@ -38,7 +51,7 @@ struct FRayTracingPickingFeedback
 	UINT32_TYPE TriangleIndex;
 
 	// Geometry data
-	UINT64_TYPE GeometryAddress;
+	UINT64_TYPE GeometryAddress; // TODO: Usage GeometryHandle instead
 
 	// Instance data
 	UINT32_TYPE InstanceId;

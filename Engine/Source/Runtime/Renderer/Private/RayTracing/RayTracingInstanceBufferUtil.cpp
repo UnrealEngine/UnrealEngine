@@ -219,6 +219,7 @@ FRayTracingSceneInitializationData BuildRayTracingSceneInitializationData(TConst
 
 void WriteInstanceDescriptor(
 	const FRayTracingGeometryInstance& SceneInstance,
+	uint32 SceneInstanceIndex,
 	uint32 TransformIndex,
 	uint32 AccelerationStructureIndex,
 	bool bGpuSceneInstance,
@@ -266,7 +267,7 @@ void WriteInstanceDescriptor(
 	InstanceDesc.InstanceId = UserData;
 	InstanceDesc.InstanceMaskAndFlags = SceneInstance.Mask | ((uint32)SceneInstance.Flags << 8);
 	InstanceDesc.InstanceContributionToHitGroupIndex = SceneInstance.InstanceContributionToHitGroupIndex;
-	InstanceDesc.bApplyLocalBoundsTransform = SceneInstance.bApplyLocalBoundsTransform;
+	InstanceDesc.SceneInstanceIndexAndApplyLocalBoundsTransform = (SceneInstance.bApplyLocalBoundsTransform ? 0x80000000 : 0) | SceneInstanceIndex;
 
 	checkf(InstanceDesc.InstanceId <= 0xFFFFFF, TEXT("InstanceId must fit in 24 bits."));
 	checkf(InstanceDesc.InstanceContributionToHitGroupIndex <= 0xFFFFFF, TEXT("InstanceContributionToHitGroupIndex must fit in 24 bits."));
@@ -370,6 +371,7 @@ void FillRayTracingInstanceUploadBuffer(
 				{
 					WriteInstanceDescriptor(
 						SceneInstance,
+						SceneInstanceIndex,
 						TransformIndex,
 						AccelerationStructureIndex,
 						bGpuSceneInstance,
@@ -404,6 +406,7 @@ void FillRayTracingInstanceUploadBuffer(
 					// and corresponding instance
 					WriteInstanceDescriptor(
 						SceneInstance,
+						SceneInstanceIndex,
 						TransformIndex,
 						AccelerationStructureIndex,
 						bGpuSceneInstance,
@@ -441,6 +444,7 @@ void FillRayTracingInstanceUploadBuffer(
 				{
 					WriteInstanceDescriptor(
 						SceneInstance,
+						SceneInstanceIndex,
 						TransformIndex,
 						AccelerationStructureIndex,
 						bGpuSceneInstance,
@@ -531,16 +535,16 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, OutputStatsOffset)
 
 		// Debug parameters
-		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, RWDebugInstanceGPUSceneIndices)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer, RWInstanceExtraData)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FSupportInstanceGroupsDim : SHADER_PERMUTATION_BOOL("SUPPORT_INSTANCE_GROUPS");
 	class FUseGPUSceneDim : SHADER_PERMUTATION_BOOL("USE_GPUSCENE");
-	class FOutputInstanceGPUSceneIndexDim : SHADER_PERMUTATION_BOOL("OUTPUT_INSTANCE_GPUSCENE_INDEX");
+	class FOutputInstanceExtraDataDim : SHADER_PERMUTATION_BOOL("OUTPUT_INSTANCE_EXTRA_DATA");
 	class FGpuCullingDim : SHADER_PERMUTATION_BOOL("GPU_CULLING");
 	class FOutputStatsDim : SHADER_PERMUTATION_BOOL("OUTPUT_STATS");
 	class FUseWaveOpsDim : SHADER_PERMUTATION_BOOL("USE_WAVE_OPS");
-	using FPermutationDomain = TShaderPermutationDomain<FSupportInstanceGroupsDim, FUseGPUSceneDim, FOutputInstanceGPUSceneIndexDim, FGpuCullingDim, FOutputStatsDim, FUseWaveOpsDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FSupportInstanceGroupsDim, FUseGPUSceneDim, FOutputInstanceExtraDataDim, FGpuCullingDim, FOutputStatsDim, FUseWaveOpsDim>;
 		
 	static constexpr uint32 ThreadGroupSize = GRayTracingInstanceGroupSize;
 
@@ -588,7 +592,7 @@ void BuildRayTracingInstanceBuffer(
 	const FRayTracingCullingParameters* CullingParameters,
 	FRHIUnorderedAccessView* OutputStatsUAV,
 	uint32 OutputStatsOffset,
-	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV)
+	FRHIUnorderedAccessView* InstanceExtraDataUAV)
 {
 	FRayTracingBuildInstanceBufferCS::FParameters PassParams;
 	PassParams.OutPlatformInstanceDescriptors = InstancesUAV;
@@ -621,12 +625,12 @@ void BuildRayTracingInstanceBuffer(
 	PassParams.RWOutputStats = OutputStatsUAV;
 	PassParams.OutputStatsOffset = OutputStatsOffset;
 
-	PassParams.RWDebugInstanceGPUSceneIndices = DebugInstanceGPUSceneIndexUAV;
+	PassParams.RWInstanceExtraData = InstanceExtraDataUAV;
 
 	FRayTracingBuildInstanceBufferCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FSupportInstanceGroupsDim>(InstanceGroupUploadSRV != nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FUseGPUSceneDim>(InstanceTransformSRV == nullptr);
-	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FOutputInstanceGPUSceneIndexDim>(DebugInstanceGPUSceneIndexUAV != nullptr);
+	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FOutputInstanceExtraDataDim>(InstanceExtraDataUAV != nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FOutputStatsDim>(OutputStatsUAV != nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FUseWaveOpsDim>(GRHISupportsWaveOperations);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FGpuCullingDim>(CullingParameters != nullptr);
@@ -664,7 +668,7 @@ void BuildRayTracingInstanceBuffer(
 	const FRayTracingCullingParameters* CullingParameters,
 	FRHIUnorderedAccessView* OutputStatsUAV,
 	uint32 OutputStatsOffset,
-	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV)
+	FRHIUnorderedAccessView* InstanceExtraDataUAV)
 {
 	if (NumNativeGPUSceneInstances > 0)
 	{
@@ -685,7 +689,7 @@ void BuildRayTracingInstanceBuffer(
 			CullingParameters,
 			OutputStatsUAV,
 			OutputStatsOffset,
-			DebugInstanceGPUSceneIndexUAV);
+			InstanceExtraDataUAV);
 	}
 
 	if (NumNativeCPUInstances > 0)
@@ -707,7 +711,7 @@ void BuildRayTracingInstanceBuffer(
 			nullptr,
 			OutputStatsUAV,
 			OutputStatsOffset,
-			nullptr);
+			InstanceExtraDataUAV);
 	}
 }
 
@@ -723,7 +727,7 @@ void BuildRayTracingInstanceBuffer(
 	uint32 NumNativeCPUInstances,
 	const FRayTracingCullingParameters* CullingParameters,
 	FRHIUnorderedAccessView* OutputStatsUAV,
-	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV)
+	FRHIUnorderedAccessView* InstanceExtraDataUAV)
 {
 	BuildRayTracingInstanceBuffer(
 		RHICmdList,
@@ -743,7 +747,7 @@ void BuildRayTracingInstanceBuffer(
 		CullingParameters,
 		OutputStatsUAV,
 		0,
-		DebugInstanceGPUSceneIndexUAV);
+		InstanceExtraDataUAV);
 }
 
 void FRayTracingInstanceBufferBuilder::Init(TConstArrayView<FRayTracingGeometryInstance> InInstances, FVector InPreViewTranslation)
@@ -901,7 +905,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 	FRHIUnorderedAccessView* InstancesUAV,
 	FRHIUnorderedAccessView* OutputStatsUAV,
 	uint32 OutputStatsOffset,
-	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV)
+	FRHIUnorderedAccessView* InstanceExtraDataUAV)
 {
 	::BuildRayTracingInstanceBuffer(
 		RHICmdList,
@@ -921,7 +925,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 		CullingParameters,
 		OutputStatsUAV,
 		OutputStatsOffset,
-		DebugInstanceGPUSceneIndexUAV);
+		InstanceExtraDataUAV);
 }
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

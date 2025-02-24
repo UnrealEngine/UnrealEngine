@@ -50,7 +50,7 @@ bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily)
 BEGIN_SHADER_PARAMETER_STRUCT(FBuildInstanceBufferPassParams, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, OutputStats)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, DebugInstanceGPUSceneIndexBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceExtraDataBuffer)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -217,67 +217,25 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 			}
 		}
 
-		FRDGBufferUAVRef DebugInstanceGPUSceneIndexBufferUAV = nullptr;
-		if (bNeedsDebugInstanceGPUSceneIndexBuffer)
+		FRDGBufferUAVRef InstanceExtraDataBufferUAV = nullptr;
+		if (bNeedsInstanceExtraDataBuffer || bTracingFeedbackEnabled || bInstanceDebugDataEnabled)
 		{
-			FRDGBufferDesc DebugInstanceGPUSceneIndexBufferDesc;
-			DebugInstanceGPUSceneIndexBufferDesc.Usage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
-			DebugInstanceGPUSceneIndexBufferDesc.BytesPerElement = sizeof(uint32);
-			DebugInstanceGPUSceneIndexBufferDesc.NumElements = FMath::Max(NumNativeInstances, 1u);
+			FRDGBufferDesc InstanceExtraDataBufferDesc;
+			InstanceExtraDataBufferDesc.Usage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
+			InstanceExtraDataBufferDesc.BytesPerElement = sizeof(FRayTracingInstanceExtraData);
+			InstanceExtraDataBufferDesc.NumElements = FMath::Max(NumNativeInstances, 1u);
 
-			Layer.DebugInstanceGPUSceneIndexBuffer = GraphBuilder.CreateBuffer(DebugInstanceGPUSceneIndexBufferDesc, TEXT("FRayTracingScene::DebugInstanceGPUSceneIndexBuffer"));
-			DebugInstanceGPUSceneIndexBufferUAV = GraphBuilder.CreateUAV(Layer.DebugInstanceGPUSceneIndexBuffer);
+			Layer.InstanceExtraDataBuffer = GraphBuilder.CreateBuffer(InstanceExtraDataBufferDesc, TEXT("FRayTracingScene::InstanceExtraDataBuffer"));
+			InstanceExtraDataBufferUAV = GraphBuilder.CreateUAV(Layer.InstanceExtraDataBuffer);
 
-			AddClearUAVPass(GraphBuilder, DebugInstanceGPUSceneIndexBufferUAV, 0xFFFFFFFF);
+			AddClearUAVPass(GraphBuilder, InstanceExtraDataBufferUAV, 0xFFFFFFFF);
 		}
 
-		if (Layer.InstancesDebugData.Num() > 0 && NumNativeInstances > 0)
+		if (Layer.InstancesDebugData.Num() > 0)
 		{
-			// Create InstanceDebugBuffer (one entry per instance in TLAS)
-			// This requires replicating the data in InstancesDebugData (one entry per FRayTracingGeometryInstance) according to NumTransforms in each geometry instance
-
 			check(Layer.InstancesDebugData.Num() == Layer.Instances.Num());
 
-			FRDGUploadData<FRayTracingInstanceDebugData> UploadData(GraphBuilder, NumNativeInstances);
-
-			{
-				const uint32 NumItems = Layer.InstancesDebugData.Num();
-
-				// Distribute work evenly to the available task graph workers based on NumItems.
-				const uint32 TargetItemsPerTask = 512;
-				const uint32 NumThreads = FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), CVarRHICmdWidth.GetValueOnRenderThread());
-				const uint32 NumTasks = FMath::Min(NumThreads, FMath::DivideAndRoundUp(NumItems, TargetItemsPerTask));
-				const uint32 NumItemsPerTask = FMath::DivideAndRoundUp(NumItems, NumTasks);
-
-				for (uint32 TaskIndex = 0; TaskIndex < NumTasks; ++TaskIndex)
-				{
-					const uint32 TaskFirstItemIndex = TaskIndex * NumItemsPerTask;
-					const uint32 TaskNumItems = FMath::Min(NumItemsPerTask, NumItems - TaskFirstItemIndex);
-
-					TConstArrayView<FRayTracingGeometryInstance> TaskInstancesData(Layer.Instances.GetData() + TaskFirstItemIndex, TaskNumItems);
-					TConstArrayView<FRayTracingInstanceDebugData> TaskInstancesDebugData(Layer.InstancesDebugData.GetData() + TaskFirstItemIndex, TaskNumItems);
-					TConstArrayView<uint32> TaskBaseInstancePrefixSum(Layer.InstanceBufferBuilder.GetBaseInstancePrefixSum().GetData() + TaskFirstItemIndex, TaskNumItems);
-
-					GraphBuilder.AddSetupTask([UploadData, TaskInstancesDebugData, TaskInstancesData, TaskBaseInstancePrefixSum]()
-						{
-							TRACE_CPUPROFILER_EVENT_SCOPE(FillRayTracingInstanceDebugBuffer);
-
-							for (int32 Index = 0; Index < TaskInstancesDebugData.Num(); ++Index)
-							{
-								const FRayTracingGeometryInstance& SceneInstance = TaskInstancesData[Index];
-								const uint32 BaseInstanceIndex = TaskBaseInstancePrefixSum[Index];
-
-								for (uint32 TransformIndex = 0; TransformIndex < SceneInstance.NumTransforms; ++TransformIndex)
-								{
-									// write data in the same order used in InstanceBuffer used to build TLAS / InstanceIndex() in hit shaders
-									UploadData[BaseInstanceIndex + TransformIndex] = TaskInstancesDebugData[Index];
-								}
-							}
-						});
-				}
-			}
-
-			Layer.InstanceDebugBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("FRayTracingScene::InstanceDebugData"), UploadData);
+			Layer.InstanceDebugBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("FRayTracingScene::InstanceDebugData"), Layer.InstancesDebugData);
 		}
 
 		if (NumNativeInstances > 0)
@@ -299,7 +257,7 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 
 			FBuildInstanceBufferPassParams* PassParams = GraphBuilder.AllocParameters<FBuildInstanceBufferPassParams>();
 			PassParams->InstanceBuffer = GraphBuilder.CreateUAV(Layer.InstanceBuffer);
-			PassParams->DebugInstanceGPUSceneIndexBuffer = DebugInstanceGPUSceneIndexBufferUAV;
+			PassParams->InstanceExtraDataBuffer = InstanceExtraDataBufferUAV;
 			PassParams->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 			PassParams->OutputStats = STATS ? InstanceStatsBufferUAV : nullptr;
 
@@ -321,7 +279,7 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 						PassParams->InstanceBuffer->GetRHI(),
 						PassParams->OutputStats ? PassParams->OutputStats->GetRHI() : nullptr,
 						LayerIndex,
-						PassParams->DebugInstanceGPUSceneIndexBuffer ? PassParams->DebugInstanceGPUSceneIndexBuffer->GetRHI() : nullptr);
+						PassParams->InstanceExtraDataBuffer ? PassParams->InstanceExtraDataBuffer->GetRHI() : nullptr);
 				});
 		}
 	}
@@ -806,8 +764,8 @@ void FRayTracingScene::Reset(bool bInInstanceDebugDataEnabled)
 
 		Layer.InstanceBuffer = nullptr;
 		Layer.BuildScratchBuffer = nullptr;
+		Layer.InstanceExtraDataBuffer = nullptr;
 		Layer.InstanceDebugBuffer = nullptr;
-		Layer.DebugInstanceGPUSceneIndexBuffer = nullptr;
 
 		Layer.InstanceHitCountBuffer = nullptr;
 		Layer.AccelerationStructureIndexBuffer = nullptr;

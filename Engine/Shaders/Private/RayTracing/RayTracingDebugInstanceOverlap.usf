@@ -6,6 +6,7 @@
 #include "../Hash.ush"
 #include "../Visualization.ush"
 #include "../SceneData.ush"
+#include "/Engine/Shared/RayTracingDebugTypes.h"
 
 #define MAX_FLT (+3.402823466e+38f)
 #define MIN_FLT (-3.402823466e+38f)
@@ -13,7 +14,7 @@
 
 float BoundingBoxExtentScale;
 
-StructuredBuffer<uint> InstanceGPUSceneIndices;
+StructuredBuffer<FRayTracingInstanceExtraData> InstanceExtraDataBuffer;
 
 struct FInstanceBounds
 {
@@ -21,9 +22,9 @@ struct FInstanceBounds
 	float3 Extent;
 };
 
-FInstanceBounds GetTranslatedWorldAABBForInstance(uint GPUSceneInstanceIndex)
+FInstanceBounds GetTranslatedWorldAABBForInstance(uint GPUSceneInstanceId)
 {
-	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceIndex);
+	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
 
 	const FDFVector3 PreViewTranslation = MakeDFVector3(View.TLASPreViewTranslationHigh, View.TLASPreViewTranslationLow);
 	const float4x4 LocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceSceneData.LocalToWorld, PreViewTranslation);	
@@ -68,11 +69,11 @@ void InstanceOverlapMainVS(
 	out float4 OutPosition : SV_POSITION
 )
 {
-	const uint GPUSceneIndex = InstanceGPUSceneIndices[InstanceIndex];
+	const FRayTracingInstanceExtraData InstanceExtraData = InstanceExtraDataBuffer[InstanceIndex];
 
-	if (GPUSceneIndex != INVALID_INSTANCE_GPUSCENE_INDEX)
+	if (InstanceExtraData.GPUSceneInstanceId != INVALID_INSTANCE_GPUSCENE_INDEX)
 	{
-		const FInstanceBounds InstanceBounds = GetTranslatedWorldAABBForInstance(GPUSceneIndex);
+		const FInstanceBounds InstanceBounds = GetTranslatedWorldAABBForInstance(InstanceExtraData.GPUSceneInstanceId);
 
 		// Make sure extent is non-zero to avoid flickering.
 		const float3 Extent = max(InstanceBounds.Extent, BoundingBoxExtentScale);

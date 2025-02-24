@@ -153,7 +153,7 @@ public:
 	uint32 GetNumNativeInstances(ERayTracingSceneLayer Layer) const;
 
 	FRDGBufferRef GetInstanceDebugBuffer(ERayTracingSceneLayer Layer) const { return Layers[uint8(Layer)].InstanceDebugBuffer; }
-	FRDGBufferRef GetDebugInstanceGPUSceneIndexBuffer(ERayTracingSceneLayer Layer) const { return Layers[uint8(Layer)].DebugInstanceGPUSceneIndexBuffer; }
+	FRDGBufferRef GetInstanceExtraDataBuffer(ERayTracingSceneLayer Layer) const { return Layers[uint8(Layer)].InstanceExtraDataBuffer; }
 
 	void InitPreViewTranslation(const FViewMatrices& ViewMatrices);
 
@@ -164,7 +164,7 @@ public:
 	// Geometries which still have a pending build request but are used this frame and require a force build.
 	TArray<const FRayTracingGeometry*> GeometriesToBuild;
 
-	bool bNeedsDebugInstanceGPUSceneIndexBuffer = false;
+	bool bNeedsInstanceExtraDataBuffer = false;
 	bool bTracingFeedbackEnabled = false;
 
 	// Used for transforming to translated world space in which TLAS was built.
@@ -198,9 +198,10 @@ private:
 		FRDGBufferRef RayTracingSceneBufferRDG;
 		FRDGBufferSRVRef RayTracingSceneBufferSRV;
 
+		FRDGBufferRef InstanceExtraDataBuffer = nullptr;
+
 		// Special data for debugging purposes
 		FRDGBufferRef InstanceDebugBuffer = nullptr;
-		FRDGBufferRef DebugInstanceGPUSceneIndexBuffer = nullptr;
 
 		// Persistent storage for ray tracing instance descriptors.
 		// Cleared every frame without releasing memory to avoid large heap allocations.

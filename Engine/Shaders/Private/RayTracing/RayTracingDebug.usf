@@ -43,6 +43,7 @@ float TriangleHitCountPerInstanceMaxThreshold;
 uint TopKMostHitInstances;
 uint NumTotalInstances;
 
+StructuredBuffer<FRayTracingInstanceExtraData> InstancesExtraData;
 StructuredBuffer<FRayTracingInstanceDebugData> InstancesDebugData;
 StructuredBuffer<FPlatformRayTracingInstanceDescriptor> InstanceBuffer;
 StructuredBuffer<FRayTracingPickingFeedback> PickingBuffer;
@@ -234,6 +235,9 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		const float3 GeometryColor = IntToColor(Payload.InstanceHash + Payload.GeometryIndex);
 		const float3 TriangleColor = IntToColor(Payload.InstanceHash + Payload.TriangleIndex);
 
+		const FRayTracingInstanceExtraData InstanceExtraData = InstancesExtraData[Payload.InstanceIndex];
+		const FRayTracingInstanceDebugData InstanceDebugData = InstancesDebugData[InstanceExtraData.SceneInstanceIndex];
+
 		switch (VisualizationMode)
 		{
 		default:
@@ -256,10 +260,10 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 			Result.rgb = TriangleColor;
 			break;
 		case RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES:
-			Result.rgb = InstancesDebugData[Payload.InstanceIndex].Flags ? float3(0.25f, 0.50f, 0.25f) : float3(0.50f, 0.25f, 0.25f);
+			Result.rgb = InstanceDebugData.Flags ? float3(0.25f, 0.50f, 0.25f) : float3(0.50f, 0.25f, 0.25f);
 			break;
 		case RAY_TRACING_DEBUG_VIZ_PROXY_TYPE:
-			Result.rgb = IntToColor(InstancesDebugData[Payload.InstanceIndex].ProxyHash);
+			Result.rgb = IntToColor(InstanceDebugData.ProxyHash);
 			break;
 		}
 

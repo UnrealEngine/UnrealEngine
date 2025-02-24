@@ -9,6 +9,7 @@ uint OpaqueOnly;
 
 RaytracingAccelerationStructure TLAS;
 
+StructuredBuffer<FRayTracingInstanceExtraData> InstancesExtraData;
 StructuredBuffer<FRayTracingInstanceDebugData> InstancesDebugData;
 StructuredBuffer<FRayTracingPickingFeedback> PickingBuffer;
 
@@ -41,8 +42,9 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingDebugPickingRGS)
 
 	if (Payload.IsHit())
 	{
-		FRayTracingInstanceDebugData InstanceDebugData = InstancesDebugData[Payload.InstanceIndex];
-		FPlatformRayTracingInstanceDescriptor InstanceDescriptor = InstanceBuffer[Payload.InstanceIndex];
+		const FRayTracingInstanceExtraData InstanceExtraData = InstancesExtraData[Payload.InstanceIndex];
+		const FRayTracingInstanceDebugData InstanceDebugData = InstancesDebugData[InstanceExtraData.SceneInstanceIndex];
+		const FPlatformRayTracingInstanceDescriptor InstanceDescriptor = InstanceBuffer[Payload.InstanceIndex];
 
 		PickingFeedback.GeometryAddress = InstanceDebugData.GeometryAddress;
 

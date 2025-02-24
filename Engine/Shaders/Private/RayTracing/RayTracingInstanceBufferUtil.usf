@@ -8,6 +8,7 @@
 #include "../SceneData.ush"
 #include "../ComputeShaderUtils.ush"
 #include "../Common.ush"
+#include "/Engine/Shared/RayTracingDebugTypes.h"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
@@ -21,7 +22,7 @@ struct FRayTracingInstanceDescriptor
 	uint InstanceId;
 	uint InstanceMaskAndFlags;
 	uint InstanceContributionToHitGroupIndex;
-	uint bApplyLocalBoundsTransform;
+	uint SceneInstanceIndexAndApplyLocalBoundsTransform;
 };
 
 uint NumInstances;
@@ -42,8 +43,8 @@ ByteAddressBuffer AccelerationStructureAddresses;
 // because of FXC matrix packing issues when using StructuredBuffer<float3x4>
 StructuredBuffer<float4> InstanceTransforms;
 
-// Extra per instance debug data
-RWStructuredBuffer<uint> RWDebugInstanceGPUSceneIndices;
+// Extra per instance data
+RWStructuredBuffer<FRayTracingInstanceExtraData> RWInstanceExtraData;
 
 #if OUTPUT_STATS
 RWStructuredBuffer<uint> RWOutputStats;
@@ -132,7 +133,7 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 	}
 #endif // GPU_CULLING
 
-	if (InputDesc.bApplyLocalBoundsTransform)
+	if ((InputDesc.SceneInstanceIndexAndApplyLocalBoundsTransform & 0x80000000) != 0)
 	{
 		float4x4 ProcT;
 		ProcT[0] = float4(InstanceSceneData.LocalBoundsExtent.x * 2, 0, 0, 0);
@@ -149,24 +150,30 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 	LocalToTranslatedWorld[0] = LocalToTranslatedWorld4x4[0];
 	LocalToTranslatedWorld[1] = LocalToTranslatedWorld4x4[1];
 	LocalToTranslatedWorld[2] = LocalToTranslatedWorld4x4[2];
-
-#if OUTPUT_INSTANCE_GPUSCENE_INDEX
-	if (InputDesc.AccelerationStructureIndex != 0xFFFFFFFF && !bCulled)
-	{
-		RWDebugInstanceGPUSceneIndices[InputDesc.OutputDescriptorIndex] = InputDesc.GPUSceneInstanceOrTransformIndex;
-	}
-#endif // OUTPUT_INSTANCE_GPUSCENE_INDEX
-
-#else
+#else // !USE_GPUSCENE
 	float3x4 LocalToTranslatedWorld;
 	LocalToTranslatedWorld[0] = InstanceTransforms[InputDesc.GPUSceneInstanceOrTransformIndex * 3 + 0];
 	LocalToTranslatedWorld[1] = InstanceTransforms[InputDesc.GPUSceneInstanceOrTransformIndex * 3 + 1];
 	LocalToTranslatedWorld[2] = InstanceTransforms[InputDesc.GPUSceneInstanceOrTransformIndex * 3 + 2];
-#endif // USE_GPUSCENE
+#endif // !USE_GPUSCENE
+
+#if OUTPUT_INSTANCE_EXTRA_DATA
+	if (!bCulled)
+	{
+		FRayTracingInstanceExtraData ExtraData;
+		ExtraData.SceneInstanceIndex = InputDesc.SceneInstanceIndexAndApplyLocalBoundsTransform & 0x7fffffff;
+#if USE_GPUSCENE
+		ExtraData.GPUSceneInstanceId = InputDesc.GPUSceneInstanceOrTransformIndex;
+#else
+		ExtraData.GPUSceneInstanceId = -1;
+#endif
+		RWInstanceExtraData[InputDesc.OutputDescriptorIndex] = ExtraData;
+	}
+#endif // OUTPUT_INSTANCE_EXTRA_DATA
 
 	uint2 BlasAddress = 0;
 
-	if (InputDesc.AccelerationStructureIndex != 0xFFFFFFFF && !bCulled)
+	if (!bCulled)
 	{
 		BlasAddress = AccelerationStructureAddresses.Load2(InputDesc.AccelerationStructureIndex * 8);
 	}

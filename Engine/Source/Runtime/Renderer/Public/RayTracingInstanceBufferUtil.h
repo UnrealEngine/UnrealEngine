@@ -20,7 +20,11 @@ struct UE_DEPRECATED(5.6, "Use FRayTracingInstanceBufferBuilder instead.") FRayT
 	uint32 InstanceId;
 	uint32 InstanceMaskAndFlags;
 	uint32 InstanceContributionToHitGroupIndex;
-	uint32 bApplyLocalBoundsTransform;
+	union
+	{
+		uint32 SceneInstanceIndexAndApplyLocalBoundsTransform;
+		uint32 bApplyLocalBoundsTransform;
+	};
 };
 
 struct UE_DEPRECATED(5.6, "Use FRayTracingInstanceBufferBuilder instead.") FRayTracingInstanceGroupEntryRef
@@ -95,7 +99,7 @@ RENDERER_API void BuildRayTracingInstanceBuffer(
 	uint32 NumNativeCPUInstances,
 	const FRayTracingCullingParameters* CullingParameters,
 	FRHIUnorderedAccessView* OutputStatsUAV,
-	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV);
+	FRHIUnorderedAccessView* InstanceExtraDataUAV);
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -115,7 +119,7 @@ public:
 		FRHIUnorderedAccessView* InstancesUAV,
 		FRHIUnorderedAccessView* OutputStatsUAV,
 		uint32 OutputStatsOffset,
-		FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV);
+		FRHIUnorderedAccessView* InstanceExtraDataUAV);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
