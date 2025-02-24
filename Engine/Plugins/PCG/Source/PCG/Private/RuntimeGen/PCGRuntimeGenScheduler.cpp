@@ -123,6 +123,14 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor)
 	{
 		GenSourceManager->Tick();
 		GenSources = GenSourceManager->GetAllGenSources(InPCGWorldActor);
+
+		for (IPCGGenSourceBase* GenSource : GenSources)
+		{
+			if (ensure(GenSource))
+			{
+				GenSource->Tick();
+			}
+		}
 	}
 
 	// Initialize RuntimeGen PA pool if necessary. If PoolSize is 0, then we have not initialized the pool yet.
@@ -283,6 +291,11 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 		// TODO: For each execution domain (for now only GenAtRuntime/dynamic), assuming we run Preview through this scheduler, which it seems like we will.
 		if (OriginalComponent->IsManagedByRuntimeGenSystem())
 		{
+			if (!ensure(Policy))
+			{
+				continue;
+			}
+
 			bool bHasUnbounded = false;
 			PCGHiGenGrid::FSizeArray GridSizes;
 			ensure(PCGHelpers::GetGenerationGridSizes(OriginalComponent->GetGraph(), InPCGWorldActor, GridSizes, bHasUnbounded));
@@ -325,7 +338,8 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 				{
 					// Ignore components that have already been generated or marked for generation. Unbounded grid size means not-partitioned.
 					FGridGenerationKey Key(PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalComponent);
-					if (!GeneratedComponents.Contains(Key))
+					if (!GeneratedComponents.Contains(Key) && 
+						Policy->ShouldGenerate(GenSource, OriginalComponentBounds, bIs2DGrid))
 					{
 						check(Key.GetGridDescriptor().Is2DGrid() == bIs2DGrid);
 						AddComponentToGenerate(Key, GenSource, Policy, OriginalComponentBounds, bIs2DGrid);
@@ -346,16 +360,8 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 					const double HalfGridSize = GridSize / 2.0f;
 					FVector HalfExtent(HalfGridSize, HalfGridSize, HalfGridSize);
 
-					FBox ModifiedBounds = OriginalComponent->GetGridBounds();
 					if (bIs2DGrid)
 					{
-						FVector MinBounds = ModifiedBounds.Min;
-						FVector MaxBounds = ModifiedBounds.Max;
-
-						MinBounds.Z = 0;
-						MaxBounds.Z = GridSize;
-						ModifiedBounds = FBox(MinBounds, MaxBounds);
-
 						// In case of 2D grid, it's like the actor has infinite bounds on the Z axis.
 						HalfExtent.Z = HALF_WORLD_MAX1;
 					}
@@ -380,7 +386,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 								const FBox CellBounds(Center - HalfExtent, Center + HalfExtent);
 
 								// Overlap cell with the partitioned component.
-								const FBox IntersectedBounds = ModifiedBounds.Overlap(CellBounds);
+								const FBox IntersectedBounds = OriginalComponentBounds.Overlap(CellBounds);
 								if (!IntersectedBounds.IsValid || IntersectedBounds.GetVolume() <= UE_DOUBLE_SMALL_NUMBER)
 								{
 									continue;
@@ -394,7 +400,8 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 								// Verify the grid cell actually lies within the generation radius.
 								// TODO: this is no longer necessary if we rasterize the sphere instead.
 								const double LocalDistanceSquared = CellBounds.ComputeSquaredDistanceToPoint(ModifiedGenSourcePosition);
-								if (LocalDistanceSquared <= GenerationRadius * GenerationRadius)
+								if (LocalDistanceSquared <= GenerationRadius * GenerationRadius && 
+									Policy->ShouldGenerate(GenSource, IntersectedBounds, Key.GetGridDescriptor().Is2DGrid()))
 								{
 									AddComponentToGenerate(Key, GenSource, Policy, IntersectedBounds, Key.GetGridDescriptor().Is2DGrid());
 								}
@@ -450,7 +457,8 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 				const double DistanceSquared = OriginalComponentBounds.ComputeSquaredDistanceToPoint(ModifiedGenSourcePosition);
 
 				// Max radius for a non-partitioned component is just the base GenerationRadius.
-				if (DistanceSquared <= MaxGenerationRadius * MaxGenerationRadius)
+				if (DistanceSquared <= MaxGenerationRadius * MaxGenerationRadius && 
+					Policy->ShouldGenerate(GenSource, OriginalComponentBounds, /*bUse2DGrid=*/false))
 				{
 					// Unbounded grid size means not-partitioned.
 					FGridGenerationKey Key(PCGHiGenGrid::UnboundedGridSize(), FIntVector(0), OriginalComponent);
@@ -471,6 +479,46 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 	using PCGComponentToClean = TTuple<FGridGenerationKey, UPCGComponent*>;
 	TArray<PCGComponentToClean> ComponentsToClean;
 
+	auto CheckIfAllGenSourcesWantToCleanup = [&InGenSources](const UPCGSchedulingPolicyBase* Policy, const FPCGGridDescriptor& GridDescriptor, const FBox& GridBounds, const double& CleanupRadiusSquared)
+	{
+		bool bAllGenSourcesWantToCleanup = true;
+
+		for (const IPCGGenSourceBase* GenSource : InGenSources)
+		{
+			if (!ensure(GenSource))
+			{
+				continue;
+			}
+
+			const TOptional<FVector> GenSourcePositionOptional = GenSource->GetPosition();
+			if (!GenSourcePositionOptional.IsSet())
+			{
+				continue;
+			}
+
+			FVector GenSourcePosition = GenSourcePositionOptional.GetValue();
+
+			// Only consider 2D distance when using a 2D grid.
+			if (GridDescriptor.Is2DGrid())
+			{
+				GenSourcePosition.Z = GridBounds.Min.Z;
+			}
+
+			const double SquaredDistToGenSource = GridBounds.ComputeSquaredDistanceToPoint(GenSourcePosition);
+
+			// If the distance to the gen source is greater than the cleanup radius, it means this generation source votes for the component to be cleaned up.
+			// Otherwise, the gen source might still vote for culling regardless.
+			if (SquaredDistToGenSource <= CleanupRadiusSquared && 
+				!Policy->ShouldCull(GenSource, GridBounds, GridDescriptor.Is2DGrid()))
+			{
+				bAllGenSourcesWantToCleanup = false;
+				break;
+			}
+		}
+
+		return bAllGenSourcesWantToCleanup;
+	};
+
 	// Find any generated components which should be cleaned.
 	for (FGridGenerationKey GenerationKey : GeneratedComponents)
 	{
@@ -482,6 +530,15 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 		UPCGComponent* OriginalComponent = GenerationKey.GetOriginalComponent();
 		check(OriginalComponent);
 
+		const UPCGSchedulingPolicyBase* Policy = OriginalComponent->GetRuntimeGenSchedulingPolicy();
+		if(!ensure(Policy))
+		{
+			continue;
+		}
+
+		const double CleanupRadius = OriginalComponent->GetCleanupRadiusFromGrid(Grid);
+		const double CleanupRadiusSquared = CleanupRadius * CleanupRadius;
+
 		// If the Grid is unbounded, we have a non-partitioned or unbounded component.
 		if (Grid == EPCGHiGenGrid::Unbounded)
 		{
@@ -491,35 +548,10 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 				continue;
 			}
 
-			const FBox Bounds = OriginalComponent->GetGridBounds();
+			const FBox GridBounds = OriginalComponent->GetGridBounds();
 
-			double MinSquaredDistanceToGenSource = UE_DOUBLE_BIG_NUMBER;
-			for (const IPCGGenSourceBase* GenSource : InGenSources)
-			{
-				if (!ensure(GenSource))
-				{
-					continue;
-				}
-
-				const TOptional<FVector> GenSourcePositionOptional = GenSource->GetPosition();
-				if (!GenSourcePositionOptional.IsSet())
-				{
-					continue;
-				}
-
-				FVector GenSourcePosition = GenSourcePositionOptional.GetValue();
-
-				// Only consider 2D distance when using a 2D grid.
-				if (GridDescriptor.Is2DGrid())
-				{
-					GenSourcePosition.Z = Bounds.Min.Z;
-				}
-
-				MinSquaredDistanceToGenSource = FMath::Min(MinSquaredDistanceToGenSource, Bounds.ComputeSquaredDistanceToPoint(GenSourcePosition));
-			}
-
-			const double CleanupRadius = OriginalComponent->GetCleanupRadiusFromGrid(Grid);
-			if (MinSquaredDistanceToGenSource > CleanupRadius * CleanupRadius)
+			// Only clean up if all generation sources agreed to clean up.
+			if(CheckIfAllGenSourcesWantToCleanup(Policy, GridDescriptor, GridBounds, CleanupRadiusSquared))
 			{
 				ComponentsToClean.Add({ GenerationKey, OriginalComponent });
 			}
@@ -536,35 +568,10 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 				continue;
 			}
 
-			const FBox GridBounds = PartitionActor->GetFixedBounds();
+			const FBox GridBounds = LocalComponent->GetGridBounds();
 
-			double MinSquaredDistanceToGenSource = UE_DOUBLE_BIG_NUMBER;
-			for (const IPCGGenSourceBase* GenSource : InGenSources)
-			{
-				if (!ensure(GenSource))
-				{
-					continue;
-				}
-
-				const TOptional<FVector> GenSourcePositionOptional = GenSource->GetPosition();
-				if (!GenSourcePositionOptional.IsSet())
-				{
-					continue;
-				}
-
-				FVector GenSourcePosition = GenSourcePositionOptional.GetValue();
-
-				// Only consider 2D distance when using a 2D grid.
-				if (GridDescriptor.Is2DGrid())
-				{
-					GenSourcePosition.Z = GridBounds.Min.Z;
-				}
-
-				MinSquaredDistanceToGenSource = FMath::Min(MinSquaredDistanceToGenSource, GridBounds.ComputeSquaredDistanceToPoint(GenSourcePosition));
-			}
-
-			const double CleanupRadius = OriginalComponent->GetCleanupRadiusFromGrid(Grid);
-			if (MinSquaredDistanceToGenSource > CleanupRadius * CleanupRadius)
+			// Only clean up if all generation sources agreed to clean up.
+			if (CheckIfAllGenSourcesWantToCleanup(Policy, GridDescriptor, GridBounds, CleanupRadiusSquared))
 			{
 				ComponentsToClean.Add({ GenerationKey, LocalComponent });
 			}

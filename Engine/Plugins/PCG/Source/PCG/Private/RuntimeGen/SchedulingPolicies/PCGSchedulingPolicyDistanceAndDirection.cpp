@@ -56,6 +56,54 @@ double UPCGSchedulingPolicyDistanceAndDirection::CalculatePriority(const IPCGGen
 	return Priority;
 }
 
+bool UPCGSchedulingPolicyDistanceAndDirection::ShouldGenerate(const IPCGGenSourceBase* InGenSource, const FBox& GenerationBounds, bool bUse2DGrid) const
+{
+	if (!bUseFrustumCulling)
+	{
+		return true;
+	}
+
+	const TOptional<FConvexVolume> ViewFrustumOptional = InGenSource->GetViewFrustum(bUse2DGrid);
+
+	if (!ViewFrustumOptional.IsSet())
+	{
+		return true;
+	}
+
+	FVector Center, Extents;
+	GenerationBounds.GetCenterAndExtents(Center, Extents);
+
+	// @todo_pcg: Instead of having a modifier on the bounds, it would probably be better to increase the FOV of the frustum's projection matrix.
+	// Another idea would be to adjust scaling based on distance instead, which would end up most likely cheaper than recomputing the FOV.
+	const FConvexVolume ViewFrustum = ViewFrustumOptional.GetValue();
+	return ViewFrustum.IntersectBox(Center, Extents * GenerateBoundsModifier);
+}
+
+bool UPCGSchedulingPolicyDistanceAndDirection::ShouldCull(const IPCGGenSourceBase* InGenSource, const FBox& GenerationBounds, bool bUse2DGrid) const
+{
+	if (!bUseFrustumCulling)
+	{
+		// If frustum culling is not enabled, don't try cleaning up volumes within the cleanup radius.
+		return false;
+	}
+
+	const TOptional<FConvexVolume> ViewFrustumOptional = InGenSource->GetViewFrustum(bUse2DGrid);
+
+	if (!ViewFrustumOptional.IsSet())
+	{
+		return false;
+	}
+
+	FVector Center, Extents;
+	GenerationBounds.GetCenterAndExtents(Center, Extents);
+
+	// If the volume does not intersect the view frustum, allow it to be cleaned up.
+	const FConvexVolume ViewFrustum = ViewFrustumOptional.GetValue();
+
+	const float CleanupModifier = FMath::Max(GenerateBoundsModifier + 0.1, CleanupBoundsModifier);
+	return !ViewFrustum.IntersectBox(Center, Extents * CleanupModifier);
+}
+
 bool UPCGSchedulingPolicyDistanceAndDirection::IsEquivalent(const UPCGSchedulingPolicyBase* OtherSchedulingPolicy) const
 {
 	if (!OtherSchedulingPolicy)
@@ -73,7 +121,10 @@ bool UPCGSchedulingPolicyDistanceAndDirection::IsEquivalent(const UPCGScheduling
 		return bUseDistance == Other->bUseDistance
 			&& DistanceWeight == Other->DistanceWeight
 			&& bUseDirection == Other->bUseDirection
-			&& DirectionWeight == Other->DirectionWeight;
+			&& DirectionWeight == Other->DirectionWeight
+			&& bUseFrustumCulling == Other->bUseFrustumCulling
+			&& GenerateBoundsModifier == Other->GenerateBoundsModifier
+			&& CleanupBoundsModifier == Other->CleanupBoundsModifier;
 	}
 	else
 	{
