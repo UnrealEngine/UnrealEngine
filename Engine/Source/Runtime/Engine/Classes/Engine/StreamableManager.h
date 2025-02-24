@@ -685,7 +685,7 @@ enum class EStreamableDownloadPriority : uint8
 	High
 };
 
-/** Additional parameters for downloading packages */
+/** EXPERIMENTAL -  Additional parameters for downloading packages */
 struct FStreamableDownloadParams
 {
 	/** Handle to keep packages in the local cache. If no cache pin is provided, a new one will be created. */
@@ -713,7 +713,7 @@ struct FStreamableAsyncLoadParams
 	bool bManageActiveHandle = false;
 	/** [optional] If true, the handle will start in a stalled state and will not attempt to actually async load until StartStalledHandle is called on it */
 	bool bStartStalled = false;
-	/** [optional] If present, will attempt to download necessary packages with IoStoreOnDemand */
+	/** [optional] EXPERIMENTAL - If present, will attempt to download necessary packages with IoStoreOnDemand */
 	TOptional<FStreamableDownloadParams> DownloadParams;
 };
 

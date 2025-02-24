@@ -32,6 +32,7 @@ DECLARE_DELEGATE_OneParam(FAssetManagerAcquireResourceDelegate, bool /* bSuccess
 /** Delegate called when new asset search root is registered due to runtime asset mounting, path will not have a trailing slash */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAddedAssetSearchRoot, const FString&);
 
+/** EXPERIMENTAL -  Additional parameters for downloading packages */
 using FAssetManagerDownloadParams = FStreamableDownloadParams;
 
 struct FAssetManagerLoadParams
@@ -44,7 +45,7 @@ struct FAssetManagerLoadParams
 	FStreamableUpdateDelegate OnUpdate;
 	/** [optional] Priority to pass to the streaming system, higher priority will be loaded first */
 	TAsyncLoadPriority Priority = UE::StreamableManager::Private::DefaultAsyncLoadPriority;
-	/** [optional] If present, will attempt to download necessary packages with IoStoreOnDemand */
+	/** [optional] EXPERIMENTAL - If present, will attempt to download necessary packages with IoStoreOnDemand */
 	TOptional<FAssetManagerDownloadParams> DownloadParams;
 };
 
