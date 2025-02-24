@@ -112,8 +112,11 @@ public:
 	TSharedPtr<UE::MovieGraph::IMovieGraphOutputMerger> GetOutputMerger() const { return OutputMerger; }
 
 	/** Gets cached data for cloth simulations, needed to save/restore cloth sub-stepping. */
-	TMap<TWeakObjectPtr<UObject>, TArray<MoviePipeline::FClothSimSettingsCache>> GetClothSimCache() const { return ClothSimCache; }
-	
+	const TMap<TWeakObjectPtr<UObject>, TArray<MoviePipeline::FClothSimSettingsCache>>& GetClothSimCache() const { return ClothSimCache; }
+
+	/** Gets cached data for cloth simulations, needed to save/restore cloth sub-stepping. */
+	TMap<TWeakObjectPtr<UObject>, TArray<MoviePipeline::FClothSimSettingsCache>>& GetClothSimCache() { return ClothSimCache; }
+
 	/** Writing images to disk is an async process. When you start writing, declare a future with the filename you will eventually write to, and complete the future once it is on disk. */
 	void AddOutputFuture(TFuture<bool>&& InOutputFuture, const UE::MovieGraph::FMovieGraphOutputFutureData& InData);
 	
