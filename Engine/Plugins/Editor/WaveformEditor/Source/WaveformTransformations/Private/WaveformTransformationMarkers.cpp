@@ -18,17 +18,13 @@ Audio::FTransformationPtr UWaveformTransformationMarkers::CreateTransformation()
 void UWaveformTransformationMarkers::UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration)
 {
 	check(Markers != nullptr);
-
-	//Prevent USoundWave from overwriting the Transformation unintentionally
-	if(Markers->WaveCues.IsEmpty())
-	{
-		Markers->WaveCues = InOutConfiguration.WaveCues;
-	}
+	Markers->InitMarkersIfNotSet(InOutConfiguration.WaveCues);
 }
 
 void UWaveformTransformationMarkers::OverwriteTransformation()
 {
-	Markers->WaveCues.Empty();
+	check(Markers != nullptr);
+	Markers->Reset();
 }
 
 #if WITH_EDITOR
@@ -42,10 +38,10 @@ void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 	{
 		check(WaveCues.Num() > 0);
 
-		int32 LargestCuePointID = 0;
+		int32 LargestCuePointID = 1;
 		for (int32 Index = WaveCues.Num()-1; Index >= 0; Index--)
 		{
-			if (WaveCues[Index].CuePointID > LargestCuePointID)
+			if (WaveCues[Index].CuePointID >= LargestCuePointID)
 			{
 				LargestCuePointID = WaveCues[Index].CuePointID + 1;
 			}
@@ -59,5 +55,21 @@ void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 			}
 		}
 	}
+}
+
+void UWaveCueArray::InitMarkersIfNotSet(const TArray<FSoundWaveCuePoint>& InMarkers)
+{
+	//Prevent USoundWave from overwriting the Transformation unintentionally
+	if (!bIsInitialized)
+	{
+		WaveCues = InMarkers;
+		bIsInitialized = true;
+	}
+}
+
+void UWaveCueArray::Reset()
+{
+	WaveCues.Empty();
+	bIsInitialized = false;
 }
 #endif

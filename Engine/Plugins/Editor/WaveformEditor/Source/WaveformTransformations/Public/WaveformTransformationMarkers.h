@@ -13,9 +13,17 @@ class WAVEFORMTRANSFORMATIONS_API UWaveCueArray : public UObject
 	GENERATED_BODY()
 public:
 	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+	
+	//If uninitialized, init wavecue array
+	void InitMarkersIfNotSet(const TArray<FSoundWaveCuePoint>& InMarkers);
+	//Uninitialize and empty wavecue array
+	void Reset();
 
 	UPROPERTY(EditAnywhere, Category = "Markers")
 	TArray<FSoundWaveCuePoint> WaveCues;
+
+private:
+	bool bIsInitialized = false;
 };
 
 class WAVEFORMTRANSFORMATIONS_API FWaveTransformationMarkers : public Audio::IWaveTransformation
