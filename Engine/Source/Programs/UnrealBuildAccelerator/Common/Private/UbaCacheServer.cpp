@@ -1121,7 +1121,7 @@ namespace uba
 
 			auto saveGuard = MakeGuard([&]()
 				{
-					if (shouldSave && !bucket.m_cacheEntryLookup.empty())
+					if (shouldSave && bucket.needsSave && !bucket.m_cacheEntryLookup.empty())
 					{
 						Vector<u8> temp;
 						if (SaveBucket(bucket, temp))
