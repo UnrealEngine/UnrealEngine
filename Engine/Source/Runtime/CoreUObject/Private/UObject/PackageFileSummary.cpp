@@ -240,6 +240,12 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 		Record << SA_VALUE(TEXT("ExportCount"), Sum.ExportCount) << SA_VALUE(TEXT("ExportOffset"), Sum.ExportOffset);
 		Record << SA_VALUE(TEXT("ImportCount"), Sum.ImportCount) << SA_VALUE(TEXT("ImportOffset"), Sum.ImportOffset);
 
+		if (Sum.FileVersionUE >= EUnrealEngineObjectUE5Version::VERSE_CELLS)
+		{
+			Record << SA_VALUE(TEXT("CellExportCount"), Sum.CellExportCount) << SA_VALUE(TEXT("CellExportOffset"), Sum.CellExportOffset);
+			Record << SA_VALUE(TEXT("CellImportCount"), Sum.CellImportCount) << SA_VALUE(TEXT("CellImportOffset"), Sum.CellImportOffset);
+		}
+
 		if (Sum.FileVersionUE >= EUnrealEngineObjectUE5Version::METADATA_SERIALIZATION_OFFSET)
 		{
 			Record << SA_VALUE(TEXT("MetaDataOffset"), Sum.MetaDataOffset);

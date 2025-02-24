@@ -60,7 +60,7 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 		(PackageSummary->ExportMapOffset - PackageSummary->ImportMapOffset) / sizeof(FPackageObjectIndex));
 	PackageHeader.ExportMap = TArrayView<const FExportMapEntry>(
 		reinterpret_cast<const FExportMapEntry*>(PackageHeaderDataPtr + PackageSummary->ExportMapOffset),
-		(PackageSummary->ExportBundleEntriesOffset - PackageSummary->ExportMapOffset) / sizeof(FExportMapEntry));
+		(PackageSummary->CellImportMapOffset - PackageSummary->ExportMapOffset) / sizeof(FExportMapEntry));
 	PackageHeader.ExportCount = PackageHeader.ExportMap.Num();
 
 	const uint64 ExportBundleEntriesSize = PackageHeader.PackageSummary->DependencyBundleHeadersOffset - PackageHeader.PackageSummary->ExportBundleEntriesOffset;

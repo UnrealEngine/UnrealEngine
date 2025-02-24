@@ -1369,6 +1369,8 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 			ImportSortHelper.SortImports(Linker);
 		}
 		Linker->Summary.ImportCount = Linker->ImportMap.Num();
+
+		Linker->Summary.CellImportCount = 0;
 	}
 
 	// Build ExportMap & Package Netplay data
@@ -1396,6 +1398,8 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 			ExportSortHelper.SortExports(Linker);
 		}
 		Linker->Summary.ExportCount = Linker->ExportMap.Num();
+
+		Linker->Summary.CellExportCount = 0;
 	}
 
 	// Build Linker Reverse Mapping
@@ -1972,6 +1976,16 @@ ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArc
 		}
 	}
 	SaveContext.OffsetAfterExportMap = (int32)Linker->Tell();
+
+	// Save Dummy Cell Import Map, overwritten later.
+	{
+		Linker->Summary.CellImportOffset = (int32)Linker->Tell();
+	}
+
+	// Save Dummy Cell Export Map, overwritten later.
+	{
+		Linker->Summary.CellExportOffset = (int32)Linker->Tell();
+	}
 
 	// Save Depend Map
 	{
@@ -2556,6 +2570,19 @@ ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredAr
 			ExportTableStream.EnterElement() << Export;
 		}
 		check(Linker->Tell() == SaveContext.OffsetAfterExportMap);
+	}
+
+	// Write Real Cell Import Map
+	if (!SaveContext.IsTextFormat())
+	{
+		Linker->Seek(Linker->Summary.CellImportOffset);
+		FStructuredArchive::FStream CellExportTableStream = StructuredArchiveRoot.EnterStream(TEXT("CellImportTable"));
+	}
+	// Write Real Cell Export Map
+	if (!SaveContext.IsTextFormat())
+	{
+		Linker->Seek(Linker->Summary.CellExportOffset);
+		FStructuredArchive::FStream CellExportTableStream = StructuredArchiveRoot.EnterStream(TEXT("CellExportTable"));
 	}
 
 	// Figure out if at leat one export is marked as an asset

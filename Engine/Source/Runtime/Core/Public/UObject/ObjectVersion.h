@@ -90,6 +90,9 @@ enum class EUnrealEngineObjectUE5Version : uint32
 	// Added meta data serialization offset to for saved, versioned packages
 	METADATA_SERIALIZATION_OFFSET,
 
+	// Added VCells to the object graph
+	VERSE_CELLS,
+
 	// -----<new versions can be added before this line>-------------------------------------------------
 	// - this needs to be the last line (see note below)
 	AUTOMATIC_VERSION_PLUS_ONE,

@@ -691,6 +691,8 @@ enum class ESummaryOffset
 	GatherableTextDataTable,
 	ImportTable,
 	ExportTable,
+	CellImportTable,
+	CellExportTable,
 	DependsTable,
 	SoftPackageReferenceList,
 	SearchableNamesMap,
@@ -800,6 +802,8 @@ void PatchSummaryOffsets(FPackageFileSummary& Dst, int64 OffsetFrom, int64 Offse
 				{ UE_POPULATE_OFFSET_INFO(MetaDataOffset) },
 				{ UE_POPULATE_OFFSET_INFO(ImportOffset) },
 				{ UE_POPULATE_OFFSET_INFO(ExportOffset) },
+				{ UE_POPULATE_OFFSET_INFO(CellImportOffset) },
+				{ UE_POPULATE_OFFSET_INFO(CellExportOffset) },
 				{ UE_POPULATE_OFFSET_INFO(DependsOffset) },
 				{ UE_POPULATE_OFFSET_INFO(SoftPackageReferencesOffset) },
 				{ UE_POPULATE_OFFSET_INFO(SearchableNamesOffset) },
@@ -1309,6 +1313,11 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 	{
 		// Should only be set in cooked data. If that changes, we need to add code to patch it
 		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Asset %s has an unexpected DataResourceOffset"), *SrcAsset);
+		return EResult::ErrorUnexpectedSectionOrder;
+	}
+	if (Summary.CellExportCount > 0 || Summary.CellImportCount > 0)
+	{
+		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Asset %s contains unexpected VCells"), *SrcAsset);
 		return EResult::ErrorUnexpectedSectionOrder;
 	}
 

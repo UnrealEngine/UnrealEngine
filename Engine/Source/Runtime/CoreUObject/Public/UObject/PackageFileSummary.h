@@ -147,6 +147,26 @@ public:
 	int32		ImportOffset;
 
 	/**
+	* Number of cells contained in this package
+	*/
+	int32		CellExportCount;
+
+	/**
+	* Location into the file on disk for the CellExportMap data
+	*/
+	int32		CellExportOffset;
+
+	/**
+	* Number of cell imports contained in this package
+	*/
+	int32		CellImportCount;
+
+	/**
+	* Location into the file on disk for the CellImportMap data
+	*/
+	int32		CellImportOffset;
+
+	/**
 	* Location into the file on disk for the DependsMap data
 	*/
 	int32		DependsOffset;
