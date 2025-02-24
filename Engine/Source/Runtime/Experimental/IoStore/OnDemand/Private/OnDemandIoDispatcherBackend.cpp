@@ -919,13 +919,13 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 	DynamicConsoleCommands.Emplace(
 	IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("ias.InvokeHttpFailure"),
-		TEXT("Marks the current ias http connection as failed forcing the system to try to reconnect"),
+		TEXT("Marks the current ias http connections as failed and forcing them  to try to reconnect"),
 		FConsoleCommandDelegate::CreateLambda([this]()
 			{
 				UE_LOG(LogIas, Display, TEXT("User invoked http error via 'ias.InvokeHttpFailure'"));
-				DefaultHostGroup.Disconnect();
+				FHostGroupManager::Get().DisconnectAll();
 
-				TickBackendEvent->Trigger();
+				TickBackendEvent->Trigger(); // Wake up the backend in case it is ideal waiting for requests
 			}),
 		ECVF_Default)
 	);
@@ -1240,8 +1240,6 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 		check(GetStatus == EIoErrorCode::NotFound);
 	}
 
-	// Currently all requests are assigned the DefaultHostGroup
-	// TODO: When next fixing this, make sure we deal with the !DefaultHostGroup.IsConnected() above
 	ChunkRequest->HostGroup = ChunkInfo.HostGroup();
 
 	Stats.OnHttpEnqueue();
@@ -1312,7 +1310,7 @@ TIoStatusOr<uint64> FOnDemandIoBackend::GetSizeForChunk(const FIoChunkId& ChunkI
 	FIoOffsetAndLength RequestedRange(ChunkRange.GetOffset(), FMath::Min<uint64>(ChunkInfo.RawSize(), ChunkRange.GetLength()));
 	OutAvailable = ChunkInfo.RawSize();
 
-	if (!BackendStatus.IsHttpEnabled(ChunkId.GetChunkType()) || !DefaultHostGroup.IsConnected())
+	if (!BackendStatus.IsHttpEnabled(ChunkId.GetChunkType()))
 	{
 		// If the cache is not readonly the chunk may get evicted before the request is resolved
 		if (BackendStatus.IsCacheReadOnly() == false)
@@ -1676,10 +1674,7 @@ uint32 FOnDemandIoBackend::Run()
 
 		if (!bStopRequested)
 		{
-			if (DefaultHostGroup.AttemptReconnection(GIasHttpTimeOutMs, bStopRequested) == FIASHostGroup::EReconnectionResult::Reconnected)
-			{
-				Stats.OnHttpConnected();
-			}
+			FHostGroupManager::Get().Tick(GIasHttpTimeOutMs, bStopRequested);
 
 			if (BackendStatus.ShouldAbandonCache())
 			{
@@ -1691,7 +1686,8 @@ uint32 FOnDemandIoBackend::Run()
 					Cache.Release()->Abandon(); // Will delete its self
 				}
 			}
-			TickBackendEvent->Wait(!DefaultHostGroup.IsConnected() ? GIasHttpHealthCheckWaitTime : MAX_uint32);
+
+			TickBackendEvent->Wait(FHostGroupManager::Get().GetNumDisconnctedHosts() > 0 ? GIasHttpHealthCheckWaitTime : MAX_uint32);
 		}
 	}
 

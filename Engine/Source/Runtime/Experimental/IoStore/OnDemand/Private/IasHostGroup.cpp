@@ -3,11 +3,13 @@
 #include "IasHostGroup.h"
 
 #include "Algo/Find.h"
+#include "Async/UniqueLock.h"
 #include "HAL/IConsoleManager.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandHostGroup.h"
 #include "LatencyTesting.h"
 #include "Logging/StructuredLog.h"
+#include "Statistics.h"
 
 namespace UE::IoStore
 {
@@ -304,7 +306,10 @@ TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name, FAnsiStringVi
 {
 	FIASHostGroup HostGroup(Name, TestPath);
 
-	HostGroups.Add(HostGroup);
+	{
+		UE::TUniqueLock _(Mutex);
+		HostGroups.Add(HostGroup);
+	}
 
 	return MoveTemp(HostGroup);
 }
@@ -315,6 +320,7 @@ TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name, TConstArrayVi
 
 	if (Result.IsOk())
 	{
+		UE::TUniqueLock _(Mutex);
 		HostGroups.Add(Result.ValueOrDie());
 	}
 
@@ -323,6 +329,8 @@ TIoStatusOr<FIASHostGroup> FHostGroupManager::Register(FName Name, TConstArrayVi
 
 FIASHostGroup FHostGroupManager::Find(FName Name)
 {
+	UE::TUniqueLock _(Mutex);
+
 	FIASHostGroup* FoundHostGroup = Algo::FindByPredicate(HostGroups, [Name](const FIASHostGroup& HostGroup)->bool
 	{
 		return HostGroup.GetName() == Name;
@@ -336,6 +344,40 @@ FIASHostGroup FHostGroupManager::Find(FName Name)
 	{
 		return FIASHostGroup();
 	}
+}
+
+void FHostGroupManager::Tick(uint32 TimeoutMs, std::atomic_bool& CancellationToken)
+{
+	UE::TUniqueLock _(Mutex);
+	for (FIASHostGroup& HostGroup : HostGroups)
+	{
+		if (HostGroup.AttemptReconnection(TimeoutMs, CancellationToken) == FIASHostGroup::EReconnectionResult::Reconnected)
+		{
+			FOnDemandIoBackendStats::Get()->OnHttpConnected(); // TODO: Try to avoid singleton access somehow
+		}
+	}
+}
+
+void FHostGroupManager::DisconnectAll()
+{
+	UE::TUniqueLock _(Mutex);
+	for (FIASHostGroup& HostGroup : HostGroups)
+	{
+		HostGroup.Disconnect();
+	}
+}
+
+uint32 FHostGroupManager::GetNumDisconnctedHosts() const
+{
+	uint32 NumDisconnectedHosts = 0;
+
+	UE::TUniqueLock _(Mutex);
+	for (const FIASHostGroup& HostGroup : HostGroups)
+	{
+		NumDisconnectedHosts += HostGroup.IsConnected() == false ? 1 : 0;
+	}
+
+	return NumDisconnectedHosts;
 }
 
 } //namespace UE::IoStore

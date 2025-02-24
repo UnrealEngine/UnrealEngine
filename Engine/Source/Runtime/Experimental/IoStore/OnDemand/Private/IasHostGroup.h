@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/Mutex.h"
 #include "IO/IoStatus.h"
 #include "OnDemandBackendStatus.h"
 #include "Templates/SharedPointer.h"
@@ -11,7 +12,7 @@ namespace UE::IoStore
 
 class FOnDemandHostGroup;
 
-class FIASHostGroup
+class FIASHostGroup final
 {
 	struct FImpl;
 	using FSharedImpl = TSharedPtr<FImpl, ESPMode::ThreadSafe>;
@@ -79,9 +80,17 @@ public:
 	TIoStatusOr<FIASHostGroup> Register(FName Name, TConstArrayView<FAnsiString> HostUrls); // <- Resolved
 
 	FIASHostGroup				Find(FName Name);
+
+	void Tick(uint32 TimeoutMs, std::atomic_bool& CancellationToken);
+
+	void DisconnectAll(); 
+	uint32 GetNumDisconnctedHosts() const;
+
 private:
 
 	TArray<FIASHostGroup> HostGroups;
+
+	mutable UE::FMutex Mutex;
 };
 
 } //namespace UE::IoStore
