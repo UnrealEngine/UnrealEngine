@@ -25,7 +25,7 @@ public:
 
 	/** Option to clean the converted data after the Ingest process. */
 	UPROPERTY(config, EditAnywhere, Category = "Conversion")
-	bool bShouldCleanConversionDirectory = true;
+	bool bShouldCleanWorkingDirectory = true;
 
 	/** Location where the take data downloaded from the device will be stored. */
 	UPROPERTY(config, EditAnywhere, Category = "Conversion")
