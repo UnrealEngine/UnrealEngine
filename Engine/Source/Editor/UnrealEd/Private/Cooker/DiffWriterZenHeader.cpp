@@ -373,7 +373,7 @@ bool FDiffWriterZenHeader::IsDependencyBundleIdentical(FDiffWriterZenHeader& Des
 				{
 					return false;
 				}
-				if (SrcEntries[SrcIndex].LocalImportOrExportIndex != DestEntries[SrcIndex].LocalImportOrExportIndex)
+				if (SrcEntries[SrcIndex].LocalImportOrExportIndex != DestEntries[DestIndex].LocalImportOrExportIndex)
 				{
 					return false;
 				}
