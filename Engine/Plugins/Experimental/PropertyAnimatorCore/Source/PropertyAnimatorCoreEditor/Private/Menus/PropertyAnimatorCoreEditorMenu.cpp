@@ -125,24 +125,36 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillExistingAnimatorSection(UToolMenu
 	constexpr bool bCloseMenuAfterSelection = true;
 	constexpr bool bOpenOnClick = false;
 
+	TMap<FName, TSet<UPropertyAnimatorCoreBase*>> ExistingAnimatorsMap;
 	for (const FPropertyAnimatorCoreData& Property : InMenuData->GetContext().GetProperties())
 	{
-		for (UPropertyAnimatorCoreBase* Animator : Subsystem->GetExistingAnimators(Property))
+		for (AActor* Actor : InMenuData->GetContext().GetActors())
 		{
-			const FName MenuName = Animator->GetAnimatorDisplayName();
-			const FText MenuLabel = FText::FromName(MenuName);
-			const FSlateIcon MenuIcon = FSlateIconFinder::FindIconForClass(Animator->GetClass());
-
-			ExistingAnimatorsSection.AddSubMenu(
-				MenuName
-				, MenuLabel
-				, LOCTEXT("ExistingAnimatorSection.Tooltip", "Link or unlink properties for this animator")
-				, FNewToolMenuDelegate::CreateLambda(&FillLinkAnimatorSubmenu, Animator, InMenuData)
-				, bOpenOnClick
-				, MenuIcon
-				, bCloseMenuAfterSelection
-			);
+			const FPropertyAnimatorCoreData ActorProperty(Actor, Property.GetPropertyLocatorPath());
+			for (UPropertyAnimatorCoreBase* Animator : Subsystem->GetExistingAnimators(ActorProperty))
+			{
+				const FName AnimatorKey = FName(Animator->GetAnimatorDisplayName().ToString() + TEXT(" (") + Animator->GetClass()->GetName() + TEXT(")"));
+				ExistingAnimatorsMap.FindOrAdd(AnimatorKey).Add(Animator);
+			}
 		}
+	}
+
+	for (const TPair<FName, TSet<UPropertyAnimatorCoreBase*>>& ExistingAnimators : ExistingAnimatorsMap)
+	{
+		UPropertyAnimatorCoreBase* Animator = ExistingAnimators.Value.Array()[0];
+		const FName MenuName = ExistingAnimators.Key;
+		const FText MenuLabel = FText::FromName(ExistingAnimators.Key);
+		const FSlateIcon MenuIcon = FSlateIconFinder::FindIconForClass(Animator->GetClass());
+
+		ExistingAnimatorsSection.AddSubMenu(
+			MenuName
+			, MenuLabel
+			, LOCTEXT("ExistingAnimatorSection.Tooltip", "Link or unlink properties for this animator")
+			, FNewToolMenuDelegate::CreateLambda(&FillLinkAnimatorSubmenu, ExistingAnimators.Value, InMenuData)
+			, bOpenOnClick
+			, MenuIcon
+			, bCloseMenuAfterSelection
+		);
 	}
 }
 
@@ -161,19 +173,12 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillLinkAnimatorSection(UToolMenu* In
 
 	const TSet<UPropertyAnimatorCoreBase*> Animators = InMenuData->GetContext().GetAnimators();
 
-	if (Animators.Num() != 1)
+	if (Animators.IsEmpty())
 	{
 		return;
 	}
 
-	UPropertyAnimatorCoreBase* Animator = Animators.Array()[0];
-
-	if (!Animator)
-	{
-		return;
-	}
-
-	FillLinkAnimatorSubmenu(InMenu, Animator, InMenuData);
+	FillLinkAnimatorSubmenu(InMenu, Animators, InMenuData);
 }
 
 void UE::PropertyAnimatorCoreEditor::Menu::FillDeleteAnimatorSection(UToolMenu* InMenu, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
@@ -378,7 +383,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteNewAnimatorPresetAction(const 
 	InMenuData->SetLastCreatedAnimators(Subsystem->CreateAnimators(InActors, InAnimator->GetClass(), InPreset, InMenuData->GetOptions().ShouldTransact()));
 }
 
-void UE::PropertyAnimatorCoreEditor::Menu::ExecuteNewAnimatorPropertyAction(const UPropertyAnimatorCoreBase* InAnimator, FPropertyAnimatorCoreData InProperty, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
+void UE::PropertyAnimatorCoreEditor::Menu::ExecuteNewAnimatorPropertyAction(const UPropertyAnimatorCoreBase* InAnimator, const FString& InPropertyLocatorPath, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
 {
 	UPropertyAnimatorCoreSubsystem* Subsystem = UPropertyAnimatorCoreSubsystem::Get();
 
@@ -390,14 +395,19 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteNewAnimatorPropertyAction(cons
 		return;
 	}
 
-	AActor* OwningActor = InProperty.GetOwningActor();
-
-	UPropertyAnimatorCoreBase* NewAnimator = Subsystem->CreateAnimator(OwningActor, InAnimator->GetClass(), nullptr, InMenuData->GetOptions().ShouldTransact());
-	Subsystem->LinkAnimatorProperty(NewAnimator, InProperty, true);
-	InMenuData->SetLastCreatedAnimator(NewAnimator);
+	TSet<UPropertyAnimatorCoreBase*> CreatedAnimators;
+	for (AActor* Actor : InMenuData->GetContext().GetActors())
+	{
+		UPropertyAnimatorCoreBase* NewAnimator = Subsystem->CreateAnimator(Actor, InAnimator->GetClass(), nullptr, InMenuData->GetOptions().ShouldTransact());
+		FPropertyAnimatorCoreData Property(Actor, InPropertyLocatorPath);
+		Subsystem->LinkAnimatorProperty(NewAnimator, Property, true);
+		CreatedAnimators.Add(NewAnimator);
+	}
+	
+	InMenuData->SetLastCreatedAnimators(CreatedAnimators);
 }
 
-void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkLastCreatedAnimatorPropertyAction(const UPropertyAnimatorCoreBase* InAnimator, FPropertyAnimatorCoreData InProperty, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
+void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkLastCreatedAnimatorPropertyAction(const UPropertyAnimatorCoreBase* InAnimator, const FString& InPropertyLocatorPath, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
 {
 	UPropertyAnimatorCoreSubsystem* Subsystem = UPropertyAnimatorCoreSubsystem::Get();
 
@@ -408,6 +418,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkLastCreatedAnimatorPropert
 		return;
 	}
 
+	constexpr bool bShouldTransact = true;
 	for (UPropertyAnimatorCoreBase* LastCreatedAnimator : InMenuData->GetLastCreatedAnimators())
 	{
 		if (LastCreatedAnimator->GetClass() != InAnimator->GetClass())
@@ -415,13 +426,14 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkLastCreatedAnimatorPropert
 			continue;
 		}
 
-		if (LastCreatedAnimator->IsPropertyLinked(InProperty))
+		FPropertyAnimatorCoreData Property(LastCreatedAnimator->GetAnimatorActor(), InPropertyLocatorPath);
+		if (LastCreatedAnimator->IsPropertyLinked(Property))
 		{
-			Subsystem->UnlinkAnimatorProperty(LastCreatedAnimator, InProperty, true);
+			Subsystem->UnlinkAnimatorProperty(LastCreatedAnimator, Property, bShouldTransact);
 		}
 		else
 		{
-			Subsystem->LinkAnimatorProperty(LastCreatedAnimator, InProperty, true);
+			Subsystem->LinkAnimatorProperty(LastCreatedAnimator, Property, bShouldTransact);
 		}
 	}
 }
@@ -455,59 +467,82 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteApplyLastCreatedAnimatorPreset
 	}
 }
 
-void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkAnimatorPresetAction(UPropertyAnimatorCoreBase* InAnimator, UPropertyAnimatorCorePropertyPreset* InPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
+void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkAnimatorPresetAction(const TSet<UPropertyAnimatorCoreBase*>& InAnimators, UPropertyAnimatorCorePropertyPreset* InPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
 {
 	UPropertyAnimatorCoreSubsystem* Subsystem = UPropertyAnimatorCoreSubsystem::Get();
 
 	if (!Subsystem
 		|| !InPreset
-		|| !IsValid(InAnimator)
-		|| InAnimator->IsTemplate()
+		|| InAnimators.IsEmpty()
 		|| InMenuData->GetContext().IsEmpty())
 	{
 		return;
 	}
 
-	if (InPreset->IsPresetApplied(InAnimator))
+	const ECheckBoxState State = GetAnimatorPresetState(InAnimators, InPreset);
+
+	for (UPropertyAnimatorCoreBase* Animator : InAnimators)
 	{
-		Subsystem->UnapplyAnimatorPreset(InAnimator, InPreset, InMenuData->GetOptions().ShouldTransact());
-	}
-	else
-	{
-		Subsystem->ApplyAnimatorPreset(InAnimator, InPreset, InMenuData->GetOptions().ShouldTransact());
+		if (!IsValid(Animator) || Animator->IsTemplate())
+		{
+			continue;
+		}
+
+		if (State == ECheckBoxState::Undetermined || InPreset->IsPresetApplied(Animator))
+		{
+			Subsystem->UnapplyAnimatorPreset(Animator, InPreset, InMenuData->GetOptions().ShouldTransact());
+		}
+		else
+		{
+			Subsystem->ApplyAnimatorPreset(Animator, InPreset, InMenuData->GetOptions().ShouldTransact());
+		}
 	}
 }
 
-void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkAnimatorPropertyAction(UPropertyAnimatorCoreBase* InAnimator, FPropertyAnimatorCoreData InProperty, UPropertyAnimatorCorePropertyPreset* InPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
+void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkAnimatorPropertyAction(const TSet<UPropertyAnimatorCoreBase*>& InAnimators, const FString& InPropertyLocatorPath, UPropertyAnimatorCorePropertyPreset* InPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
 {
 	UPropertyAnimatorCoreSubsystem* Subsystem = UPropertyAnimatorCoreSubsystem::Get();
 
 	if (!Subsystem
-		|| !IsValid(InAnimator)
-		|| InAnimator->IsTemplate()
-		|| !InProperty.IsResolved()
-		|| !InAnimator->HasPropertySupport(InProperty)
+		|| InAnimators.IsEmpty()
 		|| InMenuData->GetContext().IsEmpty())
 	{
 		return;
 	}
 
-	if (InAnimator->IsPropertyLinked(InProperty))
-	{
-		Subsystem->UnlinkAnimatorProperty(InAnimator, InProperty, InMenuData->GetOptions().ShouldTransact());
+	const ECheckBoxState State = GetAnimatorPropertyLinkState(InAnimators, InPropertyLocatorPath);
 
-		if (InPreset)
+	for (UPropertyAnimatorCoreBase* Animator : InAnimators)
+	{
+		if (!IsValid(Animator) || Animator->IsTemplate())
 		{
-			InPreset->OnPresetUnapplied(InAnimator, {InProperty});
+			continue;
 		}
-	}
-	else
-	{
-		Subsystem->LinkAnimatorProperty(InAnimator, InProperty, InMenuData->GetOptions().ShouldTransact());
 
-		if (InPreset)
+		FPropertyAnimatorCoreData AnimatorProperty(Animator->GetAnimatorActor(), InPropertyLocatorPath);
+
+		if (!AnimatorProperty.IsResolved() || !Animator->HasPropertySupport(AnimatorProperty))
 		{
-			InPreset->OnPresetApplied(InAnimator, {InProperty});
+			continue;
+		}
+
+		if (State == ECheckBoxState::Undetermined || Animator->IsPropertyLinked(AnimatorProperty))
+		{
+			Subsystem->UnlinkAnimatorProperty(Animator, AnimatorProperty, InMenuData->GetOptions().ShouldTransact());
+
+			if (InPreset)
+			{
+				InPreset->OnPresetUnapplied(Animator, {AnimatorProperty});
+			}
+		}
+		else
+		{
+			Subsystem->LinkAnimatorProperty(Animator, AnimatorProperty, InMenuData->GetOptions().ShouldTransact());
+
+			if (InPreset)
+			{
+				InPreset->OnPresetApplied(Animator, {AnimatorProperty});
+			}
 		}
 	}
 }
@@ -591,16 +626,30 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteDeleteAnimatorAction(UProperty
 	Subsystem->RemoveAnimator(InAnimator, InMenuData->GetOptions().ShouldTransact());
 }
 
-ECheckBoxState UE::PropertyAnimatorCoreEditor::Menu::GetAnimatorPresetState(const UPropertyAnimatorCoreBase* InAnimator, UPropertyAnimatorCorePropertyPreset* InPreset)
+ECheckBoxState UE::PropertyAnimatorCoreEditor::Menu::GetAnimatorPresetState(const TSet<UPropertyAnimatorCoreBase*>& InAnimators, UPropertyAnimatorCorePropertyPreset* InPreset)
 {
-	if (!IsValid(InAnimator) || InAnimator->IsTemplate() || !InPreset)
+	if (InAnimators.IsEmpty() || !InPreset)
 	{
 		return ECheckBoxState::Unchecked;
 	}
 
 	TSet<FPropertyAnimatorCoreData> SupportedProperties;
 	TSet<FPropertyAnimatorCoreData> AppliedProperties;
-	InPreset->GetAppliedPresetProperties(InAnimator, SupportedProperties, AppliedProperties);
+
+	for (UPropertyAnimatorCoreBase* Animator : InAnimators)
+	{
+		if (!IsValid(Animator) || Animator->IsTemplate())
+		{
+			continue;
+		}
+
+		TSet<FPropertyAnimatorCoreData> AnimatorSupportedProperties;
+		TSet<FPropertyAnimatorCoreData> AnimatorAppliedProperties;
+		InPreset->GetAppliedPresetProperties(Animator, AnimatorSupportedProperties, AnimatorAppliedProperties);
+
+		SupportedProperties.Append(AnimatorSupportedProperties);
+		AppliedProperties.Append(AnimatorAppliedProperties);
+	}
 
 	if (!SupportedProperties.IsEmpty() && SupportedProperties.Num() == AppliedProperties.Num())
 	{
@@ -622,15 +671,17 @@ ECheckBoxState UE::PropertyAnimatorCoreEditor::Menu::GetLastAnimatorCreatedPrese
 
 	TOptional<ECheckBoxState> AnimatorsState;
 
-	for (const UPropertyAnimatorCoreBase* LastCreatedAnimator : InMenuData->GetLastCreatedAnimators())
+	for (UPropertyAnimatorCoreBase* LastCreatedAnimator : InMenuData->GetLastCreatedAnimators())
 	{
 		if (LastCreatedAnimator->GetClass() == InAnimator->GetClass())
 		{
+			TSet<UPropertyAnimatorCoreBase*> Animators {LastCreatedAnimator};
+
 			if (!AnimatorsState.IsSet())
 			{
-				AnimatorsState = GetAnimatorPresetState(LastCreatedAnimator, InPreset);
+				AnimatorsState = GetAnimatorPresetState(Animators, InPreset);
 			}
-			else if (GetAnimatorPresetState(LastCreatedAnimator, InPreset) != AnimatorsState.GetValue())
+			else if (GetAnimatorPresetState(Animators, InPreset) != AnimatorsState.GetValue())
 			{
 				AnimatorsState = ECheckBoxState::Undetermined;
 				break;
@@ -639,6 +690,49 @@ ECheckBoxState UE::PropertyAnimatorCoreEditor::Menu::GetLastAnimatorCreatedPrese
 	}
 
 	return AnimatorsState.Get(ECheckBoxState::Unchecked);
+}
+
+ECheckBoxState UE::PropertyAnimatorCoreEditor::Menu::GetAnimatorPropertyLinkState(const TSet<UPropertyAnimatorCoreBase*>& InAnimators, const FString& InPropertyLocatorPath)
+{
+	if (InAnimators.IsEmpty())
+	{
+		return ECheckBoxState::Undetermined;
+	}
+
+	ECheckBoxState State = ECheckBoxState::Undetermined;
+	for (const UPropertyAnimatorCoreBase* Animator : InAnimators)
+	{
+		if (!IsValid(Animator) || Animator->IsTemplate())
+		{
+			continue;
+		}
+
+		ECheckBoxState AnimatorState = ECheckBoxState::Undetermined;
+		FPropertyAnimatorCoreData AnimatorProperty(Animator->GetAnimatorActor(), InPropertyLocatorPath);
+
+		if (IsAnimatorPropertyLinked(Animator, AnimatorProperty))
+		{
+			AnimatorState = ECheckBoxState::Checked;
+		}
+		else
+		{
+			AnimatorState = ECheckBoxState::Unchecked;
+		}
+
+		if (State == ECheckBoxState::Undetermined)
+		{
+			State = AnimatorState;
+			continue;
+		}
+
+		if (AnimatorState != State)
+		{
+			State = ECheckBoxState::Undetermined;
+			break;
+		}
+	}
+
+	return State;
 }
 
 bool UE::PropertyAnimatorCoreEditor::Menu::IsAnimatorPresetLinked(UPropertyAnimatorCoreBase* InAnimator, UPropertyAnimatorCorePropertyPreset* InPreset)
@@ -730,6 +824,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSubmenu(UToolMenu* InM
 		{
 			const FString MenuName = SupportedProperty.GetPropertyDisplayName();
 			const FText MenuLabel = FText::FromString(MenuName + TEXT(" (") + SupportedProperty.GetLeafPropertyTypeName().ToString() + TEXT(")"));
+			const FString PropertyLocatorPath = SupportedProperty.GetPropertyLocatorPath();
 
 			// Create action (creates an animator and links the property)
 			PropertySection.AddMenuEntry(
@@ -738,7 +833,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSubmenu(UToolMenu* InM
 				, LOCTEXT("NewAnimatorPropertySection.Tooltip", "Create this animator using this property")
 				, FSlateIcon()
 				, FUIAction(
-					FExecuteAction::CreateLambda(&ExecuteNewAnimatorPropertyAction, InAnimator, SupportedProperty, InMenuData)
+					FExecuteAction::CreateLambda(&ExecuteNewAnimatorPropertyAction, InAnimator, PropertyLocatorPath, InMenuData)
 					, FCanExecuteAction()
 					, FIsActionChecked()
 					, FIsActionButtonVisible::CreateLambda(&IsLastAnimatorCreatedActionHidden, InAnimator, InMenuData)
@@ -752,9 +847,9 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSubmenu(UToolMenu* InM
 				, LOCTEXT("LinkLastCreatedAnimatorPropertySection.Tooltip", "Link this property to the last created animator")
 				, FSlateIcon()
 				, FUIAction(
-					FExecuteAction::CreateLambda(&ExecuteLinkLastCreatedAnimatorPropertyAction, InAnimator, SupportedProperty, InMenuData)
+					FExecuteAction::CreateLambda(&ExecuteLinkLastCreatedAnimatorPropertyAction, InAnimator, PropertyLocatorPath, InMenuData)
 					, FCanExecuteAction()
-					, FIsActionChecked::CreateLambda(&IsLastAnimatorCreatedPropertyLinked, InAnimator, SupportedProperty, InMenuData)
+					, FIsActionChecked::CreateLambda(&IsLastAnimatorCreatedPropertyLinked, InAnimator, PropertyLocatorPath, InMenuData)
 					, FIsActionButtonVisible::CreateLambda(&IsLastAnimatorCreatedActionVisible, InAnimator, InMenuData)
 				)
 				, EUserInterfaceActionType::ToggleButton
@@ -763,11 +858,10 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSubmenu(UToolMenu* InM
 	}
 }
 
-void UE::PropertyAnimatorCoreEditor::Menu::FillLinkAnimatorSubmenu(UToolMenu* InMenu, UPropertyAnimatorCoreBase* InAnimator, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
+void UE::PropertyAnimatorCoreEditor::Menu::FillLinkAnimatorSubmenu(UToolMenu* InMenu, const TSet<UPropertyAnimatorCoreBase*>& InAnimators, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
 {
 	if (!InMenu
-		|| !IsValid(InAnimator)
-		|| InAnimator->IsTemplate()
+		|| InAnimators.IsEmpty()
 		|| InMenuData->GetContext().IsEmpty())
 	{
 		return;
@@ -783,9 +877,14 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillLinkAnimatorSubmenu(UToolMenu* In
 
 	TSet<UPropertyAnimatorCorePresetBase*> SupportedPresets = Subsystem->GetAvailablePresets(UPropertyAnimatorCorePropertyPreset::StaticClass());
 
-	for (const AActor* Actor : InMenuData->GetContext().GetActors())
+	for (const UPropertyAnimatorCoreBase* Animator : InAnimators)
 	{
-		SupportedPresets = SupportedPresets.Intersect(Subsystem->GetSupportedPresets(Actor, InAnimator, UPropertyAnimatorCorePropertyPreset::StaticClass()));
+		if (!IsValid(Animator) || Animator->IsTemplate())
+		{
+			continue;
+		}
+
+		SupportedPresets = SupportedPresets.Intersect(Subsystem->GetSupportedPresets(Animator->GetAnimatorActor(), Animator, UPropertyAnimatorCorePropertyPreset::StaticClass()));
 	}
 
 	constexpr bool bCloseMenuAfterSelection = false;
@@ -806,7 +905,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillLinkAnimatorSubmenu(UToolMenu* In
 			MenuName
 			, MenuLabel
 			, MenuTooltip
-			, FNewToolMenuDelegate::CreateLambda(&FillPresetAnimatorSubmenu, InAnimator, Cast<UPropertyAnimatorCorePropertyPreset>(SupportedPreset), InMenuData)
+			, FNewToolMenuDelegate::CreateLambda(&FillPresetAnimatorSubmenu, InAnimators, Cast<UPropertyAnimatorCorePropertyPreset>(SupportedPreset), InMenuData)
 			, bOpenOnClick
 			, FSlateIcon()
 			, bCloseMenuAfterSelection
@@ -815,10 +914,25 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillLinkAnimatorSubmenu(UToolMenu* In
 
 	FToolMenuSection& PropertySection = InMenu->FindOrAddSection(TEXT("Properties"), LOCTEXT("LinkAnimatorPropertiesSection.Label", "Properties"));
 
+	bool bFirstAnimator = true;
 	TSet<FPropertyAnimatorCoreData> SupportedProperties;
-	for (const FPropertyAnimatorCoreData& Property : InMenuData->GetContext().GetProperties())
+	for (const UPropertyAnimatorCoreBase* Animator : InAnimators)
 	{
-		InAnimator->GetPropertiesSupported(Property, SupportedProperties, /** SearchDepth */3);
+		for (const FPropertyAnimatorCoreData& Property : InMenuData->GetContext().GetProperties())
+		{
+			TSet<FPropertyAnimatorCoreData> AnimatorSupportedProperties;
+			Animator->GetPropertiesSupported(Property, AnimatorSupportedProperties, /** SearchDepth */3);
+
+			if (bFirstAnimator)
+			{
+				SupportedProperties = AnimatorSupportedProperties;
+				bFirstAnimator = false;
+			}
+			else
+			{
+				SupportedProperties = SupportedProperties.Intersect(AnimatorSupportedProperties);
+			}
+		}
 	}
 
 	UPropertyAnimatorCorePropertyPreset* Empty = nullptr;
@@ -826,23 +940,24 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillLinkAnimatorSubmenu(UToolMenu* In
 	{
 		const FString MenuName = SupportedProperty.GetPropertyDisplayName();
 		const FText MenuLabel = FText::FromString(MenuName + TEXT(" (") + SupportedProperty.GetLeafPropertyTypeName().ToString() + TEXT(")"));
-
+		const FString PropertyLocatorPath = SupportedProperty.GetPropertyLocatorPath();
+		
 		PropertySection.AddMenuEntry(
 			FName(MenuName)
 			, MenuLabel
 			, LOCTEXT("LinkAnimatorPropertySection.Tooltip", "Link or unlink this property from the animator")
 			, FSlateIcon()
 			, FUIAction(
-				FExecuteAction::CreateLambda(&ExecuteLinkAnimatorPropertyAction, InAnimator, SupportedProperty, Empty, InMenuData)
-				, FCanExecuteAction::CreateLambda(&IsAnimatorLinkPropertyAllowed, InAnimator, SupportedProperty)
-				, FIsActionChecked::CreateLambda(&IsAnimatorPropertyLinked, InAnimator, SupportedProperty)
+				FExecuteAction::CreateLambda(&ExecuteLinkAnimatorPropertyAction, InAnimators, PropertyLocatorPath, Empty, InMenuData)
+				, FCanExecuteAction::CreateLambda(&IsAnimatorLinkPropertyAllowed, InAnimators, PropertyLocatorPath)
+				, FGetActionCheckState::CreateLambda(&GetAnimatorPropertyLinkState, InAnimators, PropertyLocatorPath)
 			)
 			, EUserInterfaceActionType::ToggleButton
 		);
 	}
 }
 
-void UE::PropertyAnimatorCoreEditor::Menu::FillPresetAnimatorSubmenu(UToolMenu* InMenu, UPropertyAnimatorCoreBase* InAnimator, UPropertyAnimatorCorePropertyPreset* InPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
+void UE::PropertyAnimatorCoreEditor::Menu::FillPresetAnimatorSubmenu(UToolMenu* InMenu, const TSet<UPropertyAnimatorCoreBase*>& InAnimators, UPropertyAnimatorCorePropertyPreset* InPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
 {
 	if (!InMenu)
 	{
@@ -855,9 +970,9 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillPresetAnimatorSubmenu(UToolMenu* 
 		, LOCTEXT("LinkAllPresetProperty.Tooltip", "Link all properties from this preset")
 		, FSlateIcon()
 		, FUIAction(
-			FExecuteAction::CreateLambda(&ExecuteLinkAnimatorPresetAction, InAnimator, InPreset, InMenuData)
+			FExecuteAction::CreateLambda(&ExecuteLinkAnimatorPresetAction, InAnimators, InPreset, InMenuData)
 			, FCanExecuteAction()
-			, FGetActionCheckState::CreateLambda(&GetAnimatorPresetState, InAnimator, InPreset)
+			, FGetActionCheckState::CreateLambda(&GetAnimatorPresetState, InAnimators, InPreset)
 		)
 		, EUserInterfaceActionType::ToggleButton
 	);
@@ -871,14 +986,36 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillPresetAnimatorSubmenu(UToolMenu* 
 	const FToolMenuEntry SeparatorEntry = FToolMenuEntry::InitSeparator(TEXT("PresetSeparator"));
 	InMenu->AddMenuEntry(SeparatorEntry.Name, SeparatorEntry);
 
+	bool bFirstAnimator = true;
 	TSet<FPropertyAnimatorCoreData> SupportedProperties;
-	InPreset->GetSupportedPresetProperties(InAnimator->GetAnimatorActor(), InAnimator, SupportedProperties);
 
+	for (UPropertyAnimatorCoreBase* Animator : InAnimators)
+	{
+		if (!IsValid(Animator) || Animator->IsTemplate())
+		{
+			continue;
+		}
+
+		TSet<FPropertyAnimatorCoreData> AnimatorSupportedProperties;
+		InPreset->GetSupportedPresetProperties(Animator->GetAnimatorActor(), Animator, AnimatorSupportedProperties);
+
+		if (bFirstAnimator)
+		{
+			SupportedProperties = AnimatorSupportedProperties;
+			bFirstAnimator = false;
+		}
+		else
+		{
+			SupportedProperties = SupportedProperties.Intersect(AnimatorSupportedProperties);
+		}
+	}
+	
 	for (const FPropertyAnimatorCoreData& SupportedProperty : SupportedProperties)
 	{
 		const FString MenuName = SupportedProperty.GetPropertyDisplayName();
 		const FText MenuLabel = FText::FromString(MenuName + TEXT(" (") + SupportedProperty.GetLeafPropertyTypeName().ToString() + TEXT(")"));
 		const FText MenuTooltip = LOCTEXT("LinkPresetProperty.Tooltip", "Link this preset property");
+		const FString PropertyLocatorPath = SupportedProperty.GetPropertyLocatorPath();
 
 		const FToolMenuEntry SupportedPropertyEntry = FToolMenuEntry::InitMenuEntry(
 			FName(MenuName)
@@ -886,9 +1023,9 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillPresetAnimatorSubmenu(UToolMenu* 
 			, MenuTooltip
 			, FSlateIcon()
 			, FUIAction(
-				FExecuteAction::CreateLambda(&ExecuteLinkAnimatorPropertyAction, InAnimator, SupportedProperty, InPreset, InMenuData)
-				, FCanExecuteAction::CreateLambda(&IsAnimatorLinkPropertyAllowed, InAnimator, SupportedProperty)
-				, FIsActionChecked::CreateLambda(&IsAnimatorPropertyLinked, InAnimator, SupportedProperty)
+				FExecuteAction::CreateLambda(&ExecuteLinkAnimatorPropertyAction, InAnimators, PropertyLocatorPath, InPreset, InMenuData)
+				, FCanExecuteAction::CreateLambda(&IsAnimatorLinkPropertyAllowed, InAnimators, PropertyLocatorPath)
+				, FGetActionCheckState::CreateLambda(&GetAnimatorPropertyLinkState, InAnimators, PropertyLocatorPath)
 			)
 			, EUserInterfaceActionType::ToggleButton
 		);
@@ -969,14 +1106,15 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewPresetAnimatorSubmenu(UToolMen
 	{
 		const FString MenuName = PresetProperty.GetPropertyDisplayName();
 		const FText MenuLabel = FText::FromString(MenuName + TEXT(" (") + PresetProperty.GetLeafPropertyTypeName().ToString() + TEXT(")"));
-
+		const FString PropertyLocatorPath = PresetProperty.GetPropertyLocatorPath();
+		
 		const FToolMenuEntry CreatePropertyEntry = FToolMenuEntry::InitMenuEntry(
 			FName(TEXT("CreateProperty") + MenuName)
 			, MenuLabel
 			, LOCTEXT("CreateAnimatorPresetProperty.Tooltip", "Create this animator using this preset property")
 			, FSlateIcon()
 			, FUIAction(
-				FExecuteAction::CreateLambda(&ExecuteNewAnimatorPropertyAction, InAnimator, PresetProperty, InMenuData)
+				FExecuteAction::CreateLambda(&ExecuteNewAnimatorPropertyAction, InAnimator, PropertyLocatorPath, InMenuData)
 				, FCanExecuteAction()
 				, FIsActionChecked()
 				, FIsActionButtonVisible::CreateLambda(&IsLastAnimatorCreatedActionHidden, InAnimator, InMenuData)
@@ -995,9 +1133,9 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewPresetAnimatorSubmenu(UToolMen
 			, LOCTEXT("LinkAnimatorPresetProperty.Tooltip", "Link this preset property to the last created animator")
 			, FSlateIcon()
 			, FUIAction(
-				FExecuteAction::CreateLambda(&ExecuteLinkLastCreatedAnimatorPropertyAction, InAnimator, PresetProperty, InMenuData)
+				FExecuteAction::CreateLambda(&ExecuteLinkLastCreatedAnimatorPropertyAction, InAnimator, PropertyLocatorPath, InMenuData)
 				, FCanExecuteAction()
-				, FIsActionChecked::CreateLambda(&IsLastAnimatorCreatedPropertyLinked, InAnimator, PresetProperty, InMenuData)
+				, FIsActionChecked::CreateLambda(&IsLastAnimatorCreatedPropertyLinked, InAnimator, PropertyLocatorPath, InMenuData)
 				, FIsActionButtonVisible::CreateLambda(&IsLastAnimatorCreatedActionVisible, InAnimator, InMenuData)
 			)
 			, EUserInterfaceActionType::ToggleButton
@@ -1021,19 +1159,41 @@ bool UE::PropertyAnimatorCoreEditor::Menu::IsAnimatorPropertyLinked(const UPrope
 	return InAnimator->IsPropertyLinked(InProperty);
 }
 
-bool UE::PropertyAnimatorCoreEditor::Menu::IsAnimatorLinkPropertyAllowed(const UPropertyAnimatorCoreBase* InAnimator, const FPropertyAnimatorCoreData& InProperty)
+bool UE::PropertyAnimatorCoreEditor::Menu::IsAnimatorLinkPropertyAllowed(const TSet<UPropertyAnimatorCoreBase*>& InAnimators, const FString& InPropertyLocatorPath)
 {
-	if (!IsValid(InAnimator) || InAnimator->IsTemplate())
+	if (InAnimators.IsEmpty())
 	{
 		return false;
 	}
 
-	// Only allow linking properties that are not yet linked and do not have any of their children linked
-	return (!InAnimator->IsPropertyLinked(InProperty) && InAnimator->GetInnerPropertiesLinked(InProperty).IsEmpty())
-		|| InAnimator->GetLinkedPropertyContext(InProperty) != nullptr;
+	bool bAllowed = false;
+
+	for (const UPropertyAnimatorCoreBase* Animator : InAnimators)
+	{
+		if (!IsValid(Animator) || Animator->IsTemplate())
+		{
+			continue;
+		}
+
+		FPropertyAnimatorCoreData AnimatorProperty(Animator->GetAnimatorActor(), InPropertyLocatorPath);
+		if (!AnimatorProperty.IsResolved())
+		{
+			continue;
+		}
+
+		// Only allow linking properties that are not yet linked and do not have any of their children linked
+		bAllowed |= (!Animator->IsPropertyLinked(AnimatorProperty) && Animator->GetInnerPropertiesLinked(AnimatorProperty).IsEmpty()) || Animator->GetLinkedPropertyContext(AnimatorProperty) != nullptr;
+
+		if (!bAllowed)
+		{
+			break;
+		}
+	}
+
+	return bAllowed;
 }
 
-bool UE::PropertyAnimatorCoreEditor::Menu::IsLastAnimatorCreatedPropertyLinked(const UPropertyAnimatorCoreBase* InAnimator, const FPropertyAnimatorCoreData& InProperty, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
+bool UE::PropertyAnimatorCoreEditor::Menu::IsLastAnimatorCreatedPropertyLinked(const UPropertyAnimatorCoreBase* InAnimator, const FString& InPropertyLocatorPath, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
 {
 	if (!IsValid(InAnimator)
 		|| !InAnimator->IsTemplate()
@@ -1044,8 +1204,13 @@ bool UE::PropertyAnimatorCoreEditor::Menu::IsLastAnimatorCreatedPropertyLinked(c
 
 	for (const UPropertyAnimatorCoreBase* LastCreatedAnimator : InMenuData->GetLastCreatedAnimators())
 	{
-		if (LastCreatedAnimator->GetClass() != InAnimator->GetClass()
-			|| !LastCreatedAnimator->IsPropertyLinked(InProperty))
+		if (LastCreatedAnimator->GetClass() != InAnimator->GetClass())
+		{
+			return false;
+		}
+
+		const FPropertyAnimatorCoreData Property(LastCreatedAnimator->GetAnimatorActor(), InPropertyLocatorPath);
+		if (!LastCreatedAnimator->IsPropertyLinked(Property))
 		{
 			return false;
 		}

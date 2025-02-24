@@ -35,7 +35,7 @@ enum class EPropertyAnimatorCoreEditorMenuType : uint8
 struct PROPERTYANIMATORCOREEDITOR_API FPropertyAnimatorCoreEditorMenuContext
 {
 	FPropertyAnimatorCoreEditorMenuContext() {}
-	explicit FPropertyAnimatorCoreEditorMenuContext(const TSet<UObject*>& InObjects, const TSet<FPropertyAnimatorCoreData>& InProperties);
+	explicit FPropertyAnimatorCoreEditorMenuContext(const TSet<UObject*>& InObjects, const TArray<FPropertyAnimatorCoreData>& InProperties);
 
 	const TSet<AActor*>& GetActors() const;
 	const TSet<FPropertyAnimatorCoreData>& GetProperties() const;

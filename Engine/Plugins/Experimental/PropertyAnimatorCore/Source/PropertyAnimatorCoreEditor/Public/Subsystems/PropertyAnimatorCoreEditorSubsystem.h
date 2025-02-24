@@ -66,7 +66,7 @@ protected:
 	bool IsControlPropertyLinked(TWeakPtr<IDetailTreeNode> InOwnerTreeNode, TSharedPtr<IPropertyHandle> InPropertyHandle) const;
 
 	/** Creates the context menu to display when selecting the animator icon */
-	TSharedRef<SWidget> GenerateContextMenuWidget(const FPropertyAnimatorCoreData& InProperty);
+	TSharedRef<SWidget> GenerateContextMenuWidget(const TArray<FPropertyAnimatorCoreData>& InProperties);
 
 	/** Extend the context menu on each property row in details panel with additional entries */
 	void ExtendPropertyRowContextMenu();
@@ -77,8 +77,8 @@ protected:
 	/** Fills the animator details view row context menu */
 	void FillAnimatorRowContextSection(UToolMenu* InToolMenu);
 
-	/** Convert a property handle to a property data */
-	TOptional<FPropertyAnimatorCoreData> GetPropertyData(TSharedPtr<IPropertyHandle> InPropertyHandle, bool bInFindMemberProperty = false) const;
+	/** Extracts property data along with owners from a property handle */
+	bool GetPropertiesFromHandle(const TSharedPtr<IPropertyHandle>& InPropertyHandle, TArray<FPropertyAnimatorCoreData>& OutProperties, bool bInFindMemberProperty = false) const;
 
 	FDelegateHandle OnGetGlobalRowExtensionHandle;
 

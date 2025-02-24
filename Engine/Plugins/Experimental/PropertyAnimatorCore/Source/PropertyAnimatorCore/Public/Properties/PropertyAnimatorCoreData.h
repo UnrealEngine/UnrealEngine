@@ -107,7 +107,7 @@ struct FPropertyAnimatorCoreData
 	}
 
 	/** Creates a single path that contains resolver, owner and properties for (de)serialization */
-	FString GetPropertyLocatorPath() const;
+	PROPERTYANIMATORCORE_API FString GetPropertyLocatorPath() const;
 
 	/** The member property name */
 	PROPERTYANIMATORCORE_API FName GetMemberPropertyName() const;

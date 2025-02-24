@@ -38,5 +38,5 @@ protected:
 
 	FReply OnCreatePropertyPresetClicked() const;
 
-	TWeakObjectPtr<UPropertyAnimatorCoreBase> AnimatorWeak;
+	TArray<TWeakObjectPtr<UPropertyAnimatorCoreBase>> AnimatorsWeak;
 };

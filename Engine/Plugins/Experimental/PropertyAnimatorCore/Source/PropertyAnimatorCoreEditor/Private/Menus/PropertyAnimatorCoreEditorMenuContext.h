@@ -7,6 +7,9 @@
 #include "UObject/Object.h"
 #include "PropertyAnimatorCoreEditorMenuContext.generated.h"
 
+class UPropertyAnimatorCoreBase;
+struct FPropertyAnimatorCoreData;
+
 /** Context passed in UToolMenu when generating entries with selected items */
 UCLASS()
 class UPropertyAnimatorCoreEditorMenuContext : public UObject
@@ -14,17 +17,28 @@ class UPropertyAnimatorCoreEditorMenuContext : public UObject
 	GENERATED_BODY()
 
 public:
-	const FPropertyAnimatorCoreData& GetPropertyData() const
+	const TArray<FPropertyAnimatorCoreData>& GetProperties() const
 	{
-		return PropertyData;
+		return Properties;
 	}
 
-	void SetPropertyData(const FPropertyAnimatorCoreData& InPropertyData)
+	void SetProperties(const TArray<FPropertyAnimatorCoreData>& InProperties)
 	{
-		PropertyData = InPropertyData;
+		Properties = InProperties;
+	}
+
+	const TSet<UPropertyAnimatorCoreBase*>& GetAnimators() const
+	{
+		return Animators;
+	}
+
+	void SetAnimators(const TSet<UPropertyAnimatorCoreBase*>& InAnimators)
+	{
+		Animators = InAnimators;
 	}
 
 protected:
-	/** The item this menu should apply to */
-	FPropertyAnimatorCoreData PropertyData;
+	/** The items this menu should apply to */
+	TArray<FPropertyAnimatorCoreData> Properties;
+	TSet<UPropertyAnimatorCoreBase*> Animators;
 };

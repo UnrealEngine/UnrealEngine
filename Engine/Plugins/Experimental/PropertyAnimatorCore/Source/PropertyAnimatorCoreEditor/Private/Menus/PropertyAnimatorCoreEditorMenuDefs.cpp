@@ -5,7 +5,7 @@
 #include "Animators/PropertyAnimatorCoreBase.h"
 #include "Components/PropertyAnimatorCoreComponent.h"
 
-FPropertyAnimatorCoreEditorMenuContext::FPropertyAnimatorCoreEditorMenuContext(const TSet<UObject*>& InObjects, const TSet<FPropertyAnimatorCoreData>& InProperties)
+FPropertyAnimatorCoreEditorMenuContext::FPropertyAnimatorCoreEditorMenuContext(const TSet<UObject*>& InObjects, const TArray<FPropertyAnimatorCoreData>& InProperties)
 {
 	auto AddActor = [this](AActor* InActor)
 	{

@@ -288,8 +288,9 @@ void UPropertyAnimatorCoreEditorSubsystem::OnGetGlobalRowExtension(const FOnGene
 
 void UPropertyAnimatorCoreEditorSubsystem::OnControlPropertyClicked(TWeakPtr<IDetailTreeNode> InOwnerTreeNode, TSharedPtr<IPropertyHandle> InPropertyHandle)
 {
-	TOptional<FPropertyAnimatorCoreData> PropertyData = GetPropertyData(InPropertyHandle);
-	if (!PropertyData.IsSet())
+	constexpr bool bFindMemberProperty = true;
+	TArray<FPropertyAnimatorCoreData> Properties;
+	if (!GetPropertiesFromHandle(InPropertyHandle, Properties, bFindMemberProperty))
 	{
 		return;
 	}
@@ -306,7 +307,7 @@ void UPropertyAnimatorCoreEditorSubsystem::OnControlPropertyClicked(TWeakPtr<IDe
 	FSlateApplication::Get().PushMenu(
 		ActiveWindow.ToSharedRef(),
 		FWidgetPath(),
-		GenerateContextMenuWidget(PropertyData.GetValue()),
+		GenerateContextMenuWidget(Properties),
 		MenuLocation,
 		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
 	);
@@ -314,8 +315,9 @@ void UPropertyAnimatorCoreEditorSubsystem::OnControlPropertyClicked(TWeakPtr<IDe
 
 bool UPropertyAnimatorCoreEditorSubsystem::IsControlPropertySupported(TWeakPtr<IDetailTreeNode> InOwnerTreeNode, TSharedPtr<IPropertyHandle> InPropertyHandle) const
 {
-	TOptional<FPropertyAnimatorCoreData> PropertyData = GetPropertyData(InPropertyHandle);
-	if (!PropertyData.IsSet())
+	constexpr bool bFindMemberProperty = true;
+	TArray<FPropertyAnimatorCoreData> Properties;
+	if (!GetPropertiesFromHandle(InPropertyHandle, Properties, bFindMemberProperty))
 	{
 		return false;
 	}
@@ -326,7 +328,15 @@ bool UPropertyAnimatorCoreEditorSubsystem::IsControlPropertySupported(TWeakPtr<I
 		return false;
 	}
 
-	return Subsystem->IsPropertySupported(PropertyData.GetValue());
+	for (FPropertyAnimatorCoreData& Property : Properties)
+	{
+		if (!Subsystem->IsPropertySupported(Property))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 bool UPropertyAnimatorCoreEditorSubsystem::IsControlPropertyVisible(TWeakPtr<IDetailTreeNode> InOwnerTreeNode, TSharedPtr<IPropertyHandle> InPropertyHandle) const
@@ -336,8 +346,9 @@ bool UPropertyAnimatorCoreEditorSubsystem::IsControlPropertyVisible(TWeakPtr<IDe
 
 bool UPropertyAnimatorCoreEditorSubsystem::IsControlPropertyLinked(TWeakPtr<IDetailTreeNode> InOwnerTreeNode, TSharedPtr<IPropertyHandle> InPropertyHandle) const
 {
-	TOptional<FPropertyAnimatorCoreData> PropertyData = GetPropertyData(InPropertyHandle);
-	if (!PropertyData.IsSet())
+	constexpr bool bFindMemberProperty = true;
+	TArray<FPropertyAnimatorCoreData> Properties;
+	if (!GetPropertiesFromHandle(InPropertyHandle, Properties, bFindMemberProperty))
 	{
 		return false;
 	}
@@ -348,23 +359,36 @@ bool UPropertyAnimatorCoreEditorSubsystem::IsControlPropertyLinked(TWeakPtr<IDet
 		return false;
 	}
 
-	for (const UPropertyAnimatorCoreBase* Controller : Subsystem->GetExistingAnimators(PropertyData.GetValue().GetOwningActor()))
+	bool bAnimated = false;
+	for (FPropertyAnimatorCoreData& Property : Properties)
 	{
-		if (Controller->IsPropertyLinked(PropertyData.GetValue()))
+		for (const UPropertyAnimatorCoreBase* Animator : Subsystem->GetExistingAnimators(Property.GetOwningActor()))
 		{
-			return true;
+			if (Animator->IsPropertyLinked(Property))
+			{
+				bAnimated |= true;
+			}
+			else if (!Animator->GetInnerPropertiesLinked(Property).IsEmpty())
+			{
+				bAnimated |= true;
+			}
+			else
+			{
+				bAnimated |= false;
+				break;
+			}
 		}
 
-		if (!Controller->GetInnerPropertiesLinked(PropertyData.GetValue()).IsEmpty())
+		if (!bAnimated)
 		{
-			return true;
+			break;
 		}
 	}
 
-	return false;
+	return bAnimated;
 }
 
-TSharedRef<SWidget> UPropertyAnimatorCoreEditorSubsystem::GenerateContextMenuWidget(const FPropertyAnimatorCoreData& InProperty)
+TSharedRef<SWidget> UPropertyAnimatorCoreEditorSubsystem::GenerateContextMenuWidget(const TArray<FPropertyAnimatorCoreData>& InProperties)
 {
 	UToolMenus* Menus = UToolMenus::Get();
 
@@ -383,7 +407,7 @@ TSharedRef<SWidget> UPropertyAnimatorCoreEditorSubsystem::GenerateContextMenuWid
 	}
 
 	UPropertyAnimatorCoreEditorMenuContext* MenuContext = NewObject<UPropertyAnimatorCoreEditorMenuContext>();
-	MenuContext->SetPropertyData(InProperty);
+	MenuContext->SetProperties(InProperties);
 
 	const FToolMenuContext ToolMenuContext(MenuContext);
 	return Menus->GenerateWidget(AnimatorExtensionMenuName, ToolMenuContext);
@@ -417,7 +441,7 @@ void UPropertyAnimatorCoreEditorSubsystem::FillAnimatorExtensionSection(UToolMen
 		return;
 	}
 
-	const FPropertyAnimatorCoreEditorMenuContext MenuContext({}, {Context->GetPropertyData()});
+	const FPropertyAnimatorCoreEditorMenuContext MenuContext({}, Context->GetProperties());
 	const FPropertyAnimatorCoreEditorMenuOptions MenuOptions(
 		{
 			EPropertyAnimatorCoreEditorMenuType::NewAdvanced
@@ -442,14 +466,14 @@ void UPropertyAnimatorCoreEditorSubsystem::FillAnimatorRowContextSection(UToolMe
 		return;
 	}
 
-	TOptional<FPropertyAnimatorCoreData> PropertyData = GetPropertyData(Context->PropertyHandles[0], true);
-
-	if (!PropertyData.IsSet())
+	constexpr bool bFindMemberProperty = true;
+	TArray<FPropertyAnimatorCoreData> Properties;
+	if (!GetPropertiesFromHandle(Context->PropertyHandles[0], Properties, bFindMemberProperty))
 	{
 		return;
 	}
 
-	const FPropertyAnimatorCoreEditorMenuContext MenuContext({}, {PropertyData.GetValue()});
+	const FPropertyAnimatorCoreEditorMenuContext MenuContext({}, Properties);
 	const FPropertyAnimatorCoreEditorMenuOptions MenuOptions(
 		{
 			EPropertyAnimatorCoreEditorMenuType::NewAdvanced
@@ -459,48 +483,42 @@ void UPropertyAnimatorCoreEditorSubsystem::FillAnimatorRowContextSection(UToolMe
 	FillAnimatorMenu(InToolMenu, MenuContext, MenuOptions);
 }
 
-TOptional<FPropertyAnimatorCoreData> UPropertyAnimatorCoreEditorSubsystem::GetPropertyData(TSharedPtr<IPropertyHandle> InPropertyHandle, bool bInFindMemberProperty) const
+bool UPropertyAnimatorCoreEditorSubsystem::GetPropertiesFromHandle(const TSharedPtr<IPropertyHandle>& InPropertyHandle, TArray<FPropertyAnimatorCoreData>& OutProperties, bool bInFindMemberProperty) const
 {
 	if (!InPropertyHandle.IsValid() || !InPropertyHandle->IsValidHandle())
 	{
-		return TOptional<FPropertyAnimatorCoreData>();
+		return false;
 	}
 
 	const FProperty* Property = InPropertyHandle->GetProperty();
 	if (!Property)
 	{
-		return TOptional<FPropertyAnimatorCoreData>();
+		return false;
 	}
 
-	TArray<UObject*> OutOwners;
-	InPropertyHandle->GetOuterObjects(OutOwners);
+	TArray<UObject*> Owners;
+	InPropertyHandle->GetOuterObjects(Owners);
 
-	if (OutOwners.Num() != 1)
+	if (Owners.IsEmpty() || !IsValid(Owners[0]))
 	{
-		return TOptional<FPropertyAnimatorCoreData>();
+		return false;
 	}
 
-	UObject* Owner = OutOwners[0];
-	if (!IsValid(Owner))
+	if (Owners[0]->IsA<UPropertyAnimatorCoreComponent>() || Owners[0]->GetTypedOuter<UPropertyAnimatorCoreComponent>())
 	{
-		return TOptional<FPropertyAnimatorCoreData>();
+		return false;
 	}
 
-	if (Owner->IsA<UPropertyAnimatorCoreComponent>() || Owner->GetTypedOuter<UPropertyAnimatorCoreComponent>())
-	{
-		return TOptional<FPropertyAnimatorCoreData>();
-	}
-
-	const FString OwnerPath = Owner->GetPathName();
+	const FString OwnerPath = Owners[0]->GetPathName();
 	if (OwnerPath.IsEmpty())
 	{
-		return TOptional<FPropertyAnimatorCoreData>();
+		return false;
 	}
 
 	const FString PropertyPath = InPropertyHandle->GeneratePathToProperty();
 	if (PropertyPath.IsEmpty())
 	{
-		return TOptional<FPropertyAnimatorCoreData>();
+		return false;
 	}
 
 	// Climbs up the tree to find a member property handle that is a direct child of an object property
@@ -524,18 +542,27 @@ TOptional<FPropertyAnimatorCoreData> UPropertyAnimatorCoreEditorSubsystem::GetPr
 
 	if (!MemberPropertyHandle.IsValid() || !MemberPropertyHandle->IsValidHandle())
 	{
-		return TOptional<FPropertyAnimatorCoreData>();
+		return false;
 	}
 
-	const FPropertyAnimatorCoreData PropertyData(Owner, MemberPropertyHandle->GetProperty(), nullptr);
+	FPropertyAnimatorCoreData PropertyData(Owners[0], MemberPropertyHandle->GetProperty(), nullptr);
 
 	// We need a setter to control a property
 	if (!PropertyData.HasSetter())
 	{
-		return TOptional<FPropertyAnimatorCoreData>();
+		return false;
 	}
 
-	return PropertyData;
+	OutProperties.Emplace(PropertyData);
+	for (int32 Index = 1; Index < Owners.Num(); Index++)
+	{
+		if (IsValid(Owners[Index]))
+		{
+			OutProperties.Emplace(FPropertyAnimatorCoreData(Owners[Index], MemberPropertyHandle->GetProperty(), nullptr));
+		}
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -4,6 +4,7 @@
 
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Menus/PropertyAnimatorCoreEditorMenuContext.h"
 #include "Presets/PropertyAnimatorCorePropertyPreset.h"
 #include "Styles/PropertyAnimatorCoreEditorStyle.h"
 #include "Subsystems/PropertyAnimatorCoreEditorSubsystem.h"
@@ -30,15 +31,12 @@ void FPropertyAnimatorCoreEditorDetailCustomization::CustomizeDetails(IDetailLay
 		return;
 	}
 
-	TArray<TWeakObjectPtr<UPropertyAnimatorCoreBase>> AnimatorsWeak = InDetailBuilder.GetObjectsOfTypeBeingCustomized<UPropertyAnimatorCoreBase>();
-	UPropertyAnimatorCoreBase* Animator = AnimatorsWeak.IsValidIndex(0) ? AnimatorsWeak[0].Get() : nullptr;
+	AnimatorsWeak = InDetailBuilder.GetObjectsOfTypeBeingCustomized<UPropertyAnimatorCoreBase>();
 
-	if (!Animator)
+	if (AnimatorsWeak.IsEmpty())
 	{
 		return;
 	}
-
-	AnimatorWeak = Animator;
 
 	IDetailPropertyRow* PropertyRow = InDetailBuilder.EditDefaultProperty(LinkedPropertiesHandle);
 
@@ -91,6 +89,7 @@ void FPropertyAnimatorCoreEditorDetailCustomization::CustomizeDetails(IDetailLay
 			.ContentPadding(2.f)
 			.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
 			.ToolTipText(LOCTEXT("CreatePropertyPreset", "Create a preset from these properties"))
+			.Visibility(AnimatorsWeak.Num() == 1 ? EVisibility::Visible : EVisibility::Collapsed)
 			.OnClicked(this, &FPropertyAnimatorCoreEditorDetailCustomization::OnCreatePropertyPresetClicked)
 			[
 				SNew(SImage)
@@ -133,9 +132,8 @@ void FPropertyAnimatorCoreEditorDetailCustomization::CustomizeDetails(IDetailLay
 TSharedRef<SWidget> FPropertyAnimatorCoreEditorDetailCustomization::GenerateLinkMenu()
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
-	UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();
 
-	if (!Animator || !ToolMenus)
+	if (AnimatorsWeak.IsEmpty() || !ToolMenus)
 	{
 		return SNullWidget::NullWidget;
 	}
@@ -148,20 +146,47 @@ TSharedRef<SWidget> FPropertyAnimatorCoreEditorDetailCustomization::GenerateLink
 		LinkPropertiesMenu->AddDynamicSection(TEXT("FillLinkPropertiesCustomizationMenu"), FNewToolMenuDelegate::CreateStatic(&FPropertyAnimatorCoreEditorDetailCustomization::FillLinkMenu));
 	}
 
-	return ToolMenus->GenerateWidget(MenuName, FToolMenuContext(Animator));
+	UPropertyAnimatorCoreEditorMenuContext* MenuContext = NewObject<UPropertyAnimatorCoreEditorMenuContext>();
+
+	TSet<UPropertyAnimatorCoreBase*> Animators;
+	Algo::Transform(AnimatorsWeak, Animators, [](const TWeakObjectPtr<UPropertyAnimatorCoreBase>& InAnimatorWeak)
+	{
+		return InAnimatorWeak.Get();
+	});
+	MenuContext->SetAnimators(Animators);
+	return ToolMenus->GenerateWidget(MenuName, FToolMenuContext(MenuContext));
 }
 
 void FPropertyAnimatorCoreEditorDetailCustomization::FillLinkMenu(UToolMenu* InToolMenu)
 {
 	UPropertyAnimatorCoreEditorSubsystem* AnimatorEditorSubsystem = UPropertyAnimatorCoreEditorSubsystem::Get();
-	UPropertyAnimatorCoreBase* Animator = InToolMenu->FindContext<UPropertyAnimatorCoreBase>();
+	const UPropertyAnimatorCoreEditorMenuContext* MenuContextObject = InToolMenu->FindContext<UPropertyAnimatorCoreEditorMenuContext>();
 
-	if (!Animator || !AnimatorEditorSubsystem)
+	if (!AnimatorEditorSubsystem || !MenuContextObject)
 	{
 		return;
 	}
 
-	const FPropertyAnimatorCoreEditorMenuContext MenuContext({Animator}, {});
+	TSet<UObject*> ContextObjects;
+	Algo::TransformIf(
+		MenuContextObject->GetAnimators(),
+		ContextObjects,
+		[](const UPropertyAnimatorCoreBase* InAnimator)
+		{
+			return IsValid(InAnimator);
+		},
+		[](UPropertyAnimatorCoreBase* InAnimator)
+		{
+			return InAnimator;
+		}
+	);
+
+	if (ContextObjects.IsEmpty())
+	{
+		return;
+	}
+
+	const FPropertyAnimatorCoreEditorMenuContext MenuContext(ContextObjects, {});
 	FPropertyAnimatorCoreEditorMenuOptions MenuOptions(
 		{
 			EPropertyAnimatorCoreEditorMenuType::Link
@@ -174,87 +199,114 @@ void FPropertyAnimatorCoreEditorDetailCustomization::FillLinkMenu(UToolMenu* InT
 
 bool FPropertyAnimatorCoreEditorDetailCustomization::IsAnyPropertyLinked() const
 {
-	const UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();
-	if (!Animator)
+	for (const TWeakObjectPtr<UPropertyAnimatorCoreBase>& AnimatorWeak : AnimatorsWeak)
 	{
-		return false;
+		const UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();
+		if (!Animator)
+		{
+			continue;
+		}
+
+		if (Animator->GetLinkedPropertiesCount() > 0)
+		{
+			return true;
+		}
 	}
 
-	return Animator->GetLinkedPropertiesCount() > 0;
+	return false;
 }
 
 ECheckBoxState FPropertyAnimatorCoreEditorDetailCustomization::IsPropertiesEnabled() const
 {
-	ECheckBoxState State = ECheckBoxState::Undetermined;
-
-	const UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();
-	if (!Animator)
+	TOptional<ECheckBoxState> State;
+	for (const TWeakObjectPtr<UPropertyAnimatorCoreBase>& AnimatorWeak : AnimatorsWeak)
 	{
-		return State;
-	}
-
-	int32 EnabledProperties = 0;
-	constexpr bool bResolve = false;
-	Animator->ForEachLinkedProperty<UPropertyAnimatorCoreContext>([&EnabledProperties](UPropertyAnimatorCoreContext* InOptions, const FPropertyAnimatorCoreData& InProperty)->bool
-	{
-		if (InOptions->IsAnimated())
+		UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();
+		if (!Animator)
 		{
-			EnabledProperties++;
+			continue;
 		}
-		return true;
-	}, bResolve);
 
-	const int32 LinkedProperties = Animator->GetLinkedPropertiesCount();
+		int32 EnabledProperties = 0;
+		constexpr bool bResolve = false;
+		Animator->ForEachLinkedProperty<UPropertyAnimatorCoreContext>([&EnabledProperties](UPropertyAnimatorCoreContext* InOptions, const FPropertyAnimatorCoreData& InProperty)->bool
+		{
+			if (InOptions->IsAnimated())
+			{
+				EnabledProperties++;
+			}
+			return true;
+		}, bResolve);
+		
+		const int32 LinkedProperties = Animator->GetLinkedPropertiesCount();
 
-	if (LinkedProperties > 0 && EnabledProperties == 0)
-	{
-		State = ECheckBoxState::Unchecked;
-	}
-	else if (LinkedProperties > 0 && EnabledProperties < LinkedProperties)
-	{
-		State = ECheckBoxState::Undetermined;
-	}
-	else
-	{
-		State = ECheckBoxState::Checked;
+		ECheckBoxState AnimatorState = ECheckBoxState::Undetermined;
+		if (LinkedProperties > 0 && EnabledProperties == 0)
+		{
+			AnimatorState = ECheckBoxState::Unchecked;
+		}
+		else if (LinkedProperties > 0 && EnabledProperties < LinkedProperties)
+		{
+			AnimatorState = ECheckBoxState::Undetermined;
+		}
+		else
+		{
+			AnimatorState = ECheckBoxState::Checked;
+		}
+
+		if (!State.IsSet())
+		{
+			State = AnimatorState;
+		}
+		else if (State.GetValue() != AnimatorState)
+		{
+			State = ECheckBoxState::Undetermined;
+			break;
+		}
 	}
 
-	return State;
+	return State.Get(ECheckBoxState::Undetermined);
 }
 
 void FPropertyAnimatorCoreEditorDetailCustomization::OnPropertiesEnabled(ECheckBoxState InNewState) const
 {
-	const UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();
-	if (!Animator)
-	{
-		return;
-	}
-
 	if (InNewState == ECheckBoxState::Undetermined)
 	{
 		return;
 	}
 
-	constexpr bool bResolve = false;
-	Animator->ForEachLinkedProperty<UPropertyAnimatorCoreContext>([InNewState](UPropertyAnimatorCoreContext* InOptions, const FPropertyAnimatorCoreData& InProperty)->bool
+	for (const TWeakObjectPtr<UPropertyAnimatorCoreBase>& AnimatorWeak : AnimatorsWeak)
 	{
-		InOptions->SetAnimated(InNewState == ECheckBoxState::Checked);
-		return true;
-	}, bResolve);
+		const UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();
+		if (!Animator)
+		{
+			continue;
+		}
+
+		constexpr bool bResolve = false;
+		Animator->ForEachLinkedProperty<UPropertyAnimatorCoreContext>([InNewState](UPropertyAnimatorCoreContext* InOptions, const FPropertyAnimatorCoreData& InProperty)->bool
+		{
+			InOptions->SetAnimated(InNewState == ECheckBoxState::Checked);
+			return true;
+		}, bResolve);
+	}
 }
 
 FReply FPropertyAnimatorCoreEditorDetailCustomization::UnlinkProperties() const
 {
-	UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();
-	if (!Animator)
-	{
-		return FReply::Handled();
-	}
-
 	if (UPropertyAnimatorCoreSubsystem* AnimatorSubsystem = UPropertyAnimatorCoreSubsystem::Get())
 	{
-		const TSet<FPropertyAnimatorCoreData> LinkedProperties = Animator->GetLinkedProperties();
-		AnimatorSubsystem->UnlinkAnimatorProperties(Animator, LinkedProperties, true);
+		for (const TWeakObjectPtr<UPropertyAnimatorCoreBase>& AnimatorWeak : AnimatorsWeak)
+		{
+			UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();	
+			if (!Animator)
+			{
+				continue;
+			}
+		
+			const TSet<FPropertyAnimatorCoreData> LinkedProperties = Animator->GetLinkedProperties();
+			AnimatorSubsystem->UnlinkAnimatorProperties(Animator, LinkedProperties, true);
+		}
 	}
 
 	return FReply::Handled();
@@ -262,7 +314,12 @@ FReply FPropertyAnimatorCoreEditorDetailCustomization::UnlinkProperties() const
 
 FReply FPropertyAnimatorCoreEditorDetailCustomization::OnCreatePropertyPresetClicked() const
 {
-	UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();
+	if (AnimatorsWeak.IsEmpty())
+	{
+		return FReply::Handled();
+	}
+
+	const UPropertyAnimatorCoreBase* Animator = AnimatorsWeak[0].Get();
 	if (!Animator)
 	{
 		return FReply::Handled();
