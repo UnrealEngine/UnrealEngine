@@ -1518,8 +1518,11 @@ void ScreenProbeIntegrateCS(
 				// SUBSTRATE_TODO: Abstract this more
 				FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(ScreenCoord.SvPosition, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 				const FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
-				const uint OffsetAddress = UnpackClosureOffsetAtIndex(Substrate.ClosureOffsetTexture[ScreenCoord.SvPosition], ScreenCoord.ClosureIndex, SubstratePixelHeader.ClosureCount);
-				SubstrateSeekClosure(SubstrateAddressing, OffsetAddress);
+				if (ScreenCoord.ClosureIndex > 0)
+				{
+					const uint OffsetAddress = UnpackClosureOffsetAtIndex(Substrate.ClosureOffsetTexture[ScreenCoord.SvPosition], ScreenCoord.ClosureIndex, SubstratePixelHeader.ClosureCount);
+					SubstrateSeekClosure(SubstrateAddressing, OffsetAddress);
+				}
 				FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Substrate.MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
 
 				FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V);
