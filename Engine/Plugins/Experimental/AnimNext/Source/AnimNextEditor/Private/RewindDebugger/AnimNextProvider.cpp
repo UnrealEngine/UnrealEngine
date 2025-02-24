@@ -12,27 +12,36 @@ FAnimNextProvider::FAnimNextProvider(TraceServices::IAnalysisSession& InSession)
 {
 }
 
-void FAnimNextProvider::AppendModule(uint64 InModuleInstanceId, uint64 InModuleAssetId, uint64 InOuterObjectId)
+void FAnimNextProvider::AppendInstance(uint64 InstanceId, uint64 HostInstanceId, uint64 AssetId, uint64 OuterObjectId)
 {
 	Session.WriteAccessCheck();
 
-	ComponentIdToModuleId.Add(InOuterObjectId, InModuleInstanceId);
+	if (HostInstanceId == 0)
+	{
+		ComponentIdToModuleId.Add(OuterObjectId, InstanceId);
+	}
 
 	TSharedRef<FDataInterfaceData> Data = MakeShared<FDataInterfaceData>(Session);
-	Data->InstanceId = InModuleInstanceId;
-	Data->AssetId = InModuleAssetId;
+	Data->InstanceId = InstanceId;
+	Data->HostInstanceId = HostInstanceId;
+	Data->OuterObjectId = OuterObjectId;
+	Data->AssetId = AssetId;
 
-	DataInterfaceData.Add( InModuleInstanceId, Data);
+	DataInterfaceData.Add(InstanceId, Data);
 }
 
 void FAnimNextProvider::AppendVariables(double ProfileTime, double RecordingTime, uint64 DataInterfaceId, const TArrayView<const uint8>& VariableData)
 {
-
 	Session.WriteAccessCheck();
 	
 	if (const TSharedRef<FDataInterfaceData>* Data = DataInterfaceData.Find(DataInterfaceId))
 	{
 		(*Data)->VariablesTimeline.AppendEvent(ProfileTime, TArray<uint8>(VariableData));
+		(*Data)->EndTime = RecordingTime;
+		if ((*Data)->StartTime < 0)
+		{
+			(*Data)->StartTime = RecordingTime;
+		}
 	}
 }
 
@@ -56,6 +65,21 @@ const FDataInterfaceData* FAnimNextProvider::GetDataInterfaceData(uint64 DataInt
 		return &**Data;
 	}
 	return nullptr;
+}
+
+void FAnimNextProvider::EnumerateChildInstances(uint64 InstanceId, TFunctionRef<void(const FDataInterfaceData&)> Callback) const
+{
+	Session.ReadAccessCheck();
+
+	for (auto& Data : DataInterfaceData)
+	{
+		const TSharedPtr<FDataInterfaceData>& Instance = Data.Value;
+		
+		if (Instance->HostInstanceId == InstanceId)
+		{
+			Callback(*Instance);
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

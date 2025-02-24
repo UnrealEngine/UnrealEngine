@@ -7,6 +7,7 @@
 #include "SEventTimelineView.h"
 #include "StructUtils/PropertyBag.h"
 #include "IDetailsView.h"
+#include "SEventTimelineView.h"
 
 #include "AnimNextModuleTrack.generated.h"
 
@@ -27,8 +28,12 @@ class FAnimNextModuleTrack : public RewindDebugger::FRewindDebuggerTrack
 {
 public:
 	FAnimNextModuleTrack(uint64 InObjectId);
+	FAnimNextModuleTrack(uint64 InObjectId, uint64 InstanceId);
 	virtual ~FAnimNextModuleTrack();
+	
+	TSharedPtr<SEventTimelineView::FTimelineEventData> GetExistenceRange() const { return ExistenceRange; }
 private:
+	virtual TSharedPtr<SWidget> GetTimelineViewInternal() override;
 	virtual bool UpdateInternal() override;
 	virtual TSharedPtr<SWidget> GetDetailsViewInternal() override { return DetailsView; }
 
@@ -39,13 +44,18 @@ private:
 	virtual void IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction) override;
 	virtual bool HandleDoubleClickInternal() override;
 
+	void Initialize();
 	UPropertyBagDetailsObject* InitializeDetailsObject();
-	
+
 	TSharedPtr<IDetailsView> DetailsView;
 	FSlateIcon Icon;
 	uint64 ObjectId;
+	uint64 InstanceId = 0; 
 	double PreviousScrubTime = -1.0;
 	TWeakObjectPtr<UPropertyBagDetailsObject> DetailsObjectWeakPtr;
+	TSharedPtr<SEventTimelineView::FTimelineEventData> ExistenceRange;
+
+	TArray<TSharedPtr<FAnimNextModuleTrack>> Children;
 };
 
 

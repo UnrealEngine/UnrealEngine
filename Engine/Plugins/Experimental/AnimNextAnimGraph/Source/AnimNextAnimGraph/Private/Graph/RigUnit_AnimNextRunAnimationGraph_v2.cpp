@@ -15,6 +15,7 @@
 #include "Injection/InjectionDataInterfaceHostAdapter.h"
 #include "TraitCore/TraitEventList.h"
 #include "Injection/AnimNextModuleInjectionComponent.h"
+#include "TraceAnimNextGraphInstances.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v2)
 
@@ -50,6 +51,7 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 		AnimationGraphComponent.ReleaseInstance(WorkData.WeakHost);
 		return;
 	}
+
 
 	// Release the instance if the host graph has changed
 	if(WorkData.WeakHost.IsValid() && !WorkData.WeakHost.Pin()->UsesAnimationGraph(HostGraph))
@@ -141,6 +143,9 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 
 	UpdateGraph(HostInstance, ExecuteContext.GetDeltaTime(), InputEventList, OutputEventList);
 	EvaluateGraph(HostInstance, RefPose, LOD, Result);
+	
+	TRACE_ANIMNEXT_MODULE(ModuleInstance);
+	TRACE_ANIMNEXT_GRAPHINSTANCES(HostInstance);
 
 	// We might have appended new input/output events, append them
 	{

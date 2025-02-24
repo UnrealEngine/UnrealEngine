@@ -7,6 +7,7 @@
 #include "Param/ParamType.h"
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "StructUtils/PropertyBag.h"
+#include "RewindDebugger/AnimNextTrace.h"
 #include "AnimNextDataInterfaceInstance.generated.h"
 
 class UAnimNextDataInterface;
@@ -22,6 +23,8 @@ USTRUCT()
 struct ANIMNEXT_API FAnimNextDataInterfaceInstance
 {
 	GENERATED_BODY()
+	
+	FAnimNextDataInterfaceInstance();
 
 	// Get the data interface asset that this instance represents
 	const UAnimNextDataInterface* GetDataInterface() const
@@ -66,6 +69,13 @@ struct ANIMNEXT_API FAnimNextDataInterfaceInstance
 
 	// Get the instance (graph, module etc.) that owns/hosts us
 	FAnimNextDataInterfaceInstance* GetHost() const { return HostInstance; }
+	
+#if ANIMNEXT_TRACE_ENABLED
+	uint64 GetUniqueId() const
+	{
+		return UniqueId;
+	}
+#endif 
 
 private:
 	// Helper function for GetVariable
@@ -89,4 +99,9 @@ protected:
 
 	friend UE::AnimNext::FInjectionInfo;
 	friend FAnimNextModuleInjectionComponent;
+	
+#if ANIMNEXT_TRACE_ENABLED
+	uint64 UniqueId;
+	volatile static int64 NextUniqueId;
+#endif 
 };

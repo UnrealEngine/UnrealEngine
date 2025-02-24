@@ -20,8 +20,8 @@ void FAnimNextAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 {
 	auto& Builder = Context.InterfaceBuilder;
 
-	Builder.RouteEvent(RouteId_Module, "AnimNext", "Module");
-	Builder.RouteEvent(RouteId_ModuleVariables, "AnimNext", "ModuleVariables");
+	Builder.RouteEvent(RouteId_Module, "AnimNext", "Instance");
+	Builder.RouteEvent(RouteId_InstanceVariables, "AnimNext", "InstanceVariables");
 }
 
 bool FAnimNextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -35,15 +35,16 @@ bool FAnimNextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 	{
 		case RouteId_Module:
 		{
-			uint64 ModuleInstanceId = EventData.GetValue<uint64>("ModuleInstanceId");
-			uint64 ModuleAssetId = EventData.GetValue<uint64>("ModuleAssetId");
+			uint64 InstanceId = EventData.GetValue<uint64>("InstanceId");
+			uint64 HostInstanceId = EventData.GetValue<uint64>("HostInstanceId");
+			uint64 AssetId = EventData.GetValue<uint64>("AssetId");
 			uint64 OuterObjectId = EventData.GetValue<uint64>("OuterObjectId");
-			Provider.AppendModule(ModuleInstanceId, ModuleAssetId, OuterObjectId);
+			Provider.AppendInstance(InstanceId, HostInstanceId, AssetId, OuterObjectId);
 			break;
 		}
-		case RouteId_ModuleVariables:
+		case RouteId_InstanceVariables:
 		{
-			uint64 ModuleInstanceId = EventData.GetValue<uint64>("ModuleInstanceId");
+			uint64 ModuleInstanceId = EventData.GetValue<uint64>("InstanceId");
 			uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 			double RecordingTime = EventData.GetValue<double>("RecordingTime");
 

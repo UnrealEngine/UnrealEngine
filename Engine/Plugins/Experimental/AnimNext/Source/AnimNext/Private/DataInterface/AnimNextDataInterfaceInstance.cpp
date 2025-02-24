@@ -4,6 +4,11 @@
 #include "Logging/StructuredLog.h"
 #include "Param/ParamUtils.h"
 
+#if ANIMNEXT_TRACE_ENABLED
+volatile int64 FAnimNextDataInterfaceInstance::NextUniqueId = 1;
+#endif
+
+
 namespace UE::AnimNext::Private
 {
 	// Utility functions for type conversion, adapted from UE::StructUtils::Private in PropertyBag.cpp
@@ -589,6 +594,13 @@ EPropertyBagResult FAnimNextDataInterfaceInstance::GetVariableInternal(FName InV
 
 	Desc->CachedProperty->CopyCompleteValue(OutResult.GetData(), Memory);
 	return EPropertyBagResult::Success;
+}
+
+FAnimNextDataInterfaceInstance::FAnimNextDataInterfaceInstance()
+{
+#if ANIMNEXT_TRACE_ENABLED
+	UniqueId = FPlatformAtomics::InterlockedIncrement(&NextUniqueId);
+#endif
 }
 
 uint8* FAnimNextDataInterfaceInstance::GetMemoryForVariable(int32 InVariableIndex, FName InVariableName, const FProperty* InVariableProperty) const

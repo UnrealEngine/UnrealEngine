@@ -20,7 +20,7 @@ private:
 	enum : uint16
 	{
 		RouteId_Module,
-		RouteId_ModuleVariables,
+		RouteId_InstanceVariables,
 	};
 
 	TraceServices::IAnalysisSession& Session;

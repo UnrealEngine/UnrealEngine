@@ -1,24 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AnimNextTrace.h"
+#include "RewindDebugger/AnimNextTrace.h"
 
 #include "ObjectTrace.h"
+#include "Chaos/ParticleDirtyFlags.h"
+#include "DataInterface/AnimNextDataInterfaceInstance.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Serialization/ObjectWriter.h"
 
 #if ANIMNEXT_TRACE_ENABLED
 
 
-UE_TRACE_EVENT_BEGIN(AnimNext, Module)
-	UE_TRACE_EVENT_FIELD(uint64, ModuleInstanceId)
+UE_TRACE_EVENT_BEGIN(AnimNext, Instance)
+	UE_TRACE_EVENT_FIELD(uint64, InstanceId)
+	UE_TRACE_EVENT_FIELD(uint64, HostInstanceId)
 	UE_TRACE_EVENT_FIELD(uint64, OuterObjectId)
-	UE_TRACE_EVENT_FIELD(uint64, ModuleAssetId)
+	UE_TRACE_EVENT_FIELD(uint64, AssetId)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(AnimNext, ModuleVariables)
+UE_TRACE_EVENT_BEGIN(AnimNext, InstanceVariables)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
 	UE_TRACE_EVENT_FIELD(double, RecordingTime)
-	UE_TRACE_EVENT_FIELD(uint64, ModuleInstanceId)
+	UE_TRACE_EVENT_FIELD(uint64, InstanceId)
 	UE_TRACE_EVENT_FIELD(uint8[], VariableData)
 UE_TRACE_EVENT_END()
 
@@ -26,82 +29,98 @@ UE_TRACE_CHANNEL_DEFINE(AnimNextChannel);
 
 namespace UE::AnimNext
 {
-	
-TSet<uint64> GTracedModules;
-FCriticalSection GTracedModulesLock;
+
+FCriticalSection GTracedInstancesLock;
+TSet<uint64> GTracedInstances;
 
 void FAnimNextTrace::Reset()
 {
-	GTracedModules.Empty();
+	GTracedInstances.Empty();
 }
 
-void FAnimNextTrace::OutputAnimNextModuleInstance(const FAnimNextModuleInstance* ModuleInstance)
+void FAnimNextTrace::OutputAnimNextInstance(const FAnimNextDataInterfaceInstance* DataInterface, const UObject* OuterObject)
 {
 	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AnimNextChannel);
-	if (!bChannelEnabled || ModuleInstance == nullptr)
+	if (!bChannelEnabled || DataInterface == nullptr)
 	{
 		return;
 	}
 
-	if (CANNOT_TRACE_OBJECT(ModuleInstance->GetObject()))
+	if (CANNOT_TRACE_OBJECT(OuterObject))
 	{
 		return;
 	}
-	uint64 ModuleId = ModuleInstance->GetHandle().GetUniqueId();
 	
+	uint64 InstanceId = DataInterface->GetUniqueId();
+
 	bool bTrace = false;
 
 	{
-		FScopeLock Lock(&GTracedModulesLock);
+		FScopeLock Lock(&GTracedInstancesLock);
 		
-		if (!GTracedModules.Contains(ModuleId))
+		if (!GTracedInstances.Contains(InstanceId))
 		{
-			GTracedModules.Add(ModuleId);
+			GTracedInstances.Add(InstanceId);
 			bTrace = true;
 		}
 	}
 
 	if (bTrace)
 	{
-		TRACE_OBJECT(ModuleInstance->GetObject());
-		TRACE_OBJECT(ModuleInstance->GetModule());
+		if (DataInterface->GetHost())
+		{
+			OutputAnimNextInstance(DataInterface->GetHost(), OuterObject);
+		}
+		
+		TRACE_OBJECT(OuterObject);
+		TRACE_OBJECT(DataInterface->GetDataInterface());
+		
+		const FAnimNextDataInterfaceInstance* HostInstance = DataInterface->GetHost();
 
-		UE_TRACE_LOG(AnimNext, Module, AnimNextChannel)
-			<< Module.ModuleInstanceId(ModuleId)
-			<< Module.OuterObjectId(FObjectTrace::GetObjectId(ModuleInstance->GetObject()))
-			<< Module.ModuleAssetId(FObjectTrace::GetObjectId(ModuleInstance->GetModule()));
+		UE_TRACE_LOG(AnimNext, Instance, AnimNextChannel)
+			<< Instance.InstanceId(InstanceId)
+			<< Instance.OuterObjectId(FObjectTrace::GetObjectId(OuterObject))
+			<< Instance.HostInstanceId(HostInstance ? HostInstance->GetUniqueId() : 0)
+			<< Instance.AssetId(FObjectTrace::GetObjectId(DataInterface->GetDataInterface()));
 	}
 }
 
-void FAnimNextTrace::OutputAnimNextModuleInstanceVariables(const FAnimNextModuleInstance* ModuleInstance)
+void FAnimNextTrace::OutputAnimNextVariables(const FAnimNextDataInterfaceInstance* Instance, const UObject* OuterObject)
 {
 	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AnimNextChannel);
-	if (!bChannelEnabled || ModuleInstance == nullptr)
+	if (!bChannelEnabled || Instance == nullptr || OuterObject == nullptr)
 	{
 		return;
 	}
 
-	if (CANNOT_TRACE_OBJECT(ModuleInstance->GetObject()))
+	uint64 InstanceId = Instance->GetUniqueId();
+
+	if (CANNOT_TRACE_OBJECT(OuterObject))
 	{
-		return;
+      	return;
 	}
-	uint64 ModuleId = ModuleInstance->GetHandle().GetUniqueId();
 
-	TRACE_ANIMNEXT_MODULE(ModuleInstance);
-
-	const FInstancedPropertyBag Variables = ModuleInstance->GetVariables();
+	OutputAnimNextInstance(Instance, OuterObject);
+	
+	FInstancedPropertyBag Variables = Instance->GetVariables();
+	TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = Variables.GetPropertyBagStruct()->GetPropertyDescs();
+	for(int i =0; i<PropertyDescs.Num(); i++)
+	{
+		uint8* ValueMemory = Instance->GetMemoryForVariable(i, PropertyDescs[i].Name, PropertyDescs[i].CachedProperty);
+		PropertyDescs[i].CachedProperty->CopySingleValue(const_cast<uint8*>(Variables.GetValue().GetMemory()) +  PropertyDescs[i].CachedProperty->GetOffset_ForInternal(), ValueMemory);
+	}
 
 	TArray<uint8> ArchiveData;
 	FObjectWriter Archive(ArchiveData);
 	const_cast<FInstancedPropertyBag&>(Variables).Serialize(Archive);
 
-	UE_TRACE_LOG(AnimNext, ModuleVariables, AnimNextChannel)
-			<< ModuleVariables.Cycle(FPlatformTime::Cycles64())
-			<< ModuleVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(ModuleInstance->GetObject()->GetWorld()))
-			<< ModuleVariables.ModuleInstanceId(ModuleId)
-			<< ModuleVariables.VariableData(ArchiveData.GetData(), ArchiveData.Num());
+	UE_TRACE_LOG(AnimNext, InstanceVariables, AnimNextChannel)
+			<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
+			<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
+			<< InstanceVariables.InstanceId(InstanceId)
+			<< InstanceVariables.VariableData(ArchiveData.GetData(), ArchiveData.Num());
 }
-
+	
 }
 
 #endif

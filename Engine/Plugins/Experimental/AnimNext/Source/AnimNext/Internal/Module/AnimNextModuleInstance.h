@@ -165,6 +165,11 @@ private:
 	// Flip proxy variable buffers then copy any dirty values
 	void CopyProxyVariables();
 
+#if ANIMNEXT_TRACE_ENABLED
+	// trace this module if it hasn't already been traced this frame
+	ANIMNEXT_API void Trace();
+#endif
+
 #if WITH_EDITOR
 	// Resets internal state if the module we are bound to is recompiled in editor
 	void OnModuleCompiled();
@@ -301,6 +306,10 @@ private:
 private:
 	// Adds the specified component and returns a reference to it
 	ANIMNEXT_API FAnimNextModuleInstanceComponent& AddComponentInternal(int32 ComponentNameHash, FName ComponentName, TInstancedStruct<FAnimNextModuleInstanceComponent>&& Component);
+
+#if ANIMNEXT_TRACE_ENABLED
+	bool bTracedThisFrame = false;
+#endif
 };
 
 template<>
@@ -345,3 +354,9 @@ const ComponentType* FAnimNextModuleInstance::TryGetComponent() const
 
 	return static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName));
 }
+
+#if ANIMNEXT_TRACE_ENABLED
+#define TRACE_ANIMNEXT_MODULE(ModuleInstance) ModuleInstance.Trace();
+#else
+#define TRACE_ANIMNEXT_MODULE(ModuleInstance)
+#endif

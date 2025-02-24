@@ -427,9 +427,22 @@ void FAnimNextModuleInstance::CopyProxyVariables()
 			PublicVariablesProxy.bIsDirty = false;
 		}
 	}
-	
-	TRACE_ANIMNEXT_MODULE_VARIABLES(this);
+
+#if ANIMNEXT_TRACE_ENABLED
+	bTracedThisFrame = false;
+#endif
 }
+
+#if ANIMNEXT_TRACE_ENABLED
+void FAnimNextModuleInstance::Trace()
+{
+	if (!bTracedThisFrame)
+	{
+		TRACE_ANIMNEXT_VARIABLES(this, Object);
+		bTracedThisFrame = true;
+	}
+}
+#endif
 
 const UAnimNextModule* FAnimNextModuleInstance::GetModule() const
 {
