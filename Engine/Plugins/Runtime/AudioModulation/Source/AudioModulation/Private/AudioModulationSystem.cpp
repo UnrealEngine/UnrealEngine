@@ -926,6 +926,20 @@ namespace AudioModulation
 			FBusHandle BusHandle = FBusHandle::Get(static_cast<FBusId>(ModId), RefProxies.Buses);
 			if (UnregisterModulator<FBusHandle>(BusHandle, RefModulators.BusMap, HandleId))
 			{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				if (RefModulators.BusMap.Find(BusHandle) == nullptr)
+				{
+					const FControlBusProxy& ControlBusProxy = BusHandle.FindProxy();
+					for (const FGeneratorHandle& GeneratorHandle : ControlBusProxy.GetGeneratorHandles())
+					{
+						UE_TRACE_LOG(Audio, ModulatingSourceDeactivate, AudioChannel)
+							<< ModulatingSourceDeactivate.DeviceId(AudioDeviceId)
+							<< ModulatingSourceDeactivate.SourceId(GeneratorHandle.GetId())
+							<< ModulatingSourceDeactivate.Timestamp(FPlatformTime::Cycles64());
+					}
+				}
+#endif
+
 				return;
 			}
 
