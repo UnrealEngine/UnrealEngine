@@ -227,7 +227,7 @@ void FValidatorBase::ValidationFinished(const bool bHasPassed)
 {
 	if(bHasPassed)
 	{
-		UE_LOG(LogValidatorsResult, Log, TEXT("[%s]: Task Succeeded!"), *GetValidatorName());
+		UE_LOG(LogValidatorsResult, Log, TEXT("[%s]: Task Succeeded! (%s)"), *GetValidatorName(), *FGenericPlatformTime::PrettyTime(RunTime));
 
 		if(Definition->bUsesIncrementalCache)
 		{

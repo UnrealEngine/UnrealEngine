@@ -2,34 +2,22 @@
 
 #pragma once
 
-#include "ValidatorBase.h"
+#include "ValidatorBaseAsync.h"
 #include "Tasks/Task.h"
 
-class FJsonValidator final : public FValidatorBase
+class FJsonValidator final : public FValidatorBaseAsync
 {
 public:
 	FJsonValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);
-	virtual bool Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
+
+	virtual void StartAsyncWork(const FString& CLDescription, const TArray<FSourceControlStateRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) override;
+
+protected:
+	bool ValidateJson(const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const UE::Tasks::FCancellationToken& InCancellationToken) const;
+	virtual void ParseDefinition(const FString& InDefinition) override;
 
 	virtual const FString& GetValidatorTypeName() const override
 	{
 		return SubmitToolParseConstants::JsonValidator;
 	}
-protected:
-	virtual void ParseDefinition(const FString& InDefinition) override;
-
-private:
-	virtual void Tick(float InDeltaTime) override;
-	virtual void StopInternalValidations() override;
-
-	bool HasWorkPending() const;
-
-	struct FJob
-	{
-		UE::Tasks::TTask<bool> Task;
-		UE::Tasks::FCancellationToken CancelToken;
-	};
-
-	TUniquePtr<FJob> CurrentJob;
-
 };

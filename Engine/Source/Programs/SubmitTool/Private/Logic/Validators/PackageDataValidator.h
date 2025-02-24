@@ -2,41 +2,27 @@
 
 #pragma once
 
-#include "ValidatorBase.h"
+#include "ValidatorBaseAsync.h"
 
 #include "ISourceControlChangelistState.h"
-#include "Tasks/Task.h"
 
-class FPackageDataValidator final : public FValidatorBase
+class FPackageDataValidator final : public FValidatorBaseAsync
 {
 public:
-	using FValidatorBase::FValidatorBase;
+	using FValidatorBaseAsync::FValidatorBaseAsync;
 
 	FPackageDataValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);
 	virtual ~FPackageDataValidator() = default;
 
+	virtual void StartAsyncWork(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
 private:
 
 	virtual void ParseDefinition(const FString& InDefinition) override;
 
-	virtual bool Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
-	virtual void Tick(float InDeltaTime) override;
-	virtual void StopInternalValidations() override;
+	
 
 	virtual const FString& GetValidatorTypeName() const override
 	{
 		return SubmitToolParseConstants::PackageDataValidator;
 	}
-
-	bool HasWorkPending() const;
-
-	void CheckForVirtualizedContent(const TArray<FSourceControlStateRef>& InFilteredFilesInCL);
-
-	struct FJob
-	{
-		UE::Tasks::TTask<bool> Task;
-		UE::Tasks::FCancellationToken CancelToken;
-	};
-
-	TArray<TUniquePtr<FJob>> CurrentJobs;
 };

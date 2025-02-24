@@ -2,32 +2,18 @@
 
 #pragma once
 
-#include "ValidatorBase.h"
-#include "Tasks/Task.h"
+#include "ValidatorBaseAsync.h"
 
-class FShaderValidator final : public FValidatorBase
+class FShaderValidator final : public FValidatorBaseAsync
 {
 public:		
 	FShaderValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);
-	virtual bool Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
+	virtual ~FShaderValidator() = default;
+
+	virtual void StartAsyncWork(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
 
 	virtual const FString& GetValidatorTypeName() const override
 	{
 		return SubmitToolParseConstants::ShaderValidator;
 	}
-	
-private:
-	virtual void Tick(float InDeltaTime) override;
-	virtual void StopInternalValidations() override;
-
-	bool HasWorkPending() const;
-
-	struct FJob
-	{
-		UE::Tasks::TTask<bool> Task;
-		UE::Tasks::FCancellationToken CancelToken;
-	};
-
-	TUniquePtr<FJob> CurrentJob;
-
 };
