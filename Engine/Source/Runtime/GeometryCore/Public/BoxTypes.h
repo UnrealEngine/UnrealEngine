@@ -488,7 +488,7 @@ struct TAxisAlignedBox3
 		return Contains(Box.Min) && Contains(Box.Max);
 	}
 
-	TVector<RealType> Clamp(const TVector<RealType>& V)
+	TVector<RealType> Clamp(const TVector<RealType>& V) const
 	{
 		return TVector<RealType>(
 			FMath::Clamp(V.X, Min.X, Max.X),
