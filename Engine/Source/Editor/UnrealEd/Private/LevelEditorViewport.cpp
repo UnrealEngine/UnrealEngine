@@ -4010,7 +4010,7 @@ private:
 	FLevelEditorViewportClient* PrevCurrentLevelEditingViewportClient;
 };
 
-bool FLevelEditorViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId DeviceId, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
+bool FLevelEditorViewportClient::InputAxis(const FInputKeyEventArgs& Args)
 {
 	if (bDisableInput)
 	{
@@ -4019,14 +4019,14 @@ bool FLevelEditorViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId
 
 	// Forward input axis events to the Editor World extension collection and give extensions an opportunity to consume input.
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-	FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(DeviceId);
+	FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(Args.InputDevice);
 
 	int32 ControllerId;
-	if (DeviceMapper.RemapUserAndDeviceToControllerId(UserId, ControllerId, DeviceId))
+	if (DeviceMapper.RemapUserAndDeviceToControllerId(UserId, ControllerId, Args.InputDevice))
 	{
 		UEditorWorldExtensionCollection& ExtensionCollection = *GEditor->GetEditorWorldExtensionsManager()->GetEditorWorldExtensions(GetWorld());
 		
-		if (ExtensionCollection.InputAxis(this, InViewport, ControllerId, Key, Delta, DeltaTime))
+		if (ExtensionCollection.InputAxis(this, Args.Viewport, ControllerId, Args.Key, Args.AmountDepressed, Args.DeltaTime))
 		{
 			return true;
 		}
@@ -4036,7 +4036,7 @@ bool FLevelEditorViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId
 
 	FScopedSetCurrentViewportClient( this );
 
-	return FEditorViewportClient::InputAxis(InViewport, DeviceId, Key, Delta, DeltaTime, NumSamples, bGamepad);
+	return FEditorViewportClient::InputAxis(Args);
 }
 
 

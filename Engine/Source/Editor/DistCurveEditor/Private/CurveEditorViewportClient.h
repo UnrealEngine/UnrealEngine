@@ -38,7 +38,7 @@ public:
 	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	virtual void MouseMove(FViewport* Viewport, int32 X, int32 Y) override;
 	virtual void CapturedMouseMove(FViewport* Viewport, int32 X, int32 Y) override;
-	virtual bool InputAxis(FViewport* Viewport, FInputDeviceId InputDevice, FKey Key, float Delta, float DeltaTime, int32 NumSamples = 1, bool bGamepad = false) override;
+	virtual bool InputAxis(const FInputKeyEventArgs& Args) override;
 
 	/** Exec handler */
 	void Exec(const TCHAR* Cmd);

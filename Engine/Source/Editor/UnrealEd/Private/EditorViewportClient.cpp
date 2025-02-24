@@ -4784,9 +4784,16 @@ FVector FEditorViewportClient::TranslateDelta( FKey InKey, float InDelta, bool I
 	return vec;
 }
 
-bool FEditorViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId DeviceID, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
+bool FEditorViewportClient::InputAxis(const FInputKeyEventArgs& Args)
 {
-	return Internal_InputAxis(InViewport, DeviceID, Key, Delta, DeltaTime, NumSamples, bGamepad);
+	return Internal_InputAxis(
+		Args.Viewport,
+		Args.InputDevice,
+		Args.Key,
+		Args.AmountDepressed,
+		Args.DeltaTime,
+		Args.NumSamples,
+		Args.IsGamepad());
 }
 
 bool FEditorViewportClient::Internal_InputAxis(FViewport* InViewport, FInputDeviceId DeviceID, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)

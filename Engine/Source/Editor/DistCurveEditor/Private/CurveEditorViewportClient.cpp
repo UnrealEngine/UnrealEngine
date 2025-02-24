@@ -805,13 +805,13 @@ void FCurveEditorViewportClient::CapturedMouseMove(FViewport* Viewport, int32 X,
 	MouseMove(Viewport, X, Y);
 }
 
-bool FCurveEditorViewportClient::InputAxis(FViewport* Viewport, FInputDeviceId InputDevice, FKey Key, float Delta, float DeltaTime, int32 NumSamples , bool bGamepad)
+bool FCurveEditorViewportClient::InputAxis(const FInputKeyEventArgs& Args)
 {
-	if (Key == EKeys::MouseX || Key == EKeys::MouseY)
+	if (Args.Key == EKeys::MouseX || Args.Key == EKeys::MouseY)
 	{
-		int32 X = Viewport->GetMouseX();
-		int32 Y = Viewport->GetMouseY();
-		MouseMove(Viewport, X, Y);
+		int32 X = Args.Viewport->GetMouseX();
+		int32 Y = Args.Viewport->GetMouseY();
+		MouseMove(Args.Viewport, X, Y);
 		return true;
 	}
 	return false;

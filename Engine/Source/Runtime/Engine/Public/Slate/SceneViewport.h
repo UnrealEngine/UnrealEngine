@@ -335,7 +335,7 @@ private:
 	 *
 	 * @param InKeysState	The key state containing the states of the modifier keys
 	 */
-	ENGINE_API void ApplyModifierKeys( const FModifierKeysState& InKeysState );
+	ENGINE_API void ApplyModifierKeys(const FModifierKeysState& InKeysState, const uint64 Timestamp);
 
 	/** Utility function to create an FReply that properly gets Focus and capture based on the settings*/
 	ENGINE_API FReply AcquireFocusAndCapture(FIntPoint MousePosition, EFocusCause FocusCause = EFocusCause::SetDirectly);

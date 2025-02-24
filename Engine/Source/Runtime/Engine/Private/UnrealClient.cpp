@@ -2539,6 +2539,26 @@ void FViewportClient::RequestInvalidateHitProxy(FViewport* Viewport)
 	Viewport->InvalidateHitProxy();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+bool FViewportClient::InputAxis(
+		FViewport* Viewport,
+		FInputDeviceId InputDevice,
+		FKey Key,
+		float Delta,
+		float DeltaTime,
+		int32 NumSamples,
+		bool bGamepad)
+{
+	// Note: Set the timestamp to 0u here to represent an "invalid" timestamp, since this older input axis
+	// function did not account for timestamps. If we initalized it to the current cycle count here,
+	// then deprecated code paths would always be considered "newer" then anything calling the newer API, where the timestamp
+	// is calculated when the actual slate input event is constructed. 
+	FInputKeyEventArgs Args(Viewport, InputDevice, Key, Delta, DeltaTime, NumSamples, 0u);
+
+	return InputAxis(Args);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 TOptional<TSharedRef<SWidget>> FViewportClient::MapCursor(FViewport* Viewport, const FCursorReply& CursorReply)
 {
 	return TOptional<TSharedRef<SWidget>>();

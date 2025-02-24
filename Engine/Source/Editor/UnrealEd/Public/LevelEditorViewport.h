@@ -200,7 +200,7 @@ public:
 	// FEditorViewportClient interface
 	UNREALED_API virtual void DrawCanvas( FViewport& InViewport, FSceneView& View, FCanvas& Canvas ) override;
 	UNREALED_API virtual bool InputKey(const FInputKeyEventArgs& InEventArgs) override;
-	UNREALED_API virtual bool InputAxis(FViewport* Viewport, FInputDeviceId DeviceId, FKey Key, float Delta, float DeltaTime, int32 NumSamples=1, bool bGamepad=false) override;
+	UNREALED_API virtual bool InputAxis(const FInputKeyEventArgs& Args) override;
 	UNREALED_API virtual EMouseCursor::Type GetCursor(FViewport* Viewport,int32 X,int32 Y) override;
 	UNREALED_API virtual void CapturedMouseMove(FViewport* InViewport, int32 InMouseX, int32 InMouseY) override;
 	UNREALED_API virtual void MouseMove(FViewport* InViewport, int32 x, int32 y) override;

@@ -599,7 +599,7 @@ public:
 	UNREALED_API virtual void RedrawRequested(FViewport* Viewport) override;
 	UNREALED_API virtual void RequestInvalidateHitProxy(FViewport* Viewport) override;
 	UNREALED_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
-	UNREALED_API virtual bool InputAxis(FViewport* Viewport, FInputDeviceId DeviceID, FKey Key, float Delta, float DeltaTime, int32 NumSamples=1, bool bGamepad=false) override;
+	UNREALED_API virtual bool InputAxis(const FInputKeyEventArgs& Args) override;
 	UNREALED_API virtual bool InputGesture(FViewport* Viewport, EGestureEvent GestureType, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice) override;
 	UNREALED_API virtual void ReceivedFocus(FViewport* Viewport) override;
 	UNREALED_API virtual void MouseEnter(FViewport* Viewport,int32 x, int32 y) override;

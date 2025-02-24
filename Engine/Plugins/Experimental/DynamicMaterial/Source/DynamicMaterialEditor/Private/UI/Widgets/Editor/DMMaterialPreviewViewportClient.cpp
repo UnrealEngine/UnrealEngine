@@ -93,13 +93,13 @@ bool FDMMaterialPreviewViewportClient::InputKey(const FInputKeyEventArgs& InEven
 		|| AdvancedPreviewScene->HandleInputKey(InEventArgs);
 }
 
-bool FDMMaterialPreviewViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId InDeviceId, FKey InKey, float InDelta, float InDeltaTime, int32 InNumSamples, bool bGamepad)
+bool FDMMaterialPreviewViewportClient::InputAxis(const FInputKeyEventArgs& InEventArgs)
 {
 	bool bResult = true;
 
 	if (!bDisableInput)
 	{
-		bResult = AdvancedPreviewScene->HandleViewportInput(InViewport, InDeviceId, InKey, InDelta, InDeltaTime, InNumSamples, bGamepad);
+		bResult = AdvancedPreviewScene->HandleViewportInput(InEventArgs.Viewport, InEventArgs.InputDevice, InEventArgs.Key, InEventArgs.AmountDepressed, InEventArgs.DeltaTime, InEventArgs.NumSamples, InEventArgs.IsGamepad());
 
 		if (bResult)
 		{
@@ -107,7 +107,7 @@ bool FDMMaterialPreviewViewportClient::InputAxis(FViewport* InViewport, FInputDe
 		}
 		else
 		{
-			bResult = FEditorViewportClient::InputAxis(InViewport, InDeviceId, InKey, InDelta, InDeltaTime, InNumSamples, bGamepad);
+			bResult = FEditorViewportClient::InputAxis(InEventArgs);
 		}
 	}
 

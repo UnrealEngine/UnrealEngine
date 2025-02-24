@@ -560,8 +560,12 @@ bool FTextureEditorViewportClient::InputKey(const FInputKeyEventArgs& InEventArg
 	return false;
 }
 
-bool FTextureEditorViewportClient::InputAxis(FViewport* Viewport, FInputDeviceId DeviceId, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
+bool FTextureEditorViewportClient::InputAxis(const FInputKeyEventArgs& InEventArgs)
 {
+	const FKey& Key = InEventArgs.Key;
+	FViewport* Viewport = InEventArgs.Viewport;
+	const float Delta = InEventArgs.AmountDepressed;
+	
 	if (Key == EKeys::MouseX || Key == EKeys::MouseY)
 	{
 		TSharedPtr<ITextureEditorToolkit> TextureEditorPinned = TextureEditorPtr.Pin();

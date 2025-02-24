@@ -749,7 +749,8 @@ bool UGameViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 		ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, EventArgs.InputDevice);
 		if (TargetPlayer && TargetPlayer->PlayerController)
 		{
-			bResult = TargetPlayer->PlayerController->InputKey(FInputKeyParams(EventArgs.Key, EventArgs.Event, static_cast<double>(EventArgs.AmountDepressed), EventArgs.IsGamepad(), EventArgs.InputDevice));
+			// TODO: Deprecate FInputKeyParams and use FInputKeyParams instead.
+			bResult = TargetPlayer->PlayerController->InputKey(FInputKeyParams(EventArgs.Key, EventArgs.Event, EventArgs.AmountDepressed, EventArgs.IsGamepad(), EventArgs.InputDevice));
 		}
 
 		// A gameviewport is always considered to have responded to a mouse buttons to avoid throttling
@@ -763,17 +764,21 @@ bool UGameViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 	return bResult;
 }
 
-bool UGameViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId InputDevice, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
+bool UGameViewportClient::InputAxis(const FInputKeyEventArgs& InArgs)
 {
 	if (IgnoreInput())
 	{
 		return false;
 	}
 
-	// Handle mapping controller id and key if needed
-	FInputKeyEventArgs EventArgs(InViewport, InputDevice, Key, IE_Axis);
+	// Handle mapping controller id and key if needed, which may need to mutate the args
+	FInputKeyEventArgs MutableEventArgs = InArgs;
 
-	RemapControllerInput(EventArgs);
+	FViewport* InViewport = MutableEventArgs.Viewport;
+	const bool bGamepad = MutableEventArgs.IsGamepad();
+	float Delta = MutableEventArgs.AmountDepressed;
+
+	RemapControllerInput(MutableEventArgs);
 
 #if WITH_EDITOR
 	if (bGamepad && InViewport)
@@ -791,7 +796,7 @@ bool UGameViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId InputD
 			{
 				if (UGameViewportClient* NextViewport = GEngine->GetNextPIEViewport(this))
 				{
-					const bool bResult = NextViewport->InputAxis(InViewport, InputDevice, Key, Delta, DeltaTime, NumSamples, bGamepad);
+					const bool bResult = NextViewport->InputAxis(MutableEventArgs);
 					return false;
 				}
 			}
@@ -799,7 +804,7 @@ bool UGameViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId InputD
 	}
 #endif
 	
-	OnInputAxisEvent.Broadcast(InViewport, EventArgs.ControllerId, EventArgs.Key, Delta, DeltaTime, NumSamples, EventArgs.IsGamepad());
+	OnInputAxisEvent.Broadcast(InViewport, MutableEventArgs.ControllerId, MutableEventArgs.Key, Delta, MutableEventArgs.DeltaTime, MutableEventArgs.NumSamples, MutableEventArgs.IsGamepad());
 	
 	bool bResult = false;
 
@@ -813,21 +818,21 @@ bool UGameViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId InputD
 			// route to subsystems that care
 			if (ViewportConsole != nullptr)
 			{
-				bResult = ViewportConsole->InputAxis(EventArgs.InputDevice, EventArgs.Key, Delta, DeltaTime, NumSamples, EventArgs.IsGamepad());
+				bResult = ViewportConsole->InputAxis(MutableEventArgs.InputDevice, MutableEventArgs.Key, Delta, MutableEventArgs.DeltaTime, MutableEventArgs.NumSamples, MutableEventArgs.IsGamepad());
 			}
 		
 			// Try the override callback, this may modify event args
 			if (!bResult && OnOverrideInputAxisEvent.IsBound())
 			{
-				bResult = OnOverrideInputAxisEvent.Execute(EventArgs, Delta, DeltaTime, NumSamples);
+				bResult = OnOverrideInputAxisEvent.Execute(MutableEventArgs, Delta, MutableEventArgs.DeltaTime, MutableEventArgs.NumSamples);
 			}
 
 			if (!bResult)
 			{
-				ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, EventArgs.InputDevice);
+				ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, MutableEventArgs.InputDevice);
 				if (TargetPlayer && TargetPlayer->PlayerController)
 				{
-					bResult = TargetPlayer->PlayerController->InputKey(FInputKeyParams(EventArgs.Key, (double)Delta, DeltaTime, NumSamples, EventArgs.IsGamepad(), EventArgs.InputDevice));
+					bResult = TargetPlayer->PlayerController->InputKey(FInputKeyParams(MutableEventArgs.Key, (double)Delta, MutableEventArgs.DeltaTime, MutableEventArgs.NumSamples, MutableEventArgs.IsGamepad(), MutableEventArgs.InputDevice));
 				}
 			}
 

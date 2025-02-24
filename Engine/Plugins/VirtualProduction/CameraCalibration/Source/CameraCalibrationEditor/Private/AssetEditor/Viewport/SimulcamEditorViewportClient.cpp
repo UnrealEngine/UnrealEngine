@@ -310,8 +310,12 @@ bool FSimulcamEditorViewportClient::InputChar(FViewport* Viewport, int32 Control
 	return false;
 }
 
-bool FSimulcamEditorViewportClient::InputAxis(FViewport* Viewport, FInputDeviceId DeviceID, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
+bool FSimulcamEditorViewportClient::InputAxis(const FInputKeyEventArgs& InEventArgs)
 {
+	const FKey& Key = InEventArgs.Key;
+	const float Delta = InEventArgs.AmountDepressed;
+	FViewport* Viewport = InEventArgs.Viewport;
+	
 	if (Key == EKeys::MouseX || Key == EKeys::MouseY)
 	{
 		if (ShouldUseMousePanning(Viewport))

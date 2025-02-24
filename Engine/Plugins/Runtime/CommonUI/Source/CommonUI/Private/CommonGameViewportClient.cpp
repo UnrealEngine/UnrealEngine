@@ -64,20 +64,20 @@ bool UCommonGameViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 	return Super::InputKey(EventArgs);
 }
 
-bool UCommonGameViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId InputDevice, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
+bool UCommonGameViewportClient::InputAxis(const FInputKeyEventArgs& Args)
 {
 	FReply RerouteResult = FReply::Unhandled();
 
-	if (!OnRerouteAxis().ExecuteIfBound(InputDevice, Key, Delta, RerouteResult))
+	if (!OnRerouteAxis().ExecuteIfBound(Args.InputDevice, Args.Key, Args.AmountDepressed, RerouteResult))
 	{
-		HandleRerouteAxis(InputDevice, Key, Delta, RerouteResult);
+		HandleRerouteAxis(Args.InputDevice, Args.Key, Args.AmountDepressed, RerouteResult);
 	}
 
 	if (RerouteResult.IsEventHandled())
 	{
 		return true;
 	}
-	return Super::InputAxis(InViewport, InputDevice, Key, Delta, DeltaTime, NumSamples, bGamepad);
+	return Super::InputAxis(Args);
 }
 
 bool UCommonGameViewportClient::InputTouch(FViewport* InViewport, int32 ControllerId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex)

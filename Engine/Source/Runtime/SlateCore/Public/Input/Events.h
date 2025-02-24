@@ -166,6 +166,7 @@ public:
 		, UserIndex(0)
 		, InputDeviceId(INPUTDEVICEID_NONE)
 		, EventPath(nullptr)
+		, EventTimestamp(FPlatformTime::Cycles64())	/* Initalize the timestamp of event input event to the current CPU cycle */
 	{ }
 
 	/**
@@ -180,6 +181,7 @@ public:
 		, UserIndex(InUserIndex)
 		, InputDeviceId(FInputDeviceId::CreateFromInternalId(InUserIndex))
 		, EventPath(nullptr)
+		, EventTimestamp(FPlatformTime::Cycles64())	/* Initalize the timestamp of event input event to the current CPU cycle */
 	{ }
 
 	FInputEvent(const FModifierKeysState& InModifierKeys, const FInputDeviceId InDeviceId, const bool bInIsRepeat)
@@ -187,6 +189,7 @@ public:
 		, bIsRepeat(bInIsRepeat)
 		, InputDeviceId(InDeviceId)
 		, EventPath(nullptr)
+		, EventTimestamp(FPlatformTime::Cycles64())	/* Initalize the timestamp of event input event to the current CPU cycle */
 	{
 		// Set the User Index to the PlatformUser ID by default for backwards compatibility
 		UserIndex = GetPlatformUserId().GetInternalId();
@@ -347,6 +350,22 @@ public:
 		return IPlatformInputDeviceMapper::Get().GetUserForInputDevice(InputDeviceId);
 	}
 
+	/**
+	 * @return The CPU cycle timestamp of when this input event was created.  
+	 */
+	uint64 GetEventTimestamp() const
+	{
+		return EventTimestamp;
+	}
+
+	/**
+	 * @return The amount of time in milliseconds which have passes since this input event was constructed
+	 */
+	double GetMillisecondsSinceEvent() const
+	{
+		return FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - EventTimestamp);
+	}
+
 	/** The event path provides additional context for handling */
 	SLATECORE_API FGeometry FindGeometry(const TSharedRef<SWidget>& WidgetToFind) const;
 
@@ -387,6 +406,11 @@ protected:
 
 	// Events are sent along paths. See (GetEventPath).
 	const FWidgetPath* EventPath;
+
+	// The timestamp of when this input event was recorded. This is the
+	// cycle at which this event was recorded, populated by FPlatformTime::Cycles64()
+	// at the time of construction.
+	uint64 EventTimestamp;
 };
 
 template<>

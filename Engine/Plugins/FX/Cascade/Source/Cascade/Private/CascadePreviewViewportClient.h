@@ -34,13 +34,13 @@ class FCascadeEdPreviewViewportClient : public FEditorViewportClient
 public:
 	/** Constructor */
 	FCascadeEdPreviewViewportClient(TWeakPtr<FCascade> InCascade, const TSharedRef<SCascadePreviewViewport>& InCascadeViewport);
-	~FCascadeEdPreviewViewportClient();
+	virtual ~FCascadeEdPreviewViewportClient() override;
 
 	/** FEditorViewportClient interface */
 	virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
 	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual bool InputKey(const FInputKeyEventArgs& InEventArgs) override;
-	virtual bool InputAxis(FViewport* Viewport, FInputDeviceId DeviceId, FKey Key, float Delta, float DeltaTime, int32 NumSamples = 1, bool bGamepad = false) override;
+	virtual bool InputAxis(const FInputKeyEventArgs& InEventArgs) override;
 	virtual FSceneInterface* GetScene() const override;
 	virtual FLinearColor GetBackgroundColor() const override;
 	virtual bool ShouldOrbitCamera() const override;

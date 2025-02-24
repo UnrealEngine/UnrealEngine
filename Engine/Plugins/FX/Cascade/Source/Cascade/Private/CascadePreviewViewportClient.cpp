@@ -659,20 +659,22 @@ static auto CVarCascadeDragSpeed = TAutoConsoleVariable<float>(TEXT("CascadeDrag
 static TAutoConsoleVariable<float> CVarCascadeRotateSpeed(TEXT("CascadeRotateSpeed"),0.005f,TEXT("Cascade drag speed."));
 static TAutoConsoleVariable<float> CVarCascadeScaleSpeed(TEXT("CascadeScaleSpeed"),1.0f,TEXT("Cascade scale speed."));
 
-bool FCascadeEdPreviewViewportClient::InputAxis(FViewport* InViewport, FInputDeviceId DeviceId, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
+bool FCascadeEdPreviewViewportClient::InputAxis(const FInputKeyEventArgs& Args)
 {
 	bool bHandled = false;
+
+	const float Delta = Args.AmountDepressed;
 
 	if (bManipulatingVectorField)
 	{
 		UParticleModuleVectorFieldLocal* VectorFieldModule = Cast<UParticleModuleVectorFieldLocal>(CascadePtr.Pin()->GetSelectedModule());
 		if (VectorFieldModule)
 		{
-			const float MoveX = ((Key == EKeys::MouseX) ? Delta : 0.0f) * DragX;
-			const float MoveY = ((Key == EKeys::MouseY) ? Delta : 0.0f) * DragY;
+			const float MoveX = ((Args.Key == EKeys::MouseX) ? Delta : 0.0f) * DragX;
+			const float MoveY = ((Args.Key == EKeys::MouseY) ? Delta : 0.0f) * DragY;
 			const float MoveAmount = MoveX + MoveY;
 
-			VectorFieldModule->PreEditChange(NULL);
+			VectorFieldModule->PreEditChange(nullptr);
 			if (WidgetMM == WMM_Translate)
 			{
 				VectorFieldModule->RelativeTranslation += (LocalManipulateDir * MoveAmount * CVarCascadeDragSpeed.GetValueOnGameThread());
@@ -695,12 +697,12 @@ bool FCascadeEdPreviewViewportClient::InputAxis(FViewport* InViewport, FInputDev
 	}
 	else
 	{
-		bHandled = FEditorViewportClient::InputAxis(InViewport,DeviceId,Key,Delta,DeltaTime,NumSamples,bGamepad);
+		bHandled = FEditorViewportClient::InputAxis(Args);
 	}
 
 	if (!IsRealtime() && !FMath::IsNearlyZero(Delta))
 	{
-		InViewport->Invalidate();
+		Args.Viewport->Invalidate();
 	}
 
 	return bHandled;

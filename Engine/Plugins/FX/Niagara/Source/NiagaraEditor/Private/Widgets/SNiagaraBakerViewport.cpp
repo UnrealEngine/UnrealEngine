@@ -101,8 +101,12 @@ public:
 		return true;
 	}
 
-	virtual bool InputAxis(FViewport* InViewport, FInputDeviceId InDeviceID, FKey Key, float Delta, float InDeltaTime, int32 InNumSamples, bool InbGamepad) override
+	virtual bool InputAxis(const FInputKeyEventArgs& Args) override
 	{
+		const FKey& Key = Args.Key;
+		FViewport* InViewport = Args.Viewport;
+		const float Delta = Args.AmountDepressed;
+		
 		// Viewport movement only enabled when preview is enabled otherwise there is no feedback
 		auto ViewModel = WeakViewModel.Pin();
 		UNiagaraBakerSettings* BakerSettings = ViewModel ? ViewModel->GetBakerSettings() : nullptr;

@@ -27,8 +27,7 @@ public:
 
 	//~ Begin FEditorViewportClient
 	virtual bool InputKey(const FInputKeyEventArgs& InEventArgs) override;
-	virtual bool InputAxis(FViewport* InViewport, FInputDeviceId InDeviceId, FKey InKey, float InDelta, float InDeltaTime,
-		int32 InNumSamples /* =1 */, bool bGamepad /* =false */) override;
+	virtual bool InputAxis(const FInputKeyEventArgs& InEventArgs) override;
 	virtual FLinearColor GetBackgroundColor() const override;
 	virtual void Tick(float InDeltaSeconds) override;
 	virtual bool ShouldOrbitCamera() const override;
