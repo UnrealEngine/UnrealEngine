@@ -5,7 +5,7 @@
 
 using namespace UE::Geometry;
 
-void UE::Geometry::TriangleToVertexIDs(const FDynamicMesh3* Mesh, const TArray<int>& TriangleIDs, TArray<int>& VertexIDsOut)
+void UE::Geometry::TriangleToVertexIDs(const FDynamicMesh3* Mesh, TConstArrayView<int> TriangleIDs, TArray<int>& VertexIDsOut)
 {
 	// if we are getting close to full mesh it is probably more efficient to use a bitmap...
 
@@ -50,7 +50,7 @@ void UE::Geometry::TriangleToVertexIDs(const FDynamicMesh3* Mesh, const TArray<i
 
 
 
-void UE::Geometry::VertexToTriangleOneRing(const FDynamicMesh3* Mesh, const TArray<int>& VertexIDs, TSet<int>& TriangleIDsOut)
+void UE::Geometry::VertexToTriangleOneRing(const FDynamicMesh3* Mesh, TConstArrayView<int> VertexIDs, TSet<int>& TriangleIDsOut)
 {
 	// for a TSet it is more efficient to just try to add each triangle twice, than it is to
 	// try to avoid duplicate adds with more complex mesh queries

@@ -20,7 +20,7 @@ namespace Geometry
 	 * @param TriangleIDs list of triangle IDs of Mesh
 	 * @param VertexIDsOut list of vertices contained by triangles
 	 */
-	GEOMETRYCORE_API void TriangleToVertexIDs(const FDynamicMesh3* Mesh, const TArray<int>& TriangleIDs, TArray<int>& VertexIDsOut);
+	GEOMETRYCORE_API void TriangleToVertexIDs(const FDynamicMesh3* Mesh, TConstArrayView<int> TriangleIDs, TArray<int>& VertexIDsOut);
 
 
 	/**
@@ -29,7 +29,7 @@ namespace Geometry
 	 * @param VertexIDs list of Vertex IDs of Mesh
 	 * @param TriangleIDsOut list of triangle IDs where any vertex of triangle touches an element of VertexIDs
 	 */
-	GEOMETRYCORE_API void VertexToTriangleOneRing(const FDynamicMesh3* Mesh, const TArray<int>& VertexIDs, TSet<int>& TriangleIDsOut);
+	GEOMETRYCORE_API void VertexToTriangleOneRing(const FDynamicMesh3* Mesh, TConstArrayView<int> VertexIDs, TSet<int>& TriangleIDsOut);
 
 
 	/**

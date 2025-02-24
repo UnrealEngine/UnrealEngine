@@ -25,6 +25,7 @@
 #include "Generators/RectangleMeshGenerator.h"
 
 #include "Changes/MeshVertexChange.h"
+#include "Changes/MeshRegionChange.h"
 
 #include "Sculpting/KelvinletBrushOp.h"
 #include "Sculpting/MeshSmoothingBrushOps.h"
@@ -121,7 +122,7 @@ void UMeshVertexSculptTool::Setup()
 	}
 
 	DynamicMeshComponent->SetInvalidateProxyOnChangeEnabled(false);
-	OnDynamicMeshComponentChangedHandle = DynamicMeshComponent->OnMeshVerticesChanged.AddUObject(this, &UMeshVertexSculptTool::OnDynamicMeshComponentChanged);
+	OnDynamicMeshComponentChangedHandle = DynamicMeshComponent->OnMeshRegionChanged.AddUObject(this, &UMeshVertexSculptTool::OnDynamicMeshComponentChanged);
 
 	FDynamicMesh3* SculptMesh = GetSculptMesh();
 	FAxisAlignedBox3d Bounds = SculptMesh->GetBounds(true);
@@ -1653,7 +1654,7 @@ void UMeshVertexSculptTool::WaitForPendingUndoRedo()
 	}
 }
 
-void UMeshVertexSculptTool::OnDynamicMeshComponentChanged(UDynamicMeshComponent* Component, const FMeshVertexChange* Change, bool bRevert)
+void UMeshVertexSculptTool::OnDynamicMeshComponentChanged(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert)
 {
 	// have to wait for any outstanding stamp update to finish...
 	WaitForPendingStampUpdate();
@@ -1664,7 +1665,10 @@ void UMeshVertexSculptTool::OnDynamicMeshComponentChanged(UDynamicMeshComponent*
 
 	// figure out the set of modified triangles
 	AccumulatedTriangleROI.Reset();
-	UE::Geometry::VertexToTriangleOneRing(Mesh, Change->Vertices, AccumulatedTriangleROI);
+	Change->ProcessChangeVertices(Mesh, [this, &Mesh](TConstArrayView<int32> Vertices)
+	{
+		UE::Geometry::VertexToTriangleOneRing(Mesh, Vertices, AccumulatedTriangleROI);
+	}, bRevert);
 
 	// start the normal recomputation
 	UndoNormalsFuture = Async(VertexSculptToolAsyncExecTarget, [this, Mesh]()

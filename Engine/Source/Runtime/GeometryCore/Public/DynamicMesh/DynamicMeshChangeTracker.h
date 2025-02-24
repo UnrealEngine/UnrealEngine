@@ -169,6 +169,9 @@ public:
 	/** store IDs of saved triangles in TrianglesOut. if bInitial=true, old triangles are stored, otherwise new triangles */
 	GEOMETRYCORE_API void GetSavedTriangleList(TArray<int>& TrianglesOut, bool bInitial) const;
 
+	/** store IDs of affected vertices in VerticesOut -- both vertices on saved triangles, and directly saved vertices. if bRevert=true, returns old vertex IDs, otherwise new IDs are returned. */
+	GEOMETRYCORE_API void GetAffectedVertices(TArray<int>& VerticesOut, bool bRevert) const;
+
 	/** run self-validity checks on internal data structures to test if change is well-formed */
 	GEOMETRYCORE_API void CheckValidity(EValidityCheckFailMode FailMode = EValidityCheckFailMode::Check) const;
 

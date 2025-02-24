@@ -21,6 +21,11 @@ void FMeshVertexChange::Revert(UObject* Object)
 	ChangeTarget->ApplyChange(this, true);
 }
 
+void FMeshVertexChange::ProcessChangeVertices(const FDynamicMesh3* ChangedMesh, TFunctionRef<void(TConstArrayView<int32>)> ProcessFn, bool bRevert) const
+{
+	// Note: Since the FMeshVertexChange doesn't change vertex IDs, we don't need to look at ChangedMesh or bRevert and can just pass the Vertices array
+	ProcessFn(Vertices);
+}
 
 FString FMeshVertexChange::ToString() const
 {

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Changes/MeshRegionChange.h"
 #include "CoreMinimal.h"
 #include "BaseDynamicMeshComponent.h"
 #include "MeshConversionOptions.h"
@@ -401,6 +402,13 @@ public:
 	 */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FMeshVerticesModified, UDynamicMeshComponent*, const FMeshVertexChange*, bool);
 	FMeshVerticesModified OnMeshVerticesChanged;
+
+	/**
+	 * This delegate fires when the mesh has been changed via an FMeshRegionChange-derived change -- FMeshChange, FMeshVertexChange, or FMeshReplacementChange
+	 * Note that in the case of an FMeshVertexChange, the OnMeshVerticesChanged delegate will also fire
+	 */
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FMeshRegionModified, UDynamicMeshComponent*, const FMeshRegionChangeBase*, bool);
+	FMeshRegionModified OnMeshRegionChanged;
 
 	/**
 	 * When a FMeshChange or FMeshVertexChange is applied, by default we currently fully invalidate the render proxy. However in certain

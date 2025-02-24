@@ -878,6 +878,24 @@ void FDynamicMeshChange::GetSavedTriangleList(TArray<int>& TrianglesOut, bool bI
 	}
 }
 
+void FDynamicMeshChange::GetAffectedVertices(TArray<int>& VerticesOut, bool bRevert) const
+{
+	const TArray<FChangeTriangle>& UseTris = (bRevert) ? OldTriangles : NewTriangles;
+	const TArray<FChangeVertex>& UseVerts = (bRevert) ? OldVertices : NewVertices;
+	TSet<int32> UniqueVIDs;
+	for (const FChangeTriangle& Tri : UseTris)
+	{
+		UniqueVIDs.Add(Tri.Vertices.A);
+		UniqueVIDs.Add(Tri.Vertices.B);
+		UniqueVIDs.Add(Tri.Vertices.C);
+	}
+	for (const FChangeVertex& Vert : UseVerts)
+	{
+		UniqueVIDs.Add(Vert.VertexID);
+	}
+	VerticesOut = UniqueVIDs.Array();
+}
+
 
 
 void FDynamicMeshChange::CheckValidity(EValidityCheckFailMode FailMode) const

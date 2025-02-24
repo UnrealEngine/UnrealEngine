@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Changes/MeshRegionChange.h"
 #include "CoreMinimal.h"
 #include "UObject/Interface.h"
 #include "InteractiveToolChange.h"
@@ -17,7 +18,7 @@ PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
  * @todo support optionally storing old/new normals and tangents
  * @todo support applying to a StaticMeshComponent/MeshDescription ?
  */
-class FMeshVertexChange : public FToolCommandChange
+class FMeshVertexChange : public FMeshRegionChangeBase
 {
 public:
 	bool bHaveVertexPositions = true;
@@ -43,6 +44,9 @@ public:
 
 	/** Reverts change to the object */
 	GEOMETRYFRAMEWORK_API virtual void Revert(UObject* Object) override;
+
+	/** FRegionMeshChangeBase API -- passes the Vertices array to the ProcessFn lambda */
+	GEOMETRYFRAMEWORK_API virtual void ProcessChangeVertices(const UE::Geometry::FDynamicMesh3* ChangedMesh, TFunctionRef<void(TConstArrayView<int32>)> ProcessFn, bool bRevert) const override;
 
 	/** Describes this change (for debugging) */
 	GEOMETRYFRAMEWORK_API virtual FString ToString() const override;

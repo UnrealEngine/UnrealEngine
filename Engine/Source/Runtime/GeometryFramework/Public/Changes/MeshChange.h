@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Changes/MeshRegionChange.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "DynamicMesh/DynamicMeshChangeTracker.h"
@@ -27,7 +28,7 @@ namespace UE { namespace Geometry { class FDynamicMesh3; } }
  * FMeshChange represents an undoable change to a FDynamicMesh3.
  * Currently only valid to call Apply/Revert when the Object is a one of several components backed by FDynamicMesh: UDynamicMeshComponent, UOctreeDynamicMeshComponent, UPreviewMesh
  */
-class FMeshChange : public FToolCommandChange
+class FMeshChange : public FMeshRegionChangeBase
 {
 public:
 	GEOMETRYFRAMEWORK_API FMeshChange();
@@ -44,6 +45,9 @@ public:
 
 	/** Reverts change to the object */
 	GEOMETRYFRAMEWORK_API virtual void Revert(UObject* Object) override;
+
+	/** FRegionMeshChangeBase API -- builds an array of all vertices changed and passes to the ProcessFn lambda */
+	GEOMETRYFRAMEWORK_API virtual void ProcessChangeVertices(const UE::Geometry::FDynamicMesh3* ChangedMesh, TFunctionRef<void(TConstArrayView<int32>)> ProcessFn, bool bRevert) const override;
 
 	/** Describes this change (for debugging) */
 	GEOMETRYFRAMEWORK_API virtual FString ToString() const override;

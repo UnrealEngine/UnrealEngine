@@ -38,6 +38,15 @@ void FMeshChange::Revert(UObject* Object)
 	}
 }
 
+void FMeshChange::ProcessChangeVertices(const FDynamicMesh3* ChangedMesh, TFunctionRef<void(TConstArrayView<int32>)> ProcessFn, bool bRevert) const
+{
+	TArray<int32> VerticesOut;
+	if (ensure(DynamicMeshChange))
+	{
+		DynamicMeshChange->GetAffectedVertices(VerticesOut, bRevert);
+	}
+	ProcessFn(VerticesOut);
+}
 
 FString FMeshChange::ToString() const
 {
