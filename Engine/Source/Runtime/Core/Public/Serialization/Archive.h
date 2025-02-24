@@ -1638,7 +1638,7 @@ public:
 #if defined(__clang_analyzer__)
 		// Suppress core.uninitialized.Assign static analysis warning
 		// Base class FArchive::Serialize() does not modify the value being serialized, so the analysis
-		// assumes any data being serialized to could be uninitalized, but practically speaking any
+		// assumes any data being serialized to could be uninitialized, but practically speaking any
 		// data being serialized will use a derived class that always modifies the value.
 		memset(V, 0, Length);
 #endif

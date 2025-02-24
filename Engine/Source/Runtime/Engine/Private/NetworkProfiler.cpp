@@ -12,6 +12,7 @@
 #include "Misc/App.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
+#include "Serialization/TransactionallySafeArchiveWriter.h"
 #include "UObject/UnrealType.h"
 
 #if USE_NETWORK_PROFILER
@@ -756,7 +757,7 @@ void FNetworkProfiler::TrackSessionChange( bool bShouldContinueTracking, const F
 			const FString FinalFileName = FPaths::ProfilingDir() + FileName;
 
 			IFileManager::Get().MakeDirectory( *FPaths::GetPath( FinalFileName ) );
-			FileWriter = IFileManager::Get().CreateFileWriter( *FinalFileName, FILEWRITE_EvenIfReadOnly );
+			FileWriter = new FTransactionallySafeArchiveWriter( TUniquePtr<FArchive>( IFileManager::Get().CreateFileWriter( *FinalFileName, FILEWRITE_EvenIfReadOnly )));
 			check( FileWriter );
 			
 			UE_LOG(LogNet, Log, TEXT("Network Profiler: Creating session file at location %s"), *FinalFileName);
