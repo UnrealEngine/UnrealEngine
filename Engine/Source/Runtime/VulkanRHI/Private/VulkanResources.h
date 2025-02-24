@@ -1089,9 +1089,10 @@ public:
 
 protected:
 	FVulkanDevice& Device;
-	FVulkanSyncPointRef SyncPoint;
+	VkEvent Event = VK_NULL_HANDLE;
+	FGraphEventRef SubmittedSyncPoint;
+	FVulkanSyncPointRef CompletedSyncPoint;
 
-	friend class FVulkanCommandListContext;
 	friend class FVulkanDynamicRHI;
 };
 
