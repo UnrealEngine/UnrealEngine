@@ -104,8 +104,6 @@ enum class EGPUSkinCacheEntryMode
 class FGPUSkinCache
 {
 public:
-	struct FRWBufferTracker;
-
 	enum ESkinCacheInitSettings
 	{
 		// max 256 bones as we use a byte to index
@@ -116,18 +114,6 @@ public:
 
 		// 3 ints for normal, 3 ints for tangent, 1 for orientation = 7, rounded up to 8 as it should result in faster math and caching
 		IntermediateAccumBufferNumInts = 8,
-	};
-
-	struct FDispatchEntry
-	{
-		FGPUSkinCacheEntry* SkinCacheEntry = nullptr;
-		uint32 Section = 0;
-	};
-
-	struct FSortedDispatchEntry
-	{
-		int32 ShaderIndex;
-		int32 BatchIndex;
 	};
 
 	FGPUSkinCache() = delete;
@@ -170,6 +156,46 @@ public:
 
 	static bool IsGPUSkinCacheRayTracingSupported();
 
+	FGPUSkinCacheEntry const* GetSkinCacheEntry(uint32 ComponentId) const;
+	static FRWBuffer* GetPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
+	static FRWBuffer* GetPreviousPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
+	static FRWBuffer* GetTangentBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
+
+	UE_DEPRECATED(5.6, "GetUpdatedFrame is no longer used")
+	static uint32 GetUpdatedFrame(FGPUSkinCacheEntry const*, uint32) { return 0; }
+
+#if RHI_RAYTRACING
+	void ProcessRayTracingGeometryToUpdate(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* SkinCacheEntry);
+#endif // RHI_RAYTRACING
+
+	ENGINE_API void Dispatch(FRHICommandList& RHICmdList);
+
+	ENGINE_API UE::Tasks::FTask BeginDispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask);
+	ENGINE_API void EndDispatch(FRDGBuilder& GraphBuilder);
+
+	inline ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
+
+	inline bool HasWork() const { return !BatchDispatches.IsEmpty(); }
+
+	UE_DEPRECATED(5.6, "Use Dispatch instead.")
+	void DoDispatch(FRHICommandList& RHICmdList) { Dispatch(RHICmdList); }
+
+private:
+	friend FGPUSkinCacheEntry;
+	struct FRWBufferTracker;
+
+	struct FDispatchEntry
+	{
+		FGPUSkinCacheEntry* SkinCacheEntry = nullptr;
+		uint32 Section = 0;
+	};
+
+	struct FSortedDispatchEntry
+	{
+		int32 ShaderIndex;
+		int32 BatchIndex;
+	};
+
 	enum
 	{
 		NUM_BUFFERS = 2,
@@ -205,14 +231,12 @@ public:
 
 	struct FRWBuffersAllocation
 	{
-		friend struct FRWBufferTracker;
+		friend FRWBufferTracker;
 
 		static uint64 CalculateRequiredMemory(EGPUSkinCacheBufferBits BufferBits, uint32 NumVertices, uint32 IntermediateAccumulatedTangentsSize);
 
 		FRWBuffersAllocation(FRHICommandList& RHICmdList, EGPUSkinCacheBufferBits BufferBits, uint32 NumVertices, uint32 IntermediateAccumulatedTangentsSize, const FName& OwnerName);
 		~FRWBuffersAllocation();
-
-		void AllocateTangents();
 
 		uint64 GetNumBytes() const
 		{
@@ -305,19 +329,14 @@ public:
 			return Allocation ? Allocation->GetIntermediateAccumulatedTangentBuffer() : nullptr;
 		}
 
-		// Allocates an element that's not the "Used" element passed in (or if Used is NULL, allocates any element).  Optionally adds element to "AllocatedItems" if non-null.
-		FSkinCacheRWBuffer* AllocateUnused(const FVertexBufferAndSRV& BoneBuffer, uint32 Revision, const FSkinCacheRWBuffer* Used, TArray<FSkinCacheRWBuffer*>* AllocatedItems)
+		// Allocates an element that's not the "Used" element passed in (or if Used is NULL, allocates any element).
+		FSkinCacheRWBuffer* AllocateUnused(const FVertexBufferAndSRV& BoneBuffer, uint32 Revision, const FSkinCacheRWBuffer* Used)
 		{
 			int32 UnusedIndex = Used == &Allocation->PositionBuffers[0] ? 1 : 0;
 			Revisions[UnusedIndex] = Revision;
 			BoneBuffers[UnusedIndex] = &BoneBuffer;
 
-			FSkinCacheRWBuffer* Result = &Allocation->PositionBuffers[UnusedIndex];
-			if (AllocatedItems)
-			{
-				AllocatedItems->Add(Result);
-			}
-			return Result;
+			return &Allocation->PositionBuffers[UnusedIndex];
 		}
 
 		// On recreate of the render state where the GPU skin cache entry is preserved, the bone buffer will have been reallocated,
@@ -340,46 +359,32 @@ public:
 		const FVertexBufferAndSRV* BoneBuffers[NUM_BUFFERS];
 	};
 
-	FGPUSkinCacheEntry const* GetSkinCacheEntry(uint32 ComponentId) const;
-	static FRWBuffer* GetPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
-	static FRWBuffer* GetPreviousPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
-	static FRWBuffer* GetTangentBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
-
-	UE_DEPRECATED(5.6, "GetUpdatedFrame is no longer used")
-	static uint32 GetUpdatedFrame(FGPUSkinCacheEntry const*, uint32) { return 0; }
-
-#if RHI_RAYTRACING
-	void ProcessRayTracingGeometryToUpdate(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* SkinCacheEntry);
-#endif // RHI_RAYTRACING
-
-	ENGINE_API void Dispatch(FRHICommandList& RHICmdList);
-
-	ENGINE_API UE::Tasks::FTask BeginDispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask);
-	ENGINE_API void EndDispatch(FRDGBuilder& GraphBuilder);
-
-	inline ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
-
-	inline bool HasWork() const { return !BatchDispatches.IsEmpty(); }
-
-	UE_DEPRECATED(5.6, "Use Dispatch instead.")
-	void DoDispatch(FRHICommandList& RHICmdList) { Dispatch(RHICmdList); }
-
-protected:
 	struct FDispatchSetupContext
 	{
-		TArray<FSkinCacheRWBuffer*> BuffersToTransition;
+		TArray<FDispatchEntry> TangentDispatches;
 		TArray<FSortedDispatchEntry> SortedDispatches;
-		TArray<FRHIUnorderedAccessView*> SkinningBuffersToOverlap;
 
 		FRHICommandList* RHICmdListDispatch = nullptr;
 
 		struct
 		{
-			int32 NumRayTracingDispatches = 0;
-			int32 NumRayTracingBuffers = 0;
-			int32 NumBuffers = 0;
+			TArray<FSkinCacheRWBuffer*> FinalRead;
 
-		} Stats;
+			struct
+			{
+				TArray<FSkinCacheRWBuffer*> Write;
+				TArray<FRHIUnorderedAccessView*> Overlap;
+
+			} Skinning;
+
+			struct
+			{
+				TArray<FSkinCacheRWBuffer*> Write;
+				TArray<FSkinCacheRWBuffer*> Read;
+			
+			} RecomputeTangents;
+
+		} Transitions;
 	};
 
 	void DispatchSetupForeground(FRHICommandList& RHICmdList, FDispatchSetupContext& SetupContext);
@@ -396,13 +401,13 @@ protected:
 	TArray<FDispatchEntry> BatchDispatches;
 
 	FRWBuffersAllocation* TryAllocBuffer(FRHICommandList& RHICmdList, EGPUSkinCacheBufferBits BufferBits, uint32 NumVertices, uint32 InIntermediateAccumulatedTangentsSize, const FName& OwnerName);
-	void DispatchUpdateSkinTangents(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* Entry, int32 SectionIndex, FSkinCacheRWBuffer*& StagingBuffer, bool bTrianglePass);
-
-	void PrepareUpdateSkinning(FGPUSkinCacheEntry* Entry, int32 Section, FDispatchSetupContext& Context);
+	void DispatchUpdateSkinTangentsVertexPass(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* Entry, int32 SectionIndex, FSkinCacheRWBuffer*& StagingBuffer);
+	void DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* Entry, int32 SectionIndex, FSkinCacheRWBuffer*& StagingBuffer);
 
 	void Cleanup();
 	static void ReleaseSkinCacheEntry(FGPUSkinCacheEntry* SkinCacheEntry);
 	void InvalidateAllEntries();
+
 	uint64 UsedMemoryInBytes;
 	uint64 ExtraRequiredMemory;
 	int32 FlushCounter;
@@ -420,9 +425,6 @@ protected:
 
 	static void CVarSinkFunction();
 	static FAutoConsoleVariableSink CVarSink;
-
-	bool IncrementDispatchCounter(FRHICommandList& RHICmdList);
-	int32 DispatchCounter = 0;
 
 	uint32 GetNextTransitionFence() { return ++TransitionFence; }
 	uint32 TransitionFence = 0;
