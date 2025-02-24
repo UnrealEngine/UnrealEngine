@@ -1812,13 +1812,7 @@ void FRDGBuilder::Execute()
 
 		UE::Tasks::FTask BufferNumElementsCallbacksTask = AddSetupTask([this]
 		{
-			SCOPED_NAMED_EVENT_TEXT("FRDGBuilder::FinalizeDescs", FColor::Magenta);
-
-			for (FRDGBuffer* Buffer : NumElementsCallbackBuffers)
-			{
-				Buffer->FinalizeDesc();
-			}
-			NumElementsCallbackBuffers.Empty();
+			FinalizeDescs();
 
 		}, TaskPriority, bParallelCompileBuffers && !NumElementsCallbackBuffers.IsEmpty());
 
@@ -2577,6 +2571,7 @@ void FRDGBuilder::SetupAuxiliaryPasses(FRDGPass* Pass)
 		FCollectResourceContext Context;
 		SubmitBufferUploads(RHICmdList);
 		CompilePassOps(Pass);
+		FinalizeDescs();
 		CollectAllocations(Context, Pass);
 		AllocatePooledTextures(RHICmdList, Context.PooledTextures);
 		AllocatePooledBuffers(RHICmdList, Context.PooledBuffers);
@@ -3513,6 +3508,16 @@ void FRDGBuilder::ExecuteSerialPass(FRHIComputeCommandList& RHICmdListPass, FRDG
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FRDGBuilder::FinalizeDescs()
+{
+	SCOPED_NAMED_EVENT_TEXT("FRDGBuilder::FinalizeDescs", FColor::Magenta);
+	for (FRDGBuffer* Buffer : NumElementsCallbackBuffers)
+	{
+		Buffer->FinalizeDesc();
+	}
+	NumElementsCallbackBuffers.Empty();
+}
 
 void FRDGBuilder::CollectAllocations(FCollectResourceContext& Context, FRDGPass* Pass)
 {

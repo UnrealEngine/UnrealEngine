@@ -689,6 +689,9 @@ private:
 	Experimental::TRobinHoodHashMap<FRDGPooledTexture*, FRDGTexture*, DefaultKeyFuncs<FRDGPooledTexture*>, FConcurrentLinearArrayAllocator> PooledTextureOwnershipMap;
 	Experimental::TRobinHoodHashMap<FRDGPooledBuffer*, FRDGBuffer*, DefaultKeyFuncs<FRDGPooledBuffer*>, FConcurrentLinearArrayAllocator> PooledBufferOwnershipMap;
 
+	/** Finalizes the resource descriptors by calling callbacks to gather resource sizes. */
+	void FinalizeDescs();
+
 	/** Collects new resource allocations for the pass into the provided context. */
 	void CollectAllocations(FCollectResourceContext& Context, FRDGPass* Pass);
 	void CollectAllocateTexture(FCollectResourceContext& Context, ERHIPipeline PassPipeline, FRDGPassHandle PassHandle, FRDGTexture* Texture);
