@@ -56,7 +56,7 @@ public:
 protected:
 	void RefreshVisibilityTags();
 	void OnInputMethodChanged(ECommonInputType CurrentInputType);
-	FGameplayTagContainer ComputeVisibilityTags() const;
+	virtual FGameplayTagContainer ComputeVisibilityTags() const;
 
 private:
 	FGameplayTagContainer ComputedVisibilityTags;
