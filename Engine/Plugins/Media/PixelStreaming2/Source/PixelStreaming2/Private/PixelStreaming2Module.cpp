@@ -128,11 +128,7 @@ namespace UE::PixelStreaming2
 				// We don't want to create the default streamer when using the editor
 				InitDefaultStreamer();
 
-				// The user has specified a URL on the command line or ini meaning their intention is to start streaming immediately
-				if (!DefaultStreamer->GetConnectionURL().IsEmpty())
-				{
-					DefaultStreamer->StartStreaming();
-				}
+				DefaultStreamer->StartStreaming();
 			}
 		});
 	}
