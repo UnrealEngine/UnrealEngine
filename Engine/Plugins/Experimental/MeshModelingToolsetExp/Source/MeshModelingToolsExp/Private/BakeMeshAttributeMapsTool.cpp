@@ -15,6 +15,7 @@
 #include "Sampling/MeshPropertyMapEvaluator.h"
 #include "Sampling/MeshUVShellMapEvaluator.h"
 #include "Sampling/MeshResampleImageEvaluator.h"
+#include "Sampling/MeshHeightMapEvaluator.h"
 
 #include "ImageUtils.h"
 
@@ -116,6 +117,7 @@ public:
 	FOcclusionMapSettings OcclusionSettings;
 	FCurvatureMapSettings CurvatureSettings;
 	FMeshPropertyMapSettings PropertySettings;
+	FHeightMapSettings HeightSettings;
 	FUVShellMapSettings UVShellSettings;
 	FTexture2DSettings TextureSettings;
 	FTexture2DSettings MultiTextureSettings;
@@ -254,6 +256,22 @@ public:
 				TSharedPtr<FMeshPropertyMapEvaluator> PropertyEval = MakeShared<FMeshPropertyMapEvaluator>();
 				PropertyEval->Property = EMeshPropertyMapType::PolyGroupID;
 				Baker->AddEvaluator(PropertyEval);
+				break;
+			}
+			case EBakeMapType::Height:
+			{
+				TSharedPtr<FMeshHeightMapEvaluator> HeightEval = MakeShared<FMeshHeightMapEvaluator>();
+				HeightEval->RangeMode = (FMeshHeightMapEvaluator::EHeightRangeMode) HeightSettings.HeightRangeMode;
+				switch(HeightEval->RangeMode)
+				{
+				case FMeshHeightMapEvaluator::EHeightRangeMode::Absolute:
+					HeightEval->Range = FInterval1f::MakeFromUnordered(HeightSettings.InnerDistance, HeightSettings.OuterDistance);
+					break;
+				case FMeshHeightMapEvaluator::EHeightRangeMode::RelativeBounds:
+					HeightEval->Range = FInterval1f::MakeFromUnordered(HeightSettings.InnerBoundsDistance, HeightSettings.OuterBoundsDistance);
+					break;
+				}
+				Baker->AddEvaluator(HeightEval);
 				break;
 			}
 			case EBakeMapType::UVShell:
@@ -417,6 +435,17 @@ void UBakeMeshAttributeMapsTool::Setup()
 	UVShellSettings->WatchProperty(UVShellSettings->BackgroundColor, [this](FLinearColor) { OpState |= EBakeOpState::Evaluate; });
 
 
+	HeightSettings = NewObject<UBakeHeightMapToolProperties>(this);
+	HeightSettings->RestoreProperties(this);
+	AddToolPropertySource(HeightSettings);
+	SetToolPropertySourceEnabled(HeightSettings, false);
+	HeightSettings->WatchProperty(HeightSettings->HeightRangeMode, [this](EBakeHeightRangeMode) { OpState |= EBakeOpState::Evaluate; });
+	HeightSettings->WatchProperty(HeightSettings->InnerDistance, [this](float) { OpState |= EBakeOpState::Evaluate; });
+	HeightSettings->WatchProperty(HeightSettings->OuterDistance, [this](float) { OpState |= EBakeOpState::Evaluate; });
+	HeightSettings->WatchProperty(HeightSettings->InnerBoundsDistance, [this](float) { OpState |= EBakeOpState::Evaluate; });
+	HeightSettings->WatchProperty(HeightSettings->OuterBoundsDistance, [this](float) { OpState |= EBakeOpState::Evaluate; });
+
+
 	TextureSettings = NewObject<UBakeTexture2DProperties>(this);
 	TextureSettings->RestoreProperties(this);
 	AddToolPropertySource(TextureSettings);
@@ -517,6 +546,11 @@ TUniquePtr<UE::Geometry::TGenericDataOperator<FMeshMapBaker>> UBakeMeshAttribute
 		Op->PropertySettings = CachedMeshPropertyMapSettings;
 	}
 
+	if ((bool)(CachedBakeSettings.BakeMapTypes & EBakeMapType::Height))
+	{
+		Op->HeightSettings = CachedHeightMapSettings;
+	}
+
 	if ((bool)(CachedBakeSettings.BakeMapTypes & EBakeMapType::UVShell))
 	{
 		Op->UVShellSettings = CachedUVShellMapSettings;
@@ -548,6 +582,7 @@ void UBakeMeshAttributeMapsTool::OnShutdown(EToolShutdownType ShutdownType)
 	InputMeshSettings->SaveProperties(this);
 	OcclusionSettings->SaveProperties(this);
 	CurvatureSettings->SaveProperties(this);
+	HeightSettings->SaveProperties(this);
 	TextureSettings->SaveProperties(this);
 	MultiTextureSettings->SaveProperties(this);
 
@@ -709,6 +744,10 @@ void UBakeMeshAttributeMapsTool::UpdateResult()
 	{
 		OpState |= UpdateResult_MeshProperty(CachedBakeSettings.Dimensions);
 	}
+	if ((bool)(CachedBakeSettings.BakeMapTypes & EBakeMapType::Height))
+	{
+		OpState |= UpdateResult_Height(CachedBakeSettings.Dimensions);
+	}
 	if ((bool)(CachedBakeSettings.BakeMapTypes & EBakeMapType::UVShell))
 	{
 		OpState |= UpdateResult_UVShellMap(CachedBakeSettings.Dimensions);
@@ -838,6 +877,7 @@ void UBakeMeshAttributeMapsTool::UpdateOnModeChange()
 	// Update tool property sets.
 	SetToolPropertySourceEnabled(OcclusionSettings, false);
 	SetToolPropertySourceEnabled(CurvatureSettings, false);
+	SetToolPropertySourceEnabled(HeightSettings, false);
 	SetToolPropertySourceEnabled(UVShellSettings, false);
 	SetToolPropertySourceEnabled(TextureSettings, false);
 	SetToolPropertySourceEnabled(MultiTextureSettings, false);
@@ -861,6 +901,9 @@ void UBakeMeshAttributeMapsTool::UpdateOnModeChange()
 		case EBakeMapType::MaterialID:
 		case EBakeMapType::PolyGroupID:
 		case EBakeMapType::VertexColor:
+			break;
+		case EBakeMapType::Height:
+			SetToolPropertySourceEnabled(HeightSettings, true);
 			break;
 		case EBakeMapType::UVShell:
 			SetToolPropertySourceEnabled(UVShellSettings, true);

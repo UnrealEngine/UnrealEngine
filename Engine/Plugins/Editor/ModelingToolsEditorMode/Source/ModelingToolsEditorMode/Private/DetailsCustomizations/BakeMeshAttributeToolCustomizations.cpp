@@ -49,7 +49,8 @@ namespace BakeCustomizationLocals
 				EBakeMapType::FaceNormal,
 				EBakeMapType::BentNormal,
 				EBakeMapType::Position,
-				EBakeMapType::Curvature
+				EBakeMapType::Curvature,
+				EBakeMapType::Height
 			},
 			// Lighting
 			{

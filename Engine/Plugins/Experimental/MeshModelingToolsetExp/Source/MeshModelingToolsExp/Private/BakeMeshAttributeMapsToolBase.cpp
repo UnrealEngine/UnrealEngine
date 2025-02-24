@@ -264,6 +264,7 @@ void UBakeMeshAttributeMapsToolBase::UpdatePreview(const EBakeMapType PreviewMap
 		case EBakeMapType::Texture:
 		case EBakeMapType::MultiTexture:
 		case EBakeMapType::VertexColor:
+		case EBakeMapType::Height:
 		case EBakeMapType::UVShell:
 			PreviewMaterial->SetTextureParameterValue(TEXT("NormalMap"), EmptyNormalMap);
 			PreviewMaterial->SetTextureParameterValue(TEXT("OcclusionMap"), EmptyColorMapWhite);
@@ -455,6 +456,12 @@ void UBakeMeshAttributeMapsToolBase::OnMapsUpdated(const TUniquePtr<UE::Geometry
 			UpdateCachedMap(MapType, Format, 0);
 			break;
 		}
+		case EMeshMapEvaluatorType::Height:
+		{
+			constexpr EBakeMapType MapType = EBakeMapType::Height;
+			UpdateCachedMap(MapType, Format, 0);
+			break;
+		}
 		case EMeshMapEvaluatorType::UVShell:
 		{
 			constexpr EBakeMapType MapType = EBakeMapType::UVShell;
@@ -517,6 +524,7 @@ FTexture2DBuilder::ETextureType UBakeMeshAttributeMapsToolBase::GetTextureType(c
 	case EBakeMapType::ObjectSpaceNormal:
 	case EBakeMapType::FaceNormal:
 	case EBakeMapType::Position:
+	case EBakeMapType::Height:
 		TexType = FTexture2DBuilder::ETextureType::ColorLinear;
 		break;
 	case EBakeMapType::MaterialID:
@@ -574,6 +582,9 @@ void UBakeMeshAttributeMapsToolBase::GetTextureName(const EBakeMapType MapType, 
 		break;
 	case EBakeMapType::Position:
 		TexName = FString::Printf(TEXT("%s_Position"), *BaseName);
+		break;
+	case EBakeMapType::Height:
+		TexName = FString::Printf(TEXT("&s_Height"), *BaseName);
 		break;
 	case EBakeMapType::UVShell:
 		TexName = FString::Printf(TEXT("%s_UVShell"), *BaseName);
@@ -746,6 +757,9 @@ void UBakeMeshAttributeMapsToolBase::RecordAnalytics(const FBakeAnalytics& Data,
 
 	const bool bVertexColor = static_cast<bool>(Data.BakeSettings.SourceBakeMapTypes & EBakeMapType::VertexColor);
 	Attributes.Add(FAnalyticsEventAttribute(TEXT("Settings.VertexColor.Enabled"), bVertexColor));
+
+	const bool bHeight = static_cast<bool>(Data.BakeSettings.SourceBakeMapTypes & EBakeMapType::Height);
+	Attributes.Add(FAnalyticsEventAttribute(TEXT("Settings.Height.Enabled"), bHeight));
 
 	const bool bUVShell = static_cast<bool>(Data.BakeSettings.SourceBakeMapTypes & EBakeMapType::UVShell);
 	Attributes.Add(FAnalyticsEventAttribute(TEXT("Settings.UVShell.Enabled"), bUVShell));

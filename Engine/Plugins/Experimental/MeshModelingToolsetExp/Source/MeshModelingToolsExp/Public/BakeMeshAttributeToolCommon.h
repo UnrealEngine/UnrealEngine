@@ -261,6 +261,43 @@ public:
 };
 
 
+UENUM()
+enum class EBakeHeightRangeMode
+{
+	/** Height range defined in absolute units in object space */
+	Absolute,
+	/** Height range defined as a ratio of the maximal bounding box axis */
+	RelativeBounds
+};
+
+
+UCLASS()
+class MESHMODELINGTOOLSEXP_API UBakeHeightMapToolProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+public:
+	/** The coordinate space to compute height */
+	UPROPERTY(EditAnywhere, Category = HeightOutput)
+	EBakeHeightRangeMode HeightRangeMode = EBakeHeightRangeMode::Absolute;
+
+	/** The inner height map distance from the low poly mesh, in object space units. This value maps to black. */
+	UPROPERTY(EditAnywhere, Category = HeightOutput, meta=(EditConditionHides,EditCondition="HeightRangeMode == EBakeHeightRangeMode::Absolute", UIMin=-100.0f, UIMax=100.0f))
+	float InnerDistance = -1.0f;
+
+	/** The outer height map distance from the low poly mesh, in object space units. This value maps to white. */
+	UPROPERTY(EditAnywhere, Category = HeightOutput, meta=(EditConditionHides,EditCondition="HeightRangeMode == EBakeHeightRangeMode::Absolute", UIMin=-100.0f, UIMax=100.0f))
+	float OuterDistance = 1.0f;
+
+	/** The inner height map distance from the low poly mesh, as a ratio of the maximum bounding box axis. This value maps to black. */
+	UPROPERTY(EditAnywhere, Category = HeightOutput, meta=(EditConditionHides,EditCondition="HeightRangeMode == EBakeHeightRangeMode::RelativeBounds", ClampMin=-1.0f, ClampMax=1.0f))
+	float InnerBoundsDistance = -0.1f;
+
+	/** The outer height map distance from the low poly mesh, as a ratio of the maximum bounding box axis. This value maps to white. */
+	UPROPERTY(EditAnywhere, Category = HeightOutput, meta=(EditConditionHides,EditCondition="HeightRangeMode == EBakeHeightRangeMode::RelativeBounds", ClampMin=-1.0f, ClampMax=1.0f))
+	float OuterBoundsDistance = 0.1f;
+};
+
+
 UCLASS()
 class MESHMODELINGTOOLSEXP_API UBakeTexture2DProperties : public UInteractiveToolPropertySet
 {
@@ -406,6 +443,26 @@ struct FMeshPropertyMapSettings
 	bool operator==(const FMeshPropertyMapSettings& Other) const
 	{
 		return Dimensions == Other.Dimensions;
+	}
+};
+
+struct FHeightMapSettings
+{
+	FImageDimensions Dimensions;
+	int32 HeightRangeMode = 0;
+	float InnerDistance = -1.0f;
+	float OuterDistance = 1.0f;
+	float InnerBoundsDistance = -0.1f;
+	float OuterBoundsDistance = 0.1f;
+
+	bool operator==(const FHeightMapSettings& Other) const
+	{
+		return Dimensions == Other.Dimensions
+		&& HeightRangeMode == Other.HeightRangeMode
+		&& InnerDistance == Other.InnerDistance
+		&& OuterDistance == Other.OuterDistance
+		&& InnerBoundsDistance == Other.InnerBoundsDistance
+		&& OuterBoundsDistance == Other.OuterBoundsDistance;
 	}
 };
 

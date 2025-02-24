@@ -55,8 +55,10 @@ enum class EBakeMapType
 	Zero                   = 1 << 13,
 	/* UV shell */
 	UVShell                = 1 << 14 UMETA(DisplayName = "UV Shell"),
+	/* Height */
+	Height                 = 1 << 15,
 
-	All                    = 0x3FFF UMETA(Hidden)
+	All                    = 0x7FFF UMETA(Hidden)
 };
 ENUM_CLASS_FLAGS(EBakeMapType);
 
@@ -73,6 +75,7 @@ static constexpr EBakeMapType ENUM_EBAKEMAPTYPE_ALL[] =
 	EBakeMapType::BentNormal,
 	EBakeMapType::Position,
 	EBakeMapType::Curvature,
+	EBakeMapType::Height,
 	EBakeMapType::AmbientOcclusion,
 	EBakeMapType::Texture,
 	EBakeMapType::MultiTexture,
@@ -123,6 +126,9 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UBakeMultiTexture2DProperties> MultiTextureSettings;
+
+	UPROPERTY()
+	TObjectPtr<UBakeHeightMapToolProperties> HeightSettings;
 	
 	
 	//
@@ -174,6 +180,9 @@ protected:
 
 	EBakeOpState UpdateResult_MeshProperty(const FImageDimensions& Dimensions);
 	FMeshPropertyMapSettings CachedMeshPropertyMapSettings;
+	
+	EBakeOpState UpdateResult_Height(const FImageDimensions& Dimensions);
+	FHeightMapSettings CachedHeightMapSettings;
 
 	EBakeOpState UpdateResult_Texture2DImage(const FImageDimensions& Dimensions, const FDynamicMesh3* DetailMesh);
 	FTexture2DSettings CachedTexture2DSettings;

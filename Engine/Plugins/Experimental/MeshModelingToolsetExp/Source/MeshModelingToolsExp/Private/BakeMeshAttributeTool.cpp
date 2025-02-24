@@ -7,6 +7,7 @@
 #include "AssetUtils/Texture2DUtil.h"
 
 #include "Sampling/MeshCurvatureMapEvaluator.h"
+#include "Sampling/MeshHeightMapEvaluator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BakeMeshAttributeTool)
 
@@ -164,6 +165,36 @@ EBakeOpState UBakeMeshAttributeTool::UpdateResult_MeshProperty(const FImageDimen
 	if (!(CachedMeshPropertyMapSettings == MeshPropertyMapSettings))
 	{
 		CachedMeshPropertyMapSettings = MeshPropertyMapSettings;
+		ResultState = EBakeOpState::Evaluate;
+	}
+	return ResultState;
+}
+
+
+EBakeOpState UBakeMeshAttributeTool::UpdateResult_Height(const FImageDimensions& Dimensions)
+{
+	EBakeOpState ResultState = EBakeOpState::Clean;
+
+	FHeightMapSettings HeightMapSettings;
+	HeightMapSettings.Dimensions = Dimensions;
+	HeightMapSettings.InnerDistance = HeightSettings->InnerDistance;
+	HeightMapSettings.OuterDistance = HeightSettings->OuterDistance;
+	HeightMapSettings.InnerBoundsDistance = HeightSettings->InnerBoundsDistance;
+	HeightMapSettings.OuterBoundsDistance = HeightSettings->OuterBoundsDistance;
+	
+	switch (HeightSettings->HeightRangeMode)
+	{
+	case EBakeHeightRangeMode::Absolute:
+		HeightMapSettings.HeightRangeMode = static_cast<int32>(FMeshHeightMapEvaluator::EHeightRangeMode::Absolute);
+		break;
+	case EBakeHeightRangeMode::RelativeBounds:
+		HeightMapSettings.HeightRangeMode = static_cast<int32>(FMeshHeightMapEvaluator::EHeightRangeMode::RelativeBounds);
+		break;
+	}
+
+	if (!(CachedHeightMapSettings == HeightMapSettings))
+	{
+		CachedHeightMapSettings = HeightMapSettings;
 		ResultState = EBakeOpState::Evaluate;
 	}
 	return ResultState;
