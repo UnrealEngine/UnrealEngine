@@ -66,6 +66,8 @@ namespace AudioModulation
 	public:
 		FControlBusProxy();
 		FControlBusProxy(FControlBusSettings&& InSettings, FAudioModulationSystem& InModSystem);
+		
+		~FControlBusProxy();
 
 		FControlBusProxy& operator =(FControlBusSettings&& InSettings);
 
