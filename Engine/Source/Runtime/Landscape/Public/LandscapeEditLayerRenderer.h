@@ -631,7 +631,7 @@ private:
  */
 struct FMergeRenderParams
 {
-	FMergeRenderParams(TArray<ULandscapeComponent*> InComponentsToMerge, const TArrayView<FEditLayerRendererState>& InEditLayerRendererStates, const TSet<FName>& InWeightmapLayerNames = {});
+	FMergeRenderParams(TArray<ULandscapeComponent*> InComponentsToMerge, const TArrayView<FEditLayerRendererState>& InEditLayerRendererStates, const TSet<FName>& InWeightmapLayerNames = {}, bool bInRequestAllLayers = false);
 
 	/** List of components that need merging */
 	TArray<ULandscapeComponent*> ComponentsToMerge;
@@ -641,6 +641,9 @@ struct FMergeRenderParams
 	
 	/** List of weightmap layers being requested. */
 	TSet<FName> WeightmapLayerNames;
+
+	/** Ignore the computed list of requested layers and instead request all valid layers */
+	bool bRequestAllLayers = false;
 };
 
 

@@ -1554,10 +1554,11 @@ bool FComponentMergeRenderInfo::operator<(const FComponentMergeRenderInfo& InOth
 
 // ----------------------------------------------------------------------------------
 
-FMergeRenderParams::FMergeRenderParams(TArray<ULandscapeComponent*> InComponentsToMerge, const TArrayView<FEditLayerRendererState>& InEditLayerRendererStates, const TSet<FName>& InWeightmapLayerNames)
+FMergeRenderParams::FMergeRenderParams(TArray<ULandscapeComponent*> InComponentsToMerge, const TArrayView<FEditLayerRendererState>& InEditLayerRendererStates, const TSet<FName>& InWeightmapLayerNames, bool bInRequestAllLayers)
 	: ComponentsToMerge(InComponentsToMerge)
 	, EditLayerRendererStates(InEditLayerRendererStates)
 	, WeightmapLayerNames(InWeightmapLayerNames)
+	, bRequestAllLayers(bInRequestAllLayers)
 {
 }
 
