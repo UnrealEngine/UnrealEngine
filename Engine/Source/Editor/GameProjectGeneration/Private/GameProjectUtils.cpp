@@ -223,7 +223,7 @@ namespace
 		}
 	}
 
-	void AddUserInterfaceConfigValues(const FProjectInformation& InProjectInfo, TArray<FTemplateConfigValue>& ConfigValues)
+	void AddUserInterfaceEngineConfigValues(const FProjectInformation& InProjectInfo, TArray<FTemplateConfigValue>& ConfigValues)
 	{
 		if (InProjectInfo.bIsBlankTemplate)
 		{
@@ -243,6 +243,18 @@ namespace
 				TEXT("/Script/Engine.UserInterfaceSettings"),
 				TEXT("FontDPI"),
 				TEXT("72"),
+				true /* ShouldReplaceExistingValue */);
+		}
+	}
+
+	void AddUserInterfaceGameConfigValues(const FProjectInformation& InProjectInfo, TArray<FTemplateConfigValue>& ConfigValues)
+	{
+		if (InProjectInfo.bIsBlankTemplate)
+		{
+			ConfigValues.Emplace(TEXT("DefaultGame.ini"),
+				TEXT("/Script/CommonUI.CommonUISettings"),
+				TEXT("CommonButtonAcceptKeyHandling"),
+				TEXT("TriggerClick"),
 				true /* ShouldReplaceExistingValue */);
 		}
 	}
@@ -1887,7 +1899,8 @@ TOptional<FGuid> GameProjectUtils::CreateProjectFromTemplate(const FProjectInfor
 	AddNewProjectDefaultShadowConfigValues(InProjectInfo, ConfigValuesToSet);
 	AddPostProcessingConfigValues(InProjectInfo, ConfigValuesToSet);
 	AddWorldPartitionConfigValues(InProjectInfo, ConfigValuesToSet);
-	AddUserInterfaceConfigValues(InProjectInfo, ConfigValuesToSet);
+	AddUserInterfaceEngineConfigValues(InProjectInfo, ConfigValuesToSet);
+	AddUserInterfaceGameConfigValues(InProjectInfo, ConfigValuesToSet);
 	
 	TemplateDefs->AddConfigValues(ConfigValuesToSet, TemplateName, ProjectName, InProjectInfo.bShouldGenerateCode);
 
@@ -2200,7 +2213,7 @@ bool GameProjectUtils::GenerateConfigFiles(const FProjectInformation& InProjectI
 		AddPostProcessingConfigValues(InProjectInfo, ConfigValuesToSet);
 		AddRaytracingConfigValues(InProjectInfo, ConfigValuesToSet);
 		AddWorldPartitionConfigValues(InProjectInfo, ConfigValuesToSet);
-		AddUserInterfaceConfigValues(InProjectInfo, ConfigValuesToSet);
+		AddUserInterfaceEngineConfigValues(InProjectInfo, ConfigValuesToSet);
 
 		if (!SaveConfigValues(InProjectInfo, ConfigValuesToSet, OutFailReason))
 		{
@@ -2237,6 +2250,14 @@ bool GameProjectUtils::GenerateConfigFiles(const FProjectInformation& InProjectI
 			OutCreatedFiles.Add(DefaultGameIniFilename);
 		}
 		else
+		{
+			return false;
+		}
+
+		TArray<FTemplateConfigValue> ConfigValuesToSet;
+		AddUserInterfaceGameConfigValues(InProjectInfo, ConfigValuesToSet);
+
+		if (!SaveConfigValues(InProjectInfo, ConfigValuesToSet, OutFailReason))
 		{
 			return false;
 		}

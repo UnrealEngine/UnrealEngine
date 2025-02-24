@@ -13,6 +13,20 @@ class UMaterialInterface;
 
 COMMONUI_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_PlatformTrait_PlayInEditor);
 
+UENUM()
+enum class ECommonButtonAcceptKeyHandling
+{
+	// (Default for existing projects) When a CommonButton is focused, it will ignore the configured keys for slate navigation's Accept action (see FNavigationConfig::KeyActionRules),
+	// leaving it up to the button's Triggering Input Action to trigger the button's click event.
+	// This allows other objects to bind input actions to the accept action keys while focusing a common button.
+	Ignore,
+
+	// (Default for new projects) When a CommonButton is focused, it will let all inputs events flow through to the underlying SButton, therefore triggering the button's click event when
+	// pressing the configured keys for slate navigation's Accept action (see FNavigationConfig::KeyActionRules)
+	// This will prevent input actions that are bound to those keys from triggering while a CommonButton is focused.
+	TriggerClick,
+};
+
 UCLASS(config = Game, defaultconfig)
 class COMMONUI_API UCommonUISettings : public UObject
 {
@@ -41,6 +55,7 @@ public:
 	const FSlateBrush& GetDefaultThrobberBrush() const;
 	UObject* GetDefaultImageResourceObject() const;
 	const FGameplayTagContainer& GetPlatformTraits() const;
+	ECommonButtonAcceptKeyHandling GetCommonButtonAcceptKeyHandling() const;
 
 private:
 
@@ -65,6 +80,12 @@ private:
 	/** The set of traits defined per-platform (e.g., the default input mode, whether or not you can exit the application, etc...) */
 	UPROPERTY(config, EditAnywhere, Category = "Visibility", meta=(Categories="Platform.Trait", ConfigHierarchyEditable))
 	TArray<FGameplayTag> PlatformTraits;
+
+	/**
+	 * How should CommonButton widgets handle SlateNavigation Accept actions?
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Button")
+	ECommonButtonAcceptKeyHandling CommonButtonAcceptKeyHandling;
 
 private:
 	void LoadEditorData();
