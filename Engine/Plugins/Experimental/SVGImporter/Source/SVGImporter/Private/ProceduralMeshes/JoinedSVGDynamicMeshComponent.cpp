@@ -12,35 +12,6 @@
 #include "SVGImporterUtils.h"
 #include "UObject/ConstructorHelpers.h"
 
-bool FSVGShapeParameters::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
-{
-	FString ImportedInstance;
-	const TCHAR* NewBuffer = FPropertyHelpers::ReadToken(Buffer, ImportedInstance, true);
-
-	if (!NewBuffer)
-	{
-		// Failed to read buffer
-		return false;
-	}
-
-	if (ImportedInstance[0] == '(')
-	{
-		// We can use normal ImportText to parse the Buffer, and then just copy what we actually want to copy
-		const UScriptStruct* ScriptStruct = FSVGShapeParameters::StaticStruct();
-		FSVGShapeParameters StructCopy;
-
-		if (ScriptStruct->ImportText(Buffer, &StructCopy, Parent, PortFlags, ErrorText, ScriptStruct->GetName(), false))
-		{
-			// We are not import/paste the shape name or the Material ID, since the expected workflow is to just handle the Color
-			Color = StructCopy.Color;
-		}
-
-		return true;
-	}
-
-	return false;
-}
-
 UJoinedSVGDynamicMeshComponent::UJoinedSVGDynamicMeshComponent()
 {
 	bSVGIsUnlit = true;

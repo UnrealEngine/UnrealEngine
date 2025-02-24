@@ -22,8 +22,6 @@ struct FSVGShapeParameters
 	UPROPERTY()
 	int32 MaterialID = 0;
 
-	SVGIMPORTER_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
-
 	bool operator==(const FSVGShapeParameters& InShapeParameters) const
 	{
 		return ShapeName == InShapeParameters.ShapeName
@@ -35,15 +33,6 @@ struct FSVGShapeParameters
 	{
 		return GetTypeHash(InShapeParameters.MaterialID);
 	}
-};
-
-template<>
-struct TStructOpsTypeTraits<FSVGShapeParameters> : TStructOpsTypeTraitsBase2<FSVGShapeParameters>
-{
-	enum
-	{
-		WithImportTextItem = true,
-	};
 };
 
 USTRUCT()
