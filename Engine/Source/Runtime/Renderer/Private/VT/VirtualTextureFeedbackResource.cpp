@@ -5,6 +5,7 @@
 #include "GlobalRenderResources.h"
 #include "GPUFeedbackCompaction.h"
 #include "RenderGraphUtils.h"
+#include "RenderResource.h"
 #include "SceneView.h"
 #include "VT/VirtualTextureFeedbackBuffer.h"
 #include "VT/VirtualTextureScalability.h"
@@ -33,10 +34,36 @@ static FAutoConsoleVariableRef CVarVirtualTextureFeedbackCompactionFactor(
 	TEXT("to account for compaction of duplicate page ids."),
 	ECVF_RenderThreadSafe);
 
-static uint32 GetVirtualTextureCompactedFeedbackBufferSize(uint32 InSourceBufferSize);
+/** GPU feedback buffer for tracking virtual texture requests from the GPU. */
+class FVirtualTextureFeedbackBufferResource : public FRenderResource
+{
+public:
+	/** Allocates and prepares a new feedback buffer for write access. */
+	void Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, ERHIFeatureLevel::Type InFeatureLevel);
+	/** Compacts the feedback buffer on the GPU and copies the compacted buffer for readback. */
+	void End(FRDGBuilder& GraphBuilder);
+
+	/** Get the size of the feedback buffer from the last call to Begin(). */
+	uint32 GetBufferSize() const;
+	/** Get the UAV of the feedback buffer. */
+	FRHIUnorderedAccessView* GetUAV() const;
+
+	//~ Begin FRenderResource Interface
+	virtual void ReleaseRHI() override;
+	//~ End FRenderResource Interface
+
+private:
+	bool bIsInBeginEndScope = false;
+	uint32 FeedbackBufferSize = 0;
+	ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::Num;
+	TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
+	FRHIUnorderedAccessView* UAV = nullptr;
+};
 
 /** Single global feedback buffer resource used when calling the BeginFeedback()/EndFeedback free functions. */
 static TGlobalResource<FVirtualTextureFeedbackBufferResource> GVirtualTextureFeedbackBufferResource;
+
+static uint32 GetVirtualTextureCompactedFeedbackBufferSize(uint32 InSourceBufferSize);
 
 void FVirtualTextureFeedbackBufferResource::Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, ERHIFeatureLevel::Type InFeatureLevel)
 {
