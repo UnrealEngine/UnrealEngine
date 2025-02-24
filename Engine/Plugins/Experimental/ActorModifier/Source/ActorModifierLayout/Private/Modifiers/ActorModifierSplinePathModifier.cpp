@@ -271,8 +271,8 @@ void UActorModifierSplinePathModifier::Apply()
 	if (bOrient)
 	{
 		LayoutShared->SaveActorState(this, ActorModified, EActorModifierTransformSharedState::Rotation);
-		const FRotator WorldRotation = BaseOrientation + SplineComponent->GetRotationAtDistanceAlongSpline(SampleDistance, ESplineCoordinateSpace::World);
-		ActorModified->SetActorRotation(WorldRotation);
+		const FQuat WorldRotationQuat = SplineComponent->GetQuaternionAtDistanceAlongSpline(SampleDistance, ESplineCoordinateSpace::World) * BaseOrientation.Quaternion();
+		ActorModified->SetActorRotation(WorldRotationQuat);
 	}
 	else
 	{
