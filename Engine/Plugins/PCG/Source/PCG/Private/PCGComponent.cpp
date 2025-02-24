@@ -1936,15 +1936,6 @@ void UPCGComponent::PostLoad()
 		GeneratedGraphOutput.Reset();
 	}
 
-	// If we have both default value (bIsComponentPartitioned = false and bIsPartitioned = true)
-	// we will follow the value of bIsPartitioned.
-	// bIsPartitioned will be set to false to new objects
-	if (!bIsComponentPartitioned && bIsPartitioned)
-	{
-		bIsComponentPartitioned = bIsPartitioned;
-		bIsPartitioned = false;
-	}
-
 	// Components marked as partitioned in non-WP worlds from BEFORE partitioning was supported in non-WP worlds can leak resources. To fix this, we can just unset 'bIsComponentPartitioned'.
 	if (bDisableIsComponentPartitionedOnLoad)
 	{
@@ -2076,14 +2067,6 @@ void UPCGComponent::PostInitProperties()
 {
 #if WITH_EDITOR
 	GraphInstance->OnGraphChangedDelegate.AddUObject(this, &UPCGComponent::OnGraphChanged);
-#endif // WITH_EDITOR
-
-#if WITH_EDITOR
-	// Force bIsPartitioned at false for new objects
-	if (PCGHelpers::IsNewObjectAndNotDefault(this, /*bCheckHierarchy=*/true))
-	{
-		bIsPartitioned = false;
-	}
 #endif // WITH_EDITOR
 
 	Super::PostInitProperties();
