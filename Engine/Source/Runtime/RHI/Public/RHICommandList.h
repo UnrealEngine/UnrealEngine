@@ -2433,7 +2433,7 @@ FRHICOMMAND_MACRO(FRHICommandSetComputeBudget)
 		: Budget(InBudget)
 	{
 	}
-	RHI_API void Execute(FRHICommandListBase & CmdList);
+	RHI_EXECUTE_API void Execute(FRHICommandListBase & CmdList);
 };
 
 FRHICOMMAND_MACRO(FRHICommandCopyToStagingBuffer)
