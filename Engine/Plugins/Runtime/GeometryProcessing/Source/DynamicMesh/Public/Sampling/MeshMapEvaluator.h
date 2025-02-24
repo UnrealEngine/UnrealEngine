@@ -21,7 +21,8 @@ enum class EMeshMapEvaluatorType
 	ResampleImage,
 	MultiResampleImage,
 	RenderCapture,
-	UVShell
+	UVShell,
+	Height
 };
 
 class FMeshMapEvaluator
