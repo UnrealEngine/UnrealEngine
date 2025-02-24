@@ -33,6 +33,7 @@ AActor* UAvaInteractiveToolsStaticMeshActorTool::SpawnActor(TSubclassOf<AActor> 
 	if (AStaticMeshActor* StaticMeshActor = Cast<AStaticMeshActor>(Actor))
 	{
 		StaticMeshActor->GetStaticMeshComponent()->SetStaticMesh(StaticMesh);
+		StaticMeshActor->SetMobility(EComponentMobility::Type::Movable);
 	}
 
 	return Actor;
