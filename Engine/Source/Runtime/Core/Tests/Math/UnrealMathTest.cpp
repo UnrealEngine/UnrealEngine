@@ -19,6 +19,7 @@
 #include "Math/Quat.h"
 #include "Math/QuatRotationTranslationMatrix.h"
 #include "Math/Color.h"
+#include "Math/Box.h"
 #include "Async/ParallelFor.h"
 #include "Misc/ScopeLock.h"
 #include <limits>
@@ -5124,6 +5125,32 @@ TEST_CASE_NAMED(FColorConversionHeavyTest, "System::Core::Math::ColorConversionH
 		REQUIRE(false);
 	}
 	
+}
+
+TEST_CASE_NAMED(FBoxTest, "System::Core::Math::Box Test", "[ApplicationContextMask][SmokeFilter]")
+{
+	// Default ctor
+	CHECK(!FBox3f {}.IsValid);
+	CHECK(!FBox3d {}.IsValid);
+
+	// Constructors from explicit coordinates and from spheres
+	// as well as operator ==
+	CHECK(FBox3f { FVector3f { -1.f, -1.f, -1.f }, FVector3f { 1.f, 1.f, 1.f} } == FBox3f { FSphere3f { FVector3f { 0.f, 0.f, 0.f, }, 1.f } });
+	CHECK(FBox3d { FVector3d { -1.0,  0.0,  1.0 }, FVector3d { 1.0, 2.0, 3.0} } == FBox3d { FSphere3d { FVector3d { 0.0, 1.0, 2.0, }, 1.0 } });
+	
+	// Start with empty box then add points add one by one
+	{
+		FBox3f BoxF;
+		BoxF += FVector3f { 1.f, 0.f, 1.f };
+		BoxF = BoxF + FVector3f { 0.f, 1.f, 0.f };
+		CHECK(BoxF == FBox3f { FVector3f { 0.f, 0.f, 0.f, }, FVector3f { 1.f, 1.f, 1.f } });
+		CHECK(BoxF[0] == BoxF.Min);
+		CHECK(BoxF[1] == BoxF.Max);
+
+		FVector3d DoublePoints[2] { FVector3d { 1.0, -2.0, 3.0 }, FVector3d { -4.0, 5.0, -6.0 } };
+		FBox3d BoxD(DoublePoints, 2);
+		CHECK(BoxD == FBox3d { FVector3d { -4.0, -2.0, -6.0 }, FVector3d { 1.0, 5.0, 3.0 } });
+	}
 }
 
 #endif //WITH_TESTS

@@ -165,6 +165,13 @@ public:
 	{
 	}
 
+	/**
+	 * Creates and initializes a box that tightly encloses the given sphere.
+	 *
+	 * @param Sphere The sphere being enclosed.
+	 */
+	explicit TBox(const TSphere<T>& Sphere) : TBox<T>(Sphere.Center - TVector<T>(Sphere.W), Sphere.Center + TVector<T>(Sphere.W)) {};
+
 public:
 
 	/**

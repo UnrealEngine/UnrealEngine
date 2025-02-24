@@ -291,7 +291,7 @@ void USpotLightComponent::SetLightBrightness(float InBrightness)
 FBox USpotLightComponent::GetStreamingBounds() const
 {
 	const FSphere BoundingSphere = GetBoundingSphere();
-	return FBox(BoundingSphere.Center - BoundingSphere.W, BoundingSphere.Center + BoundingSphere.W);
+	return FBox(BoundingSphere);
 }
 #endif // WITH_EDITOR
 
