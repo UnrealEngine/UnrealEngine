@@ -442,6 +442,7 @@ UObject* USoundFactory::CreateObject
 			Sound->NumChannels = 0;
 			Sound->ChannelOffsets.Reset();
 			Sound->ChannelSizes.Reset();
+			Sound->Transformations.Empty();
 		}
 
 		int32 SizeOfSample = (*WaveInfo.pBitsPerSample) / 8;
