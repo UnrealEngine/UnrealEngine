@@ -6,8 +6,9 @@
 #include "Modules/ModuleManager.h"
 #include "ClothingAsset.h"
 
-IMPLEMENT_MODULE(FMutableClothingModule, MutableClothing);
+IMPLEMENT_MODULE(FMutableClothingModule, MutableClothing)
 
+DEFINE_LOG_CATEGORY(LogMutableClothing)
 
 void FMutableClothingModule::StartupModule()
 {
@@ -38,17 +39,41 @@ bool FMutableClothingModule::UpdateClothSimulationLOD(
 	TBitArray<> VertexRemoveMask;
 	VertexRemoveMask.Init(true, NumSimulationVertices);
 
+	int32 NumInvalidIndicesFound = 0;
 	for (int32 RenderDataIndex = 0; RenderDataIndex < InOutAttachedLODsRenderData.Num(); ++RenderDataIndex)
 	{
 		for (const FMeshToMeshVertData& VertClothData : InOutAttachedLODsRenderData[RenderDataIndex])
 		{
 			const uint16* Indices = VertClothData.SourceMeshVertIndices;
 
-			VertexRemoveMask[Indices[0]] = false;
-			VertexRemoveMask[Indices[1]] = false;
-			VertexRemoveMask[Indices[2]] = false;
+			if (Indices[0] < NumSimulationVertices)
+			{
+				VertexRemoveMask[Indices[0]] = false;
+			}
+
+			if (Indices[1] < NumSimulationVertices)
+			{
+				VertexRemoveMask[Indices[1]] = false;
+			}
+
+			if (Indices[2] < NumSimulationVertices)
+			{
+				VertexRemoveMask[Indices[2]] = false;
+			}
+
+#if DO_CHECK
+			NumInvalidIndicesFound += 
+					static_cast<int32>(Indices[0] >= NumSimulationVertices) +
+					static_cast<int32>(Indices[1] >= NumSimulationVertices) +
+					static_cast<int32>(Indices[2] >= NumSimulationVertices);
+#endif
 		}
 	}	
+
+	if (NumInvalidIndicesFound > 0)
+	{
+		UE_LOG(LogMutableClothing, Error, TEXT("Invalid clothing render data indices found."));
+	}
 
 	const int32 FirstRemoved = VertexRemoveMask.Find(true);
 	if (FirstRemoved == INDEX_NONE)

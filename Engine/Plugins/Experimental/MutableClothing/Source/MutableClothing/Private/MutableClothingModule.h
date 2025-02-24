@@ -3,7 +3,10 @@
 #pragma once
 
 #include "MuCO/Plugins/IMutableClothingModule.h"
+#include "Logging/LogMacros.h"
 
+
+MUTABLECLOTHING_API DECLARE_LOG_CATEGORY_EXTERN(LogMutableClothing, Log, All);
 
 class MUTABLECLOTHING_API FMutableClothingModule : public IMutableClothingModule
 {
