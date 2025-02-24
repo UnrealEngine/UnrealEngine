@@ -124,6 +124,9 @@ public:
 	//~Begin UObject interface
 	virtual void BeginDestroy() override;
 	virtual void Serialize(FArchive& Archive) override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 	//~End UObject interface
 
 	/** Initialize cache. Can be safely called multiple times. */
@@ -153,7 +156,7 @@ public:
 	void SampleMetadataOnPoint(ALandscapeProxy* Landscape, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata);
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Cache")
-	EPCGLandscapeCacheSerializationMode SerializationMode = EPCGLandscapeCacheSerializationMode::SerializeOnlyAtCook;
+	EPCGLandscapeCacheSerializationMode SerializationMode = EPCGLandscapeCacheSerializationMode::NeverSerialize;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Cache")
 	EPCGLandscapeCacheSerializationContents CookedSerializedContents = EPCGLandscapeCacheSerializationContents::SerializeAll;
@@ -225,6 +228,7 @@ private:
 	std::atomic<int32> CacheTouch = 0;
 	float TimeSinceLastCleanupInSeconds = 0;
 	bool bInitialized = false;
+	bool bLoggedNoCacheError = false;
 
 #if WITH_EDITOR
 	TSet<TWeakObjectPtr<ALandscapeProxy>> Landscapes;

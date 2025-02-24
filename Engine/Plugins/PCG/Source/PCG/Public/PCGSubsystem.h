@@ -321,8 +321,8 @@ public:
 	/** If the partition grid size change, call this to empty the Partition actors map */
 	void ResetPartitionActorsMap() { ActorAndComponentMapping.ResetPartitionActorsMap(); }
 
-	/** Builds the landscape data cache */
-	void BuildLandscapeCache(bool bQuiet = false);
+	/** Builds the landscape data cache. If force build is true, then it will build the cache even if it is never serialized. */
+	void BuildLandscapeCache(bool bQuiet = false, bool bForceBuild = true);
 
 	/** Clears the landscape data cache */
 	void ClearLandscapeCache();

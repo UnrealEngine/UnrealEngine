@@ -583,5 +583,8 @@ FORTNITE_MAIN_VERSION(AddedRuntimeVirtualTextureUseStreamingMipsInEditorMode, 18
 // Media plate holdout composite components have been replaced by a checkbox
 FORTNITE_MAIN_VERSION(MediaPlateHoldoutComponentRemoval, 190)
 
+// Changed PCG landscape cache default from "serialize at cook" to "never serialize"
+FORTNITE_MAIN_VERSION(PCGLandscapeCacheDefaultSerializationChanged, 191)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

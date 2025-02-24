@@ -299,7 +299,7 @@ void UPCGSubsystem::Tick(float DeltaSeconds)
 #if WITH_EDITOR
 		if (PCGSubsystemConsole::CVarRebuildLandscapeOnPIE.GetValueOnAnyThread() && PCGHelpers::IsRuntimeOrPIE())
 		{
-			BuildLandscapeCache(/*bQuiet=*/true);
+			BuildLandscapeCache(/*bQuiet=*/true, /*bForceBuild=*/false);
 		}
 #endif
 
@@ -1761,12 +1761,15 @@ void UPCGSubsystem::CleanFromCache(const IPCGElement* InElement, const UPCGSetti
 	}
 }
 
-void UPCGSubsystem::BuildLandscapeCache(bool bQuiet)
+void UPCGSubsystem::BuildLandscapeCache(bool bQuiet, bool bForceBuild)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::BuildLandscapeCache);
 	if (UPCGLandscapeCache* LandscapeCache = GetLandscapeCache())
 	{
-		LandscapeCache->PrimeCache();
+		if (bForceBuild || LandscapeCache->SerializationMode != EPCGLandscapeCacheSerializationMode::NeverSerialize)
+		{
+			LandscapeCache->PrimeCache();
+		}
 	}
 	else if(!bQuiet)
 	{

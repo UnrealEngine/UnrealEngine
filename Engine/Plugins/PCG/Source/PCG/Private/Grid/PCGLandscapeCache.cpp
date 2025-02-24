@@ -5,6 +5,7 @@
 #include "PCGCustomVersion.h"
 #include "PCGPoint.h"
 #include "Helpers/PCGBlueprintHelpers.h"
+#include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadata.h"
 
 #include "LandscapeComponent.h"
@@ -17,6 +18,7 @@
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Serialization/BufferWriter.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGLandscapeCache)
 
@@ -475,8 +477,30 @@ void UPCGLandscapeCache::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+#if WITH_EDITOR
+void UPCGLandscapeCache::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.Property && PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGLandscapeCache, SerializationMode))
+	{
+		// Reset error notification if the serialization mode changes.
+		bLoggedNoCacheError = false;
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+#endif // WITH_EDITOR
+
 void UPCGLandscapeCache::Serialize(FArchive& Archive)
 {
+	Archive.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	if (Archive.IsLoading() && Archive.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGLandscapeCacheDefaultSerializationChanged)
+	{
+		// Default value has changed from "serialize at cook" to "never serialize", so put back original default.
+		SerializationMode = EPCGLandscapeCacheSerializationMode::SerializeOnlyAtCook;
+	}
+
 	Super::Serialize(Archive);
 
 	const bool bShouldSerializeEntries = (Archive.IsSaving() &&
@@ -772,6 +796,17 @@ const FPCGLandscapeCacheEntry* UPCGLandscapeCache::GetCacheEntry(ULandscapeCompo
 		return nullptr;
 	}
 
+	if (SerializationMode == EPCGLandscapeCacheSerializationMode::NeverSerialize && PCGHelpers::IsRuntimeOrPIE())
+	{
+		if (!bLoggedNoCacheError)
+		{
+			UE_LOG(LogPCG, Error, TEXT("PCG Landscape cache (on the PCG World Actor) is not set to be serialized and will not work in non-editor modes."));
+			bLoggedNoCacheError = true;
+		}
+
+		return nullptr;
+	}
+
 	const FGuid LandscapeGuid = (LandscapeComponent->GetLandscapeProxy() ? LandscapeComponent->GetLandscapeProxy()->GetOriginalLandscapeGuid() : FGuid());
 	const FPCGLandscapeCacheEntry* CacheEntry = GetCacheEntry(LandscapeComponent->GetLandscapeProxy(), LandscapeGuid, ComponentCoordinate);
 
@@ -820,6 +855,12 @@ const FPCGLandscapeCacheEntry* UPCGLandscapeCache::GetCacheEntry(AActor* HintAct
 	{
 #if WITH_EDITOR
 		FReadScopeLock ScopeLock(CacheLock);
+#else
+		if (!bLoggedNoCacheError && CachedData.IsEmpty())
+		{
+			UE_LOG(LogPCG, Error, TEXT("PCG Landscape cache is empty; it probably was never serialized. Check the landscape cache object on the PCG World Actor."));
+			bLoggedNoCacheError = true;
+		}
 #endif
 		if (FPCGLandscapeCacheEntry** FoundEntry = CachedData.Find(ComponentKey))
 		{
