@@ -491,25 +491,26 @@ namespace SlateIM
 	 * 
 	 * @param ComboItems The options the user can choose from
 	 * @param InOutSelectedItemIndex The index of the currently selected option
+	 * @param bForceRefresh (optional) Whether to force a refresh of the available options or the selected option (set to true for a frame when changing the list of options or manually setting the selected index)
 	 * @param InComboStyle (optional) A Combo Box Style to override the default style. Changes to the style after the first invocation are not reflected,
 	 *					   provide a new style object to update the visuals at runtime
 	 *					   
 	 * @return Whether the user changed the selected option this frame
 	 */
-	SLATEIM_API bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, const FComboBoxStyle* InComboStyle = nullptr);
+	SLATEIM_API bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh = false, const FComboBoxStyle* InComboStyle = nullptr);
 
 	/**
 	 * Display a list of text options
 	 * 
 	 * @param ListItems The list of options the user can choose from
 	 * @param InOutSelectedItemIndex The index of the currently selected option
-	 * @param bForceRefresh Whether to force a refresh of the available options or the selected option (set to true for a frame when changing the list of options or manually setting the selected index)
+	 * @param bForceRefresh (optional) Whether to force a refresh of the available options or the selected option (set to true for a frame when changing the list of options or manually setting the selected index)
 	 * @param InStyle (optional) A Table View Style to override the default style. Changes to the style after the first invocation are not reflected,
 	 *				  provide a new style object to update the visuals at runtime
 	 *					   
 	 * @return Whether the user changed the selected option this frame
 	 */
-	SLATEIM_API bool SelectionList(const TArray<FString>& ListItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FTableViewStyle* InStyle = nullptr);
+	SLATEIM_API bool SelectionList(const TArray<FString>& ListItems, int32& InOutSelectedItemIndex, bool bForceRefresh = false, const FTableViewStyle* InStyle = nullptr);
 
 	/**
 	 * Create a block of empty space

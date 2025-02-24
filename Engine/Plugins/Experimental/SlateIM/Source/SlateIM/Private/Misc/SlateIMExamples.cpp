@@ -125,16 +125,34 @@ void FSlateIMTestWidget::Draw()
 			{
 				SlateIM::BeginVerticalStack();
 				// EditableText Example
-				if (SlateIM::EditableText(TypedText, TEXT("Type In Here")))
 				{
-					UE_LOG(LogSlateIM, Log, TEXT("Editable Text Changed: %s"), *TypedText);
-				}
-				if (SlateIM::IsFocused(SlateIM::EFocusDepth::IncludingDescendants))
-				{
-					SlateIM::BeginPopUp();
-					SlateIM::Text(TEXT("Pop Up Test:"));
-					SlateIM::Image("AppIcon");
-					SlateIM::EndPopUp();
+					SlateIM::BeginHorizontalStack();
+					SlateIM::EditableText(ComboItemToAdd, TEXT("Add Combo Item"));
+					if (SlateIM::IsFocused(SlateIM::EFocusDepth::IncludingDescendants))
+					{
+						SlateIM::BeginPopUp();
+						SlateIM::Text(TEXT("Enter the value of a new item to add to the combo box"));
+						SlateIM::EndPopUp();
+					}
+
+					bool bDisableAddButton = ComboItemToAdd.IsEmpty();
+					if (bDisableAddButton)
+					{
+						SlateIM::BeginDisabledState();
+					}
+
+					if (SlateIM::Button(TEXT("Add Combo Item")))
+					{
+						bRefreshComboItems = true;
+						ComboBoxItems.Add(MoveTemp(ComboItemToAdd));
+						ComboItemToAdd.Reset();
+					}
+
+					if (bDisableAddButton)
+					{
+						SlateIM::EndDisabledState();
+					}
+					SlateIM::EndHorizontalStack();
 				}
 				SlateIM::EndVerticalStack();
 			}
@@ -154,7 +172,7 @@ void FSlateIMTestWidget::Draw()
 			}
 
 			// ComboBox example
-			if (SlateIM::ComboBox(ComboBoxItems, SelectedItemIndex))
+			if (SlateIM::ComboBox(ComboBoxItems, SelectedItemIndex, bRefreshComboItems))
 			{
 				UE_LOG(LogSlateIM, Log, TEXT("Combo Box Item %s chosen"), *ComboBoxItems[SelectedItemIndex]);
 			}
@@ -189,7 +207,7 @@ void FSlateIMTestWidget::Draw()
 			SlateIM::EndVerticalStack();
 
 			// SelectionList example
-			SlateIM::SelectionList(ComboBoxItems, SelectedItem, false);
+			SlateIM::SelectionList(ComboBoxItems, SelectedItem, bRefreshComboItems);
 
 			SlateIM::EndHorizontalStack();
 
@@ -741,6 +759,8 @@ void FSlateIMTestWidget::Draw()
 	}
 	SlateIM::EndScrollBox();
 	SlateIM::EndBorder();
+
+	bRefreshComboItems = false;
 }
 
 void FSlateStyleBrowser::DrawWindow(float DeltaTime)
@@ -1008,7 +1028,8 @@ void FSlateStyleBrowser::DrawWindow(float DeltaTime)
 					SlateIM::HAlign(HAlign_Center);
 					SlateIM::VAlign(VAlign_Center);
 					SlateIM::Fill();
-					SlateIM::ComboBox(Options, SelectedComboIndex, WidgetStyle.Value);
+					constexpr bool bForceRefresh = false;
+					SlateIM::ComboBox(Options, SelectedComboIndex, bForceRefresh, WidgetStyle.Value);
 				}
 				
 				DrawCopyCell(WidgetStyle.Key);

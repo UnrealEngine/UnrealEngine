@@ -19,7 +19,7 @@ private:
 	double CurrentTime = 0;
 	double TimeSinceLastUpdate = 0;
 	FString TimeText;
-	FString TypedText;
+	FString ComboItemToAdd;
 	bool CheckState = false;
 	ECheckBoxState CheckStateEnum = ECheckBoxState::Undetermined;
 	int32 SelectedItemIndex = 0;
@@ -36,7 +36,8 @@ private:
 	int32 LiveNumItems = NumItems;
 	FString NumItemsText = FString::FromInt(NumItems);
 	bool bShouldLiveUpdateTable = false;
-	const TArray<FString> ComboBoxItems = { TEXT("Option 1"), TEXT("Option 2"), TEXT("Option 3"), TEXT("Option 4") };
+	TArray<FString> ComboBoxItems = { TEXT("Option 1"), TEXT("Option 2"), TEXT("Option 3"), TEXT("Option 4") };
+	bool bRefreshComboItems = false;
 	TRingBuffer<double> SquareGraphValues;
 	TRingBuffer<FVector2D> SinGraphValues = { FVector2D(0, FMath::Sin(0.0)) };
 	TRingBuffer<FVector2D> CosGraphValues = { FVector2D(0, FMath::Cos(0.0)) };

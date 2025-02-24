@@ -559,7 +559,7 @@ namespace SlateIM
 		}
 	}
 
-	bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, const FComboBoxStyle* InComboStyle)
+	bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FComboBoxStyle* InComboStyle)
 	{
 		FWidgetScope<STextComboBox> Scope;
 		TSharedPtr<STextComboBox> ComboWidget = Scope.GetWidget();
@@ -567,19 +567,23 @@ namespace SlateIM
 		Scope.HashData(InComboStyle);
 		
 		using FComboBoxData = FSlateIMDataStore<TArray<TSharedPtr<FString>>>;
-
-		bool bValueChanged = false;
-		if (!ComboWidget)
+		
+		auto BuildComboOptions = [&]()
 		{
 			TArray<TSharedPtr<FString>> Options;
 			Options.Reserve(ComboItems.Num());
 
-			for(const FString& Item : ComboItems)
+			for (const FString& Item : ComboItems)
 			{
 				Options.Add(MakeShared<FString>(Item));
 			}
-		
-			TSharedRef<FComboBoxData> WidgetIMData = MakeShared<FComboBoxData>(MoveTemp(Options));
+			return Options;
+		};
+
+		bool bValueChanged = false;
+		if (!ComboWidget)
+		{
+			TSharedRef<FComboBoxData> WidgetIMData = MakeShared<FComboBoxData>(BuildComboOptions());
 
 			ComboWidget =
 				SNew(STextComboBox)
@@ -601,16 +605,23 @@ namespace SlateIM
 		else
 		{
 			TSharedPtr<FComboBoxData> ComboBoxData = ComboWidget->GetMetaData<FComboBoxData>();
-			bValueChanged = FSlateIMManager::Get().IsWidgetActivatedThisFrame();
-			if (bValueChanged)
+			if (bForceRefresh)
 			{
-				InOutSelectedItemIndex = ComboBoxData->Data.IndexOfByKey(ComboWidget->GetSelectedItem());
+				ComboBoxData->Data = BuildComboOptions();
+				if (InOutSelectedItemIndex != INDEX_NONE && !ComboWidget->IsOpen() && ComboBoxData->Data.IsValidIndex(InOutSelectedItemIndex))
+				{
+					ComboWidget->SetSelectedItem(ComboBoxData->Data[InOutSelectedItemIndex]);
+				}
 			}
 			else
 			{
-				if (InOutSelectedItemIndex != INDEX_NONE && !ComboWidget->IsOpen())
+				bValueChanged = FSlateIMManager::Get().IsWidgetActivatedThisFrame();
+				if (bValueChanged)
 				{
-					ComboWidget->SetSelectedItem(ComboBoxData->Data[InOutSelectedItemIndex]);
+					TSharedPtr<FString> SelectedItem = ComboWidget->GetSelectedItem();
+					const int32 NewSelectedIndex = SelectedItem.IsValid() ? ComboBoxData->Data.IndexOfByKey(SelectedItem) : INDEX_NONE;
+					UE_LOG(LogSlateIM, Verbose, TEXT("Combo Selection Changed %d -> %d"), InOutSelectedItemIndex, NewSelectedIndex);
+					InOutSelectedItemIndex = NewSelectedIndex;
 				}
 			}
 
@@ -699,7 +710,7 @@ namespace SlateIM
 				{
 					TArray<TSharedPtr<FString>> SelectedItems = ListWidget->GetSelectedItems();
 					const int32 NewSelectedIndex = SelectedItems.Num() > 0 ? ListViewData->Data.IndexOfByKey(SelectedItems[0]) : INDEX_NONE;
-					UE_LOG(LogSlateIM, Verbose, TEXT("Selection Changed %d -> %d"), InOutSelectedItemIndex, NewSelectedIndex);
+					UE_LOG(LogSlateIM, Verbose, TEXT("List Selection Changed %d -> %d"), InOutSelectedItemIndex, NewSelectedIndex);
 					InOutSelectedItemIndex = NewSelectedIndex;
 				}
 			}
