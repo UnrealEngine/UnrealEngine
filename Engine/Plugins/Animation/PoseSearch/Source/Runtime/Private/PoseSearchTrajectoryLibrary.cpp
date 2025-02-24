@@ -285,8 +285,12 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory, FVector CurrentPosition, FVector CurrentVelocity,
-	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, float DeltaTime)
+void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory,
+                                                                  FVector CurrentPosition,
+                                                                  FVector CurrentVelocity,
+                                                                  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+                                                                  float DeltaTime,
+                                                                  float CurrentTime)
 {
 	const int32 NumHistorySamples = TrajectoryDataSampling.NumHistorySamples;
 	if (NumHistorySamples > 0)
@@ -312,7 +316,7 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTraj
 
 			// Adding a new history record
 			// Note we add current frame at delta time in the future since t = 0 should be the previous frame
-			Trajectory.Samples[NumHistorySamples - 1].TimeInSeconds = DeltaTime;
+			Trajectory.Samples[NumHistorySamples - 1].TimeInSeconds = CurrentTime;
 			Trajectory.Samples[NumHistorySamples - 1].Position = CurrentPosition;
 			Trajectory.Samples[NumHistorySamples - 1].Facing = Trajectory.Samples[NumHistorySamples].Facing;
 		}
@@ -329,25 +333,12 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTraj
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::UpdateHistory_WorldSpace(
-	FPoseSearchQueryTrajectory& Trajectory,
-	FVector CurrentPosition,
-	FQuat CurrentRotation,
-	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-	float DeltaTime)
-{
-	FTransformTrajectory TransformTrajectory = Trajectory;
-	UpdateHistory_WorldSpace(TransformTrajectory, CurrentPosition, CurrentRotation, TrajectoryDataSampling, DeltaTime);
-	Trajectory = TransformTrajectory;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-void UPoseSearchTrajectoryLibrary::UpdateHistory_WorldSpace(FTransformTrajectory& Trajectory, FVector CurrentPosition, FQuat CurrentRotation, 
-	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, float DeltaTime)
+void UPoseSearchTrajectoryLibrary::UpdateHistory_WorldSpace(FTransformTrajectory& Trajectory,
+                                                            FVector CurrentPosition,
+                                                            FQuat CurrentRotation,
+                                                            const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+                                                            float DeltaTime,
+                                                            float CurrentTime)
 {
 	const int32 NumHistorySamples = TrajectoryDataSampling.NumHistorySamples;
 	if (NumHistorySamples > 0)
@@ -368,7 +359,7 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_WorldSpace(FTransformTrajectory
 
 			// Adding a new history record
 			// Note we add current frame at delta time in the future since t = 0 should be the previous frame
-			Trajectory.Samples[NumHistorySamples - 1].TimeInSeconds = DeltaTime;
+			Trajectory.Samples[NumHistorySamples - 1].TimeInSeconds = CurrentTime;
 			Trajectory.Samples[NumHistorySamples - 1].Position = CurrentPosition;
 			Trajectory.Samples[NumHistorySamples - 1].Facing = CurrentRotation;
 		}
