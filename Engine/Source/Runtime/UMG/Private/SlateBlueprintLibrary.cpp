@@ -143,6 +143,26 @@ void USlateBlueprintLibrary::ScreenToViewport(UObject* WorldContextObject, FVect
 	USlateBlueprintLibrary::AbsoluteToViewport(WorldContextObject, AbsolutePosition, PixelPosition, ViewportPosition);
 }
 
+float USlateBlueprintLibrary::Scalar_AbsoluteToLocal(const FGeometry& Geometry, float AbsoluteScalar)
+{
+	return Inverse(Geometry.GetAccumulatedRenderTransform()).TransformVector(FVector2f(AbsoluteScalar, 0.0f)).Size();
+}
+
+float USlateBlueprintLibrary::Scalar_LocalToAbsolute(const FGeometry& Geometry, float LocalScalar)
+{
+	return Geometry.GetAccumulatedRenderTransform().TransformVector(FVector2f(LocalScalar, 0.0f)).Size();
+}
+
+FVector2D USlateBlueprintLibrary::Vector_AbsoluteToLocal(const FGeometry& Geometry, FVector2D AbsoluteVector)
+{
+	return Inverse(Geometry.GetAccumulatedRenderTransform()).TransformVector(AbsoluteVector);
+}
+
+FVector2D USlateBlueprintLibrary::Vector_LocalToAbsolute(const FGeometry& Geometry, FVector2D LocalVector)
+{
+	return Geometry.GetAccumulatedRenderTransform().TransformVector(LocalVector);
+}
+
 float USlateBlueprintLibrary::TransformScalarAbsoluteToLocal(const FGeometry& Geometry, float AbsoluteScalar)
 {
 	return Geometry.GetAccumulatedRenderTransform().TransformVector(FVector2f(AbsoluteScalar, 0.0f)).Size();
