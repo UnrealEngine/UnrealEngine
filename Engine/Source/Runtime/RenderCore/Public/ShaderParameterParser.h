@@ -146,7 +146,9 @@ public:
 	/** Gets parsing information from a parameter binding name. */
 	const FParsedShaderParameter& FindParameterInfos(const FString& ParameterName) const
 	{
-		return ParsedParameters.FindChecked(ParameterName);
+		const FParsedShaderParameter* ShaderParameter = ParsedParameters.Find(ParameterName);
+		checkf(ShaderParameter != nullptr, TEXT("Missing shader parameter '%s'"), *ParameterName);
+		return *ShaderParameter;
 	}
 
 	const FParsedShaderParameter* FindParameterInfosUnsafe(const FString& ParameterName) const
