@@ -19,7 +19,7 @@ struct IInteractionIslandDependency;
 struct FInteractionSearchContextBase
 {
 	TArray<TWeakObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
-	TArray<const UE::PoseSearch::IPoseHistory*, TInlineAllocator<PreallocatedRolesNum>> PoseHistories;
+	TArray<TWeakPtr<const UE::PoseSearch::IPoseHistory, ESPMode::ThreadSafe>, TInlineAllocator<PreallocatedRolesNum>> PoseHistories;
 	TArray<UE::PoseSearch::FRole, TInlineAllocator<PreallocatedRolesNum>> Roles;
 
 	TWeakObjectPtr<const UPoseSearchDatabase> Database;
@@ -27,6 +27,7 @@ struct FInteractionSearchContextBase
 
 	bool IsValid() const { return !AnimContexts.IsEmpty(); }
 	bool IsEquivalent(const FInteractionSearchContextBase& Other) const;
+	const UE::PoseSearch::IPoseHistory* GetPoseHistory(int32 Index) const;
 
 #if ENABLE_VISUAL_LOG
 	void VLogContext(const FColor& Color) const;

@@ -22,6 +22,7 @@ struct FInteractionAvailability : public FPoseSearchInteractionAvailability
 		, PoseHistoryName(InPoseHistoryName)
 		, PoseHistory(InPoseHistory)
 	{
+		check(!PoseHistory || PoseHistory->AsWeak().IsValid());
 	}
 
 	FString GetPoseHistoryName() const;

@@ -1064,6 +1064,17 @@ void FPoseHistory::DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 
 //////////////////////////////////////////////////////////////////////////
+// FGenerateTrajectoryPoseHistory
+void FGenerateTrajectoryPoseHistory::GenerateTrajectory(const UObject* AnimContext, float DeltaTime)
+{
+	if (bGenerateTrajectory && !bIsTrajectoryGeneratedBeforePreUpdate)
+	{
+		FPoseHistory::GenerateTrajectory(AnimContext, DeltaTime, TrajectoryData, TrajectoryDataSampling);
+		bIsTrajectoryGeneratedBeforePreUpdate = true;
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
 // FMemStackPoseHistory
 void FMemStackPoseHistory::Init(const IPoseHistory* InPoseHistory)
 {

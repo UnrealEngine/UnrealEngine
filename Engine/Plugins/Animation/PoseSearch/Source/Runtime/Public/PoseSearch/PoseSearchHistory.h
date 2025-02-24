@@ -73,7 +73,7 @@ struct FPoseHistoryEntry
 };
 FArchive& operator<<(FArchive& Ar, FPoseHistoryEntry& Entry);
 
-struct POSESEARCH_API IPoseHistory
+struct POSESEARCH_API IPoseHistory : public TSharedFromThis<IPoseHistory, ESPMode::ThreadSafe>
 {
 	virtual ~IPoseHistory() {}
 	
@@ -156,6 +156,7 @@ struct POSESEARCH_API FPoseHistory : public IPoseHistory
 	FPoseHistory& operator=(const FPoseHistory& Other);
 	FPoseHistory& operator=(FPoseHistory&& Other);
 
+	// @todo: deprecate and delete this method in favor of providing the trajectory via SetTrajectory
 	void GenerateTrajectory(const UObject* AnimContext, float DeltaTime, const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling);
 	
 	UE_DEPRECATED(5.6, "No longer necessary method")
@@ -237,6 +238,17 @@ private:
 	} PoseData;
 
 	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(PoseDataThreadSafeCounter);
+};
+
+// pose history struct that can generate a trajectory properly by calling it's IPoseHistory::GenerateTrajectory API (something other IPoseHistory don't do fully)
+struct POSESEARCH_API FGenerateTrajectoryPoseHistory : public FPoseHistory
+{
+	bool bGenerateTrajectory = false;
+	bool bIsTrajectoryGeneratedBeforePreUpdate = false;
+	FPoseSearchTrajectoryData::FSampling TrajectoryDataSampling;
+	FPoseSearchTrajectoryData TrajectoryData;
+
+	virtual void GenerateTrajectory(const UObject* AnimContext, float DeltaTime) override;
 };
 
 struct POSESEARCH_API FMemStackPoseHistory : public IPoseHistory

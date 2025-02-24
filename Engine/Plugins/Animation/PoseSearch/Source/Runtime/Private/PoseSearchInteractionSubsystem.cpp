@@ -48,7 +48,7 @@ const IPoseHistory* FInteractionAvailability::GetPoseHistory(const UObject* Anim
 	{
 		if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseSearchHistoryCollector = UPoseSearchLibrary::FindPoseHistoryNode(PoseHistoryName, AnimInstance))
 		{
-			return PoseSearchHistoryCollector;
+			return &PoseSearchHistoryCollector->GetPoseHistory();
 		}
 	}
 
@@ -898,9 +898,10 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(UE::PoseSearch::FIn
 								}
 							}
 
+							check(RoledAnimContextInfo.PoseHistory);
 							SearchContext.AnimContexts.Add(RoledAnimContextInfo.AnimContextInfo->AnimContext);
 							SearchContext.Roles.Add(RoledAnimContextInfo.Role);
-							SearchContext.PoseHistories.Add(RoledAnimContextInfo.PoseHistory);
+							SearchContext.PoseHistories.Add(RoledAnimContextInfo.PoseHistory->AsWeak());
 							SearchContext.bDisableCollisions |= RoledAnimContextInfo.bDisableCollisions;
 							SearchContext.TickPriorities.Add(RoledAnimContextInfo.AnimContextInfo->TickPriority);
 						}

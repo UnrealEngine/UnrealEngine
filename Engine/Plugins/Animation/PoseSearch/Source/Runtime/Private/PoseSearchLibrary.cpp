@@ -924,7 +924,7 @@ void UPoseSearchLibrary::MotionMatch(
 	{
 		if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = FindPoseHistoryNode(PoseHistoryName, AnimInstance))
 		{
-			PoseHistories.Add(PoseHistoryNode);
+			PoseHistories.Add(&PoseHistoryNode->GetPoseHistory());
 		}
 
 		AnimContexts.Add(AnimInstance);

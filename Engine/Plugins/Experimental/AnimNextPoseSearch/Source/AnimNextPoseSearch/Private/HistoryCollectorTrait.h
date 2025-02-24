@@ -133,7 +133,8 @@ namespace UE::AnimNext
 
 		struct FInstanceData : FTrait::FInstanceData
 		{
-			UE::PoseSearch::FPoseHistory PoseHistory;
+			FInstanceData() : PoseHistoryPtr(MakeShareable(new UE::PoseSearch::FGenerateTrajectoryPoseHistory())) { }
+			TSharedPtr<UE::PoseSearch::FGenerateTrajectoryPoseHistory, ESPMode::ThreadSafe> PoseHistoryPtr;
 			float DeltaTime = 0.f;
 		};
 

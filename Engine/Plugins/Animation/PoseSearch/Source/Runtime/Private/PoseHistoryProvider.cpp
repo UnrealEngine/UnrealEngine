@@ -9,7 +9,7 @@ namespace UE::PoseSearch
 const IPoseHistory& FPoseHistoryProvider::GetPoseHistory() const
 {
 	check(HistoryCollector);
-	return *HistoryCollector;
+	return HistoryCollector->GetPoseHistory();
 }
 
 } // namespace UE::PoseSearch

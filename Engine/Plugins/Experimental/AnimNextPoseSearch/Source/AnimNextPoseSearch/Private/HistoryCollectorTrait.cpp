@@ -169,7 +169,8 @@ namespace UE::AnimNext
 		}
 		else
 		{
-			InstanceData->PoseHistory.SetTrajectory(SharedData->GetTrajectory(Binding));
+			check(InstanceData->PoseHistoryPtr.IsValid());
+			InstanceData->PoseHistoryPtr->SetTrajectory(SharedData->GetTrajectory(Binding));
 		}
 
 		IUpdate::PreUpdate(Context, Binding, TraitState);
@@ -183,8 +184,9 @@ namespace UE::AnimNext
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const bool bStoreScales = SharedData->GetbStoreScales(Binding);
 
+		check(InstanceData->PoseHistoryPtr.IsValid());
 		FAnimNextHistoryCollectorTask Task;
-		Task.PoseHistory = &InstanceData->PoseHistory;
+		Task.PoseHistory = InstanceData->PoseHistoryPtr.Get();
 		Task.SharedData = SharedData;
 		Task.bStoreScales = bStoreScales;
 		Task.DeltaTime = InstanceData->DeltaTime;
@@ -194,6 +196,7 @@ namespace UE::AnimNext
 	const UE::PoseSearch::IPoseHistory* FHistoryCollectorTrait::GetPoseHistory(FExecutionContext& Context, const TTraitBinding<IPoseHistory>& Binding) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		return &InstanceData->PoseHistory;
+		check(InstanceData->PoseHistoryPtr.IsValid());
+		return InstanceData->PoseHistoryPtr.Get();
 	}
 }

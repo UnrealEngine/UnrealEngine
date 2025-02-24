@@ -14,86 +14,29 @@
 /////////////////////////////////////////////////////
 // FAnimNode_PoseSearchHistoryCollector_Base
 
-// UE::PoseSearch::IPoseHistory interface
-bool FAnimNode_PoseSearchHistoryCollector_Base::GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton, FBoneIndexType BoneIndexType, FBoneIndexType ReferenceBoneIndexType, bool bExtrapolate) const
-{
-	return PoseHistory.GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, BoneIndexType, ReferenceBoneIndexType, bExtrapolate);
-}
-
-bool FAnimNode_PoseSearchHistoryCollector_Base::GetCurveValueAtTime(float Time, const FName& CurveName, float& OutCurveValue, bool bExtrapolate) const
-{
-	return PoseHistory.GetCurveValueAtTime(Time, CurveName, OutCurveValue, bExtrapolate);
-}
-
-const FTransformTrajectory& FAnimNode_PoseSearchHistoryCollector_Base::GetTrajectory() const
-{
-	return PoseHistory.GetTrajectory();
-}
-
-void FAnimNode_PoseSearchHistoryCollector_Base::SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
-{
-	PoseHistory.SetTrajectory(InTrajectory, InTrajectorySpeedMultiplier);
-}
-
-float FAnimNode_PoseSearchHistoryCollector_Base::GetTrajectorySpeedMultiplier() const
-{
-	return PoseHistory.GetTrajectorySpeedMultiplier();
-}
-
-bool FAnimNode_PoseSearchHistoryCollector_Base::IsEmpty() const
-{
-	return PoseHistory.IsEmpty();
-}
-
-const UE::PoseSearch::FBoneToTransformMap& FAnimNode_PoseSearchHistoryCollector_Base::GetBoneToTransformMap() const
-{
-	return PoseHistory.GetBoneToTransformMap();
-}
-
-const TConstArrayView<FName> FAnimNode_PoseSearchHistoryCollector_Base::GetCollectedCurves() const
-{
-	return PoseHistory.GetCollectedCurves();
-}
-
-int32 FAnimNode_PoseSearchHistoryCollector_Base::GetNumEntries() const
-{
-	return PoseHistory.GetNumEntries();
-}
-
-const UE::PoseSearch::FPoseHistoryEntry& FAnimNode_PoseSearchHistoryCollector_Base::GetEntry(int32 EntryIndex) const
-{
-	return PoseHistory.GetEntry(EntryIndex);
-}
-
-#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-void FAnimNode_PoseSearchHistoryCollector_Base::DebugDraw(const UWorld* World, FColor Color) const
-{
-	PoseHistory.DebugDraw(World, Color);
-}
-
-void FAnimNode_PoseSearchHistoryCollector_Base::DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const
-{
-	PoseHistory.DebugDraw(AnimInstanceProxy, Color);
-}
-#endif
-// End of UE::PoseSearch::IPoseHistory interface
-
 void FAnimNode_PoseSearchHistoryCollector_Base::GenerateTrajectory(const UAnimInstance* InAnimInstance)
 {
-	GenerateTrajectory(InAnimInstance, InAnimInstance->GetDeltaSeconds());
+	check(PoseHistoryPtr.IsValid());
+	PoseHistoryPtr->GenerateTrajectory(InAnimInstance, InAnimInstance->GetDeltaSeconds());
+}
+
+void FAnimNode_PoseSearchHistoryCollector_Base::OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance)
+{
+	PoseHistoryPtr = MakeShareable(new UE::PoseSearch::FGenerateTrajectoryPoseHistory());
 }
 
 void FAnimNode_PoseSearchHistoryCollector_Base::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
 	Super::Initialize_AnyThread(Context);
 
-	PoseHistory.Initialize_AnyThread(PoseCount, SamplingInterval);
+	check(PoseHistoryPtr.IsValid());
+	PoseHistoryPtr->Initialize_AnyThread(PoseCount, SamplingInterval);
 
 	FMemMark Mark(FMemStack::Get());
 	UE::PoseSearch::FAIPComponentSpacePoseProvider ComponentSpacePoseProvider(Context.AnimInstanceProxy);
 	if (ComponentSpacePoseProvider.GetSkeletonAsset())
 	{
-		PoseHistory.EvaluateComponentSpace_AnyThread(0.f, ComponentSpacePoseProvider, bStoreScales,
+		PoseHistoryPtr->EvaluateComponentSpace_AnyThread(0.f, ComponentSpacePoseProvider, bStoreScales,
 			RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, true, true,
 			GetRequiredBones(Context.AnimInstanceProxy), FBlendedCurve(), MakeConstArrayView(CollectedCurves));
 	}
@@ -147,35 +90,28 @@ void FAnimNode_PoseSearchHistoryCollector_Base::Update_AnyThread(const FAnimatio
 	CheckInteractionThreadSafety(Context.AnimInstanceProxy->GetAnimInstanceObject());
 
 	GetEvaluateGraphExposedInputs().Execute(Context);
+	check(PoseHistoryPtr.IsValid());
 	
-	if (bGenerateTrajectory)
+	PoseHistoryPtr->bGenerateTrajectory = bGenerateTrajectory;
+	if (PoseHistoryPtr->bGenerateTrajectory)
 	{
-		GenerateTrajectory(Context.AnimInstanceProxy->GetAnimInstanceObject(), Context.GetDeltaTime());
+		PoseHistoryPtr->TrajectoryDataSampling.NumHistorySamples = FMath::Max(PoseCount, TrajectoryHistoryCount);
+		PoseHistoryPtr->TrajectoryDataSampling.SecondsPerHistorySample = SamplingInterval;
+		PoseHistoryPtr->TrajectoryDataSampling.NumPredictionSamples = TrajectoryPredictionCount;
+		PoseHistoryPtr->TrajectoryDataSampling.SecondsPerPredictionSample = PredictionSamplingInterval;
+		PoseHistoryPtr->TrajectoryData = TrajectoryData;
+
+		PoseHistoryPtr->GenerateTrajectory(Context.AnimInstanceProxy->GetAnimInstanceObject(), Context.GetDeltaTime());
 	}
 	else
 	{
-		PoseHistory.SetTrajectory(TransformTrajectory, TrajectorySpeedMultiplier);
+		PoseHistoryPtr->SetTrajectory(TransformTrajectory, TrajectorySpeedMultiplier);
 	}
 
-	bIsTrajectoryGeneratedBeforePreUpdate = false;
+	PoseHistoryPtr->bIsTrajectoryGeneratedBeforePreUpdate = false;
 	UpdateCounter.SynchronizeWith(Context.AnimInstanceProxy->GetUpdateCounter());
 }
 
-void FAnimNode_PoseSearchHistoryCollector_Base::GenerateTrajectory(const UObject* AnimContext, float DeltaTime)
-{
-	if (bGenerateTrajectory && !bIsTrajectoryGeneratedBeforePreUpdate)
-	{
-		FPoseSearchTrajectoryData::FSampling TrajectoryDataSampling;
-		TrajectoryDataSampling.NumHistorySamples = FMath::Max(PoseCount, TrajectoryHistoryCount);
-		TrajectoryDataSampling.SecondsPerHistorySample = SamplingInterval;
-		TrajectoryDataSampling.NumPredictionSamples = TrajectoryPredictionCount;
-		TrajectoryDataSampling.SecondsPerPredictionSample = PredictionSamplingInterval;
-
-		PoseHistory.GenerateTrajectory(AnimContext, DeltaTime, TrajectoryData, TrajectoryDataSampling);
-
-		bIsTrajectoryGeneratedBeforePreUpdate = true;
-	}
-}
 /////////////////////////////////////////////////////
 // FAnimNode_PoseSearchHistoryCollector
 
@@ -219,7 +155,7 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 	}
 
 	UE::PoseSearch::FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
-	PoseHistory.EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales,
+	GetPoseHistory().EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales,
 		RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones, 
 		RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves));
 
@@ -232,7 +168,7 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 #else // WITH_EDITORONLY_DATA
 	Color = FLinearColor::Red.ToFColor(true);
 #endif // WITH_EDITORONLY_DATA
-	PoseHistory.DebugDraw(*Output.AnimInstanceProxy, Color);
+	GetPoseHistory().DebugDraw(*Output.AnimInstanceProxy, Color);
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 }
 
@@ -282,7 +218,7 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 	}
 
 	UE::PoseSearch::FComponentSpacePoseProvider ComponentSpacePoseProvider(Output.Pose);
-	PoseHistory.EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales, 
+	GetPoseHistory().EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales, 
 		RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones,
 		RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves));
 	
@@ -295,7 +231,7 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 #else // WITH_EDITORONLY_DATA
 	Color = FLinearColor::Red.ToFColor(true);
 #endif // WITH_EDITORONLY_DATA
-	PoseHistory.DebugDraw(*Output.AnimInstanceProxy, Color);
+	GetPoseHistory().DebugDraw(*Output.AnimInstanceProxy, Color);
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 }
 
