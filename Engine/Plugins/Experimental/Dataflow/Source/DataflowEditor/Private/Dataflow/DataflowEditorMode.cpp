@@ -829,6 +829,32 @@ void UDataflowEditorMode::SetConstructionViewMode(const FName& NewViewModeName)
 			DataflowToolBuilder->SceneStateChanged(ActiveTool, SceneState);
 		}
 	}
+
+
+	if (const TSharedPtr<const SDataflowGraphEditor> PinnedDataflowGraphEditor = DataflowGraphEditor.Pin())
+	{
+		if (const UEdGraphNode* const SelectedNode = PinnedDataflowGraphEditor->GetSingleSelectedNode())
+		{
+			if (const UDataflowEdNode* const SelectedDataflowEdNode = Cast<UDataflowEdNode>(SelectedNode))
+			{
+				if (const TObjectPtr<UDataflowBaseContent>& EditorContent = ConstructionScene->GetEditorContent())
+				{
+					TArray<FName> ViewModesForNode;
+					UE::Dataflow::GetViewModesForNode(*SelectedDataflowEdNode, *EditorContent, ViewModesForNode);
+
+					check(ViewModesForNode.Contains(NewViewModeName));
+
+					ViewModesForNode.Sort([](const FName& A, const FName& B)
+					{
+						return A.GetNumber() < B.GetNumber();
+					});
+
+					NodeViewModeHistory.FindOrAdd(ViewModesForNode) = NewViewModeName;
+				}
+			}
+		}
+	}
+
 }
 
 const UE::Dataflow::IDataflowConstructionViewMode* UDataflowEditorMode::GetConstructionViewMode() const
@@ -1118,6 +1144,16 @@ UEdGraphNode* UDataflowEditorMode::CreateAndConnectNewNode(const FName& NewNodeT
 		}
 	}
 	return nullptr;
+}
+
+const FName* UDataflowEditorMode::FindRecentlyUsedViewMode(const TArray<FName>& AvailableViewModes) const
+{
+	TArray<FName> Key = AvailableViewModes;
+	Key.Sort([](const FName& A, const FName& B)
+	{
+		return A.GetNumber() < B.GetNumber();
+	});
+	return NodeViewModeHistory.Find(Key);
 }
 
 #undef LOCTEXT_NAMESPACE

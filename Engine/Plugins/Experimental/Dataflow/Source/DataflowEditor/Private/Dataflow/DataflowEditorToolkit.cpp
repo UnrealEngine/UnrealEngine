@@ -1224,17 +1224,26 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 
 	if (UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
 	{
-		bool bFoundViewMode = true;
-
 		if (PrimarySelection && GetEditorContent())
 		{
-			if (!UE::Dataflow::CanRenderNodeOutput(*PrimarySelection, *GetEditorContent(), *DataflowMode->GetConstructionViewMode()))
+			// Check the most recently used view mode for this "kind" of node -- where "kind" means nodes that have the same set of valid view modes
+			auto FindRecentViewMode = [&](FName& OutViewModeName) -> bool
 			{
-				// Selected node can't render with the current view mode. Check through available view modes and see if it can render with any of them
+				TArray<FName> ViewModesForNode;
+				UE::Dataflow::GetViewModesForNode(*PrimarySelection, *GetEditorContent(), ViewModesForNode);
 
-				bFoundViewMode = false;
+				if (const FName* const FoundViewMode = DataflowMode->FindRecentlyUsedViewMode(ViewModesForNode))
+				{
+					OutViewModeName = *FoundViewMode;
+					return true;
+				}
+				return false;
+			};
 
-				TArray<UE::Dataflow::FRenderingParameter> RenderingParameters = PrimarySelection->GetRenderParameters();
+			// Get the first view mode that this node can use
+			auto FindAnyValidViewMode = [&](FName& OutViewModeName) -> bool
+			{
+				const TArray<UE::Dataflow::FRenderingParameter> RenderingParameters = PrimarySelection->GetRenderParameters();
 				for (const UE::Dataflow::FRenderingParameter& Param : RenderingParameters)
 				{
 					const FName NodeOutputTypeName = Param.Type;
@@ -1242,29 +1251,36 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 					for (const TPair<FName, TUniquePtr<UE::Dataflow::IDataflowConstructionViewMode>>& ViewMode : UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewModes())
 					{
 						check(ViewMode.Value.IsValid());
-
 						const bool bCanRender = UE::Dataflow::CanRenderNodeOutput(*PrimarySelection, *GetEditorContent(), *ViewMode.Value);
 
 						if (bCanRender)
 						{
-							DataflowMode->SetConstructionViewMode(ViewMode.Key);
-							bFoundViewMode = true;
-							break;
+							OutViewModeName = ViewMode.Key;
+							return true;
 						}
 					}
-
-					if (bFoundViewMode)
-					{
-						break;
-					}
 				}
-			}
-		}
+				return false;
+			};
 
-		if (!bFoundViewMode)
-		{
-			// TODO: Clear and disable View Mode Button. For now set default mode to the built-in 3D view mode.
-			DataflowMode->SetConstructionViewMode(UE::Dataflow::FDataflowConstruction3DViewMode::Name);
+			FName NewViewMode;
+			if (FindRecentViewMode(NewViewMode))               // Is there a recently used view mode we can switch to?
+			{
+				DataflowMode->SetConstructionViewMode(NewViewMode);
+			}
+			else if (UE::Dataflow::CanRenderNodeOutput(*PrimarySelection, *GetEditorContent(), *DataflowMode->GetConstructionViewMode()))        // Can we use the current view mode?
+			{
+				// no need to switch
+			}		
+			else if (FindAnyValidViewMode(NewViewMode))             // Is there *any* view mode that works?
+			{
+				DataflowMode->SetConstructionViewMode(NewViewMode);
+			}
+			else                                                    // No valid view mode found
+			{
+				// TODO: We should clear and disable View Mode Button. For now set default mode to the built-in 3D view mode.
+				DataflowMode->SetConstructionViewMode(UE::Dataflow::FDataflowConstruction3DViewMode::Name);
+			}
 		}
 
 		DataflowMode->SetPendingNodeSelectionChanged(false);

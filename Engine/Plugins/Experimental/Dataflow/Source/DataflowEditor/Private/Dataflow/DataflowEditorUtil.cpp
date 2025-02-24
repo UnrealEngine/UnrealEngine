@@ -160,4 +160,22 @@ namespace UE::Dataflow
 		}
 	}
 
+
+	void GetViewModesForNode(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, TArray<FName>& OutValidViewModeNames)
+	{
+		TArray<FName> AllViewModeNames;
+		FRenderingViewModeFactory::GetInstance().GetViewModes().GetKeys(AllViewModeNames);
+
+		for (const FName& ViewModeName : AllViewModeNames)
+		{
+			if (const IDataflowConstructionViewMode* const ViewMode = FRenderingViewModeFactory::GetInstance().GetViewMode(ViewModeName))
+			{
+				if (CanRenderNodeOutput(EdNode, EditorContent, *ViewMode))
+				{
+					OutValidViewModeNames.Add(ViewModeName);
+				}
+			}
+		}
+	}
+
 }

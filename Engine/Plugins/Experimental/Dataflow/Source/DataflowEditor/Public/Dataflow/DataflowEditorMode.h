@@ -89,6 +89,12 @@ public:
 
 	void StartToolForSelectedNode(const UObject* SelectedNode);
 
+	/** Each node has a set of view modes it can use. For each distinct set of available view modes, we store the last mode that the user has chosen.
+	 *  Use this function to find the most recently used view mode for nodes having the same set of available modes. 
+	 *	Returns nullptr if there is nothing stored for the input set of modes 
+	 */
+	const FName* FindRecentlyUsedViewMode(const TArray<FName>& AvailableViewModes) const;
+
 private:
 	friend class FDataflowEditorToolkit;
 	friend class FDataflowEditorModeToolkit;
@@ -234,5 +240,9 @@ private:
 	// Timestamp for telemetry
 	FDateTime LastModeStartTimestamp;
 
+	// Each node has a set of view modes it can use. For each distinct set of available view modes, we store the last mode that the user has chosen.
+	// This will enable switching between different kinds of nodes and not have the view mode reset to a default every time.
+	TMap<TArray<FName>, FName> NodeViewModeHistory;
+	
 };
 
