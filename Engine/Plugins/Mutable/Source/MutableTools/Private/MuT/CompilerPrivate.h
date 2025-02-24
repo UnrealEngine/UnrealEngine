@@ -106,6 +106,9 @@ namespace mu
         Ptr<CompilerOptions> Options;
 
 		/** */
+		TFunction<void()> WaitCallback;
+
+		/** */
 		void GenerateRoms(FModel*, const FLinkerOptions::FAdditionalData&);
     };
 

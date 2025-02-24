@@ -119,46 +119,51 @@ namespace mu
 
 		// See if it was already generated
 		FGeneratedImageCacheKey key(Options,Untyped);
-		FGeneratedImagesMap::ValueType* CachedPtr = GeneratedImages.Find(key);
-		if (CachedPtr)
 		{
-			Result = *CachedPtr;
-		}
-		else
-		{ 
-			const NodeImage* Node = Untyped.get();
-
-			// Generate for each different type of node
-			switch (Untyped->GetType()->Type)
+			UE::TUniqueLock Lock(GeneratedImages.Mutex);
+			FGeneratedImagesMap::ValueType* CachedPtr = GeneratedImages.Map.Find(key);
+			if (CachedPtr)
 			{
-			case Node::EType::ImageConstant: GenerateImage_Constant(Options, Result, static_cast<const NodeImageConstant*>(Node)); break;
-			case Node::EType::ImageInterpolate: GenerateImage_Interpolate(Options, Result, static_cast<const NodeImageInterpolate*>(Node)); break;
-			case Node::EType::ImageSaturate: GenerateImage_Saturate(Options, Result, static_cast<const NodeImageSaturate*>(Node)); break;
-			case Node::EType::ImageTable: GenerateImage_Table(Options, Result, static_cast<const NodeImageTable*>(Node)); break;
-			case Node::EType::ImageSwizzle: GenerateImage_Swizzle(Options, Result, static_cast<const NodeImageSwizzle*>(Node)); break;
-			case Node::EType::ImageColorMap: GenerateImage_ColourMap(Options, Result, static_cast<const NodeImageColourMap*>(Node)); break;
-			case Node::EType::ImageBinarise: GenerateImage_Binarise(Options, Result, static_cast<const NodeImageBinarise*>(Node)); break;
-			case Node::EType::ImageLuminance: GenerateImage_Luminance(Options, Result, static_cast<const NodeImageLuminance*>(Node)); break;
-			case Node::EType::ImageLayer: GenerateImage_Layer(Options, Result, static_cast<const NodeImageLayer*>(Node)); break;
-			case Node::EType::ImageLayerColour: GenerateImage_LayerColour(Options, Result, static_cast<const NodeImageLayerColour*>(Node)); break;
-			case Node::EType::ImageResize: GenerateImage_Resize(Options, Result, static_cast<const NodeImageResize*>(Node)); break;
-			case Node::EType::ImagePlainColour: GenerateImage_PlainColour(Options, Result, static_cast<const NodeImagePlainColour*>(Node)); break;
-			case Node::EType::ImageProject: GenerateImage_Project(Options, Result, static_cast<const NodeImageProject*>(Node)); break;
-			case Node::EType::ImageMipmap: GenerateImage_Mipmap(Options, Result, static_cast<const NodeImageMipmap*>(Node)); break;
-			case Node::EType::ImageSwitch: GenerateImage_Switch(Options, Result, static_cast<const NodeImageSwitch*>(Node)); break;
-			case Node::EType::ImageConditional: GenerateImage_Conditional(Options, Result, static_cast<const NodeImageConditional*>(Node)); break;
-			case Node::EType::ImageFormat: GenerateImage_Format(Options, Result, static_cast<const NodeImageFormat*>(Node)); break;
-			case Node::EType::ImageParameter: GenerateImage_Parameter(Options, Result, static_cast<const NodeImageParameter*>(Node)); break;
-			case Node::EType::ImageMultiLayer: GenerateImage_MultiLayer(Options, Result, static_cast<const NodeImageMultiLayer*>(Node)); break;
-			case Node::EType::ImageInvert: GenerateImage_Invert(Options, Result, static_cast<const NodeImageInvert*>(Node)); break;
-			case Node::EType::ImageVariation: GenerateImage_Variation(Options, Result, static_cast<const NodeImageVariation*>(Node)); break;
-			case Node::EType::ImageNormalComposite: GenerateImage_NormalComposite(Options, Result, static_cast<const NodeImageNormalComposite*>(Node)); break;
-			case Node::EType::ImageTransform: GenerateImage_Transform(Options, Result, static_cast<const NodeImageTransform*>(Node)); break;
-			default: check(false);
+				Result = *CachedPtr;
+				return;
 			}
+		}
 
-			// Cache the Result
-			GeneratedImages.Add(key, Result);
+		const NodeImage* Node = Untyped.get();
+
+		// Generate for each different type of node
+		switch (Untyped->GetType()->Type)
+		{
+		case Node::EType::ImageConstant: GenerateImage_Constant(Options, Result, static_cast<const NodeImageConstant*>(Node)); break;
+		case Node::EType::ImageInterpolate: GenerateImage_Interpolate(Options, Result, static_cast<const NodeImageInterpolate*>(Node)); break;
+		case Node::EType::ImageSaturate: GenerateImage_Saturate(Options, Result, static_cast<const NodeImageSaturate*>(Node)); break;
+		case Node::EType::ImageTable: GenerateImage_Table(Options, Result, static_cast<const NodeImageTable*>(Node)); break;
+		case Node::EType::ImageSwizzle: GenerateImage_Swizzle(Options, Result, static_cast<const NodeImageSwizzle*>(Node)); break;
+		case Node::EType::ImageColorMap: GenerateImage_ColourMap(Options, Result, static_cast<const NodeImageColourMap*>(Node)); break;
+		case Node::EType::ImageBinarise: GenerateImage_Binarise(Options, Result, static_cast<const NodeImageBinarise*>(Node)); break;
+		case Node::EType::ImageLuminance: GenerateImage_Luminance(Options, Result, static_cast<const NodeImageLuminance*>(Node)); break;
+		case Node::EType::ImageLayer: GenerateImage_Layer(Options, Result, static_cast<const NodeImageLayer*>(Node)); break;
+		case Node::EType::ImageLayerColour: GenerateImage_LayerColour(Options, Result, static_cast<const NodeImageLayerColour*>(Node)); break;
+		case Node::EType::ImageResize: GenerateImage_Resize(Options, Result, static_cast<const NodeImageResize*>(Node)); break;
+		case Node::EType::ImagePlainColour: GenerateImage_PlainColour(Options, Result, static_cast<const NodeImagePlainColour*>(Node)); break;
+		case Node::EType::ImageProject: GenerateImage_Project(Options, Result, static_cast<const NodeImageProject*>(Node)); break;
+		case Node::EType::ImageMipmap: GenerateImage_Mipmap(Options, Result, static_cast<const NodeImageMipmap*>(Node)); break;
+		case Node::EType::ImageSwitch: GenerateImage_Switch(Options, Result, static_cast<const NodeImageSwitch*>(Node)); break;
+		case Node::EType::ImageConditional: GenerateImage_Conditional(Options, Result, static_cast<const NodeImageConditional*>(Node)); break;
+		case Node::EType::ImageFormat: GenerateImage_Format(Options, Result, static_cast<const NodeImageFormat*>(Node)); break;
+		case Node::EType::ImageParameter: GenerateImage_Parameter(Options, Result, static_cast<const NodeImageParameter*>(Node)); break;
+		case Node::EType::ImageMultiLayer: GenerateImage_MultiLayer(Options, Result, static_cast<const NodeImageMultiLayer*>(Node)); break;
+		case Node::EType::ImageInvert: GenerateImage_Invert(Options, Result, static_cast<const NodeImageInvert*>(Node)); break;
+		case Node::EType::ImageVariation: GenerateImage_Variation(Options, Result, static_cast<const NodeImageVariation*>(Node)); break;
+		case Node::EType::ImageNormalComposite: GenerateImage_NormalComposite(Options, Result, static_cast<const NodeImageNormalComposite*>(Node)); break;
+		case Node::EType::ImageTransform: GenerateImage_Transform(Options, Result, static_cast<const NodeImageTransform*>(Node)); break;
+		default: check(false);
+		}
+
+		// Cache the Result
+		{
+			UE::TUniqueLock Lock(GeneratedImages.Mutex);
+			GeneratedImages.Map.Add(key, Result);
 		}
 	}
 
@@ -276,18 +281,31 @@ namespace mu
 
         Ptr<ASTOpParameter> op;
 
-		Ptr<ASTOpParameter>* it = FirstPass.ParameterNodes.Find( node.m_pNode );
-        if ( !it )
-        {
-            op = new ASTOpParameter();
-            op->Type = EOpType::IM_PARAMETER;
+		Ptr<ASTOpParameter>* Found = nullptr;
+		{
+			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
+			Found = FirstPass.ParameterNodes.Map.Find(node.m_pNode);
+			if (!Found)
+			{
+				op = new ASTOpParameter();
+				op->Type = EOpType::IM_PARAMETER;
 
-			op->Parameter.Name = node.Name;
-			bool bParseOk = FGuid::Parse(node.UID, op->Parameter.UID);
-			check(bParseOk);
-			op->Parameter.Type = EParameterType::Image;
-        	op->Parameter.DefaultValue.Set<FParamImageType>(node.DefaultValue);
+				op->Parameter.Name = node.Name;
+				bool bParseOk = FGuid::Parse(node.UID, op->Parameter.UID);
+				check(bParseOk);
+				op->Parameter.Type = EParameterType::Image;
+				op->Parameter.DefaultValue.Set<FParamImageType>(node.DefaultValue);
 
+				FirstPass.ParameterNodes.Map.Add(node.m_pNode, op);
+			}
+			else
+			{
+				op = *Found;
+			}
+		}
+
+		if (!Found)
+		{
 			// Generate the code for the ranges
 			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
@@ -295,13 +313,7 @@ namespace mu
 				GenerateRange(rangeResult, Options, node.Ranges[a]);
 				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
-
-			FirstPass.ParameterNodes.Add(node.m_pNode, op);
 		}
-        else
-        {
-            op = *it;
-        }
 
 		Result.op = op;
     }
@@ -1359,6 +1371,13 @@ namespace mu
 
 			FMeshTask MeshTask = GenerateMesh(MeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(MeshOptions), node.m_pMesh );
 			// This forces a wait to sync here. When images are also generated in tasks, it can be turned into a prerequisite instead.
+			if (WaitCallback.IsSet())
+			{
+				while (!MeshTask.IsCompleted())
+				{
+					WaitCallback();
+				}
+			}
 			FMeshGenerationResult MeshResult = MeshTask.GetResult();
 
 			// Match the block id of the block we are generating with the id that resulted in the generated mesh			

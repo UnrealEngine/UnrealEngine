@@ -151,15 +151,12 @@ namespace mu
 	};
 
 	
-    //! This utility class compiles two types of expressions: models and transforms.
-    //! Model expressions are compiled into run-time usable objects.
-    //! Transform expressions are compiled into Transform objects than can be applied to Model
-    //! expressions.
+    /** */
     class MUTABLETOOLS_API Compiler : public RefCounted
     {
     public:
 
-        Compiler( Ptr<CompilerOptions> Options=nullptr );
+        Compiler( Ptr<CompilerOptions> Options, TFunction<void()>& InWaitCallback );
 
         //! Compile the expression into a run-time model.
 		TSharedPtr<FModel> Compile( const Ptr<Node>& pNode );

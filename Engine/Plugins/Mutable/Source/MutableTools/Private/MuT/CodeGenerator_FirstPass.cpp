@@ -620,26 +620,36 @@ namespace mu
         if (Private->Type==NodeObjectGroup::CS_ALWAYS_ONE ||
 			Private->Type==NodeObjectGroup::CS_ONE_OR_NONE )
         {
-            Ptr<ASTOpParameter> op = new ASTOpParameter();
-            op->Type = EOpType::NU_PARAMETER;
+			UE::TUniqueLock Lock(ParameterNodes.Mutex);
+			Ptr<ASTOpParameter>* Found = ParameterNodes.Map.Find(InNode);
 
-            op->Parameter.Name = Private->Name;
-			const TCHAR* CStr = ToCStr(Private->Uid);
-			op->Parameter.UID.ImportTextItem(CStr, 0, nullptr, nullptr);
-            op->Parameter.Type = EParameterType::Int;
-            op->Parameter.DefaultValue.Set<FParamIntType>(Private->DefaultValue);
+			if (!Found)
+			{
+				Ptr<ASTOpParameter> op = new ASTOpParameter();
+				op->Type = EOpType::NU_PARAMETER;
 
-            if (Private->Type==NodeObjectGroup::CS_ONE_OR_NONE )
-            {
-                FParameterDesc::FIntValueDesc nullValue;
-                nullValue.Value = -1;
-                nullValue.Name = "None";
-                op->Parameter.PossibleValues.Add( nullValue );
-            }
+				op->Parameter.Name = Private->Name;
+				bool bParseOk = FGuid::Parse(Private->Uid, op->Parameter.UID);
+				check(bParseOk);
+				op->Parameter.Type = EParameterType::Int;
+				op->Parameter.DefaultValue.Set<FParamIntType>(Private->DefaultValue);
 
-			ParameterNodes.Add(InNode, op);
+				if (Private->Type == NodeObjectGroup::CS_ONE_OR_NONE)
+				{
+					FParameterDesc::FIntValueDesc nullValue;
+					nullValue.Value = -1;
+					nullValue.Name = "None";
+					op->Parameter.PossibleValues.Add(nullValue);
+				}
 
-            enumOp = op;
+				ParameterNodes.Map.Add(InNode, op);
+
+				enumOp = op;
+			}
+			else
+			{
+				enumOp = *Found;
+			}
         }
 
 
@@ -662,19 +672,29 @@ namespace mu
 						}
 						else
 						{
-							// Create a new boolean parameter
-							Ptr<ASTOpParameter> op = new ASTOpParameter();
-							op->Type = EOpType::BO_PARAMETER;
+							// Create a new boolean parameter			
+							UE::TUniqueLock Lock(ParameterNodes.Mutex);
+							Ptr<ASTOpParameter>* Found = ParameterNodes.Map.Find(ChildNode);
 
-							op->Parameter.Name = ChildNode->GetName();
-							bool bParseOk = FGuid::Parse(ChildNode->GetUid(), op->Parameter.UID);
-							check(bParseOk);
-							op->Parameter.Type = EParameterType::Bool;
-							op->Parameter.DefaultValue.Set<FParamBoolType>(false);
+							if (!Found)
+							{
+								Ptr<ASTOpParameter> op = new ASTOpParameter();
+								op->Type = EOpType::BO_PARAMETER;
 
-							ParameterNodes.Add(ChildNode, op);
+								op->Parameter.Name = ChildNode->GetName();
+								bool bParseOk = FGuid::Parse(ChildNode->GetUid(), op->Parameter.UID);
+								check(bParseOk);
+								op->Parameter.Type = EParameterType::Bool;
+								op->Parameter.DefaultValue.Set<FParamBoolType>(false);
 
-							paramOp = op;
+								ParameterNodes.Map.Add(ChildNode, op);
+
+								paramOp = op;
+							}
+							else
+							{
+								paramOp = *Found;
+							}
 						}
 
                         break;

@@ -254,7 +254,19 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 		CompilerOptions->SetDisableImageGeneration(true);
 	}
 
-	mu::Ptr<mu::Compiler> Compiler = new mu::Compiler(CompilerOptions);
+	TFunction<void()> WaitCallback = [WeakCompiler=WeakCompiler]()
+		{
+			if (IsInGameThread())
+			{
+				TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin();
+				if (Compiler)
+				{
+					Compiler->Tick();
+				}
+			}
+		};
+
+	mu::Ptr<mu::Compiler> Compiler = new mu::Compiler(CompilerOptions, WaitCallback);
 
 	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable Compile start."), FPlatformTime::Seconds());
 	Model = Compiler->Compile(MutableRoot);

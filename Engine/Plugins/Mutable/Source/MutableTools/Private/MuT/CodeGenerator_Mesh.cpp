@@ -67,6 +67,7 @@
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
 
+
 namespace mu
 {
 	class Node;
@@ -585,7 +586,7 @@ namespace mu
 	
 
     //---------------------------------------------------------------------------------------------
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const Ptr<const NodeMesh>& InUntypedNode)
+	FMeshTask CodeGenerator::GenerateMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const Ptr<const NodeMesh>& InUntypedNode)
     {
         if (!InUntypedNode)
         {
@@ -619,7 +620,7 @@ namespace mu
     }
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Morph( const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshMorph* InMorphNode )
+	FMeshTask CodeGenerator::GenerateMesh_Morph( const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshMorph* InMorphNode )
     {
         NodeMeshMorph::Private& node = *InMorphNode->GetPrivate();
 
@@ -748,7 +749,7 @@ namespace mu
 	}
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_MakeMorph(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshMakeMorph* InMakeMorphNode )
+	FMeshTask CodeGenerator::GenerateMesh_MakeMorph(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshMakeMorph* InMakeMorphNode )
     {
         NodeMeshMakeMorph::Private& node = *InMakeMorphNode->GetPrivate();
 
@@ -834,7 +835,7 @@ namespace mu
 	}
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Fragment(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshFragment* Node )
+	FMeshTask CodeGenerator::GenerateMesh_Fragment(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshFragment* Node )
     {
 		if (!Node->SourceMesh)
 		{
@@ -891,7 +892,7 @@ namespace mu
 	}
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Switch(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshSwitch* SwitchNode )
+	FMeshTask CodeGenerator::GenerateMesh_Switch(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshSwitch* SwitchNode )
     {
         NodeMeshSwitch::Private& node = *SwitchNode->GetPrivate();
 
@@ -938,7 +939,11 @@ namespace mu
 				if (!bFirstValidConnectionFound)
 				{
 					bFirstValidConnectionFound = true;
+				}
 
+				// Separated in case the logic for bFirstValidConnectionFound gets more complex.
+				if (bFirstValidConnectionFound)
+				{
 					CurrentTargetOptions = UE::Tasks::Launch(TEXT("MutableMeshSwitchOptions"),
 						[InOptions, BranchTask]() mutable
 						{
@@ -948,7 +953,6 @@ namespace mu
 						},
 						UE::Tasks::Prerequisites(InOptions, BranchTask)
 					);
-
 				}
 			}
         }
@@ -980,7 +984,7 @@ namespace mu
     }
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Table(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshTable* TableNode)
+	FMeshTask CodeGenerator::GenerateMesh_Table(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshTable* TableNode)
 	{
 		Ptr<NodeMeshSwitch> SwitchNode;
 		GenerateTableSwitchNode<NodeMeshTable, ETableColumnType::Mesh, NodeMesh, NodeMeshSwitch>(*TableNode, SwitchNode,
@@ -1020,7 +1024,7 @@ namespace mu
 	}
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Variation(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshVariation* VariationNode )
+	FMeshTask CodeGenerator::GenerateMesh_Variation(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshVariation* VariationNode )
     {
         NodeMeshVariation::Private& node = *VariationNode->GetPrivate();
 
@@ -1151,7 +1155,7 @@ namespace mu
     }
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Constant(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshConstant* InNode )
+	FMeshTask CodeGenerator::GenerateMesh_Constant(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshConstant* InNode )
     {
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMesh_Constant);
 
@@ -1421,13 +1425,13 @@ namespace mu
 		this->GetModifiersFor(StaticOptions.ComponentId, StaticOptions.ActiveTags, bModifiersForBeforeOperations, Modifiers);
 
 		// This task does the necessary processing of the mesh when it is available
-		FMeshTask ApplyModifiersTask = ApplyMeshModifiers(Modifiers, StaticOptions, InOptions, MeshProcessingTask, nullptr, InNode->GetMessageContext(), InNode);
+		FMeshTask ApplyModifiersTask = ApplyMeshModifiers(Modifiers, StaticOptions, InOptions, MeshProcessingTask, INDEX_NONE, InNode->GetMessageContext(), InNode);
 
 		return ApplyModifiersTask;
     }
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Format(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshFormat* format )
+	FMeshTask CodeGenerator::GenerateMesh_Format(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshFormat* format )
     {
         NodeMeshFormat::Private& node = *format->GetPrivate();
 
@@ -1488,7 +1492,7 @@ namespace mu
     }
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Transform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshTransform* TransformNode )
+	FMeshTask CodeGenerator::GenerateMesh_Transform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshTransform* TransformNode )
     {
         const NodeMeshTransform::Private& node = *TransformNode->GetPrivate();
 
@@ -1520,7 +1524,7 @@ namespace mu
      }
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_ClipMorphPlane(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshClipMorphPlane* ClipNode )
+	FMeshTask CodeGenerator::GenerateMesh_ClipMorphPlane(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshClipMorphPlane* ClipNode )
     {
 		if (!ClipNode->Source)
 		{
@@ -1592,7 +1596,7 @@ namespace mu
     }
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_ClipWithMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshClipWithMesh* ClipNode)
+	FMeshTask CodeGenerator::GenerateMesh_ClipWithMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshClipWithMesh* ClipNode)
     {
 		if (!ClipNode->Source)
 		{
@@ -1646,7 +1650,7 @@ namespace mu
     }
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_ClipDeform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshClipDeform* ClipDeform)
+	FMeshTask CodeGenerator::GenerateMesh_ClipDeform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshClipDeform* ClipDeform)
 	{
 		if (!ClipDeform->BaseMesh)
 		{
@@ -1699,7 +1703,8 @@ namespace mu
 		);
 	}
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_ApplyPose(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshApplyPose* PoseNode )
+	
+	FMeshTask CodeGenerator::GenerateMesh_ApplyPose(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshApplyPose* PoseNode )
     {
         const NodeMeshApplyPose::Private& node = *PoseNode->GetPrivate();
 
@@ -1753,7 +1758,7 @@ namespace mu
     }
 
 
-	CodeGenerator::FMeshTask CodeGenerator::GenerateMesh_Reshape(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshReshape* Reshape)
+	FMeshTask CodeGenerator::GenerateMesh_Reshape(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshReshape* Reshape)
 	{
 		const NodeMeshReshape::Private& Node = *Reshape->GetPrivate();
 
