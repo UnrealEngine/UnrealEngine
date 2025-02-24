@@ -136,7 +136,7 @@ namespace UnrealGameSync
 			_originalExecutableFileName = originalExecutableFileName;
 			_preview = preview;
 			_defaultPerforceSettings = defaultPerforceSettings;
-			ToolUpdateMonitor = new ToolUpdateMonitor(_defaultPerforceSettings, _dataFolder, settings, _serviceProvider);
+			ToolUpdateMonitor = new ToolUpdateMonitor(_defaultPerforceSettings, _dataFolder, settings, _serviceProvider.GetRequiredService<ILogger<ToolUpdateMonitor>>(), _serviceProvider);
 
 			_settings = settings;
 

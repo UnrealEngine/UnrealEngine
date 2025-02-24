@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Collections.Generic;
@@ -7,12 +7,12 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	interface IAsyncDisposer
+	public interface IAsyncDisposer
 	{
 		void Add(Task task);
 	}
 
-	internal class AsyncDisposer : IAsyncDisposer, IAsyncDisposable
+	public class AsyncDisposer : IAsyncDisposer, IAsyncDisposable
 	{
 		readonly object _lockObject = new object();
 		readonly List<Task> _tasks = new List<Task>();

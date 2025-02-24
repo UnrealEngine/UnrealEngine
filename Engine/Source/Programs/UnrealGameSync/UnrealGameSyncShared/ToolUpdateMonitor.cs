@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Collections.Generic;
@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging;
 namespace UnrealGameSync
 {
 	[DebuggerDisplay("{Label}")]
-	class ToolLink
+	public class ToolLink
 	{
 		public string Label { get; set; }
 		public string FileName { get; set; }
@@ -36,7 +36,7 @@ namespace UnrealGameSync
 	}
 
 	// Settings in the UgsTool.json file in the root of a Horde tool
-	class ToolSettings
+	public class ToolSettings
 	{
 		public string? InstallCommand { get; set; }
 		public string? UninstallCommand { get; set; }
@@ -45,7 +45,7 @@ namespace UnrealGameSync
 	}
 
 	[DebuggerDisplay("{Name}")]
-	class ToolInfo
+	public class ToolInfo
 	{
 		public Guid Id { get; set; }
 		public string Name { get; set; }
@@ -68,7 +68,7 @@ namespace UnrealGameSync
 		}
 	}
 
-	class ToolUpdateMonitor : IDisposable
+	public class ToolUpdateMonitor : IDisposable
 	{
 #pragma warning disable CA2213 // warning CA2213: 'ToolUpdateMonitor' contains field '_cancellationSource' that is of IDisposable type 'CancellationTokenSource', but it is never disposed. Change the Dispose method on 'ToolUpdateMonitor' to call Close or Dispose on this field.
 		readonly CancellationTokenSource _cancellationSource;
@@ -97,14 +97,14 @@ namespace UnrealGameSync
 
 		public Tuple<bool, string> LastStatus { get; private set; } = Tuple.Create(false, "Starting...");
 
-		public ToolUpdateMonitor(IPerforceSettings perforceSettings, DirectoryReference dataDir, UserSettings settings, IServiceProvider serviceProvider)
+		public ToolUpdateMonitor(IPerforceSettings perforceSettings, DirectoryReference dataDir, UserSettings settings, ILogger logger, IServiceProvider serviceProvider)
 		{
 			_cancellationSource = new CancellationTokenSource();
 			_synchronizationContext = SynchronizationContext.Current!;
 			ToolsDir = DirectoryReference.Combine(dataDir, "Tools");
 			PerforceSettings = perforceSettings;
 			Settings = settings;
-			_logger = serviceProvider.GetRequiredService<ILogger<ToolUpdateMonitor>>();
+			_logger = logger;
 			_asyncDisposer = serviceProvider.GetRequiredService<IAsyncDisposer>();
 			_serviceProvider = serviceProvider;
 
@@ -133,6 +133,16 @@ namespace UnrealGameSync
 		public void Start()
 		{
 			_workerTask = Task.Run(() => PollForUpdatesAsync(_cancellationSource.Token));
+		}
+
+		public Task GetDataFromBackendAsync()
+		{
+			return Task.Run(() => PollForUpdatesOnce(_cancellationSource.Token, false));
+		}
+
+		public Task UpdateToolsAsync()
+		{
+			return Task.Run(() => PollForUpdatesOnce(_cancellationSource.Token, true));
 		}
 
 		public void Dispose()
@@ -210,7 +220,7 @@ namespace UnrealGameSync
 			}
 		}
 
-		async Task PollForUpdatesOnce(CancellationToken cancellationToken)
+		async Task PollForUpdatesOnce(CancellationToken cancellationToken, bool update = true)
 		{
 			IPerforceConnection? perforce = null;
 			try
@@ -270,34 +280,37 @@ namespace UnrealGameSync
 				FindEnabledTools(Settings.EnabledTools, tools, enabledToolIds);
 
 				// Install or update any new tools
-				foreach (ToolInfo toolInfo in _tools)
+				if (update)
 				{
-					if (enabledToolIds.Contains(toolInfo.Id))
+					foreach (ToolInfo toolInfo in _tools)
 					{
-						ToolInfo? existingTool = _enabledTools.FirstOrDefault(x => x.Id == toolInfo.Id);
-						if (existingTool == null || !String.Equals(existingTool.Revision, toolInfo.Revision, StringComparison.OrdinalIgnoreCase))
+						if (enabledToolIds.Contains(toolInfo.Id))
 						{
-							await UpdateToolAsync(perforce, toolInfo, cancellationToken);
+							ToolInfo? existingTool = _enabledTools.FirstOrDefault(x => x.Id == toolInfo.Id);
+							if (existingTool == null || !String.Equals(existingTool.Revision, toolInfo.Revision, StringComparison.OrdinalIgnoreCase))
+							{
+								await UpdateToolAsync(perforce, toolInfo, cancellationToken);
+								hasChanged = true;
+							}
+						}
+					}
+
+					// Remove any tools which we no longer need
+					for (int idx = _enabledTools.Count - 1; idx >= 0; idx--)
+					{
+						ToolInfo tool = _enabledTools[idx];
+						if (!enabledToolIds.Contains(tool.Id))
+						{
+							await RemoveToolAsync(tool, cancellationToken);
 							hasChanged = true;
 						}
 					}
-				}
 
-				// Remove any tools which we no longer need
-				for (int idx = _enabledTools.Count - 1; idx >= 0; idx--)
-				{
-					ToolInfo tool = _enabledTools[idx];
-					if (!enabledToolIds.Contains(tool.Id))
+					// Notify the main window if anything changed
+					if (hasChanged)
 					{
-						await RemoveToolAsync(tool, cancellationToken);
-						hasChanged = true;
+						_synchronizationContext?.Post(_ => OnChange?.Invoke(), null);
 					}
-				}
-
-				// Notify the main window if anything changed
-				if (hasChanged)
-				{
-					_synchronizationContext.Post(_ => OnChange?.Invoke(), null);
 				}
 
 				LastStatus = Tuple.Create(true, $"Last update took {timer.ElapsedMilliseconds}ms (completed at {DateTime.Now.ToShortTimeString()})");
