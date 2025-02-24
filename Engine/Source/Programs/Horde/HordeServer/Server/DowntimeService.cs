@@ -66,7 +66,7 @@ namespace HordeServer.Server
 			return new ValueTask();
 		}
 
-		void Tick()
+		internal void Tick()
 		{
 			GlobalConfig globalConfig = _globalConfig.CurrentValue;
 

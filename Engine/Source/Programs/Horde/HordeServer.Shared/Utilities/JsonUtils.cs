@@ -37,6 +37,7 @@ namespace HordeServer.Utilities
 			options.Converters.Add(new SubResourceIdJsonConverterFactory());
 			options.Converters.Add(new DateTimeJsonConverter());
 			options.Converters.Add(new TimeSpanJsonConverter());
+			options.Converters.Add(new DateTimeOffsetJsonConverter());
 		}
 	}
 }
