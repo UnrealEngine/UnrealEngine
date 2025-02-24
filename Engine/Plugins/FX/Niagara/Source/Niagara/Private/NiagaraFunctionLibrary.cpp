@@ -72,7 +72,7 @@ UNiagaraComponent* CreateNiagaraSystem(UNiagaraSystem* SystemTemplate, UWorld* W
 	{
 		if (PoolingMethod == ENCPoolMethod::None)
 		{
-			NiagaraComponent = NewObject<UNiagaraComponent>((Actor ? Actor : (UObject*)World));
+			NiagaraComponent = NewObject<UNiagaraComponent>((Actor ? Actor : (UObject*)World), NAME_None, RF_Transient);
 			NiagaraComponent->SetAsset(SystemTemplate);
 			NiagaraComponent->bAutoActivate = false;
 			NiagaraComponent->SetAutoDestroy(bAutoDestroy);

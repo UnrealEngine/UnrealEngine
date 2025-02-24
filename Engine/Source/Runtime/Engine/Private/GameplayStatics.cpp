@@ -1230,7 +1230,7 @@ UParticleSystemComponent* CreateParticleSystem(UParticleSystem* EmitterTemplate,
 		}
 		else
 		{
-			PSC = NewObject<UParticleSystemComponent>((Actor ? Actor : (UObject*)World));
+			PSC = NewObject<UParticleSystemComponent>((Actor ? Actor : (UObject*)World), NAME_None, RF_Transient);
 			PSC->bAutoDestroy = bAutoDestroy;
 			PSC->bAllowAnyoneToDestroyMe = true;
 			PSC->SecondsBeforeInactive = 0.0f;
