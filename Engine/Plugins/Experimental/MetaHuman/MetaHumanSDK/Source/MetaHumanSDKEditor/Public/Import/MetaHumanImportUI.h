@@ -3,12 +3,13 @@
 
 #include "CoreMinimal.h"
 
+enum class EMetaHumanQualityLevel : uint8;
+
 namespace UE::MetaHuman
 {
 class FSourceMetaHuman;
 class FInstalledMetaHuman;
 struct FAssetOperationPaths;
-enum class EMetaHumanQualityLevel;
 
 enum class EImportOperationUserResponse: int
 {

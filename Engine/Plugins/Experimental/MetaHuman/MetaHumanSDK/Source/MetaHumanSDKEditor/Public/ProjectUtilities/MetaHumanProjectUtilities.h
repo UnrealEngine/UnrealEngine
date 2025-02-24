@@ -4,6 +4,21 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Misc/EnumRange.h"
+
+#include "MetaHumanProjectUtilities.generated.h"
+
+UENUM()
+enum class EMetaHumanQualityLevel : uint8
+{
+	Low,
+	Medium,
+	High,
+	Cinematic,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanQualityLevel, EMetaHumanQualityLevel::Count);
 
 class FZipArchiveReader;
 
@@ -12,14 +27,6 @@ namespace UE::MetaHuman
 struct FMetaHumanImportDescription;
 class IMetaHumanBulkImportHandler;
 class IMetaHumanImportAutomationHandler;
-
-enum class EMetaHumanQualityLevel
-{
-	Low,
-	Medium,
-	High,
-	Cinematic
-};
 
 // Representation of a MetaHuman Version. This is a simple semantic-versioning style version number that is stored
 // in a Json file at a specific location in the directory structure that MetaHumans use.
