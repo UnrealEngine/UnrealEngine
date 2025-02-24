@@ -242,7 +242,8 @@ void FAvaMaskActorMaterialCollectionHandle::ForEachMaterialHandle(TFunctionRef<b
 	{
 		// Effectively refreshes material handles if necessary
 		GetMaterialHandles();
-		
+
+		TGuardValue<bool> IteratingGuard(bIsIteratingMaterials, true);
 		for (TPair<FSoftComponentReference, TArray<TSharedPtr<IAvaMaskMaterialHandle>>>& ComponentMaterialHandles : MaterialHandles)
 		{
 			for (int32 SlotIdx = 0; SlotIdx < ComponentMaterialHandles.Value.Num(); ++SlotIdx)
@@ -298,6 +299,7 @@ void FAvaMaskActorMaterialCollectionHandle::MapEachMaterialHandle(TFunctionRef<T
 		TBitArray<> SetFlags;
 		SetFlags.Init(false, MappedMaterials.Num());
 
+		TGuardValue<bool> IteratingGuard(bIsIteratingMaterials, true);
 		for (TPair<FSoftComponentReference, TArray<TSharedPtr<IAvaMaskMaterialHandle>>>& ComponentMaterialHandles : MaterialHandles)
 		{
 			for (int32 SlotIdx = 0; SlotIdx < ComponentMaterialHandles.Value.Num(); ++SlotIdx)
@@ -483,6 +485,8 @@ void FAvaMaskActorMaterialCollectionHandle::RefreshComponents()
 
 bool FAvaMaskActorMaterialCollectionHandle::RefreshMaterials()
 {
+	ensureMsgf(!bIsIteratingMaterials, TEXT("Refresh should not happen when iterating over material handles"));
+
 	const int32 ProbableNumMaterials = FMath::Max(1, GetNumMaterials());
 
 	OccupiedMaterialSlots.Reset();
