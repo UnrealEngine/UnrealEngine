@@ -371,4 +371,39 @@ void FEntityBuilder::CacheSharedFragmentValue()
 	}
 }
 
+template<typename T>
+FORCEINLINE FEntityBuilder& FEntityBuilder::AddInternal(T&& ElementInstance)
+{
+	if (const UScriptStruct* Type = ElementInstance.GetScriptStruct())
+	{
+		if (Type->IsChildOf(FMassFragment::StaticStruct()))
+		{
+			Composition.Fragments.Add(*Type);
+			Fragments.Add(Forward<T>(ElementInstance));
+		}
+		else if (Type->IsChildOf(FMassSharedFragment::StaticStruct()))
+		{
+			Composition.SharedFragments.Add(*Type);
+			SharedFragments.Add(Forward<T>(ElementInstance));
+		}
+		else if (Type->IsChildOf(FMassConstSharedFragment::StaticStruct()))
+		{
+			Composition.ConstSharedFragments.Add(*Type);
+			ConstSharedFragments.Add(Forward<T>(ElementInstance));
+		}
+	}
+
+	return *this;
+}
+
+FEntityBuilder& FEntityBuilder::Add(const FInstancedStruct& ElementInstance)
+{
+	return AddInternal(ElementInstance);
+}
+
+FEntityBuilder& FEntityBuilder::Add(FInstancedStruct&& ElementInstance)
+{
+	return AddInternal(ElementInstance);
+}
+
 } // namespace UE::Mass

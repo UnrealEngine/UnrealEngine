@@ -599,6 +599,42 @@ namespace UE::Mass::Test::EntityBuilder
 		}
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FAppendFromEntity, "System.Mass.EntityBuilder.Append");
+
+	struct FUsingInstancedStructs : FAllElementsUsed
+	{
+		virtual bool SetUp() override
+		{
+			// deliberately skipping FAllElementsUsed, we're doing a different setup here
+			if (FEntityTestBase::SetUp())
+			{
+				// quick builder just to create an entity with known properties
+				FEntityBuilder Builder(EntityManager.ToSharedRef());
+
+				FInstancedStruct ElementInstance;
+
+				ElementInstance.InitializeAs<FTestFragment_Int>(TestIntValue);
+				Builder.Add(ElementInstance);
+				
+				ElementInstance.InitializeAs<FTestFragment_Float>(TestFloatValue);
+				Builder.Add(MoveTemp(ElementInstance));
+
+				ElementInstance.InitializeAs<FTestSharedFragment_Float>(TestSharedFloatValue);
+				Builder.Add(MoveTemp(ElementInstance));
+
+				ElementInstance.InitializeAs<FTestConstSharedFragment_Int>(TestSharedIntValue);
+				Builder.Add(ElementInstance);
+
+				// tags cannot be added as instanced structs
+				Builder.Add<FTestTag_B>();
+
+				OriginalEntity = Builder.Commit();
+
+				return true;
+			}
+			return false;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FUsingInstancedStructs, "System.Mass.EntityBuilder.WithInstancedStructs");
 } // UE::Mass::Test::EntityBuilder
 
 UE_ENABLE_OPTIMIZATION_SHIP

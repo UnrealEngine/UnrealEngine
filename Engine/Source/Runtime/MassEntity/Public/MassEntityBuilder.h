@@ -157,6 +157,12 @@ struct MASSENTITY_API FEntityBuilder
 	FEntityBuilder& Add(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>));
 
 	/**
+	 * Adds a fragment instance to the Entity Builder, treating the contents according to its type
+	 */
+	FEntityBuilder& Add(const FInstancedStruct& ElementInstance);
+	FEntityBuilder& Add(FInstancedStruct&& ElementInstance);
+
+	/**
 	 * Finds and retrieves a pointer to a fragment of type T if it exists.
 	 * @param T - The type of fragment to find.
 	 * @return Pointer to the fragment, or nullptr if it does not exist.
@@ -178,6 +184,9 @@ struct MASSENTITY_API FEntityBuilder
 	/** @return whether the builder has already committed the data */
 	bool IsCommitted() const;
 
+	/** @return the EntityManager instance this entity builder is working for */
+	TSharedRef<FMassEntityManager> GetEntityManager();
+
 protected:
 	friend Private::FEntityBuilderHelper;
 
@@ -186,6 +195,9 @@ protected:
 	void InvalidateCachedData();
 
 private:
+	template<typename T>
+	FEntityBuilder& AddInternal(T&& ElementInstance);
+
 	TSharedRef<FMassEntityManager> EntityManager;
 	mutable FMassEntityHandle EntityHandle;
 
@@ -369,6 +381,11 @@ inline bool FEntityBuilder::HasReservedEntityHandle() const
 inline bool FEntityBuilder::IsCommitted() const
 {
 	return State == EState::Committed;
+}
+
+inline TSharedRef<FMassEntityManager> FEntityBuilder::GetEntityManager()
+{
+	return EntityManager;
 }
 
 } // namespace UE::Mass
