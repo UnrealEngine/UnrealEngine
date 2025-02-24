@@ -277,7 +277,10 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 				if (CompactPoseParentIndex.IsValid())
 				{
 					const FSkeletonPoseBoneIndex SkeletonIndex = InRequiredBones.GetSkeletonPoseIndexFromCompactPoseIndex(CompactPoseParentIndex);
-					PoseParentName = RefSkeleton->GetBoneName(SkeletonIndex.GetInt());
+					if (SkeletonIndex.IsValid() && RefSkeleton->IsValidIndex(SkeletonIndex.GetInt()))
+					{
+						PoseParentName = RefSkeleton->GetBoneName(SkeletonIndex.GetInt());
+					}
 				}
 
 				if (HierarchyParentName.IsEqual(PoseParentName, ENameCase::CaseSensitive))
