@@ -13,6 +13,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeAnimSequenceFactoryNode.h"
+#include "InterchangeBlueprintPipelineBase.h"
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeGenericAnimationPipeline.h"
 #include "InterchangeGenericMaterialPipeline.h"
@@ -23,6 +24,7 @@
 #include "InterchangePipelineHelper.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineMeshesUtilities.h"
+#include "InterchangePythonPipelineBase.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
@@ -1093,7 +1095,11 @@ void UInterchangeGenericAssetsPipeline::ShowConflictDialog(const FGuid& Conflict
 								//Do not list transient package objects
 								for (UObject* FoundReferencerObject : FoundReferencerObjects)
 								{
-									if (FoundReferencerObject->GetOutermost() != GetTransientPackage())
+									UClass* ObjectClass = FoundReferencerObject->GetClass();
+									if (FoundReferencerObject->GetOutermost() != GetTransientPackage()
+										&& !ObjectClass->IsChildOf(UInterchangePipelineBase::StaticClass())
+										&& !ObjectClass->IsChildOf(UInterchangeBlueprintPipelineBase::StaticClass())
+										&& !ObjectClass->IsChildOf(UInterchangePythonPipelineBase::StaticClass()))
 									{
 										ReferencerObjects.Add(FoundReferencerObject);
 									}
