@@ -246,6 +246,11 @@ FSlateBrush CommonUI::GetIconForInputActions(const UCommonInputSubsystem* Common
 
 bool CommonUI::IsEnhancedInputSupportEnabled()
 {
+	if (IsEngineExitRequested())
+	{
+		return false;
+	}
+
 	static bool bEnabled = ICommonInputModule::Get().GetSettings().GetEnableEnhancedInputSupport();
 	return bEnabled;
 }
