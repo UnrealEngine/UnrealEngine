@@ -12,6 +12,13 @@
 
 namespace UE::Audio::Insights
 {
+	namespace FTraceModulePrivate
+	{
+		static const TCHAR* CPUChannelName = TEXT("CpuChannel");
+		static const TCHAR* AudioChannelName = TEXT("AudioChannel");
+		static const TCHAR* AudioMixerChannelName = TEXT("AudioMixerChannel");
+	}
+
 	FTraceModule::FTraceModule()
 		: ChannelManager(MakeShared<FTraceChannelManager>())
 	{
@@ -50,22 +57,66 @@ namespace UE::Audio::Insights
 
 	void FTraceModule::DisableAllTraceChannels()
 	{
-		UE::Trace::EnumerateChannels([](const ANSICHAR* ChannelName, bool bEnabled, void*)
+		UE::Trace::EnumerateChannels([](const UE::Trace::FChannelInfo& ChannelInfo, void* User)
+		{
+			// Only disable channels that are not read only (i.e. set from the command line)
+			if (!ChannelInfo.bIsReadOnly && ChannelInfo.bIsEnabled)
 			{
-				if (bEnabled)
-				{
-					FString ChannelNameFString(ChannelName);
-					UE::Trace::ToggleChannel(ChannelNameFString.GetCharArray().GetData(), false);
-				}
+				UE::Trace::ToggleChannel(ANSI_TO_TCHAR(ChannelInfo.Name), false);
 			}
+			return true;
+		}
 		, nullptr);
 	}
 
 	void FTraceModule::EnableAudioInsightsTraceChannels()
 	{
-		UE::Trace::ToggleChannel(TEXT("Cpu"), true);
-		UE::Trace::ToggleChannel(TEXT("Audio"), true);
-		UE::Trace::ToggleChannel(TEXT("AudioMixer"), true);
+		using namespace FTraceModulePrivate;
+
+		UE::Trace::ToggleChannel(CPUChannelName, true);
+		UE::Trace::ToggleChannel(AudioChannelName, true);
+		UE::Trace::ToggleChannel(AudioMixerChannelName, true);
+	}
+
+	void FTraceModule::DisableAudioInsightsTraceChannels() const
+	{
+		using namespace FTraceModulePrivate;
+
+		auto DisableIfNotMarkedToRestore = [this](const TCHAR* ChannelName)
+		{
+			if (!ChannelsToRestore.Contains(ChannelName))
+			{
+				UE::Trace::ToggleChannel(ChannelName, false);
+			}
+		};
+
+		DisableIfNotMarkedToRestore(CPUChannelName);
+		DisableIfNotMarkedToRestore(AudioChannelName);
+		DisableIfNotMarkedToRestore(AudioMixerChannelName);
+	}
+
+	void FTraceModule::CacheCurrentlyEnabledTraceChannels()
+	{	
+		ChannelsToRestore.Empty();
+
+		UE::Trace::EnumerateChannels([](const UE::Trace::FChannelInfo& ChannelInfo, void* User)
+		{
+			TArray<FString>* EnabledChannels = static_cast<TArray<FString>*>(User);
+			if (!ChannelInfo.bIsReadOnly && ChannelInfo.bIsEnabled)
+			{
+				EnabledChannels->Emplace(ANSI_TO_TCHAR(ChannelInfo.Name));
+			}
+
+			return true;
+		}, &ChannelsToRestore);
+	}
+
+	void FTraceModule::RestoreCachedChannels() const
+	{
+		for (const FString& Channel : ChannelsToRestore)
+		{
+			UE::Trace::ToggleChannel(Channel.GetCharArray().GetData(), true);
+		}
 	}
 
 	void FTraceModule::OnAnalysisBegin(TraceServices::IAnalysisSession& InSession)
@@ -83,13 +134,28 @@ namespace UE::Audio::Insights
 		OnAnalysisStarting.Broadcast(FPlatformTime::Seconds());
 	}
 
-	void FTraceModule::StartTraceAnalysis() const
+	void FTraceModule::StartTraceAnalysis(const bool bOnlyTraceAudioChannels)
 	{
-		if (!FTraceAuxiliary::IsConnected())
+		if (bAudioTracesAreAcive)
+		{
+			return;
+		}
+
+		// We don't want to stop any traces that were started prior to running Audio Insights
+		// Check the original state here
+		bStopTracingAfterAudioInsightsIsFinished = !FTraceAuxiliary::IsConnected();
+		
+		CacheCurrentlyEnabledTraceChannels();
+
+		if (bOnlyTraceAudioChannels)
 		{
 			DisableAllTraceChannels();
-			EnableAudioInsightsTraceChannels();
+		}
 
+		EnableAudioInsightsTraceChannels();
+
+		if (!FTraceAuxiliary::IsConnected())
+		{
 			// Clear all buffered data and prevent data from previous recordings from leaking into the new recording
 			FTraceAuxiliary::FOptions Options;
 			Options.bExcludeTail = true;
@@ -99,19 +165,51 @@ namespace UE::Audio::Insights
 			IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 			UnrealInsightsModule.StartAnalysisForLastLiveSession();
 		}
+
+		bAudioTracesAreAcive = true;
 	}
 
-	void FTraceModule::StopTraceAnalysis() const
+	void FTraceModule::StopTraceAnalysis()
 	{
 		if (FTraceAuxiliary::IsConnected())
 		{
-			FTraceAuxiliary::Stop();
+			DisableAudioInsightsTraceChannels();
+
+			if (bStopTracingAfterAudioInsightsIsFinished)
+			{
+				FTraceAuxiliary::Stop();
+			}
+
+			RestoreCachedChannels();
+		}
+
+		ChannelsToRestore.Empty();
+		bAudioTracesAreAcive = false;
+	}
+
+	void FTraceModule::OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels)
+	{
+		if (!bAudioTracesAreAcive)
+		{
+			return;
+		}
+
+		if (bOnlyTraceAudioChannels)
+		{
+			// Re-cache the current settings for enabled channels. This may have changed since Audio Insights began.
+			CacheCurrentlyEnabledTraceChannels();
+			DisableAllTraceChannels();
+			EnableAudioInsightsTraceChannels();
+		}
+		else
+		{
+			RestoreCachedChannels();
 		}
 	}
 
 	bool FTraceModule::IsTraceAnalysisActive() const
 	{
-		return FTraceAuxiliary::IsConnected();
+		return FTraceAuxiliary::IsConnected() && bAudioTracesAreAcive;
 	}
 
 	void FTraceModule::GetLoggers(TArray<const TCHAR *>& OutLoggers)

@@ -33,6 +33,9 @@ namespace UE::Audio::Insights
 		static const FText PreviewDeviceDisplayName = LOCTEXT("AudioDashboard_PreviewDevice", "[Preview Audio]");
 		static const FText DashboardWorldSelectDescription = LOCTEXT("AudioDashboard_SelectWorldDescription", "Select world(s) to monitor (worlds may share audio output).");
 
+		static const FText OnlyTraceAudioChannelsName = LOCTEXT("AudioDashboard_OnlyTraceAudioChannelsDisplayName", "Only trace audio channels during PIE:");
+		static const FText OnlyTraceAudioChannelsDescription = LOCTEXT("AudioDashboard_OnlyTraceAudioChannelsDescription", "Disable all non-command line trace channels apart from Audio, Audio Mixer and CPU during PIE. This will reduce the file sizes of trace sessions while using Audio Insights.");
+
 		FText GetDebugNameFromDeviceId(::Audio::FDeviceId InDeviceId)
 		{
 			FString WorldName;
@@ -62,10 +65,10 @@ namespace UE::Audio::Insights
 	{
 		if (InDeviceId != INDEX_NONE)
 		{
-			if (bStartWithPIE && InWorld && InWorld->WorldType == EWorldType::PIE)
+			if (InWorld && InWorld->WorldType == EWorldType::PIE)
 			{
-				const IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-				TraceModule.StartTraceAnalysis();
+				IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+				TraceModule.StartTraceAnalysis(bOnlyTraceAudioChannels);
 
 				const TObjectPtr<const UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetDefault<UAudioInsightsEditorSettings>();
 
@@ -89,20 +92,14 @@ namespace UE::Audio::Insights
 
 	void FEditorDashboardFactory::OnPIEStarted(bool bSimulating)
 	{
-		if (bStartWithPIE)
-		{
-			const IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-			TraceModule.StartTraceAnalysis();
-		}
+		IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+		TraceModule.StartTraceAnalysis(bOnlyTraceAudioChannels);
 	}
 
 	void FEditorDashboardFactory::OnPIEStopped(bool bSimulating)
 	{
-		if (bStopWithPIE)
-		{
-			const IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-			TraceModule.StopTraceAnalysis();
-		}
+		IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+		TraceModule.StopTraceAnalysis();
 
 		RefreshDeviceSelector();
 	}
@@ -446,7 +443,7 @@ namespace UE::Audio::Insights
 				.Padding(2.0f, 0.0f)
 				[
 					SNew(STextBlock)
-					.Text(LOCTEXT("StartOnPIE_DisplayName", "Start with PIE:"))
+					.Text(OnlyTraceAudioChannelsName)
 					.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
 				]
 				+ SHorizontalBox::Slot()
@@ -456,28 +453,15 @@ namespace UE::Audio::Insights
 				.Padding(2.0f, 0.0f)
 				[
 					SNew(SCheckBox)
-					.IsChecked_Lambda([this]() { return bStartWithPIE ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-					.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState) { bStartWithPIE = NewState == ECheckBoxState::Checked; })
-				]
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Right)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(2.0f, 0.0f)
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("StopOnPIE_DisplayName", "Stop with PIE:"))
-					.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
-				]
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(2.0f, 0.0f)
-				[
-					SNew(SCheckBox)
-					.IsChecked_Lambda([this]() { return bStopWithPIE ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-					.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState) { bStopWithPIE = NewState == ECheckBoxState::Checked; })
+					.ToolTipText(OnlyTraceAudioChannelsDescription)
+					.IsChecked_Lambda([this]() { return bOnlyTraceAudioChannels ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState) 
+					{ 
+						bOnlyTraceAudioChannels = NewState == ECheckBoxState::Checked;
+
+						IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+						TraceModule.OnOnlyTraceAudioChannelsStateChanged(bOnlyTraceAudioChannels);
+					})
 				]
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Right)

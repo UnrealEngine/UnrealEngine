@@ -62,8 +62,7 @@ namespace UE::Audio::Insights
 		FDelegateHandle OnPIEStartedHandle;
 		FDelegateHandle OnPIEStoppedHandle;
 
-		bool bStartWithPIE = true;
-		bool bStopWithPIE = true;
+		bool bOnlyTraceAudioChannels = false;
 
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;

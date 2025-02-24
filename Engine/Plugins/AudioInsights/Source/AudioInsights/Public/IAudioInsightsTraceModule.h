@@ -15,9 +15,11 @@ class AUDIOINSIGHTS_API IAudioInsightsTraceModule : public TraceServices::IModul
 public:
 	virtual void AddTraceProvider(TSharedPtr<UE::Audio::Insights::FTraceProviderBase> TraceProvider) = 0;
 
-	virtual void StartTraceAnalysis() const = 0;
+	virtual void StartTraceAnalysis(const bool bOnlyTraceAudioChannels) = 0;
 	virtual bool IsTraceAnalysisActive() const = 0;
-	virtual void StopTraceAnalysis() const = 0;
+	virtual void StopTraceAnalysis() = 0;
+	
+	virtual void OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels) = 0;
 
 	virtual TSharedRef<UE::Audio::Insights::FTraceChannelManager> GetChannelManager() = 0;
 };

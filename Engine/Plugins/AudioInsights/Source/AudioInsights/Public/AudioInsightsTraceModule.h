@@ -33,9 +33,10 @@ namespace UE::Audio::Insights
 
 		virtual TSharedRef<FTraceChannelManager> GetChannelManager() override;
 
-		void StartTraceAnalysis() const override;
-		bool IsTraceAnalysisActive() const override;
-		void StopTraceAnalysis() const override;
+		virtual void StartTraceAnalysis(const bool bOnlyTraceAudioChannels) override;
+		virtual bool IsTraceAnalysisActive() const override;
+		virtual void StopTraceAnalysis() override;
+		virtual void OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels) override;
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAnalysisStarting, const double /*Timestamp*/);
 		FOnAnalysisStarting OnAnalysisStarting;
@@ -46,7 +47,16 @@ namespace UE::Audio::Insights
 		static void DisableAllTraceChannels();
 		static void EnableAudioInsightsTraceChannels();
 
+		void DisableAudioInsightsTraceChannels() const;
+
+		void CacheCurrentlyEnabledTraceChannels();
+		void RestoreCachedChannels() const;
+
 		TSharedRef<FTraceChannelManager> ChannelManager;
 		TMap<FName, TSharedPtr<FTraceProviderBase>> TraceProviders;
+		TArray<FString> ChannelsToRestore;
+
+		bool bAudioTracesAreAcive = false;
+		bool bStopTracingAfterAudioInsightsIsFinished = false;
 	};
 } // namespace UE::Audio::Insights
