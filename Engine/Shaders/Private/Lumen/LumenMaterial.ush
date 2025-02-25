@@ -622,16 +622,51 @@ float3x3 GetTangentBasis(FLumenMaterialData In)
 #endif
 }
 
+float3 GetClearCoatBottomNormal(FLumenMaterialData In)
+{
+	#if CLEAR_COAT_BOTTOM_NORMAL
+		#if SUBSTRATE_ENABLED
+		return SubstrateGetSimpleCoatBottomNormal(In.BottomNormalOct, In.WorldNormal);
+		#else
+		return GetClearCoatBottomNormal(In.GBuffer, In.WorldNormal);
+		#endif
+	#else
+		return In.WorldNormal;
+	#endif
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Sampling
 
 #if SUBSTRATE_ENABLED
 FBxDFSample SampleSubstrateBxDF(const uint TermMask, FLumenMaterialData InMaterial, float3 V, float4 E)
 {
-	// Temporary place holder while converting lumen
-	return SampleDefaultLitBxDF(TermMask, InMaterial.WorldNormal, GetTangentBasis(InMaterial), InMaterial.Anisotropy, InMaterial.Roughness, V, E);
+	if (InMaterial.bIsHair)
+	{
+		// Similar to SampleHairBxDF in ShadingmodelsSampling.ush. 
+		float4 L = UniformSampleSphere(E.xy);
+		FBxDFSample BxDFSample;
+		BxDFSample.L = L.xyz;
+		BxDFSample.PDF = L.w;
+		BxDFSample.Weight = 1;
+		BxDFSample.Term = TermMask;
+		return BxDFSample;
+	}
+	else
+	{
+		// Similar to legacy path
+		return SampleDefaultLitBxDF(TermMask, InMaterial.WorldNormal, GetTangentBasis(InMaterial), InMaterial.Anisotropy, InMaterial.Roughness, V, E);
+	}
 }
 #endif
+
+FBxDFSample SampleSimpleBxDF(const uint TermMask, FLumenMaterialData InMaterial, float3 V, float4 E)
+{
+	// Simple Diffuse + Single lobe GGX sampling
+	// Used for both the legacy and Substrate. For substrate, use this sampling routine for speed instead of SubstrateImportanceSampleBSDF. 
+	// Sampling doesn't need to be very accurate for rough specular in ScreenProbeGather
+	return SampleDefaultLitBxDF(TermMask, InMaterial.WorldNormal, GetTangentBasis(InMaterial), InMaterial.Anisotropy, InMaterial.Roughness, V, E);
+}
 
 FBxDFSample SampleBxDF(const uint TermMask, FLumenMaterialData InMaterial, float3 V, float4 E)
 {
