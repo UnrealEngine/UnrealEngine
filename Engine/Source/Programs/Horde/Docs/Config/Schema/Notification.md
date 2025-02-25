@@ -25,7 +25,7 @@ Configuration for the job notification
 
 Name | Description
 ---- | -----------
-`isEnabled` | `boolean`<br>Whether or not the current configuration is enabled
+`enabled` | `boolean`<br>Whether or not the current configuration is enabled
 `template` | `string`<br>Identifier of the template this notification applies to
 `namePattern` | `string`<br>Regex pattern used to extract name of the step this notification will use for display
 `notificationFormats` | [NotificationFormatConfig](#notificationformatconfig)`[]`<br>List of formats to be applied for this notification
