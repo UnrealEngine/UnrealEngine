@@ -24,6 +24,7 @@ struct FButtonStyle;
 struct FCheckBoxStyle;
 struct FComboBoxStyle;
 struct FEditableTextBoxStyle;
+struct FKey;
 struct FProgressBarStyle;
 struct FSlateBrush;
 struct FSliderStyle;
@@ -685,5 +686,47 @@ namespace SlateIM
 	 */
 	SLATEIM_API void GraphLine(const TArrayView<double>& Values, const FLinearColor& LineColor, float LineThickness, const FDoubleRange& ViewRange);
 #pragma endregion Graphing
+
+#pragma region Inputs
+	/**
+	 * Query whether a key was pressed this frame.
+	 *
+	 * Only considers input events that make it to the SlateIM root. Input events handled by child widgets will not be considered.
+	 * 
+	 * @param InKey The key to query the state of
+	 * @return true if the key was just pressed this frame
+	 */
+	SLATEIM_API bool IsKeyPressed(const FKey& InKey);
+	
+	/**
+	 * Query whether a key is being held this frame.
+	 *
+	 * Only considers input events that make it to the SlateIM root. Input events handled by child widgets will not be considered.
+	 * 
+	 * @param InKey The key to query the state of
+	 * @return true if the key was pressed or held this frame
+	 */
+	SLATEIM_API bool IsKeyHeld(const FKey& InKey);
+	
+	/**
+	 * Query whether a key was released this frame.
+	 *
+	 * Only considers input events that make it to the SlateIM root. Input events handled by child widgets will not be considered.
+	 * 
+	 * @param InKey The key to query the state of
+	 * @return true if the key was just released this frame
+	 */
+	SLATEIM_API bool IsKeyReleased(const FKey& InKey);
+	
+	/**
+	 * Retrieve the analog value for a key
+	 *
+	 * Only considers input events that make it to the SlateIM root. Input events handled by child widgets will not be considered.
+	 * 
+	 * @param InKey The key to query the state of
+	 * @return the last analog value the SlateIM root received for the specified key
+	 */
+	SLATEIM_API float GetKeyAnalogValue(const FKey& InKey);
+#pragma endregion Inputs
 }
 

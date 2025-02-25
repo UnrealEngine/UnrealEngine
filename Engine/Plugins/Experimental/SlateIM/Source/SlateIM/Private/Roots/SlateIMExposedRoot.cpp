@@ -3,11 +3,11 @@
 #include "SlateIMExposedRoot.h"
 
 #include "Misc/SlateIMSlotData.h"
-#include "Widgets/Layout/SBox.h"
+#include "Widgets/SImWrapper.h"
 
 
 FSlateIMExposedRoot::FSlateIMExposedRoot()
-	: ExposedWidget(SNew(SBox))
+	: ExposedWidget(SNew(SImWrapper))
 {
 }
 
@@ -22,6 +22,11 @@ void FSlateIMExposedRoot::UpdateChild(TSharedRef<SWidget> Child, const FSlateIMS
 	ExposedWidget->SetPadding(AlignmentData.Padding);
 	ExposedWidget->SetHAlign(AlignmentData.HorizontalAlignment);
 	ExposedWidget->SetVAlign(AlignmentData.VerticalAlignment);
+}
+
+FSlateIMInputState& FSlateIMExposedRoot::GetInputState()
+{
+	return ExposedWidget->InputState;
 }
 
 TSharedRef<SWidget> FSlateIMExposedRoot::GetExposedWidget() const

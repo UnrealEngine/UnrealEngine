@@ -4,7 +4,7 @@
 
 #include "ISlateIMRoot.h"
 
-class SBox;
+class SImWrapper;
 
 class FSlateIMExposedRoot : public ISlateIMRoot
 {
@@ -16,10 +16,11 @@ public:
 
 	virtual void UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData) override;
 	virtual bool IsVisible() const override { return true; }
+	virtual FSlateIMInputState& GetInputState() override;
 	
 	TSharedRef<SWidget> GetExposedWidget() const;
 	
 private:
-	TSharedRef<SBox> ExposedWidget;
+	TSharedRef<SImWrapper> ExposedWidget;
 
 };

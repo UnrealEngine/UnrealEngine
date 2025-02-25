@@ -65,6 +65,24 @@ namespace SlateIM::Private
 			return Styles;
 		}
 	};
+
+	FLinearColor GetKeyStateColor(const FKey& Key)
+	{
+		if (SlateIM::IsKeyPressed(Key))
+		{
+			return FLinearColor::Green;
+		}
+		else if (SlateIM::IsKeyHeld(Key))
+		{
+			return FLinearColor::Blue;	
+		}
+		else if (SlateIM::IsKeyReleased(Key))
+		{
+			return FLinearColor::Red;	
+		}
+
+		return FLinearColor(0.1, 0.1, 0.1);
+	}
 }
 
 void FSlateIMTestWidget::Draw()
@@ -750,6 +768,87 @@ void FSlateIMTestWidget::Draw()
 			}
 			
 			SlateIM::EndTable();
+		}
+
+		// Inputs example
+		{
+			SlateIM::BeginHorizontalStack();
+			{
+				SlateIM::BeginVerticalStack();
+				SlateIM::BeginHorizontalStack();
+				SlateIM::Spacer(FVector2D(50, 50));
+				{
+					WBrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::W));
+					SlateIM::MinWidth(50.f);
+					SlateIM::MinHeight(50.f);
+					SlateIM::MaxWidth(50.f);
+					SlateIM::MaxHeight(50.f);
+					SlateIM::BeginBorder(&WBrush);
+					SlateIM::HAlign(HAlign_Center);
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(TEXT("W"), FLinearColor::White);
+					SlateIM::EndBorder();
+				}
+				SlateIM::Spacer(FVector2D(50, 50));
+				SlateIM::EndHorizontalStack();
+				SlateIM::BeginHorizontalStack();
+				{
+					ABrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::A));
+					SlateIM::MinWidth(50.f);
+					SlateIM::MinHeight(50.f);
+					SlateIM::MaxWidth(50.f);
+					SlateIM::MaxHeight(50.f);
+					SlateIM::BeginBorder(&ABrush);
+					SlateIM::HAlign(HAlign_Center);
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(TEXT("A"), FLinearColor::White);
+					SlateIM::EndBorder();
+				}
+				{
+					SBrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::S));
+					SlateIM::MinWidth(50.f);
+					SlateIM::MinHeight(50.f);
+					SlateIM::MaxWidth(50.f);
+					SlateIM::MaxHeight(50.f);
+					SlateIM::BeginBorder(&SBrush);
+					SlateIM::HAlign(HAlign_Center);
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(TEXT("S"), FLinearColor::White);
+					SlateIM::EndBorder();
+				}
+				{
+					DBrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::D));
+					SlateIM::MinWidth(50.f);
+					SlateIM::MinHeight(50.f);
+					SlateIM::MaxWidth(50.f);
+					SlateIM::MaxHeight(50.f);
+					SlateIM::BeginBorder(&DBrush);
+					SlateIM::HAlign(HAlign_Center);
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(TEXT("D"), FLinearColor::White);
+					SlateIM::EndBorder();
+				}
+				SlateIM::EndHorizontalStack();
+				SlateIM::EndVerticalStack();
+			}
+
+			{
+				SlateIM::BeginVerticalStack();
+				SlateIM::Text(TEXT("Right Stick X-value"));
+				const float NormalizedAnalogXValue = (1.f + SlateIM::GetKeyAnalogValue(EKeys::Gamepad_RightX)) * 0.5f;
+				SlateIM::VAlign(VAlign_Center);
+				SlateIM::ProgressBar(NormalizedAnalogXValue);
+				
+				SlateIM::Fill();
+				SlateIM::Spacer(FVector2D(1.f, 1.f));
+				
+				SlateIM::Text(TEXT("Right Stick Y-value"));
+				const float NormalizedAnalogYValue = (1.f + SlateIM::GetKeyAnalogValue(EKeys::Gamepad_RightY)) * 0.5f;
+				SlateIM::VAlign(VAlign_Center);
+				SlateIM::ProgressBar(NormalizedAnalogYValue);
+				SlateIM::EndVerticalStack();
+			}
+			SlateIM::EndHorizontalStack();
 		}
 
 		if (bShouldBeDisabled)

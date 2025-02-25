@@ -7,6 +7,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 
+class SImWrapper;
+
 namespace SlateIM
 {
 	struct FViewportRootLayout;
@@ -36,6 +38,7 @@ public:
 	{
 		return true;
 	}
+	virtual FSlateIMInputState& GetInputState() override;
 
 	void UpdateViewport(const SlateIM::FViewportRootLayout& Layout);
 
@@ -46,7 +49,7 @@ public:
 #endif
 
 private:
-	TSharedPtr<SConstraintCanvas> ViewportCanvas;
+	TSharedPtr<SImWrapper> ViewportRoot;
 	SConstraintCanvas::FSlot* Slot = nullptr;
 };
 #endif // WITH_ENGINE

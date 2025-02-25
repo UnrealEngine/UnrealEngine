@@ -4,6 +4,7 @@
 
 #include "ISlateIMRoot.h"
 
+class SImWrapper;
 class SWindow;
 
 class FSlateIMWindowRoot : public ISlateIMRoot
@@ -16,10 +17,12 @@ public:
 
 	virtual void UpdateChild(TSharedRef<SWidget> Child, const FSlateIMSlotData& AlignmentData) override;
 	virtual bool IsVisible() const override;
+	virtual FSlateIMInputState& GetInputState() override;
 
 	void UpdateWindow(const FStringView& Title);
 	
 private:
 	TWeakPtr<SWindow> RootWindow;
+	TSharedPtr<SImWrapper> WindowRootWidget;
 
 };

@@ -7,13 +7,12 @@
 #if WITH_EDITOR
 #include "IAssetViewport.h"
 #endif
+
 #include "SlateIM.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
-#endif
+#include "Widgets/SImWrapper.h"
 
-
-#if WITH_ENGINE
 FSlateIMViewportRoot::FSlateIMViewportRoot(UGameViewportClient* InGameViewport)
 	: GameViewport(InGameViewport)
 {
@@ -38,12 +37,12 @@ FSlateIMViewportRoot::FSlateIMViewportRoot(TSharedPtr<IAssetViewport> InAssetVie
 
 FSlateIMViewportRoot::~FSlateIMViewportRoot()
 {
-	if (ViewportCanvas)
+	if (ViewportRoot)
 	{
 #if WITH_EDITOR
 		if (TSharedPtr<IAssetViewport> AssetViewportPinned = AssetViewport.Pin())
 		{
-			AssetViewportPinned->RemoveOverlayWidget(ViewportCanvas.ToSharedRef());
+			AssetViewportPinned->RemoveOverlayWidget(ViewportRoot.ToSharedRef());
 		}
 		else
 #endif // WITH_EDITOR
@@ -51,11 +50,11 @@ FSlateIMViewportRoot::~FSlateIMViewportRoot()
 		{
 			if (LocalPlayer.IsValid())
 			{
-				GameViewport->RemoveViewportWidgetForPlayer(LocalPlayer.Get(), ViewportCanvas.ToSharedRef());
+				GameViewport->RemoveViewportWidgetForPlayer(LocalPlayer.Get(), ViewportRoot.ToSharedRef());
 			}
 			else
 			{
-				GameViewport->RemoveGameLayerWidget(ViewportCanvas.ToSharedRef());
+				GameViewport->RemoveGameLayerWidget(ViewportRoot.ToSharedRef());
 			}
 		}
 	}
@@ -69,21 +68,29 @@ void FSlateIMViewportRoot::UpdateChild(TSharedRef<SWidget> Child, const FSlateIM
 	}
 }
 
+FSlateIMInputState& FSlateIMViewportRoot::GetInputState()
+{
+	check(ViewportRoot.IsValid());
+	return ViewportRoot->InputState;
+}
+
 void FSlateIMViewportRoot::UpdateViewport(const SlateIM::FViewportRootLayout& Layout)
 {
-	if (!ViewportCanvas)
+	if (!ViewportRoot)
 	{
-		ViewportCanvas =
+		ViewportRoot = SNew(SImWrapper)
+		[
 			SNew(SConstraintCanvas)
 			+ SConstraintCanvas::Slot()
 			.Anchors(Layout.Anchors)
 			.Alignment(Layout.Alignment)
-			.Expose(Slot);
+			.Expose(Slot)
+		];
 		
 #if WITH_EDITOR
 		if (TSharedPtr<IAssetViewport> AssetViewportPinned = AssetViewport.Pin())
 		{
-			AssetViewportPinned->AddOverlayWidget(ViewportCanvas.ToSharedRef());
+			AssetViewportPinned->AddOverlayWidget(ViewportRoot.ToSharedRef());
 		}
 		else
 #endif // WITH_EDITOR
@@ -92,11 +99,11 @@ void FSlateIMViewportRoot::UpdateViewport(const SlateIM::FViewportRootLayout& La
 			int ZOrder = 10;
 			if (LocalPlayer.IsValid())
 			{
-				GameViewport->AddViewportWidgetForPlayer(LocalPlayer.Get(), ViewportCanvas.ToSharedRef(), ZOrder);
+				GameViewport->AddViewportWidgetForPlayer(LocalPlayer.Get(), ViewportRoot.ToSharedRef(), ZOrder);
 			}
 			else
 			{
-				GameViewport->AddGameLayerWidget(ViewportCanvas.ToSharedRef(), ZOrder);
+				GameViewport->AddGameLayerWidget(ViewportRoot.ToSharedRef(), ZOrder);
 			}
 		}
 	}
