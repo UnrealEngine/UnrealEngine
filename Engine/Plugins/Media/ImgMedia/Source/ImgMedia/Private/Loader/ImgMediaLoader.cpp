@@ -602,7 +602,10 @@ IMediaSamples::EFetchBestSampleResult FImgMediaLoader::FetchBestVideoSampleForTi
 
 bool FImgMediaLoader::PeekVideoSampleTime(FMediaTimeStamp &TimeStamp, bool bIsLoopingEnabled, float PlayRate, const FTimespan& CurrentTime)
 {
-	// Strictly speaking we never actual return a "frame" here as we do NOT involve any requests to the cache -- we simply assume we could deliver what a "queue" would contain on demand later...
+	// When playing (i.e not seeking), we don't actually return a "frame" here as we do NOT involve any requests to the cache,
+	// we simply assume we could deliver what a "queue" would contain on demand later (in FetchBestVideoSampleForTimeRange).
+	// However, when seeking, we need to check the cache here so the seek status properly reflect the state of the cache and allow
+	// for seek throttling to work as intended.
 	if (IsInitialized())
 	{
 		check(QueuedSampleFetch.LastTimeStamp.IsValid());
@@ -627,6 +630,35 @@ bool FImgMediaLoader::PeekVideoSampleTime(FMediaTimeStamp &TimeStamp, bool bIsLo
 		}
 
 		TimeStamp.Time = FrameNumberToTime(TimeToFrameNumber(TimeStamp.Time));
+
+		// If waiting for a seek and there is no other playback blocking,
+		// properly indicate if the sample has arrived to allow for seek throttling.
+		if (QueuedSampleFetch.LastDuration.IsZero() && !bIsPlaybackBlocking)
+		{
+			const uint32 PeekFrameNumber = TimeToFrameNumber(TimeStamp.Time);
+
+			bool bHasFrame;
+			if (UseGlobalCache)
+			{
+				bHasFrame = GlobalCache->Contains(SequenceName, PeekFrameNumber);
+			}
+			else
+			{
+				FScopeLock ScopeLock(&CriticalSection);
+				bHasFrame = Frames.Contains(PeekFrameNumber);
+			}
+
+			if (!bHasFrame)
+			{
+				// Request the missing frame to avoid blocking.
+				RequestFrame(PeekFrameNumber, PlayRate, bIsLoopingEnabled);
+
+				// Need to invalidate the time stamp because FMediaPlayerFacade::UpdateSeekStatus ignores the return value.
+				TimeStamp.Invalidate();
+			}
+			return bHasFrame;
+		}
+
 		return true;
 	}
 	return false;
@@ -730,6 +762,8 @@ void FImgMediaLoader::Initialize(const FString& SequencePath, const FFrameRate& 
 
 bool FImgMediaLoader::RequestFrame(FTimespan Time, float PlayRate, bool Loop)
 {
+	// Match the frame rounding done in FImgMediaLoader::Seek to ensure requested frame is the same as in PeekVideoSampleTime.
+	Time = FrameNumberToTime(TimeToFrameNumber(Time));
 	return RequestFrame(TimeToFrameNumber(Time), PlayRate, Loop);
 }
 

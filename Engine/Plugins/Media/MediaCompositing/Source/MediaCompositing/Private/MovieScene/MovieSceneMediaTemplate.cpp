@@ -24,6 +24,11 @@
 
 #define MOVIESCENEMEDIATEMPLATE_TRACE_EVALUATION 0
 
+static TAutoConsoleVariable<bool> CVarBlockOnFetchScrub(
+	TEXT("MediaTrack.BlockOnFetchScrub"),
+	false,	// Should be disabled by default, but can be re-enabled in case of undesirable side effects in some use cases.
+	TEXT("Enable/Disable BlockOnFetch while scrubbing."),
+	ECVF_Default);
 
 /* Local helpers
  *****************************************************************************/
@@ -386,9 +391,17 @@ struct FMediaSectionExecutionToken
 			SeekPlayer(Context, MediaPlayer, MediaTime);
 		}
 
-		// Set blocking range / time-range to display
-		// (we always use the full current time for this, any adjustments to player timestamps are done internally)
-		MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(CurrentTime, CurrentTime + FrameDuration));
+		if (Context.GetStatus() == EMovieScenePlayerStatus::Scrubbing && CVarBlockOnFetchScrub.GetValueOnGameThread() == false)
+		{
+			// When scrubbing, seek requests are non-blocking.
+			MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
+		}
+		else
+		{
+			// Set blocking range / time-range to display
+			// (we always use the full current time for this, any adjustments to player timestamps are done internally)
+			MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(CurrentTime, CurrentTime + FrameDuration));
+		}
 	}
 
 private:
