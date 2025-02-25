@@ -20,6 +20,7 @@
 #include "NiagaraNodeParameterMapBase.h"
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraScriptSource.h"
+#include "NiagaraStatelessExpressionTypeData.h"
 #include "NiagaraSystem.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraDistributionPropertyCustomization"
@@ -152,6 +153,12 @@ public:
 		if (bAllowBinding)
 		{
 			OutSupportedModes.Add(ENiagaraDistributionEditorMode::Binding);
+
+			const FNiagaraStatelessExpressionTypeData& TypeData = FNiagaraStatelessExpressionTypeData::GetTypeData(SourceDistribution->GetBindingTypeDef());
+			if (TypeData.IsValid())
+			{
+				OutSupportedModes.Add(ENiagaraDistributionEditorMode::Expression);
+			}
 		}
 		if (bDisplayAsColor)
 		{
@@ -212,6 +219,8 @@ public:
 			{
 			case ENiagaraDistributionMode::Binding:
 				return ENiagaraDistributionEditorMode::Binding;
+			case ENiagaraDistributionMode::Expression:
+				return ENiagaraDistributionEditorMode::Expression;
 			case ENiagaraDistributionMode::NonUniformConstant:
 				return ENiagaraDistributionEditorMode::ColorConstant;
 			case ENiagaraDistributionMode::NonUniformRange:
@@ -228,6 +237,8 @@ public:
 			{
 			case ENiagaraDistributionMode::Binding:
 				return ENiagaraDistributionEditorMode::Binding;
+			case ENiagaraDistributionMode::Expression:
+				return ENiagaraDistributionEditorMode::Expression;
 			case ENiagaraDistributionMode::UniformConstant:
 				return ENiagaraDistributionEditorMode::Constant;
 			case ENiagaraDistributionMode::UniformRange:
@@ -244,6 +255,8 @@ public:
 			{
 			case ENiagaraDistributionMode::Binding:
 				return ENiagaraDistributionEditorMode::Binding;
+			case ENiagaraDistributionMode::Expression:
+				return ENiagaraDistributionEditorMode::Expression;
 			case ENiagaraDistributionMode::UniformConstant:
 				return ENiagaraDistributionEditorMode::UniformConstant;
 			case ENiagaraDistributionMode::NonUniformConstant:
@@ -268,6 +281,8 @@ public:
 		{
 		case ENiagaraDistributionEditorMode::Binding:
 			return ENiagaraDistributionMode::Binding;
+		case ENiagaraDistributionEditorMode::Expression:
+			return ENiagaraDistributionMode::Expression;
 		case ENiagaraDistributionEditorMode::Constant:
 		case ENiagaraDistributionEditorMode::UniformConstant:
 			return ENiagaraDistributionMode::UniformConstant;
@@ -458,6 +473,36 @@ public:
 		PropertyHandle->NotifyPostChange(bContinuousChangeActive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
 	}
 
+	virtual FNiagaraTypeDefinition GetExpressionTypeDef() const override
+	{
+		return SourceDistribution->GetBindingTypeDef();
+	}
+
+	virtual FInstancedStruct& GetExpressionRoot() const
+	{
+		return SourceDistribution->ParameterExpression;
+	}
+
+	virtual void ExecuteTransaction(FText TransactionText, TFunction<void()> TransactionFunc) override
+	{
+		if (UObject* OwnerObject = OwnerObjectWeak.Get())
+		{
+			if (bContinuousTransactionPending)
+			{
+				bContinuousTransactionPending = false;
+				ContinuousTransactionIndex = GEditor->BeginTransaction(TransactionText);
+			}
+
+			const FScopedTransaction Transaction(TransactionText, ContinuousTransactionIndex.IsSet() == false);
+			OwnerObject->Modify();
+			PropertyHandle->NotifyPreChange();
+
+			TransactionFunc();
+
+			PropertyHandle->NotifyPostChange(bContinuousChangeActive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
+		}
+	}
+
 	virtual FNiagaraVariableBase GetBindingValue() const
 	{
 		UObject* OwnerObject = OwnerObjectWeak.Get();
@@ -470,27 +515,13 @@ public:
 
 	virtual void SetBindingValue(FNiagaraVariableBase Binding)
 	{
-		UObject* OwnerObject = OwnerObjectWeak.Get();
-		if (OwnerObject == nullptr)
-		{
-			return;
-		}
-
-		FText TransactionText = LOCTEXT("SetBinding", "Set binding value");
-
-		if (bContinuousTransactionPending)
-		{
-			bContinuousTransactionPending = false;
-			ContinuousTransactionIndex = GEditor->BeginTransaction(TransactionText);
-		}
-
-		const FScopedTransaction Transaction(TransactionText, ContinuousTransactionIndex.IsSet() == false);
-		OwnerObject->Modify();
-		PropertyHandle->NotifyPreChange();
-
-		SourceDistribution->ParameterBinding = Binding;
-
-		PropertyHandle->NotifyPostChange(bContinuousChangeActive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
+		ExecuteTransaction(
+			LOCTEXT("SetBinding", "Set binding value"),
+			[&]()
+			{
+				SourceDistribution->ParameterBinding = Binding;
+			}
+		);
 	}
 
 	virtual TArray<FNiagaraVariableBase> GetAvailableBindings() const

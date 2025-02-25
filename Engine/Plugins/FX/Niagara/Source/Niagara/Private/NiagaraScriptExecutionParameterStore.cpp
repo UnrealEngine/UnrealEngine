@@ -317,7 +317,7 @@ void FNiagaraScriptInstanceParameterStore::CopyCurrToPrev()
 	if (const auto* ScriptStore = ScriptParameterStore.Get())
 	{
 		const int32 ParamStart = ScriptStore->ParameterSize;
-		FMemory::Memcpy(GetParameterData_Internal(ParamStart), GetParameterData(0), ParamStart);
+		FMemory::Memcpy(GetMutableParameterData_Internal(ParamStart), GetParameterData_Internal(0), ParamStart);
 	}
 }
 

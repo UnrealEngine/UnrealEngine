@@ -1593,8 +1593,8 @@ void FNiagaraUtilities::PrepareRapidIterationParameters(const TArray<UNiagaraScr
 				else
 				{
 					if (FMemory::Memcmp(
-						Script->RapidIterationParameters.GetParameterData(SourceOffset),
-						PreparedParameterStore.GetParameterData(PreparedOffset),
+						Script->RapidIterationParameters.GetParameterData(SourceOffset, SourceParameter.GetType()),
+						PreparedParameterStore.GetParameterData(PreparedOffset, SourceParameter.GetType()),
 						SourceParameter.GetSizeInBytes()) != 0)
 					{
 						bOverwriteParameters = true;

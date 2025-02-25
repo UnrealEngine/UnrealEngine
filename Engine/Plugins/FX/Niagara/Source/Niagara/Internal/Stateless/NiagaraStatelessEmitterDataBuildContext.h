@@ -15,15 +15,17 @@ namespace NiagaraStateless
 	class FParticleSimulationContext;
 	class FParticleSimulationExecData;
 }
+struct FInstancedStruct;
 
 class FNiagaraStatelessEmitterDataBuildContext
 {
 public:
 	UE_NONCOPYABLE(FNiagaraStatelessEmitterDataBuildContext);
 
-	FNiagaraStatelessEmitterDataBuildContext(FNiagaraDataSetCompiledData& InParticleDataSet, FNiagaraParameterStore& InRendererBindings, TArray<uint8>& InBuiltData, TArray<float>& InStaticFloatData, NiagaraStateless::FParticleSimulationExecData* InParticleExecData)
+	FNiagaraStatelessEmitterDataBuildContext(FNiagaraDataSetCompiledData& InParticleDataSet, FNiagaraParameterStore& InRendererBindings, TArray<TPair<int32, FInstancedStruct>>& InExpressions, TArray<uint8>& InBuiltData, TArray<float>& InStaticFloatData, NiagaraStateless::FParticleSimulationExecData* InParticleExecData)
 		: ParticleDataSet(InParticleDataSet)
 		, RendererBindings(InRendererBindings)
+		, Expressions(InExpressions)
 		, BuiltData(InBuiltData)
 		, StaticFloatData(InStaticFloatData)
 		, ParticleExecData(InParticleExecData)
@@ -67,6 +69,12 @@ public:
 	int32 AddRendererBinding(const FNiagaraParameterBinding& Binding) const;
 	int32 AddRendererBinding(const FNiagaraParameterBindingWithValue& Binding) const;
 
+private:
+	// Adds a binding to the renderer parameter store
+	// The returned value is INDEX_NONE is the variables is index otherwise the offset in DWORDs
+	int32 AddExpression(const FInstancedStruct& Expression) const;
+
+public:
 	// Adds an distribution into the LUT if enabled
 	template<typename TType>
 	FNiagaraStatelessBuiltDistributionType AddDistribution(ENiagaraDistributionMode Mode, TConstArrayView<TType> Values, const FVector2f& TimeRange) const
@@ -79,6 +87,7 @@ public:
 			switch (Mode)
 			{
 				case ENiagaraDistributionMode::Binding:				checkNoEntry(); break;
+				case ENiagaraDistributionMode::Expression:			checkNoEntry(); break;
 				case ENiagaraDistributionMode::UniformConstant:		FNiagaraStatelessBuiltDistribution::SetIsRandom(BuiltDistribution); FNiagaraStatelessBuiltDistribution::SetIsUniform(BuiltDistribution); break;
 				case ENiagaraDistributionMode::NonUniformConstant:	FNiagaraStatelessBuiltDistribution::SetIsRandom(BuiltDistribution); break;
 				case ENiagaraDistributionMode::UniformRange:		FNiagaraStatelessBuiltDistribution::SetIsRandom(BuiltDistribution); FNiagaraStatelessBuiltDistribution::SetIsUniform(BuiltDistribution); break;
@@ -100,7 +109,18 @@ public:
 		FNiagaraStatelessBuiltDistributionType BuiltDistribution = FNiagaraStatelessBuiltDistribution::GetDefault();
 		if (Distribution.Mode == ENiagaraDistributionMode::Binding)
 		{
+			//-OPT: If the expression is constant should we pack into the static values data rather than going into the parameter store?
 			const int32 ParameterOffset = AddRendererBinding(Distribution.ParameterBinding);
+			if (ParameterOffset >= 0)
+			{
+				FNiagaraStatelessBuiltDistribution::SetIsBinding(BuiltDistribution);
+				FNiagaraStatelessBuiltDistribution::SetLookupParameters(BuiltDistribution, ParameterOffset);
+			}
+		}
+		else if (Distribution.Mode == ENiagaraDistributionMode::Expression)
+		{
+			//-OPT: If the expression is constant should we pack into the static values data rather than going into the parameter store?
+			const int32 ParameterOffset = AddExpression(Distribution.ParameterExpression);
 			if (ParameterOffset >= 0)
 			{
 				FNiagaraStatelessBuiltDistribution::SetIsBinding(BuiltDistribution);
@@ -137,7 +157,13 @@ public:
 		TRange Range(DefaultValue);
 		if (Distribution.Mode == ENiagaraDistributionMode::Binding)
 		{
+			//-OPT: If the expression is constant we can just resolve to a range rather than adding to the parameter store
 			Range.ParameterOffset = AddRendererBinding(Distribution.ParameterBinding);
+		}
+		else if (Distribution.Mode == ENiagaraDistributionMode::Expression)
+		{
+			//-OPT: If the expression is constant we can just resolve to a range rather than adding to the parameter store
+			Range.ParameterOffset = AddExpression(Distribution.ParameterExpression);
 		}
 		else
 		{
@@ -164,6 +190,7 @@ public:
 private:
 	FNiagaraDataSetCompiledData&					ParticleDataSet;
 	FNiagaraParameterStore&							RendererBindings;
+	TArray<TPair<int32, FInstancedStruct>>&			Expressions;
 	TArray<uint8>&									BuiltData;
 	TArray<float>&									StaticFloatData;
 	NiagaraStateless::FParticleSimulationExecData*	ParticleExecData = nullptr;

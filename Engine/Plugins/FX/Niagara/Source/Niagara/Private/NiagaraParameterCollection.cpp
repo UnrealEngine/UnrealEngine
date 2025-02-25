@@ -226,7 +226,7 @@ void UNiagaraParameterCollectionInstance::SyncWithCollection()
 			}
 			else
 			{
-				ParameterStorage.SetParameterData(OldStore.GetParameterData(Offset), ParameterStorageOffset, Param.GetSizeInBytes());
+				ParameterStorage.SetParameterData(OldStore.GetParameterData(Offset, Param.GetType()), ParameterStorageOffset, Param.GetSizeInBytes());
 			}
 		}
 		else
@@ -248,7 +248,7 @@ void UNiagaraParameterCollectionInstance::SyncWithCollection()
 			}
 			else
 			{
-				ParameterStorage.SetParameterData(DefaultStore.GetParameterData(Offset), ParameterStorageOffset, Param.GetSizeInBytes());
+				ParameterStorage.SetParameterData(DefaultStore.GetParameterData(Offset, Param.GetType()), ParameterStorageOffset, Param.GetSizeInBytes());
 			}
 		}
 	}

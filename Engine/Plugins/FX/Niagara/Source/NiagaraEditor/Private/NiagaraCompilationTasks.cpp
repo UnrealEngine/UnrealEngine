@@ -1909,7 +1909,7 @@ bool FNiagaraSystemCompilationTask::Poll(FNiagaraSystemAsyncCompileResults& Resu
 						for (const FNiagaraVariableWithOffset& ParamWithOffset : RapidIterationParameters)
 						{
 							FNiagaraVariable& Parameter = CompileData.RapidIterationParameters.Add_GetRef(ParamWithOffset);
-							Parameter.SetData(ScriptInfo->RapidIterationParameters.GetParameterData(ParamWithOffset.Offset));
+							Parameter.SetData(ScriptInfo->RapidIterationParameters.GetParameterData(ParamWithOffset));
 						}
 					}
 				}
@@ -2576,7 +2576,7 @@ UE::Tasks::FTask FNiagaraSystemCompilationTask::BuildRapidIterationParametersAsy
 					if (ScriptRI.GetType().IsStatic())
 					{
 						FNiagaraVariable StaticVariable = FNiagaraVariable(ScriptRI);
-						StaticVariable.SetData(SrcScriptInfo.RapidIterationParameters.GetParameterData(ScriptRI.Offset));
+						StaticVariable.SetData(SrcScriptInfo.RapidIterationParameters.GetParameterData(ScriptRI));
 
 						if (SrcScriptInfo.SourceEmitterIndex == INDEX_NONE)
 						{
@@ -2618,7 +2618,7 @@ void FNiagaraSystemCompilationTask::BuildAndApplyRapidIterationParameters()
 			for (const FNiagaraVariableWithOffset& ParamWithOffset : SrcRapidIterationParameters)
 			{
 				FNiagaraVariable& Parameter = DstRapidIterationParameters.Add_GetRef(ParamWithOffset);
-				Parameter.SetData(ScriptInfo.RapidIterationParameters.GetParameterData(ParamWithOffset.Offset));
+				Parameter.SetData(ScriptInfo.RapidIterationParameters.GetParameterData(ParamWithOffset));
 			}
 
 			Script->ApplyRapidIterationParameters(DstRapidIterationParameters, bAllowParameterRemoval);

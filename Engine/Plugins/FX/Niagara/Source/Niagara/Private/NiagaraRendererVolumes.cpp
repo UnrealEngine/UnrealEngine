@@ -179,27 +179,27 @@ FNiagaraDynamicDataBase* FNiagaraRendererVolumes::GenerateDynamicData(const FNia
 
 		if (VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::Position] != INDEX_NONE)
 		{
-			FMemory::Memcpy(&VolumeDynamicData->DefaultPosition, ParameterData.GetParameterData(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::Position]), sizeof(FVector3f));
+			VolumeDynamicData->DefaultPosition = ParameterData.GetParameterValueFromOffset<FVector3f>(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::Position]);
 		}
 		if (VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::Rotation] != INDEX_NONE)
 		{
-			FMemory::Memcpy(&VolumeDynamicData->DefaultRotation, ParameterData.GetParameterData(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::Rotation]), sizeof(FQuat4f));
+			VolumeDynamicData->DefaultRotation = ParameterData.GetParameterValueFromOffset<FQuat4f>(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::Rotation]);
 		}
 		if (VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::Scale] != INDEX_NONE)
 		{
-			FMemory::Memcpy(&VolumeDynamicData->DefaultScale, ParameterData.GetParameterData(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::Scale]), sizeof(FVector3f));
+			VolumeDynamicData->DefaultScale = ParameterData.GetParameterValueFromOffset<FVector3f>(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::Scale]);
 		}
 		if (VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::RendererVisibilityTag] != INDEX_NONE)
 		{
-			FMemory::Memcpy(&VolumeDynamicData->DefaultRendererVisibilityTag, ParameterData.GetParameterData(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::RendererVisibilityTag]), sizeof(int32));
+			VolumeDynamicData->DefaultRendererVisibilityTag = ParameterData.GetParameterValueFromOffset<int32>(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::RendererVisibilityTag]);
 		}
 		if (VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::VolumeResolutionMaxAxis] != INDEX_NONE)
 		{
-			FMemory::Memcpy(&VolumeDynamicData->DefaultVolumeResolutionMaxAxis, ParameterData.GetParameterData(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::VolumeResolutionMaxAxis]), sizeof(int32));
+			VolumeDynamicData->DefaultVolumeResolutionMaxAxis = ParameterData.GetParameterValueFromOffset<int32>(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::VolumeResolutionMaxAxis]);
 		}
 		if (VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::VolumeWorldSpaceSize] != INDEX_NONE)
 		{
-			FMemory::Memcpy(&VolumeDynamicData->DefaultVolumeWorldSpaceSize, ParameterData.GetParameterData(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::VolumeWorldSpaceSize]), sizeof(FVector3f));
+			VolumeDynamicData->DefaultVolumeWorldSpaceSize = ParameterData.GetParameterValueFromOffset<FVector3f>(VFBoundOffsetsInParamStore[ENiagaraVolumeVFLayout::VolumeWorldSpaceSize]);
 		}
 	}
 

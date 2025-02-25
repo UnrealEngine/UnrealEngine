@@ -4,7 +4,8 @@
 
 #include "Curves/RichCurve.h"
 #include "NiagaraStatelessRange.h"
-#include "NiagaraParameterBinding.h"
+#include "NiagaraCommon.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "NiagaraStatelessDistribution.generated.h"
 
@@ -12,6 +13,7 @@ UENUM()
 enum class ENiagaraDistributionMode
 {
 	Binding,
+	Expression,
 	UniformConstant,
 	NonUniformConstant,
 	UniformRange,
@@ -39,7 +41,11 @@ struct FNiagaraDistributionBase
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	FNiagaraVariableBase ParameterBinding;
 
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	FInstancedStruct ParameterExpression;
+
 	bool IsBinding() const { return Mode == ENiagaraDistributionMode::Binding; }
+	bool IsExpression() const { return Mode == ENiagaraDistributionMode::Expression; }
 	bool IsConstant() const { return Mode == ENiagaraDistributionMode::UniformConstant || Mode == ENiagaraDistributionMode::NonUniformConstant; }
 	bool IsUniform() const { return Mode == ENiagaraDistributionMode::UniformConstant || Mode == ENiagaraDistributionMode::UniformRange; }
 	bool IsCurve() const { return Mode == ENiagaraDistributionMode::UniformCurve || Mode == ENiagaraDistributionMode::NonUniformCurve; }
@@ -55,15 +61,9 @@ struct FNiagaraDistributionBase
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	int32 MaxLutSampleCount = 128;
 
-	bool operator==(const FNiagaraDistributionBase& Other) const
-	{
-		return
-			Mode == Other.Mode &&
-			ParameterBinding == Other.ParameterBinding &&
-			ChannelConstantsAndRanges == Other.ChannelConstantsAndRanges &&
-			ChannelCurves == Other.ChannelCurves &&
-			MaxLutSampleCount == Other.MaxLutSampleCount;
-	}
+	NIAGARA_API bool operator==(const FNiagaraDistributionBase& Other) const;
+
+	void ForEachParameterBinding(TFunction<void(const FNiagaraVariableBase&)> Delegate) const;
 
 	virtual bool AllowBinding() const { return true; }
 	virtual bool AllowConstant() const { return true; }
@@ -93,6 +93,9 @@ struct FNiagaraDistributionRangeInt
 	FNiagaraVariableBase ParameterBinding;
 
 	UPROPERTY(EditAnywhere, Category = "Parameters")
+	FInstancedStruct ParameterExpression;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
 	int32 Min = 0;
 
 	UPROPERTY(EditAnywhere, Category = "Parameters")
@@ -102,6 +105,7 @@ struct FNiagaraDistributionRangeInt
 	NIAGARA_API FNiagaraStatelessRangeInt CalculateRange(const int32 Default = 0) const;
 
 	bool IsBinding() const { return Mode == ENiagaraDistributionMode::Binding; }
+	bool IsExpression() const { return Mode == ENiagaraDistributionMode::Expression; }
 	bool IsConstant() const { return Mode == ENiagaraDistributionMode::UniformConstant || Mode == ENiagaraDistributionMode::NonUniformConstant; }
 	bool IsUniform() const { return Mode == ENiagaraDistributionMode::UniformConstant || Mode == ENiagaraDistributionMode::UniformRange; }
 	bool IsCurve() const { return Mode == ENiagaraDistributionMode::UniformCurve || Mode == ENiagaraDistributionMode::NonUniformCurve; }

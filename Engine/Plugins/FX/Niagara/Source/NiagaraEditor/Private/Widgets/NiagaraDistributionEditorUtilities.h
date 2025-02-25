@@ -20,6 +20,7 @@ namespace FNiagaraDistributionEditorUtilities
 	FSlateIcon DistributionModeToIcon(ENiagaraDistributionEditorMode InMode);
 
 	bool IsBinding(ENiagaraDistributionEditorMode InMode);
+	bool IsExpression(ENiagaraDistributionEditorMode InMode);
 	bool IsUniform(ENiagaraDistributionEditorMode InMode);
 	bool IsColor(ENiagaraDistributionEditorMode InMode);
 

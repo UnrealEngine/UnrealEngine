@@ -395,7 +395,7 @@ void FTraversalCache::GetTopLevelScriptFunctionInputContextsInternal(const UNiag
 			if (ensureMsgf(ParsedStaticFunctionInput.DataOffset + ParsedStaticFunctionInput.InputVariable.GetSizeInBytes() <= Script.RapidIterationParameters.GetParameterDataArray().Num(), TEXT("Cached parameter offset not valid for parameter store.")))
 			{
 				FNiagaraVariable Temp = ParsedStaticFunctionInput.InputVariable;
-				Temp.SetData(Script.RapidIterationParameters.GetParameterData(ParsedStaticFunctionInput.DataOffset));
+				Temp.SetData(Script.RapidIterationParameters.GetParameterData(ParsedStaticFunctionInput.DataOffset, ParsedStaticFunctionInput.InputVariable.GetType()));
 				FSelectValue SelectValue = FTraversalBuilder::CreateSelectValue(Temp);
 				FunctionInputContext.Add(SelectKey, SelectValue);
 			}

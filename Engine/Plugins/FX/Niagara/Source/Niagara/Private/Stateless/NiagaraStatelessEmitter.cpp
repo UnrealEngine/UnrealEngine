@@ -255,26 +255,23 @@ void UNiagaraStatelessEmitter::CacheParameterCollectionReferences()
 			}
 
 			const FNiagaraDistributionBase* DistributionBase = StructProp->ContainerPtrToValuePtr<const FNiagaraDistributionBase>(Module);
-			if (!DistributionBase->IsBinding())
-			{
-				continue;
-			}
-
-
-			if (!DistributionBase->ParameterBinding.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString))
-			{
-				continue;
-			}
-
-			for (TObjectIterator<UNiagaraParameterCollection> NPCIt; NPCIt; ++NPCIt)
-			{
-				UNiagaraParameterCollection* NPC = *NPCIt;
-				if (NPC->GetParameters().Contains(DistributionBase->ParameterBinding))
+			DistributionBase->ForEachParameterBinding(
+				[this](const FNiagaraVariableBase& Variable)
 				{
-					CachedParameterCollectionReferences.AddUnique(NPC);
-					break;
+					if (Variable.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString))
+					{
+						for (TObjectIterator<UNiagaraParameterCollection> NPCIt; NPCIt; ++NPCIt)
+						{
+							UNiagaraParameterCollection* NPC = *NPCIt;
+							if (NPC->GetParameters().Contains(Variable))
+							{
+								CachedParameterCollectionReferences.AddUnique(NPC);
+								break;
+							}
+						}
+					}
 				}
-			}
+			);
 		}
 	}
 	
@@ -379,6 +376,7 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 		FNiagaraStatelessEmitterDataBuildContext EmitterBuildContext(
 			*StatelessEmitterData->ParticleDataSetCompiledData.Get(),
 			StatelessEmitterData->RendererBindings,
+			StatelessEmitterData->Expressions,
 			StatelessEmitterData->BuiltData,
 			StatelessEmitterData->StaticFloatData,
 			StatelessEmitterData->ParticleSimExecData

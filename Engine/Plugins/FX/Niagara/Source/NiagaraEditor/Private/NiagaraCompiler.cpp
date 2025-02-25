@@ -488,7 +488,7 @@ void FNiagaraCompileRequestData::AddRapidIterationParameters(const FNiagaraParam
 			const int32* Index = InParamStore.FindParameterOffset(StoreParams[i]);
 			if (Index != nullptr)
 			{
-				StoreParams[i].SetData(InParamStore.GetParameterData(*Index)); // This will memcopy the data in.
+				StoreParams[i].SetData(InParamStore.GetParameterData(*Index, StoreParams[i].GetType())); // This will memcopy the data in.
 				RapidIterationParams.Add(StoreParams[i]);
 			}
 		}
@@ -499,7 +499,7 @@ void FNiagaraCompileRequestData::AddRapidIterationParameters(const FNiagaraParam
 			const int32* Index = InParamStore.FindParameterOffset(StoreParams[i]);
 			if (Index != nullptr)
 			{
-				StoreParams[i].SetData(InParamStore.GetParameterData(*Index)); // This will memcopy the data in.
+				StoreParams[i].SetData(InParamStore.GetParameterData(*Index, StoreParams[i].GetType())); // This will memcopy the data in.
 
 				if (StoreParams[i] != ExistingVar)
 				{

@@ -249,6 +249,8 @@ void FNiagaraParameterStore::Bind(FNiagaraParameterStore* DestStore, const FNiag
 	}
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 template <typename TVisitor>
 void FNiagaraParameterStoreBinding::MatchParameters(FNiagaraParameterStore* DestStore, FNiagaraParameterStore* SrcStore, TVisitor Visitor)
 {
@@ -322,7 +324,7 @@ void FNiagaraParameterStoreBinding::CopyParameters(FNiagaraParameterStore* DestS
 {
 	for (const FParameterBinding& Binding : ParameterBindings)
 	{
-		DestStore->SetParameterData(SrcStore->GetParameterData(Binding.SrcOffset), Binding.DestOffset, Binding.Size);
+		DestStore->SetParameterData(SrcStore->GetParameterData(Binding.SrcOffset, Binding.Size), Binding.DestOffset, Binding.Size);
 	}
 
 	for (const FInterfaceBinding& Binding : InterfaceBindings)
@@ -411,6 +413,165 @@ bool FNiagaraParameterStoreBinding::BindParameters(FNiagaraParameterStore* DestS
 	return bAnyBinding;
 }
 
+bool FNiagaraParameterStoreBinding::VerifyBinding(const FNiagaraParameterStore* DestStore, const FNiagaraParameterStore* SrcStore)const
+{
+	bool bBindingValid = true;
+#if WITH_EDITORONLY_DATA
+	TArray<FName, TInlineAllocator<32>> MissingParameterNames;
+	for (const FNiagaraVariableWithOffset& ParamWithOffset : DestStore->ReadParameterVariables())
+	{
+		const FNiagaraVariable& Parameter = ParamWithOffset;
+		int32 DestOffset = ParamWithOffset.Offset;
+		int32 SrcOffset = SrcStore->IndexOf(Parameter);
+
+		if (SrcOffset == INDEX_NONE)
+		{
+			continue;//Parameter is not present in SrcStore so shouldn't/cant be bound.
+		}
+
+		if (Parameter.IsDataInterface())
+		{
+			if (InterfaceBindings.Find(FInterfaceBinding(SrcOffset, DestOffset)) == INDEX_NONE)
+			{
+				MissingParameterNames.Add(Parameter.GetName());
+				bBindingValid = false;
+			}
+		}
+		else if (Parameter.IsUObject())
+		{
+			if (UObjectBindings.Find(FUObjectBinding(SrcOffset, DestOffset)) == INDEX_NONE)
+			{
+				MissingParameterNames.Add(Parameter.GetName());
+				bBindingValid = false;
+			}
+		}
+		else
+		{
+			if (ParameterBindings.Find(FParameterBinding(SrcOffset, DestOffset, Parameter.GetSizeInBytes())) == INDEX_NONE)
+			{
+				MissingParameterNames.Add(Parameter.GetName());
+				bBindingValid = false;
+			}
+		}
+	}
+
+	if (MissingParameterNames.Num())
+	{
+		UE_LOG(LogNiagara, Warning, TEXT("Invalid ParameterStore Binding: Parameters missing from binding between %s and %s. Stores should have been rebound when one changed!"), *SrcStore->DebugName, *DestStore->DebugName);
+		for (FName MissingParam : MissingParameterNames)
+		{
+			UE_LOG(LogNiagara, Warning, TEXT("%s"), *MissingParam.ToString());
+		}
+	}
+#endif
+	return bBindingValid;
+}
+
+void FNiagaraParameterStoreBinding::Dump(const FNiagaraParameterStore* DestStore, const FNiagaraParameterStore* SrcStore)const
+{
+#if WITH_EDITORONLY_DATA
+	UE_LOG(LogNiagara, Log, TEXT("\n\nDest Store: %s\n"), *DestStore->DebugName);
+	for (const FParameterBinding& Binding : ParameterBindings)
+	{
+		ensure(Binding.Size != 0);
+		ensure(Binding.SrcOffset != -1);
+		ensure(Binding.DestOffset != -1);
+		FNiagaraVariable Param;
+		bool bFound = false;
+		for (const FNiagaraVariableWithOffset& ParamWithOffset : DestStore->ReadParameterVariables())
+		{
+			if (ParamWithOffset.Offset == Binding.DestOffset && !ParamWithOffset.IsDataInterface())
+			{
+				bFound = true;
+				Param = ParamWithOffset;
+			}
+		}
+		if (ensure(bFound))
+		{
+			UE_LOG(LogNiagara, Log, TEXT("| Param | %s %s: Src:%d - Dest:%d - Size:%d\n"), *Param.GetType().GetName(), *Param.GetName().ToString(), Binding.SrcOffset, Binding.DestOffset, Binding.Size);
+
+			//Also ensure the param has been pushed correctly.
+			const uint8* SrcData = SrcStore->GetParameterData(Binding.SrcOffset, Binding.Size);
+			const uint8* DestData = DestStore->GetParameterData(Binding.DestOffset, Binding.Size);
+			if (!ensure(FMemory::Memcmp(SrcData, DestData, Binding.Size) == 0))
+			{
+				UE_LOG(LogNiagara, Log, TEXT("Parameter in dest store has incorrect data!\n"));
+			}
+		}
+		else
+		{
+			UE_LOG(LogNiagara, Log, TEXT("Failed to find matching param in bound store!\n"));
+		}
+	}
+
+	for (const FInterfaceBinding& Binding : InterfaceBindings)
+	{
+		ensure(Binding.SrcOffset != -1);
+		ensure(Binding.DestOffset != -1);
+		FNiagaraVariable Param;
+		bool bFound = false;
+		for (const FNiagaraVariableWithOffset& ParamWithOffset : DestStore->ReadParameterVariables())
+		{
+			if (ParamWithOffset.Offset == Binding.DestOffset && ParamWithOffset.IsDataInterface())
+			{
+				bFound = true;
+				Param = ParamWithOffset;
+			}
+		}
+		if (ensure(bFound))
+		{
+			UE_LOG(LogNiagara, Log, TEXT("| DI | %s %s: Src:%d - Dest:%d\n"), *Param.GetType().GetName(), *Param.GetName().ToString(), Binding.SrcOffset, Binding.DestOffset);
+
+			//Also ensure the param has been pushed correctly.
+			const UNiagaraDataInterface* SrcData = SrcStore->GetDataInterfaces()[Binding.SrcOffset];
+			const UNiagaraDataInterface* DestData = DestStore->GetDataInterfaces()[Binding.DestOffset];
+			if (!ensure(SrcData == DestData))
+			{
+				UE_LOG(LogNiagara, Log, TEXT("Data interface parameter in dest store is incorrect!\n"));
+			}
+		}
+		else
+		{
+			UE_LOG(LogNiagara, Log, TEXT("Failed to find matching data interface param in bound store!\n"));
+		}
+	}
+
+	for (const FUObjectBinding& Binding : UObjectBindings)
+	{
+		ensure(Binding.SrcOffset != -1);
+		ensure(Binding.DestOffset != -1);
+		FNiagaraVariable Param;
+		bool bFound = false;
+		for (const FNiagaraVariableWithOffset& ParamWithOffset : DestStore->ReadParameterVariables())
+		{
+			if (ParamWithOffset.Offset == Binding.DestOffset && ParamWithOffset.IsUObject())
+			{
+				bFound = true;
+				Param = ParamWithOffset;
+			}
+		}
+		if (ensure(bFound))
+		{
+			UE_LOG(LogNiagara, Log, TEXT("| UObject | %s %s: Src:%d - Dest:%d\n"), *Param.GetType().GetName(), *Param.GetName().ToString(), Binding.SrcOffset, Binding.DestOffset);
+
+			//Also ensure the param has been pushed correctly.
+			TObjectPtr<const UObject> SrcData = SrcStore->GetUObjects()[Binding.SrcOffset];
+			TObjectPtr<const UObject> DestData = DestStore->GetUObjects()[Binding.DestOffset];
+			if (!ensure(SrcData == DestData))
+			{
+				UE_LOG(LogNiagara, Log, TEXT("Data interface parameter in dest store is incorrect!\n"));
+			}
+		}
+		else
+		{
+			UE_LOG(LogNiagara, Log, TEXT("Failed to find matching data interface param in bound store!\n"));
+		}
+	}
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FNiagaraParameterStore::Unbind(FNiagaraParameterStore* DestStore)
 {
 	const int32 BindingIndex = Bindings.IndexOfByPredicate([DestStore](const BindingPair& Binding)
@@ -482,28 +643,27 @@ void FNiagaraParameterStore::CheckForNaNs()const
 		bool bContainsNans = false;
 		if (Var.GetType() == FNiagaraTypeDefinition::GetFloatDef())
 		{
-			float Val = *(float*)GetParameterData(Offset);
+			const float Val = GetParameterValueFromOffset<float>(Offset);
 			bContainsNans = FMath::IsNaN(Val) || !FMath::IsFinite(Val);
 		}
 		else if (Var.GetType() == FNiagaraTypeDefinition::GetVec2Def())
 		{
-			FVector2f Val = *(FVector2f*)GetParameterData(Offset);
+			const FVector2f Val = GetParameterValueFromOffset<FVector2f>(Offset);
 			bContainsNans = Val.ContainsNaN();
 		}
 		else if (Var.GetType() == FNiagaraTypeDefinition::GetVec3Def())
 		{
-			FVector3f Val = *(FVector3f*)GetParameterData(Offset);
+			const FVector3f Val = GetParameterValueFromOffset<FVector3f>(Offset);
 			bContainsNans = Val.ContainsNaN();
 		}
 		else if (Var.GetType() == FNiagaraTypeDefinition::GetVec4Def())
 		{
-			FVector4f Val = *(FVector4f*)GetParameterData(Offset);
+			const FVector4f Val = GetParameterValueFromOffset<FVector4f>(Offset);
 			bContainsNans = Val.ContainsNaN();
 		}
 		else if (Var.GetType() == FNiagaraTypeDefinition::GetMatrix4Def())
 		{
-			FMatrix Val;
-			FMemory::Memcpy(&Val, GetParameterData(Offset), sizeof(FMatrix44f));
+			const FMatrix44f Val = GetParameterValueFromOffset<FMatrix44f>(Offset);
 			bContainsNans = Val.ContainsNaN();
 		}
 
@@ -535,7 +695,7 @@ void FNiagaraParameterStore::ConvertParameterType(const FNiagaraVariable& Existi
 	}
 	if (NewType == FNiagaraTypeDefinition::GetPositionDef())
 	{
-		FVector CurrentValue = (FVector)*reinterpret_cast<FVector3f*>(GetParameterData_Internal(Idx));
+		const FVector CurrentValue = FVector(*reinterpret_cast<const FVector3f*>(GetParameterData_Internal(Idx)));
 		SetPositionData(ExistingParam.GetName(), CurrentValue);
 		bPositionDataDirty = true;
 	}
@@ -555,7 +715,7 @@ void FNiagaraParameterStore::TickBindings() const
 		{
 			for (const FNiagaraParameterStoreBinding::FParameterBinding& ParamBinding : Binding.Value.ParameterBindings)
 			{
-				DestStore->SetParameterData(GetParameterData(ParamBinding.SrcOffset), ParamBinding.DestOffset, ParamBinding.Size);
+				DestStore->SetParameterData(GetParameterData(ParamBinding.SrcOffset, ParamBinding.Size), ParamBinding.DestOffset, ParamBinding.Size);
 			}
 		}
 		if ( bInterfacesDirty )
@@ -615,7 +775,7 @@ void FNiagaraParameterStore::DumpParameters(bool bDumpBindings) const
 	for (const FNiagaraVariableWithOffset& VariableBase : ReadParameterVariables())
 	{
 		FNiagaraVariable Var(VariableBase);
-		Var.SetData(GetParameterData(VariableBase.Offset));
+		Var.SetData(GetParameterData_Internal(VariableBase.Offset));
 		UE_LOG(LogNiagara, Log, TEXT("Param: %s Offset: %d Type : %s"), *Var.ToString(), IndexOf(Var), *Var.GetType().GetName());
 	}
 
@@ -635,7 +795,7 @@ FString FNiagaraParameterStore::ToString() const
 	for (const FNiagaraVariableWithOffset& VariableBase : ReadParameterVariables())
 	{
 		FNiagaraVariable Var(VariableBase);
-		Var.SetData(GetParameterData(VariableBase.Offset));
+		Var.SetData(GetParameterData_Internal(VariableBase.Offset));
 		Value += FString::Printf(TEXT("Param: %s Offset: %d Type : %s\n"), *Var.ToString(), IndexOf(Var), *Var.GetType().GetName());
 	}
 
@@ -724,11 +884,11 @@ bool FNiagaraParameterStore::AddParameter(const FNiagaraVariable& Param, bool bI
 			ParameterData.AddUninitialized(ParamSize);
 			if (StructConverter.IsValid())
 			{
-				StructConverter.ConvertDataToSimulation(GetParameterData_Internal(Offset), Param.GetData());
+				StructConverter.ConvertDataToSimulation(GetMutableParameterData_Internal(Offset), Param.GetData());
 			}
 			else
 			{
-				FMemory::Memcpy(GetParameterData_Internal(Offset), Param.GetData(), ParamSize);	
+				FMemory::Memcpy(GetMutableParameterData_Internal(Offset), Param.GetData(), ParamSize);	
 			}			
 		}
 		else
@@ -1052,7 +1212,7 @@ void FNiagaraParameterStore::CopyParametersTo(FNiagaraParameterStore& DestStore,
 			{
 				if (ParameterData.Num() != 0)
 				{
-					DestStore.SetParameterData(GetParameterData(SrcIndex), DestIndex, Parameter.GetSizeInBytes());
+					DestStore.SetParameterData(GetParameterData_Internal(SrcIndex), DestIndex, Parameter.GetSizeInBytes());
 				}
 			}
 		}
@@ -1228,7 +1388,7 @@ void FNiagaraParameterStore::ResolvePositions(FNiagaraLWCConverter LwcConverter)
 		if (Offset != INDEX_NONE)
 		{
 			FNiagaraPosition SimPosition = LwcConverter.ConvertWorldToSimulationPosition(Data.Value);
-			FNiagaraPosition* ParamData = reinterpret_cast<FNiagaraPosition*>( GetParameterData_Internal(Offset) );
+			FNiagaraPosition* ParamData = reinterpret_cast<FNiagaraPosition*>( GetMutableParameterData_Internal(Offset) );
 			FMemory::Memcpy(ParamData, &SimPosition, sizeof(FNiagaraPosition));
 		}
 	}
@@ -1249,7 +1409,7 @@ bool FNiagaraParameterStore::SetParameterData(const uint8* Data, FNiagaraVariabl
 	if (Offset != INDEX_NONE)
 	{
 		checkSlow(!Param.IsDataInterface());
-		uint8* Dest = GetParameterData_Internal(Offset);
+		uint8* Dest = GetMutableParameterData_Internal(Offset);
 		if (Dest != Data)
 		{
 			FNiagaraLwcStructConverter StructConverter = GetStructConverter(Param);
@@ -1273,7 +1433,7 @@ bool FNiagaraParameterStore::SetParameterData(const uint8* Data, FNiagaraVariabl
 			bool bTriggerRebind = false;
 			AddParameter(Param, bInitInterfaces, bTriggerRebind, &Offset);
 			check(Offset != INDEX_NONE);
-			uint8* Dest = GetParameterData_Internal(Offset);
+			uint8* Dest = GetMutableParameterData_Internal(Offset);
 			if (Dest != Data)
 			{
 				FNiagaraLwcStructConverter StructConverter = GetStructConverter(Param);
@@ -1384,7 +1544,7 @@ void FNiagaraParameterStore::CopyParameterData(FNiagaraParameterStore& DestStore
 		}
 		else
 		{
-			DestStore.SetParameterData(GetParameterData(SrcIndex), DestIndex, SourceParameter.GetSizeInBytes());
+			DestStore.SetParameterData(GetParameterData_Internal(SrcIndex), DestIndex, SourceParameter.GetSizeInBytes());
 		}
 	}
 }
@@ -1393,7 +1553,7 @@ bool FNiagaraParameterStore::CopyParameterData(const FNiagaraVariable& Parameter
 {
 	if (const FNiagaraVariableWithOffset* NiagaraVariableWithOffset = FindParameterVariable(Parameter))
 	{
-		const uint8* SourceData = GetParameterData(NiagaraVariableWithOffset->Offset);
+		const uint8* SourceData = GetParameterData_Internal(NiagaraVariableWithOffset->Offset);
 		if (NiagaraVariableWithOffset->StructConverter.IsValid())
 		{
 			NiagaraVariableWithOffset->StructConverter.ConvertDataFromSimulation(DestinationData, SourceData);

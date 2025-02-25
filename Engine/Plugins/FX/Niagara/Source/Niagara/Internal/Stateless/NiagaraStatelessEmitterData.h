@@ -19,6 +19,7 @@ namespace NiagaraStateless
 	class FSpawnInfoShaderParameters;
 	class FParticleSimulationExecData;
 }
+struct FInstancedStruct;
 
 struct FNiagaraStatelessEmitterData
 {
@@ -51,6 +52,7 @@ struct FNiagaraStatelessEmitterData
 
 	bool											bModulesHaveRendererBindings = false;
 	FNiagaraParameterStore							RendererBindings;			// Contains all bindings for modules & renderers
+	TArray<TPair<int32, FInstancedStruct>>			Expressions;				// Contains a mapping of expression to paramater store entry
 
 	const UNiagaraStatelessEmitterTemplate*			EmitterTemplate = nullptr;	// Used to access shader information
 

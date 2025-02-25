@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Stateless/NiagaraStatelessDistribution.h"
+#include "Stateless/NiagaraStatelessExpression.h"
 #include "HAL/IConsoleManager.h"
 
 namespace NiagaraStatelessDistributionPrivate
@@ -643,6 +644,29 @@ FNiagaraDistributionCurveVector3::FNiagaraDistributionCurveVector3(ENiagaraDistr
 }
 
 #if WITH_EDITORONLY_DATA
+bool FNiagaraDistributionBase::operator==(const FNiagaraDistributionBase& Other) const
+{
+	return
+		Mode == Other.Mode &&
+		ParameterBinding == Other.ParameterBinding &&
+		ParameterExpression.Identical(&Other.ParameterExpression, PPF_DeepComparison) &&
+		ChannelConstantsAndRanges == Other.ChannelConstantsAndRanges &&
+		ChannelCurves == Other.ChannelCurves &&
+		MaxLutSampleCount == Other.MaxLutSampleCount;
+}
+
+void FNiagaraDistributionBase::ForEachParameterBinding(TFunction<void(const FNiagaraVariableBase&)> Delegate) const
+{
+	if (IsBinding())
+	{
+		Delegate(ParameterBinding);
+	}
+	else if (IsExpression())
+	{
+		FNiagaraStatelessExpression::ForEachBinding(ParameterExpression, Delegate);
+	}
+}
+
 void FNiagaraDistributionBase::PostEditChangeProperty(UObject* OwnerObject, FPropertyChangedEvent& PropertyChangedEvent)
 {
 	FStructProperty* StructProperty = CastField<FStructProperty>(PropertyChangedEvent.Property);

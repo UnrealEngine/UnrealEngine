@@ -19,6 +19,8 @@
 #include "Widgets/SNiagaraDistributionCurveEditor.h"
 #include "Widgets/SNiagaraParameterName.h"
 
+#include "Stateless/SNiagaraStatelessExpressionWidget.h"
+
 #define LOCTEXT_NAMESPACE "NiagaraDistributionEditor"
 
 class SNiagaraDistributionModeSelector : public SComboButton
@@ -671,6 +673,10 @@ TSharedRef<SWidget> SNiagaraDistributionEditor::ConstructContentForMode()
 	if (FNiagaraDistributionEditorUtilities::IsBinding(Mode))
 	{
 		return SNew(SNiagaraDistributionBindingEditor, DistributionAdapter.ToSharedRef());
+	}
+	else if (FNiagaraDistributionEditorUtilities::IsExpression(Mode))
+	{
+		return SNew(SNiagaraStatelessExpressionWidget, DistributionAdapter.ToSharedRef());
 	}
 	else if (FNiagaraDistributionEditorUtilities::IsConstant(Mode) || FNiagaraDistributionEditorUtilities::IsRange(Mode))
 	{

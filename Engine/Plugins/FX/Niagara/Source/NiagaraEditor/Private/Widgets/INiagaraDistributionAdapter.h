@@ -16,6 +16,9 @@ enum class ENiagaraDistributionEditorMode
 {
 	/* Bound to an script attribute. */
 	Binding,
+	/** Bound to an expression chain */
+	Expression,
+	/** Constant value */
 	Constant,
 	/** A multi-channel value edited with a single constant value. */
 	UniformConstant,
@@ -98,6 +101,13 @@ public:
 		@param InValues the values to set, one per channel.
 	*/
 	virtual void SetConstantOrRangeValues(int32 ValueIndex, const TArray<float>& InValues) = 0;
+
+	/** Get the type used when generating an expression to run */
+	virtual FNiagaraTypeDefinition GetExpressionTypeDef() const = 0;
+	/** Get the root expression struct. */
+	virtual struct FInstancedStruct& GetExpressionRoot() const = 0;
+	/** Run the provided function inside a transaction, calling pre / post modify on the owning UObject. */
+	virtual void ExecuteTransaction(FText TransactionText, TFunction<void()> TransactionFunc) = 0;
 
 	/** Get the name of the variable we are currently bound to. */
 	virtual FNiagaraVariableBase GetBindingValue() const = 0;

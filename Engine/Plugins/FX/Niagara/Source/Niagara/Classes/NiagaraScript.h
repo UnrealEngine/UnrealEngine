@@ -1233,12 +1233,12 @@ public:
 				}
 				else if (const int32* Offset = RapidIterationParameters.FindParameterOffset(FNiagaraVariableBase(Tag.Variable.GetType(), *Tag.StringValue)))
 				{
-					return TOptional<T>(*(T*)RapidIterationParameters.GetParameterData(*Offset));
+					return TOptional<T>(*(T*)RapidIterationParameters.GetParameterData(*Offset, Tag.Variable.GetType()));
 				}
 				else if (FallbackParameterStore)
 				{
 					if (const int32* OffsetAlternate = FallbackParameterStore->FindParameterOffset(FNiagaraVariableBase(Tag.Variable.GetType(), *Tag.StringValue)))
-						return TOptional<T>(*(T*)FallbackParameterStore->GetParameterData(*OffsetAlternate));
+						return TOptional<T>(*(T*)FallbackParameterStore->GetParameterData(*OffsetAlternate, Tag.Variable.GetType()));
 				}
 			}
 		}

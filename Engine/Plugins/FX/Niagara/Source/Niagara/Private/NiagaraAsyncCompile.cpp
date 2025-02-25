@@ -766,7 +766,7 @@ bool FNiagaraActiveCompilationDefault::QueryCompileComplete(const FNiagaraQueryC
 						for (const FNiagaraVariableWithOffset& ParamWithOffset : RapidIterationParameters)
 						{
 							FNiagaraVariable& Parameter = AsyncTask->BakedRapidIterationParameters.Add_GetRef(ParamWithOffset);
-							Parameter.SetData(CompiledScript->RapidIterationParameters.GetParameterData(ParamWithOffset.Offset));
+							Parameter.SetData(CompiledScript->RapidIterationParameters.GetParameterData(ParamWithOffset));
 						}
 
 						// if preparing the rapid iteration parameters has adjusted the compile id, then we want to be sure

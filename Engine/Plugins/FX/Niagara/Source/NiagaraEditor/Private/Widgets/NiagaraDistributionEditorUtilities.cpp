@@ -14,6 +14,8 @@ FText FNiagaraDistributionEditorUtilities::DistributionModeToDisplayName(ENiagar
 	{
 	case ENiagaraDistributionEditorMode::Binding:
 		return LOCTEXT("BindingDisplayName", "Binding");
+	case ENiagaraDistributionEditorMode::Expression:
+		return LOCTEXT("ExpressionDisplayName", "Expression");
 	case ENiagaraDistributionEditorMode::Constant:
 		return LOCTEXT("ConstantDisplayName", "Constant");
 	case ENiagaraDistributionEditorMode::UniformConstant:
@@ -52,6 +54,8 @@ FText FNiagaraDistributionEditorUtilities::DistributionModeToToolTipText(ENiagar
 	{
 	case ENiagaraDistributionEditorMode::Binding:
 		return LOCTEXT("BindingToolTip", "Value bound to an attribute.");
+	case ENiagaraDistributionEditorMode::Expression:
+		return LOCTEXT("ExpressionToolTip", "Value bound to a expression chain.");
 	case ENiagaraDistributionEditorMode::Constant:
 		return LOCTEXT("ConstantToolTip", "A constant single value.");
 	case ENiagaraDistributionEditorMode::UniformConstant:
@@ -89,6 +93,8 @@ FName FNiagaraDistributionEditorUtilities::DistributionModeToIconBrushName(ENiag
 	switch (InMode)
 	{
 	case ENiagaraDistributionEditorMode::Binding:
+		return "NiagaraEditor.DistributionEditor.Binding";
+	case ENiagaraDistributionEditorMode::Expression:
 		return "NiagaraEditor.DistributionEditor.Binding";
 	case ENiagaraDistributionEditorMode::Constant:
 	case ENiagaraDistributionEditorMode::UniformConstant:
@@ -133,6 +139,12 @@ bool FNiagaraDistributionEditorUtilities::IsBinding(ENiagaraDistributionEditorMo
 {
 	return
 		InMode == ENiagaraDistributionEditorMode::Binding;
+}
+
+bool FNiagaraDistributionEditorUtilities::IsExpression(ENiagaraDistributionEditorMode InMode)
+{
+	return
+		InMode == ENiagaraDistributionEditorMode::Expression;
 }
 
 bool FNiagaraDistributionEditorUtilities::IsUniform(ENiagaraDistributionEditorMode InMode)

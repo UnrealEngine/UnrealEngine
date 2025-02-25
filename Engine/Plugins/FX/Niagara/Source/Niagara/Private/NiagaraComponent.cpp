@@ -3303,7 +3303,7 @@ void UNiagaraComponent::SetUserParametersToDefaultValues()
 				}
 				else
 				{
-					OverrideParameters.SetParameterData(SourceUserParameterStore.GetParameterData(SourceIndex), DestIndex, DestParameter.GetSizeInBytes());
+					OverrideParameters.SetParameterData(SourceUserParameterStore.GetParameterData(SourceIndex, DestParameter.GetType()), DestIndex, DestParameter.GetSizeInBytes());
 				}
 			}
 			else

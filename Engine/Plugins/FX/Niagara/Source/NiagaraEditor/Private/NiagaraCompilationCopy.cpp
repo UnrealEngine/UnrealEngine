@@ -479,7 +479,7 @@ void FNiagaraPrecompileData::CollectBakedRapidIterationParameters(const FNiagara
 				if (!AlreadyAdded)
 				{
 					FNiagaraVariable& BakedParameter = BakedRapidIterationParameters.Add_GetRef(Param);
-					BakedParameter.SetData(ScriptInfo->RapidIterationParameters.GetParameterData(Param.Offset));
+					BakedParameter.SetData(ScriptInfo->RapidIterationParameters.GetParameterData(Param));
 				}
 			}
 		}

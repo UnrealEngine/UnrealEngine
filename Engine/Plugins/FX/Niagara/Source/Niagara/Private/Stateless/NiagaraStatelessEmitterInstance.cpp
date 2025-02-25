@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Stateless/NiagaraStatelessEmitterInstance.h"
+#include "Stateless/NiagaraStatelessComputeManager.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessEmitterData.h"
-#include "Stateless/NiagaraStatelessComputeManager.h"
+#include "Stateless/NiagaraStatelessExpression.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
@@ -34,6 +35,13 @@ namespace NiagaraStatelessEmitterInstancePrivate
 		{
 			return Distribution.ParameterBinding.IsValid() ? ParameterStore.GetParameterValueOrDefault(Distribution.ParameterBinding, DefaultValue) : DefaultValue;
 		}
+		else if (Distribution.IsExpression())
+		{
+			check(Distribution.ParameterExpression.Get<FNiagaraStatelessExpression>().GetOutputTypeDef() == FNiagaraTypeDefinition::GetFloatDef());
+			float ExpressionValue = DefaultValue;
+			Distribution.ParameterExpression.Get<FNiagaraStatelessExpression>().Evaluate(FNiagaraStatelessExpression::FEvaluateContext(ParameterStore), &ExpressionValue);
+			return ExpressionValue;
+		}
 		const float Fraction = RandomStream.GetFraction();
 		return ((Distribution.Max - Distribution.Min) * Fraction) + Distribution.Min;
 	}
@@ -44,6 +52,13 @@ namespace NiagaraStatelessEmitterInstancePrivate
 		{
 			return Distribution.ParameterBinding.IsValid() ? ParameterStore.GetParameterValueOrDefault(Distribution.ParameterBinding, DefaultValue) : DefaultValue;
 		}
+		else if (Distribution.IsExpression())
+		{
+			check(Distribution.ParameterExpression.Get<FNiagaraStatelessExpression>().GetOutputTypeDef() == FNiagaraTypeDefinition::GetIntDef());
+			int32 ExpressionValue = DefaultValue;
+			Distribution.ParameterExpression.Get<FNiagaraStatelessExpression>().Evaluate(FNiagaraStatelessExpression::FEvaluateContext(ParameterStore), &ExpressionValue);
+			return ExpressionValue;
+		}
 		return RandomStream.RandRange(Distribution.Min, Distribution.Max);
 	}
 
@@ -51,7 +66,7 @@ namespace NiagaraStatelessEmitterInstancePrivate
 	{
 		if (Distribution.ParameterOffset != INDEX_NONE)
 		{
-			FMemory::Memcpy(&OutMin, ParameterStore.GetParameterData(Distribution.ParameterOffset), sizeof(float));
+			OutMin = ParameterStore.GetParameterValueFromOffset<float>(Distribution.ParameterOffset);
 			OutMax = OutMin;
 		}
 		else
@@ -533,6 +548,12 @@ void FNiagaraStatelessEmitterInstance::SendRenderData()
 	bool bNeedsShaderParametersUpdate = false;
 	if (RendererBindings.GetParametersDirty())
 	{
+		for (const TPair<int32, FInstancedStruct>& ExpressionMapping : EmitterData->Expressions)
+		{
+			const FNiagaraStatelessExpression& Expression = ExpressionMapping.Value.Get<FNiagaraStatelessExpression>();
+			uint8* ValueDestination = RendererBindings.GetMutableParameterData(ExpressionMapping.Key, Expression.GetOutputTypeDef());
+			Expression.Evaluate(FNiagaraStatelessExpression::FEvaluateContext(RendererBindings), ValueDestination);
+		}
 		RendererBindings.Tick();
 
 		if (EmitterData->bModulesHaveRendererBindings)

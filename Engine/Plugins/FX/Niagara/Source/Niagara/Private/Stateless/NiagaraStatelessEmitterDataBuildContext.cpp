@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Stateless/NiagaraStatelessEmitterDataBuildContext.h"
+#include "Stateless/NiagaraStatelessExpression.h"
 #include "Stateless/NiagaraStatelessParticleSimExecData.h"
 
 #include "NiagaraDataSetCompiledData.h"
@@ -96,6 +97,21 @@ int32 FNiagaraStatelessEmitterDataBuildContext::AddRendererBinding(const FNiagar
 		DataOffset /= sizeof(uint32);
 	}
 
+	return DataOffset;
+}
+
+
+int32 FNiagaraStatelessEmitterDataBuildContext::AddExpression(const FInstancedStruct& ExpressionStruct) const
+{
+	int32 DataOffset = INDEX_NONE;
+	if (const FNiagaraStatelessExpression* Expression = ExpressionStruct.GetPtr<FNiagaraStatelessExpression>())
+	{
+		const FName ExpressionName("__StatelessInternal__.Expression", Expressions.Num());
+		const FNiagaraVariable ExpressionVariable(Expression->GetOutputTypeDef(), ExpressionName);
+		RendererBindings.AddParameter(ExpressionVariable, false, false, &DataOffset);
+
+		Expressions.Emplace(DataOffset, Expression->Build(*this));
+	}
 	return DataOffset;
 }
 

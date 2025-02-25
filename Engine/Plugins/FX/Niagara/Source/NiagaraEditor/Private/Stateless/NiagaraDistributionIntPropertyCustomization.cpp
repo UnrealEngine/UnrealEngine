@@ -27,6 +27,9 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SBox.h"
 
+//#include "Stateless/SNiagaraStatelessExpressionWidget.h"
+//#include "NiagaraStatelessExpressionTypeData.h"
+
 #define LOCTEXT_NAMESPACE "NiagaraDistributionIntPropertyCustomization"
 
 class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
@@ -90,6 +93,7 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 			switch (Distribution->Mode)
 			{
 				case ENiagaraDistributionMode::Binding:			return ENiagaraDistributionEditorMode::Binding;
+				//case ENiagaraDistributionMode::Expression:		return ENiagaraDistributionEditorMode::Expression;
 				case ENiagaraDistributionMode::UniformConstant: return ENiagaraDistributionEditorMode::UniformConstant;
 				case ENiagaraDistributionMode::UniformRange:	return ENiagaraDistributionEditorMode::UniformRange;
 				default:										break;
@@ -111,6 +115,7 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 			switch (NewMode)
 			{
 				case ENiagaraDistributionEditorMode::Binding:			Distribution->Mode = ENiagaraDistributionMode::Binding; break;
+				//case ENiagaraDistributionEditorMode::Expression:		Distribution->Mode = ENiagaraDistributionMode::Expression; break;
 				case ENiagaraDistributionEditorMode::UniformConstant:	Distribution->Mode = ENiagaraDistributionMode::UniformConstant; break;
 				case ENiagaraDistributionEditorMode::UniformRange:		Distribution->Mode = ENiagaraDistributionMode::UniformRange; break;
 				default:												break;
@@ -139,6 +144,11 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 			if (!PropertyHandle->HasMetaData(DisableBindingDistributionName))
 			{
 				SupportedModes.Add(ENiagaraDistributionEditorMode::Binding);
+				//const FNiagaraStatelessExpressionTypeData& TypeData = FNiagaraStatelessExpressionTypeData::GetTypeData(Distribution->GetBindingTypeDef());
+				//if (TypeData.IsValid())
+				//{
+				//	SupportedModes.Add(ENiagaraDistributionEditorMode::Expression);
+				//}
 			}
 			SupportedModes.Add(ENiagaraDistributionEditorMode::UniformConstant);
 			SupportedModes.Add(ENiagaraDistributionEditorMode::UniformRange);
@@ -184,6 +194,14 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 					ConstructBindingWidget()
 				];
 		}
+		//else if (Mode == ENiagaraDistributionEditorMode::Expression)
+		//{
+		//	return SNew(SHorizontalBox)
+		//		+ SHorizontalBox::Slot()
+		//		[
+		//			ConstructExpressionWidget()
+		//		];
+		//}
 		else if (Mode == ENiagaraDistributionEditorMode::UniformConstant)
 		{
 			return SNew(SHorizontalBox)
@@ -301,6 +319,11 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 	{
 		bContinuousChangeActive = false;
 	}
+	
+	//TSharedRef<SWidget> ConstructExpressionWidget()
+	//{
+	//	//-TODO: Not supported currently
+	//}
 
 	TSharedRef<SWidget> ConstructBindingWidget()
 	{

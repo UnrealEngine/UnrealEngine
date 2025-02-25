@@ -1453,7 +1453,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 					}
 				}
 				ReferencedStaticVars.Add(Var);
-				ReferencedStaticVarValues.Add(Script->RapidIterationParameters.GetParameterData(Var.Offset));
+				ReferencedStaticVarValues.Add(Script->RapidIterationParameters.GetParameterData(Var));
 			}
 		}
 	}
@@ -1484,7 +1484,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 					// Hash the name, type, and value of each parameter..
 					UpdateHashState(Var.GetName());
 					UpdateHashState(Var.GetType().GetFName());
-					HashState.Update(RapidIterationParameters.GetParameterData(Var.Offset), Var.GetSizeInBytes());
+					HashState.Update(RapidIterationParameters.GetParameterData(Var), Var.GetSizeInBytes());
 				}
 			}
 		}
@@ -4436,7 +4436,7 @@ void UNiagaraScript::GatherScriptStaticVariables(TArray<FNiagaraVariable>& Stati
 		if (Param.GetType().IsStatic() && Param.Offset != INDEX_NONE)
 		{
 			FNiagaraVariable StaticVariable = Param;
-			StaticVariable.SetData(RapidIterationParameters.GetParameterData(Param.Offset));
+			StaticVariable.SetData(RapidIterationParameters.GetParameterData(Param));
 
 			StaticVariables.AddUnique(StaticVariable);
 		}
