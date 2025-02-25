@@ -206,7 +206,6 @@ struct FQuaternionAnimationAttribute
 		{
 			if (AdditiveType == AAT_None)
 			{
-				
 				const FQuat WeightedRotation = Attribute.Value * Weight;
 				
 				// From VectorAccumulateQuaternionShortestPath
@@ -251,7 +250,6 @@ struct FQuaternionAnimationAttribute
 	void Interpolate(const FQuaternionAnimationAttribute& Attribute, float Alpha)
 	{
 		Value = FQuat::FastLerp(Value, Attribute.Value, Alpha).GetNormalized();
-		Value.Normalize();
 	}
 };
 

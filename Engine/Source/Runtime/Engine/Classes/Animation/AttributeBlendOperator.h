@@ -92,7 +92,7 @@ namespace UE
 						}
 						else
 						{
-							OutAttribute = Attribute.Multiply(AttributeWeight);
+							OutAttribute.Interpolate(Attribute, AttributeWeight);
 						}
 
 						if constexpr (UE::Anim::TAttributeTypeTraits<AttributeType>::RequiresNormalization)
@@ -196,7 +196,7 @@ namespace UE
 							const AttributeType& Attribute = It.GetValue();
 							if (ExistingIndex == INDEX_NONE)
 							{
-								OutAttribute = Attribute.Multiply(AttributeWeight);
+								OutAttribute.Interpolate(Attribute, AttributeWeight);
 							}
 							else
 							{
