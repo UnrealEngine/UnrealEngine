@@ -290,7 +290,10 @@ public:
 
 #if WITH_EDITORONLY_DATA
 
+	UE_DEPRECATED(5.6, "Distance fields are always generated from the UStaticMesh's base render data, and platform independent.  Simplified version of function below removes now unused arguments.")
 	ENGINE_API void CacheDerivedData(const FString& InStaticMeshDerivedDataKey, const ITargetPlatform* TargetPlatform, UStaticMesh* Mesh, class FStaticMeshRenderData& RenderData, UStaticMesh* GenerateSource, float DistanceFieldResolutionScale, bool bGenerateDistanceFieldAsIfTwoSided);
+
+	ENGINE_API void CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* GenerateSource, float DistanceFieldResolutionScale, bool bGenerateDistanceFieldAsIfTwoSided);
 
 #endif
 
@@ -337,6 +340,7 @@ public:
 	FString DDCKey;
 	FDistanceFieldVolumeData* GeneratedVolumeData;
 	TUniquePtr<FAsyncTask<FAsyncDistanceFieldTaskWorker>> AsyncTask = nullptr;
+	bool bGeneratedCardRepresentation = false;
 };
 
 /** Class that manages asynchronous building of mesh distance fields. */

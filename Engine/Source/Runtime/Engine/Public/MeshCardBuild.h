@@ -169,7 +169,6 @@ public:
 
 	void CacheDerivedData(
 		const FString& InDDCKey,
-		const ITargetPlatform* TargetPlatform,
 		UStaticMesh* Mesh,
 		UStaticMesh* GenerateSource,
 		int32 MaxLumenMeshCards,
@@ -186,7 +185,7 @@ public:
 		bool bGenerateDistanceFieldAsIfTwoSided,
 		FSourceMeshDataForDerivedDataTask* OptionalSourceMeshData)
 	{
-		CacheDerivedData(InDDCKey, TargetPlatform, Mesh, GenerateSource, MaxLumenMeshCards, bGenerateDistanceFieldAsIfTwoSided, OptionalSourceMeshData ? *OptionalSourceMeshData : FSourceMeshDataForDerivedDataTask());
+		CacheDerivedData(InDDCKey, Mesh, GenerateSource, MaxLumenMeshCards, bGenerateDistanceFieldAsIfTwoSided, OptionalSourceMeshData ? *OptionalSourceMeshData : FSourceMeshDataForDerivedDataTask());
 	}
 
 #endif
@@ -283,6 +282,7 @@ public:
 
 private:
 	friend FAsyncCardRepresentationTaskWorker;
+	friend class FDistanceFieldAsyncQueue;
 
 	ENGINE_API FName GetAssetTypeName() const override;
 	ENGINE_API FTextFormat GetAssetNameFormat() const override;
@@ -302,6 +302,9 @@ private:
 
 	/** Task will be sent to a background worker. */
 	void StartBackgroundTask(FAsyncCardRepresentationTask* Task);
+
+	/** Task is being run immediately from an existing background worker (typically FAsyncDistanceFieldTask). */
+	void RunImmediateTask(FAsyncCardRepresentationTask* Task);
 
 	/** Cancel or finish any work for any task matching the predicate. */
 	void CancelAndDeleteTaskByPredicate(TFunctionRef<bool(FAsyncCardRepresentationTask*)> ShouldCancelPredicate);
@@ -350,7 +353,6 @@ extern ENGINE_API void AppendMeshCardConstantsToClassSchema(FAppendToClassSchema
 extern ENGINE_API FString BuildCardRepresentationDerivedDataKey(const FString& InMeshKey);
 
 extern ENGINE_API void BeginCacheMeshCardRepresentation(
-	const ITargetPlatform* TargetPlatform,
 	UStaticMesh* StaticMeshAsset,
 	class FStaticMeshRenderData& RenderData,
 	const FString& DistanceFieldKey,
@@ -364,7 +366,7 @@ inline void BeginCacheMeshCardRepresentation(
 	const FString& DistanceFieldKey,
 	FSourceMeshDataForDerivedDataTask* OptionalSourceMeshData)
 {
-	BeginCacheMeshCardRepresentation(TargetPlatform, StaticMeshAsset, RenderData, DistanceFieldKey, OptionalSourceMeshData ? *OptionalSourceMeshData : FSourceMeshDataForDerivedDataTask());
+	BeginCacheMeshCardRepresentation(StaticMeshAsset, RenderData, DistanceFieldKey, OptionalSourceMeshData ? *OptionalSourceMeshData : FSourceMeshDataForDerivedDataTask());
 }
 #endif
 

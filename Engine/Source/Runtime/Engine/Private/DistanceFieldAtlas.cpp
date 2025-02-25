@@ -127,6 +127,12 @@ FDistanceFieldAsyncQueue* GDistanceFieldAsyncQueue = NULL;
 
 #if WITH_EDITOR
 
+FAsyncCardRepresentationTask* BeginCacheMeshCardRepresentationInternal(
+	UStaticMesh* StaticMeshAsset,
+	FStaticMeshRenderData& RenderData,
+	const FString& DistanceFieldKey,
+	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData);
+
 // DDC key for distance field data, must be changed when modifying the generation code or data format
 #define DISTANCEFIELD_DERIVEDDATA_VER TEXT("9137A53B-09F6-4C2F-86E1-29FE6834D74B")
 
@@ -196,6 +202,11 @@ void BuildSignedDistanceFieldBuildSectionData(UStaticMesh* Mesh, uint32 LODIndex
 
 void FDistanceFieldVolumeData::CacheDerivedData(const FString& InStaticMeshDerivedDataKey, const ITargetPlatform* TargetPlatform, UStaticMesh* Mesh, FStaticMeshRenderData& RenderData, UStaticMesh* GenerateSource, float DistanceFieldResolutionScale, bool bGenerateDistanceFieldAsIfTwoSided)
 {
+	CacheDerivedData(Mesh, GenerateSource, DistanceFieldResolutionScale, bGenerateDistanceFieldAsIfTwoSided);
+}
+
+void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* GenerateSource, float DistanceFieldResolutionScale, bool bGenerateDistanceFieldAsIfTwoSided)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldVolumeData::CacheDerivedData);
 	COOK_STAT(auto Timer = DistanceFieldCookStats::UsageStats.TimeSyncWork());
 
@@ -204,7 +215,7 @@ void FDistanceFieldVolumeData::CacheDerivedData(const FString& InStaticMeshDeriv
 	const uint32 LODIndex = 0;
 	BuildSignedDistanceFieldBuildSectionData(Mesh, LODIndex, BuildSectionData);
 
-	FString DistanceFieldKey = BuildDistanceFieldDerivedDataKey(InStaticMeshDerivedDataKey);
+	FString DistanceFieldKey = BuildDistanceFieldDerivedDataKey(Mesh->GetRenderData()->DerivedDataKey);
 
 	for (int32 SectionIndex = 0; SectionIndex < BuildSectionData.Num(); SectionIndex++)
 	{
@@ -222,17 +233,24 @@ void FDistanceFieldVolumeData::CacheDerivedData(const FString& InStaticMeshDeriv
 		FMemoryReader Ar(DerivedData, /*bIsPersistent=*/ true);
 		Serialize(Ar, Mesh);
 
-		BeginCacheMeshCardRepresentation(TargetPlatform, Mesh, RenderData, DistanceFieldKey);
+		BeginCacheMeshCardRepresentation(Mesh, *Mesh->GetRenderData(), DistanceFieldKey);
 	}
 	else if (GDistanceFieldAsyncQueue)
 	{
 		check(Mesh && GenerateSource);
 
+		// Mark that this resource is async building
+		bAsyncBuilding = true;
+
 		// We don't actually build the resource until later, so only track the cycles used here.
 		COOK_STAT(Timer.TrackCyclesOnly());
 		FAsyncDistanceFieldTask* NewTask = new FAsyncDistanceFieldTask;
 		NewTask->DDCKey = DistanceFieldKey;
-		NewTask->TargetPlatform = TargetPlatform;
+
+		// Always use GetRunningTargetPlatform() here (the cooker's platform, typically Windows Editor), as the data is intended to be platform independent.
+		// Besides that, TargetPlatform is only used to fetch an IMeshBuilderModule interface, and in practice the BuildMeshVertexPositions function on
+		// that interface doesn't vary per platform (all platforms internally use FStaticMeshBuilder::BuildMeshVertexPositions).
+		NewTask->TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 		NewTask->StaticMesh = Mesh;
 		NewTask->GenerateSource = GenerateSource;
 		NewTask->DistanceFieldResolutionScale = DistanceFieldResolutionScale;
@@ -245,7 +263,7 @@ void FDistanceFieldVolumeData::CacheDerivedData(const FString& InStaticMeshDeriv
 		// Nanite overrides source static mesh with a coarse representation. Need to load original data before we build the mesh SDF.
 		if (Mesh->IsNaniteEnabled())
 		{
-			IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForPlatform(TargetPlatform);
+			IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForPlatform(NewTask->TargetPlatform);
 			if (!MeshBuilderModule.BuildMeshVertexPositions(Mesh, NewTask->SourceMeshData.TriangleIndices, NewTask->SourceMeshData.VertexPositions, NewTask->SourceMeshData.Sections))
 			{
 				UE_LOG(LogStaticMesh, Error, TEXT("Failed to build static mesh. See previous line(s) for details."));
@@ -751,6 +769,23 @@ void FDistanceFieldAsyncQueue::Build(FAsyncDistanceFieldTask* Task, FQueuedThrea
 			Task->DistanceFieldResolutionScale,
 			Task->bGenerateDistanceFieldAsIfTwoSided,
 			*Task->GeneratedVolumeData);
+
+		// If cooking, build the dependent mesh card representation data immediately in the existing worker task
+		if (IsRunningCookCommandlet())
+		{
+			FAsyncCardRepresentationTask* CardTask = BeginCacheMeshCardRepresentationInternal(
+				Task->StaticMesh,
+				*Task->StaticMesh->GetRenderData(),
+				Task->DDCKey,
+				MoveTemp(Task->SourceMeshData));
+
+			if (CardTask)
+			{
+				GCardRepresentationAsyncQueue->RunImmediateTask(CardTask);
+			}
+
+			Task->bGeneratedCardRepresentation = true;
+		}
 	}
 
 	{
@@ -862,12 +897,14 @@ void FDistanceFieldAsyncQueue::ProcessAsyncTasks(bool bLimitExecutionTime)
 				COOK_STAT(Timer.AddMiss(DerivedData.Num()));
 			}
 
-			BeginCacheMeshCardRepresentation(
-				Task->TargetPlatform,
-				Task->StaticMesh,
-				Task->StaticMesh->GetPlatformStaticMeshRenderData(Task->StaticMesh, Task->TargetPlatform),
-				Task->DDCKey,
-				MoveTemp(Task->SourceMeshData));
+			if (!Task->bGeneratedCardRepresentation)
+			{
+				BeginCacheMeshCardRepresentation(
+					Task->StaticMesh,
+					*Task->StaticMesh->GetRenderData(),
+					Task->DDCKey,
+					MoveTemp(Task->SourceMeshData));
+			}
 		}
 
 		delete Task;
