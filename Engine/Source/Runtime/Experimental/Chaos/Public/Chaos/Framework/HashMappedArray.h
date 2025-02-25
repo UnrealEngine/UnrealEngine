@@ -19,9 +19,10 @@ namespace Chaos::Private
 			return MurmurFinalize32(ID);
 		}
 
-		static FIDType GetElementID(const FElementType& Element)
+		// Return true if the element is the one with the specified ID
+		static bool ElemenatHasID(const FElementType& Element, const FIDType& ID)
 		{
-			return FIDType(Element);
+			return Element == ID;
 		}
 	};
 
@@ -119,45 +120,6 @@ namespace Chaos::Private
 			HashTable.Add(Key, Index);
 		}
 
-		void Remove(const FIDType ID)
-		{
-			const FHashType Key = FTraits::GetIDHash(ID);
-			for (uint32 Index = HashTable.First(Key); HashTable.IsValid(Index); Index = HashTable.Next(Index))
-			{
-				if (FTraits::GetElementID(Elements[Index]) == ID)
-				{
-					const uint32 LastElemIndex = Elements.Num() - 1;
-
-					// Remove the key/index from the hash table
-					HashTable.Remove(Key, Index);
-
-					// If this is the last element in the array (or if there's only one) then
-					// no need for fancy swaps.
-					if (Index == LastElemIndex)
-					{
-						Elements.RemoveAt(Index);
-					}
-
-					// If this is not the last element in the array, swap with the last element
-					// and fix up the hash table
-					else
-					{
-						const FIDType LastElemID = FTraits::GetElementID(Elements[LastElemIndex]);
-						const FHashType LastElemKey = FTraits::GetIDHash(LastElemID);
-
-						// Remove the last element's key/index from the hash table
-						HashTable.Remove(LastElemKey, LastElemID);
-
-						// Remove the element we want to remove, swapping it with the last element
-						Elements.RemoveAtSwap(Index);
-
-						// Re-add the last element's key, reusing the index of the element we just removed
-						HashTable.Add(LastElemKey, Index);
-					}
-				}
-			}
-		}
-
 		// Find the element with the specified ID. Roughly O(Max(1,N/M)) for N elements with a hash table of size M
 		const FElementType* Find(const FIDType ID) const
 		{
@@ -170,7 +132,7 @@ namespace Chaos::Private
 			const FHashType Key = FTraits::GetIDHash(ID);
 			for (uint32 Index = HashTable.First(Key); HashTable.IsValid(Index); Index = HashTable.Next(Index))
 			{
-				if (FTraits::GetElementID(Elements[Index]) == ID)
+				if (FTraits::ElementHasID(Elements[Index], ID))
 				{
 					return &Elements[Index];
 				}

@@ -7,15 +7,15 @@
 
 using namespace Chaos;
 
-USpatialReadiness::USpatialReadiness()
+USpatialReadinessSubsystem::USpatialReadinessSubsystem()
 	: Super()
 	, SpatialReadiness(this, &This::AddUnreadyVolume, &This::RemoveUnreadyVolume) { }
 
-USpatialReadiness::USpatialReadiness(FVTableHelper& Helper)
+USpatialReadinessSubsystem::USpatialReadinessSubsystem(FVTableHelper& Helper)
 	: Super(Helper)
 	, SpatialReadiness(this, &This::AddUnreadyVolume, &This::RemoveUnreadyVolume) { }
 
-bool USpatialReadiness::ShouldCreateSubsystem(UObject* Outer) const
+bool USpatialReadinessSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	// TODO: Where should the setting for this exist? Is it enough
 	//       to just not load the physics readiness module if we don't
@@ -23,60 +23,32 @@ bool USpatialReadiness::ShouldCreateSubsystem(UObject* Outer) const
 	return true;
 }
 
-void USpatialReadiness::OnWorldBeginPlay(UWorld& InWorld)
+void USpatialReadinessSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
 	CreateSimCallback();
 }
 
-void USpatialReadiness::Initialize(FSubsystemCollectionBase& Collection)
+void USpatialReadinessSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 }
 
-void USpatialReadiness::Deinitialize()
+void USpatialReadinessSubsystem::Deinitialize()
 {
 	DestroySimCallback();
 	Super::Deinitialize();
 }
 
-FSpatialReadinessVolume USpatialReadiness::AddReadinessVolume(const FBox& Bounds, const FString& Description)
+FSpatialReadinessVolume USpatialReadinessSubsystem::AddReadinessVolume(const FBox& Bounds, const FString& Description)
 {
 	// Create a readiness volume and return it's "handle".
 	// This call will trigger the associated AddUnreadyVolume method
 	// since volumes are unready by default.
-	return SpatialReadiness.CreateVolume(Bounds, Description);
+	return SpatialReadiness.CreateHandle(Bounds, Description);
 }
 
-bool USpatialReadiness::QueryReadiness(const FBox& Bounds, TArray<FString>& OutDescriptions, const bool bAllDescriptions) const
-{
-	// Add the physics unready volume
-	if (ensureMsgf(SimCallback, TEXT("Tried to query for readiness when no sim callback exists")))
-	{
-		// Query for readiness volumes in the sim callback object which tracks them
-		TArray<int32> VolumeIndices;
-		const bool bReady = SimCallback->QueryReadiness_GT(Bounds, VolumeIndices, bAllDescriptions);
-
-		// If the macro is set to build with descriptions, populate the output
-		// descriptions array
-#if WITH_SPATIAL_READINESS_DESCRIPTIONS
-		if (bReady == false)
-		{
-			OutDescriptions.Reset(VolumeIndices.Num());
-			for (int32 VolumeIndex : VolumeIndices)
-			{
-				OutDescriptions.Add(SimCallback->GetVolumeData_GT(VolumeIndex)->Description);
-			}
-		}
-#endif
-		return bReady;
-	}
-
-	// Default to not-ready if there was a problem
-	return false;
-}
-
-int32 USpatialReadiness::AddUnreadyVolume(const FBox& Bounds, const FString& Description)
+int32 USpatialReadinessSubsystem::AddUnreadyVolume(const FBox& Bounds, const FString& Description)
 {
 	// Add the physics unready volume
 	if (ensureMsgf(SimCallback, TEXT("Tried to add unready volume when no sim callback exists")))
@@ -87,7 +59,7 @@ int32 USpatialReadiness::AddUnreadyVolume(const FBox& Bounds, const FString& Des
 	return INDEX_NONE;
 }
 
-void USpatialReadiness::RemoveUnreadyVolume(int32 UnreadyVolumeIndex)
+void USpatialReadinessSubsystem::RemoveUnreadyVolume(int32 UnreadyVolumeIndex)
 {
 	// Remove the physics unready volume
 	if (ensureMsgf(SimCallback, TEXT("Tried to add unready volume when no sim callback exists")))
@@ -96,7 +68,7 @@ void USpatialReadiness::RemoveUnreadyVolume(int32 UnreadyVolumeIndex)
 	}
 }
 
-bool USpatialReadiness::CreateSimCallback()
+bool USpatialReadinessSubsystem::CreateSimCallback()
 {
 	// If we already have a sim callback, destroy it.
 	if (SimCallback)
@@ -127,7 +99,7 @@ bool USpatialReadiness::CreateSimCallback()
 	}
 
 	// Request creation of the scene callback from the solver
-	SimCallback = Solver->CreateAndRegisterSimCallbackObject_External<FSpatialReadinessSimCallback>(*Scene);
+	SimCallback = Solver->CreateAndRegisterSimCallbackObject_External<FSpatialReadinessSimCallback>(static_cast<FChaosScene&>(*Scene));
 	if (!ensureMsgf(SimCallback, TEXT("Sim callback creation failed")))
 	{
 		return false;
@@ -137,7 +109,7 @@ bool USpatialReadiness::CreateSimCallback()
 	return true;
 }
 
-bool USpatialReadiness::DestroySimCallback()
+bool USpatialReadinessSubsystem::DestroySimCallback()
 {
 	if (SimCallback)
 	{
@@ -152,7 +124,7 @@ bool USpatialReadiness::DestroySimCallback()
 	return false;
 }
 
-FPhysScene_Chaos* USpatialReadiness::GetScene()
+FPhysScene_Chaos* USpatialReadinessSubsystem::GetScene()
 {
 	if (UWorld* World = GetWorld())
 	{
@@ -164,7 +136,7 @@ FPhysScene_Chaos* USpatialReadiness::GetScene()
 	return nullptr;
 }
 
-Chaos::FPhysicsSolver* USpatialReadiness::GetSolver()
+Chaos::FPhysicsSolver* USpatialReadinessSubsystem::GetSolver()
 {
 	if (FPhysScene* Scene = GetScene())
 	{

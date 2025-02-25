@@ -5,8 +5,8 @@
 #include "CoreMinimal.h"
 #include "Math/MathFwd.h"
 
-#ifndef WITH_SPATIAL_READINESS_DESCRIPTIONS
-#define WITH_SPATIAL_READINESS_DESCRIPTIONS (!UE_BUILD_SHIPPING)
+#ifndef WITH_SPATIALREADINESS_HANDLE_DESCRIPTIONS
+#define WITH_SPATIALREADINESS_HANDLE_DESCRIPTIONS (!UE_BUILD_SHIPPING)
 #endif
 
 struct FSpatialReadinessAPIDelegates;
@@ -36,7 +36,7 @@ public:
 	SPATIALREADINESS_API void MarkUnready(FBox& NewBounds);
 
 	// Get the description of this handle - will be empty string if
-	// the WITH_SPATIAL_READINESS_DESCRIPTIONS macro is 0
+	// the WITH_SPATIALREADINESS_HANDLE_DESCRIPTIONS macro is 0
 	SPATIALREADINESS_API const FString& GetDescription() const;
 
 	// When a handle is destroyed, it will make the corresponding volume as ready
@@ -74,7 +74,7 @@ private:
 	// as unready to create the internal "unready volume".
 	FBox Bounds;
 
-#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+#if WITH_SPATIALREADINESS_HANDLE_DESCRIPTIONS
 	// Description of the reason why the volume referred to by this handle
 	// might be unready. Again, this is used only when creating the internal
 	// unready volume.

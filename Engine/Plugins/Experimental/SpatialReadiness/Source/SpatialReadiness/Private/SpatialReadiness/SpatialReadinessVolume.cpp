@@ -10,7 +10,7 @@ FSpatialReadinessVolume::FSpatialReadinessVolume(
 	: Delegates(InDelegates)
 	, Index(INDEX_NONE)
 	, Bounds(InBounds)
-#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+#if WITH_SPATIALREADINESS_HANDLE_DESCRIPTIONS
 	, Description(InDescription)
 #endif
 { }
@@ -19,14 +19,14 @@ FSpatialReadinessVolume::FSpatialReadinessVolume(FSpatialReadinessVolume&& Other
 	: Delegates(Other.Delegates)
 	, Index(Other.Index)
 	, Bounds(Other.Bounds)
-#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+#if WITH_SPATIALREADINESS_HANDLE_DESCRIPTIONS
 	, Description(Other.Description)
 #endif
 {
 	Other.Delegates.Reset();
 	Other.Index = INDEX_NONE;
 	Other.Bounds = FBox();
-#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+#if WITH_SPATIALREADINESS_HANDLE_DESCRIPTIONS
 	Other.Description = TEXT("");
 #endif
 }
@@ -127,7 +127,7 @@ void FSpatialReadinessVolume::MarkUnready(FBox& NewBounds)
 
 const FString& FSpatialReadinessVolume::GetDescription() const
 {
-#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+#if WITH_SPATIALREADINESS_HANDLE_DESCRIPTIONS
 	return Description;
 #else
 	static const FString EmptyString;

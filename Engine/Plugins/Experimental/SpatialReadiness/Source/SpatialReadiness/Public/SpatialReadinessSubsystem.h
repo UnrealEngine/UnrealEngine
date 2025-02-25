@@ -8,24 +8,14 @@
 #include "SpatialReadinessSubsystem.generated.h"
 
 UCLASS()
-class USpatialReadiness : public UWorldSubsystem
+class USpatialReadinessSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
-	using This = USpatialReadiness;
+	using This = USpatialReadinessSubsystem;
 
 public:
-	USpatialReadiness();
-	USpatialReadiness(FVTableHelper& Helper);
-
-	// Add a volume which can be marked read/unready
-	FSpatialReadinessVolume AddReadinessVolume(const FBox& Bounds, const FString& Description);
-
-	// Check to see if a volume is ready
-	//
-	// If bAllDescriptions = false, OutDescriptions will contain only the description of the
-	// first unready volume that we hit. If true, it will contain descriptions from all
-	// overlapping volumes.
-	bool QueryReadiness(const FBox& Bounds, TArray<FString>& OutDescriptions, bool bAllDescriptions = false) const;
+	USpatialReadinessSubsystem();
+	USpatialReadinessSubsystem(FVTableHelper& Helper);
 
 	/* begin: UWorldSubsystem */
 protected:
@@ -34,6 +24,9 @@ protected:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	/* end: UWorldSubsystem */
+
+public:
+	FSpatialReadinessVolume AddReadinessVolume(const FBox& Bounds, const FString& Description);
 
 private:
 

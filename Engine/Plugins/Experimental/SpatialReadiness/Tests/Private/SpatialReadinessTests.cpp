@@ -31,59 +31,59 @@ TEST_CASE("Spatial readiness api", "[spatial readiness]")
 
 	SECTION("Volume is initially unready")
 	{
-		FSpatialReadinessVolume Volume = SpatialReadiness->CreateVolume(TestBox, TestDesc);
-		REQUIRE(Volume.IsReady() == false);
+		FSpatialReadinessVolume Handle = SpatialReadiness->CreateHandle(TestBox, TestDesc);
+		REQUIRE(Handle.IsReady() == false);
 	}
 
-	SECTION("Volume is removed when volume is marked ready")
+	SECTION("Volume is removed when handle is marked ready")
 	{
-		FSpatialReadinessVolume Volume = SpatialReadiness->CreateVolume(TestBox, TestDesc);
+		FSpatialReadinessVolume Handle = SpatialReadiness->CreateHandle(TestBox, TestDesc);
 		REQUIRE(Volumes.Num() == 1);
-		Volume.MarkReady();
+		Handle.MarkReady();
 		REQUIRE(Volumes.Num() == 0);
 	}
 
-	SECTION("Volume is added when volume is marked unready")
+	SECTION("Volume is added when handle is marked unready")
 	{
-		FSpatialReadinessVolume Volume = SpatialReadiness->CreateVolume(TestBox, TestDesc);
-		Volume.MarkReady();
-		Volume.MarkUnready();
+		FSpatialReadinessVolume Handle = SpatialReadiness->CreateHandle(TestBox, TestDesc);
+		Handle.MarkReady();
+		Handle.MarkUnready();
 		REQUIRE(Volumes.Num() == 1);
 	}
 
 	SECTION("Volume is marked ready twice")
 	{
-		FSpatialReadinessVolume Volume = SpatialReadiness->CreateVolume(TestBox, TestDesc);
-		Volume.MarkReady();
-		Volume.MarkReady();
+		FSpatialReadinessVolume Handle = SpatialReadiness->CreateHandle(TestBox, TestDesc);
+		Handle.MarkReady();
+		Handle.MarkReady();
 	}
 
 	SECTION("Volume is marked unready when already unready")
 	{
-		FSpatialReadinessVolume Volume = SpatialReadiness->CreateVolume(TestBox, TestDesc);
-		Volume.MarkUnready();
+		FSpatialReadinessVolume Handle = SpatialReadiness->CreateHandle(TestBox, TestDesc);
+		Handle.MarkUnready();
 	}
 
-	SECTION("Volume is removed when volume goes out of scope")
+	SECTION("Volume is removed when handle goes out of scope")
 	{
 		{
-			FSpatialReadinessVolume Volume = SpatialReadiness->CreateVolume(TestBox, TestDesc);
+			FSpatialReadinessVolume Handle = SpatialReadiness->CreateHandle(TestBox, TestDesc);
 			REQUIRE(Volumes.Num() == 1);
 		}
 
 		REQUIRE(Volumes.Num() == 0);
 	}
 
-	SECTION("Volume becomes valid when api goes out of scope")
+	SECTION("Handle becomes valid when api goes out of scope")
 	{
-		// Make a volume volume and require that it's valid
-		FSpatialReadinessVolume Volume = SpatialReadiness->CreateVolume(TestBox, TestDesc);
-		REQUIRE(Volume.IsValid());
+		// Make a volume handle and require that it's valid
+		FSpatialReadinessVolume Handle = SpatialReadiness->CreateHandle(TestBox, TestDesc);
+		REQUIRE(Handle.IsValid());
 		REQUIRE(Volumes.Num() == 1);
 
-		// Delete the readiness api and ensure that the volume is now invalid
+		// Delete the readiness api and ensure that the handle is now invalid
 		SpatialReadiness.Reset();
-		REQUIRE(!Volume.IsValid());
+		REQUIRE(!Handle.IsValid());
 	}
 
 	/*
@@ -138,14 +138,14 @@ TEST_CASE("Spatial readiness provider class", "[spatial readiness]")
 	{
 		{
 			// This should trigger calls to add unready volume
-			FSpatialReadinessVolume Volume = Provider.SpatialReadiness.CreateVolume(TestBox, TestDesc);
-			REQUIRE(Volume.IsValid());
-			REQUIRE(Volume.IsReady() == false);
+			FSpatialReadinessVolume Handle = Provider.SpatialReadiness.CreateHandle(TestBox, TestDesc);
+			REQUIRE(Handle.IsValid());
+			REQUIRE(Handle.IsReady() == false);
 			REQUIRE(Provider.VolumesAdded == 1);
 			REQUIRE(Provider.VolumesRemoved == 0);
 		}
 
-		// The volume going out of scope should cause the volume to be removed
+		// The handle going out of scope should cause the volume to be removed
 		REQUIRE(Provider.VolumesAdded == 1);
 		REQUIRE(Provider.VolumesRemoved == 1);
 	}
