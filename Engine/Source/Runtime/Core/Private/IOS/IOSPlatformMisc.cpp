@@ -2184,6 +2184,12 @@ bool FIOSPlatformMisc::CPUHasHwAesSupport()
 	return DetectCPUFeatures().bHasAes;
 }
 
+FString FIOSPlatformMisc::GetDiscardableCacheDir()
+{
+	FString CachesDirectory = FString([NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) objectAtIndex:0]) + TEXT("/");
+	return CachesDirectory;
+}
+
 #if !UE_BUILD_SHIPPING
 bool FIOSPlatformMisc::IsConsoleOpen()
 {

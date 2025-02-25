@@ -244,6 +244,8 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	static bool CPUHasHwCrcSupport();
 	static bool CPUHasHwAesSupport();
 
+	static FString GetDiscardableCacheDir();
+
 #if !UE_BUILD_SHIPPING
 	static bool IsConsoleOpen();
 #endif

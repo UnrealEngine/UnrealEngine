@@ -872,6 +872,8 @@ void FStorageServerConnection::SetupCacheStrategy()
 	DevStoragePath = STORAGE_SERVER_PLATFORM_CACHE_ROOT_DIR;
 #elif PLATFORM_ANDROID
 	DevStoragePath = FPlatformMisc::GamePersistentDownloadDir();
+#elif PLATFORM_IOS
+	DevStoragePath = FPlatformMisc::GetDiscardableCacheDir();
 #endif
 
 	const uint64 Size = ((uint64)Configuration.CacheSizeKB) * 1024;
