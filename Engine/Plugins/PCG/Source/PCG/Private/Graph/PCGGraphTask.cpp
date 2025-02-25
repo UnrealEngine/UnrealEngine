@@ -116,7 +116,17 @@ FPCGGraphActiveTask::~FPCGGraphActiveTask()
 		PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextPtr = Context.Release()]()
 		{
 			PCGGraphExecutor::ClearAsyncFlags(ContextPtr->AsyncObjects);
-			delete ContextPtr;
+
+			if (!ContextPtr->Handle)
+			{
+				delete ContextPtr;
+			}
+			else
+			{
+				// Release the Handle SharedPtr (at this point only captured and pinned Handles can keep the Context alive)
+				// The Context will get deleted when the handle gets released
+				ContextPtr->Handle = nullptr;
+			}
 		});	
 	}
 }

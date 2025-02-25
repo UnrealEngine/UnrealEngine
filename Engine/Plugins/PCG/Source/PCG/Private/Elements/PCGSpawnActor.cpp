@@ -689,7 +689,8 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			Subsystem->ScheduleGeneric(
 				[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
 				{
-					if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+					FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
+					if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
 					{
 						ContextPtr->bIsPaused = false;
 					}
@@ -697,7 +698,8 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 				},
 				[ContextHandle = Context->GetOrCreateHandle()]() // On Abort: Wake up & cancel
 				{
-					if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+					FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
+					if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
 					{
 						ContextPtr->bIsPaused = false;
 						ContextPtr->OutputData.bCancelExecution = true;

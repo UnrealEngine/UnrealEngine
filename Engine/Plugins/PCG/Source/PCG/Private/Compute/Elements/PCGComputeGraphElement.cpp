@@ -428,7 +428,8 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			/*InFallbackDelegate=*/FSimpleDelegate::CreateLambda([ContextHandle = Context->GetOrCreateHandle()]()
 			{
 				// This render thread delegate will be executed if SubmitWork fails at any stage.
-				FPCGComputeGraphContext* Context = FPCGContext::GetContextFromHandle<FPCGComputeGraphContext>(ContextHandle);
+				FPCGContext::FSharedContext<FPCGComputeGraphContext> SharedContext(ContextHandle);
+				FPCGComputeGraphContext* Context = SharedContext.Get();
 				if (!Context)
 				{
 					return;

@@ -532,7 +532,8 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 					Subsystem->ScheduleGeneric(
 						[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
 						{
-							if (FPCGDataFromActorContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGDataFromActorContext>(ContextHandle))
+							FPCGContext::FSharedContext<FPCGDataFromActorContext> SharedContext(ContextHandle);
+							if (FPCGDataFromActorContext* ContextPtr = SharedContext.Get())
 							{
 								ContextPtr->bIsPaused = false;
 							}
@@ -540,7 +541,8 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 						}, 
 						[ContextHandle = Context->GetOrCreateHandle()]() // On Abort: Wake up on abort, clear all results and mark as cancelled
 						{
-							if (FPCGDataFromActorContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGDataFromActorContext>(ContextHandle))
+							FPCGContext::FSharedContext<FPCGDataFromActorContext> SharedContext(ContextHandle);
+							if (FPCGDataFromActorContext* ContextPtr = SharedContext.Get())
 							{
 								ContextPtr->bIsPaused = false;
 								ContextPtr->FoundActors.Reset();

@@ -104,7 +104,8 @@ bool FPCGWaitLandscapeReadyElement::ExecuteInternal(FPCGContext* InContext) cons
 		Subsystem->ScheduleGeneric(
 			[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: wake up the current task
 			{
-				if (FPCGWaitLandscapeReadyElementContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGWaitLandscapeReadyElementContext>(ContextHandle))
+				FPCGContext::FSharedContext<FPCGWaitLandscapeReadyElementContext> SharedContext(ContextHandle);
+				if (FPCGWaitLandscapeReadyElementContext* ContextPtr = SharedContext.Get())
 				{
 					ContextPtr->bIsPaused = false;
 				}
@@ -112,7 +113,8 @@ bool FPCGWaitLandscapeReadyElement::ExecuteInternal(FPCGContext* InContext) cons
 			},
 			[ContextHandle = Context->GetOrCreateHandle()]() // On abort: wakeup and cancel
 			{
-				if (FPCGWaitLandscapeReadyElementContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGWaitLandscapeReadyElementContext>(ContextHandle))
+				FPCGContext::FSharedContext<FPCGWaitLandscapeReadyElementContext> SharedContext(ContextHandle);
+				if (FPCGWaitLandscapeReadyElementContext* ContextPtr = SharedContext.Get())
 				{
 					ContextPtr->bIsPaused = false;
 					ContextPtr->OutputData.bCancelExecution = true;

@@ -344,7 +344,8 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 				Subsystem->ScheduleGeneric(
 					[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
 					{
-						if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+						FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
+						if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
 						{
 							ContextPtr->bIsPaused = false;
 						}
@@ -352,7 +353,8 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 					},
 					[ContextHandle = Context->GetOrCreateHandle()]() // On abort: wakeup and cancel, forget subgraphs
 					{
-						if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+						FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
+						if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
 						{
 							ContextPtr->bIsPaused = false;
 							ContextPtr->SubgraphTaskIds.Reset();

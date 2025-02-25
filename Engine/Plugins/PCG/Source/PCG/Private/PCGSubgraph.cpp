@@ -804,7 +804,8 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 						Subsystem->ScheduleGeneric(
 							[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
 							{
-								if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+								FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
+								if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
 								{
 									ContextPtr->bIsPaused = false;
 								}
@@ -812,7 +813,8 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 							},
 							[ContextHandle = Context->GetOrCreateHandle()]() // On Abort: Wake up and cancel the execution
 							{
-								if (FPCGSubgraphContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGSubgraphContext>(ContextHandle))
+								FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
+								if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
 								{
 									ContextPtr->bIsPaused = false;
 									ContextPtr->OutputData.bCancelExecution = true;

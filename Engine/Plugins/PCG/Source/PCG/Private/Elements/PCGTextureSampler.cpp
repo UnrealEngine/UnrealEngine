@@ -267,7 +267,8 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 				Context->bIsPaused = true;
 				Context->SourceComponent->GetSubsystem()->RegisterBeginTickAction([ContextHandle = Context->GetOrCreateHandle()]()
 					{
-						if (FPCGTextureSamplerContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGTextureSamplerContext>(ContextHandle))
+						FPCGContext::FSharedContext<FPCGTextureSamplerContext> SharedContext(ContextHandle);
+						if (FPCGTextureSamplerContext* ContextPtr = SharedContext.Get())
 						{
 							ContextPtr->bIsPaused = false;
 						}

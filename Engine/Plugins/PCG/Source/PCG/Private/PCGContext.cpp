@@ -44,6 +44,11 @@ namespace PCGContextHelpers
 	}
 }
 
+FPCGContextHandle::~FPCGContextHandle()
+{
+	delete Context;
+}
+
 UPCGBasePointData* FPCGContext::NewPointData_AnyThread(FPCGContext* Context)
 {
 	if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())

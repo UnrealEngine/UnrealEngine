@@ -348,7 +348,8 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 
 		ENQUEUE_RENDER_COMMAND(GenerateGrassMaps)([ContextHandle, LandscapeComponentExtent=Context->LandscapeComponentExtent, LandscapeTileCoords=MoveTemp(LandscapeTileCoords)](FRHICommandListImmediate& RHICmdList)
 		{
-			FPCGGenerateGrassMapsContext* Context = FPCGContext::GetContextFromHandle<FPCGGenerateGrassMapsContext>(ContextHandle);
+			FPCGContext::FSharedContext<FPCGGenerateGrassMapsContext> SharedContext(ContextHandle);
+			FPCGGenerateGrassMapsContext* Context = SharedContext.Get();
 			if (!Context)
 			{
 				return;
@@ -427,7 +428,8 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 			// Pass exported buffer back to game thread and wake up this element.
 			ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle, GrassMapExported]()
 			{
-				if (FPCGGenerateGrassMapsContext* Context = FPCGContext::GetContextFromHandle<FPCGGenerateGrassMapsContext>(ContextHandle))
+				FPCGContext::FSharedContext<FPCGGenerateGrassMapsContext> SharedContext(ContextHandle);
+				if (FPCGGenerateGrassMapsContext* Context = SharedContext.Get())
 				{
 					Context->GrassMapHandle = GrassMapExported;
 					Context->bIsPaused = false;
@@ -477,7 +479,8 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		Context->bIsPaused = true;
 		Context->SourceComponent->GetSubsystem()->RegisterBeginTickAction([ContextHandle = Context->GetOrCreateHandle()]()
 		{
-			if (FPCGGenerateGrassMapsContext* ContextPtr = FPCGContext::GetContextFromHandle<FPCGGenerateGrassMapsContext>(ContextHandle))
+			FPCGContext::FSharedContext<FPCGGenerateGrassMapsContext> SharedContext(ContextHandle);
+			if (FPCGGenerateGrassMapsContext* ContextPtr = SharedContext.Get())
 			{
 				ContextPtr->bIsPaused = false;
 			}

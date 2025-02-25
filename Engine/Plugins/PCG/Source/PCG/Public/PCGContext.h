@@ -58,6 +58,8 @@ public:
 	{
 	}
 
+	~FPCGContextHandle();
+
 	FPCGContext* GetContext() { return Context; }
 private:
 	FPCGContext* Context = nullptr;
@@ -172,6 +174,7 @@ struct PCG_API FPCGContext
 		return PCGContextHelpers::GetInputSettings<SettingsType>(Node, InputData);
 	}
 
+	// This is not thread safe, make sure it is not called concurrently on the same context
 	TWeakPtr<FPCGContextHandle> GetOrCreateHandle()
 	{
 		if (!Handle)
@@ -183,6 +186,7 @@ struct PCG_API FPCGContext
 	}
 
 	template <typename ContextType>
+	UE_DEPRECATED(5.6, "Use FSharedContext instead")
 	static ContextType* GetContextFromHandle(TWeakPtr<FPCGContextHandle> WeakHandle)
 	{
 		if (TSharedPtr<FPCGContextHandle> SharedHandle = WeakHandle.Pin())
@@ -192,6 +196,20 @@ struct PCG_API FPCGContext
 
 		return nullptr;
 	}
+
+	template <typename ContextType>
+	class FSharedContext
+	{
+	public:
+		FSharedContext(TWeakPtr<FPCGContextHandle> WeakHandle)
+		{
+			SharedHandle = WeakHandle.Pin();
+		}
+		ContextType* Get() const { return SharedHandle.IsValid() ? (ContextType*)SharedHandle->GetContext() : nullptr; }
+
+	private:
+		TSharedPtr<FPCGContextHandle> SharedHandle;
+	};
 
 protected:
 	virtual UObject* GetExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
