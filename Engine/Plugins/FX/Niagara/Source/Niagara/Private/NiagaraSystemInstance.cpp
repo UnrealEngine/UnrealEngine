@@ -707,6 +707,13 @@ void FNiagaraSystemInstance::Complete(bool bExternalCompletion)
 		UnbindParameters(true);
 	}
 
+	// When tick passes are enabled we need to quick release the simulation otherwise they can linger causing more tick groups to be active
+	FNiagaraWorldManager* WorldManager = GetWorldManager();
+	if (WorldManager && WorldManager->UseTickPasses())
+	{
+		SystemSimulation = nullptr;
+	}
+
 	if (bNeedToNotifyOthers)
 	{
 		// We've already notified once, no need to do so again.

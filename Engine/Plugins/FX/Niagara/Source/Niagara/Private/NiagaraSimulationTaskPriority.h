@@ -9,5 +9,5 @@ namespace NiagaraSimulationTaskPriority
 {
 	extern void Initialize();
 	extern ENamedThreads::Type GetPostActorTickPriority();
-	extern ENamedThreads::Type GetTickGroupPriority(ETickingGroup TickGroup);
+	extern ENamedThreads::Type GetTickGroupPriority(ETickingGroup TickGroup, bool bCanOverlapTickGroups);
 }

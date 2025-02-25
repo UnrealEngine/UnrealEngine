@@ -33,6 +33,16 @@ class UNiagaraComponentPool;
 struct FNiagaraScalabilityState;
 class UNiagaraDataChannelHandler;
 
+enum class ENiagaraWorldManagerTickPass : int
+{
+	NoneOverlapping,
+	Overlapping,
+
+	Num,
+	First = NoneOverlapping,
+	Last  = Overlapping,
+};
+
 USTRUCT()
 struct FNiagaraWorldManagerTickFunction : public FTickFunction
 {
@@ -44,7 +54,8 @@ struct FNiagaraWorldManagerTickFunction : public FTickFunction
 	virtual FName DiagnosticContext(bool bDetailed)  override;
 	//~ FTickFunction Interface
 
-	FNiagaraWorldManager* Owner;
+	FNiagaraWorldManager*			Owner = nullptr;
+	ENiagaraWorldManagerTickPass	TickPass = ENiagaraWorldManagerTickPass::Num;
 };
 
 template<>
@@ -127,8 +138,13 @@ public:
 	/** Called at the very beginning of world ticking. */
 	void TickStart(float DeltaSeconds);
 
-	void Tick(ETickingGroup TickGroup, float DeltaSeconds, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
+	void Tick(ENiagaraWorldManagerTickPass TickPass, ETickingGroup TickGroup, float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent);
+private:
+	void ExecutePreTickWork(ETickingGroup TickGroup, float DeltaSeconds);
+	void ExecuteSimulations(ENiagaraWorldManagerTickPass TickPass, ETickingGroup TickGroup, float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent);
+	void ExecutePostTickWork(ETickingGroup TickGroup, float DeltaSeconds);
 
+public:
 	void PreActorTick(ELevelTick InLevelTick, float InDeltaSeconds);
 
 	/** Called after all actor tick groups are complete. */
@@ -176,7 +192,7 @@ public:
 	void UpdateScalabilityManagers(float DeltaSeconds, bool bNewSpawnsOnly);
 
 	// Dump details about what's inside the world manager
-	void DumpDetails(FOutputDevice& Ar);
+	void DumpDetails(FOutputDevice& Ar, bool bDetailed);
 	
 	UWorld* GetWorld();
 	FORCEINLINE UWorld* GetWorld()const { return World; }
@@ -296,6 +312,8 @@ public:
 	/** Waits for all currently in flight async work to be completed. */
 	void WaitForAsyncWork();
 
+	bool UseTickPasses() const { return bUseTickPasses; }
+
 private:
 	// Callback function registered with global world delegates to instantiate world manager when a game world is created
 	static void OnWorldInit(UWorld* World, const UWorld::InitializationValues IVS);
@@ -378,11 +396,12 @@ private:
 
 	int ActiveNiagaraTickGroup;
 
-	FNiagaraWorldManagerTickFunction TickFunctions[NiagaraNumTickGroups];
+	bool bUseTickPasses = true;
+	FNiagaraWorldManagerTickFunction TickFunctions[NiagaraNumTickGroups][int(ENiagaraWorldManagerTickPass::Num)];
 
 	TMap<TObjectPtr<UNiagaraParameterCollection>, TObjectPtr<UNiagaraParameterCollectionInstance>> ParameterCollections;
 
-	TMap<UNiagaraSystem*, FNiagaraSystemSimulationRef> SystemSimulations[NiagaraNumTickGroups];
+	TMap<UNiagaraSystem*, FNiagaraSystemSimulationRef> SystemSimulations[NiagaraNumTickGroups][int(ENiagaraWorldManagerTickPass::Num)];
 
 	TArray<FNiagaraSystemSimulationRef> SimulationsWithPostActorWork;
 
@@ -454,9 +473,12 @@ void FNiagaraWorldManager::ForAllSystemSimulations(TAction Func)
 {
 	for (int TG = 0; TG < NiagaraNumTickGroups; ++TG)
 	{
-		for (TPair<UNiagaraSystem*, FNiagaraSystemSimulationRef>& SimPair : SystemSimulations[TG])
+		for (int iTickPass = 0; iTickPass < int(ENiagaraWorldManagerTickPass::Num); ++iTickPass)
 		{
-			Func(SimPair.Value.Get());
+			for (TPair<UNiagaraSystem*, FNiagaraSystemSimulationRef>& SimPair : SystemSimulations[TG][iTickPass])
+			{
+				Func(SimPair.Value.Get());
+			}
 		}
 	}
 }

@@ -26,6 +26,16 @@ namespace NiagaraSimulationTaskPriority
 		ECVF_Default | ECVF_Scalability
 	);
 
+	// Priority for work which is not allowed to overlap tick groups
+	static int32 GNoneOverlappingPriority = 1;
+	static FAutoConsoleVariableRef CVarNoneOverlappingPriority(
+		TEXT("fx.Niagara.TaskPriorities.NoneOverlappingPriority"),
+		GNoneOverlappingPriority,
+		TEXT("Priority to use when we are not allowed to overlap tick groups.")
+		TEXT("Default is 1, set to -1 to not override the default priorities."),
+		ECVF_Default
+	);
+
 	// Translation from a Niagara Priority into a Task Priority
 	static FAutoConsoleTaskPriority GTaskPriorities[] =
 	{
@@ -97,7 +107,7 @@ namespace NiagaraSimulationTaskPriority
 				{
 					DumpPriority(
 						GTickGroupPriorities[i],
-						GetTickGroupPriority(ETickingGroup(i)),
+						GetTickGroupPriority(ETickingGroup(i), true),
 						*TickingGroupEnum->GetNameStringByValue(i)
 					);
 				}
@@ -167,7 +177,7 @@ namespace NiagaraSimulationTaskPriority
 		return GTaskPriorities[Priority].Get();
 	}
 
-	ENamedThreads::Type GetTickGroupPriority(ETickingGroup TickGroup)
+	ENamedThreads::Type GetTickGroupPriority(ETickingGroup TickGroup, bool bCanOverlapTickGroups)
 	{
 		int32 Priority = 0;
 	#if WITH_PARTICLE_PERF_STATS
@@ -183,6 +193,7 @@ namespace NiagaraSimulationTaskPriority
 			const int32 TickGroupIndex = FMath::Clamp(int32(Priority), 0, (int32)UE_ARRAY_COUNT(GTickGroupPriorities) - 1);
 			Priority = GTickGroupPriorities[TickGroupIndex];
 		}
+		Priority = bCanOverlapTickGroups || GNoneOverlappingPriority < 0 ? Priority : GNoneOverlappingPriority;
 		Priority = FMath::Clamp(Priority, 0, (int32)UE_ARRAY_COUNT(GTaskPriorities) - 1);
 		return GTaskPriorities[Priority].Get();
 	}
