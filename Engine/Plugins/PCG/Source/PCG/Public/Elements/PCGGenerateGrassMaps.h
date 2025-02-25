@@ -35,7 +35,27 @@ protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual bool IsInputPinRequiredByExecution(const UPCGPin* InPin) const override { return true; }
 	virtual FPCGElementPtr CreateElement() const override;
+#if WITH_EDITOR
+	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
+#endif
 	//~End UPCGSettings interface
+
+public:
+	/** Select which grass types to generate. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "!bOverrideFromInput"))
+	TArray<FString> SelectedGrassTypes;
+
+	/** Override grass types from input. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bOverrideFromInput = false;
+
+	/** Input attribute to pull grass type strings from. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bOverrideFromInput", PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
+	FPCGAttributePropertyInputSelector GrassTypesAttribute;
+
+	/** If toggled, will only generate grass types which are not selected. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	bool bExcludeSelectedGrassTypes = false;
 };
 
 struct FPCGGenerateGrassMapsContext : public FPCGContext
@@ -51,7 +71,13 @@ public:
 	/** Exported result texture array. */
 	TRefCountPtr<IPooledRenderTarget> GrassMapHandle = nullptr;
 
-	TArray<TWeakObjectPtr<ULandscapeGrassType>> GrassTypes;
+	/** List of the grass types selected for generation. We have to hold their texture index as well, since
+	 * this array could be sparse, but the actual texture array we produce will always have all the grass types.
+	 */
+	TArray<TTuple<TWeakObjectPtr<ULandscapeGrassType>, /*TextureIndex=*/int32>> SelectedGrassTypes;
+
+	/** Total number of grass types used by the landscape component. Includes grass types which were not selected for generation. */
+	int32 NumGrassTypes = 0;
 
 	TWeakObjectPtr<ALandscapeProxy> LandscapeProxy = nullptr;
 	TArray<TWeakObjectPtr<ULandscapeComponent>> LandscapeComponents;
