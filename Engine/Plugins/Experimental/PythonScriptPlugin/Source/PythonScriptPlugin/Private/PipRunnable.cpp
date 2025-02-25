@@ -192,7 +192,7 @@ bool FLoggedSubprocessSync::Run(int32& OutExitCode, const FString& URI, const FS
 
 	while (Subproc.TickSubprocess())
 	{
-		FPlatformProcess::Sleep(0.1f);
+		FPlatformProcess::Sleep(0.01f);
 	}
 
 	OutExitCode = Subproc.GetExitCode();

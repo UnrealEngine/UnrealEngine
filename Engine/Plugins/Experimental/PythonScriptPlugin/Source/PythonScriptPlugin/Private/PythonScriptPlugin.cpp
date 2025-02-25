@@ -50,6 +50,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ToolMenus.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Tasks/Task.h"
 #include "Misc/MessageDialog.h"
 #include "AssetViewUtils.h"
 #include "IContentBrowserDataModule.h"
@@ -1248,14 +1249,28 @@ void FPythonScriptPlugin::InitializePython()
 		FPyWrapperTypeRegistry::Get().OnModuleDirtied().AddRaw(this, &FPythonScriptPlugin::OnModuleDirtied);
 		FModuleManager::Get().OnModulesChanged().AddRaw(this, &FPythonScriptPlugin::OnModulesChanged);
 
+#if WITH_EDITOR
+		UE::Tasks::FTask PipTask = 
+			UE::Tasks::Launch(
+				TEXT("PipInstallAsync"),
+				[this]()
+				{
+					// Init PipInstall task
+					InitPipInstaller();
+					RunPipInstaller();
+				}
+			);
+#endif // WITH_EDITOR
+
+		// We only allow that during boot
+		const bool bAllowMultithreadedGeneration = true;
+
 		// Initialize the wrapped types
-		FPyWrapperTypeRegistry::Get().GenerateWrappedTypes();
+		FPyWrapperTypeRegistry::Get().GenerateWrappedTypes(bAllowMultithreadedGeneration);
 
 #if WITH_EDITOR
-		// Init PipInstall task
-		InitPipInstaller();
-		RunPipInstaller();
-#endif // WITH_EDITOR
+		PipTask.Wait();
+#endif
 
 		// Add Pip UBT install path to site-packages if it exists
 		const FString PipSitePackagePath = FPipInstall::Get().GetPipSitePackagesPath();
