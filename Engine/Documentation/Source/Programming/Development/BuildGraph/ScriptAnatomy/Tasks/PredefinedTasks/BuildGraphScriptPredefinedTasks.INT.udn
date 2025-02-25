@@ -577,16 +577,17 @@ Renames a file, or group of files.
 
 Retrieves an artifact from Horde
 
-|           |           |          |                                                                                       |
-| --------- | --------- | -------- | ------------------------------------------------------------------------------------- |
-| Stream    | String    | Optional | Stream containing the artifact                                                        |
-| Commit    | String    | Optional | Change number for the artifact                                                        |
-| MaxCommit | String    | Optional | Maximum commit for the artifact                                                       |
-| Name      | String    | Optional | Name of the artifact                                                                  |
-| Type      | String    | Required | The artifact type. Determines the permissions and expiration policy for the artifact. |
-| Keys      | String    | Optional | Keys for the artifact                                                                 |
-| OutputDir | String    | Required | Output directory for                                                                  |
-| If        | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.     |
+|              |           |          |                                                                                       |
+| ------------ | --------- | -------- | ------------------------------------------------------------------------------------- |
+| Stream       | String    | Optional | Stream containing the artifact                                                        |
+| Commit       | String    | Optional | Change number for the artifact                                                        |
+| MaxCommit    | String    | Optional | Maximum commit for the artifact                                                       |
+| Name         | String    | Optional | Name of the artifact                                                                  |
+| Type         | String    | Required | The artifact type. Determines the permissions and expiration policy for the artifact. |
+| Keys         | String    | Optional | Keys for the artifact                                                                 |
+| OutputDir    | String    | Required | Output directory for                                                                  |
+| ScopeToJobId | Boolean   | Optional | Append the environment variable UE_HORDE_JOBID to the artifact query                  |
+| If           | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.     |
 
 ### RetrieveCloudArtifact
 
