@@ -563,8 +563,8 @@ void FCachedBindingData::UpdateData()
 				// Resolve source and target properties.
 				// Source path can be empty, when the binding binds directly to a context struct/class.
 				// Target path must always point to a valid property (at least one indirection).
-				if (SourcePath.ResolveIndirectionsWithValue(SourceDataView, SourceIndirections)
-					&& TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections)
+				if (SourcePath.ResolveIndirectionsWithValue(SourceDataView, SourceIndirections, /*error*/nullptr, /*bHandleRedirects*/true)
+					&& TargetPath.ResolveIndirectionsWithValue(TargetDataView, TargetIndirections, /*error*/nullptr, /*bHandleRedirects*/true)
 					&& !TargetIndirections.IsEmpty())
 				{
 					const FPropertyBindingPathIndirection TargetLeafIndirection = TargetIndirections.Last();
