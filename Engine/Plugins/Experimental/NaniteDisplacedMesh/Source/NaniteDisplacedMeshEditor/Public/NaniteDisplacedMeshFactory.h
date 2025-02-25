@@ -9,8 +9,6 @@ class UNaniteDisplacedMesh;
 struct FNaniteDisplacedMeshParams;
 struct FValidatedNaniteDisplacedMeshParams;
 
-#define NANITE_DISPLACED_MESH_ID_VERSION 3
-
 UCLASS(hidecategories = Object)
 class NANITEDISPLACEDMESHEDITOR_API UNaniteDisplacedMeshFactory : public UFactory
 {

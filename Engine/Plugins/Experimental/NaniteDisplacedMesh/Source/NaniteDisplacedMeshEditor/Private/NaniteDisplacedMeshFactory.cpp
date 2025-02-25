@@ -26,6 +26,9 @@
 
 #define LOCTEXT_NAMESPACE "NaniteDisplacedMeshEditor"
 
+
+#define NANITE_DISPLACED_MESH_ID_VERSION 2
+
 namespace UE::NaniteDisplacedMesh::Private::Factory
 {
 	bool bUseNewAggregateID = true;
@@ -364,16 +367,15 @@ FGuid GetAggregatedId(const FNaniteDisplacedMeshParams& DisplacedMeshParams)
 			IdBuilder << DisplacedMeshParams.BaseMesh->GetPathName();
 		}
 
-		for (int32 Index = 0; Index < DisplacedMeshParams.DisplacementMaps.Num(); ++Index)
+		for (auto& DisplacementMap : DisplacedMeshParams.DisplacementMaps)
 		{
-			const FNaniteDisplacedMeshDisplacementMap& DisplacementMap = DisplacedMeshParams.DisplacementMaps[Index];
-			if (IsValid(DisplacementMap.Texture) && DisplacementMap.Magnitude > 0.f)
+			if (IsValid(DisplacementMap.Texture))
 			{
-				IdBuilder << Index;
 				IdBuilder << DisplacementMap.Texture->GetPathName();
-				IdBuilder << DisplacementMap.Magnitude;
-				IdBuilder << DisplacementMap.Center;
 			}
+
+			IdBuilder << DisplacementMap.Magnitude;
+			IdBuilder << DisplacementMap.Center;
 		}
 	}
 	else
