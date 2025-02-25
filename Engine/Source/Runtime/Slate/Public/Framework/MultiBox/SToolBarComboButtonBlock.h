@@ -225,11 +225,11 @@ private:
 	/** Overrides the visibility of the of label. This is used to set up the LabelVisibility attribute */
 	TOptional<EVisibility> LabelVisibilityOverride;
 
-	/** Controls the visibility of the of label, defaults to GetIconVisibility */
-	TAttribute< EVisibility > LabelVisibility;
-
 	/** Optional overridden icon for this tool bar button.  IF not set, then the action's icon will be used instead. */
 	TAttribute<FSlateIcon> Icon;
+	
+	/** Whether this toolbar should always use small icons, regardless of the current settings */
+	bool bForceSmallIcons;
 
 	TSharedPtr<SWidget> LeftHandSideWidget; // Widget that comes before the combo button
 	TSharedPtr<SComboButton> ComboButtonWidget;
@@ -237,12 +237,9 @@ private:
 	/** The foreground color for button when the combo button is open */
 	FSlateColor OpenForegroundColor;
 
-	/** The hovered style for the entire block used when the block has multiple widgets */
-	const FSlateBrush* BlockHovered = nullptr;
-	
 	/** The checkbox style to be used for simulating checkbox foreground color. */
 	const FCheckBoxStyle* CheckBoxStyle = nullptr;
 
-	/** Whether this toolbar should always use small icons, regardless of the current settings */
-	bool bForceSmallIcons;
+	/** The hovered style for the entire block used when the block has multiple widgets */
+	const FSlateBrush* BlockHovered = nullptr;
 };
