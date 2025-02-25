@@ -381,7 +381,7 @@ public:
 
 	inline bool AllowFallbackGeneration() const
 	{
-		return ImportData.MorphTargetNames.Num() == 0;
+		return true;// TODO: ImportData.MorphTargetNames.Num() == 0;
 	}
 
 private:
