@@ -506,12 +506,16 @@ static TAutoConsoleVariable<int32> CVarCullBeforeFetch(
 	TEXT(" 1: Enable"),
 	ECVF_ReadOnly);
 
-ENGINE_API int32 GCreateShadersOnLoad = 0;
+int32 GCreateShadersOnLoad = 0;
 static FAutoConsoleVariableRef CVarCreateShadersOnLoad(
 	TEXT("r.CreateShadersOnLoad"),
 	GCreateShadersOnLoad,
-	TEXT("Whether to create shaders on load, which can reduce hitching, but use more memory.  Otherwise they will be created as needed.")
-);
+	TEXT("Whether to create shaders on load, which can reduce hitching, but use more memory.  Otherwise they will be created as needed."));
+
+bool CreateShadersOnLoad()
+{
+	return GCreateShadersOnLoad != 0;
+}
 
 static TAutoConsoleVariable<int32> CVarShadersValidation(
 	TEXT("r.Shaders.Validation"),
@@ -534,6 +538,7 @@ namespace ShaderCompiler
 	{
 		return GDumpShaderDebugInfo != FShaderCompilingManager::EDumpShaderDebugInfo::Always;
 	}
+
 } // namespace ShaderCompiler
 
 #if ENABLE_COOK_STATS
@@ -5329,7 +5334,7 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 		// If any shaders weren't loaded, compile them now.
 		VerifyGlobalShaders(Platform, TargetPlatform, bLoadedFromCacheFile);
 
-		if (GCreateShadersOnLoad && Platform == GMaxRHIShaderPlatform)
+		if (CreateShadersOnLoad() && Platform == GMaxRHIShaderPlatform)
 		{
 			GGlobalShaderMap[Platform]->BeginCreateAllShaders();
 		}

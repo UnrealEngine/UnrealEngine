@@ -3419,8 +3419,7 @@ void FMaterialShaderMap::Register(EShaderPlatform InShaderPlatform)
 		}
 	} MaterialShaderMapInnerLazyInitializer;
 
-	extern int32 GCreateShadersOnLoad;
-	if (GCreateShadersOnLoad && GMaxRHIShaderPlatform == InShaderPlatform)
+	if (CreateShadersOnLoad() && GMaxRHIShaderPlatform == InShaderPlatform)
 	{
 		FShaderMapResource* ShaderResource = GetResource();
 		if (ShaderResource)
