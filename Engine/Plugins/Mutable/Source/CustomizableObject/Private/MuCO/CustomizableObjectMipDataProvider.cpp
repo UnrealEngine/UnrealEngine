@@ -488,7 +488,7 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 
 				if (OperationData->bIsCancelled)
 				{
-					check(OperationData->Counter == 0);
+					check(OperationData->Counter->GetValue() == 0);
 					return;
 				}
 
