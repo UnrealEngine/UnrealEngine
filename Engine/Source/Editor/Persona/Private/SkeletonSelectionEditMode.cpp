@@ -730,4 +730,53 @@ bool FSkeletonSelectionEditMode::CanCycleWidgetMode() const
 	return (SelectedBoneIndex >= 0 || SelectedSocket || SelectedActor != nullptr);
 }
 
+bool FSkeletonSelectionEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect)
+{
+	if (FAnimationViewportClient* AnimViewportClient = static_cast<FAnimationViewportClient*>(InViewportClient))
+	{
+		const EBoneDrawMode::Type BoneDrawMode = AnimViewportClient->GetBoneDrawMode();
+		if (BoneDrawMode != EBoneDrawMode::None)
+		{
+			const float BoneRadius = AnimViewportClient->GetBoneDrawSize();
+			TArray<FName> Selection;
+			
+			const UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
+			const FReferenceSkeleton& RefSkeleton = PreviewMeshComponent->GetReferenceSkeleton();
+			const TArray<FTransform>& BoneTransforms = PreviewMeshComponent->GetComponentSpaceTransforms();
+			for (int32 Index = 0; Index < BoneTransforms.Num(); ++Index)
+			{
+				const FVector BoneLocation = BoneTransforms[Index].GetLocation();
+				
+				// NOTE: the full sphere is used for selection for simplicity, not a "wireframe" version
+				if (InFrustum.IntersectSphere(BoneLocation, 0.1f * BoneRadius))
+				{
+					Selection.AddUnique(RefSkeleton.GetBoneName(Index));
+				}
+				else
+				{
+					// otherwise, intersect the line between the bone and its children
+					TArray<int32> Children;
+					RefSkeleton.GetDirectChildBones(Index, Children);
+					for (const int32 ChildIndex : Children)
+					{
+						if (InFrustum.IntersectLineSegment(BoneLocation, BoneTransforms[ChildIndex].GetLocation()))
+						{
+							Selection.AddUnique(RefSkeleton.GetBoneName(Index));
+							break;
+						}
+					}
+				}
+			}
+			
+			if (!Selection.IsEmpty())
+			{
+				GetAnimPreviewScene().SetSelectedBones(Selection, ESelectInfo::Direct);
+				return true;
+			}
+		}
+	}
+	
+	return IPersonaEditMode::FrustumSelect(InFrustum, InViewportClient, InSelect);
+}
+
 #undef LOCTEXT_NAMESPACE

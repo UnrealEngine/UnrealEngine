@@ -46,6 +46,7 @@ public:
 	virtual void ShowReferencePose(bool bShowRefPose, bool bResetBoneTransforms = false) override;
 	virtual bool IsShowReferencePoseEnabled() const override;
 	virtual void SetSelectedBone(const FName& BoneName, ESelectInfo::Type InSelectInfo) override;
+	virtual void SetSelectedBones(const TArray<FName>& InBoneNames, ESelectInfo::Type InSelectInfo) override;
 	virtual void ClearSelectedBone() override;
 	virtual void SetSelectedSocket(const FSelectedSocketInfo& SocketInfo) override;
 	virtual void ClearSelectedSocket() override;
@@ -139,14 +140,26 @@ public:
 		OnMeshClick.RemoveAll(Thing);
 	}
 
+	UE_DEPRECATED(5.6, "Use RegisterOnSelectedBonesChanged delegate instead.")	
 	virtual FDelegateHandle RegisterOnSelectedBoneChanged(const FOnSelectedBoneChanged& Delegate) override
 	{
-		return OnSelectedBoneChanged.Add(Delegate);
+		return OnSelectedBoneChanged_DEPRECATED.Add(Delegate);
 	}
-
+	
+	UE_DEPRECATED(5.6, "Use UnregisterOnSelectedBonesChanged delegate instead.")
 	virtual void UnregisterOnSelectedBoneChanged(FDelegateHandle InHandle) override
 	{
-		OnSelectedBoneChanged.Remove(InHandle);
+		OnSelectedBoneChanged_DEPRECATED.Remove(InHandle);
+	}
+	
+	virtual FDelegateHandle RegisterOnSelectedBonesChanged(const FOnSelectedBonesChanged& InDelegate) override
+	{
+		return OnSelectedBonesChanged.Add(InDelegate);
+	}
+
+	virtual void UnregisterOnSelectedBonesChanged(FDelegateHandle InHandle) override
+	{
+		OnSelectedBonesChanged.Remove(InHandle);
 	}
 
 	virtual FDelegateHandle RegisterOnSelectedSocketChanged(const FOnSelectedSocketChanged& Delegate) override
@@ -510,8 +523,12 @@ private:
 
 	/** The last time we were flagged for ticking */
 	double LastTickTime;
+	
 	/** Bone selection changed delegate */
-	FOnSelectedBoneChangedMulticaster OnSelectedBoneChanged;
+	FOnSelectedBoneChangedMulticaster OnSelectedBoneChanged_DEPRECATED;
+
+	/** Bone selection changed delegate */
+	FOnSelectedBonesChangedMulticaster OnSelectedBonesChanged;
 
 	/** Socket selection changed delegate */
 	FOnSelectedSocketChangedMulticaster OnSelectedSocketChanged;

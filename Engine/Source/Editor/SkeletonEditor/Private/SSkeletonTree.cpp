@@ -189,13 +189,16 @@ void SSkeletonTree::Construct(const FArguments& InArgs, const TSharedRef<FEditab
 
 	if(PreviewScene.IsValid())
 	{
-		PreviewScene.Pin()->RegisterOnLODChanged(FSimpleDelegate::CreateSP(this, &SSkeletonTree::OnLODSwitched));
-		PreviewScene.Pin()->RegisterOnPreviewMeshChanged(FOnPreviewMeshChanged::CreateSP(this, &SSkeletonTree::OnPreviewMeshChanged));
-		PreviewScene.Pin()->RegisterOnSelectedBoneChanged(FOnSelectedBoneChanged::CreateSP(this, &SSkeletonTree::HandleSelectedBoneChanged));
-		PreviewScene.Pin()->RegisterOnSelectedSocketChanged(FOnSelectedSocketChanged::CreateSP(this, &SSkeletonTree::HandleSelectedSocketChanged));
-		PreviewScene.Pin()->RegisterOnDeselectAll(FSimpleDelegate::CreateSP(this, &SSkeletonTree::HandleDeselectAll));
+		if (TSharedPtr<IPersonaPreviewScene> PreviewScenePtr = PreviewScene.Pin())
+		{
+			PreviewScenePtr->RegisterOnLODChanged(FSimpleDelegate::CreateSP(this, &SSkeletonTree::OnLODSwitched));
+			PreviewScenePtr->RegisterOnPreviewMeshChanged(FOnPreviewMeshChanged::CreateSP(this, &SSkeletonTree::OnPreviewMeshChanged));
+			PreviewScenePtr->RegisterOnSelectedBonesChanged(FOnSelectedBonesChanged::CreateSP(this, &SSkeletonTree::HandleSelectedBonesChanged));
+			PreviewScenePtr->RegisterOnSelectedSocketChanged(FOnSelectedSocketChanged::CreateSP(this, &SSkeletonTree::HandleSelectedSocketChanged));
+			PreviewScenePtr->RegisterOnDeselectAll(FSimpleDelegate::CreateSP(this, &SSkeletonTree::HandleDeselectAll));
 
-		RegisterOnSelectionChanged(FOnSkeletonTreeSelectionChanged::CreateRaw(PreviewScene.Pin().Get(), &IPersonaPreviewScene::HandleSkeletonTreeSelectionChanged));
+			RegisterOnSelectionChanged(FOnSkeletonTreeSelectionChanged::CreateRaw(PreviewScenePtr.Get(), &IPersonaPreviewScene::HandleSkeletonTreeSelectionChanged));
+		}
 	}
 
 	if (InSkeletonTreeArgs.OnSelectionChanged.IsBound())
@@ -1890,6 +1893,44 @@ void SSkeletonTree::SetSelectedBone( const FName& BoneName, ESelectInfo::Type In
 	}
 }
 
+void SSkeletonTree::SetSelectedBones(const TArray<FName>& InBoneNames, ESelectInfo::Type InSelectInfo)
+{
+	if (InBoneNames.IsEmpty())
+	{
+		return;
+	}
+	
+	if (!bSelecting)
+	{
+		TGuardValue<bool> RecursionGuard(bSelecting, true);
+
+		const TArray<TSharedPtr<ISkeletonTreeItem>> SkeletonTreeItems = LinearItems.FilterByPredicate([&InBoneNames](const TSharedPtr<ISkeletonTreeItem>& SkeletonRow)
+		{
+			if (SkeletonRow->GetFilterResult() == ESkeletonTreeFilterResult::Hidden)
+			{
+				return false;
+			}
+
+			if (SkeletonRow->IsOfType<FSkeletonTreeBoneItem>() || SkeletonRow->IsOfType<FSkeletonTreeVirtualBoneItem>())
+			{
+				return InBoneNames.Contains(SkeletonRow->GetRowItemName());	
+			}
+
+			return false;
+		});
+
+		if (SkeletonTreeItems.IsEmpty())
+		{
+			return;
+		}
+
+		ExpandTreeOnSelection(SkeletonTreeItems[0]);
+		constexpr bool bSelected = true;
+		SkeletonTreeView->SetItemSelection(SkeletonTreeItems, bSelected, InSelectInfo);
+		SkeletonTreeView->RequestScrollIntoView(SkeletonTreeItems[0]);
+	}
+}
+
 void SSkeletonTree::DeselectAll()
 {
 	if (!bSelecting)
@@ -2566,9 +2607,9 @@ ESkeletonTreeFilterResult SSkeletonTree::HandleFilterSkeletonTreeItem(const FSke
 	return Result;
 }
 
-void SSkeletonTree::HandleSelectedBoneChanged(const FName& InBoneName, ESelectInfo::Type InSelectInfo)
+void SSkeletonTree::HandleSelectedBonesChanged(const TArray<FName>& InBoneNames, ESelectInfo::Type InSelectInfo)
 {
-	SetSelectedBone(InBoneName, InSelectInfo);
+	SetSelectedBones(InBoneNames, InSelectInfo);
 }
 
 void SSkeletonTree::HandleSelectedSocketChanged(const FSelectedSocketInfo& InSocketInfo)

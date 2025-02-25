@@ -358,7 +358,7 @@ private:
 	/* Bit field indexed on bone index that stores what bones are visible in the viewport, updated with UpdateBonesToDraw */
 	TBitArray<> BonesToDraw;
 
-	FDelegateHandle OnSelectedBoneChangedHandle;
+	FDelegateHandle OnSelectedBonesChangedHandle;
 
 private:
 

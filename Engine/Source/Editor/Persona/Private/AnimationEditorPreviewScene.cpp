@@ -849,35 +849,72 @@ void FAnimationEditorPreviewScene::ClearSelectedBone()
 		SkeletalMeshComponent->BonesOfInterest.Empty();
 	}
 
-	OnSelectedBoneChanged.Broadcast(NAME_None, ESelectInfo::Direct);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OnSelectedBoneChanged_DEPRECATED.Broadcast({NAME_None}, ESelectInfo::Direct);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	OnSelectedBonesChanged.Broadcast({NAME_None}, ESelectInfo::Direct);
 
 	InvalidateViews();
 }
 
 void FAnimationEditorPreviewScene::SetSelectedBone(const FName& BoneName, ESelectInfo::Type InSelectInfo)
 {
-	TGuardValue<bool> RecursionGuard(bSelecting, true);
-
 	const int32 BoneIndex = GetEditableSkeleton().IsValid() ? GetEditableSkeleton()->GetSkeleton().GetReferenceSkeleton().FindBoneIndex(BoneName) : INDEX_NONE;
 	if (BoneIndex != INDEX_NONE)
 	{
-		ClearSelectedBone();
-		ClearSelectedSocket();
-		ClearSelectedActor();
+		SetSelectedBones({BoneName}, InSelectInfo);
 
-		// need to get mesh bone base since BonesOfInterest is saved in SkeletalMeshComponent
-		// and it is used by renderer. It is not Skeleton base
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+        OnSelectedBoneChanged_DEPRECATED.Broadcast(BoneName, InSelectInfo);
+        PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+
+void FAnimationEditorPreviewScene::SetSelectedBones(const TArray<FName>& InBoneNames, ESelectInfo::Type InSelectInfo)
+{
+	if (!GetEditableSkeleton().IsValid())
+	{
+		return;
+	}
+
+	const FReferenceSkeleton& ReferenceSkeleton = GetEditableSkeleton()->GetSkeleton().GetReferenceSkeleton();
+	
+	TArray<FName> BoneNames;
+	Algo::CopyIf(InBoneNames, BoneNames, [&ReferenceSkeleton](const FName& BoneName)
+	{
+		return ReferenceSkeleton.FindBoneIndex(BoneName) != INDEX_NONE;
+	});
+
+	if (BoneNames.IsEmpty())
+	{
+		return;
+	}
+	
+	TGuardValue<bool> RecursionGuard(bSelecting, true);
+	
+	ClearSelectedBone();
+	ClearSelectedSocket();
+	ClearSelectedActor();
+	
+	// need to get mesh bone base since BonesOfInterest is saved in SkeletalMeshComponent
+	// and it is used by renderer. It is not Skeleton base
+	for (const FName& BoneName : BoneNames)
+	{
 		const int32 MeshBoneIndex = SkeletalMeshComponent->GetBoneIndex(BoneName);
 		if (MeshBoneIndex != INDEX_NONE)
 		{
-			SelectedBoneIndex = MeshBoneIndex;
+			if (SelectedBoneIndex == INDEX_NONE)
+			{
+				SelectedBoneIndex = MeshBoneIndex;
+			}
 			SkeletalMeshComponent->BonesOfInterest.Add(SelectedBoneIndex);
 		}
-		
-		InvalidateViews();
-
-		OnSelectedBoneChanged.Broadcast(BoneName, InSelectInfo);
 	}
+
+	InvalidateViews();
+	
+	OnSelectedBonesChanged.Broadcast(BoneNames, InSelectInfo);
 }
 
 void FAnimationEditorPreviewScene::SetSelectedSocket(const FSelectedSocketInfo& SocketInfo)

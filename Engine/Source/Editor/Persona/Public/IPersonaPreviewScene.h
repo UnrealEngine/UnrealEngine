@@ -43,6 +43,10 @@ typedef FOnSelectedLODChangedMulticaster::FDelegate FOnSelectedLODChanged;
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSelectedBoneChangedMulticaster, const FName& /*InBoneName*/, ESelectInfo::Type /*InSelectInfo*/);
 typedef FOnSelectedBoneChangedMulticaster::FDelegate FOnSelectedBoneChanged;
 
+//The bones selection changed
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSelectedBonesChangedMulticaster, const TArray<FName>& /*InBoneNames*/, ESelectInfo::Type /*InSelectInfo*/);
+typedef FOnSelectedBonesChangedMulticaster::FDelegate FOnSelectedBonesChanged;
+
 //The selected socket changed
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectedSocketChangedMulticaster, const FSelectedSocketInfo& /*InSocketInfo*/);
 typedef FOnSelectedSocketChangedMulticaster::FDelegate FOnSelectedSocketChanged;
@@ -138,6 +142,9 @@ public:
 	/** Sets the selected bone on the preview component */
 	virtual void SetSelectedBone(const FName& BoneName, ESelectInfo::Type InSelectInfo) = 0;
 
+	/** Sets the selected bones on the preview component */
+	virtual void SetSelectedBones(const TArray<FName>& InBoneNames, ESelectInfo::Type InSelectInfo) = 0;
+
 	/** Clears the selected bone on the preview component */
 	virtual void ClearSelectedBone() = 0;
 
@@ -205,11 +212,19 @@ public:
 	virtual void UnregisterOnMeshClick(FDelegateUserObject Thing) = 0;
 
 	/** Registers a delegate to be called when the currently selected bone has changed */
+	UE_DEPRECATED(5.6, "Use RegisterOnSelectedBonesChanged instead.")
 	virtual FDelegateHandle RegisterOnSelectedBoneChanged(const FOnSelectedBoneChanged& Delegate) = 0;
 
 	/** Unregisters a delegate called when the currently selected bone has changed */
+	UE_DEPRECATED(5.6, "Use UnregisterOnSelectedBonesChanged instead.")
 	virtual void UnregisterOnSelectedBoneChanged(FDelegateHandle InHandle) = 0;
 
+	/** Registers a delegate called when the bones selection has changed */
+	virtual FDelegateHandle RegisterOnSelectedBonesChanged(const FOnSelectedBonesChanged& InDelegate) = 0;
+
+	/** Unregisters a delegate called when the bones selection has changed */
+	virtual void UnregisterOnSelectedBonesChanged(FDelegateHandle InHandle) = 0;
+	
 	/** Registers a delegate to be called when the currently selected socket has changed */
 	virtual FDelegateHandle RegisterOnSelectedSocketChanged(const FOnSelectedSocketChanged& Delegate) = 0;
 
