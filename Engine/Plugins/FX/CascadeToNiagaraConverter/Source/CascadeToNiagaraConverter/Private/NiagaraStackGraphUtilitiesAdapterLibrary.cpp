@@ -1325,14 +1325,16 @@ void UFXConverterUtilitiesLibrary::GetParticleModuleMeshMaterialProps(UParticleM
 	OutMeshMaterials = ParticleModule->MeshMaterials;
 }
 
-void UFXConverterUtilitiesLibrary::GetParticleModuleBeamSourceProps(UParticleModuleBeamSource* ParticleModule, UDistribution*& OutSource)
+void UFXConverterUtilitiesLibrary::GetParticleModuleBeamSourceProps(UParticleModuleBeamSource* ParticleModule, UDistribution*& OutSource, bool& bOutSourceAbsolute)
 {
 	OutSource = ParticleModule->Source.Distribution;
+	bOutSourceAbsolute = ParticleModule->bSourceAbsolute;
 }
 
-void UFXConverterUtilitiesLibrary::GetParticleModuleBeamTargetProps(UParticleModuleBeamTarget* ParticleModule, UDistribution*& OutTarget)
+void UFXConverterUtilitiesLibrary::GetParticleModuleBeamTargetProps(UParticleModuleBeamTarget* ParticleModule, UDistribution*& OutTarget, bool& bOutTargetAbsolute)
 {
 	OutTarget = ParticleModule->Target.Distribution;
+	bOutTargetAbsolute = ParticleModule->bTargetAbsolute;
 }
 
 void UFXConverterUtilitiesLibrary::GetParticleModuleBeamNoiseProps(UParticleModuleBeamNoise* ParticleModule)
