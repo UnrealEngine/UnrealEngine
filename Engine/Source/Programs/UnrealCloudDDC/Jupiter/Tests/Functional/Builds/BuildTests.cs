@@ -229,7 +229,8 @@ namespace Jupiter.FunctionalTests.Builds
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
 
-				writer.WriteInteger("changelist", 40091040);
+				// is a double on purpose to verify that we can handle implicit conversions between int and double
+				writer.WriteDouble("changelist", 40091040);
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(1.1));
 				writer.WriteString("name", "search-build-1");

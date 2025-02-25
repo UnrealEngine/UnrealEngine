@@ -81,10 +81,10 @@ namespace Jupiter.Implementation.Builds
 				}
 				else if (field.IsFloat())
 				{
-					actualType = field.AsFloat();
-					if (float.TryParse(rawText, out float floatType))
+					actualType = field.AsDouble();
+					if (double.TryParse(rawText, out double doubleType))
 					{
-						expectedType = floatType;
+						expectedType = doubleType;
 					}
 					else
 					{
@@ -243,11 +243,11 @@ namespace Jupiter.Implementation.Builds
 
 				return field.AsObjectId().Equals(objectId);
 			}
-			if (field.IsFloat() && float.TryParse(jsonText, out float floatValue))
+			if (field.IsFloat() && double.TryParse(jsonText, out double doubleValue))
 			{
-				logger.LogDebug("Field equality check type was {Type} value was {Value} and converted value was {ConvertedValue}", "float", field.AsFloat(), floatValue);
+				logger.LogDebug("Field equality check type was {Type} value was {Value} and converted value was {ConvertedValue}", "float", field.AsDouble(), doubleValue);
 
-				return field.AsFloat().Equals(floatValue);
+				return field.AsDouble().Equals(doubleValue);
 			}
 			throw new NotImplementedException($"Unable to convert json type {jsonElement.ValueKind} to type that can be compared to field {field.Name} of type {field.TypeWithFlags}");
 		}
@@ -272,7 +272,7 @@ namespace Jupiter.Implementation.Builds
 				}
 				else if (expectedField.IsFloat())
 				{
-					expectedType = expectedField.AsFloat();
+					expectedType = expectedField.AsDouble();
 				}
 				else if (expectedField.IsDateTime())
 				{
@@ -294,7 +294,15 @@ namespace Jupiter.Implementation.Builds
 				}
 				else if (field.IsFloat())
 				{
-					actualType = field.AsFloat();
+					if (expectedField.IsInteger())
+					{
+						// if the type we are comparing against is an integer we convert to a int instead as compact binary assumes implicit double to int conversion
+						actualType = (long)field.AsDouble();
+					}
+					else
+					{
+						actualType = field.AsDouble();
+					}
 				}
 				else if (field.IsDateTime())
 				{
