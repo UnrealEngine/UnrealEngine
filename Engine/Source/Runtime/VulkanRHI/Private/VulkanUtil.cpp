@@ -785,10 +785,9 @@ void FVulkanDynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdLi
 	{
 		FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(CmdList);
 
-		VulkanRHI::vkCmdSetEvent(Context.GetCommandBuffer().GetHandle(), Fence->Event, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
-
 		if (Fence->Event)
 		{
+			VulkanRHI::vkCmdSetEvent(Context.GetCommandBuffer().GetHandle(), Fence->Event, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
 			Context.AddSubmissionEvent(Fence->SubmittedSyncPoint);
 			Context.AddPendingSyncPoint(Fence->CompletedSyncPoint);
 		}
