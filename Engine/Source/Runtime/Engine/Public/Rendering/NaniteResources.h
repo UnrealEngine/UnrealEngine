@@ -467,16 +467,6 @@ class FMeshDataSectionArray : public TArray<FMeshDataSection, TInlineAllocator<1
 public:
 	using Super::Super;
 };
- 
-template <>
-struct TIsZeroConstructType<FMeshDataSectionArray> : TIsZeroConstructType<TArray<FMeshDataSection, TInlineAllocator<1>>>
-{
-};
-
-template <>
-struct TIsContiguousContainer<FMeshDataSectionArray> : TIsContiguousContainer<TArray<FMeshDataSection, TInlineAllocator<1>>>
-{
-};
 
 ENGINE_API FMeshDataSectionArray BuildMeshSections(const FStaticMeshSectionArray& InSections);
 ENGINE_API FStaticMeshSectionArray BuildStaticMeshSections(const FMeshDataSectionArray& InSections);
@@ -607,3 +597,13 @@ ENGINE_API void GetNaniteResourcesSizeEx(const TPimplPtr<Nanite::FResources>& In
 
 ENGINE_API uint64 GetNaniteResourcesSize(const Nanite::FResources& InResources);
 ENGINE_API void GetNaniteResourcesSizeEx(const Nanite::FResources& InResources, FResourceSizeEx& CumulativeResourceSize);
+
+template <>
+struct TIsZeroConstructType<Nanite::FMeshDataSectionArray> : TIsZeroConstructType<TArray<Nanite::FMeshDataSection, TInlineAllocator<1>>>
+{
+};
+
+template <>
+struct TIsContiguousContainer<Nanite::FMeshDataSectionArray> : TIsContiguousContainer<TArray<Nanite::FMeshDataSection, TInlineAllocator<1>>>
+{
+};
