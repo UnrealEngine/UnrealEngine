@@ -1357,6 +1357,9 @@ void FNiagaraWorldManager::Tick(ENiagaraWorldManagerTickPass TickPass, ETickingG
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraWorldManTick);
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraOverview_GT);
 
+	// Modify playback rate
+	DeltaSeconds *= DebugPlaybackRate;
+
 	// Determine what work needs to run
 	const int ActualTickGroup = NiagaraWorldManagerInternal::GetNiagaraTickGroup(TickGroup);
 	const FNiagaraWorldManagerTickFunction& NonOverlappingTickFunction = TickFunctions[ActualTickGroup][int(ENiagaraWorldManagerTickPass::NoneOverlapping)];
@@ -1400,9 +1403,6 @@ void FNiagaraWorldManager::ExecutePreTickWork(ETickingGroup TickGroup, float Del
 	// Execute any global and local deferred functions
 	NiagaraWorldManagerInternal::ExecuteGlobalDeferredCallbacks();
 	DeferredMethods.ExecuteAndClear();
-
-	// Modify playback rate
-	DeltaSeconds *= DebugPlaybackRate;
 
 	//Tick DataChannel Manager.
 	DataChannelManager->Tick(DeltaSeconds, TickGroup);
