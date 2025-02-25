@@ -1174,7 +1174,7 @@ static FString ParseEntrypointDecl(FShaderSource::FViewType PreprocessedShader, 
 			continue;
 		}
 
-		int32 ParamsEnd = PreprocessedShader.Find(SHADER_SOURCE_LITERAL(")"), ParamsStart + 1);
+		int32 ParamsEnd = PreprocessedShader.Find(ANSITEXTVIEW(")"), ParamsStart + 1);
 		check(ParamsEnd != INDEX_NONE);
 		if (ParamsEnd == INDEX_NONE)
 		{

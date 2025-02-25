@@ -103,7 +103,7 @@ FPreprocessTestResult ExecutePreprocessTest(const FShaderSource::FViewType& Sour
 TEST_CASE_NAMED(FConditionalExpressionErrorReporting, "Shaders::ShaderPreprocessor::ConditionalExpressionErrorReporting", "[EditorContext][EngineFilter]")
 {
 	// need this dance of multiple assembled string literal fragments to avoid the C++ preprocessor parsing directives inside the literal
-	FShaderSource::FViewType Source = SHADER_SOURCE_VIEWLITERAL(
+	FShaderSource::FViewType Source = ANSITEXTVIEW(
 		"#" "if 0xFFFFFFFF+1 == 2\n"
 		"#" "error \"Unreachable\n\""
 		"#" "endif\n");
@@ -117,7 +117,7 @@ TEST_CASE_NAMED(FInvalidCharError, "Shaders::ShaderPreprocessor::InvalidCharErro
 {
 	{
 		// EOF after #define
-		FShaderSource::FViewType Source = SHADER_SOURCE_VIEWLITERAL(
+		FShaderSource::FViewType Source = ANSITEXTVIEW(
 			"#" "define");
 		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 		CHECK(Result.NumDiagnostics == 1);
@@ -127,7 +127,7 @@ TEST_CASE_NAMED(FInvalidCharError, "Shaders::ShaderPreprocessor::InvalidCharErro
 
 	{
 		// Invalid printable char in define param list
-		FShaderSource::FViewType Source = SHADER_SOURCE_VIEWLITERAL(
+		FShaderSource::FViewType Source = ANSITEXTVIEW(
 			"#" "define BLAH(abc,#) abc\n");
 		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 		CHECK(Result.NumDiagnostics == 1);
@@ -137,7 +137,7 @@ TEST_CASE_NAMED(FInvalidCharError, "Shaders::ShaderPreprocessor::InvalidCharErro
 
 	{
 		// Invalid non-printable char in define param list
-		FShaderSource::FViewType Source = SHADER_SOURCE_VIEWLITERAL(
+		FShaderSource::FViewType Source = ANSITEXTVIEW(
 			"#" "define BLAH(abc,\3) abc\n");
 		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
 		CHECK(Result.NumDiagnostics == 1);
@@ -147,7 +147,7 @@ TEST_CASE_NAMED(FInvalidCharError, "Shaders::ShaderPreprocessor::InvalidCharErro
 
 	{
 		// Unexpected char after #if defined(
-		FShaderSource::FViewType Source = SHADER_SOURCE_VIEWLITERAL(
+		FShaderSource::FViewType Source = ANSITEXTVIEW(
 			"#" "define BLAH 1\n"
 			"#" "if defined(BLAH*)\n"
 			"#" "endif\n"
@@ -161,7 +161,7 @@ TEST_CASE_NAMED(FInvalidCharError, "Shaders::ShaderPreprocessor::InvalidCharErro
 
 TEST_CASE_NAMED(FSpecialMacros, "Shaders::ShaderPreprocessor::BuiltinMacros", "[EditorContext][EngineFilter]")
 {
-	FShaderSource::FViewType Source = SHADER_SOURCE_VIEWLITERAL(
+	FShaderSource::FViewType Source = ANSITEXTVIEW(
 		"int A = __" "LINE__;\n"
 		"int B = __" "COUNTER__;\n"
 		"int C = __" "COUNTER__;\n"
@@ -177,7 +177,7 @@ TEST_CASE_NAMED(FEmitLineDirective, "Shaders::ShaderPreprocessor::EmitLineDirect
 {
 	// line directive will be emitted if 12 or more lines are removed due to an inactive preprocessor block
 	// (otherwise the inactive code will be replaced with empty lines)
-	FShaderSource::FViewType Source = SHADER_SOURCE_VIEWLITERAL(
+	FShaderSource::FViewType Source = ANSITEXTVIEW(
 		"#" "define MYDIR 0\n"
 		"#" "if MYDIR\n"
 		"int A = 0;\n"

@@ -1650,7 +1650,7 @@ public:
 				FShaderSource::FViewType DebugHashStr = GetShaderSourceDebugHashPrefix();
 				FShaderSource::FViewType SourceView = Job.PreprocessOutput.GetSourceView();
 				int32 DebugHashLoc = SourceView.Find(DebugHashStr) + DebugHashStr.Len();
-				int32 NewlineLoc = SourceView.Find(SHADER_SOURCE_VIEWLITERAL("\n"), DebugHashLoc);
+				int32 NewlineLoc = SourceView.Find(ANSITEXTVIEW("\n"), DebugHashLoc);
 				FShaderSource::TStringBuilder<2 * sizeof(FShaderCompilerInputHash::ByteArray) + 1> HashStr;
 				HashStr << Hash;
 				// handle case where we didn't add the debug hash association (this can be disabled by a cvar for debugging purposes)

@@ -35,18 +35,18 @@ struct FPreprocessConstants
 		StrippedCodeHeader = StrippedCodeHeaderBuilder.ToView();
 	}
 
-	static constexpr FShaderSource::FViewType DebugHashPrefix = SHADER_SOURCE_VIEWLITERAL("DebugHash_");
+	static constexpr FShaderSource::FViewType DebugHashPrefix = ANSITEXTVIEW("DebugHash_");
 	static constexpr FStringView DebugHashPrefixWide = TEXTVIEW("DebugHash_");
-	static constexpr FShaderSource::FViewType FilenameSentinel = SHADER_SOURCE_VIEWLITERAL("__UE_FILENAME_SENTINEL");
+	static constexpr FShaderSource::FViewType FilenameSentinel = ANSITEXTVIEW("__UE_FILENAME_SENTINEL");
 
 	FShaderSource::FViewType StrippedCodeHeader;
 
 private:
 
-	static constexpr FShaderSource::FViewType DebugHashCommentStart = SHADER_SOURCE_VIEWLITERAL("// ");
-	static constexpr FShaderSource::FViewType DebugHashCommentEnd = SHADER_SOURCE_VIEWLITERAL("\n");
-	static constexpr FShaderSource::FViewType LineDirectiveStart = SHADER_SOURCE_VIEWLITERAL("#line 1 \"");
-	static constexpr FShaderSource::FViewType LineDirectiveEnd = SHADER_SOURCE_VIEWLITERAL("\"\n");
+	static constexpr FShaderSource::FViewType DebugHashCommentStart = ANSITEXTVIEW("// ");
+	static constexpr FShaderSource::FViewType DebugHashCommentEnd = ANSITEXTVIEW("\n");
+	static constexpr FShaderSource::FViewType LineDirectiveStart = ANSITEXTVIEW("#line 1 \"");
+	static constexpr FShaderSource::FViewType LineDirectiveEnd = ANSITEXTVIEW("\"\n");
 
 	static constexpr int32 HeaderLen =
 		DebugHashCommentStart.Len() +
