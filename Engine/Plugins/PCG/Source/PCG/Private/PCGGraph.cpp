@@ -1365,7 +1365,7 @@ double UPCGGraph::GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const
 {
 	if (Grid == EPCGHiGenGrid::Unbounded || Grid == EPCGHiGenGrid::Uninitialized)
 	{
-		return GenerationRadii.GetGenerationRadiusFromGrid(Grid);
+		return GenerationRadii.GetCleanupRadiusFromGrid(Grid);
 	}
 	// If the queried grid is smaller than the min grid including the exponent, we'll take the min grid and scale it down
 	else if (static_cast<uint32>(Grid) < (static_cast<uint32>(EPCGHiGenGrid::GridMin) << HiGenExponential))
