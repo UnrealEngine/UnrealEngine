@@ -13,6 +13,7 @@
 #include "LumenTracingUtils.h"
 #include "LumenFrontLayerTranslucency.h"
 #include "RayTracedTranslucency.h"
+#include "FirstPersonSceneExtension.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;
 
@@ -1207,10 +1208,17 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		// HZB is only built to include opaque but is used to cull Mesh SDFs
 		&& ReflectionPass == ELumenReflectionPass::Opaque;
 
+	// Query for the bounds of the first person geometry visible in this view. The extension may not be enabled in certain cases (e.g. "Allow Static Lighting" is enabled).
+	// Passing zero-sized bounds is valid and implies that there are no first person relevant primitives in the view.
+	FBoxSphereBounds FirstPersonWorldSpaceRepresentationBounds = FBoxSphereBounds(ForceInit);
+	if (const FFirstPersonSceneExtensionRenderer* FPRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>())
+	{
+		FirstPersonWorldSpaceRepresentationBounds = FPRenderer->GetFirstPersonViewBounds(View).WorldSpaceRepresentationBounds;
+	}
+
 	TraceReflections(
 		GraphBuilder, 
 		Scene,
-		*this,
 		View, 
 		FrameTemporaries,
 		bTraceMeshObjects,
@@ -1221,6 +1229,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		bUseRadianceCache,
 		DiffuseIndirectMethod,
 		RadianceCacheParameters,
+		FirstPersonWorldSpaceRepresentationBounds,
 		ComputePassFlags);
 	
 	if (VisualizeTracesData)

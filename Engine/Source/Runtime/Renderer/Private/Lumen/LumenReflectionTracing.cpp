@@ -14,7 +14,6 @@
 #include "LumenHardwareRayTracingCommon.h"
 #include "LumenTracingUtils.h"
 #include "ShaderPrintParameters.h"
-#include "FirstPersonSceneExtension.h"
 
 int32 GLumenReflectionScreenTraces = 1;
 FAutoConsoleVariableRef CVarLumenReflectionScreenTraces(
@@ -1065,7 +1064,6 @@ FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 void TraceReflections(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
-	const FSceneRendererBase& SceneRenderer,
 	const FViewInfo& View,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	bool bTraceMeshObjects,
@@ -1076,6 +1074,7 @@ void TraceReflections(
 	bool bUseRadianceCache,
 	EDiffuseIndirectMethod DiffuseIndirectMethod,
 	const LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
+	const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationViewBounds,
 	ERDGPassFlags ComputePassFlags)
 {
 	{
@@ -1131,14 +1130,10 @@ void TraceReflections(
 		PassParameters->MinimumTracingThreadOccupancy = GLumenReflectionScreenTracesMinimumOccupancy;
 		PassParameters->FirstPersonWorldSpaceRepresentationBounds = FVector4f::Zero();
 		PassParameters->FirstPersonMinimumHitDistanceOnScreenTraceMiss = FMath::Max(CVarLumenReflectionsHardwareRayTracingFirstPersonMinimumHitDistance.GetValueOnRenderThread(), UE_SMALL_NUMBER);
-
-		if (const FFirstPersonSceneExtensionRenderer* FPRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>())
+		// If there are relevant primitives in the scene, the bounds will not be zero sized, in which case they are valid.
+		if (FirstPersonWorldSpaceRepresentationViewBounds.SphereRadius > 0.0)
 		{
-			const FFirstPersonViewBounds FirstPersonViewBounds = FPRenderer->GetFirstPersonViewBounds(View);
-			if (FirstPersonViewBounds.bHasFirstPersonWorldSpaceRepresentationPrimitives)
-			{
-				PassParameters->FirstPersonWorldSpaceRepresentationBounds = FVector4f(FVector3f(FirstPersonViewBounds.WorldSpaceRepresentationBounds.Origin + View.ViewMatrices.GetPreViewTranslation()), FirstPersonViewBounds.WorldSpaceRepresentationBounds.SphereRadius);
-			}
+			PassParameters->FirstPersonWorldSpaceRepresentationBounds = FVector4f(FVector3f(FirstPersonWorldSpaceRepresentationViewBounds.Origin + View.ViewMatrices.GetPreViewTranslation()), FirstPersonWorldSpaceRepresentationViewBounds.SphereRadius);
 		}
 
 		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
