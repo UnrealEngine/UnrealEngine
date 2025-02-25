@@ -165,9 +165,12 @@ class UE_API FTicketPerf
 public:
 	struct FSample
 	{
-		uint32			SendMs;
-		uint32			WaitMs;
-		uint32			RecvMs;
+		uint16			SendMs;
+		uint16			WaitMs;
+		uint16			RecvMs;
+		uint16			RecvKiBps;
+		uint32			GetTotalMs() const		{ return SendMs + WaitMs + RecvMs; }
+		uint32			GetSizeEstKiB() const	{ return (RecvKiBps * RecvMs) / 1000; }
 	};
 
 	FSample				GetSample() const;
@@ -185,13 +188,8 @@ public:
 
 	struct FError
 	{
-	//	FError() = default;
-	//	FError
-	//	~FError() = default;
-
-
-		const char*	Reason;
-		uint32		Code;
+		const char*		Reason;
+		uint32			Code;
 	};
 
 	EId					GetId() const;
