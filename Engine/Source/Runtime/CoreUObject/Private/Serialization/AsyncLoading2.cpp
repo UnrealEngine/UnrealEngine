@@ -499,7 +499,7 @@ static FAutoConsoleVariableRef CVarDetectRaceDuringLoading(
 );
 #endif // USING_INSTRUMENTATION
 
-static bool GAsyncLoading2_PreInsertPublicExports = false;
+static bool GAsyncLoading2_PreInsertPublicExports = true;
 static FAutoConsoleVariableRef CVar_PreInsertPublicExports(
 	TEXT("s.PreInsertPublicExports"),
 	GAsyncLoading2_PreInsertPublicExports,
