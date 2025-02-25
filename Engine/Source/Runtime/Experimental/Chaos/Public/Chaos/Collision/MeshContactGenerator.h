@@ -495,7 +495,7 @@ namespace Chaos::Private
 		struct FEdgeTriangleIndicesMapTraits
 		{
 			static uint32 GetIDHash(const FContactEdgeID& EdgeID) { return uint32(MurmurFinalize64(EdgeID.EdgeID)); }
-			static bool ElementHasID(const FEdgeTriangleIndices& TriangleIndices, const FContactEdgeID& EdgeID) { return TriangleIndices.ID == EdgeID; }
+			static FContactEdgeID GetElementID(const FEdgeTriangleIndices& TriangleIndices) { return TriangleIndices.ID; }
 		};
 		THashMappedArray<FContactEdgeID, FEdgeTriangleIndices, FEdgeTriangleIndicesMapTraits> EdgeTriangleIndicesMap;
 
@@ -503,7 +503,7 @@ namespace Chaos::Private
 		struct VertexContactIndicesMapTraits
 		{
 			static uint32 GetIDHash(const FContactVertexID& VertexID) { return MurmurFinalize32(VertexID); }
-			static bool ElementHasID(const FVertexContactIndex& VertexIndex, const FContactVertexID& VertexID) { return VertexIndex.ID == VertexID; }
+			static FContactVertexID GetElementID(const FVertexContactIndex& VertexIndex) { return VertexIndex.ID; }
 		};
 		THashMappedArray<FContactVertexID, FVertexContactIndex, VertexContactIndicesMapTraits> VertexContactIndicesMap;
 	};

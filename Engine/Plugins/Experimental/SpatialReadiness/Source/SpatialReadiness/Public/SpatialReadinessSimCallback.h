@@ -5,15 +5,31 @@
 #include "Chaos/SimCallbackObject.h"
 #include "Chaos/PBDRigidsEvolutionFwd.h"
 #include "Chaos/Particle/ObjectState.h"
+#include "Chaos/Framework/HashMappedArray.h"
+#include "SpatialReadinessVolume.h"
 #include "PhysicsSolver.h"
 
 using namespace Chaos;
 
-class FChaosScene;
+class FPhysScene_Chaos;
 namespace Chaos
 {
 	class FSingleParticlePhysicsProxy;
 }
+
+struct FUnreadyVolumeData_GT
+{
+	FUnreadyVolumeData_GT(FSingleParticlePhysicsProxy* InProxy, const FString& InDescription)
+		: Proxy(InProxy)
+#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+		, Description(InDescription)
+#endif
+	{ }
+	FSingleParticlePhysicsProxy* Proxy;
+#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+	FString Description;
+#endif
+};
 
 struct FSpatialReadinessSimCallbackInput : public FSimCallbackInput
 {
@@ -40,11 +56,23 @@ struct FSpatialReadinessSimCallback
 	using This = FSpatialReadinessSimCallback;
 
 public:
-	FSpatialReadinessSimCallback(FChaosScene& InPhysicsScene);
+	FSpatialReadinessSimCallback(FPhysScene_Chaos& InPhysicsScene);
 
 	// Game thread functions for adding and removing unready volumes
 	int32 AddUnreadyVolume_GT(const FBox& Bounds, const FString& Description);
 	void RemoveUnreadyVolume_GT(int32 UnreadyVolumeIndex);
+
+	// Game thread function for querying for unready volumes
+	//
+	// If bAllUnreadyVolumes is true, then a multi-query will be used and
+	// OutVolumeIndices will be populated with every index that encroaches.
+	//
+	// For performance, we only return the index of the first unread volume
+	// that we find.
+	bool QueryReadiness_GT(const FBox& Bounds, TArray<int32>& OutVolumeIndices, bool bAllUnreadyVolumes=false) const;
+
+	// Given a volume index, get it's description
+	const FUnreadyVolumeData_GT* GetVolumeData_GT(int32 VolumeIndex) const;
 
 	/* begin: TSimCallbackObject */
 protected:
@@ -63,13 +91,22 @@ protected:
 	void FreezeParticles_PT();
 	void UnFreezeParticles_PT();
 
+	// Physics thread function for querying for unready volumes
+	// TODO: Make const
+	bool QueryReadiness_PT(const FAABB3& Bounds, TArray<const FSingleParticlePhysicsProxy*>& OutVolumeProxies);
+
 	// Keep a ref to the phys scene so we can add and remove particles
-	FChaosScene& PhysicsScene;
+	FPhysScene_Chaos& PhysicsScene;
 
 	// List of unready volume physics proxies. We directly use single particle
 	// physics proxy rather than something more generic because we know that
 	// we are only going to create static single particles for these volumes. 
-	TSparseArray<FSingleParticlePhysicsProxy*> UnreadyVolumeParticles_GT;
+	struct FHashMapTraits
+	{
+		static uint32 GetIDHash(const int32 Idx) { return MurmurFinalize32(Idx); }
+		static uint32 GetElementID(const FUnreadyVolumeData_GT& Element);
+	};
+	Private::THashMappedArray<int32, FUnreadyVolumeData_GT, FHashMapTraits> UnreadyVolumeData_GT;
 
 	// List of particle handles which represent unready volumes
 	TSet<FSingleParticlePhysicsProxy*> UnreadyVolumeParticles_PT;
