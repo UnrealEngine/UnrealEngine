@@ -309,6 +309,15 @@ struct FAssetReferenceFilterReferencerInfo
 	}
 };
 
+enum class EAssetReferenceFilterRole : uint8
+{
+	/** This filter has no specific role */
+	None = 0,
+	/** This filter is being used by illegal reference validation */
+	Validation = 1<<0,
+};
+ENUM_CLASS_FLAGS(EAssetReferenceFilterRole);
+
 /** Struct used in filtering allowed references between assets. Passes context about the referencers to game-level filters */
 struct FAssetReferenceFilterContext
 {
@@ -321,8 +330,29 @@ struct FAssetReferenceFilterContext
 	UE_DEPRECATED(5.5, "ReferencingAssets is deprecated. Use the AddReferencingAsset functions to add referencers and GetReferencingAssets to get them.")
 	TArray<FAssetData> ReferencingAssets;
 
+	void AddRole(const EAssetReferenceFilterRole InRole)
+	{
+		EnumAddFlags(Role, InRole);
+	}
+
+	void RemoveRole(const EAssetReferenceFilterRole InRole)
+	{
+		EnumRemoveFlags(Role, InRole);
+	}
+
+	bool HasRole(const EAssetReferenceFilterRole InRole) const
+	{
+		return EnumHasAnyFlags(Role, InRole);
+	}
+
+	EAssetReferenceFilterRole GetRole() const
+	{
+		return Role;
+	}
+
 private:
 	TArray<FAssetReferenceFilterReferencerInfo> ReferencingAssetInfo;
+	EAssetReferenceFilterRole Role = EAssetReferenceFilterRole::None;
 };
 
 /**

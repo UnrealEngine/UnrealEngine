@@ -16,6 +16,12 @@ public:
 	/** Filter function to pass/fail an asset. Called in some situations that are performance-sensitive so is expected to be fast. */
 	virtual bool PassesFilter(const FAssetData& AssetData, FText* OutOptionalFailureReason = nullptr) const = 0;
 
+	/** Return true if the given asset downgrades any illegal reference errors to warnings */
+	virtual bool DoesAssetDowngradeReferenceErrorsToWarnings(const FAssetData& AssetData) const
+	{
+		return false;
+	}
+
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnIsCrossPluginReferenceAllowed, const FAssetData& /*ReferencingAssetData*/, const FAssetData& /*ReferencedAssetData*/);
 
 	/** Used to register a custom delegate implementation that returns if a plugin asset can reference another plugin asset. */

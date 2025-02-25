@@ -46,6 +46,11 @@ bool UAssetReferencingPolicySubsystem::ShouldValidateAssetReferences(const FAsse
 
 TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsystem::ValidateAssetReferences(const FAssetData& InAssetData) const
 {
+	return ValidateAssetReferences(InAssetData, EAssetReferenceFilterRole::None);
+}
+
+TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsystem::ValidateAssetReferences(const FAssetData& InAssetData, const EAssetReferenceFilterRole Role) const
+{
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	TArray<FAssetReferenceError> Errors;
 	static const FName TransientName = GetTransientPackage()->GetFName();
@@ -101,16 +106,19 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 	if (AllDependencyAssets.Num() > 0)
 	{
 		FAssetReferenceFilterContext AssetReferenceFilterContext;
+		AssetReferenceFilterContext.AddRole(Role);
 		AssetReferenceFilterContext.AddReferencingAsset(InAssetData);
 		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
 		if (ensure(AssetReferenceFilter.IsValid()))
 		{
+			const bool bReferenceErrorsAsWarnings = AssetReferenceFilter->DoesAssetDowngradeReferenceErrorsToWarnings(InAssetData);
 			for (const FAssetData& Dependency : AllDependencyAssets)
 			{
 				FText FailureReason;
 				if (!AssetReferenceFilter->PassesFilter(Dependency, &FailureReason))
 				{
 					Errors.Add(FAssetReferenceError{
+						.bTreatErrorAsWarning = bReferenceErrorsAsWarnings,
 						.Type = EAssetReferenceErrorType::Illegal,
 						.ReferencedAsset = Dependency,
 						.Message = FText::Format(LOCTEXT("IllegalReference_AssetFilterFail", "Illegal reference: {0}"), FailureReason),

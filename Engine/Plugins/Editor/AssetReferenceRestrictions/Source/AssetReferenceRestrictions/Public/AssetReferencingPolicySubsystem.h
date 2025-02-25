@@ -8,6 +8,7 @@
 
 #include "AssetReferencingPolicySubsystem.generated.h"
 
+enum class EAssetReferenceFilterRole : uint8;
 struct FAssetReferenceFilterContext;
 class IAssetReferenceFilter;
 struct FAssetData;
@@ -21,6 +22,7 @@ enum class EAssetReferenceErrorType
 
 struct FAssetReferenceError
 {
+	bool bTreatErrorAsWarning = false;
 	EAssetReferenceErrorType Type;
 	FAssetData ReferencedAsset;
 	FText Message;
@@ -44,6 +46,7 @@ public:
 
 	// Check the outgoing references of the given asset according to the asset registry and return details of any errors 
 	TValueOrError<void, TArray<FAssetReferenceError>> ValidateAssetReferences(const FAssetData& Asset) const;
+	TValueOrError<void, TArray<FAssetReferenceError>> ValidateAssetReferences(const FAssetData& Asset, const EAssetReferenceFilterRole Role) const;
 
 	TSharedPtr<FDomainDatabase> GetDomainDB() const;
 private:
