@@ -20,6 +20,7 @@
 #include "MeshDescriptionToDynamicMesh.h"
 #include "StaticMeshAttributes.h"
 #include "DynamicMeshEditor.h"
+#include "VertexConnectedComponents.h"
 
 #include "GeometryCollectionToDynamicMesh.h"
 
@@ -134,25 +135,78 @@ void FMeshInfoDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDat
 }
 
 
+FMeshToCollectionDataflowNode::FMeshToCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+	RegisterInputConnection(&bSplitIslands).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bAddClusterRootForSingleMesh).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&Collection);
+}
+
+
 void FMeshToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
+	using namespace UE::Geometry;
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
 	{
 		if (const TObjectPtr<const UDynamicMesh> InMesh = GetValue(Context, &Mesh))
 		{
-			const UE::Geometry::FDynamicMesh3& DynMesh = InMesh->GetMeshRef();
+			const FDynamicMesh3& DynMesh = InMesh->GetMeshRef();
+
+			bool bInSplitIslands = GetValue(Context, &bSplitIslands);
+			bool bInAlwaysAddRoot = GetValue(Context, &bAddClusterRootForSingleMesh);
 
 			if (DynMesh.VertexCount() > 0)
 			{
-				FMeshDescription MeshDescription;
-				FStaticMeshAttributes Attributes(MeshDescription);
-				Attributes.Register();
-
-				FDynamicMeshToMeshDescription Converter;
-				Converter.Convert(&DynMesh, MeshDescription, true);
-
 				FGeometryCollection NewGeometryCollection = FGeometryCollection();
-				FGeometryCollectionEngineConversion::AppendMeshDescription(&MeshDescription, FString(TEXT("TEST")), 0, FTransform().Identity, &NewGeometryCollection);
+				FGeometryCollectionToDynamicMeshes Convert;
+				FGeometryCollectionToDynamicMeshes::FToCollectionOptions Options;
+
+				TArray<FDynamicMesh3> SplitMeshes;
+				if (bInSplitIslands)
+				{
+					FVertexConnectedComponents Components(DynMesh.MaxVertexID());
+					Components.ConnectTriangles(DynMesh);
+					if (bConnectIslandsByVertexOverlap)
+					{
+						Components.ConnectCloseVertices(DynMesh, ConnectVerticesThreshold, 2);
+					}
+					FDynamicMeshEditor::SplitMesh(&DynMesh, SplitMeshes, [&Components, &DynMesh](int32 TID)
+						{
+							return Components.GetComponent(DynMesh.GetTriangle(TID).A);
+						});
+				}
+
+				auto AddRoot = [](FGeometryCollection& Collection) -> int32
+					{
+						int32 Idx = Collection.AddElements(1, FGeometryCollection::TransformGroup);
+						Collection.Parent[Idx] = INDEX_NONE;
+						Collection.BoneColor[Idx] = FLinearColor::White;
+						return Idx;
+					};
+
+				if (SplitMeshes.Num() > 1)
+				{
+					Options.NewMeshParentIndex = AddRoot(NewGeometryCollection);
+					for (const FDynamicMesh3& SplitMesh : SplitMeshes)
+					{
+						Convert.AppendMeshToCollection(NewGeometryCollection, SplitMesh, FTransform::Identity, Options);
+					}
+				}
+				else
+				{
+					if (bInAlwaysAddRoot)
+					{
+						Options.NewMeshParentIndex = AddRoot(NewGeometryCollection);
+					}
+					else
+					{
+						Options.bAllowAppendAsRoot = true;	
+					}
+					Convert.AppendMeshToCollection(NewGeometryCollection, DynMesh, FTransform::Identity, Options);
+				}
 
 				FManagedArrayCollection NewCollection = FManagedArrayCollection();
 				NewGeometryCollection.CopyTo(&NewCollection);

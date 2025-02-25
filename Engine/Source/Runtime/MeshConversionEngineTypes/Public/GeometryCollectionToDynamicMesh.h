@@ -49,6 +49,8 @@ struct FGeometryCollectionToDynamicMeshes
 		bool bDefaultFaceVisible = true;
 		// Whether to set faces with no 'internal' tag as internal (if true) or external (if false)
 		bool bDefaultFaceInternal = false;
+		// Whether the appended geometry is allowed to be added as a root transform (if NewMeshParentIndex == -1)
+		bool bAllowAppendAsRoot = false;
 
 		// Parent index to use if adding a new mesh (with no existing transform) -- if invalid, will add to root
 		int32 NewMeshParentIndex = -1;

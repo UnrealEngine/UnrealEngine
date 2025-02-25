@@ -351,12 +351,23 @@ public:
 	UPROPERTY(meta = (DataflowOutput))
 	FManagedArrayCollection Collection;
 
-	FMeshToCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Mesh);
-		RegisterOutputConnection(&Collection);
-	}
+	/** Whether to split the mesh into multiple bones based on the mesh connectivity */
+	UPROPERTY(EditAnywhere, Category = "General", meta = (DataflowInput));
+	bool bSplitIslands = false;
+
+	/** Whether to consider coincident vertices as connected even if the topology does not connect them */
+	UPROPERTY(EditAnywhere, Category = "General");
+	bool bConnectIslandsByVertexOverlap = false;
+
+	/** Vertices closer than this distance are considered to be overlapping */
+	UPROPERTY(EditAnywhere, Category = "General", meta = (ClampMin = 0.0));
+	float ConnectVerticesThreshold = 0.001;
+
+	/** Whether to add a root cluster for the single mesh case. Note if the mesh is split, the root cluster will always be added. */
+	UPROPERTY(EditAnywhere, Category = "General", meta = (DataflowInput));
+	bool bAddClusterRootForSingleMesh = false;
+
+	FMeshToCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 

@@ -499,33 +499,46 @@ int32 FGeometryCollectionToDynamicMeshes::AppendMeshToCollection(FGeometryCollec
 	Collection.TransformIndex[GeometryIdx] = TransformIdx;
 	Collection.TransformToGeometryIndex[TransformIdx] = GeometryIdx;
 	int32 TransformParent = Options.NewMeshParentIndex;
+	// Don't allow the requested parent to be the new transform itself, or a transform that doesn't exist yet
 	if (TransformParent >= TransformIdx)
 	{
 		TransformParent = INDEX_NONE;
 	}
-	// If parent is INDEX_NONE, search for a cluster root (other than self) to use as parent
-	if (TransformParent == INDEX_NONE)
+	// If parent is INDEX_NONE, and we're not allowing geometry to be appended directly as root, search for a cluster root (other than self) to use as parent
+	if (!Options.bAllowAppendAsRoot)
 	{
-		for (int32 Idx = 0; Idx < TransformIdx; ++Idx)
+		if (TransformParent == INDEX_NONE)
 		{
-			if (Collection.Parent[Idx] == -1 && Collection.SimulationType[Idx] == FGeometryCollection::ESimulationTypes::FST_Clustered)
+			for (int32 Idx = 0; Idx < TransformIdx; ++Idx)
 			{
-				TransformParent = Idx;
+				if (Collection.Parent[Idx] == INDEX_NONE && Collection.SimulationType[Idx] == FGeometryCollection::ESimulationTypes::FST_Clustered)
+				{
+					TransformParent = Idx;
+				}
 			}
 		}
+		// If still haven't found a valid parent, add a new root as parent (can occur if collection was empty)
+		if (!Collection.Parent.IsValidIndex(TransformParent))
+		{
+			TransformParent = Collection.AddElements(1, FGeometryCollection::TransformGroup);
+			Collection.Parent[TransformParent] = INDEX_NONE;
+			Collection.BoneColor[TransformParent] = FLinearColor::White;
+		}
 	}
-	// If still haven't found a valid parent, add a new root as parent (can occur if collection was empty)
-	if (!Collection.Parent.IsValidIndex(TransformParent))
+
+	if (TransformParent > INDEX_NONE)
 	{
-		TransformParent = Collection.AddElements(1, FGeometryCollection::TransformGroup);
-		Collection.Parent[TransformParent] = INDEX_NONE;
-		Collection.BoneColor[TransformParent] = FLinearColor::White;
+		Collection.BoneName[TransformIdx] = Collection.BoneName[TransformParent] + "_" + FString::FromInt(Collection.Children[TransformParent].Num());
+		Collection.BoneColor[TransformIdx] = Collection.BoneColor[TransformParent];
+		Collection.Children[TransformParent].Add(TransformIdx);
+		Collection.SimulationType[TransformParent] = FGeometryCollection::ESimulationTypes::FST_Clustered;
 	}
-	Collection.BoneName[TransformIdx] = Collection.BoneName[TransformParent] + "_" + FString::FromInt(Collection.Children[TransformParent].Num());
-	Collection.BoneColor[TransformIdx] = Collection.BoneColor[TransformParent];
+	else
+	{
+		Collection.BoneName[TransformIdx] = FString::FromInt(Collection.BoneName.Num());
+		Collection.BoneColor[TransformIdx] = FLinearColor::White;
+	}
 	Collection.Parent[TransformIdx] = TransformParent;
-	Collection.Children[TransformParent].Add(TransformIdx);
-	Collection.SimulationType[TransformParent] = FGeometryCollection::ESimulationTypes::FST_Clustered;
 
 	Collection.Transform[TransformIdx] = FTransform3f::Identity;
 	Collection.SimulationType[TransformIdx] = FGeometryCollection::ESimulationTypes::FST_Rigid;
