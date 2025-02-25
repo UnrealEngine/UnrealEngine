@@ -322,7 +322,7 @@ private:
 	};
 
 	void ProcessUpdatedDynamicData(TArrayView<FCommand> Commands, FRHICommandList& RHICmdList);
-	void UpdateBufferData(TConstArrayView<FCommand> Commands, FRHICommandList& RHICmdList);
+	void UploadBoneData(TConstArrayView<FCommand> Commands, FRHICommandList& RHICmdList);
 
 	TArray<FDynamicSkelMeshObjectDataGPUSkin*, FConcurrentLinearArrayAllocator> DynamicDatasToFree;
 	TArray<FSkeletalMeshObjectGPUSkin*, FConcurrentLinearArrayAllocator> MeshDeformer;
@@ -405,11 +405,11 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Upload(FRHICommandList& RHIC
 {
 	for (FSkeletalMeshObjectGPUSkin* MeshObject : MeshDeformer)
 	{
-		MeshObject->UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
+		MeshObject->UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 	}
 
-	UpdateBufferData(Inline, RHICmdList);
-	UpdateBufferData(SkinCache, RHICmdList);
+	UploadBoneData(Inline, RHICmdList);
+	UploadBoneData(SkinCache, RHICmdList);
 
 	for (FDynamicSkelMeshObjectDataGPUSkin* DynamicData : DynamicDatasToFree)
 	{
@@ -446,15 +446,15 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessUpdatedDynamicData(TArrayView<FCom
 	}
 }
 
-void FSkeletalMeshUpdatePacketGPUSkin::UpdateBufferData(TConstArrayView<FCommand> Commands, FRHICommandList& RHICmdList)
+void FSkeletalMeshUpdatePacketGPUSkin::UploadBoneData(TConstArrayView<FCommand> Commands, FRHICommandList& RHICmdList)
 {
 	for (const FCommand& Command : Commands)
 	{
 		FSkeletalMeshObjectGPUSkin& MeshObject = *Command.MeshObject;
-		MeshObject.UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
+		MeshObject.UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 		if (Command.bUpdateRayTracingMode)
 		{
-			MeshObject.UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
+			MeshObject.UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
 		}
 	}
 }
@@ -750,7 +750,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateDynamicData_RenderThread(FRHICommandList&
 	DynamicData = InDynamicData;
 
 	ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::Raster);
-	UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
+	UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 
 #if RHI_RAYTRACING
 	const bool bSkinCacheSupported = GPUSkinCache && GEnableGPUSkinCache;
@@ -759,7 +759,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateDynamicData_RenderThread(FRHICommandList&
 	if (bSkinCacheForRayTracingSupported && IsRayTracingSkinCacheUpdateNeeded())
 	{
 		ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::RayTracing);
-		UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
+		UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
 	}
 	else
 	{
@@ -806,15 +806,7 @@ int32 FDynamicSkelMeshObjectDataGPUSkin::GetLODIndex(EGPUSkinCacheEntryMode Mode
 #endif
 }
 
-
-bool FSkeletalMeshObjectGPUSkin::IsSkinCacheEnabled(EGPUSkinCacheEntryMode Mode) const
-{
-	return GEnableGPUSkinCache &&
-		// Force skin cache enabled for ray tracing if the inline skinning technique was requested.
-		(DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache || (DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::Inline && Mode == EGPUSkinCacheEntryMode::RayTracing));
-}
-
-void FSkeletalMeshObjectGPUSkin::UpdateBufferData(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode)
+void FSkeletalMeshObjectGPUSkin::UpdateBoneData(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode)
 {
 	const int32 LODIndex = DynamicData->GetLODIndex(Mode);
 	FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
@@ -828,29 +820,6 @@ void FSkeletalMeshObjectGPUSkin::UpdateBufferData(FRHICommandList& RHICmdList, E
 	if (Mode == EGPUSkinCacheEntryMode::Raster)
 	{
 		PreviousReferenceToLocalMatrices = DynamicData->GetPreviousReferenceToLocal(Mode);
-
-		if (MorphVertexBuffer)
-		{
-			if (MorphVertexBuffer->bNeedsInitialClear)
-			{
-				if (MorphVertexBuffer->GetUAV())
-				{
-					RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::Unknown, ERHIAccess::UAVCompute));
-					RHICmdList.ClearUAVUint(MorphVertexBuffer->GetUAV(), FUintVector4(0, 0, 0, 0));
-					RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::UAVCompute, ERHIAccess::SRVMask));
-				}
-				MorphVertexBuffer->bNeedsInitialClear = false;
-			}
-	
-			// only update if the morph data changed and there are weighted morph targets
-			if (bMorphNeedsUpdate)
-			{
-				const bool bSkinCacheEnabled = IsSkinCacheEnabled(EGPUSkinCacheEntryMode::Raster);
-				const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIndex];
-				UpdateMorphVertexBuffer(RHICmdList, EGPUSkinCacheEntryMode::Raster, LOD, LODData, bSkinCacheEnabled);
-				bMorphNeedsUpdate = false;
-			}
-		}
 	}
 
 	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
@@ -898,35 +867,35 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 	bool bHasPreviousReferenceToLocal = false;
 	int32 PreviousRevisionNumber = CurrentRevisionNumber;
 
+	// RayTracing does not need the previous buffer at all, so don't allocate it.
 	if (Mode == EGPUSkinCacheEntryMode::Raster)
 	{
-		// RayTracing does not need the previous buffer at all, so don't allocate it.
 		bHasPreviousReferenceToLocal = !DynamicData->GetPreviousReferenceToLocal(Mode).IsEmpty();
 		PreviousRevisionNumber = bHasPreviousReferenceToLocal ? DynamicData->PreviousRevisionNumber : INDEX_NONE;
+	}
 
-		// RayTracing-specific LOD's can't have a separate morph target buffer at the moment because there is only one morph vertex buffer across the entire mesh.
-		if (LODData.GetNumVertices() > 0 && (bHasWeightedActiveMorphs || bHasExternalMorphs))
+	FMorphVertexBuffer* MorphVertexBuffer = nullptr;
+
+	if (LODData.GetNumVertices() > 0 && (bHasWeightedActiveMorphs || bHasExternalMorphs))
+	{
+		bMorphNeedsUpdate |= GForceUpdateMorphTargets != 0;
+
+		if (bMorphNeedsUpdate)
 		{
-			bMorphNeedsUpdate |= GForceUpdateMorphTargets != 0;
-			MorphVertexBuffer = &LOD.MorphVertexBufferPool->GetMorphVertexBufferForWriting();
-
-			// Force an update if this is the first use of the buffer
-			if (!MorphVertexBuffer->bHasBeenUpdated)
-			{
-				bMorphNeedsUpdate = true;
-			}
-
-			if (bMorphNeedsUpdate)
-			{
-				LOD.MorphVertexBufferPool->SetCurrentRevisionNumber(CurrentRevisionNumber);
-				LOD.MorphVertexBufferPool->SetUpdatedFrameNumber(BoneTransformFrameNumber);
-			}
+			LOD.MorphVertexBufferPool->SetCurrentRevisionNumber(CurrentRevisionNumber);
 		}
-		else
+
+		MorphVertexBuffer = &LOD.MorphVertexBufferPool->GetMorphVertexBufferForWriting();
+
+		// Force an update if this is the first use of the buffer
+		if (!MorphVertexBuffer->bHasBeenUpdated)
 		{
-			MorphVertexBuffer = nullptr;
-			bMorphNeedsUpdate = false;
+			bMorphNeedsUpdate = true;
 		}
+	}
+	else
+	{
+		bMorphNeedsUpdate = false;
 	}
 
 	const bool bGPUSkinCacheEnabled = GPUSkinCache && GEnableGPUSkinCache &&
@@ -956,6 +925,29 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 			}
 		}
 #endif
+	}
+
+	if (Mode == EGPUSkinCacheEntryMode::Raster && MorphVertexBuffer)
+	{
+		if (MorphVertexBuffer->bNeedsInitialClear)
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_FSkeletalMeshObjectGPUSkin_ProcessUpdatedDynamicData_ClearMorphBuffer);
+			if (MorphVertexBuffer->GetUAV())
+			{
+				RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::Unknown, ERHIAccess::UAVCompute));
+				RHICmdList.ClearUAVUint(MorphVertexBuffer->GetUAV(), FUintVector4(0, 0, 0, 0));
+				RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::UAVCompute, ERHIAccess::SRVMask));
+			}
+			MorphVertexBuffer->bNeedsInitialClear = false;
+		}
+
+		// only update if the morph data changed and there are weighted morph targets
+		if (bMorphNeedsUpdate)
+		{
+			bMorphNeedsUpdate = false;
+			UpdateMorphVertexBuffer(RHICmdList, Mode, LOD, LODData, bGPUSkinCacheEnabled, *MorphVertexBuffer);
+			LOD.MorphVertexBufferPool->SetUpdatedFrameNumber(BoneTransformFrameNumber);
+		}
 	}
 
 	bool bAllowAddToSkinCache = bGPUSkinCacheEnabled;
@@ -1211,6 +1203,26 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry(FRHICommandListBase& R
 
 #endif // RHI_RAYTRACING
 
+
+int32 FSkeletalMeshObjectGPUSkin::CalcNumActiveGPUMorphSets(FMorphVertexBuffer& MorphVertexBuffer, const FExternalMorphSets& ExternalMorphSets) const
+{
+	if (!UseGPUMorphTargets(FeatureLevel) || !IsValidRef(MorphVertexBuffer.VertexBufferRHI))
+	{
+		return 0;
+	}
+
+	// Count all active external morph sets.
+	int32 NumMorphSets = 1; // Start at one, as we have our standard morph targets as well.
+	for (const auto& MorphSet : ExternalMorphSets)
+	{
+		if (IsExternalMorphSetActive(MorphSet.Key, *MorphSet.Value))
+		{
+			NumMorphSets++;
+		}
+	}
+	return NumMorphSets;
+}
+
 bool FSkeletalMeshObjectGPUSkin::IsExternalMorphSetActive(int32 MorphSetID, const FExternalMorphSet& MorphSet) const
 {
 	const FMorphTargetVertexInfoBuffers& CompressedBuffers = MorphSet.MorphBuffers;
@@ -1298,28 +1310,14 @@ static void CalculateMorphDeltaBoundsIncludingExternalMorphs(
 	);
 }
 
-void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(
-	FRHICommandList& RHICmdList,
-	EGPUSkinCacheEntryMode Mode,
-	FSkeletalMeshObjectLOD& LOD,
-	const FSkeletalMeshLODRenderData& LODData,
-	bool bGPUSkinCacheEnabled)
+void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode, FSkeletalMeshObjectLOD& LOD, const FSkeletalMeshLODRenderData& LODData, 
+															bool bGPUSkinCacheEnabled, FMorphVertexBuffer& MorphVertexBuffer)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FSkeletalMeshObjectGPUSkin_ProcessUpdatedDynamicData_UpdateMorphBuffer);
-	check(MorphVertexBuffer && MorphVertexBuffer->VertexBufferRHI);
-
-	if (UseGPUMorphTargets(FeatureLevel))
+	
+	if (UseGPUMorphTargets(FeatureLevel) && IsValidRef(MorphVertexBuffer.VertexBufferRHI))
 	{
-		// Count all active external morph sets.
-		int32 NumMorphSets = 1; // Start at one, as we have our standard morph targets as well.
-		for (const auto& MorphSet : DynamicData->ExternalMorphSets)
-		{
-			if (IsExternalMorphSetActive(MorphSet.Key, *MorphSet.Value))
-			{
-				NumMorphSets++;
-			}
-		}
-
+		const int32 NumMorphSets = CalcNumActiveGPUMorphSets(MorphVertexBuffer, DynamicData->ExternalMorphSets);
 		int32 MorphSetIndex = 0;
 
 		// Calculate the delta bounds.
@@ -1345,7 +1343,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(
 			DynamicData->SectionIdsUseByActiveMorphTargets,
 			GetDebugName(), 
 			Mode, 
-			*MorphVertexBuffer, 
+			MorphVertexBuffer, 
 			true,	// Only clear the morph vertex buffer at the first morph set.
 			(MorphSetIndex == NumMorphSets-1),
 			MorphScale,
@@ -1368,7 +1366,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(
 					DynamicData->SectionIdsUseByActiveMorphTargets,
 					GetDebugName(),
 					Mode,
-					*MorphVertexBuffer,
+					MorphVertexBuffer,
 					false,	// Don't clear the vertex buffer as we already did with the standard morph targets above.
 					(MorphSetIndex == NumMorphSets - 1),
 					MorphScale,
@@ -1384,7 +1382,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(
 	else
 	{
 		// update the morph data for the lod (before SkinCache)
-		LOD.UpdateMorphVertexBufferCPU(RHICmdList, DynamicData->ActiveMorphTargets, DynamicData->MorphTargetWeights, DynamicData->SectionIdsUseByActiveMorphTargets, bGPUSkinCacheEnabled, *MorphVertexBuffer);
+		LOD.UpdateMorphVertexBufferCPU(RHICmdList, DynamicData->ActiveMorphTargets, DynamicData->MorphTargetWeights, DynamicData->SectionIdsUseByActiveMorphTargets, bGPUSkinCacheEnabled, MorphVertexBuffer);
 	}
 }
 

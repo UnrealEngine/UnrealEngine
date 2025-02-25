@@ -460,6 +460,12 @@ public:
 	}
 	//~ End FSkeletalMeshObject Interface
 
+	/**
+	 * Calculate how many GPU compressed morph target sets are active.
+	 * This includes regular morph targets as well as external morph targets.
+	 */
+	int32 CalcNumActiveGPUMorphSets(FMorphVertexBuffer& MorphVertexBuffer, const FExternalMorphSets& ExternalMorphSets) const;
+
 	/** Check if a given morph set is active or not. If so, we will process it. */
 	bool IsExternalMorphSetActive(int32 MorphSetID, const FExternalMorphSet& MorphSet) const;
 
@@ -671,10 +677,10 @@ private:
 
 	void InitMorphResources();
 
-	void UpdateBufferData(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode);
+	void UpdateBoneData(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode);
 	void ProcessUpdatedDynamicData(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache, EGPUSkinCacheEntryMode Mode);
 
-	void UpdateMorphVertexBuffer(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode, FSkeletalMeshObjectLOD& LOD, const FSkeletalMeshLODRenderData& LODData, bool bGPUSkinCacheEnabled);
+	void UpdateMorphVertexBuffer(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode, FSkeletalMeshObjectLOD& LOD, const FSkeletalMeshLODRenderData& LODData, bool bGPUSkinCacheEnabled, FMorphVertexBuffer& MorphVertexBuffer);
 
 	bool IsRayTracingSkinCacheUpdateNeeded() const
 	{
@@ -688,11 +694,8 @@ private:
 #endif
 	}
 
-	bool IsSkinCacheEnabled(EGPUSkinCacheEntryMode Mode) const;
-
 	FSkeletalMeshUpdateHandle UpdateHandle;
 
-	FMorphVertexBuffer* MorphVertexBuffer = nullptr;
 	bool bMorphResourcesInitialized = false;
 	bool bMorphNeedsUpdate = false;
 
