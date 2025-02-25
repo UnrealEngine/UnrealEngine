@@ -12,11 +12,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "UObject/GCObject.h"
 #include "UObject/WeakObjectPtr.h"
-#include "Containers/ConsumeAllMpmcQueue.h"
-#include "Containers/StripedMap.h"
 #include "Templates/Function.h"
-
-#include <atomic>
 
 #if WITH_PYTHON
 
@@ -394,7 +390,7 @@ public:
 	const IPyWrapperInlineStructFactory* GetInlineStructFactory(const FTopLevelAssetPath& StructName) const;
 
 	/** Generate a wrapped type for all currently available Unreal types */
-	void GenerateWrappedTypes(bool bAllowMultithreadedGeneration = false);
+	void GenerateWrappedTypes();
 
 	/** Generate a wrapped type for all available Unreal types in the given Unreal module */
 	void GenerateWrappedTypesForModule(const FName ModuleName);
@@ -490,9 +486,6 @@ public:
 	void GenerateStubCodeForWrappedTypes(const EPyOnlineDocsFilterFlags InDocGenFlags = EPyOnlineDocsFilterFlags::IncludeNone) const;
 
 private:
-	/** Call the game-thread only logic */
-	void ExecutePostInitOnGameThread();
-
 	/** Gather any types referenced by the given property are still need to be wrapped for use in Python */
 	void GatherWrappedTypesForPropertyReferences(const FProperty* InProp, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences) const;
 
@@ -508,50 +501,44 @@ private:
 	FPyWrapperTypeRegistry();
 
 	/** True if we can register inline struct factories, False if we've already started generating types */
-	std::atomic<bool> bCanRegisterInlineStructFactories;
+	bool bCanRegisterInlineStructFactories;
 
 	/** Map from the Unreal struct name to the factory data for an inline struct (ie, a struct known at compile time that will allocate its instance data inlined within the Python object) */
 	TMap<FTopLevelAssetPath, TSharedPtr<const IPyWrapperInlineStructFactory>> InlineStructFactories;
 
-	// Good balance for high core count CPUs.
-	static constexpr int32 StripeCount = 32;
-
 	/** Map from the Python wrapped type name to the Unreal type name it was generated from (for conflict detection) */
-	typedef TStripedMap<StripeCount, FString, FSoftObjectPath, FDefaultSetAllocator, PyGenUtil::FCaseSensitiveStringMapFuncs<FSoftObjectPath>> FCaseSensitiveStringToNameMap;
+	typedef TMap<FString, FSoftObjectPath, FDefaultSetAllocator, PyGenUtil::FCaseSensitiveStringMapFuncs<FSoftObjectPath>> FCaseSensitiveStringToNameMap;
 	FCaseSensitiveStringToNameMap PythonWrappedTypeNameToUnrealTypeName;
 
 	/** Map from the Unreal class name to the Python type */
-	TStripedMap<StripeCount, FSoftObjectPath, PyTypeObject*> PythonWrappedClasses;
+	TMap<FSoftObjectPath, PyTypeObject*> PythonWrappedClasses;
 
 	/** Map from the Unreal struct name to the Python type */
-	TStripedMap<StripeCount, FSoftObjectPath, PyTypeObject*> PythonWrappedStructs;
+	TMap<FSoftObjectPath, PyTypeObject*> PythonWrappedStructs;
 
 	/** Map from the Unreal enum name to the Python type */
-	TStripedMap<StripeCount, FSoftObjectPath, PyTypeObject*> PythonWrappedEnums;
+	TMap<FSoftObjectPath, PyTypeObject*> PythonWrappedEnums;
 
 	/** Map from the Unreal delegate signature name to the Python type */
-	TStripedMap<StripeCount, FSoftObjectPath, PyTypeObject*> PythonWrappedDelegates;
+	TMap<FSoftObjectPath, PyTypeObject*> PythonWrappedDelegates;
 
 	/** Map from the Unreal type name to the generated Python type data */
-	TStripedMap<StripeCount, FSoftObjectPath, TSharedPtr<PyGenUtil::FGeneratedWrappedType>> GeneratedWrappedTypes;
+	TMap<FSoftObjectPath, TSharedPtr<PyGenUtil::FGeneratedWrappedType>> GeneratedWrappedTypes;
 
 	/** Map from the Unreal module name to its generated type names (names are the Unreal names) */
-	TStripedMultiMap<StripeCount, FName, FSoftObjectPath> GeneratedWrappedTypesForModule;
+	TMultiMap<FName, FSoftObjectPath> GeneratedWrappedTypesForModule;
 
 	/** Map make func name to the meta data of the struct to make. Used when meta 'HasNativeMake' references a function not loaded yet. */
-	TStripedMap<StripeCount, FString, TSharedPtr<FPyWrapperStructMetaData>> UnresolvedMakeFuncs;
+	TMap<FString, TSharedPtr<FPyWrapperStructMetaData>> UnresolvedMakeFuncs;
 
 	/** Map break func name to the meta data of the struct to break. Used when meta 'HasNativeBreak' references a function not loaded yet. */
-	TStripedMap<StripeCount, FString, TSharedPtr<FPyWrapperStructMetaData>> UnresolvedBreakFuncs;
+	TMap<FString, TSharedPtr<FPyWrapperStructMetaData>> UnresolvedBreakFuncs;
 
 	/** Array of generated Python type data that has been orphaned (due to its owner module being unloaded/reloaded) */
 	TArray<TSharedPtr<PyGenUtil::FGeneratedWrappedType>> OrphanedWrappedTypes;
 
 	/** Array of information about native Python modules */
 	TArray<PyGenUtil::FNativePythonModule> NativePythonModules;
-
-	/** Functions to be called on the game thread after or during a multi-threaded generation pass. */
-	UE::TConsumeAllMpmcQueue<TFunction<void ()>> RegisteredPostInitForGameThread;
 
 	/** Callback for when a Python module is dirtied */
 	FOnModuleDirtied OnModuleDirtiedDelegate;
