@@ -1763,6 +1763,13 @@ const TArray<uint8>& FVulkanRayTracingPipelineState::GetShaderHandles(EShaderFre
 	return GetShaderData(Frequency).ShaderHandles;
 }
 
+FVulkanRayTracingCompactedSizeQueryPool::FVulkanRayTracingCompactedSizeQueryPool(FVulkanDevice& InDevice, uint32 InMaxQueries)
+	: FVulkanQueryPool(InDevice, InMaxQueries, EVulkanQueryPoolType::ASCompactedSize)
+{
+	QueryOutput.SetNumZeroed(InMaxQueries);
+	VulkanRHI::vkResetQueryPoolEXT(InDevice.GetInstanceHandle(), QueryPool, 0, MaxQueries);
+}
+
 void FVulkanRayTracingCompactedSizeQueryPool::EndBatch(FVulkanCommandListContext& CommandContext)
 {
 	SyncPoint = CommandContext.GetContextSyncPoint();

@@ -317,11 +317,7 @@ public:
 class FVulkanRayTracingCompactedSizeQueryPool : public FVulkanQueryPool
 {
 public:
-	FVulkanRayTracingCompactedSizeQueryPool(FVulkanDevice& InDevice, uint32 InMaxQueries)
-		: FVulkanQueryPool(InDevice, InMaxQueries, EVulkanQueryPoolType::ASCompactedSize)
-	{
-		QueryOutput.SetNumZeroed(InMaxQueries);
-	}
+	FVulkanRayTracingCompactedSizeQueryPool(FVulkanDevice& InDevice, uint32 InMaxQueries);
 
 	void EndBatch(FVulkanCommandListContext& CommandContext);
 	bool TryGetResults(uint32 NumResults);
