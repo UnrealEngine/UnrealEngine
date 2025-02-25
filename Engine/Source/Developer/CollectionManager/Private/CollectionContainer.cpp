@@ -1546,7 +1546,7 @@ bool FCollectionContainer::AddToCollection(FName CollectionName, ECollectionShar
 			// Failed to add, all of the objects were already in the collection
 			if (OutError)
 			{
-				*OutError = LOCTEXT("Error_AlreadyInCollection", "All of the assets were already in the collection.");
+				*OutError = FText::Format(LOCTEXT("Error_AlreadyInCollection", "The selected {0}|plural(one=item,other=items) {0}|plural(one=has,other=have) already been added to '{1}'"), ObjectPaths.Num(), FText::FromName(CollectionName));
 			}
 			return false;
 		}

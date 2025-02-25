@@ -34,13 +34,23 @@ enum class EContentBrowserIsFolderVisibleFlags : uint8;
 enum class EContentBrowserItemAttributeFilter : uint8;
 enum class EContentBrowserItemCategoryFilter : uint8;
 
+
 namespace ContentBrowserUtils
 {
 	// Import the functions that were moved into the more common AssetViewUtils namespace
 	using namespace AssetViewUtils;
 
+	// Display Message type, mainly used to decide the icon to use
+	enum class EDisplayMessageType
+	{
+		Successful,
+		Info,
+		Warning,
+		Error
+	};
+
 	/** Displays a modeless message at the specified anchor. It is fine to specify a zero-size anchor, just use the top and left fields */
-	void DisplayMessage(const FText& Message, const FSlateRect& ScreenAnchor, const TSharedRef<SWidget>& ParentContent);
+	void DisplayMessage(const FText& Message, const FSlateRect& ScreenAnchor, const TSharedRef<SWidget>& ParentContent, EDisplayMessageType InMessageType);
 
 	/** Displays a modeless message asking yes or no type question */
 	void DisplayConfirmationPopup(const FText& Message, const FText& YesString, const FText& NoString, const TSharedRef<SWidget>& ParentContent, const FOnClicked& OnYesClicked, const FOnClicked& OnNoClicked = FOnClicked());

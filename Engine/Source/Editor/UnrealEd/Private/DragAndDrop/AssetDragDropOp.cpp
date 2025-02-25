@@ -131,6 +131,9 @@ TSharedPtr<SWidget> FAssetDragDropOp::GetDefaultDecorator() const
 
 	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
+		static const FMargin AssetNumberSlotMargin = FMargin(6, 0, 0, 6);
+		static constexpr int32 OverlayMinOrFixedSize = 16.f;
+
 		return SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("ContentBrowser.DragDropBackground"))
 				.Padding(0.f)
@@ -154,17 +157,24 @@ TSharedPtr<SWidget> FAssetDragDropOp::GetDefaultDecorator() const
 							]
 
 							+SOverlay::Slot()
-							.HAlign(HAlign_Center)
-							.VAlign(VAlign_Top)
-							.Padding(FMargin(0, 4, 0, 0))
+							.HAlign(HAlign_Left)
+							.VAlign(VAlign_Bottom)
+							.Padding(AssetNumberSlotMargin)
 							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-								.Visibility(TotalCount > 1 ? EVisibility::Visible : EVisibility::Collapsed)
-								.Content()
+								SNew(SBox)
+								.MinDesiredWidth(OverlayMinOrFixedSize)
+								.HeightOverride(OverlayMinOrFixedSize)
 								[
-									SNew(STextBlock)
-									.Text(FText::AsNumber(TotalCount))
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("ContentBrowser.DragDropAssetNumbersBorder"))
+									.Visibility(TotalCount > 1 ? EVisibility::Visible : EVisibility::Collapsed)
+									.HAlign(HAlign_Center)
+									.VAlign(VAlign_Center)
+									[
+										SNew(STextBlock)
+										.Font(FAppStyle::GetFontStyle("AssetThumbnail.StatusOverflowFont"))
+										.Text(FText::Format(NSLOCTEXT("AssetDragDropOp", "AssetDragAndDropNumber", "+{0}"), FText::AsNumber(TotalCount)))
+									]
 								]
 							]
 						]

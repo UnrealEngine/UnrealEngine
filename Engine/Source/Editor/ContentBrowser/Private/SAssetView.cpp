@@ -5410,7 +5410,7 @@ void SAssetView::AssetRenameCommit(const TSharedPtr<FAssetViewItem>& Item, const
 	else if (!ErrorMessage.IsEmpty())
 	{
 		// Prompt the user with the reason the rename/creation failed
-		ContentBrowserUtils::DisplayMessage(ErrorMessage, MessageAnchor, SharedThis(this));
+		ContentBrowserUtils::DisplayMessage(ErrorMessage, MessageAnchor, SharedThis(this), ContentBrowserUtils::EDisplayMessageType::Error);
 	}
 
 	RenamingAsset.Reset();

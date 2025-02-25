@@ -74,6 +74,9 @@ private:
 	/** Return the folder widget or nullptr if the BrushName is not valid */
 	TSharedPtr<SWidget> GetFolderWidget() const;
 
+	/** Return the folder widget for DragAndDrop or nullptr if there is no basic folder widget  */
+	TSharedPtr<SWidget> GetFolderWidgetDragAndDrop() const;
+
 private:
 	FName FolderBrushName;
 	FName FolderShadowBrushName;

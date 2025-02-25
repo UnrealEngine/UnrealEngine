@@ -969,7 +969,7 @@ private:
 			.Visibility(this, &SAssetThumbnail::GetStatusOverflowVisibility)
 			[
 				SNew(STextBlock)
-				.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 9, "Bold"))
+				.Font(FAppStyle::GetFontStyle(Style, ".StatusOverflowFont"))
 				.Text(this, &SAssetThumbnail::GetStatusOverflowText)
 			];
 	}

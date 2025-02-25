@@ -93,6 +93,7 @@ public:
 	SLATE_BEGIN_ARGS( SContentBrowserPopup ){}
 
 		SLATE_ATTRIBUTE( FText, Message )
+		SLATE_ARGUMENT( ContentBrowserUtils::EDisplayMessageType, MessageType )
 
 	SLATE_END_ARGS()
 
@@ -100,6 +101,9 @@ public:
 	BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 	void Construct( const FArguments& InArgs )
 	{
+		Message = InArgs._Message;
+		MessageType = InArgs._MessageType;
+
 		ChildSlot
 		[
 			SNew(SBorder)
@@ -116,7 +120,7 @@ public:
 				.Padding(0.f, 0.f, 4.f, 0.f)
 				[
 					SNew(SImage)
-					.Image(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.PopupMessageIcon"))
+					.Image(this, &SContentBrowserPopup::GetDisplayMessageIconBrush)
 				]
 
 				+SHorizontalBox::Slot()
@@ -132,9 +136,38 @@ public:
 	}
 	END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-	static void DisplayMessage( const FText& Message, const FSlateRect& ScreenAnchor, TSharedRef<SWidget> ParentContent )
+	const FSlateBrush* GetDisplayMessageIconBrush() const
 	{
-		TSharedRef<SContentBrowserPopup> PopupContent = SNew(SContentBrowserPopup) .Message(Message);
+		FName BrushName = FName(TEXT(""));
+		switch (MessageType)
+		{
+			case ContentBrowserUtils::EDisplayMessageType::Successful:
+				BrushName = FName(TEXT("ContentBrowser.PopupMessageIcon.Check"));
+				break;
+
+			case ContentBrowserUtils::EDisplayMessageType::Info:
+				BrushName = FName(TEXT("ContentBrowser.PopupMessageIcon.Info"));
+				break;
+
+			case ContentBrowserUtils::EDisplayMessageType::Warning:
+				BrushName = FName(TEXT("Icons.Warning.Solid"));
+				break;
+
+			case ContentBrowserUtils::EDisplayMessageType::Error:
+				BrushName = FName(TEXT("Icons.Error.Solid"));
+				break;
+
+			default:
+				break;
+		}
+		return UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush(BrushName);
+	}
+
+	static void DisplayMessage( const FText& Message, const FSlateRect& ScreenAnchor, TSharedRef<SWidget> ParentContent, ContentBrowserUtils::EDisplayMessageType InMessageType )
+	{
+		TSharedRef<SContentBrowserPopup> PopupContent = SNew(SContentBrowserPopup)
+			.Message(Message)
+			.MessageType(InMessageType);
 
 		const FVector2D ScreenLocation = FVector2D(ScreenAnchor.Left, ScreenAnchor.Top);
 		const bool bFocusImmediately = true;
@@ -174,6 +207,8 @@ private:
 	}
 
 private:
+	ContentBrowserUtils::EDisplayMessageType MessageType = ContentBrowserUtils::EDisplayMessageType::Info;
+	TAttribute<FText> Message;
 	TWeakPtr<IMenu> Menu;
 };
 
@@ -306,9 +341,9 @@ private:
 };
 
 
-void ContentBrowserUtils::DisplayMessage(const FText& Message, const FSlateRect& ScreenAnchor, const TSharedRef<SWidget>& ParentContent)
+void ContentBrowserUtils::DisplayMessage(const FText& Message, const FSlateRect& ScreenAnchor, const TSharedRef<SWidget>& ParentContent, EDisplayMessageType InMessageType)
 {
-	SContentBrowserPopup::DisplayMessage(Message, ScreenAnchor, ParentContent);
+	SContentBrowserPopup::DisplayMessage(Message, ScreenAnchor, ParentContent, InMessageType);
 }
 
 void ContentBrowserUtils::DisplayConfirmationPopup(const FText& Message, const FText& YesString, const FText& NoString, const TSharedRef<SWidget>& ParentContent, const FOnClicked& OnYesClicked, const FOnClicked& OnNoClicked)

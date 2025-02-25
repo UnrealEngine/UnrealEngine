@@ -1078,7 +1078,8 @@ void SCollectionView::DeleteCollectionItems( const TArray<TSharedPtr<FCollection
 			ContentBrowserUtils::DisplayMessage(
 				FText::Format( LOCTEXT("CollectionDestroyFailed", "Failed to destroy collection. {0}"), Error),
 				MessageAnchor,
-				CollectionTreePtr.ToSharedRef()
+				CollectionTreePtr.ToSharedRef(),
+				ContentBrowserUtils::EDisplayMessageType::Error
 				);
 		}
 	}
@@ -1283,7 +1284,7 @@ FReply SCollectionView::HandleDragDropOnCollectionTree(const FGeometry& Geometry
 					NAME_None, ECollectionShareType::CST_All, &Error
 					))
 			{
-				ContentBrowserUtils::DisplayMessage(Error, Geometry.GetLayoutBoundingRect(), SharedThis(this));
+				ContentBrowserUtils::DisplayMessage(Error, Geometry.GetLayoutBoundingRect(), SharedThis(this), ContentBrowserUtils::EDisplayMessageType::Error);
 			}
 		}
 
@@ -1384,7 +1385,7 @@ FReply SCollectionView::HandleDragDropOnCollectionItem(TSharedRef<FCollectionIte
 					CollectionItem->CollectionName, CollectionItem->CollectionType, &Error
 					))
 			{
-				ContentBrowserUtils::DisplayMessage(Error, Geometry.GetLayoutBoundingRect(), SharedThis(this));
+				ContentBrowserUtils::DisplayMessage(Error, Geometry.GetLayoutBoundingRect(), SharedThis(this), ContentBrowserUtils::EDisplayMessageType::Error);
 			}
 		}
 
@@ -1405,22 +1406,32 @@ FReply SCollectionView::HandleDragDropOnCollectionItem(TSharedRef<FCollectionIte
 		const double BeginTimeSec = FPlatformTime::Seconds();
 		int32 NumAdded = 0;
 		FText Message;
+		ContentBrowserUtils::EDisplayMessageType MessageType = ContentBrowserUtils::EDisplayMessageType::Info;
 		if (CollectionItem->CollectionContainer->AddToCollection(
 				CollectionItem->CollectionName, CollectionItem->CollectionType, ObjectPaths, &NumAdded, &Message))
 		{
-			if (DroppedAssets.Num() == 1)
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 			{
-				FFormatNamedArguments Args;
-				Args.Add(TEXT("AssetName"), FText::FromName(DroppedAssets[0].AssetName));
-				Args.Add(TEXT("CollectionName"), FText::FromName(CollectionItem->CollectionName));
-				Message = FText::Format(LOCTEXT("CollectionAssetAdded", "Added {AssetName} to {CollectionName}"), Args);
+				Message = FText::Format(LOCTEXT("AddingToCollection", "{0} {0}|plural(one=item,other=items) added to '{1}'"), NumAdded, FText::FromName(CollectionItem->CollectionName));
+				MessageType = ContentBrowserUtils::EDisplayMessageType::Successful;
 			}
 			else
 			{
-				FFormatNamedArguments Args;
-				Args.Add(TEXT("Number"), NumAdded);
-				Args.Add(TEXT("CollectionName"), FText::FromName(CollectionItem->CollectionName));
-				Message = FText::Format(LOCTEXT("CollectionAssetsAdded", "Added {Number} asset(s) to {CollectionName}"), Args);
+				if (DroppedAssets.Num() == 1)
+				{
+					FFormatNamedArguments Args;
+					Args.Add(TEXT("AssetName"), FText::FromName(DroppedAssets[0].AssetName));
+					Args.Add(TEXT("CollectionName"), FText::FromName(CollectionItem->CollectionName));
+					Message = FText::Format(LOCTEXT("CollectionAssetAdded", "Added {AssetName} to {CollectionName}"), Args);
+				}
+				else
+				{
+					FFormatNamedArguments Args;
+					Args.Add(TEXT("Number"), NumAdded);
+					Args.Add(TEXT("CollectionName"), FText::FromName(CollectionItem->CollectionName));
+					Message = FText::Format(LOCTEXT("CollectionAssetsAdded", "Added {Number} asset(s) to {CollectionName}"), Args);
+				}
+				MessageType = ContentBrowserUtils::EDisplayMessageType::Info;
 			}
 
 			const double DurationSec = FPlatformTime::Seconds() - BeginTimeSec;
@@ -1436,7 +1447,7 @@ FReply SCollectionView::HandleDragDropOnCollectionItem(TSharedRef<FCollectionIte
 		}
 
 		// Added items to the collection or failed. Either way, display the message.
-		ContentBrowserUtils::DisplayMessage(Message, Geometry.GetLayoutBoundingRect(), SharedThis(this));
+		ContentBrowserUtils::DisplayMessage(Message, Geometry.GetLayoutBoundingRect(), SharedThis(this), MessageType);
 
 		return FReply::Handled();
 	}
