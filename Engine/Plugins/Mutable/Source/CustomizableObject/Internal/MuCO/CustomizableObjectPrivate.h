@@ -1848,6 +1848,6 @@ public:
 	
 	static constexpr int32 CurrentSupportedVersion = ECustomizableObjectVersions::LastCustomizableObjectVersion;
 	
-	static constexpr int32 DerivedDataVersion = 4;
+	static constexpr int32 DerivedDataVersion = 5;
 };
 
