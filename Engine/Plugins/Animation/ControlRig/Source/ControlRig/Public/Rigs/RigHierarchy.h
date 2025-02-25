@@ -2878,7 +2878,7 @@ public:
 			}
 			else
 			{
-				FRotator Rotator = GetControlPreferredRotator(InControlElement);
+				FRotator Rotator = GetControlPreferredRotator(InControlElement, bIsInitial);
 				EulerAngle = FVector(Rotator.Roll, Rotator.Pitch, Rotator.Yaw);
 			}
 		}
