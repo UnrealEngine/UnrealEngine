@@ -688,9 +688,9 @@ namespace PyGenUtil
 
 		virtual ~FGeneratedWrappedType() = default;
 
-		FGeneratedWrappedType(FGeneratedWrappedType&&) = default;
+		FGeneratedWrappedType(FGeneratedWrappedType&&) = delete;
 		FGeneratedWrappedType(const FGeneratedWrappedType&) = delete;
-		FGeneratedWrappedType& operator=(FGeneratedWrappedType&&) = default;
+		FGeneratedWrappedType& operator=(FGeneratedWrappedType&&) = delete;
 		FGeneratedWrappedType& operator=(const FGeneratedWrappedType&) = delete;
 
 		/** Called to ready the generated type with Python */
@@ -725,15 +725,53 @@ namespace PyGenUtil
 
 		/** What is the current finalization state of this generated type? */
 		EFinalizedState FinalizedState = EFinalizedState::Initial;
+
+		/* Per-object lock used during the construction phase */
+		struct FDebuggableMutex
+		{
+			// We should never go above 1 lock per stack because
+			// going recursive on those lock will create a very deadlock
+			// prone situation when run under multiple thread that will
+			// be hard to repro depending on the order in which things
+			// are recursed into.
+			static int32& GetThreadLocal()
+			{
+				static thread_local int32 StackLockCount = 0;
+				return StackLockCount;
+			}
+
+			UE::FMutex Mutex;
+			uint32     OwnerThreadId = 0;
+
+			void Lock()
+			{
+				check(GetThreadLocal() == 0);
+				Mutex.Lock();
+				GetThreadLocal()++;
+				check(OwnerThreadId == 0);
+				OwnerThreadId = FPlatformTLS::GetCurrentThreadId();
+			}
+
+			void Unlock()
+			{
+				OwnerThreadId = 0;
+				check(GetThreadLocal() == 1);
+				GetThreadLocal()--;
+				Mutex.Unlock();
+			}
+		} Lock;
+
+		/* Used to atomically publish readyness of this object */
+		std::atomic<bool> bIsReadyForUse;
 	};
 
 	/** Stores the data needed by a runtime generated Python struct type */
 	struct FGeneratedWrappedStructType : public FGeneratedWrappedType, public TGeneratedWrappedDynamicMethodsMixin<FGeneratedWrappedStructType>, public TGeneratedWrappedDynamicConstantsMixin<FGeneratedWrappedStructType>
 	{
 		FGeneratedWrappedStructType() = default;
-		FGeneratedWrappedStructType(FGeneratedWrappedStructType&&) = default;
+		FGeneratedWrappedStructType(FGeneratedWrappedStructType&&) = delete;
 		FGeneratedWrappedStructType(const FGeneratedWrappedStructType&) = delete;
-		FGeneratedWrappedStructType& operator=(FGeneratedWrappedStructType&&) = default;
+		FGeneratedWrappedStructType& operator=(FGeneratedWrappedStructType&&) = delete;
 		FGeneratedWrappedStructType& operator=(const FGeneratedWrappedStructType&) = delete;
 
 		/** Internal version of Finalize, called before readying the type with Python */
@@ -753,9 +791,9 @@ namespace PyGenUtil
 	struct FGeneratedWrappedClassType : public FGeneratedWrappedType, public TGeneratedWrappedDynamicMethodsMixin<FGeneratedWrappedStructType>, public TGeneratedWrappedDynamicConstantsMixin<FGeneratedWrappedStructType>
 	{
 		FGeneratedWrappedClassType() = default;
-		FGeneratedWrappedClassType(FGeneratedWrappedClassType&&) = default;
+		FGeneratedWrappedClassType(FGeneratedWrappedClassType&&) = delete;
 		FGeneratedWrappedClassType(const FGeneratedWrappedClassType&) = delete;
-		FGeneratedWrappedClassType& operator=(FGeneratedWrappedClassType&&) = default;
+		FGeneratedWrappedClassType& operator=(FGeneratedWrappedClassType&&) = delete;
 		FGeneratedWrappedClassType& operator=(const FGeneratedWrappedClassType&) = delete;
 
 		/** Internal version of Finalize, called before readying the type with Python */
@@ -784,9 +822,9 @@ namespace PyGenUtil
 	struct FGeneratedWrappedEnumEntry
 	{
 		FGeneratedWrappedEnumEntry() = default;
-		FGeneratedWrappedEnumEntry(FGeneratedWrappedEnumEntry&&) = default;
+		FGeneratedWrappedEnumEntry(FGeneratedWrappedEnumEntry&&) = delete;
 		FGeneratedWrappedEnumEntry(const FGeneratedWrappedEnumEntry&) = default;
-		FGeneratedWrappedEnumEntry& operator=(FGeneratedWrappedEnumEntry&&) = default;
+		FGeneratedWrappedEnumEntry& operator=(FGeneratedWrappedEnumEntry&&) = delete;
 		FGeneratedWrappedEnumEntry& operator=(const FGeneratedWrappedEnumEntry&) = default;
 
 		/** The name of the entry */
@@ -803,9 +841,9 @@ namespace PyGenUtil
 	struct FGeneratedWrappedEnumType : public FGeneratedWrappedType
 	{
 		FGeneratedWrappedEnumType() = default;
-		FGeneratedWrappedEnumType(FGeneratedWrappedEnumType&&) = default;
+		FGeneratedWrappedEnumType(FGeneratedWrappedEnumType&&) = delete;
 		FGeneratedWrappedEnumType(const FGeneratedWrappedEnumType&) = delete;
-		FGeneratedWrappedEnumType& operator=(FGeneratedWrappedEnumType&&) = default;
+		FGeneratedWrappedEnumType& operator=(FGeneratedWrappedEnumType&&) = delete;
 		FGeneratedWrappedEnumType& operator=(const FGeneratedWrappedEnumType&) = delete;
 
 		/** Internal version of Finalize, called after readying the type with Python */

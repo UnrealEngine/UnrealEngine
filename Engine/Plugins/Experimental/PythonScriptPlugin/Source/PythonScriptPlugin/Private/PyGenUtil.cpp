@@ -81,7 +81,7 @@ const FName NativeMakeFuncMetaDataKey = TEXT("NativeMakeFunc");
 const FName ReturnValueKey = TEXT("ReturnValue");
 const TCHAR* HiddenMetaDataKey = TEXT("Hidden");
 
-TSharedPtr<IBreakIterator> NameBreakIterator;
+static thread_local TSharedPtr<IBreakIterator> NameBreakIterator;
 static ETypeHintingMode GTypeHintingMode = ETypeHintingMode::Off; // Use through SetTypeHintingMode()/IsTypeHintingEnabled()
 
 
@@ -528,20 +528,21 @@ void FGeneratedWrappedPropertyDoc::AppendDocString(const TArray<FGeneratedWrappe
 		return;
 	}
 
+	TStringBuilder<4096> Buffer;
 	if (!OutStr.IsEmpty())
 	{
 		if (OutStr[OutStr.Len() - 1] != TEXT('\n'))
 		{
-			OutStr += LINE_TERMINATOR;
+			Buffer += LINE_TERMINATOR;
 		}
 	}
 
-	OutStr += LINE_TERMINATOR TEXT("**Editor Properties:** (see get_editor_property/set_editor_property)") LINE_TERMINATOR;
+	Buffer += LINE_TERMINATOR TEXT("**Editor Properties:** (see get_editor_property/set_editor_property)") LINE_TERMINATOR;
 	for (const FGeneratedWrappedPropertyDoc& Doc : InDocs)
 	{
-		OutStr += LINE_TERMINATOR TEXT("- ``");  // add as a list and code style
-		OutStr += Doc.PythonPropName;
-		OutStr += TEXT("`` ");
+		Buffer += LINE_TERMINATOR TEXT("- ``");  // add as a list and code style
+		Buffer += Doc.PythonPropName;
+		Buffer += TEXT("`` ");
 
 		bool bMultipleLines = false;
 
@@ -552,7 +553,7 @@ void FGeneratedWrappedPropertyDoc::AppendDocString(const TArray<FGeneratedWrappe
 		{
 			if (bMultipleLines)
 			{
-				OutStr += LINE_TERMINATOR TEXT("  ");
+				Buffer += LINE_TERMINATOR TEXT("  ");
 			}
 			bMultipleLines = true;
 
@@ -562,7 +563,7 @@ void FGeneratedWrappedPropertyDoc::AppendDocString(const TArray<FGeneratedWrappe
 				++EditorDocStringParseIndex;
 			}
 
-			OutStr += EditorDocString.Mid(LineStartIndex, EditorDocStringParseIndex - LineStartIndex);
+			Buffer += EditorDocString.Mid(LineStartIndex, EditorDocStringParseIndex - LineStartIndex);
 
 			if (EditorDocStringParseIndex + 1 < EditorDocString.Len() && EditorDocString[EditorDocStringParseIndex] == TEXT('\r') && EditorDocString[EditorDocStringParseIndex + 1] == TEXT('\n'))
 			{
@@ -574,6 +575,8 @@ void FGeneratedWrappedPropertyDoc::AppendDocString(const TArray<FGeneratedWrappe
 			}
 		}
 	}
+
+	OutStr += Buffer.ToString();
 }
 
 
@@ -650,13 +653,15 @@ bool FGeneratedWrappedType::Finalize()
 			bSuccess = true;
 		}
 		FinalizedState = EFinalizedState::Finalized;
-	}
 
-	if (bSuccess)
-	{
-		Finalize_PostReady();
-		FPyWrapperBaseMetaData::SetMetaData(&PyType, MetaData.Get());
-		return true;
+		// Run these under the same GIL as above since we're going to need it in both functions below
+		// and it will avoid 2 more locks in rapid successions.
+		if (bSuccess)
+		{
+			Finalize_PostReady();
+			FPyWrapperBaseMetaData::SetMetaData(&PyType, MetaData.Get());
+			return true;
+		}
 	}
 
 	return false;
