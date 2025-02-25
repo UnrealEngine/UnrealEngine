@@ -134,18 +134,89 @@ namespace UE::Dataflow::SubGraphNodes::Private
 		// AnyType require special treatment to make sure we give a concrete type
 		if (Connection.IsAnyType())
 		{
-			if (ConnectionProperty->GetClass()->IsChildOf(FStructProperty::StaticClass()))
+			EPropertyBagPropertyType PropertyType = EPropertyBagPropertyType::Count;
+
+			using namespace UE::Dataflow;
+			const FName Type = Connection.GetType();
+			if (Type == GetTypeName<bool>())
 			{
-				if (const FStructProperty* StructProperty = CastField<FStructProperty>(ConnectionProperty))
+				PropertyType = EPropertyBagPropertyType::Bool;
+			}
+			else if (Type == GetTypeName<int32>())
+			{
+				PropertyType = EPropertyBagPropertyType::Int32;
+			}
+			else if (Type == GetTypeName<int64>())
+			{
+				PropertyType = EPropertyBagPropertyType::Int64;
+			}
+			else if (Type == GetTypeName<uint32>())
+			{
+				PropertyType = EPropertyBagPropertyType::UInt32;
+			}
+			else if (Type == GetTypeName<uint64>())
+			{
+				PropertyType = EPropertyBagPropertyType::UInt64;
+			}
+			else if (Type == GetTypeName<float>())
+			{
+				PropertyType = EPropertyBagPropertyType::Float;
+			}
+			else if (Type == GetTypeName<double>())
+			{
+				PropertyType = EPropertyBagPropertyType::Double;
+			}
+			else if (Type == GetTypeName<FName>())
+			{
+				PropertyType = EPropertyBagPropertyType::Name;
+			}
+			else if (Type == GetTypeName<FString>())
+			{
+				PropertyType = EPropertyBagPropertyType::String;
+			}
+			else if (Type == GetTypeName<FText>())
+			{
+				PropertyType = EPropertyBagPropertyType::Text;
+			}
+			else
+			{
+				const FString TypeStr(Type.ToString());
+				if (TypeStr.StartsWith("U"))
 				{
-					if (const bool bInheritsFromAnyType = StructProperty->Struct->IsChildOf<FDataflowAnyType>())
+					// Nothing for now and use thefallback - may need fixing if we find there's an issue with that code path 
+				}
+				else if (TypeStr.StartsWith("F"))
+				{
+					static UPackage* CoreUObjectPkg = FindObjectChecked<UPackage>(nullptr, TEXT("/Script/CoreUObject"));
+					const FName ShortTypeName(TypeStr.RightChop(1));
+					UScriptStruct* Result = (UScriptStruct*)StaticFindObjectFastInternal(UScriptStruct::StaticClass(), CoreUObjectPkg, ShortTypeName, false, RF_NoFlags, EInternalObjectFlags::None);
+					if (Result)
 					{
-						for (TFieldIterator<FProperty> FieldIt(StructProperty->Struct); FieldIt; ++FieldIt)
+						return FPropertyBagPropertyDesc(Connection.GetName(), EPropertyBagPropertyType::Struct, Result);
+					}
+				}
+			}
+
+			if (PropertyType != EPropertyBagPropertyType::Count)
+			{
+				return FPropertyBagPropertyDesc(Connection.GetName(), PropertyType);
+			}
+			else
+			{
+				// Fallback let's use the AnyType default (Value) type
+				if (ConnectionProperty->GetClass()->IsChildOf(FStructProperty::StaticClass()))
+				{
+					if (const FStructProperty* StructProperty = CastField<FStructProperty>(ConnectionProperty))
+					{
+						if (const bool bInheritsFromAnyType = StructProperty->Struct->IsChildOf<FDataflowAnyType>())
 						{
-							FProperty* Prop = *FieldIt;
-							if (Prop->GetFName() == "Value")
+							for (TFieldIterator<FProperty> FieldIt(StructProperty->Struct); FieldIt; ++FieldIt)
 							{
-								return FPropertyBagPropertyDesc(Connection.GetName(), Prop);
+								FProperty* Prop = *FieldIt;
+								if (Prop->GetFName() == "Value")
+								{
+									return FPropertyBagPropertyDesc(Connection.GetName(), Prop);
+								}
 							}
 						}
 					}

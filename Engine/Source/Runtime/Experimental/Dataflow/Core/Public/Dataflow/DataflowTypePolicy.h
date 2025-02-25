@@ -16,6 +16,13 @@ struct TDataflowPolicyTypeName
 {
 };
 
+namespace UE::Dataflow
+{
+	template<typename T>
+	FName GetTypeName() { return TDataflowPolicyTypeName<T>::GetName(); }
+}
+
+
 // special version for void 
 template<>
 struct TDataflowPolicyTypeName<void>
