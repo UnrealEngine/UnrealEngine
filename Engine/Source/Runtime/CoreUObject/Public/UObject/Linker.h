@@ -425,8 +425,8 @@ public:
 	/** If true, filter out exports that are for servers but not clients */
 	bool					FilterServerButNotClient;
 
-	/** The SHA1 key generator for this package, if active */
-	class FSHA1*			ScriptSHA;
+	UE_DEPRECATED(5.6, "No longer supported. Contact Epic if you need this functionality.")
+	class FSHA1*			ScriptSHA = nullptr;
 
 	/** Constructor. */
 	FLinker(ELinkerType::Type InType, UPackage* InRoot);
@@ -555,23 +555,11 @@ public:
 		return FString();
 	}
 
-	/**
-	 * Tell this linker to start SHA calculations
-	 */
+	UE_DEPRECATED(5.6, "No longer supported. Contact Epic if you need this functionality.")
 	void StartScriptSHAGeneration();
-
-	/**
-	 * If generating a script SHA key, update the key with this script code
-	 *
-	 * @param ScriptCode Code to SHAify
-	 */
+	UE_DEPRECATED(5.6, "No longer supported. Contact Epic if you need this functionality.")
 	void UpdateScriptSHAKey(const TArray<uint8>& ScriptCode);
-
-	/**
-	 * After generating the SHA key for all of the 
-	 *
-	 * @param OutKey Storage for the key bytes (20 bytes)
-	 */
+	UE_DEPRECATED(5.6, "No longer supported. Contact Epic if you need this functionality.")
 	void GetScriptSHAKey(uint8* OutKey);
 
 	/**

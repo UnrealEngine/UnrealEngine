@@ -138,6 +138,7 @@ public:
 	TArray<TUniqueFunction<void(const FPackagePath& PackagePath, FObjectPostSaveContext ObjectSaveContext)>> PostSaveCallbacks;
 
 	/** A mapping of package name to generated script SHA keys */
+	UE_DEPRECATED(5.6, "No longer supported, contact Epic if you need this functionality.")
 	COREUOBJECT_API static TMap<FString, TArray<uint8> > PackagesToScriptSHAMap;
 
 	/** Constructor for file writer */

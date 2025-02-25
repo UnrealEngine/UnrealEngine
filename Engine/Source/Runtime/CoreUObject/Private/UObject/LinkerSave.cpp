@@ -27,8 +27,9 @@
 	FLinkerSave.
 ----------------------------------------------------------------------------*/
 
-/** A mapping of package name to generated script SHA keys */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TMap<FString, TArray<uint8> > FLinkerSave::PackagesToScriptSHAMap;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FLinkerSave::FLinkerSave(UPackage* InParent, const TCHAR* InFilename, bool bForceByteSwapping, bool bInSaveUnversioned)
 :	FLinker(ELinkerType::Save, InParent)

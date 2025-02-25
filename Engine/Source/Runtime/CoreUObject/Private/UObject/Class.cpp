@@ -2410,6 +2410,8 @@ void UStruct::Serialize(FArchive& Ar)
 			int32 iCode = 0;
 			int64 const BytecodeStartOffset = Ar.Tell();
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			// ScriptSHAHash is no longer supported; delete this if block when deleting it.
 			if (Ar.IsPersistent() && Ar.GetLinker())
 			{
 				// make sure this is a ULinkerSave
@@ -2442,6 +2444,7 @@ void UStruct::Serialize(FArchive& Ar)
 				LinkerSave->UpdateScriptSHAKey(TempScript);
 			}
 			else
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				FPropertyProxyArchive PropertyAr(Ar, iCode, this);
 				while (iCode < ScriptBytecodeSize)

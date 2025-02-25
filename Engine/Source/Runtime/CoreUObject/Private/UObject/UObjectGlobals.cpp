@@ -1936,14 +1936,15 @@ UPackage* LoadPackageInternal(UPackage* InOuter, const FPackagePath& PackagePath
 		// Save the PackagePath we loaded from
 		Result->SetLoadedPath(PackagePath);
 		
-		// is there a script SHA hash for this package?
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// ScriptSHAHash is no longer supported; delete this block when deleting it.
 		uint8 SavedScriptSHA[20];
 		bool bHasScriptSHAHash = FSHA1::GetFileSHAHash(*Linker->LinkerRoot->GetName(), SavedScriptSHA, false);
 		if (bHasScriptSHAHash)
 		{
-			// if there is, start generating the SHA for any script code in this package
 			Linker->StartScriptSHAGeneration();
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (SlowTask)
 		{
@@ -1991,19 +1992,18 @@ UPackage* LoadPackageInternal(UPackage* InOuter, const FPackagePath& PackagePath
 		UE::SetIsEditorLoadingPackage(IsEditorLoadingPackage.GetOriginalValue());
 #endif
 
-		// if we are calculating the script SHA for a package, do the comparison now
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// ScriptSHAHash is no longer supported; delete this if block when deleting it.
 		if (bHasScriptSHAHash)
 		{
-			// now get the actual hash data
 			uint8 LoadedScriptSHA[20];
 			Linker->GetScriptSHAKey(LoadedScriptSHA);
-
-			// compare SHA hash keys
 			if (FMemory::Memcmp(SavedScriptSHA, LoadedScriptSHA, 20) != 0)
 			{
 				appOnFailSHAVerification(*Linker->GetPackagePath().GetLocalFullPath(), false);
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		Linker->Flush();
 

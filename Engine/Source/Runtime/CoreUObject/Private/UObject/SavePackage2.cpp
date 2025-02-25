@@ -2965,18 +2965,6 @@ ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContext, ESaveRealm Har
 		return SaveContext.Result;
 	}
 
-	// SHA Generation
-	TArray<uint8>* ScriptSHABytes = nullptr;
-	{
-		// look for this package in the list of packages to generate script SHA for 
-		ScriptSHABytes = FLinkerSave::PackagesToScriptSHAMap.Find(*FPaths::GetBaseFilename(SaveContext.GetFilename()));
-		// if we want to generate the SHA key, start tracking script writes
-		if (ScriptSHABytes)
-		{
-			SaveContext.GetLinker()->StartScriptSHAGeneration();
-		}
-	}
-
 	// Write Exports 
 	{
 		SlowTask.EnterProgressFrame();
@@ -3049,20 +3037,6 @@ ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContext, ESaveRealm Har
 			return SaveContext.Result;
 		}
 		SaveContext.GetLinker()->OnPostSaveBulkData();
-	}
-
-	// Get SHA Key
-	{
-		// if we want to generate the SHA key, get it out now that the package has finished saving
-		if (ScriptSHABytes && SaveContext.GetLinker()->ContainsCode())
-		{
-			// make space for the 20 byte key
-			ScriptSHABytes->Empty(20);
-			ScriptSHABytes->AddUninitialized(20);
-
-			// retrieve it
-			SaveContext.GetLinker()->GetScriptSHAKey(ScriptSHABytes->GetData());
-		}
 	}
 
 	IPackageWriter* PackageWriter = SaveContext.GetPackageWriter();

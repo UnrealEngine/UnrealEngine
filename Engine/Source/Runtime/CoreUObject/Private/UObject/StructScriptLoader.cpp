@@ -249,6 +249,8 @@ bool FStructScriptLoader::LoadStructWithScript(UStruct* DestScriptContainer, FAr
 	Ar.Seek(ScriptSerializationOffset);
 	if (bIsLinkerLoader)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// ScriptSHAHash is no longer supported; delete this if block when deleting it.
 		auto LinkerLoad = CastChecked<FLinkerLoad>(Ar.GetLinker());
 
 		TArray<uint8> ShaScriptBuffer;
@@ -259,6 +261,7 @@ bool FStructScriptLoader::LoadStructWithScript(UStruct* DestScriptContainer, FAr
 		LinkerLoad->UpdateScriptSHAKey(ShaScriptBuffer);
 
 		Ar.Seek(ScriptSerializationOffset);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	DestScriptContainer->Script.Empty(BytecodeBufferSize);

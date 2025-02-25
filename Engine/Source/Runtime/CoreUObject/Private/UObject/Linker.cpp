@@ -168,7 +168,6 @@ FLinker::FLinker(ELinkerType::Type InType, UPackage* InRoot)
 , LinkerRoot( InRoot )
 , FilterClientButNotServer(false)
 , FilterServerButNotClient(false)
-, ScriptSHA(nullptr)
 {
 	check(LinkerRoot);
 
@@ -415,47 +414,34 @@ FString FLinker::GetExportFullName(int32 ExportIndex, const TCHAR* FakeRoot /*= 
 	return FLinkerTables::GetExportFullName(FakeRoot ? FakeRoot : LinkerRoot->GetPathName(), ExportIndex, bResolveForcedExports);
 }
 
-/**
- * Tell this linker to start SHA calculations
- */
 void FLinker::StartScriptSHAGeneration()
 {
-	// create it if needed
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (ScriptSHA == NULL)
 	{
 		ScriptSHA = new FSHA1;
 	}
-
-	// make sure it's reset
 	ScriptSHA->Reset();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-/**
- * If generating a script SHA key, update the key with this script code
- *
- * @param ScriptCode Code to SHAify
- */
 void FLinker::UpdateScriptSHAKey(const TArray<uint8>& ScriptCode)
 {
-	// if we are doing SHA, update it
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (ScriptSHA && ScriptCode.Num())
 	{
 		ScriptSHA->Update((uint8*)ScriptCode.GetData(), ScriptCode.Num());
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-/**
- * After generating the SHA key for all of the 
- *
- * @param OutKey Storage for the key bytes (20 bytes)
- */
 void FLinker::GetScriptSHAKey(uint8* OutKey)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	check(ScriptSHA);
-
-	// finish up the calculation, and return it
 	ScriptSHA->Final();
 	ScriptSHA->GetHash(OutKey);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
