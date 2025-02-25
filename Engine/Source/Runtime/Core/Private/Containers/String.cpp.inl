@@ -255,17 +255,17 @@ UE_STRING_CLASS UE_STRING_CLASS::ConstructFromPtrSizeWithSlack(const WIDECHAR* S
 UE_STRING_CLASS UE_STRING_CLASS::ConstructFromPtrSizeWithSlack(const UTF8CHAR* Str, int32 Len, int32 ExtraSlack)	{ UE_STRING_CLASS Result; UE::Core::Private::ConstructWithLength(Result.Data, Str, Len, ExtraSlack); return Result; }
 UE_STRING_CLASS UE_STRING_CLASS::ConstructFromPtrSizeWithSlack(const UCS2CHAR* Str, int32 Len, int32 ExtraSlack)	{ UE_STRING_CLASS Result; UE::Core::Private::ConstructWithLength(Result.Data, Str, Len, ExtraSlack); return Result; }
 
-UE_STRING_CLASS& UE_STRING_CLASS::operator=( const ElementType* Other )
+UE_STRING_CLASS& UE_STRING_CLASS::operator=(const ElementType* Other)
 {
 	if (Data.GetData() != Other)
 	{
-		int32 Len = (Other && *Other) ? TCString<ElementType>::Strlen(Other)+1 : 0;
+		int32 Len = (Other && *Other) ? TCString<ElementType>::Strlen(Other) + 1 : 0;
 		Data.Empty(Len);
 		Data.AddUninitialized(Len);
-			
-		if( Len )
+
+		if (Len)
 		{
-			FMemory::Memcpy( Data.GetData(), Other, Len * sizeof(ElementType) );
+			FMemory::Memcpy(Data.GetData(), Other, Len * sizeof(ElementType));
 		}
 	}
 	return *this;
@@ -365,7 +365,7 @@ UE_STRING_CLASS& UE_STRING_CLASS::AppendChar(ElementType InChar)
 {
 	CheckInvariants();
 
-	if ( InChar != 0 )
+	if (InChar != 0)
 	{
 		// position to insert the character.  
 		// At the end of the string if we have existing characters, otherwise at the 0 position
@@ -408,7 +408,7 @@ void UE_STRING_CLASS::AppendChars(const UTF8CHAR* Str, int32 Count)
 
 void UE_STRING_CLASS::TrimToNullTerminator()
 {
-	if( Data.Num() )
+	if (Data.Num())
 	{
 		int32 DataLen = TCString<ElementType>::Strlen(Data.GetData());
 		check(DataLen == 0 || DataLen < Data.Num());
@@ -444,7 +444,7 @@ int32 UE_STRING_CLASS::Find(const ElementType* SubStr, int32 SubStrLen, ESearchC
 	{
 		// if ignoring, do a onetime ToUpper on both strings, to avoid ToUppering multiple
 		// times in the loop below
-		if ( SearchCase == ESearchCase::IgnoreCase)
+		if (SearchCase == ESearchCase::IgnoreCase)
 		{
 			return ToUpper().Find(UE_STRING_CLASS::ConstructFromPtrSize(SubStr, SubStrLen).ToUpper(), ESearchCase::CaseSensitive, SearchDir, StartPosition);
 		}
@@ -478,39 +478,48 @@ int32 UE_STRING_CLASS::Find(const ElementType* SubStr, int32 SubStrLen, ESearchC
 	}
 }
 
-bool UE_STRING_CLASS::Split(const UE_STRING_CLASS& InS, UE_STRING_CLASS* LeftS, UE_STRING_CLASS* RightS, ESearchCase::Type SearchCase, ESearchDir::Type SearchDir) const
+bool UE_STRING_CLASS::Split(const UE_STRING_CLASS& InStr, UE_STRING_CLASS* LeftStr, UE_STRING_CLASS* RightStr, ESearchCase::Type SearchCase, ESearchDir::Type SearchDir) const
 {
-	check(LeftS != RightS || LeftS == nullptr);
+	check(LeftStr != RightStr || LeftStr == nullptr);
 
-	int32 InPos = Find(InS, SearchCase, SearchDir);
+	int32 InPos = Find(InStr, SearchCase, SearchDir);
 
-	if (InPos < 0) { return false; }
-
-	if (LeftS)
+	if (InPos < 0)
 	{
-		if (LeftS != this)
+		return false;
+	}
+
+	if (LeftStr)
+	{
+		if (LeftStr != this)
 		{
-			*LeftS = Left(InPos);
-			if (RightS) { *RightS = Mid(InPos + InS.Len()); }
+			*LeftStr = Left(InPos);
+			if (RightStr)
+			{
+				*RightStr = Mid(InPos + InStr.Len());
+			}
 		}
 		else
 		{
-			// we know that RightS can't be this so we can safely modify it before we deal with LeftS
-			if (RightS) { *RightS = Mid(InPos + InS.Len()); }
-			*LeftS = Left(InPos);
+			// we know that RightStr can't be this so we can safely modify it before we deal with LeftStr
+			if (RightStr)
+			{
+				*RightStr = Mid(InPos + InStr.Len());
+			}
+			*LeftStr = Left(InPos);
 		}
 	}
-	else if (RightS)
+	else if (RightStr)
 	{
-		*RightS = Mid(InPos + InS.Len());
+		*RightStr = Mid(InPos + InStr.Len());
 	}
 
 	return true;
 }
 
-bool UE_STRING_CLASS::Split(const UE_STRING_CLASS& InS, UE_STRING_CLASS* LeftS, UE_STRING_CLASS* RightS) const
+bool UE_STRING_CLASS::Split(const UE_STRING_CLASS& InStr, UE_STRING_CLASS* LeftStr, UE_STRING_CLASS* RightStr) const
 {
-	return Split(InS, LeftS, RightS, ESearchCase::IgnoreCase);
+	return Split(InStr, LeftStr, RightStr, ESearchCase::IgnoreCase);
 }
 
 UE_STRING_CLASS UE_STRING_CLASS::ToUpper() const &
@@ -599,19 +608,19 @@ bool UE_STRING_CLASS::StartsWith(const ElementType* InPrefix, int32 InPrefixLen,
 	}
 }
 
-bool UE_STRING_CLASS::EndsWith(const ElementType* InSuffix, int32 InSuffixLen, ESearchCase::Type SearchCase ) const
+bool UE_STRING_CLASS::EndsWith(const ElementType* InSuffix, int32 InSuffixLen, ESearchCase::Type SearchCase) const
 {
 	if (SearchCase == ESearchCase::IgnoreCase)
 	{
 		return InSuffixLen > 0 &&
 			Len() >= InSuffixLen &&
-			!TCString<ElementType>::Stricmp( &(*this)[ Len() - InSuffixLen ], InSuffix );
+			!TCString<ElementType>::Stricmp(&(*this)[ Len() - InSuffixLen ], InSuffix);
 	}
 	else
 	{
 		return InSuffixLen > 0 &&
 			Len() >= InSuffixLen &&
-			!TCString<ElementType>::Strcmp( &(*this)[ Len() - InSuffixLen ], InSuffix );
+			!TCString<ElementType>::Strcmp(&(*this)[ Len() - InSuffixLen ], InSuffix);
 	}
 }
 
@@ -661,12 +670,12 @@ void UE_STRING_CLASS::RemoveAt(int32 Index, int32 Count, EAllowShrinking AllowSh
 
 bool UE_STRING_CLASS::RemoveFromStart(const ElementType* InPrefix, int32 InPrefixLen, ESearchCase::Type SearchCase)
 {
-	if (InPrefixLen == 0 )
+	if (InPrefixLen == 0)
 	{
 		return false;
 	}
 
-	if (StartsWith(InPrefix, InPrefixLen, SearchCase ))
+	if (StartsWith(InPrefix, InPrefixLen, SearchCase))
 	{
 		RemoveAt(0, InPrefixLen);
 		return true;
@@ -684,7 +693,7 @@ bool UE_STRING_CLASS::RemoveFromEnd(const ElementType* InSuffix, int32 InSuffixL
 
 	if (EndsWith(InSuffix, InSuffixLen, SearchCase))
 	{
-		RemoveAt( Len() - InSuffixLen, InSuffixLen );
+		RemoveAt(Len() - InSuffixLen, InSuffixLen);
 		return true;
 	}
 
@@ -861,19 +870,19 @@ UE_STRING_CLASS UE_STRING_CLASS::Mid(int32 Start, int32 Count) &&
 	return MoveTemp(*this);
 }
 
-void UE_STRING_CLASS::ReplaceCharInlineCaseSensitive(const ElementType SearchChar, const ElementType ReplacementChar)
+void UE_STRING_CLASS::ReplaceCharInlineCaseSensitive(const ElementType From, const ElementType To)
 {
 	for (ElementType& Character : Data)
 	{
-		Character = Character == SearchChar ? ReplacementChar : Character;
+		Character = Character == From ? To : Character;
 	}
 }
 
-void UE_STRING_CLASS::ReplaceCharInlineIgnoreCase(const ElementType SearchChar, const ElementType ReplacementChar)
+void UE_STRING_CLASS::ReplaceCharInlineIgnoreCase(const ElementType From, const ElementType To)
 {
-	ElementType OtherCaseSearchChar = TChar<ElementType>::IsUpper(SearchChar) ? TChar<ElementType>::ToLower(SearchChar) : TChar<ElementType>::ToUpper(SearchChar);
-	ReplaceCharInlineCaseSensitive(OtherCaseSearchChar, ReplacementChar);
-	ReplaceCharInlineCaseSensitive(SearchChar, ReplacementChar);
+	ElementType OtherCaseFrom = TChar<ElementType>::IsUpper(From) ? TChar<ElementType>::ToLower(From) : TChar<ElementType>::ToUpper(From);
+	ReplaceCharInlineCaseSensitive(OtherCaseFrom, To);
+	ReplaceCharInlineCaseSensitive(From, To);
 }
 
 void UE_STRING_CLASS::TrimStartAndEndInline()
@@ -945,23 +954,23 @@ void UE_STRING_CLASS::TrimCharInline(const ElementType CharacterToTrim, bool* bC
 {
 	bool bQuotesWereRemoved=false;
 	int32 Start = 0, Count = Len();
-	if ( Count > 0 )
+	if (Count > 0)
 	{
-		if ( (*this)[0] == CharacterToTrim )
+		if ((*this)[0] == CharacterToTrim)
 		{
 			Start++;
 			Count--;
 			bQuotesWereRemoved=true;
 		}
 
-		if ( Len() > 1 && (*this)[Len() - 1] == CharacterToTrim )
+		if (Len() > 1 && (*this)[Len() - 1] == CharacterToTrim)
 		{
 			Count--;
 			bQuotesWereRemoved=true;
 		}
 	}
 
-	if ( bCharRemoved != nullptr )
+	if (bCharRemoved != nullptr)
 	{
 		*bCharRemoved = bQuotesWereRemoved;
 	}
@@ -999,12 +1008,12 @@ UE_STRING_CLASS UE_STRING_CLASS::TrimChar(const ElementType CharacterToTrim, boo
 	return MoveTemp(*this);
 }
 
-int32 UE_STRING_CLASS::CullArray( TArray<UE_STRING_CLASS>* InArray )
+int32 UE_STRING_CLASS::CullArray(TArray<UE_STRING_CLASS>* InOutArray)
 {
-	check(InArray);
+	check(InOutArray);
 	UE_STRING_CLASS Empty;
-	InArray->Remove(Empty);
-	return InArray->Num();
+	InOutArray->Remove(Empty);
+	return InOutArray->Num();
 }
 
 UE_STRING_CLASS UE_STRING_CLASS::Reverse() const &
@@ -1022,7 +1031,7 @@ UE_STRING_CLASS UE_STRING_CLASS::Reverse() &&
 
 void UE_STRING_CLASS::ReverseString()
 {
-	if ( Len() > 0 )
+	if (Len() > 0)
 	{
 		ElementType* StartChar = &(*this)[0];
 		ElementType* EndChar = &(*this)[Len()-1];
@@ -1036,24 +1045,24 @@ void UE_STRING_CLASS::ReverseString()
 			StartChar++;
 			EndChar--;
 
-		} while( StartChar < EndChar );	// repeat until we've reached the midpoint of the string
+		} while (StartChar < EndChar);	// repeat until we've reached the midpoint of the string
 	}
 }
 
-UE_STRING_CLASS UE_STRING_CLASS::FormatAsNumber( int32 InNumber )
+UE_STRING_CLASS UE_STRING_CLASS::FormatAsNumber(int32 InNumber)
 {
-	UE_STRING_CLASS Number = UE_STRING_CLASS::FromInt( InNumber ), Result;
+	UE_STRING_CLASS Number = UE_STRING_CLASS::FromInt(InNumber), Result;
 
-	int32 dec = 0;
-	for( int32 x = Number.Len()-1 ; x > -1 ; --x )
+	int32 Dec = 0;
+	for (int32 x = Number.Len()-1 ; x > -1 ; --x)
 	{
 		Result += Number.Mid(x,1);
 
-		dec++;
-		if( dec == 3 && x > 0 )
+		Dec++;
+		if (Dec == 3 && x > 0)
 		{
 			Result += CHARTEXT(ElementType, ',');
-			dec = 0;
+			Dec = 0;
 		}
 	}
 
@@ -1067,26 +1076,26 @@ UE_STRING_CLASS UE_STRING_CLASS::FormatAsNumber( int32 InNumber )
  * @param	Ar				Archive to serialize with
  * @param	MinCharacters	Minimum number of characters to serialize.
  */
-void UE_STRING_CLASS::SerializeAsANSICharArray( FArchive& Ar, int32 MinCharacters ) const
+void UE_STRING_CLASS::SerializeAsANSICharArray(FArchive& Ar, int32 MinCharacters) const
 {
-	int32	Length = FMath::Max( Len(), MinCharacters );
+	int32 Length = FMath::Max(Len(), MinCharacters);
 	Ar << Length;
-	
-	for( int32 CharIndex=0; CharIndex<Len(); CharIndex++ )
+
+	for (int32 CharIndex=0; CharIndex<Len(); CharIndex++)
 	{
-		ANSICHAR AnsiChar = CharCast<ANSICHAR>( (*this)[CharIndex] );
+		ANSICHAR AnsiChar = CharCast<ANSICHAR>((*this)[CharIndex]);
 		Ar << AnsiChar;
 	}
 
 	// Zero pad till minimum number of characters are written.
-	for( int32 i=Len(); i<Length; i++ )
+	for (int32 i = Len(); i < Length; i++)
 	{
 		ANSICHAR NullChar = 0;
 		Ar << NullChar;
 	}
 }
 
-void UE_STRING_CLASS::AppendInt( int32 Num )
+void UE_STRING_CLASS::AppendInt(int32 Num)
 {
 	const ElementType* DigitToChar	= CHARTEXT(ElementType, "9876543210123456789");
 	constexpr int32 ZeroDigitIndex	= 9;
@@ -1100,9 +1109,9 @@ void UE_STRING_CLASS::AppendInt( int32 Num )
 	{
 		TempNum[--TempAt] = DigitToChar[ZeroDigitIndex + (Num % 10)];
 		Num /= 10;
-	} while( Num );
+	} while (Num);
 
-	if( bIsNumberNegative )
+	if (bIsNumberNegative)
 	{
 		TempNum[--TempAt] = CHARTEXT(ElementType, '-');
 	}
@@ -1118,10 +1127,10 @@ bool UE_STRING_CLASS::ToBool() const
 	return TCString<ElementType>::ToBool(**this);
 }
 
-UE_STRING_CLASS UE_STRING_CLASS::FromBlob(const uint8* SrcBuffer,const uint32 SrcSize)
+UE_STRING_CLASS UE_STRING_CLASS::FromBlob(const uint8* SrcBuffer, const uint32 SrcSize)
 {
 	UE_STRING_CLASS Result;
-	Result.Reserve( SrcSize * 3 );
+	Result.Reserve(SrcSize * 3);
 	// Convert and append each byte in the buffer
 	for (uint32 Count = 0; Count < SrcSize; Count++)
 	{
@@ -1130,7 +1139,7 @@ UE_STRING_CLASS UE_STRING_CLASS::FromBlob(const uint8* SrcBuffer,const uint32 Sr
 	return Result;
 }
 
-bool UE_STRING_CLASS::ToBlob(const UE_STRING_CLASS& Source,uint8* DestBuffer,const uint32 DestSize)
+bool UE_STRING_CLASS::ToBlob(const UE_STRING_CLASS& Source, uint8* DestBuffer, const uint32 DestSize)
 {
 	// Make sure the buffer is at least half the size and that the string is an
 	// even number of characters long
@@ -1153,10 +1162,10 @@ bool UE_STRING_CLASS::ToBlob(const UE_STRING_CLASS& Source,uint8* DestBuffer,con
 	return false;
 }
 
-UE_STRING_CLASS UE_STRING_CLASS::FromHexBlob( const uint8* SrcBuffer, const uint32 SrcSize )
+UE_STRING_CLASS UE_STRING_CLASS::FromHexBlob(const uint8* SrcBuffer, const uint32 SrcSize)
 {
 	UE_STRING_CLASS Result;
-	Result.Reserve( SrcSize * 2 );
+	Result.Reserve(SrcSize * 2);
 	// Convert and append each byte in the buffer
 	for (uint32 Count = 0; Count < SrcSize; Count++)
 	{
@@ -1165,7 +1174,7 @@ UE_STRING_CLASS UE_STRING_CLASS::FromHexBlob( const uint8* SrcBuffer, const uint
 	return Result;
 }
 
-bool UE_STRING_CLASS::ToHexBlob( const UE_STRING_CLASS& Source, uint8* DestBuffer, const uint32 DestSize )
+bool UE_STRING_CLASS::ToHexBlob(const UE_STRING_CLASS& Source, uint8* DestBuffer, const uint32 DestSize)
 {
 	// Make sure the buffer is at least half the size and that the string is an
 	// even number of characters long
@@ -1173,7 +1182,7 @@ bool UE_STRING_CLASS::ToHexBlob( const UE_STRING_CLASS& Source, uint8* DestBuffe
 		 (Source.Len() % 2) == 0)
 	{
 		ElementType ConvBuffer[3];
-		ConvBuffer[2] = CHARTEXT(ElementType, '\0' );
+		ConvBuffer[2] = CHARTEXT(ElementType, '\0');
 		int32 WriteIndex = 0;
 		// Walk the string 2 chars at a time
 		ElementType* End = nullptr;
@@ -1181,14 +1190,14 @@ bool UE_STRING_CLASS::ToHexBlob( const UE_STRING_CLASS& Source, uint8* DestBuffe
 		{
 			ConvBuffer[0] = Source[Index];
 			ConvBuffer[1] = Source[Index + 1];
-			DestBuffer[WriteIndex] = (uint8)TCString<ElementType>::Strtoi( ConvBuffer, &End, 16 );
+			DestBuffer[WriteIndex] = (uint8)TCString<ElementType>::Strtoi(ConvBuffer, &End, 16);
 		}
 		return true;
 	}
 	return false;
 }
 
-UE_STRING_CLASS UE_STRING_CLASS::SanitizeFloat( double InFloat, const int32 InMinFractionalDigits )
+UE_STRING_CLASS UE_STRING_CLASS::SanitizeFloat(double InFloat, const int32 InMinFractionalDigits)
 {
 	// Avoids negative zero
 	UE::Core::Private::StripNegativeZero(InFloat);
@@ -1252,13 +1261,13 @@ UE_STRING_CLASS UE_STRING_CLASS::Chr(ElementType Ch)
 }
 
 
-UE_STRING_CLASS UE_STRING_CLASS::ChrN( int32 NumCharacters, ElementType Char )
+UE_STRING_CLASS UE_STRING_CLASS::ChrN(int32 NumCharacters, ElementType Char)
 {
-	check( NumCharacters >= 0 );
+	check(NumCharacters >= 0);
 
 	UE_STRING_CLASS Temp;
 	Temp.Data.AddUninitialized(NumCharacters+1);
-	for( int32 Cx = 0; Cx < NumCharacters; ++Cx )
+	for (int32 Cx = 0; Cx < NumCharacters; ++Cx)
 	{
 		Temp[Cx] = Char;
 	}
@@ -1266,7 +1275,7 @@ UE_STRING_CLASS UE_STRING_CLASS::ChrN( int32 NumCharacters, ElementType Char )
 	return Temp;
 }
 
-UE_STRING_CLASS UE_STRING_CLASS::LeftPad( int32 ChCount ) const
+UE_STRING_CLASS UE_STRING_CLASS::LeftPad(int32 ChCount) const
 {
 	int32 Pad = ChCount - Len();
 
@@ -1279,7 +1288,7 @@ UE_STRING_CLASS UE_STRING_CLASS::LeftPad( int32 ChCount ) const
 		return *this;
 	}
 }
-UE_STRING_CLASS UE_STRING_CLASS::RightPad( int32 ChCount ) const
+UE_STRING_CLASS UE_STRING_CLASS::RightPad(int32 ChCount) const
 {
 	int32 Pad = ChCount - Len();
 
@@ -1303,7 +1312,7 @@ bool UE_STRING_CLASS::IsNumeric() const
 	return TCString<ElementType>::IsNumeric(Data.GetData());
 }
 
-int32 UE_STRING_CLASS::ParseIntoArray( TArray<UE_STRING_CLASS>& OutArray, const ElementType* pchDelim, const bool InCullEmpty ) const
+int32 UE_STRING_CLASS::ParseIntoArray(TArray<UE_STRING_CLASS>& OutArray, const ElementType* pchDelim, const bool bInCullEmpty) const
 {
 	check(pchDelim);
 	OutArray.Reset();
@@ -1311,7 +1320,7 @@ int32 UE_STRING_CLASS::ParseIntoArray( TArray<UE_STRING_CLASS>& OutArray, const 
 	if (pchDelim[0] != '\0')
 	{
 		UE::String::EParseTokensOptions ParseOptions = UE::String::EParseTokensOptions::IgnoreCase |
-			(InCullEmpty ? UE::String::EParseTokensOptions::SkipEmpty : UE::String::EParseTokensOptions::None);
+			(bInCullEmpty ? UE::String::EParseTokensOptions::SkipEmpty : UE::String::EParseTokensOptions::None);
 		UE::String::ParseTokens(TStringView<ElementType>(*this), TStringView<ElementType>(pchDelim),
 			[&OutArray](TStringView<ElementType> Token) { OutArray.Emplace(Token); },
 			ParseOptions);
@@ -1354,7 +1363,7 @@ bool UE_STRING_CLASS::MatchesWildcard(const ElementType* InWildcard, int32 InWil
 
 
 /** Caution!! this routine is O(N^2) allocations...use it for parsing very short text or not at all */
-int32 UE_STRING_CLASS::ParseIntoArrayWS( TArray<UE_STRING_CLASS>& OutArray, const ElementType* pchExtraDelim, bool InCullEmpty ) const
+int32 UE_STRING_CLASS::ParseIntoArrayWS(TArray<UE_STRING_CLASS>& OutArray, const ElementType* pchExtraDelim, bool bInCullEmpty) const
 {
 	// default array of White Spaces, the last entry can be replaced with the optional pchExtraDelim string
 	// (if you want to split on white space and another character)
@@ -1375,10 +1384,10 @@ int32 UE_STRING_CLASS::ParseIntoArrayWS( TArray<UE_STRING_CLASS>& OutArray, cons
 		WhiteSpace[NumWhiteSpaces++] = pchExtraDelim;
 	}
 
-	return ParseIntoArray(OutArray, WhiteSpace, NumWhiteSpaces, InCullEmpty);
+	return ParseIntoArray(OutArray, WhiteSpace, NumWhiteSpaces, bInCullEmpty);
 }
 
-int32 UE_STRING_CLASS::ParseIntoArrayLines(TArray<UE_STRING_CLASS>& OutArray, bool InCullEmpty) const
+int32 UE_STRING_CLASS::ParseIntoArrayLines(TArray<UE_STRING_CLASS>& OutArray, bool bInCullEmpty) const
 {
 	// default array of LineEndings
 	static const ElementType* LineEndings[] =
@@ -1390,10 +1399,10 @@ int32 UE_STRING_CLASS::ParseIntoArrayLines(TArray<UE_STRING_CLASS>& OutArray, bo
 
 	// start with just the standard line endings
 	int32 NumLineEndings = UE_ARRAY_COUNT(LineEndings);	
-	return ParseIntoArray(OutArray, LineEndings, NumLineEndings, InCullEmpty);
+	return ParseIntoArray(OutArray, LineEndings, NumLineEndings, bInCullEmpty);
 }
 
-int32 UE_STRING_CLASS::ParseIntoArray(TArray<UE_STRING_CLASS>& OutArray, const ElementType* const * DelimArray, int32 NumDelims, bool InCullEmpty) const
+int32 UE_STRING_CLASS::ParseIntoArray(TArray<UE_STRING_CLASS>& OutArray, const ElementType* const * DelimArray, int32 NumDelims, bool bInCullEmpty) const
 {
 	// Make sure the delimit string is not null or empty
 	check(DelimArray);
@@ -1426,7 +1435,7 @@ int32 UE_STRING_CLASS::ParseIntoArray(TArray<UE_STRING_CLASS>& OutArray, const E
 		{
 			const int32 SubstringLength = SubstringEndIndex - SubstringBeginIndex;
 			// If we're not culling empty strings or if we are but the string isn't empty anyways...
-			if(!InCullEmpty || SubstringLength != 0)
+			if(!bInCullEmpty || SubstringLength != 0)
 			{
 				// ... add new string from substring beginning up to the beginning of this delimiter.
 				OutArray.Add(UE_STRING_CLASS::ConstructFromPtrSize(Start + SubstringBeginIndex, SubstringEndIndex - SubstringBeginIndex));
@@ -1444,7 +1453,7 @@ int32 UE_STRING_CLASS::ParseIntoArray(TArray<UE_STRING_CLASS>& OutArray, const E
 	// Add any remaining characters after the last delimiter.
 	const int32 SubstringLength = Length - SubstringBeginIndex;
 	// If we're not culling empty strings or if we are but the string isn't empty anyways...
-	if(!InCullEmpty || SubstringLength != 0)
+	if(!bInCullEmpty || SubstringLength != 0)
 	{
 		// ... add new string from substring beginning up to the beginning of this delimiter.
 		OutArray.Emplace(TStringView<ElementType>(Start + SubstringBeginIndex, SubstringLength));
@@ -1501,20 +1510,20 @@ UE_STRING_CLASS UE_STRING_CLASS::Replace(const ElementType* From, const ElementT
 	return MoveTemp(*this);
 }
 
-int32 UE_STRING_CLASS::ReplaceInline(const ElementType* SearchText, const ElementType* ReplacementText, ESearchCase::Type SearchCase)
+int32 UE_STRING_CLASS::ReplaceInline(const ElementType* From, const ElementType* To, ESearchCase::Type SearchCase)
 {
 	int32 ReplacementCount = 0;
 
 	if (Len() > 0
-		&& SearchText != nullptr && *SearchText != 0
-		&& ReplacementText != nullptr && (SearchCase == ESearchCase::IgnoreCase || TCString<ElementType>::Strcmp(SearchText, ReplacementText) != 0))
+		&& From != nullptr && *From != 0
+		&& To != nullptr && (SearchCase == ESearchCase::IgnoreCase || TCString<ElementType>::Strcmp(From, To) != 0))
 	{
-		const int32 NumCharsToReplace = TCString<ElementType>::Strlen(SearchText);
-		const int32 NumCharsToInsert = TCString<ElementType>::Strlen(ReplacementText);
+		const int32 NumCharsToReplace = TCString<ElementType>::Strlen(From);
+		const int32 NumCharsToInsert = TCString<ElementType>::Strlen(To);
 
 		if (NumCharsToInsert == NumCharsToReplace)
 		{
-			ElementType* Pos = SearchCase == ESearchCase::IgnoreCase ? TCString<ElementType>::Stristr(&(*this)[0], SearchText) : TCString<ElementType>::Strstr(&(*this)[0], SearchText);
+			ElementType* Pos = SearchCase == ESearchCase::IgnoreCase ? TCString<ElementType>::Stristr(&(*this)[0], From) : TCString<ElementType>::Strstr(&(*this)[0], From);
 			while (Pos != nullptr)
 			{
 				ReplacementCount++;
@@ -1522,12 +1531,12 @@ int32 UE_STRING_CLASS::ReplaceInline(const ElementType* SearchText, const Elemen
 				// TCString<ElementType>::Strcpy now inserts a terminating zero so can't use that
 				for (int32 i = 0; i < NumCharsToInsert; i++)
 				{
-					Pos[i] = ReplacementText[i];
+					Pos[i] = To[i];
 				}
 
 				if (Pos + NumCharsToReplace - **this < Len())
 				{
-					Pos = SearchCase == ESearchCase::IgnoreCase ? TCString<ElementType>::Stristr(Pos + NumCharsToReplace, SearchText) : TCString<ElementType>::Strstr(Pos + NumCharsToReplace, SearchText);
+					Pos = SearchCase == ESearchCase::IgnoreCase ? TCString<ElementType>::Stristr(Pos + NumCharsToReplace, From) : TCString<ElementType>::Strstr(Pos + NumCharsToReplace, From);
 				}
 				else
 				{
@@ -1535,14 +1544,14 @@ int32 UE_STRING_CLASS::ReplaceInline(const ElementType* SearchText, const Elemen
 				}
 			}
 		}
-		else if (Contains(SearchText, SearchCase))
+		else if (Contains(From, SearchCase))
 		{
 			UE_STRING_CLASS Copy(MoveTemp(*this));
 
 			// get a pointer into the character data
 			ElementType* WritePosition = (ElementType*)Copy.Data.GetData();
 			// look for From in the remaining string
-			ElementType* SearchPosition = SearchCase == ESearchCase::IgnoreCase ? TCString<ElementType>::Stristr(WritePosition, SearchText) : TCString<ElementType>::Strstr(WritePosition, SearchText);
+			ElementType* SearchPosition = SearchCase == ESearchCase::IgnoreCase ? TCString<ElementType>::Stristr(WritePosition, From) : TCString<ElementType>::Strstr(WritePosition, From);
 			while (SearchPosition != nullptr)
 			{
 				ReplacementCount++;
@@ -1553,14 +1562,14 @@ int32 UE_STRING_CLASS::ReplaceInline(const ElementType* SearchText, const Elemen
 				// copy everything up to the SearchPosition
 				(*this) += WritePosition;
 
-				// copy over the ReplacementText
-				(*this) += ReplacementText;
+				// copy over the replacement string
+				(*this) += To;
 
 				// restore the letter, just so we don't have 0's in the string
-				*SearchPosition = *SearchText;
+				*SearchPosition = *From;
 
 				WritePosition = SearchPosition + NumCharsToReplace;
-				SearchPosition = SearchCase == ESearchCase::IgnoreCase ? TCString<ElementType>::Stristr(WritePosition, SearchText) : TCString<ElementType>::Strstr(WritePosition, SearchText);
+				SearchPosition = SearchCase == ESearchCase::IgnoreCase ? TCString<ElementType>::Stristr(WritePosition, From) : TCString<ElementType>::Strstr(WritePosition, From);
 			}
 
 			// copy anything left over
@@ -1584,17 +1593,17 @@ UE_STRING_CLASS UE_STRING_CLASS::ReplaceQuotesWithEscapedQuotes() &&
 		const ElementType* pChar = *Copy;
 
 		bool bEscaped = false;
-		while ( *pChar != 0 )
+		while (*pChar != 0)
 		{
-			if ( bEscaped )
+			if (bEscaped)
 			{
 				bEscaped = false;
 			}
-			else if ( *pChar == ElementType('\\') )
+			else if (*pChar == ElementType('\\'))
 			{
 				bEscaped = true;
 			}
-			else if ( *pChar == ElementType('"') )
+			else if (*pChar == ElementType('"'))
 			{
 				*this += ElementType('\\');
 			}
@@ -1619,13 +1628,13 @@ static const UE_STRING_CHARTYPE* PREPROCESSOR_JOIN(CharToEscapeSeqMap_, UE_STRIN
 
 void UE_STRING_CLASS::ReplaceCharWithEscapedCharInline(const TArray<ElementType>* Chars/*=nullptr*/)
 {
-	if ( Len() > 0 && (Chars == nullptr || Chars->Num() > 0) )
+	if (Len() > 0 && (Chars == nullptr || Chars->Num() > 0))
 	{
 		const auto& CharToEscapeSeqMap = PREPROCESSOR_JOIN(CharToEscapeSeqMap_, UE_STRING_CLASS);
 
-		for ( uint32 ChIdx = 0; ChIdx < UE_ARRAY_COUNT(CharToEscapeSeqMap); ChIdx++ )
+		for (uint32 ChIdx = 0; ChIdx < UE_ARRAY_COUNT(CharToEscapeSeqMap); ChIdx++)
 		{
-			if ( Chars == nullptr || Chars->Contains(*(CharToEscapeSeqMap[ChIdx][0])) )
+			if (Chars == nullptr || Chars->Contains(*(CharToEscapeSeqMap[ChIdx][0])))
 			{
 				// use ReplaceInline as that won't create a copy of the string if the character isn't found
 				ReplaceInline(CharToEscapeSeqMap[ChIdx][0], CharToEscapeSeqMap[ChIdx][1]);
@@ -1636,16 +1645,16 @@ void UE_STRING_CLASS::ReplaceCharWithEscapedCharInline(const TArray<ElementType>
 
 void UE_STRING_CLASS::ReplaceEscapedCharWithCharInline(const TArray<ElementType>* Chars/*=nullptr*/)
 {
-	if ( Len() > 0 && (Chars == nullptr || Chars->Num() > 0) )
+	if (Len() > 0 && (Chars == nullptr || Chars->Num() > 0))
 	{
 		const auto& CharToEscapeSeqMap = PREPROCESSOR_JOIN(CharToEscapeSeqMap_, UE_STRING_CLASS);
 
 		// Spin CharToEscapeSeqMap backwards to ensure we're doing the inverse of ReplaceCharWithEscapedChar
-		for ( int32 ChIdx = UE_ARRAY_COUNT(CharToEscapeSeqMap); ChIdx > 0; )
+		for (int32 ChIdx = UE_ARRAY_COUNT(CharToEscapeSeqMap); ChIdx > 0; )
 		{
 			--ChIdx;
 
-			if ( Chars == nullptr || Chars->Contains(*(CharToEscapeSeqMap[ChIdx][0])) )
+			if (Chars == nullptr || Chars->Contains(*(CharToEscapeSeqMap[ChIdx][0])))
 			{
 				// use ReplaceInline as that won't create a copy of the string if the character isn't found
 				ReplaceInline(CharToEscapeSeqMap[ChIdx][1], CharToEscapeSeqMap[ChIdx][0]);
@@ -1664,7 +1673,7 @@ void UE_STRING_CLASS::ConvertTabsToSpacesInline(const int32 InSpacesPerTab)
 	check(InSpacesPerTab > 0);
 
 	int32 TabIndex = 0;
-	while ((TabIndex = Find(CHARTEXT(ElementType, "\t"), ESearchCase::CaseSensitive)) != INDEX_NONE )
+	while ((TabIndex = Find(CHARTEXT(ElementType, "\t"), ESearchCase::CaseSensitive)) != INDEX_NONE)
 	{
 		UE_STRING_CLASS RightSide = Mid(TabIndex+1);
 		LeftInline(TabIndex, EAllowShrinking::No);
@@ -1697,17 +1706,17 @@ UE_STRING_CLASS UE_STRING_CLASS::PrintfImpl(const ElementType* Fmt, ...)
 	int32		Result		= -1;
 
 	// First try to print to a stack allocated location 
-	GET_TYPED_VARARGS_RESULT( ElementType, Buffer, BufferSize, BufferSize-1, Fmt, Fmt, Result );
+	GET_TYPED_VARARGS_RESULT(ElementType, Buffer, BufferSize, BufferSize-1, Fmt, Fmt, Result);
 
 	// If that fails, start allocating regular memory
-	if( Result == -1 )
+	if (Result == -1)
 	{
 		Buffer = nullptr;
 		while(Result == -1)
 		{
 			BufferSize *= 2;
-			Buffer = (ElementType*) FMemory::Realloc( Buffer, BufferSize * sizeof(ElementType) );
-			GET_TYPED_VARARGS_RESULT( ElementType, Buffer, BufferSize, BufferSize-1, Fmt, Fmt, Result );
+			Buffer = (ElementType*) FMemory::Realloc(Buffer, BufferSize * sizeof(ElementType));
+			GET_TYPED_VARARGS_RESULT(ElementType, Buffer, BufferSize, BufferSize-1, Fmt, Fmt, Result);
 		};
 	}
 
@@ -1715,9 +1724,9 @@ UE_STRING_CLASS UE_STRING_CLASS::PrintfImpl(const ElementType* Fmt, ...)
 
 	UE_STRING_CLASS ResultString(Buffer);
 
-	if( BufferSize != STARTING_BUFFER_SIZE )
+	if (BufferSize != STARTING_BUFFER_SIZE)
 	{
-		FMemory::Free( Buffer );
+		FMemory::Free(Buffer);
 	}
 
 	return ResultString;
@@ -1757,7 +1766,7 @@ void UE_STRING_CLASS::AppendfImpl(UE_STRING_CLASS& AppendToMe, const ElementType
 
 static_assert(PLATFORM_LITTLE_ENDIAN, PREPROCESSOR_TO_STRING(UE_STRING_CLASS) " serialization needs updating to support big-endian platforms!");
 
-FArchive& operator<<( FArchive& Ar, UE_STRING_CLASS& A )
+FArchive& operator<<(FArchive& Ar, UE_STRING_CLASS& Str)
 {
 	using ElementType = UE_STRING_CLASS::ElementType;
 
@@ -1806,15 +1815,15 @@ FArchive& operator<<( FArchive& Ar, UE_STRING_CLASS& A )
 
 		#if UE_STRING_CHARTYPE_IS_TCHAR
 			// Resize the array only if it passes the above tests to prevent rogue packets from crashing
-			A.Data.Empty(SaveNum);
-			A.Data.AddUninitialized(SaveNum);
+			Str.Data.Empty(SaveNum);
+			Str.Data.AddUninitialized(SaveNum);
 
 			if (SaveNum)
 			{
 				if (bLoadUnicodeChar)
 				{
 					// read in the unicode string
-					auto Passthru = StringMemoryPassthru<UCS2CHAR>(A.Data.GetData(), SaveNum, SaveNum);
+					auto Passthru = StringMemoryPassthru<UCS2CHAR>(Str.Data.GetData(), SaveNum, SaveNum);
 					Ar.Serialize(Passthru.Get(), SaveNum * sizeof(UCS2CHAR));
 					if (Ar.IsByteSwapping())
 					{
@@ -1828,21 +1837,21 @@ FArchive& operator<<( FArchive& Ar, UE_STRING_CLASS& A )
 					Passthru.Apply();
 
 					// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-					StringConv::InlineCombineSurrogates(A);
+					StringConv::InlineCombineSurrogates(Str);
 
 					// Since Microsoft's vsnwprintf implementation raises an invalid parameter warning
 					// with a character of 0xffff, scan for it and terminate the string there.
 					// 0xffff isn't an actual Unicode character anyway.
 					int Index = 0;
-					if (A.FindChar(0xffff, Index))
+					if (Str.FindChar(0xffff, Index))
 					{
-						A[Index] = CHARTEXT(ElementType, '\0');
-						A.TrimToNullTerminator();
+						Str[Index] = CHARTEXT(ElementType, '\0');
+						Str.TrimToNullTerminator();
 					}
 				}
 				else
 				{
-					auto Passthru = StringMemoryPassthru<ANSICHAR>(A.Data.GetData(), SaveNum, SaveNum);
+					auto Passthru = StringMemoryPassthru<ANSICHAR>(Str.Data.GetData(), SaveNum, SaveNum);
 					Ar.Serialize(Passthru.Get(), SaveNum * sizeof(ANSICHAR));
 					// Ensure the string has a null terminator
 					Passthru.Get()[SaveNum - 1] = '\0';
@@ -1852,16 +1861,16 @@ FArchive& operator<<( FArchive& Ar, UE_STRING_CLASS& A )
 				// Throw away empty string.
 				if (SaveNum == 1)
 				{
-					A.Data.Empty();
+					Str.Data.Empty();
 				}
 			}
 		#else
 			if (SaveNum)
 			{
-				A.Data.Empty(SaveNum + 1);
-				A.Data.AddUninitialized(SaveNum + 1);
+				Str.Data.Empty(SaveNum + 1);
+				Str.Data.AddUninitialized(SaveNum + 1);
 
-				auto Passthru = StringMemoryPassthru<ElementType>(A.Data.GetData(), SaveNum, SaveNum);
+				auto Passthru = StringMemoryPassthru<ElementType>(Str.Data.GetData(), SaveNum, SaveNum);
 				Ar.Serialize(Passthru.Get(), SaveNum * sizeof(ElementType));
 				// Ensure the string has a null terminator
 				Passthru.Get()[SaveNum] = UTF8TEXT('\0');
@@ -1871,20 +1880,20 @@ FArchive& operator<<( FArchive& Ar, UE_STRING_CLASS& A )
 			}
 			else
 			{
-				A.Empty();
+				Str.Empty();
 			}
 		#endif
 	}
 	else
 	{
-		A.Data.CountBytes(Ar);
+		Str.Data.CountBytes(Ar);
 
 		#if UE_STRING_CHARTYPE_IS_TCHAR
-			const bool bSaveUnicodeChar = Ar.IsForcingUnicode() || !TCString<ElementType>::IsPureAnsi(*A);
+			const bool bSaveUnicodeChar = Ar.IsForcingUnicode() || !TCString<ElementType>::IsPureAnsi(*Str);
 			if (bSaveUnicodeChar)
 			{
 				// This preprocessor block should not be necessary when the StrCast below understands UTF16CHAR.
-				FTCHARToUTF16 UTF16String(*A, A.Len() + 1); // include the null terminator
+				FTCHARToUTF16 UTF16String(*Str, Str.Len() + 1); // include the null terminator
 				int32 Num = UTF16String.Length() + 1; // include the null terminator
 
 				int32 SaveNum = -Num;
@@ -1909,22 +1918,22 @@ FArchive& operator<<( FArchive& Ar, UE_STRING_CLASS& A )
 			}
 			else
 			{
-				int32 Num = A.Data.Num();
+				int32 Num = Str.Data.Num();
 				Ar << Num;
 
 				if (Num)
 				{
-					Ar.Serialize((void*)StrCast<ANSICHAR>(A.Data.GetData(), Num).Get(), sizeof(ANSICHAR) * Num);
+					Ar.Serialize((void*)StrCast<ANSICHAR>(Str.Data.GetData(), Num).Get(), sizeof(ANSICHAR) * Num);
 				}
 			}
 		#else
 			// Unlike the TCHAR case, we don't bother to save the null terminator
-			int32 SaveNum = A.Len();
+			int32 SaveNum = Str.Len();
 			Ar << SaveNum;
 
 			if (SaveNum)
 			{
-				auto CompactString = StrCast<UTF8CHAR>(A.Data.GetData(), SaveNum);
+				auto CompactString = StrCast<UTF8CHAR>(Str.Data.GetData(), SaveNum);
 				Ar.Serialize((void*)CompactString.Get(), sizeof(UTF8CHAR) * CompactString.Length());
 			}
 		#endif
@@ -1992,7 +2001,7 @@ UE_STRING_CLASS SlugStringForValidName(const UE_STRING_CLASS& DisplayString, con
 	// Convert the display label, which may consist of just about any possible character, into a
 	// suitable name for a UObject (remove whitespace, certain symbols, etc.)
 	{
-		for ( int32 BadCharacterIndex = 0; BadCharacterIndex < UE_ARRAY_COUNT(INVALID_OBJECTNAME_CHARACTERS) - 1; ++BadCharacterIndex )
+		for (int32 BadCharacterIndex = 0; BadCharacterIndex < UE_ARRAY_COUNT(INVALID_OBJECTNAME_CHARACTERS) - 1; ++BadCharacterIndex)
 		{
 			const ElementType TestChar[2] = { (ElementType)INVALID_OBJECTNAME_CHARACTERS[BadCharacterIndex], CHARTEXT(ElementType, '\0') };
 			const int32 NumReplacedChars = GeneratedName.ReplaceInline(TestChar, ReplaceWith);
