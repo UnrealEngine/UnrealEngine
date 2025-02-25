@@ -183,8 +183,17 @@ private:
 	SIZE_T TotalBytesPerEntity = 0;
 	int32 EntityListOffsetWithinChunk;
 
-	// Archetype version at which this archetype was created, useful for query to do incremental archetype matching
+	/**
+	 * Archetype version at which this archetype was created, useful for query to do incremental archetype matching.
+	 * Note that it's set once and never changed afterward.
+	 */
 	uint32 CreatedArchetypeDataVersion = 0;
+
+	/**
+	 * Incremented whenever an operation modifies the order of hosted entities, for example entity removal and compaction.
+	 * This value is used to validate stored entity ranges, including FMassArchetypeEntityCollection.
+	 */
+	uint32 EntityOrderVersion = 0;
 
 #if WITH_MASSENTITY_DEBUG
 	/** Arrays of names the archetype is referred as. */
@@ -267,7 +276,8 @@ public:
 	int32 GetChunkCount() const { return Chunks.Num(); }
 	int32 GetNonEmptyChunkCount() const;
 
-	uint32 GetCreatedArchetypeDataVersion() const { return CreatedArchetypeDataVersion; }
+	uint32 GetCreatedArchetypeDataVersion() const;
+	uint32 GetEntityOrderVersion() const;
 
 	void ExecuteFunction(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function, const FMassQueryRequirementIndicesMapping& RequirementMapping
 		, FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, const FMassChunkConditionFunction& ChunkCondition);
@@ -512,4 +522,14 @@ inline bool FMassArchetypeData::IsInGroup(const UE::Mass::FArchetypeGroupHandle 
 inline bool FMassArchetypeData::IsInGroupOfType(const UE::Mass::FArchetypeGroupType GroupType) const
 {
 	return Groups.ContainsType(GroupType);
+}
+
+inline uint32 FMassArchetypeData::GetCreatedArchetypeDataVersion() const
+{
+	return CreatedArchetypeDataVersion;
+}
+
+inline uint32 FMassArchetypeData::GetEntityOrderVersion() const
+{
+	return EntityOrderVersion;
 }

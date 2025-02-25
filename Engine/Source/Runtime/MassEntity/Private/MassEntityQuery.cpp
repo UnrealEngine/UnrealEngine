@@ -250,7 +250,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 
 	if (FMassFragmentRequirements::IsEmpty())
 	{
-		if (ensureMsgf(ExecutionContext.GetEntityCollection().IsSet(), TEXT("Using empty queries is only supported in combination with Entity Collections that explicitly indicate entities to process")))
+		if (ensureMsgf(ExecutionContext.GetEntityCollection().IsEmpty() == false, TEXT("Using empty queries is only supported in combination with Entity Collections that explicitly indicate entities to process")))
 		{
 			static const FMassQueryRequirementIndicesMapping EmptyMapping;
 
@@ -269,8 +269,8 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			// do need those calculations.
 		CacheArchetypes();
 
-		// if there's a chunk collection set by the external code - use that
-		if (ExecutionContext.GetEntityCollection().IsSet())
+		// if there's a chunk collection set by the external code - usse that
+		if (ExecutionContext.GetEntityCollection().IsEmpty() == false)
 		{
 			const FMassArchetypeHandle& ArchetypeHandle = ExecutionContext.GetEntityCollection().GetArchetype();
 			const int32 ArchetypeIndex = ValidArchetypes.Find(ArchetypeHandle);
@@ -384,7 +384,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 
 	if (FMassFragmentRequirements::IsEmpty())
 	{
-		if (ensureMsgf(ExecutionContext.GetEntityCollection().IsSet(), TEXT("Using empty queries is only supported in combination with Entity Collections that explicitly indicate entities to process")))
+		if (ensureMsgf(ExecutionContext.GetEntityCollection().IsEmpty() == false, TEXT("Using empty queries is only supported in combination with Entity Collections that explicitly indicate entities to process")))
 		{
 			const FMassArchetypeHandle& ArchetypeHandle = ExecutionContext.GetEntityCollection().GetArchetype();
 			FMassArchetypeData& ArchetypeRef = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
@@ -403,7 +403,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 		CacheArchetypes();
 
 		// if there's a chunk collection set by the external code - use that
-		if (ExecutionContext.GetEntityCollection().IsSet())
+		if (ExecutionContext.GetEntityCollection().IsEmpty() == false)
 		{
 			const FMassArchetypeHandle& ArchetypeHandle = ExecutionContext.GetEntityCollection().GetArchetype();
 			const int32 ArchetypeIndex = ValidArchetypes.Find(ArchetypeHandle);

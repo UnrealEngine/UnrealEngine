@@ -23,6 +23,7 @@ struct FMassArchetypeEntityCollection;
 struct FMassEntityView;
 struct FMassDebugger;
 struct FMassArchetypeHelper;
+struct FMassArchetypeVersionedHandle;
 
 using FMassEntityExecuteFunction = TFunction< void(FMassExecutionContext& /*ExecutionContext*/, int32 /*EntityIndex*/) >;
 using FMassExecuteFunction = TFunction< void(FMassExecutionContext& /*ExecutionContext*/) >;
@@ -31,7 +32,7 @@ using FMassChunkConditionFunction = TFunction< bool(const FMassExecutionContext&
 //-----------------------------------------------------------------------------
 // FMassArchetypeHandle
 //-----------------------------------------------------------------------------
-// An opaque handle to an archetype
+/** An opaque handle to an archetype */
 struct FMassArchetypeHandle final
 {
 	FMassArchetypeHandle() = default;
@@ -40,15 +41,50 @@ struct FMassArchetypeHandle final
 	bool operator==(const FMassArchetypeHandle& Other) const { return DataPtr == Other.DataPtr; }
 	bool operator!=(const FMassArchetypeHandle& Other) const { return DataPtr != Other.DataPtr; }
 
+	bool IsUpToData() const;
+
 	MASSENTITY_API friend uint32 GetTypeHash(const FMassArchetypeHandle& Instance);
 private:
 	FMassArchetypeHandle(const TSharedPtr<FMassArchetypeData>& InDataPtr)
 	: DataPtr(InDataPtr)
 	{}
 	TSharedPtr<FMassArchetypeData> DataPtr;
+	/**
+	 * This value indicates whether the target archetype had its entities moved around since the handle creations.
+	 * The information is useful in a couple of scenarios (like making sure an entity collection is up to date),
+	 * but in most cases the users should not concern themselves with this value.
+	 * Note that the value is not used as part of hash calculation, it's effectively transient. 
+	 */
+	uint32 HandleVersion = 0;
 
 	friend FMassArchetypeHelper;
 	friend FMassEntityManager;
+	friend FMassArchetypeVersionedHandle;
+};
+
+struct FMassArchetypeVersionedHandle final
+{
+	FMassArchetypeVersionedHandle() = default;
+	FMassArchetypeVersionedHandle(const FMassArchetypeHandle& InHandle);
+	FMassArchetypeVersionedHandle(FMassArchetypeHandle&& InHandle);
+
+	bool IsValid() const;
+	bool operator==(const FMassArchetypeVersionedHandle& Other) const;
+	bool operator!=(const FMassArchetypeVersionedHandle& Other) const;
+	bool IsUpToDate() const;
+
+	operator FMassArchetypeHandle() const;
+
+	MASSENTITY_API friend uint32 GetTypeHash(const FMassArchetypeHandle& Instance);
+private:
+	FMassArchetypeHandle ArchetypeHandle;
+	/**
+	 * This value indicates whether the target archetype had its entities moved around since the handle creations.
+	 * The information is useful in a couple of scenarios (like making sure an entity collection is up to date),
+	 * but in most cases the users should not concern themselves with this value.
+	 * Note that the value is not used as part of hash calculation, it's effectively transient. 
+	 */
+	uint32 HandleVersion = 0;
 };
 
 //-----------------------------------------------------------------------------
@@ -113,7 +149,7 @@ public:
 private:
 	FEntityRangeArray Ranges;
 	/** entity indices indicated by EntityRanges are only valid with given Archetype */
-	FMassArchetypeHandle Archetype;
+	FMassArchetypeVersionedHandle Archetype;
 
 public:
 	FMassArchetypeEntityCollection() = default;
@@ -125,13 +161,17 @@ public:
 		, Archetype(InArchetypeHandle)
 	{}
 
-	FConstEntityRangeArrayView GetRanges() const { return Ranges; }
-	const FMassArchetypeHandle& GetArchetype() const { return Archetype; }
-	bool IsEmpty() const { return Ranges.Num() == 0 && Archetype.IsValid() == false; }
-	bool IsSet() const { return Archetype.IsValid(); }
+	FConstEntityRangeArrayView GetRanges() const;
+	FMassArchetypeHandle GetArchetype() const;
+	bool IsEmpty() const;
+	bool IsUpToDate() const;
+
+	UE_DEPRECATED(5.6, "This function is deprecated. Use !IsEmpty() instead.")
+	bool IsSet() const;
+
 	void Reset() 
 	{ 
-		Archetype = FMassArchetypeHandle();
+		Archetype = FMassArchetypeVersionedHandle();
 		Ranges.Reset();
 	}
 
@@ -252,6 +292,51 @@ struct FMassQueryRequirementIndicesMapping
 //-----------------------------------------------------------------------------
 // INLINES
 //-----------------------------------------------------------------------------
+inline bool FMassArchetypeVersionedHandle::IsValid() const
+{
+	return ArchetypeHandle.IsValid();
+}
+
+inline bool FMassArchetypeVersionedHandle::operator==(const FMassArchetypeVersionedHandle& Other) const 
+{ 
+	return ArchetypeHandle == Other.ArchetypeHandle && HandleVersion == Other.HandleVersion; 
+}
+
+inline bool FMassArchetypeVersionedHandle::operator!=(const FMassArchetypeVersionedHandle& Other) const 
+{ 
+	return !(*this == Other);
+}
+
+inline FMassArchetypeEntityCollection::FConstEntityRangeArrayView FMassArchetypeEntityCollection::GetRanges() const
+{
+	return Ranges;
+}
+
+inline FMassArchetypeHandle FMassArchetypeEntityCollection::GetArchetype() const
+{
+	return Archetype;
+}
+
+inline bool FMassArchetypeEntityCollection::IsEmpty() const
+{
+	return Ranges.Num() == 0 && Archetype.IsValid() == false;
+}
+
+inline bool FMassArchetypeEntityCollection::IsUpToDate() const
+{
+	return IsEmpty() || Archetype.IsUpToDate();
+}
+
+inline bool FMassArchetypeEntityCollection::IsSet() const
+{
+	return !IsEmpty();
+}
+
+inline FMassArchetypeVersionedHandle::operator FMassArchetypeHandle() const
+{
+	return ArchetypeHandle;
+}
+
 inline FMassRawEntityInChunkData::FMassRawEntityInChunkData(uint8* InChunkRawMemory, const int32 InIndexWithinChunk)
 	: ChunkRawMemory(InChunkRawMemory), IndexWithinChunk(InIndexWithinChunk)
 {}

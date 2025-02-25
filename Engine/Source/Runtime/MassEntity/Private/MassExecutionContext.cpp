@@ -77,6 +77,7 @@ void FMassExecutionContext::SetEntityCollection(const FMassArchetypeEntityCollec
 void FMassExecutionContext::SetEntityCollection(FMassArchetypeEntityCollection&& InEntityCollection)
 {
 	check(EntityCollection.IsEmpty());
+	check(InEntityCollection.IsUpToDate());
 	EntityCollection = MoveTemp(InEntityCollection);
 }
 

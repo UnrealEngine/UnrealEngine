@@ -285,6 +285,8 @@ void FMassArchetypeData::RemoveEntity(FMassEntityHandle Entity)
 
 void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
 {
+	++EntityOrderVersion;
+
 	const int32 ChunkIndex = AbsoluteIndex / NumEntitiesPerChunk;
 	const int32 IndexWithinChunk = AbsoluteIndex % NumEntitiesPerChunk;
 
@@ -662,6 +664,11 @@ int32 FMassArchetypeData::CompactEntities(const double TimeAllowed)
 
 			TotalEntitiesMoved += NumberOfEntitiesToMove;
 		}
+	}
+
+	if (TotalEntitiesMoved > 0)
+	{
+		++EntityOrderVersion;
 	}
 
 	return TotalEntitiesMoved;
@@ -1293,6 +1300,13 @@ FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::Prepar
 
 void FMassArchetypeData::BatchRemoveEntitiesInternal(const int32 ChunkIndex, const int32 StartIndexWithinChunk, const int32 NumberToRemove)
 {
+	if (UNLIKELY(NumberToRemove <= 0))
+	{
+		return;
+	}
+
+	++EntityOrderVersion;
+
 	FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
 	
 	const int32 NumberToMove = FMath::Min(Chunk.GetNumInstances() - (StartIndexWithinChunk + NumberToRemove), NumberToRemove);

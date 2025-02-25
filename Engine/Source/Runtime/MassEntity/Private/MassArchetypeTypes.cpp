@@ -15,6 +15,26 @@ uint32 GetTypeHash(const FMassArchetypeHandle& Instance)
 }
 
 //-----------------------------------------------------------------------------
+// FMassArchetypeVersionedHandle
+//-----------------------------------------------------------------------------
+FMassArchetypeVersionedHandle::FMassArchetypeVersionedHandle(const FMassArchetypeHandle& InHandle)
+	: ArchetypeHandle(InHandle)
+	, HandleVersion(ArchetypeHandle.IsValid() ? ArchetypeHandle.DataPtr->GetEntityOrderVersion() : 0)
+{
+}
+
+FMassArchetypeVersionedHandle::FMassArchetypeVersionedHandle(FMassArchetypeHandle&& InHandle)
+	: ArchetypeHandle(MoveTemp(InHandle))
+	, HandleVersion(ArchetypeHandle.IsValid() ? ArchetypeHandle.DataPtr->GetEntityOrderVersion() : 0)
+{
+}
+
+bool FMassArchetypeVersionedHandle::IsUpToDate() const
+{
+	return ArchetypeHandle.IsValid() && (ArchetypeHandle.DataPtr->GetEntityOrderVersion() == HandleVersion);
+}
+
+//-----------------------------------------------------------------------------
 // FMassArchetypeEntityCollection 
 //-----------------------------------------------------------------------------
 FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetype, TConstArrayView<FMassEntityHandle> InEntities, EDuplicatesHandling DuplicatesHandling)
