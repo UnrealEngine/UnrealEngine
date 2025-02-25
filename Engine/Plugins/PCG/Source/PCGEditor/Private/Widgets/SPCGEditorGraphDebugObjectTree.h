@@ -295,9 +295,6 @@ private:
 		TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>>& InOutActorItems,
 		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem);
 
-	void OnPreObjectPropertyChanged(UObject* InObject, const FEditPropertyChain& InPropertyChain);
-	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
-	void OnObjectConstructed(UObject* InObject);
 	void OnEditorSelectionChanged(UObject* InObject);
 
 	UPCGGraph* GetPCGGraph() const;

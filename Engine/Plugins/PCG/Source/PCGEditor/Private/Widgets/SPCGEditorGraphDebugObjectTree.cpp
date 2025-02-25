@@ -410,9 +410,6 @@ bool SPCGEditorGraphDebugObjectItemRow::IsFocusEnabled() const
 
 SPCGEditorGraphDebugObjectTree::~SPCGEditorGraphDebugObjectTree()
 {
-	FCoreUObjectDelegates::OnPreObjectPropertyChanged.RemoveAll(this);
-	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-	FCoreUObjectDelegates::OnObjectConstructed.RemoveAll(this);
 	USelection::SelectionChangedEvent.RemoveAll(this);
 }
 
@@ -424,9 +421,6 @@ void SPCGEditorGraphDebugObjectTree::Construct(const FArguments& InArgs, TShared
 	UPCGGraph* PCGGraph = GetPCGGraph();
 	check(PCGGraph);
 
-	FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddSP(this, &SPCGEditorGraphDebugObjectTree::OnPreObjectPropertyChanged);
-	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SPCGEditorGraphDebugObjectTree::OnObjectPropertyChanged);
-	FCoreUObjectDelegates::OnObjectConstructed.AddSP(this, &SPCGEditorGraphDebugObjectTree::OnObjectConstructed);
 	USelection::SelectionChangedEvent.AddSP(this, &SPCGEditorGraphDebugObjectTree::OnEditorSelectionChanged);
 
 	const TSharedRef<SScrollBar> VerticalScrollBar = SNew(SScrollBar)
@@ -729,6 +723,7 @@ bool SPCGEditorGraphDebugObjectTree::GetFirstStackFromSelection(const UPCGNode* 
 
 FPCGEditorGraphDebugObjectItemPtr SPCGEditorGraphDebugObjectTree::GetFirstDebugObjectFromSelection() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::GetFirstDebugObjectFromSelection);
 	const UPCGGraph* PCGGraph = GetPCGGraph();
 	if (!PCGGraph)
 	{
@@ -1242,41 +1237,9 @@ void SPCGEditorGraphDebugObjectTree::RestoreTreeState()
 	}
 }
 
-void SPCGEditorGraphDebugObjectTree::OnPreObjectPropertyChanged(UObject* InObject, const FEditPropertyChain& /*InPropertyChain*/)
-{
-	if (UPCGGraphInstance* PCGgraphInstance = Cast<UPCGGraphInstance>(InObject))
-	{
-		const UPCGGraph* PCGGraph = PCGgraphInstance->GetGraph();
-		if (PCGGraph && PCGGraph == GetPCGGraph())
-		{
-			RequestRefresh();
-		}
-	}
-}
-
-void SPCGEditorGraphDebugObjectTree::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
-{
-	if (const UPCGGraphInterface* PCGGraphInterface = Cast<UPCGGraphInterface>(InObject))
-	{
-		const UPCGGraph* PCGGraph = PCGGraphInterface->GetGraph();
-		if (PCGGraph && PCGGraph == GetPCGGraph())
-		{
-			RequestRefresh();
-		}
-	}
-}
-
 void SPCGEditorGraphDebugObjectTree::OnEditorSelectionChanged(UObject* InObject)
 {
 	IsSetDebugObjectFromSelectionEnabled.Reset();
-}
-
-void SPCGEditorGraphDebugObjectTree::OnObjectConstructed(UObject* InObject)
-{
-	if (const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InObject))
-	{
-		RequestRefresh();
-	}
 }
 
 UPCGGraph* SPCGEditorGraphDebugObjectTree::GetPCGGraph() const
