@@ -5602,13 +5602,32 @@ void UInstancedStaticMeshComponent::BeginCacheForCookedPlatformData( const ITarg
 {
 	Super::BeginCacheForCookedPlatformData(TargetPlatform);
 
+	// Early out to avoid call to BuildComponentInstanceData if we don't need to call BeginCacheForCookedPlatformData
+	bool bNeedPrimitiveInstanceDataManagerCookedData = PrimitiveInstanceDataManager.ShouldWriteCookedData(TargetPlatform, PerInstanceSMData.Num());
+
 	FInstanceUpdateComponentDesc ComponentData;
 	if (GetStaticMesh() != nullptr)
 	{
 		UpdateComponentToWorld();
-		BuildComponentInstanceData(GMaxRHIFeatureLevel, ComponentData);
+
+		if (bNeedPrimitiveInstanceDataManagerCookedData)
+		{
+			// Calling this function can be expensive, because of its call to GetUsedMaterials, which immediately forces completion of in-flight
+			// static mesh compilation, reducing parallelism.  That's why we try to avoid the call where it's not necessary.
+			//
+			// TODO:  In the future, we could make it so the following function is itself more efficient.  The component data is only affected by
+			// materials where displacement is used (rare), and we could skip the call to GetUsedMaterials if none of the original material references
+			// in the static mesh have displacement.  This isn't completely trivial, as the static mesh currently protects access to the material
+			// references, also forcing completion of in-flight compilation when accessed.  You'd need some way to bypass that protection, perhaps
+			// caching the relevant information (whether displacement may be present) on load.
+			BuildComponentInstanceData(GMaxRHIFeatureLevel, ComponentData);
+		}
 	}
-	PrimitiveInstanceDataManager.BeginCacheForCookedPlatformData(TargetPlatform, MoveTemp(ComponentData), MakeStridedView(PerInstanceSMData, &FInstancedStaticMeshInstanceData::Transform));
+
+	if (bNeedPrimitiveInstanceDataManagerCookedData)
+	{
+		PrimitiveInstanceDataManager.BeginCacheForCookedPlatformData(TargetPlatform, MoveTemp(ComponentData), MakeStridedView(PerInstanceSMData, &FInstancedStaticMeshInstanceData::Transform));
+	}
 }
 	
 bool UInstancedStaticMeshComponent::IsCachedCookedPlatformDataLoaded( const ITargetPlatform* TargetPlatform )

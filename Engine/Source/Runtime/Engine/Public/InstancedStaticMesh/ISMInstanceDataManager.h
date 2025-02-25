@@ -167,6 +167,9 @@ public:
 	void OnRegister(int32 InNumInstances);
 
 #if WITH_EDITOR
+	// Early out test to save performance if no features are enabled that require BeginCacheForCookedPlatformData to be called
+	bool ShouldWriteCookedData(const ITargetPlatform* TargetPlatform, int32 NumInstancesToBuildFor);
+
 	void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform, FInstanceUpdateComponentDesc &&ComponentData, TStridedView<FMatrix> InstanceTransforms);
 
 	void WriteCookedRenderData(FArchive& Ar, FInstanceUpdateComponentDesc &&ComponentData, TStridedView<FMatrix> InstanceTransforms);
@@ -192,9 +195,6 @@ private:
 	void InitChangeSet(const union FChangeDesc &ChangeDesc, const FInstanceUpdateComponentDesc &ComponentData, FISMInstanceUpdateChangeSet &ChangeSet);
 
 #if WITH_EDITOR
-
-	bool ShouldWriteCookedData(const ITargetPlatform* TargetPlatform, int32 NumInstancesToBuildFor);
-
 	/**
 	 * Build precomputed data from the input.
 	 */

@@ -987,6 +987,13 @@ bool FPrimitiveInstanceDataManager::ShouldUsePrecomputed()
 
 #if WITH_EDITOR
 
+// Calling this early can save performance if no features are enabled that require BeginCacheForCookedPlatformData to be called.  Specifically, that function
+// does no work if this function returns false.  If additional features require BeginCacheForCookedPlatformData to be called, or logic is added outside the
+// "bShouldBuild" condition in that function, this would need to be revisited.
+//
+// The big advantage of this early out is that unnecessarily computing the FInstanceUpdateComponentDesc argument to BeginCacheForCookedPlatformData can
+// have catastrophic effects on cook performance, because it forces an early flush of the static mesh compilation queue where GetUsedMaterials() is called,
+// reducing parallelism.  On a test project, this optimization saves 11% in overall cook time following a StaticMesh version bump.
 bool FPrimitiveInstanceDataManager::ShouldWriteCookedData(const ITargetPlatform* TargetPlatform, int32 NumInstancesToBuildFor)
 {
 	EComponentMobility::Type Mobility = PrimitiveComponent.IsValid() ? PrimitiveComponent->Mobility.GetValue() : EComponentMobility::Type::Movable;
