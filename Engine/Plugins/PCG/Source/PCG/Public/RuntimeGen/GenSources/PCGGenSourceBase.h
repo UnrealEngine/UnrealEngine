@@ -17,7 +17,7 @@ class PCG_API UPCGGenSourceBase : public UInterface
  * A PCG Generation Source represents an object in the world that provokes nearby 
  * PCG Components to generate through the Runtime Generation Scheduler.
  */
-class IPCGGenSourceBase
+class PCG_API IPCGGenSourceBase
 {
 	GENERATED_BODY()
 

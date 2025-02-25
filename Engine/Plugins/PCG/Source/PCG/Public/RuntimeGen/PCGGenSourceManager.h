@@ -27,13 +27,13 @@ public:
 	void Tick() { bDirty = true; }
 
 	/** Creates the set of all generation sources tracked by the manager. Call 'Tick()' to keep tracked generation sources up to date. */
-	TSet<IPCGGenSourceBase*> GetAllGenSources(const APCGWorldActor* InPCGWorldActor);
+	TSet<IPCGGenSourceBase*> PCG_API GetAllGenSources(const APCGWorldActor* InPCGWorldActor);
 
 	/** Adds a UPCGGenSource to be tracked by the GenSourceManager. */
-	bool RegisterGenSource(IPCGGenSourceBase* InGenSource);
+	bool PCG_API RegisterGenSource(IPCGGenSourceBase* InGenSource);
 
 	/** Removes a UPCGGenSource from being tracked by the GenSourceManager. */
-	bool UnregisterGenSource(const IPCGGenSourceBase* InGenSource);
+	bool PCG_API UnregisterGenSource(const IPCGGenSourceBase* InGenSource);
 
 protected:
 	void OnGameModePostLogin(AGameModeBase* InGameMode, APlayerController* InPlayerController);
