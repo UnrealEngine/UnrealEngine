@@ -18,5 +18,12 @@ public class ActorPickerMode : ModuleRules
 				"UnrealEd",
 			}
 		);
+
+		DynamicallyLoadedModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
 	}
 }
