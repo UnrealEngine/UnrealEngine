@@ -211,6 +211,7 @@ private:
 		TArray<FRayTracingInstanceDebugData> InstancesDebugData;
 
 		uint32 NumActiveInstances = 0;
+		uint32 MaxNumInstances = 0;
 	};
 
 	TArray<FLayer> Layers;

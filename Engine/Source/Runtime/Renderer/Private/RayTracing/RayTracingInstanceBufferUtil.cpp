@@ -515,7 +515,7 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 		SHADER_PARAMETER_SRV(ByteAddressBuffer, AccelerationStructureAddresses)
 		SHADER_PARAMETER_SRV(StructuredBuffer, InstanceTransforms)
 
-		SHADER_PARAMETER(uint32, NumInstances)
+		SHADER_PARAMETER(uint32, MaxNumInstances)
 		SHADER_PARAMETER(uint32, NumGroups)
 		SHADER_PARAMETER(uint32, NumInstanceDescriptors)
 		SHADER_PARAMETER(uint32, BaseGroupDescriptorIndex)
@@ -543,8 +543,9 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 	class FOutputInstanceExtraDataDim : SHADER_PERMUTATION_BOOL("OUTPUT_INSTANCE_EXTRA_DATA");
 	class FGpuCullingDim : SHADER_PERMUTATION_BOOL("GPU_CULLING");
 	class FOutputStatsDim : SHADER_PERMUTATION_BOOL("OUTPUT_STATS");
+	class FCompactOutputDim : SHADER_PERMUTATION_BOOL("COMPACT_OUTPUT");
 	class FUseWaveOpsDim : SHADER_PERMUTATION_BOOL("USE_WAVE_OPS");
-	using FPermutationDomain = TShaderPermutationDomain<FSupportInstanceGroupsDim, FUseGPUSceneDim, FOutputInstanceExtraDataDim, FGpuCullingDim, FOutputStatsDim, FUseWaveOpsDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FSupportInstanceGroupsDim, FUseGPUSceneDim, FOutputInstanceExtraDataDim, FGpuCullingDim, FOutputStatsDim, FCompactOutputDim, FUseWaveOpsDim>;
 		
 	static constexpr uint32 ThreadGroupSize = GRayTracingInstanceGroupSize;
 
@@ -579,7 +580,7 @@ void BuildRayTracingInstanceBuffer(
 	FRHICommandList& RHICmdList,
 	const FGPUScene* GPUScene,
 	const FDFVector3& PreViewTranslation,
-	uint32 NumInstances,
+	uint32 MaxNumInstances,
 	uint32 NumGroups,
 	uint32 NumInstanceDescriptors,
 	FRHIUnorderedAccessView* InstancesUAV,
@@ -590,6 +591,7 @@ void BuildRayTracingInstanceBuffer(
 	FRHIShaderResourceView* AccelerationStructureAddressesSRV,
 	FRHIShaderResourceView* InstanceTransformSRV,
 	const FRayTracingCullingParameters* CullingParameters,
+	bool bCompactOutput,
 	FRHIUnorderedAccessView* OutputStatsUAV,
 	uint32 OutputStatsOffset,
 	FRHIUnorderedAccessView* InstanceExtraDataUAV)
@@ -600,7 +602,7 @@ void BuildRayTracingInstanceBuffer(
 	PassParams.InstanceDescriptors = InstanceUploadSRV;
 	PassParams.AccelerationStructureAddresses = AccelerationStructureAddressesSRV;
 	PassParams.InstanceTransforms = InstanceTransformSRV;
-	PassParams.NumInstances = NumInstances;
+	PassParams.MaxNumInstances = MaxNumInstances;
 	PassParams.NumGroups = NumGroups;
 	PassParams.NumInstanceDescriptors = NumInstanceDescriptors;
 	PassParams.BaseGroupDescriptorIndex = InstanceGroupUploadOffset;
@@ -632,6 +634,7 @@ void BuildRayTracingInstanceBuffer(
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FUseGPUSceneDim>(InstanceTransformSRV == nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FOutputInstanceExtraDataDim>(InstanceExtraDataUAV != nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FOutputStatsDim>(OutputStatsUAV != nullptr);
+	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FCompactOutputDim>(bCompactOutput);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FUseWaveOpsDim>(GRHISupportsWaveOperations);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FGpuCullingDim>(CullingParameters != nullptr);
 
@@ -659,24 +662,24 @@ void BuildRayTracingInstanceBuffer(
 	FRHIShaderResourceView* InstanceUploadSRV,
 	FRHIShaderResourceView* AccelerationStructureAddressesSRV,
 	FRHIShaderResourceView* CPUInstanceTransformSRV,
-	uint32 NumNativeGPUSceneInstances,
-	uint32 NumNativeCPUInstances,
+	uint32 MaxNumInstances,
 	uint32 NumGPUGroups,
 	uint32 NumCPUGroups,
 	uint32 NumGPUInstanceDescriptors,
 	uint32 NumCPUInstanceDescriptors,
 	const FRayTracingCullingParameters* CullingParameters,
+	bool bCompactOutput,
 	FRHIUnorderedAccessView* OutputStatsUAV,
 	uint32 OutputStatsOffset,
 	FRHIUnorderedAccessView* InstanceExtraDataUAV)
 {
-	if (NumNativeGPUSceneInstances > 0)
+	if (NumGPUInstanceDescriptors > 0)
 	{
 		BuildRayTracingInstanceBuffer(
 			RHICmdList,
 			GPUScene,
 			PreViewTranslation,
-			NumNativeGPUSceneInstances + NumNativeCPUInstances,
+			MaxNumInstances,
 			NumGPUGroups,
 			NumGPUInstanceDescriptors,
 			InstancesUAV,
@@ -687,18 +690,19 @@ void BuildRayTracingInstanceBuffer(
 			AccelerationStructureAddressesSRV,
 			nullptr,
 			CullingParameters,
+			bCompactOutput,
 			OutputStatsUAV,
 			OutputStatsOffset,
 			InstanceExtraDataUAV);
 	}
 
-	if (NumNativeCPUInstances > 0)
+	if (NumCPUInstanceDescriptors > 0)
 	{
 		BuildRayTracingInstanceBuffer(
 			RHICmdList,
 			GPUScene,
 			PreViewTranslation,
-			NumNativeGPUSceneInstances + NumNativeCPUInstances,
+			MaxNumInstances,
 			NumCPUGroups,
 			NumCPUInstanceDescriptors,
 			InstancesUAV,
@@ -709,6 +713,7 @@ void BuildRayTracingInstanceBuffer(
 			AccelerationStructureAddressesSRV,
 			CPUInstanceTransformSRV,
 			nullptr,
+			bCompactOutput,
 			OutputStatsUAV,
 			OutputStatsOffset,
 			InstanceExtraDataUAV);
@@ -738,13 +743,13 @@ void BuildRayTracingInstanceBuffer(
 		InstanceUploadSRV,
 		AccelerationStructureAddressesSRV,
 		CPUInstanceTransformSRV,
+		NumNativeGPUSceneInstances + NumNativeCPUInstances,
+		0,
+		0,
 		NumNativeGPUSceneInstances,
 		NumNativeCPUInstances,
-		0,
-		0,
-		0,
-		0,
 		CullingParameters,
+		/*bCompactOutput*/ false,
 		OutputStatsUAV,
 		0,
 		InstanceExtraDataUAV);
@@ -903,6 +908,8 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 	const FGPUScene* GPUScene,
 	const FRayTracingCullingParameters* CullingParameters,
 	FRHIUnorderedAccessView* InstancesUAV,
+	uint32 MaxNumInstances,
+	bool bCompactOutput,
 	FRHIUnorderedAccessView* OutputStatsUAV,
 	uint32 OutputStatsOffset,
 	FRHIUnorderedAccessView* InstanceExtraDataUAV)
@@ -916,13 +923,13 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 		InstanceUploadSRV,
 		AccelerationStructureAddressesBuffer.SRV,
 		TransformUploadSRV,
-		Data.NumNativeGPUSceneInstances,
-		Data.NumNativeCPUInstances,
+		MaxNumInstances,
 		Data.NumGPUInstanceGroups,
 		Data.NumCPUInstanceGroups,
 		Data.NumGPUInstanceDescriptors,
 		Data.NumCPUInstanceDescriptors,
 		CullingParameters,
+		bCompactOutput,
 		OutputStatsUAV,
 		OutputStatsOffset,
 		InstanceExtraDataUAV);

@@ -25,7 +25,7 @@ struct FRayTracingInstanceDescriptor
 	uint SceneInstanceIndexAndApplyLocalBoundsTransform;
 };
 
-uint NumInstances;
+uint MaxNumInstances;
 uint NumGroups;
 uint NumInstanceDescriptors;
 uint BaseGroupDescriptorIndex;
@@ -108,11 +108,6 @@ bool CullInstance(FInstanceSceneData InstanceSceneData, FPrimitiveSceneData Prim
 
 void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 {
-	if (InputDesc.OutputDescriptorIndex >= NumInstances)
-	{
-		return;
-	}
-
 	const FDFVector3 PreViewTranslation = MakeDFVector3(PreViewTranslationHigh, PreViewTranslationLow);
 
 	bool bCulled = false;
@@ -157,6 +152,33 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 	LocalToTranslatedWorld[2] = InstanceTransforms[InputDesc.GPUSceneInstanceOrTransformIndex * 3 + 2];
 #endif // !USE_GPUSCENE
 
+	if (bCulled)
+	{
+#	if COMPACT_OUTPUT
+		// when using compaction don't need to write inactive instances
+		return;
+#	endif
+	}
+	else
+	{
+#	if OUTPUT_STATS
+		uint CompactedIndex;
+#		if USE_WAVE_OPS
+			WaveInterlockedAddScalar_(RWOutputStats[OutputStatsOffset + 0], 1, CompactedIndex);
+#		else
+			InterlockedAdd(RWOutputStats[OutputStatsOffset + 0], 1, CompactedIndex);
+#		endif
+#		if COMPACT_OUTPUT
+			InputDesc.OutputDescriptorIndex = CompactedIndex;
+#		endif // COMPACT_OUTPUT
+#	endif // OUTPUT_STATS
+	}
+
+	if (InputDesc.OutputDescriptorIndex >= MaxNumInstances)
+	{
+		return;
+	}
+
 #if OUTPUT_INSTANCE_EXTRA_DATA
 	if (!bCulled)
 	{
@@ -185,17 +207,6 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 		InputDesc.InstanceContributionToHitGroupIndex,
 		LocalToTranslatedWorld,
 		BlasAddress);
-
-#if OUTPUT_STATS
-	if (!bCulled)
-	{
-#if USE_WAVE_OPS
-		WaveInterlockedAddScalar(RWOutputStats[OutputStatsOffset + 0], 1);
-#else
-		InterlockedAdd(RWOutputStats[OutputStatsOffset + 0], 1);
-#endif
-	}
-#endif
 }
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]

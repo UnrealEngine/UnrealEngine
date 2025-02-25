@@ -117,6 +117,8 @@ public:
 		const FGPUScene* GPUScene,
 		const FRayTracingCullingParameters* CullingParameters,
 		FRHIUnorderedAccessView* InstancesUAV,
+		uint32 MaxNumInstances,
+		bool bCompactOutput,
 		FRHIUnorderedAccessView* OutputStatsUAV,
 		uint32 OutputStatsOffset,
 		FRHIUnorderedAccessView* InstanceExtraDataUAV);

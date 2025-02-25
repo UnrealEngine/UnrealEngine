@@ -41,6 +41,31 @@ static TAutoConsoleVariable<bool> CVarRayTracingSceneUseTracingFeedback(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarRayTracingSceneCompactInstances(
+	TEXT("r.RayTracing.Scene.CompactInstances"),
+	false,
+	TEXT("Whether to compact the instance buffer so it only contains active instances.\n")
+	TEXT("On platforms that don't support indirect TLAS build this requires doing a GPU->CPU readback, ")
+	TEXT("which lead so instances missing from TLAS due to the extra latency.\n")
+	TEXT("r.RayTracing.Scene.CompactInstances.Min and r.RayTracing.Scene.CompactInstances.Margin can be used to avoid those issues."),
+	ECVF_RenderThreadSafe | ECVF_Scalability
+);
+
+static TAutoConsoleVariable<int32> CVarRayTracingSceneCompactInstancesMin(
+	TEXT("r.RayTracing.Scene.CompactInstances.Min"),
+	0,
+	TEXT("Minimum of instances in the instance buffer when using compaction.\n")
+	TEXT("Should be set to the expected high water mark to avoid issues on platforms that don't support indirect TLAS build."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarRayTracingSceneCompactInstancesMargin(
+	TEXT("r.RayTracing.Scene.CompactInstances.Margin"),
+	5000,
+	TEXT("Margin applied on top of lastest number of active instances readback from GPU to avoid issues when number instances increases from frame to frame."),
+	ECVF_RenderThreadSafe
+);
+
 bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily)
 {
 	// TODO: For now Feedback is limited to inline passes
@@ -129,11 +154,22 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 		AddClearUAVPass(GraphBuilder, InstanceStatsBufferUAV, 0, ComputePassFlags);
 	}
 
+	const bool bCompactInstanceBuffer = CVarRayTracingSceneCompactInstances.GetValueOnRenderThread();
+
 	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 	{
 		FLayer& Layer = Layers[LayerIndex];
 
-		const uint32 NumNativeInstances = Layer.InstanceBufferBuilder.GetMaxNumInstances();
+		uint32 NumNativeInstances = Layer.InstanceBufferBuilder.GetMaxNumInstances();
+
+		if (bCompactInstanceBuffer)
+		{
+			NumNativeInstances = FMath::Max<uint32>(CVarRayTracingSceneCompactInstancesMin.GetValueOnRenderThread(), Layer.NumActiveInstances + CVarRayTracingSceneCompactInstancesMargin.GetValueOnRenderThread());
+			NumNativeInstances = FMath::Min<uint32>(NumNativeInstances, Layer.InstanceBufferBuilder.GetMaxNumInstances());
+		}
+
+		Layer.MaxNumInstances = NumNativeInstances;
+
 		const uint32 NumNativeInstancesAligned = FMath::DivideAndRoundUp(FMath::Max(NumNativeInstances, 1U), AllocationGranularity) * AllocationGranularity;
 
 		{
@@ -178,11 +214,17 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 			InstanceBufferDesc.NumElements = NumNativeInstancesAligned;
 
 			Layer.InstanceBuffer = GraphBuilder.CreateBuffer(InstanceBufferDesc, TEXT("FRayTracingScene::InstanceBuffer"));
+
+			if (bCompactInstanceBuffer)
+			{
+				// need to clear since FRayTracingBuildInstanceBufferCS will only write active instances
+				AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Layer.InstanceBuffer), 0, ComputePassFlags);
+			}
 		}
 
 		// Feedback
 		if (bTracingFeedbackEnabled)
-		{				
+		{
 			{
 				FRDGBufferDesc InstanceHitCountBufferDesc;
 				InstanceHitCountBufferDesc.Usage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
@@ -255,11 +297,17 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 					InstanceBufferBuilder.FillAccelerationStructureAddressesBuffer(RHICmdList);
 				});
 
+#if STATS
+			const bool bStatsEnabled = true;
+#else
+			const bool bStatsEnabled = false;
+#endif
+
 			FBuildInstanceBufferPassParams* PassParams = GraphBuilder.AllocParameters<FBuildInstanceBufferPassParams>();
 			PassParams->InstanceBuffer = GraphBuilder.CreateUAV(Layer.InstanceBuffer);
 			PassParams->InstanceExtraDataBuffer = InstanceExtraDataBufferUAV;
 			PassParams->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
-			PassParams->OutputStats = STATS ? InstanceStatsBufferUAV : nullptr;
+			PassParams->OutputStats = bCompactInstanceBuffer || bStatsEnabled ? InstanceStatsBufferUAV : nullptr;
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("RayTracingBuildInstanceBuffer"),
@@ -269,7 +317,9 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 				&InstanceBufferBuilder = Layer.InstanceBufferBuilder,
 				LayerIndex,
 				GPUScene,
-				CullingParameters = &View.RayTracingCullingParameters
+				CullingParameters = &View.RayTracingCullingParameters,
+				NumNativeInstances,
+				bCompactInstanceBuffer
 				](FRHICommandList& RHICmdList)
 				{
 					InstanceBufferBuilder.BuildRayTracingInstanceBuffer(
@@ -277,6 +327,8 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 						GPUScene,
 						CullingParameters,
 						PassParams->InstanceBuffer->GetRHI(),
+						NumNativeInstances,
+						bCompactInstanceBuffer,
 						PassParams->OutputStats ? PassParams->OutputStats->GetRHI() : nullptr,
 						LayerIndex,
 						PassParams->InstanceExtraDataBuffer ? PassParams->InstanceExtraDataBuffer->GetRHI() : nullptr);
@@ -316,7 +368,7 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 				BuildParams.ScratchBufferOffset = 0;
 				BuildParams.InstanceBuffer = PassParams->InstanceBuffer->GetRHI();
 				BuildParams.InstanceBufferOffset = 0;
-				BuildParams.NumInstances = Layer.InstanceBufferBuilder.GetMaxNumInstances();
+				BuildParams.NumInstances = Layer.MaxNumInstances;
 				BuildParams.ReferencedGeometries = Layer.InstanceBufferBuilder.GetReferencedGeometries();
 
 				RHICmdList.BindAccelerationStructureMemory(Layer.RayTracingSceneRHI, PassParams->TLASBuffer->GetRHI(), 0);

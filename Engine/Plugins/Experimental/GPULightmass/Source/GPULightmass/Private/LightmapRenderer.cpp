@@ -1220,6 +1220,8 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 				nullptr,
 				nullptr,
 				InstanceBuffer.UAV,
+				SceneInitializer.MaxNumInstances,
+				/*bCompactOutput*/ false,
 				nullptr,
 				0,
 				nullptr);

@@ -213,6 +213,8 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 		nullptr,
 		nullptr,
 		InstanceBuffer.UAV,
+		SceneInitializer.MaxNumInstances,
+		/*bCompactOutput*/ false,
 		nullptr,
 		0,
 		nullptr);
