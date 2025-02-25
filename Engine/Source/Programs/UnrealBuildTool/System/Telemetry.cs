@@ -203,9 +203,7 @@ namespace UnrealBuildTool
 			_service = new(() =>
 			{
 				DataRouterTelemetryService service = new(_httpClient.Value, _baseAddress);
-#if DEBUG
-				service.IsDryRun = false;
-#endif
+				//service.IsDryRun = false;
 				return service;
 			});
 		}

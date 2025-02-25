@@ -291,7 +291,6 @@ namespace EpicGames.Core.Telemetry
 	/// </summary>
 	public class DataRouterTelemetryService : ITelemetryService<DataRouterEvent>
 	{
-#if DEBUG
 		/// <summary>
 		/// Denotes if this is a dry run
 		/// </summary>
@@ -300,7 +299,6 @@ namespace EpicGames.Core.Telemetry
 			get;
 			set;
 		} = false;
-#endif
 
 		/// <summary>
 		/// Logging interface
@@ -535,7 +533,6 @@ namespace EpicGames.Core.Telemetry
 
 			EventsQueue.Clear();
 
-#if DEBUG
 			if (IsDryRun)
 			{
 				foreach (KeyValuePair<string, DataRouterPost> postData in posts)
@@ -545,7 +542,7 @@ namespace EpicGames.Core.Telemetry
 
 				return;
 			}
-#endif
+
 			JsonSerializerOptions serializeOptions = new JsonSerializerOptions
 			{
 				WriteIndented = false,
