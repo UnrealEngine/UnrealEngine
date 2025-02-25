@@ -741,11 +741,10 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 	}
 }
 
-bool FPrimitiveSceneProxy::OnLevelAddedToWorld_RenderThread()
+void FPrimitiveSceneProxy::OnLevelAddedToWorld_RenderThread()
 {
 	check(bShouldNotifyOnWorldAddRemove);
 	SetForceHidden(false);
-	return false;
 }
 
 void FPrimitiveSceneProxy::OnLevelRemovedFromWorld_RenderThread()

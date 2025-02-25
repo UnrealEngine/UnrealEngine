@@ -647,23 +647,6 @@ private:
 	int32 NumViewsWithShowCollisionAcc = 0; // Accumulate the number of views with collision
 };
 
-
-//
-// FLandscapeVisibilityHelper
-//
-class FLandscapeVisibilityHelper
-{
-public:
-	void Init(UPrimitiveComponent* LandscapeComponent, FPrimitiveSceneProxy* ProxyIn);
-	bool OnAddedToWorld();
-	bool OnRemoveFromWorld();
-	bool ShouldBeVisible() const { return !bRequiresVisibleLevelToRender || bIsComponentLevelVisible; }
-	bool RequiresVisibleLevelToRender() const { return bRequiresVisibleLevelToRender; }
-private:
-	bool bRequiresVisibleLevelToRender = false;
-	bool bIsComponentLevelVisible = false;
-};
-
 //
 // FLandscapeDebugOptions
 //
@@ -695,14 +678,13 @@ public:
 	FLandscapeMeshProxySceneProxy(UStaticMeshComponent* InComponent, const FGuid& InLandscapeGuid, const TArray<FIntPoint>& InProxySectionsBases, const TArray<FVector>& InProxySectionsCentersLocalSpace, const FVector& InComponentXVector, const FVector& InComponentYVector, const FTransform& LocalToWorld, int32 ComponentResolution, int8 InProxyLOD, uint32 InLODGroupKey, uint32 LandscapeKey);
 	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 	virtual void DestroyRenderThreadResources() override;
-	virtual bool OnLevelAddedToWorld_RenderThread() override;
-	virtual void OnLevelRemovedFromWorld_RenderThread() override;
+
+protected:
+	virtual void OnForceHiddenChanged() override;
 
 private:
 	void RegisterSections();
 	void UnregisterSections();
-
-	FLandscapeVisibilityHelper VisibilityHelper;
 
 	TArray<TUniquePtr<FLandscapeSectionInfo>> ProxySectionsInfos;
 };
@@ -894,8 +876,6 @@ protected:
 	// Cached versions of these
 	FMatrix WorldToLocal;
 
-	FLandscapeVisibilityHelper VisibilityHelper;
-
 #if !UE_BUILD_SHIPPING
 	FName DebugName;
 #endif // !UE_BUILD_SHIPPING
@@ -905,6 +885,8 @@ protected:
 	
 	LANDSCAPE_API bool GetMeshElementForFixedGrid(int32 InLodIndex, FMaterialRenderProxy* InMaterialInterface, FMeshBatch& OutMeshBatch, TArray<FLandscapeBatchElementParams>& OutStaticBatchParamArray) const;
 	template<class ArrayType> bool GetStaticMeshElement(int32 LODIndex, bool bForToolMesh, FMeshBatch& MeshBatch, ArrayType& OutStaticBatchParamArray) const;
+
+	virtual void OnForceHiddenChanged() override;
 
 public:
 	// constructor
@@ -921,9 +903,7 @@ public:
 	LANDSCAPE_API virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) override;
 	LANDSCAPE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 	LANDSCAPE_API virtual void DestroyRenderThreadResources() override;
-	LANDSCAPE_API virtual bool OnLevelAddedToWorld_RenderThread() override;
-	LANDSCAPE_API virtual void OnLevelRemovedFromWorld_RenderThread() override;
-	
+
 	friend class ULandscapeComponent;
 	friend class FLandscapeVertexFactoryVertexShaderParameters;
 	friend class FLandscapeXYOffsetVertexFactoryVertexShaderParameters;

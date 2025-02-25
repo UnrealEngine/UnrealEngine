@@ -6526,12 +6526,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			{
 				for (FPrimitiveSceneInfo* Primitive : *LevelPrimitives)
 				{
-					// If the primitive proxy returns true, it needs it's static meshes added to the scene
-					if (Primitive->Proxy->OnLevelAddedToWorld_RenderThread() && QueueAddStaticMeshes(Primitive))
-					{
-						Primitive->RemoveStaticMeshes();
-					}
-
+					Primitive->Proxy->OnLevelAddedToWorld_RenderThread();
 					InvalidateNaniteGPUScene(Primitive);
 				}
 			}

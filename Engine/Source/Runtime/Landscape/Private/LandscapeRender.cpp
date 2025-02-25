@@ -1333,39 +1333,6 @@ FLandscapeRenderSystem* FLandscapeSceneViewExtension::GetLandscapeRenderSystem(c
 	return (Found != nullptr) ? *Found : nullptr;
 }
 
-//
-// FLandscapeVisibilityHelper
-//
-void FLandscapeVisibilityHelper::Init(UPrimitiveComponent* LandscapeComponent, FPrimitiveSceneProxy* ProxyIn)
-{
-	// Flag components to render only after level will be fully added to the world
-	ULevel* ComponentLevel = LandscapeComponent->GetComponentLevel();
-	bRequiresVisibleLevelToRender = (ComponentLevel && ComponentLevel->bRequireFullVisibilityToRender);
-	bIsComponentLevelVisible = (!ComponentLevel || ComponentLevel->bIsVisible);
-}
-
-bool FLandscapeVisibilityHelper::OnAddedToWorld()
-{
-	if (bIsComponentLevelVisible)
-	{
-		return false;
-	}
-
-	bIsComponentLevelVisible = true;
-	return true;
-}
-
-bool FLandscapeVisibilityHelper::OnRemoveFromWorld()
-{
-	if (!bIsComponentLevelVisible)
-	{
-		return false;
-	}
-
-	bIsComponentLevelVisible = false;
-	return true;
-}
-
 #if WITH_EDITOR
 ULandscapeEditResourcesSubsystem* FLandscapeComponentSceneProxy::LandscapeEditResourcesSubsystem = nullptr;
 #endif // WITH_EDITOR
@@ -1421,18 +1388,6 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 
 	// Disable GDRTI since there's seems to be a race condition in FLandscapeRenderSystem::GetSectionLODValue(...) otherwise
 	bSupportsParallelGDRTI = false;
-
-	VisibilityHelper.Init(InComponent, this);
-
-	if (!VisibilityHelper.ShouldBeVisible())
-	{
-		SetForceHidden(true);
-	}
-
-	if (VisibilityHelper.RequiresVisibleLevelToRender())
-	{
-		bShouldNotifyOnWorldAddRemove = true;
-	}
 
 	bNaniteActive = InComponent->IsNaniteActive();
 	bUsesLandscapeCulling = (!bNaniteActive && Culling::UseCulling(GetScene().GetShaderPlatform()));
@@ -1745,7 +1700,7 @@ void FLandscapeComponentSceneProxy::CreateRenderThreadResources(FRHICommandListB
 
 	FLandscapeRenderSystem::CreateResources(RHICmdList, this);
 
-	if (VisibilityHelper.ShouldBeVisible())
+	if (!IsForceHidden())
 	{
 		FLandscapeRenderSystem::RegisterSection(this);
 	}
@@ -1982,23 +1937,15 @@ void FLandscapeComponentSceneProxy::DestroyRenderThreadResources()
 	Culling::UnregisterLandscape(LandscapeKey);
 }
 
-bool FLandscapeComponentSceneProxy::OnLevelAddedToWorld_RenderThread()
+void FLandscapeComponentSceneProxy::OnForceHiddenChanged()
 {
-	if (VisibilityHelper.OnAddedToWorld())
+	if (IsForceHidden())
 	{
-		SetForceHidden(false);
-		FLandscapeRenderSystem::RegisterSection(this);
-		return true;
-	}
-	return false;
-}
-
-void FLandscapeComponentSceneProxy::OnLevelRemovedFromWorld_RenderThread()
-{
-	if (VisibilityHelper.OnRemoveFromWorld())
-	{
-		SetForceHidden(true);
 		FLandscapeRenderSystem::UnregisterSection(this);
+	}
+	else
+	{
+		FLandscapeRenderSystem::RegisterSection(this);
 	}
 }
 
@@ -4764,13 +4711,6 @@ FLandscapeMeshProxySceneProxy::FLandscapeMeshProxySceneProxy(UStaticMeshComponen
 {
 	check(InLODGroupKey == 0 || ComponentResolution != 0);	// if using LODGroupKey, we require HLODs to be rebuilt to capture the component resolution and section transform data (position / orientation)
 
-	VisibilityHelper.Init(InComponent, this);
-
-	if (VisibilityHelper.RequiresVisibleLevelToRender())
-	{
-		bShouldNotifyOnWorldAddRemove = true;
-	}
-
 	ProxySectionsInfos.Empty(InProxySectionsBases.Num());
 	
 	check(InProxySectionsBases.Num() == InProxySectionsCentersLocalSpace.Num() ||
@@ -4815,30 +4755,21 @@ void FLandscapeMeshProxySceneProxy::CreateRenderThreadResources(FRHICommandListB
 		FLandscapeRenderSystem::CreateResources(RHICmdList, Info.Get());
 	}
 
-	if (VisibilityHelper.ShouldBeVisible())
+	if (!IsForceHidden())
 	{
 		RegisterSections();
 	}
 }
 
-bool FLandscapeMeshProxySceneProxy::OnLevelAddedToWorld_RenderThread()
+void FLandscapeMeshProxySceneProxy::OnForceHiddenChanged()
 {
-	if (VisibilityHelper.OnAddedToWorld())
+	if (IsForceHidden())
 	{
-		SetForceHidden(false);
-		RegisterSections();
-		return true;
-	}
-
-	return false;
-}
-
-void FLandscapeMeshProxySceneProxy::OnLevelRemovedFromWorld_RenderThread()
-{
-	if (VisibilityHelper.OnRemoveFromWorld())
-	{
-		SetForceHidden(true);
 		UnregisterSections();
+	}
+	else
+	{
+		RegisterSections();
 	}
 }
 

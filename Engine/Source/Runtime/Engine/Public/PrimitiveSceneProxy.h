@@ -550,22 +550,6 @@ public:
 	virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) { }
 
 	/**
-	 * Called to notify the proxy that the level has been fully added to
-	 * the world and the primitive will now be rendered.
-	 * Only called if bShouldNotifyOnWorldAddRemove is set to true.
-	 * 
-	 * @return return true if the primitive should be added to the scene
-	 */
-	ENGINE_API virtual bool OnLevelAddedToWorld_RenderThread();
-
-	/**
-	 * Called to notify the proxy that the level has been fully removed from
-	 * the world and the primitive will not be rendered.
-	 * Only called if bShouldNotifyOnWorldAddRemove is set to true.
-	 */
-	ENGINE_API virtual void OnLevelRemovedFromWorld_RenderThread();
-
-	/**
 	* @return true if the proxy can be culled when occluded by other primitives
 	*/
 	virtual bool CanBeOccluded() const
@@ -1178,7 +1162,30 @@ protected:
 		OwnerName = InOwnerName;
 	}
 
-	void SetForceHidden(bool bForceHiddenIn) {bForceHidden = bForceHiddenIn;}
+	/**
+	 * Called to notify the proxy that the level has been fully added to
+	 * the world and the primitive will now be rendered.
+	 * Only called if bShouldNotifyOnWorldAddRemove is set to true.
+	 */
+	ENGINE_API void OnLevelAddedToWorld_RenderThread();
+
+	/**
+	 * Called to notify the proxy that the level has been fully removed from
+	 * the world and the primitive will not be rendered.
+	 * Only called if bShouldNotifyOnWorldAddRemove is set to true.
+	 */
+	ENGINE_API void OnLevelRemovedFromWorld_RenderThread();
+
+	void SetForceHidden(bool bForceHiddenIn)
+	{
+		if (bForceHidden != bForceHiddenIn)
+		{
+			bForceHidden = bForceHiddenIn;
+			OnForceHiddenChanged();
+		}
+	}
+
+	ENGINE_API virtual void OnForceHiddenChanged() {}
 
 	/** 
 	 * Call during setup to set flags to indicate GPU-Scene support for the proxy if GPU-Scene is enabled & supported for the current feature level.
