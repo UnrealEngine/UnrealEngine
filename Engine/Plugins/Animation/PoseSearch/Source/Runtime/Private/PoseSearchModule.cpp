@@ -10,6 +10,8 @@
 #include "PoseSearch/PoseSearchSchema.h"
 #include "PoseSearch/PoseSearchFeatureChannel_PermutationTime.h"
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
+#include "Animation/AttributeTypes.h"
+#include "PoseSearch/PoseSearchHistoryAttribute.h"
 
 class FRewindDebuggerPoseSearchRuntime : public IRewindDebuggerRuntimeExtension 
 {
@@ -34,12 +36,16 @@ public:
 	{
 		IModularFeatures::Get().RegisterModularFeature(UE::Anim::IPoseSearchProvider::GetModularFeatureName(), this);
 		IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &RewindDebuggerPoseSearchRuntime);
+
+		UE::Anim::AttributeTypes::RegisterType<FPoseHistoryAnimationAttribute>();
 	}
 
 	virtual void ShutdownModule() override
 	{
 		IModularFeatures::Get().UnregisterModularFeature(UE::Anim::IPoseSearchProvider::GetModularFeatureName(), this);
 		IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &RewindDebuggerPoseSearchRuntime);
+
+		UE::Anim::AttributeTypes::UnregisterType<FPoseHistoryAnimationAttribute>();
 	}
 
 	// IPoseSearchProvider

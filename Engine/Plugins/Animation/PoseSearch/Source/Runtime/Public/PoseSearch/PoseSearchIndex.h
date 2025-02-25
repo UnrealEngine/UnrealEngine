@@ -568,7 +568,7 @@ struct FSearchIndex : public FSearchIndexBase
 	FSearchIndex& operator=(FSearchIndex&& Other);
 
 	void Reset();
-	TConstArrayView<float> GetPoseValues(int32 PoseIdx) const;
+	POSESEARCH_API TConstArrayView<float> GetPoseValues(int32 PoseIdx) const;
 	TConstArrayView<float> GetReconstructedPoseValues(int32 PoseIdx, TArrayView<float> BufferUsedForReconstruction) const;
 	int32 GetNumDimensions() const;
 	int32 GetNumberOfPrincipalComponents() const;

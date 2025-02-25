@@ -9,6 +9,7 @@
 #include "TraitCore/Trait.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
+#include "EvaluationVM/EvaluationVM.h"
 #include "HistoryCollectorTrait.generated.h"
 
 USTRUCT(meta = (DisplayName = "Pose History"))
@@ -121,6 +122,7 @@ struct FAnimNextHistoryCollectorTask : public FAnimNextEvaluationTask
 	const FAnimNextHistoryCollectorTraitSharedData* SharedData = nullptr;
 	bool bStoreScales = false;
 	float DeltaTime = 0.f;
+	TWeakObjectPtr<const UObject> HostObject;
 };
 
 namespace UE::AnimNext

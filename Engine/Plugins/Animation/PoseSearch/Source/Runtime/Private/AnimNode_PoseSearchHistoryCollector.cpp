@@ -6,6 +6,7 @@
 #include "Animation/AnimStats.h"
 #include "Engine/SkinnedAsset.h"
 #include "PoseSearch/PoseSearchInteractionValidator.h"
+#include "PoseSearch/PoseSearchHistoryAttribute.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_PoseSearchHistoryCollector)
 
@@ -159,6 +160,13 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 		RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones, 
 		RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves));
 
+	// Fill in the pose history into a custom attribute for access downstream
+	if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
+	{
+		PoseHistoryAttribute->PoseHistory = &GetPoseHistory();
+		PoseHistoryAttribute->ScopeObject = Output.GetAnimInstanceObject();
+	}
+
 	bCacheBones = false;
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
@@ -221,6 +229,13 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 	GetPoseHistory().EvaluateComponentSpace_AnyThread(Output.AnimInstanceProxy->GetDeltaSeconds(), ComponentSpacePoseProvider, bStoreScales, 
 		RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones,
 		RequiredBones, Output.Curve, MakeConstArrayView(CollectedCurves));
+
+	// Fill in the pose history into a custom attribute for access downstream
+	if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = Output.CustomAttributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
+	{
+		PoseHistoryAttribute->PoseHistory = &GetPoseHistory();
+		PoseHistoryAttribute->ScopeObject = Output.GetAnimInstanceObject();
+	}
 	
 	bCacheBones = false;
 

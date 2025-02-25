@@ -315,9 +315,7 @@ void UMovieSceneTransformOriginSystem::OnSchedulePersistentTasks(UE::MovieScene:
 	AssignFilter.Combine(LocationAndRotationFilterResults);
 	
 	InstanceHandleToParentHandle.Empty();
-#if WITH_EDITOR
 	SequenceIDToInstanceHandle.Empty();
-#endif
 	
 	FEntityTaskBuilder()
 	.Read(BuiltInComponents->RootInstanceHandle)
@@ -329,9 +327,7 @@ void UMovieSceneTransformOriginSystem::OnSchedulePersistentTasks(UE::MovieScene:
 	{
 		FInstanceHandle SubInstanceHandle = InstanceRegistry->GetInstance(RootInstance).FindSubInstance(SequenceID);
 		InstanceHandleToParentHandle.AddUnique(FInstanceToParentPair(SubInstanceHandle, Instance));
-#if WITH_EDITOR
 		SequenceIDToInstanceHandle.Add(SequenceID, SubInstanceHandle);
-#endif
 		
 	});
 

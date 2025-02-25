@@ -565,13 +565,6 @@ namespace UE::AnimNext
 		return TraitRegistry.Find(Template.GetRegistryHandle());
 	}
 
-#if UE_ENABLE_DEBUG_DRAWING
-	FRigVMDrawInterface* FExecutionContext::GetDebugDrawInterface() const
-	{
-		check(IsBound());
-		return RootGraphInstance->GetModuleInstance()->GetDebugDrawInterface();
-	}
-
 	const UObject* FExecutionContext::GetHostObject() const
 	{
 		const FAnimNextModuleInstance* ModuleInstance = GetRootGraphInstance().GetModuleInstance();
@@ -581,6 +574,13 @@ namespace UE::AnimNext
 		}
 
 		return nullptr;
+	}
+
+#if UE_ENABLE_DEBUG_DRAWING
+	FRigVMDrawInterface* FExecutionContext::GetDebugDrawInterface() const
+	{
+		check(IsBound());
+		return RootGraphInstance->GetModuleInstance()->GetDebugDrawInterface();
 	}
 
 	const FTransform FExecutionContext::GetHostTransform() const

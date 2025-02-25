@@ -6,6 +6,7 @@
 #include "AnimationRuntime.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "GenerationTools.h"
+#include "PoseSearch/PoseSearchHistoryAttribute.h"
 
 namespace UE::AnimNext
 {
@@ -83,7 +84,7 @@ void FAnimNextHistoryCollectorTask::Execute(UE::AnimNext::FEvaluationVM& VM) con
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
-		if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
+		if (TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValueMutable<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
 		{
 			bool bNeedsReset = false;
 			bool bCacheBones = false;
@@ -128,6 +129,13 @@ void FAnimNextHistoryCollectorTask::Execute(UE::AnimNext::FEvaluationVM& VM) con
 			PoseHistory->EvaluateComponentSpace_AnyThread(DeltaTime, ComponentSpacePoseProvider, bStoreScales,
 				SharedData->RootBoneRecoveryTime, SharedData->RootBoneTranslationRecoveryRatio, SharedData->RootBoneRotationRecoveryRatio,
 				bNeedsReset, bCacheBones, BoneIndicesWithParents);
+
+			// Push pose history onto the custom attribute for downstream tasks
+			if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = (*Keyframe)->Attributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
+			{
+				PoseHistoryAttribute->PoseHistory = PoseHistory;
+				PoseHistoryAttribute->ScopeObject = HostObject;
+			}
 		}
 	}
 }
@@ -190,6 +198,7 @@ namespace UE::AnimNext
 		Task.SharedData = SharedData;
 		Task.bStoreScales = bStoreScales;
 		Task.DeltaTime = InstanceData->DeltaTime;
+		Task.HostObject = Context.GetHostObject();
 		Context.AppendTask(Task);
 	}
 
