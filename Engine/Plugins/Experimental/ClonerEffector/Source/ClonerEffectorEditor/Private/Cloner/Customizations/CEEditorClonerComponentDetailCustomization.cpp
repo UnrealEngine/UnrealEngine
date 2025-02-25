@@ -9,6 +9,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
+#include "IDetailGroup.h"
 #include "Input/Reply.h"
 #include "IPropertyUtilities.h"
 #include "Modules/ModuleManager.h"
@@ -29,6 +30,14 @@ void FCEEditorClonerComponentDetailCustomization::CustomizeDetails(IDetailLayout
 
 	// Remove niagara utilities
 	InDetailBuilder.HideCategory(TEXT("NiagaraComponent_Utilities"));
+
+	// Remove details sections by hiding specific categories
+	InDetailBuilder.HideCategory(TEXT("LOD"));	
+	InDetailBuilder.HideCategory(TEXT("HLOD"));	
+	InDetailBuilder.HideCategory(TEXT("Navigation"));	
+	InDetailBuilder.HideCategory(TEXT("AssetUserData"));	
+	InDetailBuilder.HideCategory(TEXT("Cooking"));	
+	InDetailBuilder.HideCategory(TEXT("Tags"));
 
 	TSharedRef<IPropertyUtilities> PropertyUtilities = InDetailBuilder.GetPropertyUtilities();
 	PropertyUtilitiesWeak = PropertyUtilities.ToWeakPtr();
@@ -200,6 +209,37 @@ void FCEEditorClonerComponentDetailCustomization::CustomizeDetails(IDetailLayout
 					.IsEnabled(this, &FCEEditorClonerComponentDetailCustomization::IsFunctionButtonEnabled, FunctionNameToWidget.Key)
 					.OnClicked(this, &FCEEditorClonerComponentDetailCustomization::OnFunctionButtonClicked, FunctionNameToWidget.Key)
 				];
+		}
+	}
+
+	// Show properties from parent class (UNiagaraComponent and above) in a separate category
+	{
+		IDetailCategoryBuilder& CategoryBuilder = InDetailBuilder.EditCategory(TEXT("NiagaraComponent"));
+		CategoryBuilder.SetSortOrder(10000);
+		TMap<FName, IDetailGroup*> NiagaraComponentGroups;
+		for (FProperty* Property : TFieldRange<FProperty>(UNiagaraComponent::StaticClass(), EFieldIterationFlags::IncludeSuper))
+		{
+			if (Property && Property->HasAnyPropertyFlags(CPF_Edit | CPF_EditConst))
+			{
+				TSharedRef<IPropertyHandle> NiagaraComponentPropertyHandle = InDetailBuilder.GetProperty(Property->GetFName(), Property->GetOwnerClass());
+				if (NiagaraComponentPropertyHandle->IsValidHandle())
+				{
+					const FName CategoryName = NiagaraComponentPropertyHandle->GetDefaultCategoryName();
+
+					IDetailGroup* DetailGroup = nullptr;
+					if (NiagaraComponentGroups.Contains(CategoryName))
+					{
+						DetailGroup = NiagaraComponentGroups.FindChecked(CategoryName);
+					}
+					else
+					{
+						DetailGroup = &CategoryBuilder.AddGroup(CategoryName, NiagaraComponentPropertyHandle->GetDefaultCategoryText());
+						NiagaraComponentGroups.Add(CategoryName, DetailGroup);
+					}
+
+					DetailGroup->AddPropertyRow(NiagaraComponentPropertyHandle);
+				}
+			}
 		}
 	}
 }

@@ -20,7 +20,7 @@ UCLASS(MinimalAPI
 	, BlueprintType
 	, DisplayName = "Motion Design Cloner Component"
 	, AutoExpandCategories=(Cloner, Layout)
-	, HideCategories=(Niagara, Activation, Lighting, Attachment, Randomness, Parameters, Warmup, Compilation, Navigation, Tags, LOD, TextureStreaming, Mobile, RayTracing, AssetUserData, Cooking, HLOD, Rendering))
+	, HideCategories=(Transform, Niagara, Activation, Attachment, Randomness, Parameters))
 class UCEClonerComponent : public UNiagaraComponent
 {
 	GENERATED_BODY()
