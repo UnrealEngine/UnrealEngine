@@ -170,6 +170,9 @@ class COOKEDEDITOR_API FIniCookedEditorPackageManager : public ICookedEditorPack
 	// Guard to prevent multiple InitializeClasses calls
 	bool bClassesInitialized = false;
 
+	// Used to control logging of certain warnings.
+	int32 CookProgressDisplayMode = 0;
+
 	// gets an array from two sections, depending on bIsCookedCooker setting
 	TArray<FString> GetConfigArray(const TCHAR* Key) const;
 
