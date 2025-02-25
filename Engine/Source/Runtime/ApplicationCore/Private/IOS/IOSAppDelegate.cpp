@@ -565,9 +565,11 @@ static IOSAppDelegate* CachedDelegate = nil;
 		{
 			case AVAudioSessionInterruptionTypeBegan:
 				// Notification that our audio was stopped by the OS. No action needed.
+				FCoreDelegates::AudioInterruptionDelegate.Broadcast(true);
 				break;
 
 			case AVAudioSessionInterruptionTypeEnded:
+				FCoreDelegates::AudioInterruptionDelegate.Broadcast(false);
 				NSNumber * interruptionOption = [[notification userInfo] objectForKey:AVAudioSessionInterruptionOptionKey];
 				if (interruptionOption != nil && interruptionOption.unsignedIntegerValue > 0)
 				{

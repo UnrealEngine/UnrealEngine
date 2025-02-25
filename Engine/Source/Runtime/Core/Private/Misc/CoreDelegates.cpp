@@ -166,6 +166,7 @@ TMulticastDelegate<void(const TArray<FString>&)> FCoreDelegates::ApplicationRece
 
 TMulticastDelegate<void(bool)> FCoreDelegates::UserMusicInterruptDelegate;
 TMulticastDelegate<void(bool)> FCoreDelegates::AudioRouteChangedDelegate;
+TMulticastDelegate<void(bool)> FCoreDelegates::AudioInterruptionDelegate;
 TMulticastDelegate<void(bool, int)> FCoreDelegates::AudioMuteDelegate;
 TMulticastDelegate<void()> FCoreDelegates::ApplicationRequestAudioState;
 

@@ -354,6 +354,9 @@ public:
 	// For instance, when the headphones are plugged in or removed
 	static CORE_API TMulticastDelegate<void(bool)> AudioRouteChangedDelegate;
 
+	// [iOS only] Called when the audio session is interrupted
+	static CORE_API TMulticastDelegate<void(bool)> AudioInterruptionDelegate;
+	
 	// Generally, events triggering UserMusicInterruptDelegate or AudioMuteDelegate happen only
 	// when a change occurs. When a system comes online needing the current audio state but the
 	// event has already been broadcast, calling ApplicationRequestAudioState will force the

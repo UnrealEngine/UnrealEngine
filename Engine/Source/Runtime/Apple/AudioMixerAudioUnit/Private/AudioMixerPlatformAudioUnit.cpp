@@ -302,7 +302,8 @@ namespace Audio
         
         FCoreDelegates::ApplicationWillDeactivateDelegate.AddRaw(this, &FMixerPlatformAudioUnit::SuspendContext);
         FCoreDelegates::ApplicationHasReactivatedDelegate.AddRaw(this, &FMixerPlatformAudioUnit::ResumeContext);
-		
+		FCoreDelegates::AudioInterruptionDelegate.AddRaw(this, &FMixerPlatformAudioUnit::InterruptContext);
+
 		return true;
 	}
 	
@@ -315,7 +316,8 @@ namespace Audio
 		
 		AudioStreamInfo.StreamState = EAudioOutputStreamState::Closed;
         
-        FCoreDelegates::ApplicationWillDeactivateDelegate.RemoveAll(this);
+		FCoreDelegates::AudioInterruptionDelegate.RemoveAll(this);
+		FCoreDelegates::ApplicationWillDeactivateDelegate.RemoveAll(this);
         FCoreDelegates::ApplicationHasReactivatedDelegate.RemoveAll(this);
 		
 		return true;
@@ -380,8 +382,7 @@ namespace Audio
 	
 	void FMixerPlatformAudioUnit::SubmitBuffer(const uint8* Buffer)
 	{
-		
-		if(!Buffer)
+		if (!Buffer || bIsUsingNullDevice)
 		{
 			return;
 		}
@@ -527,6 +528,18 @@ namespace Audio
 		}
 	}
 	
+	void FMixerPlatformAudioUnit::InterruptContext(bool Interrupted)
+	{
+		if (Interrupted)
+		{
+			StartRunningNullDevice();
+		}
+		else
+		{
+			StopRunningNullDevice();
+		}
+	}
+
 	bool FMixerPlatformAudioUnit::PerformCallback(AudioBufferList* OutputBufferData)
 	{
 		bInCallback = true;

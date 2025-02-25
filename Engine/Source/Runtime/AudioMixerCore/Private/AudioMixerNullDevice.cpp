@@ -91,6 +91,8 @@ namespace Audio
 		// Make sure we're in a waitable start on startup.
 		SleepEvent->Reset();
 
+		CallbackThread.Reset(FRunnableThread::Create(this, TEXT("AudioMixerNullCallbackThread"), 0, ThreadPriority, FPlatformAffinity::GetAudioRenderThreadMask()));
+
 		// If we are marked to pause on startup, make sure the event is in a waitable state.
 		if (bStartPaused)
 		{
@@ -99,9 +101,7 @@ namespace Audio
 		else
 		{
 			WakeupEvent->Trigger();
-		}
-		
-		CallbackThread.Reset(FRunnableThread::Create(this, TEXT("AudioMixerNullCallbackThread"), 0, ThreadPriority, FPlatformAffinity::GetAudioRenderThreadMask()));
+		}		
 	}
 		
 	void FMixerNullCallback::Stop()

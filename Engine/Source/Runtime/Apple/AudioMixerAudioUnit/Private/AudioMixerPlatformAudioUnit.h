@@ -86,6 +86,8 @@ namespace Audio
 		mutable bool bInternalPlatformSettingsInitialized{ false };
 		mutable FAudioPlatformSettings InternalPlatformSettings;
 		
+		void InterruptContext(bool Interrupted);
+
 		bool PerformCallback(AudioBufferList* OutputBufferData);
 		void HandleError(const TCHAR* InLogOutput, bool bTeardown = true);
 		static OSStatus AudioRenderCallback(void* RefCon, AudioUnitRenderActionFlags* ActionFlags,
