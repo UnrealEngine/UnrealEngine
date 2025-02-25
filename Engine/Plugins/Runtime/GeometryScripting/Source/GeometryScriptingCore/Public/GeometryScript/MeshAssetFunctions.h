@@ -37,6 +37,18 @@ enum class EGeometryScriptBoneHierarchyMismatchHandling : uint8
 	CreateNewReferenceSkeleton = 2
 };
 
+/** Options to control whether lightmap UVs are generated */
+UENUM(BlueprintType)
+enum class EGeometryScriptGenerateLightmapUVOptions : uint8
+{
+	/** Match the lightmap UV generation setting of the target LOD, if it exists. For a new LOD, match LOD 0. */
+	MatchTargetLODSetting UMETA(DisplayName = "Match Target LOD Setting"),
+	/** Generate lightmap UVs */
+	GenerateLightmapUVs UMETA(DisplayName = "Generate Lightmap UVs"),
+	/** Do not generate lightmap UVs */
+	DoNotGenerateLightmapUVs UMETA(DisplayName = "Do Not Generate Lightmap UVs")
+};
+
 
 USTRUCT(BlueprintType)
 struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptCopyMeshFromAssetOptions
@@ -120,6 +132,10 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptCopyMeshToAssetOptions
 	// Whether to replace the materials on the asset with those in the New Materials array
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bReplaceMaterials = false;
+
+	// Whether to generate lightmap UVs
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptGenerateLightmapUVOptions GenerateLightmapUVs = EGeometryScriptGenerateLightmapUVOptions::MatchTargetLODSetting;
 
 	// New materials to set if Replace Materials is enabled. Ignored otherwise.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)

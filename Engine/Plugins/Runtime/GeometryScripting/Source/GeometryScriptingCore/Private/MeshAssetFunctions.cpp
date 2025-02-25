@@ -180,12 +180,43 @@ UDynamicMesh*  UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(
 	// mark as modified
 	ToStaticMeshAsset->Modify();
 
-	auto ConfigureBuildSettingsFromOptions = [](FStaticMeshSourceModel& SourceModel, FGeometryScriptCopyMeshToAssetOptions& Options) -> FVector
+	// Decide whether to generate lightmap UVs by referencing the current asset settings (before they're modified below)
+	bool bShouldGenerateLightmapUVs = false;
+	if (Options.GenerateLightmapUVs == EGeometryScriptGenerateLightmapUVOptions::MatchTargetLODSetting)
+	{
+		const FStaticMeshSourceModel* UseReferenceSourceModel = nullptr;
+		if (TargetLOD.bWriteHiResSource)
+		{
+			UseReferenceSourceModel = &ToStaticMeshAsset->GetHiResSourceModel();
+		}
+		else
+		{
+			if (ToStaticMeshAsset->IsSourceModelValid(TargetLOD.LODIndex))
+			{
+				UseReferenceSourceModel = &ToStaticMeshAsset->GetSourceModel(TargetLOD.LODIndex);
+			}
+			else if (ToStaticMeshAsset->IsSourceModelValid(0))
+			{
+				UseReferenceSourceModel = &ToStaticMeshAsset->GetSourceModel(0);
+			}
+		}
+		if (UseReferenceSourceModel)
+		{
+			bShouldGenerateLightmapUVs = UseReferenceSourceModel->BuildSettings.bGenerateLightmapUVs;
+		}
+	}
+	else
+	{
+		bShouldGenerateLightmapUVs = (Options.GenerateLightmapUVs == EGeometryScriptGenerateLightmapUVOptions::GenerateLightmapUVs);
+	}
+	
+	auto ConfigureBuildSettingsFromOptions = [bShouldGenerateLightmapUVs](FStaticMeshSourceModel& SourceModel, FGeometryScriptCopyMeshToAssetOptions& Options) -> FVector
 												{
 													FMeshBuildSettings& BuildSettings = SourceModel.BuildSettings;
 													BuildSettings.bRecomputeNormals  = Options.bEnableRecomputeNormals;
 													BuildSettings.bRecomputeTangents = Options.bEnableRecomputeTangents;
 													BuildSettings.bRemoveDegenerates = Options.bEnableRemoveDegenerates;
+													BuildSettings.bGenerateLightmapUVs = bShouldGenerateLightmapUVs;
 													if (!Options.bUseBuildScale) // if we're not using build scale, set asset BuildScale to 1,1,1
 													{
 														BuildSettings.BuildScale3D = FVector::OneVector;
