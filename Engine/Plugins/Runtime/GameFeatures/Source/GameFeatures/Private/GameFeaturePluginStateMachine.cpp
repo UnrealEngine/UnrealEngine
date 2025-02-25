@@ -2411,7 +2411,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		}
 	}
 
-	void UpdateState_MountPlugin()
+	void UpdateState_MountPlugin(bool bLoadPluginIniHierarchy)
 	{
 		if (EnumHasAnyFlags(StartedSubStates, ESubState::MountPlugin))
 		{
@@ -2463,6 +2463,13 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 				Result = GetErrorResult(TEXT("Failed_To_Register_Plugin"));
 			}
 		}
+
+		// now load ini files if desired, now that we know the plugin has been loaded
+		if (bLoadPluginIniHierarchy)
+		{
+			UGameFeatureData::InitializeBasePluginIniFile(StateProperties.PluginInstalledFilename);
+		}
+
 
 		if (Result.HasError() || !bNeedsPluginMount)
 		{
@@ -2668,7 +2675,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Mounting);
 		
-		UpdateState_MountPlugin();
+		UpdateState_MountPlugin(AllowIniLoading());
 		UpdateState_LoadAssetRegistry();
 
 		const bool bComplete = EnumHasAllFlags(CompletedSubStates, ESubState::MountPlugin | ESubState::LoadAssetRegistry);
@@ -2676,11 +2683,6 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		// Post-mount
 		if (bComplete)
 		{
-			if (AllowIniLoading())
-			{
-				UGameFeatureData::InitializeBasePluginIniFile(StateProperties.PluginInstalledFilename);
-			}
-
 			FGameFeaturePostMountingContext Context(StateProperties.PluginName, [this](FStringView InPauserTag) { OnPostMountPauserCompleted(InPauserTag); });
 			NumExpectedPostMountPausers = INDEX_NONE;
 			UGameFeaturesSubsystem::Get().OnGameFeaturePostMounting(StateProperties.PluginName, StateProperties.PluginIdentifier, Context);

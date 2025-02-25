@@ -417,6 +417,14 @@ bool FConfigContext::PrepareForLoad(bool& bPerformLoad)
 	// assume we will load, unless some code below determines not to
 	bPerformLoad = true;
 
+	// leaving the ability to go back to writing in case we actually find issues - they shouldn't be needed anymore 
+	// with all of the FConfigBranch changes
+	static bool bAllowWriteDuringLoad = FParse::Param(FCommandLine::Get(), TEXT("writeIniOnLoad"));
+	if (!bAllowWriteDuringLoad)
+	{
+		bWriteDestIni = false;
+	}
+
 	// first, make sure the DestIniFilename is set, if needed
 	if (bWriteDestIni || bAllowGeneratedIniWhenCooked || FPlatformProperties::RequiresCookedData())
 	{
