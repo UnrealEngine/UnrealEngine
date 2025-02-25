@@ -43,17 +43,17 @@ private:
 	TObjectPtr<UDataflowMesh> TargetMesh;
 
 
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DataflowPassthrough = "SourceMesh"))
 	TObjectPtr<UDataflowMesh> BlendedTargetMesh;
 
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DataflowPassthrough = "MeshToResize"))
 	TObjectPtr<UDataflowMesh> ResizedMesh;
 
 	UPROPERTY(EditAnywhere, Category = "Warp", meta = (Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
-	float Alpha;
+	float Alpha = 1.f;
 
 	UPROPERTY(EditAnywhere, Category = "Warp")
-	EMeshResizingWarpMethod WarpMethod = EMeshResizingWarpMethod::WrapDeform;
+	EMeshResizingWarpMethod WarpMethod = EMeshResizingWarpMethod::RBFInterpolate;
 
 	UPROPERTY(EditAnywhere, Category = "Warp", meta =  (Min = 1, EditCondition = "WarpMethod == EMeshResizingWarpMethod::RBFInterpolate", EditConditionHides))
 	int32 NumInterpolationPoints = 100;
