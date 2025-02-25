@@ -3180,8 +3180,6 @@ void FVertexFactoryResource::ReleaseRHI()
 
 TGlobalResource< FVertexFactoryResource > GVertexFactoryResource;
 
-#if WITH_EDITOR
-
 FMeshDataSectionArray BuildMeshSections(const FStaticMeshSectionArray& InSections)
 {
 	FMeshDataSectionArray Sections;
@@ -3266,6 +3264,8 @@ FStaticMeshSectionArray BuildStaticMeshSections(const FMeshDataSectionArray& InS
 
 	return Sections;
 }
+
+#if WITH_EDITOR
 
 FMeshDataSectionArray BuildMeshSections(const TConstArrayView<const FSkelMeshSection> InSections)
 {
