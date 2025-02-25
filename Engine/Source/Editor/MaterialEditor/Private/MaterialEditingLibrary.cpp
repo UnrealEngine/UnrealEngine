@@ -1246,7 +1246,7 @@ bool UMaterialEditingLibrary::GetMaterialInstanceStaticSwitchParameterValue(UMat
 	return bResult;
 }
 
-bool UMaterialEditingLibrary::SetMaterialInstanceStaticSwitchParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, bool Value, EMaterialParameterAssociation Association)
+bool UMaterialEditingLibrary::SetMaterialInstanceStaticSwitchParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, bool Value, EMaterialParameterAssociation Association, bool bUpdateMaterialInstance)
 {
 	bool bResult = false;
 	if (Instance)
@@ -1257,6 +1257,11 @@ bool UMaterialEditingLibrary::SetMaterialInstanceStaticSwitchParameterValue(UMat
 		// If there's ever a cleaner and more isolated way of populating MaterialLayersParameters, we should do that instead.
 		UMaterialEditorInstanceConstant* MaterialEditorInstance = NewObject<UMaterialEditorInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transactional);
 		MaterialEditorInstance->SetSourceInstance(Instance);
+
+		if (bUpdateMaterialInstance)
+		{
+			UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		}
 	}
 	return bResult;
 }
