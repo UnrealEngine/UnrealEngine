@@ -73,6 +73,7 @@ StructuredBuffer<uint> TileData;
 uint TileDataStride;
 
 Texture2D<uint> LightSamples;
+Texture2D<uint> HairTransmittanceMaskTexture;
 
 float MaxShadingWeight;
 float LightWasHiddenPDFWeightScale;
@@ -102,7 +103,7 @@ void FindNextLocalLightIndex(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], 
 	}
 }
 
-void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], uint LocalLightIndex, inout uint NextLocalLightIndex, inout float SampleWeightSum, inout float WeightRatioSum)
+void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], uint LocalLightIndex, inout uint NextLocalLightIndex, inout float SampleWeightSum, inout float WeightRatioSum, inout uint ValidSampleMask)
 {
 	for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
 	{
@@ -113,6 +114,7 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], ui
 			{
 				SampleWeightSum += LightSample.Weight;
 				WeightRatioSum += GetLightSampleWeightRatio(LightSample);
+				ValidSampleMask |= 1u << SampleIndex;
 			}
 
 			if (LightSample.LocalLightIndex > LocalLightIndex)
@@ -162,7 +164,9 @@ void ShadeLightSamplesCS(
 			const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading);
 
-			const uint LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
+			#if INPUT_TYPE == INPUT_TYPE_GBUFFER
+			Material.LightingChannelMask = GetSceneLightingChannel(ScreenCoord);
+			#endif
 
 			// #ml_todo: handle this path when shadows are disabled
 			float ScreenSpaceAO = 1.0f;//Texture2DSampleLevel(SceneTexturesStruct.ScreenSpaceAOTexture, SceneTexturesStruct_ScreenSpaceAOTextureSampler, ScreenUV, 0).x;
@@ -268,10 +272,14 @@ void ShadeLightSamplesCS(
 
 				// Load samples into registers
 				uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D];
+				uint PackedTransmittanceMasks[NUM_SAMPLES_PER_PIXEL_1D];
 				for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
 				{
 					uint2 LightSampleCoord = DownsampledScreenCoord * uint2(NUM_SAMPLES_PER_PIXEL_2D_X, NUM_SAMPLES_PER_PIXEL_2D_Y) + uint2(SampleIndex % NUM_SAMPLES_PER_PIXEL_2D_X, SampleIndex / NUM_SAMPLES_PER_PIXEL_2D_X);				
 					PackedLightSamples[SampleIndex] = LightSamples[LightSampleCoord];
+					#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+					PackedTransmittanceMasks[SampleIndex] = HairTransmittanceMaskTexture[LightSampleCoord];
+					#endif
 				}
 
 				float MissWeightRatioSum = 0.0f;
@@ -286,13 +294,14 @@ void ShadeLightSamplesCS(
 					{
 						NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
 						float SampleWeight = 0.0f;
-						AccumulateLightSample(PackedLightSamples, LocalLightIndex, NextLocalLightIndex, SampleWeight, WeightRatioSum);
+						uint ValidSampleMask = 0;
+						AccumulateLightSample(PackedLightSamples, LocalLightIndex, NextLocalLightIndex, SampleWeight, WeightRatioSum, ValidSampleMask);
 						SampleWeight = min(SampleWeight, MaxShadingWeight);
 
 						const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LocalLightIndex);
 						FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
-						if ((LightingChannelMask & UnpackLightingChannelMask(ForwardLightData)) != 0)
+						if ((Material.LightingChannelMask & UnpackLightingChannelMask(ForwardLightData)) != 0)
 						{
 							if (UseLightFunctionAtlas == 0)
 							{
@@ -334,6 +343,18 @@ void ShadeLightSamplesCS(
 								float AmbientOcclusion = ScreenSpaceAO;
 								LightData.ShadowedBits = 0;
 
+								#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+								for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
+								{
+									if ((ValidSampleMask & (1u << SampleIndex)) != 0)
+									{
+										const FHairTransmittanceMask HairTransmittanceMask = UnpackTransmittanceMask(PackedTransmittanceMasks[SampleIndex]); // TODO_HAIR_ML: handle multi light per pixel 
+										LightData.HairTransmittance = GetTransmittanceDataFromTransmitttanceMask(LightData, Material, HairTransmittanceMask, TranslatedWorldPosition, CameraVector);
+										break;
+									}
+								}
+								#endif
+
 								FDeferredLightingSplit SplitLighting = GetMegaLightsSplitLighting(
 									TranslatedWorldPosition, CameraVector, Material, AmbientOcclusion, 
 									LightData, LightAttenuation, Dither, ScreenCoord, 
@@ -356,7 +377,9 @@ void ShadeLightSamplesCS(
 				DiffuseLighting *= View.PreExposure;
 				SpecularLighting *= View.PreExposure;
 
+				#if INPUT_TYPE != INPUT_TYPE_HAIRSTRANDS
 				DemodulateLighting(Material, TranslatedWorldPosition, DiffuseLighting, SpecularLighting);
+				#endif
 			}
 
 			// Normalize weight by a number of samples taken

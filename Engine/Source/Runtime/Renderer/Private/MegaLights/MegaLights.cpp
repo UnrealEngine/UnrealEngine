@@ -8,6 +8,7 @@
 #include "BasePassRendering.h"
 #include "VolumetricFogShared.h"
 #include "Shadows/ShadowSceneRenderer.h"
+#include "HairStrands/HairStrandsData.h"
 
 static TAutoConsoleVariable<int32> CVarMegaLightsProjectSetting(
 	TEXT("r.MegaLights.EnableForProject"),
@@ -337,6 +338,37 @@ FAutoConsoleVariableRef CMegaLightsDefaultShadowMethod(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsEnableHairStrands(
+	TEXT("r.MegaLights.HairStrands"),
+	1,
+	TEXT("Wheter to enable hair strands support for MegaLights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleFactorHairStrands(
+	TEXT("r.MegaLights.HairStrands.DownsampleFactor"),
+	1,
+	TEXT("Downsample factor from the main viewport to trace rays with hair strands."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixelHairStrands(
+	TEXT("r.MegaLights.HairStrands.NumSamplesPerPixel"),
+	1,
+	TEXT("Number of samples per pixel with hair strands. Supported values: 4 or 16."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMegaLightsDebugHairStrands(
+	TEXT("r.MegaLights.HairStrands.Debug"),
+	0,
+	TEXT("Whether to enabled debug mode for hairstrands, which prints various extra debug information from shaders.")
+	TEXT("0 - Disable\n")
+	TEXT("1 - Visualize tracing\n")
+	TEXT("2 - Visualize sampling"),
+	ECVF_RenderThreadSafe
+);
+
 namespace MegaLights
 {
 	constexpr int32 TileSize = TILE_SIZE;
@@ -439,9 +471,14 @@ namespace MegaLights
 		return StateFrameIndex;
 	}
 
-	uint32 GetDownsampleFactor()
+	uint32 GetDownsampleFactor(EMegaLightsInput InputType)
 	{
-		return FMath::Clamp(CVarMegaLightsDownsampleFactor.GetValueOnAnyThread(), 1, 2);
+		switch (InputType)
+		{
+			case EMegaLightsInput::GBuffer: return FMath::Clamp(CVarMegaLightsDownsampleFactor.GetValueOnAnyThread(), 1, 2);
+			case EMegaLightsInput::HairStrands: return FMath::Clamp(CVarMegaLightsDownsampleFactorHairStrands.GetValueOnAnyThread(), 1, 2);
+			default: checkf(false, TEXT("MegaLight::GetDownsampleFactor not implemented")); return 1;
+		};
 	}
 
 	uint32 GetVolumeDownsampleFactor()
@@ -461,9 +498,14 @@ namespace MegaLights
 		}
 	}
 
-	FIntPoint GetNumSamplesPerPixel2d()
+	FIntPoint GetNumSamplesPerPixel2d(EMegaLightsInput InputType)
 	{
-		return GetNumSamplesPerPixel2d(CVarMegaLightsNumSamplesPerPixel.GetValueOnAnyThread());
+		switch (InputType)
+		{
+			case EMegaLightsInput::GBuffer: return GetNumSamplesPerPixel2d(CVarMegaLightsNumSamplesPerPixel.GetValueOnAnyThread());
+			case EMegaLightsInput::HairStrands: return GetNumSamplesPerPixel2d(CVarMegaLightsNumSamplesPerPixelHairStrands.GetValueOnAnyThread());
+			default: checkf(false, TEXT("MegaLight::GetNumSamplesPerPixel2d not implemented")); return false;
+		};
 	}
 
 	FIntVector GetNumSamplesPerVoxel3d(int32 NumSamplesPerVoxel1d)
@@ -483,19 +525,53 @@ namespace MegaLights
 		return GetNumSamplesPerVoxel3d(CVarMegaLightsVolumeNumSamplesPerVoxel.GetValueOnAnyThread());
 	}
 
-	int32 GetDebugMode()
+	int32 GetDebugMode(EMegaLightsInput InputType)
 	{
 		if (CVarMegaLightsVolumeDebug.GetValueOnRenderThread() != 0)
 		{
 			return 0;
 		}
-
-		return CVarMegaLightsDebug.GetValueOnRenderThread();
+		switch (InputType)
+		{
+			case EMegaLightsInput::GBuffer: return CVarMegaLightsDebug.GetValueOnRenderThread();
+			case EMegaLightsInput::HairStrands: return CVarMegaLightsDebugHairStrands.GetValueOnRenderThread();
+		};
+		return 0;
 	}
 
 	int32 GetVolumeDebugMode()
 	{
 		return CVarMegaLightsVolumeDebug.GetValueOnRenderThread();
+	}
+	
+	bool SupportsGuideByHistory(EMegaLightsInput InputType)
+	{
+		switch (InputType)
+		{
+			case EMegaLightsInput::GBuffer: return true;
+			case EMegaLightsInput::HairStrands: return false;
+			default: checkf(false, TEXT("MegaLight::SupportsGuideByHistory not implemented")); return false;
+		};
+	}
+
+	bool SupportsSpatialFilter(EMegaLightsInput InputType)
+	{
+		switch (InputType)
+		{
+			case EMegaLightsInput::GBuffer: return true;
+			case EMegaLightsInput::HairStrands: return false; // Disable for now due to lack of proper reconstruction filter
+			default: checkf(false, TEXT("MegaLight::SupportsSpatialFilter not implemented")); return false;
+		};
+	}
+
+	bool SupportsTemporalFilter(EMegaLightsInput InputType)
+	{
+		switch (InputType)
+		{
+			case EMegaLightsInput::GBuffer: return true;
+			case EMegaLightsInput::HairStrands: return false; // Disable for now due to lack of proper temporal reprojection
+			default: checkf(false, TEXT("MegaLight::SupportsTemporalFilter not implemented")); return false;
+		};
 	}
 
 	bool UseWaveOps(EShaderPlatform ShaderPlatform)
@@ -595,11 +671,11 @@ namespace MegaLights
 		return FMath::Max(FMath::Min(CVarMegaLightsSpatialMaxDisocclusionFrames.GetValueOnRenderThread(), GetTemporalMaxFramesAccumulated() - 1.0f), 0.0f);
 	}
 
-	TArray<int32> GetShadingTileTypes()
+	TArray<int32> GetShadingTileTypes(EMegaLightsInput InputType)
 	{
 		// Build available tile types
 		TArray<int32> Out;
-		if (Out.IsEmpty())
+		if (InputType == EMegaLightsInput::GBuffer)
 		{
 			for (int32 TileType = 0; TileType < (int32)MegaLights::ETileType::SHADING_MAX_LEGACY; ++TileType)
 			{
@@ -612,6 +688,13 @@ namespace MegaLights
 					Out.Add(TileType);
 				}
 			}
+		}
+		else if (InputType == EMegaLightsInput::HairStrands)
+		{
+			// Hair only uses complex tiles
+			Out.Add(int32(MegaLights::ETileType::ComplexShading));
+			Out.Add(int32(MegaLights::ETileType::ComplexShading_Rect));
+			Out.Add(int32(MegaLights::ETileType::ComplexShading_Rect_Textured));
 		}
 		return Out;
 	}
@@ -631,7 +714,8 @@ class FTileClassificationCS : public FGlobalShader
 
 	class FDownsampledClassification : SHADER_PERMUTATION_BOOL("DOWNSAMPLED_CLASSIFICATION");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FDownsampledClassification, FDebugMode>;
+	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
+	using FPermutationDomain = TShaderPermutationDomain<FDownsampledClassification, FDebugMode, FInputType>;
 
 	static int32 GetGroupSize()
 	{	
@@ -716,7 +800,8 @@ class FGenerateLightSamplesCS : public FGlobalShader
 	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 4, 16);
 	class FGuideByHistory : SHADER_PERMUTATION_BOOL("GUIDE_BY_HISTORY");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FGuideByHistory, FDebugMode>;
+	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
+	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FGuideByHistory, FDebugMode, FInputType>;
 
 	static int32 GetGroupSize()
 	{	
@@ -726,7 +811,13 @@ class FGenerateLightSamplesCS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (MegaLights::GetShadingTileTypes().Find(PermutationVector.Get<FTileType>()) == INDEX_NONE)
+		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
+		if (MegaLights::GetShadingTileTypes(InputType).Find(PermutationVector.Get<FTileType>()) == INDEX_NONE)
+		{
+			return false;
+		}
+
+		if (PermutationVector.Get<FGuideByHistory>() && !MegaLights::SupportsGuideByHistory(InputType))
 		{
 			return false;
 		}
@@ -738,9 +829,9 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
 		// precache all tile types
-
+		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
 		int NumSamplesPerPixel1d = PermutationVector.Get<FNumSamplesPerPixel1d>();
-		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d();
+		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
 		if (NumSamplesPerPixel1d != (NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y))
 		{
 			return EShaderPermutationPrecacheRequest::NotUsed;
@@ -898,6 +989,7 @@ class FShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileData)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, HairTransmittanceMaskTexture)
 		SHADER_PARAMETER(uint32, UseShadingConfidence)
 		SHADER_PARAMETER(float, LightWasHiddenPDFWeightScale)
 	END_SHADER_PARAMETER_STRUCT()
@@ -911,12 +1003,14 @@ class FShadeLightSamplesCS : public FGlobalShader
 	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
 	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 4, 16);
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FTileType, FDownsampleFactor, FNumSamplesPerPixel1d, FDebugMode>;
+	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
+	using FPermutationDomain = TShaderPermutationDomain<FTileType, FDownsampleFactor, FNumSamplesPerPixel1d, FDebugMode, FInputType>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (MegaLights::GetShadingTileTypes().Find(PermutationVector.Get<FTileType>()) == INDEX_NONE)
+		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
+		if (MegaLights::GetShadingTileTypes(InputType).Find(PermutationVector.Get<FTileType>()) == INDEX_NONE)
 		{
 			return false;
 		}
@@ -1135,7 +1229,8 @@ class FDenoiserTemporalCS : public FGlobalShader
 
 	class FValidHistory : SHADER_PERMUTATION_BOOL("VALID_HISTORY");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FValidHistory, FDebugMode>;
+	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
+	using FPermutationDomain = TShaderPermutationDomain<FValidHistory, FDebugMode, FInputType>;
 
 	static int32 GetGroupSize()
 	{
@@ -1144,6 +1239,12 @@ class FDenoiserTemporalCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
+		if (PermutationVector.Get<FValidHistory>() && !MegaLights::SupportsTemporalFilter(InputType))
+		{
+			return false;
+		}
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -1186,7 +1287,8 @@ class FDenoiserSpatialCS : public FGlobalShader
 
 	class FSpatialFilter : SHADER_PERMUTATION_BOOL("SPATIAL_FILTER");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FSpatialFilter, FDebugMode>;
+	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
+	using FPermutationDomain = TShaderPermutationDomain<FSpatialFilter, FDebugMode, FInputType>;
 
 	static int32 GetGroupSize()
 	{
@@ -1195,6 +1297,12 @@ class FDenoiserSpatialCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		EMegaLightsInput InputType = EMegaLightsInput(PermutationVector.Get<FInputType>());
+		if (PermutationVector.Get<FSpatialFilter>() && !MegaLights::SupportsSpatialFilter(InputType))
+		{
+			return false;
+		}
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -1267,30 +1375,71 @@ class FFilterVisibleLightHashCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FFilterVisibleLightHashCS, "/Engine/Private/MegaLights/MegaLightsFilterVisibleLightHash.usf", "FilterVisibleLightHashCS", SF_Compute);
 
+class FMegaLightHairTransmittanceCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FMegaLightHairTransmittanceCS)
+	SHADER_USE_PARAMETER_STRUCT(FMegaLightHairTransmittanceCS, FGlobalShader)
+
+	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 4, 16);
+	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerPixel1d>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, VirtualVoxel)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleRays)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWTransmittanceMaskTexture)
+	END_SHADER_PARAMETER_STRUCT()
+
+		static int32 GetGroupSize()
+	{
+		return 8;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return MegaLights::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+		OutEnvironment.SetDefine(TEXT("INPUT_TYPE"), TEXT("INPUT_TYPE_HAIRSTRANDS"));
+
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		const int32 NumSamplesPerPixel1d = PermutationVector.Get<FNumSamplesPerPixel1d>();
+		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(NumSamplesPerPixel1d);
+		OutEnvironment.SetDefine(TEXT("NUM_SAMPLES_PER_PIXEL_2D_X"), NumSamplesPerPixel2d.X);
+		OutEnvironment.SetDefine(TEXT("NUM_SAMPLES_PER_PIXEL_2D_Y"), NumSamplesPerPixel2d.Y);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FMegaLightHairTransmittanceCS, "/Engine/Private/MegaLights/MegaLights.usf", "HairTransmittanceCS", SF_Compute);
+
 DECLARE_GPU_STAT(MegaLights);
 
 /**
  * Single pass batched light rendering using ray tracing (distance field or triangle) for stochastic light (BRDF and visibility) sampling.
  */
-void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, FRDGTextureRef LightingChannelsTexture, const FSortedLightSetSceneInfo& SortedLightSet)
+static void InternalRenderMegaLights(
+	FRDGBuilder& GraphBuilder, 
+	const int32 ViewIndex,
+	const FViewInfo& View,
+	const FSceneViewFamily& ViewFamily,
+	const FScene* Scene,
+	const FSceneTextures& SceneTextures, 
+	FRDGTextureRef LightingChannelsTexture, 
+	const FSortedLightSetSceneInfo& SortedLightSet,
+	const FVirtualShadowMapArray* VirtualShadowMapArray,
+	FMegaLightsVolume* MegaLightsVolume,
+	const bool bShouldRenderVolumetricFog,
+	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer, 
+	EMegaLightsInput InputType,
+	FRDGTextureRef OutputColorTarget)
 {
-	if (!MegaLights::IsEnabled(ViewFamily) || !ViewFamily.EngineShowFlags.DirectLighting)
 	{
-		return;
-	}
-
-	check(AreLightsInLightGrid());
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, MegaLights);
-
-	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
-	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
-
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-	{
-		FViewInfo& View = Views[ViewIndex];
-		View.GetOwnMegaLightsVolume().Texture = nullptr;
-
 		// History reset for debugging purposes
 		bool bResetHistory = false;
 
@@ -1305,13 +1454,18 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			bResetHistory = true;
 		}
 
-		const bool bDebug = MegaLights::GetDebugMode() != 0;
+		if (MegaLightsVolume)
+		{
+			MegaLightsVolume->Texture = nullptr;
+		}
+
+		const bool bDebug = MegaLights::GetDebugMode(InputType) != 0;
 		const bool bVolumeDebug = MegaLights::GetVolumeDebugMode() != 0;
 
-		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d();
+		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
 		const FIntVector NumSamplesPerVoxel3d = MegaLights::GetNumSamplesPerVoxel3d();
 
-		const uint32 DownsampleFactor = MegaLights::GetDownsampleFactor();
+		const uint32 DownsampleFactor = MegaLights::GetDownsampleFactor(InputType);
 		const FIntPoint DownsampledViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
 		const FIntPoint SampleViewSize = DownsampledViewSize * NumSamplesPerPixel2d;
 		const FIntPoint DownsampledBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, DownsampleFactor);
@@ -1334,13 +1488,15 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			FRDGTextureDesc::Create2D(DonwnsampledSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			TEXT("MegaLights.LightSampleRays"));
 
+		const bool bSpatial  = MegaLights::SupportsSpatialFilter(InputType) && CVarMegaLightsSpatial.GetValueOnRenderThread() != 0;
+		const bool bTemporal = MegaLights::SupportsTemporalFilter(InputType) && CVarMegaLightsTemporal.GetValueOnRenderThread() != 0;
+
 		const FIntPoint VisibleLightHashSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::TileSize);
 		const FIntPoint VisibleLightHashViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Min, MegaLights::TileSize);
 		const FIntPoint VisibleLightHashViewSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Size(), MegaLights::TileSize);
 		const uint32 VisibleLightHashBufferSize = VisibleLightHashSizeInTiles.X * VisibleLightHashSizeInTiles.Y * MegaLights::VisibleLightHashSize;
 
-		bool bTemporal = CVarMegaLightsTemporal.GetValueOnRenderThread() != 0;
-		bool bGuideByHistory = CVarMegaLightsGuideByHistory.GetValueOnRenderThread() != 0;
+		const bool bGuideByHistory = MegaLights::SupportsGuideByHistory(InputType);
 		FVector4f HistoryScreenPositionScaleBias = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FVector4f HistoryGatherUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
@@ -1354,7 +1510,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 		FRDGBufferRef VisibleLightHashHistory = nullptr;
 		FRDGBufferRef VisibleLightMaskHashHistory = nullptr;
 
-		if (View.ViewState)
+		if (View.ViewState && bTemporal)
 		{
 			const FMegaLightsViewState& MegaLightsViewState = View.ViewState->MegaLights;
 			const FStochasticLightingViewState& StochasticLightingViewState = View.ViewState->StochasticLighting;
@@ -1417,7 +1573,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			TEXT("MegaLights.DownsampledTileMask"));
 
 		FVolumetricFogGlobalData VolumetricFogParamaters;
-		if (ShouldRenderVolumetricFog())
+		if (bShouldRenderVolumetricFog)
 		{
 			SetupVolumetricFogGlobalData(View, VolumetricFogParamaters);
 		}
@@ -1436,6 +1592,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			MegaLightsParameters.SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 			MegaLightsParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
 			MegaLightsParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+			MegaLightsParameters.HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
 			MegaLightsParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 			MegaLightsParameters.LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
 
@@ -1469,7 +1626,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			MegaLightsParameters.TemporalNeighborhoodClampScale = CVarMegaLightsTemporalNeighborhoodClampScale.GetValueOnRenderThread();
 			MegaLightsParameters.DebugCursorPosition.X = CVarMegaLightsDebugCursorX.GetValueOnRenderThread();
 			MegaLightsParameters.DebugCursorPosition.Y = CVarMegaLightsDebugCursorY.GetValueOnRenderThread();
-			MegaLightsParameters.DebugMode = MegaLights::GetDebugMode();
+			MegaLightsParameters.DebugMode = MegaLights::GetDebugMode(InputType);
 			MegaLightsParameters.DebugLightId = INDEX_NONE;
 			MegaLightsParameters.DebugVisualizeLight = CVarMegaLightsDebugVisualizeLight.GetValueOnRenderThread();
 			MegaLightsParameters.UseIESProfiles = CVarMegaLightsIESProfiles.GetValueOnRenderThread() != 0;
@@ -1559,6 +1716,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				FTileClassificationCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FTileClassificationCS::FDownsampledClassification>(false);
 				PermutationVector.Set<FTileClassificationCS::FDebugMode>(bDebug);
+				PermutationVector.Set<FTileClassificationCS::FInputType>(uint32(InputType));
 				auto ComputeShader = View.ShaderMap->GetShader<FTileClassificationCS>(PermutationVector);
 
 				const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FTileClassificationCS::GetGroupSize());
@@ -1586,6 +1744,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				FTileClassificationCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FTileClassificationCS::FDownsampledClassification>(true);
 				PermutationVector.Set<FTileClassificationCS::FDebugMode>(bDebug);
+				PermutationVector.Set<FTileClassificationCS::FInputType>(uint32(InputType));
 				auto ComputeShader = View.ShaderMap->GetShader<FTileClassificationCS>(PermutationVector);
 
 				const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DownsampledViewSize, FTileClassificationCS::GetGroupSize());
@@ -1622,7 +1781,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 		}
 
 		// Build available tile types
-		const TArray<int32> ShadingTileTypes = MegaLights::GetShadingTileTypes();
+		const TArray<int32> ShadingTileTypes = MegaLights::GetShadingTileTypes(InputType);
 
 		// Generate new candidate light samples
 		{
@@ -1694,6 +1853,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				PermutationVector.Set<FGenerateLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
 				PermutationVector.Set<FGenerateLightSamplesCS::FGuideByHistory>(VisibleLightHashHistory != nullptr && SceneDepthHistory != nullptr);
 				PermutationVector.Set<FGenerateLightSamplesCS::FDebugMode>(bDebug);
+				PermutationVector.Set<FGenerateLightSamplesCS::FInputType>(uint32(InputType));
 				auto ComputeShader = View.ShaderMap->GetShader<FGenerateLightSamplesCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(
@@ -1708,7 +1868,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 
 		FRDGTextureRef VolumeLightSamples = nullptr;
 
-		if (MegaLights::UseVolume() && ShouldRenderVolumetricFog())
+		if (MegaLights::UseVolume() && bShouldRenderVolumetricFog)
 		{
 			VolumeLightSamples = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create3D(VolumeSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
@@ -1738,25 +1898,48 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			}
 		}
 
-		FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
-		// Enable support for VSMs if there are any relevant local lights and the feature is enabled
-		const bool bUseVSM =
-			VirtualShadowMapArray.IsAllocated() &&
-			ShadowSceneRenderer.AreAnyLightsUsingMegaLightsVSM();
-
 		MegaLights::RayTraceLightSamples(
 			ViewFamily,
 			View, ViewIndex,
 			GraphBuilder,
 			SceneTextures,
-			bUseVSM ? &VirtualShadowMapArray : nullptr,
+			VirtualShadowMapArray,
 			SampleBufferSize,
 			LightSamples,
 			LightSampleRays,
 			VolumeSampleBufferSize,
 			VolumeLightSamples,
-			MegaLightsParameters
+			MegaLightsParameters,
+			InputType
 		);
+
+		// Compute transmittance estimate for hair sample
+		FRDGTextureRef HairTransmittanceMaskTexture = nullptr;
+		if (InputType == EMegaLightsInput::HairStrands)
+		{
+			HairTransmittanceMaskTexture = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(DonwnsampledSampleBufferSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV),
+				TEXT("MegaLights.HairTransmittance"));
+
+			FMegaLightHairTransmittanceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightHairTransmittanceCS::FParameters>();
+			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->VirtualVoxel = HairStrands::BindHairStrandsVoxelUniformParameters(View);
+			PassParameters->LightSamples = LightSamples;
+			PassParameters->LightSampleRays = LightSampleRays;
+			PassParameters->RWTransmittanceMaskTexture = GraphBuilder.CreateUAV(HairTransmittanceMaskTexture);
+
+			FMegaLightHairTransmittanceCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FMegaLightHairTransmittanceCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
+			auto ComputeShader = View.ShaderMap->GetShader<FMegaLightHairTransmittanceCS>(PermutationVector);
+
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DonwnsampledSampleBufferSize, FMegaLightHairTransmittanceCS::GetGroupSize());
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("HairTransmittanceCS"),
+				ComputeShader,
+				PassParameters,
+				GroupCount);
+		}
 
 		FRDGTextureRef ResolvedDiffuseLighting = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_FloatRGB, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
@@ -1827,12 +2010,14 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				PassParameters->LightSamples = LightSamples;
 				PassParameters->UseShadingConfidence = CVarMegaLightsShadingConfidence.GetValueOnRenderThread();
 				PassParameters->LightWasHiddenPDFWeightScale = CVarMegaLightsGuideByHistoryHiddenPDFWeightScale.GetValueOnRenderThread();
+				PassParameters->HairTransmittanceMaskTexture = HairTransmittanceMaskTexture;
 
 				FShadeLightSamplesCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FShadeLightSamplesCS::FTileType>(TileType);
 				PermutationVector.Set<FShadeLightSamplesCS::FDownsampleFactor>(DownsampleFactor);
 				PermutationVector.Set<FShadeLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
 				PermutationVector.Set<FShadeLightSamplesCS::FDebugMode>(bDebug);
+				PermutationVector.Set<FShadeLightSamplesCS::FInputType>(uint32(InputType));
 				auto ComputeShader = View.ShaderMap->GetShader<FShadeLightSamplesCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(
@@ -1870,7 +2055,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				GroupCount);
 		}
 
-		if (MegaLights::UseVolume() && ShouldRenderVolumetricFog())
+		if (MegaLights::UseVolume() && bShouldRenderVolumetricFog)
 		{
 			FRDGTextureRef VolumeResolvedLighting = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create3D(VolumeBufferSize, PF_FloatRGB, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
@@ -1898,7 +2083,10 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				PassParameters,
 				GroupCount);
 
-			View.GetOwnMegaLightsVolume().Texture = VolumeResolvedLighting;
+			if (MegaLightsVolume)
+			{
+				MegaLightsVolume->Texture = VolumeResolvedLighting;
+			}
 		}
 
 		if (bGuideByHistory && CVarMegaLightsGuideByHistoryFilter.GetValueOnRenderThread())
@@ -1969,6 +2157,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			FDenoiserTemporalCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FDenoiserTemporalCS::FValidHistory>(DiffuseLightingAndSecondMomentHistory && SceneDepthHistory && SceneNormalAndShadingHistory && bTemporal);
 			PermutationVector.Set<FDenoiserTemporalCS::FDebugMode>(bDebug);
+			PermutationVector.Set<FDenoiserTemporalCS::FInputType>(uint32(InputType));
 			auto ComputeShader = View.ShaderMap->GetShader<FDenoiserTemporalCS>(PermutationVector);
 
 			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FDenoiserTemporalCS::GetGroupSize());
@@ -1985,7 +2174,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 		{
 			FDenoiserSpatialCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDenoiserSpatialCS::FParameters>();
 			PassParameters->MegaLightsParameters = MegaLightsParameters;
-			PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneTextures.Color.Target);
+			PassParameters->RWSceneColor = GraphBuilder.CreateUAV(OutputColorTarget);
 			PassParameters->DiffuseLightingAndSecondMomentTexture = DiffuseLightingAndSecondMoment;
 			PassParameters->SpecularLightingAndSecondMomentTexture = SpecularLightingAndSecondMoment;
 			PassParameters->ShadingConfidenceTexture = ShadingConfidence;
@@ -1996,8 +2185,9 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			PassParameters->SpatialFilterMaxDisocclusionFrames = MegaLights::GetSpatialFilterMaxDisocclusionFrames();
 
 			FDenoiserSpatialCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FDenoiserSpatialCS::FSpatialFilter>(CVarMegaLightsSpatial.GetValueOnRenderThread() != 0);
+			PermutationVector.Set<FDenoiserSpatialCS::FSpatialFilter>(bSpatial);
 			PermutationVector.Set<FDenoiserSpatialCS::FDebugMode>(bDebug);
+			PermutationVector.Set<FDenoiserSpatialCS::FInputType>(uint32(InputType));
 			auto ComputeShader = View.ShaderMap->GetShader<FDenoiserSpatialCS>(PermutationVector);
 
 			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FDenoiserSpatialCS::GetGroupSize());
@@ -2057,6 +2247,72 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				MegaLightsViewState.VisibleLightHashHistory = nullptr;
 				MegaLightsViewState.VisibleLightMaskHashHistory = nullptr;
 			}
+		}
+	}
+}
+
+void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, FRDGTextureRef LightingChannelsTexture, const FSortedLightSetSceneInfo& SortedLightSet)
+{
+	if (!MegaLights::IsEnabled(ViewFamily) || !ViewFamily.EngineShowFlags.DirectLighting)
+	{
+		return;
+	}
+
+	check(AreLightsInLightGrid());
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
+	RDG_GPU_STAT_SCOPE(GraphBuilder, MegaLights);
+
+	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
+	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		FViewInfo& View = Views[ViewIndex];
+
+		// Enable support for VSMs if there are any relevant local lights and the feature is enabled
+		FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+		const bool bUseVSM = VirtualShadowMapArray.IsAllocated() && ShadowSceneRenderer.AreAnyLightsUsingMegaLightsVSM();
+		const bool bHairStrands = HairStrands::HasViewHairStrandsData(View) && CVarMegaLightsEnableHairStrands.GetValueOnRenderThread() > 0;
+
+		{
+			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bHairStrands, "GBuffer");
+
+			InternalRenderMegaLights(
+				GraphBuilder, 
+				ViewIndex, 
+				View, 
+				ViewFamily, 
+				Scene, 
+				SceneTextures, 
+				LightingChannelsTexture,  
+				SortedLightSet, 
+				bUseVSM ? &VirtualShadowMapArray : nullptr, 
+				&View.GetOwnMegaLightsVolume(),
+				ShouldRenderVolumetricFog(), 
+				BlueNoiseUniformBuffer, 
+				EMegaLightsInput::GBuffer,
+				SceneTextures.Color.Target);
+		}
+
+		if (bHairStrands)
+		{
+			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bHairStrands, "HairStrands");
+
+			InternalRenderMegaLights(
+				GraphBuilder, 
+				ViewIndex, 
+				View, 
+				ViewFamily, 
+				Scene, 
+				SceneTextures, 
+				LightingChannelsTexture, 
+				SortedLightSet, 
+				bUseVSM ? &VirtualShadowMapArray : nullptr, 
+				nullptr /*MegaLightsVolume*/, 
+				false /*bShouldRenderVolumetricFog*/, 
+				BlueNoiseUniformBuffer, 
+				EMegaLightsInput::HairStrands,
+				View.HairStrandsViewData.VisibilityData.SampleLightingTexture);
 		}
 	}
 }

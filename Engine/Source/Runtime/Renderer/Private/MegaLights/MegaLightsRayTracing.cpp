@@ -168,6 +168,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeWorldSpaceTraces(
 	TEXT("Whether to trace world space shadow rays for volume samples. Useful for debugging."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarMegaLightsScreenTracesHairStrands(
+	TEXT("r.MegaLights.HairStrands.ScreenTraces"),
+	0,
+	TEXT("Whether to use screen space tracing for shadow rays with hair strands."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<bool> CVarMegaLightsDebugTraceStats(
 	TEXT("r.MegaLights.Debug.TraceStats"),
 	0,
@@ -226,16 +233,21 @@ namespace MegaLights
 		return UseHardwareRayTracing(ViewFamily) && CVarMegaLightsHardwareRayTracingFarField.GetValueOnRenderThread() != 0;
 	}
 
-	bool UseScreenTraces()
+	bool UseScreenTraces(EMegaLightsInput InputType)
 	{
-		return CVarMegaLightsScreenTraces.GetValueOnRenderThread() != 0
-			&& CVarMegaLightsScreenTracesMaxDistance.GetValueOnRenderThread() > 0.0f;
+		const bool bValidMaxDistance = CVarMegaLightsScreenTracesMaxDistance.GetValueOnRenderThread() > 0.0f;
+		switch (InputType)
+		{
+			case EMegaLightsInput::GBuffer: return bValidMaxDistance && CVarMegaLightsScreenTraces.GetValueOnRenderThread() != 0;
+			case EMegaLightsInput::HairStrands: return bValidMaxDistance && CVarMegaLightsScreenTracesHairStrands.GetValueOnRenderThread() != 0;
+			default: checkf(false, TEXT("MegaLight::UseScreenTraces not implemented")); return false;
+		}
 	}
 
 	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily)
 	{
 		return IsEnabled(ViewFamily)
-			&& UseScreenTraces();
+			&& (UseScreenTraces(EMegaLightsInput::GBuffer) || UseScreenTraces(EMegaLightsInput::HairStrands));
 	}
 
 	bool IsUsingGlobalSDF(const FSceneViewFamily& ViewFamily)
@@ -829,15 +841,25 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FV
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
 	{
+		for (int32 DebugModeIt = 0; DebugModeIt < 2; ++DebugModeIt)
 		for (int32 HairVoxelTraces = 0; HairVoxelTraces < 2; ++HairVoxelTraces)
 		{
+			// Check if any pass needs the debug permutation
+			const bool bValid = 
+				(DebugModeIt == 0 && (MegaLights::GetDebugMode(EMegaLightsInput::GBuffer) == 0 || MegaLights::GetDebugMode(EMegaLightsInput::HairStrands) == 0)) || 
+				(DebugModeIt >  0 && (MegaLights::GetDebugMode(EMegaLightsInput::GBuffer) >  0 || MegaLights::GetDebugMode(EMegaLightsInput::HairStrands) >  0));			
+			if (!bValid)
+			{
+				continue;
+			}
+
 			FHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEvaluateMaterials>(true);
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FSupportContinuation>(false);
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FAvoidSelfIntersectionsMode>(MegaLights::GetAvoidSelfIntersectionsMode());
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FHairVoxelTraces>(HairVoxelTraces != 0);
-			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FDebugMode>(MegaLights::GetDebugMode() != 0);
+			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FDebugMode>(DebugModeIt != 0);
 			PermutationVector = FHardwareRayTraceLightSamplesRGS::RemapPermutation(PermutationVector);
 
 			TShaderRef<FHardwareRayTraceLightSamplesRGS> RayGenerationShader = View.ShaderMap->GetShader<FHardwareRayTraceLightSamplesRGS>(PermutationVector);
@@ -855,15 +877,25 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingLumenMate
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && !MegaLights::UseInlineHardwareRayTracing(*View.Family))
 	{
 		// Opaque
+		for (int32 DebugModeIt = 0; DebugModeIt < 2; ++DebugModeIt)
 		for (int32 HairVoxelTraces = 0; HairVoxelTraces < 2; ++HairVoxelTraces)
 		{
+			// Check if any pass needs the debug permutation
+			const bool bValid = 
+				(DebugModeIt == 0 && (MegaLights::GetDebugMode(EMegaLightsInput::GBuffer) == 0 || MegaLights::GetDebugMode(EMegaLightsInput::HairStrands) == 0)) || 
+				(DebugModeIt >  0 && (MegaLights::GetDebugMode(EMegaLightsInput::GBuffer) >  0 || MegaLights::GetDebugMode(EMegaLightsInput::HairStrands) >  0));			
+			if (!bValid)
+			{
+				continue;
+			}
+
 			FHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEvaluateMaterials>(false);
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FSupportContinuation>(MaterialMode == MegaLights::EMaterialMode::RetraceAHS);
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FAvoidSelfIntersectionsMode>(MegaLights::GetAvoidSelfIntersectionsMode());
 			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FHairVoxelTraces>(HairVoxelTraces != 0);
-			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FDebugMode>(MegaLights::GetDebugMode() != 0);
+			PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FDebugMode>(DebugModeIt != 0);
 			PermutationVector = FHardwareRayTraceLightSamplesRGS::RemapPermutation(PermutationVector);
 
 			TShaderRef<FHardwareRayTraceLightSamplesRGS> RayGenerationShader = View.ShaderMap->GetShader<FHardwareRayTraceLightSamplesRGS>(PermutationVector);
@@ -1129,9 +1161,10 @@ void MegaLights::RayTraceLightSamples(
 	FRDGTextureRef LightSampleRays,
 	FIntVector VolumeSampleBufferSize,
 	FRDGTextureRef VolumeLightSamples,
-	const FMegaLightsParameters& MegaLightsParameters)
+	const FMegaLightsParameters& MegaLightsParameters,
+	EMegaLightsInput InputType)
 {
-	const bool bDebug = MegaLights::GetDebugMode() != 0;
+	const bool bDebug = MegaLights::GetDebugMode(InputType) != 0;
 	const bool bVolumeDebug = MegaLights::GetVolumeDebugMode() != 0;
 	const bool bTraceStats = CVarMegaLightsDebugTraceStats.GetValueOnRenderThread();
 
@@ -1169,7 +1202,7 @@ void MegaLights::RayTraceLightSamples(
 			(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv64);
 	}
 
-	if (MegaLights::UseScreenTraces())
+	if (MegaLights::UseScreenTraces(InputType))
 	{
 		FCompactedTraceParameters CompactedTraceParameters = MegaLights::CompactMegaLightsTraces(
 			View,
@@ -1186,7 +1219,6 @@ void MegaLights::RayTraceLightSamples(
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->RWLightSamples = GraphBuilder.CreateUAV(LightSamples);
 		PassParameters->RWLightSampleRays = GraphBuilder.CreateUAV(LightSampleRays);
-//		PassParameters->HZBScreenTraceParameters = SetupHZBScreenTraceParameters(GraphBuilder, View, SceneTextures);
 		PassParameters->MaxHierarchicalScreenTraceIterations = CVarMegaLightsScreenTracesMaxIterations.GetValueOnRenderThread();
 		PassParameters->MaxTraceDistance = CVarMegaLightsScreenTracesMaxDistance.GetValueOnRenderThread();
 		PassParameters->RelativeDepthThickness = CVarMegaLightsScreenTraceRelativeDepthThreshold.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
@@ -1207,6 +1239,7 @@ void MegaLights::RayTraceLightSamples(
 	}
 
 	const bool bHairVoxelTraces = HairStrands::HasViewHairStrandsData(View)
+		&& InputType != EMegaLightsInput::HairStrands
 		&& HairStrands::HasViewHairStrandsVoxelData(View)
 		&& CVarMegaLightsHairVoxelTraces.GetValueOnRenderThread() != 0;
 

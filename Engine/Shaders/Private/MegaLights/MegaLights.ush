@@ -70,6 +70,16 @@ bool IsTexturedLightTileType(uint TileType)
 
 #include "../Lumen/LumenPosition.ush"
 #include "../HairStrands/HairStrandsEnvironmentLightingCommon.ush"
+#include "../HairStrands/HairStrandsVisibilityCommon.ush"
+#include "../HairStrands/HairStrandsVisibilityUtils.ush"
+#include "../HairStrands/HairStrandsDeepTransmittanceCommon.ush"
+
+// Types of input
+#ifndef INPUT_TYPE
+#define INPUT_TYPE 0 
+#endif
+#define INPUT_TYPE_GBUFFER 0
+#define INPUT_TYPE_HAIRSTRANDS 1
 
 #define DEBUG_MODE_VISUALIZE_TRACING	1
 #define DEBUG_MODE_VISUALIZE_SAMPLING	2
@@ -272,6 +282,7 @@ struct FMegaLightsMaterial
 	bool   bHasBackfaceDiffuse;
 	bool   bNeedsSeparateSubsurfaceLightAccumulation;
 	bool   bAllowSpatialFilter;
+	uint   LightingChannelMask; // Not loaded by default
 
 	float3 DiffuseColor;
 	float3 SpecularColor;
@@ -304,7 +315,10 @@ struct FMegaLightsMaterial
 		#endif
 	}
 
-	#if SUBSTRATE_ENABLED
+	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+	FGBufferData GBuffer;
+	uint MacroGroupId;
+	#elif SUBSTRATE_ENABLED
 	uint ClosureIndex;
 	float PDF;
 	FSubstrateBSDF BSDF;

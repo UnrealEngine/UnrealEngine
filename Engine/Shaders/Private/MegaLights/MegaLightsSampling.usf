@@ -117,6 +117,13 @@ FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, float3 Tran
 
 	LightData.ShadowedBits = 0;
 
+	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+	if (Material.bIsHair)
+	{
+		LightData.HairTransmittance = EvaluateDualScattering(Material.GBuffer, CameraVector, -LightData.Direction);
+	}
+	#endif
+
 	FDeferredLightingSplit SplitLighting = GetMegaLightsSplitLighting(
 		TranslatedWorldPosition, CameraVector, Material, AmbientOcclusion, 
 		LightData, LightAttenuation, Dither, ScreenCoord, 

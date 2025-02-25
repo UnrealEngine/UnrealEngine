@@ -50,6 +50,68 @@ void DenoiserSpatialCS(
 
 	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.55, 0.8));
 
+	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
+	{
+		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
+
+		float4 CenterDiffuseLightingAndSecondMoment = DiffuseLightingAndSecondMomentTexture[ScreenCoord];
+		if (IsLightingValid(CenterDiffuseLightingAndSecondMoment.xyz))
+		{
+			// For hair, we don't apply proper spatial filtering at the moment.
+			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
+			if (Material.bIsValid)
+			{
+				float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
+				float CenterDiffuseStdDev = sqrt(max(CenterDiffuseLightingAndSecondMoment.w - Pow2(Luminance(CenterDiffuseLightingAndSecondMoment.xyz)), 0.0f));
+	
+				// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
+				float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
+				float DisocclusionFactor = 0.0f;
+				if (TemporalMaxFramesAccumulated > 1 && ShadingConfidence <= 0.25f && SpatialFilterMaxDisocclusionFrames > 0.0f)
+				{
+					DisocclusionFactor = 1.0f - saturate((NumFramesAccumulated - 1.0f) / (SpatialFilterMaxDisocclusionFrames - 1.0f));
+					CenterDiffuseStdDev = lerp(CenterDiffuseStdDev, 1.0f, DisocclusionFactor);
+				}
+
+				float3 DiffuseLightingSum = TonemapLighting(CenterDiffuseLightingAndSecondMoment.xyz, DisocclusionFactor);
+				float DiffuseLightingWeightSum = 1.0f;
+
+				uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).xy;
+
+				float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
+				float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
+
+				// Final pass outputs composites irradiance and outputs it to scene color
+				float3 DiffuseLighting = InverseTonemapLighting(DiffuseLightingSum / DiffuseLightingWeightSum, DisocclusionFactor);
+				float3 SpecularLighting = 0.f;
+
+				// Do not modulate/demodulate hair lighting ModulateLighting() as does not work with hair shading (demodulation is done in ShadeLightSamplesCS())
+				//ModulateLighting(Material, TranslatedWorldPosition, DiffuseLighting, SpecularLighting);
+
+				// Composite diffuse and specular into scene color
+				FLightAccumulator LightAccumulator = (FLightAccumulator)0;
+				LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0f, Material.bNeedsSeparateSubsurfaceLightAccumulation);
+				float4 AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
+
+				const uint TotalNodeCount = HairStrands.HairSampleCount[0];
+				const uint2 Resolution = GetHairSampleResolution(TotalNodeCount);
+				const FNodeDesc NodeDesc = DecodeNodeDesc(HairStrands.HairSampleOffset.Load(uint3(ScreenCoord, 0)));
+
+				LOOP
+				for (uint SampleIt = 0; SampleIt < NodeDesc.Count; SampleIt++)
+				{
+					const uint LinearCoord = NodeDesc.Offset + SampleIt;
+					const uint2 OutCoord = GetHairSampleCoord(LinearCoord, Resolution);
+
+					const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[LinearCoord]);
+					const float SampleCoverage = saturate(From8bitCoverage(Sample.Coverage8bit));
+					RWSceneColor[OutCoord] = RWSceneColor[OutCoord] + AccumulatedSceneColor * SampleCoverage;
+				}
+			}
+		}
+	}
+	#elif INPUT_TYPE == INPUT_TYPE_GBUFFER
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
@@ -212,4 +274,5 @@ void DenoiserSpatialCS(
 			RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
 		}
 	}
+	#endif
 }

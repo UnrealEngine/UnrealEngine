@@ -18,7 +18,58 @@
 #include "../Substrate/SubstrateTile.ush"
 
 FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForceSimpleShading = false)
-#if SUBSTRATE_ENABLED
+#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+{
+	const uint3 PixelCoord = uint3(ScreenCoord, 0);
+	const float HairDeviceZ = HairStrands.HairOnlyDepthTexture.Load(PixelCoord).x;
+	const FNodeDesc NodeDesc = DecodeNodeDesc(HairStrands.HairSampleOffset.Load(PixelCoord));
+	const float PixelCoverage = min(HairStrands.HairCoverageTexture.Load(PixelCoord), 1);
+
+	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
+	Out.Depth = ConvertFromDeviceZ(HairDeviceZ);
+	Out.bIsValid = HairDeviceZ > 0 && NodeDesc.Count > 0 && PixelCoverage > 0;
+
+	if (Out.bIsValid)
+	{
+		// For now, only take the first sample
+		//LOOP
+		//for (uint SampleIt = 0; SampleIt < NodeDesc.Count; SampleIt++)
+		uint SampleIt = 0;
+		{
+			const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[NodeDesc.Offset + SampleIt]);
+			FGBufferData GBuffer = HairSampleToGBufferData(Sample);
+			const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
+			GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
+
+			Out.bIsValid   		= bIsLit;
+			Out.bIsSimple  		= false; //GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
+			Out.bIsSingle		= false;
+			Out.bIsComplexSpecial= false;
+			Out.bIsHair 		= true;
+			Out.bHasBackfaceDiffuse = false;
+			Out.bNeedsSeparateSubsurfaceLightAccumulation = false;
+			Out.WorldNormal  	= GBuffer.WorldNormal;
+			Out.WorldNormalForPositionBias = GBuffer.WorldNormal;
+			Out.Depth        	= GBuffer.Depth;
+			Out.Roughness    	= GBuffer.Roughness;
+			Out.DiffuseColor 	= GBuffer.DiffuseColor;
+			Out.SpecularColor	= GBuffer.SpecularColor;
+			Out.GBuffer      	= GBuffer;
+			Out.bAllowSpatialFilter = true; // false ?
+			{
+				const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Out.Depth);
+				const float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
+				float3 FakeNormal = normalize(V - Out.WorldNormal * dot(V, Out.WorldNormal));
+				Out.WorldNormalForPositionBias = FakeNormal;
+			}
+
+			Out.MacroGroupId  = Sample.MacroGroupId;
+			Out.LightingChannelMask = Sample.LightChannelMask;
+		}
+	}
+	return Out;
+}
+#elif INPUT_TYPE == INPUT_TYPE_GBUFFER && SUBSTRATE_ENABLED
 {
 	#if SUBSTRATE_STOCHASTIC_LIGHTING
 	if (Substrate.bStochasticLighting)
@@ -126,7 +177,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 		return Out;
 	}
 }
-#else
+#elif INPUT_TYPE == INPUT_TYPE_GBUFFER
 {
 	FGBufferData GBuffer = GetGBufferData(ScreenUV);
 	GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
@@ -177,7 +228,7 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 	float Dither,
 	uint2 ScreenCoord,
 	inout float SurfaceShadow)
-#if SUBSTRATE_ENABLED
+#if SUBSTRATE_ENABLED && !INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 {
 	const uint2 PixelCoord = ScreenCoord;
 
@@ -270,7 +321,7 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 		}
 	return Out;
 }
-#else // SUBSTRATE_ENABLED
+#else // INPUT_TYPE == INPUT_TYPE_GBUFFER || INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 {
 	return GetDynamicLightingSplit(
 		TranslatedWorldPosition, CameraVector, Material.GBuffer, AmbientOcclusion,
@@ -279,3 +330,36 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 }
 #endif // SUBSTRATE_ENABLED
 
+#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+
+#include "../HairStrands/HairStrandsVisibilityCommon.ush"
+#include "../HairStrands/HairStrandsVisibilityUtils.ush"
+#include "../HairStrands/HairStrandsCommon.ush"
+#include "../HairStrands/HairStrandsDeepTransmittanceCommon.ush"
+#include "../HairStrands/HairStrandsDeepTransmittanceDualScattering.ush" 
+
+// Compute transmittance data from a transmittance mask
+FHairTransmittanceData GetTransmittanceDataFromTransmitttanceMask(
+	FDeferredLightData LightData, 
+	FMegaLightsMaterial Material, 
+	FHairTransmittanceMask TransmittanceMask,
+	float3 TranslatedWorldPosition, 
+	float3 CameraVector)
+{
+	float3 L = LightData.Direction;
+	if (LightData.bRadialLight)
+	{
+		L = normalize(LightData.TranslatedWorldPosition - TranslatedWorldPosition);
+	}
+	const float3 V = normalize(-CameraVector);
+
+	return GetHairTransmittance(
+		V,
+		L,
+		Material.GBuffer,
+		TransmittanceMask,
+		View.HairScatteringLUTTexture,
+		HairScatteringLUTSampler,
+		View.HairComponents);
+}
+#endif
