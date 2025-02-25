@@ -56,7 +56,7 @@ public:
 	//float								MinBrightness = 0.0f;
 
 	/// The size of the kernel to use
-	UPROPERTY(meta = (TGType = "TG_Input", ClampMin = 0, ClampMax = 64, UIMin = 0, UIMax = 64))
+	UPROPERTY(meta = (TGType = "TG_Setting", ClampMin = 0, ClampMax = 64, UIMin = 0, UIMax = 64))
 	int32								Size = 2;
 
 	/// The type of the kernel to use
