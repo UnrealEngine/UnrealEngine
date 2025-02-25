@@ -7,7 +7,7 @@
 #include "AssetRegistry/AssetRegistryState.h"
 
 #ifndef ASSET_REGISTRY_LOAD_NAMES_IN_ORDER
-#define ASSET_REGISTRY_LOAD_NAMES_IN_ORDER 1 //0
+#define ASSET_REGISTRY_LOAD_NAMES_IN_ORDER 0
 #endif
 
 constexpr uint32 AssetRegistryNumberedNameBit = 0x80000000;
