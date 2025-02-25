@@ -2041,7 +2041,7 @@ namespace UE::InterchangeUsdTranslator::Private
 				else
 				{
 					// one material can be attached to several meshes
-					PrimPathToSlotMeshNodes.FindOrAdd(MaterialInstanceUid).Emplace(SlotName, MeshNode);
+					PrimPathToSlotMeshNodes.FindOrAdd(MaterialInstanceUid).Add({SlotName, MeshNode});
 				}
 			}
 		}
