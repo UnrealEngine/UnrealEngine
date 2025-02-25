@@ -7,59 +7,31 @@
 #include "MuT/Node.h"
 #include "MuT/NodeScalar.h"
 
-
 namespace mu
 {
 
-	// Forward definitions
-	class NodeScalarConstant;
-	typedef Ptr<NodeScalarConstant> NodeScalarConstantPtr;
-	typedef Ptr<const NodeScalarConstant> NodeScalarConstantPtrConst;
-
-
-	//! Node returning a scalar constant value.
-	//! \ingroup model
+	/** Node returning a scalar constant value. */
 	class MUTABLETOOLS_API NodeScalarConstant : public NodeScalar
 	{
 	public:
 
-		NodeScalarConstant();
+		float Value;
 
+	public:
 
-		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		//-----------------------------------------------------------------------------------------
-
-        const FNodeType* GetType() const override;
-		static const FNodeType* GetStaticType();
-
-		//-----------------------------------------------------------------------------------------
-		// Own Interface
-		//-----------------------------------------------------------------------------------------
-
-		//! Get the value to be returned by the node.
-		float GetValue() const;
-
-		//! Set the value to be returned by the node.
-		void SetValue( float v );
-
-		//-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
-		Private* GetPrivate() const;
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
-		//! Forbidden. Manage with the Ptr<> template.
-		~NodeScalarConstant();
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeScalarConstant() {}
 
 	private:
 
-		Private* m_pD;
+		static FNodeType StaticType;
 
 	};
-
-
 
 }

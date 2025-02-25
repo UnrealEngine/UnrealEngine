@@ -2,87 +2,48 @@
 
 #pragma once
 
-#include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
+#include "MuT/NodeScalar.h"
+#include "MuR/ImageTypes.h"
+#include "MuR/Ptr.h"
 
 namespace mu
 {
 
-	// Forward definitions
-	class NodeScalar;
-	typedef Ptr<NodeScalar> NodeScalarPtr;
-	typedef Ptr<const NodeScalar> NodeScalarPtrConst;
-
-	class NodeImageTransform;
-	typedef Ptr<NodeImageTransform> NodeImageTransformPtr;
-	typedef Ptr<const NodeImageTransform> NodeImageTransformPtrConst;
-
-	enum class EAddressMode;
-
-	//! Node that multiplies the colors of an image, channel by channel.
-	//! \ingroup model
+	/**  */
 	class MUTABLETOOLS_API NodeImageTransform : public NodeImage
 	{
 	public:
 
-		NodeImageTransform();
+		Ptr<NodeImage> Base;
+		Ptr<NodeScalar> OffsetX;
+		Ptr<NodeScalar> OffsetY;
+		Ptr<NodeScalar> ScaleX;
+		Ptr<NodeScalar> ScaleY;
+		Ptr<NodeScalar> Rotation;
 
-		//-----------------------------------------------------------------------------------------
+		EAddressMode AddressMode = EAddressMode::Wrap;
+		uint32 SizeX = 0;
+		uint32 SizeY = 0;
+
+		bool bKeepAspectRatio = false;
+
+	public:
+
 		// Node Interface
-		//-----------------------------------------------------------------------------------------
-
-        const FNodeType* GetType() const override;
-		static const FNodeType* GetStaticType();
-
-		//-----------------------------------------------------------------------------------------
-		// Own Interface
-		//-----------------------------------------------------------------------------------------
-
-		//! Base image to multiply.
-		NodeImagePtr GetBase() const;
-		void SetBase( NodeImagePtr );
-	
-		NodeScalarPtr GetOffsetX() const;
-		NodeScalarPtr GetOffsetY() const;
-		NodeScalarPtr GetScaleX() const;
-		NodeScalarPtr GetScaleY() const;
-		NodeScalarPtr GetRotation() const;
-		void SetOffsetX( NodeScalarPtr pNode );
-		void SetOffsetY( NodeScalarPtr pNode );
-		void SetScaleX( NodeScalarPtr pNode );
-		void SetScaleY( NodeScalarPtr pNode );
-		void SetRotation( NodeScalarPtr pNode );
-
-		EAddressMode GetAddressMode() const;
-		void SetAddressMode(EAddressMode AddressMode);
-
-		uint16 GetSizeX() const;
-		void SetSizeX(uint16 SizeX); 
-
-		uint16 GetSizeY() const;
-		void SetSizeY(uint16 SizeY); 
-
-		bool GetKeepAspectRatio() const;
-		void SetKeepAspectRatio(bool bKeepAspectRatio);
-
-		//-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
-		Private* GetPrivate() const;
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
-		//! Forbidden. Manage with the Ptr<> template.
-		~NodeImageTransform();
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeImageTransform() {}
 
 	private:
 
-		Private* m_pD;
+		static FNodeType StaticType;
 
 	};
-
 
 }

@@ -154,7 +154,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 		else if(UMaterialInterface* OverlayMaterial = GenerationContext.LoadObject(TypedComponentMesh->GetOverlayMaterial()))
 		{
 			mu::Ptr<mu::NodeScalarConstant> ScalarNode = new mu::NodeScalarConstant();
-			ScalarNode->SetValue(GenerationContext.ReferencedMaterials.AddUnique(OverlayMaterial));
+			ScalarNode->Value = GenerationContext.ReferencedMaterials.AddUnique(OverlayMaterial);
 			NodeComponentNew->OverlayMaterial = ScalarNode;
 		}
 
@@ -187,7 +187,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 			mu::Ptr<mu::NodeComponent> ParentNodeComponent = GenerateMutableSourceComponent(TypedParentComponentMesh->OutputPin.Get(), GenerationContext);
 
 			mu::Ptr<mu::NodeComponentEdit> NodeComponentEdit = new mu::NodeComponentEdit();
-			NodeComponentEdit->SetParent(ParentNodeComponent.get());
+			NodeComponentEdit->Parent = ParentNodeComponent.get();
 			NodeComponentEdit->SetMessageContext(TypedComponentMeshExtend);
 		
 			GenerationContext.CurrentMeshComponent = TypedParentComponentMesh->ComponentName;
@@ -246,7 +246,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableSkeletalMesh(SkeletalMesh, AnimInstance, 0, 0, 0, 0, MeshUniqueTags, 0, 
 																GenerationContext, TypedComponentPassthroughMesh, nullptr, bIsPassthrough);
 
-			MeshNode->SetValue(MutableMesh);
+			MeshNode->Value = MutableMesh;
 		}
 
 		// Create the component node
@@ -333,7 +333,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 					const int32 NumSwitchOptions = TypedNodeSwitch->GetNumElements();
 
 					mu::NodeScalarEnumParameter* EnumParameter = static_cast<mu::NodeScalarEnumParameter*>(SwitchParam.get());
-					if (NumSwitchOptions != EnumParameter->GetValueCount())
+					if (NumSwitchOptions != EnumParameter->Options.Num())
 					{
 						const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different number of options. Please refresh the switch node to make sure the outcomes are labeled properly.");
 						GenerationContext.Log(Message, Node);

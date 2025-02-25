@@ -87,6 +87,7 @@ namespace mu
 	class NodeMeshSwitch;
 	class NodeMeshTransform;
 	class NodeMeshVariation;
+	class NodeMeshParameter;
 	class NodeRange;
 	class NodeScalarArithmeticOperation;
 	class NodeScalarConstant;
@@ -657,6 +658,7 @@ namespace mu
 		FMeshTask GenerateMesh_Table(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshTable*);
 		FMeshTask GenerateMesh_Reshape(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshReshape*);
 		FMeshTask GenerateMesh_ClipDeform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshClipDeform*);
+		FMeshTask GenerateMesh_Parameter(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshParameter*);
 
 		//-----------------------------------------------------------------------------------------
 		void PrepareMeshForLayout(const FGeneratedLayout&, TSharedPtr<FMesh>,
@@ -1022,14 +1024,14 @@ namespace mu
 
         // Create the switch node
         Ptr<NODE_SWITCH_TYPE> SwitchNode = new NODE_SWITCH_TYPE;
-		SwitchNode->SetParameter( Variable );
-		SwitchNode->SetOptionCount(NumRows);
+		SwitchNode->Parameter = Variable;
+		SwitchNode->Options.SetNum(NumRows);
 
 		for (int32 RowIndex = 0; RowIndex < NumRows; ++RowIndex)
         {
             check(RowIndex <= 0xFFFF);
             Ptr<NODE_TYPE> BranchNode = GenerateOption( node, ColIndex, RowIndex, ErrorLog.Get() );
-			SwitchNode->SetOption(RowIndex, BranchNode);
+			SwitchNode->Options[RowIndex] = BranchNode;
         }
 
 		OutResult = SwitchNode;

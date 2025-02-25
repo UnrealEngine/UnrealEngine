@@ -7,80 +7,43 @@
 #include "MuT/Node.h"
 #include "MuT/NodeScalar.h"
 
-
 namespace mu
 {
 
-	// Forward definitions
-    class NodeScalarArithmeticOperation;
-    typedef Ptr<NodeScalarArithmeticOperation> NodeScalarArithmeticOperationPtr;
-    typedef Ptr<const NodeScalarArithmeticOperation> NodeScalarArithmeticOperationPtrConst;
-
-
-    //! Perform an arithmetic operation between two scalars.
-	//! \ingroup model
+    /** Perform an arithmetic operation between two scalars. */
     class MUTABLETOOLS_API NodeScalarArithmeticOperation : public NodeScalar
 	{
 	public:
 
-        NodeScalarArithmeticOperation();
-
-
-		//-----------------------------------------------------------------------------------------
-		// Node Interface
-		//-----------------------------------------------------------------------------------------
-
-        const FNodeType* GetType() const override;
-		static const FNodeType* GetStaticType();
-
-
-		//-----------------------------------------------------------------------------------------
-		// Own Interface
-		//-----------------------------------------------------------------------------------------
-
-		//! Possible arithmetic operations
+		/** Possible arithmetic operations. */
 		typedef enum
 		{
-            AO_ADD = 0,
+			AO_ADD = 0,
 			AO_SUBTRACT,
 			AO_MULTIPLY,
-            AO_DIVIDE,
-            _AO_COUNT
-		} OPERATION;
+			AO_DIVIDE,
+			_AO_COUNT
+		} EOperation;
 
-        static const char* s_opTypeName[ _AO_COUNT ];
+		EOperation Operation;
+		Ptr<NodeScalar> A;
+		Ptr<NodeScalar> B;
 
-		//! Get child selection type
-		OPERATION GetOperation() const;
+	public:
 
-		//! Set the child selection type
-		void SetOperation(OPERATION);
-
-
-		//! Get the first operand
-        NodeScalarPtr GetA() const;
-        void SetA(NodeScalarPtr);
-
-		// Get the second operand
-        NodeScalarPtr GetB() const;
-        void SetB(NodeScalarPtr);
-
-		//-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
-		Private* GetPrivate() const;
+		// Node Interface
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
-		//! Forbidden. Manage with the Ptr<> template.
-        ~NodeScalarArithmeticOperation();
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeScalarArithmeticOperation() {}
 
 	private:
 
-		Private* m_pD;
+		static FNodeType StaticType;
 
 	};
-
 
 }

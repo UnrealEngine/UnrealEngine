@@ -12,61 +12,30 @@
 namespace mu
 {
 
-	// Forward definitions
-	class NodeImageLayer;
-	typedef Ptr<NodeImageLayer> NodeImageLayerPtr;
-	typedef Ptr<const NodeImageLayer> NodeImageLayerPtrConst;
-
-
-	//! This node applies a layer blending effect on a base image using a mask and a blended image.
-	//! \ingroup model
+	/** This node applies a layer blending effect on a base image using a mask and a blended image. */
 	class MUTABLETOOLS_API NodeImageLayer : public NodeImage
 	{
 	public:
 
-		NodeImageLayer();
+		Ptr<NodeImage> Base;
+		Ptr<NodeImage> Mask;
+		Ptr<NodeImage> Blended;
+		EBlendType Type;
 
-		//-----------------------------------------------------------------------------------------
+	public:
+
 		// Node Interface
-		//-----------------------------------------------------------------------------------------
-
-        const FNodeType* GetType() const override;
-		static const FNodeType* GetStaticType();
-
-		//-----------------------------------------------------------------------------------------
-		// Own Interface
-		//-----------------------------------------------------------------------------------------
-
-		//! Get the node generating the base image that will have the blendeing effect applied.
-		NodeImagePtr GetBase() const;
-		void SetBase( NodeImagePtr );
-
-		//! Get the node generating the mask image controlling the weight of the effect.
-		NodeImagePtr GetMask() const;
-		void SetMask( NodeImagePtr );
-
-		//! Get the image blended on top of the base.
-		NodeImagePtr GetBlended() const;
-		void SetBlended( NodeImagePtr );
-
-		//!
-		EBlendType GetBlendType() const;
-		void SetBlendType(EBlendType);
-
-		//-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
-		Private* GetPrivate() const;
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
-		//! Forbidden. Manage with the Ptr<> template.
-		~NodeImageLayer();
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeImageLayer() {}
 
 	private:
 
-		Private* m_pD;
+		static FNodeType StaticType;
 
 	};
 

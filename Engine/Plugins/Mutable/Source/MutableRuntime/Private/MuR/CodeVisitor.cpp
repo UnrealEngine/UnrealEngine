@@ -55,6 +55,7 @@ namespace mu
 				case EOpType::CO_PARAMETER:
 				case EOpType::PR_PARAMETER:
 				case EOpType::IM_PARAMETER:
+				case EOpType::ME_PARAMETER:
 				case EOpType::ST_PARAMETER:
 					CurrentParams[Program.GetOpArgs<OP::ParameterArgs>(at).variable]++;
 					break;

@@ -9,11 +9,8 @@
 #include "MuT/Node.h"
 #include "MuT/NodeModifier.h"
 
-
 namespace mu
 {
-
-	/** */
 
 	struct FBoneName;
 
@@ -77,7 +74,7 @@ namespace mu
 
 	protected:
 
-		//! Forbidden. Manage with the Ptr<> template.
+		/** Forbidden. Manage with the Ptr<> template. */
 		~NodeModifierMeshClipMorphPlane() {}
 
 	private:

@@ -7,75 +7,36 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeScalar.h"
-
+#include "MuT/NodeRange.h"
 
 namespace mu
 {
-
-	// Forward definitions
-    class NodeImage;
-    using NodeImagePtr = Ptr<NodeImage>;
-    using NodeImagePtrConst = Ptr<const NodeImage>;
-
-    class NodeRange;
-    using NodeRangePtr = Ptr<NodeRange>;
-    using NodeRangePtrConst = Ptr<const NodeRange>;
-
-    class NodeScalarParameter;
-    using NodeScalarParameterPtr = Ptr<NodeScalarParameter>;
-    using NodeScalarParameterPtrConst = Ptr<const NodeScalarParameter>;
-
 
 	//! Node that defines a scalar model parameter.
 	class MUTABLETOOLS_API NodeScalarParameter : public NodeScalar
 	{
 	public:
 
-		//-----------------------------------------------------------------------------------------
-		// Life cycle
-		//-----------------------------------------------------------------------------------------
+		float DefaultValue = 0.0f;
+		FString Name;
+		FString UID;
 
-		NodeScalarParameter();
+		TArray<Ptr<NodeRange>> Ranges;
 
-		//-----------------------------------------------------------------------------------------
+	public:
+
 		// Node Interface
-		//-----------------------------------------------------------------------------------------
-
-        const FNodeType* GetType() const override;
-		static const FNodeType* GetStaticType();
-
-		//-----------------------------------------------------------------------------------------
-		// Own Interface
-		//-----------------------------------------------------------------------------------------
-
-		//! Get the name of the parameter. It will be exposed in the final compiled data.
-		void SetName( const FString& );
-
-		//! Get the uid of the parameter. It will be exposed in the final compiled data.
-		void SetUid( const FString&);
-
-		//! Get the default value of the parameter.
-		void SetDefaultValue( float v );
-
-        //! Set the number of ranges (dimensions) for this parameter.
-        //! By default a parameter has 0 ranges, meaning it only has one value.
-        void SetRangeCount( int i );
-        void SetRange( int i, NodeRangePtr pRange );
-
-		//-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
-		Private* GetPrivate() const;
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
-		//! Forbidden. Manage with the Ptr<> template.
-		~NodeScalarParameter();
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeScalarParameter() {}
 
 	private:
 
-		Private* m_pD;
+		static FNodeType StaticType;
 
 	};
 

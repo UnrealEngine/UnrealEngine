@@ -46,6 +46,7 @@ namespace mu
 			MeshVariation,
 			MeshReshape,
 			MeshClipDeform,
+			MeshParameter,
 
 			Image,
 			ImageConstant,

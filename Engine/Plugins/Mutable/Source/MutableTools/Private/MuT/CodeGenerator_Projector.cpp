@@ -15,38 +15,13 @@
 #include "MuT/CodeGenerator.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/NodeProjector.h"
-#include "MuT/NodeProjectorPrivate.h"
 #include "MuT/NodeRange.h"
-#include "map"
 
 
 namespace mu
 {
 
-	//-------------------------------------------------------------------------------------------------
-	FProjector ProjectorFromNode(const NodeProjectorConstant::Private& node)
-	{
-		FProjector p;
-		p.type = node.Type;
-		p.position[0] = node.m_position[0];
-		p.position[1] = node.m_position[1];
-		p.position[2] = node.m_position[2];
-		p.direction[0] = node.m_direction[0];
-		p.direction[1] = node.m_direction[1];
-		p.direction[2] = node.m_direction[2];
-		p.up[0] = node.m_up[0];
-		p.up[1] = node.m_up[1];
-		p.up[2] = node.m_up[2];
-		p.scale[0] = node.m_scale[0];
-		p.scale[1] = node.m_scale[1];
-		p.scale[2] = node.m_scale[2];
-		p.projectionAngle = node.m_projectionAngle;
 
-		return p;
-	}
-
-
-	//-------------------------------------------------------------------------------------------------
 	void CodeGenerator::GenerateProjector(FProjectorGenerationResult& OutResult, const FGenericGenerationOptions& Options, const Ptr<const NodeProjector>& Untyped)
 	{
 		if (!Untyped)
@@ -94,46 +69,55 @@ namespace mu
 
 	//-------------------------------------------------------------------------------------------------
 	void CodeGenerator::GenerateProjector_Constant(FProjectorGenerationResult& result, const FGenericGenerationOptions& Options,
-		const Ptr<const NodeProjectorConstant>& constant)
+		const Ptr<const NodeProjectorConstant>& Node)
 	{
-		const NodeProjectorConstant::Private& node = *constant->GetPrivate();
-
 		Ptr<ASTOpConstantProjector> op = new ASTOpConstantProjector();
-		op->value = ProjectorFromNode(node);
+		FProjector p;
+		p.type = Node->Type;
+		p.position = Node->Position;
+		p.direction = Node->Direction;
+		p.up = Node->Up;
+		p.scale = Node->Scale;
+		p.projectionAngle = Node->ProjectionAngle;
+		op->value = p;
 
 		result.op = op;
 		result.type = op->value.type;
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	void CodeGenerator::GenerateProjector_Parameter(FProjectorGenerationResult& OutResult, const FGenericGenerationOptions& Options,
-		const Ptr<const NodeProjectorParameter>& ParamNode)
+		const Ptr<const NodeProjectorParameter>& Node)
 	{
-		const NodeProjectorParameter::Private& node = *ParamNode->GetPrivate();
-
 		Ptr<ASTOpParameter> op;
 
 		Ptr<ASTOpParameter>* Found = nullptr;
 		{
 			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			Found = FirstPass.ParameterNodes.Map.Find(node.m_pNode);
+			Found = FirstPass.ParameterNodes.Map.Find(Node);
 			if (!Found)
 			{
 				FParameterDesc param;
-				param.Name = node.Name;
-				bool bParseOk = FGuid::Parse(node.UID, param.UID);
+				param.Name = Node->Name;
+				bool bParseOk = FGuid::Parse(Node->UID, param.UID);
 				check(bParseOk);
 				param.Type = EParameterType::Projector;
 
-				FProjector p = ProjectorFromNode(node);
+				FProjector p;
+				p.type = Node->Type;
+				p.position = Node->Position;
+				p.direction = Node->Direction;
+				p.up = Node->Up;
+				p.scale = Node->Scale;
+				p.projectionAngle = Node->ProjectionAngle;
+
 				param.DefaultValue.Set<FParamProjectorType>(p);
 
 				op = new ASTOpParameter();
 				op->Type = EOpType::PR_PARAMETER;
 				op->Parameter = param;
 
-				FirstPass.ParameterNodes.Map.Add(node.m_pNode, op);
+				FirstPass.ParameterNodes.Map.Add(Node, op);
 			}
 			else
 			{
@@ -144,10 +128,10 @@ namespace mu
 		if (!Found)
 		{
 			// Generate the code for the ranges
-			for (int32 a = 0; a < node.Ranges.Num(); ++a)
+			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, node.Ranges[a]);
+				GenerateRange(rangeResult, Options, Node->Ranges[a]);
 				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 		}
@@ -168,20 +152,10 @@ namespace mu
 		FProjector p;
 		p.type = EProjectorType::Planar;
 
-		p.direction[0] = 1;
-		p.direction[1] = 0;
-		p.direction[2] = 0;
-
-		p.up[0] = 0;
-		p.up[1] = 0;
-		p.up[2] = 1;
-
-		p.position[0] = 0.0f;
-		p.position[1] = 0.0f;
-		p.position[2] = 0.0f;
-
-		p.scale[0] = 1.0f;
-		p.scale[1] = 1.0f;
+		p.direction = { 1, 0 ,0 };
+		p.up = { 0, 0, 1 };
+		p.position = { 0.0f, 0.0f, 0.0f };
+		p.scale = { 1.0f, 1.0f, 1.0f };
 
 		Ptr<ASTOpConstantProjector> op = new ASTOpConstantProjector();
 		op->value = p;

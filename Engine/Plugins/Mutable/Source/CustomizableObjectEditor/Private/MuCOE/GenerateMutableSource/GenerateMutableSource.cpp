@@ -665,13 +665,13 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 }
 
 
-mu::NodeMeshApplyPosePtr CreateNodeMeshApplyPose(FMutableGraphGenerationContext& GenerationContext, mu::NodeMeshPtr InputMeshNode, const TArray<FName>& ArrayBoneName, const TArray<FTransform>& ArrayTransform)
+mu::Ptr<mu::NodeMeshApplyPose> CreateNodeMeshApplyPose(FMutableGraphGenerationContext& GenerationContext, mu::NodeMeshPtr InputMeshNode, const TArray<FName>& ArrayBoneName, const TArray<FTransform>& ArrayTransform)
 {
 	check(ArrayBoneName.Num() == ArrayTransform.Num());
 
 	TSharedPtr<mu::FMesh> MutableMesh = MakeShared<mu::FMesh>();
-	mu::NodeMeshConstantPtr PoseNodeMesh = new mu::NodeMeshConstant;
-	PoseNodeMesh->SetValue(MutableMesh);
+	mu::Ptr<mu::NodeMeshConstant> PoseNodeMesh = new mu::NodeMeshConstant;
+	PoseNodeMesh->Value = MutableMesh;
 
 	TSharedPtr<mu::FSkeleton> MutableSkeleton = MakeShared<mu::FSkeleton>();
 	MutableMesh->SetSkeleton(MutableSkeleton);
@@ -688,9 +688,9 @@ mu::NodeMeshApplyPosePtr CreateNodeMeshApplyPose(FMutableGraphGenerationContext&
 		MutableMesh->SetBonePose(i, BoneId, (FTransform3f)ArrayTransform[i], mu::EBoneUsageFlags::Skinning);
 	}
 
-	mu::NodeMeshApplyPosePtr NodeMeshApplyPose = new mu::NodeMeshApplyPose;
-	NodeMeshApplyPose->SetBase(InputMeshNode);
-	NodeMeshApplyPose->SetPose(PoseNodeMesh);
+	mu::Ptr<mu::NodeMeshApplyPose> NodeMeshApplyPose = new mu::NodeMeshApplyPose;
+	NodeMeshApplyPose->Base = InputMeshNode;
+	NodeMeshApplyPose->Pose = PoseNodeMesh;
 
 	return NodeMeshApplyPose;
 }
@@ -925,7 +925,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 
 	else if (const UCustomizableObjectNodeObjectGroup* TypedNodeGroup = Cast<UCustomizableObjectNodeObjectGroup>(Node))
 	{
-		mu::NodeObjectGroupPtr GroupNode = new mu::NodeObjectGroup();
+		mu::Ptr<mu::NodeObjectGroup> GroupNode = new mu::NodeObjectGroup();
 		Result = GroupNode;
 
 		// All sockets from all mesh parts plugged into this group node will have the following priority when there's a socket name clash
@@ -953,7 +953,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			GenerationContext.CurrentGroupProjectors.Pop();
 		};
 
-		mu::NodeObjectGroup::CHILD_SELECTION Type = mu::NodeObjectGroup::CS_ALWAYS_ALL;
+		mu::NodeObjectGroup::EChildSelection Type = mu::NodeObjectGroup::CS_ALWAYS_ALL;
 		switch (TypedNodeGroup->GroupType)
 		{
 		case ECustomizableObjectGroupType::COGT_ALL: Type = mu::NodeObjectGroup::CS_ALWAYS_ALL; break;
@@ -964,7 +964,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			GenerationContext.Log(LOCTEXT("UnsupportedGroupType", "Object Group Type not supported. Setting to 'ALL'."), Node);
 			break;
 		}
-		GroupNode->SetSelectionType(Type);
+		GroupNode->Type = Type;
 
 		// External children
 		TArray<UCustomizableObjectNodeObject*> ExternalChildNodes;
@@ -976,8 +976,8 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 		const int32 NumChildren = ConnectedChildrenPins.Num();
 		const int32 TotalNumChildren = NumChildren + ExternalChildNodes.Num();
 
-		GroupNode->SetChildCount(TotalNumChildren);
-		GroupNode->SetDefaultValue(Type == mu::NodeObjectGroup::CS_ONE_OR_NONE ? -1 : 0);
+		GroupNode->Children.SetNum(TotalNumChildren);
+		GroupNode->DefaultValue = (Type == mu::NodeObjectGroup::CS_ONE_OR_NONE ? -1 : 0);
 		int32 ChildIndex = 0;
 
 		// UI data
@@ -998,14 +998,14 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			UCustomizableObjectNodeObject* CustomizableObjectNodeObject = Cast<UCustomizableObjectNodeObject>(ConnectedChildrenPins[ChildIndex]->GetOwningNode());
 
 			const FString* SelectedOptionName = GenerationContext.CompilationContext.Options.ParamNamesToSelectedOptions.Find(TypedNodeGroup->GroupName); // If the param is in the map restrict to only the selected option
-			mu::NodeObjectPtr ChildNode = nullptr;
+			mu::Ptr<mu::NodeObject> ChildNode;
 
 			if (bConnectAtLeastTheLastChild || !SelectedOptionName || (CustomizableObjectNodeObject && *SelectedOptionName == CustomizableObjectNodeObject->ObjectName) )
 			{
 				bAtLeastOneConnected = true;
 
 				ChildNode = GenerateMutableSource(ConnectedChildrenPins[ChildIndex], GenerationContext);
-				GroupNode->SetChild(ChildIndex, ChildNode.get());
+				GroupNode->Children[ChildIndex] = ChildNode;
 
 				if (CustomizableObjectNodeObject)
 				{
@@ -1030,14 +1030,14 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			{
 				ChildNode = new mu::NodeObjectNew;
 				ChildNode->SetName(CustomizableObjectNodeObject->ObjectName);
-				GroupNode->SetChild(ChildIndex, ChildNode.get());
+				GroupNode->Children[ChildIndex] = ChildNode;
 			}
 
 			if ((TypedNodeGroup->GroupType == ECustomizableObjectGroupType::COGT_ONE ||
 				TypedNodeGroup->GroupType == ECustomizableObjectGroupType::COGT_ONE_OR_NONE)
 				&& TypedNodeGroup->DefaultValue == ChildNode->GetName())
 			{
-				GroupNode->SetDefaultValue(ChildIndex);
+				GroupNode->DefaultValue = ChildIndex;
 			}
 		}
 
@@ -1111,14 +1111,14 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			UCustomizableObjectNodeObject* CustomizableObjectNodeObject = Cast<UCustomizableObjectNodeObject>(ExternalChildNode->OutputPin()->GetOwningNode());
 
 			const FString* SelectedOptionName = GenerationContext.CompilationContext.Options.ParamNamesToSelectedOptions.Find(TypedNodeGroup->GroupName); // If the param is in the map restrict to only the selected option
-			mu::NodeObjectPtr ChildNode = nullptr;
+			mu::Ptr<mu::NodeObject> ChildNode;
 
 			if (bConnectAtLeastTheLastChild || !SelectedOptionName || (CustomizableObjectNodeObject  && *SelectedOptionName == CustomizableObjectNodeObject->ObjectName) )
 			{
 				bAtLeastOneConnected = true;
 
 				ChildNode = GenerateMutableSource(ExternalChildNode->OutputPin(), GenerationContext);
-				GroupNode->SetChild(ChildIndex, ChildNode.get());
+				GroupNode->Children[ChildIndex] = ChildNode;
 
 				if (CustomizableObjectNodeObject)
 				{
@@ -1148,14 +1148,14 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			{
 				ChildNode = new mu::NodeObjectNew;
 				ChildNode->SetName(CustomizableObjectNodeObject->ObjectName);
-				GroupNode->SetChild(ChildIndex, ChildNode.get());
+				GroupNode->Children[ChildIndex] = ChildNode;
 			}
 
 			if ((TypedNodeGroup->GroupType == ECustomizableObjectGroupType::COGT_ONE ||
 				TypedNodeGroup->GroupType == ECustomizableObjectGroupType::COGT_ONE_OR_NONE)
 				&& TypedNodeGroup->DefaultValue == ChildNode->GetName())
 			{
-				GroupNode->SetDefaultValue(ChildIndex);
+				GroupNode->DefaultValue = ChildIndex;
 			}
 
 			ChildIndex++;

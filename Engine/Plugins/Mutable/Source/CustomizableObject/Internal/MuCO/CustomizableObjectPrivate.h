@@ -1840,6 +1840,8 @@ public:
 
 		PrefetchHighQualityMipMaps,
 
+		AddedMeshParameterOp,
+
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion
 	};

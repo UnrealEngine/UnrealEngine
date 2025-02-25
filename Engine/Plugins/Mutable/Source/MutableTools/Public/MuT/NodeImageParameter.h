@@ -6,59 +6,42 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
-
+#include "MuT/NodeRange.h"
 
 namespace mu
 {
-	class NodeRange;
 
-    //! Node that defines a Image model parameter.
-	//! \ingroup model
+    /** */
     class MUTABLETOOLS_API NodeImageParameter : public NodeImage
 	{
 	public:
 
-        NodeImageParameter();
+		/** Full asset name for the default value of the parameter. */
+		FName DefaultValue;
+		
+		/** Name of the parameter */
+		FString Name;
 
-		//-----------------------------------------------------------------------------------------
+		/** User provided ID to identify the parameter. */
+		FString UID;
+
+		/** Ranges for the parameter in case it is multidimensional. */
+		TArray<Ptr<NodeRange>> Ranges;
+
+	public:
+
 		// Node Interface
-		//-----------------------------------------------------------------------------------------
-
-		const FNodeType* GetType() const override;
-		static const FNodeType* GetStaticType();
-
-		//-----------------------------------------------------------------------------------------
-		// Own Interface
-		//-----------------------------------------------------------------------------------------
-
-		//! Set the name of the parameter.
-		void SetName(const FString&);
-
-		//! Set the uid of the parameter.
-		void SetUid(const FString&);
-
-    	//! Get the default value of the parameter.
-    	void SetDefaultValue(FName Value);
-    	
-		//! Set the number of ranges (dimensions) for this parameter.
-		//! By default a parameter has 0 ranges, meaning it only has one value.
-		void SetRangeCount(int Index);
-		void SetRange(int Index, Ptr<NodeRange> Range);
-
-		//-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
-		Private* GetPrivate() const;
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
-		//! Forbidden. Manage with the Ptr<> template.
-        ~NodeImageParameter();
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeImageParameter() {}
 
 	private:
 
-		Private* m_pD;
+		static FNodeType StaticType;
 
 	};
 

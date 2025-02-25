@@ -18,6 +18,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshape.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshVariation.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
@@ -492,7 +493,7 @@ UCustomizableObjectNodeObject* GraphTraversal::GetFullGraphRootNode(const UCusto
 const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLookForStaticMesh)
 {
 	check(Pin.Direction == EGPD_Output);
-	check(Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Mesh 
+	check(Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Mesh
 		||
 		Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassThroughMesh
 		||
@@ -500,7 +501,7 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 		||
 		Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Modifier
 	);
-	
+
 	const UEdGraphNode* Node = Pin.GetOwningNode();
 	check(Node);
 
@@ -589,7 +590,7 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 			return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh);
 		}
 	}
-	
+
 	else if (const UCustomizableObjectNodeMeshMorphStackDefinition* TypedNodeMorphStackDef = Cast<UCustomizableObjectNodeMeshMorphStackDefinition>(Node))
 	{
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMorphStackDef->GetMeshPin()))
@@ -613,7 +614,7 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 			return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh);
 		}
 	}
-	
+
 	else if (Cast<UCustomizableObjectNodeTable>(Node))
 	{
 		if (!bOnlyLookForStaticMesh)
@@ -627,6 +628,14 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*NodeMeshPose->GetInputMeshPin()))
 		{
 			return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh);
+		}
+	}
+
+	else if (Cast<UCustomizableObjectNodeMeshParameter>(Node))
+	{
+		if (!bOnlyLookForStaticMesh)
+		{
+			return &Pin;
 		}
 	}
 

@@ -1,14 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuT/NodeImageFormatPrivate.h"
-#include "HAL/PlatformMath.h"
-#include "Misc/AssertionMacros.h"
-#include "MuR/Image.h"
-#include "MuR/MutableMath.h"
-#include "MuR/MutableTrace.h"
-#include "MuR/Operations.h"
-#include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
+#include "MuT/NodeImageFormat.h"
 #include "MuT/AST.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpConstantBool.h"
@@ -28,7 +20,15 @@
 #include "MuT/ASTOpMeshAddTags.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeOptimiser.h"
+#include "MuR/Image.h"
+#include "MuR/MutableMath.h"
+#include "MuR/MutableTrace.h"
+#include "MuR/Operations.h"
+#include "MuR/Ptr.h"
+#include "MuR/RefCounted.h"
 #include "MuT/Table.h"
+#include "HAL/PlatformMath.h"
+#include "Misc/AssertionMacros.h"
 
 
 namespace mu

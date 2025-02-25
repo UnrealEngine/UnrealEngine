@@ -25,16 +25,18 @@ namespace mu
 	public:
 
 		// Node Interface
-        const FNodeType* GetType() const override;
-		static const FNodeType* GetStaticType();
-
-		// Interface pattern
-		class Private;
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
 		// Forbidden. Manage with the Ptr<> template.
 		inline ~NodeMesh() {}
+
+	private:
+
+		static FNodeType StaticType;
+
 	};
 
 
