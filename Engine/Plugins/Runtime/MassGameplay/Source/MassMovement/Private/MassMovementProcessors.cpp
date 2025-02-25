@@ -36,8 +36,6 @@ void UMassApplyForceProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	// Clamp max delta time to avoid force explosion on large time steps (i.e. during initialization).
 	const float DeltaTime = FMath::Min(0.1f, Context.GetDeltaTimeSeconds());
 
-	QUICK_SCOPE_CYCLE_COUNTER(UMassApplyForceProcessor);
-
 	EntityQuery.ForEachEntityChunk(Context, [this, DeltaTime](FMassExecutionContext& Context)
 	{
 		const TArrayView<FMassForceFragment> ForceList = Context.GetMutableFragmentView<FMassForceFragment>();
@@ -83,8 +81,6 @@ void UMassApplyMovementProcessor::Execute(FMassEntityManager& EntityManager,
 {
 	// Clamp max delta time to avoid force explosion on large time steps (i.e. during initialization).
 	const float DeltaTime = FMath::Min(0.1f, Context.GetDeltaTimeSeconds());
-
-	QUICK_SCOPE_CYCLE_COUNTER(UMassApplyMovementProcessor);
 
 	EntityQuery.ForEachEntityChunk(Context, [this, DeltaTime](FMassExecutionContext& Context)
 	{
