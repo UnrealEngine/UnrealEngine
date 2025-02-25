@@ -18,6 +18,9 @@ struct FTG_CustomVersion
 		// Added BaseOutputSettings to TG_Expression
 		TGExpressionAddedBaseOutputSettings,
 
+		// Added bSRGB to FTG_TextureDescriptor
+		TGTextureDescAdded_bSRGB,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

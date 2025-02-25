@@ -11,6 +11,7 @@
 #include "Editor.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "SGraphPinComboBox.h"
+#include "Widgets/Layout/SSeparator.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
 #define LOCTEXT_NAMESPACE "STG_GraphPinTextureDescriptorWidget"
@@ -69,6 +70,16 @@ void STG_GraphPinTextureDescriptorWidget::Construct(const FArguments& InArgs, UE
 				.Visibility(this, &STG_GraphPinTextureDescriptorWidget::ShowParameters)
 				[
 					SNew(SVerticalBox)
+						//Separator
+						+SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SSeparator)
+								.Thickness(2)
+						]
+
 						//Path Width
 						+SVerticalBox::Slot()
 						.Padding(UniformPadding)
@@ -88,6 +99,23 @@ void STG_GraphPinTextureDescriptorWidget::Construct(const FArguments& InArgs, UE
 						.Padding(UniformPadding)
 						[
 							AddEnumComobox(LOCTEXT("OutputFormat", "Format"), GetFormatDelegate, OnGenerateFormatMenu)
+						]
+
+						//SRGB
+						+ SVerticalBox::Slot()
+						.Padding(UniformPadding)
+						[
+							AddSRGBWidget()
+						]		
+
+						//Separator
+						+SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SSeparator)
+								.Thickness(2)
 						]
 				]
 		];
@@ -137,6 +165,51 @@ TSharedRef<SWidget> STG_GraphPinTextureDescriptorWidget::AddEnumComobox(FText La
 						.Text_Lambda([GetText]() { return GetText.Execute(); })
 				]
 		];
+}
+
+TSharedRef<SWidget> STG_GraphPinTextureDescriptorWidget::AddSRGBWidget()
+{
+	return 
+		SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Center)
+		.MinSize(LabelSize)
+		.FillWidth(1.0f)
+		[
+			SNew(SBox)
+				.MinDesiredWidth(LabelSize)
+				.MaxDesiredWidth(LabelSize)
+				.HAlign(HAlign_Left)
+				[
+					SNew(STextBlock)
+						.Text(FText::FromString("sRGB"))
+						.TextStyle(FAppStyle::Get(), TEXT("Graph.Node.PinName"))
+				]
+		]
+
+		+ SHorizontalBox::Slot()
+		.MaxWidth(LabelSize * 3)
+		[
+			SNew(SCheckBox)
+				.IsChecked(this, &STG_GraphPinTextureDescriptorWidget::HandleSRGBIsChecked)
+				.OnCheckStateChanged(this, &STG_GraphPinTextureDescriptorWidget::HandleSRGBExecute)
+		];
+}
+
+ECheckBoxState STG_GraphPinTextureDescriptorWidget::HandleSRGBIsChecked() const
+{
+	auto Settings = GetSettings();
+	return Settings.bIsSRGB ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void STG_GraphPinTextureDescriptorWidget::HandleSRGBExecute(ECheckBoxState InNewState)
+{
+	bSRGB = InNewState == ECheckBoxState::Checked;
+	auto Settings = GetSettings();
+	Settings.bIsSRGB = bSRGB;
+	OnTextureDescriptorChanged.ExecuteIfBound(Settings);
 }
 
 FTG_TextureDescriptor STG_GraphPinTextureDescriptorWidget::GetSettings() const

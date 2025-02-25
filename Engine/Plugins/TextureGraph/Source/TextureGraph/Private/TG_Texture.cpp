@@ -6,6 +6,27 @@
 #include "TG_Var.h"
 #include "Model/StaticImageResource.h"
 
+FArchive& operator<<(FArchive& Ar, FTG_TextureDescriptor& D)
+{
+	int32 Version = Ar.CustomVer(FTG_CustomVersion::GUID);
+	Ar << D.Width;
+	Ar << D.Height;
+	Ar << D.TextureFormat;
+
+	if (Ar.IsLoading())
+	{
+		/// Older versions had this defaulted to false
+		if (Version < FTG_CustomVersion::TGTextureDescAdded_bSRGB)
+			D.bIsSRGB = false;
+		else
+			Ar << D.bIsSRGB;
+	}
+	else
+		Ar << D.bIsSRGB;
+
+	return Ar;
+}
+
 template <> FString TG_Var_LogValue(FTG_Texture& Value)
 {
 	if (!Value.RasterBlob)

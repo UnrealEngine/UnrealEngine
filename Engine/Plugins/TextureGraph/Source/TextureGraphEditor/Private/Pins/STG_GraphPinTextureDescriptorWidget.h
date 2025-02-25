@@ -52,6 +52,7 @@ public:
 
 	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 	TSharedRef<SWidget> AddEnumComobox(FText Label, FGetTextDelegate GetText, FGenerateEnumMenu OnGenerateEnumMenu);
+	TSharedRef<SWidget> AddSRGBWidget();
 	FTG_TextureDescriptor GetSettings() const;
 	void GenerateStringsFromEnum(TArray<FString>& OutEnumNames, const FString& EnumPathName);
 
@@ -81,6 +82,7 @@ private:
 	int SelectedWidthIndex;
 	int SelectedHeightIndex;
 	int SelectedFormatIndex;
+	bool bSRGB = false;
 
 	FGenerateEnumMenu OnGenerateWidthMenu;
 	FGetTextDelegate GetWidthDelegate;
@@ -100,6 +102,9 @@ private:
 	TSharedRef<SWidget> OnGenerateFormatEnumMenu();
 	void HandleFormatChanged(FString OuputName, int Index);
 	FText HandleFormatText() const;
+
+	ECheckBoxState HandleSRGBIsChecked() const;
+	void HandleSRGBExecute(ECheckBoxState InNewState);
 
 	const int LabelSize = 75;
 };

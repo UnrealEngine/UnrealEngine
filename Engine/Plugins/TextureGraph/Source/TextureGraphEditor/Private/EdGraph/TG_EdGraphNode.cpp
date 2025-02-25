@@ -394,10 +394,9 @@ FString UTG_EdGraphNode::GetTitleDetail()
 	const UTG_EdGraphSchema* Schema = Cast<const UTG_EdGraphSchema>(GetSchema());
 	TArray<const UTG_Pin*> OutPins;
 	GetNode()->GetOutputPins(OutPins);
-	
-	const UEdGraphPin* SelectedPinPtr = GetSelectedPin();
+	UTG_Expression* Expression = GetNode()->GetExpression();
 
-	FString ArrayInfo;
+	const UEdGraphPin* SelectedPinPtr = GetSelectedPin();
 
 	for (auto Pin : OutPins)
 	{
@@ -414,6 +413,8 @@ FString UTG_EdGraphNode::GetTitleDetail()
 		{
 			if (Texture.RasterBlob)
 			{
+				FString ArrayInfo;
+
 				if (Pin->IsArgTextureArray())
 				{
 					FTG_VariantArray VarArray;
@@ -421,25 +422,29 @@ FString UTG_EdGraphNode::GetTitleDetail()
 					ArrayInfo = FString::Printf(TEXT("[%d]"), VarArray.Num());
 				}
 
+				const auto Desc = Texture.RasterBlob->GetDescriptor();
+				FStringFormatNamedArguments Args;
+
+				bool bIsSRGB = Desc.bIsSRGB;
+
+				FTG_TextureDescriptor OutputSettings;
+
+				if (Expression)
+				{
+					bIsSRGB = Expression->BaseOutputSettings.bIsSRGB;
+				}
+
+				Args.Add(TEXT("Channels"), TextureHelper::GetChannelsTextFromItemsPerPoint(Desc.ItemsPerPoint));
+				Args.Add(TEXT("Format"), Desc.FormatToString(Desc.Format));
+				Args.Add(TEXT("IsSRGB"), bIsSRGB ? "sRGB" : "Linear");
+				Args.Add(TEXT("ArrayInfo"), ArrayInfo);
+				Args.Add(TEXT("Width"), FString::FromInt(Desc.Width));
+				Args.Add(TEXT("Height"), FString::FromInt(Desc.Height));
+				Details = FString::Format(TEXT("{Channels}_{Format}, {IsSRGB} {ArrayInfo}\n{Width}x{Height}"), Args);
 				break;
 			}
 		}
 	}
-
-	UTG_Expression* Expression = GetNode()->GetExpression();
-	if (Expression)
-	{
-		const BufferDescriptor Desc = Expression->BaseOutputSettings.ToBufferDescriptor();
-		FStringFormatNamedArguments Args;
-		Args.Add(TEXT("Channels"), TextureHelper::GetChannelsTextFromItemsPerPoint(Desc.ItemsPerPoint));
-		Args.Add(TEXT("Format"), Desc.FormatToString(Desc.Format));
-		Args.Add(TEXT("IsSRGB"), Desc.bIsSRGB ? "sRGB" : "Linear");
-		Args.Add(TEXT("ArrayInfo"), ArrayInfo);
-		Args.Add(TEXT("Width"), FString::FromInt(Desc.Width));
-		Args.Add(TEXT("Height"), FString::FromInt(Desc.Height));
-		Details = FString::Format(TEXT("{Channels}_{Format}, {IsSRGB} {ArrayInfo}\n{Width}x{Height}"), Args);
-	}
-
 	return Details;
 }
 

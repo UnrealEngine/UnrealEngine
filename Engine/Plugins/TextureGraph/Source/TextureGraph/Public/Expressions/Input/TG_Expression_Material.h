@@ -25,7 +25,7 @@ public:
 #endif
 
 	// The input material to employ for rendering
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter, Category = NoCategory, meta = (TGType = "TG_Setting", TGPinNotConnectable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter, Category = NoCategory, meta = (TGType = "TG_Setting"))
 	TObjectPtr<UMaterialInterface> Material;
 	
 	void SetMaterial(UMaterialInterface* InMaterial);

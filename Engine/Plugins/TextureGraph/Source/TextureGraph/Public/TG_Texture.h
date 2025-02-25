@@ -22,6 +22,7 @@ struct TEXTUREGRAPH_API FTG_TextureDescriptor
 		Width = static_cast<EResolution>(Desc.Width);
 		Height = static_cast<EResolution>(Desc.Height);
 		TextureFormat = TextureHelper::GetTGTextureFormatFromChannelsAndFormat(Desc.ItemsPerPoint, Desc.Format);
+		bIsSRGB = Desc.bIsSRGB;
 	}
 
 public:
@@ -47,30 +48,30 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Advanced", DisplayName = "Texture Format", Meta = (NoResetToDefault))
 		ETG_TextureFormat TextureFormat = ETG_TextureFormat::Auto;
 
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Advanced", DisplayName = "sRGB", Meta = (NoResetToDefault))
+		bool bIsSRGB = false;
+
 	bool operator==(const FTG_TextureDescriptor& RHS) const
 	{
-		return Width == RHS.Width && Height == RHS.Height && TextureFormat == RHS.TextureFormat;
+		return Width == RHS.Width && Height == RHS.Height && TextureFormat == RHS.TextureFormat && bIsSRGB == RHS.bIsSRGB;
 	}
 
-	friend FArchive& operator<<(FArchive& Ar, FTG_TextureDescriptor& D)
-	{
- 		Ar << D.Width;
-		Ar << D.Height;
-		Ar << D.TextureFormat;
-		return Ar;
-	}
+	friend FArchive& operator<<(FArchive& Ar, FTG_TextureDescriptor& D);
 
 	FORCEINLINE BufferDescriptor ToBufferDescriptor() const
 	{
 		uint32 NumChannels = 0;
 		BufferFormat Format = BufferFormat::Auto;
 		TextureHelper::GetBufferFormatAndChannelsFromTGTextureFormat(TextureFormat, Format, NumChannels);
-		return BufferDescriptor(
+		BufferDescriptor Desc = BufferDescriptor(
 			static_cast<int32>(Width),
 			static_cast<int32>(Height),
 			NumChannels,
 			Format
 		);
+
+		Desc.bIsSRGB = bIsSRGB;
+		return Desc;
 	}
 
 	FORCEINLINE operator BufferDescriptor() const { return ToBufferDescriptor(); }
