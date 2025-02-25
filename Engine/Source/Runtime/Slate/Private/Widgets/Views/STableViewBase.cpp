@@ -231,6 +231,7 @@ EActiveTimerReturnType STableViewBase::UpdateInertialScroll(double InCurrentTime
 			if (CanUseInertialScroll(TickScrollDelta))
 			{
 				InertialScrollManager.AddScrollSample(TickScrollDelta, InCurrentTime);
+				bIsInertialScroll = true;
 			}
 		}
 		else
@@ -247,7 +248,7 @@ EActiveTimerReturnType STableViewBase::UpdateInertialScroll(double InCurrentTime
 				}
 				else
 				{
-					InertialScrollManager.ClearScrollVelocity();
+					EndInertialScrolling();
 				}
 			}
 
@@ -421,7 +422,7 @@ FReply STableViewBase::OnPreviewMouseButtonDown( const FGeometry& MyGeometry, co
 	if (bEnableTouchScrolling && MouseEvent.IsTouchEvent())
 	{
 		// Clear any inertia
-		InertialScrollManager.ClearScrollVelocity(true);
+		EndInertialScrolling(true);
 		// We have started a new interaction; track how far the user has moved since they put their finger down.
 		AmountScrolledWhileRightMouseDown = 0;
 
@@ -441,7 +442,7 @@ FReply STableViewBase::OnPreviewMouseButtonDown( const FGeometry& MyGeometry, co
 FReply STableViewBase::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
 	// Zero the scroll velocity so the list stops immediately on mouse down, even if the user does not drag
-	InertialScrollManager.ClearScrollVelocity(true);
+	EndInertialScrolling(true);
 
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
@@ -603,7 +604,7 @@ FReply STableViewBase::OnMouseWheel( const FGeometry& MyGeometry, const FPointer
 	if( bIsPointerScrollingEnabled && !MouseEvent.IsControlDown() )
 	{
 		// Make sure scroll velocity is cleared so it doesn't fight with the mouse wheel input
-		this->InertialScrollManager.ClearScrollVelocity();
+		EndInertialScrolling();
 
 		float AmountScrolledInItems = 0.f;
 		if (FixedLineScrollOffset.IsSet())
@@ -835,9 +836,19 @@ double STableViewBase::GetTargetScrollOffset() const
 		// The scroll has ended, we calculate the appropriate the scroll offset to snap on a line.
 		// We don't do that if we are at the end of the list because in this case showing the last line correctly is more important.
 		const int32 NumItemsPerLine = GetNumItemsPerLine();
-		const double DesiredLineOffset = FMath::FloorToDouble(DesiredScrollOffset / NumItemsPerLine) - FixedLineScrollOffset.GetValue();
-		
-		//return FMath::Max(0.0, FMath::CeilToDouble(DesiredScrollOffset) - AdditionalOffset);
+		double DesiredLineOffset = DesiredScrollOffset / NumItemsPerLine;
+		if (bIsInertialScroll)
+		{
+			// Scroll to the item most in view
+			DesiredLineOffset = FMath::RoundToDouble(DesiredLineOffset);
+		}
+		else
+		{
+			// Scroll to the topmost item.
+			DesiredLineOffset = FMath::FloorToDouble(DesiredLineOffset);
+		}
+		DesiredLineOffset -= FixedLineScrollOffset.GetValue();
+
 		return FMath::Max(0.0, DesiredLineOffset * NumItemsPerLine);
 	}
 	return DesiredScrollOffset;
@@ -891,9 +902,10 @@ void STableViewBase::SetScrollOffset( const float InScrollOffset )
 	}
 }
 
-void STableViewBase::EndInertialScrolling()
+void STableViewBase::EndInertialScrolling(const bool bInShouldStopScrollNow)
 {
-	InertialScrollManager.ClearScrollVelocity();
+	InertialScrollManager.ClearScrollVelocity(bInShouldStopScrollNow);
+	bIsInertialScroll = false;
 }
 
 void STableViewBase::AddScrollOffset(const float InScrollOffsetDelta, bool RefreshList)

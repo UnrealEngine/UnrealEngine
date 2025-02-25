@@ -172,8 +172,9 @@ public:
 	/** Set the scroll offset of this view (in items) */
 	SLATE_API void SetScrollOffset( const float InScrollOffset );
 
-	/** Reset the inertial scroll velocity accumulated in the InertialScrollManager */
-	SLATE_API void EndInertialScrolling();
+	/** Reset the inertial scroll velocity accumulated in the InertialScrollManager
+	 * @param bInShouldStopScrollNow true implies the scroll will stop instantly, else the list will scroll until any accumulated scroll offset is cleared. */
+	SLATE_API void EndInertialScrolling(const bool bInShouldStopScrollNow = false);
 
 	/** Add the scroll offset of this view (in items) */
 	SLATE_API void AddScrollOffset(const float InScrollOffsetDelta, bool RefreshList = false);
@@ -446,8 +447,14 @@ protected:
 
 	/** 
 	 * The fixed offset in lines to always apply to the top/left (depending on orientation) of the list.
-	 * If provided, all non-inertial means of scrolling will settle with exactly this offset of the topmost entry.
-	 * Ex: A value of 0.25 would cause the topmost full entry to be offset down by a quarter length of the preceeding entry.
+	 *
+	 * If provided:
+	 *
+	 * - all non-inertial means of scrolling will settle with exactly this offset of the topmost entry.
+	 *   Ex: A value of 0.25 would cause the topmost full entry to be offset down by a quarter length of the preceding entry.
+	 *   
+	 * - all inertial means of scrolling will, at the end of the scroll, settle with exactly this offset of the entry most in view.
+	 *	 Ex: if at the end of the scroll we see 0.25% of a line and 0.75% of next line at the top/left, the list will scroll to show the second line minus the offset.
 	 */
 	TOptional<double> FixedLineScrollOffset;
 
@@ -566,6 +573,9 @@ private:
 
 	/** Whether or not the view should scroll to a fixed line offset if the scroll velocity is 0 */
 	bool ShouldScrollToFixedLineOffsetAtZeroVelocity() const;
+
+	/** Whether or not the current scroll is inertial */
+	bool bIsInertialScroll = false;
 
 	union
 	{
