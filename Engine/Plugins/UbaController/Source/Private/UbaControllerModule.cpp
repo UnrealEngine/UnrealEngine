@@ -87,7 +87,9 @@ FUbaControllerModule::~FUbaControllerModule()
 
 static bool IsUbaControllerEnabled()
 {
-	if (FParse::Param(FCommandLine::Get(), TEXT("NoUbaController")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("NoUbaController")) || // Compatibility to old terminology
+		FParse::Param(FCommandLine::Get(), TEXT("NoUbaShaderCompile")) || // Same terminology as other shader controllers
+		FParse::Param(FCommandLine::Get(), TEXT("NoShaderWorker")))
 	{
 		return false;
 	}
