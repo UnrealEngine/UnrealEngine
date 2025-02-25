@@ -1178,7 +1178,7 @@ void FRigVMCodeGenerator::ParseInclude(UStruct* InDependency, const FName& InMet
 
 	if (InDependency == URigVM::StaticClass() ||
 		InDependency == FRigVMByteCode::StaticStruct() || 
-		InDependency->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()) ||
+		InDependency->IsChildOf(FRigVMExecutePin::StaticStruct()) ||
 		InDependency->IsChildOf(FRigVMBaseOp::StaticStruct()) ||
 		InDependency->IsChildOf(URigVMMemoryStorage::StaticClass()))
 	{

@@ -12515,7 +12515,7 @@ FName URigVMController::AddExposedPin(const FName& InPinName, ERigVMPinDirection
 	{
 		if(const UScriptStruct* CPPTypeStruct = Cast<UScriptStruct>(CPPTypeObject))
 		{
-			if(CPPTypeStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+			if(CPPTypeStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 			{
 				for(const URigVMPin* ExistingPin : LibraryNode->Pins)
 				{
@@ -13003,7 +13003,7 @@ bool URigVMController::ChangeExposedPinType(const FName& InPinName, const FStrin
 		{
 			if(const UScriptStruct* CPPTypeStruct = Cast<UScriptStruct>(CPPTypeObject))
 			{
-				if(CPPTypeStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+				if(CPPTypeStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 				{
 					for(URigVMPin* ExistingPin : LibraryNode->Pins)
 					{
@@ -13033,7 +13033,7 @@ bool URigVMController::ChangeExposedPinType(const FName& InPinName, const FStrin
 	{
 		if(const UScriptStruct* CPPTypeStruct = Cast<UScriptStruct>(CPPTypeObject))
 		{
-			if(CPPTypeStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+			if(CPPTypeStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 			{
 				bIsExecute = true;
 			}

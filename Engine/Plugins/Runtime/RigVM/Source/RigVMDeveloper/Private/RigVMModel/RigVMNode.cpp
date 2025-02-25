@@ -526,6 +526,17 @@ URigVMPin* URigVMNode::FindPin(const FString& InPinPath) const
 			}
 		}
 	}
+
+	if(Right.IsEmpty())
+	{
+		static const FString ExecuteContextNameString = FRigVMStruct::ExecuteContextName.ToString();
+		static const FString ExecutePinNameString = FRigVMStruct::ExecutePinName.ToString();
+		if(Left.Equals(ExecuteContextNameString, ESearchCase::IgnoreCase) || 
+			Left.Equals(ExecutePinNameString, ESearchCase::IgnoreCase))
+		{
+			return FindExecutePin();
+		}
+	}
 	
 	return nullptr;
 }
@@ -544,6 +555,24 @@ URigVMPin* URigVMNode::FindRootPinByName(const FName& InPinName) const
 		if(OrphanedPin->GetFName().IsEqual(InPinName, ENameCase::CaseSensitive))
 		{
 			return OrphanedPin;
+		}
+	}
+
+	if(InPinName == FRigVMStruct::ExecuteContextName || 
+		InPinName == FRigVMStruct::ExecutePinName)
+	{
+		return FindExecutePin();
+	}
+	return nullptr;
+}
+
+URigVMPin* URigVMNode::FindExecutePin() const
+{
+	for(TObjectPtr<URigVMPin> Pin : Pins)
+	{
+		if(Pin->IsExecuteContext())
+		{
+			return Pin;
 		}
 	}
 	return nullptr;

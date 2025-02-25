@@ -478,7 +478,7 @@ namespace EpicGames.UHT.Types
 				UhtScriptStruct? scriptStruct = structProperty.ScriptStruct;
 				while (scriptStruct != null)
 				{
-					if (scriptStruct.SourceName == "FRigVMEmptyExecuteContext")
+					if (scriptStruct.SourceName == "FRigVMExecutePin")
 					{
 						return true;
 					}

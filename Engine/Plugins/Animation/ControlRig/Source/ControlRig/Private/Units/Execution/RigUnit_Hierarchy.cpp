@@ -684,9 +684,9 @@ FRigUnit_PoseLoop_Execute()
 	{
 		Count = Pose.Num();
 		Index = 0;
-		BlockToRun = ExecuteContextName;
+		BlockToRun = ExecutePinName;
 	}
-	else if(BlockToRun == ExecuteContextName)
+	else if(BlockToRun == ExecutePinName)
 	{
 		Index++;
 	}

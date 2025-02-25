@@ -136,7 +136,7 @@ TSharedPtr<SGraphPin> FRigVMEdGraphPanelPinFactory::CreatePin_Internal(UEdGraphP
 			if (InPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
 			{
 				const UStruct* Struct = Cast<UStruct>(InPin->PinType.PinSubCategoryObject);
-				if (Struct && Struct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+				if (Struct && Struct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 				{
 					return SNew(SGraphPinExec, InPin);
 				}

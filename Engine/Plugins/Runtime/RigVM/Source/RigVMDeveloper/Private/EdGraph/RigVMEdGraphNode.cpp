@@ -1602,7 +1602,7 @@ void URigVMEdGraphNode::UpdatePinLists()
 					if (ModelPin->IsStruct())
 					{
 						const UScriptStruct* ScriptStruct = ModelPin->GetScriptStruct();
-						if (ScriptStruct && ScriptStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+						if (ScriptStruct && ScriptStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 						{
 							ExecutePins.Add(ModelPin);
 							continue;

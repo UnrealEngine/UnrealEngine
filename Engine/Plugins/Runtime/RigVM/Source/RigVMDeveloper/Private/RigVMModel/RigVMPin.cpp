@@ -646,7 +646,7 @@ bool URigVMPin::IsExecuteContext() const
 {
 	if (const UScriptStruct* ScriptStruct = GetScriptStruct())
 	{
-		if (ScriptStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+		if (ScriptStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 		{
 			return true;
 		}

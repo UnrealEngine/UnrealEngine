@@ -119,6 +119,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	URigVMPin* FindRootPinByName(const FName& InPinName) const;
 
+	// Returns the first execute pin
+	UFUNCTION(BlueprintCallable, Category = RigVMNode)
+	URigVMPin* FindExecutePin() const;
+
 	// Returns all of the top-level orphaned Pins of this Node.
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
     virtual const TArray<URigVMPin*>& GetOrphanedPins() const;

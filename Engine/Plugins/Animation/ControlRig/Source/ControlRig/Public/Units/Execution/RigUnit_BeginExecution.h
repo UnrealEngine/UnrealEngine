@@ -22,7 +22,7 @@ struct CONTROLRIG_API FRigUnit_BeginExecution : public FRigUnit
 
 	// The execution result
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "BeginExecution", meta = (Output))
-	FControlRigExecuteContext ExecuteContext;
+	FRigVMExecutePin ExecutePin;
 
 	static inline const FLazyName EventName = FLazyName(TEXT("Forwards Solve"));
 };
@@ -43,7 +43,7 @@ struct CONTROLRIG_API FRigUnit_PreBeginExecution : public FRigUnit
 
 	// The execution result
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "BeginExecution", meta = (Output))
-	FControlRigExecuteContext ExecuteContext;
+	FRigVMExecutePin ExecutePin;
 
 	static inline const FLazyName EventName = FLazyName(TEXT("Pre Forwards Solve"));
 };
@@ -64,7 +64,7 @@ struct CONTROLRIG_API FRigUnit_PostBeginExecution : public FRigUnit
 
 	// The execution result
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "BeginExecution", meta = (Output))
-	FControlRigExecuteContext ExecuteContext;
+	FRigVMExecutePin ExecutePin;
 
 	static inline const FLazyName EventName = FLazyName(TEXT("Post Forwards Solve"));
 };

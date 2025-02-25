@@ -952,7 +952,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							
 							if(const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 							{
-								if(StructProperty->Struct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+								if(StructProperty->Struct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 								{
 									if(!ValidExecuteContextStructs.Contains(StructProperty->Struct))
 									{
@@ -2032,7 +2032,7 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 
 	auto CheckExecuteStruct = [this, &WorkData](URigVMNode* Subject, const UScriptStruct* ExecuteStruct) -> bool
 	{
-		if(ExecuteStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+		if(ExecuteStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 		{
 			// top level expected execute struct is provided by the graph
 			const UScriptStruct* SpecializedExecuteStruct = WorkData.ExecuteContextStruct;
@@ -2609,7 +2609,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 					{
 						if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Argument.CPPTypeObject.Get()))
 						{
-							if (ScriptStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+							if (ScriptStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 							{
 								continue;
 							}

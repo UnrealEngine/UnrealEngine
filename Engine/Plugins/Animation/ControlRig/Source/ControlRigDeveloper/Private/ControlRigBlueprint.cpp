@@ -393,7 +393,7 @@ TArray<URigVMNode*> UControlRigBlueprint::ConvertHierarchyElementsToSpawnerNodes
 		NodePosition += NodePositionIncrement;
 	}
 
-	const URigVMPin* LastPin = EventNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_PrepareForExecution, ExecuteContext));
+	const URigVMPin* LastPin = EventNode->FindExecutePin();
 	if(LastPin)
 	{
 		// follow the node's execution links to find the last one
@@ -465,7 +465,7 @@ TArray<URigVMNode*> UControlRigBlueprint::ConvertHierarchyElementsToSpawnerNodes
 
 			if(LastPin)
 			{
-				if(const URigVMPin* NextPin = AddBoneNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_HierarchyAddBone, ExecuteContext)))
+				if(const URigVMPin* NextPin = AddBoneNode->FindExecutePin())
 				{
 					GraphController->AddLink(LastPin->GetPinPath(), NextPin->GetPinPath(), true);
 					LastPin = NextPin;
@@ -489,7 +489,7 @@ TArray<URigVMNode*> UControlRigBlueprint::ConvertHierarchyElementsToSpawnerNodes
 
 			if(LastPin)
 			{
-				if(const URigVMPin* NextPin = AddNullNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_HierarchyAddBone, ExecuteContext)))
+				if(const URigVMPin* NextPin = AddNullNode->FindExecutePin())
 				{
 					GraphController->AddLink(LastPin->GetPinPath(), NextPin->GetPinPath(), true);
 					LastPin = NextPin;
@@ -664,7 +664,7 @@ TArray<URigVMNode*> UControlRigBlueprint::ConvertHierarchyElementsToSpawnerNodes
 
 				if(LastPin)
 				{
-					if(const URigVMPin* NextPin = AddControlNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_HierarchyAddBone, ExecuteContext)))
+					if(const URigVMPin* NextPin = AddControlNode->FindExecutePin())
 					{
 						GraphController->AddLink(LastPin->GetPinPath(), NextPin->GetPinPath(), true);
 						LastPin = NextPin;
@@ -754,7 +754,7 @@ TArray<URigVMNode*> UControlRigBlueprint::ConvertHierarchyElementsToSpawnerNodes
 
 				if(LastPin)
 				{
-					if(const URigVMPin* NextPin = AddControlNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_HierarchyAddBone, ExecuteContext)))
+					if(const URigVMPin* NextPin = AddControlNode->FindExecutePin())
 					{
 						GraphController->AddLink(LastPin->GetPinPath(), NextPin->GetPinPath(), true);
 						LastPin = NextPin;
@@ -793,7 +793,7 @@ TArray<URigVMNode*> UControlRigBlueprint::ConvertHierarchyElementsToSpawnerNodes
 
 			if(LastPin)
 			{
-				if(const URigVMPin* NextPin = AddSocketNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_HierarchyAddBone, ExecuteContext)))
+				if(const URigVMPin* NextPin = AddSocketNode->FindExecutePin())
 				{
 					GraphController->AddLink(LastPin->GetPinPath(), NextPin->GetPinPath(), true);
 					LastPin = NextPin;

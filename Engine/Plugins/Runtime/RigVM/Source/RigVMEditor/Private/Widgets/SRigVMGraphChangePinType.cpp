@@ -240,7 +240,7 @@ void SRigVMGraphChangePinType::FillPinTypeMenu(FMenuBuilder& MenuBuilder)
 
 			if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
 			{
-				if(ScriptStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+				if(ScriptStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 				{
 					continue;
 				}

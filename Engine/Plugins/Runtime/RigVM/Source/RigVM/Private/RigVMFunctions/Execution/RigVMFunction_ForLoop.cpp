@@ -9,9 +9,9 @@ FRigVMFunction_ForLoopCount_Execute()
 	if(BlockToRun.IsNone())
 	{
 		Index = 0;
-		BlockToRun = ExecuteContextName;
+		BlockToRun = ExecutePinName;
 	}
-	else if(BlockToRun == ExecuteContextName)
+	else if(BlockToRun == ExecutePinName)
 	{
 		Index++;
 	}

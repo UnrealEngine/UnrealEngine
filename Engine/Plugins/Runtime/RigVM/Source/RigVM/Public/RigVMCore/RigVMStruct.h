@@ -286,6 +286,7 @@ public:
 	static inline const FLazyName SliceContextMetaName = FLazyName(TEXT("SliceContext"));
 	static inline const FLazyName ExecuteName = FLazyName(TEXT("Execute"));
 	static inline const FLazyName ExecuteContextName = FLazyName(TEXT("ExecuteContext"));
+	static inline const FLazyName ExecutePinName = FLazyName(TEXT("ExecutePin"));
 	static inline const FLazyName ForLoopCountPinName = FLazyName(TEXT("Count"));
 	static inline const FLazyName ForLoopContinuePinName = FLazyName(TEXT("Continue"));
 	static inline const FLazyName ForLoopCompletedPinName = FLazyName(TEXT("Completed"));
@@ -331,5 +332,5 @@ public:
 	 * This property is used to chain multiple mutable nodes together
 	 */
 	UPROPERTY(DisplayName = "Execute", Transient, meta = (Input, Output))
-	FRigVMExecuteContext ExecuteContext;
+	FRigVMExecutePin ExecutePin;
 };

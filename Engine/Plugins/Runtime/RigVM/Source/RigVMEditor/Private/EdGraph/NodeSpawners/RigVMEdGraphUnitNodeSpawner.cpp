@@ -385,7 +385,7 @@ void URigVMEdGraphUnitNodeSpawner::HookupMutableNode(URigVMNode* InModelNode, UR
 	{
 		if (Pin->GetScriptStruct())
 		{
-			if (Pin->GetScriptStruct()->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+			if (Pin->GetScriptStruct()->IsChildOf(FRigVMExecutePin::StaticStruct()))
 			{
 				if (Pin->GetDirection() == ERigVMPinDirection::IO || Pin->GetDirection() == ERigVMPinDirection::Input)
 				{

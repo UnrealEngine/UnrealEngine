@@ -780,10 +780,10 @@ struct CONTROLRIG_API FRigUnit_PoseLoop : public FRigUnit_HierarchyBaseMutable
 	// FRigVMStruct overrides
 	virtual const TArray<FName>& GetControlFlowBlocks_Impl() const override
 	{
-		static const TArray<FName> Blocks = {ExecuteContextName, ForLoopCompletedPinName};
+		static const TArray<FName> Blocks = {ExecutePinName, ForLoopCompletedPinName};
 		return Blocks;
 	}
-	virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const { return InBlockName == ExecuteContextName; }
+	virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const { return InBlockName == ExecutePinName; }
 	virtual int32 GetNumSlices() const override { return Count; }
 
 	RIGVM_METHOD()

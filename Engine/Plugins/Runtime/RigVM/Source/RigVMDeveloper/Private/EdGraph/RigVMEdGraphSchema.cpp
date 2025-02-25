@@ -900,7 +900,7 @@ FLinearColor URigVMEdGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinType
 	{
 		if (const UStruct* Struct = Cast<UStruct>(PinType.PinSubCategoryObject))
 		{
-			if (Struct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+			if (Struct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 			{
 				return FLinearColor::White;
 			}
@@ -1104,7 +1104,7 @@ bool URigVMEdGraphSchema::SupportsPinType(TWeakPtr<const FEdGraphSchemaAction> S
 		{
 			if(SchemaAction.IsValid() && SchemaAction.Pin()->IsAVariable())
 			{
-				if(ScriptStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+				if(ScriptStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 				{
 					return false;
 				}
@@ -1139,7 +1139,7 @@ bool URigVMEdGraphSchema::SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchema
 	// Do not allow containers for execute context type
 	if(const UScriptStruct* ExecuteContextScriptStruct = Cast<UScriptStruct>(PinType.PinSubCategoryObject))
 	{
-		if (ExecuteContextScriptStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+		if (ExecuteContextScriptStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 		{
 			return ContainerType == EPinContainerType::None;
 		}
@@ -1768,7 +1768,7 @@ UEdGraphPin* URigVMEdGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, cons
 
 								if(const UScriptStruct* CPPTypeStruct = Cast<UScriptStruct>(ExternalVar.TypeObject))
 								{
-									if(CPPTypeStruct->IsChildOf(FRigVMEmptyExecuteContext::StaticStruct()))
+									if(CPPTypeStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 									{
 										SourcePinName = FRigVMStruct::ExecuteContextName;
 										PinDirection = ERigVMPinDirection::IO;										

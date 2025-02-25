@@ -515,9 +515,9 @@ FRigUnit_CollectionLoop_Execute()
 	{
 	    Count = Collection.Num();
 		Index = 0;
-		BlockToRun = ExecuteContextName;
+		BlockToRun = ExecutePinName;
 	}
-	else if(BlockToRun == ExecuteContextName)
+	else if(BlockToRun == ExecutePinName)
 	{
 		Index++;
 	}
