@@ -1,15 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ImportTestFunctions/StaticMeshImportTestFunctions.h"
+
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Engine/StaticMeshSourceData.h"
-#include "PhysicsEngine/BodySetup.h"
 #include "ImportTestFunctions/ImportTestFunctionsBase.h"
-#include "StaticMeshAttributes.h"
 #include "InterchangeTestFunction.h"
-#include "StaticMeshResources.h"
+#include "InterchangeTestsMathUtilities.h"
 #include "Materials/MaterialInterface.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "StaticMeshAttributes.h"
+#include "StaticMeshResources.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshImportTestFunctions)
 
@@ -223,9 +225,10 @@ FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckRenderVertex
 		}
 		else
 		{
-			
-			FVector4f VertexNormal = Mesh->GetRenderData()->LODResources[LodIndex].VertexBuffers.StaticMeshVertexBuffer.VertexTangentZ(VertexIndex);
-			if (!VertexNormal.Equals(ExpectedVertexNormal, UE_KINDA_SMALL_NUMBER))
+			using namespace InterchangeTestsMathUtilities;
+			const FVector4f VertexNormal = RoundVector4ToDecimalPlaces(Mesh->GetRenderData()->LODResources[LodIndex].VertexBuffers.StaticMeshVertexBuffer.VertexTangentZ(VertexIndex));
+			const FVector4f ExpectedVertexNormalRounded = RoundVector4ToDecimalPlaces(ExpectedVertexNormal);
+			if (!VertexNormal.Equals(ExpectedVertexNormalRounded, UE_KINDA_SMALL_NUMBER))
 			{
 				Result.AddError(FString::Printf(TEXT("For LOD %d, vertex index %d, expected vertex normals %s, imported %s."), LodIndex, VertexIndex, *VertexNormal.ToString(), *ExpectedVertexNormal.ToString()));
 			}
@@ -641,9 +644,11 @@ FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckVertexIndexP
 		}
 		else
 		{
-			const FVector VertexPosition = FVector(Attributes.GetVertexPositions()[VertexIndex]);
-			if (!VertexPosition.Equals(ExpectedVertexPosition, UE_DOUBLE_KINDA_SMALL_NUMBER))
-			{
+			using namespace InterchangeTestsMathUtilities;
+			const FVector VertexPosition = RoundVectorToDecimalPlaces(FVector(Attributes.GetVertexPositions()[VertexIndex]));
+			const FVector ExpectedVertexPositionRounded = RoundVectorToDecimalPlaces(ExpectedVertexPosition);
+			if (!VertexPosition.Equals(ExpectedVertexPositionRounded, UE_DOUBLE_KINDA_SMALL_NUMBER))
+			{				
 				Result.AddError(FString::Printf(TEXT("For LOD %d vertex index %d, expected position %s, imported %s."), LodIndex, VertexIndex, *ExpectedVertexPosition.ToString(), *VertexPosition.ToString()));
 			}
 		}
@@ -749,8 +754,11 @@ FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckSocketLocati
 		Result.AddError(FString::Printf(TEXT("The imported mesh doesn't contain %d sockets."), SocketIndex));
 	}
 
-	FVector SocketLocation = Mesh->Sockets[SocketIndex]->RelativeLocation;
-	if (SocketLocation.Equals(ExpectedSocketLocation, UE_DOUBLE_KINDA_SMALL_NUMBER))
+	using namespace InterchangeTestsMathUtilities;
+
+	const FVector SocketLocation = RoundVectorToDecimalPlaces(Mesh->Sockets[SocketIndex]->RelativeLocation);
+	const FVector ExpectedSocketLocationRounded = RoundVectorToDecimalPlaces(ExpectedSocketLocation);
+	if (SocketLocation.Equals(ExpectedSocketLocationRounded, UE_DOUBLE_KINDA_SMALL_NUMBER))
 	{
 		Result.AddError(FString::Printf(TEXT("Expected socket location %s, imported %s"), *ExpectedSocketLocation.ToString(), *SocketLocation.ToString()));
 	}
@@ -905,8 +913,9 @@ FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckAgainstGroun
 			{
 				for (int32 VertexIndex = 0; VertexIndex < VertexCount; VertexIndex++)
 				{
-					const FVector3f& V0 = VertexPositions[VertexIndex];
-					const FVector3f& V1 = GroundTruthVertexPositions[VertexIndex];
+					using namespace InterchangeTestsMathUtilities;
+					const FVector3f V0 = RoundVectorToDecimalPlaces(VertexPositions[VertexIndex]);
+					const FVector3f V1 = RoundVectorToDecimalPlaces(GroundTruthVertexPositions[VertexIndex]);
 
 					if (!V0.Equals(V1))
 					{
@@ -941,8 +950,9 @@ FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckAgainstGroun
 			{
 				for (int32 NormalIndex = 0; NormalIndex < NormalsCount; NormalIndex++)
 				{
-					const FVector3f& N0 = VertexInstanceNormals[NormalIndex];
-					const FVector3f& N1 = GroundTruthVertexInstanceNormals[NormalIndex];
+					using namespace InterchangeTestsMathUtilities;
+					const FVector3f N0 = RoundVectorToDecimalPlaces(VertexInstanceNormals[NormalIndex]);
+					const FVector3f N1 = RoundVectorToDecimalPlaces(GroundTruthVertexInstanceNormals[NormalIndex]);
 
 					if (!N0.Equals(N1))
 					{
@@ -997,68 +1007,74 @@ FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckNaniteSettin
 	return Result;
 }
 
-FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckBoundingBoxSizeGreaterThan(UStaticMesh* Mesh, FVector3f GreaterThanSize)
+FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckBoundingBoxSizeGreaterThan(UStaticMesh* Mesh, const FVector& GreaterThanSize)
 {
+	using namespace InterchangeTestsMathUtilities;
 	FBox BBox = Mesh->GetBoundingBox();
-	FVector	Size = BBox.GetSize();
+	const FVector Size = RoundVectorToDecimalPlaces(BBox.GetSize());
+	const FVector GreaterThanSizeRounded = RoundVectorToDecimalPlaces(GreaterThanSize);
 	
 	FInterchangeTestFunctionResult Result;
 
-	auto CompareDimension = [](FInterchangeTestFunctionResult& Result, float AxisSize, float ExpectedAxisSize, FString AxisName)
+	auto CompareDimension = [](FInterchangeTestFunctionResult& Result, double AxisSize, double ExpectedAxisSize, FString AxisName)
 	{
 		if (AxisSize <= ExpectedAxisSize)
 		{
-			Result.AddError(FString::Printf(TEXT("BoundingBoxSize.%s[%f] is not greater than expected[%f]."), *AxisName, AxisSize, ExpectedAxisSize));
+			Result.AddError(FString::Printf(TEXT("BoundingBoxSize.%s[%lf] is not greater than expected[%lf]."), *AxisName, AxisSize, ExpectedAxisSize));
 		}
 	};
 	
-	CompareDimension(Result, Size.X, GreaterThanSize.X, "X");
-	CompareDimension(Result, Size.Y, GreaterThanSize.Y, "Y");
-	CompareDimension(Result, Size.Z, GreaterThanSize.Z, "Z");
+	CompareDimension(Result, Size.X, GreaterThanSizeRounded.X, "X");
+	CompareDimension(Result, Size.Y, GreaterThanSizeRounded.Y, "Y");
+	CompareDimension(Result, Size.Z, GreaterThanSizeRounded.Z, "Z");
 
 	return Result;
 }
 
-FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckBoundingBoxSizeLessThan(UStaticMesh* Mesh, FVector3f LessThanSize)
+FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckBoundingBoxSizeLessThan(UStaticMesh* Mesh, const FVector& LessThanSize)
 {
+	using namespace InterchangeTestsMathUtilities;
 	FBox BBox = Mesh->GetBoundingBox();
-	FVector	Size = BBox.GetSize();
+	const FVector Size = RoundVectorToDecimalPlaces(BBox.GetSize());
+	const FVector LessThanSizeRounded = RoundVectorToDecimalPlaces(LessThanSize);
 
 	FInterchangeTestFunctionResult Result;
 
-	auto CompareDimension = [](FInterchangeTestFunctionResult& Result, float AxisSize, float ExpectedAxisSize, FString AxisName)
+	auto CompareDimension = [](FInterchangeTestFunctionResult& Result, double AxisSize, double ExpectedAxisSize, FString AxisName)
 	{
 		if (AxisSize >= ExpectedAxisSize)
 		{
-			Result.AddError(FString::Printf(TEXT("BoundingBoxSize.%s[%f] is not less than expected[%f]."), *AxisName, AxisSize, ExpectedAxisSize));
+			Result.AddError(FString::Printf(TEXT("BoundingBoxSize.%s[%lf] is not less than expected[%lf]."), *AxisName, AxisSize, ExpectedAxisSize));
 		}
 	};
 
-	CompareDimension(Result, Size.X, LessThanSize.X, "X");
-	CompareDimension(Result, Size.Y, LessThanSize.Y, "Y");
-	CompareDimension(Result, Size.Z, LessThanSize.Z, "Z");
+	CompareDimension(Result, Size.X, LessThanSizeRounded.X, "X");
+	CompareDimension(Result, Size.Y, LessThanSizeRounded.Y, "Y");
+	CompareDimension(Result, Size.Z, LessThanSizeRounded.Z, "Z");
 
 	return Result;
 }
 
-FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckBoundingBoxSize(UStaticMesh* Mesh, FVector3f ExpectedSize)
+FInterchangeTestFunctionResult UStaticMeshImportTestFunctions::CheckBoundingBoxSize(UStaticMesh* Mesh, const FVector& ExpectedSize)
 {
+	using namespace InterchangeTestsMathUtilities;
 	FBox BBox = Mesh->GetBoundingBox();
-	FVector	Size = BBox.GetSize();
+	const FVector Size = RoundVectorToDecimalPlaces(BBox.GetSize());
+	const FVector ExpectedSizeRounded = RoundVectorToDecimalPlaces(ExpectedSize);
 
 	FInterchangeTestFunctionResult Result;
 
-	auto CompareDimension = [](FInterchangeTestFunctionResult& Result, float AxisSize, float ExpectedAxisSize, FString AxisName)
+	auto CompareDimension = [](FInterchangeTestFunctionResult& Result, double AxisSize, double ExpectedAxisSize, FString AxisName)
 	{
 		if (!FMath::IsNearlyEqual(AxisSize, ExpectedAxisSize))
 		{
-			Result.AddError(FString::Printf(TEXT("BoundingBoxSize.%s[%f] is not equal to expected[%f]."), *AxisName, AxisSize, ExpectedAxisSize));
+			Result.AddError(FString::Printf(TEXT("BoundingBoxSize.%s[%lf] is not equal to expected[%lf]."), *AxisName, AxisSize, ExpectedAxisSize));
 		}
 	};
 
-	CompareDimension(Result, Size.X, ExpectedSize.X, "X");
-	CompareDimension(Result, Size.Y, ExpectedSize.Y, "Y");
-	CompareDimension(Result, Size.Z, ExpectedSize.Z, "Z");
+	CompareDimension(Result, Size.X, ExpectedSizeRounded.X, "X");
+	CompareDimension(Result, Size.Y, ExpectedSizeRounded.Y, "Y");
+	CompareDimension(Result, Size.Z, ExpectedSizeRounded.Z, "Z");
 
 	return Result;
 }

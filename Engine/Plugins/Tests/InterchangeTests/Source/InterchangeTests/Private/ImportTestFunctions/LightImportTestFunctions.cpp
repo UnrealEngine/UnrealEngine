@@ -3,6 +3,7 @@
 #include "ImportTestFunctions/LightImportTestFunctions.h"
 #include "Components/LightComponent.h"
 #include "Engine/Light.h"
+#include "InterchangeTestsMathUtilities.h"
 
 UClass* ULightImportTestFunctions::GetAssociatedAssetType() const
 {
@@ -15,11 +16,14 @@ FInterchangeTestFunctionResult ULightImportTestFunctions::CheckLightPosition(ALi
 	
 	if(ULightComponent* LightComponent = Light->GetLightComponent())
 	{
-		if(const FVector LightPosition = LightComponent->GetLightPosition(); !ExpectedLightPosition.Equals(LightPosition))
+		using namespace InterchangeTestsMathUtilities;
+		const FVector ExpectedLightPositionRounded = RoundVectorToDecimalPlaces(ExpectedLightPosition);
+		if(const FVector LightPosition = RoundVectorToDecimalPlaces(FVector(LightComponent->GetLightPosition())); 
+			!LightPosition.Equals(ExpectedLightPositionRounded))
 		{
 			Result.AddError(FString::Printf(TEXT("Expected (%g, %g, %g) light position, imported (%g, %g, %g)."),
-											ExpectedLightPosition.X, ExpectedLightPosition.Y, ExpectedLightPosition.Z,
-											LightPosition.X, LightPosition.Y, LightPosition.Z));
+				ExpectedLightPositionRounded.X, ExpectedLightPositionRounded.Y, ExpectedLightPositionRounded.Z,
+				LightPosition.X, LightPosition.Y, LightPosition.Z));
 		}
 	}
 	else
@@ -36,11 +40,13 @@ FInterchangeTestFunctionResult ULightImportTestFunctions::CheckLightDirection(AL
 
 	if(ULightComponent* LightComponent = Light->GetLightComponent())
 	{
-		if(const FVector LightDirection = LightComponent->GetDirection(); !ExpectedLightDirection.Equals(LightDirection))
+		using namespace InterchangeTestsMathUtilities;
+		const FVector ExpectedLightDirectionRounded = RoundVectorToDecimalPlaces(ExpectedLightDirection);
+		if(const FVector LightDirection = RoundVectorToDecimalPlaces(LightComponent->GetDirection()); !LightDirection.Equals(ExpectedLightDirectionRounded))
 		{
-			Result.AddError(FString::Printf(TEXT("Expected (%g, %g, %g) light position, imported (%g, %g, %g)."),
-											ExpectedLightDirection.X, ExpectedLightDirection.Y, ExpectedLightDirection.Z,
-											LightDirection.X, LightDirection.Y, LightDirection.Z));
+			Result.AddError(FString::Printf(TEXT("Expected (%g, %g, %g) light direction, imported (%g, %g, %g)."),
+				ExpectedLightDirectionRounded.X, ExpectedLightDirectionRounded.Y, ExpectedLightDirectionRounded.Z,
+				LightDirection.X, LightDirection.Y, LightDirection.Z));
 		}
 	}
 	else

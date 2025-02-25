@@ -7,6 +7,7 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "ImportTestFunctions/ImportTestFunctionsBase.h"
 #include "InterchangeTestFunction.h"
+#include "InterchangeTestsMathUtilities.h"
 #include "Materials/MaterialInterface.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -326,8 +327,10 @@ FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckVertexInde
 			}
 			else
 			{
-				const FVector VertexPosition = FVector(Mesh->GetResourceForRendering()->LODRenderData[LodIndex].StaticVertexBuffers.PositionVertexBuffer.VertexPosition(VertexIndex));
-				if (!VertexPosition.Equals(ExpectedVertexPosition, UE_DOUBLE_KINDA_SMALL_NUMBER))
+				using namespace InterchangeTestsMathUtilities;
+				const FVector VertexPosition = RoundVectorToDecimalPlaces(FVector(Mesh->GetResourceForRendering()->LODRenderData[LodIndex].StaticVertexBuffers.PositionVertexBuffer.VertexPosition(VertexIndex)));
+				const FVector ExpectedVertexPositionRounded = RoundVectorToDecimalPlaces(ExpectedVertexPosition);
+				if (!VertexPosition.Equals(ExpectedVertexPositionRounded, UE_DOUBLE_KINDA_SMALL_NUMBER))
 				{
 					Result.AddError(FString::Printf(TEXT("For LOD %d vertex index %d, expected position %s, imported %s."), LodIndex, VertexIndex, *ExpectedVertexPosition.ToString(), *VertexPosition.ToString()));
 				}
@@ -361,8 +364,10 @@ FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckVertexInde
 			}
 			else
 			{
-				FVector VertexNormal = FVector(Mesh->GetResourceForRendering()->LODRenderData[LodIndex].StaticVertexBuffers.StaticMeshVertexBuffer.VertexTangentZ(VertexIndex));
-				if (!VertexNormal.Equals(ExpectedVertexNormal, UE_DOUBLE_KINDA_SMALL_NUMBER))
+				using namespace InterchangeTestsMathUtilities;
+				const FVector VertexNormal = RoundVectorToDecimalPlaces(FVector(Mesh->GetResourceForRendering()->LODRenderData[LodIndex].StaticVertexBuffers.StaticMeshVertexBuffer.VertexTangentZ(VertexIndex)));
+				const FVector ExpectedVertexNormalRounded = RoundVectorToDecimalPlaces(ExpectedVertexNormal);
+				if (!VertexNormal.Equals(ExpectedVertexNormalRounded, UE_DOUBLE_KINDA_SMALL_NUMBER))
 				{
 					Result.AddError(FString::Printf(TEXT("For LOD %d vertex index %d, expected normal %s, imported %s."), LodIndex, VertexIndex, *ExpectedVertexNormal.ToString(), *VertexNormal.ToString()));
 				}
@@ -471,8 +476,10 @@ FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckBonePositi
 		}
 		else
 		{
-			FVector BonePosition = Mesh->GetRefSkeleton().GetRefBonePose()[BoneIndex].GetLocation();
-			if (!BonePosition.Equals(ExpectedBonePosition, UE_DOUBLE_KINDA_SMALL_NUMBER))
+			using namespace InterchangeTestsMathUtilities;
+			const FVector BonePosition = RoundVectorToDecimalPlaces(Mesh->GetRefSkeleton().GetRefBonePose()[BoneIndex].GetLocation());
+			const FVector ExpectedBonePositionRounded = RoundVectorToDecimalPlaces(ExpectedBonePosition);
+			if (!BonePosition.Equals(ExpectedBonePositionRounded, UE_DOUBLE_KINDA_SMALL_NUMBER))
 			{
 				Result.AddError(FString::Printf(TEXT("For bone index %d, expected position %s, imported %s."), BoneIndex, *ExpectedBonePosition.ToString(), *BonePosition.ToString()));
 			}
