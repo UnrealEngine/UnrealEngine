@@ -36,7 +36,10 @@ void FAnimNextProvider::AppendVariables(double ProfileTime, double RecordingTime
 	
 	if (const TSharedRef<FDataInterfaceData>* Data = DataInterfaceData.Find(DataInterfaceId))
 	{
-		(*Data)->VariablesTimeline.AppendEvent(ProfileTime, TArray<uint8>(VariableData));
+		if (!VariableData.IsEmpty())
+		{
+			(*Data)->VariablesTimeline.AppendEvent(ProfileTime, TArray<uint8>(VariableData));
+		}
 		(*Data)->EndTime = RecordingTime;
 		if ((*Data)->StartTime < 0)
 		{

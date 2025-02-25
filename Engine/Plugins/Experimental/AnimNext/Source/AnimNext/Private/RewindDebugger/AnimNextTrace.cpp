@@ -97,28 +97,38 @@ void FAnimNextTrace::OutputAnimNextVariables(const FAnimNextDataInterfaceInstanc
 
 	if (CANNOT_TRACE_OBJECT(OuterObject))
 	{
-      	return;
+		return;
 	}
 
 	OutputAnimNextInstance(Instance, OuterObject);
 	
 	FInstancedPropertyBag Variables = Instance->GetVariables();
-	TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = Variables.GetPropertyBagStruct()->GetPropertyDescs();
-	for(int i =0; i<PropertyDescs.Num(); i++)
+	if (Variables.GetPropertyBagStruct())
 	{
-		uint8* ValueMemory = Instance->GetMemoryForVariable(i, PropertyDescs[i].Name, PropertyDescs[i].CachedProperty);
-		PropertyDescs[i].CachedProperty->CopySingleValue(const_cast<uint8*>(Variables.GetValue().GetMemory()) +  PropertyDescs[i].CachedProperty->GetOffset_ForInternal(), ValueMemory);
+		TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = Variables.GetPropertyBagStruct()->GetPropertyDescs();
+		for(int i =0; i<PropertyDescs.Num(); i++)
+		{
+			uint8* ValueMemory = Instance->GetMemoryForVariable(i, PropertyDescs[i].Name, PropertyDescs[i].CachedProperty);
+			PropertyDescs[i].CachedProperty->CopySingleValue(const_cast<uint8*>(Variables.GetValue().GetMemory()) +  PropertyDescs[i].CachedProperty->GetOffset_ForInternal(), ValueMemory);
+		}
+
+		TArray<uint8> ArchiveData;
+		FObjectWriter Archive(ArchiveData);
+		const_cast<FInstancedPropertyBag&>(Variables).Serialize(Archive);
+
+		UE_TRACE_LOG(AnimNext, InstanceVariables, AnimNextChannel)
+				<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
+				<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
+				<< InstanceVariables.InstanceId(InstanceId)
+				<< InstanceVariables.VariableData(ArchiveData.GetData(), ArchiveData.Num());
 	}
-
-	TArray<uint8> ArchiveData;
-	FObjectWriter Archive(ArchiveData);
-	const_cast<FInstancedPropertyBag&>(Variables).Serialize(Archive);
-
-	UE_TRACE_LOG(AnimNext, InstanceVariables, AnimNextChannel)
-			<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
-			<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
-			<< InstanceVariables.InstanceId(InstanceId)
-			<< InstanceVariables.VariableData(ArchiveData.GetData(), ArchiveData.Num());
+	else
+	{
+		UE_TRACE_LOG(AnimNext, InstanceVariables, AnimNextChannel)
+				<< InstanceVariables.Cycle(FPlatformTime::Cycles64())
+				<< InstanceVariables.RecordingTime(FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld()))
+				<< InstanceVariables.InstanceId(InstanceId);
+	}
 }
 	
 }
