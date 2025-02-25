@@ -6,7 +6,8 @@
 #include "HierarchyTableDefaultTypes.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
 
-FHierarchyTableBlendProfile::FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTable> InHierarchyTable)
+FHierarchyTableBlendProfile::FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTable> InHierarchyTable, const EBlendProfileMode InMode)
+	: Mode(InMode)
 {
 	const FHierarchyTable_TableType_Skeleton& TableMetadata = InHierarchyTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
 	Skeleton = TableMetadata.Skeleton;
@@ -75,7 +76,8 @@ FHierarchyTableBlendProfile::FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTa
 	}
 }
 
-FHierarchyTableBlendProfile::FHierarchyTableBlendProfile(const TObjectPtr<USkeleton> InSkeleton)
+FHierarchyTableBlendProfile::FHierarchyTableBlendProfile(const TObjectPtr<USkeleton> InSkeleton, const EBlendProfileMode InMode)
+	: Mode(InMode)
 {
 	if (InSkeleton)
 	{
@@ -123,4 +125,22 @@ const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& FH
 const TArray<FHierarchyTableBlendProfile::FNamedFloat>& FHierarchyTableBlendProfile::GetAttributeBlendWeights() const
 {
 	return AttributeBlendWeights;
+}
+
+EBlendProfileMode FHierarchyTableBlendProfile::GetMode() const
+{
+	return Mode;
+}
+
+void FHierarchyTableBlendProfile::ConstructBlendProfile(const TObjectPtr<UBlendProfile> OutBlendProfile) const
+{
+	OutBlendProfile->SetSkeleton(Skeleton);
+	OutBlendProfile->Mode = Mode;
+
+	for (int32 BoneIndex = 0; BoneIndex < BoneBlendWeights.Num(); ++BoneIndex)
+	{
+		const float BlendWeight = BoneBlendWeights[BoneIndex];
+
+		OutBlendProfile->SetBoneBlendScale(BoneIndex, BlendWeight, false /* bRecurse */, true /* bCreate */);
+	}
 }

@@ -1032,7 +1032,7 @@ void FAnimNode_StateMachine::EvaluateTransitionStandardBlendInternal(FPoseContex
 
 		// If we have some skeleton remapping and the source data comes from another skeleton.
 		// This is a slightly slower path, so we made two branches, one with remapping and one without.
-		const FSkeletonRemapping& Remapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(Transition.BlendProfile->OwningSkeleton, Output.AnimInstanceProxy->GetSkeleton());
+		const FSkeletonRemapping& Remapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(Transition.BlendProfile->GetSkeleton(), Output.AnimInstanceProxy->GetSkeleton());
 		if (Remapping.IsValid())
 		{
 			for (const FCompactPoseBoneIndex TargetBoneIndex : Output.Pose.ForEachBoneIndex())

@@ -13,7 +13,8 @@ public class HierarchyTableAnimationEditor : ModuleRules
 			"AssetDefinition",
 			"Core",
 			"CoreUObject",
-			"Engine", 
+			"Engine",
+			"EditorWidgets",
 			"InputCore",
 			"Slate",
 			"SlateCore",
@@ -21,7 +22,9 @@ public class HierarchyTableAnimationEditor : ModuleRules
 			"HierarchyTableRuntime",
 			"HierarchyTableEditor",
 			"HierarchyTableAnimationRuntime",
-			"ToolMenus"
+			"ToolMenus",
+			"PropertyEditor",
+			"Persona"
 		);
 	}
 }

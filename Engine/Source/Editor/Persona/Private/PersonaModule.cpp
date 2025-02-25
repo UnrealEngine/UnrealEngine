@@ -21,6 +21,7 @@
 #include "AnimNotifyDetails.h"
 #include "AnimGraphNodeDetails.h"
 #include "BlendProfileCustomization.h"
+#include "BlendProfileInterfaceWrapperDetailsCustomization.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "AnimInstanceDetails.h"
 #include "IEditableSkeleton.h"
@@ -134,6 +135,7 @@ void FPersonaModule::StartupModule()
 		PropertyModule.RegisterCustomClassLayout("BlendSpace", FOnGetDetailCustomizationInstance::CreateStatic(&FBlendSpaceDetails::MakeInstance));	
 
 		PropertyModule.RegisterCustomPropertyTypeLayout("BlendProfile", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FBlendProfileCustomization::MakeInstance));
+		PropertyModule.RegisterCustomPropertyTypeLayout("BlendProfileInterfaceWrapper", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FBlendProfileInterfaceWrapperCustomization::MakeInstance));
 		PropertyModule.RegisterCustomPropertyTypeLayout( "InputScaleBias", FOnGetPropertyTypeCustomizationInstance::CreateStatic( &FInputScaleBiasCustomization::MakeInstance ) );
 		PropertyModule.RegisterCustomPropertyTypeLayout( "BoneReference", FOnGetPropertyTypeCustomizationInstance::CreateStatic( &FBoneReferenceCustomization::MakeInstance ) );
 		PropertyModule.RegisterCustomPropertyTypeLayout("BoneSocketTarget", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FBoneSocketTargetCustomization::MakeInstance));
@@ -1812,6 +1814,24 @@ void FPersonaModule::RegisterToolMenuExtensions()
 			}
 		}
 	}));
+}
+
+void FPersonaModule::RegisterBlendProfilePickerExtender(TSharedPtr<IBlendProfilePickerExtender> Extender)
+{
+	CustomBlendProfiles.Add(Extender);
+}
+
+void FPersonaModule::UnregisterBlendProfilePickerExtender(const FName ExtenderId)
+{
+	CustomBlendProfiles.RemoveAll([ExtenderId](const TSharedPtr<IBlendProfilePickerExtender>& Extender)
+		{
+			return Extender->GetId() == ExtenderId;
+		});
+}
+
+const TArray<TSharedPtr<IBlendProfilePickerExtender>>& FPersonaModule::GetCustomBlendProfiles() const
+{
+	return CustomBlendProfiles;
 }
 
 #undef LOCTEXT_NAMESPACE

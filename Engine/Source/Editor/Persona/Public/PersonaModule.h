@@ -11,6 +11,7 @@
 #include "PersonaDelegates.h"
 #include "Factories/FbxImportUI.h"
 #include "SPersonaToolBox.h"
+#include "IBlendProfilePickerExtender.h"
 
 class FBlueprintEditor;
 class IDetailsView;
@@ -561,7 +562,17 @@ public:
 	// Get the version information for the notify host asset registry
 	virtual uint32 GetNotifyHostAssetVersion() const;
 
+public:
+	// Register a new blend provider provider in the editor picker for FBlendProfileInterfaceWrapper
+	PERSONA_API void RegisterBlendProfilePickerExtender(TSharedPtr<IBlendProfilePickerExtender> Extender);
+
+	PERSONA_API void UnregisterBlendProfilePickerExtender(const FName ExtenderId);
+
+	const TArray<TSharedPtr<IBlendProfilePickerExtender>>& GetCustomBlendProfiles() const;
+
 private:
+	TArray<TSharedPtr<IBlendProfilePickerExtender>> CustomBlendProfiles;
+
 	/** When a new anim notify blueprint is created, this will handle post creation work such as adding non-event default nodes */
 	void HandleNewAnimNotifyBlueprintCreated(UBlueprint* InBlueprint);
 

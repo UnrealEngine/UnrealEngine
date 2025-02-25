@@ -291,7 +291,7 @@ namespace UE::AnimNext
 		{
 			if (BlendProfile)
 			{
-				InstanceData->BlendProfileInterfaces.Add(MakeShared<FHierarchyTableBlendProfile>(BlendProfile));
+				InstanceData->BlendProfileInterfaces.Add(MakeShared<FHierarchyTableBlendProfile>(BlendProfile, EBlendProfileMode::TimeFactor));
 			}
 		}
 	}
@@ -329,6 +329,6 @@ namespace UE::AnimNext
 
 	void FBlendProfileProviderTrait::InitializeInstanceData(FExecutionContext& Context, const FTraitBinding& Binding, const FSharedData* SharedData, FInstanceData* InstanceData)
 	{
-		InstanceData->BlendProfileInterface = MakeShared<FHierarchyTableBlendProfile>(SharedData->TimeFactorBlendProfile);
+		InstanceData->BlendProfileInterface = MakeShared<FHierarchyTableBlendProfile>(SharedData->TimeFactorBlendProfile, EBlendProfileMode::TimeFactor);
 	}
 }

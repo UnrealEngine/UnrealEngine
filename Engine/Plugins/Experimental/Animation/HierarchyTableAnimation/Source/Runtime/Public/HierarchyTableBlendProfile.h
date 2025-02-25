@@ -11,15 +11,16 @@ public:
 	FHierarchyTableBlendProfile() = default;
 	virtual ~FHierarchyTableBlendProfile() = default;
 
-	FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTable> InHierarchyTable);
+	FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTable> InHierarchyTable, const EBlendProfileMode InMode);
 
-	FHierarchyTableBlendProfile(const TObjectPtr<USkeleton> InSkeleton);
+	FHierarchyTableBlendProfile(const TObjectPtr<USkeleton> InSkeleton, const EBlendProfileMode InMode);
 
 	// IBlendProfileInterface
 	virtual float GetBoneBlendScale(int32 InBoneIdx) const override;
 	virtual int32 GetNumBlendEntries() const override;
 	virtual int32 GetPerBoneInterpolationIndex(const FCompactPoseBoneIndex& InCompactPoseBoneIndex, const FBoneContainer& BoneContainer, const IInterpolationIndexProvider::FPerBoneInterpolationData* Data) const override;
 	virtual int32 GetPerBoneInterpolationIndex(const FSkeletonPoseBoneIndex InSkeletonBoneIndex, const USkeleton* TargetSkeleton, const IInterpolationIndexProvider::FPerBoneInterpolationData* Data) const override;
+	virtual EBlendProfileMode GetMode() const override;
 	virtual TObjectPtr<USkeleton> GetSkeleton() const override;
 
 	struct FNamedFloat
@@ -37,6 +38,8 @@ public:
 	const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& GetCurveBlendWeights() const;
 	const TArray<FNamedFloat>& GetAttributeBlendWeights() const;
 
+	void ConstructBlendProfile(const TObjectPtr<UBlendProfile> OutBlendProfile) const;
+
 private:
 	TObjectPtr<USkeleton> Skeleton;
 
@@ -45,4 +48,6 @@ private:
 	UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement> CurveBlendWeights;
 
 	TArray<FNamedFloat> AttributeBlendWeights;
+
+	EBlendProfileMode Mode = EBlendProfileMode::WeightFactor;
 };

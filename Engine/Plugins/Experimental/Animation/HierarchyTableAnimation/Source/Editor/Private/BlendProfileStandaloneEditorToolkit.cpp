@@ -67,7 +67,7 @@ void FBlendProfileStandaloneEditorToolkit::RegisterTabSpawners(const TSharedRef<
 		FDetailsViewArgs DetailsViewArgs;
 		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 		TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-		DetailsView->SetObjects(TArray<UObject*>{ BlendProfile->Table });
+		DetailsView->SetObjects(TArray<UObject*>{ BlendProfile });
 
 		InTabManager->RegisterTabSpawner("BlendProfileStandaloneEditorDetailsTab", FOnSpawnTab::CreateLambda([=](const FSpawnTabArgs&)
 			{

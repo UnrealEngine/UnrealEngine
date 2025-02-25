@@ -8,6 +8,60 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlendProfile)
 
+void IBlendProfileInterface::UpdateBoneWeights(FBlendSampleData& InOutCurrentData, const FAlphaBlend& BlendInfo, float BlendStartAlpha, float MainWeight, bool bInverse) const
+{
+	const EBlendProfileMode Mode = GetMode();
+
+	for (int32 PerBoneIndex = 0; PerBoneIndex < InOutCurrentData.PerBoneBlendData.Num(); ++PerBoneIndex)
+	{
+		InOutCurrentData.PerBoneBlendData[PerBoneIndex] =  UBlendProfile::CalculateBoneWeight(GetBoneBlendScale(PerBoneIndex), Mode, BlendInfo, BlendStartAlpha, MainWeight, bInverse);
+	}
+}
+
+void FBlendProfileInterfaceWrapper::UpdateCachedBlendProfile()
+{
+	if (!bIsSkeletonBlendProfile && BlendProfileProvider.GetObject() && BlendProfile)
+	{
+		if (BlendProfileProvider.GetObject() && BlendProfile)
+		{
+			BlendProfileProvider->ConstructBlendProfile(BlendProfile);
+		}
+		else
+		{
+			BlendProfile = nullptr;
+		}
+	}
+}
+
+void FBlendProfileInterfaceWrapper::SetBlendProfileProvider(TObjectPtr<UObject> Provider, IBlendProfileProviderInterface* ProviderInterface, UObject* Outer)
+{
+	BlendProfileProvider.SetObject(Provider);
+	BlendProfileProvider.SetInterface(ProviderInterface);
+
+	if (BlendProfileProvider)
+	{
+		if (!BlendProfile || BlendProfile->GetOuter() != Outer)
+		{
+			BlendProfile = NewObject<UBlendProfile>(Outer);
+		}
+
+		BlendProfile->ClearEntries();
+		BlendProfileProvider->ConstructBlendProfile(BlendProfile);
+	}
+	
+	bIsSkeletonBlendProfile = false;
+}
+
+void FBlendProfileInterfaceWrapper::SetSkeletonBlendProfile(TObjectPtr<UBlendProfile> InBlendProfile)
+{
+	BlendProfileProvider.SetObject(nullptr);
+	BlendProfileProvider.SetInterface(nullptr);
+
+	BlendProfile = InBlendProfile;
+	
+	bIsSkeletonBlendProfile = true;
+}
+
 UBlendProfile::UBlendProfile()
 	: OwningSkeleton(nullptr)
 	, Mode(EBlendProfileMode::WeightFactor)
@@ -439,3 +493,7 @@ void UBlendProfile::UpdateBoneWeights(FBlendSampleData& InOutCurrentData, const 
 	}
 }
 
+void UBlendProfile::ClearEntries()
+{
+	ProfileEntries.Empty();
+}

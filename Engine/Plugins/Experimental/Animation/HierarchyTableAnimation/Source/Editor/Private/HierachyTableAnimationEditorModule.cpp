@@ -11,6 +11,8 @@
 #include "TimeProfile/TimeProfileColumn.h"
 #include "SkeletonHierarchyTableTypeDetailsCustomization.h"
 #include "PropertyEditorModule.h"
+#include "PersonaModule.h"
+#include "BlendProfileStandaloneProvider.h"
 
 void FHierarchyTableAnimationEditorModule::StartupModule()
 {
@@ -36,6 +38,9 @@ void FHierarchyTableAnimationEditorModule::StartupModule()
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomPropertyTypeLayout(FHierarchyTable_TableType_Skeleton::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FHierarchyTableSkeletonTableTypeDetailsCustomization::MakeInstance));
+
+	FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
+	PersonaModule.RegisterBlendProfilePickerExtender(MakeShared<FBlendProfileStandalonePickerExtender>());
 }
 
 void FHierarchyTableAnimationEditorModule::ShutdownModule()
@@ -59,6 +64,12 @@ void FHierarchyTableAnimationEditorModule::ShutdownModule()
 				HierarchyTableModule.UnregisterElementTypeEditorColumns(StructPtr);
 			}
 		}
+	}
+	
+	if (FModuleManager::Get().IsModuleLoaded("Persona"))
+	{
+		FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
+		PersonaModule.UnregisterBlendProfilePickerExtender(FBlendProfileStandalonePickerExtender::StaticGetId());
 	}
 }
 

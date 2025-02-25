@@ -42,12 +42,12 @@ void FAnimNode_BlendProfileLayeredBlend::UpdateCachedBoneData(const FBoneContain
 
 		if (SkeletonMetadata.Skeleton == Skeleton)
 		{
-			HierarchyTableBlendProfile = FHierarchyTableBlendProfile(MaskTable);
+			HierarchyTableBlendProfile = FHierarchyTableBlendProfile(MaskTable, EBlendProfileMode::BlendMask);
 		}
 	}
 	else
 	{
-		HierarchyTableBlendProfile = FHierarchyTableBlendProfile(Skeleton);
+		HierarchyTableBlendProfile = FHierarchyTableBlendProfile(Skeleton, EBlendProfileMode::BlendMask);
 	}
 	
 	// Update DesiredBoneBlendWeights

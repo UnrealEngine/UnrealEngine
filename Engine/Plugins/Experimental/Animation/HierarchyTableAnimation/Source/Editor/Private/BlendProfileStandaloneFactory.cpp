@@ -2,12 +2,19 @@
 
 #include "BlendProfileStandaloneFactory.h"
 #include "BlendProfileStandalone.h"
-#include "Modules/ModuleManager.h"
-#include "SkeletonHierarchyTableType.h"
-#include "MaskProfile/HierarchyTableTypeMask.h"
+#include "Editor.h"
 #include "HierarchyTableEditorModule.h"
+#include "MaskProfile/HierarchyTableTypeMask.h"
+#include "Modules/ModuleManager.h"
+#include "SEnumCombo.h"
+#include "SkeletonHierarchyTableType.h"
+#include "Widgets/SWindow.h"
+#include "Widgets/Input/SButton.h"
+
+#define LOCTEXT_NAMESPACE "BlendProfileStandaloneFactory"
 
 UBlendProfileStandaloneFactory::UBlendProfileStandaloneFactory()
+	: BlendProfileType(EBlendProfileStandaloneType::WeightFactor)
 {
 	SupportedClass = UBlendProfileStandalone::StaticClass();
 	bCreateNew = true;
@@ -17,19 +24,13 @@ UObject* UBlendProfileStandaloneFactory::FactoryCreateNew(UClass* Class, UObject
 {
 	TObjectPtr<UBlendProfileStandalone> BlendProfile = NewObject<UBlendProfileStandalone>(InParent, Class, Name, Flags, Context);
 	BlendProfile->Table = NewObject<UHierarchyTable>(BlendProfile);
+	BlendProfile->Type = BlendProfileType;
 
-	// TODO: Steamline hierarchy table creation API
+	// TODO: Streamline hierarchy table creation API
 
-	FInstancedStruct TableMetadata(FHierarchyTable_TableType_Skeleton::StaticStruct());
 	BlendProfile->Table->Initialize(TableMetadata, FHierarchyTable_ElementType_Mask::StaticStruct());
 
-	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-	const TObjectPtr<UHierarchyTable_TableTypeHandler> TableHandler = HierarchyTableModule.CreateTableHandler(BlendProfile->Table);
 	check(TableHandler);
-
-	TableHandler->FactoryConfigureProperties(TableMetadata);
-	BlendProfile->Table->Initialize(TableMetadata, FHierarchyTable_ElementType_Mask::StaticStruct());
-
 	TableHandler->SetHierarchyTable(BlendProfile->Table);
 	TableHandler->ConstructHierarchy();
 
@@ -38,5 +39,72 @@ UObject* UBlendProfileStandaloneFactory::FactoryCreateNew(UClass* Class, UObject
 
 bool UBlendProfileStandaloneFactory::ConfigureProperties()
 {
-	return true;
+	if (!ConfigureBlendProfileType())
+	{
+		return false;
+	}
+
+	return ConfigureBlendProfileHierarchy();
 }
+
+bool UBlendProfileStandaloneFactory::ConfigureBlendProfileType()
+{
+	bool bConfirmClicked = false;
+
+	TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(LOCTEXT("Title", "Choose Blend Profile Type"))
+		.ClientSize(FVector2D(400, 400))
+		.SupportsMinimize(false)
+		.SupportsMaximize(false)
+		[
+			SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SEnumComboBox, StaticEnum<EBlendProfileStandaloneType>())
+						.CurrentValue_Lambda([this]()
+							{
+								return static_cast<int32>(BlendProfileType);
+							})
+						.OnEnumSelectionChanged_Lambda([this](int32 InEnumValue, ESelectInfo::Type SelectInfo)
+							{
+								BlendProfileType = static_cast<EBlendProfileStandaloneType>(InEnumValue);
+							})
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SButton)
+						.OnClicked_Lambda([&]()
+							{
+								bConfirmClicked = true;
+								Window->RequestDestroyWindow();
+								return FReply::Handled();
+							})
+						[
+							SNew(STextBlock)
+								.Text(LOCTEXT("Confirm", "Confirm"))
+						]
+				]
+		];
+
+
+	GEditor->EditorAddModalWindow(Window);
+
+	return bConfirmClicked;
+}
+
+bool UBlendProfileStandaloneFactory::ConfigureBlendProfileHierarchy()
+{
+	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
+
+	TableHandler = HierarchyTableModule.CreateTableHandler(FHierarchyTable_TableType_Skeleton::StaticStruct());
+	check(TableHandler);
+
+	TableMetadata = FInstancedStruct(FHierarchyTable_TableType_Skeleton::StaticStruct());
+
+	// Displays window for setting skeleton
+	return TableHandler->FactoryConfigureProperties(TableMetadata);
+}
+
+#undef LOCTEXT_NAMESPACE
