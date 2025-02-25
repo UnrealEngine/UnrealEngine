@@ -9,6 +9,8 @@
 #include "Rendering/NaniteStreamingManager.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "EngineUtils.h"
 #include "Engine/MapBuildDataRegistry.h"
@@ -3177,6 +3179,195 @@ void FVertexFactoryResource::ReleaseRHI()
 }
 
 TGlobalResource< FVertexFactoryResource > GVertexFactoryResource;
+
+#if WITH_EDITOR
+
+FMeshDataSectionArray BuildMeshSections(const FStaticMeshSectionArray& InSections)
+{
+	FMeshDataSectionArray Sections;
+	Sections.Reserve(InSections.Num());
+
+	for (const FStaticMeshSection& InSection : InSections)
+	{
+		FMeshDataSection& Section = Sections.Emplace_GetRef();
+		FMemory::Memzero(Section);
+
+		Section.Flags = EMeshDataSectionFlags::None;
+
+		if (InSection.bEnableCollision)
+		{
+			Section.Flags |= EMeshDataSectionFlags::EnableCollision;
+		}
+
+		if (InSection.bCastShadow)
+		{
+			Section.Flags |= EMeshDataSectionFlags::CastShadow;
+		}
+
+		if (InSection.bForceOpaque)
+		{
+			Section.Flags |= EMeshDataSectionFlags::ForceOpaque;
+		}
+
+		if (InSection.bAffectDistanceFieldLighting)
+		{
+			Section.Flags |= EMeshDataSectionFlags::AffectDistanceFieldLighting;
+		}
+
+		if (InSection.bVisibleInRayTracing)
+		{
+			Section.Flags |= EMeshDataSectionFlags::VisibleInRayTracing;
+		}
+
+		Section.MaterialIndex = InSection.MaterialIndex;
+		Section.FirstIndex = InSection.FirstIndex;
+		Section.NumTriangles = InSection.NumTriangles;
+		Section.MinVertexIndex = InSection.MinVertexIndex;
+		Section.MaxVertexIndex = InSection.MaxVertexIndex;
+
+		for (uint32 Index = 0; Index < MAX_STATIC_TEXCOORDS; ++Index)
+		{
+			Section.Weights[Index] = InSection.Weights[Index];
+			Section.UVDensities[Index] = InSection.UVDensities[Index];
+		}
+	}
+
+	return Sections;
+}
+
+FStaticMeshSectionArray BuildStaticMeshSections(const FMeshDataSectionArray& InSections)
+{
+	FStaticMeshSectionArray Sections;
+	Sections.Reserve(InSections.Num());
+
+	for (const FMeshDataSection& InSection : InSections)
+	{
+		FStaticMeshSection& Section = Sections.Emplace_GetRef();
+		FMemory::Memzero(Section);
+
+		Section.bEnableCollision				= EnumHasAnyFlags(InSection.Flags, EMeshDataSectionFlags::EnableCollision);
+		Section.bCastShadow						= EnumHasAnyFlags(InSection.Flags, EMeshDataSectionFlags::CastShadow);
+		Section.bForceOpaque					= EnumHasAnyFlags(InSection.Flags, EMeshDataSectionFlags::ForceOpaque);
+		Section.bAffectDistanceFieldLighting	= EnumHasAnyFlags(InSection.Flags, EMeshDataSectionFlags::AffectDistanceFieldLighting);
+		Section.bVisibleInRayTracing			= EnumHasAnyFlags(InSection.Flags, EMeshDataSectionFlags::VisibleInRayTracing);
+
+		Section.MaterialIndex = InSection.MaterialIndex;
+		Section.FirstIndex = InSection.FirstIndex;
+		Section.NumTriangles = InSection.NumTriangles;
+		Section.MinVertexIndex = InSection.MinVertexIndex;
+		Section.MaxVertexIndex = InSection.MaxVertexIndex;
+
+		for (uint32 Index = 0; Index < MAX_STATIC_TEXCOORDS; ++Index)
+		{
+			Section.Weights[Index] = InSection.Weights[Index];
+			Section.UVDensities[Index] = InSection.UVDensities[Index];
+		}
+	}
+
+	return Sections;
+}
+
+FMeshDataSectionArray BuildMeshSections(const TConstArrayView<const FSkelMeshSection> InSections)
+{
+	FMeshDataSectionArray Sections;
+	Sections.Reserve(InSections.Num());
+
+	for (const FSkelMeshSection& InSection : InSections)
+	{
+		FMeshDataSection& Section = Sections.Emplace_GetRef();
+		FMemory::Memzero(Section);
+
+		Section.Flags = EMeshDataSectionFlags::None;
+
+		if (InSection.bSelected)
+		{
+			Section.Flags |= EMeshDataSectionFlags::Selected;
+		}
+
+		if (InSection.bDisabled)
+		{
+			Section.Flags |= EMeshDataSectionFlags::Disabled;
+		}
+
+		if (InSection.bRecomputeTangent)
+		{
+			Section.Flags |= EMeshDataSectionFlags::RecomputeTangents;
+		}
+
+		if (InSection.bCastShadow)
+		{
+			Section.Flags |= EMeshDataSectionFlags::CastShadow;
+		}
+
+		if (InSection.bVisibleInRayTracing)
+		{
+			Section.Flags |= EMeshDataSectionFlags::VisibleInRayTracing;
+		}
+
+		if (InSection.bUse16BitBoneIndex)
+		{
+			Section.Flags |= EMeshDataSectionFlags::Use16BitBoneIndices;
+		}
+
+		Section.MaterialIndex	= InSection.MaterialIndex;
+		Section.FirstIndex		= InSection.BaseIndex;
+		Section.NumTriangles	= InSection.NumTriangles;
+		Section.MinVertexIndex	= InSection.BaseVertexIndex;
+
+		check(InSection.NumVertices == InSection.SoftVertices.Num());
+
+		Section.Skinning.MaxBoneInfluences					= InSection.MaxBoneInfluences;
+		Section.Skinning.RecomputeTangentsVertexMaskChannel	= InSection.RecomputeTangentsVertexMaskChannel;
+		Section.Skinning.SoftVertices						= InSection.SoftVertices;
+		Section.Skinning.OverlappingVertices				= InSection.OverlappingVertices;
+		Section.Skinning.BoneMap							= InSection.BoneMap;
+		Section.Skinning.ClothMappingDataLODs				= InSection.ClothMappingDataLODs;
+		Section.Skinning.ClothingData						= InSection.ClothingData;
+		Section.Skinning.CorrespondClothAssetIndex			= InSection.CorrespondClothAssetIndex;
+		Section.Skinning.GenerateUpToLodIndex				= InSection.GenerateUpToLodIndex;
+		Section.Skinning.OriginalDataSectionIndex			= InSection.OriginalDataSectionIndex;
+		Section.Skinning.ChunkedParentSectionIndex			= InSection.ChunkedParentSectionIndex;
+	}
+
+	return Sections;
+}
+
+FSkelMeshSectionArray BuildSkeletalMeshSections(const FMeshDataSectionArray& InSections)
+{
+	FSkelMeshSectionArray Sections;
+	Sections.Reserve(InSections.Num());
+
+	for (const FMeshDataSection& InSection : InSections)
+	{
+		FSkelMeshSection& Section = Sections.Emplace_GetRef();
+		FMemory::Memzero(Section);
+
+		Section.bSelected				= EnumHasAnyFlags(InSection.Flags, EMeshDataSectionFlags::Selected);
+		Section.bDisabled				= EnumHasAnyFlags(InSection.Flags, EMeshDataSectionFlags::Disabled);
+		Section.bRecomputeTangent		= EnumHasAnyFlags(InSection.Flags, EMeshDataSectionFlags::RecomputeTangents);
+		Section.bCastShadow				= EnumHasAnyFlags(InSection.Flags, EMeshDataSectionFlags::CastShadow);
+		Section.bVisibleInRayTracing	= EnumHasAnyFlags(InSection.Flags, EMeshDataSectionFlags::VisibleInRayTracing);
+		Section.bUse16BitBoneIndex		= EnumHasAnyFlags(InSection.Flags, EMeshDataSectionFlags::Use16BitBoneIndices);
+
+		Section.NumVertices = InSection.Skinning.SoftVertices.Num();
+
+		Section.MaxBoneInfluences					= InSection.Skinning.MaxBoneInfluences;
+		Section.RecomputeTangentsVertexMaskChannel	= InSection.Skinning.RecomputeTangentsVertexMaskChannel;
+		Section.SoftVertices						= InSection.Skinning.SoftVertices;
+		Section.OverlappingVertices					= InSection.Skinning.OverlappingVertices;
+		Section.BoneMap								= InSection.Skinning.BoneMap;
+		Section.ClothMappingDataLODs				= InSection.Skinning.ClothMappingDataLODs;
+		Section.ClothingData						= InSection.Skinning.ClothingData;
+		Section.CorrespondClothAssetIndex			= InSection.Skinning.CorrespondClothAssetIndex;
+		Section.GenerateUpToLodIndex				= InSection.Skinning.GenerateUpToLodIndex;
+		Section.OriginalDataSectionIndex			= InSection.Skinning.OriginalDataSectionIndex;
+		Section.ChunkedParentSectionIndex			= InSection.Skinning.ChunkedParentSectionIndex;
+	}
+
+	return Sections;
+}
+
+#endif // WITH_EDITOR
 
 } // namespace Nanite
 

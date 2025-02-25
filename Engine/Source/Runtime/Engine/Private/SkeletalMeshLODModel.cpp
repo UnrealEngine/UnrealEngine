@@ -134,7 +134,9 @@ FArchive& operator<<(FArchive& Ar, FSoftSkinVertex& V)
 	return Ar;
 }
 
-bool FSoftSkinVertex::GetRigidWeightBone(FBoneIndexType& OutBoneIndex) const
+static_assert(sizeof(uint16) == sizeof(FBoneIndexType));
+
+bool FSoftSkinVertex::GetRigidWeightBone(uint16& OutBoneIndex) const
 {
 	bool bIsRigid = false;
 

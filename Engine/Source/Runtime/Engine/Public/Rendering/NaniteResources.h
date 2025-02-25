@@ -17,6 +17,7 @@
 #include "Templates/DontCopy.h"
 #include "VertexFactory.h"
 #include "Matrix3x4.h"
+#include "SkeletalMeshTypes.h"
 
 /** Whether Nanite::FSceneProxy should store data and enable codepaths needed for debug rendering. */
 #if PLATFORM_WINDOWS
@@ -34,6 +35,12 @@ LLM_DECLARE_TAG_API(Nanite, ENGINE_API);
 
 struct FMeshNaniteSettings;
 class FNaniteVertexFactory;
+
+class FStaticMeshSectionArray;
+class FSkelMeshSectionArray;
+
+struct FStaticMeshSection;
+struct FSkelMeshSection;
 
 namespace UE::DerivedData { class FRequestOwner; }
 
@@ -330,6 +337,156 @@ struct FInstanceDraw
 	uint32 InstanceId;
 	uint32 ViewId;
 };
+
+enum class EMeshDataSectionFlags : uint32
+{
+	None = 0x0,
+
+	// If set, collision is enabled for this section.
+	EnableCollision = 1 << 1,
+
+	// If set, this section will cast a shadow.
+	CastShadow = 1 << 2, // Shared
+
+	// If set, this section will be visible in ray tracing effects.
+	VisibleInRayTracing = 1 << 3, // Shared
+
+	// If set, this section will affect lighting methods that use distance fields.
+	AffectDistanceFieldLighting = 1 << 4,
+
+	// If set, this section will be considered opaque in ray tracing effects.
+	ForceOpaque = 1 << 5,
+
+	// If set, this section is selected.
+	Selected = 1 << 6, // Skel
+
+	// If set, this selection will recompute tangents at runtime.
+	RecomputeTangents = 1 << 7, // Skel
+
+	// If set, this section will store bone indices as 16 bit (as opposed to 8 bit).
+	Use16BitBoneIndices = 1 << 8, // Skel
+
+	// If set, this section will not be rendered.
+	Disabled = 1 << 9, // Skel
+};
+ENUM_CLASS_FLAGS(EMeshDataSectionFlags)
+
+// Note: Must match MAX_STATIC_TEXCOORDS
+#define MAX_MESH_DATA_TEXCOORDS 8
+
+#if WITH_EDITOR
+
+struct FMeshSkinningData
+{
+	// Max # of bones used to skin the vertices in this section 
+	uint32 MaxBoneInfluences;
+
+	/** Vertex color channel to mask recompute tangents. R=0,G=1,B=2,A=None=3 */
+	ESkinVertexColorChannel RecomputeTangentsVertexMaskChannel;
+
+	// The soft vertices of this section.
+	TArray<FSoftSkinVertex> SoftVertices;
+
+	/** Map between a vertex index and all vertices that share the same position **/
+	TMap<int32, TArray<int32>> OverlappingVertices;
+
+	// The bones which are used by the vertices of this section. Indices of bones in the USkeletalMesh::RefSkeleton array
+	TArray<uint16> BoneMap;
+
+	/**
+	 * The cloth deformer mapping data to each required cloth LOD.
+	 * Raytracing may require a different deformer LOD to the one being simulated/rendered.
+	 * The outer array indexes the LOD bias to this LOD. The inner array indexes the vertex mapping data.
+	 * For example, if this LODModel is LOD3, then ClothMappingDataLODs[1] will point to defomer data that are using cloth LOD2.
+	 * Then ClothMappingDataLODs[2] will point to defomer data that are using cloth LOD1, ...etc.
+	 * ClothMappingDataLODs[0] will always point to defomer data that are using the same cloth LOD as this section LOD,
+	 * this is convenient for cases where the cloth LOD bias is not known/required.
+	 */
+	TArray<TArray<FMeshToMeshVertData>> ClothMappingDataLODs;
+
+	/** Clothing data for this section, clothing is only present if ClothingData.IsValid() returns true */
+	FClothingSectionData ClothingData;
+
+	// INDEX_NONE if not set
+	int16 CorrespondClothAssetIndex;
+
+	/*
+	 * The LOD index at which any generated lower quality LODs will include this section.
+	 * A value of -1 mean the section will always be include when generating a LOD
+	 */
+	int32 GenerateUpToLodIndex;
+
+	/*
+	 * This represent the original section index in the imported data. The original data is chunk per material,
+	 * we use this index to store user section modification. The user cannot change a BONE chunked section data,
+	 * since the BONE chunk can be per-platform. Do not use this value to index the Sections array, only the user
+	 * section data should be index by this value.
+	 */
+	int32 OriginalDataSectionIndex;
+
+	/*
+	 * If this section was produce because of BONE chunking, the parent section index will be valid.
+	 * If the section is not the result of skin vertex chunking, this value will be INDEX_NONE.
+	 * Use this value to know if the section was BONE chunked:
+	 * if(ChunkedParentSectionIndex != INDEX_NONE) will be true if the section is BONE chunked
+	 */
+	int32 ChunkedParentSectionIndex;
+};
+
+#endif // WITH_EDITOR
+
+struct FMeshDataSection
+{
+	/** The index of the material with which to render this section. */
+	int32 MaterialIndex; // Shared
+
+	/** Range of vertices and indices used when rendering this section. */
+	uint32 FirstIndex; // BaseIndex
+	uint32 NumTriangles; // Shared
+	uint32 MinVertexIndex; // BaseVertexIndex
+	uint32 MaxVertexIndex;
+
+	EMeshDataSectionFlags Flags = EMeshDataSectionFlags::None;
+
+#if WITH_EDITOR
+	FMeshSkinningData Skinning;
+#endif
+
+#if WITH_EDITORONLY_DATA
+	// The UV channel density in LocalSpaceUnit / UV Unit.
+	float UVDensities[MAX_MESH_DATA_TEXCOORDS];
+
+	// The weights to apply to the UV density, based on the area.
+	float Weights[MAX_MESH_DATA_TEXCOORDS];
+#endif
+};
+
+class FMeshDataSectionArray : public TArray<FMeshDataSection, TInlineAllocator<1>>
+{
+	using Super = TArray<FMeshDataSection, TInlineAllocator<1>>;
+public:
+	using Super::Super;
+};
+ 
+template <>
+struct TIsZeroConstructType<FMeshDataSectionArray> : TIsZeroConstructType<TArray<FMeshDataSection, TInlineAllocator<1>>>
+{
+};
+
+template <>
+struct TIsContiguousContainer<FMeshDataSectionArray> : TIsContiguousContainer<TArray<FMeshDataSection, TInlineAllocator<1>>>
+{
+};
+
+ENGINE_API FMeshDataSectionArray BuildMeshSections(const FStaticMeshSectionArray& InSections);
+ENGINE_API FStaticMeshSectionArray BuildStaticMeshSections(const FMeshDataSectionArray& InSections);
+
+#if WITH_EDITOR
+
+ENGINE_API FMeshDataSectionArray BuildMeshSections(const TConstArrayView<const FSkelMeshSection> InSections);
+ENGINE_API FSkelMeshSectionArray BuildSkeletalMeshSections(const FMeshDataSectionArray& InSections);
+
+#endif // WITH_EDITOR
 
 struct FResources
 {
