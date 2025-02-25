@@ -1934,11 +1934,6 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 		}
 	}
 
-	if (OutContainersForInstallation.IsEmpty())
-	{
-		return EIoErrorCode::NotFound;
-	}
-
 	// It's not allowed to install all content
 	if (MountId.IsEmpty() && TagSets.IsEmpty() && PackageIds.IsEmpty())
 	{
