@@ -1521,7 +1521,7 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	{
 		SSSType = SSS_TYPE_DIFFUSION_PROFILE;
 	}
-	else if (SSSType != SSS_TYPE_DIFFUSION_PROFILE && !bMFPPlugged)
+	else if (!bMFPPlugged)
 	{
 		// If MFP is 0, then skip SSS, unless this is a Diffusion profile which has MFP in the profile itself.
 		SSSType = SSS_TYPE_NONE;

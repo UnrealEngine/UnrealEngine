@@ -336,7 +336,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 			LegacySlab.SSSMFPScale = Opacity;
 		}
 		LegacySlab.SSSPhaseAniso = 0.93f;
-		LegacySlab.SSSType = SSS_TYPE_DIFFUSION_PROFILE;
+		LegacySlab.SSSType = SSS_TYPE_DIFFUSION;	//  SSS_TYPE_DIFFUSION_PROFILE will be selected in InternalGetSubstrateSlabBSDF based on SSSProfileID and SSSMFPScale.
 		LegacySlab.Emissive = Emissive;
 
 		FinalWeight = 1.0f;
