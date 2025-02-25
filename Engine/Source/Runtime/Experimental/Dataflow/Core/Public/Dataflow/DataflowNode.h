@@ -25,6 +25,13 @@ namespace UE::Dataflow {
 }
 class IDataflowDebugDrawInterface;
 
+/** Empty class for the freeze UI customization. */
+USTRUCT()
+struct FDataflowFreezeActions final
+{
+	GENERATED_USTRUCT_BODY()
+};
+
 /**
 * FNode
 *		Base class for node based evaluation within the Dataflow graph. 
@@ -56,7 +63,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TMap< int, FDataflowOutput* > Outputs;
 
 	UE_DEPRECATED(5.6, "Will be made private in 5.8, use IsActive function instead.")
-	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	UPROPERTY(EditAnywhere, Category = "Dataflow", Meta = (DisplayAfter = "FreezeActions"))
 	bool bActive = true;
 
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (InlineEditConditionToggle))
@@ -789,6 +796,12 @@ private:
 
 	TMap<UE::Dataflow::FConnectionKey, FDataflowOutput*> ExpandedOutputs;
 	TMap<uint32, const FArrayProperty*> OutputArrayProperties; // Used to calculate ContainerElementOffsets
+
+#if WITH_EDITORONLY_DATA
+	// Freeze node customization
+	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	FDataflowFreezeActions FreezeActions;
+#endif
 
 	UPROPERTY()
 	FInstancedPropertyBag FrozenProperties;  // Property bag for frozen outputs
