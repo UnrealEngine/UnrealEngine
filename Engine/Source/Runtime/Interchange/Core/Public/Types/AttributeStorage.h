@@ -179,7 +179,7 @@ namespace UE
 				return Ar;
 			}
 
-			FORCEINLINE FString ToString() const
+			FORCEINLINE const FString& ToString() const
 			{
 				return Key;
 			}

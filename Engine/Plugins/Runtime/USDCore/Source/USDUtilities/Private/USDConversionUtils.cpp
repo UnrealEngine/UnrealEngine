@@ -1028,6 +1028,12 @@ TMap<FString, int32> UsdUtils::CombinePrimvarsIntoUVSets(const TSet<FString>& Al
 	return PrimvarToUVIndex;
 }
 
+TMap<FString, int32> UsdUtils::GetPrimvarToUVIndexMap(const pxr::UsdPrim& UsdPrim, int32 MaxNumPrimvars)
+{
+	TArray<TUsdStore<pxr::UsdGeomPrimvar>> PrimvarsToUse = UsdUtils::GetUVSetPrimvars(UsdPrim, MaxNumPrimvars);
+	return UsdUtils::AssemblePrimvarsIntoPrimvarToUVIndexMap(PrimvarsToUse);
+}
+
 bool UsdUtils::IsAnimated(const pxr::UsdPrim& Prim)
 {
 	if (!Prim || !Prim.IsActive())

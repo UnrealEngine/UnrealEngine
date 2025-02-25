@@ -4,6 +4,7 @@
 
 #include "Objects/USDInfoCache.h"
 #include "Objects/USDPrimLinkCache.h"
+#include "UnrealUSDWrapper.h"
 #include "USDAssetCache3.h"
 #include "USDAssetUserData.h"
 #include "USDClassesModule.h"
@@ -37,8 +38,6 @@
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usdGeom/mesh.h"
 #include "USDIncludesEnd.h"
-
-#define UNUSED_UV_INDEX USD_PREVIEW_SURFACE_MAX_UV_SETS
 
 static_assert(
 	USD_PREVIEW_SURFACE_MAX_UV_SETS <= MAX_MESH_TEXTURE_COORDS_MD,

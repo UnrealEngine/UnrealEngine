@@ -257,6 +257,15 @@ namespace UsdUtils
 	 */
 	USDUTILITIES_API TMap<FString, int32> CombinePrimvarsIntoUVSets(const TSet<FString>& AllPrimvars, const TSet<FString>& PreferredPrimvars);
 
+	/**
+	 * Calls GetUVSetPrimvars() followed by AssemblePrimvarsIntoPrimvarToUVIndexMap().
+	 * This exists so that it can be called without having to manipulate the USD types (e.g. for Interchange)
+	 */
+	USDUTILITIES_API TMap<FString, int32> GetPrimvarToUVIndexMap(
+		const pxr::UsdPrim& UsdPrim,
+		int32 MaxNumPrimvars = USD_PREVIEW_SURFACE_MAX_UV_SETS
+	);
+
 	template<typename T, typename U>
 	FString StringifyMap(const TMap<T, U>& Map)
 	{

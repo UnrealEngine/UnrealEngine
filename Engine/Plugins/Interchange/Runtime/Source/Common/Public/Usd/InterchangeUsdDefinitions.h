@@ -14,6 +14,20 @@ namespace UE::Interchange::USD
 	// Prefix for custom attributes that describe material instance parameters
 	const FString AttributeIdentifierPrefix = TEXT("USD_MI_Attribute_");
 
+	// Prefixes we use to stash some primvar mapping information as custom attributes on mesh / material nodes, so that
+	// the USD Pipeline can produce primvar-compatible materials
+	const FString PrimvarUVIndexAttributePrefix = TEXT("USD_PrimvarUVIndex_");
+	const FString ParameterToPrimvarAttributePrefix = TEXT("USD_ParameterPrimvar_");
+
+	// Additional suffix we add to the UID of all primvar-compatible materials
+	const FString CompatibleMaterialUidSuffix = TEXT("_USD_CompatibleMaterial_");
+
+	// Some tokens we add to the material parameter name for USD material nodes. Put here because we need to use the
+	// same tokens on the translator and the USD Pipeline, when computing primvar-compatible materials
+	const FString UseTextureParameterPrefix = TEXT("Use");
+	const FString UseTextureParameterSuffix = TEXT("Texture");
+	const FString UVIndexParameterSuffix = TEXT("UVIndex");
+
 	// Flag indicating whether we should parse a UInterchangeShaderGraphNode on the InterchangeUSDPipeline
 	const FString ParseMaterialIdentifier = TEXT("USD_MI_ParseMaterial");
 

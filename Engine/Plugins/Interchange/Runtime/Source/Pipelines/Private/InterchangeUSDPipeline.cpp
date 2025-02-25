@@ -33,7 +33,9 @@
 #include "StaticMeshOperations.h"
 
 #include "UnrealUSDWrapper.h"
+#include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
+#include "USDLog.h"
 #include "USDMaterialUtils.h"
 #include "USDProjectSettings.h"
 #include "UsdWrappers/SdfPath.h"
@@ -283,10 +285,13 @@ namespace UE::InterchangeUsdPipeline::Private
 		const UInterchangeShaderGraphNode& ShaderGraphNode
 	)
 	{
-		FString MaterialFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderGraphNode.GetUniqueID());
+		const FString ShaderGraphNodeUid = ShaderGraphNode.GetUniqueID();
+		FString MaterialFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderGraphNodeUid);
 		FString MaterialFactoryNodeName = ShaderGraphNode.GetDisplayLabel();
+
 		UInterchangeMaterialInstanceFactoryNode* NewFactoryNode = NewObject<UInterchangeMaterialInstanceFactoryNode>(&NodeContainer);
 		NewFactoryNode->InitializeNode(MaterialFactoryNodeUid, MaterialFactoryNodeName, EInterchangeNodeContainerType::FactoryData);
+		NewFactoryNode->AddTargetNodeUid(ShaderGraphNodeUid);
 
 		const bool bAddSourceNodeName = false;
 		UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(&ShaderGraphNode, NewFactoryNode, bAddSourceNodeName);
@@ -301,71 +306,74 @@ namespace UE::InterchangeUsdPipeline::Private
 			NewFactoryNode->SetCustomInstanceClassName(MaterialClass->GetPathName());
 		}
 
-		// Handle material attributes
+		// Move material attributes to the factory nodes
 		TArray<UE::Interchange::FAttributeKey> AllAttributeKeys;
 		ShaderGraphNode.GetAttributeKeys(AllAttributeKeys);
 		for (const UE::Interchange::FAttributeKey& AttributeKey : AllAttributeKeys)
 		{
 			const FString AttributeKeyString = AttributeKey.ToString();
 
-			if (!AttributeKeyString.Contains(UE::Interchange::USD::AttributeIdentifierPrefix))
+			// It's a regular material attribute
+			if (AttributeKeyString.Contains(UE::Interchange::USD::AttributeIdentifierPrefix))
 			{
-				// It's not one of our attributes
-				continue;
+				const FString CleanAttributeKey = AttributeKeyString.Replace(	 //
+					*UE::Interchange::USD::AttributeIdentifierPrefix,
+					TEXT(""),
+					ESearchCase::CaseSensitive
+				);
+				const FString StandardParameterName = UInterchangeShaderPortsAPI::MakeInputValueKey(CleanAttributeKey);
+
+				const UE::Interchange::EAttributeTypes AttributeType = ShaderGraphNode.GetAttributeType(AttributeKey);
+				switch (AttributeType)
+				{
+					case UE::Interchange::EAttributeTypes::Bool:
+						if (bool Value; ShaderGraphNode.GetBooleanAttribute(AttributeKey.Key, Value))
+						{
+							NewFactoryNode->AddBooleanAttribute(StandardParameterName, Value);
+						}
+						break;
+					case UE::Interchange::EAttributeTypes::Float:
+						if (float Value; ShaderGraphNode.GetFloatAttribute(AttributeKey.Key, Value))
+						{
+							NewFactoryNode->AddFloatAttribute(StandardParameterName, Value);
+						}
+						break;
+					case UE::Interchange::EAttributeTypes::LinearColor:
+						if (FLinearColor Value; ShaderGraphNode.GetLinearColorAttribute(AttributeKey.Key, Value))
+						{
+							NewFactoryNode->AddLinearColorAttribute(StandardParameterName, Value);
+						}
+						break;
+					case UE::Interchange::EAttributeTypes::String:
+						if (FString TextureTranslatedNodeUid; ShaderGraphNode.GetStringAttribute(AttributeKey.Key, TextureTranslatedNodeUid))
+						{
+							// We only use string attributes for textures for now
+							FString FactoryTextureUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TextureTranslatedNodeUid);
+
+							NewFactoryNode->AddStringAttribute(StandardParameterName, FactoryTextureUid);
+							NewFactoryNode->AddFactoryDependencyUid(FactoryTextureUid);
+						}
+						break;
+					default:
+						break;
+				}
 			}
-
-			const FString CleanAttributeKey = AttributeKeyString.Replace(	 //
-				*UE::Interchange::USD::AttributeIdentifierPrefix,
-				TEXT(""),
-				ESearchCase::CaseSensitive
-			);
-			const FString StandardParameterName = UInterchangeShaderPortsAPI::MakeInputValueKey(CleanAttributeKey);
-
-			const UE::Interchange::EAttributeTypes AttributeType = ShaderGraphNode.GetAttributeType(AttributeKey);
-			switch (AttributeType)
+			// It's another attribute related to primvar-compatible materials, just move it over to the factory node as-is
+			else if (AttributeKeyString.StartsWith(UE::Interchange::USD::ParameterToPrimvarAttributePrefix))
 			{
-				case UE::Interchange::EAttributeTypes::Bool:
+				FString AttributeValue;
+				if (ShaderGraphNode.GetStringAttribute(AttributeKey.Key, AttributeValue))
 				{
-					bool Value;
-					if (ShaderGraphNode.GetBooleanAttribute(AttributeKey.Key, Value))
-					{
-						NewFactoryNode->AddBooleanAttribute(StandardParameterName, Value);
-					}
+					NewFactoryNode->AddStringAttribute(AttributeKeyString, AttributeValue);
 				}
-				break;
-				case UE::Interchange::EAttributeTypes::Float:
+			}
+			else if (AttributeKeyString.StartsWith(UE::Interchange::USD::PrimvarUVIndexAttributePrefix))
+			{
+				int32 AttributeValue;
+				if (ShaderGraphNode.GetInt32Attribute(AttributeKey.Key, AttributeValue))
 				{
-					float Value;
-					if (ShaderGraphNode.GetFloatAttribute(AttributeKey.Key, Value))
-					{
-						NewFactoryNode->AddFloatAttribute(StandardParameterName, Value);
-					}
+					NewFactoryNode->AddInt32Attribute(AttributeKeyString, AttributeValue);
 				}
-				break;
-				case UE::Interchange::EAttributeTypes::LinearColor:
-				{
-					FLinearColor Value;
-					if (ShaderGraphNode.GetLinearColorAttribute(AttributeKey.Key, Value))
-					{
-						NewFactoryNode->AddLinearColorAttribute(StandardParameterName, Value);
-					}
-				}
-				break;
-				case UE::Interchange::EAttributeTypes::String:
-				{
-					FString TextureTranslatedNodeUid;
-					if (ShaderGraphNode.GetStringAttribute(AttributeKey.Key, TextureTranslatedNodeUid))
-					{
-						// We only use string attributes for textures for now
-						FString FactoryTextureUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TextureTranslatedNodeUid);
-
-						NewFactoryNode->AddStringAttribute(StandardParameterName, FactoryTextureUid);
-						NewFactoryNode->AddFactoryDependencyUid(FactoryTextureUid);
-					}
-				}
-				break;
-				default:
-					break;
 			}
 		}
 
@@ -742,52 +750,432 @@ namespace UE::InterchangeUsdPipeline::Private
 	/**
 	 * Add the primvar attributes from the mesh nodes to factory nodes
 	 */
-	void AddPrimvarAttributesToFactoryNodes(UInterchangeBaseNodeContainer* NodeContainer)
+	void AddPrimvarAttributesToFactoryNodes(
+		const UInterchangeMeshNode* MeshNode,
+		UInterchangeMeshFactoryNode* MeshFactoryNode,
+		UInterchangeBaseNodeContainer* NodeContainer
+	)
 	{
 		using namespace UE::Interchange;
 
-		NodeContainer->IterateNodesOfType<UInterchangeMeshNode>(
-			[NodeContainer](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+		if (int32 NumPrimvar; MeshNode->GetInt32Attribute(USD::Primvar::Number, NumPrimvar))
+		{
+			MeshFactoryNode->AddInt32Attribute(USD::Primvar::Number, NumPrimvar);
+			for (int32 Index = 0; Index < NumPrimvar; ++Index)
 			{
-				if (FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MeshNode->GetUniqueID());
-					UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUid)))
+				FString PrimvarAttribute = USD::Primvar::Name + FString::FromInt(Index);
+				if (FString PrimvarName; MeshNode->GetStringAttribute(PrimvarAttribute, PrimvarName))
 				{
-					if (int32 NumPrimvar; MeshNode->GetInt32Attribute(USD::Primvar::Number, NumPrimvar))
+					MeshFactoryNode->AddStringAttribute(PrimvarAttribute, PrimvarName);
+				}
+
+				if (bool bTangentSpace; MeshNode->GetBooleanAttribute(PrimvarAttribute, bTangentSpace))
+				{
+					MeshFactoryNode->AddBooleanAttribute(PrimvarAttribute, bTangentSpace);
+				}
+
+				FString ShaderNodeTextureSampleAttribute = USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index);
+				if (FString ShaderNodeTextureSampleUID; MeshNode->GetStringAttribute(ShaderNodeTextureSampleAttribute, ShaderNodeTextureSampleUID))
+				{
+					// At this stage the USD pipeline should be the latest one in the stack, we should retrieve the MaterialExpression
+					// Factory Node associated to this ShaderNode
+					FString TextureSampleFactoryNodeUID = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderNodeTextureSampleUID);
+
+					if (Cast<UInterchangeMaterialExpressionFactoryNode>(NodeContainer->GetFactoryNode(TextureSampleFactoryNodeUID)))
 					{
-						MeshFactoryNode->AddInt32Attribute(USD::Primvar::Number, NumPrimvar);
-						for (int32 Index = 0; Index < NumPrimvar; ++Index)
-						{
-							FString PrimvarAttribute = USD::Primvar::Name + FString::FromInt(Index);
-							if (FString PrimvarName; MeshNode->GetStringAttribute(PrimvarAttribute, PrimvarName))
-							{
-								MeshFactoryNode->AddStringAttribute(PrimvarAttribute, PrimvarName);
-							}
-
-							if (bool bTangentSpace; MeshNode->GetBooleanAttribute(PrimvarAttribute, bTangentSpace))
-							{
-								MeshFactoryNode->AddBooleanAttribute(PrimvarAttribute, bTangentSpace);
-							}
-
-							FString ShaderNodeTextureSampleAttribute = USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index);
-							if (FString ShaderNodeTextureSampleUID;
-								MeshNode->GetStringAttribute(ShaderNodeTextureSampleAttribute, ShaderNodeTextureSampleUID))
-							{
-								// At this stage the USD pipeline should be the latest one in the stack, we should retrieve the MaterialExpression
-								// Factory Node associated to this ShaderNode
-								FString TextureSampleFactoryNodeUID = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderNodeTextureSampleUID);
-
-								if (Cast<UInterchangeMaterialExpressionFactoryNode>(NodeContainer->GetFactoryNode(TextureSampleFactoryNodeUID)))
-								{
-									MeshFactoryNode->AddStringAttribute(ShaderNodeTextureSampleAttribute, TextureSampleFactoryNodeUID);
-								}
-							}
-						}
+						MeshFactoryNode->AddStringAttribute(ShaderNodeTextureSampleAttribute, TextureSampleFactoryNodeUID);
 					}
 				}
 			}
-		);
+		}
+	}
+#endif	  // WITH_EDITORONLY_DATA
+
+	struct FMaterialPrimvarInfo
+	{
+		TMap<FString, FString> ParameterToPrimvar;
+		TMap<FString, int32> PrimvarToUVIndex;
+	};
+
+	// Gets or creates a filled out FMaterialPrimvarInfo struct for a particular factory node.
+	// We use this because we may iterate over the same material many times during ProcessMeshNodes,
+	// and we don't want to recompute this info every time
+	FMaterialPrimvarInfo* GetOrCreateMaterialPrimvarInfo(
+		UInterchangeMaterialInstanceFactoryNode* InstanceFactoryNode,
+		TMap<FString, FMaterialPrimvarInfo>& InOutFactoryNodeUidToInfo
+	)
+	{
+		using namespace UE::Interchange;
+
+		if (!InstanceFactoryNode)
+		{
+			return nullptr;
+		}
+
+		const FString& MaterialUid = InstanceFactoryNode->GetUniqueID();
+
+		FMaterialPrimvarInfo* FoundInfo = InOutFactoryNodeUidToInfo.Find(MaterialUid);
+		if (!FoundInfo)
+		{
+			FMaterialPrimvarInfo& NewInfo = InOutFactoryNodeUidToInfo.Emplace(MaterialUid);
+
+			TArray<UE::Interchange::FAttributeKey> MaterialAttributeKeys;
+			InstanceFactoryNode->GetAttributeKeys(MaterialAttributeKeys);
+
+			NewInfo.ParameterToPrimvar.Reserve(MaterialAttributeKeys.Num());
+			NewInfo.PrimvarToUVIndex.Reserve(MaterialAttributeKeys.Num());
+			for (const UE::Interchange::FAttributeKey& AttributeKey : MaterialAttributeKeys)
+			{
+				const FString& AttributeKeyString = AttributeKey.ToString();
+
+				if (AttributeKeyString.StartsWith(USD::ParameterToPrimvarAttributePrefix))
+				{
+					FString ParameterName = AttributeKeyString;
+					ensure(ParameterName.RemoveFromStart(USD::ParameterToPrimvarAttributePrefix));
+
+					FString Primvar;
+					if (InstanceFactoryNode->GetStringAttribute(AttributeKeyString, Primvar))
+					{
+						NewInfo.ParameterToPrimvar.Add(ParameterName, Primvar);
+					}
+				}
+				else if (AttributeKeyString.StartsWith(USD::PrimvarUVIndexAttributePrefix))
+				{
+					FString ParameterName = AttributeKeyString;
+					ensure(ParameterName.RemoveFromStart(USD::PrimvarUVIndexAttributePrefix));
+
+					int32 UVIndex = -1;
+					if (InstanceFactoryNode->GetInt32Attribute(AttributeKeyString, UVIndex))
+					{
+						NewInfo.PrimvarToUVIndex.Add(ParameterName, UVIndex);
+					}
+				}
+			}
+
+			FoundInfo = &NewInfo;
+		}
+
+		return FoundInfo;
 	}
 
+	// Returns a primvar-compatible version of OriginalFactoryNode.
+	// i.e. creates (if needed) a new MaterialInstanceFactoryNode that has a primvar to UV index
+	// mapping that is usable with the primvar to UV index layout in MeshPrimvarToUVIndex
+	UInterchangeMaterialInstanceFactoryNode* GetOrCreateCompatibleMaterial(
+		const UInterchangeMaterialInstanceFactoryNode* OriginalFactoryNode,
+		const FMaterialPrimvarInfo* OriginalMaterialPrimvarInfo,
+		const TMap<FString, int32>& MeshPrimvarToUVIndex,
+		UInterchangeBaseNodeContainer* InNodeContainer
+	)
+	{
+		using namespace UE::Interchange;
+
+		if (!OriginalFactoryNode || !OriginalMaterialPrimvarInfo || !InNodeContainer)
+		{
+			return nullptr;
+		}
+
+		// First, let's create the target primvar UVIndex assignment that is compatible with this mesh.
+		// We use an array of TPairs here so that we can sort these into a deterministic order for hashing later.
+		TArray<TPair<FString, int32>> CompatiblePrimvarAndUVIndexPairs;
+		CompatiblePrimvarAndUVIndexPairs.Reserve(OriginalMaterialPrimvarInfo->PrimvarToUVIndex.Num());
+		for (const TPair<FString, int32>& Pair : OriginalMaterialPrimvarInfo->PrimvarToUVIndex)
+		{
+			const FString& MaterialPrimvar = Pair.Key;
+
+			bool bFoundUVIndex = false;
+
+			// Mesh has this primvar available at some UV index, point to it
+			if (const int32* FoundMeshUVIndex = MeshPrimvarToUVIndex.Find(MaterialPrimvar))
+			{
+				int32 MeshUVIndex = *FoundMeshUVIndex;
+				if (MeshUVIndex >= 0 && MeshUVIndex < USD_PREVIEW_SURFACE_MAX_UV_SETS)
+				{
+					CompatiblePrimvarAndUVIndexPairs.Add(TPair<FString, int32>{MaterialPrimvar, MeshUVIndex});
+					bFoundUVIndex = true;
+				}
+			}
+
+			if (!bFoundUVIndex)
+			{
+				// Point this primvar to read an unused UV index instead, since our mesh doesn't have this primvar
+				CompatiblePrimvarAndUVIndexPairs.Add(TPair<FString, int32>{MaterialPrimvar, UNUSED_UV_INDEX});
+			}
+		}
+
+		// Generate a deterministic hash based on the original material hash and this primvar UVIndex assignment
+		CompatiblePrimvarAndUVIndexPairs.Sort(
+			[](const TPair<FString, int32>& LHS, const TPair<FString, int32>& RHS)
+			{
+				if (LHS.Key == RHS.Key)
+				{
+					return LHS.Value < RHS.Value;
+				}
+				else
+				{
+					return LHS.Key < RHS.Key;
+				}
+			}
+		);
+		FSHAHash Hash;
+		FSHA1 SHA1;
+		const FString OriginalNodeUid = OriginalFactoryNode->GetUniqueID();
+		SHA1.UpdateWithString(*OriginalNodeUid, OriginalNodeUid.Len());
+		for (const TPair<FString, int32>& Pair : CompatiblePrimvarAndUVIndexPairs)
+		{
+			SHA1.UpdateWithString(*Pair.Key, Pair.Key.Len());
+			SHA1.Update((const uint8*)&Pair.Value, sizeof(Pair.Value));
+		}
+		SHA1.Final();
+		SHA1.GetHash(&Hash.Hash[0]);
+
+		const FString CompatibleNodeUid = OriginalNodeUid + UE::Interchange::USD::CompatibleMaterialUidSuffix + Hash.ToString();
+
+		// Check if we made this compatible material before
+		UInterchangeMaterialInstanceFactoryNode* CompatibleFactoryNode = Cast<UInterchangeMaterialInstanceFactoryNode>(
+			InNodeContainer->GetFactoryNode(CompatibleNodeUid)
+		);
+		if (CompatibleFactoryNode)
+		{
+			return CompatibleFactoryNode;
+		}
+
+		// We need to actually create a new compatible material
+		CompatibleFactoryNode = NewObject<UInterchangeMaterialInstanceFactoryNode>(InNodeContainer);
+
+		UObject* Object = nullptr;
+		CompatibleFactoryNode->CopyWithObject(OriginalFactoryNode, Object);
+
+		CompatibleFactoryNode->InitializeNode(
+			CompatibleNodeUid,
+			OriginalFactoryNode->GetDisplayLabel() + TEXT("_Compatible"),
+			OriginalFactoryNode->GetNodeContainerType()
+		);
+
+		InNodeContainer->AddNode(CompatibleFactoryNode);
+
+		// Cleanup our old primvar to UV Index mapping in case we don't overlap perfectly
+		for (const TPair<FString, int32>& OldPair : OriginalMaterialPrimvarInfo->PrimvarToUVIndex)
+		{
+			const FString& Primvar = OldPair.Key;
+			const FString AttributeKeyString = USD::PrimvarUVIndexAttributePrefix + Primvar;
+
+			CompatibleFactoryNode->RemoveAttribute(AttributeKeyString);
+		}
+
+		// We also need to move our pairs into an actual TMap now, as we'll need to query into it later
+		TMap<FString, int32> CompatiblePrimvarToUVIndex;
+		CompatiblePrimvarToUVIndex.Reserve(CompatiblePrimvarAndUVIndexPairs.Num());
+
+		// Set our new primvar to UV index mapping on the factory node (only for the sake of information / debugging)
+		for (const TPair<FString, int32>& NewPair : CompatiblePrimvarAndUVIndexPairs)
+		{
+			const FString& Primvar = NewPair.Key;
+			const int32 UVIndex = NewPair.Value;
+			const FString AttributeKeyString = USD::PrimvarUVIndexAttributePrefix + Primvar;
+
+			CompatibleFactoryNode->AddInt32Attribute(AttributeKeyString, UVIndex);
+
+			CompatiblePrimvarToUVIndex.Add(Primvar, UVIndex);
+		}
+
+		// Set our compatible UV indices into the actual material parameter attributes that will be set
+		// on the material instance
+		for (const TPair<FString, FString>& ParameterPair : OriginalMaterialPrimvarInfo->ParameterToPrimvar)
+		{
+			const FString& MaterialParameter = ParameterPair.Key;
+			const FString& Primvar = ParameterPair.Value;
+
+			int32 UVIndex = UNUSED_UV_INDEX;
+			if (int32* FoundUVIndex = CompatiblePrimvarToUVIndex.Find(Primvar))
+			{
+				UVIndex = *FoundUVIndex;
+			}
+
+			const bool bEnableTexture = UVIndex >= 0 && UVIndex < UNUSED_UV_INDEX;
+			const FString EnableKey = UInterchangeShaderPortsAPI::MakeInputValueKey(
+				USD::UseTextureParameterPrefix + MaterialParameter + USD::UseTextureParameterSuffix
+			);
+			ensure(CompatibleFactoryNode->AddFloatAttribute(EnableKey, bEnableTexture));
+
+			const FString UVIndexKey = UInterchangeShaderPortsAPI::MakeInputValueKey(MaterialParameter + USD::UVIndexParameterSuffix);
+			if (bEnableTexture)
+			{
+				ensure(CompatibleFactoryNode->AddFloatAttribute(UVIndexKey, UVIndex));
+			}
+			else
+			{
+				ensure(CompatibleFactoryNode->RemoveAttribute(UVIndexKey));
+			}
+		}
+
+		return CompatibleFactoryNode;
+	}
+
+	// Makes sure that all materials in the MeshNode's SlotDependencies array are primvar-compatible
+	// with the primvar to UV index mapping of the mesh, creating new materials and reassigning them to the
+	// SlotDependencies custom attribute if needed.
+	void GeneratePrimvarCompatibleMaterials(
+		const UInterchangeMeshNode* InMeshNode,
+		UInterchangeMeshFactoryNode* InMeshFactoryNode,
+		UInterchangeBaseNodeContainer* InNodeContainer,
+		TMap<FString, FMaterialPrimvarInfo>& InOutFactoryNodeUidToInfo
+	)
+	{
+		using namespace UE::Interchange;
+
+		// Rebuild the mesh's primvar to UV index map
+		TMap<FString, int32> MeshPrimvarToUVIndex;
+		{
+			TArray<UE::Interchange::FAttributeKey> MeshAttributeKeys;
+			InMeshNode->GetAttributeKeys(MeshAttributeKeys);
+
+			MeshPrimvarToUVIndex.Reserve(MeshAttributeKeys.Num());
+
+			for (const UE::Interchange::FAttributeKey& AttributeKey : MeshAttributeKeys)
+			{
+				const FString& AttributeKeyString = AttributeKey.ToString();
+
+				if (AttributeKeyString.StartsWith(USD::PrimvarUVIndexAttributePrefix))
+				{
+					FString ParameterName = AttributeKeyString;
+					ensure(ParameterName.RemoveFromStart(USD::PrimvarUVIndexAttributePrefix));
+
+					int32 UVIndex = -1;
+					if (InMeshNode->GetInt32Attribute(AttributeKeyString, UVIndex))
+					{
+						MeshPrimvarToUVIndex.Add(ParameterName, UVIndex);
+					}
+				}
+			}
+		}
+
+		// Build the reverse map too. This because we can still consider a mesh and material "compatible"
+		// if the material tries reading "st2" and the mesh doesn't have "st2" anywhere. We will just turn off
+		// usage of that particular texture on the material instance.
+		//
+		// For that case to still count as "compatible" though, then whatever UV index the material is trying to
+		// read "st2" from must not be used by any other primvar: Otherwise the mesh will still be providing
+		// some primvar data to the material, but the material will treat it as if it were "st2" when it is not
+		TArray<TSet<FString>> UVIndexToMeshPrimvars;
+		UVIndexToMeshPrimvars.SetNum(USD_PREVIEW_SURFACE_MAX_UV_SETS);
+		for (const TPair<FString, int32>& MeshPair : MeshPrimvarToUVIndex)
+		{
+			if (UVIndexToMeshPrimvars.IsValidIndex(MeshPair.Value))
+			{
+				UVIndexToMeshPrimvars[MeshPair.Value].Add(MeshPair.Key);
+			}
+		}
+
+		// Use primvar to UV index information to construct primvar-compatible materials if needed
+		TMap<FString, FString> SlotNameToMaterialFactoryNodeUid;
+		InMeshFactoryNode->GetSlotMaterialDependencies(SlotNameToMaterialFactoryNodeUid);
+		for (const TPair<FString, FString>& SlotPair : SlotNameToMaterialFactoryNodeUid)
+		{
+			const FString& SlotName = SlotPair.Key;
+			const FString& MaterialFactoryNodeUid = SlotPair.Value;
+
+			UInterchangeMaterialInstanceFactoryNode* OriginalMaterial = Cast<UInterchangeMaterialInstanceFactoryNode>(
+				InNodeContainer->GetFactoryNode(MaterialFactoryNodeUid)
+			);
+			if (!OriginalMaterial)
+			{
+				continue;
+			}
+
+			FMaterialPrimvarInfo* OriginalMaterialInfo = GetOrCreateMaterialPrimvarInfo(OriginalMaterial, InOutFactoryNodeUidToInfo);
+			if (!OriginalMaterialInfo)
+			{
+				continue;
+			}
+
+			// Check if the material's primvar-UVIndex mapping matches the mesh
+			bool bCompatible = true;
+			for (const TPair<FString, int32>& Pair : OriginalMaterialInfo->PrimvarToUVIndex)
+			{
+				const FString& MaterialPrimvar = Pair.Key;
+				int32 MaterialUVIndex = Pair.Value;
+
+				// If the mesh has the same primvar the material wants, it should be at the same UVIndex the material
+				// will read from
+				if (const int32* MeshUVIndex = MeshPrimvarToUVIndex.Find(MaterialPrimvar))
+				{
+					if (*MeshUVIndex != MaterialUVIndex)
+					{
+						bCompatible = false;
+						break;
+					}
+				}
+
+				// If the material is going to read from a given UVIndex that exists on the mesh, that UV set should
+				// contain the primvar data that the material expects to read
+				if (UVIndexToMeshPrimvars.IsValidIndex(MaterialUVIndex))
+				{
+					const TSet<FString>& CompatiblePrimvars = UVIndexToMeshPrimvars[MaterialUVIndex];
+					if (!CompatiblePrimvars.Contains(MaterialPrimvar))
+					{
+						bCompatible = false;
+						break;
+					}
+				}
+			}
+
+			if (!bCompatible)
+			{
+				// Generate a primvar-compatible material
+				UInterchangeMaterialInstanceFactoryNode* CompatibleMaterial = GetOrCreateCompatibleMaterial(	//
+					OriginalMaterial,
+					OriginalMaterialInfo,
+					MeshPrimvarToUVIndex,
+					InNodeContainer
+				);
+				if (CompatibleMaterial)
+				{
+					InMeshFactoryNode->SetSlotMaterialDependencyUid(SlotName, CompatibleMaterial->GetUniqueID());
+				}
+			}
+		}
+	}
+
+	void ProcessMeshNodes(UInterchangeBaseNodeContainer* NodeContainer, bool bGenerateCompatibleMaterials)
+	{
+		using namespace UE::Interchange;
+
+		// Collect the nodes in a separate container because GeneratePrimvarCompatibleMaterials may add additional nodes
+		// to the node container itself, which we can't do while we iterate over it
+		TMap<const UInterchangeMeshNode*, UInterchangeMeshFactoryNode*> MeshNodeToFactoryNode;
+
+		NodeContainer->IterateNodesOfType<UInterchangeMeshNode>(
+			[NodeContainer, &MeshNodeToFactoryNode](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+			{
+				const FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(NodeUid);
+				UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUid));
+				if (!MeshFactoryNode)
+				{
+					return;
+				}
+
+				MeshNodeToFactoryNode.Add(MeshNode, MeshFactoryNode);
+
+#if WITH_EDITORONLY_DATA
+				AddPrimvarAttributesToFactoryNodes(MeshNode, MeshFactoryNode, NodeContainer);
+#endif	  // WITH_EDITORONLY_DATA
+			}
+		);
+
+		if (bGenerateCompatibleMaterials)
+		{
+			// Build this map to prevent us from reparsing the same material in case multiple meshes
+			// are using them
+			TMap<FString, FMaterialPrimvarInfo> MaterialFactoryNodeUidToInfo;
+			for (const TPair<const UInterchangeMeshNode*, UInterchangeMeshFactoryNode*>& MeshPair : MeshNodeToFactoryNode)
+			{
+				GeneratePrimvarCompatibleMaterials(MeshPair.Key, MeshPair.Value, NodeContainer, MaterialFactoryNodeUidToInfo);
+			}
+		}
+	}
+
+#if WITH_EDITORONLY_DATA
 	class FUsdPrimvarBaker
 	{
 	public:
@@ -1035,6 +1423,7 @@ namespace UE::InterchangeUsdPipeline::Private
 UInterchangeUsdPipeline::UInterchangeUsdPipeline()
 	: GeometryPurpose((int32)(EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide))
 	, bImportPseudoRoot(true)
+	, bGeneratePrimvarCompatibleMaterials(true)
 {
 }
 
@@ -1093,9 +1482,7 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 		RemovePseudoRootFactoryNode(*NodeContainer);
 	}
 
-#if WITH_EDITORONLY_DATA
-	AddPrimvarAttributesToFactoryNodes(NodeContainer);
-#endif	  // WITH_EDITORONLY_DATA
+	ProcessMeshNodes(NodeContainer, bGeneratePrimvarCompatibleMaterials);
 #endif	  // USE_USD_SDK
 }
 

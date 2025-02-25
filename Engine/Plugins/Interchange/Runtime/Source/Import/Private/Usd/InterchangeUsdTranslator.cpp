@@ -1124,8 +1124,10 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		void EnableTextureForChannel(bool bEnable) const
 		{
-			MaterialNode.AddFloatAttribute(	   //
-				MakeInstanceParameterName(FString::Printf(TEXT("Use%sTexture"), **BaseParameterName)),
+			using namespace UE::Interchange::USD;
+
+			MaterialNode.AddFloatAttribute(
+				MakeInstanceParameterName(UseTextureParameterPrefix + *BaseParameterName + UseTextureParameterSuffix),
 				bEnable ? 1.0f : 0.0f
 			);
 		}
@@ -1177,7 +1179,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			if (const int32* FoundIndex = PrimvarToUVIndex.Find(Value.Primvar))
 			{
 				MaterialNode.AddFloatAttribute(	   //
-					MakeInstanceParameterName(FString::Printf(TEXT("%sUVIndex"), **BaseParameterName)),
+					MakeInstanceParameterName(*BaseParameterName + UE::Interchange::USD::UVIndexParameterSuffix),
 					*FoundIndex
 				);
 			}
@@ -1337,6 +1339,31 @@ namespace UE::InterchangeUsdTranslator::Private
 						bNeedsVTParent = true;
 					}
 				}
+			}
+		}
+
+		// Also set our parameter to uv index mapping as-is also as custom attributes, so that the USD Pipeline can make
+		// primvar-compatible materials
+		{
+			// Parameter to primvar
+			for (const TPair<FString, UsdToUnreal::FParameterValue>& Parameter : MaterialData.Parameters)
+			{
+				if (const UsdToUnreal::FTextureParameterValue* TextureParameterValue = Parameter.Value.TryGet<UsdToUnreal::FTextureParameterValue>())
+				{
+					const FString& MaterialParameter = Parameter.Key;
+					const FString& Primvar = TextureParameterValue->Primvar;
+
+					MaterialNode->AddStringAttribute(UE::Interchange::USD::ParameterToPrimvarAttributePrefix + MaterialParameter, Primvar);
+				}
+			}
+
+			// Primvar to UVIndex
+			for (const TPair<FString, int32>& Pair : MaterialData.PrimvarToUVIndex)
+			{
+				const FString& Primvar = Pair.Key;
+				int32 UVIndex = Pair.Value;
+
+				MaterialNode->AddInt32Attribute(UE::Interchange::USD::PrimvarUVIndexAttributePrefix + Primvar, UVIndex);
 			}
 		}
 
@@ -1979,6 +2006,22 @@ namespace UE::InterchangeUsdTranslator::Private
 			if (Info.bInsideLOD)
 			{
 				CachedMaterialAssignments.Add(PrimPath, Assignments);
+			}
+
+			// Move these into the asset node because the USD Pipeline will compare these with the assigned material's
+			// parameter-to-primvar mapping in order to make sure the mesh is using a primvar-compatible material.
+			//
+			// Note that ideally we'd cache this mapping and reuse it on the payload retrieval step. Instead, we will
+			// just end up calling the same function again during payload retrieval and hoping that it produces the same
+			// primvar-to-UVIndex mapping. It should though, as the mesh conversion options are the same. We can't cache
+			// the mapping because we run into USD allocator issues, given that all the strings contained in the
+			// FUsdPrimMaterialAssignmentInfo object are allocated inside an USD allocator scope
+			for (const TPair<FString, int32>& PrimvarPair : UsdUtils::GetPrimvarToUVIndexMap(Prim))
+			{
+				const FString& PrimvarName = PrimvarPair.Key;
+				int32 UVIndex = PrimvarPair.Value;
+
+				MeshNode->AddInt32Attribute(UE::Interchange::USD::PrimvarUVIndexAttributePrefix + PrimvarName, UVIndex);
 			}
 
 			for (const UsdUtils::FUsdPrimMaterialSlot& Slot : Assignments.Slots)
