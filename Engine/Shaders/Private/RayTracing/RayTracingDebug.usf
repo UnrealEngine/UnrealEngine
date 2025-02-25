@@ -75,7 +75,7 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
 	const bool bCameraRay = true;
 
 #if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
-	uint64_t TimeBegin = GetShaderTimestamp();
+	FTimestamp TimeBegin = GetShaderTimestamp();
 #endif
 
 	RaytracingAccelerationStructure TLASToTrace = TLAS;
@@ -102,8 +102,9 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
 		bCameraRay);
 
 #if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
-	uint64_t TimeEnd = GetShaderTimestamp();
+	FTimestamp TimeEnd = GetShaderTimestamp();
 #endif
+
 	if (Payload.IsHit())
 	{
 
@@ -124,7 +125,7 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
 		#endif
 
 		#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
-		case RAY_TRACING_DEBUG_VIZ_PERFORMANCE:				return float4(ColorMapInferno(float(TimeEnd - TimeBegin) * TimingScale), 0.0f);
+		case RAY_TRACING_DEBUG_VIZ_PERFORMANCE:				return float4(ColorMapInferno(float(ShaderTimestampDiff(TimeBegin, TimeEnd)) * TimingScale), 0.0f);
 		#endif // PLATFORM_SUPPORTS_SHADER_TIMESTAMP
 		}
 

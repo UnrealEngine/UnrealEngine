@@ -168,8 +168,8 @@ class FRayTracingDebugRGS : public FGlobalShader
 	SHADER_USE_ROOT_PARAMETER_STRUCT(FRayTracingDebugRGS, FGlobalShader)
 	
 	class FUseDebugCHSType : SHADER_PERMUTATION_BOOL("USE_DEBUG_CHS");
-
-	using FPermutationDomain = TShaderPermutationDomain<FUseDebugCHSType>;
+	class FUseNvAPITimestamp : SHADER_PERMUTATION_BOOL("USE_NVAPI_TIMESTAMP");
+	using FPermutationDomain = TShaderPermutationDomain<FUseDebugCHSType, FUseNvAPITimestamp>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, VisualizationMode)
@@ -203,6 +203,11 @@ class FRayTracingDebugRGS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -865,6 +870,7 @@ void FDeferredShadingSceneRenderer::PrepareRayTracingDebug(const FSceneViewFamil
 		{
 			FRayTracingDebugRGS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FRayTracingDebugRGS::FUseDebugCHSType>(false);
+			PermutationVector.Set<FRayTracingDebugRGS::FUseNvAPITimestamp>(IsRHIDeviceNVIDIA());
 			auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FRayTracingDebugRGS>(PermutationVector);
 			OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
 		}
@@ -1610,6 +1616,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 	FRayTracingDebugRGS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FRayTracingDebugRGS::FUseDebugCHSType>(bRequiresDebugCHS);
+	PermutationVector.Set<FRayTracingDebugRGS::FUseNvAPITimestamp>(IsRHIDeviceNVIDIA());
 
 	auto RayGenShader = View.ShaderMap->GetShader<FRayTracingDebugRGS>(PermutationVector);
 
@@ -1744,6 +1751,23 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA)
 	{
 		Substrate::AddProcessAndPrintSubstrateMaterialPropertiesPasses(GraphBuilder, View, SceneColorTexture, ShaderPlatform, NewSubstratePixelDebugBuffer);
+	}
+}
+
+extern void RayTracingDebugDisplayOnScreenMessages(FScreenMessageWriter& Writer, const FViewInfo& View)
+{
+	const uint32 DebugVisualizationMode = GetRaytracingDebugViewMode(View);
+
+	switch (DebugVisualizationMode)
+	{
+	case RAY_TRACING_DEBUG_VIZ_PERFORMANCE:
+	{
+		static const FText Message = NSLOCTEXT("Renderer", "RayTracingDebugVizPerformance", "Use r.RayTracing.Visualize.TimingScale to adjust visualization.");
+		Writer.DrawLine(Message, 10, FColor::White);
+		break;
+	}
+	default:
+		break;
 	}
 }
 

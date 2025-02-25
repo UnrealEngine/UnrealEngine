@@ -1198,6 +1198,8 @@ void FD3D12Adapter::InitializeDevices()
 				}
 #endif // D3D12_RHI_WORKGRAPHS_GRAPHICS
 #endif // D3D12_MAX_FEATURE_OPTIONS
+
+				GRHIGlobals.SupportsShaderTimestamp = IsRHIDeviceNVIDIA();
 			}
 #endif // PLATFORM_WINDOWS
 		}

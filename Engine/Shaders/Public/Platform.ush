@@ -590,8 +590,27 @@
 #endif
 
 #if !defined(PLATFORM_SUPPORTS_SHADER_TIMESTAMP)
+#if USE_NVAPI_TIMESTAMP
+	#include "/Engine/Shared/ThirdParty/NVIDIA/nvHLSLExtns.h"
+
+	#define PLATFORM_SUPPORTS_SHADER_TIMESTAMP 1
+
+	#define FTimestamp uint
+
+	FTimestamp GetShaderTimestamp()
+	{
+		return NvGetSpecial( NV_SPECIALOP_GLOBAL_TIMER_LO );
+	}
+
+	uint ShaderTimestampDiff(FTimestamp TimeBegin, FTimestamp TimeEnd)
+	{
+	  // Account for (at most one) overflow
+	  return TimeEnd >= TimeBegin ? (TimeEnd - TimeBegin) : (~0u - (TimeBegin - TimeEnd));
+	}
+#else // !USE_NVAPI_TIMESTAMP
 	#define PLATFORM_SUPPORTS_SHADER_TIMESTAMP 0
-#endif
+#endif // !USE_NVAPI_TIMESTAMP
+#endif // !defined(PLATFORM_SUPPORTS_SHADER_TIMESTAMP)
 
 // Hlslcc platforms ignore the uniform keyword as it can't properly optimize flow
 #if COMPILER_HLSLCC
