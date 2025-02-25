@@ -1155,6 +1155,7 @@ namespace uba
 		UBA_ASSERTF(m_shouldWriteToDisk || m_allowMemoryMaps, TC("Can't disable both should write to disk and allow memory maps"));
 
 		m_storeObjFilesCompressed = info.storeObjFilesCompressed && IsWindows; // Non-windows not implemented (yet)
+		m_readObjFilesCompressed = m_storeObjFilesCompressed || (info.readObjFilesCompressed && IsWindows);
 		m_allowLocalDetour = info.allowLocalDetour;
 
 		m_detailedTrace = info.detailedTrace;

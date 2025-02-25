@@ -63,7 +63,7 @@ namespace uba
 
 	bool IsCompressedObjFile(const StringView& fileName)
 	{
-		return fileName.EndsWith(TC(".obj")) && !fileName.Contains(TC("pch."));
+		return fileName.EndsWith(TC(".obj"));
 	}
 
 	class ApplicationRulesClExe : public ApplicationRulesVC
@@ -106,8 +106,6 @@ namespace uba
 
 		virtual bool StoreFileCompressed(const StringView& fileName) const override
 		{
-			// We don't compress pch obj files because they are used by live-coding.
-			// TODO: Add support in live coding module to load compressed obj files instead
 			return IsCompressedObjFile(fileName);
 		}
 

@@ -217,6 +217,7 @@ namespace uba
 		bool m_traceChildProcesses;
 		bool m_logToFile;
 		bool m_storeObjFilesCompressed;
+		bool m_readObjFilesCompressed;
 		bool m_allowLocalDetour;
 
 		u64 m_keepOutputFileMemoryMapsThreshold;
