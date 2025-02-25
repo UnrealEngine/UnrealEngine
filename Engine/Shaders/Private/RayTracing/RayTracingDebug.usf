@@ -6,6 +6,8 @@
 #define SUBSTRATE_COMPLEXSPECIALPATH 1				// Allow to read data from complex special path
 #define SUBSTRATE_INLINE_SHADING 0
 
+#define RAYTRACING_DEBUG_INLINE COMPUTESHADER
+
 #include "/Engine/Shared/RayTracingDebugTypes.h"
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "../Common.ush"
@@ -48,7 +50,7 @@ StructuredBuffer<FRayTracingInstanceDebugData> InstancesDebugData;
 StructuredBuffer<FPlatformRayTracingInstanceDescriptor> InstanceBuffer;
 StructuredBuffer<FRayTracingPickingFeedback> PickingBuffer;
 
-#if USE_DEBUG_CHS == 0 // add functions that require shaded payload
+#if (USE_DEBUG_CHS == 0) && (RAYTRACING_DEBUG_INLINE == 0) // add functions that require shaded payload
 
 float4 AnisoDebugColor(float InAniso)
 {
@@ -220,6 +222,33 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 	{
 		RayFlags |= RAY_FLAG_FORCE_OPAQUE;
 	}
+
+#if RAYTRACING_DEBUG_INLINE
+	FTraceRayInlineContext TraceRayInlineContext = CreateTraceRayInlineContext();
+
+	FTraceRayInlineResult TraceRayResult = TraceRayInline(
+		TLAS,
+		RayFlags,
+		InstanceInclusionMask,
+		Ray.GetNativeDesc(),
+		TraceRayInlineContext
+	);
+	
+	Payload.HitT = TraceRayResult.HitT;
+
+	const uint GPUSceneInstanceId = TraceRayResult.InstanceID;
+
+	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
+
+	Payload.InstanceHash = MurmurAdd(InstanceSceneData.PrimitiveId, InstanceSceneData.RelativeId);
+
+	Payload.TriangleIndex = TraceRayResult.PrimitiveIndex;
+
+	Payload.WorldNormal = TraceRayResult.WorldGeometryNormal;
+	Payload.InstanceIndex = TraceRayResult.InstanceIndex;
+	Payload.GeometryIndex = TraceRayResult.GeometryIndex;
+	Payload.ScenePrimitiveIndex = InstanceSceneData.PrimitiveId;
+#else
 	TraceRay(
 		TLAS,
 		RayFlags  /*RayFlags*/,
@@ -229,6 +258,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		0 /*MissShaderIndex*/,
 		Ray.GetNativeDesc(),
 		Payload);
+#endif
 
 	if (Payload.IsHit())
 	{
@@ -328,9 +358,9 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 #endif
 
 
-RAY_TRACING_ENTRY_RAYGEN(RayTracingDebugMainRGS)
+RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(RayTracingDebugMain)
 {
-	uint2 PixelCoord = DispatchRaysIndex().xy + View.ViewRectMin.xy;
+	uint2 PixelCoord = DispatchThreadIndex.xy + View.ViewRectMin.xy;
 
 	float2 RenderTargetUV = (float2(PixelCoord) + .5f) * View.BufferSizeAndInvSize.zw;
 
@@ -346,7 +376,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingDebugMainRGS)
 
 	bool bWriteColorOuput = VisualizationMode != RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA;
 	bool bWriteDepthOutput = VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP;
-#if USE_DEBUG_CHS
+#if USE_DEBUG_CHS || RAYTRACING_DEBUG_INLINE
 	{
 		Result = DebugRayTracingInstance(Ray, OutDepth);
 	}

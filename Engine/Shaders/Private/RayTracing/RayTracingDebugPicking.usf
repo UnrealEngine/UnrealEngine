@@ -16,7 +16,7 @@ StructuredBuffer<FRayTracingPickingFeedback> PickingBuffer;
 RWStructuredBuffer<FRayTracingPickingFeedback> PickingOutput;
 StructuredBuffer<FPlatformRayTracingInstanceDescriptor> InstanceBuffer;
 
-RAY_TRACING_ENTRY_RAYGEN(RayTracingDebugPickingRGS)
+RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(RayTracingDebugPicking)
 {
 	const uint2 PixelPos = (float2(View.CursorPosition) * View.ViewResolutionFraction);
 	float2 RenderTargetUV = (float2(PixelPos) + .5f) * View.BufferSizeAndInvSize.zw;
@@ -28,6 +28,23 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingDebugPickingRGS)
 	FRayTracingDebugPayload Payload = (FRayTracingDebugPayload)0;
 	Payload.SetMiss();
 
+#if COMPUTESHADER
+	FTraceRayInlineContext TraceRayInlineContext = CreateTraceRayInlineContext();
+
+	FTraceRayInlineResult TraceRayResult = TraceRayInline(
+		TLAS,
+		RAY_FLAG_CULL_BACK_FACING_TRIANGLES,
+		InstanceInclusionMask,
+		Ray.GetNativeDesc(),
+		TraceRayInlineContext
+	);
+	
+	Payload.HitT = TraceRayResult.HitT;
+
+	Payload.TriangleIndex = TraceRayResult.PrimitiveIndex;
+	Payload.InstanceIndex = TraceRayResult.InstanceIndex;
+	Payload.GeometryIndex = TraceRayResult.GeometryIndex;
+#else
 	TraceRay(
 		TLAS,
 		RAY_FLAG_CULL_BACK_FACING_TRIANGLES  /*RayFlags*/,
@@ -37,6 +54,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingDebugPickingRGS)
 		0 /*MissShaderIndex*/,
 		Ray.GetNativeDesc(),
 		Payload);
+#endif
 
 	FRayTracingPickingFeedback PickingFeedback = (FRayTracingPickingFeedback)0xFFFFFFFFu;
 

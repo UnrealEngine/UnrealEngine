@@ -5,7 +5,6 @@
 #include "/Engine/Shared/RayTracingPayloadType.h"
 #include "RayTracingCommon.ush"
 
-#if IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_RAYTRACING_DEBUG)
 struct FRayTracingDebugPayload : FMinimalPayload
 {
 	uint InstanceHash;
@@ -18,5 +17,6 @@ struct FRayTracingDebugPayload : FMinimalPayload
 	uint TriangleHitCountPerRay;
 	uint ScenePrimitiveIndex;
 };
+#if IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_RAYTRACING_DEBUG)
 CHECK_RT_PAYLOAD_SIZE(FRayTracingDebugPayload)
 #endif
