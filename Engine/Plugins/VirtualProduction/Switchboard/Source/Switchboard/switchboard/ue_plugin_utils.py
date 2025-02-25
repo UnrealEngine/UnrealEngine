@@ -6,13 +6,11 @@ from enum import auto, Enum
 import glob
 import json
 import logging
-from pathlib import Path, PurePath, PurePosixPath
+from pathlib import Path, PurePosixPath
 import os
 import time
-from typing import Any, Optional, TypeAlias, Union
+from typing import Any, Optional, Union
 
-
-UnrealPath: TypeAlias = PurePosixPath
 
 PROJECT_CONTENT_MOUNT_NAME = 'Game'
 PROJECT_CONTENT_MOUNT_POINT = f'/{PROJECT_CONTENT_MOUNT_NAME}'
@@ -50,7 +48,7 @@ class UnrealPluginManager:
         self._uproject_path: Optional[Path] = None
 
         # Information derived from .uproject
-        self._addl_plugin_dirs: list[PurePath] = []
+        self._addl_plugin_dirs: list[Path] = []
         self._disabled_plugins: set[str] = set()
 
         # Plugin name -> UnrealPlugin
@@ -111,13 +109,11 @@ class UnrealPluginManager:
         self._project_plugin_paths = self.find_plugins_in_dir(proj_plugin_path)
 
         # Parse .uproject additional plugin paths
-        self._addl_plugin_dirs = [
-            PurePath(x) for x in
-            uproj.get('AdditionalPluginDirectories', [])
-        ]
+        addl_dirs: list[str] = uproj.get('AdditionalPluginDirectories', [])
+        self._addl_plugin_dirs = [proj_dir / x for x in addl_dirs]
 
         for addl_dir in self._addl_plugin_dirs:
-            addl_plugins = self.find_plugins_in_dir(proj_dir / addl_dir)
+            addl_plugins = self.find_plugins_in_dir(addl_dir)
             self._external_plugin_paths.extend(addl_plugins)
 
         # Parse .uproject plugin references to identify disabled plugins
@@ -159,7 +155,7 @@ class UnrealPluginManager:
 
     def content_to_file_path(
         self,
-        path: Union[UnrealPath, str]
+        path: Union[PurePosixPath, str]
     ) -> Optional[Path]:
         '''
         Given an Unreal content path beginning with e.g. `/Game/...` or
@@ -167,7 +163,7 @@ class UnrealPluginManager:
         '''
 
         if isinstance(path, str):
-            path = UnrealPath(path)
+            path = PurePosixPath(path)
 
         if not path.is_absolute() or len(path.parts) < 2:
             logging.error('Not an absolute path: %s', path)
@@ -195,7 +191,7 @@ class UnrealPluginManager:
     def file_to_content_path(
         self,
         path: Union[Path, str]
-    ) -> Optional[UnrealPath]:
+    ) -> Optional[PurePosixPath]:
         '''
         Given a file or directory path, map it to the corresponding Unreal
         content path (relative to the project or plugin content mount point).
@@ -209,7 +205,7 @@ class UnrealPluginManager:
 
         if path.is_relative_to(project_content_path):
             rest = path.relative_to(project_content_path)
-            return UnrealPath(PROJECT_CONTENT_MOUNT_POINT) / rest
+            return PurePosixPath(PROJECT_CONTENT_MOUNT_POINT) / rest
 
         for parent in path.parents:
             if plugin := self.get_plugin_by_content_dir(parent):
@@ -252,11 +248,6 @@ class UnrealPluginManager:
     @property
     def enabled_project_plugins(self) -> list[UnrealPlugin]:
         return self._enabled_project_plugins
-
-    @property
-    def addl_plugin_dirs(self) -> list[PurePath]:
-        ''' Returns the relative path fragments from the uproject JSON. '''
-        return self._addl_plugin_dirs
 
     def _refresh_plugin_map(self):
         self._plugin_map.clear()
@@ -440,7 +431,7 @@ class UnrealPlugin(object):
         return self.plugin_dir / 'Content'
 
     @property
-    def mounted_path(self) -> UnrealPath:
+    def mounted_path(self) -> PurePosixPath:
         '''
         The root content path of the plugin when its "Content" directory is
         mounted in Unreal Engine.
@@ -448,7 +439,7 @@ class UnrealPlugin(object):
         # Note that UE uses the file name of the uplugin file to produce the
         # mounted path in engine, and not the name of the plugin directory or
         # any data inside the uplugin file.
-        return UnrealPath(f'/{self.name}')
+        return PurePosixPath(f'/{self.name}')
 
     @property
     def plugin_type(self) -> UnrealPluginType:
