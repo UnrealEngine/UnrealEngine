@@ -1520,7 +1520,7 @@ bool FInstancedStaticMeshSceneProxy::CanSetupInstancedMeshBatch(int32 LODIndex) 
 {
 	// TODO: If this fires somehow our LODLooseUniformBuffers created in CreateRenderThreadResources is empty, a full dmp should be investigated
 	check(LODLooseUniformBuffers.Num() == InstancedRenderData.VertexFactories.Num());
-	return LODIndex < LODLooseUniformBuffers.Num() && LODIndex < InstancedRenderData.VertexFactories.Num();
+	return LODLooseUniformBuffers.Contains(LODIndex) && LODIndex < InstancedRenderData.VertexFactories.Num();
 }
 
 void FInstancedStaticMeshSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
