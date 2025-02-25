@@ -29,7 +29,7 @@ struct FNiagaraStatelessExpressionColorConstant final : public FNiagaraStateless
 	GENERATED_BODY()
 
 	virtual ~FNiagaraStatelessExpressionColorConstant() = default;
-	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override;
 	virtual bool IsConstant() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values")
@@ -46,7 +46,7 @@ struct FNiagaraStatelessExpressionColorBinding final : public FNiagaraStatelessE
 	virtual ~FNiagaraStatelessExpressionColorBinding() = default;
 	virtual bool IsConstant() const { return false; }
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
-	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values")
 	FName A;
@@ -64,7 +64,7 @@ struct FNiagaraStatelessExpressionColorAdd final : public FNiagaraStatelessExpre
 	FNiagaraStatelessExpressionColorAdd();
 	virtual ~FNiagaraStatelessExpressionColorAdd() = default;
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
-	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override;
 	virtual bool IsConstant() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values", meta = (BaseStruct = "/Script/Niagara.NiagaraStatelessExpressionColor"))
@@ -84,7 +84,7 @@ struct FNiagaraStatelessExpressionColorSubtract final : public FNiagaraStateless
 	FNiagaraStatelessExpressionColorSubtract();
 	virtual ~FNiagaraStatelessExpressionColorSubtract() = default;
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
-	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override;
 	virtual bool IsConstant() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values", meta = (BaseStruct = "/Script/Niagara.NiagaraStatelessExpressionColor"))
@@ -104,7 +104,7 @@ struct FNiagaraStatelessExpressionColorMultiply final : public FNiagaraStateless
 	FNiagaraStatelessExpressionColorMultiply();
 	virtual ~FNiagaraStatelessExpressionColorMultiply() = default;
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
-	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override;
 	virtual bool IsConstant() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values", meta = (BaseStruct = "/Script/Niagara.NiagaraStatelessExpressionColor"))
@@ -124,7 +124,7 @@ struct FNiagaraStatelessExpressionColorDivide final : public FNiagaraStatelessEx
 	FNiagaraStatelessExpressionColorDivide();
 	virtual ~FNiagaraStatelessExpressionColorDivide() = default;
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
-	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override;
 	virtual bool IsConstant() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values", meta = (BaseStruct = "/Script/Niagara.NiagaraStatelessExpressionColor"))

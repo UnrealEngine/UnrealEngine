@@ -29,7 +29,7 @@ struct FNiagaraStatelessExpressionVec4Constant final : public FNiagaraStatelessE
 	GENERATED_BODY()
 
 	virtual ~FNiagaraStatelessExpressionVec4Constant() = default;
-	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override;
 	virtual bool IsConstant() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values")
@@ -46,7 +46,7 @@ struct FNiagaraStatelessExpressionVec4Binding final : public FNiagaraStatelessEx
 	virtual ~FNiagaraStatelessExpressionVec4Binding() = default;
 	virtual bool IsConstant() const { return false; }
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
-	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values")
 	FName A;
@@ -64,7 +64,7 @@ struct FNiagaraStatelessExpressionVec4Add final : public FNiagaraStatelessExpres
 	FNiagaraStatelessExpressionVec4Add();
 	virtual ~FNiagaraStatelessExpressionVec4Add() = default;
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
-	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override;
 	virtual bool IsConstant() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values", meta = (BaseStruct = "/Script/Niagara.NiagaraStatelessExpressionVec4"))
@@ -84,7 +84,7 @@ struct FNiagaraStatelessExpressionVec4Subtract final : public FNiagaraStatelessE
 	FNiagaraStatelessExpressionVec4Subtract();
 	virtual ~FNiagaraStatelessExpressionVec4Subtract() = default;
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
-	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override;
 	virtual bool IsConstant() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values", meta = (BaseStruct = "/Script/Niagara.NiagaraStatelessExpressionVec4"))
@@ -104,7 +104,7 @@ struct FNiagaraStatelessExpressionVec4Multiply final : public FNiagaraStatelessE
 	FNiagaraStatelessExpressionVec4Multiply();
 	virtual ~FNiagaraStatelessExpressionVec4Multiply() = default;
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
-	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override;
 	virtual bool IsConstant() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values", meta = (BaseStruct = "/Script/Niagara.NiagaraStatelessExpressionVec4"))
@@ -124,7 +124,7 @@ struct FNiagaraStatelessExpressionVec4Divide final : public FNiagaraStatelessExp
 	FNiagaraStatelessExpressionVec4Divide();
 	virtual ~FNiagaraStatelessExpressionVec4Divide() = default;
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
-	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override final;
+	virtual FVector4f EvaluateInternal(const FEvaluateContext& Context) const override;
 	virtual bool IsConstant() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Values", meta = (BaseStruct = "/Script/Niagara.NiagaraStatelessExpressionVec4"))
