@@ -128,16 +128,16 @@ namespace Jupiter.Implementation.Builds
 					{
 						expectedType = dtType;
 						actualType = DateTime.Parse(s);
-					} 
-					else if (double.TryParse(rawText, out double doubleType))
-					{
-						expectedType = doubleType;
-						actualType = double.Parse(s);
 					}
 					else if (long.TryParse(rawText, out long longType))
 					{
 						expectedType = longType;
 						actualType = long.Parse(s);
+					}
+					else if (double.TryParse(rawText, out double doubleType))
+					{
+						expectedType = doubleType;
+						actualType = double.Parse(s);
 					}
 					else
 					{
@@ -185,7 +185,7 @@ namespace Jupiter.Implementation.Builds
 			{
 				bool isEqual = FieldEquals(field, expectedField, logger);
 				
-				logger.LogDebug("Ran equality check between values from json: {Value0} and cb of type: {Value1} result was {Result}", expectedField, field.GetType().ToString(), isEqual);
+				logger.LogDebug("Ran equality check between values from json: {Value0} and cb of type: {Value1} result was {Result}", expectedField, field.Value?.ToString(), isEqual);
 				if (op == OpType.Equals)
 				{
 					return isEqual;
@@ -207,12 +207,6 @@ namespace Jupiter.Implementation.Builds
 				logger.LogDebug("Field equality check type was {Type} value was {Value} and converted value was {ConvertedValue}", "integer", field.AsInt64(), longValue);
 				return field.AsInt64().Equals(longValue);
 			}
-			if (field.IsFloat() && float.TryParse(jsonText, out float floatValue))
-			{
-				logger.LogDebug("Field equality check type was {Type} value was {Value} and converted value was {ConvertedValue}", "float", field.AsFloat(), floatValue);
-
-				return field.AsFloat().Equals(floatValue);
-			} 
 			if (field.IsString())
 			{
 				logger.LogDebug("Field equality check type was {Type} value was {Value} and converted value was {ConvertedValue}", "string", field.AsString(), jsonText);
@@ -248,6 +242,12 @@ namespace Jupiter.Implementation.Builds
 				logger.LogDebug("Field equality check type was {Type} value was {Value} and converted value was {ConvertedValue}", "objectId", field.AsObjectId(), objectId);
 
 				return field.AsObjectId().Equals(objectId);
+			}
+			if (field.IsFloat() && float.TryParse(jsonText, out float floatValue))
+			{
+				logger.LogDebug("Field equality check type was {Type} value was {Value} and converted value was {ConvertedValue}", "float", field.AsFloat(), floatValue);
+
+				return field.AsFloat().Equals(floatValue);
 			}
 			throw new NotImplementedException($"Unable to convert json type {jsonElement.ValueKind} to type that can be compared to field {field.Name} of type {field.TypeWithFlags}");
 		}
