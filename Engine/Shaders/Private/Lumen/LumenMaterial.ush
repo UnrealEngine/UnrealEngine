@@ -628,7 +628,7 @@ float3 GetClearCoatBottomNormal(FLumenMaterialData In)
 		#if SUBSTRATE_ENABLED
 		return SubstrateGetSimpleCoatBottomNormal(In.BottomNormalOct, In.WorldNormal);
 		#else
-		return GetClearCoatBottomNormal(In.GBuffer, In.WorldNormal);
+		return GetClearCoatBottomNormal(In.GBufferData, In.WorldNormal);
 		#endif
 	#else
 		return In.WorldNormal;
