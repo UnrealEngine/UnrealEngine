@@ -3223,11 +3223,13 @@ FMeshDataSectionArray BuildMeshSections(const FStaticMeshSectionArray& InSection
 		Section.MinVertexIndex = InSection.MinVertexIndex;
 		Section.MaxVertexIndex = InSection.MaxVertexIndex;
 
+	#if WITH_EDITORONLY_DATA
 		for (uint32 Index = 0; Index < MAX_STATIC_TEXCOORDS; ++Index)
 		{
 			Section.Weights[Index] = InSection.Weights[Index];
 			Section.UVDensities[Index] = InSection.UVDensities[Index];
 		}
+	#endif
 	}
 
 	return Sections;
@@ -3255,11 +3257,13 @@ FStaticMeshSectionArray BuildStaticMeshSections(const FMeshDataSectionArray& InS
 		Section.MinVertexIndex = InSection.MinVertexIndex;
 		Section.MaxVertexIndex = InSection.MaxVertexIndex;
 
+	#if WITH_EDITORONLY_DATA
 		for (uint32 Index = 0; Index < MAX_STATIC_TEXCOORDS; ++Index)
 		{
 			Section.Weights[Index] = InSection.Weights[Index];
 			Section.UVDensities[Index] = InSection.UVDensities[Index];
 		}
+	#endif
 	}
 
 	return Sections;

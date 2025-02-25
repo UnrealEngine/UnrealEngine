@@ -452,11 +452,13 @@ struct FMeshDataSection
 	FMeshSkinningData Skinning;
 #endif
 
+#if WITH_EDITORONLY_DATA
 	// The UV channel density in LocalSpaceUnit / UV Unit.
 	float UVDensities[MAX_MESH_DATA_TEXCOORDS];
 
 	// The weights to apply to the UV density, based on the area.
 	float Weights[MAX_MESH_DATA_TEXCOORDS];
+#endif
 };
 
 class FMeshDataSectionArray : public TArray<FMeshDataSection, TInlineAllocator<1>>
