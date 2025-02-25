@@ -223,10 +223,10 @@ struct FTestWorlds
 	ENGINE_API bool DoesReplicatedObjectExistOnClient(UObject* ServerObject, uint32 ClientIndex) const;
 
 	/**
-	 * Returns if the object is replicated on clients or not.
+	 * Returns if the object is registered for replication on the server.
 	 * @param ServerObject The server object you want to see if it is replicated
 	 */
-	ENGINE_API bool IsServerObjectReplicated(const UObject* ServerObject, uint32 ClientIndex) const;
+	ENGINE_API bool IsServerObjectReplicated(const UObject* ServerObject) const;
 
 public:
 
