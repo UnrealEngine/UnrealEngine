@@ -78,7 +78,7 @@ private:
 	LiveProcess* FindProcessById(Process::Id processId);
 
 	// BEGIN EPIC MOD
-	void CompileChanges(bool didAllProcessesMakeProgress, commands::PostCompileResult& postCompileResult, types::vector<VfsEntry>& vfsToLocalPaths);
+	void CompileChanges(bool didAllProcessesMakeProgress, commands::PostCompileResult& postCompileResult);
 	// END EPIC MOD
 
 	// actions

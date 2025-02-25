@@ -789,6 +789,16 @@ void appSettings::ApplySettingString(const char* const settingName, const wchar_
 			g_fastBuildDllName
 		};
 
+		// BEGIN EPIC MOD
+		if (strcmp(settingName, "Vfs") == 0)
+		{
+			const wchar_t* semi = wcschr(value, ';');
+			Filesystem::Path virtualPath(value, semi - value);
+			Filesystem::AddVfsEntry(virtualPath.GetString(), semi + 1);
+			return;
+		}
+		// END EPIC MOD
+
 		const SettingString* setting = ApplySetting(settings, COUNT, settingName, value);
 		if (setting)
 		{

@@ -510,23 +510,7 @@ void FLiveCodingModule::StartupModule()
 
 void FLiveCodingModule::ShutdownModule()
 {
-	LppShutdown();
-
-	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
-
-	IConsoleManager& ConsoleManager = IConsoleManager::Get();
-	ConsoleManager.UnregisterConsoleObject(SourceProjectVariable);
-	ConsoleManager.UnregisterConsoleObject(ConsolePathVariable);
-	ConsoleManager.UnregisterConsoleObject(CompileCommand);
-	ConsoleManager.UnregisterConsoleObject(CompileSyncCommand);
-	ConsoleManager.UnregisterConsoleObject(EnableCommand);
-
-	// Unregister from the dll notifications
-	if (CallbackCookie)
-	{
-		FNtDllFunction UnregisterFunc("LdrUnregisterDllNotification");
-		UnregisterFunc(CallbackCookie);
-	}
+	StopLiveCoding();
 }
 
 void FLiveCodingModule::EnableByDefault(bool bEnable)
@@ -1144,30 +1128,6 @@ bool FLiveCodingModule::StartLiveCoding(ELiveCodingStartupMode StartupMode)
 			return false;
 		}
 
-		UE_LOG(LogLiveCoding, Display, TEXT("Starting LiveCoding"));
-
-		// Enable external build system
-		LppUseExternalBuildSystem();
-
-		// Enable the server
-		FString ProjectPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()).ToLower();
-		FString ProcessGroup = FString::Printf(TEXT("UE_%s_0x%08x"), FApp::GetProjectName(), GetTypeHash(ProjectPath));
-		LppRegisterProcessGroup(TCHAR_TO_ANSI(*ProcessGroup));
-
-		SetBuildArguments();
-
-#if WITH_EDITOR
-		if (IsReinstancingEnabled())
-		{
-			LppSetReinstancingFlow(true);
-		}
-
-		if (GEditor != nullptr)
-		{
-			LppDisableCompileFinishNotification();
-		}
-#endif
-
 		// Create a mutex that allows UBT to detect that we shouldn't hot-reload into this executable. The handle to it will be released automatically when the process exits.
 		FString ExecutablePath = FPaths::ConvertRelativePathToFull(FPlatformProcess::ExecutablePath());
 
@@ -1185,7 +1145,74 @@ bool FLiveCodingModule::StartLiveCoding(ELiveCodingStartupMode StartupMode)
 			}
 		}
 
-		ensure(CreateMutex(NULL, FALSE, *MutexName));
+		GlobalMutex = CreateMutex(NULL, FALSE, *MutexName);
+		if (!GlobalMutex)
+		{
+			State = EState::NotRunning;
+			return false;
+		}
+
+		UE_LOG(LogLiveCoding, Display, TEXT("Starting LiveCoding"));
+
+		// Enable external build system
+		LppUseExternalBuildSystem();
+
+		const TCHAR* VfsPaths = BuildSettings::GetVfsPathsWide();
+		if (*VfsPaths)
+		{
+			// We have to send each entry separately because LC settings strings must be < 256 bytes
+			TStringBuilder<256> VfsEntry;
+
+			if (SourceProject.Len() > 0)
+			{
+				const TCHAR* FirstSemi = FCString::Strchr(VfsPaths, ';');
+				FString VfsRoot = FPaths::GetPath(FString(MakeStringView(VfsPaths, FirstSemi - VfsPaths)));
+				VfsEntry.Append(VfsRoot).AppendChar('/').Append(FPaths::GetBaseFilename(SourceProject)).AppendChar(';').Append(FPaths::GetPath(SourceProject));
+#if PLATFORM_WINDOWS
+				VfsEntry.ToString(); // Ensure null terminated
+				for (TCHAR* It=VfsEntry.GetData(); *It; ++It)
+					if (*It == '/')
+						*It = '\\';
+#endif
+				LppApplySettingString("Vfs", *VfsEntry);
+				VfsEntry.Reset();
+			}
+
+			const TCHAR* LastSemi = VfsPaths;
+			while (true)
+			{
+				const TCHAR* FirstSemi = FCString::Strchr(LastSemi, ';');
+				if (!FirstSemi)
+					break;
+				const TCHAR* SecondSemi = FCString::Strchr(FirstSemi + 1, ';');
+				if (!FirstSemi)
+					break;
+				VfsEntry.Append(LastSemi, SecondSemi - LastSemi);
+				LppApplySettingString("Vfs", *VfsEntry);
+				VfsEntry.Reset();
+				LastSemi = SecondSemi + 1;
+			}
+		}
+
+		// Enable the server
+		FString ProjectPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()).ToLower();
+		FString ProcessGroup = FString::Printf(TEXT("UE_%s_0x%08x"), FApp::GetProjectName(), GetTypeHash(ProjectPath));
+
+		LppRegisterProcessGroup(TCHAR_TO_ANSI(*ProcessGroup));
+
+		SetBuildArguments();
+
+#if WITH_EDITOR
+		if (IsReinstancingEnabled())
+		{
+			LppSetReinstancingFlow(true);
+		}
+
+		if (GEditor != nullptr)
+		{
+			LppDisableCompileFinishNotification();
+		}
+#endif
 
 		// Configure all the current modules. For non-commandlets, schedule it to be done in the first Tick() so we can batch everything together.
 		if (IsRunningCommandlet())
@@ -1207,8 +1234,42 @@ bool FLiveCodingModule::StartLiveCoding(ELiveCodingStartupMode StartupMode)
 
 		// Mark it as started
 		State = EState::RunningAndEnabled;
+
+		FCoreDelegates::OnPreExit.AddLambda( [this]()
+		{
+			StopLiveCoding();
+		});
 	}
 	return true;
+}
+
+void FLiveCodingModule::StopLiveCoding()
+{
+	if (!GlobalMutex)
+	{
+		return;
+	}
+
+	LppShutdown();
+
+	ReleaseMutex(GlobalMutex);
+	GlobalMutex = nullptr;
+
+	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
+
+	IConsoleManager& ConsoleManager = IConsoleManager::Get();
+	ConsoleManager.UnregisterConsoleObject(SourceProjectVariable);
+	ConsoleManager.UnregisterConsoleObject(ConsolePathVariable);
+	ConsoleManager.UnregisterConsoleObject(CompileCommand);
+	ConsoleManager.UnregisterConsoleObject(CompileSyncCommand);
+	ConsoleManager.UnregisterConsoleObject(EnableCommand);
+
+	// Unregister from the dll notifications
+	if (CallbackCookie)
+	{
+		FNtDllFunction UnregisterFunc("LdrUnregisterDllNotification");
+		UnregisterFunc(CallbackCookie);
+	}
 }
 
 void FLiveCodingModule::SetBuildArguments()

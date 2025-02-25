@@ -777,7 +777,7 @@ bool ServerCommandThread::EnableRequiredModules(const TArray<FString>& RequiredM
 // END EPIC MOD
 
 // BEGIN EPIC MOD
-void ServerCommandThread::CompileChanges(bool didAllProcessesMakeProgress, commands::PostCompileResult& postCompileResult, types::vector<VfsEntry>& vfsEntries)
+void ServerCommandThread::CompileChanges(bool didAllProcessesMakeProgress, commands::PostCompileResult& postCompileResult)
 // END EPIC MOD
 {
 	// recompile files, if any
@@ -804,9 +804,6 @@ void ServerCommandThread::CompileChanges(bool didAllProcessesMakeProgress, comma
 		}
 
 		GLiveCodingServer->GetStatusChangeDelegate().ExecuteIfBound(L"Compiling changes for live coding...");
-
-		// EPIC MOD - Added VfsToLocal
-		FVfsEntries VfsToLocalPaths;
 
 		// Keep retrying the compile until we've added all the required modules
 		FModuleToModuleFiles ModuleToModuleFiles;
@@ -836,8 +833,7 @@ void ServerCommandThread::CompileChanges(bool didAllProcessesMakeProgress, comma
 
 			// Execute the compile
 			TArray<FString> RequiredModules;
-			// EPIC MOD - Added VfsToLocal
-			ELiveCodingCompileResult CompileResult = CompileDelegate.Execute(Targets, ValidModules, LazyLoadModules, RequiredModules, ModuleToModuleFiles, VfsToLocalPaths, CompileReason);
+			ELiveCodingCompileResult CompileResult = CompileDelegate.Execute(Targets, ValidModules, LazyLoadModules, RequiredModules, ModuleToModuleFiles, CompileReason);
 			if (CompileResult == ELiveCodingCompileResult::Success)
 			{
 				break;
@@ -869,21 +865,6 @@ void ServerCommandThread::CompileChanges(bool didAllProcessesMakeProgress, comma
 		// Reset the unity file cache
 		symbols::ResetCachedUnityManifests();
 
-		// BEGIN EPIC MOD - Added VfsToLocal
-		for (TPair<FString, FString>& kv : VfsToLocalPaths)
-		{
-			vfsEntries.emplace_back(VfsEntry{*kv.Key, *kv.Value});
-		}
-
-		auto VfsToLocal = [&](const std::wstring& path)
-			{
-				for (auto& entry : vfsEntries)
-					if (entry.virtualPath.compare(0, entry.virtualPath.size(), path, 0, entry.virtualPath.size()) == 0)
-						return entry.localPath + (path.data() + entry.virtualPath.size());
-				return path;
-			};
-		// END EPIC MOD - Added VfsToLocal
-
 		// Build up a list of all the modified object files in each module
 		types::unordered_map<std::wstring, const LiveModule*> EnabledModulesByName;
 		for (const LiveModule* liveModule : m_liveModules)
@@ -894,8 +875,7 @@ void ServerCommandThread::CompileChanges(bool didAllProcessesMakeProgress, comma
 		for(const TPair<FString, FModuleFiles>& Pair : ModuleToModuleFiles)
 		{
 			const LiveModule* liveModule = nullptr;
-			// EPIC MOD - Added VfsToLocal
-			std::wstring ModuleFileName = VfsToLocal(Filesystem::NormalizePath(*Pair.Key).GetString());
+			std::wstring ModuleFileName = Filesystem::Devirtualize(Filesystem::NormalizePath(*Pair.Key).GetString());
 			types::unordered_map<std::wstring, const LiveModule*>::iterator ix = EnabledModulesByName.find(ModuleFileName);
 			if (ix == EnabledModulesByName.end())
 			{
@@ -928,8 +908,7 @@ void ServerCommandThread::CompileChanges(bool didAllProcessesMakeProgress, comma
 			{
 				std::wstring NormalizedObjectFile = Filesystem::NormalizePath(*ObjectFile).GetString();
 
-				// EPIC MOD - Added VfsToLocal
-				if (!liveModule->IsModifiedSource(VfsToLocal(NormalizedObjectFile).c_str()))
+				if (!liveModule->IsModifiedSource(Filesystem::Devirtualize(NormalizedObjectFile).c_str()))
 				{
 					continue;
 				}
@@ -956,8 +935,7 @@ void ServerCommandThread::CompileChanges(bool didAllProcessesMakeProgress, comma
 
 					// Move the new file into place
 					m_restoreFiles.push_back(std::make_pair(OriginalObjectFile, NormalizedObjectFile));
-					// EPIC MOD - Added VfsToLocal
-					Filesystem::Move(VfsToLocal(NormalizedObjectFile).c_str(), VfsToLocal(OriginalObjectFile).c_str());
+					Filesystem::Move(NormalizedObjectFile.c_str(), OriginalObjectFile.c_str());
 					NormalizedObjectFile = OriginalObjectFile;
 				}
 
@@ -1026,7 +1004,7 @@ void ServerCommandThread::CompileChanges(bool didAllProcessesMakeProgress, comma
 
 		// build a patch with the given list of .objs for this module
 		const types::vector<symbols::ModifiedObjFile>& objFiles = objFilesIt->second;
-		LiveModule::ErrorType::Enum moduleUpdateError = liveModule->Update(&fileCache, m_directoryCache, updateType, objFiles, libFiles, vfsEntries);
+		LiveModule::ErrorType::Enum moduleUpdateError = liveModule->Update(&fileCache, m_directoryCache, updateType, objFiles, libFiles);
 
 		// only accept new error conditions for this module if there haven't been any updates until now.
 		// this ensures that error conditions are kept and can be shown when updating several modules at once.
@@ -1387,9 +1365,8 @@ Thread::ReturnValue ServerCommandThread::CompileThread(void)
 			// END EPIC MOD
 
 			// BEGIN EPIC MOD 
-			types::vector<VfsEntry> vfsToLocalPaths;
 			commands::PostCompileResult postCompileResult = commands::PostCompileResult::Success;
-			CompileChanges(didAllProcessesMakeProgress, postCompileResult, vfsToLocalPaths);
+			CompileChanges(didAllProcessesMakeProgress, postCompileResult);
 			// END EPIC MOD
 
 			// BEGIN EPIC MOD - Add the ability for pre and post compile notifications
@@ -1397,21 +1374,11 @@ Thread::ReturnValue ServerCommandThread::CompileThread(void)
 			// END EPIC MOD
 
 
-			// Begin EPIC MOD - Added VfsToLocal
-			auto VfsToLocal = [&](const std::wstring& path)
-				{
-					for (auto& entry : vfsToLocalPaths)
-						if (entry.virtualPath.compare(0, entry.virtualPath.size(), path, 0, entry.virtualPath.size()) == 0)
-							return entry.localPath + (path.data() + entry.virtualPath.size());
-					return path;
-				};
-			// EndEPIC MOD - Added VfsToLocal
-
 			// BEGIN EPIC MOD - Non-destructive compile
 			for (std::vector<std::pair<std::wstring, std::wstring>>::reverse_iterator it = m_restoreFiles.rbegin(); it != m_restoreFiles.rend(); it++)
 			{
-				Filesystem::DeleteIfExists(VfsToLocal(it->second).c_str());
-				Filesystem::Move(VfsToLocal(it->first).c_str(), VfsToLocal(it->second).c_str());
+				Filesystem::DeleteIfExists(it->second.c_str());
+				Filesystem::Move(it->first.c_str(), it->second.c_str());
 			}
 			m_restoreFiles.clear();
 			// END EPIC MOD
