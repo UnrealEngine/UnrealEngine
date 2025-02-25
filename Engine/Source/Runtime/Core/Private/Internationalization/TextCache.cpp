@@ -31,23 +31,23 @@ FText FTextCache::FindOrCache(FStringView InTextLiteral, const FTextId& InTextId
 
 	// First try and find a cached instance
 	{
-		FText* ReturnFoundText = nullptr;
-
-		UE::TScopeLock Lock(CachedTextCS);
-
-		FText* FoundText = CachedText.Find(InTextId);
-		if (FoundText)
-		{
-			const FString* FoundTextLiteral = FTextInspector::GetSourceString(*FoundText);
-			if (FoundTextLiteral && InTextLiteral.Equals(*FoundTextLiteral, ESearchCase::CaseSensitive))
+		FText Text;
+		bool bTextFound = false;
+		CachedText.FindAndApply(InTextId,
+			[&InTextLiteral, &Text, &bTextFound](const FText& FoundText)
 			{
-				ReturnFoundText = FoundText;
+				const FString* FoundTextLiteral = FTextInspector::GetSourceString(FoundText);
+				if (FoundTextLiteral && InTextLiteral.Equals(*FoundTextLiteral, ESearchCase::CaseSensitive))
+				{
+					Text = FoundText;
+					bTextFound = true;
+				}
 			}
-		}
+		);
 
-		if (ReturnFoundText)
+		if (bTextFound)
 		{
-			return *ReturnFoundText;
+			return Text;
 		}
 	}
 
@@ -55,9 +55,7 @@ FText FTextCache::FindOrCache(FStringView InTextLiteral, const FTextId& InTextId
 	FText NewText = FText(FString(InTextLiteral), InTextId.GetNamespace(), InTextId.GetKey(), ETextFlag::Immutable);
 
 	// ... and add it to the cache
-	UE::TScopeLock Lock(CachedTextCS);
-
-	CachedText.Emplace(InTextId, NewText);
+	CachedText.Add(InTextId, NewText);
 
 	return NewText;
 }
@@ -68,23 +66,23 @@ FText FTextCache::FindOrCache(FString&& InTextLiteral, const FTextId& InTextId)
 
 	// First try and find a cached instance
 	{
-		FText* ReturnFoundText = nullptr;
-
-		UE::TScopeLock Lock(CachedTextCS);
-
-		FText* FoundText = CachedText.Find(InTextId);
-		if (FoundText)
-		{
-			const FString* FoundTextLiteral = FTextInspector::GetSourceString(*FoundText);
-			if (FoundTextLiteral && InTextLiteral.Equals(*FoundTextLiteral, ESearchCase::CaseSensitive))
+		FText Text;
+		bool bTextFound = false;
+		CachedText.FindAndApply(InTextId,
+			[&InTextLiteral, &Text, &bTextFound](const FText& FoundText)
 			{
-				ReturnFoundText = FoundText;
+				const FString* FoundTextLiteral = FTextInspector::GetSourceString(FoundText);
+				if (FoundTextLiteral && InTextLiteral.Equals(*FoundTextLiteral, ESearchCase::CaseSensitive))
+				{
+					Text = FoundText;
+					bTextFound = true;
+				}
 			}
-		}
+		);
 
-		if (ReturnFoundText)
+		if (bTextFound)
 		{
-			return *ReturnFoundText;
+			return Text;
 		}
 	}
 
@@ -92,9 +90,7 @@ FText FTextCache::FindOrCache(FString&& InTextLiteral, const FTextId& InTextId)
 	FText NewText = FText(MoveTemp(InTextLiteral), InTextId.GetNamespace(), InTextId.GetKey(), ETextFlag::Immutable);
 
 	// ... and add it to the cache
-	UE::TScopeLock Lock(CachedTextCS);
-
-	CachedText.Emplace(InTextId, NewText);
+	CachedText.Add(InTextId, NewText);
 
 	return NewText;
 }
@@ -106,7 +102,6 @@ void FTextCache::RemoveCache(const FTextId& InTextId)
 
 void FTextCache::RemoveCache(TArrayView<const FTextId> InTextIds)
 {
-	UE::TScopeLock Lock(CachedTextCS);
 	for (const FTextId& TextId : InTextIds)
 	{
 		CachedText.Remove(TextId);
@@ -115,7 +110,6 @@ void FTextCache::RemoveCache(TArrayView<const FTextId> InTextIds)
 
 void FTextCache::RemoveCache(const TSet<FTextId>& InTextIds)
 {
-	UE::TScopeLock Lock(CachedTextCS);
 	for (const FTextId& TextId : InTextIds)
 	{
 		CachedText.Remove(TextId);
