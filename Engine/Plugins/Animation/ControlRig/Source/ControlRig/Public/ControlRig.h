@@ -509,7 +509,7 @@ private:
 
 protected:
 	
-	virtual void RunPostConstructionEvent();
+	virtual void EmitPostConstructionEventFinished();
 
 private:
 #if WITH_EDITOR

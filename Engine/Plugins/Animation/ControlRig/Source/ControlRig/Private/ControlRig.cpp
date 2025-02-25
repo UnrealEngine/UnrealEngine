@@ -984,7 +984,6 @@ bool UControlRig::Execute(const FName& InEventName)
 	}
 
 	bool bSuccess = true;
-	bool bPostConstructionEventWasRun = false;
 
 	// we'll special case the construction event here
 	if (bIsConstructionEvent)
@@ -1073,10 +1072,9 @@ bool UControlRig::Execute(const FName& InEventName)
 					
 				} // destroy FTransientControlScope
 
-				if(!bPostConstructionEventInQueue && !bPostConstructionEventWasRun)
+				if(!bPostConstructionEventInQueue)
 				{
-					RunPostConstructionEvent();
-					bPostConstructionEventWasRun = true;
+					EmitPostConstructionEventFinished();
 				}
 
 				// Reset the input pose after construction
@@ -1092,12 +1090,6 @@ bool UControlRig::Execute(const FName& InEventName)
 			Hierarchy->GetController()->SetHierarchySelection(PreviousSelection);
 			
 		} // destroy DisableSelectionNotifications
-
-		if ((bIsPostConstructionEvent || (bIsConstructionEvent && !bPostConstructionEventInQueue)) && !bPostConstructionEventWasRun)
-		{
-			RunPostConstructionEvent();
-			bPostConstructionEventWasRun = true;
-		}
 
 		if (bConstructionModeEnabled)
 		{
@@ -1190,6 +1182,11 @@ bool UControlRig::Execute(const FName& InEventName)
 		}
 
 		bSuccess = Execute_Internal(InEventName);
+
+		if (bIsPostConstructionEvent)
+		{
+			EmitPostConstructionEventFinished();
+		}
 
 #if WITH_EDITOR
 		if (bEnableAnimAttributeTrace && ExternalAnimAttributeContainer != nullptr)
@@ -1649,8 +1646,8 @@ void UControlRig::RequestInit()
 
 void UControlRig::RequestConstruction()
 {
-	RequestRunOnceEvent(FRigUnit_PrepareForExecution::EventName, 0);
-	RequestRunOnceEvent(FRigUnit_PostPrepareForExecution::EventName, 1);
+	RequestRunOnceEvent(FRigUnit_PrepareForExecution::EventName);
+	RequestRunOnceEvent(FRigUnit_PostPrepareForExecution::EventName);
 }
 
 bool UControlRig::IsConstructionRequired() const
@@ -2455,7 +2452,7 @@ bool UControlRig::IsControlSelected(const FName& InControlName)const
 	return false;
 }
 
-void UControlRig::RunPostConstructionEvent()
+void UControlRig::EmitPostConstructionEventFinished()
 {
 	if (PostConstructionEvent.IsBound())
 	{

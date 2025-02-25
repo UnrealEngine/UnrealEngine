@@ -347,14 +347,8 @@ void URigVMHost::Evaluate_AnyThread()
 
 	AdaptEventQueueForEvaluate(EventQueueToRun);
 	
-	// insert the events queued to run once
-	for(const TPair<FName,int32>& Pair : EventsToRunOnce)
-	{
-		if(!EventQueueToRun.Contains(Pair.Key))
-		{
-			EventQueueToRun.Insert(Pair.Key, Pair.Value);
-		}
-	}
+	// insert the events queued to run once at the beginning of the queue (in the order specified)
+	EventQueueToRun.Insert(EventsToRunOnce, 0);
 
 #if WITH_EDITOR
 	FName FirstEvent = NAME_None;
@@ -796,7 +790,7 @@ void URigVMHost::RequestInit()
 
 void URigVMHost::RequestRunOnceEvent(const FName& InEventName, int32 InEventIndex)
 {
-	EventsToRunOnce.FindOrAdd(InEventName) = InEventIndex;
+	EventsToRunOnce.AddUnique(InEventName);
 }
 
 bool URigVMHost::RemoveRunOnceEvent(const FName& InEventName)

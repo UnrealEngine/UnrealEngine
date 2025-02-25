@@ -205,7 +205,10 @@ public:
 		return bRequiresInitExecution;
 	} 
 
-	/** Requests to run an event once */
+	/** Requests to run an event once 
+	 * @param InEventName The event to run
+	 * @param InEventIndex Deprecated argument. Not used.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")
 	void RequestRunOnceEvent(const FName& InEventName, int32 InEventIndex = -1);
 
@@ -400,7 +403,7 @@ public:
 	UPROPERTY(transient)
 	TArray<FName> EventQueue;
 	TArray<FName> EventQueueToRun;
-	TMap<FName, int32> EventsToRunOnce;
+	TArray<FName> EventsToRunOnce;
 
 	/** Returns true if Evaluate_AnyThread is currently executing */
 	bool IsEvaluating() const { return !EventQueueToRun.IsEmpty(); }

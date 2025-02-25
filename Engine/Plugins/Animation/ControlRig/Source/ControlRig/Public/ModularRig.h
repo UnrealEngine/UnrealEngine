@@ -266,7 +266,7 @@ public:
 
 protected:
 
-	virtual void RunPostConstructionEvent() override;
+	virtual void EmitPostConstructionEventFinished() override;
 
 private:
 

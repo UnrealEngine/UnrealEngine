@@ -726,10 +726,10 @@ TArray<FString> UModularRig::GetModulePaths() const
 	return Paths;
 }
 
-void UModularRig::RunPostConstructionEvent()
+void UModularRig::EmitPostConstructionEventFinished()
 {
 	RecomputeShortestDisplayPathCache();
-	Super::RunPostConstructionEvent();
+	Super::EmitPostConstructionEventFinished();
 }
 
 FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TSubclassOf<UControlRig> InModuleClass, const FRigModuleInstance* InParent,
