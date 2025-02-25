@@ -82,6 +82,7 @@ namespace Filesystem
 		HANDLE file;
 		HANDLE fileMapping;
 		void* baseAddress;
+		uint64_t size;
 
 		LC_DISABLE_ASSIGNMENT(MemoryMappedFile);
 	};
@@ -118,6 +119,8 @@ Filesystem::MemoryMappedFile* Filesystem::OpenMemoryMappedFile(const wchar_t* pa
 		return nullptr;
 	}
 
+	uint64_t fileSize = 0;
+
 	if (checkIfCompressed)
 	{
 		auto data = (const BYTE*)baseAddress;
@@ -125,7 +128,7 @@ Filesystem::MemoryMappedFile* Filesystem::OpenMemoryMappedFile(const wchar_t* pa
 		if (memcmp(data, UbaMagic, sizeof(UbaMagic)) == 0)
 		{
 			data += 24;
-			uint64_t fileSize = *(uint64_t*)data;
+			fileSize = *(uint64_t*)data;
 			data += sizeof(uint64_t);
 
 			::ULARGE_INTEGER integer = {};
@@ -161,7 +164,7 @@ Filesystem::MemoryMappedFile* Filesystem::OpenMemoryMappedFile(const wchar_t* pa
 	}
 
 
-	return new MemoryMappedFile { file, fileMapping, baseAddress };
+	return new MemoryMappedFile { file, fileMapping, baseAddress, fileSize };
 }
 
 
@@ -187,6 +190,13 @@ const void* Filesystem::GetMemoryMappedFileData(const MemoryMappedFile* file)
 	return file->baseAddress;
 }
 
+uint64_t Filesystem::GetMemoryMappedSize(const MemoryMappedFile* file)
+{
+	if (file->size)
+		return file->size;
+	else
+		return GetMemoryMappedFileSizeOnDisk(file);
+}
 
 uint64_t Filesystem::GetMemoryMappedFileSizeOnDisk(const MemoryMappedFile* file)
 {

@@ -18,6 +18,7 @@ namespace Filesystem
 	void* GetMemoryMappedFileData(MemoryMappedFile* file);
 	const void* GetMemoryMappedFileData(const MemoryMappedFile* file);
 
+	uint64_t GetMemoryMappedSize(const MemoryMappedFile* file);
 	uint64_t GetMemoryMappedFileSizeOnDisk(const MemoryMappedFile* file);
 }
 

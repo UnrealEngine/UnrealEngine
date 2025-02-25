@@ -289,10 +289,7 @@ namespace coff
 		using CoffAuxSymbol = typename coffDetail::CoffType::TypeMap<Type>::AuxSymbolType;
 
 		RawCoffType* rawCoff = new RawCoffType;
-		{
-			const Filesystem::PathAttributes& attributes = Filesystem::GetAttributes(string::ToWideString(file->filename).c_str());
-			rawCoff->size = Filesystem::GetSize(attributes);
-		}
+		rawCoff->size = Filesystem::GetMemoryMappedSize(file->memoryFile);
 		rawCoff->type = RawCoffType::TYPE;
 
 		const void* objFileBase = Filesystem::GetMemoryMappedFileData(file->memoryFile);
