@@ -848,4 +848,4 @@ namespace UE::EventLoop
 
 } // UE::EventLoop
 
-#endif PLATFORM_HAS_BSD_SOCKETS
+#endif // PLATFORM_HAS_BSD_SOCKETS

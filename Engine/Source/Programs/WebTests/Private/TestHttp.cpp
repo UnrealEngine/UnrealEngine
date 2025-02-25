@@ -2310,11 +2310,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry immediately without lock 
 
 	TArray<FString> AltDomains;
 	FString CorrectDomain = UrlDomain();
-
-	SetInvalidDomainToTestConnectTimeout();
-
-	FString InvalidDomain = UrlDomain();
 	AltDomains.Add(CorrectDomain);
+
 	FHttpRetrySystem::FRetryDomainsPtr RetryDomains = MakeShared<FHttpRetrySystem::FRetryDomains>(MoveTemp(AltDomains));
 	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
 		1/*InRetryLimitCountOverride*/,
@@ -2324,6 +2321,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry immediately without lock 
 		RetryDomains
 	);
 
+	SetInvalidDomainToTestConnectTimeout();
 	HttpRequest->SetURL(UrlToTestMethods());
 	HttpRequest->SetVerb(TEXT("GET"));
 	++ExpectingExtraCallbacks;
