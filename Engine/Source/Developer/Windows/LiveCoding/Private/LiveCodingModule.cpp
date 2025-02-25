@@ -1245,30 +1245,28 @@ bool FLiveCodingModule::StartLiveCoding(ELiveCodingStartupMode StartupMode)
 
 void FLiveCodingModule::StopLiveCoding()
 {
-	if (!GlobalMutex)
-	{
-		return;
-	}
-
-	LppShutdown();
-
-	ReleaseMutex(GlobalMutex);
-	GlobalMutex = nullptr;
-
-	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
-
-	IConsoleManager& ConsoleManager = IConsoleManager::Get();
-	ConsoleManager.UnregisterConsoleObject(SourceProjectVariable);
-	ConsoleManager.UnregisterConsoleObject(ConsolePathVariable);
-	ConsoleManager.UnregisterConsoleObject(CompileCommand);
-	ConsoleManager.UnregisterConsoleObject(CompileSyncCommand);
-	ConsoleManager.UnregisterConsoleObject(EnableCommand);
-
-	// Unregister from the dll notifications
 	if (CallbackCookie)
 	{
+		LppShutdown();
+		FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
+
+		IConsoleManager& ConsoleManager = IConsoleManager::Get();
+		ConsoleManager.UnregisterConsoleObject(SourceProjectVariable);
+		ConsoleManager.UnregisterConsoleObject(ConsolePathVariable);
+		ConsoleManager.UnregisterConsoleObject(CompileCommand);
+		ConsoleManager.UnregisterConsoleObject(CompileSyncCommand);
+		ConsoleManager.UnregisterConsoleObject(EnableCommand);
+
+		// Unregister from the dll notifications
 		FNtDllFunction UnregisterFunc("LdrUnregisterDllNotification");
 		UnregisterFunc(CallbackCookie);
+		CallbackCookie = nullptr;
+	}
+
+	if (GlobalMutex)
+	{
+		ReleaseMutex(GlobalMutex);
+		GlobalMutex = nullptr;
 	}
 }
 
