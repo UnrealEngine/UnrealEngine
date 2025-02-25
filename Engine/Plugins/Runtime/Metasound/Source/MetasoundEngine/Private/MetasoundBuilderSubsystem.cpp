@@ -99,6 +99,8 @@ namespace Metasound::Engine
 
 void UMetaSoundPatchBuilder::BuildAndOverwriteMetaSoundInternal(TScriptInterface<IMetaSoundDocumentInterface> ExistingMetaSound, bool bForceUniqueClassName) const
 {
+	checkf(ExistingMetaSound.GetObject(), TEXT("ExistingMetaSound interface must point to valid MetaSound object"));
+
 	FMetaSoundBuilderOptions Options;
 	Options.ExistingMetaSound = ExistingMetaSound;
 	Options.bForceUniqueClassName = bForceUniqueClassName;
@@ -270,6 +272,8 @@ bool UMetaSoundSourceBuilder::ExecuteAuditionableTransaction(FAuditionableTransa
 
 void UMetaSoundSourceBuilder::BuildAndOverwriteMetaSoundInternal(TScriptInterface<IMetaSoundDocumentInterface> ExistingMetaSound, bool bForceUniqueClassName) const
 {
+	checkf(ExistingMetaSound.GetObject(), TEXT("ExistingMetaSound interface must point to valid MetaSound object"));
+
 	FMetaSoundBuilderOptions Options;
 	Options.ExistingMetaSound = ExistingMetaSound;
 	Options.bForceUniqueClassName = bForceUniqueClassName;

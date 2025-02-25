@@ -3269,18 +3269,22 @@ void FMetaSoundFrontendDocumentBuilder::InitDocument(const FMetasoundFrontendDoc
 	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetaSoundFrontendDocumentBuilder::InitDocument);
 
 	FMetasoundFrontendDocument& Document = GetDocumentChecked();
-	Document.RootGraph.InitDefaultGraphPage();
 
 	// 1. Set default class Metadata.
 	if (InDocumentTemplate)
 	{
 		// 1a. If template provided, copy that.
 		Document = *InDocumentTemplate;
+		if (Document.RootGraph.GetConstGraphPages().IsEmpty())
+		{
+			Document.RootGraph.InitDefaultGraphPage();
+		}
 		InitGraphClassMetadata(bResetVersion, InNewClassName);
 	}
 	else
 	{
 		// 1a. Initialize class using default data
+		Document.RootGraph.InitDefaultGraphPage();
 		FMetasoundFrontendClassMetadata& ClassMetadata = Document.RootGraph.Metadata;
 		InitGraphClassMetadata(Document.RootGraph.Metadata, bResetVersion, InNewClassName);
 
@@ -4482,15 +4486,28 @@ void FMetaSoundFrontendDocumentBuilder::ResetGraphPages(bool bClearDefaultGraph)
 	using namespace Metasound;
 
 	FMetasoundFrontendGraphClass& RootGraph = GetDocumentChecked().RootGraph;
-	RootGraph.IterateGraphPages([this](FMetasoundFrontendGraph& Graph)
+	TArray<FGuid> PageDelegatesToRemove;
+	RootGraph.IterateGraphPages([this, &PageDelegatesToRemove](FMetasoundFrontendGraph& Graph)
 	{
 		if (Graph.PageID != Frontend::DefaultPageID)
 		{
 			DocumentDelegates->PageDelegates.OnRemovingPage.Broadcast(Frontend::FDocumentMutatePageArgs{ Graph.PageID });
+			PageDelegatesToRemove.Add(Graph.PageID);
 		}
 	});
 
 	RootGraph.ResetGraphPages(bClearDefaultGraph);
+
+	// Must be called after reset to avoid re-initializing delegates
+	// prematurely, which is handled by delegate responding to prior
+	// OnRemovingPage broadcast.
+	constexpr bool bBroadcastNotify = false;
+	for (const FGuid& PageID : PageDelegatesToRemove)
+	{
+		DocumentDelegates->RemovePageDelegates(PageID, bBroadcastNotify);
+	}
+
+	Reload(DocumentDelegates);
 	SetBuildPageID(Frontend::DefaultPageID);
 }
 #endif // WITH_EDITORONLY_DATA

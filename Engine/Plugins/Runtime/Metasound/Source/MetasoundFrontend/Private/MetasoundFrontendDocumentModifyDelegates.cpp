@@ -93,9 +93,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	void FDocumentModifyDelegates::RemovePageDelegates(const FGuid& InPageID)
+	void FDocumentModifyDelegates::RemovePageDelegates(const FGuid& InPageID, bool bBroadcastNotify)
 	{
-		PageDelegates.OnRemovingPage.Broadcast(FDocumentMutatePageArgs { InPageID });
+		if (bBroadcastNotify)
+		{
+			PageDelegates.OnRemovingPage.Broadcast(FDocumentMutatePageArgs{ InPageID });
+		}
 
 		PageNodeDelegates.Remove(InPageID);
 		PageEdgeDelegates.Remove(InPageID);

@@ -97,7 +97,7 @@ namespace Metasound::Frontend
 		FEdgeModifyDelegates EdgeDelegates;
 
 		void AddPageDelegates(const FGuid& InPageID);
-		void RemovePageDelegates(const FGuid& InPageID);
+		void RemovePageDelegates(const FGuid& InPageID, bool bBroadcastNotify = true);
 
 	private:
 		TSortedMap<FGuid, FNodeModifyDelegates> PageNodeDelegates;
