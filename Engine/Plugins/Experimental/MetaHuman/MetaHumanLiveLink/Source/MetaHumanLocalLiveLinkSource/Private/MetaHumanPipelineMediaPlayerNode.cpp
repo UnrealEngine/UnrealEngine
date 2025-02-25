@@ -159,6 +159,96 @@ void FMediaPlayerNode::ConvertSample(const FIntPoint& InRes, const int32 InStrid
 			});
 		}
 	}
+	else if (InFormat == EMediaTextureSampleFormat::YUVv210)
+	{
+		ParallelFor(InRes.Y, [&](int32 Y)
+		{
+			const uint8* SampleData = InVideoSampleData;
+			SampleData += Y * InStride;
+
+			uint8* RGBData = OutImage.Data.GetData();
+			RGBData += Y * InRes.X * 4;
+
+			for (int32 X = 0; X < InRes.X; X += 6)
+			{
+				// Sample is 128 bits. Thats 12 values where each is 10 bits. Those 12
+				// values (UYVY x 3) make 6 pixels.
+				// 10 bit values are downsized to 8 bit.
+				// See https://wiki.multimedia.cx/index.php/V210
+
+				double R, G, B;
+				uint32* SampleData32 = (uint32*) SampleData;
+
+				uint8 U8 = (SampleData32[0] >> 2);
+				uint8 Y8 = (SampleData32[0] >> 12);
+				uint8 V8 = (SampleData32[0] >> 22);
+
+				RGBfromYUV(R, G, B, Y8, U8, V8);
+
+				RGBData[0] = B;
+				RGBData[1] = G;
+				RGBData[2] = R;
+				RGBData[3] = 255;
+				RGBData += 4;
+
+				Y8 = (SampleData32[1] >> 2);
+
+				RGBfromYUV(R, G, B, Y8, U8, V8);
+
+				RGBData[0] = B;
+				RGBData[1] = G;
+				RGBData[2] = R;
+				RGBData[3] = 255;
+				RGBData += 4;
+
+				U8 = (SampleData32[1] >> 12);
+				Y8 = (SampleData32[1] >> 22);
+				V8 = (SampleData32[2] >> 2);
+
+				RGBfromYUV(R, G, B, Y8, U8, V8);
+
+				RGBData[0] = B;
+				RGBData[1] = G;
+				RGBData[2] = R;
+				RGBData[3] = 255;
+				RGBData += 4;
+
+				Y8 = (SampleData32[2] >> 12);
+
+				RGBfromYUV(R, G, B, Y8, U8, V8);
+
+				RGBData[0] = B;
+				RGBData[1] = G;
+				RGBData[2] = R;
+				RGBData[3] = 255;
+				RGBData += 4;
+
+				U8 = (SampleData32[2] >> 22);
+				Y8 = (SampleData32[3] >> 2);
+				V8 = (SampleData32[3] >> 12);
+
+				RGBfromYUV(R, G, B, Y8, U8, V8);
+
+				RGBData[0] = B;
+				RGBData[1] = G;
+				RGBData[2] = R;
+				RGBData[3] = 255;
+				RGBData += 4;
+
+				Y8 = (SampleData32[3] >> 22);
+
+				RGBfromYUV(R, G, B, Y8, U8, V8);
+
+				RGBData[0] = B;
+				RGBData[1] = G;
+				RGBData[2] = R;
+				RGBData[3] = 255;
+				RGBData += 4;
+
+				SampleData += 16; // 128 bits
+			}
+		});
+	}
 	else
 	{
 		check(false);

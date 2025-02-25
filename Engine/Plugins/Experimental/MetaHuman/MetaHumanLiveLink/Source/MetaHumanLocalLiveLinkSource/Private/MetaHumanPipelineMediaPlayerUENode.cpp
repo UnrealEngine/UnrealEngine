@@ -249,7 +249,8 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 		if (VideoSample->GetFormat() != EMediaTextureSampleFormat::CharNV12 &&
 			VideoSample->GetFormat() != EMediaTextureSampleFormat::CharYUY2 &&
 			VideoSample->GetFormat() != EMediaTextureSampleFormat::CharUYVY &&
-			VideoSample->GetFormat() != EMediaTextureSampleFormat::CharBGRA)
+			VideoSample->GetFormat() != EMediaTextureSampleFormat::CharBGRA &&
+			!(VideoSample->GetFormat() == EMediaTextureSampleFormat::YUVv210 && VideoSample->GetOutputDim().X % 6 == 0))
 		{
 			InPipelineData->SetErrorNodeCode(ErrorCode::UnsupportedVideoFormat);
 			InPipelineData->SetErrorNodeMessage(FString::Printf(TEXT("Unsupported video format %i"), (int32)VideoSample->GetFormat()));
