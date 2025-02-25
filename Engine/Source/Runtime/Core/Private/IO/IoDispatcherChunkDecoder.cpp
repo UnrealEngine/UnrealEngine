@@ -64,7 +64,7 @@ bool FIoDispatcherChunkBlockDecoder::TryRetractAndExecuteDecodeTasks()
 		{
 			if (ContextIndex >= DecodeContexts.Num())
 			{
-				break;
+				return false; // nothing else to do
 			}
 			UE::TUniqueLock Lock(Mutex);
 			Task = DecodeContexts[ContextIndex].Task;
