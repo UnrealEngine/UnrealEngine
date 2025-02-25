@@ -9,6 +9,7 @@
 #include "EditorInteractiveGizmoSelectionBuilder.h"
 #include "EditorInteractiveGizmoSubsystem.h"
 #include "EditorModeManager.h"
+#include "EdModeInteractiveToolsContext.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
@@ -18,6 +19,7 @@
 #include "Misc/AssertionMacros.h"
 #include "SceneView.h"
 #include "ShowFlags.h"
+#include "Snapping/EditorSnappingManager.h"
 #include "Templates/Casts.h"
 #include "ToolContextInterfaces.h"
 #include "EditorGizmos/TransformGizmo.h"
@@ -87,11 +89,26 @@ void UEditorInteractiveGizmoManager::InitializeWithEditorModeManager(IToolsConte
 {
 	Super::Initialize(QueriesAPIIn, TransactionsAPIIn, InputRouterIn);
 	EditorModeManager = InEditorModeManager;
-}
 
+	UModeManagerInteractiveToolsContext* InteractiveToolsContext = EditorModeManager->GetInteractiveToolsContext();
+	check(InteractiveToolsContext);
+
+	if (InteractiveToolsContext)
+	{
+		UE::Editor::Gizmos::RegisterSceneSnappingManager(InteractiveToolsContext);
+	}
+}
 
 void UEditorInteractiveGizmoManager::Shutdown()
 {
+	if (EditorModeManager)
+	{
+		if (const UModeManagerInteractiveToolsContext* InteractiveToolsContext = EditorModeManager->GetInteractiveToolsContext())
+		{
+			UE::Editor::Gizmos::DeregisterSceneSnappingManager(InteractiveToolsContext);
+		}
+	}
+
 	Registry->Shutdown();
 	Super::Shutdown();
 }

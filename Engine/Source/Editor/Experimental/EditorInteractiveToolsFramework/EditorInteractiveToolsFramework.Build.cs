@@ -39,8 +39,9 @@ public class EditorInteractiveToolsFramework : ModuleRules
 				"StaticMeshDescription",
                 "EditorSubsystem",
                 "TypedElementRuntime",
-                "AnimationCore"
-				// ... add private dependencies that you statically link with here ...	
+                "AnimationCore",
+                "ViewportSnapping", // For ISnappingPolicy support
+                // ... add private dependencies that you statically link with here ...
 			}
             );
 	}

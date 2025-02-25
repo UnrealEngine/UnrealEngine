@@ -3,6 +3,7 @@
 #include "WidgetModeManager.h"
 
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "Snapping/EditorSnappingManager.h"
 #include "ToolContexts/WidgetToolsContext.h"
 
 //////////////////////////////////////////////////////////////////////////
@@ -15,6 +16,7 @@ FWidgetModeManager::FWidgetModeManager()
 	if (UObjectInitialized())
 	{
 		UE::EditorTransformGizmoUtil::UnregisterTransformGizmoContextObject(this);
+		UE::Editor::Gizmos::DeregisterSceneSnappingManager(InteractiveToolsContext);
 		InteractiveToolsContext->ShutdownContext();
 		InteractiveToolsContext = nullptr;
 	}
@@ -23,6 +25,7 @@ FWidgetModeManager::FWidgetModeManager()
 	InteractiveToolsContext = CachedWidgetToolContext;
 	InteractiveToolsContext->InitializeContextWithEditorModeManager(this);
 	UE::EditorTransformGizmoUtil::RegisterTransformGizmoContextObject(this);
+	UE::Editor::Gizmos::RegisterSceneSnappingManager(InteractiveToolsContext);
 }
 
 bool FWidgetModeManager::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent)

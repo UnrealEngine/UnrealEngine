@@ -702,7 +702,7 @@ RealType GizmoMath::SnapToIncrement(RealType Value, RealType Increment)
 	Value = FMath::Abs(Value);
 	int IntIncrement = (int)(Value / Increment);
 	RealType Remainder = (RealType)fmod(Value, Increment);
-	if (Remainder > IntIncrement / 2)
+	if (Remainder > Increment / 2)
 	{
 		++IntIncrement;
 	}

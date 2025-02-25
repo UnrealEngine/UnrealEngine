@@ -628,8 +628,11 @@ protected:
 	/** Get screen-space axis based on a world space axis */
 	FVector2D GetWorldToScreenRotateAxisDir(const FInputDeviceRay& InPressPos, const FVector& InWorldAxis);
 
-	/** Compute rotate delta based on screen-space start/end positions */
-	virtual FQuat ComputeAxisRotateDelta(const FVector2D& InStartPos, const FInputDeviceRay& InDragPos);
+	/** Compute angle (degrees) delta based on screen-space start/end positions. Intended to be used in combination with ComputeAxisRotateDelta */
+	virtual double ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos, const FInputDeviceRay& InDragPos);
+
+	/** Compute rotate delta based on screen-space angle delta (in degrees) */
+	virtual FQuat ComputeAxisRotateDelta(const double& InDeltaAngle);
 
 	/** Compute gimbal rotate delta based on screen-space start/end positions */
 	FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos);
@@ -760,6 +763,11 @@ protected:
 	bool PositionSnapFunction(const FVector& WorldPosition, FVector& SnappedPositionOut) const;
 	FQuat RotationSnapFunction(const FQuat& DeltaRotation) const;
 
+	void SnapTranslateDelta(FVector& InOutWorldDelta) const;
+	void SnapRotateDelta(FQuat& InOutWorldDelta) const;
+	void SnapRotateAngleDelta(double& InOutAngleDelta) const;
+	void SnapScaleDelta(FVector& InOutLocalScaleDelta) const;
+
 	// Get max part identifier.
 	virtual uint32 GetMaxPartIdentifier() const;
 
@@ -854,11 +862,11 @@ protected:
 
 	/** Active interaction start hit param (only valid between state target BeginModify/EndModify) */
 	UPROPERTY()
-	float InteractionAxisStartParam;
+	double InteractionAxisStartParam;
 
 	/** Active interaction current hit param (only valid between state target BeginModify/EndModify) */
 	UPROPERTY()
-	float InteractionAxisCurrParam;
+	double InteractionAxisCurrParam;
 
 	/** Active world space planar origin (only valid between state target BeginModify/EndModify) */
 	UPROPERTY()
@@ -890,11 +898,11 @@ protected:
 
 	/** Active interaction rotation start angle (only valid between state target BeginModify/EndModify) */
 	UPROPERTY()
-	float InteractionStartAngle;
+	double InteractionStartAngle;
 
 	/** Active interaction rotation curr angle (only valid between state target BeginModify/EndModify) */
 	UPROPERTY()
-	float InteractionCurrAngle;
+	double InteractionCurrAngle;
 
 	/** Active interaction screen axis dir (only valid between state target BeginModify/EndModify) */
 	UPROPERTY()

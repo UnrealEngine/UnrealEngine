@@ -128,7 +128,9 @@ enum class EToolContextCoordinateSystem : uint8
 	/** World space coordinate system */
 	World = 0,
 	/** Local coordinate system */
-	Local = 1
+	Local = 1,
+	/** Screen space coordinate system */
+	Screen = 2
 };
 
 

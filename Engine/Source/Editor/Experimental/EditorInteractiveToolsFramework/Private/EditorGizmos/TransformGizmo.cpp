@@ -21,6 +21,7 @@
 #include "Behaviors/MultiButtonClickDragBehavior.h"
 #include "Intersection/IntersectionUtil.h"
 #include "PrimitiveDrawingUtils.h"
+#include "SceneQueries/SceneSnappingManager.h"
 
 #define LOCTEXT_NAMESPACE "UTransformGizmo"
 
@@ -1897,6 +1898,155 @@ void UTransformGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 	SetModeLastHitPart(EGizmoTransformMode::Translate, LastHitPart);
 }
 
+void UTransformGizmo::SnapTranslateDelta(FVector& InOutWorldDelta) const
+{
+	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
+	if (!GizmoManager)
+	{
+		return;
+	}
+	
+	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
+	if (!QueriesAPI)
+	{
+		return;
+	}
+
+	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
+	{
+		FSceneSnapQueryRequest SnapRequest;
+		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
+		SnapRequest.RequestType = ESceneSnapQueryType::Position;
+		SnapRequest.AxisList = InteractionAxisList;
+
+		FVector PositionToSnap = InOutWorldDelta;
+		if (SnapRequest.RequestCoordinateSpace == EToolContextCoordinateSystem::Local)
+		{
+			// Convert the delta to local space
+			const FQuat Rotation = ActiveTarget->GetTransform().GetRotation();
+			PositionToSnap = Rotation.Inverse() * InOutWorldDelta;
+		}
+
+		SnapRequest.Position = PositionToSnap;
+
+		TArray<FSceneSnapQueryResult> SnapResults;
+		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
+		{
+			check(!SnapResults.IsEmpty());
+			const FSceneSnapQueryResult& SnapResult = SnapResults[0];
+
+			// Convert the delta back to the desired space
+			if (SnapResult.GetCoordinateSpace(SnapRequest) == EToolContextCoordinateSystem::Local)
+			{
+				const FQuat Rotation = ActiveTarget->GetTransform().GetRotation();
+				InOutWorldDelta = Rotation * SnapResult.Position;
+			}
+			else
+			{
+				InOutWorldDelta = SnapResult.Position;
+			}
+		}
+	}
+}
+
+void UTransformGizmo::SnapRotateDelta(FQuat& InOutWorldDelta) const
+{
+	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
+	if (!GizmoManager)
+	{
+		return;
+	}
+
+	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
+	if (!QueriesAPI)
+	{
+		return;
+	}
+
+	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
+	{
+		FSceneSnapQueryRequest SnapRequest;
+		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
+		SnapRequest.RequestType = ESceneSnapQueryType::Rotation;
+		SnapRequest.AxisList = InteractionAxisList;
+		SnapRequest.DeltaRotation = InOutWorldDelta;
+
+		TArray<FSceneSnapQueryResult> SnapResults;
+		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
+		{
+			check(!SnapResults.IsEmpty());
+
+			InOutWorldDelta = SnapResults[0].DeltaRotation;
+		}
+	}
+}
+
+void UTransformGizmo::SnapRotateAngleDelta(double& InOutAngleDelta) const
+{
+	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
+	if (!GizmoManager)
+	{
+		return;
+	}
+
+	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
+	if (!QueriesAPI)
+	{
+		return;
+	}
+
+	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
+	{
+		FSceneSnapQueryRequest SnapRequest;
+		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
+		SnapRequest.RequestType = ESceneSnapQueryType::RotationAngle;
+		SnapRequest.AxisList = InteractionAxisList;
+		SnapRequest.RotationAngle = InOutAngleDelta;
+
+		TArray<FSceneSnapQueryResult> SnapResults;
+		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
+		{
+			check(!SnapResults.IsEmpty());
+
+			InOutAngleDelta = SnapResults[0].RotationAngle;
+		}
+	}
+}
+
+void UTransformGizmo::SnapScaleDelta(FVector& InOutLocalScaleDelta) const
+{
+	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
+	if (!GizmoManager)
+	{
+		return;
+	}
+
+	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
+	if (!QueriesAPI)
+	{
+		return;
+	}
+
+	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
+	{
+		FSceneSnapQueryRequest SnapRequest;
+
+		// Scale should always be in local space
+		SnapRequest.RequestCoordinateSpace = EToolContextCoordinateSystem::Local;
+		SnapRequest.RequestType = ESceneSnapQueryType::Scale;
+		SnapRequest.AxisList = InteractionAxisList;
+		SnapRequest.Scale = InOutLocalScaleDelta;
+
+		TArray<FSceneSnapQueryResult> SnapResults;
+		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
+		{
+			check(!SnapResults.IsEmpty());
+
+			InOutLocalScaleDelta = SnapResults[0].Scale;
+		}
+	}
+}
+
 void UTransformGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 {
 	// indirect manipulation uses a 2D projection approach instead of plane intersection
@@ -1927,14 +2077,16 @@ void UTransformGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 		FVector HitPoint = DragPos.WorldRay.Origin + DragPos.WorldRay.Direction * HitDepth;
 
 		const FVector DeltaToStart = HitPoint-InteractionPlanarStartPoint;
-		const FVector AxisToRemove = NormalToRemove * FVector::DotProduct(DeltaToStart, NormalToRemove); 
+		const FVector AxisToRemove = NormalToRemove * FVector::DotProduct(DeltaToStart, NormalToRemove);
 		
 		HitPoint -= AxisToRemove;
 	
-		const FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
+		FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
 
+		SnapTranslateDelta(Delta);
 		ApplyTranslateDelta(Delta);
-		InteractionPlanarCurrPoint = HitPoint;
+
+		InteractionPlanarCurrPoint += Delta;
 	}
 }
 
@@ -1992,9 +2144,10 @@ void UTransformGizmo::OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos)
 	if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
 	{
 		const FVector HitPoint = DragPos.WorldRay.Origin + DragPos.WorldRay.Direction * HitDepth;
-		const FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
+		FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
+		SnapTranslateDelta(Delta);
 		ApplyTranslateDelta(Delta);
-		InteractionPlanarCurrPoint = HitPoint;
+		InteractionPlanarCurrPoint += Delta;
 	}
 }
 
@@ -2138,6 +2291,7 @@ void UTransformGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 	InteractionScreenEndPos += ScreenDelta;
 
 	FVector ScaleDelta = ComputeScaleDelta(InteractionScreenStartPos, InteractionScreenEndPos, ScreenDelta);
+	SnapScaleDelta(ScaleDelta);
 
 	if (ScaleDelta.X != 0.0 || ScaleDelta.Y != 0.0 || ScaleDelta.Z != 0.0)
 	{
@@ -2400,9 +2554,15 @@ void UTransformGizmo::OnClickDragRotateAxis(const FInputDeviceRay& DragPos)
 	{
 	case EAxisRotateMode::Pull:
 	{
-		const FQuat DeltaRot = ComputeAxisRotateDelta(InteractionScreenCurrPos, DragPos);
+		double DeltaAngle = FMath::DegreesToRadians(ComputeAxisRotateDeltaAngle(InteractionScreenCurrPos, DragPos));
+		SnapRotateAngleDelta(DeltaAngle);
+
+		const FQuat DeltaRot = ComputeAxisRotateDelta(FMath::RadiansToDegrees(DeltaAngle));
+
 		ApplyRotateDelta(DeltaRot);
+
 		InteractionScreenCurrPos = DragPos.ScreenPosition;
+
 		break;
 	}
 	case EAxisRotateMode::Arc:
@@ -2411,12 +2571,19 @@ void UTransformGizmo::OnClickDragRotateAxis(const FInputDeviceRay& DragPos)
 		if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
 		{
 			const FVector HitPoint = DragPos.WorldRay.Origin + DragPos.WorldRay.Direction * HitDepth;
-			const float HitAngle = GizmoMath::ComputeAngleInPlane(HitPoint,
+			double HitAngle = GizmoMath::ComputeAngleInPlane(HitPoint,
 				InteractionPlanarOrigin, InteractionPlanarNormal, InteractionPlanarAxisX, InteractionPlanarAxisY);
 
-			const FQuat Delta = ComputeAngularRotateDelta(InteractionCurrAngle, HitAngle);
-	
+			double HitAngleDelta = HitAngle - InteractionCurrAngle;
+			SnapRotateAngleDelta(HitAngleDelta);
+
+			// Reapply the (potentially) snapped delta angle
+			HitAngle = InteractionCurrAngle + HitAngleDelta;
+
+			FQuat Delta = ComputeAngularRotateDelta(InteractionCurrAngle, HitAngle);
+
 			ApplyRotateDelta(Delta);
+
 			InteractionCurrAngle = HitAngle;
 		}
 		break;
@@ -2427,7 +2594,7 @@ void UTransformGizmo::OnClickDragRotateAxis(const FInputDeviceRay& DragPos)
 	}
 }
 
-FQuat UTransformGizmo::ComputeAxisRotateDelta(const FVector2D& InStartPos, const FInputDeviceRay& InDragPos)
+double UTransformGizmo::ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos, const FInputDeviceRay& InDragPos)
 {
 	FVector2D DragDir = InDragPos.ScreenPosition - InStartPos;
 
@@ -2443,15 +2610,19 @@ FQuat UTransformGizmo::ComputeAxisRotateDelta(const FVector2D& InStartPos, const
 		}
 		bTrySwitchingToNormalPull = false;
 	}
-	
+
 	const FVector2D DragDirToRemove = NormalProjectionToRemove * FVector2D::DotProduct(DragDir, NormalProjectionToRemove);
 	DragDir -= DragDirToRemove;
 
-	const double Delta = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir) * 0.25;
+	return FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir) * 0.25;
+}
+
+FQuat UTransformGizmo::ComputeAxisRotateDelta(const double& InDeltaAngle)
+{
 	FRotator DeltaRot(
-		InteractionAxisList == EAxisList::Y ? Delta : 0.0,
-		InteractionAxisList == EAxisList::Z ? Delta : 0.0,
-		InteractionAxisList == EAxisList::X ? Delta : 0.0);
+		InteractionAxisList == EAxisList::Y ? InDeltaAngle : 0.0,
+		InteractionAxisList == EAxisList::Z ? InDeltaAngle : 0.0,
+		InteractionAxisList == EAxisList::X ? InDeltaAngle : 0.0);
 
 	auto GetCoordinateSystem = [&]()
 	{
@@ -2572,8 +2743,9 @@ void UTransformGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragP
 	{
 	case EAxisRotateMode::Pull:
 		{
-			const FQuat DeltaRot = ComputeGimbalRotateDelta(InteractionScreenCurrPos, InDragPos.ScreenPosition);
+			FQuat DeltaRot = ComputeGimbalRotateDelta(InteractionScreenCurrPos, InDragPos.ScreenPosition);
 			ApplyRotateDelta(DeltaRot);
+			SnapRotateDelta(DeltaRot);
 			InteractionScreenCurrPos = InDragPos.ScreenPosition;
 			break;
 		}
@@ -2583,10 +2755,16 @@ void UTransformGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragP
 			if (GetRayParamIntersectionWithInteractionPlane(InDragPos, HitDepth))
 			{
 				const FVector HitPoint = InDragPos.WorldRay.Origin + InDragPos.WorldRay.Direction * HitDepth;
-				const float HitAngle = GizmoMath::ComputeAngleInPlane(HitPoint,
+				double HitAngle = GizmoMath::ComputeAngleInPlane(HitPoint,
 					InteractionPlanarOrigin, InteractionPlanarNormal, InteractionPlanarAxisX, InteractionPlanarAxisY);
 
-				const float DeltaAngle = FMath::RadiansToDegrees(InteractionCurrAngle - HitAngle);
+				double HitAngleDelta = HitAngle - InteractionCurrAngle;
+				SnapRotateAngleDelta(HitAngleDelta);
+
+				// Reapply the (potentially) snapped delta angle
+				HitAngle = InteractionCurrAngle + HitAngleDelta;
+
+				const double DeltaAngle = FMath::RadiansToDegrees(InteractionCurrAngle - HitAngle);
 				const FVector DeltaRot(
 					InteractionAxisList == EAxisList::X ? DeltaAngle : 0.0,
 					InteractionAxisList == EAxisList::Y ? DeltaAngle : 0.0,
@@ -2594,7 +2772,7 @@ void UTransformGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragP
 	
 				static constexpr bool bUseUEHandyness = true;
 				const FQuat Delta = AnimationCore::QuatFromEuler(DeltaRot, GetRotationContext().RotationOrder, bUseUEHandyness);
-	
+
 				ApplyRotateDelta(Delta);
 				InteractionCurrAngle = HitAngle;
 			}
@@ -2668,24 +2846,35 @@ void UTransformGizmo::OnClickDragScreenSpaceRotate(const FInputDeviceRay& InDrag
 		const FVector2D DragDirToRemove = NormalProjectionToRemove * FVector2D::DotProduct(DragDir, NormalProjectionToRemove);
 		DragDir -= DragDirToRemove;
 
-		const double Delta = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir);
-		const FQuat DeltaRotAxis(InteractionPlanarNormal, FMath::DegreesToRadians(Delta));
+		double DeltaAngle = FMath::DegreesToRadians(FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir));
+		SnapRotateAngleDelta(DeltaAngle);
+
+		const FQuat DeltaRotAxis(InteractionPlanarNormal, DeltaAngle);
 
 		ApplyRotateDelta(DeltaRotAxis);
+
 		InteractionScreenCurrPos = InDragPos.ScreenPosition;
+
 		return;
 	}
-	
+
 	FVector::FReal HitDepth;
 	if (GetRayParamIntersectionWithInteractionPlane(InDragPos, HitDepth))
 	{
 		const FVector HitPoint = InDragPos.WorldRay.Origin + InDragPos.WorldRay.Direction * HitDepth;
-		const float HitAngle = GizmoMath::ComputeAngleInPlane(HitPoint,
+		double HitAngle = GizmoMath::ComputeAngleInPlane(HitPoint,
 			InteractionPlanarOrigin, InteractionPlanarNormal, InteractionPlanarAxisX, InteractionPlanarAxisY);
 
+		double HitAngleDelta = HitAngle - InteractionCurrAngle;
+		SnapRotateAngleDelta(HitAngleDelta);
+
+		// Reapply the (potentially) snapped delta angle
+		HitAngle = InteractionCurrAngle + HitAngleDelta;
+
 		const FQuat Delta = ComputeAngularRotateDelta(InteractionCurrAngle, HitAngle);
-		
+
 		ApplyRotateDelta(Delta);
+
 		InteractionCurrAngle = HitAngle;
 	}
 }
@@ -2838,9 +3027,10 @@ void UTransformGizmo::OnClickDragArcBallRotate(const FInputDeviceRay& DragPos)
 	const FQuat FinalRotation = DeltaQ * StartRotation;
 	const FQuat InvCurrentRot = CurrentRotation.Inverse();
 	
-	const FQuat DeltaRot = (FinalRotation * InvCurrentRot).GetNormalized();
+	FQuat DeltaRot = (FinalRotation * InvCurrentRot).GetNormalized();
 	if (!DeltaRot.IsIdentity())
 	{
+		SnapRotateDelta(DeltaRot);
 		ApplyRotateDelta(DeltaRot);
 		CurrentRotation = DeltaRot * CurrentRotation; 
 	}

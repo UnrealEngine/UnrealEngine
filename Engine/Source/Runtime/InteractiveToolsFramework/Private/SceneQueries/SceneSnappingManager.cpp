@@ -90,8 +90,15 @@ void FSceneHitQueryResult::InitializeHitResult(const FSceneHitQueryRequest& From
 	// initialize .Time? Need start/end for that...
 }
 
+EToolContextCoordinateSystem FSceneSnapQueryRequest::GetResultCoordinateSpace() const
+{
+	return ResultCoordinateSpace.Get(RequestCoordinateSpace);
+}
 
-
+EToolContextCoordinateSystem FSceneSnapQueryResult::GetCoordinateSpace(const FSceneSnapQueryRequest& InFromRequest) const
+{
+	return CoordinateSpace.Get(InFromRequest.GetResultCoordinateSpace());
+}
 
 USceneSnappingManager* USceneSnappingManager::Find(UInteractiveToolManager* ToolManager)
 {
