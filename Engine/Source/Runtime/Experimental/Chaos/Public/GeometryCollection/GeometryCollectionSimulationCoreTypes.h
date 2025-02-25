@@ -82,7 +82,7 @@ struct FSharedSimulationSizeSpecificData
 //
 //
 //
-enum ESimulationInitializationState : uint8 { Unintialized = 0, Activated, Created, Initialized };
+enum class ESimulationInitializationState : uint8 { Unintialized = 0, Activated, Created, Initialized };
 
 
 /**

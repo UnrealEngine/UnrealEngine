@@ -43,7 +43,7 @@ struct FDamageCollector;
 class FPhysScene_Chaos;
 class AISMPoolActor;
 class IGeometryCollectionExternalRenderInterface;
-enum ESimulationInitializationState : uint8;
+enum class ESimulationInitializationState : uint8;
 enum class EClusterConnectionTypeEnum : uint8;
 enum class EInitialVelocityTypeEnum : uint8;
 enum class EObjectStateTypeEnum : uint8;
