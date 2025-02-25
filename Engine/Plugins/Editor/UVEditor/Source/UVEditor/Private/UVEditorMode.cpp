@@ -653,7 +653,10 @@ void UUVEditorMode::RegisterActions()
 			FExecuteAction::CreateWeakLambda(Action, [this, Action]() 
 			{
 				// If we're activating from some other selection tool, go ahead and switch to the regular one
-				ActivateDefaultTool();
+				if (!IsDefaultToolActive())
+				{
+					ActivateDefaultTool();
+				}
 
 				Action->ExecuteAction();
 				for (const FUVToolSelection& Selection : SelectionAPI->GetSelections())
