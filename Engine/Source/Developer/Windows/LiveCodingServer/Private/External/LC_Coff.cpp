@@ -19,7 +19,6 @@
 // BEGIN EPIC MOD
 #include "LC_Allocators.h"
 #include "LC_Assert.h"
-#include "LC_Vfs.h"
 #include <algorithm>
 // END EPIC MOD
 
@@ -39,14 +38,9 @@ namespace coff
 {
 	ObjFile* OpenObj(const wchar_t* filename)
 	{
-		// BEGIN EPIC MOD
-		Filesystem::Path temp;
-		filename = Filesystem::Devirtualize(filename, temp);
-		// END EPIC MOD
-
 		ObjFile* objFile = LC_NEW(&g_objFileAllocator, ObjFile);
 		objFile->filename = string::ToUtf8String(filename);
-		objFile->memoryFile = Filesystem::OpenMemoryMappedFile(filename, Filesystem::OpenMode::READ, true);
+		objFile->memoryFile = Filesystem::OpenMemoryMappedFile(filename, Filesystem::OpenMode::READ);
 
 		return objFile;
 	}
@@ -289,7 +283,10 @@ namespace coff
 		using CoffAuxSymbol = typename coffDetail::CoffType::TypeMap<Type>::AuxSymbolType;
 
 		RawCoffType* rawCoff = new RawCoffType;
-		rawCoff->size = Filesystem::GetMemoryMappedSize(file->memoryFile);
+		{
+			const Filesystem::PathAttributes& attributes = Filesystem::GetAttributes(string::ToWideString(file->filename).c_str());
+			rawCoff->size = Filesystem::GetSize(attributes);
+		}
 		rawCoff->type = RawCoffType::TYPE;
 
 		const void* objFileBase = Filesystem::GetMemoryMappedFileData(file->memoryFile);

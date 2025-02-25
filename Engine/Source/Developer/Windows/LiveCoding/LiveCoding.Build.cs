@@ -11,7 +11,6 @@ public class LiveCoding : ModuleRules
 		PrivateDependencyModuleNames.Add("CoreUObject");
 		PrivateDependencyModuleNames.Add("Settings");
 		PrivateDependencyModuleNames.Add("BuildSettings");
-		PrivateDependencyModuleNames.Add("OodleDataCompression");
 
 		if (Target.bCompileAgainstEngine)
 		{

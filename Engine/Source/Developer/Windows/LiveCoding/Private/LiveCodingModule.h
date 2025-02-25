@@ -63,7 +63,6 @@ private:
 	void StartLiveCodingAsync(ELiveCodingStartupMode StartupMode);
 	bool SetupConsolePath();
 	bool StartLiveCoding(ELiveCodingStartupMode StartupMode);
-	void StopLiveCoding();
 	void OnModulesChanged(FName ModuleName, EModuleChangeReason Reason);
 	void UpdateModules(bool bAllowStarting);
 	bool ShouldPreloadModule(const TSet<FName>& PreloadedFileNames, const FString& FullFilePath) const;
@@ -144,7 +143,5 @@ private:
 #else
 	TUniquePtr<FNullReload> Reload;
 #endif
-
-	void* GlobalMutex = NULL;
 };
 

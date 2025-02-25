@@ -24,6 +24,12 @@ class ModulePatch;
 class LiveProcess;
 class VirtualMemoryRange;
 
+struct VfsEntry
+{
+	std::wstring virtualPath;
+	std::wstring localPath;
+};
+
 class LiveModule
 {
 public:
@@ -82,7 +88,7 @@ public:
 	// in EXTERNAL_BUILD_SYSTEM mode, this does not compile files but builds a patch containing modified .objs, loading the patch into the host application.
 	// optionally, an array of modified or new .objs can be given in this mode, which builds a patch containing these files, not checking for any other modifications.
 	// BEGIN EPIC MOD
-	ErrorType::Enum Update(FileAttributeCache* fileCache, DirectoryCache* directoryCache, UpdateType::Enum updateType, const types::vector<symbols::ModifiedObjFile>& modifiedOrNewObjFiles, const types::vector<std::wstring>& additionalLibraries);
+	ErrorType::Enum Update(FileAttributeCache* fileCache, DirectoryCache* directoryCache, UpdateType::Enum updateType, const types::vector<symbols::ModifiedObjFile>& modifiedOrNewObjFiles, const types::vector<std::wstring>& additionalLibraries, const types::vector<VfsEntry>& vfsEntries);
 	// END EPIC MOD
 	bool InstallCompiledPatches(LiveProcess* liveProcess, void* originalModuleBase);
 

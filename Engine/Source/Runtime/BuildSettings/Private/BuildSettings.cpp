@@ -116,9 +116,4 @@ namespace BuildSettings
 	{
 		return UE_VFS_PATHS;
 	}
-
-	const TCHAR* GetVfsPathsWide()
-	{
-		return TEXT(UE_VFS_PATHS);
-	}
 }

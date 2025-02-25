@@ -539,8 +539,9 @@ namespace
 	};
 
 
-	template <typename T>
-	static types::vector<symbols::ObjPath> UpdateCoffCache(const T& compilands, CoffCache<coff::CoffDB>* coffCache, CacheUpdate::Enum updateType, const types::vector<symbols::ModifiedObjFile>& modifiedOrNewObjFiles)
+	// EPIC MOD - Added VfsToLocal
+	template <typename T, typename VfsToLocalFunc>
+	static types::vector<symbols::ObjPath> UpdateCoffCache(const VfsToLocalFunc& vfsToLocal, const T& compilands, CoffCache<coff::CoffDB>* coffCache, CacheUpdate::Enum updateType, const types::vector<symbols::ModifiedObjFile>& modifiedOrNewObjFiles)
 	{
 		LC_LOG_INDENT_DEV;
 
@@ -567,11 +568,13 @@ namespace
 			{
 				updatedCoffs.push_back(objPath);
 
-				auto task = scheduler::CreateTask(taskRoot, [objPath, wideObjPath, coffCache, compilandUniqueId]()
+				// EPIC MOD - Added VfsToLocal
+				auto task = scheduler::CreateTask(taskRoot, [objPath, wideObjPath, coffCache, compilandUniqueId, &vfsToLocal]()
 				{
 					LC_LOG_DEV("Updating COFF cache for file %s", objPath.c_str());
 
-					coff::ObjFile* objFile = coff::OpenObj(wideObjPath.c_str());
+					// EPIC MOD - Added VfsToLocal
+					coff::ObjFile* objFile = coff::OpenObj(vfsToLocal(wideObjPath).c_str());
 					if (objFile && objFile->memoryFile)
 					{
 						coff::CoffDB* database = coff::GatherDatabase(objFile, compilandUniqueId);
@@ -1352,8 +1355,9 @@ void LiveModule::UpdateDirectoryCache(DirectoryCache* cache)
 	}
 }
 
+
 // BEGIN EPIC MOD
-LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, DirectoryCache* directoryCache, UpdateType::Enum updateType, const types::vector<symbols::ModifiedObjFile>& modifiedOrNewObjFiles, const types::vector<std::wstring>& additionalLibraries)
+LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, DirectoryCache* directoryCache, UpdateType::Enum updateType, const types::vector<symbols::ModifiedObjFile>& modifiedOrNewObjFiles, const types::vector<std::wstring>& additionalLibraries, const types::vector<VfsEntry>& vfsEntries)
 // END EPIC MOD
 {
 	telemetry::Scope updateScope("Update live module");
@@ -1362,6 +1366,14 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 
 	// BEGIN EPIC MOD
 	GLiveCodingServer->GetStatusChangeDelegate().ExecuteIfBound(L"Checking modified files...");
+
+	auto VfsToLocal = [&](const std::wstring& path)
+		{
+			for (auto& entry : vfsEntries)
+				if (entry.virtualPath.compare(0, entry.virtualPath.size(), path, 0, entry.virtualPath.size()) == 0)
+					return entry.localPath + (path.data() + entry.virtualPath.size());
+			return path;
+		};
 	// END EPIC MOD
 
 	bool usesClang = false;
@@ -2027,13 +2039,14 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 		LC_LOG_DEV("Finding set of .obj files");
 		LC_LOG_INDENT_DEV;
 
+		// EPIC MOD - Changed to lambda to be able to access VfsToLocal
 		auto UpdateExternalSymbolsAndNeededFiles = [&]
 			(
 				const symbols::ObjPath& objPath, const symbols::Compiland* compiland, uint32_t compilandUniqueId, const types::StringMap<ImmutableString>& pchSymbolToCompilandName,
 				types::StringMap<CompilandInfo>& externalSymbols, types::StringSet& neededCompilands
 			)
 			{
-				coff::ObjFile* coffFile = coff::OpenObj(string::ToWideString(objPath).c_str());
+				coff::ObjFile* coffFile = coff::OpenObj(VfsToLocal(string::ToWideString(objPath)).c_str());
 				if (coffFile && coffFile->memoryFile)
 				{
 					coff::ExternalSymbolDB* externalSymbolDb = coff::GatherExternalSymbolDatabase(coffFile, compilandUniqueId);
@@ -2210,7 +2223,7 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 						// there is no entry yet for this COFF in the cache.
 						// this means that this .obj was not recompiled (otherwise it would have an entry already),
 						// but has been pulled in for the first time due to unresolved symbols.
-						auto task = scheduler::CreateTask(taskRoot, [this, objPath, &modifiedOrNewObjFiles]()
+						auto task = scheduler::CreateTask(taskRoot, [this, objPath, &modifiedOrNewObjFiles, &VfsToLocal]()
 						{
 							const symbols::Compiland* compiland = symbols::FindCompiland(m_compilandDB, objPath);
 							const std::wstring& wideObjPath = string::ToWideString(objPath);
@@ -2218,7 +2231,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 
 							LC_LOG_DEV("Need %s for the first time, updating COFF cache", objPath.c_str());
 
-							coff::ObjFile* objFile = coff::OpenObj(wideObjPath.c_str());
+							// EPIC MOD - Added VfsToLocal
+							coff::ObjFile* objFile = coff::OpenObj(VfsToLocal(wideObjPath).c_str());
 							if (objFile && objFile->memoryFile)
 							{
 								// note that even though we might be dealing with a single-part .obj of an amalgamated .obj
@@ -2281,7 +2295,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 
 
 	// update the COFF cache for all compiled files
-	UpdateCoffCache(m_compiledCompilands, m_coffCache, CacheUpdate::ALL, modifiedOrNewObjFiles);
+	// EPIC MOD - Added VfsToLocal
+	UpdateCoffCache(VfsToLocal, m_compiledCompilands, m_coffCache, CacheUpdate::ALL, modifiedOrNewObjFiles);
 
 	// BEGIN EPIC MOD
 	GLiveCodingServer->GetStatusChangeDelegate().ExecuteIfBound(L"Stripping COFFs...");
@@ -2314,7 +2329,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 
 			const uint32_t compilandUniqueId = symbols::GetCompilandId(compiland, wideObjPath.c_str(), modifiedOrNewObjFiles);
 
-			coff::ObjFile* objFile = coff::OpenObj(wideObjPath.c_str());
+			// EPIC MOD - Added VfsToLocal
+			coff::ObjFile* objFile = coff::OpenObj(VfsToLocal(wideObjPath).c_str());
 			if (objFile && objFile->memoryFile)
 			{
 				coff::RawCoff* rawCoff = coff::ReadRaw(objFile, compilandUniqueId);
@@ -2346,7 +2362,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 			// we need it after linking has finished  
 			{
 				const std::wstring bakPath = wideObjPath + L".bak";
-				Filesystem::Move(wideObjPath.c_str(), bakPath.c_str());
+				// EPIC MOD - Added VfsToLocal
+				Filesystem::Move(VfsToLocal(wideObjPath).c_str(), VfsToLocal(bakPath).c_str());
 			}
 
 			// remove linker directives which we don't want or need.
@@ -2918,7 +2935,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 				}
 			}
 
-			coff::WriteRaw(wideObjPath.c_str(), rawCoff, removalStrategy);
+			// EPIC MOD - Added VfsToLocal
+			coff::WriteRaw(VfsToLocal(wideObjPath).c_str(), rawCoff, removalStrategy);
 			coff::DestroyRaw(rawCoff);
 		}
 	}
@@ -2954,7 +2972,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 		const symbols::Compiland* compiland = compilandIt->second;
 		const uint32_t compilandUniqueId = symbols::GetCompilandId(compiland, wideObjPath.c_str(), modifiedOrNewObjFiles);
 
-		coff::ObjFile* coffFile = coff::OpenObj(wideObjPath.c_str());
+		// EPIC MOD - Added VfsToLocal
+		coff::ObjFile* coffFile = coff::OpenObj(VfsToLocal(wideObjPath).c_str());
 		
 		if (coffFile && coffFile->memoryFile)
 		{
@@ -3015,12 +3034,14 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 		pdbPath = string::Replace(originalPdbPath, L".pdb", patchInstanceStr + std::wstring(L".pdb"));
 		exePath = string::Replace(originalPdbPath, L".pdb", patchInstanceStr + std::wstring(L".exe"));
 		
-		const Filesystem::PathAttributes& pdbAttributes = Filesystem::GetAttributes(pdbPath.c_str());
-		const Filesystem::PathAttributes& exeAttributes = Filesystem::GetAttributes(exePath.c_str());
+		// EPIC MOD - Added VfsToLocal
+		const Filesystem::PathAttributes& pdbAttributes = Filesystem::GetAttributes(VfsToLocal(pdbPath).c_str());
+		const Filesystem::PathAttributes& exeAttributes = Filesystem::GetAttributes(VfsToLocal(exePath).c_str());
 
 		if (Filesystem::DoesExist(pdbAttributes))
 		{
-			if (!Filesystem::DeleteIfExists(pdbPath.c_str()))
+			// EPIC MOD - Added VfsToLocal
+			if (!Filesystem::DeleteIfExists(VfsToLocal(pdbPath).c_str()))
 			{
 				// PDB file could not be deleted
 				isExeOrPdbFileStillThere = true;
@@ -3029,7 +3050,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 		
 		if (Filesystem::DoesExist(exeAttributes))
 		{
-			if (!Filesystem::DeleteIfExists(exePath.c_str()))
+			// EPIC MOD - Added VfsToLocal
+			if (!Filesystem::DeleteIfExists(VfsToLocal(exePath).c_str()))
 			{
 				// EXE file could not be deleted
 				isExeOrPdbFileStillThere = true;
@@ -3157,9 +3179,9 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 	std::wstring linkerCommandLine;
 
 	// If there are vfs entries, we need to run the linker through ubacli with -vfs options to make sure linker result is the same as when running through UBT
-	if (!Filesystem::GetVfsEntries().empty())
+	if (!vfsEntries.empty())
 	{
-		for (auto& entry : Filesystem::GetVfsEntries())
+		for (auto& entry : vfsEntries)
 		{
 			linkerCommandLine += L" -vfs=\"" + entry.virtualPath + L";" + entry.localPath + L"\"";
 		}
@@ -3167,7 +3189,7 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 		linkerCommandLine += linkerPath.c_str();
 		linkerCommandLine += '\"';
 		linkerPath = *FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / L"Binaries/Win64/UnrealBuildAccelerator/x64/UbaCli.exe");
-		linkerWorkingDirectory = Filesystem::Devirtualize(linkerWorkingDirectory);
+		linkerWorkingDirectory = VfsToLocal(linkerWorkingDirectory);
 	}
 	else
 	{
@@ -3193,11 +3215,12 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 		const std::wstring originalPath(string::ToWideString(objPath));
 		const std::wstring bakPath = originalPath + L".bak";
 
-		const Filesystem::PathAttributes& attributes = Filesystem::GetAttributes(bakPath.c_str());
+		// BEGIN EPIC MOD - Added VfsToLocal
+		const Filesystem::PathAttributes& attributes = Filesystem::GetAttributes(VfsToLocal(bakPath).c_str());
 		if (Filesystem::DoesExist(attributes))
 		{
-			Filesystem::Delete(originalPath.c_str());
-			Filesystem::Move(bakPath.c_str(), originalPath.c_str());
+			Filesystem::Delete(VfsToLocal(originalPath).c_str());
+			Filesystem::Move(VfsToLocal(bakPath).c_str(), VfsToLocal(originalPath).c_str());
 		}
 		// END EPIC MOD
 	}
@@ -3258,7 +3281,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 	// END EPIC MOD
 
 	// try to load patch image
-	executable::Image* image = executable::OpenImage(exePath.c_str(), Filesystem::OpenMode::READ_WRITE);
+	// EPIC MOD - Added VfsToLocal
+	executable::Image* image = executable::OpenImage(VfsToLocal(exePath).c_str(), Filesystem::OpenMode::READ_WRITE);
 	if (!image)
 	{
 		LC_ERROR_USER("Cannot load patch executable %S", exePath.c_str());
@@ -3301,7 +3325,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 			const PerProcessData& data = processData[i];
 
 			commands::LoadPatch cmd = {};
-			wcscpy_s(cmd.path, Filesystem::Devirtualize(exePath).c_str());
+			// EPIC MOD - Added VfsToLocal
+			wcscpy_s(cmd.path, VfsToLocal(exePath).c_str());
 
 #if LC_64_BIT
 			// before doing anything further, we need to ensure that the patch can be loaded into the address space at a suitable location.
@@ -3328,14 +3353,16 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 			{
 				// this image needs to be copied. create a new name based on the process ID, which must be unique
 				rebasedExePath = string::Replace(rebasedExePath, L".exe", std::wstring(L"_PID_") + std::to_wstring(+data.liveProcess->GetProcessId()) + L".exe");
-				Filesystem::Copy(exePath.c_str(), rebasedExePath.c_str());
-				wcscpy_s(cmd.path, Filesystem::Devirtualize(rebasedExePath).c_str());
+				// EPIC MOD - Added VfsToLocal
+				Filesystem::Copy(VfsToLocal(exePath).c_str(), VfsToLocal(rebasedExePath).c_str());
+				wcscpy_s(cmd.path, VfsToLocal(rebasedExePath).c_str());
 			}
 			
 			if (imageNeedsToBeRebased)
 			{
 				// rebase the patch image to its preferred base address
-				executable::Image* rebasedImage = executable::OpenImage(rebasedExePath.c_str(), Filesystem::OpenMode::READ_WRITE);
+				// EPIC MOD - Added VfsToLocal
+				executable::Image* rebasedImage = executable::OpenImage(VfsToLocal(rebasedExePath).c_str(), Filesystem::OpenMode::READ_WRITE);
 				LC_LOG_DEV("Rebasing patch executable to image base 0x%" PRIX64 " (PID: %d)", preferredImageBase, data.liveProcess->GetProcessId());
 				executable::RebaseImage(rebasedImage, preferredImageBase);
 				executable::CloseImage(rebasedImage);
@@ -3437,7 +3464,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 
 	telemetry::Scope loadPatchPDBScope("Loading PDB database");
 
-	symbols::Provider* patchSymbolProvider = symbols::OpenEXE(Filesystem::Devirtualize(exePath).c_str(), symbols::OpenOptions::ACCUMULATE_SIZE);
+	// EPIC MOD - Added VfsToLocal
+	symbols::Provider* patchSymbolProvider = symbols::OpenEXE(VfsToLocal(exePath).c_str(), symbols::OpenOptions::ACCUMULATE_SIZE);
 	symbols::DiaCompilandDB* patch_diaCompilandDb = symbols::GatherDiaCompilands(patchSymbolProvider);
 	IDiaSymbol* patch_linkerSymbol = symbols::FindLinkerSymbol(patch_diaCompilandDb);
 
@@ -3453,9 +3481,10 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 	scheduler::RunTask(taskPatch_symbolDB);
 
 
-	auto taskPatch_contributionDB = scheduler::CreateTask(taskRootPatchLoading, [exePath]()
+	// EPIC MOD - Added VfsToLocal
+	auto taskPatch_contributionDB = scheduler::CreateTask(taskRootPatchLoading, [realExePath = VfsToLocal(exePath)]()
 	{
-		symbols::Provider* localProvider = symbols::OpenEXE(Filesystem::Devirtualize(exePath).c_str(), symbols::OpenOptions::NONE);
+		symbols::Provider* localProvider = symbols::OpenEXE(realExePath.c_str(), symbols::OpenOptions::NONE);
 		symbols::DiaCompilandDB* localDiaCompilandDb = symbols::GatherDiaCompilands(localProvider);
 
 		auto db = symbols::GatherContributions(localProvider);
@@ -3471,9 +3500,10 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 	// note that we only gather symbols from .obj contained in the new patch executable.
 	// therefore we need to extract its compiland database as well, and cannot use the one from
 	// the original executable.
-	auto taskPatch_compilandDB = scheduler::CreateTask(taskRootPatchLoading, [this, exePath]()
+	// EPIC MOD - Added VfsToLocal
+	auto taskPatch_compilandDB = scheduler::CreateTask(taskRootPatchLoading, [this, realExePath = VfsToLocal(exePath)]()
 	{
-		symbols::Provider* localProvider = symbols::OpenEXE(Filesystem::Devirtualize(exePath).c_str(), symbols::OpenOptions::NONE);
+		symbols::Provider* localProvider = symbols::OpenEXE(realExePath.c_str(), symbols::OpenOptions::NONE);
 		symbols::DiaCompilandDB* localDiaCompilandDb = symbols::GatherDiaCompilands(localProvider);
 
 		uint32_t options = 0u;
@@ -3588,7 +3618,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 		// update the COFF cache for new patch compilands.
 		// there may be files for which we don't have a database yet, even though we updated the database for all compiled files.
 		// this can happen when a new .obj that is part of a library is linked in for the first time.
-		types::vector<symbols::ObjPath> updatedCoffs = UpdateCoffCache(patch_compilandDB->compilands, m_coffCache, CacheUpdate::NON_EXISTANT, modifiedOrNewObjFiles);
+		// EPIC MOD - Added VfsToLocal
+		types::vector<symbols::ObjPath> updatedCoffs = UpdateCoffCache(VfsToLocal, patch_compilandDB->compilands, m_coffCache, CacheUpdate::NON_EXISTANT, modifiedOrNewObjFiles);
 
 
 		// similarly, reconstruct symbols and dynamic initializers for new .obj that have been pulled in for the first time.
@@ -3647,7 +3678,8 @@ LiveModule::ErrorType::Enum LiveModule::Update(FileAttributeCache* fileCache, Di
 	// END EPIC MOD
 
 	// reconstruct symbols for all compilands that are part of the new patch executable
-	executable::Image* patchImage = executable::OpenImage(exePath.c_str(), Filesystem::OpenMode::READ);
+	// EPIC MOD - Added VfsToLocal
+	executable::Image* patchImage = executable::OpenImage(VfsToLocal(exePath).c_str(), Filesystem::OpenMode::READ);
 	executable::ImageSectionDB* patchImageSections = executable::GatherImageSectionDB(patchImage);
 
 	// gather the dynamic initializers and remaining symbols by walking the module

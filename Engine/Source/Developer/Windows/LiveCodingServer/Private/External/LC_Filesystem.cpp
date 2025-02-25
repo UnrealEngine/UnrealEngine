@@ -55,19 +55,12 @@ namespace detail
 			if (optional.second)
 			{
 				// value was inserted, update it with the correct data
-				// 
-				// BEGIN EPIC MOD
-				Filesystem::Path temp;
-				path = Filesystem::Devirtualize(path, temp);
-				// END EPIC MOD
-
 				HANDLE file = ::CreateFileW(path, FILE_READ_ATTRIBUTES | STANDARD_RIGHTS_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
 				if (file != INVALID_HANDLE_VALUE)
 				{
 					wchar_t buffer[Filesystem::Path::CAPACITY] = {};
 					::GetFinalPathNameByHandleW(file, buffer, Filesystem::Path::CAPACITY, 0u);
 					::CloseHandle(file);
-					// TODO: Revirtualize?
 
 					// the path returned by GetFinalPathNameByHandle starts with "\\?\", cut that off
 					data.assign(buffer + 4u);
@@ -172,11 +165,6 @@ Filesystem::DriveType::Enum Filesystem::GetDriveType(const wchar_t* path)
 
 Filesystem::PathAttributes Filesystem::GetAttributes(const wchar_t* path)
 {
-	// BEGIN EPIC MOD
-	Path temp;
-	path = Devirtualize(path, temp);
-	// END EPIC MOD
-
 	::WIN32_FILE_ATTRIBUTE_DATA attributes = {};
 	attributes.dwFileAttributes = INVALID_FILE_ATTRIBUTES;
 
@@ -240,10 +228,6 @@ bool Filesystem::IsRelativePath(const wchar_t* path)
 void Filesystem::Copy(const wchar_t* srcPath, const wchar_t* destPath)
 {
 	// BEGIN EPIC MOD
-	Path srcTemp;
-	srcPath = Devirtualize(srcPath, srcTemp);
-	Path destTemp;
-	destPath = Devirtualize(destPath, destTemp);
 	const BOOL success = ::CopyFileW(srcPath, destPath, Windows::FALSE);
 	if (success == Windows::FALSE)
 	// END EPIC MOD
@@ -255,13 +239,6 @@ void Filesystem::Copy(const wchar_t* srcPath, const wchar_t* destPath)
 
 void Filesystem::Move(const wchar_t* srcPath, const wchar_t* destPath)
 {
-	// BEGIN EPIC MOD
-	Path srcTemp;
-	srcPath = Devirtualize(srcPath, srcTemp);
-	Path destTemp;
-	destPath = Devirtualize(destPath, destTemp);
-	// END EPIC MOD
-
 	const BOOL success = ::MoveFileExW(srcPath, destPath, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 	// BEGIN EPIC MOD
 	if (success == Windows::FALSE)
@@ -274,11 +251,6 @@ void Filesystem::Move(const wchar_t* srcPath, const wchar_t* destPath)
 
 void Filesystem::Delete(const wchar_t* path)
 {
-	// BEGIN EPIC MOD
-	Path temp;
-	path = Devirtualize(path, temp);
-	// END EPIC MOD
-
 	const BOOL success = ::DeleteFileW(path);
 	// BEGIN EPIC MOD
 	if (success == Windows::FALSE)
@@ -291,11 +263,6 @@ void Filesystem::Delete(const wchar_t* path)
 
 bool Filesystem::DeleteIfExists(const wchar_t* path)
 {
-	// BEGIN EPIC MOD
-	Path temp;
-	path = Devirtualize(path, temp);
-	// END EPIC MOD
-
 	const BOOL success = ::DeleteFileW(path);
 	// BEGIN EPIC MOD
 	return (success != Windows::FALSE);
@@ -438,11 +405,6 @@ Filesystem::Path Filesystem::NormalizePathWithoutResolvingLinks(const wchar_t* p
 
 bool Filesystem::CreateFileWithData(const wchar_t* path, const void* data, size_t size)
 {
-	// BEGIN EPIC MOD
-	Path temp;
-	path = Devirtualize(path, temp);
-	// END EPIC MOD
-
 	HANDLE file = ::CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 	{

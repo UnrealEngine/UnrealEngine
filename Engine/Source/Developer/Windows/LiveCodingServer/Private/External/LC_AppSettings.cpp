@@ -789,35 +789,6 @@ void appSettings::ApplySettingString(const char* const settingName, const wchar_
 			g_fastBuildDllName
 		};
 
-		// BEGIN EPIC MOD
-		if (strcmp(settingName, "Vfs") == 0)
-		{
-			types::vector<Filesystem::VfsEntry> vfsEntries;
-
-			size_t start = 0, end;
-			std::wstring input(value);
-
-			Filesystem::VfsEntry entry;
-			while ((end = input.find(';', start)) != std::wstring::npos)
-			{
-				if (entry.virtualPath.empty())
-					entry.virtualPath = input.substr(start, end - start);
-				else
-				{
-					entry.localPath = input.substr(start, end - start);
-					vfsEntries.push_back(std::move(entry));
-				}
-				start = end + 1;
-			}
-			entry.localPath = input.substr(start); // Last token
-			if (!entry.localPath.empty())
-				vfsEntries.push_back(std::move(entry));
-
-			Filesystem::SetVfs(vfsEntries);
-			return;
-		}
-		// END EPIC MOD
-
 		const SettingString* setting = ApplySetting(settings, COUNT, settingName, value);
 		if (setting)
 		{

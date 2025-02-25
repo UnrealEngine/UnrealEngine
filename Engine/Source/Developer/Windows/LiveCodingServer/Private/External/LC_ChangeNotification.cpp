@@ -8,7 +8,6 @@
 #include "LC_ChangeNotification.h"
 // BEGIN EPIC MOD
 #include "LC_Logging.h"
-#include "LC_Vfs.h"
 #include "Windows/WindowsHWrapper.h"
 // END EPIC MOD
 
@@ -27,8 +26,6 @@ ChangeNotification::~ChangeNotification(void)
 void ChangeNotification::Create(const wchar_t* path)
 {
 	// BEGIN EPIC MOD
-	Filesystem::Path temp;
-	path = Filesystem::Devirtualize(path, temp);
 	m_handle = ::FindFirstChangeNotificationW(path, Windows::TRUE, FILE_NOTIFY_CHANGE_LAST_WRITE);
 	// END EPIC MOD
 	if (m_handle == INVALID_HANDLE_VALUE)
