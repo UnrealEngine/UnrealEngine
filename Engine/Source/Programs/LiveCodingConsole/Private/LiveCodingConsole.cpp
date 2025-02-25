@@ -273,7 +273,7 @@ private:
 	}
 
 	ELiveCodingCompileResult CompilePatch(const TArray<FString>& Targets, const TArray<FString>& ValidModules, const TSet<FString>& LazyLoadModules,
-		TArray<FString>& RequiredModules, FModuleToModuleFiles& ModuleToModuleFiles, FVfsEntries& VfsEntries, ELiveCodingCompileReason CompileReason)
+		TArray<FString>& RequiredModules, FModuleToModuleFiles& ModuleToModuleFiles, ELiveCodingCompileReason CompileReason)
 	{
 		// Get the UBT path
 		FString Executable;
@@ -421,8 +421,6 @@ private:
 				ModuleToModuleFiles.FindOrAdd(Pair.Key).Libraries.Add(Library);
 			}
 		}
-
-		VfsEntries = Manifest.VfsEntries;
 
 		return ELiveCodingCompileResult::Success;
 	}

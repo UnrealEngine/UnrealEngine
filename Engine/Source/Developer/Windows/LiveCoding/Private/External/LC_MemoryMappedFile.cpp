@@ -8,6 +8,8 @@
 #include "LC_MemoryMappedFile.h"
 // BEGIN EPIC MOD
 #include "LC_Logging.h"
+#include "LC_Vfs.h"
+#include <oodle2.h>
 // END EPIC MOD
 
 namespace detail
@@ -86,8 +88,11 @@ namespace Filesystem
 }
 
 
-Filesystem::MemoryMappedFile* Filesystem::OpenMemoryMappedFile(const wchar_t* path, OpenMode::Enum openMode)
+Filesystem::MemoryMappedFile* Filesystem::OpenMemoryMappedFile(const wchar_t* path, OpenMode::Enum openMode, bool checkIfCompressed)
 {
+	Path temp;
+	path = Devirtualize(path, temp);
+
 	HANDLE file = ::CreateFileW(path, detail::GetDesiredAccess(openMode), detail::GetShareMode(openMode), NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 	{
@@ -112,6 +117,49 @@ Filesystem::MemoryMappedFile* Filesystem::OpenMemoryMappedFile(const wchar_t* pa
 		::CloseHandle(file);
 		return nullptr;
 	}
+
+	if (checkIfCompressed)
+	{
+		auto data = (const BYTE*)baseAddress;
+		static constexpr char UbaMagic[] = { 'U', 'B', 'A', 0x01 };
+		if (memcmp(data, UbaMagic, sizeof(UbaMagic)) == 0)
+		{
+			data += 24;
+			uint64_t fileSize = *(uint64_t*)data;
+			data += sizeof(uint64_t);
+
+			::ULARGE_INTEGER integer = {};
+			integer.QuadPart = fileSize;
+			HANDLE memoryMapping = ::CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, integer.HighPart, integer.LowPart, NULL);
+			if (memoryMapping == NULL)
+			{
+				LC_ERROR_USER("Cannot create named shared memory. Error: 0x%X", ::GetLastError());
+				return nullptr;
+			}
+			void* memoryView = ::MapViewOfFile(memoryMapping, FILE_MAP_ALL_ACCESS, 0, 0, fileSize);
+
+			BYTE* destMem = (BYTE*)memoryView;
+			uint64_t left = fileSize;
+			while (left)
+			{
+				uint32_t compressedBlockSize = *(uint32_t*)data;
+				data += 4;
+				uint32_t decompressedBlockSize = *(uint32_t*)data;
+				data += 4;
+				OO_SINTa decompLen = OodleLZ_Decompress(data, (OO_SINTa)compressedBlockSize, destMem, (OO_SINTa)decompressedBlockSize, OodleLZ_FuzzSafe_Yes, OodleLZ_CheckCRC_No, OodleLZ_Verbosity_None, NULL, 0, NULL, NULL, NULL, 0);
+				data += compressedBlockSize;
+				destMem += decompressedBlockSize;
+				left -= decompressedBlockSize;
+			}
+
+			::UnmapViewOfFile(baseAddress);
+			::CloseHandle(fileMapping);
+
+			baseAddress = memoryView;
+			fileMapping = memoryMapping;
+		}
+	}
+
 
 	return new MemoryMappedFile { file, fileMapping, baseAddress };
 }

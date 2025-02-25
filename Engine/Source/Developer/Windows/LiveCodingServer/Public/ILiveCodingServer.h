@@ -53,8 +53,6 @@ struct FModuleFiles
 };
 typedef TMap<FString, FModuleFiles> FModuleToModuleFiles;
 
-typedef TArray<TPair<FString, FString>> FVfsEntries;
-
 class ILiveCodingServer : public IModularFeature
 {
 public:
@@ -77,7 +75,7 @@ public:
 	DECLARE_DELEGATE_TwoParams(FLogOutputDelegate, ELiveCodingLogVerbosity, const wchar_t*);
 	virtual FLogOutputDelegate& GetLogOutputDelegate() = 0;
 
-	DECLARE_DELEGATE_RetVal_SevenParams(ELiveCodingCompileResult, FCompileDelegate, const TArray<FString>&, const TArray<FString>&, const TSet<FString>&, TArray<FString>&, FModuleToModuleFiles&, FVfsEntries&, ELiveCodingCompileReason);
+	DECLARE_DELEGATE_RetVal_SixParams(ELiveCodingCompileResult, FCompileDelegate, const TArray<FString>&, const TArray<FString>&, const TSet<FString>&, TArray<FString>&, FModuleToModuleFiles&, ELiveCodingCompileReason);
 	virtual FCompileDelegate& GetCompileDelegate() = 0;
 
 	DECLARE_DELEGATE(FCompileStartedDelegate);

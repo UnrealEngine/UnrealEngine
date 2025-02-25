@@ -7,7 +7,7 @@
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
 // END EPIC MOD
-#include "LC_FilesystemTypes.h"
+#include "LC_Vfs.h"
 // BEGIN EPIC MOD
 #include "LC_Types.h"
 // END EPIC MOD
