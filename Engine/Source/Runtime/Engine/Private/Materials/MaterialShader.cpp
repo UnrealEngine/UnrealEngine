@@ -3343,6 +3343,21 @@ const FMemoryImageString* FMaterialShaderMap::GetShaderSource(const FVertexFacto
 
 #endif // WITH_EDITOR
 
+#if !UE_BUILD_SHIPPING
+void FMaterialShaderMap::DumpShaderList(FShaderListReport& Out) const
+{
+	Super::DumpShaderList(Out);
+	
+	for (FMeshMaterialShaderMap* MeshShaderMap : GetContent()->OrderedMeshShaderMaps)
+	{
+		if (MeshShaderMap)
+		{
+			MeshShaderMap->DumpShaderList(*this, Out);
+		}
+	}
+}
+#endif // !UE_BUILD_SHIPPING
+
 void FMaterialShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {
 	FSHAHash MaterialShaderMapHash;

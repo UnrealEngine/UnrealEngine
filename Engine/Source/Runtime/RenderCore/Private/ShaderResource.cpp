@@ -487,6 +487,12 @@ void FShaderMapResource::AddRef()
 	NumRefs.fetch_add(1, std::memory_order_relaxed);
 }
 
+uint32 FShaderMapResource::GetShaderSizeBytes(int32 ShaderIndex) const
+{
+	// default FShaderMapResource does not contain inline shader bytecode
+	return 0;
+}
+
 void FShaderMapResource::Release()
 {
 	check(NumRefs.load(std::memory_order_relaxed) > 0);
@@ -768,3 +774,14 @@ uint32 FShaderMapResource_InlineCode::GetSizeBytes() const
 
 	return TotalSize;
 }
+
+uint32 FShaderMapResource_InlineCode::GetShaderSizeBytes(int32 ShaderIndex) const
+{
+	if (Code)
+	{
+		return Code->ShaderCodeResources[ShaderIndex].GetUncompressedSize();
+	}
+	return 0u;
+}
+
+

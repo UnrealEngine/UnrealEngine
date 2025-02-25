@@ -1543,6 +1543,10 @@ public:
 
 	/** Builds a list of the shaders in a shader map. Key is FShaderType::TypeName */
 	ENGINE_API virtual void GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const override;
+	
+#if !UE_BUILD_SHIPPING
+	virtual void DumpShaderList(FShaderListReport& Out) const;
+#endif // !UE_BUILD_SHIPPING
 
 	/** Builds a list of the shader pipelines in a shader map. */
 	ENGINE_API virtual void GetShaderPipelineList(TArray<FShaderPipelineRef>& OutShaderPipelines) const override;

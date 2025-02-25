@@ -581,7 +581,7 @@ public:
 
 	friend RENDERCORE_API FArchive& operator <<(FArchive& Ar, FIoStoreShaderCodeArchiveHeader& Ref);
 
-	inline uint64 GetShaderUncompressedSize(int ShaderIndex)
+	inline uint64 GetShaderUncompressedSize(int ShaderIndex) const
 	{
 		const FIoStoreShaderCodeEntry& ThisShaderEntry = ShaderEntries[ShaderIndex];
 		const FIoStoreShaderGroupEntry& GroupEntry = ShaderGroupEntries[ThisShaderEntry.ShaderGroupIndex];
@@ -641,6 +641,8 @@ public:
 			Header.GetAllocatedSize() +
 			PreloadedShaderGroups.GetAllocatedSize();
 	}
+
+	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const override;
 
 	virtual int32 GetNumShaders() const override { return Header.ShaderEntries.Num(); }
 	virtual int32 GetNumShaderMaps() const override { return Header.ShaderMapEntries.Num(); }

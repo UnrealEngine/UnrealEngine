@@ -359,6 +359,8 @@ public:
 		return RHIShaders[ShaderIndex].load(std::memory_order_acquire) != nullptr;
 	}
 
+	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const;
+
 	virtual void PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents)
 	{
 		/* no-op when not using shader library */
@@ -623,6 +625,8 @@ public:
 	RENDERCORE_API virtual FRHIShader* CreateRHIShaderOrCrash(int32 ShaderIndex, bool bRequired) override;
 	RENDERCORE_API virtual FString GetFriendlyName() const override { return TEXT("InlineCode"); }
 	virtual uint32 GetSizeBytes() const override;
+
+	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const override;
 
 	TRefCountPtr<FShaderMapResourceCode> Code;
 };
@@ -2191,6 +2195,8 @@ private:
 	const FShaderMapBase* ShaderMap;
 };
 
+DECLARE_DELEGATE_EightParams(FShaderListReport, const TCHAR*, const TCHAR*, const TCHAR*, const TCHAR*, uint32, uint32, const TCHAR*, void*);
+
 /** A collection of shaders of different types */
 class FShaderMapContent
 {
@@ -2278,6 +2284,10 @@ public:
 	}
 
 	RENDERCORE_API void RemoveShaderPipelineType(const FShaderPipelineType* ShaderPipelineType);
+
+#if !UE_BUILD_SHIPPING
+	RENDERCORE_API void DumpShaderList(const FShaderMapBase& InShaderMap, FShaderListReport& Out) const;
+#endif // !UE_BUILD_SHIPPING
 
 	/** Builds a list of the shaders in a shader map. */
 	RENDERCORE_API void GetShaderList(const FShaderMapBase& InShaderMap, const FSHAHash& InMaterialShaderMapHash, TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const;
@@ -2378,6 +2388,13 @@ public:
 	/** Builds a list of the shaders in a shader map. Key is FShaderType::TypeName */
 	RENDERCORE_API virtual void GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const = 0;
 	RENDERCORE_API virtual void GetShaderPipelineList(TArray<FShaderPipelineRef>& OutShaderPipelines) const = 0;
+	
+#if !UE_BUILD_SHIPPING
+	virtual void DumpShaderList(FShaderListReport& Out) const
+	{
+		GetContent()->DumpShaderList(*this, Out);
+	}
+#endif // !UE_BUILD_SHIPPING
 
 	inline EShaderPlatform GetShaderPlatform() const { return Content.Object ? Content.Object->GetShaderPlatform() : SP_NumPlatforms; }
 	inline uint32 GetFrozenContentSize() const { return Content.FrozenSize; }

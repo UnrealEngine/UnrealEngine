@@ -2087,6 +2087,11 @@ void FIoStoreShaderCodeArchive::MarkPreloadEntrySkipped(int32 ShaderGroupIndex
 	}
 }
 
+uint32 FIoStoreShaderCodeArchive::GetShaderSizeBytes(int32 ShaderIndex) const
+{
+	return Header.GetShaderUncompressedSize(ShaderIndex);
+}
+
 void FIoStoreShaderCodeArchive::AddRefPreloadedShaderGroup(int32 ShaderGroupIndex)
 {
 	FWriteScopeLock Lock(PreloadedShaderGroupsLock);
