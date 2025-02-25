@@ -52,19 +52,21 @@ void SAssetSearchBoxForBones::Construct( const FArguments& InArgs, const class U
 	{
 		Skeleton = Cast<const USkeleton>(Outer);
 	}
-	if( Skeleton && InArgs._IncludeSocketsForSuggestions.Get() )
+	if( Skeleton )
 	{
-		for( auto SocketIt=Skeleton->Sockets.CreateConstIterator(); SocketIt; ++SocketIt )
+		if (InArgs._IncludeSocketsForSuggestions.Get())
 		{
-			PossibleSuggestions.Add(FAssetSearchBoxSuggestion::MakeSimpleSuggestion((*SocketIt)->SocketName.ToString()));
+			for( auto SocketIt=Skeleton->Sockets.CreateConstIterator(); SocketIt; ++SocketIt )
+			{
+				PossibleSuggestions.Add(FAssetSearchBoxSuggestion::MakeSimpleSuggestion((*SocketIt)->SocketName.ToString()));
+			}
 		}
-	}
-	check(Skeleton);
-
-	const TArray<FMeshBoneInfo>& Bones = Skeleton->GetReferenceSkeleton().GetRefBoneInfo();
-	for( auto BoneIt=Bones.CreateConstIterator(); BoneIt; ++BoneIt )
-	{
-		PossibleSuggestions.Add(FAssetSearchBoxSuggestion::MakeSimpleSuggestion(BoneIt->Name.ToString()));
+		
+		const TArray<FMeshBoneInfo>& Bones = Skeleton->GetReferenceSkeleton().GetRefBoneInfo();
+		for( auto BoneIt=Bones.CreateConstIterator(); BoneIt; ++BoneIt )
+		{
+			PossibleSuggestions.Add(FAssetSearchBoxSuggestion::MakeSimpleSuggestion(BoneIt->Name.ToString()));
+		}
 	}
 
 	// create the asset search box

@@ -527,12 +527,6 @@ bool USkeletalMeshEditorSubsystem::RenameSocket(USkeletalMesh* SkeletalMesh, FNa
 		return false;
 	}
 
-	if (OldName == NAME_None)
-	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("RenameSocket: The OldName is None."));
-		return false;
-	}
-
 	if (NewName == NAME_None)
 	{
 		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("RenameSocket: The NewName is None."));

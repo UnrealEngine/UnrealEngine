@@ -4580,77 +4580,84 @@ USkeletalMeshSocket* USkeletalMesh::FindSocket(FName InSocketName) const
 #if WITH_EDITOR
 void USkeletalMesh::AddSocket(USkeletalMeshSocket* InSocket, bool bAddToSkeleton /*= false*/)
 {
-	if (InSocket)
+	if (!InSocket)
 	{
-		if (InSocket->GetOuter() == this)
-		{
-			const FString SocketNameString = InSocket->SocketName.ToString();
-			const FString TrimmedNameString = SocketNameString.TrimStartAndEnd();
-			const FName TrimmedName = FName(*TrimmedNameString);
-			if (!Sockets.ContainsByPredicate([TrimmedName](const TObjectPtr<USkeletalMeshSocket>& Socket)
-			{
-				return Socket->SocketName == TrimmedName;
-			}))
-			{
-				const FReferenceSkeleton& ReferenceSkeleton = GetRefSkeleton();
-				if (ReferenceSkeleton.FindBoneIndex(InSocket->BoneName) != INDEX_NONE)
-				{				
-					if (!TrimmedNameString.IsEmpty())
-					{
-						const FScopedTransaction Transaction(LOCTEXT("AddSocket", "Add Socket"));
-						Modify();
+		return;
+	}
+	
+	// The socket needs to be owned already by this skeletal mesh.
+	if (InSocket->GetOuter() != this)
+	{
+		UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to add socket as the socket its outer should be %s but is %s."), *GetFullName(), *InSocket->GetOuter()->GetFullName());
+		return;
+	}
 
-						// Update socket name in place
-						InSocket->SocketName = TrimmedName;					
-						Sockets.Add(InSocket);
-		    
-						if (bAddToSkeleton)
-						{
-							USkeleton* CurrentSkeleton = GetSkeleton();				
-							if (!CurrentSkeleton->Sockets.ContainsByPredicate([Name=InSocket->SocketName](const TObjectPtr<USkeletalMeshSocket>& Socket)
-							{
-								return Socket->SocketName == Name;
-							}))
-							{
-								const FReferenceSkeleton& SkeletonReferenceSkeleton = CurrentSkeleton->GetReferenceSkeleton();
-								if (SkeletonReferenceSkeleton.FindBoneIndex(InSocket->BoneName) != INDEX_NONE)
-								{
-									CurrentSkeleton->Modify();
-			    
-									USkeletalMeshSocket* NewSocket = DuplicateObject<USkeletalMeshSocket>(InSocket, CurrentSkeleton);
-									check(NewSocket);
-									CurrentSkeleton->Sockets.Add(NewSocket);
-								}
-								else
-								{
-									// Bone does not exists on Skeleton
-									UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to add socket to Skeleton (%s) as the provided bone name %s does not exist."), *CurrentSkeleton->GetFullName(), *InSocket->BoneName.ToString());
-								}
-							}
-						}
-					}
-					else
-					{
-						// Invalid socket name
-						UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to add socket as the provided socket name %s is invalid."), *TrimmedNameString);
-					}
-				}
-				else
-				{
-					// Bone does not exists
-					UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to add socket as the provided bone name %s does not exist."), *InSocket->BoneName.ToString());
-				}
-			}
-			else
-			{
-				// Socket already exists
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to add socket as a socket with name %s already exist."), *InSocket->BoneName.ToString());
-			}
-		}
-		else
+	// If the socket was freshly created, which by default doesn't have a name, assign a default name to it now.
+	FName WantedSocketName;
+	if (InSocket->SocketName.IsNone())
+	{
+		static const FName BaseSocketName("Socket");
+		
+		int32 TestNumber = 0;
+		do
 		{
-			// Socket outer is not correct
-			UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to add socket as the socket its outer should be %s but is %s."), *GetFullName(), *InSocket->GetOuter()->GetFullName());
+			WantedSocketName = FName(BaseSocketName, TestNumber++);
+		} while (FindSocket(WantedSocketName) != nullptr);
+	}
+	else
+	{
+		// Make sure it's unique across all known sockets.
+		const FString SocketNameString = InSocket->SocketName.ToString();
+		const FString TrimmedNameString = SocketNameString.TrimStartAndEnd();
+		WantedSocketName = FName(*TrimmedNameString);
+		if (Sockets.ContainsByPredicate([WantedSocketName](const TObjectPtr<USkeletalMeshSocket>& Socket)
+		{
+			return Socket->SocketName == WantedSocketName;
+		}))
+		{
+			// Socket already exists
+			UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to add socket as a socket with name %s already exist."), *InSocket->BoneName.ToString());
+			return;
+		}
+	}
+
+	// Check if the bone exists. If set to None, as would happen with a default created socket, then assign the socket to the root bone.
+	// If wanting to add to the skeleton, then the additional restriction of the bone name needing to exist on the skeleton is also required.
+	const FReferenceSkeleton& ReferenceSkeleton = bAddToSkeleton ? GetSkeleton()->GetReferenceSkeleton() : GetRefSkeleton();
+	FName WantedBoneName = InSocket->BoneName;
+	if (InSocket->BoneName.IsNone())
+	{
+		WantedBoneName = ReferenceSkeleton.GetBoneName(0);
+	}
+	else if (ReferenceSkeleton.FindBoneIndex(InSocket->BoneName) == INDEX_NONE)
+	{
+		UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to add socket as the provided bone name %s does not exist."), *InSocket->BoneName.ToString());
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddSocket", "Add Socket"));
+	
+	Modify();
+	InSocket->Modify();
+
+	InSocket->SocketName = WantedSocketName;
+	InSocket->BoneName = WantedBoneName;
+	
+	Sockets.Add(InSocket);
+
+	if (bAddToSkeleton)
+	{
+		USkeleton* CurrentSkeleton = GetSkeleton();				
+		if (!CurrentSkeleton->Sockets.ContainsByPredicate([Name=InSocket->SocketName](const TObjectPtr<USkeletalMeshSocket>& Socket)
+		{
+			return Socket->SocketName == Name;
+		}))
+		{
+			CurrentSkeleton->Modify();
+
+			USkeletalMeshSocket* NewSocket = DuplicateObject<USkeletalMeshSocket>(InSocket, CurrentSkeleton);
+			check(NewSocket);
+			CurrentSkeleton->Sockets.Add(NewSocket);
 		}
 	}
 }
