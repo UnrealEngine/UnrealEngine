@@ -810,14 +810,6 @@ void UConsole::AppendInputText(const FString& Text)
 	UpdatePrecompletedInputLine();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool UConsole::InputChar_Typing(int32 ControllerId, const FString& Unicode)
-{
-	FInputDeviceId DeviceId = FInputDeviceId::CreateFromInternalId(ControllerId);
-	return InputChar_Typing(DeviceId, Unicode);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool UConsole::InputChar_Typing(FInputDeviceId DeviceId, const FString& Unicode)
 {
 	if (bCaptureKeyInput)
@@ -1244,14 +1236,6 @@ void UConsole::EndState_Typing(FName NextStateName)
 	bAutoCompleteLocked = false;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool UConsole::InputChar_Open(int32 ControllerId, const FString& Unicode)
-{
-	FInputDeviceId DeviceId = FInputDeviceId::CreateFromInternalId(ControllerId);
-	return InputChar_Open(DeviceId, Unicode);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool UConsole::InputChar_Open(FInputDeviceId DeviceId, const FString& Unicode)
 {
 	if (bCaptureKeyInput)
@@ -1263,14 +1247,6 @@ bool UConsole::InputChar_Open(FInputDeviceId DeviceId, const FString& Unicode)
 
 	return true;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool UConsole::InputKey_Open(int32 ControllerId, FKey Key, EInputEvent Event, float AmountDepressed, bool bGamepad)
-{
-	FInputDeviceId DeviceId = FInputDeviceId::CreateFromInternalId(ControllerId);
-	return InputKey_Open(DeviceId, Key, Event, AmountDepressed, bGamepad);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UConsole::InputKey_Open(FInputDeviceId DeviceId, FKey Key, EInputEvent Event, float AmountDepressed, bool bGamepad)
 {
@@ -1769,14 +1745,6 @@ void UConsole::EndState_Open(FName NextStateName)
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool UConsole::InputChar(int32 ControllerId, const FString& Unicode)
-{
-	FInputDeviceId DeviceId = FInputDeviceId::CreateFromInternalId(ControllerId);
-	return InputChar(DeviceId, Unicode);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool UConsole::InputChar(FInputDeviceId DeviceId, const FString& Unicode)
 {
 	if (ConsoleState == NAME_Typing)
@@ -1789,14 +1757,6 @@ bool UConsole::InputChar(FInputDeviceId DeviceId, const FString& Unicode)
 	}
 	return bCaptureKeyInput;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool UConsole::InputKey(int32 ControllerId, FKey Key, EInputEvent Event, float AmountDepressed, bool bGamepad)
-{
-	FInputDeviceId DeviceId = FInputDeviceId::CreateFromInternalId(ControllerId);
-	return InputKey(DeviceId, Key, Event, AmountDepressed, bGamepad);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UConsole::InputKey(FInputDeviceId DeviceId, FKey Key, EInputEvent Event, float AmountDepressed, bool bGamepad)
 {
