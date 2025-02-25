@@ -34,7 +34,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeCommon.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshVariation.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
@@ -46,7 +45,6 @@
 #include "MuT/NodeMeshSwitch.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeMeshVariation.h"
-#include "MuT/NodeMeshParameter.h"
 #include "MuR/Types.h"
 #include "MuR/OpMeshFormat.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -2999,8 +2997,8 @@ void GenerateMorphFactor(const UCustomizableObjectNode* Node, const UEdGraphPin&
 
 		if (validStaticFactor)
 		{
-			mu::Ptr<mu::NodeScalar> FactorNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-			MeshNode->Factor = FactorNode;
+			mu::NodeScalarPtr FactorNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
+			MeshNode->SetFactor(FactorNode);
 		}
 	}
 }
@@ -3471,12 +3469,12 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 	// Base
 	if (MorphIndex == TypedNodeMorphs.Num() - 1)
 	{
-		Result->Base = SourceNode;
+		Result->SetBase(SourceNode);
 	}
 	else
 	{
 		mu::NodeMeshPtr NextMorph = GenerateMorphMesh(Pin, TypedNodeMorphs, MorphIndex + 1, SourceNode, GenerationContext, bOnlyConnectedLOD, TableColumnName); // TODO FutureGMT change to a for. This recursion can be problematic with the production cache
-		Result->Base = NextMorph;
+		Result->SetBase(NextMorph);
 	}
 	
 	// Target
@@ -3526,21 +3524,21 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 		{
 			bSuccess = true;
 
-			mu::Ptr<mu::NodeMeshTable> MorphedSourceMeshNodeTable = new mu::NodeMeshTable;
+			mu::NodeMeshTablePtr MorphedSourceMeshNodeTable = new mu::NodeMeshTable;
 			MorphedSourceMeshNodeTable->Table = Table;
-			MorphedSourceMeshNodeTable->ColumnName = ColumnName;
-			MorphedSourceMeshNodeTable->ParameterName = TypedNodeTable->ParameterName;
-			MorphedSourceMeshNodeTable->SetMessageContext( MorphNode );
+			MorphedSourceMeshNodeTable->SetColumn(ColumnName);
+			MorphedSourceMeshNodeTable->SetParameterName(TypedNodeTable->ParameterName);
+			MorphedSourceMeshNodeTable->SetMessageContext(MorphNode);
 			MorphedSourceMeshNodeTable->SourceDataDescriptor.SourceId = TableId;
 			MorphedSourceMeshNodeTable->SourceDataDescriptor.OptionalMaxLODSize = 0;
 
-			mu::Ptr<mu::NodeMeshMakeMorph> Morph = new mu::NodeMeshMakeMorph;
-			Morph->Base = BaseSourceMesh;
-			Morph->Target = MorphedSourceMeshNodeTable;
-			Morph->bOnlyPositionAndNormal = true;
+			mu::NodeMeshMakeMorphPtr Morph = new mu::NodeMeshMakeMorph;
+			Morph->SetBase(BaseSourceMesh.get());
+			Morph->SetTarget(MorphedSourceMeshNodeTable.get());
+			Morph->SetOnlyPositionAndNormal(true);
 			Morph->SetMessageContext(MorphNode);
 
-			Result->Morph = Morph;
+			Result->SetMorph(Morph);
 		}
 	}
 	else
@@ -3551,22 +3549,22 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 		{
 			bSuccess = true;
 
-			mu::Ptr<mu::NodeMeshConstant> MorphedSourceMeshNode = new mu::NodeMeshConstant;
-			MorphedSourceMeshNode->Value = MorphedSourceMesh;
+			mu::NodeMeshConstantPtr MorphedSourceMeshNode = new mu::NodeMeshConstant;
+			MorphedSourceMeshNode->SetValue(MorphedSourceMesh);
 			MorphedSourceMeshNode->SetMessageContext(MorphNode);
 
-			mu::Ptr<mu::NodeMeshMakeMorph> Morph = new mu::NodeMeshMakeMorph;
-			Morph->Base = BaseSourceMesh;
-			Morph->Target = MorphedSourceMeshNode;
-			Morph->bOnlyPositionAndNormal = true;
+			mu::NodeMeshMakeMorphPtr Morph = new mu::NodeMeshMakeMorph;
+			Morph->SetBase(BaseSourceMesh.get());
+			Morph->SetTarget(MorphedSourceMeshNode.get());
+			Morph->SetOnlyPositionAndNormal(true);
 			Morph->SetMessageContext(MorphNode);
 
-			Result->Morph = Morph;
+			Result->SetMorph(Morph);
 
 			if (UCustomizableObjectNodeMeshMorph* TypedMorphNode = Cast<UCustomizableObjectNodeMeshMorph>(TypedNodeMorphs[MorphIndex].OwningNode))
 			{
-				Result->bReshapeSkeleton = TypedMorphNode->bReshapeSkeleton;
-				Result->bReshapePhysicsVolumes = TypedMorphNode->bReshapePhysicsVolumes;
+				Result->SetReshapeSkeleton(TypedMorphNode->bReshapeSkeleton);
+				Result->SetReshapePhysicsVolumes(TypedMorphNode->bReshapePhysicsVolumes);
 				{
 					const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedMorphNode->MeshPin());
 					const UEdGraphPin* SourceMeshPin = ConnectedPin ? FindMeshBaseSource(*ConnectedPin, false) : nullptr;
@@ -3584,7 +3582,7 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 
 						for (const FName BoneName : BonesToDeform)
 						{
-							Result->BonesToDeform.Add(GenerationContext.CompilationContext.GetBoneUnique(BoneName));
+							Result->AddBoneToDeform(GenerationContext.CompilationContext.GetBoneUnique(BoneName));
 						}
 					}
 
@@ -3600,7 +3598,7 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 	
 						for (const FName& PhysicsBoneName : PhysicsToDeform)
 						{
-							Result->PhysicsToDeform.Add(GenerationContext.CompilationContext.GetBoneUnique(PhysicsBoneName));
+							Result->AddPhysicsBodyToDeform(GenerationContext.CompilationContext.GetBoneUnique(PhysicsBoneName));
 						}
 					}
 						
@@ -3657,7 +3655,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 	
 	if (const UCustomizableObjectNodeSkeletalMesh* TypedNodeSkel = Cast<UCustomizableObjectNodeSkeletalMesh>(Node))
 	{
-		mu::Ptr<mu::NodeMeshConstant> MeshNode = new mu::NodeMeshConstant();
+		mu::NodeMeshConstantPtr MeshNode = new mu::NodeMeshConstant();
 		Result = MeshNode;
 
 		if (TypedNodeSkel->SkeletalMesh.IsNull())
@@ -3741,7 +3739,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 																LODIndex, SectionIndex, MeshUniqueTags, SurfaceMetadataId, GenerationContext, TypedNodeSkel, nullptr, bIsPassthrough);
 			if (MutableMesh)
 			{
-				MeshNode->Value = MutableMesh;
+				MeshNode->SetValue(MutableMesh);
 
 				if (GenerationContext.CompilationContext.Options.bSkinWeightProfilesEnabled && LODIndex>=0)
 				{
@@ -3812,7 +3810,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				{
 					NumLayouts = ImportedModel->LODModels[LODIndexLayout].NumTexCoords;
 				}
-				MeshNode->Layouts.SetNum(NumLayouts);
+				MeshNode->SetLayoutCount(NumLayouts);
 				
 				const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
 
@@ -3822,12 +3820,12 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 					if (!LayoutFlags.TexturePinModes.IsValidIndex(LayoutIndex) ||
 						LayoutFlags.TexturePinModes[LayoutIndex] != EPinMode::Mutable)
 					{
-						MeshNode->Layouts[LayoutIndex] = CreateDefaultLayout();
+						MeshNode->SetLayout(LayoutIndex, CreateDefaultLayout());
 					
 						// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
 						if (Layouts.IsValidIndex(LayoutIndex) && Layouts[LayoutIndex])
 						{
-							MeshNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
+							MeshNode->GetLayout(LayoutIndex)->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
 						}
 
 						// Ignore layout
@@ -3841,7 +3839,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 						mu::Ptr<mu::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, Layout, bLinkedToExtendMaterial, bWasEmpty); // TODO PERE: Figure out
 						LayoutNode->SetMessageContext(Node);
 
-						MeshNode->Layouts[LayoutIndex] = LayoutNode;
+						MeshNode->SetLayout(LayoutIndex, LayoutNode);
 					}
 				}
 			}
@@ -3876,7 +3874,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			return {};
 		}
 
-		mu::Ptr<mu::NodeMeshConstant> MeshNode = new mu::NodeMeshConstant();
+		mu::NodeMeshConstantPtr MeshNode = new mu::NodeMeshConstant();
 		Result = MeshNode;
 
 		if (TypedNodeStatic->StaticMesh)
@@ -3909,10 +3907,10 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 														  FString(), 0, GenerationContext, TypedNodeStatic, nullptr, bIsPassthrough);
 			if (MutableMesh)
 			{
-				MeshNode->Value = MutableMesh;
+				MeshNode->SetValue(MutableMesh);
 
 				// Layouts
-				MeshNode->Layouts.SetNum(1);
+				MeshNode->SetLayoutCount(1);
 
 				mu::Ptr<mu::NodeLayout> LayoutNode;
 
@@ -3935,7 +3933,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 					LayoutNode = CreateDefaultLayout();
 				}
 
-				MeshNode->Layouts[0] = LayoutNode;
+				MeshNode->SetLayout(0, LayoutNode);
 				LayoutNode->SetMessageContext(Node);  // We need it here because we create multiple nodes.
 
 
@@ -4050,7 +4048,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			// Check Switch Parameter arity preconditions.
 			if (const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameter))
 			{
-				mu::Ptr<mu::NodeScalar> SwitchParam = GenerateMutableSourceFloat(EnumPin, GenerationContext);
+				mu::NodeScalarPtr SwitchParam = GenerateMutableSourceFloat(EnumPin, GenerationContext);
 
 				// Switch Param not generated
 				if (!SwitchParam)
@@ -4076,15 +4074,15 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				const int32 NumSwitchOptions = TypedNodeMeshSwitch->GetNumElements();
 
 				mu::NodeScalarEnumParameter* EnumParameter = static_cast<mu::NodeScalarEnumParameter*>(SwitchParam.get());
-				if (NumSwitchOptions != EnumParameter->Options.Num())
+				if (NumSwitchOptions != EnumParameter->GetValueCount())
 				{
 					const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different number of options. Please refresh the switch node to make sure the outcomes are labeled properly.");
 					GenerationContext.Log(Message, Node);
 				}
 
-				mu::Ptr<mu::NodeMeshSwitch> SwitchNode = new mu::NodeMeshSwitch;
-				SwitchNode->Parameter = SwitchParam;
-				SwitchNode->Options.SetNum(NumSwitchOptions);
+				mu::NodeMeshSwitchPtr SwitchNode = new mu::NodeMeshSwitch;
+				SwitchNode->SetParameter(SwitchParam);
+				SwitchNode->SetOptionCount(NumSwitchOptions);
 
 				for (int SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
 				{
@@ -4092,7 +4090,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 					{
 						FMutableGraphMeshGenerationData ChildMeshData;
 						Result = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, ChildMeshData, SurfaceMetadataId, false, bOnlyConnectedLOD);
-						SwitchNode->Options[SelectorIndex] = Result;
+						SwitchNode->SetOption(SelectorIndex, Result);
 						MeshData.Combine(ChildMeshData);
 					}
 				}
@@ -4110,7 +4108,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 	else if (const UCustomizableObjectNodeMeshVariation* TypedNodeMeshVar = Cast<const UCustomizableObjectNodeMeshVariation>(Node))
 	{
-		mu::Ptr<mu::NodeMeshVariation> MeshNode = new mu::NodeMeshVariation();
+		mu::NodeMeshVariationPtr MeshNode = new mu::NodeMeshVariation();
 		Result = MeshNode;
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMeshVar->DefaultPin()))
@@ -4119,7 +4117,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			mu::NodeMeshPtr ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, ChildMeshData, SurfaceMetadataId, false, bOnlyConnectedLOD);
 			if (ChildNode)
 			{
-				MeshNode->DefaultMesh = ChildNode;
+				MeshNode->SetDefaultMesh(ChildNode.get());
 				MeshData.Combine(ChildMeshData);
 			}
 			else
@@ -4129,18 +4127,18 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 		}
 
 		const int32 NumVariations = TypedNodeMeshVar->GetNumVariations();
-		MeshNode->Variations.SetNum(NumVariations);
+		MeshNode->SetVariationCount(NumVariations);
 		for (int VariationIndex = 0; VariationIndex < NumVariations; ++VariationIndex)
 		{
 			const UEdGraphPin* VariationPin = TypedNodeMeshVar->VariationPin(VariationIndex);
 			if (!VariationPin) continue;
 
-			MeshNode->Variations[VariationIndex].Tag = StringCast<ANSICHAR>(*TypedNodeMeshVar->GetVariation(VariationIndex).Tag).Get();
+			MeshNode->SetVariationTag(VariationIndex, StringCast<ANSICHAR>(*TypedNodeMeshVar->GetVariation(VariationIndex).Tag).Get());
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VariationPin))
 			{
 				FMutableGraphMeshGenerationData VariationMeshData;
 				mu::NodeMeshPtr ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, VariationMeshData, SurfaceMetadataId, false, bOnlyConnectedLOD);
-				MeshNode->Variations[VariationIndex].Mesh = ChildNode;
+				MeshNode->SetVariationMesh(VariationIndex, ChildNode.get());
 				MeshData.Combine(VariationMeshData);
 			}
 		}
@@ -4157,7 +4155,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			mu::Ptr<mu::NodeMesh> ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, ChildMeshData, SurfaceMetadataId, false, bOnlyConnectedLOD);
 			if (ChildNode)
 			{
-				MeshNode->BaseMesh = ChildNode;
+				MeshNode->SetBaseMesh(ChildNode.get());
 				MeshData.Combine(ChildMeshData);
 			}
 			else
@@ -4172,11 +4170,11 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 	
 		{
 
-			MeshNode->bReshapeVertices = TypedNodeReshape->bReshapeVertices;
-			MeshNode->bRecomputeNormals = TypedNodeReshape->bRecomputeNormals;
-			MeshNode->bApplyLaplacian = TypedNodeReshape->bApplyLaplacianSmoothing;
-			MeshNode->bReshapeSkeleton = TypedNodeReshape->bReshapeSkeleton;
-			MeshNode->bReshapePhysicsVolumes = TypedNodeReshape->bReshapePhysicsVolumes;
+			MeshNode->SetReshapeVertices(TypedNodeReshape->bReshapeVertices);
+			MeshNode->SetRecomputeNormals(TypedNodeReshape->bRecomputeNormals);
+			MeshNode->SetApplyLaplacian(TypedNodeReshape->bApplyLaplacianSmoothing);
+			MeshNode->SetReshapeSkeleton(TypedNodeReshape->bReshapeSkeleton);
+			MeshNode->SetReshapePhysicsVolumes(TypedNodeReshape->bReshapePhysicsVolumes);
 
 			EMeshReshapeVertexColorChannelUsage ChannelUsages[4] =
 			{
@@ -4224,10 +4222,11 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				};
 			};
 
-			MeshNode->ColorRChannelUsage = ConvertColorUsage(ChannelUsages[0]);
-			MeshNode->ColorGChannelUsage = ConvertColorUsage(ChannelUsages[1]);
-			MeshNode->ColorBChannelUsage = ConvertColorUsage(ChannelUsages[2]);
-			MeshNode->ColorAChannelUsage = ConvertColorUsage(ChannelUsages[3]);
+			MeshNode->SetColorUsages(
+				ConvertColorUsage(ChannelUsages[0]),
+				ConvertColorUsage(ChannelUsages[1]),
+				ConvertColorUsage(ChannelUsages[2]),
+				ConvertColorUsage(ChannelUsages[3]));
 				
 			const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeReshape->BaseMeshPin());
 			const UEdGraphPin* SourceMeshPin = ConnectedPin ? FindMeshBaseSource(*ConnectedPin, false) : nullptr;
@@ -4245,7 +4244,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				
 				for (const FName& BoneName : BonesToDeform)
 				{
-					MeshNode->BonesToDeform.Add(GenerationContext.CompilationContext.GetBoneUnique(BoneName));
+					MeshNode->AddBoneToDeform(GenerationContext.CompilationContext.GetBoneUnique(BoneName));
 				}
 			}
 
@@ -4260,7 +4259,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 				for (const FName& PhysicsBoneName : PhysicsToDeform)
 				{
-					MeshNode->PhysicsToDeform.Add(GenerationContext.CompilationContext.GetBoneUnique(PhysicsBoneName));
+					MeshNode->AddPhysicsBodyToDeform(GenerationContext.CompilationContext.GetBoneUnique(PhysicsBoneName));
 				}	
 			}
 			
@@ -4286,7 +4285,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			if (ChildNode)
 			{
 				BaseShapeTriangleCount = ChildMeshData.MaxNumTriangles == ChildMeshData.MinNumTriangles ? ChildMeshData.MaxNumTriangles : -1;
-				MeshNode->BaseShape = ChildNode;
+				MeshNode->SetBaseShape(ChildNode.get());	
 			}
 			else
 			{
@@ -4303,7 +4302,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			if (ChildNode)
 			{
 				TargetShapeTriangleCount = ChildMeshData.MaxNumTriangles == ChildMeshData.MinNumTriangles ? ChildMeshData.MaxNumTriangles : -1;
-				MeshNode->TargetShape = ChildNode;
+				MeshNode->SetTargetShape(ChildNode.get());
 			}
 			else
 			{
@@ -4347,7 +4346,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 					TArray<FName> ArrayBoneName;
 					TArray<FTransform> ArrayTransform;
 					UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(TypedNode->PoseAsset, GenerationContext.GetCurrentComponentInfo()->RefSkeletalMesh, ArrayBoneName, ArrayTransform);
-					mu::Ptr<mu::NodeMeshApplyPose> NodeMeshApplyPose = CreateNodeMeshApplyPose(GenerationContext, InputMeshNode, ArrayBoneName, ArrayTransform);
+					mu::NodeMeshApplyPosePtr NodeMeshApplyPose = CreateNodeMeshApplyPose(GenerationContext, InputMeshNode, ArrayBoneName, ArrayTransform);
 
 					if (NodeMeshApplyPose)
 					{
@@ -4365,11 +4364,11 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				{
 					if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(TablePosePin->GetOwningNode()))
 					{
-						mu::Ptr<mu::NodeMeshApplyPose> NodeMeshApplyPose = new mu::NodeMeshApplyPose();
+						mu::NodeMeshApplyPosePtr NodeMeshApplyPose = new mu::NodeMeshApplyPose();
 						mu::Ptr<mu::NodeMesh> MeshTableNode = GenerateMutableSourceMesh(TablePosePin, GenerationContext, MeshData, SurfaceMetadataId, false, bOnlyConnectedLOD);
 
-						NodeMeshApplyPose->Base = InputMeshNode;
-						NodeMeshApplyPose->Pose = MeshTableNode;
+						NodeMeshApplyPose->SetBase(InputMeshNode);
+						NodeMeshApplyPose->SetPose(MeshTableNode);
 
 						Result = NodeMeshApplyPose;
 					}
@@ -4394,7 +4393,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 		const FString TableName = TypedNodeTable->Table ? GetNameSafe(TypedNodeTable->Table).ToLower() : GetNameSafe(TypedNodeTable->Structure).ToLower();
 		const uint32 TableId = CityHash32(reinterpret_cast<const char*>(*TableName), TableName.Len() * sizeof(FString::ElementType));
 
-		mu::Ptr<mu::NodeMeshConstant> EmptyNode = new mu::NodeMeshConstant();
+		mu::NodeMeshConstantPtr EmptyNode = new mu::NodeMeshConstant();
 		Result = EmptyNode;
 		bool bSuccess = true;
 
@@ -4436,7 +4435,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 				if (Table)
 				{
-					mu::Ptr<mu::NodeMeshTable> MeshTableNode = new mu::NodeMeshTable();
+					mu::NodeMeshTablePtr MeshTableNode = new mu::NodeMeshTable();
 					
 					int32 LODIndexConnected = -1; // LOD which the pin is connected to
 					int32 SectionIndexConnected = -1;
@@ -4479,10 +4478,10 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 						Result = MeshTableNode;
 
 						MeshTableNode->Table = Table;
-						MeshTableNode->ColumnName = MutableColumnName;
-						MeshTableNode->ParameterName = TypedNodeTable->ParameterName;
-						MeshTableNode->bNoneOption = TypedNodeTable->bAddNoneOption;
-						MeshTableNode->DefaultRowName = TypedNodeTable->DefaultRowName.ToString();
+						MeshTableNode->SetColumn(MutableColumnName);
+						MeshTableNode->SetParameterName(TypedNodeTable->ParameterName);
+						MeshTableNode->SetNoneOption(TypedNodeTable->bAddNoneOption);
+						MeshTableNode->SetDefaultRowName(TypedNodeTable->DefaultRowName.ToString());
 						MeshTableNode->SourceDataDescriptor.SourceId = TableId;
 						MeshTableNode->SourceDataDescriptor.OptionalMaxLODSize = 0;
 
@@ -4514,7 +4513,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 							}
 
 							TArray<UCustomizableObjectLayout*> Layouts = TypedNodeTable->GetLayouts(Pin);
-							MeshTableNode->Layouts.SetNum(Layouts.Num());
+							MeshTableNode->SetLayoutCount(Layouts.Num());
 
 							if (Layouts.Num())
 							{
@@ -4526,12 +4525,12 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 									if (!LayoutFlags.TexturePinModes.IsValidIndex(LayoutIndex) ||
 										LayoutFlags.TexturePinModes[LayoutIndex] != EPinMode::Mutable)
 									{
-										MeshTableNode->Layouts[LayoutIndex] = CreateDefaultLayout();
+										MeshTableNode->SetLayout(LayoutIndex, CreateDefaultLayout());
 
 										// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
 										if (Layouts[LayoutIndex])
 										{
-											MeshTableNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
+											MeshTableNode->GetLayout(LayoutIndex)->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
 										}
 
 										// Ignore layouts
@@ -4548,7 +4547,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 										GenerationContext.Log(FText::FromString(msg), Node, EMessageSeverity::Warning);
 									}
 
-									MeshTableNode->Layouts[LayoutIndex] = LayoutNode;
+									MeshTableNode->SetLayout(LayoutIndex, LayoutNode);
 								}
 							}
 
@@ -4572,36 +4571,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			GenerationContext.Log(LOCTEXT("ImageTableError", "Couldn't find the data table of the node."), Node);
 		}
 	}
-
-	else if (const UCustomizableObjectNodeMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeMeshParameter>(Node))
-	{
-		mu::Ptr<mu::NodeMeshParameter> ParameterNode = new mu::NodeMeshParameter();
-
-		ParameterNode->Name = TypedNodeParam->ParameterName;
-		ParameterNode->UID = GenerationContext.GetNodeIdUnique(Node).ToString();
-
-		if (TypedNodeParam->DefaultValue)
-		{
-			ParameterNode->DefaultValue = FName(TypedNodeParam->DefaultValue->GetPathName());
-		}
-
-		GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->ParameterName, FMutableParameterData(
-			TypedNodeParam->ParamUIMetadata,
-			EMutableParameterType::Texture));
-
-		// For constants we also have:
-		// animbp instance?
-		// gameplay tags?
-		// layouts?
-		// morphs?
-
-		// Force the format?
-		//mu::NodeMeshFormatPtr FormatNode = new mu::NodeMeshFormat();
-		//FormatNode->SetSource(ParameterNode);
-
-		Result = ParameterNode;
-	}
-
+	
 	else
 	{
 		GenerationContext.Log(LOCTEXT("UnimplementedMeshNode", "Mesh node type not implemented yet."), Node);
@@ -4623,5 +4593,4 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 	return Result;
 }
-
 #undef LOCTEXT_NAMESPACE

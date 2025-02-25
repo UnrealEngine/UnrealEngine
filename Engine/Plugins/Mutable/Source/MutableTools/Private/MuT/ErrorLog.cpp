@@ -219,7 +219,6 @@ namespace mu
 		TEXT("CO_PARAMETER     "),
 		TEXT("PR_PARAMETER     "),
 		TEXT("IM_PARAMETER     "),
-		TEXT("ME_PARAMETER     "),
 		TEXT("ST_PARAMETER     "),
 		TEXT("MA_PARAMETER     "),
 		

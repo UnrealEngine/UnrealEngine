@@ -11,6 +11,20 @@
 namespace mu
 {
 
+	static FNodeType s_nodeMeshType = FNodeType(Node::EType::Mesh , Node::GetStaticType());
+
+
+	const FNodeType* NodeMesh::GetType() const
+	{
+		return GetStaticType();
+	}
+
+
+	const FNodeType* NodeMesh::GetStaticType()
+	{
+		return &s_nodeMeshType;
+	}
+
 
 	void MeshCreateCollapsedVertexMap(const mu::FMesh* Mesh, TArray<int32>& CollapsedVertices)
 	{

@@ -3,8 +3,8 @@
 #pragma once
 
 #include "MuR/Ptr.h"
+#include "MuT/Node.h"
 #include "MuT/NodeRange.h"
-#include "MuT/NodeScalar.h"
 #include "Containers/UnrealString.h"
 
 namespace mu
@@ -17,25 +17,48 @@ namespace mu
 	{
 	public:
 
-		Ptr<NodeScalar> Size;
+		//-----------------------------------------------------------------------------------------
+		// Life cycle
+		//-----------------------------------------------------------------------------------------
 
-		FString Name;
+        NodeRangeFromScalar();
 
-	public:
 
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+
+		const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+		//-----------------------------------------------------------------------------------------
+		// Own Interface
+		//-----------------------------------------------------------------------------------------
+
+        //!
+        Ptr<NodeScalar> GetSize() const;
+        void SetSize( const Ptr<NodeScalar>& );
+
+        //!
+		const FString& GetName() const;
+		void SetName(const FString& Name);
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
+		Private* GetPrivate() const;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeRangeFromScalar() {}
+		//! Forbidden. Manage with the Ptr<> template.
+        ~NodeRangeFromScalar();
 
 	private:
 
-		static FNodeType StaticType;
+		Private* m_pD;
 
 	};
+
 
 }

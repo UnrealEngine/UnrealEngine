@@ -6,34 +6,64 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
-#include "MuT/NodeScalar.h"
+
 
 namespace mu
 {
 
-	/** Node that multiplies the colors of an image, channel by channel. */
+	// Forward definitions
+	class NodeScalar;
+	typedef Ptr<NodeScalar> NodeScalarPtr;
+	typedef Ptr<const NodeScalar> NodeScalarPtrConst;
+
+	class NodeImageBinarise;
+	typedef Ptr<NodeImageBinarise> NodeImageBinarisePtr;
+	typedef Ptr<const NodeImageBinarise> NodeImageBinarisePtrConst;
+
+
+	//! Node that multiplies the colors of an image, channel by channel.
+	//! \ingroup model
 	class MUTABLETOOLS_API NodeImageBinarise : public NodeImage
 	{
 	public:
 
-		Ptr<NodeImage> Base;
-		Ptr<NodeScalar> Threshold;
+		NodeImageBinarise();
 
-	public:
-
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+
+        const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+		//-----------------------------------------------------------------------------------------
+		// Own Interface
+		//-----------------------------------------------------------------------------------------
+
+		//! Base image to multiply.
+		NodeImagePtr GetBase() const;
+		void SetBase( NodeImagePtr );
+
+		//! Colour to multiply by the image.
+		NodeScalarPtr GetThreshold() const;
+		void SetThreshold( NodeScalarPtr );
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
+		Private* GetPrivate() const;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImageBinarise() {}
+		//! Forbidden. Manage with the Ptr<> template.
+		~NodeImageBinarise();
 
 	private:
 
-		static FNodeType StaticType;
+		Private* m_pD;
 
 	};
+
 
 }

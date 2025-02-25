@@ -716,9 +716,8 @@ namespace mu
             case EOpType::SC_PARAMETER:
             case EOpType::CO_PARAMETER:
             case EOpType::PR_PARAMETER:
-			case EOpType::IM_PARAMETER:
-			case EOpType::ME_PARAMETER:
-			case EOpType::MA_PARAMETER:
+            case EOpType::IM_PARAMETER:
+            case EOpType::MA_PARAMETER:
             {
 				OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(at);
 				OP::ADDRESS ParamIndex = args.variable;

@@ -3,36 +3,71 @@
 #pragma once
 
 #include "MuR/Ptr.h"
+#include "MuR/RefCounted.h"
+#include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
-#include "MuT/NodeScalar.h"
+
 
 namespace mu
 {
 
-	/** This node selects an output Mesh from a set of input Meshs based on a parameter. */
+	// Forward definitions
+	class NodeScalar;
+	typedef Ptr<NodeScalar> NodeScalarPtr;
+	typedef Ptr<const NodeScalar> NodeScalarPtrConst;
+
+	class NodeMeshSwitch;
+	typedef Ptr<NodeMeshSwitch> NodeMeshSwitchPtr;
+	typedef Ptr<const NodeMeshSwitch> NodeMeshSwitchPtrConst;
+
+
+	//! This node selects an output Mesh from a set of input Meshs based on a parameter.
 	class MUTABLETOOLS_API NodeMeshSwitch : public NodeMesh
 	{
 	public:
 
-		Ptr<NodeScalar> Parameter;
+		NodeMeshSwitch();
 
-		TArray<Ptr<NodeMesh>> Options;
-
-	public:
-
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+
+		const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+		//-----------------------------------------------------------------------------------------
+		// Own Interface
+		//-----------------------------------------------------------------------------------------
+
+		//! Get the node generating the parameter used to select the option.
+		NodeScalarPtr GetParameter() const;
+		void SetParameter( NodeScalarPtr );
+
+		//! Set the number of option Meshs. It will keep the currently set targets and initialise
+		//! the new ones as null.
+		void SetOptionCount( int );
+
+		//! Get the node generating the t-th option Mesh.
+		NodeMeshPtr GetOption( int t ) const;
+		void SetOption( int t, NodeMeshPtr );
+
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
+		Private* GetPrivate() const;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeMeshSwitch() {}
+		//! Forbidden. Manage with the Ptr<> template.
+		~NodeMeshSwitch();
 
 	private:
 
-		static FNodeType StaticType;
+		Private* m_pD;
 
 	};
+
 
 }

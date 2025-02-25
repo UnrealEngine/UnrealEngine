@@ -8,10 +8,17 @@
 #include "MuT/NodeScalar.h"
 #include "MuT/Table.h"
 
+
 namespace mu
 {
 
-	/** This node provides the meshes stored in the column of a table. */
+	// Forward definitions
+	class NodeScalarTable;
+	typedef Ptr<NodeScalarTable> NodeScalarTablePtr;
+	typedef Ptr<const NodeScalarTable> NodeScalarTablePtrConst;
+
+
+	//! This node provides the meshes stored in the column of a table.
 	class MUTABLETOOLS_API NodeScalarTable : public NodeScalar
 	{
 	public:
@@ -28,9 +35,26 @@ namespace mu
 		virtual const FNodeType* GetType() const override { return GetStaticType(); }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
+		//-----------------------------------------------------------------------------------------
+		// Own Interface
+		//-----------------------------------------------------------------------------------------
+
+		//! Set the name of the implicit table parameter.
+		void SetParameterName( const FString& strName );
+
+		//!
+		void SetColumn( const FString& strName );
+
+		//! Adds the "None" option to the parameter that represents this table column
+		void SetNoneOption(bool bAddOption);
+
+		//! Set the row name to be used as default value
+		void SetDefaultRowName(const FString& RowName);
+
+
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
+		//! Forbidden. Manage with the Ptr<> template.
 		~NodeScalarTable() {}
 
 	private:
@@ -38,5 +62,6 @@ namespace mu
 		static FNodeType StaticType;
 
 	};
+
 
 }

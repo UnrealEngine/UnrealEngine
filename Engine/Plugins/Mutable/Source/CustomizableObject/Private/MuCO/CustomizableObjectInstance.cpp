@@ -6716,12 +6716,7 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 		const uint8 MinLODIdx = CustomizableObject->GetPrivate()->GetMinLODIndex(ComponentName);
 		MutableUpdateCandidate.QualitySettingMinLODs.Add(ComponentName, MinLODIdx);
 
-		int32 MaxLODIdx = 0;
-		if (const uint8* Found = ModelResources->NumLODsAvailable.Find(ComponentName))
-		{
-			MaxLODIdx = *Found - 1;
-		}
-
+		const int32 MaxLODIdx = ModelResources->NumLODsAvailable[ComponentName] - 1;
 		InMinLOD = FMath::Clamp(InMinLOD, MinLODIdx, MaxLODIdx);
 
 		uint8 DescriptorMinLOD = 0;
@@ -6742,11 +6737,7 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 
 			PrivateData->SetCOInstanceFlags(InMinLOD > CurrentMinLOD ? PendingLODsDowngrade : ECONone);
 
-			uint8 FirstNonStreamedLODIndex = 0;
-			if (const uint8* Found = ModelResources->NumLODsToStream.Find(ComponentName))
-			{
-				FirstNonStreamedLODIndex = FMath::Clamp(*Found, 0, MaxLODIdx);
-			}
+			const uint8 FirstNonStreamedLODIndex = FMath::Clamp(ModelResources->NumLODsToStream[ComponentName], 0, MaxLODIdx);
 
 			MutableUpdateCandidate.RequestedLODLevels.Add(ComponentName, FirstNonStreamedLODIndex);
 

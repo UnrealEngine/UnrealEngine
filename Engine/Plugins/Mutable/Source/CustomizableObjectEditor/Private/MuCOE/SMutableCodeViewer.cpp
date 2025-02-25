@@ -3197,7 +3197,6 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case mu::EOpType::CO_PARAMETER:
 	case mu::EOpType::PR_PARAMETER:
 	case mu::EOpType::IM_PARAMETER:
-	case mu::EOpType::ME_PARAMETER:
 	case mu::EOpType::ST_PARAMETER:
 	{
 		mu::OP::ParameterArgs Args = Program.GetOpArgs<mu::OP::ParameterArgs>(MutableOperation);

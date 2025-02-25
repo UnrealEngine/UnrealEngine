@@ -15,6 +15,7 @@
 #include "MuT/ASTOpBoolNot.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/NodeBool.h"
+#include "MuT/NodeBoolPrivate.h"
 #include "MuT/NodeRange.h"
 
 
@@ -77,14 +78,18 @@ namespace mu
 	}
 
 
-	void CodeGenerator::GenerateBool_Constant(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolConstant>& Node)
+	void CodeGenerator::GenerateBool_Constant(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolConstant>& Typed)
 	{
-		result.op = new ASTOpConstantBool(Node->Value);
+		const NodeBoolConstant::Private& node = *Typed->GetPrivate();
+
+		result.op = new ASTOpConstantBool(node.Value);
 	}
 
 
-	void CodeGenerator::GenerateBool_Parameter(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolParameter>& Node)
+	void CodeGenerator::GenerateBool_Parameter(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolParameter>& Typed)
 	{
+		const NodeBoolParameter::Private& node = *Typed->GetPrivate();
+
 		Ptr<ASTOpParameter> op;
 
 		// This can run in any thread.
@@ -92,21 +97,21 @@ namespace mu
 		{
 			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
 
-			Found = FirstPass.ParameterNodes.Map.Find(Node);
+			Found = FirstPass.ParameterNodes.Map.Find(node.m_pNode);
 			if (!Found)
 			{
 				FParameterDesc param;
-				param.Name = Node->Name;
-				bool bParseOk = FGuid::Parse(Node->UID, param.UID);
+				param.Name = node.Name;
+				bool bParseOk = FGuid::Parse(node.UID, param.UID);
 				check(bParseOk);
 				param.Type = EParameterType::Bool;
-				param.DefaultValue.Set<FParamBoolType>(Node->DefaultValue);
+				param.DefaultValue.Set<FParamBoolType>(node.DefaultValue);
 
 				op = new ASTOpParameter();
 				op->Type = EOpType::BO_PARAMETER;
 				op->Parameter = param;
 
-				FirstPass.ParameterNodes.Map.Add(Node, op);
+				FirstPass.ParameterNodes.Map.Add(node.m_pNode, op);
 			}
 			else
 			{
@@ -117,10 +122,10 @@ namespace mu
 		if (!Found)
 		{
 			// Generate the code for the ranges
-			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
+			for (int32 a = 0; a < node.Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult RangeResult;
-				GenerateRange(RangeResult, Options, Node->Ranges[a]);
+				GenerateRange(RangeResult, Options, node.Ranges[a]);
 				op->Ranges.Emplace(op.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
 			}
 		}
@@ -129,27 +134,31 @@ namespace mu
 	}
 
 
-	void CodeGenerator::GenerateBool_Not(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolNot>& Node)
+	void CodeGenerator::GenerateBool_Not(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolNot>& Typed)
 	{
+		const NodeBoolNot::Private& node = *Typed->GetPrivate();
+
 		Ptr<ASTOpBoolNot> op = new ASTOpBoolNot();
 
 		FBoolGenerationResult ChildResult;
-		GenerateBool(ChildResult, Options, Node->Source);
+		GenerateBool(ChildResult, Options, node.m_pSource);
 		op->A = ChildResult.op;
 
 		result.op = op;
 	}
 
 
-	void CodeGenerator::GenerateBool_And(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolAnd>& Node)
+	void CodeGenerator::GenerateBool_And(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolAnd>& Typed)
 	{
+		const NodeBoolAnd::Private& node = *Typed->GetPrivate();
+
 		Ptr<ASTOpBoolAnd> op = new ASTOpBoolAnd;
 
 		FBoolGenerationResult ChildResult;
-		GenerateBool(ChildResult, Options, Node->A);
+		GenerateBool(ChildResult, Options, node.m_pA);
 		op->A = ChildResult.op;
 
-		GenerateBool(ChildResult, Options, Node->B);
+		GenerateBool(ChildResult, Options, node.m_pB);
 		op->B = ChildResult.op;
 
 		result.op = op;

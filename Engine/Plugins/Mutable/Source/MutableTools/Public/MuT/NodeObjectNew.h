@@ -49,17 +49,23 @@ namespace mu
 
 	public:
 
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+		virtual const FNodeType* GetType() const override { return GetStaticType(); }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
+		//-----------------------------------------------------------------------------------------
 		// NodeObject Interface
+		//-----------------------------------------------------------------------------------------
         virtual const FString& GetName() const override;
 		virtual void SetName( const FString& ) override;
 		virtual const FString& GetUid() const override;
 		virtual void SetUid( const FString& ) override;
 
+		//-----------------------------------------------------------------------------------------
 		// Own Interface
+		//-----------------------------------------------------------------------------------------
 
 		//! Set the number of states that the model can be in.
 		int32 GetStateCount() const;
@@ -74,6 +80,9 @@ namespace mu
 		//! Add a runtime parameter to the state.
 		void AddStateParam( int32 s, const FString& param );
 
+		//! Remove a runtime parameter from a state.
+		void RemoveStateParam( int32 s, const FString& param );
+
         //! Set the optimisation properties of a state
 		void SetStateProperties(int32 StateIndex,
 			ETextureCompressionStrategy TextureCompressionStrategy,
@@ -85,12 +94,13 @@ namespace mu
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
+		//! Forbidden. Manage with the Ptr<> template.
 		~NodeObjectNew() {}
 
 	private:
 
 		static FNodeType StaticType;
+
 
 	};
 

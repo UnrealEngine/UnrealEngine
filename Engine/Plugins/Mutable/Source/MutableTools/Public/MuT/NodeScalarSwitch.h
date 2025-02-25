@@ -27,7 +27,7 @@ namespace mu
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
+		//! Forbidden. Manage with the Ptr<> template.
 		~NodeScalarSwitch() {}
 
 	private:

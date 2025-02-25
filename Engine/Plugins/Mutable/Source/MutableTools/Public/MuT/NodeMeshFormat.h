@@ -6,7 +6,6 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
-#include "MuR/Mesh.h"
 
 namespace mu
 {
@@ -19,30 +18,55 @@ namespace mu
 	{
 	public:
 
-		/** Source mesh to transform. */
-		Ptr<NodeMesh> Source;
+		NodeMeshFormat();
 
-		/** New mesh format.The buffers in the sets have no elements, but they define the formats. */
-		FMeshBufferSet VertexBuffers;
-		FMeshBufferSet IndexBuffers;
-
-		/** */
-		bool bOptimizeBuffers = false;
-
-	public:
-
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+
+		const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+		//-----------------------------------------------------------------------------------------
+		// Own Interface
+		//-----------------------------------------------------------------------------------------
+
+		/** Mesh to be reformatted. */
+		Ptr<NodeMesh> GetSource() const;
+		void SetSource( NodeMesh* );
+
+		/** Access the MeshBufferSet that defines the new format for the mesh vertices.These
+		* buffers don't really contain any data (they have 0 elements) but they define the
+		* structure. If this is null, the vertex buffers will not be changed.
+		*/
+		FMeshBufferSet& GetVertexBuffers();
+
+		/** Access the MeshBufferSet that defines the new format for the mesh indices. These
+		* buffers don't really contain any data (they have 0 elements) but they define the
+		* structure. If this is null, the vertex buffers will not be changed.
+		*/
+		FMeshBufferSet& GetIndexBuffers();
+
+		/** Optimize the buffers is possible. This may change the target format to reduce the number
+		* of channels or even the type if possible to minimize size.
+		* By default it is disabled.
+		*/
+		void SetOptimizeBuffers(bool bEnable);
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
+		Private* GetPrivate() const;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeMeshFormat() {}
+		//! Forbidden. Manage with the Ptr<> template.
+		~NodeMeshFormat();
 
 	private:
 
-		static FNodeType StaticType;
+		Private* m_pD;
 
 	};
 

@@ -30,7 +30,7 @@ public:
 
 protected:
 
-	/** Forbidden. Manage with the Ptr<> template. */
+	//! Forbidden. Manage with the Ptr<> template.
 	virtual ~NodeModifierMeshTransformInMesh() override {}
 
 private:

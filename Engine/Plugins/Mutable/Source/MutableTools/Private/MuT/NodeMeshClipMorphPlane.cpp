@@ -5,6 +5,8 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/MutableMath.h"
 #include "MuT/NodeLayout.h"
+#include "MuT/NodeMeshPrivate.h"
+#include "MuT/NodePrivate.h"
 
 
 namespace mu

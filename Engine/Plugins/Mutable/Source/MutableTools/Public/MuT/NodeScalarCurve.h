@@ -6,6 +6,7 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeScalar.h"
+
 #include "Curves/RichCurve.h"
 
 namespace mu
@@ -21,19 +22,35 @@ namespace mu
 
 	public:
 
+        NodeScalarCurve();
+
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+
+        const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+		//-----------------------------------------------------------------------------------------
+		// Own Interface
+		//-----------------------------------------------------------------------------------------
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
+		Private* GetPrivate() const;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeScalarCurve() {}
+		//! Forbidden. Manage with the Ptr<> template.
+        ~NodeScalarCurve();
 
 	private:
 
-		static FNodeType StaticType;
+		Private* m_pD;
 
 	};
+
 
 }

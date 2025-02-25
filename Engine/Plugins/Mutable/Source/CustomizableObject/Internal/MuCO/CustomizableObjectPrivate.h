@@ -1840,14 +1840,12 @@ public:
 
 		PrefetchHighQualityMipMaps,
 
-		AddedMeshParameterOp,
-
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion
 	};
 	
 	static constexpr int32 CurrentSupportedVersion = ECustomizableObjectVersions::LastCustomizableObjectVersion;
 	
-	static constexpr int32 DerivedDataVersion = 5;
+	static constexpr int32 DerivedDataVersion = 4;
 };
 

@@ -8,43 +8,62 @@
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
 
+
 namespace mu
 {
 
-	/** Node that composes a new image by gathering pixel data from channels in other images. */
+	// Forward definitions
+	class NodeImageSwizzle;
+	typedef Ptr<NodeImageSwizzle> NodeImageSwizzlePtr;
+	typedef Ptr<const NodeImageSwizzle> NodeImageSwizzlePtrConst;
+
+
+	//! Node that composes a new image by gathering pixel data from channels in other images.
+	//! \ingroup model
 	class MUTABLETOOLS_API NodeImageSwizzle : public NodeImage
 	{
 	public:
 
-		EImageFormat NewFormat;
-		TArray<Ptr<NodeImage>> Sources;
-		TArray<int32> SourceChannels;
+		NodeImageSwizzle();
 
-	public:
-
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
 
-		// Own interface 
-		inline void SetFormat(EImageFormat InFormat)
-		{
-			NewFormat = InFormat;
+        const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
 
-			int32 ChannelCount = GetImageFormatData(InFormat).Channels;
-			Sources.SetNum(ChannelCount);
-			SourceChannels.SetNum(ChannelCount);
-		}
+		//-----------------------------------------------------------------------------------------
+		// Own Interface
+		//-----------------------------------------------------------------------------------------
+
+		//!
+		EImageFormat GetFormat() const;
+		void SetFormat(EImageFormat);
+
+		//!
+		NodeImagePtr GetSource( int32 ) const;
+		int GetSourceChannel( int32 ) const;
+
+		void SetSource( int32, NodeImagePtr );
+		void SetSourceChannel( int32 OutputChannel, int32 SourceChannel );
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
+		Private* GetPrivate() const;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImageSwizzle() {}
+		//! Forbidden. Manage with the Ptr<> template.
+		~NodeImageSwizzle();
 
 	private:
 
-		static FNodeType StaticType;
+		Private* m_pD;
 
 	};
+
 
 }

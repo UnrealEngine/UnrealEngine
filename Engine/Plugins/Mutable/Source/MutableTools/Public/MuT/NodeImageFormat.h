@@ -12,29 +12,56 @@
 namespace mu
 {
 
-	/** Node that composes a new image by gathering pixel data from channels in other images. */
+	// Forward definitions
+	class NodeImageFormat;
+	typedef Ptr<NodeImageFormat> NodeImageFormatPtr;
+	typedef Ptr<const NodeImageFormat> NodeImageFormatPtrConst;
+
+
+	//! Node that composes a new image by gathering pixel data from channels in other images.
+	//! \ingroup model
 	class MUTABLETOOLS_API NodeImageFormat : public NodeImage
 	{
 	public:
 
-		EImageFormat Format = EImageFormat::None;
-		EImageFormat FormatIfAlpha = EImageFormat::None;
-		Ptr<NodeImage> Source;
+		NodeImageFormat();
 
-	public:
 
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+
+		const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+		//-----------------------------------------------------------------------------------------
+		// Own Interface
+		//-----------------------------------------------------------------------------------------
+
+		//!
+		EImageFormat GetFormat() const;
+        void SetFormat(EImageFormat format, EImageFormat formatIfAlpha = EImageFormat::None );
+
+		//!
+		NodeImagePtr GetSource() const;
+
+		void SetSource( NodeImagePtr );
+
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
+		Private* GetPrivate() const;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImageFormat() {}
+		//! Forbidden. Manage with the Ptr<> template.
+		~NodeImageFormat();
 
 	private:
 
-		static FNodeType StaticType;
+		Private* m_pD;
 
 	};
 

@@ -7,30 +7,50 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
+#include "MuT/NodePrivate.h"
 #include "MuT/NodeProjector.h"
+#include "MuT/NodeProjectorPrivate.h"
 #include "MuT/NodeRange.h"
 
 
 namespace mu
 {
-	void NodeProjectorParameter::SetName( const FString& InName )
+
+	//---------------------------------------------------------------------------------------------
+	// Static initialisation
+	//---------------------------------------------------------------------------------------------
+	FNodeType NodeProjectorParameter::Private::s_type = FNodeType(Node::EType::ProjectorParameter, NodeProjector::GetStaticType() );
+
+
+	//---------------------------------------------------------------------------------------------
+	//!
+	//---------------------------------------------------------------------------------------------
+
+	MUTABLE_IMPLEMENT_NODE( NodeProjectorParameter )
+
+
+	//---------------------------------------------------------------------------------------------
+	// Own Interface
+	//---------------------------------------------------------------------------------------------
+	void NodeProjectorParameter::SetName( const FString& strName )
 	{
-		Name = InName;
+		m_pD->Name = strName;
 	}
 
 
 	const FString& NodeProjectorParameter::GetUid() const
 	{
-		return UID;
+		return m_pD->UID;
 	}
 
 
-	void NodeProjectorParameter::SetUid( const FString& InUid)
+	void NodeProjectorParameter::SetUid( const FString& strUid )
 	{
-		UID = InUid;
+		m_pD->UID = strUid;
 	}
 
 
+	//---------------------------------------------------------------------------------------------
     void NodeProjectorParameter::SetDefaultValue( EProjectorType type,
 		FVector3f pos,
 		FVector3f dir,
@@ -38,28 +58,30 @@ namespace mu
 		FVector3f scale,
 		float projectionAngle )
 	{
-        Type = type;
-        Position = pos;
-		Direction = dir;
-		Up = up;
-        Scale = scale;
-        ProjectionAngle = projectionAngle;
+        m_pD->Type = type;
+        m_pD->m_position = pos;
+		m_pD->m_direction = dir;
+		m_pD->m_up = up;
+        m_pD->m_scale = scale;
+        m_pD->m_projectionAngle = projectionAngle;
     }
 
 
-    void NodeProjectorParameter::SetRangeCount( int32 i )
+    //---------------------------------------------------------------------------------------------
+    void NodeProjectorParameter::SetRangeCount( int i )
     {
         check(i>=0);
-        Ranges.SetNum(i);
+        m_pD->Ranges.SetNum(i);
     }
 
 
-    void NodeProjectorParameter::SetRange( int32 i, Ptr<NodeRange> InRange )
+    //---------------------------------------------------------------------------------------------
+    void NodeProjectorParameter::SetRange( int i, NodeRangePtr pRange )
     {
-        check( i>=0 && i<Ranges.Num() );
-        if ( i>=0 && i<Ranges.Num() )
+        check( i>=0 && i<m_pD->Ranges.Num() );
+        if ( i>=0 && i<m_pD->Ranges.Num() )
         {
-            Ranges[i] = InRange;
+            m_pD->Ranges[i] = pRange;
         }
     }
 

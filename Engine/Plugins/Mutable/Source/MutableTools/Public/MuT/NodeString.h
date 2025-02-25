@@ -11,23 +11,34 @@
 namespace mu
 {
 
-    /** Base class of any node that outputs a string value. */
+	// Forward definitions
+	class NodeString;
+	typedef Ptr<NodeString> NodeStringPtr;
+	typedef Ptr<const NodeString> NodeStringPtrConst;
+
+
+    //! %Base class of any node that outputs a string value.
 	class MUTABLETOOLS_API NodeString : public Node
 	{
 	public:
 
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+
+		const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeString() {}
-
-	private:
-
-		static FNodeType StaticType;
+		//! Forbidden. Manage with the Ptr<> template.
+		inline ~NodeString() {}
 
 	};
 

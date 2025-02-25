@@ -155,10 +155,8 @@ namespace mu
                     case EOpType::SC_PARAMETER:
                     case EOpType::CO_PARAMETER:
                     case EOpType::PR_PARAMETER:
-					case EOpType::IM_PARAMETER:
-					case EOpType::ME_PARAMETER:
-					case EOpType::MA_PARAMETER:
-					{
+                    case EOpType::IM_PARAMETER:
+                    {
 						const ASTOpParameter* Typed = static_cast<const ASTOpParameter*>(Op.get());
                         const TArray<FString>& Params = State->nodeState.RuntimeParams;
                         if (Params.Find(Typed->Parameter.Name)
@@ -1585,10 +1583,8 @@ namespace mu
                 case EOpType::BO_PARAMETER:
                 case EOpType::CO_PARAMETER:
                 case EOpType::PR_PARAMETER:
-				case EOpType::IM_PARAMETER:
-				case EOpType::ME_PARAMETER:
-				case EOpType::MA_PARAMETER:
-				{
+                case EOpType::IM_PARAMETER:
+                {
 					const ASTOpParameter* TypedOp = static_cast<const ASTOpParameter*>(At.get());
                     Parameters.Add(TypedOp->Parameter.Name);
 

@@ -7,29 +7,50 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeRange.h"
 
 
 namespace mu
 {
+
+	class NodeProjector;
+    using NodeProjectorPtr = Ptr<NodeProjector>;
+    using NodeProjectorPtrConst = Ptr<const NodeProjector>;
+
+	class NodeProjectorConstant;
+    using NodeProjectorConstantPtr = Ptr<NodeProjectorConstant>;
+    using NodeProjectorConstantPtrConst = Ptr<const NodeProjectorConstant>;
+
+	class NodeProjectorParameter;
+    using NodeProjectorParameterPtr = Ptr<NodeProjectorParameter>;
+    using NodeProjectorParameterPtrConst = Ptr<const NodeProjectorParameter>;
+
+    class NodeRange;
+    using NodeRangePtr = Ptr<NodeRange>;
+    using NodeRangePtrConst = Ptr<const NodeRange>;
+
 
     //! Base class of any node that outputs a Projector.
 	class MUTABLETOOLS_API NodeProjector : public Node
 	{
 	public:
 
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+
+        const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
+		//! Forbidden. Manage with the Ptr<> template.
 		inline ~NodeProjector() {}
-
-	private:
-
-		static FNodeType StaticType;
 
 	};
 
@@ -39,20 +60,18 @@ namespace mu
 	{
 	public:
 
-		EProjectorType Type = EProjectorType::Planar;
-		FVector3f Position;
-		FVector3f Direction;
-		FVector3f Up;
-		FVector3f Scale;
-		float ProjectionAngle = 0.0f;
+		NodeProjectorConstant();
 
-	public:
-
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
 
+        const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+		//-----------------------------------------------------------------------------------------
 		// Own Interface
+		//-----------------------------------------------------------------------------------------
 
 		//! Get the value that this node returns
         void GetValue( EProjectorType* OutType,
@@ -65,14 +84,20 @@ namespace mu
 		//! Set the value to be returned by this node
         void SetValue( EProjectorType type, FVector3f pos, FVector3f dir, FVector3f up, FVector3f scale, float projectionAngle);
 
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
+		Private* GetPrivate() const;
+
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeProjectorConstant() {}
+		//! Forbidden. Manage with the Ptr<> template.
+		~NodeProjectorConstant();
 
 	private:
 
-		static FNodeType StaticType;
+		Private* m_pD;
 
 	};
 
@@ -82,28 +107,22 @@ namespace mu
 	{
 	public:
 
-		EProjectorType Type = EProjectorType::Planar;
-		FVector3f Position;
-		FVector3f Direction;
-		FVector3f Up;
-		FVector3f Scale;
-		float ProjectionAngle = 0.0f;
+		NodeProjectorParameter();
 
-		FString Name;
-		FString UID;
-
-		TArray<Ptr<NodeRange>> Ranges;
-
-	public:
-
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
 
+        const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+		//-----------------------------------------------------------------------------------------
 		// Own Interface
+		//-----------------------------------------------------------------------------------------
 
 		//! Set the name of the parameter.
 		void SetName( const FString& );
+
 
 		//! Get the uid of the parameter. It will be exposed in the final compiled data.
 		const FString& GetUid() const;
@@ -119,17 +138,23 @@ namespace mu
 
         //! Set the number of ranges (dimensions) for this parameter.
         //! By default a parameter has 0 ranges, meaning it only has one value.
-        void SetRangeCount( int32 i );
-        void SetRange( int32 i, Ptr<NodeRange> Range );
+        void SetRangeCount( int i );
+        void SetRange( int i, NodeRangePtr pRange );
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
+		Private* GetPrivate() const;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeProjectorParameter() {}
+		//! Forbidden. Manage with the Ptr<> template.
+		~NodeProjectorParameter();
 
 	private:
 
-		static FNodeType StaticType;
+		Private* m_pD;
 
 	};
 

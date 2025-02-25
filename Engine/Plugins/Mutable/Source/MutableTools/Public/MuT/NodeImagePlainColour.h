@@ -6,37 +6,64 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
-#include "MuT/NodeColour.h"
-#include "MuR/Image.h"
+
 
 namespace mu
 {
 
-	/** Node that multiplies the colors of an image, channel by channel. */
+	// Forward definitions
+	class NodeColour;
+	typedef Ptr<NodeColour> NodeColourPtr;
+	typedef Ptr<const NodeColour> NodeColourPtrConst;
+
+	class NodeImagePlainColour;
+	typedef Ptr<NodeImagePlainColour> NodeImagePlainColourPtr;
+	typedef Ptr<const NodeImagePlainColour> NodeImagePlainColourPtrConst;
+
+
+	//! Node that multiplies the colors of an image, channel by channel.
+	//! \ingroup model
 	class MUTABLETOOLS_API NodeImagePlainColour : public NodeImage
 	{
 	public:
 
-		Ptr<NodeColour> Colour;
-		int32 SizeX = 4;
-		int32 SizeY = 4;
-		EImageFormat Format = EImageFormat::RGBA_UByte;
+		NodeImagePlainColour();
 
-	public:
 
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+
+        const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+		//-----------------------------------------------------------------------------------------
+		// Own Interface
+		//-----------------------------------------------------------------------------------------
+
+		//! Colour of the image.
+		NodeColourPtr GetColour() const;
+		void SetColour( NodeColourPtr );
+
+		//! New size or relative factor
+		void SetSize( int x, int y );
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
+		Private* GetPrivate() const;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeImagePlainColour() {}
+		//! Forbidden. Manage with the Ptr<> template.
+		~NodeImagePlainColour();
 
 	private:
 
-		static FNodeType StaticType;
+		Private* m_pD;
 
 	};
+
 
 }

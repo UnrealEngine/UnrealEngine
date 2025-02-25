@@ -6,6 +6,7 @@
 
 #include "MuT/AST.h"
 #include "MuT/ErrorLog.h"
+#include "MuT/NodeObjectPrivate.h"
 #include "MuR/Operations.h"
 #include "Templates/SharedPointer.h"
 

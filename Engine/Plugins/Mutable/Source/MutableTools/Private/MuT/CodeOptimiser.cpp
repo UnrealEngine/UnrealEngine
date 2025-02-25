@@ -428,7 +428,6 @@ namespace mu
 		ParameterTypes.Add( EOpType::CO_PARAMETER );
 		ParameterTypes.Add( EOpType::PR_PARAMETER );
 		ParameterTypes.Add( EOpType::IM_PARAMETER );
-		ParameterTypes.Add( EOpType::ME_PARAMETER );
 		FindOpTypeVisitor = MakeUnique<FFindOpTypeVisitor>(ParameterTypes);
 	}
 
@@ -647,7 +646,6 @@ namespace mu
 					case EOpType::CO_PARAMETER:
 					case EOpType::PR_PARAMETER:
 					case EOpType::IM_PARAMETER:
-					case EOpType::ME_PARAMETER:
 					case EOpType::MA_PARAMETER:
 						bIsConstantSubgraph = false;
 						break;

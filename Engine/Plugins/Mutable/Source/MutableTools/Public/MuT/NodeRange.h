@@ -7,28 +7,41 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 
+
 namespace mu
 {
 
-    /** Base class of any node that outputs a range. */
+    // Forward definitions
+    class NodeRange;
+    typedef Ptr<NodeRange> NodeRangePtr;
+    typedef Ptr<const NodeRange> NodeRangePtrConst;
+
+
+    //! %Base class of any node that outputs a range.
     class MUTABLETOOLS_API NodeRange : public Node
 	{
 	public:
 
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+
+		const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
+		//! Forbidden. Manage with the Ptr<> template.
         inline ~NodeRange() {}
 
-	private:
-
-		static FNodeType StaticType;
-
 	};
+
 
 }
 

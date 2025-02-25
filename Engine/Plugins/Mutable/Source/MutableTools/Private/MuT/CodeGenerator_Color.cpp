@@ -348,9 +348,9 @@ namespace mu
 		else
 		{
 			// Set a constant 0.5 value
-			Ptr<NodeScalarConstant> Node = new NodeScalarConstant();
-			Node->Value = 0.5f;
-			GenerateScalar(ChildResult, Options, Node);
+			NodeScalarConstantPtr pNode = new NodeScalarConstant();
+			pNode->SetValue(0.5f);
+			GenerateScalar(ChildResult, Options, pNode);
 			op->X = ChildResult.op;
 		}
 
@@ -364,9 +364,9 @@ namespace mu
 		else
 		{
 			// Set a constant 0.5 value
-			Ptr<NodeScalarConstant> Node = new NodeScalarConstant();
-			Node->Value = 0.5f;
-			GenerateScalar(ChildResult, Options, Node);
+			NodeScalarConstantPtr pNode = new NodeScalarConstant();
+			pNode->SetValue(0.5f);
+			GenerateScalar(ChildResult, Options, pNode);
 			op->Y = ChildResult.op;
 		}
 
@@ -394,9 +394,9 @@ namespace mu
 		}
 		else
 		{
-			Ptr<NodeScalarConstant> Node = new NodeScalarConstant();
-			Node->Value  = 1.0f;
-			GenerateScalar(ChildResult, Options, Node);
+			NodeScalarConstantPtr pNode = new NodeScalarConstant();
+			pNode->SetValue(1.0f);
+			GenerateScalar(ChildResult, Options, pNode);
 			op->V[0] = ChildResult.op;
 		}
 
@@ -408,9 +408,9 @@ namespace mu
 		}
 		else
 		{
-			Ptr<NodeScalarConstant> Node = new NodeScalarConstant();
-			Node->Value = 1.0f;
-			GenerateScalar(ChildResult, Options, Node);
+			NodeScalarConstantPtr pNode = new NodeScalarConstant();
+			pNode->SetValue(1.0f);
+			GenerateScalar(ChildResult, Options, pNode);
 			op->V[1] = ChildResult.op;
 		}
 
@@ -422,9 +422,9 @@ namespace mu
 		}
 		else
 		{
-			Ptr<NodeScalarConstant> Node = new NodeScalarConstant();
-			Node->Value = 1.0f;
-			GenerateScalar(ChildResult, Options, Node);
+			NodeScalarConstantPtr pNode = new NodeScalarConstant();
+			pNode->SetValue(1.0f);
+			GenerateScalar(ChildResult, Options, pNode);
 			op->V[2] = ChildResult.op;
 		}
 
@@ -436,9 +436,9 @@ namespace mu
 		}
 		else
 		{
-			Ptr<NodeScalarConstant> Node = new NodeScalarConstant();
-			Node->Value = 1.0f;
-			GenerateScalar(ChildResult, Options, Node);
+			NodeScalarConstantPtr pNode = new NodeScalarConstant();
+			pNode->SetValue(1.0f);
+			GenerateScalar(ChildResult, Options, pNode);
 			op->V[3] = ChildResult.op;
 		}
 

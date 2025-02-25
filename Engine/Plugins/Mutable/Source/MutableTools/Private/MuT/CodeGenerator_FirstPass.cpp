@@ -24,12 +24,14 @@
 #include "MuT/NodeModifierMeshClipWithUVMask.h"
 #include "MuT/NodeModifierSurfaceEdit.h"
 #include "MuT/NodeObject.h"
+#include "MuT/NodeObjectGroupPrivate.h"
 #include "MuT/NodeObjectNew.h"
+#include "MuT/NodePrivate.h"
 #include "MuT/NodeSurface.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeSurfaceSwitch.h"
-#include "MuT/NodeScalarEnumParameter.h"
+#include "MuT/NodeScalarEnumParameterPrivate.h"
 
 namespace mu
 {
@@ -609,29 +611,30 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	void FirstPassGenerator::Generate_ObjectGroup(const NodeObjectGroup* Node)
+	void FirstPassGenerator::Generate_ObjectGroup(const NodeObjectGroup* InNode)
 	{
+		const NodeObjectGroup::Private* Private = InNode->GetPrivate();
+
 		// Prepare the enumeration parameter if necessary
         Ptr<ASTOpParameter> enumOp;
-        if (Node->Type==NodeObjectGroup::CS_ALWAYS_ONE ||
-			Node->Type==NodeObjectGroup::CS_ONE_OR_NONE )
+        if (Private->Type==NodeObjectGroup::CS_ALWAYS_ONE ||
+			Private->Type==NodeObjectGroup::CS_ONE_OR_NONE )
         {
 			UE::TUniqueLock Lock(ParameterNodes.Mutex);
-			Ptr<ASTOpParameter>* Found = ParameterNodes.Map.Find(Node);
+			Ptr<ASTOpParameter>* Found = ParameterNodes.Map.Find(InNode);
 
 			if (!Found)
 			{
 				Ptr<ASTOpParameter> op = new ASTOpParameter();
 				op->Type = EOpType::NU_PARAMETER;
-				op->Parameter.DefaultValue.Set<FParamIntType>(Node->DefaultValue);
 
-				op->Parameter.Name = Node->Name;
-				bool bParseOk = FGuid::Parse(Node->Uid, op->Parameter.UID);
+				op->Parameter.Name = Private->Name;
+				bool bParseOk = FGuid::Parse(Private->Uid, op->Parameter.UID);
 				check(bParseOk);
 				op->Parameter.Type = EParameterType::Int;
-				op->Parameter.DefaultValue.Set<FParamIntType>(Node->DefaultValue);
+				op->Parameter.DefaultValue.Set<FParamIntType>(Private->DefaultValue);
 
-				if (Node->Type == NodeObjectGroup::CS_ONE_OR_NONE)
+				if (Private->Type == NodeObjectGroup::CS_ONE_OR_NONE)
 				{
 					FParameterDesc::FIntValueDesc nullValue;
 					nullValue.Value = -1;
@@ -639,7 +642,7 @@ namespace mu
 					op->Parameter.PossibleValues.Add(nullValue);
 				}
 
-				ParameterNodes.Map.Add(Node, op);
+				ParameterNodes.Map.Add(InNode, op);
 
 				enumOp = op;
 			}
@@ -651,20 +654,21 @@ namespace mu
 
 
         // Parse the child objects
-		for ( int32 t=0; t< Node->Children.Num(); ++t )
+		for ( int32 t=0; t< Private->m_children.Num(); ++t )
         {
-            if ( mu::Ptr<const NodeObject> ChildNode = Node->Children[t] )
+            if ( mu::Ptr<const NodeObject> ChildNode = Private->m_children[t] )
             {
                 // Overwrite the implicit condition
                 Ptr<ASTOp> paramOp = 0;
-                switch (Node->Type )
+                switch (Private->Type )
                 {
                     case NodeObjectGroup::CS_TOGGLE_EACH:
                     {           
 						if (ChildNode->GetType() == NodeObjectGroup::GetStaticType())
 						{
-							FString Msg = FString::Printf(TEXT("The Group Node [%s] has type Toggle and its direct child is a Group node, which is not allowed. Change the type or add a Child Object node in between them."), *Node->Name);
-							ErrorLog->Add(Msg, ELMT_ERROR, Node->GetMessageContext());
+							FString Msg = FString::Printf(TEXT("The Group Node [%s] has type Toggle and its direct child is a Group node, which is not allowed. Change the type or add a Child Object node in between them."),
+								*Private->Name);
+							ErrorLog->Add(Msg, ELMT_ERROR, InNode->GetMessageContext());
 						}
 						else
 						{

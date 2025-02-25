@@ -7,39 +7,61 @@
 #include "MuT/Node.h"
 #include "MuT/NodeScalar.h"
 
+
 namespace mu
 {
 
-	/** */
-    class MUTABLETOOLS_API NodeScalarVariation : public NodeScalar
+    // Forward definitions
+    class NodeScalarVariation;
+    typedef Ptr<NodeScalarVariation> NodeScalarVariationPtr;
+    typedef Ptr<const NodeScalarVariation> NodeScalarVariationPtrConst;
+
+
+     class MUTABLETOOLS_API NodeScalarVariation : public NodeScalar
     {
-	public:
-
-		Ptr<NodeScalar> DefaultScalar;
-
-		struct FVariation
-		{
-			Ptr<NodeScalar> Scalar;
-			FString Tag;
-		};
-
-		TArray<FVariation> Variations;
-
     public:
  
-		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+        NodeScalarVariation();
+
+        //-----------------------------------------------------------------------------------------
+        // Node Interface
+        //-----------------------------------------------------------------------------------------
+
+        const FNodeType* GetType() const override;
+        static const FNodeType* GetStaticType();
+
+        //-----------------------------------------------------------------------------------------
+        // Own Interface
+        //-----------------------------------------------------------------------------------------
+
+        //!
+        void SetDefaultScalar( NodeScalar* Scalar );
+
+        //! Set the number of tags to consider in this variation
+        void SetVariationCount( int32 count );
+
+        //! Set the tag or state name that will enable a specific vartiation
+        void SetVariationTag( int32 index, const FString& strTag );
+
+        //!
+        void SetVariationScalar( int32 index, NodeScalar* Scalar );
+
+        //!}
+
+
+        //-----------------------------------------------------------------------------------------
+        // Interface pattern
+        //-----------------------------------------------------------------------------------------
+        class Private;
+        Private* GetPrivate() const;
 
     protected:
-
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeScalarVariation() {}
+        //! Forbidden. Manage with the Ptr<> template.
+        ~NodeScalarVariation();
 
     private:
+        Private* m_pD;
+    };
 
-		static FNodeType StaticType;
 
-	};
-
-}
+} // namespace mu

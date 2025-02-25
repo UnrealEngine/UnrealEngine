@@ -31,7 +31,7 @@ mu::Ptr<mu::NodeExtensionData> UCustomizableObjectNodeExtensionDataSwitch::Gener
 	const int32 NumParameters = FollowInputPinArray(*SwitchParameter()).Num();
 
 	const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameter());
-	mu::Ptr<mu::NodeScalar> SwitchParam = EnumPin ? GenerateMutableSourceFloat(EnumPin, InCompilerInterface.GenerationContext) : nullptr;
+	mu::NodeScalarPtr SwitchParam = EnumPin ? GenerateMutableSourceFloat(EnumPin, InCompilerInterface.GenerationContext) : nullptr;
 
 	const int32 NumSwitchOptions = GetNumElements();
 

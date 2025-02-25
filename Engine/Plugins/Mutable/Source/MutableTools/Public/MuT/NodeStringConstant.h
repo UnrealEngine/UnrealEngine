@@ -11,27 +11,48 @@
 namespace mu
 {
 
-	/** Node returning a string constant value. */
+	// Forward definitions
+	class NodeStringConstant;
+	typedef Ptr<NodeStringConstant> NodeStringConstantPtr;
+	typedef Ptr<const NodeStringConstant> NodeStringConstantPtrConst;
+
+
+	//! Node returning a string constant value.
+	//! \ingroup model
 	class MUTABLETOOLS_API NodeStringConstant : public NodeString
 	{
 	public:
 
-		FString Value;
+		NodeStringConstant();
 
-	public:
 
+		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		virtual const FNodeType* GetType() const override { return &StaticType; }
-		static const FNodeType* GetStaticType() { return &StaticType; }
+		//-----------------------------------------------------------------------------------------
+        const FNodeType* GetType() const override;
+		static const FNodeType* GetStaticType();
+
+		//-----------------------------------------------------------------------------------------
+		// Own Interface
+		//-----------------------------------------------------------------------------------------
+
+		//! Set the value to be returned by the node.
+		void SetValue( const FString& v );
+
+		//-----------------------------------------------------------------------------------------
+		// Interface pattern
+		//-----------------------------------------------------------------------------------------
+		class Private;
+		Private* GetPrivate() const;
 
 	protected:
 
-		/** Forbidden. Manage with the Ptr<> template. */
-		~NodeStringConstant() {}
+		//! Forbidden. Manage with the Ptr<> template.
+		~NodeStringConstant();
 
 	private:
 
-		static FNodeType StaticType;
+		Private* m_pD;
 
 	};
 

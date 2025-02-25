@@ -18,7 +18,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureParameter.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshParameter.h"
 #include "MuCOE/SCustomizableObjectNodeObjectRTMorphTargetOverride.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuCOE/Widgets/CustomizableObjectLODReductionSettings.h"
@@ -455,17 +454,6 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 			if (TextureParameterNode)
 			{
 				BaseObjectNode->ParameterNames.Add(TextureParameterNode->ParameterName);
-			}
-		}
-
-		TArray<UCustomizableObjectNodeMeshParameter*> MeshParameterNodes;
-		Source->GetNodesOfClass(MeshParameterNodes);
-
-		for (const UCustomizableObjectNodeMeshParameter* MeshParameterNode : MeshParameterNodes)
-		{
-			if (MeshParameterNode)
-			{
-				BaseObjectNode->ParameterNames.Add(MeshParameterNode->ParameterName);
 			}
 		}
 
