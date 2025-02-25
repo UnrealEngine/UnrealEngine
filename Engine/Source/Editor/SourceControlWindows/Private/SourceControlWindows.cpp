@@ -17,11 +17,19 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "SourceControlSettings.h"
 #include "Bookmarks/BookmarkScoped.h"
+#include "HAL/IConsoleManager.h"
 
 #if SOURCE_CONTROL_WITH_SLATE
 
 #define LOCTEXT_NAMESPACE "SourceControlWindows"
 
+static FAutoConsoleCommand CCmdRunChoosePackagesToCheckIn = FAutoConsoleCommand(
+	TEXT("RevisionControl.ChoosePackagesToCheckIn"),
+	TEXT("Display all content changes in the current project and allow the user to select which changes to submit to revision control"),
+	FConsoleCommandDelegate::CreateLambda([]()
+		{
+			FSourceControlWindows::ChoosePackagesToCheckIn();
+		}));
 
 //---------------------------------------------------------------------------------------
 // FCheckinResultInfo
@@ -59,7 +67,6 @@ static bool SaveDirtyPackages(bool bUseDialog)
 
 	return bSaved;
 }
-
 
 //---------------------------------------------------------------------------------------
 // FSourceControlWindows
