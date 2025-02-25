@@ -5016,7 +5016,7 @@ void UAnimSequence::ValidateCompressionSettings()
 bool UAnimSequence::CanBeCompressed() const
 {
 	const UPackage* Package = GetPackage();
-	return Package && (Package->GetHasBeenEndLoaded() || Package->GetLoadedPath().IsEmpty());
+	return Package && (Package->GetHasBeenEndLoaded() || Package->GetLoadedPath().IsEmpty()) && !Package->HasAnyPackageFlags(PKG_Cooked);
 }
 
 FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatform)
