@@ -2,6 +2,8 @@
 
 #include "FunctionalTest.h"
 #include "FunctionalTestingModule.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "GameFramework/Pawn.h"
 #include "Misc/Paths.h"
 #include "Engine/GameViewportClient.h"
@@ -131,6 +133,20 @@ FString MapPackageToAutomationPath(const FString& MapPackageName)
 		PartialSuiteName = MapPackageName.RightChop(1); // Remove leading slash
 	}
 	return PartialSuiteName.Replace(TEXT("/"), TEXT(".")); // use dot syntax
+}
+
+
+FString MapPackageToAutomationPath(const FAssetData& MapAsset)
+{
+	static const FName TestPathOverrideName = "TestPathOverride";
+
+	FString StoredPathName;
+	if (MapAsset.GetTagValue(TestPathOverrideName, StoredPathName))
+	{
+		return StoredPathName;
+	}
+
+	return MapPackageToAutomationPath(MapAsset.PackageName.ToString());
 }
 
 
@@ -650,8 +666,9 @@ void AFunctionalTest::PostEditChangeProperty( struct FPropertyChangedEvent& Prop
 					if (const UPackage* Package = Level->GetPackage())
 					{
 						// re-register existing tags for the loaded test
-						const FString CurrentMapPackageName = Package->GetName();
-						const FString PartialSuiteName = MapPackageToAutomationPath(CurrentMapPackageName);
+						FSoftObjectPath CurrentMapPath = FSoftObjectPath(this->GetLevel()->GetPackage());
+						FAssetData MapAsset = IAssetRegistry::Get()->GetAssetByObjectPath(CurrentMapPath);
+						const FString PartialSuiteName = MapPackageToAutomationPath(MapAsset);
 						const FString FullBeautifiedName(PartialSuiteName + TEXT(".") + *GetActorLabel());
 						const FString FullTestName(TEXT("Project.Functional Tests." + FullBeautifiedName));
 
