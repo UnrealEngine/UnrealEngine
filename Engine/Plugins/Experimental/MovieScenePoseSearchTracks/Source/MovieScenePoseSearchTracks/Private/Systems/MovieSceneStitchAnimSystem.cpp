@@ -47,6 +47,11 @@ namespace UE::MovieScene
 		{
 			FTransform TransformOrigin = FTransform::Identity;
 
+			if (!EntityLinker)
+			{
+				return TransformOrigin;
+			}
+
 			const FSequenceInstance& Instance = EntityLinker->GetInstanceRegistry()->GetInstance(InstanceHandle);
 			TSharedRef<FSharedPlaybackState> SharedPlaybackState = Instance.GetSharedPlaybackState();
 			const IMovieScenePlaybackClient* Client = SharedPlaybackState->FindCapability<IMovieScenePlaybackClient>();
@@ -59,11 +64,6 @@ namespace UE::MovieScene
 			{
 				// Retrieve the current origin
 				TransformOrigin = RawInterface ? RawInterface->GetTransformOrigin() : IMovieSceneTransformOrigin::Execute_BP_GetTransformOrigin(InstanceData);
-			}
-
-			if (!EntityLinker)
-			{
-				return TransformOrigin;
 			}
 
 			const UMovieSceneTransformOriginSystem* TransformOriginSystem = EntityLinker->FindSystem<UMovieSceneTransformOriginSystem>();
