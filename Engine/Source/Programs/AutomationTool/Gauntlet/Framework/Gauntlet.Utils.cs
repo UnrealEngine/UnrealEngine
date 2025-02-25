@@ -63,7 +63,7 @@ namespace Gauntlet
 		///		- UnrealSession	| Modifies the code path of LaunchSession to better reserve, setup, and handle errors for devices.
 		///		- DevicePool	| Removes the strict expectation that Horde is used as a device service. Allows users to specify new services, such as a cloud provider.
 		/// </summary>
-		public static bool UseExperimentaFeatures => Params.ParseParam("Experimental") || Params.ParseParam("ExperimentalLaunchFlow");
+		public static bool UseExperimentalFeatures => Params.ParseParam("Experimental") || Params.ParseParam("ExperimentalLaunchFlow");
 
 		public static string TempDir
 		{

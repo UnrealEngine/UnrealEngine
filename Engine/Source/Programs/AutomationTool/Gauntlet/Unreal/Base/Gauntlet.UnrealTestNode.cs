@@ -653,7 +653,7 @@ namespace Gauntlet
 				PrepareUnrealApp();
 			}
 
-			if(Globals.UseExperimentaFeatures)
+			if(Globals.UseExperimentalFeatures)
 			{
 				return true;
 			}

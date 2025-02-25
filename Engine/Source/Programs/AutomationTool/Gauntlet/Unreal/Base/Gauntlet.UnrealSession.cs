@@ -817,7 +817,7 @@ namespace Gauntlet
 		/// <returns></returns>
 		public UnrealSessionInstance LaunchSession()
 		{
-			if(!Globals.UseExperimentaFeatures)
+			if(!Globals.UseExperimentalFeatures)
 			{
 				return Legacy_LaunchSession();
 			}
