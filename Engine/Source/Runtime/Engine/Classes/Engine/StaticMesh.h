@@ -1922,6 +1922,11 @@ public:
 	ENGINE_API bool HasValidNaniteData() const;
 
 	/**
+	 * Returns true if the mesh has Nanite fallback on a specific shader platform.
+	 */
+	ENGINE_API bool HasNaniteFallbackMesh(EShaderPlatform ShaderPlatform) const;
+
+	/**
 	 * Returns the number of bounds of the mesh.
 	 *
 	 * @return	The bounding box represented as box origin with extents and also a sphere that encapsulates that box

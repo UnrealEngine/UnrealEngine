@@ -137,6 +137,14 @@ public:
 
 #endif //WITH_ENGINE
 
+	virtual bool ShouldStripNaniteFallbackMeshes() const override
+	{
+		bool bGenerateNaniteFallbackMeshes = true;
+		GConfig->GetBool(TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings"), TEXT("bGenerateNaniteFallbackMeshes"), bGenerateNaniteFallbackMeshes, GEngineIni);
+
+		return !bGenerateNaniteFallbackMeshes;
+	}
+
 	//~ End ITargetPlatform Interface
 
 protected:

@@ -47,6 +47,11 @@ bool FTargetPlatformBase::UsesSelectiveBasePassOutputs() const
 	return CVar ? (CVar->GetInt() != 0) : false;
 }
 
+bool FTargetPlatformBase::ShouldStripNaniteFallbackMeshes() const
+{
+	return false;
+}
+
 bool FTargetPlatformBase::UsesDistanceFields() const
 {
 	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFields"));

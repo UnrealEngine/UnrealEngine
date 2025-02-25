@@ -60,6 +60,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Rendering", Meta = (ConfigRestartRequired = true))
 	TArray<FString> VulkanTargetedShaderFormats;
 
+	/** Whether to include Nanite Fallback Meshes in cooked builds for Windows. Can be overriden for specific assets in Static Mesh Editor. */
+	UPROPERTY(config, EditAnywhere, Category = "Renderer", meta = (DisplayName = "Generate Nanite Fallback Meshes", ConfigRestartRequired = true))
+	bool bGenerateNaniteFallbackMeshes = true;
+
 	/** The compiler version to use for this project. May be different to the chosen IDE. */
 	UPROPERTY(EditAnywhere, config, Category = "Toolchain", Meta = (DisplayName = "Compiler Version"))
 	ECompilerVersion Compiler;

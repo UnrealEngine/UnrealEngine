@@ -795,8 +795,12 @@ public:
 
 	ENGINE_API bool HasValidNaniteData() const;
 
+	ENGINE_API bool HasNaniteFallbackMesh(EShaderPlatform ShaderPlatform) const;
+
 	/** True if LODs share static lighting data. */
 	bool bLODsShareStaticLighting;
+
+	bool bHasNaniteFallbackMesh;
 
 	/** True if rhi resources are initialized */
 	bool bReadyForStreaming;
@@ -843,6 +847,9 @@ public:
 
 	/** Estimate of compressed size of Nanite streaming data. */
 	uint64 EstimatedNaniteStreamingCompressedSize = 0;
+
+	/** Derived from NaniteSettings to be used in HasNaniteFallbackMesh(...) in builds with editor-only data. */
+	bool bForceGenerateNaniteFallbackMesh = false;
 
 	void SyncUVChannelData(const TArray<FStaticMaterial>& ObjectData);
 

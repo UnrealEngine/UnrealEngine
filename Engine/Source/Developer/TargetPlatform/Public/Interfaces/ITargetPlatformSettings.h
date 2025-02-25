@@ -161,6 +161,11 @@ public:
 	virtual bool UsesSelectiveBasePassOutputs() const = 0;
 
 	/**
+	* Gets whether Nanite fallback meshes should be stripped from cooked builds for the platform.
+	*/
+	virtual bool ShouldStripNaniteFallbackMeshes() const = 0;
+
+	/**
 	* Gets whether the platform will use distance fields.
 	*/
 	virtual bool UsesDistanceFields() const = 0;

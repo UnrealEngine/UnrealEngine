@@ -14,6 +14,7 @@
 
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Modules/ModuleManager.h"
@@ -234,7 +235,26 @@ namespace NiagaraMeshRendererPropertiesInternal
 				UWorld* World = SystemInstance ? SystemInstance->GetWorld() : nullptr;
 				bInvalidDueToCompiling = World && World->bPostTickComponentUpdate;
 			}
+			else
 		#endif
+			{
+				const FNiagaraSystemInstance* SystemInstance = EmitterInstance ? EmitterInstance->GetParentSystemInstance() : nullptr;
+				const EShaderPlatform ShaderPlatform = SystemInstance != nullptr ? GShaderPlatformForFeatureLevel[SystemInstance->GetFeatureLevel()] : GMaxRHIShaderPlatform;
+
+				if (StaticMesh->HasValidNaniteData() && !StaticMesh->HasNaniteFallbackMesh(ShaderPlatform))
+				{
+					GEngine->AddOnScreenDebugMessage(uint64(EmitterInstance) ^ uint64(StaticMesh), 10.f, FColor::Yellow,
+						*FString::Printf(TEXT("NiagaraRenderableMesh does not have a fallback mesh. Enable Nanite fallback mesh to fix this issue. System: %s, Mesh: %s"), *GetFullNameSafe(SystemInstance ? SystemInstance->GetSystem() : nullptr), *GetFullNameSafe(StaticMesh)));
+					
+					if (FNiagaraUtilities::LogVerboseWarnings())
+					{
+						UE_LOG(LogNiagara, Warning, TEXT("NiagaraRenderableMesh does not have a fallback mesh. Enable Nanite fallback mesh to fix this issue. System: %s, Mesh: %s"), *GetFullNameSafe(SystemInstance ? SystemInstance->GetSystem() : nullptr), *GetFullNameSafe(StaticMesh));
+					}
+
+					return false;
+				}
+			}
+
 			return !bInvalidDueToCompiling && StaticMesh->GetRenderData();
 		}
 		return false;
@@ -1198,6 +1218,8 @@ void UNiagaraMeshRendererProperties::GetRendererFeedback(const FVersionedNiagara
 		GetUsedMaterials(nullptr, Materials);
 		MaterialParameters.GetFeedback(Materials, OutWarnings);
 	}
+
+	// TODO: Check if Nanite fallback mesh was generated
 }
 
 void UNiagaraMeshRendererProperties::BeginDestroy()

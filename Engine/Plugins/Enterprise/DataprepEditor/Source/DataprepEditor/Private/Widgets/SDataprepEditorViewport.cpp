@@ -30,6 +30,7 @@
 #include "SEditorViewportToolBarMenu.h"
 #include "Slate/SceneViewport.h"
 #include "Viewports.h"
+#include "SceneInterface.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "DataprepEditorViewport"
@@ -1670,7 +1671,9 @@ void FDataprepEditorViewportCommands::RegisterCommands()
 // Copied from UStaticMeshComponent::CreateSceneProxy
 FPrimitiveSceneProxy* UCustomStaticMeshComponent::CreateSceneProxy()
 {
-	if (GetStaticMesh() == nullptr || GetStaticMesh()->GetRenderData() == nullptr)
+	UStaticMesh* Mesh = GetStaticMesh();
+
+	if (Mesh == nullptr || Mesh->GetRenderData() == nullptr)
 	{
 		return nullptr;
 	}
@@ -1682,9 +1685,18 @@ FPrimitiveSceneProxy* UCustomStaticMeshComponent::CreateSceneProxy()
 		return UStaticMeshComponent::CreateSceneProxy();
 	}
 
-	const FStaticMeshLODResourcesArray& LODResources = GetStaticMesh()->GetRenderData()->LODResources;
-	if (LODResources.Num() == 0	|| LODResources[FMath::Clamp<int32>(GetStaticMesh()->GetDefaultMinLOD(), 0, LODResources.Num()-1)].VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() == 0)
+	FSceneInterface* Scene = GetScene();
+	const EShaderPlatform ShaderPlatform = Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
+	if (Mesh->HasValidNaniteData() && Mesh->HasNaniteFallbackMesh(ShaderPlatform))
 	{
+		UE_LOG(LogStaticMesh, Warning, TEXT("Unable to create a proxy for StaticMeshComponent [%s] because it doesn't have a fallback mesh."), *GetFullName());
+		return nullptr;
+	}
+
+	const FStaticMeshLODResourcesArray& LODResources = Mesh->GetRenderData()->LODResources;
+	if (LODResources.Num() == 0	|| LODResources[FMath::Clamp<int32>(Mesh->GetDefaultMinLOD(), 0, LODResources.Num()-1)].VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() == 0)
+	{
+		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (LOD problems)"), *GetFullName());
 		return nullptr;
 	}
 	LLM_SCOPE(ELLMTag::StaticMesh);

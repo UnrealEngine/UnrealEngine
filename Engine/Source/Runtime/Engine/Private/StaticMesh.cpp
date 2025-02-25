@@ -191,6 +191,18 @@ namespace StaticMeshCookStats
 #endif
 
 #if WITH_EDITOR
+
+static bool ShouldStripNaniteFallbackMesh(const ITargetPlatform* TargetPlatform, const UStaticMesh* StaticMesh)
+{
+	return DoesTargetPlatformSupportNanite(TargetPlatform)
+		&& TargetPlatform->ShouldStripNaniteFallbackMeshes()
+		&& StaticMesh->NaniteSettings.GenerateFallback != ENaniteGenerateFallback::Enabled
+		&& StaticMesh->HasValidNaniteData()
+		&& !StaticMesh->bAllowCPUAccess
+		&& !TargetPlatform->HasEditorOnlyData()
+		&& (!StaticMesh->bSupportRayTracing || !TargetPlatform->UsesRayTracing()); // TODO: ray tracing proxy should adopt the fallback mesh data
+}
+
 static void FillMaterialName(const TArray<FStaticMaterial>& StaticMaterials, TMap<int32, FName>& OutMaterialMap)
 {
 	OutMaterialMap.Empty(StaticMaterials.Num());
@@ -205,7 +217,8 @@ static void FillMaterialName(const TArray<FStaticMaterial>& StaticMaterials, TMa
 		OutMaterialMap.Add(MaterialIndex, MaterialName);
 	}
 }
-#endif
+
+#endif // WITH_EDITOR
 
 namespace UE::StaticMesh::Private::Constants
 {
@@ -395,6 +408,11 @@ bool FStaticMeshLODResources::IsLODCookedOut(const ITargetPlatform* TargetPlatfo
 {
 	check(StaticMesh);
 #if WITH_EDITOR
+	if (TargetPlatform && ShouldStripNaniteFallbackMesh(TargetPlatform, StaticMesh))
+	{
+		return true;
+	}
+
 	if (!bIsBelowMinLOD)
 	{
 		return false;
@@ -2108,6 +2126,7 @@ void FStaticMeshRayTracingProxy::Serialize(FArchive& Ar, UObject* Owner, FStatic
 
 FStaticMeshRenderData::FStaticMeshRenderData()
 	: bLODsShareStaticLighting(false)
+	, bHasNaniteFallbackMesh(false)
 	, bReadyForStreaming(false)
 	, NumInlinedLODs(0)
 	, CurrentFirstLODIdx(0)
@@ -2434,7 +2453,26 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 	}
 
 	Ar << Bounds;
-	Ar << bLODsShareStaticLighting;
+
+#if WITH_EDITORONLY_DATA
+	if (bHasNaniteFallbackMesh && Ar.IsCooking() && Ar.IsSaving())
+	{
+		bHasNaniteFallbackMesh = (Owner->NaniteSettings.GenerateFallback == ENaniteGenerateFallback::Enabled || !Ar.CookingTarget()->ShouldStripNaniteFallbackMeshes());
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	// pack multiple flags into a single uint8
+	static const uint8 LODsShareStaticLightingFlag = 1;
+	static const uint8 HasNaniteFallbackMeshFlag = 2;
+
+	uint8 bRenderDataFlags = 0;
+	bRenderDataFlags |= bLODsShareStaticLighting ? LODsShareStaticLightingFlag : 0;
+	bRenderDataFlags |= bHasNaniteFallbackMesh ? HasNaniteFallbackMeshFlag : 0;
+
+	Ar << bRenderDataFlags;
+
+	bLODsShareStaticLighting = (bRenderDataFlags & LODsShareStaticLightingFlag) != 0;
+	bHasNaniteFallbackMesh = (bRenderDataFlags & HasNaniteFallbackMeshFlag) != 0;
 
 	if (Ar.IsLoading() && Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::TextureStreamingMeshUVChannelData)
 	{
@@ -2515,6 +2553,12 @@ void FStaticMeshRenderData::InitResources(ERHIFeatureLevel::Type InFeatureLevel,
 		ResolveSectionInfo(Owner);
 	}
 #endif // #if WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+	// store a copy of NaniteSettings.GenerateFallback in FStaticMeshRenderData
+	// to be used in HasNaniteFallbackMesh(...) since we don't have access to the owner's UStaticMesh at that point
+	bForceGenerateNaniteFallbackMesh = Owner->NaniteSettings.GenerateFallback == ENaniteGenerateFallback::Enabled;
+#endif
 
 	checkf(FApp::CanEverRender() || !FPlatformProperties::RequiresCookedData(), TEXT("RenderData should not initialize resources in headless cooked runs"));
 
@@ -2744,6 +2788,24 @@ void UStaticMesh::RequestUpdateCachedRenderState() const
 bool FStaticMeshRenderData::HasValidNaniteData() const
 {
 	return NaniteResourcesPtr->PageStreamingStates.Num() > 0;
+}
+
+bool FStaticMeshRenderData::HasNaniteFallbackMesh(EShaderPlatform ShaderPlatform) const
+{
+	checkf(HasValidNaniteData(), TEXT("Should only call HasNaniteFallbackMesh(...) if HasValidNaniteData() returns true."));
+
+#if WITH_EDITORONLY_DATA
+	// fallback meshes are always available in editor
+	// so here we emulate the value for the requested platform
+	if (AreNaniteFallbackMeshesEnabledForPlatform(ShaderPlatform))
+	{
+		return true;
+	}
+
+	return bForceGenerateNaniteFallbackMesh;
+#else
+	return bHasNaniteFallbackMesh;
+#endif
 }
 
 #if WITH_EDITOR
@@ -3428,6 +3490,11 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		{
 			ByteToHex(SettingsAsBytes[ByteIndex], KeySuffix);
 		}
+
+		if (ShouldStripNaniteFallbackMesh(TargetPlatform, Mesh))
+		{
+			KeySuffix += TEXT("NFMS");
+		}
 	}
 
 	int32 NumLODs = Mesh->GetNumSourceModels();
@@ -3901,6 +3968,8 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				NaniteResources.Serialize(Ar, Owner, /*bCooked=*/ false);
 				FCompressedBuffer CompressedBuffer = FCompressedBuffer::Compress(FSharedBuffer::MakeView(Ar.GetData(), Ar.TotalSize()));
 				EstimatedNaniteTotalCompressedSize = EstimatedNaniteStreamingCompressedSize + uint64(CompressedBuffer.GetCompressedSize() * DDCSizeToEstimateFactor);
+
+				bHasNaniteFallbackMesh = true;
 			}
 			
 			bLODsShareStaticLighting = Owner->CanLODsShareStaticLighting();
@@ -4500,6 +4569,16 @@ bool UStaticMesh::HasValidNaniteData() const
 	if (const FStaticMeshRenderData* SMRenderData = GetRenderData())
 	{
 		return SMRenderData->HasValidNaniteData();
+	}
+
+	return false;
+}
+
+bool UStaticMesh::HasNaniteFallbackMesh(EShaderPlatform ShaderPlatform) const
+{	
+	if (const FStaticMeshRenderData* SMRenderData = GetRenderData())
+	{
+		return SMRenderData->HasNaniteFallbackMesh(ShaderPlatform);
 	}
 
 	return false;

@@ -50,6 +50,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=Rendering)
 	TArray<FString> TargetedRHIs;
 
+	/** Whether to include Nanite Fallback Meshes in cooked builds for Linux. Can be overriden for specific assets in Static Mesh Editor. */
+	UPROPERTY(config, EditAnywhere, Category = "Renderer", meta = (DisplayName = "Generate Nanite Fallback Meshes", ConfigRestartRequired = true))
+	bool bGenerateNaniteFallbackMeshes = true;
+
 	void virtual OverrideConfigSection(FString& InOutSectionName) override
 	{
 		InOutSectionName = TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings");

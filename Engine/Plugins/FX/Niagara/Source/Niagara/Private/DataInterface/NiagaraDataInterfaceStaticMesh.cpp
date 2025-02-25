@@ -872,10 +872,17 @@ namespace NDIStaticMeshLocal
 				return false;
 			}
 
+			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[SystemInstance->GetFeatureLevel()];
+
 			// Report missing or inaccessible meshes to the log
 			if (StaticMesh == nullptr)
 			{
 				UE_LOG(LogNiagara, Log, TEXT("StaticMesh data interface has no valid mesh - %s"), *Interface->GetFullName());
+			}
+			else if (StaticMesh->HasValidNaniteData() && !StaticMesh->HasNaniteFallbackMesh(ShaderPlatform))
+			{
+				UE_LOG(LogNiagara, Warning, TEXT("NiagaraStaticMeshDataInterface does not have a fallback mesh. Enable Nanite fallback mesh to fix this issue. System: %s, Mesh: %s"), *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
+				StaticMesh = nullptr;
 			}
 			else if (!StaticMesh->bAllowCPUAccess)
 			{

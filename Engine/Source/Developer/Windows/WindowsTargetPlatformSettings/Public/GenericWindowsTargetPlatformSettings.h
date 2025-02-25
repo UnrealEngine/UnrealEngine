@@ -229,6 +229,14 @@ public:
 
 #endif //WITH_ENGINE
 
+	virtual bool ShouldStripNaniteFallbackMeshes() const override
+	{
+		bool bGenerateNaniteFallbackMeshes = true;
+		GConfig->GetBool(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), TEXT("bGenerateNaniteFallbackMeshes"), bGenerateNaniteFallbackMeshes, GEngineIni);
+
+		return !bGenerateNaniteFallbackMeshes;
+	}
+
 	virtual bool UsesDistanceFields() const override
 	{
 		bool bEnableDistanceFields = false;

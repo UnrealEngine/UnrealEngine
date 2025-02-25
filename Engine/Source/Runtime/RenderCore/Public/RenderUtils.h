@@ -412,6 +412,11 @@ RENDERCORE_API bool DoesTargetPlatformSupportNanite(const ITargetPlatform* Targe
 RENDERCORE_API bool UseNanite(EShaderPlatform ShaderPlatform, bool bCheckForAtomicSupport = true, bool bCheckForProjectSetting = true);
 
 /**
+* Returns true if Nanite Fallback Meshes are enabled for the given shader platform.
+*/
+RENDERCORE_API bool AreNaniteFallbackMeshesEnabledForPlatform(const FStaticShaderPlatform Platform);
+
+/**
  * Returns true if Virtual Shadow Maps should be used for the given shader platform.
  * Note: Virtual Shadow Maps require Nanite support.
  */

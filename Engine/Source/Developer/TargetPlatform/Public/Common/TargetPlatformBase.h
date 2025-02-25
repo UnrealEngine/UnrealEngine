@@ -85,6 +85,8 @@ public:
     TARGETPLATFORM_API virtual bool VelocityEncodeDepth() const override;
 
     TARGETPLATFORM_API virtual bool UsesSelectiveBasePassOutputs() const override;
+
+	TARGETPLATFORM_API virtual bool ShouldStripNaniteFallbackMeshes() const override;
 	
 	TARGETPLATFORM_API virtual bool UsesDistanceFields() const override;
 
@@ -808,6 +810,10 @@ public:
 	virtual bool UsesSelectiveBasePassOutputs() const override 
 	{
 		return TargetPlatformSettings->UsesSelectiveBasePassOutputs();
+	}
+	virtual bool ShouldStripNaniteFallbackMeshes() const override
+	{
+		return TargetPlatformSettings->ShouldStripNaniteFallbackMeshes();
 	}
 	virtual bool UsesDistanceFields() const override 
 	{

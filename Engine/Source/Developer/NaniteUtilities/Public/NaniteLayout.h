@@ -956,6 +956,8 @@ public:
 			];
 		}
 
+		NANITE_ADD_DEFAULT_ROW( GenerateFallback )
+		.IsEnabled(NaniteEnabledAndNoHiResDataAttr);
 		NANITE_ADD_DEFAULT_ROW( FallbackTarget )
 		.IsEnabled( NaniteEnabledAndNoHiResDataAttr );
 		{

@@ -713,6 +713,7 @@ RENDERCORE_API ShaderPlatformMaskType GForwardShadingPlatformMask;
 RENDERCORE_API ShaderPlatformMaskType GDBufferPlatformMask;
 RENDERCORE_API ShaderPlatformMaskType GVelocityEncodeDepthPlatformMask;
 RENDERCORE_API ShaderPlatformMaskType GSelectiveBasePassOutputsPlatformMask;
+RENDERCORE_API ShaderPlatformMaskType GNaniteFallbackMeshesPlatformMask;
 RENDERCORE_API ShaderPlatformMaskType GDistanceFieldsPlatformMask;
 RENDERCORE_API ShaderPlatformMaskType GSimpleSkyDiffusePlatformMask;
 
@@ -778,6 +779,7 @@ RENDERCORE_API void RenderUtilsInit()
 
 	GSimpleSkyDiffusePlatformMask.Init(false, EShaderPlatform::SP_NumPlatforms);
 	GVelocityEncodeDepthPlatformMask.Init(false, EShaderPlatform::SP_NumPlatforms);
+	GNaniteFallbackMeshesPlatformMask.Init(false, EShaderPlatform::SP_NumPlatforms);
 	GRayTracingPlatformMask.Init(false, EShaderPlatform::SP_NumPlatforms);
 	GRayTracingShadersPlatformMask.Init(false, EShaderPlatform::SP_NumPlatforms);
 
@@ -816,6 +818,8 @@ RENDERCORE_API void RenderUtilsInit()
 					GDBufferPlatformMask[ShaderPlatformIndex] = IsMobilePlatform(ShaderPlatformToEdit) ? TargetPlatformSettings->UsesMobileDBuffer() : TargetPlatformSettings->UsesDBuffer();
 
 					GSelectiveBasePassOutputsPlatformMask[ShaderPlatformIndex] = TargetPlatformSettings->UsesSelectiveBasePassOutputs();
+
+					GNaniteFallbackMeshesPlatformMask[ShaderPlatformIndex] = !TargetPlatformSettings->ShouldStripNaniteFallbackMeshes();
 
 					GDistanceFieldsPlatformMask[ShaderPlatformIndex] = TargetPlatformSettings->UsesDistanceFields();
 
@@ -884,6 +888,12 @@ RENDERCORE_API void RenderUtilsInit()
 		FConfigFile PlatformIniFile;
 		if (FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Engine"), /*bIsBaseIniName*/ true, *PlatformName))
 		{
+			bool bNaniteFallbackMeshes = false;
+			if (PlatformIniFile.GetBool(*CategoryName, TEXT("bGenerateNaniteFallbackMeshes"), bNaniteFallbackMeshes))
+			{
+				GNaniteFallbackMeshesPlatformMask.Init(bNaniteFallbackMeshes, EShaderPlatform::SP_NumPlatforms);
+			}
+
 			bool bDistanceFields = false;
 			if (PlatformIniFile.GetBool(*CategoryName, TEXT("bEnableDistanceFields"), bDistanceFields) && !bDistanceFields)
 			{
@@ -1368,6 +1378,11 @@ bool UseNanite(EShaderPlatform ShaderPlatform, bool bCheckForAtomicSupport /*= t
 	static const auto EnableNaniteCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite"));
 	const bool bNaniteEnabled = (EnableNaniteCVar != nullptr) ? (EnableNaniteCVar->GetInt() != 0) : true;
 	return bNaniteEnabled && DoesRuntimeSupportNanite(ShaderPlatform, bCheckForAtomicSupport, bCheckForProjectSetting);
+}
+
+bool AreNaniteFallbackMeshesEnabledForPlatform(const FStaticShaderPlatform Platform)
+{
+	return (GNaniteFallbackMeshesPlatformMask[(int)Platform]);
 }
 
 bool UseVirtualShadowMaps(EShaderPlatform ShaderPlatform)

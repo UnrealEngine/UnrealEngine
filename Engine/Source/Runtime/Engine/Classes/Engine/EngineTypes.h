@@ -2930,6 +2930,15 @@ struct FSkeletalMeshBuildSettings
 };
 
 UENUM()
+enum class ENaniteGenerateFallback : uint8
+{
+	/** Use platform setting. */
+	PlatformDefault,
+	/** Generate Nanite fallback regardless of platform setting. */
+	Enabled,
+};
+
+UENUM()
 enum class ENaniteFallbackTarget : uint8
 {
 	/** Automatic heuristic based on project settings. */
@@ -3040,6 +3049,10 @@ struct FMeshNaniteSettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
 	float TrimRelativeError = 0.0f;
 
+	/** Whether fallback mesh should be generated. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings, meta = (DisplayName = "Generate Fallback Mesh"))
+	ENaniteGenerateFallback GenerateFallback = ENaniteGenerateFallback::PlatformDefault;
+
 	/** Which heuristic to use when generating the fallback mesh. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = NaniteSettings)
 	ENaniteFallbackTarget FallbackTarget = ENaniteFallbackTarget::Auto;
@@ -3113,6 +3126,7 @@ struct FMeshNaniteSettings
 			&& TargetMinimumResidencyInKB == Other.TargetMinimumResidencyInKB
 			&& KeepPercentTriangles == Other.KeepPercentTriangles
 			&& TrimRelativeError == Other.TrimRelativeError
+			&& GenerateFallback == Other.GenerateFallback
 			&& FallbackTarget == Other.FallbackTarget
 			&& FallbackPercentTriangles == Other.FallbackPercentTriangles
 			&& FallbackRelativeError == Other.FallbackRelativeError
