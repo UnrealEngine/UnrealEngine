@@ -7,6 +7,7 @@
 #include "Stateless/NiagaraStatelessEmitterDataBuildContext.h"
 #include "Stateless/NiagaraStatelessModuleShaderParameters.h"
 #include "Stateless/NiagaraStatelessParticleSimContext.h"
+#include "NiagaraParameterBinding.h"
 
 #include "NiagaraStatelessModule_ScaleRibbonWidth.generated.h"
 
