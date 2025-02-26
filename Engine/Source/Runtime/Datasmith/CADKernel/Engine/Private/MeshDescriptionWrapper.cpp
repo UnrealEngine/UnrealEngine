@@ -55,11 +55,12 @@ namespace UE::CADKernel::MeshUtilities
 		TArrayView<FVector3f> Positions = VertexPositions.GetRawArray();
 		ConvertVectorArray(Context.ModelParams.ModelCoordSys, Positions);
 
-		if (!FMath::IsNearlyEqual(Context.ModelParams.ModelUnitToCentimeter, 1.f))
+		const float ScaleFactor = Context.ModelParams.ModelUnitToCentimeter * Context.MeshParams.ScaleFactor;
+		if (!FMath::IsNearlyEqual(ScaleFactor, 1.f))
 		{
 			for (FVector3f& Position : Positions)
 			{
-				Position *= Context.ModelParams.ModelUnitToCentimeter;
+				Position *= ScaleFactor;
 			}
 		}
 
