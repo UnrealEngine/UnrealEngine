@@ -291,9 +291,7 @@ void FRigDispatch_GetComponentContent::Execute(FRigVMExtendedExecuteContext& InC
 	if(SourceComponent == nullptr)
 	{
 		ComponentStruct->InitializeDefaultValue(TargetComponent);
-#if WITH_EDITOR
-		Context.Report(FRigVMLogSettings(EMessageSeverity::Warning), Context.GetFunctionName(), Context.GetInstructionIndex(), FString::Printf(TEXT("%s not found."), *ComponentKey.ToString()));
-#endif
+		// Since we return success/failure, this is not an error/warning
 		bSuccess = false;
 		return;
 	}

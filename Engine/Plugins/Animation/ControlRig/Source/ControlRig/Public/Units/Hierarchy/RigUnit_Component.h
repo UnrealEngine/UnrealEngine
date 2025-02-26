@@ -76,7 +76,7 @@ protected:
 };
 
 /**
- * Break / Decompose node for a hierarchy component
+ * Spawns a top level component
  */
 USTRUCT(meta=(DisplayName="Spawn Top Level Component"))
 struct CONTROLRIG_API FRigDispatch_SpawnTopLevelComponent : public FRigDispatch_ComponentBase
@@ -106,7 +106,7 @@ protected:
 };
 
 /**
- * Break / Decompose node for a hierarchy component
+ * Gets the component
  */
 USTRUCT(meta=(DisplayName="Get Component"))
 struct CONTROLRIG_API FRigDispatch_GetComponentContent : public FRigDispatch_ComponentBase
@@ -158,7 +158,7 @@ protected:
 };
 
 /**
- * Break / Decompose node for a hierarchy component
+ * Gets the top level component
  */
 USTRUCT(meta=(DisplayName="Get Top Level Component"))
 struct CONTROLRIG_API FRigDispatch_GetTopLevelComponentContent : public FRigDispatch_ComponentBase
