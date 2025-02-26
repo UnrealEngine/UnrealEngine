@@ -478,12 +478,14 @@ void UMovieSceneEntitySystemLinker::OnObjectsReplaced(const TMap<UObject*, UObje
 	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 
 	FEntityTaskBuilder()
+	.Write(BuiltInComponents->BoundObjectKey)
 	.Write(BuiltInComponents->BoundObject)
-	.Iterate_PerEntity(&EntityManager, [&ReplacementMap](UObject*& Object)
+	.Iterate_PerEntity(&EntityManager, [&ReplacementMap](FObjectKey& ObjectKey, UObject*& Object)
 	{
 		if (UObject* Replacement = ReplacementMap.FindRef(Object))
 		{
 			Object = Replacement;
+			ObjectKey = Replacement;
 		}
 	});
 #endif
