@@ -44,7 +44,7 @@ struct FNiagaraStatelessExpressionFloatBinding final : public FNiagaraStatelessE
 	GENERATED_BODY()
 
 	virtual ~FNiagaraStatelessExpressionFloatBinding() = default;
-	virtual bool IsConstant() const { return false; }
+	virtual bool IsConstant() const override { return false; }
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
 	virtual float EvaluateInternal(const FEvaluateContext& Context) const override;
 

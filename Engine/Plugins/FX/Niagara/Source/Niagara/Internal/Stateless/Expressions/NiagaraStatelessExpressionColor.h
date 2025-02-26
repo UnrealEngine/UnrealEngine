@@ -44,7 +44,7 @@ struct FNiagaraStatelessExpressionColorBinding final : public FNiagaraStatelessE
 	GENERATED_BODY()
 
 	virtual ~FNiagaraStatelessExpressionColorBinding() = default;
-	virtual bool IsConstant() const { return false; }
+	virtual bool IsConstant() const override { return false; }
 	virtual FInstancedStruct BuildInternal(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
 	virtual FLinearColor EvaluateInternal(const FEvaluateContext& Context) const override;
 

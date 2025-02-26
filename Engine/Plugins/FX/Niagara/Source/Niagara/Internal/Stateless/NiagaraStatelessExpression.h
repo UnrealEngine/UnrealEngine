@@ -27,6 +27,8 @@ struct FNiagaraStatelessExpression
 
 	GENERATED_BODY()
 
+	virtual ~FNiagaraStatelessExpression() = default;
+
 	virtual FInstancedStruct Build(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const { checkNoEntry(); return FInstancedStruct();  }
 	virtual void Evaluate(const FEvaluateContext& Context, void* ValueAddress) const { checkNoEntry(); }
 	virtual FNiagaraTypeDefinition GetOutputTypeDef() const { checkNoEntry(); return FNiagaraTypeDefinition(); }
