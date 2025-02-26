@@ -160,6 +160,7 @@ namespace uba
 		void Redraw(bool now);
 		void SetActiveFont(const Font& font);
 		void UpdateTheme();
+		bool ActiveProcessesShouldFillHeight();
 		StringBuffer<128> GetWorldTime(u64 time);
 
 		StringBuffer<256> m_namedTrace;
@@ -280,6 +281,9 @@ namespace uba
 		float m_scrollAtAnchorX = 0;
 		float m_scrollAtAnchorY = 0;
 		int m_dragToScrollCounter = 0;
+
+		bool m_horizontalScrollBarEnabled = true;
+		bool m_verticalScrollBarEnabled = true;
 
 		TString m_filterString;
 
