@@ -51,6 +51,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasAccelerationStructure : 1;
 			uint64 HasRayTracingPipeline : 1;
 			uint64 HasRayQuery : 1;
+			uint64 HasKHRPipelineLibrary : 1;
 			uint64 HasDeferredHostOperations : 1;
 			uint64 HasEXTCalibratedTimestamps : 1;
 			uint64 HasEXTDescriptorBuffer : 1;
@@ -82,7 +83,6 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasShaderFloatControls : 1;
 			uint64 HasKHRShaderFloat16 : 1;
 			uint64 HasEXTDescriptorIndexing : 1;
-			uint64 HasEXTShaderViewportIndexLayer : 1;
 			uint64 HasSeparateDepthStencilLayouts : 1;
 			uint64 HasEXTHostQueryReset : 1;
 			uint64 HasQcomRenderPassShaderResolve : 1;
@@ -114,7 +114,7 @@ struct FOptionalVulkanDeviceExtensions
 	{
 		return 
 			HasAccelerationStructure && 
-			(HasRayTracingPipeline || HasRayQuery) &&
+			((HasRayTracingPipeline && HasKHRPipelineLibrary) || HasRayQuery) &&
 			HasEXTDescriptorIndexing &&
 			HasBufferDeviceAddress && 
 			HasDeferredHostOperations && 
@@ -144,7 +144,8 @@ struct FOptionalVulkanDeviceExtensionProperties
 	VkPhysicalDeviceFragmentDensityMap2FeaturesEXT FragmentDensityMap2Features;
 
 	VkPhysicalDeviceFragmentShaderBarycentricPropertiesKHR FragmentShaderBarycentricProps;
-	VkPhysicalDeviceComputeShaderDerivativesFeaturesNV ComputeShaderDerivativesFeatures;
+	VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR ComputeShaderDerivativesFeatures;
+	VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT GraphicsPipelineLibraryProperties;
 
 	VkPhysicalDeviceMeshShaderPropertiesEXT MeshShaderProperties;
 };
@@ -293,19 +294,24 @@ public:
 		return false;
 	}
 
+	FVulkanQueue* GetQueue(EVulkanQueueType QueueType)
+	{
+		return Queues[(int32)QueueType];
+	}
+
 	FVulkanQueue* GetGraphicsQueue()
 	{
-		return Queues[(int32)EVulkanQueueType::Graphics];
+		return GetQueue(EVulkanQueueType::Graphics);
 	}
 
 	FVulkanQueue* GetComputeQueue()
 	{
-		return Queues[(int32)EVulkanQueueType::AsyncCompute];
+		return GetQueue(EVulkanQueueType::AsyncCompute);
 	}
 
 	FVulkanQueue* GetTransferQueue()
 	{
-		return Queues[(int32)EVulkanQueueType::Transfer];
+		return GetQueue(EVulkanQueueType::Transfer);
 	}
 
 	FVulkanQueue* GetPresentQueue()
@@ -602,7 +608,7 @@ private:
 
 	uint64 TimestampValidBitsMask = 0;
 
-	FVulkanQueue* Queues[(int32)EVulkanQueueType::Count];
+	TStaticArray<FVulkanQueue*, (int32)EVulkanQueueType::Count> Queues;
 	FVulkanQueue* PresentQueue = nullptr;  // points to an existing queue
 	bool bAsyncComputeQueue = false;
 	bool bPresentOnComputeQueue = false;
