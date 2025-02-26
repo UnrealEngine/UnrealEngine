@@ -111,6 +111,7 @@ int32 FNiagaraStatelessEmitterDataBuildContext::AddExpression(const FInstancedSt
 		RendererBindings.AddParameter(ExpressionVariable, false, false, &DataOffset);
 
 		Expressions.Emplace(DataOffset, Expression->Build(*this));
+		DataOffset /= sizeof(uint32);
 	}
 	return DataOffset;
 }
