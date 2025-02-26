@@ -1461,7 +1461,8 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 			
 			// Can only create shelves for merge conflicts and commit failures
 			if (conflict.kind !== 'Merge conflict' &&
-				conflict.kind !== 'Commit failure') {
+				conflict.kind !== 'Commit failure' &&
+				conflict.kind !== 'Transfer error') {
 				shelfOption.addClass("disabled")
 				shelfOption.off('click')
 				// Bootstrap magic converts 'title' to 'data-original-title'

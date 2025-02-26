@@ -1032,7 +1032,7 @@ export class PerforceContext {
 		}
 	}
 
-	async transfer(targetP4: PerforceContext, roboWorkspace: RoboWorkspace, source: IntegrationSource, dest_changelist: number, target: IntegrationTarget)
+	async transfer(targetP4: PerforceContext, roboWorkspace: RoboWorkspace, source: IntegrationSource, dest_changelist: number, target: IntegrationTarget, printIfFailures: boolean)
 	: Promise<string[]> {
 
 		// TODO: support branchspecs
@@ -1160,7 +1160,7 @@ export class PerforceContext {
 
 		const MAX_PRINT_FAILURES = 10
 		let failedPrints = 0
-		if (failures.length == 0) {
+		if (printIfFailures || failures.length == 0) {
 			const PARALLEL_PRINTS = 25
 			const doPrints = async (startIndex: number) => {
 				for (let i=startIndex; i < printCommands.length; i += PARALLEL_PRINTS) {
