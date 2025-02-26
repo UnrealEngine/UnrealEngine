@@ -702,10 +702,10 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 				}
 
 				const FPCGStackFrame& SubgraphNodeFrame = Substack.GetStackFrames()[NodeFrameIndex];
-				const UPCGNode* SubgraphNode = Cast<UPCGNode>(SubgraphNodeFrame.Object.Get());
+				const UPCGNode* SubgraphNode = SubgraphNodeFrame.GetObject_GameThread<UPCGNode>();
 				SubgraphEditorNode = (SubgraphNode && CurrentEditorGraph) ? const_cast<UPCGEditorGraphNodeBase*>(CurrentEditorGraph->GetEditorNodeFromPCGNode(SubgraphNode)) : nullptr;
 				const FPCGStackFrame& SubgraphFrame = Substack.GetStackFrames()[SubgraphFrameIndex];
-				Subgraph = Cast<UPCGGraph>(const_cast<UObject*>(SubgraphFrame.Object.Get()));
+				Subgraph = const_cast<UPCGGraph*>(SubgraphFrame.GetObject_GameThread<UPCGGraph>());
 
 				return SubgraphEditorNode && Subgraph;
 			};

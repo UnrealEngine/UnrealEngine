@@ -86,32 +86,36 @@ bool FPCGGetSubgraphDepthElement::ExecuteInternal(FPCGContext* Context) const
 	int SkipGraphCount = 0;
 	int Depth = 0;
 
-	for (int FrameIndex = StackFrames.Num() - 1; FrameIndex >= 0; --FrameIndex)
+	if (StackFrames.Num() > 0)
 	{
-		const FPCGStackFrame& StackFrame = StackFrames[FrameIndex];
-		if (const UPCGGraph* Graph = Cast<UPCGGraph>(StackFrame.Object.Get()))
+		FGCScopeGuard Guard;
+		for (int FrameIndex = StackFrames.Num() - 1; FrameIndex >= 0; --FrameIndex)
 		{
-			if (!bRecursive)
+			const FPCGStackFrame& StackFrame = StackFrames[FrameIndex];
+			if (const UPCGGraph* Graph = StackFrame.GetObject_NoGuard<UPCGGraph>())
 			{
-				++Depth;
-			}
-			else
-			{
-				if (!TargetGraph)
-				{
-					if (SkipGraphCount == Settings->DistanceRelativeToUpstreamGraph)
-					{
-						TargetGraph = Graph;
-						Depth = 1;
-					}
-					else
-					{
-						++SkipGraphCount;
-					}
-				}
-				else if (TargetGraph == Graph)
+				if (!bRecursive)
 				{
 					++Depth;
+				}
+				else
+				{
+					if (!TargetGraph)
+					{
+						if (SkipGraphCount == Settings->DistanceRelativeToUpstreamGraph)
+						{
+							TargetGraph = Graph;
+							Depth = 1;
+						}
+						else
+						{
+							++SkipGraphCount;
+						}
+					}
+					else if (TargetGraph == Graph)
+					{
+						++Depth;
+					}
 				}
 			}
 		}

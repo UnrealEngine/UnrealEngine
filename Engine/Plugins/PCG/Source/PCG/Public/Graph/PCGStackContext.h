@@ -54,6 +54,26 @@ struct PCG_API FPCGStackFrame
 		ComputeHash();
 	}
 
+	template <class T = UObject>
+	const T* GetObject_AnyThread() const
+	{
+		FGCScopeGuard Guard;
+		return Cast<T>(Object.Get());
+	}
+
+	template <class T = UObject>
+	const T* GetObject_NoGuard() const
+	{
+		return Cast<T>(Object.Get());
+	}
+
+	template <class T = UObject>
+	const T* GetObject_GameThread() const
+	{
+		check(IsInGameThread());
+		return Cast<T>(Object.Get());
+	}
+
 	void SetLoopIndex(int32 InLoopIndex)
 	{
 		Object = nullptr;
@@ -64,6 +84,7 @@ struct PCG_API FPCGStackFrame
 	void PostSerialize(const FArchive& Ar);
 
 	// Stores object this frame refers to. Use SetObject to change this and properly update the hash.
+	// Prefer using a variation of GetObject to avoid direct access.
 	UPROPERTY()
 	TSoftObjectPtr<const UObject> Object;
 

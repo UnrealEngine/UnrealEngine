@@ -171,7 +171,7 @@ PCGUtils::FCallTreeInfo PCGUtils::FExtraCapture::CalculateCallTreeInfo(const UPC
 		{
 			const FPCGStackFrame& StackFrame = StackFrames[StackFrameIndex];
 
-			if (const UPCGNode* Node = Cast<UPCGNode>(StackFrame.Object.Get()))
+			if (const UPCGNode* Node = StackFrame.GetObject_GameThread<UPCGNode>())
 			{
 				NodePath.Add(Node);
 				NodePathLoop.Add(-1);

@@ -681,7 +681,7 @@ bool SPCGEditorGraphDebugObjectTree::GetFirstStackFromSelection(const UPCGNode* 
 		int NodeIndex = SelectedStack.GetStackFrames().Num();
 		while (NodeIndex < ItemStackFrames.Num())
 		{
-			ItemNode = Cast<const UPCGNode>(ItemStackFrames[NodeIndex].Object.Get());
+			ItemNode = ItemStackFrames[NodeIndex].GetObject_GameThread<UPCGNode>();
 			if (ItemNode)
 			{
 				break;
@@ -703,12 +703,12 @@ bool SPCGEditorGraphDebugObjectTree::GetFirstStackFromSelection(const UPCGNode* 
 
 		if (ItemStackFrames.IsValidIndex(NodeIndex + 1))
 		{
-			ItemGraph = Cast<const UPCGGraph>(ItemStackFrames[NodeIndex + 1].Object.Get());
+			ItemGraph = ItemStackFrames[NodeIndex + 1].GetObject_GameThread<UPCGGraph>();
 		}
 
 		if (!ItemGraph && ItemStackFrames.IsValidIndex(NodeIndex + 2))
 		{
-			ItemGraph = Cast<const UPCGGraph>(ItemStackFrames[NodeIndex + 2].Object.Get());
+			ItemGraph = ItemStackFrames[NodeIndex + 2].GetObject_GameThread<UPCGGraph>();
 		}
 
 		if (ItemGraph && (!InGraph || ItemGraph == InGraph))
@@ -944,7 +944,7 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 			FPCGEditorGraphDebugObjectItemPtr CurrentItem;
 
 			// When we encounter a graph, we look at the frame index and/or preceding frames to determine the graph type.
-			if (const UPCGGraph* StackGraph = Cast<const UPCGGraph>(StackFrame.Object.Get()))
+			if (const UPCGGraph* StackGraph = StackFrame.GetObject_GameThread<UPCGGraph>())
 			{
 				const bool bIsDebuggable = (GraphBeingEdited == StackGraph);
 
@@ -966,14 +966,14 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 					}
 				}
 				// Previous stack was node, therefore static subgraph.
-				else if (const UPCGNode* SubgraphNode = Cast<const UPCGNode>(PreviousStackFrame.Object.Get()))
+				else if (const UPCGNode* SubgraphNode = PreviousStackFrame.GetObject_GameThread<UPCGNode>())
 				{
 					AddSubgraphOrLoopItemToStack(StackGraph, SubgraphNode, FrameIndex + 1, bIsDebuggable, bDisplayGrayedOut, EPCGEditorSubgraphNodeType::StaticSubgraph);
 				}
 				// Previous stack was loop index, therefore loop subgraph.
 				else if (FrameIndex >= 2 && (PreviousStackFrame.LoopIndex != INDEX_NONE))
 				{
-					const UPCGNode* LoopSubgraphNode = Cast<const UPCGNode>(StackFrames[FrameIndex - 2].Object.Get());
+					const UPCGNode* LoopSubgraphNode = StackFrames[FrameIndex - 2].GetObject_GameThread<UPCGNode>();
 					if (ensure(LoopSubgraphNode))
 					{
 						// Take the stack up to the looped subgraph node, add a item for the node + graph
@@ -996,7 +996,7 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 				// Previous stack was invalid node / node with a INDEX_NONE loop, therefore most likely a dynamic subgraph
 				else if (FrameIndex >= 2 && !PreviousStackFrame.IsValid())
 				{
-					const UPCGNode* DynamicSubgraphNode = Cast<const UPCGNode>(StackFrames[FrameIndex - 2].Object.Get());
+					const UPCGNode* DynamicSubgraphNode = StackFrames[FrameIndex - 2].GetObject_GameThread<UPCGNode>();
 					if (DynamicSubgraphNode)
 					{
 						AddSubgraphOrLoopItemToStack(StackGraph, DynamicSubgraphNode, FrameIndex + 1, bIsDebuggable, bDisplayGrayedOut, EPCGEditorSubgraphNodeType::DynamicSubgraph);
@@ -1324,7 +1324,7 @@ void SPCGEditorGraphDebugObjectTree::OnSelectionChanged(FPCGEditorGraphDebugObje
 		{
 			// If the last graph in the stack is the current graph, then we can just use that as the selected stack
 			TArray<FPCGStackFrame>& StackFrames = SelectedStack.GetStackFramesMutable();
-			while(!StackFrames.IsEmpty() && StackFrames.Last().Object.Get() != CurrentGraph)
+			while(!StackFrames.IsEmpty() && StackFrames.Last().GetObject_GameThread<UPCGGraph>() != CurrentGraph)
 			{
 				StackFrames.Pop();
 			}
@@ -1416,7 +1416,7 @@ void SPCGEditorGraphDebugObjectTree::ExpandAndSelectFirstLeafDebugObject(const F
 		const FPCGStack* ItemStack = Item ? Item->GetPCGStack() : nullptr;
 		if (ItemStack)
 		{
-			if(!ItemStack->GetStackFrames().IsEmpty() && ItemStack->GetStackFrames().Last().Object == CurrentGraph)
+			if(!ItemStack->GetStackFrames().IsEmpty() && ItemStack->GetStackFrames().Last().GetObject_GameThread<UPCGGraph>() == CurrentGraph)
 			{
 				ItemToSelect = Item;
 				break;
@@ -1481,10 +1481,10 @@ void SPCGEditorGraphDebugObjectTree::JumpToGraphInTree(const FPCGEditorGraphDebu
 		// Search the stack for the parent graph.
 		for (int i = Stack.GetStackFrames().Num() - 2; i > 0; --i) 
 		{
-			if (Stack.GetStackFrames()[i].Object != nullptr && Stack.GetStackFrames()[i].Object->IsA<UPCGGraph>())
+			if (const UPCGGraph* PCGGraph = Stack.GetStackFrames()[i].GetObject_GameThread<UPCGGraph>())
 			{
-				JumpToPCGGraph = const_cast<UPCGGraph*>(Cast<const UPCGGraph>(Stack.GetStackFrames()[i].Object.Get()));
-				JumpToPCGNode = const_cast<UPCGNode*>(Cast<const UPCGNode>(Stack.GetStackFrames()[i + 1].Object.Get()));
+				JumpToPCGGraph = const_cast<UPCGGraph*>(PCGGraph);
+				JumpToPCGNode = const_cast<UPCGNode*>(Stack.GetStackFrames()[i + 1].GetObject_GameThread<UPCGNode>());
 
 				// Cull remaining remaining frames so the stack selection into the parent graph editor works.
 				Stack.GetStackFramesMutable().SetNum(i);
@@ -1556,7 +1556,7 @@ void SPCGEditorGraphDebugObjectTree::FocusOnItem(const FPCGEditorGraphDebugObjec
 	for (int i = Stack.GetStackFrames().Num() - 1; i >= 0; --i)
 	{
 		const FPCGStackFrame& StackFrame = Stack.GetStackFrames()[i];
-		const UObject* Object = StackFrame.Object.Get();
+		const UObject* Object = StackFrame.GetObject_GameThread();
 
 		if (Object == CurrentGraph)
 		{

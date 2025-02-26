@@ -383,6 +383,11 @@ bool IPCGElement::PrepareData(FPCGContext* Context) const
 
 bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 {
+	if (Context->InputData.TaggedData.IsEmpty())
+	{
+		return true;
+	}
+
 	if (!SupportsGPUResidentData(Context))
 	{
 		bool bHasPendingReadbacks = false;

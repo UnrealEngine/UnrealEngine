@@ -42,7 +42,7 @@ void FPCGNodeVisualLogs::Log(const FPCGStack& InPCGStack, ELogVerbosity::Type In
 	{
 		for (const FPCGStackFrame& Frame : InPCGStack.GetStackFrames())
 		{
-			if (const UPCGNode* Node = Cast<const UPCGNode>(Frame.Object.Get()))
+			if (const UPCGNode* Node = Frame.GetObject_GameThread<UPCGNode>())
 			{
 				Node->OnNodeChangedDelegate.Broadcast(const_cast<UPCGNode*>(Node), EPCGChangeType::Cosmetic);
 			}
@@ -236,6 +236,7 @@ void FPCGNodeVisualLogs::ClearLogs(const FPCGStack& InPCGStack)
 	TSet<const UPCGNode*> TouchedNodes;
 
 	{
+		FGCScopeGuard Guard;
 		FWriteScopeLock ScopedWriteLock(LogsLock);
 
 		TArray<FPCGStack> StacksToRemove;
@@ -255,7 +256,7 @@ void FPCGNodeVisualLogs::ClearLogs(const FPCGStack& InPCGStack)
 
 				for (const FPCGStackFrame& Frame : Entry.Key.GetStackFrames())
 				{
-					if (const UPCGNode* Node = Cast<const UPCGNode>(Frame.Object.Get()))
+					if (const UPCGNode* Node = Frame.GetObject_NoGuard<UPCGNode>())
 					{
 						TouchedNodes.Add(Node);
 					}
