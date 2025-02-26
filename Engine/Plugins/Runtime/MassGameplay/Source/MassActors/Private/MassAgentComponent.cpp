@@ -68,6 +68,18 @@ void UMassAgentComponent::PostDuplicate(const bool bDuplicateForPIE)
 	Super::PostDuplicate(bDuplicateForPIE);
 	EntityConfig.PostDuplicate(bDuplicateForPIE);
 }
+
+void UMassAgentComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	static const FName NAME_EntityConfig = GET_MEMBER_NAME_CHECKED(UMassAgentComponent, EntityConfig);
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == NAME_EntityConfig)
+	{
+		EntityConfig.ForceRegenerateGUID();
+	}
+}
 #endif // WITH_EDITOR
 
 void UMassAgentComponent::OnRegister()

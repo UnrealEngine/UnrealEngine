@@ -71,6 +71,7 @@ struct MASSSPAWNER_API FMassEntityConfig
 #if WITH_EDITOR
 	/** Needs to be called when the given config is being duplicated - ensured the ConfigGuid remains unique */
 	void PostDuplicate(bool bDuplicateForPIE);
+	void ForceRegenerateGUID();
 
 	UMassEntityTraitBase* FindMutableTrait(TSubclassOf<UMassEntityTraitBase> TraitClass, const bool bExactMatch = false);
 #endif // WITH_EDITOR

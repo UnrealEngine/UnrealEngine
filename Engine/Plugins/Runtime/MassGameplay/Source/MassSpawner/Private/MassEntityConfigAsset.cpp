@@ -190,8 +190,13 @@ void FMassEntityConfig::PostDuplicate(const bool bDuplicateForPIE)
 {
 	if (bDuplicateForPIE == false)
 	{
-		ConfigGuid = FGuid::NewGuid();
+		ForceRegenerateGUID();
 	}
+}
+
+void FMassEntityConfig::ForceRegenerateGUID()
+{
+	ConfigGuid = FGuid::NewGuid();
 }
 
 UMassEntityTraitBase* FMassEntityConfig::FindMutableTrait(TSubclassOf<UMassEntityTraitBase> TraitClass, const bool bExactMatch)
