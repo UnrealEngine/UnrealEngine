@@ -1391,7 +1391,7 @@ namespace HordeServer.Issues
 
 					if (rank == maxRank)
 					{
-						NewIssueSpanSuspectData suspect = new NewIssueSpanSuspectData(commit.Id, commit.OwnerId);
+						NewIssueSpanSuspectData suspect = new NewIssueSpanSuspectData(commit.Id, commit.AuthorId == UserId.Empty || commit.AuthorId == UserId.Anonymous ? commit.OwnerId : commit.AuthorId);
 						suspect.SourceCommitId = commit.OriginalCommitId;
 						suspects.Add(suspect);
 					}
