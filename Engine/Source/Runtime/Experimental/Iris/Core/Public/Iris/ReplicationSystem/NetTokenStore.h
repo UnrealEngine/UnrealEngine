@@ -64,7 +64,7 @@ struct FNetTokenStoreTypeIdPair
 	UPROPERTY()
 	FString StoreTypeName;
 	UPROPERTY()
-	uint32 TypeID;
+	uint32 TypeID = 0;
 	bool operator<(const FNetTokenStoreTypeIdPair& Other) const
 	{
 		return TypeID < Other.TypeID;

@@ -171,7 +171,7 @@ struct FTestMovieSceneStruct
 	float Second = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category="Test")
-	FVector Vector;
+	FVector Vector = FVector::ZeroVector;
 };
 
 UCLASS(MinimalAPI, BlueprintType)

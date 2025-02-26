@@ -35,7 +35,7 @@ public:
 
 	/** Whether to blend bone rotations in mesh space or in local space */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config)
-	bool bMeshSpaceRotationBlend;
+	bool bMeshSpaceRotationBlend = false;
 
 protected:
 	// Guids for skeleton used to determine whether the HierarchyTableBlendProfile need rebuilding
