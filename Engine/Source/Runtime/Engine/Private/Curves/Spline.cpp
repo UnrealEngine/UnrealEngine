@@ -10,7 +10,7 @@
 namespace UE::Spline
 {
 
-int32 GImplementation = 1;
+int32 GImplementation = 0;
 #if WITH_EDITOR
 static FSimpleMulticastDelegate& GetOnSplineImplementationChanged()
 {
