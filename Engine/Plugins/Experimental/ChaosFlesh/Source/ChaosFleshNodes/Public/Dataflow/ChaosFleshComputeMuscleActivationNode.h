@@ -169,6 +169,10 @@ struct FCurveMuscleName
 	FString CurveName;
 	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters")
 	FString MuscleName;
+
+	FCurveMuscleName() = default;
+	FCurveMuscleName(const FString& InCurveName, const FString& InMuscleName)
+		: CurveName(InCurveName), MuscleName(InMuscleName) {};
 };
 
 USTRUCT(meta = (DataflowFlesh))
