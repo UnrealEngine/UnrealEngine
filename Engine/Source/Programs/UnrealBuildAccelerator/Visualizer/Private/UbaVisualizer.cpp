@@ -3635,7 +3635,7 @@ namespace uba
 				int centerHrz = r.right/2;
 				int centerVrt = r.bottom/2;
 				r = { centerHrz, centerVrt, centerHrz, centerVrt };
-				InflateRect(&r, 200, 50);
+				InflateRect(&r, 180, 40);
 				POINTS p = MAKEPOINTS(lParam);
 				if (PtInRect(&r, { p.x, p.y }))
 				{
@@ -3742,10 +3742,23 @@ namespace uba
 		{
 			static HCURSOR arrow = LoadCursorW(NULL, IDC_ARROW);
 			static HCURSOR hand = LoadCursorW(NULL, IDC_HAND);
-			if (!m_hyperLinkSelected.empty() || (m_sessionSelectedIndex != ~0u && !m_traceView.sessions[m_sessionSelectedIndex].hyperlink.empty()))
-				SetCursor(hand);
+			bool useHand = false;
+			if (!m_parentHwnd && m_traceView.sessions.empty())
+			{
+				RECT r;
+				GetClientRect(hWnd, &r);
+				int centerHrz = r.right/2;
+				int centerVrt = r.bottom/2;
+				r = { centerHrz, centerVrt, centerHrz, centerVrt };
+				InflateRect(&r, 180, 40);
+				POINT pt;
+				GetCursorPos(&pt);
+				ScreenToClient(hWnd, &pt);
+				useHand = PtInRect(&r, { pt.x, pt.y });
+			}
 			else
-				SetCursor(arrow);
+				useHand = !m_hyperLinkSelected.empty() || (m_sessionSelectedIndex != ~0u && !m_traceView.sessions[m_sessionSelectedIndex].hyperlink.empty());
+			SetCursor(useHand ? hand : arrow);
 			break;
 		}
 		case WM_LBUTTONUP:

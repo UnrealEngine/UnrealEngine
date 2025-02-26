@@ -2809,7 +2809,7 @@ namespace uba
 			{
 				if (!writeFile(**it))
 					success = false;
-			});
+			}, TCV("WriteFilesToDisk"));
 		return success;
 	}
 
