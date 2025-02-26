@@ -163,6 +163,11 @@ struct VTask : VValueObject
 		NativeDefer.Set(Context, VTaskNativeHook::New(Context, Func));
 	}
 
+	void ClearDefer()
+	{
+		NativeDefer.Reset();
+	}
+
 	template <
 		typename FunctorType
 			UE_REQUIRES(
