@@ -1854,7 +1854,12 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 				}
 			}, ClothingAssetIndex, PhysicsAssetIndex);
 
-		if (ClothingAssetIndex != INDEX_NONE)
+		if (ClothingAssetIndex != INDEX_NONE && MeshSection.ClothMappingDataLODs.IsEmpty())
+		{
+			UE_LOG(LogMutable, Display, TEXT("SkeletalMesh [%s] is missing ClothMappingDataLODs. "), *GetNameSafe(SkeletalMesh));
+		}
+
+		if (ClothingAssetIndex != INDEX_NONE && !MeshSection.ClothMappingDataLODs.IsEmpty())
 		{
 			MutableMesh->GetVertexBuffers().SetBufferCount(NextBufferIndex + 2);
 			{
