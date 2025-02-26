@@ -75,32 +75,38 @@ public:
 	{
 		check(InnerArchive);
 
-		if (bRegisteredCommitHandler || AutoRTFM::IsTransactional())
+		if (bRegisteredCommitHandler)
 		{
+			// If we already have a registered commit handler, we are either within a transaction or are committing/aborting.
+			check(AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting());
 			DeferredWrites.Append(static_cast<uint8*>(Data), IntCastChecked<DeferredWriteBuffer::SizeType>(Num));
-			MaybeRegisterCommitHandler();
+		}
+		else if (AutoRTFM::IsTransactional())
+		{
+			// If we don't have a commit handler set up yet, but find ourselves running transactionally, set up the commit handler now.
+			RegisterCommitHandler();
+			DeferredWrites.Append(static_cast<uint8*>(Data), IntCastChecked<DeferredWriteBuffer::SizeType>(Num));
 		}
 		else
 		{
+			// We aren't in a transaction and don't have a commit handler, so nothing needs to be done. Forward to the inner archive.
 			check(DeferredWrites.IsEmpty());
 			InnerArchive->Serialize(Data, Num);
 		}
 	}
 
 private:
-	void MaybeRegisterCommitHandler()
+	void RegisterCommitHandler()
 	{
-		if (!bRegisteredCommitHandler)
-		{
-			bRegisteredCommitHandler = true;
+		check(!bRegisteredCommitHandler);
+		bRegisteredCommitHandler = true;
 
-			AutoRTFM::PushOnCommitHandler(this, [this]
-			{
-				InnerArchive->Serialize(DeferredWrites.GetData(), DeferredWrites.NumBytes());
-				DeferredWrites.Reset();
-				bRegisteredCommitHandler = false;
-			});
-		}
+		AutoRTFM::PushOnCommitHandler(this, [this]
+		{
+			InnerArchive->Serialize(DeferredWrites.GetData(), DeferredWrites.NumBytes());
+			DeferredWrites.Reset();
+			bRegisteredCommitHandler = false;
+		});
 	}
 
 	using DeferredWriteBuffer = TArray<uint8>;

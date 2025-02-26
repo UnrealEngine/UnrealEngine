@@ -316,6 +316,25 @@ TEST_CASE("TransactionallySafeArchiveWriter.OnCommitWorks")
 	FString("Two").SerializeAsANSICharArray(MemoryWriter);
 	FString("Three").SerializeAsANSICharArray(MemoryWriter);
 
+	SECTION("Commit(OnCommit)")
+	{
+		TArray<uint8> TSStorage;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::OnCommit([&]
+			{
+				FString("One").SerializeAsANSICharArray(SafeWriter);
+				FString("Two").SerializeAsANSICharArray(SafeWriter);
+				FString("Three").SerializeAsANSICharArray(SafeWriter);
+			});
+		});
+
+		REQUIRE(TSStorage == NormalStorage);
+	}
+
+
 	SECTION("Write, Commit(Write, OnCommit)")
 	{
 		TArray<uint8> TSStorage;
