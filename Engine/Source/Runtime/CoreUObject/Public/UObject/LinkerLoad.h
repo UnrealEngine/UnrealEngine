@@ -636,8 +636,6 @@ public:
 	 * @return	new FLinkerLoad object for Parent/ Filename
 	 */
 	COREUOBJECT_API static FLinkerLoad* CreateLinker(FUObjectSerializeContext* LoadContext, UPackage* Parent, const FPackagePath& PackagePath, uint32 LoadFlags, FArchive* InLoader = nullptr, const FLinkerInstancingContext* InstancingContext = nullptr);
-	UE_DEPRECATED(5.0, "Use version that takes an FPackagePath instead")
-	COREUOBJECT_API static FLinkerLoad* CreateLinker(FUObjectSerializeContext* LoadContext, UPackage* Parent, const TCHAR* Filename, uint32 LoadFlags, FArchive* InLoader = nullptr, const FLinkerInstancingContext* InstancingContext = nullptr);
 
 	void Verify();
 
@@ -704,10 +702,8 @@ public:
 	 */
 	UObject* ResolveResource(FPackageIndex ResourceIndex);
 	
+	UE_DEPRECATED(5.6, "This function was used only for the now-deleted Conform functionality and will be removed. Contact Epic if you need this function.")
 	int32 FindExportIndex( FName ClassName, FName ClassPackage, FName ObjectName, FPackageIndex ExportOuterIndex );
-
-	UE_DEPRECATED(5.0, "Create was only used for the now-deprecated Conform argument to UPackage::Save. Contact Epic via UDN if you still need this function.")
-	UObject* Create( UClass* ObjectClass, FName ObjectName, UObject* Outer, uint32 InLoadFlags, bool Checked );
 
 	/**
 	 * Serialize the object data for the specified object from the unreal package file.  Loads any
@@ -815,8 +811,6 @@ public:
 	COREUOBJECT_API static bool GetPreloadingEnabled();
 	COREUOBJECT_API static void SetPreloadingEnabled(bool bEnabled);
 	COREUOBJECT_API static bool TryGetPreloadedLoader(const FPackagePath& InPackagePath, FOpenPackageResult& OutResult);
-	UE_DEPRECATED(5.0, "Use version that takes a PackagePath instead")
-	COREUOBJECT_API static bool TryGetPreloadedLoader(FArchive*& OutLoader, const TCHAR* FileName);
 	private:
 		static bool bPreloadingEnabled;
 	public:
@@ -1069,7 +1063,7 @@ private:
 		return Loader->TotalSize();
 	}
 
-	// this fixes the warning : 'ULinkerSave::Serialize' hides overloaded virtual function
+	// this fixes the warning : 'ULinkerLoad::Serialize' hides overloaded virtual function
 	using FLinker::Serialize;
 	FORCEINLINE virtual void Serialize(void* V, int64 Length) override
 	{
@@ -1079,8 +1073,6 @@ private:
 
 		checkSlow(FPlatformTLS::GetCurrentThreadId() == OwnerThread);
 #if WITH_EDITOR
-		Loader->SetSerializedProperty(GetSerializedProperty());
-
 		// This handles the case where we're only serializing to a property bag and we don't immediately know where the script
 		// property data starts/ends in the object's data stream. Allows for loading from packages saved with an older version.
 		if (UNLIKELY(bIsLoadingToPropertyBagObject && !bIsSerializingScriptProperties))
@@ -1136,6 +1128,42 @@ private:
 		return *this;
 	}
 
+	virtual void SetSerializedProperty(FProperty* InProperty) override
+	{
+		FArchiveUObject::SetSerializedProperty(InProperty);
+		Loader->SetSerializedProperty(InProperty);
+	}
+	virtual void SetSerializedPropertyChain(const FArchiveSerializedPropertyChain* InSerializedPropertyChain,
+		class FProperty* InSerializedPropertyOverride = nullptr) override
+	{
+		FArchiveUObject::SetSerializedPropertyChain(InSerializedPropertyChain, InSerializedPropertyOverride);
+		Loader->SetSerializedPropertyChain(InSerializedPropertyChain, InSerializedPropertyOverride);
+	}
+	virtual void PushSerializedProperty(class FProperty* InProperty, const bool bIsEditorOnlyProperty) override
+	{
+		FArchive::PushSerializedProperty(InProperty, bIsEditorOnlyProperty);
+		Loader->PushSerializedProperty(InProperty, bIsEditorOnlyProperty);
+	}
+	virtual void PopSerializedProperty(class FProperty* InProperty, const bool bIsEditorOnlyProperty) override
+	{
+		FArchive::PopSerializedProperty(InProperty, bIsEditorOnlyProperty);
+		Loader->PopSerializedProperty(InProperty, bIsEditorOnlyProperty);
+	}
+#if WITH_EDITORONLY_DATA
+	virtual bool IsEditorOnlyPropertyOnTheStack() const override
+	{
+		return Loader->IsEditorOnlyPropertyOnTheStack();
+	}
+#endif
+
+	virtual void SetDebugSerializationFlags(uint32 InCustomFlags) override
+	{
+		FArchiveUObject::SetDebugSerializationFlags(InCustomFlags);
+		Loader->SetDebugSerializationFlags(InCustomFlags);
+	}
+
+
+	// FLinkerLoad functions
 	/**
 	 * Safely verify that an import in the ImportMap points to a good object. This decides whether or not
 	 * a failure to load the object redirector in the wrapper is a fatal error or not (return value)

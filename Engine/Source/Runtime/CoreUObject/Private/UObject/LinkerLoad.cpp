@@ -513,11 +513,6 @@ static FORCEINLINE bool IsCoreUObjectPackage(const FName& PackageName)
 	FLinkerLoad.
 ----------------------------------------------------------------------------*/
 
-FLinkerLoad* FLinkerLoad::CreateLinker(FUObjectSerializeContext* LoadContext, UPackage* Parent, const TCHAR* Filename, uint32 LoadFlags, FArchive* InLoader, const FLinkerInstancingContext* InstancingContext)
-{
-	return CreateLinker(LoadContext, Parent, FPackagePath::FromLocalPath(Filename), LoadFlags, InLoader, InstancingContext);
-}
-
 /**
  * Creates and returns a FLinkerLoad object.
  *
@@ -582,9 +577,6 @@ FLinkerLoad* FLinkerLoad::CreateLinker(FUObjectSerializeContext* LoadContext, UP
 void FLinkerLoad::SetPackagePath(const FPackagePath& InPackagePath)
 {
 	PackagePath = InPackagePath;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Filename = PackagePath.GetLocalFullPath();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FLinkerLoad::SetLoader(FArchive* InLoader, bool bInLoaderNeedsEngineVersionChecks)
@@ -4557,8 +4549,6 @@ UObject* FLinkerLoad::ResolveResource(FPackageIndex Index)
 	return IndexToObject(Index);
 }
 
-// Find the index of a specified object without regard to specific package.
-///@todo - this function is only used through FLinkerLoad::Create to perform package conform compatibility, which is deprecated.
 int32 FLinkerLoad::FindExportIndex( FName ClassName, FName ClassPackage, FName ObjectName, FPackageIndex ExportOuterIndex )
 {
 	int32 iHash = GetHashBucket( ObjectName );
@@ -4610,99 +4600,6 @@ int32 FLinkerLoad::FindExportIndex( FName ClassName, FName ClassPackage, FName O
 	}
 
 	return INDEX_NONE;
-}
-
-UObject* FLinkerLoad::Create( UClass* ObjectClass, FName ObjectName, UObject* Outer, uint32 InLoadFlags, bool Checked )
-{
-	// We no longer handle a NULL outer, which used to mean look in any outer, but we need fully qualified names now
-	// The other case where this was NULL is if you are calling StaticLoadObject on the top-level package, but
-	// you should be using LoadPackage. If for some weird reason you need to load the top-level package with this,
-	// then I believe you'd want to set OuterIndex to 0 when Outer is NULL, but then that could get confused with
-	// loading A.A (they both have OuterIndex of 0, according to Ron)
-	check(Outer);
-
-	int32 OuterIndex = INDEX_NONE;
-
-	// if the outer is the outermost of the package, then we want OuterIndex to be 0, as objects under the top level
-	// will have an OuterIndex to 0
-	if (Outer == Outer->GetOutermost())
-	{
-		OuterIndex = 0;
-	}
-	// otherwise get the linker index of the outer to be the outer index that we look in
-	else
-	{
-		OuterIndex = Outer->GetLinkerIndex();
-		// we _need_ the linker index of the outer to look in, which means that the outer must have been actually 
-		// loaded off disk, and not just CreatePackage'd
-		check(OuterIndex != INDEX_NONE);
-	}
-
-	FPackageIndex OuterPackageIndex;
-
-	if (OuterIndex)
-	{
-		OuterPackageIndex = FPackageIndex::FromExport(OuterIndex);
-	}
-
-	int32 Index = FindExportIndex(ObjectClass->GetFName(), ObjectClass->GetOuter()->GetFName(), ObjectName, OuterPackageIndex);
-	if (Index != INDEX_NONE)
-	{
-		return (InLoadFlags & LOAD_Verify) ? INVALID_OBJECT : CreateExport(Index);
-	}
-
-	// since we didn't find it, see if we can find an object redirector with the same name
-	// Are we allowed to follow redirects?
-	if( !( InLoadFlags & LOAD_NoRedirects ) )
-	{
-		Index = FindExportIndex(UObjectRedirector::StaticClass()->GetFName(), NAME_CoreUObject, ObjectName, OuterPackageIndex);
-		if (Index == INDEX_NONE)
-		{
-			Index = FindExportIndex(UObjectRedirector::StaticClass()->GetFName(), GLongCoreUObjectPackageName, ObjectName, OuterPackageIndex);
-		}
-
-		// if we found a redirector, create it, and move on down the line
-		if (Index != INDEX_NONE)
-		{
-			// create the redirector,
-			UObjectRedirector* Redir = (UObjectRedirector*)CreateExport(Index);
-			Preload(Redir);
-			// if we found what it was point to, then return it
-			if (Redir->DestinationObject && Redir->DestinationObject->IsA(ObjectClass))
-			{
-				// and return the object we are being redirected to
-				return Redir->DestinationObject;
-			}
-		}
-	}
-
-
-// Set this to 1 to find nonqualified names anyway
-#define FIND_OBJECT_NONQUALIFIED 0
-// Set this to 1 if you want to see what it would have found previously. This is useful for fixing up hundreds
-// of now-illegal references in script code.
-#define DEBUG_PRINT_NONQUALIFIED_RESULT 1
-
-#if DEBUG_PRINT_NONQUALIFIED_RESULT || FIND_OBJECT_NONQUALIFIED
-	Index = FindExportIndex(ObjectClass->GetFName(), ObjectClass->GetOuter()->GetFName(), ObjectName, FPackageIndex::FromImport(0));// this is very not legit to be passing INDEX_NONE into this function to mean "ignore"
-	if (Index != INDEX_NONE)
-	{
-#if DEBUG_PRINT_NONQUALIFIED_RESULT
-		UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("Using a non-qualified name (would have) found: %s"), *GetExportFullName(Index));
-#endif
-#if FIND_OBJECT_NONQUALIFIED
-		return (InLoadFlags & LOAD_Verify) ? INVALID_OBJECT : CreateExport(Index);
-#endif
-	}
-#endif
-
-
-	// if we are checking for failure cases, and we failed, throw an error
-	if( Checked )
-	{
-		UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("%s %s not found for creation"), *ObjectClass->GetName(), *ObjectName.ToString());
-	}
-	return NULL;
 }
 
 /**
@@ -7277,16 +7174,6 @@ bool FLinkerLoad::GetPreloadingEnabled()
 void FLinkerLoad::SetPreloadingEnabled(bool bEnabled)
 {
 	bPreloadingEnabled = bEnabled;
-}
-bool FLinkerLoad::TryGetPreloadedLoader(FArchive*& OutLoader, const TCHAR* FileName)
-{
-	FOpenPackageResult Result;
-	if (IPackageResourceManager::TryTakePreloadableArchive(FPackagePath::FromLocalPath(FileName), Result))
-	{
-		OutLoader = Result.Archive.Release();
-		return true;
-	}
-	return false;
 }
 
 bool FLinkerLoad::TryGetPreloadedLoader(const FPackagePath& InPackagePath, FOpenPackageResult& OutResult)

@@ -554,7 +554,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 *
 	 * @param InCustomFlags the new flags to use for custom serialization
 	 */
-	void SetDebugSerializationFlags(uint32 InCustomFlags)
+	virtual void SetDebugSerializationFlags(uint32 InCustomFlags)
 	{
 #if WITH_EDITOR
 		ArDebugSerializationFlags = InCustomFlags;

@@ -181,22 +181,10 @@ FLinker::FLinker(ELinkerType::Type InType, UPackage* InRoot)
 	}
 }
 
-FLinker::FLinker(ELinkerType::Type InType, UPackage* InRoot, const TCHAR* InFilename)
-: FLinker(InType, InRoot)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Filename = InFilename;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 /** Returns a descriptor of the PackagePath this Linker is reading from or writing to, usable for an identifier in warning and log messages */
 FString FLinker::GetDebugName() const
 {
-	// UE_DEPRECATED(5.0)
-	UE_LOG(LogLinker, Warning, TEXT("Filename and the default GetDebugName on FLinker is deprecated and will be removed in a future release. Subclasses should override GetDebugName."));
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return Filename;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return FString(TEXT("UnexpectedCallToBaseClassGetDebugName"));
 }
 
 
@@ -631,13 +619,6 @@ static FPackagePath GetPackagePath(UPackage* InOuter, const TCHAR* InPackageName
 		return FPackagePath();
 	}
 }
-		
-COREUOBJECT_API FLinkerLoad* GetPackageLinker(UPackage* InOuter, const TCHAR* InLongPackageName, uint32 LoadFlags,
-	UPackageMap* Sandbox, FGuid* CompatibleGuid, FArchive* InReaderOverride, FUObjectSerializeContext** InOutLoadContext,
-	FLinkerLoad* ImportLinker, const FLinkerInstancingContext* InstancingContext)
-{
-	return GetPackageLinker(InOuter, GetPackagePath(InOuter, InLongPackageName), LoadFlags, Sandbox, InReaderOverride, InOutLoadContext, ImportLinker, InstancingContext);
-}
 
 //
 // Find or create the linker for a package.
@@ -830,21 +811,6 @@ FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const FPackagePath& PackagePat
 	return LoadPackageLinker(InOuter, PackagePath, LoadFlags, Sandbox, InReaderOverride, [](FLinkerLoad* InLinker) {});
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
-
-FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const TCHAR* InLongPackageName, uint32 LoadFlags, UPackageMap* Sandbox, FGuid* CompatibleGuid, FArchive* InReaderOverride, TFunctionRef<void(FLinkerLoad* LoadedLinker)> LinkerLoadedCallback)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return LoadPackageLinker(InOuter, GetPackagePath(InOuter, InLongPackageName), LoadFlags, Sandbox, InReaderOverride, LinkerLoadedCallback);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const TCHAR* InLongPackageName, uint32 LoadFlags, UPackageMap* Sandbox, FGuid* CompatibleGuid, FArchive* InReaderOverride)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return LoadPackageLinker(InOuter, GetPackagePath(InOuter, InLongPackageName), LoadFlags, Sandbox, InReaderOverride, [](FLinkerLoad* InLinker) {});
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 
 void ResetLinkerExports(UPackage* InPackage)
 {

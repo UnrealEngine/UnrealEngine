@@ -415,10 +415,6 @@ public:
 	/** Raw/bulk data references */
 	TArray<FObjectDataResource> DataResourceMap;
 	
-	/** The name of the file for this package */
-	UE_DEPRECATED(5.0, "Use GetDebugName for logging identifiers. For other purposes, use GetPackagePath on LinkerLoad and GetFilename on LinkerSave.")
-	FString					Filename;
-
 	/** If true, filter out exports that are for clients but not servers */
 	bool					FilterClientButNotServer;
 
@@ -430,8 +426,6 @@ public:
 
 	/** Constructor. */
 	FLinker(ELinkerType::Type InType, UPackage* InRoot);
-	UE_DEPRECATED(5.0, "Linker's filename is deprecated; subclasses should create their own filename if required")
-	FLinker(ELinkerType::Type InType, UPackage* InRoot, const TCHAR* InFilename);
 
 	virtual ~FLinker();
 
@@ -660,11 +654,6 @@ COREUOBJECT_API FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const FPackage
 UE_DEPRECATED(5.4, "Use GetPackageLinker instead")
 COREUOBJECT_API FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const FPackagePath& PackagePath, uint32 LoadFlags = LOAD_None, UPackageMap* Sandbox = nullptr, FArchive* InReaderOverride = nullptr);
 
-UE_DEPRECATED(5.0, "Use version that takes a FPackagePath without a FGuid instead")
-COREUOBJECT_API FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const TCHAR* InLongPackageName, uint32 LoadFlags, UPackageMap* Sandbox, FGuid* CompatibleGuid, FArchive* InReaderOverride, TFunctionRef<void(FLinkerLoad* LoadedLinker)> LinkerLoadedCallback);
-UE_DEPRECATED(5.0, "Use version that takes a FPackagePath without a FGuid instead")
-COREUOBJECT_API FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const TCHAR* InLongPackageName, uint32 LoadFlags = LOAD_None, UPackageMap* Sandbox = nullptr, FGuid* CompatibleGuid = nullptr, FArchive* InReaderOverride = nullptr);
-
 /** 
  * Gets a linker for a package and returns it without loading any objects.
  * @param InOuter Package if known, can be null
@@ -679,9 +668,6 @@ COREUOBJECT_API FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const TCHAR* I
  * @return Pointer to the loaded linker or null if the file didn't exist
  */
 COREUOBJECT_API FLinkerLoad* GetPackageLinker(UPackage* InOuter, const FPackagePath& PackagePath, uint32 LoadFlags, UPackageMap* Sandbox, FArchive* InReaderOverride = nullptr, FUObjectSerializeContext** InOutLoadContext = nullptr, FLinkerLoad* ImportLinker = nullptr, const FLinkerInstancingContext* InstancingContext = nullptr);
-
-UE_DEPRECATED(5.0, "Use version that takes a FPackagePath without a FGuid instead")
-COREUOBJECT_API FLinkerLoad* GetPackageLinker(UPackage* InOuter, const TCHAR* InLongPackageName, uint32 LoadFlags, UPackageMap* Sandbox, FGuid* CompatibleGuid, FArchive* InReaderOverride = nullptr, FUObjectSerializeContext** InOutLoadContext = nullptr, FLinkerLoad* ImportLinker = nullptr, const FLinkerInstancingContext* InstancingContext = nullptr);
 
 COREUOBJECT_API FString GetPrestreamPackageLinkerName(const TCHAR* InLongPackageName, bool bSkipIfExists = true);
 

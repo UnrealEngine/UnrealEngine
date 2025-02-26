@@ -239,6 +239,12 @@ public:
 		InnerArchive.ForceBlueprintFinalization();
 	}
 
+	virtual void SetDebugSerializationFlags(uint32 InCustomFlags) override
+	{
+		FArchive::SetDebugSerializationFlags(InCustomFlags);
+		InnerArchive.SetDebugSerializationFlags(InCustomFlags);
+	}
+
 	virtual void SetFilterEditorOnly(bool InFilterEditorOnly) override
 	{
 		FArchive::SetFilterEditorOnly(InFilterEditorOnly);
