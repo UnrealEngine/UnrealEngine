@@ -570,7 +570,7 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 				FPCGTaskId CancelledTaskId = CancelledReadyTask.NodeId;
 				RemoveTaskFromInputSuccessors(CancelledTaskId, CancelledReadyTask.Inputs);
 
-				delete CancelledReadyTask.Context;
+				FPCGContext::Release(CancelledReadyTask.Context);
 				bStableCancellationSet &= !CancelNextTasks(CancelledTaskId, CancelledComponents);
 			}
 		}
@@ -1735,7 +1735,7 @@ void FPCGGraphExecutor::ClearAllTasks()
 	// Make sure we don't leak preallocated contexts
 	for (FPCGGraphTask& ReadyTask : ReadyTasks)
 	{
-		delete ReadyTask.Context;
+		FPCGContext::Release(ReadyTask.Context);
 	}
 
 	ReadyTasks.Reset();

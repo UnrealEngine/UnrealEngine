@@ -44,9 +44,23 @@ namespace PCGContextHelpers
 	}
 }
 
+FPCGContext::~FPCGContext()
+{
+	// This should not happen, might be a missing call to FPCGContext::Release
+	// Clear Handle context pointer so that we don't double delete the FPCGContext
+	ensureMsgf(!Handle, TEXT("FPCGContext deleted without first setting the Handle to nullptr, probably a delete that should be replaced by a FPCGContext::Release call"));
+	if (Handle)
+	{
+		Handle->Context = nullptr;
+	}
+}
+
 FPCGContextHandle::~FPCGContextHandle()
 {
-	delete Context;
+	if (Context)
+	{
+		delete Context;
+	}
 }
 
 UPCGBasePointData* FPCGContext::NewPointData_AnyThread(FPCGContext* Context)

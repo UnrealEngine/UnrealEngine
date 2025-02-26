@@ -203,7 +203,7 @@ bool FPCGIndirectionElement::CanExecuteOnlyOnMainThread(FPCGContext* InContext) 
 
 FPCGIndirectionContext::~FPCGIndirectionContext()
 {
-	delete InnerContext;
+	FPCGContext::Release(InnerContext);
 	InnerContext = nullptr;
 }
 

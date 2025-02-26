@@ -62,6 +62,7 @@ public:
 
 	FPCGContext* GetContext() { return Context; }
 private:
+	friend struct FPCGContext;
 	FPCGContext* Context = nullptr;
 };
 
@@ -74,7 +75,7 @@ struct PCG_API FPCGContext
 	friend struct FPCGGraphActiveTask;
 	friend struct FPCGGraphTask;
 
-	virtual ~FPCGContext() = default;
+	virtual ~FPCGContext();
 
 	FPCGDataCollection InputData;
 	FPCGDataCollection OutputData;
@@ -183,6 +184,25 @@ struct PCG_API FPCGContext
 		}
 
 		return Handle.ToWeakPtr();
+	}
+
+	static void Release(FPCGContext* InContext)
+	{
+		if(!InContext)
+		{
+			return;
+		}
+		
+		if (!InContext->Handle)
+		{
+			delete InContext;
+		}
+		else
+		{
+			// Release the Handle SharedPtr (at this point only captured and pinned Handles can keep the Context alive)
+			// The Context will get deleted when the handle gets released
+			InContext->Handle = nullptr;
+		}
 	}
 
 	template <typename ContextType>
