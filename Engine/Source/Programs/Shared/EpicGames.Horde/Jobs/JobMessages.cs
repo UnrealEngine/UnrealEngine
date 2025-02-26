@@ -1020,6 +1020,11 @@ namespace EpicGames.Horde.Jobs
 		public List<GetJobReportResponse>? Reports { get; set; }
 
 		/// <summary>
+		/// List of spawned job ids
+		/// </summary>
+		public List<string>? SpawnedJobs { get; set; }
+
+		/// <summary>
 		/// User-defined properties for this jobstep.
 		/// </summary>
 		public Dictionary<string, string>? Properties { get; set; }

@@ -808,6 +808,7 @@ namespace HordeServer.Jobs
 			response.StartTime = step.StartTimeUtc;
 			response.FinishTime = step.FinishTimeUtc;
 			response.Reports = step.Reports?.ConvertAll(x => CreateGetReportResponse(x));
+			response.SpawnedJobs = step.SpawnedJobs?.ConvertAll(x => x.ToString());
 
 			if (step.Properties != null && step.Properties.Count > 0)
 			{
