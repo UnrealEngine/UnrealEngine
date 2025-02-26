@@ -594,19 +594,10 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		*SessionName);
 	}
 
-	// Provide reasonable defaults for loading depending on the user config
-	FString LoaderCommands;
-	if (!InProfile->IsUsingZenStore())
-	{
-		// If not streaming from zenstore, enable loose file reads (only enabled in editor by default)
-		LoaderCommands = TEXT("-loosefileloading");
-	}
-
-	FString AdditionalCommandLine = FString::Printf(TEXT(" -addcmdline=\"%s%s %s %s %s\""),
+	FString AdditionalCommandLine = FString::Printf(TEXT(" -addcmdline=\"%s%s %s %s\""),
 		*SessionCommands,
 		*RoleCommands,
 		*LocalizationCommands,
-		*LoaderCommands,
 		*InProfile->GetAdditionalCommandLineParameters());
 	if (AdditionalCommandLine.EndsWith(TEXT("\"  \"")))
 	{

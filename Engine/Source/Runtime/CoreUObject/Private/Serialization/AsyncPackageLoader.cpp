@@ -236,6 +236,13 @@ void InitAsyncThread()
 #endif
 		FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
 		const bool bHasScriptObjectsChunk = FIoDispatcherInternal::HasPackageData();
+
+		// If there is no IODispatcher data, enable the loose file loading path for zenloader so 
+		// the user can attempt to find content on disk, otherwise they will have no loading capabilities
+		if (!bHasScriptObjectsChunk)
+		{
+			FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled = true;
+		}
 		if (!bCommandLineDisabled && (bSettingsEnabled || bCommandLineEnabled))
 		{
 			GPackageLoader.Reset(MakeAsyncPackageLoader2(IoDispatcher));
