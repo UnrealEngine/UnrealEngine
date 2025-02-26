@@ -586,5 +586,8 @@ FORTNITE_MAIN_VERSION(MediaPlateHoldoutComponentRemoval, 190)
 // Changed PCG landscape cache default from "serialize at cook" to "never serialize"
 FORTNITE_MAIN_VERSION(PCGLandscapeCacheDefaultSerializationChanged, 191)
 
+// FSoftObjectPath::SubPathString changed to FUtf8String
+FORTNITE_MAIN_VERSION(SoftObjectPathUtf8SubPaths, 192)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
