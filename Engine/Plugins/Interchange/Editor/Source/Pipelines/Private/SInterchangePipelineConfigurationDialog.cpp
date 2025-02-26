@@ -361,7 +361,7 @@ FReply SInterchangePipelineConfigurationDialog::OnEditTranslatorSettings()
 			Translator->Translate(*BaseNodeContainer.Get());
 
 			//Refresh the dialog
-			RefreshStack(false);
+			UpdateStack(CurrentStackName);
 
 			Progress.EnterProgressFrame(1.f);
 		}
@@ -402,11 +402,10 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 
 	//In case we do not have a valid stack name use the first stack
 	FName FirstStackName = PipelineStacks.Num() > 0 ? PipelineStacks[0].StackName : CurrentStackName;
-	if (!UE::Private::ContainStack(PipelineStacks, CurrentStackName))
+	if (bTestConfigDialog || !UE::Private::ContainStack(PipelineStacks, CurrentStackName))
 	{
 		CurrentStackName = FirstStackName;
 	}
-
 	for(FInterchangeStackInfo& Stack : PipelineStacks)
 	{
 		TSharedPtr<FString> StackNamePtr = MakeShared<FString>(Stack.StackName.ToString());
@@ -418,7 +417,7 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 				if (UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance(DefaultPipeline))
 				{
 					GeneratedPipeline->TransferAdjustSettings(DefaultPipeline);
-					if (GeneratedPipeline->IsFromReimportOrOverride())
+					if (bTestConfigDialog || GeneratedPipeline->IsFromReimportOrOverride())
 					{
 						//We save the pipeline settings to allow Reset to Default to work
 						GeneratedPipeline->SaveSettings(Stack.StackName);
@@ -751,8 +750,7 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 		if (CurrentSelectedPipeline && CurrentSelectedPipeline->IsPropertyChangeNeedRefresh(PropertyChangedEvent))
 		{
 			//Refresh the pipeline
-			constexpr bool bStackSelectionChange = false;
-			RefreshStack(bStackSelectionChange);
+			UpdateStack(CurrentStackName);
 		}
 	});
 	return PipelineConfigurationPanelBox;
@@ -815,8 +813,7 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnCardsConfiguratio
 						DialogWindow->SetSizeLimits(SizeLimits);
 						DialogWindow->Resize(ClientSize);
 
-						constexpr bool bStackSelectionChange = false;
-						RefreshStack(bStackSelectionChange);
+						UpdateStack(CurrentStackName);
 						GConfig->SetBool(TEXT("InterchangeImportDialogOptions"), TEXT("ShowSettings"), bShowSettings, GEditorPerProjectIni);
 					})
 				[
@@ -857,12 +854,20 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnCardsConfiguratio
 void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs)
 {
 	LLM_SCOPE_BYNAME(TEXT("Interchange"));
+
+	if (GEditor != nullptr && GEditor->Trans != nullptr)
+	{
+		GEditor->Trans->SetUndoBarrier();
+	}
+
+
 	//Make sure there is a valid default value
 
 	OwnerWindow = InArgs._OwnerWindow;
 	SourceData = InArgs._SourceData;
 	bSceneImport = InArgs._bSceneImport;
 	bReimport = InArgs._bReimport;
+	bTestConfigDialog = InArgs._bTestConfigDialog;
 	PipelineStacks = InArgs._PipelineStacks;
 	OutPipelines = InArgs._OutPipelines;
 	BaseNodeContainer = InArgs._BaseNodeContainer;
@@ -1141,10 +1146,13 @@ void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs
 					[
 						SNew(SPrimaryButton)
 						.Icon(this, &SInterchangePipelineConfigurationDialog::GetImportButtonIcon)
-						.Text(LOCTEXT("InspectorGraphWindow_Import", "Import"))
+						.Text_Lambda([this]() 
+							{
+								return bTestConfigDialog ? LOCTEXT("InspectorGraphWindow_SaveConfig", "Save Config") : LOCTEXT("InspectorGraphWindow_Import", "Import");
+							})
 						.ToolTipText(this, &SInterchangePipelineConfigurationDialog::GetImportButtonTooltip)
 						.IsEnabled(this, &SInterchangePipelineConfigurationDialog::IsImportButtonEnabled)
-						.OnClicked(this, &SInterchangePipelineConfigurationDialog::OnCloseDialog, ECloseEventType::Import)
+						.OnClicked(this, &SInterchangePipelineConfigurationDialog::OnCloseDialog, ECloseEventType::PrimaryButton)
 					]
 					+SUniformGridPanel::Slot(1,0)
 					[
@@ -1155,6 +1163,10 @@ void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs
 							})
 						.HAlign(HAlign_Center)
 						.Text(LOCTEXT("InspectorGraphWindow_Preview", "Preview..."))
+						.IsEnabled_Lambda([this]() 
+							{
+								return !bTestConfigDialog;  
+							})
 						.OnClicked(this, &SInterchangePipelineConfigurationDialog::OnPreviewImport)
 					]
 					+SUniformGridPanel::Slot(2,0)
@@ -1370,7 +1382,7 @@ void SInterchangePipelineConfigurationDialog::ClosePipelineConfiguration(const E
 		bCanceled = true;
 		bImportAll = false;
 	}
-	else //ECloseEventType::Import
+	else //ECloseEventType::PrimaryButton
 	{
 		bCanceled = false;
 		bImportAll = UseSameSettingsForAllCheckBox->IsChecked();
@@ -1405,13 +1417,12 @@ void SInterchangePipelineConfigurationDialog::ClosePipelineConfiguration(const E
 	}
 	OwnerWindow = nullptr;
 
-	// Discard undo history as these transactions should only be valid for the lifetime of the import dialog.
-	if ((GEditor != nullptr) && (GEditor->Trans != nullptr))
-	{
-		GEditor->Trans->Reset(LOCTEXT("DiscardHistoryReason", "Discard undo history after closing Interchange Import Dialog."));
-	}
-
 	FInterchangePipelineBaseDetailsCustomization::OnGatherConflictAndExtraInfo.Unbind();
+
+	if (GEditor != nullptr && GEditor->Trans != nullptr)
+	{
+		GEditor->Trans->RemoveUndoBarrier();
+	}
 }
 
 FReply SInterchangePipelineConfigurationDialog::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -1423,9 +1434,11 @@ FReply SInterchangePipelineConfigurationDialog::OnKeyDown(const FGeometry& MyGeo
 	return FReply::Unhandled();
 }
 
-void SInterchangePipelineConfigurationDialog::RefreshStack(bool bStackSelectionChange)
+void SInterchangePipelineConfigurationDialog::UpdateStack(const FName& NewStackName)
 {
 	LLM_SCOPE_BYNAME(TEXT("Interchange"));
+
+	const bool bStackSelectionChange = CurrentStackName != NewStackName;
 
 	//Save current stack settings, we want the same settings when we will go back to the same stack
 	//When doing a reimport we do not want to save the setting because the context have special default
@@ -1435,6 +1448,7 @@ void SInterchangePipelineConfigurationDialog::RefreshStack(bool bStackSelectionC
 	{
 		SaveAllPipelineSettings();
 	}
+	CurrentStackName = NewStackName;
 
 	int32 CurrentPipelineIndex = 0;
 	if (!bStackSelectionChange)
@@ -1528,15 +1542,7 @@ void SInterchangePipelineConfigurationDialog::OnStackSelectionChanged(TSharedPtr
 		return;
 	}
 
-	if (!bReimport)
-	{
-		//Use the stack select by interchange manager
-		SaveAllPipelineSettings();
-	}
-	CurrentStackName = NewStackName;
-
-	constexpr bool bStackSelectionChange = true;
-	RefreshStack(bStackSelectionChange);
+	UpdateStack(NewStackName);
 }
 
 TSharedRef<ITableRow> SInterchangePipelineConfigurationDialog::MakePipelineListRowWidget(
@@ -1735,9 +1741,7 @@ void SInterchangePipelineConfigurationDialog::OnFilterOptionsChanged(ECheckBoxSt
 	}
 	bFilterOptions = bNewCheckValue;
 	//Refresh the pipeline
-	constexpr bool bStackSelectionChange = false;
-	RefreshStack(bStackSelectionChange);
-
+	UpdateStack(CurrentStackName);
 	GConfig->SetBool(TEXT("InterchangeImportDialogOptions"), TEXT("FilterOptions"), bFilterOptions, GEditorPerProjectIni);
 }
 
@@ -1751,8 +1755,7 @@ void SInterchangePipelineConfigurationDialog::OnShowEssentialsChanged(ECheckBoxS
 	}
 	bShowEssentials = bNewCheckValue;
 	//Refresh the pipeline
-	constexpr bool bStackSelectionChange = false;
-	RefreshStack(bStackSelectionChange);
+	UpdateStack(CurrentStackName);
 
 	GConfig->SetBool(TEXT("InterchangeImportDialogOptions"), TEXT("ShowEssentials"), bShowEssentials, GEditorPerProjectIni);
 }

@@ -35,4 +35,12 @@ protected:
 		, TWeakObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer
 		, TWeakObjectPtr <UObject> ReimportAsset
 		, bool bSceneImport) override;
+	virtual EInterchangePipelineConfigurationDialogResult ShowTestPlanConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
+		, TArray<UInterchangePipelineBase*>& OutPipelines
+		, TWeakObjectPtr<UInterchangeSourceData> SourceData
+		, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
+		, TWeakObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer
+		, TWeakObjectPtr <UObject> ReimportAsset
+		, bool bSceneImport
+		, bool bReimport) override;
 };

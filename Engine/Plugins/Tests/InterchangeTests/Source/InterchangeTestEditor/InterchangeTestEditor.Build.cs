@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"EditorStyle",
 					"InputCore",
+					"InterchangeCore",
 					"InterchangeTests",
 					"LevelEditor",
 					"PropertyEditor",
@@ -31,6 +32,7 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
 					"AssetTools",
 					"WorkspaceMenuStructure",
+					"EditorScriptingUtilities",
 					"SlateCore",
 					"Slate"
 				}

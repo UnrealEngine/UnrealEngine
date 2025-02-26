@@ -3,7 +3,6 @@
 #pragma once
 
 #include "InterchangeImportTestStepBase.h"
-//#include "InterchangeTestFunction.h"
 #include "Templates/SubclassOf.h"
 #include "InterchangeImportTestStepReimport.generated.h"
 
@@ -16,13 +15,16 @@ class INTERCHANGETESTS_API UInterchangeImportTestStepReimport : public UIntercha
 	GENERATED_BODY()
 
 public:
-
 	/** The source file to import (path relative to the json script). */
 	UPROPERTY(EditAnywhere, Category = General)
 	FFilePath SourceFileToReimport;
 
+	/** Whether the import should use the override pipeline stack */
+	UPROPERTY(EditAnywhere, Category = General)
+	bool bUseOverridePipelineStack = false;
+
 	/** The pipeline stack to use when re-importing (an empty array will use the original import pipelines) */
-	UPROPERTY(EditAnywhere, Instanced, Category = General)
+	UPROPERTY(EditAnywhere, Instanced, Category = General, meta = (DisplayName = "Override Pipeline Stack", EditCondition = "bUseOverridePipelineStack"))
 	TArray<TObjectPtr<UInterchangePipelineBase>> PipelineStack;
 
 	/** The type of the asset to reimport. If only one such asset was imported, this is unambiguous. */
@@ -43,4 +45,9 @@ public:
 		StartStep(FInterchangeImportTestData& Data) override;
 	virtual FTestStepResults FinishStep(FInterchangeImportTestData& Data, FAutomationTestExecutionInfo& ExecutionInfo) override;
 	virtual FString GetContextString() const override;
+
+	virtual bool CanEditPipelineSettings() const override;
+	virtual void EditPipelineSettings() override;
+	virtual void ClearPipelineSettings() override;
+
 };

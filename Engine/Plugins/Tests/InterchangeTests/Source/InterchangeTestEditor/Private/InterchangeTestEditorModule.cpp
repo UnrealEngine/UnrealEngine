@@ -2,7 +2,9 @@
 
 #include "InterchangeTestEditorModule.h"
 #include "InterchangeTestFunctionLayout.h"
+#include "InterchangeTestPlanPipelineSettingsLayout.h"
 #include "InterchangeTestFunction.h"
+#include "InterchangeTestPlanPipelineSettings.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 
@@ -28,6 +30,13 @@ void FInterchangeTestEditorModule::StartupModule()
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomPropertyTypeLayout(FInterchangeTestFunction::StaticStruct()->GetFName(),
 	FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FInterchangeTestFunctionLayout::MakeInstance));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(FInterchangeTestPlanPipelineSettings::StaticStruct()->GetFName(),
+	FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FInterchangeTestPlanPipelineSettingsLayout::MakeInstance));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(FInterchangeImportIntoLevelBoolean::StaticStruct()->GetFName(),
+	FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FInterchangeTestPlanImportIntoLevelLayout::MakeInstance));
+
 	PropertyModule.NotifyCustomizationModuleChanged();
 }
 
@@ -38,6 +47,8 @@ void FInterchangeTestEditorModule::ShutdownModule()
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.UnregisterCustomPropertyTypeLayout(FInterchangeTestFunction::StaticStruct()->GetFName());
+		PropertyModule.UnregisterCustomPropertyTypeLayout(FInterchangeTestPlanPipelineSettings::StaticStruct()->GetFName());
+		PropertyModule.UnregisterCustomPropertyTypeLayout(FInterchangeImportIntoLevelBoolean::StaticStruct()->GetFName());
 	}
 }
 

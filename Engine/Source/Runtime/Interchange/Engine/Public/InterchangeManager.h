@@ -97,6 +97,17 @@ namespace UE
 			TStrongObjectPtr<UInterchangeTranslatorBase> ScopedTranslatorPtr = nullptr;
 		};
 
+		class FScopedBaseNodeContainer
+		{
+		public:
+			INTERCHANGEENGINE_API FScopedBaseNodeContainer();
+			INTERCHANGEENGINE_API ~FScopedBaseNodeContainer();
+			INTERCHANGEENGINE_API UInterchangeBaseNodeContainer* GetBaseNodeContainer();
+
+		private:
+			TStrongObjectPtr<UInterchangeBaseNodeContainer> ScopedBaseNodeContainerPtr = nullptr;
+		};
+
 		enum class EImportType : uint8
 		{
 			ImportType_None,
@@ -851,6 +862,11 @@ public:
 	* Get the editor utilities, those are use for editor operation like saving an asset.
 	*/
 	INTERCHANGEENGINE_API UInterchangeEditorUtilitiesBase* GetEditorUtilities() const;
+
+	/**
+	 * Check if a non-parallel translator is unlocked for using.
+	 */
+	INTERCHANGEENGINE_API bool CanUseTranslator(UInterchangeTranslatorBase* Translator) const;
 
 protected:
 

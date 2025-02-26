@@ -2,16 +2,36 @@
 
 #include "InterchangeImportTestStepImport.h"
 
+#include "Dialogs/Dialogs.h"
+#include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/FileManager.h"
 #include "InterchangeImportTestData.h"
+#include "InterchangeManager.h"
+#include "InterchangeProjectSettings.h"
+#include "InterchangeTestsLog.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopedSlowTask.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeImportTestStepImport)
 
+#define LOCTEXT_NAMESPACE "InterchangeImportTestStepImport"
+
+UInterchangeImportTestStepImport::UInterchangeImportTestStepImport(const FObjectInitializer& InObjectInitializer)
+{
+	PipelineSettings.ParentTestStep = this;
+
+	bMessageBoxImportIntoLevel = FInterchangeImportIntoLevelBoolean(bImportIntoLevel);
+	bMessageBoxImportIntoLevel.MessageBoxTitle = LOCTEXT("TestStepImport_ImportIntoLevelTitle", "Import Type Changed");
+	bMessageBoxImportIntoLevel.MessageBoxText = LOCTEXT("TestStepImport_ImportIntoLevelText", "Import type is changed. This will delete all the modifications made.\nNOTE: This change is irreversible.\nDo you still wish to continue? ");
+	bMessageBoxImportIntoLevel.MessageBoxShowDialogINISetting = "InterchangeImportTestPlanImportIntoLevelWarning";
+	bMessageBoxImportIntoLevel.OnValueChanged.BindUObject(this, &UInterchangeImportTestStepImport::OnImportIntoLevelChanged);
+	bMessageBoxImportIntoLevel.ShouldValueChangeShowMessageBox.BindUObject(this, &UInterchangeImportTestStepImport::ShouldImportIntoLevelChangeRequireMessageBox);
+}
 
 TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResultPtr> UInterchangeImportTestStepImport::StartStep(FInterchangeImportTestData& Data)
 {
@@ -59,10 +79,21 @@ TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResu
 	UE::Interchange::FScopedSourceData ScopedSourceData(SourceFile.FilePath);
 
 	FImportAssetParameters Params;
-	Params.OverridePipelines.Reserve(PipelineStack.Num());
-	for(TObjectPtr<UInterchangePipelineBase> Pipeline : PipelineStack)
+	if (bUseOverridePipelineStack)
 	{
-		Params.OverridePipelines.Add(Pipeline);
+		Params.OverridePipelines.Reserve(PipelineStack.Num());
+		for (TObjectPtr<UInterchangePipelineBase> Pipeline : PipelineStack)
+		{
+			Params.OverridePipelines.Add(Pipeline);
+		}
+	}
+	else if (PipelineSettings.CustomPipelines.Num() > 0)
+	{
+		Params.OverridePipelines.Reserve(PipelineSettings.CustomPipelines.Num());
+		for (TObjectPtr<UInterchangePipelineBase> Pipeline : PipelineSettings.CustomPipelines)
+		{
+			Params.OverridePipelines.Add(Pipeline);
+		}
 	}
 	Params.bIsAutomated = true;
 
@@ -113,28 +144,28 @@ FTestStepResults UInterchangeImportTestStepImport::FinishStep(FInterchangeImport
 	// Run all the tests
 	bool bSuccess = PerformTests(Data, ExecutionInfo);
 
-	if (TransientWorld)
+if (TransientWorld)
+{
+	// Only keep assets as result objects since the world and its actors are being destroyed
+	TArray<UObject*> ResultObjects = MoveTemp(Data.ResultObjects);
+	Data.ResultObjects.Reset(ResultObjects.Num());
+
+	for (UObject* Object : ResultObjects)
 	{
-		// Only keep assets as result objects since the world and its actors are being destroyed
-		TArray<UObject*> ResultObjects = MoveTemp(Data.ResultObjects);
-		Data.ResultObjects.Reset(ResultObjects.Num());
-
-		for (UObject* Object : ResultObjects)
+		if (!Object->IsA<AActor>())
 		{
-			if (!Object->IsA<AActor>())
-			{
-				Data.ResultObjects.Add(Object);
-			}
+			Data.ResultObjects.Add(Object);
 		}
-
-		// Now delete world
-		GEngine->DestroyWorldContext(TransientWorld.Get());
-		TransientWorld->DestroyWorld(true);
-		TransientWorld.Reset();
 	}
 
-	Results.bTestStepSuccess = bSuccess;
-	return Results;
+	// Now delete world
+	GEngine->DestroyWorldContext(TransientWorld.Get());
+	TransientWorld->DestroyWorld(true);
+	TransientWorld.Reset();
+}
+
+Results.bTestStepSuccess = bSuccess;
+return Results;
 }
 
 
@@ -143,3 +174,252 @@ FString UInterchangeImportTestStepImport::GetContextString() const
 	return FString(TEXT("Importing ")) + FPaths::GetCleanFilename(SourceFile.FilePath);
 }
 
+bool UInterchangeImportTestStepImport::CanEditPipelineSettings() const
+{
+	if (SourceFile.FilePath.IsEmpty())
+	{
+		return false;
+	}
+
+	if (bUseOverridePipelineStack)
+	{
+		if (PipelineStack.IsEmpty())
+		{
+			return false;
+		}
+
+		for (const UInterchangePipelineBase* Pipeline : PipelineStack)
+		{
+			if (!Pipeline)
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+void UInterchangeImportTestStepImport::EditPipelineSettings()
+{
+#if WITH_EDITOR
+	if (SourceFile.FilePath.IsEmpty())
+	{
+		return;
+	}
+
+	UE::Interchange::FScopedSourceData ScopedSourceData(SourceFile.FilePath);
+	UE::Interchange::FScopedTranslator ScopedTranslator(ScopedSourceData.GetSourceData());
+	if (!ScopedTranslator.GetTranslator())
+	{
+		UE_LOG(LogInterchangeTests, Error, TEXT("Cannot import file. The source data is not supported. Try enabling the [%s] extension for Interchange."), *FPaths::GetExtension(ScopedSourceData.GetSourceData()->GetFilename()));
+		return;
+	}
+
+	const FInterchangeImportSettings& InterchangeImportSettings = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bImportIntoLevel);
+	if (InterchangeImportSettings.PipelineStacks.Num() == 0)
+	{
+		UE_LOG(LogInterchangeTests, Error, TEXT("Failed to configure pipelines. There is no pipeline stack defined for the content import type."));
+		return;
+	}
+
+	if (!InterchangeImportSettings.PipelineStacks.Contains(InterchangeImportSettings.DefaultPipelineStack))
+	{
+		FInterchangeImportSettings& MutableInterchangeImportSettings = FInterchangeProjectSettingsUtils::GetMutableDefaultImportSettings(bImportIntoLevel);
+		TArray<FName> Keys;
+		MutableInterchangeImportSettings.PipelineStacks.GetKeys(Keys);
+		check(Keys.Num() > 0);
+		MutableInterchangeImportSettings.DefaultPipelineStack = Keys[0];
+	}
+
+	UE::Interchange::FScopedBaseNodeContainer ScopedBaseNodeContainer;
+
+	UInterchangePipelineConfigurationBase* RegisteredPipelineConfiguration = nullptr;
+	TSoftClassPtr <UInterchangePipelineConfigurationBase> ImportDialogClass = InterchangeImportSettings.ImportDialogClass;
+	if (ImportDialogClass.IsValid())
+	{
+		UClass* PipelineConfigurationClass = ImportDialogClass.LoadSynchronous();
+		if (PipelineConfigurationClass)
+		{
+			RegisteredPipelineConfiguration = NewObject<UInterchangePipelineConfigurationBase>(GetTransientPackage(), PipelineConfigurationClass, NAME_None, RF_NoFlags);
+			if (RegisteredPipelineConfiguration == nullptr)
+			{
+				UE_LOG(LogInterchangeTests, Error, TEXT("Failed to create a pipeline configuration object."));
+				return;
+			}
+		}
+	}
+
+	auto AdjustPipelineSettingForContext = [this, &ScopedBaseNodeContainer](UInterchangePipelineBase* Pipeline)
+		{
+			EInterchangePipelineContext Context;
+			Context = bImportIntoLevel ? EInterchangePipelineContext::SceneImport : EInterchangePipelineContext::AssetImport;
+			FInterchangePipelineContextParams ContextParams;
+			ContextParams.ContextType = Context;
+			ContextParams.BaseNodeContainer = ScopedBaseNodeContainer.GetBaseNodeContainer();
+			Pipeline->SetFromReimportOrOverride(bUseOverridePipelineStack);
+			Pipeline->AdjustSettingsForContext(ContextParams);
+		};
+
+	const bool bCanTranslate = UInterchangeManager::GetInterchangeManager().CanUseTranslator(ScopedTranslator.GetTranslator());
+	if (bCanTranslate)
+	{
+		FScopedSlowTask Progress(2.f, LOCTEXT("TranslatingSourceFile...", "Translating source file..."));
+		Progress.MakeDialog();
+		Progress.EnterProgressFrame(1.f);
+
+		UInterchangeBaseNodeContainer& BaseNodeContainer = *(ScopedBaseNodeContainer.GetBaseNodeContainer());
+		ScopedTranslator.GetTranslator()->SetResultsContainer(NewObject<UInterchangeResultsContainer>(GetTransientPackage(), NAME_None));
+		ScopedTranslator.GetTranslator()->Translate(BaseNodeContainer);
+
+		Progress.EnterProgressFrame(1.f);
+	}
+
+	const TMap<FName, FInterchangePipelineStack>& DefaultPipelineStacks = InterchangeImportSettings.PipelineStacks;
+	TArray<FInterchangeStackInfo> InPipelineStacks;
+	TArray<UInterchangePipelineBase*> OutPipelines;
+
+	if (bUseOverridePipelineStack && !PipelineStack.IsEmpty())
+	{
+		FInterchangeStackInfo& StackInfo = InPipelineStacks.AddDefaulted_GetRef();
+		StackInfo.StackName = FName(TEXT("OverridePipelineStack"));
+		for (int32 PipelineClassIndex = 0; PipelineClassIndex < PipelineStack.Num(); ++PipelineClassIndex)
+		{
+			if (UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance(PipelineStack[PipelineClassIndex]))
+			{
+				AdjustPipelineSettingForContext(GeneratedPipeline);
+				StackInfo.Pipelines.Add(GeneratedPipeline);
+			}
+		}
+
+		if (StackInfo.Pipelines.IsEmpty())
+		{
+			UE_LOG(LogInterchangeTests, Error, TEXT("Failed to configure pipelines. There are no pipelines in the override stack"));
+			return;
+		}
+	}
+	else if (PipelineSettings.CustomPipelines.Num() > 0)
+	{
+		FInterchangeStackInfo& StackInfo = InPipelineStacks.AddDefaulted_GetRef();
+		StackInfo.StackName = FName(TEXT("CustomPipelineStack"));
+		for (int32 PipelineIndex = 0; PipelineIndex < PipelineSettings.CustomPipelines.Num(); ++PipelineIndex)
+		{
+			if (UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance(PipelineSettings.CustomPipelines[PipelineIndex]))
+			{
+				AdjustPipelineSettingForContext(GeneratedPipeline);
+				StackInfo.Pipelines.Add(GeneratedPipeline);
+			}
+		}
+	}
+
+	for (const TPair<FName, FInterchangePipelineStack>& PipelineStackInfo : DefaultPipelineStacks)
+	{
+		FName StackName = PipelineStackInfo.Key;
+		FInterchangeStackInfo& StackInfo = InPipelineStacks.AddDefaulted_GetRef();
+		StackInfo.StackName = StackName;
+
+		const FInterchangePipelineStack& DefPipelineStack = PipelineStackInfo.Value;
+		const TArray<FSoftObjectPath>* Pipelines = &DefPipelineStack.Pipelines;
+
+		// If applicable, check to see if a specific pipeline stack is associated with this translator
+		for (const FInterchangeTranslatorPipelines& TranslatorPipelines : DefPipelineStack.PerTranslatorPipelines)
+		{
+			const UClass* TranslatorClass = TranslatorPipelines.Translator.LoadSynchronous();
+			if (ScopedTranslator.GetTranslator() && ScopedTranslator.GetTranslator()->IsA(TranslatorClass))
+			{
+				Pipelines = &TranslatorPipelines.Pipelines;
+				break;
+			}
+		}
+
+		for (int32 PipelineIndex = 0; PipelineIndex < Pipelines->Num(); ++PipelineIndex)
+		{
+			if (UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance((*Pipelines)[PipelineIndex]))
+			{
+				AdjustPipelineSettingForContext(GeneratedPipeline);
+				StackInfo.Pipelines.Add(GeneratedPipeline);
+			}
+		}
+	}
+
+	//Show the dialog, a plugin should have register this dialog. We use a plugin to be able to use editor code when doing UI
+	EInterchangePipelineConfigurationDialogResult DialogResult = RegisteredPipelineConfiguration->ScriptedShowTestPlanConfigurationDialog(InPipelineStacks, OutPipelines, ScopedSourceData.GetSourceData(), ScopedTranslator.GetTranslator(), ScopedBaseNodeContainer.GetBaseNodeContainer(), nullptr, bImportIntoLevel);
+
+	if (DialogResult == EInterchangePipelineConfigurationDialogResult::SaveConfig)
+	{
+		if (bUseOverridePipelineStack)
+		{
+			FScopedTransaction ScopedTransaction(LOCTEXT("UpdatePipelineSettings", "Update Pipeline Settings"));
+			Modify();
+
+			PipelineStack.Empty(OutPipelines.Num());
+			for (UInterchangePipelineBase* Pipeline : OutPipelines)
+			{
+				if (UInterchangePipelineBase* InstancedPipeline = DuplicateObject<UInterchangePipelineBase>(Pipeline, GetOuter()))
+				{
+					InstancedPipeline->SetFlags(EObjectFlags::RF_Transactional);
+					PipelineStack.Add(InstancedPipeline);
+				}
+			}
+		}
+		else
+		{
+			PipelineSettings.UpdatePipelines(OutPipelines);
+		}
+	}
+#endif 
+}
+
+void UInterchangeImportTestStepImport::ClearPipelineSettings()
+{
+#if WITH_EDITOR
+	
+	if (bUseOverridePipelineStack)
+	{
+		FScopedTransaction ScopedTransaction(LOCTEXT("ClearPipelineSettings", "Clear Pipeline Settings"));
+		Modify();
+		PipelineStack.Empty();
+	}
+	else
+	{
+		PipelineSettings.ClearPipelines();
+	}
+#endif
+}
+
+void UInterchangeImportTestStepImport::OnImportIntoLevelChanged(bool bNewImportIntoLevel)
+{
+	bImportIntoLevel = bNewImportIntoLevel;
+	PipelineSettings.ClearPipelines();
+}
+
+bool UInterchangeImportTestStepImport::ShouldImportIntoLevelChangeRequireMessageBox() const
+{
+	return !bUseOverridePipelineStack && PipelineSettings.IsUsingModifiedSettings();
+}
+
+#if WITH_EDITOR
+void UInterchangeImportTestStepImport::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UInterchangeImportTestStepImport, bUseOverridePipelineStack))
+	{
+		if (bUseOverridePipelineStack && !PipelineSettings.CustomPipelines.IsEmpty())
+		{
+			FSuppressableWarningDialog::FSetupInfo DialogSetupInfo = FSuppressableWarningDialog::FSetupInfo(
+				LOCTEXT("TestStepImport_UseOverridePipelinesText", "You are using override pipelines now. This will erase all the previous modifications made to the default pipeline settings."),
+				LOCTEXT("TestStepImport_UseOverridePipelinesTitle", "Using Override Pipelines"),
+				"InterchangeImportTestPlanUseOverridePipelinesWarning");
+
+			DialogSetupInfo.ConfirmText = LOCTEXT("TestStepImport_UseOverridePipelines_Confirm", "OK");
+			DialogSetupInfo.bDefaultToSuppressInTheFuture = false;
+			DialogSetupInfo.CheckBoxText = LOCTEXT("TestStepImport_UseOverridePipelines_CheckBoxText", "Don't show this dialog again");
+			FSuppressableWarningDialog SuppressableWarningDialog(DialogSetupInfo);
+			SuppressableWarningDialog.ShowModal();
+
+			PipelineSettings.ClearPipelines();
+		}
+	}
+}
+#endif
+
+#undef LOCTEXT_NAMESPACE

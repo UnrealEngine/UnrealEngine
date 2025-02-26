@@ -17,6 +17,7 @@ enum class EInterchangePipelineConfigurationDialogResult : uint8
 	Cancel		UMETA(DisplayName = "Cancel"),
 	Import		UMETA(DisplayName = "Import"),
 	ImportAll	UMETA(DisplayName = "Import All"),
+	SaveConfig	UMETA(DisplayName = "Save Config"),
 };
 
 USTRUCT(BlueprintType)
@@ -105,6 +106,33 @@ public:
 		return ShowReimportPipelineConfigurationDialog(PipelineStacks, OutPipelines, SourceData, Translator, BaseNodeContainer, ReimportAsset, bSceneImport);
 	}
 
+	/**
+	 * Non-virtual helper that allows Blueprint to implement an event-based function to implement ShowTestPlanPipelineConfigurationDialog().
+	 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Translator")
+	INTERCHANGEENGINE_API EInterchangePipelineConfigurationDialogResult ScriptedShowTestPlanConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
+		, TArray<UInterchangePipelineBase*>& OutPipelines
+		, UInterchangeSourceData* SourceData
+		, UInterchangeTranslatorBase* Translator
+		, UInterchangeBaseNodeContainer* BaseNodeContainer
+		, UObject* ReimportAsset
+		, bool bSceneImport = false
+		, bool bReimport = false);
+
+	/** The default implementation, which is called if the Blueprint does not have any implementation, calls the virtual ShowTestPlanAssetPipelineConfigurationDialog(). */
+	EInterchangePipelineConfigurationDialogResult ScriptedShowTestPlanConfigurationDialog_Implementation(TArray<FInterchangeStackInfo>& PipelineStacks
+		, TArray<UInterchangePipelineBase*>& OutPipelines
+		, UInterchangeSourceData* SourceData
+		, UInterchangeTranslatorBase* Translator
+		, UInterchangeBaseNodeContainer* BaseNodeContainer
+		, UObject* ReimportAsset
+		, bool bSceneImport = false
+		, bool bReimport = false)
+	{
+		//By default we call the virtual import pipeline execution
+		return ShowTestPlanConfigurationDialog(PipelineStacks, OutPipelines, SourceData, Translator, BaseNodeContainer, ReimportAsset, bSceneImport, bReimport);
+	}
+
 protected:
 
 	/**
@@ -143,6 +171,22 @@ protected:
 		, TWeakObjectPtr <UInterchangeBaseNodeContainer> BaseNodeContainer
 		, TWeakObjectPtr <UObject> ReimportAsset
 		, bool bSceneImport)
+	{
+		//Not implemented
+		return EInterchangePipelineConfigurationDialogResult::Cancel;
+	}
+
+	/**
+	 * This function shows a dialog used to configure pipeline stacks in interchange test plan asset.
+	 */
+	virtual EInterchangePipelineConfigurationDialogResult ShowTestPlanConfigurationDialog(TArray<FInterchangeStackInfo>& PipelineStacks
+		, TArray<UInterchangePipelineBase*>& OutPipelines
+		, TWeakObjectPtr<UInterchangeSourceData> SourceData
+		, TWeakObjectPtr <UInterchangeTranslatorBase> Translator
+		, TWeakObjectPtr <UInterchangeBaseNodeContainer> BaseNodeContainer
+		, TWeakObjectPtr <UObject> ReimportAsset
+		, bool bSceneImport
+		, bool bReimport)
 	{
 		//Not implemented
 		return EInterchangePipelineConfigurationDialogResult::Cancel;

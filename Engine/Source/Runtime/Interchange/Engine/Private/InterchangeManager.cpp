@@ -314,6 +314,21 @@ UInterchangeTranslatorBase* UE::Interchange::FScopedTranslator::GetTranslator()
 	return ScopedTranslatorPtr.Get();
 }
 
+UE::Interchange::FScopedBaseNodeContainer::FScopedBaseNodeContainer()
+{
+	ScopedBaseNodeContainerPtr = TStrongObjectPtr<UInterchangeBaseNodeContainer>(NewObject<UInterchangeBaseNodeContainer>(GetTransientPackage()));
+}
+
+UE::Interchange::FScopedBaseNodeContainer::~FScopedBaseNodeContainer()
+{
+	ScopedBaseNodeContainerPtr.Reset();
+}
+
+UInterchangeBaseNodeContainer* UE::Interchange::FScopedBaseNodeContainer::GetBaseNodeContainer()
+{
+	return ScopedBaseNodeContainerPtr.Get();
+}
+
 UE::Interchange::FImportAsyncHelper::FImportAsyncHelper()
 	: AssetImportResult(MakeShared<FImportResult>())
 	, SceneImportResult(MakeShared<FImportResult>())
@@ -985,7 +1000,7 @@ UInterchangePipelineBase* UE::Interchange::GeneratePipelineInstance(const FSoftO
 	if(GeneratedPipeline)
 	{
 		// Make sure that the instance does not carry over standalone and public flags as they are not actual assets to be persisted
-		GeneratedPipeline->ClearFlags(EObjectFlags::RF_Standalone|EObjectFlags::RF_Public);
+		GeneratedPipeline->ClearFlags(EObjectFlags::RF_Standalone|EObjectFlags::RF_Public|EObjectFlags::RF_Transactional);
 	}
 
 	return GeneratedPipeline;
@@ -2477,6 +2492,20 @@ void UInterchangeManager::SetEditorUtilities(UClass* EditorUtilitiesClass)
 UInterchangeEditorUtilitiesBase* UInterchangeManager::GetEditorUtilities() const
 {
 	return EditorUtilities.Get();
+}
+
+bool UInterchangeManager::CanUseTranslator(UInterchangeTranslatorBase* Translator) const
+{
+	bool bCanTranslate = true;
+	if (!Translator->IsThreadSafe())
+	{
+		const bool* NonParallelTranslatorLock = NonParallelTranslatorLocks.Find(Translator->GetClass());
+		if (NonParallelTranslatorLock && *NonParallelTranslatorLock)
+		{
+			bCanTranslate = false;
+		}
+	}
+	return bCanTranslate;
 }
 
 bool UInterchangeManager::IsObjectBeingImported(UObject* Object) const

@@ -6,7 +6,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeImportTestStepReimport)
 
-
 TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResultPtr> UInterchangeImportTestStepReimport::StartStep(FInterchangeImportTestData& Data)
 {
 	// Find the object we wish to reimport
@@ -48,10 +47,13 @@ TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResu
 	UE::Interchange::FScopedSourceData ScopedSourceData(SourceFileToReimport.FilePath);
 
 	FImportAssetParameters Params;
-	Params.OverridePipelines.Reserve(PipelineStack.Num());
-	for (TObjectPtr<UInterchangePipelineBase> Pipeline : PipelineStack)
+	if (bUseOverridePipelineStack)
 	{
-		Params.OverridePipelines.Add(Pipeline);
+		Params.OverridePipelines.Reserve(PipelineStack.Num());
+		for (TObjectPtr<UInterchangePipelineBase> Pipeline : PipelineStack)
+		{
+			Params.OverridePipelines.Add(Pipeline);
+		}
 	}
 	Params.bIsAutomated = true;
 	Params.ReimportAsset = AssetToReimport;
@@ -85,3 +87,16 @@ FString UInterchangeImportTestStepReimport::GetContextString() const
 	return FString(TEXT("Reimporting ")) + FPaths::GetCleanFilename(SourceFileToReimport.FilePath);
 }
 
+
+bool  UInterchangeImportTestStepReimport::CanEditPipelineSettings() const
+{
+	return false;
+}
+
+void  UInterchangeImportTestStepReimport::EditPipelineSettings()
+{
+}
+
+void  UInterchangeImportTestStepReimport::ClearPipelineSettings()
+{
+}
