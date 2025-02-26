@@ -5541,7 +5541,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersi
 						{
 							OutputTargetTypeState.AddTargetTypeMask(ELandscapeToolTargetTypeFlags::Weightmap);
 						}
-						OutputTargetTypeState.AddWeightmapChecked(LayerAllocationInfo.GetLayerName());
+						OutputTargetTypeState.AddWeightmap(LayerAllocationInfo.GetLayerName());
 					}
 				}
 
