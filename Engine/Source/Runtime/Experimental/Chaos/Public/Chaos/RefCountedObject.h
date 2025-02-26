@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include "AutoRTFM/AutoRTFM.h"
+#include "Misc/AssertionMacros.h"
 
 namespace Chaos
 {
