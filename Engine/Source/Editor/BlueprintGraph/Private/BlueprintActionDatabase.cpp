@@ -1142,6 +1142,9 @@ FBlueprintActionDatabase& FBlueprintActionDatabase::Get()
 	if (DatabaseInst == nullptr)
 	{
 		DatabaseInst = new FBlueprintActionDatabase();
+		// Run init after constructing to avoid potentially creating multiple 
+		// instances of the BAD:
+		DatabaseInst->Init();
 	}
 
 	return *DatabaseInst;
@@ -1155,6 +1158,10 @@ FBlueprintActionDatabase* FBlueprintActionDatabase::TryGet()
 
 //------------------------------------------------------------------------------
 FBlueprintActionDatabase::FBlueprintActionDatabase()
+{
+}
+
+void FBlueprintActionDatabase::Init()
 {
 	RefreshAll();
 	OnAssetLoadedDelegateHandle = FCoreUObjectDelegates::OnAssetLoaded.AddStatic(&BlueprintActionDatabaseImpl::OnAssetLoaded);

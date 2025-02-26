@@ -213,6 +213,7 @@ public:
 private:
 	/** Private constructor for singleton purposes. */
 	FBlueprintActionDatabase();
+	void Init();
 
 	/**
 	 * 
