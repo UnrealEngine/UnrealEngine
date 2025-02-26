@@ -764,6 +764,27 @@ protected:
 	 */
 	EStateTreeRunStatus TickTasks(const float DeltaTime);
 
+	struct FTickTaskResult
+	{
+		EStateTreeRunStatus Status;
+		bool bShouldTickTasks = true;
+	};
+	struct FTickTaskArguments
+	{
+		FTickTaskArguments() = default;
+		float DeltaTime = 0.f;
+		int32 TasksBegin = 0;
+		int32 TasksEnd = 0;
+		int32 Indent = 0;
+		const FStateTreeExecutionFrame* ParentFrame = nullptr;
+		const FStateTreeExecutionFrame* Frame = nullptr;
+		UE::StateTree::FActiveStateID StateID;
+		bool bIsGlobalTasks = false;
+		bool bShouldTickTasks = true;
+	};
+	/** Ticks tasks for a specific state or frame. */
+	FTickTaskResult TickTasks(const FTickTaskArguments& Args);
+
 	/** Common functionality shared by the tick methods. */
 	EStateTreeRunStatus TickPrelude();
 	EStateTreeRunStatus TickPostlude();
@@ -826,11 +847,14 @@ protected:
 	/**
 	 * Removes stale entries and fills the completed states list.
 	 * The tree can be in a different state from when a finished task was added to the pending list and the finished task may not be valid.
+	 * @param bMarkTaskProcessed when true, marks the tasks as processed. When false, only used the already marked tasks.
 	 */
+	void UpdateCompletedStateList(bool bMarkTaskProcessed);
+	UE_DEPRECATED(5.6, "Use UpdateCompletedStateList with the bMarkTaskProcessed argument")
 	void UpdateCompletedStateList();
 
-	/** Adds the state to the completed list from a completed task. */
-	void MarkStateCompleted(const UE::StateTree::FFinishedTask& FinisedTask);
+	/** Adds the state to the completed list from a finished task. */
+	void MarkStateCompleted(UE::StateTree::FFinishedTask& FinisedTask);
 
 	/** In the list of completed states, returns the run status when it's completed by a global task. */
 	EStateTreeRunStatus GetGlobalTasksCompletedStatesStatus() const;
@@ -972,8 +996,17 @@ protected:
 
 	bool bActiveExternalDataCollected = false;
 
+#if WITH_EDITORONLY_DATA
 	/** Run status set in FinishTask and that used after the task ticks. */
+	UE_DEPRECATED(5.6, "CompletedStateRunStatus is not used.")
 	TOptional<EStateTreeRunStatus> CompletedStateRunStatus;
+#endif
+
+	/**
+	 * UpdateCompletedStateList is called once per context. Either from TickTasks or TickTransitions.
+	 * User can call TickTasks and wait some frame before calling TickTransitions.
+	 */
+	bool bCompletedStatesUpdated = false;
 
 	/** State that was completed in this frame. */
 	struct FCompletedState : UE::StateTree::FFinishedTask

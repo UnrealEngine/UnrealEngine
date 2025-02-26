@@ -699,6 +699,12 @@ struct FFinishedTask
 	EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Failed;
 	/** The reason of the finished task. */
 	EReasonType Reason = EReasonType::GlobalTask;
+	/**
+	 * Set to true if the task is completed before or during the TickTasks.
+	 * Used to identify tasks that were completed and had the chance to be processed by the algo.
+	 * If not processed, they won't trigger the transition in this frame.
+	 */
+	bool bTickProcessed = false;
 };
 } //namespace UE::StateTree
 
