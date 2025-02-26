@@ -19,6 +19,7 @@ namespace UE::PixelStreaming2Servers
 		PlayerMessageHandlers.Add("subscribe").BindRaw(this, &FSignallingServer::OnPlayerSubscribeMessage);
 		PlayerMessageHandlers.Add("unsubscribe").BindRaw(this, &FSignallingServer::OnPlayerUnsubscribeMessage);
 		PlayerMessageHandlers.Add("stats").BindRaw(this, &FSignallingServer::OnPlayerStatsMessage);
+		PlayerMessageHandlers.Add("ping").BindRaw(this, &FSignallingServer::OnPlayerPingMessage);
 	}
 
 	void FSignallingServer::Stop()
@@ -88,11 +89,29 @@ namespace UE::PixelStreaming2Servers
 			return false;
 		}
 
+		FString						 ServeHttpsString = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--ServeHttps="), TEXT("false"));
+		bool						 bServeHttps = ServeHttpsString == TEXT("true");
+		FWebSocketServerCertificates Certificates;
+		if (bServeHttps)
+		{
+			FString CertificatePath = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--CertificatePath="), TEXT(""));
+			if (!CertificatePath.IsEmpty())
+			{
+				Certificates.SetCertificateFilePath(CertificatePath);
+			}
+
+			FString PrivateKeyPath = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--PrivateKeyPath="), TEXT(""));
+			if (!PrivateKeyPath.IsEmpty())
+			{
+				Certificates.SetPrivateKeyFilePath(PrivateKeyPath);
+			}
+		}
+
 		/*
 		 * --------------- Players websocket server ---------------
 		 */
 		PlayersWS = MakeUnique<FWebSocketServerWrapper>();
-		PlayersWS->EnableWebServer(GenerateDirectoriesToServe());
+		PlayersWS->EnableWebServer(GenerateDirectoriesToServe(), bServeHttps, Certificates);
 		PlayersWS->OnMessage.AddRaw(this, &FSignallingServer::OnPlayerMessage);
 		PlayersWS->OnOpenConnection.AddRaw(this, &FSignallingServer::OnPlayerConnected);
 		PlayersWS->OnClosedConnection.AddRaw(this, &FSignallingServer::OnPlayerDisconnected);
@@ -126,7 +145,7 @@ namespace UE::PixelStreaming2Servers
 	TArray<FWebSocketHttpMount> FSignallingServer::GenerateDirectoriesToServe() const
 	{
 		FString ServersDir;
-		bool bServersDirExists = Utils::GetWebServersDir(ServersDir);
+		bool	bServersDirExists = Utils::GetWebServersDir(ServersDir);
 		if (bServersDirExists)
 		{
 			ServersDir = ServersDir / TEXT("SignallingWebServer");
@@ -141,7 +160,7 @@ namespace UE::PixelStreaming2Servers
 		if (!bServersDirExists)
 		{
 			FString OutResourcesDir;
-			bool bResourcesDirExists = Utils::GetResourcesDir(OutResourcesDir);
+			bool	bResourcesDirExists = Utils::GetResourcesDir(OutResourcesDir);
 			FString NotFoundDir = OutResourcesDir / TEXT("NotFound");
 
 			if (bResourcesDirExists && FPaths::DirectoryExists(NotFoundDir))
@@ -225,7 +244,7 @@ namespace UE::PixelStreaming2Servers
 
 		// We don't want to make the connections shared to prevent someone accidentally holding on to it. So we use it raw here
 		FWebSocketConnection* PlayerWS = (*PlayersWS->GetConnections().Find(PlayerConnectionId)).Get();
-		bool bUESendsOffer = !PlayerWS->GetUrlArgs().Contains(TEXT("OfferToReceive=true"));
+		bool				  bUESendsOffer = !PlayerWS->GetUrlArgs().Contains(TEXT("OfferToReceive=true"));
 
 		// Send "playerConnected" message to streamer which kicks off making a new RTC connection
 		TSharedRef<FJsonObject> OnPlayerConnectedJSON = MakeShared<FJsonObject>();
@@ -306,7 +325,7 @@ namespace UE::PixelStreaming2Servers
 		const FString Msg = Utils::ToString(Message);
 		UE_LOG(LogPixelStreaming2Servers, Log, TEXT("From Streamer id=%d: %s"), ConnectionId, *Msg);
 
-		FString MsgType;
+		FString					MsgType;
 		TSharedPtr<FJsonObject> JSONObj = ParseMessage(Msg, MsgType);
 		if (!JSONObj)
 		{
@@ -352,7 +371,7 @@ namespace UE::PixelStreaming2Servers
 		const FString Msg = Utils::ToString(Message);
 		UE_LOG(LogPixelStreaming2Servers, Log, TEXT("From Player id=%d: %s"), ConnectionId, *Msg);
 
-		FString MsgType;
+		FString					MsgType;
 		TSharedPtr<FJsonObject> JSONObj = ParseMessage(Msg, MsgType);
 		if (!JSONObj)
 		{
@@ -369,7 +388,7 @@ namespace UE::PixelStreaming2Servers
 			if (!PlayerSubscriptions.Contains(ConnectionId))
 			{
 				TArray<FString> StreamerConnections = StreamersWS->GetConnectionNames();
-				if(StreamerConnections.Num() == 0)
+				if (StreamerConnections.Num() == 0)
 				{
 					UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Player %d sent a message, but no streamers were connected"), ConnectionId);
 					return;
@@ -397,7 +416,7 @@ namespace UE::PixelStreaming2Servers
 
 	void FSignallingServer::OnStreamerPingMessage(uint16 ConnectionId, TSharedPtr<FJsonObject> JSONObj)
 	{
-		const double UnixTime = FDateTime::UtcNow().ToUnixTimestamp();
+		const double			UnixTime = FDateTime::UtcNow().ToUnixTimestamp();
 		TSharedRef<FJsonObject> PongJSON = MakeShared<FJsonObject>();
 		PongJSON->SetStringField("type", "pong");
 		PongJSON->SetNumberField("time", UnixTime);
@@ -418,10 +437,19 @@ namespace UE::PixelStreaming2Servers
 		PlayersWS->Close(PlayerConnectionId);
 	}
 
+	void FSignallingServer::OnPlayerPingMessage(uint16 ConnectionId, TSharedPtr<FJsonObject> JSONObj)
+	{
+		const double			UnixTime = FDateTime::UtcNow().ToUnixTimestamp();
+		TSharedRef<FJsonObject> PongJSON = MakeShared<FJsonObject>();
+		PongJSON->SetStringField("type", "pong");
+		PongJSON->SetNumberField("time", UnixTime);
+		SendPlayerMessage(ConnectionId, PongJSON);
+	}
+
 	void FSignallingServer::OnPlayerListStreamersMessage(uint16 ConnectionId, TSharedPtr<FJsonObject> JSONObj)
 	{
-		TSharedRef<FJsonObject> listJSON = MakeShared<FJsonObject>();
-		const TArray<FString> Names = StreamersWS->GetConnectionNames();
+		TSharedRef<FJsonObject>		   listJSON = MakeShared<FJsonObject>();
+		const TArray<FString>		   Names = StreamersWS->GetConnectionNames();
 		TArray<TSharedPtr<FJsonValue>> JsonNames;
 		for (const FString& Name : Names)
 		{
@@ -457,7 +485,7 @@ namespace UE::PixelStreaming2Servers
 
 	void FSignallingServer::GetNumStreamers(TFunction<void(uint16)> OnNumStreamersReceived)
 	{
-		if(StreamersWS)
+		if (StreamersWS)
 		{
 			OnNumStreamersReceived(StreamersWS->Count());
 		}

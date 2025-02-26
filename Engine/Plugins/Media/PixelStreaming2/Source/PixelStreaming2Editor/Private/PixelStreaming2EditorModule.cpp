@@ -331,7 +331,9 @@ namespace UE::EditorPixelStreaming2
 		LaunchArgs.bPollUntilReady = false;
 		LaunchArgs.ReconnectionTimeoutSeconds = 30.0f;
 		LaunchArgs.ReconnectionIntervalSeconds = 2.0f;
-		LaunchArgs.ProcessArgs = FString::Printf(TEXT("--HttpPort=%d --StreamerPort=%d"), ViewerPort, StreamerPort);
+
+		FString CertificateArgs = FString::Printf(TEXT("--CertificatePath=%s --PrivateKeyPath=%s"), *SSLCertificatePath, *SSLPrivateKeyPath);
+		LaunchArgs.ProcessArgs = FString::Printf(TEXT("--HttpPort=%d --StreamerPort=%d --ServeHttps=%s %s"), ViewerPort, StreamerPort, bServeHttps ? TEXT("true") : TEXT("false"), bServeHttps ? *CertificateArgs : TEXT(""));
 
 		SignallingServer->Launch(LaunchArgs);
 	}
@@ -367,6 +369,20 @@ namespace UE::EditorPixelStreaming2
 	void FPixelStreaming2EditorModule::SetViewerPort(int32 InViewerPort)
 	{
 		ViewerPort = InViewerPort;
+	}
+
+	void FPixelStreaming2EditorModule::SetServeHttps(bool bInServeHttps)
+	{
+		bServeHttps = bInServeHttps;
+	}
+
+	void FPixelStreaming2EditorModule::SetSSLCertificatePath(const FString& Path)
+	{
+		SSLCertificatePath = Path;
+	}
+	void FPixelStreaming2EditorModule::SetSSLPrivateKeyPath(const FString& Path)
+	{
+		SSLPrivateKeyPath = Path;
 	}
 
 	bool FPixelStreaming2EditorModule::ParseResolution(const TCHAR* InResolution, uint32& OutX, uint32& OutY)

@@ -9,8 +9,8 @@ namespace UE::PixelStreaming2Servers
 {
 
 	/*
-	* ------------- FWebSocketConnection -------------
-	*/
+	 * ------------- FWebSocketConnection -------------
+	 */
 
 	FThreadSafeCounter FWebSocketConnection::IdGenerator = FThreadSafeCounter(100);
 
@@ -44,15 +44,15 @@ namespace UE::PixelStreaming2Servers
 	{
 		// Convert FString into uint8 array.
 		FTCHARToUTF8 UTF8String(*Message);
-		
+
 		// Send the uint8 buffer
 		// Note: Due to how this socket connection is implemented, only binary messages are supported
-		return SocketConnection->Send((const uint8*) UTF8String.Get(), UTF8String.Length(), false);
+		return SocketConnection->Send((const uint8*)UTF8String.Get(), UTF8String.Length(), false);
 	}
 
 	void FWebSocketConnection::SetCallbacks()
 	{
-		if(SocketConnection)
+		if (SocketConnection)
 		{
 			SocketConnection->SetReceiveCallBack(OnPacketReceivedCallback);
 			SocketConnection->SetSocketClosedCallBack(OnClosedCallback);
@@ -60,13 +60,12 @@ namespace UE::PixelStreaming2Servers
 	}
 
 	/*
-	* ------------- FWebSocketServerWrapper -------------
-	*/
+	 * ------------- FWebSocketServerWrapper -------------
+	 */
 
 	FWebSocketServerWrapper::FWebSocketServerWrapper()
 		: bLaunched(false)
 	{
-
 	}
 
 	FWebSocketServerWrapper::~FWebSocketServerWrapper()
@@ -74,24 +73,26 @@ namespace UE::PixelStreaming2Servers
 		Stop();
 	}
 
-	void FWebSocketServerWrapper::EnableWebServer(TArray<FWebSocketHttpMount> InDirectoriesToServe)
+	void FWebSocketServerWrapper::EnableWebServer(TArray<FWebSocketHttpMount> InDirectoriesToServe, bool bInServeHttps, const FWebSocketServerCertificates& InCertificates)
 	{
 		bEnableWebServer = true;
 		DirectoriesToServe = InDirectoriesToServe;
+		bServeHttps = bInServeHttps;
+		Certificates = InCertificates;
 	}
 
 	bool FWebSocketServerWrapper::Launch(uint16 Port)
 	{
 		WSServer = FModuleManager::Get().LoadModuleChecked<IWebSocketNetworkingModule>(TEXT("WebSocketNetworking")).CreateServer();
-		
-		if(bEnableWebServer)
+
+		if (bEnableWebServer)
 		{
-			WSServer->EnableHTTPServer(DirectoriesToServe);
+			WSServer->EnableHTTPServer(DirectoriesToServe, bServeHttps, Certificates);
 		}
 
 		OnClientConnectedCallback.BindRaw(this, &FWebSocketServerWrapper::OnConnectionOpened);
 		bLaunched = WSServer->Init(Port, OnClientConnectedCallback);
-		if(!bLaunched)
+		if (!bLaunched)
 		{
 			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Failed to launch Websocket server at ws://127.0.0.1:%d"), Port);
 			WSServer.Reset();
@@ -116,7 +117,7 @@ namespace UE::PixelStreaming2Servers
 
 	bool FWebSocketServerWrapper::GetFirstConnection(uint16& OutConnectionId) const
 	{
-		if(Connections.Num() > 0)
+		if (Connections.Num() > 0)
 		{
 			OutConnectionId = Connections.CreateConstIterator().Key();
 			return true;
@@ -172,7 +173,7 @@ namespace UE::PixelStreaming2Servers
 			NamedConnections.Remove(*Key);
 		}
 
-		if(Connections.Contains(ConnectionId))
+		if (Connections.Contains(ConnectionId))
 		{
 			return Connections.Remove(ConnectionId) > 0;
 		}
@@ -185,7 +186,7 @@ namespace UE::PixelStreaming2Servers
 
 	bool FWebSocketServerWrapper::Send(uint16 ConnectionId, FString Message) const
 	{
-		if(Connections.Contains(ConnectionId))
+		if (Connections.Contains(ConnectionId))
 		{
 			return Connections[ConnectionId]->Send(Message);
 		}
@@ -207,7 +208,7 @@ namespace UE::PixelStreaming2Servers
 
 	void FWebSocketServerWrapper::OnConnectionOpened(INetworkingWebSocket* Socket)
 	{
-		if(!Socket)
+		if (!Socket)
 		{
 			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Websocket client connected with a null socket."));
 			return;
@@ -219,7 +220,7 @@ namespace UE::PixelStreaming2Servers
 
 		// Had a new client connect over websocket, store the connection with a unique ID.
 		TUniquePtr<FWebSocketConnection> Connection = MakeUnique<FWebSocketConnection>(Socket);
-		const uint16 Id = Connection->GetId();
+		const uint16					 Id = Connection->GetId();
 
 		// Bind to socket callbacks for messages/closed.
 		Connection->OnPacketReceivedCallback.BindRaw(this, &FWebSocketServerWrapper::OnPacketReceived, Id);
@@ -234,7 +235,7 @@ namespace UE::PixelStreaming2Servers
 
 	void FWebSocketServerWrapper::OnPacketReceived(void* Data, int32 Size, uint16 ConnectionId)
 	{
-		if(Size > 0)
+		if (Size > 0)
 		{
 			TArrayView<uint8> DataView = MakeArrayView(static_cast<uint8*>(Data), Size);
 			OnMessage.Broadcast(ConnectionId, DataView);
@@ -254,16 +255,16 @@ namespace UE::PixelStreaming2Servers
 
 	void FWebSocketServerWrapper::Tick(float DeltaTime)
 	{
-		if(!IsLaunched())
+		if (!IsLaunched())
 		{
 			return;
 		}
 
-		if(WSServer)
+		if (WSServer)
 		{
 			// Tick the websocket server
 			WSServer->Tick();
 		}
 	}
 
-} // UE::PixelStreaming2Servers
+} // namespace UE::PixelStreaming2Servers

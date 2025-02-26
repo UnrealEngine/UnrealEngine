@@ -106,4 +106,46 @@ public:
 	 * @return int32 The inbuilt c++ signalling server's port for viewers connect to
 	 */
 	virtual int32 GetViewerPort() = 0;
+
+	/**
+	 * Set whether frontend content should be served of HTTPS for the inbuilt c++ signalling server
+	 *
+	 * @param bServeHttps
+	 */
+	virtual void SetServeHttps(bool bServeHttps) = 0;
+
+	/**
+	 * Get the bool indicating if frontend content is being served over HTTPS for the inbuilt c++ signalling server
+	 *
+	 * @return bool true if frontend content is being served over https, else false.
+	 */
+	virtual bool GetServeHttps() = 0;
+
+	/**
+	 * Set the path to file containing the SSL certificate. Required if frontend content is being served of HTTPS for the inbuilt c++ signalling server
+	 *
+	 * @param Path The path to file containing the SSL certificate.
+	 */
+	virtual void SetSSLCertificatePath(const FString& Path) = 0;
+
+	/**
+	 * Get the path to file containing the SSL certificate.
+	 *
+	 * @return FString The path to file containing the SSL certificate.
+	 */
+	virtual FString GetSSLCertificatePath() = 0;
+
+	/**
+	 * Set the path to file containing the SSL private key. Required if frontend content is being served of HTTPS for the inbuilt c++ signalling server
+	 *
+	 * @param Path The path to file containing the SSL private key.
+	 */
+	virtual void SetSSLPrivateKeyPath(const FString& Path) = 0;
+
+	/**
+	 * Get the path to file containing the SSL private key.
+	 *
+	 * @return FString The path to file containing the SSL private key.
+	 */
+	virtual FString GetSSLPrivateKeyPath() = 0;
 };

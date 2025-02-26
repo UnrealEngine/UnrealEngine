@@ -8,19 +8,18 @@
 
 /**
  * Represents a directory on disk that can be mapped to a url route and served.
- * 
+ *
  * For example we may wish to map `C:/www/Public` to `/` of our webserver.
  **/
 class WEBSOCKETNETWORKING_API FWebSocketHttpMount
 {
 public:
-
 	/**
 	 * Sets the absolute path on disk to the directory we wish to serve.
 	 * @param InPathOnDisk The absolute path to the directory.
 	 */
 	void SetPathOnDisk(const FString& InPathOnDisk) { PathOnDisk = std::string(TCHAR_TO_ANSI(*InPathOnDisk)); }
-	
+
 	/**
 	 * Sets The web url path to use for this mount, e.g. /images .
 	 * @param InWebPath The web url path we will map the directory to, e.g. /images.
@@ -36,10 +35,9 @@ public:
 	const char* GetPathOnDisk() { return PathOnDisk.c_str(); }
 	const char* GetWebPath() { return WebPath.c_str(); }
 	const char* GetDefaultFile() { return DefaultFile.c_str(); }
-	bool HasDefaultFile() { return DefaultFile.empty(); }
+	bool		HasDefaultFile() { return DefaultFile.empty(); }
 
 private:
-
 	// Note: The below members are std::string purposefully as lws requires char* strings and FString may not be char*.
 
 	/* The absolute path on disk to directory we wish to serve. */
@@ -52,18 +50,48 @@ private:
 	std::string DefaultFile = "index.html";
 };
 
+class WEBSOCKETNETWORKING_API FWebSocketServerCertificates
+{
+public:
+	/**
+	 * Sets the absolute path on disk to the file containing the SSL certificate.
+	 * @param InCertificateFilePath The absolute path to the file.
+	 */
+	void SetCertificateFilePath(const FString& InCertificateFilePath) { CertificateFilePath = std::string(TCHAR_TO_ANSI(*InCertificateFilePath)); }
+
+	/**
+	 * Sets the absolute path on disk to the file containing the SSL private key.
+	 * @param InPrivateKeyFilePath The absolute path to the file.
+	 */
+	void SetPrivateKeyFilePath(const FString& InPrivateKeyFilePath) { PrivateKeyFilePath = std::string(TCHAR_TO_ANSI(*InPrivateKeyFilePath)); }
+
+	const char* GetCertificateFilePath() { return CertificateFilePath.c_str(); }
+	const char* GetPrivateKeyFilePath() { return PrivateKeyFilePath.c_str(); }
+
+private:
+	// Note: The below members are std::string purposefully as lws requires char* strings and FString may not be char*.
+
+	// The absolute path to the certificate file
+	std::string CertificateFilePath;
+
+	// The absolute path to the private key file
+	std::string PrivateKeyFilePath;
+};
+
 class WEBSOCKETNETWORKING_API IWebSocketServer
 {
 public:
 	virtual ~IWebSocketServer() {}
 
 	/**
-	 * Extends the websocket server to additionally serve static content from on-disk directories using HTTP.
-	 * These HTTP requests will use the same port as the one specified for websocket use in `Init`.
+	 * Extends the websocket server to additionally serve static content from on-disk directories using HTTP or HTTPS.
+	 * These HTTP or HTTPS requests will use the same port as the one specified for websocket use in `Init`.
 	 * Note: This function will not start the webserver, call `Init` to start the websocket/webserver.
 	 * @param DirectoriesToServe The directories for the Webserver to serve.
+	 * @param bSecure Should the HTTP server serve the directories over HTTPS
+	 * @param Certificates FWebSocketServerCertificates containing paths to SSL certificates required when serving over HTTPS
 	 */
-	virtual void EnableHTTPServer(TArray<FWebSocketHttpMount> DirectoriesToServe) = 0;
+	virtual void EnableHTTPServer(TArray<FWebSocketHttpMount> DirectoriesToServe, bool bSecure = false, const FWebSocketServerCertificates& Certificates = FWebSocketServerCertificates()) = 0;
 
 	/**
 	 * Initialize the server and start listening for messages.

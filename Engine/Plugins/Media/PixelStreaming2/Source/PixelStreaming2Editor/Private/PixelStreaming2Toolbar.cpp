@@ -33,10 +33,12 @@
 #include "SlateFwd.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "PixelStreaming2PluginSettings.h"
-
+#include "Logging.h"
 #include "UtilsCoder.h"
 #include "Video/Encoders/Configs/VideoEncoderConfigAV1.h"
 #include "Video/Encoders/Configs/VideoEncoderConfigH264.h"
+#include "IDesktopPlatform.h"
+#include "DesktopPlatformModule.h"
 
 #define LOCTEXT_NAMESPACE "PixelStreaming2Editor"
 
@@ -63,8 +65,79 @@ bool GetUseRemoteSignallingServer()
 	return UPixelStreaming2PluginSettings::CVarEditorUseRemoteSignallingServer.GetValueOnAnyThread();
 }
 
+void SetServeHttps(bool bServeHttps)
+{
+	IPixelStreaming2EditorModule::Get().SetServeHttps(bServeHttps);
+}
+
+bool GetServeHttps()
+{
+	return IPixelStreaming2EditorModule::Get().GetServeHttps();
+}
+
+void SetSSLCertificatePath(const FString& Path)
+{
+	IPixelStreaming2EditorModule::Get().SetSSLCertificatePath(Path);
+}
+
+FString GetSSLCertificatePath()
+{
+	return IPixelStreaming2EditorModule::Get().GetSSLCertificatePath();
+}
+
+void SetSSLPrivateKeyPath(const FString& Path)
+{
+	IPixelStreaming2EditorModule::Get().SetSSLPrivateKeyPath(Path);
+}
+
+FString GetSSLPrivateKeyPath()
+{
+	return IPixelStreaming2EditorModule::Get().GetSSLPrivateKeyPath();
+}
+
 namespace UE::EditorPixelStreaming2
 {
+	TSharedRef<SWidget> CreateTextboxWithFileSelector(const FString& Label, float MaxWidth, TFunction<FString()> GetTextLambda, TFunction<void(const FText&)> OnTextChangedLambda, TFunction<void(const FText&, const ETextCommit::Type)> OnTextCommittedLambda, TFunction<void()> OnClickedLambda)
+	{
+		TSharedRef<SWidget> Widget = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+				  .AutoWidth()
+				  .VAlign(VAlign_Center)
+				  .Padding(FMargin(36.0f, 3.0f, 8.0f, 3.0f))
+					  [SNew(STextBlock)
+							  .Text(FText::FromString(Label))
+							  .ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f)))]
+			+ SHorizontalBox::Slot()
+				  .FillWidth(1.0f)
+				  .VAlign(VAlign_Center)
+				  .MaxWidth(MaxWidth)
+					  [SNew(SEditableTextBox)
+							  .OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+							  .Text_Lambda([GetTextLambda]() {
+								  return FText::FromString(GetTextLambda());
+							  })
+							  .OnTextChanged_Lambda([OnTextChangedLambda](const FText& Text) {
+								  OnTextChangedLambda(Text);
+							  })
+							  .OnTextCommitted_Lambda([OnTextCommittedLambda](const FText& Text, const ETextCommit::Type CommitType) {
+								  OnTextCommittedLambda(Text, CommitType);
+							  })]
+			+ SHorizontalBox::Slot()
+				  .AutoWidth()
+				  .HAlign(HAlign_Right)
+					  [SNew(SButton)
+							  .OnClicked_Lambda([OnClickedLambda]() {
+								  OnClickedLambda();
+								  return FReply::Handled();
+							  })
+							  .ButtonStyle(FAppStyle::Get(), "SimpleButton")
+								  [SNew(SImage)
+										  .Image(FAppStyle::Get().GetBrush("Icons.BrowseContent"))
+										  .ColorAndOpacity(FSlateColor::UseForeground())]];
+
+		return Widget;
+	}
+
 	FPixelStreaming2Toolbar::FPixelStreaming2Toolbar()
 	{
 		FPixelStreaming2Commands::Register();
@@ -87,6 +160,23 @@ namespace UE::EditorPixelStreaming2
 			}),
 			FIsActionChecked::CreateLambda([]() {
 				return GetUseRemoteSignallingServer();
+			}));
+
+		PluginCommands->MapAction(
+			FPixelStreaming2Commands::Get().ServeHttps,
+			FExecuteAction::CreateLambda([]() {
+				SetServeHttps(!GetServeHttps());
+			}),
+			FCanExecuteAction::CreateLambda([] {
+				TSharedPtr<UE::PixelStreaming2Servers::IServer> SignallingServer = IPixelStreaming2EditorModule::Get().GetSignallingServer();
+				if (!SignallingServer.IsValid() || !SignallingServer->HasLaunched())
+				{
+					return true;
+				}
+				return false;
+			}),
+			FIsActionChecked::CreateLambda([]() {
+				return GetServeHttps();
 			}));
 
 		PluginCommands->MapAction(
@@ -287,6 +377,30 @@ namespace UE::EditorPixelStreaming2
 		TSharedPtr<UE::PixelStreaming2Servers::IServer> SignallingServer = IPixelStreaming2EditorModule::Get().GetSignallingServer();
 		if (!SignallingServer.IsValid() || !SignallingServer->HasLaunched())
 		{
+			MenuBuilder.AddMenuEntry(FPixelStreaming2Commands::Get().ServeHttps);
+			if (GetServeHttps())
+			{
+				TSharedRef<SWidget> SSLCertificateInputBlock = CreateTextboxWithFileSelector(
+					TEXT("SSL Certificate: "),																			   // Label
+					150,																								   // MaxWidth
+					[]() { return GetSSLCertificatePath(); },															   // GetTextLambda
+					[](const FText& Text) { SetSSLCertificatePath(Text.ToString()); },									   // OnTextChangedLambda
+					[](const FText& Text, const ETextCommit::Type CommitType) { SetSSLCertificatePath(Text.ToString()); }, // OnTextCommittedLambda
+					[this]() { OnOpenFileBrowserClicked(EFileType::Certificate); }										   // OnClickedLambda
+				);
+				MenuBuilder.AddWidget(SSLCertificateInputBlock, FText(), true);
+
+				TSharedRef<SWidget> SSLPrivateKeyInputBlock = CreateTextboxWithFileSelector(
+					TEXT("SSL Private Key: "),																			  // Label
+					150,																								  // MaxWidth
+					[]() { return GetSSLPrivateKeyPath(); },															  // GetTextLambda
+					[](const FText& Text) { SetSSLPrivateKeyPath(Text.ToString()); },									  // OnTextChangedLambda
+					[](const FText& Text, const ETextCommit::Type CommitType) { SetSSLPrivateKeyPath(Text.ToString()); }, // OnTextCommittedLambda
+					[this]() { OnOpenFileBrowserClicked(EFileType::PrivateKey); }										  // OnClickedLambda
+				);
+				MenuBuilder.AddWidget(SSLPrivateKeyInputBlock, FText(), true);
+			}
+
 			TSharedRef<SWidget> StreamerPortInputBlock = SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
 					  .AutoWidth()
@@ -399,7 +513,7 @@ namespace UE::EditorPixelStreaming2
 									  .Padding(FMargin(32.0f, 3.0f))
 										  [SNew(STextBlock)
 												  .ColorAndOpacity(FSlateColor::UseSubduedForeground())
-												  .Text(FText::FromString(FString::Printf(TEXT("127.0.0.1:%d"), IPixelStreaming2EditorModule::Get().GetViewerPort())))],
+												  .Text(FText::FromString(FString::Printf(TEXT("%s://127.0.0.1:%d"), GetServeHttps() ? TEXT("https") : TEXT("http"), IPixelStreaming2EditorModule::Get().GetViewerPort())))],
 				FText());
 
 			TArray<TSharedPtr<FInternetAddr>> AdapterAddresses;
@@ -411,7 +525,7 @@ namespace UE::EditorPixelStreaming2
 											  .Padding(FMargin(32.0f, 3.0f))
 												  [SNew(STextBlock)
 														  .ColorAndOpacity(FSlateColor::UseSubduedForeground())
-														  .Text(FText::FromString(FString::Printf(TEXT("%s:%d"), *AdapterAddress->ToString(false), IPixelStreaming2EditorModule::Get().GetViewerPort())))],
+														  .Text(FText::FromString(FString::Printf(TEXT("%s://%s:%d"), GetServeHttps() ? TEXT("https") : TEXT("http"), *AdapterAddress->ToString(false), IPixelStreaming2EditorModule::Get().GetViewerPort())))],
 						FText());
 				}
 			}
@@ -483,6 +597,51 @@ namespace UE::EditorPixelStreaming2
 			MenuBuilder.AddMenuEntry(FPixelStreaming2Commands::Get().VP9);
 		}
 		MenuBuilder.EndSection();
+	}
+
+	void FPixelStreaming2Toolbar::OnOpenFileBrowserClicked(EFileType FileType)
+	{
+		bool bFileSelected = false;
+
+		if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
+		{
+			const FString Title = LOCTEXT("PixelStreaming2_FileBrowser", "Choose file").ToString();
+
+			if (LastBrowsePath.IsEmpty())
+			{
+				LastBrowsePath = FPaths::ProjectPluginsDir();
+			}
+
+			FString Filter = TEXT("");
+
+			TArray<FString> OutFiles;
+			bFileSelected = DesktopPlatform->OpenFileDialog(
+				FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+				Title,
+				LastBrowsePath,
+				LastBrowsePath,
+				Filter,
+				EFileDialogFlags::None,
+				OutFiles);
+
+			if (!OutFiles.IsEmpty())
+			{
+				FString OutFilename = OutFiles[0];
+				switch (FileType)
+				{
+					case EFileType::Certificate:
+						UE_LOGFMT(LogPixelStreaming2Editor, Display, "Selecting certificate: {0}", OutFilename);
+						SetSSLCertificatePath(OutFilename);
+						break;
+					case EFileType::PrivateKey:
+						UE_LOGFMT(LogPixelStreaming2Editor, Display, "Selecting private key: {0}", OutFilename);
+						SetSSLPrivateKeyPath(OutFilename);
+						break;
+					default:
+						checkNoEntry();
+				}
+			}
+		}
 	}
 
 	TSharedRef<SWidget> FPixelStreaming2Toolbar::GeneratePixelStreaming2MenuContent(TSharedPtr<FUICommandList> InCommandList)

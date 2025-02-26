@@ -22,6 +22,7 @@ namespace UE::EditorPixelStreaming2
 		virtual void RegisterCommands() override;
 
 		TSharedPtr<FUICommandInfo> ExternalSignalling;
+		TSharedPtr<FUICommandInfo> ServeHttps;
 		TSharedPtr<FUICommandInfo> VP8;
 		TSharedPtr<FUICommandInfo> VP9;
 		TSharedPtr<FUICommandInfo> H264;

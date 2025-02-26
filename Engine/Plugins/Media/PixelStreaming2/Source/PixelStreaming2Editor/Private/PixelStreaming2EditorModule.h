@@ -31,6 +31,12 @@ namespace UE::EditorPixelStreaming2
 		virtual int32	GetStreamerPort() override { return StreamerPort; };
 		virtual void	SetViewerPort(int32 InViewerPort) override;
 		virtual int32	GetViewerPort() override { return ViewerPort; };
+		virtual void	SetServeHttps(bool bServeHttps) override;
+		virtual bool	GetServeHttps() override { return bServeHttps; }
+		virtual void	SetSSLCertificatePath(const FString& Path) override;
+		virtual FString GetSSLCertificatePath() override { return SSLCertificatePath; }
+		virtual void	SetSSLPrivateKeyPath(const FString& Path) override;
+		virtual FString GetSSLPrivateKeyPath() override { return SSLPrivateKeyPath; }
 
 	private:
 		void InitEditorStreaming(IPixelStreaming2RTCModule& Module);
@@ -59,6 +65,13 @@ namespace UE::EditorPixelStreaming2
 #else
 		int32 ViewerPort = 80;
 #endif
+		//
+		bool bServeHttps = false;
+		//
+		FString SSLCertificatePath;
+		//
+		FString SSLPrivateKeyPath;
+
 		// The streamer used by the PixelStreaming2Editor module
 		TSharedPtr<IPixelStreaming2Streamer> EditorStreamer;
 
