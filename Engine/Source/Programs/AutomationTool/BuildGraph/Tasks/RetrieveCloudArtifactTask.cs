@@ -117,7 +117,7 @@ namespace AutomationTool.Tasks
 		/// Use the zen cli to upload the build. Generally faster but experimental.
 		/// </summary>
 		[TaskParameter(Optional = true)]
-		public bool UseZenCli { get; set; } = false;
+		public bool UseZenCli { get; set; } = true;
 
 		/// <summary>
 		/// Set the explicit http version to use. None to use http handshaking.
@@ -360,8 +360,7 @@ namespace AutomationTool.Tasks
 
 			if (_parameters.UseZenCli)
 			{
-				string partName = "bg-upload";
-				BuildDownload.DownloadBuild(host, outputDir, partName, ns, bucketId, artifact.ToString(), accessToken, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(_parameters.HttpVersion, "http2-only", StringComparison.OrdinalIgnoreCase));
+				BuildDownload.DownloadBuild(host, outputDir, ns, bucketId, artifact.ToString(), accessToken, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(_parameters.HttpVersion, "http2-only", StringComparison.OrdinalIgnoreCase));
 				return;
 			}
 
@@ -534,14 +533,14 @@ namespace AutomationTool.Tasks
 
 	static class BuildDownload
 	{
-		public static void DownloadBuild(string host, DirectoryReference targetDir, string partName, string namespaceId, string bucketId, string buildId, string accessToken, bool allowMultipart = false, bool assumeHttp2 = false)
+		public static void DownloadBuild(string host, DirectoryReference targetDir, string namespaceId, string bucketId, string buildId, string accessToken, bool allowMultipart = false, bool assumeHttp2 = false)
 		{
 			FileInfo zenExe = new FileInfo("Engine/Binaries/Win64/zen.exe");
 
 			string http2Options = assumeHttp2 ? "--assume-http2" : "";
 			// pass the access token via environment variable to avoid showing it on the cli
 			string cmdline =
-				$"builds download --url {host} --namespace {namespaceId} --bucket {bucketId} --access-token-env UE-CloudDataCacheAccessToken --plain-progress --allow-multipart={allowMultipart} {http2Options} {targetDir} {buildId} {partName}";
+				$"builds download --url {host} --namespace {namespaceId} --bucket {bucketId} --access-token-env UE-CloudDataCacheAccessToken --plain-progress --allow-multipart={allowMultipart} {http2Options} {targetDir} {buildId}";
 			CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName, cmdline, Options: CommandUtils.ERunOptions.Default,
 				EnvVars: new Dictionary<string, string> { { "UE-CloudDataCacheAccessToken", accessToken } });
 		}

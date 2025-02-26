@@ -136,7 +136,7 @@ namespace AutomationTool.Tasks
 		/// Use the zen cli to upload the build. Generally faster but experimental.
 		/// </summary>
 		[TaskParameter(Optional = true)]
-		public bool UseZenCli { get; set; } = false;
+		public bool UseZenCli { get; set; } = true;
 
 		/// <summary>
 		/// Set the explicit http version to use. None to use http handshaking.
@@ -362,9 +362,6 @@ namespace AutomationTool.Tasks
 				throw new AutomationException($"Unable to create artifact {name} with given file list.");
 			}
 
-			// hard coding a part name for know as we need to know the part to download in retrieve artifact
-			// This is temporary until zen.exe correctly supports getting all parts.
-			string partName = "bg-upload";
 			string bucketId = $"{project}.{type}.{streamId}.{platform}";
 
 			long totalSize = files.Sum(x => x.ToFileInfo().Length);
@@ -374,7 +371,7 @@ namespace AutomationTool.Tasks
 			metadata.Add("createdAt", createdAtString);
 			if (_parameters.UseZenCli)
 			{
-				BuildUploader.UploadBuild(host, baseDir, partName, ns, bucketId, metadata, accessToken, new BuildUploader.BuildInfo
+				BuildUploader.UploadBuild(host, baseDir, ns, bucketId, metadata, accessToken, new BuildUploader.BuildInfo
 				{
 					Name = name.ToString(),
 					ProjectName = project,
@@ -802,12 +799,10 @@ namespace AutomationTool.Tasks
 			public string Branch { get; set; }
 			public string BaselineBranch { get; set; }
 		}
-		public static void UploadBuild(string host, DirectoryReference baseDir, string partName, string namespaceId, string bucketId,
+		public static void UploadBuild(string host, DirectoryReference baseDir, string namespaceId, string bucketId,
 			Dictionary<string, object> metadata, string accessToken, BuildInfo info, bool allowMultipart = false, bool assumeHttp2 = false,
 			bool forceClean = false)
 		{
-			//zen builds upload --url jupiter.devtools.epicgames.com --namespace ue.oplog --bucket lyra.oplog.dan-test.windows --access-token-path C:\Users\dan.engelbrecht\jupiter-token.json F:\Saved\StagedBuilds\++Fortnite+Main-CL-39316088\WindowsClient --create-build
-
 			string metadataJsonPath = Path.Combine(Path.GetTempPath(), Path.GetTempFileName());
 			try
 			{
@@ -846,7 +841,7 @@ namespace AutomationTool.Tasks
 				string metadataString = File.ReadAllText(metadataJsonPath);
 				string http2Options = assumeHttp2 ? "--assume-http2" : "";
 				// pass the access token via environment variable to avoid showing it on the cli
-				string cmdline = $"builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --build-part-name {partName} --metadata-path {metadataJsonPath} --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} {http2Options} --clean={forceClean} {baseDir}";
+				string cmdline = $"builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --metadata-path {metadataJsonPath} --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} {http2Options} --clean={forceClean} {baseDir}";
 				Log.Logger.LogInformation("Using metadata '{Metadata}'", metadataString);
 				CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName,cmdline , Options: CommandUtils.ERunOptions.Default, EnvVars: new Dictionary<string, string> {{"UE-CloudDataCacheAccessToken", accessToken}});
 			}
