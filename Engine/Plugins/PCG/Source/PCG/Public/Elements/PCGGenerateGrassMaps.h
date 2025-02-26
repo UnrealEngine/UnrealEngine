@@ -55,7 +55,7 @@ public:
 
 	/** If toggled, will only generate grass types which are not selected. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	bool bExcludeSelectedGrassTypes = false;
+	bool bExcludeSelectedGrassTypes = true;
 };
 
 struct FPCGGenerateGrassMapsContext : public FPCGContext
