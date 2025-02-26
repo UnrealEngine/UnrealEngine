@@ -7,7 +7,7 @@
 
 #pragma pack(push, 8)
 
-EXTERN_C typedef struct EOS_AntiCheatClientHandle* EOS_HAntiCheatClient;
+EOS_EXTERN_C typedef struct EOS_AntiCheatClientHandle* EOS_HAntiCheatClient;
 
 /** Operating modes */
 EOS_ENUM(EOS_EAntiCheatClientMode,
@@ -178,6 +178,12 @@ EOS_STRUCT(EOS_AntiCheatClient_BeginSessionOptions, (
 #define EOS_ANTICHEATCLIENT_ENDSESSION_API_LATEST 1
 EOS_STRUCT(EOS_AntiCheatClient_EndSessionOptions, (
 	/** API Version: Set this to EOS_ANTICHEATCLIENT_ENDSESSION_API_LATEST. */
+	int32_t ApiVersion;
+));
+
+#define EOS_ANTICHEATCLIENT_RESERVED01_API_LATEST 1
+EOS_STRUCT(EOS_AntiCheatClient_Reserved01Options, (
+	/** API Version: Set this to EOS_ANTICHEATCLIENT_RESERVED01_API_LATEST. */
 	int32_t ApiVersion;
 ));
 

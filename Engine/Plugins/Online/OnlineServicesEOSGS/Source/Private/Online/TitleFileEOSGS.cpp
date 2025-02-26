@@ -182,8 +182,8 @@ TOnlineAsyncOpHandle<FTitleFileReadFile> FTitleFileEOSGS::ReadFile(FTitleFileRea
 			const FTCHARToUTF8 Utf8Filename(*Params.Filename);
 
 			EOS_TitleStorage_ReadFileOptions Options = {};
-			Options.ApiVersion = 1;
-			UE_EOS_CHECK_API_MISMATCH(EOS_TITLESTORAGE_READFILEOPTIONS_API_LATEST, 1);
+			Options.ApiVersion = 2;
+			UE_EOS_CHECK_API_MISMATCH(EOS_TITLESTORAGE_READFILEOPTIONS_API_LATEST, 2);
 			Options.LocalUserId = GetProductUserIdChecked(Params.LocalAccountId);
 			Options.Filename = Utf8Filename.Get();
 			Options.ReadChunkLengthBytes = Config.ReadChunkLengthBytes;

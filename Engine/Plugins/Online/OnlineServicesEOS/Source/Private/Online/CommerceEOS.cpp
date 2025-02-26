@@ -231,11 +231,13 @@ TOnlineAsyncOpHandle<FCommerceCheckout> FCommerceEOS::Checkout(FCommerceCheckout
 		}
 
 		EOS_Ecom_CheckoutOptions Options = { };
-		Options.ApiVersion = 1;
-		UE_EOS_CHECK_API_MISMATCH(EOS_ECOM_CHECKOUT_API_LATEST, 1);
+		Options.ApiVersion = 2;
+		UE_EOS_CHECK_API_MISMATCH(EOS_ECOM_CHECKOUT_API_LATEST, 2);
 		Options.LocalUserId = LocalUserEasId;
 		Options.EntryCount = Params.Offers.Num();
 		Options.Entries = EosCheckoutEntries.GetData();
+		Options.OverrideCatalogNamespace = nullptr;
+		Options.PreferredOrientation = EOS_ECheckoutOrientation::EOS_ECO_Default;
 
 		EOS_Async(EOS_Ecom_Checkout, EcomHandle, Options, MoveTemp(Promise));
 	})
@@ -369,10 +371,11 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 		{
 			const FCommerceQueryEntitlements::Params& Params = Op.GetParams();
 			EOS_Ecom_QueryEntitlementsOptions Options = { };
-			Options.ApiVersion = 2;
-			UE_EOS_CHECK_API_MISMATCH(EOS_ECOM_QUERYENTITLEMENTS_API_LATEST, 2);
+			Options.ApiVersion = 3;
+			UE_EOS_CHECK_API_MISMATCH(EOS_ECOM_QUERYENTITLEMENTS_API_LATEST, 3);
 			Options.LocalUserId = GetEpicAccountIdChecked(Params.LocalAccountId);
 			Options.bIncludeRedeemed = EOS_TRUE;
+			Options.OverrideCatalogNamespace = nullptr;
 			EOS_Async(EOS_Ecom_QueryEntitlements, EcomHandle, Options, MoveTemp(Promise));
 		})
 		.Then([this](TOnlineAsyncOp<FCommerceQueryEntitlements>& Op, const EOS_Ecom_QueryEntitlementsCallbackInfo* Data)

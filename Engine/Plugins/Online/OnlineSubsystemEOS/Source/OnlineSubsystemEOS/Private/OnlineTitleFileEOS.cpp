@@ -342,8 +342,8 @@ bool FOnlineTitleFileEOS::ReadFile(const FString& FileName)
 	}
 
 	EOS_TitleStorage_ReadFileOptions ReadFileOptions = { };
-	ReadFileOptions.ApiVersion = 1;
-	UE_EOS_CHECK_API_MISMATCH(EOS_TITLESTORAGE_READFILEOPTIONS_API_LATEST, 1);
+	ReadFileOptions.ApiVersion = 2;
+	UE_EOS_CHECK_API_MISMATCH(EOS_TITLESTORAGE_READFILEOPTIONS_API_LATEST, 2);
 	ReadFileOptions.LocalUserId = EOSSubsystem->UserManager->GetLocalProductUserId(EOSSubsystem->UserManager->GetDefaultLocalUser());	// Get a local user if one is available, but this is not required
 	ReadFileOptions.Filename = AnsiFileName;
 	ReadFileOptions.ReadChunkLengthBytes = (uint32)ReadChunkSize;
