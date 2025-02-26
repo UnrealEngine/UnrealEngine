@@ -671,9 +671,7 @@ private:
 		bool bPersistent;
 		bool bExternalValue;	//External arrays have external memory management.
 
-		// TODO : save the thread on which the object has been created to call out when unsafe access is done ? 
-
-		TSharedPtr<FManagedArrayBase, ESPMode::NotThreadSafe> SharedManagedArray; // external arrays have this set this to null
+		TSharedPtr<FManagedArrayBase, ESPMode::ThreadSafe> SharedManagedArray; // external arrays have this set this to null
 		FManagedArrayBase* ManagedArray = nullptr;;
 
 	private:

@@ -876,7 +876,7 @@ void FManagedArrayCollection::FValueType::Serialize(FArchive& Ar)
 	{
 		ensure(Ar.IsLoading());
 		ManagedArray = NewManagedTypedArray(ArrayType);
-		SharedManagedArray = TSharedPtr<FManagedArrayBase, ESPMode::NotThreadSafe>(ManagedArray);
+		SharedManagedArray = TSharedPtr<FManagedArrayBase, ESPMode::ThreadSafe>(ManagedArray);
 	}
 	
 	// Note: We switched to always saving the value here, and use the Saved flag
@@ -913,7 +913,7 @@ FManagedArrayCollection::FValueType::FValueType(const FValueType& Other)
 			ManagedArray->Resize(Other.ManagedArray->Num());
 			ManagedArray->Init(*Other.ManagedArray);
 
-			SharedManagedArray = TSharedPtr<FManagedArrayBase, ESPMode::NotThreadSafe>(ManagedArray);
+			SharedManagedArray = TSharedPtr<FManagedArrayBase, ESPMode::ThreadSafe>(ManagedArray);
 			bExternalValue = false;
 		}
 		else
@@ -964,7 +964,7 @@ void FManagedArrayCollection::FValueType::MakeUniqueForWrite()
 		ManagedArray->Resize(SharedManagedArray->Num());
 		ManagedArray->Init(*SharedManagedArray);
 
-		SharedManagedArray = TSharedPtr<FManagedArrayBase, ESPMode::NotThreadSafe>(ManagedArray);
+		SharedManagedArray = TSharedPtr<FManagedArrayBase, ESPMode::ThreadSafe>(ManagedArray);
 	}
 	check(ManagedArray);
 }
