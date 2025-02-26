@@ -561,7 +561,10 @@ namespace uba
 		entry.handled = true;
 
 		bool isDir = false;
-		FileHandle fileHandle = uba::CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, DefaultAttributes());
+		u32 attributes = DefaultAttributes();
+		if (!isCompressed)
+			attributes |= FILE_FLAG_SEQUENTIAL_SCAN;
+		FileHandle fileHandle = uba::CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, attributes);
 		if (fileHandle == InvalidFileHandle)
 		{
 			u32 error = GetLastError();

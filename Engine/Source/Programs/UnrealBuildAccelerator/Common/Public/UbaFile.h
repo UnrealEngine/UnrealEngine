@@ -24,6 +24,7 @@ namespace uba
 	inline constexpr u32 FILE_SHARE_WRITE = 0x00000002;
 	inline constexpr u32 FILE_SHARE_READ = 0x00000001;
 	inline constexpr u32 FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
+	inline constexpr u32 FILE_FLAG_SEQUENTIAL_SCAN = 0;
 	inline constexpr u32 OPEN_EXISTING = 3;
 	inline constexpr u32 PAGE_READONLY = 0x02;
 	#endif
@@ -41,7 +42,6 @@ namespace uba
 		u64 size;
 	};
 	bool GetFileBasicInformationByHandle(FileBasicInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile);
-	bool GetFileBasicInformation(FileBasicInformation& out, Logger& logger, const tchar* fileName);
 
 	struct FileInformation
 	{
