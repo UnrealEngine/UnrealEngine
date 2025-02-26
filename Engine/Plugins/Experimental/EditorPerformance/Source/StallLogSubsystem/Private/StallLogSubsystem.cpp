@@ -148,7 +148,7 @@ private:
 	// Completed stalls with full information
 	TArray<FStallLogItemPtr> StallLogs;
 	// If the user has viewed all current stall logs, set to false when a new stall is added
-	bool bHasViewedStalls = false;
+	bool bHasViewedStalls = true;
 };
 
 const TArray<FStallLogItemPtr>& FStallLogHistory::GetStallLog() const
@@ -677,8 +677,7 @@ void UStallLogSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	/** Add the widget button to the tools bar */	
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.StatusBar.ToolBar");
 
-	FToolMenuSection& StallDetectorSection = Menu->AddSection(
-		"StallLog", FText::GetEmpty(), FToolMenuInsert("DDC", EToolMenuInsertType::Before));
+	FToolMenuSection& StallDetectorSection = Menu->AddSection("StallLog", FText::GetEmpty());
 
 	auto CreateStallLogWidget = [this]()
 	{
