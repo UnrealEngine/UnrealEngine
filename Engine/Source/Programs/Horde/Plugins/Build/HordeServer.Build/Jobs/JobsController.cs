@@ -277,7 +277,7 @@ namespace HordeServer.Jobs
 					IJobStep? parentStep;
 					if (parentJob.TryGetStep(options.ParentJobStepId.Value, out parentStep))
 					{
-						await _jobService.UpdateStepAsync(parentJob, parentStep.Batch.Id, parentStep.Id, streamConfig, newSpawnedJob: job.Id);
+						await _jobService.UpdateStepAsync(parentJob, parentStep.Batch.Id, parentStep.Id, streamConfig, newSpawnedJob: job.Id, cancellationToken: cancellationToken);
 					}					
 				}				
 			}
