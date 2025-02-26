@@ -421,7 +421,7 @@ void UComboBoxString::UpdateOrGenerateWidget(TSharedPtr<FString> Item)
 		const FString StringItem = Item.IsValid() ? *Item : FString();
 		DefaultComboBoxContent.Pin()->SetText(FText::FromString(StringItem));
 	}
-	else
+	else if (ComboBoxContent.IsValid())
 	{
 		DefaultComboBoxContent.Reset();
 		ComboBoxContent->SetContent(HandleGenerateWidget(Item));
