@@ -495,6 +495,26 @@ public:
 		bool bSetupUndo = false,
 		bool bPrintPythonCommand = false);
 
+	/**
+	 * Imports the sockets from existing skeleton to the hierarchy as nulls
+	 * @param InSkeletalMesh The skeletal mesh asset to import
+	 * @param InNameSpace The namespace to prefix the socket names with
+	 * @param bReplaceExistingSockets If true existing sockets will be removed
+	 * @param bRemoveObsoleteSockets If true sockets non-existent in the skeleton will be removed from the hierarchy
+	 * @param bSelectSockets If true the sockets will be selected upon import
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 * @return The keys of the imported elements
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	TArray<FRigElementKey> ImportSocketsFromSkeletalMesh(
+	   USkeletalMesh* InSkeletalMesh,
+	   const FName& InNameSpace,
+	   bool bReplaceExistingSockets = true,
+	   bool bRemoveObsoleteSockets = true,
+	   bool bSelectSockets = false,
+	   bool bSetupUndo = false,
+	   bool bPrintPythonCommand = false);
+
 #if WITH_EDITOR
 	/**
 	 * Imports an existing skeleton to the hierarchy

@@ -19,6 +19,7 @@
 #endif
 
 #include "Algo/Count.h"
+#include "Engine/SkeletalMeshSocket.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchyController)
 
@@ -1641,6 +1642,67 @@ TArray<FRigElementKey> URigHierarchyController::ImportBonesFromSkeletalMesh(
 	return BoneKeys;
 }
 
+TArray<FRigElementKey> URigHierarchyController::ImportSocketsFromSkeletalMesh(USkeletalMesh* InSkeletalMesh, const FName& InNameSpace,
+	bool bReplaceExistingSockets, bool bRemoveObsoleteSockets, bool bSelectSockets, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	TArray<FRigElementKey> SocketKeys;
+	
+	if(URigHierarchy* Hierarchy = GetHierarchy())
+	{
+		for(int32 SocketIndex = 0; SocketIndex < InSkeletalMesh->NumSockets(); SocketIndex++)
+		{
+			if(const USkeletalMeshSocket* Socket = InSkeletalMesh->GetSocketByIndex(SocketIndex))
+			{
+				const FRigElementKey ParentKey(URigHierarchy::GetSanitizedName(Socket->BoneName).GetFName(), ERigElementType::Bone);
+				if(Hierarchy->Contains(ParentKey))
+				{
+					FRigElementKey SocketKey(URigHierarchy::GetSanitizedName(Socket->SocketName).GetFName(), ERigElementType::Null);
+					const FTransform SocketTransform = Socket->GetSocketLocalTransform();
+
+					if(bReplaceExistingSockets && Hierarchy->Contains(SocketKey))
+					{
+						// set the parent - doesn't do anything if the parent is already correct
+						SetParent(SocketKey, ParentKey, false, bSetupUndo, false);
+
+						// update the transforms
+						Hierarchy->SetLocalTransform(SocketKey, SocketTransform, true, true, bSetupUndo, false);
+						Hierarchy->SetLocalTransform(SocketKey, SocketTransform, false, true, bSetupUndo, false);
+					}
+					else
+					{
+						SocketKey = AddNull(SocketKey.Name, ParentKey, SocketTransform, false, bSetupUndo, false);
+					}
+
+					Hierarchy->SetTag(SocketKey, TEXT("MeshSocket"));
+
+					SocketKeys.Add(SocketKey);
+				}
+			}
+		}
+
+		if(bRemoveObsoleteSockets)
+		{
+			const TArray<FRigElementKey> NullKeys = Hierarchy->GetNullKeys();
+			for(const FRigElementKey& NullKey : NullKeys)
+			{
+				if(Hierarchy->HasTag(NullKey, TEXT("MeshSocket")))
+				{
+					if(InSkeletalMesh->FindSocket(NullKey.Name) == nullptr)
+					{
+						RemoveElement(NullKey, bSetupUndo, false);
+					}
+				}
+			}
+		}
+
+		if(bSelectSockets)
+		{
+			SetSelection(SocketKeys, false);
+		}
+	}
+	return SocketKeys;
+}
+
 #if WITH_EDITOR
 
 TArray<FRigElementKey> URigHierarchyController::ImportBonesFromAsset(FString InAssetPath, FName InNameSpace,
@@ -1695,6 +1757,17 @@ TArray<FRigElementKey> URigHierarchyController::ImportPreviewSkeletalMesh(USkele
 	for(const FRigElementKey& Bone : Bones)
 	{
 		if(FRigBaseElement* Element = Hierarchy->Find(Bone))
+		{
+			Element->CreatedAtInstructionIndex = InstructionIndex;
+		}
+	}
+
+	// import the bones for the preview hierarchy
+	// use the ref skeleton so we'll only see the bones that are actually part of the mesh
+	const TArray<FRigElementKey> MeshSockets = ImportSocketsFromSkeletalMesh(InSkeletalMesh, NAME_None, bReplaceExistingBones, bRemoveObsoleteBones, bSelectBones, bSetupUndo);
+	for(const FRigElementKey& MeshSocket : MeshSockets)
+	{
+		if(FRigBaseElement* Element = Hierarchy->Find(MeshSocket))
 		{
 			Element->CreatedAtInstructionIndex = InstructionIndex;
 		}

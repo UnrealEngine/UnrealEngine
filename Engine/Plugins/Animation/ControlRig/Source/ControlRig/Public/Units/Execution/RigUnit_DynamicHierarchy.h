@@ -334,7 +334,7 @@ struct FRigUnit_HierarchyImportFromSkeleton : public FRigUnit_DynamicHierarchyBa
 	FRigUnit_HierarchyImportFromSkeleton()
 	{
 		NameSpace = NAME_None;
-		bIncludeCurves = false;
+		bIncludeCurves = bIncludeMeshSockets = false;
 	}
 
 	RIGVM_METHOD()
@@ -345,6 +345,9 @@ struct FRigUnit_HierarchyImportFromSkeleton : public FRigUnit_DynamicHierarchyBa
 
 	UPROPERTY(meta = (Input))
 	bool bIncludeCurves;
+
+	UPROPERTY(meta = (Input))
+	bool bIncludeMeshSockets;
 
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Items;

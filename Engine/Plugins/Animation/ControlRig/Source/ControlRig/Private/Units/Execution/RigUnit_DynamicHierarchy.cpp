@@ -351,6 +351,13 @@ FRigUnit_HierarchyImportFromSkeleton_Execute()
 						Items.Append(Controller->ImportCurves(Skeleton, NameSpace, false, false, false));
 					}
 				}
+				if(bIncludeMeshSockets)
+				{
+					if(USkeletalMesh* SkeletalMesh = SkelMeshComponent->GetSkeletalMeshAsset())
+					{
+						Items.Append(Controller->ImportSocketsFromSkeletalMesh(SkeletalMesh, NameSpace, false, false, false));
+					}
+				}
 			}
 		}
 	}

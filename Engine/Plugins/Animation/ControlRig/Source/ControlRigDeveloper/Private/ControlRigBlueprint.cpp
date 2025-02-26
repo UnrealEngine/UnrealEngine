@@ -283,6 +283,7 @@ bool UControlRigBlueprint::TurnIntoControlRigModule(bool InAutoConvertHierarchy,
 		if(PreviewSkeletalMesh)
 		{
 			PreviewMeshHierarchy->GetController(true)->ImportBones(PreviewSkeletalMesh->GetSkeleton());
+			PreviewMeshHierarchy->GetController(true)->ImportSocketsFromSkeletalMesh(PreviewSkeletalMesh.Get(), NAME_None, false, false, false, false, false);;
 		}
 
 		// disable compilation
@@ -303,6 +304,14 @@ bool UControlRigBlueprint::TurnIntoControlRigModule(bool InAutoConvertHierarchy,
 				}
 				if(Key.Type == ERigElementType::Bone)
 				{
+					if(PreviewMeshHierarchy->Contains(Key))
+					{
+						continue;
+					}
+				}
+				if(Key.Type == ERigElementType::Null)
+				{
+					// if this is a mesh socket based null
 					if(PreviewMeshHierarchy->Contains(Key))
 					{
 						continue;
@@ -352,6 +361,7 @@ bool UControlRigBlueprint::TurnIntoStandaloneRig(FString* OutErrorMessage)
 		if(PreviewSkeletalMesh)
 		{
 			Hierarchy->GetController(true)->ImportBones(PreviewSkeletalMesh->GetSkeleton());
+			Hierarchy->GetController(true)->ImportSocketsFromSkeletalMesh(PreviewSkeletalMesh.Get(), NAME_None, false, false, false, false, false);
 		}
 	}
 
