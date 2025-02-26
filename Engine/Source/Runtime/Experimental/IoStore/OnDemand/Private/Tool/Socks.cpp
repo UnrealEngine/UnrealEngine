@@ -240,10 +240,10 @@ static void Socks5Server(uint32 Port)
 		}
 		std::printf("\x1b[%dF", uint32(AllStats.Num()) + LineClears + 1);
 
-		const char* SignOfLife = ".oOo" + (Tick++ & 0x3);
+		const char* SignOfLife = ".oOo";
 		std::printf(
-			"[%.1s] n:%d d:%llu u:%llu\n",
-			SignOfLife,
+			"[%c] n:%d d:%llu u:%llu\n",
+			SignOfLife[Tick++ & 0x3],
 			Counter,
 			SoFar[0] + UpDown[0],
 			SoFar[1] + UpDown[1]
