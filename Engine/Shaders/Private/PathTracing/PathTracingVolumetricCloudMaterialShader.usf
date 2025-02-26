@@ -5,18 +5,59 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/RayTracing/RayTracingCommon.ush"
 #include "/Engine/Private/PathTracing/PathTracingShaderUtils.ush"
+// Provide aliases for the parameters that now come through a shader buffer 
 
-#if CLOUD_LAYER_PIXEL_SHADER
+#define FogDensity 		PathTracingCloudParameters.FogDensity
+#define FogHeight 		PathTracingCloudParameters.FogHeight
+#define FogFalloff		PathTracingCloudParameters.FogFalloff
+#define FogAlbedo		PathTracingCloudParameters.FogAlbedo
+#define FogPhaseG		PathTracingCloudParameters.FogPhaseG
+#define FogCenter		PathTracingCloudParameters.FogCenter
+#define FogMinZ			PathTracingCloudParameters.FogMinZ
+#define FogMaxZ			PathTracingCloudParameters.FogMaxZ
+#define FogRadius 		PathTracingCloudParameters.FogRadius
+#define FogFalloffClamp	PathTracingCloudParameters.FogFalloffClamp
+
+#define PlanetCenterTranslatedWorldHi PathTracingCloudParameters.PlanetCenterTranslatedWorldHi
+#define PlanetCenterTranslatedWorldLo PathTracingCloudParameters.PlanetCenterTranslatedWorldLo
+#define Atmosphere 		PathTracingCloudParameters
+
+
 #include "./Volume/PathTracingCloudsMaterialCommon.ush"
-#endif
+#include "./Volume/PathTracingFog.ush"
+#include "./Volume/PathTracingAtmosphere.ush"
+#include "./Volume/PathTracingVolumeSampling.ush"
 
 #include "./PathTracingCommon.ush"
 
+uint MaxRaymarchSteps;
+
+
+FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
+{
+	FDFVector3 AbsoluteWorldPosition = DFFastSubtract(TranslatedWorldPos, ResolvedView.PreViewTranslation);
+
+	// Measure HeightKm as the distance to the planet center
+	const FDFVector3 OC = DFMultiply(DFSubtract(TranslatedWorldPos, MakeDFVector3(PlanetCenterTranslatedWorldHi, PlanetCenterTranslatedWorldLo)), CM_TO_SKY_UNIT);
+	const float H = DFLengthDemote(OC); // HeightKm
+	float B = PathTracingCloudParameters.CloudLayerBotKm;
+	float T = PathTracingCloudParameters.CloudLayerTopKm;
+
+	FSampleCloudMaterialResult CloudResult = SampleCloudMaterial(AbsoluteWorldPosition, H, B, T);
+	FVolumeShadedResult Result = (FVolumeShadedResult)0;
+	Result.SigmaT        = CloudResult.Extinction;
+	Result.SigmaSDualHG  = CloudResult.Albedo * Result.SigmaT;
+	Result.Emission      = CloudResult.EmissiveColor;
+	Result.DualPhaseData = float3(CloudResult.PhaseG1, CloudResult.PhaseG2, CloudResult.PhaseBlend);
+	return Result;
+}
 
 RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPathTracingPayload, PackedPayload)
 {
-#if CLOUD_LAYER_PIXEL_SHADER
 	ResolvedView = ResolveView();
+
+#if CLOUD_CALLABLE_SHADERS_PER_POINT
+	// Simple model, the Raygen contains all integrator logic and we just get called once per step to figure out the local cloud density
 
 	float3 TranslatedWorldPos = PackedPayload.GetVolumetricCallableShaderInputTranslatedWorldPos();
 	FDFVector3 AbsoluteWorldPosition = DFFastSubtract(TranslatedWorldPos, ResolvedView.PreViewTranslation);
@@ -27,7 +68,163 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 	FSampleCloudMaterialResult Result = SampleCloudMaterial(AbsoluteWorldPosition, H, B, T);
 	PackedPayload.SetVolumetricCallableShaderOutput(EncodeCloudResult(Result));
 #else
-	// for default shader - just flush outputs
-	PackedPayload.SetVolumetricCallableShaderOutput(0);
-#endif
+	// Advanced model - the ray marching happens inside here so that we only have to pay for the cost of callable shading _once_
+
+	RandomSequence RandSeq = PackedPayload.GetVolumetricCallableShaderInputRandSequence();
+	FRayDesc Ray = PackedPayload.GetVolumetricCallableShaderInputRay();
+	float3 PathThroughput = PackedPayload.GetVolumetricCallableShaderInputThroughput();
+	float CloudDensity = PackedPayload.GetVolumetricCallableShaderInputCloudDensity();
+	uint Flags = PackedPayload.GetVolumetricCallableShaderInputFlags();
+
+	if (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE) // TODO: evaluate if it would be better to make a second shader for this (so that we don't get two copies of the shader eval in inner loops)
+	{
+		// Transmittance loop for the cloud shader only
+		float TMin = Ray.TMin;
+		float TMax = Ray.TMax;
+		float SigmaBar = CloudDensity, InvSigmaBar = rcp(SigmaBar);
+		float3 Throughput = PathThroughput;
+		for (int Step = 0; Step < PathTracingCloudParameters.MaxRaymarchSteps; Step++)
+		{
+			/* take stochastic steps along the ray to estimate transmittance (null scattering) */
+			float3 ColorChannelPdf = Throughput;													
+			/* Sample the distance to the next interaction */										
+			float RandValue = RandomSequence_GenerateSample1D(RandSeq);						
+			float DeltaT = -log(1 - RandValue) * InvSigmaBar;
+			if (TMin + DeltaT < TMax)
+			{
+				TMin += DeltaT;
+				/* our ray marching step stayed inside the atmo and is still in front of the next hit */
+				float3 WorldPos = Ray.Origin + TMin * Ray.Direction;
+				/* clamp to make sure we never exceed the majorant (should not be the case, but need to avoid any possible numerical issues) */
+				float3 SigmaT = min(CloudsGetDensity(WorldPos).SigmaT, SigmaBar);
+				/* keep tracing through the volume */
+				Throughput *= 1.0 - SigmaT * InvSigmaBar;
+				/* early termination - fades off from 0.002 to 0.001 and then will be 0 */
+				Throughput *= saturate(1000.0 * max3(Throughput.x, Throughput.y, Throughput.z) - 1.0);
+				if (!any(Throughput > 0))
+				{
+					break;
+				}
+			}
+			else
+			{
+				/* exit the ray marching loop */
+				break;
+			}
+		}
+
+		PackedPayload = (FPackedPathTracingPayload)0;
+		PackedPayload.SetVolumetricCallableShaderOutput(RandSeq, Throughput, 0.0 /* Albedo not used for transmittance */);
+	}
+	else
+	{
+		FRISContext HitSample = PackedPayload.GetVolumetricCallableShaderRISContext();
+		// Loop through combined density for sampling
+		const bool bIsCameraRay = (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_IS_CAMERA_RAY) != 0;
+
+		// zero out the payload so we can write our output to it
+		PackedPayload = (FPackedPathTracingPayload) 0;
+		PackedPayload.HitT = -1.0; // invalid sample until we are sure we got one
+
+		float3 VolumeRadiance = 0;
+		float  VolumeAlpha = 0;
+		float3 VolumeAlbedo = 0;
+		// Limit number of steps to prevent timeouts
+		// TODO: This biases the result! Is there a better way to limit the number of steps?
+		for (int Step = 0; Step < PathTracingCloudParameters.MaxRaymarchSteps; Step++)
+		{
+			float3 SigmaBar = CloudDensity;
+			if (Flags & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE)
+			{
+				SigmaBar += AtmosphereGetDensityBounds(Ray.Origin, Ray.Direction, Ray.TMin, Ray.TMax).SigmaMax;
+			}
+			if (Flags & PATH_TRACER_VOLUME_ENABLE_FOG)
+			{
+				SigmaBar += FogGetDensityBounds(Ray.Origin, Ray.Direction, Ray.TMin, Ray.TMax).SigmaMax;
+			}
+
+			// Interval is only crossing atmo/clouds/fog
+			float RandValue = RandomSequence_GenerateSample1D(RandSeq);
+			float Distance = SampleSpectralTransmittance(RandValue, SigmaBar, PathThroughput);
+			if (Distance < 0.0)
+			{
+				// no energy left
+				break;
+			}
+
+			if (Ray.TMin + Distance < Ray.TMax)
+			{
+				float4 Evaluation = EvaluateSpectralTransmittanceHit(Distance, SigmaBar, PathThroughput);
+				PathThroughput *= Evaluation.xyz;
+				Ray.TMin += Distance;
+
+				// find out how much volume exists at the current point
+				float3 Ro = Ray.Origin;
+				float3 Rd = Ray.Direction;
+				float3 TranslatedWorldPos = Ro + Ray.TMin * Rd;
+				FVolumeShadedResult Result = (FVolumeShadedResult)0; 
+				MergeVolumeShadedResult(Result, CloudsGetDensity(TranslatedWorldPos), bIsCameraRay && (Flags & PATH_TRACER_VOLUME_HOLDOUT_CLOUDS) != 0);
+				if (Flags & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE)
+				{
+					MergeVolumeShadedResult(Result, AtmosphereGetDensity(TranslatedWorldPos), bIsCameraRay && (Flags & PATH_TRACER_VOLUME_HOLDOUT_ATMOSPHERE) != 0);
+				}
+				if (Flags & PATH_TRACER_VOLUME_ENABLE_FOG)
+				{
+					MergeVolumeShadedResult(Result, FogGetDensity(TranslatedWorldPos), bIsCameraRay && (Flags & PATH_TRACER_VOLUME_HOLDOUT_FOG) != 0);
+				}
+
+				// clamp to make sure we never exceed the majorant (should not be the case, but need to avoid any possible numerical issues)
+				float3 SigmaT = min(Result.SigmaT, SigmaBar);
+				float3 SigmaN = SigmaBar - SigmaT;
+
+				float3 SigmaH = min(Result.SigmaH, SigmaT);
+				VolumeAlpha += Luminance(PathThroughput * (SigmaT - SigmaH));
+
+				// If this ray wants to get candidate samples for scatter, process them here
+				if (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_GET_SAMPLE)
+				{
+					float3 SigmaS = min(Result.SigmaSRayleigh + Result.SigmaSHG + Result.SigmaSDualHG, SigmaT);
+
+					// accumulate a signal for the denoiser
+					float3 Contrib = PathThroughput * SigmaS;
+					VolumeAlbedo += Contrib;
+					float SelectionWeight = max3(Contrib.x, Contrib.y, Contrib.z);
+					if (HitSample.Accept(SelectionWeight))
+					{
+						// stash this hit for next time
+						float3 PayloadThroughput = Contrib / SelectionWeight;
+						const float3 RayleighWeight = select(SigmaS > 0.0, Result.SigmaSRayleigh / SigmaS, 0.0);
+						const float3 HGWeight       = select(SigmaS > 0.0, Result.SigmaSHG       / SigmaS, 0.0);
+						const float3 DualHGWeight   = select(SigmaS > 0.0, Result.SigmaSDualHG   / SigmaS, 0.0);
+						PackedPayload.SetVolumetricCallableShaderOutputSample(Ray.TMin, RayleighWeight, HGWeight, Result.PhaseG, DualHGWeight, Result.DualPhaseData, PayloadThroughput);
+					}
+				}
+
+				VolumeRadiance += Result.Emission * PathThroughput;
+				// keep tracing through the volume
+				PathThroughput *= SigmaN;
+				// early termination - fades off from 0.002 to 0.001 and then will be 0
+				PathThroughput *= saturate(10000.0 * max3(PathThroughput.x, PathThroughput.y, PathThroughput.z) - 1.0);
+				if (!any(PathThroughput > 0))
+				{
+					break;
+				}
+			}
+			else
+			{
+				// update the path throughput, knowing that we escaped the medium
+				// exit the ray marching loop
+				float4 Evaluation = EvaluateSpectralTransmittanceMiss(Ray.TMax - Ray.TMin, SigmaBar, PathThroughput);
+				PathThroughput *= Evaluation.xyz;
+				break;
+			}
+		}
+
+
+		// Write state back here
+		PackedPayload.SetVolumetricCallableShaderOutputRadiance(VolumeRadiance, VolumeAlpha);
+		PackedPayload.SetVolumetricCallableShaderOutput(RandSeq, PathThroughput, VolumeAlbedo);
+		PackedPayload.SetVolumetricCallableShaderRISContext(HitSample);
+	}
+#endif // CLOUD_CALLABLE_SHADERS_PER_POINT
 }

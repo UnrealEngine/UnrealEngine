@@ -185,8 +185,6 @@ FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
 {
 	FVolumeShadedResult Result = (FVolumeShadedResult)0;
 
-	float3 WorldPos = DFMultiplyDemote(DFFastSubtract(TranslatedWorldPos, PrimaryView.PreViewTranslation), CM_TO_SKY_UNIT);
-
 	if ((VolumeFlags & PATH_TRACER_VOLUME_VIEW_CLOUD_MAP_ACCEL) != 0)
 	{
 		// debug preview path to visualize the cloud accel map
@@ -203,6 +201,7 @@ FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
 	}
 
 	uint4 Data = 0;
+#if CLOUD_CALLABLE_SHADERS_PER_POINT
 #if PATH_TRACER_USE_CLOUD_SHADER
 	{
 		// Reference path -- invoke the actual callable shader
@@ -223,11 +222,12 @@ FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
 		Data = CloudMap.Load(int4(GridCoord, 0));
 	}
 #endif
+#endif
+
 	const FSampleCloudMaterialResult CloudResult = DecodeCloudResult(Data);
 	Result.SigmaT        = CloudResult.Extinction;
 	Result.SigmaSDualHG  = CloudResult.Albedo * Result.SigmaT;
 	Result.Emission      = CloudResult.EmissiveColor;
 	Result.DualPhaseData = float3(CloudResult.PhaseG1, CloudResult.PhaseG2, CloudResult.PhaseBlend);
 	return Result;
-
 }

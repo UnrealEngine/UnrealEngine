@@ -121,19 +121,17 @@ float3 EstimateMaterialAlbedo(FPathTracingPayload Payload)
 
 #if !SIMPLIFIED_MATERIAL_SHADER
 
-#define ROUGHNESS_WEIGHT(r)		(saturate((r - max(MinRoughness, PathRoughness)) / (MaxRoughness - max(MinRoughness, PathRoughness))))
+#define ROUGHNESS_WEIGHT(r)		DenoiserRoughnessWeight(r, PathRoughness)
 
 void AccumulateAlbedoNormal(inout FPathTracingPayload Payload, float3 PathThroughput, float PathRoughness, inout float3 Albedo, inout float3 Normal)
 {
-	const float MaxRoughness = 0.15; // don't bother past this level
-	const float MinRoughness = 0.10; // capture anything below this level
-	if (PathRoughness >= MaxRoughness)
+	float AOVWeight = DenoiserAOVWeight(PathRoughness);
+	if (AOVWeight == 0)
 	{
-		// no point tracking past a certain roughness
+		// no contribution
 		return;
 	}
-	// figure out how much the current path should contribute to the denoiser aovs
-	PathThroughput *= 1 - saturate((PathRoughness - MinRoughness) / (MaxRoughness - MinRoughness));
+	PathThroughput *= AOVWeight;
 #if PATHTRACING_SUBSTRATE_PAYLOAD
 	PathThroughput *= Payload.WeightV * Payload.BSDFOpacity * lerp(1.0, Payload.TransmittanceN, Payload.CoverageAboveAlongN);
 #endif
@@ -261,15 +259,7 @@ void AccumulateAlbedoNormal(inout FPathTracingPayload Payload, float3 PathThroug
 
 void AccumulateAlbedo(float3 SigmaS, float3 PathThroughput, float PathRoughness, inout float3 Albedo)
 {
-	const float MaxRoughness = 0.15; // don't bother past this level
-	const float MinRoughness = 0.10; // capture anything below this level
-	if (PathRoughness >= MaxRoughness)
-	{
-		// no point tracking past a certain roughness
-		return;
-	}
-	// figure out how much the current path should contribute to the denoiser aovs
-	PathThroughput *= 1 - saturate((PathRoughness - MinRoughness) / (MaxRoughness - MinRoughness));
+	PathThroughput *= DenoiserAOVWeight(PathRoughness);
 	// Volume acts as diffuse scattering, so make it contribute fully (like DiffuseColor above)
 	Albedo += SigmaS * PathThroughput;
 }

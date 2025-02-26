@@ -1114,6 +1114,32 @@ static FPathTracingFogParameters PrepareFogParameters(const FViewInfo& View, con
 	return Parameters;
 }
 
+// Take a double as input as modify it to a FDFScalar that represents the same value.
+// TODO: Do we still need this? Could unify with FDFScalar C++ type
+static void SplitDouble(double x, float* hi, float* lo)
+{
+	const double SPLIT = 134217729.0; // 2^27+1
+	double temp = SPLIT * x;
+	*hi = static_cast<float>(temp - (temp - x));
+	*lo = static_cast<float>(x - *hi);
+}
+
+static void PreparePlanetCenter(const FViewInfo& View, const FSkyAtmosphereRenderSceneInfo* SkyAtmosphereSceneInfo, FVector3f* PlanetCenterTranslatedWorldHi, FVector3f* PlanetCenterTranslatedWorldLo)
+{
+	if (SkyAtmosphereSceneInfo != nullptr)
+	{
+		FVector PlanetCenterTranslatedWorld = SkyAtmosphereSceneInfo->GetSkyAtmosphereSceneProxy().GetAtmosphereSetup().PlanetCenterKm * double(FAtmosphereSetup::SkyUnitToCm) + View.ViewMatrices.GetPreViewTranslation();
+		SplitDouble(PlanetCenterTranslatedWorld.X, &PlanetCenterTranslatedWorldHi->X, &PlanetCenterTranslatedWorldLo->X);
+		SplitDouble(PlanetCenterTranslatedWorld.Y, &PlanetCenterTranslatedWorldHi->Y, &PlanetCenterTranslatedWorldLo->Y);
+		SplitDouble(PlanetCenterTranslatedWorld.Z, &PlanetCenterTranslatedWorldHi->Z, &PlanetCenterTranslatedWorldLo->Z);
+	}
+	else
+	{
+		*PlanetCenterTranslatedWorldHi = FVector3f(0);
+		*PlanetCenterTranslatedWorldLo = FVector3f(0);
+	}
+}
+
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingCloudParameters, )
 	// coordinate frame for the cloud acceleration map
@@ -1136,6 +1162,11 @@ END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPathTracingCloudParameterGlobals,)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingCloudParameters, CloudParameters)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingFogParameters, FogParameters)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FAtmosphereUniformShaderParameters, AtmosphereParameters)
+	SHADER_PARAMETER(FVector3f, PlanetCenterTranslatedWorldHi)
+	SHADER_PARAMETER(FVector3f, PlanetCenterTranslatedWorldLo)
+	SHADER_PARAMETER(uint32, MaxRaymarchSteps)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FPathTracingCloudParameterGlobals, "PathTracingCloudParameters");
@@ -1745,6 +1776,18 @@ void PreparePathTracingCloudMaterial(FScene* Scene, TArrayView<FViewInfo> Views)
 
 		FPathTracingCloudParameterGlobals Params = {};
 		Params.CloudParameters = PrepareCloudParameters(Scene, View, nullptr);
+		if (!Scene->ExponentialFogs.IsEmpty())
+		{
+			Params.FogParameters = PrepareFogParameters(View, Scene->ExponentialFogs[0]);
+		}
+		if (Scene->GetSkyAtmosphereSceneInfo() != nullptr)
+		{
+			Params.AtmosphereParameters = *Scene->GetSkyAtmosphereSceneInfo()->GetAtmosphereShaderParameters();
+		}
+
+		PreparePlanetCenter(View, Scene->GetSkyAtmosphereSceneInfo(), &Params.PlanetCenterTranslatedWorldHi, &Params.PlanetCenterTranslatedWorldLo);
+		Params.MaxRaymarchSteps = CVarPathTracingMaxRaymarchSteps.GetValueOnRenderThread();
+
 		TUniformBufferRef<FPathTracingCloudParameterGlobals> CloudParametersUB = CreateUniformBufferImmediate(
 			Params,
 			EUniformBufferUsage::UniformBuffer_SingleFrame
@@ -3151,14 +3194,6 @@ uint32 FSceneViewState::GetPathTracingSampleCount() const {
 	return State ? State->LastConfig.PathTracingData.MaxSamples : 0;
 }
 
-static void SplitDouble(double x, float* hi, float* lo)
-{
-	const double SPLIT = 134217729.0; // 2^27+1
-	double temp = SPLIT * x;
-	*hi = static_cast<float>(temp - (temp - x));
-	*lo = static_cast<float>(x - *hi);
-}
-
 #if WITH_MGPU
 BEGIN_SHADER_PARAMETER_STRUCT(FMGPUTransferParameters, )
 	RDG_TEXTURE_ACCESS(InputTexture, ERHIAccess::CopySrc)
@@ -3917,10 +3952,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							else if ((Config.PathTracingData.VolumeFlags & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE) != 0)
 							{
 								PassParameters->Atmosphere = Scene->GetSkyAtmosphereSceneInfo()->GetAtmosphereUniformBuffer();
-								FVector PlanetCenterTranslatedWorld = Scene->GetSkyAtmosphereSceneInfo()->GetSkyAtmosphereSceneProxy().GetAtmosphereSetup().PlanetCenterKm * double(FAtmosphereSetup::SkyUnitToCm) + View.ViewMatrices.GetPreViewTranslation();
-								SplitDouble(PlanetCenterTranslatedWorld.X, &PassParameters->PlanetCenterTranslatedWorldHi.X, &PassParameters->PlanetCenterTranslatedWorldLo.X);
-								SplitDouble(PlanetCenterTranslatedWorld.Y, &PassParameters->PlanetCenterTranslatedWorldHi.Y, &PassParameters->PlanetCenterTranslatedWorldLo.Y);
-								SplitDouble(PlanetCenterTranslatedWorld.Z, &PassParameters->PlanetCenterTranslatedWorldHi.Z, &PassParameters->PlanetCenterTranslatedWorldLo.Z);
+								PreparePlanetCenter(View, Scene->GetSkyAtmosphereSceneInfo(), &PassParameters->PlanetCenterTranslatedWorldHi, &PassParameters->PlanetCenterTranslatedWorldLo);
 							}
 							else
 							{

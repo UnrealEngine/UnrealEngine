@@ -11,11 +11,12 @@
 
 // Shader parameters
 // NOTE: Atmosphere is a global struct (not directly defined here)
+#ifndef PlanetCenterTranslatedWorldHi
 float3 PlanetCenterTranslatedWorldHi;
 float3 PlanetCenterTranslatedWorldLo;
 Texture2D<float3> AtmosphereOpticalDepthLUT;
 SamplerState      AtmosphereOpticalDepthLUTSampler;
-
+#endif
 
 #if PLANET_ISECT_USES_DOUBLE_WORD_MATH
 

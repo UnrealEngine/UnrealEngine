@@ -126,7 +126,7 @@ struct FVolumeIntersectionList
 				else if (Result.VolumeTMin < TMin)
 				{
 					// what we have so far _starts_ before the current segment
-					// so either the two segments are disjoint (Result.y is closer)
+					// so either the two segments are disjoint (Result.VolumeTMax is closer)
 					// or the two overlap, and we need to stop at the next transition line
 					Result.VolumeTMax = min(Result.VolumeTMax, TMin);
 				}
@@ -140,7 +140,6 @@ struct FVolumeIntersectionList
 		}
 		// now that we established the distance, figure out which IDs overlap with the resolved segment
 		Result.VolumeMask = 0;
-		Result.CloudDensity = CloudDensity;
 		for (int Index2 = 0; Index2 < PATH_TRACER_MAX_VOLUMES; Index2++)
 		{
 			uint Mask = PATH_TRACER_VOLUME_ENABLE_BIT << Index2;
@@ -154,6 +153,8 @@ struct FVolumeIntersectionList
 				Result.VolumeMask |= Mask;
 			}
 		}
+		// Transfer CloudDensity to Interval if this interval includes clouds
+		Result.CloudDensity = Result.VolumeMask & PATH_TRACER_VOLUME_ENABLE_BIT ? CloudDensity : 0; 
 		return Result;
 	}
 

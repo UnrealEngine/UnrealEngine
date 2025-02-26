@@ -24,6 +24,8 @@ void PathTracingBuildCloudAccelerationMapCS(uint2 DispatchThreadId : SV_Dispatch
 		return;
 	}
 
+	ResolvedView = ResolveView();
+
 	// get min and max altitude of the clouds
 	const float T = CloudLayerTopKm;
 	const float B = CloudLayerBotKm;
@@ -60,23 +62,23 @@ void PathTracingBuildCloudAccelerationMapCS(uint2 DispatchThreadId : SV_Dispatch
 		float Z = ClipPos.z - CloudClipRadiusKm; // remember height of the point (before rotation, relative to center)
 		float H = length(ClipPos);
 
-		float3 WorldPos = mul(ClipPos, GetCloudClipBasis()) + CloudClipCenterKm; // TangentToWorld
-
 		uint4 Data = 0;
+		float3 Extinction = 0;
 		if (UseCloudMap)
 		{
 			const float3 UVW = GetUVWFromCloudClipPos(ClipPos);
 			const int3 GridCoord = int3(floor(float3(CloudMapResolution) * UVW));
 			Data = CloudMap.Load(int4(GridCoord, 0));
+			Extinction = DecodeCloudResult(Data).Extinction;
 		}
 		else
 		{
+			float3 WorldPos = mul(ClipPos, GetCloudClipBasis()) + CloudClipCenterKm; // TangentToWorld
 			FDFVector3 AbsoluteWorldPosition = DFMultiply(WorldPos, SKY_UNIT_TO_CM);
 			// run the material and encode the result, which includes the effect that quantization will have during rendering
-			Data = EncodeCloudResult(SampleCloudMaterial(AbsoluteWorldPosition, H, B, T));
-
+			Extinction = SampleCloudMaterial(AbsoluteWorldPosition, H, B, T).Extinction;
 		}
-		const float3 Extinction = DecodeCloudResult(Data).Extinction;
+		
 		const float Density   = max3(Extinction.x, Extinction.y, Extinction.z);
 		const float DensityLo = min3(Extinction.x, Extinction.y, Extinction.z);
 

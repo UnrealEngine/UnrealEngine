@@ -728,12 +728,64 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 					(Interval.VolumeMask & (PATH_TRACER_VOLUME_ENABLE_CLOUDS | PATH_TRACER_VOLUME_ENABLE_HETEROGENEOUS_VOLUMES)) == 0;
 				// are there any holdouts on the current segment?
 				const bool bHaveHoldouts =
-					((Interval.VolumeMask << PATH_TRACER_MAX_VOLUMES) & VolumeFlags & (
-						PATH_TRACER_VOLUME_HOLDOUT_ATMOSPHERE |
-						PATH_TRACER_VOLUME_HOLDOUT_CLOUDS |
-						PATH_TRACER_VOLUME_HOLDOUT_FOG |
-						PATH_TRACER_VOLUME_HOLDOUT_HETEROGENEOUS_VOLUMES)) != 0;
+					(Interval.VolumeMask << PATH_TRACER_MAX_VOLUMES) & VolumeFlags & PATH_TRACER_VOLUME_HOLDOUT_MASK != 0;
 
+#if CLOUD_CALLABLE_SHADERS_PER_POINT == 0 && PATH_TRACER_USE_CLOUD_SHADER
+				if (Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_CLOUDS)
+				{
+					// let callable shader handle cloud sampling
+					FPackedPathTracingPayload CloudPayload = (FPackedPathTracingPayload) 0;
+					const bool bNeedSample = !bLastBounce && PathState.ShouldAccumulateVolume();
+					CloudPayload.SetVolumetricCallableShaderInput(
+						PathState.Ray.Origin,
+						PathState.Ray.Direction,
+						Interval.VolumeTMin,
+						Interval.VolumeTMax,
+						PathState.RandSequence,
+						Interval.VolumeMask |
+						  (VolumeFlags & ~PATH_TRACER_VOLUME_ENABLE_MASK) |
+						  (bIsCameraRay ? PATH_TRACER_VOLUME_CALLABLE_FLAGS_IS_CAMERA_RAY : 0) |
+						  (bNeedSample  ? PATH_TRACER_VOLUME_CALLABLE_FLAGS_GET_SAMPLE    : 0),
+						PathThroughput,
+						Interval.CloudDensity
+					);
+					CloudPayload.SetVolumetricCallableShaderRISContext(HitSample);
+					CallShader(CloudCallableShaderId, CloudPayload);
+					PathState.RandSequence = CloudPayload.GetVolumetricCallableShaderOutputRandSeq();
+					PathThroughput = CloudPayload.GetVolumetricCallableShaderOutputThroughput();
+					PathState.SetAlbedoNormal(
+						PathState.GetAlbedo() + CloudPayload.GetVolumetricCallableShaderOutputAlbedo() * DenoiserAOVWeight(PathState.GetPathRoughness()),
+						PathState.GetNormal()
+					);
+					HitSample = CloudPayload.GetVolumetricCallableShaderRISContext();
+					AccumulateRadiance(PathState.Radiance, CloudPayload.GetVolumetricCallableShaderOutputRadiance(), bIsCameraRay);
+					if (bIsCameraRay)
+					{
+						PathState.Alpha += CloudPayload.GetVolumetricCallableShaderOutputAlpha();
+					}
+					if (CloudPayload.HitT > 0)
+					{
+						// If we registered a hit, transfer it to the currently sampled payload
+						PayloadThroughput = CloudPayload.GetVolumetricCallableShaderOutputPayloadThroughput();
+						FPathTracingPayload Result = (FPathTracingPayload)0; // clear all fields
+						Result.HitT = CloudPayload.HitT;
+						Result.TranslatedWorldPos = PathState.Ray.Origin + PathState.Ray.Direction * CloudPayload.HitT;
+						Result.ShadingModelID = SHADINGMODELID_MEDIUM;
+						Result.BSDFOpacity = 1.0;
+						Result.PrimitiveLightingChannelMask = 7;
+						Result.SetFrontFace();
+						Result.SetBaseColor(CloudPayload.GetVolumetricCallableShaderOutputRayleighWeight());
+						float4 HGData = CloudPayload.GetVolumetricCallableShaderOutputHG();
+						Result.SetHG(HGData.xyz, HGData.w);
+						Result.SetDualHG(
+							CloudPayload.GetVolumetricCallableShaderOutputDualHGWeight(),
+							CloudPayload.GetVolumetricCallableShaderOutputDualHGPhaseData()
+						);
+						Payload = PackPathTracingPayload(Result);
+					}
+				}
+				else
+#endif
 				// reasons to enter the ray marching loop:
 				//  - we can't use analytic transmittance (need ray marching for throughput or emission)
 				//  - we are a camera ray and some volumes are flagged as holdouts

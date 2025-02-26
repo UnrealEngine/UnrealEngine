@@ -25,6 +25,8 @@ void PathTracingBuildCloudCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
+	ResolvedView = ResolveView();
+
 	RandomSequence RandSequence;
 	uint Seed = DispatchThreadId.x + CloudMapResolution.x * (DispatchThreadId.y + CloudMapResolution.y * DispatchThreadId.z); // unique seed per voxel
 	RandomSequence_Initialize(RandSequence, Seed, TemporalSeed);

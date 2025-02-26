@@ -3,6 +3,7 @@
 #pragma once
 
 // FogParameters
+#ifndef FogDensity
 float2 FogDensity;
 float2 FogHeight;
 float2 FogFalloff;
@@ -13,6 +14,7 @@ float FogMinZ;
 float FogMaxZ;
 float FogRadius;
 float FogFalloffClamp;
+#endif
 
 FVolumeIntersection FogIntersect(float3 Origin, float3 Direction, float TMin, float TMax)
 {

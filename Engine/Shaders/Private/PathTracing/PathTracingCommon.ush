@@ -7,6 +7,8 @@
 #pragma once
 
 #include "Material/PathTracingMaterialCommon.ush"
+#include "Utilities/PathTracingRandomSequence.ush"
+#include "Utilities/PathTracingRIS.ush"
 #include "../RayTracing/RayTracingCommon.ush"
 #include "../OctahedralCommon.ush"
 #include "../DoubleFloat.ush"
@@ -44,6 +46,24 @@ HLSL_STATIC_ASSERT(SHADINGMODELID_MEDIUM      <= SHADINGMODELID_MASK, "");
 HLSL_STATIC_ASSERT(SHADINGMODELID_SOLID_GLASS <= SHADINGMODELID_MASK, "");
 
 #define PATH_TRACING_ABSORPTION_SCALE  0.01        // inverse distance at which we hit the transmission color (Beer's law)
+
+// Utilities to help weight the contribution of the albedo/normal to the denoising buffers
+// We want cases like low roughness mirrors to "pass through" the signal
+static const float DenoiserMaxRoughness = 0.15f; // don't bother past this level
+static const float DenoiserMinRoughness = 0.10f; // capture anything below this level
+
+// Given the current path roughness, how much contribution should the current hit make to the denoiser AOVs?
+float DenoiserAOVWeight(float PathRoughness)
+{
+	return 1 - saturate((PathRoughness - DenoiserMinRoughness) / (DenoiserMaxRoughness - DenoiserMinRoughness));
+}
+// For a given surface of roughness R, how much should its own contribution be counted
+// This heuristic lets us skip the contribution a mirror's albedo would normally make because we will be seeing "through" it to the next hit
+float DenoiserRoughnessWeight(float Roughness, float PathRoughness)
+{
+	float MinRoughness = max(DenoiserMinRoughness, PathRoughness);
+	return saturate((Roughness - MinRoughness) / (DenoiserMaxRoughness - MinRoughness));
+}
 
 // This function is meant for the solid glass case so we can store the transmittance as a color in [0,1]
 float3 PathTracingGlassTransmittanceToExtinction(float3 TransmittanceColor)
@@ -411,7 +431,9 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		PackedData[8] = asuint(SceneZ);
 	}
 
-	// Volumetric callable shaders
+
+#if CLOUD_CALLABLE_SHADERS_PER_POINT
+	// Volumetric callable shaders -- used when calling per point
 	void SetVolumetricCallableShaderInput(float3 TranslatedWorldPos, float CloudHeightKm)
 	{
 		PackedData[0] = asuint(TranslatedWorldPos.x);
@@ -434,6 +456,155 @@ struct FPackedPathTracingPayload : FMinimalPayload
 	}
 
 	uint4 GetVolumetricCallableShaderOutput() { return uint4(PackedData[0], PackedData[1], PackedData[2], PackedData[3]); }
+
+#else
+
+	// Volumetric callable shaders
+	void SetVolumetricCallableShaderInput(float3 Origin, float3 Direction, float TMin, float TMax, RandomSequence RandSeq, uint Flags, float3 Throughput, float CloudDensity)
+	{
+		HitT = TMin;
+		PackedData[0]  = asuint(TMax);
+		PackedData[1]  = asuint(Origin.x);
+		PackedData[2]  = asuint(Origin.y);
+		PackedData[3]  = asuint(Origin.z);
+		PackedData[4]  = asuint(Direction.x);
+		PackedData[5]  = asuint(Direction.y);
+		PackedData[6]  = asuint(Direction.z);
+		PackedData[7]  = RandSeq.SampleIndex;
+		PackedData[8]  = RandSeq.SampleSeed;
+		PackedData[9]  = (Flags & 0xFFFF) | (f32tof16(CloudDensity) << 16);
+		PackedData[10] = asuint(Throughput.x);
+		PackedData[11] = asuint(Throughput.y);
+		PackedData[12] = asuint(Throughput.z);
+	}
+
+	void SetVolumetricCallableShaderRISContext(FRISContext SurfaceContext)
+	{
+		PackedData[13] = asuint(SurfaceContext.WeightSum);
+		PackedData[14] = asuint(SurfaceContext.RandSample);
+	}
+
+	FRayDesc GetVolumetricCallableShaderInputRay()
+	{
+		FRayDesc Ray;
+		Ray.Origin    = asfloat(uint3(PackedData[1], PackedData[2], PackedData[3]));
+		Ray.Direction = asfloat(uint3(PackedData[4], PackedData[5], PackedData[6]));
+		Ray.TMin      = HitT;
+		Ray.TMax      = asfloat(PackedData[0]);
+		return Ray;
+	}
+
+	RandomSequence GetVolumetricCallableShaderInputRandSequence()
+	{
+		RandomSequence RandSeq;
+		RandSeq.SampleIndex = PackedData[7];
+		RandSeq.SampleSeed  = PackedData[8];
+		return RandSeq;
+	}
+
+	uint GetVolumetricCallableShaderInputFlags()
+	{
+		return PackedData[9] & 0xFFFF;
+	}
+
+	float3 GetVolumetricCallableShaderInputThroughput()
+	{
+		return asfloat(uint3(PackedData[10], PackedData[11], PackedData[12]));
+	}
+
+	float GetVolumetricCallableShaderInputCloudDensity()
+	{
+		return f16tof32(PackedData[9] >> 16);
+	}
+
+	FRISContext GetVolumetricCallableShaderRISContext()
+	{
+		FRISContext Context;
+		Context.WeightSum  = asfloat(PackedData[13]);
+		Context.RandSample = asfloat(PackedData[14]);
+		return Context;
+	}
+
+	void SetVolumetricCallableShaderOutput(RandomSequence RandSeq, float3 Throughput, float3 Albedo)
+	{
+		PackedData[0] = RandSeq.SampleIndex;
+		PackedData[1] = RandSeq.SampleSeed;
+		PackedData[2] = PackFloat2ToUInt(Throughput.xy);
+		PackedData[3] = PackFloat2ToUInt(float2(Throughput.z, Albedo.x));
+		PackedData[4] = PackFloat2ToUInt(Albedo.yz);
+	}
+
+	void SetVolumetricCallableShaderOutputSample(float SampleT, float3 AlbedoRayleigh, float3 AlbedoHG1, float PhaseG, float3 AlbedoHG2, float3 DualPhaseData, float3 PayloadThroughput)
+	{
+		HitT = SampleT;
+		PackedData[5]  = PackFloat2ToUInt(PayloadThroughput.xy);
+		PackedData[6]  = PackFloat2ToUInt(float2(PayloadThroughput.z, PhaseG));
+		PackedData[7]  = PayloadEncodeLDRColor(AlbedoRayleigh);
+		PackedData[8]  = PayloadEncodeLDRColor(AlbedoHG1);
+		PackedData[9]  = PayloadEncodeLDRColor(AlbedoHG2);
+		PackedData[10] = PayloadEncodeLDRColor(DualPhaseData * float3(0.5, 0.5, 1.0) + float3(0.5, 0.5, 0.0));
+	}
+
+	void SetVolumetricCallableShaderOutputRadiance(float3 Radiance, float Alpha)
+	{
+		PackedData[11] = PayloadEncodeHDRColor(Radiance);
+		PackedData[12] = asuint(Alpha);
+	}
+
+	RandomSequence GetVolumetricCallableShaderOutputRandSeq()
+	{
+		RandomSequence RandSeq;
+		RandSeq.SampleIndex = PackedData[0];
+		RandSeq.SampleSeed  = PackedData[1];
+		return RandSeq;
+	}
+
+	float3 GetVolumetricCallableShaderOutputThroughput()
+	{
+		return float3(UnpackFloat2FromUInt(PackedData[2]), UnpackFloat2FromUInt(PackedData[3]).x);
+	}
+
+	float3 GetVolumetricCallableShaderOutputAlbedo()
+	{
+		return float3(UnpackFloat2FromUInt(PackedData[3]).y, UnpackFloat2FromUInt(PackedData[4]));
+	}
+
+	float3 GetVolumetricCallableShaderOutputPayloadThroughput()
+	{
+		return float3(UnpackFloat2FromUInt(PackedData[5]), UnpackFloat2FromUInt(PackedData[6]).x);
+	}
+
+	float3 GetVolumetricCallableShaderOutputRayleighWeight()
+	{
+		return PayloadDecodeLDRColor(PackedData[7]);
+	}
+
+	float4 GetVolumetricCallableShaderOutputHG()
+	{
+		return float4(PayloadDecodeLDRColor(PackedData[8]), UnpackFloat2FromUInt(PackedData[6]).y);
+	}
+
+	float3 GetVolumetricCallableShaderOutputDualHGWeight()
+	{
+		return PayloadDecodeLDRColor(PackedData[9]);
+	}
+
+	float3 GetVolumetricCallableShaderOutputDualHGPhaseData()
+	{
+		return PayloadDecodeLDRColor(PackedData[10]) * float3(2, 2, 1) - float3(1, 1, 0);
+	}
+
+	float3 GetVolumetricCallableShaderOutputRadiance()
+	{
+		return PayloadDecodeHDRColor(PackedData[11]);
+	}
+
+	float GetVolumetricCallableShaderOutputAlpha()
+	{
+		return asfloat(PackedData[12]);
+	}
+
+#endif 
 
 #endif // IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_GPULIGHTMASS)
 };

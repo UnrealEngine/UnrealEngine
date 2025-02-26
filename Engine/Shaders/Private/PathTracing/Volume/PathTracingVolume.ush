@@ -47,15 +47,11 @@ FPackedPathTracingPayload VolumeGetBlockerHit(float3 Origin, float3 Direction, f
 // Given an input ray, figure out the bounds on density. The T interval may be smaller than the one returned by VolumeIntersect
 FVolumeDensityBounds VolumeGetDensityBounds(float3 Origin, float3 Direction, FVolumeIntersectionInterval Interval)
 {
-	FVolumeDensityBounds Result = CreateVolumeDensityBound(0, 0);
+	// CloudDensity will only be non-zero if the Interval overlaps with Clouds
+	FVolumeDensityBounds Result = CreateVolumeDensityBound(0, Interval.CloudDensity);
 	if (Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE)
 	{
 		MergeVolumeDensityBounds(Result, AtmosphereGetDensityBounds(Origin, Direction, Interval.VolumeTMin, Interval.VolumeTMax));
-	}
-	if (Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_CLOUDS)
-	{
-		// We tracked the max density during intersection, so it is directly available here
-		MergeVolumeDensityBounds(Result, CreateVolumeDensityBound(0, Interval.CloudDensity));
 	}
 	if (Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_FOG)
 	{
@@ -176,7 +172,15 @@ float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Dire
 		float TMin = Interval.VolumeTMin;
 		float TMax = Interval.VolumeTMax;
 		float SigmaBar = Interval.CloudDensity;
+#if CLOUD_CALLABLE_SHADERS_PER_POINT == 0 && PATH_TRACER_USE_CLOUD_SHADER
+		FPackedPathTracingPayload CloudPayload = (FPackedPathTracingPayload) 0;
+		CloudPayload.SetVolumetricCallableShaderInput(Origin, Direction, TMin, TMax, RandSequence, PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE, Throughput, SigmaBar);
+		CallShader(CloudCallableShaderId, CloudPayload);
+		RandSequence = CloudPayload.GetVolumetricCallableShaderOutputRandSeq();
+		Throughput = CloudPayload.GetVolumetricCallableShaderOutputThroughput();
+#else
 		PATH_TRACER_REFERENCE_TRANSMITTANCE_LOOP_CONSTANT_BOUNDS(CloudsGetDensity);
+#endif
 	}
 	if (Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_FOG)
 	{
@@ -222,7 +226,15 @@ float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Dire
 		float TMin = IntersectionList.VolumeTMin[VOLUMEID_CLOUDS];
 		float TMax = IntersectionList.VolumeTMax[VOLUMEID_CLOUDS];
 		float SigmaBar = IntersectionList.CloudDensity;
+#if CLOUD_CALLABLE_SHADERS_PER_POINT == 0 && PATH_TRACER_USE_CLOUD_SHADER
+		FPackedPathTracingPayload CloudPayload = (FPackedPathTracingPayload) 0;
+		CloudPayload.SetVolumetricCallableShaderInput(Origin, Direction, TMin, TMax, RandSequence, PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE, Throughput, SigmaBar);
+		CallShader(CloudCallableShaderId, CloudPayload);
+		RandSequence = CloudPayload.GetVolumetricCallableShaderOutputRandSeq();
+		Throughput = CloudPayload.GetVolumetricCallableShaderOutputThroughput();
+#else
 		PATH_TRACER_REFERENCE_TRANSMITTANCE_LOOP_CONSTANT_BOUNDS(CloudsGetDensity);
+#endif
 	}
 	if (IntersectionList.VolumeMask & PATH_TRACER_VOLUME_ENABLE_FOG)
 	{
