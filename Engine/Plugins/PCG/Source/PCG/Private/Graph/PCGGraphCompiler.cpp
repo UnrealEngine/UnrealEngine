@@ -520,8 +520,11 @@ void FPCGGraphCompiler::CreateGridLinkages(
 	for (FPCGTaskId TaskId = 0; TaskId < NumCompiledTasksBefore; ++TaskId)
 	{
 		const EPCGHiGenGrid GraphGenerationGrid = InOutTaskGenerationGrid[TaskId];
-		for (FPCGGraphTaskInput& TaskInput : InOutCompiledTasks[TaskId].Inputs)
+
+		for (int32 InputIndex = 0; InputIndex < InOutCompiledTasks[TaskId].Inputs.Num(); ++InputIndex)
 		{
+			const FPCGGraphTaskInput TaskInput = InOutCompiledTasks[TaskId].Inputs[InputIndex];
+
 			const UPCGPin* UpstreamPin = nullptr;
 			if (TaskInput.UpstreamPin.IsSet())
 			{
@@ -608,10 +611,10 @@ void FPCGGraphCompiler::CreateGridLinkages(
 				}
 
 				// Now splice in the new task - redirect the downstream task to grab its input from the link task.
-				TaskInput.TaskId = LinkTask.NodeId;
+				InOutCompiledTasks[TaskId].Inputs[InputIndex].TaskId = LinkTask.NodeId;
 
 				// Set the task input's UpstreamPin so that it has the correct type.
-				TaskInput.UpstreamPin = UpstreamPinProps;
+				InOutCompiledTasks[TaskId].Inputs[InputIndex].UpstreamPin = UpstreamPinProps;
 
 				// The link needs to execute at both FROM grid size (store) and TO grid size (retrieve).
 				InOutTaskGenerationGrid.Add(FromGrid | ToGrid);

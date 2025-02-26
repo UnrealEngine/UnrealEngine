@@ -2951,10 +2951,15 @@ namespace PCGGraphExecutor
 
 			// At this point we could not get to the data, so we'll try executing the graph if we did not do that already.
 
-			auto WakeUpLambda = [InContext, ComponentWithData]()
+			auto WakeUpLambda = [ComponentWithData, ContextHandle=InContext->GetOrCreateHandle()]()
 			{
-				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveWakeUp(InContext, ComponentWithData);
-				InContext->bIsPaused = false;
+				TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin();
+				if (FPCGContext* ContextPtr = SharedHandle ? SharedHandle->GetContext() : nullptr)
+				{
+					PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveWakeUp(ContextPtr, ComponentWithData);
+					ContextPtr->bIsPaused = false;
+				}
+
 				return true;
 			};
 
