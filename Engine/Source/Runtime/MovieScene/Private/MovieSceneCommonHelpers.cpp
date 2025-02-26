@@ -1186,25 +1186,9 @@ MovieSceneHelpers::FMovieSceneScopedPackageDirtyGuard::~FMovieSceneScopedPackage
 	}
 }
 
-TMap<UClass*, FOnCreateTrackInstanceCustomPropertyBindingHandler> GCustomHandlers;
-
-FDelegateHandle FTrackInstancePropertyBindings::RegisterCustomHandler(UClass* InClass, FOnCreateTrackInstanceCustomPropertyBindingHandler InDelegate)
-{
-	using namespace UE::MovieScene;
-	GCustomHandlers.Add(InClass, InDelegate);
-	return GCustomHandlers[InClass].GetHandle();
-}
-
-void FTrackInstancePropertyBindings::UnregisterCustomHandler(UClass* InClass)
-{
-	using namespace UE::MovieScene;
-	GCustomHandlers.Remove(InClass);
-}
-
-FTrackInstancePropertyBindings::FTrackInstancePropertyBindings(FName InPropertyName, const FString& InPropertyPath, bool bInAllowCustomHandlers)
+FTrackInstancePropertyBindings::FTrackInstancePropertyBindings(FName InPropertyName, const FString& InPropertyPath)
 	: PropertyPath(InPropertyPath)
 	, PropertyName(InPropertyName)
-	, bAllowCustomHandlers(bInAllowCustomHandlers)
 {
 	static const FString Set(TEXT("Set"));
 	const FString FunctionString = Set + PropertyName.ToString();
@@ -1212,7 +1196,7 @@ FTrackInstancePropertyBindings::FTrackInstancePropertyBindings(FName InPropertyN
 	FunctionName = FName(*FunctionString);
 }
 
-void FTrackInstancePropertyBindings::FindProperty(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, const FString& InPropertyName, FResolvedProperty& OutResolvedProperty, bool bAllowCustomHandlers)
+void FTrackInstancePropertyBindings::FindProperty(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, const FString& InPropertyName, FResolvedProperty& OutResolvedProperty)
 {
 	// Find a property via UObject reflection first.
 	FProperty* FoundProperty = FindFProperty<FProperty>(InStruct, *InPropertyName);
@@ -1221,38 +1205,9 @@ void FTrackInstancePropertyBindings::FindProperty(FTrackInstancePropertyBindings
 	{
 		OutResolvedProperty.Property = FoundProperty;
 	}
-	else if (bAllowCustomHandlers)
-	{
-		// Find an existing handler for this class, or try to create one.
-		// For now, custom handlers must match the exact object class. Handlers for a parent class can't
-		// necessarily resolve properties on children classes.
-		UClass* ObjectClass = Cast<UClass>(InStruct);
-		TSharedPtr<ITrackInstanceCustomPropertyBindingHandler> Handler = Bindings.ObjectClassToCustomHandlerMap.FindRef(ObjectClass);
-		if (!Handler)
-		{
-			FOnCreateTrackInstanceCustomPropertyBindingHandler* Factory = GCustomHandlers.Find(ObjectClass);
-			if (Factory)
-			{
-				Handler = Factory->Execute();
-				if (ensure(Handler))
-				{
-					Bindings.ObjectClassToCustomHandlerMap.Add(ObjectClass, Handler);
-				}
-			}
-		}
-		if (Handler)
-		{
-			FTrackInstanceCustomProperty CustomProperty;
-			if (Handler->FindProperty(BasePointer, InPropertyName, CustomProperty))
-			{
-				OutResolvedProperty.CustomProperty.Handler = Handler;
-				OutResolvedProperty.CustomProperty.Property = CustomProperty;
-			}
-		}
-	}
 }
 
-FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings::FindPropertyAndArrayIndex(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, const FString& PropertyName, bool bAllowCustomHandlers)
+FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings::FindPropertyAndArrayIndex(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, const FString& PropertyName)
 {
 	FResolvedProperty PropertyAndIndex;
 
@@ -1266,7 +1221,7 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 			// We have a property name of the form "Foo[123]". Resolve the property itself ("Foo") and then
 			// parse the array element index (123).
 			FString TruncatedPropertyName = FString::ConstructFromPtrSize(*PropertyName, OpenIndex);
-			FindProperty(Bindings, BasePointer, InStruct, *TruncatedPropertyName, PropertyAndIndex, bAllowCustomHandlers);
+			FindProperty(Bindings, BasePointer, InStruct, *TruncatedPropertyName, PropertyAndIndex);
 
 			const int32 NumberLength = PropertyName.Len() - OpenIndex - 2;
 			if (NumberLength > 0 && NumberLength <= 10)
@@ -1281,20 +1236,18 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 	}
 
 	// Not index found in this property name, just find the property normally.
-	FindProperty(Bindings, BasePointer, InStruct, *PropertyName, PropertyAndIndex, bAllowCustomHandlers);
+	FindProperty(Bindings, BasePointer, InStruct, *PropertyName, PropertyAndIndex);
 
 	return PropertyAndIndex;
 }
 
 FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings::ResolvePropertyRecursive(FTrackInstancePropertyBindings& Bindings, void* BasePointer, UStruct* InStruct, TArray<FString>& InPropertyNames, uint32 Index)
 {
-	const bool bAllowCustomHandlers = Bindings.bAllowCustomHandlers && (Index == 0);
-	FResolvedProperty ResolvedProperty = FindPropertyAndArrayIndex(Bindings, BasePointer, InStruct, *InPropertyNames[Index], bAllowCustomHandlers);
+	FResolvedProperty ResolvedProperty = FindPropertyAndArrayIndex(Bindings, BasePointer, InStruct, *InPropertyNames[Index]);
 	
 	FResolvedProperty NewProperty;
 
 	FProperty* ResolvedPropertyProperty = ResolvedProperty.Property.Get();
-	FCustomProperty ResolvedCustomProperty = ResolvedProperty.CustomProperty;
 
 	if (ResolvedProperty.ArrayIndex != INDEX_NONE)
 	{
@@ -1325,29 +1278,6 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 			else
 			{
 				UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *ResolvedPropertyProperty->GetName(), *FArrayProperty::StaticClass()->GetName());
-			}
-		}
-		else if (ResolvedCustomProperty.IsValid())
-		{
-			if (ResolvedCustomProperty.Property.ContainerType == ETrackInstancePropertyContainerType::Array)
-			{
-				if (InPropertyNames.IsValidIndex(Index + 1))
-				{
-					// Move the BasePointer to the array element and keep resolving the property path on it.
-					void* ArrayElement = ResolvedCustomProperty.Handler->ContainerPtrToValuePtr(BasePointer, ResolvedCustomProperty.Property, ResolvedProperty.ArrayIndex);
-					return ResolvePropertyRecursive(Bindings, ArrayElement, ResolvedCustomProperty.Property.PropertyStruct, InPropertyNames, Index + 1);
-				}
-				else
-				{
-					// The property path ends here (e.g. "Foo.Bar[1]").
-					NewProperty.CustomProperty = ResolvedCustomProperty;
-					NewProperty.ContainerAddress = BasePointer;
-					NewProperty.ArrayIndex = ResolvedProperty.ArrayIndex;
-				}
-			}
-			else
-			{
-				UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. Custom property %d is not an array property"), ResolvedCustomProperty.Property.PropertyID);
 			}
 		}
 	}
@@ -1385,20 +1315,6 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 		NewProperty.Property = ResolvedProperty.Property;
 		NewProperty.ContainerAddress = BasePointer;
 	}
-	else if (ResolvedCustomProperty.IsValid())
-	{
-		NewProperty.CustomProperty = ResolvedCustomProperty;
-		NewProperty.ContainerAddress = BasePointer;
-
-		const FTrackInstanceCustomProperty& CustomProperty = NewProperty.CustomProperty.Property;
-		if (CustomProperty.PropertyStruct && 
-				CustomProperty.PropertyStruct->IsA<UScriptStruct>() && 
-				InPropertyNames.IsValidIndex(Index + 1))
-		{
-			void* StructContainer = NewProperty.CustomProperty.Handler->ContainerPtrToValuePtr(BasePointer, CustomProperty);
-			return ResolvePropertyRecursive(Bindings, StructContainer, CustomProperty.PropertyStruct, InPropertyNames, Index + 1);
-		}
-	}
 
 	return NewProperty;
 }
@@ -1422,7 +1338,7 @@ FTrackInstancePropertyBindings::FResolvedProperty FTrackInstancePropertyBindings
 
 FProperty* FTrackInstancePropertyBindings::FindProperty(const UObject* Object, const FString& InPropertyPath)
 {
-	FTrackInstancePropertyBindings Temp(NAME_None, InPropertyPath, false);
+	FTrackInstancePropertyBindings Temp(NAME_None, InPropertyPath);
 	FResolvedProperty ResolvedProperty = ResolveProperty(Temp, *Object);
 	return ResolvedProperty.Property.Get();
 }
@@ -1434,8 +1350,7 @@ FTrackInstancePropertyBindings::FResolvedPropertyAndFunction FTrackInstancePrope
 	const FResolvedPropertyAndFunction* PropAndFunction = RuntimeObjectToFunctionMap.Find(ObjectKey);
 	if (PropAndFunction && (
 				PropAndFunction->SetterFunction.IsValid() ||
-				PropAndFunction->ResolvedProperty.GetValidProperty() ||
-				PropAndFunction->ResolvedProperty.CustomProperty.IsValid()))
+				PropAndFunction->ResolvedProperty.GetValidProperty()))
 	{
 		return *PropAndFunction;
 	}
@@ -1470,13 +1385,6 @@ void FTrackInstancePropertyBindings::CallFunctionForEnum(UObject& InRuntimeObjec
 			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
 		}
 	}
-	else if (PropAndFunction.ResolvedProperty.HasValidCustomProperty())
-	{
-		// NOTE: custom handlers must always use uint8 values for enums.
-		const FCustomProperty& CustomProperty = PropAndFunction.ResolvedProperty.CustomProperty;
-		void* ValueAddr = CustomProperty.Handler->ContainerPtrToValuePtr(PropAndFunction.ResolvedProperty.ContainerAddress, CustomProperty.Property);
-		*(uint8*)ValueAddr = (uint8)PropertyValue;
-	}
 
 	if (UFunction* NotifyFunction = PropAndFunction.NotifyFunction.Get())
 	{
@@ -1490,13 +1398,10 @@ void FTrackInstancePropertyBindings::CacheBinding(const UObject& Object)
 	{
 		PropAndFunction.ResolvedProperty = ResolveProperty(*this, Object);
 
-		if (!PropAndFunction.ResolvedProperty.CustomProperty.IsValid())
+		UFunction* SetterFunction = Object.FindFunction(FunctionName);
+		if (SetterFunction && SetterFunction->NumParms >= 1)
 		{
-			UFunction* SetterFunction = Object.FindFunction(FunctionName);
-			if (SetterFunction && SetterFunction->NumParms >= 1)
-			{
-				PropAndFunction.SetterFunction = SetterFunction;
-			}
+			PropAndFunction.SetterFunction = SetterFunction;
 		}
 
 		UFunction* NotifyFunction = NotifyFunctionName != NAME_None ? Object.FindFunction(NotifyFunctionName) : nullptr;
@@ -1518,7 +1423,7 @@ FProperty* FTrackInstancePropertyBindings::GetProperty(const UObject& Object)
 bool FTrackInstancePropertyBindings::HasValidBinding(const UObject& Object)
 {
 	FResolvedPropertyAndFunction PropAndFunction = FindOrAdd(Object);
-	return PropAndFunction.ResolvedProperty.GetValidProperty() || PropAndFunction.ResolvedProperty.HasValidCustomProperty();
+	return PropAndFunction.ResolvedProperty.GetValidProperty() != nullptr;
 }
 
 const UStruct* FTrackInstancePropertyBindings::GetPropertyStruct(const UObject& Object)
@@ -1532,10 +1437,6 @@ const UStruct* FTrackInstancePropertyBindings::GetPropertyStruct(const UObject& 
 			return StructProperty->Struct;
 		}
 		return nullptr;
-	}
-	else if (PropAndFunction.ResolvedProperty.HasValidCustomProperty())
-	{
-		return PropAndFunction.ResolvedProperty.CustomProperty.Property.PropertyStruct;
 	}
 
 	return nullptr;
@@ -1560,13 +1461,6 @@ int64 FTrackInstancePropertyBindings::GetCurrentValueForEnum(const UObject& Obje
 		{
 			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
 		}
-	}
-	else if (PropAndFunction.ResolvedProperty.HasValidCustomProperty())
-	{
-		// NOTE: custom handlers must always use uint8 values for enums.
-		const FCustomProperty& CustomProperty = PropAndFunction.ResolvedProperty.CustomProperty;
-		void* ValueAddr = CustomProperty.Handler->ContainerPtrToValuePtr(PropAndFunction.ResolvedProperty.ContainerAddress, CustomProperty.Property);
-		return (int64)(*(uint8*)ValueAddr);
 	}
 
 	return 0;
@@ -1598,12 +1492,6 @@ template<> void FTrackInstancePropertyBindings::CallFunction<bool>(UObject& InRu
 			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FBoolProperty::StaticClass()->GetName());
 		}
 	}
-	else if (PropAndFunction.ResolvedProperty.HasValidCustomProperty())
-	{
-		// NOTE: custom boolean properties should never be bitfields.
-		bool* ValuePtr = PropAndFunction.ResolvedProperty.GetPropertyAddress<bool>();
-		*ValuePtr = PropertyValue;
-	}
 
 	if (UFunction* NotifyFunction = PropAndFunction.NotifyFunction.Get())
 	{
@@ -1626,13 +1514,6 @@ template<> bool FTrackInstancePropertyBindings::TryGetPropertyValue<bool>(const 
 			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FBoolProperty::StaticClass()->GetName());
 		}
 	}
-	else if (ResolvedProperty.HasValidCustomProperty())
-	{
-		// NOTE: custom boolean properties should never be bitfields.
-		const FCustomProperty& CustomProperty = ResolvedProperty.CustomProperty;
-		const void* ValuePtr = CustomProperty.Handler->ContainerPtrToValuePtr(ResolvedProperty.ContainerAddress, CustomProperty.Property);
-		OutValue = *(bool*)ValuePtr;
-	}
 
 	return false;
 }
@@ -1648,13 +1529,6 @@ template<> void FTrackInstancePropertyBindings::SetCurrentValue<bool>(UObject& O
 			uint8* ValuePtr = BoolProperty->ContainerPtrToValuePtr<uint8>(PropAndFunction.ResolvedProperty.ContainerAddress);
 			BoolProperty->SetPropertyValue(ValuePtr, InValue);
 		}
-	}
-	else if (PropAndFunction.ResolvedProperty.HasValidCustomProperty())
-	{
-		// NOTE: custom boolean properties should never be bitfields.
-		const FCustomProperty& CustomProperty = PropAndFunction.ResolvedProperty.CustomProperty;
-		void* ValuePtr = CustomProperty.Handler->ContainerPtrToValuePtr(PropAndFunction.ResolvedProperty.ContainerAddress, CustomProperty.Property);
-		*(bool*)ValuePtr = InValue;
 	}
 
 	if (UFunction* NotifyFunction = PropAndFunction.NotifyFunction.Get())
@@ -1689,13 +1563,6 @@ template<> void FTrackInstancePropertyBindings::CallFunction<UObject*>(UObject& 
 			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FObjectPropertyBase::StaticClass()->GetName());
 		}
 	}
-	else if (PropAndFunction.ResolvedProperty.HasValidCustomProperty())
-	{
-		// NOTE: custom handlers must treat object pointers as TObjectPtr<T>. Any type fits, since the templated
-		// smart object pointers are covariant.
-		TObjectPtr<UObject>* ValuePtr = PropAndFunction.ResolvedProperty.GetPropertyAddress<TObjectPtr<UObject>>();
-		(*ValuePtr) = PropertyValue;
-	}
 
 	if (UFunction* NotifyFunction = PropAndFunction.NotifyFunction.Get())
 	{
@@ -1718,14 +1585,6 @@ template<> bool FTrackInstancePropertyBindings::TryGetPropertyValue<UObject*>(co
 			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FObjectPropertyBase::StaticClass()->GetName());
 		}
 	}
-	else if (ResolvedProperty.HasValidCustomProperty())
-	{
-		// NOTE: custom handlers must treat object pointers as TObjectPtr<T>. Any type fits, since the templated
-		// smart object pointers are covariant.
-		const FCustomProperty& CustomProperty = ResolvedProperty.CustomProperty;
-		const void* ValuePtr = CustomProperty.Handler->ContainerPtrToValuePtr(ResolvedProperty.ContainerAddress, CustomProperty.Property);
-		OutValue = ((TObjectPtr<UObject>*)ValuePtr)->Get();
-	}
 
 	return false;
 }
@@ -1741,14 +1600,6 @@ template<> void FTrackInstancePropertyBindings::SetCurrentValue<UObject*>(UObjec
 			uint8* ValuePtr = ObjectProperty->ContainerPtrToValuePtr<uint8>(PropAndFunction.ResolvedProperty.ContainerAddress);
 			ObjectProperty->SetObjectPropertyValue(ValuePtr, InValue);
 		}
-	}
-	else if (PropAndFunction.ResolvedProperty.HasValidCustomProperty())
-	{
-		// NOTE: custom handlers must treat object pointers as TObjectPtr<T>. Any type fits, since the templated
-		// smart object pointers are covariant.
-		const FCustomProperty& CustomProperty = PropAndFunction.ResolvedProperty.CustomProperty;
-		void* ValuePtr = CustomProperty.Handler->ContainerPtrToValuePtr(PropAndFunction.ResolvedProperty.ContainerAddress, CustomProperty.Property);
-		*(TObjectPtr<UObject>*)ValuePtr = InValue;
 	}
 
 	if (UFunction* NotifyFunction = PropAndFunction.NotifyFunction.Get())
