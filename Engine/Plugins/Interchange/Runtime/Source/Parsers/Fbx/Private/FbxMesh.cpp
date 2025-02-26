@@ -1171,19 +1171,27 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 				{
 					if (LayerElementMaterial)
 					{
+						int32 MaterialRemapIndex = 0;
 						switch (MaterialMappingMode)
 						{
 							// material index is stored in the IndexArray, not the DirectArray (which is irrelevant with 2009.1)
 							case FbxLayerElement::eAllSame:
 							{
-								MaterialIndex = MaterialRemap[LayerElementMaterial->GetIndexArray().GetAt(0)];
+								MaterialRemapIndex = LayerElementMaterial->GetIndexArray().GetAt(0);
 							}
 							break;
 							case FbxLayerElement::eByPolygon:
 							{
-								MaterialIndex = MaterialRemap[LayerElementMaterial->GetIndexArray().GetAt(PolygonIndex)];
+								MaterialRemapIndex = LayerElementMaterial->GetIndexArray().GetAt(PolygonIndex);
 							}
 							break;
+						}
+
+						// Follows same behaviour as Legacy Import, i.e. forces index to zero if negative.
+						MaterialIndex = 0;
+						if (MaterialRemap.IsValidIndex(MaterialRemapIndex))
+						{
+							MaterialIndex = MaterialRemap[MaterialRemapIndex];
 						}
 					}
 				}
