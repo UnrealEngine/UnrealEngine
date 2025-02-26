@@ -325,10 +325,7 @@ void FNaniteBuildAsyncCacheTask::EndCache(UE::DerivedData::FCacheGetValueRespons
 				FSharedBuffer RecordData = Value.GetData().Decompress();
 				FMemoryReaderView Ar(RecordData, /*bIsPersistent*/ true);
 				Data->ResourcesPtr->Serialize(Ar, DisplacedMesh, /*bCooked*/ false);
-
-				FStaticMeshSectionArray SMSections;
-				Ar << SMSections;
-				Data->MeshSections = Nanite::BuildMeshSections(SMSections);
+				Ar << Data->MeshSections;
 
 				// The initialization of the resources is done by FNaniteDisplacedMeshCompilingManager to avoid race conditions
 			}
@@ -352,9 +349,7 @@ void FNaniteBuildAsyncCacheTask::EndCache(UE::DerivedData::FCacheGetValueRespons
 				TArray64<uint8> RecordData;
 				FMemoryWriter64 Ar(RecordData, /*bIsPersistent*/ true);
 				Data->ResourcesPtr->Serialize(Ar, DisplacedMesh, /*bCooked*/ false);
-
-				FStaticMeshSectionArray SMSections = Nanite::BuildStaticMeshSections(Data->MeshSections);
-				Ar << SMSections;
+				Ar << Data->MeshSections;
 
 				GetCache().PutValue({ {Name, Key, FValue::Compress(MakeSharedBufferFromArray(MoveTemp(RecordData)))} }, Owner);
 
@@ -442,17 +437,16 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 
 	TArray<TArray<uint32>> PerSectionIndices;
 	PerSectionIndices.AddDefaulted(MeshDescription.PolygonGroups().Num());
-
-	FStaticMeshSectionArray StaticMeshSections;
-	StaticMeshSections.Empty(MeshDescription.PolygonGroups().Num());
+	InputMeshData.Sections.Empty(MeshDescription.PolygonGroups().Num());
 
 	FBoxSphereBounds MeshBounds;
+
 	UE::Private::StaticMeshBuilder::BuildVertexBuffer(
 		BaseMesh,
 		MeshDescription,
 		BuildSettings,
 		WedgeMap,
-		StaticMeshSections,
+		InputMeshData.Sections,
 		PerSectionIndices,
 		InputMeshData.Vertices,
 		MeshDescriptionHelper.GetOverlappingCorners(),
@@ -477,7 +471,7 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	bool bNeeds32BitIndices = false;
 	UE::Private::StaticMeshBuilder::BuildCombinedSectionIndices(
 		PerSectionIndices,
-		StaticMeshSections,
+		InputMeshData.Sections,
 		InputMeshData.TriangleIndices,
 		bNeeds32BitIndices
 	);
@@ -486,8 +480,6 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	{
 		return false;
 	}
-
-	InputMeshData.Sections = Nanite::BuildMeshSections(StaticMeshSections);
 
 	// Nanite build requires the section material indices to have already been resolved from the SectionInfoMap
 	// as the indices are baked into the FMaterialTriangles.
@@ -499,17 +491,15 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	{
 		InputMeshData.MaterialIndices.Reserve( InputMeshData.TriangleIndices.Num() / 3 );
 
-		for (const Nanite::FMeshDataSection& Section : InputMeshData.Sections)
+		for (FStaticMeshSection& Section : InputMeshData.Sections)
 		{
 			if (Section.NumTriangles > 0)
 			{
 				Data->MeshSections.Add(Section);
 			}
 
-			for (uint32 TriIndex = 0; TriIndex < Section.NumTriangles; ++TriIndex)
-			{
-				InputMeshData.MaterialIndices.Add(Section.MaterialIndex);
-			}
+			for( uint32 i = 0; i < Section.NumTriangles; i++ )
+				InputMeshData.MaterialIndices.Add( Section.MaterialIndex );
 		}
 	}
 
@@ -691,20 +681,14 @@ void UNaniteDisplacedMesh::Serialize(FArchive& Ar)
 
 			FNaniteData& CookedData = CacheDerivedData(Ar.CookingTarget());
 			CookedData.ResourcesPtr->Serialize(Ar, this, /*bCooked*/ true);
-
-			FStaticMeshSectionArray SMSections;
-			SMSections = Nanite::BuildStaticMeshSections(CookedData.MeshSections);
-			Ar << SMSections;
+			Ar << CookedData.MeshSections;
 		}
 		else
 	#endif
 		{
 			InitNaniteResources(Data.ResourcesPtr);
 			Data.ResourcesPtr->Serialize(Ar, this, /*bCooked*/ true);
-
-			FStaticMeshSectionArray SMSections;
-			Ar << SMSections;
-			Data.MeshSections = Nanite::BuildMeshSections(SMSections);
+			Ar << Data.MeshSections;
 		}
 	}
 }

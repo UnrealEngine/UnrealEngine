@@ -6,17 +6,17 @@
 #include "Math/Bounds.h"
 #include "ClusterDAG.h"
 
+struct FStaticMeshSection;
+
 namespace Nanite
 {
-
-struct FMeshDataSection;
 
 /** Intermediate representation of the Nanite mesh data for building. */
 struct FIntermediateResources
 {
 	FClusterDAG	ClusterDAG;
 
-	TArray<FMeshDataSection> Sections;
+	TArray<FStaticMeshSection> Sections;
 	
 	float	SurfaceArea				= 0.0f;	// Only used for computing relative error for fallback and trim.
 

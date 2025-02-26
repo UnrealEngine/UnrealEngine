@@ -102,7 +102,7 @@ public:
 		FInputAssemblyData* InputAssemblyData) override;
 
 	virtual bool BuildMaterialIndices(
-		const FMeshDataSectionArray& SectionArray,
+		const FStaticMeshSectionArray& SectionArray,
 		const uint32 TriangleCount,
 		TArray<int32>& OutMaterialIndices) override;
 };
@@ -233,7 +233,7 @@ static float BuildCoarseRepresentation(
 	const FClusterDAG& ClusterDAG,
 	FMeshBuildVertexData& Verts,
 	TArray<uint32>& Indexes,
-	FMeshDataSectionArray& Sections,
+	FStaticMeshSectionArray& Sections,
 	uint8& NumTexCoords,
 	uint32 TargetNumTris,
 	float TargetError,
@@ -263,15 +263,13 @@ static float BuildCoarseRepresentation(
 	// Don't use the old weights for LOD0 since they change the error calculation and hence, change the meaning of TargetError.
 	const float OutError = CoarseRepresentation.Simplify( ClusterDAG, TargetNumTris, TargetError, FMath::Min( TargetNumTris, 256u ), RayTracingFallbackBuildSettings );
 
-	FMeshDataSectionArray OldSections = Sections;
-
-	const uint8 NumBoneInfluences = CoarseRepresentation.VertexFormat.NumBoneInfluences;
+	FStaticMeshSectionArray OldSections = Sections;
 
 	// Need to update coarse representation UV count to match new data.
 	NumTexCoords = CoarseRepresentation.VertexFormat.NumTexCoords;
 
 	// Rebuild vertex data
-	Verts.Empty(CoarseRepresentation.NumVerts, NumTexCoords, NumBoneInfluences);
+	Verts.Empty(CoarseRepresentation.NumVerts, NumTexCoords);
 
 	for( uint32 Iter = 0, Num = CoarseRepresentation.NumVerts; Iter < Num; ++Iter )
 	{
@@ -288,20 +286,6 @@ static float BuildCoarseRepresentation(
 				Verts.UVs[UVIndex].Emplace( UVs[UVIndex].ContainsNaN() ? FVector2f::ZeroVector : UVs[UVIndex] );
 			}
 		}
-
-		if (NumBoneInfluences > 0)
-		{
-			const FVector2f* BoneInfluences = CoarseRepresentation.GetBoneInfluences(Iter);
-			for (uint32 InfluenceIndex = 0; InfluenceIndex < NumBoneInfluences; ++InfluenceIndex)
-			{
-				const uint32 BoneIndex	= (uint32)BoneInfluences[InfluenceIndex].X;
-				const float fBoneWeight = BoneInfluences[InfluenceIndex].Y;
-				const uint32 BoneWeight = FMath::RoundToInt(fBoneWeight);
-
-				Verts.BoneIndices[InfluenceIndex].Emplace(uint16(BoneIndex));
-				Verts.BoneWeights[InfluenceIndex].Emplace(uint16(BoneWeight));
-			}
-		}
 		
 		if( CoarseRepresentation.VertexFormat.bHasColors )
 		{
@@ -315,7 +299,7 @@ static float BuildCoarseRepresentation(
 
 	// Rebuild section data.
 	Sections.Reset( CoarseRepresentation.MaterialRanges.Num() );
-	for( const FMeshDataSection& OldSection : OldSections )
+	for( const FStaticMeshSection& OldSection : OldSections )
 	{
 		// Add new sections based on the computed material ranges
 		// Enforce the same material order as OldSections
@@ -327,7 +311,7 @@ static float BuildCoarseRepresentation(
 		if( FoundRange )
 		{
 			// Copy properties from original mesh sections.
-			FMeshDataSection Section( OldSection );
+			FStaticMeshSection Section( OldSection );
 
 			// Range of vertices and indices used when rendering this section.
 			Section.FirstIndex = FoundRange->RangeStart * 3;
@@ -337,7 +321,7 @@ static float BuildCoarseRepresentation(
 
 			for( uint32 TriIndex = FoundRange->RangeStart; TriIndex < FoundRange->RangeStart + FoundRange->RangeLength; TriIndex++ )
 			{
-				for( int32 k = 0; k < 3; k++ )
+				for( int k = 0; k < 3; k++ )
 				{
 					Section.MinVertexIndex = FMath::Min( Section.MinVertexIndex, CoarseRepresentation.Indexes[ TriIndex * 3 + k ] );
 					Section.MaxVertexIndex = FMath::Max( Section.MaxVertexIndex, CoarseRepresentation.Indexes[ TriIndex * 3 + k ] );
@@ -568,17 +552,15 @@ static void BuildFallbackMesh(
 	{
 		// Create a flat list of empty mesh sections, which will then be filled in after the simplification
 		auto MergeSectionArray = [&Dest = OutFallbackMeshData.Sections](
-			const TConstArrayView<FMeshDataSection>& Other,
+			const TConstArrayView<FStaticMeshSection>& Other,
 			const FMaterialRemapTable* Remap = nullptr)
 			{
-				for (const FMeshDataSection& OtherSection : Other)
+				for (const FStaticMeshSection& OtherSection : Other)
 				{
 					const int32 MaterialIndex = Remap ? (*Remap)[OtherSection.MaterialIndex] : OtherSection.MaterialIndex;
-					if (!Dest.ContainsByPredicate([MaterialIndex](const FMeshDataSection& S) { return S.MaterialIndex == MaterialIndex; }))
+					if (!Dest.ContainsByPredicate([MaterialIndex](const FStaticMeshSection& S) { return S.MaterialIndex == MaterialIndex; }))
 					{
-						FMeshDataSection& NewSection = Dest.Emplace_GetRef(OtherSection);
-						FMemory::Memzero(NewSection);
-
+						FStaticMeshSection& NewSection = Dest.Emplace_GetRef(OtherSection);
 						NewSection.MaterialIndex = MaterialIndex;
 						NewSection.FirstIndex = 0;
 						NewSection.NumTriangles = 0;
@@ -598,7 +580,7 @@ static void BuildFallbackMesh(
 			}
 		}
 
-		FMeshDataSectionArray FallbackSections = OutFallbackMeshData.Sections;
+		FStaticMeshSectionArray FallbackSections = OutFallbackMeshData.Sections;
 		const float ReductionError = BuildCoarseRepresentation(
 			Intermediate.ClusterDAG,
 			OutFallbackMeshData.Vertices,
@@ -613,11 +595,11 @@ static void BuildFallbackMesh(
 		// Fixup mesh section info with new coarse mesh ranges, while respecting original ordering and keeping materials
 		// that do not end up with any assigned triangles (due to decimation process).
 
-		for (FMeshDataSection& Section : OutFallbackMeshData.Sections)
+		for (FStaticMeshSection& Section : OutFallbackMeshData.Sections)
 		{
 			// For each section info, try to find a matching entry in the coarse version.
-			const FMeshDataSection* FallbackSection = FallbackSections.FindByPredicate(
-				[&Section](const FMeshDataSection& CoarseSectionIter)
+			const FStaticMeshSection* FallbackSection = FallbackSections.FindByPredicate(
+				[&Section](const FStaticMeshSection& CoarseSectionIter)
 				{
 					return CoarseSectionIter.MaterialIndex == Section.MaterialIndex;
 				});
@@ -773,7 +755,7 @@ bool FBuilderModule::Build(
 	return true;
 }
 
-bool FBuilderModule::BuildMaterialIndices(const FMeshDataSectionArray& SectionArray, const uint32 TriangleCount, TArray<int32>& OutMaterialIndices)
+bool FBuilderModule::BuildMaterialIndices(const FStaticMeshSectionArray& SectionArray, const uint32 TriangleCount, TArray<int32>& OutMaterialIndices)
 {
 	if (SectionArray.IsEmpty() || SectionArray.Num() > MaxSectionArraySize)
 	{
@@ -787,7 +769,7 @@ bool FBuilderModule::BuildMaterialIndices(const FMeshDataSectionArray& SectionAr
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::BuildSections);
 		for (int32 SectionIndex = 0; SectionIndex < SectionArray.Num(); SectionIndex++)
 		{
-			const FMeshDataSection& Section = SectionArray[SectionIndex];
+			const FStaticMeshSection& Section = SectionArray[SectionIndex];
 			checkSlow(Section.MaterialIndex != INDEX_NONE);
 			for (uint32 Tri = 0; Tri < Section.NumTriangles; ++Tri)
 			{

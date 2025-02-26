@@ -3,11 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Containers/IndirectArray.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "StaticMeshResources.h"
-#include "Rendering/NaniteResources.h"
 #include "Math/Bounds.h"
 
 struct FMeshBuildVertexView;
@@ -83,7 +81,7 @@ public:
 		TArray<uint32> TriangleIndices;
 		TArray<uint32> TriangleCounts;
 		TArray<int32>  MaterialIndices;
-		FMeshDataSectionArray Sections;
+		FStaticMeshSectionArray Sections;
 		FBounds3f VertexBounds;
 		uint8 NumTexCoords = 0;
 		uint8 NumBoneInfluences = 0;
@@ -95,7 +93,7 @@ public:
 	{
 		FMeshBuildVertexData Vertices;
 		TArray<uint32> TriangleIndices;
-		FMeshDataSectionArray Sections;
+		FStaticMeshSectionArray Sections;
 	};
 
 	virtual FAssemblyPartResourceRef BuildAssemblyPart(
@@ -118,7 +116,7 @@ public:
 	}
 
 	virtual bool BuildMaterialIndices(
-		const FMeshDataSectionArray& SectionArray,
+		const FStaticMeshSectionArray& SectionArray,
 		const uint32 TriangleCount,
 		TArray<int32>& OutMaterialIndices)
 	{

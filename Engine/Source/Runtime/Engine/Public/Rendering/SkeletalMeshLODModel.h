@@ -16,6 +16,46 @@
 #include "Serialization/BulkData.h"
 #include "SkeletalMeshTypes.h"
 
+//
+//	FSoftSkinVertex
+//
+
+struct FSoftSkinVertex
+{
+	FVector3f			Position;
+
+	// Tangent, U-direction
+	FVector3f			TangentX;
+	// Binormal, V-direction
+	FVector3f			TangentY;
+	// Normal
+	FVector4f			TangentZ;
+
+	// UVs
+	FVector2f		UVs[MAX_TEXCOORDS];
+	// VertexColor
+	FColor			Color;
+	FBoneIndexType	InfluenceBones[MAX_TOTAL_INFLUENCES];
+	uint16			InfluenceWeights[MAX_TOTAL_INFLUENCES];
+
+	/** If this vert is rigidly weighted to a bone, return true and the bone index. Otherwise return false. */
+	ENGINE_API bool GetRigidWeightBone(FBoneIndexType& OutBoneIndex) const;
+
+	/** Returns the maximum weight of any bone that influences this vertex. */
+	ENGINE_API uint16 GetMaximumWeight() const;
+
+	/**
+	* Serializer
+	*
+	* @param Ar - archive to serialize with
+	* @param V - vertex to serialize
+	* @return archive that was used
+	*/
+	friend FArchive& operator<<(FArchive& Ar, FSoftSkinVertex& V);
+};
+
+
+
 /**
 * A set of skeletal mesh triangles which use the same material
 */
@@ -192,13 +232,6 @@ struct FSkelMeshSection
 	// Serialization.
 	friend FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S);
 	static void DeclareCustomVersions(FArchive& Ar);
-};
-
-class FSkelMeshSectionArray : public TArray<FSkelMeshSection, TInlineAllocator<1>>
-{
-	using Super = TArray<FSkelMeshSection, TInlineAllocator<1>>;
-public:
-	using Super::Super;
 };
 
 /**

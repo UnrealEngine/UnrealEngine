@@ -778,17 +778,10 @@ UStaticMesh* FMeshUtilities::ConvertMeshesToStaticMesh(const TArray<UMeshCompone
 * will be destroyed during this process!
 * @param LODModel				Upon return contains a renderable skeletal mesh LOD model.
 * @param RefSkeleton			The reference skeleton associated with the model.
-* @param Chunks					Skinned mesh chunks from which to build the renderable model.
-* @param PointToOriginalMap		Maps a vertex's RawPointIdx to its index at import time.
-* @param bCacheOptimize			Whether or not to cache optimize the index buffer in each section.
+* @param Chunks				Skinned mesh chunks from which to build the renderable model.
+* @param PointToOriginalMap	Maps a vertex's RawPointIdx to its index at import time.
 */
-void FMeshUtilities::BuildSkeletalModelFromChunks(
-	FSkeletalMeshLODModel& LODModel,
-	const FReferenceSkeleton& RefSkeleton,
-	TArray<FSkinnedMeshChunk*>& Chunks,
-	const TArray<int32>& PointToOriginalMap,
-	bool bCacheOptimize
-)
+void FMeshUtilities::BuildSkeletalModelFromChunks(FSkeletalMeshLODModel& LODModel, const FReferenceSkeleton& RefSkeleton, TArray<FSkinnedMeshChunk*>& Chunks, const TArray<int32>& PointToOriginalMap)
 {
 #if WITH_EDITORONLY_DATA
 	// Clear out any data currently held in the LOD model.
@@ -849,10 +842,7 @@ void FMeshUtilities::BuildSkeletalModelFromChunks(
 		TArray<uint32>& ChunkIndices = SrcChunk->Indices;
 
 		// Reorder the section index buffer for better vertex cache efficiency.
-		if (bCacheOptimize)
-		{
-			CacheOptimizeIndexBuffer(ChunkIndices);
-		}
+		CacheOptimizeIndexBuffer(ChunkIndices);
 
 		// Calculate the number of triangles in the section.  Note that CacheOptimize may change the number of triangles in the index buffer!
 		Section.NumTriangles = ChunkIndices.Num() / 3;
@@ -3149,7 +3139,47 @@ bool FMeshUtilities::GenerateStaticMeshLODs(UStaticMesh* StaticMesh, const FStat
 	return false;
 }
 
-class SkeletalMeshBuildData
+class IMeshBuildData
+{
+public:
+	virtual ~IMeshBuildData() { }
+
+	virtual uint32 GetWedgeIndex(uint32 FaceIndex, uint32 TriIndex) = 0;
+	virtual uint32 GetVertexIndex(uint32 WedgeIndex) = 0;
+	virtual uint32 GetVertexIndex(uint32 FaceIndex, uint32 TriIndex) = 0;
+	virtual FVector3f GetVertexPosition(uint32 WedgeIndex) = 0;
+	virtual FVector3f GetVertexPosition(uint32 FaceIndex, uint32 TriIndex) = 0;
+	virtual FVector2f GetVertexUV(uint32 FaceIndex, uint32 TriIndex, uint32 UVIndex) = 0;
+	virtual uint32 GetFaceSmoothingGroups(uint32 FaceIndex) = 0;
+
+	virtual uint32 GetNumFaces() = 0;
+	virtual uint32 GetNumWedges() = 0;
+
+	virtual TArray<FVector3f>& GetTangentArray(uint32 Axis) = 0;
+	virtual void ValidateTangentArraySize() = 0;
+
+	virtual SMikkTSpaceInterface* GetMikkTInterface() = 0;
+	virtual void* GetMikkTUserData() = 0;
+
+	const IMeshUtilities::MeshBuildOptions& BuildOptions;
+	TArray<FText>* OutWarningMessages;
+	TArray<FName>* OutWarningNames;
+	bool bTooManyVerts;
+
+protected:
+	IMeshBuildData(
+		const IMeshUtilities::MeshBuildOptions& InBuildOptions,
+		TArray<FText>* InWarningMessages,
+		TArray<FName>* InWarningNames)
+		: BuildOptions(InBuildOptions)
+		, OutWarningMessages(InWarningMessages)
+		, OutWarningNames(InWarningNames)
+		, bTooManyVerts(false)
+	{
+	}
+};
+
+class SkeletalMeshBuildData final : public IMeshBuildData
 {
 public:
 	SkeletalMeshBuildData(
@@ -3163,7 +3193,8 @@ public:
 		const IMeshUtilities::MeshBuildOptions& InBuildOptions,
 		TArray<FText>* InWarningMessages,
 		TArray<FName>* InWarningNames)
-		: MikkTUserData(InWedges, InFaces, InPoints, InBuildOptions.bComputeNormals, TangentX, TangentY, TangentZ)
+		: IMeshBuildData(InBuildOptions, InWarningMessages, InWarningNames)
+		, MikkTUserData(InWedges, InFaces, InPoints, InBuildOptions.bComputeNormals, TangentX, TangentY, TangentZ)
 		, LODModel(InLODModel)
 		, RefSkeleton(InRefSkeleton)
 		, Influences(InInfluences)
@@ -3171,10 +3202,6 @@ public:
 		, Faces(InFaces)
 		, Points(InPoints)
 		, PointToOriginalMap(InPointToOriginalMap)
-		, BuildOptions(InBuildOptions)
-		, OutWarningMessages(InWarningMessages)
-		, OutWarningNames(InWarningNames)
-		, bTooManyVerts(false)
 	{
 		MikkTInterface.m_getNormal = MikkGetNormal_Skeletal;
 		MikkTInterface.m_getNumFaces = MikkGetNumFaces_Skeletal;
@@ -3198,7 +3225,6 @@ public:
 				TangentZ.AddZeroed(Wedges.Num());
 			}
 
-			// TODO: Does Nanite even use this data? Likely only with explicit tangents!
 			for (const SkeletalMeshImportData::FMeshFace& MeshFace : Faces)
 			{
 				for (int32 CornerIndex = 0; CornerIndex < 3; ++CornerIndex)
@@ -3218,52 +3244,52 @@ public:
 		}
 	}
 
-	inline uint32 GetWedgeIndex(uint32 FaceIndex, uint32 TriIndex) const
+	virtual uint32 GetWedgeIndex(uint32 FaceIndex, uint32 TriIndex) override
 	{
 		return Faces[FaceIndex].iWedge[TriIndex];
 	}
 
-	inline uint32 GetVertexIndex(uint32 WedgeIndex) const
+	virtual uint32 GetVertexIndex(uint32 WedgeIndex) override
 	{
 		return Wedges[WedgeIndex].iVertex;
 	}
 
-	inline uint32 GetVertexIndex(uint32 FaceIndex, uint32 TriIndex) const
+	virtual uint32 GetVertexIndex(uint32 FaceIndex, uint32 TriIndex) override
 	{
 		return Wedges[Faces[FaceIndex].iWedge[TriIndex]].iVertex;
 	}
 
-	inline const FVector3f& GetVertexPosition(uint32 WedgeIndex) const
+	virtual FVector3f GetVertexPosition(uint32 WedgeIndex) override
 	{
 		return Points[Wedges[WedgeIndex].iVertex];
 	}
 
-	inline const FVector3f& GetVertexPosition(uint32 FaceIndex, uint32 TriIndex) const
+	virtual FVector3f GetVertexPosition(uint32 FaceIndex, uint32 TriIndex) override
 	{
 		return Points[Wedges[Faces[FaceIndex].iWedge[TriIndex]].iVertex];
 	}
 
-	inline const FVector2f& GetVertexUV(uint32 FaceIndex, uint32 TriIndex, uint32 UVIndex) const
+	virtual FVector2f GetVertexUV(uint32 FaceIndex, uint32 TriIndex, uint32 UVIndex) override
 	{
 		return Wedges[Faces[FaceIndex].iWedge[TriIndex]].UVs[UVIndex];
 	}
 
-	inline uint32 GetFaceSmoothingGroups(uint32 FaceIndex) const
+	virtual uint32 GetFaceSmoothingGroups(uint32 FaceIndex)
 	{
 		return Faces[FaceIndex].SmoothingGroups;
 	}
 
-	inline uint32 GetNumFaces() const
+	virtual uint32 GetNumFaces() override
 	{
 		return Faces.Num();
 	}
 
-	inline uint32 GetNumWedges() const
+	virtual uint32 GetNumWedges() override
 	{
 		return Wedges.Num();
 	}
 
-	inline TArray<FVector3f>& GetTangentArray(uint32 Axis)
+	virtual TArray<FVector3f>& GetTangentArray(uint32 Axis) override
 	{
 		if (Axis == 0)
 		{
@@ -3277,19 +3303,19 @@ public:
 		return TangentZ;
 	}
 
-	inline void ValidateTangentArraySize() const
+	virtual void ValidateTangentArraySize() override
 	{
 		check(TangentX.Num() == Wedges.Num());
 		check(TangentY.Num() == Wedges.Num());
 		check(TangentZ.Num() == Wedges.Num());
 	}
 
-	inline SMikkTSpaceInterface* GetMikkTInterface()
+	virtual SMikkTSpaceInterface* GetMikkTInterface() override
 	{
 		return &MikkTInterface;
 	}
 
-	inline void* GetMikkTUserData()
+	virtual void* GetMikkTUserData() override
 	{
 		return (void*)&MikkTUserData;
 	}
@@ -3309,11 +3335,6 @@ public:
 	const TArray<SkeletalMeshImportData::FMeshFace>& Faces;
 	const TArray<FVector3f>& Points;
 	const TArray<int32>& PointToOriginalMap;
-
-	const IMeshUtilities::MeshBuildOptions& BuildOptions;
-	TArray<FText>* OutWarningMessages;
-	TArray<FName>* OutWarningNames;
-	bool bTooManyVerts;
 };
 
 class FSkeletalMeshUtilityBuilder
@@ -3327,12 +3348,12 @@ public:
 public:
 	void Skeletal_FindOverlappingCorners(
 		FOverlappingCorners& OutOverlappingCorners,
-		SkeletalMeshBuildData& BuildData,
+		IMeshBuildData* BuildData,
 		float ComparisonThreshold
 		)
 	{
-		int32 NumFaces = BuildData.GetNumFaces();
-		int32 NumWedges = BuildData.GetNumWedges();
+		int32 NumFaces = BuildData->GetNumFaces();
+		int32 NumWedges = BuildData->GetNumWedges();
 		check(NumFaces * 3 <= NumWedges);
 
 		// Create a list of vertex Z/index pairs
@@ -3342,8 +3363,8 @@ public:
 		{
 			for (int32 TriIndex = 0; TriIndex < 3; ++TriIndex)
 			{
-				uint32 Index = BuildData.GetWedgeIndex(FaceIndex, TriIndex);
-				new(VertIndexAndZ)FIndexAndZ(Index, BuildData.GetVertexPosition(Index));
+				uint32 Index = BuildData->GetWedgeIndex(FaceIndex, TriIndex);
+				new(VertIndexAndZ)FIndexAndZ(Index, BuildData->GetVertexPosition(Index));
 			}
 		}
 
@@ -3361,8 +3382,8 @@ public:
 				if (FMath::Abs(VertIndexAndZ[j].Z - VertIndexAndZ[i].Z) > ComparisonThreshold)
 					break; // can't be any more dups
 
-				const FVector3f& PositionA = BuildData.GetVertexPosition(VertIndexAndZ[i].Index);
-				const FVector3f& PositionB = BuildData.GetVertexPosition(VertIndexAndZ[j].Index);
+				FVector3f PositionA = BuildData->GetVertexPosition(VertIndexAndZ[i].Index);
+				FVector3f PositionB = BuildData->GetVertexPosition(VertIndexAndZ[j].Index);
 
 				if (PointsEqual(PositionA, PositionB, ComparisonThreshold))
 				{
@@ -3378,58 +3399,49 @@ public:
 		TArray<FVector3f>& TriangleTangentX,
 		TArray<FVector3f>& TriangleTangentY,
 		TArray<FVector3f>& TriangleTangentZ,
-		SkeletalMeshBuildData& BuildData,
+		IMeshBuildData* BuildData,
 		float ComparisonThreshold
 		)
 	{
-		int32 NumTriangles = BuildData.GetNumFaces();
-		TriangleTangentX.Reset(NumTriangles);
-		TriangleTangentY.Reset(NumTriangles);
-		TriangleTangentZ.Reset(NumTriangles);
+		int32 NumTriangles = BuildData->GetNumFaces();
+		TriangleTangentX.Empty(NumTriangles);
+		TriangleTangentY.Empty(NumTriangles);
+		TriangleTangentZ.Empty(NumTriangles);
 
 		//Currently GetSafeNormal do not support 0.0f threshold properly
 		float RealComparisonThreshold = FMath::Max(ComparisonThreshold, FLT_MIN);
-		
 		TArray<FVector3f> TriangleTangents;
-		TriangleTangents.Reserve(NumTriangles * 3);
-
 		for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; TriangleIndex++)
 		{
-			const FVector3f& Position0 = BuildData.GetVertexPosition(TriangleIndex, 0);
-			const FVector3f& Position1 = BuildData.GetVertexPosition(TriangleIndex, 1);
-			const FVector3f& Position2 = BuildData.GetVertexPosition(TriangleIndex, 2);
-
 			const int32 UVIndex = 0;
-			const FVector2f& UV0 = FVector2f(BuildData.GetVertexUV(TriangleIndex, 0, UVIndex));
-			const FVector2f& UV1 = FVector2f(BuildData.GetVertexUV(TriangleIndex, 1, UVIndex));
-			const FVector2f& UV2 = FVector2f(BuildData.GetVertexUV(TriangleIndex, 2, UVIndex));
-
-			CalculateTriangleTangentInternal(Position0, UV0, Position1, UV1, Position2, UV2, TriangleTangents, RealComparisonThreshold);
-			checkSlow(TriangleTangents.Num() == 3);
-
+			FVector3f Positions[3];
+			FVector2f UVs[3];
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				Positions[Index] = BuildData->GetVertexPosition(TriangleIndex, Index);
+				UVs[Index] = FVector2f(BuildData->GetVertexUV(TriangleIndex, Index, UVIndex));	// LWC_TODO: Precision loss
+			}
+			
+			CalculateTriangleTangentInternal(Positions[0], UVs[0], Positions[1], UVs[1], Positions[2], UVs[2], TriangleTangents, RealComparisonThreshold);
+			check(TriangleTangents.Num() == 3);
 			TriangleTangentX.Add(TriangleTangents[0]);
 			TriangleTangentY.Add(TriangleTangents[1]);
 			TriangleTangentZ.Add(TriangleTangents[2]);
 		}
 	}
 
-	struct FAdjacentFaceContext
-	{
-		TMap<int32, int32> AdjacentFaceCommonVertices;
-	};
-
 	//This function add every triangles connected to the triangle queue.
 	//A connected triangle pair must share at least 1 vertex between the two triangles.
 	//If bConnectByEdge is true, the connected triangle must share at least one edge (two vertex index)
-	void AddAdjacentFace(SkeletalMeshBuildData& BuildData, TBitArray<>& FaceAdded, TMap<int32, TArray<int32>>& VertexIndexToAdjacentFaces, int32 FaceIndex, TArray<int32>& TriangleQueue, FAdjacentFaceContext& Context, const bool bConnectByEdge)
+	void AddAdjacentFace(IMeshBuildData* BuildData, TBitArray<>& FaceAdded, TMap<int32, TArray<int32>>& VertexIndexToAdjacentFaces, int32 FaceIndex, TArray<int32>& TriangleQueue, const bool bConnectByEdge)
 	{
-		checkSlow(FaceAdded.Num() == (int32)BuildData.GetNumFaces());
+		int32 NumFaces = (int32)BuildData->GetNumFaces();
+		check(FaceAdded.Num() == NumFaces);
 
-		Context.AdjacentFaceCommonVertices.Reset();
-
+		TMap<int32, int32> AdjacentFaceCommonVertices;
 		for (int32 Corner = 0; Corner < 3; Corner++)
 		{
-			int32 VertexIndex = BuildData.GetVertexIndex(FaceIndex, Corner);
+			int32 VertexIndex = BuildData->GetVertexIndex(FaceIndex, Corner);
 			TArray<int32>& AdjacentFaces = VertexIndexToAdjacentFaces.FindChecked(VertexIndex);
 			for (int32 AdjacentFaceArrayIndex = 0; AdjacentFaceArrayIndex < AdjacentFaces.Num(); ++AdjacentFaceArrayIndex)
 			{
@@ -3439,7 +3451,7 @@ public:
 					bool bAddConnected = !bConnectByEdge;
 					if (bConnectByEdge)
 					{
-						int32& AdjacentFaceCommonVerticeCount = Context.AdjacentFaceCommonVertices.FindOrAdd(AdjacentFaceIndex);
+						int32& AdjacentFaceCommonVerticeCount = AdjacentFaceCommonVertices.FindOrAdd(AdjacentFaceIndex);
 						AdjacentFaceCommonVerticeCount++;
 						//Is the connected triangles share 2 vertex index (one edge) not only one vertex
 						bAddConnected = AdjacentFaceCommonVerticeCount > 1;
@@ -3460,21 +3472,21 @@ public:
 	//We need to respect the island when we use the smooth group to compute the normals.
 	//Each island patch have its own smoothgroup data, there is no triangle connectivity possible between island patch.
 	//@Param bConnectByEdge: If true we need at least 2 vertex index (one edge) to connect 2 triangle. If false we just need one vertex index (bowtie)
-	void Skeletal_FillPolygonPatch(SkeletalMeshBuildData& BuildData, TArray<int32>& FaceIndexToPatchIndex, const bool bConnectByEdge)
+	void Skeletal_FillPolygonPatch(IMeshBuildData* BuildData, TArray<int32>& FaceIndexToPatchIndex, const bool bConnectByEdge)
 	{
-		int32 NumTriangles = BuildData.GetNumFaces();
+		int32 NumTriangles = BuildData->GetNumFaces();
 		check(FaceIndexToPatchIndex.Num() == NumTriangles);
 		
 		int32 PatchIndex = 0;
 
 		TMap<int32, TArray<int32>> VertexIndexToAdjacentFaces;
-		VertexIndexToAdjacentFaces.Reserve(NumTriangles*2);
+		VertexIndexToAdjacentFaces.Reserve(BuildData->GetNumFaces()*2);
 		for (int32 FaceIndex = 0; FaceIndex < NumTriangles; ++FaceIndex)
 		{
 			int32 WedgeOffset = FaceIndex * 3;
 			for (int32 Corner = 0; Corner < 3; Corner++)
 			{
-				int32 VertexIndex = BuildData.GetVertexIndex(FaceIndex, Corner);
+				int32 VertexIndex = BuildData->GetVertexIndex(FaceIndex, Corner);
 				TArray<int32>& AdjacentFaces = VertexIndexToAdjacentFaces.FindOrAdd(VertexIndex);
 				AdjacentFaces.AddUnique(FaceIndex);
 			}
@@ -3486,17 +3498,12 @@ public:
 
 		TArray<int32> TriangleQueue;
 		TriangleQueue.Reserve(100);
-
-		FAdjacentFaceContext FaceContext;
-		FaceContext.AdjacentFaceCommonVertices.Reserve(100);
-
 		for (int32 FaceIndex = 0; FaceIndex < NumTriangles; ++FaceIndex)
 		{
 			if (FaceAdded[FaceIndex])
 			{
 				continue;
 			}
-
 			TriangleQueue.Reset();
 			TriangleQueue.Add(FaceIndex); //Use a queue to avoid recursive function
 			FaceAdded[FaceIndex] = true;
@@ -3504,14 +3511,13 @@ public:
 			{
 				int32 CurrentTriangleIndex = TriangleQueue.Pop(EAllowShrinking::No);
 				FaceIndexToPatchIndex[CurrentTriangleIndex] = PatchIndex;
-
-				AddAdjacentFace(BuildData, FaceAdded, VertexIndexToAdjacentFaces, CurrentTriangleIndex, TriangleQueue, FaceContext, bConnectByEdge);
+				AddAdjacentFace(BuildData, FaceAdded, VertexIndexToAdjacentFaces, CurrentTriangleIndex, TriangleQueue, bConnectByEdge);
 			}
 			PatchIndex++;
 		}
 	}
 
-	bool IsTriangleMirror(SkeletalMeshBuildData& BuildData, const TArray<FVector3f>& TriangleTangentZ, const uint32 FaceIdxA, const uint32 FaceIdxB)
+	bool IsTriangleMirror(IMeshBuildData* BuildData, const TArray<FVector3f>& TriangleTangentZ, const uint32 FaceIdxA, const uint32 FaceIdxB)
 	{
 		if (FaceIdxA == FaceIdxB)
 		{
@@ -3519,12 +3525,12 @@ public:
 		}
 		for (int32 CornerA = 0; CornerA < 3; ++CornerA)
 		{
-			const FVector3f& CornerAPosition = BuildData.GetVertexPosition((FaceIdxA * 3) + CornerA);
+			const FVector3f& CornerAPosition = BuildData->GetVertexPosition((FaceIdxA * 3) + CornerA);
 			bool bFoundMatch = false;
 			for (int32 CornerB = 0; CornerB < 3; ++CornerB)
 			{
-				const FVector3f& CornerBPosition = BuildData.GetVertexPosition((FaceIdxB * 3) + CornerB);
-				if (PointsEqual(CornerAPosition, CornerBPosition, BuildData.BuildOptions.OverlappingThresholds))
+				const FVector3f& CornerBPosition = BuildData->GetVertexPosition((FaceIdxB * 3) + CornerB);
+				if (PointsEqual(CornerAPosition, CornerBPosition, BuildData->BuildOptions.OverlappingThresholds))
 				{
 					bFoundMatch = true;
 					break;
@@ -3546,17 +3552,17 @@ public:
 
 	void Skeletal_ComputeTangents(
 		const FString& SkeletalMeshName,
-		SkeletalMeshBuildData& BuildData,
+		IMeshBuildData* BuildData,
 		const FOverlappingCorners& OverlappingCorners
 		)
 	{
 		bool bBlendOverlappingNormals = true;
-		bool bIgnoreDegenerateTriangles = BuildData.BuildOptions.bRemoveDegenerateTriangles;
-		bool bComputeWeightedNormals = BuildData.BuildOptions.bComputeWeightedNormals;
-		bool bUseMikktSpace = BuildData.BuildOptions.bUseMikkTSpace && (BuildData.BuildOptions.bComputeNormals || BuildData.BuildOptions.bComputeTangents);
+		bool bIgnoreDegenerateTriangles = BuildData->BuildOptions.bRemoveDegenerateTriangles;
+		bool bComputeWeightedNormals = BuildData->BuildOptions.bComputeWeightedNormals;
+		bool bUseMikktSpace = BuildData->BuildOptions.bUseMikkTSpace && (BuildData->BuildOptions.bComputeNormals || BuildData->BuildOptions.bComputeTangents);
 		
-		int32 NumFaces = BuildData.GetNumFaces();
-		int32 NumWedges = BuildData.GetNumWedges();
+		int32 NumFaces = BuildData->GetNumFaces();
+		int32 NumWedges = BuildData->GetNumWedges();
 		check(NumFaces * 3 <= NumWedges);
 		
 		// Compute per-triangle tangents.
@@ -3578,9 +3584,9 @@ public:
 		const bool bConnectByEdge = true;
 		Skeletal_FillPolygonPatch(BuildData, FaceIndexToPatchIndex, bConnectByEdge);
 
-		TArray<FVector3f>& WedgeTangentX = BuildData.GetTangentArray(0);
-		TArray<FVector3f>& WedgeTangentY = BuildData.GetTangentArray(1);
-		TArray<FVector3f>& WedgeTangentZ = BuildData.GetTangentArray(2);
+		TArray<FVector3f>& WedgeTangentX = BuildData->GetTangentArray(0);
+		TArray<FVector3f>& WedgeTangentY = BuildData->GetTangentArray(1);
+		TArray<FVector3f>& WedgeTangentZ = BuildData->GetTangentArray(2);
 
 		// Declare these out here to avoid reallocations.
 		TArray<FFanFace> RelevantFacesForCorner[3];
@@ -3619,14 +3625,14 @@ public:
 				CornerTangentX[CornerIndex] = FVector3f::ZeroVector;
 				CornerTangentY[CornerIndex] = FVector3f::ZeroVector;
 				CornerNormal[CornerIndex] = FVector3f::ZeroVector;
-				CornerPositions[CornerIndex] = BuildData.GetVertexPosition(FaceIndex, CornerIndex);
+				CornerPositions[CornerIndex] = BuildData->GetVertexPosition(FaceIndex, CornerIndex);
 				RelevantFacesForCorner[CornerIndex].Reset();
 			}
 
 			// Don't process degenerate triangles.
-			if (PointsEqual(CornerPositions[0], CornerPositions[1], BuildData.BuildOptions.OverlappingThresholds) ||
-				PointsEqual(CornerPositions[0], CornerPositions[2], BuildData.BuildOptions.OverlappingThresholds) ||
-				PointsEqual(CornerPositions[1], CornerPositions[2], BuildData.BuildOptions.OverlappingThresholds))
+			if (PointsEqual(CornerPositions[0], CornerPositions[1], BuildData->BuildOptions.OverlappingThresholds) ||
+				PointsEqual(CornerPositions[0], CornerPositions[2], BuildData->BuildOptions.OverlappingThresholds) ||
+				PointsEqual(CornerPositions[1], CornerPositions[2], BuildData->BuildOptions.OverlappingThresholds))
 			{
 				continue;
 			}
@@ -3713,8 +3719,8 @@ public:
 						{
 							if (PointsEqual(
 								CornerPositions[OurCornerIndex],
-								BuildData.GetVertexPosition(OtherFaceIndex, OtherCornerIndex),
-								BuildData.BuildOptions.OverlappingThresholds
+								BuildData->GetVertexPosition(OtherFaceIndex, OtherCornerIndex),
+								BuildData->BuildOptions.OverlappingThresholds
 								))
 							{
 								CommonIndexCount++;
@@ -3758,7 +3764,7 @@ public:
 								if (!NextFace.bFilled) // && !NextFace.bBlendTangents)
 								{
 									if ((NextFaceIndex != OtherFaceIdx)
-											&& (BuildData.GetFaceSmoothingGroups(NextFace.FaceIndex) & BuildData.GetFaceSmoothingGroups(OtherFace.FaceIndex)))
+											&& (BuildData->GetFaceSmoothingGroups(NextFace.FaceIndex) & BuildData->GetFaceSmoothingGroups(OtherFace.FaceIndex)))
 									{
 										int32 CommonVertices = 0;
 										int32 CommonTangentVertices = 0;
@@ -3767,18 +3773,18 @@ public:
 										{
 											for (int32 NextCornerIndex = 0; NextCornerIndex < 3; NextCornerIndex++)
 											{
-												int32 NextVertexIndex = BuildData.GetVertexIndex(NextFace.FaceIndex, NextCornerIndex);
-												int32 OtherVertexIndex = BuildData.GetVertexIndex(OtherFace.FaceIndex, OtherCornerIndex);
+												int32 NextVertexIndex = BuildData->GetVertexIndex(NextFace.FaceIndex, NextCornerIndex);
+												int32 OtherVertexIndex = BuildData->GetVertexIndex(OtherFace.FaceIndex, OtherCornerIndex);
 												if (PointsEqual(
-													BuildData.GetVertexPosition(NextFace.FaceIndex, NextCornerIndex),
-													BuildData.GetVertexPosition(OtherFace.FaceIndex, OtherCornerIndex),
-													BuildData.BuildOptions.OverlappingThresholds))
+													BuildData->GetVertexPosition(NextFace.FaceIndex, NextCornerIndex),
+													BuildData->GetVertexPosition(OtherFace.FaceIndex, OtherCornerIndex),
+													BuildData->BuildOptions.OverlappingThresholds))
 												{
 													CommonVertices++;
 													if (!bUseMikktSpace && UVsEqual(
-														BuildData.GetVertexUV(NextFace.FaceIndex, NextCornerIndex, 0),
-														BuildData.GetVertexUV(OtherFace.FaceIndex, OtherCornerIndex, 0),
-														BuildData.BuildOptions.OverlappingThresholds))
+														BuildData->GetVertexUV(NextFace.FaceIndex, NextCornerIndex, 0),
+														BuildData->GetVertexUV(OtherFace.FaceIndex, OtherCornerIndex, 0),
+														BuildData->BuildOptions.OverlappingThresholds))
 													{
 														CommonTangentVertices++;
 													}
@@ -3845,7 +3851,7 @@ public:
 							float CornerWeight = 1.0f;
 							if (bComputeWeightedNormals)
 							{
-								FVector3f OtherFacePoint[3] = { BuildData.GetVertexPosition(OtherFaceIndex, 0), BuildData.GetVertexPosition(OtherFaceIndex, 1), BuildData.GetVertexPosition(OtherFaceIndex, 2) };
+								FVector3f OtherFacePoint[3] = { BuildData->GetVertexPosition(OtherFaceIndex, 0), BuildData->GetVertexPosition(OtherFaceIndex, 1), BuildData->GetVertexPosition(OtherFaceIndex, 2) };
 								float OtherFaceArea = TriangleUtilities::ComputeTriangleArea(OtherFacePoint[0], OtherFacePoint[1], OtherFacePoint[2]);
 								int32 OtherFaceCornerIndex = RelevantFace.LinkedVertexIndex;
 								float OtherFaceAngle = TriangleUtilities::ComputeTriangleCornerAngle(OtherFacePoint[OtherFaceCornerIndex], OtherFacePoint[(OtherFaceCornerIndex + 1) % 3], OtherFacePoint[(OtherFaceCornerIndex + 2) % 3]);
@@ -3912,12 +3918,12 @@ public:
 						FFormatNamedArguments Args;
 						Args.Add(TEXT("SkeletalMeshName"), FText::FromString(SkeletalMeshName));
 						FText TextMessage = FText::Format(LOCTEXT("Skeletal_ComputeTangents_MikkTSpace_Warning_ZeroLengthNormal", "{SkeletalMeshName} ComputeTangents MikkTSpace function: Compute a zero length normal vector."), Args);
-						if (BuildData.OutWarningMessages)
+						if (BuildData->OutWarningMessages)
 						{
-							BuildData.OutWarningMessages->Add(TextMessage);
-							if (BuildData.OutWarningNames)
+							BuildData->OutWarningMessages->Add(TextMessage);
+							if (BuildData->OutWarningNames)
 							{
-								BuildData.OutWarningNames->Add(FFbxErrors::Generic_Mesh_TangentsComputeError);
+								BuildData->OutWarningNames->Add(FFbxErrors::Generic_Mesh_TangentsComputeError);
 							}
 						}
 						else
@@ -3947,10 +3953,10 @@ public:
 
 		if (bUseMikktSpace)
 		{
-			// we can use mikktspace to calculate the tangents
+			// we can use mikktspace to calculate the tangents		
 			SMikkTSpaceContext MikkTContext;
-			MikkTContext.m_pInterface = BuildData.GetMikkTInterface();
-			MikkTContext.m_pUserData = BuildData.GetMikkTUserData();
+			MikkTContext.m_pInterface = BuildData->GetMikkTInterface();
+			MikkTContext.m_pUserData = BuildData->GetMikkTUserData();
 			//MikkTContext.m_bIgnoreDegenerates = bIgnoreDegenerateTriangles;
 
 			genTangSpaceDefault(&MikkTContext);
@@ -3961,7 +3967,7 @@ public:
 		check(WedgeTangentZ.Num() == NumWedges);
 	}
 
-	bool PrepareSourceMesh(const FString& SkeletalMeshName, SkeletalMeshBuildData& BuildData)
+	bool PrepareSourceMesh(const FString& SkeletalMeshName, IMeshBuildData* BuildData)
 	{
 		check(Stage == EStage::Uninit);
 
@@ -3971,20 +3977,20 @@ public:
 		LODOverlappingCorners.Add(&OverlappingCorners);
 
 		float ComparisonThreshold = THRESH_POINTS_ARE_SAME;//GetComparisonThreshold(LODBuildSettings[LODIndex]);
-		int32 NumWedges = BuildData.GetNumWedges();
+		int32 NumWedges = BuildData->GetNumWedges();
 
 		// Find overlapping corners to accelerate adjacency.
 		Skeletal_FindOverlappingCorners(OverlappingCorners, BuildData, ComparisonThreshold);
 
 		// Figure out if we should recompute normals and tangents.
-		bool bRecomputeNormals = BuildData.BuildOptions.bComputeNormals;
-		bool bRecomputeTangents = BuildData.BuildOptions.bComputeTangents;
+		bool bRecomputeNormals = BuildData->BuildOptions.bComputeNormals;
+		bool bRecomputeTangents = BuildData->BuildOptions.bComputeTangents;
 
 		// Dump normals and tangents if we are recomputing them.
 		if (bRecomputeTangents)
 		{
-			TArray<FVector3f>& TangentX = BuildData.GetTangentArray(0);
-			TArray<FVector3f>& TangentY = BuildData.GetTangentArray(1);
+			TArray<FVector3f>& TangentX = BuildData->GetTangentArray(0);
+			TArray<FVector3f>& TangentY = BuildData->GetTangentArray(1);
 
 			TangentX.Empty(NumWedges);
 			TangentX.AddZeroed(NumWedges);
@@ -3993,7 +3999,7 @@ public:
 		}
 		if (bRecomputeNormals)
 		{
-			TArray<FVector3f>& TangentZ = BuildData.GetTangentArray(2);
+			TArray<FVector3f>& TangentZ = BuildData->GetTangentArray(2);
 			TangentZ.Empty(NumWedges);
 			TangentZ.AddZeroed(NumWedges);
 		}
@@ -4002,7 +4008,7 @@ public:
 		Skeletal_ComputeTangents(SkeletalMeshName, BuildData, OverlappingCorners);
 
 		// At this point the mesh will have valid tangents.
-		BuildData.ValidateTangentArraySize();
+		BuildData->ValidateTangentArraySize();
 		check(LODOverlappingCorners.Num() == 1);
 
 		EndSlowTask();
@@ -4011,15 +4017,17 @@ public:
 		return true;
 	}
 
-	bool GenerateSkeletalRenderMesh(SkeletalMeshBuildData& BuildData)
+	bool GenerateSkeletalRenderMesh(IMeshBuildData* InBuildData)
 	{
 		check(Stage == EStage::Prepared);
+
+		SkeletalMeshBuildData& BuildData = *(SkeletalMeshBuildData*)InBuildData;
 
 		BeginSlowTask();
 
 		// Find wedge influences.
-		TArray<int32>	WedgeInfluenceIndices; // GW-TODO: Reserve
-		TMap<uint32, uint32> VertexIndexToInfluenceIndexMap; // GW-TODO: Reserve
+		TArray<int32>	WedgeInfluenceIndices;
+		TMap<uint32, uint32> VertexIndexToInfluenceIndexMap;
 
 		for (uint32 LookIdx = 0; LookIdx < (uint32)BuildData.Influences.Num(); LookIdx++)
 		{
@@ -4063,9 +4071,6 @@ public:
 		VertIndexAndZ.Empty(BuildData.Faces.Num() * 3);
 		RawVertices.Reserve(BuildData.Faces.Num() * 3);
 
-		const int32 InfluenceLimit = FGPUBaseSkinVertexFactory::GetBoneInfluenceLimitForAsset(
-			BuildData.BuildOptions.BoneInfluenceLimit, BuildData.BuildOptions.TargetPlatform);
-
 		bool bIsFirstBoneInfluenceTruncation = true;
 		for (int32 FaceIndex = 0; FaceIndex < BuildData.Faces.Num(); FaceIndex++)
 		{
@@ -4091,7 +4096,7 @@ public:
 				TangentY = BuildData.TangentY[WedgeIndex].GetSafeNormal();
 				TangentZ = BuildData.TangentZ[WedgeIndex].GetSafeNormal();
 
-				// Normalize overridden tangents.  It's possible for them to import un-normalized.
+				// Normalize overridden tangents.  Its possible for them to import un-normalized.
 				TangentX.Normalize();
 				TangentY.Normalize();
 				TangentZ.Normalize();
@@ -4100,11 +4105,7 @@ public:
 				Vertex.TangentY = TangentY;
 				Vertex.TangentZ = TangentZ;
 
-				for (int32 UVIndex = 0; UVIndex < MAX_TEXCOORDS; ++UVIndex)
-				{
-					Vertex.UVs[UVIndex] = Wedge.UVs[UVIndex];
-				}
-
+				FMemory::Memcpy(Vertex.UVs, Wedge.UVs, sizeof(FVector2f)*MAX_TEXCOORDS);
 				Vertex.Color = Wedge.Color;
 
 				{
@@ -4123,6 +4124,9 @@ public:
 
 					// Apply bone influence limit from asset
 					{
+						const int32 InfluenceLimit = FGPUBaseSkinVertexFactory::GetBoneInfluenceLimitForAsset(
+							BuildData.BuildOptions.BoneInfluenceLimit, BuildData.BuildOptions.TargetPlatform);
+
 						InfluenceCount = FMath::Min<uint32>(InfluenceCount, InfluenceLimit);
 					}
 
@@ -4176,7 +4180,7 @@ public:
 					else
 					{
 						int32 Index = 0;
-						for (FBoneWeight BoneWeight : BoneWeights)
+						for (FBoneWeight BoneWeight: BoneWeights)
 						{
 							Vertex.InfluenceBones[Index] = BoneWeight.GetBoneIndex();
 							Vertex.InfluenceWeights[Index] = BoneWeight.GetRawWeight();
@@ -4205,9 +4209,9 @@ public:
 		//Get alternate skinning weights map to retrieve easily the data
 		TMap<uint32, TArray<FBoneIndexType>> AlternateBoneIDs;
 		AlternateBoneIDs.Reserve(BuildData.Points.Num());
-		for (const auto& Kvp : BuildData.LODModel.SkinWeightProfiles)
+		for (auto Kvp : BuildData.LODModel.SkinWeightProfiles)
 		{
-			const FImportedSkinWeightProfileData& ImportedProfileData = Kvp.Value;
+			FImportedSkinWeightProfileData& ImportedProfileData = Kvp.Value;
 			if (ImportedProfileData.SourceModelInfluences.Num() > 0)
 			{
 				for (int32 InfluenceIndex = 0; InfluenceIndex < ImportedProfileData.SourceModelInfluences.Num(); ++InfluenceIndex)
@@ -4269,38 +4273,18 @@ private:
 	EStage Stage;
 };
 
-bool FMeshUtilities::BuildSkeletalMesh(
-	FSkeletalMeshLODModel& LODModel,
-	const FString& SkeletalMeshName,
-	const FReferenceSkeleton& RefSkeleton,
-	const TArray<SkeletalMeshImportData::FVertInfluence>& Influences,
-	const TArray<SkeletalMeshImportData::FMeshWedge>& Wedges,
-	const TArray<SkeletalMeshImportData::FMeshFace>& Faces,
-	const TArray<FVector3f>& Points,
-	const TArray<int32>& PointToOriginalMap,
-	const MeshBuildOptions& BuildOptions,
-	TArray<FText>* OutWarningMessages,
-	TArray<FName>* OutWarningNames
-)
+bool FMeshUtilities::BuildSkeletalMesh(FSkeletalMeshLODModel& LODModel,	const FString& SkeletalMeshName, const FReferenceSkeleton& RefSkeleton, const TArray<SkeletalMeshImportData::FVertInfluence>& Influences, const TArray<SkeletalMeshImportData::FMeshWedge>& Wedges, const TArray<SkeletalMeshImportData::FMeshFace>& Faces, const TArray<FVector3f>& Points, const TArray<int32>& PointToOriginalMap, const MeshBuildOptions& BuildOptions, TArray<FText> * OutWarningMessages, TArray<FName> * OutWarningNames)
 {
 #if WITH_EDITORONLY_DATA
 
 	auto UpdateOverlappingVertices = [](FSkeletalMeshLODModel& InLODModel)
 	{
 		// clear first
-
-		int32 MaxSectionVertices = 0;
-
 		for (int32 SectionIdx = 0; SectionIdx < InLODModel.Sections.Num(); SectionIdx++)
 		{
 			FSkelMeshSection& CurSection = InLODModel.Sections[SectionIdx];
 			CurSection.OverlappingVertices.Reset();
-
-			MaxSectionVertices = FMath::Max(MaxSectionVertices, CurSection.SoftVertices.Num());
 		}
-
-		TArray<FIndexAndZ> VertIndexAndZ;
-		VertIndexAndZ.Reserve(MaxSectionVertices);
 
 		for (int32 SectionIdx = 0; SectionIdx < InLODModel.Sections.Num(); SectionIdx++)
 		{
@@ -4308,7 +4292,8 @@ bool FMeshUtilities::BuildSkeletalMesh(
 			const int32 NumSoftVertices = CurSection.SoftVertices.Num();
 
 			// Create a list of vertex Z/index pairs
-			VertIndexAndZ.Reset();
+			TArray<FIndexAndZ> VertIndexAndZ;
+			VertIndexAndZ.Reserve(NumSoftVertices);
 			for (int32 VertIndex = 0; VertIndex < NumSoftVertices; ++VertIndex)
 			{
 				FSoftSkinVertex& SrcVert = CurSection.SoftVertices[VertIndex];
@@ -4358,19 +4343,19 @@ bool FMeshUtilities::BuildSkeletalMesh(
 		OutWarningNames);
 
 	FSkeletalMeshUtilityBuilder Builder;
-	if (!Builder.PrepareSourceMesh(SkeletalMeshName, BuildData))
+	if (!Builder.PrepareSourceMesh(SkeletalMeshName, &BuildData))
 	{
 		return false;
 	}
 
-	if (!Builder.GenerateSkeletalRenderMesh(BuildData))
+	if (!Builder.GenerateSkeletalRenderMesh(&BuildData))
 	{
 		return false;
 	}
 
 	// Build the skeletal model from chunks.
 	Builder.BeginSlowTask();
-	BuildSkeletalModelFromChunks(BuildData.LODModel, BuildData.RefSkeleton, BuildData.Chunks, BuildData.PointToOriginalMap, BuildOptions.bCacheOptimize);
+	BuildSkeletalModelFromChunks(BuildData.LODModel, BuildData.RefSkeleton, BuildData.Chunks, BuildData.PointToOriginalMap);
 	UpdateOverlappingVertices(BuildData.LODModel);
 	Builder.EndSlowTask();
 
@@ -4547,6 +4532,541 @@ void TangentFailSafe(const FVector3f &TriangleTangentX, const FVector3f &Triangl
 			TangentZ = FVector3f(0.0f, 0.0f, 1.0f);
 		}
 	}
+}
+
+//@TODO: The OutMessages has to be a struct that contains FText/FName, or make it Token and add that as error. Needs re-work. Temporary workaround for now. 
+bool FMeshUtilities::BuildSkeletalMesh_Legacy(FSkeletalMeshLODModel& LODModel
+											, const FReferenceSkeleton& RefSkeleton
+											, const TArray<SkeletalMeshImportData::FVertInfluence>& Influences
+											, const TArray<SkeletalMeshImportData::FMeshWedge>& Wedges
+											, const TArray<SkeletalMeshImportData::FMeshFace>& Faces
+											, const TArray<FVector3f>& Points
+											, const TArray<int32>& PointToOriginalMap
+											, const FOverlappingThresholds& OverlappingThresholds
+											, bool bComputeNormals
+											, bool bComputeTangents
+											, bool bComputeWeightedNormals
+											, TArray<FText> * OutWarningMessages
+											, TArray<FName> * OutWarningNames)
+{
+	bool bTooManyVerts = false;
+
+	check(PointToOriginalMap.Num() == Points.Num());
+
+	// Calculate face tangent vectors.
+	TArray<FVector3f>	FaceTangentX;
+	TArray<FVector3f>	FaceTangentY;
+	FaceTangentX.AddUninitialized(Faces.Num());
+	FaceTangentY.AddUninitialized(Faces.Num());
+
+	if (bComputeNormals || bComputeTangents)
+	{
+		for (int32 FaceIndex = 0; FaceIndex < Faces.Num(); FaceIndex++)
+		{
+			FVector3f	P1 = Points[Wedges[Faces[FaceIndex].iWedge[0]].iVertex],
+				P2 = Points[Wedges[Faces[FaceIndex].iWedge[1]].iVertex],
+				P3 = Points[Wedges[Faces[FaceIndex].iWedge[2]].iVertex];
+			FVector3f	TriangleNormal = (FVector3f)FPlane((FVector)P3, (FVector)P2, (FVector)P1);
+			if (!TriangleNormal.IsNearlyZero(FLT_MIN))
+			{
+				FMatrix	ParameterToLocal(
+					FPlane(P2.X - P1.X, P2.Y - P1.Y, P2.Z - P1.Z, 0),
+					FPlane(P3.X - P1.X, P3.Y - P1.Y, P3.Z - P1.Z, 0),
+					FPlane(P1.X, P1.Y, P1.Z, 0),
+					FPlane(0, 0, 0, 1)
+				);
+
+				float	U1 = Wedges[Faces[FaceIndex].iWedge[0]].UVs[0].X,
+					U2 = Wedges[Faces[FaceIndex].iWedge[1]].UVs[0].X,
+					U3 = Wedges[Faces[FaceIndex].iWedge[2]].UVs[0].X,
+					V1 = Wedges[Faces[FaceIndex].iWedge[0]].UVs[0].Y,
+					V2 = Wedges[Faces[FaceIndex].iWedge[1]].UVs[0].Y,
+					V3 = Wedges[Faces[FaceIndex].iWedge[2]].UVs[0].Y;
+
+				FMatrix	ParameterToTexture(
+					FPlane(U2 - U1, V2 - V1, 0, 0),
+					FPlane(U3 - U1, V3 - V1, 0, 0),
+					FPlane(U1, V1, 1, 0),
+					FPlane(0, 0, 0, 1)
+				);
+
+				FMatrix	TextureToLocal = ParameterToTexture.Inverse() * ParameterToLocal;
+				FVector3f	TangentX = FVector4f(TextureToLocal.TransformVector(FVector(1, 0, 0)).GetSafeNormal()),
+					TangentY = FVector4f(TextureToLocal.TransformVector(FVector(0, 1, 0)).GetSafeNormal());
+
+				TangentX = TangentX - TriangleNormal * (TangentX | TriangleNormal);
+				TangentY = TangentY - TriangleNormal * (TangentY | TriangleNormal);
+
+				FaceTangentX[FaceIndex] = TangentX.GetSafeNormal();
+				FaceTangentY[FaceIndex] = TangentY.GetSafeNormal();
+			}
+			else
+			{
+				FaceTangentX[FaceIndex] = FVector3f::ZeroVector;
+				FaceTangentY[FaceIndex] = FVector3f::ZeroVector;
+			}
+		}
+	}
+
+	TArray<int32>	WedgeInfluenceIndices;
+
+	// Find wedge influences.
+	TMap<uint32, uint32> VertexIndexToInfluenceIndexMap;
+
+	for (uint32 LookIdx = 0; LookIdx < (uint32)Influences.Num(); LookIdx++)
+	{
+		// Order matters do not allow the map to overwrite an existing value.
+		if (!VertexIndexToInfluenceIndexMap.Find(Influences[LookIdx].VertIndex))
+		{
+			VertexIndexToInfluenceIndexMap.Add(Influences[LookIdx].VertIndex, LookIdx);
+		}
+	}
+
+	for (int32 WedgeIndex = 0; WedgeIndex < Wedges.Num(); WedgeIndex++)
+	{
+		uint32* InfluenceIndex = VertexIndexToInfluenceIndexMap.Find(Wedges[WedgeIndex].iVertex);
+
+		if (InfluenceIndex)
+		{
+			WedgeInfluenceIndices.Add(*InfluenceIndex);
+		}
+		else
+		{
+			// we have missing influence vert,  we weight to root
+			WedgeInfluenceIndices.Add(0);
+
+			// add warning message
+			if (OutWarningMessages)
+			{
+				OutWarningMessages->Add(FText::Format(FText::FromString("Missing influence on vert {0}. Weighting it to root."), FText::FromString(FString::FromInt(Wedges[WedgeIndex].iVertex))));
+				if (OutWarningNames)
+				{
+					OutWarningNames->Add(FFbxErrors::SkeletalMesh_VertMissingInfluences);
+				}
+			}
+		}
+	}
+
+	check(Wedges.Num() == WedgeInfluenceIndices.Num());
+
+	// Calculate smooth wedge tangent vectors.
+
+	if (IsInGameThread())
+	{
+		// Only update status if in the game thread.  When importing morph targets, this function can run in another thread
+		GWarn->BeginSlowTask(NSLOCTEXT("UnrealEd", "ProcessingSkeletalTriangles", "Processing Mesh Triangles"), true);
+	}
+
+
+	// To accelerate generation of adjacency, we'll create a table that maps each vertex index
+	// to its overlapping vertices, and a table that maps a vertex to the its influenced faces
+	TMultiMap<int32, int32> Vert2Duplicates;
+	TMultiMap<int32, int32> Vert2Faces;
+	TArray<FSkeletalMeshVertIndexAndZ> VertIndexAndZ;
+	{
+		// Create a list of vertex Z/index pairs
+		VertIndexAndZ.Empty(Points.Num());
+		for (int32 i = 0; i < Points.Num(); i++)
+		{
+			FSkeletalMeshVertIndexAndZ iandz;
+			iandz.Index = i;
+			iandz.Z = Points[i].Z;
+			VertIndexAndZ.Add(iandz);
+		}
+
+		// Sorting function for vertex Z/index pairs
+		struct FCompareFSkeletalMeshVertIndexAndZ
+		{
+			FORCEINLINE bool operator()(const FSkeletalMeshVertIndexAndZ& A, const FSkeletalMeshVertIndexAndZ& B) const
+			{
+				return A.Z < B.Z;
+			}
+		};
+
+		// Sort the vertices by z value
+		VertIndexAndZ.Sort(FCompareFSkeletalMeshVertIndexAndZ());
+
+		// Search for duplicates, quickly!
+		for (int32 i = 0; i < VertIndexAndZ.Num(); i++)
+		{
+			// only need to search forward, since we add pairs both ways
+			for (int32 j = i + 1; j < VertIndexAndZ.Num(); j++)
+			{
+				if (FMath::Abs(VertIndexAndZ[j].Z - VertIndexAndZ[i].Z) > OverlappingThresholds.ThresholdPosition)
+				{
+					// our list is sorted, so there can't be any more dupes
+					break;
+				}
+
+				// check to see if the points are really overlapping
+				if (PointsEqual(
+					Points[VertIndexAndZ[i].Index],
+					Points[VertIndexAndZ[j].Index], OverlappingThresholds))
+				{
+					Vert2Duplicates.Add(VertIndexAndZ[i].Index, VertIndexAndZ[j].Index);
+					Vert2Duplicates.Add(VertIndexAndZ[j].Index, VertIndexAndZ[i].Index);
+				}
+			}
+		}
+
+		// we are done with this
+		VertIndexAndZ.Reset();
+
+		// now create a map from vert indices to faces
+		for (int32 FaceIndex = 0; FaceIndex < Faces.Num(); FaceIndex++)
+		{
+			const SkeletalMeshImportData::FMeshFace&	Face = Faces[FaceIndex];
+			for (int32 VertexIndex = 0; VertexIndex < 3; VertexIndex++)
+			{
+				Vert2Faces.AddUnique(Wedges[Face.iWedge[VertexIndex]].iVertex, FaceIndex);
+			}
+		}
+	}
+
+	TArray<FSkinnedMeshChunk*> Chunks;
+	TArray<int32> AdjacentFaces;
+	TArray<int32> DupVerts;
+	TArray<int32> DupFaces;
+
+	// List of raw calculated vertices that will be merged later
+	TArray<FSoftSkinBuildVertex> RawVertices;
+	RawVertices.Reserve(Points.Num());
+
+	int32 NTBErrorCount = 0;
+	// Create a list of vertex Z/index pairs
+
+	for (int32 FaceIndex = 0; FaceIndex < Faces.Num(); FaceIndex++)
+	{
+		// Only update the status progress bar if we are in the gamethread and every thousand faces. 
+		// Updating status is extremely slow
+		if (FaceIndex % 5000 == 0 && IsInGameThread())
+		{
+			// Only update status if in the game thread.  When importing morph targets, this function can run in another thread
+			GWarn->StatusUpdate(FaceIndex, Faces.Num(), NSLOCTEXT("UnrealEd", "ProcessingSkeletalTriangles", "Processing Mesh Triangles"));
+		}
+
+		const SkeletalMeshImportData::FMeshFace&	Face = Faces[FaceIndex];
+
+		FVector3f	VertexTangentX[3],
+			VertexTangentY[3],
+			VertexTangentZ[3];
+
+		if (bComputeNormals || bComputeTangents)
+		{
+			for (int32 VertexIndex = 0; VertexIndex < 3; VertexIndex++)
+			{
+				VertexTangentX[VertexIndex] = FVector3f::ZeroVector;
+				VertexTangentY[VertexIndex] = FVector3f::ZeroVector;
+				VertexTangentZ[VertexIndex] = FVector3f::ZeroVector;
+			}
+
+			FVector3f	TriangleNormal = (FVector3f)FPlane(
+				(FVector)Points[Wedges[Face.iWedge[2]].iVertex],
+				(FVector)Points[Wedges[Face.iWedge[1]].iVertex],
+				(FVector)Points[Wedges[Face.iWedge[0]].iVertex]
+				);
+			float	Determinant = FVector3f::Triple(FaceTangentX[FaceIndex], FaceTangentY[FaceIndex], TriangleNormal);
+
+			// Start building a list of faces adjacent to this triangle
+			AdjacentFaces.Reset();
+			for (int32 VertexIndex = 0; VertexIndex < 3; VertexIndex++)
+			{
+				int32 vert = Wedges[Face.iWedge[VertexIndex]].iVertex;
+				DupVerts.Reset();
+				Vert2Duplicates.MultiFind(vert, DupVerts);
+				DupVerts.Add(vert); // I am a "dupe" of myself
+				for (int32 k = 0; k < DupVerts.Num(); k++)
+				{
+					DupFaces.Reset();
+					Vert2Faces.MultiFind(DupVerts[k], DupFaces);
+					for (int32 l = 0; l < DupFaces.Num(); l++)
+					{
+						AdjacentFaces.AddUnique(DupFaces[l]);
+					}
+				}
+			}
+
+			FVector3f FacePoint[3] = { Points[Wedges[Face.iWedge[0]].iVertex], Points[Wedges[Face.iWedge[1]].iVertex], Points[Wedges[Face.iWedge[2]].iVertex] };
+			// Process adjacent faces
+			for (int32 AdjacentFaceIndex = 0; AdjacentFaceIndex < AdjacentFaces.Num(); AdjacentFaceIndex++)
+			{
+				int32 OtherFaceIndex = AdjacentFaces[AdjacentFaceIndex];
+				const SkeletalMeshImportData::FMeshFace&	OtherFace = Faces[OtherFaceIndex];
+
+				FVector3f OtherFacePoint[3] = { Points[Wedges[OtherFace.iWedge[0]].iVertex], Points[Wedges[OtherFace.iWedge[1]].iVertex], Points[Wedges[OtherFace.iWedge[2]].iVertex] };
+				float OtherFaceArea = !bComputeWeightedNormals ? 1.0f : TriangleUtilities::ComputeTriangleArea(OtherFacePoint[0], OtherFacePoint[1], OtherFacePoint[2]);
+				FVector3f		OtherTriangleNormal = (FVector3f)FPlane(
+					(FVector)OtherFacePoint[2],
+					(FVector)OtherFacePoint[1],
+					(FVector)OtherFacePoint[0]
+					);
+				float		OtherFaceDeterminant = FVector3f::Triple(FaceTangentX[OtherFaceIndex], FaceTangentY[OtherFaceIndex], OtherTriangleNormal);
+
+				for (int32 VertexIndex = 0; VertexIndex < 3; VertexIndex++)
+				{
+					for (int32 OtherVertexIndex = 0; OtherVertexIndex < 3; OtherVertexIndex++)
+					{
+						if (PointsEqual(
+							OtherFacePoint[OtherVertexIndex],
+							FacePoint[VertexIndex],
+							OverlappingThresholds
+							))
+						{
+							//Compute the angle
+							float OtherFaceAngle = !bComputeWeightedNormals ? 1.0f : TriangleUtilities::ComputeTriangleCornerAngle(OtherFacePoint[OtherVertexIndex], OtherFacePoint[(OtherVertexIndex + 1) % 3], OtherFacePoint[(OtherVertexIndex + 2) % 3]);
+							
+							float CornerWeight = (OtherFaceArea * OtherFaceAngle);
+
+							if (Determinant * OtherFaceDeterminant > 0.0f && SkeletalMeshTools::SkeletalMesh_UVsEqual(Wedges[OtherFace.iWedge[OtherVertexIndex]], Wedges[Face.iWedge[VertexIndex]], OverlappingThresholds))
+							{
+								VertexTangentX[VertexIndex] += CornerWeight *FaceTangentX[OtherFaceIndex];
+								VertexTangentY[VertexIndex] += CornerWeight *FaceTangentY[OtherFaceIndex];
+							}
+
+							// Only contribute 'normal' if the vertices are truly one and the same to obey hard "smoothing" edges baked into 
+							// the mesh by vertex duplication
+							if (Wedges[OtherFace.iWedge[OtherVertexIndex]].iVertex == Wedges[Face.iWedge[VertexIndex]].iVertex)
+							{
+								VertexTangentZ[VertexIndex] += CornerWeight *OtherTriangleNormal;
+							}
+						}
+					}
+				}
+			}
+		}
+
+		for (int32 VertexIndex = 0; VertexIndex < 3; VertexIndex++)
+		{
+			FSoftSkinBuildVertex	Vertex;
+
+			Vertex.Position = Points[Wedges[Face.iWedge[VertexIndex]].iVertex];
+
+			FVector3f TangentX, TangentY, TangentZ;
+
+			if (bComputeNormals || bComputeTangents)
+			{
+				TangentX = VertexTangentX[VertexIndex].GetSafeNormal();
+				TangentY = VertexTangentY[VertexIndex].GetSafeNormal();
+
+				if (bComputeNormals)
+				{
+					TangentZ = VertexTangentZ[VertexIndex].GetSafeNormal();
+				}
+				else
+				{
+					TangentZ = Face.TangentZ[VertexIndex];
+				}
+
+				TangentY -= TangentX * (TangentX | TangentY);
+				TangentY.Normalize();
+
+				TangentX -= TangentZ * (TangentZ | TangentX);
+				TangentY -= TangentZ * (TangentZ | TangentY);
+
+				TangentX.Normalize();
+				TangentY.Normalize();
+			}
+			else
+			{
+				TangentX = Face.TangentX[VertexIndex];
+				TangentY = Face.TangentY[VertexIndex];
+				TangentZ = Face.TangentZ[VertexIndex];
+
+				// Normalize overridden tangents.  Its possible for them to import un-normalized.
+				TangentX.Normalize();
+				TangentY.Normalize();
+				TangentZ.Normalize();
+			}
+
+			//FAIL safe, avoid zero tangents
+			bool bTangentXZero = TangentX.IsNearlyZero() || TangentX.ContainsNaN();
+			bool bTangentYZero = TangentY.IsNearlyZero() || TangentY.ContainsNaN();
+			bool bTangentZZero = TangentZ.IsNearlyZero() || TangentZ.ContainsNaN();
+			if (bTangentXZero || bTangentYZero || bTangentZZero)
+			{
+				NTBErrorCount++;
+				FVector3f TriangleTangentZ = (FVector3f)FPlane(
+					(FVector)Points[Wedges[Face.iWedge[2]].iVertex],
+					(FVector)Points[Wedges[Face.iWedge[1]].iVertex],
+					(FVector)Points[Wedges[Face.iWedge[0]].iVertex]
+				);
+				FVector3f TriangleTangentX = FaceTangentX[FaceIndex];
+				FVector3f TriangleTangentY = FaceTangentY[FaceIndex];
+				TangentFailSafe(TriangleTangentX, TriangleTangentY, TriangleTangentZ, TangentX, TangentY, TangentZ);
+			}
+
+			Vertex.TangentX = TangentX;
+			Vertex.TangentY = TangentY;
+			Vertex.TangentZ = TangentZ;
+
+			FMemory::Memcpy(Vertex.UVs, Wedges[Face.iWedge[VertexIndex]].UVs, sizeof(FVector2f)*MAX_TEXCOORDS);
+			Vertex.Color = Wedges[Face.iWedge[VertexIndex]].Color;
+
+			{
+				// Count the influences.
+				using namespace UE::AnimationCore;
+
+				int32 InfIdx = WedgeInfluenceIndices[Face.iWedge[VertexIndex]];
+				int32 LookIdx = InfIdx;
+
+				uint32 InfluenceCount = 0;
+				while (Influences.IsValidIndex(LookIdx) && (Influences[LookIdx].VertIndex == Wedges[Face.iWedge[VertexIndex]].iVertex))
+				{
+					InfluenceCount++;
+					LookIdx++;
+				}
+				InfluenceCount = FMath::Min<uint32>(InfluenceCount, MAX_TOTAL_INFLUENCES);
+
+				// Setup the vertex influences.
+				FBoneIndexType InfluenceBones[MAX_TOTAL_INFLUENCES];
+				float InfluenceWeights[MAX_TOTAL_INFLUENCES];
+
+				int32 ActualInfluenceCount = 0; 
+				for (uint32 Index = 0; Index < InfluenceCount; Index++)
+				{
+					const FBoneIndexType BoneIndex = Influences[InfIdx + Index].BoneIndex;
+					if (BoneIndex >= RefSkeleton.GetRawBoneNum())
+						continue;
+					
+					InfluenceBones[ActualInfluenceCount] = BoneIndex;
+					InfluenceWeights[ActualInfluenceCount] = (Influences[InfIdx + Index].Weight);
+					ActualInfluenceCount++;
+				}
+
+				const FBoneWeights BoneWeights = FBoneWeights::Create(InfluenceBones, InfluenceWeights, ActualInfluenceCount);
+				
+				FMemory::Memzero(Vertex.InfluenceBones);
+				FMemory::Memzero(Vertex.InfluenceWeights);
+				
+				if (BoneWeights.Num() == 0)
+				{
+					Vertex.InfluenceWeights[0] = std::numeric_limits<uint16>::max();
+				}
+				else
+				{
+					int32 Index = 0;
+					for (FBoneWeight BoneWeight: BoneWeights)
+					{
+						Vertex.InfluenceBones[Index] = BoneWeight.GetBoneIndex();
+						Vertex.InfluenceWeights[Index] = BoneWeight.GetRawWeight();
+						Index++;
+					}
+				}
+			}
+
+			// Add the vertex as well as its original index in the points array
+			Vertex.PointWedgeIdx = Wedges[Face.iWedge[VertexIndex]].iVertex;
+
+			int32 RawIndex = RawVertices.Add(Vertex);
+
+			// Add an efficient way to find dupes of this vertex later for fast combining of vertices
+			FSkeletalMeshVertIndexAndZ IAndZ;
+			IAndZ.Index = RawIndex;
+			IAndZ.Z = Vertex.Position.Z;
+
+			VertIndexAndZ.Add(IAndZ);
+		}
+	}
+
+	if (NTBErrorCount > 0 && OutWarningMessages)
+	{
+		OutWarningMessages->Add(FText::FromString(TEXT("SkeletalMesh compute tangents [built in]: Build result data contain 0 or NAN tangent value. Bad tangent value will impact shading.")));
+		if (OutWarningNames)
+		{
+			OutWarningNames->Add(FFbxErrors::Generic_Mesh_TangentsComputeError);
+		}
+	}
+
+	// Generate chunks and their vertices and indices
+	SkeletalMeshTools::BuildSkeletalMeshChunks(Faces, RawVertices, VertIndexAndZ, OverlappingThresholds, Chunks, bTooManyVerts);
+
+	//Get alternate skinning weights map to retrieve easily the data
+	TMap<uint32, TArray<FBoneIndexType>> AlternateBoneIDs;
+	AlternateBoneIDs.Reserve(Points.Num());
+	for (auto Kvp : LODModel.SkinWeightProfiles)
+	{
+		FImportedSkinWeightProfileData& ImportedProfileData = Kvp.Value;
+		if (ImportedProfileData.SourceModelInfluences.Num() > 0)
+		{
+			for (int32 InfluenceIndex = 0; InfluenceIndex < ImportedProfileData.SourceModelInfluences.Num(); ++InfluenceIndex)
+			{
+				const SkeletalMeshImportData::FVertInfluence& VertInfluence = ImportedProfileData.SourceModelInfluences[InfluenceIndex];
+				if (VertInfluence.Weight > 0.0f)
+				{
+					TArray<FBoneIndexType>& BoneMap = AlternateBoneIDs.FindOrAdd(VertInfluence.VertIndex);
+					BoneMap.AddUnique(VertInfluence.BoneIndex);
+				}
+			}
+		}
+	}
+
+	// Chunk vertices to satisfy the requested limit.
+	const uint32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
+	check(MaxGPUSkinBones <= FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones);
+	SkeletalMeshTools::ChunkSkinnedVertices(Chunks, AlternateBoneIDs, MaxGPUSkinBones);
+
+	// Build the skeletal model from chunks.
+	BuildSkeletalModelFromChunks(LODModel, RefSkeleton, Chunks, PointToOriginalMap);
+
+	if (IsInGameThread())
+	{
+		// Only update status if in the game thread.  When importing morph targets, this function can run in another thread
+		GWarn->EndSlowTask();
+	}
+
+	// Only show these warnings if in the game thread.  When importing morph targets, this function can run in another thread and these warnings dont prevent the mesh from importing
+	if (IsInGameThread())
+	{
+		bool bHasBadSections = false;
+		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
+		{
+			FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+			bHasBadSections |= (Section.NumTriangles == 0);
+
+			// Log info about the section.
+			UE_LOG(LogSkeletalMesh, Log, TEXT("Section %u: Material=%u, %u triangles"),
+				SectionIndex,
+				Section.MaterialIndex,
+				Section.NumTriangles
+				);
+		}
+		if (bHasBadSections)
+		{
+			FText BadSectionMessage(NSLOCTEXT("UnrealEd", "Error_SkeletalMeshHasBadSections", "Input mesh has a section with no triangles.  This mesh may not render properly."));
+			if (OutWarningMessages)
+			{
+				OutWarningMessages->Add(BadSectionMessage);
+				if (OutWarningNames)
+				{
+					OutWarningNames->Add(FFbxErrors::SkeletalMesh_SectionWithNoTriangle);
+				}
+			}
+			else
+			{
+				FMessageDialog::Open(EAppMsgType::Ok, BadSectionMessage);
+			}
+		}
+
+		if (bTooManyVerts)
+		{
+			FText TooManyVertsMessage(NSLOCTEXT("UnrealEd", "Error_SkeletalMeshTooManyVertices", "Input mesh has too many vertices.  The generated mesh will be corrupt!  Consider adding extra materials to split up the source mesh into smaller chunks."));
+
+			if (OutWarningMessages)
+			{
+				OutWarningMessages->Add(TooManyVertsMessage);
+				if (OutWarningNames)
+				{
+					OutWarningNames->Add(FFbxErrors::SkeletalMesh_TooManyVertices);
+				}
+			}
+			else
+			{
+				FMessageDialog::Open(EAppMsgType::Ok, TooManyVertsMessage);
+			}
+		}
+	}
+
+	return true;
 }
 
 static bool NonOpaqueMaterialPredicate(UStaticMeshComponent* InMesh)

@@ -199,7 +199,6 @@ public:
 		, bComputeTangents(true)
 		, bUseMikkTSpace(false)
 		, bComputeWeightedNormals(false)
-		, bCacheOptimize(true)
 		, TargetPlatform(nullptr)
 		{
 		}
@@ -210,7 +209,6 @@ public:
 		bool bComputeTangents;
 		bool bUseMikkTSpace;
 		bool bComputeWeightedNormals;
-		bool bCacheOptimize;
 		FOverlappingThresholds OverlappingThresholds;
 		const class ITargetPlatform* TargetPlatform;
 
