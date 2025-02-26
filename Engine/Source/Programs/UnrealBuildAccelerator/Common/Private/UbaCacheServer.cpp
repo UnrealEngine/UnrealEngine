@@ -9,6 +9,7 @@
 #include "UbaHashMap.h"
 #include "UbaNetworkServer.h"
 #include "UbaStorageServer.h"
+#include "UbaTrace.h"
 #include <algorithm>
 
 //#include <oodle2.h>
@@ -18,6 +19,8 @@
 // - Sort buckets by last maintenance time to make sure the long ones always get a slot first
 // - Change so save happens when bucket is done in same work to minimize latency for the long ones
 
+#define UBA_TRACK_WORK_SCOPE(name) //TrackWorkScope tws(m_server, TCV(name));
+#define UBA_CACHE_SERVER_ADD_HINT(name, start) //wc.tracker.AddHint(TCV(name), start);
 
 #if PLATFORM_WINDOWS
 #define UBA_FORCEINLINE __forceinline
@@ -186,11 +189,11 @@ namespace uba
 	{
 		switch (type)
 		{
-			#define UBA_CACHE_MESSAGE(x) case CacheMessageType_##x: return AsView(TC("")#x);
+			#define UBA_CACHE_MESSAGE(x) case CacheMessageType_##x: return TCV(#x);
 			UBA_CACHE_MESSAGES
 			#undef UBA_CACHE_MESSAGE
 		default:
-			return AsView(TC("Unknown")); // Should never happen
+			return TCV("Unknown"); // Should never happen
 		}
 	}
 
@@ -299,7 +302,7 @@ namespace uba
 					GetBucket(id, TC("Loading"), false);
 				});
 
-			m_server.ParallelFor(GetBucketWorkerCount(), m_buckets, [&](auto& it)
+			m_server.ParallelFor(GetBucketWorkerCount(), m_buckets, [&](const WorkContext&, auto& it)
 				{
 					u64 key = it->first;
 					Bucket& bucket = it->second;
@@ -532,7 +535,7 @@ namespace uba
 
 		DeleteEmptyBuckets();
 
-		m_server.ParallelFor(GetBucketWorkerCount(), m_buckets, [&, temp = Vector<u8>()](auto& it) mutable
+		m_server.ParallelFor(GetBucketWorkerCount(), m_buckets, [&, temp = Vector<u8>()](const WorkContext&, auto& it) mutable
 			{
 				Bucket& bucket = it->second;
 				if (!bucket.needsSave)
@@ -660,6 +663,30 @@ namespace uba
 		bool forceAllSteps = m_forceAllSteps;
 		m_forceAllSteps = false;
 
+		Trace trace(m_logger.m_writer);
+		if (forceAllSteps)
+		{
+			u64 traceReserveSize = 128ull*1024*1024;
+			trace.StartWrite(nullptr, traceReserveSize);
+			trace.SessionAdded(0, 0, TCV("CacheServer"), {});
+			trace.ProcessAdded(0, 0, TCV("Maintenance"), {});
+
+			m_server.SetWorkTracker(&trace);
+		}
+		auto endTrace = MakeGuard([&]()
+			{
+				m_server.SetWorkTracker(nullptr);
+				StackBinaryWriter<1024> writer;
+				ProcessStats().Write(writer);
+				SessionStats().Write(writer);
+				StorageStats().Write(writer);
+				KernelStats().Write(writer);
+				trace.ProcessExited(0, 0, writer.GetData(), writer.GetPosition(), {});
+				StringBuffer<> traceFile(m_rootDir);
+				traceFile.Append(TC("UbaCacheServer.uba"));
+				trace.StopWrite(traceFile.data);
+			});
+
 		u32 addsSinceMaintenance = m_addsSinceMaintenance;
 		bool entriesAdded = addsSinceMaintenance != 0;
 		m_addsSinceMaintenance = 0;
@@ -700,6 +727,7 @@ namespace uba
 
 		u64 totalCasCount;
 		{
+			UBA_TRACK_WORK_SCOPE("CollectCas");
 			u64 collectCasStartTime = GetTime();
 
 			u32 removedNonExisting = 0;
@@ -780,6 +808,7 @@ namespace uba
 				auto& context = *bucket.m_maintenanceContext;
 				if (!context.isInitialized)
 				{
+					UBA_TRACK_WORK_SCOPE("InitContext");
 					if (!context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, true)) // Try to use large blocks
 						context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, false);
 					context.deletedOffsets.Init(context.memoryBlock, bucket.m_casKeyTable.GetSize(), TC("DeletedOffsets"));
@@ -796,8 +825,10 @@ namespace uba
 			totalEntryCount = 0;
 
 			// Traverse all buckets in parallel
-			m_server.ParallelFor(workerCountToUseForBuckets, sortedBuckets, [&](auto& it)
+			m_server.ParallelFor(workerCountToUseForBuckets, sortedBuckets, [&](const WorkContext&, auto& it)
 			{
+				UBA_TRACK_WORK_SCOPE("TraverseBucket");
+
 				Bucket& bucket = **it;
 				auto context = bucket.m_maintenanceContext;
 				if (!context)
@@ -854,8 +885,9 @@ namespace uba
 				bucket.totalEntrySize = 0;
 
 				// Loop through all cache entries in parallel
-				m_server.ParallelFor(workerCountToUse, bucket.m_cacheEntryLookup, [&, touchedCas = Vector<Atomic<bool>*>()](auto& li) mutable
+				m_server.ParallelFor<100>(workerCountToUse, bucket.m_cacheEntryLookup, [&, touchedCas = Vector<Atomic<bool>*>()](const WorkContext&, auto& li) mutable
 				{
+					UBA_TRACK_WORK_SCOPE("TraverseEntry");
 					CacheEntries& entries = li->second;
 
 					bool checkInputsForDeletes = false;
@@ -1034,7 +1066,7 @@ namespace uba
 							bucket.totalEntryCount += entries.entries.size();
 						}
 					}
-				});
+				}, TCV("ParallelForEntries1"));
 
 				{
 					SCOPED_FUTEX(globalStatsLock, l);
@@ -1048,7 +1080,7 @@ namespace uba
 					bucket.m_cacheEntryLookup.erase(key);
 
 				totalEntryCount += bucket.totalEntryCount;
-			}, AsView(TC("")), true);
+			}, TCV("ParallelForBucket1"), true);
 
 			// Reset deleted cas files and update it again..
 			deletedCasFiles.clear();
@@ -1072,11 +1104,26 @@ namespace uba
 			// Add drop cas as work so it can run in the background
 			if (allowSave)
 			{
+				Vector<CasKey> casKeysBatch;
+				auto createBatchWork = [&]()
+					{
+						activeDropCount += casKeysBatch.size();
+						m_server.AddWork([&, ckb = casKeysBatch](const WorkContext&)
+							{
+								for (auto& key : ckb)
+									m_storage.DropCasFile(key, true, TC(""));
+								activeDropCount -= ckb.size();
+							}, 1, TC("DropCasKeysBatch"));
+						casKeysBatch.resize(0);
+					};
 				for (auto& casKey : deletedCasFiles)
 				{
-					++activeDropCount;
-					m_server.AddWork([&, key = casKey](const WorkContext&) { m_storage.DropCasFile(key, true, TC("")); --activeDropCount; }, 1, TC(""));
+					casKeysBatch.push_back(casKey);
+					if (casKeysBatch.size() > 100)
+						createBatchWork();
 				}
+				if (!casKeysBatch.empty())
+					createBatchWork();
 			}
 			++deleteIteration;
 		}
@@ -1113,7 +1160,7 @@ namespace uba
 
 		u64 maxCommittedMemory = 0;
 
-		m_server.ParallelFor(workerCountToUseForBuckets, sortedBuckets, [&](auto& it)
+		m_server.ParallelFor(workerCountToUseForBuckets, sortedBuckets, [&](const WorkContext& wc, auto& it)
 		{
 			u64 bucketStartTime = GetTime();
 
@@ -1123,9 +1170,11 @@ namespace uba
 				{
 					if (shouldSave && bucket.needsSave && !bucket.m_cacheEntryLookup.empty())
 					{
+						u64 saveStart = GetTime();(void)saveStart;
 						Vector<u8> temp;
 						if (SaveBucket(bucket, temp))
 							bucket.needsSave = false;
+						UBA_CACHE_SERVER_ADD_HINT("SaveBucket", saveStart);
 					}
 				});
 
@@ -1168,6 +1217,7 @@ namespace uba
 			}
 			u64 usedCasKeyOffsetsCount = usedCasKeyOffsets.CountSetBits();
 
+			UBA_CACHE_SERVER_ADD_HINT("CollectUsedCasKeys", collectUsedCasKeysStart);
 			m_logger.Detail(TC("    Bucket %u Collected %s used caskeys. (%s)"), bucket.index, CountToText(usedCasKeyOffsetsCount).str, TimeToText(GetTime() - collectUsedCasKeysStart).str);
 
 			u64 recreatePathTableStart = GetTime();
@@ -1213,6 +1263,7 @@ namespace uba
 				});
 				pathTable.Swap(newPathTable);
 			}
+			UBA_CACHE_SERVER_ADD_HINT("RecreatePathTable", recreatePathTableStart);
 			m_logger.Detail(TC("    Bucket %u Recreated path table. %s -> %s (%s)"), bucket.index, BytesToText(oldSize).str, BytesToText(pathTable.GetSize()).str, TimeToText(GetTime() - recreatePathTableStart).str);
 
 			// Build new caskey table based on used offsets
@@ -1238,6 +1289,7 @@ namespace uba
 				});
 				casKeyTable.Swap(newCasKeyTable);
 			}
+			UBA_CACHE_SERVER_ADD_HINT("RecreateCasKeyTable", recreateCasKeyTableStart);
 			m_logger.Detail(TC("    Bucket %u Recreated caskey table. %s -> %s (%s)"), bucket.index, BytesToText(oldSize).str, BytesToText(bucket.m_casKeyTable.GetSize()).str, TimeToText(GetTime() - recreateCasKeyTableStart).str);
 
 			if (casKeyTable.GetSize() >= m_bucketCasTableMaxSize) // Still overflowing?
@@ -1248,10 +1300,10 @@ namespace uba
 				// Update all casKeyOffsets
 				u64 updateEntriesStart = GetTime();
 
-				m_server.ParallelFor(workerCountToUse, bucket.m_cacheEntryLookup, [&, temp = Vector<u32>(), temp2 = Vector<u8>(), temp3 = Vector<u8>()](auto& it) mutable
+				m_server.ParallelFor<100>(workerCountToUse, bucket.m_cacheEntryLookup, [&, temp = Vector<u32>(), temp2 = Vector<u8>(), temp3 = Vector<u8>()](const WorkContext&, auto& it) mutable
 					{
 						it->second.UpdateEntries(m_logger, oldToNewCasKeyOffset, temp, temp2, temp3);
-					});
+					}, TCV("ParallelForEntries2"));
 
 				#if 0
 				u8* mem = bucket.m_pathTable.GetMemory();
@@ -1268,7 +1320,7 @@ namespace uba
 				}
 				#endif
 
-
+				UBA_CACHE_SERVER_ADD_HINT("UpdateCacheEntries", updateEntriesStart);
 				m_logger.Detail(TC("    Bucket %u Updated cache entries with new tables (%s)"), bucket.index, TimeToText(GetTime() - updateEntriesStart).str);
 			}
 
@@ -1282,7 +1334,7 @@ namespace uba
 			if (bucket.oldestUsedTime)
 				longestUnusedSeconds = GetFileTimeAsSeconds(now - m_creationTime - bucket.oldestUsedTime);
 			m_logger.Info(TC("    Bucket %u Done (%s). CacheEntries: %s (%s) PathTable: %s CasTable: %s LongestUnused: %s"), bucket.index, TimeToText(GetTime() - bucketStartTime).str, CountToText(bucket.totalEntryCount).str, BytesToText(bucket.totalEntrySize).str, BytesToText(bucket.m_pathTable.GetSize()).str, BytesToText(bucket.m_casKeyTable.GetSize()).str, TimeToText(MsToTime(longestUnusedSeconds*1000), true).str);
-		}, AsView(TC("")), true);
+		}, TCV("ParallelForBucket2"), true);
 
 		// Need to make sure all cas entries are dropped before saving cas table
 		u64 dropStartTime = GetTime();
@@ -1980,7 +2032,7 @@ namespace uba
 
 		if (command.Equals(TC("content")))
 		{
-			writeLine(AsView(TC("UbaCache server summary")));
+			writeLine(TCV("UbaCache server summary"));
 
 			StringBufferBase& filterString = additionalInfo;
 
@@ -2069,7 +2121,7 @@ namespace uba
 		}
 		else if (command.Equals(TC("status")))
 		{
-			writeLine(AsView(TC("UbaCacheServer status")));
+			writeLine(TCV("UbaCacheServer status"));
 			writeLine(line.Clear().Appendf(TC("  CreationTime: %s ago"), TimeToText(GetFileTimeAsTime(GetSystemTimeAsFileTime() - m_creationTime), true).str));
 			writeLine(line.Clear().Appendf(TC("  UpTime: %s"), TimeToText(GetTime() - m_bootTime, true).str));
 			writeLine(line.Clear().Appendf(TC("  Longest maintenance: %s"), TimeToText(m_longestMaintenance).str));
@@ -2328,7 +2380,7 @@ namespace uba
 				bucket.m_pathTable.TraversePaths([&](const StringView& path)
 					{
 						if (!sortedPaths.emplace(path.data).second)
-							writeLine(AsView(TC("EEEEERRRRRROOOORRRR!!!!!!")));
+							writeLine(TCV("EEEEERRRRRROOOORRRR!!!!!!"));
 					});
 
 				for (auto& path : sortedPaths)

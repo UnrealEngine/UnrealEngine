@@ -6,6 +6,8 @@
 #include "UbaStringBuffer.h"
 #include "UbaTimer.h"
 
+#define UBA_TRACK_WORK 1
+
 namespace uba
 {
 	struct StringView;
@@ -44,8 +46,8 @@ namespace uba
 		void SetWorkTracker(WorkTracker* workTracker) { m_workTracker = workTracker; }
 		WorkTracker* GetWorkTracker() { return m_workTracker; }
 
-		template<typename TContainer, typename TFunc>
-		void ParallelFor(u32 workCount, TContainer& container, const TFunc& func, const StringView& description = AsView(TC("")), bool highPriority = false);
+		template<u32 BatchSize = 1, typename TContainer, typename TFunc>
+		void ParallelFor(u32 workCount, TContainer& container, TFunc&& func, const StringView& description = AsView(TC("")), bool highPriority = false);
 
 	protected:
 		Atomic<WorkTracker*> m_workTracker;
@@ -98,23 +100,42 @@ namespace uba
 		u64 startTime;
 	};
 
-	template<typename TContainer, typename TFunc>
-	void WorkManager::ParallelFor(u32 workCount, TContainer& container, const TFunc& func, const StringView& description, bool highPriority)
+	template<u32 BatchSize, typename TContainer, typename TFunc>
+	void WorkManager::ParallelFor(u32 workCount, TContainer& container, TFunc&& func, const StringView& description, bool highPriority)
 	{
 		#if !defined( __clang_analyzer__ ) // Static analyzer claims context can leak but it can only leak when process terminates (and then it doesn't matter)
 
+		typedef typename TContainer::iterator iterator;
+
+		auto size = container.size();
+
+		if (size <= BatchSize)
+		{
+			#if UBA_TRACK_WORK
+			TrackWorkScope tws(*this, description, ColorWork);
+			#else
+			TrackWorkScope tws;
+			#endif
+			WorkContext wc{tws};
+			for (iterator i=container.begin(), e=container.end(); i!=e; i++)
+				func(wc, i);
+			return;
+		}
+
+		workCount = Min(workCount, u32(size - 1)/BatchSize);
+
+		Event doneEvent(true);
+
 		struct Context
 		{
-			typename TContainer::iterator it;
-			typename TContainer::iterator end;
+			iterator it;
+			iterator end;
 			u32 refCount;
 			u32 activeCount;
 			bool isDone;
 			Futex lock;
 			Event* doneEvent;
 		};
-
-		Event doneEvent(true);
 
 		auto context = new Context();
 		context->it = container.begin();
@@ -124,8 +145,10 @@ namespace uba
 		context->isDone = false;
 		context->doneEvent = &doneEvent;
 
-		auto work = [context, funcCopy = func](const WorkContext&) mutable
+		auto work = [context, funcCopy = func](const WorkContext& wc) mutable
 			{
+				iterator itBatch[BatchSize];
+
 				u32 active = 0;
 				while (true)
 				{
@@ -146,20 +169,35 @@ namespace uba
 						return;
 					}
 
-					auto it2 = context->it++;
+					itBatch[0] = context->it++;
 					active = 1;
+
+					if constexpr (BatchSize > 1)
+						for (;active < BatchSize && context->it != context->end;)
+							itBatch[active++] = context->it++;
+
 					context->activeCount += active;
 					l.Leave();
 
-					funcCopy(it2);
+					funcCopy(wc, itBatch[0]);
+
+					if constexpr (BatchSize > 1)
+						for (u32 i=1; i!=active; ++i)
+							funcCopy(wc, itBatch[i]);
 				}
 			};
 		
 		AddWork(work, workCount, description.data, ColorWork, highPriority);
+
 		{
+			#if UBA_TRACK_WORK
 			TrackWorkScope tws(*this, description, ColorWork);
+			#else
+			TrackWorkScope tws;
+			#endif
 			work({tws});
 		}
+
 		doneEvent.IsSet();
 
 		#endif

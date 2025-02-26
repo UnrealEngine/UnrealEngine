@@ -582,7 +582,11 @@ namespace uba
 				server.m_additionalWork.pop_front();
 				lock.Leave();
 
+				#if UBA_TRACK_WORK
 				TrackWorkScope tws(server, work.desc, ColorWork);
+				#else
+				TrackWorkScope tws;
+				#endif
 				work.func({tws});
 			}
 
@@ -1007,7 +1011,11 @@ namespace uba
 		m_additionalWork.pop_front();
 		lock.Leave();
 
+		#if UBA_TRACK_WORK
 		TrackWorkScope tws(*this, work.desc, ColorWork);
+		#else
+		TrackWorkScope tws;
+		#endif
 
 		work.func({tws});
 

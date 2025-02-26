@@ -126,6 +126,8 @@ namespace uba
 	template<typename T, size_t size>
 	StringView AsView(T (&buffer)[size]) { return StringView(buffer, size-1); }
 
+	#define TCV(x) AsView(TC(x))
+
 	struct LastErrorToText : StringBuffer<256>
 	{
 		LastErrorToText();

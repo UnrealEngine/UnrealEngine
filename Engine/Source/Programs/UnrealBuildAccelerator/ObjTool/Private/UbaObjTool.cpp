@@ -263,7 +263,7 @@ namespace uba
 
 			u32 workerCount = DefaultProcessorCount-1;
 			WorkManagerImpl workManager(workerCount, TC("UbaWorker(StripObjFiles)"));
-			workManager.ParallelFor(workerCount, objFilesDependencies, [&](auto& it)
+			workManager.ParallelFor(workerCount, objFilesDependencies, [&](const WorkContext&, auto& it)
 				{
 					const TString& exiFilename = *it;
 
@@ -285,7 +285,7 @@ namespace uba
 			Map<TString, ObjectFile*> objectFiles;
 			auto g = MakeGuard([&]() { for (auto& kv : objectFiles) delete kv.second; });
 
-			workManager.ParallelFor(workerCount, objFilesToStrip, [&](auto& it)
+			workManager.ParallelFor(workerCount, objFilesToStrip, [&](const WorkContext&, auto& it)
 				{
 					const TString& exiFilename = *it;
 					SymbolFile symbolFile;
@@ -339,7 +339,7 @@ namespace uba
 			objFiles.resize(objFilesForImpLib.size());
 			u32 workerCount = DefaultProcessorCount - 1;
 			WorkManagerImpl workManager(workerCount, TC("UbaWorker(Load)"));
-			workManager.ParallelFor(workerCount, objFilesForImpLib, [&](auto& it)
+			workManager.ParallelFor(workerCount, objFilesForImpLib, [&](const WorkContext&, auto& it)
 			{
 				auto& o = *it;
 				StringBuffer<> fixedPath;

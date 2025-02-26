@@ -356,7 +356,7 @@ namespace uba
 
 		Atomic<bool> success = true;
 
-		m_client.ParallelFor(u32(modules.size()), modules, [&](auto& it)
+		m_client.ParallelFor(u32(modules.size()), modules, [&](const WorkContext&, auto& it)
 			{
 				auto& m = *it;
 				TrackWorkScope tws(m_client, AsView(TC("FetchModule")), ColorWork);

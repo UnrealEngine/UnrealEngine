@@ -5,8 +5,6 @@
 #include "UbaPlatform.h"
 #include "UbaThread.h"
 
-#define UBA_TRACK_WORK 0
-
 namespace uba
 {
 	u32 WorkManager::TrackWorkStart(const StringView& desc, const Color& color)

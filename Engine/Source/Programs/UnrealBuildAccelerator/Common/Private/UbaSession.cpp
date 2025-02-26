@@ -2805,7 +2805,7 @@ namespace uba
 
 		Atomic<bool> success = true;
 		auto span = std::span(files, fileCount);
-		m_workManager->ParallelFor(fileCount - 1, span, [&](auto& it)
+		m_workManager->ParallelFor(fileCount - 1, span, [&](const WorkContext&, auto& it)
 			{
 				if (!writeFile(**it))
 					success = false;

@@ -352,6 +352,7 @@ namespace uba
 						Container(const tchar* b, u32 c) : ptr(b), count(c) {}
 						iterator begin() const { return iterator(ptr, 0); }
 						iterator end() const { return iterator(ptr, count); }
+						u32 size() { return count; }
 						const tchar* ptr;
 						u32 count;
 					};
@@ -361,7 +362,7 @@ namespace uba
 					Atomic<u32> keysIndex;
 					const TString& workingDir = remoteProcess->m_startInfo.workingDirStr;
 
-					m_server.ParallelFor(knownInputsCount, container, [&](auto& it)
+					m_server.ParallelFor(knownInputsCount, container, [&](const WorkContext&, auto& it)
 						{
 							//TrackWorkScope tws2(m_trace, AsView(TC("KnownInputs")), ColorWork);
 							StringBuffer<> fileName;
