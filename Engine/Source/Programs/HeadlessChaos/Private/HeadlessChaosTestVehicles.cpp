@@ -234,25 +234,26 @@ namespace ChaosTest
 		EXPECT_GT(H, 0.f);
 	}
 
-
 	GTEST_TEST(AllTraits, VehicleTest_TransmissionUtilityIsWheelPowered)
 	{
 		TArray<FSimpleWheelSim> Wheels;
 
+		FSimpleWheelConfig SetupFront;
+		SetupFront.AxleType = FSimpleWheelConfig::EAxleType::Front;
+		SetupFront.EngineEnabled = false;
+
+		FSimpleWheelConfig SetupRear;
+		SetupRear.AxleType = FSimpleWheelConfig::EAxleType::Rear;
+		SetupRear.EngineEnabled = true;
+
 		for (int I = 0; I < 2; I++)
 		{
-			FSimpleWheelConfig SetupFront;
-			SetupFront.AxleType = FSimpleWheelConfig::EAxleType::Front;
-			SetupFront.EngineEnabled = false;
 			FSimpleWheelSim WheelFront(&SetupFront);
 			Wheels.Add(WheelFront);
 		}
 
 		for (int I = 0; I < 4; I++)
 		{
-			FSimpleWheelConfig SetupRear;
-			SetupRear.AxleType = FSimpleWheelConfig::EAxleType::Rear;
-			SetupRear.EngineEnabled = true;
 			FSimpleWheelSim WheelRear(&SetupRear);
 			Wheels.Add(WheelRear);
 		}
@@ -286,20 +287,22 @@ namespace ChaosTest
 	{
 		TArray<FSimpleWheelSim> Wheels;
 
+		FSimpleWheelConfig SetupFront;
+		SetupFront.AxleType = FSimpleWheelConfig::EAxleType::Front;
+		SetupFront.EngineEnabled = false;
+
+		FSimpleWheelConfig SetupRear;
+		SetupRear.AxleType = FSimpleWheelConfig::EAxleType::Rear;
+		SetupRear.EngineEnabled = true;
+
 		for (int I=0; I < 2; I++)
 		{
-			FSimpleWheelConfig SetupFront;
-			SetupFront.AxleType = FSimpleWheelConfig::EAxleType::Front;
-			SetupFront.EngineEnabled = false;
 			FSimpleWheelSim WheelFront(&SetupFront);
 			Wheels.Add(WheelFront);
 		}
 
 		for (int I = 0; I < 4; I++)	
 		{
-			FSimpleWheelConfig SetupRear;
-			SetupRear.AxleType = FSimpleWheelConfig::EAxleType::Rear;
-			SetupRear.EngineEnabled = true;
 			FSimpleWheelSim WheelRear(&SetupRear);
 			Wheels.Add(WheelRear);
 		}

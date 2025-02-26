@@ -64,13 +64,13 @@ static constexpr int8 ObjectStateBitCount = NumBitsNeeded((int8)EObjectStateType
 // NOTE: not a member class for easier natvis
 struct FRigidParticleCoreData
 {
-	int32 CollisionGroup;							// 4 bytes
-	uint32 CollisionConstraintFlags;				// 4 bytes
-	FRigidParticleControlFlags ControlFlags;		// 2 bytes
-	FRigidParticleTransientFlags TransientFlags;	// 1 byte
-	EObjectStateType ObjectState;					// 1 byte
-	EObjectStateType PreObjectState;				// 1 byte
-	bool bDisabled;									// 1 byte
+	int32 CollisionGroup							= INDEX_NONE;						// 4 bytes
+	uint32 CollisionConstraintFlags					= 0;								// 4 bytes
+	FRigidParticleControlFlags ControlFlags			= {};								// 2 bytes
+	FRigidParticleTransientFlags TransientFlags		= {};								// 1 byte
+	EObjectStateType ObjectState					= EObjectStateType::Uninitialized;	// 1 byte
+	EObjectStateType PreObjectState					= EObjectStateType::Uninitialized;	// 1 byte
+	bool bDisabled									= false;							// 1 byte
 };
 
 template<class T, int d>

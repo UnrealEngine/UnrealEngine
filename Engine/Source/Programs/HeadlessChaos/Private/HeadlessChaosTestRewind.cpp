@@ -1835,7 +1835,7 @@ namespace ChaosTest {
 				const int32 NumPhysSteps = FMath::TruncToInt(LastGameStep / SimDt);
 
 				Solver->SetRewindCallback(MakeUnique<FRewindCallback>(NumPhysSteps, SimDt));
-				FSimCallbackHelper* SimCallback = Solver->CreateAndRegisterSimCallbackObject_External<FSimCallbackHelper>();
+				FSimCallbackHelper* SimCallback = Solver->template CreateAndRegisterSimCallbackObject_External<FSimCallbackHelper>();
 
 				{
 					auto& Particle = Proxy->GetGameThreadAPI();
@@ -1914,7 +1914,7 @@ namespace ChaosTest {
 					}
 				};
 
-				FSimCallbackHelper* SimCallback = Solver->CreateAndRegisterSimCallbackObject_External<FSimCallbackHelper>();
+				FSimCallbackHelper* SimCallback = Solver->template CreateAndRegisterSimCallbackObject_External<FSimCallbackHelper>();
 				SimCallback->Solver = Solver;
 				Solver->SetRewindCallback(MakeUnique<FRewindCallback>(SimCallback));
 
@@ -1995,7 +1995,7 @@ namespace ChaosTest {
 				auto RewindCallback = UniqueRewindCallback.Get();
 
 				Solver->SetRewindCallback(MoveTemp(UniqueRewindCallback));
-				FSimCallbackHelper* SimCallback = Solver->CreateAndRegisterSimCallbackObject_External<FSimCallbackHelper>();
+				FSimCallbackHelper* SimCallback = Solver->template CreateAndRegisterSimCallbackObject_External<FSimCallbackHelper>();
 
 				{
 					auto& Particle = Proxy->GetGameThreadAPI();

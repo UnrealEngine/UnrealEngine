@@ -114,6 +114,10 @@ namespace GeometryCollectionTest
 		static WrapperBase* Init(const CreationParameters Params = CreationParameters());
 	};
 
+	template<> WrapperBase* TNewSimulationObject<GeometryType::GeometryCollectionWithSingleRigid>::Init(const CreationParameters);
+	template<> WrapperBase* TNewSimulationObject<GeometryType::RigidFloor>::Init(const CreationParameters);
+	template<> WrapperBase* TNewSimulationObject<GeometryType::GeometryCollectionWithSuppliedRestCollection>::Init(const CreationParameters);
+
 	struct FrameworkParameters
 	{
 		FrameworkParameters() : Dt(1/60.) {}
