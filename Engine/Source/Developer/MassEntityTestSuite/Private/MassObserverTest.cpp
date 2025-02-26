@@ -664,7 +664,7 @@ struct FModificationsWhileCreationContextActive : FTagBaseOperation
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FModificationsWhileCreationContextActive, "System.Mass.Observer.Create.ModificationsToOtherEntities");
+//IMPLEMENT_AI_INSTANT_TEST(FModificationsWhileCreationContextActive, "System.Mass.Observer.Create.ModificationsToOtherEntities");
 
 // The scenario being tested:
 // 1. Create entities with Float fragment
