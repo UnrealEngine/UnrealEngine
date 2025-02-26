@@ -11,6 +11,7 @@
 #include "DynamicMesh/MeshNormals.h"
 #include "BaseTools/BaseBrushTool.h"
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
+#include "ModelingToolExternalMeshUpdateAPI.h"
 #include "TransformTypes.h"
 #include "Sculpting/MeshSculptToolBase.h"
 #include "Sculpting/MeshBrushOpBase.h"
@@ -23,6 +24,7 @@
 class UMaterialInstanceDynamic;
 class FMeshVertexChangeBuilder;
 class UPreviewMesh;
+namespace UE::Geometry { class FDynamicMeshSculptLayers; }
 PREDECLARE_GEOMETRY(class FMeshPlanarSymmetry);
 
 
@@ -206,11 +208,50 @@ public:
 
 
 
+
+
+//~ TODO: These properties should be pulled out to a separate UI, and not tied to the vertex sculpt tool
+UCLASS(MinimalAPI)
+class UMeshSculptLayerProperties : public UObject
+{
+	GENERATED_BODY()
+public:
+	/** Set the active sculpt layer */
+	UPROPERTY(EditAnywhere, Category = SculptLayers, meta = (ClampMin = 0, HideEditConditionToggle, EditCondition = bHasSculptLayers, ModelingQuickSettings))
+	int32 ActiveLayer = 0;
+
+	/** Set the sculpt layer weights */
+	UPROPERTY(EditAnywhere, Category = SculptLayers, meta = (HideEditConditionToggle, EditCondition = bHasSculptLayers, ModelingQuickSettings))
+	TArray<double> LayerWeights;
+
+	UPROPERTY(meta = (TransientToolProperty))
+	bool bHasSculptLayers = false;
+
+	MESHMODELINGTOOLS_API void Init(IModelingToolExternalDynamicMeshUpdateAPI* InTool, int32 InNumLockedBaseLayers);
+
+#if WITH_EDITOR
+	MESHMODELINGTOOLS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
+private:
+	IModelingToolExternalDynamicMeshUpdateAPI* Tool;
+
+	int32 NumLockedBaseLayers = 0;
+
+	// Mesh before layer change has been applied. Used for tracking mesh changes that occur over multiple frames (i.e., from an interactive drag)
+	// TODO: Add/update a mesh FChange to track sculpt layer changes, and use that instead of saving an entire mesh here
+	TSharedPtr<FDynamicMesh3> InitialMesh;
+
+	// Helper to set sculpt layers from the current LayerWeights property (accounting for the NumLockedBaseLayers)
+	void SetLayerWeights(UE::Geometry::FDynamicMeshSculptLayers* SculptLayers) const;
+};
+
+
 /**
  * Mesh Vertex Sculpt Tool Class
  */
 UCLASS()
-class MESHMODELINGTOOLS_API UMeshVertexSculptTool : public UMeshSculptToolBase, public IInteractiveToolManageGeometrySelectionAPI
+class MESHMODELINGTOOLS_API UMeshVertexSculptTool : public UMeshSculptToolBase, public IInteractiveToolManageGeometrySelectionAPI, public IModelingToolExternalDynamicMeshUpdateAPI
 {
 	GENERATED_BODY()
 public:
@@ -234,6 +275,18 @@ public:
 		return true;
 	}
 
+	// IInteractiveToolExternalDynamicMeshUpdateAPI methods
+	virtual bool AllowToolMeshUpdates() const override { return !ActiveVertexChange; }
+	virtual void UpdateToolMeshes(TFunctionRef<TUniquePtr<FMeshRegionChangeBase>(FDynamicMesh3&, int32 MeshIdx)> UpdateMesh) override;
+	virtual void ProcessToolMeshes(TFunctionRef<void(const FDynamicMesh3&, int32 MeshIdx)> ProcessMesh) const override
+	{
+		ProcessMesh(*GetSculptMesh(), 0);
+	}
+	virtual int32 NumToolMeshes() const override
+	{
+		return 1;
+	}
+
 public:
 
 	/** Properties that control sculpting*/
@@ -248,6 +301,11 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<UMeshSymmetryProperties> SymmetryProperties;
+
+private:
+	// TODO: These sculpt layer properties should be moved off this tool, to a separate UI
+	UPROPERTY()
+	TObjectPtr<UMeshSculptLayerProperties> SculptLayerProperties;
 
 public:
 	virtual void IncreaseBrushSpeedAction() override;

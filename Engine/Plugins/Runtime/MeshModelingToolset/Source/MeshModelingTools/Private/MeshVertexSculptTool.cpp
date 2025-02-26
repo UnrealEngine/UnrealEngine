@@ -27,6 +27,7 @@
 #include "Changes/MeshVertexChange.h"
 #include "Changes/MeshRegionChange.h"
 
+#include "MeshSculptLayersManagerAPI.h"
 #include "Sculpting/KelvinletBrushOp.h"
 #include "Sculpting/MeshSmoothingBrushOps.h"
 #include "Sculpting/MeshInflateBrushOps.h"
@@ -93,7 +94,101 @@ public:
 	virtual void Revert(UObject* Object) override;
 };
 
+void UMeshSculptLayerProperties::Init(IModelingToolExternalDynamicMeshUpdateAPI* InTool, int32 InNumLockedBaseLayers)
+{
+	bHasSculptLayers = true;
+	LayerWeights.Reset();
 
+	Tool = InTool;
+	if (!Tool)
+	{
+		return;
+	}
+	NumLockedBaseLayers = InNumLockedBaseLayers;
+
+	Tool->ProcessToolMeshes([this](const FDynamicMesh3& Mesh, int32 MeshIdx)
+		{
+			// Sculpt layer UI only supports a single mesh for now
+			if (MeshIdx > 0)
+			{
+				return;
+			}
+			bHasSculptLayers = Mesh.HasAttributes() && Mesh.Attributes()->NumSculptLayers() > NumLockedBaseLayers;
+			if (bHasSculptLayers)
+			{
+				ActiveLayer = Mesh.Attributes()->GetSculptLayers()->GetActiveLayer();
+				TConstArrayView<double> SourceWeights = Mesh.Attributes()->GetSculptLayers()->GetLayerWeights();
+				int32 NumLayers = FMath::Max(0, SourceWeights.Num() - NumLockedBaseLayers);
+				LayerWeights.SetNum(NumLayers);
+				for (int32 Idx = 0; Idx < LayerWeights.Num(); ++Idx)
+				{
+					LayerWeights[Idx] = SourceWeights[Idx + NumLockedBaseLayers];
+				}
+			}
+		}
+	);
+}
+
+void UMeshSculptLayerProperties::SetLayerWeights(FDynamicMeshSculptLayers* SculptLayers) const
+{
+	TArray<double> FullLayerWeights(SculptLayers->GetLayerWeights());
+	FullLayerWeights.SetNum(LayerWeights.Num() + NumLockedBaseLayers);
+	for (int32 Idx = 0; Idx < LayerWeights.Num(); ++Idx)
+	{
+		FullLayerWeights[Idx + NumLockedBaseLayers] = LayerWeights[Idx];
+	}
+	SculptLayers->UpdateLayerWeights(FullLayerWeights);
+}
+
+#if WITH_EDITOR
+void UMeshSculptLayerProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (Tool && Tool->AllowToolMeshUpdates())
+	{
+		Tool->UpdateToolMeshes([this, &PropertyChangedEvent](FDynamicMesh3& Mesh, int32 Idx) -> TUniquePtr<FMeshRegionChangeBase>
+			{
+				// Sculpt layer UI only supports a single mesh for now
+				if (Idx > 0)
+				{
+					return nullptr;
+				}
+
+				if (!InitialMesh)
+				{
+					InitialMesh = MakeShared<FDynamicMesh3>(Mesh);
+				}
+				if (FDynamicMeshAttributeSet* Attributes = Mesh.Attributes())
+				{
+					if (FDynamicMeshSculptLayers* SculptLayers = Attributes->GetSculptLayers())
+					{
+						if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMeshSculptLayerProperties, LayerWeights))
+						{
+							SetLayerWeights(SculptLayers);
+						}
+						if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMeshSculptLayerProperties, ActiveLayer))
+						{
+							ActiveLayer = FMath::Clamp(ActiveLayer, NumLockedBaseLayers, SculptLayers->NumLayers() - 1);
+							SculptLayers->SetActiveLayer(ActiveLayer);
+						}
+					}
+				}
+
+				
+
+				if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
+				{
+					return nullptr;
+				}
+				TUniquePtr<FMeshRegionChangeBase> Result(new FMeshReplacementChange(InitialMesh, MakeShared<FDynamicMesh3>(Mesh)));
+				InitialMesh = nullptr;
+				return MoveTemp(Result);
+			}
+		);
+	}
+}
+#endif
 
 /*
  * Tool
@@ -232,6 +327,21 @@ void UMeshVertexSculptTool::Setup()
 	SymmetryProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
 	SymmetryProperties->bSymmetryCanBeEnabled = false;
 	AddToolPropertySource(SymmetryProperties);
+
+	if (ISceneComponentBackedTarget* SceneComponentTarget = Cast<ISceneComponentBackedTarget>(Target))
+	{
+		if (IMeshSculptLayersManager* SculptLayersManager = Cast<IMeshSculptLayersManager>(SceneComponentTarget->GetOwnerSceneComponent()))
+		{
+			if (SculptLayersManager->HasSculptLayers())
+			{
+				SculptLayerProperties = NewObject<UMeshSculptLayerProperties>(this);
+				SculptLayerProperties->Init(this, SculptLayersManager->NumLockedBaseSculptLayers());
+				AddToolPropertySource(SculptLayerProperties);
+			}
+		}
+	}
+
+
 
 	this->BaseMeshQueryFunc = [&](int32 VertexID, const FVector3d& Position, double MaxDist, FVector3d& PosOut, FVector3d& NormalOut)
 	{
@@ -396,7 +506,39 @@ void UMeshVertexSculptTool::OnPropertyModified(UObject* PropertySet, FProperty* 
 	CalculateBrushRadius();
 }
 
+void UMeshVertexSculptTool::UpdateToolMeshes(TFunctionRef<TUniquePtr<FMeshRegionChangeBase>(FDynamicMesh3&, int32 MeshIdx)> UpdateMesh)
+{
+	if (AllowToolMeshUpdates())
+	{
+		// have to wait for any outstanding stamp/undo update to finish...
+		WaitForPendingStampUpdate();
+		WaitForPendingUndoRedo();
 
+		TUniquePtr<FMeshRegionChangeBase> Change = UpdateMesh(*GetSculptMesh(), 0);
+		// A change was created -- emit it to the tool manager and update associated data structures, etc
+		if (Change)
+		{
+			// pass through the change to trigger standard mesh updates / octree recomputation
+			OnDynamicMeshComponentChanged(DynamicMeshComponent, Change.Get(), false);
+
+			TUniquePtr<TWrappedToolCommandChange<FMeshRegionChangeBase>> NewChange = MakeUnique<TWrappedToolCommandChange<FMeshRegionChangeBase>>();
+			NewChange->WrappedChange = MoveTemp(Change);
+			NewChange->BeforeModify = [this](bool bRevert)
+			{
+				this->WaitForPendingUndoRedo();
+			};
+			// Note this change should be in the context of a larger transaction, so the text isn't that important
+			GetToolManager()->EmitObjectChange(DynamicMeshComponent, MoveTemp(NewChange), LOCTEXT("UpdateVertexSculptMesh", "Updated Mesh"));
+			
+			// TODO: If bMeshSymmetryIsValid, re-check that symmetry is still valid after sculpt layer change
+		}
+		// No change is ready to emit, just update component rendering
+		else
+		{
+			DynamicMeshComponent->FastNotifyPositionsUpdated();
+		}
+	}
+}
 
 UPreviewMesh* UMeshVertexSculptTool::MakeBrushIndicatorMesh(UObject* Parent, UWorld* World)
 {
