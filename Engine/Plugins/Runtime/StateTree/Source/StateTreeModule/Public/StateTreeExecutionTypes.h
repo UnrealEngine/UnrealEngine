@@ -689,6 +689,8 @@ struct FFinishedTask
 		/** An internal transition finish the state. The FrameID and StateID are valid. */
 		InternalTransition,
 	};
+	FFinishedTask() = default;
+	STATETREEMODULE_API FFinishedTask(FActiveFrameID FrameID, FActiveStateID StateID, FStateTreeIndex16 TaskIndex, EStateTreeRunStatus RunStatus, EReasonType Reason, bool bTickProcessed);
 	/** Frame ID that identifies 1the active frame. */
 	FActiveFrameID FrameID;
 	/** State ID that contains the finished task. */

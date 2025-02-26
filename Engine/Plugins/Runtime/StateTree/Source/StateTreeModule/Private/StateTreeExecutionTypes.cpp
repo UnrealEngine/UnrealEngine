@@ -242,6 +242,19 @@ FRecordedStateTreeExecutionFrame::FRecordedStateTreeExecutionFrame(const FStateT
 }
 
 //----------------------------------------------------------------------//
+// FFinishedTask
+//----------------------------------------------------------------------//
+UE::StateTree::FFinishedTask::FFinishedTask(FActiveFrameID InFrameID, FActiveStateID InStateID, FStateTreeIndex16 InTaskIndex, EStateTreeRunStatus InRunStatus, EReasonType InReason, bool bInTickProcessed)
+	: FrameID(InFrameID)
+	, StateID(InStateID)
+	, TaskIndex(InTaskIndex)
+	, RunStatus(InRunStatus)
+	, Reason(InReason)
+	, bTickProcessed(bInTickProcessed)
+{
+}
+
+//----------------------------------------------------------------------//
 // FStateTreeScheduledTick
 //----------------------------------------------------------------------//
 FStateTreeScheduledTick FStateTreeScheduledTick::MakeSleep()
