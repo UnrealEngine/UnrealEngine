@@ -83,7 +83,7 @@ public:
 	/** Handle the sync between the parent parameters and the overrides. Will return true if something changed. */
 	bool RefreshParameters(const FInstancedPropertyBag* ParentUserParameters, EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName);
 
-	UPROPERTY(EditAnywhere, Category = "")
+	UPROPERTY(EditAnywhere, Category = "", meta = (ShowOnlyInnerProperties))
 	FInstancedPropertyBag Parameters;
 
 	UPROPERTY(VisibleAnywhere, Category = "", meta = (Hidden))
@@ -469,8 +469,14 @@ protected:
 	TObjectPtr<UPCGEditorGraph> PCGEditorGraph = nullptr;
 #endif // WITH_EDITORONLY_DATA
 
+public:
+#if WITH_EDITOR
+	static FName GetUserParameterPropertyName() { return GET_MEMBER_NAME_CHECKED(UPCGGraph, UserParameters); }
+#endif // WITH_EDITOR
+
+protected:
 	// Parameters
-	UPROPERTY(EditAnywhere, Category = Instance, meta = (DisplayName = "Parameters", NoResetToDefault, DefaultType = "EPropertyBagPropertyType::Double", IsPinTypeAccepted = "UserParametersIsPinTypeAccepted", CanRemoveProperty = "UserParametersCanRemoveProperty"))
+	UPROPERTY(EditAnywhere, Category = "Graph Parameters", DisplayName = "Instance", meta = (NoResetToDefault, DefaultType = "EPropertyBagPropertyType::Double", IsPinTypeAccepted = "UserParametersIsPinTypeAccepted", CanRemoveProperty = "UserParametersCanRemoveProperty"))
 	FInstancedPropertyBag UserParameters;
 
 #if WITH_EDITOR
