@@ -4,6 +4,7 @@
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowNodeColorsRegistry.h"
+#include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
 
 #include "MathUtil.h"
 
@@ -18,7 +19,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertBoolTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertTransformTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertStringConvertibleTypesDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertUObjectConvertibleTypesDataflowNode);
+		// Needs to be fixed
+//		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertUObjectConvertibleTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertSelectionTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertVectorArrayTypesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FConvertNumericArrayTypesDataflowNode);
@@ -162,7 +164,9 @@ void FConvertUObjectConvertibleTypesDataflowNode::Evaluate(UE::Dataflow::FContex
 FConvertSelectionTypesDataflowNode::FConvertSelectionTypesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
+	RegisterInputConnection(&Collection);
 	RegisterInputConnection(&In);
+	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&Out);
 }
 
@@ -170,8 +174,139 @@ void FConvertSelectionTypesDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 {
 	if (Output->IsA(&Out))
 	{
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 		const FDataflowSelection InValue = GetValue(Context, &In);
-		SetValue(Context, InValue, &Out);
+
+		GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
+
+		const FDataflowInput* SelectionInput = FindInput(&In);
+		if (SelectionInput)
+		{
+			if (SelectionInput->IsType<FDataflowTransformSelection>())
+			{
+				if (Output && Output->IsType<FDataflowFaceSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertTransformSelectionToFaceSelection(InValue.AsArray());
+
+					FDataflowFaceSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowVertexSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertTransformSelectionToVertexSelection(InValue.AsArray());
+
+					FDataflowVertexSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowGeometrySelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertTransformSelectionToGeometrySelection(InValue.AsArray());
+
+					FDataflowGeometrySelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+			}
+			else if (SelectionInput->IsType<FDataflowFaceSelection>())
+			{
+				if (Output && Output->IsType<FDataflowTransformSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertFaceSelectionToTransformSelection(InValue.AsArray(), bAllElementsMustBeSelected);
+
+					FDataflowTransformSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowVertexSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertFaceSelectionToVertexSelection(InValue.AsArray());
+
+					FDataflowVertexSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowGeometrySelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertFaceSelectionToGeometrySelection(InValue.AsArray(), bAllElementsMustBeSelected);
+
+					FDataflowGeometrySelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+			}
+			else if (SelectionInput->IsType<FDataflowVertexSelection>())
+			{
+				if (Output && Output->IsType<FDataflowTransformSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertVertexSelectionToTransformSelection(InValue.AsArray(), bAllElementsMustBeSelected);
+
+					FDataflowTransformSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowFaceSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertVertexSelectionToFaceSelection(InValue.AsArray(), bAllElementsMustBeSelected);
+
+					FDataflowFaceSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowGeometrySelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertVertexSelectionToGeometrySelection(InValue.AsArray(), bAllElementsMustBeSelected);
+
+					FDataflowGeometrySelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+			}
+			else if (SelectionInput->IsType<FDataflowGeometrySelection>())
+			{
+				if (Output && Output->IsType<FDataflowTransformSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertGeometrySelectionToTransformSelection(InValue.AsArray());
+
+					FDataflowTransformSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowFaceSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertGeometrySelectionToFaceSelection(InValue.AsArray());
+
+					FDataflowFaceSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+				else if (Output && Output->IsType<FDataflowVertexSelection>())
+				{
+					const TArray<int32>& SelectionArr = TransformSelectionFacade.ConvertGeometrySelectionToVertexSelection(InValue.AsArray());
+
+					FDataflowVertexSelection NewSelection;
+					NewSelection.InitFromArray(InCollection, SelectionArr);
+
+					SetValue(Context, MoveTemp(NewSelection), &Out);
+				}
+			}
+		}
+	}
+	else if (Output->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
 	}
 }
 

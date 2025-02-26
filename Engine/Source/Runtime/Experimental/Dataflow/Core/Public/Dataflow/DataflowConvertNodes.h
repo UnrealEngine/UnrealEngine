@@ -7,6 +7,8 @@
 //#include "Dataflow/DataflowConnection.h"
 //#include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowNode.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
+#include "GeometryCollection/GeometryCollection.h"
 
 #include "DataflowConvertNodes.generated.h"
 
@@ -212,11 +214,22 @@ struct FConvertSelectionTypesDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FConvertSelectionTypesDataflowNode, "ConvertSelectionTypes", DATAFLOW_CONVERT_NODES_CATEGORY, "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
 
 private:
+	/** GeometryCollection for the selection */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
 	/** Input value */
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FDataflowSelectionTypes In;
+
+	/** If true then for converting vertex/face selection to transform/geometry selection all vertex/face must be selected for selecting the associated transform/geometry 
+	or going from vertex to face selection all vertices must be selected to select the face 
+	*/
+	UPROPERTY(EditAnywhere, Category = "Selection")
+	bool bAllElementsMustBeSelected = false;
 
 	/** Output value */
 	UPROPERTY(meta = (DataflowOutput))

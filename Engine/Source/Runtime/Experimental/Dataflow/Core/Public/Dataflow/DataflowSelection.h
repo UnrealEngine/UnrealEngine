@@ -6,6 +6,8 @@
 #include "UObject/NameTypes.h"
 #include "DataflowSelection.generated.h"
 
+struct FManagedArrayCollection;
+
 USTRUCT()
 struct FDataflowSelection
 {
@@ -35,7 +37,7 @@ struct FDataflowSelection
 	* Sets the selection from a sparse array (it only contains the indices of the selected items)
 	*/
 	DATAFLOWCORE_API void SetFromArray(const TArray<int32>& SelectionArr);
-	
+
 	/**
 	* Sets the selection from a dense array (it contains a true/false element for every item)
 	* (for example from the "Internal" attr from FacesGroup)
@@ -49,6 +51,11 @@ struct FDataflowSelection
 	DATAFLOWCORE_API void Invert() { SelectionArray.BitwiseNOT(); }
 	DATAFLOWCORE_API void SetWithMask(const bool Value, const FDataflowSelection& Mask);
 	DATAFLOWCORE_API const TBitArray<>& GetBitArray() const { return SelectionArray; };
+
+	/**
+	* Initialize from a Collection and an array
+	*/
+	DATAFLOWCORE_API void InitFromArray(const FManagedArrayCollection& InCollection, const TArray<int32>& InSelectionArr);
 
 private:
 	FName GroupName;

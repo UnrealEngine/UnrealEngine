@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowSelection.h"
+#include "GeometryCollection/GeometryCollection.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSelection)
 
@@ -146,4 +148,10 @@ void FDataflowSelection::SetSelected(TArray<int32> Indices)
 			SetSelected(Indices[Idx]);
 		}
 	}
+}
+
+void FDataflowSelection::InitFromArray(const FManagedArrayCollection& InCollection, const TArray<int32>& InSelectionArr)
+{
+	Initialize(InCollection.NumElements(GroupName), false);
+	SetFromArray(InSelectionArr);
 }

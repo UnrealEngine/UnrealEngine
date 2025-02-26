@@ -1136,17 +1136,44 @@ namespace GeometryCollection::Facades
 
 			const int32 NumGeos = ConstCollection.NumElements(FGeometryCollection::GeometryGroup);
 
-			for (int32 VertexIdx : InVertexSelection)
+			if (!bAllElementsMustBeSelected)
+			{
+				for (int32 VertexIdx : InVertexSelection)
+				{
+					for (int32 GeometryIdx = 0; GeometryIdx < NumGeos; ++GeometryIdx)
+					{
+						const int32 VertexStart = VertexStarts[GeometryIdx];
+						const int32 VertexEnd = VertexStart + VertexCounts[GeometryIdx];
+
+						if (VertexIdx >= VertexStart && VertexIdx < VertexEnd)
+						{
+							OutSelection.AddUnique(TransformIndices[GeometryIdx]);
+							break;
+						}
+					}
+				}
+			}
+			else
 			{
 				for (int32 GeometryIdx = 0; GeometryIdx < NumGeos; ++GeometryIdx)
 				{
 					const int32 VertexStart = VertexStarts[GeometryIdx];
-					const int32 VertexEnd = VertexStart + VertexCounts[GeometryIdx];
 
-					if (VertexIdx >= VertexStart && VertexIdx < VertexEnd)
+					bool bAllIncluded = true;
+					for (int32 Offset = 0; Offset < VertexCounts[GeometryIdx]; ++Offset)
+					{
+						const int32 VertexIdx = VertexStart + Offset;
+
+						if (!InVertexSelection.Contains(VertexIdx))
+						{
+							bAllIncluded = false;
+							break;
+						}
+					}
+
+					if (bAllIncluded)
 					{
 						OutSelection.AddUnique(TransformIndices[GeometryIdx]);
-						break;
 					}
 				}
 			}
@@ -1167,17 +1194,44 @@ namespace GeometryCollection::Facades
 
 			const int32 NumGeos = ConstCollection.NumElements(FGeometryCollection::GeometryGroup);
 
-			for (int32 FaceIdx : InFaceSelection)
+			if (!bAllElementsMustBeSelected)
+			{
+				for (int32 FaceIdx : InFaceSelection)
+				{
+					for (int32 GeometryIdx = 0; GeometryIdx < NumGeos; ++GeometryIdx)
+					{
+						const int32 FaceStart = FaceStarts[GeometryIdx];
+						const int32 FaceEnd = FaceStart + FaceCounts[GeometryIdx];
+
+						if (FaceIdx >= FaceStart && FaceIdx < FaceEnd)
+						{
+							OutSelection.AddUnique(TransformIndices[GeometryIdx]);
+							break;
+						}
+					}
+				}
+			}
+			else
 			{
 				for (int32 GeometryIdx = 0; GeometryIdx < NumGeos; ++GeometryIdx)
 				{
 					const int32 FaceStart = FaceStarts[GeometryIdx];
-					const int32 FaceEnd = FaceStart + FaceCounts[GeometryIdx];
 
-					if (FaceIdx >= FaceStart && FaceIdx < FaceEnd)
+					bool bAllIncluded = true;
+					for (int32 Offset = 0; Offset < FaceCounts[GeometryIdx]; ++Offset)
+					{
+						const int32 FaceIdx = FaceStart + Offset;
+
+						if (!InFaceSelection.Contains(FaceIdx))
+						{
+							bAllIncluded = false;
+							break;
+						}
+					}
+
+					if (bAllIncluded)
 					{
 						OutSelection.AddUnique(TransformIndices[GeometryIdx]);
-						break;
 					}
 				}
 			}
@@ -1199,24 +1253,41 @@ namespace GeometryCollection::Facades
 			const int32 NumFaces = ConstCollection.NumElements(FGeometryCollection::FacesGroup);
 			const int32 NumVertices = ConstCollection.NumElements(FGeometryCollection::VerticesGroup);
 
-			TArray<TArray<int32>> VertexToFaceIndices;
-			VertexToFaceIndices.SetNum(NumVertices);
-
-			const TManagedArray<FIntVector>& Indices = IndicesAttribute.Get();
-
-			for (int32 FaceIdx = 0; FaceIdx < NumFaces; ++FaceIdx)
+			if (!bAllElementsMustBeSelected)
 			{
-				VertexToFaceIndices[Indices[FaceIdx].X].AddUnique(FaceIdx);
-				VertexToFaceIndices[Indices[FaceIdx].Y].AddUnique(FaceIdx);
-				VertexToFaceIndices[Indices[FaceIdx].Z].AddUnique(FaceIdx);
-			}
+				TArray<TArray<int32>> VertexToFaceIndices;
+				VertexToFaceIndices.SetNum(NumVertices);
 
-			// Convert VertexSelection to FaceSelection
-			for (int32 VertexIdx : InVertexSelection)
-			{
-				for (int32 FaceIdx = 0; FaceIdx < VertexToFaceIndices[VertexIdx].Num(); ++FaceIdx)
+				const TManagedArray<FIntVector>& Indices = IndicesAttribute.Get();
+
+				for (int32 FaceIdx = 0; FaceIdx < NumFaces; ++FaceIdx)
 				{
-					OutSelection.AddUnique(VertexToFaceIndices[VertexIdx][FaceIdx]);
+					VertexToFaceIndices[Indices[FaceIdx].X].AddUnique(FaceIdx);
+					VertexToFaceIndices[Indices[FaceIdx].Y].AddUnique(FaceIdx);
+					VertexToFaceIndices[Indices[FaceIdx].Z].AddUnique(FaceIdx);
+				}
+
+				// Convert VertexSelection to FaceSelection
+				for (int32 VertexIdx : InVertexSelection)
+				{
+					for (int32 FaceIdx = 0; FaceIdx < VertexToFaceIndices[VertexIdx].Num(); ++FaceIdx)
+					{
+						OutSelection.AddUnique(VertexToFaceIndices[VertexIdx][FaceIdx]);
+					}
+				}
+			}
+			else
+			{
+				const TManagedArray<FIntVector>& Indices = IndicesAttribute.Get();
+
+				for (int32 FaceIdx = 0; FaceIdx < NumFaces; ++FaceIdx)
+				{
+					if (InVertexSelection.Contains(Indices[FaceIdx].X) &&
+						InVertexSelection.Contains(Indices[FaceIdx].Y) &&
+						InVertexSelection.Contains(Indices[FaceIdx].Z))
+					{
+						OutSelection.AddUnique(FaceIdx);
+					}
 				}
 			}
 		}
@@ -1307,6 +1378,215 @@ namespace GeometryCollection::Facades
 		return OutSelection;
 	}
 
+	TArray<int32> FCollectionTransformSelectionFacade::ConvertTransformSelectionToGeometrySelection(const TArray<int32>& InTransformSelection) const
+	{
+		TArray<int32> OutSelection;
+
+		if (TransformToGeometryIndexAttribute.IsValid())
+		{
+			const TManagedArray<int32>& TransformToGeometryIndices = TransformToGeometryIndexAttribute.Get();
+
+			for (int32 TransformIdx : InTransformSelection)
+			{
+				if (TransformToGeometryIndices.IsValidIndex(TransformIdx))
+				{
+					const int32 GeometryIdx = TransformToGeometryIndices[TransformIdx];
+					OutSelection.Add(GeometryIdx);
+				}
+			}
+		}
+
+		return OutSelection;
+	}
+
+	TArray<int32> FCollectionTransformSelectionFacade::ConvertGeometrySelectionToTransformSelection(const TArray<int32>& InGeometrySelection) const
+	{
+		TArray<int32> OutSelection;
+
+		if (TransformIndexAttribute.IsValid())
+		{
+			const TManagedArray<int32>& TransformIndices = TransformIndexAttribute.Get();
+
+			for (int32 GeometryIdx : InGeometrySelection)
+			{
+				if (TransformIndices.IsValidIndex(GeometryIdx))
+				{
+					const int32 TransformIdx = TransformIndexAttribute[GeometryIdx];
+					OutSelection.Add(TransformIdx);
+				}
+			}
+		}
+
+		return OutSelection;
+	}
+
+	TArray<int32> FCollectionTransformSelectionFacade::ConvertGeometrySelectionToFaceSelection(const TArray<int32>& InGeometrySelection) const
+	{
+		TArray<int32> OutSelection;
+
+		if (FaceStartAttribute.IsValid() && FaceCountAttribute.IsValid())
+		{
+			const TManagedArray<int32>& FaceStarts = FaceStartAttribute.Get();
+			const TManagedArray<int32>& FaceCounts = FaceCountAttribute.Get();
+
+			for (int32 GeometryIdx : InGeometrySelection)
+			{
+				if (FaceStarts.IsValidIndex(GeometryIdx))
+				{
+					const int32 FaceIdxStart = FaceStarts[GeometryIdx];
+
+					for (int32 Offset = 0; Offset < FaceCounts[GeometryIdx]; ++Offset)
+					{
+						const int32 FaceIdx = FaceIdxStart + Offset;
+						OutSelection.Add(FaceIdx);
+					}
+				}
+			}
+		}
+
+		return OutSelection;
+	}
+
+	TArray<int32> FCollectionTransformSelectionFacade::ConvertGeometrySelectionToVertexSelection(const TArray<int32>& InGeometrySelection) const
+	{
+		TArray<int32> OutSelection;
+
+		if (VertexStartAttribute.IsValid() && VertexCountAttribute.IsValid())
+		{
+			const TManagedArray<int32>& VertexStarts = VertexStartAttribute.Get();
+			const TManagedArray<int32>& VertexCounts = VertexCountAttribute.Get();
+
+			for (int32 GeometryIdx : InGeometrySelection)
+			{
+				if (VertexStarts.IsValidIndex(GeometryIdx))
+				{
+					const int32 VertexIdxStart = VertexStarts[GeometryIdx];
+
+					for (int32 Offset = 0; Offset < VertexCounts[GeometryIdx]; ++Offset)
+					{
+						const int32 VertexIdx = VertexIdxStart + Offset;
+						OutSelection.Add(VertexIdx);
+					}
+				}
+			}
+		}
+
+		return OutSelection;
+	}
+	
+	TArray<int32> FCollectionTransformSelectionFacade::ConvertFaceSelectionToGeometrySelection(const TArray<int32>& InFaceSelection, bool bAllElementsMustBeSelected) const
+	{
+		TArray<int32> OutSelection;
+
+		if (FaceStartAttribute.IsValid() && FaceCountAttribute.IsValid())
+		{
+			const TManagedArray<int32>& FaceStarts = FaceStartAttribute.Get();
+			const TManagedArray<int32>& FaceCounts = FaceCountAttribute.Get();
+
+			const int32 NumGeos = ConstCollection.NumElements(FGeometryCollection::GeometryGroup);
+
+			if (!bAllElementsMustBeSelected)
+			{
+				for (int32 FaceIdx : InFaceSelection)
+				{
+					for (int32 GeometryIdx = 0; GeometryIdx < NumGeos; ++GeometryIdx)
+					{
+						const int32 FaceStart = FaceStarts[GeometryIdx];
+						const int32 FaceEnd = FaceStart + FaceCounts[GeometryIdx];
+
+						if (FaceIdx >= FaceStart && FaceIdx < FaceEnd)
+						{
+							OutSelection.AddUnique(GeometryIdx);
+							break;
+						}
+					}
+				}
+			}
+			else
+			{
+				for (int32 GeometryIdx = 0; GeometryIdx < NumGeos; ++GeometryIdx)
+				{
+					const int32 FaceStart = FaceStarts[GeometryIdx];
+
+					bool bAllIncluded = true;
+					for (int32 Offset = 0; Offset < FaceCounts[GeometryIdx]; ++Offset)
+					{
+						const int32 FaceIdx = FaceStart + Offset;
+
+						if (!InFaceSelection.Contains(FaceIdx))
+						{
+							bAllIncluded = false;
+							break;
+						}
+					}
+
+					if (bAllIncluded)
+					{
+						OutSelection.AddUnique(GeometryIdx);
+					}
+				}
+			}
+		}
+
+		return OutSelection;
+	}
+
+	TArray<int32> FCollectionTransformSelectionFacade::ConvertVertexSelectionToGeometrySelection(const TArray<int32>& InVertexSelection, bool bAllElementsMustBeSelected) const
+	{
+		TArray<int32> OutSelection;
+
+		if (VertexStartAttribute.IsValid() && VertexCountAttribute.IsValid())
+		{
+			const TManagedArray<int32>& VertexStarts = VertexStartAttribute.Get();
+			const TManagedArray<int32>& VertexCounts = VertexCountAttribute.Get();
+
+			const int32 NumGeos = ConstCollection.NumElements(FGeometryCollection::GeometryGroup);
+
+			if (!bAllElementsMustBeSelected)
+			{
+
+				for (int32 VertexIdx : InVertexSelection)
+				{
+					for (int32 GeometryIdx = 0; GeometryIdx < NumGeos; ++GeometryIdx)
+					{
+						const int32 VertexStart = VertexStarts[GeometryIdx];
+						const int32 VertexEnd = VertexStart + VertexCounts[GeometryIdx];
+
+						if (VertexIdx >= VertexStart && VertexIdx < VertexEnd)
+						{
+							OutSelection.AddUnique(GeometryIdx);
+							break;
+						}
+					}
+				}
+			}
+			else
+			{
+				for (int32 GeometryIdx = 0; GeometryIdx < NumGeos; ++GeometryIdx)
+				{
+					const int32 VertexStart = VertexStarts[GeometryIdx];
+
+					bool bAllIncluded = true;
+					for (int32 Offset = 0; Offset < VertexCounts[GeometryIdx]; ++Offset)
+					{
+						const int32 VertexIdx = VertexStart + Offset;
+
+						if (!InVertexSelection.Contains(VertexIdx))
+						{
+							bAllIncluded = false;
+							break;
+						}
+					}
+
+					if (bAllIncluded)
+					{
+						OutSelection.AddUnique(GeometryIdx);
+					}
+				}
+			}
+		}
+
+		return OutSelection;
+	}
+
 }; // GeometryCollection::Facades
-
-
