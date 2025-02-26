@@ -105,7 +105,7 @@ namespace EpicGames.MsBuild
 
 			if (defineConstants.Any())
 			{
-				globalProperties.Add("DefineConstants", String.Join(';', defineConstants));
+				globalProperties.Add("DefineConstants", String.Join("%3B", defineConstants));
 			}
 
 			ConcurrentDictionary<FileReference, CsProjBuildRecordEntry> buildRecords = new(hook.ValidBuildRecords);
