@@ -805,44 +805,14 @@ EPropertyVisitorControlFlow UStruct::Visit(FPropertyVisitorPath& Path, const FPr
 	EPropertyVisitorControlFlow RetVal = EPropertyVisitorControlFlow::StepOver;
 	for (const FProperty* Property = PropertyLink; Property; Property = Property->PropertyLinkNext)
 	{
-		FPropertyVisitorScope Scope(Path, FPropertyVisitorInfo(Property));
-		Path.Top().ParentStructType = this;
-
-		// ArrayDim of one means it is just a single property, not a static array
-		if(Property->ArrayDim == 1)
+		RetVal = PropertyVisitorHelpers::VisitProperty(this, Property, Path, InData, InFunc);
+		if (RetVal == EPropertyVisitorControlFlow::Stop)
 		{
-			FPropertyVisitorData Data(Property->ContainerPtrToValuePtr<void>(InData.PropertyData), /*ParentStructData*/InData.PropertyData);
-
-			RetVal = Property->Visit(Path, Data, InFunc);
-			if (RetVal == EPropertyVisitorControlFlow::Stop)
-			{
-				return EPropertyVisitorControlFlow::Stop;
-			}
-			if (RetVal == EPropertyVisitorControlFlow::StepOut)
-			{
-				return EPropertyVisitorControlFlow::StepOver;
-			}
+			return EPropertyVisitorControlFlow::Stop;
 		}
-		else
+		if (RetVal == EPropertyVisitorControlFlow::StepOut)
 		{
-			// In the case of a static array, we need to setup the EPropertyVisitorInfoType
-			for (int32 StaticArrayIndex = 0; StaticArrayIndex < Property->ArrayDim; ++StaticArrayIndex)
-			{
-				Path.Top().SetIndex(StaticArrayIndex, EPropertyVisitorInfoType::StaticArrayIndex);
-
-				FPropertyVisitorData Data(Property->ContainerPtrToValuePtr<void>(InData.PropertyData, StaticArrayIndex), /*ParentStructData*/InData.PropertyData);
-
-				RetVal = Property->Visit(Path, Data, InFunc);
-
-				if (RetVal == EPropertyVisitorControlFlow::Stop)
-				{
-					return EPropertyVisitorControlFlow::Stop;
-				}
-				if (RetVal == EPropertyVisitorControlFlow::StepOut)
-				{
-					return EPropertyVisitorControlFlow::StepOver;
-				}
-			}
+			return EPropertyVisitorControlFlow::StepOver;
 		}
 	}
 	return RetVal;

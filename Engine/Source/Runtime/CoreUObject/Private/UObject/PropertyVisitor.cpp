@@ -98,6 +98,41 @@ FArchiveSerializedPropertyChain FPropertyVisitorPath::ToSerializedPropertyChain(
 	return PropertyVisitorHelpers::PathToSerializedPropertyChain(Path);
 }
 
+EPropertyVisitorControlFlow PropertyVisitorHelpers::VisitProperty(const UStruct* PropertyOwner, const FProperty* Property, FPropertyVisitorPath& Path, const FPropertyVisitorData& InData, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc)
+{
+	EPropertyVisitorControlFlow RetVal = EPropertyVisitorControlFlow::StepOver;
+
+	FPropertyVisitorScope Scope(Path, FPropertyVisitorInfo(Property));
+	Path.Top().ParentStructType = PropertyOwner;
+
+	// ArrayDim of one means it is just a single property, not a static array
+	if (Property->ArrayDim == 1)
+	{
+		FPropertyVisitorData Data(Property->ContainerPtrToValuePtr<void>(InData.PropertyData), /*ParentStructData*/InData.PropertyData);
+
+		RetVal = Property->Visit(Path, Data, InFunc);
+	}
+	else
+	{
+		// In the case of a static array, we need to setup the EPropertyVisitorInfoType
+		for (int32 StaticArrayIndex = 0; StaticArrayIndex < Property->ArrayDim; ++StaticArrayIndex)
+		{
+			Path.Top().SetIndex(StaticArrayIndex, EPropertyVisitorInfoType::StaticArrayIndex);
+
+			FPropertyVisitorData Data(Property->ContainerPtrToValuePtr<void>(InData.PropertyData, StaticArrayIndex), /*ParentStructData*/InData.PropertyData);
+
+			RetVal = Property->Visit(Path, Data, InFunc);
+
+			if (RetVal == EPropertyVisitorControlFlow::Stop
+				|| RetVal == EPropertyVisitorControlFlow::StepOut)
+			{
+				break;
+			}
+		}
+	}
+	return RetVal;
+}
+
 FString PropertyVisitorHelpers::PathToString(TArrayView<const FPropertyVisitorInfo> Path, const TCHAR* Separator)
 {
 	TStringBuilder<FName::StringBufferSize> PropertyPath;

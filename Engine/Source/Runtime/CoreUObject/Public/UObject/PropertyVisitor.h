@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Templates/FunctionFwd.h"
 
 class FProperty;
 class FEditPropertyChain;
@@ -312,6 +313,9 @@ void* ResolveVisitedPathInfo_Generic(Type* This, void* Data, const FPropertyVisi
 	FPropertyVisitorPath Path;
 	return ResolveVisitedPathInfo_Generic(This, Path, Data, Info);
 }
+
+/** Visit the property from an instance. */
+COREUOBJECT_API EPropertyVisitorControlFlow VisitProperty(const UStruct* PropertyOwner, const FProperty* Property, FPropertyVisitorPath& Path, const FPropertyVisitorData& InData, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc);
 
 /** Convert the given path to a string */
 COREUOBJECT_API FString PathToString(TArrayView<const FPropertyVisitorInfo> Path, const TCHAR* Separator = TEXT("."));
