@@ -148,12 +148,11 @@ export class AutoBranchUpdater implements Bot {
 			return
 		}
 
-		const validationErrors: string[] = []
-		const result = await BranchDefs.parseAndValidate(this.abuLogger, validationErrors, branchGraphText)
+		const result = await BranchDefs.parseAndValidate(this.abuLogger, branchGraphText)
 		if (!result.branchGraphDef) {
 			// @todo email author of changes!
 			let errText = 'failed to parse/validate branch specs file\n'
-			for (const error of validationErrors) {
+			for (const error of result.validationErrors) {
 				errText += `${error}\n`
 			}
 			this.abuLogger.error(errText.trim())

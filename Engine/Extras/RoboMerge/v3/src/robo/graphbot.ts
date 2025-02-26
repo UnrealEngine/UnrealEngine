@@ -64,10 +64,9 @@ export class GraphBot implements BotEventHandler {
 		graphBot.botLogger.info(`Loading branch map from ${branchSettingsPath}`)
 		const fileText = require('fs').readFileSync(branchSettingsPath, 'utf8')
 
-		const validationErrors: string[] = []
-		const result = await BranchDefs.parseAndValidate(graphBot.botLogger,validationErrors, fileText)
+		const result = await BranchDefs.parseAndValidate(graphBot.botLogger, fileText)
 		if (!result.branchGraphDef) {
-			throw new Error(validationErrors.length === 0 ? 'Failed to parse' : validationErrors.join('\n'))
+			throw new Error(result.validationErrors.length === 0 ? 'Failed to parse' : result.validationErrors.join('\n'))
 		}
 
 		graphBot.branchGraph.config = result.config
@@ -85,7 +84,7 @@ export class GraphBot implements BotEventHandler {
 		}
 
 		if (!result.branchGraphDef) {
-			error = validationErrors.length === 0 ? 'Failed to parse' : validationErrors.join('\n');
+			error = result.validationErrors.length === 0 ? 'Failed to parse' : result.validationErrors.join('\n');
 		}
 
 		// start empty bot on error - can be fixed up by branch definition check-in

@@ -178,8 +178,7 @@ function doit(query)
 			populateControlPanel(bots ? bots[1].split(',') : [], Array.from(botNames));
 
 			const reload = !!location.search.match(/reload/i);
-			if (reload)
-			{
+			if (reload) {
 				document.getElementById('controlpanel').open = true;
 			}
 
@@ -187,9 +186,17 @@ function doit(query)
 				data.allBranches,
 				{ botNames: [], ...parseOptions(location.search)},
 				false)
-		);
+			);
 			$('.bots').html([...botNames].map(s => `<tt>${s.toLowerCase()}</tt>`).join(', '))
-			$('#success-panel').show();
+			if (data.validationWarnings && data.validationWarnings.length > 0) {
+				const $warningPanel = $('#warning-panel');
+				const warningMsg = "Warning:" + data.validationWarnings.join('\n').replace(/\t/g, '    ')
+				$('pre', $warningPanel).text(warningMsg);
+				$warningPanel.show();
+			}
+			else {
+				$('#success-panel').show();
+			}
 			$('#control-panel').show();
 			$('#controlpanel').show();
 		},

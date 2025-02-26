@@ -741,9 +741,17 @@ export class PerforceContext {
 			}
 			return streamSpec
 		}
-		catch
-		{
+		catch {
 			return null
+		}
+	}
+
+	async branchExists(branchName: string) {
+		try {
+			return (await this.execAndParse(null, ['branches','-e',branchName])).length == 1
+		}
+		catch {
+			return false
 		}
 	}
 
