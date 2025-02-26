@@ -63,33 +63,33 @@ private:
 
 	/** Create a new item */
 	void HandleNewItem();
-	void HandleNewItem(UClass* InClass, const FString& InParentPath);
+	void HandleNewItem(UClass* InClass, const FName& InParentModuleName);
 
 	/** Rename item */
 	bool CanRenameModule() const;
 	void HandleRenameModule();
-	FName HandleRenameModule(const FString& InOldPath, const FName& InNewName);
-	bool HandleVerifyNameChanged(const FString& InOldPath, const FName& InNewName, FText& OutErrorMessage);
+	FName HandleRenameModule(const FName& InOldModuleName, const FName& InNewName);
+	bool HandleVerifyNameChanged(const FName& InOldModuleName, const FName& InNewName, FText& OutErrorMessage);
 
 	/** Delete items */
 	void HandleDeleteModules();
-	void HandleDeleteModules(const TArray<FString>& InPaths);
+	void HandleDeleteModules(const TArray<FName>& InModuleNames);
 
 	/** Reparent items */
-	void HandleReparentModules(const TArray<FString>& InPaths, const FString& InParentPath);
+	void HandleReparentModules(const TArray<FName>& InModuleNames, const FName& InParentModuleName);
 
 	/** Mirror items */
 	void HandleMirrorModules();
-	void HandleMirrorModules(const TArray<FString>& InPaths);
+	void HandleMirrorModules(const TArray<FName>& InModuleNames);
 
 	/** Reresolve items */
 	void HandleReresolveModules();
-	void HandleReresolveModules(const TArray<FString>& InPaths);
+	void HandleReresolveModules(const TArray<FName>& InModuleNames);
 
 	/** Swap module class for items */
 	bool CanSwapModules() const;
 	void HandleSwapClassForModules();
-	void HandleSwapClassForModules(const TArray<FString>& InPaths);
+	void HandleSwapClassForModules(const TArray<FName>& InModuleNames);
 
 	/** Resolve connector */
 	void HandleConnectorResolved(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets);
@@ -141,7 +141,7 @@ private:
 	UModularRig* GetModularRig() const;
 	UModularRig* GetDefaultModularRig() const;
 	const UModularRig* GetModularRigForTreeView() const { return GetModularRig(); }
-	void OnRequestDetailsInspection(const FString& InKey);
+	void OnRequestDetailsInspection(const FName& InModuleName);
 	void HandlePreCompileModularRigs(URigVMBlueprint* InBlueprint);
 	void HandlePostCompileModularRigs(URigVMBlueprint* InBlueprint);
 	void OnModularRigModified(EModularRigNotification InNotif, const FRigModuleReference* InModule);

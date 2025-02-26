@@ -22,6 +22,7 @@
 #include "Units/Hierarchy/RigUnit_Metadata.h"
 #include "ControlRigElementDetails.h"
 #include "IPropertyAccessEditor.h"
+#include "ModularRig.h"
 
 TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin(UEdGraphPin* InPin) const
 {
@@ -493,7 +494,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 											if(bUseShortNames)
 											{
 												int32 Index = INDEX_NONE;
-												if(NameString.FindLastChar(TEXT(':'), Index))
+												if(NameString.FindLastChar(FRigHierarchyModulePath::ModuleNameSuffixChar, Index))
 												{
 													NameString.MidInline(Index + 1);
 												}
@@ -582,7 +583,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 											if(bUseShortNames)
 											{
 												int32 Index = INDEX_NONE;
-												if(TagString.FindLastChar(TEXT(':'), Index))
+												if(TagString.FindLastChar(FRigHierarchyModulePath::ModuleNameSuffixChar, Index))
 												{
 													TagString.MidInline(Index + 1);
 												}

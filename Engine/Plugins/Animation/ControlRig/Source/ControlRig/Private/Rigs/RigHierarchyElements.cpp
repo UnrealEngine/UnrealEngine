@@ -7,7 +7,6 @@
 #include "ControlRigObjectVersion.h"
 #include "ControlRigGizmoLibrary.h"
 #include "AnimationCoreLibrary.h"
-#include "Algo/Transform.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchyElements)
 
@@ -86,7 +85,6 @@ void FRigBaseElement::Load(FArchive& Ar, const FRigHierarchySerializationSetting
 		}
 	}
 }
-
 
 FRigBaseMetadata* FRigBaseElement::GetMetadata(const FName& InName, ERigMetadataType InType)
 {

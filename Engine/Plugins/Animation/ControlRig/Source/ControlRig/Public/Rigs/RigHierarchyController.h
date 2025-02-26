@@ -7,6 +7,7 @@
 #include "RigHierarchyContainer.h"
 #include "Animation/Skeleton.h"
 #include "RigHierarchyContainer.h"
+#include "RigVMFunctions/Math/RigVMMathLibrary.h"
 #include "RigHierarchyController.generated.h"
 
 UCLASS(BlueprintType)
@@ -315,7 +316,7 @@ public:
 	/**
 	 * Sets a control's settings given a control key
 	 * @param InKey The key of the control to set the settings for
-	 * @param The settings to set
+	 * @param InSettings The settings to set
 	 * @return Returns true if the settings have been set correctly
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
@@ -612,7 +613,7 @@ public:
 	 * @param bReplaceExistingElements If set to true existing items will be replaced / updated with the content in the buffer
 	 * @param bSelectNewElements If set to true the new elements will be selected
 	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
-	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
+	 * @param bPrintPythonCommands If set to true a python command equivalent to this call will be printed out
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
 	TArray<FRigElementKey> ImportFromText(
@@ -827,7 +828,7 @@ public:
 	 * @param InKeys The keys of the elements to duplicate
 	 * @param bSelectNewElements If set to true the new elements will be selected
 	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
-	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
+	 * @param bPrintPythonCommands If set to true a python command equivalent to this call will be printed out
 	 * @return The keys of the 4d items
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
@@ -839,7 +840,7 @@ public:
 	 * @param InSettings The settings to use for the mirror operation
 	 * @param bSelectNewElements If set to true the new elements will be selected
 	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
-	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
+	 * @param bPrintPythonCommands If set to true a python command equivalent to this call will be printed out
 	 * @return The keys of the mirrored items
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)

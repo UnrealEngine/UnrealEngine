@@ -5,6 +5,7 @@
 #include "Rigs/RigHierarchyController.h"
 #include "Units/RigUnitContext.h"
 #include "ControlRig.h"
+#include "ModularRig.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 
@@ -981,10 +982,14 @@ FRigUnit_HierarchyAddAnimationChannelBool_Execute()
 		return;
 	}
 
-	const FString NameStr = Name.ToString();
-	if (NameStr.Contains(TEXT(":")))
+	const FRigHierarchyModulePath ModulePath(Name);
+	if (ModulePath.UsesModuleNameFormat())
 	{
-		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *NameStr);
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *ModulePath.GetPath());
+	}
+	if (ModulePath.UsesModuleNameFormat())
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid '/' character."), *ModulePath.GetPath());
 	}
 
 	Item.Reset();
@@ -1026,10 +1031,14 @@ FRigUnit_HierarchyAddAnimationChannelFloat_Execute()
 		return;
 	}
 
-	const FString NameStr = Name.ToString();
-	if (NameStr.Contains(TEXT(":")))
+	const FRigHierarchyModulePath ModulePath(Name);
+	if (ModulePath.UsesModuleNameFormat())
 	{
-		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *NameStr);
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *ModulePath.GetPath());
+	}
+	if (ModulePath.UsesModuleNameFormat())
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid '/' character."), *ModulePath.GetPath());
 	}
 
 	Item.Reset();
@@ -1072,12 +1081,15 @@ FRigUnit_HierarchyAddAnimationChannelScaleFloat_Execute()
 		return;
 	}
 
-	const FString NameStr = Name.ToString();
-	if (NameStr.Contains(TEXT(":")))
+	const FRigHierarchyModulePath ModulePath(Name);
+	if (ModulePath.UsesModuleNameFormat())
 	{
-		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *NameStr);
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *ModulePath.GetPath());
 	}
-
+	if (ModulePath.UsesModuleNameFormat())
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid '/' character."), *ModulePath.GetPath());
+	}
 
 	Item.Reset();
 
@@ -1119,12 +1131,15 @@ FRigUnit_HierarchyAddAnimationChannelInteger_Execute()
 		return;
 	}
 
-	const FString NameStr = Name.ToString();
-	if (NameStr.Contains(TEXT(":")))
+	const FRigHierarchyModulePath ModulePath(Name);
+	if (ModulePath.UsesModuleNameFormat())
 	{
-		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *NameStr);
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *ModulePath.GetPath());
 	}
-
+	if (ModulePath.UsesModuleNameFormat())
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid '/' character."), *ModulePath.GetPath());
+	}
 
 	Item.Reset();
 
@@ -1175,12 +1190,15 @@ FRigUnit_HierarchyAddAnimationChannelVector2D_Execute()
 		return;
 	}
 
-	const FString NameStr = Name.ToString();
-	if (NameStr.Contains(TEXT(":")))
+	const FRigHierarchyModulePath ModulePath(Name);
+	if (ModulePath.UsesModuleNameFormat())
 	{
-		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *NameStr);
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *ModulePath.GetPath());
 	}
-
+	if (ModulePath.UsesModuleNameFormat())
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid '/' character."), *ModulePath.GetPath());
+	}
 
 	Item.Reset();
 
@@ -1223,12 +1241,15 @@ FRigUnit_HierarchyAddAnimationChannelVector_Execute()
 		return;
 	}
 
-	const FString NameStr = Name.ToString();
-	if (NameStr.Contains(TEXT(":")))
+	const FRigHierarchyModulePath ModulePath(Name);
+	if (ModulePath.UsesModuleNameFormat())
 	{
-		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *NameStr);
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *ModulePath.GetPath());
 	}
-
+	if (ModulePath.UsesModuleNameFormat())
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid '/' character."), *ModulePath.GetPath());
+	}
 
 	Item.Reset();
 
@@ -1272,12 +1293,15 @@ FRigUnit_HierarchyAddAnimationChannelScaleVector_Execute()
 		return;
 	}
 
-	const FString NameStr = Name.ToString();
-	if (NameStr.Contains(TEXT(":")))
+	const FRigHierarchyModulePath ModulePath(Name);
+	if (ModulePath.UsesModuleNameFormat())
 	{
-		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *NameStr);
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *ModulePath.GetPath());
 	}
-
+	if (ModulePath.UsesModuleNameFormat())
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid '/' character."), *ModulePath.GetPath());
+	}
 
 	Item.Reset();
 
@@ -1321,12 +1345,15 @@ FRigUnit_HierarchyAddAnimationChannelRotator_Execute()
 		return;
 	}
 
-	const FString NameStr = Name.ToString();
-	if (NameStr.Contains(TEXT(":")))
+	const FRigHierarchyModulePath ModulePath(Name);
+	if (ModulePath.UsesModuleNameFormat())
 	{
-		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *NameStr);
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid ':' character."), *ModulePath.GetPath());
 	}
-
+	if (ModulePath.UsesModuleNameFormat())
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Animation channel name %s contains invalid '/' character."), *ModulePath.GetPath());
+	}
 
 	Item.Reset();
 

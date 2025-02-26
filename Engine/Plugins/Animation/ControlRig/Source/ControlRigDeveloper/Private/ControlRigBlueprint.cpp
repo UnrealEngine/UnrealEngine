@@ -1071,7 +1071,7 @@ TArray<FSoftObjectPath> UControlRigBlueprint::GetReferencesToRigModule(const FAs
 						for (const FRigModuleReference* Module : Modules)
 						{
 							FSoftObjectPath ModulePath = DependencyData.GetSoftObjectPath();
-							ModulePath.SetSubPathString(Module->GetPath());
+							ModulePath.SetSubPathString(Module->GetModulePath().GetPath());
 							Result.Add(ModulePath);
 						}
 					}
@@ -1132,10 +1132,12 @@ void UControlRigBlueprint::UpdateExposedModuleConnectors() const
 {
 	UControlRigBlueprint* MutableThis = ((UControlRigBlueprint*)this);
 	MutableThis->RigModuleSettings.ExposedConnectors.Reset();
-	Hierarchy->ForEach<FRigConnectorElement>([MutableThis](const FRigConnectorElement* ConnectorElement) -> bool
+	Hierarchy->ForEach<FRigConnectorElement>([MutableThis, this](const FRigConnectorElement* ConnectorElement) -> bool
 	{
+		const FRigElementKey ConnectorKey = ConnectorElement->GetKey().ConvertToModuleNameFormat(&ModularRigModel.PreviousModulePaths);
+		
 		FRigModuleConnector ExposedConnector;
-		ExposedConnector.Name = ConnectorElement->GetName();
+		ExposedConnector.Name = ConnectorKey.Name.ToString();
 		ExposedConnector.Settings = ConnectorElement->Settings;
 		MutableThis->RigModuleSettings.ExposedConnectors.Add(ExposedConnector);
 		return true;
@@ -1363,6 +1365,16 @@ void UControlRigBlueprint::PostLoad()
 		}
 	}
 
+	if(ArrayConnectionMap.IsEmpty() && !ConnectionMap_DEPRECATED.IsEmpty())
+	{
+		for(const TPair<FRigElementKey, FRigElementKey>& Pair : ConnectionMap_DEPRECATED)
+		{
+			ArrayConnectionMap.Add(Pair.Key, FRigElementKeyCollection({Pair.Value}));
+		}
+	}
+
+	ModularRigModel.PatchModelsOnLoad();
+	
 #if WITH_EDITOR
 	if(IsControlRigModule() && Hierarchy)
 	{
@@ -1391,17 +1403,29 @@ void UControlRigBlueprint::PostLoad()
 	}
 #endif
 
-	if(ArrayConnectionMap.IsEmpty() && !ConnectionMap_DEPRECATED.IsEmpty())
+	// patch from previously used module paths to unique module names
+	TMap<FRigElementKey, FRigElementKeyCollection> PreviousArrayConnectionMap;
+	Swap(PreviousArrayConnectionMap, ArrayConnectionMap);
+
+	ArrayConnectionMap.Reset();
+	for(TPair<FRigElementKey, FRigElementKeyCollection>& Connection : PreviousArrayConnectionMap)
 	{
-		for(const TPair<FRigElementKey, FRigElementKey>& Pair : ConnectionMap_DEPRECATED)
+		FRigElementKey Key = Connection.Key.ConvertToModuleNameFormat(&ModularRigModel.PreviousModulePaths);
+		FRigElementKeyCollection& Targets = Connection.Value;
+		for(FRigElementKey& TargetKey : Targets.Keys)
 		{
-			ArrayConnectionMap.Add(Pair.Key, FRigElementKeyCollection({Pair.Value}));
+			TargetKey.ConvertToModuleNameFormatInline(&ModularRigModel.PreviousModulePaths);
 		}
+		ArrayConnectionMap.Add(Key, Targets);
 	}
 
-	ModularRigModel.PatchModelsOnLoad();
-
 	UpdateModularDependencyDelegates();
+
+	if(Hierarchy)
+	{
+		Hierarchy->PatchElementMetadata(ModularRigModel.PreviousModulePaths);
+		Hierarchy->PatchModularRigComponentKeys(ModularRigModel.PreviousModulePaths);
+	}
 }
 
 #if WITH_EDITOR
@@ -1476,20 +1500,20 @@ void UControlRigBlueprint::HandleConfigureRigVMController(const FRigVMClient* In
 
 #endif
 
-void UControlRigBlueprint::UpdateConnectionMapAfterRename(const FString& InOldNameSpace)
+void UControlRigBlueprint::UpdateConnectionMapAfterRename(const FString& InOldModuleName)
 {
-	const FString OldNameSpace = InOldNameSpace + UModularRig::NamespaceSeparator;
-	const FString NewNameSpace = RigModuleSettings.Identifier.Name + UModularRig::NamespaceSeparator;
+	const FString OldModuleName = InOldModuleName + FRigHierarchyModulePath::ModuleNameSuffix;
+	const FString NewModuleName = RigModuleSettings.Identifier.Name + FRigHierarchyModulePath::ModuleNameSuffix;
 	
 	TMap<FRigElementKey, FRigElementKeyCollection> FixedConnectionMap;
 	for(const TPair<FRigElementKey, FRigElementKeyCollection>& Pair : ArrayConnectionMap)
 	{
-		auto FixUpConnectionMap = [OldNameSpace, NewNameSpace](const FRigElementKey& InKey) -> FRigElementKey
+		auto FixUpConnectionMap = [OldModuleName, NewModuleName](const FRigElementKey& InKey) -> FRigElementKey
 		{
 			const FString NameString = InKey.Name.ToString();
-			if(NameString.StartsWith(OldNameSpace, ESearchCase::CaseSensitive))
+			if(NameString.StartsWith(OldModuleName, ESearchCase::CaseSensitive))
 			{
-				return FRigElementKey(*(NewNameSpace + NameString.Mid(OldNameSpace.Len())), InKey.Type);
+				return FRigElementKey(*(NewModuleName + NameString.Mid(OldModuleName.Len())), InKey.Type);
 			}
 			return InKey;
 		};
@@ -2642,21 +2666,18 @@ void UControlRigBlueprint::RefreshModuleConnectors(const FRigModuleReference* In
 		return;
 	}
 	
-	const bool bRemoveAllConnectors = !ModularRigModel.FindModule(InModule->GetPath());
+	const bool bRemoveAllConnectors = !ModularRigModel.FindModule(InModule->Name);
 	
 	if (URigHierarchyController* Controller = GetHierarchyController())
 	{
 		if (UControlRig* CDO = GetControlRigClass()->GetDefaultObject<UControlRig>())
 		{
-			const FString Namespace = InModule->GetNamespace();
 			const TArray<FRigElementKey> AllConnectors = Hierarchy->GetKeysOfType<FRigConnectorElement>();
-			const TArray<FRigElementKey> ExistingConnectors = AllConnectors.FilterByPredicate([Namespace](const FRigElementKey& ConnectorKey) -> bool
+			TArray<FRigElementKey> ExistingConnectors = AllConnectors.FilterByPredicate([InModule, this](const FRigElementKey& ConnectorKey) -> bool
 			{
-				const FString ConnectorName = ConnectorKey.Name.ToString();
-				FString ConnectorNamespace;
-				(void)URigHierarchy::SplitNameSpace(ConnectorName, &ConnectorNamespace, nullptr);
-				ConnectorNamespace.Append(UModularRig::NamespaceSeparator);
-				return ConnectorNamespace.Equals(Namespace, ESearchCase::CaseSensitive);
+				const FRigElementKey PatchedKey = ConnectorKey.ConvertToModuleNameFormat(&ModularRigModel.PreviousModulePaths);
+				const FRigHierarchyModulePath ConnectorModulePath(PatchedKey.Name);
+				return ConnectorModulePath.HasModuleName(InModule->Name);
 			});
 
 			// setup the module information. this is needed so that newly added
@@ -2666,24 +2687,32 @@ void UControlRigBlueprint::RefreshModuleConnectors(const FRigModuleReference* In
 			const UControlRig* ModuleCDO = InModule->Class->GetDefaultObject<UControlRig>();
 			const TArray<FRigModuleConnector>& ExpectedConnectors = ModuleCDO->GetRigModuleSettings().ExposedConnectors;
 
-			// remove the obsolete connectors
-			for(const FRigElementKey& Connector : ExistingConnectors)
+			// rename the connectors since their keys have been patched
+			for(FRigElementKey& ConnectorKey : ExistingConnectors)
 			{
-				const FString ConnectorNameString = Connector.Name.ToString();
-				FString ConnectorNamespace, ShortName = ConnectorNameString;
-				(void)URigHierarchy::SplitNameSpace(ConnectorNameString, &ConnectorNamespace, &ShortName);
+				const FRigElementKey PatchedKey = ConnectorKey.ConvertToModuleNameFormat(&ModularRigModel.PreviousModulePaths);
+				if(ConnectorKey != PatchedKey)
+				{
+					ConnectorKey = Controller->RenameElement(ConnectorKey, PatchedKey.Name);
+				}
+			}
+
+			// remove the obsolete connectors
+			for(const FRigElementKey& ConnectorKey : ExistingConnectors)
+			{
+				const FRigHierarchyModulePath ConnectorModulePath(ConnectorKey.Name);
 				const bool bConnectorExpected = ExpectedConnectors.ContainsByPredicate(
-					[ShortName](const FRigModuleConnector& ExpectedConnector) -> bool
+					[&ConnectorModulePath](const FRigModuleConnector& ExpectedConnector) -> bool
 					{
-						return ExpectedConnector.Name.Equals(ShortName, ESearchCase::CaseSensitive);
+						return ConnectorModulePath.HasElementName(ExpectedConnector.Name);
 					}
 				);
-				
+
 				if(bRemoveAllConnectors || !bConnectorExpected)
 				{
 					Hierarchy->Modify();
-					(void)Controller->RemoveElement(Connector);
-					ArrayConnectionMap.Remove(Connector);
+					(void)Controller->RemoveElement(ConnectorKey);
+					ArrayConnectionMap.Remove(ConnectorKey);
 				}
 			}
 
@@ -2693,19 +2722,22 @@ void UControlRigBlueprint::RefreshModuleConnectors(const FRigModuleReference* In
 				for (const FRigModuleConnector& Connector : ExpectedConnectors)
 				{
 					const FName ConnectorName = *Connector.Name;
-					const FName ConnectorNameWithNameSpace = *URigHierarchy::JoinNameSpace(InModule->GetNamespace(), Connector.Name);
-					const FRigElementKey ConnectorKeyWithNameSpace(ConnectorNameWithNameSpace, ERigElementType::Connector);
-					if(!Hierarchy->Contains(ConnectorKeyWithNameSpace))
+					const FRigHierarchyModulePath ConnectorModulePath(InModule->Name.ToString(), Connector.Name);
+					const FRigElementKey CombinedConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
+					if(!Hierarchy->Contains(CombinedConnectorKey))
 					{
+						const FString ModulePrefix = InModule->GetElementPrefix();
+						const FString ParentModulePrefix = InModule->GetParentModule() ? InModule->GetParentModule()->GetElementPrefix() : ModulePrefix;
+						const FString RootModulePrefix = InModule->GetRootModule() ? InModule->GetRootModule()->GetElementPrefix() : ModulePrefix;
 						FRigHierarchyExecuteContextBracket HierarchyContextGuard(Hierarchy, &Context);
-						FControlRigExecuteContextRigModuleGuard RigModuleGuard(PublicContext, InModule->GetNamespace());
+						FControlRigExecuteContextRigModuleGuard RigModuleGuard(PublicContext, ModulePrefix, ParentModulePrefix, RootModulePrefix);
 						Hierarchy->Modify();
 						(void)Controller->AddConnector(ConnectorName, Connector.Settings);
 					}
 					else
 					{
 						// copy the connector settings
-						FRigConnectorElement* ExistingConnector = Hierarchy->FindChecked<FRigConnectorElement>(ConnectorKeyWithNameSpace);
+						FRigConnectorElement* ExistingConnector = Hierarchy->FindChecked<FRigConnectorElement>(CombinedConnectorKey);
 						ExistingConnector->Settings = Connector.Settings;
 					}
 				}
@@ -3022,31 +3054,18 @@ void UControlRigBlueprint::HandleRigModulesModified(EModularRigNotification InNo
 							FRigElementKeyCollection TargetConnections;
 							FRigConnectorSettings Settings;
 						};
-						FString OldNamespace;
-						if (InNotification == EModularRigNotification::ModuleRenamed)
-						{
-							OldNamespace = (InModule->ParentPath.IsEmpty()) ? *InModule->PreviousName.ToString() : URigHierarchy::JoinNameSpace(InModule->ParentPath, InModule->PreviousName.ToString());
-						}
-						else if(InNotification == EModularRigNotification::ModuleReparented)
-						{
-							OldNamespace = (InModule->PreviousParentPath.IsEmpty()) ? *InModule->PreviousName.ToString() : URigHierarchy::JoinNameSpace(InModule->PreviousParentPath, InModule->PreviousName.ToString());
-						}
-						FString NewNamespace = (InModule->ParentPath.IsEmpty()) ? *InModule->Name.ToString() : URigHierarchy::JoinNameSpace(InModule->ParentPath, InModule->Name.ToString());
-						OldNamespace.Append(UModularRig::NamespaceSeparator);
-						NewNamespace.Append(UModularRig::NamespaceSeparator);
+						const FName OldModuleName = InModule->PreviousName;
+						const FName NewModuleName = InModule->Name;
 						
 						TArray<FRigElementKey> Connectors = Controller->GetHierarchy()->GetKeysOfType<FRigConnectorElement>();
 						TMap<FRigElementKey, ConnectionInfo> RenamedConnectors; // old key -> new key
 						for (const FRigElementKey& Connector : Connectors)
 						{
-							FString OldConnectorName = Connector.Name.ToString();
-							FString OldConnectorNamespace, ShortName;
-							(void)URigHierarchy::SplitNameSpace(OldConnectorName, &OldConnectorNamespace, &ShortName);
-							OldConnectorNamespace.Append(UModularRig::NamespaceSeparator);
-							if (OldConnectorNamespace.StartsWith(OldNamespace))
+							const FRigHierarchyModulePath ConnectorModulePath(Connector.Name);
+							if (ConnectorModulePath.HasModuleName(OldModuleName))
 							{
 								ConnectionInfo& Info = RenamedConnectors.FindOrAdd(Connector);
-								Info.NewPath = OldConnectorName.Replace(*OldNamespace, *NewNamespace);
+								Info.NewPath = ConnectorModulePath.ReplaceModuleName(NewModuleName);
 								Info.Settings = CastChecked<FRigConnectorElement>(Controller->GetHierarchy()->FindChecked(Connector))->Settings;
 								if (FRigElementKeyCollection* TargetKeys = ArrayConnectionMap.Find(Connector))
 								{
@@ -3068,12 +3087,24 @@ void UControlRigBlueprint::HandleRigModulesModified(EModularRigNotification InNo
 							FControlRigExecuteContext& PublicContext = Context.GetPublicDataSafe<FControlRigExecuteContext>();
 							for (TPair<FRigElementKey, ConnectionInfo>& Pair : RenamedConnectors)
 							{
-								FString Namespace, ConnectorName;
-								(void)URigHierarchy::SplitNameSpace(Pair.Value.NewPath, &Namespace, &ConnectorName);
-								Namespace.Append(UModularRig::NamespaceSeparator);
-								FControlRigExecuteContextRigModuleGuard RigModuleGuard(PublicContext, Namespace);
+								const FName& ConnectorName = FRigHierarchyModulePath(Pair.Value.NewPath).GetElementFName();
+								const FString ModulePrefix = InModule->GetElementPrefix();
+								const FString ParentModulePrefix = InModule->GetParentModule() ? InModule->GetParentModule()->GetElementPrefix() : ModulePrefix;
+								const FString RootModulePrefix = InModule->GetRootModule() ? InModule->GetRootModule()->GetElementPrefix() : ModulePrefix;
+								
+								FControlRigExecuteContextRigModuleGuard RigModuleGuard(PublicContext, ModulePrefix, ParentModulePrefix, RootModulePrefix);
 								const TGuardValue<bool> DisableErrors(Controller->bReportWarningsAndErrors, false);
-								Controller->AddConnector(*ConnectorName, Pair.Value.Settings);
+								Controller->AddConnector(ConnectorName, Pair.Value.Settings);
+							}
+						}
+
+						// update the module table
+						for(TPair<FRigHierarchyModulePath,FName>& ModulePathToName : ModularRigModel.PreviousModulePaths)
+						{
+							if(ModulePathToName.Value == OldModuleName)
+							{
+								Modify();
+								ModulePathToName.Value = NewModuleName;
 							}
 						}
 

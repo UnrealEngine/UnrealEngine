@@ -56,16 +56,18 @@ FRigUnit_ResolveArrayConnector_Execute()
 
 FRigUnit_GetCurrentNameSpace_Execute()
 {
-	if(!ExecuteContext.IsRigModule())
-	{
-#if WITH_EDITOR
-		
-		static const FString Message = TEXT("This node should only be used in a Rig Module."); 
-		ExecuteContext.Report(EMessageSeverity::Warning, ExecuteContext.GetFunctionName(), ExecuteContext.GetInstructionIndex(), Message);
-		
-#endif
-	}
-	NameSpace = *ExecuteContext.GetRigModuleNameSpace();
+	FRigUnit_GetModuleName::StaticExecute(ExecuteContext, NameSpace);
+}
+
+FRigVMStructUpgradeInfo FRigUnit_GetCurrentNameSpace::GetUpgradeInfo() const
+{
+	FRigUnit_GetModuleName NewNode;
+	FRigVMStructUpgradeInfo Info(*this, NewNode);
+	Info.AddRemappedPin(
+		GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_GetCurrentNameSpace, NameSpace),
+		GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_GetModuleName, Module)
+	);
+	return Info;
 }
 
 FRigUnit_GetItemShortName_Execute()
@@ -83,38 +85,111 @@ FRigUnit_GetItemShortName_Execute()
 	}
 }
 
+FRigVMStructUpgradeInfo FRigUnit_GetItemShortName::GetUpgradeInfo() const
+{
+	// we don't have a node to upgrade to for this one
+	return FRigVMStructUpgradeInfo();
+}
+
+
 FRigUnit_GetItemNameSpace_Execute()
 {
-	NameSpace.Reset();
-	HasNameSpace = false;
+	FRigUnit_GetItemModuleName::StaticExecute(ExecuteContext, Item, HasNameSpace, NameSpace);
+}
 
-	if(const URigHierarchy* Hierarchy = ExecuteContext.Hierarchy)
-	{
-		const FString NameSpaceForItem = Hierarchy->GetNameSpace(Item);
-		if(!NameSpaceForItem.IsEmpty())
-		{
-			NameSpace = NameSpaceForItem;
-			HasNameSpace = true;
-		}
-	}
+FRigVMStructUpgradeInfo FRigUnit_GetItemNameSpace::GetUpgradeInfo() const
+{
+	FRigUnit_GetItemModuleName NewNode;
+	NewNode.Item = Item;
+	FRigVMStructUpgradeInfo Info(*this, NewNode);
+	Info.AddRemappedPin(
+		GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_GetItemNameSpace, NameSpace),
+		GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_GetItemModuleName, Module)
+	);
+	Info.AddRemappedPin(
+		GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_GetItemNameSpace, HasNameSpace),
+		GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_GetItemModuleName, IsPartOfModule)
+	);
+	return Info;
 }
 
 FRigUnit_IsItemInCurrentNameSpace_Execute()
 {
-	FString CurrentNameSpace;
-	FRigUnit_GetCurrentNameSpace::StaticExecute(ExecuteContext, CurrentNameSpace);
-	bool bHasNameSpace = false;
-	FString ItemNameSpace;
-	FRigUnit_GetItemNameSpace::StaticExecute(ExecuteContext, Item, bHasNameSpace, ItemNameSpace);
+	FRigUnit_IsItemInCurrentModule::StaticExecute(ExecuteContext, Item, Result);
+}
 
-	Result = false;
-	if(!CurrentNameSpace.IsEmpty() && !ItemNameSpace.IsEmpty())
-	{
-		Result = ItemNameSpace.Equals(CurrentNameSpace, ESearchCase::IgnoreCase); 
-	}
+FRigVMStructUpgradeInfo FRigUnit_IsItemInCurrentNameSpace::GetUpgradeInfo() const
+{
+	FRigUnit_IsItemInCurrentModule NewNode;
+	NewNode.Item = Item;
+	FRigVMStructUpgradeInfo Info(*this, NewNode);
+	return Info;
 }
 
 FRigUnit_GetItemsInNameSpace_Execute()
+{
+	FRigUnit_GetItemsInModule::StaticExecute(ExecuteContext, TypeToSearch, Items);
+}
+
+FRigVMStructUpgradeInfo FRigUnit_GetItemsInNameSpace::GetUpgradeInfo() const
+{
+	FRigUnit_GetItemsInModule NewNode;
+	NewNode.TypeToSearch = TypeToSearch;
+	FRigVMStructUpgradeInfo Info(*this, NewNode);
+	return Info;
+}
+
+FRigUnit_GetModuleName_Execute()
+{
+	if(!ExecuteContext.IsRigModule())
+	{
+#if WITH_EDITOR
+		
+		static const FString Message = TEXT("This node should only be used in a Rig Module."); 
+		ExecuteContext.Report(EMessageSeverity::Warning, ExecuteContext.GetFunctionName(), ExecuteContext.GetInstructionIndex(), Message);
+		
+#endif
+	}
+	Module = *ExecuteContext.GetRigModulePrefix();
+	if(!Module.IsEmpty())
+	{
+		// remove the module suffix character from the end
+		Module.LeftChopInline(1);
+	}
+}
+
+FRigUnit_GetItemModuleName_Execute()
+{
+	Module.Reset();
+	IsPartOfModule = false;
+
+	if(const URigHierarchy* Hierarchy = ExecuteContext.Hierarchy)
+	{
+		const FString ModuleForItem = Hierarchy->GetModuleName(Item);
+		if(!ModuleForItem.IsEmpty())
+		{
+			Module = ModuleForItem;
+			IsPartOfModule = true;
+		}
+	}
+}
+
+FRigUnit_IsItemInCurrentModule_Execute()
+{
+	FString CurrentModule;
+	FRigUnit_GetModuleName::StaticExecute(ExecuteContext, CurrentModule);
+	bool bHasModule = false;
+	FString ItemModule;
+	FRigUnit_GetItemModuleName::StaticExecute(ExecuteContext, Item, bHasModule, ItemModule);
+
+	Result = false;
+	if(!CurrentModule.IsEmpty() && !ItemModule.IsEmpty())
+	{
+		Result = ItemModule.Equals(CurrentModule, ESearchCase::IgnoreCase); 
+	}
+}
+
+FRigUnit_GetItemsInModule_Execute()
 {
 	const URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
 	if (!Hierarchy)
@@ -123,18 +198,18 @@ FRigUnit_GetItemsInNameSpace_Execute()
 		return;
 	}
 
-	FString NameSpace;
-	FRigUnit_GetCurrentNameSpace::StaticExecute(ExecuteContext, NameSpace);
-	if(NameSpace.IsEmpty())
+	FString Module;
+	FRigUnit_GetModuleName::StaticExecute(ExecuteContext, Module);
+	if(Module.IsEmpty())
 	{
 		Items.Reset();
 		return;
 	}
-	const FName NameSpaceName = *NameSpace;
+	const FName ModuleName = *Module;
 	
 	uint32 Hash = GetTypeHash(StaticStruct());
 	Hash = HashCombine(Hash, GetTypeHash((int32)TypeToSearch));
-	Hash = HashCombine(Hash, GetTypeHash(NameSpaceName));
+	Hash = HashCombine(Hash, GetTypeHash(ModuleName));
 
 	if(const FRigElementKeyCollection* Cache = Hierarchy->FindCachedCollection(Hash))
 	{
@@ -143,7 +218,7 @@ FRigUnit_GetItemsInNameSpace_Execute()
 	else
 	{
 		FRigElementKeyCollection Collection;
-		Hierarchy->Traverse([Hierarchy, NameSpaceName, &Collection, TypeToSearch]
+		Hierarchy->Traverse([Hierarchy, ModuleName, &Collection, TypeToSearch]
 			(const FRigBaseElement* InElement, bool &bContinue)
 			{
 				bContinue = true;
@@ -151,10 +226,10 @@ FRigUnit_GetItemsInNameSpace_Execute()
 				const FRigElementKey Key = InElement->GetKey();
 				if(((uint8)TypeToSearch & (uint8)Key.Type) == (uint8)Key.Type)
 				{
-					const FName ItemNameSpace = Hierarchy->GetNameSpaceFName(Key);
-					if(!ItemNameSpace.IsNone())
+					const FName ItemModule = Hierarchy->GetModuleFName(Key);
+					if(!ItemModule.IsNone())
 					{
-						if(ItemNameSpace.IsEqual(NameSpaceName, ENameCase::IgnoreCase))
+						if(ItemModule.IsEqual(ModuleName, ENameCase::IgnoreCase))
 						{
 							Collection.AddUnique(Key);
 						}

@@ -13,50 +13,7 @@ bool FControlRigExecuteContext::IsRunningConstructionEvent() const
 		GetEventName() == FRigUnit_PostPrepareForExecution::EventName;
 }
 
-FName FControlRigExecuteContext::AddRigModuleNameSpace(const FName& InName) const
-{
-	if(IsRigModule())
-	{
-		return InName;
-	}
-	return *AddRigModuleNameSpace(InName.ToString());
-}
-
-FString FControlRigExecuteContext::AddRigModuleNameSpace(const FString& InName) const
-{
-	if(IsRigModule())
-	{
-		return InName;
-	}
-	check(!RigModuleNameSpace.IsEmpty());
-	return RigModuleNameSpace + InName;
-}
-
-FName FControlRigExecuteContext::RemoveRigModuleNameSpace(const FName& InName) const
-{
-	if(IsRigModule())
-	{
-		return InName;
-	}
-	return *RemoveRigModuleNameSpace(InName.ToString());
-}
-
-FString FControlRigExecuteContext::RemoveRigModuleNameSpace(const FString& InName) const
-{
-	if(IsRigModule())
-	{
-		return InName;
-	}
-	check(!RigModuleNameSpace.IsEmpty());
-
-	if(InName.StartsWith(RigModuleNameSpace, ESearchCase::CaseSensitive))
-	{
-		return InName.Mid(RigModuleNameSpace.Len());
-	}
-	return InName;
-}
-
-FString FControlRigExecuteContext::GetElementNameSpace(ERigMetaDataNameSpace InNameSpaceType) const
+const FString& FControlRigExecuteContext::GetElementModulePrefix(ERigMetaDataNameSpace InNameSpaceType) const
 {
 	if(IsRigModule())
 	{
@@ -66,28 +23,15 @@ FString FControlRigExecuteContext::GetElementNameSpace(ERigMetaDataNameSpace InN
 		{
 			case ERigMetaDataNameSpace::Self:
 			{
-				return GetRigModuleNameSpace();
+				return GetRigModulePrefix();
 			}
 			case ERigMetaDataNameSpace::Parent:
 			{
-				check(GetRigModuleNameSpace().EndsWith(UModularRig::NamespaceSeparator));
-				FString ParentNameSpace;
-				URigHierarchy::SplitNameSpace(GetRigModuleNameSpace().LeftChop(1), &ParentNameSpace, nullptr, true);
-				if(ParentNameSpace.IsEmpty())
-				{
-					return GetRigModuleNameSpace();
-				}
-				return ParentNameSpace + UModularRig::NamespaceSeparator;
+				return GetRigParentModulePrefix();
 			}
 			case ERigMetaDataNameSpace::Root:
 			{
-				FString RootNameSpace;
-				URigHierarchy::SplitNameSpace(GetRigModuleNameSpace(), &RootNameSpace, nullptr, false);
-				if(RootNameSpace.IsEmpty())
-				{
-					return GetRigModuleNameSpace();
-				}
-				return RootNameSpace + UModularRig::NamespaceSeparator;
+				return GetRigRootModulePrefix();
 			}
 			default:
 			{
@@ -109,12 +53,12 @@ FString FControlRigExecuteContext::GetElementNameSpace(ERigMetaDataNameSpace InN
 			}
 			case ERigMetaDataNameSpace::Parent:
 			{
-				static const FString ParentNameSpace = TEXT("Parent:");
+				static const FString ParentNameSpace = TEXT("Parent/");
 				return ParentNameSpace;
 			}
 			case ERigMetaDataNameSpace::Root:
 			{
-				static const FString RootNameSpace = TEXT("Root:");
+				static const FString RootNameSpace = TEXT("Root/");
 				return RootNameSpace;
 			}
 			default:
@@ -124,7 +68,8 @@ FString FControlRigExecuteContext::GetElementNameSpace(ERigMetaDataNameSpace InN
 		}
 	}
 
-	return FString();
+	static const FString EmptyPrefix;
+	return EmptyPrefix;
 }
 
 const FRigModuleInstance* FControlRigExecuteContext::GetRigModuleInstance(ERigMetaDataNameSpace InNameSpaceType) const
@@ -168,7 +113,7 @@ FName FControlRigExecuteContext::AdaptMetadataName(ERigMetaDataNameSpace InNameS
 		// conscious user decision.
 		const FString MetadataNameString = InMetadataName.ToString();
 		int32 Index = INDEX_NONE;
-		if(MetadataNameString.FindChar(TEXT(':'), Index))
+		if(MetadataNameString.FindChar(FRigHierarchyModulePath::ModuleNameSuffixChar, Index))
 		{
 			return InMetadataName;
 		}
@@ -183,7 +128,7 @@ FName FControlRigExecuteContext::AdaptMetadataName(ERigMetaDataNameSpace InNameS
 				case ERigMetaDataNameSpace::Parent:
 				case ERigMetaDataNameSpace::Root:
 				{
-					return *URigHierarchy::JoinNameSpace(GetElementNameSpace(InNameSpaceType), MetadataNameString);
+					return *(GetElementModulePrefix(InNameSpaceType) + MetadataNameString);
 				}
 				default:
 				{
@@ -206,7 +151,7 @@ FName FControlRigExecuteContext::AdaptMetadataName(ERigMetaDataNameSpace InNameS
 				case ERigMetaDataNameSpace::Parent:
 				case ERigMetaDataNameSpace::Root:
 				{
-					return *URigHierarchy::JoinNameSpace(GetElementNameSpace(InNameSpaceType), MetadataNameString);
+					return *(GetElementModulePrefix(InNameSpaceType) + MetadataNameString);
 				}
 				default:
 				{
@@ -220,24 +165,48 @@ FName FControlRigExecuteContext::AdaptMetadataName(ERigMetaDataNameSpace InNameS
 
 FControlRigExecuteContextRigModuleGuard::FControlRigExecuteContextRigModuleGuard(FControlRigExecuteContext& InContext, const UControlRig* InControlRig)
 	: Context(InContext)
-	, PreviousRigModuleNameSpace(InContext.RigModuleNameSpace)
-	, PreviousRigModuleNameSpaceHash(InContext.RigModuleNameSpaceHash)
+	, PreviousRigModulePrefix(InContext.RigModulePrefix)
+	, PreviousRigParentModulePrefix(InContext.RigParentModulePrefix)
+	, PreviousRigRootModulePrefix(InContext.RigRootModulePrefix)
+	, PreviousRigModulePrefixHash(InContext.RigModulePrefixHash)
 {
-	Context.RigModuleNameSpace = InControlRig->GetRigModuleNameSpace();
-	Context.RigModuleNameSpaceHash = GetTypeHash(Context.RigModuleNameSpace);
+	Context.RigModulePrefix = InControlRig->GetRigModulePrefix();
+	Context.RigParentModulePrefix = Context.RigModulePrefix;
+	Context.RigRootModulePrefix = Context.RigModulePrefix;
+	if(UModularRig* ModularRig = Cast<UModularRig>(InControlRig->GetParentRig()))
+	{
+		if(const FRigModuleInstance* Module = ModularRig->FindModule(InControlRig->GetFName()))
+		{
+			if(const FRigModuleInstance* ParentModule = Module->GetParentModule())
+			{
+				Context.RigParentModulePrefix = ParentModule->GetModulePrefix();
+			}
+			if(const FRigModuleInstance* RootModule = Module->GetRootModule())
+			{
+				Context.RigRootModulePrefix = RootModule->GetModulePrefix();
+			}
+		}
+	}
+	Context.RigModulePrefixHash = GetTypeHash(Context.RigModulePrefix);
 }
 
-FControlRigExecuteContextRigModuleGuard::FControlRigExecuteContextRigModuleGuard(FControlRigExecuteContext& InContext, const FString& InNewModuleNameSpace)
+FControlRigExecuteContextRigModuleGuard::FControlRigExecuteContextRigModuleGuard(FControlRigExecuteContext& InContext, const FString& InNewModulePrefix, const FString& InNewParentModulePrefix, const FString& InNewRootModulePrefix)
 	: Context(InContext)
-	, PreviousRigModuleNameSpace(InContext.RigModuleNameSpace)
-	, PreviousRigModuleNameSpaceHash(InContext.RigModuleNameSpaceHash)
+	, PreviousRigModulePrefix(InContext.RigModulePrefix)
+	, PreviousRigParentModulePrefix(InContext.RigParentModulePrefix)
+	, PreviousRigRootModulePrefix(InContext.RigRootModulePrefix)
+	, PreviousRigModulePrefixHash(InContext.RigModulePrefixHash)
 {
-	Context.RigModuleNameSpace = InNewModuleNameSpace;
-	Context.RigModuleNameSpaceHash = GetTypeHash(Context.RigModuleNameSpace);
+	Context.RigModulePrefix = InNewModulePrefix;
+	Context.RigParentModulePrefix = InNewParentModulePrefix;
+	Context.RigRootModulePrefix = InNewRootModulePrefix;
+	Context.RigModulePrefixHash = GetTypeHash(Context.RigModulePrefix);
 }
 
 FControlRigExecuteContextRigModuleGuard::~FControlRigExecuteContextRigModuleGuard()
 {
-	Context.RigModuleNameSpace = PreviousRigModuleNameSpace;
-	Context.RigModuleNameSpaceHash = PreviousRigModuleNameSpaceHash; 
+	Context.RigModulePrefix = PreviousRigModulePrefix;
+	Context.RigParentModulePrefix = PreviousRigParentModulePrefix;
+	Context.RigRootModulePrefix = PreviousRigRootModulePrefix;
+	Context.RigModulePrefixHash = PreviousRigModulePrefixHash; 
 }

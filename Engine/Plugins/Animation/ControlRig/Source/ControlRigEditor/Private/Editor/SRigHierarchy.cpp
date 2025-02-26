@@ -402,10 +402,10 @@ void SRigHierarchy::BindCommands()
 		FIsActionChecked::CreateLambda([this]() { return DisplaySettings.bHideParentsOnFilter; }));
 
 	CommandList->MapAction(
-		Commands.ShowShortNames,
+		Commands.ShowFullPaths,
 		FExecuteAction::CreateLambda([this]() { DisplaySettings.bUseShortName = !DisplaySettings.bUseShortName; RefreshTreeView(); }),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([this]() { return DisplaySettings.bUseShortName; }));
+		FIsActionChecked::CreateLambda([this]() { return !DisplaySettings.bUseShortName; }));
 
 	CommandList->MapAction(
 		Commands.ShowImportedBones,
@@ -1002,11 +1002,10 @@ void SRigHierarchy::OnModularRigModified(EModularRigNotification InNotif, const 
 				{
 					if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 					{
-						const FString ModulePath = InModule->GetPath();
 						TArray<FRigElementKey> Keys = Hierarchy->GetAllKeys();
-						Keys = Keys.FilterByPredicate([Hierarchy, ModulePath](const FRigElementKey& InKey)
+						Keys = Keys.FilterByPredicate([Hierarchy, InModule](const FRigElementKey& InKey)
 						{
-							return ModulePath == Hierarchy->GetModulePath(InKey);
+							return InModule->Name == Hierarchy->GetModuleFName(InKey);
 						});
 
 						bool bScrollIntoView = true;
@@ -1193,7 +1192,7 @@ TSharedRef< SWidget > SRigHierarchy::CreateFilterMenu()
 	{
 		MenuBuilder.AddMenuEntry(Actions.FilteringFlattensHierarchy);
 		MenuBuilder.AddMenuEntry(Actions.HideParentsWhenFiltering);
-		MenuBuilder.AddMenuEntry(Actions.ShowShortNames);
+		MenuBuilder.AddMenuEntry(Actions.ShowFullPaths);
 	}
 	MenuBuilder.EndSection();
 
@@ -3411,20 +3410,20 @@ FReply SRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDro
 			{
 				if (UModularRigController* Controller = ControlRigBlueprint->GetModularRigController())
 				{
-					static const FString ParentPath = FString();
-					const FRigName ModuleName = Controller->GetSafeNewName(ParentPath, FRigName(AssetBlueprint->RigModuleSettings.Identifier.Name));
-					const FString ModulePath = Controller->AddModule(ModuleName, AssetBlueprint->GetControlRigClass(), ParentPath);
-					if(TargetItem.IsValid() && !ModulePath.IsEmpty())
+					const FRigName DesiredModuleName = Controller->GetSafeNewName(FRigName(AssetBlueprint->RigModuleSettings.Identifier.Name));
+					const FName ModuleName = Controller->AddModule(DesiredModuleName.GetFName(), AssetBlueprint->GetControlRigClass(), NAME_None);
+					if(TargetItem.IsValid() && !ModuleName.IsNone())
 					{
 						FRigElementKey PrimaryConnectorKey;
 						TArray<FRigConnectorElement*> Connectors = GetHierarchy()->GetElementsOfType<FRigConnectorElement>();
+
+						const FString ModuleNameString = ModuleName.ToString();
 						for (FRigConnectorElement* Connector : Connectors)
 						{
 							if (Connector->IsPrimary())
 							{
-								FString Path, Name;
-								(void)URigHierarchy::SplitNameSpace(Connector->GetName(), &Path, &Name);
-								if (Path == ModulePath)
+								const FRigHierarchyModulePath ConnectorModulePath(Connector->GetName());
+								if (ConnectorModulePath.HasModuleName(ModuleNameString))
 								{
 									PrimaryConnectorKey = Connector->GetKey();
 									break;
@@ -3473,10 +3472,10 @@ void SRigHierarchy::UpdateConnectorMatchesOnDrag(const TArray<FRigHierarchyKey>&
 							{
 								if(const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(DraggedElement.GetElement()))
 								{
-									const FName NameSpace = Hierarchy->GetNameSpaceFName(Connector->GetKey());
-									if(!NameSpace.IsNone())
+									const FName ModuleName = Hierarchy->GetModuleFName(Connector->GetKey());
+									if(!ModuleName.IsNone())
 									{
-										if(const FRigModuleInstance* Module = ControlRig->FindModule(NameSpace.ToString()))
+										if(const FRigModuleInstance* Module = ControlRig->FindModule(ModuleName))
 										{
 											const FModularRigResolveResult ResolveResult = RuleManager->FindMatches(Connector, Module, ControlRig->ElementKeyRedirector); 
 											DragRigResolveResults.Add(DraggedElement.GetElement(), ResolveResult);

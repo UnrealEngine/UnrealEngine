@@ -75,6 +75,10 @@ void RigElementKeyDetails_GetCustomizedInfo(TSharedRef<IPropertyHandle> InStruct
 	InStructPropertyHandle->GetOuterObjects(Objects);
 	for (UObject* Object : Objects)
 	{
+		if(!IsValid(Object))
+		{
+			continue;
+		}
 		if (Object->IsA<UControlRigBlueprint>())
 		{
 			OutBlueprint = CastChecked<UControlRigBlueprint>(Object);
@@ -188,6 +192,8 @@ void SRigElementKeyWidget::Construct(const FArguments& InArgs)
 	OnElementTypeChanged = InArgs._OnElementTypeChanged;
 	
 	UpdateElementNameList();
+
+	TWeakPtr<SRigElementKeyWidget> WeakThisPtr = StaticCastWeakPtr<SRigElementKeyWidget>(AsWeak());
 	
 	ChildSlot
 	[
@@ -199,21 +205,27 @@ void SRigElementKeyWidget::Construct(const FArguments& InArgs)
 				TypeHandle->CreatePropertyValueWidget()
 					:
 				SNew(SEnumComboBox, StaticEnum<ERigElementType>())
-				.CurrentValue_Lambda([this]()
+				.CurrentValue_Lambda([WeakThisPtr]()
 				{
-					if (OnGetElementType.IsBound())
+					if(const TSharedPtr<SRigElementKeyWidget> StrongThisPtr = WeakThisPtr.Pin())
 					{
-						return (int32)OnGetElementType.Execute();
+						if (StrongThisPtr->OnGetElementType.IsBound())
+						{
+							return (int32)StrongThisPtr->OnGetElementType.Execute();
+						}
 					}
 					return (int32)ERigElementType::None;
 				})
-				.OnEnumSelectionChanged_Lambda([this](int32 InEnumValue, ESelectInfo::Type SelectInfo)
+				.OnEnumSelectionChanged_Lambda([WeakThisPtr](int32 InEnumValue, ESelectInfo::Type SelectInfo)
 				{
-					ERigElementType EnumValue = static_cast<ERigElementType>(InEnumValue);
-					OnElementTypeChanged.ExecuteIfBound(EnumValue);
-					UpdateElementNameList();
-					SearchableComboBox->ClearSelection();
-					OnElementNameChanged.ExecuteIfBound(nullptr, ESelectInfo::Direct);
+					if(const TSharedPtr<SRigElementKeyWidget> StrongThisPtr = WeakThisPtr.Pin())
+					{
+						ERigElementType EnumValue = static_cast<ERigElementType>(InEnumValue);
+						StrongThisPtr->OnElementTypeChanged.ExecuteIfBound(EnumValue);
+						StrongThisPtr->UpdateElementNameList();
+						StrongThisPtr->SearchableComboBox->ClearSelection();
+						StrongThisPtr->OnElementNameChanged.ExecuteIfBound(nullptr, ESelectInfo::Direct);
+					}
 				})
 		]
 
@@ -340,6 +352,8 @@ void FRigElementKeyDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStruct
 	BlueprintBeingCustomized = nullptr;
 	RigElementKeyDetails_GetCustomizedInfo(InStructPropertyHandle, BlueprintBeingCustomized);
 
+	TWeakPtr<FRigElementKeyDetails> WeakThisPtr = StaticCastWeakPtr<FRigElementKeyDetails>(AsWeak());
+
 	if (BlueprintBeingCustomized == nullptr)
 	{
 		HeaderRow
@@ -367,7 +381,14 @@ void FRigElementKeyDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStruct
 		[
 			SAssignNew(RigElementKeyWidget, SRigElementKeyWidget, NameHandle, TypeHandle)
 			.Blueprint(BlueprintBeingCustomized)
-			.IsEnabled_Lambda([this](){ return !NameHandle->IsEditConst(); })
+			.IsEnabled_Lambda([WeakThisPtr]()
+			{
+				if(const TSharedPtr<FRigElementKeyDetails> StrongThisPtr = WeakThisPtr.Pin())
+				{
+					return !StrongThisPtr->NameHandle->IsEditConst();
+				}
+				return false;
+			})
 			.ActiveBackgroundColor(FSlateColor(FLinearColor(1.f, 1.f, 1.f, FRigElementKeyDetailsDefs::ActivePinBackgroundAlpha)))
 			.ActiveForegroundColor(FSlateColor(FLinearColor(1.f, 1.f, 1.f, FRigElementKeyDetailsDefs::ActivePinForegroundAlpha)))
 			.InactiveBackgroundColor(FSlateColor(FLinearColor(1.f, 1.f, 1.f, FRigElementKeyDetailsDefs::InactivePinBackgroundAlpha)))
@@ -599,9 +620,13 @@ void FRigComponentKeyDetails::CustomizeChildren(TSharedRef<IPropertyHandle> InSt
 		}
 		else
 		{
-			ElementKeyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateLambda([this]()
+			TWeakPtr<FRigComponentKeyDetails> WeakThisPtr = StaticCastWeakPtr<FRigComponentKeyDetails>(AsWeak());
+			ElementKeyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakThisPtr]()
 			{
-				UpdateComponentNameList();
+				if(const TSharedPtr<FRigComponentKeyDetails> StrongThisPtr = WeakThisPtr.Pin())
+				{
+					StrongThisPtr->UpdateComponentNameList();
+				}
 			}));
 			
 			StructBuilder
@@ -1077,8 +1102,6 @@ void FRigBaseElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		];
 	}
 
-	DetailBuilder.HideCategory(TEXT("RigElement"));
-
 	// if we are not a bone, control or null
 	if(!IsAnyElementOfType(ERigElementType::Bone) &&
 		!IsAnyElementOfType(ERigElementType::Control) &&
@@ -1333,7 +1356,7 @@ bool FRigBaseElementDetails::IsAnyConnectorImported() const
 {
 	return ContainsElementByPredicate([](const FPerElementInfo& Info)
 	{
-		return Info.Element.GetKey().Name.ToString().Contains(UModularRig::NamespaceSeparator);
+		return Info.Element.GetKey().Name.ToString().Contains(FRigHierarchyModulePath::ModuleNameSuffix);
 	});
 }
 
@@ -2643,11 +2666,11 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 		bool bIsRelative,
 		bool bSetupUndoRedo)
 	{
-		if (!WeakThisPtr.IsValid())
+		const TSharedPtr<FRigTransformElementDetails> StrongThisPtr = WeakThisPtr.Pin();
+		if(!StrongThisPtr)
 		{
 			return;
 		}
-		FRigTransformElementDetails* StrongThisPtr = WeakThisPtr.Pin().Get();
 		
 		const bool bCurrent = CurrentTransformType == ERigTransformElementDetailsTransform::Current; 
 		const bool bInitial = CurrentTransformType == ERigTransformElementDetailsTransform::Initial; 
@@ -2837,11 +2860,11 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 		ESlateTransformSubComponent::Type SubComponent,
 		FVector::FReal InNumericValue)
 	{
-		if (!WeakThisPtr.IsValid())
+		const TSharedPtr<FRigTransformElementDetails> StrongThisPtr = WeakThisPtr.Pin();
+		if (!StrongThisPtr)
 		{
 			return;
 		}
-		FRigTransformElementDetails* StrongThisPtr = WeakThisPtr.Pin().Get();
 			
 		const bool bIsRelative = IsComponentRelative((int32)Component);
 
@@ -2879,11 +2902,11 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 		FVector::FReal InNumericValue,
 		ETextCommit::Type InCommitType)
 	{
-		if (!WeakThisPtr.IsValid())
+		const TSharedPtr<FRigTransformElementDetails> StrongThisPtr = WeakThisPtr.Pin();
+		if (!StrongThisPtr)
 		{
 			return;
 		}
-		FRigTransformElementDetails* StrongThisPtr = WeakThisPtr.Pin().Get();
 		
 		const bool bIsRelative = IsComponentRelative((int32)Component);
 
@@ -2913,11 +2936,11 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 			ESlateRotationRepresentation::Type Representation,
 			ESlateTransformSubComponent::Type SubComponent)
 		{
-			if (!WeakThisPtr.IsValid())
+			TSharedPtr<FRigTransformElementDetails> StrongThisPtr = WeakThisPtr.Pin();
+			if (!StrongThisPtr)
 			{
 				return;
 			}
-			FRigTransformElementDetails* StrongThisPtr = WeakThisPtr.Pin().Get();
 			
 			if (UControlRig* DebuggedRig = Cast<UControlRig>(StrongThisPtr->PerElementInfos[0].GetBlueprint()->GetObjectBeingDebugged()))
 			{
@@ -2949,11 +2972,11 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 			ESlateTransformSubComponent::Type SubComponent,
 			FVector::FReal InNumericValue)
 		{
-			if (!WeakThisPtr.IsValid())
+			const TSharedPtr<FRigTransformElementDetails> StrongThisPtr = WeakThisPtr.Pin();
+			if (!StrongThisPtr)
 			{
 				return;
 			}
-			FRigTransformElementDetails* StrongThisPtr = WeakThisPtr.Pin().Get();
 			
 			if (UControlRig* DebuggedRig = Cast<UControlRig>(StrongThisPtr->PerElementInfos[0].GetBlueprint()->GetObjectBeingDebugged()))
 			{
@@ -4949,31 +4972,39 @@ void FRigControlElementDetails::CustomizeShape(IDetailLayoutBuilder& DetailBuild
 	TArray<FRigElementKey> Keys = GetElementKeys();
 	Keys = PerElementInfos[0].GetHierarchy()->SortKeys(Keys);
 
-	auto GetShapeTransform = [this](
+	TWeakPtr<FRigControlElementDetails> WeakThisPtr = StaticCastWeakPtr<FRigControlElementDetails>(AsWeak());
+
+	auto GetShapeTransform = [WeakThisPtr](
 		const FRigElementKey& Key
 		) -> FEulerTransform
 	{
-		if(const FPerElementInfo& Info = FindElement(Key))
+		if(const TSharedPtr<FRigTransformElementDetails> StrongThisPtr = WeakThisPtr.Pin())
 		{
-			if(FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
+			if(const FPerElementInfo& Info = StrongThisPtr->FindElement(Key))
 			{
-				return FEulerTransform(Info.GetHierarchy()->GetControlShapeTransform(ControlElement, ERigTransformType::InitialLocal));
+				if(FRigControlElement* ControlElement = Info.GetElement<FRigControlElement>())
+				{
+					return FEulerTransform(Info.GetHierarchy()->GetControlShapeTransform(ControlElement, ERigTransformType::InitialLocal));
+				}
 			}
 		}
 		return FEulerTransform::Identity;
 	};
 
-	auto SetShapeTransform = [this](
+	auto SetShapeTransform = [WeakThisPtr](
 		const FRigElementKey& Key,
 		const FEulerTransform& InTransform,
 		bool bSetupUndo
 		)
 	{
-		if(const FPerElementInfo& Info = FindElement(Key))
+		if(const TSharedPtr<FRigTransformElementDetails> StrongThisPtr = WeakThisPtr.Pin())
 		{
-			if(const FRigControlElement* ControlElement = Info.GetDefaultElement<FRigControlElement>())
+			if(const FPerElementInfo& Info = StrongThisPtr->FindElement(Key))
 			{
-				Info.GetDefaultHierarchy()->SetControlShapeTransform((FRigControlElement*)ControlElement, InTransform.ToFTransform(), ERigTransformType::InitialLocal, bSetupUndo, true, bSetupUndo);
+				if(const FRigControlElement* ControlElement = Info.GetDefaultElement<FRigControlElement>())
+				{
+					Info.GetDefaultHierarchy()->SetControlShapeTransform((FRigControlElement*)ControlElement, InTransform.ToFTransform(), ERigTransformType::InitialLocal, bSetupUndo, true, bSetupUndo);
+				}
 			}
 		}
 	};

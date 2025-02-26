@@ -102,17 +102,9 @@ struct FIntegerParameterNameAndValue
 };
 
 USTRUCT()
-struct CONTROLRIG_API FEnumParameterNameAndCurve
+struct CONTROLRIG_API FEnumParameterNameAndCurve : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
-
-	FEnumParameterNameAndCurve()
-	{}
-
-	FEnumParameterNameAndCurve(FName InParameterName);
-
-	UPROPERTY()
-	FName ParameterName;
 
 	UPROPERTY()
 	FMovieSceneByteChannel ParameterCurve;
@@ -120,16 +112,9 @@ struct CONTROLRIG_API FEnumParameterNameAndCurve
 
 
 USTRUCT()
-struct CONTROLRIG_API FIntegerParameterNameAndCurve
+struct CONTROLRIG_API FIntegerParameterNameAndCurve : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
-
-	FIntegerParameterNameAndCurve()
-	{}
-	FIntegerParameterNameAndCurve(FName InParameterName);
-
-	UPROPERTY()
-	FName ParameterName;
 
 	UPROPERTY()
 	FMovieSceneIntegerChannel ParameterCurve;
@@ -253,8 +238,22 @@ public:
 	FSpaceChannelAddedEvent& SpaceChannelAdded() { return OnSpaceChannelAdded; }
 
 	const FName& FindControlNameFromConstraintChannel(const FMovieSceneConstraintChannel* InConstraintChannel) const;
-	
-	bool RenameParameterName(const FName& OldParameterName, const FName& NewParameterName, TOptional<ERigControlType> ControlType);
+
+	void ForEachParameter(TFunction<void(FBaseParameterNameAndValue*)> InCallback);
+	void ForEachParameter(TOptional<ERigControlType> InControlType, TFunction<void(FBaseParameterNameAndValue*)> InCallback);
+
+	template<typename T>
+	void ForEachParameter(TArray<T>& InParameterArray, TFunction<void(FBaseParameterNameAndValue*)> InCallback)
+	{
+		if(!InCallback)
+		{
+			return;
+		}
+		for(T& Parameter : InParameterArray)
+		{
+			InCallback(&Parameter);
+		}
+	}
 
 	void ChangeControlRotationOrder(const FName& InControlName, const TOptional<EEulerRotationOrder>& CurrentOrder, 
 		const  TOptional<EEulerRotationOrder>& NewOrder, EMovieSceneKeyInterpolation Interpolation);

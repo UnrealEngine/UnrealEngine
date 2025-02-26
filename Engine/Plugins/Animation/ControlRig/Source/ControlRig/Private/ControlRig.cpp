@@ -679,7 +679,7 @@ bool UControlRig::AllConnectorsAreResolved(FString* OutFailureReason, FRigElemen
 						if(OutFailureReason)
 						{
 							static constexpr TCHAR Format[] = TEXT("Connector '%s%s' has invalid target '%s'.");
-							*OutFailureReason = FString::Printf(Format, *GetRigModuleNameSpace(), *Connector.Name, *CachedRigElement.GetKey().ToString());
+							*OutFailureReason = FString::Printf(Format, *GetRigModulePrefix(), *Connector.Name, *CachedRigElement.GetKey().ToString());
 						}
 						if(OutConnector)
 						{
@@ -1986,27 +1986,23 @@ UControlRig* UControlRig::GetParentRig() const
 	return GetTypedOuter<UControlRig>();
 }
 
-const FString& UControlRig::GetRigModuleNameSpace() const
+const FString& UControlRig::GetRigModulePrefix() const
 {
 	if(IsRigModule())
 	{
-		if(const UControlRig* ParentRig = GetParentRig())
+		if(IsRigModuleInstance() || GetRigModuleSettings().Identifier.Name.IsEmpty())
 		{
-			const FString& ParentNameSpace = ParentRig->GetRigModuleNameSpace();
-			static constexpr TCHAR JoinFormat[] = TEXT("%s%s:");
-			RigModuleNameSpace = FString::Printf(JoinFormat, *ParentNameSpace, *GetFName().ToString());
-			return RigModuleNameSpace;
+			RigModulePrefix = GetFName().ToString() + FRigHierarchyModulePath::ModuleNameSuffix;
 		}
-
-		// this means we are not an instance - so we are authoring the rig module right now.
-		// for visualization purposes we'll use the name of the rig module chosen in the settings.
-		static constexpr TCHAR NameSpaceFormat[] = TEXT("%s:"); 
-		RigModuleNameSpace = FString::Printf(NameSpaceFormat, *GetRigModuleSettings().Identifier.Name);
-		return RigModuleNameSpace;
+		else
+		{
+			RigModulePrefix = GetRigModuleSettings().Identifier.Name + FRigHierarchyModulePath::ModuleNameSuffix;
+		}
+		return RigModulePrefix;
 	}
 
-	static const FString EmptyNameSpace;
-	return EmptyNameSpace;
+	static const FString EmptyPrefix;
+	return EmptyPrefix;
 }
 
 FRigElementKeyRedirector& UControlRig::GetElementKeyRedirector()
@@ -2047,7 +2043,15 @@ FRigControlElement* UControlRig::FindControl(const FName& InControlName) const
 	{
 		return nullptr;
 	}
-	return DynamicHierarchy->Find<FRigControlElement>(FRigElementKey(InControlName, ERigElementType::Control));
+
+	// look up the control based on the stored name. 
+	const FRigElementKey ControlKey(InControlName, ERigElementType::Control);
+	if(FRigControlElement* Control = DynamicHierarchy->Find<FRigControlElement>(ControlKey))
+	{
+		return Control;
+	}
+
+	return nullptr;
 }
 
 bool UControlRig::IsConstructionModeEnabled() const

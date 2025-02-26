@@ -506,9 +506,9 @@ FReply FControlRigEditor::OnViewportDrop(const FGeometry& MyGeometry, const FDra
 						UModularRigController* Controller = GetControlRigBlueprint()->GetModularRigController();
 						FString ClassName = ControlRigClass->GetName();
 						ClassName.RemoveFromEnd(TEXT("_C"));
-						const FRigName Name = Controller->GetSafeNewName(FString(), FRigName(ClassName));
-						const FString ModulePath = Controller->AddModule(Name, ControlRigClass, FString());
-						if (!ModulePath.IsEmpty())
+						const FRigName DesiredModuleName = Controller->GetSafeNewName(FRigName(ClassName));
+						const FName ModuleName = Controller->AddModule(DesiredModuleName, ControlRigClass, NAME_None);
+						if (!ModuleName.IsNone())
 						{
 							return FReply::Handled();
 						}
@@ -1668,7 +1668,7 @@ void FControlRigEditor::SetDetailViewForRigModules()
 	SetDetailViewForRigModules(ModulesSelected);
 }
 
-void FControlRigEditor::SetDetailViewForRigModules(const TArray<FString> InKeys)
+void FControlRigEditor::SetDetailViewForRigModules(const TArray<FName> InModuleNames)
 {
 	if(IsDetailsPanelRefreshSuspended())
 	{
@@ -1685,12 +1685,12 @@ void FControlRigEditor::SetDetailViewForRigModules(const TArray<FString> InKeys)
 		return;
 	}
 
-	ModulesSelected = InKeys;
+	ModulesSelected = InModuleNames;
 	TArray<UObject*> Objects;
 
-	for(const FString& Key : InKeys)
+	for(const FName& ModuleName : InModuleNames)
 	{
-		const FRigModuleInstance* Element = RigBeingDebugged->FindModule(Key);
+		const FRigModuleInstance* Element = RigBeingDebugged->FindModule(ModuleName);
 		if (Element == nullptr)
 		{
 			continue;
@@ -1707,7 +1707,7 @@ void FControlRigEditor::SetDetailViewForRigModules(const TArray<FString> InKeys)
 	// In case the modules selected are still not available, lets set them again
 	if (Objects.IsEmpty())
 	{
-		ModulesSelected = InKeys;
+		ModulesSelected = InModuleNames;
 	}
 }
 
@@ -1716,7 +1716,7 @@ bool FControlRigEditor::DetailViewShowsAnyRigModule() const
 	return DetailViewShowsStruct(FRigModuleInstance::StaticStruct());
 }
 
-bool FControlRigEditor::DetailViewShowsRigModule(FString InKey) const
+bool FControlRigEditor::DetailViewShowsRigModule(FName InModuleName) const
 {
 	TArray< TWeakObjectPtr<UObject> > SelectedObjects = GetSelectedObjectsFromDetailView();
 	for (TWeakObjectPtr<UObject> SelectedObject : SelectedObjects)
@@ -1729,7 +1729,7 @@ bool FControlRigEditor::DetailViewShowsRigModule(FString InKey) const
 				{
 					if (WrappedStruct->IsChildOf(FRigModuleInstance::StaticStruct()))
 					{
-						if(WrapperObject->GetContent<FRigModuleInstance>().GetPath() == InKey)
+						if(WrapperObject->GetContent<FRigModuleInstance>().Name == InModuleName)
 						{
 							return true;
 						}
@@ -3313,7 +3313,7 @@ void FControlRigEditor::HandlePreviewMeshChanged(USkeletalMesh* InOldSkeletalMes
 						for(const FRigElementKey& Key : ConnectorsAndSockets)
 						{
 							// Remember manually created elements to apply them again
-							if (BPHierarchy->GetNameSpace(Key).IsEmpty())
+							if (BPHierarchy->GetModuleFName(Key).IsNone())
 							{
 								const FRigElementKey& Parent = BPHierarchy->GetDefaultParent(Key);
 								ConnectorsAndSocketsToParents.Emplace(Key, Parent, BPHierarchy->GetLocalTransform(Key));
@@ -3560,7 +3560,7 @@ void FControlRigEditor::FilterDraggedKeys(TArray<FRigElementKey>& Keys, bool bRe
 			{
 				const FString Name = Key.Name.ToString();
 				int32 LastCharIndex = INDEX_NONE;
-				if(Name.FindLastChar(TEXT(':'), LastCharIndex))
+				if(Name.FindLastChar(FRigHierarchyModulePath::ModuleNameSuffixChar, LastCharIndex))
 				{
 					Key.Name = *Name.Mid(LastCharIndex+1);
 				}
@@ -3571,11 +3571,10 @@ void FControlRigEditor::FilterDraggedKeys(TArray<FRigElementKey>& Keys, bool bRe
 				{
 					if(!DebuggedControlRig->GetHierarchy()->Contains(Key))
 					{
-						const FString NameSpace = DebuggedControlRig->GetRigModuleNameSpace();
-						if(!NameSpace.IsEmpty())
+						const FString ModulePrefix = DebuggedControlRig->GetRigModulePrefix();
+						if(!ModulePrefix.IsEmpty())
 						{
-							static constexpr TCHAR Format[] = TEXT("%s%s");
-							Key.Name = *FString::Printf(Format, *NameSpace, *Key.Name.ToString());
+							Key.Name = *(ModulePrefix + Key.Name.ToString());
 						}
 					}
 				}
@@ -4637,7 +4636,7 @@ void FControlRigEditor::HandleModularRigModified(EModularRigNotification InNotif
 	{
 		case EModularRigNotification::ModuleAdded:
 		{
-			ModularRigController->SelectModule(InModule->GetPath());
+			ModularRigController->SelectModule(InModule->Name);
 			break;
 		}
 		case EModularRigNotification::ModuleRemoved:
@@ -4653,15 +4652,6 @@ void FControlRigEditor::HandleModularRigModified(EModularRigNotification InNotif
 		case EModularRigNotification::ModuleReparented:
 		case EModularRigNotification::ModuleRenamed:
 		{
-			FString OldPath;
-			if (InNotification == EModularRigNotification::ModuleRenamed)
-			{
-				OldPath = URigHierarchy::JoinNameSpace(InModule->ParentPath, InModule->PreviousName.ToString());
-			}
-			else
-			{
-				OldPath = URigHierarchy::JoinNameSpace(InModule->PreviousParentPath, InModule->Name.ToString());
-			}
 			break;
 		}
 		case EModularRigNotification::ConnectionChanged:
@@ -4729,7 +4719,7 @@ void FControlRigEditor::SwapModuleWithinAsset()
 					for (const FRigModuleReference* Module : Modules)
 					{
 						FSoftObjectPath ModulePath = Asset.GetSoftObjectPath();
-						ModulePath.SetSubPathString(Module->GetPath());
+						ModulePath.SetSubPathString(Module->GetModulePath().GetPath());
 						Result.Add(ModulePath);
 					}
 				}
@@ -4748,7 +4738,10 @@ void FControlRigEditor::SwapModuleWithinAsset()
 			{
 				if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(ModulePath.GetWithoutSubPath().ResolveObject()))
 				{
-					return RigBlueprint->GetModularRigController()->SwapModuleClass(ModulePath.GetSubPathString(), NewModuleClass);
+					if(const FRigModuleReference* Module = RigBlueprint->ModularRigModel.FindModuleByPath(ModulePath.GetSubPathString()))
+					{
+						return RigBlueprint->GetModularRigController()->SwapModuleClass(Module->Name, NewModuleClass);
+					}
 				}
 			}
 			return false;
@@ -4795,7 +4788,7 @@ void FControlRigEditor::SwapModuleAcrossProject()
 			{
 				if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(ModulePath.GetWithoutSubPath().ResolveObject()))
 				{
-					return RigBlueprint->GetModularRigController()->SwapModuleClass(ModulePath.GetSubPathString(), NewModuleClass);
+					return RigBlueprint->GetModularRigController()->SwapModuleClass(*ModulePath.GetSubPathString(), NewModuleClass);
 				}
 			}
 			return false;

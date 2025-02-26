@@ -310,7 +310,7 @@ UObject* UControlRigBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* I
 					if(DefaultRootModuleClass->IsChildOf(UControlRig::StaticClass()))
 					{
 						static const FName RootName = TEXT("Root");
-						ControlRigBlueprint->ModularRigModel.GetController()->AddModule(RootName, DefaultRootModuleClass, FString(), false);
+						ControlRigBlueprint->ModularRigModel.GetController()->AddModule(RootName, DefaultRootModuleClass, NAME_None, false);
 					}
 				}
 			}

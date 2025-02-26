@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ModularRigModel.h"
+#include "RigVMFunctions/Math/RigVMMathLibrary.h"
 #include "ModularRigController.generated.h"
 
 struct FRigModuleReference;
@@ -26,7 +27,7 @@ class CONTROLRIG_API UModularRigController : public UObject
 	bool bSuspendNotifications;
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
-	FString AddModule(const FName& InModuleName, TSubclassOf<UControlRig> InClass, const FString& InParentModulePath, bool bSetupUndo = true);
+	FName AddModule(const FName& InModuleName, TSubclassOf<UControlRig> InClass, const FName& InParentModuleName, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
 	bool CanConnectConnectorToElement(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, FText& OutErrorMessage);
@@ -54,56 +55,52 @@ class CONTROLRIG_API UModularRigController : public UObject
 	bool AutoConnectSecondaryConnectors(const TArray<FRigElementKey>& InConnectorKeys, bool bReplaceExistingConnections, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
-	bool AutoConnectModules(const TArray<FString>& InModulePaths, bool bReplaceExistingConnections, bool bSetupUndo = true);
+	bool AutoConnectModules(const TArray<FName>& InModuleNames, bool bReplaceExistingConnections, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
-	bool SetConfigValueInModule(const FString& InModulePath, const FName& InVariableName, const FString& InValue, bool bSetupUndo = true);
+	bool SetConfigValueInModule(const FName& InModuleName, const FName& InVariableName, const FString& InValue, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
-	bool BindModuleVariable(const FString& InModulePath, const FName& InVariableName, const FString& InSourcePath, bool bSetupUndo = true);
-	bool CanBindModuleVariable(const FString& InModulePath, const FName& InVariableName, const FString& InSourcePath, FText& OutErrorMessage);
-	TArray<FString> GetPossibleBindings(const FString& InModulePath, const FName& InVariableName);
+	bool BindModuleVariable(const FName& InModuleName, const FName& InVariableName, const FString& InSourcePath, bool bSetupUndo = true);
+	bool CanBindModuleVariable(const FName& InModuleName, const FName& InVariableName, const FString& InSourcePath, FText& OutErrorMessage);
+	TArray<FString> GetPossibleBindings(const FName& InModuleName, const FName& InVariableName);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
-	bool UnBindModuleVariable(const FString& InModulePath, const FName& InVariableName, bool bSetupUndo = true);
+	bool UnBindModuleVariable(const FName& InModuleName, const FName& InVariableName, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
-	bool DeleteModule(const FString& InModulePath, bool bSetupUndo = true);
+	bool DeleteModule(const FName& InModuleName, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
-	FString RenameModule(const FString& InModulePath, const FName& InNewName, bool bSetupUndo = true);
-	bool CanRenameModule(const FString& InModulePath, const FName& InNewName, FText& OutErrorMessage) const;
+	FName RenameModule(const FName& InModuleName, const FName& InNewName, bool bSetupUndo = true);
+	bool CanRenameModule(const FName& InModuleName, const FName& InNewName, FText& OutErrorMessage) const;
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
-	FString ReparentModule(const FString& InModulePath, const FString& InNewParentModulePath, bool bSetupUndo = true);
+	bool ReparentModule(const FName& InModuleName, const FName& InNewParentModuleName, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
-	FString MirrorModule(const FString& InModulePath, const FRigVMMirrorSettings& InSettings, bool bSetupUndo = true);
+	FName MirrorModule(const FName& InModuleName, const FRigVMMirrorSettings& InSettings, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
-	bool SetModuleShortName(const FString& InModulePath, const FString& InNewShortName, bool bSetupUndo = true);
-	bool CanSetModuleShortName(const FString& InModulePath, const FString& InNewShortName, FText& OutErrorMessage) const;
-
-	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
-	bool SwapModuleClass(const FString& InModulePath, TSubclassOf<UControlRig> InNewClass, bool bSetupUndo = true);
+	bool SwapModuleClass(const FName& InModuleName, TSubclassOf<UControlRig> InNewClass, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
 	bool SwapModulesOfClass(TSubclassOf<UControlRig> InOldClass, TSubclassOf<UControlRig> InNewClass, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
-	bool SelectModule(const FString& InModulePath, const bool InSelected = true);
+	bool SelectModule(const FName& InModuleName, const bool InSelected = true);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
-	bool DeselectModule(const FString& InModulePath);
+	bool DeselectModule(const FName& InModuleName);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
-	bool SetModuleSelection(const TArray<FString>& InModulePaths);
+	bool SetModuleSelection(const TArray<FName>& InModuleNames);
 
 	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
-	TArray<FString> GetAllModules() const;
+	TArray<FName> GetAllModules() const;
 
 	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
-	TArray<FString> GetSelectedModules() const;
+	TArray<FName> GetSelectedModules() const;
 
 	void RefreshModuleVariables(bool bSetupUndo = true);
 	void RefreshModuleVariables(const FRigModuleReference* InModule, bool bSetupUndo = true);
@@ -111,33 +108,30 @@ class CONTROLRIG_API UModularRigController : public UObject
 	static int32 GetMaxNameLength() { return 100; }
 	static void SanitizeName(FRigName& InOutName, bool bAllowNameSpaces);
 	static FRigName GetSanitizedName(const FRigName& InName, bool bAllowNameSpaces);
-	bool IsNameAvailable(const FString& InParentModulePath, const FRigName& InDesiredName, FString* OutErrorMessage = nullptr) const;
-	bool IsShortNameAvailable(const FRigName& InDesiredShortName, FString* OutErrorMessage = nullptr) const;
-	FRigName GetSafeNewName(const FString& InParentModulePath, const FRigName& InDesiredName) const;
-	FRigName GetSafeNewShortName(const FRigName& InDesiredShortName) const;
-	FRigModuleReference* FindModule(const FString& InPath);
-	const FRigModuleReference* FindModule(const FString& InPath) const;
+	bool IsNameAvailable(const FRigName& InDesiredName, FString* OutErrorMessage = nullptr, const FRigModuleReference* InModuleToSkip = nullptr) const;
+	FRigName GetSafeNewName(const FRigName& InDesiredName, const FRigModuleReference* InModuleToSkip = nullptr) const;
+	FRigModuleReference* FindModule(const FName& InModuleName);
+	const FRigModuleReference* FindModule(const FName& InModuleName) const;
 	FModularRigModifiedEvent& OnModified() { return ModifiedEvent; }
 
 	/**
-	 * @param InModulePath The path of the module reference to return
-	 * @return Returns all of the module paths within this rig
+	 * @param InModuleName The name of the module reference to return
+	 * @return Returns the module for the given name
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
-	FRigModuleReference GetModuleReference(FString InModulePath) const;
+	FRigModuleReference GetModuleReference(FName InModuleName) const;
 
 	/**
-	 * @param InModulePath The path of the module reference to return
-	 * @return Returns all of associated connectors for a given module path
+	 * @param InModuleName The name of the module reference to return
+	 * @return Returns all of associated connectors for a given module name
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
-	TArray<FRigElementKey> GetConnectorsForModule(FString InModulePath) const;
+	TArray<FRigElementKey> GetConnectorsForModule(FName InModuleName) const;
 
 private:
 
 	void SetModel(FModularRigModel* InModel) { Model = InModel; }
 	void Notify(const EModularRigNotification& InNotification, const FRigModuleReference* InElement);
-	void UpdateShortNames();
 	UModularRig* GetDebuggedModularRig();
 	const UModularRig* GetDebuggedModularRig() const;
 

@@ -107,16 +107,14 @@ const FRigConnectorElement* FRigConnectionRuleInput::FindPrimaryConnector(FText*
 	check(Hierarchy);
 	check(Module);
 
-	const FName ModuleNameSpace = *Module->GetNamespace();
-
 	const FRigConnectorElement* PrimaryConnector = nullptr;
 	Hierarchy->ForEach<FRigConnectorElement>(
-		[this, ModuleNameSpace, &PrimaryConnector](FRigConnectorElement* Connector) -> bool
+		[this, &PrimaryConnector](FRigConnectorElement* Connector) -> bool
 		{
 			if(Connector->IsPrimary())
 			{
-				const FName ConnectorNameSpace = Hierarchy->GetNameSpaceFName(Connector->GetKey());
-				if(!ConnectorNameSpace.IsNone() && ConnectorNameSpace.IsEqual(ModuleNameSpace, ENameCase::IgnoreCase))
+				const FName ConnectorModuleName = Hierarchy->GetModuleFName(Connector->GetKey());
+				if(Module->Name == ConnectorModuleName)
 				{
 					PrimaryConnector = Connector;
 					return false; // stop the search
@@ -131,7 +129,7 @@ const FRigConnectorElement* FRigConnectionRuleInput::FindPrimaryConnector(FText*
 		if(OutErrorMessage)
 		{
 			static constexpr TCHAR Format[] = TEXT("No primary connector found for module '%s'.");
-			*OutErrorMessage = FText::FromString(FString::Printf(Format, *Module->GetPath()));
+			*OutErrorMessage = FText::FromString(FString::Printf(Format, *Module->Name.ToString()));
 		}
 	}
 
@@ -143,16 +141,14 @@ TArray<const FRigConnectorElement*> FRigConnectionRuleInput::FindSecondaryConnec
 	check(Hierarchy);
 	check(Module);
 
-	const FName ModuleNameSpace = *Module->GetNamespace();
-
 	TArray<const FRigConnectorElement*> SecondaryConnectors;
 	Hierarchy->ForEach<FRigConnectorElement>(
-		[this, bOptional, ModuleNameSpace, &SecondaryConnectors](const FRigConnectorElement* Connector) -> bool
+		[this, bOptional, &SecondaryConnectors](const FRigConnectorElement* Connector) -> bool
 		{
 			if(Connector->IsSecondary() && Connector->IsOptional() == bOptional)
 			{
-				const FName ConnectorNameSpace = Hierarchy->GetNameSpaceFName(Connector->GetKey());
-				if(!ConnectorNameSpace.IsNone() && ConnectorNameSpace.IsEqual(ModuleNameSpace, ENameCase::IgnoreCase))
+				const FName ConnectorModuleName = Hierarchy->GetModuleFName(Connector->GetKey());
+				if(Module->Name == ConnectorModuleName)
 				{
 					SecondaryConnectors.Add(Connector);
 				}

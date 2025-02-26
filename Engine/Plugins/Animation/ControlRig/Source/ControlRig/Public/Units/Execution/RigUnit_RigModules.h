@@ -109,7 +109,7 @@ struct CONTROLRIG_API FRigUnit_ResolveArrayConnector : public FRigUnit_RigModule
 /**
  * Returns the currently used namespace of the module.
  */
-USTRUCT(meta=(DisplayName="Get NameSpace", Keywords="NameSpace", Varying))
+USTRUCT(meta=(DisplayName="Get NameSpace", Keywords="NameSpace", Varying, Deprecated=5.6))
 struct CONTROLRIG_API FRigUnit_GetCurrentNameSpace : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
@@ -122,6 +122,9 @@ struct CONTROLRIG_API FRigUnit_GetCurrentNameSpace : public FRigUnit_RigModulesB
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
+	RIGVM_METHOD()
+	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+
 	/*
 	 * The current namespace of the rig module
 	 */
@@ -132,7 +135,7 @@ struct CONTROLRIG_API FRigUnit_GetCurrentNameSpace : public FRigUnit_RigModulesB
 /**
  * Returns the short name of the given item (without the namespace)
  */
-USTRUCT(meta=(DisplayName="Get Short Name", Keywords="NameSpace", Varying))
+USTRUCT(meta=(DisplayName="Get Short Name", Keywords="NameSpace", Varying, Deprecated=5.6))
 struct CONTROLRIG_API FRigUnit_GetItemShortName : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
@@ -145,6 +148,9 @@ struct CONTROLRIG_API FRigUnit_GetItemShortName : public FRigUnit_RigModulesBase
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
+
+	RIGVM_METHOD()
+	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
 	/*
 	 * The key of the item to return the short name for
@@ -162,7 +168,7 @@ struct CONTROLRIG_API FRigUnit_GetItemShortName : public FRigUnit_RigModulesBase
 /**
  * Returns the namespace of a given item. This may be an empty string if the item doesn't have a namespace.
  */
-USTRUCT(meta=(DisplayName="Get Item NameSpace", Keywords="NameSpace", Varying))
+USTRUCT(meta=(DisplayName="Get Item NameSpace", Keywords="NameSpace", Varying, Deprecated=5.6))
 struct CONTROLRIG_API FRigUnit_GetItemNameSpace : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
@@ -176,6 +182,9 @@ struct CONTROLRIG_API FRigUnit_GetItemNameSpace : public FRigUnit_RigModulesBase
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
+
+	RIGVM_METHOD()
+	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
 	/*
 	 * The key of the item to return the namespace for
@@ -200,7 +209,7 @@ struct CONTROLRIG_API FRigUnit_GetItemNameSpace : public FRigUnit_RigModulesBase
  * Returns true if the given item has been created by this module, 
  * which means that the item's namespace is the module namespace.
  */
-USTRUCT(meta=(DisplayName="Is In Current NameSpace", Keywords="NameSpace", Varying))
+USTRUCT(meta=(DisplayName="Is In Current NameSpace", Keywords="NameSpace", Varying, Deprecated=5.6))
 struct CONTROLRIG_API FRigUnit_IsItemInCurrentNameSpace : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
@@ -213,6 +222,9 @@ struct CONTROLRIG_API FRigUnit_IsItemInCurrentNameSpace : public FRigUnit_RigMod
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
+
+	RIGVM_METHOD()
+	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
 	/*
 	 * The key of the item to return the namespace for
@@ -230,7 +242,7 @@ struct CONTROLRIG_API FRigUnit_IsItemInCurrentNameSpace : public FRigUnit_RigMod
 /**
  * Returns all items (based on a filter) in the current namespace. 
  */
-USTRUCT(meta=(DisplayName="Get Items In NameSpace", Keywords="NameSpace", Varying))
+USTRUCT(meta=(DisplayName="Get Items In NameSpace", Keywords="NameSpace", Varying, Deprecated=5.6))
 struct CONTROLRIG_API FRigUnit_GetItemsInNameSpace : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
@@ -244,11 +256,131 @@ struct CONTROLRIG_API FRigUnit_GetItemsInNameSpace : public FRigUnit_RigModulesB
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
+	RIGVM_METHOD()
+	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+
 	UPROPERTY(meta = (Input))
 	ERigElementType TypeToSearch;
 
 	/*
 	 * The items within the namespace
+	 */
+	UPROPERTY(meta = (Output))
+	TArray<FRigElementKey> Items;
+};
+
+/**
+ * Returns the name of the current module instance.
+ */
+USTRUCT(meta=(DisplayName="Get Module Name", Keywords="NameSpace", Varying))
+struct CONTROLRIG_API FRigUnit_GetModuleName : public FRigUnit_RigModulesBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_GetModuleName()
+	{
+		Module = FString();
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	/*
+	 * The name of the module
+	 */
+	UPROPERTY(meta = (Output))
+	FString Module;
+};
+
+/**
+ * Returns the namespace of a given item. This may be an empty string if the item doesn't have a namespace.
+ */
+USTRUCT(meta=(DisplayName="Get Item Module", Keywords="NameSpace", Varying))
+struct CONTROLRIG_API FRigUnit_GetItemModuleName : public FRigUnit_RigModulesBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_GetItemModuleName()
+	{
+		Item = FRigElementKey();
+		IsPartOfModule = false;
+		Module = FString();
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	/*
+	 * The key of the item to return the module for
+	 */
+	UPROPERTY(meta = (Input, ExpandByDefault))
+	FRigElementKey Item;
+
+	/*
+	 * True if the item is part of a module
+	 */
+	UPROPERTY(meta = (Output))
+	bool IsPartOfModule;
+
+	/*
+	 * The name of the module of the given item
+	 */
+	UPROPERTY(meta = (Output))
+	FString Module;
+};
+
+/**
+ * Returns true if the given item has been created by this module. 
+ */
+USTRUCT(meta=(DisplayName="Is In Current Module", Keywords="NameSpace", Varying))
+struct CONTROLRIG_API FRigUnit_IsItemInCurrentModule : public FRigUnit_RigModulesBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_IsItemInCurrentModule()
+	{
+		Item = FRigElementKey();
+		Result = false;
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	/*
+	 * The key of the item to check the module for
+	 */
+	UPROPERTY(meta = (Input, ExpandByDefault))
+	FRigElementKey Item;
+
+	/*
+	 * True if the item is owned by this module.
+	 */
+	UPROPERTY(meta = (Output))
+	bool Result;
+};
+
+/**
+ * Returns all items (based on a filter) in the current module. 
+ */
+USTRUCT(meta=(DisplayName="Get Items In Module", Keywords="NameSpace", Varying))
+struct CONTROLRIG_API FRigUnit_GetItemsInModule : public FRigUnit_RigModulesBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_GetItemsInModule()
+	{
+		TypeToSearch = ERigElementType::All;
+		Items.Reset();
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	ERigElementType TypeToSearch;
+
+	/*
+	 * The items within the module
 	 */
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Items;

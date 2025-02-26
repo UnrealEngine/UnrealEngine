@@ -174,7 +174,7 @@ void UModularRigRuleManager::SetHierarchy(const URigHierarchy* InHierarchy)
 void UModularRigRuleManager::ResolveConnector(FWorkData& InOutWorkData)
 {
 	FilterIncompatibleTypes(InOutWorkData);
-	FilterInvalidNameSpaces(InOutWorkData);
+	FilterInvalidModules(InOutWorkData);
 	FilterByConnectorRules(InOutWorkData);
 	FilterByConnectorEvent(InOutWorkData);
 
@@ -205,32 +205,30 @@ void UModularRigRuleManager::FilterIncompatibleTypes(FWorkData& InOutWorkData)
 	});
 }
 
-void UModularRigRuleManager::FilterInvalidNameSpaces(FWorkData& InOutWorkData)
+void UModularRigRuleManager::FilterInvalidModules(FWorkData& InOutWorkData)
 {
 	if(InOutWorkData.Connector == nullptr)
 	{
 		return;
 	}
 	
-	const FName NameSpace = InOutWorkData.Hierarchy->GetNameSpaceFName(InOutWorkData.Connector->GetKey());
-	if(NameSpace.IsNone())
+	const FName ModuleName = InOutWorkData.Hierarchy->GetModuleFName(InOutWorkData.Connector->GetKey());
+	if(ModuleName.IsNone())
 	{
 		return;
 	}
 	
-	const FString NameSpaceString = NameSpace.ToString(); 
-	InOutWorkData.Filter([NameSpaceString, InOutWorkData](FRigElementResolveResult& Result)
+	InOutWorkData.Filter([ModuleName, InOutWorkData](FRigElementResolveResult& Result)
 	{
-		const FName MatchNameSpace = InOutWorkData.Hierarchy->GetNameSpaceFName(Result.GetKey());
-		if(!MatchNameSpace.IsNone())
+		const FName MatchModuleName = InOutWorkData.Hierarchy->GetModuleFName(Result.GetKey());
+		if(MatchModuleName == ModuleName)
 		{
-			const FString MatchNameSpaceString = MatchNameSpace.ToString();
-			if(MatchNameSpaceString.Equals(NameSpaceString, ESearchCase::IgnoreCase))
-			{
-				static const FText CannotConnectWithinNameSpaceMessage = LOCTEXT("CannotConnectWithinNameSpace", "Cannot connect within the same namespace.");
-				Result.SetInvalidTarget(CannotConnectWithinNameSpaceMessage);
-			}
-			else if(MatchNameSpaceString.StartsWith(NameSpaceString, ESearchCase::IgnoreCase))
+			static const FText CannotConnectWithinNameSpaceMessage = LOCTEXT("CannotConnectWithinNameSpace", "Cannot connect within the same namespace.");
+			Result.SetInvalidTarget(CannotConnectWithinNameSpaceMessage);
+		}
+		else
+		{
+			if(InOutWorkData.Module && InOutWorkData.Module->HasChildModule(MatchModuleName, true))
 			{
 				static const FText CannotConnectBelowNameSpaceMessage = LOCTEXT("CannotConnectBelowNameSpace", "Cannot connect to element below the connector's namespace.");
 				Result.SetInvalidTarget(CannotConnectBelowNameSpaceMessage);

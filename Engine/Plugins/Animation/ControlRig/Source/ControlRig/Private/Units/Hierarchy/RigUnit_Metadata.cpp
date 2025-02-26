@@ -451,10 +451,10 @@ FRigUnit_RemoveAllMetadata_Execute()
 				const TArray<FName> MetadataNames = Hierarchy->GetMetadataNames(Element->GetKey());
 
 				Removed = false;
-				const FString NameSpacePrefix = ExecuteContext.GetElementNameSpace(NameSpace);
+				const FString ModulePrefix = ExecuteContext.GetElementModulePrefix(NameSpace);
 				for(const FName& MetadataName : MetadataNames)
 				{
-					if(MetadataName.ToString().StartsWith(NameSpacePrefix, ESearchCase::CaseSensitive))
+					if(MetadataName.ToString().StartsWith(ModulePrefix, ESearchCase::CaseSensitive))
 					{
 						if(Element->RemoveMetadata(MetadataName))
 						{

@@ -617,10 +617,10 @@ void FControlRigSchematicModel::HandleModularRigModified(EModularRigNotification
 						if(const FSchematicGraphNode* ConnectorNode = FindElementKeyNode(ConnectorKey))
 						{
 							const FString NameString = ConnectorKey.Name.ToString();
-							if(NameString.StartsWith(InModule->GetNamespace(), ESearchCase::IgnoreCase))
+							if(NameString.StartsWith(InModule->GetElementPrefix(), ESearchCase::IgnoreCase))
 							{
-								const FString LocalName = NameString.Mid(InModule->GetNamespace().Len());
-								if(!LocalName.Contains(UModularRig::NamespaceSeparator))
+								const FString LocalName = NameString.Mid(InModule->GetElementPrefix().Len());
+								if(!LocalName.Contains(FRigHierarchyModulePath::ModuleNameSuffix))
 								{
 									UpdateConnector(ConnectorKey);
 								}
@@ -1229,7 +1229,7 @@ TArray<FRigElementKey> FControlRigSchematicModel::GetElementKeysFromDragDropEven
 	if(InDragDropOperation.IsOfType<FModularRigModuleDragDropOp>())
 	{
 		const FModularRigModuleDragDropOp* ModuleDropOp = StaticCast<const FModularRigModuleDragDropOp*>(&InDragDropOperation);
-		const TArray<FString> Sources = ModuleDropOp->GetElements();
+		const TArray<FName> ModuleNames = ModuleDropOp->GetModules();
 
 		URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
 		if (!Hierarchy)
@@ -1238,9 +1238,9 @@ TArray<FRigElementKey> FControlRigSchematicModel::GetElementKeysFromDragDropEven
 		}
 
 		const TArray<FRigConnectorElement*> Connectors = Hierarchy->GetConnectors();
-		for (const FString& ModulePathOrConnectorName : Sources)
+		for (const FName& ModulePathOrConnectorName : ModuleNames)
 		{
-			if(const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(FRigElementKey(*ModulePathOrConnectorName, ERigElementType::Connector)))
+			if(const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(FRigElementKey(ModulePathOrConnectorName, ERigElementType::Connector)))
 			{
 				DraggedKeys.Add(Connector->GetKey());
 			}
@@ -1249,11 +1249,10 @@ TArray<FRigElementKey> FControlRigSchematicModel::GetElementKeysFromDragDropEven
 			{
 				if(const FRigModuleInstance* ModuleInstance = ModularRig->FindModule(ModulePathOrConnectorName))
 				{
-					const FString ModuleNameSpace = ModuleInstance->GetNamespace();
 					for(const FRigConnectorElement* Connector : Connectors)
 					{
-						const FString ConnectorNameSpace = Hierarchy->GetNameSpace(Connector->GetKey());
-						if(ConnectorNameSpace.Equals(ModuleNameSpace))
+						const FName ConnectorModuleName = Hierarchy->GetModuleFName(Connector->GetKey());
+						if(ModuleInstance->Name == ConnectorModuleName)
 						{
 							if(Connector->IsPrimary())
 							{
@@ -1556,19 +1555,19 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 
 						for(const FRigElementKey& TargetKey : TargetKeys)
 						{
-							const FName ModuleName = Controller->GetSafeNewName(FString(), FRigName(AssetBlueprint->RigModuleSettings.Identifier.Name));
-							const FString ModulePath = Controller->AddModule(ModuleName, AssetBlueprint->GetControlRigClass(), FString());
-							if(!ModulePath.IsEmpty())
+							const FName DesiredModuleName = Controller->GetSafeNewName(FRigName(AssetBlueprint->RigModuleSettings.Identifier.Name));
+							const FName ModuleName = Controller->AddModule(DesiredModuleName, AssetBlueprint->GetControlRigClass(), NAME_None);
+							if(!ModuleName.IsNone())
 							{
+								const FString ModuleNameString = ModuleName.ToString();
 								FRigElementKey PrimaryConnectorKey;
 								TArray<FRigConnectorElement*> Connectors = Hierarchy->GetElementsOfType<FRigConnectorElement>();
 								for (FRigConnectorElement* Connector : Connectors)
 								{
 									if (Connector->IsPrimary())
 									{
-										FString Path, Name;
-										(void)URigHierarchy::SplitNameSpace(Connector->GetName(), &Path, &Name);
-										if (Path == ModulePath)
+										const FRigHierarchyModulePath ConnectorModulePath(Connector->GetName());
+										if (ConnectorModulePath.HasModuleName(ModuleNameString))
 										{
 											PrimaryConnectorKey = Connector->GetKey();
 											break;
@@ -1628,8 +1627,8 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 	}
 	else if(ModuleDragDropOperation.IsValid())
 	{
-		const TArray<FString> Sources = ModuleDragDropOperation->GetElements();
-		FFunctionGraphTask::CreateAndDispatchWhenReady([this, Sources, TargetKeys]()
+		const TArray<FName> ModuleNames = ModuleDragDropOperation->GetModules();
+		FFunctionGraphTask::CreateAndDispatchWhenReady([this, ModuleNames, TargetKeys]()
 		{
 			UModularRig* ControlRig = Cast<UModularRig>(ControlRigBlueprint->GetDebuggedControlRig());
 			if (!ControlRig)
@@ -1646,9 +1645,9 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 			if (UModularRigController* Controller = ControlRigBlueprint->GetModularRigController())
 			{
 				const TArray<FRigConnectorElement*> Connectors = Hierarchy->GetConnectors();
-				for (const FString& ModulePathOrConnectorName : Sources)
+				for (const FName& ModulePathOrConnectorName : ModuleNames)
 				{
-					if(const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(FRigElementKey(*ModulePathOrConnectorName, ERigElementType::Connector)))
+					if(const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(FRigElementKey(ModulePathOrConnectorName, ERigElementType::Connector)))
 					{
 						for(const FRigElementKey& TargetKey : TargetKeys)
 						{
@@ -1662,11 +1661,10 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 					}
 					if(const FRigModuleReference* Module = Controller->FindModule(ModulePathOrConnectorName))
 					{
-						const FString ModuleNameSpace = Module->GetNamespace();
 						for(const FRigConnectorElement* Connector : Connectors)
 						{
-							const FString ConnectorNameSpace = Hierarchy->GetNameSpace(Connector->GetKey());
-							if(ConnectorNameSpace.Equals(ModuleNameSpace))
+							const FName ConnectorModuleName = Hierarchy->GetModuleFName(Connector->GetKey());
+							if(Module->Name == ConnectorModuleName)
 							{
 								if(Connector->IsPrimary())
 								{
@@ -1755,8 +1753,8 @@ void FControlRigSchematicModel::OnShowCandidatesForConnector(const FRigElementKe
 		return;
 	}
 
-	const FString ModulePath = Hierarchy->GetModulePath(InConnectorKey);
-	const FRigModuleInstance* ModuleInstance = ModularRig->FindModule(ModulePath);
+	const FName ModuleName = Hierarchy->GetModuleFName(InConnectorKey);
+	const FRigModuleInstance* ModuleInstance = ModularRig->FindModule(ModuleName);
 	if (!ModuleInstance)
 	{
 		return;

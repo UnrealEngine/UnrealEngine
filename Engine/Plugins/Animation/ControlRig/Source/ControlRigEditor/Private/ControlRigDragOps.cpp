@@ -89,10 +89,10 @@ TSharedPtr<SWidget> FRigHierarchyTagDragDropOp::GetDefaultDecorator() const
 /// FModularRigModuleDragDropOp
 ///////////////////////////////////////////////////////////
 
-TSharedRef<FModularRigModuleDragDropOp> FModularRigModuleDragDropOp::New(const TArray<FString>& InElements)
+TSharedRef<FModularRigModuleDragDropOp> FModularRigModuleDragDropOp::New(const TArray<FName>& InModuleNames)
 {
 	TSharedRef<FModularRigModuleDragDropOp> Operation = MakeShared<FModularRigModuleDragDropOp>();
-	Operation->Elements = InElements;
+	Operation->ModuleNames = InModuleNames;
 	Operation->Construct();
 	return Operation;
 }
@@ -104,17 +104,17 @@ TSharedPtr<SWidget> FModularRigModuleDragDropOp::GetDefaultDecorator() const
 		.BorderImage(FAppStyle::GetBrush("Menu.Background"))
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(GetJoinedElementNames()))
+			.Text(FText::FromString(GetJoinedModuleNames()))
 			//.Font(FAppStyle::Get().GetFontStyle("FontAwesome.10"))
 		];
 }
 
-FString FModularRigModuleDragDropOp::GetJoinedElementNames() const
+FString FModularRigModuleDragDropOp::GetJoinedModuleNames() const
 {
 	TArray<FString> ElementNameStrings;
-	for (const FString& Element: Elements)
+	for (const FName& ModuleName: ModuleNames)
 	{
-		ElementNameStrings.Add(Element);
+		ElementNameStrings.Add(ModuleName.ToString());
 	}
 	return FString::Join(ElementNameStrings, TEXT(","));
 }

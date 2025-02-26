@@ -35,36 +35,6 @@ void IMovieSceneParameterSectionExtender::ExtendEntity(UMovieSceneParameterSecti
 	ExtendEntityImpl(Section, EntityLinker, Params, OutImportedEntity);
 }
 
-FScalarParameterNameAndCurve::FScalarParameterNameAndCurve( FName InParameterName )
-{
-	ParameterName = InParameterName;
-}
-
-FBoolParameterNameAndCurve::FBoolParameterNameAndCurve(FName InParameterName)
-{
-	ParameterName = InParameterName;
-}
-
-FVector2DParameterNameAndCurves::FVector2DParameterNameAndCurves( FName InParameterName )
-{
-	ParameterName = InParameterName;
-}
-
-FVectorParameterNameAndCurves::FVectorParameterNameAndCurves(FName InParameterName)
-{
-	ParameterName = InParameterName;
-}
-
-FColorParameterNameAndCurves::FColorParameterNameAndCurves( FName InParameterName )
-{
-	ParameterName = InParameterName;
-}
-
-FTransformParameterNameAndCurves::FTransformParameterNameAndCurves(FName InParameterName)
-{
-	ParameterName = InParameterName;
-}
-
 UMovieSceneParameterSection::UMovieSceneParameterSection( const FObjectInitializer& ObjectInitializer )
 	: Super( ObjectInitializer )
 {

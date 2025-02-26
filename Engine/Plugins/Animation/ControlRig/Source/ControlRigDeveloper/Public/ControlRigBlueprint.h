@@ -53,7 +53,7 @@ public:
 	{
 		if (InModule)
 		{
-			ModulePath = InModule->GetPath();
+			ModulePath = InModule->GetModulePath();
 			if (InModule->Class.IsValid())
 			{
 				ReferencedModule = InModule->Class.Get();
@@ -404,7 +404,7 @@ private:
 	virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure) override;
 #endif
 
-	void UpdateConnectionMapAfterRename(const FString& InOldNameSpace);
+	void UpdateConnectionMapAfterRename(const FString& InOldModuleName);
 
 	// Class used to temporarily cache all 
 	// current control values and reapply them

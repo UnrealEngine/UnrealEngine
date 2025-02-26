@@ -100,7 +100,7 @@ private:
 	void SetHierarchy(const URigHierarchy* InHierarchy);
 	static void ResolveConnector(FWorkData& InOutWorkData);
 	static void FilterIncompatibleTypes(FWorkData& InOutWorkData);
-	static void FilterInvalidNameSpaces(FWorkData& InOutWorkData);
+	static void FilterInvalidModules(FWorkData& InOutWorkData);
 	static void FilterByConnectorRules(FWorkData& InOutWorkData);
 	static void FilterByConnectorEvent(FWorkData& InOutWorkData);
 

@@ -6,6 +6,7 @@
 #include "ModularRigModel.generated.h"
 
 class UModularRigController;
+struct FModularRigModel;
 
 UENUM()
 enum class EModularRigNotification : uint8
@@ -45,33 +46,40 @@ struct CONTROLRIG_API FRigModuleReference
 {
 	GENERATED_BODY()
 
+public:
+
 	FRigModuleReference()
 		: Name(NAME_None)
-		, ShortName()
-		, bShortNameBasedOnPath(true)
-		, ParentPath(FString())
+		, bShortNameBasedOnPath_DEPRECATED(true)
 		, Class(nullptr)
+		, PreviousName(NAME_None)
+		, PreviousParentName(NAME_None)
 	{}
 	
-	FRigModuleReference(const FName& InName, TSubclassOf<UControlRig> InClass, const FString& InParentPath)
+	FRigModuleReference(const FName& InName, TSubclassOf<UControlRig> InClass, const FName& InParentModuleName, const FModularRigModel* InModel)
 		: Name(InName)
-		, ShortName()
-		, bShortNameBasedOnPath(true)
-		, ParentPath(InParentPath)
+		, bShortNameBasedOnPath_DEPRECATED(true)
+		, ParentModuleName(InParentModuleName)
 		, Class(InClass)
+		, PreviousName(NAME_None)
+		, PreviousParentName(NAME_None)
+		, Model(InModel)
 	{}
 
 	UPROPERTY()
 	FName Name;
 
 	UPROPERTY()
-	FString ShortName;
+	FString ShortName_DEPRECATED;
 
 	UPROPERTY()
-	bool bShortNameBasedOnPath;
+	bool bShortNameBasedOnPath_DEPRECATED;
 
 	UPROPERTY()
-	FString ParentPath;
+	FString ParentPath_DEPRECATED;
+
+	UPROPERTY()
+	FName ParentModuleName;
 
 	UPROPERTY()
 	TSoftClassPtr<UControlRig> Class;
@@ -89,35 +97,50 @@ struct CONTROLRIG_API FRigModuleReference
 	FName PreviousName;
 
 	UPROPERTY(transient)
-	FString PreviousParentPath;
+	FName PreviousParentName;
 
 	TArray<FRigModuleReference*> CachedChildren;
 
-	FString GetShortName() const;
-
-	FString GetLongName() const
+	FName GetFName() const
 	{
-		return GetPath();
+		return Name;
 	}
 
-	FString GetPath() const;
+	FString GetName() const
+	{
+		return Name.ToString();
+	}
 
-	FString GetNamespace() const;
+	FName GetElementPrefixFName() const
+	{
+		return *GetElementPrefix();
+	}
 
-	bool HasParentModule() const { return !ParentPath.IsEmpty(); }
+	FString GetElementPrefix() const;
+
+	FRigHierarchyModulePath GetModulePath() const;
+
+	bool HasParentModule() const { return !ParentModuleName.IsNone() || !ParentPath_DEPRECATED.IsEmpty(); }
 
 	bool IsRootModule() const { return !HasParentModule(); }
+
+	const FRigModuleReference* GetParentModule() const;
+	const FRigModuleReference* GetRootModule() const;
 	
 	friend bool operator==(const FRigModuleReference& A, const FRigModuleReference& B)
 	{
-		return A.ParentPath == B.ParentPath &&
+		return A.ParentModuleName == B.ParentModuleName &&
 			A.Name == B.Name;
 	}
 
 	const FRigConnectorElement* FindPrimaryConnector(const URigHierarchy* InHierarchy) const;
 	TArray<const FRigConnectorElement*> FindConnectors(const URigHierarchy* InHierarchy) const;
 
+private:
+	const FModularRigModel* Model = nullptr;
+
 	friend class UModularRigController;
+	friend struct FModularRigModel;
 };
 
 USTRUCT(BlueprintType)
@@ -282,9 +305,9 @@ public:
 	}
 
 	/** Gets the connection map for a single module, where the connectors are identified without its namespace*/
-	FRigElementKeyRedirector::FKeyMap GetModuleConnectionMap(const FString& InModulePath) const;
+	FRigElementKeyRedirector::FKeyMap GetModuleConnectionMap(const FName& InModuleName) const;
 
-	void PatchOnLoad();
+	void PatchOnLoad(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr);
 };
 
 // A management struct containing all modules in the rig
@@ -295,10 +318,13 @@ public:
 
 	GENERATED_BODY()
 
-	FModularRigModel(){}
+	FModularRigModel()
+	{}
+	
 	FModularRigModel(const FModularRigModel& Other)
 	{
 		Modules = Other.Modules;
+		PreviousModulePaths = Other.PreviousModulePaths;
 		Connections = Other.Connections;
 		UpdateCachedChildren();
 		Connections.UpdateFromConnectionList();
@@ -307,6 +333,7 @@ public:
 	FModularRigModel& operator=(const FModularRigModel& Other)
 	{
 		Modules = Other.Modules;
+		PreviousModulePaths = Other.PreviousModulePaths;
 		Connections = Other.Connections;
 		UpdateCachedChildren();
 		Connections.UpdateFromConnectionList();
@@ -326,6 +353,10 @@ public:
 	UPROPERTY(transient)
 	TObjectPtr<UObject> Controller;
 
+	// remember what modules were called so we can recover.
+	UPROPERTY()
+	TMap<FRigHierarchyModulePath, FName> PreviousModulePaths;
+
 	void PatchModelsOnLoad();
 
 	UModularRigController* GetController(bool bCreateIfNeeded = true);
@@ -336,22 +367,21 @@ public:
 
 	void UpdateCachedChildren();
 
-	FRigModuleReference* FindModule(const FString& InPath);
-	const FRigModuleReference* FindModule(const FString& InPath) const;
+	FRigModuleReference* FindModule(const FName& InModuleName);
+	const FRigModuleReference* FindModule(const FName& InModuleName) const;
+	const FRigModuleReference* FindModuleByPath(const FString& InModulePath) const;
 
-	FRigModuleReference* GetParentModule(const FString& InPath);
-	const FRigModuleReference* GetParentModule(const FString& InPath) const;
+	FRigModuleReference* GetParentModule(const FName& InModuleName);
+	const FRigModuleReference* GetParentModule(const FName& InModuleName) const;
 
 	FRigModuleReference* GetParentModule(const FRigModuleReference* InChildModule);
 	const FRigModuleReference* GetParentModule(const FRigModuleReference* InChildModule) const;
 
-	FString GetParentPath(const FString& InPath) const;
-
 	void ForEachModule(TFunction<bool(const FRigModuleReference*)> PerModule) const;
 
-	TArray<FString> SortPaths(const TArray<FString>& InPaths) const;
+	TArray<FName> SortModuleNames(const TArray<FName>& InModuleNames) const;
 
-	bool IsModuleParentedTo(const FString& InChildModulePath, const FString& InParentModulePath) const;
+	bool IsModuleParentedTo(const FName& InChildModuleName, const FName& InParentModuleName) const;
 	
 	bool IsModuleParentedTo(const FRigModuleReference* InChildModule, const FRigModuleReference* InParentModule) const;
 
@@ -361,7 +391,11 @@ public:
 
 private:
 	TWeakObjectPtr<UObject> OuterClientHost;
-	TArray<FString> SelectedModulePaths;
+	TArray<FName> SelectedModuleNames;
+
+#if WITH_EDITOR
+	mutable TArray<FName> ReceivedOldModulePaths;
+#endif
 
 	friend class UModularRigController;
 	friend struct FRigModuleReference;

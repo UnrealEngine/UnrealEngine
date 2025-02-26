@@ -6,6 +6,7 @@
 #include "TransformNoScale.h"
 #include "EulerTransform.h"
 #include "ControlRigObjectVersion.h"
+#include "RigName.h"
 #include "RigHierarchyDefines.generated.h"
 
 class URigHierarchy;
@@ -108,6 +109,7 @@ enum class ERigHierarchyNotification : uint8
 	ComponentDeselected,
 	ComponentRenamed,
 	ComponentReparented,
+	ShortNameChanged,
 
 	/** MAX - invalid */
 	Max UMETA(Hidden),
@@ -1475,6 +1477,253 @@ struct CONTROLRIG_API FRigControlModifiedContext
 	bool bConstraintUpdate = false;
 };
 
+USTRUCT(BlueprintType)
+struct CONTROLRIG_API FRigHierarchyModulePath
+{
+	GENERATED_BODY();
+
+public:
+	
+	FRigHierarchyModulePath()
+		: ModulePath()
+	{}
+
+	FRigHierarchyModulePath(const FString& InModulePath)
+		: ModulePath(InModulePath)
+	{}
+
+	explicit FRigHierarchyModulePath(const FName& InModulePathFName)
+	: ModulePath(InModulePathFName.IsNone() ? FString() : InModulePathFName.ToString())
+	{}
+
+	FRigHierarchyModulePath(const TCHAR* InModulePath)
+		: ModulePath(InModulePath)
+	{}
+
+	template<typename StringTypeA = FString, typename StringTypeB = FString>
+	FRigHierarchyModulePath(const StringTypeA& InModuleName, const StringTypeB& InElementName)
+		: ModulePath()
+	{
+		*this = Join(InModuleName, InElementName);
+	}
+
+	bool IsEmpty() const
+	{
+		return ModulePath.IsEmpty();
+	}
+	
+	bool IsValid() const;
+	bool UsesNameSpaceFormat() const;
+	bool UsesModuleNameFormat() const;
+
+	operator const FString&() const
+	{
+		return ModulePath;
+	}
+
+	const FString& GetPath() const
+	{
+		return ModulePath;
+	}
+
+	FName GetPathFName() const;
+
+	FStringView GetModuleName() const;
+	const FString& GetModuleNameString() const;
+	const FName& GetModuleFName() const;
+	FStringView GetModulePrefix() const;
+	FString GetModulePrefixString() const;
+	FStringView GetElementName() const;
+	const FString& GetElementNameString() const;
+	const FName& GetElementFName() const;
+
+	template<typename StringType = FString>
+	bool HasModuleName(const StringType& InModuleNameString) const
+	{
+		return GetModuleName().Equals(InModuleNameString, ESearchCase::IgnoreCase);
+	}
+
+	template<typename StringType = FString>
+	bool HasElementName(const StringType& InElementNameString) const
+	{
+		return GetElementName().Equals(InElementNameString, ESearchCase::IgnoreCase);
+	}
+
+	template<typename StringType = FString>
+	bool SetModuleName(const StringType& InModuleNameString)
+	{
+		if(!HasModuleName(InModuleNameString))
+		{
+			*this = Join(InModuleNameString, GetElementNameString());
+			return true;
+		}
+		return false;
+	}
+
+	template<typename StringType = FString>
+	bool SetElementName(const StringType& InElementNameString)
+	{
+		if(!HasElementName(InElementNameString))
+		{
+			*this = Join(GetModuleNameString(), InElementNameString);
+			return true;
+		}
+		return false;
+	}
+
+	template<typename StringType = FString>
+	bool ReplaceModuleNameInline(const StringType& InOldModuleName, const StringType& InNewModuleName)
+	{
+		if(HasModuleName(InOldModuleName))
+		{
+			*this = Join(InNewModuleName, GetElementNameString());
+			return true;
+		}
+		return false;
+	}
+
+	template<typename StringType = FString>
+	FRigHierarchyModulePath ReplaceModuleName(const StringType& InOldModuleName, const StringType& InNewModuleName) const
+	{
+		FRigHierarchyModulePath Result = *this;
+		Result.ReplaceModuleNameInline<StringType>(InOldModuleName, InNewModuleName);
+		return Result;
+	}
+
+	template<typename StringType = FString>
+	FRigHierarchyModulePath ReplaceModuleName(const StringType& InNewModuleName) const
+	{
+		FRigHierarchyModulePath Result = *this;
+		Result.SetModuleName(InNewModuleName);
+		return Result;
+	}
+
+	template<typename StringType = FString>
+	bool ReplaceElementNameInline(const StringType& InOldElementName, const StringType& InNewElementName)
+	{
+		if(HasElementName(InOldElementName))
+		{
+			*this = Join(GetModuleNameString(), InNewElementName);
+			return true;
+		}
+		return false;
+	}
+
+	template<typename StringType = FString>
+	FRigHierarchyModulePath ReplaceElementName(const StringType& InOldElementName, const StringType& InNewElementName) const
+	{
+		FRigHierarchyModulePath Result = *this;
+		Result.ReplaceElementNameInline(InOldElementName, InNewElementName);
+		return Result;
+	}
+
+	template<typename StringType = FString>
+	FRigHierarchyModulePath ReplaceElementName(const StringType& InNewElementName) const
+	{
+		FRigHierarchyModulePath Result = *this;
+		Result.SetElementName(InNewElementName);
+		return Result;
+	}
+
+	friend uint32 GetTypeHash(const FRigHierarchyModulePath& InModulePath)
+	{
+		return GetTypeHash(InModulePath.ModulePath.ToLower());
+	}
+
+	bool operator==(const FRigHierarchyModulePath& InOther) const
+	{
+		return ModulePath.ToLower() == InOther.ModulePath.ToLower();
+	}
+
+	bool Split(FStringView* OutModuleName, FStringView* OutElementName) const;
+	bool Split(FString* OutModuleName, FString* OutElementName) const;
+
+	FRigHierarchyModulePath ConvertToModuleNameFormat(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr) const;
+	bool ConvertToModuleNameFormatInline(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr);
+
+	static inline const TCHAR* NamespaceSeparator_Deprecated = TEXT(":");
+	static inline constexpr TCHAR NamespaceSeparatorChar_Deprecated = TEXT(':');
+	static inline const TCHAR* ModuleNameSuffix = TEXT("/");
+	static inline constexpr TCHAR ModuleNameSuffixChar = TEXT('/');
+
+private:
+
+	static FRigHierarchyModulePath Join(const FString& InModuleName, const FString& InElementName);
+	static FRigHierarchyModulePath Join(const FName& InModuleFName, const FName& InElementFName);
+
+	UPROPERTY()
+	FString ModulePath;
+
+	mutable TOptional<FString> CachedModuleNameString;
+	mutable TOptional<FString> CachedElementNameString;
+	mutable TOptional<FName> CachedModuleFName;
+	mutable TOptional<FName> CachedElementFName;
+};
+
+template<>
+inline bool FRigHierarchyModulePath::HasModuleName<FName>(const FName& InModuleFName) const
+{
+	if(InModuleFName.IsNone())
+	{
+		return false;
+	}
+	return GetModuleFName() == InModuleFName;
+}
+
+template<>
+inline bool FRigHierarchyModulePath::HasElementName<FName>(const FName& InElementFName) const
+{
+	if(InElementFName.IsNone())
+	{
+		return false;
+	}
+	return GetElementFName() == InElementFName;
+}
+
+template<>
+inline bool FRigHierarchyModulePath::SetModuleName<FName>(const FName& InModuleFName)
+{
+	if(!HasModuleName(InModuleFName))
+	{
+		*this = Join(InModuleFName, GetElementFName());
+		return true;
+	}
+	return false;
+}
+
+template<>
+inline bool FRigHierarchyModulePath::SetElementName<FName>(const FName& InElementFName)
+{
+	if(!HasElementName(InElementFName))
+	{
+		*this = Join(GetModuleFName(), InElementFName);
+		return true;
+	}
+	return false;
+}
+
+template<>
+inline bool FRigHierarchyModulePath::ReplaceModuleNameInline<FName>(const FName& InOldModuleFName, const FName& InNewModuleFName)
+{
+	if(HasModuleName(InOldModuleFName))
+	{
+		*this = Join(InOldModuleFName, GetElementFName());
+		return true;
+	}
+	return false;
+}
+
+template<>
+inline bool FRigHierarchyModulePath::ReplaceElementNameInline<FName>(const FName& InOldElementFName, const FName& InNewElementFName)
+{
+	if(HasElementName(InOldElementFName))
+	{
+		*this = Join(GetModuleFName(), InNewElementFName);
+		return true;
+	}
+	return false;
+}
+
 /*
  * Because it's bitfield, we support some basic functionality
  */
@@ -1524,7 +1773,7 @@ public:
 		, Name(InName)
 	{}
 
-	FRigElementKey(const FString& InKeyString)
+	explicit FRigElementKey(const FString& InKeyString)
 	{
 		FString TypeStr, NameStr;
 		verify(InKeyString.Split(TEXT("("), &TypeStr, &NameStr));
@@ -1652,6 +1901,10 @@ public:
 	}
 
 	FString ToPythonString() const;
+
+	FRigElementKey ConvertToModuleNameFormat(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr) const;
+	bool ConvertToModuleNameFormatInline(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr);
+
 };
 
 USTRUCT(BlueprintType)
@@ -1767,6 +2020,9 @@ public:
 	FString ToPythonString() const;
 
 	bool IsTopLevel() const;
+
+	FRigComponentKey ConvertToModuleNameFormat(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr) const;
+	bool ConvertToModuleNameFormatInline(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr);
 };
 
 USTRUCT(BlueprintType)

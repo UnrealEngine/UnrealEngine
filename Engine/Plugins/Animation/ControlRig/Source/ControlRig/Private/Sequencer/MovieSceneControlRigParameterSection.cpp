@@ -910,89 +910,6 @@ void UMovieSceneControlRigParameterSection::PreSave(FObjectPreSaveContext SaveCo
 	Super::PreSave(SaveContext);
 }
 
-bool UMovieSceneControlRigParameterSection::RenameParameterName(const FName& OldParameterName, const FName& NewParameterName, TOptional<ERigControlType> ControlType)
-{
-	bool bWasReplaced = false;
-
-	auto RenameParameterNameInner = [this, &bWasReplaced, OldParameterName, NewParameterName](auto& ParameterNamesAndCurves)
-	{
-		for (auto& ParameterNameAndCurve : ParameterNamesAndCurves)
-		{
-			if (ParameterNameAndCurve.ParameterName == OldParameterName)
-			{
-				if (!bWasReplaced)
-				{
-					Modify();
-					bWasReplaced = true;
-				}
-				ParameterNameAndCurve.ParameterName = NewParameterName;
-				break;
-			}
-		}
-	};
-	if(ControlType.IsSet())
-	{
-		switch (ControlType.GetValue())
-		{
-			case ERigControlType::Float:
-			case ERigControlType::ScaleFloat:
-			{
-				RenameParameterNameInner(ScalarParameterNamesAndCurves);
-				break;
-			}
-			case ERigControlType::Bool:
-			{
-				RenameParameterNameInner(BoolParameterNamesAndCurves);
-				break;
-			}
-			case ERigControlType::Integer:
-			{
-				RenameParameterNameInner(IntegerParameterNamesAndCurves);
-				RenameParameterNameInner(EnumParameterNamesAndCurves);
-				break;
-			}
-			case ERigControlType::Vector2D:
-			{
-				RenameParameterNameInner(Vector2DParameterNamesAndCurves);
-				break;
-			}
-			case ERigControlType::Position:
-			case ERigControlType::Rotator:
-			case ERigControlType::Scale:
-			{
-				RenameParameterNameInner(VectorParameterNamesAndCurves);
-				break;
-			}
-			break;
-			case ERigControlType::Transform:
-			case ERigControlType::EulerTransform:
-			case ERigControlType::TransformNoScale:
-			{
-				RenameParameterNameInner(TransformParameterNamesAndCurves);
-				break;
-			}
-		
-		};
-	}
-	else
-	{
-		RenameParameterNameInner(ScalarParameterNamesAndCurves);
-		RenameParameterNameInner(BoolParameterNamesAndCurves);
-		RenameParameterNameInner(EnumParameterNamesAndCurves);
-		RenameParameterNameInner(IntegerParameterNamesAndCurves);
-		RenameParameterNameInner(Vector2DParameterNamesAndCurves);
-		RenameParameterNameInner(VectorParameterNamesAndCurves);
-		RenameParameterNameInner(ColorParameterNamesAndCurves);
-		RenameParameterNameInner(TransformParameterNamesAndCurves);
-	}
-
-	if (bWasReplaced)
-	{
-		ReconstructChannelProxy();
-	}
-	return bWasReplaced;
-}
-
 //make sure to zero out Scale values if getting to Additive or use the current values if getting set to Override
 void UMovieSceneControlRigParameterSection::SetBlendType(EMovieSceneBlendType InBlendType)
 {
@@ -1686,6 +1603,72 @@ const FName& UMovieSceneControlRigParameterSection::FindControlNameFromConstrain
 	return DummyName;
 }
 
+void UMovieSceneControlRigParameterSection::ForEachParameter(TFunction<void(FBaseParameterNameAndValue*)> InCallback)
+{
+	ForEachParameter(ScalarParameterNamesAndCurves, InCallback);
+	ForEachParameter(BoolParameterNamesAndCurves, InCallback);
+	ForEachParameter(EnumParameterNamesAndCurves, InCallback);
+	ForEachParameter(IntegerParameterNamesAndCurves, InCallback);
+	ForEachParameter(Vector2DParameterNamesAndCurves, InCallback);
+	ForEachParameter(VectorParameterNamesAndCurves, InCallback);
+	ForEachParameter(ColorParameterNamesAndCurves, InCallback);
+	ForEachParameter(TransformParameterNamesAndCurves, InCallback);
+}
+
+void UMovieSceneControlRigParameterSection::ForEachParameter(TOptional<ERigControlType> InControlType,
+	TFunction<void(FBaseParameterNameAndValue*)> InCallback)
+{
+	if(!InControlType.IsSet())
+	{
+		ForEachParameter(InCallback);
+		return;
+	}
+	
+	switch (InControlType.GetValue())
+	{
+		case ERigControlType::Float:
+		case ERigControlType::ScaleFloat:
+		{
+			ForEachParameter(ScalarParameterNamesAndCurves, InCallback);
+			break;
+		}
+		case ERigControlType::Bool:
+		{
+			ForEachParameter(BoolParameterNamesAndCurves, InCallback);
+			break;
+		}
+		case ERigControlType::Integer:
+		{
+			ForEachParameter(IntegerParameterNamesAndCurves, InCallback);
+			ForEachParameter(EnumParameterNamesAndCurves, InCallback);
+			break;
+		}
+		case ERigControlType::Vector2D:
+		{
+			ForEachParameter(Vector2DParameterNamesAndCurves, InCallback);
+			break;
+		}
+		case ERigControlType::Position:
+		case ERigControlType::Rotator:
+		case ERigControlType::Scale:
+		{
+			ForEachParameter(VectorParameterNamesAndCurves, InCallback);
+			break;
+		}
+		case ERigControlType::Transform:
+		case ERigControlType::EulerTransform:
+		case ERigControlType::TransformNoScale:
+		{
+			ForEachParameter(TransformParameterNamesAndCurves, InCallback);
+			break;
+		}
+		default:
+		{
+			break;
+		}
+	}
+}
+
 TArray<FSpaceControlNameAndChannel>& UMovieSceneControlRigParameterSection::GetSpaceChannels()
 {
 	return SpaceChannels;
@@ -1843,6 +1826,8 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 					continue;
 				}
 
+				const FName& ControlName = ControlElement->GetFName();
+
 				FName ParentControlName = NAME_None;
 				FText Group;
 
@@ -1865,7 +1850,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				{
 					for (FScalarParameterNameAndCurve& Scalar : GetScalarParameterNamesAndCurves())
 					{
-						if (ControlElement->GetFName() == Scalar.ParameterName)
+						if (ControlName == Scalar.ParameterName)
 						{
 							if (Group.IsEmpty())
 							{
@@ -1900,7 +1885,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				{
 					for (FBoolParameterNameAndCurve& Bool : GetBoolParameterNamesAndCurves())
 					{
-						if (ControlElement->GetFName() == Bool.ParameterName)
+						if (ControlName == Bool.ParameterName)
 						{
 							if (Group.IsEmpty())
 							{
@@ -1937,7 +1922,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 					{
 						for (FEnumParameterNameAndCurve& Enum : GetEnumParameterNamesAndCurves())
 						{
-							if (ControlElement->GetFName() == Enum.ParameterName)
+							if (ControlName == Enum.ParameterName)
 							{
 								if (Group.IsEmpty())
 								{
@@ -1971,7 +1956,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 					{
 						for (FIntegerParameterNameAndCurve& Integer : GetIntegerParameterNamesAndCurves())
 						{
-							if (ControlElement->GetFName() == Integer.ParameterName)
+							if (ControlName == Integer.ParameterName)
 							{
 								if (Group.IsEmpty())
 								{
@@ -2010,7 +1995,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				{
 					for (FVector2DParameterNameAndCurves& Vector2D : GetVector2DParameterNamesAndCurves())
 					{
-						if (ControlElement->GetFName() == Vector2D.ParameterName)
+						if (ControlName == Vector2D.ParameterName)
 						{
 							if (Group.IsEmpty())
 							{
@@ -2046,7 +2031,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				{
 					for (FVectorParameterNameAndCurves& Vector : GetVectorParameterNamesAndCurves())
 					{
-						if (ControlElement->GetFName() == Vector.ParameterName)
+						if (ControlName == Vector.ParameterName)
 						{
 							if (Group.IsEmpty())
 							{
@@ -2125,9 +2110,8 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				{
 					for (FTransformParameterNameAndCurves& Transform : GetTransformParameterNamesAndCurves())
 					{
-						if (ControlElement->GetFName() == Transform.ParameterName)
+						if (ControlName == Transform.ParameterName)
 						{
-							const FName ControlName = ControlElement->GetFName();
 							if (Group.IsEmpty())
 							{
 								ControlChannelMap.Add(Transform.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, FloatChannelIndex, INDEX_NONE, NAME_None, MaskIndex, CategoryIndex));
@@ -2226,7 +2210,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				{
 					for (FScalarParameterNameAndCurve& Scalar : GetScalarParameterNamesAndCurves())
 					{
-						if (ControlElement->GetFName() == Scalar.ParameterName)
+						if (ControlName == Scalar.ParameterName)
 						{
 							ControlChannelMap.Add(Scalar.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, FloatChannelIndex, INDEX_NONE, NAME_None, MaskIndex));
 							Channels.Add(Scalar.ParameterCurve);
@@ -2242,7 +2226,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				{
 					for (FBoolParameterNameAndCurve& Bool : GetBoolParameterNamesAndCurves())
 					{
-						if (ControlElement->GetFName() == Bool.ParameterName)
+						if (ControlName == Bool.ParameterName)
 						{
 							ControlChannelMap.Add(Bool.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, BoolChannelIndex, INDEX_NONE, NAME_None, MaskIndex));
 							Channels.Add(Bool.ParameterCurve);
@@ -2260,7 +2244,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 					{
 						for (FEnumParameterNameAndCurve& Enum : GetEnumParameterNamesAndCurves())
 						{
-							if (ControlElement->GetFName() == Enum.ParameterName)
+							if (ControlName == Enum.ParameterName)
 							{
 								ControlChannelMap.Add(Enum.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, EnumChannelIndex, INDEX_NONE, NAME_None, MaskIndex));
 								Channels.Add(Enum.ParameterCurve);
@@ -2275,7 +2259,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 					{
 						for (FIntegerParameterNameAndCurve& Integer : GetIntegerParameterNamesAndCurves())
 						{
-							if (ControlElement->GetFName() == Integer.ParameterName)
+							if (ControlName == Integer.ParameterName)
 							{
 								ControlChannelMap.Add(Integer.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, IntegerChannelIndex, INDEX_NONE, NAME_None, MaskIndex));
 								Channels.Add(Integer.ParameterCurve);
@@ -2292,7 +2276,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				{
 					for (FVector2DParameterNameAndCurves& Vector2D : GetVector2DParameterNamesAndCurves())
 					{
-						if (ControlElement->GetFName() == Vector2D.ParameterName)
+						if (ControlName == Vector2D.ParameterName)
 						{
 							ControlChannelMap.Add(Vector2D.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, FloatChannelIndex, INDEX_NONE, NAME_None, MaskIndex));
 							Channels.Add(Vector2D.XCurve);
@@ -2311,7 +2295,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				{
 					for (FVectorParameterNameAndCurves& Vector : GetVectorParameterNamesAndCurves())
 					{
-						if (ControlElement->GetFName() == Vector.ParameterName)
+						if (ControlName == Vector.ParameterName)
 						{
 							ControlChannelMap.Add(Vector.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, FloatChannelIndex, INDEX_NONE, NAME_None, MaskIndex));
 							bool bDoSpaceChannel = true;
@@ -2357,7 +2341,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 				{
 					for (FTransformParameterNameAndCurves& Transform : GetTransformParameterNamesAndCurves())
 					{
-						if (ControlElement->GetFName() == Transform.ParameterName)
+						if (ControlName == Transform.ParameterName)
 						{
 							ControlChannelMap.Add(Transform.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, FloatChannelIndex, INDEX_NONE, NAME_None, MaskIndex));
 
@@ -2718,6 +2702,42 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 		}
 	}
 
+	// rename all existing parameters based on previous name information.
+	ForEachParameter([this, Hierarchy](FBaseParameterNameAndValue* InOutParameter)
+	{
+		const FRigElementKey ControlKey = FRigElementKey(InOutParameter->ParameterName, ERigElementType::Control);
+		if(const FRigHierarchyKey* NewControlKey = Hierarchy->GetPreviousNameMap().Find(ControlKey))
+		{
+			InOutParameter->ParameterName = NewControlKey->GetFName();
+		}
+		else
+		{
+			const FRigElementKey CurveKey = FRigElementKey(InOutParameter->ParameterName, ERigElementType::Curve);
+			if(const FRigHierarchyKey* NewCurveKey = Hierarchy->GetPreviousNameMap().Find(CurveKey))
+			{
+				InOutParameter->ParameterName = NewCurveKey->GetFName();
+			}
+		}
+	});
+
+	// rename all existing parameters based on short name vs long name.
+	// this also recovers from controls being stored with an original long path
+	// which may now be outdated. UControlRig::FindControl has backwards compat for that.
+	if(InControlRig->IsModularRig())
+	{
+		ForEachParameter([this, InControlRig](FBaseParameterNameAndValue* InOutParameter)
+		{
+			if(const FRigControlElement* Control = InControlRig->FindControl(InOutParameter->ParameterName))
+			{
+				const FName& ControlName = Control->GetFName();
+				if(ControlName != InOutParameter->ParameterName)
+				{
+					InOutParameter->ParameterName = ControlName;
+				}
+			}
+		});
+	}
+
 	for (FRigControlElement* ControlElement : SortedControls)
 	{
 		if (!Hierarchy->IsAnimatable(ControlElement))
@@ -2725,22 +2745,8 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 			continue;
 		}
 
-		FName PreviousName = Hierarchy->GetPreviousName(ControlElement->GetKey());
-		if (PreviousName != NAME_None && PreviousName != ControlElement->GetKey().Name)
-		{
-			TOptional<ERigControlType> ControlType = ControlElement->Settings.ControlType;
-			RenameParameterName(PreviousName, ControlElement->GetKey().Name, ControlType);
-		}
-		if (ControlElement->Settings.ControlType == ERigControlType::Float ||
-			ControlElement->Settings.ControlType == ERigControlType::ScaleFloat)
-		{
-			if (const FName* OldCurveControlName = CurveControlNameRemapping.Find(ControlElement->GetFName()))
-			{
-				TOptional<ERigControlType> ControlType = ControlElement->Settings.ControlType;
-				RenameParameterName(*OldCurveControlName, ControlElement->GetKey().Name, ControlType);
-			}
-		}
-		
+		const FName& ControlName = ControlElement->GetFName();
+
 		switch (ControlElement->Settings.ControlType)
 		{
 		case ERigControlType::Float:
@@ -2752,7 +2758,7 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 				//or use IntialValue?
 				DefaultValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<float>();
 			}
-			AddScalarParameter(ControlElement->GetFName(), DefaultValue, false);
+			AddScalarParameter(ControlName, DefaultValue, false);
 			break;
 		}
 		case ERigControlType::Bool:
@@ -2762,7 +2768,7 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 			if (bSetDefault)
 			{
 				DefaultValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<bool>();
-				AddBoolParameter(ControlElement->GetFName(), DefaultValue, false);
+				AddBoolParameter(ControlName, DefaultValue, false);
 
 			}
 			break;
@@ -2776,7 +2782,7 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 				if (bSetDefault)
 				{
 					DefaultValue = (uint8)ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<int32>();
-					AddEnumParameter(ControlElement->GetFName(), ControlElement->Settings.ControlEnum, DefaultValue, false);
+					AddEnumParameter(ControlName, ControlElement->Settings.ControlEnum, DefaultValue, false);
 				}
 			}
 			else
@@ -2786,7 +2792,7 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 				if (bSetDefault)
 				{
 					DefaultValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<int32>();
-					AddIntegerParameter(ControlElement->GetFName(), DefaultValue, false);
+					AddIntegerParameter(ControlName, DefaultValue, false);
 				}
 			}
 			break;
@@ -2800,7 +2806,7 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 				const FVector3f TempValue = ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
 				DefaultValue = FVector2D(TempValue.X, TempValue.Y);
 			}
-			AddVector2DParameter(ControlElement->GetFName(), DefaultValue, false);
+			AddVector2DParameter(ControlName, DefaultValue, false);
 			break;
 		}
 
@@ -2814,7 +2820,7 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 				//or use IntialValue?
 				DefaultValue = (FVector)ControlRig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
 			}
-			AddVectorParameter(ControlElement->GetFName(), DefaultValue, false);
+			AddVectorParameter(ControlName, DefaultValue, false);
 			//mz todo specify rotator special so we can do quat interps
 			break;
 		}
@@ -2847,7 +2853,7 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 					DefaultValue = FEulerTransform(NoScale.Rotation.Rotator(), NoScale.Location, FVector::OneVector);
 				}
 			}
-			AddTransformParameter(ControlElement->GetFName(), DefaultValue, false);
+			AddTransformParameter(ControlName, DefaultValue, false);
 			break;
 		}
 
@@ -4083,16 +4089,6 @@ UObject* UMovieSceneControlRigParameterSection::GetImplicitObjectOwner()
 		return GetControlRig();
 	}
 	return Super::GetImplicitObjectOwner();
-}
-
-FEnumParameterNameAndCurve::FEnumParameterNameAndCurve(FName InParameterName)
-{
-	ParameterName = InParameterName;
-}
-
-FIntegerParameterNameAndCurve::FIntegerParameterNameAndCurve(FName InParameterName)
-{
-	ParameterName = InParameterName;
 }
 
 void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity)

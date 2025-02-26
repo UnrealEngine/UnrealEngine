@@ -43,10 +43,6 @@ public:
 	FText GetName() const;
 	void SetName(const FText& InValue, ETextCommit::Type InCommitType, const TSharedRef<IPropertyUtilities> PropertyUtilities);
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
-	FText GetShortName() const;
-	void SetShortName(const FText& InValue, ETextCommit::Type InCommitType, const TSharedRef<IPropertyUtilities> PropertyUtilities);
-	bool OnVerifyShortNameChanged(const FText& InText, FText& OutErrorMessage);
-	FText GetLongName() const;
 	FText GetRigClassPath() const;
 	TArray<FRigModuleConnector> GetConnectors() const;
 	FRigElementKeyRedirector GetConnections() const;
@@ -57,7 +53,7 @@ public:
 	struct FPerModuleInfo
 	{
 		FPerModuleInfo()
-			: Path()
+			: ModuleName(NAME_None)
 			, Module()
 			, DefaultModule()
 		{}
@@ -65,9 +61,9 @@ public:
 		bool IsValid() const { return Module.IsValid(); }
 		operator bool() const { return IsValid(); }
 
-		const FString& GetPath() const
+		const FName& GetModuleName() const
 		{
-			return Path;
+			return ModuleName;
 		}
 
 		UModularRig* GetModularRig() const
@@ -111,17 +107,17 @@ public:
 		{
 			if(const UControlRigBlueprint* Blueprint = GetBlueprint())
 			{
-				return Blueprint->ModularRigModel.FindModule(Path);
+				return Blueprint->ModularRigModel.FindModule(ModuleName);
 			}
 			return nullptr;
 		}
 
-		FString Path;
+		FName ModuleName;
 		FModuleInstanceHandle Module;
 		FModuleInstanceHandle DefaultModule;
 	};
 
-	const FPerModuleInfo& FindModule(const FString& InKey) const;
+	const FPerModuleInfo& FindModule(const FName& InModuleName) const;
 	const FPerModuleInfo* FindModuleByPredicate(const TFunction<bool(const FPerModuleInfo&)>& InPredicate) const;
 	bool ContainsModuleByPredicate(const TFunction<bool(const FPerModuleInfo&)>& InPredicate) const;
 

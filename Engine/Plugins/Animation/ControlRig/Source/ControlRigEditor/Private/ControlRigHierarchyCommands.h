@@ -99,8 +99,8 @@ public:
 	/* Hide parents on filter */
 	TSharedPtr< FUICommandInfo > HideParentsWhenFiltering;
 
-	/* Show short names */
-	TSharedPtr< FUICommandInfo > ShowShortNames;
+	/* Show full paths */
+	TSharedPtr< FUICommandInfo > ShowFullPaths;
 
 	/* Show imported bones */
 	TSharedPtr< FUICommandInfo > ShowImportedBones;

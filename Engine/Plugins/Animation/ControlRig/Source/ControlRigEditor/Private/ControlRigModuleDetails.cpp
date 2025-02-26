@@ -129,11 +129,11 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 			{
 				if(const FRigModuleInstance* Module = ModularRig->FindModule(ModuleInstance))
 				{
-					const FString Path = Module->GetPath();
+					const FName ModuleName = Module->Name;
 
 					FPerModuleInfo Info;
-					Info.Path = Path;
-					Info.Module = ModularRig->GetHandle(Path);
+					Info.ModuleName = ModuleName;
+					Info.Module = ModularRig->GetHandle(ModuleName);
 					if(!Info.Module.IsValid())
 					{
 						return;
@@ -143,7 +143,7 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 					{
 						if(const UModularRig* DefaultModularRig = Cast<UModularRig>(Blueprint->GeneratedClass->GetDefaultObject()))
 						{
-							Info.DefaultModule = DefaultModularRig->GetHandle(Path);
+							Info.DefaultModule = DefaultModularRig->GetHandle(ModuleName);
 						}
 					}
 
@@ -181,47 +181,6 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 			.OnTextCommitted(this, &FRigModuleInstanceDetails::SetName, DetailBuilder.GetPropertyUtilities())
 			.ToolTipText(NameTooltip)
 			.OnVerifyTextChanged(this, &FRigModuleInstanceDetails::OnVerifyNameChanged)
-		];
-
-		static const FText ShortNameTooltip = LOCTEXT("ShortNameTooltip", "The short name is used for the user interface, for example the sequencer channels.\nThis value can be edited and adjusted as needed.");
-		GeneralCategory.AddCustomRow(FText::FromString(TEXT("Short Name")))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(TEXT("Short Name")))
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.ToolTipText(ShortNameTooltip)
-			.IsEnabled(PerModuleInfos.Num() == 1)
-		]
-		.ValueContent()
-		[
-			SNew(SInlineEditableTextBlock)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.Text(this, &FRigModuleInstanceDetails::GetShortName)
-			.OnTextCommitted(this, &FRigModuleInstanceDetails::SetShortName, DetailBuilder.GetPropertyUtilities())
-			.ToolTipText(ShortNameTooltip)
-			.IsEnabled(PerModuleInfos.Num() == 1)
-			.OnVerifyTextChanged(this, &FRigModuleInstanceDetails::OnVerifyShortNameChanged)
-		];
-
-		static const FText LongNameTooltip = LOCTEXT("LongNameTooltip", "The long name represents a unique address within the rig but isn't used for the user interface.");
-		GeneralCategory.AddCustomRow(FText::FromString(TEXT("Long Name")))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(TEXT("Long Name")))
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.ToolTipText(LOCTEXT("LongNameTooltip", "The long name represents a unique address within the rig but isn't used for the user interface."))
-			.ToolTipText(LongNameTooltip)
-			.IsEnabled(false)
-		]
-		.ValueContent()
-		[
-			SNew(SInlineEditableTextBlock)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.Text(this, &FRigModuleInstanceDetails::GetLongName)
-			.ToolTipText(LongNameTooltip)
-			.IsEnabled(false)
 		];
 
 		GeneralCategory.AddCustomRow(FText::FromString(TEXT("RigClass")))
@@ -350,8 +309,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 						{
 							if (URigHierarchy* Hierarchy = ModularRig->GetHierarchy())
 							{
-								FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *Connector.Name);
-								FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+								const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), Connector.Name);
+								FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 								if (FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(Hierarchy->Find(ConnectorKey)))
 								{
 									if(ModuleIndex == 0)
@@ -398,8 +357,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				{
 					for (int32 ModuleIndex=0; ModuleIndex<PerModuleInfos.Num(); ++ModuleIndex)
 					{
-						FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *PerModuleInfos[ModuleIndex].Path, *Connector.Name);
-						FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+						const FRigHierarchyModulePath ConnectorModulePath(PerModuleInfos[ModuleIndex].ModuleName.ToString(), Connector.Name);
+						FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 						if(const UControlRigBlueprint* Blueprint = PerModuleInfos[ModuleIndex].GetBlueprint())
 						{
 							const TArray<FRigElementKey> CurrentTargets = Blueprint->ModularRigModel.Connections.FindTargetsFromConnector(ConnectorKey);
@@ -434,8 +393,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 					}
 				}
 
-				FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *PerModuleInfos[0].Path, *Connector.Name);
-				FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+				const FRigHierarchyModulePath ConnectorModulePath(PerModuleInfos[0].ModuleName.ToString(), Connector.Name);
+				FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 
 				FDetailWidgetRow& ConnectorRow = ConnectionsCategory.AddCustomRow(Label)
 				.NameContent()
@@ -515,8 +474,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 							{
 								for (FPerModuleInfo& Info : PerModuleInfos)
 								{
-									FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *Connector.Name);
-									FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+									const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), Connector.Name);
+									FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 									Info.GetBlueprint()->GetModularRigController()->DisconnectConnector(ConnectorKey);
 								}
 								return FReply::Handled();
@@ -561,8 +520,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 									{
 										for (FPerModuleInfo& Info : PerModuleInfos)
 										{
-											FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *Connector.Name);
-											FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+											const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), Connector.Name);
+											FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 											Info.GetBlueprint()->GetModularRigController()->ConnectConnectorToElements(ConnectorKey, Selected, true, ModularRig->GetModularRigSettings().bAutoResolve);
 										}
 									}
@@ -604,8 +563,8 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 							{
 								if (UModularRig* ModularRig = PerModuleInfos[0].GetModularRig())
 								{
-									FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *PerModuleInfos[0].Path, *Connector.Name);
-									FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+									const FRigHierarchyModulePath ConnectorModulePath(PerModuleInfos[0].ModuleName.ToString(), Connector.Name);
+									FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 									if (const FRigElementKeyRedirector::FKeyArray* TargetKeys = ModularRig->GetElementKeyRedirector().FindExternalKey(ConnectorKey))
 									{
 										TArray<FRigElementKey> KeysToSelect;
@@ -794,8 +753,8 @@ void FRigModuleInstanceDetails::SetName(const FText& InValue, ETextCommit::Type 
 			if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
 			{
 				UModularRigController* Controller = Blueprint->GetModularRigController();
-				const FString OldPath = ModuleInstance->GetPath();
-				(void)Controller->RenameModule(OldPath, *InValue.ToString(), true);
+				const FName OldModuleName = ModuleInstance->Name;
+				(void)Controller->RenameModule(OldModuleName, *InValue.ToString(), true);
 			}
 		}
 	}
@@ -817,7 +776,7 @@ bool FRigModuleInstanceDetails::OnVerifyNameChanged(const FText& InText, FText& 
 			if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
 			{
 				UModularRigController* Controller = Blueprint->GetModularRigController();
-				if (!Controller->CanRenameModule(ModuleInstance->GetPath(), *InText.ToString(), OutErrorMessage))
+				if (!Controller->CanRenameModule(ModuleInstance->Name, *InText.ToString(), OutErrorMessage))
 				{
 					return false;
 				}
@@ -828,108 +787,6 @@ bool FRigModuleInstanceDetails::OnVerifyNameChanged(const FText& InText, FText& 
 	return true;
 }
 
-FText FRigModuleInstanceDetails::GetShortName() const
-{
-	const FRigModuleInstance* FirstModule = PerModuleInfos[0].GetModule();
-	if(FirstModule == nullptr)
-	{
-		return FText();
-	}
-
-	const FString FirstValue = FirstModule->GetShortName();
-	if(PerModuleInfos.Num() > 1)
-	{
-		bool bSame = true;
-		for (int32 i=1; i<PerModuleInfos.Num(); ++i)
-		{
-			if(const FRigModuleInstance* Module = PerModuleInfos[i].GetModule())
-			{
-				if (!Module->GetShortName().Equals(FirstValue, ESearchCase::IgnoreCase))
-				{
-					bSame = false;
-					break;
-				}
-			}
-		}
-		if (!bSame)
-		{
-			return ControlRigModuleDetailsMultipleValues;
-		}
-	}
-	return FText::FromString(FirstValue);
-}
-
-void FRigModuleInstanceDetails::SetShortName(const FText& InValue, ETextCommit::Type InCommitType, const TSharedRef<IPropertyUtilities> PropertyUtilities)
-{
-	if(InValue.IsEmpty())
-	{
-		return;
-	}
-	
-	check(PerModuleInfos.Num() == 1);
-	const FPerModuleInfo& Info = PerModuleInfos[0];
-	if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
-	{
-		if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
-		{
-			UModularRigController* Controller = Blueprint->GetModularRigController();
-			Controller->SetModuleShortName(ModuleInstance->GetPath(), *InValue.ToString(), true);
-		}
-	}
-}
-
-bool FRigModuleInstanceDetails::OnVerifyShortNameChanged(const FText& InText, FText& OutErrorMessage)
-{
-	check(PerModuleInfos.Num() == 1);
-
-	if(InText.IsEmpty())
-	{
-		return true;
-	}
-
-	const FPerModuleInfo& Info = PerModuleInfos[0];
-	if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
-	{
-		if (UControlRigBlueprint* Blueprint = Info.GetBlueprint())
-		{
-			UModularRigController* Controller = Blueprint->GetModularRigController();
-			return Controller->CanSetModuleShortName(ModuleInstance->GetPath(), *InText.ToString(), OutErrorMessage);
-		}
-	}
-
-	return false;
-}
-
-FText FRigModuleInstanceDetails::GetLongName() const
-{
-	const FRigModuleInstance* FirstModule = PerModuleInfos[0].GetModule();
-	if(FirstModule == nullptr)
-	{
-		return FText();
-	}
-
-	const FString FirstValue = FirstModule->GetLongName();
-	if(PerModuleInfos.Num() > 1)
-	{
-		bool bSame = true;
-		for (int32 i=1; i<PerModuleInfos.Num(); ++i)
-		{
-			if(const FRigModuleInstance* Module = PerModuleInfos[i].GetModule())
-			{
-				if (!Module->GetLongName().Equals(FirstValue, ESearchCase::IgnoreCase))
-				{
-					bSame = false;
-					break;
-				}
-			}
-		}
-		if (!bSame)
-		{
-			return ControlRigModuleDetailsMultipleValues;
-		}
-	}
-	return FText::FromString(FirstValue);
-}
 FText FRigModuleInstanceDetails::GetRigClassPath() const
 {
 	if(PerModuleInfos.Num() > 1)
@@ -1026,7 +883,7 @@ FRigElementKeyRedirector FRigModuleInstanceDetails::GetConnections() const
 
 void FRigModuleInstanceDetails::OnConfigValueChanged(const FName InVariableName)
 {
-	TMap<FString, FString> ModuleValues;
+	TMap<FName, FString> ModuleValues;
 	for(const FPerModuleInfo& Info : PerModuleInfos)
 	{
 		if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
@@ -1034,12 +891,12 @@ void FRigModuleInstanceDetails::OnConfigValueChanged(const FName InVariableName)
 			if (const UControlRig* ModuleRig = ModuleInstance->GetRig())
 			{
 				FString ValueStr = ModuleRig->GetVariableAsString(InVariableName);
-				ModuleValues.Add(ModuleInstance->GetPath(), ValueStr);
+				ModuleValues.Add(ModuleInstance->Name, ValueStr);
 			}
 		}
 	}
 	
-	for (const TPair<FString, FString>& Value : ModuleValues)
+	for (const TPair<FName, FString>& Value : ModuleValues)
 	{
 		if (UControlRigBlueprint* Blueprint = PerModuleInfos[0].GetBlueprint())
 		{
@@ -1057,8 +914,8 @@ bool FRigModuleInstanceDetails::OnConnectorTargetChanged(TArray<FRigElementKey> 
 	{
 		if (UModularRigController* Controller = Info.GetBlueprint()->GetModularRigController())
 		{
-			FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *InConnector.Name);
-			FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+			const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), InConnector.Name);
+			FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 			
 			if (!InTargets.IsEmpty())
 			{
@@ -1080,13 +937,13 @@ bool FRigModuleInstanceDetails::OnConnectorTargetChanged(TArray<FRigElementKey> 
 	return bResult;
 }
 
-const FRigModuleInstanceDetails::FPerModuleInfo& FRigModuleInstanceDetails::FindModule(const FString& InPath) const
+const FRigModuleInstanceDetails::FPerModuleInfo& FRigModuleInstanceDetails::FindModule(const FName& InModuleName) const
 {
-	const FPerModuleInfo* Info = FindModuleByPredicate([InPath](const FPerModuleInfo& Info)
+	const FPerModuleInfo* Info = FindModuleByPredicate([InModuleName](const FPerModuleInfo& Info)
 	{
 		if(const FRigModuleInstance* Module = Info.GetModule())
 		{
-			return Module->GetPath() == InPath;
+			return Module->Name == InModuleName;
 		}
 		return false;
 	});
@@ -1182,7 +1039,7 @@ void FRigModuleInstanceDetails::FillBindingMenu(FMenuBuilder& MenuBuilder, const
 	for(int32 Index = 0; Index < PerModuleInfos.Num(); Index++)
 	{
 		const FPerModuleInfo& Info  = PerModuleInfos[Index];
-		const TArray<FString> Bindings = Controller->GetPossibleBindings(Info.GetPath(), InProperty->GetFName());
+		const TArray<FString> Bindings = Controller->GetPossibleBindings(Info.ModuleName, InProperty->GetFName());
 		if(Index == 0)
 		{
 			CombinedBindings = Bindings;
@@ -1241,7 +1098,7 @@ void FRigModuleInstanceDetails::FillBindingMenu(FMenuBuilder& MenuBuilder, const
 			for(const FString& VariablePath : Data.Variables)
 			{
 				FString VariableName = VariablePath;
-				(void)URigHierarchy::SplitNameSpace(VariablePath, nullptr, &VariableName);
+				(void)FRigHierarchyModulePath(VariablePath).Split(nullptr, &VariableName);
 				
 				InMenuBuilder.AddMenuEntry(
 					FUIAction(FExecuteAction::CreateLambda([ThisDetails, InProperty, VariablePath]()
@@ -1293,11 +1150,11 @@ void FRigModuleInstanceDetails::FillBindingMenu(FMenuBuilder& MenuBuilder, const
 	for(const FString& BindingPath : CombinedBindings)
 	{
 		FString MenuPath;
-		(void)URigHierarchy::SplitNameSpace(BindingPath, &MenuPath, nullptr);
+		(void)FRigHierarchyModulePath(BindingPath).Split(&MenuPath, nullptr);
 
 		FString PreviousMenuPath = MenuPath;
 		FString ParentMenuPath = MenuPath, RemainingPath;
-		while(URigHierarchy::SplitNameSpace(ParentMenuPath, &ParentMenuPath, &RemainingPath))
+		while(FRigHierarchyModulePath(ParentMenuPath).Split(&ParentMenuPath, &RemainingPath))
 		{
 			// scope since the map may change at the end of this block
 			{
@@ -1311,7 +1168,7 @@ void FRigModuleInstanceDetails::FillBindingMenu(FMenuBuilder& MenuBuilder, const
 			PerMenuData->FindOrAdd(ParentMenuPath).SubMenuPaths.AddUnique(PreviousMenuPath);
 			PerMenuData->FindOrAdd(PreviousMenuPath).ParentMenuPath = ParentMenuPath;
 			PerMenuData->FindOrAdd(PreviousMenuPath).Name = RemainingPath;
-			if(!ParentMenuPath.Contains(UModularRig::NamespaceSeparator))
+			if(!ParentMenuPath.Contains(FRigHierarchyModulePath::ModuleNameSuffix))
 			{
 				PerMenuData->FindOrAdd(FString()).SubMenuPaths.AddUnique(ParentMenuPath);
 				PerMenuData->FindOrAdd(ParentMenuPath).Name = ParentMenuPath;
@@ -1363,7 +1220,7 @@ void FRigModuleInstanceDetails::HandleRemoveBinding(FName InPropertyName) const
 			if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 			{
 				UModularRigController* Controller = Blueprint->GetModularRigController();
-				Controller->UnBindModuleVariable(ModuleInstance->GetPath(), InPropertyName);
+				Controller->UnBindModuleVariable(ModuleInstance->Name, InPropertyName);
 			}
 		}
 	}
@@ -1379,7 +1236,7 @@ void FRigModuleInstanceDetails::HandleChangeBinding(const FProperty* InProperty,
 			if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 			{
 				UModularRigController* Controller = Blueprint->GetModularRigController();
-				Controller->BindModuleVariable(ModuleInstance->GetPath(), InProperty->GetFName(), InNewVariablePath);
+				Controller->BindModuleVariable(ModuleInstance->Name, InProperty->GetFName(), InNewVariablePath);
 			}
 		}
 	}
@@ -1395,8 +1252,8 @@ FReply FRigModuleInstanceDetails::OnAddTargetToArrayConnector(const FString InCo
 			if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 			{
 				UModularRigController* Controller = Blueprint->GetModularRigController();
-				FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *InConnectorName);
-				FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+				const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), InConnectorName);
+				FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 				Controller->AddTargetToArrayConnector(ConnectorKey, FRigElementKey(), true, false, false);
 				Blueprint->RecompileModularRig();
 			}
@@ -1416,8 +1273,8 @@ FReply FRigModuleInstanceDetails::OnClearTargetsForArrayConnector(const FString 
 			if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 			{
 				UModularRigController* Controller = Blueprint->GetModularRigController();
-				FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *Info.Path, *InConnectorName);
-				FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
+				const FRigHierarchyModulePath ConnectorModulePath(Info.ModuleName.ToString(), InConnectorName);
+				FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 				Controller->DisconnectConnector(ConnectorKey);
 			}
 		}

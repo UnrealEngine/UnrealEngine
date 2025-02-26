@@ -14,11 +14,11 @@ class FModularRigTreeElement;
 
 
 DECLARE_DELEGATE_RetVal(const UModularRig*, FOnGetModularRigTreeRig);
-DECLARE_DELEGATE_OneParam(FOnModularRigTreeRequestDetailsInspection, const FString&);
-DECLARE_DELEGATE_RetVal_TwoParams(FName, FOnModularRigTreeRenameElement, const FString& /*OldPath*/, const FName& /*NewName*/);
+DECLARE_DELEGATE_OneParam(FOnModularRigTreeRequestDetailsInspection, const FName&);
+DECLARE_DELEGATE_RetVal_TwoParams(FName, FOnModularRigTreeRenameElement, const FName& /*OldModuleName*/, const FName& /*NewName*/);
 DECLARE_DELEGATE_TwoParams(FOnModularRigTreeResolveConnector, const FRigElementKey& /*Connector*/, const TArray<FRigElementKey>& /*Targets*/);
 DECLARE_DELEGATE_OneParam(FOnModularRigTreeDisconnectConnector, const FRigElementKey& /*Connector*/);
-DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnModularRigTreeVerifyElementNameChanged, const FString& /*OldPath*/, const FName& /*NewName*/, FText& /*OutErrorMessage*/);
+DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnModularRigTreeVerifyElementNameChanged, const FName& /*OldModuleName*/, const FName& /*NewName*/, FText& /*OutErrorMessage*/);
 
 typedef STreeView<TSharedPtr<FModularRigTreeElement>>::FOnMouseButtonClick FOnModularRigTreeMouseButtonClick;
 typedef STreeView<TSharedPtr<FModularRigTreeElement>>::FOnMouseButtonDoubleClick FOnModularRigTreeMouseButtonDoubleClick;
@@ -57,20 +57,20 @@ public:
 		return nullptr;
 	}
 
-	FName HandleRenameElement(const FString& OldPath, const FName& NewName) const
+	FName HandleRenameElement(const FName& OldModuleName, const FName& NewName) const
 	{
 		if(OnRenameElement.IsBound())
 		{
-			return OnRenameElement.Execute(OldPath, NewName);
+			return OnRenameElement.Execute(OldModuleName, NewName);
 		}
-		return *OldPath;
+		return OldModuleName;
 	}
 
-	bool HandleVerifyElementNameChanged(const FString& OldPath, const FName& NewName, FText& OutErrorMessage) const
+	bool HandleVerifyElementNameChanged(const FName& OldModuleName, const FName& NewName, FText& OutErrorMessage) const
 	{
 		if(OnVerifyModuleNameChanged.IsBound())
 		{
-			return OnVerifyModuleNameChanged.Execute(OldPath, NewName, OutErrorMessage);
+			return OnVerifyModuleNameChanged.Execute(OldModuleName, NewName, OutErrorMessage);
 		}
 		return false;
 	}
@@ -123,7 +123,7 @@ public:
 	/** Element Data to display */
 	FString Key;
 	bool bIsPrimary;
-	FString ModulePath;
+	FName ModuleName;
 	FString ConnectorName;
 	FName ShortName;
 	TArray<TSharedPtr<FModularRigTreeElement>> Children;
@@ -250,7 +250,7 @@ public:
 	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FModularRigTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
 	void HandleGetChildrenForTree(TSharedPtr<FModularRigTreeElement> InItem, TArray<TSharedPtr<FModularRigTreeElement>>& OutChildren);
 
-	TArray<FString> GetSelectedKeys() const;
+	TArray<FName> GetSelectedModuleNames() const;
 	void SetSelection(const TArray<TSharedPtr<FModularRigTreeElement>>& InSelection);
 	const TArray<TSharedPtr<FModularRigTreeElement>>& GetRootElements() const { return RootElements; }
 	FModularRigTreeDelegates& GetRigTreeDelegates() { return Delegates; }

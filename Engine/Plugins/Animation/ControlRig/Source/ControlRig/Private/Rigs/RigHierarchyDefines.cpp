@@ -90,6 +90,311 @@ void FRigControlLimitEnabled::SetForValueType(ERigControlValueType InValueType, 
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// FRigHierarchyModulePath
+////////////////////////////////////////////////////////////////////////////////
+
+bool FRigHierarchyModulePath::IsValid() const
+{
+	return !IsEmpty() && (UsesNameSpaceFormat() || UsesModuleNameFormat());
+}
+
+bool FRigHierarchyModulePath::UsesNameSpaceFormat() const
+{
+	const int32 Len = ModulePath.Len();
+	if(Len >= 3)
+	{
+		int32 SeparatorIndex = INDEX_NONE;
+		if(ModulePath.FindLastChar(NamespaceSeparatorChar_Deprecated, SeparatorIndex))
+		{
+			return SeparatorIndex > 0 && SeparatorIndex < Len - 1;
+		}
+	};
+	return false;
+}
+
+bool FRigHierarchyModulePath::UsesModuleNameFormat() const
+{
+	const int32 Len = ModulePath.Len();
+	if(Len >= 3)
+	{
+		int32 SeparatorIndex = INDEX_NONE;
+		if(ModulePath.FindLastChar(ModuleNameSuffixChar, SeparatorIndex))
+		{
+			return SeparatorIndex > 0 && SeparatorIndex < Len - 1;
+		}
+	};
+	return false;
+}
+
+FName FRigHierarchyModulePath::GetPathFName() const
+{
+	if(IsEmpty())
+	{
+		return NAME_None;
+	}
+	return FName(*ModulePath);
+}
+
+FStringView FRigHierarchyModulePath::GetModuleName() const
+{
+	const int32 Len = ModulePath.Len();
+	if(Len >= 3)
+	{
+		int32 SeparatorIndex = INDEX_NONE;
+		if(ModulePath.FindLastChar(ModuleNameSuffixChar, SeparatorIndex))
+		{
+			return FStringView(ModulePath).Left(SeparatorIndex);
+		}
+		if(ModulePath.FindLastChar(NamespaceSeparatorChar_Deprecated, SeparatorIndex))
+		{
+			return FStringView(ModulePath).Left(SeparatorIndex);
+		}
+	};
+	static const FString EmptyString;
+	return EmptyString;
+}
+
+const FString& FRigHierarchyModulePath::GetModuleNameString() const
+{
+	if(!CachedModuleNameString.IsSet())
+	{
+		CachedModuleNameString = FString(GetModuleName());
+	}
+	return CachedModuleNameString.GetValue();
+}
+
+const FName& FRigHierarchyModulePath::GetModuleFName() const
+{
+	if(!CachedModuleFName.IsSet())
+	{
+		const FString& ModuleNameString = GetModuleNameString();
+		if(ModuleNameString.IsEmpty())
+		{
+			CachedModuleFName = NAME_None;
+		}
+		else
+		{
+			CachedModuleFName = *ModuleNameString;
+		}
+	}
+	return CachedModuleFName.GetValue();
+}
+
+FStringView FRigHierarchyModulePath::GetModulePrefix() const
+{
+	const int32 Len = ModulePath.Len();
+	if(Len >= 3)
+	{
+		int32 SeparatorIndex = INDEX_NONE;
+		if(ModulePath.FindLastChar(ModuleNameSuffixChar, SeparatorIndex))
+		{
+			return FStringView(ModulePath).Left(SeparatorIndex + 1);
+		}
+		if(ModulePath.FindLastChar(NamespaceSeparatorChar_Deprecated, SeparatorIndex))
+		{
+			return FStringView(ModulePath).Left(SeparatorIndex + 1);
+		}
+	};
+	static const FString EmptyString;
+	return EmptyString;
+}
+
+FString FRigHierarchyModulePath::GetModulePrefixString() const
+{
+	return FString(GetModulePrefix());
+}
+
+FStringView FRigHierarchyModulePath::GetElementName() const
+{
+	const int32 Len = ModulePath.Len();
+	if(Len >= 3)
+	{
+		int32 SeparatorIndex = INDEX_NONE;
+		if(ModulePath.FindLastChar(ModuleNameSuffixChar, SeparatorIndex))
+		{
+			return FStringView(ModulePath).Mid(SeparatorIndex+1);
+		}
+		if(ModulePath.FindLastChar(NamespaceSeparatorChar_Deprecated, SeparatorIndex))
+		{
+			return FStringView(ModulePath).Mid(SeparatorIndex+1);
+		}
+	};
+	static const FString EmptyString;
+	return EmptyString;
+}
+
+const FString& FRigHierarchyModulePath::GetElementNameString() const
+{
+	if(!CachedElementNameString.IsSet())
+	{
+		CachedElementNameString = FString(GetElementName());
+	}
+	return CachedElementNameString.GetValue();
+}
+
+const FName& FRigHierarchyModulePath::GetElementFName() const
+{
+	if(!CachedElementFName.IsSet())
+	{
+		const FString& ElementNameString = GetElementNameString();
+		if(ElementNameString.IsEmpty())
+		{
+			CachedElementFName = NAME_None;
+		}
+		else
+		{
+			CachedElementFName = *ElementNameString;
+		}
+	}
+	return CachedElementFName.GetValue();
+}
+
+FRigHierarchyModulePath FRigHierarchyModulePath::Join(const FString& InModuleName, const FString& InElementName)
+{
+	if(InModuleName.IsEmpty() || InElementName.IsEmpty())
+	{
+		return FRigHierarchyModulePath(); 
+	}
+	if(InModuleName.EndsWith(ModuleNameSuffix))
+	{
+		return InModuleName + InElementName;
+	}
+	FRigHierarchyModulePath Result(InModuleName + ModuleNameSuffix + InElementName);
+	Result.CachedModuleNameString = InModuleName;
+	Result.CachedElementNameString = InElementName;
+	return Result;
+}
+
+FRigHierarchyModulePath FRigHierarchyModulePath::Join(const FName& InModuleFName, const FName& InElementFName)
+{
+	if(InModuleFName.IsNone() || InElementFName.IsNone())
+	{
+		return FRigHierarchyModulePath(); 
+	}
+	FRigHierarchyModulePath Result = Join(InModuleFName.ToString(), InElementFName.ToString());
+	Result.CachedModuleFName = InModuleFName;
+	Result.CachedElementFName = InElementFName;
+	return Result;
+}
+
+bool FRigHierarchyModulePath::Split(FStringView* OutModuleName, FStringView* OutElementName) const
+{
+	if(CachedModuleNameString.IsSet() && CachedElementNameString.IsSet())
+	{
+		if(OutModuleName)
+		{
+			*OutModuleName = CachedModuleNameString.GetValue();
+		}
+		if(OutElementName)
+		{
+			*OutElementName = CachedElementNameString.GetValue();
+		}
+		return true;
+	}
+	
+	const int32 Len = ModulePath.Len();
+	if(Len >= 3)
+	{
+		int32 SeparatorIndex = INDEX_NONE;
+		if(ModulePath.FindLastChar(ModuleNameSuffixChar, SeparatorIndex))
+		{
+			if(OutModuleName)
+			{
+				*OutModuleName = FStringView(ModulePath).Left(SeparatorIndex); 
+			}
+			if(OutElementName)
+			{
+				*OutElementName = FStringView(ModulePath).Mid(SeparatorIndex+1); 
+			}
+			return true;
+		}
+		if(ModulePath.FindLastChar(NamespaceSeparatorChar_Deprecated, SeparatorIndex))
+		{
+			if(OutModuleName)
+			{
+				*OutModuleName = FStringView(ModulePath).Left(SeparatorIndex); 
+			}
+			if(OutElementName)
+			{
+				*OutElementName = FStringView(ModulePath).Mid(SeparatorIndex+1); 
+			}
+			return true;
+		}
+	};
+	return false;
+}
+
+bool FRigHierarchyModulePath::Split(FString* OutModuleName, FString* OutElementName) const
+{
+	if(CachedModuleNameString.IsSet() && CachedElementNameString.IsSet())
+	{
+		if(OutModuleName)
+		{
+			*OutModuleName = CachedModuleNameString.GetValue();
+		}
+		if(OutElementName)
+		{
+			*OutElementName = CachedElementNameString.GetValue();
+		}
+		return true;
+	}
+
+	FStringView ModuleName, ElementName;
+	if(Split(&ModuleName, &ElementName))
+	{
+		if(OutModuleName)
+		{
+			*OutModuleName = ModuleName;
+		}
+		if(OutElementName)
+		{
+			*OutElementName = ElementName;
+		}
+		return true;
+	}
+	return false;
+}
+
+FRigHierarchyModulePath FRigHierarchyModulePath::ConvertToModuleNameFormat(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName) const
+{
+	FRigHierarchyModulePath Result = *this;
+	(void)Result.ConvertToModuleNameFormatInline(InModulePathToModuleName);
+	return Result;
+}
+
+bool FRigHierarchyModulePath::ConvertToModuleNameFormatInline(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName)
+{
+	if(UsesNameSpaceFormat())
+	{
+		FString Left, Right;
+		if(Split(&Left, &Right))
+		{
+			if(InModulePathToModuleName)
+			{
+				if(const FName* RemappedModuleName = InModulePathToModuleName->Find(FString(Left)))
+				{
+					const FString NameString = RemappedModuleName->ToString();
+					*this = Join(NameString, Right);
+					return true;
+				}
+			}
+
+			const FRigHierarchyModulePath OldModulePath = Left;
+			if(OldModulePath.UsesNameSpaceFormat())
+			{
+				*this = Join(FString(OldModulePath.GetElementName()), Right);
+			}
+			else
+			{
+				*this = Join(Left, Right);
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // FRigElementKey
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -140,6 +445,23 @@ FString FRigElementKey::ToPythonString() const
 #else
 	return FString();
 #endif
+}
+
+FRigElementKey FRigElementKey::ConvertToModuleNameFormat(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName) const
+{
+	FRigElementKey PatchedKey = *this;
+	(void)PatchedKey.ConvertToModuleNameFormatInline(InModulePathToModuleName);
+	return PatchedKey;
+}
+
+bool FRigElementKey::ConvertToModuleNameFormatInline(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName)
+{
+	FRigHierarchyModulePath ModulePath = Name.ToString();
+	if(ModulePath.ConvertToModuleNameFormatInline(InModulePathToModuleName))
+	{
+		Name = *ModulePath.GetPath();
+	}
+	return false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -194,6 +516,18 @@ FString FRigComponentKey::ToPythonString() const
 bool FRigComponentKey::IsTopLevel() const
 {
 	return ElementKey == URigHierarchy::GetTopLevelComponentElementKey();
+}
+
+FRigComponentKey FRigComponentKey::ConvertToModuleNameFormat(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName) const
+{
+	FRigComponentKey Result = *this;
+	(void)Result.ConvertToModuleNameFormatInline(InModulePathToModuleName);
+	return Result;
+}
+
+bool FRigComponentKey::ConvertToModuleNameFormatInline(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName)
+{
+	return ElementKey.ConvertToModuleNameFormatInline(InModulePathToModuleName);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

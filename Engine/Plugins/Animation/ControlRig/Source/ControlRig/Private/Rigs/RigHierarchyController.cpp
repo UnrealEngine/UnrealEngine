@@ -161,22 +161,21 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 			return false;
 		}
 
-		const bool bSelectionState = Hierarchy->OrderedSelection.Contains(Key);
+		const bool bSelectionState = Hierarchy->OrderedSelection.Contains(Element->GetKey());
 		ensure(bSelectionState == Element->bSelected);
 		if(Element->bSelected == bSelect)
 		{
 			return false;
 		}
-
 		Element->bSelected = bSelect;
 	
 		if(bSelect)
 		{
-			Hierarchy->OrderedSelection.Add(Key);
+			Hierarchy->OrderedSelection.Add(Element->GetKey());
 		}
 		else
 		{
-			Hierarchy->OrderedSelection.Remove(Key);
+			Hierarchy->OrderedSelection.Remove(Element->GetKey());
 		}
 
 		if(Element->bSelected)
@@ -198,7 +197,7 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 			return false;
 		}
 
-		const bool bSelectionState = Hierarchy->OrderedSelection.Contains(Key);
+		const bool bSelectionState = Hierarchy->OrderedSelection.Contains(Component->GetKey());
 		ensure(bSelectionState == Component->bSelected);
 		if(Component->bSelected == bSelect)
 		{
@@ -209,11 +208,11 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 	
 		if(bSelect)
 		{
-			Hierarchy->OrderedSelection.Add(Key);
+			Hierarchy->OrderedSelection.Add(Component->GetKey());
 		}
 		else
 		{
-			Hierarchy->OrderedSelection.Remove(Key);
+			Hierarchy->OrderedSelection.Remove(Component->GetKey());
 		}
 
 		if(Component->bSelected)
@@ -511,7 +510,7 @@ FRigElementKey URigHierarchyController::AddControl(
 		else if(Hierarchy->HasExecuteContext())
 		{
 			const FControlRigExecuteContext& CRContext = Hierarchy->ExecuteContext->GetPublicData<FControlRigExecuteContext>();
-			if(!CRContext.GetRigModuleNameSpace().IsEmpty())
+			if(!CRContext.GetRigModulePrefix().IsEmpty())
 			{
 				// avoid self name collision
 				NewElement->Settings.DisplayName = NAME_None;
@@ -701,11 +700,11 @@ FRigElementKey URigHierarchyController::AddConnector(FName InName, FRigConnector
 				if(Hierarchy->HasExecuteContext())
 				{
 					const FControlRigExecuteContext& CRContext = Hierarchy->ExecuteContext->GetPublicData<FControlRigExecuteContext>();
-					const FString NameSpace = CRContext.GetRigModuleNameSpace();
-					if(!NameSpace.IsEmpty())
+					const FString ModulePrefix = CRContext.GetRigModulePrefix();
+					if(!ModulePrefix.IsEmpty())
 					{
-						const FString ConnectorNameSpace = Hierarchy->GetNameSpace(Connector->GetKey());
-						if(!ConnectorNameSpace.IsEmpty() && ConnectorNameSpace.Equals(NameSpace, ESearchCase::IgnoreCase))
+						const FString ConnectorModulePrefix = Hierarchy->GetModulePrefix(Connector->GetKey());
+						if(!ConnectorModulePrefix.IsEmpty() && ConnectorModulePrefix.Equals(ModulePrefix, ESearchCase::IgnoreCase))
 						{
 							static constexpr TCHAR Format[] = TEXT("Cannot add connector '%s' - there already is a primary connector.");
 							ReportAndNotifyErrorf(Format, *InName.ToString());
@@ -2782,10 +2781,10 @@ FName URigHierarchyController::GetSafeNewName(const FName& InDesiredName, ERigEl
 	// remove potential namespaces from it
 	if(!bAllowNameSpace)
 	{
-		int32 Index = INDEX_NONE;
-		if(Name.GetName().FindLastChar(TEXT(':'), Index))
+		const FRigHierarchyModulePath ModulePath(InDesiredName);
+		if(ModulePath.IsValid())
 		{
-			Name.SetName(Name.GetName().Mid(Index + 1));
+			Name.SetFName(ModulePath.GetElementFName());
 		}
 	}
 	
@@ -2809,11 +2808,11 @@ int32 URigHierarchyController::AddElement(FRigBaseElement* InElementToAdd, FRigB
 
 	FRigName DesiredName = InDesiredName;
 	URigHierarchy::SanitizeName(DesiredName);
-	
-	FRigName LastSegmentName;
-	if(URigHierarchy::SplitNameSpace(DesiredName, nullptr, &LastSegmentName, true))
+
+	const FRigHierarchyModulePath ModulePath(InDesiredName.ToString());
+	if(ModulePath.IsValid())
 	{
-		DesiredName = LastSegmentName;
+		DesiredName = ModulePath.GetElementFName();
 	}
 
 	if(!InDesiredName.IsNone() &&
@@ -2827,26 +2826,15 @@ int32 URigHierarchyController::AddElement(FRigBaseElement* InElementToAdd, FRigB
 	{
 		const FControlRigExecuteContext& CRContext = Hierarchy->ExecuteContext->GetPublicData<FControlRigExecuteContext>();
 
-		if(!CRContext.GetRigModuleNameSpace().IsEmpty())
+		if(!CRContext.GetRigModulePrefix().IsEmpty())
 		{
-			if(InElementToAdd->GetName().StartsWith(CRContext.GetRigModuleNameSpace(), ESearchCase::IgnoreCase))
+			if(InElementToAdd->GetName().StartsWith(CRContext.GetRigModulePrefix(), ESearchCase::IgnoreCase))
 			{
-				Hierarchy->SetNameMetadata(InElementToAdd->Key, URigHierarchy::NameSpaceMetadataName, *CRContext.GetRigModuleNameSpace());
-				Hierarchy->SetNameMetadata(InElementToAdd->Key, URigHierarchy::ModuleMetadataName, *CRContext.GetRigModuleNameSpace().LeftChop(1));
+				Hierarchy->SetNameMetadata(InElementToAdd->Key, URigHierarchy::ModuleMetadataName, *CRContext.GetRigModulePrefix().LeftChop(1));
 
 				if(Hierarchy->ElementKeyRedirector)
 				{
 					Hierarchy->ElementKeyRedirector->Add(FRigElementKey(DesiredName.GetFName(), InElementToAdd->Key.Type), {InElementToAdd->Key}, Hierarchy);
-				}
-			}
-
-			// also try to find the live module and retrieve the shortname from that to update the element's short name
-			if(const FRigModuleInstance* Module = CRContext.GetRigModuleInstance())
-			{
-				const FString ModuleShortName = Module->GetShortName();
-				if(!ModuleShortName.IsEmpty())
-				{
-					Hierarchy->SetNameMetadata(InElementToAdd->Key, URigHierarchy::ShortModuleNameMetadataName, *ModuleShortName);
 				}
 			}
 		}

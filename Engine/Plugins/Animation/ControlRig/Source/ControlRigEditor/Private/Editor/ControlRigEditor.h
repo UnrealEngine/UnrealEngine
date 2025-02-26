@@ -142,10 +142,10 @@ public:
 	TArray< TWeakObjectPtr<UObject> > GetSelectedObjectsFromDetailView() const;
 
 	void SetDetailViewForRigModules();
-	void SetDetailViewForRigModules(const TArray<FString> InKeys);
+	void SetDetailViewForRigModules(const TArray<FName> InModuleNames);
 	bool DetailViewShowsAnyRigModule() const;
-	bool DetailViewShowsRigModule(FString InKey) const;
-	TArray<FString> ModulesSelected;
+	bool DetailViewShowsRigModule(FName InModuleName) const;
+	TArray<FName> ModulesSelected;
 
 	virtual void SetDetailObjects(const TArray<UObject*>& InObjects) override;
 	virtual void RefreshDetailView() override;

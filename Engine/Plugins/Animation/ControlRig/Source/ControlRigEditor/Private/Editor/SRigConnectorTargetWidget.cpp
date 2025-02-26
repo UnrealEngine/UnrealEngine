@@ -151,9 +151,9 @@ void SRigConnectorTargetComboButton::PopulateButtonBox()
 					.Padding(0)
 					[
 						SNew( STextBlock )
-						.Text_Lambda([this]()
+						.Text_Lambda([this, Hierarchy]()
 						{
-							return FText::FromName(TargetKey.Get().Name);
+							return Hierarchy->GetDisplayNameForUI(TargetKey.Get(), true);
 						})
 						.Font( IDetailLayoutBuilder::GetDetailFont() )
 					]

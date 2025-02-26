@@ -112,7 +112,14 @@ public:
 	UControlRig* GetParentRig() const;
 
 	// Returns the namespace of this module (for example ArmModule::)
-	const FString& GetRigModuleNameSpace() const;
+	UE_DEPRECATED(5.6, "Please use UControlRig::GetRigModulePrefix()")
+	const FString& GetRigModuleNameSpace() const
+	{
+		return GetRigModulePrefix();
+	}
+	
+	// Returns the module prefix of this module (for example Arm/ )
+	const FString& GetRigModulePrefix() const;
 
 	// Returns the redirector from key to key for this rig
 	virtual FRigElementKeyRedirector& GetElementKeyRedirector();
@@ -572,7 +579,7 @@ protected:
 	const FRigInfluenceMap* FindInfluenceMap(const FName& InEventName);
 
 
-	FRigElementKeyRedirector ElementKeyRedirector;
+	mutable FRigElementKeyRedirector ElementKeyRedirector;
 
 public:
 
@@ -791,7 +798,7 @@ private:
 	FRigModuleSettings RigModuleSettings;
 
 	UPROPERTY(transient)
-	mutable FString RigModuleNameSpace;
+	mutable FString RigModulePrefix;
 
 
 public:

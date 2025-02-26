@@ -169,11 +169,12 @@ public:
 	typedef TPair<int32, TArray<int32>> TElementDependencyMapPair;
 	typedef TTuple<int32, int32, int32, ERigTransformType::Type> TInstructionSliceElement;
 	inline static const FLazyName TagMetadataName = TEXT("Tags");
-	inline static const FLazyName ShortModuleNameMetadataName = TEXT("ShortModuleName");
+	inline static const FLazyName ShortModuleNameMetadataName_Deprecated = TEXT("ShortModuleName");
 	inline static const FLazyName DesiredNameMetadataName = TEXT("DesiredName");
 	inline static const FLazyName DesiredKeyMetadataName = TEXT("DesiredKey");
 	inline static const FLazyName ModuleMetadataName = TEXT("Module");
-	inline static const FLazyName NameSpaceMetadataName = TEXT("NameSpace");
+	inline static const FLazyName NameSpaceMetadataName_Deprecated = TEXT("NameSpace");
+	inline static const FLazyName ShortNameMetadataName_Deprecated = TEXT("ShortName");
 
 	URigHierarchy();
 
@@ -450,29 +451,7 @@ public:
 	 * @param InKey The key of the element to retrieve the index for
 	 * @return The index of the element or INDEX_NONE
 	 */
-	int32 GetIndex(const FRigElementKey& InKey) const
-	{
-		if(ElementKeyRedirector)
-		{
-			if(FRigElementKeyRedirector::FCachedKeyArray* CachedRigElements = ElementKeyRedirector->Find(InKey))
-			{
-				if(CachedRigElements->Num() == 1)
-				{
-					if((*CachedRigElements)[0].UpdateCache(this))
-					{
-						return (*CachedRigElements)[0].GetIndex();
-					}
-			}
-				return INDEX_NONE;
-			}
-		}
-		
-		if(const int32* Index = ElementIndexLookup.Find(InKey))
-		{
-			return *Index;
-		}
-		return INDEX_NONE;
-	}
+	int32 GetIndex(const FRigElementKey& InKey) const;
 
 	/**
 	 * Returns the key and index pair of an element given its key
@@ -1889,28 +1868,49 @@ public:
 	 * Returns the path of the module an element belong to (or NAME_None in case the element doesn't belong to a module)
 	 * @return The path the element belongs to (or NAME_None)
 	 */
-	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	UFUNCTION(BlueprintPure, Category = URigHierarchy, meta = (DeprecatedFunction, DeprecationMessage = "This function has been deprecated. Please use GetModuleFName() instead."))
 	FName GetModulePathFName(FRigElementKey InItem) const;
 	
 	/**
 	 * Returns the path of the module an element belong to (or an empty string in case the element doesn't belong to a module)
 	 * @return The path the element belongs to (or empty string)
 	 */
-	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	UFUNCTION(BlueprintPure, Category = URigHierarchy, meta = (DeprecatedFunction, DeprecationMessage = "This function has been deprecated. Please use GetModuleName() instead."))
 	FString GetModulePath(FRigElementKey InItem) const;
+
+	/**
+	 * Returns the name of the module an element belong to (or NAME_None in case the element doesn't belong to a module)
+	 * @return The name the element belongs to (or NAME_None)
+	 */
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	FName GetModuleFName(FRigElementKey InItem) const;
+	
+	/**
+	 * Returns the name of the module an element belong to (or an empty string in case the element doesn't belong to a module)
+	 * @return The name the element belongs to (or empty string)
+	 */
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	FString GetModuleName(FRigElementKey InItem) const;
+
+	/**
+	 * Returns the prefix of the module an element belong to (or an empty string in case the element doesn't belong to a module)
+	 * @return The prefix the element belongs to (or empty string)
+	 */
+	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	FString GetModulePrefix(FRigElementKey InItem) const;
 
 	/**
 	 * Returns the namespace of an element belong to (or NAME_None in case the element doesn't belong to a module / namespace)
 	 * @return The namespace the element belongs to (or NAME_None)
 	 */
-	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	UFUNCTION(BlueprintPure, Category = URigHierarchy, meta = (DeprecatedFunction, DeprecationMessage = "This function has been deprecated. Please use GetModuleFName() instead."))
 	FName GetNameSpaceFName(FRigElementKey InItem) const;
 	
 	/**
 	 * Returns the namespace of an element belong to (or an empty string in case the element doesn't belong to a module / namespace)
 	 * @return The namespace the element belongs to (or empty string)
 	 */
-	UFUNCTION(BlueprintPure, Category = URigHierarchy)
+	UFUNCTION(BlueprintPure, Category = URigHierarchy, meta = (DeprecatedFunction, DeprecationMessage = "This function has been deprecated. Please use GetModuleName() instead."))
 	FString GetNameSpace(FRigElementKey InItem) const;
 
 	/*
@@ -2068,16 +2068,16 @@ public:
 	/**
 	 * Returns the two name sections with the right namespace separator
 	 */
-	static FString JoinNameSpace(const FString& InLeft, const FString& InRight);
-	static FRigName JoinNameSpace(const FRigName& InLeft, const FRigName& InRight);
+	static FString JoinNameSpace_Deprecated(const FString& InLeft, const FString& InRight);
+	static FRigName JoinNameSpace_Deprecated(const FRigName& InLeft, const FRigName& InRight);
 
 	/**
 	 * Returns the two name sections with the right namespace separator
 	 */
-	static TPair<FString, FString> SplitNameSpace(const FString& InNameSpacedPath, bool bFromEnd = true);
-	static TPair<FRigName, FRigName> SplitNameSpace(const FRigName& InNameSpacedPath, bool bFromEnd = true);
-	static bool SplitNameSpace(const FString& InNameSpacedPath, FString* OutNameSpace, FString* OutName, bool bFromEnd = true);
-	static bool SplitNameSpace(const FRigName& InNameSpacedPath, FRigName* OutNameSpace, FRigName* OutName, bool bFromEnd = true);
+	static TPair<FString, FString> SplitNameSpace_Deprecated(const FString& InNameSpacedPath, bool bFromEnd = true);
+	static TPair<FRigName, FRigName> SplitNameSpace_Deprecated(const FRigName& InNameSpacedPath, bool bFromEnd = true);
+	static bool SplitNameSpace_Deprecated(const FString& InNameSpacedPath, FString* OutNameSpace, FString* OutName, bool bFromEnd = true);
+	static bool SplitNameSpace_Deprecated(const FRigName& InNameSpacedPath, FRigName* OutNameSpace, FRigName* OutName, bool bFromEnd = true);
 
 	/**
 	 * Returns the max allowed length for a name within the hierarchy.
@@ -2153,8 +2153,8 @@ public:
 	/**
 	 * Returns the display label for an element to be used for the UI
 	 */
-	FText GetDisplayNameForUI(const FRigBaseElement* InElement, bool bIncludeNameSpace = true) const;
-	FText GetDisplayNameForUI(const FRigElementKey& InKey, bool bIncludeNameSpace = true) const;
+	FText GetDisplayNameForUI(const FRigBaseElement* InElement, bool bIncludeModuleName = true) const;
+	FText GetDisplayNameForUI(const FRigElementKey& InKey, bool bIncludeModuleName = true) const;
 
 	/**
 	 * Returns the modified event, which can be used to 
@@ -4474,6 +4474,12 @@ public:
 	FName GetPreviousHierarchyName(const FRigHierarchyKey& InKey) const;
 
 	/**
+	 * Returns the previous name map used by this hierarchy
+	 * @return The name map from old to new key
+	 */
+	const TMap<FRigHierarchyKey, FRigHierarchyKey>& GetPreviousNameMap() const { return PreviousHierarchyNameMap; }
+
+	/**
 	 * Returns the previous parent of an element prior to a reparent operation
 	 * @param InKey The key of the element to request the old parent  for
 	 */
@@ -4756,8 +4762,6 @@ private:
 
 	// Managed lookup from Component Key to Index
 	TMap<FRigComponentKey, int32> ComponentIndexLookup;
-
-	TMap<FRigElementKey, FString> UserDefinedElementName;
 
 	// Per element pose storage. Storage is defined here rather than on the elements
 	// to reduce memory consumption. Only elements created by MakeElement point to
@@ -5395,7 +5399,11 @@ private:
 #endif
 
 public:
-	
+
+	FRigElementKey PatchElementKeyInLookup(const FRigElementKey& InKey, const TMap<FRigHierarchyModulePath, FName>* InModulePathToName = nullptr) const;
+	void PatchElementMetadata(const TMap<FRigHierarchyModulePath, FName>& InModulePathToName);
+	void PatchModularRigComponentKeys(const TMap<FRigHierarchyModulePath, FName>& InModulePathToName);
+
 	template<typename RangeType>
 	static void ConvertElementsToKeys(RangeType InElements, TArray<FRigElementKey>& OutKeys)
 	{
@@ -5457,7 +5465,11 @@ public:
 private:
 	
 	// the currently destroyed element - used to avoid notification storms
-	const FRigBaseElement* ElementBeingDestroyed; 
+	const FRigBaseElement* ElementBeingDestroyed;
+
+#if WITH_EDITOR
+	mutable TArray<FRigElementKey> ReceivedNameSpaceBasedKeys;
+#endif
 	
 	friend class URigHierarchyController;
 	friend class UControlRig;

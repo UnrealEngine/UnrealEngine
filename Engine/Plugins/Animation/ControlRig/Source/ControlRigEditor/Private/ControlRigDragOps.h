@@ -65,27 +65,27 @@ class FModularRigModuleDragDropOp : public FDragDropOperation
 public:
 	DRAG_DROP_OPERATOR_TYPE(FModularRigModuleDragDropOp, FDragDropOperation)
 
-	static TSharedRef<FModularRigModuleDragDropOp> New(const TArray<FString>& InElements);
+	static TSharedRef<FModularRigModuleDragDropOp> New(const TArray<FName>& InModuleNames);
 
 	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 
-	/** @return true if this drag operation contains property paths */
-	bool HasElements() const
+	/** @return true if this drag operation contains dragged modules */
+	bool HasModules() const
 	{
-		return Elements.Num() > 0;
+		return ModuleNames.Num() > 0;
 	}
 
-	/** @return The property paths from this drag operation */
-	const TArray<FString>& GetElements() const
+	/** @return The module names from this drag operation */
+	const TArray<FName>& GetModules() const
 	{
-		return Elements;
+		return ModuleNames;
 	}
 
-	FString GetJoinedElementNames() const;
+	FString GetJoinedModuleNames() const;
 
 private:
 
-	/** Data for the property paths this item represents */
-	TArray<FString> Elements;
+	/** Data for the module names this item represents */
+	TArray<FName> ModuleNames;
 };
 

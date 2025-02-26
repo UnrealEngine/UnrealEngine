@@ -729,12 +729,24 @@ void UMovieSceneControlRigParameterTrack::RenameParameterName(const FName& OldPa
 {
 	if (OldParameterName != NewParameterName)
 	{
-		TOptional<ERigControlType> ControlType; //not set so need to check all 
 		for (UMovieSceneSection* Section : Sections)
 		{
 			if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section))
 			{
-				CRSection->RenameParameterName(OldParameterName, NewParameterName, ControlType);
+				bool bRequiredToRebuildProxy = false;
+				CRSection->ForEachParameter([OldParameterName, NewParameterName, CRSection, &bRequiredToRebuildProxy](FBaseParameterNameAndValue* InOutParameter)
+				{
+					if(InOutParameter->ParameterName == OldParameterName)
+					{
+						CRSection->Modify();
+						InOutParameter->ParameterName = NewParameterName;
+						bRequiredToRebuildProxy = true;
+					}
+				});
+				if(bRequiredToRebuildProxy)
+				{
+					CRSection->ReconstructChannelProxy();
+				}
 			}
 		}
 		if (FControlRotationOrder* RotationOrder = ControlsRotationOrder.Find(OldParameterName))
@@ -862,7 +874,7 @@ void UMovieSceneControlRigParameterTrack::ChangeControlRotationOrder(const FName
 			{
 				if (NewOrder.IsSet())
 				{
-					FControlRotationOrder& RotationOrder = ControlsRotationOrder.FindOrAdd(InControlName);
+					FControlRotationOrder& RotationOrder = ControlsRotationOrder.FindOrAdd(ControlElement->GetFName());
 					RotationOrder.RotationOrder = NewOrder.GetValue();
 					TOptional<EEulerRotationOrder> Setting = GetControlRotationOrder(ControlElement, false);
 					if (Setting != NewOrder)
@@ -878,7 +890,7 @@ void UMovieSceneControlRigParameterTrack::ChangeControlRotationOrder(const FName
 				{
 					if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section))
 					{
-						CRSection->ChangeControlRotationOrder(InControlName, Current, NewOrder, Interpolation);
+						CRSection->ChangeControlRotationOrder(ControlElement->GetFName(), Current, NewOrder, Interpolation);
 					}
 				}
 			}

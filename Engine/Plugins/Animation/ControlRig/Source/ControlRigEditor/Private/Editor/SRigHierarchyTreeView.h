@@ -20,7 +20,7 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 
 		bFlattenHierarchyOnFilter = false;
 		bHideParentsOnFilter = false;
-		bUseShortName = true;
+		bUseShortName = false;
 		bShowImportedBones = true;
 		bShowBones = true;
 		bShowControls = true;

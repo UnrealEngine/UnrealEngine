@@ -1662,6 +1662,56 @@ bool URigHierarchy::IsProcedural(const FRigHierarchyKey& InKey) const
 	return false;
 }
 
+int32 URigHierarchy::GetIndex(const FRigElementKey& InKey) const
+{
+	if(ElementKeyRedirector)
+	{
+		if(FRigElementKeyRedirector::FCachedKeyArray* CachedRigElements = ElementKeyRedirector->Find(InKey))
+		{
+			if(CachedRigElements->Num() == 1)
+			{
+				if((*CachedRigElements)[0].UpdateCache(this))
+				{
+					return (*CachedRigElements)[0].GetIndex();
+				}
+			}
+			return INDEX_NONE;
+		}
+	}
+	
+	if(const int32* Index = ElementIndexLookup.Find(InKey))
+	{
+		return *Index;
+	}
+
+	const FRigElementKey PatchedKey = PatchElementKeyInLookup(InKey);
+	if(PatchedKey != InKey)
+	{
+#if WITH_EDITOR
+		if(!IsLoading())
+		{
+			const int32 NumReceivedNameSpaceBasedKeys = ReceivedNameSpaceBasedKeys.Num(); 
+			if(ReceivedNameSpaceBasedKeys.AddUnique(InKey) == NumReceivedNameSpaceBasedKeys)
+			{
+				if(!IsRunningCookCommandlet() && !IsRunningCookOnTheFly())
+				{
+					UE_LOG(
+						LogControlRig,
+						Warning,
+						TEXT("%s: Element '%s' has been accessed using a namespace based key ('%s'). Please consider updating your code."),
+						*GetPathName(),
+						*PatchedKey.ToString(),
+						*InKey.ToString()
+					);
+				}
+			}
+		}
+#endif
+		return GetIndex(PatchedKey);
+	}
+	return INDEX_NONE;
+}
+
 const FRigBaseComponent* URigHierarchy::FindComponent(const FRigComponentKey& InKey) const
 {
 	const int32 ComponentIndex = GetComponentIndex(InKey);
@@ -1728,7 +1778,23 @@ FRigBaseComponent* URigHierarchy::GetTopLevelComponent(int32 InTopLevelComponent
 
 int32 URigHierarchy::GetComponentIndex(const FRigComponentKey& InComponentKey, bool bFollowRedirector) const
 {
-	if(bFollowRedirector && ElementKeyRedirector && !InComponentKey.IsTopLevel())
+	if(bFollowRedirector)
+	{
+		if(ElementKeyRedirector == nullptr)
+		{
+			bFollowRedirector = false;
+		}
+	}
+
+	if(!bFollowRedirector)
+	{
+		if(!ComponentIndexLookup.Contains(InComponentKey))
+		{
+			bFollowRedirector = true;
+		}
+	}
+	
+	if(bFollowRedirector && !InComponentKey.IsTopLevel())
 	{
 		const int32 ElementIndex = GetIndex(InComponentKey.ElementKey);
 		if(ElementIndex != INDEX_NONE)
@@ -2161,6 +2227,16 @@ bool URigHierarchy::RemoveAllMetadata(FRigElementKey InItem)
 
 FName URigHierarchy::GetModulePathFName(FRigElementKey InItem) const
 {
+	return GetModuleFName(InItem);
+}
+
+FString URigHierarchy::GetModulePath(FRigElementKey InItem) const
+{
+	return GetModuleName(InItem);
+}
+
+FName URigHierarchy::GetModuleFName(FRigElementKey InItem) const
+{
 	if(!InItem.IsValid())
 	{
 		return NAME_None;
@@ -2173,22 +2249,19 @@ FName URigHierarchy::GetModulePathFName(FRigElementKey InItem) const
 	}
 
 	// fall back on the name of the item
-	const FString NameString = InItem.Name.ToString();
-	FString ModulePathFromName;
-	if(SplitNameSpace(NameString, &ModulePathFromName, nullptr))
+	const FRigHierarchyModulePath ModulePath = InItem.Name.ToString();
+	FString ModuleName;
+	if(ModulePath.Split(&ModuleName, nullptr))
 	{
-		if(!ModulePathFromName.IsEmpty())
-		{
-			return *ModulePathFromName;
-		}
+		return *ModuleName;
 	}
 
 	return NAME_None;
 }
 
-FString URigHierarchy::GetModulePath(FRigElementKey InItem) const
+FString URigHierarchy::GetModuleName(FRigElementKey InItem) const
 {
-	const FName ModulePathName = GetModulePathFName(InItem);
+	const FName ModulePathName = GetModuleFName(InItem);
 	if(!ModulePathName.IsNone())
 	{
 		return ModulePathName.ToString();
@@ -2196,41 +2269,31 @@ FString URigHierarchy::GetModulePath(FRigElementKey InItem) const
 	return FString();
 }
 
+FString URigHierarchy::GetModulePrefix(FRigElementKey InItem) const
+{
+	return GetModuleName(InItem) + FRigHierarchyModulePath::ModuleNameSuffix;
+}
+
 FName URigHierarchy::GetNameSpaceFName(FRigElementKey InItem) const
 {
-	if(!InItem.IsValid())
+	const FString NameSpaceString = GetNameSpace(InItem);
+	if(NameSpaceString.IsEmpty())
 	{
 		return NAME_None;
 	}
-	
-	const FName Result = GetNameMetadata(InItem, NameSpaceMetadataName, NAME_None);
-	if(!Result.IsNone())
-	{
-		return Result;
-	}
-
-	// fall back on the name of the item
-	const FString NameString = InItem.Name.ToString();
-	FString NameSpaceFromName;
-	if(SplitNameSpace(NameString, &NameSpaceFromName, nullptr))
-	{
-		if(!NameSpaceFromName.IsEmpty())
-		{
-			return *(NameSpaceFromName + UModularRig::NamespaceSeparator);
-		}
-	}
-	
-	return NAME_None;
+	return *NameSpaceString;
 }
 
 FString URigHierarchy::GetNameSpace(FRigElementKey InItem) const
 {
-	const FName NameSpaceName = GetNameSpaceFName(InItem);
-	if(!NameSpaceName.IsNone())
+	if(!InItem.IsValid())
 	{
-		return NameSpaceName.ToString();
+		return FString();
 	}
-	return FString();
+	
+	// fall back on the name of the item
+	const FString NameString = GetModuleName(InItem);
+	return NameString + FRigHierarchyModulePath::NamespaceSeparator_Deprecated;
 }
 
 TArray<const FRigBaseElement*> URigHierarchy::GetSelectedElements(ERigElementType InTypeFilter) const
@@ -2374,42 +2437,42 @@ TArray<FRigElementKey> URigHierarchy::GetSelectedKeysByPredicate(TFunctionRef<bo
 	return Result;
 }
 
-FRigName URigHierarchy::JoinNameSpace(const FRigName& InLeft, const FRigName& InRight)
+FString URigHierarchy::JoinNameSpace_Deprecated(const FString& InLeft, const FString& InRight)
 {
-	return FRigName(JoinNameSpace(InLeft.ToString(), InRight.ToString()));
-}
-
-FString URigHierarchy::JoinNameSpace(const FString& InLeft, const FString& InRight)
-{
-	if(InLeft.EndsWith(UModularRig::NamespaceSeparator))
+	if(InLeft.EndsWith(FRigHierarchyModulePath::NamespaceSeparator_Deprecated))
 	{
 		return InLeft + InRight;
 	}
-	return InLeft + UModularRig::NamespaceSeparator + InRight;
+	return InLeft + FRigHierarchyModulePath::NamespaceSeparator_Deprecated + InRight;
 }
 
-TPair<FString, FString> URigHierarchy::SplitNameSpace(const FString& InNameSpacedPath, bool bFromEnd)
+FRigName URigHierarchy::JoinNameSpace_Deprecated(const FRigName& InLeft, const FRigName& InRight)
+{
+	return FRigName(JoinNameSpace_Deprecated(InLeft.ToString(), InRight.ToString()));
+}
+
+TPair<FString, FString> URigHierarchy::SplitNameSpace_Deprecated(const FString& InNameSpacedPath, bool bFromEnd)
 {
 	TPair<FString, FString> Result;
-	(void)SplitNameSpace(InNameSpacedPath, &Result.Key, &Result.Value, bFromEnd);
+	(void)SplitNameSpace_Deprecated(InNameSpacedPath, &Result.Key, &Result.Value, bFromEnd);
 	return Result;
 }
 
-TPair<FRigName, FRigName> URigHierarchy::SplitNameSpace(const FRigName& InNameSpacedPath, bool bFromEnd)
+TPair<FRigName, FRigName> URigHierarchy::SplitNameSpace_Deprecated(const FRigName& InNameSpacedPath, bool bFromEnd)
 {
-	const TPair<FString, FString> Result = SplitNameSpace(InNameSpacedPath.GetName(), bFromEnd);
+	const TPair<FString, FString> Result = SplitNameSpace_Deprecated(InNameSpacedPath.GetName(), bFromEnd);
 	return {FRigName(Result.Key), FRigName(Result.Value)};
 }
 
-bool URigHierarchy::SplitNameSpace(const FString& InNameSpacedPath, FString* OutNameSpace, FString* OutName, bool bFromEnd)
+bool URigHierarchy::SplitNameSpace_Deprecated(const FString& InNameSpacedPath, FString* OutNameSpace, FString* OutName, bool bFromEnd)
 {
-	return InNameSpacedPath.Split(UModularRig::NamespaceSeparator, OutNameSpace, OutName, ESearchCase::CaseSensitive, bFromEnd ? ESearchDir::FromEnd : ESearchDir::FromStart);
+	return InNameSpacedPath.Split(FRigHierarchyModulePath::NamespaceSeparator_Deprecated, OutNameSpace, OutName, ESearchCase::CaseSensitive, bFromEnd ? ESearchDir::FromEnd : ESearchDir::FromStart);
 }
 
-bool URigHierarchy::SplitNameSpace(const FRigName& InNameSpacedPath, FRigName* OutNameSpace, FRigName* OutName, bool bFromEnd)
+bool URigHierarchy::SplitNameSpace_Deprecated(const FRigName& InNameSpacedPath, FRigName* OutNameSpace, FRigName* OutName, bool bFromEnd)
 {
 	FString NameSpace, Name;
-	if(SplitNameSpace(InNameSpacedPath.GetName(), &NameSpace, &Name, bFromEnd))
+	if(SplitNameSpace_Deprecated(InNameSpacedPath.GetName(), &NameSpace, &Name, bFromEnd))
 	{
 		if(OutNameSpace)
 		{
@@ -2440,7 +2503,7 @@ void URigHierarchy::SanitizeName(FRigName& InOutName, bool bAllowNameSpaces)
 
 		if (!bGoodChar)
 		{
-			if(bAllowNameSpaces && C == ':')
+			if(bAllowNameSpaces && (C == FRigHierarchyModulePath::NamespaceSeparatorChar_Deprecated || C == FRigHierarchyModulePath::ModuleNameSuffixChar))
 			{
 				continue;
 			}
@@ -2634,12 +2697,13 @@ FRigName URigHierarchy::GetSafeNewName(const FRigName& InPotentialNewName, ERigE
 		const FControlRigExecuteContext& CRContext = ExecuteContext->GetPublicData<FControlRigExecuteContext>();
 		if(CRContext.IsRigModule())
 		{
-			FRigName LastSegmentName;
-			if(SplitNameSpace(SanitizedName, nullptr, &LastSegmentName, true))
+			FString LastSegmentName;
+			const FRigHierarchyModulePath ModulePath = SanitizedName.ToString();
+			if(ModulePath.Split(nullptr, &LastSegmentName))
 			{
 				SanitizedName = LastSegmentName;
 			}
-			SanitizedName = CRContext.GetRigModuleNameSpace() + SanitizedName.GetName();
+			SanitizedName = CRContext.GetRigModulePrefix() + SanitizedName.GetName();
 			bAllowNameSpaceWhenSanitizingName = true;
 		}
 	}
@@ -2774,30 +2838,23 @@ FRigName URigHierarchy::GetSafeNewComponentName(const FRigElementKey& InElementK
 	return FRigName(UniqueName);
 }
 
-FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, bool bIncludeNameSpace) const
+FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, bool bIncludeModuleName) const
 {
 	check(InElement);
 
-	if (const UModularRig* ModularRig = GetTypedOuter<UModularRig>())
-	{
-		const FString& ShortestPath = ModularRig->GetShortestDisplayPathForElement(InElement->GetKey(), false);
-		if (!ShortestPath.IsEmpty())
-		{
-			return FText::FromString(ShortestPath);
-		}
-	}
-
 	const FName& DisplayName = InElement->GetDisplayName();
 	FString DisplayNameString = DisplayName.ToString();
-	(void)SplitNameSpace(DisplayNameString, nullptr, &DisplayNameString);
 	
-	if(bIncludeNameSpace)
+	const FRigHierarchyModulePath ModulePath(DisplayNameString);
+	(void)ModulePath.Split(nullptr, &DisplayNameString);
+	
+	if(bIncludeModuleName)
 	{
-		const FName ModuleShortName = GetNameMetadata(InElement->Key, ShortModuleNameMetadataName, NAME_None);
-		if(!ModuleShortName.IsNone())
+		const FName ModuleName = GetNameMetadata(InElement->Key, ModuleMetadataName, NAME_None);
+		if(!ModuleName.IsNone())
 		{
-			const FString ModuleShortNameString = ModuleShortName.ToString();
-			const FString ModuleDisplayName = JoinNameSpace(ModuleShortNameString, DisplayNameString);
+			const FString ModuleNameString = ModuleName.ToString();
+			const FString ModuleDisplayName = FRigHierarchyModulePath(ModuleNameString, DisplayNameString);
 			return FText::FromString(ModuleDisplayName);
 		}
 	}
@@ -2805,11 +2862,11 @@ FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, bool 
 	return FText::FromString(*DisplayNameString);
 }
 
-FText URigHierarchy::GetDisplayNameForUI(const FRigElementKey& InKey, bool bIncludeNameSpace) const
+FText URigHierarchy::GetDisplayNameForUI(const FRigElementKey& InKey, bool bIncludeModuleName) const
 {
 	if(const FRigBaseElement* Element = Find(InKey))
 	{
-		return GetDisplayNameForUI(Element, bIncludeNameSpace);
+		return GetDisplayNameForUI(Element, bIncludeModuleName);
 	}
 	return FText();
 }
@@ -9435,6 +9492,197 @@ TArray<FString> URigHierarchy::ConnectorSettingsToPythonCommands(const FRigConne
 }
 
 #endif
+
+FRigElementKey URigHierarchy::PatchElementKeyInLookup(const FRigElementKey& InKey, const TMap<FRigHierarchyModulePath, FName>* InModulePathToName) const
+{
+	if(!InKey.IsValid())
+	{
+		return InKey;
+	}
+	if(const int32* Index = ElementIndexLookup.Find(InKey))
+	{
+		return Get(*Index)->GetKey();
+	}
+	
+	const FString NameString = InKey.Name.ToString();
+	if(!NameString.Contains(FRigHierarchyModulePath::NamespaceSeparator_Deprecated))
+	{
+		return InKey;
+	}
+
+	const TMap<FRigHierarchyModulePath, FName>* ModulePathToName = InModulePathToName;
+	if(ModulePathToName == nullptr)
+	{
+		const UModularRig* ModularRig = Cast<UModularRig>(GetOuter());
+		if(ModularRig == nullptr)
+		{
+			return InKey;
+		}
+		ModulePathToName = &ModularRig->GetModularRigModel().PreviousModulePaths;
+	}
+	
+	const FRigElementKey PatchedKey = InKey.ConvertToModuleNameFormat(ModulePathToName);
+	if(PatchedKey == InKey)
+	{
+		return InKey;
+	}
+
+	if(const int32* PatchedIndex = ElementIndexLookup.Find(PatchedKey))
+	{
+		const int32 Index = *PatchedIndex;
+		const_cast<URigHierarchy*>(this)->ElementIndexLookup.Add(InKey, Index);
+	}
+
+	return PatchedKey;
+}
+
+void URigHierarchy::PatchElementMetadata(const TMap<FRigHierarchyModulePath, FName>& InModulePathToName)
+{
+	bool bPerformedChange = false;
+	for(int32 Index = 0; Index < ElementMetadata.Num(); Index++)
+	{
+		FMetadataStorage& MetadataStorage = ElementMetadata[Index];
+		if(MetadataStorage.MetadataMap.IsEmpty())
+		{
+			continue;
+		}
+
+		bool bContainsNamespace = false;
+		for(const TPair<FName, FRigBaseMetadata*>& Pair : MetadataStorage.MetadataMap)
+		{
+			if(FRigHierarchyModulePath(Pair.Key).UsesNameSpaceFormat())
+			{
+				bContainsNamespace = true;
+				break;
+			}
+		}
+		
+		if(bContainsNamespace)
+		{
+			TMap<FName, FRigBaseMetadata*> OldMetadataMap;
+			Swap(OldMetadataMap, MetadataStorage.MetadataMap);
+
+			for(const TPair<FName, FRigBaseMetadata*>& Pair : MetadataStorage.MetadataMap)
+			{
+				FRigHierarchyModulePath ModulePath(Pair.Key);
+				if(ModulePath.ConvertToModuleNameFormatInline(&InModulePathToName))
+				{
+					MetadataStorage.MetadataMap.Add(*ModulePath.GetPath(), Pair.Value);
+					bPerformedChange = true;
+					continue;
+				}
+				MetadataStorage.MetadataMap.Add(Pair.Key, Pair.Value);
+			}
+		}
+
+		for(const TPair<FName, FRigBaseMetadata*>& Pair : MetadataStorage.MetadataMap)
+		{
+			if(Pair.Key == ModuleMetadataName && Pair.Value->GetType() == ERigMetadataType::Name)
+			{
+				FRigNameMetadata* NameMetadata = static_cast<FRigNameMetadata*>(Pair.Value);
+				const FName OldValueName = NameMetadata->GetValue();
+				if(const FName* ModuleName = InModulePathToName.Find((OldValueName.ToString())))
+				{
+					NameMetadata->SetValue(*ModuleName);
+					bPerformedChange = true;
+				}
+			}
+			else if(Pair.Value->GetType() == ERigMetadataType::RigElementKey)
+			{
+				FRigElementKeyMetadata* KeyMetadata = static_cast<FRigElementKeyMetadata*>(Pair.Value);
+				FRigElementKey ValueKey = KeyMetadata->GetValue();
+				if(ValueKey.ConvertToModuleNameFormatInline(&InModulePathToName))
+				{
+					KeyMetadata->SetValue(ValueKey);
+					bPerformedChange = true;
+				}
+			}
+			else if(Pair.Value->GetType() == ERigMetadataType::RigElementKeyArray)
+			{
+				FRigElementKeyArrayMetadata* KeyArrayMetadata = static_cast<FRigElementKeyArrayMetadata*>(Pair.Value);
+				TArray<FRigElementKey> ValueKeys = KeyArrayMetadata->GetValue();
+				for(FRigElementKey& ValueKey : ValueKeys)
+				{
+					if(ValueKey.ConvertToModuleNameFormatInline(&InModulePathToName))
+					{
+						bPerformedChange = true;
+					}
+				}
+				KeyArrayMetadata->SetValue(ValueKeys);
+			}
+		}
+	}
+
+	if(bPerformedChange)
+	{
+		MetadataVersion++;
+	}
+}
+
+void URigHierarchy::PatchModularRigComponentKeys(const TMap<FRigHierarchyModulePath, FName>& InModulePathToName)
+{
+	TMap<FRigHierarchyKey,FRigHierarchyKey> PatchedKeys;
+	for(FRigBaseElement* Element : Elements)
+	{
+		FRigElementKey PatchedKey = Element->GetKey();
+		if(PatchedKey.ConvertToModuleNameFormatInline(&InModulePathToName))
+		{
+			PatchedKeys.Add(Element->GetKey(), PatchedKey);
+			continue;
+		}
+
+		// resolve the element key in reverse
+		const FRigHierarchyModulePath ModulePath = Element->GetName();
+		if(ModulePath.UsesModuleNameFormat())
+		{
+			FString ModuleName,ElementName;
+			if(ModulePath.Split(&ModuleName, &ElementName))
+			{
+				if(const FRigHierarchyModulePath* OldModulePath = InModulePathToName.FindKey(*ModuleName))
+				{
+					const FString PathBasedName = JoinNameSpace_Deprecated(OldModulePath->GetPath(), ElementName);
+					PatchedKeys.Add(FRigElementKey(*PathBasedName, Element->GetType()), Element->GetKey());
+				}
+			}
+		}
+	}
+
+	for(FInstancedStruct& InstancedStruct : ElementComponents)
+	{
+		if(!InstancedStruct.IsValid())
+		{
+			continue;
+		}
+
+		FRigBaseComponent* Component = InstancedStruct.GetMutablePtr<FRigBaseComponent>();
+		const FRigElementKey PatchedKey = PatchElementKeyInLookup(Component->GetElementKey(), &InModulePathToName);
+		if(PatchedKey != Component->GetElementKey())
+		{
+			Modify();
+			
+			const FRigComponentKey OldKey = Component->Key;
+			Component->Key.ElementKey = PatchedKey;
+			const FRigComponentKey& NewKey = Component->Key;
+			PatchedKeys.Add(OldKey, NewKey);
+			ComponentIndexLookup.Remove(OldKey);
+			ComponentIndexLookup.Add(NewKey, Component->IndexInHierarchy);
+		}
+	}
+
+	for(FInstancedStruct& InstancedStruct : ElementComponents)
+	{
+		if(!InstancedStruct.IsValid())
+		{
+			continue;
+		}
+
+		FRigBaseComponent* Component = InstancedStruct.GetMutablePtr<FRigBaseComponent>();
+		for(const TPair<FRigHierarchyKey,FRigHierarchyKey>& Pair : PatchedKeys)
+		{
+			Component->OnRigHierarchyKeyChanged(Pair.Key, Pair.Value);
+		}
+	}
+}
 
 FRigHierarchyRedirectorGuard::FRigHierarchyRedirectorGuard(UControlRig* InControlRig)
 : Guard(InControlRig->GetHierarchy()->ElementKeyRedirector, &InControlRig->GetElementKeyRedirector())

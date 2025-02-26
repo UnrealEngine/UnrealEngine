@@ -155,22 +155,34 @@ struct FTransformParameterNameAndValue
 };
 
 /**
- * Structure representing an bool  parameter and it's associated animation curve.
+ * Structure representing a parameter name without a value
  */
 USTRUCT()
-struct FBoolParameterNameAndCurve
+struct FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
 
-	FBoolParameterNameAndCurve()
+	FBaseParameterNameAndValue()
+	: ParameterName(NAME_None)
 	{}
 
 	/** Creates a new FScalarParameterNameAndCurve for a specific scalar parameter. */
-	MOVIESCENETRACKS_API FBoolParameterNameAndCurve(FName InParameterName);
+	MOVIESCENETRACKS_API FBaseParameterNameAndValue(FName InParameterName)
+	: ParameterName(InParameterName)
+	{}
 
-	/** The name of the scalar parameter which is being animated. */
+	/** The name of the parameter which is being animated. */
 	UPROPERTY()
 	FName ParameterName;
+};
+
+/**
+ * Structure representing a bool parameter and it's associated animation curve.
+ */
+USTRUCT()
+struct FBoolParameterNameAndCurve : public FBaseParameterNameAndValue
+{
+	GENERATED_USTRUCT_BODY()
 
 	/** The curve which contains the animation data for the scalar parameter. */
 	UPROPERTY()
@@ -181,19 +193,9 @@ struct FBoolParameterNameAndCurve
  * Structure representing an animated scalar parameter and it's associated animation curve.
  */
 USTRUCT()
-struct FScalarParameterNameAndCurve
+struct FScalarParameterNameAndCurve : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
-
-	FScalarParameterNameAndCurve()
-	{}
-
-	/** Creates a new FScalarParameterNameAndCurve for a specific scalar parameter. */
-	MOVIESCENETRACKS_API FScalarParameterNameAndCurve(FName InParameterName);
-
-	/** The name of the scalar parameter which is being animated. */
-	UPROPERTY()
-	FName ParameterName;
 
 	/** The curve which contains the animation data for the scalar parameter. */
 	UPROPERTY()
@@ -204,19 +206,9 @@ struct FScalarParameterNameAndCurve
  * Structure representing an animated vector2D parameter and it's associated animation curve.
  */
 USTRUCT()
-struct FVector2DParameterNameAndCurves
+struct FVector2DParameterNameAndCurves : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
-
-	FVector2DParameterNameAndCurves()
-	{}
-
-	/** Creates a new FVectorParameterNameAndCurve for a specific vector parameter. */
-	MOVIESCENETRACKS_API FVector2DParameterNameAndCurves(FName InParameterName);
-
-	/** The name of the vector parameter which is being animated. */
-	UPROPERTY()
-	FName ParameterName;
 
 	/** The curve which contains the animation data for the x component of the vector parameter. */
 	UPROPERTY()
@@ -233,19 +225,9 @@ struct FVector2DParameterNameAndCurves
  * Structure representing an animated vector parameter and it's associated animation curve.
  */
 USTRUCT()
-struct FVectorParameterNameAndCurves
+struct FVectorParameterNameAndCurves : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
-
-	FVectorParameterNameAndCurves() 
-	{}
-
-	/** Creates a new FVectorParameterNameAndCurve for a specific vector parameter. */
-	MOVIESCENETRACKS_API FVectorParameterNameAndCurves(FName InParameterName);
-
-	/** The name of the vector parameter which is being animated. */
-	UPROPERTY()
-	FName ParameterName;
 
 	/** The curve which contains the animation data for the x component of the vector parameter. */
 	UPROPERTY()
@@ -265,19 +247,9 @@ struct FVectorParameterNameAndCurves
 * Structure representing an animated color parameter and it's associated animation curve.
 */
 USTRUCT()
-struct FColorParameterNameAndCurves
+struct FColorParameterNameAndCurves : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
-
-	FColorParameterNameAndCurves()
-	{}
-
-	/** Creates a new FVectorParameterNameAndCurve for a specific color parameter. */
-	MOVIESCENETRACKS_API FColorParameterNameAndCurves(FName InParameterName);
-
-	/** The name of the color parameter which is being animated. */
-	UPROPERTY()
-	FName ParameterName;
 
 	/** The curve which contains the animation data for the red component of the color parameter. */
 	UPROPERTY()
@@ -300,19 +272,9 @@ struct FColorParameterNameAndCurves
 * Structure representing an animated transform parameter and it's associated animation curve.
 */
 USTRUCT()
-struct FTransformParameterNameAndCurves
+struct FTransformParameterNameAndCurves : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
-
-	FTransformParameterNameAndCurves()
-	{}
-
-	/** Creates a new FVectorParameterNameAndCurve for a specific color parameter. */
-	MOVIESCENETRACKS_API FTransformParameterNameAndCurves(FName InParameterName);
-
-	/** The name of the transform  parameter which is being animated. */
-	UPROPERTY()
-	FName ParameterName;
 
 	/** Translation curves */
 	UPROPERTY()
