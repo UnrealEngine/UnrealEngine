@@ -5,10 +5,10 @@ import * as p4util from '../common/p4util';
 
 import { ContextualLogger } from "../common/logger";
 import { Recipients } from "../common/mailer";
-import { Change, coercePerforceWorkspace, ConflictedResolveNFile, EdgeServer, EditChangeOpts, EXCLUSIVE_CHECKOUT_REGEX, getRootDirectoryForBranch, IntegrationSource, IntegrationTarget, isExecP4Error, OpenedFileRecord, PerforceContext } from "../common/perforce";
+import { Change, coercePerforceWorkspace, ConflictedResolveNFile, EdgeServer, EditChangeOpts, ExclusiveFileDetails, EXCLUSIVE_CHECKOUT_REGEX, getRootDirectoryForBranch, IntegrationSource, IntegrationTarget, isExecP4Error, PerforceContext } from "../common/perforce";
 import { VersionReader } from "../common/version";
 import { EdgeBotInterface, IPCControls, ReconsiderArgs } from "./bot-interfaces";
-import { AlreadyIntegrated, Branch, ChangeInfo, ConflictingFile, ExclusiveFile, Failure, MergeAction, PendingChange } from "./branch-interfaces";
+import { AlreadyIntegrated, Branch, ChangeInfo, ConflictingFile, Failure, MergeAction, PendingChange } from "./branch-interfaces";
 import { EdgeOptions, IntegrationMethod } from "./branchdefs";
 import { PersistentConflict } from "./conflict-interfaces";
 import { BotEventTriggers } from "./events";
@@ -16,6 +16,7 @@ import { Gate } from "./gate";
 import { NodeBot } from "./nodebot";
 import { isUserAKnownBot, postMessageToChannel } from "./notifications";
 import { PerforceStatefulBot } from "./perforce-stateful-bot";
+import { getExclusiveLockOpenedsToRun } from "./roboargs";
 import { Context } from "./settings";
 import { SlackMessageStyles } from "./slack";
 import { PauseState } from "./state-interfaces";
@@ -23,7 +24,6 @@ import { BlockagePauseInfo, BlockagePauseInfoMinimal, EdgeStatusFields } from ".
 import { getIntegrationOwner } from "./targets";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 15 * 60
-const MAX_OPENED_COMMANDS_TO_ISSUE = 100
 const JIRA_REGEX = /^\s*#jira\s+(.*)/i
 
 // type ResolveResultDetail = 'quick' | 'detailed'
@@ -258,30 +258,21 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 	private async analyzeIntegrationError(errors: string[]) {
 		
-		const results: ExclusiveFile[] = []
-		const openedRequests: [RegExpMatchArray, Promise<OpenedFileRecord[]>, boolean][] = []
+		let results: ExclusiveFileDetails[] = []
+		let paths = []
 		for (const err of errors) {
 			const match = err.match(EXCLUSIVE_CHECKOUT_REGEX)
 			if (match) {
-				if (openedRequests.length < MAX_OPENED_COMMANDS_TO_ISSUE) {
-					openedRequests.push([match, this.p4.opened(null, match[1] + match[2], true), true])
+				if (paths.length < getExclusiveLockOpenedsToRun()) {
+					paths.push({depotPath: match[1] + match[2], name: match[2]})
 				} else {
 					results.push({depotPath: match[1] + match[2], name: match[2], user: "", client: ""})
 				}
 			}
 		}
 
-		for (const [match, request, exclusive] of openedRequests) {
-			const recs = await request
-			if (recs.length > 0) {
-				// should only be one, since we're looking for exclusive check-out errors
-				results.push({depotPath: match[1] + match[2], name: match[2], user: recs[0].user, client: recs[0].client})
-			} else if (exclusive && openedRequests.length < MAX_OPENED_COMMANDS_TO_ISSUE) {
-				// if we failed to find it as an exclusive check-out, try as non-exclusive which will find adds
-				openedRequests.push([match, this.p4.opened(null, match[1] + match[2]), false])
-			} else  {
-				results.push({depotPath: match[1] + match[2], name: match[2], user: "", client: ""})
-			}
+		if (paths.length > 0) {
+			results = [...(await this.p4.getOpenedDetails(paths)),...results]
 		}
 
 		return results

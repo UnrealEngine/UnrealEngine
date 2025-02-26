@@ -5,7 +5,8 @@ import { Args } from '../common/args';
 import { Badge } from '../common/badge';
 import { Random, setDefault } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
-import { Blockage, Branch, BranchArg, ExclusiveFile, ExclusiveLockInfo, ForcedCl, MergeAction, NodeOpUrlGenerator, resolveBranchArg } from './branch-interfaces';
+import { ExclusiveFileDetails } from '../common/perforce';
+import { Blockage, Branch, BranchArg,  ExclusiveLockInfo, ForcedCl, MergeAction, NodeOpUrlGenerator, resolveBranchArg } from './branch-interfaces';
 import { PersistentConflict, Resolution } from './conflict-interfaces';
 import { BotEventHandler, BotEvents } from './events';
 import { NodeBot } from './nodebot';
@@ -598,7 +599,7 @@ export class BotNotifications implements BotEventHandler {
 			if (isNew && blockage.failure.kind === 'Exclusive check-out') {
 				const exclusiveLockInfo = blockage.failure.additionalInfo as ExclusiveLockInfo
 
-				let authorDict = new Map<string, ExclusiveFile[]>()
+				let authorDict = new Map<string, ExclusiveFileDetails[]>()
 				for (const file of exclusiveLockInfo.exclusiveFiles) {
 					setDefault(authorDict, file.user.toLowerCase(), []).push(file)
 				}

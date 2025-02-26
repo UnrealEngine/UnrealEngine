@@ -23,6 +23,7 @@ import { NodeBot } from './nodebot';
 import { roboAnalytics, setGlobalAnalytics } from './roboanalytics';
 import { RoboServer } from './roboserver';
 import { notificationsInit } from './notifications'
+import { roboArgsInit } from './roboargs'
 import { settingsInit } from './settings'
 import { Vault } from './vault'
 import * as Preview from './preview'
@@ -145,6 +146,15 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: false
 	},
 
+	exclusiveLockOpenedsToRun: {
+		match: /^-exclusiveLockOpenedsToRun=([0-9]+)$/,
+		env: 'ROBO_EXCLUSIVE_LOCK_OPENEDS_TO_RUN',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 100
+	},
+
 	// Sentry environment designation -- use 'PROD' to enable Sentry bug tracking
 	epicEnv: {
 		match: /^(-epicEnv)$/,
@@ -213,6 +223,7 @@ const args = maybeNullArgs!
 
 const vault = new Vault(args.vault)
 notificationsInit(args, vault)
+roboArgsInit(args)
 settingsInit(args)
 Preview.init(args.branchSpecsRootPath)
 

@@ -77,6 +77,13 @@ export interface OpenedFileRecord {
 	movedFile?: string
 }
 
+export interface ExclusiveFileDetails {
+	depotPath: string
+	name: string
+	user: string
+	client: string
+}
+
 interface DescribeEntry {
 	depotFile: string
 	action: string
@@ -1476,6 +1483,32 @@ export class PerforceContext {
 	// output format is just error or not
 	deleteCl(roboWorkspace: RoboWorkspace, changelist: number, edgeServerAddress?: string) {
 		return this._execP4(roboWorkspace, ["change", "-d", changelist.toString()], {serverAddress: edgeServerAddress});
+	}
+
+	async getOpenedDetails(paths: {depotPath: string, name: string}[]) {
+		const results: ExclusiveFileDetails[] = []
+		const openedRequests: [{depotPath: string, name: string}, Promise<OpenedFileRecord[]>, boolean][] = []
+		for (const path of paths) {
+			openedRequests.push([path, this.opened(null, path.depotPath, true), true])
+		}
+
+		const failedResults: ExclusiveFileDetails[] = []
+		for (const [path, request, exclusive] of openedRequests) {
+			const recs = await request
+			if (recs.length > 0) {
+				// should only be one, since we're looking for exclusive check-out errors
+				results.push({depotPath: path.depotPath, name: path.name, user: recs[0].user, client: recs[0].client})
+			} else if (exclusive) {
+				// if we failed to find it as an exclusive check-out, try as non-exclusive which will find adds
+				openedRequests.push([path, this.opened(null, path.depotPath), false])
+			} else {
+				this.logger.warn(`Failed to get the opened status of ${path.depotPath}`)
+				failedResults.push({depotPath: path.depotPath, name: path.name, user: "", client: ""})
+			}
+		}
+		results.push(...failedResults)
+
+		return results
 	}
 
 	// run p4 'opened' command: lists files in changelist with details of edit state (e.g. if a copy, provides source path)

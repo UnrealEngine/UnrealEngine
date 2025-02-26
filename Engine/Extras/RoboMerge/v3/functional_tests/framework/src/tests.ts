@@ -15,6 +15,7 @@ import { EdgeIndependence } from './tests/edge-independence'
 import { EdgeInitialCl } from './tests/edge-initial-cl'
 import { ExclusiveCheckout } from './tests/exclusive-checkout'
 import { ExclusiveCheckoutUnlock } from './tests/exclusive-checkout-unlock'
+import { ExclusiveCheckoutUnlockMultiple } from './tests/exclusive-checkout-unlock-multiple'
 import { ExcludeAuthors } from './tests/exclude-authors'
 import { ExcludeAuthorsPerEdge } from './tests/exclude-authors-per-edge'
 import { ExcludeDescriptions } from './tests/exclude-descriptions'
@@ -223,9 +224,10 @@ async function go() {
 		new PostToAdditionalChannel(p4),
 		new BranchspecTest(p4),
 		new ExclusiveCheckoutUnlock(p4),
-		new ExcludeDescriptions(p4),
-		new ExcludeDescriptionsPerEdge(p4), // 50
+		new ExclusiveCheckoutUnlockMultiple(p4),
+		new ExcludeDescriptions(p4), // 50
 
+		new ExcludeDescriptionsPerEdge(p4),
 		new SkipIfUnchanged(p4)
 	]
 

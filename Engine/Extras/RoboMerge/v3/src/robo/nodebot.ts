@@ -5,7 +5,7 @@ import * as p4util from '../common/p4util';
 import { _nextTick } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
 import { Mailer, MailParams, Recipients } from '../common/mailer';
-import { Change, ConflictedResolveNFile, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
+import { Change, ConflictedResolveNFile, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
 import { IPCControls, NodeBotInterface, QueuedChange, ReconsiderArgs } from './bot-interfaces';
 import { ApprovalOptions, BotConfig, EdgeOptions, NodeOptions } from './branchdefs'
 import { BlockagePauseInfo, BranchStatus } from './status-types';
@@ -17,6 +17,7 @@ import { BotEventTriggers } from './events';
 import { GraphBot } from './graphbot';
 import { getPingTarget, isUserSlackGroup, makeClLink, SlackMessages } from './notifications';
 import { PerforceStatefulBot } from './perforce-stateful-bot';
+import { getExclusiveLockOpenedsToRun } from './roboargs';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
 import { Context } from './settings';
 import { SlackFile, SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
@@ -1074,10 +1075,22 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 		if (conflict.kind !== 'Exclusive check-out') {
 			return { success: false, message: `Unlock only usable when edge is blocked by exclusive check-out ${targetBranch.name}. ` + 
-				`If you thinks this is an error, contact Robomerge support.` }
+				`If you think this is an error, contact Robomerge support.` }
 		}
 
-		return { success: true, validRequest: true, message: "Unlock verified", lockedFiles: blockageInfo.additionalInfo.exclusiveFiles}
+		// Verify that we have the client/user information for all locked files
+		let lockedFiles: ExclusiveFileDetails[] = blockageInfo.additionalInfo.exclusiveFiles
+		if (lockedFiles.length > getExclusiveLockOpenedsToRun()) {
+			lockedFiles = [...lockedFiles.slice(0,getExclusiveLockOpenedsToRun()), ...(await this.p4.getOpenedDetails(lockedFiles.slice(getExclusiveLockOpenedsToRun())))]
+		}
+
+		const unknownClients = lockedFiles.filter((file) => file.client.length == 0)
+		if (unknownClients.length > 0) {
+			this.logger.warn(`Unable to determine owning client for locked files:\n${unknownClients.map((file) => file.client).join("\n")}`)
+			return { success: false, message: "Unable to determine owning client for locked files" }
+		}
+
+		return { success: true, validRequest: true, message: "Unlock verified", lockedFiles}
 	}
 
 	// First, re-verify the unlock request
