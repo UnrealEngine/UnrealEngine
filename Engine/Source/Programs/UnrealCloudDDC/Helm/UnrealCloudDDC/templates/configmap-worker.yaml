@@ -108,14 +108,14 @@ ConsistencyCheck:
 {{ $config.ConsistencyCheck | toYaml | nindent 2 }}
 {{- end }}
 
-{{- if $config.GC }}
-GC: 
-{{ $config.GC | toYaml | nindent 2 }}
-
 {{- if $config.CacheRef }}
 CacheRef:
 {{ $config.CacheRef | toYaml | nindent 2 }}
 {{- end }}
+
+{{- if $config.GC }}
+GC: 
+{{ $config.GC | toYaml | nindent 2 }}
 
 {{- if or ($worker.persistence.enabled) ($worker.persistence.volume) }}
   RunFilesystemCleanup: true
@@ -125,6 +125,11 @@ CacheRef:
 {{- if $config.Snapshot }}
 Snapshot: 
 {{ $config.Snapshot | toYaml | nindent 2 }}
+{{- end }}
+
+{{- if $config.PayloadBuffering }}
+PayloadBuffering: 
+{{ $config.PayloadBuffering | toYaml | nindent 2 }}
 {{- end }}
 
 {{- if and (.Values.global.cloudProvider) (eq .Values.global.cloudProvider "Azure") }}

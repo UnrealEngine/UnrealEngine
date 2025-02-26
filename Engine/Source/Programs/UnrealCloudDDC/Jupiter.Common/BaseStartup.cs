@@ -92,7 +92,6 @@ namespace Jupiter
 			services.AddOptions<ServiceAccountAuthOptions>().Bind(Configuration.GetSection("ServiceAccounts")).ValidateDataAnnotations();
 
 			services.AddOptions<JupiterSettings>().Bind(Configuration.GetSection("Jupiter")).ValidateDataAnnotations();
-			services.AddOptions<BufferedPayloadOptions>().Bind(Configuration.GetSection("Jupiter")).ValidateDataAnnotations();
 			services.AddOptions<NamespaceSettings>().Bind(Configuration.GetSection("Namespaces")).ValidateDataAnnotations();
 
 			services.AddSingleton(typeof(INamespacePolicyResolver), typeof(NamespacePolicyResolver));

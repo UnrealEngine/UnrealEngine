@@ -157,6 +157,11 @@ Scylla:
 {{ $config.Scylla | toYaml | nindent 2 }}
 {{- end }}
 
+{{- if $config.PayloadBuffering }}
+PayloadBuffering: 
+{{ $config.PayloadBuffering | toYaml | nindent 2 }}
+{{- end }}
+
 {{- if $config.Metrics }}
 Metrics: 
 {{ $config.Metrics | toYaml | nindent 2 }}
