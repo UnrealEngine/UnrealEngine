@@ -201,6 +201,17 @@ struct TStreamableHandleContextData : public FStreamableHandleContextDataBase
 	}
 };
 
+/** EXPERIMENTAL - download priority */
+enum class EStreamableDownloadPriority : uint8
+{
+	/** Below normal priority. */
+	Low,
+	/** Normal priority. */
+	Normal,
+	/** Above normal priority. */
+	High
+};
+
 /** A handle to a synchronous or async load. As long as the handle is Active, loaded assets will stay in memory */
 struct FStreamableHandle : public TSharedFromThis<FStreamableHandle>
 {
@@ -299,6 +310,15 @@ struct FStreamableHandle : public TSharedFromThis<FStreamableHandle>
 	{
 		return Priority;
 	}
+
+	/** Returns download priority. Only valid if a download has been requested and is not yet complete. */
+	ENGINE_API TOptional<EStreamableDownloadPriority> GetDownloadPriority() const;
+
+	/** 
+	 * Set download priority. Only valid if a download has been requested and is not yet complete. 
+	 * @return true if the priority could be set.
+	 */
+	ENGINE_API bool SetDownloadPriority(EStreamableDownloadPriority Priority);
 
 	/**
 	 * Release this handle. This can be called from normal gameplay code to indicate that the loaded assets are no longer needed
@@ -674,16 +694,6 @@ namespace UE::StreamableManager
 	// Priority to try and load immediately
 	static constexpr TAsyncLoadPriority AsyncLoadHighPriority = 100;
 }
-
-enum class EStreamableDownloadPriority : uint8
-{
-	/** Below normal priority. */
-	Low,
-	/** Normal priority. */
-	Normal,
-	/** Above normal priority. */
-	High
-};
 
 /** EXPERIMENTAL -  Additional parameters for downloading packages */
 struct FStreamableDownloadParams

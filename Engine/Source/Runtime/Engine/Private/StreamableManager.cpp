@@ -380,6 +380,22 @@ TStreamableHandleContextDataTypeID FStreamableHandleContextDataBase::AllocateCla
 
 namespace UE::StreamableManager::Private
 {
+	static UE::IoStore::EOnDemandInstallPriority GetOnDemandInstallPriority(EStreamableDownloadPriority Priority)
+	{
+		UE::IoStore::EOnDemandInstallPriority OutPriority = UE::IoStore::EOnDemandInstallPriority::Normal;
+		switch (Priority)
+		{
+		case EStreamableDownloadPriority::Low:
+			OutPriority = UE::IoStore::EOnDemandInstallPriority::Low;
+			break;
+		case EStreamableDownloadPriority::High:
+			OutPriority = UE::IoStore::EOnDemandInstallPriority::High;
+			break;
+		}
+
+		return OutPriority;
+	}
+
 	// self-deleting context for managing package downloads for a load request
 	struct FDownloadContext
 	{
@@ -459,16 +475,7 @@ namespace UE::StreamableManager::Private
 				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			}
 
-			InstallArgs.Priority = UE::IoStore::EOnDemandInstallPriority::Normal;
-			switch (Priority)
-			{
-			case EStreamableDownloadPriority::Low:
-				InstallArgs.Priority = UE::IoStore::EOnDemandInstallPriority::Low;
-				break;
-			case EStreamableDownloadPriority::High:
-				InstallArgs.Priority = UE::IoStore::EOnDemandInstallPriority::High;
-				break;
-			}
+			InstallArgs.Priority = GetOnDemandInstallPriority(Priority);
 
 			InstallRequest = IoStore->Install(MoveTemp(InstallArgs),
 				[WeakOwningHandle = OwningHandle.ToWeakPtr()](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
@@ -749,6 +756,30 @@ void FStreamableHandle::SetDebugNameIfEmptyOrDefault(const FString& NewName)
 	{
 		DebugName = NewName;
 	}
+}
+
+TOptional<EStreamableDownloadPriority> FStreamableHandle::GetDownloadPriority() const
+{
+	if (IsActive() && DownloadContext)
+	{
+		return DownloadContext->Priority;
+	}
+
+	return {};
+}
+
+bool FStreamableHandle::SetDownloadPriority(EStreamableDownloadPriority InPriority)
+{
+	if (IsActive() && DownloadContext)
+	{
+		DownloadContext->Priority = InPriority;
+		DownloadContext->InstallRequest.UpdatePriority(
+			UE::StreamableManager::Private::GetOnDemandInstallPriority(InPriority));
+
+		return true;
+	}
+
+	return false;
 }
 
 void FStreamableHandle::GetRequestedAssets(TArray<FSoftObjectPath>& AssetList, bool bIncludeChildren /*= true*/) const
