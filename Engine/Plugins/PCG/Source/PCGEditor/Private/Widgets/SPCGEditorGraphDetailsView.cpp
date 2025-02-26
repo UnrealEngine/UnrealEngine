@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/SPCGEditorGraphDetailsView.h"
+#include "SPCGEditorGraphDetailsView.h"
 
 #include "PCGGraph.h"
 #include "PCGNode.h"
@@ -20,7 +20,6 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -59,7 +58,7 @@ namespace PCGEditorGraphDetailsView
 	}
 }
 
-class FPCGDebugDetailsExtension final : public IDetailPropertyExtensionHandler
+class FPCGDebugDetailsExtension : public IDetailPropertyExtensionHandler
 {
 	virtual bool IsPropertyExtendable(const UClass* InObjectClass, const IPropertyHandle& PropertyHandle) const override
 	{
@@ -151,7 +150,7 @@ void SPCGEditorGraphDetailsView::Construct(const FArguments& InArgs)
 
 	DetailsView->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateSP(this, &SPCGEditorGraphDetailsView::IsReadOnlyProperty));
 	DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SPCGEditorGraphDetailsView::IsVisibleProperty));
-	const TSharedRef<FPCGDebugDetailsExtension> DebugDetailsExtension = MakeShared<FPCGDebugDetailsExtension>();
+	TSharedRef<FPCGDebugDetailsExtension> DebugDetailsExtension = MakeShared<FPCGDebugDetailsExtension>();
 	DetailsView->SetExtensionHandler(DebugDetailsExtension);
 
 	ChildSlot
@@ -200,48 +199,6 @@ void SPCGEditorGraphDetailsView::Construct(const FArguments& InArgs)
 		+SVerticalBox::Slot()
 		[
 			DetailsView.ToSharedRef()
-		]
-		// UE_DEPRECATED(5.6, "The graph parameters have moved to their own panel.")
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(10)
-		[
-			SNew(SSeparator)
-		]
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.3)
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			.Padding(15, 0, 0, 0)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("GraphParamsHaveNewPanel", "Graph Parameters have a new panel. "))
-				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.ItalicFont")))
-				.ShadowColorAndOpacity(FLinearColor::Black)
-			]
-			+ SHorizontalBox::Slot()
-			.FillWidth(1)
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(10, 0, 10, 0)
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.Text(LOCTEXT("OpenGraphParamButtonText", "Open"))
-				.OnClicked_Lambda([this]
-				{
-					if (const FPCGEditor* Editor = EditorPtr.Pin().Get())
-					{
-						Editor->BringFocusToPanel(EPCGEditorPanel::UserParams);
-					}
-
-					return FReply::Handled();
-				})
-			]
 		]
 	];
 }
@@ -413,7 +370,7 @@ bool SPCGEditorGraphDetailsView::IsVisibleProperty(const FPropertyAndParent& InP
 	// Currently never hide anything from the graph settings
 	if (InPropertyAndParent.Objects.Num() == 1 && Cast<UPCGGraph>(InPropertyAndParent.Objects[0]))
 	{
-		return InPropertyAndParent.Property.GetFName() != UPCGGraph::GetUserParameterPropertyName();
+		return true;
 	}
 
 	// Always hide asset info information

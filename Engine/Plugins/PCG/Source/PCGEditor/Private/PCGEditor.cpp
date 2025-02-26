@@ -31,7 +31,6 @@
 #include "Widgets/SPCGEditorGraphFind.h"
 #include "Widgets/SPCGEditorGraphLogView.h"
 #include "Widgets/SPCGEditorGraphNodePalette.h"
-#include "Widgets/SPCGEditorGraphParamsView.h"
 #include "Widgets/SPCGEditorGraphProfilingView.h"
 #include "Nodes/PCGEditorGraphNode.h"
 #include "Nodes/PCGEditorGraphNodeInput.h"
@@ -45,7 +44,6 @@
 #include "GraphEditorActions.h"
 #include "IAssetTools.h"
 #include "LevelEditor.h"
-#include "PropertyPath.h"
 #include "ScopedTransaction.h"
 #include "ShaderCore.h"
 #include "SNodePanel.h"
@@ -91,7 +89,6 @@ namespace FPCGEditor_private
 	const FName ProfilingID = FName(TEXT("Profiling"));
 	const FName LogID = FName(TEXT("Log"));
 	const FName NodeSourceID = FName(TEXT("NodeSource"));
-	const FName UserParamsID = FName(TEXT("UserParams"));
 }
 
 UPCGEditorGraph* FPCGEditor::GetPCGEditorGraph(UPCGGraph* InGraph)
@@ -144,7 +141,6 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	ProfilingWidget = CreateProfilingWidget();
 	LogWidget = CreateLogWidget();
 	NodeSourceWidget = CreateNodeSourceWidget();
-	UserParamsWidget = CreateGraphParamsWidget();
 
 	BindCommands();
 	RegisterToolbar();
@@ -490,72 +486,6 @@ void FPCGEditor::JumpToNode(const UPCGNode* InNode)
 	}
 }
 
-void FPCGEditor::BringFocusToPanel(const EPCGEditorPanel Panel) const
-{
-	FName TabName = NAME_None;
-
-	switch (Panel)
-	{
-		case EPCGEditorPanel::Attributes1:
-			TabName = FPCGEditor_private::AttributesID[0];
-			break;
-		case EPCGEditorPanel::Attributes2:
-			TabName = FPCGEditor_private::AttributesID[1];
-			break;
-		case EPCGEditorPanel::Attributes3:
-			TabName = FPCGEditor_private::AttributesID[2];
-			break;
-		case EPCGEditorPanel::Attributes4:
-			TabName = FPCGEditor_private::AttributesID[3];
-			break;
-		case EPCGEditorPanel::DebugObjectTree:
-			TabName = FPCGEditor_private::DebugObjectID;
-			break;
-		case EPCGEditorPanel::Determinism:
-			TabName = FPCGEditor_private::DeterminismID;
-			break;
-		case EPCGEditorPanel::Find:
-			TabName = FPCGEditor_private::FindID;
-			break;
-		case EPCGEditorPanel::GraphEditor:
-			TabName = FPCGEditor_private::GraphEditorID;
-			break;
-		case EPCGEditorPanel::Log:
-			TabName = FPCGEditor_private::LogID;
-			break;
-		case EPCGEditorPanel::NodePalette:
-			TabName = FPCGEditor_private::PaletteID;
-			break;
-		case EPCGEditorPanel::NodeSource:
-			TabName = FPCGEditor_private::NodeSourceID;
-			break;
-		case EPCGEditorPanel::Profiling:
-			TabName = FPCGEditor_private::ProfilingID;
-			break;
-		case EPCGEditorPanel::PropertyDetails1:
-			TabName = FPCGEditor_private::PropertyDetailsID[0];
-			break;
-		case EPCGEditorPanel::PropertyDetails2:
-			TabName = FPCGEditor_private::PropertyDetailsID[1];
-			break;
-		case EPCGEditorPanel::PropertyDetails3:
-			TabName = FPCGEditor_private::PropertyDetailsID[2];
-			break;
-		case EPCGEditorPanel::PropertyDetails4:
-			TabName = FPCGEditor_private::PropertyDetailsID[3];
-			break;
-		case EPCGEditorPanel::UserParams:
-			TabName = FPCGEditor_private::UserParamsID;
-			break;
-	}
-
-	if (TabName != NAME_None)
-	{
-		const TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(TabName);
-		Tab->FlashTab();
-	}
-}
-
 void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
 	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_PCGEditor", "PCG Editor"));
@@ -629,10 +559,6 @@ void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager
 	InTabManager->RegisterTabSpawner(FPCGEditor_private::NodeSourceID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_NodeSource))
 		.SetDisplayName(LOCTEXT("NodeSourceTab", "Node Source Editor"))
 		.SetGroup(WorkspaceMenuCategoryRef);
-
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::UserParamsID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_UserParams))
-		.SetDisplayName(LOCTEXT("UserParamsTab", "Graph Parameters"))
-		.SetGroup(WorkspaceMenuCategoryRef);
 }
 
 void FPCGEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -653,7 +579,6 @@ void FPCGEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTa
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ProfilingID);
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::LogID);
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::NodeSourceID);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::UserParamsID);
 
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 }
@@ -2841,11 +2766,6 @@ TSharedRef<SPCGEditorNodeSource> FPCGEditor::CreateNodeSourceWidget()
 	return SNew(SPCGEditorNodeSource, SharedThis(this));
 }
 
-TSharedRef<SPCGEditorGraphUserParametersView> FPCGEditor::CreateGraphParamsWidget()
-{
-	return SNew(SPCGEditorGraphUserParametersView, SharedThis(this));
-}
-
 void FPCGEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelection)
 {
 	TArray<TWeakObjectPtr<UObject>> SelectedObjects;
@@ -3235,16 +3155,6 @@ TSharedRef<SDockTab> FPCGEditor::SpawnTab_NodeSource(const FSpawnTabArgs& Args)
 		.TabColorScale(GetTabColorScale())
 		[
 			NodeSourceWidget.ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_UserParams(const FSpawnTabArgs& Args)
-{
-	return SNew(SDockTab)
-		.Label(LOCTEXT("PCGUserParams", "Graph Parameters"))
-		.TabColorScale(GetTabColorScale())
-		[
-			UserParamsWidget.ToSharedRef()
 		];
 }
 

@@ -23,7 +23,6 @@ class SPCGEditorGraphLogView;
 class SPCGEditorGraphNodePalette;
 class SPCGEditorGraphProfilingView;
 class SPCGEditorNodeSource;
-class SPCGEditorGraphUserParametersView;
 class UEdGraphNode;
 class UPCGComponent;
 class UPCGEditorGraph;
@@ -33,27 +32,6 @@ struct FPCGCompilerDiagnostics;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnInspectedStackChanged, const FPCGStack&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnInspectedNodeChanged, UPCGEditorGraphNodeBase*);
-
-enum class EPCGEditorPanel
-{
-	Attributes1,
-	Attributes2,
-	Attributes3,
-	Attributes4,
-	DebugObjectTree,
-	Determinism,
-	Find,
-	GraphEditor,
-	Log,
-	NodePalette,
-	NodeSource,
-	Profiling,
-	PropertyDetails1,
-	PropertyDetails2,
-	PropertyDetails3,
-	PropertyDetails4,
-	UserParams
-};
 
 class FPCGEditor : public FAssetEditorToolkit, public FGCObject, public FSelfRegisteringEditorUndoClient
 {
@@ -90,9 +68,6 @@ public:
 	/** Focus the graph view on a specific node */
 	void JumpToNode(const UEdGraphNode* InNode);
 	void JumpToNode(const UPCGNode* InNode);
-
-	/** Focuses the user on a specific Details View panel and flashes the tab. */
-	void BringFocusToPanel(EPCGEditorPanel Panel) const;
 
 	/** Helper to get to the subsystem. */
 	static class UPCGSubsystem* GetSubsystem();
@@ -349,9 +324,6 @@ private:
 	/** Create a new node source editor tab widget */
 	TSharedRef<SPCGEditorNodeSource> CreateNodeSourceWidget();
 
-	/** Create a new user graph parameters tab widget */
-	TSharedRef<SPCGEditorGraphUserParametersView> CreateGraphParamsWidget();
-
 	/** Called when the selection changes in the GraphEditor */
 	void OnSelectedNodesChanged(const TSet<UObject*>& NewSelection);
 
@@ -408,7 +380,6 @@ private:
 	TSharedRef<SDockTab> SpawnTab_Profiling(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Log(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_NodeSource(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_UserParams(const FSpawnTabArgs& Args);
 
 	FText GetDetailsTabLabel(int DetailsIndex);
 	FText GetDetailsViewObjectName(int DetailsIndex);
@@ -424,7 +395,6 @@ private:
 	TSharedPtr<SPCGEditorGraphProfilingView> ProfilingWidget;
 	TSharedPtr<SPCGEditorGraphLogView> LogWidget;
 	TSharedPtr<SPCGEditorNodeSource> NodeSourceWidget;
-	TSharedPtr<SPCGEditorGraphUserParametersView> UserParamsWidget;
 
 	TSharedPtr<FUICommandList> GraphEditorCommands;
 
