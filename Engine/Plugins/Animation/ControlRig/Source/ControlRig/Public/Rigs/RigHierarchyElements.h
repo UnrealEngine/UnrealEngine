@@ -1775,6 +1775,10 @@ struct CONTROLRIG_API FRigControlElement final : public FRigMultiParentElement
 		{
 			return false;
 		}
+		if (Settings.AnimationType == ERigControlAnimationType::ProxyControl)
+		{
+			return false;
+		}
 		return true;
 	}
 

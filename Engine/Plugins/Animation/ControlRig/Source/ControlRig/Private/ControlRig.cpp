@@ -495,6 +495,12 @@ void UControlRig::Evaluate_AnyThread()
 				}
 			}
 		}
+
+		// Interaction solve
+		if (InteractionType != (uint8)EControlRigInteractionType::None)
+		{
+			Execute(FRigUnit_InteractionExecution::EventName);
+		}
 		
 		// Forward solve
 		{
