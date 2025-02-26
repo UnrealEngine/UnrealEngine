@@ -737,9 +737,148 @@ struct FStateTreeTest_RecursiveLinkedAsset : FStateTreeTestBase
 		return true;
 	}
 };
-
-
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_RecursiveLinkedAsset, "System.StateTree.LinkedAsset.RecursiveLinkedAsset");
+
+struct FStateTreeTest_LinkedAssetTransitionSameTick : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Tree 1
+		//	Root
+		//		State1 -> Delay 1 -> StateLinkedTree1
+		//		LinkState2 (Tree2) -> Next
+		//		State3 -> Root
+		//Tree 2
+		//	Root
+		//		State1 -> Succeeded
+
+		UStateTree& StateTree2 = NewStateTree();
+		UStateTreeState* Root2 = nullptr;
+		// Asset 2
+		{
+			UStateTreeEditorData& EditorData2 = *Cast<UStateTreeEditorData>(StateTree2.EditorData);
+			Root2 = &EditorData2.AddSubTree("Tree2StateRoot");
+
+			{
+				UStateTreeState& C1 = Root2->AddChildState("Tree2State1", EStateTreeStateType::State);
+				C1.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::Succeeded);
+			}
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree2);
+			AITEST_TRUE("StateTree should not compiled", bResult);
+		}
+		// Asset 1
+		UStateTree& StateTree1 = NewStateTree();
+		{
+			UStateTreeState* Root1 = nullptr;
+			{
+				UStateTreeEditorData& EditorData1 = *Cast<UStateTreeEditorData>(StateTree1.EditorData);
+				Root1 = &EditorData1.AddSubTree("Tree1StateRoot");
+
+				FStateTreeCompilerLog Log;
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree1);
+				AITEST_TRUE("StateTree 1 should get compiled", bResult);
+			}
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = Root1->AddTask<FTestTask_PrintValue>("Tree1StateRootTask1");
+				Task1.GetInstanceData().Value = 100;
+			}
+			{
+				UStateTreeState& State1 = Root1->AddChildState("Tree1State1", EStateTreeStateType::State);
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task = State1.AddTask<FTestTask_PrintValue>("Tree1State1Task1");
+				Task.GetInstanceData().Value = 101;
+				Task.GetInstanceData().TickRunStatus = EStateTreeRunStatus::Succeeded;
+				State1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextState);
+			}
+			{
+				UStateTreeState& LinkState2 = Root1->AddChildState("Tree1State2LinkedTree2", EStateTreeStateType::LinkedAsset);
+				LinkState2.SetLinkedStateAsset(&StateTree2);
+				LinkState2.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
+			}
+			{
+				UStateTreeState& State3 = Root1->AddChildState("Tree1State3", EStateTreeStateType::State);
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task = State3.AddTask<FTestTask_PrintValue>("Tree1State3Task1");
+				Task.GetInstanceData().Value = 103;
+				FStateTreeTransition& Transition = State3.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, Root1);
+				Transition.bDelayTransition = true;
+				Transition.DelayDuration = 1.0f;
+			}
+
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree1);
+			AITEST_TRUE("StateTree should get compiled", bResult);
+		}
+
+		// Run test
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+			{
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE("StateTree should init", bInitSucceeded);
+			}
+
+			{
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1State1"));
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1StateRootTask1", TEXT("EnterState100"));
+				AITEST_TRUE(TEXT("Start should enter Tree1StateRootTask1"), LogOrder);
+				LogOrder = LogOrder.Then("Tree1State1Task1", TEXT("EnterState101"));
+				AITEST_TRUE(TEXT("Start should enter Tree1State1"), LogOrder);
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.01f);
+				AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1State2LinkedTree2", "Tree2StateRoot", "Tree2State1"));
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1StateRootTask1", TEXT("Tick100"));
+				AITEST_TRUE(TEXT("Start should tick Tree1StateRootTask1"), LogOrder);
+				LogOrder = LogOrder.Then("Tree1State1Task1", TEXT("Tick101"));
+				AITEST_TRUE(TEXT("Start should tick Tree1State1"), LogOrder);
+				LogOrder = LogOrder.Then("Tree1State1Task1", TEXT("ExitState101"));
+				AITEST_TRUE(TEXT("Start should exit Tree1State1"), LogOrder);
+				Exec.LogClear();
+			}
+			//Tree2State1 -> Succeeded should transition to Tree1State3
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.01f);
+				AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1State3"));
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1StateRootTask1", TEXT("Tick100"));
+				AITEST_TRUE(TEXT("Start should tick Tree1StateRootTask1"), LogOrder);
+				LogOrder = LogOrder.Then("Tree1State3Task1", TEXT("EnterState103"));
+				AITEST_TRUE(TEXT("Start should enter Tree1State3"), LogOrder);
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.01f);
+				AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1State3"));
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.01f);
+				AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1State1"));
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1StateRootTask1", TEXT("Tick100"));
+				AITEST_TRUE(TEXT("Start should tick Tree1StateRootTask1"), LogOrder);
+				LogOrder = LogOrder.Then("Tree1State3Task1", TEXT("ExitState103"));
+				AITEST_TRUE(TEXT("Start should exit Tree1State3"), LogOrder);
+				LogOrder = LogOrder.Then("Tree1State1Task1", TEXT("EnterState101"));
+				AITEST_TRUE(TEXT("Start should enter Tree1State1"), LogOrder);
+				Exec.LogClear();
+			}
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_LinkedAssetTransitionSameTick, "System.StateTree.LinkedAsset.TransitionSameTick");
 
 } // namespace UE::StateTree::Tests
 

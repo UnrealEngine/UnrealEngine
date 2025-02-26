@@ -1118,6 +1118,9 @@ void FStateTreeExecutionContext::TickTriggerTransitionsInternal()
 		return;
 	}
 
+	// Reset the completed subframe counter (for unit-test that do not recreate an execution context between each tick)
+	TriggerTransitionsFromFrameIndex.Reset();
+
 	// The state selection is repeated up to MaxIteration time. This allows failed EnterState() to potentially find a new state immediately.
 	// This helps event driven StateTrees to not require another event/tick to find a suitable state.
 	static constexpr int32 MaxIterations = 5;
@@ -4127,7 +4130,11 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 		// Re-cache bHasEvents, RequestTransition above can create new events.
 		const bool bHasEvents = EventQueue && EventQueue->HasEvents();
 		const bool bHasBroadcastedDelegates = InstanceDataStorage->HasBroadcastedDelegates();
-		for (int32 FrameIndex = Exec.ActiveFrames.Num() - 1; FrameIndex >= 0; FrameIndex--)
+
+		// Transition() can TriggerTransitions() in a loop when a sub-frame completes.
+		//We do not want to evaluate the transition from that sub-frame.
+		const int32 EndFrameIndex = TriggerTransitionsFromFrameIndex.Get(Exec.ActiveFrames.Num() - 1);
+		for (int32 FrameIndex = EndFrameIndex; FrameIndex >= 0; FrameIndex--)
 		{
 			FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
 			const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
@@ -4598,7 +4605,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					*GetSafeStateName(ParentFrame, ParentLinkedState), *GetSafeStateName(SourceFrame, NextTransition.SourceState), *UEnum::GetDisplayValueAsText(RunStatus).ToString());
 
 				// Set the parent linked state as last completed state, and update tick status to the status from the transition.
-				const int32 TaskIndex = INDEX_NONE;
+				constexpr int32 TaskIndex = INDEX_NONE;
 				const UE::StateTree::FActiveStateID ParentLastActiveStateID = ParentFrame.ActiveStates.StateIDs[ParentFrame.ActiveStates.Num() - 1];
 				FinishTaskInternal(UE::StateTree::FFinishedTask::EReasonType::InternalTransition, ParentFrame.FrameID, ParentLastActiveStateID, TaskIndex, RunStatus);
 				Exec.LastTickStatus = RunStatus;
@@ -4607,6 +4614,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// Since the LastTickStatus != running, the transition loop will try another transition
 				// now starting from the linked parent state. If we run out of retires in the selection loop (e.g. very deep hierarchy)
 				// we will continue on next tick.
+				TriggerTransitionsFromFrameIndex = ParentFrameIndex;
 				NextTransition.Reset();
 				return false;
 			}

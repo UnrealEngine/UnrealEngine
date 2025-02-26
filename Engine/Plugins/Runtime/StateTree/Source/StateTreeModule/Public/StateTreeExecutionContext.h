@@ -997,6 +997,9 @@ protected:
 	/** Structure describing the origin of the state transition that caused the state change. */
 	FStateTreeTransitionSource NextTransitionSource;
 
+	/** When set, start the transitions loop from TriggerTransitionsFromFrameIndex. */
+	TOptional<int32> TriggerTransitionsFromFrameIndex;
+
 	/** Current frame we're processing. */
 	const FStateTreeExecutionFrame* CurrentlyProcessedParentFrame = nullptr; 
 	const FStateTreeExecutionFrame* CurrentlyProcessedFrame = nullptr; 
