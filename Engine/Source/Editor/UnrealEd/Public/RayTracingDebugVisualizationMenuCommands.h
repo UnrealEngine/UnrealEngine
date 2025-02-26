@@ -21,7 +21,7 @@ public:
 		Overview,
 		Standard,
 		Performance,
-		Material,
+		Timing,
 		Other,
 	};
 

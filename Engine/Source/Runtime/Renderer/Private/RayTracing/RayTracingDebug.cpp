@@ -1564,7 +1564,7 @@ bool HasRaytracingDebugViewModeRaytracedOverlay(const FSceneViewFamily& ViewFami
 	return !bAnySubstrate && !bAnyTraversalSecondary;
 }
 
-extern void RenderRayTracingBarycentrics(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, FRDGTextureRef SceneColor, bool bVisualizeProceduralPrimitives);
+extern void RenderRayTracingBarycentrics(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, FRDGTextureRef SceneColor, bool bVisualizeProceduralPrimitives, bool bOutputTiming);
 
 extern void RenderRayTracingPrimaryRaysView(
 	FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSceneTextures& SceneTextures,
@@ -1587,9 +1587,9 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 		ShaderPrint::RequestSpaceForCharacters(1024);
 	}
 
-	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_BARYCENTRICS)
+	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_BARYCENTRICS || DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TIMING_TRAVERSAL)
 	{
-		return RenderRayTracingBarycentrics(GraphBuilder, Scene, View, SceneColorTexture, (bool)GVisualizeProceduralPrimitives);
+		return RenderRayTracingBarycentrics(GraphBuilder, Scene, View, SceneColorTexture, (bool)GVisualizeProceduralPrimitives, /*bOutputTiming*/ DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TIMING_TRAVERSAL);
 	}
 
 	const FRayTracingScene& RayTracingScene = Scene.RayTracingScene;
@@ -1897,7 +1897,9 @@ extern void RayTracingDebugDisplayOnScreenMessages(FScreenMessageWriter& Writer,
 
 	switch (DebugVisualizationMode)
 	{
-	case RAY_TRACING_DEBUG_VIZ_PERFORMANCE:
+	case RAY_TRACING_DEBUG_VIZ_TIMING_TRAVERSAL:
+	case RAY_TRACING_DEBUG_VIZ_TIMING_ANY_HIT:
+	case RAY_TRACING_DEBUG_VIZ_TIMING_MATERIAL:
 	{
 		static const FText Message = NSLOCTEXT("Renderer", "RayTracingDebugVizPerformance", "Use r.RayTracing.Visualize.TimingScale to adjust visualization.");
 		Writer.DrawLine(Message, 10, FColor::White);

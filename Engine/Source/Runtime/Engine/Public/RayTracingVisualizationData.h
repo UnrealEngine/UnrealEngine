@@ -12,6 +12,7 @@ public:
 		Overview,
 		Standard,
 		Performance,
+		Timing,
 		Other,
 	};
 

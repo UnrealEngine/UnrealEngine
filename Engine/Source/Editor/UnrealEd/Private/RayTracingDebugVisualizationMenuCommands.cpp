@@ -11,6 +11,13 @@
 #include "EditorViewportClient.h"
 #include "ToolMenu.h"
 
+int32 GRayTracingVisualizeTiming = 0;
+static FAutoConsoleVariableRef CVarRayTracingVisualizeTiming(
+	TEXT("r.RayTracing.Visualize.Timing"),
+	GRayTracingVisualizeTiming,
+	TEXT("Include 'Timing' visualization modes in the in-editor 'Ray Tracing Debug' drop down menu.")
+);
+
 int32 GRayTracingVisualizeOther = 0;
 static FAutoConsoleVariableRef CVarRayTracingVisualizeOther(
 	TEXT("r.RayTracing.Visualize.Other"),
@@ -72,6 +79,10 @@ void FRayTracingDebugVisualizationMenuCommands::BuildCommandMap()
 			Record.Type = FVisualizationType::Performance;
 			break;
 
+		case FRayTracingVisualizationData::FModeType::Timing:
+			Record.Type = FVisualizationType::Timing;
+			break;
+
 		case FRayTracingVisualizationData::FModeType::Other:
 			Record.Type = FVisualizationType::Other;
 			break;
@@ -82,6 +93,7 @@ void FRayTracingDebugVisualizationMenuCommands::BuildCommandMap()
 // Deprecated. When removed, also remove AddCommandTypeToMenu(FMenuBuilder& Menu, const FVisualizationType Type)
 void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuBuilder& Menu)
 {
+	const bool bShowTiming = GRayTracingVisualizeTiming != 0;
 	const bool bShowOther = GRayTracingVisualizeOther != 0;
 
 	const FRayTracingDebugVisualizationMenuCommands& Commands = FRayTracingDebugVisualizationMenuCommands::Get();
@@ -101,6 +113,13 @@ void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuB
 		{
 			Menu.BeginSection("LevelViewportRayTracingVisualizationPerformance", LOCTEXT("RayTracingVisualizationPerformance", "Performance"));
 			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Performance);
+			Menu.EndSection();
+		}
+
+		if (bShowTiming)
+		{
+			Menu.BeginSection("LevelViewportRayTracingVisualizationTiming", LOCTEXT("RayTracingVisualizationTiming", "Timing"));
+			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Timing);
 			Menu.EndSection();
 		}
 
@@ -141,6 +160,13 @@ void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(UToolM
 			LOCTEXT("RayTracingVisualizationPerformance", "Performance")
 		);
 		Commands.AddCommandTypeToSection(PerformanceSection, FVisualizationType::Performance);
+	}
+
+	const bool bShowTiming = GRayTracingVisualizeTiming != 0;
+	if (bShowTiming)
+	{
+		FToolMenuSection& TimingSection = InMenu->AddSection("LevelViewportRayTracingVisualizationTiming", LOCTEXT("RayTracingVisualizationTiming", "Timing"));
+		Commands.AddCommandTypeToSection(TimingSection, FVisualizationType::Timing);
 	}
 
 	const bool bShowOther = GRayTracingVisualizeOther != 0;

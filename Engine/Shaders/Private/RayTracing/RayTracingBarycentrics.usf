@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "../Common.ush"
+#include "../Visualization.ush"
 #include "RayTracingCommon.ush"
 
 #if COMPUTESHADER
@@ -11,6 +12,8 @@
 RWTexture2D<float4> Output;
 RaytracingAccelerationStructure TLAS;
 float RTDebugVisualizationNaniteCutError;
+
+float TimingScale;
 
 #if COMPUTESHADER
 struct FNaniteTraceRayInlineCallback : FDefaultTraceRayInlineCallback
@@ -47,6 +50,10 @@ void RayTracingBarycentricsCommon(uint2 DispatchThreadIndex)
 		| RAY_FLAG_CULL_BACK_FACING_TRIANGLES      // use back face culling
 		| RAY_FLAG_FORCE_OPAQUE;                   // don't run anyhit shader
 
+#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
+	FTimestamp TimeBegin = GetShaderTimestamp();
+#endif
+
 	FDefaultPayload Payload = (FDefaultPayload)0;
 #if COMPUTESHADER
 	FTraceRayInlineContext TraceRayInlineContext = CreateTraceRayInlineContext();
@@ -78,10 +85,18 @@ void RayTracingBarycentricsCommon(uint2 DispatchThreadIndex)
 		Payload // Payload
 	);
 #endif // COMPUTESHADER
+
+#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
+	FTimestamp TimeEnd = GetShaderTimestamp();
+#endif
+
 	float4 Result = float4(0, 0, 0, 1);
 	if (Payload.IsHit())
 	{
 		Result = float4(Payload.Barycentrics, 1.0f - Payload.Barycentrics.x - Payload.Barycentrics.y, 0.0f);
+#if OUTPUT_TIMING && PLATFORM_SUPPORTS_SHADER_TIMESTAMP
+		Result = float4(ColorMapInferno(float(ShaderTimestampDiff(TimeBegin, TimeEnd)) * TimingScale), 0.0f);
+#endif
 	}
 	Output[PixelCoord] = Result;
 }

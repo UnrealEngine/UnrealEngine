@@ -57,11 +57,6 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 		AddVisualizationMode(TEXT("TriangleHitCount"), LOCTEXT("TriangleHitCount", "Triangle Hit Count"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT, false);
 		AddVisualizationMode(TEXT("HitCountPerInstance"), LOCTEXT("HitCountPerInstance", "Hit Count Per Instance"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE, false);
 
-		if (GRHISupportsShaderTimestamp)
-		{
-			AddVisualizationMode(TEXT("Performance"), LOCTEXT("Performance", "Performance"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_PERFORMANCE, false);
-		}
-
 		AddVisualizationMode(TEXT("Traversal Primary Node"), LOCTEXT("TraversalPrimaryNode", "Traversal Primary Node"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_NODE, false, /*bHiddenInEditor*/ true);
 		AddVisualizationMode(TEXT("Traversal Primary Cluster"), LOCTEXT("TraversalPrimaryCluster", "Traversal Primary Cluster"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_CLUSTER, false, /*bHiddenInEditor*/ true);
 		AddVisualizationMode(TEXT("Traversal Primary Triangle"), LOCTEXT("TraversalPrimaryTriangle", "Traversal Primary Triangle"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_TRIANGLE, false, /*bHiddenInEditor*/ true);
@@ -73,6 +68,13 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 		AddVisualizationMode(TEXT("Traversal Secondary Triangle"), LOCTEXT("TraversalSecondaryTriangle", "Traversal Secondary Triangle"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_TRIANGLE, false, /*bHiddenInEditor*/ true);
 		AddVisualizationMode(TEXT("Traversal Secondary All"), LOCTEXT("TraversalSecondaryAll", "Traversal Secondary All"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_ALL, false, /*bHiddenInEditor*/ true);
 		AddVisualizationMode(TEXT("Traversal Secondary Statistics"), LOCTEXT("TraversalSecondaryStatistics", "Traversal Secondary Statistics"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_STATISTICS, false, /*bHiddenInEditor*/ true);
+
+		if (GRHISupportsShaderTimestamp)
+		{
+			AddVisualizationMode(TEXT("Timing Traversal"), LOCTEXT("TimingTraversal", "Timing - Traversal"), FModeType::Timing, RAY_TRACING_DEBUG_VIZ_TIMING_TRAVERSAL, false);
+			AddVisualizationMode(TEXT("Timing Material"), LOCTEXT("TimingMaterial", "Timing - Material"), FModeType::Timing, RAY_TRACING_DEBUG_VIZ_TIMING_MATERIAL, false);
+			AddVisualizationMode(TEXT("Timing AHS"), LOCTEXT("TimingAHS", "Timing - Material (Alpha Only)"), FModeType::Timing, RAY_TRACING_DEBUG_VIZ_TIMING_ANY_HIT, false);
+		}
 
 		if (Substrate::IsSubstrateEnabled())
 		{

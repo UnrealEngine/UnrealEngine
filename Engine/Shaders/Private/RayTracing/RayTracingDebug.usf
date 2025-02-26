@@ -76,10 +76,6 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
 	const bool bIgnoreTranslucentMaterials = false;
 	const bool bCameraRay = true;
 
-#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
-	FTimestamp TimeBegin = GetShaderTimestamp();
-#endif
-
 	RaytracingAccelerationStructure TLASToTrace = TLAS;
 	if (bIsFarField)
 	{
@@ -93,19 +89,48 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
 		Ray.TMax = (MaxTraceDistance > 0.0f) ? MaxTraceDistance : Ray.TMax;
 	}
 	
-	FMaterialClosestHitPayload Payload = TraceMaterialRay(
-		TLASToTrace,
-		RayFlags,
-		InstanceInclusionMask,
-		Ray,
-		RayCone,
-		bEnableSkyLightContribution,
-		bIgnoreTranslucentMaterials,
-		bCameraRay);
+	FMaterialClosestHitPayload Payload = (FMaterialClosestHitPayload)0;
 
 #if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
-	FTimestamp TimeEnd = GetShaderTimestamp();
+	uint TimestampDiff = 0;
+
+	if (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TIMING_ANY_HIT)
+	{
+		FTimestamp TimeBegin = GetShaderTimestamp();
+
+		TraceVisibilityRay(
+			TLAS,
+			RayFlags,
+			InstanceInclusionMask,
+			Ray);
+
+		FTimestamp TimeEnd = GetShaderTimestamp();
+
+		TimestampDiff = ShaderTimestampDiff(TimeBegin, TimeEnd);
+	}
+	else
 #endif
+	{
+#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
+		FTimestamp TimeBegin = GetShaderTimestamp();
+#endif
+
+		Payload = TraceMaterialRay(
+			TLASToTrace,
+			RayFlags,
+			InstanceInclusionMask,
+			Ray,
+			RayCone,
+			bEnableSkyLightContribution,
+			bIgnoreTranslucentMaterials,
+			bCameraRay);
+
+#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
+		FTimestamp TimeEnd = GetShaderTimestamp();
+
+		TimestampDiff = ShaderTimestampDiff(TimeBegin, TimeEnd);
+#endif
+	}
 
 	if (Payload.IsHit())
 	{
@@ -127,7 +152,8 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField)
 		#endif
 
 		#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
-		case RAY_TRACING_DEBUG_VIZ_PERFORMANCE:				return float4(ColorMapInferno(float(ShaderTimestampDiff(TimeBegin, TimeEnd)) * TimingScale), 0.0f);
+		case RAY_TRACING_DEBUG_VIZ_TIMING_ANY_HIT:
+		case RAY_TRACING_DEBUG_VIZ_TIMING_MATERIAL:				return float4(ColorMapInferno(float(TimestampDiff) * TimingScale), 0.0f);
 		#endif // PLATFORM_SUPPORTS_SHADER_TIMESTAMP
 		}
 
