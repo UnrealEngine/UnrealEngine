@@ -624,7 +624,7 @@ float3x3 GetTangentBasis(FLumenMaterialData In)
 
 float3 GetClearCoatBottomNormal(FLumenMaterialData In)
 {
-	#if CLEAR_COAT_BOTTOM_NORMAL
+	#if CLEAR_COAT_BOTTOM_NORMAL && !FRONT_LAYER_TRANSLUCENCY
 		#if SUBSTRATE_ENABLED
 		return SubstrateGetSimpleCoatBottomNormal(In.BottomNormalOct, In.WorldNormal);
 		#else
