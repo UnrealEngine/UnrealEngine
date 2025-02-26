@@ -67,7 +67,7 @@ static FAutoConsoleVariableRef CVarUseLegacyAnimInstanceReinstancingBehavior(
 	TEXT("Use the legacy re-instancing behavior for anim instances where the instance is destroyed and re-created.")
 );
 
-bool GUseLegacyRootComponentPreservation = false;
+bool GUseLegacyRootComponentPreservation = true;
 static FAutoConsoleVariableRef CVarUseLegacyRootComponentPreservation(
 	TEXT("bp.UseLegacyRootComponentPreservation"),
 	GUseLegacyRootComponentPreservation,
