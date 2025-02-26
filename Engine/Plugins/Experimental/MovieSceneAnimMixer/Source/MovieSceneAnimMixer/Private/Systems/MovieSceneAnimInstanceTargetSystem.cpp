@@ -395,12 +395,15 @@ namespace UE::MovieScene
 
 		UMovieSceneEntitySystemLinker* Linker;
 
+		UMovieSceneAnimInstanceTargetSystem* System;
+
 		TSharedPtr<FPreAnimatedAnimInstanceMixedSkeletalAnimationStorage> PreAnimatedStorage;
 
 	public:
 
-		FEvaluateAndApplyAnimationTasks(UMovieSceneEntitySystemLinker* InLinker)
+		FEvaluateAndApplyAnimationTasks(UMovieSceneEntitySystemLinker* InLinker, UMovieSceneAnimInstanceTargetSystem* InSystem)
 			: Linker(InLinker)
+			, System(InSystem)
 		{
 			PreAnimatedStorage = InLinker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedAnimInstanceMixedSkeletalAnimationStorage>();
 		}
@@ -441,9 +444,30 @@ namespace UE::MovieScene
 			// Setup custom anim instance, using the current anim instance as a 'source'.
 			bool bWasCreated = false;
 			
+#if WITH_EDITOR
+			TWeakObjectPtr CurrentAnimInstanceWeakPtr (SkeletalMeshComponent->GetAnimInstance());
+			TWeakObjectPtr SkeletalMeshComponentWeakPtr (SkeletalMeshComponent);
+#endif
+			
 			USequencerMixedAnimInstance* SequencerInstance = FAnimCustomInstanceHelper::BindToSkeletalMeshComponent<USequencerMixedAnimInstance>(SkeletalMeshComponent, bWasCreated);
 
 			SequencerInstance->SetMixerTask(MixerTask);
+
+#if WITH_EDITOR
+			if (GEditor && bWasCreated)
+			{
+				FDelegateHandle NewDelegateHandle = GEditor->OnBlueprintPreCompile().AddLambda([CurrentAnimInstanceWeakPtr, SkeletalMeshComponentWeakPtr](const UBlueprint* InBlueprint)
+				{
+					if (CurrentAnimInstanceWeakPtr.IsValid() && SkeletalMeshComponentWeakPtr.IsValid() && InBlueprint && CurrentAnimInstanceWeakPtr->GetClass() == InBlueprint->GeneratedClass)
+					{
+						FAnimCustomInstanceHelper::UnbindFromSkeletalMeshComponent<USequencerMixedAnimInstance>(SkeletalMeshComponentWeakPtr.Get());
+					}
+				});
+			
+				System->Handles.Add(NewDelegateHandle);
+			}
+#endif
+			
 
 			// TODO: Figure out- can we do motion vector sim here with the blended anim? Or do we need to do something different
 			/*if (InSkeletalAnimations.SimulatedAnimations.Num() != 0)
@@ -495,6 +519,19 @@ UMovieSceneAnimInstanceTargetSystem::UMovieSceneAnimInstanceTargetSystem(const F
 	}
 }
 
+#if WITH_EDITOR
+UMovieSceneAnimInstanceTargetSystem::~UMovieSceneAnimInstanceTargetSystem()
+{
+	if (GEditor)
+	{
+		for (FDelegateHandle Handle : Handles)
+		{
+			GEditor->OnBlueprintPreCompile().Remove(Handle);
+		}
+	}
+}
+#endif
+
 void UMovieSceneAnimInstanceTargetSystem::OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler)
 {
 	using namespace UE::MovieScene;
@@ -513,5 +550,5 @@ void UMovieSceneAnimInstanceTargetSystem::OnSchedulePersistentTasks(UE::MovieSce
 		.Read(AnimMixerComponents->MixerTask)
 		.SetParams(Params)
 		.Schedule_PerEntity<FEvaluateAndApplyAnimationTasks>(&Linker->EntityManager, TaskScheduler,
-			Linker);
+			Linker, this);
 }

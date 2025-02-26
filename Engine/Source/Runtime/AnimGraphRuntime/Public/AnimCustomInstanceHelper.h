@@ -32,10 +32,6 @@
 #include "SequencerAnimationSupport.h"
 
 
-#if WITH_EDITOR
-#include "Editor.h"
-#include "Engine/Blueprint.h"
-#endif
 
 class FAnimCustomInstanceHelper
 {
@@ -79,16 +75,6 @@ public:
 		const bool bCurrentlySequencerInterface = CurrentSequencerInterface != nullptr;
 		const bool bCreateSequencerInterface = InstanceClassType::StaticClass()->ImplementsInterface(USequencerAnimationSupport::StaticClass());
 		bool bSupportDifferentSourceAnimInstance = false;
-
-#if WITH_EDITOR
-		GEditor->OnBlueprintPreCompile().AddLambda([CurrentAnimInstance, InSkeletalMeshComponent](const UBlueprint* InBlueprint)
-		{
-			if (CurrentAnimInstance && InBlueprint && CurrentAnimInstance->GetClass() == InBlueprint->GeneratedClass)
-			{
-				UnbindFromSkeletalMeshComponent<InstanceClassType>(InSkeletalMeshComponent);
-			}
-		});
-#endif
 
 		if (bCreateSequencerInterface)
 		{

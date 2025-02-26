@@ -122,6 +122,12 @@ public:
 
 	UMovieSceneAnimInstanceTargetSystem(const FObjectInitializer& ObjInit);
 
+#if WITH_EDITOR
+	virtual ~UMovieSceneAnimInstanceTargetSystem() override;
+
+	TArray<FDelegateHandle> Handles;
+#endif
+	
 private:
 
 	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
