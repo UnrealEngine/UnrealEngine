@@ -55,12 +55,7 @@ private:
 	bool bInitialized{ false };
 	bool bExportShaderSymbols{ false };
 
-	struct FShaderInfo
-	{
-		FString Hash;
-		FString Data;
-	};
-	TArray<FShaderInfo> ShaderInfos;
+	TMap<FString, FString> ShaderInfos;
 
 	uint32 DuplicateSymbols{ 0 };
 

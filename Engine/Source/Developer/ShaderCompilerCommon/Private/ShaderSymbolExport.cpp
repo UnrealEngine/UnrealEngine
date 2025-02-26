@@ -198,7 +198,8 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 	if (ShouldGenerateShaderSymbolsInfo(ShaderFormat) && !DebugData.IsEmpty())
 	{
 		// Collect the simple shader symbol information
-		ShaderInfos.Add({ Filename, DebugData });
+		FString FilenameNoExt = FPaths::GetBaseFilename(Filename);
+		ShaderInfos.Add({ FilenameNoExt, DebugData });
 	}
 
 	if (ShouldWriteShaderSymbols(ShaderFormat) && Contents.Num())
@@ -296,13 +297,13 @@ void FShaderSymbolExport::NotifyShaderCompilersShutdown()
 			}
 
 			// sort and combine the data for output
-			ShaderInfos.Sort([](const FShaderInfo& A, const FShaderInfo& B) { return A.Hash < B.Hash; });
+			ShaderInfos.KeySort([](const FString& A, const FString& B) { return A < B; });
 
 			TArray<uint8> Output;
-			for (FShaderInfo Info : ShaderInfos)
+			for (TPair<FString, FString> Info : ShaderInfos)
 			{
-				auto TmpHash = StringCast<ANSICHAR>(*Info.Hash);
-				auto TmpData = StringCast<ANSICHAR>(*Info.Data);
+				auto TmpHash = StringCast<ANSICHAR>(*Info.Key);
+				auto TmpData = StringCast<ANSICHAR>(*Info.Value);
 				Output.Append((const uint8*)TmpHash.Get(), TmpHash.Length());
 				Output.Add(' ');
 				Output.Append((const uint8*)TmpData.Get(), TmpData.Length());
