@@ -252,8 +252,8 @@ public:
 	};
 
 	/**
-	 * Creats and Entity Iterator for the current chunk.
-	 * Supports ranged for and can be used directly as an entity index for the current chunk.
+	 * Creates an Entity Iterator for the current chunk.
+	 * Supports range-based for loop and can be used directly as an entity index for the current chunk.
 	 */
 	FEntityIterator CreateEntityIterator();
 

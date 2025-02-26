@@ -97,11 +97,11 @@ void FMassEntityManager::FEntityCreationContext::MarkDirty()
 	EntityCollections.Reset();
 }
 
-void FMassEntityManager::FEntityCreationContext::AppendEntities(const TConstArrayView<FMassEntityHandle> EntitiesToAppend)
+void FMassEntityManager::FEntityCreationContext::AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend)
 {
 	checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("%hs: all FEntityCreationContext operations ere expected to be run in a single thread"), __FUNCTION__);
 
-	if (EntitiesToAppend.Num())
+	if (InEntitiesToAppend.Num())
 	{
 		LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 		if (CreatedEntities.Num())
@@ -114,26 +114,26 @@ void FMassEntityManager::FEntityCreationContext::AppendEntities(const TConstArra
 		// else, if there are no entities the resulting state will be "dirty" by design
 		ensureMsgf(EntityCollections.IsEmpty(), TEXT("Having a non-empty array of entity collections is unexpected at this point!"));
 
-		CreatedEntities.Append(EntitiesToAppend);
+		CreatedEntities.Append(InEntitiesToAppend);
 		ensure(IsDirty());
 	}
 }
 
-void FMassEntityManager::FEntityCreationContext::AppendEntities(const TConstArrayView<FMassEntityHandle> EntitiesToAppend, FMassArchetypeEntityCollection&& InEntityCollection)
+void FMassEntityManager::FEntityCreationContext::AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend, FMassArchetypeEntityCollection&& InEntityCollection)
 {
-	checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("%hs: all FEntityCreationContext operations ere expected to be run in a single thread"), __FUNCTION__);
+	checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("%hs: all FEntityCreationContext operations are expected to be run in a single thread"), __FUNCTION__);
 
-	if (EntitiesToAppend.Num() == 0)
+	if (InEntitiesToAppend.Num() == 0)
 	{
 		return;
 	}
 
 	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 
-	AppendEntities(EntitiesToAppend);
+	AppendEntities(InEntitiesToAppend);
 
 	// this condition boils down to checking if this FEntityCreationContext instance only connects the just added EntitiesToAppend
-	if (CreatedEntities.Num() == EntitiesToAppend.Num())
+	if (CreatedEntities.Num() == InEntitiesToAppend.Num())
 	{
 		checkf(EntityCollections.Num() == 0, TEXT("We never expect EntityCollections to be non-empty while there are no entities in CreatedEntities."));
 		EntityCollections.Add(MoveTemp(InEntityCollection));

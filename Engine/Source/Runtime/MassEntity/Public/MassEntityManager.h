@@ -245,7 +245,7 @@ public:
 	private:
 		FEntityCreationContext();
 		explicit FEntityCreationContext(FMassEntityManager& InManager, const TConstArrayView<FMassEntityHandle> InCreatedEntities = {});
-		FEntityCreationContext(FMassEntityManager& InManager, const TConstArrayView<FMassEntityHandle> InCreatedEntities, FMassArchetypeEntityCollection&& EntityCollection);
+		FEntityCreationContext(FMassEntityManager& InManager, const TConstArrayView<FMassEntityHandle> InCreatedEntities, FMassArchetypeEntityCollection&& InEntityCollection);
 		
 	public:
 		~FEntityCreationContext();
@@ -255,8 +255,8 @@ public:
 		int32 GetSpawnedNum() const { return CreatedEntities.Num(); }
 		void MarkDirty();
 		FORCEINLINE bool IsDirty() const { return EntityCollections.IsEmpty() && (CreatedEntities.IsEmpty() == false); }
-		void AppendEntities(const TConstArrayView<FMassEntityHandle> EntitiesToAppend);
-		void AppendEntities(const TConstArrayView<FMassEntityHandle> EntitiesToAppend, FMassArchetypeEntityCollection&& EntityCollection);
+		void AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend);
+		void AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend, FMassArchetypeEntityCollection&& InEntityCollection);
 
 		/** Function for debugging/testing purposes. We don't expect users to ever call it, always get collections via GetEntityCollections */
 		bool DebugAreEntityCollectionsUpToDate() const { return EntityCollections.IsEmpty() == CreatedEntities.IsEmpty(); }
