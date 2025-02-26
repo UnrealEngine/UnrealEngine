@@ -42,22 +42,14 @@ namespace UE::PixelStreamingServers
 		}
 		else
 		{
-			bool bConnected = Probe->Probe();
+			bool bConnected = Probe && Probe->Probe();
 			if (bConnected)
 			{
 				// Close the websocket connection so others can use it
 				Probe->Close();
 				Probe.Reset();
-
-				// Even after closing the client WS of the probe above it will take another tick to remove the connection
-				// so we manually remove the probe connection here to prevent any erroneous number of streamers being reported.
-				uint16 ProbeId = -1;
-				bool   bHasProbe = StreamersWS->GetFirstConnection(ProbeId);
-				if (bHasProbe)
-				{
-					StreamersWS->Close(ProbeId);
-				}
-
+				// Note: even after closing the client WS of the probe above it will take another tick to remove the connection
+				// from the ws server so if you query number of streamers during this time we do have to remove the probe from that count
 				return true;
 			}
 			else
@@ -457,7 +449,14 @@ namespace UE::PixelStreamingServers
 	{
 		if (StreamersWS)
 		{
-			OnNumStreamersReceived(StreamersWS->Count());
+			int NConnections = StreamersWS->Count();
+
+			// If the probe is currently connected, it is not a streamer, so don't count it.
+			if(Probe && Probe->IsConnected()) {
+				NConnections = NConnections - 1;
+			}
+
+			OnNumStreamersReceived(NConnections);
 		}
 		else
 		{

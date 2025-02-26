@@ -22,11 +22,13 @@ namespace UE::PixelStreamingServers
 	private:
 		TSharedRef<IWebSocket> WebSocket;
 		FThreadSafeBool		   bShouldAttemptReconnect;
+		FThreadSafeBool		   bIsClosing = false;
 
 	public:
 		FWebSocketProbe(FURL Url, TArray<FString> Protocols = TArray<FString>())
 			: WebSocket(FWebSocketsModule::Get().CreateWebSocket(Utils::ToString(Url), Protocols))
 			, bShouldAttemptReconnect(true)
+			, bIsClosing(false)
 		{
 			WebSocket->OnConnectionError().AddLambda([Url, &bShouldAttemptReconnect = bShouldAttemptReconnect](const FString& Error) {
 				UE_LOG(LogPixelStreamingServers, Log, TEXT("Probing websocket %s | Msg= \"%s\" | Retrying..."), *Utils::ToString(Url), *Error);
@@ -36,10 +38,11 @@ namespace UE::PixelStreamingServers
 
 		void Close()
 		{
-			if (WebSocket->IsConnected())
+			if (WebSocket->IsConnected() && !bIsClosing)
 			{
 				WebSocket->Close();
 			}
+			bIsClosing = true;
 		}
 
 		bool IsConnected() const
@@ -55,6 +58,7 @@ namespace UE::PixelStreamingServers
 			{
 				WebSocket->Connect();
 				bShouldAttemptReconnect = false;
+				bIsClosing = false;
 			}
 
 			return bIsConnected;
