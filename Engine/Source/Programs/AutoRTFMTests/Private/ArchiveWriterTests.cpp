@@ -307,3 +307,75 @@ TEST_CASE("TransactionallySafeArchiveWriter.MixingWrites")
 		REQUIRE(TSStorage == NormalStorage);
 	}
 }
+
+TEST_CASE("TransactionallySafeArchiveWriter.OnCommitWorks")
+{
+	TArray<uint8> NormalStorage;
+	FMemoryWriter MemoryWriter(NormalStorage);
+	FString("One").SerializeAsANSICharArray(MemoryWriter);
+	FString("Two").SerializeAsANSICharArray(MemoryWriter);
+	FString("Three").SerializeAsANSICharArray(MemoryWriter);
+
+	SECTION("Write, Commit(Write, OnCommit)")
+	{
+		TArray<uint8> TSStorage;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+
+		FString("One").SerializeAsANSICharArray(SafeWriter);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FString("Two").SerializeAsANSICharArray(SafeWriter);
+
+			AutoRTFM::OnCommit([&]
+			{
+				FString("Three").SerializeAsANSICharArray(SafeWriter);
+			});
+		});
+
+		REQUIRE(TSStorage == NormalStorage);
+	}
+
+	SECTION("Commit(OnCommit, Write), Write")
+	{
+		TArray<uint8> TSStorage;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::OnCommit([&]
+			{
+				FString("Two").SerializeAsANSICharArray(SafeWriter);
+			});
+
+			FString("One").SerializeAsANSICharArray(SafeWriter);
+		});
+
+		FString("Three").SerializeAsANSICharArray(SafeWriter);
+
+		REQUIRE(TSStorage == NormalStorage);
+	}
+
+	SECTION("Commit(OnCommit, Write, OnCommit)")
+	{
+		TArray<uint8> TSStorage;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::OnCommit([&]
+			{
+				FString("Two").SerializeAsANSICharArray(SafeWriter);
+			});
+
+			FString("One").SerializeAsANSICharArray(SafeWriter);
+
+			AutoRTFM::OnCommit([&]
+			{
+				FString("Three").SerializeAsANSICharArray(SafeWriter);
+			});
+		});
+
+		REQUIRE(TSStorage == NormalStorage);
+	}
+}

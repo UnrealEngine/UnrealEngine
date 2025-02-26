@@ -75,7 +75,7 @@ public:
 	{
 		check(InnerArchive);
 
-		if (AutoRTFM::IsTransactional())
+		if (bRegisteredCommitHandler || AutoRTFM::IsTransactional())
 		{
 			DeferredWrites.Append(static_cast<uint8*>(Data), IntCastChecked<DeferredWriteBuffer::SizeType>(Num));
 			MaybeRegisterCommitHandler();
