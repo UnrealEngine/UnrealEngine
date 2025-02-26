@@ -184,6 +184,13 @@ struct FBoolParameterNameAndCurve : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
 
+	FBoolParameterNameAndCurve()
+	{}
+
+	MOVIESCENETRACKS_API FBoolParameterNameAndCurve(FName InParameterName)
+	: FBaseParameterNameAndValue(InParameterName)
+	{}
+
 	/** The curve which contains the animation data for the scalar parameter. */
 	UPROPERTY()
 	FMovieSceneBoolChannel ParameterCurve;
@@ -197,6 +204,13 @@ struct FScalarParameterNameAndCurve : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
 
+	FScalarParameterNameAndCurve()
+	{}
+
+	MOVIESCENETRACKS_API FScalarParameterNameAndCurve(FName InParameterName)
+	: FBaseParameterNameAndValue(InParameterName)
+	{}
+
 	/** The curve which contains the animation data for the scalar parameter. */
 	UPROPERTY()
 	FMovieSceneFloatChannel ParameterCurve;
@@ -209,6 +223,13 @@ USTRUCT()
 struct FVector2DParameterNameAndCurves : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
+
+	FVector2DParameterNameAndCurves()
+	{}
+
+	MOVIESCENETRACKS_API FVector2DParameterNameAndCurves(FName InParameterName)
+	: FBaseParameterNameAndValue(InParameterName)
+	{}
 
 	/** The curve which contains the animation data for the x component of the vector parameter. */
 	UPROPERTY()
@@ -228,6 +249,13 @@ USTRUCT()
 struct FVectorParameterNameAndCurves : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
+
+	FVectorParameterNameAndCurves()
+	{}
+
+	MOVIESCENETRACKS_API FVectorParameterNameAndCurves(FName InParameterName)
+	: FBaseParameterNameAndValue(InParameterName)
+	{}
 
 	/** The curve which contains the animation data for the x component of the vector parameter. */
 	UPROPERTY()
@@ -250,6 +278,13 @@ USTRUCT()
 struct FColorParameterNameAndCurves : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
+
+	FColorParameterNameAndCurves()
+	{}
+
+	MOVIESCENETRACKS_API FColorParameterNameAndCurves(FName InParameterName)
+	: FBaseParameterNameAndValue(InParameterName)
+	{}
 
 	/** The curve which contains the animation data for the red component of the color parameter. */
 	UPROPERTY()
@@ -275,6 +310,13 @@ USTRUCT()
 struct FTransformParameterNameAndCurves : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
+
+	FTransformParameterNameAndCurves()
+	{}
+
+	MOVIESCENETRACKS_API FTransformParameterNameAndCurves(FName InParameterName)
+	: FBaseParameterNameAndValue(InParameterName)
+	{}
 
 	/** Translation curves */
 	UPROPERTY()

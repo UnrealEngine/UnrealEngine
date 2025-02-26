@@ -9562,7 +9562,7 @@ void URigHierarchy::PatchElementMetadata(const TMap<FRigHierarchyModulePath, FNa
 			TMap<FName, FRigBaseMetadata*> OldMetadataMap;
 			Swap(OldMetadataMap, MetadataStorage.MetadataMap);
 
-			for(const TPair<FName, FRigBaseMetadata*>& Pair : MetadataStorage.MetadataMap)
+			for(const TPair<FName, FRigBaseMetadata*>& Pair : OldMetadataMap)
 			{
 				FRigHierarchyModulePath ModulePath(Pair.Key);
 				if(ModulePath.ConvertToModuleNameFormatInline(&InModulePathToName))

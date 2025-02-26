@@ -106,16 +106,29 @@ struct CONTROLRIG_API FEnumParameterNameAndCurve : public FBaseParameterNameAndV
 {
 	GENERATED_USTRUCT_BODY()
 
+	FEnumParameterNameAndCurve()
+	{}
+
+	FEnumParameterNameAndCurve(FName InParameterName)
+	: FBaseParameterNameAndValue(InParameterName)
+	{}
+
 	UPROPERTY()
 	FMovieSceneByteChannel ParameterCurve;
 };
-
 
 USTRUCT()
 struct CONTROLRIG_API FIntegerParameterNameAndCurve : public FBaseParameterNameAndValue
 {
 	GENERATED_USTRUCT_BODY()
 
+	FIntegerParameterNameAndCurve()
+	{}
+
+	FIntegerParameterNameAndCurve(FName InParameterName)
+	: FBaseParameterNameAndValue(InParameterName)
+	{}
+	
 	UPROPERTY()
 	FMovieSceneIntegerChannel ParameterCurve;
 };

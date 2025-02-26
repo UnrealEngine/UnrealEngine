@@ -1952,7 +1952,7 @@ bool UModularRigController::IsNameAvailable(const FRigName& InDesiredName, FStri
 		{
 			continue;
 		}
-		if(Module.Name == DesiredName)
+		if(Module.Name == DesiredName.GetFName())
 		{
 			if(OutErrorMessage)
 			{

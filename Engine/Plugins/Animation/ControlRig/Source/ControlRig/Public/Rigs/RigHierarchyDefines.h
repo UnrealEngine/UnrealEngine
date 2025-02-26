@@ -1635,6 +1635,11 @@ public:
 		return ModulePath.ToLower() == InOther.ModulePath.ToLower();
 	}
 
+	bool operator==(const FString& InOther) const
+	{
+		return ModulePath.ToLower() == InOther.ToLower();
+	}
+
 	bool Split(FStringView* OutModuleName, FStringView* OutElementName) const;
 	bool Split(FString* OutModuleName, FString* OutElementName) const;
 
