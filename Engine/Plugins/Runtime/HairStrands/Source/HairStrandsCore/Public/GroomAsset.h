@@ -467,7 +467,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = "HairLOD", meta = (DisplayName = "LOD Mode", ToolTip = "Define how LOD adapts curves & points for strands geometry. Auto: adapts the curve count based on screen coverage. Manual: use the discrete LOD created for each groups"))
 	EGroomLODMode LODMode = EGroomLODMode::Default;
 
-	UPROPERTY(EditAnywhere, Category = "HairLOD", meta = (DisplayName = "Auto LOD Bias", ToolTip = "When LOD mode is set to Auto, decrease the screen size at which curves reduction will occur.", ClampMin = "-1", ClampMax = "1", UIMin = "-1.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = "HairLOD", meta = (DisplayName = "Global Auto LOD Bias", ToolTip = "When LOD mode is set to Auto, decrease the screen size at which curves reduction will occur.", ClampMin = "-1", ClampMax = "1", UIMin = "-1.0", UIMax = "1.0"))
 	float AutoLODBias = 0;
 
 	/** Dataflow settings used for any dataflow related operations */
@@ -658,7 +658,12 @@ public:
 	EGroomLODMode GetLODMode() const;
 
 	static FName GetAutoLODBiasMemberName();
+	// Return the asset Auto LOD Bias
 	float GetAutoLODBias() const;
+
+	// Return the group Auto LOD Bias, which combines both the asset's bias, and the group bias
+	float GetAutoLODBias(int32 InGroupIndex) const;
+
 public:
 
 	//~ Begin UObject Interface.

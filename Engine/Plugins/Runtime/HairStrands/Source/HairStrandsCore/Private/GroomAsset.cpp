@@ -3977,6 +3977,16 @@ float UGroomAsset::GetAutoLODBias() const
 	return AutoLODBias;
 }
 
+float UGroomAsset::GetAutoLODBias(int32 InGroupIndex) const
+{
+	float GroupAutoLODBias = 0;
+	if (GetHairGroupsLOD().IsValidIndex(InGroupIndex))
+	{
+		GroupAutoLODBias = GetHairGroupsLOD()[InGroupIndex].AutoLODBias;
+	}
+	return FMath::Clamp(AutoLODBias + GroupAutoLODBias, -1.f, 1.f);
+}
+
 TObjectPtr<UDataflowBaseContent> UGroomAsset::CreateDataflowContent()
 {
 	TObjectPtr<UDataflowGroomContent> GroomContent = NewObject<UDataflowGroomContent>(this, UDataflowGroomContent::StaticClass());
