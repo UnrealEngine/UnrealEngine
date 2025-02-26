@@ -1,14 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HierarchyTableAnimationEditorModule.h"
-#include "TimeProfile/HierarchyTableTypeTime.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "Modules/ModuleManager.h"
 #include "HierarchyTableEditorModule.h"
 #include "SkeletonHierarchyTableType.h"
 #include "SkeletonHierarchyTableTypeHandler.h"
 #include "MaskProfile/MaskProfileColumn.h"
-#include "TimeProfile/TimeProfileColumn.h"
 #include "SkeletonHierarchyTableTypeDetailsCustomization.h"
 #include "PropertyEditorModule.h"
 #include "PersonaModule.h"
@@ -25,15 +23,6 @@ void FHierarchyTableAnimationEditorModule::StartupModule()
 	HierarchyTableModule.RegisterElementTypeEditorColumns(FHierarchyTable_ElementType_Mask::StaticStruct(),
 		{
 			MakeShared<FHierarchyTableColumn_Mask>(),
-		});
-
-	BuiltinElementTypes.Add(FHierarchyTable_ElementType_Time::StaticStruct());
-	HierarchyTableModule.RegisterElementTypeEditorColumns(FHierarchyTable_ElementType_Time::StaticStruct(),
-		{
-			MakeShared<FHierarchyTableColumn_TimeProfile_StartTime>(),
-			MakeShared<FHierarchyTableColumn_TimeProfile_EndTime>(),
-			MakeShared<FHierarchyTableColumn_TimeProfile_TimeFactor>(),
-			MakeShared<FHierarchyTableColumn_TimeProfile_Preview>(),
 		});
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
