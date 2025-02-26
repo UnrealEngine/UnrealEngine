@@ -3115,7 +3115,15 @@ void ULevelSequenceEditorSubsystem::RefreshBindingDetails(IDetailsView* DetailsV
 	}
 	if (FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
 	{
-		BindingPropertyInfoList = NewObject<UMovieSceneBindingPropertyInfoList>(this);
+		if (!BindingPropertyInfoList)
+		{
+			BindingPropertyInfoList = NewObject<UMovieSceneBindingPropertyInfoList>(this);
+		}
+		else
+		{
+			BindingPropertyInfoList->Bindings.Empty();
+		}
+
 		Algo::Transform(BindingReferences->GetReferences(ObjectBindingID), BindingPropertyInfoList->Bindings, [this](const FMovieSceneBindingReference& Reference)
 			{
 				UMovieSceneCustomBinding* CopiedBinding = nullptr;
