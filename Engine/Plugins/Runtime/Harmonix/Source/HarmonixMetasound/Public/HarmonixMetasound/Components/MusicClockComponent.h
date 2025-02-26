@@ -76,27 +76,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::WallClock"))
 	TObjectPtr<UMidiFile> TempoMap;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
-	float Tempo = 120.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
-	int TimeSignatureNum = 4;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
-	int TimeSignatureDenom = 4;
-
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "MusicClock")
-	float CurrentBeatDurationSec = 0.5f;
-
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "MusicClock")
-	float CurrentBarDurationSec = 2.0f;
-
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "MusicClock")
-	float CurrentClockAdvanceRate = 1.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock")
-	bool RunPastMusicEnd = false;
-
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	void Start();
 
@@ -108,6 +87,47 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	void Stop();
+
+	/**
+	 * Get The Current Tempo (BPM) of the runnig clock
+	 * 0 if the clock is stopped
+	 */
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	float GetCurrentTempo() const;
+
+	/**
+	 * Get The Current Time Signature
+	 * 
+	 * 0 if the clock is stopped
+	 */
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	void GetCurrentTimeSignature(int& OutNumerator, int& OutDenominator) const;
+
+	/**
+	 * Get The Current Bar Duration in Seconds
+	 * Based on the current tempo, advance rate and time signature
+	 * 
+	 * 0 if the clock is stopped
+	 */
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	float GetCurrentBarDurationSeconds() const;
+
+	/**
+	 * Get The Current Beat Duration in Seconds
+	 * Based on the current tempo, advance rate and time signature
+	 * 
+	 * 0 if the clock is stopped
+	 */
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	float GetCurrentBeatDurationSeconds() const;
+	
+	/**
+     * Get The Current Clock advance rate
+     * 
+     * 0 if the clock is stopped
+     */
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	float GetCurrentClockAdvanceRate() const;
 
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	EMusicClockState GetState() const { return State; }
@@ -315,9 +335,59 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
 	FMusicTimeDiscontinuityEvent VideoRenderMusicTimeDiscontinuityEvent;
 
+	// Set the default tempo, only call when there's no tempo map.
+	void SetDefaultTempo(float TempoBpm);
+	// Set the default time signature numerator, only call when there's no tempo map.
+	void SetDefaultTimeSignatureNum(int Num);
+	// Set the default time signature denominator, only call when there's no tempo map.
+	void SetDefaultTimeSignatureDenom(int Denom);
+
+	static void CalculateBarAndBeatDurations(float Tempo, float AdvanceRate, int32 TimeSigNum, int32 TimeSigDenom, float& OutBarDuration, float& OutBeatDuration);
+
+protected:
+	void UpdateCurrentTempo(float Tempo);
+
+	/**
+	 *
+	 * Default Tempo (BPM)
+	 * used for Wall clock with no tempo map
+	 *
+	 * NOT THE CURRENT RUNNING TEMPO
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
+	float DefaultTempo = 120.0f;
+
+	/**
+	 * Default Time Signature (Numerator)
+	 * used for the Wall Clock with no tempo map
+	 *
+	 * NOT THE CURRENT RUNNING TIME SIG
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
+	int DefaultTimeSignatureNum = 4;
+
+	/**
+	 * Default Time Signature (Denominator) 
+	 * used for the Wall clock with no tempo map
+	 *
+	 * NOT THE CURRENT RUNNING TIME SIG
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
+	int DefaultTimeSignatureDenom = 4;
+
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintGetter=GetCurrentBeatDurationSeconds, Category = "MusicClock")
+	float CurrentBeatDurationSec = 0.0f;
+
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintGetter=GetCurrentBarDurationSeconds, Category = "MusicClock")
+	float CurrentBarDurationSec = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock")
+	bool RunPastMusicEnd = false;
+
 private:
 	// Don't let C++ access these directly! They are a blueprint convenience and only work because 
 	// they specify getter functions!
+	// NOTE These only have getters because a future refactor will get rid of them. -jwf + jake burga.
 	UPROPERTY(BlueprintGetter = GetCurrentSmoothedAudioRenderSongPos, Category = "MusicClock")
 	FMidiSongPos CurrentSmoothedAudioRenderSongPos;
 	UPROPERTY(BlueprintGetter = GetCurrentVideoRenderSongPos, Category = "MusicClock")
@@ -326,6 +396,15 @@ private:
 	FMidiSongPos CurrentPlayerExperiencedSongPos;
 	UPROPERTY(BlueprintGetter = GetCurrentRawAudioRenderSongPos, Category = "MusicClock")
 	FMidiSongPos CurrentRawAudioRenderSongPos;
+
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintGetter=GetCurrentClockAdvanceRate, Category = "MusicClock")
+	float CurrentClockAdvanceRate = 0.0f;
+
+	float CurrentTempo = 0.0f;
+
+	float CurrentTimeSigNum = 0;
+
+	float CurrentTimeSigDenom = 0;
 
 public:
 	// Getter functions for the Blueprint properties exposed above...

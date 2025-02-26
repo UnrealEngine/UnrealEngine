@@ -40,7 +40,7 @@ bool FWallClockMusicClockDriver::RefreshCurrentSongPos()
 	check(ClockComponent);
 	check(ClockComponent->GetWorld());
 
-	bool TempoChanged = ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo != ClockComponent->Tempo;
+	bool TempoChanged = ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo != ClockComponent->CurrentTempo;
 
 	double RunTime = ClockComponent->GetWorld()->GetTimeSeconds() - StartTimeSecs;
 
@@ -51,11 +51,14 @@ bool FWallClockMusicClockDriver::RefreshCurrentSongPos()
 	ClockComponent->CurrentPlayerExperiencedSongPos.SetByTime(ClockComponent->CurrentSmoothedAudioRenderSongPos.SecondsIncludingCountIn * 1000.0f - FHarmonixModule::GetMeasuredUserExperienceAndReactionToAudioRenderOffsetMs(), *Maps);
 	ClockComponent->CurrentVideoRenderSongPos.SetByTime(ClockComponent->CurrentSmoothedAudioRenderSongPos.SecondsIncludingCountIn * 1000.0f - FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs(), *Maps);
 
-	if (TempoChanged)
+	bool TimeSigChanged = ClockComponent->CurrentSmoothedAudioRenderSongPos.TimeSigNumerator != ClockComponent->CurrentTimeSigNum
+	                   || ClockComponent->CurrentSmoothedAudioRenderSongPos.TimeSigDenominator != ClockComponent->CurrentTimeSigDenom;
+
+	if (TempoChanged || TimeSigChanged)
 	{
-		ClockComponent->Tempo = ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo;
-		ClockComponent->CurrentBeatDurationSec = (60.0f / ClockComponent->Tempo) / ClockComponent->CurrentClockAdvanceRate;
-		ClockComponent->CurrentBarDurationSec = ((ClockComponent->TimeSignatureNum * ClockComponent->CurrentBeatDurationSec) / (ClockComponent->TimeSignatureDenom / 4.0f)) / ClockComponent->CurrentClockAdvanceRate;
+		ClockComponent->CurrentTimeSigNum = ClockComponent->CurrentSmoothedAudioRenderSongPos.TimeSigNumerator;
+		ClockComponent->CurrentTimeSigDenom = ClockComponent->CurrentSmoothedAudioRenderSongPos.TimeSigDenominator;
+		ClockComponent->UpdateCurrentTempo(ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo);
 	}
 
 	return true;

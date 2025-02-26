@@ -422,7 +422,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromWallClock()
 {
 	check(ClockComponent);
 
-	bool TempoChanged = ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo != ClockComponent->Tempo;
+	bool TempoChanged = ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo != ClockComponent->CurrentTempo;
 
 	double FreeRunTime = (GetWallClockTime() - FreeRunStartTimeSecs) * ClockComponent->CurrentClockAdvanceRate;
 
@@ -433,9 +433,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromWallClock()
 
 	if (TempoChanged)
 	{
-		ClockComponent->Tempo = ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo;
-		ClockComponent->CurrentBeatDurationSec = (60.0f / ClockComponent->Tempo) / ClockComponent->CurrentClockAdvanceRate;
-		ClockComponent->CurrentBarDurationSec = ((ClockComponent->TimeSignatureNum * ClockComponent->CurrentBeatDurationSec) / (ClockComponent->TimeSignatureDenom / 4.0f)) / ClockComponent->CurrentClockAdvanceRate;
+		ClockComponent->UpdateCurrentTempo(ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo);
 	}
 }
 
@@ -584,15 +582,13 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		UpdateCurrentTicksForLoopingOrMonotonicClock(SmoothedTick, SmoothedTempoMapTick);
 	}
 
-	ClockComponent->TimeSignatureNum = ClockComponent->CurrentSmoothedAudioRenderSongPos.TimeSigNumerator;
-	ClockComponent->TimeSignatureDenom = ClockComponent->CurrentSmoothedAudioRenderSongPos.TimeSigDenominator;
+	ClockComponent->CurrentTimeSigNum = ClockComponent->CurrentSmoothedAudioRenderSongPos.TimeSigNumerator;
+	ClockComponent->CurrentTimeSigDenom = ClockComponent->CurrentSmoothedAudioRenderSongPos.TimeSigDenominator;
 
-	if (ClockComponent->Tempo != ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo || ClockComponent->CurrentClockAdvanceRate != SpeedAtRawRenderTime)
+	if (ClockComponent->CurrentTempo != ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo || ClockComponent->CurrentClockAdvanceRate != SpeedAtRawRenderTime)
 	{
 		ClockComponent->CurrentClockAdvanceRate = SpeedAtRawRenderTime;
-		ClockComponent->Tempo = ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo;
-		ClockComponent->CurrentBeatDurationSec = (60.0f / ClockComponent->Tempo) / ClockComponent->CurrentClockAdvanceRate;
-		ClockComponent->CurrentBarDurationSec = ((ClockComponent->TimeSignatureNum * ClockComponent->CurrentBeatDurationSec) / (ClockComponent->TimeSignatureDenom / 4.0f)) / ClockComponent->CurrentClockAdvanceRate;
+		ClockComponent->UpdateCurrentTempo(ClockComponent->CurrentSmoothedAudioRenderSongPos.Tempo);
 	}
 }
 

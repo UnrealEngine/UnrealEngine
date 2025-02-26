@@ -72,6 +72,43 @@ void UMusicClockComponent::ConnectToWallClockForMidi(UMidiFile* InTempoMap)
 	ConnectToWallClock();
 }
 
+void UMusicClockComponent::SetDefaultTempo(float TempoBpm)
+{
+	// Defaults only used to make the tempo map, once before ever running.
+	ensure(State == EMusicClockState::Stopped);
+	DefaultTempo = TempoBpm;
+}
+
+void UMusicClockComponent::SetDefaultTimeSignatureNum(int Num)
+{
+	ensure(State == EMusicClockState::Stopped);
+	DefaultTimeSignatureNum = Num;
+}
+
+void UMusicClockComponent::SetDefaultTimeSignatureDenom(int Denom)
+{
+	ensure(State == EMusicClockState::Stopped);
+	DefaultTimeSignatureDenom = Denom;
+}
+
+void UMusicClockComponent::CalculateBarAndBeatDurations(float Tempo, float AdvanceRate, int32 TimeSigNum, int32 TimeSigDenom, float& OutBarDuration, float& OutBeatDuration)
+{
+	OutBeatDuration = 0.0f;
+	OutBarDuration = 0.0f;
+	if (Tempo > 0.0f && AdvanceRate > 0.0f && TimeSigNum > 0 && TimeSigDenom)
+	{
+		OutBeatDuration = (60.0f / Tempo) / AdvanceRate;
+		OutBarDuration = ((TimeSigNum * OutBeatDuration) / (TimeSigDenom / 4.0f)) / AdvanceRate;
+	}
+}
+
+void UMusicClockComponent::UpdateCurrentTempo(float Tempo)
+{
+	CurrentTempo = Tempo;
+	CalculateBarAndBeatDurations(CurrentTempo, CurrentClockAdvanceRate, CurrentTimeSigNum, CurrentTimeSigDenom, CurrentBarDurationSec, CurrentBeatDurationSec);
+}
+
+
 // TODO: Cleanup task - UE-205069 - If we find we are able to use the new MidiClock/MusicClockComponent
 // ticking methods, this function should be deleted and all of the call sites cleaned up... 
 // as only the non-const "Ensure" function will be required.
@@ -242,6 +279,32 @@ void UMusicClockComponent::TickComponentInternal()
 	EnsureClockIsValidForGameFrame();
 	BroadcastSongPosChanges();
 	BroadcastSeekLoopDetections();
+}
+
+float UMusicClockComponent::GetCurrentTempo() const
+{
+	return CurrentTempo;
+}
+
+void UMusicClockComponent::GetCurrentTimeSignature(int& OutNumerator, int& OutDenominator) const
+{
+	OutNumerator = CurrentTimeSigNum;
+	OutDenominator = CurrentTimeSigDenom;
+}
+
+float UMusicClockComponent::GetCurrentBarDurationSeconds() const
+{
+	return CurrentBeatDurationSec;
+}
+
+float UMusicClockComponent::GetCurrentBeatDurationSeconds() const
+{
+	return CurrentBeatDurationSec;
+}
+
+float UMusicClockComponent::GetCurrentClockAdvanceRate() const
+{
+	return CurrentClockAdvanceRate;
 }
 
 void UMusicClockComponent::Start()
@@ -672,8 +735,8 @@ void UMusicClockComponent::MakeDefaultSongMap()
 {
 	DefaultMaps.EmptyAllMaps();
 	DefaultMaps.Init(Harmonix::Midi::Constants::GTicksPerQuarterNoteInt);
-	DefaultMaps.GetTempoMap().AddTempoInfoPoint(Harmonix::Midi::Constants::BPMToMidiTempo(Tempo), 0);
-	DefaultMaps.GetBarMap().AddTimeSignatureAtBarIncludingCountIn(0, TimeSignatureNum, TimeSignatureDenom);
+	DefaultMaps.GetTempoMap().AddTempoInfoPoint(Harmonix::Midi::Constants::BPMToMidiTempo(DefaultTempo), 0);
+	DefaultMaps.GetBarMap().AddTimeSignatureAtBarIncludingCountIn(0, DefaultTimeSignatureNum, DefaultTimeSignatureDenom);
 }
 
 const FMidiSongPos& UMusicClockComponent::GetCurrentSongPosInternal(ECalibratedMusicTimebase Timebase) const

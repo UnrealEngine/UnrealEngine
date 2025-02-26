@@ -19,22 +19,43 @@ struct HARMONIXMIDI_API FMidiSongPos
 	GENERATED_BODY()
 
 public:
+	/** Total seconds from bar 1 beat 1. (negative for count-in and/or pickup bars) */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	float SecondsFromBarOne = 0.0f; // total seconds from bar 1 beat 1. (negative for count-in and/or pickup bars)
+	float SecondsFromBarOne = 0.0f;
+
+	/** Total seconds from the beginning of the musical content (ie. includes all count-in and pickup bars) */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	float SecondsIncludingCountIn = 0.0f; // total seconds from the beginning of the musical content (ie. includes all count-in and pickup bars)
+	float SecondsIncludingCountIn = 0.0f;
+
+	/** Time Signature Numerator (Indicates Number of Beats Per Bar) */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	int32 TimeSigNumerator = 4;
+	int32 TimeSigNumerator = 0;
+
+	/** Time Signature Numerator (Indicates Subdivision of Bar that counts as 1 beat (4 means Quarter Note = One Beat)) */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	int32 TimeSigDenominator = 4;
+	int32 TimeSigDenominator = 0;
+
+	/** Tempo in Quarter Notes Per Minute (BPM) */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	float Tempo = 120.0f;	// Tempo in beats per minute.
+	float Tempo = 0.0f;
+
+	/** Total bars from the beginning of the song. */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	float BarsIncludingCountIn = 0.0f; // total bars from the beginning of the song.
+	float BarsIncludingCountIn = 0.0f;
+
+	/** Total beats from the beginning of the song. */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	float BeatsIncludingCountIn = 0.0f; // total beats from the beginning of the song.
-	UPROPERTY(BlueprintReadOnly, Category	 = "MidiSongPosition")
+	float BeatsIncludingCountIn = 0.0f;
+
+	/**
+	 * Whether this beat is a Downbeat (beat 1 of the current bar) or otherwise
+	 * This value is determined by the authored content
+	 * Defaults to "Normal"
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	EMusicalBeatType BeatType = EMusicalBeatType::Normal;
+
+	/** The Musical Timestamp: Bar Number and Beat Number within the bar (Bar 1 Beat 1.0f) */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	FMusicTimestamp Timestamp;
 
@@ -65,9 +86,9 @@ public:
 	{
 		SecondsFromBarOne = 0.0f;
 		SecondsIncludingCountIn = 0.0f;
-		TimeSigNumerator = 4;
-		TimeSigDenominator = 4;
-		Tempo = 120.0f;
+		TimeSigNumerator = 0;
+		TimeSigDenominator = 0;
+		Tempo = 0.0f;
 		Timestamp.Reset();
 		BarsIncludingCountIn = 0.0f;
 		BeatsIncludingCountIn = 0.0f;
@@ -91,7 +112,7 @@ public:
 	static FMidiSongPos Lerp(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
 
 	void SetByTimeAndTick(float Ms, float Tick, const ISongMapEvaluator& Map);
-	
+
 private:
 	// Has anyone explicitly set this, or is this just the defaults.
 	bool IsSet = false;
