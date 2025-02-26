@@ -15,6 +15,8 @@
 
 #define UBA_DEBUG_FILE_MAPPING 0
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 namespace uba
 {
 	#if UBA_DEBUG_FILE_MAPPING
@@ -386,6 +388,8 @@ namespace uba
 		memcpy(dest, source, size);
 	}
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	FileMappingBuffer::FileMappingBuffer(Logger& logger, WorkManager* workManager)
 	:	m_logger(logger)
 	,	m_workManager(workManager)
@@ -404,15 +408,19 @@ namespace uba
 		return (IsWindows ? 32ull : 8ull) * 1024 * 1024 * 1024; // Linux can't have larger than 8gb
 	}
 
-	bool FileMappingBuffer::AddTransient(const tchar* name)
+	bool FileMappingBuffer::AddTransient(const tchar* name, bool keepMapped)
 	{
 		MappingStorage& storage = m_storage[MappedView_Transient];
+		File** prev = &storage.availableFile;
 		for (u32 i = 0; i != sizeof_array(storage.files); ++i)
 		{
-			File& file = storage.files[sizeof_array(storage.files) - (++storage.fileCount)];
+			File& file = storage.files[i];
 			file.name = name;
-			storage.availableFiles[storage.availableFilesCount++] = &file;
+			file.keepMapped = keepMapped;
+			*prev = &file;
+			prev = &file.next;
 		}
+		storage.fileCount = sizeof_array(storage.files);
 		return true;
 	}
 
@@ -446,6 +454,8 @@ namespace uba
 	{
 		MappingStorage& storage = m_storage[type];
 		File* file = PopFile(storage, size, alignment);
+		if (!file)
+			return {};
 
 		if (allowShrink)
 			return AllocAndMapViewNoLock(*file, size, alignment, hint);
@@ -473,11 +483,19 @@ namespace uba
 		}
 
 		u64 mapSize = alignedOffsetEnd - alignedOffsetStart;
-		u8* data = MapViewOfFile(m_logger, f.handle, FILE_MAP_WRITE, alignedOffsetStart, mapSize);
-		if (!data)
+		u8* data;
+		if (f.mappedMemory)
 		{
-			m_logger.Error(TC("%s - AllocAndMapView failed to map view of file for %s with size %llu and offset %llu (%s)"), f.name, hint, size, alignment, LastErrorToText().data);
-			return res;
+			data = f.mappedMemory + alignedOffsetStart;
+		}
+		else
+		{
+			data = MapViewOfFile(m_logger, f.handle, FILE_MAP_WRITE, alignedOffsetStart, mapSize);
+			if (!data)
+			{
+				m_logger.Error(TC("%s - AllocAndMapView failed to map view of file for %s with size %llu and offset %llu (%s)"), f.name, hint, size, alignment, LastErrorToText().data);
+				return res;
+			}
 		}
 
 		u64 committedBefore = AlignUp(offset, m_pageSize);
@@ -498,7 +516,7 @@ namespace uba
 		}
 
 		f.size = newOffset;
-		++f.activeMapCount;
+		//++f.activeMapCount;
 
 		res.handle = f.handle;
 		res.offset = offset;
@@ -529,37 +547,49 @@ namespace uba
 		while (true)
 		{
 			SCOPED_FUTEX(storage.availableFilesLock, lock);
-			for (u32 i = storage.availableFilesCount; i!=0; --i)
+			File* file = storage.availableFile;
+			if (!file)
 			{
-				u32 index = i - 1;
-				auto file = storage.availableFiles[index];
-				
+				if (storage.fullFileCount == storage.fileCount)
+				{
+					m_logger.Error(TC("%s - All files are full!"), file->name);
+					return nullptr;
+				}
+				lock.Leave();
+				storage.availableFilesEvent.IsSet();
+				continue;
+			}
+			storage.availableFile = file->next;
+			lock.Leave();
+
+			if (!file->handle.IsValid())
+			{
+				UBA_ASSERT(&storage == &m_storage[MappedView_Transient]);
+				u64 capacity = GetFileMappingCapacity();
+				file->handle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE | SEC_RESERVE, capacity, nullptr, TC("FileMappingBuffer"));
 				if (!file->handle.IsValid())
 				{
-					UBA_ASSERT(&storage == &m_storage[MappedView_Transient]);
-					u64 capacity = GetFileMappingCapacity();
-					file-> handle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE | SEC_RESERVE, capacity, nullptr, TC("FileMappingBuffer"));
-					if (!file->handle.IsValid())
-					{
-						m_logger.Error(TC("%s - Failed to create memory map (%s)"), file->name, LastErrorToText().data);
-						return nullptr;
-					}
-					file->commitOnAlloc = true;
-					file->capacity = capacity;
+					m_logger.Error(TC("%s - Failed to create memory map (%s)"), file->name, LastErrorToText().data);
+					return nullptr;
 				}
-				else
-				{
-					u64 newSize = AlignUp(file->size, alignment) + size;
-					if (newSize > file->capacity)
-						continue;
-				}
+				file->commitOnAlloc = true;
+				file->capacity = capacity;
 
-				storage.availableFiles[index] = storage.availableFiles[storage.availableFilesCount - 1];
-				--storage.availableFilesCount;
-				return file;
+				if (file->keepMapped)
+					file->mappedMemory = MapViewOfFile(m_logger, file->handle, FILE_MAP_WRITE, 0, capacity);
+
 			}
-			lock.Leave();
-			storage.availableFilesEvent.IsSet();
+			else
+			{
+				u64 newSize = AlignUp(file->size, alignment) + size;
+				if (newSize > file->capacity)
+				{
+					lock.Enter();
+					++storage.fullFileCount; // We will never add this file back to the available file list
+					continue;
+				}
+			}
+			return file;
 		}
 		return nullptr;
 	}
@@ -567,32 +597,43 @@ namespace uba
 	void FileMappingBuffer::PushFile(MappingStorage& storage, File* file)
 	{
 		SCOPED_FUTEX(storage.availableFilesLock, lock);
-		storage.availableFiles[storage.availableFilesCount++] = file;
+		file->next = storage.availableFile;
+		storage.availableFile = file;
 		storage.availableFilesEvent.Set();
 	}
 
 	void FileMappingBuffer::CloseMappingStorage(MappingStorage& storage)
 	{
-		u32 locksTaken = 0;
-		while (locksTaken < storage.fileCount)
+		SCOPED_FUTEX(storage.availableFilesLock, lock);
+		u32 filesTaken = storage.fullFileCount;
+		while (true)
 		{
-			SCOPED_FUTEX(storage.availableFilesLock, lock);
-			if (storage.availableFilesCount == 0)
+			while (storage.availableFile)
 			{
-				lock.Leave();
-				storage.availableFilesEvent.IsSet();
+				storage.availableFile = storage.availableFile->next;
+				++filesTaken;
 			}
-			++locksTaken;
+			lock.Leave();
+			if (filesTaken == storage.fileCount)
+				break;
+			storage.availableFilesEvent.IsSet();
+			lock.Enter();
 		}
 
 		for (u32 i=0; i!=storage.fileCount; ++i)
 		{
-			//UBA_ASSERT(!storage.files[i].activeMapCount);
-			CloseFileMapping(m_logger, storage.files[i].handle, TC("FileMappingBuffer"));
-			CloseFile(nullptr, storage.files[i].file);
+			File& file = storage.files[i];
+			if (file.mappedMemory)
+			{
+				UnmapViewOfFile(m_logger, file.mappedMemory, file.capacity, TC("FileMappingBuffer"));
+				file.mappedMemory = nullptr;
+			}
+			//UBA_ASSERT(!file.activeMapCount);
+			CloseFileMapping(m_logger, file.handle, TC("FileMappingBuffer"));
+			CloseFile(nullptr, file.file);
 		}
 		storage.fileCount = 0;
-		storage.availableFilesCount = 0;
+		storage.availableFile = nullptr;
 	}
 
 	MappedView FileMappingBuffer::MapView(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint)
@@ -601,21 +642,28 @@ namespace uba
 		u8 storageIndex = 255;
 		File& file = GetFile(handle, storageIndex);
 
-		u64 alignedOffsetStart = AlignUp(offset - (m_pageSize - 1), m_pageSize);
-
-		u64 newOffset = offset + size;
-		u64 alignedOffsetEnd = AlignUp(newOffset, m_pageSize);
-
+		u64 alignedOffsetStart = 0;
 		MappedView res;
 
-		u8* data = MapViewOfFile(m_logger, handle, FILE_MAP_WRITE, alignedOffsetStart, alignedOffsetEnd - alignedOffsetStart);
-		if (!data)
+		u8* data;
+		if (file.mappedMemory)
 		{
-			m_logger.Error(TC("%s - MapView failed to map view of file for %s with size %llu and offset %llu (%s)"), file.name, hint, size, offset, LastErrorToText().data);
-			return res;
+			data = file.mappedMemory;
+		}
+		else
+		{
+			alignedOffsetStart = AlignUp(offset - (m_pageSize - 1), m_pageSize);
+			u64 newOffset = offset + size;
+			u64 alignedOffsetEnd = AlignUp(newOffset, m_pageSize);
+			data = MapViewOfFile(m_logger, handle, FILE_MAP_WRITE, alignedOffsetStart, alignedOffsetEnd - alignedOffsetStart);
+			if (!data)
+			{
+				m_logger.Error(TC("%s - MapView failed to map view of file for %s with size %llu and offset %llu (%s)"), file.name, hint, size, offset, LastErrorToText().data);
+				return res;
+			}
 		}
 
-		++file.activeMapCount;
+		//++file.activeMapCount;
 
 		res.handle = handle;
 		res.offset = offset;
@@ -657,10 +705,9 @@ namespace uba
 
 				u8* memory = view.memory - (view.offset - alignedOffsetStart);
 				u64 mapSize = alignedOffsetEnd - alignedOffsetStart;
-				if (!UnmapViewOfFile(m_logger, memory, mapSize, hint))
-				{
-					m_logger.Error(TC("%s - Failed to unmap view on address %llx (offset %llu) - %s (%s)"), file.name, u64(memory), view.offset, hint, LastErrorToText().data);
-				}
+				if (!file.mappedMemory)
+					if (!UnmapViewOfFile(m_logger, memory, mapSize, hint))
+						m_logger.Error(TC("%s - Failed to unmap view on address %llx (offset %llu) - %s (%s)"), file.name, u64(memory), view.offset, hint, LastErrorToText().data);
 
 				if (newSize != InvalidValue)
 				{
@@ -675,7 +722,7 @@ namespace uba
 					PushFile(storage, &file);
 				}
 
-				--file.activeMapCount;
+				//--file.activeMapCount;
 			};
 		if (m_workManager && newSize == InvalidValue)
 			m_workManager->AddWork([=, h = TString(hint_)](const WorkContext&) { unmap(h.c_str()); }, 1, TC("UnmapView"));
@@ -697,11 +744,7 @@ namespace uba
 	}
 
 
-
-
-
-
-
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	FileMappingAllocator::FileMappingAllocator(Logger& logger, const tchar* name)
 	:	m_logger(logger)

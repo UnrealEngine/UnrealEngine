@@ -89,6 +89,7 @@ namespace uba
 		bool manuallyHandleOverflow = false;
 		bool asyncUnmapViewOfFile = true;
 		bool writeToDisk = true;
+		bool keepTransientDataMapped = true;	// Will keep the transient data mapped in instead of doing map/unmap everytime we access it
 		WorkManager* workManager = nullptr;
 	};
 

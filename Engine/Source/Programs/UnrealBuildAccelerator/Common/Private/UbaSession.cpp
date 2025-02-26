@@ -230,6 +230,7 @@ namespace uba
 		table.GetValueAsBool(allowLocalDetour, TC("AllowLocalDetour"));
 		table.GetValueAsBool(extractObjFilesSymbols, TC("ExtractObjFilesSymbols"));
 		table.GetValueAsBool(useFakeVolumeSerial, TC("UseFakeVolumeSerial"));
+		table.GetValueAsBool(keepTransientDataMapped, TC("KeepTransientDataMapped"));
 		table.GetValueAsU32(traceReserveSizeMb, TC("TraceReserveSizeMb"));
 		table.GetValueAsU32(writeFilesBottleneck, TC("WriteFilesBottleneck"));
 		table.GetValueAsU32(writeFilesFileMapMaxMb, TC("WriteFilesFileMapMaxMB"));
@@ -1251,7 +1252,7 @@ namespace uba
 		m_directoryTable.m_lookup.reserve(30000);
 		m_fileMappingTableLookup.reserve(70000);
 
-		m_fileMappingBuffer.AddTransient(TC("FileMappings"));
+		m_fileMappingBuffer.AddTransient(TC("FileMappings"), info.keepTransientDataMapped);
 
 		if (!m_processCommunicationAllocator.Init(CommunicationMemSize, CommunicationMemSize * 512))
 		{

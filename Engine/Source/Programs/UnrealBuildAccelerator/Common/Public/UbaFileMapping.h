@@ -11,6 +11,8 @@ namespace uba
 	class Logger;
 	class WorkManager;
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 #if !PLATFORM_WINDOWS
 	inline constexpr u32 FILE_MAP_WRITE = 0x0002;
 	inline constexpr u32 FILE_MAP_READ = 0x0004;
@@ -34,6 +36,8 @@ namespace uba
 	bool DuplicateFileMapping(Logger& logger, ProcHandle sourceProcessHandle, FileMappingHandle sourceHandle, ProcHandle targetProcessHandle, FileMappingHandle& targetHandle, u32 dwDesiredAccess, bool bInheritHandle, u32 dwOptions, const tchar* hint);
 	void MapMemoryCopy(void* dest, const void* source, u64 size);
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct MappedView
 	{
 		FileMappingHandle handle;
@@ -52,10 +56,10 @@ namespace uba
 	class FileMappingBuffer
 	{
 	public:
-		FileMappingBuffer(Logger& logger, WorkManager* workManager);
+		FileMappingBuffer(Logger& logger, WorkManager* workManager = nullptr);
 		~FileMappingBuffer();
 
-		bool AddTransient(const tchar* name);
+		bool AddTransient(const tchar* name, bool keepMapped);
 		bool AddPersistent(const tchar* name, FileHandle fileHandle, u64 size, u64 capacity);
 		void CloseDatabase();
 
@@ -74,13 +78,16 @@ namespace uba
 	private:
 		struct File
 		{
+			File* next = nullptr;
 			const tchar* name = nullptr;
 			FileHandle file = InvalidFileHandle;
 			FileMappingHandle handle;
 			u64 size = 0;
 			u64 capacity = 0;
-			Atomic<u64> activeMapCount;
+			u8* mappedMemory = nullptr;
+			//Atomic<u32> activeMapCount;
 			bool commitOnAlloc = false;
+			bool keepMapped = false;
 		};
 
 		MappedView AllocAndMapViewNoLock(File& file, u64 size, u64 alignment, const tchar* hint);
@@ -94,11 +101,11 @@ namespace uba
 		{
 			File files[128];
 			u32 fileCount = 0;
+			u32 fullFileCount = 0;
 
 			Futex availableFilesLock;
 			Event availableFilesEvent;
-			File* availableFiles[128] = { 0 };
-			u32 availableFilesCount = 0;
+			File* availableFile = nullptr;
 
 			MappingStorage() : availableFilesEvent(false) {}
 		};
@@ -113,9 +120,7 @@ namespace uba
 		void operator=(const FileMappingBuffer&) = delete;
 	};
 
-
-
-
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class FileMappingAllocator
 	{

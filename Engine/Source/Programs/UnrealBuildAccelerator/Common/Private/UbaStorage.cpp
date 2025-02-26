@@ -79,6 +79,7 @@ namespace uba
 		table.GetValueAsString(rootDir, TC("RootDir"));
 		table.GetValueAsBool(asyncUnmapViewOfFile, TC("AsyncUnmapViewOfFile"));
 		table.GetValueAsU64(casCapacityBytes, TC("CasCapacityBytes"));
+		table.GetValueAsBool(keepTransientDataMapped, TC("KeepTransientDataMapped"));
 	}
 
 	struct FileMappingScope
@@ -1252,7 +1253,7 @@ namespace uba
 
 		m_rootDir.Append(TC("cas")).EnsureEndsWithSlash();
 
-		m_casDataBuffer.AddTransient(TC("CasData"));
+		m_casDataBuffer.AddTransient(TC("CasData"), info.keepTransientDataMapped);
 
 		m_maxParallelCopyOrLink = info.maxParallelCopyOrLink;
 
