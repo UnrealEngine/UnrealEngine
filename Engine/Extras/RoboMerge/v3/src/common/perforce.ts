@@ -545,6 +545,15 @@ export class PerforceContext {
 							logger.warn(`Failed to refresh credentials for ${serverID}: ${serverAddress}. Will try again in 1 hour.`)
 						}
 					})
+					.catch(reason => {
+						if (!isExecP4Error(reason)) {
+							throw reason
+						}
+
+						const [_, output] = reason
+						
+						logger.warn(`Failed to refresh credentials for ${serverID}: ${serverAddress}.\nError: ${output}\n\nWill try again in 1 hour.`)
+					})
 			
 				}, 60*60*1000)
 			}
