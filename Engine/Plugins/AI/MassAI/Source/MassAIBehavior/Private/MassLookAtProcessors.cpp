@@ -22,8 +22,6 @@
 #include "MassDebugger.h"
 
 
-#define UNSAFE_FOR_MT 1
-
 namespace UE::MassBehavior
 {
 	namespace Tweakables
@@ -227,7 +225,7 @@ void UMassLookAtProcessor::Execute(FMassEntityManager& EntityManager, FMassExecu
 				// Clamp
 				LookAt.Direction = UE::MassBehavior::ClampDirectionToXAxisCone(LookAt.Direction, FMath::DegreesToRadians(AngleThresholdInDegrees));
 
-	#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+	#if WITH_MASSGAMEPLAY_DEBUG
 				if (bDisplayDebug)
 				{
 					const FVector Origin = TransformFragment.GetTransform().GetLocation() + FVector(0.f,0.f,DebugZOffset);
@@ -351,7 +349,7 @@ void UMassLookAtProcessor::UpdateLookAtTrajectory(const FTransform& Transform, c
 		LookAt.Direction.Z = 0.0f;
 		LookAt.MainTargetLocation = AnticipatedPosition;
 
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+#if WITH_MASSGAMEPLAY_DEBUG
 		if (bDisplayDebug)
 		{
 			const FVector ZOffset(0.f,0.f,DebugZOffset);
@@ -374,7 +372,7 @@ void UMassLookAtProcessor::UpdateLookAtTrackedEntity(const FMassEntityManager& E
 			LookAt.Direction = Transform.InverseTransformVector(NewGlobalDirection);
 			LookAt.MainTargetLocation = TargetLocation;
 
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+#if WITH_MASSGAMEPLAY_DEBUG
 			if (bDisplayDebug)
 			{
 				const FVector ZOffset(0.f,0.f,DebugZOffset);
@@ -401,7 +399,7 @@ bool UMassLookAtProcessor::UpdateGazeTrackedEntity(const FMassEntityManager& Ent
 			LookAt.GazeTargetLocation = TargetLocation;
 			bHasTarget = true;
 			
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+#if WITH_MASSGAMEPLAY_DEBUG
 			if (bDisplayDebug)
 			{
 				const FVector ZOffset(0.f,0.f,DebugZOffset);
@@ -491,7 +489,7 @@ void UMassLookAtProcessor::BuildTrajectory(const UZoneGraphSubsystem& ZoneGraphS
 		}
 	}
 
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+#if WITH_MASSGAMEPLAY_DEBUG
 	if (bDisplayDebug)
 	{
 		const FVector ZOffset(0,0,35);
@@ -534,5 +532,3 @@ void UMassLookAtProcessor::BuildTrajectory(const UZoneGraphSubsystem& ZoneGraphS
 	}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 }
-
-#undef UNSAFE_FOR_MT

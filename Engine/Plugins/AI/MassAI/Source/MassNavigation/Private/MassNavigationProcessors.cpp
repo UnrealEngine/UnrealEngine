@@ -14,9 +14,6 @@
 #include "Engine/World.h"
 
 
-#define UNSAFE_FOR_MT 0
-#define MOVEMENT_DEBUGDRAW 0	// Set to 1 to see heading debugdraw
-
 //----------------------------------------------------------------------//
 //  UMassOffLODNavigationProcessor
 //----------------------------------------------------------------------//
@@ -302,5 +299,3 @@ void UMassNavigationObstacleRemoverProcessor::Execute(FMassEntityManager& Entity
 		}
 	});
 }
-
-#undef UNSAFE_FOR_MT

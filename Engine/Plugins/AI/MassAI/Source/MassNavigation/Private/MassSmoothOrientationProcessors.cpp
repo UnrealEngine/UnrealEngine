@@ -11,8 +11,6 @@
 #include "MassSimulationLOD.h"
 #include "MassNavigationUtils.h"
 
-#define UNSAFE_FOR_MT 0
-#define MOVEMENT_DEBUGDRAW 0	// Set to 1 to see heading debugdraw
 
 //----------------------------------------------------------------------//
 //  UMassSmoothOrientationProcessor
@@ -132,5 +130,3 @@ void UMassSmoothOrientationProcessor::Execute(FMassEntityManager& EntityManager,
 		});
 	}
 }
-
-#undef UNSAFE_FOR_MT

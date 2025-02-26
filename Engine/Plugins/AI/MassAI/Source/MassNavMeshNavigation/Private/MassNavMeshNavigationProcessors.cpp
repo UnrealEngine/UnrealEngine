@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassNavMeshNavigationProcessors.h"
-
 #include "MassCommonFragments.h"
 #include "Avoidance/MassAvoidanceFragments.h"
 #include "MassCommonTypes.h"
@@ -13,7 +12,6 @@
 #include "MassSignalSubsystem.h"
 #include "MassSimulationLOD.h"
 
-#define UNSAFE_FOR_MT 1
 
 UMassNavMeshPathFollowProcessor::UMassNavMeshPathFollowProcessor()
 	: EntityQuery_Conditional(*this)
@@ -69,7 +67,7 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 
 			bool bDisplayDebug = false;
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT // this will result in bDisplayDebug == false and disabling of all the vlogs below
+#if WITH_MASSGAMEPLAY_DEBUG // this will result in bDisplayDebug == false and disabling of all the vlogs below
 			bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Entity);
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
@@ -122,7 +120,7 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 					const float EntityProgress = ShortPath.Points[ClosestSegmentIndex].Distance.Get() + DistanceOnClosestSegment;
 					MoveTarget.EntityDistanceToGoal = FMath::Max(0.f, ShortPath.Points[UpdatePointIndex].Distance.Get() - EntityProgress);
 					
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+#if WITH_MASSGAMEPLAY_DEBUG
 					UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, TEXT("Entity [%s]   ProgressDistance: %.2f, UpdatePointIndex: %i, EntityDistanceToGoal: %.2f"),
 						*Entity.DebugGetDescription(), ShortPath.MoveTargetProgressDistance, UpdatePointIndex, MoveTarget.EntityDistanceToGoal);
 
@@ -221,7 +219,7 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 					EntitiesToSignalPathDone.Add(Entity);
 				}
 
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+#if WITH_MASSGAMEPLAY_DEBUG
 				if (bDisplayDebug)
 				{
 					const FColor EntityColor = UE::Mass::Debug::GetEntityDebugColor(Entity);
@@ -284,5 +282,3 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 		SignalSubsystem->SignalEntities(UE::Mass::Signals::FollowPointPathDone, EntitiesToSignalPathDone);
 	}
 }
-
-#undef UNSAFE_FOR_MT

@@ -17,7 +17,6 @@
 #include "MassDebugger.h"
 #include "MassNavigationDebug.h"
 
-#define UNSAFE_FOR_MT 1
 
 //----------------------------------------------------------------------//
 //  UMassZoneGraphLocationInitializer
@@ -156,7 +155,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 			const float DeltaTime = bHasVariableTick ? SimVariableTickList[EntityIt].DeltaTime : WorldDeltaTime;
 
 			bool bDisplayDebug = false;
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT // this will result in bDisplayDebug == false and disabling of all the vlogs below
+#if WITH_MASSGAMEPLAY_DEBUG // this will result in bDisplayDebug == false and disabling of all the vlogs below
 			bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Entity);
 			if (bDisplayDebug)
 			{
@@ -343,7 +342,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 					EntitiesToSignalPathDone.Add(Entity);
 				}
 
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+#if WITH_MASSGAMEPLAY_DEBUG
 				if (bDisplayDebug)
 				{
 					const FColor EntityColor = UE::Mass::Debug::GetEntityDebugColor(Entity);
@@ -598,5 +597,3 @@ void UMassZoneGraphLaneCacheBoundaryProcessor::Execute(FMassEntityManager& Entit
 		}
 	});
 }
-
-#undef UNSAFE_FOR_MT

@@ -9,8 +9,6 @@
 #include "Math/UnrealMathUtility.h"
 #include "MassSimulationLOD.h"
 
-#define UNSAFE_FOR_MT 0
-#define MOVEMENT_DEBUGDRAW 0	// Set to 1 to see heading debugdraw
 
 //----------------------------------------------------------------------//
 //  UMassApplyForceProcessor
@@ -113,5 +111,3 @@ void UMassApplyMovementProcessor::Execute(FMassEntityManager& EntityManager,
 		}
 	});
 }
-
-#undef UNSAFE_FOR_MT

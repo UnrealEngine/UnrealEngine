@@ -11,10 +11,9 @@
 #include "Steering/MassSteeringFragments.h"
 #include "Math/UnrealMathUtility.h"
 #include "MassSimulationLOD.h"
+#if WITH_MASSGAMEPLAY_DEBUG
 #include "MassNavigationDebug.h"
-
-#define UNSAFE_FOR_MT 0
-#define MOVEMENT_DEBUGDRAW 0	// Set to 1 to see heading debugdraw
+#endif // WITH_MASSGAMEPLAY_DEBUG
 
 namespace UE::MassNavigation
 {
@@ -147,7 +146,7 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 					SteerDirection *= 1. / DistanceToSteerTarget;
 				}
 
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+#if WITH_MASSGAMEPLAY_DEBUG
 				FColor EntityColor = FColor::White;
 				const bool bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Entity, &EntityColor);
 				if (bDisplayDebug)
@@ -270,7 +269,7 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 				const FVector::FReal Distance = Delta.Size();
 				if (Distance > StandingSteeringParams.DeadZoneRadius)
 				{
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+#if WITH_MASSGAMEPLAY_DEBUG
 					FColor EntityColor = FColor::White;
 					const bool bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Entity, &EntityColor);
 					if (bDisplayDebug)
@@ -321,7 +320,7 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 				DesiredMovement.DesiredVelocity = FVector::ZeroVector;
 			}
 
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+#if WITH_MASSGAMEPLAY_DEBUG
 			FColor EntityColor = FColor::White;
 			const bool bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Entity, &EntityColor);
 			if (bDisplayDebug)
@@ -355,8 +354,8 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 				}
 
 				// Display Desired Velocity
-				UE_VLOG_SEGMENT_THICK(this, LogMassNavigation, Log, CurrentLocation + ZOffset, CurrentLocation + ZOffset + Movement.DesiredVelocity, FColor::Yellow, /*Thickness*/4,
-					TEXT("DesiredVelocity %.1f"), Movement.DesiredVelocity.Length());
+				UE_VLOG_SEGMENT_THICK(this, LogMassNavigation, Log, CurrentLocation + ZOffset, CurrentLocation + ZOffset + DesiredMovement.DesiredVelocity, FColor::Yellow, /*Thickness*/4,
+					TEXT("DesiredVelocity %.1f"), DesiredMovement.DesiredVelocity.Length());
 
 				// Display DesiredVelocity
 				UE_VLOG_SEGMENT_THICK(this, LogMassNavigation, Log, CurrentLocation + ZOffset + FVector(0,0,2),
@@ -372,5 +371,3 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 		}
 	});
 }
-
-#undef UNSAFE_FOR_MT
