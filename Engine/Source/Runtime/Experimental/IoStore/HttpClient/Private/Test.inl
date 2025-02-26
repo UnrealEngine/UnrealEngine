@@ -156,79 +156,16 @@ static void MiscTest()
 static void ThrottleTest(FAnsiStringView TestUrl)
 {
 	enum { TheMax = 0x7fff'fffful };
-
 	check(FThrottler().GetAllowance() >= TheMax);
 
 	FThrottler Throttler;
 	uint64 OneSecond = Throttler.CycleFreq;
 
-	for (uint32 TargetElapsed : { 1, 5, 7 })
-	{
-		uint64 CycleTest = FPlatformTime::Cycles64();
-		for (uint32 i = 0; i < TargetElapsed; ++i)
-		{
-			FPlatformProcess::Sleep(1.0f);
-		}
-		CycleTest = FPlatformTime::Cycles64() - CycleTest;
-		check((CycleTest + (OneSecond / 8)) / OneSecond == TargetElapsed);
-	}
-
-
-	Throttler.SetLimit(0);
-	check(Throttler.GetAllowance(0) >= TheMax);
-	check(Throttler.GetAllowance()  >= TheMax);
-	check(Throttler.GetAllowance()  >= TheMax);
-
-	for (uint32 i : { 10, 63, 100 })
-	{
-		Throttler.SetLimit(i);
-		check(Throttler.GetAllowance( OneSecond          ) == (i << 10));
-		check(Throttler.GetAllowance((OneSecond + 1) >> 1) == (i << 9));
-		check(Throttler.GetAllowance((OneSecond + 3) >> 2) == (i << 8));
-	}
-
-	uint32 Limit = 17 << 10;
-	Throttler = FThrottler();
-	Throttler.SetLimit(Limit >> 10);
-	Throttler.GetAllowance(OneSecond);
-	Throttler.ReturnUnused(Limit >> 1);
-	check(Throttler.GetAllowance(OneSecond) == (Limit + (Limit >> 1)));
-
-	// runaway
-	check(Throttler.GetAllowance(OneSecond * 3) == Limit * 3);
-	check(Throttler.GetAllowance(OneSecond * 4) == Limit * 4);
-	check(Throttler.GetAllowance(OneSecond * 5) == Limit * 4);
-
-	// idle
-	check(Throttler.GetAllowance(OneSecond * 64) == Limit);
-
-	// threshold
-	Limit = FThrottler::THRESHOLD;
-	Throttler = FThrottler();
-	Throttler.SetLimit(Limit >> 10);
-	for (int64 Counter = OneSecond;;)
-	{
-		int64 Delta = (OneSecond + 15) >> 4;
-		Counter -= Delta;
-		int32 Allowance = Throttler.GetAllowance(Delta);
-		if (Allowance > 0)
-		{
-			check(Allowance == Limit);
-			check(Counter < 10);
-			break;
-		}
-	};
-
-	// overflow(ish)
-	Throttler = FThrottler();
-	Throttler.SetLimit((512 << 10) - 1);
-	Throttler.GetAllowance((OneSecond * 790) / 100);
-
 	// timing test
 	FIoBuffer RecvData;
-	for (uint32 SizeKiB : { 10, 25, 60 })
+	for (uint32 SizeKiB : { 64, 128, 192 })
 	{
-		const uint32 ThrottleKiB = 5;
+		const uint32 ThrottleKiB = 64;
 
 		TAnsiStringBuilder<128> Url;
 		Url << TestUrl;

@@ -703,30 +703,27 @@ public:
 			FThrottler();
 	void	SetLimit(uint32 KiBPerSec);
 	int32	GetAllowance();
-	void	ReturnUnused(uint32 Unused);
+	void	ReturnUnused(int32 Unused);
 
 private:
 	friend	void ThrottleTest(FAnsiStringView);
-	int32	GetAllowance(uint64 CycleDelta);
-	int32	GetWaitEstimateMs() const;
-	uint64	CycleFreq;
-	uint64	CycleLast;
-	uint64	CycleIdle;
+	int32	GetAllowance(int64 CycleDelta);
+	int64	CycleFreq;
+	int64	CycleLast = 0;
+	int64	CyclePeriod = 0;
 	uint32	Limit = 0;
-	int32	Available = 0;
 
-	enum {
+	enum : uint32 {
 		LIMITLESS	= MAX_int32,
-		THRESHOLD	= 2 << 10,
+		SLICES_POW2	= 5,
 	};
 };
 
 ////////////////////////////////////////////////////////////////////////////////
 FThrottler::FThrottler()
 {
-	CycleFreq = uint64(1.0 / FPlatformTime::GetSecondsPerCycle64());
-	CycleLast = FPlatformTime::Cycles64() - CycleFreq;
-	CycleIdle = CycleFreq * 8;
+	CycleFreq = int64(1.0 / FPlatformTime::GetSecondsPerCycle64());
+	check(CycleFreq >> SLICES_POW2);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -734,6 +731,10 @@ void FThrottler::SetLimit(uint32 KiBPerSec)
 {
 	// 512MiB/s might as well be limitless.
 	KiBPerSec = (KiBPerSec < (512 << 10)) ? KiBPerSec : 0;
+	if (KiBPerSec)
+	{
+		KiBPerSec = FMath::Max(KiBPerSec, 1u << SLICES_POW2);
+	}
 	Limit = KiBPerSec << 10;
 }
 
@@ -742,67 +743,41 @@ int32 FThrottler::GetAllowance()
 {
 	int64 Cycle = FPlatformTime::Cycles64();
 	int64 CycleDelta = Cycle - CycleLast;
-	if (CycleDelta < 0)
-	{
-		return Limit;
-	}
 	CycleLast = Cycle;
 	return GetAllowance(CycleDelta);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-int32 FThrottler::GetAllowance(uint64 CycleDelta)
+int32 FThrottler::GetAllowance(int64 CycleDelta)
 {
 	if (Limit == 0)
 	{
 		return LIMITLESS;
 	}
 
-	// If we're idle for too long then reset the throttling
-	if (CycleDelta >= CycleIdle)
+	int64 CycleSlice = CycleFreq >> SLICES_POW2;
+	CycleDelta = FMath::Min(CycleDelta, CycleSlice);
+	CyclePeriod -= CycleDelta;
+	if (CyclePeriod > 0)
 	{
-		Available = 0;
-		return Limit;
+		return 0 - int32((CyclePeriod * 1000ll) / CycleFreq);
 	}
+	CyclePeriod += CycleSlice;
 
-	uint64 Delta = (uint64(Limit) * CycleDelta) / CycleFreq;
-
-	// A gate against lost precision
-	if (Delta == 0)
-	{
-		CycleLast -= CycleDelta;
-		return 0 - GetWaitEstimateMs();
-	}
-
-	// Don't let available run away
-	uint64 Next = FMath::Min<uint64>(uint64(Available) + Delta, Limit * 4);
-
-	Available = uint32(Next);
-
-	// Doesn't make sense to trickle out tiny allowances
-	if (Available < THRESHOLD)
-	{
-		return 0 - GetWaitEstimateMs();
-	}
-
-	int32 Released = Available;
-	Available = 0;
+	int32 Released = Limit >> SLICES_POW2;
 	return Released;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FThrottler::ReturnUnused(uint32 Unused)
+void FThrottler::ReturnUnused(int32 Unused)
 {
-	Available += Unused;
-}
+	if (Limit == 0 || Unused == 0)
+	{
+		return;
+	}
 
-////////////////////////////////////////////////////////////////////////////////
-int32 FThrottler::GetWaitEstimateMs() const
-{
-	// Calculate an approximate time to wait for more allowance
-	int64 Estimate = THRESHOLD - Available;
-	Estimate = (Estimate * 1000ll) / int64(Limit);
-	return FMath::Max(int32(Estimate), 0);
+	int64 CycleReturn = (CycleFreq * Unused) / Limit;
+	CycleLast -= CycleReturn;
 }
 
 // }}}
