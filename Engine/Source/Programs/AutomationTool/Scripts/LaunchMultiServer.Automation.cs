@@ -484,7 +484,7 @@ namespace AutomationTool
 
 		private bool IsAttachingDebugger(ProcessLaunchType LaunchType)
 		{
-			return (ParseParam("attachtoservers") && LaunchType == ProcessLaunchType.Server || LaunchType == ProcessLaunchType.ProxyServer) ||
+			return (ParseParam("attachtoservers") && (LaunchType == ProcessLaunchType.Server || LaunchType == ProcessLaunchType.ProxyServer)) ||
 				(ParseParam("attachtoclients") && (LaunchType == ProcessLaunchType.DirectClient || LaunchType == ProcessLaunchType.ProxyClient));
 		}
 
