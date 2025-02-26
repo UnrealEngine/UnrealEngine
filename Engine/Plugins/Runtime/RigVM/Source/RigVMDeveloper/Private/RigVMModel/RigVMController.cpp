@@ -23001,7 +23001,8 @@ FRigVMClientPatchResult URigVMController::PatchFunctionsWithInvalidReturnPaths()
 		URigVMPin* EntryExecutePin = FindExecutePin(EntryNode);
 		URigVMPin* ReturnExecutePin = FindExecutePin(ReturnNode);
 
-		URigVMPin* ExecuteSourcePin = ReturnExecutePin->GetLinkedSourcePins()[0];
+		const TArray<URigVMPin*> LinkedSourcePins = ReturnExecutePin->GetLinkedSourcePins();
+		URigVMPin* ExecuteSourcePin = LinkedSourcePins.IsEmpty() ? nullptr : LinkedSourcePins[0];
 		while(ExecuteSourcePin && !ExecuteSourcePin->GetNode()->IsA<URigVMFunctionEntryNode>())
 		{
 			URigVMPin* ExecuteTargetPin = ExecuteSourcePin;
