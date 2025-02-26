@@ -29,6 +29,12 @@ enum class EVulkanQueueType : uint8
 	Count,
 };
 
+struct FBinarySemaphoreSignalInfo
+{
+	uint64 TimelineValue;
+	EVulkanQueueType QueueType;
+};
+
 class FVulkanQueue
 {
 public:
@@ -75,7 +81,7 @@ public:
 		PendingSubmission.Enqueue(InPayload);
 	}
 
-	int32 SubmitQueuedPayloads(TSet<VkSemaphore>& SignaledSemas);
+	int32 SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSignalInfo>& SignaledSemas);
 	int32 ProcessInterruptQueue(uint64 Timeout);
 
 #if RHI_NEW_GPU_PROFILER
@@ -83,7 +89,7 @@ public:
 #endif
 
 private:
-	void SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkSemaphore>& InOutSignaledSemas);
+	void SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkSemaphore, FBinarySemaphoreSignalInfo>& InOutSignaledSemas);
 	void Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFence* Fence);
 
 	// Used by submission pipe which holds the proper locks to access this queue

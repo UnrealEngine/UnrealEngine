@@ -69,10 +69,11 @@ FVulkanQueue::~FVulkanQueue()
 	}
 }
 
-int32 FVulkanQueue::SubmitQueuedPayloads(TSet<VkSemaphore>& SignaledSemas)
+int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSignalInfo>& SignaledSemas)
 {
-	auto CanBeProcessed = [&SignaledSemas](const TArray<VulkanRHI::FSemaphore*>& WaitSemas)
+	auto CanBeProcessed = [&SignaledSemas, &Device=Device](FVulkanPayload* Payload)
 	{
+		const TArray<VulkanRHI::FSemaphore*>& WaitSemas = Payload->WaitSemaphores;
 		for (VulkanRHI::FSemaphore* WaitSema : WaitSemas)
 		{
 			const VkSemaphore SemaphoreHandle = WaitSema->GetHandle();
@@ -81,6 +82,35 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TSet<VkSemaphore>& SignaledSemas)
 				return false;
 			}
 		}
+
+#if RHI_NEW_GPU_PROFILER
+		// Find the maximum timeline value to wait on for each queue
+		uint64 MaxTimelineWaitValue[(int32)EVulkanQueueType::Count] = {};
+		for (VulkanRHI::FSemaphore* WaitSema : WaitSemas)
+		{
+			if (!WaitSema->IsExternallySignaled())
+			{
+				const VkSemaphore SemaphoreHandle = WaitSema->GetHandle();
+				FBinarySemaphoreSignalInfo& SignalInfo = SignaledSemas[SemaphoreHandle];
+
+				const int32 QueueType = (int32)SignalInfo.QueueType;
+				MaxTimelineWaitValue[QueueType] = FMath::Max(MaxTimelineWaitValue[QueueType], SignalInfo.TimelineValue);
+			}
+		}
+
+		// Create the profiler events
+		const uint64 SubmitTime = FPlatformTime::Cycles64();
+		for (int32 QueueType = 0; QueueType < (int32)EVulkanQueueType::Count; ++QueueType)
+		{
+			if (MaxTimelineWaitValue[QueueType] > 0)
+			{
+				FVulkanQueue* SignalQueue = Device.GetQueue((EVulkanQueueType)QueueType);
+				check(SignalQueue);
+				Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FWaitFence>(
+					SubmitTime, MaxTimelineWaitValue[QueueType], SignalQueue->GetProfilerQueue());
+			}
+		}
+#endif
 
 		// We can only remove them from the list if they are all present
 		for (VulkanRHI::FSemaphore* WaitSema : WaitSemas)
@@ -102,7 +132,7 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TSet<VkSemaphore>& SignaledSemas)
 	while (PendingSubmission.Peek(Payload))
 	{
 		// We can only submit the payload if all its wait semas have been signaled
-		if (!CanBeProcessed(Payload->WaitSemaphores))
+		if (!CanBeProcessed(Payload))
 		{
 			break;
 		}
@@ -119,7 +149,7 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TSet<VkSemaphore>& SignaledSemas)
 	return Payloads.Num();
 }
 
-void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkSemaphore>& SignaledSemas)
+void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkSemaphore, FBinarySemaphoreSignalInfo>& SignaledSemas)
 {
 	TArray<VkSemaphore> SemaphoreStorage;
 	TArray<VkCommandBuffer> CommandBufferStorage;
@@ -157,6 +187,23 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkS
 
 	for (FVulkanPayload* Payload : Payloads)
 	{
+#if RHI_NEW_GPU_PROFILER
+		if (Payload->EndFrameEvent.IsSet())
+		{
+			Payload->EndFrameEvent->CPUTimestamp = SubmitTime;
+			Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(*Payload->EndFrameEvent);
+		}
+
+		if (Payload->Timing.IsSet())
+		{
+			if (FVulkanTiming* LocalTiming = *Payload->Timing)
+			{
+				SCOPED_NAMED_EVENT(CalibrateClocks, FColor::Red);
+				Device.GetCalibrationTimestamp(*LocalTiming);
+			}
+		}
+#endif // RHI_NEW_GPU_PROFILER
+
 		// Some payloads have nothing to submit because they are only used to trigger CPU events
 		if (!Payload->WaitSemaphores.Num() && !Payload->CommandBuffers.Num() && !Payload->SignalSemaphores.Num())
 		{
@@ -215,28 +262,16 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkS
 			for (VulkanRHI::FSemaphore* Semaphore : Payload->SignalSemaphores)
 			{
 				SemaphoreStorage.Add(Semaphore->GetHandle());
-				SignaledSemas.Add(Semaphore->GetHandle());
+				SignaledSemas.Add(Semaphore->GetHandle(), { NextTimelineSemaphoreValue, QueueType });
 			}
 			SubmitInfo.signalSemaphoreCount = Payload->SignalSemaphores.Num();
 			SubmitInfo.pSignalSemaphores = &SemaphoreStorage[FirstSempahoreIndex];
 		}
 
 #if RHI_NEW_GPU_PROFILER
-		if (Payload->EndFrameEvent.IsSet())
-		{
-			Payload->EndFrameEvent->CPUTimestamp = SubmitTime;
-			Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(*Payload->EndFrameEvent);
-		}
-
-		if (Payload->Timing.IsSet())
-		{
-			if (FVulkanTiming* LocalTiming = *Payload->Timing)
-			{
-				SCOPED_NAMED_EVENT(CalibrateClocks, FColor::Red);
-				Device.GetCalibrationTimestamp(*LocalTiming);
-			}
-		}
-#endif // RHI_NEW_GPU_PROFILER
+		Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FSignalFence>(
+			SubmitTime, NextTimelineSemaphoreValue);
+#endif
 
 		if (bUseTimelineSemaphores)
 		{

@@ -336,7 +336,7 @@ protected:
 	void KickInterruptThread();
 
 #if RHI_NEW_GPU_PROFILER
-	struct FVulkanTimingArray : public TArray<TUniquePtr<FVulkanTiming>, TInlineAllocator<EVulkanQueueType::Count>>
+	struct FVulkanTimingArray : public TArray<TUniquePtr<FVulkanTiming>, TInlineAllocator<(int32)EVulkanQueueType::Count>>
 	{
 		FVulkanTiming* CreateNew(FVulkanQueue& Queue)
 		{
@@ -353,7 +353,7 @@ protected:
 	VulkanRHI::FSemaphore* CPUTimelineSemaphore = nullptr;  // used to wake up interrupt thread from CPU
 	std::atomic<uint64> CPUTimelineSemaphoreValue = 0;
 	TQueue<FVulkanPlatformCommandList*, EQueueMode::Mpsc> PendingPayloadsForSubmission;
-	TSet<VkSemaphore> SignaledSemaphores;
+	TMap<VkSemaphore, FBinarySemaphoreSignalInfo> SignaledSemaphores;
 	FGraphEventRef EopTask;
 
 	uint32 ApiVersion = 0;
