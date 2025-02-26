@@ -32,7 +32,7 @@ public:
 	/** To be called by the outer pcg data to initialize the domains supported for this data. Can mark this one as default, will override previously set default. */
 	void SetupDomain(FPCGMetadataDomainID DomainID, bool bIsDefault);
 
-	/** If we have floating metadata, setup it to match a given data type. */
+	/** If we have floating metadata , setup it to match a given data type. */
 	template <typename DataType, std::enable_if_t<std::is_base_of_v<UPCGData, DataType>, int> = 0>
 	void SetupDomainsFromPCGDataType() { SetupFromPCGDataType(DataType::StaticClass()); }
 
@@ -43,7 +43,7 @@ public:
 	void Initialize(const UPCGMetadata* InParent) { InitializeWithAttributeFilter(InParent, TSet<FPCGAttributeIdentifier>()); }
 
 	/** Initializes the metadata from a parent metadata, if any (can be null) with the option to not add attributes from the parent. */
-	void Initialize(const UPCGMetadata* InParent, bool bAddAttributesFromParent);
+	void Initialize(const UPCGMetadata* InParent, bool bAddAttributesFromParent, const TMap<FPCGMetadataDomainID, FPCGMetadataDomainID>& DomainMapping = {});
 
 	/**
 	 * Initializes the metadata from a parent metadata. Copies attributes and values.
@@ -54,7 +54,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	void InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
 	
-	void InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
+	void InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal, const TMap<FPCGMetadataDomainID, FPCGMetadataDomainID>& DomainMapping = {});
 
 	/** Initializes the metadata from a parent metadata by copying all attributes to it.
 	* @param InMetadataToCopy Metadata to copy from

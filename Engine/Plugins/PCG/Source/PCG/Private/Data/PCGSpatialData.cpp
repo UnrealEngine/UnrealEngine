@@ -312,22 +312,20 @@ UPCGMetadata* UPCGSpatialData::CreateEmptyMetadata()
 	return Metadata;
 }
 
-void UPCGSpatialData::InitializeMetadataInternal(const FPCGInitializeFromDataParams& InParams)
+void UPCGSpatialData::InitializeOtherMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
 {
-	if (!Metadata)
+	if (InParams.bInheritMetadata)
 	{
-		Metadata = NewObject<UPCGMetadata>(this);
+		InitializeOtherMetadataInternal(InParams, MetadataToInitialize);
 	}
+}
 
-	if (!InParams.bInheritMetadata || InParams.MetadataParentOverride || InParams.Source)
-	{
-		const UPCGMetadata* ParentMetadata = InParams.bInheritMetadata ? (InParams.MetadataParentOverride ? InParams.MetadataParentOverride : (InParams.Source ? InParams.Source->Metadata : nullptr)) : nullptr;
-		Metadata->Initialize(ParentMetadata, InParams.bInheritAttributes);
-	}
-	else
-	{
-		UE_LOG(LogPCG, Warning, TEXT("InitializeFromData has both no source and no metadata override"));
-	}
+void UPCGSpatialData::InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+{
+	check(InParams.bInheritMetadata);
+	check(MetadataToInitialize);
+
+	MetadataToInitialize->Initialize(Metadata, InParams.bInheritAttributes);
 }
 
 void UPCGSpatialData::InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams)
@@ -341,29 +339,51 @@ void UPCGSpatialData::InitializeSpatialDataInternal(const FPCGInitializeFromData
 void UPCGSpatialData::InitializeFromData(const UPCGSpatialData* InSource, const UPCGMetadata* InMetadataParentOverride, bool bInheritMetadata, bool bInheritAttributes)
 {
 	FPCGInitializeFromDataParams Params(InSource);
-	Params.MetadataParentOverride = InMetadataParentOverride;
 	Params.bInheritMetadata = bInheritMetadata;
 	Params.bInheritAttributes = bInheritAttributes;
 	Params.bInheritSpatialData = true;
-	InitializeFromDataWithParams(MoveTemp(Params));
+	
+	InitializeSpatialDataInternal(Params);
+	if (InSource)
+	{
+		if (InMetadataParentOverride)
+		{
+			// Log a warning and ask people to change it
+			// UE_DEPRECATED(5.6, "To be removed")
+			UE_LOG(LogPCG, Warning, TEXT("MetadataParentOverride is deprecated and should not be used anymore. The source data is now responsible to initialize it."));
+			Metadata->Initialize(InMetadataParentOverride, bInheritAttributes);
+		}
+		else
+		{
+			InSource->InitializeOtherMetadata(Params, Metadata);
+		}
+	}
 }
 
 void UPCGSpatialData::InitializeFromDataWithParams(const FPCGInitializeFromDataParams& InParams)
-{	
+{
+	// Make sure to keep InitializeFromData on par, anything implemented here should be replicated in InitializeFromData.
+	// We have to have a deprecation path for InMetadataParentOverride, but we don't want to pollute FPCGInitializeFromDataParams with deprecation
+	// as there was no major release in between this change and when it was added.
 	InitializeSpatialDataInternal(InParams);
-	InitializeMetadataInternal(InParams);
+	if (InParams.Source)
+	{
+		InParams.Source->InitializeOtherMetadata(InParams, Metadata);
+	}
 }
 
 UPCGSpatialData* UPCGSpatialData::DuplicateData(FPCGContext* Context, bool bInitializeMetadata) const
 {
 	UPCGSpatialData* NewSpatialData = CopyInternal(Context);
 	check(NewSpatialData);
-
+	check(NewSpatialData->Metadata);
+	
 	NewSpatialData->InitializeSpatialDataInternal(this);
 
 	if (bInitializeMetadata)
 	{
-		NewSpatialData->InitializeMetadataInternal(this);
+		FPCGInitializeFromDataParams Params(this);
+		InitializeOtherMetadata(Params, NewSpatialData->Metadata);
 	}
 
 	if (bHasCachedLastSelector)

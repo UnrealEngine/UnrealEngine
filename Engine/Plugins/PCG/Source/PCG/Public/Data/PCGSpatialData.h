@@ -7,6 +7,7 @@
 #include "Elements/PCGProjectionParams.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadata.h"
+#include "Metadata/PCGMetadataCommon.h"
 
 #include "PCGSpatialData.generated.h"
 
@@ -27,7 +28,7 @@ struct PCG_API FPCGInitializeFromDataParams
 	GENERATED_BODY()
 
 	FPCGInitializeFromDataParams() = default;
-
+	
 	FPCGInitializeFromDataParams(const UPCGSpatialData* InSource)
 		: Source(InSource)
 	{
@@ -35,9 +36,6 @@ struct PCG_API FPCGInitializeFromDataParams
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
 	TObjectPtr<const UPCGSpatialData> Source = nullptr;
-	
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
-	TObjectPtr<const UPCGMetadata> MetadataParentOverride = nullptr;
 		
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
 	bool bInheritMetadata = true;
@@ -47,6 +45,10 @@ struct PCG_API FPCGInitializeFromDataParams
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
 	bool bInheritSpatialData = true;
+
+	/** When initializing metadata from different types, can provide an extra mapping to know how to initialize metadata across domains. If empty, will match with the same domains. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	TMap<FPCGMetadataDomainID, FPCGMetadataDomainID> DomainMapping;
 };
 
 /**
@@ -192,6 +194,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Metadata, meta=(DeprecatedFunction, DeprecationMessage = "The Create Empty Metadata function is not needed anymore - it can safely be removed"))
 	UPCGMetadata* CreateEmptyMetadata();
 
+	/** Prefer using InitializeFromDataWithParams instead. Note that InMetadataParentOverride is deprecated on the code side, and should not be used anymore. */
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	void InitializeFromData(const UPCGSpatialData* InSource, const UPCGMetadata* InMetadataParentOverride = nullptr, bool bInheritMetadata = true, bool bInheritAttributes = true);
 
@@ -217,14 +220,19 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data)
 	bool bKeepZeroDensityPoints = false;
 
+	/** Internal function meant to be used by composite data to initialize their metadata using other sources, or ourselves. Need to be public to be called by child classes.
+	 * InitializeFromData or InitializeFromDataWithParams are the one to use normally.
+	 */
+	void InitializeOtherMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const;
+
 protected:
 	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
 	virtual UPCGSpatialData* CopyInternal() const { return nullptr; }
 
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const PURE_VIRTUAL(UPCGSpatialData::CopyInternal, return nullptr;);
-
-	void InitializeMetadataInternal(const FPCGInitializeFromDataParams& InParams);
 	virtual void InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams);
+
+	virtual void InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const;
 
 private:
 	/** Cache to keep track of the latest attribute manipulated on this data. */

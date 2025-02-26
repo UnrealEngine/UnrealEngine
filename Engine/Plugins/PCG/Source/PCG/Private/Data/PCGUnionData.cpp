@@ -59,14 +59,12 @@ void UPCGUnionData::AddData(const UPCGSpatialData* InData)
 		CachedBounds = InData->GetBounds();
 		CachedStrictBounds = InData->GetStrictBounds();
 		CachedDimension = InData->GetDimension();
-		Metadata->Initialize(InData->Metadata);
 	}
 	else
 	{
 		CachedBounds += InData->GetBounds();
 		CachedStrictBounds = PCGHelpers::OverlapBounds(CachedStrictBounds, InData->GetStrictBounds());
 		CachedDimension = FMath::Max(CachedDimension, InData->GetDimension());
-		Metadata->AddAttributes(InData->Metadata);
 	}
 
 	if (!FirstNonTrivialTransformData && InData->HasNonTrivialTransform())
@@ -267,27 +265,22 @@ const UPCGBasePointData* UPCGUnionData::CreateBasePointData(FPCGContext* Context
 	TArray<const UPCGSpatialData*> DataRawPtr = Data;
 	TArray<const UPCGMetadata*> InputMetadatas;
 	InputMetadatas.SetNumUninitialized(Data.Num());
-	for (int32 i = 0; i < DataRawPtr.Num(); i++)
+	
+	const UPCGBasePointData* FirstSource = ToPointDataFunc(Context, DataRawPtr[0]);
+	InputMetadatas[0] = FirstSource->Metadata;
+	
+	for (int32 i = 1; i < DataRawPtr.Num(); i++)
 	{
 		InputMetadatas[i] = ToPointDataFunc(Context, DataRawPtr[i])->Metadata;
 	}
 
 	UPCGBasePointData* PointData = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
+	UPCGMetadata* OutMetadata = PointData->MutableMetadata();
 
-	FPCGInitializeFromDataParams InitializeFromDataParams(this);
+	FPCGInitializeFromDataParams InitializeFromDataParams(FirstSource);
 	InitializeFromDataParams.bInheritSpatialData = false;
-	InitializeFromDataParams.MetadataParentOverride = InputMetadatas[0];
 	PointData->InitializeFromDataWithParams(InitializeFromDataParams);
-
-	UPCGMetadata* OutMetadata = PointData->Metadata;
-	check(OutMetadata);
-
-	// Initialize metadata
-	for (const UPCGMetadata* InputMetadata : InputMetadatas)
-	{
-		OutMetadata->AddAttributes(InputMetadata);
-	}
-
+	
 	switch (UnionType)
 	{
 	case EPCGUnionType::LeftToRightPriority:
@@ -576,3 +569,21 @@ UPCGSpatialData* UPCGUnionData::CopyInternal(FPCGContext* Context) const
 
 	return NewUnionData;
 }
+
+void UPCGUnionData::InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+{
+	check(InParams.bInheritMetadata);
+	check(MetadataToInitialize);
+
+	// In the case of the Union, we initialize the data from all the sources. The union will add its own
+	// attributes afterward.
+	FPCGInitializeFromDataParams CopyParams = InParams;
+	for (const UPCGSpatialData* UnionedData : Data)
+	{
+		CopyParams.Source = UnionedData;
+		UnionedData->InitializeOtherMetadata(InParams, MetadataToInitialize);
+	}
+
+	MetadataToInitialize->AddAttributes(Metadata);
+}
+

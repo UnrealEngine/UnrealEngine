@@ -50,6 +50,7 @@ public:
 
 protected:
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	virtual void InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const override;
 	//~End UPCGSpatialData interface
 
 public:

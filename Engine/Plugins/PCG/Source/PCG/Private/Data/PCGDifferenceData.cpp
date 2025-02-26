@@ -43,9 +43,6 @@ void UPCGDifferenceData::Initialize(const UPCGSpatialData* InData)
 #if WITH_EDITOR
 	RawPointerSource = Source;
 #endif
-
-	check(Metadata);
-	Metadata->Initialize(Source->Metadata);
 }
 
 void UPCGDifferenceData::K2_AddDifference(const UPCGSpatialData* InDifference)
@@ -253,29 +250,28 @@ const UPCGBasePointData* UPCGDifferenceData::CreateBasePointData(FPCGContext* Co
 		return SourcePointData;
 	}
 
-	if (!GetDifference())
+	const UPCGSpatialData* DifferenceData = GetDifference();
+
+	if (!DifferenceData)
 	{
 		UE_LOG(LogPCG, Verbose, TEXT("Difference is trivial"));
 		return SourcePointData;
 	}
 		
 	UPCGBasePointData* TargetPointData = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
+	const UPCGMetadata* SourceMetadata = SourcePointData->ConstMetadata();
 
-	FPCGInitializeFromDataParams InitializeFromDataParams(this);
+	FPCGInitializeFromDataParams InitializeFromDataParams(SourcePointData);
 	InitializeFromDataParams.bInheritSpatialData = false;
-
-	const UPCGMetadata* SourceMetadata = SourcePointData->Metadata;
-	InitializeFromDataParams.MetadataParentOverride = SourceMetadata;
 	TargetPointData->InitializeFromDataWithParams(InitializeFromDataParams);
-	
+
 	UPCGMetadata* OutMetadata = TargetPointData->Metadata;
-	
-	const UPCGMetadata* DifferenceMetadata = GetDifference()->Metadata;
+
 	UPCGMetadata* TempDiffMetadata = nullptr;
-	if (bDiffMetadata && OutMetadata && DifferenceMetadata)
+	if (bDiffMetadata && OutMetadata)
 	{
 		TempDiffMetadata = FPCGContext::NewObject_AnyThread<UPCGMetadata>(Context);
-		TempDiffMetadata->Initialize(DifferenceMetadata);
+		DifferenceData->InitializeOtherMetadata(FPCGInitializeFromDataParams{DifferenceData}, TempDiffMetadata);
 	}
 
 	constexpr int ChunkSize = FPCGSpatialDataProcessing::DefaultSamplePointsChunkSize;
@@ -392,4 +388,21 @@ UPCGSpatialData* UPCGDifferenceData::CopyInternal(FPCGContext* Context) const
 #endif
 
 	return NewDifferenceData;
+}
+
+void UPCGDifferenceData::InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+{
+	check(InParams.bInheritMetadata);
+	check(MetadataToInitialize);
+
+	// In the case of the difference, we initialize the data from the source, not the difference itself. The difference will add its own
+	// attributes afterward.
+	if (Source)
+	{
+		FPCGInitializeFromDataParams CopyParams = InParams;
+		CopyParams.Source = Source;
+		Source->InitializeOtherMetadata(InParams, MetadataToInitialize);
+	}
+
+	MetadataToInitialize->AddAttributes(Metadata);
 }

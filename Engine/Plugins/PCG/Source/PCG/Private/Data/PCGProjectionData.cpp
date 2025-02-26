@@ -276,7 +276,6 @@ const UPCGBasePointData* UPCGProjectionData::CreateBasePointData(FPCGContext* Co
 	
 	// Copy metadata attributes from source point including values
 	FPCGInitializeFromDataParams InitializeFromDataParams(this);
-	InitializeFromDataParams.MetadataParentOverride = SourceMetadata;
 	InitializeFromDataParams.bInheritSpatialData = false;
 	PointData->InitializeFromDataWithParams(InitializeFromDataParams);
 	UPCGMetadata* OutMetadata = PointData->Metadata;
@@ -451,4 +450,19 @@ UPCGSpatialData* UPCGProjectionData::CopyInternal(FPCGContext* Context) const
 	CopyBaseProjectionClass(NewProjectionData);
 
 	return NewProjectionData;
+}
+
+void UPCGProjectionData::InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+{
+	check(InParams.bInheritMetadata);
+	check(MetadataToInitialize);
+	
+	if (Source)
+	{
+		FPCGInitializeFromDataParams ParamsCopy = InParams;
+		ParamsCopy.Source = Source;
+		Source->InitializeOtherMetadata(ParamsCopy, MetadataToInitialize);
+	}
+
+	MetadataToInitialize->AddAttributes(Metadata);
 }

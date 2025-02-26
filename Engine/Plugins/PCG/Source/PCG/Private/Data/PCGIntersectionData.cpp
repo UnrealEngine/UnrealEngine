@@ -43,19 +43,6 @@ void UPCGIntersectionData::Initialize(const UPCGSpatialData* InA, const UPCGSpat
 
 	CachedBounds = PCGHelpers::OverlapBounds(GetA()->GetBounds(), GetB()->GetBounds());
 	CachedStrictBounds = PCGHelpers::OverlapBounds(GetA()->GetStrictBounds(), GetB()->GetStrictBounds());
-
-	check(Metadata);
-	// Note: this should behave the same way as the ToPointData
-	if (GetA()->GetDimension() <= GetB()->GetDimension())
-	{
-		Metadata->Initialize(GetA()->Metadata);
-		Metadata->AddAttributes(GetB()->Metadata);
-	}
-	else
-	{
-		Metadata->Initialize(GetB()->Metadata);
-		Metadata->AddAttributes(GetA()->Metadata);
-	}
 }
 
 #if WITH_EDITOR
@@ -226,26 +213,28 @@ UPCGBasePointData* UPCGIntersectionData::CreateAndFilterPointData(FPCGContext* C
 		UE_LOG(LogPCG, Error, TEXT("Intersection unable to get source points"));
 		return nullptr;
 	}
+	
+	const UPCGMetadata* SourceMetadata = SourcePointData->ConstMetadata();
+	const UPCGMetadata* ThisMetadata = ConstMetadata();
 
 	UPCGBasePointData* OutputData = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
+	UPCGMetadata* OutputMetadata = OutputData->MutableMetadata();
 
-	FPCGInitializeFromDataParams InitializeFromDataParams(this);
+	FPCGInitializeFromDataParams InitializeFromDataParams(SourcePointData);
 	InitializeFromDataParams.bInheritSpatialData = false;
-
-	const UPCGMetadata* SourceMetadata = SourcePointData->Metadata;
-	InitializeFromDataParams.MetadataParentOverride = SourceMetadata;
 	OutputData->InitializeFromDataWithParams(InitializeFromDataParams);
-	
-	OutputData->Metadata->AddAttributes(Y->Metadata);
 
 	UPCGMetadata* TempYMetadata = nullptr;
-	if (Y->Metadata)
+	if (Y && Y->ConstMetadata())
 	{
-		TempYMetadata = Y->Metadata ? FPCGContext::NewObject_AnyThread<UPCGMetadata>(Context) : nullptr;
-		TempYMetadata->Initialize(Y->Metadata);
+		TempYMetadata = FPCGContext::NewObject_AnyThread<UPCGMetadata>(Context);
+		Y->InitializeOtherMetadata(FPCGInitializeFromDataParams{Y}, TempYMetadata);
+		OutputMetadata->AddAttributes(TempYMetadata);
 	}
 
-	const bool bPointDataHasCommonAttributes = (SourceMetadata && Y->Metadata && SourceMetadata->HasCommonAttributes(Y->Metadata));
+	OutputMetadata->AddAttributes(ThisMetadata);
+
+	const bool bPointDataHasCommonAttributes = (SourceMetadata && TempYMetadata && SourceMetadata->HasCommonAttributes(TempYMetadata));
 
 	constexpr int ChunkSize = FPCGSpatialDataProcessing::DefaultSamplePointsChunkSize;
 
@@ -299,9 +288,10 @@ UPCGBasePointData* UPCGIntersectionData::CreateAndFilterPointData(FPCGContext* C
 				
 				// TODO: create an array-based MergePointsAttributeSubset..
 				// If either the point from Y has metadata or the merge would be a non-trivial value, then perform the full merge
-				if (TargetPointData->Metadata && (bPointDataHasCommonAttributes || PointFromY.MetadataEntry != PCGInvalidEntryKey))
+				UPCGMetadata* TargetMetadata = TargetPointData->MutableMetadata();
+				if (TargetMetadata && (bPointDataHasCommonAttributes || PointFromY.MetadataEntry != PCGInvalidEntryKey))
 				{
-					TargetPointData->Metadata->MergeAttributesSubset(SourceRanges.MetadataEntryRange[ReadIndex], SourceMetadata, SourceMetadata, PointFromY.MetadataEntry, TempYMetadata, TempYMetadata, TargetRanges.MetadataEntryRange[WriteIndex], EPCGMetadataOp::Min);
+					TargetMetadata->MergeAttributesSubset(SourceRanges.MetadataEntryRange[ReadIndex], SourceMetadata, SourceMetadata, PointFromY.MetadataEntry, TempYMetadata, TempYMetadata, TargetRanges.MetadataEntryRange[WriteIndex], EPCGMetadataOp::Min);
 				}
 
 				++NumWritten;
@@ -351,4 +341,30 @@ UPCGSpatialData* UPCGIntersectionData::CopyInternal(FPCGContext* Context) const
 #endif
 
 	return NewIntersectionData;
+}
+
+void UPCGIntersectionData::InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+{
+	check(InParams.bInheritMetadata);
+	check(MetadataToInitialize);
+	check(GetA());
+	check(GetB());
+
+	// In the case of the intersection, we initialize the data from either A or B, depending on the dimension, not the intersection itself. The intersection will add its own
+	// attributes afterward.
+	FPCGInitializeFromDataParams ParamsCopy = InParams;
+	if (GetA()->GetDimension() <= GetB()->GetDimension())
+	{
+		ParamsCopy.Source = GetA();
+		GetA()->InitializeOtherMetadata(ParamsCopy, MetadataToInitialize);
+		MetadataToInitialize->AddAttributes(GetB()->Metadata);
+	}
+	else
+	{
+		ParamsCopy.Source = GetB();
+		GetB()->InitializeOtherMetadata(ParamsCopy, MetadataToInitialize);
+		MetadataToInitialize->AddAttributes(GetA()->Metadata);
+	}
+
+	MetadataToInitialize->AddAttributes(Metadata);
 }
