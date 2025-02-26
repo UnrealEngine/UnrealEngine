@@ -13,6 +13,7 @@
 #include <WinCon.h>
 #include <RestartManager.h>
 #pragma comment(lib, "Rstrtmgr.lib")
+extern "C" NTSTATUS NTAPI NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass);
 #else
 #include <dlfcn.h>
 #include <execinfo.h>
@@ -167,6 +168,65 @@ namespace uba
 					return false;
 		}
 		return ReportOpenFileError(logger, fileName, lastError);
+	}
+
+	bool GetFileBasicInformationByHandle(FileBasicInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile)
+	{
+#if PLATFORM_WINDOWS
+		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
+
+		struct FILE_NETWORK_OPEN_INFORMATION
+		{
+			  LARGE_INTEGER CreationTime;
+			  LARGE_INTEGER LastAccessTime;
+			  LARGE_INTEGER LastWriteTime;
+			  LARGE_INTEGER ChangeTime;
+			  LARGE_INTEGER AllocationSize;
+			  LARGE_INTEGER EndOfFile;
+			  ULONG FileAttributes;
+		};
+
+		FILE_NETWORK_OPEN_INFORMATION info;
+		IO_STATUS_BLOCK b;
+		NTSTATUS res = NtQueryInformationFile(asHANDLE(hFile), &b, &info, sizeof(info), (FILE_INFORMATION_CLASS)34); // FileNetworkOpenInformation
+		if (res != STATUS_SUCCESS)
+			return logger.Error(TC("GetFileBasicInformationByHandle (NtQueryInformationFile) failed on %s (%u)"), fileName, res);
+		out.attributes = info.FileAttributes;
+		out.lastWriteTime = info.LastWriteTime.QuadPart;
+		out.size = info.EndOfFile.QuadPart;
+		return true;
+#else
+		FileInformation info;
+		if (!GetFileInformationByHandle(info, logger, fileName, hFile))
+			return false;
+		out.attributes = info.attributes;
+		out.lastWriteTime = info.lastWriteTime;
+		out.size = info.size;
+		return true;
+#endif
+	}
+
+	bool GetFileBasicInformation(FileBasicInformation& out, Logger& logger, const tchar* fileName)
+	{
+#if PLATFORM_WINDOWS
+		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
+		MAKE_LONG_FILENAME(fileName);
+		FileHandle h = uba::CreateFileW(fileName, 0, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
+		if (h == InvalidFileHandle)
+			return false;// logger.Error(TC("GetFileInformation: CreateFile failed for file %s (%s)"), fileName, LastErrorToText().data);
+		auto handleGuard = MakeGuard([&]() { uba::CloseFile(fileName, h); });
+		if (!GetFileBasicInformationByHandle(out, logger, fileName, h))
+			return false;// logger.Error(TC("Failed to get file information for %s while checking file added for write. This should not happen! (%s)"), fileName, LastErrorToText().data);
+		return true;
+#else
+		FileInformation info;
+		if (!GetFileInformation(info, logger, fileName))
+			return false;
+		out.attributes = info.attributes;
+		out.lastWriteTime = info.lastWriteTime;
+		out.size = info.size;
+		return true;
+#endif
 	}
 
 	bool GetFileInformationByHandle(FileInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile)

@@ -30,7 +30,7 @@ namespace uba
 		inline u64 GetSize() { return m_size; }
 
 		// Can be called if file is opened
-		bool GetFileInformationByHandle(FileInformation& out);
+		bool GetFileBasicInformationByHandle(FileBasicInformation& out);
 
 	private:
 		bool InternalClose(bool success, u64* lastWriteTime);

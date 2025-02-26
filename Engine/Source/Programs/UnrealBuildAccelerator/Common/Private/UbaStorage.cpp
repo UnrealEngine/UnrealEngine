@@ -1896,8 +1896,8 @@ namespace uba
 				return true;
 			}
 
-			FileInformation info;
-			if (!GetFileInformationByHandle(info, m_logger, fileName, fileHandle))
+			FileBasicInformation info;
+			if (!GetFileBasicInformationByHandle(info, m_logger, fileName, fileHandle))
 			{
 				fileEntry.casKey = CasKeyZero;
 				return m_logger.Error(TC("GetFileInformationByHandle failed on %s"), fileName);
@@ -2031,8 +2031,8 @@ namespace uba
 		}
 		auto fileGuard = MakeGuard([&](){ CloseFile(fileName, fileHandle); });
 
-		FileInformation info;
-		if (!GetFileInformationByHandle(info, m_logger, fileName, fileHandle))
+		FileBasicInformation info;
+		if (!GetFileBasicInformationByHandle(info, m_logger, fileName, fileHandle))
 		{
 			fileEntry.casKey = CasKeyZero;
 			return m_logger.Error(TC("GetFileInformationByHandle failed on %s"), fileName);

@@ -589,8 +589,8 @@ namespace uba
 			}
 			else
 			{
-				FileInformation info;
-				if (!GetFileInformationByHandle(info, m_logger, fileName, fileHandle))
+				FileBasicInformation info;
+				if (!GetFileBasicInformationByHandle(info, m_logger, fileName, fileHandle))
 					return false;
 
 				size = info.size;
@@ -2374,7 +2374,7 @@ namespace uba
 			if (m_allowOutputFiles && writtenFile.owner != nullptr && writtenFile.owner != &msg.process)
 			{
 				// This can happen when library has /GL (whole program optimization) but target has not.. then link.exe will restart
-				UBA_ASSERTF(false, TC("File %s changed owner.. should not happen (OldOwner: %s New owner: %s)"), name, writtenFile.owner->m_realApplication.c_str(), msg.process.m_realApplication.c_str());
+				//UBA_ASSERTF(false, TC("File %s changed owner.. should not happen (OldOwner: %s New owner: %s)"), name, writtenFile.owner->m_realApplication.c_str(), msg.process.m_realApplication.c_str());
 			}
 
 			writtenFile.owner = &msg.process;

@@ -360,8 +360,8 @@ namespace uba
 
 					if (newKey != oldKey)
 					{
-						FileInformation fileInfo;
-						fa.GetFileInformationByHandle(fileInfo);
+						FileBasicInformation fileInfo;
+						fa.GetFileBasicInformationByHandle(fileInfo);
 
 						auto& fileEntry = m_storage.GetOrCreateFileEntry(CaseInsensitiveFs ? ToStringKeyLower(path) : ToStringKey(path));
 						SCOPED_FUTEX_READ(fileEntry.lock, lock);

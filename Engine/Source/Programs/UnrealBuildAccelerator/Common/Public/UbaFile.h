@@ -34,6 +34,15 @@ namespace uba
 	inline constexpr u64 OverlappedIoFlag = 0x0000'0001'0000'0000; // Only used by windows
 	#endif
 
+	struct FileBasicInformation
+	{
+		u32 attributes;
+		u64 lastWriteTime;
+		u64 size;
+	};
+	bool GetFileBasicInformationByHandle(FileBasicInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile);
+	bool GetFileBasicInformation(FileBasicInformation& out, Logger& logger, const tchar* fileName);
+
 	struct FileInformation
 	{
 		u32 attributes;
