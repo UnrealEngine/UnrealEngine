@@ -19,6 +19,7 @@ using HordeServer.Agents.Sessions;
 using HordeServer.Jobs;
 using HordeServer.Logs;
 using HordeServer.Projects;
+using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Users;
 using HordeServer.Utilities;
@@ -936,6 +937,60 @@ namespace HordeServer.Tests.Jobs
 				IReadOnlyList<IJob> jobsFound = await JobCollection.FindAsync(new FindJobOptions() { Outcome = [JobStepOutcome.Success] });
 				Assert.AreEqual(1, jobsFound.Count);
 			}
+		}
+
+		[TestMethod]
+		public async Task TestParentChildStepsAsync()
+		{
+			ProjectId projectId = new ProjectId("ue5");
+			StreamId streamId = new StreamId("ue5-main");
+			TemplateId templateRefId1 = new TemplateId("template1");
+			TemplateId templateRefId2 = new TemplateId("template2");
+
+			StreamConfig streamConfig = new StreamConfig { Id = streamId };
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = templateRefId1, Name = "Test Template 1" });
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = templateRefId2, Name = "Test Template 2" });
+			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { templateRefId1, templateRefId2 } });
+
+			ProjectConfig projectConfig = new ProjectConfig { Id = projectId };
+			projectConfig.Streams.Add(streamConfig);
+
+			BuildConfig buildConfig = new BuildConfig();
+			buildConfig.Projects.Add(projectConfig);
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddBuildConfig(buildConfig);
+
+			SetConfig(globalConfig);
+
+			CreateJobRequest request = new CreateJobRequest(new StreamId("ue5-main"), new TemplateId("template1"));
+			request.CommitId = CommitIdWithOrder.FromPerforceChange(123);
+
+			ActionResult<CreateJobResponse>  parentJobResult = await JobsController.CreateJobAsync(request);
+
+			Assert.IsNotNull(parentJobResult.Value);
+			JobId parentJobId = JobId.Parse(parentJobResult.Value!.Id);
+
+			IJob parentJob = Deref(await JobCollection.GetAsync(parentJobId));
+			
+			request.ParentJobId = parentJob.Id.ToString();
+			request.ParentJobStepId = parentJob.Batches[0].Steps[0].Id.ToString();
+
+			ActionResult<CreateJobResponse> childJobResult = await JobsController.CreateJobAsync(request);
+
+			Assert.IsNotNull(childJobResult.Value);
+			JobId childJobId = JobId.Parse(childJobResult.Value!.Id);
+
+			IJob childJob = Deref(await JobCollection.GetAsync(childJobId));
+
+			Assert.AreEqual(parentJobId, childJob.ParentJobId);
+			Assert.AreEqual(parentJob.Batches[0].Steps[0].Id, childJob.ParentJobStepId);
+
+			parentJob = Deref(await JobCollection.GetAsync(parentJobId));
+
+			Assert.AreEqual(parentJob.Batches[0].Steps[0].SpawnedJobs?.Count, 1);
+			Assert.AreEqual(parentJob.Batches[0].Steps[0].SpawnedJobs![0], childJobId);
+
 		}
 
 		private async Task<IJob> AddJobAsync(IGraph graph, string commitId)

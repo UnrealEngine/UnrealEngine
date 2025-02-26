@@ -95,6 +95,10 @@ namespace HordeServer.Jobs
 			IReadOnlyDictionary<int, NotificationTriggerId> IJob.LabelIdxToTriggerId => _document._labelNotifications.ToDictionary(x => x._labelIdx, x => x._triggerId);
 			IReadOnlyList<IJobReport>? IJob.Reports => _document.Reports;
 			IReadOnlyList<IChainedJob> IJob.ChainedJobs => _document.ChainedJobs;
+
+			JobId? IJob.ParentJobId => _document.ParentJobId;
+			JobStepId? IJob.ParentJobStepId => _document.ParentJobStepId;
+
 			DateTime IJob.UpdateTimeUtc => _document.UpdateTimeUtc ?? _document.UpdateTime?.UtcDateTime ?? DateTime.UnixEpoch;
 			int IJob.UpdateIndex => _document.UpdateIndex;
 
@@ -229,9 +233,9 @@ namespace HordeServer.Jobs
 				return _collection.CreateJobObject(newDocument, Graph);
 			}
 
-			public async Task<IJob?> TryUpdateStepAsync(JobStepBatchId batchId, JobStepId stepId, JobStepState newState = JobStepState.Unspecified, JobStepOutcome newOutcome = JobStepOutcome.Unspecified, JobStepError? newError = null, bool? newAbortRequested = null, UserId? newAbortByUserId = null, LogId? newLogId = null, NotificationTriggerId? newNotificationTriggerId = null, UserId? newRetryByUserId = null, Priority? newPriority = null, List<JobReport>? newReports = null, Dictionary<string, string?>? newProperties = null, string? newCancellationReason = null, CancellationToken cancellationToken = default)
+			public async Task<IJob?> TryUpdateStepAsync(JobStepBatchId batchId, JobStepId stepId, JobStepState newState = JobStepState.Unspecified, JobStepOutcome newOutcome = JobStepOutcome.Unspecified, JobStepError? newError = null, bool? newAbortRequested = null, UserId? newAbortByUserId = null, LogId? newLogId = null, NotificationTriggerId? newNotificationTriggerId = null, UserId? newRetryByUserId = null, Priority? newPriority = null, List<JobReport>? newReports = null, Dictionary<string, string?>? newProperties = null, string? newCancellationReason = null, JobId? newSpawnedJob = null, CancellationToken cancellationToken = default)
 			{
-				JobDocument? newDocument = await _collection.TryUpdateStepAsync(_document, _graph, batchId, stepId, newState, newOutcome, newError, newAbortRequested, newAbortByUserId, newLogId, newNotificationTriggerId, newRetryByUserId, newPriority, newReports, newProperties, newCancellationReason, cancellationToken);
+				JobDocument? newDocument = await _collection.TryUpdateStepAsync(_document, _graph, batchId, stepId, newState, newOutcome, newError, newAbortRequested, newAbortByUserId, newLogId, newNotificationTriggerId, newRetryByUserId, newPriority, newReports, newProperties, newCancellationReason, newSpawnedJob, cancellationToken);
 				return _collection.CreateJobObject(newDocument, Graph);
 			}
 		}
@@ -324,6 +328,8 @@ namespace HordeServer.Jobs
 			string? IJobStep.CancellationReason => Document.CancellationReason;
 			IReadOnlyList<IJobReport>? IJobStep.Reports => Document.Reports;
 			IReadOnlyDictionary<string, string>? IJobStep.Properties => Document.Properties;
+
+			IReadOnlyList<JobId>? IJobStep.SpawnedJobs => Document.SpawnedJobs;
 
 			public JobStep(JobStepBatch batch, JobStepDocument document, INode node)
 			{
@@ -512,6 +518,11 @@ namespace HordeServer.Jobs
 			public List<ChainedJobDocument> ChainedJobs { get; set; } = new List<ChainedJobDocument>();
 
 			[BsonIgnoreIfNull]
+			public JobId? ParentJobId { get; set; }
+			[BsonIgnoreIfNull]
+			public JobStepId? ParentJobStepId { get; set; }
+
+			[BsonIgnoreIfNull]
 			public List<NodeRef>? RetriedNodes { get; set; }
 			public SubResourceId NextSubResourceId { get; set; }
 
@@ -566,6 +577,9 @@ namespace HordeServer.Jobs
 				{
 					Environment[pair.Key] = pair.Value;
 				}
+
+				ParentJobId = options.ParentJobId;
+				ParentJobStepId = options.ParentJobStepId;
 
 				NextSubResourceId = SubResourceId.GenerateNewId();
 				UpdateTimeUtc = createTimeUtc;
@@ -693,6 +707,9 @@ namespace HordeServer.Jobs
 
 			[BsonIgnoreIfNull]
 			public List<JobReport>? Reports { get; set; }
+
+			[BsonIgnoreIfNull]
+			public List<JobId>? SpawnedJobs { get; set; }
 
 			[BsonIgnoreIfNull]
 			public Dictionary<string, string>? Properties { get; set; }
@@ -1500,7 +1517,7 @@ namespace HordeServer.Jobs
 		}
 
 		/// <inheritdoc/>
-		async Task<JobDocument?> TryUpdateStepAsync(JobDocument jobDocument, IGraph graph, JobStepBatchId batchId, JobStepId stepId, JobStepState newState, JobStepOutcome newOutcome, JobStepError? newError, bool? newAbortRequested, UserId? newAbortByUserId, LogId? newLogId, NotificationTriggerId? newNotificationTriggerId, UserId? newRetryByUserId, Priority? newPriority, List<JobReport>? newReports, Dictionary<string, string?>? newProperties, string? newCancellationReason, CancellationToken cancellationToken)
+		async Task<JobDocument?> TryUpdateStepAsync(JobDocument jobDocument, IGraph graph, JobStepBatchId batchId, JobStepId stepId, JobStepState newState, JobStepOutcome newOutcome, JobStepError? newError, bool? newAbortRequested, UserId? newAbortByUserId, LogId? newLogId, NotificationTriggerId? newNotificationTriggerId, UserId? newRetryByUserId, Priority? newPriority, List<JobReport>? newReports, Dictionary<string, string?>? newProperties, string? newCancellationReason, JobId? newSpawnedJob, CancellationToken cancellationToken)
 		{
 			jobDocument = Clone(jobDocument);
 
@@ -1638,6 +1655,13 @@ namespace HordeServer.Jobs
 								step.Reports.RemoveAll(x => newReports.Any(y => y.Name == x.Name));
 								step.Reports.AddRange(newReports);
 								updates.Add(updateBuilder.Set(x => x.Batches[batchIdx].Steps[stepIdx].Reports, step.Reports));
+							}
+
+							if (newSpawnedJob != null)
+							{
+								step.SpawnedJobs ??= new List<JobId>();
+								step.SpawnedJobs.Add(newSpawnedJob.Value);
+								updates.Add(updateBuilder.Set(x => x.Batches[batchIdx].Steps[stepIdx].SpawnedJobs, step.SpawnedJobs));
 							}
 
 							// Apply any property updates

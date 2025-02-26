@@ -350,6 +350,16 @@ namespace EpicGames.Horde.Jobs
 		public List<string>? Targets { get; set; }
 
 		/// <summary>
+		/// The parent job id if any
+		/// </summary>
+		public string? ParentJobId { get; set; }
+
+		/// <summary>
+		/// The parent step id if any
+		/// </summary>
+		public string? ParentJobStepId { get; set; }
+
+		/// <summary>
 		/// Private constructor for serialization
 		/// </summary>
 		public CreateJobRequest(StreamId streamId, TemplateId templateId)
@@ -698,6 +708,16 @@ namespace EpicGames.Horde.Jobs
 		/// Whether the current user is allowed to update this job
 		/// </summary>
 		public bool CanUpdate { get; set; } = true;
+
+		/// <summary>
+		/// The parent job id, if any
+		/// </summary>
+		public string? ParentJobId { get; set; }
+
+		/// <summary>
+		/// The parent job step id, if any
+		/// </summary>
+		public string? ParentJobStepId { get; set; }
 
 		/// <summary>
 		/// Constructor

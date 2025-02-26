@@ -209,6 +209,8 @@ namespace HordeServer.Jobs
 			options.Priority = priority;
 			options.AutoSubmit = create.AutoSubmit;
 			options.UpdateIssues = updateIssues;
+			options.ParentJobId = create.ParentJobId == null ? null : JobId.Parse(create.ParentJobId);
+			options.ParentJobStepId = create.ParentJobStepId == null ? null : JobStepId.Parse(create.ParentJobStepId);
 			options.Claims.AddRange(User.Claims.Select(x => new AclClaimConfig(x)));
 			options.JobOptions ??= create.JobOptions;
 
@@ -266,6 +268,20 @@ namespace HordeServer.Jobs
 			// Create the job
 			IJob job = await _jobService.CreateJobAsync(null, streamConfig, templateRefId, template.Hash, graph, name, commitId, codeCommitId, options, cancellationToken);
 			await UpdateNotificationsAsync(job.Id, new UpdateNotificationsRequest { Slack = true }, cancellationToken);
+
+			if (options.ParentJobId != null && options.ParentJobStepId != null)
+			{
+				IJob? parentJob = await _jobService.GetJobAsync(options.ParentJobId.Value, cancellationToken);
+				if (parentJob != null)
+				{
+					IJobStep? parentStep;
+					if (parentJob.TryGetStep(options.ParentJobStepId.Value, out parentStep))
+					{
+						await _jobService.UpdateStepAsync(parentJob, parentStep.Batch.Id, parentStep.Id, streamConfig, newSpawnedJob: job.Id);
+					}					
+				}				
+			}
+
 			return new CreateJobResponse(job.Id.ToString());
 		}
 
@@ -653,6 +669,8 @@ namespace HordeServer.Jobs
 			response.UseArtifactsV2 = true;
 			response.UpdateIssues = job.UpdateIssues;
 			response.CanUpdate = canUpdate;
+			response.ParentJobId = job.ParentJobId.ToString();
+			response.ParentJobStepId = job.ParentJobStepId.ToString();
 			return response;
 		}
 

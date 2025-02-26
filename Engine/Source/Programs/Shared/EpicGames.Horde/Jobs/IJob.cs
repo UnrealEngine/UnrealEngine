@@ -240,6 +240,16 @@ namespace EpicGames.Horde.Jobs
 		public IReadOnlyList<IChainedJob> ChainedJobs { get; }
 
 		/// <summary>
+		/// The job which spawned this job
+		/// </summary>
+		public JobId? ParentJobId { get; }
+
+		/// <summary>
+		/// The job step which spawned this job
+		/// </summary>
+		public JobStepId? ParentJobStepId { get; }
+
+		/// <summary>
 		/// The last update time
 		/// </summary>
 		public DateTime UpdateTimeUtc { get; }
@@ -331,9 +341,10 @@ namespace EpicGames.Horde.Jobs
 		/// <param name="newReports">New report documents</param>
 		/// <param name="newProperties">Property changes. Any properties with a null value will be removed.</param>
 		/// <param name="newCancellationReason">The reason the job step was canceled</param>
+		/// <param name="newSpawnedJob">JobId of any job this step spawned</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>True if the job was updated, false if it was deleted in the meantime</returns>
-		Task<IJob?> TryUpdateStepAsync(JobStepBatchId batchId, JobStepId stepId, JobStepState newState = default, JobStepOutcome newOutcome = default, JobStepError? newError = null, bool? newAbortRequested = null, UserId? newAbortByUserId = null, LogId? newLogId = null, NotificationTriggerId? newNotificationTriggerId = null, UserId? newRetryByUserId = null, Priority? newPriority = null, List<JobReport>? newReports = null, Dictionary<string, string?>? newProperties = null, string? newCancellationReason = null, CancellationToken cancellationToken = default);
+		Task<IJob?> TryUpdateStepAsync(JobStepBatchId batchId, JobStepId stepId, JobStepState newState = default, JobStepOutcome newOutcome = default, JobStepError? newError = null, bool? newAbortRequested = null, UserId? newAbortByUserId = null, LogId? newLogId = null, NotificationTriggerId? newNotificationTriggerId = null, UserId? newRetryByUserId = null, Priority? newPriority = null, List<JobReport>? newReports = null, Dictionary<string, string?>? newProperties = null, string? newCancellationReason = null, JobId? newSpawnedJob = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Attempts to update the node groups to be executed for a job. Fails if another write happens in the meantime.
@@ -1550,6 +1561,11 @@ namespace EpicGames.Horde.Jobs
 		/// List of reports for this step
 		/// </summary>
 		public IReadOnlyList<IJobReport>? Reports { get; }
+
+		/// <summary>
+		/// List of jobs this step has spawned
+		/// </summary>
+		public IReadOnlyList<JobId>? SpawnedJobs { get; }
 
 		/// <summary>
 		/// Reports for this jobstep.
