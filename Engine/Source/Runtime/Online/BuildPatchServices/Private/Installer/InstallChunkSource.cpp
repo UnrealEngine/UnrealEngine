@@ -47,6 +47,34 @@ namespace BuildPatchServices
 
 		virtual void GetChunksForFile(const FString& FilePath, TSet<FGuid>& OutChunks) const override;
 
+		virtual void EnumerateFilesForChunk(const FGuid& DataId, TUniqueFunction<void(const FString& NormalizedInstallDirectory, const FString& NormalizedFileName)>&& Callback) const override
+		{
+			const FString* FoundInstallDirectory;
+			const FBuildPatchAppManifest* FoundInstallManifest;
+			FindChunkLocation(DataId, &FoundInstallDirectory, &FoundInstallManifest);
+
+			const TArray<FChunkSourceDetails>* ChunkSource = ChunkSources.Find(DataId);
+
+			if (FoundInstallDirectory == nullptr || FoundInstallManifest == nullptr || ChunkSource == nullptr)
+			{
+				return;
+			}
+
+			// The installation directory starts off normalized by then appends a directory which
+			// might be empty, leaving a trailing slash. Rather than chase down all possibilities we
+			// just re normalize.
+			FString NormalizedInstallDirectory = *FoundInstallDirectory;
+			FPaths::NormalizeDirectoryName(NormalizedInstallDirectory);
+
+			for (const FChunkSourceDetails& ChunkDetails : *ChunkSource)
+			{
+				// afaict the file manifest filename is normalized because in the manifest builder it
+				// generates it from file spans, which are created in directorybuildstreamer which makes them
+				// relative, and internal to that function they are normalized.
+				Callback(NormalizedInstallDirectory, ChunkDetails.FileManifest->Filename);
+			}
+		}
+
 	private:
 		void FindChunkLocation(const FGuid& DataId, const FString** FoundInstallDirectory, const FBuildPatchAppManifest** FoundInstallManifest) const;
 

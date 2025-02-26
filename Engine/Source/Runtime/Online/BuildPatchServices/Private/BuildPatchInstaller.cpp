@@ -1403,6 +1403,7 @@ namespace BuildPatchServices
 			FFileConstructorConfig FCC;
 			FCC.ConstructList = FilesToConstruct.Array();
 			FCC.InstallDirectory = Configuration.InstallDirectory;
+			FPaths::NormalizeDirectoryName(FCC.InstallDirectory);
 			FCC.InstallMode = Configuration.InstallMode;
 			FCC.ManifestSet = ManifestSet.Get();
 			FCC.MetaDirectory = MetaStagingDir;

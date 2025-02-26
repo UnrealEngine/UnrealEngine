@@ -166,13 +166,6 @@ namespace BuildPatchServices
 		void CountBytesProcessed(const int64& ByteCount);
 
 		/**
-		 * Function to fetch a chunk from the download list
-		 * @param Filename		Receives the filename for the file to construct from the manifest
-		 * @return true if there was a chunk guid in the list
-		 */
-		bool GetFileToConstruct(FString& Filename);
-
-		/**
 		 * @return the total bytes size of files not yet started construction
 		 */
 		int64 GetRemainingBytes();
@@ -185,8 +178,8 @@ namespace BuildPatchServices
 		 */
 		uint64 CalculateInProgressDiskSpaceRequired(const FFileManifest& InProgressFileManifest, uint64 InProgressFileSize);
 
-		// Calculates the amount of disk space we need to finish the install, needs to be called on file boundaries.
-		uint64 CalculateDiskSpaceRequirementsWithDeleteDuringInstall(const TArray<FString>& InConstructionStack);
+		// Calculates the amount of disk space we need to finish the install, needs to be called on file boundaries on the construct thread.
+		uint64 CalculateDiskSpaceRequirementsWithDeleteDuringInstall();
 
 		/**
 		 * Sequentially build the files required, potentially skipping already created files or resuming partial
@@ -222,12 +215,23 @@ namespace BuildPatchServices
 		// A flag marking whether we should abort operations and exit. Always call Abort() to set this.
 		FThreadSafeBool bShouldAbort;
 
-		// A critical section to protect the flags and variables.
-		// \todo remove this entirely and just track the remaining size when we pop a file.
-		FCriticalSection ThreadLock;
+		// Indexes in to ConstructionList and associated parallel arrays. This is the next file that will
+		// start construction when dependencies are met.
+		std::atomic_int32_t NextIndexToConstruct;
 
-		// A stack of filenames for files that need to be constructed.
-		TArray<FString> ConstructionStack;
+		struct FFileToConstruct
+		{
+			const FFileManifest* FileManifest = nullptr;
+
+			// When using an install source with multiple files in flight, we can't start this 
+			// file until all of the install sources it needs have been harvested. Since files are
+			// constructed in order, we only track the file that will be harvested last. If this
+			// file has no dependencies this is -1
+			int32 LatestDependentInstallSource = -1;
+		};
+
+		// The in-oder list of files to construct. The array is parallel with Configuration.ConstructList.
+		TArray<FFileToConstruct> ConstructionList;
 
 		// Pointer to the file system.
 		IFileSystem* FileSystem;
