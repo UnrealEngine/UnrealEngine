@@ -132,7 +132,10 @@ namespace PCGMetadataMathsSettings
 		case EPCGMetadataMathsOperation::Multiply:
 			return Value1 * Value2;
 		case EPCGMetadataMathsOperation::Divide:
-			return (Value2 != T{0}) ? (Value1 / Value2) : T{0}; // To mirror FMath
+		{
+			static const T ZeroValue = PCG::Private::MetadataTraits<T>::ZeroValue();
+			return !PCG::Private::MetadataTraits<T>::Equal(Value2, ZeroValue) ? (Value1 / Value2) : ZeroValue; // To mirror FMath
+		}
 		case EPCGMetadataMathsOperation::Max: // fall-through
 		case EPCGMetadataMathsOperation::ClampMin:
 			return PCGMetadataMaths::Max(Value1, Value2);

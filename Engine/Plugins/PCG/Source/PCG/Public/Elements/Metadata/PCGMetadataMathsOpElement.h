@@ -33,8 +33,9 @@ enum class EPCGMetadataMathsOperation : uint16
 	Max,
 	Min,
 	Pow,
-	ClampMin,
-	ClampMax,
+	// ClampMin is just Max and ClampMax is just Min, so hide them.
+	ClampMin UMETA(Hidden),
+	ClampMax UMETA(Hidden),
 	Modulo,
 	Set,
 

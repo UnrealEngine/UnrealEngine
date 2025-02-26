@@ -111,9 +111,9 @@ bool FPCGGraphAddSingleUserParameters::RunTest(const FString& Parameters)
 	const FName MyPropertyName = TEXT("MyProperty");
 
 	// Creating a new property MyProperty, which is a double
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->AddProperty(MyPropertyName, EPropertyBagPropertyType::Double, nullptr);
 	});
 
@@ -145,9 +145,9 @@ bool FPCGGraphAddSingleUserParametersPropagates::RunTest(const FString& Paramete
 	const FName MyPropertyName = TEXT("MyProperty");
 
 	// Creating a new property MyProperty, which is a double
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->AddProperty(MyPropertyName, EPropertyBagPropertyType::Double, nullptr);
 	});
 
@@ -179,16 +179,16 @@ bool FPCGGraphRemoveSingleUserParameters::RunTest(const FString& Parameters)
 	const FName MyPropertyName = TEXT("MyProperty");
 
 	// Creating a new property MyProperty, which is a double
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->AddProperty(MyPropertyName, EPropertyBagPropertyType::Double, nullptr);
 	});
 
 	// Remove that same property
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->RemovePropertyByName(MyPropertyName);
 	});
 
@@ -215,16 +215,16 @@ bool FPCGGraphRemoveSingleUserParametersPropagates::RunTest(const FString& Param
 	const FName MyPropertyName = TEXT("MyProperty");
 
 	// Creating a new property MyProperty, which is a double
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->AddProperty(MyPropertyName, EPropertyBagPropertyType::Double, nullptr);
 	});
 
 	// Remove that same property
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->RemovePropertyByName(MyPropertyName);
 	});
 
@@ -260,16 +260,16 @@ bool FPCGGraphRenameUserParametersPropagates::RunTest(const FString& Parameters)
 	const FName MyNewPropertyName = TEXT("MyNewProperty");
 
 	// Creating a new property MyProperty, which is a double
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->AddProperty(MyPropertyName, EPropertyBagPropertyType::Double, nullptr);
 	});
 
 	// Rename it to MyNewProperty, while keeping the type Double
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyNewPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyNewPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 
 		const UPropertyBag* NewPropertyBag = UPropertyBag::GetOrCreateFromDescs({ FPropertyBagPropertyDesc{MyNewPropertyName, EPropertyBagPropertyType::Double, nullptr} });
 		UserParameters->MigrateToNewBagStruct(NewPropertyBag);
@@ -314,16 +314,16 @@ bool FPCGGraphChangeTypeUserParametersPropagates::RunTest(const FString& Paramet
 	const FName MyPropertyName = TEXT("MyProperty");
 
 	// Creating a new property MyProperty, which is a double
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->AddProperty(MyPropertyName, EPropertyBagPropertyType::Double, nullptr);
 	});
 
 	// Keeping the name MyProperty but changing the type to Int64
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 
 		const UPropertyBag* NewPropertyBag = UPropertyBag::GetOrCreateFromDescs({ FPropertyBagPropertyDesc{MyPropertyName, EPropertyBagPropertyType::Int64, nullptr} });
 		UserParameters->MigrateToNewBagStruct(NewPropertyBag);
@@ -363,16 +363,16 @@ bool FPCGGraphRemovingGraphCleansUserParameters::RunTest(const FString& Paramete
 	const FName MyPropertyName2 = TEXT("MyProperty2");
 
 	// Creating a new property MyProperty, which is a double
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->AddProperty(MyPropertyName, EPropertyBagPropertyType::Double, nullptr);
 	});
 
 	// Creating a new property MyProperty2, which is a int64
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName2]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName2]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->AddProperty(MyPropertyName2, EPropertyBagPropertyType::Int64, nullptr);
 	});
 
@@ -395,16 +395,16 @@ bool FPCGGraphSetGraphUpdatesUserParameters::RunTest(const FString& Parameters)
 	const FName MyPropertyName2 = TEXT("MyProperty2");
 
 	// Creating a new property MyProperty, which is a double
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->AddProperty(MyPropertyName, EPropertyBagPropertyType::Double, nullptr);
 	});
 
 	// Creating a new property MyProperty2, which is a int64
-	PCGTests::EmulateModifyingUserParameters(Graph, [Graph, MyPropertyName2]()
+	PCGTests::EmulateModifyingUserParameters(Graph, [&Graph, MyPropertyName2]()
 	{
-		FInstancedPropertyBag* UserParameters = const_cast<FInstancedPropertyBag*>(Graph->GetUserParametersStruct());
+		FInstancedPropertyBag* UserParameters = Graph->GetMutableUserParametersStruct_Unsafe();
 		UserParameters->AddProperty(MyPropertyName2, EPropertyBagPropertyType::Int64, nullptr);
 	});
 
