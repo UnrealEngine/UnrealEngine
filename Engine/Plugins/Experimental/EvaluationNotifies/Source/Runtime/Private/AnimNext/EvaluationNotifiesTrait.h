@@ -56,18 +56,15 @@ struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, 
 		/** Last root bone transform sampled */
 		FTransform RootBoneTransform = FTransform::Identity;
 
-		// the evaluation notifies extracted from the current anim sequence
+		/** the evaluation notifies extracted from the current anim sequence */
 		TArray<FInstancedStruct> EvaluationNotifies;
 
 		const FAnimNextDataInterfaceInstance* DataInterface = nullptr;
 
-#if ENABLE_ANIM_DEBUG
-		// an object for attaching debug draws to
-		const UObject* DebugObject;
-#endif
+		/** Owner object the trait instance is associated to */
+		const UObject* HostObject;
 	};
-	
-	
+
 	// ITimelinePlayer impl
 	virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const override;
 	
@@ -79,7 +76,7 @@ struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, 
 
 	static void RegisterEvaluationHandler(UClass* NotifyType, UScriptStruct* Handler);
 	static void UnregisterEvaluationHandler(UClass* NotifyType);
-	
+
 private:
 	static TMap<UClass*, UScriptStruct*> NotifyEvaluationHandlerMap;
 };

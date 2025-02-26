@@ -120,9 +120,7 @@ namespace UE::AnimNext
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		check(InstanceData);
 
-#if ENABLE_ANIM_DEBUG
-		InstanceData->DebugObject = Context.GetHostObject();
-#endif
+		InstanceData->HostObject = Context.GetHostObject();
 
 		// Get Root motion provider
 		{
