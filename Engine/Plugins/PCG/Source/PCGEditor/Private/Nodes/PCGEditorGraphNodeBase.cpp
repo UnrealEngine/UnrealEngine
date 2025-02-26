@@ -1364,6 +1364,11 @@ void UPCGEditorGraphNodeBase::PinConnectionListChanged(UEdGraphPin* Pin)
 
 	Super::PinConnectionListChanged(Pin);
 
+	if (UPCGGraph* PCGGraph = PCGNode->GetGraph())
+	{
+		PCGGraph->OnGraphChangedDelegate.Broadcast(PCGGraph, EPCGChangeType::Edge);
+	}
+
 	// One-time UX functionality, where when a user connects a node with default values, it will activate them for all other pins
 	if (!bHasEverBeenConnected && Pin && !Pin->IsPendingKill())
 	{

@@ -2993,6 +2993,14 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 			PaletteWidget->RequestRefresh();
 		}		
 	}
+
+	if (!!(ChangeType & EPCGChangeType::Edge))
+	{
+		for (TSharedPtr<SPCGEditorGraphDetailsView> Widget : PropertyDetailsWidgets)
+		{
+			Widget->GetDetailsView()->ForceRefresh();
+		}
+	}
 }
 
 void FPCGEditor::OnNodeSourceCompiled(const UPCGNode* InNode, const FPCGCompilerDiagnostics& InDiagnostics)
