@@ -1536,7 +1536,7 @@ namespace uba
 			creationFlags |= EXTENDED_STARTUPINFO_PRESENT;
 
 
-			SCOPED_READ_LOCK(m_session.m_processJobObjectLock, jobObjectLock);
+			SCOPED_FUTEX_READ(m_session.m_processJobObjectLock, jobObjectLock);
 			if (!m_session.m_processJobObject)
 			{
 				m_cancelEvent.Set();

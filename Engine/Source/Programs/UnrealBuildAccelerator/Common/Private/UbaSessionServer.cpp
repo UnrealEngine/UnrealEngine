@@ -2320,12 +2320,12 @@ namespace uba
 
 				StringKey fileNameKey = ToStringKey(path);
 				{
-					SCOPED_READ_LOCK(m_fileMappingTableLookupLock, mlock);
+					SCOPED_FUTEX_READ(m_fileMappingTableLookupLock, mlock);
 					auto findIt = m_fileMappingTableLookup.find(fileNameKey);
 					if (findIt != m_fileMappingTableLookup.end())
 					{
 						auto& entry = findIt->second;
-						SCOPED_READ_LOCK(entry.lock, entryCs);
+						SCOPED_FUTEX_READ(entry.lock, entryCs);
 						logStr.Clear().Appendf(TC("File %s found in mapping table table."), path.data);
 						if (entry.handled)
 						{
