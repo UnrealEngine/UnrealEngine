@@ -458,7 +458,7 @@ UMVVMBlueprintViewEvent* UMVVMEditorSubsystem::AddEvent(UWidgetBlueprint* Widget
 	{
 		UMVVMBlueprintView* View = RequestView(WidgetBlueprint);
 
-		FScopedTransaction Transaction(LOCTEXT("MVVMRemoveEvent", "MVVM Add Event"));
+		FScopedTransaction Transaction(LOCTEXT("MVVMAddEvent", "MVVM Add Event"));
 		View->Modify();
 
 		return View->AddDefaultEvent();
