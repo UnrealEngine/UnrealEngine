@@ -3844,6 +3844,8 @@ namespace UE::GameFeatures
 		using FImplementsBatchProcessPtr = bool(*)();
 		using FBatchProcessPtr = void (*)(TConstArrayView<UGameFeaturePluginStateMachine*>);
 
+		FBatchProcessHelperFunctors() = default;
+
 		FBatchProcessHelperFunctors(FImplementsBatchProcessPtr InImplementsBatchProcessPtr, FBatchProcessPtr InBatchProcessPtr)
 			: ImplementsBatchProcess(InImplementsBatchProcessPtr)
 			, BatchProcess(InBatchProcessPtr)

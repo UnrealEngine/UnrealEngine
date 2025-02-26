@@ -625,7 +625,7 @@ UE_INTRINSIC_CAST FORCEINLINE constexpr T&& Forward(std::remove_reference_t<T>&&
  * Swap two values.  Assumes the types are trivially relocatable.
  */
 template <typename T>
-inline void Swap(T& A, T& B)
+constexpr inline void Swap(T& A, T& B)
 {
 	// std::is_swappable isn't correct here, because we allow bitwise swapping of types containing e.g. const and reference members,
 	// but we don't want to allow swapping of types which are UE_NONCOPYABLE or equivalent.  We also allow bitwise swapping of arrays, so
@@ -653,7 +653,7 @@ inline void Swap(T& A, T& B)
 }
 
 template <typename T>
-inline void Exchange(T& A, T& B)
+constexpr void Exchange(T& A, T& B)
 {
 	Swap(A, B);
 }
