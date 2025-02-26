@@ -6,7 +6,8 @@
 #include "Chaos/ParticleDirtyFlags.h"
 #include "DataInterface/AnimNextDataInterfaceInstance.h"
 #include "Module/AnimNextModuleInstance.h"
-#include "Serialization/ObjectWriter.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 
 #if ANIMNEXT_TRACE_ENABLED
 
@@ -113,7 +114,8 @@ void FAnimNextTrace::OutputAnimNextVariables(const FAnimNextDataInterfaceInstanc
 		}
 
 		TArray<uint8> ArchiveData;
-		FObjectWriter Archive(ArchiveData);
+		FMemoryWriter WriterArchive(ArchiveData);
+		FObjectAndNameAsStringProxyArchive Archive(WriterArchive, /*bInLoadIfFindFails*/true);
 		const_cast<FInstancedPropertyBag&>(Variables).Serialize(Archive);
 
 		UE_TRACE_LOG(AnimNext, InstanceVariables, AnimNextChannel)
