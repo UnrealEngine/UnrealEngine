@@ -113,6 +113,11 @@ public:
 
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry>& GetCacheEntry() { return PerLightCacheEntry; }
 
+	/**
+	 * Whether the clipmap is for casting shadow of FirstPersonWorldSpaceRepresentation primitives onto the scene.
+	 */
+	bool IsFirstPersonShadow() const { return Config.bIsFirstPersonShadow; }
+
 private:
 	FVirtualShadowMapProjectionShaderData ComputeProjectionShaderData(int32 ClipmapIndex) const;
 	void ComputeBoundingVolumes(const FVector CameraOrigin);

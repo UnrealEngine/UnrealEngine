@@ -993,6 +993,14 @@ void FShadowSceneRenderer::CreateNaniteRenderPasses(
 
 		for (FProjectedShadowInfo* ProjectedShadowInfo : Shadows)
 		{
+			// First person VSM clipmaps currently do not support Nanite primitives because Nanite does not yet support filtering for such primitives
+			// so that they'll end up in the correct clipmap. Without this check, all Nanite primitives will end being rendered into the first person clipmap,
+			// when we actually only want primitives tagged as FirstPersonWorldSpaceRepresentation to be rendered into it.
+			if (ProjectedShadowInfo->VirtualShadowMapClipmap && ProjectedShadowInfo->VirtualShadowMapClipmap->IsFirstPersonShadow())
+			{
+				continue;
+			}
+
 			if (ProjectedShadowInfo->bShouldRenderVSM)
 			{
 				FVSMRenderViewInfo Info = GetRenderViewInfo(ProjectedShadowInfo);
