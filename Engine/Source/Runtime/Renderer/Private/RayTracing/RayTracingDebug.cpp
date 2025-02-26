@@ -153,6 +153,11 @@ static FAutoConsoleVariableRef CVarVisualizeProceduralPrimitives(
 
 static FAutoConsoleVariableDeprecated CVarVisualizeProceduralPrimitives_Deprecated(TEXT("r.RayTracing.DebugVisualizationMode.ProceduralPrimitives"), TEXT("r.RayTracing.Visualize.ProceduralPrimitives"), TEXT("5.6"));
 
+float GetRayTracingDebugTimingScale()
+{
+	return CVarRayTracingVisualizeTimingScale.GetValueOnRenderThread() / 25000.0f;
+}
+
 IMPLEMENT_RT_PAYLOAD_TYPE(ERayTracingPayloadType::RayTracingDebug, 44);
 
 BEGIN_UNIFORM_BUFFER_STRUCT(FRayTracingDebugHitStatsUniformBufferParameters, )
@@ -1728,7 +1733,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	SharedParameters.VisualizationMode = DebugVisualizationMode;
 	SharedParameters.PickerDomain = CVarRayTracingVisualizePickerDomain.GetValueOnRenderThread();
 	SharedParameters.ShouldUsePreExposure = View.Family->EngineShowFlags.Tonemapper;
-	SharedParameters.TimingScale = CVarRayTracingVisualizeTimingScale.GetValueOnAnyThread() / 25000.0f;
+	SharedParameters.TimingScale = GetRayTracingDebugTimingScale();
 	SharedParameters.OpaqueOnly = CVarRayTracingVisualizeOpaqueOnly.GetValueOnRenderThread();
 	SharedParameters.TriangleHitCountMaxThreshold = FMath::Clamp((float)CVarRayTracingVisualizeHitCountMaxThreshold.GetValueOnRenderThread(), 1, 100000);
 	SharedParameters.TriangleHitCountPerInstanceMaxThreshold = FMath::Max(1, CVarRayTracingVisualizeHitCountPerInstanceMaxThreshold.GetValueOnRenderThread());
