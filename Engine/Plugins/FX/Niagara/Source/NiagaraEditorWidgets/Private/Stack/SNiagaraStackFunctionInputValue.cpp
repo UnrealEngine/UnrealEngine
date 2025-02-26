@@ -1241,7 +1241,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 	{
 		const FText CategoryName = LOCTEXT("DynamicInputValueCategory", "Dynamic Inputs");
 		TArray<UNiagaraScript*> DynamicInputScripts;
-		FunctionInput->GetAvailableDynamicInputs(DynamicInputScripts, bLibraryOnly == false);
+		FunctionInput->GetAvailableDynamicInputs(DynamicInputScripts, true);	// Note we do not filter here as we filter the displayed data
 
 		// we add scratch pad scripts here so we can check if an available dynamic input is a scratch pad script or asset based
 		TSet<UNiagaraScript*> ScratchPadDynamicInputs;
