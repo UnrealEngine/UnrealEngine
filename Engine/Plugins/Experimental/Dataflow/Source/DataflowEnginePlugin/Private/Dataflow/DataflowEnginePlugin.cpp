@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 #include "Dataflow/DataflowEngineContextCaching.h"
+#include "Dataflow/DataflowEngineAnyTypes.h"
 #include "GeometryCollection/GeometryCollectionUtility.h"
 #include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -29,6 +30,7 @@ IMPLEMENT_MODULE( FDataflowEnginePlugin, DataflowEnginePlugin)
 void FDataflowEnginePlugin::StartupModule()
 {
 	UE::Dataflow::ContextCachingCallbacks();
+	UE::Dataflow::RegisterEngineAnyTypes();
 	FModuleManager::Get().LoadModule("DataflowEngine");
 	FModuleManager::Get().LoadModule("DataflowSimulation");
 }
