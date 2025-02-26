@@ -11,6 +11,8 @@
 #include "TriangleTypes.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogDataflowMuscleActivationFacade, Log, All);
+
 namespace GeometryCollection::Facades
 {
 	// Attributes
@@ -25,7 +27,8 @@ namespace GeometryCollection::Facades
 	const FName FMuscleActivationFacade::MuscleLengthRatioThresholdForMaxActivation("MuscleLengthRatioThresholdForMaxActivation");
 	const FName FMuscleActivationFacade::FiberStreamline("FiberStreamline");
 	const FName FMuscleActivationFacade::FiberStreamlineRestLength("FiberStreamlineRestLength");
-
+	const FName FMuscleActivationFacade::MuscleActivationCurveName("MuscleActivationCurveName");
+	
 	FMuscleActivationFacade::FMuscleActivationFacade(FManagedArrayCollection& InCollection)
 		: ConstCollection(InCollection)
 		, Collection(&InCollection)
@@ -39,6 +42,7 @@ namespace GeometryCollection::Facades
 		, MuscleLengthRatioThresholdForMaxActivationAttribute(InCollection, MuscleLengthRatioThresholdForMaxActivation, GroupName)
 		, FiberStreamlineAttribute(InCollection, FiberStreamline, GroupName)
 		, FiberStreamlineRestLengthAttribute(InCollection, FiberStreamlineRestLength, GroupName)
+		, MuscleActivationCurveNameAttribute(InCollection, MuscleActivationCurveName, GroupName)
 	{
 		DefineSchema();
 	}
@@ -56,6 +60,7 @@ namespace GeometryCollection::Facades
 		, MuscleLengthRatioThresholdForMaxActivationAttribute(InCollection, MuscleLengthRatioThresholdForMaxActivation, GroupName)
 		, FiberStreamlineAttribute(InCollection, FiberStreamline, GroupName)
 		, FiberStreamlineRestLengthAttribute(InCollection, FiberStreamlineRestLength, GroupName)
+		, MuscleActivationCurveNameAttribute(InCollection, MuscleActivationCurveName, GroupName)
 	{
 		
 	}
@@ -64,8 +69,7 @@ namespace GeometryCollection::Facades
 	{
 		return GeometryGroupIndexAttribute.IsValid() && MuscleActivationElementAttribute.IsValid() && OriginInsertionPairAttribute.IsValid() &&
 			OriginInsertionRestLengthAttribute.IsValid() && FiberDirectionMatrixAttribute.IsValid() && ContractionVolumeScaleAttribute.IsValid() &&
-			FiberLengthRatioAtMaxActivationAttribute.IsValid() && MuscleLengthRatioThresholdForMaxActivationAttribute.IsValid() &&
-			FiberStreamlineAttribute.IsValid() && FiberStreamlineRestLengthAttribute.IsValid();
+			FiberLengthRatioAtMaxActivationAttribute.IsValid() && MuscleLengthRatioThresholdForMaxActivationAttribute.IsValid();
 	}
 
 	void FMuscleActivationFacade::DefineSchema()
@@ -81,6 +85,7 @@ namespace GeometryCollection::Facades
 		MuscleLengthRatioThresholdForMaxActivationAttribute.Add();
 		FiberStreamlineAttribute.Add();
 		FiberStreamlineRestLengthAttribute.Add();
+		MuscleActivationCurveNameAttribute.Add();
 	}
 
 	int32 FMuscleActivationFacade::AddMuscleActivationData(const FMuscleActivationData& InputData)
@@ -212,12 +217,43 @@ namespace GeometryCollection::Facades
 	bool FMuscleActivationFacade::SetUpMuscleActivation(const TArray<int32>& InOrigin, const TArray<int32>& Insertion)
 	{
 		// Vertices and fiber field
-		if (!(InOrigin.Num() > 0
-			&& Insertion.Num() > 0
-			&& ConstCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup)
-			&& ConstCollection.FindAttribute<FIntVector4>("Tetrahedron", "Tetrahedral")
-			&& ConstCollection.FindAttribute<FVector3f>("FiberDirection", "Tetrahedral")))
+		if (InOrigin.Num() == 0)
 		{
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("No origins given"));
+			return false;
+		}
+		if (Insertion.Num() == 0)
+		{
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("No insertions given"));
+			return false;
+		}
+		if (!ConstCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup))
+		{
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Collection has no Vertex attribute"));
+			return false;
+		}
+		if (!ConstCollection.FindAttribute<FIntVector4>("Tetrahedron", "Tetrahedral"))
+		{
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Collection has no Tetrahedron attribute"));
+			return false;
+		}
+		if (!ConstCollection.FindAttribute<FVector3f>("FiberDirection", "Tetrahedral"))
+		{
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Collection has no FiberDirection attribute"));
+			return false;
+		}
+		// Check if origins and insertions have overlaps
+		int32 OverlapCount = 0;
+		for (int32 OriginIdx : InOrigin)
+		{
+			if (Insertion.Contains(OriginIdx))
+			{
+				OverlapCount++;
+			}
+		}
+		if (OverlapCount)
+		{
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Origins and Insertions have %d common indices out of total %d, please check if they are from different sources."), OverlapCount, InOrigin.Num());
 			return false;
 		}
 		TArray<int32> Origin = InOrigin;
@@ -251,7 +287,7 @@ namespace GeometryCollection::Facades
 		{
 			if (!ComponentToMuscleIndex.Contains(ComponentIndex[Insertion[i]]))
 			{
-				ensureMsgf(false, TEXT("No origin in this component"));
+				UE_LOG(LogDataflowMuscleActivationFacade, Warning, TEXT("Some muscle has only insertions but no origins."));
 			}
 			else
 			{
@@ -727,4 +763,33 @@ namespace GeometryCollection::Facades
 		}
 		return MuscleLineSegments;
 	}
-}
+
+	bool FMuscleActivationFacade::AssignCurveName(const FString& CurveName, const FString& MuscleName)
+	{
+		const int32 MuscleIdx = FindMuscleIndexByName(MuscleName);
+		if (MuscleActivationCurveNameAttribute.IsValidIndex(MuscleIdx))
+		{
+			MuscleActivationCurveNameAttribute.Modify()[MuscleIdx] = CurveName;
+			return true;
+		}
+		return false;
+	}
+
+	TArray<int32> FMuscleActivationFacade::FindMuscleIndexByCurveName(const FString& CurveName) const
+	{
+		TArray<int32> MuscleIndices;
+		if (MuscleActivationCurveNameAttribute.IsValid())
+		{
+			for (int32 MuscleIdx = 0; MuscleIdx < MuscleActivationCurveNameAttribute.Num(); ++MuscleIdx)
+			{
+				//Animation curve name becomes lower case somehow after update, IgnoreCase here
+				if (MuscleActivationCurveNameAttribute[MuscleIdx].Equals(CurveName, ESearchCase::IgnoreCase)) 
+				{
+					MuscleIndices.Add(MuscleIdx);
+				}
+			}
+		}
+		return MuscleIndices;
+	}
+} // end namespace GeometryCollection::Facades
+

@@ -15,38 +15,76 @@ namespace Chaos::Softs
 {
 	struct FDeformableSolverProperties
 	{
+		FDeformableSolverProperties() 
+		{
+			FDeformableSolverProperties(
+				/* InNumSolverSubSteps */ 2,
+				/* InNumSolverIterations */ 5,
+				/* InFixTimeStep */ false,
+				/* InTimeStepSize */ (FSolverReal)0.05,
+				/* InCacheToFile */ false,
+				/* InbEnableKinematics */ true,
+				/* InbUseFloor */ true,
+				/* InbUseGridBasedConstraints */ false,
+				/* InGridDx */ (FSolverReal)1.0,
+				/* InbDoQuasistatics */ false,
+				/* InbDoBlended */ false,
+				/* InBlendedZeta */ (FSolverReal)0.1,
+				/* InbEnableGravity */ true,
+				/* InbEnableCorotatedConstraints */ true,
+				/* InbEnablePositionTargets */ true,
+				/* InbUseGaussSeidelConstraints */ false,
+				/* InbUseSOR */ true,
+				/* InOmegaSOR */ (FSolverReal)1.6,
+				/* InbUseGSNeohookean */ false,
+				/* InbDoSpringCollision */ false,
+				/* InbDoInComponentSpringCollision */ false,
+				/* InNRingExcluded */ 1,
+				/* InSpringCollisionSearchRadius */ (FSolverReal)0,
+				/* InSpringCollisionStiffness */ (FSolverReal)500.0,
+				/* InbAllowSliding */ true,
+				/* InbDoSphereRepulsion */ false,
+				/* InSphereRepulsionRadius */ (FSolverReal)0,
+				/* InSphereRepulsionStiffness */ (FSolverReal)500.0,
+				/* InbDoLengthBasedMuscleActivation */ false,
+				/* InbOverrideMuscleActivationWithAnimatedCurves */ false,
+				/* InbCollideWithFullMesh */ false,
+				/* InbEnableDynamicSprings */ true);
+		};
+
 		FDeformableSolverProperties(
-			int32 InNumSolverSubSteps = 2,
-			int32 InNumSolverIterations = 5,
-			bool InFixTimeStep = false,
-			FSolverReal InTimeStepSize = (FSolverReal)0.05,
-			bool InCacheToFile = false,
-			bool InbEnableKinematics = true,
-			bool InbUseFloor = true,
-			bool InbUseGridBasedConstraints = false,
-			FSolverReal InGridDx = (FSolverReal)1.,
-			bool InbDoQuasistatics = false,
-			bool InbDoBlended = false,
-			FSolverReal InBlendedZeta = (FSolverReal).1,
-			bool InbEnableGravity = true,
-			bool InbEnableCorotatedConstraints = true,
-			bool InbEnablePositionTargets = true,
-			bool InbUseGaussSeidelConstraints = false,
-			bool InbUseSOR = true,
-			FSolverReal InOmegaSOR = (FSolverReal)1.6,
-			bool InbUseGSNeohookean = false,
-			bool InbDoSpringCollision = false,
-			bool InbDoInComponentSpringCollision = false,
-			int32 InNRingExcluded = 1,
-			FSolverReal InSpringCollisionSearchRadius = (FSolverReal)0,
-			FSolverReal InSpringCollisionStiffness = (FSolverReal)500.,
-			bool InbAllowSliding = true,
-			bool InbDoSphereRepulsion = false,
-			FSolverReal InSphereRepulsionRadius = (FSolverReal)0,
-			FSolverReal InSphereRepulsionStiffness = (FSolverReal)500.,
-			bool InbDoMuscleActivation = false,
-			bool InbCollideWithFullMesh = false, 
-			bool InbEnableDynamicSprings = true)
+			int32 InNumSolverSubSteps,
+			int32 InNumSolverIterations,
+			bool InFixTimeStep,
+			FSolverReal InTimeStepSize,
+			bool InCacheToFile,
+			bool InbEnableKinematics,
+			bool InbUseFloor,
+			bool InbUseGridBasedConstraints,
+			FSolverReal InGridDx,
+			bool InbDoQuasistatics,
+			bool InbDoBlended,
+			FSolverReal InBlendedZeta,
+			bool InbEnableGravity,
+			bool InbEnableCorotatedConstraints,
+			bool InbEnablePositionTargets,
+			bool InbUseGaussSeidelConstraints,
+			bool InbUseSOR,
+			FSolverReal InOmegaSOR,
+			bool InbUseGSNeohookean,
+			bool InbDoSpringCollision,
+			bool InbDoInComponentSpringCollision,
+			int32 InNRingExcluded,
+			FSolverReal InSpringCollisionSearchRadius,
+			FSolverReal InSpringCollisionStiffness,
+			bool InbAllowSliding,
+			bool InbDoSphereRepulsion,
+			FSolverReal InSphereRepulsionRadius,
+			FSolverReal InSphereRepulsionStiffness,
+			bool InbDoLengthBasedMuscleActivation,
+			bool InbOverrideMuscleActivationWithAnimatedCurves,
+			bool InbCollideWithFullMesh,
+			bool InbEnableDynamicSprings)
 			: NumSolverSubSteps(InNumSolverSubSteps)
 			, NumSolverIterations(InNumSolverIterations)
 			, FixTimeStep(InFixTimeStep)
@@ -75,7 +113,8 @@ namespace Chaos::Softs
 			, bDoSphereRepulsion(InbDoSphereRepulsion)
 			, SphereRepulsionRadius(InSphereRepulsionRadius)
 			, SphereRepulsionStiffness(InSphereRepulsionStiffness)
-			, bDoMuscleActivation(InbDoMuscleActivation)
+			, bDoLengthBasedMuscleActivation(InbDoLengthBasedMuscleActivation)
+			, bOverrideMuscleActivationWithAnimatedCurves(InbOverrideMuscleActivationWithAnimatedCurves)
 			, bCollideWithFullMesh(InbCollideWithFullMesh)
 			, bEnableDynamicSprings(InbEnableDynamicSprings)
 		{}
@@ -108,7 +147,8 @@ namespace Chaos::Softs
 		bool bDoSphereRepulsion = false;
 		FSolverReal SphereRepulsionRadius = (FSolverReal)0;
 		FSolverReal SphereRepulsionStiffness = (FSolverReal)500.;
-		bool bDoMuscleActivation = false;
+		bool bDoLengthBasedMuscleActivation = false;
+		bool bOverrideMuscleActivationWithAnimatedCurves = false;
 		bool bCollideWithFullMesh = false;
 		bool bEnableDynamicSprings = true; 
 	};

@@ -241,8 +241,24 @@ USTRUCT(BlueprintType)
 struct FSolverMuscleActivationGroup
 {
 	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "MuscleActivation")
+	UE_DEPRECATED(5.6, "Direct access to this variable is forbidden.")
+	// Muscle activation is driven by origin-insertion length. Check SetMuscleActivationParameter for more info.
+	UPROPERTY(EditAnywhere, Category = "MuscleActivation", DisplayName = "Do Length Based Muscle Activation")
 	bool bDoMuscleActivation = false;
+
+	// Override muscle activation with animation curves. Check ReadSkeletalMeshCurves node for more info.
+	UPROPERTY(EditAnywhere, Category = "MuscleActivation")
+	bool bOverrideMuscleActivationWithAnimatedCurves = false;
+	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	void SetDoLengthBasedMuscleActivation(bool bInDoMuscleActivation) { bDoMuscleActivation = bInDoMuscleActivation; }
+	bool GetDoLengthBasedMuscleActivation() const { return bDoMuscleActivation; }
+	FSolverMuscleActivationGroup() = default;
+	~FSolverMuscleActivationGroup() = default;
+	FSolverMuscleActivationGroup(const FSolverMuscleActivationGroup&) = default;
+	FSolverMuscleActivationGroup(FSolverMuscleActivationGroup&&) = default;
+	FSolverMuscleActivationGroup& operator=(const FSolverMuscleActivationGroup&) = default;
+	FSolverMuscleActivationGroup& operator=(FSolverMuscleActivationGroup&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 

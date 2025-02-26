@@ -58,8 +58,8 @@ namespace Chaos::Softs
 						MuscleActivationData.OriginInsertionPair[0] += VertexOffset;
 						MuscleActivationData.OriginInsertionPair[1] += VertexOffset;
 						OriginInsertionPair.Add(MuscleActivationData.OriginInsertionPair);
-						MuscleRestLength.Add((RestParticles.X(MuscleActivationData.OriginInsertionPair[0]) - RestParticles.X(MuscleActivationData.OriginInsertionPair[1])).Size());
-						MuscleActivation.Add(1.f);
+						MuscleRestLength.Add((RestParticles.GetX(MuscleActivationData.OriginInsertionPair[0]) - RestParticles.GetX(MuscleActivationData.OriginInsertionPair[1])).Size());
+						MuscleActivation.Add(0.f);
 						MuscleVertexOffset.Add(FMuscleActivation.MuscleVertexOffset(MuscleIdx));
 						MuscleVertexCount.Add(FMuscleActivation.NumMuscleVertices(MuscleIdx));
 					}
@@ -76,7 +76,7 @@ namespace Chaos::Softs
 					TEXT("MuscleLengthRatioThresholdForMaxActivation %f of muscle indexed %d is out of range (0,1), please check your setup."), MuscleLengthRatioThresholdForMaxActivation[MuscleIdx], MuscleIdx))
 				{
 					// calculate origin/insertion length
-					const float MuscleLengthRatio = (InParticles.X(OriginInsertionPair[MuscleIdx][0]) - InParticles.X(OriginInsertionPair[MuscleIdx][1])).Size() / MuscleRestLength[MuscleIdx];
+					const float MuscleLengthRatio = (InParticles.P(OriginInsertionPair[MuscleIdx][0]) - InParticles.P(OriginInsertionPair[MuscleIdx][1])).Size() / MuscleRestLength[MuscleIdx];
 					if (MuscleLengthRatio >= 1.f)
 					{
 						// not active
@@ -85,7 +85,7 @@ namespace Chaos::Softs
 					else
 					{
 						// linear muscle activation model: muscle reaches max activation 1 at threshold length
-						MuscleActivation[MuscleIdx] = FMath::Min(1.f, (1.f - MuscleLengthRatio) / (1 - MuscleLengthRatioThresholdForMaxActivation[MuscleIdx]));
+						MuscleActivation[MuscleIdx] = FMath::Clamp((1.f - MuscleLengthRatio) / (1 - MuscleLengthRatioThresholdForMaxActivation[MuscleIdx]), 0.f, 1.f);
 					}
 				}
 			}
@@ -115,7 +115,24 @@ namespace Chaos::Softs
 		int32 GetMuscleVertexCount(int32 MuscleIndex) { return MuscleVertexCount[MuscleIndex]; };
 
 		/* returns muscle activation of the specified muscle */
-		float GetMuscleActivation(int32 MuscleIndex) const { return MuscleActivation[MuscleIndex]; };
+		float GetMuscleActivation(int32 MuscleIndex) const { 
+			if (MuscleActivation.IsValidIndex(MuscleIndex))
+			{
+				return MuscleActivation[MuscleIndex];
+			}
+			return 0.f;  
+		};
+
+		/* Sets muscle activation of the specified muscle and returns bool for success*/
+		bool SetMuscleActivation(int32 MuscleIndex, float InMuscleActivation)
+		{
+			if (MuscleActivation.IsValidIndex(MuscleIndex))
+			{
+				MuscleActivation[MuscleIndex] = FMath::Clamp(InMuscleActivation, 0.f, 1.f);
+				return true;
+			}
+			return false;
+		};
 
 	private:	
 		TArray<TArray<int32>> MuscleActivationElement;

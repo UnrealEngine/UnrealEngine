@@ -5,6 +5,7 @@
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "GeometryCollection/Facades/CollectionMuscleActivationFacade.h"
 #include "ChaosFlesh/TetrahedralCollection.h"
+#include "Engine/SkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosFleshComputeMuscleActivationNode)
 
@@ -31,7 +32,10 @@ void FComputeMuscleActivationDataNode_v2::Evaluate(UE::Dataflow::FContext& Conte
 		TArray<int32> InInsertionIndices = GetValue(Context, &InsertionIndicesIn);
 
 		GeometryCollection::Facades::FMuscleActivationFacade FMuscleActivation(InCollection);
-		FMuscleActivation.SetUpMuscleActivation(InOriginIndices, InInsertionIndices);
+		if (!FMuscleActivation.SetUpMuscleActivation(InOriginIndices, InInsertionIndices))
+		{
+			Context.Error(TEXT("Setup failed, please check the Log for more info."), this, Out);
+		}
 		Out->SetValue(MoveTemp(InCollection), Context);
 	}
 }
@@ -123,4 +127,61 @@ bool FSetMuscleActivationParameterNode::ShouldInvalidateOnPropertyChanged(const 
 		return false;
 	}
 	return true;
+}
+
+FReadSkeletalMeshCurvesDataflowNode::FReadSkeletalMeshCurvesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+	, ImportSKMCurveNames(
+		FDataflowFunctionProperty::FDelegate::CreateLambda([this](UE::Dataflow::FContext& Context)
+			{
+				CurveMuscleNameArray.Empty();
+				if (TObjectPtr<const USkeletalMesh> InSkeletalMesh = GetValue(Context, &SkeletalMesh))
+				{
+					for (const UAssetUserData* AssetUserData : *InSkeletalMesh->GetAssetUserDataArray())
+					{
+						if (const UAnimCurveMetaData* AnimCurveMetaData = Cast<UAnimCurveMetaData>(AssetUserData))
+						{
+							TArray<FName> CurveNamesArray;
+							AnimCurveMetaData->GetCurveMetaDataNames(CurveNamesArray);
+							for (FName Curvename : CurveNamesArray)
+							{
+								CurveMuscleNameArray.Add(FCurveMuscleName(Curvename.ToString(), FString()));
+							}
+						}
+					}
+				}
+			}))
+	, AssignSKMCurveToMuscle(
+		FDataflowFunctionProperty::FDelegate::CreateLambda([this](UE::Dataflow::FContext& Context)
+			{
+				// just triggers node invalidation
+			}))
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&SkeletalMesh);
+	RegisterOutputConnection(&Collection, &Collection);
+}
+
+void FReadSkeletalMeshCurvesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		FManagedArrayCollection InCollection = GetValue(Context, &Collection);
+		GeometryCollection::Facades::FMuscleActivationFacade MuscleActivationFacade(InCollection);
+		if (MuscleActivationFacade.IsValid())
+		{
+			for (const FCurveMuscleName& CurveMuscleName : CurveMuscleNameArray)
+			{
+				MuscleActivationFacade.AssignCurveName(CurveMuscleName.CurveName, CurveMuscleName.MuscleName);
+			}
+		}
+		Out->SetValue(MoveTemp(InCollection), Context);
+	}
+}
+
+bool FReadSkeletalMeshCurvesDataflowNode::ShouldInvalidateOnPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent) const
+{
+	const FName ChangedPropertyName = InPropertyChangedEvent.GetMemberPropertyName();
+	return !(ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FReadSkeletalMeshCurvesDataflowNode, CurveMuscleNameArray) ||
+		ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FReadSkeletalMeshCurvesDataflowNode, ImportSKMCurveNames));
 }

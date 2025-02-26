@@ -40,6 +40,7 @@ namespace GeometryCollection::Facades
 		static CHAOS_API const FName MuscleLengthRatioThresholdForMaxActivation;
 		static CHAOS_API const FName FiberStreamline;
 		static CHAOS_API const FName FiberStreamlineRestLength;
+		static CHAOS_API const FName MuscleActivationCurveName;
 
 		CHAOS_API FMuscleActivationFacade(FManagedArrayCollection& InCollection);
 		CHAOS_API FMuscleActivationFacade(const FManagedArrayCollection& InCollection);
@@ -81,6 +82,8 @@ namespace GeometryCollection::Facades
 			float InGlobalMuscleLengthRatioThresholdForMaxActivation);
 		CHAOS_API TArray<TArray<TArray<FVector3f>>> BuildStreamlines(const TArray<int32>& Origin, const TArray<int32>& Insertion,
 			 int32 NumLinesMultiplier, int32 MaxStreamlineIterations, int32 MaxPointsPerLine);
+		CHAOS_API bool AssignCurveName(const FString& CurveName, const FString& MuscleName);
+		CHAOS_API TArray<int32> FindMuscleIndexByCurveName(const FString& CurveName) const;
 	private:
 		const FManagedArrayCollection& ConstCollection;
 		FManagedArrayCollection* Collection = nullptr;
@@ -94,5 +97,6 @@ namespace GeometryCollection::Facades
 		TManagedArrayAccessor<float> MuscleLengthRatioThresholdForMaxActivationAttribute;
 		TManagedArrayAccessor<TArray<TArray<FVector3f>>> FiberStreamlineAttribute;
 		TManagedArrayAccessor<TArray<float>> FiberStreamlineRestLengthAttribute;
+		TManagedArrayAccessor<FString> MuscleActivationCurveNameAttribute;
 	};
 }

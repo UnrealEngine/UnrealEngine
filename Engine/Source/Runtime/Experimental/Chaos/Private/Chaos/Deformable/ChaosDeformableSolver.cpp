@@ -65,7 +65,7 @@ DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.Solver.InitializeSimulationObject"), S
 DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.Solver.InitializeDeformableParticles"), STAT_ChaosDeformableSolver_InitializeDeformableParticles, STATGROUP_Chaos);
 DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.Solver.InitializeKinematicParticles"), STAT_ChaosDeformableSolver_InitializeKinematicParticles, STATGROUP_Chaos);
 DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.Solver.InitializeTetrahedralOrTriangleConstraint"), STAT_ChaosDeformableSolver_InitializeTetrahedralOrTriangleConstraint, STATGROUP_Chaos);
-DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.Solver.InitializeGidBasedConstraints"), STAT_ChaosDeformableSolver_InitializeGidBasedConstraints, STATGROUP_Chaos);
+DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.Solver.InitializeGridBasedConstraints"), STAT_ChaosDeformableSolver_InitializeGridBasedConstraints, STATGROUP_Chaos);
 DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.Solver.InitializeWeakConstraints"), STAT_ChaosDeformableSolver_InitializeWeakConstraints, STATGROUP_Chaos);
 DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.Solver.InitializeKinematicConstraint"), STAT_ChaosDeformableSolver_InitializeKinematicConstraint, STATGROUP_Chaos);
 DECLARE_CYCLE_STAT(TEXT("Chaos.Deformable.Solver.InitializeCollisionBodies"), STAT_ChaosDeformableSolver_InitializeCollisionBodies, STATGROUP_Chaos);
@@ -185,7 +185,11 @@ namespace Chaos::Softs
 			GSDynamicWeakConstraints.Reset(new FGaussSeidelDynamicWeakConstraints<FSolverReal, FSolverParticles>(GDeformableXPBDWeakConstraintParams));
 			GSSphereRepulsionConstraints.Reset(new FGaussSeidelSphereRepulsionConstraints<FSolverReal, FSolverParticles>(Property.SphereRepulsionRadius, Property.SphereRepulsionStiffness, Evolution->Particles(), GDeformableXPBDWeakConstraintParams));
 		}
-		MuscleActivationConstraints.Reset(new FMuscleActivationConstraints<FSolverReal, FSolverParticles>());
+		if (Property.bDoLengthBasedMuscleActivation || Property.bOverrideMuscleActivationWithAnimatedCurves)
+		{
+			MuscleIndexOffset.Empty();
+			MuscleActivationConstraints.Reset(new FMuscleActivationConstraints<FSolverReal, FSolverParticles>());
+		}
 		AllUnconstrainedSurfaceElementsCorotatedCod.Reset(new TArray<Chaos::TVec3<int32>>());
 		AllUnconstrainedSurfaceElementsSkin.Reset(new TArray<Chaos::TVec3<int32>>());
 
@@ -420,7 +424,7 @@ namespace Chaos::Softs
 					{
 						InitializeGaussSeidelConstraintVariables();
 					}
-					if (Property.bDoMuscleActivation)
+					if (Property.bDoLengthBasedMuscleActivation || Property.bOverrideMuscleActivationWithAnimatedCurves)
 					{
 						InitializeMuscleActivationVariables();
 					}
@@ -469,7 +473,7 @@ namespace Chaos::Softs
 					InitializeWeakConstraint(*Proxy);
 					InitializeMuscleActivation(*Proxy);
 					InitializeTetrahedralOrTriangleConstraint(*Proxy);
-					InitializeGidBasedConstraints(*Proxy);
+					InitializeGridBasedConstraints(*Proxy);
 					InitializeGaussSeidelConstraints(*Proxy);
 				}
 			}
@@ -1239,9 +1243,9 @@ namespace Chaos::Softs
 	}
 
 
-	void FDeformableSolver::InitializeGidBasedConstraints(FFleshThreadingProxy& Proxy)
+	void FDeformableSolver::InitializeGridBasedConstraints(FFleshThreadingProxy& Proxy)
 	{
-		PERF_SCOPE(STAT_ChaosDeformableSolver_InitializeGidBasedConstraints);
+		PERF_SCOPE(STAT_ChaosDeformableSolver_InitializeGridBasedConstraints);
 
 		if (Property.bUseGridBasedConstraints)
 		{
@@ -1912,9 +1916,61 @@ namespace Chaos::Softs
 		int32 InitIndex = Evolution->AddConstraintInitRange(1, true);
 		Evolution->ConstraintInits()[InitIndex] = [this](FSolverParticles& InParticles, const FSolverReal Dt)
 		{
-			this->MuscleActivationConstraints->UpdateLengthBasedMuscleActivation(InParticles);
 			if (Property.bUseGaussSeidelConstraints)
 			{
+				if (Property.bDoLengthBasedMuscleActivation)
+				{
+					this->MuscleActivationConstraints->UpdateLengthBasedMuscleActivation(InParticles);
+				}
+				if (Property.bOverrideMuscleActivationWithAnimatedCurves)
+				{
+					//Override muscle activation with curve data
+					for (const TPair<FThreadingProxy::FKey, TUniquePtr<FThreadingProxy>>& ProxyElem : Proxies)
+					{
+						if (const FFleshThreadingProxy* Proxy = ProxyElem.Value->As<FFleshThreadingProxy>())
+						{
+							if (const UObject* Owner = Proxy->GetOwner())
+							{
+								if (!Proxy->GetIsCached() && MuscleIndexOffset.Contains(Owner))
+								{
+									if (this->CurrentInputPackage && this->CurrentInputPackage->ObjectMap.Contains(Owner))
+									{
+										if (FFleshThreadingProxy::FFleshInputBuffer* FleshInputBuffer = this->CurrentInputPackage->ObjectMap[Owner]->As<FFleshThreadingProxy::FFleshInputBuffer>())
+										{
+											const TArray<int32>& MuscleIndices = FleshInputBuffer->MuscleIndices;
+											const TArray<float>& MuscleActivations = FleshInputBuffer->MuscleActivation;
+											if (ensure(MuscleIndices.Num() == MuscleActivations.Num()))
+											{
+												const int32 Offset = MuscleIndexOffset[Owner];
+												for (int32 Idx = 0; Idx < MuscleIndices.Num(); ++Idx)
+												{
+													this->MuscleActivationConstraints->SetMuscleActivation(Offset + MuscleIndices[Idx], MuscleActivations[Idx]);
+												}
+												if (this->PreviousInputPackage && this->PreviousInputPackage->ObjectMap.Contains(Owner))
+												{
+													if (FFleshThreadingProxy::FFleshInputBuffer* PreviousFleshBuffer = this->PreviousInputPackage->ObjectMap[Owner]->As<FFleshThreadingProxy::FFleshInputBuffer>())
+													{
+														FSolverReal CurrentRatio = FSolverReal(this->Iteration) / FSolverReal(this->Property.NumSolverSubSteps);
+														const TArray<int32>& PrevMuscleIndices = PreviousFleshBuffer->MuscleIndices;
+														const TArray<float>& PrevMuscleActivations = PreviousFleshBuffer->MuscleActivation;
+														for (int32 Idx = 0; Idx < PrevMuscleIndices.Num(); ++Idx)
+														{
+															const int32 MuscleGlobalIdx = Offset + PrevMuscleIndices[Idx];
+															const float CurrentMuscleActivation = this->MuscleActivationConstraints->GetMuscleActivation(MuscleGlobalIdx);
+															this->MuscleActivationConstraints->SetMuscleActivation(MuscleGlobalIdx,
+																CurrentRatio * CurrentMuscleActivation + (1 - CurrentRatio) * PrevMuscleActivations[Idx]);
+														}
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+
 				if (Property.bUseGSNeohookean)
 				{
 					this->MuscleActivationConstraints->ApplyMuscleActivation(*this->GSNeohookeanConstraints);
@@ -1926,7 +1982,9 @@ namespace Chaos::Softs
 			}
 			else
 			{
-				this->MuscleActivationConstraints->ApplyMuscleActivation(*this->CorotatedConstraints[0]);
+				// TODO(flesh): Support muscle activation with XPBD, use an array for GSConstraints
+				//this->MuscleActivationConstraints->ApplyMuscleActivation(*this->CorotatedConstraints[0]);
+				UE_LOG(LogChaosDeformableSolver, Warning, TEXT("Muscle activation is not supported for XPBD now, please switch to Gauss-Seidel."));
 			}
 		};
 	}
@@ -1934,7 +1992,7 @@ namespace Chaos::Softs
 	void FDeformableSolver::InitializeMuscleActivation(FFleshThreadingProxy& Proxy)
 	{
 		PERF_SCOPE(STAT_ChaosDeformableSolver_InitializeMuscleActivation);
-		if (Property.bDoMuscleActivation)
+		if (Property.bUseGaussSeidelConstraints && (Property.bDoLengthBasedMuscleActivation || Property.bOverrideMuscleActivationWithAnimatedCurves))
 		{
 			//Grab MuscleActivationElements, OriginInsertion, FiberDirectionMatrix
 			const FManagedArrayCollection& Rest = Proxy.GetRestCollection();
@@ -1942,7 +2000,9 @@ namespace Chaos::Softs
 			if (MuscleActivationFacade.IsValid())
 			{
 				int32 VertexOffset = Proxy.GetSolverParticleRange().Start;
+				// Only supports Gauss Seidel for now because we are using AllElements
 				int32 ElementOffset = AllElements->Num(); //InitializeMuscleActivation has to go before adding tetrahedrons
+				MuscleIndexOffset.Add(Proxy.GetOwner(), MuscleActivationConstraints->NumMuscles()); 
 				MuscleActivationConstraints->AddMuscles(Evolution->Particles(), MuscleActivationFacade, VertexOffset, ElementOffset);
 			}
 		}
@@ -2024,7 +2084,7 @@ namespace Chaos::Softs
 				{
 					InitializeMuscleActivation(*Proxy);
 					InitializeTetrahedralOrTriangleConstraint(*Proxy);
-					InitializeGidBasedConstraints(*Proxy);
+					InitializeGridBasedConstraints(*Proxy);
 					InitializeGaussSeidelConstraints(*Proxy);
 				}
 			}

@@ -146,12 +146,14 @@ namespace UE::Dataflow
 		}
 	}
 
-	static void FillAnimationDatas(const UAnimSequenceBase* AnimSequence, const float CurrentTime, USkeletalMesh* InSkeletalMesh, TArray<FTransform>& ComponentSpaceTransforms)
+	static void FillAnimationDatas(const UAnimSequenceBase* AnimSequence, const float CurrentTime, USkeletalMeshComponent* SkeletalMeshComponent)
 	{
+		const USkeletalMesh* InSkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
 		const FAnimExtractContext ExtractionContext(FMath::Clamp(CurrentTime, 0., AnimSequence->GetPlayLength()));
 
 		if(const FReferenceSkeleton* ReferenceSkeleton = &InSkeletalMesh->GetRefSkeleton())
 		{
+			TArray<FTransform> ComponentSpaceTransforms = SkeletalMeshComponent->GetComponentSpaceTransforms();
 			const int32 NumBones = ReferenceSkeleton->GetNum();
 
 			TArray<FBoneIndexType> BoneIndices;
@@ -177,6 +179,12 @@ namespace UE::Dataflow
 			AnimSequence->GetAnimationPose(AnimationPoseData, ExtractionContext);
 		
 			FAnimationRuntime::FillUpComponentSpaceTransforms(*ReferenceSkeleton, AnimationPoseData.GetPose().GetBones(), ComponentSpaceTransforms);
+			SkeletalMeshComponent->GetEditableComponentSpaceTransforms() = ComponentSpaceTransforms;
+
+			FBlendedHeapCurve BlendedHeapCurve;
+			BlendedHeapCurve.CopyFrom(AnimationPoseData.GetCurve());
+			SkeletalMeshComponent->GetEditableAnimationCurves() = BlendedHeapCurve;
+			SkeletalMeshComponent->ApplyEditedComponentSpaceTransforms();
 		}
 	}
 
@@ -195,11 +203,7 @@ namespace UE::Dataflow
 					{
 						if(const UAnimSequenceBase* AnimSequence = Cast<UAnimSequenceBase>(SingleNodeInstance->GetAnimationAsset()))
 						{
-							TArray<FTransform> ComponentSpaceTransforms = SkeletalMeshComponent->GetComponentSpaceTransforms();
-							FillAnimationDatas(AnimSequence, SimulationTime, SkeletalMeshComponent->GetSkeletalMeshAsset(), ComponentSpaceTransforms);
-							
-							SkeletalMeshComponent->GetEditableComponentSpaceTransforms() = ComponentSpaceTransforms;
-							SkeletalMeshComponent->ApplyEditedComponentSpaceTransforms();
+							FillAnimationDatas(AnimSequence, SimulationTime, SkeletalMeshComponent);
 						}
 					}
 				}

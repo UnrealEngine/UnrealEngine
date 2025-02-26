@@ -253,7 +253,8 @@ void UDeformableSolverComponent::ResetSimulationProperties(const FSolverTimingGr
 			, SolverConstraints.GaussSeidelConstraints.SphereRepulsion.bDoSphereRepulsion
 			, SolverConstraints.GaussSeidelConstraints.SphereRepulsion.SphereRepulsionRadius
 			, SolverConstraints.GaussSeidelConstraints.SphereRepulsion.SphereRepulsionStiffness
-			, SolverMuscleActivation.bDoMuscleActivation
+			, SolverMuscleActivation.GetDoLengthBasedMuscleActivation()
+			, SolverMuscleActivation.bOverrideMuscleActivationWithAnimatedCurves
 			, SolverConstraints.GaussSeidelConstraints.SpringCollision.bCollideWithFullmesh
 			, SolverConstraints.GaussSeidelConstraints.bEnableDynamicSprings
 		));
@@ -296,7 +297,8 @@ void UDeformableSolverComponent::BuildSimulationProxy()
 			, SolverConstraints.GaussSeidelConstraints.SphereRepulsion.bDoSphereRepulsion
 			, SolverConstraints.GaussSeidelConstraints.SphereRepulsion.SphereRepulsionRadius
 			, SolverConstraints.GaussSeidelConstraints.SphereRepulsion.SphereRepulsionStiffness
-			, SolverMuscleActivation.bDoMuscleActivation
+			, SolverMuscleActivation.GetDoLengthBasedMuscleActivation()
+			, SolverMuscleActivation.bOverrideMuscleActivationWithAnimatedCurves
 			, SolverConstraints.GaussSeidelConstraints.SpringCollision.bCollideWithFullmesh
 			, SolverConstraints.GaussSeidelConstraints.bEnableDynamicSprings
 		));

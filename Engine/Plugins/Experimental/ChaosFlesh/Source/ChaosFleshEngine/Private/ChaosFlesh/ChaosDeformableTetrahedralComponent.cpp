@@ -17,6 +17,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Dataflow/DataflowEngineUtil.h"
 #include "Engine/SkeletalMesh.h"
+#include "GeometryCollection/Facades/CollectionMuscleActivationFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformSourceFacade.h"
 #include "GeometryCollection/Facades/CollectionTetrahedralSkeletalBindingsFacade.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
@@ -154,6 +155,8 @@ UDeformablePhysicsComponent::FDataMapValue UDeformableTetrahedralComponent::NewD
 			if (const FFleshCollection* Rest = FleshAsset->GetCollection())
 			{
 				FTransformSource TransformSource(*Rest);
+				FMuscleActivationFacade MuscleActivationFacade(*Rest);
+
 				if (TransformSource.IsValid())
 				{
 					TArray<USkeletalMeshComponent*> SkeletalMeshComponents;
@@ -170,6 +173,8 @@ UDeformablePhysicsComponent::FDataMapValue UDeformableTetrahedralComponent::NewD
 						TArray<FTransform3f> FloatRestTransform = RestTransforms->GetConstArray();
 						TArray<FTransform> AnimationTransforms; ToDoubleLocal(FloatRestTransform, AnimationTransforms);
 						TArray<FTransform> ComponentPose; ToDoubleLocal(FloatRestTransform, ComponentPose);
+						TArray<int32> OverrideMuscleActivationIndices;
+						TArray<float> OverrideMuscleActivationValues;
 
 						// Extract animated transforms from all skeletal meshes.
 						for (const USkeletalMeshComponent* SkeletalMeshComponent : SkeletalMeshComponents)
@@ -206,6 +211,25 @@ UDeformablePhysicsComponent::FDataMapValue UDeformableTetrahedralComponent::NewD
 									}
 								}
 							}
+							
+							if (MuscleActivationFacade.IsValid())
+							{
+#if WITH_EDITOR
+								const FBlendedHeapCurve& AnimCurve = SkeletalMeshComponent->GetAnimationCurves();
+								OverrideMuscleActivationIndices.Reserve(AnimCurve.Num());
+								OverrideMuscleActivationValues.Reserve(AnimCurve.Num());
+								AnimCurve.ForEachElement(
+									[&MuscleActivationFacade, &OverrideMuscleActivationIndices, &OverrideMuscleActivationValues]
+									(const UE::Anim::FCurveElement& Element)
+									{
+										for (int32 MuscleIdx : MuscleActivationFacade.FindMuscleIndexByCurveName(Element.Name.ToString()))
+										{
+											OverrideMuscleActivationIndices.Add(MuscleIdx);
+											OverrideMuscleActivationValues.Add(Element.Value);
+										}
+									});
+#endif
+							}
 						}
 
 						FTransform BoneSpaceXf;
@@ -232,6 +256,8 @@ UDeformablePhysicsComponent::FDataMapValue UDeformableTetrahedralComponent::NewD
 								MassMultiplier,
 								BodyForces.IncompressibilityMultiplier,
 								BodyForces.InflationMultiplier,
+								MoveTemp(OverrideMuscleActivationIndices),
+								MoveTemp(OverrideMuscleActivationValues),
 								this));
 					}
 				}

@@ -309,6 +309,40 @@ namespace Chaos::Softs
 				, InflationMultiplier(InInflationMultiplier)
 				, SimSpaceBoneIndex(InSimSpaceBoneIndex)
 			{}
+
+			FFleshInputBuffer(
+				const FManagedArrayCollection&& InSimulationCollection,
+				const FTransform& InWorldToComponentXf,
+				const FTransform& InComponentToBoneXf,
+				const int32 InSimSpaceBoneIndex,
+				const TArray<FTransform>&& InTransforms,
+				const TArray<FTransform>&& InRestTransforms,
+				const bool InbEnableGravity,
+				const float InStiffnessMultiplier,
+				const float InDampingMultiplier,
+				const float InMassMultiplier,
+				const float InInCompressibilityMultiplier,
+				const float InInflationMultiplier,
+				const TArray<int32>&& InMuscleIndices,
+				const TArray<float>&& InMuscleActivation,
+				const UObject* InOwner = nullptr)
+				: Super(InOwner, FFleshThreadingProxy::TypeName())
+				, SimulationCollection(InSimulationCollection)
+				, WorldToComponentXf(InWorldToComponentXf)
+				, ComponentToBoneXf(InComponentToBoneXf)
+				, Transforms(InTransforms)
+				, RestTransforms(InRestTransforms)
+				, bEnableGravity(InbEnableGravity)
+				, StiffnessMultiplier(InStiffnessMultiplier)
+				, DampingMultiplier(InDampingMultiplier)
+				, MassMultiplier(InMassMultiplier)
+				, IncompressibilityMultiplier(InInCompressibilityMultiplier)
+				, InflationMultiplier(InInflationMultiplier)
+				, SimSpaceBoneIndex(InSimSpaceBoneIndex)
+				, MuscleIndices(InMuscleIndices)
+				, MuscleActivation(InMuscleActivation)
+			{}
+
 			virtual ~FFleshInputBuffer() {}
 
 			const FManagedArrayCollection SimulationCollection;
@@ -325,6 +359,8 @@ namespace Chaos::Softs
 			float IncompressibilityMultiplier;
 			float InflationMultiplier;
 			int32 SimSpaceBoneIndex = INDEX_NONE;
+			TArray<int32> MuscleIndices;
+			TArray<float> MuscleActivation;
 		};
 
 		class FFleshOutputBuffer : public FThreadingProxy::FBuffer

@@ -140,7 +140,7 @@ namespace Chaos::Softs
 		CHAOS_API void PostProcessTransientConstraints();
 		CHAOS_API void InitializeKinematicParticles(FFleshThreadingProxy&);
 		CHAOS_API void InitializeTetrahedralOrTriangleConstraint(FFleshThreadingProxy&);
-		CHAOS_API void InitializeGidBasedConstraints(FFleshThreadingProxy&);
+		CHAOS_API void InitializeGridBasedConstraints(FFleshThreadingProxy&);
 		CHAOS_API void InitializeGaussSeidelConstraints(FFleshThreadingProxy& Proxy);
 		CHAOS_API void InitializeWeakConstraint(FFleshThreadingProxy&);
 		CHAOS_API void InitializeKinematicConstraint();
@@ -238,9 +238,9 @@ namespace Chaos::Softs
 		TMap<int32, TSet<int32>> ParticleTriangleExclusionMap;
 		TUniquePtr <FSolverParticles> ReferencePositions;
 		//Muscle Activation Variables
-		TUniquePtr<Softs::FMuscleActivationConstraints<Softs::FSolverReal, Softs::FSolverParticles>> MuscleActivationConstraints;
+		TUniquePtr<Softs::FMuscleActivationConstraints<Softs::FSolverReal, Softs::FSolverParticles>> MuscleActivationConstraints;		
+		TMap<FThreadingProxy::FKey, int32> MuscleIndexOffset;
 
-		//typedef TMap<int32, TTuple<float, Chaos::Softs::FPAndInvM, FVector3f>> TransientConstraintBufferMap;
 		typedef TMap<int32, TTuple<float, float, FVector3f>> TransientConstraintBufferMap;
 		TransientConstraintBufferMap TransientConstraintBuffer;
 
