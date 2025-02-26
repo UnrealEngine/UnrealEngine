@@ -263,6 +263,8 @@ protected:
 		const FString& InDefaultValue,
 		struct FRigVMPinInfoArray& OutPinArray) const override;
 
+	bool IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const override;
+
 	virtual uint32 GetLatentPropertyHandles(
 		const FAnimNextTraitSharedData* InSharedData,
 		TArray<FLatentPropertyMetadata>& OutLatentPropertyHandles,

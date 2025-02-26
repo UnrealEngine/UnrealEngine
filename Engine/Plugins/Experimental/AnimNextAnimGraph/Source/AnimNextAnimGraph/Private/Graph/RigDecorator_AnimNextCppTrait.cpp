@@ -75,7 +75,7 @@ void FRigDecorator_AnimNextCppDecorator::GetProgrammaticPins(URigVMController* I
 		// Except for trait handles which are never lazy since they just encode graph connectivity
 		if (InParentPinIndex == PinInfo.ParentIndex && !bIsHidden && !bIsInline && !bIsTraitHandle)
 		{
-			if (Trait->IsPropertyLatent(PinInfo.Property->GetFName()))
+			if (Trait->IsPropertyLatent(*TraitSharedData, PinInfo.Property->GetFName()))
 			{
 				PinInfo.bIsLazy = true;
 			}

@@ -175,7 +175,7 @@ namespace UE::AnimNext
 					continue;	// Skip non-latent properties
 				}
 
-				if (!IsPropertyLatent(Property->GetFName()))
+				if (!IsPropertyLatent(*InSharedData, Property->GetFName()))
 				{
 					// Skip properties not part of the latent macro enumerator
 					// This can occur if the property is missing from the enumerator by mistake

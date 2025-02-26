@@ -640,14 +640,38 @@ void FControlRigTrait::GetProgrammaticPins(FAnimNextTraitSharedData* InSharedDat
 						const TRigVMTypeIndex TypeIndex = RigVMTypeUtils::TypeIndexFromPinType(Control.PinType);
 						if (ensure(TypeIndex != INDEX_NONE))
 						{
-							const int32 Index = OutPinArray.AddPin(InController, InParentPinIndex, ControlName, ERigVMPinDirection::Input, TypeIndex, ControlDefaultValue, ERigVMPinDefaultValueType::AutoDetect, nullptr, nullptr, true);
-							OutPinArray[Index].bIsLazy = true;
+							OutPinArray.AddPin(InController, InParentPinIndex, ControlName, ERigVMPinDirection::Input, TypeIndex, ControlDefaultValue, ERigVMPinDefaultValueType::AutoDetect, nullptr, nullptr, true);
 						}
 					}
 				}
 			}
 		}
 	}
+}
+
+bool FControlRigTrait::IsPropertyLatent(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const
+{
+	const FControlRigTraitSharedData& SharedData = (const FControlRigTraitSharedData&)InSharedData;
+
+	// --- Exposed Public Variables ---
+	if (SharedData.ExposedPropertyVariableNames.Num() > 0)
+	{
+		if (SharedData.ExposedPropertyVariableNames.Contains(PropertyName))
+		{
+			return true;
+		}
+	}
+
+	// --- Exposed Controls ---
+	if (SharedData.ExposedPropertyControlNames.Num() > 0)
+	{
+		if (SharedData.ExposedPropertyControlNames.Contains(PropertyName))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 uint32 FControlRigTrait::GetLatentPropertyHandles(
