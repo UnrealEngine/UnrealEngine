@@ -2016,7 +2016,7 @@ protected:
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	ENGINE_API virtual void MigratePhysicsState(FArchive& Ar) override;
-	ENGINE_API virtual void ApplyMigratedPhysicsState() override;
+	ENGINE_API virtual void ApplyMigratedPhysicsState(Chaos::FSerializedDataBufferPtr MigratedStateData = nullptr) override;
 #endif
 
 	//~ End UPrimitiveComponent Interface.

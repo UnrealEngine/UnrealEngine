@@ -3877,7 +3877,11 @@ void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 			return;
 		}
 
-		if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
+		if (HasValidPhysicsState())
+		{
+			ApplyMigratedPhysicsState(MoveTemp(MigratedStateData));
+		}
+		else if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
 		{
 			PhysicsScene->PushPendingSerializedStateForObject(this, MoveTemp(MigratedStateData));
 
@@ -3888,11 +3892,6 @@ void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 					SKComponent->ApplyMigratedPhysicsState();
 				}
 			}));
-
-			if (HasValidPhysicsState())
-			{
-				RecreatePhysicsState();
-			}
 		}
 	}
 	else if (Ar.IsSaving())
@@ -3940,11 +3939,20 @@ void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 	}
 }
 
-void USkeletalMeshComponent::ApplyMigratedPhysicsState()
+void USkeletalMeshComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBufferPtr MigratedStateData)
 {
-	FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
-	
-	if (Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr)
+	Chaos::FSerializedDataBufferPtr RawMigratedData;
+
+	if (MigratedStateData)
+	{
+		RawMigratedData = MoveTemp(MigratedStateData);
+	}
+	else if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
+	{
+		RawMigratedData = PhysicsScene->PopPendingSerializedStateForObject(this);
+	}
+
+	if (RawMigratedData)
 	{
 		FMemoryReader MultiBodyStateReader(RawMigratedData->GetDataAsByteArrayRef());
 

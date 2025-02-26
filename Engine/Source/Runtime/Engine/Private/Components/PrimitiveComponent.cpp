@@ -1284,16 +1284,14 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 			return;
 		}
 
-		if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
+		if (HasValidPhysicsState())
+		{
+			ApplyMigratedPhysicsState(MoveTemp(MigratedStateDataBuffer));
+		}
+		else if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
 		{
 			PhysicsScene->PushPendingSerializedStateForObject(this, MoveTemp(MigratedStateDataBuffer));
-
-			OnComponentPhysicsStateChanged.AddDynamic(this, &UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged);
-
-			if (HasValidPhysicsState())
-			{
-				RecreatePhysicsState();
-			}
+			OnComponentPhysicsStateChanged.AddUniqueDynamic(this, &UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged);
 		}
 	}
 	else if (Ar.IsSaving())
@@ -1323,9 +1321,18 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 	}
 }
 
-void UPrimitiveComponent::ApplyMigratedPhysicsState()
+void UPrimitiveComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBufferPtr MigratedStateData)
 {
-	if (ensure(HasValidPhysicsState()))
+	if (!ensure(HasValidPhysicsState()))
+	{
+		return;
+	}
+
+	if (MigratedStateData)
+	{
+		BodyInstance.ApplySerializedState(MoveTemp(MigratedStateData));
+	}
+	else
 	{
 		FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
 		if (Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr)

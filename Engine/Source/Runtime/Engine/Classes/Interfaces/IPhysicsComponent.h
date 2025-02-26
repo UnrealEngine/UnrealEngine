@@ -4,6 +4,7 @@
 
 #include "Chaos/ParticleHandleFwd.h"
 #include "Chaos/PhysicsObject.h"
+#include "Chaos/Serialization/SolverSerializer.h"
 #include "Containers/Array.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Interface.h"
@@ -31,7 +32,7 @@ public:
 
 protected:
 	virtual void MigratePhysicsState(FArchive& Ar) = 0;
-	virtual void ApplyMigratedPhysicsState() = 0;
+	virtual void ApplyMigratedPhysicsState(Chaos::FSerializedDataBufferPtr MigratedStateData = nullptr) = 0;
 public:
 
 #endif
