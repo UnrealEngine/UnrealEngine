@@ -33,6 +33,8 @@ struct FModulePendingAction
 		ReleaseHandle,			// Payload = FModulePayloadNone
 		EnableHandle,			// Payload = bool
 		EnableDebugDrawing,		// Payload = bool
+		AddPrerequisite,		// Payload = UE::AnimNext::FModuleHandle (to-be-added handle)
+		RemovePrerequisite,	    // Payload = UE::AnimNext::FModuleHandle (to-be-removed handle)
 	};
 
 	// Marker struct for an 'empty' payload
@@ -57,7 +59,7 @@ struct FModulePendingAction
 		Payload.Set<PayloadType>(InPayload);
 	}
 
-	TVariant<FModulePayloadNone, bool> Payload;
+	TVariant<FModulePayloadNone, bool, UE::AnimNext::FModuleHandle> Payload;
 
 	FModuleHandle Handle;
 
