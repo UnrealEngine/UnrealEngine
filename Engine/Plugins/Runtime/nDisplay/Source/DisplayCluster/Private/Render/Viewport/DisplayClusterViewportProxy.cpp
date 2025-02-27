@@ -321,7 +321,7 @@ void FDisplayClusterViewportProxy::OnResolvedSceneColor_RenderThread(FRDGBuilder
 		case EDisplayClusterRenderFrameAlphaChannelCaptureMode::Copy:
 		case EDisplayClusterRenderFrameAlphaChannelCaptureMode::CopyAA:
 		{
-			const FIntRect SrcRect = GetFinalContextRect(EDisplayClusterViewportResourceType::InternalRenderTargetResource, Contexts[InContextNum].RenderTargetRect);
+			const FIntRect SrcRect = GetResourceRect_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource, InContextNum);
 			// Copy alpha channel from 'SceneTextures.Color.Resolve' to 'InputShaderResource'
 			GetShadersAPI().CreateTextureUtils_RenderThread(GraphBuilder)
 				->SetInput({ SceneTextures.Color.Resolve, SrcRect }, InContextNum)
@@ -342,7 +342,7 @@ FScreenPassTexture FDisplayClusterViewportProxy::OnPostProcessPassAfterSSRInput_
 	if (OutScreenPassTexture.IsValid())
 	{
 		// Copy alpha channel to 'InputShaderResource'
-		const FIntRect SrcRect = GetFinalContextRect(EDisplayClusterViewportResourceType::InternalRenderTargetResource, Contexts[ContextNum].RenderTargetRect);
+		const FIntRect SrcRect = GetResourceRect_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource, ContextNum);
 		GetShadersAPI().CreateTextureUtils_RenderThread(GraphBuilder)
 			->SetInput({ OutScreenPassTexture.Texture, SrcRect }, ContextNum)
 			->SetOutput(this, EDisplayClusterViewportResourceType::InputShaderResource, ContextNum)
@@ -359,7 +359,7 @@ FScreenPassTexture FDisplayClusterViewportProxy::OnPostProcessPassAfterFXAA_Rend
 	{
 		// Restore alpha channel after OCIO
 		// Copy alpha channel from 'InputShaderResource'
-		const FIntRect DestRect = GetFinalContextRect(EDisplayClusterViewportResourceType::InternalRenderTargetResource, Contexts[ContextNum].RenderTargetRect);
+		const FIntRect DestRect = GetResourceRect_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource, ContextNum);
 		GetShadersAPI().CreateTextureUtils_RenderThread(GraphBuilder)
 			->SetInput(this, EDisplayClusterViewportResourceType::InputShaderResource, ContextNum)
 			->SetOutput({ OutScreenPassTexture.Texture, DestRect }, ContextNum)
@@ -478,6 +478,7 @@ FDisplayClusterColorEncoding FDisplayClusterViewportProxy::GetResourceColorEncod
 	const EDisplayClusterViewportResourceType ResourceType = GetResourceType_RenderThread(InResourceType);
 	switch (ResourceType)
 	{
+	case EDisplayClusterViewportResourceType::InternalRenderTargetEntireRectResource:
 	case EDisplayClusterViewportResourceType::InternalRenderTargetResource:
 		if (EnumHasAllFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard))
 		{

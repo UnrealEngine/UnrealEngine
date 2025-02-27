@@ -14,6 +14,12 @@ enum class EDisplayClusterViewportResourceType : uint8
 
 	// This RTT is used to render the scene for the viewport eye context to the specified area on this texture.
 	// The mGPU rendering with cross-GPU transfer can be used for this texture.
+	// This resource has an area that includes the overscan extension.
+	InternalRenderTargetEntireRectResource, /** Just for Internal use */
+
+	/**
+	* Same RTT texture resource, but with the final value of the inner area on the texture (after overscan, etc.).
+	*/
 	InternalRenderTargetResource, /** Just for Internal use */
 
 

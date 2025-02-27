@@ -98,6 +98,7 @@ bool FDisplayClusterViewportProxy::ImplGetResources_RenderThread(const EDisplayC
 
 	switch (InResourceType)
 	{
+	case EDisplayClusterViewportResourceType::InternalRenderTargetEntireRectResource:
 	case EDisplayClusterViewportResourceType::InternalRenderTargetResource:
 	{
 		bool bResult = false;
@@ -203,43 +204,23 @@ bool FDisplayClusterViewportProxy::ImplGetResourcesWithRects_RenderThread(const 
 	}
 
 	const EDisplayClusterViewportResourceType InResourceType = GetResourceType_RenderThread(InExtResourceType);
-
 	if (!GetResources_RenderThread(InResourceType, OutResources))
 	{
 		return false;
 	}
 
 	// Collect all resource rects:
-	OutResourceRects.AddDefaulted(OutResources.Num());
-
-	switch (InResourceType)
+	for (int32 ContextIt = 0; ContextIt < OutResources.Num(); ContextIt++)
 	{
-	case EDisplayClusterViewportResourceType::InternalRenderTargetResource:
-		for (int32 ContextIt = 0; ContextIt < OutResourceRects.Num(); ContextIt++)
+		FIntRect ResourceRect = GetResourceRect_RenderThread(InResourceType, ContextIt);
+
+		// Rect({0,0}, {0,0} means we are using the entire texture.
+		if (ResourceRect.IsEmpty() && OutResources[ContextIt])
 		{
-			if (PostRenderSettings.Replace.IsEnabled())
-			{
-				// Get image from Override
-				OutResourceRects[ContextIt] = PostRenderSettings.Replace.Rect;
-			}
-			else
-			{
-				OutResourceRects[ContextIt] = Contexts[ContextIt].RenderTargetRect;
-			}
+			ResourceRect.Max = OutResources[ContextIt]->GetDesc().Extent;
 		}
-		break;
-	case EDisplayClusterViewportResourceType::OutputFrameTargetableResource:
-	case EDisplayClusterViewportResourceType::AdditionalFrameTargetableResource:
-		for (int32 ContextIt = 0; ContextIt < OutResourceRects.Num(); ContextIt++)
-		{
-			OutResourceRects[ContextIt] = Contexts[ContextIt].FrameTargetRect;
-		}
-		break;
-	default:
-		for (int32 ContextIt = 0; ContextIt < OutResourceRects.Num(); ContextIt++)
-		{
-			OutResourceRects[ContextIt] = FIntRect(FIntPoint(0, 0), OutResources[ContextIt]->GetSizeXY());
-		}
+
+		OutResourceRects.Add(ResourceRect);
 	}
 
 	return true;
@@ -300,13 +281,13 @@ void FDisplayClusterViewportProxy::ImplResolveTileResource_RenderThread(FRHIComm
 
 	const TArray<FDisplayClusterViewport_Context>& DestContexts = InDestViewportProxy->GetContexts_RenderThread();
 	const TArray<FDisplayClusterViewport_Context>& SrcContexts = Contexts;
-
-	TSharedRef<IDisplayClusterShadersTextureUtils> TextureUtils = GetShadersAPI().CreateTextureUtils_RenderThread(RHICmdList)
-		->SetInput(this, EDisplayClusterViewportResourceType::InternalRenderTargetResource)
-		->SetOutput(InDestViewportProxy, EDisplayClusterViewportResourceType::InternalRenderTargetResource);
+	TSharedRef<IDisplayClusterShadersTextureUtils> TextureUtils = GetShadersAPI().CreateTextureUtils_RenderThread(RHICmdList);
 
 	TextureUtils
-		->ForEachContextByPredicate(EDisplayClusterShaderTextureUtilsFlags::DisableUpdateResourcesRectsForResolve, [&](
+		->SetInput(this, EDisplayClusterViewportResourceType::InternalRenderTargetResource)
+		->SetOutput(InDestViewportProxy, EDisplayClusterViewportResourceType::InternalRenderTargetResource)
+		->ForEachContextByPredicate(
+			EDisplayClusterShaderTextureUtilsFlags::DisableUpdateResourcesRectsForResolve, [&](
 			const FDisplayClusterShadersTextureViewportContext& InputContext,
 			const FDisplayClusterShadersTextureViewportContext& OutputContext)
 			{
@@ -314,16 +295,15 @@ void FDisplayClusterViewportProxy::ImplResolveTileResource_RenderThread(FRHIComm
 				if(!SrcContexts.IsValidIndex(ContextNum) || !DestContexts.IsValidIndex(ContextNum) || OutputContext.ContextNum != ContextNum)
 				{
 					return;
-	}
+				}
 
 				FDisplayClusterShadersTextureViewport Input(InputContext);
 				FDisplayClusterShadersTextureViewport Output(OutputContext);
 
-				Input.Rect  = GetFinalContextRect(EDisplayClusterViewportResourceType::InternalRenderTargetResource, Input.Rect);
 				Output.Rect = SrcContexts[ContextNum].TileDestRect;
 
 				if (GDisplayClusterRenderTileBorder > 0)
-	{
+				{
 					// The maximum border is 1/4 of the minimum side of the rectangle.
 					const int32 MaxBorderSize = FMath::Min(Input.Rect.Size().GetMin(), Output.Rect.Size().GetMin()) / 4;
 					const int32 TileBorderSize = FMath::Min(GDisplayClusterRenderTileBorder, MaxBorderSize);
@@ -331,23 +311,23 @@ void FDisplayClusterViewportProxy::ImplResolveTileResource_RenderThread(FRHIComm
 					// Shows borders for internal areas only
 					FIntRect SubRect(FIntPoint::ZeroValue, FIntPoint::ZeroValue);
 					if (RenderSettings.TileSettings.GetPos().X > 0)
-			{
+					{
 						SubRect.Min.X = TileBorderSize;
-}
+					}
 					if (RenderSettings.TileSettings.GetPos().Y > 0)
-{
+					{
 						SubRect.Min.Y = TileBorderSize;
 					}
 					if ((RenderSettings.TileSettings.GetPos().X + 1) < RenderSettings.TileSettings.GetSize().X)
-		{
+					{
 						SubRect.Max.X = TileBorderSize;
 					}
 					if ((RenderSettings.TileSettings.GetPos().Y + 1) < RenderSettings.TileSettings.GetSize().Y)
-			{
+					{
 						SubRect.Max.Y = TileBorderSize;
 					}
 
-				// Set rect smaller to show gaps between tiles:
+					// Set rect smaller to show gaps between tiles:
 					Input.Rect.Min.X += SubRect.Min.X;
 					Input.Rect.Min.Y += SubRect.Min.Y;
 					Input.Rect.Max.X -= SubRect.Min.X + SubRect.Max.X;
@@ -357,10 +337,12 @@ void FDisplayClusterViewportProxy::ImplResolveTileResource_RenderThread(FRHIComm
 					Output.Rect.Min.Y += SubRect.Min.Y;
 					Output.Rect.Max.X -= SubRect.Min.X + SubRect.Max.X;
 					Output.Rect.Max.Y -= SubRect.Min.Y + SubRect.Max.Y;
-			}
+				}
 
 				// Copy texture region
-				TextureUtils->ResolveTextureContext(EDisplayClusterShaderTextureUtilsFlags::DisableResampleShader, Input, Output);
+				TextureUtils->ResolveTextureContext(
+					EDisplayClusterShaderTextureUtilsFlags::DisableResampleShader,
+					Input, Output);
 			});
 }
 
@@ -370,7 +352,7 @@ void FDisplayClusterViewportProxy::CleanupResources_RenderThread(FRHICommandList
 	if (GDisplayClusterRenderTileBorder > 0 && RenderSettings.TileSettings.GetType() == EDisplayClusterViewportTileType::Source)
 	{
 		TArray<FRHITexture*> RenderTargets;
-		if (GetResources_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource, RenderTargets))
+		if (GetResources_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetEntireRectResource, RenderTargets))
 		{
 			for (FRHITexture* TextureIt : RenderTargets)
 			{

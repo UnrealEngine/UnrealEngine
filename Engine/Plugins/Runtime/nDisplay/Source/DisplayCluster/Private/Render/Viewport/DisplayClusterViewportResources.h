@@ -17,7 +17,9 @@ class FDisplayClusterViewportResource;
 enum class EDisplayClusterViewportResource : uint8
 {
 	// View family render to this resources
-	// This is the resource that can be pointed to using the enum 'EDisplayClusterViewportResourceType::InternalRenderTargetResource' value.
+	// This is the resource that can be pointed to using the enum values:
+	// - 'EDisplayClusterViewportResourceType::InternalRenderTargetEntireRectResource'
+	// - 'EDisplayClusterViewportResourceType::InternalRenderTargetResource'
 	RenderTargets,
 
 	// unique viewport resources

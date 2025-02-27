@@ -17,7 +17,8 @@ namespace UE::DisplayClusterShaders::Private
 	{
 		switch (InResourceType)
 		{
-		case EDisplayClusterViewportResourceType::InternalRenderTargetResource:     return TEXT("nDisplay.InternalRenderTargetResource");
+		case EDisplayClusterViewportResourceType::InternalRenderTargetEntireRectResource : return TEXT("nDisplay.InternalRenderTargetEntireRectResource");
+		case EDisplayClusterViewportResourceType::InternalRenderTargetResource           : return TEXT("nDisplay.InternalRenderTargetResource");
 
 		case EDisplayClusterViewportResourceType::InputShaderResource:              return TEXT("nDisplay.InputShaderResource");
 		case EDisplayClusterViewportResourceType::MipsShaderResource:               return TEXT("nDisplay.MipsShaderResource");

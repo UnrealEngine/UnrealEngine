@@ -157,11 +157,11 @@ public:
 	/** Get actual region for viewport context
 	 * 
 	 * @param InResourceType - the requested resource type from the entire namespace
-	 * @param InRect - viewport context region
+	 * @param InContextNum - context num (eye)
 	 * 
 	 * @return - InRect with applied overscan for RTT
 	 */
-	FIntRect GetFinalContextRect(const EDisplayClusterViewportResourceType InResourceType, const FIntRect& InRect) const;
+	FIntRect GetResourceRect_RenderThread(const EDisplayClusterViewportResourceType InResourceType, const uint32 InContextNum) const;
 
 	/** Resolve viewport RTT: render OCIO, PP, generate MIPS, etc.
 	 *
