@@ -555,26 +555,41 @@ bool FUniqueNetIdRepl::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UOb
 			{
 				Buffer = NewBuffer1;
 
+				FName OnlineSubsystemName;
+				FString IdContents;
+
 				// Ids can be serialized with OSS prefix e.g.: PREFIX:48ac94b14ca949f3244f91f4a92afb86
 				if (Buffer[0] == TEXT(':'))
 				{
 					Buffer++;
 
-					FString IdStr;
-					if (const TCHAR* NewBuffer2 = FPropertyHelpers::ReadToken(Buffer, IdStr))
+					OnlineSubsystemName = FName(*Token);
+					if (const TCHAR* NewBuffer2 = FPropertyHelpers::ReadToken(Buffer, IdContents))
 					{
 						Buffer = NewBuffer2;
-						UniqueIdFromString(FName(*Token), IdStr);
 					}
-				}
-				else if (Token == InvalidUniqueNetIdStr)
-				{
-					bShouldWarn = false;
 				}
 				else
 				{
-					UniqueIdFromString(NAME_None, Token);
+					IdContents = Token;
 				}
+
+				if (IdContents != InvalidUniqueNetIdStr)
+				{
+					// Log the subsystem name used once
+					if (!UOnlineEngineInterface::Get()->IsLoaded(OnlineSubsystemName))
+					{
+						static bool bLogged = false;
+						UE_CLOG(!bLogged, LogNet, Log, TEXT("Attempted to ImportText to FUniqueNetIdRepl while OSS is not loaded. OSS:%s Parent:%s"), *OnlineSubsystemName.ToString(), *GetPathNameSafe(Parent));
+						bLogged = true;
+					}
+
+					UniqueIdFromString(OnlineSubsystemName, IdContents);
+				}
+				else
+				{
+					bShouldWarn = false;
+				}				
 			}
 		}
 	}
