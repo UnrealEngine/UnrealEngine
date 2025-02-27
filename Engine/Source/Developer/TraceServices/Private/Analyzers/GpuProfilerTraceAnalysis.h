@@ -25,6 +25,7 @@ private:
 		RouteId_EventEndBreadcrumb,
 		RouteId_EventBeginWork,
 		RouteId_EventEndWork,
+		RouteId_EventWait,
 		RouteId_EventStats,
 		RouteId_SignalFence,
 		RouteId_WaitFence,
@@ -93,6 +94,7 @@ private:
 
 	uint32 Version = 0;
 	uint32 GpuWorkTimerId = ~0;
+	uint32 GpuWaitTimerId = ~0;
 	TMap<FString, uint32> BreadcrumbMap; // breadcrumb name --> GPU timer id
 	TMap<uint32, const TCHAR*> TimerMap; // GPU timer id --> persistent timer name
 	TMap<uint32, FQueue> Queues; // QueueId --> FQueue

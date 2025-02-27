@@ -311,6 +311,12 @@ UE_TRACE_EVENT_BEGIN(GpuProfiler, EventEndWork)
 	UE_TRACE_EVENT_FIELD(uint64, GPUTimestampBOP)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(GpuProfiler, EventWait)
+	UE_TRACE_EVENT_FIELD(uint32, QueueId)
+	UE_TRACE_EVENT_FIELD(uint64, StartTime)
+	UE_TRACE_EVENT_FIELD(uint64, EndTime)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(GpuProfiler, EventStats)
 	UE_TRACE_EVENT_FIELD(uint32, QueueId)
 	UE_TRACE_EVENT_FIELD(uint32, NumDraws)
@@ -399,6 +405,14 @@ void FGpuProfilerTrace::EndWork(uint32 QueueId, uint64 GPUTimestampBOP)
 	UE_TRACE_LOG(GpuProfiler, EventEndWork, GpuChannel)
 		<< EventEndWork.QueueId(QueueId)
 		<< EventEndWork.GPUTimestampBOP(GPUTimestampBOP);
+}
+
+void FGpuProfilerTrace::TraceWait(uint32 QueueId, uint64 StartTime, uint64 EndTime)
+{
+	UE_TRACE_LOG(GpuProfiler, EventWait, GpuChannel)
+		<< EventWait.QueueId(QueueId)
+		<< EventWait.StartTime(StartTime)
+		<< EventWait.EndTime(EndTime);
 }
 
 void FGpuProfilerTrace::Stats(uint32 QueueId, uint32 NumDraws, uint32 NumPrimitives)

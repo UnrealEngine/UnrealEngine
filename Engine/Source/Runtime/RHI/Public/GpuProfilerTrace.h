@@ -114,6 +114,11 @@ struct FGpuProfilerTrace
 	RHI_API static void EndWork(uint32 QueueId, uint64 GPUTimestampBOP);
 
 	/**
+	 * Trace a wait event on a Gpu Queue. 
+	 */
+	RHI_API static void TraceWait(uint32 QueueId, uint64 StartTime, uint64 EndTime);
+
+	/**
 	 * Trace Gpu stats. 
 	 */
 	RHI_API static void Stats(uint32 QueueId, uint32 NumDraws, uint32 NumPrimitives);
@@ -137,6 +142,7 @@ struct FGpuProfilerTrace
 	RHI_API static void EndBreadcrumb(uint32 QueueId, uint64 GPUTimestampBOP, const TCHAR* Name) {}
 	RHI_API static void BeginWork(uint32 QueueId, uint64 GPUTimestampTOP, uint64 CPUTimestamp) {}
 	RHI_API static void EndWork(uint32 QueueId, uint64 GPUTimestampBOP) {}
+	RHI_API static void TraceWait(uint32 QueueId, uint64 StartTime, uint64 EndTime) {}
 	RHI_API static void Stats(uint32 QueueId, uint32 NumDraws, uint32 NumPrimitives) {}
 	RHI_API static void SignalFence(uint32 QueueId, uint64 ResolvedTimestamp, uint64 Value) {}
 	RHI_API static void WaitFence(uint32 QueueId, uint64 ResolvedTimestamp, uint32 QueueToWaitForId, uint64 Value) {}

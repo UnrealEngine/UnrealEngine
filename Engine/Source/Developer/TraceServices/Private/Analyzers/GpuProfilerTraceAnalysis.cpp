@@ -31,6 +31,7 @@ void FGpuProfilerAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_EventEndBreadcrumb, "GpuProfiler", "EventEndBreadcrumb");
 	Builder.RouteEvent(RouteId_EventBeginWork, "GpuProfiler", "EventBeginWork");
 	Builder.RouteEvent(RouteId_EventEndWork, "GpuProfiler", "EventEndWork");
+	Builder.RouteEvent(RouteId_EventWait, "GpuProfiler", "EventWait");
 	Builder.RouteEvent(RouteId_EventStats, "GpuProfiler", "EventStats");
 	Builder.RouteEvent(RouteId_SignalFence, "GpuProfiler", "SignalFence");
 	Builder.RouteEvent(RouteId_WaitFence, "GpuProfiler", "WaitFence");
@@ -231,6 +232,43 @@ bool FGpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 
 		FQueue& Queue = GetOrAddQueue(QueueId);
 		EndEvent(Queue, 1, Time, GpuWorkTimerId);
+		break;
+	}
+	case RouteId_EventWait:
+	{
+		uint32 QueueId = EventData.GetValue<uint32>("QueueId");
+		const uint64 StartTimestamp = EventData.GetValue<uint64>("StartTime");
+		const double StartTime = Context.EventTime.AsSeconds(StartTimestamp);
+
+		const uint64 EndTimestamp = EventData.GetValue<uint64>("EndTime");
+		const double EndTime = Context.EventTime.AsSeconds(EndTimestamp);
+
+		UE_LOG(LogTraceServices, VeryVerbose, TEXT("[GPU] EventWait QueueId=%u, StartTime=%f, EndTime=%f"), QueueId, StartTime, EndTime);
+
+		if (GpuWaitTimerId == ~0u)
+		{
+			const FString GpuWaitTimerName(TEXT("GpuWait"));
+			GpuWaitTimerId = GetOrAddTimerId(GpuWaitTimerName);
+		}
+
+		FQueue& Queue = GetOrAddQueue(QueueId);
+		TArray<uint8> CborData;
+		{
+			CborData.Reserve(256);
+			FMemoryWriter MemoryWriter(CborData, false, true);
+			FCborWriter CborWriter(&MemoryWriter, ECborEndianness::StandardCompliant);
+			CborWriter.WriteContainerStart(ECborCode::Map, 1); // 1 is the FieldCount
+			CborWriter.WriteValue("Frame", 5);
+			CborWriter.WriteValue((int64)Queue.FrameNumber);
+		}
+		uint32 MetadataTimerId;
+		{
+			FAnalysisSessionEditScope _(Session);
+			MetadataTimerId = TimingProfilerProvider.AddMetadata(GpuWaitTimerId, MoveTemp(CborData));
+		}
+
+		BeginEvent(Queue, 1, StartTime, MetadataTimerId);
+		EndEvent(Queue, 1, EndTime, GpuWaitTimerId);
 		break;
 	}
 	case RouteId_EventStats:

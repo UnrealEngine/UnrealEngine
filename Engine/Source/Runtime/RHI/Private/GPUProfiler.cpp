@@ -2030,9 +2030,12 @@ namespace UE::RHI::GPUProfiler
 				FGpuProfilerTrace::WaitFence(Queue.Value, ResolvedWait.GPUTimestampTOP, WaitFence.Queue.Value, WaitFence.Value);
 
 				// Time the queue spent waiting for the fence to signal on another queue.
-				uint64 Wait = ResolvedWait.GPUTimestampTOP > WaitStart
-					? ResolvedWait.GPUTimestampTOP - WaitStart
-					: 0;
+				uint64 Wait = 0;
+				if (ResolvedWait.GPUTimestampTOP > WaitStart)
+				{
+					Wait = ResolvedWait.GPUTimestampTOP - WaitStart;
+					FGpuProfilerTrace::TraceWait(Queue.Value, WaitStart, ResolvedWait.GPUTimestampTOP);
+				}
 
 				// Bring the last GPU busy end time forwards to where the wait is resolved.
 				LastGPUCycles = ResolvedWait.GPUTimestampTOP;
@@ -2054,6 +2057,8 @@ namespace UE::RHI::GPUProfiler
 			{
 				check(!bBusy);
 				Timestamps.CPUFrameBoundary = Event.CPUTimestamp;
+
+				FGpuProfilerTrace::FrameBoundary(Queue.Value, Event.FrameNumber);
 
 			#if WITH_PROFILEGPU
 				if (Profile.bProfileFrame)
