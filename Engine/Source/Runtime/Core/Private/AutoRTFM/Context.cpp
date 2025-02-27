@@ -390,6 +390,37 @@ ETransactionResult FContext::ResolveNestedTransaction(FTransaction* NewTransacti
 	}
 }
 
+AutoRTFM::FStackRange FContext::GetThreadStackRange()
+{
+	// On some platforms, looking up the stack range is quite expensive, so caching it
+	// is important for performance. Linux glibc is particularly bad--see
+	// https://github.com/golang/go/issues/68587 for a deep dive.
+	thread_local FStackRange CachedStackRange = []
+	{
+		FStackRange Stack;
+
+#if PLATFORM_WINDOWS
+		GetCurrentThreadStackLimits(&Stack.Low, &Stack.High);
+#elif defined(__APPLE__)         
+		Stack.High = pthread_get_stackaddr_np(pthread_self());
+		size_t StackSize = pthread_get_stacksize_np(pthread_self());
+		Stack.Low = static_cast<char*>(Stack.High) - StackSize;
+#else
+		pthread_attr_t Attr{};
+		pthread_getattr_np(pthread_self(), &Attr);
+		Stack.Low = 0;
+		size_t StackSize = 0;
+		pthread_attr_getstack(&Attr, &Stack.Low, &StackSize);
+		Stack.High = static_cast<char*>(Stack.Low) + StackSize;
+#endif
+
+		AUTORTFM_ASSERT(Stack.High > Stack.Low);
+		return Stack;
+	}();
+
+	return CachedStackRange;
+}
+
 ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg)
 {
     constexpr bool bVerbose = false;
@@ -438,22 +469,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		CurrentThreadId = FThreadID::GetCurrent();
 
 		AUTORTFM_ASSERT(Stack == FStackRange{});
-
-#if PLATFORM_WINDOWS
-		GetCurrentThreadStackLimits(&Stack.Low, &Stack.High);
-#elif defined(__APPLE__)         
-		Stack.High = pthread_get_stackaddr_np(pthread_self());
-		size_t StackSize = pthread_get_stacksize_np(pthread_self());
-		Stack.Low = static_cast<char*>(Stack.High) - StackSize;
-#else
-		pthread_attr_t Attr{};
-		pthread_getattr_np(pthread_self(), &Attr);
-		Stack.Low = 0;
-		size_t StackSize = 0;
-		pthread_attr_getstack(&Attr, &Stack.Low, &StackSize);
-		Stack.High = static_cast<char*>(Stack.Low) + StackSize;
-#endif
-		AUTORTFM_ASSERT(Stack.High > Stack.Low);
+		Stack = GetThreadStackRange();
 
 		AUTORTFM_ASSERT(Stack.Contains(TransactStackStart));
 

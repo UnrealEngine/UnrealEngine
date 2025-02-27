@@ -718,3 +718,35 @@ TEST_CASE("Benchmarks.PopAllOnCommitHandlers")
 		REQUIRE(!bHit);
 	};
 }
+
+TEST_CASE("Benchmarks.TopLevelTransaction")
+{
+	constexpr int Iterations = 100;
+
+	BENCHMARK("Commit")
+	{
+		int Counter = 0;
+		for (int Index = 0; Index < Iterations; ++Index)
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				++Counter;
+			});
+		}
+		REQUIRE(Counter == Iterations);
+	};
+
+	BENCHMARK("Abort")
+	{
+		int Counter = 0;
+		for (int Index = 0; Index < Iterations; ++Index)
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				++Counter;
+				AutoRTFM::AbortTransaction();
+			});
+		}
+		REQUIRE(Counter == 0);
+	};
+}

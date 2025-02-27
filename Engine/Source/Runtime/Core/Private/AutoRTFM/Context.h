@@ -162,6 +162,8 @@ private:
     // All of this other stuff ought to be private?
     void Reset();
 
+	static FStackRange GetThreadStackRange();
+
 	// We defer allocating FTransactions at the top of the transaction stack.
 	// This allows us to make starting a transaction in the open a load, some math, and a store.
 	uint64_t NumDeferredTransactions{0};
