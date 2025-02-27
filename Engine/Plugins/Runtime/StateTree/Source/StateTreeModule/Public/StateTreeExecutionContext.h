@@ -737,6 +737,11 @@ protected:
 	EStateTreeRunStatus TickEvaluatorsAndGlobalTasks(const float DeltaTime, bool bTickGlobalTasks = true);
 
 	/**
+	 * Tick evaluators and global tasks of a specific frame.
+	 */
+	EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(const float DeltaTime, const bool bTickGlobalTasks, const int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<const FStateTreeExecutionFrame*> CurrentFrame);
+
+	/**
 	 * Starts evaluators and global tasks.
 	 * @return run status returned by the global tasks.
 	 */
@@ -790,7 +795,7 @@ protected:
 	EStateTreeRunStatus TickPostlude();
 
 	/** Handles task ticking part of the tick. */
-	void TickUpdateTasksInternal(const float DeltaTime);
+	void TickUpdateTasksInternal(float DeltaTime);
 	
 	/** Handles transition triggering part of the tick. */
 	void TickTriggerTransitionsInternal();

@@ -31,10 +31,20 @@ namespace UE::StateTree::Debug
 namespace UE::StateTree::ExecutionContext::Private
 {
 	bool bCopyBoundPropertiesOnNonTickedTask = false;
-	FAutoConsoleVariableRef CVarLogCompiledStateTree(
+	FAutoConsoleVariableRef CVarCopyBoundPropertiesOnNonTickedTask(
 		TEXT("StateTree.CopyBoundPropertiesOnNonTickedTask"),
 		bCopyBoundPropertiesOnNonTickedTask,
 		TEXT("When ticking the tasks, copy the bindings when the tasks are not ticked because it disabled ticking or completed. The bindings are not updated on failure.")
+	);
+
+	bool bTickGlobalNodesFollowingTreeHierarchy = true;
+	FAutoConsoleVariableRef CVarTickGlobalNodesFollowingTreeHierarchy(
+		TEXT("StateTree.TickGlobalNodesFollowingTreeHierarchy"),
+		bTickGlobalNodesFollowingTreeHierarchy,
+		TEXT("If true, then the global evaluators and global tasks are ticked following the asset hierarchy.\n")
+		TEXT("The order is (1)root evaluators, (2)root global tasks, (3)state tasks, (4)linked asset evaluators, (5)linked asset global tasks, (6)linked asset state tasks.\n")
+		TEXT("If false (5.5 behavior), then all the global nodes, from all linked assets, are evaluated, then the state tasks are ticked.\n")
+		TEXT("You should upgrade your asset. This option is to help migrate to the new behavior.")
 	);
 
 	bool MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeInstanceStorage& Storage)
@@ -1061,7 +1071,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTriggerTransitions()
 		UpdateCompletedStateList(bMarkTaskProcessed);
 	}
 
-	// If we have pending global task that completd, then stop the tree (like it would with a regular Tick).
+	// If we have pending global task that completed, then stop the tree (like it would with a regular Tick).
 	//This should not occurs and its probably a user mistake to not tick the system in the proper order.
 	const EStateTreeRunStatus GlobalTaskStatus = GetGlobalTasksCompletedStatesStatus();
 	if (GlobalTaskStatus == EStateTreeRunStatus::Running)
@@ -1080,10 +1090,19 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTriggerTransitions()
 	return TickPostlude();
 }
 
-void FStateTreeExecutionContext::TickUpdateTasksInternal(const float DeltaTime)
+void FStateTreeExecutionContext::TickUpdateTasksInternal(float DeltaTime)
 {
 	FStateTreeExecutionState& Exec = GetExecState();
+
+	// If stop is requested, do not try to tick tasks.
+	if (Exec.RequestedStop != EStateTreeRunStatus::Unset)
+	{
+		return;
+	}
 	
+	// Prevent wrong user input.
+	DeltaTime = FMath::Max(0.f, DeltaTime);
+
 	// Update the delayed transitions.
 	for (FStateTreeTransitionDelayedState& DelayedState : Exec.DelayedTransitions)
 	{
@@ -1094,29 +1113,49 @@ void FStateTreeExecutionContext::TickUpdateTasksInternal(const float DeltaTime)
 	constexpr bool bMarkTaskProcessed = true;
 	UpdateCompletedStateList(bMarkTaskProcessed);
 
-	// Tick global evaluators and tasks.
-	const bool bTickGlobalTasks = true;
-	const EStateTreeRunStatus EvalAndGlobalTaskStatus = TickEvaluatorsAndGlobalTasks(DeltaTime, bTickGlobalTasks);
-	if (EvalAndGlobalTaskStatus == EStateTreeRunStatus::Running)
-	{
-		if (Exec.LastTickStatus == EStateTreeRunStatus::Running)
+	auto LogRequestStop = [&Exec, this]()
+		{
+			if (Exec.RequestedStop != EStateTreeRunStatus::Unset)
+			{
+				UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Global tasks completed (%s), stopping the tree"), *UEnum::GetDisplayValueAsText(Exec.RequestedStop).ToString());
+				STATETREE_LOG(Log, TEXT("Global tasks completed (%s), stopping the tree"), *UEnum::GetDisplayValueAsText(Exec.RequestedStop).ToString());
+			}
+		};
+	auto TickTaskLogic = [&Exec, &LogRequestStop, this](float DeltaTime)
 		{
 			// Tick tasks on active states.
 			Exec.LastTickStatus = TickTasks(DeltaTime);
-
 			// Report state completed immediately (and no global task completes)
 			if (Exec.LastTickStatus != EStateTreeRunStatus::Running && Exec.RequestedStop == EStateTreeRunStatus::Unset)
 			{
 				StateCompleted();
 			}
-		}
+
+			LogRequestStop();
+		};
+
+	if (UE::StateTree::ExecutionContext::Private::bTickGlobalNodesFollowingTreeHierarchy)
+	{
+		TickTaskLogic(DeltaTime);
 	}
 	else
 	{
-		//@TODO check what we want to do with global task from linked asset state. Should they request a stop or close their own tree.
-		UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Global tasks completed (%s), stopping the tree"), *UEnum::GetDisplayValueAsText(EvalAndGlobalTaskStatus).ToString());
-		STATETREE_LOG(Log, TEXT("Global tasks completed (%s), stopping the tree"), *UEnum::GetDisplayValueAsText(EvalAndGlobalTaskStatus).ToString());
-		Exec.RequestedStop = EvalAndGlobalTaskStatus;
+		// Tick global evaluators and tasks.
+		const bool bTickGlobalTasks = true;
+		const EStateTreeRunStatus EvalAndGlobalTaskStatus = TickEvaluatorsAndGlobalTasks(DeltaTime, bTickGlobalTasks);
+		if (EvalAndGlobalTaskStatus == EStateTreeRunStatus::Running)
+		{
+			if (Exec.LastTickStatus == EStateTreeRunStatus::Running)
+			{
+				TickTaskLogic(DeltaTime);
+			}
+		}
+		else
+		{
+			//@TODO check what we want to do with global task from linked asset state. Should they request a stop or close their own tree.
+			Exec.RequestedStop = UE::StateTree::ExecutionContext::Private::GetPriorityRunStatus(Exec.RequestedStop, EvalAndGlobalTaskStatus);
+			LogRequestStop();
+		}
 	}
 }
 
@@ -3042,80 +3081,90 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickEvaluatorsAndGlobalTasks(con
 
 	EStateTreeRunStatus Result = EStateTreeRunStatus::Running;
 
+	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); ++FrameIndex)
+	{
+		FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
+		FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
+		if (CurrentFrame.bIsGlobalFrame)
+		{
+			FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
+
+			const EStateTreeRunStatus FrameResult = TickEvaluatorsAndGlobalTasksForFrame(DeltaTime, bTickGlobalTasks, FrameIndex, CurrentParentFrame, &CurrentFrame);
+			Result = UE::StateTree::ExecutionContext::Private::GetPriorityRunStatus(Result, FrameResult);
+
+			if (Result == EStateTreeRunStatus::Failed)
+			{
+				break;
+			}
+		}
+	}
+
+	return Result;
+}
+
+EStateTreeRunStatus FStateTreeExecutionContext::TickEvaluatorsAndGlobalTasksForFrame(const float DeltaTime, const bool bTickGlobalTasks, const int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<const FStateTreeExecutionFrame*> CurrentFrame)
+{
+	check(CurrentFrame->bIsGlobalFrame);
+
+	EStateTreeRunStatus Result = EStateTreeRunStatus::Running;
+
 	const bool bCopyBoundPropertiesOnNonTickedTask = UE::StateTree::ExecutionContext::Private::bCopyBoundPropertiesOnNonTickedTask;
+
+	const UStateTree* CurrentStateTree = CurrentFrame->StateTree;
 
 	FTickTaskArguments TickArgs;
 	TickArgs.DeltaTime = DeltaTime;
 	TickArgs.bIsGlobalTasks = true;
 	TickArgs.bShouldTickTasks = true;
+	TickArgs.ParentFrame = CurrentParentFrame;
+	TickArgs.Frame = CurrentFrame;
 
-	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); FrameIndex++)
+	// Tick evaluators
+	for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < (CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum); EvalIndex++)
 	{
-		FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
-		FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
-		TickArgs.ParentFrame = CurrentParentFrame;
-		TickArgs.Frame = &CurrentFrame;
+		const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
+		const FStateTreeDataView EvalInstanceView = GetDataView(CurrentParentFrame, *CurrentFrame, Eval.InstanceDataHandle);
+		FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
 
-		if (CurrentFrame.bIsGlobalFrame)
+		// Copy bound properties.
+		if (Eval.BindingsBatch.IsValid())
 		{
-			FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
+			CopyBatchOnActiveInstances(CurrentParentFrame, *CurrentFrame, EvalInstanceView, Eval.BindingsBatch);
+		}
+		STATETREE_LOG(VeryVerbose, TEXT("  Tick: '%s'"), *Eval.Name.ToString());
+		UE_STATETREE_DEBUG_EVALUATOR_TICK(this, CurrentStateTree, EvalIndex);
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_Tick);
+			Eval.Tick(*this, DeltaTime);
 
-			const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
+			UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTicked);
+		}
+	}
 
-			// Tick evaluators
-			for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < (CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum); EvalIndex++)
+	if (bTickGlobalTasks)
+	{
+		const FCompletedState* FrameCompletedState = CompletedStates.FindByPredicate([FrameID = CurrentFrame->FrameID](FCompletedState& Other)
 			{
-				const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
-				const FStateTreeDataView EvalInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Eval.InstanceDataHandle);
-				FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
-
-				// Copy bound properties.
-				if (Eval.BindingsBatch.IsValid())
-				{
-					CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, EvalInstanceView, Eval.BindingsBatch);
-				}
-				STATETREE_LOG(VeryVerbose, TEXT("  Tick: '%s'"), *Eval.Name.ToString());
-				UE_STATETREE_DEBUG_EVALUATOR_TICK(this, CurrentStateTree, EvalIndex);
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_Tick);
-					Eval.Tick(*this, DeltaTime);
-
-					UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTicked);
-				}
-			}
-
-			if (bTickGlobalTasks)
+				return Other.FrameID == FrameID
+					&& Other.Reason == UE::StateTree::FFinishedTask::EReasonType::GlobalTask;
+			});
+		if (FrameCompletedState)
+		{
+			// Completed global task stops the frame execution.
+			Result = FrameCompletedState->RunStatus;
+		}
+		else
+		{
+			const bool bHasEvents = EventQueue && EventQueue->HasEvents();
+			if (bCopyBoundPropertiesOnNonTickedTask || CurrentStateTree->ShouldTickGlobalTasks(bHasEvents))
 			{
-				const FCompletedState* FrameCompletedState = CompletedStates.FindByPredicate([FrameID = CurrentFrame.FrameID](FCompletedState& Other)
-					{
-						return Other.FrameID == FrameID
-							&& Other.Reason == UE::StateTree::FFinishedTask::EReasonType::GlobalTask;
-					});
-				if (FrameCompletedState)
-				{
-					// Completed global task stops the frame execution.
-					Result = UE::StateTree::ExecutionContext::Private::GetPriorityRunStatus(Result, FrameCompletedState->RunStatus);
-				}
-				else
-				{
-					const bool bHasEvents = EventQueue && EventQueue->HasEvents();
-					if (bCopyBoundPropertiesOnNonTickedTask || CurrentStateTree->ShouldTickGlobalTasks(bHasEvents))
-					{
-						// Update Tasks data and tick if possible (ie. if no task has yet failed and bShouldTickTasks is true)
-						TickArgs.TasksBegin = CurrentStateTree->GlobalTasksBegin;
-						TickArgs.TasksEnd = CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum;
-						TickArgs.Indent = FrameIndex + 1;
-						const FTickTaskResult TickTasksResult = TickTasks(TickArgs);
+				// Update Tasks data and tick if possible (ie. if no task has yet failed and bShouldTickTasks is true)
+				TickArgs.TasksBegin = CurrentStateTree->GlobalTasksBegin;
+				TickArgs.TasksEnd = CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum;
+				TickArgs.Indent = FrameIndex + 1;
+				const FTickTaskResult TickTasksResult = TickTasks(TickArgs);
 
-						TickArgs.bShouldTickTasks = TickTasksResult.bShouldTickTasks;
-						Result = UE::StateTree::ExecutionContext::Private::GetPriorityRunStatus(Result, TickTasksResult.Status);
-
-						if (!bCopyBoundPropertiesOnNonTickedTask && !TickTasksResult.bShouldTickTasks)
-						{
-							break;
-						}
-					}
-				}
+				Result = TickTasksResult.Status;
 			}
 		}
 	}
@@ -3583,6 +3632,20 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 		TickArgs.Frame = &Exec.ActiveFrames[FrameIndex];
 		const UStateTree* CurrentStateTree = TickArgs.Frame->StateTree;
 		FCurrentlyProcessedFrameScope FrameScope(*this, TickArgs.ParentFrame, *TickArgs.Frame);
+
+		if (UE::StateTree::ExecutionContext::Private::bTickGlobalNodesFollowingTreeHierarchy)
+		{
+			if (TickArgs.Frame->bIsGlobalFrame)
+			{
+				constexpr bool bTickGlobalTasks = true;
+				const EStateTreeRunStatus FrameResult = TickEvaluatorsAndGlobalTasksForFrame(DeltaTime, bTickGlobalTasks, FrameIndex, TickArgs.ParentFrame, TickArgs.Frame);
+				if (FrameResult != EStateTreeRunStatus::Running)
+				{
+					Exec.RequestedStop = ExecutionContext::Private::GetPriorityRunStatus(Exec.RequestedStop, FrameResult);
+					break;
+				}
+			}
+		}
 
 		for (int32 StateIndex = 0; StateIndex < TickArgs.Frame->ActiveStates.Num(); StateIndex++)
 		{
