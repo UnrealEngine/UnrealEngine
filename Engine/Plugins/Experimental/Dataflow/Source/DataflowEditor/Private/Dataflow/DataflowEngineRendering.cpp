@@ -15,6 +15,8 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
 #include "Materials/MaterialInterface.h"
+#include "GeometryCollection/Facades/CollectionUVFacade.h"
+#include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "UDynamicMesh.h"
 
 namespace UE::Dataflow
@@ -447,7 +449,68 @@ namespace UE::Dataflow
 		}
 	}
 
-	
+	void RenderGeometryCollectionUV(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const UE::Dataflow::FGraphRenderingState& State, TArray<FLinearColor>* VertexColorOverride = nullptr)
+	{
+		const TArray<FName>& RenderOutputs = State.GetRenderOutputs();
+		if (RenderOutputs.Num() == 0)
+		{
+			return; // no outputs
+		}
+		const FName PrimaryOutput = RenderOutputs[0]; // "Collection"
+		const FName UVChannelOutput = (RenderOutputs.Num() > 1)? RenderOutputs[1]: NAME_None; // "UVChannel"
+
+		const FManagedArrayCollection Default;
+		const FManagedArrayCollection& Collection = State.GetValue<FManagedArrayCollection>(PrimaryOutput, Default);
+
+		const int32 DefaultUVChannel = 0;
+		int32 UVChannel = (UVChannelOutput.IsNone())? DefaultUVChannel: State.GetValue<int32>(UVChannelOutput, DefaultUVChannel);
+
+		const GeometryCollection::Facades::FCollectionUVFacade UVFacade(Collection);
+		if (!UVFacade.IsValid())
+		{
+			return; // no UV data 
+		}
+		if (UVFacade.FindUVLayer(UVChannel) == nullptr)
+		{
+			UVChannel = 0;
+		}
+
+		const GeometryCollection::Facades::FCollectionMeshFacade MeshFacade(Collection);
+		if (!MeshFacade.IndicesAttribute.IsValid())
+		{
+			return; // no face nothing to render
+		}
+
+		TArray<FIntVector> Triangles;
+		Triangles.Reserve(MeshFacade.IndicesAttribute.Num());
+		for (int32 TriangleIdx = 0; TriangleIdx < MeshFacade.IndicesAttribute.Num(); ++TriangleIdx)
+		{
+			const bool IsVisible = (MeshFacade.VisibleAttribute.IsValid()) ? MeshFacade.VisibleAttribute.Get()[TriangleIdx] : true;
+			if (IsVisible)
+			{
+				Triangles.Add(MeshFacade.IndicesAttribute[TriangleIdx]);
+			}
+		}
+
+		const TManagedArray<FVector2f>& UVs = UVFacade.GetUVLayer(UVChannel);
+		TArray<FVector3f> UVVertices;
+		UVVertices.Reserve(UVs.Num());
+		for (int32 UvIdx = 0; UvIdx < UVs.Num(); ++UvIdx)
+		{
+			const FVector2f& Uv = UVs[UvIdx];
+			UVVertices.Add(FVector3f(Uv.X, Uv.Y, 0.f));
+		}
+
+		TArray<FVector3f> VertexNormals;
+		VertexNormals.Init(FVector3f(0.0, 0.0, 1.0), UVVertices.Num());
+
+		TArray<FLinearColor> VertexColors;
+		VertexColors.Init(FLinearColor(0, 0, 0, 0), UVVertices.Num());
+
+		const int32 GeometryIndex = RenderCollection.StartGeometryGroup(FGeometryCollection::GeometryGroup.ToString());
+		RenderCollection.AddSurface(MoveTemp(UVVertices), MoveTemp(Triangles), MoveTemp(VertexNormals), MoveTemp(VertexColors));
+		RenderCollection.EndGeometryGroup(GeometryIndex);
+	}
 
 	class FGeometryCollectionSurfaceRenderCallbacks : public FRenderingFactory::ICallbackInterface
 	{
@@ -458,7 +521,7 @@ namespace UE::Dataflow
 
 		virtual bool CanRender(const UE::Dataflow::IDataflowConstructionViewMode& ViewMode) const override
 		{
-			return (ViewMode.GetName() == FDataflowConstruction3DViewMode::Name);
+			return (ViewMode.GetName() == FDataflowConstruction3DViewMode::Name || ViewMode.GetName() == FDataflowConstructionUVViewMode::Name);
 		}
 
 		virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const FGraphRenderingState& State) override
@@ -484,13 +547,20 @@ namespace UE::Dataflow
 				bool bFoundGeometryAttributes = bFoundVertexStart && bFoundVertexCount && bFoundFaceStart && bFoundFaceCount
 					&& Collection.NumElements(FGeometryCollection::GeometryGroup) > 0;
 
-				if (bFoundRenderData && bFoundGeometryAttributes)
+				if (State.GetViewMode().GetName() == Dataflow::FDataflowConstruction3DViewMode::Name)
 				{
-					RenderMeshIndexedGeometryCollection(RenderCollection, State);
+					if (bFoundRenderData && bFoundGeometryAttributes)
+					{
+						RenderMeshIndexedGeometryCollection(RenderCollection, State);
+					}
+					else if (bFoundRenderData)
+					{
+						RenderBasicGeometryCollection(RenderCollection, State);
+					}
 				}
-				else if (bFoundRenderData)
+				else if (State.GetViewMode().GetName() == Dataflow::FDataflowConstructionUVViewMode::Name)
 				{
-					RenderBasicGeometryCollection(RenderCollection, State);
+					RenderGeometryCollectionUV(RenderCollection, State);
 				}
 			}
 		}

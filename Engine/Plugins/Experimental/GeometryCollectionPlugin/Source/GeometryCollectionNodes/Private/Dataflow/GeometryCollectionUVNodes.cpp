@@ -22,6 +22,7 @@ FAddUVChannelDataflowNode::FAddUVChannelDataflowNode(const UE::Dataflow::FNodePa
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Collection);
+
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&UVChannel);
 }
@@ -73,12 +74,18 @@ FMergeUVIslandsDataflowNode::FMergeUVIslandsDataflowNode(const UE::Dataflow::FNo
 	RegisterInputConnection(&MaxNormalDeviationDeg).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&NormalSmoothingRounds).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&NormalSmoothingAlpha).SetCanHidePin(true).SetPinIsHidden(true);
+
 	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&UVChannel, &UVChannel);
 }
 
 void FMergeUVIslandsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&Collection))
+	if (Out->IsA(&UVChannel))
+	{
+		SafeForwardInput(Context, &UVChannel, &UVChannel);
+	}
+	else if (Out->IsA(&Collection))
 	{
 		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 		const int32 FaceCount = InCollection.NumElements(FGeometryCollection::FacesGroup);
@@ -136,12 +143,18 @@ FAutoUnwrapUVDataflowNode::FAutoUnwrapUVDataflowNode(const UE::Dataflow::FNodePa
 	RegisterInputConnection(&FaceSelection);
 	RegisterInputConnection(&UVChannel);
 	RegisterInputConnection(&GutterSize).SetCanHidePin(true).SetPinIsHidden(true);
+
 	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&UVChannel, &UVChannel);
 }
 
 void FAutoUnwrapUVDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&Collection))
+	if (Out->IsA(&UVChannel))
+	{
+		SafeForwardInput(Context, &UVChannel, &UVChannel);
+	}
+	else if (Out->IsA(&Collection))
 	{
 		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 		const int32 FaceCount = InCollection.NumElements(FGeometryCollection::FacesGroup);
@@ -203,12 +216,18 @@ FBoxProjectUVDataflowNode::FBoxProjectUVDataflowNode(const UE::Dataflow::FNodePa
 	RegisterInputConnection(&bCenterBoxAtPivot);
 	RegisterInputConnection(&bUniformProjectionScale);
 	RegisterInputConnection(&GutterSize).SetCanHidePin(true).SetPinIsHidden(true);
+
 	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&UVChannel, &UVChannel);
 }
 
 void FBoxProjectUVDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&Collection))
+	if (Out->IsA(&UVChannel))
+	{
+		SafeForwardInput(Context, &UVChannel, &UVChannel);
+	}
+	else if (Out->IsA(&Collection))
 	{
 		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 		const int32 FaceCount = InCollection.NumElements(FGeometryCollection::FacesGroup);

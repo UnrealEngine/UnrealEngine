@@ -35,6 +35,7 @@ FBakeTextureFromCollectionDataflowNode::FBakeTextureFromCollectionDataflowNode(c
 	
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&Image);
+	RegisterOutputConnection(&UVChannel, &UVChannel);
 }
 
 void FBakeTextureFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -42,6 +43,10 @@ void FBakeTextureFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 	if (Out->IsA(&Collection))
 	{
 		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA(&UVChannel))
+	{
+		SafeForwardInput(Context, &UVChannel, &UVChannel);
 	}
 	else if (Out->IsA(&Image))
 	{
