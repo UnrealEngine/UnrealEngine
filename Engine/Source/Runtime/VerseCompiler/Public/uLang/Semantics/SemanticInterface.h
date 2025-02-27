@@ -85,6 +85,7 @@ public:
     virtual EComparability GetComparability() const override;
     EComparability GetComparability(VisitStampType) const;
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
+    virtual bool CanBePredictsVarDataType() const override { return !IsParametric(); }
 
     // CScope interface.
     virtual CSymbol GetScopeName() const override { return CNamed::GetName(); }
