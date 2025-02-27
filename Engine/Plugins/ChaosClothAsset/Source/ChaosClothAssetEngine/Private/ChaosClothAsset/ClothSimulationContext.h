@@ -56,5 +56,8 @@ namespace UE::Chaos::ClothAsset
 
 		/** Fill the context from data collected from the specified component. */
 		void Fill(const UChaosClothComponent& ClothComponent, float InDeltaTime, float MaxDeltaTime, bool bIsInitialization = false, FClothingSimulationCacheData* CacheData = nullptr);
+
+	private:
+		TArray<uint16> RequiredExtraBones;  // Avoids reallocations while calculating RefToLocalMatrices
 	};
 }

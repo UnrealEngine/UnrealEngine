@@ -101,24 +101,24 @@ namespace UE::Chaos::ClothAsset
 
 		// Update bone matrices
 		RefToLocalMatrices.Reset(NumBones);
+		RequiredExtraBones.Reset();
 
 		bool bSetRefToLocalMatricesToIdentity = true;
 		if (!bIsInitialization)
 		{
 			if (const FSkeletalMeshRenderData* const RenderData = Asset ? Asset->GetResourceForRendering() : nullptr)
 			{
-				if (RenderData->LODRenderData.IsValidIndex(LodIndex))
+				if (RenderData->LODRenderData.IsValidIndex(LodIndex))  // TODO Disable this conditional to drive skeletal meshes
 				{
-					const TArray<uint16>* RequiredExtraBones = nullptr;
 					for (int32 ModelIndex = 0; ModelIndex < Asset->GetNumClothSimulationModels(); ++ModelIndex)
 					{
 						const TSharedPtr<const FChaosClothSimulationModel>& ClothModel = Asset->GetClothSimulationModel(ModelIndex);
 						if (ClothModel && ClothModel->IsValidLodIndex(LodIndex))
 						{
-							RequiredExtraBones = &ClothModel->ClothSimulationLodModels[LodIndex].RequiredExtraBoneIndices;
+							RequiredExtraBones.Append(ClothModel->ClothSimulationLodModels[LodIndex].RequiredExtraBoneIndices);
 						}
 					}
-					ClothComponent.GetCurrentRefToLocalMatrices(RefToLocalMatrices, LodIndex, RequiredExtraBones);
+					ClothComponent.GetCurrentRefToLocalMatrices(RefToLocalMatrices, LodIndex, &RequiredExtraBones);
 					bSetRefToLocalMatricesToIdentity = false;
 				}
 			}
