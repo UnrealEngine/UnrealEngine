@@ -3,13 +3,14 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 template <typename SkeletalMeshMeshDynamicDataType>
-void FSkeletalMeshUpdateHandle::Update(SkeletalMeshMeshDynamicDataType* MeshDynamicData)
+bool FSkeletalMeshUpdateHandle::Update(SkeletalMeshMeshDynamicDataType* MeshDynamicData)
 {
 	if (ensure(Channel))
 	{
 		checkf(Channel->IsChannelFor<SkeletalMeshMeshDynamicDataType>(), TEXT("Provided MeshDynamicData is not the correct type for this handle."));
-		Channel->Update(*this, MeshDynamicData);
+		return Channel->Update(*this, MeshDynamicData);
 	}
+	return false;
 }
 
 inline void FSkeletalMeshUpdateHandle::Release()

@@ -5593,14 +5593,6 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 	return ChangeSet;
 }
 
-void FScene::SyncAsyncComputeGPUSkinCache(FRDGBuilder& GraphBuilder)
-{
-	if (GPUSkinCache)
-	{
-		GPUSkinCache->EndDispatch(GraphBuilder);
-	}
-}
-
 void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Parameters)
 {
 	LLM_SCOPE(ELLMTag::SceneRender);
@@ -5620,9 +5612,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		GPUSkinUpdateTask = GPUSkinTasks.SkinCache;
 	}
 
-	if (GPUSkinCache && (GPUSkinTasks.SkinCache.IsValid() || GPUSkinCache->HasWork()))
+	if (GPUSkinCache)
 	{
-		GPUSkinCacheTask = GPUSkinCache->BeginDispatch(GraphBuilder, GPUSkinTasks.SkinCache);
+		GPUSkinCacheTask = GPUSkinCache->Dispatch(GraphBuilder, GPUSkinTasks.SkinCache);
 	}
 
 	// Add interface to blackboard to receive scene updates from compute.

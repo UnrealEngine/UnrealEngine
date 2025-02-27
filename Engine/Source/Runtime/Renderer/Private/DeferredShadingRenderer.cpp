@@ -107,6 +107,7 @@
 #include "ViewData.h"
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "Shadows/FirstPersonSelfShadow.h"
+#include "GPUSkinCache.h"
 
 #if !UE_BUILD_SHIPPING
 #include "RenderCaptureInterface.h"
@@ -2074,7 +2075,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	auto RenderPrepassAndVelocity = [&](auto& InViews, auto& InNaniteBasePassVisibility, auto& NaniteRasterResults, auto& PrimaryNaniteViews)
 	{
-		Scene->SyncAsyncComputeGPUSkinCache(GraphBuilder);
+		if (FGPUSkinCache* GPUSkinCache = Scene->GetGPUSkinCache())
+		{
+			GPUSkinCache->AddAsyncComputeWait(GraphBuilder);
+		}
 
 		FRDGTextureRef FirstStageDepthBuffer = nullptr;
 		{

@@ -37,6 +37,7 @@
 #include "StaticMeshSceneProxy.h"
 #include "PixelShaderUtils.h"
 #include "ViewData.h"
+#include "GPUSkinCache.h"
 
 class FHitProxyShaderElementData : public FMeshMaterialShaderElementData
 {
@@ -694,7 +695,10 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 		}
 	}
 
-	Scene->SyncAsyncComputeGPUSkinCache(GraphBuilder);
+	if (FGPUSkinCache* GPUSkinCache = Scene->GetGPUSkinCache())
+	{
+		GPUSkinCache->AddAsyncComputeWait(GraphBuilder);
+	}
 
 	TArray<Nanite::FRasterResults, TInlineAllocator<2>> NaniteRasterResults;
 	if (bNaniteEnabled)

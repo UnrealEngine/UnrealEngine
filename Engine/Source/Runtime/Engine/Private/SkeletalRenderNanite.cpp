@@ -444,13 +444,7 @@ void FSkeletalMeshObjectNanite::Update(int32 InLODIndex, const FSkinnedMeshScene
 	// this data is only deleted when another update is sent
 	FDynamicSkelMeshObjectDataNanite* NewDynamicData = new FDynamicSkelMeshObjectDataNanite(InDynamicData, InSkinnedAsset, SkeletalMeshRenderData, InLODIndex, InPreviousBoneTransformUpdateMode, this);
 
-	extern bool GUseSkeletalMeshUpdater;
-
-	if (UpdateHandle.IsValid() && GUseSkeletalMeshUpdater)
-	{
-		UpdateHandle.Update(NewDynamicData);
-	}
-	else
+	if (!UpdateHandle.IsValid() || !UpdateHandle.Update(NewDynamicData))
 	{
 		ENQUEUE_RENDER_COMMAND(SkelMeshObjectUpdateDataCommand)(UE::RenderCommandPipe::SkeletalMesh,
 			[this, GPUSkinCache = InSceneProxy ? InSceneProxy->GetScene().GetGPUSkinCache() : nullptr, NewDynamicData](FRHICommandList& RHICmdList)

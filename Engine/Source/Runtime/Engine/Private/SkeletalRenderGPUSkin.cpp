@@ -60,15 +60,6 @@ static FAutoConsoleVariableRef CVarForceUpdateMorphTargets(
 	ECVF_Default
 	);
 
-bool GUseSkeletalMeshUpdater = true;
-static FAutoConsoleVariableRef CVarUseSkeletalMeshUpdater(
-	TEXT("r.GPUSkin.UpdateMethod"),
-	GUseSkeletalMeshUpdater,
-	TEXT("Controls how skeletal mesh updates are pushed to the renderer.\n")
-	TEXT(" 0: Use the skeletal mesh render commands. This is the legacy path, which is simpler but can become a bottleneck with large workloads.\n")
-	TEXT(" 1: Use the skeletal mesh updater system, which processes and parallelizes the skeletal mesh work more efficiently. (default)\n"),
-	ECVF_Default);
-
 static bool UseGPUMorphTargets(ERHIFeatureLevel::Type FeatureLevel)
 {
 	return GUseGPUMorphTargets != 0 && FeatureLevel >= ERHIFeatureLevel::SM5;
@@ -165,7 +156,7 @@ void FMorphVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 		.AddUsage(EBufferUsageFlags::ShaderResource)
 		.AddUsage(bUseGPUMorphTargets ? (EBufferUsageFlags)(EBufferUsageFlags::Static | EBufferUsageFlags::UnorderedAccess) : EBufferUsageFlags::Dynamic)
 		.SetOwnerName(GetOwnerName())
-		.DetermineInitialState();
+		.SetInitialState(ERHIAccess::UAVCompute);
 
 	if (!bUseGPUMorphTargets)
 	{
@@ -322,7 +313,7 @@ private:
 	};
 
 	void ProcessUpdatedDynamicData(TArrayView<FCommand> Commands, FRHICommandList& RHICmdList);
-	void UploadBoneData(TConstArrayView<FCommand> Commands, FRHICommandList& RHICmdList);
+	void UpdateBufferData(TConstArrayView<FCommand> Commands, FRHICommandList& RHICmdList);
 
 	TArray<FDynamicSkelMeshObjectDataGPUSkin*, FConcurrentLinearArrayAllocator> DynamicDatasToFree;
 	TArray<FSkeletalMeshObjectGPUSkin*, FConcurrentLinearArrayAllocator> MeshDeformer;
@@ -405,11 +396,15 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Upload(FRHICommandList& RHIC
 {
 	for (FSkeletalMeshObjectGPUSkin* MeshObject : MeshDeformer)
 	{
-		MeshObject->UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
+		MeshObject->UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 	}
 
-	UploadBoneData(Inline, RHICmdList);
-	UploadBoneData(SkinCache, RHICmdList);
+	UpdateBufferData(Inline, RHICmdList);
+
+	{
+		FRHICommandListScopedPipeline SkinCacheScope(RHICmdList, GPUSkinCachePipeline);
+		UpdateBufferData(SkinCache, RHICmdList);
+	}
 
 	for (FDynamicSkelMeshObjectDataGPUSkin* DynamicData : DynamicDatasToFree)
 	{
@@ -446,15 +441,15 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessUpdatedDynamicData(TArrayView<FCom
 	}
 }
 
-void FSkeletalMeshUpdatePacketGPUSkin::UploadBoneData(TConstArrayView<FCommand> Commands, FRHICommandList& RHICmdList)
+void FSkeletalMeshUpdatePacketGPUSkin::UpdateBufferData(TConstArrayView<FCommand> Commands, FRHICommandList& RHICmdList)
 {
 	for (const FCommand& Command : Commands)
 	{
 		FSkeletalMeshObjectGPUSkin& MeshObject = *Command.MeshObject;
-		MeshObject.UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
+		MeshObject.UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 		if (Command.bUpdateRayTracingMode)
 		{
-			MeshObject.UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
+			MeshObject.UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
 		}
 	}
 }
@@ -671,11 +666,7 @@ void FSkeletalMeshObjectGPUSkin::Update(
 		PreviousBoneTransformUpdateMode,
 		InExternalMorphWeightData);
 
-	if (UpdateHandle.IsValid() && GUseSkeletalMeshUpdater)
-	{
-		UpdateHandle.Update(NewDynamicData);
-	}
-	else
+	if (!UpdateHandle.IsValid() || !UpdateHandle.Update(NewDynamicData))
 	{
 		FGPUSkinCache* GPUSkinCache = InSceneProxy ? InSceneProxy->GetScene().GetGPUSkinCache() : nullptr;
 		ENQUEUE_RENDER_COMMAND(SkelMeshObjectUpdateDataCommand)(UE::RenderCommandPipe::SkeletalMesh,
@@ -750,7 +741,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateDynamicData_RenderThread(FRHICommandList&
 	DynamicData = InDynamicData;
 
 	ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::Raster);
-	UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
+	UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 
 #if RHI_RAYTRACING
 	const bool bSkinCacheSupported = GPUSkinCache && GEnableGPUSkinCache;
@@ -759,7 +750,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateDynamicData_RenderThread(FRHICommandList&
 	if (bSkinCacheForRayTracingSupported && IsRayTracingSkinCacheUpdateNeeded())
 	{
 		ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::RayTracing);
-		UpdateBoneData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
+		UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
 	}
 	else
 	{
@@ -806,7 +797,15 @@ int32 FDynamicSkelMeshObjectDataGPUSkin::GetLODIndex(EGPUSkinCacheEntryMode Mode
 #endif
 }
 
-void FSkeletalMeshObjectGPUSkin::UpdateBoneData(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode)
+
+bool FSkeletalMeshObjectGPUSkin::IsSkinCacheEnabled(EGPUSkinCacheEntryMode Mode) const
+{
+	return GEnableGPUSkinCache &&
+		// Force skin cache enabled for ray tracing if the inline skinning technique was requested.
+		(DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache || (DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::Inline && Mode == EGPUSkinCacheEntryMode::RayTracing));
+}
+
+void FSkeletalMeshObjectGPUSkin::UpdateBufferData(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode)
 {
 	const int32 LODIndex = DynamicData->GetLODIndex(Mode);
 	FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
@@ -820,6 +819,8 @@ void FSkeletalMeshObjectGPUSkin::UpdateBoneData(FRHICommandList& RHICmdList, EGP
 	if (Mode == EGPUSkinCacheEntryMode::Raster)
 	{
 		PreviousReferenceToLocalMatrices = DynamicData->GetPreviousReferenceToLocal(Mode);
+
+		UpdateMorphVertexBuffer(RHICmdList);
 	}
 
 	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
@@ -867,35 +868,35 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 	bool bHasPreviousReferenceToLocal = false;
 	int32 PreviousRevisionNumber = CurrentRevisionNumber;
 
-	// RayTracing does not need the previous buffer at all, so don't allocate it.
 	if (Mode == EGPUSkinCacheEntryMode::Raster)
 	{
+		// RayTracing does not need the previous buffer at all, so don't allocate it.
 		bHasPreviousReferenceToLocal = !DynamicData->GetPreviousReferenceToLocal(Mode).IsEmpty();
 		PreviousRevisionNumber = bHasPreviousReferenceToLocal ? DynamicData->PreviousRevisionNumber : INDEX_NONE;
-	}
 
-	FMorphVertexBuffer* MorphVertexBuffer = nullptr;
-
-	if (LODData.GetNumVertices() > 0 && (bHasWeightedActiveMorphs || bHasExternalMorphs))
-	{
-		bMorphNeedsUpdate |= GForceUpdateMorphTargets != 0;
-
-		if (bMorphNeedsUpdate)
+		// RayTracing-specific LOD's can't have a separate morph target buffer at the moment because there is only one morph vertex buffer across the entire mesh.
+		if (LODData.GetNumVertices() > 0 && (bHasWeightedActiveMorphs || bHasExternalMorphs))
 		{
-			LOD.MorphVertexBufferPool->SetCurrentRevisionNumber(CurrentRevisionNumber);
+			bMorphNeedsUpdate |= GForceUpdateMorphTargets != 0;
+			MorphVertexBuffer = &LOD.MorphVertexBufferPool->GetMorphVertexBufferForWriting();
+
+			// Force an update if this is the first use of the buffer
+			if (!MorphVertexBuffer->bHasBeenUpdated)
+			{
+				bMorphNeedsUpdate = true;
+			}
+
+			if (bMorphNeedsUpdate)
+			{
+				LOD.MorphVertexBufferPool->SetCurrentRevisionNumber(CurrentRevisionNumber);
+				LOD.MorphVertexBufferPool->SetUpdatedFrameNumber(BoneTransformFrameNumber);
+			}
 		}
-
-		MorphVertexBuffer = &LOD.MorphVertexBufferPool->GetMorphVertexBufferForWriting();
-
-		// Force an update if this is the first use of the buffer
-		if (!MorphVertexBuffer->bHasBeenUpdated)
+		else
 		{
-			bMorphNeedsUpdate = true;
+			MorphVertexBuffer = nullptr;
+			bMorphNeedsUpdate = false;
 		}
-	}
-	else
-	{
-		bMorphNeedsUpdate = false;
 	}
 
 	const bool bGPUSkinCacheEnabled = GPUSkinCache && GEnableGPUSkinCache &&
@@ -927,29 +928,6 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 #endif
 	}
 
-	if (Mode == EGPUSkinCacheEntryMode::Raster && MorphVertexBuffer)
-	{
-		if (MorphVertexBuffer->bNeedsInitialClear)
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_FSkeletalMeshObjectGPUSkin_ProcessUpdatedDynamicData_ClearMorphBuffer);
-			if (MorphVertexBuffer->GetUAV())
-			{
-				RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::Unknown, ERHIAccess::UAVCompute));
-				RHICmdList.ClearUAVUint(MorphVertexBuffer->GetUAV(), FUintVector4(0, 0, 0, 0));
-				RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::UAVCompute, ERHIAccess::SRVMask));
-			}
-			MorphVertexBuffer->bNeedsInitialClear = false;
-		}
-
-		// only update if the morph data changed and there are weighted morph targets
-		if (bMorphNeedsUpdate)
-		{
-			bMorphNeedsUpdate = false;
-			UpdateMorphVertexBuffer(RHICmdList, Mode, LOD, LODData, bGPUSkinCacheEnabled, *MorphVertexBuffer);
-			LOD.MorphVertexBufferPool->SetUpdatedFrameNumber(BoneTransformFrameNumber);
-		}
-	}
-
 	bool bAllowAddToSkinCache = bGPUSkinCacheEnabled;
 	bool bAllSectionsUsingSkinCache = true;
 
@@ -978,7 +956,7 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 		FGPUBaseSkinAPEXClothVertexFactory::ClothShaderType* ClothShaderData = nullptr;
 
 		const bool bSectionUsingCloth = ClothVertexFactory != nullptr;
-		const bool bSectionUsingMorph = !bSectionUsingCloth && (bHasExternalMorphs || (bHasWeightedActiveMorphs && DynamicData->SectionIdsUseByActiveMorphTargets.Contains(SectionIdx)));
+		const bool bSectionUsingMorph = MorphVertexBuffer && !bSectionUsingCloth && (bHasExternalMorphs || (bHasWeightedActiveMorphs && DynamicData->SectionIdsUseByActiveMorphTargets.Contains(SectionIdx)));
 		bool bSectionUsingSkinCache = bAllowAddToSkinCache ? Section.MaxBoneInfluences != 0 : false;
 
 		VertexFactory->UpdateMorphState(RHICmdList, bSectionUsingMorph);
@@ -1203,26 +1181,6 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry(FRHICommandListBase& R
 
 #endif // RHI_RAYTRACING
 
-
-int32 FSkeletalMeshObjectGPUSkin::CalcNumActiveGPUMorphSets(FMorphVertexBuffer& MorphVertexBuffer, const FExternalMorphSets& ExternalMorphSets) const
-{
-	if (!UseGPUMorphTargets(FeatureLevel) || !IsValidRef(MorphVertexBuffer.VertexBufferRHI))
-	{
-		return 0;
-	}
-
-	// Count all active external morph sets.
-	int32 NumMorphSets = 1; // Start at one, as we have our standard morph targets as well.
-	for (const auto& MorphSet : ExternalMorphSets)
-	{
-		if (IsExternalMorphSetActive(MorphSet.Key, *MorphSet.Value))
-		{
-			NumMorphSets++;
-		}
-	}
-	return NumMorphSets;
-}
-
 bool FSkeletalMeshObjectGPUSkin::IsExternalMorphSetActive(int32 MorphSetID, const FExternalMorphSet& MorphSet) const
 {
 	const FMorphTargetVertexInfoBuffers& CompressedBuffers = MorphSet.MorphBuffers;
@@ -1310,80 +1268,114 @@ static void CalculateMorphDeltaBoundsIncludingExternalMorphs(
 	);
 }
 
-void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode, FSkeletalMeshObjectLOD& LOD, const FSkeletalMeshLODRenderData& LODData, 
-															bool bGPUSkinCacheEnabled, FMorphVertexBuffer& MorphVertexBuffer)
+void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(FRHICommandList& RHICmdList)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FSkeletalMeshObjectGPUSkin_ProcessUpdatedDynamicData_UpdateMorphBuffer);
-	
-	if (UseGPUMorphTargets(FeatureLevel) && IsValidRef(MorphVertexBuffer.VertexBufferRHI))
+
+	if (!MorphVertexBuffer)
 	{
-		const int32 NumMorphSets = CalcNumActiveGPUMorphSets(MorphVertexBuffer, DynamicData->ExternalMorphSets);
-		int32 MorphSetIndex = 0;
+		return;
+	}
 
-		// Calculate the delta bounds.
-		FVector4 MorphScale;
-		FVector4 InvMorphScale;
+	if (bMorphNeedsUpdate)
+	{
+		const EGPUSkinCacheEntryMode Mode = EGPUSkinCacheEntryMode::Raster;
+		const int32 LODIndex = DynamicData->GetLODIndex(Mode);
+		const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIndex];
+		FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
+
+		if (UseGPUMorphTargets(FeatureLevel))
 		{
-			SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_ApplyDelta);
-			CalculateMorphDeltaBoundsIncludingExternalMorphs(
-				DynamicData->MorphTargetWeights,
-				LODData.MorphTargetVertexInfoBuffers,
-				DynamicData->ExternalMorphSets,
-				DynamicData->ExternalMorphWeightData.MorphSets,
-				MorphScale,
-				InvMorphScale);
-		}
-
-		// Sometimes this goes out of bound, we'll ensure here.
-		ensureAlways(DynamicData->MorphTargetWeights.Num() == LODData.MorphTargetVertexInfoBuffers.GetNumMorphs());
-		LOD.UpdateMorphVertexBufferGPU(
-			RHICmdList, 
-			DynamicData->MorphTargetWeights, 
-			LODData.MorphTargetVertexInfoBuffers, 
-			DynamicData->SectionIdsUseByActiveMorphTargets,
-			GetDebugName(), 
-			Mode, 
-			MorphVertexBuffer, 
-			true,	// Only clear the morph vertex buffer at the first morph set.
-			(MorphSetIndex == NumMorphSets-1),
-			MorphScale,
-			InvMorphScale);	// Normalize only after the last morph set.
-
-		MorphSetIndex++;
-
-		// Process all external morph targets.
-		for (const auto& MorphSet : DynamicData->ExternalMorphSets)
-		{
-			const int32 MorphSetID = MorphSet.Key;
-			const FMorphTargetVertexInfoBuffers& CompressedBuffers = MorphSet.Value->MorphBuffers;
-			FExternalMorphSetWeights* WeightData = DynamicData->ExternalMorphWeightData.MorphSets.Find(MorphSetID);
-			check(WeightData);
-			if (IsExternalMorphSetActive(MorphSetID, *MorphSet.Value))
+			// Count all active external morph sets.
+			int32 NumMorphSets = 1; // Start at one, as we have our standard morph targets as well.
+			for (const auto& MorphSet : DynamicData->ExternalMorphSets)
 			{
-				LOD.UpdateMorphVertexBufferGPU(
-					RHICmdList, WeightData->Weights,
-					CompressedBuffers,
-					DynamicData->SectionIdsUseByActiveMorphTargets,
-					GetDebugName(),
-					Mode,
-					MorphVertexBuffer,
-					false,	// Don't clear the vertex buffer as we already did with the standard morph targets above.
-					(MorphSetIndex == NumMorphSets - 1),
-					MorphScale,
-					InvMorphScale);	// Normalize only after the last morph set.
-
-				MorphSetIndex++;
+				if (IsExternalMorphSetActive(MorphSet.Key, *MorphSet.Value))
+				{
+					NumMorphSets++;
+				}
 			}
-		}
 
-		// If this hits, the CalcNumActiveGPUMorphSets most likely returns the wrong number.
-		check(NumMorphSets == MorphSetIndex);
+			int32 MorphSetIndex = 0;
+
+			// Calculate the delta bounds.
+			FVector4 MorphScale;
+			FVector4 InvMorphScale;
+			{
+				SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_ApplyDelta);
+				CalculateMorphDeltaBoundsIncludingExternalMorphs(
+					DynamicData->MorphTargetWeights,
+					LODData.MorphTargetVertexInfoBuffers,
+					DynamicData->ExternalMorphSets,
+					DynamicData->ExternalMorphWeightData.MorphSets,
+					MorphScale,
+					InvMorphScale);
+			}
+
+			// Sometimes this goes out of bound, we'll ensure here.
+			ensureAlways(DynamicData->MorphTargetWeights.Num() == LODData.MorphTargetVertexInfoBuffers.GetNumMorphs());
+			LOD.UpdateMorphVertexBufferGPU(
+				RHICmdList, 
+				DynamicData->MorphTargetWeights, 
+				LODData.MorphTargetVertexInfoBuffers, 
+				DynamicData->SectionIdsUseByActiveMorphTargets,
+				GetDebugName(), 
+				Mode, 
+				*MorphVertexBuffer, 
+				true,	// Only clear the morph vertex buffer at the first morph set.
+				(MorphSetIndex == NumMorphSets-1),
+				MorphScale,
+				InvMorphScale);	// Normalize only after the last morph set.
+
+			MorphSetIndex++;
+
+			// Process all external morph targets.
+			for (const auto& MorphSet : DynamicData->ExternalMorphSets)
+			{
+				const int32 MorphSetID = MorphSet.Key;
+				const FMorphTargetVertexInfoBuffers& CompressedBuffers = MorphSet.Value->MorphBuffers;
+				FExternalMorphSetWeights* WeightData = DynamicData->ExternalMorphWeightData.MorphSets.Find(MorphSetID);
+				check(WeightData);
+				if (IsExternalMorphSetActive(MorphSetID, *MorphSet.Value))
+				{
+					LOD.UpdateMorphVertexBufferGPU(
+						RHICmdList, WeightData->Weights,
+						CompressedBuffers,
+						DynamicData->SectionIdsUseByActiveMorphTargets,
+						GetDebugName(),
+						Mode,
+						*MorphVertexBuffer,
+						false,	// Don't clear the vertex buffer as we already did with the standard morph targets above.
+						(MorphSetIndex == NumMorphSets - 1),
+						MorphScale,
+						InvMorphScale);	// Normalize only after the last morph set.
+
+					MorphSetIndex++;
+				}
+			}
+
+			// If this hits, the CalcNumActiveGPUMorphSets most likely returns the wrong number.
+			check(NumMorphSets == MorphSetIndex);
+		}
+		else
+		{
+			// update the morph data for the lod (before SkinCache)
+			const bool bSkinCacheEnabled = IsSkinCacheEnabled(EGPUSkinCacheEntryMode::Raster);
+			LOD.UpdateMorphVertexBufferCPU(RHICmdList, DynamicData->ActiveMorphTargets, DynamicData->MorphTargetWeights, DynamicData->SectionIdsUseByActiveMorphTargets, bSkinCacheEnabled, *MorphVertexBuffer);
+		}
 	}
-	else
+	else if (MorphVertexBuffer->bNeedsInitialClear && MorphVertexBuffer->GetUAV())
 	{
-		// update the morph data for the lod (before SkinCache)
-		LOD.UpdateMorphVertexBufferCPU(RHICmdList, DynamicData->ActiveMorphTargets, DynamicData->MorphTargetWeights, DynamicData->SectionIdsUseByActiveMorphTargets, bGPUSkinCacheEnabled, MorphVertexBuffer);
+		SCOPED_DRAW_EVENTF(RHICmdList, MorphInitialClear, TEXT("MorphInitialClear"));
+		RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::Unknown, ERHIAccess::UAVCompute));
+		RHICmdList.ClearUAVUint(MorphVertexBuffer->GetUAV(), FUintVector4(0, 0, 0, 0));
+		RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer->GetUAV(), ERHIAccess::UAVCompute, RHICmdList.IsAsyncCompute() ? ERHIAccess::SRVCompute : ERHIAccess::SRVMask));
 	}
+
+	MorphVertexBuffer->SectionIds = DynamicData->SectionIdsUseByActiveMorphTargets;
+	MorphVertexBuffer->bNeedsInitialClear = false;
+	MorphVertexBuffer->bHasBeenUpdated = true;
+	bMorphNeedsUpdate = false;
 }
 
 TArray<float> FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::MorphAccumulatedWeightArray;
@@ -1489,128 +1481,122 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 	const TArray<int32>& SectionIdsUseByActiveMorphTargets,
 	const FName& OwnerName,
 	EGPUSkinCacheEntryMode Mode,
-	FMorphVertexBuffer& MorphVertexBuffer,
+	FMorphVertexBuffer& InMorphVertexBuffer,
 	bool bClearMorphVertexBuffer,
 	bool bNormalizePass,
 	const FVector4& MorphScale,
 	const FVector4& InvMorphScale)
 {
-	if (IsValidRef(MorphVertexBuffer.VertexBufferRHI))
+	check(InMorphVertexBuffer.VertexBufferRHI);
+
+	SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_Update);
+
+	// LOD of the skel mesh is used to find number of vertices in buffer
+	FSkeletalMeshLODRenderData& LodData = SkelMeshRenderData->LODRenderData[LODIndex];
+
+	const bool bUseGPUMorphTargets = UseGPUMorphTargets(FeatureLevel);
+	InMorphVertexBuffer.RecreateResourcesIfRequired(RHICmdList, bUseGPUMorphTargets);
+
+	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MorphTargets, "MorphUpdate%s_%s_LOD%d LodVertices=%d Batches=%d"
+		, RHI_BREADCRUMB_FORCE_STRING_LITERAL(Mode == EGPUSkinCacheEntryMode::RayTracing ? TEXT("[RT]") : TEXT(""))
+		, OwnerName
+		, LODIndex
+		, LodData.GetNumVertices()
+		, MorphTargetVertexInfoBuffers.GetNumBatches()
+	);
+	SCOPED_GPU_STAT(RHICmdList, MorphTargets);
+
+	RHICmdList.Transition(FRHITransitionInfo(InMorphVertexBuffer.GetUAV(), ERHIAccess::Unknown, ERHIAccess::UAVCompute));
+	if (bClearMorphVertexBuffer)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_Update);
+		RHICmdList.ClearUAVUint(InMorphVertexBuffer.GetUAV(), FUintVector4(0, 0, 0, 0));
+	}
 
-		// LOD of the skel mesh is used to find number of vertices in buffer
-		FSkeletalMeshLODRenderData& LodData = SkelMeshRenderData->LODRenderData[LODIndex];
-
-		const bool bUseGPUMorphTargets = UseGPUMorphTargets(FeatureLevel);
-		MorphVertexBuffer.RecreateResourcesIfRequired(RHICmdList, bUseGPUMorphTargets);
-
-		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MorphTargets, "MorphUpdate%s_%s_LOD%d LodVertices=%d Batches=%d"
-			, RHI_BREADCRUMB_FORCE_STRING_LITERAL(Mode == EGPUSkinCacheEntryMode::RayTracing ? TEXT("[RT]") : TEXT(""))
-			, OwnerName
-			, LODIndex
-			, LodData.GetNumVertices()
-			, MorphTargetVertexInfoBuffers.GetNumBatches()
-		);
-		SCOPED_GPU_STAT(RHICmdList, MorphTargets);
-
-		RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer.GetUAV(), ERHIAccess::Unknown, ERHIAccess::UAVCompute));
-		if (bClearMorphVertexBuffer)
+	if (MorphTargetVertexInfoBuffers.IsRHIInitialized() && (MorphTargetVertexInfoBuffers.GetNumMorphs() > 0))
+	{
 		{
-			RHICmdList.ClearUAVUint(MorphVertexBuffer.GetUAV(), FUintVector4(0, 0, 0, 0));
-		}
+			SCOPED_DRAW_EVENTF(RHICmdList, MorphUpdateScatter, TEXT("Scatter"));
 
-		if (MorphTargetVertexInfoBuffers.IsRHIInitialized() && (MorphTargetVertexInfoBuffers.GetNumMorphs() > 0))
-		{
+			RHICmdList.Transition(FRHITransitionInfo(InMorphVertexBuffer.GetUAV(), ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
+			RHICmdList.BeginUAVOverlap(InMorphVertexBuffer.GetUAV());
+
+			//the first pass scatters all morph targets into the vertexbuffer using atomics
+			//multiple morph targets can be batched by a single shader where the shader will rely on
+			//binary search to find the correct target weight within the batch.
+			TShaderMapRef<FGPUMorphUpdateCS> GPUMorphUpdateCS(GetGlobalShaderMap(FeatureLevel));
+
+			uint32 InputMorphStartIndex = 0;
+			while (InputMorphStartIndex < MorphTargetVertexInfoBuffers.GetNumMorphs())
 			{
-				SCOPED_DRAW_EVENTF(RHICmdList, MorphUpdateScatter, TEXT("Scatter"));
+				uint32 BatchOffsets[FGPUMorphUpdateCS::MorphTargetDispatchBatchSize];
+				uint32 GroupOffsets[FGPUMorphUpdateCS::MorphTargetDispatchBatchSize];
+				float Weights[FGPUMorphUpdateCS::MorphTargetDispatchBatchSize];
 
-				RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer.GetUAV(), ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
-				RHICmdList.BeginUAVOverlap(MorphVertexBuffer.GetUAV());
-
-				//the first pass scatters all morph targets into the vertexbuffer using atomics
-				//multiple morph targets can be batched by a single shader where the shader will rely on
-				//binary search to find the correct target weight within the batch.
-				TShaderMapRef<FGPUMorphUpdateCS> GPUMorphUpdateCS(GetGlobalShaderMap(FeatureLevel));
-
-				uint32 InputMorphStartIndex = 0;
-				while (InputMorphStartIndex < MorphTargetVertexInfoBuffers.GetNumMorphs())
+				uint32 NumBatches = 0;
+				uint32 NumOutputMorphs = 0;
+				while (InputMorphStartIndex < MorphTargetVertexInfoBuffers.GetNumMorphs() && NumOutputMorphs < FGPUMorphUpdateCS::MorphTargetDispatchBatchSize)
 				{
-					uint32 BatchOffsets[FGPUMorphUpdateCS::MorphTargetDispatchBatchSize];
-					uint32 GroupOffsets[FGPUMorphUpdateCS::MorphTargetDispatchBatchSize];
-					float Weights[FGPUMorphUpdateCS::MorphTargetDispatchBatchSize];
-
-					uint32 NumBatches = 0;
-					uint32 NumOutputMorphs = 0;
-					while (InputMorphStartIndex < MorphTargetVertexInfoBuffers.GetNumMorphs() && NumOutputMorphs < FGPUMorphUpdateCS::MorphTargetDispatchBatchSize)
+					if (MorphTargetWeights.IsValidIndex(InputMorphStartIndex) && MorphTargetWeights[InputMorphStartIndex] != 0.0f) 	// Omit morphs with zero weight
 					{
-						if (MorphTargetWeights.IsValidIndex(InputMorphStartIndex) && MorphTargetWeights[InputMorphStartIndex] != 0.0f) 	// Omit morphs with zero weight
-						{
-							BatchOffsets[NumOutputMorphs] = MorphTargetVertexInfoBuffers.GetBatchStartOffset(InputMorphStartIndex);
-							GroupOffsets[NumOutputMorphs] = NumBatches;
-							Weights[NumOutputMorphs] = MorphTargetWeights[InputMorphStartIndex];
-							NumOutputMorphs++;
+						BatchOffsets[NumOutputMorphs] = MorphTargetVertexInfoBuffers.GetBatchStartOffset(InputMorphStartIndex);
+						GroupOffsets[NumOutputMorphs] = NumBatches;
+						Weights[NumOutputMorphs] = MorphTargetWeights[InputMorphStartIndex];
+						NumOutputMorphs++;
 
-							NumBatches += MorphTargetVertexInfoBuffers.GetNumBatches(InputMorphStartIndex);
-						}
-						InputMorphStartIndex++;
+						NumBatches += MorphTargetVertexInfoBuffers.GetNumBatches(InputMorphStartIndex);
 					}
-
-					for (uint32 i = NumOutputMorphs; i < FGPUMorphUpdateCS::MorphTargetDispatchBatchSize; i++)
-					{
-						BatchOffsets[i] = 0;
-						GroupOffsets[i] = NumBatches;
-						Weights[i] = 0.0f;
-					}
-
-					SetComputePipelineState(RHICmdList, GPUMorphUpdateCS.GetComputeShader());
-
-					SetShaderParametersLegacyCS(
-						RHICmdList,
-						GPUMorphUpdateCS,
-						MorphScale,
-						MorphTargetVertexInfoBuffers,
-						MorphVertexBuffer,
-						NumBatches,
-						BatchOffsets,
-						GroupOffsets,
-						Weights);
-
-					GPUMorphUpdateCS->Dispatch(RHICmdList, NumBatches);
+					InputMorphStartIndex++;
 				}
 
-				UnsetShaderParametersLegacyCS(RHICmdList, GPUMorphUpdateCS);
+				for (uint32 i = NumOutputMorphs; i < FGPUMorphUpdateCS::MorphTargetDispatchBatchSize; i++)
+				{
+					BatchOffsets[i] = 0;
+					GroupOffsets[i] = NumBatches;
+					Weights[i] = 0.0f;
+				}
+
+				SetComputePipelineState(RHICmdList, GPUMorphUpdateCS.GetComputeShader());
+
+				SetShaderParametersLegacyCS(
+					RHICmdList,
+					GPUMorphUpdateCS,
+					MorphScale,
+					MorphTargetVertexInfoBuffers,
+					InMorphVertexBuffer,
+					NumBatches,
+					BatchOffsets,
+					GroupOffsets,
+					Weights);
+
+				GPUMorphUpdateCS->Dispatch(RHICmdList, NumBatches);
+			}
+
+			UnsetShaderParametersLegacyCS(RHICmdList, GPUMorphUpdateCS);
 				
-				RHICmdList.EndUAVOverlap(MorphVertexBuffer.GetUAV());
-			}
-
-			if (bNormalizePass)
-			{
-				SCOPED_DRAW_EVENTF(RHICmdList, MorphUpdateNormalize, TEXT("Normalize"));
-
-				RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer.GetUAV(), ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
-
-				//The second pass normalizes the scattered result and converts it back into floats.
-				//The dispatches are split by morph permutation (and their accumulated weight) .
-				//Every vertex is touched only by a single permutation. 
-				//multiple permutations can be batched by a single shader where the shader will rely on
-				//binary search to find the correct target weight within the batch.
-				TShaderMapRef<FGPUMorphNormalizeCS> GPUMorphNormalizeCS(GetGlobalShaderMap(FeatureLevel));
-
-				SetComputePipelineState(RHICmdList, GPUMorphNormalizeCS.GetComputeShader());
-				SetShaderParametersLegacyCS(RHICmdList, GPUMorphNormalizeCS, InvMorphScale, MorphTargetVertexInfoBuffers, MorphVertexBuffer, MorphVertexBuffer.GetNumVerticies());
-				GPUMorphNormalizeCS->Dispatch(RHICmdList, MorphVertexBuffer.GetNumVerticies());
-				UnsetShaderParametersLegacyCS(RHICmdList, GPUMorphNormalizeCS);
-
-				RHICmdList.Transition(FRHITransitionInfo(MorphVertexBuffer.GetUAV(), ERHIAccess::UAVCompute, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask));
-			}
+			RHICmdList.EndUAVOverlap(InMorphVertexBuffer.GetUAV());
 		}
 
-		// Copy the section Ids use by all active morph targets
-		MorphVertexBuffer.SectionIds = SectionIdsUseByActiveMorphTargets;
-		
-		// set update flag
-		MorphVertexBuffer.bHasBeenUpdated = true;
+		if (bNormalizePass)
+		{
+			SCOPED_DRAW_EVENTF(RHICmdList, MorphUpdateNormalize, TEXT("Normalize"));
+
+			RHICmdList.Transition(FRHITransitionInfo(InMorphVertexBuffer.GetUAV(), ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
+
+			//The second pass normalizes the scattered result and converts it back into floats.
+			//The dispatches are split by morph permutation (and their accumulated weight) .
+			//Every vertex is touched only by a single permutation. 
+			//multiple permutations can be batched by a single shader where the shader will rely on
+			//binary search to find the correct target weight within the batch.
+			TShaderMapRef<FGPUMorphNormalizeCS> GPUMorphNormalizeCS(GetGlobalShaderMap(FeatureLevel));
+
+			SetComputePipelineState(RHICmdList, GPUMorphNormalizeCS.GetComputeShader());
+			SetShaderParametersLegacyCS(RHICmdList, GPUMorphNormalizeCS, InvMorphScale, MorphTargetVertexInfoBuffers, InMorphVertexBuffer, InMorphVertexBuffer.GetNumVerticies());
+			GPUMorphNormalizeCS->Dispatch(RHICmdList, InMorphVertexBuffer.GetNumVerticies());
+			UnsetShaderParametersLegacyCS(RHICmdList, GPUMorphNormalizeCS);
+
+			// When using async compute the skin cache is going to consume the contents of the buffer.
+			RHICmdList.Transition(FRHITransitionInfo(InMorphVertexBuffer.GetUAV(), ERHIAccess::UAVCompute, RHICmdList.IsAsyncCompute() ? ERHIAccess::SRVCompute : ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask));
+		}
 	}
 }
 
@@ -1643,144 +1629,137 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateSkinWeights(const
 	}
 }
 
-void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBufferCPU(FRHICommandList& RHICmdList, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& MorphTargetWeights, 
-																					const TArray<int32>& SectionIdsUseByActiveMorphTargets, bool bGPUSkinCacheEnabled, FMorphVertexBuffer& MorphVertexBuffer)
+void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBufferCPU(
+	FRHICommandList& RHICmdList,
+	const FMorphTargetWeightMap& InActiveMorphTargets,
+	const TArray<float>& MorphTargetWeights,
+	const TArray<int32>& SectionIdsUseByActiveMorphTargets,
+	bool bGPUSkinCacheEnabled,
+	FMorphVertexBuffer& InMorphVertexBuffer)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_Update);
+	check(IsValidRef(InMorphVertexBuffer.VertexBufferRHI));
 
-	if (IsValidRef(MorphVertexBuffer.VertexBufferRHI))
+	// LOD of the skel mesh is used to find number of vertices in buffer
+	FSkeletalMeshLODRenderData& LodData = SkelMeshRenderData->LODRenderData[LODIndex];
+
+	// Whether all sections of the LOD perform GPU recompute tangent
+	bool bAllSectionsDoGPURecomputeTangent = bGPUSkinCacheEnabled && GSkinCacheRecomputeTangents > 0;
+	if (bAllSectionsDoGPURecomputeTangent && GSkinCacheRecomputeTangents == 2)
 	{
-		// LOD of the skel mesh is used to find number of vertices in buffer
-		FSkeletalMeshLODRenderData& LodData = SkelMeshRenderData->LODRenderData[LODIndex];
-
-		// Whether all sections of the LOD perform GPU recompute tangent
-		bool bAllSectionsDoGPURecomputeTangent = bGPUSkinCacheEnabled && GSkinCacheRecomputeTangents > 0;
-		if (bAllSectionsDoGPURecomputeTangent && GSkinCacheRecomputeTangents == 2)
+		for (int32 i = 0; i < LodData.RenderSections.Num(); ++i)
 		{
-			for (int32 i = 0; i < LodData.RenderSections.Num(); ++i)
+			const FSkelMeshRenderSection& RenderSection = LodData.RenderSections[i];
+			if (!RenderSection.bRecomputeTangent)
 			{
-				const FSkelMeshRenderSection& RenderSection = LodData.RenderSections[i];
-				if (!RenderSection.bRecomputeTangent)
-				{
-					bAllSectionsDoGPURecomputeTangent = false;
-					break;
-				}
+				bAllSectionsDoGPURecomputeTangent = false;
+				break;
 			}
 		}
+	}
 
-		// If the LOD performs GPU skin cache recompute tangent, then there is no need to update tangents here
-		bool bBlendTangentsOnCPU = !bAllSectionsDoGPURecomputeTangent;
-		
-		const bool bUseGPUMorphTargets = UseGPUMorphTargets(FeatureLevel);
-		MorphVertexBuffer.RecreateResourcesIfRequired(RHICmdList, bUseGPUMorphTargets);
+	// If the LOD performs GPU skin cache recompute tangent, then there is no need to update tangents here
+	bool bBlendTangentsOnCPU = !bAllSectionsDoGPURecomputeTangent;
 
-		uint32 Size = LodData.GetNumVertices() * sizeof(FMorphGPUSkinVertex);
+	const bool bUseGPUMorphTargets = UseGPUMorphTargets(FeatureLevel);
+	InMorphVertexBuffer.RecreateResourcesIfRequired(RHICmdList, bUseGPUMorphTargets);
 
-		FMorphGPUSkinVertex* Buffer = nullptr;
+	uint32 Size = LodData.GetNumVertices() * sizeof(FMorphGPUSkinVertex);
+
+	FMorphGPUSkinVertex* Buffer = nullptr;
+	{
+		SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_Alloc);
+		Buffer = (FMorphGPUSkinVertex*)FMemory::Malloc(Size);
+	}
+
+	{
+		SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_Init);
+
+		if (bBlendTangentsOnCPU)
 		{
-			SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_Alloc);
-			Buffer = (FMorphGPUSkinVertex*)FMemory::Malloc(Size);
-		}
-
-		{
-			SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_Init);
-
-			if (bBlendTangentsOnCPU)
+			// zero everything
+			int32 vertsToAdd = static_cast<int32>(LodData.GetNumVertices()) - MorphAccumulatedWeightArray.Num();
+			if (vertsToAdd > 0)
 			{
-				// zero everything
-				int32 vertsToAdd = static_cast<int32>(LodData.GetNumVertices()) - MorphAccumulatedWeightArray.Num();
-				if (vertsToAdd > 0)
-				{
-					MorphAccumulatedWeightArray.AddUninitialized(vertsToAdd);
-				}
-
-				FMemory::Memzero(MorphAccumulatedWeightArray.GetData(), sizeof(float)*LodData.GetNumVertices());
+				MorphAccumulatedWeightArray.AddUninitialized(vertsToAdd);
 			}
 
-			// PackedNormals will be wrong init with 0, but they'll be overwritten later
-			FMemory::Memzero(&Buffer[0], sizeof(FMorphGPUSkinVertex)*LodData.GetNumVertices());
+			FMemory::Memzero(MorphAccumulatedWeightArray.GetData(), sizeof(float)*LodData.GetNumVertices());
 		}
 
+		// PackedNormals will be wrong init with 0, but they'll be overwritten later
+		FMemory::Memzero(&Buffer[0], sizeof(FMorphGPUSkinVertex)*LodData.GetNumVertices());
+	}
+
+	{
+		SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_ApplyDelta);
+
+		const float MorphTargetMaxBlendWeight = UE::SkeletalRender::Settings::GetMorphTargetMaxBlendWeight();
+
+		// iterate over all active morph targets and accumulate their vertex deltas
+		for(const TTuple<const UMorphTarget*, int32>& MorphItem: InActiveMorphTargets)
 		{
-			SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_ApplyDelta);
+			const UMorphTarget* MorphTarget = MorphItem.Key;
+			const int32 WeightIndex = MorphItem.Value;
+			checkSlow(MorphTarget != nullptr);
+			checkSlow(MorphTarget->HasDataForLOD(LODIndex));
+			const float MorphTargetWeight = MorphTargetWeights.IsValidIndex(WeightIndex) ? MorphTargetWeights[WeightIndex] : 0.0f;
+			const float MorphAbsWeight = FMath::Abs(MorphTargetWeight);
+			checkSlow(MorphAbsWeight >= MinMorphTargetBlendWeight && MorphAbsWeight <= MorphTargetMaxBlendWeight);
 
-			const float MorphTargetMaxBlendWeight = UE::SkeletalRender::Settings::GetMorphTargetMaxBlendWeight();
+			// Get deltas
+			int32 NumDeltas;
+			const FMorphTargetDelta* Deltas = MorphTarget->GetMorphTargetDelta(LODIndex, NumDeltas);
 
-			// iterate over all active morph targets and accumulate their vertex deltas
-			for(const TTuple<const UMorphTarget*, int32>& MorphItem: InActiveMorphTargets)
+			// iterate over the vertices that this lod model has changed
+			for (int32 MorphVertIdx = 0; MorphVertIdx < NumDeltas; MorphVertIdx++)
 			{
-				const UMorphTarget* MorphTarget = MorphItem.Key;
-				const int32 WeightIndex = MorphItem.Value;
-				checkSlow(MorphTarget != nullptr);
-				checkSlow(MorphTarget->HasDataForLOD(LODIndex));
-				const float MorphTargetWeight = MorphTargetWeights.IsValidIndex(WeightIndex) ? MorphTargetWeights[WeightIndex] : 0.0f;
-				const float MorphAbsWeight = FMath::Abs(MorphTargetWeight);
-				checkSlow(MorphAbsWeight >= MinMorphTargetBlendWeight && MorphAbsWeight <= MorphTargetMaxBlendWeight);
+				const FMorphTargetDelta& MorphVertex = Deltas[MorphVertIdx];
 
-				// Get deltas
-				int32 NumDeltas;
-				const FMorphTargetDelta* Deltas = MorphTarget->GetMorphTargetDelta(LODIndex, NumDeltas);
-
-				// iterate over the vertices that this lod model has changed
-				for (int32 MorphVertIdx = 0; MorphVertIdx < NumDeltas; MorphVertIdx++)
+				// @TODO FIXMELH : temp hack until we fix importing issue
+				if ((MorphVertex.SourceIdx < LodData.GetNumVertices()))
 				{
-					const FMorphTargetDelta& MorphVertex = Deltas[MorphVertIdx];
+					FMorphGPUSkinVertex& DestVertex = Buffer[MorphVertex.SourceIdx];
 
-					// @TODO FIXMELH : temp hack until we fix importing issue
-					if ((MorphVertex.SourceIdx < LodData.GetNumVertices()))
+					DestVertex.DeltaPosition += MorphVertex.PositionDelta * MorphTargetWeight;
+
+					// todo: could be moved out of the inner loop to be more efficient
+					if (bBlendTangentsOnCPU)
 					{
-						FMorphGPUSkinVertex& DestVertex = Buffer[MorphVertex.SourceIdx];
-
-						DestVertex.DeltaPosition += MorphVertex.PositionDelta * MorphTargetWeight;
-
-						// todo: could be moved out of the inner loop to be more efficient
-						if (bBlendTangentsOnCPU)
-						{
-							DestVertex.DeltaTangentZ += MorphVertex.TangentZDelta * MorphTargetWeight;
-							// accumulate the weight so we can normalized it later
-							MorphAccumulatedWeightArray[MorphVertex.SourceIdx] += MorphAbsWeight;
-						}
-					}
-				} // for all vertices
-			} // for all morph targets
-
-			if (bBlendTangentsOnCPU)
-			{
-				// copy back all the tangent values (can't use Memcpy, since we have to pack the normals)
-				for (uint32 iVertex = 0; iVertex < LodData.GetNumVertices(); ++iVertex)
-				{
-					FMorphGPUSkinVertex& DestVertex = Buffer[iVertex];
-					float AccumulatedWeight = MorphAccumulatedWeightArray[iVertex];
-
-					// if accumulated weight is >1.f
-					// previous code was applying the weight again in GPU if less than 1, but it doesn't make sense to do so
-					// so instead, we just divide by AccumulatedWeight if it's more than 1.
-					// now DeltaTangentZ isn't FPackedNormal, so you can apply any value to it. 
-					if (AccumulatedWeight > 1.f)
-					{
-						DestVertex.DeltaTangentZ /= AccumulatedWeight;
+						DestVertex.DeltaTangentZ += MorphVertex.TangentZDelta * MorphTargetWeight;
+						// accumulate the weight so we can normalized it later
+						MorphAccumulatedWeightArray[MorphVertex.SourceIdx] += MorphAbsWeight;
 					}
 				}
+			} // for all vertices
+		} // for all morph targets
+
+		if (bBlendTangentsOnCPU)
+		{
+			// copy back all the tangent values (can't use Memcpy, since we have to pack the normals)
+			for (uint32 iVertex = 0; iVertex < LodData.GetNumVertices(); ++iVertex)
+			{
+				FMorphGPUSkinVertex& DestVertex = Buffer[iVertex];
+				float AccumulatedWeight = MorphAccumulatedWeightArray[iVertex];
+
+				// if accumulated weight is >1.f
+				// previous code was applying the weight again in GPU if less than 1, but it doesn't make sense to do so
+				// so instead, we just divide by AccumulatedWeight if it's more than 1.
+				// now DeltaTangentZ isn't FPackedNormal, so you can apply any value to it. 
+				if (AccumulatedWeight > 1.f)
+				{
+					DestVertex.DeltaTangentZ /= AccumulatedWeight;
+				}
 			}
-		} // ApplyDelta
-
-		// Lock the real buffer.
-		{
-			SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_RhiLockAndCopy);
-			FMorphGPUSkinVertex* ActualBuffer = (FMorphGPUSkinVertex*)RHICmdList.LockBuffer(MorphVertexBuffer.VertexBufferRHI, 0, Size, RLM_WriteOnly);
-			FMemory::Memcpy(ActualBuffer, Buffer, Size);
-			FMemory::Free(Buffer);
 		}
+	} // ApplyDelta
 
-		{
-			SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_RhiUnlock);
-			// Unlock the buffer.
-			RHICmdList.UnlockBuffer(MorphVertexBuffer.VertexBufferRHI);
-			// Copy the section Ids use by all active morph targets
-			MorphVertexBuffer.SectionIds = SectionIdsUseByActiveMorphTargets;
-			// set update flag
-			MorphVertexBuffer.bHasBeenUpdated = true;
-		}
+	{
+		SCOPE_CYCLE_COUNTER(STAT_MorphVertexBuffer_RhiLockAndCopy);
+		FMorphGPUSkinVertex* ActualBuffer = (FMorphGPUSkinVertex*)RHICmdList.LockBuffer(InMorphVertexBuffer.VertexBufferRHI, 0, Size, RLM_WriteOnly);
+		FMemory::Memcpy(ActualBuffer, Buffer, Size);
+		RHICmdList.UnlockBuffer(InMorphVertexBuffer.VertexBufferRHI);
+		FMemory::Free(Buffer);
 	}
 }
 

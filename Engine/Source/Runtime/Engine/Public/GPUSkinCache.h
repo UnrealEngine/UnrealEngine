@@ -145,7 +145,6 @@ public:
 
 	/** Dequeue a skin cache entry from the pending skin cache dispatches */
 	static void Dequeue(FGPUSkinCacheEntry* SkinCacheEntry);
-	
 	static void Release(FGPUSkinCacheEntry*& SkinCacheEntry);
 
 	static bool IsEntryValid(FGPUSkinCacheEntry* SkinCacheEntry, int32 Section);
@@ -161,24 +160,32 @@ public:
 	static FRWBuffer* GetPreviousPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
 	static FRWBuffer* GetTangentBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
 
-	UE_DEPRECATED(5.6, "GetUpdatedFrame is no longer used")
-	static uint32 GetUpdatedFrame(FGPUSkinCacheEntry const*, uint32) { return 0; }
-
 #if RHI_RAYTRACING
 	void ProcessRayTracingGeometryToUpdate(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* SkinCacheEntry);
 #endif // RHI_RAYTRACING
+	
+	ENGINE_API static ERHIPipeline GetDispatchPipeline(FRDGBuilder& GraphBuilder);
 
-	ENGINE_API void Dispatch(FRHICommandList& RHICmdList);
+	ENGINE_API UE::Tasks::FTask Dispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask);
 
-	ENGINE_API UE::Tasks::FTask BeginDispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask);
-	ENGINE_API void EndDispatch(FRDGBuilder& GraphBuilder);
+	ENGINE_API void AddAsyncComputeSignal(FRDGBuilder& GraphBuilder);
+	ENGINE_API void AddAsyncComputeWait(FRDGBuilder& GraphBuilder);
 
-	inline ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
+	inline ERHIFeatureLevel::Type GetFeatureLevel() const
+	{
+		return FeatureLevel;
+	}
 
-	inline bool HasWork() const { return !BatchDispatches.IsEmpty(); }
+	inline bool HasWork() const
+	{
+		return !BatchDispatches.IsEmpty();
+	}
 
 	UE_DEPRECATED(5.6, "Use Dispatch instead.")
-	void DoDispatch(FRHICommandList& RHICmdList) { Dispatch(RHICmdList); }
+	void DoDispatch(FRHICommandList& RHICmdList) {}
+
+	UE_DEPRECATED(5.6, "GetUpdatedFrame is no longer used")
+	static uint32 GetUpdatedFrame(FGPUSkinCacheEntry const*, uint32) { return 0; }
 
 private:
 	friend FGPUSkinCacheEntry;
@@ -359,41 +366,12 @@ private:
 		const FVertexBufferAndSRV* BoneBuffers[NUM_BUFFERS];
 	};
 
-	struct FDispatchSetupContext
-	{
-		TArray<FDispatchEntry> TangentDispatches;
-		TArray<FSortedDispatchEntry> SortedDispatches;
-
-		FRHICommandList* RHICmdListDispatch = nullptr;
-
-		struct
-		{
-			TArray<FSkinCacheRWBuffer*> FinalRead;
-
-			struct
-			{
-				TArray<FSkinCacheRWBuffer*> Write;
-				TArray<FRHIUnorderedAccessView*> Overlap;
-
-			} Skinning;
-
-			struct
-			{
-				TArray<FSkinCacheRWBuffer*> Write;
-				TArray<FSkinCacheRWBuffer*> Read;
-			
-			} RecomputeTangents;
-
-		} Transitions;
-	};
-
-	void DispatchSetupForeground(FRHICommandList& RHICmdList, FDispatchSetupContext& SetupContext);
-	void DispatchSetupBackground(FRHICommandList& RHICmdList, FDispatchSetupContext& SetupContext);
-	void DispatchPassExecute(FRHICommandList& RHICmdList, FDispatchSetupContext& SetupContext);
+	struct FTaskData;
+	void DispatchPassSetup(FTaskData& TaskData);
+	void DispatchPassExecute(FTaskData& TaskData);
 
 	void TransitionBuffers(FRHICommandList& RHICmdList, TArray<FSkinCacheRWBuffer*>& Buffers, ERHIAccess ToState);
 	void TransitionBufferUAVs(FRHICommandList& RHICmdList, const TArray<FSkinCacheRWBuffer*>& InBuffers, TArray<FRHIUnorderedAccessView*>& OutUAVs);
-	void TransitionAllToReadable(FRHICommandList& RHICmdList, TConstArrayView<FSkinCacheRWBuffer*> BuffersToTransitionToRead);
 
 	TArray<FRWBuffersAllocation*> Allocations;
 	TArray<FGPUSkinCacheEntry*> Entries;
@@ -419,9 +397,6 @@ private:
 
 	ERHIFeatureLevel::Type FeatureLevel;
 	UWorld* World;
-
-	void WaitForDispatchSetupTask();
-	UE::Tasks::FTask DispatchSetupTask;
 
 	static void CVarSinkFunction();
 	static FAutoConsoleVariableSink CVarSink;

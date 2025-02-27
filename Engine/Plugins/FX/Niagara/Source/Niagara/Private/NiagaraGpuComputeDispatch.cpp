@@ -36,6 +36,7 @@
 #include "FXRenderingUtils.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "GPUSkinCache.h"
+#include "SkeletalMeshUpdater.h"
 
 #include "NiagaraDataChannel.h"
 
@@ -439,10 +440,21 @@ void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmedia
 			FDeferredUpdateResource::UpdateResources(RHICmdList);
 			FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions();
 
-			// Flush all batched up skin cache dispatches
-			if (FGPUSkinCache* GPUSkinCache = GetSceneInterface()->GetGPUSkinCache())
+			FSkeletalMeshUpdater* SkeletalMeshUpdater = GetSceneInterface()->GetSkeletalMeshUpdater();
+			FGPUSkinCache* GPUSkinCache = GetSceneInterface()->GetGPUSkinCache();
+
+			if (SkeletalMeshUpdater || GPUSkinCache)
 			{
-				GPUSkinCache->Dispatch(RHICmdList);
+				FRDGBuilder GraphBuilder(RHICmdList);
+				if (SkeletalMeshUpdater)
+				{
+					SkeletalMeshUpdater->Submit(GraphBuilder);
+				}
+				if (GPUSkinCache)
+				{
+					GPUSkinCache->Dispatch(GraphBuilder, {});
+				}
+				GraphBuilder.Execute();
 			}
 
 			// Make a temporary ViewInfo

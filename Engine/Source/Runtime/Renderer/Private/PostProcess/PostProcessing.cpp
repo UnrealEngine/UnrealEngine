@@ -77,6 +77,7 @@
 #include "MobileSSR.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "CustomRenderPassSceneCapture.h"
+#include "GPUSkinCache.h"
 
 bool IsMobileEyeAdaptationEnabled(const FViewInfo& View);
 
@@ -1372,6 +1373,12 @@ void AddPostProcessingPasses(
 		{
 			const FPostProcessingPassDelegateArray& ReplacingTonemapperDelegates = SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::ReplacingTonemapper)];
 			const FPostProcessMaterialChain MaterialChain = GetPostProcessMaterialChain(View, BL_ReplacingTonemapper);
+
+			// GPU Skin Cache for next frame can overlap with the tone-mapping pass.
+			if (FGPUSkinCache* GPUSkinCache = Scene->GetGPUSkinCache(); GPUSkinCache && View.IsLastInFamily())
+			{
+				GPUSkinCache->AddAsyncComputeSignal(GraphBuilder);
+			}
 
 			auto GetReplaceTonemapperInputs = [&]() -> FPostProcessMaterialInputs
 				{

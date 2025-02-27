@@ -6,11 +6,21 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "RenderGraphBuilder.h"
 
+bool GUseSkeletalMeshUpdater = true;
+static FAutoConsoleVariableRef CVarUseSkeletalMeshUpdater(
+	TEXT("r.GPUSkin.UpdateMethod"),
+	GUseSkeletalMeshUpdater,
+	TEXT("Controls how skeletal mesh updates are pushed to the renderer.\n")
+	TEXT(" 0: Use the skeletal mesh render commands. This is the legacy path, which is simpler but can become a bottleneck with large workloads.\n")
+	TEXT(" 1: Use the skeletal mesh updater system, which processes and parallelizes the skeletal mesh work more efficiently. (default)\n"),
+	ECVF_Default);
+
 ///////////////////////////////////////////////////////////////////////////////
 
-void FSkeletalMeshUpdatePacket::Init(FSceneInterface* InScene, FGPUSkinCache* InGPUSkinCache, const FInitializer& Initializer)
+void FSkeletalMeshUpdatePacket::Init(FSceneInterface* InScene, FGPUSkinCache* InGPUSkinCache, ERHIPipeline InGPUSkinCachePipeline, const FInitializer& Initializer)
 {
 	GPUSkinCache = InGPUSkinCache;
+	GPUSkinCachePipeline = InGPUSkinCachePipeline;
 	Scene = InScene;
 
 #if RHI_RAYTRACING
@@ -149,21 +159,26 @@ void FSkeletalMeshUpdateChannel::Release(FSkeletalMeshUpdateHandle&& Handle)
 	Handle.Channel = nullptr;
 }
 
-void FSkeletalMeshUpdateChannel::Update(const FSkeletalMeshUpdateHandle& Handle, FSkeletalMeshDynamicData* MeshDynamicData)
+bool FSkeletalMeshUpdateChannel::Update(const FSkeletalMeshUpdateHandle& Handle, FSkeletalMeshDynamicData* MeshDynamicData)
 {
 	check(IsInGameThread() || IsInParallelGameThread());
 	check(MeshDynamicData);
 	check(Handle.Channel == this);
 
-	FOp Op;
-	Op.HandleIndex = Handle.Index;
-	Op.Type = FOp::EType::Update;
-	Op.Data_Update.MeshDynamicData = MeshDynamicData;
-
-	check(OpQueue);
-	OpQueue->Queue.Enqueue(Op);
-	OpQueue->NumUpdates.fetch_add(1, std::memory_order_relaxed);
-	OpQueue->Num.fetch_add(1, std::memory_order_relaxed);
+	if (GUseSkeletalMeshUpdater)
+	{
+		FOp Op;
+		Op.HandleIndex = Handle.Index;
+		Op.Type = FOp::EType::Update;
+		Op.Data_Update.MeshDynamicData = MeshDynamicData;
+	
+		check(OpQueue);
+		OpQueue->Queue.Enqueue(Op);
+		OpQueue->NumUpdates.fetch_add(1, std::memory_order_relaxed);
+		OpQueue->Num.fetch_add(1, std::memory_order_relaxed);
+		return true;
+	}
+	return false;
 }
 
 void FSkeletalMeshUpdateChannel::Shutdown()
@@ -249,11 +264,14 @@ RDG_REGISTER_BLACKBOARD_STRUCT(FSkeletalMeshUpdater::FSubmitTasks);
 struct FSkeletalMeshUpdater::FTaskData
 {
 	FTaskData(FRDGBuilder& GraphBuilder)
-		: bAsyncCommandList(GraphBuilder.IsParallelSetupEnabled())
+		: GPUSkinCachePipeline(FGPUSkinCache::GetDispatchPipeline(GraphBuilder))
+		, bAsyncCommandList(GraphBuilder.IsParallelSetupEnabled())
 	{
 		if (bAsyncCommandList)
 		{
 			RHICmdList = new FRHICommandList;
+
+			FRHICommandListScopedPipeline ScopedPipeline(GraphBuilder.RHICmdList, GPUSkinCachePipeline);
 			GraphBuilder.RHICmdList.QueueAsyncCommandListSubmit(RHICmdList);
 		}
 		else
@@ -323,6 +341,7 @@ struct FSkeletalMeshUpdater::FTaskData
 
 	TArray<TUniquePtr<FSkeletalMeshUpdatePacket>, FConcurrentLinearArrayAllocator> Packets;
 	FRHICommandList* RHICmdList;
+	const ERHIPipeline GPUSkinCachePipeline;
 	const bool bAsyncCommandList;
 
 	struct
@@ -364,7 +383,7 @@ FSkeletalMeshUpdater::FSubmitTasks FSkeletalMeshUpdater::Submit(FRDGBuilder& Gra
 		{
 			TUniquePtr<FSkeletalMeshUpdatePacket> Packet = Channel.CreatePacket();
 
-			Packet->Init(Scene, GPUSkinCache, Channel.GetPacketInitializer());
+			Packet->Init(Scene, GPUSkinCache, TaskData.GPUSkinCachePipeline, Channel.GetPacketInitializer());
 			Channel.Replay(*TaskData.RHICmdList, *Packet);
 			Packet->Finalize();
 

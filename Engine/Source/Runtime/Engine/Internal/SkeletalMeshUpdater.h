@@ -117,6 +117,7 @@ public:
 		int32 NumAdds = 0;
 		int32 NumRemoves = 0;
 		int32 NumUpdates = 0;
+		ERHIPipeline SkinCachePipeline = ERHIPipeline::Graphics;
 	};
 
 	virtual ~FSkeletalMeshUpdatePacket() = default;
@@ -160,9 +161,10 @@ public:
 protected:
 	FSceneInterface* Scene = nullptr;
 	FGPUSkinCache* GPUSkinCache = nullptr;
+	ERHIPipeline GPUSkinCachePipeline = ERHIPipeline::Graphics;
 
 private:
-	void Init(FSceneInterface* Scene, FGPUSkinCache* GPUSkinCache, const FInitializer& Initializer);
+	void Init(FSceneInterface* Scene, FGPUSkinCache* GPUSkinCache, ERHIPipeline GPUSkinCachePipeline, const FInitializer& Initializer);
 	void Finalize();
 
 #if RHI_RAYTRACING
@@ -228,7 +230,7 @@ public:
 	}
 
 	template <typename SkeletalMeshDynamicDataType>
-	void Update(SkeletalMeshDynamicDataType* MeshDynamicData);
+	[[nodiscard]] bool Update(SkeletalMeshDynamicDataType* MeshDynamicData);
 
 	void Release();
 
@@ -467,7 +469,7 @@ public:
 	ENGINE_API ~FSkeletalMeshUpdateChannel();
 	
 	FSkeletalMeshUpdateHandle Create(FSkeletalMeshObject* MeshObject);
-	void Update(const FSkeletalMeshUpdateHandle& Handle, FSkeletalMeshDynamicData* MeshDynamicData);
+	[[nodiscard]] bool Update(const FSkeletalMeshUpdateHandle& Handle, FSkeletalMeshDynamicData* MeshDynamicData);
 	void Release(FSkeletalMeshUpdateHandle&& Handle);
 
 private:

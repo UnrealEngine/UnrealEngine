@@ -27,7 +27,7 @@ GPUSkinCache.cpp: Performs skinning on a compute shader into a buffer to avoid v
 #include "UObject/UObjectIterator.h"
 #include "Algo/Sort.h"
 #include "ComponentRecreateRenderStateContext.h"
-#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Num Dispatches"), STAT_GPUSkinCache_NumDispatches, STATGROUP_GPUSkinCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Num Buffers"), STAT_GPUSkinCache_NumBuffers, STATGROUP_GPUSkinCache);
@@ -186,6 +186,15 @@ FAutoConsoleVariableRef CVarGPUSkinCachePrintMemorySummary(
 	ECVF_RenderThreadSafe
 );
 
+bool GSkinCacheAsyncCompute = false;
+FAutoConsoleVariableRef CVarSkinCacheAsyncCompute(
+	TEXT("r.SkinCache.AsyncCompute"),
+	GSkinCacheAsyncCompute,
+	TEXT(" 0: off\n")
+	TEXT(" 1: on\n"),
+	ECVF_RenderThreadSafe
+);
+
 int32 GNumDispatchesToCapture = 0;
 static FAutoConsoleVariableRef CVarGPUSkinCacheNumDispatchesToCapture(
 	TEXT("r.SkinCache.Capture"),
@@ -257,6 +266,8 @@ ENGINE_API bool GPUSkinCacheNeedsDuplicatedVertices()
 	return GAllowDupedVertsForRecomputeTangents == 0;
 #endif
 }
+
+RDG_REGISTER_BLACKBOARD_STRUCT(FGPUSkinCache::FTaskData);
 
 // determine if during DispatchUpdateSkinning caching should occur
 enum class EGPUSkinCacheDispatchFlags : uint8
@@ -1242,33 +1253,6 @@ FGPUSkinCache::FRWBuffersAllocation* FGPUSkinCache::TryAllocBuffer(FRHICommandLi
 
 DECLARE_GPU_STAT(GPUSkinCache);
 
-void FGPUSkinCache::TransitionAllToReadable(FRHICommandList& RHICmdList, TConstArrayView<FSkinCacheRWBuffer*> Buffers)
-{
-	constexpr ERHIAccess ReadState = ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask;
-
-	if (!Buffers.IsEmpty())
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(TransitionAllToReadable);
-		const uint32 NextTransitionFence = GetNextTransitionFence();
-
-		TArray<FRHITransitionInfo, SceneRenderingAllocator> UAVs;
-		UAVs.Reserve(Buffers.Num());
-		for (FSkinCacheRWBuffer* Buffer : Buffers)
-		{
-			if (!Buffer->UpdateFence(NextTransitionFence))
-			{
-				continue;
-			}
-
-			if (Buffer->AccessState != ReadState)
-			{
-				UAVs.Add(Buffer->UpdateAccessState(ReadState));
-			}
-		}
-		RHICmdList.Transition(UAVs, ERHIPipeline::Graphics, IsGPUSkinCacheRayTracingSupported() && !FRDGBuilder::IsImmediateMode() ? ERHIPipeline::All : ERHIPipeline::Graphics);
-	}
-}
-
 void FGPUSkinCache::TransitionBuffers(FRHICommandList& RHICmdList, TArray<FSkinCacheRWBuffer*>& Buffers, ERHIAccess ToState)
 {
 	if (!Buffers.IsEmpty())
@@ -1326,77 +1310,167 @@ void FGPUSkinCache::TransitionBufferUAVs(FRHICommandList& RHICmdList, const TArr
 	}
 }
 
-UE::Tasks::FTask FGPUSkinCache::BeginDispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask)
+ERHIPipeline FGPUSkinCache::GetDispatchPipeline(FRDGBuilder& GraphBuilder)
 {
-	check(!DispatchSetupTask.IsValid());
+	// Morph targets require the skeletal mesh updater to be able to support async compute.
+	extern bool GUseSkeletalMeshUpdater;
+	return GUseSkeletalMeshUpdater && GSkinCacheAsyncCompute && GraphBuilder.IsAsyncComputeEnabled() ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics;
+}
 
-	if (!GraphBuilder.IsParallelSetupEnabled())
+struct FGPUSkinCache::FTaskData
+{
+	FTaskData(FRDGBuilder& GraphBuilder)
+		: Pipeline(FGPUSkinCache::GetDispatchPipeline(GraphBuilder))
+		, bAsyncCommandList(GraphBuilder.IsParallelSetupEnabled() && !GNumDispatchesToCapture)
 	{
-		PrerequisitesTask.Wait();
-		SCOPED_GPU_STAT(GraphBuilder.RHICmdList, GPUSkinCache);
-		Dispatch(GraphBuilder.RHICmdList);
-		return {};
+		if (bAsyncCommandList)
+		{
+			RHICmdList = new FRHICommandList;
+
+			FRHICommandListScopedPipeline ScopedPipeline(GraphBuilder.RHICmdList, Pipeline);
+			GraphBuilder.RHICmdList.QueueAsyncCommandListSubmit(RHICmdList);
+		}
+		else
+		{
+			RHICmdList = &GraphBuilder.RHICmdList;
+		}
 	}
 
-	RDG_GPU_STAT_SCOPE(GraphBuilder, GPUSkinCache);
-	FDispatchSetupContext* SetupContext = GraphBuilder.AllocObject<FDispatchSetupContext>();
-	FRHICommandList* RHICmdListSetup = new FRHICommandList;
-
-	DispatchSetupTask = GraphBuilder.AddSetupTask([this, RHICmdListSetup, SetupContext]
+	void Begin()
 	{
-		RHICmdListSetup->SwitchPipeline(ERHIPipeline::Graphics);
-		DispatchSetupForeground(*RHICmdListSetup, *SetupContext);
+		OriginalPipeline = RHICmdList->SwitchPipeline(Pipeline);
+	}
 
-	}, PrerequisitesTask, UE::Tasks::ETaskPriority::High);
+	void End()
+	{
+		if (bAsyncCommandList)
+		{
+			RHICmdList->FinishRecording();
+		}
+		else
+		{
+			RHICmdList->SwitchPipeline(OriginalPipeline);
+		}
+	}
 
-	GraphBuilder.AddSetupTask([this, RHICmdListSetup, SetupContext]
+	TArray<FDispatchEntry> TangentDispatches;
+	TArray<FSortedDispatchEntry> SortedDispatches;
+	FRHICommandList* RHICmdList = nullptr;
+
+	struct
+	{
+		TArray<FSkinCacheRWBuffer*> FinalRead;
+
+		struct
+		{
+			TArray<FSkinCacheRWBuffer*> Write;
+			TArray<FRHIUnorderedAccessView*> Overlap;
+
+		} Skinning;
+
+		struct
+		{
+			TArray<FSkinCacheRWBuffer*> Write;
+			TArray<FSkinCacheRWBuffer*> Read;
+
+		} RecomputeTangents;
+
+	} Transitions;
+
+	UE::Tasks::FTask SetupTask;
+	ERHIPipeline Pipeline = ERHIPipeline::Graphics;
+	ERHIPipeline OriginalPipeline = ERHIPipeline::Graphics;
+	const FRHITransition* AsyncComputeTransition = nullptr;
+	bool bAsyncCommandList = false;
+	bool bWaitPassAdded = false;
+	bool bSignalPassAdded = false;
+};
+
+UE::Tasks::FTask FGPUSkinCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask)
+{
+	FTaskData* TaskData = &GraphBuilder.Blackboard.Create<FTaskData>(GraphBuilder);
+
+	TaskData->SetupTask = GraphBuilder.AddSetupTask([this, TaskData]
+	{
+		TaskData->Begin();
+		DispatchPassSetup(*TaskData);
+
+	}, PrerequisitesTask, UE::Tasks::ETaskPriority::High, TaskData->bAsyncCommandList);
+
+	GraphBuilder.AddSetupTask([this, TaskData]
 	{
 		FTaskTagScope TagScope(ETaskTag::EParallelRenderingThread);
-		DispatchSetupBackground(*RHICmdListSetup, *SetupContext);
-		DispatchPassExecute(*RHICmdListSetup, *SetupContext);
-		RHICmdListSetup->FinishRecording();
+		DispatchPassExecute(*TaskData);
+		TaskData->End();
 
-	}, DispatchSetupTask, UE::Tasks::ETaskPriority::BackgroundHigh);
+	}, TaskData->SetupTask, UE::Tasks::ETaskPriority::BackgroundHigh, TaskData->bAsyncCommandList);
 
-	GraphBuilder.RHICmdList.QueueAsyncCommandListSubmit(RHICmdListSetup);
-	GraphBuilder.AddPostExecuteCallback([this] { DispatchSetupTask = {}; });
-
-	return DispatchSetupTask;
-}
-
-void FGPUSkinCache::EndDispatch(FRDGBuilder& GraphBuilder)
-{
-	// TODO: Async Compute
-}
-
-void FGPUSkinCache::Dispatch(FRHICommandList& RHICmdList)
-{
-	check(!DispatchSetupTask.IsValid());
-
-	if (!BatchDispatches.IsEmpty())
+	if (TaskData->Pipeline == ERHIPipeline::AsyncCompute)
 	{
-		FGPUSkinCache::FDispatchSetupContext Context;
-		DispatchSetupForeground(RHICmdList, Context);
-		DispatchSetupBackground(RHICmdList, Context);
-		DispatchPassExecute(RHICmdList, Context);
-		BatchDispatches.Reset();
+		GraphBuilder.AddPostExecuteCallback([TaskData, &RHICmdList = GraphBuilder.RHICmdList]
+		{
+			checkf(TaskData->bWaitPassAdded, TEXT("FGPUSkinCache::AddAsyncComputeWait was never called!"));
+		});
+	}
+
+	return TaskData->SetupTask;
+}
+
+void FGPUSkinCache::AddAsyncComputeSignal(FRDGBuilder& GraphBuilder)
+{
+	FTaskData* TaskData = GraphBuilder.Blackboard.GetMutable<FTaskData>();
+
+	if (TaskData && !TaskData->bSignalPassAdded && TaskData->Pipeline == ERHIPipeline::AsyncCompute)
+	{
+		AddPass(GraphBuilder, RDG_EVENT_NAME("GPUSkinCache_AsyncComputeSignal"), [] (FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			RHICmdList.Transition({}, ERHIPipeline::Graphics, ERHIPipeline::AsyncCompute);
+		});
+		TaskData->bSignalPassAdded = true;
 	}
 }
 
-void FGPUSkinCache::DispatchSetupForeground(FRHICommandList& RHICmdList, FDispatchSetupContext& Context)
+void FGPUSkinCache::AddAsyncComputeWait(FRDGBuilder& GraphBuilder)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(GPUSkinCache_SetupDispatch);
+	FTaskData* TaskData = GraphBuilder.Blackboard.GetMutable<FTaskData>();
+
+	if (!TaskData)
+	{
+		return;
+	}
+
+	if (TaskData->SetupTask.IsValid())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FGPUSkinCache::EndDispatch);
+		TaskData->SetupTask.Wait();
+		TaskData->SetupTask = {};
+	}
+
+	if (!TaskData->bWaitPassAdded && TaskData->Pipeline == ERHIPipeline::AsyncCompute)
+	{
+		AddPass(GraphBuilder, RDG_EVENT_NAME("GPUSkinCache_AsyncComputeWait"), [TaskData](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			check(TaskData->AsyncComputeTransition);
+			RHICmdList.EndTransition(TaskData->AsyncComputeTransition);
+		});
+		TaskData->bWaitPassAdded = true;
+	}
+}
+
+void FGPUSkinCache::DispatchPassSetup(FTaskData& TaskData)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGPUSkinCache::DispatchPassSetup);
 
 	const int32 NumDispatches = BatchDispatches.Num();
 
-	Context.TangentDispatches.Reserve(NumDispatches);
-	Context.Transitions.FinalRead.Reserve(NumDispatches * NUM_BUFFERS);
-	Context.Transitions.Skinning.Write.Reserve(NumDispatches * NUM_BUFFERS);
-	Context.Transitions.RecomputeTangents.Read.Reserve(NumDispatches * 2);
+	TaskData.TangentDispatches.Reserve(NumDispatches);
+	TaskData.Transitions.FinalRead.Reserve(NumDispatches * NUM_BUFFERS);
+	TaskData.Transitions.Skinning.Write.Reserve(NumDispatches * NUM_BUFFERS);
+	TaskData.Transitions.RecomputeTangents.Read.Reserve(NumDispatches * 2);
 
 	if (GRecomputeTangentsParallelDispatch)
 	{
-		Context.Transitions.RecomputeTangents.Write.Reserve(NumDispatches);
+		TaskData.Transitions.RecomputeTangents.Write.Reserve(NumDispatches);
 	}
 
 	struct
@@ -1435,8 +1509,8 @@ void FGPUSkinCache::DispatchSetupForeground(FRHICommandList& RHICmdList, FDispat
 				DispatchData.PositionBuffer = DispatchData.PositionTracker.AllocateUnused(BoneBuffer, CurrentRevision, DispatchData.PreviousPositionBuffer);
 				DispatchData.DispatchFlags |= EGPUSkinCacheDispatchFlags::Position;
 
-				Context.Transitions.Skinning.Write.Emplace(DispatchData.PositionBuffer);
-				Context.Transitions.FinalRead.Emplace(DispatchData.PositionBuffer);
+				TaskData.Transitions.Skinning.Write.Emplace(DispatchData.PositionBuffer);
+				TaskData.Transitions.FinalRead.Emplace(DispatchData.PositionBuffer);
 			}
 
 			if (!DispatchData.PreviousPositionBuffer)
@@ -1444,8 +1518,8 @@ void FGPUSkinCache::DispatchSetupForeground(FRHICommandList& RHICmdList, FDispat
 				DispatchData.PreviousPositionBuffer = DispatchData.PositionTracker.AllocateUnused(PreviousBoneBuffer, PreviousRevision, DispatchData.PositionBuffer);
 				DispatchData.DispatchFlags |= EGPUSkinCacheDispatchFlags::PositionPrevious;
 
-				Context.Transitions.Skinning.Write.Emplace(DispatchData.PreviousPositionBuffer);
-				Context.Transitions.FinalRead.Emplace(DispatchData.PreviousPositionBuffer);
+				TaskData.Transitions.Skinning.Write.Emplace(DispatchData.PreviousPositionBuffer);
+				TaskData.Transitions.FinalRead.Emplace(DispatchData.PreviousPositionBuffer);
 			}
 		}
 		else
@@ -1453,8 +1527,8 @@ void FGPUSkinCache::DispatchSetupForeground(FRHICommandList& RHICmdList, FDispat
 			DispatchData.PositionBuffer = &DispatchData.PositionTracker.Allocation->GetPositionBuffer();
 			DispatchData.DispatchFlags |= EGPUSkinCacheDispatchFlags::Position;
 
-			Context.Transitions.Skinning.Write.Emplace(DispatchData.PositionBuffer);
-			Context.Transitions.FinalRead.Emplace(DispatchData.PositionBuffer);
+			TaskData.Transitions.Skinning.Write.Emplace(DispatchData.PositionBuffer);
+			TaskData.Transitions.FinalRead.Emplace(DispatchData.PositionBuffer);
 		}
 
 		check(DispatchData.PreviousPositionBuffer != DispatchData.PositionBuffer);
@@ -1469,20 +1543,20 @@ void FGPUSkinCache::DispatchSetupForeground(FRHICommandList& RHICmdList, FDispat
 			{
 				DispatchData.DispatchFlags |= EGPUSkinCacheDispatchFlags::RecomputeTangents;
 
-				Context.Transitions.Skinning.Write.Emplace(DispatchData.IntermediateTangentBuffer);
-				Context.Transitions.RecomputeTangents.Read.Emplace(DispatchData.IntermediateTangentBuffer);
-				Context.Transitions.RecomputeTangents.Read.Emplace(DispatchData.PositionBuffer);
+				TaskData.Transitions.Skinning.Write.Emplace(DispatchData.IntermediateTangentBuffer);
+				TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.IntermediateTangentBuffer);
+				TaskData.Transitions.RecomputeTangents.Read.Emplace(DispatchData.PositionBuffer);
 
 				if (GRecomputeTangentsParallelDispatch)
 				{
-					Context.Transitions.RecomputeTangents.Write.Add(DispatchData.GetIntermediateAccumulatedTangentBuffer());
+					TaskData.Transitions.RecomputeTangents.Write.Add(DispatchData.GetIntermediateAccumulatedTangentBuffer());
 				}
 
-				Context.TangentDispatches.Emplace(DispatchItem);
+				TaskData.TangentDispatches.Emplace(DispatchItem);
 			}
 
-			Context.Transitions.Skinning.Write.Emplace(DispatchData.TangentBuffer);
-			Context.Transitions.FinalRead.Emplace(DispatchData.TangentBuffer);
+			TaskData.Transitions.Skinning.Write.Emplace(DispatchData.TangentBuffer);
+			TaskData.Transitions.FinalRead.Emplace(DispatchData.TangentBuffer);
 		}
 
 		int32 NumBuffers = 0;
@@ -1507,7 +1581,7 @@ void FGPUSkinCache::DispatchSetupForeground(FRHICommandList& RHICmdList, FDispat
 	{
 		for (FGPUSkinCacheEntry* SkinCacheEntry : PendingProcessRTGeometryEntries)
 		{
-			ProcessRayTracingGeometryToUpdate(RHICmdList, SkinCacheEntry);
+			ProcessRayTracingGeometryToUpdate(*TaskData.RHICmdList, SkinCacheEntry);
 		}
 
 		PendingProcessRTGeometryEntries.Reset();
@@ -1515,24 +1589,26 @@ void FGPUSkinCache::DispatchSetupForeground(FRHICommandList& RHICmdList, FDispat
 #endif
 }
 
-void FGPUSkinCache::DispatchSetupBackground(FRHICommandList& RHICmdList, FDispatchSetupContext& Context)
+void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 {
-	int32 BatchCount = BatchDispatches.Num();
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGPUSkinCache::DispatchPassExecute);
 
-	if (!BatchCount)
-	{
-		return;
-	}
+	const int32 BatchCount = BatchDispatches.Num();
+	INC_DWORD_STAT_BY(STAT_GPUSkinCache_TotalNumChunks, BatchCount);
+	FRHICommandList& RHICmdList = *TaskData.RHICmdList;
 
-	Context.SortedDispatches.Reserve(BatchCount);
+	bool bCapture = BatchCount > 0 && GNumDispatchesToCapture > 0;
+	RenderCaptureInterface::FScopedCapture RenderCapture(bCapture, &RHICmdList);
+	GNumDispatchesToCapture -= bCapture ? 1 : 0;
+	TaskData.SortedDispatches.Reserve(BatchCount);
+
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BuildSortedDispatchList);
-
 		int32 NumRayTracingDispatches = 0;
 
-		for (int32 i = 0; i < BatchCount; ++i)
+		for (int32 BatchIndex = 0; BatchIndex < BatchCount; ++BatchIndex)
 		{
-			FDispatchEntry& DispatchItem = BatchDispatches[i];
+			FDispatchEntry& DispatchItem = BatchDispatches[BatchIndex];
 			FGPUSkinCacheEntry* Entry = DispatchItem.SkinCacheEntry;
 			int32 Section = DispatchItem.Section;
 			FGPUSkinCacheEntry::FSectionDispatchData& DispatchData = Entry->DispatchData[Section];
@@ -1555,13 +1631,13 @@ void FGPUSkinCache::DispatchSetupBackground(FRHICommandList& RHICmdList, FDispat
 					static_cast<int32>(bUse16BitBoneIndex),
 					Entry->BoneInfluenceType,
 					DispatchData.SkinType);
-				SortedEntry.BatchIndex = i;
+				SortedEntry.BatchIndex = BatchIndex;
 
-				Context.SortedDispatches.Add(SortedEntry);
+				TaskData.SortedDispatches.Add(SortedEntry);
 			}
 		}
 
-		Algo::Sort(Context.SortedDispatches, [](const FSortedDispatchEntry& A, const FSortedDispatchEntry& B)
+		Algo::Sort(TaskData.SortedDispatches, [](const FSortedDispatchEntry& A, const FSortedDispatchEntry& B)
 		{
 			if (A.ShaderIndex != B.ShaderIndex)
 			{
@@ -1571,8 +1647,6 @@ void FGPUSkinCache::DispatchSetupBackground(FRHICommandList& RHICmdList, FDispat
 		});
 	}
 
-	TransitionBufferUAVs(RHICmdList, Context.Transitions.Skinning.Write, Context.Transitions.Skinning.Overlap);
-
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateVertexFactoryDeclarations);
 
@@ -1581,24 +1655,13 @@ void FGPUSkinCache::DispatchSetupBackground(FRHICommandList& RHICmdList, FDispat
 			FDispatchEntry& DispatchItem = BatchDispatches[i];
 			if (DispatchItem.SkinCacheEntry->Mode == EGPUSkinCacheEntryMode::Raster)
 			{
-				DispatchItem.SkinCacheEntry->UpdateVertexFactoryDeclaration(RHICmdList, DispatchItem.Section);
+				DispatchItem.SkinCacheEntry->UpdateVertexFactoryDeclaration(*TaskData.RHICmdList, DispatchItem.Section);
 			}
 		}
 	}
-}
 
-void FGPUSkinCache::DispatchPassExecute(FRHICommandList& RHICmdList, FDispatchSetupContext& Context)
-{
-	const int32 BatchCount = BatchDispatches.Num();
-
-	INC_DWORD_STAT_BY(STAT_GPUSkinCache_TotalNumChunks, BatchCount);
-	TRACE_CPUPROFILER_EVENT_SCOPE(FGPUSkinCache::DoDispatch);
-
-	bool bCapture = BatchCount > 0 && GNumDispatchesToCapture > 0;
-	RenderCaptureInterface::FScopedCapture RenderCapture(bCapture, &RHICmdList);
-	GNumDispatchesToCapture -= bCapture ? 1 : 0;
-
-	RHICmdList.BeginUAVOverlap(Context.Transitions.Skinning.Overlap);
+	TransitionBufferUAVs(*TaskData.RHICmdList, TaskData.Transitions.Skinning.Write, TaskData.Transitions.Skinning.Overlap);
+	RHICmdList.BeginUAVOverlap(TaskData.Transitions.Skinning.Overlap);
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GPUSkinCache_UpdateSkinningBatches);
@@ -1614,8 +1677,8 @@ void FGPUSkinCache::DispatchPassExecute(FRHICommandList& RHICmdList, FDispatchSe
 		SKIN_CACHE_SHADER_ALL();
 #undef SKIN_CACHE_SHADER
 
-		int32 SortedCount = Context.SortedDispatches.Num();
-		for (const FSortedDispatchEntry& SortedEntry : Context.SortedDispatches)
+		int32 SortedCount = TaskData.SortedDispatches.Num();
+		for (const FSortedDispatchEntry& SortedEntry : TaskData.SortedDispatches)
 		{
 			if (SortedEntry.ShaderIndex != LastShaderIndex)
 			{
@@ -1708,13 +1771,13 @@ void FGPUSkinCache::DispatchPassExecute(FRHICommandList& RHICmdList, FDispatchSe
 		}
 	}
 
-	RHICmdList.EndUAVOverlap(Context.Transitions.Skinning.Overlap);
+	RHICmdList.EndUAVOverlap(TaskData.Transitions.Skinning.Overlap);
 
-	if (!Context.Transitions.RecomputeTangents.Read.IsEmpty())
+	if (!TaskData.Transitions.RecomputeTangents.Read.IsEmpty())
 	{
 		TArray<FRHIUnorderedAccessView*> IntermediateAccumulatedTangentBuffersToOverlap;
-		TransitionBuffers(RHICmdList, Context.Transitions.RecomputeTangents.Read, ERHIAccess::SRVCompute);
-		TransitionBufferUAVs(RHICmdList, Context.Transitions.RecomputeTangents.Write, IntermediateAccumulatedTangentBuffersToOverlap);
+		TransitionBuffers(RHICmdList, TaskData.Transitions.RecomputeTangents.Read, ERHIAccess::SRVCompute);
+		TransitionBufferUAVs(RHICmdList, TaskData.Transitions.RecomputeTangents.Write, IntermediateAccumulatedTangentBuffersToOverlap);
 		RHICmdList.BeginUAVOverlap(IntermediateAccumulatedTangentBuffersToOverlap);
 
 		{
@@ -1724,10 +1787,10 @@ void FGPUSkinCache::DispatchPassExecute(FRHICommandList& RHICmdList, FDispatchSe
 
 			if (GRecomputeTangentsParallelDispatch)
 			{
-				TangentBuffers.Reserve(Context.TangentDispatches.Num());
+				TangentBuffers.Reserve(TaskData.TangentDispatches.Num());
 			}
 
-			for (const FDispatchEntry& DispatchItem : Context.TangentDispatches)
+			for (const FDispatchEntry& DispatchItem : TaskData.TangentDispatches)
 			{
 				DispatchUpdateSkinTangentsTrianglePass(RHICmdList, DispatchItem.SkinCacheEntry, DispatchItem.Section, StagingBuffer);
 
@@ -1744,11 +1807,11 @@ void FGPUSkinCache::DispatchPassExecute(FRHICommandList& RHICmdList, FDispatchSe
 			if (GRecomputeTangentsParallelDispatch)
 			{
 				TArray<FRHIUnorderedAccessView*> TangentBuffersToOverlap;
-				TransitionBuffers(RHICmdList, Context.Transitions.RecomputeTangents.Write, ERHIAccess::UAVCompute);
+				TransitionBuffers(RHICmdList, TaskData.Transitions.RecomputeTangents.Write, ERHIAccess::UAVCompute);
 				TransitionBufferUAVs(RHICmdList, TangentBuffers, TangentBuffersToOverlap);
 				RHICmdList.BeginUAVOverlap(TangentBuffersToOverlap);
 
-				for (const FDispatchEntry& DispatchItem : Context.TangentDispatches)
+				for (const FDispatchEntry& DispatchItem : TaskData.TangentDispatches)
 				{
 					DispatchUpdateSkinTangentsVertexPass(RHICmdList, DispatchItem.SkinCacheEntry, DispatchItem.Section, StagingBuffer);
 				}
@@ -1760,7 +1823,43 @@ void FGPUSkinCache::DispatchPassExecute(FRHICommandList& RHICmdList, FDispatchSe
 		RHICmdList.EndUAVOverlap(IntermediateAccumulatedTangentBuffersToOverlap);
 	}
 
-	TransitionAllToReadable(RHICmdList, Context.Transitions.FinalRead);
+	TArray<FRHITransitionInfo, SceneRenderingAllocator> TransitionInfos;
+
+	if (!TaskData.Transitions.FinalRead.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TransitionAllToReadable);
+		const uint32 NextTransitionFence = GetNextTransitionFence();
+		const ERHIAccess ReadState = ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask;
+
+		TransitionInfos.Reserve(TaskData.Transitions.FinalRead.Num());
+		for (FSkinCacheRWBuffer* Buffer : TaskData.Transitions.FinalRead)
+		{
+			if (!Buffer->UpdateFence(NextTransitionFence))
+			{
+				continue;
+			}
+
+			if (Buffer->AccessState != ReadState)
+			{
+				TransitionInfos.Add(Buffer->UpdateAccessState(ReadState));
+			}
+		}
+
+		if (TaskData.Pipeline == ERHIPipeline::Graphics)
+		{
+			RHICmdList.Transition(TransitionInfos, ERHIPipeline::Graphics, IsGPUSkinCacheRayTracingSupported() && !FRDGBuilder::IsImmediateMode() ? ERHIPipeline::All : ERHIPipeline::Graphics);
+		}
+	}
+
+	// When async compute is enabled the transition also acts as the fence back to the graphics pipe.
+	if (TaskData.Pipeline == ERHIPipeline::AsyncCompute)
+	{
+		TaskData.AsyncComputeTransition = RHICreateTransition({ ERHIPipeline::AsyncCompute, ERHIPipeline::All, ERHITransitionCreateFlags::None, TransitionInfos });
+		RHICmdList.BeginTransition(TaskData.AsyncComputeTransition);
+		RHICmdList.EndTransition(TaskData.AsyncComputeTransition);
+		RHICmdList.SetTrackedAccess(TransitionInfos);
+	}
+
 	BatchDispatches.Reset();
 }
 
@@ -2179,24 +2278,11 @@ void FGPUSkinCache::InvalidateAllEntries()
 	SET_MEMORY_STAT(STAT_GPUSkinCache_TangentsIntermediateMemUsed, 0);
 }
 
-FGPUSkinCacheEntry const* FGPUSkinCache::GetSkinCacheEntry(uint32 ComponentId) const
-{
-	for (FGPUSkinCacheEntry* Entry : Entries)
-	{
-		if (Entry && Entry->GPUSkin && Entry->GPUSkin->GetComponentId() == ComponentId)
-		{
-			return Entry;
-		}
-	}
-	return nullptr;
-}
-
 FRWBuffer* FGPUSkinCache::GetPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex)
 {
 	if (Entry)
 	{
-		Entry->SkinCache->WaitForDispatchSetupTask();
-		Entry->SkinCache->EndDispatch(GraphBuilder);
+		Entry->SkinCache->AddAsyncComputeWait(GraphBuilder);
 		FGPUSkinCacheEntry::FSectionDispatchData const& DispatchData = Entry->GetDispatchData()[SectionIndex];
 		FSkinCacheRWBuffer* SkinCacheRWBuffer = DispatchData.PositionBuffer;
 		return SkinCacheRWBuffer != nullptr ? &SkinCacheRWBuffer->Buffer : nullptr;
@@ -2208,8 +2294,7 @@ FRWBuffer* FGPUSkinCache::GetPreviousPositionBuffer(FRDGBuilder& GraphBuilder, F
 {
 	if (Entry)
 	{
-		Entry->SkinCache->WaitForDispatchSetupTask();
-		Entry->SkinCache->EndDispatch(GraphBuilder);
+		Entry->SkinCache->AddAsyncComputeWait(GraphBuilder);
 		FGPUSkinCacheEntry::FSectionDispatchData const& DispatchData = Entry->GetDispatchData()[SectionIndex];
 		FSkinCacheRWBuffer* SkinCacheRWBuffer = DispatchData.PreviousPositionBuffer;
 		return SkinCacheRWBuffer != nullptr ? &SkinCacheRWBuffer->Buffer : nullptr;
@@ -2221,23 +2306,12 @@ FRWBuffer* FGPUSkinCache::GetTangentBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCa
 {
 	if (Entry)
 	{
-		Entry->SkinCache->WaitForDispatchSetupTask();
-		Entry->SkinCache->EndDispatch(GraphBuilder);
+		Entry->SkinCache->AddAsyncComputeWait(GraphBuilder);
 		FGPUSkinCacheEntry::FSectionDispatchData const& DispatchData = Entry->GetDispatchData()[SectionIndex];
 		FSkinCacheRWBuffer* SkinCacheRWBuffer = DispatchData.TangentBuffer;
 		return SkinCacheRWBuffer != nullptr ? &SkinCacheRWBuffer->Buffer : nullptr;
 	}
 	return nullptr;
-}
-
-void FGPUSkinCache::WaitForDispatchSetupTask()
-{
-	if (DispatchSetupTask.IsValid())
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FGPUSkinCache::WaitForDispatchSetupTask);
-		DispatchSetupTask.Wait();
-		DispatchSetupTask = {};
-	}
 }
 
 void FGPUSkinCache::UpdateSkinWeightBuffer(FGPUSkinCacheEntry* Entry)
