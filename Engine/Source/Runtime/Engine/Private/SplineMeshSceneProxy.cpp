@@ -383,7 +383,21 @@ void FNaniteSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInsta
 		return;
 	}
 
-	return Nanite::FSceneProxy::GetDynamicRayTracingInstances(Collector);
+	const bool bAlwaysUpdate = CombinedMaterialRelevance.bUsesWorldPositionOffset || (CVarRayTracingSplineMeshesForceUpdate.GetValueOnRenderThread() != 0);
+
+	FRWBuffer* DynamicVertexBuffer = &RayTracingDynamicVertexBuffer;
+	if (bAlwaysUpdate)
+	{
+		// if updating every frame release memory and use shared VB
+		DynamicVertexBuffer->Release();
+		DynamicVertexBuffer = nullptr;
+	}	
+
+	bUpdateRayTracingGeometry |= bAlwaysUpdate;
+
+	Nanite::FSceneProxy::GetDynamicRayTracingInstances_Internal(Collector, DynamicVertexBuffer, bUpdateRayTracingGeometry);
+
+	bUpdateRayTracingGeometry = false;
 }
 
 void FNaniteSplineMeshSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshBatch>& OutMaterials) const

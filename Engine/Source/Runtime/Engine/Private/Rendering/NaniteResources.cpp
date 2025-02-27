@@ -1850,6 +1850,16 @@ void FSceneProxy::ReleaseDynamicRayTracingGeometries()
 
 void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
 {
+	if (CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0)
+	{
+		return;
+	}
+
+	return GetDynamicRayTracingInstances_Internal(Collector, nullptr, true);
+}
+
+void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceCollector& Collector, FRWBuffer* DynamicVertexBuffer, bool bUpdateRayTracingGeometry)
+{
 #if DO_CHECK
 	// TODO: Once workaround below is removed we should check bDynamicRayTracingGeometry here 
 	if (!ensureMsgf(IsRayTracingRelevant() && bSupportRayTracing && bHasRayTracingRepresentation,
@@ -1866,12 +1876,7 @@ void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Co
 	if (!bDynamicRayTracingGeometry)
 	{
 		return;
-	}
-
-	if (CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0)
-	{
-		return;
-	}
+	}	
 
 	checkf(!DynamicRayTracingGeometries.IsEmpty(), TEXT("Proxy should have entries in DynamicRayTracingGeometries when using the GetDynamicRayTracingInstances() code path."));
 
@@ -1899,6 +1904,14 @@ void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Co
 		}
 
 		DynamicRayTracingGeometry = &DynamicRayTracingGeometries[ValidLODIndex];
+
+		const bool bNeedsUpdate = bUpdateRayTracingGeometry
+			|| (DynamicRayTracingGeometry->DynamicGeometrySharedBufferGenerationID != FRayTracingGeometry::NonSharedVertexBuffers) // was using shared VB but won't use it anymore so update once
+			|| !DynamicRayTracingGeometry->IsValid()
+			|| DynamicRayTracingGeometry->IsEvicted()
+			|| DynamicRayTracingGeometry->GetRequiresBuild();
+
+		bUpdateRayTracingGeometry = bNeedsUpdate;
 	}
 
 	// Setup a new instance
@@ -1944,12 +1957,9 @@ void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Co
 
 	RayTracingInstance.MaterialsView = CachedRayTracingMaterials;
 
-	if (bUseDynamicGeometry)
+	if (bUseDynamicGeometry && bUpdateRayTracingGeometry)
 	{
 		const uint32 NumVertices = RayTracingLOD.VertexBuffers->PositionVertexBuffer.GetNumVertices();
-
-		// Use the shared vertex buffer - needs to be updated every frame
-		FRWBuffer* VertexBuffer = nullptr;
 
 		Collector.AddRayTracingGeometryUpdate(
 			FRayTracingDynamicGeometryUpdateParams
@@ -1960,7 +1970,7 @@ void FSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Co
 				NumVertices * (uint32)sizeof(FVector3f),
 				DynamicRayTracingGeometry->Initializer.TotalPrimitiveCount,
 				DynamicRayTracingGeometry,
-				VertexBuffer,
+				DynamicVertexBuffer,
 				true
 			}
 		);

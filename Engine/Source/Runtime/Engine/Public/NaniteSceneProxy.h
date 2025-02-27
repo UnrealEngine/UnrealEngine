@@ -529,6 +529,7 @@ protected:
 	ENGINE_API int32 GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode RayTracingMode) const;
 	ENGINE_API virtual void SetupRayTracingMaterials(int32 LODIndex, TArray<FMeshBatch>& OutMaterials) const;
 	ENGINE_API virtual void SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshBatch>& OutMaterials) const;
+	ENGINE_API void GetDynamicRayTracingInstances_Internal(FRayTracingInstanceCollector& Collector, FRWBuffer* DynamicVertexBuffer = nullptr, bool bUpdateRayTracingGeometry = true);
 #endif // RHI_RAYTRACING
 
 #if RHI_RAYTRACING || NANITE_ENABLE_DEBUG_RENDERING
