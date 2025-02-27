@@ -309,7 +309,7 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 
 	// Move buffered data into the TPBDRigidParticle without triggering invalidation of the physics state.
 	Chaos::FPBDRigidParticle* Rigid = Particle ? Particle->CastToRigidParticle() : nullptr;
-	if(Rigid)
+	if (Rigid)
 	{
 		bool bNeedUpdateShapeBounds = bPullPhysicsStateForceUpdateBounds;
 		// Note that kinematics should either be updated here (following simulation), or when the
@@ -331,20 +331,35 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 			}
 			check(InterpData);
 			
-			FReal MaxErrorCorrection = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionBeforeSnapping;
+
+			const FReal ErrorDistanceSqr = Error->ErrorX.SizeSquared();
 			FReal ErrorCorrectionDuration = RenderInterpolationCVars::RenderInterpErrorCorrectionDuration;
+			FReal MaxErrorCorrection = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionBeforeSnapping;
+			FReal MaxErrorDesyncTime = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionDesyncTimeBeforeSnapping;
 			if (FErrorInterpolationSettings * ErrorSettings = InterpData->GetErrorInterpolationSettings())
 			{
-				MaxErrorCorrection = ErrorSettings->MaximumErrorCorrectionBeforeSnapping;
 				ErrorCorrectionDuration = ErrorSettings->ErrorCorrectionDuration;
+				MaxErrorCorrection = ErrorSettings->MaximumErrorCorrectionBeforeSnapping;
+				MaxErrorDesyncTime = ErrorSettings->MaximumErrorCorrectionDesyncTimeBeforeSnapping;
 			}
+			MaxErrorCorrection = MaxErrorCorrection * MaxErrorCorrection; // Square the value
+
+			auto VelocitySnapLimitHelper = [ErrorDistanceSqr, MaxErrorDesyncTime](const FVec3& Velocity) -> const bool
+			{
+				if (MaxErrorDesyncTime <= 0.0)
+				{
+					return false;
+				}
+				return ErrorDistanceSqr < (Velocity * MaxErrorDesyncTime).SizeSquared();
+			};
 
 			// If error is within interpolation limit, set the number of physics frames to interpolate over, else leave at 0 frames to instantly correct the error.
 			int32 RenderInterpErrorCorrectionDurationTicks = 0;
-			if (Error->ErrorX.SizeSquared() < (MaxErrorCorrection * MaxErrorCorrection))
+			if (ErrorDistanceSqr < MaxErrorCorrection || VelocitySnapLimitHelper(Rigid->V()) || VelocitySnapLimitHelper(PullData.V) || (NextPullData && VelocitySnapLimitHelper(NextPullData->V)))
 			{
 				RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
 			}
+
 			InterpData->AccumlateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
 			
 			const int32 RenderInterpErrorVelocitySmoothingDurationTicks = FMath::FloorToInt32(RenderInterpolationCVars::RenderInterpErrorVelocitySmoothingDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks

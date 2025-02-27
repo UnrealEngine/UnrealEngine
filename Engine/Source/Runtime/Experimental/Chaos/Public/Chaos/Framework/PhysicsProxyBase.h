@@ -31,6 +31,7 @@ namespace RenderInterpolationCVars
 {
 	extern float RenderInterpErrorCorrectionDuration;
 	extern float RenderInterpMaximumErrorCorrectionBeforeSnapping;
+	extern float RenderInterpMaximumErrorCorrectionDesyncTimeBeforeSnapping;
 	extern float RenderInterpErrorVelocitySmoothingDuration;
 	extern float RenderInterpErrorDirectionalDecayMultiplier;
 	extern bool bRenderInterpErrorVelocityCorrection;
@@ -206,19 +207,24 @@ struct PhysicsProxyWrapper
 struct FErrorInterpolationSettings
 {
 	FErrorInterpolationSettings()
-		: ErrorCorrectionDuration(0.5f)
+		: ErrorCorrectionDuration(0.3f)
 		, MaximumErrorCorrectionBeforeSnapping(250.0f)
+		, MaximumErrorCorrectionDesyncTimeBeforeSnapping(0.6f)
 		, ErrorDirectionalDecayMultiplier(0.0f)
 	{}
 	~FErrorInterpolationSettings() { }
 
-	// How long in seconds to apply error correction over
+	/** How long in seconds to apply error correction over */
 	float ErrorCorrectionDuration;
 
-	// Maximum error correction in cm before we stop interpolating and snap to target
+	/** Maximum error correction distance before we stop interpolating and snap to target. */
 	float MaximumErrorCorrectionBeforeSnapping;
 
-	// Decay error offset in the direction that the physics object is moving, value is multiplier of projected offset direction, 0.25 means a 25% decay of the magnitude in the direction of physics travel. Deactivate by setting to 0
+	/** Time multiplied by the particles velocity to get the distance that error correction will be performed within without snapping, disable by setting a negative value
+	* NOTE: At lower velocities MaximumErrorCorrectionBeforeSnapping will act as a lowest distance clamp. */
+	float MaximumErrorCorrectionDesyncTimeBeforeSnapping;
+
+	/** Decay error offset in the direction that the physics object is moving, value is multiplier of projected offset direction, 0.25 means a 25 % decay of the magnitude in the direction of physics travel.Deactivate by setting to 0 */
 	float ErrorDirectionalDecayMultiplier;
 };
 

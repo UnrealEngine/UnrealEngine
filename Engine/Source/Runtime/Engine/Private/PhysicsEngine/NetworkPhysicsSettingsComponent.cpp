@@ -225,6 +225,7 @@ void FNetworkPhysicsSettingsResimulationErrorCorrection::ApplySettings_External(
 					FErrorInterpolationSettings& Settings = InterpolationError->GetOrCreateErrorInterpolationSettings();
 					Settings.ErrorCorrectionDuration = ResimErrorCorrectionDuration;
 					Settings.MaximumErrorCorrectionBeforeSnapping = ResimErrorMaximumDistanceBeforeSnapping;
+					Settings.MaximumErrorCorrectionDesyncTimeBeforeSnapping = ResimErrorMaximumDesyncTimeBeforeSnapping;
 					Settings.ErrorDirectionalDecayMultiplier = ResimErrorDirectionalDecayMultiplier;
 				}
 			};

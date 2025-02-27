@@ -251,8 +251,9 @@ struct FNetworkPhysicsSettingsResimulationErrorCorrection
 {
 	FNetworkPhysicsSettingsResimulationErrorCorrection()
 	: bOverrideResimErrorInterpolationSettings(0)
-	, ResimErrorCorrectionDuration(0.5f)
+	, ResimErrorCorrectionDuration(0.3f)
 	, ResimErrorMaximumDistanceBeforeSnapping(250.0f)
+	, ResimErrorMaximumDesyncTimeBeforeSnapping(0.6f)
 	, ResimErrorDirectionalDecayMultiplier(0.0f)
 	{};
 
@@ -262,19 +263,24 @@ struct FNetworkPhysicsSettingsResimulationErrorCorrection
 	void ApplySettings_External(Chaos::FPhysicsObjectHandle PhysicsObject);
 
 	/** Enable override for post-resimulation error correction settings during render interpolation
-	* NOTE: This currently does not work if the experimental p.RenderInterp.ErrorVelocityCorrection CVar is set to true (false by default).*/
+	* NOTE: This currently does not work if the experimental p.RenderInterp.ErrorVelocityCorrection CVar is set to true (false by default) */
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides")
 	uint32 bOverrideResimErrorInterpolationSettings : 1;
 
-	// Overrides CVar: p.RenderInterp.ErrorCorrectionDuration -- How long in seconds to apply error correction over
+	/** Overrides CVar: p.RenderInterp.ErrorCorrectionDuration -- How long in seconds to apply error correction over */
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "0.0", UIMin = "0.0"))
 	float ResimErrorCorrectionDuration;
 
-	// Overrides CVar: p.RenderInterp.MaximumErrorCorrectionBeforeSnapping -- Maximum error correction in cm before we stop interpolating and snap to target
+	/** Overrides CVar : p.RenderInterp.MaximumErrorCorrectionBeforeSnapping -- Maximum error correction in cm before we stop interpolating and snap to target */
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "0.0", UIMin = "0.0"))
 	float ResimErrorMaximumDistanceBeforeSnapping;
 
-	// Overrides CVar: p.RenderInterp.DirectionalDecayMultiplier -- Decay error offset in the direction that the physics object is moving, value is multiplier of projected offset direction, 0.25 means a 25% decay of the magnitude in the direction of physics travel. Deactivate by setting to 0..
+	/** Overrides CVar: p.RenderInterp.MaximumErrorCorrectionDesyncTimeBeforeSnapping -- Time multiplied by the particles velocity to get the distance that error correction will be performed within without snapping, disable by setting a negative value
+	* NOTE: ResimErrorMaximumDistanceBeforeSnapping will act as a lowest distance clamp. */
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "-1.0", UIMin = "-1.0"))
+	float ResimErrorMaximumDesyncTimeBeforeSnapping;
+
+	/** Overrides CVar: p.RenderInterp.DirectionalDecayMultiplier -- Decay error offset in the direction that the physics object is moving, value is multiplier of projected offset direction, 0.25 means a 25 % decay of the magnitude in the direction of physics travel.Deactivate by setting to 0 */
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "0.0", UIMin = "0.0", ClampMax = "1.0", UIMax = "1.0"))
 	float ResimErrorDirectionalDecayMultiplier;
 };
