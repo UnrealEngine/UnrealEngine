@@ -697,7 +697,7 @@ void PathTracingKernel(
 		Ray.Origin = Payload.TranslatedWorldPos;
 		Ray.Direction = MaterialSample.Direction;
 		Ray.TMin = 0;
-		Ray.TMax = POSITIVE_INFINITY;
+		Ray.TMax = RAY_DEFAULT_T_MAX;
 		ApplyRayBias(Ray.Origin, Payload.HitT, MaterialSample.PositionBiasSign * Payload.WorldGeoNormal);
 
 		if (ApproximateCaustics)

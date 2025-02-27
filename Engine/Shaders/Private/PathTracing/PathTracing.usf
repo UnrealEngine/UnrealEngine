@@ -58,7 +58,7 @@ FPathState LoadPathStateData(uint Index)
 	Output.Ray.Origin = Data.RayOrigin;
 	Output.Ray.Direction = Data.RayDirection;
 	Output.Ray.TMin = 0;
-	Output.Ray.TMax = POSITIVE_INFINITY;
+	Output.Ray.TMax = RAY_DEFAULT_T_MAX;
 	Output.PathThroughput = Data.PathThroughput;
 	Output.PackedRoughnessSigma = Data.PackedRoughnessSigma;
 	return Output;

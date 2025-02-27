@@ -469,6 +469,9 @@ float3 UnpackNormalFromUInt32(uint PackedNormal)
 	return WorldNormal;
 }
 
+// Recommended default value for TMax for rays that should traverse the largest possible distance
+#define RAY_DEFAULT_T_MAX (FLOAT_MAX)
+
 #if !COMPUTESHADER || PLATFORM_SUPPORTS_INLINE_RAY_TRACING
 
 struct FRayDesc
@@ -517,7 +520,7 @@ FRayDesc CreatePrimaryRay(float2 UV)
 	// extract far plane (ortho only, so ignore distinction between T and Z)
 	float4 Back = mul(float4(0, 0, 0, 1), View.ClipToView);
 	Ray.TMin = 0;
-	Ray.TMax = Back.w > 0 ? (Back.z / Back.w - View.NearPlane) : asfloat(0x7f800000 - 1);
+	Ray.TMax = Back.w > 0 ? (Back.z / Back.w - View.NearPlane) : RAY_DEFAULT_T_MAX;
 
 	return Ray;
 }

@@ -343,7 +343,7 @@ PathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 					ShadowRay.Origin = TranslatedWorldPos;
 					ShadowRay.Direction = MaterialSample.Direction;
 					ShadowRay.TMin = 0;
-					ShadowRay.TMax = POSITIVE_INFINITY;
+					ShadowRay.TMax = RAY_DEFAULT_T_MAX;
 
 					ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, PackedPayload.UnpackWorldGeoNormal());
 

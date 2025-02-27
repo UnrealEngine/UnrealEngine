@@ -30,10 +30,10 @@ float SkyLight_EstimateLight(
 
 FLightHit SkyLight_TraceLight(FRayDesc Ray, int LightId)
 {
-	if (Ray.TMax == POSITIVE_INFINITY)
+	if (Ray.TMax == RAY_DEFAULT_T_MAX)
 	{
 		float4 Result = SkyLight_EvalLight(Ray.Direction);
-		return CreateLightHit(Result.xyz, Result.w, POSITIVE_INFINITY);
+		return CreateLightHit(Result.xyz, Result.w, RAY_DEFAULT_T_MAX);
 	}
 	return NullLightHit();
 }
@@ -46,7 +46,7 @@ FLightSample SkyLight_SampleLight(
 {
 #if PATHTRACING_SKY_MIS == 0
 	FSkyLightSample Sample = SkyLight_SampleLight(RandSample);
-	return CreateLightSample(Sample.Radiance / Sample.Pdf, Sample.Pdf, Sample.Direction, POSITIVE_INFINITY);
+	return CreateLightSample(Sample.Radiance / Sample.Pdf, Sample.Pdf, Sample.Direction, RAY_DEFAULT_T_MAX);
 #else
 	// account for the fact that with MIS compensation, we could have a 0 probability of choosing the sky
 	float SkyLightSamplingStrategyPdf = SkyLight_Estimate() > 0.0 ? 0.5 : 0.0;
@@ -84,7 +84,7 @@ FLightSample SkyLight_SampleLight(
 
 	float Pdf = lerp(CosinePdf, SkyLightPdf, SkyLightSamplingStrategyPdf);
 
-	return CreateLightSample(SkyLightRadiance / Pdf, Pdf, Direction, POSITIVE_INFINITY);
+	return CreateLightSample(SkyLightRadiance / Pdf, Pdf, Direction, RAY_DEFAULT_T_MAX);
 #endif
 }
 

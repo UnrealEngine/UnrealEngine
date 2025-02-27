@@ -10,7 +10,7 @@ DirectionalLight.usf: Light sampling functions for Directional light implementat
 
 FLightHit DirectionalLight_TraceLight(FRayDesc Ray, int LightId)
 {
-	if (Ray.TMax == POSITIVE_INFINITY) // we hit the background
+	if (Ray.TMax == RAY_DEFAULT_T_MAX) // we hit the background
 	{
 		float3 LightDirection = GetNormal(LightId);
 		float SinThetaMax = GetRadius(LightId); // Sin(Angle / 2)
@@ -27,7 +27,7 @@ FLightHit DirectionalLight_TraceLight(FRayDesc Ray, int LightId)
 			// that the overall illumination stays constant as the angle changes.
 			float SolidAngle = 2 * PI * OneMinusCosThetaMax;
 			float3 Radiance = GetColor(LightId) / SolidAngle;
-			return CreateLightHit(Radiance, 1.0 / SolidAngle, POSITIVE_INFINITY);
+			return CreateLightHit(Radiance, 1.0 / SolidAngle, RAY_DEFAULT_T_MAX);
 		}
 	}
 	return NullLightHit();
@@ -44,7 +44,7 @@ FLightSample DirectionalLight_SampleLight(
 	float3 Direction = TangentToWorld(DirAndPdf.xyz, GetNormal(LightId));
 
 	// Because the light is normalized by the solid angle, the radiance/pdf ratio is just the color
-	return CreateLightSample(GetColor(LightId), DirAndPdf.w, Direction, POSITIVE_INFINITY);
+	return CreateLightSample(GetColor(LightId), DirAndPdf.w, Direction, RAY_DEFAULT_T_MAX);
 }
 
 float DirectionalLight_EstimateLight(

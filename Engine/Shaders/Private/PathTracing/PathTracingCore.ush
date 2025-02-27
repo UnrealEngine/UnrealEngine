@@ -677,7 +677,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				LightHitPayload.ShadingModelID = SHADINGMODELID_UNLIT;
 				// light hits are fully transparent to match how the light loop works (the light surface does not cast a shadow)
 				LightHitPayload.BSDFOpacity = 1.0;
-				LightHitPayload.TransparencyColor = LightHit.HitT == POSITIVE_INFINITY ? 1.0 - BackgroundAlpha : 1.0;
+				LightHitPayload.TransparencyColor = LightHit.HitT == RAY_DEFAULT_T_MAX ? 1.0 - BackgroundAlpha : 1.0;
 				LightHitPayload.SetFrontFace();
 				PackedPayload = PackPathTracingPayload(LightHitPayload);
 			}
@@ -954,7 +954,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			AccumulateRadiance(PathState.Radiance, PathState.PathThroughput * PackedPayload.UnpackRadiance(), bIsCameraRay);
 		}
 
-		if (PackedPayload.HitT == POSITIVE_INFINITY)
+		if (PackedPayload.HitT == RAY_DEFAULT_T_MAX)
 		{
 			// if our hit was against an infinite light, exit now
 			break;
@@ -1822,7 +1822,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 						MaterialRay.Origin = TranslatedWorldPos;
 						MaterialRay.Direction = MaterialSample.Direction;
 						MaterialRay.TMin = 0.0;
-						MaterialRay.TMax = POSITIVE_INFINITY;
+						MaterialRay.TMax = RAY_DEFAULT_T_MAX;
 						FLightHit LightResult = TraceLight(MaterialRay, LightSampleLightId);
 						if (LightResult.IsHit())
 						{
@@ -2036,7 +2036,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	PathState.Ray.Origin = Payload.TranslatedWorldPos;
 	PathState.Ray.Direction = MaterialSample.Direction;
 	PathState.Ray.TMin = 0;
-	PathState.Ray.TMax = POSITIVE_INFINITY;
+	PathState.Ray.TMax = RAY_DEFAULT_T_MAX;
 	ApplyRayBias(PathState.Ray.Origin, Payload.HitT, MaterialSample.PositionBiasSign * Payload.WorldGeoNormal);
 
 	// enlarge roughness based on the chosen lobe roughness

@@ -16,7 +16,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingInitExtinctionCoefficientRG)
 	UpRay.Origin = PrimaryView.TranslatedWorldCameraOrigin;
 	UpRay.Direction = float3(0, 0, 1);
 	UpRay.TMin = 0.0;
-	UpRay.TMax = POSITIVE_INFINITY;
+	UpRay.TMax = RAY_DEFAULT_T_MAX;
 		
 	float3 StartingSigmaT = 0.0;
 	for (;;)
