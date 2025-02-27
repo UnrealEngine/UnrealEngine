@@ -53,6 +53,7 @@ private:
 	TArray<MIR::FValue*> Values;
 	TArray<MIR::FSetMaterialOutput*> Outputs[MIR::NumStages];
 	TArray<FError> Errors;
+	TArray<FString> Strings;
 	MIR::FBlock* RootBlock[MIR::NumStages];
 	FStatistics Statistics;
 	TMap<FMaterialParameterInfo, uint32> ParameterInfoToId;

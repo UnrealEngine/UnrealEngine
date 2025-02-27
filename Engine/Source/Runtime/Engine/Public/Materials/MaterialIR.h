@@ -359,7 +359,8 @@ struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput>
 // MIR instruction for external code declarations; See BaseMaterialExpressions.ini file.
 struct FExternalCode : TInstruction<VK_ExternalCode>
 {
-	const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration;
+	const TCHAR* HLSLCode;
+	bool bNoTokenSubstitution; // Whether to skip substution of abstract tokens like "<PREV>". Only true for custom nodes.
 };
 
 // Note: if you modify this enum, update the implementations of the

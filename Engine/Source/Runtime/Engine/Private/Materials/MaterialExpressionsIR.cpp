@@ -1102,4 +1102,35 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
 	}
 }
 
+void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Emitter)
+{
+	check(Property < MEVP_MAX);
+
+	const FMaterialExposedViewPropertyMeta& PropertyMeta = MaterialExternalCodeRegistry::Get().GetExternalViewPropertyCode(Property);
+
+	const bool bHasCustomInverseCode = PropertyMeta.InvPropertyCode != nullptr;
+
+	for (int32 OutputIndex = 0; OutputIndex < 2; ++OutputIndex)
+	{
+		const bool bInvProperty = OutputIndex == 1;
+
+		FString HLSLCode = bInvProperty && bHasCustomInverseCode ? PropertyMeta.InvPropertyCode : PropertyMeta.PropertyCode;
+		MIR::FTypePtr HLSLCodeType = MIR::FType::FromMaterialValueType(PropertyMeta.Type);
+
+		if (bInvProperty && !bHasCustomInverseCode)
+		{
+			// Fall back to compute the property's inverse from PropertyCode
+			Emitter.Output(OutputIndex,
+				Emitter.EmitOperator(MIR::BO_Divide,
+					Emitter.EmitConstantFloatScalar(1.0f),
+					Emitter.EmitExternalCode(HLSLCodeType, MoveTemp(HLSLCode))));
+		}
+		else
+		{
+			// @todo-laura.hermanns - old translator used CastToNonLWCIfDisabled(), but LWC not supported in MIR yet
+			Emitter.Output(OutputIndex, Emitter.EmitExternalCode(HLSLCodeType, MoveTemp(HLSLCode)));
+		}
+	}
+}
+
 #endif // WITH_EDITOR

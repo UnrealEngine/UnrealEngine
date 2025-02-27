@@ -400,8 +400,23 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerExternalCode(const MIR::FExternalCode* ExternalCode)
 	{
-		check(ExternalCode->ExternalCodeDeclaration != nullptr);
-		Printer.Buffer.Append(*ExternalCode->ExternalCodeDeclaration->Definition);
+		check(ExternalCode->HLSLCode != nullptr);
+
+		// Substitute placeholder tokens now unless disabled for custom nodes
+		if (ExternalCode->bNoTokenSubstitution)
+		{
+			Printer.Buffer.Append(ExternalCode->HLSLCode);
+		}
+		else
+		{
+			FString HLSLCode = ExternalCode->HLSLCode;
+
+			// @todo-laura.hermanns - Must be replaced as soon as this state is available in MIR::FExternalCode
+			constexpr bool bCompilingPreviousFrame = false;
+			HLSLCode.ReplaceInline(TEXT("<PREV>"), bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
+
+			Printer.Buffer.Append(MoveTemp(HLSLCode));
+		}
 	}
 
 	void LowerTextureObject(const MIR::FTextureObject* TextureObject)

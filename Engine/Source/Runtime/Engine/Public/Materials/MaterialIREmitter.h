@@ -161,6 +161,7 @@ public:
 	FValue* EmitBranch(FValue* Condition, FValue* True, FValue* False);
 	FValue* EmitConstruct(FTypePtr Type, FValue* Initializer);
 	FValue* EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType);
+	FValue* EmitExternalCode(FTypePtr Type, FString InHLSLCode, bool bNoTokenSubstitution = false);
 	FValue* EmitExternalCode(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration);
 
 	/* Types */
@@ -186,6 +187,8 @@ private:
 	FEmitter() {}
 
 	void Initialize();
+
+	const TCHAR* AllocateModuleString(FString InString);
 
 	struct FValueKeyFuncs : DefaultKeyFuncs<FValue*>
 	{

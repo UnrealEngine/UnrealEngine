@@ -1835,13 +1835,19 @@ FValue* FEmitter::EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerS
 	return EmitPrototype(this, Prototype);
 }
 
+FValue* FEmitter::EmitExternalCode(FTypePtr Type, FString InHLSLCode, bool bNoTokenSubstitution)
+{
+	MIR::FExternalCode Prototype = MakePrototype<MIR::FExternalCode>(Type);
+	Prototype.HLSLCode = AllocateModuleString(MoveTemp(InHLSLCode));
+	Prototype.bNoTokenSubstitution = bNoTokenSubstitution;
+	return EmitPrototype(this, Prototype);
+}
+
 FValue* FEmitter::EmitExternalCode(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration)
 {
 	check(InExternalCodeDeclaration != nullptr);
 	FTypePtr ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
-	MIR::FExternalCode Prototype = MakePrototype<MIR::FExternalCode>(ReturnType);
-	Prototype.ExternalCodeDeclaration = InExternalCodeDeclaration;
-	return EmitPrototype(this, Prototype);
+	return  EmitExternalCode(ReturnType, InExternalCodeDeclaration->Definition);
 }
 
 FTypePtr FEmitter::TryGetCommonType(FTypePtr A, FTypePtr B)
@@ -1908,6 +1914,12 @@ void FEmitter::Initialize()
 
 	Temp.Boolean = false;
 	ConstantFalse = EmitPrototype(this, Temp);
+}
+
+const TCHAR* FEmitter::AllocateModuleString(FString InString)
+{
+	Module->Strings.Add(MoveTemp(InString));
+	return GetData(Module->Strings.Last());
 }
 
 bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)

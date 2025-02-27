@@ -936,7 +936,7 @@ protected:
 	virtual int32 Constant4(float X, float Y, float Z, float W) override;
 	virtual int32 GenericConstant(const UE::Shader::FValue& Value) override;
 	
-	virtual int32 ViewProperty(EMaterialExposedViewProperty Property, bool InvProperty) override;
+	virtual int32 ViewProperty(EMaterialExposedViewProperty Property, bool bInvProperty) override;
 	virtual int32 IsOrthographic() override;
 
 	virtual int32 GameTime(bool bPeriodic, float Period) override;

@@ -310,14 +310,7 @@ struct FDebugDumpIRState
 		}
 		else if (const FExternalCode* ExternalCode = Instr->As<FExternalCode>())
 		{
-			if (const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = ExternalCode->ExternalCodeDeclaration)
-			{
-				Out.Appendf(TEXT(" \"%s\""), *ExternalCodeDeclaration->Definition);
-			}
-			else
-			{
-				Out.Append(TEXT(" <Missing Definition>"));
-			}
+			Out.Appendf(TEXT(" \"%s\""), ExternalCode->HLSLCode);
 		}
 	}
 

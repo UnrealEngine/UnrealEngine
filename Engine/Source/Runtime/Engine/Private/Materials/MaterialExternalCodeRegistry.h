@@ -8,6 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "Materials/HLSLMaterialDerivativeAutogen.h"
+#include "Materials/MaterialExpressionViewProperty.h"
 #include "RHIDefinitions.h"
 
 #include "MaterialExternalCodeRegistry.generated.h"
@@ -119,6 +120,15 @@ public:
 
 };
 
+/** Helper struct for hard coded external code expressions for view properties. */
+struct FMaterialExposedViewPropertyMeta
+{
+	EMaterialExposedViewProperty EnumValue;
+	EMaterialValueType Type;
+	const TCHAR* PropertyCode;
+	const TCHAR* InvPropertyCode;
+};
+
 /** Singleton class to register external HLSL function and input declarations for material IR modules. */
 class MaterialExternalCodeRegistry
 {
@@ -128,8 +138,11 @@ public:
 
 	static MaterialExternalCodeRegistry& Get();
 
-	/** Returns the external function declaration for the function with the specified name. */
+	/** Returns the external code declaration for the specified name. */
 	const FMaterialExternalCodeDeclaration* FindExternalCode(const FName& InExternalCodeIdentifier) const;
+
+	/** Returns the external code declaration for the specified view property. */
+	const FMaterialExposedViewPropertyMeta& GetExternalViewPropertyCode(const EMaterialExposedViewProperty InViewProperty) const;
 
 private:
 	MaterialExternalCodeRegistry();
