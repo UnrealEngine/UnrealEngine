@@ -134,7 +134,7 @@ namespace Test
 	static_assert(MakeUniformStaticArray<FTestType, 8>(42)[3].GetValue() == 42);
 
 	// Test comparisons
-	static_assert(CreateAscendingArray<4>() == CreateAscendingArray<4>());
+	static_assert(CreateAscendingArray<4>() == CreateAscendingArray<4>()); //-V501
 	static_assert(CreateAscendingArray<4>() != MakeUniformStaticArray<FTestType, 4>(10));
 
 	// Test IsEmpty
