@@ -25,6 +25,13 @@ struct FInteractionAvailability : public FPoseSearchInteractionAvailability
 		check(!PoseHistory || PoseHistory->AsWeak().IsValid());
 	}
 
+	bool operator==(const FInteractionAvailability& Other) const
+	{
+		return static_cast<const FPoseSearchInteractionAvailability&>(*this) == static_cast<const FPoseSearchInteractionAvailability&>(Other)
+			&& PoseHistoryName == Other.PoseHistoryName
+			&& PoseHistory == Other.PoseHistory;
+	}
+
 	FString GetPoseHistoryName() const;
 	const IPoseHistory* GetPoseHistory(const UObject* AnimContext) const;
 
@@ -53,13 +60,12 @@ struct FAvailabilitiesMap : protected TMap<TWeakObjectPtr<const UObject>, FInter
 		{
 			if (Availability.Database || Availability.IsTagValid())
 			{
-				AnimContextAvailabilities.Emplace(Availability, PoseHistoryName, PoseHistory);
+				// Avoiding adding trivial duplicates. FInteractionAvailability could not be fully specified to understand if it's an actual duplicate in case the pose
+				// history is passed by name or the Availability.Database is null and supposed to be resolved using other availabilities Database(s) with the same Availability.Tag.
+				// The duplicated availabilities are excluded when creating the combinations of possible interactions during FAnimContextInfoVisitor when 
+				// FRoledAnimContextInfos.AddRoledAnimContextInfos calls FRoledAnimContextInfos.AddUnique
+				AnimContextAvailabilities.AddUnique(FInteractionAvailability(Availability, PoseHistoryName, PoseHistory));
 			}
-			// @todo: make this Warning less spammy and reenable it
-			//else
-			//{
-			//	UE_LOG(LogPoseSearch, Warning, TEXT("FAvailabilitiesMap::AddAvailabilities trying adding an invalid Availability for AnimContext %s!"), *AnimContext->GetName());
-			//}
 		}
 	}
 };
@@ -193,6 +199,7 @@ private:
 	static void OnInteractionEnd(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);
 
 	// @todo: use a thread local storage data structure to make publishing availabilities lockless to avoid the need of AvailabilitiesMapMutex
+	// it could contain duplicated avaialbilities
 	UE::PoseSearch::FAvailabilitiesMap AvailabilitiesMap;
 	FCriticalSection AvailabilitiesMapMutex;
 

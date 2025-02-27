@@ -181,7 +181,15 @@ namespace UE::AnimNext
 			InstanceData->PoseHistoryPtr->SetTrajectory(SharedData->GetTrajectory(Binding));
 		}
 
+		Context.PushScopedInterface<IPoseHistory>(Binding);
+
 		IUpdate::PreUpdate(Context, Binding, TraitState);
+	}
+
+	void FHistoryCollectorTrait::PostUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+	{
+		ensure(Context.PopScopedInterface<IPoseHistory>(Binding));
+		IUpdate::PostUpdate(Context, Binding, TraitState);
 	}
 
 	void FHistoryCollectorTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const

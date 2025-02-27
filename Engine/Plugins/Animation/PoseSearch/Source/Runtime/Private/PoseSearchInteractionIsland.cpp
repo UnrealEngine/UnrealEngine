@@ -823,7 +823,8 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FP
 
 	if (bSearchPerfomed)
 	{
-		check(AnimContext != GetMainAnimContext());
+		// we now support multiple searches from the same AnimContext, and we return the already performed
+		// and cached result, so check(AnimContext != GetMainAnimContext()) is no longer valid!
 		return GetResult_AnyThread(AnimContext, Result);
 	}
 

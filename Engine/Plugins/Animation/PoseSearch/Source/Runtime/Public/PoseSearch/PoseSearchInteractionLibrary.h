@@ -49,6 +49,16 @@ struct POSESEARCH_API FPoseSearchInteractionAvailability
 	int32 TickPriority = UE::PoseSearch::DefaultTickPriority;
 
 	bool IsTagValid() const { return !Tag.IsNone(); }
+
+	bool operator==(const FPoseSearchInteractionAvailability& Other) const
+	{
+		return Database == Other.Database
+			&& Tag == Other.Tag
+			&& RolesFilter == Other.RolesFilter
+			&& BroadPhaseRadius == Other.BroadPhaseRadius
+			&& bDisableCollisions == Other.bDisableCollisions
+			&& TickPriority == Other.TickPriority;
+	}
 };
 
 // Experimental, this feature might be removed without warning, not for production use
@@ -136,8 +146,7 @@ public:
 	UFUNCTION(Experimental, BlueprintCallable, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
 	static FPoseSearchInteractionBlueprintResult MotionMatchInteraction(TArray<FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FPoseSearchContinuingProperties ContinuingProperties, FName PoseHistoryName, bool bValidateResultAgainstAvailabilities = true);
 
-	// version of MotionMatchInteraction_Pure referencing directly the HistoryCollector rather than looking for it by name
-	static FPoseSearchInteractionBlueprintResult MotionMatchInteraction(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities = true);
+	static void MotionMatchInteraction(FPoseSearchInteractionBlueprintResult& Result, const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities = true);
 
 	static FPoseSearchInteractionBlueprintResult GetCachedInteraction(const UObject* AnimContext, bool bCompareOwningActors = false);
 	

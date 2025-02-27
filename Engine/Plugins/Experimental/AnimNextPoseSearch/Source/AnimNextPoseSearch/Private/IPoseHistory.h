@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "TraitCore/ITraitInterface.h"
+#include "TraitCore/IScopedTraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
 namespace UE::PoseSearch
@@ -16,7 +16,7 @@ namespace UE::AnimNext
 	/**
 	 * IPoseHistory
 	 */
-	struct IPoseHistory : ITraitInterface
+	struct IPoseHistory : IScopedTraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IPoseHistory)
 

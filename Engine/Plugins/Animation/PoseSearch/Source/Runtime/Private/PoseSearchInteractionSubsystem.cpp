@@ -1018,10 +1018,10 @@ void UPoseSearchInteractionSubsystem::UpdateValidInteractionSearches()
 	using namespace UE::PoseSearch;
 
 	const int32 ValidInteractionSearchesNum = ValidInteractionSearches.Num();
-	TArray<bool, TInlineAllocator<PreallocatedSearchesNum * 4, TMemStackAllocator<>>> Visited;
+	TArray<bool, TInlineAllocator<PreallocatedSearchesNum * 4>> Visited;
 	Visited.SetNum(ValidInteractionSearchesNum);
 
-	TArray<FValidInteractionSearch, TInlineAllocator<PreallocatedSearchesNum * 4, TMemStackAllocator<>>> NewValidInteractionSearches;
+	TArray<FValidInteractionSearch, TInlineAllocator<PreallocatedSearchesNum * 4>> NewValidInteractionSearches;
 	for (FInteractionIsland* Island : Islands)
 	{
 		if (Island->IsInitialized())

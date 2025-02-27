@@ -79,7 +79,7 @@ namespace UE::AnimNext
 		}
 
 		TTraitBinding<IPoseHistory> PoseHistoryTrait;
-		if (!Binding.GetStackInterface(PoseHistoryTrait))
+		if (!Context.GetScopedInterface<IPoseHistory>(PoseHistoryTrait))
 		{
 			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing IPoseHistory"));
 			return;
@@ -187,7 +187,7 @@ namespace UE::AnimNext
 			ContinuingProperties.PlayingAsset = MotionMatchingInteractionState.SelectedAnimation; // GetAnimAsset();
 			ContinuingProperties.PlayingAssetAccumulatedTime = MotionMatchingInteractionState.SelectedTime;
 
-			MotionMatchingInteractionState = UPoseSearchInteractionLibrary::MotionMatchInteraction(Availabilities, AnimContext, ContinuingProperties, PoseHistory, SharedData->GetbValidateResultAgainstAvailabilities(Binding));
+			UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingInteractionState, Availabilities, AnimContext, ContinuingProperties, FName(), PoseHistory, SharedData->GetbValidateResultAgainstAvailabilities(Binding));
 			check(MotionMatchingInteractionState.ActorRootTransforms.Num() == MotionMatchingInteractionState.ActorRootBoneTransforms.Num());
 		}
 
