@@ -421,6 +421,7 @@ namespace Jupiter.Implementation
 				{
 					filePath = fileStream.Name;
 				}
+				// use multipart transfers when buffer is larger than 16 MB, which is also the S3 default
 				else if (stream.Length > 16 * (long)Math.Pow(2, 20))
 				{
 					// will be chunked by TransferUtility
