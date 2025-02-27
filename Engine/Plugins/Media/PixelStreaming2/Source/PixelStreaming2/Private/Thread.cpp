@@ -138,6 +138,11 @@ namespace UE::PixelStreaming2
 
 		void RemoveTask(FPixelStreamingTickableTask* Task)
 		{
+			if (Task == nullptr)
+			{
+				return;
+			}
+			
 			// Lock TaskLock before NewTaskLock to ensure deadlock does not happen when Tick and StartTicking lock.
 			// Locking matches FTickableObjectBase locking in Tickable.cpp
 			FScopeLock TaskLock(&TasksMutex);

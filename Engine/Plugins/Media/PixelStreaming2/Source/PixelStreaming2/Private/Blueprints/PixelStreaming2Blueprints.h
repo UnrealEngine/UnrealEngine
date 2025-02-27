@@ -15,6 +15,13 @@ class UPixelStreaming2Blueprints : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
+	UFUNCTION(BlueprintCallable, Category = "Pixel Streaming 2")
+	static void SendResponse(FString Descriptor);
+
+
+	UFUNCTION(BlueprintCallable, Category = "Pixel Streaming 2")
+	static void StreamerSendResponse(FString StreamerId, FString Descriptor);
+
 	/**
 	 * Send a specified byte array over the WebRTC peer connection data channel. The extension and mime type are used for file reconstruction on the front end
 	 *
@@ -134,6 +141,32 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Pixel Streaming 2")
 	static FString GetDefaultStreamerID();
+
+	/**
+	 * Helper function to extract a string field from a JSON descriptor of a
+	 * UI interaction given its field name.
+	 * The field name may be hierarchical, delimited by a period. For example,
+	 * to access the Width value of a Resolution command above you should use
+	 * "Resolution.Width" to get the width value.
+	 * @param Descriptor - The UI interaction JSON descriptor.
+	 * @param FieldName - The name of the field to look for in the JSON.
+	 * @param StringValue - The string value associated with the field name.
+	 * @param Success - True if the field exists in the JSON data.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Pixel Streaming 2")
+	static void GetJsonStringValue(FString Descriptor, FString FieldName, FString& StringValue, bool& Success);
+
+	/**
+	 * Helper function to add a string field to a JSON descriptor. This produces
+	 * a new descriptor which may then be chained to add further string fields.
+	 * @param Descriptor - The initial JSON descriptor which may be blank initially.
+	 * @param FieldName - The name of the field to add to the JSON.
+	 * @param StringValue - The string value associated with the field name.
+	 * @param NewDescriptor - The JSON descriptor with the string field added.
+	 * @param Success - True if the string field could be added successfully.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Pixel Streaming 2")
+	static void AddJsonStringValue(const FString& Descriptor, FString FieldName, FString StringValue, FString& NewDescriptor, bool& Success);
 
 	// PixelStreaming2Delegates
 	/**

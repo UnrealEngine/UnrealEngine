@@ -2,12 +2,17 @@
 
 #pragma once
 
-#include "Stats.h"
+#include "Containers/Map.h"
+#include "Containers/UnrealString.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
 
 #include "epic_rtc/core/stats.h"
 
 namespace UE::PixelStreaming2
 {
+	class FStats;
+	
 	namespace RTCStatCategories
 	{
 		const FString LocalVideoTrack = TEXT("video-track-outbound");
@@ -20,7 +25,56 @@ namespace UE::PixelStreaming2
 		const FString CandidatePair = TEXT("candidate-pair");
 	} // namespace RTCStatCategories
 
-	class FRTCStatsCollector
+	struct PIXELSTREAMING2RTC_API FStatData
+	{
+	public:
+		enum EDisplayFlags : uint8
+		{
+			HIDDEN = 0,
+			TEXT = 1 << 0,
+			GRAPH = 1 << 1,
+		};
+
+	public:
+		FStatData(FName InStatName, double InStatValue, int InNDecimalPlacesToPrint, bool bInSmooth = false)
+			: StatName(InStatName)
+			, StatValue(InStatValue)
+			, NDecimalPlacesToPrint(InNDecimalPlacesToPrint)
+			, bSmooth(bInSmooth)
+		{
+		}
+
+		bool operator==(const FStatData& Other) const
+		{
+			return Equals(Other);
+		}
+
+		bool Equals(const FStatData& Other) const
+		{
+			return StatName == Other.StatName;
+		}
+
+		bool IsHidden() { return DisplayFlags == EDisplayFlags::HIDDEN; }
+		bool ShouldGraph() { return DisplayFlags & EDisplayFlags::GRAPH; }
+		bool ShouldDisplayText() { return DisplayFlags & EDisplayFlags::TEXT; }
+
+		FName			 StatName;
+		double			 StatValue;
+		int				 NDecimalPlacesToPrint;
+		bool			 bSmooth;
+		double			 LastEMA = 0;
+		int				 NumSamples = 0;
+		uint8			 DisplayFlags = EDisplayFlags::TEXT; // Some stats we only wish to store or broadcast, but not display
+		TOptional<FName> Alias;								 // Some stats need an alias that they are stored by/queried by to disambiguate them from other stats
+	};
+
+	FORCEINLINE uint32 GetTypeHash(const FStatData& Obj)
+	{
+		// From UnrealString.h
+		return GetTypeHash(Obj.StatName);
+	}
+
+	class PIXELSTREAMING2RTC_API FRTCStatsCollector
 	{
 	public:
 		static TSharedPtr<FRTCStatsCollector> Create(const FString& PlayerId);

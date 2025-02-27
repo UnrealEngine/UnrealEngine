@@ -7,6 +7,7 @@
 #include "PixelStreaming2StatNames.h"
 #include "EpicRtcStreamer.h"
 #include "UtilsString.h"
+#include "Stats.h"
 
 namespace UE::PixelStreaming2
 {
