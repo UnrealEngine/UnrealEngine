@@ -46,7 +46,7 @@ public:
 	* @param bNeedsCPUAccess	If true, the loaded data will remain in CPU memory
 	*							even after the RHI index buffer has been initialized.
 	*/
-	void Serialize(FArchive& Ar, bool bNeedsCPUAccess);
+	ENGINE_API void Serialize(FArchive& Ar, bool bNeedsCPUAccess);
 
 	void SerializeMetaData(FArchive& Ar, bool bNeedsCPUAccess);
 

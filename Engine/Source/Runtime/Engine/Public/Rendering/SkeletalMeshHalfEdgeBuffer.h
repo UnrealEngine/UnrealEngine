@@ -20,7 +20,7 @@ namespace SkeletalMeshHalfEdgeUtility
 class FSkeletalMeshHalfEdgeBuffer : public FRenderResource
 {
 public:
-	void Init(const FSkeletalMeshLODRenderData& InLodRenderData);
+	void ENGINE_API Init(const FSkeletalMeshLODRenderData& InLodRenderData);
 
 	struct FRHIInfo
 	{
@@ -37,11 +37,11 @@ public:
 
 	void ENGINE_API ReleaseRHI() override;
 
-	bool IsCPUDataValid() const;
+	bool ENGINE_API IsCPUDataValid() const;
 
 	bool ENGINE_API IsReadyForRendering() const;
 	
-	void CleanUp();
+	void ENGINE_API CleanUp();
 
 	int32 GetResourceSize() const;
 	

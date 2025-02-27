@@ -390,7 +390,7 @@ public:
 
 	ENGINE_API void CopySkinWeightRawDataFromBuffer(const uint8* InSkinWeightData, uint32 InNumVertices);
 
-	friend FArchive& operator<<(FArchive& Ar, FSkinWeightVertexBuffer& VertexBuffer);
+	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkinWeightVertexBuffer& VertexBuffer);
 
 	void SerializeMetaData(FArchive& Ar);
 	void CopyMetaData(const FSkinWeightVertexBuffer& Other);

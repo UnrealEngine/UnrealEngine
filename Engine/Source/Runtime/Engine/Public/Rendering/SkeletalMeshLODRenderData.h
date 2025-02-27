@@ -116,7 +116,7 @@ struct FSkelMeshRenderSection
 		return NumVertices;
 	}
 
-	friend FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S);
+	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S);
 };
 
 class FSkeletalMeshLODRenderData : public FRefCountBase

@@ -54,7 +54,7 @@ public:
 	* @param Ar - archive to serialize to
 	* @param B - data to serialize
 	*/
-	friend FArchive& operator<<(FArchive& Ar, FSkeletalMeshVertexClothBuffer& VertexBuffer);
+	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkeletalMeshVertexClothBuffer& VertexBuffer);
 
 	void SerializeMetaData(FArchive& Ar);
 
