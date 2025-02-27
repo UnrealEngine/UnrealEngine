@@ -44,6 +44,22 @@ static TAutoConsoleVariable<int32> CVarFallbackThreshold(
 	TEXT("Triangle count <= to this threshold uses the source mesh unchanged as the fallback."),
 	ECVF_ReadOnly );
 
+static const float GFallbackDefaultAutoRelativeError = 1.0f;
+
+static TAutoConsoleVariable<float> CVarFallbackTargetAutoRelativeError(
+	TEXT("r.Nanite.Builder.FallbackTargetAutoRelativeError"),
+	GFallbackDefaultAutoRelativeError,
+	TEXT("Relative error to use when generating fallback mesh for assets with Fallback Target = Auto."),
+	ECVF_ReadOnly);
+
+static const float GRayTracingProxyDefaultAutoRelativeError = 2.0f;
+
+static TAutoConsoleVariable<float> CVarRayTracingProxyFallbackTargetAutoRelativeError(
+	TEXT("r.Nanite.Builder.RayTracingProxy.FallbackTargetAutoRelativeError"),
+	GRayTracingProxyDefaultAutoRelativeError,
+	TEXT("Relative error to use when generating ray tracing proxy fallback mesh for assets with Fallback Target = Auto."),
+	ECVF_ReadOnly);
+
 #define NANITE_BUILD_TIME_LOG_SCOPE(Name) Nanite::Build::FTimeLogScope TimeLogScope_ ## Name(TEXT(#Name))
 
 namespace Nanite
@@ -125,6 +141,18 @@ const FString& FBuilderModule::GetVersionString() const
 										bBuildImposters ? TEXT("_IMPOSTERS") : TEXT(""));
 
 		VersionString.Appendf( TEXT("%i"), CVarFallbackThreshold.GetValueOnAnyThread() );
+
+		const float AutoRelativeError = CVarFallbackTargetAutoRelativeError.GetValueOnAnyThread();
+		if (AutoRelativeError != GFallbackDefaultAutoRelativeError)
+		{
+			VersionString.Appendf(TEXT("_FRE%.3f"), AutoRelativeError);
+		}
+
+		const float RayTracingProxyAutoRelativeError = CVarRayTracingProxyFallbackTargetAutoRelativeError.GetValueOnAnyThread();
+		if (RayTracingProxyAutoRelativeError != GRayTracingProxyDefaultAutoRelativeError)
+		{
+			VersionString.Appendf(TEXT("_RRE%.3f"), RayTracingProxyAutoRelativeError);
+		}
 
 	#if NANITE_STRIP_DATA
 		VersionString.Append(TEXT("_STRIP"));

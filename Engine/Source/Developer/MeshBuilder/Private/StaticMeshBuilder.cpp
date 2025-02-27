@@ -102,15 +102,19 @@ static void ComputeBoundsFromVertexList(const TArray<FStaticMeshBuildVertex>& Ve
 	BoundsOut.SphereRadius = FMath::Sqrt( RadiusSqr );
 }
 
-static void CorrectFallbackSettings( FMeshNaniteSettings& NaniteSettings, int32 NumTris, bool bIsAssembly, float DefaultRelativeError = 1.0f )
+static void CorrectFallbackSettings( FMeshNaniteSettings& NaniteSettings, int32 NumTris, bool bIsAssembly, bool bIsRayTracing )
 {
 	static const auto CVarFallbackThreshold = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.Builder.FallbackTriangleThreshold"));
+	static const auto CVarFallbackTargetAutoRelativeError = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Nanite.Builder.FallbackTargetAutoRelativeError"));
+	static const auto CVarRayTracingProxyFallbackTargetAutoRelativeError = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Nanite.Builder.RayTracingProxy.FallbackTargetAutoRelativeError"));
+
+	const float AutoRelativeError = bIsRayTracing ? CVarRayTracingProxyFallbackTargetAutoRelativeError->GetValueOnAnyThread() : CVarFallbackTargetAutoRelativeError->GetValueOnAnyThread();
 
 	switch( NaniteSettings.FallbackTarget )
 	{
 	case ENaniteFallbackTarget::Auto:
 		NaniteSettings.FallbackPercentTriangles = 1.0f;
-		NaniteSettings.FallbackRelativeError = (!bIsAssembly && NumTris <= CVarFallbackThreshold->GetValueOnAnyThread()) ? 0.0f : DefaultRelativeError;
+		NaniteSettings.FallbackRelativeError = (!bIsAssembly && NumTris <= CVarFallbackThreshold->GetValueOnAnyThread()) ? 0.0f : AutoRelativeError;
 		break;
 	case ENaniteFallbackTarget::PercentTriangles:
 		NaniteSettings.FallbackRelativeError = 0.0f;
@@ -266,7 +270,7 @@ static bool PrepareNaniteStaticMeshBuild(
 	}
 	
 	OutContext.Settings = StaticMesh->NaniteSettings;
-	CorrectFallbackSettings(OutContext.Settings, LOD0MeshDescription->Triangles().Num(), bIsAssembly);
+	CorrectFallbackSettings(OutContext.Settings, LOD0MeshDescription->Triangles().Num(), bIsAssembly, /*bIsRayTracing*/false);
 
 	const bool bIsAssemblyPart = ParentContext != nullptr;
 	if (bIsAssemblyPart)
@@ -758,9 +762,8 @@ bool PrepareRayTracingFallbackBuild(
 			NaniteSettings.FallbackRelativeError = Settings.FallbackRelativeError;
 			const FMeshDescription* InputMeshDescription = NaniteBuildContext.SourceModel->GetCachedMeshDescription();
 			check(InputMeshDescription);
-			// Ray tracing fallback uses a higher default to reduce build time
-			const float DefaultRelativeError = 2.0f;
-			CorrectFallbackSettings(NaniteSettings, InputMeshDescription->Triangles().Num(), NaniteBuildContext.bIsAssembly, DefaultRelativeError);
+
+			CorrectFallbackSettings(NaniteSettings, InputMeshDescription->Triangles().Num(), NaniteBuildContext.bIsAssembly, /*bIsRayTracing*/true);
 
 			OutBuildContext.Settings.FallbackPercentTriangles = NaniteSettings.FallbackPercentTriangles;
 			OutBuildContext.Settings.FallbackRelativeError = NaniteSettings.FallbackRelativeError;
