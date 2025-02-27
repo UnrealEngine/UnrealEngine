@@ -21,7 +21,7 @@ public:
 	FSwarmService(TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	void FetchReview(const OnGetReviewComplete& OnComplete);
 
-	void CreateReview(const OnCreateReviewComplete& OnComplete);
+	void CreateReview(const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete);
 
 	void UpdateReviewDescription(const TDelegate<void(bool)>& OnComplete, const FString& InDescription);
 
@@ -56,9 +56,12 @@ public:
 			|| (UpdateSwarmRequest.IsValid() && UpdateSwarmRequest->GetStatus() == EHttpRequestStatus::Processing);
 	}
 
+	const TArray<FString> GetUsersInSwarmTag() const;
+
 private:
 	const FString& GetSwarmURL();
 	FString ReviewsURL() const;
+
 
 private:
 	TSharedPtr<IHttpRequest> CreateSwarmRequest;

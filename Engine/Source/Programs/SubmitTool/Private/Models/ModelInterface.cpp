@@ -444,17 +444,17 @@ void FModelInterface::ShowSwarmReview()
 	}
 }
 
-void FModelInterface::RequestSwarmReview()
+void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 {
 	if (!HasSwarmReview() && SwarmService.IsValid())
 	{
 		if (!HasShelvedFiles())
 		{
-			ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([this](const FSourceControlOperationRef& DeleteShelvedOp, ECommandResult::Type Result)
+			ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([this, InReviewers](const FSourceControlOperationRef& DeleteShelvedOp, ECommandResult::Type Result)
 				{
 					if (Result == ECommandResult::Succeeded)
 					{
-						RequestSwarmReview();
+						RequestSwarmReview(InReviewers);
 					}
 					else
 					{
@@ -465,7 +465,7 @@ void FModelInterface::RequestSwarmReview()
 			return;
 		}
 
-		SwarmService->CreateReview(OnCreateReviewComplete::CreateRaw(this, &FModelInterface::OnSwarmCreateCompleted));
+		SwarmService->CreateReview(InReviewers, OnCreateReviewComplete::CreateRaw(this, &FModelInterface::OnSwarmCreateCompleted));
 	}
 }
 

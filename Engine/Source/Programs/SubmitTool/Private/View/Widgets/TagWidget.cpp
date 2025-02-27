@@ -698,7 +698,7 @@ FReply STagWidget::OnSwarmClick()
 	}
 	else
 	{
-		ModelInterface->RequestSwarmReview();
+		ModelInterface->RequestSwarmReview(Tag->GetValues());
 	}
 
 	return FReply::Handled();

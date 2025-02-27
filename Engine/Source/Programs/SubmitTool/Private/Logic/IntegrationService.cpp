@@ -135,7 +135,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 							FString SwarmUrl;
 							if(!SwarmService->GetCurrentReviewUrl(SwarmUrl))
 							{
-								SwarmService->CreateReview(OnCreateReviewComplete::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, OnComplete](bool bSuccess, const FString& Response) {
+								SwarmService->CreateReview(SwarmService->GetUsersInSwarmTag(), OnCreateReviewComplete::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, OnComplete](bool bSuccess, const FString& Response) {
 									if(bSuccess)
 									{
 										JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), Response, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
@@ -207,7 +207,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 			}
 			else
 			{
-				SwarmService->CreateReview(OnCreateReviewComplete::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, OnComplete](bool bSuccess, const FString& Response) {
+				SwarmService->CreateReview(SwarmService->GetUsersInSwarmTag(), OnCreateReviewComplete::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, OnComplete](bool bSuccess, const FString& Response) {
 					if(bSuccess)
 					{
 						JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), Response, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);

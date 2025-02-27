@@ -91,7 +91,7 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 	HttpRequest->ProcessRequest();
 }
 
-void FSwarmService::CreateReview(const OnCreateReviewComplete& OnComplete)
+void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete)
 {
 	if(!bCanConnect)
 	{
@@ -124,34 +124,28 @@ void FSwarmService::CreateReview(const OnCreateReviewComplete& OnComplete)
 	TArray<TSharedPtr<FJsonValue>> ReviewersObject;
 	TArray<TSharedPtr<FJsonValue>> GroupsObject;
 
-	for (const FTag* Tag : ServiceProvider.Pin()->GetService<FTagService>()->GetTagsArray())
+	for (const FString& value : InReviewers)
 	{
-		if (Tag->Definition.InputSubType.Equals(TEXT("Swarm"), ESearchCase::IgnoreCase))
+		if (Users != nullptr)
 		{
-			for (const FString& value : Tag->GetValues())
+			TSharedPtr<FUserData>* FoundUser = Users->FindByPredicate([value = value.TrimChar(TCHAR('@'))](TSharedPtr<FUserData>& InUserData) { return InUserData->Username == value; });
+			if (FoundUser != nullptr)
 			{
-				if (Users != nullptr)
-				{
-					TSharedPtr<FUserData>* FoundUser = Users->FindByPredicate([value = value.TrimChar(TCHAR('@'))](TSharedPtr<FUserData>& InUserData) { return InUserData->Username == value; });
-					if (FoundUser != nullptr)
-					{
-						ReviewersObject.Add(MakeShared<FJsonValueString>((*FoundUser)->Username));
-					}
-					continue;
-				}
+				ReviewersObject.Add(MakeShared<FJsonValueString>((*FoundUser)->Username));
+			}
+			continue;
+		}
 
-				if (Groups != nullptr)
-				{
-					TSharedPtr<FString>* FoundGroup = Groups->FindByPredicate([&value](TSharedPtr<FString>& InGroupData) { return *InGroupData == value; });
-					if (FoundGroup != nullptr)
-					{
-						TSharedPtr<FJsonObject> GroupObject = MakeShared<FJsonObject>();
-						TSharedPtr<FJsonObject> GroupDetails = MakeShared<FJsonObject>();
-						GroupDetails->SetStringField(TEXT("required"), TEXT("false"));
-						GroupObject->SetObjectField(*(*FoundGroup), GroupDetails);
-						GroupsObject.Add(MakeShared<FJsonValueObject>(GroupObject));
-					}
-				}
+		if (Groups != nullptr)
+		{
+			TSharedPtr<FString>* FoundGroup = Groups->FindByPredicate([&value](TSharedPtr<FString>& InGroupData) { return *InGroupData == value; });
+			if (FoundGroup != nullptr)
+			{
+				TSharedPtr<FJsonObject> GroupObject = MakeShared<FJsonObject>();
+				TSharedPtr<FJsonObject> GroupDetails = MakeShared<FJsonObject>();
+				GroupDetails->SetStringField(TEXT("required"), TEXT("false"));
+				GroupObject->SetObjectField(*(*FoundGroup), GroupDetails);
+				GroupsObject.Add(MakeShared<FJsonValueObject>(GroupObject));
 			}
 		}
 	}
@@ -319,4 +313,18 @@ const FString& FSwarmService::GetSwarmURL()
 FString FSwarmService::ReviewsURL() const
 {
 	return SwarmURL.IsEmpty() ? FString{} : SwarmURL / TEXT("api/v9/reviews");
+}
+
+const TArray<FString> FSwarmService::GetUsersInSwarmTag() const
+{
+	TArray<FString> Reviewers;
+	
+	for (const FTag* Tag : ServiceProvider.Pin()->GetService<FTagService>()->GetTagsArray())
+	{
+		if (Tag->Definition.InputSubType.Equals(TEXT("Swarm"), ESearchCase::IgnoreCase))
+		{
+			return Tag->GetValues();
+		}
+	}
+	return TArray<FString>();
 }
