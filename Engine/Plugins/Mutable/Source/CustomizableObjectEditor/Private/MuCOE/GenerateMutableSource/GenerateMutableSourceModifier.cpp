@@ -172,10 +172,10 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 			if (FMatrix Matrix = TypedNodeClipMesh->Transform.ToMatrixWithScale(); Matrix != FMatrix::Identity)
 			{
-				mu::NodeMeshTransformPtr TransformMesh = new mu::NodeMeshTransform();
-				TransformMesh->SetSource(ClipMesh.get());
+				mu::Ptr<mu::NodeMeshTransform> TransformMesh = new mu::NodeMeshTransform();
+				TransformMesh->Source = ClipMesh;
 
-				TransformMesh->SetTransform(FMatrix44f(Matrix));
+				TransformMesh->Transform = FMatrix44f(Matrix);
 				ClipMesh = TransformMesh;
 			}
 
@@ -302,9 +302,9 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 				mu::Ptr<mu::NodeMesh> MeshPtr = AddMeshNode;
 
 				mu::Ptr<mu::NodeMeshFormat> MeshFormat = new mu::NodeMeshFormat();
-				SetSurfaceFormat(GenerationContext.CompilationContext, MeshFormat->GetVertexBuffers(), MeshFormat->GetIndexBuffers(), MeshData);
+				SetSurfaceFormat(GenerationContext.CompilationContext, MeshFormat->VertexBuffers, MeshFormat->IndexBuffers, MeshData);
 
-				MeshFormat->SetSource(MeshPtr.get());
+				MeshFormat->Source = MeshPtr;
 
 				SurfNode->LODs[LODIndex].MeshAdd = MeshFormat;
 			}
@@ -573,7 +573,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 			if (validStaticFactor)
 			{
-				mu::NodeScalarPtr FactorNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
+				mu::Ptr<mu::NodeScalar> FactorNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
 				SurfNode->MorphFactor = FactorNode;
 			}
 		}
@@ -609,10 +609,10 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 			if (FMatrix Matrix = TypedNodeTransformMesh->BoundingMeshTransform.ToMatrixWithScale(); Matrix != FMatrix::Identity)
 			{
-				mu::NodeMeshTransformPtr TransformMesh = new mu::NodeMeshTransform();
-				TransformMesh->SetSource(BoundingMesh.get());
+				mu::Ptr<mu::NodeMeshTransform> TransformMesh = new mu::NodeMeshTransform();
+				TransformMesh->Source = BoundingMesh;
 
-				TransformMesh->SetTransform(FMatrix44f(Matrix));
+				TransformMesh->Transform = FMatrix44f(Matrix);
 				BoundingMesh = TransformMesh;
 			}
 

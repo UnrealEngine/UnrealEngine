@@ -8,7 +8,6 @@
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
 
-
 namespace mu
 {
 
@@ -27,16 +26,11 @@ namespace mu
 
 	public:
 
-		//-----------------------------------------------------------------------------------------
 		// Node Interface
-		//-----------------------------------------------------------------------------------------
-
 		virtual const FNodeType* GetType() const override { return GetStaticType(); }
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
-		//-----------------------------------------------------------------------------------------
 		// Own Interface
-		//-----------------------------------------------------------------------------------------
 
         //! Set the image to be output by this node
         void SetValue(TSharedPtr<const FImage>);
@@ -46,7 +40,7 @@ namespace mu
 
 	protected:
 
-		//! Forbidden. Manage with the Ptr<> template.
+		/** Forbidden. Manage with the Ptr<> template. */
 		~NodeImageConstant() {}
 
 	private:

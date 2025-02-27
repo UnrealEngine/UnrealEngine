@@ -1,19 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #include "MuT/NodeModifierMeshClipMorphPlane.h"
 
-#include "Misc/AssertionMacros.h"
 #include "MuR/MutableMath.h"
-#include "MuT/NodePrivate.h"
-
 
 namespace mu
 {
 
-	//---------------------------------------------------------------------------------------------
-	// Own Interface
-	//---------------------------------------------------------------------------------------------
     void NodeModifierMeshClipMorphPlane::SetPlane(FVector3f Center, FVector3f Normal)
 	{
 		Parameters.Origin = Center;
@@ -21,14 +14,13 @@ namespace mu
 	}
 
 
-	//---------------------------------------------------------------------------------------------
 	void NodeModifierMeshClipMorphPlane::SetParams(float dist, float factor)
 	{
 		Parameters.DistanceToPlane = dist;
 		Parameters.LinearityFactor = factor;
 	}
 
-	//---------------------------------------------------------------------------------------------
+
 	void NodeModifierMeshClipMorphPlane::SetMorphEllipse(float radius1, float radius2, float rotation)
 	{
 		Parameters.Radius1 = radius1;
@@ -36,7 +28,7 @@ namespace mu
 		Parameters.Rotation = rotation;
 	}
 
-	//---------------------------------------------------------------------------------------------
+
 	void NodeModifierMeshClipMorphPlane::SetVertexSelectionBox(float centerX, float centerY, float centerZ, float radiusX, float radiusY, float radiusZ)
 	{
 		Parameters.VertexSelectionType = EClipVertexSelectionType::Shape;
@@ -44,7 +36,7 @@ namespace mu
 		Parameters.SelectionBoxRadius = FVector3f(radiusX, radiusY, radiusZ);
 	}
 
-	//---------------------------------------------------------------------------------------------
+
 	void NodeModifierMeshClipMorphPlane::SetVertexSelectionBone(const FBoneName& BoneId, float maxEffectRadius)
 	{
 		Parameters.VertexSelectionType = EClipVertexSelectionType::BoneHierarchy;
@@ -53,4 +45,3 @@ namespace mu
 	}
 
 }
-

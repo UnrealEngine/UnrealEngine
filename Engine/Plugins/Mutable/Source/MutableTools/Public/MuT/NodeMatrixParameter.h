@@ -25,7 +25,7 @@ namespace mu
 		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
-		//! Forbidden. Manage with the Ptr<> template.
+		/** Forbidden. Manage with the Ptr<> template. */
 		virtual ~NodeMatrixParameter() override = default;
 
 	private:

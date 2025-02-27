@@ -8,62 +8,43 @@
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
 
-
 namespace mu
 {
 
-	// Forward definitions
-	class NodeImageSwizzle;
-	typedef Ptr<NodeImageSwizzle> NodeImageSwizzlePtr;
-	typedef Ptr<const NodeImageSwizzle> NodeImageSwizzlePtrConst;
-
-
-	//! Node that composes a new image by gathering pixel data from channels in other images.
-	//! \ingroup model
+	/** Node that composes a new image by gathering pixel data from channels in other images. */
 	class MUTABLETOOLS_API NodeImageSwizzle : public NodeImage
 	{
 	public:
 
-		NodeImageSwizzle();
+		EImageFormat NewFormat;
+		TArray<Ptr<NodeImage>> Sources;
+		TArray<int32> SourceChannels;
 
-		//-----------------------------------------------------------------------------------------
+	public:
+
 		// Node Interface
-		//-----------------------------------------------------------------------------------------
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
 
-        const FNodeType* GetType() const override;
-		static const FNodeType* GetStaticType();
+		// Own interface 
+		inline void SetFormat(EImageFormat InFormat)
+		{
+			NewFormat = InFormat;
 
-		//-----------------------------------------------------------------------------------------
-		// Own Interface
-		//-----------------------------------------------------------------------------------------
-
-		//!
-		EImageFormat GetFormat() const;
-		void SetFormat(EImageFormat);
-
-		//!
-		NodeImagePtr GetSource( int32 ) const;
-		int GetSourceChannel( int32 ) const;
-
-		void SetSource( int32, NodeImagePtr );
-		void SetSourceChannel( int32 OutputChannel, int32 SourceChannel );
-
-		//-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
-		Private* GetPrivate() const;
+			int32 ChannelCount = GetImageFormatData(InFormat).Channels;
+			Sources.SetNum(ChannelCount);
+			SourceChannels.SetNum(ChannelCount);
+		}
 
 	protected:
 
-		//! Forbidden. Manage with the Ptr<> template.
-		~NodeImageSwizzle();
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeImageSwizzle() {}
 
 	private:
 
-		Private* m_pD;
+		static FNodeType StaticType;
 
 	};
-
 
 }

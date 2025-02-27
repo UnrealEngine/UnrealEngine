@@ -11,55 +11,31 @@
 namespace mu
 {
 
-	// Forward definitions
-	class NodeImageNormalComposite;
-	typedef Ptr<NodeImageNormalComposite> NodeImageNormalCompositePtr;
-	typedef Ptr<const NodeImageNormalComposite> NodeImageNormalCompositePtrConst;
-
-	//! Node that inverts the colors of an image, channel by channel
+	/** Node that inverts the colors of an image, channel by channel. */
 	class MUTABLETOOLS_API NodeImageNormalComposite : public NodeImage
 	{
 	public:
 
-		NodeImageNormalComposite();
+		Ptr<NodeImage> Base;
+		Ptr<NodeImage> Normal;
+		float Power = 1.0f;
+		ECompositeImageMode Mode;
 
-		//-----------------------------------------------------------------------------------------
+	public:
+
 		// Node Interface
-		//-----------------------------------------------------------------------------------------
-
-		const FNodeType* GetType() const override;
-		static const FNodeType* GetStaticType();
-
-		//-----------------------------------------------------------------------------------------
-		// Own Interface
-		//-----------------------------------------------------------------------------------------
-
-		NodeImagePtr GetBase() const;
-		void SetBase(NodeImagePtr);
-
-        NodeImagePtr GetNormal() const;
-        void SetNormal(NodeImagePtr);
-
-		float GetPower() const;
-		void SetPower(float); 
-
-        ECompositeImageMode GetMode() const;
-        void SetMode(ECompositeImageMode);
-
-		//-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
-		Private* GetPrivate() const;
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
-		//! Forbidden. Manage with the Ptr<> template
-		~NodeImageNormalComposite();
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeImageNormalComposite() {}
 
 	private:
 
-		Private* m_pD;
+		static FNodeType StaticType;
+
 	};
 
 }

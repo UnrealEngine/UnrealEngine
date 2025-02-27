@@ -16,15 +16,11 @@
 #include "MuT/NodeRange.h"
 #include "MuT/NodeString.h"
 #include "MuT/NodeStringConstant.h"
-#include "MuT/NodeStringConstantPrivate.h"
 #include "MuT/NodeStringParameter.h"
-#include "MuT/NodeStringParameterPrivate.h"
 
 namespace mu
 {
 
-
-	//-------------------------------------------------------------------------------------------------
 	void CodeGenerator::GenerateString(FStringGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeString>& Untyped)
 	{
 		if (!Untyped)
@@ -69,43 +65,38 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateString_Constant(FStringGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeStringConstant>& Typed)
+	void CodeGenerator::GenerateString_Constant(FStringGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeStringConstant>& Node)
 	{
-		const NodeStringConstant::Private& node = *Typed->GetPrivate();
-
 		Ptr<ASTOpConstantString> op = new ASTOpConstantString();
-		op->value = node.Value;
+		op->value = Node->Value;
 
 		result.op = op;
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateString_Parameter(FStringGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeStringParameter>& Typed)
+	void CodeGenerator::GenerateString_Parameter(FStringGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeStringParameter>& Node)
 	{
-		const NodeStringParameter::Private& node = *Typed->GetPrivate();
-
 		Ptr<ASTOpParameter> op;
 
 		Ptr<ASTOpParameter>* Found = nullptr;
 		{
 			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			Found = FirstPass.ParameterNodes.Map.Find(node.m_pNode);
+			Found = FirstPass.ParameterNodes.Map.Find(Node);
 			if (!Found)
 			{
 				FParameterDesc param;
-				param.Name = node.Name;
-				bool bParseOk = FGuid::Parse(node.UID, param.UID);
+				param.Name = Node->Name;
+				bool bParseOk = FGuid::Parse(Node->UID, param.UID);
 				check(bParseOk);
 				param.Type = EParameterType::Float;
-				param.DefaultValue.Set<FParamStringType>(node.DefaultValue);
+				param.DefaultValue.Set<FParamStringType>(Node->DefaultValue);
+				param.DefaultValue.Set<FParamStringType>(Node->DefaultValue);
 
 				op = new ASTOpParameter();
 				op->Type = EOpType::ST_PARAMETER;
 				op->Parameter = param;
 
-				FirstPass.ParameterNodes.Map.Add(node.m_pNode, op);
+				FirstPass.ParameterNodes.Map.Add(Node, op);
 			}
 			else
 			{
@@ -116,10 +107,10 @@ namespace mu
 		if (!Found)
 		{
 			// Generate the code for the ranges
-			for (int32 a = 0; a < node.Ranges.Num(); ++a)
+			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
 			{
 				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, node.Ranges[a]);
+				GenerateRange(rangeResult, Options, Node->Ranges[a]);
 				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 		}

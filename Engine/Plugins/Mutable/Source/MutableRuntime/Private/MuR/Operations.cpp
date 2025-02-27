@@ -35,6 +35,7 @@ namespace mu
 		{ EDataType::Color,			},	// CO_PARAMETER
 		{ EDataType::Projector,		},	// PR_PARAMETER
 		{ EDataType::Image,			},	// IM_PARAMETER
+		{ EDataType::Mesh,			},	// ME_PARAMETER
 		{ EDataType::String,		},	// ST_PARAMETER
 		{ EDataType::Matrix,		},	// MA_PARAMETER
 
@@ -172,8 +173,9 @@ namespace mu
         case EOpType::SC_PARAMETER:
         case EOpType::CO_PARAMETER:
         case EOpType::PR_PARAMETER:
-        case EOpType::IM_PARAMETER:
-        case EOpType::MA_PARAMETER:
+		case EOpType::IM_PARAMETER:
+		case EOpType::ME_PARAMETER:
+		case EOpType::MA_PARAMETER:
 		case EOpType::IM_REFERENCE:
 		case EOpType::ME_REFERENCE:
 			break;

@@ -7,62 +7,36 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeImage.h"
-
+#include "MuT/NodeScalar.h"
 
 namespace mu
 {
 
-	// Forward definitions
-	class NodeScalar;
-	typedef Ptr<NodeScalar> NodeScalarPtr;
-	typedef Ptr<const NodeScalar> NodeScalarPtrConst;
-
-    class NodeImageMipmap;
-    typedef Ptr<NodeImageMipmap> NodeImageMipmapPtr;
-    typedef Ptr<const NodeImageMipmap> NodeImageMipmapPtrConst;
-
-
-	//! Generate mimaps for an image.
-	//! \ingroup model
+	/** Generate mimaps for an image. */
     class MUTABLETOOLS_API NodeImageMipmap : public NodeImage
 	{
 	public:
 
-        NodeImageMipmap();
+		Ptr<NodeImage> Source;
+		Ptr<NodeScalar> Factor;
 
-		//-----------------------------------------------------------------------------------------
+		FMipmapGenerationSettings Settings;
+
+	public:
+
 		// Node Interface
-		//-----------------------------------------------------------------------------------------
-
-        const FNodeType* GetType() const override;
-		static const FNodeType* GetStaticType();
-
-		//-----------------------------------------------------------------------------------------
-		// Own Interface
-		//-----------------------------------------------------------------------------------------
-
-        //! Get the node generating the source image to be mipmapped.
-		NodeImagePtr GetSource() const;
-		void SetSource( NodeImagePtr );
-
-		void SetMipmapGenerationSettings(EMipmapFilterType FilterType, EAddressMode AddressMode);
-
-		//-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
-		Private* GetPrivate() const;
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
 
 	protected:
 
-		//! Forbidden. Manage with the Ptr<> template.
-        ~NodeImageMipmap();
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeImageMipmap() {}
 
 	private:
 
-		Private* m_pD;
+		static FNodeType StaticType;
 
 	};
-
 
 }

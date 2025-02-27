@@ -46,8 +46,9 @@ namespace mu
         SC_PARAMETER,
         CO_PARAMETER,
         PR_PARAMETER,
-        IM_PARAMETER,
-        ST_PARAMETER,
+		IM_PARAMETER,
+		ME_PARAMETER,
+		ST_PARAMETER,
     	MA_PARAMETER,
 
 		//! A referenced, but opaque engine resource

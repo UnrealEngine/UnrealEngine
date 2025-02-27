@@ -308,12 +308,12 @@ struct FClothingMeshData
 struct FGroupProjectorTempData
 {
 	class UCustomizableObjectNodeGroupProjectorParameter* CustomizableObjectNodeGroupProjectorParameter;
-	mu::NodeProjectorParameterPtr NodeProjectorParameterPtr;
-	mu::NodeImagePtr NodeImagePtr;
-	mu::NodeRangePtr NodeRange;
-	mu::NodeScalarParameterPtr NodeOpacityParameter;
+	mu::Ptr<mu::NodeProjectorParameter> NodeProjectorParameterPtr;
+	mu::Ptr<mu::NodeImage> NodeImagePtr;
+	mu::Ptr<mu::NodeRange> NodeRange;
+	mu::Ptr<mu::NodeScalarParameter> NodeOpacityParameter;
 
-	mu::NodeScalarEnumParameterPtr PoseOptionsParameter;
+	mu::Ptr<mu::NodeScalarEnumParameter> PoseOptionsParameter;
 	TArray<FPoseBoneData> PoseBoneDataArray;
 
 	bool bAlternateResStateNameWarningDisplayed = false; // Used to display this warning only once
@@ -943,7 +943,7 @@ void CheckNumOutputs(const UEdGraphPin& Pin, const FMutableGraphGenerationContex
 UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
 
 
-mu::NodeMeshApplyPosePtr CreateNodeMeshApplyPose(FMutableGraphGenerationContext& GenerationContext, mu::NodeMeshPtr InputMeshNode, const TArray<FName>& ArrayBoneName, const TArray<FTransform>& ArrayTransform);
+mu::Ptr<mu::NodeMeshApplyPose> CreateNodeMeshApplyPose(FMutableGraphGenerationContext& GenerationContext, mu::NodeMeshPtr InputMeshNode, const TArray<FName>& ArrayBoneName, const TArray<FTransform>& ArrayTransform);
 
 
 /** Adds Tag to MutableMesh uniquely, returns the index were the tag has been inserted or the index where an intance of the tag has been found */

@@ -41,28 +41,20 @@
 #include "MuT/NodeLayout.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeMeshApplyPose.h"
-#include "MuT/NodeMeshApplyPosePrivate.h"
 #include "MuT/NodeMeshClipDeform.h"
 #include "MuT/NodeMeshClipMorphPlane.h"
 #include "MuT/NodeMeshClipWithMesh.h"
 #include "MuT/NodeMeshConstant.h"
-#include "MuT/NodeMeshConstantPrivate.h"
 #include "MuT/NodeMeshFormat.h"
-#include "MuT/NodeMeshFormatPrivate.h"
 #include "MuT/NodeMeshFragment.h"
 #include "MuT/NodeMeshMakeMorph.h"
-#include "MuT/NodeMeshMakeMorphPrivate.h"
 #include "MuT/NodeMeshMorph.h"
-#include "MuT/NodeMeshMorphPrivate.h"
 #include "MuT/NodeMeshReshape.h"
-#include "MuT/NodeMeshReshapePrivate.h"
 #include "MuT/NodeMeshSwitch.h"
-#include "MuT/NodeMeshSwitchPrivate.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeMeshTransform.h"
-#include "MuT/NodeMeshTransformPrivate.h"
 #include "MuT/NodeMeshVariation.h"
-#include "MuT/NodeMeshVariationPrivate.h"
+#include "MuT/NodeMeshParameter.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
@@ -613,6 +605,7 @@ namespace mu
 		case Node::EType::MeshTable: Result = GenerateMesh_Table(StaticOptions, InOptions, static_cast<const NodeMeshTable*>(Node)); break;
 		case Node::EType::MeshReshape: Result = GenerateMesh_Reshape(StaticOptions, InOptions, static_cast<const NodeMeshReshape*>(Node)); break;
 		case Node::EType::MeshClipDeform: Result = GenerateMesh_ClipDeform(StaticOptions, InOptions, static_cast<const NodeMeshClipDeform*>(Node)); break;
+		case Node::EType::MeshParameter: Result = GenerateMesh_Parameter(StaticOptions, InOptions, static_cast<const NodeMeshParameter*>(Node)); break;
 		default: check(false);
 		}
 
@@ -620,42 +613,40 @@ namespace mu
     }
 
 
-	FMeshTask CodeGenerator::GenerateMesh_Morph( const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshMorph* InMorphNode )
+	FMeshTask CodeGenerator::GenerateMesh_Morph( const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshMorph* Node )
     {
-        NodeMeshMorph::Private& node = *InMorphNode->GetPrivate();
-
 		Ptr<ASTOp> FactorOp;
 
         // Factor
-        if ( node.Factor )
+        if (Node->Factor )
         {
 			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, StaticOptions, node.Factor.get());
+			GenerateScalar(ParamResult, StaticOptions, Node->Factor.get());
 			FactorOp = ParamResult.op;
         }
         else
         {
             // This argument is required
-			FactorOp = GenerateMissingScalarCode(TEXT("Morph factor"), 0.5f, InMorphNode->GetMessageContext());
+			FactorOp = GenerateMissingScalarCode(TEXT("Morph factor"), 0.5f, Node->GetMessageContext());
         }
 
 		TArray<UE::Tasks::FTask, TInlineAllocator<4>> Requisites;
 
         // Base
 		FMeshTask BaseTask;
-        if ( node.Base )
+        if (Node->Base )
         {
-			BaseTask = GenerateMesh(StaticOptions, InOptions, node.Base );
+			BaseTask = GenerateMesh(StaticOptions, InOptions, Node->Base );
 			Requisites.Add(BaseTask);
         }
         else
         {
             // This argument is required
-            ErrorLog->Add( "Mesh morph base node is not set.", ELMT_ERROR, InMorphNode->GetMessageContext());
+            ErrorLog->Add( "Mesh morph base node is not set.", ELMT_ERROR, Node->GetMessageContext());
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
         }        
 
-		if (!node.Morph)
+		if (!Node->Morph)
 		{
 			return BaseTask;
 		}
@@ -680,11 +671,11 @@ namespace mu
 				UE::Tasks::Prerequisites( BaseTask, InOptions )
 				);
 
-			TargetTask = GenerateMesh(TargetStaticOptions, TargetOptionsTask, node.Morph);
+			TargetTask = GenerateMesh(TargetStaticOptions, TargetOptionsTask, Node->Morph);
         }
 
 		return UE::Tasks::Launch(TEXT("MutableMorph"),
-			[BaseTask, TargetTask, node, FactorOp]() mutable
+			[BaseTask, TargetTask, Node, FactorOp]() mutable
 			{
 				FMeshGenerationResult BaseResult = BaseTask.GetResult();
 				FMeshGenerationResult TargetResult = TargetTask.GetResult();
@@ -694,7 +685,7 @@ namespace mu
 				OpMorph->Base = BaseTask.GetResult().MeshOp;
 				OpMorph->Target = TargetTask.GetResult().MeshOp;
 
-				const bool bReshapeEnabled = node.bReshapeSkeleton || node.bReshapePhysicsVolumes;
+				const bool bReshapeEnabled = Node->bReshapeSkeleton || Node->bReshapePhysicsVolumes;
 
 				Ptr<ASTOpMeshMorphReshape> OpMorphReshape;
 				if (bReshapeEnabled)
@@ -707,10 +698,10 @@ namespace mu
 					OpBind->bReshapeVertices = false;
 					OpBind->bApplyLaplacian = false;
 					OpBind->bRecomputeNormals = false;
-					OpBind->bReshapeSkeleton = node.bReshapeSkeleton;
-					OpBind->BonesToDeform = node.BonesToDeform;
-					OpBind->bReshapePhysicsVolumes = node.bReshapePhysicsVolumes;
-					OpBind->PhysicsToDeform = node.PhysicsToDeform;
+					OpBind->bReshapeSkeleton = Node->bReshapeSkeleton;
+					OpBind->BonesToDeform = Node->BonesToDeform;
+					OpBind->bReshapePhysicsVolumes = Node->bReshapePhysicsVolumes;
+					OpBind->PhysicsToDeform = Node->PhysicsToDeform;
 					OpBind->BindingMethod = static_cast<uint32>(EShapeBindingMethod::ReshapeClosestProject);
 
 					OpBind->Mesh = BaseResult.MeshOp;
@@ -749,21 +740,19 @@ namespace mu
 	}
 
 
-	FMeshTask CodeGenerator::GenerateMesh_MakeMorph(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshMakeMorph* InMakeMorphNode )
+	FMeshTask CodeGenerator::GenerateMesh_MakeMorph(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshMakeMorph* Node )
     {
-        NodeMeshMakeMorph::Private& node = *InMakeMorphNode->GetPrivate();
-
-		if (!node.m_pBase)
+		if (!Node->Base)
 		{
 			// This argument is required
-			ErrorLog->Add("Mesh make morph base node is not set.", ELMT_ERROR, InMakeMorphNode->GetMessageContext());
+			ErrorLog->Add("Mesh make morph base node is not set.", ELMT_ERROR, Node->GetMessageContext());
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
 
-		if (!node.m_pTarget)
+		if (!Node->Target)
 		{
 			// This argument is required
-			ErrorLog->Add("Mesh make morph target node is not set.", ELMT_ERROR, InMakeMorphNode->GetMessageContext());
+			ErrorLog->Add("Mesh make morph target node is not set.", ELMT_ERROR, Node->GetMessageContext());
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
 
@@ -781,7 +770,7 @@ namespace mu
 			);
 
 			FMeshGenerationStaticOptions BaseStaticOptions = StaticOptions;
-			BaseTask = GenerateMesh(BaseStaticOptions, BaseOptionsTask, node.m_pBase );
+			BaseTask = GenerateMesh(BaseStaticOptions, BaseOptionsTask, Node->Base );
         }
 
         // Target
@@ -801,11 +790,11 @@ namespace mu
 				InOptions
 			);
 
-			TargetTask = GenerateMesh(TargetStaticOptions, TargetOptionsTask, node.m_pTarget );
+			TargetTask = GenerateMesh(TargetStaticOptions, TargetOptionsTask, Node->Target );
         }
 
 		return UE::Tasks::Launch(TEXT("MutableMakeMorph"),
-			[BaseTask, TargetTask, node]() mutable
+			[BaseTask, TargetTask, Node]() mutable
 			{
 				Ptr<ASTOpMeshDifference> op = new ASTOpMeshDifference();
 
@@ -813,7 +802,7 @@ namespace mu
 				op->bIgnoreTextureCoords = true;
 
 				// UE only has position and normal morph data, optimize for this case if indicated. 
-				if (node.bOnlyPositionAndNormal)
+				if (Node->bOnlyPositionAndNormal)
 				{
 					op->Channels = { {static_cast<uint8>(EMeshBufferSemantic::Position), 0}, {static_cast<uint8>(EMeshBufferSemantic::Normal), 0} };
 				}
@@ -892,11 +881,9 @@ namespace mu
 	}
 
 
-	FMeshTask CodeGenerator::GenerateMesh_Switch(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshSwitch* SwitchNode )
+	FMeshTask CodeGenerator::GenerateMesh_Switch(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshSwitch* Node )
     {
-        NodeMeshSwitch::Private& node = *SwitchNode->GetPrivate();
-
-        if (node.Options.Num() == 0)
+        if (Node->Options.Num() == 0)
         {
             // No options in the switch!
             // TODO
@@ -904,16 +891,16 @@ namespace mu
 		}
 
 		Ptr<ASTOp> Variable;
-        if ( node.m_pParameter )
+        if (Node->Parameter )
         {
 			FScalarGenerationResult ParamResult;
-			GenerateScalar(ParamResult, StaticOptions, node.m_pParameter.get());
+			GenerateScalar(ParamResult, StaticOptions, Node->Parameter.get());
 			Variable = ParamResult.op;
 		}
         else
         {
             // This argument is required
-			Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, SwitchNode->GetMessageContext());
+			Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Node->GetMessageContext());
         }
 
 		Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
@@ -925,13 +912,13 @@ namespace mu
 		FMeshOptionsTask CurrentTargetOptions = InOptions;
 		TArray<FMeshTask> OptionTasks;
 		TArray<int16> OptionIndices;
-		OptionTasks.Reserve(node.Options.Num());
-		OptionIndices.Reserve(node.Options.Num());
-		for ( int32 OptionIndex=0; OptionIndex<node.Options.Num(); ++OptionIndex)
+		OptionTasks.Reserve(Node->Options.Num());
+		OptionIndices.Reserve(Node->Options.Num());
+		for ( int32 OptionIndex=0; OptionIndex< Node->Options.Num(); ++OptionIndex)
         {
-            if ( node.Options[OptionIndex] )
+            if (Node->Options[OptionIndex] )
             {								
-				FMeshTask BranchTask = GenerateMesh(StaticOptions, CurrentTargetOptions, node.Options[OptionIndex] );
+				FMeshTask BranchTask = GenerateMesh(StaticOptions, CurrentTargetOptions, Node->Options[OptionIndex] );
 				OptionTasks.Emplace(BranchTask);
 				OptionIndices.Emplace(int16(OptionIndex));
 
@@ -999,15 +986,10 @@ namespace mu
 				}
 
 				Ptr<NodeMeshConstant> CellNode = new NodeMeshConstant();
-				CellNode->SetValue(pMesh);
+				CellNode->Value = pMesh;
 
 				// TODO Take into account layout strategy
-				int32 numLayouts = node.Layouts.Num();
-				CellNode->SetLayoutCount(numLayouts);
-				for (int32 i = 0; i < numLayouts; ++i)
-				{
-					CellNode->SetLayout(i, node.Layouts[i]);
-				}
+				CellNode->Layouts = node.Layouts;
 
 				CellNode->SetMessageContext(Cell.ErrorContext);
 				CellNode->SourceDataDescriptor = node.SourceDataDescriptor;
@@ -1024,19 +1006,17 @@ namespace mu
 	}
 
 
-	FMeshTask CodeGenerator::GenerateMesh_Variation(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshVariation* VariationNode )
+	FMeshTask CodeGenerator::GenerateMesh_Variation(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshVariation* Node )
     {
-        NodeMeshVariation::Private& node = *VariationNode->GetPrivate();
-
 		bool bFirstValidConnectionFound = false;
 		FMeshOptionsTask VariationOptionsTask = InOptions;
 
 		FMeshTask DefaultTask = UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 
         // Default case
-        if ( node.m_defaultMesh )
+        if (Node->DefaultMesh )
         {
-			DefaultTask = GenerateMesh(StaticOptions, InOptions, node.m_defaultMesh );
+			DefaultTask = GenerateMesh(StaticOptions, InOptions, Node->DefaultMesh );
 			bFirstValidConnectionFound = true;
 
 			VariationOptionsTask = UE::Tasks::Launch(TEXT("MutableMeshVariationDefaultOptions"),
@@ -1053,13 +1033,13 @@ namespace mu
         // Process variations in reverse order, since conditionals are built bottom-up.
 		TArray<FMeshTask> ReverseVariations;
 		TArray<int32> ReverseVariationsIndices;
-		ReverseVariations.Reserve(node.m_variations.Num());
-		ReverseVariationsIndices.Reserve(node.m_variations.Num());
+		ReverseVariations.Reserve(Node->Variations.Num());
+		ReverseVariationsIndices.Reserve(Node->Variations.Num());
 
-        for ( int32 VariationIndex = node.m_variations.Num()-1; VariationIndex >= 0; --VariationIndex)
+        for ( int32 VariationIndex = Node->Variations.Num()-1; VariationIndex >= 0; --VariationIndex)
         {
             int32 tagIndex = -1;
-            const FString& tag = node.m_variations[VariationIndex].m_tag;
+            const FString& tag = Node->Variations[VariationIndex].Tag;
             for ( int32 i = 0; i < FirstPass.Tags.Num(); ++i )
             {
                 if ( FirstPass.Tags[i].Tag==tag)
@@ -1073,16 +1053,16 @@ namespace mu
                 ErrorLog->Add( 
 					FString::Printf(TEXT("Unknown tag found in mesh variation [%s]."), *tag),
 					ELMT_WARNING,
-					VariationNode->GetMessageContext(),
+					Node->GetMessageContext(),
 					ELMSB_UNKNOWN_TAG
 				);
                 continue;
             }
 
             Ptr<ASTOp> variationMeshOp;
-            if ( node.m_variations[VariationIndex].m_mesh )
+            if ( Node->Variations[VariationIndex].Mesh )
             {         
-				FMeshTask BranchTask = GenerateMesh(StaticOptions, VariationOptionsTask, node.m_variations[VariationIndex].m_mesh );
+				FMeshTask BranchTask = GenerateMesh(StaticOptions, VariationOptionsTask, Node->Variations[VariationIndex].Mesh );
 
 				ReverseVariations.Add(BranchTask);
 
@@ -1116,7 +1096,7 @@ namespace mu
 		Requisites.Append(ReverseVariations);
 
 		return UE::Tasks::Launch(TEXT("MutableMeshVariation"),
-			[this, node, DefaultTask, ReverseVariations, ReverseVariationsIndices]() mutable
+			[this, Node, DefaultTask, ReverseVariations, ReverseVariationsIndices]() mutable
 			{
 				FMeshGenerationResult Result;
 				Ptr<ASTOp> CurrentMeshOp;
@@ -1124,7 +1104,7 @@ namespace mu
 				bool bFirstValidConnectionFound = false;
 
 				// Default case
-				if (node.m_defaultMesh)
+				if (Node->DefaultMesh)
 				{
 					Result = DefaultTask.GetResult();
 					CurrentMeshOp = Result.MeshOp;
@@ -1155,13 +1135,11 @@ namespace mu
     }
 
 
-	FMeshTask CodeGenerator::GenerateMesh_Constant(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshConstant* InNode )
+	FMeshTask CodeGenerator::GenerateMesh_Constant(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshConstant* Node )
     {
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMesh_Constant);
 
-        NodeMeshConstant::Private& Node = *InNode->GetPrivate();
-
-		TSharedPtr<FMesh> Mesh = Node.Value;
+		TSharedPtr<FMesh> Mesh = Node->Value;
 
 		// True passthrough?
 		if (Mesh && Mesh->IsReference() && !Mesh->IsForceLoad())
@@ -1182,7 +1160,7 @@ namespace mu
 
         Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
 		ConstantOp->Type = EOpType::ME_CONSTANT;
-		ConstantOp->SourceDataDescriptor = InNode->SourceDataDescriptor;
+		ConstantOp->SourceDataDescriptor = Node->SourceDataDescriptor;
 
 		FMeshGenerationResult Result;
 		Result.BaseMeshOp = ConstantOp;
@@ -1196,7 +1174,7 @@ namespace mu
 			EmptyMesh->MeshIDPrefix = ConstantOp->GetValueHash();
 
 			// Log an error message
-			ErrorLog->Add("Constant mesh not set.", ELMT_WARNING, InNode->GetMessageContext());
+			ErrorLog->Add("Constant mesh not set.", ELMT_WARNING, Node->GetMessageContext());
 
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>(Result);
 		}
@@ -1222,7 +1200,7 @@ namespace mu
 		}
 
 		// This task does the necessary processing of the mesh when it is available
-		Ptr<const NodeMeshConstant> NodeCopy = InNode;
+		Ptr<const NodeMeshConstant> NodeCopy = Node;
 		FMeshTask MeshProcessingTask = GenerateMeshConstantPipe.Launch( TEXT("MutableGenerateMeshConstant"),
 			[ReferenceMesh=Mesh,ResolveMesh,Result,ConstantOp, StaticOptions, InOptions, NodeCopy,
 			// This is read-only
@@ -1359,12 +1337,10 @@ namespace mu
 					{
 						if (!bIsOverridingLayouts)
 						{
-							NodeMeshConstant::Private& Node = *NodeCopy->GetPrivate();
-
 							// Apply whatever transform is necessary for every layout
-							for (int32 LayoutIndex = 0; LayoutIndex < Node.Layouts.Num(); ++LayoutIndex)
+							for (int32 LayoutIndex = 0; LayoutIndex < NodeCopy->Layouts.Num(); ++LayoutIndex)
 							{
-								Ptr<NodeLayout> LayoutNode = Node.Layouts[LayoutIndex];
+								Ptr<NodeLayout> LayoutNode = NodeCopy->Layouts[LayoutIndex];
 								if (!LayoutNode)
 								{
 									continue;
@@ -1425,26 +1401,24 @@ namespace mu
 		this->GetModifiersFor(StaticOptions.ComponentId, StaticOptions.ActiveTags, bModifiersForBeforeOperations, Modifiers);
 
 		// This task does the necessary processing of the mesh when it is available
-		FMeshTask ApplyModifiersTask = ApplyMeshModifiers(Modifiers, StaticOptions, InOptions, MeshProcessingTask, INDEX_NONE, InNode->GetMessageContext(), InNode);
+		FMeshTask ApplyModifiersTask = ApplyMeshModifiers(Modifiers, StaticOptions, InOptions, MeshProcessingTask, INDEX_NONE, Node->GetMessageContext(), Node);
 
 		return ApplyModifiersTask;
     }
 
 
-	FMeshTask CodeGenerator::GenerateMesh_Format(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshFormat* format )
+	FMeshTask CodeGenerator::GenerateMesh_Format(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshFormat* Node )
     {
-        NodeMeshFormat::Private& node = *format->GetPrivate();
-
-		if (!node.Source)
+		if (!Node->Source)
 		{
 			// Put something there
 			return GenerateMesh(StaticOptions, InOptions, new NodeMeshConstant());
 		}
 
- 		FMeshTask BaseTask = GenerateMesh(StaticOptions, InOptions, node.Source);
+ 		FMeshTask BaseTask = GenerateMesh(StaticOptions, InOptions, Node->Source);
 
 		return UE::Tasks::Launch(TEXT("MutableMeshFormat"),
-			[node, BaseTask, CompilerOptions=CompilerOptions]() mutable
+			[Node, BaseTask, CompilerOptions=CompilerOptions]() mutable
 			{
 				Ptr<ASTOpMeshFormat> op = new ASTOpMeshFormat();
 
@@ -1454,19 +1428,19 @@ namespace mu
 
 				TSharedPtr<FMesh> FormatMesh = MakeShared<FMesh>();
 
-				if (node.VertexBuffers.GetBufferCount())
+				if (Node->VertexBuffers.GetBufferCount())
 				{
 					op->Flags |= OP::MeshFormatArgs::Vertex;
-					FormatMesh->VertexBuffers = node.VertexBuffers;
+					FormatMesh->VertexBuffers = Node->VertexBuffers;
 				}
 
-				if (node.IndexBuffers.GetBufferCount())
+				if (Node->IndexBuffers.GetBufferCount())
 				{
 					op->Flags |= OP::MeshFormatArgs::Index;
-					FormatMesh->IndexBuffers = node.IndexBuffers;
+					FormatMesh->IndexBuffers = Node->IndexBuffers;
 				}
 
-				if (node.bOptimizeBuffers)
+				if (Node->bOptimizeBuffers)
 				{
 					op->Flags |= OP::MeshFormatArgs::OptimizeBuffers;
 				}
@@ -1492,20 +1466,18 @@ namespace mu
     }
 
 
-	FMeshTask CodeGenerator::GenerateMesh_Transform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshTransform* TransformNode )
+	FMeshTask CodeGenerator::GenerateMesh_Transform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshTransform* Node )
     {
-        const NodeMeshTransform::Private& node = *TransformNode->GetPrivate();
-
-		if (!node.Source)
+		if (!Node->Source)
 		{
 			// This argument is required
-			ErrorLog->Add("Mesh transform base node is not set.", ELMT_ERROR, TransformNode->GetMessageContext());
+			ErrorLog->Add("Mesh transform base node is not set.", ELMT_ERROR, Node->GetMessageContext());
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
 
-		FMeshTask SourceTask = GenerateMesh(StaticOptions, InOptions, node.Source);
+		FMeshTask SourceTask = GenerateMesh(StaticOptions, InOptions, Node->Source);
 
-		Ptr<const NodeMeshTransform> NodeCopy = TransformNode;
+		Ptr<const NodeMeshTransform> NodeCopy = Node;
 		return UE::Tasks::Launch(TEXT("MutableMeshTransform"),
 			[NodeCopy, SourceTask, CompilerOptions = CompilerOptions]() mutable
 			{
@@ -1513,7 +1485,7 @@ namespace mu
 
 				Ptr<ASTOpMeshTransform> TransformOp = new ASTOpMeshTransform();
 				TransformOp->source = SourceResult.MeshOp;
-				TransformOp->matrix = NodeCopy->GetPrivate()->Transform;
+				TransformOp->matrix = NodeCopy->Transform;
 
 				FMeshGenerationResult Result = SourceResult;
 				Result.MeshOp = TransformOp;
@@ -1704,23 +1676,21 @@ namespace mu
 	}
 
 	
-	FMeshTask CodeGenerator::GenerateMesh_ApplyPose(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshApplyPose* PoseNode )
+	FMeshTask CodeGenerator::GenerateMesh_ApplyPose(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshApplyPose* Node )
     {
-        const NodeMeshApplyPose::Private& node = *PoseNode->GetPrivate();
-
-		if (!node.m_pBase)
+		if (!Node->Base)
 		{
 			// This argument is required
-			ErrorLog->Add("Mesh apply-pose base node is not set.", ELMT_ERROR, PoseNode->GetMessageContext());
+			ErrorLog->Add("Mesh apply-pose base node is not set.", ELMT_ERROR, Node->GetMessageContext());
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
 
 		// Base Mesh
-		FMeshTask BaseTask = GenerateMesh(StaticOptions, InOptions, node.m_pBase);
+		FMeshTask BaseTask = GenerateMesh(StaticOptions, InOptions, Node->Base);
 
-		if (!node.m_pPose)
+		if (!Node->Pose)
 		{
-			ErrorLog->Add("Mesh apply-pose pose node is not set.", ELMT_ERROR, PoseNode->GetMessageContext());
+			ErrorLog->Add("Mesh apply-pose pose node is not set.", ELMT_ERROR, Node->GetMessageContext());
 			return BaseTask;
 		}
 
@@ -1736,7 +1706,7 @@ namespace mu
 			},
 			InOptions
 		);
-		FMeshTask PoseTask = GenerateMesh(StaticPoseOptions, PoseOptionsTask, node.m_pPose);
+		FMeshTask PoseTask = GenerateMesh(StaticPoseOptions, PoseOptionsTask, Node->Pose);
 
 		return UE::Tasks::Launch(TEXT("MutableMeshApplyPose"),
 			[BaseTask, PoseTask]() mutable
@@ -1758,21 +1728,19 @@ namespace mu
     }
 
 
-	FMeshTask CodeGenerator::GenerateMesh_Reshape(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshReshape* Reshape)
+	FMeshTask CodeGenerator::GenerateMesh_Reshape(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshReshape* Node)
 	{
-		const NodeMeshReshape::Private& Node = *Reshape->GetPrivate();
-
-		if (!Node.BaseMesh)
+		if (!Node->BaseMesh)
 		{
 			// This argument is required
-			ErrorLog->Add("Mesh reshape base node is not set.", ELMT_ERROR, Reshape->GetMessageContext());
+			ErrorLog->Add("Mesh reshape base node is not set.", ELMT_ERROR, Node->GetMessageContext());
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
 
 		// Base Mesh
-		FMeshTask BaseTask = GenerateMesh(StaticOptions, InOptions, Node.BaseMesh);
+		FMeshTask BaseTask = GenerateMesh(StaticOptions, InOptions, Node->BaseMesh);
 
-		if (!Node.BaseShape || !Node.TargetShape)
+		if (!Node->BaseShape || !Node->TargetShape)
 		{
 			return BaseTask;
 		}
@@ -1790,11 +1758,11 @@ namespace mu
 			},
 			InOptions
 		);
-		FMeshTask BaseShapeTask = GenerateMesh(StaticShapeOptions, ShapeOptionsTask, Node.BaseShape);
-		FMeshTask TargetShapeTask = GenerateMesh(StaticShapeOptions, ShapeOptionsTask, Node.TargetShape);
+		FMeshTask BaseShapeTask = GenerateMesh(StaticShapeOptions, ShapeOptionsTask, Node->BaseShape);
+		FMeshTask TargetShapeTask = GenerateMesh(StaticShapeOptions, ShapeOptionsTask, Node->TargetShape);
 
 		return UE::Tasks::Launch(TEXT("MutableMeshApplyPose"),
-			[BaseTask, BaseShapeTask, TargetShapeTask, &Node]() mutable
+			[BaseTask, BaseShapeTask, TargetShapeTask, Node]() mutable
 			{
 				FMeshGenerationResult BaseResult = BaseTask.GetResult();
 				FMeshGenerationResult BaseShapeResult = BaseShapeTask.GetResult();
@@ -1803,19 +1771,19 @@ namespace mu
 				Ptr<ASTOpMeshBindShape> OpBind = new ASTOpMeshBindShape();
 				Ptr<ASTOpMeshApplyShape> OpApply = new ASTOpMeshApplyShape();
 
-				OpBind->bReshapeSkeleton = Node.bReshapeSkeleton;
-				OpBind->BonesToDeform = Node.BonesToDeform;
-				OpBind->bReshapePhysicsVolumes = Node.bReshapePhysicsVolumes;
-				OpBind->PhysicsToDeform = Node.PhysicsToDeform;
-				OpBind->bReshapeVertices = Node.bReshapeVertices;
-				OpBind->bRecomputeNormals = Node.bRecomputeNormals;
-				OpBind->bApplyLaplacian = Node.bApplyLaplacian;
+				OpBind->bReshapeSkeleton = Node->bReshapeSkeleton;
+				OpBind->BonesToDeform = Node->BonesToDeform;
+				OpBind->bReshapePhysicsVolumes = Node->bReshapePhysicsVolumes;
+				OpBind->PhysicsToDeform = Node->PhysicsToDeform;
+				OpBind->bReshapeVertices = Node->bReshapeVertices;
+				OpBind->bRecomputeNormals = Node->bRecomputeNormals;
+				OpBind->bApplyLaplacian = Node->bApplyLaplacian;
 				OpBind->BindingMethod = static_cast<uint32>(EShapeBindingMethod::ReshapeClosestProject);
 
-				OpBind->RChannelUsage = Node.ColorRChannelUsage;
-				OpBind->GChannelUsage = Node.ColorGChannelUsage;
-				OpBind->BChannelUsage = Node.ColorBChannelUsage;
-				OpBind->AChannelUsage = Node.ColorAChannelUsage;
+				OpBind->RChannelUsage = Node->ColorRChannelUsage;
+				OpBind->GChannelUsage = Node->ColorGChannelUsage;
+				OpBind->BChannelUsage = Node->ColorBChannelUsage;
+				OpBind->AChannelUsage = Node->ColorAChannelUsage;
 
 				OpApply->bReshapeVertices = OpBind->bReshapeVertices;
 				OpApply->bRecomputeNormals = OpBind->bRecomputeNormals;
@@ -1837,6 +1805,54 @@ namespace mu
 			},
 			UE::Tasks::Prerequisites(BaseTask, BaseShapeTask, TargetShapeTask)
 		);
+	}
+
+
+	FMeshTask CodeGenerator::GenerateMesh_Parameter(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshParameter* Node)
+	{
+		FMeshGenerationResult Result;
+		return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>(Result);
+
+		// Add concurrency protection before enabling.
+		//Ptr<ASTOpParameter>* Found = FirstPass.ParameterNodes.Find(InNode);
+		//if (Found)
+		//{
+		//	check((*Found)->Type==EOpType::ME_PARAMETER);
+		//	FMeshGenerationResult Result;
+		//	Result.BaseMeshOp = *Found;
+		//	Result.MeshOp = *Found;
+		//	// Rest of the parameters?
+		//	//Result.LayoutOps ...
+		//	// ... maybe a special cache for these parameters?
+		//	return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>(Result);
+		//}
+
+
+		//// LOD ? 
+		////int32 LODIndex = StaticOptions.LODIndex;
+
+		//// To task?
+		////FMeshGenerationDynamicOptions = InOptions.GetResult();
+
+		//Ptr<ASTOpParameter> Op = new ASTOpParameter();
+		//Op->Type = EOpType::ME_PARAMETER;
+
+		//Op->Parameter.Name = InNode->Name;
+		//bool bParseOk = FGuid::Parse(InNode->UID, Op->Parameter.UID);
+		////check(bParseOk);
+		//Op->Parameter.Type = EParameterType::Image;
+		//Op->Parameter.DefaultValue.Set<FParamImageType>(InNode->DefaultValue);
+
+		//// Generate the code for the ranges
+		//for (int32 a = 0; a < InNode->Ranges.Num(); ++a)
+		//{
+		//	FRangeGenerationResult rangeResult;
+		//	GenerateRange(rangeResult, StaticOptions, InNode->Ranges[a]);
+		//	Op->Ranges.Emplace(Op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
+		//}
+
+		//FirstPass.ParameterNodes.Add(InNode, Op);
+
 	}
 
 }

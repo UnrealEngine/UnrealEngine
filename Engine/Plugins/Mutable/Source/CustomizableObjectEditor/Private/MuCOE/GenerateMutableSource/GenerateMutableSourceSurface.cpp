@@ -475,9 +475,10 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 								});
 
 
-								mu::NodeImageMipmapPtr MipmapImage = new mu::NodeImageMipmap();
-								MipmapImage->SetSource(LastImage.get());
-								MipmapImage->SetMipmapGenerationSettings(MipGenerationFilterType, mu::EAddressMode::None);
+								mu::Ptr<mu::NodeImageMipmap> MipmapImage = new mu::NodeImageMipmap();
+								MipmapImage->Source = LastImage;
+								MipmapImage->Settings.FilterType = MipGenerationFilterType;
+								MipmapImage->Settings.AddressMode = mu::EAddressMode::None;
 
 								MipmapImage->SetMessageContext(Node);
 								LastImage = MipmapImage;
@@ -486,9 +487,9 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 							// Apply composite image. This needs to be computed after mipmaps generation. 	
 							if (ReferenceTexture && ReferenceTexture->GetCompositeTexture() && ReferenceTexture->CompositeTextureMode != CTM_Disabled)
 							{
-								mu::NodeImageNormalCompositePtr CompositedImage = new mu::NodeImageNormalComposite();
-								CompositedImage->SetBase(LastImage.get());
-								CompositedImage->SetPower(ReferenceTexture->CompositePower);
+								mu::Ptr<mu::NodeImageNormalComposite> CompositedImage = new mu::NodeImageNormalComposite();
+								CompositedImage->Base = LastImage;
+								CompositedImage->Power = ReferenceTexture->CompositePower;
 
 								mu::ECompositeImageMode CompositeImageMode = [CompositeTextureMode = ReferenceTexture->CompositeTextureMode]() -> mu::ECompositeImageMode
 								{
@@ -503,7 +504,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 									}
 								}();
 
-								CompositedImage->SetMode(CompositeImageMode);
+								CompositedImage->Mode = CompositeImageMode;
 
 								mu::Ptr<mu::NodeImageConstant> CompositeNormalImage = new mu::NodeImageConstant();
 
@@ -516,12 +517,13 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 									TSharedPtr<mu::FImage> ImageConstant = GenerateImageConstant(ReferenceCompositeNormalTexture, GenerationContext, false);
 									CompositeNormalImage->SetValue(ImageConstant);
 
-									mu::NodeImageMipmapPtr NormalCompositeMipmapImage = new mu::NodeImageMipmap();
+									mu::Ptr<mu::NodeImageMipmap> NormalCompositeMipmapImage = new mu::NodeImageMipmap();
 									const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *ReferenceCompositeNormalTexture, ReferenceTexture);
-									NormalCompositeMipmapImage->SetSource(ResizeTextureByNumMips(CompositeNormalImage, MipsToSkip));
-									NormalCompositeMipmapImage->SetMipmapGenerationSettings(mu::EMipmapFilterType::SimpleAverage, mu::EAddressMode::None);
+									NormalCompositeMipmapImage->Source = ResizeTextureByNumMips(CompositeNormalImage, MipsToSkip);
+									NormalCompositeMipmapImage->Settings.FilterType = mu::EMipmapFilterType::SimpleAverage;
+									NormalCompositeMipmapImage->Settings.AddressMode = mu::EAddressMode::None;
 
-									CompositedImage->SetNormal(NormalCompositeMipmapImage);
+									CompositedImage->Normal = NormalCompositeMipmapImage;
 
 									CompositeNormalImage->SourceDataDescriptor.OptionalMaxLODSize = 0;
 									if (GenerationContext.CompilationContext.Options.TargetPlatform)
@@ -542,9 +544,9 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 							}
 
 							mu::Ptr<mu::NodeImage> FormatSource = LastImage;
-							mu::NodeImageFormatPtr FormatImage = new mu::NodeImageFormat();
-							FormatImage->SetSource(LastImage.get());
-							FormatImage->SetFormat(mu::EImageFormat::RGBA_UByte);
+							mu::Ptr<mu::NodeImageFormat> FormatImage = new mu::NodeImageFormat();
+							FormatImage->Source = LastImage.get();
+							FormatImage->Format = mu::EImageFormat::RGBA_UByte;
 							FormatImage->SetMessageContext(Node);
 							LastImage = FormatImage;
 
@@ -614,20 +616,19 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 											if (bIsNormalMapFormat)
 											{
-
 												// Insert a channel swizzle
 												mu::Ptr<mu::NodeImageSwizzle> Swizzle = new mu::NodeImageSwizzle;
 												Swizzle->SetFormat( mu::EImageFormat::RGBA_UByte );
-												Swizzle->SetSource(0, FormatSource);
-												Swizzle->SetSource(1, FormatSource);
-												Swizzle->SetSource(2, FormatSource);
-												Swizzle->SetSource(3, FormatSource);
-												Swizzle->SetSourceChannel(0, 0);
-												Swizzle->SetSourceChannel(1, 0);
-												Swizzle->SetSourceChannel(2, 0);
-												Swizzle->SetSourceChannel(3, 1);
+												Swizzle->Sources[0] = FormatSource;
+												Swizzle->Sources[1] = FormatSource;
+												Swizzle->Sources[2] = FormatSource;
+												Swizzle->Sources[3] = FormatSource;
+												Swizzle->SourceChannels[0] = 0;
+												Swizzle->SourceChannels[1] = 0;
+												Swizzle->SourceChannels[2] = 0;
+												Swizzle->SourceChannels[3] = 1;
 
-												FormatImage->SetSource( Swizzle.get() );
+												FormatImage->Source = Swizzle;
 											}
 										}
 									}
@@ -650,7 +651,8 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 										MutableFormatIfAlpha = mu::EImageFormat::RGBA_UByte;
 									}
 
-									FormatImage->SetFormat(MutableFormat, MutableFormatIfAlpha);
+									FormatImage->Format = MutableFormat;
+									FormatImage->FormatIfAlpha = MutableFormatIfAlpha;
 								}
 							}
 
@@ -751,7 +753,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			{
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ScalarPin))
 				{
-					mu::NodeScalarPtr ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
+					mu::Ptr<mu::NodeScalar> ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
 
 					// Encoding material layer in mutable name
 					if (const int32 LayerIndex = TypedNodeMat->GetParameterLayerIndex(EMaterialParameterType::Scalar, ScalarIndex); LayerIndex != INDEX_NONE)
@@ -787,7 +789,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 					MaterialName += MaterialPin->PinId.ToString();
 
 					GenerationContext.CurrentMaterialTableParameterId = MaterialName;
-					mu::NodeScalarPtr ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
+					mu::Ptr<mu::NodeScalar> ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
 
 					SurfNode->Scalars[MaterialIndex].Scalar = ScalarNode;
 					SurfNode->Scalars[MaterialIndex].Name = MaterialName;
@@ -795,8 +797,8 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			}
 			else
 			{
-				mu::NodeScalarConstantPtr ScalarNode = new mu::NodeScalarConstant();
-				ScalarNode->SetValue(GenerationContext.CurrentReferencedMaterialIndex);
+				mu::Ptr<mu::NodeScalarConstant> ScalarNode = new mu::NodeScalarConstant();
+				ScalarNode->Value = GenerationContext.CurrentReferencedMaterialIndex;
 
 				SurfNode->Scalars[MaterialIndex].Scalar = ScalarNode;
 				SurfNode->Scalars[MaterialIndex].Name = MaterialName;
@@ -838,10 +840,11 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 					if (!ProjectorInfo || !ProjectorInfo->bIsAlternateResolutionResized)
 					{
-						mu::NodeImageResizePtr NodeImageResize = new mu::NodeImageResize;
-						NodeImageResize->SetRelative(true);
-						NodeImageResize->SetSize(*ResolutionFactor, *ResolutionFactor);
-						NodeImageResize->SetBase(SurfNode2->Images[ImageIndex].Image);
+						mu::Ptr<mu::NodeImageResize> NodeImageResize = new mu::NodeImageResize;
+						NodeImageResize->bRelative = true;
+						NodeImageResize->SizeX = *ResolutionFactor;
+						NodeImageResize->SizeY = *ResolutionFactor;
+						NodeImageResize->Base = SurfNode2->Images[ImageIndex].Image;
 
 						SurfNode2->Images[ImageIndex].Image = NodeImageResize;
 
@@ -939,7 +942,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			// Check Switch Parameter arity preconditions.
 			if (const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameter))
 			{
-				mu::NodeScalarPtr SwitchParam = GenerateMutableSourceFloat(EnumPin, GenerationContext);
+				mu::Ptr<mu::NodeScalar> SwitchParam = GenerateMutableSourceFloat(EnumPin, GenerationContext);
 
 				// Switch Param not generated
 				if (!SwitchParam)
@@ -965,7 +968,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 				const int32 NumSwitchOptions = TypedNodeSwitch->GetNumElements();
 
 				mu::NodeScalarEnumParameter* EnumParameter = static_cast<mu::NodeScalarEnumParameter*>(SwitchParam.get());
-				if (NumSwitchOptions != EnumParameter->GetValueCount())
+				if (NumSwitchOptions != EnumParameter->Options.Num())
 				{
 					const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different number of options. Please refresh the switch node to make sure the outcomes are labeled properly.");
 					GenerationContext.Log(Message, Node);

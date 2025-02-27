@@ -63,19 +63,17 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageFormat.h"
-#include "MuT/NodeImageFormatPrivate.h"
 #include "MuT/NodeImageMipmap.h"
-#include "MuT/NodeImageMipmapPrivate.h"
-#include "MuT/NodeImageSwizzlePrivate.h"
+#include "MuT/NodeImageSwizzle.h"
 #include "MuT/NodeMatrixConstant.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeMeshClipMorphPlane.h"
 #include "MuT/NodeMeshClipWithMesh.h"
-#include "MuT/NodeMeshConstantPrivate.h"
 #include "MuT/NodeMeshFormat.h"
 #include "MuT/NodeMeshFragment.h"
 #include "MuT/NodeMeshMorph.h"
 #include "MuT/NodeMeshReshape.h"
+#include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeModifier.h"
 #include "MuT/NodeModifierMeshClipDeform.h"
 #include "MuT/NodeModifierMeshClipMorphPlane.h"
@@ -84,9 +82,7 @@
 #include "MuT/NodeModifierMeshTransformInMesh.h"
 #include "MuT/NodeModifierSurfaceEdit.h"
 #include "MuT/NodeObject.h"
-#include "MuT/NodeObjectGroupPrivate.h"
 #include "MuT/NodeObjectNew.h"
-#include "MuT/NodePrivate.h"
 #include "MuT/NodeRange.h"
 #include "MuT/NodeRangeFromScalar.h"
 #include "MuT/NodeScalar.h"
@@ -312,10 +308,10 @@ namespace mu
 			const NodeRangeFromScalar* FromScalar = static_cast<const NodeRangeFromScalar*>(Untyped.get());
 
 			Result = FRangeGenerationResult();
-			Result.rangeName = FromScalar->GetName();
+			Result.rangeName = FromScalar->Name;
 
 			FScalarGenerationResult ChildResult;
-			GenerateScalar(ChildResult, Options, FromScalar->GetSize());
+			GenerateScalar(ChildResult, Options, FromScalar->Size);
 			Result.sizeOp = ChildResult.op;
 		}
 		else
@@ -340,9 +336,9 @@ namespace mu
 		{
 			ParamName = CacheKey.Table->GetName();
 		}
-		Result->SetName(ParamName);
+		Result->Name = ParamName;
 
-		Result->SetDefaultValueIndex(0);
+		Result->DefaultValue = 0;
 
 		int32 CurrentRow = 0;
 		int32 RowCount = CacheKey.Table->GetPrivate()->Rows.Num();
@@ -350,12 +346,13 @@ namespace mu
 
 		if (bAddNoneOption)
 		{
-			Result->SetValueCount(RowCount);
-			Result->SetValue(CurrentRow, -1, "None");
+			Result->Options.SetNum(RowCount);
+			Result->Options[CurrentRow].Value = -1;
+			Result->Options[CurrentRow].Name = "None";
 		}
 		else
 		{
-			Result->SetValueCount(RowCount-1);
+			Result->Options.SetNum(RowCount-1);
 		}
 
 		// Add the possible values
@@ -383,19 +380,20 @@ namespace mu
 					ValueName = CacheKey.Table->GetPrivate()->Rows[RowIndex].Values[NameCol].String;
 				}
 
-				Result->SetValue(CurrentRow, RowIndex, ValueName);
+				Result->Options[CurrentRow].Value = RowIndex;
+				Result->Options[CurrentRow].Name = ValueName;
 
 
 				// Set the first row or the selected row as the default one.
 				if(RowIndex == StarCount || ValueName == DefaultRowName)
 				{
-					Result->SetDefaultValueIndex(RowIndex);
+					Result->DefaultValue = RowIndex;
 				}
 
 				// Set the selected row as default (if exists)
 				if (ValueName == DefaultRowName)
 				{
-					Result->SetDefaultValueIndex(RowIndex);
+					Result->DefaultValue = RowIndex;
 				}
 
 				++CurrentRow;
@@ -1264,26 +1262,26 @@ namespace mu
 							{
 								NodeImageMipmap* tm = static_cast<NodeImageMipmap*>(pImageNode.get());
 								if (!mipmapNode) mipmapNode = tm;
-								pImageNode = tm->GetSource();
+								pImageNode = tm->Source;
 							}
 							else if (pImageNode->GetType() == NodeImageFormat::GetStaticType())
 							{
 								NodeImageFormat* tf = static_cast<NodeImageFormat*>(pImageNode.get());
 								if (!formatNode) formatNode = tf;
-								pImageNode = tf->GetSource();
+								pImageNode = tf->Source;
 							}
 							else if (pImageNode->GetType() == NodeImageSwizzle::GetStaticType())
 							{
 								NodeImageSwizzle* ts = static_cast<NodeImageSwizzle*>(pImageNode.get());
 
-								if (!ts->GetPrivate()->m_sources.IsEmpty())
+								if (!ts->Sources.IsEmpty())
 								{
-									NodeImage* Source = ts->GetSource(0).get();
+									NodeImage* Source = ts->Sources[0].get();
 
 									bool bAllSourcesAreTheSame = true;
-									for (int32 SourceIndex = 1; SourceIndex < ts->GetPrivate()->m_sources.Num(); ++SourceIndex)
+									for (int32 SourceIndex = 1; SourceIndex < ts->Sources.Num(); ++SourceIndex)
 									{
-										bAllSourcesAreTheSame = bAllSourcesAreTheSame && (Source == ts->GetSource(SourceIndex));
+										bAllSourcesAreTheSame = bAllSourcesAreTheSame && (Source == ts->Sources[SourceIndex]);
 									}
 
 									if (!swizzleNode && bAllSourcesAreTheSame)
@@ -1351,15 +1349,15 @@ namespace mu
 								if (swizzleNode)
 								{
 									Ptr<ASTOpImageSwizzle> fop = new ASTOpImageSwizzle();
-									fop->Format = swizzleNode->GetPrivate()->m_format;
+									fop->Format = swizzleNode->NewFormat;
 									fop->Sources[0] = imageAd;
 									fop->Sources[1] = imageAd;
 									fop->Sources[2] = imageAd;
 									fop->Sources[3] = imageAd;
-									fop->SourceChannels[0] = swizzleNode->GetPrivate()->m_sourceChannels[0];
-									fop->SourceChannels[1] = swizzleNode->GetPrivate()->m_sourceChannels[1];
-									fop->SourceChannels[2] = swizzleNode->GetPrivate()->m_sourceChannels[2];
-									fop->SourceChannels[3] = swizzleNode->GetPrivate()->m_sourceChannels[3];
+									fop->SourceChannels[0] = swizzleNode->SourceChannels[0];
+									fop->SourceChannels[1] = swizzleNode->SourceChannels[1];
+									fop->SourceChannels[2] = swizzleNode->SourceChannels[2];
+									fop->SourceChannels[3] = swizzleNode->SourceChannels[3];
 									check(fop->Format != EImageFormat::None);
 									imageAd = fop;
 								}
@@ -1371,16 +1369,16 @@ namespace mu
 									op->Source = imageAd;
 									op->BlockLevels = 0;
 
-									op->AddressMode = mipmapNode->GetPrivate()->m_settings.AddressMode;
-									op->FilterType = mipmapNode->GetPrivate()->m_settings.FilterType;
+									op->AddressMode = mipmapNode->Settings.AddressMode;
+									op->FilterType = mipmapNode->Settings.FilterType;
 									imageAd = op;
 								}
 
 								if (formatNode)
 								{
 									Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat();
-									fop->Format = formatNode->GetPrivate()->m_format;
-									fop->FormatIfAlpha = formatNode->GetPrivate()->m_formatIfAlpha;
+									fop->Format = formatNode->Format;
+									fop->FormatIfAlpha = formatNode->FormatIfAlpha;
 									fop->Source = imageAd;
 									check(fop->Format != EImageFormat::None);
 									imageAd = fop;
@@ -1421,10 +1419,10 @@ namespace mu
 									FLayoutBlockDesc LayoutBlockDesc;
 									if (formatNode)
 									{
-										LayoutBlockDesc.FinalFormat = formatNode->GetPrivate()->m_formatIfAlpha;
+										LayoutBlockDesc.FinalFormat = formatNode->FormatIfAlpha;
 										if (LayoutBlockDesc.FinalFormat == EImageFormat::None)
 										{
-											LayoutBlockDesc.FinalFormat = formatNode->GetPrivate()->m_format;
+											LayoutBlockDesc.FinalFormat = formatNode->Format;
 										}
 									}
 
@@ -1523,12 +1521,12 @@ namespace mu
 									if (swizzleNode)
 									{
 										Ptr<ASTOpImageSwizzle> fop = new ASTOpImageSwizzle();
-										fop->Format = swizzleNode->GetPrivate()->m_format;
+										fop->Format = swizzleNode->NewFormat;
 
-										for (int32 ChannelIndex = 0; ChannelIndex < swizzleNode->GetPrivate()->m_sourceChannels.Num(); ++ChannelIndex)
+										for (int32 ChannelIndex = 0; ChannelIndex < swizzleNode->SourceChannels.Num(); ++ChannelIndex)
 										{
 											fop->Sources[ChannelIndex] = imageAd;
-											fop->SourceChannels[ChannelIndex] = swizzleNode->GetPrivate()->m_sourceChannels[ChannelIndex];
+											fop->SourceChannels[ChannelIndex] = swizzleNode->SourceChannels[ChannelIndex];
 										}
 										check(fop->Format != EImageFormat::None);
 										imageAd = fop;
@@ -1570,8 +1568,8 @@ namespace mu
 
 										if (mipmapNode)
 										{
-											mop->AddressMode = mipmapNode->GetPrivate()->m_settings.AddressMode;
-											mop->FilterType = mipmapNode->GetPrivate()->m_settings.FilterType;
+											mop->AddressMode = mipmapNode->Settings.AddressMode;
+											mop->FilterType = mipmapNode->Settings.FilterType;
 										}
 
 										imageAd = mop;
@@ -1580,8 +1578,8 @@ namespace mu
 									if (formatNode)
 									{
 										Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat();
-										fop->Format = formatNode->GetPrivate()->m_format;
-										fop->FormatIfAlpha = formatNode->GetPrivate()->m_formatIfAlpha;
+										fop->Format = formatNode->Format;
+										fop->FormatIfAlpha = formatNode->FormatIfAlpha;
 										fop->Source = imageAd;
 										check(fop->Format != EImageFormat::None);
 										imageAd = fop;
@@ -1634,7 +1632,7 @@ namespace mu
 					{
 						// MUTABLE_CPUPROFILER_SCOPE(SurfaceScalar);
 
-						if (NodeScalarPtr pScalarNode = SurfaceNode->Scalars[t].Scalar)
+						if (Ptr<NodeScalar> ScalarNode = SurfaceNode->Scalars[t].Scalar)
 						{
 							Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
 							op->type = EOpType::IN_ADDSCALAR;
@@ -1642,7 +1640,7 @@ namespace mu
 
 							// Scalar
 							FScalarGenerationResult ScalarResult;
-							GenerateScalar(ScalarResult, Options, pScalarNode);
+							GenerateScalar(ScalarResult, Options, ScalarNode);
 							op->value = ScalarResult.op;
 
 							// Name
@@ -1656,14 +1654,14 @@ namespace mu
 					//------------------------------------------------------------------------
 					for (int32 t = 0; t < SurfaceNode->Strings.Num(); ++t)
 					{
-						if (NodeStringPtr pStringNode = SurfaceNode->Strings[t].String)
+						if (Ptr<NodeString> StringNode = SurfaceNode->Strings[t].String)
 						{
 							Ptr<ASTOpInstanceAdd> op = new ASTOpInstanceAdd();
 							op->type = EOpType::IN_ADDSTRING;
 							op->instance = LastSurfOp;
 
 							FStringGenerationResult StringResult;
-							GenerateString(StringResult, Options, pStringNode);
+							GenerateString(StringResult, Options, StringNode);
 							op->value = StringResult.op;
 
 							// Name
@@ -1997,16 +1995,14 @@ namespace mu
     }
 
 
-	void CodeGenerator::GenerateObject_Group(const FObjectGenerationOptions& Options, FObjectGenerationResult& OutResult, const NodeObjectGroup* InNode)
+	void CodeGenerator::GenerateObject_Group(const FObjectGenerationOptions& Options, FObjectGenerationResult& OutResult, const NodeObjectGroup* Node)
 	{
-		const NodeObjectGroup::Private& node = *InNode->GetPrivate();
-
 		TArray<FString> UsedNames;
 
         // Parse the child objects first, which will accumulate operations in the patching lists
-        for ( int32 ChildIndex=0; ChildIndex <node.m_children.Num(); ++ChildIndex)
+        for ( int32 ChildIndex=0; ChildIndex < Node->Children.Num(); ++ChildIndex)
         {
-            if ( const NodeObject* pChildNode = node.m_children[ChildIndex].get() )
+            if ( const NodeObject* pChildNode = Node->Children[ChildIndex].get() )
             {
 				// Look for the child condition in the first pass
                 Ptr<ASTOp> ConditionOp;
@@ -2034,7 +2030,7 @@ namespace mu
 				if (UsedNames.Contains(ChildName))
 				{
 					FString Msg = FString::Printf(TEXT("Object group has more than one children with the same name [%s]."), *ChildName );
-					ErrorLog->Add(Msg, ELMT_WARNING, InNode->GetMessageContext());
+					ErrorLog->Add(Msg, ELMT_WARNING, Node->GetMessageContext());
 				}
 				else
 				{
@@ -2054,7 +2050,7 @@ namespace mu
 
         // Create a constant node
         Ptr<NodeBoolConstant> pNode = new NodeBoolConstant();
-        pNode->SetValue(Value);
+        pNode->Value = Value;
 
 		FBoolGenerationResult ChildResult;
 		FGenericGenerationOptions Options;
@@ -2422,7 +2418,7 @@ namespace mu
 				TSharedPtr< TSharedPtr<FMesh> > ResolveMorphedMesh = MakeShared<TSharedPtr<FMesh>>();
 				UE::Tasks::FTask TargetMeshTask;
 				{
-					FMesh* OriginalMesh = OriginalMeshNode->GetValue().Get();
+					FMesh* OriginalMesh = OriginalMeshNode->Value.Get();
 					check(OriginalMesh->IsReference());
 					uint32 OriginalMeshID = OriginalMesh->GetReferencedMesh();
 
@@ -2445,7 +2441,7 @@ namespace mu
 				else
 				{
 					Ptr<NodeScalarConstant> auxNode = new NodeScalarConstant();
-					auxNode->SetValue(1.0f);
+					auxNode->Value = 1.0f;
 
 					FScalarGenerationResult ChildResult;
 					GenerateScalar(ChildResult, StaticOptions, auxNode);
@@ -2586,7 +2582,7 @@ namespace mu
 				TSharedPtr< TSharedPtr<FMesh> > ResolveOriginalMesh = MakeShared<TSharedPtr<FMesh>>();
 				UE::Tasks::FTask TargetMeshTask;
 				{
-					FMesh* OriginalMesh = OriginalMeshNode->GetValue().Get();
+					FMesh* OriginalMesh = OriginalMeshNode->Value.Get();
 					check(OriginalMesh->IsReference());
 					uint32 OriginalMeshID = OriginalMesh->GetReferencedMesh();
 
