@@ -176,9 +176,6 @@ void UPCGSplineInteriorSurfaceData::CacheData(FPCGContext* Context)
 		CachedSplinePoints.Add(Point.Transform.GetLocation());
 		CachedSplinePoints2D.Add(FVector2D(Point.Transform.GetLocation()));
 	}
-
-	SplineData->MarkAsGarbage();
-	PointData->MarkAsGarbage();
 }
 
 bool UPCGSplineInteriorSurfaceData::PointInsidePolygon(const FTransform& InTransform, const FBox& InBounds) const
