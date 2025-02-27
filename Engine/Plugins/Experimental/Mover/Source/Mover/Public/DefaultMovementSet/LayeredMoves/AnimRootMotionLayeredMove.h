@@ -16,7 +16,7 @@ class UAnimMontage;
 USTRUCT(BlueprintType)
 struct MOVER_API FLayeredMove_AnimRootMotion : public FLayeredMoveBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMove_AnimRootMotion();
 	virtual ~FLayeredMove_AnimRootMotion() {}

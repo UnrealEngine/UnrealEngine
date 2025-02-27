@@ -127,7 +127,7 @@ struct MOVER_API FMoverTimeStep
 USTRUCT(BlueprintType)
 struct MOVER_API FMoverDataStructBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FMoverDataStructBase();
 	virtual ~FMoverDataStructBase() {}
@@ -198,7 +198,7 @@ struct TStructOpsTypeTraits< FMoverDataStructBase > : public TStructOpsTypeTrait
 USTRUCT(BlueprintType)
 struct MOVER_API FMoverDataCollection
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FMoverDataCollection();
 

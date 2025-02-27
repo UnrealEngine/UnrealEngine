@@ -14,7 +14,7 @@ struct FFloorCheckResult;
 USTRUCT(BlueprintType)
 struct MOVER_API FRelativeBaseInfo
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	/** Component we are moving relative to */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Mover")
@@ -137,7 +137,7 @@ public:
 USTRUCT()
 struct FMoverDynamicBasedMovementTickFunction : public FTickFunction
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	/** MoverComponent that is the target of this tick **/
 	UMoverComponent* TargetMoverComp;

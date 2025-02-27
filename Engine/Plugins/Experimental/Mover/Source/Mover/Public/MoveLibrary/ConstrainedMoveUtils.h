@@ -12,7 +12,7 @@
 USTRUCT(BlueprintType)
 struct MOVER_API FPlanarConstraint
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	/** If true, movement will be constrained to a plane. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = PlanarMovement)

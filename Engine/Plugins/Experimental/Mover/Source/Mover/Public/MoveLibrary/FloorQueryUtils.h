@@ -19,7 +19,7 @@ namespace UE::FloorQueryUtility
 USTRUCT(BlueprintType)
 struct MOVER_API FFloorCheckResult
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	/**
 	* True if there was a blocking hit in the floor test that was NOT in initial penetration.

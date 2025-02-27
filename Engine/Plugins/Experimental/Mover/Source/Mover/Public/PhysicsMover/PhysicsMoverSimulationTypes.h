@@ -114,7 +114,7 @@ namespace PhysicsMovementModeUtils
 USTRUCT(BlueprintType)
 struct MOVER_API FMovementSettingsInputs : public FMoverDataStructBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 public:
 	// Maximum speed in cm/s
@@ -162,7 +162,7 @@ struct TStructOpsTypeTraits< FMovementSettingsInputs > : public TStructOpsTypeTr
 USTRUCT(BlueprintType)
 struct MOVER_API FMoverAIInputs : public FMoverDataStructBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 public:
 	// ROV Velocity calculated on the Server

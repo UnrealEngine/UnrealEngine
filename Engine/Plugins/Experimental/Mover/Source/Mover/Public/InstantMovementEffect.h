@@ -32,7 +32,7 @@ struct FApplyMovementEffectParams
 USTRUCT(BlueprintInternalUseOnly)
 struct MOVER_API FInstantMovementEffect
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FInstantMovementEffect() { }
 

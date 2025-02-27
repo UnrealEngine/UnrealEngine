@@ -25,7 +25,7 @@ namespace UE::MoverUtils
 USTRUCT(BlueprintType)
 struct MOVER_API FTrajectorySampleInfo
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FTransform Transform;					// Position and orientation (world space)
 

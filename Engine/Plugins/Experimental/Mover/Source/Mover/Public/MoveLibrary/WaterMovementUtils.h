@@ -67,7 +67,7 @@ struct MOVER_API FWaterMoveParams
 USTRUCT(BlueprintType)
 struct MOVER_API FWaterFlowSplineData
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 	
 	FWaterFlowSplineData()
 	{
@@ -118,7 +118,7 @@ struct MOVER_API FWaterFlowSplineData
 USTRUCT(BlueprintType)
 struct MOVER_API FWaterCheckResult
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 	
 	/** True if the hit found a valid swimmable volume. */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = CharacterVolume)

@@ -30,7 +30,7 @@ enum class ELayeredMoveFinishVelocityMode : uint8
 USTRUCT(BlueprintType)
 struct FLayeredMoveFinishVelocitySettings
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMoveFinishVelocitySettings()
 		: SetVelocity(FVector::ZeroVector)
@@ -69,7 +69,7 @@ struct FLayeredMoveFinishVelocitySettings
 USTRUCT(BlueprintInternalUseOnly)
 struct MOVER_API FLayeredMoveBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMoveBase();
 	virtual ~FLayeredMoveBase() {}
@@ -156,7 +156,7 @@ struct TStructOpsTypeTraits< FLayeredMoveBase > : public TStructOpsTypeTraitsBas
 USTRUCT(BlueprintType)
 struct MOVER_API FLayeredMoveGroup
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMoveGroup();
 	

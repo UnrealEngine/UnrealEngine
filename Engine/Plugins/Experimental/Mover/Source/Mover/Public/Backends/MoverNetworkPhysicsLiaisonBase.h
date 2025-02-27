@@ -15,7 +15,7 @@
 USTRUCT()
 struct MOVER_API FNetworkPhysicsMoverInputs : public FNetworkPhysicsData
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	UPROPERTY()
 	FMoverInputCmdContext InputCmdContext;
@@ -59,7 +59,7 @@ struct TStructOpsTypeTraits<FNetworkPhysicsMoverInputs> : public TStructOpsTypeT
 USTRUCT()
 struct MOVER_API FNetworkPhysicsMoverState : public FNetworkPhysicsData
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	UPROPERTY()
 	FMoverSyncState SyncStateContext;

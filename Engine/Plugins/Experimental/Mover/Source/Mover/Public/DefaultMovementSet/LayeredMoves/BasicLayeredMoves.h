@@ -25,7 +25,7 @@ enum class ELayeredMove_ConstantVelocitySettingsFlags : uint8
 USTRUCT(BlueprintType)
 struct MOVER_API FLayeredMove_LinearVelocity : public FLayeredMoveBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMove_LinearVelocity();
 
@@ -75,7 +75,7 @@ struct TStructOpsTypeTraits< FLayeredMove_LinearVelocity > : public TStructOpsTy
 USTRUCT(BlueprintType)
 struct MOVER_API FLayeredMove_JumpImpulseOverDuration : public FLayeredMoveBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMove_JumpImpulseOverDuration();
 
@@ -115,7 +115,7 @@ struct TStructOpsTypeTraits< FLayeredMove_JumpImpulseOverDuration > : public TSt
 USTRUCT(BlueprintType)
 struct MOVER_API FLayeredMove_JumpTo : public FLayeredMoveBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMove_JumpTo();
 	virtual ~FLayeredMove_JumpTo() {}
@@ -181,7 +181,7 @@ struct TStructOpsTypeTraits< FLayeredMove_JumpTo > : public TStructOpsTypeTraits
 USTRUCT(BlueprintType)
 struct MOVER_API FLayeredMove_MoveTo : public FLayeredMoveBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMove_MoveTo();
 	virtual ~FLayeredMove_MoveTo() {}
@@ -244,7 +244,7 @@ struct TStructOpsTypeTraits< FLayeredMove_MoveTo > : public TStructOpsTypeTraits
 USTRUCT(BlueprintType)
 struct MOVER_API FLayeredMove_MoveToDynamic : public FLayeredMove_MoveTo
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMove_MoveToDynamic();
 	virtual ~FLayeredMove_MoveToDynamic() {}
@@ -281,7 +281,7 @@ struct TStructOpsTypeTraits< FLayeredMove_MoveToDynamic > : public TStructOpsTyp
 USTRUCT(BlueprintType)
 struct MOVER_API FLayeredMove_RadialImpulse : public FLayeredMoveBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMove_RadialImpulse();
 	virtual ~FLayeredMove_RadialImpulse() {}

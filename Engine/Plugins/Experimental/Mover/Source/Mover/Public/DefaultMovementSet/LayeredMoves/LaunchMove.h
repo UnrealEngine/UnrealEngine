@@ -10,7 +10,7 @@
 USTRUCT(BlueprintType)
 struct MOVER_API FLayeredMove_Launch : public FLayeredMoveBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMove_Launch();
 	virtual ~FLayeredMove_Launch() {}

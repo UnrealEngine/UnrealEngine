@@ -28,7 +28,7 @@ enum class EMoveInputType : uint8
 USTRUCT(BlueprintType)
 struct MOVER_API FCharacterDefaultInputs : public FMoverDataStructBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	// Sets the directional move inputs for a simulation frame
 	void SetMoveInput(EMoveInputType InMoveInputType, const FVector& InMoveInput);
@@ -139,7 +139,7 @@ struct TStructOpsTypeTraits< FCharacterDefaultInputs > : public TStructOpsTypeTr
 USTRUCT(BlueprintType)
 struct MOVER_API FMoverDefaultSyncState : public FMoverDataStructBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 protected:
 	// Position relative to MovementBase if set, world space otherwise
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
