@@ -643,7 +643,7 @@ void FDataflowNode::Freeze(UE::Dataflow::FContext& Context)
 	bIsFrozen = true;
 	for (FDataflowOutput* const Output : GetOutputs())
 	{
-		if (Output)
+		if (Output && Output->HasConcreteType())
 		{
 			Output->Freeze(Context, FrozenProperties);
 		}

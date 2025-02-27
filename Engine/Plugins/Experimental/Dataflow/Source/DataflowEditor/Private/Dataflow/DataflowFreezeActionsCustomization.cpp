@@ -20,16 +20,18 @@ namespace UE::Dataflow
 	{
 		FDataflowNode* GetDataflowNode(TSharedRef<IPropertyHandle> StructPropertyHandle)
 		{
-			const TSharedPtr<IPropertyHandle> ParentHandle = StructPropertyHandle->GetParentHandle();
-			if (const TSharedPtr<IPropertyHandleStruct> ParentHandleStruct = ParentHandle->AsStruct())
+			if (const TSharedPtr<IPropertyHandle> ParentHandle = StructPropertyHandle->GetParentHandle())
 			{
-				if (const TSharedPtr<FStructOnScope> StructOnScope = ParentHandleStruct->GetStructData())
+				if (const TSharedPtr<IPropertyHandleStruct> ParentHandleStruct = ParentHandle->AsStruct())
 				{
-					if (const UStruct* const Struct = StructOnScope->GetStruct())
+					if (const TSharedPtr<FStructOnScope> StructOnScope = ParentHandleStruct->GetStructData())
 					{
-						if (Struct->IsChildOf<FDataflowNode>())
+						if (const UStruct* const Struct = StructOnScope->GetStruct())
 						{
-							return reinterpret_cast<FDataflowNode*>(StructOnScope->GetStructMemory());
+							if (Struct->IsChildOf<FDataflowNode>())
+							{
+								return reinterpret_cast<FDataflowNode*>(StructOnScope->GetStructMemory());
+							}
 						}
 					}
 				}
