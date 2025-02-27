@@ -145,6 +145,11 @@ ddc_auth.source("cmds/ddc.py", "Auth")
 ddc_auth.invoke("ddc", "auth")
 
 #-------------------------------------------------------------------------------
+get_cmd = flow.describe.Command()
+get_cmd.source("cmds/getbuild.py", "GetBuild")
+get_cmd.invoke("getbuild")
+
+#-------------------------------------------------------------------------------
 zen_start = flow.describe.Command()
 zen_start.source("cmds/zen.py", "Start")
 zen_start.invoke("zen", "start")
