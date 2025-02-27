@@ -39,6 +39,12 @@ void SConfirmDialogWidget::Construct(const FArguments& InArgs)
 						}
 					}))
 			]
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(5)
+			[
+				InArgs._AdditionalContent == nullptr ? SNullWidget::NullWidget : InArgs._AdditionalContent.ToSharedRef()
+			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.Padding(0, 5, 0, 0)

@@ -6,7 +6,7 @@
 #include "Framework/Application/SlateApplication.h"
 
 EDialogFactoryResult FDialogFactory::ShowDialog(const FText& Title, const FText& Description,
-	const TArray<FString>& AvailableButtons)
+	const TArray<FString>& AvailableButtons, const TSharedPtr<SWidget> AdditionalContent)
 {	
 	TSharedPtr<SWindow> Window = SNew(SWindow)
 	.Title(Title)
@@ -26,7 +26,8 @@ EDialogFactoryResult FDialogFactory::ShowDialog(const FText& Title, const FText&
 	const TSharedPtr<SConfirmDialogWidget> ConfirmWidget = SNew(SConfirmDialogWidget)
 		.DescriptionText(Description)
 		.Buttons(AvailableButtons)
-		.ResultCallback(ResultsCallback);
+		.ResultCallback(ResultsCallback)
+		.AdditionalContent(AdditionalContent);
 
 	Window->SetContent(ConfirmWidget.ToSharedRef());
 
@@ -35,17 +36,17 @@ EDialogFactoryResult FDialogFactory::ShowDialog(const FText& Title, const FText&
 	return ButtonClicked;
 }
 
-EDialogFactoryResult FDialogFactory::ShowConfirmDialog(const FText& Title, const FText& Description)
+EDialogFactoryResult FDialogFactory::ShowConfirmDialog(const FText& Title, const FText& Description, const TSharedPtr<SWidget> AdditionalContent)
 {
-	return ShowDialog(Title, Description, TArray<FString>{ TEXT("Confirm"), TEXT("Cancel") });
+	return ShowDialog(Title, Description, TArray<FString>{ TEXT("Confirm"), TEXT("Cancel") }, AdditionalContent);
 };
 
-EDialogFactoryResult FDialogFactory::ShowInformationDialog(const FText& Title, const FText& Description)
+EDialogFactoryResult FDialogFactory::ShowInformationDialog(const FText& Title, const FText& Description, const TSharedPtr<SWidget> AdditionalContent)
 {
-	return ShowDialog(Title, Description, TArray<FString>{ TEXT("Ok") });
+	return ShowDialog(Title, Description, TArray<FString>{ TEXT("Ok") }, AdditionalContent);
 }
 
-EDialogFactoryResult FDialogFactory::ShowYesNoDialog(const FText& Title, const FText& Description)
+EDialogFactoryResult FDialogFactory::ShowYesNoDialog(const FText& Title, const FText& Description, const TSharedPtr<SWidget> AdditionalContent)
 {
-	return ShowDialog(Title, Description, TArray<FString>{ TEXT("Yes"), TEXT("No") });
+	return ShowDialog(Title, Description, TArray<FString>{ TEXT("Yes"), TEXT("No") }, AdditionalContent);
 }

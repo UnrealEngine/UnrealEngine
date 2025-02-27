@@ -20,7 +20,7 @@ enum class EDialogFactoryResult : size_t
 class FDialogFactory
 {
 public:
-	static EDialogFactoryResult ShowDialog(const FText& Title, const FText& Description, const TArray<FString>& AvailableButtons);
+	static EDialogFactoryResult ShowDialog(const FText& Title, const FText& Description, const TArray<FString>& AvailableButtons, const TSharedPtr<SWidget> AdditionalContent = nullptr);
 
 	/**
 	 * @brief Shows a dialog screen with the Cancel and Confirm buttons
@@ -28,7 +28,7 @@ public:
 	 * @param Description The description of the dialog
 	 * @return The button idx that is pressed
 	 */
-	static EDialogFactoryResult ShowConfirmDialog(const FText& Title, const FText& Description);
+	static EDialogFactoryResult ShowConfirmDialog(const FText& Title, const FText& Description, const TSharedPtr<SWidget> AdditionalContent = nullptr);
 
 	/**
 	 * @brief Shows a dialog screen with the Confirm button
@@ -36,7 +36,7 @@ public:
 	 * @param Description The description of the dialog
 	 * @return The button idx that is pressed
 	 */
-	static EDialogFactoryResult ShowInformationDialog(const FText& Title, const FText& Description);
+	static EDialogFactoryResult ShowInformationDialog(const FText& Title, const FText& Description, const TSharedPtr<SWidget> AdditionalContent = nullptr);
 
 	/**
 	 * @brief Shows a dialog screen with the Yes and No buttons
@@ -44,5 +44,5 @@ public:
 	 * @param Description The description of the dialog
 	 * @return The button idx that is pressed
 	 */
-	static EDialogFactoryResult ShowYesNoDialog(const FText& Title, const FText& Description);
+	static EDialogFactoryResult ShowYesNoDialog(const FText& Title, const FText& Description, const TSharedPtr<SWidget> AdditionalContent = nullptr);
 };

@@ -28,6 +28,9 @@ struct FSubmitToolUserPrefs
 	bool bWindowMaximized = false;
 
 	UPROPERTY()
+	bool bAutoUpdatePreflight = false;
+
+	UPROPERTY()
 	FVector2D WindowPosition = FVector2D();
 
 	UPROPERTY()

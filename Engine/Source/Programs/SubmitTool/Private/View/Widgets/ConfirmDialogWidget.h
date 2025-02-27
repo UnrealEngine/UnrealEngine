@@ -14,6 +14,7 @@ public:
 	SLATE_BEGIN_ARGS(SConfirmDialogWidget) {}
 		SLATE_ARGUMENT(FText, Title)
 		SLATE_ARGUMENT(FText, DescriptionText)
+		SLATE_ARGUMENT(TSharedPtr<SWidget>, AdditionalContent)
 		SLATE_ARGUMENT(TArray<FString>, Buttons)
 		SLATE_EVENT(FOnResult, ResultCallback)
 	SLATE_END_ARGS()

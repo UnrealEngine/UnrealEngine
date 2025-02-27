@@ -10,6 +10,9 @@
 #include "Serialization/JsonSerializer.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Internationalization/Regex.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
 
 #include "CommandLine/CmdLineParameters.h"
 #include "Configuration/Configuration.h"
@@ -18,6 +21,7 @@
 #include "Logic/TagService.h"
 #include "Logging/SubmitToolLog.h"
 #include "Models/ModelInterface.h"
+#include "Models/SubmitToolUserPrefs.h"
 #include "Telemetry/TelemetryService.h"
 #include "Parameters/SubmitToolParameters.h"
 
@@ -328,20 +332,31 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 								if(HordePreflights->PreflightList.Num() != 0)
 								{
 									FString CurrentTagValue = PreflightTag->GetValuesText();
-
+									
 									if(!bStopAskingTagUpdate && !CurrentTagValue.Contains(HordePreflights->PreflightList[0].ID))
 									{
-										EDialogFactoryResult Result = ShowUpdatePreflightTagDialog();
-										if(Result == EDialogFactoryResult::FirstButton)
+										if (FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight)
 										{
-											// Set the latest one as the tag value
 											ModelInterface->SetTagValues(*PreflightTag, HordePreflights->PreflightList[0].ID);
+											UE_LOG(LogSubmitTool, Log, TEXT("Tag %s has been updated with the latest associated preflight %sjob/%s"), *PreflightTag->Definition.GetTagId(), *Definition.HordeServerAddress, *HordePreflights->PreflightList[0].ID)
 											bCLDescriptionModified = true;
 										}
 										else
 										{
-											bStopAskingTagUpdate = true;
+											EDialogFactoryResult Result = ShowUpdatePreflightTagDialog();
+											if(Result == EDialogFactoryResult::FirstButton)
+											{
+												// Set the latest one as the tag value
+												ModelInterface->SetTagValues(*PreflightTag, HordePreflights->PreflightList[0].ID);
+												UE_LOG(LogSubmitTool, Log, TEXT("Tag %s has been updated with the latest associated preflight %sjob/%s"), *PreflightTag->Definition.GetTagId(), *Definition.HordeServerAddress, *HordePreflights->PreflightList[0].ID)
+												bCLDescriptionModified = true;
+											}
+											else
+											{
+												bStopAskingTagUpdate = true;
+											}
 										}
+
 									}
 								}
 
@@ -702,5 +717,33 @@ EDialogFactoryResult FPreflightService::ShowUpdatePreflightTagDialog() const
 	const FText TextTitle = FText::FromString(FString::Printf(TEXT("Preflight CL %s: Newer preflight available"), *ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID()));
 	const FText TextDescription = FText::FromString(FString::Printf(TEXT("There is a newer preflight for this changelist:\n<a id=\"browser\" style=\"Hyperlink\" href=\"%sjob/%s\">%s - %s</>\n\nDo you want to update the #preflight tag?"), *Definition.HordeServerAddress, *HordePreflights->PreflightList[0].ID, *HordePreflights->PreflightList[0].Name, *HordePreflights->PreflightList[0].ID));
 
-	return FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Update Tag Value"), TEXT("Cancel") });
+	TSharedPtr<SHorizontalBox> AutoUpdate = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SCheckBox)
+				.IsChecked_Lambda([]() { return FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([](ECheckBoxState InNewState)
+					{
+						FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight = InNewState == ECheckBoxState::Checked;
+					})
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+				.IsFocusable(false)
+				.OnClicked_Lambda([this]() { FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight = !FSubmitToolUserPrefs::Get()->bAutoUpdatePreflight; return FReply::Handled(); })
+				[
+					SNew(STextBlock)
+						.Justification(ETextJustify::Left)
+						.MinDesiredWidth(60)
+						.Text(FText::FromString(TEXT("Always update, Don't ask again")))
+				]
+		];
+
+	return FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Update Tag Value"), TEXT("Cancel") }, AutoUpdate);
 }
