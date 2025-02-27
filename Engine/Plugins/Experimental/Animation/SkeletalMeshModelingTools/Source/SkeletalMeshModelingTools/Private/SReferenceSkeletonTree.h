@@ -110,13 +110,13 @@ class FBoneItemDragDropOp : public FDecoratedDragDropOp
 public:
 	DRAG_DROP_OPERATOR_TYPE(FBoneItemDragDropOp, FDecoratedDragDropOp)
 
-	static TSharedRef<FBoneItemDragDropOp> New(const TWeakPtr<FBoneElement>& InElement);
+	static TSharedRef<FBoneItemDragDropOp> New(TArrayView<const TSharedPtr<FBoneElement>> InElements);
 
 	// FDecoratedDragDropOp interface
 	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 	// End FDecoratedDragDropOp interface
 	
-	TWeakPtr<FBoneElement> Element;
+	TArray< TWeakPtr<FBoneElement> > Elements;
 };
 
 class SReferenceSkeletonRow : public SMultiColumnTableRow<TSharedPtr<FBoneElement>>
