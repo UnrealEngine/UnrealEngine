@@ -5830,7 +5830,7 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 			{
 				UE_ASYNC_PACKAGE_CLOG(!ImportedPackageUPackageName.IsNone(), Log, Desc, TEXT("ImportPackages: SkipPackage"),
 					TEXT("Skipping non mounted imported package %s (0x%s)"), *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
-				if (!ImportedPackageUPackageName.IsNone())
+				if (!ImportedPackageUPackageName.IsNone() && !FLinkerLoad::IsKnownMissingPackage(ImportedPackageNameToLoad))
 				{
 					FName PackagePathToLoadName = Desc.PackagePathToLoad.GetPackageFName();
 					ExecuteOnGameThread(TEXT("GetExplanationForUnavailablePackage"), [ImportedPackageNameToLoad, PackagePathToLoadName]()
