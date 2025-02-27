@@ -93,14 +93,18 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	}
 
 	// Clear our curves and attributes or we'll have leftovers from our last write.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	OutputComponent->AnimCurves.Empty();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	OutputComponent->GetEditableCustomAttributes().Empty();
 
 
 	// Map LOD pose into local-space scratch buffer
 	FGenerationTools::RemapPose(Pose.LODPose, LocalSpaceTransforms);
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	OutputComponent->AnimCurves.CopyFrom(Pose.Curves);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Attributes require remapping since the indices are LOD indices and we want mesh indices
 	FGenerationTools::RemapAttributes(Pose.LODPose, Pose.Attributes, OutputComponent->GetEditableCustomAttributes());

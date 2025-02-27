@@ -140,7 +140,7 @@ void UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(UPoseAs
 		OutPose = OutAnimData.GetPose();
 		OutCurve = OutAnimData.GetCurve();
 
-		OutCurve.CopyFrom(SkeletalMeshComponent->AnimCurves);
+		OutCurve.CopyFrom(SkeletalMeshComponent->GetAnimCurves());
 
 		// Assuming one single pose, with a weight set to 1.0
 		FAnimExtractContext ExtractionContext;

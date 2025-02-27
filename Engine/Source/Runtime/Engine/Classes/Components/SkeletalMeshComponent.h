@@ -445,7 +445,7 @@ public:
 	UPROPERTY()
 	FVector LineCheckBoundsScale;
 
-	/** Temporary storage for curves */
+	UE_DEPRECATED(5.6, "Direct access to this property is deprecated, please use GetAnimCurves or GetCurveValue instead. We will move to private in the future.")
 	FBlendedHeapCurve AnimCurves;
 
 	/** Access cached component space transforms */
@@ -574,6 +574,19 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = CustomAttributes)
 	ENGINE_API bool GetStringAttribute(const FName& BoneName, const FName& AttributeName, FString DefaultValue, FString& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
+
+	/** 
+	 * Get curve value
+	 * @param CurveName Name of the curve to retrieve
+	 * @param DefaultValue In case the curve could not be found
+	 * @param Value Retrieved curve value if found, otherwise is set to DefaultValue
+	 * @return Whether the curve was successfully retrieved
+	*/
+	UFUNCTION(BlueprintCallable, Category = Curve) 
+	ENGINE_API bool GetCurveValue(FName CurveName, float DefaultValue, float& Value) const;
+
+	/** Get the current set of curve values */
+	ENGINE_API const FBlendedHeapCurve& GetAnimCurves() const;
 
 protected:
 	/** Templated version to try and retrieve a typed bone attribute's value */

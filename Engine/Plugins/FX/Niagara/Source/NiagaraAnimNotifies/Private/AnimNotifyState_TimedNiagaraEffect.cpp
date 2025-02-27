@@ -236,6 +236,23 @@ void UAnimNotifyState_TimedNiagaraEffectAdvanced::NotifyTick(USkeletalMeshCompon
 					}
 				}
 			}
+			else
+			{
+				// No anim instance, defer to the mesh component's curves
+				for (int32 Index = 0; Index != AnimCurves.Num(); ++Index)
+				{
+					FName CurveName = AnimCurves[Index].AnimCurveName;
+					FName NiagaraUserVariableName = AnimCurves[Index].UserVariableName;
+					if ((!CurveName.IsNone()) && (!NiagaraUserVariableName.IsNone()))
+					{
+						float CurveValue = 0.0f;
+						if (MeshComp->GetCurveValue(CurveName, 0.0f, CurveValue))
+						{
+							FXComponent->SetFloatParameter(NiagaraUserVariableName, CurveValue);
+						}
+					}
+				}
+			}
 		}
 	}
 }

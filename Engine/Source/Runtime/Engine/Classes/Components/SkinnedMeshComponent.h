@@ -917,6 +917,9 @@ protected:
 	UPROPERTY(Transient)
 	uint8 bFollowerShouldTickPose : 1;
 
+	/** Whether this component currently has any attachments that are driven by sockets */
+	uint8 bHasSocketAttachments : 1;
+
 #if UE_ENABLE_DEBUG_DRAWING
 private:
 	/** Whether to draw this mesh's debug skeleton (regardless of showflags) */
@@ -1249,6 +1252,8 @@ public:
 	ENGINE_API virtual bool HasAnySockets() const override;
 	ENGINE_API virtual void QuerySupportedSockets(TArray<FComponentSocketDescription>& OutSockets) const override;
 	ENGINE_API virtual bool UpdateOverlapsImpl(const TOverlapArrayView* PendingOverlaps=nullptr, bool bDoNotifies=true, const TOverlapArrayView* OverlapsAtEndLocation=nullptr) override;
+	ENGINE_API virtual void OnChildAttached(USceneComponent* ChildComponent) override;
+	ENGINE_API virtual void OnChildDetached(USceneComponent* ChildComponent) override;
 	//~ End USceneComponent Interface
 
 	//~ Begin UPrimitiveComponent Interface
@@ -1758,6 +1763,8 @@ protected:
 	/** Get the default overlay material max draw distance */
 	ENGINE_API virtual float GetDefaultOverlayMaterialMaxDrawDistance() const override;
 
+	void UpdateCachedSocketAttachmentFlag();
+	
 public:
 	/** 
 	 * Refresh Follower Components if exists
@@ -1794,6 +1801,9 @@ public:
 	ENGINE_API void AddSocketOverride(FName SourceSocketName, FName OverrideSocketName, bool bWarnHasOverrided = true);
 	ENGINE_API void RemoveSocketOverrides(FName SourceSocketName);
 	ENGINE_API void RemoveAllSocketOverrides();
+
+	/** @return true if this component has any attach children that are attached via sockets */
+	ENGINE_API bool HasAnyAttachedSockets() const;
 
 	/** 
 	 * Get Bone Matrix from index

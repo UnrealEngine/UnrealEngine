@@ -478,7 +478,10 @@ void USkeletalMeshComponent::FinalizeAnimationUpdate()
 
 		// Update Child Transform - The above function changes bone transform, so will need to update child transform
 		// But only children attached to us via a socket.
-		UpdateChildTransforms(EUpdateTransformFlags::OnlyUpdateIfUsingSocket);
+		if (bHasSocketAttachments)
+		{
+			UpdateChildTransforms(EUpdateTransformFlags::OnlyUpdateIfUsingSocket);
+		}
 	}
 
 	if(bUpdateOverlapsOnAnimationFinalize)

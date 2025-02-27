@@ -481,6 +481,8 @@ USkinnedMeshComponent::USkinnedMeshComponent(const FObjectInitializer& ObjectIni
 
 	bFollowerShouldTickPose = false;
 
+	bHasSocketAttachments = false;
+
 #if UE_ENABLE_DEBUG_DRAWING
 	bDrawDebugSkeleton = false;
 #endif
@@ -3255,6 +3257,37 @@ void USkinnedMeshComponent::RemoveSocketOverrides(FName SourceSocketName)
 void USkinnedMeshComponent::RemoveAllSocketOverrides()
 {
 	SocketOverrideLookup.Reset();
+}
+
+void USkinnedMeshComponent::OnChildAttached(USceneComponent* ChildComponent)
+{
+	Super::OnChildAttached(ChildComponent);
+	UpdateCachedSocketAttachmentFlag();
+}
+
+void USkinnedMeshComponent::OnChildDetached(USceneComponent* ChildComponent)
+{
+	Super::OnChildDetached(ChildComponent);
+	UpdateCachedSocketAttachmentFlag();
+}
+
+void USkinnedMeshComponent::UpdateCachedSocketAttachmentFlag()
+{
+	// Update whether any of our attachments are socket-attached
+	bHasSocketAttachments = false;
+	for (const USceneComponent* AttachedComponent : GetAttachChildren())
+	{
+		if (AttachedComponent->GetAttachSocketName() != NAME_None)
+		{
+			bHasSocketAttachments = true;
+			break;
+		}
+	}
+}
+
+bool USkinnedMeshComponent::HasAnyAttachedSockets() const
+{
+	return bHasSocketAttachments;
 }
 
 bool USkinnedMeshComponent::DoesSocketExist(FName InSocketName) const

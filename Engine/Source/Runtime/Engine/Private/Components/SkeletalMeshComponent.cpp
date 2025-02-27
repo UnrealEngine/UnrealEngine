@@ -2666,11 +2666,9 @@ void USkeletalMeshComponent::RefreshBoneTransforms(FActorComponentTickFunction* 
 									 ((BoneSpaceTransforms.Num() != GetSkeletalMeshAsset()->GetRefSkeleton().GetNum())
 									 || (BoneSpaceTransforms.Num() != CachedBoneSpaceTransforms.Num())
 									 || (GetNumComponentSpaceTransforms() != CachedComponentSpaceTransforms.Num()));
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
+	
 	const bool bInvalidCachedCurve = bDoEvaluationRateOptimization && CachedCurve.Num() != AnimCurves.Num();
-
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const bool bInvalidCachedAttributes = bDoEvaluationRateOptimization && CachedAttributes != CustomAttributes;
 
 	const bool bShouldDoEvaluation = !bDoEvaluationRateOptimization || bInvalidCachedBones || bInvalidCachedCurve || (bExternalTickRateControlled && bExternalUpdate) || (bCachedShouldUseUpdateRateOptimizations && !AnimUpdateRateParams->ShouldSkipEvaluation());
@@ -2779,9 +2777,9 @@ void USkeletalMeshComponent::RefreshBoneTransforms(FActorComponentTickFunction* 
 					LocalEditableSpaceBases.Reset();
 					LocalEditableSpaceBases.Append(CachedComponentSpaceTransforms);
 				}
-
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				AnimCurves.CopyFrom(CachedCurve);
-
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (CachedAttributes.ContainsData())
 				{
 					CustomAttributes.CopyFrom(CachedAttributes);
@@ -2817,7 +2815,9 @@ void USkeletalMeshComponent::SwapEvaluationContextBuffers()
 	Exchange(AnimEvaluationContext.BoneSpaceTransforms, BoneSpaceTransforms);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Exchange(AnimEvaluationContext.CachedBoneSpaceTransforms, CachedBoneSpaceTransforms);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Exchange(AnimEvaluationContext.Curve, AnimCurves);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Exchange(AnimEvaluationContext.CachedCurve, CachedCurve);
 	Exchange(AnimEvaluationContext.RootBoneTranslation, RootBoneTranslation);
 
@@ -2894,7 +2894,9 @@ void USkeletalMeshComponent::DispatchParallelTickPose(FActorComponentTickFunctio
 				AnimEvaluationContext.AnimInstance = AnimScriptInstance;
 
 				// We dont set up the Curve here, as we dont use it in Update()
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				AnimCurves.Empty();
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				CustomAttributes.Empty();
 
@@ -2952,7 +2954,9 @@ void USkeletalMeshComponent::PostAnimEvaluation(FAnimationEvaluationContext& Eva
 	{
 		if (EvaluationContext.bDuplicateToCacheCurve)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			CachedCurve.CopyFrom(AnimCurves);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		
 		if (EvaluationContext.bDuplicateToCachedAttributes)
@@ -3004,10 +3008,10 @@ void USkeletalMeshComponent::PostAnimEvaluation(FAnimationEvaluationContext& Eva
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FAnimationRuntime::LerpBoneTransforms(BoneSpaceTransforms, CachedBoneSpaceTransforms, Alpha, RequiredBones);
 			GetSkeletalMeshAsset()->FillComponentSpaceTransforms(BoneSpaceTransforms, FillComponentSpaceTransformsRequiredBones, GetEditableComponentSpaceTransforms());
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 			// interpolate curve
 			AnimCurves.LerpTo(CachedCurve, Alpha);
-
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Interpolate custom attributes
 			UE::Anim::Attributes::InterpolateAttributes(CustomAttributes, CachedAttributes, Alpha);
 		}
@@ -3024,7 +3028,9 @@ void USkeletalMeshComponent::PostAnimEvaluation(FAnimationEvaluationContext& Eva
 		if(AnimScriptInstance)
 		{
 #if WITH_EDITOR
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			GetEditableAnimationCurves() = AnimCurves;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif 
 			GetEditableCustomAttributes() = CustomAttributes;
 
@@ -5332,6 +5338,22 @@ bool USkeletalMeshComponent::FindAttributeChecked(const FName& BoneName, const F
 	}
 
 	return bFound;
+}
+
+bool USkeletalMeshComponent::GetCurveValue(FName CurveName, float DefaultValue, float& Value) const
+{
+	bool bHasElement = false;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Value = AnimCurves.Get(CurveName, bHasElement, DefaultValue);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return bHasElement;
+}
+
+const FBlendedHeapCurve& USkeletalMeshComponent::GetAnimCurves() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return AnimCurves;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 const FName& USkeletalMeshComponent::GetAnimationModePropertyNameChecked()
