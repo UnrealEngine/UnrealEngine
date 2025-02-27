@@ -9,6 +9,7 @@
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #include "WorldPartition/HLOD/HLODStats.h"
 #include "WorldPartition/HLOD/HLODBuilder.h"
+#include "WorldPartition/HLOD/IWorldPartitionHLODObject.h"
 
 #if WITH_EDITOR
 #include "UObject/ObjectSaveContext.h"
@@ -22,7 +23,7 @@ class UWorldPartitionHLODSourceActors;
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogHLODHash, Log, All);
 
 UCLASS(NotPlaceable, MinimalAPI, HideCategories=(Rendering, Replication, Collision, Physics, Navigation, Networking, Input, Actor, LevelInstance, Cooking))
-class AWorldPartitionHLOD : public AActor
+class AWorldPartitionHLOD : public AActor, public IWorldPartitionHLODObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -30,14 +31,19 @@ class AWorldPartitionHLOD : public AActor
 	typedef TMap<FName, int64> FStats;
 
 public:
-	ENGINE_API void SetVisibility(bool bInVisible);
-
-	ENGINE_API const FGuid& GetSourceCellGuid() const;
 	inline uint32 GetLODLevel() const { return LODLevel; }
 
 	virtual bool IsHLODRelevant() const override { return true; }
 
-	bool DoesRequireWarmup() const { return bRequireWarmup; }
+	// ~Begin IWorldPartitionHLODObject interface
+	ENGINE_API virtual UObject* GetUObject() const override { return const_cast<AWorldPartitionHLOD*>(this); }
+	ENGINE_API virtual ULevel* GetHLODLevel() const override;
+	ENGINE_API virtual FString GetHLODNameOrLabel() const override;
+	ENGINE_API virtual bool DoesRequireWarmup() const override { return bRequireWarmup; }
+	ENGINE_API virtual TSet<UObject*> GetAssetsToWarmup() const override;
+	ENGINE_API virtual void SetVisibility(bool bIsVisible) override;
+	ENGINE_API virtual const FGuid& GetSourceCellGuid() const override;
+	// ~End IWorldPartitionHLODObject interface
 
 #if WITH_EDITOR
 	ENGINE_API void SetHLODComponents(const TArray<UActorComponent*>& InHLODComponents);

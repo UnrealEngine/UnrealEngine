@@ -2,8 +2,10 @@
 
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
 #include "WorldPartition/HLOD/HLODRuntimeSubsystem.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Misc/PackageName.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5PrivateFrostyStreamObjectVersion.h"
@@ -66,6 +68,16 @@ AWorldPartitionHLOD::AWorldPartitionHLOD(const FObjectInitializer& ObjectInitial
 #endif
 }
 
+ULevel* AWorldPartitionHLOD::GetHLODLevel() const
+{
+	return GetLevel();
+}
+
+FString AWorldPartitionHLOD::GetHLODNameOrLabel() const
+{
+	return GetActorNameOrLabel();
+}
+
 const FGuid& AWorldPartitionHLOD::GetSourceCellGuid() const
 {
 	// When no source cell guid was set, try resolving it through its associated world partition runtime cell
@@ -92,15 +104,44 @@ void AWorldPartitionHLOD::SetVisibility(bool bInVisible)
 	});
 }
 
+TSet<UObject*> AWorldPartitionHLOD::GetAssetsToWarmup() const
+{
+	TSet<UObject*> AssetsToWarmup;
+	
+	ForEachComponent<UStaticMeshComponent>(false, [&](UStaticMeshComponent* SMC)
+	{
+		// Assume ISM HLOD don't need warmup, as they are actually found in the source level
+		if (SMC->IsA<UInstancedStaticMeshComponent>())
+		{
+			return;
+		}
+
+		for (int32 iMaterialIndex = 0; iMaterialIndex < SMC->GetNumMaterials(); ++iMaterialIndex)
+		{
+			if (UMaterialInterface* Material = SMC->GetMaterial(iMaterialIndex))
+			{
+				AssetsToWarmup.Add(Material);
+			}
+		}
+
+		if (UStaticMesh* StaticMesh = SMC->GetStaticMesh())
+		{
+			AssetsToWarmup.Add(StaticMesh);
+		}
+	});
+
+	return AssetsToWarmup;
+}
+
 void AWorldPartitionHLOD::BeginPlay()
 {
 	Super::BeginPlay();
-	GetWorld()->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>()->RegisterHLODActor(this);
+	GetWorld()->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>()->RegisterHLODObject(this);
 }
 
 void AWorldPartitionHLOD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	GetWorld()->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>()->UnregisterHLODActor(this);
+	GetWorld()->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>()->UnregisterHLODObject(this);
 	Super::EndPlay(EndPlayReason);
 }
 
