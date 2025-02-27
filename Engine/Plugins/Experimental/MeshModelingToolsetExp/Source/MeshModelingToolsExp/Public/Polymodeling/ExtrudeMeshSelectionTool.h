@@ -137,6 +137,8 @@ public:
 	// IInteractiveToolCameraFocusAPI implementation
 	virtual FBox GetWorldSpaceFocusBox() override;
 
+	FTransform GetTransform() const;
+	void SetTransform(const FTransform& NewTransform);
 
 protected:
 	UPROPERTY()

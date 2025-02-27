@@ -27,7 +27,7 @@ class UGeometrySelectionManager;
 class UInteractiveCommand;
 class UBlueprint;
 
-UCLASS(Transient)
+UCLASS(Transient, MinimalAPI)
 class UModelingToolsEditorMode : public UBaseLegacyWidgetEdMode, public ILegacyEdModeSelectInterface
 {
 	GENERATED_BODY()

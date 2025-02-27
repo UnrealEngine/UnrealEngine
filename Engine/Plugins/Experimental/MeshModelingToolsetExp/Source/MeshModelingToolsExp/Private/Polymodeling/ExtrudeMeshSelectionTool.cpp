@@ -384,6 +384,25 @@ FBox UExtrudeMeshSelectionTool::GetWorldSpaceFocusBox()
 	return (FBox)CurBox;
 }
 
+FTransform UExtrudeMeshSelectionTool::GetTransform() const
+{
+	return TransformProxy->GetTransform();
+}
+
+void UExtrudeMeshSelectionTool::SetTransform(const FTransform& NewTransform)
+{
+	FTransformProxyChangeSource ChangeSource(TransformProxy);
+	ChangeSource.BeginChange();
+
+	TransformProxy->SetTransform(NewTransform);
+
+	TUniquePtr<FToolCommandChange> Change = ChangeSource.EndChange();
+	if (Change.IsValid())
+	{
+		GetToolManager()->EmitObjectChange(this, MoveTemp(Change), LOCTEXT("ExtrudeSelection", "Set Transform"));
+	}
+}
+
 void UExtrudeMeshSelectionTool::Initialize_GizmoMechanic()
 {
 	// Set up the gizmo.
