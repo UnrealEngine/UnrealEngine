@@ -112,6 +112,19 @@ namespace UE::AnimNext
 
 			// Initializes a request to begin playing
 			void Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload&& InPayload);
+
+			FWeakTraitPtr GetChildPtr() const
+			{
+				if (State == EPlayAnimRequestState::ActiveSource)
+				{
+					return ChildPtr;
+				}
+				else if (GraphInstance)
+				{
+					return GraphInstance->GraphInstancePtr;
+				}
+				return FWeakTraitPtr();
+			}
 		};
 
 		using FSharedData = FAnimNextPlayAnimSlotTraitSharedData;

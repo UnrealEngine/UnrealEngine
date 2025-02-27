@@ -119,6 +119,19 @@ namespace UE::AnimNext
 
 			void Initialize(IBlendStack::FGraphRequest&& GraphRequest);
 			void Terminate();
+
+			FWeakTraitPtr GetChildPtr() const
+			{
+				if (Request.Type == EGraphRequestType::Child)
+				{
+					return ChildPtr;
+				}
+				else if (Instance)
+				{
+					return Instance->GraphInstancePtr;
+				}
+				return FWeakTraitPtr();
+			}
 		};
 
 		struct FInstanceData : FTrait::FInstanceData

@@ -96,9 +96,6 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextGraphInstance : public FAnimNextDataInterf
 	// Returns whether or not this graph instance is the root graph instance or false otherwise
 	bool IsRoot() const;
 
-	// Returns whether or not this graph instance has updated at least once
-	bool HasUpdated() const;
-
 	// Adds strong/hard object references during GC
 	void AddStructReferencedObjects(class FReferenceCollector& Collector);
 
@@ -117,8 +114,11 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextGraphInstance : public FAnimNextDataInterf
 	// Returns const iterators to the graph instance component container
 	GraphInstanceComponentMapType::TConstIterator GetComponentIterator() const;
 
-	// Called each time the graph updates
-	void Update();
+	// Returns whether or not this graph instance has updated at least once
+	bool HasUpdated() const;
+
+	// Called each time the graph updates to mark the instance as updated
+	void MarkAsUpdated();
 
 	// Get a reference to the internal public variables
 	const FInstancedPropertyBag& GetVariables() const { return Variables; }

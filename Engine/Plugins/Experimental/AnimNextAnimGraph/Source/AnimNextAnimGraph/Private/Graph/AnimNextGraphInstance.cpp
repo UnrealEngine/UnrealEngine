@@ -118,13 +118,8 @@ bool FAnimNextGraphInstance::UsesEntryPoint(FName InEntryPoint) const
 }
 
 bool FAnimNextGraphInstance::IsRoot() const
-{
+{	
 	return this == RootGraphInstance;
-}
-
-bool FAnimNextGraphInstance::HasUpdated() const
-{
-	return bHasUpdatedOnce;
 }
 
 void FAnimNextGraphInstance::AddStructReferencedObjects(FReferenceCollector& Collector)
@@ -160,7 +155,12 @@ GraphInstanceComponentMapType::TConstIterator FAnimNextGraphInstance::GetCompone
 	return RootGraphInstance->Components.CreateConstIterator();
 }
 
-void FAnimNextGraphInstance::Update()
+bool FAnimNextGraphInstance::HasUpdated() const
+{
+	return bHasUpdatedOnce;
+}
+
+void FAnimNextGraphInstance::MarkAsUpdated()
 {
 	bHasUpdatedOnce = true;
 }

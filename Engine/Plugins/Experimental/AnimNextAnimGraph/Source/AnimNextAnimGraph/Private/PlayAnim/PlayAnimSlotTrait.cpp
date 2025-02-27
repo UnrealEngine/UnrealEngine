@@ -135,7 +135,7 @@ namespace UE::AnimNext
 		for (const FPlayAnimSlotRequest& SlotRequest : InstanceData->SlotRequests)
 		{
 			// Even if the request is inactive, we queue an empty handle
-			Children.Add(SlotRequest.ChildPtr);
+			Children.Add(SlotRequest.GetChildPtr());
 		}
 	}
 
@@ -243,7 +243,7 @@ namespace UE::AnimNext
 			}
 
 			FTraitStackBinding ChildStack;
-			ensure(Context.GetStack(SlotRequest.ChildPtr, ChildStack));
+			ensure(Context.GetStack(SlotRequest.GetChildPtr(), ChildStack));
 
 			TTraitBinding<ITimeline> ChildTimelineTrait;
 			ensure(ChildStack.GetInterface(ChildTimelineTrait));
@@ -332,13 +332,19 @@ namespace UE::AnimNext
 		{
 			const FPlayAnimSlotRequest& SlotRequest = InstanceData->SlotRequests[RequestIndex];
 			const float BlendWeight = DiscreteBlendTrait.GetBlendWeight(Context, RequestIndex);
+			const bool bGraphHasNeverUpdated = SlotRequest.GraphInstance.IsValid() && !SlotRequest.GraphInstance->HasUpdated();
 
 			FTraitUpdateState RequestSlotTraitState = TraitState
 				.WithWeight(BlendWeight)
 				.AsBlendingOut(RequestIndex != InstanceData->CurrentlyActiveRequestIndex)
-				.AsNewlyRelevant(!SlotRequest.bWasRelevant);
+				.AsNewlyRelevant(!SlotRequest.bWasRelevant || bGraphHasNeverUpdated);
 
-			TraversalQueue.Push(InstanceData->SlotRequests[RequestIndex].ChildPtr, RequestSlotTraitState);
+			if (SlotRequest.GraphInstance.IsValid())
+			{
+				SlotRequest.GraphInstance->MarkAsUpdated();
+			}
+
+			TraversalQueue.Push(InstanceData->SlotRequests[RequestIndex].GetChildPtr(), RequestSlotTraitState);
 		}
 	}
 
@@ -393,7 +399,6 @@ namespace UE::AnimNext
 			{
 				const FName EntryPoint = SlotRequest.AnimationGraph->DefaultEntryPoint;
 				SlotRequest.GraphInstance = SlotRequest.AnimationGraph->AllocateInstance(nullptr, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), EntryPoint);
-				SlotRequest.ChildPtr = SlotRequest.GraphInstance.IsValid() ? SlotRequest.GraphInstance->GetGraphRootPtr() : FTraitPtr();
 				SlotRequest.GraphInstance->BindPublicVariables(SlotRequest.Payload.Get());
 
 				// TODO: Validate that our child implements the ITimeline interface

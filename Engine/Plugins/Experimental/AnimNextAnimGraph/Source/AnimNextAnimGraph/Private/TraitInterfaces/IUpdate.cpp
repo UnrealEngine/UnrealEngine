@@ -507,8 +507,8 @@ namespace UE::AnimNext
 			FTraitUpdateState(DeltaTime)
 			.AsNewlyRelevant(!GraphInstance.HasUpdated());
 
-		// Update the graph instance itself
-		GraphInstance.Update();
+		// Mark the graph instance itself as updated
+		GraphInstance.MarkAsUpdated();
 
 		// Before we start the traversal, we give the graph instance components the chance to do some work
 		TraversalContext.BindTo(GraphInstance);

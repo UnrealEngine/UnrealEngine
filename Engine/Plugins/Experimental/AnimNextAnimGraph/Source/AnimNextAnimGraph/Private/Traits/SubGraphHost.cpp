@@ -156,11 +156,17 @@ namespace UE::AnimNext
 			}
 
 			const float BlendWeight = DiscreteBlendTrait.GetBlendWeight(Context, SubGraphIndex);
+			const bool bGraphHasNeverUpdated = SubGraphSlot.GraphInstance.IsValid() && !SubGraphSlot.GraphInstance->HasUpdated();
 
 			FTraitUpdateState SubGraphTraitState = TraitState
 				.WithWeight(BlendWeight)
 				.AsBlendingOut(SubGraphIndex != InstanceData->CurrentlyActiveSubGraphIndex)
-				.AsNewlyRelevant(!SubGraphSlot.bWasRelevant);
+				.AsNewlyRelevant(!SubGraphSlot.bWasRelevant || bGraphHasNeverUpdated);
+
+			if (SubGraphSlot.GraphInstance.IsValid())
+			{
+				SubGraphSlot.GraphInstance->MarkAsUpdated();
+			}
 
 			TraversalQueue.Push(SubGraphSlot.GraphInstance->GetGraphRootPtr(), SubGraphTraitState);
 		}

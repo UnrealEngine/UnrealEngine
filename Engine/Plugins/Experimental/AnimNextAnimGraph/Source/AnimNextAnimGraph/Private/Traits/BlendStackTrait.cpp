@@ -134,7 +134,7 @@ namespace UE::AnimNext
 		for (const FBlendStackTrait::FGraphState& ChildGraph : InstanceData->ChildGraphs)
 		{
 			// Even if the request is inactive, we queue an empty handle
-			Children.Add(ChildGraph.ChildPtr);
+			Children.Add(ChildGraph.GetChildPtr());
 		}
 	}
 
@@ -150,14 +150,21 @@ namespace UE::AnimNext
 		{
 			FGraphState& Graph = InstanceData->ChildGraphs[ChildIndex];
 			const float BlendWeight = DiscreteBlendTrait.GetBlendWeight(Context, ChildIndex);
+			const bool bGraphHasNeverUpdated = Graph.Instance.IsValid() && !Graph.Instance->HasUpdated();
 
+			// Flag the child instance as updated
 			FTraitUpdateState ChildGraphTraitState = TraitState
 				.WithWeight(BlendWeight)
 				.AsBlendingOut(ChildIndex != InstanceData->CurrentlyActiveGraphIndex)
-				.AsNewlyRelevant(Graph.bNewlyCreated);
+				.AsNewlyRelevant(Graph.bNewlyCreated || bGraphHasNeverUpdated);
 			Graph.bNewlyCreated = false;
+			
+			if (Graph.Instance.IsValid())
+			{
+				Graph.Instance->MarkAsUpdated();
+			}
 
-			TraversalQueue.Push(InstanceData->ChildGraphs[ChildIndex].ChildPtr, ChildGraphTraitState);
+			TraversalQueue.Push(InstanceData->ChildGraphs[ChildIndex].GetChildPtr(), ChildGraphTraitState);
 		}
 	}
 
@@ -213,7 +220,6 @@ namespace UE::AnimNext
 					const FName EntryPoint = NAME_None;
 					FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 					Graph.Instance = Graph.Request.AnimationGraph->AllocateInstance(Owner.GetModuleInstance(), &Owner, EntryPoint);
-					Graph.ChildPtr = Graph.Instance->GetGraphRootPtr();
 					FModuleInjectionDataInterfaceAdapter ModuleAdapter(Context.GetRootGraphInstance().GetModuleInstance(), Graph.Request.BindingModuleHandle);
 					IDataInterfaceHost* DataInterfaceHost = &ModuleAdapter;
 					Graph.Instance->BindPublicVariables(Graph.Request.GraphPayload.Get(), TConstArrayView<IDataInterfaceHost*>(&DataInterfaceHost, 1));
@@ -359,7 +365,7 @@ namespace UE::AnimNext
 			const FBlendStackCoreTrait::FGraphState& ActiveGraph = InstanceData->ChildGraphs[CurrentlyActiveGraphIndex];
 
 			FTraitStackBinding ChildTraitStack;
-			ensure(Context.GetStack(ActiveGraph.ChildPtr, ChildTraitStack));
+			ensure(Context.GetStack(ActiveGraph.GetChildPtr(), ChildTraitStack));
 
 			TTraitBinding<ITimeline> Timeline;
 			FTraitStackBinding StackBinding;

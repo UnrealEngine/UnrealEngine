@@ -189,8 +189,14 @@ namespace UE::AnimNext
 			{
 				if (SampleState.bSampledThisFrame)
 				{
-					bool bNewlyRelevant = SampleState.bSampledThisFrame && !SampleState.bSampledLastFrame;
+					const bool bGraphHasNeverUpdated = SampleState.Instance.IsValid() && !SampleState.Instance->HasUpdated();
+					bool bNewlyRelevant = (SampleState.bSampledThisFrame && !SampleState.bSampledLastFrame) || bGraphHasNeverUpdated;
 					TraversalQueue.Push(SampleState.ChildPtr, TraitState.WithWeight(SampleState.Weight).AsNewlyRelevant(bNewlyRelevant));
+
+					if (SampleState.Instance.IsValid())
+					{
+						SampleState.Instance->MarkAsUpdated();
+					}
 				}
 			}
 		}
