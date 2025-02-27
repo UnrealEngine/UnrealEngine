@@ -580,38 +580,38 @@ void ProcessCompiledGlobalShaders(const TArray<FShaderCommonCompileJobPtr>& Comp
 
 	FShaderDiagnosticInfo ShaderDiagInfo(CompilationResults);
 
-	// Report unique errors for global shaders.
-	for (int32 ErrorIndex = 0; ErrorIndex < ShaderDiagInfo.UniqueErrors.Num(); ++ErrorIndex)
+
+
+	const int32 UniqueErrorCount = ShaderDiagInfo.UniqueErrors.Num();
+	if (UniqueErrorCount)
 	{
-		UE_LOGFMT_NSLOC(LogShaders, Error, "Shaders", "GlobalShaderCompileError", "{ErrorMessage}", 
-			("ErrorMessage", ShaderDiagInfo.UniqueErrors[ErrorIndex]));
+		// Report unique errors for global shaders.
+		FString AllUniqueErrors = FString::Join(ShaderDiagInfo.UniqueErrors, TEXT("\n"));
+
+		const TCHAR* RetryMsg = TEXT("\nEnable 'r.ShaderDevelopmentMode' in ConsoleVariables.ini for retries.");
+		if (AreShaderErrorsFatal())
+		{
+			UE_LOGFMT_NSLOC(LogShaders, Fatal, "Shaders", "GlobalShadersCompilationFailed", "{NumErrors} errors encountered compiling global shaders for platform {Platform}:\n{Errors}{RetryMsg}",
+				("NumErrors", UniqueErrorCount),
+				("Platform", ShaderDiagInfo.TargetShaderPlatformString),
+				("RetryMsg", IsRunningCommandlet() ? TEXT("") : RetryMsg),
+				("Errors", AllUniqueErrors)
+			);
+		}
+		else
+		{
+			UE_LOGFMT_NSLOC(LogShaders, Error, "Shaders", "GlobalShadersCompilationFailed", "{NumErrors} errors encountered compiling global shaders for platform {Platform}.\n{Errors}{RetryMsg}",
+				("NumErrors", UniqueErrorCount),
+				("Platform", ShaderDiagInfo.TargetShaderPlatformString),
+				("RetryMsg", IsRunningCommandlet() ? TEXT("") : RetryMsg),
+				("Errors", AllUniqueErrors)
+			);
+		}
 	}
 
 	for (const FString& WarningString : ShaderDiagInfo.UniqueWarnings)
 	{
 		UE_LOGFMT_NSLOC(LogShaders, Warning, "Shaders", "GlobalShaderCompileWarning", "{WarningMessage}", ("WarningMessage", WarningString));
-	}
-
-	const int32 UniqueErrorCount = ShaderDiagInfo.UniqueErrors.Num();
-	if (UniqueErrorCount)
-	{
-		const TCHAR* RetryMsg = TEXT(" Enable 'r.ShaderDevelopmentMode' in ConsoleVariables.ini for retries.");
-		if (AreShaderErrorsFatal())
-		{
-			UE_LOGFMT_NSLOC(LogShaders, Fatal, "Shaders", "GlobalShadersCompilationFailed", "{NumErrors} Shader compiler errors compiling GlobalShaders for platform {Platform}. {RetryMsg}",
-				("NumErrors", UniqueErrorCount),
-				("Platform", ShaderDiagInfo.TargetShaderPlatformString),
-				("RetryMsg", IsRunningCommandlet() ? TEXT("") : RetryMsg)
-			);
-		}
-		else
-		{
-			UE_LOGFMT_NSLOC(LogShaders, Error, "Shaders", "GlobalShadersCompilationFailed", "{NumErrors} Shader compiler errors compiling GlobalShaders for platform {Platform}. {RetryMsg}",
-				("NumErrors", UniqueErrorCount),
-				("Platform", ShaderDiagInfo.TargetShaderPlatformString),
-				("RetryMsg", IsRunningCommandlet() ? TEXT("") : RetryMsg)
-			);
-		}
 	}
 
 	TArray<EShaderPlatform> ShaderPlatformsProcessed;
