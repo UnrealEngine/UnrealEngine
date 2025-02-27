@@ -1254,7 +1254,7 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 	{
 		if (!DirtyParticleInfo->bNeedsResim)
 		{
-			true;
+			return true;
 		}
 
 		bool bValid = true;
