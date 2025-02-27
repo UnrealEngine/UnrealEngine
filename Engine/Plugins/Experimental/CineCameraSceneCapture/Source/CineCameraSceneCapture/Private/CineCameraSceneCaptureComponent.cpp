@@ -180,8 +180,12 @@ void UCineCaptureComponent2D::UpdateSceneCaptureContents(FSceneInterface* Scene,
 	
 	PostProcessSettings = CineCameraComponent->PostProcessSettings;
 	FOVAngle = CineCameraComponent->FieldOfView;
+	FirstPersonFieldOfView = CineCameraComponent->FirstPersonFieldOfView;
+	FirstPersonScale = CineCameraComponent->FirstPersonScale;
 	bOverride_CustomNearClippingPlane = CineCameraComponent->bOverride_CustomNearClippingPlane;
 	CustomNearClippingPlane = CineCameraComponent->CustomNearClippingPlane;
+	bEnableFirstPersonFieldOfView = CineCameraComponent->bEnableFirstPersonFieldOfView;
+	bEnableFirstPersonScale = CineCameraComponent->bEnableFirstPersonScale;
 
 	Scene->UpdateSceneCaptureContents(this, SceneRenderBuilder);
 }

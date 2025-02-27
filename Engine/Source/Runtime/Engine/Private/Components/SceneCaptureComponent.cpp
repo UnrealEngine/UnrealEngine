@@ -629,6 +629,9 @@ USceneCaptureComponent2D::USceneCaptureComponent2D(const FObjectInitializer& Obj
 {
 	FOVAngle = 90.0f;
 
+	FirstPersonFieldOfView = 90.0f;
+	FirstPersonScale = 1.0f;
+
 	OrthoWidth = DEFAULT_ORTHOWIDTH;
 	bAutoCalculateOrthoPlanes = true;
 	AutoPlaneShift = 0.0f;
@@ -650,6 +653,8 @@ USceneCaptureComponent2D::USceneCaptureComponent2D(const FObjectInitializer& Obj
 	CustomProjectionMatrix.SetIdentity();
 	ClipPlaneNormal = FVector(0, 0, 1);
 	bCameraCutThisFrame = false;
+	bEnableFirstPersonFieldOfView = false;
+	bEnableFirstPersonScale = false;
 	bConsiderUnrenderedOpaquePixelAsFullyTranslucent = false;
 
 	bMainViewFamily = false;
@@ -766,6 +771,9 @@ void USceneCaptureComponent2D::SetCameraView(const FMinimalViewInfo& DesiredView
 	FOVAngle = DesiredView.FOV;
 	ProjectionType = DesiredView.ProjectionMode;
 	OrthoWidth = DesiredView.OrthoWidth;
+
+	FirstPersonFieldOfView = DesiredView.FirstPersonFOV;
+	FirstPersonScale = DesiredView.FirstPersonScale;
 }
 
 void USceneCaptureComponent2D::GetCameraView(float DeltaTime, FMinimalViewInfo& OutMinimalViewInfo)
@@ -782,6 +790,9 @@ void USceneCaptureComponent2D::GetCameraView(float DeltaTime, FMinimalViewInfo& 
 	OutMinimalViewInfo.AutoPlaneShift = AutoPlaneShift;
 	OutMinimalViewInfo.bUpdateOrthoPlanes = bUpdateOrthoPlanes;
 	OutMinimalViewInfo.bUseCameraHeightAsViewTarget = bUseCameraHeightAsViewTarget;
+	OutMinimalViewInfo.FirstPersonFOV = bEnableFirstPersonFieldOfView ? FirstPersonFieldOfView : OutMinimalViewInfo.FOV;
+	OutMinimalViewInfo.FirstPersonScale = bEnableFirstPersonScale ? FirstPersonScale : 1.0f;
+	OutMinimalViewInfo.bUseFirstPersonParameters = bEnableFirstPersonFieldOfView || bEnableFirstPersonScale;
 
 	OutMinimalViewInfo.ApplyOverscan(Overscan);
 	

@@ -729,6 +729,14 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 			ViewInitOptions.LODDistanceFactor = FMath::Clamp(SceneCaptureComponent->LODDistanceFactor, .01f, 100.0f);
 			ViewInitOptions.bIsSceneCaptureCube = SceneCaptureComponent->IsCube();
 			ViewInitOptions.bSceneCaptureUsesRayTracing = GRayTracingSceneCaptures == -1 ? SceneCaptureComponent->bUseRayTracingIfEnabled : GRayTracingSceneCaptures > 0;
+
+			USceneCaptureComponent2D* SceneCaptureComponent2D = Cast<USceneCaptureComponent2D>(SceneCaptureComponent);
+			if (IsValid(SceneCaptureComponent2D))
+			{
+				FMinimalViewInfo ViewInfo;
+				SceneCaptureComponent2D->GetCameraView(0.0f, ViewInfo);
+				ViewInitOptions.FirstPersonParams = FFirstPersonParameters(ViewInfo.CalculateFirstPersonFOVCorrectionFactor(), ViewInfo.FirstPersonScale, ViewInfo.bUseFirstPersonParameters);
+			}
 		}
 
 		FSceneView* View = new FSceneView(ViewInitOptions);

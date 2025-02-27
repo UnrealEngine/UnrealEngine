@@ -43,6 +43,14 @@ public:
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category=Projection, meta=(DisplayName = "Field of View", UIMin = "5.0", UIMax = "170", ClampMin = "0.001", ClampMax = "360.0", editcondition = "ProjectionType==0"))
 	float FOVAngle;
 
+	/** The horizontal field of view (in degrees) used for primitives tagged as FirstPerson. */
+	UPROPERTY(Interp, EditAnywhere, BlueprintReadWrite, Category=Projection, meta = (UIMin = "5.0", UIMax = "170", ClampMin = "0.001", ClampMax = "360.0", Units = deg, EditCondition = "bEnableFirstPersonFieldOfView"))
+	float FirstPersonFieldOfView;
+
+	/** The scale to apply to primitives tagged as FirstPerson. This is used to scale down primitives towards the camera such that they are small enough not to intersect with the scene. */
+	UPROPERTY(Interp, EditAnywhere, BlueprintReadWrite, Category=Projection, meta=(UIMin = "0.001", UIMax = "1.0", ClampMin = "0.001", ClampMax = "1.0", EditCondition = "bEnableFirstPersonScale"))
+	float FirstPersonScale;
+
 	/** The desired width (in world units) of the orthographic view (ignored in Perspective mode) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Projection, meta = (editcondition = "ProjectionType==1"))
 	float OrthoWidth;
@@ -150,6 +158,14 @@ public:
 	 */
 	UPROPERTY(Transient, BlueprintReadWrite, Category = SceneCapture)
 	uint32 bCameraCutThisFrame : 1;
+
+	/** True if the first person field of view should be used for primitives tagged as FirstPerson. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Projection)
+	uint32 bEnableFirstPersonFieldOfView : 1;
+
+	/** True if the first person scale should be used for primitives tagged as FirstPerson. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Projection)
+	uint32 bEnableFirstPersonScale : 1;
 
 	/** Whether to only render exponential height fog on opaque pixels which were rendered by the scene capture. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SceneCapture, meta = (DisplayName = "Fog only on rendered pixels"))
