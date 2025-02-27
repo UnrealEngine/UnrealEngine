@@ -244,6 +244,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			SetScaleAtSplinePoint(Point, Scale, false);
+
+			// #hack: temporarily clamp the tangents to a sensible range to prevent multiplicatively scaling until they hit infinity and cause a crash
+			auto ClampVec3 = [](const FVector& Vec3, double Min, double Max) -> FVector {
+				FVector Result;
+				Result.X = FMath::Clamp(Vec3.X, Min, Max);
+				Result.Y = FMath::Clamp(Vec3.Y, Min, Max);
+				Result.Z = FMath::Clamp(Vec3.Z, Min, Max);
+				return Result;
+			};
+			FVector ArriveTangent = GetArriveTangentAtSplinePoint(Point, ESplineCoordinateSpace::Local);
+			FVector LeaveTangent = GetLeaveTangentAtSplinePoint(Point, ESplineCoordinateSpace::Local);
+			
+			constexpr double MaxTangentValue = 1.e10L;
+			ArriveTangent = ClampVec3(ArriveTangent, -MaxTangentValue, MaxTangentValue);
+			LeaveTangent = ClampVec3(LeaveTangent, -MaxTangentValue, MaxTangentValue);
+			SetTangentsAtSplinePoint(Point, ArriveTangent, LeaveTangent, ESplineCoordinateSpace::Local, false);
 		}
 	}
 

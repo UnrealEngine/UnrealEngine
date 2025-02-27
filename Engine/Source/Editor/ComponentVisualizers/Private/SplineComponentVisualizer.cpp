@@ -1456,7 +1456,7 @@ bool FSplineComponentVisualizer::TransformSelectedKeys(EPropertyChangeType::Type
 
 			if (InDeltaScale.X != 0.0f)
 			{
-				const FVector NewTangent = SplineComp->GetLeaveTangentAtSplinePoint(SelectedKeyIndex, ESplineCoordinateSpace::Local) + InDeltaScale.X;
+				const FVector NewTangent = SplineComp->GetLeaveTangentAtSplinePoint(SelectedKeyIndex, ESplineCoordinateSpace::Local) * (1.f + InDeltaScale.X);
 				SplineComp->SetTangentsAtSplinePoint(SelectedKeyIndex, NewTangent, NewTangent, ESplineCoordinateSpace::Local, false);
 			}
 
@@ -1464,7 +1464,7 @@ bool FSplineComponentVisualizer::TransformSelectedKeys(EPropertyChangeType::Type
 			{
 				// Scale in Y adjusts the scale spline
 				FVector NewScale = SplineComp->GetScaleAtSplinePoint(SelectedKeyIndex);
-				NewScale.Y += InDeltaScale.Y;
+				NewScale.Y *= (1.f + InDeltaScale.Y);
 				SplineComp->SetScaleAtSplinePoint(SelectedKeyIndex, NewScale, false);
 			}
 
@@ -1472,7 +1472,7 @@ bool FSplineComponentVisualizer::TransformSelectedKeys(EPropertyChangeType::Type
 			{
 				// Scale in Z adjusts the scale spline
 				FVector NewScale = SplineComp->GetScaleAtSplinePoint(SelectedKeyIndex);
-				NewScale.Z += InDeltaScale.Z;
+				NewScale.Z *= (1.f + InDeltaScale.Z);
 				SplineComp->SetScaleAtSplinePoint(SelectedKeyIndex, NewScale, false);
 			}
 		}
