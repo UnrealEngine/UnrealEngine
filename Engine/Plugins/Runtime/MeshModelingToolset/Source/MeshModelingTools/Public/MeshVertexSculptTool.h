@@ -221,11 +221,17 @@ public:
 	int32 ActiveLayer = 0;
 
 	/** Set the sculpt layer weights */
-	UPROPERTY(EditAnywhere, Category = SculptLayers, meta = (HideEditConditionToggle, EditCondition = bHasSculptLayers, ModelingQuickSettings))
+	UPROPERTY(EditAnywhere, EditFixedSize, NoClear, Category = SculptLayers, meta = (NoResetToDefault, HideEditConditionToggle, EditCondition = bHasSculptLayers, ModelingQuickSettings))
 	TArray<double> LayerWeights;
 
 	UPROPERTY(meta = (TransientToolProperty))
 	bool bHasSculptLayers = false;
+
+	UFUNCTION(CallInEditor, Category = SculptLayers)
+	void AddLayer();
+
+	UFUNCTION(CallInEditor, Category = SculptLayers)
+	void RemoveLayer();
 
 	MESHMODELINGTOOLS_API void Init(IModelingToolExternalDynamicMeshUpdateAPI* InTool, int32 InNumLockedBaseLayers);
 
@@ -244,6 +250,14 @@ private:
 
 	// Helper to set sculpt layers from the current LayerWeights property (accounting for the NumLockedBaseLayers)
 	void SetLayerWeights(UE::Geometry::FDynamicMeshSculptLayers* SculptLayers) const;
+
+	// Update the ActiveLayer and LayerWeights settings from the current sculpt layers
+	void UpdateSettingsFromMesh(const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers);
+
+	// Helper to apply edits to the current sculpt layers if possible, with associated book keeping
+	// @param EditFn The edit to apply if possible
+	// @param bEmitChange Whether to emit a change object along with the edit
+	void EditSculptLayers(TFunctionRef<void(UE::Geometry::FDynamicMesh3& Mesh, UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)> EditFn, bool bEmitChange);
 };
 
 

@@ -254,7 +254,7 @@ bool FDynamicMeshSculptLayers::UpdateLayersFromMesh()
 
 bool FDynamicMeshSculptLayers::UpdateMeshFromLayers()
 {
-	if (Layers.IsEmpty() || !ensure(HasValidLayers()))
+	if (Layers.IsEmpty() || !ensure(Layers.Num() == LayerWeights.Num()))
 	{
 		return false;
 	}
@@ -299,7 +299,7 @@ bool FDynamicMeshSculptLayers::ValidateActiveLayer()
 		}
 		for (int32 Idx = ActiveLayer - 1; Idx >= 0; --Idx)
 		{
-			if (LayerWeights[ActiveLayer] != 0)
+			if (LayerWeights[Idx] != 0)
 			{
 				ActiveLayer = Idx;
 				return true;

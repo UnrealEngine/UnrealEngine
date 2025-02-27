@@ -116,17 +116,22 @@ void UMeshSculptLayerProperties::Init(IModelingToolExternalDynamicMeshUpdateAPI*
 			bHasSculptLayers = Mesh.HasAttributes() && Mesh.Attributes()->NumSculptLayers() > NumLockedBaseLayers;
 			if (bHasSculptLayers)
 			{
-				ActiveLayer = Mesh.Attributes()->GetSculptLayers()->GetActiveLayer();
-				TConstArrayView<double> SourceWeights = Mesh.Attributes()->GetSculptLayers()->GetLayerWeights();
-				int32 NumLayers = FMath::Max(0, SourceWeights.Num() - NumLockedBaseLayers);
-				LayerWeights.SetNum(NumLayers);
-				for (int32 Idx = 0; Idx < LayerWeights.Num(); ++Idx)
-				{
-					LayerWeights[Idx] = SourceWeights[Idx + NumLockedBaseLayers];
-				}
+				UpdateSettingsFromMesh(Mesh.Attributes()->GetSculptLayers());
 			}
 		}
 	);
+}
+
+void UMeshSculptLayerProperties::UpdateSettingsFromMesh(const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)
+{
+	TConstArrayView<double> SourceWeights = SculptLayers->GetLayerWeights();
+	int32 NumLayers = FMath::Max(0, SourceWeights.Num() - NumLockedBaseLayers);
+	LayerWeights.SetNum(NumLayers);
+	for (int32 Idx = 0; Idx < LayerWeights.Num(); ++Idx)
+	{
+		LayerWeights[Idx] = SourceWeights[Idx + NumLockedBaseLayers];
+	}
+	ActiveLayer = SculptLayers->GetActiveLayer();
 }
 
 void UMeshSculptLayerProperties::SetLayerWeights(FDynamicMeshSculptLayers* SculptLayers) const
@@ -140,14 +145,11 @@ void UMeshSculptLayerProperties::SetLayerWeights(FDynamicMeshSculptLayers* Sculp
 	SculptLayers->UpdateLayerWeights(FullLayerWeights);
 }
 
-#if WITH_EDITOR
-void UMeshSculptLayerProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UMeshSculptLayerProperties::EditSculptLayers(TFunctionRef<void(FDynamicMesh3& Mesh, FDynamicMeshSculptLayers* SculptLayers)> EditFn, bool bEmitChange)
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
 	if (Tool && Tool->AllowToolMeshUpdates())
 	{
-		Tool->UpdateToolMeshes([this, &PropertyChangedEvent](FDynamicMesh3& Mesh, int32 Idx) -> TUniquePtr<FMeshRegionChangeBase>
+		Tool->UpdateToolMeshes([this, &EditFn, bEmitChange](FDynamicMesh3& Mesh, int32 Idx) -> TUniquePtr<FMeshRegionChangeBase>
 			{
 				// Sculpt layer UI only supports a single mesh for now
 				if (Idx > 0)
@@ -163,21 +165,11 @@ void UMeshSculptLayerProperties::PostEditChangeProperty(FPropertyChangedEvent& P
 				{
 					if (FDynamicMeshSculptLayers* SculptLayers = Attributes->GetSculptLayers())
 					{
-						if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMeshSculptLayerProperties, LayerWeights))
-						{
-							SetLayerWeights(SculptLayers);
-						}
-						if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMeshSculptLayerProperties, ActiveLayer))
-						{
-							ActiveLayer = FMath::Clamp(ActiveLayer, NumLockedBaseLayers, SculptLayers->NumLayers() - 1);
-							SculptLayers->SetActiveLayer(ActiveLayer);
-						}
+						EditFn(Mesh, SculptLayers);
 					}
 				}
 
-				
-
-				if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
+				if (!bEmitChange)
 				{
 					return nullptr;
 				}
@@ -188,7 +180,74 @@ void UMeshSculptLayerProperties::PostEditChangeProperty(FPropertyChangedEvent& P
 		);
 	}
 }
+
+#if WITH_EDITOR
+void UMeshSculptLayerProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	EditSculptLayers([this, &PropertyChangedEvent](FDynamicMesh3& Mesh, FDynamicMeshSculptLayers* SculptLayers)
+		{
+			if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMeshSculptLayerProperties, LayerWeights))
+			{
+				SetLayerWeights(SculptLayers);
+			}
+			if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMeshSculptLayerProperties, ActiveLayer))
+			{
+				ActiveLayer = FMath::Clamp(ActiveLayer, NumLockedBaseLayers, SculptLayers->NumLayers() - 1);
+				SculptLayers->SetActiveLayer(ActiveLayer);
+			}
+		}, 
+		PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive
+	);
+}
 #endif
+
+void UMeshSculptLayerProperties::AddLayer()
+{
+	EditSculptLayers([this](FDynamicMesh3& Mesh, FDynamicMeshSculptLayers* SculptLayers)
+		{
+			Mesh.Attributes()->EnableSculptLayers(SculptLayers->NumLayers() + 1);
+			LayerWeights.Add(1.0);
+		}, true);
+}
+void UMeshSculptLayerProperties::RemoveLayer()
+{
+	if (LayerWeights.Num() <= 1)
+	{
+		return;
+	}
+	EditSculptLayers([this](FDynamicMesh3& Mesh, FDynamicMeshSculptLayers* SculptLayers)
+		{
+			if (!SculptLayers->DiscardSculptLayer(ActiveLayer))
+			{
+				return;
+			}
+			UpdateSettingsFromMesh(SculptLayers);
+			// If the system picked a locked active layer, try to pick a different layer instead
+			if (ActiveLayer < NumLockedBaseLayers)
+			{
+				// We shouldn't set a zero-weight layer as the active layer, so look for a non-zero weight layer to set
+				int32 NonZeroLayerIdx = INDEX_NONE;
+				for (int32 Idx = 0; Idx < LayerWeights.Num(); ++Idx)
+				{
+					if (LayerWeights[Idx] != 0.0)
+					{
+						NonZeroLayerIdx = Idx;
+						break;
+					}
+				}
+				// if all layers had zero weight, just pick the first layer and set its weight to 1.0 so it is ready to sculpt on
+				if (NonZeroLayerIdx == INDEX_NONE)
+				{
+					LayerWeights[0] = 1.0;
+					NonZeroLayerIdx = 0;
+					SetLayerWeights(SculptLayers);
+				}
+				ActiveLayer = SculptLayers->SetActiveLayer(NumLockedBaseLayers + NonZeroLayerIdx);
+			}
+		}, true);
+}
 
 /*
  * Tool
