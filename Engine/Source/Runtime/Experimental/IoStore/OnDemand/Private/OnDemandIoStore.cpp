@@ -1953,7 +1953,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 			{
 				continue;
 			}
-			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Installing all %d package(s) from contianer '%s'"),
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Installing all %d package(s) from container '%s'"),
 				Container->ChunkIds.Num(), *Container->UniqueName());
 
 			OutPackageIdsToInstall.Append(Container->Header->PackageIds);
@@ -1977,7 +1977,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 			{
 				if (TagSet.Tag == Tag)
 				{
-					UE_LOG(LogIoStoreOnDemand, Log, TEXT("Installing %d package(s) with tag '%s' from contianer '%s'"),
+					UE_LOG(LogIoStoreOnDemand, Log, TEXT("Installing %d package(s) with tag '%s' from container '%s'"),
 						TagSet.PackageIndicies.Num(), *TagSet.Tag, *Container->UniqueName());
 
 					OutPackageIdsToInstall.Reserve(TagSet.PackageIndicies.Num());
