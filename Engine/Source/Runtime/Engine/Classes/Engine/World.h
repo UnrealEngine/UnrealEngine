@@ -995,7 +995,7 @@ public:
 	bool IsLevelMakingVisible(const ULevel* InLevel) const;
 
 	/** Returns true if any level is in the process of being made visible */
-	bool HasAnyLevelMakingVisible() const { return MakingVisibleLevels.Num() > 0; }
+	bool HasAnyLevelMakingVisible() const;
 
 	/** Returns the level, if any, in the process of being made invisible */
 	UE_DEPRECATED(5.6, "Use IsLevelMakingInvisible instead.")
@@ -1005,7 +1005,7 @@ public:
 	bool IsLevelMakingInvisible(const ULevel* InLevel) const;
 
 	/** Returns true if any level is in the process of being made invisible */
-	bool HasAnyLevelMakingInvisible() const { return MakingInvisibleLevels.Num() > 0; }
+	bool HasAnyLevelMakingInvisible() const;
 
 	/** Add a streaming level to the list of streamed levels to consider. */
 	void AddStreamingLevel(ULevelStreaming* StreamingLevelToAdd);
@@ -1092,6 +1092,9 @@ private:
 
 	/** Stores whether the game world supports for a client to use "making invisible" transaction requests to the server. */
 	mutable TOptional<bool> bSupportsMakingInvisibleTransactionRequests;
+
+	/** Used for MT access to MakingVisibleLevels and MakingInvisibleLevels */
+	mutable FRWLock PendingVisibilityLock;
 
 	/** Level(s) in the queue to be made visible. */
 	UPROPERTY(Transient)
@@ -1691,6 +1694,18 @@ private:
 	{
 		OnWorldPartitionUninitializedEvent.Broadcast(InWorldPartition);
 	}
+
+	/** Broadcasted when Level is being added to the world (used to add custom logic).
+      * Set bOutHasCompleted to false if custom execution has not completed.
+	  */
+	DECLARE_EVENT_ThreeParams(UWorld, FAddLevelToWorldExtensionEvent, ULevel* /*InLevel*/, const bool /*bWaitForCompletion*/, bool& /*bOutHasCompleted*/);
+	FAddLevelToWorldExtensionEvent AddLevelToWorldExtensionEvent;
+
+	/** Broadcasted when Level is being removed from the world (used to add custom logic).
+      * Set bOutHasCompleted to false if custom execution has not completed.
+	  */
+	DECLARE_EVENT_ThreeParams(UWorld, FRemoveLevelFromWorldExtensionEvent, ULevel* /*InLevel*/, const bool /*bWaitForCompletion*/, bool& /*bOutHasCompleted*/);
+	FRemoveLevelFromWorldExtensionEvent RemoveLevelFromWorldExtensionEvent;
 
 	friend FWorldPartitionEvents;
 
@@ -3235,6 +3250,18 @@ public:
 	 */
 	void EnsureCollisionTreeIsBuilt();
 
+	/** Sent when Level is being added to the world (used to add custom logic). */
+	FAddLevelToWorldExtensionEvent& OnAddLevelToWorldExtension()
+	{
+		return AddLevelToWorldExtensionEvent;
+	}
+
+	/** Sent when Level is being removed from the world (used to add custom logic). */
+	FRemoveLevelFromWorldExtensionEvent& OnRemoveLevelFromWorldExtension()
+	{
+		return RemoveLevelFromWorldExtensionEvent;
+	}
+
 #if WITH_EDITOR	
 	/** Returns the SelectedLevelsChangedEvent member. */
 	FOnSelectedLevelsChangedEvent& OnSelectedLevelsChanged() { return SelectedLevelsChangedEvent; }
@@ -4299,6 +4326,14 @@ public:
 	// LoadMap (a NULL object means the LoadMap case, because all levels will be 
 	// removed from the world without a RemoveFromWorld call for each)
 	static FOnLevelChanged			LevelRemovedFromWorld;
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FLevelComponentsEvent, UWorld*, ULevel*);
+
+	/** Sent when level components are all unregistered (ULevel::ClearLevelComponents). */
+	static FLevelComponentsEvent	LevelComponentsCleared;
+
+	/** Sent when level components are all updated (ULevel::UpdateLevelComponents). */
+	static FLevelComponentsEvent	LevelComponentsUpdated;
 
 	// Called after offset was applied to a level
 	DECLARE_MULTICAST_DELEGATE_FourParams(FLevelOffsetEvent, ULevel*,  UWorld*, const FVector&, bool);

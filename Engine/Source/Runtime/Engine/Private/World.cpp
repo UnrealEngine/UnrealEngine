@@ -644,6 +644,8 @@ FWorldDelegates::FWorldEvent FWorldDelegates::OnPreWorldFinishDestroy;
 FWorldDelegates::FOnLevelChanged FWorldDelegates::LevelAddedToWorld;
 FWorldDelegates::FOnLevelChanged FWorldDelegates::PreLevelRemovedFromWorld;
 FWorldDelegates::FOnLevelChanged FWorldDelegates::LevelRemovedFromWorld;
+FWorldDelegates::FLevelComponentsEvent FWorldDelegates::LevelComponentsCleared;
+FWorldDelegates::FLevelComponentsEvent FWorldDelegates::LevelComponentsUpdated;
 FWorldDelegates::FLevelOffsetEvent FWorldDelegates::PostApplyLevelOffset;
 FWorldDelegates::FLevelTransformEvent FWorldDelegates::PostApplyLevelTransform;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS;
@@ -3251,8 +3253,21 @@ const AServerStreamingLevelsVisibility* UWorld::GetServerStreamingLevelsVisibili
 	return ServerStreamingLevelsVisibility;
 }
 
+bool UWorld::HasAnyLevelMakingVisible() const
+{
+	FReadScopeLock ReadLock(PendingVisibilityLock);
+	return MakingVisibleLevels.Num() > 0; 
+}
+
+bool UWorld::HasAnyLevelMakingInvisible() const
+{
+	FReadScopeLock ReadLock(PendingVisibilityLock);
+	return MakingInvisibleLevels.Num() > 0; 
+}
+
 bool UWorld::IsLevelMakingVisible(const ULevel* InLevel) const
 {
+	FReadScopeLock ReadLock(PendingVisibilityLock);
 	const bool bIsMakingVisible = InLevel && (InLevel->GetPendingVisibilityState() == ELevelPendingVisibilityState::MakingVisible);
 	check(bIsMakingVisible == MakingVisibleLevels.Contains(InLevel));
 	return bIsMakingVisible;
@@ -3260,6 +3275,7 @@ bool UWorld::IsLevelMakingVisible(const ULevel* InLevel) const
 
 bool UWorld::IsLevelMakingInvisible(const ULevel* InLevel) const
 {
+	FReadScopeLock ReadLock(PendingVisibilityLock);
 	const bool bIsMakingInvisible = InLevel && (InLevel->GetPendingVisibilityState() == ELevelPendingVisibilityState::MakingInvisible);
 	check(bIsMakingInvisible == MakingInvisibleLevels.Contains(InLevel));
 	return bIsMakingInvisible;
@@ -3283,6 +3299,12 @@ void UWorld::EnableActorTickAndUserCallbacks(bool bEnable)
 
 void UWorld::SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState)
 {
+	FWriteScopeLock WriteLock(PendingVisibilityLock);
+
+	if (InLevel->GetPendingVisibilityState() == InState)
+	{
+		return;
+	}
 	FLevelPendingVisibilityStateAccessor::SetPendingVisibilityState(InLevel, InState);
 
 	switch (InState)
@@ -3290,14 +3312,19 @@ void UWorld::SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibi
 	case ELevelPendingVisibilityState::None:
 		MakingVisibleLevels.Remove(InLevel);
 		MakingInvisibleLevels.Remove(InLevel);
+		check(!MakingVisibleLevels.Contains(InLevel));
+		check(!MakingInvisibleLevels.Contains(InLevel));
 		break;
 	case ELevelPendingVisibilityState::MakingVisible:
 		check(!MakingInvisibleLevels.Contains(InLevel));
 		MakingVisibleLevels.Add(InLevel);
+		check(MakingVisibleLevels.Num() <= FMath::Max<int32>(1, GMaximumMakingVisibleLevels));
 		break;
 	case ELevelPendingVisibilityState::MakingInvisible:
 		check(!MakingVisibleLevels.Contains(InLevel));
 		MakingInvisibleLevels.Add(InLevel);
+		check(!InLevel->bIncrementalUnregisterComponentsCompleted);
+		check(MakingInvisibleLevels.Num() <= FMath::Max<int32>(1, GMaximumMakingInvisibleLevels));
 		break;
 	}
 }
@@ -3561,6 +3588,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 		// Initialize all actors and start execution.
 		if (bExecuteNextStep && !(Level->bAlreadyInitializedNetworkActors && Level->bAlreadyClearedActorsSeamlessTravelFlag))
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld_InitializeNetworkActors);
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_AddToWorldTime_InitializeNetworkActors);
 			CSV_SCOPED_TIMING_STAT(LevelStreamingDetail, AddToWorld_InitNetworkActors);
 			SCOPE_TIME_TO_VAR(&InitActorTime);
@@ -3585,6 +3613,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 		// Route various initialization functions and set volumes.
 		if (bExecuteNextStep && !Level->IsFinishedRouteActorInitialization())
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld_RouteActorInit);
 			CSV_SCOPED_TIMING_STAT(LevelStreamingDetail, AddToWorld_RouteActorInit);
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_AddToWorldTime_RouteActorInitialize);
 			SCOPE_TIME_TO_VAR(&RouteActorInitializeTime);
@@ -3599,21 +3628,37 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 			bExecuteNextStep = Level->IsFinishedRouteActorInitialization() && (!bConsiderTimeLimit || !IsTimeLimitExceeded( TEXT("routing Initialize on actors"), StartTime, Level, TimeLimit ));
 		}
 		
-		// Sort the actor list; can't do this on save as the relevant properties for sorting might have been changed by code
-		if( bExecuteNextStep && !Level->bAlreadySortedActorList )
+		if( bExecuteNextStep )
 		{
-			CSV_SCOPED_TIMING_STAT(LevelStreamingDetail, AddToWorld_SortActorList);
-			SCOPE_TIME_TO_VAR(&SortActorListTime);
+		// Sort the actor list; can't do this on save as the relevant properties for sorting might have been changed by code
+			if (!Level->bAlreadySortedActorList)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld_SortActorList);
+				CSV_SCOPED_TIMING_STAT(LevelStreamingDetail, AddToWorld_SortActorList);
+				SCOPE_TIME_TO_VAR(&SortActorListTime);
 
-			Level->SortActorList();
-			Level->bAlreadySortedActorList = true;
-			bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded( TEXT("sorting actor list"), StartTime, Level, TimeLimit ));
+				Level->SortActorList();
+				Level->bAlreadySortedActorList = true;
+				bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded( TEXT("sorting actor list"), StartTime, Level, TimeLimit ));
+			}
+
 			bPerformedLastStep = true;
 		}
 	}
 	else
 	{
 		bPerformedLastStep = true;
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld_Extension);
+		bool bWaitForCompletion = !bConsiderTimeLimit;
+		bool bOutHasCompleted = true;
+		AddLevelToWorldExtensionEvent.Broadcast(Level, bWaitForCompletion, bOutHasCompleted);
+		if (!bOutHasCompleted)
+		{
+			bPerformedLastStep = false;
+		}
 	}
 
 	Level->bIsAssociatingLevel = false;
@@ -3783,7 +3828,7 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 		// Keep track of timing.
 		double PerfTrackStartTime = FPlatformTime::Seconds();
 #endif
-
+		bool bWaitForCompletion = false;
 		bool bFinishRemovingLevel = true;
 		if ( bAllowIncrementalRemoval && GLevelStreamingUnregisterComponentsTimeLimit > 0.0 )
 		{
@@ -3826,8 +3871,6 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 					{
 						if (Level->IncrementalUnregisterComponents(NumComponentsToUnregister, &Context))
 						{
-							// We're done, so the level can be removed
-							SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::None);
 							bFinishRemovingLevel = true;
 							break;
 						}
@@ -3847,16 +3890,31 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 			// Finish current level pending invisibility without time limit
 			check(Level->bIsBeingRemoved);
 			while (!Level->IncrementalUnregisterComponents(MAX_int32)) {}
-			SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::None);
-			bFinishRemovingLevel = true;
+			bWaitForCompletion = true;
+			check(bFinishRemovingLevel);
 		}
 		else
 		{
 			BeginRemoval();
+			bWaitForCompletion = true;
+			check(bFinishRemovingLevel);
+		}
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromWorld_Extension);
+			check(bWaitForCompletion == !(bAllowIncrementalRemoval && GLevelStreamingUnregisterComponentsTimeLimit > 0.0));
+			bool bOutHasCompleted = true;
+			RemoveLevelFromWorldExtensionEvent.Broadcast(Level, bWaitForCompletion, bOutHasCompleted);
+			if (!bOutHasCompleted)
+			{
+				bFinishRemovingLevel = false;
+			}
 		}
 
 		if (bFinishRemovingLevel)
 		{
+			// The level can be removed from the pending visibility state
+			SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::None);
 			TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromWorld_FinishRemovingLevel);
 			double StartTime = FPlatformTime::Seconds();
 

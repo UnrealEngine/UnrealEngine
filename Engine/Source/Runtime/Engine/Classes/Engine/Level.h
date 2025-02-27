@@ -648,6 +648,8 @@ public:
 	uint8										bWasDuplicatedForPIE:1;
 	/** Whether the level is currently being removed from the world */
 	uint8										bIsBeingRemoved:1;
+	/** Whether the level incremental unregistration of components is completed */
+	uint8										bIncrementalUnregisterComponentsCompleted:1;
 	/** Whether this level has gone through a complete rerun construction script pass. */
 	uint8										bHasRerunConstructionScripts:1;
 	/** Whether the level had its actor cluster created. This doesn't mean that the creation was successful. */

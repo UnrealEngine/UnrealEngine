@@ -446,6 +446,7 @@ ULevel::ULevel( const FObjectInitializer& ObjectInitializer )
 	bGarbageCollectionClusteringEnabled = true;
 	bIsPartitioned = false;
 	bStaticComponentsRegisteredInStreamingManager = false;
+	bIncrementalUnregisterComponentsCompleted = false;
 	IncrementalComponentState = EIncrementalComponentState::Init;
 	IncrementalUnregisterComponentState = EIncrementalUnregisterComponentState::Init;
 	CurrentActorIndexForIncrementalUpdate = 0;
@@ -1562,6 +1563,8 @@ void ULevel::ClearLevelComponents()
 			Actor->UnregisterAllComponents();
 		}
 	}
+	bIncrementalUnregisterComponentsCompleted = false;
+	FWorldDelegates::LevelComponentsCleared.Broadcast(GetWorld(), this);
 }
 
 void ULevel::BeginDestroy()
@@ -1641,6 +1644,7 @@ void ULevel::UpdateLevelComponents(bool bRerunConstructionScripts, FRegisterComp
 {
 	// Update all components in one swoop.
 	IncrementalUpdateComponents( 0, bRerunConstructionScripts, Context);
+	FWorldDelegates::LevelComponentsUpdated.Broadcast(GetWorld(), this);
 }
 
 /**
@@ -2148,6 +2152,13 @@ bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FU
 		checkf(OwningWorld->IsGameWorld(), TEXT("Cannot call IncrementalUnregisterComponents with non 0 argument in the Editor/ commandlets."));
 	}
 
+	if (bIncrementalUnregisterComponentsCompleted)
+	{
+		check(bIncrementalUnregisterComponents);
+		check(IncrementalUnregisterComponentState == EIncrementalUnregisterComponentState::Init);
+		return true;
+	}
+
 	auto IsServer = [this]()
 	{
 		const ENetMode NetMode = OwningWorld->GetNetMode();
@@ -2229,6 +2240,7 @@ bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FU
 			}
 			break;
 		case EIncrementalUnregisterComponentState::Finalize:
+			bIncrementalUnregisterComponentsCompleted = true;
 			IncrementalUnregisterComponentState = EIncrementalUnregisterComponentState::Init;
 			return true;
 			break;
