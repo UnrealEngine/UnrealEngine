@@ -26,9 +26,6 @@
 
 #define LOCTEXT_NAMESPACE "NaniteDisplacedMeshEditor"
 
-
-#define NANITE_DISPLACED_MESH_ID_VERSION 2
-
 namespace UE::NaniteDisplacedMesh::Private::Factory
 {
 	bool bUseNewAggregateID = true;
@@ -106,14 +103,14 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (NaniteDisplacedMeshEditorModule.OnLinkDisplacedMeshOverride.IsBound())
-	{
-		return NaniteDisplacedMeshEditorModule.OnLinkDisplacedMeshOverride.Execute(InParameters.ConvertToNaniteDisplacedMeshParams(), FString(InLinkParameters.DisplacedMeshFolder), InLinkParameters.LinkDisplacedMeshAssetSetting);
-	}
+		if (NaniteDisplacedMeshEditorModule.OnLinkDisplacedMeshOverride.IsBound())
+		{
+			return NaniteDisplacedMeshEditorModule.OnLinkDisplacedMeshOverride.Execute(InParameters.ConvertToNaniteDisplacedMeshParams(), FString(InLinkParameters.DisplacedMeshFolder), InLinkParameters.LinkDisplacedMeshAssetSetting);
+		}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
-	using namespace UE::NaniteDisplacedMesh;
+		using namespace UE::NaniteDisplacedMesh;
 	const bool bCanLinkAgainstPresistentAsset = Private::Factory::CanLinkAgainstPersistentAsset(InLinkParameters.LinkDisplacedMeshAssetSetting);
 	const bool bCanLinkAgainstTransientAsset = Private::Factory::CanLinkAgainstTransientAsset(InLinkParameters.LinkDisplacedMeshAssetSetting);
 	const bool bCanLinkAgainstNewAsset = Private::Factory::CanLinkAgainstNewAsset(InLinkParameters.LinkDisplacedMeshAssetSetting);
@@ -127,7 +124,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 			// Persistent asset
 			if (bCanLinkAgainstPresistentAsset)
 			{
-				if (ExistingDisplacedMesh->Parameters == InParameters)
+				if (ExistingDisplacedMesh->Parameters.IsEquivalent(InParameters))
 				{
 					return ExistingDisplacedMesh;
 				}
@@ -138,7 +135,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 			// Transient asset
 			if (bCanLinkAgainstTransientAsset)
 			{
-				if (ExistingDisplacedMesh->Parameters == InParameters)
+				if (ExistingDisplacedMesh->Parameters.IsEquivalent(InParameters))
 				{
 					return ExistingDisplacedMesh;
 				}
@@ -163,7 +160,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 
 			// The asset path may match, but someone could have (incorrectly) directly modified the parameters
 			// on the displaced mesh asset.
-			if (LoadedDisplacedMesh->Parameters == InParameters)
+			if (LoadedDisplacedMesh->Parameters.IsEquivalent(InParameters))
 			{
 				return LoadedDisplacedMesh;
 			}
@@ -236,7 +233,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 			RF_Transactional | RF_Transient,
 			nullptr,
 			nullptr
-			);
+		);
 
 		// We want the garbage collector to be able to clean the temp assets when they are no longer referred
 		TempNaniteDisplacedMesh->ClearFlags(RF_Standalone);
@@ -263,7 +260,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 			UNaniteDisplacedMesh* NewDisplacedMesh = CastChecked<UNaniteDisplacedMesh>(Asset);
 			NewDisplacedMesh->Parameters = InParameters.ConvertToNaniteDisplacedMeshParams();
 			UPackage* NewDisplacedMeshPackage = NewDisplacedMesh->GetPackage();
-			
+
 			if (InLinkParameters.bForcePackageToBePublic)
 			{
 				NewDisplacedMeshPackage->ClearPackageFlags(EPackageFlags::PKG_NotExternallyReferenceable);
@@ -367,15 +364,16 @@ FGuid GetAggregatedId(const FNaniteDisplacedMeshParams& DisplacedMeshParams)
 			IdBuilder << DisplacedMeshParams.BaseMesh->GetPathName();
 		}
 
-		for (auto& DisplacementMap : DisplacedMeshParams.DisplacementMaps)
+		for (int32 Index = 0; Index < DisplacedMeshParams.DisplacementMaps.Num(); ++Index)
 		{
-			if (IsValid(DisplacementMap.Texture))
+			const FNaniteDisplacedMeshDisplacementMap& DisplacementMap = DisplacedMeshParams.DisplacementMaps[Index];
+			if (IsValid(DisplacementMap.Texture) && DisplacementMap.Magnitude > 0.f)
 			{
+				IdBuilder << Index;
 				IdBuilder << DisplacementMap.Texture->GetPathName();
+				IdBuilder << DisplacementMap.Magnitude;
+				IdBuilder << DisplacementMap.Center;
 			}
-
-			IdBuilder << DisplacementMap.Magnitude;
-			IdBuilder << DisplacementMap.Center;
 		}
 	}
 	else
@@ -402,7 +400,7 @@ FGuid GetAggregatedId(const FNaniteDisplacedMeshParams& DisplacedMeshParams)
 			IdBuilder << DisplacementMap.Center;
 		}
 	}
-	
+
 	return IdBuilder.Build();
 }
 

@@ -44,6 +44,21 @@ struct FNaniteDisplacedMeshDisplacementMap
 			&& Center		== Other.Center;
 	}
 
+	bool IsEquivalent(const FNaniteDisplacedMeshDisplacementMap& Other) const
+	{
+		if (GenerateDisplacement())
+		{
+			return *this == Other;
+		}
+
+		return !Other.GenerateDisplacement();
+	}
+
+	bool GenerateDisplacement() const
+	{
+		return Texture && Magnitude > 0.f;
+	}
+
 	bool operator!=(const FNaniteDisplacedMeshDisplacementMap& Other) const
 	{
 		return !(*this == Other);
@@ -75,17 +90,39 @@ struct NANITEDISPLACEDMESH_API FNaniteDisplacedMeshParams
 	/** Equality operator. */
 	bool operator==(const FNaniteDisplacedMeshParams& Other) const
 	{
-		if( BaseMesh != Other.BaseMesh ||
+		if (BaseMesh != Other.BaseMesh ||
 			RelativeError != Other.RelativeError ||
-			DisplacementMaps.Num() != Other.DisplacementMaps.Num() )
+			DisplacementMaps.Num() != Other.DisplacementMaps.Num())
 		{
 			return false;
 		}
 
 		for( int32 i = 0; i < DisplacementMaps.Num(); i++ )
 		{
-			if( DisplacementMaps[i] != Other.DisplacementMaps[i] )
+			if (DisplacementMaps[i] != Other.DisplacementMaps[i])
+			{
 				return false;
+			}
+		}
+
+		return true;
+	}
+
+	bool IsEquivalent(const FNaniteDisplacedMeshParams& Other) const
+	{
+		if (BaseMesh != Other.BaseMesh ||
+			RelativeError != Other.RelativeError ||
+			DisplacementMaps.Num() != Other.DisplacementMaps.Num())
+		{
+			return false;
+		}
+
+		for (int32 i = 0; i < DisplacementMaps.Num(); i++)
+		{
+			if (!DisplacementMaps[i].IsEquivalent(Other.DisplacementMaps[i]))
+			{
+				return false;
+			}
 		}
 
 		return true;
