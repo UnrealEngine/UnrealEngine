@@ -16307,15 +16307,16 @@ private:
     {
         const CClass* EditableAttrClass = _Program->_editable.Get();
         ULANG_ASSERT(EditableAttrClass != nullptr);
+        // This class is not available in all packages as it is <epic_internal>, so make sure not to block the normal @editable checks on it
         const CClass* EditableNonConcreteAttrClass = _Program->_editable_non_concrete.Get();
-        ULANG_ASSERT(EditableNonConcreteAttrClass != nullptr);
 
         for (const CDataDefinition* DataMember : Scope->GetDefinitionsOfKind<CDataDefinition>())
         {
+            const bool bHasEditableNonConcreteAttrClass = EditableNonConcreteAttrClass && DataMember->HasAttributeClass(EditableNonConcreteAttrClass, *_Program);
             // Call out any fields that are non-editable and not initialized. Those can't be instantiated as part of an @editable
             if (!DataMember->HasInitializer() &&
                 !DataMember->HasAttributeClass(EditableAttrClass, *_Program) &&
-                !DataMember->HasAttributeClass(EditableNonConcreteAttrClass, *_Program))
+                !bHasEditableNonConcreteAttrClass)
             {
                 AppendGlitch(
                     *DataDefAst,
