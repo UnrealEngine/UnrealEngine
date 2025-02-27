@@ -380,7 +380,7 @@ float4 InjectShadowedLocalLightCommon(uint3 GridCoordinate)
 		uint NumSuperSamples = 1;
 
 #if USE_TEMPORAL_REPROJECTION
-		float3 HistoryUV = ComputeHistoryVolumeUV_DEPRECATED(ComputeCellTranslatedWorldPosition(GridCoordinate, .5f), UnjitteredPrevTranslatedWorldToClip);
+		float3 HistoryUV = ComputeHistoryVolumeUVFromTranslatedPos(ComputeCellTranslatedWorldPosition(GridCoordinate, .5f), UnjitteredPrevTranslatedWorldToClip);
 		float HistoryAlpha = HistoryWeight;
 
 		FLATTEN
@@ -774,7 +774,7 @@ void LightScatteringCS(
 	uint NumSuperSamples = 1;
 
 #if USE_TEMPORAL_REPROJECTION
-	float3 HistoryUV = ComputeHistoryVolumeUV_DEPRECATED(ComputeCellTranslatedWorldPosition(GridCoordinate, .5f), UnjitteredPrevTranslatedWorldToClip);
+	float3 HistoryUV = ComputeHistoryVolumeUVFromTranslatedPos(ComputeCellTranslatedWorldPosition(GridCoordinate, .5f), UnjitteredPrevTranslatedWorldToClip);
 	bool bHasValidHistory = true;
 #endif
 
@@ -810,7 +810,7 @@ void LightScatteringCS(
 #if USE_TEMPORAL_REPROJECTION
 	float HistoryAlpha = HistoryWeight;
 
-	// We need to test with View.VolumetricFogPrevUVMaxForTemporalBlend for HistoryUV because that is what we clamp with in ComputeHistoryVolumeUV_DEPRECATED.
+	// We need to test with View.VolumetricFogPrevUVMaxForTemporalBlend for HistoryUV because that is what we clamp with in ComputeHistoryVolumeUVFromTranslatedPos.
 	FLATTEN
 	if (any(HistoryUV < 0) || any(HistoryUV >= float3(View.VolumetricFogPrevUVMaxForTemporalBlend, 1.0f)) || !bHasValidHistory)
 	{
