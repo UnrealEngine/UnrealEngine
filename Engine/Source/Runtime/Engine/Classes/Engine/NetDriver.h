@@ -2336,6 +2336,15 @@ public:
 		bUseRemoteObjectRefs = bValue;
 	}
 
+	/** Enable/disable support for NMT_JoinNoPawn and NMT_JoinNoPawnSplit. */
+	void SetSupportForNoPawnConnection(bool bInSupportNoPawnConnection)
+	{
+		bSupportNoPawnConnection = bInSupportNoPawnConnection;
+	}
+
+	/** Return true if the driver supports NMT_JoinNoPawn and NMT_JoinNoPawnSplit. */
+	bool HasSupportForNoPawnConnection();
+
 protected:
 	
 	/** Stream of random numbers to be used by this instance of UNetDriver */
@@ -2480,4 +2489,7 @@ private:
 
 	/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, determines whether or not references to UObjects (either from TObjectPtr or TWeakObjectPtr) are serialized as FRemoteObjectReference */
 	bool bUseRemoteObjectRefs = false;
+
+	/** Server support for NMT_JoinNoPawn and NMT_JoinNoPawnSplit. */
+	bool bSupportNoPawnConnection = false;
 };

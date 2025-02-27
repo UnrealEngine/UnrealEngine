@@ -2079,6 +2079,12 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 				case NMT_IrisNetRefHandleError:
 					FNetControlMessage<NMT_IrisNetRefHandleError>::Discard(Bunch);
 					break;
+				case NMT_JoinNoPawn:
+					FNetControlMessage<NMT_JoinNoPawn>::Discard(Bunch);
+					break;
+				case NMT_JoinNoPawnSplit:
+					FNetControlMessage<NMT_JoinNoPawnSplit>::Discard(Bunch);
+					break;
 				default:
 					// if this fails, a case is missing above for an implemented message type
 					// or the connection is being sent potentially malformed packets

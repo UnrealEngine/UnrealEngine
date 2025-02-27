@@ -7105,6 +7105,73 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 
 				break;
 			}
+			case NMT_JoinNoPawn:
+			{
+				if (NetDriver->HasSupportForNoPawnConnection())
+				{
+					FActorSpawnParameters SpawnInfo;
+					SpawnInfo.ObjectFlags |= RF_Transient;
+					SpawnInfo.bDeferConstruction = true;
+					
+					Connection->PlayerController = GetWorld()->SpawnActor<APlayerController>(ANoPawnPlayerController::StaticClass(), FVector(), FRotator(), SpawnInfo);
+					Connection->PlayerController->SetRole(ROLE_Authority);
+					Connection->PlayerController->SetReplicates(true);
+					Connection->PlayerController->SetAutonomousProxy(true);
+					Connection->PlayerController->FinishSpawning(FTransform());
+					Connection->PlayerController->NetPlayerIndex = 0;
+					Connection->PlayerController->NetConnection = Connection;
+
+					Connection->OwningActor = Connection->PlayerController;
+				}
+				else
+				{
+					UE_LOG(LogNet, Log, TEXT("Server doesn't support NMT_JoinNoPawn (enable with UNetDriver::SetSupportForNoPawnConnection() or net.EnableSupportForNoPawnConnection)."));
+					FString Msg(TEXT("Server doesn't support NMT_JoinNoPawn."));
+					Connection->SendCloseReason(ENetCloseResult::JoinFailure);
+					FNetControlMessage<NMT_Failure>::Send(Connection, Msg);
+					Connection->FlushNet(true);
+					Connection->Close(ENetCloseResult::JoinFailure);
+				}
+
+				break;
+			}
+			case NMT_JoinNoPawnSplit:
+			{
+				if (NetDriver->HasSupportForNoPawnConnection())
+				{
+					FUniqueNetIdRepl UniqueIdRepl;
+					if (FNetControlMessage<NMT_JoinNoPawnSplit>::Receive(Bunch, UniqueIdRepl))
+					{
+						FActorSpawnParameters SpawnInfo;
+						SpawnInfo.ObjectFlags |= RF_Transient;
+						SpawnInfo.bDeferConstruction = true;
+					
+						UChildConnection* ChildConnection = NetDriver->CreateChild(Connection);
+						ChildConnection->PlayerId = UniqueIdRepl;
+
+						ChildConnection->PlayerController = GetWorld()->SpawnActor<APlayerController>(ANoPawnPlayerController::StaticClass(), FVector(), FRotator(), SpawnInfo);
+						ChildConnection->PlayerController->SetRole(ROLE_Authority);
+						ChildConnection->PlayerController->SetReplicates(true);
+						ChildConnection->PlayerController->SetAutonomousProxy(true);
+						ChildConnection->PlayerController->FinishSpawning(FTransform());
+						ChildConnection->PlayerController->NetPlayerIndex = Connection->Children.Num();
+						ChildConnection->PlayerController->NetConnection = ChildConnection;
+
+						ChildConnection->OwningActor = ChildConnection->PlayerController;
+					}
+				}
+				else
+				{
+					UE_LOG(LogNet, Log, TEXT("Server doesn't support NMT_JoinNoPawnSplit (enable with UNetDriver::SetSupportForNoPawnConnection() or net.EnableSupportForNoPawnConnection)."));
+					FString Msg(TEXT("Server doesn't support NMT_JoinNoPawnSplit."));
+					Connection->SendCloseReason(ENetCloseResult::JoinFailure);
+					FNetControlMessage<NMT_Failure>::Send(Connection, Msg);
+					Connection->FlushNet(true);
+					Connection->Close(ENetCloseResult::JoinFailure);
+				}
+
+				break;
+			}
 			case NMT_PCSwap:
 			{
 				UNetConnection* SwapConnection = Connection;

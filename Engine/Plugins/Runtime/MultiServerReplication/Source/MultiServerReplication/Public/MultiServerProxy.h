@@ -17,7 +17,7 @@ struct FGameServerSplitJoinRequest
 	UPROPERTY()
 	TObjectPtr<class ULocalPlayer> Player;
 
-	bool bIsPrimaryGameServer;
+	UE::Net::EJoinFlags Flags;
 };
 
 /**
@@ -69,8 +69,7 @@ struct FGameServerAndPlayerIndex
  *
  * Ensure that NMT_Join is sent after receiving NMT_Welcome from a game server. Normally
  * NMT_Join will be sent after a level is loaded but the proxy doesn't currently handle 
- * loading levels when connecting to a server. IMPORTANT: Once level loading functionality 
- * has been added, this class can be removed.
+ * loading levels when connecting to a server.
  *
  * Defaults to the behavior in UPendingNetGame which normally handles all outgoing 
  * connections to a game server.
@@ -88,12 +87,21 @@ public:
 	virtual void 					NotifyControlMessage(UNetConnection* GameServerConnection, uint8 MessageType, class FInBunch& Bunch) override;
 	virtual class ULocalPlayer* 	GetFirstGamePlayer();
 
+	void SetProxyNetDriver(TObjectPtr<class UProxyNetDriver> InProxyNetDriver);
+	void SetFlags(UE::Net::EJoinFlags InFlags) { Flags = InFlags; };
+
 	/** Set the value to be returned by GetFirstGamePlayer(). */
 	void SetFirstPlayer(TObjectPtr<class ULocalPlayer> Player);
 
 private:
+
+	UE::Net::EJoinFlags Flags;
+
 	UPROPERTY()
 	TObjectPtr<class ULocalPlayer> FirstPlayer;
+	
+	UPROPERTY()
+	TObjectPtr<class UProxyNetDriver> ProxyNetDriver;
 };
 
 /** 
@@ -122,6 +130,12 @@ public:
 	virtual void 					NotifyControlMessage(UNetConnection* ProxyConnection, uint8 MessageType, class FInBunch& Bunch) override;
 
 private:
+
+	/** Start connecting an incoming proxy connection to a game server. */
+	void ConnectToGameServer(UNetConnection* ProxyConnection, 
+							 int32 GameServerConnectionStateIndex, 
+							 FGameServerConnectionState* GameServerConnectionState, 
+							 UE::Net::EJoinFlags Flags);
 
 	UPROPERTY()
 	TObjectPtr<class UProxyNetDriver> ProxyNetDriver;
@@ -219,6 +233,15 @@ private:
 * IMPORTANT: There isn't a relationship from LocalPlayer to GameServerPlayerController because
 * the exiting pointer (ULocalPlayer::PlayerController) that is being used can only point to one
 * controller.
+*
+* For each proxy connection one of the game servers are considered the primary game server. This
+* is the game server that spawns the proxy client's pawn, player controller, receive RPCs from
+* the proxy connection, and send RPCs to the proxy connection. The other game servers are considered
+* non-primary game servers and only replicate state relevant to that connection to the proxy.
+*
+* When connecting to non-primary game servers the game server will spawn a ANoPawnPlayerController 
+* player controller, and not spawn a pawn. These connections will replicate state from the game 
+* server but not maintain a player presence.
 */
 UCLASS()
 class MULTISERVERREPLICATION_API UProxyNetDriver : public UIpNetDriver
@@ -255,10 +278,8 @@ public:
 	/** Get the next identifier for outgoing connections to game servers. */
 	int32 GetNextGameServerClientId();
 	
-	/** Called when a parent or child game server connection has been established. */
-	void GameServerConnectionHandshakeComplete(UNetConnection* ChildGameServerConnection,
-											   APlayerController* PlayerController,
-											   UNetConnection* ParentGameServerConnection);
+	/** Called when the player controller associated with a connection is changed (either at the end of initial connection handshake, or if changed after successfully connected). */
+	void GameServerAssignPlayerController(UNetConnection* ChildGameServerConnection, UNetConnection* ParentGameServerConnection, APlayerController* PlayerController);
 
 private:
 

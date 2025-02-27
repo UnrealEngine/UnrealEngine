@@ -560,10 +560,23 @@ void UPendingNetGame::Tick( float DeltaTime )
 
 void UPendingNetGame::SendJoin()
 {
+	SendJoinWithFlags(UE::Net::EJoinFlags::None);
+}
+
+void UPendingNetGame::SendJoinWithFlags(UE::Net::EJoinFlags Flags)
+{
 	bSentJoinRequest = true;
 
-	FNetControlMessage<NMT_Join>::Send(NetDriver->ServerConnection);
-	NetDriver->ServerConnection->FlushNet(true);
+	if (EnumHasAllFlags(Flags, UE::Net::EJoinFlags::NoPawn))
+	{
+		FNetControlMessage<NMT_JoinNoPawn>::Send(NetDriver->ServerConnection);
+		NetDriver->ServerConnection->FlushNet(true);
+	}
+	else
+	{
+		FNetControlMessage<NMT_Join>::Send(NetDriver->ServerConnection);
+		NetDriver->ServerConnection->FlushNet(true);
+	}
 }
 
 ULocalPlayer* UPendingNetGame::GetFirstGamePlayer()

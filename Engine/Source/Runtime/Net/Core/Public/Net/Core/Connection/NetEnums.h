@@ -6,6 +6,16 @@
 
 #include "NetEnums.generated.h"
 
+namespace UE::Net
+{
+	enum class EJoinFlags
+	{
+		None,
+		NoPawn = 1,
+	};
+	ENUM_CLASS_FLAGS(EJoinFlags)
+}
+
 /** Types of network failures broadcast from the engine */
 UENUM(BlueprintType)
 namespace ENetworkFailure

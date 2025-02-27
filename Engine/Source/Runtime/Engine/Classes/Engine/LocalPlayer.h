@@ -462,9 +462,12 @@ public:
 	ENGINE_API virtual void SendSplitJoin(TArray<FString>& Options);
 
 	/** 
-	 * Same as SendSplitJoin() above but with a additional NetDriver argument which is the drvier to send the request.
+	 * Same as SendSplitJoin() above but with additional arguments.
+	 *
+	 * @param	NetDriver		Use this NetDriver to send the join request instead of the NetDriver associated with the world.
+	 * @param	Flags			Configuration flags used by the join request sent to the server.
 	 */
-	ENGINE_API virtual void SendSplitJoin(TArray<FString>& Options, UNetDriver* NetDriver);
+	ENGINE_API virtual void SendSplitJoin(TArray<FString>& Options, UNetDriver* NetDriver, UE::Net::EJoinFlags Flags);
 	
 	/**
 	 * Change the physical ControllerId for this player; if the specified ControllerId is already taken by another player, changes the ControllerId

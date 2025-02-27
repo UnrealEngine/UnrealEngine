@@ -2273,3 +2273,14 @@ public:
 	bool GetNetworkPhysicsTickOffsetAssigned() const { return bNetworkPhysicsTickOffsetAssigned; }
 
 };
+
+/** 
+ * A specialized player controller used by server connections that are created using NMT_JoinNoPawn and NMT_JoinNoPawnSplit.
+ */
+UCLASS(MinimalAPI)
+class ANoPawnPlayerController : public APlayerController
+{
+public:
+
+	GENERATED_BODY()
+};

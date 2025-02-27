@@ -466,6 +466,13 @@ static FAutoConsoleVariableRef CVarEnableNetStats(
 	TEXT("Enable the calculation of network stats and storing them in the network metrics database."),
 	ECVF_Default);
 
+static bool GbEnableSupportForNoPawnConnection = false;
+static FAutoConsoleVariableRef CVarEnableSupportForNoPawnConnection(
+	TEXT("net.EnableSupportForNoPawnConnection"),
+	GbEnableSupportForNoPawnConnection,
+	TEXT("Enable server support for NMT_JoinNoPawn and NMT_JoinNoPawnSplit control messages."),
+	ECVF_Default);
+
 namespace UE::Net
 {
 	static FString GRequiredEncryptionNetDriverDefNames_Internal = TEXT("all");
@@ -787,6 +794,11 @@ void UNetDriver::NotifyGameInstanceUpdated()
 	}
 #endif
 #endif
+}
+
+bool UNetDriver::HasSupportForNoPawnConnection()
+{
+	return GbEnableSupportForNoPawnConnection || bSupportNoPawnConnection;
 }
 
 void UNetDriver::AssertValid()

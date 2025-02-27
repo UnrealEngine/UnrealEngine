@@ -322,10 +322,10 @@ void ULocalPlayer::SendSplitJoin(TArray<FString>& Options)
 		NetDriver = World->GetNetDriver();
 	}
 
-	SendSplitJoin(Options, NetDriver);
+	SendSplitJoin(Options, NetDriver, UE::Net::EJoinFlags::None);
 }
 
-void ULocalPlayer::SendSplitJoin(TArray<FString>& Options, UNetDriver* NetDriver)
+void ULocalPlayer::SendSplitJoin(TArray<FString>& Options, UNetDriver* NetDriver, UE::Net::EJoinFlags Flags)
 {
 	if (NetDriver == NULL || NetDriver->ServerConnection == NULL || NetDriver->ServerConnection->GetConnectionState() != USOCK_Open)
 	{
@@ -381,7 +381,16 @@ void ULocalPlayer::SendSplitJoin(TArray<FString>& Options, UNetDriver* NetDriver
 			FUniqueNetIdRepl UniqueIdRepl(GetPreferredUniqueNetId());
 
 			FString URLString = URL.ToString();
-			FNetControlMessage<NMT_JoinSplit>::Send(NetDriver->ServerConnection, URLString, UniqueIdRepl);
+
+			if (EnumHasAllFlags(Flags, UE::Net::EJoinFlags::NoPawn))
+			{
+				FNetControlMessage<NMT_JoinNoPawnSplit>::Send(NetDriver->ServerConnection, UniqueIdRepl);
+			}
+			else
+			{
+				FNetControlMessage<NMT_JoinSplit>::Send(NetDriver->ServerConnection, URLString, UniqueIdRepl);
+			}
+			
 			bSentSplitJoin = true;
 		}
 	}

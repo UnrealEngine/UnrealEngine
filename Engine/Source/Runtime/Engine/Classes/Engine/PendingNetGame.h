@@ -129,6 +129,9 @@ public:
 	/** Send JOIN to other end */
 	virtual void SendJoin();
 
+	/** Send Join to the server with optional flags */
+	virtual void SendJoinWithFlags(UE::Net::EJoinFlags Flags);
+
 	//~ Begin UObject Interface.
 	virtual void Serialize( FArchive& Ar ) override;
 
