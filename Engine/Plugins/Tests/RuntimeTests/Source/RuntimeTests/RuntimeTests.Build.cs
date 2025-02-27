@@ -10,6 +10,7 @@ public class RuntimeTests : ModuleRules
 			new string[]
 			{
 				"Core",
+				"MassEntity",
 			}
 		);
 			
@@ -21,6 +22,8 @@ public class RuntimeTests : ModuleRules
 				"Engine",
 				"Slate",
 				"SlateCore",
+				"AsyncMessageSystem",
+				"GameplayTags",
 			}
 		);
 

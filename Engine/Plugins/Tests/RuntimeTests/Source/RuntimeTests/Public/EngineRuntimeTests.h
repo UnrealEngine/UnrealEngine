@@ -4,6 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "MassProcessor.h"
+#include "MassEntityTypes.h"
 
 #include "EngineRuntimeTests.generated.h"
 
@@ -65,6 +67,45 @@ private:
 	UPROPERTY()
 	TObjectPtr<UBillboardComponent> SpriteComponent;
 };
+
+USTRUCT(NotBlueprintType, meta=(Hidden))
+struct RUNTIMETESTS_API FEngineTestTickPayload : public FMassFragment
+{
+	GENERATED_BODY()
+	
+	TWeakObjectPtr<AEngineTestTickActor> TargetActor = nullptr;
+};
+
+// Copied from MassEntityTestSuite 
+UCLASS()
+class RUNTIMETESTS_API UEngineTickTestProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+public:
+	UEngineTickTestProcessor();
+	FMassProcessorExecutionOrder& GetMutableExecutionOrder() { return ExecutionOrder; }
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	virtual FGraphEventRef DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites = FGraphEventArray()) override;
+
+	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const { return false; }
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override {}
+
+	using FExecutionFunction = TFunction<void(FMassEntityManager& EntityManager, FMassExecutionContext& Context)>;
+	FExecutionFunction ExecutionFunction;
+
+	/** 
+	 * By default ExecutionFunction is configured to pass this function over to EntityQuery.ForEachEntityChunk call. 
+	 * Note that this function won't be used if you override ExecutionFunction's default value.
+	 */
+	FMassExecuteFunction ForEachEntityChunkExecutionFunction;
+
+	/** public on purpose, this is a test processor, no worries about access*/
+	FMassEntityQuery EntityQuery;
+
+	/** SyncPoint event to emit after processor task has finished */
+	FName SyncPointName;
+};
+
 
 #if WITH_AUTOMATION_WORKER
 
