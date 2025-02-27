@@ -540,7 +540,7 @@ namespace uba
 			storageInfo.storeCompressed = storeCompressed;
 			StorageImpl storage(storageInfo);
 			CasKey casKey;
-			if (!storage.StoreCasFile(casKey, addCas.c_str(), CasKeyZero, false, false))
+			if (!storage.StoreCasFile(casKey, addCas.c_str(), CasKeyZero, false))
 				return false;
 			exit = true;
 		}

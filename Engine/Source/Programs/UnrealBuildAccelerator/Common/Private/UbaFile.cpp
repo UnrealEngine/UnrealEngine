@@ -331,8 +331,8 @@ namespace uba
 			return logger.Error(TC("SetFilePointerEx failed on %s (%s)"), fileName, LastErrorToText().data);
 		return true;
 #else
-		if (lseek(asFileDescriptor(hFile), position, SEEK_SET) != position)
-			return logger.Error("lseek to %llu failed for %s: %s\n", position, hint, strerror(errno));
+		if (lseek(asFileDescriptor(handle), position, SEEK_SET) != position)
+			return logger.Error("lseek to %llu failed for %s: %s", position, fileName, strerror(errno));
 		return true;
 #endif
 	}
