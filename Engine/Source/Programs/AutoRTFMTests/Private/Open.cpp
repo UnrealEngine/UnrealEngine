@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
 
 #include <atomic>
 #include <catch_amalgamated.hpp>
 #include <map>
 #include <vector>
-#include "Utils.h"
 
 namespace
 {

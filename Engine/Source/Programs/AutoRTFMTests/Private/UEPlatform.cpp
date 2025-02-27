@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM/AutoRTFMTesting.h"
-#include "Catch2Includes.h"
 #include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFMTestUtils.h"
+#include "Catch2Includes.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/Guid.h"
-#include "Utils.h"
+
 
 TEST_CASE("FPlatformMisc.CreateGUID")
 {

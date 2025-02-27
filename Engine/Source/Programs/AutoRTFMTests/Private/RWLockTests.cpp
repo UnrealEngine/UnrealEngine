@@ -3,9 +3,10 @@
 #include "Catch2Includes.h"
 #include "AutoRTFM/AutoRTFM.h"
 #include "AutoRTFM/AutoRTFMTesting.h"
+#include "AutoRTFMTestUtils.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/ScopeRWLock.h"
-#include "Utils.h"
+
 #include <thread>
 #include <mutex>
 

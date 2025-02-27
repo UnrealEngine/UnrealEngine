@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
 #include "Async/TransactionallySafeMutex.h"
 #include "Async/ParallelFor.h"
@@ -32,7 +33,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/ScopeRWLock.h"
 #include "StructUtils/PropertyBag.h"
-#include "Utils.h"
+
 #include <thread>
 #include <mutex>
 
