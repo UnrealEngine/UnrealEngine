@@ -516,7 +516,7 @@ void SoftObjectPathLoadSubPathWorkaround(FArchive& Ar, FUtf8String& OutStr)
 	}
 	else if (!bLoadUnicodeChar && ((ANSICHAR*)SavedBytes.GetData())[SaveNum - 1] == (ANSICHAR)0)
 	{
-		OutStr = (ANSICHAR*)SavedBytes.GetData();
+		OutStr = FUtf8String::ConstructFromPtrSize((ANSICHAR*)SavedBytes.GetData(), SavedBytes.Num());
 		return;
 	}
 
