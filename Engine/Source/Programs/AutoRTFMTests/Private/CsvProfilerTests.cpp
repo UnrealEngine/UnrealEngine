@@ -16,6 +16,10 @@
 CSV_DEFINE_CATEGORY(MyFalseCategory, false);
 CSV_DEFINE_CATEGORY(MyTrueCategory, true);
 
+CSV_DEFINE_CATEGORY(MyIntCategory, true);
+CSV_DEFINE_CATEGORY(MyFloatCategory, true);
+CSV_DEFINE_CATEGORY(MyDoubleCategory, true);
+
 TEST_CASE("CsvProfiler")
 {
 	struct RAII final
@@ -99,5 +103,38 @@ TEST_CASE("CsvProfiler")
 	AutoRTFM::Testing::Commit([&]
 	{
 		CSV_CUSTOM_STAT_GLOBAL(SomeStat, 42, ECsvCustomStatOp::Max);
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		FName Name(TEXT("Wowwee"));
+		FCsvProfiler::RecordCustomStat(Name, CSV_CATEGORY_INDEX(MyIntCategory), 42, ECsvCustomStatOp::Accumulate);
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		FCsvProfiler::RecordCustomStat("Wowwee", CSV_CATEGORY_INDEX(MyIntCategory), 42, ECsvCustomStatOp::Accumulate);
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		FName Name(TEXT("Wowwee"));
+		FCsvProfiler::RecordCustomStat(Name, CSV_CATEGORY_INDEX(MyFloatCategory), static_cast<float>(42), ECsvCustomStatOp::Accumulate);
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		FCsvProfiler::RecordCustomStat("Wowwee", CSV_CATEGORY_INDEX(MyFloatCategory), static_cast<float>(42), ECsvCustomStatOp::Accumulate);
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		FName Name(TEXT("Wowwee"));
+		FCsvProfiler::RecordCustomStat(Name, CSV_CATEGORY_INDEX(MyDoubleCategory), static_cast<double>(42), ECsvCustomStatOp::Accumulate);
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		FCsvProfiler::RecordCustomStat("Wowwee", CSV_CATEGORY_INDEX(MyDoubleCategory), static_cast<double>(42), ECsvCustomStatOp::Accumulate);
 	});
 }
