@@ -198,22 +198,32 @@ public:
 	TArray<FName> GetModuleNames() const;
 
 	const FRigModuleInstance* FindModule(const FName& InModuleName) const;
+	const FRigModuleInstance* FindModule_Deprecated(const FString& InModulePath) const;
 	const FRigModuleInstance* FindModule(const UControlRig* InModuleInstance) const;
 	const FRigModuleInstance* FindModule(const FRigBaseElement* InElement) const;
 	const FRigModuleInstance* FindModule(const FRigElementKey& InElementKey) const;
 
 	FRigModuleInstance* FindModule(const FName& InModuleName);
+	FRigModuleInstance* FindModule_Deprecated(const FString& InModulePath);
 	FRigModuleInstance* FindModule(const UControlRig* InModuleInstance);
 	FRigModuleInstance* FindModule(const FRigBaseElement* InElement);
 	FRigModuleInstance* FindModule(const FRigElementKey& InElementKey);
 
 	/**
-	 * @param InModuleName The name of the module to run the event on
+	 * @param InModulePath The path of the module to retrieve the rig for
+	 * @return Returns the rig instance for a given module name
+	 */
+	UFUNCTION(BlueprintCallable, Category=ModularRig, meta=(DeprecatedFunction, DeprecationMessage="Function has been deprecated, please rely on GetModuleRigByName instead."))
+	UControlRig* GetModuleRig(FString InModulePath);
+	const UControlRig* GetModuleRig_Deprecated(FString InModulePath) const;
+
+	/**
+	 * @param InModuleName The name of the module to retrieve the rig for
 	 * @return Returns the rig instance for a given module name
 	 */
 	UFUNCTION(BlueprintCallable, Category=ModularRig)
-	UControlRig* GetModuleRig(FName InModuleName);
-	const UControlRig* GetModuleRig(FName InModuleName) const;
+	UControlRig* GetModuleRigByName(FName InModuleName);
+	const UControlRig* GetModuleRigByName(FName InModuleName) const;
 
 	/**
 	 * @param InModulePath The path of the module to receive the parent path for
@@ -242,11 +252,18 @@ public:
 	TArray<FName> GetEventsForAllModules() const;
 
 	/**
-	 * @param InModuleName The name of the module to receive the events for
+	 * @param InModulePath The path of the module to receive the events for
 	 * @return Returns the names of all supported events for a given module path
 	 */
+	UFUNCTION(BlueprintPure, Category=ModularRig, meta=(DeprecatedFunction, DeprecationMessage="Function has been deprecated, please rely on GetEventsForModuleByName instead."))
+	TArray<FName> GetEventsForModule(FString InModulePath) const;
+
+	/**
+	 * @param InModuleName The name of the module to receive the events for
+	 * @return Returns the names of all supported events for a given module name
+	 */
 	UFUNCTION(BlueprintPure, Category=ModularRig)
-	TArray<FName> GetEventsForModule(FName InModuleName) const;
+	TArray<FName> GetEventsForModuleByName(FName InModuleName) const;
 
 	/**
 	 * @param InEvent The name of the event to run
@@ -257,11 +274,19 @@ public:
 
 	/**
 	 * @param InEvent The name of the event to run
+	 * @param InModulePath The name of the module to run the event on
+	 * @return Returns true if the event was run successfully
+	 */
+	UFUNCTION(BlueprintCallable, Category=ModularRig, meta=(ScriptName="ExecuteEventOnModule", DisplayName="Execute Event On Module", DeprecatedFunction, DeprecationMessage="Function has been deprecated, please rely on ExecuteEventOnModuleByName instead."))
+	bool ExecuteEventOnModuleForBP(FName InEvent, FString InModulePath);
+
+	/**
+	 * @param InEvent The name of the event to run
 	 * @param InModuleName The name of the module to run the event on
 	 * @return Returns true if the event was run successfully
 	 */
-	UFUNCTION(BlueprintCallable, Category=ModularRig, meta=(ScriptName="ExecuteEventOnModule", DisplayName="Execute Event On Module"))
-	bool ExecuteEventOnModuleForBP(FName InEvent, FName InModuleName);
+	UFUNCTION(BlueprintCallable, Category=ModularRig, meta=(ScriptName="ExecuteEventOnModuleByName", DisplayName="Execute Event On Module By Name"))
+	bool ExecuteEventOnModuleByNameForBP(FName InEvent, FName InModuleName);
 	bool ExecuteEventOnModule(const FName& InEvent, FRigModuleInstance* InModule);
 
 	/**

@@ -968,6 +968,19 @@ FRigModuleInstance* UModularRig::FindModule(const FName& InModuleName)
 	return Result;
 }
 
+FRigModuleInstance* UModularRig::FindModule_Deprecated(const FString& InModulePath)
+{
+	return Modules.FindByPredicate([InModulePath](const FRigModuleInstance& Module)
+	{
+		return Module.GetModulePath_Deprecated().Equals(InModulePath, ESearchCase::IgnoreCase);
+	});
+}
+
+const FRigModuleInstance* UModularRig::FindModule_Deprecated(const FString& InModulePath) const
+{
+	return const_cast<UModularRig*>(this)->FindModule_Deprecated(InModulePath);
+}
+
 const FRigModuleInstance* UModularRig::FindModule(const UControlRig* InModuleInstance) const
 {
 	return const_cast<UModularRig*>(this)->FindModule(InModuleInstance);
@@ -1022,12 +1035,33 @@ FRigModuleInstance* UModularRig::FindModule(const FRigElementKey& InElementKey)
 	return nullptr;
 }
 
-const UControlRig* UModularRig::GetModuleRig(FName InModuleName) const
+const UControlRig* UModularRig::GetModuleRig_Deprecated(FString InModulePath) const
 {
-	return const_cast<UModularRig*>(this)->GetModuleRig(InModuleName);
+	return const_cast<UModularRig*>(this)->GetModuleRig(InModulePath);
 }
 
-UControlRig* UModularRig::GetModuleRig(FName InModuleName)
+UControlRig* UModularRig::GetModuleRig(FString InModulePath)
+{
+	if(const FRigModuleInstance* Module = FindModule_Deprecated(InModulePath))
+	{
+		UpdateModuleVariables(Module);
+		if(UControlRig* ModuleRig = Module->GetRig())
+		{
+			return ModuleRig;
+		}
+		UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't contain a rig instance."), *InModulePath);
+		return nullptr;
+	}
+	UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't exist."), *InModulePath);
+	return nullptr;
+}
+
+const UControlRig* UModularRig::GetModuleRigByName(FName InModuleName) const
+{
+	return const_cast<UModularRig*>(this)->GetModuleRigByName(InModuleName);
+}
+
+UControlRig* UModularRig::GetModuleRigByName(FName InModuleName)
 {
 	if(const FRigModuleInstance* Module = FindModule(InModuleName))
 	{
@@ -1154,9 +1188,18 @@ TArray<FName> UModularRig::GetEventsForAllModules() const
 	return Events;
 }
 
-TArray<FName> UModularRig::GetEventsForModule(FName InModuleName) const
+TArray<FName> UModularRig::GetEventsForModule(FString InModulePath) const
 {
-	if(const UControlRig* ModuleRig = GetModuleRig(InModuleName))
+	if(const UControlRig* ModuleRig = GetModuleRig_Deprecated(InModulePath))
+	{
+		return ModuleRig->GetSupportedEvents();
+	}
+	return TArray<FName>();
+}
+
+TArray<FName> UModularRig::GetEventsForModuleByName(FName InModuleName) const
+{
+	if(const UControlRig* ModuleRig = GetModuleRigByName(InModuleName))
 	{
 		return ModuleRig->GetSupportedEvents();
 	}
@@ -1205,7 +1248,27 @@ TArray<FName> UModularRig::ExecuteEventOnAllModules(FName InEvent)
 	return ModulesWhichRanEvent;
 }
 
-bool UModularRig::ExecuteEventOnModuleForBP(FName InEvent, FName InModuleName)
+bool UModularRig::ExecuteEventOnModuleForBP(FName InEvent, FString InModulePath)
+{
+	if(FRigModuleInstance* Module = FindModule_Deprecated(InModulePath))
+	{
+		if(const UControlRig* ModuleRig = Module->GetRig())
+		{
+			if(ModuleRig->SupportsEvent(InEvent))
+			{
+				return ExecuteEventOnModule(InEvent, Module); 
+			}
+			UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't support the event '%s'."), *InModulePath, *InEvent.ToString());
+			return false;
+		}
+		UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't contain a rig instance."), *InModulePath);
+		return false;
+	}
+	UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't exist."), *InModulePath);
+	return false;
+}
+
+bool UModularRig::ExecuteEventOnModuleByNameForBP(FName InEvent, FName InModuleName)
 {
 	if(FRigModuleInstance* Module = FindModule(InModuleName))
 	{
