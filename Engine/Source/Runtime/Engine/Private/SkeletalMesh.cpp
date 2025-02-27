@@ -1097,6 +1097,13 @@ bool USkeletalMesh::HasPendingRenderResourceInitialization() const
 bool USkeletalMesh::StreamOut(int32 NewMipCount)
 {
 	check(IsInGameThread());
+	
+	FSkeletalMeshRenderData* RenderData = GetResourceForRendering();
+	if (!RenderData || !RenderData->IsInitialized())
+	{
+		return false;
+	}
+	
 	if (!HasPendingInitOrStreaming() && CachedSRRState.StreamOut(NewMipCount))
 	{
 		PendingUpdate = new FSkeletalMeshStreamOut(this);
@@ -1108,6 +1115,13 @@ bool USkeletalMesh::StreamOut(int32 NewMipCount)
 bool USkeletalMesh::StreamIn(int32 NewMipCount, bool bHighPrio)
 {
 	check(IsInGameThread());
+	
+	FSkeletalMeshRenderData* RenderData = GetResourceForRendering();
+	if (!RenderData || !RenderData->IsInitialized())
+	{
+		return false;
+	}
+	
 	if (!HasPendingInitOrStreaming() && CachedSRRState.StreamIn(NewMipCount))
 	{
 		FRenderAssetUpdate::EThreadType CreateResourcesThread = GRHISupportsAsyncTextureCreation
