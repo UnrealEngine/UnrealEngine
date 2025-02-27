@@ -5,6 +5,7 @@
 #include "Math/MathFwd.h"
 #include "Math/Vector.h"
 #include "Math/Rotator.h"
+#include "Rigs/RigHierarchy.h"
 
 #include "Rigs/RigHierarchyDefines.h"
 
@@ -54,7 +55,9 @@ struct FTransformContext
 
 /**
  * FInteractionDependencyCache provides a minimal "dependency graph" between the selected controls during interaction.
- * it simply stores information on who is a child and who is a parent in whatever is being manipulated.
+ * it stores information on who is a child and who is a parent in whatever is being manipulated, as well as
+ * the parents' pose versions (in the complete hierarchy), to know whether any previous manipulation has modified
+ * the parents' transform of an element being manipulated.
  */
 
 struct FInteractionDependencyCache
@@ -69,8 +72,36 @@ struct FInteractionDependencyCache
 		return Children.Contains(InKey);
 	}
 
+	bool CheckAndUpdateParentsPoseVersion()
+	{
+		if (ParentsPoseVersion.IsEmpty())
+		{
+			return false;
+		}
+		
+		if (URigHierarchy* Hierarchy = WeakHierarchy.Get())
+		{
+			bool bHasChanged = false;
+			
+			for (auto&[ElementIndex, PoseVersion]: ParentsPoseVersion)
+			{
+				const int32 NewPoseVersion = Hierarchy->GetPoseVersion(Hierarchy->Get<FRigTransformElement>(ElementIndex));
+				if (NewPoseVersion != PoseVersion)
+				{
+					PoseVersion = NewPoseVersion;
+					bHasChanged = true;
+				} 
+			}
+
+			return bHasChanged;
+		}
+		return false;
+	}
+
 	TSet<FRigElementKey> Parents;
 	TSet<FRigElementKey> Children;
+	TMap<int32, int32> ParentsPoseVersion;
+	TWeakObjectPtr<URigHierarchy> WeakHierarchy;
 };
 
 /**

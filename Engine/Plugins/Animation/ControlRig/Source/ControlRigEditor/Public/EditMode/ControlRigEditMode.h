@@ -450,7 +450,7 @@ protected:
 	TMap<UControlRig*, UE::ControlRigEditMode::FInteractionDependencyCache> InteractionDependencies;
 	
 	/** Returns the interaction dependencies of that ControlRig. */
-	const UE::ControlRigEditMode::FInteractionDependencyCache& GetInteractionDependencies(UControlRig* InControlRig);
+	UE::ControlRigEditMode::FInteractionDependencyCache& GetInteractionDependencies(UControlRig* InControlRig);
 	
 public: 
 	/** Clear all selected RigElements */
@@ -657,6 +657,9 @@ private:
 
 		FControlRigEditMode* EditMode;
 	};
+
+	static void EvaluateRig(UControlRig* InControlRig);
+	
 private:
 
 	// get default/mutable settings

@@ -2062,9 +2062,11 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 		
 		for (auto& Pairs : ControlRigShapeActors)
 		{
-			if (AreRigElementsSelected(ValidControlTypeMask(), Pairs.Key))
+			UControlRig* ControlRig = Pairs.Key;
+			
+			if (AreRigElementsSelected(ValidControlTypeMask(), ControlRig))
 			{
-				FTransform ComponentTransform = GetHostingSceneComponentTransform(Pairs.Key);
+				FTransform ComponentTransform = GetHostingSceneComponentTransform(ControlRig);
 
 				if (bIsChangingControlShapeTransform)
 				{
@@ -2094,18 +2096,7 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 					FTransform InOutLocal = FTransform::Identity;
 					
 					bool const bJustStartedManipulation = !bManipulatorMadeChange;
-					bool bAnyAdditiveRig = false;
-					for (AControlRigShapeActor* ShapeActor : Pairs.Value)
-					{
-						if (ShapeActor->ControlRig.IsValid())
-						{
-							if (ShapeActor->ControlRig->IsAdditive())
-							{
-								bAnyAdditiveRig = true;
-								break;
-							}
-						}
-					}
+					const bool bAnyAdditiveRig = ControlRig->IsAdditive();
 
 					TMap<AControlRigShapeActor*, TArray<TFunction<void()>>> TasksPerActor;
 					for (AControlRigShapeActor* ShapeActor : Pairs.Value)
@@ -2116,6 +2107,13 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 							if (bManipulatorMadeChange == false)
 							{
 								GEditor->BeginTransaction(LOCTEXT("MoveControlTransaction", "Move Control"));
+							}
+
+							// cache interaction dependencies + evaluate the rig at least once before manipulating anything
+							if (ControlRig->ElementsBeingInteracted.IsEmpty() && InteractionScopes.Contains(ControlRig))
+							{
+								GetInteractionDependencies(ControlRig);
+								EvaluateRig(ControlRig);
 							}
 
 							// Cannot benefit of same local transform when applying to additive rigs
@@ -2137,9 +2135,9 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 
 							if(bJustStartedManipulation)
 							{
-								if(const FRigControlElement* ControlElement = Pairs.Key->FindControl(ShapeActor->ControlName))
+								if(const FRigControlElement* ControlElement = ControlRig->FindControl(ShapeActor->ControlName))
 								{
-									ShapeActor->OffsetTransform = Pairs.Key->GetHierarchy()->GetGlobalControlOffsetTransform(ControlElement->GetKey(), false);
+									ShapeActor->OffsetTransform = ControlRig->GetHierarchy()->GetGlobalControlOffsetTransform(ControlElement->GetKey(), false);
 								}
 							}
 
@@ -3568,11 +3566,7 @@ void FControlRigEditMode::ZeroTransforms(bool bSelectionOnly)
 
 		if (bHasNonDefaultParent == true) //now we have the initial pose setup we need to get the global transforms as specified now then set them in the current parent space
 		{
-			{
-				const TGuardValue<float> AbsoluteTimeGuard(ControlRig->AbsoluteTime, ControlRig->AbsoluteTime);
-				const TGuardValue<bool> GuardEvaluationType(ControlRig->bEvaluationTriggeredFromInteraction, true);
-				ControlRig->Evaluate_AnyThread();
-			}
+			EvaluateRig(ControlRig);
 
 			//get global transforms
 			TMap<FRigElementKey, FTransform> GlobalTransforms;
@@ -3710,11 +3704,7 @@ void FControlRigEditMode::InvertInputPose(bool bSelectionOnly)
 		}
 
 		const TArray<FRigControlElement*> ModifiedElements = ControlRig->InvertInputPose(SelectedRigElements, EControlRigSetKey::Never);
-		{
-			const TGuardValue<float> AbsoluteTimeGuard(ControlRig->AbsoluteTime, ControlRig->AbsoluteTime);
-			const TGuardValue<bool> GuardEvaluationType(ControlRig->bEvaluationTriggeredFromInteraction, true);
-			ControlRig->Evaluate_AnyThread();
-		}
+		EvaluateRig(ControlRig);
 
 		for (FRigControlElement* ControlElement : ModifiedElements)
 		{
@@ -5218,8 +5208,24 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 			return;
 		}
 	}
+	// else: world, explicit or doing scale.
 
-	//not local or doing scale.
+	FInteractionDependencyCache& Dependencies = GetInteractionDependencies(ControlRig);
+
+	// for readability
+	const bool bSolveImmediately = (!bUseLocal && bCalcLocal) ||
+		Dependencies.HasDownwardDependencies(ShapeActor->GetElementKey()) ||
+		Dependencies.CheckAndUpdateParentsPoseVersion();
+	const bool bQueueTasks = !bSolveImmediately;
+
+	if(bQueueTasks)
+	{
+		RigsToEvaluateDuringThisTick.AddUnique(ControlRig);
+	}
+	else
+	{
+		EvaluateRig(ControlRig);
+	}
 
 	// Get the global transform from shape actor to avoid drifting
 	FTransform CurrentTransform;
@@ -5340,23 +5346,6 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 			ControlRig->GetHierarchy()->SetPose(ControlRig->InputPoseOnDebuggedRig);
 		}
 
-		// for readability
-		const FInteractionDependencyCache& Dependencies = GetInteractionDependencies(ControlRig);
-		const bool bSolveImmediately = (!bUseLocal && bCalcLocal) ||
-			Dependencies.HasDownwardDependencies(ShapeActor->GetElementKey());
-		const bool bQueueTasks = !bSolveImmediately;
-
-		if(bQueueTasks)
-		{
-			RigsToEvaluateDuringThisTick.AddUnique(ControlRig);
-		}
-		else
-		{
-			const TGuardValue<float> AbsoluteTimeGuard(ControlRig->AbsoluteTime, ControlRig->AbsoluteTime);
-			const TGuardValue<bool> GuardEvaluationType(ControlRig->bEvaluationTriggeredFromInteraction, true);
-			ControlRig->Evaluate_AnyThread();
-		}
-
 		const FTransform ToWorldTransformCopy = ToWorldTransform;
 		
 		const TFunction<void()> SetControlShapeTask = [this, ShapeActor, ControlRig, ControlElement, NewTransform, ToWorldTransformCopy, Context,
@@ -5375,9 +5364,7 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 				}
 				else
 				{
-					const TGuardValue<float> AbsoluteTimeGuard(ControlRig->AbsoluteTime, ControlRig->AbsoluteTime);
-					const TGuardValue<bool> GuardEvaluationType(ControlRig->bEvaluationTriggeredFromInteraction, true);
-					ControlRig->Evaluate_AnyThread();
+					EvaluateRig(ControlRig);
 				}
 			}
 		};
@@ -6324,7 +6311,7 @@ void FControlRigEditMode::UpdateRotationContext()
 	}
 }
 
-const FInteractionDependencyCache& FControlRigEditMode::GetInteractionDependencies(UControlRig* InControlRig)
+FInteractionDependencyCache& FControlRigEditMode::GetInteractionDependencies(UControlRig* InControlRig)
 {
 	if (FInteractionDependencyCache* DependencyCache = InteractionDependencies.Find(InControlRig))
 	{
@@ -6357,6 +6344,7 @@ const FInteractionDependencyCache& FControlRigEditMode::GetInteractionDependenci
 
 		// build dependencies between selected controls
 		FInteractionDependencyCache& NewDependency = InteractionDependencies.Add(InControlRig);
+		NewDependency.WeakHierarchy = Hierarchy;
 
 		// NOTE: this is not enough for modular rigs since there are several VMs
 		const URigHierarchy::TElementDependencyMap HierarchyDependencyMap = Hierarchy->GetDependenciesForVM(InControlRig->GetVM());
@@ -6376,6 +6364,17 @@ const FInteractionDependencyCache& FControlRigEditMode::GetInteractionDependenci
 				{
 					NewDependency.Parents.Add(Control->GetKey());
 					NewDependency.Children.Add(OtherControl->GetKey());
+				}
+			}
+
+			// store parents' pose versions
+			const FRigBaseElementParentArray Parents = Hierarchy->GetParents(Control);
+			NewDependency.ParentsPoseVersion.Reserve(Parents.Num());
+			for (const FRigBaseElement* Parent: Parents)
+			{
+				if (const FRigTransformElement* TransformParent = Cast<FRigTransformElement>(Parent))
+				{
+					NewDependency.ParentsPoseVersion.FindOrAdd(Parent->GetIndex()) = Hierarchy->GetPoseVersion(TransformParent);
 				}
 			}
 		}
@@ -6689,11 +6688,19 @@ FControlRigEditMode::FPendingControlRigEvaluator::~FPendingControlRigEvaluator()
 	{
 		for(UControlRig* ControlRig : EditMode->RigsToEvaluateDuringThisTick)
 		{
-			const TGuardValue<float> AbsoluteTimeGuard(ControlRig->AbsoluteTime, ControlRig->AbsoluteTime);
-			const TGuardValue<bool> GuardEvaluationType(ControlRig->bEvaluationTriggeredFromInteraction, true);
-			ControlRig->Evaluate_AnyThread();
+			FControlRigEditMode::EvaluateRig(ControlRig);
 		}
 		EditMode->RigsToEvaluateDuringThisTick.Reset();
+	}
+}
+
+void FControlRigEditMode::EvaluateRig(UControlRig* InControlRig)
+{
+	if (InControlRig)
+	{
+		const TGuardValue<float> AbsoluteTimeGuard(InControlRig->AbsoluteTime, InControlRig->AbsoluteTime);
+		const TGuardValue<bool> GuardEvaluationType(InControlRig->bEvaluationTriggeredFromInteraction, true);
+		InControlRig->Evaluate_AnyThread();
 	}
 }
 

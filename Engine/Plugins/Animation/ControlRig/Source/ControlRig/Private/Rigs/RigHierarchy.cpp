@@ -2873,11 +2873,13 @@ FText URigHierarchy::GetDisplayNameForUI(const FRigElementKey& InKey, bool bIncl
 
 int32 URigHierarchy::GetPoseVersion(const FRigElementKey& InKey) const
 {
-	if(const FRigTransformElement* TransformElement = Find<FRigTransformElement>(InKey))
-	{
-		return GetPoseVersion(TransformElement->Index);
-	}
-	return INDEX_NONE;
+	const FRigTransformElement* TransformElement = Find<FRigTransformElement>(InKey);
+	return GetPoseVersion(TransformElement);
+}
+
+int32 URigHierarchy::GetPoseVersion(const FRigTransformElement* InTransformElement) const
+{
+	return InTransformElement ? GetPoseVersion(InTransformElement->Index) : INDEX_NONE;
 }
 
 FEdGraphPinType URigHierarchy::GetControlPinType(FRigControlElement* InControlElement) const

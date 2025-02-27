@@ -2378,6 +2378,12 @@ public:
 	int32 GetPoseVersion(const FRigElementKey& InKey) const;
 
 	/**
+	 * Returns the version of the transform / pose on the given element.
+	 * see int32 GetPoseVersion(const FRigElementKey& InKey) const for more info.
+	 */
+	int32 GetPoseVersion(const FRigTransformElement* InTransformElement) const;
+
+	/**
 	 * Returns the global offset transform for a given control element.
 	 * @param InKey The key of the control to retrieve the transform for
 	 * @param bInitial If true the initial transform will be used
