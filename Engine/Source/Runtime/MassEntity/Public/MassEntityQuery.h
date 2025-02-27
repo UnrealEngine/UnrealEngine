@@ -197,6 +197,8 @@ public:
 	void SetArchetypeMatchOverride(const T& Override);
 #endif
 
+	const TSharedPtr<FMassEntityManager>& GetEntityManager() const;
+
 	/** 
 	 * If ArchetypeHandle is among ValidArchetypes then the function retrieves requirements mapping cached for it,
 	 * otherwise an empty mapping will be returned (and the requirements binding will be done the slow way).
@@ -355,6 +357,11 @@ inline void FMassEntityQuery::SetChunkFilter(const FMassChunkConditionFunction& 
 inline bool FMassEntityQuery::IsGrouping() const
 {
 	return !GroupSortingSteps.IsEmpty();
+}
+
+inline const TSharedPtr<FMassEntityManager>& FMassEntityQuery::GetEntityManager() const
+{
+	return CachedEntityManager;
 }
 
 #undef MASS_ACHETYPE_OVERRIDE_MAX_SIZE

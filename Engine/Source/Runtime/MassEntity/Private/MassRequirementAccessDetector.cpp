@@ -4,6 +4,7 @@
 #if WITH_MASSENTITY_DEBUG
 #include "MassEntityQuery.h"
 #include "HAL/IConsoleManager.h"
+#include "MassEntityManager.h"
 
 namespace UE::Mass::Private
 {
@@ -57,6 +58,24 @@ void FMassRequirementAccessDetector::ReleaseAccess(const FMassEntityQuery& Query
 		Release(Query.ChunkFragmentRequirements);
 		Release(Query.ConstSharedFragmentRequirements);
 		Release(Query.SharedFragmentRequirements);
+	}
+}
+
+namespace UE::Mass::Debug
+{
+	//-----------------------------------------------------------------------------
+	// FScopedRequirementAccessDetector
+	//-----------------------------------------------------------------------------
+	FScopedRequirementAccessDetector::FScopedRequirementAccessDetector(const FMassEntityQuery& InQuery)
+		: EntityManager(InQuery.GetEntityManager())
+		, Query(InQuery)
+	{
+		EntityManager->GetRequirementAccessDetector().RequireAccess(InQuery);
+	}
+
+	FScopedRequirementAccessDetector::~FScopedRequirementAccessDetector()
+	{
+		EntityManager->GetRequirementAccessDetector().ReleaseAccess(Query);
 	}
 }
 

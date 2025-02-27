@@ -41,6 +41,7 @@ struct FScopedEntityQueryContext
 {
 	FScopedEntityQueryContext(FMassEntityQuery& InQuery, FMassExecutionContext& ExecutionContext)
 		: Query(InQuery), CachedExecutionContext(ExecutionContext)
+		, ScopedAccessDetector(InQuery)
 	{
 		CachedExecutionContext.PushQuery(InQuery);
 
@@ -64,6 +65,7 @@ struct FScopedEntityQueryContext
 
 	FMassEntityQuery& Query;
 	FMassExecutionContext& CachedExecutionContext;
+	UE::Mass::Debug::FScopedRequirementAccessDetector ScopedAccessDetector;
 	bool bSubsystemRequirementsCached;
 };
 
@@ -236,8 +238,6 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 #if WITH_MASSENTITY_DEBUG
 	checkf(ExecutionContext.GetExecutionType() == ExpectedContextType && (ExpectedContextType == EMassExecutionContextType::Local || bRegistered)
 		, TEXT("ExecutionContextType mismatch, make sure all the queries run as part of processor execution are registered with some processor with a FMassEntityQuery::RegisterWithProcessor call"));
-
-	CachedEntityManager->GetRequirementAccessDetector().RequireAccess(*this);
 #endif
 
 	FScopedEntityQueryContext ScopedQueryContext(*this, ExecutionContext);
@@ -278,12 +278,9 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			// if given ArchetypeHandle cannot be found in ValidArchetypes then it doesn't match the query's requirements
 			if (ArchetypeIndex == INDEX_NONE)
 			{
-				UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Log, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s")
+				UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Verbose, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s. Note that this is fine for observers.")
 					, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(*this, ArchetypeHandle));
 
-#if WITH_MASSENTITY_DEBUG
-				CachedEntityManager->GetRequirementAccessDetector().ReleaseAccess(*this);
-#endif // WITH_MASSENTITY_DEBUG
 				return;
 			}
 
@@ -317,10 +314,6 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			}
 		}
 	}
-
-#if WITH_MASSENTITY_DEBUG
-	CachedEntityManager->GetRequirementAccessDetector().ReleaseAccess(*this);
-#endif
 }
 
 void FMassEntityQuery::ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
@@ -362,8 +355,6 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 #if WITH_MASSENTITY_DEBUG
 	checkf(ExecutionContext.GetExecutionType() == ExpectedContextType && (ExpectedContextType == EMassExecutionContextType::Local || bRegistered)
 		, TEXT("ExecutionContextType mismatch, make sure all the queries run as part of processor execution are registered with some processor with a FMassEntityQuery::RegisterWithProcessor call"));
-
-	CachedEntityManager->GetRequirementAccessDetector().RequireAccess(*this);
 #endif
 
 	FScopedEntityQueryContext ScopedQueryContext(*this, ExecutionContext);
@@ -411,12 +402,9 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 			// if given ArchetypeHandle cannot be found in ValidArchetypes then it doesn't match the query's requirements
 			if (ArchetypeIndex == INDEX_NONE)
 			{
-				UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Log, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s")
+				UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Verbose, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s. Note that this is fine for observers.")
 					, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(*this, ExecutionContext.GetEntityCollection().GetArchetype()));
 
-#if WITH_MASSENTITY_DEBUG
-				CachedEntityManager->GetRequirementAccessDetector().ReleaseAccess(*this);
-#endif // WITH_MASSENTITY_DEBUG
 				return;
 			}
 
@@ -498,10 +486,6 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 				}, ParallelForFlags);
 		}
 	}
-
-#if WITH_MASSENTITY_DEBUG
-	CachedEntityManager->GetRequirementAccessDetector().ReleaseAccess(*this);
-#endif
 }
 
 int32 FMassEntityQuery::GetNumMatchingEntities()
