@@ -25,6 +25,7 @@ class UMaterialExpression;
 class UMaterialExpressionComment;
 class FMaterialExpressionKey;
 
+enum EEdGraphPinDirection : int;
 enum class EMaterialParameterType : uint8;
 
 namespace MIR
@@ -281,6 +282,8 @@ class UMaterialExpression : public UObject
 	   that use certain material expressions, and can be used to limit shader generation to only materials that have
 	   use that material expression*/
 	ENGINE_API virtual void GetShaderTags(TArray<FName>& ShaderTagsOut) {}
+
+	ENGINE_API virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget() { return nullptr; }
 #endif // WITH_EDITOR
 
 	/**
@@ -547,6 +550,21 @@ class UMaterialExpression : public UObject
 
 	/** This overload accepts the set of visited expressions to avoid visiting them again when checking at once whether multiple expressions contain a loop. */
 	ENGINE_API bool ContainsInputLoop(TSet<UMaterialExpression*>& VisitedExpressions, const bool bStopOnFunctionCall = true);
+
+	/** 
+	 * Checks if a pin of specified PinDirection and PinIndex can be deleted 
+	 * @param PinDirection direction of the pin
+	 * @param PinIndex index of the pin 
+	 * @return returns true if the pin can be deleted
+	 */
+	virtual bool CanDeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) const { return false; }
+
+	/**
+	 * Deletes the pin of specified PinDirection and PinIndex. Should only be used if CanDeletePin returns true for that pin
+	 * @param PinDirection direction of the pin
+	 * @param PinIndex index of the pin
+	 */
+	virtual void DeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) {}
 
 protected:
 	/** Caches the list of fixed expression inputs this expression has. */

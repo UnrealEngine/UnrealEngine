@@ -322,6 +322,9 @@ public class Engine : ModuleRules
 			PrivateDependencyModuleNames.Add("LogVisualizer");
 			CircularlyReferencedDependentModules.Add("LogVisualizer");
 
+			PrivateIncludePathModuleNames.Add("GraphEditor");
+			PrivateDependencyModuleNames.Add("GraphEditor");
+
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
 				DynamicallyLoadedModuleNames.AddRange(

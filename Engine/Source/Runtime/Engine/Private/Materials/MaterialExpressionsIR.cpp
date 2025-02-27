@@ -45,6 +45,7 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
 #include "Materials/MaterialExpressionConstantBiasScale.h"
+#include "Materials/MaterialExpressionConvert.h"
 #include "Materials/MaterialExpressionCosine.h"
 #include "Materials/MaterialExpressionCrossProduct.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
@@ -1003,6 +1004,102 @@ void UMaterialExpressionLinearInterpolate::Build(MIR::FEmitter& Emitter)
 void UMaterialExpressionSmoothStep::Build(MIR::FEmitter& Emitter)
 {
 	BuildTernaryArithmeticOperator(Emitter, MIR::TO_Smoothstep, &Min, ConstMin, &Max, ConstMax, &Value, ConstValue);
+}
+
+void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
+{
+	// Cache Compiled Inputs as they may be referred in multiple ConvertMappings/Outputs
+	TArray<MIR::FValue*> CachedCompiledInputs;
+	CachedCompiledInputs.Init(nullptr, ConvertInputs.Num());
+
+	for (int32 OutputIndex = 0; OutputIndex < ConvertOutputs.Num(); ++OutputIndex)
+	{
+		const FMaterialExpressionConvertOutput& ConvertOutput = ConvertOutputs[OutputIndex];
+		const EMaterialExpressionConvertType OutputType = ConvertOutput.Type;
+		const int32 OutputNumComponents = MaterialExpressionConvertType::GetComponentCount(OutputType);
+
+		MIR::FValue* OutComponents[4] = { nullptr, nullptr, nullptr, nullptr };
+
+		// Determine value of any connected outputs
+		for (const FMaterialExpressionConvertMapping& ConvertMapping : ConvertMappings)
+		{
+			const int32 CurrentOutputIndex = ConvertMapping.OutputIndex;
+
+			// We only care about mappings relevant to this output
+			if (CurrentOutputIndex != OutputIndex)
+			{
+				continue;
+			}
+
+			const int32 OutputComponentIndex = ConvertMapping.OutputComponentIndex;
+			if (!IsValidComponentIndex(OutputComponentIndex, OutputType))
+			{
+				Emitter.Errorf(TEXT("Convert mapping's output component (%d) is invalid."), OutputComponentIndex);
+				continue;
+			}
+
+			const int32 InputIndex = ConvertMapping.InputIndex;
+			if (!ConvertInputs.IsValidIndex(InputIndex))
+			{
+				Emitter.Errorf(TEXT("Convert mapping's input (%d) is invalid."), InputIndex);
+				continue;
+			}
+
+			FMaterialExpressionConvertInput& ConvertInput = ConvertInputs[InputIndex];
+			const int32 InputComponentIndex = ConvertMapping.InputComponentIndex;
+			if (!IsValidComponentIndex(InputComponentIndex, ConvertInput.Type))
+			{
+				Emitter.Errorf(TEXT("Convert mapping's input component (%d) is invalid."), InputComponentIndex);
+				continue;
+			}
+
+			// Search CachedCompiledInputs for previously compiled value. If it isn't found, compile that expression input now
+			MIR::FValue*& CompiledInput = CachedCompiledInputs[InputIndex];
+			if (CompiledInput == nullptr)
+			{
+				// Need to compile input if its connected or compile a default-value constant if not
+				CompiledInput = Emitter.TryInput(&ConvertInput.ExpressionInput)
+					? Emitter.Input(&ConvertInput.ExpressionInput)
+					: Emitter.EmitConstantFloat4(ConvertInput.DefaultValue);
+			}
+
+			// Choose the specific component/subscript we want
+			OutComponents[OutputComponentIndex] = Emitter.EmitSubscript(CompiledInput, InputComponentIndex);
+		}
+
+		// For any ComponentCompileResults that are still INDEX_NONE, set to ConvertOutput's default value
+		for (int32 OutputComponentIndex = 0; OutputComponentIndex < OutputNumComponents; ++OutputComponentIndex)
+		{
+			MIR::FValue*& ComponentCompileResult = OutComponents[OutputComponentIndex];
+			// If we don't have a compile result here, default it to a that component's default value
+			if (ComponentCompileResult == nullptr)
+			{
+				ComponentCompileResult = Emitter.EmitConstantFloatScalar(ConvertOutput.DefaultValue.Component(OutputComponentIndex));
+			}
+		}
+
+		MIR::FValue* OutValue = nullptr;
+		switch (OutputNumComponents)
+		{
+			case 1:
+				OutValue = OutComponents[0];
+				break;
+			case 2:
+				OutValue = Emitter.EmitVector2(OutComponents[0], OutComponents[1]);
+				break;
+			case 3:
+				OutValue = Emitter.EmitVector3(OutComponents[0], OutComponents[1], OutComponents[2]);
+				break;
+			case 4:
+				OutValue = Emitter.EmitVector4(OutComponents[0], OutComponents[1], OutComponents[2], OutComponents[3]);
+				break;
+			default:
+				Emitter.Errorf(TEXT("Convert node has an invalid component count of %d"), OutputNumComponents);
+				continue;
+		}
+
+		Emitter.Output(OutputIndex, OutValue);
+	}
 }
 
 #endif // WITH_EDITOR

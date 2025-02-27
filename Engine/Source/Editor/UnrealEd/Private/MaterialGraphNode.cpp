@@ -655,7 +655,16 @@ void UMaterialGraphNode::PinDefaultValueChanged(UEdGraphPin* Pin)
 
 TSharedPtr<SGraphNode> UMaterialGraphNode::CreateVisualWidget()
 {
-	return SNew(SGraphNodeMaterialBase, this);
+	// First check to see if CreateCustomGraphNodeWidget returns a valid widget
+	TSharedPtr<SGraphNode> OutGraphNode = MaterialExpression->CreateCustomGraphNodeWidget();
+	
+	// If CreateCustomGraphNodeWidget returned nullptr, create default SGraphNodeMaterialBase
+	if (!OutGraphNode)
+	{
+		OutGraphNode = SNew(SGraphNodeMaterialBase, this);
+	}
+
+	return OutGraphNode;
 }
 
 bool UMaterialGraphNode::CanJumpToDefinition() const

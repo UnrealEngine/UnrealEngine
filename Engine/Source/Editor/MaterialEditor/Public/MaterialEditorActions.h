@@ -197,6 +197,9 @@ public:
 	/** Reset pin to default value */
 	TSharedPtr< FUICommandInfo > ResetToDefault;
 
+	/** Delete Pin */
+	TSharedPtr< FUICommandInfo > DeletePin;
+
 	/** Create slab node */
 	TSharedPtr< FUICommandInfo > CreateSlabNode;
 

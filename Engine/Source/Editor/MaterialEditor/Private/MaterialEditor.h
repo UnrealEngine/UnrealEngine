@@ -850,6 +850,12 @@ private:
 
 	/** Will reset selected pin to it's default value */
 	void OnResetToDefault(const FToolMenuContext& InMenuContext) const;
+
+	/** Used to know if we can delete the selected pin */
+	bool OnCanDeletePin(const FToolMenuContext& InMenuContext) const;
+
+	/** Will delete the selected pin */
+	void OnDeletePin(const FToolMenuContext& InMenuContext) const;
 	
 	enum class ESubstrateNodeForPin : uint8
 	{

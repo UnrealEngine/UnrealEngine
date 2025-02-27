@@ -77,6 +77,7 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
 #include "Materials/MaterialExpressionConstantBiasScale.h"
+#include "Materials/MaterialExpressionConvert.h"
 #include "Materials/MaterialExpressionCosine.h"
 #include "Materials/MaterialExpressionCrossProduct.h"
 #include "Materials/MaterialExpressionCustom.h"
@@ -300,6 +301,8 @@
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
+#include "MaterialNodes/SGraphNodeMaterialBase.h"
+#include "MaterialNodes/SGraphNodeMaterialConvert.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
@@ -23221,6 +23224,284 @@ int32 UMaterialExpressionIsFirstPerson::Compile(class FMaterialCompiler* Compile
 void UMaterialExpressionIsFirstPerson::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("IsFirstPerson"));
+}
+#endif // WITH_EDITOR
+
+
+///////////////////////////////////////////////////////////////////////////////
+// Convert
+///////////////////////////////////////////////////////////////////////////////
+
+UMaterialExpressionConvert::UMaterialExpressionConvert(const FObjectInitializer& ObjectInitializer)
+: Super(ObjectInitializer)
+{
+#if WITH_EDITORONLY_DATA
+	bHidePreviewWindow = true;
+#endif
+}
+
+#if WITH_EDITOR
+void UMaterialExpressionConvert::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	const bool bNeedsNodeUpdate = 
+			PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ConvertInputs)
+		|| 	PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ConvertMappings)
+		|| 	PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ConvertOutputs);
+
+	if (bNeedsNodeUpdate)
+	{
+		RecreateOutputs();
+		if (GraphNode)
+		{
+			GraphNode->ReconstructNode();
+		}
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UMaterialExpressionConvert::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	static FProperty* ConvertInputsProperty = UMaterialExpressionConvert::StaticClass()->FindPropertyByName(
+		GET_MEMBER_NAME_CHECKED(ThisClass, ConvertInputs)
+	);
+
+	static FProperty* ConvertOutputsProperty = UMaterialExpressionConvert::StaticClass()->FindPropertyByName(
+		GET_MEMBER_NAME_CHECKED(ThisClass, ConvertOutputs)
+	);
+
+	const bool bNeedsNodeUpdate = 
+			PropertyChangedEvent.PropertyChain.Contains(ConvertInputsProperty)
+		||	PropertyChangedEvent.PropertyChain.Contains(ConvertOutputsProperty);
+
+	if (bNeedsNodeUpdate)
+	{
+		RecreateOutputs();
+		if (GraphNode)
+		{
+			GraphNode->ReconstructNode();
+		}
+	}
+
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+}
+
+int32 UMaterialExpressionConvert::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (!ConvertOutputs.IsValidIndex(OutputIndex))
+	{
+		return CompilerError(Compiler, TEXT("Invalid Output Index"));
+	}
+
+	const FMaterialExpressionConvertOutput& ConvertOutput = ConvertOutputs[OutputIndex];
+	const EMaterialExpressionConvertType OutputType = ConvertOutput.Type;
+	const int32 OutputComponentCount = MaterialExpressionConvertType::GetComponentCount(OutputType);
+
+	int32 Components[4] = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE };
+
+	TArray<int32> CachedCompiledInputs;
+	CachedCompiledInputs.Init(INDEX_NONE, ConvertInputs.Num());
+
+	// Determine value of any connected outputs
+	for (const FMaterialExpressionConvertMapping& ConvertMapping : ConvertMappings)
+	{
+		const int32 CurrentOutputIndex = ConvertMapping.OutputIndex;
+
+		// We only care about mapping relevant to this output
+		if (CurrentOutputIndex != OutputIndex)
+		{
+			continue;
+		}
+
+		const int32 OutputComponentIndex = ConvertMapping.OutputComponentIndex;
+		if (!IsValidComponentIndex(OutputComponentIndex, OutputType))
+		{
+			return CompilerError(Compiler, TEXT("Invalid Mapping Output Component Index"));
+		}
+
+		const int32 InputIndex = ConvertMapping.InputIndex;
+		if (!ConvertInputs.IsValidIndex(InputIndex))
+		{
+			return CompilerError(Compiler, TEXT("Invalid Mapping Input Index"));
+		}
+
+		FMaterialExpressionConvertInput& ConvertInput = ConvertInputs[InputIndex];
+		const int32 InputComponentIndex = ConvertMapping.InputComponentIndex;
+		if (!IsValidComponentIndex(InputComponentIndex, ConvertInput.Type))
+		{
+			return CompilerError(Compiler, TEXT("Invalid Mapping Input Component Index"));
+		}
+
+		// Search CachedCompiledInputs for previously compiled value. If it isn't found, compile that expression input now
+		int32& CompiledInput = CachedCompiledInputs[InputIndex];
+		if (CompiledInput == INDEX_NONE)
+		{
+			const FLinearColor& DefaultValue = ConvertInput.DefaultValue;
+			CompiledInput = ConvertInput.ExpressionInput.GetTracedInput().Expression 
+				? ConvertInput.ExpressionInput.Compile(Compiler)
+				: Compiler->Constant4(DefaultValue.R, DefaultValue.G, DefaultValue.B, DefaultValue.A);
+		}
+
+		// Mask out the specific value we want
+		const int32 MaskedCompiledInput = Compiler->ComponentMask(
+			CompiledInput, 
+			InputComponentIndex == 0,	// R
+			InputComponentIndex == 1,	// G
+			InputComponentIndex == 2,	// B
+			InputComponentIndex == 3	// A
+		);
+
+		Components[OutputComponentIndex] = MaskedCompiledInput;
+	}
+
+	// For any ComponentCompileResults that are still INDEX_NONE, set to ConvertOutput's default value
+	for (int32 OutputComponentIndex = 0; OutputComponentIndex < OutputComponentCount; ++OutputComponentIndex)
+	{
+		int32& ComponentCompileResult = Components[OutputComponentIndex];
+		// If we don't have a compile result here, default it to a that component's default value
+		if (ComponentCompileResult == INDEX_NONE)
+		{
+			ComponentCompileResult = Compiler->Constant(ConvertOutput.DefaultValue.Component(OutputComponentIndex));
+		}
+	}
+
+	// Init FinalCompileResult to first component result and then chain appends to form final vector
+	int32 FinalCompileResult = Components[0];
+	for (int32 AppendIndex = 1; AppendIndex < OutputComponentCount; ++AppendIndex)
+	{
+		FinalCompileResult = Compiler->AppendVector(
+			FinalCompileResult, 
+			Components[AppendIndex]
+		);
+	}
+	return FinalCompileResult;
+}
+
+void UMaterialExpressionConvert::GetCaption(TArray<FString>& OutCaptions) const 
+{ 
+	OutCaptions.Add(TEXT("Convert")); 
+}
+
+void UMaterialExpressionConvert::GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip)
+{
+	if (ConvertInputs.IsValidIndex(InputIndex))
+	{
+		OutToolTip.Add(MaterialExpressionConvertType::ToText(ConvertInputs[InputIndex].Type).ToString());
+	}
+	else if (ConvertOutputs.IsValidIndex(OutputIndex))
+	{
+		OutToolTip.Add(MaterialExpressionConvertType::ToText(ConvertOutputs[OutputIndex].Type).ToString());
+	}
+}
+
+int32 UMaterialExpressionConvert::CountInputs() const
+{
+	return ConvertInputs.Num();
+}
+
+uint32 UMaterialExpressionConvert::GetInputType(int32 InputIndex)
+{
+	if (ConvertInputs.IsValidIndex(InputIndex))
+	{
+		return MaterialExpressionConvertType::ToMaterialValueType(ConvertInputs[InputIndex].Type);
+	}
+
+	checkNoEntry();
+	return MCT_Float;
+}
+
+FExpressionInput* UMaterialExpressionConvert::GetInput(int32 InputIndex)
+{
+	if (ConvertInputs.IsValidIndex(InputIndex))
+	{
+		return &ConvertInputs[InputIndex].ExpressionInput;
+	}
+
+	return nullptr;
+}
+
+uint32 UMaterialExpressionConvert::GetOutputType(int32 OutputIndex)
+{
+	if (ConvertOutputs.IsValidIndex(OutputIndex))
+	{
+		return MaterialExpressionConvertType::ToMaterialValueType(ConvertOutputs[OutputIndex].Type);
+	}
+
+	checkNoEntry();
+	return MCT_Float;
+}
+
+TArray<FExpressionOutput>& UMaterialExpressionConvert::GetOutputs()
+{
+	RecreateOutputs();
+	return Outputs;
+}
+
+bool UMaterialExpressionConvert::CanDeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) const
+{
+	return true;
+}
+
+void UMaterialExpressionConvert::DeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex)
+{
+	switch (PinDirection)
+	{
+		case EEdGraphPinDirection::EGPD_Input:
+		{
+			if (ConvertInputs.IsValidIndex(PinIndex))
+			{
+				ConvertInputs.RemoveAt(PinIndex);
+			}
+			break;
+		}
+		case EEdGraphPinDirection::EGPD_Output:
+		{
+			if (ConvertOutputs.IsValidIndex(PinIndex))
+			{
+				ConvertOutputs.RemoveAt(PinIndex);
+				RecreateOutputs();
+			}
+			break;
+		}
+		default: break;
+	}
+
+	// Clean up any stale ConvertMappings
+	for (auto ConvertMappingIter = ConvertMappings.CreateIterator(); ConvertMappingIter; ++ConvertMappingIter)
+	{
+		if (!ConvertInputs.IsValidIndex(ConvertMappingIter->InputIndex) ||
+			!ConvertOutputs.IsValidIndex(ConvertMappingIter->OutputIndex))
+		{
+			ConvertMappingIter.RemoveCurrent();
+			continue;
+		}
+	}
+
+	if (GraphNode)
+	{
+		GraphNode->ReconstructNode();
+	}
+}
+
+TSharedPtr<class SGraphNodeMaterialBase> UMaterialExpressionConvert::CreateCustomGraphNodeWidget()
+{
+	if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(GraphNode))
+	{
+		return SNew(SGraphNodeMaterialConvert, MaterialGraphNode);
+	}
+
+	return nullptr;
+}
+
+void UMaterialExpressionConvert::RecreateOutputs()
+{
+	Outputs.Reset();
+	Outputs.AddDefaulted(ConvertOutputs.Num());
+}
+
+bool UMaterialExpressionConvert::IsValidComponentIndex(int32 InComponentIndex, EMaterialExpressionConvertType InType) const
+{
+	return InComponentIndex < MaterialExpressionConvertType::GetComponentCount(InType);
 }
 #endif // WITH_EDITOR
 

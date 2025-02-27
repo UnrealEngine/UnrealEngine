@@ -2416,6 +2416,23 @@ void FMaterialEditor::AddGraphEditorPinActionsToContextMenu(FToolMenuSection& In
 		);
 	}
 
+	// Delete Pin
+	{
+		FToolUIAction DeletePinAction;
+		DeletePinAction.ExecuteAction = FToolMenuExecuteAction::CreateSP(this, &FMaterialEditor::OnDeletePin);
+		DeletePinAction.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateSP(this, &FMaterialEditor::OnCanDeletePin);
+
+		TSharedPtr<FUICommandInfo> DeletePinCommand = FMaterialEditorCommands::Get().DeletePin;
+		InSection.AddMenuEntry(
+			DeletePinCommand->GetCommandName(),
+			DeletePinCommand->GetLabel(),
+			DeletePinCommand->GetDescription(),
+			DeletePinCommand->GetIcon(),
+			DeletePinAction
+		);
+	}
+
+	// Substrate Pin Actions
 	{
 		auto AddSubstrateContextualMenu = [&](TSharedPtr<FUICommandInfo> CreateNodeCommand, ESubstrateNodeForPin SubstrateNodeForPin)
 		{
@@ -5364,6 +5381,49 @@ void FMaterialEditor::OnPromoteToParameter(const FToolMenuContext& InMenuContext
 	}
 }
 
+bool FMaterialEditor::OnCanResetToDefault(const FToolMenuContext& InMenuContext) const
+{
+	UGraphNodeContextMenuContext* NodeContext = InMenuContext.FindContext<UGraphNodeContextMenuContext>();
+	if (!NodeContext)
+	{
+		return false;
+	}
+	const UEdGraphPin* TargetPin = NodeContext->Pin;
+	const UMaterialGraphNode_Root* RootPinNode = Cast<UMaterialGraphNode_Root>(TargetPin->GetOwningNode());
+	if (RootPinNode != nullptr)
+	{
+		const UMaterialGraph* MaterialGraph = CastChecked<UMaterialGraph>(RootPinNode->GetGraph());
+		const FMaterialInputInfo& MaterialInput = MaterialGraph->MaterialInputs[TargetPin->SourceIndex];
+		const EMaterialProperty PropertyId = MaterialInput.GetProperty();
+		switch (PropertyId)
+		{
+			case MP_BaseColor:				
+			case MP_Opacity:				
+			case MP_Metallic:				
+			case MP_Specular:				
+			case MP_Roughness:				
+			case MP_Anisotropy:				
+			case MP_CustomData0:			
+			case MP_CustomData1:			
+			case MP_AmbientOcclusion:		
+			case MP_Refraction:				
+			case MP_OpacityMask:			
+			case MP_SurfaceThickness:		
+			case MP_Displacement:			
+			case MP_WorldPositionOffset:	
+			case MP_EmissiveColor:			
+			case MP_SubsurfaceColor:		
+			case MP_Normal:					
+			case MP_Tangent:				
+				return true;
+				
+			default:
+				return false;
+		}
+	}
+	return false;
+}
+
 void FMaterialEditor::OnResetToDefault(const FToolMenuContext& InMenuContext) const
 {
 	UGraphNodeContextMenuContext* NodeContext = InMenuContext.FindContext<UGraphNodeContextMenuContext>();
@@ -5480,48 +5540,38 @@ void FMaterialEditor::OnResetToDefault(const FToolMenuContext& InMenuContext) co
 	}
 }
 
-bool FMaterialEditor::OnCanResetToDefault(const FToolMenuContext& InMenuContext) const
+bool FMaterialEditor::OnCanDeletePin(const FToolMenuContext& InMenuContext) const
 {
-	UGraphNodeContextMenuContext* NodeContext = InMenuContext.FindContext<UGraphNodeContextMenuContext>();
-	if (!NodeContext)
+	if (UGraphNodeContextMenuContext* NodeContext = InMenuContext.FindContext<UGraphNodeContextMenuContext>())
 	{
-		return false;
-	}
-	const UEdGraphPin* TargetPin = NodeContext->Pin;
-	const UMaterialGraphNode_Root* RootPinNode = Cast<UMaterialGraphNode_Root>(TargetPin->GetOwningNode());
-	if (RootPinNode != nullptr)
-	{
-		const UMaterialGraph* MaterialGraph = CastChecked<UMaterialGraph>(RootPinNode->GetGraph());
-		const FMaterialInputInfo& MaterialInput = MaterialGraph->MaterialInputs[TargetPin->SourceIndex];
-		const EMaterialProperty PropertyId = MaterialInput.GetProperty();
-		UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData();
-		switch (PropertyId)
+		if (UEdGraphPin* TargetPin = const_cast<UEdGraphPin*>(NodeContext->Pin))
 		{
-			case MP_BaseColor:				
-			case MP_Opacity:				
-			case MP_Metallic:				
-			case MP_Specular:				
-			case MP_Roughness:				
-			case MP_Anisotropy:				
-			case MP_CustomData0:			
-			case MP_CustomData1:			
-			case MP_AmbientOcclusion:		
-			case MP_Refraction:				
-			case MP_OpacityMask:			
-			case MP_SurfaceThickness:		
-			case MP_Displacement:			
-			case MP_WorldPositionOffset:	
-			case MP_EmissiveColor:			
-			case MP_SubsurfaceColor:		
-			case MP_Normal:					
-			case MP_Tangent:				
-				return true;
-				
-			default:
-				return false;
+			UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(TargetPin->GetOwningNode());
+			if (MaterialGraphNode && MaterialGraphNode->MaterialExpression)
+			{
+				return MaterialGraphNode->MaterialExpression->CanDeletePin(TargetPin->Direction, TargetPin->SourceIndex);
+			}
 		}
 	}
+
 	return false;
+}
+
+void FMaterialEditor::OnDeletePin(const FToolMenuContext& InMenuContext) const
+{
+	if (UGraphNodeContextMenuContext* NodeContext = InMenuContext.FindContext<UGraphNodeContextMenuContext>())
+	{
+		if (UEdGraphPin* TargetPin = const_cast<UEdGraphPin*>(NodeContext->Pin))
+		{
+			UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(TargetPin->GetOwningNode());
+			if (MaterialGraphNode && MaterialGraphNode->MaterialExpression)
+			{
+				const FScopedTransaction Transaction(LOCTEXT("DeletePin", "Delete Pin"));
+				MaterialGraphNode->MaterialExpression->Modify();
+				MaterialGraphNode->MaterialExpression->DeletePin(TargetPin->Direction, TargetPin->SourceIndex);
+			}
+		}
+	}
 }
 
 bool FMaterialEditor::OnCanPromoteToParameter(const FToolMenuContext& InMenuContext) const
