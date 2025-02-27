@@ -11,8 +11,7 @@ bool FFirstPersonSceneExtension::ShouldCreateExtension(FScene& Scene)
 {
 	// For now, the bounds computed by this extension are only needed for First Person Self-Shadow and Lumen HWRT reflections of
 	// FirstPersonWorldSpaceRepresentation primitives. Both these features require the first person gbuffer bit.
-	// Further, this extension relies on GPUSceneViewId on FViewInfo, which is initialized by GPUScene and therefore requires that to be enabled as well.
-	return HasFirstPersonGBufferBit(GetFeatureLevelShaderPlatform(Scene.GetFeatureLevel())) && Scene.GPUScene.IsEnabled();
+	return HasFirstPersonGBufferBit(GetFeatureLevelShaderPlatform(Scene.GetFeatureLevel()));
 }
 
 ISceneExtensionUpdater* FFirstPersonSceneExtension::CreateUpdater()
@@ -90,14 +89,14 @@ void FFirstPersonSceneExtensionRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 		WorldSpaceRepresentationBounds = SafeBoundsUnion(WorldSpaceRepresentationBounds, Bounds);
 	}
 
-	TConstArrayView<FViewInfo*> Views = ViewDataManager.GetRegisteredPrimaryViews();
+	TConstArrayView<FViewInfo*> Views = ViewDataManager.GetRegisteredPrimaryViews(); // This call is valid even if !ViewDataManager.IsEnabled()
 	const int32 NumViews = Views.Num();
 	ViewBoundsArray.Reset(NumViews);
 
 	// Init bounds info on the views.
 	for (int32 ViewIndex = 0; ViewIndex < NumViews; ++ViewIndex)
 	{
-		check(ViewIndex == Views[ViewIndex]->GPUSceneViewId); // We rely on GPUSceneViewId being an index into RegisteredPrimaryViews on the ViewDataManager
+		check(ViewIndex == Views[ViewIndex]->SceneRendererPrimaryViewId); // We rely on SceneRendererPrimaryViewId being an index into RegisteredPrimaryViews on the ViewDataManager
 		FFirstPersonViewBounds& ViewBounds = ViewBoundsArray.AddDefaulted_GetRef();
 		ViewBounds.bHasFirstPersonPrimitives = false;
 		ViewBounds.FirstPersonBounds = FBoxSphereBounds(ForceInit);
@@ -131,9 +130,9 @@ void FFirstPersonSceneExtensionRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 
 FFirstPersonViewBounds FFirstPersonSceneExtensionRenderer::GetFirstPersonViewBounds(const FViewInfo& ViewInfo) const
 {
-	if (ViewBoundsArray.IsValidIndex(ViewInfo.GPUSceneViewId))
+	if (ViewBoundsArray.IsValidIndex(ViewInfo.SceneRendererPrimaryViewId))
 	{
-		return ViewBoundsArray[ViewInfo.GPUSceneViewId];
+		return ViewBoundsArray[ViewInfo.SceneRendererPrimaryViewId];
 	}
 	return FFirstPersonViewBounds();
 }

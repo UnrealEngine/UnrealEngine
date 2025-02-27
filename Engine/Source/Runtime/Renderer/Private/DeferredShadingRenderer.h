@@ -496,26 +496,14 @@ private:
 	TArray<TPipelineState<FPerViewPipelineState>, TInlineAllocator<1>> ViewPipelineStates;
 	TPipelineState<FFamilyPipelineState> FamilyPipelineState;
 
-	FORCEINLINE int32 GetViewIndexInScene(const FViewInfo& ViewInfo) const
-	{
-		for (int32 i = 0; i < AllViews.Num(); ++i)
-		{
-			if (AllViews[i] == &ViewInfo)
-				return i;
-		}
-
-		check(false);
-		return -1;
-	}
-
 	FORCEINLINE const FPerViewPipelineState& GetViewPipelineState(const FViewInfo& View) const
 	{
-		return *ViewPipelineStates[GetViewIndexInScene(View)];
+		return *ViewPipelineStates[View.SceneRendererPrimaryViewId];
 	}
 
 	FORCEINLINE TPipelineState<FPerViewPipelineState>& GetViewPipelineStateWritable(const FViewInfo& View)
 	{
-		return ViewPipelineStates[GetViewIndexInScene(View)];
+		return ViewPipelineStates[View.SceneRendererPrimaryViewId];
 	}
 
 	virtual bool IsLumenEnabled(const FViewInfo& View) const override

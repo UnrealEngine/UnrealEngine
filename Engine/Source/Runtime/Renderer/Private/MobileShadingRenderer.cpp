@@ -406,13 +406,13 @@ void FMobileSceneRenderer::SetupMobileBasePassAfterShadowInit(FExclusiveDepthSte
 		FMeshPassProcessor* BasePassCSMMeshPassProcessor = FPassProcessorManager::CreateMeshPassProcessor(EShadingPath::Mobile, EMeshPass::MobileBasePassCSM, Scene->GetFeatureLevel(), Scene, &View, nullptr);
 
 		TArray<int32, TInlineAllocator<2> > ViewIds;
-		ViewIds.Add(View.GPUSceneViewId);
+		ViewIds.Add(View.SceneRendererPrimaryViewId);
 		// Only apply instancing for ISR to main view passes
 		EInstanceCullingMode InstanceCullingMode = View.IsInstancedStereoPass() ? EInstanceCullingMode::Stereo : EInstanceCullingMode::Normal;
 		if (InstanceCullingMode == EInstanceCullingMode::Stereo)
 		{
 			check(View.GetInstancedView() != nullptr);
-			ViewIds.Add(View.GetInstancedView()->GPUSceneViewId);
+			ViewIds.Add(View.GetInstancedView()->SceneRendererPrimaryViewId);
 		}
 
 		// Run sorting on BasePass, as it's ignored inside FSceneRenderer::SetupMeshPass, so it can be done after shadow init on mobile.

@@ -2906,7 +2906,7 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 	{
 		FString MemberDecl;
 		// ViewState is only supposed to contain InstancedView members however we want their original type and array-length instead of their representation in the instanced array
-		// GPUSceneViewId for example needs to return 	uint GPUSceneViewId; and not uint4 InstancedView_GPUSceneViewId[2];
+		// SceneRendererPrimaryViewId for example needs to return 	uint SceneRendererPrimaryViewId; and not uint4 InstancedView_SceneRendererPrimaryViewId[2];
 		// and that initial representation is in StructMembersView
 		GenerateUniformBufferStructMember(MemberDecl, StructMembersView[MemberIndex], ShaderPlatform);
 		Result += FString::Printf(TEXT("\t%s;\n"), *MemberDecl);

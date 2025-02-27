@@ -1796,7 +1796,7 @@ void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& Gra
 				// Defer this write to a later GPU write pass
 				FDeferredGPUWrite DeferredWrite;
 				DeferredWrite.DataWriterGPU = PrimData.SourceData.DataWriterGPU;
-				DeferredWrite.ViewId = View.GPUSceneViewId;
+				DeferredWrite.ViewId = View.SceneRendererPrimaryViewId;
 				DeferredWrite.PrimitiveId = PrimitiveIdStart + PrimitiveIndex;
 				DeferredWrite.InstanceSceneDataOffset = InstanceIdStart + PrimData.LocalInstanceSceneDataOffset;
 				DeferredWrite.NumCustomDataFloats = PrimData.SourceData.NumInstanceCustomDataFloats;
@@ -2226,7 +2226,7 @@ bool FGPUScene::ExecuteDeferredGPUWritePass(FRDGBuilder& GraphBuilder, TArray<FV
 
 	for (const FDeferredGPUWrite& DeferredWrite : DeferredGPUWritePassDelegates[PassIndex])
 	{
-		FViewInfo* View = Views.FindByPredicate([&DeferredWrite](const FViewInfo& V){ return V.GPUSceneViewId == DeferredWrite.ViewId; });
+		FViewInfo* View = Views.FindByPredicate([&DeferredWrite](const FViewInfo& V){ return V.SceneRendererPrimaryViewId == DeferredWrite.ViewId; });
 		checkf(View != nullptr, TEXT("Deferred GPU Write found with no matching view in the view family"));
 		
 		Params.View = View;

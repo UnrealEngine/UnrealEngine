@@ -14,12 +14,12 @@ FSimpleMeshDrawCommandPass::FSimpleMeshDrawCommandPass(const FSceneView& View, F
 	const FViewInfo* ViewInfo = static_cast<const FViewInfo*>(&View);
 	
 	TArray<int32, TFixedAllocator<2> > ViewIds;
-	ViewIds.Add(ViewInfo->GPUSceneViewId);
+	ViewIds.Add(ViewInfo->SceneRendererPrimaryViewId);
 	bUsingStereo = bEnableStereo && ViewInfo->bIsInstancedStereoEnabled && !ViewInfo->bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(View);
 	if (bUsingStereo)
 	{
 		check(ViewInfo->GetInstancedView() != nullptr);
-		ViewIds.Add(ViewInfo->GetInstancedView()->GPUSceneViewId);
+		ViewIds.Add(ViewInfo->GetInstancedView()->SceneRendererPrimaryViewId);
 	}
 
 	InstanceCullingContext = FInstanceCullingContext(TEXT("SimpleMDCPass"), ViewInfo->GetShaderPlatform(), InstanceCullingManager, ViewIds, nullptr, bUsingStereo ? EInstanceCullingMode::Stereo : EInstanceCullingMode::Normal);

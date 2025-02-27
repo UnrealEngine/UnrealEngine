@@ -1017,7 +1017,7 @@ void FViewInfo::Init()
 
 	LocalFogVolumeViewData = FLocalFogVolumeViewData();
 
-	GPUSceneViewId = INDEX_NONE;
+	SceneRendererPrimaryViewId = INDEX_NONE; // Initialized later in the FSceneRenderer constructor.
 
 	// Filled in by FDeferredShadingSceneRenderer::UpdateLumenScene
 	ViewLumenSceneData = nullptr;
@@ -2176,7 +2176,7 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.LandscapePerComponentData = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
 	}
 
-	ViewUniformShaderParameters.GPUSceneViewId = GPUSceneViewId;
+	ViewUniformShaderParameters.GPUSceneViewId = SceneRendererPrimaryViewId; // TODO: GPUSceneViewId should be deprecated and renamed to SceneRendererPrimaryViewId
 
 	{
 		FBlueNoiseParameters BlueNoiseParam = GetBlueNoiseParametersForView();
@@ -2966,6 +2966,12 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		{
 			AllViews.Add(&View);
 		}
+	}
+
+	// Set a unique id on each view in this scene renderer
+	for (int32 i = 0; i < AllViews.Num(); ++i)
+	{
+		AllViews[i]->SceneRendererPrimaryViewId = i;
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -4633,7 +4639,7 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 			}
 
 			TArray<int32, TInlineAllocator<2> > ViewIds;
-			ViewIds.Add(View.GPUSceneViewId);
+			ViewIds.Add(View.SceneRendererPrimaryViewId);
 			// Only apply instancing for ISR to main view passes
 			const bool bIsMainViewPass = PassType != EMeshPass::Num && (FPassProcessorManager::GetPassFlags(ShadingPath, PassType) & EMeshPassFlags::MainView) != EMeshPassFlags::None;
 
@@ -4641,7 +4647,7 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 			if (InstanceCullingMode == EInstanceCullingMode::Stereo)
 			{
 				check(View.GetInstancedView() != nullptr);
-				ViewIds.Add(View.GetInstancedView()->GPUSceneViewId);
+				ViewIds.Add(View.GetInstancedView()->SceneRendererPrimaryViewId);
 			}
 			
 			EInstanceCullingFlags CullingFlags = EInstanceCullingFlags::None;

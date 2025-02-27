@@ -99,7 +99,7 @@ void SetCullingViewOverrides(FViewInfo const* InCullingView, Nanite::FPackedView
 		const float LODDistanceScale = GetCachedScalabilityCVars().StaticMeshLODDistanceScale * InCullingView->LODDistanceFactor;
 		InOutParams.CullingViewScreenMultipleSq = FMath::Square(FMath::Max(InCullingView->ViewMatrices.GetProjectionMatrix().M[0][0], InCullingView->ViewMatrices.GetProjectionMatrix().M[1][1]) / LODDistanceScale);
 		InOutParams.CullingViewMinRadiusTestFactorSq = FMath::Square(InCullingView->LODDistanceFactor * InOutParams.MinBoundsRadius);
-		InOutParams.SceneRendererPrimaryViewId = InCullingView->GPUSceneViewId;
+		InOutParams.SceneRendererPrimaryViewId = InCullingView->SceneRendererPrimaryViewId;
 	}
 	else
 	{
@@ -266,7 +266,7 @@ FPackedView CreatePackedViewFromViewInfo
 	Params.HZBTestViewRect = InHZBTestViewRect ? *InHZBTestViewRect : View.PrevViewInfo.ViewRect;
 	Params.MaxPixelsPerEdgeMultipler = MaxPixelsPerEdgeMultipler;
 	Params.GlobalClippingPlane = View.GlobalClippingPlane;
-	Params.SceneRendererPrimaryViewId = View.GPUSceneViewId;
+	Params.SceneRendererPrimaryViewId = View.SceneRendererPrimaryViewId;
 
 	return CreatePackedView(Params);
 }

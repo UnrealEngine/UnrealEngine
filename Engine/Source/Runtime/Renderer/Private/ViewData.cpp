@@ -16,9 +16,8 @@ FRendererViewDataManager::FRendererViewDataManager(FRDGBuilder& GraphBuilder, co
 			AllocateViews(NumSceneRendererPrimaryViews);
 			for (int32 ViewIndex = 0; ViewIndex < SceneRendererPrimaryViews.Num(); ++ViewIndex)
 			{
-				FViewInfo &View = *SceneRendererPrimaryViews[ViewIndex];
-				View.GPUSceneViewId = ViewIndex;
-				ensure(View.GPUSceneViewId == RegisterPrimaryView(View));
+				const FViewInfo &View = *SceneRendererPrimaryViews[ViewIndex];
+				ensure(View.SceneRendererPrimaryViewId == RegisterPrimaryView(View));
 
 				if (View.PersistentViewId.IsValid())
 				{
@@ -92,7 +91,7 @@ int32 FRendererViewDataManager::RegisterPrimaryView(const FViewInfo& ViewInfo)
 	Params.HZBTestViewRect = FIntRect(0, 0, ViewInfo.PrevViewInfo.ViewRect.Width(), ViewInfo.PrevViewInfo.ViewRect.Height());	// needs to be in HZB space, which is 0,0-based for any view, even stereo/splitscreen ones
 	Params.MaxPixelsPerEdgeMultipler = 1.0f;
 	Params.InstanceOcclusionQueryMask = ViewInfo.PrevViewInfo.InstanceOcclusionQueryMask;
-	Params.SceneRendererPrimaryViewId = ViewInfo.GPUSceneViewId;
+	Params.SceneRendererPrimaryViewId = ViewInfo.SceneRendererPrimaryViewId;
 
 	return RegisterView(Params);
 }
