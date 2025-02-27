@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #define PATH_TRACING 1
+#define PATH_TRACER_USE_CLOUD_SHADER 1
 
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/RayTracing/RayTracingCommon.ush"
@@ -56,19 +57,9 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 {
 	ResolvedView = ResolveView();
 
-#if CLOUD_CALLABLE_SHADERS_PER_POINT
-	// Simple model, the Raygen contains all integrator logic and we just get called once per step to figure out the local cloud density
-
-	float3 TranslatedWorldPos = PackedPayload.GetVolumetricCallableShaderInputTranslatedWorldPos();
-	FDFVector3 AbsoluteWorldPosition = DFFastSubtract(TranslatedWorldPos, ResolvedView.PreViewTranslation);
-	float H = PackedPayload.GetVolumetricCallableShaderInputCloudHeightKm();
-	float B = PathTracingCloudParameters.CloudLayerBotKm;
-	float T = PathTracingCloudParameters.CloudLayerTopKm;
-
-	FSampleCloudMaterialResult Result = SampleCloudMaterial(AbsoluteWorldPosition, H, B, T);
-	PackedPayload.SetVolumetricCallableShaderOutput(EncodeCloudResult(Result));
-#else
-	// Advanced model - the ray marching happens inside here so that we only have to pay for the cost of callable shading _once_
+	// Ray marching happens inside here so that we only have to pay for the cost of callable shading _once_
+	// This comes at the cost of some duplication of the logic
+	// TODO: Can we use HLSL templates to merge some of the duplicated logic?
 
 	RandomSequence RandSeq = PackedPayload.GetVolumetricCallableShaderInputRandSequence();
 	FRayDesc Ray = PackedPayload.GetVolumetricCallableShaderInputRay();
@@ -76,9 +67,11 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 	float CloudDensity = PackedPayload.GetVolumetricCallableShaderInputCloudDensity();
 	uint Flags = PackedPayload.GetVolumetricCallableShaderInputFlags();
 
-	if (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE) // TODO: evaluate if it would be better to make a second shader for this (so that we don't get two copies of the shader eval in inner loops)
+	// TODO: evaluate if it would be better to make a second shader for this (so that we don't get two copies of the shader eval in inner loops)
+	if (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE)
 	{
 		// Transmittance loop for the cloud shader only
+		// NOTE: We have specialized this since we know our upper bound is a scalar value, most of the pdf math cancels out and we can take a faster path
 		float TMin = Ray.TMin;
 		float TMax = Ray.TMax;
 		float SigmaBar = CloudDensity, InvSigmaBar = rcp(SigmaBar);
@@ -220,11 +213,9 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 			}
 		}
 
-
 		// Write state back here
 		PackedPayload.SetVolumetricCallableShaderOutputRadiance(VolumeRadiance, VolumeAlpha);
 		PackedPayload.SetVolumetricCallableShaderOutput(RandSeq, PathThroughput, VolumeAlbedo);
 		PackedPayload.SetVolumetricCallableShaderRISContext(HitSample);
 	}
-#endif // CLOUD_CALLABLE_SHADERS_PER_POINT
 }

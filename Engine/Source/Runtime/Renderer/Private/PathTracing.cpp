@@ -296,30 +296,6 @@ TAutoConsoleVariable<float> CVarPathTracingCloudRoughnessCutoff(
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<bool> CVarPathTracingCloudMapEnabled(
-	TEXT("r.PathTracing.CloudMapEnable"),
-	true,
-	TEXT("Controls the use of a texture to cache the cloud material.\n")
-	TEXT(" true : Clouds will be voxelized into a texture for faster evaluation (default)\n")
-	TEXT(" false: Cloud material will be invoked per ray march step via callable shaders (more accurate, but more expensive)\n")
-	TEXT("Requires r.PathTracing.Experimental=true to modify.\n"),
-	ECVF_RenderThreadSafe
-);
-
-TAutoConsoleVariable<int32> CVarPathTracingCloudMapResolution(
-	TEXT("r.PathTracing.CloudMapResolution"),
-	512,
-	TEXT("Size of the texture used to cache volumetric cloud appearance in reference atmosphere mode.  (default = 512)"),
-	ECVF_RenderThreadSafe
-);
-
-TAutoConsoleVariable<int32> CVarPathTracingCloudMapDepth(
-	TEXT("r.PathTracing.CloudMapDepth"),
-	64,
-	TEXT("Depth of the texture used to cache volumetric cloud appearance in reference atmosphere mode.  (default = 64)"),
-	ECVF_RenderThreadSafe
-);
-
 TAutoConsoleVariable<float> CVarPathTracingFogDensityClamp(
 	TEXT("r.PathTracing.FogDensityClamp"),
 	8.0f,
@@ -589,8 +565,7 @@ struct FPathTracingConfig
 	float AdaptiveSamplingThreshold;
 	int CloudAccelerationMapNumSamples;
 	int CloudAccelerationMapResolution;
-	int CloudMapResolution;
-	int CloudMapDepth;
+	bool CloudAccelerationMapVisualize;
 
 	bool IsDifferent(const FPathTracingConfig& Other) const
 	{
@@ -630,8 +605,7 @@ struct FPathTracingConfig
 			AdaptiveSamplingThreshold != Other.AdaptiveSamplingThreshold ||
 			CloudAccelerationMapNumSamples != Other.CloudAccelerationMapNumSamples ||
 			CloudAccelerationMapResolution != Other.CloudAccelerationMapResolution ||
-			CloudMapResolution != Other.CloudMapResolution ||
-			CloudMapDepth != Other.CloudMapDepth ||
+			CloudAccelerationMapVisualize != Other.CloudAccelerationMapVisualize ||
 			UseMultiGPU != Other.UseMultiGPU;
 	}
 
@@ -702,7 +676,6 @@ struct FPathTracingState
 	TRefCountPtr<IPooledRenderTarget> DepthRT;
 	TRefCountPtr<FRDGPooledBuffer> VarianceBuffer;
 	TRefCountPtr<IPooledRenderTarget> CloudAccelerationMap;
-	TRefCountPtr<IPooledRenderTarget> CloudMap;
 
 	// Cache to improve the stability when frame denoising (SPP=r.pathtracing.SamplesPerPixel) is used in animation rendering
 	TRefCountPtr<IPooledRenderTarget> LastDenoisedRadianceRT;
@@ -865,11 +838,10 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	
 	const FVolumetricCloudRenderSceneInfo* CloudInfo = Scene->GetVolumetricCloudSceneInfo();
 	const bool bExperimental = CVarPathTracingExperimental.GetValueOnRenderThread();
-	const bool bVolumeCloudMapEnabled = !ShouldCompileRayTracingCallableShadersForProject(View.GetShaderPlatform()) || (bExperimental == false || CVarPathTracingCloudMapEnabled.GetValueOnRenderThread());
 	const bool bVolumeCloudsVisible = ShouldRenderVolumetricCloud(Scene, ShowFlags)
 		&& bUseReferenceAtmosphere
 		&& CVarPathTracingEnableReferenceClouds.GetValueOnRenderThread() != 0
-		&& (bVolumeCloudMapEnabled || uint32(View.PathTracingVolumetricCloudCallableShaderIndex) < Scene->RayTracingSBT.NumCallableShaderSlots);
+		&& (uint32(View.PathTracingVolumetricCloudCallableShaderIndex) < Scene->RayTracingSBT.NumCallableShaderSlots);
 
 	// Merge all volume flags into one uint
 	PathTracingData.VolumeFlags = 0;
@@ -888,8 +860,6 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	PathTracingData.VolumeFlags |= bVolumeCloudsVisible && IsVolumetricCloudHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags) ? PATH_TRACER_VOLUME_HOLDOUT_CLOUDS : 0;
 	PathTracingData.VolumeFlags |= Scene->ExponentialFogs.Num() > 0 && IsExponentialFogHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags) ? PATH_TRACER_VOLUME_HOLDOUT_FOG : 0;
 	PathTracingData.VolumeFlags |= CVarPathTracingUseAnalyticTransmittance.GetValueOnRenderThread() ? PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE : 0;
-	PathTracingData.VolumeFlags |= bVolumeCloudMapEnabled ? PATH_TRACER_VOLUME_USE_CLOUD_MAP : 0;
-	PathTracingData.VolumeFlags |= CVarPathTracingCloudAccelerationMapVisualize.GetValueOnRenderThread() ? PATH_TRACER_VOLUME_VIEW_CLOUD_MAP_ACCEL : 0;
 
 	PathTracingData.CloudRoughnessCutoff = bVolumeCloudsVisible ? CVarPathTracingCloudRoughnessCutoff.GetValueOnRenderThread() : -1.0f;
 
@@ -1157,7 +1127,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingCloudParameters, )
 	SHADER_PARAMETER(float, CloudTracingMaxDistance) // limit ray lengths (to avoid slowing down when a ray crosses all clouds)
 	SHADER_PARAMETER(int32, CloudAccelMapResolution)
 	SHADER_PARAMETER(int32, CloudCallableShaderId)
-	SHADER_PARAMETER(FIntVector, CloudMapResolution)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPathTracingCloudParameterGlobals,)
@@ -1293,7 +1262,6 @@ class FPathTracingRG : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingCloudParameters, CloudParameters)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CloudAccelerationMap)
 		SHADER_PARAMETER_SAMPLER(SamplerState, CloudAccelerationMapSampler)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, CloudMap)
 
 		// exponential height fog
 		SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingFogParameters, FogParameters)
@@ -1553,7 +1521,6 @@ FPathTracingCloudParameters PrepareCloudParameters(const FScene* Scene, const FV
 	if (Config != nullptr)
 	{
 		Params.CloudAccelMapResolution = Config->CloudAccelerationMapResolution;
-		Params.CloudMapResolution = FIntVector(Config->CloudMapResolution, Config->CloudMapResolution, Config->CloudMapDepth);
 	}
 	return Params;
 }
@@ -1565,7 +1532,10 @@ class FPathTracingBuildCloudAccelerationMapCS : public FMeshMaterialShader
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
+		const bool bUseExperimental = CVarPathTracingExperimental.GetValueOnAnyThread();
+
 		return ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
+			bUseExperimental &&
 			Parameters.MaterialParameters.bIsUsedWithVolumetricCloud &&
 			Parameters.MaterialParameters.MaterialDomain == MD_Volume;
 	}
@@ -1583,48 +1553,12 @@ class FPathTracingBuildCloudAccelerationMapCS : public FMeshMaterialShader
 		SHADER_PARAMETER(uint32, NumSamples)
 		SHADER_PARAMETER(uint32, Iteration)
 		SHADER_PARAMETER(uint32, TemporalSeed)
-		SHADER_PARAMETER(int32 , UseCloudMap)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingCloudParameters, CloudParameters)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, CloudAccelerationMap)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, CloudMap)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FPathTracingBuildCloudAccelerationMapCS, TEXT("/Engine/Private/PathTracing/PathTracingBuildCloudAccelerationMap.usf"), TEXT("PathTracingBuildCloudAccelerationMapCS"), SF_Compute);
-
-class FPathTracingBuildCloudCS : public FMeshMaterialShader
-{
-	DECLARE_SHADER_TYPE(FPathTracingBuildCloudCS, MeshMaterial)
-	SHADER_USE_PARAMETER_STRUCT_WITH_LEGACY_BASE(FPathTracingBuildCloudCS, FMeshMaterialShader) // TODO: following pattern used in VolumetricCloudRender.cpp -- is there a proper modern alternative?
-
-	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
-	{
-		return ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
-		Parameters.MaterialParameters.bIsUsedWithVolumetricCloud &&
-		Parameters.MaterialParameters.MaterialDomain == MD_Volume;
-	}
-
-	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_X"), 4);
-		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Y"), 4);
-		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Z"), 4);
-		OutEnvironment.SetDefine(TEXT("CLOUD_LAYER_PIXEL_SHADER"), 1);
-	}
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(float , BlendFactor)
-		SHADER_PARAMETER(uint32, Iteration)
-		SHADER_PARAMETER(uint32, TemporalSeed)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingCloudParameters, CloudParameters)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, CloudMap)
-	END_SHADER_PARAMETER_STRUCT()
-};
-IMPLEMENT_MATERIAL_SHADER_TYPE(, FPathTracingBuildCloudCS, TEXT("/Engine/Private/PathTracing/PathTracingBuildCloud.usf"), TEXT("PathTracingBuildCloudCS"), SF_Compute);
-
 
 class FPathTracingVolumetricCloudMaterial : public FMaterialShader
 {
@@ -1723,7 +1657,7 @@ void PreparePathTracingCloudMaterial(FScene* Scene, TArrayView<FViewInfo> Views)
 
 	// if we are using reference clouds, or if we are using the cloud map, no need to prepare the callable shader version
 	if (CVarPathTracingEnableReferenceClouds.GetValueOnRenderThread() == 0 ||
-		(CVarPathTracingExperimental.GetValueOnRenderThread() == false || CVarPathTracingCloudMapEnabled.GetValueOnRenderThread()))
+		CVarPathTracingExperimental.GetValueOnRenderThread() == false)
 	{
 		return;
 	}
@@ -3043,7 +2977,11 @@ static FPathTracingRG::FPermutationDomain GetPathTracingRGPermutation(const FSce
 {
 	const bool bUseExperimental = CVarPathTracingExperimental.GetValueOnRenderThread();
 	const bool bUseAdaptiveSampling = bUseExperimental && CVarPathTracingAdaptiveSampling.GetValueOnRenderThread() != 0;
-	const bool bUseCloudShader = bUseExperimental && ShouldCompileRayTracingCallableShadersForProject(Scene.GetShaderPlatform()) && !CVarPathTracingCloudMapEnabled.GetValueOnRenderThread();
+	const bool bUseCloudShader = bUseExperimental
+		&& ShouldCompileRayTracingCallableShadersForProject(Scene.GetShaderPlatform())
+		&& CVarPathTracingEnableReferenceClouds.GetValueOnRenderThread()
+		&& !CVarPathTracingCloudAccelerationMapVisualize.GetValueOnRenderThread()
+		&& Scene.GetVolumetricCloudSceneInfo() != nullptr;
 	const bool bHasComplexSpecialRenderPath = Substrate::IsSubstrateEnabled() && Scene.SubstrateSceneData.bUsesComplexSpecialRenderPath;
 	const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
 	const bool bUseTraceOpaqueFirst = CVarPathTracingTraceOpaqueFirst.GetValueOnRenderThread();
@@ -3177,7 +3115,6 @@ void FSceneViewState::PathTracingInvalidate(bool InvalidateAnimationStates)
 		State->DepthRT.SafeRelease();
 		State->VarianceBuffer.SafeRelease();
 		State->CloudAccelerationMap.SafeRelease();
-		State->CloudMap.SafeRelease();
 		State->SampleIndex = 0;
 
 		State->AdaptiveFrustumGridParameterCache.TopLevelGridBuffer.SafeRelease();
@@ -3347,8 +3284,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	Config.AdaptiveSamplingThreshold = CVarPathTracingAdaptiveSamplingErrorThreshold.GetValueOnRenderThread();
 	Config.CloudAccelerationMapNumSamples = FMath::Clamp(CVarPathTracingCloudAccelerationMapNumSamples.GetValueOnRenderThread(), 1, 65536);
 	Config.CloudAccelerationMapResolution = FMath::Clamp(CVarPathTracingCloudAccelerationMapResolution.GetValueOnRenderThread(), 1, 4096);
-	Config.CloudMapResolution = FMath::Clamp(CVarPathTracingCloudMapResolution.GetValueOnRenderThread(), 1, 4096);
-	Config.CloudMapDepth = FMath::Clamp(CVarPathTracingCloudMapDepth.GetValueOnRenderThread(), 1, 256);
+	Config.CloudAccelerationMapVisualize = CVarPathTracingCloudAccelerationMapVisualize.GetValueOnRenderThread();
 
 	// compute an integer code of what show flags and booleans related to lights are currently enabled so we can detect changes
 	Config.LightShowFlags = 0;
@@ -3677,10 +3613,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			}
 
 			FRDGTexture* CloudAccelerationMap = nullptr;
-			FRDGTexture* CloudMap = nullptr;
 
 			const bool bEnableClouds   = (Config.PathTracingData.VolumeFlags & PATH_TRACER_VOLUME_ENABLE_CLOUDS) != 0;
-			const bool bEnableCloudMap = (Config.PathTracingData.VolumeFlags & PATH_TRACER_VOLUME_USE_CLOUD_MAP) != 0;
 
 			if (bEnableClouds)
 			{
@@ -3705,26 +3639,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 						TexCreate_ShaderResource | TexCreate_UAV);
 					CloudAccelerationMap = GraphBuilder.CreateTexture(Desc, TEXT("PathTracer.CloudAccelerationMap"), ERDGTextureFlags::None);
 				}
-				if (bEnableCloudMap)
-				{
-					if (PathTracingState->CloudMap)
-					{
-						CloudMap = GraphBuilder.RegisterExternalTexture(PathTracingState->CloudMap, TEXT("PathTracer.CloudMap"));
-					}
-					else
-					{
-						FRDGTextureDesc Desc = FRDGTextureDesc::Create3D(
-							FIntVector(Config.CloudMapResolution, Config.CloudMapResolution, Config.CloudMapDepth),
-							PF_R32G32B32A32_UINT,
-							FClearValueBinding::None,
-							TexCreate_ShaderResource | TexCreate_UAV);
-						CloudMap = GraphBuilder.CreateTexture(Desc, TEXT("PathTracer.CloudMap"), ERDGTextureFlags::None);
-					}
-				}
-				else
-				{
-					CloudMap = GraphBuilder.RegisterExternalTexture(GSystemTextures.VolumetricBlackUintDummy);
-				}
 				FVolumetricCloudRenderSceneInfo* CloudRenderSceneInfo = Scene->GetVolumetricCloudSceneInfo();
 				check(CloudRenderSceneInfo != nullptr);
 				UMaterialInterface* CloudMaterialInterface = CloudRenderSceneInfo->GetVolumetricCloudSceneProxy().GetCloudVolumeMaterial();
@@ -3735,38 +3649,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 				
 
 				const FPathTracingCloudParameters CloudParameters = PrepareCloudParameters(Scene, View, &Config);
-				// build cloud map
-				if (bEnableCloudMap)
-				{
-					typename FPathTracingBuildCloudCS::FPermutationDomain PermutationVector;
-					TShaderRef<FPathTracingBuildCloudCS> ComputeShader = MaterialResource->GetShader<FPathTracingBuildCloudCS>(&FLocalVertexFactory::StaticType, PermutationVector, false);
-
-					FPathTracingBuildCloudCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingBuildCloudCS::FParameters>();
-					PassParameters->BlendFactor = Config.PathTracingData.BlendFactor;;
-					PassParameters->Iteration = Config.PathTracingData.Iteration;
-					PassParameters->TemporalSeed = Config.PathTracingData.TemporalSeed;
-					PassParameters->CloudParameters = CloudParameters;
-					PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-					PassParameters->CloudMap = GraphBuilder.CreateUAV(CloudMap);
-
-					check(CloudMap->Desc.GetSize() == CloudParameters.CloudMapResolution);
-
-					FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(
-						CloudMap->Desc.GetSize(),
-						FIntVector(4, 4, 4)
-					);
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("Path Tracing Cloud Build (%dx%dx%d)", CloudMap->Desc.GetSize().X, CloudMap->Desc.GetSize().Y, CloudMap->Desc.GetSize().Z),
-						PassParameters,
-						ERDGPassFlags::Compute,
-						[Scene = Scene, CloudVolumeMaterialProxy, MaterialResource, PassParameters, ComputeShader, GroupCount](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
-						{
-							FMeshDrawShaderBindings ShaderBindings;
-							UE::MeshPassUtils::SetupComputeBindings(ComputeShader, Scene, Scene->GetFeatureLevel(), nullptr, *CloudVolumeMaterialProxy, *MaterialResource, ShaderBindings);
-							UE::MeshPassUtils::Dispatch(RHICmdList, ComputeShader, ShaderBindings, *PassParameters, GroupCount);
-						});
-					GraphBuilder.QueueTextureExtraction(CloudMap, &PathTracingState->CloudMap);
-				}
 				// build cloud accel map
 				{
 					typename FPathTracingBuildCloudAccelerationMapCS::FPermutationDomain PermutationVector;
@@ -3779,8 +3661,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 					PassParameters->CloudParameters = CloudParameters;
 					PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 					PassParameters->CloudAccelerationMap = GraphBuilder.CreateUAV(CloudAccelerationMap);
-					PassParameters->UseCloudMap = bEnableCloudMap;
-					PassParameters->CloudMap = CloudMap;
 
 					FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(
 						FIntPoint(Resolution, Resolution),
@@ -3801,10 +3681,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			if (CloudAccelerationMap == nullptr)
 			{
 				CloudAccelerationMap = GraphBuilder.RegisterExternalTexture(GSystemTextures.BlackDummy);
-			}
-			if (CloudMap == nullptr)
-			{
-				CloudMap = GraphBuilder.RegisterExternalTexture(GSystemTextures.VolumetricBlackUintDummy);
 			}
 
 			// We are writing to the texture, we'll need to extract it...
@@ -3978,7 +3854,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							PassParameters->CloudParameters.CloudCallableShaderId = View.PathTracingVolumetricCloudCallableShaderIndex;
 							PassParameters->CloudAccelerationMap = CloudAccelerationMap;
 							PassParameters->CloudAccelerationMapSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-							PassParameters->CloudMap = CloudMap;
 
 							if ((Config.PathTracingData.VolumeFlags & PATH_TRACER_VOLUME_ENABLE_FOG) != 0)
 							{

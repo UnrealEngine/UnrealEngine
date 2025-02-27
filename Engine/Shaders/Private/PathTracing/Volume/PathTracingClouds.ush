@@ -9,7 +9,6 @@
 
 Texture2D<float4> CloudAccelerationMap;
 SamplerState CloudAccelerationMapSampler;
-Texture3D<uint4> CloudMap;
 
 // intersect the cloud layer with high precision
 float4 RayCloudIntersectPrecise(float3 Ro, float3 Rd)
@@ -181,53 +180,21 @@ FVolumeIntersection CloudsIntersect(float3 Origin, float3 Direction, float TMin,
 	return CreateEmptyVolumeIntersection();
 }
 
+#if PATH_TRACER_USE_CLOUD_SHADER == 0
 FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
 {
+	// debug preview path to visualize the cloud accel map
+	float3 P = mul(GetCloudClipBasis(), TranslatedWorldPos); // WorldToTangent
+	float2 UV = (P.xy * CM_TO_SKY_UNIT + CloudClipDistKm.xx) / (2 * CloudClipDistKm);
+	const int Level = 0;
+	float4 Data = CloudAccelerationMap.SampleLevel(CloudAccelerationMapSampler, UV, Level);
+	
+	float Z = P.z * CM_TO_SKY_UNIT;
+	float Density = (Z > Data.z && Z < Data.w) ? Data.x : 0.0;
 	FVolumeShadedResult Result = (FVolumeShadedResult)0;
 
-	if ((VolumeFlags & PATH_TRACER_VOLUME_VIEW_CLOUD_MAP_ACCEL) != 0)
-	{
-		// debug preview path to visualize the cloud accel map
-		float3 P = mul(GetCloudClipBasis(), TranslatedWorldPos); // WorldToTangent
-		float2 UV = (P.xy * CM_TO_SKY_UNIT + CloudClipDistKm.xx) / (2 * CloudClipDistKm);
-		const int Level = 0;
-		float4 Data = CloudAccelerationMap.SampleLevel(CloudAccelerationMapSampler, UV, Level);
-	
-		float Z = P.z * CM_TO_SKY_UNIT;
-		float Density = (Z > Data.z && Z < Data.w) ? Data.x : 0.0;
-		Result.SigmaT = Density;
-		Result.SigmaSHG = 0.75 * Density;
-		return Result;
-	}
-
-	uint4 Data = 0;
-#if CLOUD_CALLABLE_SHADERS_PER_POINT
-#if PATH_TRACER_USE_CLOUD_SHADER
-	{
-		// Reference path -- invoke the actual callable shader
-		FPackedPathTracingPayload Payload = (FPackedPathTracingPayload)0;
-		Payload.SetVolumetricCallableShaderInput(
-			TranslatedWorldPos,
-			GetSphericalPlanetParameters(TranslatedWorldPos, float3(0, 0, 1)).HeightKm
-		);
-		CallShader(CloudCallableShaderId, Payload);
-		Data = Payload.GetVolumetricCallableShaderOutput();
-	}
-#else
-	{
-		// Main path -- via baked cloud map
-		const float3 P = mul(GetCloudClipBasis(), TranslatedWorldPos * CM_TO_SKY_UNIT); // WorldToTangent
-		const float3 UVW = GetUVWFromCloudClipPos(P + float3(0, 0, CloudClipRadiusKm));
-		const int3 GridCoord = int3(floor(float3(CloudMapResolution) * UVW));
-		Data = CloudMap.Load(int4(GridCoord, 0));
-	}
-#endif
-#endif
-
-	const FSampleCloudMaterialResult CloudResult = DecodeCloudResult(Data);
-	Result.SigmaT        = CloudResult.Extinction;
-	Result.SigmaSDualHG  = CloudResult.Albedo * Result.SigmaT;
-	Result.Emission      = CloudResult.EmissiveColor;
-	Result.DualPhaseData = float3(CloudResult.PhaseG1, CloudResult.PhaseG2, CloudResult.PhaseBlend);
+	Result.SigmaT = Density;
+	Result.SigmaSHG = 0.85 * Density;
 	return Result;
 }
+#endif

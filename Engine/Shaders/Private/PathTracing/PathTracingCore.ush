@@ -730,7 +730,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				const bool bHaveHoldouts =
 					(Interval.VolumeMask << PATH_TRACER_MAX_VOLUMES) & VolumeFlags & PATH_TRACER_VOLUME_HOLDOUT_MASK != 0;
 
-#if CLOUD_CALLABLE_SHADERS_PER_POINT == 0 && PATH_TRACER_USE_CLOUD_SHADER
+#if PATH_TRACER_USE_CLOUD_SHADER
 				if (Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_CLOUDS)
 				{
 					// let callable shader handle cloud sampling
@@ -785,7 +785,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 					}
 				}
 				else
-#endif
+#endif // PATH_TRACER_USE_CLOUD_SHADER
 				// reasons to enter the ray marching loop:
 				//  - we can't use analytic transmittance (need ray marching for throughput or emission)
 				//  - we are a camera ray and some volumes are flagged as holdouts

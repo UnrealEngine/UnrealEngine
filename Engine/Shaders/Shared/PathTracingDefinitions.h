@@ -68,16 +68,11 @@
 #define PATH_TRACER_VOLUME_HOLDOUT_MASK                     (PATH_TRACER_VOLUME_ENABLE_MASK << PATH_TRACER_MAX_VOLUMES)
 
 #define PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE       (PATH_TRACER_VOLUME_HOLDOUT_BIT << PATH_TRACER_MAX_VOLUMES)
-#define PATH_TRACER_VOLUME_USE_CLOUD_MAP                    (PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE << 1)
-#define PATH_TRACER_VOLUME_VIEW_CLOUD_MAP_ACCEL             (PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE << 2)
 
 // These flags are reserved for passing information to the cloud callable shader
-#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE     (PATH_TRACER_VOLUME_VIEW_CLOUD_MAP_ACCEL << 1) // only compute transmittance for the cloud portion
-#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_GET_SAMPLE        (PATH_TRACER_VOLUME_VIEW_CLOUD_MAP_ACCEL << 2) // perform RIS sampling for a scatter location (else do transmittance/emission/alpha calc only)
-#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_IS_CAMERA_RAY     (PATH_TRACER_VOLUME_VIEW_CLOUD_MAP_ACCEL << 3) // this is a camera ray (so apply holdouts if enabled)
-
-
-#define CLOUD_CALLABLE_SHADERS_PER_POINT 0 // TODO: remove the per-point codepath
+#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE     (PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE << 1) // only compute transmittance for the cloud portion
+#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_GET_SAMPLE        (PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE << 2) // perform RIS sampling for a scatter location (else do transmittance/emission/alpha calc only)
+#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_IS_CAMERA_RAY     (PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE << 3) // this is a camera ray (so apply holdouts if enabled)
 
 
 // Constants related to debugging

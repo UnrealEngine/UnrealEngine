@@ -431,34 +431,7 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		PackedData[8] = asuint(SceneZ);
 	}
 
-
-#if CLOUD_CALLABLE_SHADERS_PER_POINT
-	// Volumetric callable shaders -- used when calling per point
-	void SetVolumetricCallableShaderInput(float3 TranslatedWorldPos, float CloudHeightKm)
-	{
-		PackedData[0] = asuint(TranslatedWorldPos.x);
-		PackedData[1] = asuint(TranslatedWorldPos.y);
-		PackedData[2] = asuint(TranslatedWorldPos.z);
-		PackedData[3] = asuint(CloudHeightKm);
-	}
-	float3 GetVolumetricCallableShaderInputTranslatedWorldPos()
-	{
-		return float3(asfloat(PackedData[0]), asfloat(PackedData[1]), asfloat(PackedData[2]));
-	}
-	float GetVolumetricCallableShaderInputCloudHeightKm() { return asfloat(PackedData[3]); }
-
-	void SetVolumetricCallableShaderOutput(uint4 Data)
-	{
-		PackedData[0] = Data.x;
-		PackedData[1] = Data.y;
-		PackedData[2] = Data.z;
-		PackedData[3] = Data.w;
-	}
-
-	uint4 GetVolumetricCallableShaderOutput() { return uint4(PackedData[0], PackedData[1], PackedData[2], PackedData[3]); }
-
-#else
-
+#if PATH_TRACER_USE_CLOUD_SHADER
 	// Volumetric callable shaders
 	void SetVolumetricCallableShaderInput(float3 Origin, float3 Direction, float TMin, float TMax, RandomSequence RandSeq, uint Flags, float3 Throughput, float CloudDensity)
 	{
@@ -484,7 +457,6 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		PackedData[14] = asuint(SurfaceContext.RandSample);
 	}
 
-#if !COMPUTESHADER  // FRayDesc only defined for non compute shaders or inline ray tracing
 	FRayDesc GetVolumetricCallableShaderInputRay()
 	{
 		FRayDesc Ray;
@@ -494,7 +466,6 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		Ray.TMax      = asfloat(PackedData[0]);
 		return Ray;
 	}
-#endif
 
 	RandomSequence GetVolumetricCallableShaderInputRandSequence()
 	{
@@ -606,7 +577,7 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		return asfloat(PackedData[12]);
 	}
 
-#endif 
+#endif // PATH_TRACER_USE_CLOUD_SHADER
 
 #endif // IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_GPULIGHTMASS)
 };
