@@ -419,9 +419,10 @@ public:
 /**
  *
  * Concatenates two strings together to make a new string
+ * DEPRECATED - use new version of the same node
  *
  */
-USTRUCT()
+USTRUCT(meta = (Deprecated = "5.6"))
 struct FStringAppendDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -447,6 +448,43 @@ public:
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
+};
+
+/**
+ *
+ * Concatenates strings together to make a new string
+ *
+ */
+USTRUCT()
+struct FStringAppendDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FStringAppendDataflowNode_v2, "StringAppend", "Utilities|String", "")
+
+private:
+	UPROPERTY()
+	TArray<FDataflowStringConvertibleTypes> Inputs;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FString String = FString("");
+
+	//~ Begin FDataflowNode interface
+	virtual TArray<UE::Dataflow::FPin> AddPins() override;
+	virtual bool CanAddPin() const override;
+	virtual bool CanRemovePin() const override;
+	virtual TArray<UE::Dataflow::FPin> GetPinsToRemove() const override;
+	virtual void OnPinRemoved(const UE::Dataflow::FPin& Pin) override;
+	virtual void PostSerialize(const FArchive& Ar) override;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowNode interface
+
+	UE::Dataflow::TConnectionReference<FDataflowStringConvertibleTypes> GetConnectionReference(int32 Index) const;
+
+	static constexpr int32 NumOtherInputs = 0; // No other inputs
+	static constexpr int32 NumInitialVariableInputs = 2;
+
+public:
+	FStringAppendDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
 /**
