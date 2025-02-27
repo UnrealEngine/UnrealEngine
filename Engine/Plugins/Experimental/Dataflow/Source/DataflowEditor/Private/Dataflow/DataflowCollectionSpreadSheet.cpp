@@ -45,10 +45,10 @@ void FDataflowCollectionSpreadSheet::UpdateViewData()
 								FName Name = Output->GetName();
 								FName Type = Output->GetType();
 
-								if (Output->GetType() == "FManagedArrayCollection" && !Output->IsAnyType())
+								if (Output->GetType() == "FManagedArrayCollection")
 								{
-									const FManagedArrayCollection& Value = Output->GetValue<FManagedArrayCollection>(*Context, FManagedArrayCollection());
-
+									const FManagedArrayCollection DefaultCollection;
+									const FManagedArrayCollection& Value = Output->ReadValue(*Context, DefaultCollection);
 									CollectionSpreadSheet->GetCollectionTable()->GetCollectionInfoMap().Add(Name.ToString(), { Value });
 								}
 							}

@@ -55,19 +55,22 @@ void FDataflowSelectionView::UpdateViewData()
 
 								if (Output->GetType() == "FDataflowTransformSelection")
 								{
-									const FDataflowTransformSelection& Value = Output->GetValue<FDataflowTransformSelection>(*Context, FDataflowTransformSelection());
+									const FDataflowTransformSelection DefaultTransformSelection;
+									const FDataflowTransformSelection& Value = Output->ReadValue(*Context, DefaultTransformSelection);
 
 									SelectionView->GetSelectionTable()->GetSelectionInfoMap().Add(Name.ToString(), { Type.ToString(), TBitArray<>(Value.GetBitArray()) });
 								}
 								else if (Output->GetType() == "FDataflowVertexSelection")
 								{
-									const FDataflowVertexSelection& Value = Output->GetValue<FDataflowVertexSelection>(*Context, FDataflowVertexSelection());
+									const FDataflowVertexSelection DefaultVertexSelection;
+									const FDataflowVertexSelection& Value = Output->ReadValue(*Context, DefaultVertexSelection);
 
 									SelectionView->GetSelectionTable()->GetSelectionInfoMap().Add(Name.ToString(), { Type.ToString(), TBitArray<>(Value.GetBitArray()) });
 								}
 								else if (Output->GetType() == "FDataflowFaceSelection")
 								{
-									const FDataflowFaceSelection& Value = Output->GetValue<FDataflowFaceSelection>(*Context, FDataflowFaceSelection());
+									const FDataflowFaceSelection DefaultFaceSelection;
+									const FDataflowFaceSelection& Value = Output->ReadValue(*Context, DefaultFaceSelection);
 
 									SelectionView->GetSelectionTable()->GetSelectionInfoMap().Add(Name.ToString(), { Type.ToString(), TBitArray<>(Value.GetBitArray()) });
 								}

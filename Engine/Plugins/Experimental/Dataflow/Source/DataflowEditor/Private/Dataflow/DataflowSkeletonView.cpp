@@ -90,8 +90,8 @@ void FDataflowSkeletonView::UpdateViewData()
 					{
 						if (TSharedPtr<UE::Dataflow::FEngineContext> Context = SkeletalContent->GetDataflowContext())
 						{
-							FManagedArrayCollection DefaultCollection;
-							const FManagedArrayCollection& Result = Output->GetValue(*Context, DefaultCollection);
+							const FManagedArrayCollection DefaultCollection;
+							const FManagedArrayCollection& Result = Output->ReadValue(*Context, DefaultCollection);
 
 							FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton(Result, Skeleton, CollectionIndexRemap);
 						}
