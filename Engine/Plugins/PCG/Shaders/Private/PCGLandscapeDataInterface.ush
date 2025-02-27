@@ -1,47 +1,233 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-Texture2D {DataInterfaceName}_HeightTexture;
-SamplerState {DataInterfaceName}_HeightTextureSampler;
-float3 {DataInterfaceName}_HeightTextureLWCTile;
-float4x4 {DataInterfaceName}_HeightTextureWorldToUvTransform;
-float4 {DataInterfaceName}_HeightTextureUvScaleBias;
-float2 {DataInterfaceName}_HeightTextureWorldGridSize;
-float3 {DataInterfaceName}_SystemLWCTile;
+#define NUM_VIRTUALTEXTURE_SAMPLES 1
+// Workaround for unbound View uniform buffer. This pattern is used elsewhere in the engine as well.
+#define VT_DISABLE_VIEW_UNIFORM_BUFFER 1
 
-float2 GetHeightTextureUv_{DataInterfaceName}(float3 InWorldPos)
+#include "/Engine/Private/VirtualTextureCommon.ush"
+#include "/Engine/Private/Landscape/LandscapeCommon.ush"
+
+// Mirrored from FPCGLandscapeDataProviderProxy::ENormalUnpackType
+#define VIRTUAL_TEXTURE_UNPACK_NORMAL_NONE 0
+#define VIRTUAL_TEXTURE_UNPACK_NORMAL_BC3BC3 1
+#define VIRTUAL_TEXTURE_UNPACK_NORMAL_BC5BC1 2
+#define VIRTUAL_TEXTURE_UNPACK_NORMAL_B5G6R5 3
+
+// Height RVT
+Texture2D			{DataInterfaceName}_HeightVirtualTexture;
+Texture2D<uint4>	{DataInterfaceName}_HeightVirtualTexturePageTable;
+SamplerState		{DataInterfaceName}_HeightVirtualTextureSampler;
+float3				{DataInterfaceName}_HeightVirtualTextureLWCTile;
+float4x4			{DataInterfaceName}_HeightVirtualTextureWorldToUvTransform;
+uint				{DataInterfaceName}_HeightVirtualTextureEnabled;
+uint4				{DataInterfaceName}_HeightVirtualTexturePackedUniform0;
+uint4				{DataInterfaceName}_HeightVirtualTexturePackedUniform1;
+uint4				{DataInterfaceName}_HeightVirtualTextureUniforms;
+
+// Normal RVT
+Texture2D			{DataInterfaceName}_NormalVirtualTexture0;
+Texture2D			{DataInterfaceName}_NormalVirtualTexture1;
+Texture2D<uint4>	{DataInterfaceName}_NormalVirtualTexturePageTable;
+SamplerState		{DataInterfaceName}_NormalVirtualTexture0Sampler;
+SamplerState		{DataInterfaceName}_NormalVirtualTexture1Sampler;
+float3				{DataInterfaceName}_NormalVirtualTextureLWCTile;
+float4x4			{DataInterfaceName}_NormalVirtualTextureWorldToUvTransform;
+uint4				{DataInterfaceName}_NormalVirtualTexturePackedUniform0;
+uint4				{DataInterfaceName}_NormalVirtualTexturePackedUniform1;
+uint4				{DataInterfaceName}_NormalVirtualTextureUniforms0;
+uint4				{DataInterfaceName}_NormalVirtualTextureUniforms1;
+int					{DataInterfaceName}_NormalVirtualTextureUnpackMode;
+uint				{DataInterfaceName}_NormalVirtualTextureEnabled;
+
+// Base Color RVT
+Texture2D			{DataInterfaceName}_BaseColorVirtualTexture;
+Texture2D<uint4>	{DataInterfaceName}_BaseColorVirtualTexturePageTable;
+SamplerState		{DataInterfaceName}_BaseColorVirtualTextureSampler;
+float3				{DataInterfaceName}_BaseColorVirtualTextureLWCTile;
+float4x4			{DataInterfaceName}_BaseColorVirtualTextureWorldToUvTransform;
+uint				{DataInterfaceName}_BaseColorVirtualTextureUnpackSRGB;
+uint				{DataInterfaceName}_BaseColorVirtualTextureUnpackYCoCg;
+uint				{DataInterfaceName}_BaseColorVirtualTextureEnabled;
+uint4				{DataInterfaceName}_BaseColorVirtualTexturePackedUniform0;
+uint4				{DataInterfaceName}_BaseColorVirtualTexturePackedUniform1;
+uint4				{DataInterfaceName}_BaseColorVirtualTextureUniforms;
+
+// Collision based height texture
+Texture2D			{DataInterfaceName}_CollisionHeightTexture;
+SamplerState		{DataInterfaceName}_CollisionHeightTextureSampler;
+uint				{DataInterfaceName}_CollisionHeightTextureEnabled;
+float3				{DataInterfaceName}_CollisionHeightTextureLWCTile;
+float4x4			{DataInterfaceName}_CollisionHeightTextureWorldToUvTransform;
+float4x4			{DataInterfaceName}_CollisionHeightTextureUvToWorldTransform;
+float4				{DataInterfaceName}_CollisionHeightTextureUvScaleBias;
+int2				{DataInterfaceName}_CollisionHeightTextureDimension;
+
+// Misc parameters
+float2				{DataInterfaceName}_LandscapeGridSize;
+
+float2 GetCollisionHeightTextureUv_{DataInterfaceName}(float3 InWorldPos)
 {
-	const FLWCVector4 LwcWorldPos = MakeLWCVector4({DataInterfaceName}_SystemLWCTile, float4(InWorldPos, 1.0f));
-	const FLWCInverseMatrix LwcWorldToUv = MakeLWCInverseMatrix({DataInterfaceName}_HeightTextureLWCTile, {DataInterfaceName}_HeightTextureWorldToUvTransform);
+	// @todo_pcg: Support LWC landscape sampling
+	const float3 LWCTile = (float3)0;
+	const FLWCVector4 LwcWorldPos = MakeLWCVector4(LWCTile, float4(InWorldPos, 1.0f));
+	const FLWCInverseMatrix LwcWorldToUv = MakeLWCInverseMatrix({DataInterfaceName}_CollisionHeightTextureLWCTile, {DataInterfaceName}_CollisionHeightTextureWorldToUvTransform);
 
 	float2 Uv = LWCMultiply(LwcWorldPos, LwcWorldToUv).xy;
-	Uv = Uv * {DataInterfaceName}_HeightTextureUvScaleBias.xy + {DataInterfaceName}_HeightTextureUvScaleBias.zw;
+	Uv = Uv * {DataInterfaceName}_CollisionHeightTextureUvScaleBias.xy + {DataInterfaceName}_CollisionHeightTextureUvScaleBias.zw;
 
 	return Uv;
 }
 
 float GetHeight_{DataInterfaceName}(float3 InWorldPos)
 {
-	const float2 Uv = GetHeightTextureUv_{DataInterfaceName}(InWorldPos);
+	if ({DataInterfaceName}_HeightVirtualTextureEnabled != 0)
+	{
+		const float3 UnpackHeightOrigin = {DataInterfaceName}_HeightVirtualTextureWorldToUvTransform[0].xyz;
+		const float3 UnpackHeightU = {DataInterfaceName}_HeightVirtualTextureWorldToUvTransform[1].xyz;
+		const float3 UnpackHeightV = {DataInterfaceName}_HeightVirtualTextureWorldToUvTransform[2].xyz;
+		const float2 UnpackHeightScaleBias = {DataInterfaceName}_HeightVirtualTextureWorldToUvTransform[3].xy;
+		const float3 LWCTile = (float3)0;
 
-	return {DataInterfaceName}_HeightTexture.SampleLevel({DataInterfaceName}_HeightTextureSampler, Uv, 0).x;
+		const FDFVector3 LwcWorldPos = DFFromTileOffset_Hack(MakeLWCVector3(LWCTile, InWorldPos));
+		const FDFVector3 LwcHeightOrigin = DFFromTileOffset_Hack(MakeLWCVector3({DataInterfaceName}_HeightVirtualTextureLWCTile, UnpackHeightOrigin));
+		const float2 SampleUv = VirtualTextureWorldToUV(LwcWorldPos, LwcHeightOrigin, UnpackHeightU, UnpackHeightV);
+
+		VTPageTableResult PageTable = TextureLoadVirtualPageTableLevel(
+			{DataInterfaceName}_HeightVirtualTexturePageTable,
+			VTPageTableUniform_Unpack({DataInterfaceName}_HeightVirtualTexturePackedUniform0, {DataInterfaceName}_HeightVirtualTexturePackedUniform1),
+			SampleUv,
+			VTADDRESSMODE_CLAMP,
+			VTADDRESSMODE_CLAMP,
+			0.0f);
+
+		const float4 PackedValue = TextureVirtualSample(
+			{DataInterfaceName}_HeightVirtualTexture,
+			{DataInterfaceName}_HeightVirtualTextureSampler,
+			PageTable,
+			0,
+			VTUniform_Unpack({DataInterfaceName}_HeightVirtualTextureUniforms));
+
+		return VirtualTextureUnpackHeight(PackedValue, UnpackHeightScaleBias);
+	}
+	else if ({DataInterfaceName}_CollisionHeightTextureEnabled != 0)
+	{
+		const float2 Uv = GetCollisionHeightTextureUv_{DataInterfaceName}(InWorldPos);
+		return {DataInterfaceName}_CollisionHeightTexture.SampleLevel({DataInterfaceName}_CollisionHeightTextureSampler, Uv, 0).x;
+	}
+
+	return InWorldPos.z;
 }
 
 float3 GetNormal_{DataInterfaceName}(float3 InWorldPos)
 {
+	if ({DataInterfaceName}_NormalVirtualTextureEnabled != 0)
+	{
+		const float3 UnpackNormalOrigin = {DataInterfaceName}_NormalVirtualTextureWorldToUvTransform[0].xyz;
+		const float3 UnpackNormalU = {DataInterfaceName}_NormalVirtualTextureWorldToUvTransform[1].xyz;
+		const float3 UnpackNormalV = {DataInterfaceName}_NormalVirtualTextureWorldToUvTransform[2].xyz;
+		const float3 LWCTile = (float3)0;
+
+		const FDFVector3 LwcWorldPos = DFFromTileOffset_Hack(MakeLWCVector3(LWCTile, InWorldPos));
+		const FDFVector3 LwcNormalOrigin = DFFromTileOffset_Hack(MakeLWCVector3({DataInterfaceName}_NormalVirtualTextureLWCTile, UnpackNormalOrigin));
+		const float2 SampleUv = VirtualTextureWorldToUV(LwcWorldPos, LwcNormalOrigin, UnpackNormalU, UnpackNormalV);
+
+		VTPageTableResult PageTable = TextureLoadVirtualPageTableLevel(
+			{DataInterfaceName}_NormalVirtualTexturePageTable,
+			VTPageTableUniform_Unpack({DataInterfaceName}_NormalVirtualTexturePackedUniform0, {DataInterfaceName}_NormalVirtualTexturePackedUniform1),
+			SampleUv,
+			VTADDRESSMODE_CLAMP,
+			VTADDRESSMODE_CLAMP,
+			0.0f);
+
+		const float4 PackedValue0 = TextureVirtualSample(
+			{DataInterfaceName}_NormalVirtualTexture0,
+			{DataInterfaceName}_NormalVirtualTexture0Sampler,
+			PageTable,
+			0,
+			VTUniform_Unpack({DataInterfaceName}_NormalVirtualTextureUniforms0));
+
+		const float4 PackedValue1 = TextureVirtualSample(
+			{DataInterfaceName}_NormalVirtualTexture1,
+			{DataInterfaceName}_NormalVirtualTexture1Sampler,
+			PageTable,
+			0,
+			VTUniform_Unpack({DataInterfaceName}_NormalVirtualTextureUniforms1));
+
+		if ({DataInterfaceName}_NormalVirtualTextureUnpackMode == VIRTUAL_TEXTURE_UNPACK_NORMAL_BC3BC3)
+		{
+			return VirtualTextureUnpackNormalBC3BC3(PackedValue0, PackedValue1);
+		}
+		else if ({DataInterfaceName}_NormalVirtualTextureUnpackMode == VIRTUAL_TEXTURE_UNPACK_NORMAL_BC5BC1)
+		{
+			return VirtualTextureUnpackNormalBC5BC1(PackedValue0, PackedValue1);
+		}
+		else if ({DataInterfaceName}_NormalVirtualTextureUnpackMode == VIRTUAL_TEXTURE_UNPACK_NORMAL_B5G6R5)
+		{
+			return VirtualTextureUnpackNormalBGR565(PackedValue1);
+		}
+	}
+
 	float3 Pos1 = InWorldPos;
-	float3 Pos2 = InWorldPos + float3(0, {DataInterfaceName}_HeightTextureWorldGridSize.y, 0);
-	float3 Pos3 = InWorldPos + float3({DataInterfaceName}_HeightTextureWorldGridSize.x, 0, 0);
+	float3 Pos2 = InWorldPos + float3(0.0f, {DataInterfaceName}_LandscapeGridSize.y, 0.0f);
+	float3 Pos3 = InWorldPos + float3({DataInterfaceName}_LandscapeGridSize.x, 0.0f, 0.0f);
 
-	const float2 Uv1 = GetHeightTextureUv_{DataInterfaceName}(Pos1);
-	const float2 Uv2 = GetHeightTextureUv_{DataInterfaceName}(Pos2);
-	const float2 Uv3 = GetHeightTextureUv_{DataInterfaceName}(Pos3);
-
-	Pos1.z = {DataInterfaceName}_HeightTexture.SampleLevel({DataInterfaceName}_HeightTextureSampler, Uv1, 0).x;
-	Pos2.z = {DataInterfaceName}_HeightTexture.SampleLevel({DataInterfaceName}_HeightTextureSampler, Uv2, 0).x;
-	Pos3.z = {DataInterfaceName}_HeightTexture.SampleLevel({DataInterfaceName}_HeightTextureSampler, Uv3, 0).x;
+	Pos1.z = GetHeight_{DataInterfaceName}(Pos1);
+	Pos2.z = GetHeight_{DataInterfaceName}(Pos2);
+	Pos3.z = GetHeight_{DataInterfaceName}(Pos3);
 
 	const float3 DeltaX = Pos2 - Pos1;
 	const float3 DeltaY = Pos3 - Pos1;
 
 	return normalize(cross(DeltaY, DeltaX));
+
 }
+
+float3 GetBaseColor_{DataInterfaceName}(float3 InWorldPos)
+{
+	if ({DataInterfaceName}_BaseColorVirtualTextureEnabled != 0)
+	{
+		const float3 UnpackBaseColorOrigin = {DataInterfaceName}_BaseColorVirtualTextureWorldToUvTransform[0].xyz;
+		const float3 UnpackBaseColorU = {DataInterfaceName}_BaseColorVirtualTextureWorldToUvTransform[1].xyz;
+		const float3 UnpackBaseColorV = {DataInterfaceName}_BaseColorVirtualTextureWorldToUvTransform[2].xyz;
+		const float3 LWCTile = (float3)0;
+
+		const FDFVector3 LwcWorldPos = DFFromTileOffset_Hack(MakeLWCVector3(LWCTile, InWorldPos));
+		const FDFVector3 LwcBaseColorOrigin = DFFromTileOffset_Hack(MakeLWCVector3({DataInterfaceName}_BaseColorVirtualTextureLWCTile, UnpackBaseColorOrigin));
+		const float2 SampleUv = VirtualTextureWorldToUV(LwcWorldPos, LwcBaseColorOrigin, UnpackBaseColorU, UnpackBaseColorV);
+
+		VTPageTableResult PageTable = TextureLoadVirtualPageTableLevel(
+			{DataInterfaceName}_BaseColorVirtualTexturePageTable,
+			VTPageTableUniform_Unpack({DataInterfaceName}_BaseColorVirtualTexturePackedUniform0, {DataInterfaceName}_BaseColorVirtualTexturePackedUniform1),
+			SampleUv,
+			VTADDRESSMODE_CLAMP,
+			VTADDRESSMODE_CLAMP,
+			0.0f);
+
+		const float4 PackedValue = TextureVirtualSample(
+			{DataInterfaceName}_BaseColorVirtualTexture,
+			{DataInterfaceName}_BaseColorVirtualTextureSampler,
+			PageTable,
+			0,
+			VTUniform_Unpack({DataInterfaceName}_BaseColorVirtualTextureUniforms));
+
+		if ({DataInterfaceName}_BaseColorVirtualTextureUnpackSRGB)
+		{
+			return VirtualTextureUnpackBaseColorSRGB(PackedValue);
+		}
+		else if ({DataInterfaceName}_BaseColorVirtualTextureUnpackYCoCg)
+		{
+			return VirtualTextureUnpackBaseColorYCoCg(PackedValue);
+		}
+		else
+		{
+			return PackedValue.rgb;
+		}
+	}
+
+	return (float3)0.0f;
+}
+
+#undef VIRTUAL_TEXTURE_UNPACK_NORMAL_NONE
+#undef VIRTUAL_TEXTURE_UNPACK_NORMAL_BC3BC3
+#undef VIRTUAL_TEXTURE_UNPACK_NORMAL_BC5BC1
+#undef VIRTUAL_TEXTURE_UNPACK_NORMAL_B5G6R5

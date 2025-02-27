@@ -512,7 +512,8 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 
 		InputDeclarations += FString::Format(TEXT(
 			"float {0}_GetHeight(float3 WorldPos);\n"
-			"float3 {0}_GetNormal(float3 WorldPos);\n"),
+			"float3 {0}_GetNormal(float3 WorldPos);\n"
+			"float3 {0}_GetBaseColor(float3 WorldPos);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : LandscapeDataPins[0] });
 
 		InputDeclarations += TEXT("\n");

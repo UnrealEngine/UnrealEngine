@@ -22,6 +22,7 @@
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "Containers/ResourceArray.h"
 #include "Misc/LargeWorldRenderPosition.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGLandscapeDataInterface)
 
@@ -85,9 +86,9 @@ FPCGLandscapeResource::FPCGLandscapeResource(const FResourceKey& InKey)
 	const FIntPoint CaptureVertexSpan = CaptureQuadSpan + FIntPoint(1, 1);
 	const int32 SampleCount = CaptureVertexSpan.X * CaptureVertexSpan.Y;
 
-	LandscapeTextures = new FPCGLandscapeTextureResource(CaptureVertexSpan);
+	LandscapeTexture = new FPCGLandscapeTextureResource(CaptureVertexSpan);
 
-	TArray<float>* HeightValues = ResourceKey.bIncludesHeight ? &LandscapeTextures->EditHeightValues(SampleCount) : nullptr;
+	TArray<float>* HeightValues = &LandscapeTexture->EditHeightValues(SampleCount);
 
 	const FIntPoint RegionVertexBase = ResourceKey.MinCaptureRegion * ComponentQuadCount;
 
@@ -129,16 +130,14 @@ FPCGLandscapeResource::FPCGLandscapeResource(const FResourceKey& InKey)
 
 	ActorToWorldTransform = LandscapeTransform.ToMatrixWithScale();
 	WorldToActorTransform = ActorToWorldTransform.Inverse();
-	TextureWorldGridSize = FVector2D(ResourceKey.Source->GetTransform().GetScale3D());
 }
 
 FPCGLandscapeResource::~FPCGLandscapeResource()
 {
-	if (LandscapeTextures)
+	if (LandscapeTexture)
 	{
-		// Release the LandscapeTextures resource handle on the RHI and clear the pointer.
-
-		ENQUEUE_RENDER_COMMAND(BeginDestroyCommand)([RT_Resource = LandscapeTextures](FRHICommandListImmediate& RHICmdList)
+		// Release the LandscapeTexture resource handle on the RHI and clear the pointer.
+		ENQUEUE_RENDER_COMMAND(BeginDestroyCommand)([RT_Resource = LandscapeTexture](FRHICommandListImmediate& RHICmdList)
 		{
 			check(RT_Resource);
 			RT_Resource->ReleaseResource();
@@ -151,7 +150,7 @@ FPCGLandscapeResource::~FPCGLandscapeResource()
 			});
 		});
 
-		LandscapeTextures = nullptr;
+		LandscapeTexture = nullptr;
 	}
 }
 
@@ -160,24 +159,71 @@ void UPCGLandscapeDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefini
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("GetHeight"))
 		.AddReturnType(EShaderFundamentalType::Float)
-		.AddParam(EShaderFundamentalType::Float, 3);
+		.AddParam(EShaderFundamentalType::Float, 3); // InWorldPos
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("GetNormal"))
 		.AddReturnType(EShaderFundamentalType::Float, 3)
-		.AddParam(EShaderFundamentalType::Float, 3);
+		.AddParam(EShaderFundamentalType::Float, 3); // InWorldPos
 
-	// TODO: Color, PhysicalMaterialIndex, etc.
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("GetBaseColor"))
+		.AddReturnType(EShaderFundamentalType::Float, 3)
+		.AddParam(EShaderFundamentalType::Float, 3); // InWorldPos
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGLandscapeDataInterfaceParameters,)
-	SHADER_PARAMETER_TEXTURE(Texture2D, HeightTexture)
-	SHADER_PARAMETER_SAMPLER(SamplerState, HeightTextureSampler)
-	SHADER_PARAMETER(FVector3f, HeightTextureLWCTile)
-	SHADER_PARAMETER(FMatrix44f, HeightTextureWorldToUvTransform)
-	SHADER_PARAMETER(FVector4f, HeightTextureUvScaleBias)
-	SHADER_PARAMETER(FVector2f, HeightTextureWorldGridSize)
-	SHADER_PARAMETER(FVector3f, SystemLWCTile)
+	// Height RVT
+	SHADER_PARAMETER_SRV(Texture2D,				HeightVirtualTexture)
+	SHADER_PARAMETER_TEXTURE(Texture2D<uint4>,	HeightVirtualTexturePageTable)
+	SHADER_PARAMETER_SAMPLER(SamplerState,		HeightVirtualTextureSampler)
+	SHADER_PARAMETER(FVector3f,					HeightVirtualTextureLWCTile)
+	SHADER_PARAMETER(FMatrix44f,				HeightVirtualTextureWorldToUvTransform)
+	SHADER_PARAMETER(uint32,					HeightVirtualTextureEnabled)
+	SHADER_PARAMETER(FUintVector4,				HeightVirtualTexturePackedUniform0)
+	SHADER_PARAMETER(FUintVector4,				HeightVirtualTexturePackedUniform1)
+	SHADER_PARAMETER(FUintVector4,				HeightVirtualTextureUniforms)
+
+	// Normal RVT
+	SHADER_PARAMETER_SRV(Texture2D,				NormalVirtualTexture0)
+	SHADER_PARAMETER_SRV(Texture2D,				NormalVirtualTexture1)
+	SHADER_PARAMETER_TEXTURE(Texture2D<uint4>,	NormalVirtualTexturePageTable)
+	SHADER_PARAMETER_SAMPLER(SamplerState,		NormalVirtualTexture0Sampler)
+	SHADER_PARAMETER_SAMPLER(SamplerState,		NormalVirtualTexture1Sampler)
+	SHADER_PARAMETER(FVector3f,					NormalVirtualTextureLWCTile)
+	SHADER_PARAMETER(FMatrix44f,				NormalVirtualTextureWorldToUvTransform)
+	SHADER_PARAMETER(FUintVector4,				NormalVirtualTexturePackedUniform0)
+	SHADER_PARAMETER(FUintVector4,				NormalVirtualTexturePackedUniform1)
+	SHADER_PARAMETER(FUintVector4,				NormalVirtualTextureUniforms0)
+	SHADER_PARAMETER(FUintVector4,				NormalVirtualTextureUniforms1)
+	SHADER_PARAMETER(int32,						NormalVirtualTextureUnpackMode)
+	SHADER_PARAMETER(uint32,					NormalVirtualTextureEnabled)
+
+	// Base Color RVT
+	SHADER_PARAMETER_SRV(Texture2D,				BaseColorVirtualTexture)
+	SHADER_PARAMETER_TEXTURE(Texture2D<uint4>,	BaseColorVirtualTexturePageTable)
+	SHADER_PARAMETER_SAMPLER(SamplerState,		BaseColorVirtualTextureSampler)
+	SHADER_PARAMETER(FVector3f,					BaseColorVirtualTextureLWCTile)
+	SHADER_PARAMETER(FMatrix44f,				BaseColorVirtualTextureWorldToUvTransform)
+	SHADER_PARAMETER(uint32,					BaseColorVirtualTextureUnpackSRGB)
+	SHADER_PARAMETER(uint32,					BaseColorVirtualTextureUnpackYCoCg)
+	SHADER_PARAMETER(uint32,					BaseColorVirtualTextureEnabled)
+	SHADER_PARAMETER(FUintVector4,				BaseColorVirtualTexturePackedUniform0)
+	SHADER_PARAMETER(FUintVector4,				BaseColorVirtualTexturePackedUniform1)
+	SHADER_PARAMETER(FUintVector4,				BaseColorVirtualTextureUniforms)
+
+	// Collision based height texture
+	SHADER_PARAMETER_TEXTURE(Texture2D,			CollisionHeightTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState,		CollisionHeightTextureSampler)
+	SHADER_PARAMETER(uint32,					CollisionHeightTextureEnabled)
+	SHADER_PARAMETER(FVector3f,					CollisionHeightTextureLWCTile)
+	SHADER_PARAMETER(FMatrix44f,				CollisionHeightTextureWorldToUvTransform)
+	SHADER_PARAMETER(FMatrix44f,				CollisionHeightTextureUvToWorldTransform)
+	SHADER_PARAMETER(FVector4f,					CollisionHeightTextureUvScaleBias)
+	SHADER_PARAMETER(FIntPoint,					CollisionHeightTextureDimension)
+
+	// Misc parameters
+	SHADER_PARAMETER(FVector2f,					LandscapeGridSize)
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGLandscapeDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -280,10 +326,104 @@ void UPCGLandscapeDataProvider::Initialize(const UComputeDataInterface* InDataIn
 
 void UPCGLandscapeDataProvider::InitFromLandscape(ALandscape* InLandscape, const FBox& Bounds)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataProvider::Init);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataProvider::InitFromLandscape);
 	check(IsInGameThread());
 
-	const ULandscapeInfo* LandscapeInfo = InLandscape ? InLandscape->GetLandscapeInfo() : nullptr;
+	if (!ensure(InLandscape))
+	{
+		return;
+	}
+
+	InitializeRuntimeVirtualTextures(InLandscape);
+
+	// If the height can't be accessed via RVT, build a physics based height texture instead.
+	if (!HeightVirtualTexture)
+	{
+		InitializeLandscapeResource(InLandscape, Bounds);
+	}
+
+	LandscapeGridSize = FVector2D(InLandscape->GetTransform().GetScale3D());
+}
+
+void UPCGLandscapeDataProvider::InitializeRuntimeVirtualTextures(ALandscape* InLandscape)
+{
+	check(InLandscape);
+
+	int32 BaseColorVirtualTextureIndex = INDEX_NONE;
+	int32 HeightVirtualTextureIndex = INDEX_NONE;
+	int32 NormalVirtualTextureIndex = INDEX_NONE;
+
+	// Only worry about virtual textures if our current platform supports them.
+	if (UseVirtualTexturing(GMaxRHIShaderPlatform))
+	{
+		const int32 RuntimeVirtualTextureCount = InLandscape->RuntimeVirtualTextures.Num();
+		for (int32 TextureIndex = 0; TextureIndex < RuntimeVirtualTextureCount; ++TextureIndex)
+		{
+			if (const URuntimeVirtualTexture* RVT = InLandscape->RuntimeVirtualTextures[TextureIndex])
+			{
+				const ERuntimeVirtualTextureMaterialType VirtualMaterialType = RVT->GetMaterialType();
+
+				switch (VirtualMaterialType)
+				{
+				case ERuntimeVirtualTextureMaterialType::WorldHeight:
+					if (HeightVirtualTextureIndex == INDEX_NONE)
+					{
+						HeightVirtualTextureIndex = TextureIndex;
+					}
+					break;
+				case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness:
+				case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular:
+				case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
+				case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg:
+					if (NormalVirtualTextureIndex == INDEX_NONE)
+					{
+						NormalVirtualTextureIndex = TextureIndex;
+						NormalVirtualTextureMode = VirtualMaterialType;
+					}
+					// intentionally falling through to the BaseColor option
+				case ERuntimeVirtualTextureMaterialType::BaseColor:
+					if (BaseColorVirtualTextureIndex == INDEX_NONE)
+					{
+						BaseColorVirtualTextureIndex = TextureIndex;
+					}
+					break;
+				}
+
+				if (BaseColorVirtualTextureIndex == TextureIndex)
+				{
+					bBaseColorSRGB = RVT->IsLayerSRGB(0);
+
+					if (RVT->IsLayerYCoCg(0))
+					{
+						BaseColorVirtualTextureUnpackType = EPCGVirtualTextureBaseColorUnpackType::YCoCgUnpack;
+					}
+					else if (VirtualMaterialType == ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness)
+					{
+						BaseColorVirtualTextureUnpackType = EPCGVirtualTextureBaseColorUnpackType::SRGBUnpack;
+					}
+				}
+			}
+		}
+	}
+
+	BaseColorVirtualTexture = InLandscape->RuntimeVirtualTextures.IsValidIndex(BaseColorVirtualTextureIndex)
+		? BaseColorVirtualTexture = InLandscape->RuntimeVirtualTextures[BaseColorVirtualTextureIndex]
+		: nullptr;
+
+	HeightVirtualTexture = InLandscape->RuntimeVirtualTextures.IsValidIndex(HeightVirtualTextureIndex)
+		?  InLandscape->RuntimeVirtualTextures[HeightVirtualTextureIndex]
+		: nullptr;
+
+	NormalVirtualTexture = InLandscape->RuntimeVirtualTextures.IsValidIndex(NormalVirtualTextureIndex)
+		? InLandscape->RuntimeVirtualTextures[NormalVirtualTextureIndex]
+		: nullptr;
+}
+
+void UPCGLandscapeDataProvider::InitializeLandscapeResource(ALandscape* InLandscape, const FBox& Bounds)
+{
+	check(InLandscape);
+
+	const ULandscapeInfo* LandscapeInfo = InLandscape->GetLandscapeInfo();
 
 	if (!ensure(LandscapeInfo))
 	{
@@ -339,7 +479,6 @@ void UPCGLandscapeDataProvider::InitFromLandscape(ALandscape* InLandscape, const
 	Key.CapturedRegions.Reserve(MaxRegionCount);
 	Key.MinCaptureRegion = FIntPoint(TNumericLimits<int32>::Max(), TNumericLimits<int32>::Max());
 	Key.MaxCaptureRegion = FIntPoint(TNumericLimits<int32>::Min(), TNumericLimits<int32>::Min());
-	Key.bIncludesHeight = true;
 
 	auto AddRegion = [&](const FIntPoint& Region)
 	{
@@ -378,14 +517,152 @@ void UPCGLandscapeDataProvider::InitFromLandscape(ALandscape* InLandscape, const
 
 FComputeDataProviderRenderProxy* UPCGLandscapeDataProvider::GetRenderProxy()
 {
-	return new FPCGLandscapeDataProviderProxy(Resource);
+	return new FPCGLandscapeDataProviderProxy(
+		Resource,
+		BaseColorVirtualTexture,
+		HeightVirtualTexture,
+		NormalVirtualTexture,
+		bBaseColorSRGB,
+		BaseColorVirtualTextureUnpackType,
+		NormalVirtualTextureMode,
+		LandscapeGridSize);
 }
 
 void UPCGLandscapeDataProvider::Reset()
 {
+	BaseColorVirtualTexture = nullptr;
+	HeightVirtualTexture = nullptr;
+	NormalVirtualTexture = nullptr;
+
 	Resource.Reset();
+	bBaseColorSRGB = false;
+	BaseColorVirtualTextureUnpackType = EPCGVirtualTextureBaseColorUnpackType::None;
+	NormalVirtualTextureMode = ERuntimeVirtualTextureMaterialType::Count;
+	LandscapeGridSize = FVector2D(1.0f, 1.0f);
 
 	Super::Reset();
+}
+
+void FPCGLandscapeDataProviderProxy::FVirtualTextureLayer::Initialize(const URuntimeVirtualTexture* VirtualTexture, uint32 LayerIndex, bool bSRGB)
+{
+	Reset();
+
+	if (VirtualTexture && ::IsValid(VirtualTexture))
+	{
+		if (IAllocatedVirtualTexture* AllocatedTexture = VirtualTexture->GetAllocatedVirtualTexture())
+		{
+			if (FRHIShaderResourceView* PhysicalTextureSRV = AllocatedTexture->GetPhysicalTextureSRV(LayerIndex, bSRGB))
+			{
+				TextureSRV = PhysicalTextureSRV;
+				AllocatedTexture->GetPackedUniform(&TextureUniforms, LayerIndex);
+			}
+		}
+	}
+}
+
+void FPCGLandscapeDataProviderProxy::FVirtualTextureLayer::Reset()
+{
+	TextureSRV = nullptr;
+	TextureUniforms = FUintVector4(0, 0, 0, 0);
+}
+
+bool FPCGLandscapeDataProviderProxy::FVirtualTextureLayer::IsValid() const
+{
+	return TextureSRV.IsValid();
+}
+
+void FPCGLandscapeDataProviderProxy::FVirtualTexturePageTable::Initialize(const URuntimeVirtualTexture* VirtualTexture, uint32 PageTableIndex, bool bIncludeWorldToUv, bool bIncludeHeightUnpack)
+{
+	Reset();
+
+	if (VirtualTexture && ::IsValid(VirtualTexture))
+	{
+		if (IAllocatedVirtualTexture* AllocatedTexture = VirtualTexture->GetAllocatedVirtualTexture())
+		{
+			PageTableRef = AllocatedTexture->GetPageTableTexture(PageTableIndex);
+			if (PageTableRef.IsValid())
+			{
+				AllocatedTexture->GetPackedPageTableUniform(PageTableUniforms);
+
+				if (bIncludeWorldToUv)
+				{
+					WorldToUvParameters[0] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0);
+					WorldToUvParameters[1] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1);
+					WorldToUvParameters[2] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2);
+				}
+
+				if (bIncludeHeightUnpack)
+				{
+					WorldToUvParameters[3] = VirtualTexture->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldHeightUnpack);
+				}
+			}
+		}
+	}
+}
+
+void FPCGLandscapeDataProviderProxy::FVirtualTexturePageTable::Reset()
+{
+	PageTableRef = nullptr;
+	PageTableUniforms[0] = FUintVector4(0, 0, 0, 0);
+	PageTableUniforms[1] = FUintVector4(0, 0, 0, 0);
+	WorldToUvParameters[0] = FVector4::Zero();
+	WorldToUvParameters[1] = FVector4::Zero();
+	WorldToUvParameters[2] = FVector4::Zero();
+	WorldToUvParameters[3] = FVector4::Zero();
+}
+
+bool FPCGLandscapeDataProviderProxy::FVirtualTexturePageTable::IsValid() const
+{
+	return PageTableRef.IsValid();
+}
+
+FPCGLandscapeDataProviderProxy::FPCGLandscapeDataProviderProxy(
+	TSharedPtr<const FPCGLandscapeResource> InResource,
+	const URuntimeVirtualTexture* InBaseColorVirtualTexture,
+	const URuntimeVirtualTexture* InHeightVirtualTexture,
+	const URuntimeVirtualTexture* InNormalVirtualTexture,
+	bool bInBaseColorSRGB,
+	EPCGVirtualTextureBaseColorUnpackType InBaseColorVirtualTextureUnpackType,
+	ERuntimeVirtualTextureMaterialType InNormalVirtualTextureMode,
+	FVector2D InLandscapeGridSize)
+	: Resource(InResource)
+	, BaseColorVirtualTextureUnpackType(InBaseColorVirtualTextureUnpackType)
+	, LandscapeGridSize(InLandscapeGridSize)
+{
+	BaseColorVirtualLayer.Initialize(InBaseColorVirtualTexture, /*PageTableIndex=*/0, bInBaseColorSRGB);
+	BaseColorVirtualPage.Initialize(InBaseColorVirtualTexture, /*PageTableIndex=*/0, /*bIncludeWorldToUv=*/true, /*bIncludeHeightUnpack=*/false);
+
+	HeightVirtualLayer.Initialize(InHeightVirtualTexture, /*PageTableIndex=*/0, /*bSRGB=*/false);
+	HeightVirtualPage.Initialize(InHeightVirtualTexture, /*PageTableIndex=*/0, /*bIncludeWorldToUv=*/true, /*bIncludeHeightUnpack=*/true);
+
+	NormalVirtualPage.Initialize(InNormalVirtualTexture, /*PageTableIndex=*/0, /*bIncludeWorldToUv=*/true, /*bIncludeHeightUnpack=*/false);
+
+	switch (InNormalVirtualTextureMode)
+	{
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Roughness:
+		NormalVirtualLayer0.Initialize(InNormalVirtualTexture, /*PageTableIndex=*/0, /*bSRGB=*/false);
+		NormalVirtualLayer1.Initialize(InNormalVirtualTexture, /*PageTableIndex=*/1, /*bSRGB=*/false);
+		NormalUnpackMode = ENormalUnpackType::B5G6R5;
+		break;
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular:
+		NormalVirtualLayer0.Initialize(InNormalVirtualTexture, /*PageTableIndex=*/0, /*bSRGB=*/false);
+		NormalVirtualLayer1.Initialize(InNormalVirtualTexture, /*PageTableIndex=*/1, /*bSRGB=*/false);
+		NormalUnpackMode = ENormalUnpackType::BC3BC3;
+		break;
+
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
+	case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg:
+		NormalVirtualLayer0.Initialize(InNormalVirtualTexture, /*PageTableIndex=*/1, /*bSRGB=*/false);
+		NormalVirtualLayer1.Initialize(InNormalVirtualTexture, /*PageTableIndex=*/2, /*bSRGB=*/false);
+		NormalUnpackMode = ENormalUnpackType::BC5BC1;
+		break;
+	default:
+		NormalVirtualPage.Reset();
+		NormalVirtualLayer0.Reset();
+		NormalVirtualLayer1.Reset();
+		NormalUnpackMode = ENormalUnpackType::None;
+		break;
+	}
 }
 
 bool FPCGLandscapeDataProviderProxy::IsValid(FValidationData const& InValidationData) const
@@ -403,47 +680,213 @@ void FPCGLandscapeDataProviderProxy::GatherDispatchData(FDispatchData const& InD
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
-		FParameters& Parameters = ParameterArray[InvocationIndex];
-
-		// Set Samplers
-		FRHISamplerState* BilinearSamplerState = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		FRHISamplerState* PointClampedSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		Parameters.HeightTextureSampler = RHIPixelFormatHasCapabilities(EPixelFormat::PF_R32_FLOAT, EPixelFormatCapabilities::TextureFilterable) ? BilinearSamplerState : PointClampedSampler;
-
-		// Set Textures
-		FRHITexture* HeightTexture = (Resource && Resource->LandscapeTextures) ? Resource->LandscapeTextures->GetHeightTexture() : (FRHITexture*)GBlackTexture->TextureRHI;
-		check(HeightTexture);
-
-		// TODO: Bindless resources to handle multiple landscapes
-		Parameters.HeightTexture = HeightTexture;
-
-		if (Resource)
-		{
-			Parameters.HeightTextureLWCTile = Resource->LandscapeLWCTile;
-			Parameters.HeightTextureWorldToUvTransform = (FMatrix44f)Resource->WorldToActorTransform;
-			Parameters.HeightTextureUvScaleBias = (FVector4f)Resource->UvScaleBias;
-			Parameters.HeightTextureWorldGridSize = (FVector2f)Resource->TextureWorldGridSize;
-		}
-		else
-		{
-			Parameters.HeightTextureLWCTile = FVector3f::ZeroVector;
-			Parameters.HeightTextureWorldToUvTransform = (FMatrix44f)FMatrix::Identity;
-			Parameters.HeightTextureUvScaleBias = (FVector4f)FVector4(1.0f, 1.0f, 0.0f, 0.0f);
-			Parameters.HeightTextureWorldGridSize = (FVector2f)FVector2D(1.0f, 1.0f);
-		}
-
-		// System tile for LWC
-		FVector3f LWCTile(0, 0, 0); // Used to offset in LWC for precision, default to 0-vector for now.
-		Parameters.SystemLWCTile = LWCTile;
+		SetShaderParameters(ParameterArray[InvocationIndex]);
 	}
 }
 
 void FPCGLandscapeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
-	if (Resource && Resource->LandscapeTextures)
+	if (Resource && Resource->LandscapeTexture)
 	{
-		Resource->LandscapeTextures->InitResource(GraphBuilder.RHICmdList);
+		Resource->LandscapeTexture->InitResource(GraphBuilder.RHICmdList);
 	}
+}
+
+void FPCGLandscapeDataProviderProxy::SetShaderParameters(FParameters& OutShaderParameters)
+{
+	FRHISamplerState* BilinearSamplerState				= TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	FRHISamplerState* PointClampedSampler				= TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+	OutShaderParameters.BaseColorVirtualTextureSampler	= BilinearSamplerState;
+	OutShaderParameters.HeightVirtualTextureSampler		= BilinearSamplerState;
+	OutShaderParameters.NormalVirtualTexture0Sampler	= BilinearSamplerState;
+	OutShaderParameters.NormalVirtualTexture1Sampler	= BilinearSamplerState;
+	OutShaderParameters.CollisionHeightTextureSampler	= RHIPixelFormatHasCapabilities(EPixelFormat::PF_R32_FLOAT, EPixelFormatCapabilities::TextureFilterable) ? BilinearSamplerState : PointClampedSampler;
+
+	if (!SetBaseColorVirtualTextureParameters(OutShaderParameters))
+	{
+		SetBaseColorVirtualTextureParameters_Default(OutShaderParameters);
+	}
+
+	if (!SetHeightVirtualTextureParameters(OutShaderParameters))
+	{
+		SetHeightVirtualTextureParameters_Default(OutShaderParameters);
+	}
+
+	if (!SetNormalVirtualTextureParameters(OutShaderParameters))
+	{
+		SetNormalVirtualTextureParameters_Default(OutShaderParameters);
+	}
+
+	if (!SetCollisionHeightTextureParameters(OutShaderParameters))
+	{
+		SetCollisionHeightTextureParameters_Defaults(OutShaderParameters);
+	}
+
+	OutShaderParameters.LandscapeGridSize = (FVector2f)LandscapeGridSize;
+}
+
+bool FPCGLandscapeDataProviderProxy::SetBaseColorVirtualTextureParameters(FParameters& OutShaderParameters) const
+{
+	if (!BaseColorVirtualPage.IsValid() || !BaseColorVirtualLayer.IsValid())
+	{
+		return false;
+	}
+
+	OutShaderParameters.BaseColorVirtualTexture = BaseColorVirtualLayer.TextureSRV;
+	OutShaderParameters.BaseColorVirtualTexturePageTable = BaseColorVirtualPage.PageTableRef;
+
+	FLargeWorldRenderPosition BaseColorVirtualTextureOrigin(BaseColorVirtualPage.WorldToUvParameters[0]);
+	OutShaderParameters.BaseColorVirtualTextureLWCTile = BaseColorVirtualTextureOrigin.GetTile();
+
+	OutShaderParameters.BaseColorVirtualTextureWorldToUvTransform = FMatrix44f(
+		BaseColorVirtualTextureOrigin.GetOffset(),
+		FVector3f((FVector4f)BaseColorVirtualPage.WorldToUvParameters[1]),
+		FVector3f((FVector4f)BaseColorVirtualPage.WorldToUvParameters[2]),
+		FVector3f(0, 0, 0));
+	OutShaderParameters.BaseColorVirtualTextureUnpackSRGB = BaseColorVirtualTextureUnpackType == EPCGVirtualTextureBaseColorUnpackType::SRGBUnpack;
+	OutShaderParameters.BaseColorVirtualTextureUnpackYCoCg = BaseColorVirtualTextureUnpackType == EPCGVirtualTextureBaseColorUnpackType::YCoCgUnpack;
+	OutShaderParameters.BaseColorVirtualTextureEnabled = 1;
+	OutShaderParameters.BaseColorVirtualTexturePackedUniform0 = BaseColorVirtualPage.PageTableUniforms[0];
+	OutShaderParameters.BaseColorVirtualTexturePackedUniform1 = BaseColorVirtualPage.PageTableUniforms[1];
+	OutShaderParameters.BaseColorVirtualTextureUniforms = BaseColorVirtualLayer.TextureUniforms;
+
+	return true;
+}
+
+bool FPCGLandscapeDataProviderProxy::SetHeightVirtualTextureParameters(FParameters& OutShaderParameters) const
+{
+	if (!HeightVirtualPage.IsValid() || !HeightVirtualLayer.IsValid())
+	{
+		return false;
+	}
+
+	OutShaderParameters.HeightVirtualTexture = HeightVirtualLayer.TextureSRV;
+	OutShaderParameters.HeightVirtualTexturePageTable = HeightVirtualPage.PageTableRef;
+
+	FLargeWorldRenderPosition HeightVirtualTextureOrigin(HeightVirtualPage.WorldToUvParameters[0]);
+	OutShaderParameters.HeightVirtualTextureLWCTile = HeightVirtualTextureOrigin.GetTile();
+
+	OutShaderParameters.HeightVirtualTextureWorldToUvTransform = FMatrix44f(
+		HeightVirtualTextureOrigin.GetOffset(),
+		FVector3f((FVector4f)HeightVirtualPage.WorldToUvParameters[1]),
+		FVector3f((FVector4f)HeightVirtualPage.WorldToUvParameters[2]),
+		FVector3f((FVector4f)HeightVirtualPage.WorldToUvParameters[3]));
+
+	OutShaderParameters.HeightVirtualTextureEnabled = 1;
+	OutShaderParameters.HeightVirtualTexturePackedUniform0 = HeightVirtualPage.PageTableUniforms[0];
+	OutShaderParameters.HeightVirtualTexturePackedUniform1 = HeightVirtualPage.PageTableUniforms[1];
+	OutShaderParameters.HeightVirtualTextureUniforms = HeightVirtualLayer.TextureUniforms;
+
+	return true;
+}
+
+bool FPCGLandscapeDataProviderProxy::SetNormalVirtualTextureParameters(FParameters& OutShaderParameters) const
+{
+	if (!NormalVirtualPage.IsValid() || !NormalVirtualLayer0.IsValid() || !NormalVirtualLayer1.IsValid())
+	{
+		return false;
+	}
+
+	OutShaderParameters.NormalVirtualTexture0 = NormalVirtualLayer0.TextureSRV;
+	OutShaderParameters.NormalVirtualTexture1 = NormalVirtualLayer1.TextureSRV;
+	OutShaderParameters.NormalVirtualTexturePageTable = NormalVirtualPage.PageTableRef;
+
+	FLargeWorldRenderPosition NormalVirtualTextureOrigin(NormalVirtualPage.WorldToUvParameters[0]);
+	OutShaderParameters.NormalVirtualTextureLWCTile = NormalVirtualTextureOrigin.GetTile();
+
+	OutShaderParameters.NormalVirtualTextureWorldToUvTransform = FMatrix44f(
+		FPlane4f(NormalVirtualTextureOrigin.GetOffset()),
+		FPlane4f((FVector4f)NormalVirtualPage.WorldToUvParameters[1]),
+		FPlane4f((FVector4f)NormalVirtualPage.WorldToUvParameters[2]),
+		FPlane4f(0.0f, 0.0f, 0.0f, 1.0f));
+
+	OutShaderParameters.NormalVirtualTextureEnabled = 1;
+	OutShaderParameters.NormalVirtualTextureUnpackMode = (int32)NormalUnpackMode;
+	OutShaderParameters.NormalVirtualTexturePackedUniform0 = NormalVirtualPage.PageTableUniforms[0];
+	OutShaderParameters.NormalVirtualTexturePackedUniform1 = NormalVirtualPage.PageTableUniforms[1];
+	OutShaderParameters.NormalVirtualTextureUniforms0 = NormalVirtualLayer0.TextureUniforms;
+	OutShaderParameters.NormalVirtualTextureUniforms1 = NormalVirtualLayer1.TextureUniforms;
+
+	return true;
+}
+
+bool FPCGLandscapeDataProviderProxy::SetCollisionHeightTextureParameters(FParameters& OutShaderParameters) const
+{
+	FRHITexture* CollisionHeightTexture = (Resource && Resource->LandscapeTexture) ? Resource->LandscapeTexture->GetHeightTexture() : nullptr;
+
+	if (!CollisionHeightTexture)
+	{
+		return false;
+	}
+
+	const FIntPoint TextureDimensions(Resource->LandscapeTexture->GetDimensions());
+
+	OutShaderParameters.CollisionHeightTextureLWCTile = Resource->LandscapeLWCTile;
+	OutShaderParameters.CollisionHeightTextureWorldToUvTransform = (FMatrix44f)Resource->WorldToActorTransform;
+	OutShaderParameters.CollisionHeightTextureUvToWorldTransform = (FMatrix44f)Resource->ActorToWorldTransform;
+	OutShaderParameters.CollisionHeightTextureUvScaleBias = (FVector4f)Resource->UvScaleBias;
+	OutShaderParameters.CollisionHeightTexture = CollisionHeightTexture;
+	OutShaderParameters.CollisionHeightTextureEnabled = 1;
+	OutShaderParameters.CollisionHeightTextureDimension = TextureDimensions;
+
+	return true;
+}
+
+void FPCGLandscapeDataProviderProxy::SetBaseColorVirtualTextureParameters_Default(FParameters& OutShaderParameters)
+{
+	const FUintVector4 DummyUint4(ForceInitToZero);
+
+	OutShaderParameters.BaseColorVirtualTexture = GBlackTextureWithSRV->ShaderResourceViewRHI;
+	OutShaderParameters.BaseColorVirtualTexturePageTable = GBlackUintTexture->TextureRHI;
+	OutShaderParameters.BaseColorVirtualTextureWorldToUvTransform = FMatrix44f::Identity;
+	OutShaderParameters.BaseColorVirtualTextureUnpackSRGB = 0;
+	OutShaderParameters.BaseColorVirtualTextureUnpackYCoCg = 0;
+	OutShaderParameters.BaseColorVirtualTextureEnabled = 0;
+	OutShaderParameters.BaseColorVirtualTexturePackedUniform0 = DummyUint4;
+	OutShaderParameters.BaseColorVirtualTexturePackedUniform1 = DummyUint4;
+	OutShaderParameters.BaseColorVirtualTextureUniforms = DummyUint4;
+}
+
+void FPCGLandscapeDataProviderProxy::SetHeightVirtualTextureParameters_Default(FParameters& OutShaderParameters)
+{
+	const FUintVector4 DummyUint4(ForceInitToZero);
+
+	OutShaderParameters.HeightVirtualTexture = GBlackTextureWithSRV->ShaderResourceViewRHI;
+	OutShaderParameters.HeightVirtualTexturePageTable = GBlackUintTexture->TextureRHI;
+	OutShaderParameters.HeightVirtualTextureWorldToUvTransform = FMatrix44f::Identity;
+	OutShaderParameters.HeightVirtualTextureEnabled = 0;
+	OutShaderParameters.HeightVirtualTexturePackedUniform0 = DummyUint4;
+	OutShaderParameters.HeightVirtualTexturePackedUniform1 = DummyUint4;
+	OutShaderParameters.HeightVirtualTextureUniforms = DummyUint4;
+}
+
+void FPCGLandscapeDataProviderProxy::SetNormalVirtualTextureParameters_Default(FParameters& OutShaderParameters)
+{
+	const FUintVector4 DummyUint4(ForceInitToZero);
+
+	OutShaderParameters.NormalVirtualTexture0 = GBlackTextureWithSRV->ShaderResourceViewRHI;
+	OutShaderParameters.NormalVirtualTexture1 = GBlackTextureWithSRV->ShaderResourceViewRHI;
+	OutShaderParameters.NormalVirtualTexturePageTable = GBlackUintTexture->TextureRHI;
+	OutShaderParameters.NormalVirtualTextureWorldToUvTransform = FMatrix44f::Identity;
+	OutShaderParameters.NormalVirtualTextureEnabled = 0;
+	OutShaderParameters.NormalVirtualTextureUnpackMode = (int32)ENormalUnpackType::None;
+	OutShaderParameters.NormalVirtualTexturePackedUniform0 = DummyUint4;
+	OutShaderParameters.NormalVirtualTexturePackedUniform1 = DummyUint4;
+	OutShaderParameters.NormalVirtualTextureUniforms0 = DummyUint4;
+	OutShaderParameters.NormalVirtualTextureUniforms1 = DummyUint4;
+}
+
+void FPCGLandscapeDataProviderProxy::SetCollisionHeightTextureParameters_Defaults(FParameters& OutShaderParameters)
+{
+	const FVector4f DummyVector4 = FVector4f::Zero();
+
+	OutShaderParameters.CollisionHeightTexture = GBlackTexture->TextureRHI;
+	OutShaderParameters.CollisionHeightTextureLWCTile = FVector3f::ZeroVector;
+	OutShaderParameters.CollisionHeightTextureWorldToUvTransform = FMatrix44f::Identity;
+	OutShaderParameters.CollisionHeightTextureUvToWorldTransform = FMatrix44f::Identity;
+	OutShaderParameters.CollisionHeightTextureUvScaleBias = DummyVector4;
+	OutShaderParameters.CollisionHeightTextureEnabled = 0;
 }
 
 #undef LOCTEXT_NAMESPACE
