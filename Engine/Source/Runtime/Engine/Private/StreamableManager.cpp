@@ -403,6 +403,7 @@ namespace UE::StreamableManager::Private
 		UE::IoStore::FOnDemandInstallProgress InstallProgress;
 		EStreamableDownloadPriority Priority = EStreamableDownloadPriority::Normal;
 		bool bInstallSoftReferences = false;
+		bool bDownloadOnly = false;
 
 		bool IsStarted() const
 		{
@@ -514,6 +515,12 @@ namespace UE::StreamableManager::Private
 					CompleteLoad(OwningHandle, FStreamableError{ EStreamableErrorType::DownloadError, OnDemandInstallResult.Status.ToString() });
 				}
 
+				return;
+			}
+
+			if (bDownloadOnly)
+			{
+				CompleteLoad(OwningHandle);
 				return;
 			}
 
@@ -1876,6 +1883,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoadInternal(FStre
 		NewRequest->DownloadContext = MakeUnique<UE::StreamableManager::Private::FDownloadContext>();
 		NewRequest->DownloadContext->Priority = Params.DownloadParams->Priority;
 		NewRequest->DownloadContext->bInstallSoftReferences = Params.DownloadParams->bInstallSoftReferences;
+		NewRequest->DownloadContext->bDownloadOnly = Params.DownloadParams->bDownloadOnly;
 	}
 
 	if (Params.bStartStalled)

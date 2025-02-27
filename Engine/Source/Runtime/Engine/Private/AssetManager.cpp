@@ -2164,6 +2164,20 @@ TSharedPtr<FStreamableHandle> UAssetManager::PreloadPrimaryAssets(const TArray<F
 	return ReturnHandle;
 }
 
+TSharedPtr<FStreamableHandle> UAssetManager::PredownloadPrimaryAssets(const TArray<FPrimaryAssetId>& AssetsToLoad, const TArray<FName>& LoadBundles, bool bLoadRecursive, FAssetManagerLoadParams&& LoadParams)
+{
+	TStringBuilder<256> DebugValid;
+	TStringBuilder<256> DebugInvalid;
+
+	TArray<FSoftObjectPath> PathsToLoad = UE::AssetManager::Private::GetPreloadPrimaryAssetsLoadList(this, AssetsToLoad, LoadBundles, bLoadRecursive, DebugValid, DebugInvalid);
+
+	TSharedPtr<FStreamableHandle> ReturnHandle = DownloadAssetList(MoveTemp(PathsToLoad), MoveTemp(LoadParams), FString(*DebugValid));
+
+	ensureMsgf(ReturnHandle.IsValid(), TEXT("Requested predownload of Primary Assets failed: %s"), *DebugInvalid);
+
+	return TSharedPtr<FStreamableHandle>();
+}
+
 void UAssetManager::OnAssetStateChangeCompleted(const TSharedPtr<FStreamableHandle>& BoundHandle, const FPrimaryAssetId& PrimaryAssetId, FStreamableDelegateWithHandle&& WrappedDelegate)
 {
 	FPrimaryAssetData* NameData = GetNameData(PrimaryAssetId);
@@ -2359,9 +2373,30 @@ int32 UAssetManager::UnloadPrimaryAssetsWithType(FPrimaryAssetType PrimaryAssetT
 	return UnloadPrimaryAssets(Assets);
 }
 
+namespace UE::AssetManager::Private
+{
+	static FStreamableAsyncLoadParams GetStreamableAsyncLoadParams(FAssetManagerLoadParams&& LoadParams)
+	{
+		FStreamableAsyncLoadParams Params;
+		Params.OnComplete = MoveTemp(LoadParams.OnComplete);
+		Params.OnCancel = MoveTemp(LoadParams.OnCancel);
+		Params.OnUpdate = MoveTemp(LoadParams.OnUpdate);
+		Params.Priority = LoadParams.Priority;
+
+		if (LoadParams.DownloadParams)
+		{
+			Params.DownloadParams.Emplace();
+			Params.DownloadParams->CachePin = MoveTemp(LoadParams.DownloadParams->CachePin);
+			Params.DownloadParams->Priority = LoadParams.DownloadParams->Priority;
+			Params.DownloadParams->bInstallSoftReferences = LoadParams.DownloadParams->bInstallSoftReferences;
+		}
+
+		return Params;
+	}
+}
+
 TSharedPtr<FStreamableHandle> UAssetManager::LoadAssetListInternal(TArray<FSoftObjectPath>&& AssetList, FAssetManagerLoadParams&& LoadParams, FString&& DebugName)
 {
-	TSharedPtr<FStreamableHandle> NewHandle;
 	TArray<int32> MissingChunks, ErrorChunks;
 
 	if (bShouldAcquireMissingChunksOnLoad)
@@ -2376,6 +2411,8 @@ TSharedPtr<FStreamableHandle> UAssetManager::LoadAssetListInternal(TArray<FSoftO
 		}
 	}
 
+	TSharedPtr<FStreamableHandle> NewHandle;
+
 	// SynchronousLoad doesn't make sense if chunks are missing
 	// SynchronousLoad doesn't make sense if we are going to download packages	
 	if (!LoadParams.DownloadParams && bShouldUseSynchronousLoad && MissingChunks.Num() == 0)
@@ -2385,15 +2422,10 @@ TSharedPtr<FStreamableHandle> UAssetManager::LoadAssetListInternal(TArray<FSoftO
 	}
 	else
 	{
-		FStreamableAsyncLoadParams Params;
+		FStreamableAsyncLoadParams Params = UE::AssetManager::Private::GetStreamableAsyncLoadParams(MoveTemp(LoadParams));
 		Params.TargetsToStream = MoveTemp(AssetList);
-		Params.OnComplete = MoveTemp(LoadParams.OnComplete);
-		Params.OnCancel = MoveTemp(LoadParams.OnCancel);
-		Params.OnUpdate = MoveTemp(LoadParams.OnUpdate);
-		Params.Priority = LoadParams.Priority;
 		Params.bManageActiveHandle = false;
 		Params.bStartStalled = MissingChunks.Num() > 0;
-		Params.DownloadParams = MoveTemp(LoadParams.DownloadParams);
 
 		NewHandle = StreamableManager.RequestAsyncLoad(MoveTemp(Params), MoveTemp(DebugName));
 
@@ -2404,6 +2436,22 @@ TSharedPtr<FStreamableHandle> UAssetManager::LoadAssetListInternal(TArray<FSoftO
 	}
 
 	return NewHandle;
+}
+
+TSharedPtr<FStreamableHandle> UAssetManager::DownloadAssetListInternal(TArray<FSoftObjectPath>&& AssetList, FAssetManagerLoadParams&& LoadParams, FString&& DebugName)
+{
+	if (!LoadParams.DownloadParams)
+	{
+		UE_LOG(LogAssetManager, Error, TEXT("Failure downloading %s, no download params!"), *DebugName);
+		return nullptr;
+	}
+
+	FStreamableAsyncLoadParams Params = UE::AssetManager::Private::GetStreamableAsyncLoadParams(MoveTemp(LoadParams));
+	Params.TargetsToStream = MoveTemp(AssetList);
+	Params.bManageActiveHandle = false;
+	Params.DownloadParams->bDownloadOnly = true;
+
+	return StreamableManager.RequestAsyncLoad(MoveTemp(Params), MoveTemp(DebugName));
 }
 
 FAssetBundleEntry UAssetManager::GetAssetBundleEntry(const FPrimaryAssetId& BundleScope, FName BundleName) const

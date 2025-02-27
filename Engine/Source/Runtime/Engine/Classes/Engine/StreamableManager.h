@@ -704,6 +704,8 @@ struct FStreamableDownloadParams
 	EStreamableDownloadPriority Priority = EStreamableDownloadPriority::Normal;
 	/** If set, any soft references will also be installed */
 	bool bInstallSoftReferences = false;
+	/** If set, request will complete after download, no assets will be loaded */
+	bool bDownloadOnly = false;
 };
 
 /** Parameters for an async load */

@@ -33,7 +33,15 @@ DECLARE_DELEGATE_OneParam(FAssetManagerAcquireResourceDelegate, bool /* bSuccess
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAddedAssetSearchRoot, const FString&);
 
 /** EXPERIMENTAL -  Additional parameters for downloading packages */
-using FAssetManagerDownloadParams = FStreamableDownloadParams;
+struct FAssetManagerDownloadParams
+{
+	/** Handle to keep packages in the local cache. If no cache pin is provided, a new one will be created. */
+	FStreamableDownloadCachePin CachePin;
+	/** Download priority */
+	EStreamableDownloadPriority Priority = EStreamableDownloadPriority::Normal;
+	/** If set, any soft references will also be installed */
+	bool bInstallSoftReferences = false;
+};
 
 struct FAssetManagerLoadParams
 {
@@ -421,6 +429,19 @@ public:
 	ENGINE_API virtual TSharedPtr<FStreamableHandle> PreloadPrimaryAssets(const TArray<FPrimaryAssetId>& AssetsToLoad, const TArray<FName>& LoadBundles, bool bLoadRecursive, FAssetManagerLoadParams&& LoadParams);
 
 	/**
+	 * Downloads data for a set of assets in a specific bundle state, and returns a handle with a FStreamableDownloadCachePin.
+	 * The FStreamableDownloadCachePin must be kept active to hold the data in the download cache.
+	 * Does not load any assets.
+	 *
+	 * @param AssetsToLoad		List of primary assets to load
+	 * @param LoadBundles		List of bundles to load for those assets
+	 * @param bLoadRecursive	If true, this will call RecursivelyExpandBundleData and recurse into sub bundles of other primary assets loaded by a bundle reference
+	 * @param LoadParams		Contains callbacks and download params. Download params are required.
+	 * @return					Streamable Handle
+	 */
+	ENGINE_API virtual TSharedPtr<FStreamableHandle> PredownloadPrimaryAssets(const TArray<FPrimaryAssetId>& AssetsToLoad, const TArray<FName>& LoadBundles, bool bLoadRecursive, FAssetManagerLoadParams&& LoadParams);
+
+	/**
 	 * Load non primary assets with the primary streamable manager.
 	 * This will not auto release the handle, release it if needed.
 	 * Prefer the overloads with Param structs for new code.
@@ -461,6 +482,28 @@ public:
 	/** rvalue reference overload for Asset List */
 	template< typename DebugNameType = UE::FSourceLocation >
 	TSharedPtr<FStreamableHandle> LoadAssetList(
+		TArray<FSoftObjectPath>&& AssetList,
+		FAssetManagerLoadParams&& LoadParams,
+		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current());
+
+	/**
+	 * Download non primary assets with the primary streamable manager.
+	 * Does not load assets after downloading.
+	 * This will not auto release the handle, release it if needed.
+	 * 
+	 * @param AssetList			List of non primary assets to load
+	 * @param LoadParams		Contains callbacks and async load priority
+	 * @param DebguName			[optional] Name of this handle, either FString or anything that can construct FString, will be reported in debug tools, will report Source Location if DebugName is not specified explicitly
+	 * @return					Streamable Handle that must be stored to keep the preloaded assets from being freed
+	 */
+	template< typename DebugNameType = UE::FSourceLocation >
+	TSharedPtr<FStreamableHandle> DownloadAssetList(
+		const TArray<FSoftObjectPath>& AssetList,
+		FAssetManagerLoadParams&& LoadParams,
+		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current());
+	/** rvalue reference overload for Asset List */
+	template< typename DebugNameType = UE::FSourceLocation >
+	TSharedPtr<FStreamableHandle> DownloadAssetList(
 		TArray<FSoftObjectPath>&& AssetList,
 		FAssetManagerLoadParams&& LoadParams,
 		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current());
@@ -871,6 +914,9 @@ protected:
 	/** Called to load asset list */
 	ENGINE_API virtual TSharedPtr<FStreamableHandle> LoadAssetListInternal(TArray<FSoftObjectPath>&& AssetList, FAssetManagerLoadParams&& LoadParams, FString&& DebugName);
 
+	/** Called to download asset list. Does not load assets. */
+	ENGINE_API TSharedPtr<FStreamableHandle> DownloadAssetListInternal(TArray<FSoftObjectPath>&& AssetList, FAssetManagerLoadParams&& LoadParams, FString&& DebugName);
+
 #if WITH_EDITOR
 	/** Function used during creating Management references to decide when to recurse and set references */
 	ENGINE_API virtual EAssetSetManagerResult::Type ShouldSetManager(const FAssetIdentifier& Manager, const FAssetIdentifier& Source, const FAssetIdentifier& Target,
@@ -1189,6 +1235,35 @@ TSharedPtr<FStreamableHandle> UAssetManager::LoadAssetList(
 	else
 	{
 		return LoadAssetListInternal(
+			MoveTemp(AssetList), MoveTemp(LoadParams),
+			FString{ Forward<DebugNameType>(DebugNameOrLocation) });
+	}
+}
+
+template< typename DebugNameType >
+TSharedPtr<FStreamableHandle> UAssetManager::DownloadAssetList(
+	const TArray<FSoftObjectPath>& AssetList,
+	FAssetManagerLoadParams&& LoadParams,
+	DebugNameType&& DebugNameOrLocation)
+{
+	return DownloadAssetList(CopyTemp(AssetList), MoveTemp(LoadParams), Forward<DebugNameType>(DebugNameOrLocation));
+}
+
+template< typename DebugNameType >
+TSharedPtr<FStreamableHandle> UAssetManager::DownloadAssetList(
+	TArray<FSoftObjectPath>&& AssetList,
+	FAssetManagerLoadParams&& LoadParams,
+	DebugNameType&& DebugNameOrLocation)
+{
+	if constexpr (std::is_same_v<std::decay_t<DebugNameType>, UE::FSourceLocation>)
+	{
+		return DownloadAssetListInternal(
+			MoveTemp(AssetList), MoveTemp(LoadParams),
+			UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
+	}
+	else
+	{
+		return DownloadAssetListInternal(
 			MoveTemp(AssetList), MoveTemp(LoadParams),
 			FString{ Forward<DebugNameType>(DebugNameOrLocation) });
 	}
