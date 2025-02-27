@@ -1486,7 +1486,7 @@ namespace uba
 			m_session.VirtualizePath(application, m_startInfo.rootsHandle);
 
 			TString commandLine;
-			if (application.EndsWith(TC(".bat"))) // If there are quotes around arguments used by batch file we need to quote the entire thing 
+			if (application.EndsWith(TC(".bat")) && !IsRunningWine()) // If there are quotes around arguments used by batch file we need to quote the entire thing on windows
 				commandLine = TString(TC("\"\"")) + application.data + TC("\" ") + m_startInfo.arguments + TC("\"");
 			else
 				commandLine = TString(TC("\"")) + application.data + TC("\" ") + m_startInfo.arguments;

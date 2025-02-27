@@ -1043,7 +1043,7 @@ BOOL Shared_GetFileAttributesExW(const tchar* caller, LPCWSTR lpFileName, GET_FI
 
 	memcpy(lpFileInformation, &attr.data, sizeof(WIN32_FILE_ATTRIBUTE_DATA));
 
-	DEBUG_LOG_DETOURED(caller, L"(%ls) -> %s", originalName, (attr.exists ? L"exists" : L"notfound"));
+	DEBUG_LOG_DETOURED(caller, L"(%ls) -> %s", originalName, (attr.exists ? L"Exists" : L"NotFound"));
 	return attr.exists;
 }
 
