@@ -327,6 +327,11 @@ struct FNativeConverter
 		}
 	}
 
+	static VValue ToVValue(FAllocationContext Context, const ::FNullOpt& Optional)
+	{
+		return GlobalFalse();
+	}
+
 	static VValue ToVValue(FAllocationContext Context, const FVerseValue& Value);
 	static VValue ToVValue(FAllocationContext Context, const FVerseFunction& Function);
 
