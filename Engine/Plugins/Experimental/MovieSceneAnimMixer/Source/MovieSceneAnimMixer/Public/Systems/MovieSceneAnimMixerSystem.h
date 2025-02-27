@@ -33,6 +33,15 @@ struct FMovieSceneAnimMixerEntry
 	TOptional<FMovieSceneRootMotionSettings> RootMotionSettings;
 	FORCEINLINE bool operator<(const FMovieSceneAnimMixerEntry& RHS) const
 	{
+		if (Priority == RHS.Priority)
+		{
+			// Sort additives after absolutes so they are applied on top
+			if (bAdditive != RHS.bAdditive)
+			{
+				return RHS.bAdditive;
+			}
+			return false;
+		}
 		return Priority < RHS.Priority;
 	}
 };
@@ -65,6 +74,34 @@ struct FMovieSceneAnimMixer
 	TArray<FMovieSceneAnimMixerEntry> Entries;
 	TSharedPtr<UE::AnimNext::FEvaluationProgram> EvaluationProgram;
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion;
+};
+
+
+/*
+ * Sequencer weighted average addition blend task
+ *
+ * This happens to be identical to FAnimNextBlendAddKeyframeWithScaleTask except the operatnds are reversed,
+ *     so the resulting stack state is:
+
+ * Top = (Top-1) + (Top * ScaleFactor)
+ * 
+ * Note that rotations will not be normalized after this task.
+ */
+USTRUCT()
+struct FMovieSceneAccumulateAbsoluteBlendTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FMovieSceneAccumulateAbsoluteBlendTask)
+
+	static FMovieSceneAccumulateAbsoluteBlendTask Make(float ScaleFactor);
+
+	// Task entry point
+	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+
+	// The scale factor to apply to the keyframe
+	UPROPERTY()
+	float ScaleFactor = 0.0f;
 };
 
 // Takes in evaluation tasks with optional pose weight, masks, priority and a given animation target.

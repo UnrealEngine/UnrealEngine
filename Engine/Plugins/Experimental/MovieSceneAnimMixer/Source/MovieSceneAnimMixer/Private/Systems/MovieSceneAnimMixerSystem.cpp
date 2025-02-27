@@ -19,6 +19,9 @@
 #include "EvaluationVM/Tasks/ExecuteProgram.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/ApplyAdditiveKeyframe.h"
+#include "EvaluationVM/Tasks/NormalizeRotations.h"
+#include "EvaluationVM/EvaluationVM.h"
+#include "EvaluationVM/KeyframeState.h"
 #include "EvaluationVM/EvaluationProgram.h"
 #include "Algo/ForEach.h"
 #include "Algo/MaxElement.h"
@@ -93,16 +96,80 @@ namespace UE::MovieScene
 				TSharedPtr<FAnimNextExecuteProgramTask> EvalProgramTask = StaticCastSharedPtr<FAnimNextExecuteProgramTask>(MixerTask);
 				EvalProgramTask->Program = Mixer->EvaluationProgram;
 
-				// From lowest to highest priority, add the tasks to the program.
-				// Each task either
-				// a) Is self-contained, adding a single keyframe to the stack, in which case it will require a blend accumulation task afterwards
-				// b) Relies on the already accumulated pose and outputs a fully mixed pose to the stack, in which case no additional blend accumulation task is required
+				// From lowest to highest priority, add the tasks to the program, grouped by their priority.
+				// Tasks within the same priority are blending using a weighted average, which is then collapsed into a single pose, and blended with the
+				//      subsequnt priority based on its total accumulated PoseWeight.
+				//
+				// For example, 5 animations with a structure of:
+				// Priority 0: (A, w:0.5), (B, w:0.5), (C, w:0.5)
+				// Priority 2: (D, w:0.25), (E, w:0.5)
+				//
+				// Would result in a blend stack equivalent to the following operation:
+				// P1 = A*(0.5/1.5) + B*(0.5/1.5) + C(0.5/1.5)
+				// P2 = D*(0.25/0.75) + B*(0.5/0.75)
+				//
+				// FinalPose = (0.25*P1) + (0.75*P2)
+				//
 				// Note that we assume here that the target will push some kind of 'base pose' to the VM before evaluating the task. This allows us to blend in/out from gameplay for example.
 
-				for (const FMovieSceneAnimMixerEntry& MixerEntry : Mixer->Entries)
+				int32 LastAbsoluteBlendPriority = MIN_int32;
+				float AccumulatedAbsoluteBlendPriortyGroupWeight = 0.f;
+
+				const int32 NumMixerEntries = Mixer->Entries.Num();
+
+				// Function that performs a lookahead accumulation of the total number of absolute weights for the specified start index's priority,
+				//  and returns a value indicating whether the entries need a separate blend stack (true) or whether they can be blended as a single operation
+				auto LookaheadComputeAccumulatedWeight = [&Mixer, NumMixerEntries](int32 StartAtIndex, int32 Priority, float& OutAccumulatedWeight) -> bool
 				{
-					if (MixerEntry.EvalTask.IsValid())
+					int32 NumAbsoluteBlends = 0;
+					float AccumulatedWeight = 0.f;
+					for (int32 NextIndex = StartAtIndex; NextIndex < NumMixerEntries; ++NextIndex)
 					{
+						const FMovieSceneAnimMixerEntry& NextMixerEntry = Mixer->Entries[NextIndex];
+						if (NextMixerEntry.Priority != Priority || NextMixerEntry.bAdditive)
+						{
+							break;
+						}
+						else if (NextMixerEntry.bRequiresBlend && !NextMixerEntry.bAdditive)
+						{
+							++NumAbsoluteBlends;
+							AccumulatedWeight += NextMixerEntry.PoseWeight;
+						}
+					}
+
+					if (NumAbsoluteBlends > 1 && AccumulatedWeight != 0.0)
+					{
+						OutAccumulatedWeight = AccumulatedWeight;
+						return true;
+					}
+					return false;
+				};
+
+				for (int32 Index = 0; Index < NumMixerEntries; )
+				{
+					const int32 Priority = Mixer->Entries[Index].Priority;
+
+					// Recompute the accumulated weights for this priority group
+					float AccumulatedPriorityWeight = 1.f;
+					// If there is more than one pose in this priority with an absolute weight, we need to blend those together using a weighted average before applying additives and blending with the next priority or the base pose
+					const bool bNeedsSeparateWeightStack = LookaheadComputeAccumulatedWeight(Index, Priority, AccumulatedPriorityWeight);
+
+					bool bIsFirstAbsoluteBlend = true;
+					for ( ; Index < NumMixerEntries; ++Index)
+					{
+						const FMovieSceneAnimMixerEntry& MixerEntry = Mixer->Entries[Index];
+						if (MixerEntry.Priority != Priority)
+						{
+							// Break and continue with the outer loop
+							break;
+						}
+
+						if (!MixerEntry.EvalTask.IsValid())
+						{
+							continue;
+						}
+
+						// Evaluate the pose itself
 						Mixer->EvaluationProgram->AppendTaskPtr(MixerEntry.EvalTask);
 
 						if (Mixer->RootMotion && MixerEntry.RootMotionSettings && MixerEntry.RootMotionSettings->RootMotionSpace == EMovieSceneRootMotionSpace::AnimationSpace)
@@ -118,12 +185,36 @@ namespace UE::MovieScene
 								// Add additive blend task.
 								Mixer->EvaluationProgram->AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(MixerEntry.PoseWeight));
 							}
+							else if (bNeedsSeparateWeightStack)
+							{
+								// Add absolute blend task. The first absolute task within a priority level needs to overwrite the pose with its weighted average,
+								//     subsequent poses are added to this. This in effect leaves us with a single pose on the stack at the end of this priority level
+								//     that includes the weighted average of all absolutes within this priority level, plus all absolutes
+								if (bIsFirstAbsoluteBlend)
+								{
+									bIsFirstAbsoluteBlend = false;
+									Mixer->EvaluationProgram->AppendTask(FAnimNextBlendOverwriteKeyframeWithScaleTask::Make(MixerEntry.PoseWeight / AccumulatedPriorityWeight));
+								}
+								else
+								{
+									Mixer->EvaluationProgram->AppendTask(FMovieSceneAccumulateAbsoluteBlendTask::Make(MixerEntry.PoseWeight / AccumulatedPriorityWeight));
+								}
+							}
 							else
 							{
-								// Add absolute blend task
 								Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesTask::Make(MixerEntry.PoseWeight));
 							}
 						}
+					}
+					// If we have a previous amount to blend with the last priority, add the tasks to ensure that happens
+					if (bNeedsSeparateWeightStack)
+					{
+						Mixer->EvaluationProgram->AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
+
+						// For now we always blend weighted averages with the next pose with a weight of 1.
+						//    Ultimately this should be controlled by its own weight within an anim mixer layer track.
+						constexpr float WeightedAverageBlendWeight = 1.f;
+						Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesTask::Make(WeightedAverageBlendWeight));
 					}
 				}
 
@@ -137,6 +228,55 @@ namespace UE::MovieScene
 
 		TObjectPtr<UMovieSceneAnimMixerSystem> System;
 	};
+}
+
+FMovieSceneAccumulateAbsoluteBlendTask FMovieSceneAccumulateAbsoluteBlendTask::Make(float ScaleFactor)
+{
+	FMovieSceneAccumulateAbsoluteBlendTask Task;
+	Task.ScaleFactor = ScaleFactor;
+
+	return Task;
+}
+
+void FMovieSceneAccumulateAbsoluteBlendTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+{
+	using namespace UE::AnimNext;
+
+	// Pop our top two poses, we'll re-use the top keyframe for our result
+
+	TUniquePtr<FKeyframeState> KeyframeA;
+	if (!VM.PopValue(KEYFRAME_STACK_NAME, KeyframeA))
+	{
+		// We have no inputs, nothing to do
+		return;
+	}
+
+	TUniquePtr<FKeyframeState> KeyframeB;
+	if (!VM.PopValue(KEYFRAME_STACK_NAME, KeyframeB))
+	{
+		// We have a single input, leave it on top of the stack
+		VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeB));
+		return;
+	}
+
+	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+	{
+		check(KeyframeA->Pose.GetNumBones() == KeyframeB->Pose.GetNumBones());
+
+		BlendAddWithScale(KeyframeB->Pose.LocalTransforms.GetView(), KeyframeA->Pose.LocalTransforms.GetConstView(), ScaleFactor);
+	}
+
+	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
+	{
+		KeyframeB->Curves.Accumulate(KeyframeA->Curves, ScaleFactor);
+	}
+
+	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
+	{
+		UE::Anim::Attributes::AccumulateAttributes(KeyframeA->Attributes, KeyframeB->Attributes, ScaleFactor, AAT_None);
+	}
+
+	VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeB));
 }
 
 UMovieSceneAnimMixerSystem::UMovieSceneAnimMixerSystem(const FObjectInitializer& ObjInit)

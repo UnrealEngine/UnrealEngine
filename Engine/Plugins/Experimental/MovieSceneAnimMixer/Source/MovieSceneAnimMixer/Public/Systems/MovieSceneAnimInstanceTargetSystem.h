@@ -13,6 +13,7 @@
 
 
 struct FAnimNextEvaluationTask;
+struct FMovieSceneMixerRootMotionComponentData;
 
 /**
  * Declaring a unique target for targeting a custom anim instance on the skeletal mesh component. Doesn't need additional metadata.
@@ -39,6 +40,7 @@ class USequencerMixedAnimInstance : public UAnimInstance, public ISequencerAnima
 
 public:
 	MOVIESCENEANIMMIXER_API void SetMixerTask(TSharedPtr<FAnimNextEvaluationTask> InEvalTask);
+	MOVIESCENEANIMMIXER_API void SetRootMotion(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotion);
 
 protected:
 	// UAnimInstance interface
@@ -90,8 +92,7 @@ public:
 	UAnimInstance* GetSourceAnimInstance() const { return CurrentSourceAnimInstance; }
 
 	void SetMixerTask(TSharedPtr<FAnimNextEvaluationTask> InEvalTask);
-
-
+	void SetRootMotion(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotion);
 	void LinkSourcePose(UAnimInstance* InInputInstance, FAnimInstanceProxy* InInputProxy);
 	void UnlinkSourcePose();
 
@@ -106,6 +107,9 @@ protected:
 
 	// Pointer to the task passed from the mixer.
 	TSharedPtr<FAnimNextEvaluationTask> MixerTask;
+
+	// Root motion settings from the mixed animation
+	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion;
 };
 
 

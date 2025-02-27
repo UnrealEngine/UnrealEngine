@@ -96,6 +96,11 @@ void USequencerMixedAnimInstance::SetMixerTask(TSharedPtr<FAnimNextEvaluationTas
 	GetProxyOnGameThread<FSequencerMixedAnimInstanceProxy>().SetMixerTask(InEvalTask);
 }
 
+void USequencerMixedAnimInstance::SetRootMotion(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData)
+{
+	GetProxyOnGameThread<FSequencerMixedAnimInstanceProxy>().SetRootMotion(InRootMotionData);
+}
+
 void FSequencerMixedAnimInstanceProxy::Initialize(UAnimInstance* InAnimInstance)
 {
 	FAnimInstanceProxy::Initialize(InAnimInstance);
@@ -135,6 +140,8 @@ void FSequencerMixedAnimInstanceProxy::PreEvaluateAnimation(UAnimInstance* InAni
 
 bool FSequencerMixedAnimInstanceProxy::Evaluate(FPoseContext& Output)
 {
+	using namespace UE::MovieScene;
+
 	bool bHasValidOutput = false;
 	if (CurrentSourceProxy)
 	{
@@ -202,6 +209,15 @@ bool FSequencerMixedAnimInstanceProxy::Evaluate(FPoseContext& Output)
 				ResultPose.LODPose.CopyFrom(EvaluatedKeyframe->Pose);
 				ResultPose.Curves.CopyFrom(EvaluatedKeyframe->Curves);
 				ResultPose.Attributes.CopyFrom(EvaluatedKeyframe->Attributes);
+
+				// Re-bake the root motion transform into the pose if we don't have any other way of applying root motion
+				const FTransformAnimationAttribute* RootMotionAttribute = ResultPose.Attributes.Find<FTransformAnimationAttribute>(FAnimMixerComponentTypes::Get()->RootTransformAttributeId);
+				const bool bHasSwapRootBone = RootMotion != nullptr;
+				if (RootMotionAttribute && !bHasSwapRootBone)
+				{
+					ResultPose.LODPose.LocalTransformsView[0] = RootMotionAttribute->Value;
+				}
+
 				bHasValidOutput = true;
 			}
 
@@ -279,10 +295,14 @@ void FSequencerMixedAnimInstanceProxy::SetSourceAnimInstance(UAnimInstance* Sour
 	}
 }
 
-
 void FSequencerMixedAnimInstanceProxy::SetMixerTask(TSharedPtr<FAnimNextEvaluationTask> InEvalTask)
 {
 	MixerTask = InEvalTask;
+}
+
+void FSequencerMixedAnimInstanceProxy::SetRootMotion(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>&  InRootMotion)
+{
+	RootMotion = InRootMotion;
 }
 
 namespace UE::MovieScene
@@ -413,7 +433,8 @@ namespace UE::MovieScene
 			FMovieSceneEntityID EntityID,
 			FObjectComponent MeshComponent,
 			const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
-			TSharedPtr<FAnimNextEvaluationTask> MixerTask
+			const TSharedPtr<FAnimNextEvaluationTask>& MixerTask,
+			const TSharedPtr<FMovieSceneMixerRootMotionComponentData>* RootMotionData
 		) const
 		{
 			// Invalid or incompatible target, return.
@@ -452,6 +473,7 @@ namespace UE::MovieScene
 			USequencerMixedAnimInstance* SequencerInstance = FAnimCustomInstanceHelper::BindToSkeletalMeshComponent<USequencerMixedAnimInstance>(SkeletalMeshComponent, bWasCreated);
 
 			SequencerInstance->SetMixerTask(MixerTask);
+			SequencerInstance->SetRootMotion(RootMotionData ? *RootMotionData : TSharedPtr<FMovieSceneMixerRootMotionComponentData>());
 
 #if WITH_EDITOR
 			if (GEditor && bWasCreated)
@@ -548,6 +570,7 @@ void UMovieSceneAnimInstanceTargetSystem::OnSchedulePersistentTasks(UE::MovieSce
 		.Read(AnimMixerComponents->MeshComponent)
 		.Read(AnimMixerComponents->Target)
 		.Read(AnimMixerComponents->MixerTask)
+		.ReadOptional(AnimMixerComponents->MixerRootMotion)
 		.SetParams(Params)
 		.Schedule_PerEntity<FEvaluateAndApplyAnimationTasks>(&Linker->EntityManager, TaskScheduler,
 			Linker, this);

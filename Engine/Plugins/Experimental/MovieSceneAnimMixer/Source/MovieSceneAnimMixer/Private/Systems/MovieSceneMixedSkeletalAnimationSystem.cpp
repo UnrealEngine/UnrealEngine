@@ -44,6 +44,13 @@
 namespace UE::MovieScene
 {
 
+float GMovieSceneAnimMixerEnabled = true;
+FAutoConsoleVariableRef CVarMovieSceneAnimMixerEnabled(
+	TEXT("Sequencer.AnimMixer.Enabled"),
+	GMovieSceneAnimMixerEnabled,
+	TEXT("(Default: true) Controls whether the new Anim Mixer library is used for skeletal animation evaluation.\n"),
+	ECVF_Default);
+
 // Adds required anim mixer components onto skeletal animation section entities
 struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 {
@@ -248,6 +255,7 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::AnimNext::FEvaluati
 		FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(bIsAdditive);
 
 		const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequencePtr, Keyframe.Pose);
+		const bool bUseRootMotion = AnimSequencePtr->bEnableRootMotion || AnimationData.SwapRootBone != ESwapRootBone::SwapRootBone_None;
 
 		TOptional<FTransform> RootBoneTransform;
 
@@ -273,7 +281,7 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::AnimNext::FEvaluati
 			}
 
 			// Extract the root motion if we've chosen that option
-			if (AnimationData.SwapRootBone != ESwapRootBone::SwapRootBone_None)
+			if (bUseRootMotion)
 			{
 				int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
 				RootBoneTransform = Keyframe.Pose.LocalTransformsView[RootIndex];
@@ -369,6 +377,11 @@ UMovieSceneMixedSkeletalAnimationSystem::UMovieSceneMixedSkeletalAnimationSystem
 void UMovieSceneMixedSkeletalAnimationSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents)
 {
 	using namespace UE::MovieScene;
+
+	if (!GMovieSceneAnimMixerEnabled)
+	{
+		return;
+	}
 
 	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 	FMovieSceneTracksComponentTypes* TrackComponents = FMovieSceneTracksComponentTypes::Get();
