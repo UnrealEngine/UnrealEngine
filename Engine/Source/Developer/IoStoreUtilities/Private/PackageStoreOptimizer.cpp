@@ -836,6 +836,7 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	uint64 OffsetBeforeBulkDataMap =
 		sizeof(FZenPackageSummary)
 		+ VersioningInfoSize
+		+ sizeof(FZenPackageCellOffsets)
 		+ NameMapSize
 		+ sizeof(BulkDataPad);
 
@@ -878,6 +879,8 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 		PackageSummary->bHasVersioningInfo = 0;
 	}
 
+	FZenPackageCellOffsets* CellOffsets = HeaderArchive.SerializeUninitialized<FZenPackageCellOffsets>();
+
 	HeaderArchive.Serialize(NameMapArchive.GetWriterData(), NameMapArchive.Tell());
 
 	HeaderArchive << BulkDataPad;
@@ -905,8 +908,8 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	HeaderArchive.Serialize(ImportMapArchive.GetWriterData(), ImportMapArchive.Tell());
 	PackageSummary->ExportMapOffset = HeaderArchive.Tell();
 	HeaderArchive.Serialize(ExportMapArchive.GetWriterData(), ExportMapArchive.Tell());
-	PackageSummary->CellImportMapOffset = HeaderArchive.Tell();
-	PackageSummary->CellExportMapOffset = HeaderArchive.Tell();
+	CellOffsets->CellImportMapOffset = HeaderArchive.Tell();
+	CellOffsets->CellExportMapOffset = HeaderArchive.Tell();
 	// raw arrays of 4-byte aligned items
 	PackageSummary->ExportBundleEntriesOffset = HeaderArchive.Tell();
 	HeaderArchive.Serialize(ExportBundleEntriesArchive.GetWriterData(), ExportBundleEntriesArchive.Tell());

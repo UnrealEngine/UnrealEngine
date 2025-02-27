@@ -103,6 +103,15 @@ public:
 	{
 		return WriterPos >= WriterSize;
 	}
+	template <typename Type>
+	Type* SerializeUninitialized()
+	{
+		check(WriterPos >= 0);
+		check((WriterPos + (int64)sizeof(Type)) <= WriterSize);
+		Type* Data = reinterpret_cast<Type*>((uint8*)WriterData + WriterPos);
+		WriterPos += sizeof(Type);
+		return Data;
+	}
 	/**
 	* Returns the name of the Archive.  Useful for getting the name of the package a struct or object
 	* is in when a loading error occurs.

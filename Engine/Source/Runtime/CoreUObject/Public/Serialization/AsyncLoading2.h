@@ -284,12 +284,16 @@ struct FZenPackageSummary
 	int32 ImportedPublicExportHashesOffset;
 	int32 ImportMapOffset;
 	int32 ExportMapOffset;
-	int32 CellImportMapOffset;
-	int32 CellExportMapOffset;
 	int32 ExportBundleEntriesOffset;
 	int32 DependencyBundleHeadersOffset;
 	int32 DependencyBundleEntriesOffset;
 	int32 ImportedPackageNamesOffset;
+};
+
+struct FZenPackageCellOffsets
+{
+	int32 CellImportMapOffset;
+	int32 CellExportMapOffset;
 };
 
 /**

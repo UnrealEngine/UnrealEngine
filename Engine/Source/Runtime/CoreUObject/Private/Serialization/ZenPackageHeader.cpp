@@ -31,6 +31,19 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 		PackageHeader.VersioningInfo.Emplace();
 		PackageHeaderDataReader << PackageHeader.VersioningInfo.GetValue();
 	}
+	const FZenPackageVersioningInfo* LocalVersioningInfo = PackageHeader.VersioningInfo.GetPtrOrNull();
+
+	FZenPackageCellOffsets CellOffsets;
+	if (LocalVersioningInfo == nullptr || LocalVersioningInfo->PackageVersion >= EUnrealEngineObjectUE5Version::VERSE_CELLS)
+	{
+		PackageHeaderDataReader << CellOffsets.CellImportMapOffset;
+		PackageHeaderDataReader << CellOffsets.CellExportMapOffset;
+	}
+	else
+	{
+		CellOffsets.CellImportMapOffset = PackageSummary->ExportBundleEntriesOffset;
+		CellOffsets.CellExportMapOffset = PackageSummary->ExportBundleEntriesOffset;
+	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(LoadPackageNameMap);
@@ -38,7 +51,6 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 	}
 	PackageHeader.PackageName = PackageHeader.NameMap.GetName(PackageHeader.PackageSummary->Name);
 	
-	const FZenPackageVersioningInfo* LocalVersioningInfo = PackageHeader.VersioningInfo.GetPtrOrNull();
 	if (LocalVersioningInfo == nullptr || LocalVersioningInfo->PackageVersion >= EUnrealEngineObjectUE5Version::DATA_RESOURCES)
 	{
 		int64 BulkDataMapSize = 0;
@@ -60,7 +72,7 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 		(PackageSummary->ExportMapOffset - PackageSummary->ImportMapOffset) / sizeof(FPackageObjectIndex));
 	PackageHeader.ExportMap = TArrayView<const FExportMapEntry>(
 		reinterpret_cast<const FExportMapEntry*>(PackageHeaderDataPtr + PackageSummary->ExportMapOffset),
-		(PackageSummary->CellImportMapOffset - PackageSummary->ExportMapOffset) / sizeof(FExportMapEntry));
+		(CellOffsets.CellImportMapOffset - PackageSummary->ExportMapOffset) / sizeof(FExportMapEntry));
 	PackageHeader.ExportCount = PackageHeader.ExportMap.Num();
 
 	const uint64 ExportBundleEntriesSize = PackageHeader.PackageSummary->DependencyBundleHeadersOffset - PackageHeader.PackageSummary->ExportBundleEntriesOffset;
