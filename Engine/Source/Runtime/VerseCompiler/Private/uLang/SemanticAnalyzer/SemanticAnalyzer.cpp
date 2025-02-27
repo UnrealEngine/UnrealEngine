@@ -4204,6 +4204,57 @@ private:
         }
     }
 
+    struct SBaseDataMember
+    {
+        const CDataDefinition* BaseDataMember;
+        const CClass* ImplementingClass; // Only for interface fields, then this is the first class that uses the interface.
+        bool HasValue;
+    };
+
+    void CollectDataMembersInInterfaces(
+        TArray<SBaseDataMember>& BaseDataMembers,
+        TArray<CInterface*>& AlreadyDone,
+        const CClass* ImplementingClass,
+        const TArray<CInterface*>& Interfaces)
+    {
+        for (CInterface* Interface : Interfaces)
+        {
+            // Only look for data properties in interfaces that is included for the "First" time, i.e., not in any superclass or through some already done path.
+            if (!AlreadyDone.Contains(Interface))
+            {
+                AlreadyDone.Add(Interface);
+                CollectDataMembersInInterfaces(BaseDataMembers, AlreadyDone, ImplementingClass, Interface->_SuperInterfaces);
+
+                for (TSRef<uLang::CDataDefinition> DataMember : Interface->GetDefinitionsOfKind<uLang::CDataDefinition>())
+                {
+                    BaseDataMembers.Add({
+                        &DataMember->GetBaseOverriddenDefinition(),
+                        ImplementingClass,
+                        DataMember->GetAstNode()->Value() });
+                }
+            }
+        }
+    }
+
+    void CollectDataMembersInClass(
+        TArray<SBaseDataMember>& BaseDataMembers,
+        TArray<CInterface*>& AlreadyDone,
+        const CClass* Class)
+    {
+        if (Class)
+        {
+            CollectDataMembersInClass(BaseDataMembers, AlreadyDone, Class->_Superclass);
+            CollectDataMembersInInterfaces(BaseDataMembers, AlreadyDone, Class, Class->_SuperInterfaces);
+            for (const CDataDefinition* DataMember : Class->GetDefinitionsOfKind<CDataDefinition>())
+            {
+                BaseDataMembers.Add({
+                    &DataMember->GetBaseOverriddenDefinition(),
+                    nullptr,
+                    DataMember->GetAstNode()->Value() });
+            }
+        }
+    }
+
     void ValidateConcreteClassDataMemberValues(const CClass& Class, const CAstNode& AstNode)
     {
         // Do this late or we miss definitions like _False in this example (taken from SOL-5983).
@@ -4216,30 +4267,17 @@ private:
 
         EnqueueDeferredTask(DeferredTo, [this, &Class, &AstNode]
         {
-            struct SOverridingDataMember
-            {
-                const CDataDefinition* BaseOverriddenDataMember;
-                bool HasValue;
-            };
+            TArray<SBaseDataMember> BaseDataMembers;
+            TArray<uLang::CInterface*> AlreadyDone;
+            CollectDataMembersInClass(BaseDataMembers, AlreadyDone, &Class);
 
-            TArray<SOverridingDataMember> OverridingDataMembers;
-            for (const CClass* I = &Class; I; I = I->_Superclass)
-            {
-                for (const CDataDefinition* DataMember : I->GetDefinitionsOfKind<CDataDefinition>())
+            uLang::Algo::Sort(BaseDataMembers, [](const SBaseDataMember& Left, const SBaseDataMember& Right)
                 {
-                    OverridingDataMembers.Add({
-                        &DataMember->GetBaseOverriddenDefinition(),
-                        DataMember->GetAstNode()->Value() });
-                }
-            }
-
-            uLang::Algo::Sort(OverridingDataMembers, [](const SOverridingDataMember& Left, const SOverridingDataMember& Right)
-                {
-                    if (Left.BaseOverriddenDataMember < Right.BaseOverriddenDataMember)
+                    if (Left.BaseDataMember < Right.BaseDataMember)
                     {
                         return true;
                     }
-                    if (Right.BaseOverriddenDataMember < Left.BaseOverriddenDataMember)
+                    if (Right.BaseDataMember < Left.BaseDataMember)
                     {
                         return false;
                     }
@@ -4248,16 +4286,18 @@ private:
                     return Right.HasValue < Left.HasValue;
                 });
 
-            const CDataDefinition* PrevBaseOverriddenDataMember = nullptr;
-            for (auto [BaseOverriddenDataMember, HasValue] : OverridingDataMembers)
+            const CDataDefinition* PrevBaseDataMember = nullptr;
+            for (auto [BaseDataMember, ImplementingClass, HasValue] : BaseDataMembers)
             {
-                if (BaseOverriddenDataMember == PrevBaseOverriddenDataMember)
+                if (BaseDataMember == PrevBaseDataMember)
                 {
                     continue;
                 }
                 if (!HasValue)
                 {
-                    const CClass& Superclass = static_cast<const CClass&>(BaseOverriddenDataMember->_EnclosingScope);
+                    bool bIsInterfaceField = BaseDataMember->_EnclosingScope._Kind == CScope::EKind::Interface;
+
+                    const CClass& Superclass = bIsInterfaceField ? *ImplementingClass : static_cast<const CClass&>(BaseDataMember->_EnclosingScope);
                     const CClass* ConcreteSuperclass = Superclass.FindConcreteBase();
                     const CClass* InitialConcreteClass = Class.FindInitialConcreteBase();
 
@@ -4275,8 +4315,9 @@ private:
                         if (&Class == &Superclass)
                         {
                             Message = CUTF8String(
-                                "Data member `%s` of class `%s` must have an initializer. (Reason: %sclass '%s' is `concrete`)",
-                                BaseOverriddenDataMember->AsNameCString(),
+                                "Data member `%s` of %s `%s` must have an initializer. (Reason: %sclass '%s' is `concrete`)",
+                                BaseDataMember->AsNameCString(),
+                                bIsInterfaceField ? "interface" : "class",
                                 Superclass.Definition()->AsNameCString(),
                                 InitializerClass != InitialConcreteClass ? "inherited " : "",
                                 InitialConcreteClass->Definition()->AsNameCString());
@@ -4284,8 +4325,9 @@ private:
                         else
                         {
                             Message = CUTF8String(
-                                "Data member `%s` of class `%s` must have an initializer in class '%s'. (Reason: %sclass '%s' is `concrete`)",
-                                BaseOverriddenDataMember->AsNameCString(),
+                                "Data member `%s` of %s `%s` must have an initializer in class '%s'. (Reason: %sclass '%s' is `concrete`)",
+                                BaseDataMember->AsNameCString(),
+                                bIsInterfaceField ? "interface" : "class",
                                 Superclass.Definition()->AsNameCString(),
                                 InitializerClass->Definition()->AsNameCString(),
                                 InitializerClass != InitialConcreteClass ? "inherited " : "",
@@ -4297,7 +4339,7 @@ private:
                             Move(Message));
                     }
                 }
-                PrevBaseOverriddenDataMember = BaseOverriddenDataMember;
+                PrevBaseDataMember = BaseDataMember;
             }
         });
     }
