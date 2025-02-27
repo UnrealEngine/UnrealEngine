@@ -47,12 +47,13 @@ void USwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& Start
 		const FWaterFlowSplineData& WaterData = LastWaterResult.WaterSplineData;
 		
 		const float ReciprocalCapsuleHeight = 0.5f / CapsuleHalfHeight;
+		const float ReciprocalOriginalCapsuleHeight = 0.5f / OriginalCapsuleHalfHeight;
 		const FVector CapsuleLocation = StartingSyncState->GetLocation_WorldSpace();
 
 		const float ImmersionDepth = WaterData.ImmersionDepth + CapsuleHalfHeight;
 		const float ImmersionPercent = FMath::Clamp(ImmersionDepth * ReciprocalCapsuleHeight, UE_KINDA_SMALL_NUMBER, 1.f);
 		const float IdealDepth = CommonLegacySettings->SwimmingIdealImmersionDepth;
-		const float IdealImmersionPercent = FMath::Clamp(IdealDepth * ReciprocalCapsuleHeight, UE_KINDA_SMALL_NUMBER, 1.f);
+		const float IdealImmersionPercent = FMath::Clamp(IdealDepth * ReciprocalOriginalCapsuleHeight, UE_KINDA_SMALL_NUMBER, 1.f);
 
 		const float GravityForce = GetMoverComponent()->GetGravityAcceleration().Z;
 
@@ -170,7 +171,11 @@ void USwimmingMode::OnRegistered(const FName ModeName)
 {
 	Super::OnRegistered(ModeName);
 
-	CommonLegacySettings = GetMoverComponent()->FindSharedSettings<UCommonLegacyMovementSettings>();
+	if (UMoverComponent* MoverComp = GetMoverComponent())
+	{
+		CommonLegacySettings = MoverComp->FindSharedSettings<UCommonLegacyMovementSettings>();
+		OriginalCapsuleHalfHeight = MoverComp->GetOwner()->GetClass()->GetDefaultObject<AActor>()->GetSimpleCollisionHalfHeight();
+	}
 	ensureMsgf(CommonLegacySettings, TEXT("Failed to find instance of CommonLegacyMovementSettings on %s. Movement may not function properly."), *GetPathNameSafe(this));
 }
 

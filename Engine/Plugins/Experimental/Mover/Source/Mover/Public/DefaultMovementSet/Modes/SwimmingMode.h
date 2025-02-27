@@ -214,4 +214,6 @@ protected:
 	FRelativeBaseInfo UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const;
 
 	TObjectPtr<const UCommonLegacyMovementSettings> CommonLegacySettings;
+
+	float OriginalCapsuleHalfHeight = 75.f;
 };
