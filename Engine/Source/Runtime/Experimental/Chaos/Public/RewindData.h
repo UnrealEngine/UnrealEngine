@@ -1700,6 +1700,26 @@ public:
 		InputHistories.Remove(InputHistory.ToWeakPtr());
 	}
 
+	/** Add input history for particle to the rewind data */
+	void AddInputHistory(const TSharedPtr<FBaseRewindHistory>& InputHistory, Chaos::FGeometryParticleHandle* Particle)
+	{
+		AddInputHistory(InputHistory);
+		if (Particle != nullptr)
+		{
+			InputParticleHistories.Add(Particle, InputHistory.ToWeakPtr());
+		}
+	}
+
+	/** Remove input history for particle from the rewind data */
+	void RemoveInputHistory(const TSharedPtr<FBaseRewindHistory>& InputHistory, Chaos::FGeometryParticleHandle* Particle)
+	{
+		RemoveInputHistory(InputHistory);
+		if (Particle != nullptr)
+		{
+			InputParticleHistories.Remove(Particle);
+		}
+	}
+
 	/** Add state history to the rewind data for future use while rewinding */
 	void AddStateHistory(const TSharedPtr<FBaseRewindHistory>& StateHistory)
 	{
@@ -1710,6 +1730,26 @@ public:
 	void RemoveStateHistory(const TSharedPtr<FBaseRewindHistory>& StateHistory)
 	{
 		StateHistories.Remove(StateHistory.ToWeakPtr());
+	}
+
+	/** Add state history for particle to the rewind data */
+	void AddStateHistory(const TSharedPtr<FBaseRewindHistory>& StateHistory, Chaos::FGeometryParticleHandle* Particle)
+	{
+		AddInputHistory(StateHistory);
+		if (Particle != nullptr)
+		{
+			StateParticleHistories.Add(Particle, StateHistory.ToWeakPtr());
+		}
+	}
+
+	/** Remove state history for particle from the rewind data */
+	void RemoveStateHistory(const TSharedPtr<FBaseRewindHistory>& StateHistory, Chaos::FGeometryParticleHandle* Particle)
+	{
+		RemoveInputHistory(StateHistory);
+		if (Particle != nullptr)
+		{
+			StateParticleHistories.Remove(Particle);
+		}
 	}
 
 	/** Apply inputs for specified frame from rewind data */
@@ -1732,6 +1772,10 @@ public:
 	/** Get and set the frame we resimulate from */
 	const int32 GetResimFrame() const { return ResimFrame; }
 	void SetResimFrame(int32 Frame) { ResimFrame = Frame; }
+
+	/** Request a resimulation by setting a requested frame to rewind to
+	* @param Particle can be used to mark a specific particle as the one triggering the resimulation */
+	void CHAOS_API RequestResimulation(int32 RequestedFrame, Chaos::FGeometryParticleHandle* Particle = nullptr);
 
 	/** This blocks any future resimulation to rewind back past the frame this is called on */
 	void BlockResim();
@@ -1779,6 +1823,7 @@ private:
 		int32 LastDirtyFrame;	//Track how recently this was made dirty
 		int32 InitializedOnStep = INDEX_NONE;	//if not INDEX_NONE, it indicates we saw initialization during rewind history window
 		bool bResimAsFollower = true;	//Indicates the particle will always resim in the exact same way from game thread data
+		bool bNeedsResim = false;	//This particle needs resimulation, should have a higher priority when checking for valid rewind frames
 
 		TDirtyObjectInfo(FDirtyPropertiesPool& InPropertiesPool, TObj& InObj, const int32 CurFrame, const int32 NumFrames, const bool bCacheOnePhase)
 			: History(NumFrames, bCacheOnePhase)
@@ -1795,6 +1840,7 @@ private:
 			, LastDirtyFrame(Other.LastDirtyFrame)
 			, InitializedOnStep(Other.InitializedOnStep)
 			, bResimAsFollower(Other.bResimAsFollower)
+			, bNeedsResim(Other.bNeedsResim)
 		{
 			Other.PropertiesPool = nullptr;
 		}
@@ -1932,8 +1978,11 @@ private:
 	TDirtyObjects<FDirtyJointInfo> DirtyJoints;
 	TDirtyObjects<FDirtyParticleErrorInfo> DirtyParticleErrors;
 
-	TArray<TWeakPtr<FBaseRewindHistory>> InputHistories;
-	TArray<TWeakPtr<FBaseRewindHistory>> StateHistories;
+	TArray<TWeakPtr<FBaseRewindHistory>> InputHistories; // Todo, deprecate in favor of Particle->Input map?
+	TArray<TWeakPtr<FBaseRewindHistory>> StateHistories; // Todo, deprecate in favor of Particle->State map?
+
+	TMap<Chaos::FGeometryParticleHandle*, TWeakPtr<FBaseRewindHistory>> InputParticleHistories;
+	TMap<Chaos::FGeometryParticleHandle*, TWeakPtr<FBaseRewindHistory>> StateParticleHistories;
 
 	FPBDRigidsSolver* Solver;
 	int32 CurFrame;

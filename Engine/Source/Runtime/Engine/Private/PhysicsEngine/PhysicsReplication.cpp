@@ -2203,12 +2203,8 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 
 	if (bShouldTriggerResim && Target.TickCount == 0 && LocalFrame > RewindData->GetBlockedResimFrame())
 	{
-		// Trigger resimulation
-		RigidsSolver->GetEvolution()->GetIslandManager().SetParticleResimFrame(Handle, LocalFrame);
-
-		int32 ResimFrame = RewindData->GetResimFrame();
-		ResimFrame = (ResimFrame == INDEX_NONE) ? LocalFrame : FMath::Min(ResimFrame, LocalFrame);
-		RewindData->SetResimFrame(ResimFrame);
+		// Request resimulation
+		RewindData->RequestResimulation(LocalFrame, Handle);
 	}
 	else if (SettingsCurrent.ResimulationSettings.GetRuntimeCorrectionEnabled())
 	{

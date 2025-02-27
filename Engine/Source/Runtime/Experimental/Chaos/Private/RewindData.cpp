@@ -773,15 +773,20 @@ void FRewindData::AdvanceFrameImp(IResimCacheBase* ResimCache)
 				auto Handle = Info.GetObjectPtr();
 				Info.bResimAsFollower = Handle->ResimType() == EResimType::ResimAsFollower;
 
-				if (!bRewindDataOptimization && IsResim() && !Info.bResimAsFollower)
+				if (IsResim())
 				{
-					DesyncIfNecessary</*bSkipDynamics=*/false>(Info, FrameAndPhase);
-				}
+					if (!bRewindDataOptimization && !Info.bResimAsFollower)
+					{
+						DesyncIfNecessary</*bSkipDynamics=*/false>(Info, FrameAndPhase);
+					}
 
-				if (IsResim() && Handle->SyncState() != ESyncState::InSync && !SkipDesyncTest)
-				{
-					Handle->SetEnabledDuringResim(true);	//for now just mark anything out of sync as resim enabled. TODO: use bubble
-					DesyncFunc(Handle);
+					if (Handle->SyncState() != ESyncState::InSync && !SkipDesyncTest)
+					{
+						Handle->SetEnabledDuringResim(true);	//for now just mark anything out of sync as resim enabled. TODO: use bubble
+						DesyncFunc(Handle);
+					}
+
+					Info.bNeedsResim = false;
 				}
 
 				AdvanceDirtyFunc(Info, Handle);
@@ -1195,16 +1200,21 @@ enum class EResimFrameValidation : int32
 	IslandValidation = 1, // Validate dirty particles inside the islands that have resim trigger particles in them
 	TriggerParticleValidation = 2 // Only validate the resim triggering particle(s)
 };
-CHAOS_API int32 ResimFrameValidation = (int32)EResimFrameValidation::IslandValidation;
+CHAOS_API int32 ResimFrameValidation = static_cast<int32>(EResimFrameValidation::IslandValidation);
 FAutoConsoleVariableRef CVarResimFrameValidationLeniency(TEXT("p.Resim.ResimFrameValidation"), ResimFrameValidation, TEXT("0 = no leniency, all dirty particles need a valid target. 1 = Island leniency, all particles in resim islands need a valid target. 2 = Full leniency, only the particle triggering the resim need a valid target."));
 CHAOS_API bool bResimIncompleteHistory = false;
 FAutoConsoleVariableRef CVarResimIncompleteHistory(TEXT("p.Resim.IncompleteHistory"), bResimIncompleteHistory, TEXT("If a valid resim frame can't be found, use the requested resim frame and perform a resimulation with incomplete data."));
+CHAOS_API bool bFindValidInputHistory = true;
+FAutoConsoleVariableRef CVarResimFindValidInputHistory(TEXT("p.Resim.FindValidInputHistory"), bFindValidInputHistory, TEXT("If the particle that needs resimulation has custom input history, find a valid resim frame where inputs are available."));
+CHAOS_API bool bFindValidStateHistory = true;
+FAutoConsoleVariableRef CVarResimFindValidStateHistory(TEXT("p.Resim.FindValidStateHistory"), bFindValidStateHistory, TEXT("If the particle that needs resimulation has custom state history, find a valid resim frame where states are available."));
 CHAOS_API bool bUseParticleResimAsFollowerDuringTargetValidation = false;
 FAutoConsoleVariableRef CVarUseParticleResimAsFollowerDuringTargetValidation(TEXT("p.Resim.UseParticleResimAsFollowerDuringTargetValidation"), bUseParticleResimAsFollowerDuringTargetValidation, TEXT("If disabled, do not use the particle's ResimAsFollower flag when trying to find a valid resim frame."));
 
 int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 {
 	int32 ValidFrame = INDEX_NONE;
+	int32 ValidTargetFrame = INDEX_NONE;
 
 	if (RequestedFrame <= BlockResimFrame)
 	{
@@ -1240,10 +1250,45 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 		return bValid;
 	};
 
+	auto CustomDataFinderHelper = [&](FDirtyParticleInfo* DirtyParticleInfo, const FFrameAndPhase FrameAndPhase) -> bool
+	{
+		if (!DirtyParticleInfo->bNeedsResim)
+		{
+			true;
+		}
+
+		bool bValid = true;
+		FGeometryParticleHandle* Handle = DirtyParticleInfo->GetObjectPtr();
+		
+		if (bFindValidInputHistory)
+		{
+			if (const TWeakPtr<FBaseRewindHistory>* InputHistory = InputParticleHistories.Find(Handle))
+			{
+				if (InputHistory->IsValid() && !InputHistory->Pin().Get()->HasValidData(FrameAndPhase.Frame))
+				{
+					bValid = false;
+				}
+			}
+		}
+
+		if (bValid && bFindValidStateHistory)
+		{
+			if (const TWeakPtr<FBaseRewindHistory>* StateHistory = StateParticleHistories.Find(Handle))
+			{
+				if (StateHistory->IsValid() && !StateHistory->Pin().Get()->HasValidData(FrameAndPhase.Frame))
+				{
+					bValid = false;
+				}
+			}
+		}
+
+		return bValid;
+	};
+
 	Private::FPBDIslandManager& IslandManager = Solver->GetEvolution()->GetIslandManager();
 
 	// Cache all particles in islands that have a resim triggering particle
-	if (ResimFrameValidation == (int32)EResimFrameValidation::IslandValidation)
+	if (ResimFrameValidation == static_cast<int32>(EResimFrameValidation::IslandValidation))
 	{
 		IslandValidationIslands.Reset();
 		IslandValidationIslandParticles.Reset();
@@ -1254,25 +1299,34 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 			{
 				IslandManager.FindParticleIslands(Handle, OUT IslandValidationIslands);
 			}
+
+			/** If the particle needs resim, add it to the IslandValidationIslandParticles array to ensure it will be processed
+			* particles that are not in contact with anything doesn't have an island and would be missed */
+			if (DirtyParticleInfo.bNeedsResim)
+			{
+				IslandValidationIslandParticles.AddUnique(Handle);
+			}
 		}
 
 		IslandManager.FindParticlesInIslands(IslandValidationIslands, OUT IslandValidationIslandParticles);
 	}
 
-	// First frame of the history datas
+	// First frame of the history data
 	const int32 EarliestFrame = FMath::Max(GetEarliestFrame_Internal(), BlockResimFrame);
 	bool bHasTargetHistory = false;
+	bool bHasCustomDataHistory = false;
 
-	for (ValidFrame = RequestedFrame; ValidFrame > EarliestFrame; ValidFrame--)
+	for (int32 CheckFrame = RequestedFrame; CheckFrame > EarliestFrame; CheckFrame--)
 	{
-		const FFrameAndPhase FrameAndPhase{ ValidFrame, FFrameAndPhase::PostPushData };
+		const FFrameAndPhase FrameAndPhase{ CheckFrame, FFrameAndPhase::PostPushData };
 		bHasTargetHistory = true;
+		bHasCustomDataHistory = true;
 		
 #if DEBUG_REWIND_DATA
-		UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | FindValidResimFrame | Processing resim particles | History Frame: %d | Total Particle Count: %d | ResimIslands Particle Count: %d | ResimFrameValidation: %d"), ValidFrame, DirtyParticles.Num(), IslandValidationIslandParticles.Num(), ResimFrameValidation);
+		UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | FindValidResimFrame | Processing resim particles | Check Frame: %d | Total Particle Count: %d | ResimIslands Particle Count: %d | ResimFrameValidation: %d | ValidTargetFrame: %d"), CheckFrame, DirtyParticles.Num(), IslandValidationIslandParticles.Num(), ResimFrameValidation, ValidTargetFrame);
 #endif
 
-		if ((EResimFrameValidation)ResimFrameValidation == EResimFrameValidation::IslandValidation)
+		if (ResimFrameValidation == static_cast<int32>(EResimFrameValidation::IslandValidation))
 		{
 			// Iterate over islands previously found having resim particles in them and check if the particles in the islands have targets
 			for (const FGeometryParticleHandle* IslandParticle : IslandValidationIslandParticles)
@@ -1285,6 +1339,12 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 						bHasTargetHistory = false;
 						break;
 					}
+
+					if (!CustomDataFinderHelper(DirtyParticleInfo, FrameAndPhase))
+					{
+						bHasCustomDataHistory = false;
+						break;
+					}
 				}
 			}
 		}
@@ -1293,7 +1353,7 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 			for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 			{
 				// If running validation leniency, check if the particle is marked for resimulation else don't bother checking for valid target states.
-				if ((EResimFrameValidation)ResimFrameValidation == EResimFrameValidation::TriggerParticleValidation)
+				if (ResimFrameValidation == static_cast<int32>(EResimFrameValidation::TriggerParticleValidation))
 				{
 					FGeometryParticleHandle* Handle = DirtyParticleInfo.GetObjectPtr();
 					if(IslandManager.GetParticleResimFrame(Handle) == INDEX_NONE)
@@ -1307,50 +1367,53 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 					bHasTargetHistory = false;
 					break;
 				}
-			}
-		}
-		
-/*
-* todo: Only check input and state histories for actors that will actively resimulate
 
-		if (bHasTargetHistory)
-		{
-			for (TWeakPtr<FBaseRewindHistory>& InputHistory : InputHistories)
-			{
-				if (InputHistory.IsValid() && !InputHistory.Pin().Get()->HasValidData(ValidFrame))
+				if (!CustomDataFinderHelper(&DirtyParticleInfo, FrameAndPhase))
 				{
-					bHasTargetHistory = false;
+					bHasCustomDataHistory = false;
 					break;
 				}
 			}
 		}
 
-		if (bHasTargetHistory)
+		if (bHasTargetHistory && bHasCustomDataHistory)
 		{
-			for (TWeakPtr<FBaseRewindHistory>& StateHistory : StateHistories)
-			{
-				if (StateHistory.IsValid() && !StateHistory.Pin().Get()->HasValidData(ValidFrame))
-				{
-					bHasTargetHistory = false;
-					break;
-				}
-			}
-		}
-*/
-
-		if (bHasTargetHistory)
-		{
+			ValidFrame = CheckFrame;
 			break;
+		}
+		else if (bHasTargetHistory && ValidTargetFrame == INDEX_NONE)
+		{
+			// If we have a valid frame with targets from the server but no custom data, cache the frame number to use if we don't find any frame with valid custom data
+			ValidTargetFrame = CheckFrame;
 		}
 	}
 	
-	if (!bHasTargetHistory)
+	// Check if no valid frame was found with both target state and custom data
+	if (ValidFrame == INDEX_NONE)
 	{
-		ValidFrame = bResimIncompleteHistory ? RequestedFrame : INDEX_NONE;
+		// Check if a valid target frame was found
+		if (ValidTargetFrame != INDEX_NONE)
+		{
+			ValidFrame = ValidTargetFrame;
+		}
+		else // No valid frame found
+		{
+			ValidFrame = bResimIncompleteHistory ? RequestedFrame : INDEX_NONE;
 
-#if DEBUG_REWIND_DATA
-		UE_LOG(LogChaos, Warning, TEXT("CLIENT | PT | FindValidResimFrame | No valid resim frame found | RequestedFrame: %d | ValidFrame: %d | EarliestFrame: %d | HasTargetHistory: %d | EarliestHistoryFrame: %d | CurrentFrame: %d | FramesSaved: %d | ResimFrameValidation: %d"), RequestedFrame, ValidFrame, EarliestFrame, bHasTargetHistory, GetEarliestFrame_Internal(), CurrentFrame(), FramesSaved, ResimFrameValidation);
-#endif
+			// If we can't perform a resim, clear bNeedsResim flags on dirty physics objects, else they will get cleared during AdvanceFrame if we are resimulating
+			for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
+			{
+				DirtyParticleInfo.bNeedsResim = false;
+			}
+			for (FDirtyJointInfo& DirtyJointInfo : DirtyJoints)
+			{
+				DirtyJointInfo.bNeedsResim = false;
+			}
+
+	#if DEBUG_REWIND_DATA
+			UE_LOG(LogChaos, Warning, TEXT("CLIENT | PT | FindValidResimFrame | No valid resim frame found | RequestedFrame: %d | ValidFrame: %d | ValidTargetFrame: %d | EarliestFrame: %d | HasTargetHistory: %d | HasCustomDataHistory: %d | EarliestHistoryFrame: %d | CurrentFrame: %d | FramesSaved: %d | ResimFrameValidation: %d"), RequestedFrame, ValidFrame, ValidTargetFrame, EarliestFrame, bHasTargetHistory, bHasCustomDataHistory, GetEarliestFrame_Internal(), CurrentFrame(), FramesSaved, ResimFrameValidation);
+	#endif
+		}
 	}
 
 	return ValidFrame;
@@ -1571,6 +1634,25 @@ void FRewindData::SetTargetStateAtFrame(FGeometryParticleHandle& Handle, const i
 
 	PushStateAtFrame(Handle, Frame, Phase,
 		Position, Quaternion, LinVelocity, AngVelocity, bShouldSleep);
+}
+
+void FRewindData::RequestResimulation(int32 Frame, Chaos::FGeometryParticleHandle* Particle)
+{
+	// Update ResimFrame but don't allow to set a newer frame than already set
+	ResimFrame = (ResimFrame == INDEX_NONE) ? Frame : FMath::Min(ResimFrame, Frame);
+
+	if (Particle && ensure(Solver))
+	{
+		if (FDirtyParticleInfo* DirtyParticleInfo = FindDirtyObj(*Particle))
+		{
+			DirtyParticleInfo->bNeedsResim = true;
+		}
+
+		if (Chaos::FPBDRigidsEvolution* Evolution = Solver->GetEvolution())
+		{
+			Evolution->GetIslandManager().SetParticleResimFrame(Particle, ResimFrame);
+		}
+	}
 }
 
 void FRewindData::BlockResim()

@@ -183,7 +183,7 @@ public:
 						ResimFrame = (ResimFrame == INDEX_NONE) ? PendingCommand.PhysicsStep :
 							FMath::Min(ResimFrame, PendingCommand.PhysicsStep);
 
-						RewindData->SetResimFrame(ResimFrame);
+						RewindData->RequestResimulation(ResimFrame);
 					}
 				}
 				else if (PendingCommand.PhysicsStep == CurrentFrame)

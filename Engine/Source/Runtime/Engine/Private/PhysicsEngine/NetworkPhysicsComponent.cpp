@@ -461,14 +461,6 @@ void UNetworkPhysicsComponent::InitPhysics()
 		bCompareInputToTriggerRewind = CVarCompareInputToTriggerRewind->GetBool();
 	}
 
-	if (AActor* Owner = GetOwner())
-	{
-		if (UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(Owner->GetRootComponent()))
-		{
-			RootPhysicsObject = RootPrimComp->GetPhysicsObjectByName(NAME_None);
-		}
-	}
-
 	/** NOTE:
 	* If the NetworkPhysicsComponent is added as a SubObject after the actor has processed bAutoActivate and bWantsInitializeComponent
 	* SetActive(true) and InitializeComponent() needs to be called manually for the component to function properly. */
@@ -522,6 +514,14 @@ void UNetworkPhysicsComponent::InitializeComponent()
 				ReplicatedStates.History->ResizeDataHistory(StatesToNetwork);
 			}
 		}
+
+		if (!PhysicsObject)
+		{
+			if (UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(Owner->GetRootComponent()))
+			{
+				SetPhysicsObject(RootPrimComp->GetPhysicsObjectByName(NAME_None));
+			}
+		}
 	}
 
 	if (UWorld* World = GetWorld())
@@ -532,7 +532,7 @@ void UNetworkPhysicsComponent::InitializeComponent()
 			{
 				// Create async component to run on Physics Thread
 				NetworkPhysicsComponent_Internal = Solver->CreateAndRegisterSimCallbackObject_External<FAsyncNetworkPhysicsComponent>();
-				NetworkPhysicsComponent_Internal->RootPhysicsObject = RootPhysicsObject;
+				NetworkPhysicsComponent_Internal->PhysicsObject = PhysicsObject;
 				NetworkPhysicsComponent_Internal->InputsToNetwork_OwnerDefault = InputsToNetwork_OwnerDefault;
 				NetworkPhysicsComponent_Internal->InputsToNetwork_Simulated = InputsToNetwork_Simulated;
 				NetworkPhysicsComponent_Internal->StatesToNetwork = StatesToNetwork;
@@ -795,6 +795,12 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedDeltaSourceInput()
 		ensureMsgf(false, TEXT("OnRep_SetReplicatedDeltaSourceInput failed delta serialization, should not happen."));
 		return;
 	}
+
+	if (!ReplicatedDeltaSourceInput.History)
+	{
+		return;
+	}
+
 	AddDeltaSourceInput();
 }
 
@@ -867,6 +873,12 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedDeltaSourceState()
 		ensureMsgf(false, TEXT("OnRep_SetReplicatedDeltaSourceState failed delta serialization, should not happen."));
 		return;
 	}
+
+	if (!ReplicatedDeltaSourceState.History)
+	{
+		return;
+	}
+
 	AddDeltaSourceState();
 }
 
@@ -1315,6 +1327,25 @@ APlayerController* UNetworkPhysicsComponent::GetPlayerController() const
 	return nullptr;
 }
 
+void UNetworkPhysicsComponent::SetPhysicsObject(Chaos::FConstPhysicsObjectHandle InPhysicsObject)
+{
+	if (PhysicsObject == InPhysicsObject)
+	{
+		return;
+	}
+
+	PhysicsObject = InPhysicsObject;
+
+	// Marshal data from Game Thread to Physics Thread
+	if (NetworkPhysicsComponent_Internal)
+	{
+		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+		{
+			AsyncInput->PhysicsObject = InPhysicsObject;
+		}
+	}
+}
+
 void UNetworkPhysicsComponent::UpdateAsyncComponent(const bool bFullUpdate)
 {
 	// Marshal data from Game Thread to Physics Thread
@@ -1444,7 +1475,7 @@ FAsyncNetworkPhysicsComponent::FAsyncNetworkPhysicsComponent() : TSimCallbackObj
 	, NetworkPhysicsTickOffset(0)
 	, PhysicsReplicationMode(EPhysicsReplicationMode::Default)
 	, SettingsComponent(nullptr)
-	, RootPhysicsObject(nullptr)
+	, PhysicsObject(nullptr)
 	, bCompareStateToTriggerRewind(false)
 	, bCompareStateToTriggerRewindIncludeSimProxies(false)
 	, bCompareInputToTriggerRewind(false)
@@ -1534,6 +1565,14 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			if (AsyncInput->ActorComponent.IsSet())
 			{
 				ActorComponent = *AsyncInput->ActorComponent;
+			}
+			if (AsyncInput->PhysicsObject.IsSet())
+			{
+				if (PhysicsObject == nullptr || PhysicsObject != *AsyncInput->PhysicsObject)
+				{
+					PhysicsObject = *AsyncInput->PhysicsObject;
+					RegisterDataHistoryInRewindData();
+				}
 			}
 			if (AsyncInput->ActorName.IsSet())
 			{
@@ -2102,19 +2141,11 @@ void FAsyncNetworkPhysicsComponent::TriggerResimulation(int32 ResimFrame)
 		{
 			if (Chaos::FRewindData* RewindData = RigidSolver->GetRewindData())
 			{
-				// Mark particle/island as resim
 				Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-				if (Chaos::FPBDRigidParticleHandle* POHandle = Interface.GetRigidParticle(RootPhysicsObject))
-				{
-					if (Chaos::FPBDRigidsEvolution* Evolution = GetEvolution())
-					{
-						Evolution->GetIslandManager().SetParticleResimFrame(POHandle, ResimFrame);
-					}
-				}
+				Chaos::FPBDRigidParticleHandle* Particle = Interface.GetRigidParticle(PhysicsObject);
 
 				// Set resim frame in rewind data
-				ResimFrame = (RewindData->GetResimFrame() == INDEX_NONE) ? ResimFrame : FMath::Min(ResimFrame, RewindData->GetResimFrame());
-				RewindData->SetResimFrame(ResimFrame);
+				RewindData->RequestResimulation(ResimFrame, Particle);
 			}
 		}
 	}
@@ -2218,10 +2249,16 @@ void FAsyncNetworkPhysicsComponent::RegisterDataHistoryInRewindData()
 		{
 			UnregisterDataHistoryFromRewindData();
 
-			RewindData->AddInputHistory(InputHistory);
+			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+			Chaos::FGeometryParticleHandle* Particle = Interface.GetParticle(PhysicsObject);
+
+			if (InputHistory)
+			{
+				RewindData->AddInputHistory(InputHistory, Particle);
+			}
 			if (StateHistory)
 			{
-				RewindData->AddStateHistory(StateHistory);
+				RewindData->AddStateHistory(StateHistory, Particle);
 			}
 		}
 	}
@@ -2233,8 +2270,11 @@ void FAsyncNetworkPhysicsComponent::UnregisterDataHistoryFromRewindData()
 	{
 		if (Chaos::FRewindData* RewindData = BaseSolver->GetRewindData())
 		{
-			RewindData->RemoveInputHistory(InputHistory);
-			RewindData->RemoveStateHistory(StateHistory);
+			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+			Chaos::FGeometryParticleHandle* Particle = Interface.GetParticle(PhysicsObject);
+
+			RewindData->RemoveInputHistory(InputHistory, Particle);
+			RewindData->RemoveStateHistory(StateHistory, Particle);
 		}
 	}
 }

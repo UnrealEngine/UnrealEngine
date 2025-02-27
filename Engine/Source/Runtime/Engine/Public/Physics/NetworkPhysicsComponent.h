@@ -974,6 +974,10 @@ public:
 	/** Get FAsyncNetworkPhysicsComponent on the Physics Thread */
 	FAsyncNetworkPhysicsComponent* GetNetworkPhysicsComponent_Internal() { return NetworkPhysicsComponent_Internal; }
 
+	/** Set the physics object that gets affected by this NetworkPhysicsComponents inputs / states, default is the physics object from the root primitive component.
+	* Used to link a desynced physics object that needs resimulation to its input and state history to be able to ensure there is valid data to rewind to. */
+	ENGINE_API void SetPhysicsObject(Chaos::FConstPhysicsObjectHandle InPhysicsObject);
+
 protected: 
 
 	// repnotify for input, used for delta serialization
@@ -1189,7 +1193,7 @@ public:
 
 private:
 	// Root components physics object
-	Chaos::FPhysicsObjectHandle RootPhysicsObject;
+	Chaos::FConstPhysicsObjectHandle PhysicsObject;
 
 	// Locally relayed inputs makes this component act as if it's a locally controlled pawn.
 	bool bIsRelayingLocalInputs = false;
@@ -1325,6 +1329,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 	TOptional<uint16> InputsToNetwork_Owner;
 	TOptional<EPhysicsReplicationMode> PhysicsReplicationMode;
 	TOptional<TWeakObjectPtr<UActorComponent>> ActorComponent;
+	TOptional<Chaos::FConstPhysicsObjectHandle> PhysicsObject;
 	TOptional<FString> ActorName;
 	TOptional<TUniquePtr<FNetworkPhysicsDataHelper>> InputHelper;
 	TOptional<TUniquePtr<FNetworkPhysicsDataHelper>> StateHelper;
@@ -1350,6 +1355,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 		InputsToNetwork_Owner.Reset();
 		PhysicsReplicationMode.Reset();
 		ActorComponent.Reset();
+		PhysicsObject.Reset();
 		ActorName.Reset();
 		InputHelper.Reset();
 		StateHelper.Reset();
@@ -1503,7 +1509,7 @@ private:
 	TWeakObjectPtr<UActorComponent> ActorComponent;
 
 	// Root components physics object
-	Chaos::FPhysicsObjectHandle RootPhysicsObject;
+	Chaos::FConstPhysicsObjectHandle PhysicsObject;
 
 	// States history uses to rewind simulation 
 	TSharedPtr<Chaos::FBaseRewindHistory> StateHistory;

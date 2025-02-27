@@ -100,9 +100,10 @@ private:
 class FPhysicsReplicationCacheAsync : public Chaos::TSimCallbackObject<
 	FPhysicsReplicationCacheAsyncInput,
 	FPhysicsReplicationCacheAsyncOutput,
-	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
+	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::PostSolve | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
 {
 	virtual void OnPreSimulate_Internal() override;
+	virtual void OnPostSolve_Internal() override;
 
 	/** Callback when a physics object is removed */
 	virtual void OnPhysicsObjectUnregistered_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
