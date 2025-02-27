@@ -2774,55 +2774,58 @@ void FControlRigParameterTrackEditor::OnActivateSequenceChanged(FMovieSceneSeque
 		{
 			//we need to make sure pending deactivated edit modes, including a possible control rig edit mode
 			//get totally removed which only happens on a tick 
-			if (GEditor->GetActiveViewport() && GEditor->GetActiveViewport()->GetClient())
-			{
-				if (FEditorModeTools* EditorModeTools = GetEditorModeTools())
+				if (GLevelEditorModeTools().HasToolkitHost())
 				{
-					FViewport* ActiveViewport = GEditor->GetActiveViewport();
-					FEditorViewportClient* EditorViewClient = (FEditorViewportClient*)ActiveViewport->GetClient();
-					EditorModeTools->Tick(EditorViewClient, 0.033f);
-				}
-			}
-			
-			GEditor->GetTimerManager()->SetTimerForNextTick([this]()
-			{
-				//now we can recreate it
-				FControlRigEditMode* ControlRigEditMode = GetEditMode(true);
-				if (ControlRigEditMode)
-				{
-					bool bSequencerSet = false;
-
-					TSharedPtr<ISequencer> Sequencer = GetSequencer();
-					for (TWeakObjectPtr<UControlRig>& ControlRig : BoundControlRigs)
+					if (GEditor->GetActiveViewport() && GEditor->GetActiveViewport()->GetClient())
 					{
-						if (ControlRig.IsValid())
+						if (FEditorModeTools* EditorModeTools = GetEditorModeTools())
 						{
-							ControlRigEditMode->AddControlRigObject(ControlRig.Get(), Sequencer);
-							bSequencerSet = true;
-							
-							for (int32 Index = 0; Index < PreviousSelectedControlRigs.Num(); ++Index)
-							{
-								if (ControlRig.Get()->GetClass() == PreviousSelectedControlRigs[Index].Key)
-								{
-									for (const FName& ControlName : PreviousSelectedControlRigs[Index].Value)
-									{
-										ControlRig.Get()->SelectControl(ControlName, true);
-									}
-									PreviousSelectedControlRigs.RemoveAt(Index);
-									break;
-								}
-							}
+							FViewport* ActiveViewport = GEditor->GetActiveViewport();
+							FEditorViewportClient* EditorViewClient = (FEditorViewportClient*)ActiveViewport->GetClient();
+							EditorModeTools->Tick(EditorViewClient, 0.033f);
 						}
 					}
 
-					if (!bSequencerSet)
+					GEditor->GetTimerManager()->SetTimerForNextTick([this]()
 					{
-						ControlRigEditMode->SetSequencer(Sequencer);
-					}
-				
+						//now we can recreate it
+						FControlRigEditMode* ControlRigEditMode = GetEditMode(true);
+						if (ControlRigEditMode)
+						{
+							bool bSequencerSet = false;
+
+							TSharedPtr<ISequencer> Sequencer = GetSequencer();
+							for (TWeakObjectPtr<UControlRig>& ControlRig : BoundControlRigs)
+							{
+								if (ControlRig.IsValid())
+								{
+									ControlRigEditMode->AddControlRigObject(ControlRig.Get(), Sequencer);
+									bSequencerSet = true;
+
+									for (int32 Index = 0; Index < PreviousSelectedControlRigs.Num(); ++Index)
+									{
+										if (ControlRig.Get()->GetClass() == PreviousSelectedControlRigs[Index].Key)
+										{
+											for (const FName& ControlName : PreviousSelectedControlRigs[Index].Value)
+											{
+												ControlRig.Get()->SelectControl(ControlName, true);
+											}
+											PreviousSelectedControlRigs.RemoveAt(Index);
+											break;
+										}
+									}
+								}
+							}
+
+							if (!bSequencerSet)
+							{
+								ControlRigEditMode->SetSequencer(Sequencer);
+							}
+
+						}
+						PreviousSelectedControlRigs.Reset();
+					});
 				}
-				PreviousSelectedControlRigs.Reset();
-			});
 		});
 	}
 }
