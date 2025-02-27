@@ -804,8 +804,9 @@ namespace UnrealBuildTool
 		/// Validate a UEBuildModule before it's processed
 		/// <param name="Module">The UEBuildModule that needs to be validated</param>
 		/// <param name="Target">Options for the target being built</param>
+		/// <param name="Logger">The logger for output</param>
 		/// </summary>
-		public virtual void ValidateModule(UEBuildModule Module, ReadOnlyTargetRules Target)
+		public virtual void ValidateModule(UEBuildModule Module, ReadOnlyTargetRules Target, ILogger Logger)
 		{
 		}
 
@@ -815,7 +816,8 @@ namespace UnrealBuildTool
 		/// <param name="Module">The UEBuildModule that needs to be validated</param>
 		/// <param name="Target">Options for the target being built</param>
 		/// <param name="AllModules">Other modules to validate against, if needed</param>
-		public virtual bool ValidateModuleIncludePaths(UEBuildModule Module, ReadOnlyTargetRules Target, IEnumerable<UEBuildModule> AllModules)
+		/// <param name="Logger">The logger for output</param>
+		public virtual bool ValidateModuleIncludePaths(UEBuildModule Module, ReadOnlyTargetRules Target, IEnumerable<UEBuildModule> AllModules, ILogger Logger)
 		{
 			CppCompileWarnings ModuleWarningSettings = Module.Rules.CppCompileWarningSettings;
 			if (ModuleWarningSettings.ModuleIncludePathWarningLevel <= WarningLevel.Off

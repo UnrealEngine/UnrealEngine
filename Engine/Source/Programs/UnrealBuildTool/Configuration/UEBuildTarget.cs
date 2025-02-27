@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -1480,15 +1481,26 @@ namespace UnrealBuildTool
 		/// <returns>true if there are any fatal errors</returns>
 		bool ValidateModules(ILogger logger)
 		{
-			bool anyErrors = false;
-			foreach (UEBuildModule module in Modules.Values.OrderBy(x => x.Name))
+			int errorCount = 0;
+			CaptureLogger[] captureLoggers = new CaptureLogger[Modules.Count];
+			Parallel.ForEach(Modules.Values.OrderBy(x => x.Name), (module, _, index) =>
 			{
-				UEBuildPlatform.GetBuildPlatform(Platform).ValidateModule(module, Rules);
-				anyErrors |= UEBuildPlatform.GetBuildPlatform(Platform).ValidateModuleIncludePaths(module, Rules, Modules.Values);
-				anyErrors |= ValidateModule(module, logger);
+				captureLoggers[index] = new();
+				UEBuildPlatform.GetBuildPlatform(Platform).ValidateModule(module, Rules, captureLoggers[index]);
+				bool anyErrors = UEBuildPlatform.GetBuildPlatform(Platform).ValidateModuleIncludePaths(module, Rules, Modules.Values, captureLoggers[index]);
+				anyErrors = ValidateModule(module, captureLoggers[index]) || anyErrors;
+				if (anyErrors)
+				{
+					Interlocked.Increment(ref errorCount);
+				}
+			});
+
+			foreach (CaptureLogger captureLogger in captureLoggers)
+			{
+				captureLogger.RenderTo(logger);
 			}
 
-			return anyErrors;
+			return errorCount > 0;
 		}
 
 		/// <summary>
@@ -5772,56 +5784,10 @@ namespace UnrealBuildTool
 			RemoveTrailingSlashes(RulesObject.PrivateIncludePaths);
 			RemoveTrailingSlashes(RulesObject.PublicSystemLibraryPaths);
 
-			// Validate rules object
-			if (RulesObject.Type == ModuleRules.ModuleType.CPlusPlus)
-			{
-				List<string> InvalidDependencies = RulesObject.DynamicallyLoadedModuleNames.Intersect(RulesObject.PublicDependencyModuleNames.Concat(RulesObject.PrivateDependencyModuleNames)).ToList();
-				if (InvalidDependencies.Count != 0)
-				{
-					throw new BuildException("Module rules for '{0}' should not be dependent on modules which are also dynamically loaded: {1}", ModuleName, String.Join(", ", InvalidDependencies));
-				}
+			RulesObject.PrivateDefinitions.Add($"UE_MODULE_NAME=\"{ModuleName}\"");
+			RulesObject.PrivateDefinitions.Add($"UE_PLUGIN_NAME=\"{(RulesObject.Plugin?.Name ?? String.Empty)}\"");
 
-				// Make sure that engine modules use shared PCHs or have an explicit private PCH
-				if (RulesObject.PCHUsage == ModuleRules.PCHUsageMode.NoSharedPCHs && RulesObject.PrivatePCHHeaderFile == null)
-				{
-					if (ProjectFile == null || !RulesObject.File.IsUnderDirectory(ProjectFile.Directory))
-					{
-						Logger.LogWarning("{ModuleName} module has shared PCHs disabled, but does not have a private PCH set", ModuleName);
-					}
-				}
-
-				// If we can't use a shared PCH, check there's a private PCH set
-				if (RulesObject.PCHUsage != ModuleRules.PCHUsageMode.NoPCHs && RulesObject.PCHUsage != ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs && RulesObject.PrivatePCHHeaderFile == null)
-				{
-					// Try to figure out the legacy PCH file
-					FileReference? CppFile = DirectoryReference.EnumerateFiles(RulesObject.Directory, "*.cpp", SearchOption.AllDirectories).FirstOrDefault();
-					if (CppFile != null)
-					{
-						string? IncludeFile = MetadataCache.GetFirstInclude(FileItem.GetItemByFileReference(CppFile));
-						if (IncludeFile != null)
-						{
-							FileReference? PchIncludeFile = DirectoryReference.EnumerateFiles(RulesObject.Directory, Path.GetFileName(IncludeFile), SearchOption.AllDirectories).FirstOrDefault();
-							if (PchIncludeFile != null)
-							{
-								RulesObject.PrivatePCHHeaderFile = PchIncludeFile.MakeRelativeTo(RulesObject.Directory).Replace(Path.DirectorySeparatorChar, '/');
-							}
-						}
-					}
-
-					// Print a suggestion for which file to include
-					if (RulesObject.PrivatePCHHeaderFile == null)
-					{
-						Log.TraceWarningOnce(RulesObject.File, "Modules must specify an explicit precompiled header (eg. PrivatePCHHeaderFile = \"Private/{0}PrivatePCH.h\") from UE 4.21 onwards.", ModuleName);
-					}
-					else
-					{
-						Log.TraceWarningOnce(RulesObject.File, "Modules must specify an explicit precompiled header (eg. PrivatePCHHeaderFile = \"{0}\") from UE 4.21 onwards.", RulesObject.PrivatePCHHeaderFile);
-					}
-				}
-			}
-
-			RulesObject.PrivateDefinitions.Add(String.Format("UE_MODULE_NAME=\"{0}\"", ModuleName));
-			RulesObject.PrivateDefinitions.Add(String.Format("UE_PLUGIN_NAME=\"{0}\"", RulesObject.IsPlugin && RulesObject.Plugin != null ? RulesObject.Plugin.Name : ""));
+			// Module validation can be found in UEBuildModuleCPP.ValidateModule()
 
 			return RulesObject;
 		}

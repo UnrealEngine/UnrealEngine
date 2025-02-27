@@ -809,9 +809,9 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public override void ValidateModule(UEBuildModule Module, ReadOnlyTargetRules Target)
+		public override void ValidateModule(UEBuildModule Module, ReadOnlyTargetRules Target, ILogger Logger)
 		{
-			base.ValidateModule(Module, Target);
+			base.ValidateModule(Module, Target, Logger);
 
 			// @todo temporarily disabling due to VisionOS rquiring newer Xcode than this will allow - we may remove this entirely
 #if false

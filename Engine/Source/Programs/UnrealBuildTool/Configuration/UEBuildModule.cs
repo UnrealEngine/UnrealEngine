@@ -1248,18 +1248,32 @@ namespace UnrealBuildTool
 		/// Public entry point to validate a module
 		/// </summary>
 		/// <param name="logger"></param>
-		public bool ValidateModule(ILogger logger)
+		public virtual bool ValidateModule(ILogger logger)
 		{
 			bool anyErrors = false;
 
 			// Report any [Obsolete("...")] messages from referenced modules.
-			IEnumerable<ObsoleteAttribute> obsoleteAttributes = this.Rules.GetType().GetCustomAttributes<ObsoleteAttribute>();
+			IEnumerable<ObsoleteAttribute> obsoleteAttributes = Rules.GetType().GetCustomAttributes<ObsoleteAttribute>();
 			if (obsoleteAttributes.Any())
 			{
 				logger.LogWarning(KnownLogEvents.Validation, "Referenced Module '{Name}' is obsolete: '{Message}'", Name, String.Join(", ", obsoleteAttributes.Select(x => x.Message ?? "<unknown reason>")));
 			}
 
-			anyErrors |= ValidateCircularReferences(logger);
+			// Check if this module is invalid for the current target, based on Module attributes
+			if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel == WarningLevel.Error && !ModuleRules.IsValidForTarget(Rules.GetType(), Rules.Target, out string? _))
+			{
+				anyErrors = true;
+			}
+			if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Error)
+			{
+				ModuleDescriptor? ModuleInfo = Rules.Plugin?.Descriptor.Modules?.FirstOrDefault(x => x.Name == Rules.Name);
+				if (ModuleInfo?.IsCompiledInConfiguration(Rules.Target.Platform, Rules.Target.Configuration, Rules.Target.Name, Rules.Target.Type, Rules.Target.bBuildDeveloperTools, Rules.Target.bBuildRequiresCookedData, out string? InvalidReason) == false)
+				{
+					anyErrors = true;
+				}
+			}
+
+			anyErrors = ValidateCircularReferences(logger) || anyErrors;
 
 			return anyErrors;
 		}
@@ -1273,20 +1287,6 @@ namespace UnrealBuildTool
 		{
 			List<CircularReference> circularReferences = new();
 			CheckForCircularReferences(this, new(), new(), circularReferences);
-
-			// Check if this module is invalid for the current target, based on Module attributes
-			if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel == WarningLevel.Error && !ModuleRules.IsValidForTarget(Rules.GetType(), Rules.Target, out string? _))
-			{
-				return true;
-			}
-			if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Error)
-			{
-				ModuleDescriptor? ModuleInfo = Rules.Plugin?.Descriptor.Modules?.FirstOrDefault(x => x.Name == Rules.Name);
-				if (ModuleInfo?.IsCompiledInConfiguration(Rules.Target.Platform, Rules.Target.Configuration, Rules.Target.Name, Rules.Target.Type, Rules.Target.bBuildDeveloperTools, Rules.Target.bBuildRequiresCookedData, out string? InvalidReason) == false)
-				{
-					return true;
-				}
-			}
 
 			IEnumerable<CircularReference> allowed = circularReferences.Where(x => !x.IsError).OrderBy(x => x.ReferenceStack.Count);
 			IEnumerable<CircularReference> errors = circularReferences.Where(x => x.IsError).OrderBy(x => x.ReferenceStack.Count);

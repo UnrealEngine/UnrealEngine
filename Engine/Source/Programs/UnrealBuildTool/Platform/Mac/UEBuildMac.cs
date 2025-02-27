@@ -410,29 +410,6 @@ namespace UnrealBuildTool
 			Target.bCheckSystemHeadersForModification = BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac;
 		}
 
-		static HashSet<FileReference> ValidatedLibs = new();
-		public override void ValidateModule(UEBuildModule Module, ReadOnlyTargetRules Target)
-		{
-			base.ValidateModule(Module, Target);
-
-			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac && !Target.MacPlatform.bSkipClangValidation)
-			{
-				ApplePlatformSDK SDK = (ApplePlatformSDK?)GetSDK() ?? new ApplePlatformSDK(Logger);
-				// Validate the added public libraries
-				lock (ValidatedLibs)
-				{
-					foreach (FileReference LibLoc in Module.PublicLibraries)
-					{
-						if (ValidatedLibs.Contains(LibLoc))
-						{
-							continue;
-						}
-						ValidatedLibs.Add(LibLoc);
-					}
-				}
-			}
-		}
-
 		/// <summary>
 		/// Determines if the given name is a build product for a target.
 		/// </summary>

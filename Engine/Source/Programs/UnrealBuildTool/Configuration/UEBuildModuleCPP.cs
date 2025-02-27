@@ -250,6 +250,25 @@ namespace UnrealBuildTool
 				bDependsOnVerse = true;
 			}
 
+			if (Rules.bAddDefaultIncludePaths)
+			{
+				AddDefaultIncludePaths();
+			}
+		}
+
+		public override bool ValidateModule(ILogger logger)
+		{
+			bool anyErrors = false;
+
+			{
+				IEnumerable<string> InvalidDependencies = Rules.DynamicallyLoadedModuleNames.Intersect(Rules.PublicDependencyModuleNames.Concat(Rules.PrivateDependencyModuleNames));
+				if (InvalidDependencies.Any())
+				{
+					logger.LogError("{Module} module should not be dependent on modules which are also dynamically loaded: {Invalid}", Name, String.Join(", ", InvalidDependencies));
+					anyErrors = true;
+				}
+			}
+
 			if (Rules.bValidateCircularDependencies || Rules.bTreatAsEngineModule)
 			{
 				foreach (string CircularlyReferencedModuleName in Rules.CircularlyReferencedDependentModules)
@@ -258,17 +277,29 @@ namespace UnrealBuildTool
 						!CircularDependenciesAllowList.Any(x =>
 							x.Key == Name && x.Value == CircularlyReferencedModuleName))
 					{
-						Logger.LogWarning(
+						logger.LogWarning(
 							"Found reference between '{Source}' and '{Target}'. Support for circular references is being phased out; please do not introduce new ones.",
 							Name, CircularlyReferencedModuleName);
 					}
 				}
 			}
 
-			if (Rules.bAddDefaultIncludePaths)
+			// Make sure that engine modules use shared PCHs or have an explicit private PCH
+			if (Rules.PCHUsage == ModuleRules.PCHUsageMode.NoSharedPCHs && Rules.PrivatePCHHeaderFile == null)
 			{
-				AddDefaultIncludePaths();
+				if (Rules.Target.ProjectFile == null || !Rules.File.IsUnderDirectory(Rules.Target.ProjectFile.Directory))
+				{
+					logger.LogWarning("{Module} module has shared PCHs disabled, but does not have a private PCH set", Name);
+				}
 			}
+
+			// If we can't use a shared PCH, check there's a private PCH set
+			if (Rules.PCHUsage != ModuleRules.PCHUsageMode.NoPCHs && Rules.PCHUsage != ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs && Rules.PrivatePCHHeaderFile == null)
+			{
+				logger.LogWarning("{Module} module must specify an explicit precompiled header for PCHUsage {PCHUsage} (eg. PrivatePCHHeaderFile = \"Private/{Module}PrivatePCH.h\")", Name, Rules.PCHUsage, Name);
+			}
+
+			return base.ValidateModule(logger) || anyErrors;
 		}
 
 		/// <summary>
