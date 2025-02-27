@@ -16,7 +16,7 @@ class UInterchangeBaseNodeContainer;
 class UInterchangeShaderNode;
 class FMaterialXSurfaceShaderAbstract;
 
-class FMaterialXManager
+class INTERCHANGEIMPORT_API FMaterialXManager
 {
 public:
 

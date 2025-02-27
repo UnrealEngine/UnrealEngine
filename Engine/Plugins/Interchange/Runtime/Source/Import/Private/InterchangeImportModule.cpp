@@ -40,7 +40,6 @@
 #include "Texture/InterchangePSDTranslator.h"
 #include "Texture/InterchangeTextureFactory.h"
 #include "Texture/InterchangeUEJPEGTranslator.h"
-#include "Usd/InterchangeUsdTranslator.h"
 #include "Volume/InterchangeSparseVolumeTextureFactory.h"
 
 DEFINE_LOG_CATEGORY(LogInterchangeImport);
@@ -87,7 +86,6 @@ void FInterchangeImportModule::StartupModule()
 		UInterchangeFbxTranslator::CleanUpTemporaryFolder();
 		InterchangeManager.RegisterTranslator(UInterchangeFbxTranslator::StaticClass());
 #endif
-		InterchangeManager.RegisterTranslator(UInterchangeUSDTranslator::StaticClass());
 		InterchangeManager.RegisterTranslator(UInterchangeGLTFTranslator::StaticClass());
 		InterchangeManager.RegisterTranslator(UInterchangeOBJTranslator::StaticClass());
 

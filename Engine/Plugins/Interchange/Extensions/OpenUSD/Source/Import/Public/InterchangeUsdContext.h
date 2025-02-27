@@ -11,7 +11,7 @@
 class FUsdInfoCache;
 
 UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeUsdContext : public UObject
+class INTERCHANGEOPENUSDIMPORT_API UInterchangeUsdContext : public UObject
 {
 	GENERATED_BODY()
 

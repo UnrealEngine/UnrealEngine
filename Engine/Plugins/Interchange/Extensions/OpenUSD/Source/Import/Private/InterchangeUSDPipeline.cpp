@@ -8,7 +8,6 @@
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangePipelineLog.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
@@ -45,6 +44,8 @@
 #endif	  // WITH_EDITORONLY_DATA
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeUSDPipeline)
+
+DEFINE_LOG_CATEGORY_STATIC(LogInterchangeUSDPipeline, Log, All);
 
 namespace UE::InterchangeUsdPipeline::Private
 {
@@ -1398,7 +1399,7 @@ namespace UE::InterchangeUsdPipeline::Private
 
 				if (UVSet.Contains(UV))
 				{
-					UE_LOG(LogInterchangePipeline, Warning, TEXT("UVs are Overlapping"));
+					UE_LOG(LogInterchangeUSDPipeline, Warning, TEXT("UVs are Overlapping"));
 					return true;
 				}
 

@@ -13,7 +13,7 @@ namespace UE
 	namespace Interchange
 	{
 		// Also known as a UDIMs texture
-		struct FImportBlockedImage
+		struct INTERCHANGEIMPORT_API FImportBlockedImage
 		{
 			FUniqueBuffer RawData;
 			TArray<FTextureSourceBlock> BlocksData;

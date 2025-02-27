@@ -10,7 +10,7 @@
 class UInterchangeBaseNodeContainer;
 
 UCLASS(BlueprintType)
-class INTERCHANGEPIPELINES_API UInterchangeUsdPipeline : public UInterchangePipelineBase
+class INTERCHANGEOPENUSDIMPORT_API UInterchangeUsdPipeline : public UInterchangePipelineBase
 {
 	GENERATED_BODY()
 

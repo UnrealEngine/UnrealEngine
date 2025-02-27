@@ -26,22 +26,13 @@ namespace UnrealBuildTool.Rules
 					"ApplicationCore",
 					"CinematicCamera",
 					"DeveloperSettings",
-					"DynamicMesh",
 					"GeometryCache",
-					"GeometryCore",
 					"GLTFCore",
 					"InputCore",
 					"InterchangeImport",
 					"LevelSequence",
-					"MeshConversion",
-					"MeshDescription",
-					"MeshUtilitiesCommon",
 					"Slate",
 					"SlateCore",
-					"StaticMeshDescription",
-					"UnrealUSDWrapper",
-					"USDClasses",
-					"USDUtilities",
 				}
 			);
 
@@ -51,7 +42,6 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"MainFrame",
-						"ModelingComponents",
 						"PhysicsUtilities",
 						"TextureUtilitiesCommon",
 						"UnrealEd",

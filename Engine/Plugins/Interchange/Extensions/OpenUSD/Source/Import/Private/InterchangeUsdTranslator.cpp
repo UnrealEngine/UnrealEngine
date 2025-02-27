@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Usd/InterchangeUsdTranslator.h"
+#include "InterchangeUsdTranslator.h"
 
 #include "Objects/USDInfoCache.h"
 #include "Objects/USDSchemaTranslator.h"
@@ -46,10 +46,10 @@
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTranslatorHelper.h"
+#include "InterchangeUsdContext.h"
 #include "InterchangeVolumeNode.h"
 #include "Mesh/InterchangeMeshPayload.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
-#include "Usd/InterchangeUsdContext.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "Volume/InterchangeVolumeDefinitions.h"
 #include "Volume/InterchangeVolumeTranslatorSettings.h"

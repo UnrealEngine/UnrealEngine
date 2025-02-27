@@ -92,7 +92,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "USDCore",
+			"Name": "GeometryProcessing",
 			"Enabled": true
 		},
 		{
@@ -106,11 +106,6 @@
 		{
 			"Name": "InterchangeAssets",
 			"Enabled": true
-		},
-		{
-			"Name": "MeshModelingToolset",
-			"Enabled": true,
-			"TargetAllowList": [ "Editor" ]
 		}
 	],
 	"IsExperimentalVersion": false,

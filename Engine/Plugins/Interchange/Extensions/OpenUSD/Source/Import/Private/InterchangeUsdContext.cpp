@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Usd/InterchangeUsdContext.h"
+#include "InterchangeUsdContext.h"
 
 #include "Objects/USDInfoCache.h"
 #include "USDConversionUtils.h"

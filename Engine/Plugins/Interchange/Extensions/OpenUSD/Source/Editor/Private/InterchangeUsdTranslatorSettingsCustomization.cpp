@@ -2,8 +2,8 @@
 
 #include "InterchangeUsdTranslatorSettingsCustomization.h"
 
+#include "InterchangeUsdTranslator.h"
 #include "UnrealUSDWrapper.h"
-#include "Usd/InterchangeUsdTranslator.h"
 #include "USDMaterialUtils.h"
 #include "USDProjectSettings.h"
 
