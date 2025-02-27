@@ -19,6 +19,7 @@ class UBodySetup;
 class UPhysicalMaterial;
 class UPhysicalMaterialMask;
 class UPrimitiveComponent;
+class IPhysicsBodyInstanceOwner;
 struct FBodyInstance;
 struct FCollisionNotifyInfo;
 struct FCollisionShape;
@@ -26,10 +27,10 @@ struct FConstraintInstance;
 struct FPropertyChangedEvent;
 struct FRigidBodyState;
 struct FShapeData;
-class UPrimitiveComponent;
 
 struct FShapeData;
 
+ENGINE_API FArchive& operator<<(FArchive& Ar, FBodyInstance& BodyInst);
 ENGINE_API int32 FillInlineShapeArray_AssumesLocked(PhysicsInterfaceTypes::FInlineShapeArray& Array, const FPhysicsActorHandle& Actor);
 
 UENUM(BlueprintType)
@@ -99,12 +100,12 @@ struct TInitBodiesHelperBase : public Chaos::Private::FInitBodiesHelperBaseInter
 {
 public:
 	ENGINE_API TInitBodiesHelperBase(TArray<FBodyInstance*, InAllocatorType>& InBodies, TArray<FTransform, InAllocatorType>& InTransforms,
-		class UBodySetup* InBodySetup, class UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene, 
-		const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate);
+		class UBodySetup* InBodySetup, class UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene,
+		const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner = nullptr);
 	
 	ENGINE_API TInitBodiesHelperBase(TArray<FBodyInstance*, InAllocatorType>& InBodies, TArray<FTransform, InAllocatorType>& InTransforms,
 		class UBodySetup* InBodySetup, class UPrimitiveComponent* InComponent, UObject* InSourceObject, FPhysScene* InRBScene,
-		const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate);
+		const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner = nullptr);
 
 	TInitBodiesHelperBase(const TInitBodiesHelperBase& InHelper) = delete;
 	TInitBodiesHelperBase(TInitBodiesHelperBase&& InHelper) = delete;
@@ -119,6 +120,7 @@ public:
 
 	class UBodySetup* BodySetup;
 	class UPrimitiveComponent* PrimitiveComp;
+	IPhysicsBodyInstanceOwner* BodyInstanceOwner;
 	UObject* SourceObject;
 	FPhysScene* PhysScene;
 	FPhysicsAggregateHandle Aggregate;
@@ -160,12 +162,12 @@ struct FInitBodiesHelper : public TInitBodiesHelperBase<InAllocatorType>
 {
 	FInitBodiesHelper(TArray<FBodyInstance*, InAllocatorType>& InBodies, TArray<FTransform, InAllocatorType>& InTransforms, class UBodySetup* InBodySetup,
 		class UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene,
-		const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate);
+		const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner = nullptr);
 
 	FInitBodiesHelper(TArray<FBodyInstance*, InAllocatorType>& InBodies, TArray<FTransform, InAllocatorType>& InTransforms, class UBodySetup* InBodySetup,
-		class UPrimitiveComponent* InComponent, class UObject* InOwnerObject, FPhysScene* InRBScene,
-		const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate)
-		: TInitBodiesHelperBase<InAllocatorType>(InBodies, InTransforms, InBodySetup, InComponent, InOwnerObject, InRBScene, InSpawnParams, InAggregate)
+		class UPrimitiveComponent* InComponent, class UObject* InSourceObject, FPhysScene* InRBScene,
+		const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner = nullptr)
+		: TInitBodiesHelperBase<InAllocatorType>(InBodies, InTransforms, InBodySetup, InComponent, InSourceObject, InRBScene, InSpawnParams, InAggregate, InBodyInstanceOwner)
 	{
 		//Compute all the needed constants
 		this->bStatic = bCompileStatic || this->SpawnParams.bStaticPhysics;
@@ -181,8 +183,8 @@ template <bool bCompileStatic>
 struct FInitBodiesHelperWithData : public FInitBodiesHelperBase
 {
 	FInitBodiesHelperWithData() { check(false); }
-	FInitBodiesHelperWithData(TArray<FBodyInstance*>&& InBodies, TArray<FTransform>&& InTransforms, class UBodySetup* InBodySetup, class UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene, const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate)
-	: FInitBodiesHelperBase(OwnedBodies, OwnedTransforms, InBodySetup, InPrimitiveComp, InRBScene, InSpawnParams, InAggregate), OwnedBodies(MoveTemp(InBodies)), OwnedTransforms(MoveTemp(InTransforms)) //-V1050
+	FInitBodiesHelperWithData(TArray<FBodyInstance*>&& InBodies, TArray<FTransform>&& InTransforms, class UBodySetup* InBodySetup, class UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene, const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner = nullptr)
+	: FInitBodiesHelperBase(OwnedBodies, OwnedTransforms, InBodySetup, InPrimitiveComp, InRBScene, InSpawnParams, InAggregate, InBodyInstanceOwner), OwnedBodies(MoveTemp(InBodies)), OwnedTransforms(MoveTemp(InTransforms)) //-V1050
 	{
 		//Compute all the needed constants
 		bStatic = bCompileStatic || SpawnParams.bStaticPhysics;
@@ -194,7 +196,7 @@ struct FInitBodiesHelperWithData : public FInitBodiesHelperBase
 	}
 
 	FInitBodiesHelperWithData(const FInitBodiesHelperWithData& InHelper)
-	: FInitBodiesHelperBase(OwnedBodies, OwnedTransforms, InHelper.BodySetup, InHelper.PrimitiveComp, InHelper.PhysScene, InHelper.SpawnParams, InHelper.Aggregate), OwnedBodies(InHelper.OwnedBodies), OwnedTransforms(InHelper.OwnedTransforms) //-V1050
+	: FInitBodiesHelperBase(OwnedBodies, OwnedTransforms, InHelper.BodySetup, InHelper.PrimitiveComp, InHelper.PhysScene, InHelper.SpawnParams, InHelper.Aggregate), OwnedBodies(InHelper.OwnedBodies), OwnedTransforms(InHelper.OwnedTransforms, InHelper.BodyInstanceOwner) //-V1050
 	{
 		ensure(false);
 	}
@@ -689,6 +691,9 @@ public:
 	/** PrimitiveComponent containing this body, if relevant.   */
 	TWeakObjectPtr<class UPrimitiveComponent> OwnerComponent;
 
+	/** Owner containing this body (when not a UPrimitiveComponent). */
+	IPhysicsBodyInstanceOwner* BodyInstanceOwner;
+
 	/** Source object for this body. If OwnerComponent is not null, this will typically be the owning actor. */
 	TWeakObjectPtr<UObject> SourceObject;
 
@@ -717,9 +722,9 @@ public:
 	*	@param PrimComp The owning component
 	*	@param InRBScene The physics scene to place the body into
 	*	@param SpawnParams The parameters for determining certain spawn behavior
-	*	@param InAggregate An aggregate to place the body into
+	*	@param BodyInstanceOwner The owning object of the body instance (optional and only used if PrimComp is not set)
 	*/
-	ENGINE_API void InitBody(UBodySetup* Setup, const FTransform& Transform, UPrimitiveComponent* PrimComp, FPhysScene* InRBScene, const FInitBodySpawnParams& SpawnParams);
+	ENGINE_API void InitBody(UBodySetup* Setup, const FTransform& Transform, UPrimitiveComponent* PrimComp, FPhysScene* InRBScene, const FInitBodySpawnParams& SpawnParams, IPhysicsBodyInstanceOwner* BodyInstanceOwner = nullptr);
 
 	/**
 	 * Initialise a single rigid body (this FBodyInstance) for the given body setup
@@ -730,11 +735,12 @@ public:
 	 *   to the owning actor.
 	 *  @param InRBScene The physics scene to place the body into
 	 *  @param SpawnParams The parameters for determining certain spawn behavior
-	 *  @param InAggregate An aggregate to place the body into
+	 *	@param BodyInstanceOwner The owning object of the body instance (optional and only used if PrimComp is not set)
 	 */
 	ENGINE_API void InitBody(UBodySetup* Setup, const FTransform& Transform, 
 		UPrimitiveComponent* PrimComp, UObject* SourceObject, 
-		FPhysScene* InRBScene, const FInitBodySpawnParams& SpawnParams);
+		FPhysScene* InRBScene, const FInitBodySpawnParams& SpawnParams, 
+		IPhysicsBodyInstanceOwner* BodyInstanceOwner = nullptr);
 
 	/** Validate a body transform, outputting debug info
 	 *	@param Transform Transform to debug
@@ -760,9 +766,10 @@ public:
 	 *	@param BodySetup The BodySetup to use
 	 *	@param PrimitiveComp The associated primitive component
 	 *	@param InRBScene The associated physics scene
+	 *	@param BodyInstanceOwner The associated owning object of the body instance (optional and only used if PrimitiveComp is not set)
 	 */
-	static ENGINE_API void InitStaticBodies(TArray<FBodyInstance*>&& Bodies, TArray<FTransform>&& Transforms, UBodySetup* BodySetup, class UPrimitiveComponent* PrimitiveComp, FPhysScene* InRBScene);
-	
+	static ENGINE_API void InitStaticBodies(TArray<FBodyInstance*>&& Bodies, TArray<FTransform>&& Transforms, UBodySetup* BodySetup, class UPrimitiveComponent* PrimitiveComp, FPhysScene* InRBScene, IPhysicsBodyInstanceOwner* BodyInstanceOwner = nullptr);
+
 	/** Get the scene that owns this body. */
 	ENGINE_API FPhysScene* GetPhysicsScene();
 	ENGINE_API const FPhysScene* GetPhysicsScene() const;
@@ -869,7 +876,7 @@ public:
 	ENGINE_API UPhysicalMaterial* GetSimplePhysicalMaterial() const;
 
 	/** Find the correct PhysicalMaterial for simple geometry on a given body and owner. This is really for internal use during serialization */
-	static ENGINE_API UPhysicalMaterial* GetSimplePhysicalMaterial(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> Owner, TWeakObjectPtr<UBodySetup> BodySetupPtr);
+	static ENGINE_API UPhysicalMaterial* GetSimplePhysicalMaterial(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> Owner, TWeakObjectPtr<UBodySetup> BodySetupPtr, IPhysicsBodyInstanceOwner* BodyInstanceOwner = nullptr);
 
 	/** Get the complex PhysicalMaterials array for this body */
 	ENGINE_API TArray<UPhysicalMaterial*> GetComplexPhysicalMaterials() const;
@@ -884,7 +891,7 @@ public:
 	ENGINE_API void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*> &OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>& OutPhysMaterialMasks) const;
 
 	/** Find the correct PhysicalMaterial and PhysicalMaterialMasks for complex geometry on a given body and owner. This is really for internal use during serialization */
-	static ENGINE_API void GetComplexPhysicalMaterials(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> Owner, TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks = nullptr);
+	static ENGINE_API void GetComplexPhysicalMaterials(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> Owner, TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks = nullptr, IPhysicsBodyInstanceOwner* InBodyInstanceOwner = nullptr);
 
 	/** Returns the slope override struct for this instance. If we don't have our own custom setting, it will return the setting from the body setup. */
 	ENGINE_API const struct FWalkableSlopeOverride& GetWalkableSlopeOverride() const;
@@ -1144,6 +1151,9 @@ public:
 	/** Get current velocity of a point on this physics body, in world space. Point is specified in world space. */
 	ENGINE_API FVector GetUnrealWorldVelocityAtPoint_AssumesLocked(const FVector& Point) const;
 
+	/** Get physical material override for this body */
+	ENGINE_API UPhysicalMaterial* GetPhysMaterialOverride() const { return PhysMaterialOverride; }
+
 	/** Set physical material override for this body */
 	ENGINE_API void SetPhysMaterialOverride(class UPhysicalMaterial* NewPhysMaterial);
 
@@ -1256,7 +1266,7 @@ public:
 	/** Update the instances collision filtering data */ 
 	ENGINE_API void UpdatePhysicsFilterData();
 
-	friend FArchive& operator<<(FArchive& Ar,FBodyInstance& BodyInst);
+	friend ENGINE_API FArchive& operator<<(FArchive& Ar,FBodyInstance& BodyInst);
 
 	/** Get the name for this body, for use in debugging */
 	ENGINE_API FString GetBodyDebugName() const;

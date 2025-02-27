@@ -25,6 +25,7 @@
 #include "PhysicsEngine/SphylElem.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/BodyUtils.h"
+#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
 #include "Logging/MessageLog.h"
 
 #include "Chaos/Capsule.h"
@@ -406,6 +407,7 @@ FBodyInstance::FBodyInstance()
 	, StabilizationThresholdMultiplier(1.f)
 	, PhysicsBlendWeight(0.f)
 	, ActorHandle(DefaultPhysicsActorHandle())
+	, BodyInstanceOwner(nullptr)
 {
 	MaxAngularVelocity = UPhysicsSettings::Get()->MaxAngularVelocity;
 }
@@ -1211,11 +1213,11 @@ namespace Chaos::Private
 template<bool bCompileStatic, typename InAllocatorType>
 FInitBodiesHelper<bCompileStatic, InAllocatorType>::FInitBodiesHelper(
 	TArray<FBodyInstance*, InAllocatorType>& InBodies, TArray<FTransform, InAllocatorType>& InTransforms, UBodySetup* InBodySetup,
-	UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene, 
-	const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate)
+	UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene,
+	const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 	: FInitBodiesHelper<bCompileStatic, InAllocatorType>(InBodies, InTransforms, InBodySetup, InPrimitiveComp,
-		InPrimitiveComp ? InPrimitiveComp->GetOwner() : nullptr, 
-		InRBScene, InSpawnParams, InAggregate)
+		InPrimitiveComp ? InPrimitiveComp->GetOwner() : InBodyInstanceOwner ? InBodyInstanceOwner->GetSourceObject() : nullptr,
+		InRBScene, InSpawnParams, InAggregate, InBodyInstanceOwner)
 {
 }
 
@@ -1230,11 +1232,12 @@ using FInitSingleBodyHelperDynamic = FInitBodiesHelper<false, BodyInstanceSingle
 template<typename InAllocatorType>
 TInitBodiesHelperBase<InAllocatorType>::TInitBodiesHelperBase(TArray<FBodyInstance*, InAllocatorType>& InBodies, TArray<FTransform, InAllocatorType>& InTransforms,
 	class UBodySetup* InBodySetup, UPrimitiveComponent* InComponent, UObject* InSourceObject, FPhysScene* InRBScene,
-	const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate)
+	const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 	: Bodies(InBodies)
 	, Transforms(InTransforms)
 	, BodySetup(InBodySetup)
 	, PrimitiveComp(InComponent)
+	, BodyInstanceOwner(InBodyInstanceOwner)
 	, SourceObject(InSourceObject)
 	, PhysScene(InRBScene)
 	, Aggregate(InAggregate)
@@ -1255,12 +1258,12 @@ TInitBodiesHelperBase<InAllocatorType>::TInitBodiesHelperBase(TArray<FBodyInstan
 template<typename InAllocatorType>
 TInitBodiesHelperBase<InAllocatorType>::TInitBodiesHelperBase(TArray<FBodyInstance*, InAllocatorType>& InBodies, TArray<FTransform, InAllocatorType>& InTransforms,
 	class UBodySetup* InBodySetup, class UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene,
-	const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate)
+	const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 	// Forward to the other constructor
 	: TInitBodiesHelperBase<InAllocatorType>(InBodies, InTransforms, InBodySetup,
 		InPrimitiveComp,
-		InPrimitiveComp ? InPrimitiveComp->GetOwner() : nullptr,
-		InRBScene, InSpawnParams, InAggregate)
+		InPrimitiveComp ? InPrimitiveComp->GetOwner() : InBodyInstanceOwner ? InBodyInstanceOwner->GetSourceObject() : nullptr,
+		InRBScene, InSpawnParams, InAggregate, InBodyInstanceOwner)
 {
 }
 
@@ -1473,6 +1476,7 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 		}
 
 		Instance->OwnerComponent = PrimitiveComp;
+		Instance->BodyInstanceOwner = BodyInstanceOwner;
 		Instance->SourceObject = SourceObject;
 		Instance->BodySetup = BodySetup;
 		Instance->Scale3D = Transform.GetScale3D();
@@ -1508,6 +1512,7 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 		if (FPhysicsInterface::IsValid(Instance->GetPhysicsActor()))
 		{
 			Instance->OwnerComponent = nullptr;
+			Instance->BodyInstanceOwner = nullptr;
 			Instance->SourceObject = nullptr;
 			Instance->BodySetup = nullptr;
 			constexpr uint32 Count = 1;
@@ -1544,6 +1549,7 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 			Instance->ReleasePhysicsActor();
 
 			Instance->OwnerComponent = nullptr;
+			Instance->BodyInstanceOwner = nullptr;
 			Instance->SourceObject = nullptr;
 			Instance->BodySetup = nullptr;
 			SetBodyInstanceExternalCollisionProfileBodySetup(Instance, nullptr);
@@ -1693,12 +1699,12 @@ static TAutoConsoleVariable<int32> CVarAllowCreatePhysxBodies(
 	ECVF_ReadOnly);
 
 
-void FBodyInstance::InitBody(UBodySetup* Setup, const FTransform& Transform, UPrimitiveComponent* PrimComp, FPhysScene* InRBScene, const FInitBodySpawnParams& SpawnParams)
+void FBodyInstance::InitBody(UBodySetup* Setup, const FTransform& Transform, UPrimitiveComponent* PrimComp, FPhysScene* InRBScene, const FInitBodySpawnParams& SpawnParams, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 {
-	InitBody(Setup, Transform, PrimComp, nullptr, InRBScene, SpawnParams);
+	InitBody(Setup, Transform, PrimComp, nullptr, InRBScene, SpawnParams, InBodyInstanceOwner);
 }
 
-void FBodyInstance::InitBody(class UBodySetup* Setup, const FTransform& Transform, UPrimitiveComponent* PrimComp, UObject* InSourceObject, FPhysScene* InRBScene, const FInitBodySpawnParams& SpawnParams)
+void FBodyInstance::InitBody(UBodySetup* Setup, const FTransform& Transform, UPrimitiveComponent* PrimComp, UObject* InSourceObject, FPhysScene* InRBScene, const FInitBodySpawnParams& SpawnParams, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 {
 	if (CVarAllowCreatePhysxBodies.GetValueOnAnyThread() == 0)
 	{
@@ -1719,16 +1725,20 @@ void FBodyInstance::InitBody(class UBodySetup* Setup, const FTransform& Transfor
 	{
 		SourceObjectToUse = PrimComp->GetOwner();
 	}
+	if (!SourceObjectToUse && InBodyInstanceOwner)
+	{
+		SourceObjectToUse = InBodyInstanceOwner->GetSourceObject();
+	}
 
 	bool bIsStatic = SpawnParams.bStaticPhysics;
 	if(bIsStatic)
 	{
-		FInitSingleBodyHelperStatic InitBodyHelper(Bodies, Transforms, Setup, PrimComp, SourceObjectToUse, InRBScene, SpawnParams, SpawnParams.Aggregate);
+		FInitSingleBodyHelperStatic InitBodyHelper(Bodies, Transforms, Setup, PrimComp, SourceObjectToUse, InRBScene, SpawnParams, SpawnParams.Aggregate, InBodyInstanceOwner);
 		InitBodyHelper.InitBodies();
 	}
 	else
 	{
-		FInitSingleBodyHelperDynamic InitBodyHelper(Bodies, Transforms, Setup, PrimComp, SourceObjectToUse, InRBScene, SpawnParams, SpawnParams.Aggregate);
+		FInitSingleBodyHelperDynamic InitBodyHelper(Bodies, Transforms, Setup, PrimComp, SourceObjectToUse, InRBScene, SpawnParams, SpawnParams.Aggregate, InBodyInstanceOwner);
 		InitBodyHelper.InitBodies();
 	}
 
@@ -1779,6 +1789,7 @@ FBodyInstance::FAsyncTermBodyPayload FBodyInstance::StartAsyncTermBody_GameThrea
 	Payload.bNotifyRigidBodyCollision = bNotifyRigidBodyCollision;
 	SetPhysicsActor(nullptr);
 	OwnerComponent = nullptr;
+	BodyInstanceOwner = nullptr;
 
 	CurrentSceneState = BodyInstanceSceneState::NotAdded;
 	BodySetup = NULL;
@@ -3088,10 +3099,10 @@ void FBodyInstance::SetPhysMaterialOverride( UPhysicalMaterial* NewPhysMaterial 
 
 UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial() const
 {
-	return GetSimplePhysicalMaterial(this, OwnerComponent, GetBodySetup());
+	return GetSimplePhysicalMaterial(this, OwnerComponent, GetBodySetup(), BodyInstanceOwner);
 }
 
-UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> OwnerComp, TWeakObjectPtr<UBodySetup> BodySetupPtr)
+UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> OwnerComp, TWeakObjectPtr<UBodySetup> BodySetupPtr, IPhysicsBodyInstanceOwner* BodyInstanceOwner)
 {
 	if(!GEngine || !GEngine->DefaultPhysMaterial)
 	{
@@ -3142,6 +3153,10 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 						PhysMatFromMaterial = Material->GetPhysicalMaterial();
 					}
 				}
+				else if (BodyInstanceOwner)
+				{
+					PhysMatFromMaterial = BodyInstanceOwner->GetPhysicalMaterial();
+				}
 
 				if (PhysMatFromMaterial != NULL)
 				{
@@ -3177,15 +3192,15 @@ TArray<UPhysicalMaterial*> FBodyInstance::GetComplexPhysicalMaterials(TArray<FPh
 
 void FBodyInstance::GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials) const
 {
-	GetComplexPhysicalMaterials(this, OwnerComponent, OutPhysMaterials);
+	GetComplexPhysicalMaterials(this, OwnerComponent, OutPhysMaterials, nullptr, BodyInstanceOwner);
 }
 
 void FBodyInstance::GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>& OutPhysMaterialMasks) const
 {
-	GetComplexPhysicalMaterials(this, OwnerComponent, OutPhysMaterials, &OutPhysMaterialMasks);
+	GetComplexPhysicalMaterials(this, OwnerComponent, OutPhysMaterials, &OutPhysMaterialMasks, BodyInstanceOwner);
 }
 
-void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> OwnerComp, TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks)
+void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> OwnerComp, TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 {
 	if(!GEngine || !GEngine->DefaultPhysMaterial)
 	{
@@ -3207,18 +3222,17 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 	else
 	{
 		// Component override
-		UPrimitiveComponent* OwnerPrimComponent = OwnerComp.Get();
-		if (OwnerPrimComponent && OwnerPrimComponent->BodyInstance.PhysMaterialOverride != nullptr)
+		if (UPrimitiveComponent* OwnerPrimComponent = OwnerComp.Get())
 		{
-			OutPhysMaterials.SetNum(1);
-			OutPhysMaterials[0] = OwnerComp->BodyInstance.PhysMaterialOverride;
-			check(!OutPhysMaterials[0] || OutPhysMaterials[0]->IsValidLowLevel());
-		}
-		else
-		{
-			// See if the Material has a PhysicalMaterial
-			if (OwnerPrimComponent)
+			if (OwnerPrimComponent->BodyInstance.PhysMaterialOverride != nullptr)
 			{
+				OutPhysMaterials.SetNum(1);
+				OutPhysMaterials[0] = OwnerComp->BodyInstance.PhysMaterialOverride;
+				check(!OutPhysMaterials[0] || OutPhysMaterials[0]->IsValidLowLevel());
+			}
+			else
+			{
+				// See if the Material has a PhysicalMaterial
 				const int32 NumMaterials = OwnerPrimComponent->GetNumMaterials();
 				OutPhysMaterials.SetNum(NumMaterials);
 
@@ -3256,7 +3270,11 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 						(*OutPhysMaterialMasks)[MatIdx].PhysicalMaterialMap = PhysMatMap;
 					}
 				}
-			}			
+			}
+		}
+		else if (InBodyInstanceOwner)
+		{
+			InBodyInstanceOwner->GetComplexPhysicalMaterials(OutPhysMaterials, OutPhysMaterialMasks);
 		}
 	}
 }
@@ -4712,13 +4730,14 @@ void FBodyInstance::InitStaticBodies(const TArray<FBodyInstance*>& Bodies, const
 	TransformsStatic.Reset();
 }
 
-void FBodyInstance::InitStaticBodies(TArray<FBodyInstance*>&& Bodies, TArray<FTransform>&& Transforms, UBodySetup* BodySetup, UPrimitiveComponent* PrimitiveComp, FPhysScene* InRBScene)
+void FBodyInstance::InitStaticBodies(TArray<FBodyInstance*>&& Bodies, TArray<FTransform>&& Transforms, UBodySetup* BodySetup, UPrimitiveComponent* PrimitiveComp, FPhysScene* InRBScene, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 {
 	SCOPE_CYCLE_COUNTER(STAT_StaticInitBodies);
 	check(BodySetup);
 	check(InRBScene);
 	check(Bodies.Num() > 0);
-	FInitBodiesHelperWithData<true> InitBodiesHelper(MoveTemp(Bodies), MoveTemp(Transforms), BodySetup, PrimitiveComp, InRBScene, FInitBodySpawnParams(PrimitiveComp), FPhysicsAggregateHandle());
+	check(!InBodyInstanceOwner || InBodyInstanceOwner->IsStaticPhysics());
+	FInitBodiesHelperWithData<true> InitBodiesHelper(MoveTemp(Bodies), MoveTemp(Transforms), BodySetup, PrimitiveComp, InRBScene, FInitBodySpawnParams(PrimitiveComp), FPhysicsAggregateHandle(), InBodyInstanceOwner);
 	InitBodiesHelper.InitBodies();
 }
 

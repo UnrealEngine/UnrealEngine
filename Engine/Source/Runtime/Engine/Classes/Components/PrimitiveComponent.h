@@ -2482,10 +2482,6 @@ public:
 	ENGINE_API virtual void OnUnregister()  override;
 	ENGINE_API virtual void DestroyRenderState_Concurrent() override;
 	ENGINE_API virtual void OnCreatePhysicsState() override;
-	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
-	ENGINE_API virtual void OnAsyncDestroyPhysicsState() override;
-	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
-	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
 	ENGINE_API virtual void OnActorEnableCollisionChanged() override;
 	ENGINE_API virtual void InvalidateLightingCacheDetailed(bool bInvalidateBuildEnqueuedLighting, bool bTranslationOnly) override;
@@ -2499,6 +2495,14 @@ public:
 	ENGINE_API virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const;
 #endif // WITH_EDITOR	
 	//~ End UActorComponent Interface
+
+	//~ Begin IAsyncPhysicsStateProcessor
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsState() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
+	ENGINE_API virtual void CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const override;
+	//~ End IAsyncPhysicsStateProcessor
 
 protected:
 	/** Internal function that updates physics objects to match the component collision settings. */

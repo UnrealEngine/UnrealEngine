@@ -18,6 +18,7 @@
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
 #include "ActorComponent.generated.h"
 
 struct FTypedElementHandle;
@@ -140,7 +141,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FActorComponentGlobalDestroyPhysicsSignature
  * @see UPrimitiveComponent
  */
 UCLASS(DefaultToInstanced, BlueprintType, abstract, meta=(ShortTooltip="An ActorComponent is a reusable component that can be added to any actor."), config=Engine, MinimalAPI)
-class UActorComponent : public UObject, public IInterface_AssetUserData
+class UActorComponent : public UObject, public IInterface_AssetUserData, public IAsyncPhysicsStateProcessor
 {
 	GENERATED_BODY()
 
@@ -828,35 +829,23 @@ public:
 	/** Returns whether PreUnregisterComponentFromWorld should be called for this component when its Level is being removed from the world. */
 	ENGINE_API virtual bool ShouldIncrementalPreUnregister() const;
 
-	/** Returns whether this component allows having its physics state being created asynchronously (outside of the GameThread). */
+	//~ Begin IAsyncPhysicsStateProcessor
 	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreation() const
 	{
 		return false;
 	}
-
-	/** Returns whether this component allows having its physics state being destroyed asynchronously (outside of the GameThread). */
 	ENGINE_API virtual bool AllowsAsyncPhysicsStateDestruction() const
 	{
 		return false;
 	}
-
-	/** Used to create any physics engine information for this component outside of the GameThread. */
-	ENGINE_API virtual void OnAsyncCreatePhysicsState();
-
-	/** Called on the GameThread once the component's physic engine information is created. */
-	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread();
-
-	/** Used to destroy any physics engine information for this component outside of the GameThread. */
-	ENGINE_API virtual void OnAsyncDestroyPhysicsState()
-	{
-	}
-
-	/** Called on the GameThread before the component's physic engine information is destroyed. */
-	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread();
-
-	/** Called on the GameThread once the component's physic engine information is destroyed. */
-	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread();
-
+	ENGINE_API virtual bool IsAsyncPhysicsStateCreated() const override final;
+	ENGINE_API virtual UObject* GetAsyncPhysicsStateObject() const override final;
+	ENGINE_API virtual void OnAsyncCreatePhysicsState() override;
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsState() override {}
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
+	//~ End IAsyncPhysicsStateProcessor
 	/**
 	 * Initializes the component.  Occurs at level startup or actor spawn. This is before BeginPlay (Actor or Component).  
 	 * All Components in the level will be Initialized on load before any Actor/Component gets BeginPlay

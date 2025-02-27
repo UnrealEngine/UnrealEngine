@@ -2017,6 +2017,16 @@ void UActorComponent::OnCreatePhysicsState()
 	bPhysicsStateCreated = true;
 }
 
+bool UActorComponent::IsAsyncPhysicsStateCreated() const
+{
+	return IsPhysicsStateCreated();
+}
+
+UObject* UActorComponent::GetAsyncPhysicsStateObject() const
+{
+	return const_cast<UActorComponent*>(this);
+}
+
 void UActorComponent::OnAsyncCreatePhysicsState()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnAsyncCreatePhysicsState);

@@ -1070,6 +1070,14 @@ void UPrimitiveComponent::OnAsyncDestroyPhysicsStateEnd_GameThread()
 	OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Destroyed);
 }
 
+void UPrimitiveComponent::CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const
+{
+	if (UBodySetup* BodySetup = const_cast<UPrimitiveComponent*>(this)->GetBodySetup(); BodySetup && !BodySetup->bCreatedPhysicsMeshes)
+	{
+		OutBodySetups.Add(BodySetup);
+	}
+}
+
 void UPrimitiveComponent::OnDestroyPhysicsState()
 {
 	// we remove welding related to this component

@@ -11,6 +11,7 @@
 #include "EngineLogs.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/PhysicsSettings.h"
+#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
 
 #include "Physics/Experimental/ChaosInterfaceWrapper.h"
 
@@ -135,7 +136,8 @@ static void SetHitResultFromShapeAndFaceIndex(const FPhysicsShape& Shape,  const
 	const int32 ShapeIndex = Shape.GetShapeIndex();
 	CHAOS_CHECK(ShapeIndex < (int32)TNumericLimits<uint8>::Max()); // I could just write < 256, but this makes it more clear *why*
 	OutResult.ElementIndex = (uint8)ShapeIndex;
-	
+
+	IPhysicsBodyInstanceOwner* BodyInstanceOwner = nullptr;
 	TWeakObjectPtr<UPrimitiveComponent> OwningComponent;
 	OutResult.PhysicsObject = nullptr;
 	if(const FBodyInstance* BodyInst = GetUserData(Actor))
@@ -151,6 +153,7 @@ static void SetHitResultFromShapeAndFaceIndex(const FPhysicsShape& Shape,  const
 		}
 
 		OwningComponent = BodyInst->OwnerComponent;
+		BodyInstanceOwner = BodyInst->BodyInstanceOwner;
 		OutResult.PhysicsObject = BodyInst->GetPhysicsActor() ? BodyInst->GetPhysicsActor()->GetPhysicsObject() : nullptr;
 	}
 	else
@@ -196,13 +199,16 @@ static void SetHitResultFromShapeAndFaceIndex(const FPhysicsShape& Shape,  const
 	OutResult.PhysMaterial = nullptr;
 
 	// Grab actor/component
-	if (!OwningComponent.IsExplicitlyNull())
+	if (!OwningComponent.IsExplicitlyNull() || BodyInstanceOwner)
 	{
-		OutResult.Component = OwningComponent;
+		if (!OwningComponent.IsExplicitlyNull())
+		{
+			OutResult.Component = OwningComponent;
 
-		// Create a handle that needs to be resolved later when accessed in game thread,
-		// since resolving FActorInstanceHandle may require to access related UObjects (e.g. owner actor), which is not safe outside game thread.
-		OutResult.HitObjectHandle = FActorInstanceHandle::MakeActorHandleToResolve(OwningComponent, OutResult.Item);
+			// Create a handle that needs to be resolved later when accessed in game thread,
+			// since resolving FActorInstanceHandle may require to access related UObjects (e.g. owner actor), which is not safe outside game thread.
+			OutResult.HitObjectHandle = FActorInstanceHandle::MakeActorHandleToResolve(OwningComponent, OutResult.Item);
+		}
 
 		if (bReturnPhysMat)
 		{

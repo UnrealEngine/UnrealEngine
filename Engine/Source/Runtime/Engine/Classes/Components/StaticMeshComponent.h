@@ -556,10 +556,11 @@ protected:
 	ENGINE_API virtual bool ShouldCreatePhysicsState() const override;
 	ENGINE_API virtual bool ShouldCreateRenderState() const override;
 	ENGINE_API virtual bool ShouldIncrementalPreRegister(UWorld* WorldContext) const override;
-	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreation() const override;
-	ENGINE_API virtual bool AllowsAsyncPhysicsStateDestruction() const override;
 
 public:
+
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreation() const override;
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateDestruction() const override;
 	ENGINE_API virtual void PrecachePSOs() override;
 	ENGINE_API virtual void InvalidateLightingCacheDetailed(bool bInvalidateBuildEnqueuedLighting, bool bTranslationOnly) override;
 	ENGINE_API virtual UObject const* AdditionalStatObject() const override;

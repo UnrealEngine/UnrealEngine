@@ -5,10 +5,9 @@
 #include "Tasks/Pipe.h"
 #include "Tasks/Task.h"
 #include "Async/Fundamental/Task.h"
-#include "Components/ActorComponent.h"
+#include "UObject/Object.h"
 #include "PhysicsInterfaceDeclaresCore.h"
-
-class UActorComponent;
+#include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
 
 struct FPhysScene_AsyncPhysicsStateJobQueue
 {
@@ -23,27 +22,30 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 
 	struct FJob
 	{
-		FJob(UActorComponent* InComponent, EJobType InType)
-			: Component(InComponent)
+		FJob(IAsyncPhysicsStateProcessor* InProcessor, EJobType InType)
+			: Processor(InProcessor)
 			, Type(InType)
 		{}
 
-		bool IsValid() const { return ::IsValid(Component); }
+		bool IsValid() const
+		{
+			return Processor && ::IsValid(Processor->GetAsyncPhysicsStateObject());
+		}
 		void Execute() const;
 		void OnPreExecute_GameThread() const;
 		void OnPostExecute_GameThread() const;
 
 		inline bool operator == (const FJob& Other) const
 		{
-			return (Component == Other.Component) && (Type == Other.Type);
+			return (Processor == Other.Processor) && (Type == Other.Type);
 		}
 
 		friend inline uint32 GetTypeHash(const FJob& InJob)
 		{
-			return GetTypeHash(TPair<UActorComponent*, EJobType>{InJob.Component, InJob.Type});
+			return GetTypeHash(TPair<IAsyncPhysicsStateProcessor*, EJobType>{InJob.Processor, InJob.Type});
 		}
 
-		UActorComponent* Component;
+		IAsyncPhysicsStateProcessor* Processor;
 		EJobType Type;
 	};
 
@@ -72,7 +74,7 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 		TSet<FJob> Jobs;
 	};
 
-	void Tick();
+	void Tick(bool bWaitForCompletion = false);
 	void AddJob(const FJob& Job);
 	void RemoveJob(const FJob& Job);
 	bool IsCompleted() const;

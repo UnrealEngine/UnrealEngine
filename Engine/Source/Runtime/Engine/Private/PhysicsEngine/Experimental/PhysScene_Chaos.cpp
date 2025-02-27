@@ -1829,59 +1829,58 @@ bool FPhysScene_Chaos::SupportsAsyncPhysicsStateDestruction()
 	return SupportsAsyncPhysicsStateCreation();
 }
 
-bool FPhysScene_Chaos::PushAsyncCreatePhysicsStateJob(UActorComponent* Component)
+bool FPhysScene_Chaos::PushAsyncCreatePhysicsStateJob(IAsyncPhysicsStateProcessor* Processor)
 {
 	if (SupportsAsyncPhysicsStateCreation())
 	{
 		check(IsInGameThread());
-		check(!Component->IsPhysicsStateCreated());
-		check(Component->AllowsAsyncPhysicsStateCreation());
+		check(!Processor->IsAsyncPhysicsStateCreated());
+		check(Processor->AllowsAsyncPhysicsStateCreation());
 
 		if (!AsyncPhysicsStateJobQueue.IsValid())
 		{
 			AsyncPhysicsStateJobQueue = MakeUnique<FPhysScene_AsyncPhysicsStateJobQueue>(this);
 		}
-		AsyncPhysicsStateJobQueue->AddJob({ Component, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
+		AsyncPhysicsStateJobQueue->AddJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
 		return true;
 	}
 
 	return false;
 }
 
-bool FPhysScene_Chaos::PushAsyncDestroyPhysicsStateJob(UActorComponent* Component)
+bool FPhysScene_Chaos::PushAsyncDestroyPhysicsStateJob(IAsyncPhysicsStateProcessor* Processor)
 {
 	if (SupportsAsyncPhysicsStateDestruction())
 	{
 		check(IsInGameThread());
-		check(Component->IsPhysicsStateCreated());
-		check(Component->AllowsAsyncPhysicsStateDestruction());
+		check(Processor->IsAsyncPhysicsStateCreated());
+		check(Processor->AllowsAsyncPhysicsStateDestruction());
 
 		if (!AsyncPhysicsStateJobQueue.IsValid())
 		{
 			AsyncPhysicsStateJobQueue = MakeUnique<FPhysScene_AsyncPhysicsStateJobQueue>(this);
 		}
-
-		AsyncPhysicsStateJobQueue->AddJob({ Component, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::DestroyPhysicsState });
+		AsyncPhysicsStateJobQueue->AddJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::DestroyPhysicsState });
 	}
 	return true;
 }
 
-void FPhysScene_Chaos::RemoveAsyncPhysicsStateJobs(UActorComponent* Component)
+void FPhysScene_Chaos::RemoveAsyncPhysicsStateJobs(IAsyncPhysicsStateProcessor* Processor)
 {
 	check(IsInGameThread());
 	if (AsyncPhysicsStateJobQueue.IsValid())
 	{
-		AsyncPhysicsStateJobQueue->RemoveJob({ Component, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
-		AsyncPhysicsStateJobQueue->RemoveJob({ Component, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::DestroyPhysicsState });
+		AsyncPhysicsStateJobQueue->RemoveJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
+		AsyncPhysicsStateJobQueue->RemoveJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::DestroyPhysicsState });
 	}
 }
 
-void FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs()
+void FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs(bool bWaitForCompletion)
 {
 	check(IsInGameThread());
 	if (AsyncPhysicsStateJobQueue.IsValid())
 	{
-		AsyncPhysicsStateJobQueue->Tick();
+		AsyncPhysicsStateJobQueue->Tick(bWaitForCompletion);
 		if (AsyncPhysicsStateJobQueue->IsCompleted())
 		{
 			AsyncPhysicsStateJobQueue.Reset();

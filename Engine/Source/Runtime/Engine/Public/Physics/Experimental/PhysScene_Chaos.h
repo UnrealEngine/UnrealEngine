@@ -26,6 +26,7 @@
 
 class UPrimitiveComponent;
 
+class IAsyncPhysicsStateProcessor;
 class AdvanceOneTimeStepTask;
 class IPhysicsReplication;
 class IPhysicsReplicationLOD;
@@ -270,10 +271,10 @@ public:
 
 	ENGINE_API static bool SupportsAsyncPhysicsStateCreation();
 	ENGINE_API static bool SupportsAsyncPhysicsStateDestruction();
-	ENGINE_API bool PushAsyncCreatePhysicsStateJob(UActorComponent* Component);
-	ENGINE_API bool PushAsyncDestroyPhysicsStateJob(UActorComponent* Component);
-	ENGINE_API void RemoveAsyncPhysicsStateJobs(UActorComponent* Component);
-	ENGINE_API void ProcessAsyncPhysicsStateJobs();
+	ENGINE_API bool PushAsyncCreatePhysicsStateJob(IAsyncPhysicsStateProcessor* Processor);
+	ENGINE_API bool PushAsyncDestroyPhysicsStateJob(IAsyncPhysicsStateProcessor* Processor);
+	ENGINE_API void RemoveAsyncPhysicsStateJobs(IAsyncPhysicsStateProcessor* Processor);
+	ENGINE_API void ProcessAsyncPhysicsStateJobs(bool bWaitForCompletion = false);
 
 	UChaosEventRelay* GetChaosEventRelay() const { return ChaosEventRelay.Get(); }
 
