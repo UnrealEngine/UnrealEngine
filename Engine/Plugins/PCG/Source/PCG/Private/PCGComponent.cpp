@@ -4097,6 +4097,9 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 
 		bool bDoActorMapping = PCGComponent->bGenerated || PCGHelpers::IsRuntimeOrPIE();
 
+		// If the generation mode is set to runtime, we won't receive a PostEditChange event, because this is a BP. Since it will not trigger a policy update, do it here.
+		PCGComponent->RefreshSchedulingPolicy();
+
 		// Also remap
 		UPCGSubsystem* Subsystem = PCGComponent->GetSubsystem();
 		if (Subsystem && ConstructionSourceComponent)
