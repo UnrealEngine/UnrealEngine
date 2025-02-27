@@ -97,7 +97,20 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	/** Build this asset static render and simulation data. This needs to be done every time the asset has changed. */
+	/**
+	 * Rebuild this asset from the specified managed array collection data.
+	 * @param InClothCollections The source managed array collection to build/rebuild the asset with.
+	 * @param InOutTransitionCache The LOD transition cache to speed up the build process, if available.
+	 * @param ErrorText The headline error text if any error occurs, an empty text otherwise.
+	 * @param VerboseText The verbose description of the error if any.
+	 */
+	void Build(
+		const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections,
+		TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr,
+		FText* ErrorText = nullptr,
+		FText* VerboseText = nullptr);
+
+	UE_DEPRECATED(5.6, "Will be made private. Use Build with cloth collections instead.")
 	void Build(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
 
 	/**
@@ -114,6 +127,7 @@ public:
 	 * Set the skeleton asset using the LOD0 reference skeleton of the skeletal mesh specified in the cloth collection, or set a default reference skeleton if there isn't any.
 	 * @param bRebuildModels Whether to rebuild the simulation and rendering models (editor builds only).
 	 */
+	UE_DEPRECATED(5.6, "Will be made private. Use Build with cloth collections instead.")
 	void UpdateSkeletonFromCollection(bool bRebuildModels);
 
 	/**
@@ -122,7 +136,13 @@ public:
 	 * @param bRebuildModels Whether to rebuild the mesh static models. This is always required, but could be skipped if done soon after.
 	 * @param bRebindMeshes Bindings could be invalid after a change of reference skeleton, use this option to clear the existing binding and bind the sim and render meshes to the root bone.
 	 */
-	void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels, bool bRebindMeshes = true);
+	void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels);
+
+	UE_DEPRECATED(5.6, "bRebindMeshes is deprecated. Use the other versions of SetReferenceSkeleton.")
+	void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels, bool bRebindMeshes)
+	{
+		SetReferenceSkeleton(ReferenceSkeleton, bRebuildModels);
+	}
 
 	UE_DEPRECATED(5.6, "No longer used.")
 	static void OnLodStrippingQualityLevelChanged(IConsoleVariable* /*Variable*/) {}
@@ -172,26 +192,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Load render data from DDC if the data is cached, otherwise generate render data and save into DDC */
 	virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context) override;
 #endif
-
 	virtual void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton) override
 	{
-		SetReferenceSkeleton(ReferenceSkeleton, true, true);
+		SetReferenceSkeleton(ReferenceSkeleton, true);
 	}
-
+	virtual FGuid GetAssetGuid(int32 /*ModelIndex*/) const override
+	{
+		return AssetGuid;
+	}
 	//~ End UChaosClothAssetBase interface
 
 private:
-#if WITH_EDITORONLY_DATA
-	/** Dataflow asset. */
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Dataflow Asset is now stored in DataflowInstance"))
-	TObjectPtr<UDataflow> DataflowAsset_DEPRECATED;
-
-	/** Dataflow Asset terminal node. */
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Dataflow terminal name is now stored in DataflowInstance"))
-	FString DataflowTerminal_DEPRECATED = "ClothAssetTerminal";
-#endif  // WITH_EDITORONLY_DATA
-
 	//~ Begin USkinnedAsset interface
+#if WITH_EDITOR
+	/** Initial step for the building process - Can't be done in parallel. USkinnedAsset Interface. */
+	virtual void BeginBuildInternal(FSkinnedAssetBuildContext& Context) override;
+	/** Thread-safe part. USkinnedAsset Interface. */
+	virtual void ExecuteBuildInternal(FSkinnedAssetBuildContext& Context) override;
+	/** Complete the building process - Can't be done in parallel. USkinnedAsset Interface. */
+	virtual void FinishBuildInternal(FSkinnedAssetBuildContext& Context) override;
+#endif
 	/** Initial step for the Post Load process - Can't be done in parallel. */
 	virtual void BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
 	/** Thread-safe part of the Post Load */
@@ -212,6 +232,16 @@ private:
 
 	/** Build the clothing simulation meshes from the Cloth Collection. */
 	void BuildClothSimulationModel(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache = nullptr);
+
+#if WITH_EDITORONLY_DATA
+	/** Dataflow asset. */
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Dataflow Asset is now stored in DataflowInstance"))
+	TObjectPtr<UDataflow> DataflowAsset_DEPRECATED;
+
+	/** Dataflow Asset terminal node. */
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Dataflow terminal name is now stored in DataflowInstance"))
+	FString DataflowTerminal_DEPRECATED = "ClothAssetTerminal";
+#endif  // WITH_EDITORONLY_DATA
 
 	/**
 	 * Skeleton asset used at creation time.

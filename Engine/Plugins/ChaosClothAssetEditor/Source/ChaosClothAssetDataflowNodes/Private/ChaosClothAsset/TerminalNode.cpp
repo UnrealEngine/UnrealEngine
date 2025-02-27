@@ -138,123 +138,14 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 			return;
 		}
 
-		// Reset the asset's collection
-		ClothCollections.Reset(InClothCollections.Num());
+		FText ErrorText;
+		FText VerboseText;
+		ClothAsset->Build(InClothCollections, &LODTransitionDataCache, &ErrorText, &VerboseText);
 
-		// Reset the asset's material list
-		ClothAsset->GetMaterials().Reset();
-
-		// Iterate through the LODs
-		FString PhysicsAssetPathName;
-
-		for (int32 LodIndex = 0; LodIndex < InClothCollections.Num(); ++LodIndex)
+		if (!ErrorText.IsEmpty())
 		{
-			// New LOD
-			TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
-			UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(ClothCollection);
-			ClothFacade.DefineSchema();
-
-			const FCollectionClothConstFacade InClothFacade(InClothCollections[LodIndex]);
-			if (!InClothFacade.HasValidRenderData())  // The cloth collection must at least have a render mesh
-			{
-				FClothDataflowTools::LogAndToastWarning(*this, LOCTEXT("InvalidLODHeadline", "Invalid LOD."),
-					FText::Format(
-						LOCTEXT("InvalidLODDetails", "LOD {0} has no valid data."),
-						LodIndex));
-
-				ClothCollections.Emplace(MoveTemp(ClothCollection));
-				continue;
-			}
-
-			// Copy input LOD to current output LOD
-			ClothFacade.Initialize(InClothFacade);
-
-			// Add this LOD's materials to the asset
-			const int32 NumLodMaterials = ClothFacade.GetNumRenderPatterns();
-
-			TArray<FSkeletalMaterial>& Materials = ClothAsset->GetMaterials();
-			Materials.Reserve(Materials.Num() + NumLodMaterials);
-
-			const TConstArrayView<FString> LodRenderMaterialPathName = ClothFacade.GetRenderMaterialPathName();
-			for (int32 LodMaterialIndex = 0; LodMaterialIndex < NumLodMaterials; ++LodMaterialIndex)
-			{
-				const FString& RenderMaterialPathName = LodRenderMaterialPathName[LodMaterialIndex];
-
-				if (UMaterialInterface* const Material = LoadObject<UMaterialInterface>(ClothAsset, *RenderMaterialPathName, nullptr, LOAD_None, nullptr))
-				{
-					Materials.Emplace(Material, true, false, Material->GetFName());
-				}
-				else
-				{
-					Materials.Emplace();
-				}
-			}
-
-			// Set properties
-			constexpr bool bUpdateExistingProperties = false;
-			Chaos::Softs::FCollectionPropertyMutableFacade PropertyFacade(ClothCollection);
-			PropertyFacade.Append(InClothCollections[LodIndex].ToSharedPtr(), bUpdateExistingProperties);
-
-			// Set selections
-			FCollectionClothSelectionFacade Selection(ClothCollection);
-			FCollectionClothSelectionConstFacade InSelection(InClothCollections[LodIndex]);
-			if (InSelection.IsValid())
-			{
-				Selection.DefineSchema();
-				const TArray<FName> InSelectionNames = InSelection.GetNames();
-				for (const FName& InSelectionName : InSelectionNames)
-				{
-					const FName SelectionGroup = InSelection.GetSelectionGroup(InSelectionName);
-					if (SelectionGroup == ClothCollectionGroup::SimVertices3D ||
-						SelectionGroup == ClothCollectionGroup::SimFaces)
-					{
-						Selection.FindOrAddSelectionSet(InSelectionName, SelectionGroup) = InSelection.GetSelectionSet(InSelectionName);
-					}
-				}
-			}
-
-			// Set springs
-			Chaos::Softs::FEmbeddedSpringFacade EmbeddedSpringFacade(ClothCollection.Get(), ClothCollectionGroup::SimVertices3D);
-			const Chaos::Softs::FEmbeddedSpringFacade InEmbeddedSpringFacade(InClothCollections[LodIndex].Get(), ClothCollectionGroup::SimVertices3D);
-			if (InEmbeddedSpringFacade.IsValid())
-			{
-				EmbeddedSpringFacade.DefineSchema();
-				constexpr int32 VertexOffset = 0;
-				EmbeddedSpringFacade.Append(InEmbeddedSpringFacade, VertexOffset);
-			}
-
-			// Set physics asset only with LOD 0 at the moment
-			if (LodIndex == 0)
-			{
-				using namespace ::Chaos::Softs;
-				PhysicsAssetPathName = InClothFacade.GetPhysicsAssetPathName();
-			}
-
-			ClothCollections.Emplace(MoveTemp(ClothCollection));
+			FClothDataflowTools::LogAndToastWarning(*this, ErrorText, VerboseText);
 		}
-
-		// Make sure that whatever happens there is always at least one empty LOD to avoid crashing the render data
-		if (ClothCollections.Num() < 1)
-		{
-			TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
-			FCollectionClothFacade ClothFacade(ClothCollection);
-			ClothFacade.DefineSchema();
-			ClothCollections.Emplace(MoveTemp(ClothCollection));
-		}
-
-		// Set reference skeleton
-		constexpr bool bRebuildModels = false;  // Avoid rebuilding the asset twice
-		ClothAsset->UpdateSkeletonFromCollection(bRebuildModels);
-
-		// Set physics asset (note: the cloth asset's physics asset is only replaced if a collection path name is found valid)
-		UPhysicsAsset* const PhysicsAsset = !PhysicsAssetPathName.IsEmpty() ?
-			LoadObject<UPhysicsAsset>(ClothAsset, *PhysicsAssetPathName, nullptr, LOAD_None, nullptr) :
-			nullptr;
-		ClothAsset->SetPhysicsAsset(PhysicsAsset);
-		ClothAsset->SetHasVertexColors(true);
-
-		// Rebuild the asset static data
-		ClothAsset->Build(&LODTransitionDataCache);
 
 		// Asset must be resaved
 		ClothAsset->MarkPackageDirty();
@@ -441,111 +332,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return;
 		}
 
-		// Reset the asset's collection
-		ClothCollections.Reset(InClothCollections.Num());
+		FText ErrorText;
+		FText VerboseText;
+		ClothAsset->Build(InClothCollections, &LODTransitionDataCache, &ErrorText, &VerboseText);
 
-		// Reset the asset's material list
-		ClothAsset->GetMaterials().Reset();
-
-		// Iterate through the LODs
-		FString PhysicsAssetPathName;
-
-		for (int32 LodIndex = 0; LodIndex < InClothCollections.Num(); ++LodIndex)
+		if (!ErrorText.IsEmpty())
 		{
-			// New LOD
-			TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
-			UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(ClothCollection);
-			ClothFacade.DefineSchema();
-
-			const FCollectionClothConstFacade InClothFacade(InClothCollections[LodIndex]);
-			if (!InClothFacade.HasValidRenderData())  // The cloth collection must at least have a render mesh
-			{
-				FClothDataflowTools::LogAndToastWarning(*this, LOCTEXT("InvalidLODHeadline", "Invalid LOD."),
-					FText::Format(
-						LOCTEXT("InvalidLODDetails", "LOD {0} has no valid data."),
-						LodIndex));
-
-				ClothCollections.Emplace(MoveTemp(ClothCollection));
-				continue;
-			}
-
-			// Copy input LOD to current output LOD
-			ClothFacade.Initialize(InClothFacade);
-
-			// Add this LOD's materials to the asset
-			const int32 NumLodMaterials = ClothFacade.GetNumRenderPatterns();
-
-			TArray<FSkeletalMaterial>& Materials = ClothAsset->GetMaterials();
-			Materials.Reserve(Materials.Num() + NumLodMaterials);
-
-			const TConstArrayView<FString> LodRenderMaterialPathName = ClothFacade.GetRenderMaterialPathName();
-			for (int32 LodMaterialIndex = 0; LodMaterialIndex < NumLodMaterials; ++LodMaterialIndex)
-			{
-				const FString& RenderMaterialPathName = LodRenderMaterialPathName[LodMaterialIndex];
-
-				if (UMaterialInterface* const Material = LoadObject<UMaterialInterface>(ClothAsset, *RenderMaterialPathName, nullptr, LOAD_None, nullptr))
-				{
-					Materials.Emplace(Material, true, false, Material->GetFName());
-				}
-				else
-				{
-					Materials.Emplace();
-				}
-			}
-
-			// Set properties
-			constexpr bool bUpdateExistingProperties = false;
-			Chaos::Softs::FCollectionPropertyMutableFacade(ClothCollection).Append(InClothCollections[LodIndex].ToSharedPtr(), bUpdateExistingProperties);
-
-			// Set selections
-			FCollectionClothSelectionFacade Selection(ClothCollection);
-			FCollectionClothSelectionConstFacade InSelection(InClothCollections[LodIndex]);
-			if (InSelection.IsValid())
-			{
-				Selection.DefineSchema();
-				const TArray<FName> InSelectionNames = InSelection.GetNames();
-				for (const FName& InSelectionName : InSelectionNames)
-				{
-					const FName SelectionGroup = InSelection.GetSelectionGroup(InSelectionName);
-					if (SelectionGroup == ClothCollectionGroup::SimVertices3D || 
-						SelectionGroup == ClothCollectionGroup::SimFaces)
-					{
-						Selection.FindOrAddSelectionSet(InSelectionName, SelectionGroup) = InSelection.GetSelectionSet(InSelectionName);
-					}
-				}
-			}
-
-			// Set physics asset only with LOD 0 at the moment
-			if (LodIndex == 0)
-			{
-				using namespace ::Chaos::Softs;
-				PhysicsAssetPathName = InClothFacade.GetPhysicsAssetPathName();
-			}
-
-			ClothCollections.Emplace(MoveTemp(ClothCollection));
+			FClothDataflowTools::LogAndToastWarning(*this, ErrorText, VerboseText);
 		}
-
-		// Make sure that whatever happens there is always at least one empty LOD to avoid crashing the render data
-		if (ClothCollections.Num() < 1)
-		{
-			TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
-			FCollectionClothFacade ClothFacade(ClothCollection);
-			ClothFacade.DefineSchema();
-			ClothCollections.Emplace(MoveTemp(ClothCollection));
-		}
-
-		// Set reference skeleton
-		constexpr bool bRebuildModels = false;  // Avoid rebuilding the asset twice
-		ClothAsset->UpdateSkeletonFromCollection(bRebuildModels);
-
-		// Set physics asset (note: the cloth asset's physics asset is only replaced if a collection path name is found valid)
-		UPhysicsAsset* const PhysicsAsset = !PhysicsAssetPathName.IsEmpty() ?
-			LoadObject<UPhysicsAsset>(ClothAsset, *PhysicsAssetPathName, nullptr, LOAD_None, nullptr) :
-			nullptr;
-		ClothAsset->SetPhysicsAsset(PhysicsAsset);
-
-		// Rebuild the asset static data
-		ClothAsset->Build(&LODTransitionDataCache);
 
 		// Asset must be resaved
 		ClothAsset->MarkPackageDirty();

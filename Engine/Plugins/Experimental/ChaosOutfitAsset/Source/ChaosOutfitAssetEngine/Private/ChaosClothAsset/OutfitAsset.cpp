@@ -60,11 +60,12 @@ const UPhysicsAsset* UChaosOutfitAsset::GetPhysicsAssetForModel(int32 ModelIndex
 	return Pieces[ModelIndex].PhysicsAsset;
 }
 
-#if WITH_EDITOR
-void UChaosOutfitAsset::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* /*TargetPlatform*/, int32 /*LODIndex*/)
+FGuid UChaosOutfitAsset::GetAssetGuid(int32 ModelIndex) const
 {
+	return FGuid(); // Pieces[ModelIndex].AssetGuid;
 }
 
+#if WITH_EDITOR
 FString UChaosOutfitAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform)
 {
 	const FString KeySuffix;
@@ -73,11 +74,6 @@ FString UChaosOutfitAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlat
 		UE_CHAOS_OUTFIT_ASSET_DERIVED_DATA_VERSION,
 		*KeySuffix
 	);
-}
-
-bool UChaosOutfitAsset::IsInitialBuildDone() const
-{
-	return true;
 }
 #endif // #if WITH_EDITOR
 

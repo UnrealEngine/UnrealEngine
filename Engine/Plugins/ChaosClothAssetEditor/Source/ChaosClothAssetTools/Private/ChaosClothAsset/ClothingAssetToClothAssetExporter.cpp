@@ -14,6 +14,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Materials/Material.h"
 #include "Misc/MessageDialog.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "ClothingAsset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothingAssetToClothAssetExporter)
@@ -97,6 +98,8 @@ void UClothingAssetToChaosClothAssetExporter::Export(const UClothingAssetBase* C
 	check(ClothAsset);
 	TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections = ClothAsset->GetClothCollections();
 	
+	const FString PhysicsAssetPathName = ClothingAssetCommon->PhysicsAsset ? ClothingAssetCommon->PhysicsAsset->GetPathName() : FString();
+
 	const int32 NumLods = ClothingAssetCommon->LodData.Num();
 	ClothCollections.Reset(NumLods);
 
@@ -124,6 +127,9 @@ void UClothingAssetToChaosClothAssetExporter::Export(const UClothingAssetBase* C
 		constexpr bool bAppend = false;
 		FClothGeometryTools::BuildSimMeshFromDynamicMesh(ClothCollection, DynamicMesh, UVChannelIndexNone, FVector2f(1.f), bAppend);
 
+		// Set the physics asset if any
+		ClothFacade.SetPhysicsAssetPathName(PhysicsAssetPathName);
+
 		ClothCollections.Emplace(MoveTemp(ClothCollection));
 	}
 
@@ -136,13 +142,11 @@ void UClothingAssetToChaosClothAssetExporter::Export(const UClothingAssetBase* C
 	{
 		// Make sure that at least one empty LOD is always created
 		TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
-		FCollectionClothFacade Cloth(ClothCollection);
-		Cloth.DefineSchema();
+		FCollectionClothFacade ClothFacade(ClothCollection);
+		ClothFacade.DefineSchema();
+		ClothFacade.SetPhysicsAssetPathName(PhysicsAssetPathName);
 		ClothCollections.Emplace(MoveTemp(ClothCollection));
 	}
-
-	// Assign the physics asset if any (must be done after having added the LODs)
-	ClothAsset->SetPhysicsAsset(ClothingAssetCommon->PhysicsAsset);
 
 	// Set the reference skeleton from the skeletal mesh and rebuild the asset (must be done after having added the LODs)
 	USkeletalMesh* const SkeletalMesh = CastChecked<USkeletalMesh>(ClothingAssetCommon->GetOuter());

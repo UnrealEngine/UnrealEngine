@@ -452,51 +452,6 @@ void UChaosClothAssetBase::SetResourceForRendering(TUniquePtr<FSkeletalMeshRende
 	SkeletalMeshRenderData = MoveTemp(InSkeletalMeshRenderData);
 }
 
-#if WITH_EDITOR
-void UChaosClothAssetBase::ExecuteBuildInternal(FSkinnedAssetBuildContext& Context)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::ExecuteBuildInternal);
-
-	// This scope allows us to use any locked properties without causing stalls
-	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
-
-	// rebuild render data from imported model
-	CacheDerivedData(&Context);
-
-	// Build the material channel data used by the texture streamer
-	UpdateUVChannelData(true);
-}
-
-void UChaosClothAssetBase::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::BeginBuildInternal);
-
-	SetInternalFlags(EInternalObjectFlags::Async);
-
-	// Unregister all instances of this component
-	Context.RecreateRenderStateContext = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(this, false);
-
-	// Release the render data resources.
-	ReleaseResources();
-
-	// Flush the resource release commands to the rendering thread to ensure that the build doesn't occur while a resource is still
-	// allocated, and potentially accessing the UChaosClothAsset.
-	ReleaseResourcesFence.Wait();
-
-	// Lock all properties that should not be modified/accessed during async post-load
-	AcquireAsyncProperty();
-}
-
-void UChaosClothAssetBase::FinishBuildInternal(FSkinnedAssetBuildContext& Context)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAsset::FinishBuildInternal);
-
-	ClearInternalFlags(EInternalObjectFlags::Async);
-
-	ReleaseAsyncProperty();
-}
-#endif // #if WITH_EDITOR
-
 #if WITH_EDITORONLY_DATA
 void UChaosClothAssetBase::SetPreviewSceneSkeletalMesh(USkeletalMesh* Mesh)
 {

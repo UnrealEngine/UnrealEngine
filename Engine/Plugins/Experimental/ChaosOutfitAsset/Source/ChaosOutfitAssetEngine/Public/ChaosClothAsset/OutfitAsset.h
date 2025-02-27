@@ -34,6 +34,7 @@ private:
 	virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex) const override;
 	virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const override;
 	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const override;
+	virtual FGuid GetAssetGuid(int32 ModelIndex) const override;
 	//~ End UChaosClothAssetBase interface
 
 	//~ Begin USkinnedAsset interface
@@ -51,9 +52,11 @@ private:
 	}
 	virtual void SetSkeleton(USkeleton* InSkeleton) override {}
 #if WITH_EDITOR
-	virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) override;
 	virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform) override;
-	virtual bool IsInitialBuildDone() const override;
+	virtual bool IsInitialBuildDone() const override
+	{
+		return true;
+	}
 #endif
 #if WITH_EDITORONLY_DATA
 	virtual class FSkeletalMeshModel* GetImportedModel() const override

@@ -52,6 +52,10 @@ public:
 	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetPhysicsAssetForModel, return nullptr;);
 
+	/** Return the asset GUID used to match the render sections for this asset model. */
+	virtual FGuid GetAssetGuid(int32 ModelIndex) const
+	PURE_VIRTUAL(UChaosClothAssetBase::GetAssetGuid, return FGuid(););
+
 #if WITH_EDITOR
 	/** Load the platform render data from the DDC if cached, otherwise generate the data and cache it. */
 	virtual void CacheDerivedData(FSkinnedAssetCompilationContext* /*Context*/) {}
@@ -274,17 +278,6 @@ protected:
 	/** Pre-calculate refpose-to-local transforms. */
 	void CalculateInvRefMatrices();
 
-#if WITH_EDITOR
-	/** Initial step for the building process - Can't be done in parallel. USkinnedAsset Interface. */
-	virtual void BeginBuildInternal(FSkinnedAssetBuildContext& Context) override;
-
-	/** Thread-safe part. USkinnedAsset Interface. */
-	virtual void ExecuteBuildInternal(FSkinnedAssetBuildContext& Context) override;
-
-	/** Complete the building process - Can't be done in parallel. USkinnedAsset Interface. */
-	virtual void FinishBuildInternal(FSkinnedAssetBuildContext& Context) override;
-#endif
-
 	UE_DEPRECATED(5.6, "This property isn't deprecated, but the proper getter and setter should be used instead in oreder to preserve correct behavior.")
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	FDataflowInstance DataflowInstance;
@@ -351,6 +344,9 @@ protected:
 	UPROPERTY()
 	FBoxSphereBounds Bounds;
 
+	/** A fence which is used to keep track of the rendering thread releasing the static mesh resources. */
+	FRenderCommandFence ReleaseResourcesFence;
+
 private:
 	enum class EAsyncProperties : uint32;
 	FRIEND_ENUM_CLASS_FLAGS(EAsyncProperties);
@@ -383,9 +379,6 @@ private:
 
 	/** Rendering data. */
 	TUniquePtr<FSkeletalMeshRenderData> SkeletalMeshRenderData;
-
-	/** A fence which is used to keep track of the rendering thread releasing the static mesh resources. */
-	FRenderCommandFence ReleaseResourcesFence;
 
 	/** Reference skeleton precomputed bases. */
 	TArray<FMatrix44f> RefBasesInvMatrix;
