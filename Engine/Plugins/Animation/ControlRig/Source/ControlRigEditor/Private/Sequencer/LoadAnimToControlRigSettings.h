@@ -15,6 +15,10 @@ public:
 	ULoadAnimToControlRigSettings(const FObjectInitializer& Initializer);
 
 	GENERATED_BODY()
+	/** Load animation onto only selected controls */
+	UPROPERTY(EditAnywhere, Category = "Controls")
+	bool bOntoSelectedControls = false;
+
 	/** Reduce Keys */
 	UPROPERTY(EditAnywhere, Category = "Reduce Keys")
 	bool bReduceKeys = false;

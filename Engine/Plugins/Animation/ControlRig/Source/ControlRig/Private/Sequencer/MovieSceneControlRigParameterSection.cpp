@@ -3190,7 +3190,7 @@ void UMovieSceneControlRigParameterSection::AutoSetTangents(const FName& Control
 }
 #if WITH_EDITOR
 
-void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode)
+void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode, bool bbOntoSelectedControls)
 {
 	if (ControlRig)
 	{
@@ -3233,6 +3233,13 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 		TArray<FRigControlElement*> Controls;
 		ControlRig->GetControlsInOrder(Controls);
 		
+		//if additive zero out scale
+		const bool bIsAdditive = GetBlendType() == EMovieSceneBlendType::Additive;
+		TArray<FName> SelectedControls;
+		if (bbOntoSelectedControls)
+		{
+			SelectedControls = ControlRig->CurrentControlSelection();
+		}
 		for (FRigControlElement* ControlElement : Controls)
 		{
 			if (!ControlRig->GetHierarchy()->IsAnimatable(ControlElement))
@@ -3243,6 +3250,19 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 			if (pChannelIndex == nullptr)
 			{
 				continue;
+			}
+			//if masked out don't do
+			if (GetControlNameMask(ControlElement->GetFName()) == false)
+			{
+				continue;
+			}
+
+			if (bbOntoSelectedControls)
+			{
+				if (SelectedControls.Contains(ControlElement->GetFName()) == false)
+				{
+					continue;
+				}
 			}
 			int32 ChannelIndex = pChannelIndex->ChannelIndex;
 
@@ -3361,6 +3381,13 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 						LastVal = FloatChannels[ChannelIndex + 2]->GetValues()[FloatChannels[ChannelIndex + 2]->GetNumKeys() - 1].Value;
 						FMath::WindRelativeAnglesDegrees(LastVal, Val.Z);
 					}
+					//if additive and scale subtract out unity scale
+					if (bIsAdditive && ControlElement->Settings.ControlType == ERigControlType::Scale)
+					{
+						Val.X -= 1.0f;
+						Val.Y -= 1.0f;
+						Val.Z -= 1.0f;
+					}
 					if (bSetDefault)
 					{
 						FloatChannels[ChannelIndex]->SetDefault(Val.X);
@@ -3426,6 +3453,12 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 						ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
 					{
 						CurrentVector = Val.GetScale3D();
+						if (bIsAdditive)
+						{
+							CurrentVector.X -= 1.0f;
+							CurrentVector.Y -= 1.0f;
+							CurrentVector.Z -= 1.0f;
+						}
 						if (bSetDefault)
 						{
 							FloatChannels[ChannelIndex]->SetDefault(CurrentVector.X);
@@ -3624,7 +3657,7 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 		}
 		ControlRig->Execute(FRigUnit_InverseExecution::EventName);
 
-		RecordControlRigKey(FrameNumber, KeyIndex == 0, InInterpolation);
+		RecordControlRigKey(FrameNumber, KeyIndex == 0, InInterpolation, LoadData.bOntoSelectedControls);
 		Progress.EnterProgressFrame(1);
 		if (Progress.ShouldCancel())
 		{

@@ -1416,12 +1416,12 @@ bool UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSection(UM
 {
 	return  UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWithRange(MovieSceneSection, AnimSequence, SkelMeshComp, InStartFrame,
 		false, FFrameNumber(0), FFrameNumber(0),
-		TimeUnit, bKeyReduce, Tolerance, Interpolation, bResetControls);
+		TimeUnit, bKeyReduce, Tolerance, Interpolation, bResetControls, false);
 }
 
 bool UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWithRange(UMovieSceneSection* MovieSceneSection, UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp,
 	FFrameNumber InStartFrame, bool bUseCustomAnimRange, FFrameNumber AnimStartRange, FFrameNumber AnimEndRange,
-	EMovieSceneTimeUnit TimeUnit,bool bKeyReduce, float Tolerance, EMovieSceneKeyInterpolation Interpolation, bool bResetControls)
+	EMovieSceneTimeUnit TimeUnit,bool bKeyReduce, float Tolerance, EMovieSceneKeyInterpolation Interpolation, bool bResetControls, bool bOntoSelectedControls)
 {
 	if (MovieSceneSection == nullptr || AnimSequence == nullptr || SkelMeshComp == nullptr)
 	{
@@ -1444,6 +1444,7 @@ bool UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWit
 		Data.Tolerance = Tolerance;
 		Data.bResetControls = bResetControls;
 		Data.StartFrame = InStartFrame;
+		Data.bOntoSelectedControls = bOntoSelectedControls;
 		if (bUseCustomAnimRange)
 		{
 			TRange<FFrameNumber> Range{ 0 };

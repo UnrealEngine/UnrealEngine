@@ -376,7 +376,7 @@ public:
 
 #if WITH_EDITOR
 	//Function to save control rig key when recording.
-	void RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode);
+	void RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode, bool bOntoSelectedControls = false);
 
 	struct FLoadAnimSequenceData
 	{
@@ -386,6 +386,8 @@ public:
 		float Tolerance = 0.5;
 		//Whether to rest to default control states
 		bool bResetControls = true;
+		//onto selected controls only
+		bool bOntoSelectedControls = false;
 		//Frame to Insert at
 		FFrameNumber StartFrame;
 		//If set only load the animation from the specified range

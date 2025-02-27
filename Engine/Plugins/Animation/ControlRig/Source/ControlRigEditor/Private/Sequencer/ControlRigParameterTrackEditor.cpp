@@ -1167,7 +1167,8 @@ void FControlRigParameterTrackEditor::SmartReduce(const TSharedPtr<ISequencer>& 
 }
 
 bool FControlRigParameterTrackEditor::LoadAnimationIntoSection(const TSharedPtr<ISequencer>& SequencerPtr, UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp,
-	FFrameNumber StartFrame, bool bReduceKeys, const FSmartReduceParams& ReduceParams, bool bResetControls, const TOptional<TRange<FFrameNumber>>& InAnimFrameRange, UMovieSceneControlRigParameterSection* ParamSection)
+	FFrameNumber StartFrame, bool bReduceKeys, const FSmartReduceParams& ReduceParams, bool bResetControls, const TOptional<TRange<FFrameNumber>>& InAnimFrameRange, 
+	bool bOntoSelectedControls, UMovieSceneControlRigParameterSection* ParamSection)
 {
 	EMovieSceneKeyInterpolation DefaultInterpolation = SequencerPtr->GetKeyInterpolation();
 	UMovieSceneSequence* OwnerSequence = SequencerPtr->GetFocusedMovieSceneSequence();
@@ -1178,6 +1179,7 @@ bool FControlRigParameterTrackEditor::LoadAnimationIntoSection(const TSharedPtr<
 	Data.bResetControls = bResetControls;
 	Data.StartFrame = StartFrame;
 	Data.AnimFrameRange = InAnimFrameRange;
+	Data.bOntoSelectedControls = bOntoSelectedControls;
 	if (ParamSection->LoadAnimSequenceIntoThisSection(AnimSequence, FFrameNumber(0), OwnerMovieScene, SkelMeshComp,
 		Data, DefaultInterpolation))
 	{
@@ -1337,9 +1339,9 @@ void FControlRigParameterTrackEditor::BakeToControlRig(UClass* InClass, FGuid Ob
 					TOptional<TRange<FFrameNumber>> OptionalRange = Sequencer->GetSubSequenceRange();
 					FFrameNumber StartFrame = OptionalRange.IsSet() ? OptionalRange.GetValue().GetLowerBoundValue() : OwnerMovieScene->GetPlaybackRange().GetLowerBoundValue();
 					TOptional<TRange<FFrameNumber>> AnimLoadFrameRamge; //do whole range
-
+					const bool bOntoSelectedControls = false;
 					LoadAnimationIntoSection(Sequencer, TempAnimSequence, SkelMeshComp, StartFrame,
-						BakeSettings->bReduceKeys, BakeSettings->SmartReduce, BakeSettings->bResetControls, AnimLoadFrameRamge, ParamSection);
+						BakeSettings->bReduceKeys, BakeSettings->SmartReduce, BakeSettings->bResetControls, AnimLoadFrameRamge, bOntoSelectedControls, ParamSection);
 
 					//Turn Off Any Skeletal Animation Tracks
 					TArray<UMovieSceneSkeletalAnimationTrack*> SkelAnimationTracks;
@@ -6498,9 +6500,9 @@ void FControlRigParameterSection::OnAnimationAssetSelected(const FAssetData& Ass
 		{
 			//if we get a new anim sequence we change the start and end range times so it can be the same as the anim sequence
 			static uint32 LastAnimSequenceID = (uint32)(-1);
-			if (AnimSequence->GetUniqueID() != LastAnimSequenceID)
+			ULoadAnimToControlRigSettings * LoadSettings = GetMutableDefault<ULoadAnimToControlRigSettings>();
+			if (LoadSettings->bUseCustomTimeRange == false || AnimSequence->GetUniqueID() != LastAnimSequenceID)
 			{
-				ULoadAnimToControlRigSettings* LoadSettings = GetMutableDefault<ULoadAnimToControlRigSettings>();
 				LoadSettings->StartFrame = 0;
 				LoadSettings->EndFrame = AnimSequence->GetDataModel()->GetNumberOfFrames();
 				LastAnimSequenceID = AnimSequence->GetUniqueID();
@@ -6523,7 +6525,8 @@ void FControlRigParameterSection::OnAnimationAssetSelected(const FAssetData& Ass
 							AnimLoadFrameRamge = Range;
 						}
 						if (!FControlRigParameterTrackEditor::LoadAnimationIntoSection(SequencerPtr, AnimSequence, SkelMeshComp, StartFrame,
-							LoadSettings->bReduceKeys, LoadSettings->SmartReduce, LoadSettings->bResetControls, AnimLoadFrameRamge, Section))
+							LoadSettings->bReduceKeys, LoadSettings->SmartReduce, LoadSettings->bResetControls, AnimLoadFrameRamge,
+							LoadSettings->bOntoSelectedControls, Section))
 						{
 							Transaction.Cancel();
 						}

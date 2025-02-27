@@ -97,7 +97,7 @@ void FLoadAnimToControlRigDialog::GetLoadAnimParams(FLoadAnimToControlRigDelegat
 		.Title(TitleText)
 		.HasCloseButton(true)
 		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(FVector2D(400.0f, 200.0f))
+		.ClientSize(FVector2D(400.0f, 400.0f))
 		.AutoCenter(EAutoCenter::PreferredWorkArea)
 		.SupportsMinimize(false);
 
