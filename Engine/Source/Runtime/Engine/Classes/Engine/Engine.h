@@ -3482,23 +3482,17 @@ public:
 
 	ENGINE_API virtual void DestroyWorldContext(UWorld * InWorld);
 
-#if WITH_EDITOR
 	/** Triggered when a world context is destroyed. */
 	DECLARE_EVENT_OneParam(UEngine, FWorldContextDestroyedEvent, FWorldContext&);
 
 	/** Return the world context destroyed event. */
 	FWorldContextDestroyedEvent&	OnWorldContextDestroyed() { return WorldContextDestroyedEvent; }
-#endif // #if WITH_EDITOR
 
 private:
-
-#if WITH_EDITOR
 	/** Delegate broadcast when a world context is destroyed */
 	FWorldContextDestroyedEvent WorldContextDestroyedEvent;
-#endif // #if WITH_EDITOR
 
 public:
-
 	/** 
 	 * Called from GetFunctionCallspace on specific objects to check for authority/cosmetic function tags using global state
 	 *

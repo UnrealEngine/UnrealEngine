@@ -223,7 +223,12 @@ public:
 	/** (experimental) if true, the tick function will be run transactionally */
 	uint8 bRunTransactionally:1;
 
+	/** True if this is an event that will not execute until it has been manually dispatched (and prerequisites complete) instead of being dispatched at start of the tick group */
+	uint8 bDispatchManually : 1;
+
 private:
+	/** For bDispatchManually functions, if this is set and the task is valid the task has been fully triggered and will execute */
+	uint8 bWasDispatchedManually:1;
 
 	enum class ETickState : uint8
 	{
@@ -237,7 +242,7 @@ private:
 	 * If CoolingDown, this tick has an interval frequency that is being adhered to currently
 	 * CAUTION: Do not set this directly
 	 **/
-	ETickState TickState;
+	ETickState TickState : 2;
 
 public:
 	/** The frequency in seconds at which this tick function will be executed.  If less than or equal to 0 then it will tick every frame */
@@ -346,6 +351,17 @@ public:
 	 * execution. This returns a reference so IsCompletionHandleValid must be called first.
 	 */
 	ENGINE_API FGraphEventRef GetCompletionHandle() const;
+
+	/**
+	 * Returns true if bDispatchManually is set and this has a task that can be triggered right now.
+	 */
+	ENGINE_API virtual bool CanDispatchManually() const;
+
+	/** 
+	 * If bDispatchManually is set, attempt to start the task based on some event during a frame.
+	 * It will return true if it worked, which may have executed immediately or may be waiting for a prerequisite.
+	 */
+	ENGINE_API virtual bool DispatchManually();
 
 	/** 
 	 * Gets the action tick group that this function will be elligible to start in.

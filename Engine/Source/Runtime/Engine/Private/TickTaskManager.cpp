@@ -14,6 +14,10 @@
 #include "Misc/TimeGuard.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/RemoteExecutor.h"
+#include "TaskSyncManager.h"
+
+using namespace UE::Tasks;
+using namespace UE::Tick;
 
 DEFINE_LOG_CATEGORY_STATIC(LogTick, Log, All);
 
@@ -499,6 +503,9 @@ class FTickTaskSequencer
 	/** Completion handles for each phase of ticks, this is compatible with FGraphEventArray */
 	TArrayWithThreadsafeAdd<FGraphEventRef, TInlineAllocator<4> > TickCompletionEvents[TG_MAX];
 
+	/** Event-triggered tick functions indexed by end group, these functions must be triggered manually before the group ends */
+	TArrayWithThreadsafeAdd<FTickFunction*> ManualDispatchTicks[TG_MAX];
+
 	/** HiPri Held tasks for each tick group. */
 	TArrayWithThreadsafeAdd<FTickGraphTask*> HiPriTickTasks[TG_MAX][TG_MAX];
 
@@ -690,6 +697,7 @@ public:
 				TickTasks[TickGroup][EndTickGroup].Reserve(NumTicks);
 			}
 			TickCompletionEvents[TickGroup].Reserve(NumTicks);
+			ManualDispatchTicks[TickGroup].Reserve(NumTicks);
 		}
 	}
 
@@ -804,7 +812,17 @@ public:
 		FTickGraphTask* Task = TGraphTask<FTickFunctionTask>::CreateTask(Prerequisites, ENamedThreads::GameThread).ConstructAndHold(TickFunction, &UseContext);
 		TickFunction->SetTaskPointer(FTickFunction::ETickTaskState::HasTask, Task);
 
-		AddTickTaskCompletion(TickFunction->InternalData->ActualStartTickGroup, TickFunction->InternalData->ActualEndTickGroup, Task, TickFunction->bHighPriority);
+		if (TickFunction->bDispatchManually)
+		{
+			const ETickingGroup TickGroup = TickFunction->InternalData->ActualEndTickGroup;
+			ManualDispatchTicks[TickGroup].Add(TickFunction);
+			TickCompletionEvents[TickGroup].Add(Task->GetCompletionEvent());
+			TickFunction->bWasDispatchedManually = false;
+		}
+		else
+		{
+			AddTickTaskCompletion(TickFunction->InternalData->ActualStartTickGroup, TickFunction->InternalData->ActualEndTickGroup, Task, TickFunction->bHighPriority);
+		}
 	}
 
 	/**
@@ -820,15 +838,40 @@ public:
 		FTickGraphTask* Task = TGraphTask<FTickFunctionTask>::CreateTask(Prerequisites, ENamedThreads::GameThread).ConstructAndHold(TickFunction, &UseContext);
 		TickFunction->SetTaskPointer(FTickFunction::ETickTaskState::HasTask, Task);
 
-		AddTickTaskCompletionParallel(TickFunction->InternalData->ActualStartTickGroup, TickFunction->InternalData->ActualEndTickGroup, Task, TickFunction->bHighPriority);
+		if (TickFunction->bDispatchManually)
+		{
+			const ETickingGroup TickGroup = TickFunction->InternalData->ActualEndTickGroup;
+			ManualDispatchTicks[TickGroup].AddThreadsafe(TickFunction);
+			TickCompletionEvents[TickGroup].AddThreadsafe(Task->GetCompletionEvent());
+			TickFunction->bWasDispatchedManually = false;
+		}
+		else
+		{
+			AddTickTaskCompletionParallel(TickFunction->InternalData->ActualStartTickGroup, TickFunction->InternalData->ActualEndTickGroup, Task, TickFunction->bHighPriority);
+		}
+	}
+
+	/** Make sure all manual tick dispatches have happened to avoid deadlocks */
+	void VerifyManualDispatch(ETickingGroup WorldTickGroup)
+	{
+		for (FTickFunction* ManualDispatchTick : ManualDispatchTicks[WorldTickGroup])
+		{
+			if (ManualDispatchTick->CanDispatchManually())
+			{
+				// TODO We may want to warn if this task has prerequisites as that would lead to confusing behavior
+				
+				ensure(ManualDispatchTick->DispatchManually());
+			}
+		}
 	}
 
 	/**
 	 * Release the queued ticks for a given tick group and process them.
 	 * @param WorldTickGroup - tick group to release
 	 * @param bBlockTillComplete - if true, do not return until all ticks are complete
+	 * @param TickFunctionsToManualDispatch - dispatch any manual tick functions in this lister after the normal ones
 	**/
-	void ReleaseTickGroup(ETickingGroup WorldTickGroup, bool bBlockTillComplete)
+	void ReleaseTickGroup(ETickingGroup WorldTickGroup, bool bBlockTillComplete, TArray<FTickFunction*>& TicksToManualDispatch)
 	{
 		if (bLogTicks)
 		{
@@ -850,6 +893,13 @@ public:
 			}
 		}
 
+		for (FTickFunction* TickToManualDispatch : TicksToManualDispatch)
+		{
+			// These must be safe to dispatch
+			ensure(TickToManualDispatch->DispatchManually());
+		}
+		TicksToManualDispatch.Reset();
+
 		if (bBlockTillComplete || bSingleThreadMode)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_ReleaseTickGroup_Block);
@@ -859,7 +909,16 @@ public:
 				if (TickCompletionEvents[Block].Num())
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(TickCompletionEvents);
-					FTaskGraphInterface::Get().ProcessUntilTasksComplete(TickCompletionEvents[Block], ENamedThreads::GameThread);
+
+					// Process tasks, and on first stall make sure all manual dispatch events have been dispatched
+					// TODO change this to a deadlock detector somehow? In theory this could happen too early if there are very few game thread ticks
+					// But right now it just runs directly inside the function as soon as the game thread runs out of work to do
+					FTaskGraphInterface::Get().ProcessUntilTasksComplete(TickCompletionEvents[Block], ENamedThreads::GameThread,
+						[this, WorldTickGroup]()
+						{
+							this->VerifyManualDispatch(WorldTickGroup);
+						});
+
 					if (bSingleThreadMode || Block == TG_NewlySpawned || CVarAllowAsyncTickCleanup.GetValueOnGameThread() == 0 || TickCompletionEvents[Block].Num() < 50)
 					{
 						ResetTickGroup(Block);
@@ -915,6 +974,7 @@ public:
 		{
 			check(!TickCompletionEvents[Index].Num());  // we should not be adding to these outside of a ticking proper and they were already cleared after they were ticked
 			TickCompletionEvents[Index].Reset();
+			ManualDispatchTicks[Index].Reset();
 			for (int32 IndexInner = 0; IndexInner < TG_MAX; IndexInner++)
 			{
 				check(!TickTasks[Index][IndexInner].Num() && !HiPriTickTasks[Index][IndexInner].Num());  // we should not be adding to these outside of a ticking proper and they were already cleared after they were ticked
@@ -977,6 +1037,7 @@ private:
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_ResetTickGroup);
 		TickCompletionEvents[WorldTickGroup].Reset();
+		ManualDispatchTicks[WorldTickGroup].Reset();
 	}
 
 	void DispatchTickGroup(ENamedThreads::Type CurrentThread, ETickingGroup WorldTickGroup)
@@ -1812,6 +1873,12 @@ public:
 			FPlatformProcess::Sleep(CVarStallStartFrame.GetValueOnGameThread() / 1000.0f);
 		}
 #endif
+		if (FTaskSyncManager* SyncManager = FTaskSyncManager::Get())
+		{
+			// This can create tick functions
+			SyncManager->StartFrame(InWorld);
+		}
+
 		Context.TickGroup = ETickingGroup(0); // reset this to the start tick group
 		Context.DeltaSeconds = InDeltaSeconds;
 		Context.TickType = InTickType;
@@ -1913,7 +1980,16 @@ public:
 	{
 		check(Context.TickGroup == Group); // this should already be at the correct value, but we want to make sure things are happening in the right order
 		check(bTickNewlySpawned); // we should be in the middle of ticking
-		TickTaskSequencer.ReleaseTickGroup(Group, bBlockTillComplete);
+
+		TArray<FTickFunction*> TicksToManualDispatch;
+		FTaskSyncManager* SyncManager = FTaskSyncManager::Get();
+
+		if (SyncManager)
+		{
+			SyncManager->StartTickGroup(Context.World, Group, TicksToManualDispatch);
+		}
+
+		TickTaskSequencer.ReleaseTickGroup(Group, bBlockTillComplete, TicksToManualDispatch);
 		Context.TickGroup = ETickingGroup(Context.TickGroup + 1); // new actors go into the next tick group because this one is already gone
 		if (bBlockTillComplete) // we don't deal with newly spawned ticks within the async tick group, they wait until after the async stuff
 		{
@@ -1930,7 +2006,7 @@ public:
 				if (Num && Context.TickGroup == TG_NewlySpawned)
 				{
 					SCOPE_CYCLE_COUNTER(STAT_TG_NewlySpawned);
-					TickTaskSequencer.ReleaseTickGroup(TG_NewlySpawned, true);
+					TickTaskSequencer.ReleaseTickGroup(TG_NewlySpawned, true, TicksToManualDispatch);
 				}
 				else
 				{
@@ -1947,6 +2023,11 @@ public:
 				}
 			}
 		}
+
+		if (SyncManager)
+		{
+			SyncManager->EndTickGroup(Context.World, Group);
+		}
 	}
 
 	/** Finish a frame of ticks **/
@@ -1958,6 +2039,13 @@ public:
 		{
 			LevelList[LevelIndex]->EndFrame();
 		}
+
+		FTaskSyncManager* SyncManager = FTaskSyncManager::Get();
+		if (SyncManager)
+		{
+			SyncManager->EndFrame(Context.World);
+		}
+
 		Context.World = nullptr;
 		LevelList.Reset();
 	}
@@ -1994,6 +2082,9 @@ private:
 		, bTickNewlySpawned(false)
 	{
 		IConsoleManager::Get().RegisterConsoleCommand(TEXT("dumpticks"), TEXT("Dumps all tick functions registered with FTickTaskManager to log."));
+		
+		// Create the task sync manager if it is needed later
+		FTaskSyncManager* CreatedSyncManager = FTaskSyncManager::Get();
 	}
 
 	/** Fill the level list, only with levels that can actually tick */
@@ -2137,6 +2228,8 @@ FTickFunction::FTickFunction()
 	, bHighPriority(false)
 	, bRunOnAnyThread(false)
 	, bRunTransactionally(false)
+	, bDispatchManually(false)
+	, bWasDispatchedManually(false)
 	, TickState(ETickState::Enabled)
 	, TickInterval(0.f)
 {
@@ -2321,6 +2414,33 @@ FGraphEventRef FTickFunction::GetCompletionHandle() const
 	return Task->GetCompletionEvent();
 }
 
+bool FTickFunction::CanDispatchManually() const
+{
+	if (bDispatchManually && !bWasDispatchedManually && InternalData && InternalData->TaskState == ETickTaskState::HasTask)
+	{
+		return true;
+	}
+	return false;
+}
+
+bool FTickFunction::DispatchManually()
+{
+	if (ensure(bDispatchManually) && CanDispatchManually())
+	{
+		FTickGraphTask* Task = FTickTaskSequencer::GetGraphTask(this);
+		check(Task);
+
+		bWasDispatchedManually = true;
+				
+		// This could run the tick function and invalidate anything
+		Task->Unlock();
+
+		return true;
+	}
+
+	return false;
+}
+
 void FTickFunction::ExecuteNestedTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	// Not valid to call on a real scheduled function
@@ -2342,17 +2462,19 @@ void FTickFunction::ClearTaskInformation()
 
 void FTickFunction::SetTaskPointer(ETickTaskState NewState, void* InTaskPointer)
 {
-	check(InternalData);
-
-	if (NewState == ETickTaskState::NotQueued)
+	// If this is called on a tick function that was never registered, we don't want to allocate memory or crash
+	if (InternalData)
 	{
-		InternalData->TaskState = ETickTaskState::NotQueued;
-		InternalData->TaskPointer = nullptr;
-	}
-	else
-	{
-		InternalData->TaskState = NewState;
-		InternalData->TaskPointer = InTaskPointer;
+		if (NewState == ETickTaskState::NotQueued)
+		{
+			InternalData->TaskState = ETickTaskState::NotQueued;
+			InternalData->TaskPointer = nullptr;
+		}
+		else
+		{
+			InternalData->TaskState = NewState;
+			InternalData->TaskPointer = InTaskPointer;
+		}
 	}
 }
 
