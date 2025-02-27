@@ -530,6 +530,7 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 		SHADER_PARAMETER(float, AngleThresholdRatioSq)
 		SHADER_PARAMETER(FVector3f, ViewOrigin)
 		SHADER_PARAMETER(uint32, CullingMode)
+		SHADER_PARAMETER(uint32, CullUsingGroups)
 
 		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, RWOutputStats)
 		SHADER_PARAMETER(uint32, OutputStatsOffset)
@@ -622,6 +623,7 @@ void BuildRayTracingInstanceBuffer(
 		PassParams.AngleThresholdRatioSq = CullingParameters->AngleThresholdRatioSq;
 		PassParams.ViewOrigin = CullingParameters->TranslatedViewOrigin;
 		PassParams.CullingMode = uint32(CullingParameters->CullingMode);
+		PassParams.CullUsingGroups = uint32(CullingParameters->bCullUsingGroupIds);
 	}
 
 	PassParams.RWOutputStats = OutputStatsUAV;

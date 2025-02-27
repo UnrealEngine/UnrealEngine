@@ -58,6 +58,7 @@ float FarFieldCullingRadius;
 float AngleThresholdRatioSq;
 float3 ViewOrigin;
 uint CullingMode;
+uint CullUsingGroups;
 
 bool CullInstance(FInstanceSceneData InstanceSceneData, FPrimitiveSceneData PrimitiveData, float4x4 LocalToTranslatedWorld4x4, bool bFarFieldInstance)
 {
@@ -122,7 +123,7 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 
 #if GPU_CULLING
 	const bool bHasGroupId = PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_RAYTRACING_HAS_GROUPID;
-	if (!bHasGroupId)
+	if (!bHasGroupId || !CullUsingGroups)
 	{
 		bCulled = CullInstance(InstanceSceneData, PrimitiveData, LocalToTranslatedWorld4x4, bFarFieldInstance);
 	}
