@@ -218,6 +218,8 @@ struct FPrimitiveSceneProxyDesc
 	T* GetOwner() const { return Cast<T>(Owner); }	
 
 	ULevel* GetLevel() const { return  Owner ? Owner->GetTypedOuter<ULevel>() : nullptr; }
+
+	UE_DEPRECATED(5.6, "Use GetLevel instead.")
 	ULevel* GetComponentLevel() const { return GetLevel(); }
 
 	FString GetPathName() const { return Component->GetPathName(); }

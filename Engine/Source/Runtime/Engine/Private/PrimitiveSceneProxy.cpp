@@ -545,7 +545,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,	PrimitiveSceneInfo(nullptr)
 ,	OwnerName(InProxyDesc.GetOwner() ? InProxyDesc.GetOwner()->GetFName() : NAME_None)
 ,	ResourceName(InResourceName)
-,	LevelName(InProxyDesc.GetComponentLevel() ? InProxyDesc.GetComponentLevel()->GetOutermost()->GetFName() : NAME_None)
+,	LevelName(InProxyDesc.GetLevel() ? InProxyDesc.GetLevel()->GetOutermost()->GetFName() : NAME_None)
 #if WITH_EDITOR
 // by default we are always drawn
 ,	HiddenEditorViews(0)
@@ -565,7 +565,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 	check(Scene);
 
 	// Initialize ForceHidden flag based on Level's visibility (only if Level bRequireFullVisibilityToRender is set)
-	if (ULevel* Level = InProxyDesc.GetComponentLevel())
+	if (ULevel* Level = InProxyDesc.GetLevel())
 	{
 		bShouldNotifyOnWorldAddRemove = Level->bRequireFullVisibilityToRender;
 		if (bShouldNotifyOnWorldAddRemove)
@@ -1194,6 +1194,26 @@ void FPrimitiveSceneProxy::SetCustomDepthEnabled_RenderThread(const bool bInRend
 				// whether or not they should render custom depth.
 				Scene->RefreshNaniteRasterBins(*PrimitiveSceneInfo);
 			}
+		}
+	}
+}
+
+/**
+* Set the draw in game flag (RENDER THREAD)
+*
+* @param the new value
+*/
+void FPrimitiveSceneProxy::SetDrawnInGame_RenderThread(bool bInDrawInGame)
+{
+	check(IsInRenderingThread());
+	if (DrawInGame != bInDrawInGame)
+	{
+		DrawInGame = bInDrawInGame;
+
+		if (PrimitiveSceneInfo)
+		{
+			Scene->RequestUniformBufferUpdate(*PrimitiveSceneInfo);
+			Scene->RequestGPUSceneUpdate(*PrimitiveSceneInfo, EPrimitiveDirtyState::ChangedOther);	
 		}
 	}
 }

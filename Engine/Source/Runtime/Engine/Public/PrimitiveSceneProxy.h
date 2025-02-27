@@ -1088,7 +1088,13 @@ public:
 	virtual int32 GetLightMapCoordinateIndex() const { return INDEX_NONE; }
 
 	/** Tell us if this proxy is drawn in game.*/
-	virtual bool IsDrawnInGame() const { return DrawInGame; }
+	FORCEINLINE bool IsDrawnInGame() const { return DrawInGame; }
+
+	/**
+	 * Set the drawn in game flag, from the render thread.
+	 * @param bInDrawInGame		The new value.
+ 	 */
+	ENGINE_API void SetDrawnInGame_RenderThread(bool bInDrawInGame);
 
 	/** Tell us if this proxy is drawn in editor.*/
 	FORCEINLINE bool IsDrawnInEditor() const { return DrawInEditor; }
