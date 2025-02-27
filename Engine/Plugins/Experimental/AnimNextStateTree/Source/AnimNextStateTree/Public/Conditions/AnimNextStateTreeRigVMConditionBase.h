@@ -7,6 +7,7 @@
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
+#include "RigVMUtils/RigVariableIndexCache.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeReference.h"
 #include "Templates/SubclassOf.h"
@@ -18,8 +19,7 @@ class UAnimNextDataInterface_EditorData;
 class URigVMGraph;
 class UStateTreeState;
 
-struct FAnimNextStateTreeProgrammaticVariableParams;
-struct FAnimNextStateTreeProgrammaticGraphParams;
+struct FAnimNextStateTreeProgrammaticFunctionHeaderParams;
 struct FStateTreeBindableStructDesc;
 struct FStateTreeExecutionContext;
 struct FRigVMClient;
@@ -37,27 +37,6 @@ public:
 
 public:
 
-	/** True if VM variables are indexed */
-	bool IsIndexCacheInitialized() const;
-
-	/** True if successfully populated index cache from Data Interface, or already populated*/
-	bool TryPopulateIndexCache(const FAnimNextStateTreeRigVMConditionBase& OwningCondition, TObjectPtr<UAnimNextDataInterface> InDataInterface, FName InResultName, FName InFunctionName);
-
-	/** Gets Argument Indexes, you are responsible for checking if initialized first */
-	TArrayView<const uint8> GetVMArgumentIndexes() const;
-
-	/** Gets Result Index, you are responsible for checking if initialized first */
-	uint8 GetVMResultIndex() const;
-
-protected:
-
-	struct FRigVariableIndexCache
-	{
-		TArray<uint8, TInlineAllocator<8>> ArgumentIndexes = {};
-		uint8 ResultIndex = 0;
-		bool bInitialized = false;
-	};
-
 	/** Helper struct to store parent RigVM variable indicies, */
 	FRigVariableIndexCache VariableIndexCache = FRigVariableIndexCache();
 };
@@ -71,9 +50,6 @@ struct ANIMNEXTSTATETREE_API FAnimNextStateTreeRigVMConditionBase : public FStat
 	GENERATED_BODY()
 
 	using FInstanceDataType = FAnimNextStateTreeRigVMConditionInstanceData;
-
-	static const FName InternalEventPrefixName;
-	static const FName InternalVariablePrefixName;
 
 public:
 
@@ -91,18 +67,9 @@ public:
 	//~ End FStateTreeNodeBase Interface
 	
 #if WITH_EDITOR
-	/** Adds condition variables to parent StateTree RigVM */
-	virtual void GetProgrammaticVariables(FAnimNextStateTreeProgrammaticVariableParams& InProgrammaticVariableParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc);
-
-	/** Adds condition graphs to parent StateTree RigVM */
-	virtual void GetProgrammaticGraphs(FAnimNextStateTreeProgrammaticGraphParams& InProgrammaticGraphParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc);
+	/** Adds condition function headers to parent StateTree RigVM */
+	virtual void GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc);
 #endif
-
-	/** Generates a unique internal name for RigVM events, name not intended to be user-facing */
-	FName MakeInternalEventName(const FName InName) const;
-
-	/** Generates a unique internal name for RigVM variables, name not intended to be user-facing */
-	FName MakeInternalVariableName(const FName InName) const;
 
 public:
 

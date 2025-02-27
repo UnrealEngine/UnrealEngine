@@ -5,6 +5,7 @@
 #include "K2Node_CallFunction.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Compilation/AnimNextGetVariableCompileContext.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "Serialization/MemoryReader.h"
@@ -52,7 +53,7 @@ void FUtils::RecreateVM(UAnimNextRigVMAsset* InAsset)
 }
 
 
-void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset)
+void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, FAnimNextGetVariableCompileContext& OutCompileContext)
 {
 	check(InAsset);
 
@@ -68,8 +69,8 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 	UAnimNextDataInterface_EditorData* EditorData = GetEditorData<UAnimNextDataInterface_EditorData>(DataInterface);
 
 	// Gather programmatic variables regenerated each compile
-	TArray<FAnimNextProgrammaticVariable> ProgrammaticVariables;
-	EditorData->OnPreCompileGetProgrammaticVariables(InSettings, ProgrammaticVariables);
+	EditorData->OnPreCompileGetProgrammaticVariables(InSettings, OutCompileContext);
+	const TArray<FAnimNextProgrammaticVariable>& ProgrammaticVariables = OutCompileContext.GetProgrammaticVariables();
 
 	struct FStructEntryInfo
 	{
@@ -1168,6 +1169,12 @@ void FUtils::OpenProgrammaticGraphs(UAnimNextRigVMAssetEditorData* EditorData, c
 	}
 }
 #endif // WITH_EDITOR
+
+FString FUtils::MakeFunctionWrapperVariableName(FName InFunctionName, FName InVariableName)
+{
+	// We assume the function name is enough for variable name uniqueness in this graph (We don't yet desire global uniqueness).
+	return TEXT("__InternalVar_") + InFunctionName.ToString() + "_" + InVariableName.ToString();
+}
 
 FString FUtils::MakeFunctionWrapperEventName(FName InFunctionName)
 {

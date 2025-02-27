@@ -4,6 +4,10 @@
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextAnimGraphWorkspaceAssetUserData.h"
 #include "AnimNextScopedCompilerResults.h"
+#include "Compilation/AnimNextGetFunctionHeaderCompileContext.h"
+#include "Compilation/AnimNextGetVariableCompileContext.h"
+#include "Compilation/AnimNextGetGraphCompileContext.h"
+#include "Compilation/AnimNextProcessGraphCompileContext.h"
 #include "UncookedOnlyUtils.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Curves/CurveFloat.h"
@@ -30,6 +34,7 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
+#include "Variables/AnimNextProgrammaticVariable.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextAnimationGraph_EditorData"
 
@@ -491,13 +496,103 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings
 	AnimationGraph->DefaultEntryPoint = NAME_None;
 }
 
-void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& InOutGraphs)
+void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext)
+{
+	using namespace UE::AnimNext::UncookedOnly;
+	using namespace UE::AnimNext::UncookedOnly::Private;
+
+	Super::OnPreCompileGetProgrammaticFunctionHeaders(InSettings, OutCompileContext);
+
+	// Gather all 'call function' traits and create shim-calls for them.
+	// For the compiler to pick them up if they are not public we need a calling reference to the function from a graph
+	FRigVMClient* VMClient = GetRigVMClient();
+	for (const URigVMGraph* Graph : VMClient->GetAllModels(false, false))
+	{
+		for(const URigVMNode* Node : Graph->GetNodes())
+		{
+			for(const URigVMPin* TraitPin : Node->GetTraitPins())
+			{
+				if (TraitPin->IsExecuteContext())
+				{
+					continue;
+				}
+
+				TSharedPtr<FStructOnScope> ScopedTrait = Node->GetTraitInstance(TraitPin->GetFName());
+				if (!ScopedTrait.IsValid())
+				{
+					continue;
+				}
+
+				const FRigVMTrait* Trait = (FRigVMTrait*)ScopedTrait->GetStructMemory();
+				UScriptStruct* TraitSharedInstanceData = Trait->GetTraitSharedDataStruct();
+				if (TraitSharedInstanceData == nullptr)
+				{
+					continue;
+				}
+
+				if(!TraitSharedInstanceData->IsChildOf(FAnimNextCallFunctionSharedData::StaticStruct()))
+				{
+					continue;
+				}
+
+				const FString DefaultValue = TraitPin->GetDefaultValue();
+				TInstancedStruct<FAnimNextCallFunctionSharedData> InstancedStruct = TInstancedStruct<FAnimNextCallFunctionSharedData>::Make();
+				FRigVMPinDefaultValueImportErrorContext ErrorPipe(ELogVerbosity::Verbose);
+				LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity());
+				TraitSharedInstanceData->ImportText(*DefaultValue, InstancedStruct.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, &ErrorPipe, TraitSharedInstanceData->GetName());
+
+				const FRigVMGraphFunctionHeader& FunctionHeader = InstancedStruct.Get<FAnimNextCallFunctionSharedData>().FunctionHeader;
+				if(FunctionHeader.IsValid())
+				{
+					FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
+					AnimNextFunctionHeader.Wrapped = FunctionHeader;
+					// @TODO: Determine if param / return variables are needed based on 'FAnimNextCallFunctionSharedData'
+					//AnimNextFunctionHeader.bGenerateParamVariables = true;
+					//AnimNextFunctionHeader.bGenerateReturnVariables = true;
+					OutCompileContext.GetMutableFunctionHeaders().Add(AnimNextFunctionHeader);
+				}
+			}
+		}
+	}
+}
+
+void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticVariables(const FRigVMCompileSettings& InSettings, FAnimNextGetVariableCompileContext& OutCompileContext)
+{
+	using namespace UE::AnimNext::UncookedOnly;
+
+	Super::OnPreCompileGetProgrammaticVariables(InSettings, OutCompileContext);
+
+	for (const FAnimNextProgrammaticFunctionHeader& ProgrammaticFunctionHeader : OutCompileContext.GetFunctionHeaders())
+	{
+		if (!ProgrammaticFunctionHeader.bGenerateParamVariables && !ProgrammaticFunctionHeader.bGenerateReturnVariables)
+		{
+			continue;
+		}
+
+		const FRigVMGraphFunctionHeader& FunctionHeader = ProgrammaticFunctionHeader.Wrapped;
+		for (const FRigVMGraphFunctionArgument& Argument : FunctionHeader.Arguments)
+		{
+			bool bAddParam = ProgrammaticFunctionHeader.bGenerateParamVariables && Argument.Direction == ERigVMPinDirection::Input;
+			bool bAddReturn = ProgrammaticFunctionHeader.bGenerateReturnVariables && Argument.Direction == ERigVMPinDirection::Output;
+
+			if (bAddParam || bAddReturn)
+			{
+				FRigVMGraphFunctionArgument InternallyNamedArgument = Argument;
+				InternallyNamedArgument.Name = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
+				OutCompileContext.GetMutableProgrammaticVariables().Add(FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument(InternallyNamedArgument));
+			}
+		}
+	}
+}
+
+void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
 {
 	using namespace UE::AnimNext::UncookedOnly;
 	using namespace UE::AnimNext::UncookedOnly::Private;
 
 	FRigVMClient* VMClient = GetRigVMClient();
 	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+	TArray<URigVMGraph*>& InOutGraphs = OutCompileContext.GetMutableAllGraphs();
 
 	TArray<URigVMGraph*> AnimGraphs;
 	TArray<URigVMGraph*> NonAnimGraphs;
@@ -772,72 +867,27 @@ void UAnimNextAnimationGraph_EditorData::InitializeAssetUserData()
 	Super::InitializeAssetUserData();
 }
 
-void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs)
+void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
 {
 	using namespace UE::AnimNext::UncookedOnly;
 
-	Super::OnPreCompileGetProgrammaticGraphs(InSettings, OutGraphs);
+	Super::OnPreCompileGetProgrammaticGraphs(InSettings, OutCompileContext);
 
-	// Gather all 'call function' traits and create shim-calls for them.
-	// For the compiler to pick them up if they are not public we need a calling reference to the function from a graph
-	TArray<FRigVMGraphFunctionHeader> FunctionHeaders;
-
-	UAnimNextAnimationGraph* Asset = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
-	FRigVMClient* VMClient = GetRigVMClient();
-	for (const URigVMGraph* Graph : VMClient->GetAllModels(false, false))
+	if(OutCompileContext.GetFunctionHeaders().Num() > 0)
 	{
-		for(const URigVMNode* Node : Graph->GetNodes())
-		{
-			for(const URigVMPin* TraitPin : Node->GetTraitPins())
-			{
-				if (TraitPin->IsExecuteContext())
-				{
-					continue;
-				}
+		FRigVMClient* VMClient = GetRigVMClient();
 
-				TSharedPtr<FStructOnScope> ScopedTrait = Node->GetTraitInstance(TraitPin->GetFName());
-				if (!ScopedTrait.IsValid())
-				{
-					continue;
-				}
-
-				const FRigVMTrait* Trait = (FRigVMTrait*)ScopedTrait->GetStructMemory();
-				UScriptStruct* TraitSharedInstanceData = Trait->GetTraitSharedDataStruct();
-				if (TraitSharedInstanceData == nullptr)
-				{
-					continue;
-				}
-
-				if(!TraitSharedInstanceData->IsChildOf(FAnimNextCallFunctionSharedData::StaticStruct()))
-				{
-					continue;
-				}
-
-				const FString DefaultValue = TraitPin->GetDefaultValue();
-				TInstancedStruct<FAnimNextCallFunctionSharedData> InstancedStruct = TInstancedStruct<FAnimNextCallFunctionSharedData>::Make();
-				FRigVMPinDefaultValueImportErrorContext ErrorPipe(ELogVerbosity::Verbose);
-				LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity());
-				TraitSharedInstanceData->ImportText(*DefaultValue, InstancedStruct.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, &ErrorPipe, TraitSharedInstanceData->GetName());
-
-				const FRigVMGraphFunctionHeader& FunctionHeader = InstancedStruct.Get<FAnimNextCallFunctionSharedData>().FunctionHeader;
-				if(FunctionHeader.IsValid())
-				{
-					FunctionHeaders.Add(FunctionHeader);
-				}
-			}
-		}
-	}
-
-	if(FunctionHeaders.Num() > 0)
-	{
 		// Create all shim events for our traits to call
 		const bool bSetupUndoRedo = false;
 		URigVMGraph* WrapperGraph = NewObject<URigVMGraph>(this, NAME_None, RF_Transient);
 		UAnimNextController* Controller = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(WrapperGraph));
 		FRigVMControllerNotifGuard NotifGuard(Controller);
 		bool bAddedWrapperEvent = true;
-		for(const FRigVMGraphFunctionHeader& FunctionHeader : FunctionHeaders)
+
+		for(const FAnimNextProgrammaticFunctionHeader& AnimNextFunctionHeader : OutCompileContext.GetFunctionHeaders())
 		{
+			const FRigVMGraphFunctionHeader& FunctionHeader = AnimNextFunctionHeader.Wrapped;
+
 			URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(FunctionHeader.LibraryPointer.GetNodeSoftPath().TryLoad());
 			if(LibraryNode == nullptr)
 			{
@@ -869,13 +919,97 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticGraphs(const
 				continue;
 			}
 
-			// Link up nodes
-			URigVMPin* ExecuteOutputPin = EventNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
+			// Link up Execute nodes if needed, function may be pure & lack an input pin
+			URigVMPin* CurrentExecuteOutputPin = EventNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
 			URigVMPin* ExecuteInputPin = FunctionNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
-			if(!Controller->AddLink(ExecuteOutputPin, ExecuteInputPin, bSetupUndoRedo))
+			if (ExecuteInputPin && !Controller->AddLink(CurrentExecuteOutputPin, ExecuteInputPin, bSetupUndoRedo))
 			{
 				InSettings.ReportError(FString::Printf(TEXT("Could not link execute pins for function '%s'"), *FunctionHeader.Name.ToString()));
 				continue;
+			}
+
+			// Update current execute pin, RigVM doesn't have a concept of input / output execute pins, just one execute content pin used for both
+			CurrentExecuteOutputPin = ExecuteInputPin ? ExecuteInputPin : CurrentExecuteOutputPin;
+
+			// Generate & link internal variables if desired
+			if (AnimNextFunctionHeader.bGenerateParamVariables || AnimNextFunctionHeader.bGenerateReturnVariables)
+			{
+				// Controller needs to notify the AST of variable changes to make new links
+				bool bSuspendNotificationForInternalVariables = false;
+				FRigVMControllerNotifGuard VarNotifGuard(Controller, bSuspendNotificationForInternalVariables);
+
+				// Generate & link input arguments, also generate result variable node but link later
+				for (const FRigVMGraphFunctionArgument& Argument : FunctionHeader.Arguments)
+				{
+					bool bIsGetter = Argument.Direction == ERigVMPinDirection::Input;
+
+					if (bIsGetter && AnimNextFunctionHeader.bGenerateParamVariables)
+					{
+						FName InternalVariableName = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
+						URigVMVariableNode* FunctionParamVariableNode = Controller->AddVariableNode(InternalVariableName
+							, Argument.CPPType.ToString()
+							, Argument.CPPTypeObject.Get()
+							, bIsGetter
+							, Argument.DefaultValue
+							, FVector2D::ZeroVector
+							, InternalVariableName.ToString()
+							, bSetupUndoRedo);
+
+						if (!FunctionParamVariableNode)
+						{
+							InSettings.ReportError(FString::Printf(TEXT("Failed to add internal variable node for param: %s, var: %s"), *FunctionHeader.Name.ToString(), *InternalVariableName.ToString()));
+							return;
+						}
+
+						// Link Param Pins
+						URigVMPin* ParamValuePin = FunctionParamVariableNode->GetValuePin();
+						URigVMPin* FunctionArgumentPin = FunctionNode->FindPin(Argument.Name.ToString());
+						if (!Controller->AddLink(ParamValuePin, FunctionArgumentPin, bSetupUndoRedo))
+						{
+							InSettings.ReportError(FString::Printf(TEXT("Failed to link internal variable param node to function: %s -> %s"), *GetNameSafe(ParamValuePin), *GetNameSafe(FunctionArgumentPin)));
+							return;
+						}
+					}
+
+					if (!bIsGetter && AnimNextFunctionHeader.bGenerateReturnVariables)
+					{
+						FName InternalResultName = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
+						URigVMVariableNode* FunctionResultVariableNode = Controller->AddVariableNode(InternalResultName
+							, Argument.CPPType.ToString()
+							, Argument.CPPTypeObject.Get()
+							, bIsGetter
+							, Argument.DefaultValue
+							, FVector2D::ZeroVector
+							, InternalResultName.ToString()
+							, bSetupUndoRedo);
+
+						if (!FunctionResultVariableNode)
+						{
+							InSettings.ReportError(FString::Printf(TEXT("Failed to add internal variable node for result: %s, var: %s"), *FunctionHeader.Name.ToString(), *InternalResultName.ToString()));
+							return;
+						}
+
+						// Link Result pins
+						URigVMPin* FunctionResultPin = FunctionNode->FindPin(Argument.Name.ToString());
+						URigVMPin* ResultValuePin = FunctionResultVariableNode->GetValuePin();
+						if (!Controller->AddLink(FunctionResultPin, ResultValuePin, bSetupUndoRedo))
+						{
+							InSettings.ReportError(FString::Printf(TEXT("Failed to link internal variable result node to function: %s -> %s"), *GetNameSafe(FunctionResultPin), *GetNameSafe(ResultValuePin)));
+							return;
+						}
+
+						// Link Result Execute pins
+						URigVMPin* ResultExecuteInputPin = FunctionResultVariableNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
+						if (!Controller->AddLink(CurrentExecuteOutputPin, ResultExecuteInputPin, bSetupUndoRedo))
+						{
+							InSettings.ReportError(FString::Printf(TEXT("Failed to link execute pins for variable result node: %s -> %s"), *GetNameSafe(CurrentExecuteOutputPin), *GetNameSafe(ResultExecuteInputPin)));
+							return;
+						}
+
+						// Update current execute pin, RigVM doesn't have a concept of input / output execute pins, just one execute content pin used for both
+						CurrentExecuteOutputPin = ResultExecuteInputPin;
+					}
+				}
 			}
 
 			bAddedWrapperEvent = true;
@@ -883,7 +1017,7 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticGraphs(const
 
 		if(bAddedWrapperEvent)
 		{
-			OutGraphs.Add(WrapperGraph);
+			OutCompileContext.GetMutableProgrammaticGraphs().Add(WrapperGraph);
 		}
 	}
 }

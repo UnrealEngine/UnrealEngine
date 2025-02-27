@@ -4,6 +4,11 @@
 #include "AnimNextEdGraph.h"
 #include "AnimNextEdGraphSchema.h"
 #include "AnimNextRigVMAsset.h"
+#include "Compilation/AnimNextRigVMAssetCompileContext.h"
+#include "Compilation/AnimNextGetFunctionHeaderCompileContext.h"
+#include "Compilation/AnimNextGetVariableCompileContext.h"
+#include "Compilation/AnimNextGetGraphCompileContext.h"
+#include "Compilation/AnimNextProcessGraphCompileContext.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "AnimNextRigVMAssetSchema.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
@@ -790,34 +795,49 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 	RigGraphDisplaySettings.MinMicroSeconds = RigGraphDisplaySettings.LastMinMicroSeconds = DBL_MAX;
 	RigGraphDisplaySettings.MaxMicroSeconds = RigGraphDisplaySettings.LastMaxMicroSeconds = (double)INDEX_NONE;
 
-	TArray<URigVMGraph*> ProgrammaticGraphs;
+	FAnimNextRigVMAssetCompileContext CompileContext = {};
 	{
 		TGuardValue<bool> ReentrantGuardSelf(bSuspendModelNotificationsForSelf, true);
 		TGuardValue<bool> ReentrantGuardOthers(RigVMClient.bSuspendModelNotificationsForOthers, true);
 
 		FUtils::RecreateVM(Asset);
 
-		FUtils::CompileVariables(Settings, Asset);
+		{
+			FAnimNextGetFunctionHeaderCompileContext GetFunctionHeaderCompileContext(CompileContext);
+			OnPreCompileGetProgrammaticFunctionHeaders(Settings, GetFunctionHeaderCompileContext);
+		}
 
-		OnPreCompileGetProgrammaticGraphs(Settings, ProgrammaticGraphs);
-		for(URigVMGraph* ProgrammaticGraph : ProgrammaticGraphs)
+		{
+			FAnimNextGetVariableCompileContext GetVariableCompileContext(CompileContext);
+			FUtils::CompileVariables(Settings, Asset, GetVariableCompileContext);
+		}
+
+		{
+			FAnimNextGetGraphCompileContext GetGraphCompileContext(CompileContext);
+			OnPreCompileGetProgrammaticGraphs(Settings, GetGraphCompileContext);
+		}
+
+		for(URigVMGraph* ProgrammaticGraph : CompileContext.ProgrammaticGraphs)
 		{
 			check(ProgrammaticGraph != nullptr);
 		}
 
 		FRigVMClient* VMClient = GetRigVMClient();
 
-		TArray<URigVMGraph*> AllGraphs = VMClient->GetAllModels(false, false);
-		AllGraphs.Append(ProgrammaticGraphs);
+		CompileContext.AllGraphs = VMClient->GetAllModels(false, false);
+		CompileContext.AllGraphs.Append(CompileContext.ProgrammaticGraphs);
 
-		OnPreCompileProcessGraphs(Settings, AllGraphs);
-
-		if(AllGraphs.Num() > 0)
 		{
-			URigVMController* Controller = VMClient->GetOrCreateController(AllGraphs[0]);
+			FAnimNextProcessGraphCompileContext ProcessGraphCompileContext(CompileContext);
+			OnPreCompileProcessGraphs(Settings, ProcessGraphCompileContext);
+		}
+
+		if(CompileContext.AllGraphs.Num() > 0)
+		{
+			URigVMController* Controller = VMClient->GetOrCreateController(CompileContext.AllGraphs[0]);
 
 			URigVMCompiler* Compiler = URigVMCompiler::StaticClass()->GetDefaultObject<URigVMCompiler>();
-			Compiler->Compile(Settings, AllGraphs, Controller, Asset->VM, Asset->ExtendedExecuteContext, Asset->GetExternalVariables(), &PinToOperandMap);
+			Compiler->Compile(Settings, CompileContext.AllGraphs, Controller, Asset->VM, Asset->ExtendedExecuteContext, Asset->GetExternalVariables(), &PinToOperandMap);
 		}
 
 		// Initialize right away, in packaged builds we initialize during PostLoad
@@ -849,15 +869,15 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 		// Display programmatic graphs
 		if(CVarDumpProgrammaticGraphs.GetValueOnGameThread())
 		{
-			FUtils::OpenProgrammaticGraphs(this, ProgrammaticGraphs);
+			FUtils::OpenProgrammaticGraphs(this, CompileContext.ProgrammaticGraphs);
 		}
 		else
 #endif
 		{
-			RemoveProgrammaticGraphs(ProgrammaticGraphs);
+			RemoveProgrammaticGraphs(CompileContext.ProgrammaticGraphs);
 		}
 
-		RemoveTransientGraphs(AllGraphs);
+		RemoveTransientGraphs(CompileContext.AllGraphs);
 
 		OnPostCompileCleanup(Settings);
 

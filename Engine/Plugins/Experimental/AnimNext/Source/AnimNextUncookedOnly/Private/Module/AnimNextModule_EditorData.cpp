@@ -2,6 +2,8 @@
 
 #include "Module/AnimNextModule_EditorData.h"
 
+#include "Compilation/AnimNextGetGraphCompileContext.h"
+#include "Compilation/AnimNextProcessGraphCompileContext.h"
 #include "ExternalPackageHelper.h"
 #include "UncookedOnlyUtils.h"
 #include "Module/AnimNextModule.h"
@@ -51,21 +53,21 @@ void UAnimNextModule_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSett
 	Module->RequiredComponents.Empty();
 }
 
-void UAnimNextModule_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs)
+void UAnimNextModule_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
 {
 	using namespace UE::AnimNext::UncookedOnly;
 
-	FUtils::CompileVariableBindings(InSettings, FUtils::GetAsset<UAnimNextModule>(this), OutGraphs);
+	FUtils::CompileVariableBindings(InSettings, FUtils::GetAsset<UAnimNextModule>(this), OutCompileContext.GetMutableProgrammaticGraphs());
 }
 
-void UAnimNextModule_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& InOutGraphs)
+void UAnimNextModule_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
 {
 	using namespace UE::AnimNext::UncookedOnly;
 
 	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
 
 	// Gather any required components from node metadata
-	for(URigVMGraph* Graph : InOutGraphs)
+	for(URigVMGraph* Graph : OutCompileContext.GetMutableAllGraphs())
 	{
 		for(URigVMNode* Node : Graph->GetNodes())
 		{

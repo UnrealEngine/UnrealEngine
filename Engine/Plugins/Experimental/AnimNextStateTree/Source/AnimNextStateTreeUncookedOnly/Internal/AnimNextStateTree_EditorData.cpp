@@ -7,6 +7,7 @@
 #include "AnimNextStateTreeEditorOnlyTypes.h"
 #include "AnimNextStateTreeWorkspaceAssetUserData.h"
 #include "Conditions/AnimNextStateTreeRigVMConditionBase.h"
+#include "Compilation/AnimNextGetGraphCompileContext.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
@@ -56,12 +57,14 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextStateTree_Editor
 	return Classes;
 }
 
-void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticVariables(const FRigVMCompileSettings& InSettings, TArray<FAnimNextProgrammaticVariable>& OutVariables)
+void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext)
 {
+	Super::OnPreCompileGetProgrammaticFunctionHeaders(InSettings, OutCompileContext);
+
 	if (UAnimNextStateTree* AnimStateTree = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this))
 	{
 		// Give child nodes a chance to add compile-time only variables
-		FAnimNextStateTreeProgrammaticVariableParams ProgrammaticVariableParams(this, InSettings, RigVMClient, OutVariables);
+		FAnimNextStateTreeProgrammaticFunctionHeaderParams ProgrammaticFunctionHeaderParams(this, InSettings, RigVMClient, OutCompileContext);
 
 		// Populate UID info on our nodes
 		auto MakeNodeVariables = [&](UStateTreeState& State, UStateTreeState* ParentState)
@@ -79,7 +82,7 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticVariables(const F
 					Desc.DataSource = EStateTreeBindableStructSource::Condition;
 
 					// Graph gen isn't const since we need to cache generated names in the node
-					const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticVariables(ProgrammaticVariableParams, &State, Desc);
+					const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Desc);
 				}
 			}
 
@@ -101,8 +104,10 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticVariables(const F
 	}
 }
 
-void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs)
+void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
 {
+	Super::OnPreCompileGetProgrammaticGraphs(InSettings, OutCompileContext);
+
 	if (UAnimNextStateTree* AnimStateTree = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this))
 	{
 		URigVMGraph* Graph = NewObject<URigVMGraph>(this, NAME_None, RF_Transient);
@@ -185,46 +190,7 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRig
 			return;
 		}
 
-		// Give child nodes a chance to add graphs
-		FAnimNextStateTreeProgrammaticGraphParams ProgrammaticGraphParams(this, InSettings, RigVMClient, OutGraphs);
-
-		// Populate UID info on our nodes
-		auto MakeNodeGraphs = [&](UStateTreeState& State, UStateTreeState* ParentState)
-		{
-			for (const FStateTreeEditorNode& Node : State.EnterConditions)
-			{
-				// Manually check for each child node type, UStruct's do not reflect interfaces so we can't use an interface here.
-				if (const FAnimNextStateTreeRigVMConditionBase* Condition = Node.Node.GetPtr<FAnimNextStateTreeRigVMConditionBase>())
-				{
-					FStateTreeBindableStructDesc Desc;
-					Desc.StatePath = State.GetPath() + TEXT("/EnterConditions");
-					Desc.Struct = Condition->GetInstanceDataType();
-					Desc.Name = Node.GetName();
-					Desc.ID = Node.ID;
-					Desc.DataSource = EStateTreeBindableStructSource::Condition;
-
-					// Graph gen isn't const since we need to cache generated names in the node
-					const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticGraphs(ProgrammaticGraphParams, &State, Desc);
-				}
-			}
-
-			// @TODO: Add RigVM graph task support
-			//for (const FStateTreeEditorNode& Node : State.Tasks)
-			//{
-			//}
-
-			return EStateTreeVisitor::Continue;
-		};
-
-		if (AnimStateTree->StateTree)
-		{
-			if (UStateTreeEditorData* StateTreeEditorData = Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData))
-			{
-				StateTreeEditorData->VisitHierarchy(MakeNodeGraphs);
-			}
-		}
-
 		// @TODO: This has to be the last graph or ST will not execute. Figure out why, graph order should not be implicitly required
-		OutGraphs.Add(Graph);
+		OutCompileContext.GetMutableProgrammaticGraphs().Add(Graph);
 	}
 }

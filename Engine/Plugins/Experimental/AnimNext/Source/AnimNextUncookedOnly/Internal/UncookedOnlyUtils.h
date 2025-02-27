@@ -15,6 +15,7 @@
 // --- ---
 #include "UncookedOnlyUtils.generated.h"
 
+struct FAnimNextGetVariableCompileContext;
 struct FAnimNextVariableBindingData;
 struct FEdGraphPinType;
 struct FWorkspaceOutlinerItemExports;
@@ -152,7 +153,7 @@ extern ANIMNEXTUNCOOKEDONLY_API TAutoConsoleVariable<bool> CVarDumpProgrammaticG
 
 struct ANIMNEXTUNCOOKEDONLY_API FUtils
 {
-	static void CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset);
+	static void CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, FAnimNextGetVariableCompileContext& OutCompileContext);
 
 	static void CompileVariableBindings(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs);
 
@@ -238,6 +239,9 @@ struct ANIMNEXTUNCOOKEDONLY_API FUtils
 #if WITH_EDITOR
 	static void OpenProgrammaticGraphs(UAnimNextRigVMAssetEditorData* InEditorData, const TArray<URigVMGraph*>& ProgrammaticGraphs);
 #endif // WITH_EDITOR
+
+	// Make a variable name that we use as a wrapper for a function param or return
+	static FString MakeFunctionWrapperVariableName(FName InFunctionName, FName InVariableName);
 
 	// Make an event name that we use as a wrapper to call RigVM functions 
 	static FString MakeFunctionWrapperEventName(FName InFunctionName);

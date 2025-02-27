@@ -4,6 +4,8 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AnimNextTest.h"
 #include "UncookedOnlyUtils.h"
+#include "Compilation/AnimNextRigVMAssetCompileContext.h"
+#include "Compilation/AnimNextGetVariableCompileContext.h"
 #include "DataInterface/AnimNextDataInterface.h"
 #include "Misc/AutomationTest.h"
 #include "DataInterface/AnimNextDataInterfaceFactory.h"
@@ -37,10 +39,13 @@ bool FDataInterfaceCompile::RunTest(const FString& InParameters)
 	auto CompileAndTest = [A, B, C, D](TFunctionRef<void()> InTestFunction)
 	{
 		FRigVMCompileSettings TempSettings = {};
-		UncookedOnly::FUtils::CompileVariables(TempSettings, A);
-		UncookedOnly::FUtils::CompileVariables(TempSettings, B);
-		UncookedOnly::FUtils::CompileVariables(TempSettings, C);
-		UncookedOnly::FUtils::CompileVariables(TempSettings, D);
+		FAnimNextRigVMAssetCompileContext TempContext = {};
+		FAnimNextGetVariableCompileContext TempGetVariableContext = FAnimNextGetVariableCompileContext(TempContext);
+
+		UncookedOnly::FUtils::CompileVariables(TempSettings, A, TempGetVariableContext);
+		UncookedOnly::FUtils::CompileVariables(TempSettings, B, TempGetVariableContext);
+		UncookedOnly::FUtils::CompileVariables(TempSettings, C, TempGetVariableContext);
+		UncookedOnly::FUtils::CompileVariables(TempSettings, D, TempGetVariableContext);
 
 		InTestFunction();
 	};

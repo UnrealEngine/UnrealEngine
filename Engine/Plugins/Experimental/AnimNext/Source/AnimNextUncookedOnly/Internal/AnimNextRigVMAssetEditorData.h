@@ -17,6 +17,11 @@ class UAnimNextRigVMAssetEditorData;
 class UAnimNextEdGraph;
 class UAnimNextDataInterfaceEntry;
 class UAnimNextWorkspaceEditorMode;
+struct FAnimNextRigVMAssetCompileContext;
+struct FAnimNextGetFunctionHeaderCompileContext;
+struct FAnimNextGetVariableCompileContext;
+struct FAnimNextGetGraphCompileContext;
+struct FAnimNextProcessGraphCompileContext;
 
 namespace UE::AnimNext::UncookedOnly
 {
@@ -307,24 +312,30 @@ protected:
 	// Override to allow assets to prevent certain entries being created
 	virtual bool CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const { return true; }
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Begin Compilation overrides, in order of operation
 
 	// Compilation phase 1: Called before RigVM compilation to setup compiler settings and clean our outer asset of compiler-generated data
 	virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) {}
 
-	// Compilation phase 2: Called before RigVM compilation to allow this asset to generate variables to be injected, separate method to allow programmatic graphs to use these vars
+	// Compilation phase 2: Called before RigVM compilation to allow this asset to specify function headers that require generation, along with function generation metadata.
+	// While users may manually generate graphs using function headers, for convience we provide an autogeneration process for function headers requested here.
+	virtual void OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) {}
+
+	// Compilation phase 3: Called before RigVM compilation to allow this asset to generate variables to be injected, separate method to allow programmatic graphs to use these vars
 	// These variables will be regenerated each compile, and are not saved between compiles
-	virtual void OnPreCompileGetProgrammaticVariables(const FRigVMCompileSettings& InSettings, TArray<FAnimNextProgrammaticVariable>& OutVariables) {}
+	virtual void OnPreCompileGetProgrammaticVariables(const FRigVMCompileSettings& InSettings, FAnimNextGetVariableCompileContext& OutCompileContext) {}
 
-	// Compilation phase 3: Called before RigVM compilation to allow this asset to generate graphs to be injected
-	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs) {}
+	// Compilation phase 4: Called before RigVM compilation to allow this asset to generate graphs to be injected
+	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) {}
 
-	// Compilation phase 4: Called before RigVM compilation to allow this asset to process, transform or replace the graphs that will be compiled
-	virtual void OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& InOutGraphs) {}
+	// Compilation phase 5: Called before RigVM compilation to allow this asset to process, transform or replace the graphs that will be compiled
+	virtual void OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext) {}
 
-	// Compilation phase 5: Called after RigVM compilation to clean up/finish the compilation process
+	// Compilation phase 6: Called after RigVM compilation to clean up/finish the compilation process
 	virtual void OnPostCompileCleanup(const FRigVMCompileSettings& InSettings) {}
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// End Compilation overrides
 
 	// Customization point for derived types to transform new asset entries
