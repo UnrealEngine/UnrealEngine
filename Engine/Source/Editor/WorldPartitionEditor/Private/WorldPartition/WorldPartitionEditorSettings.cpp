@@ -14,7 +14,7 @@ UWorldPartitionEditorSettings::UWorldPartitionEditorSettings()
 	bEnableStreamingGenerationLogOnPIE = false;
 	bShowHLODsInEditor = true;
 	bShowHLODsOverLoadedRegions = false;
-	HLODMinDrawDistance = 12800;
+	HLODMinDrawDistance = 0;
 	HLODMaxDrawDistance = 0;
 	bDisablePIE = false;
 	bDisableBugIt = false;
