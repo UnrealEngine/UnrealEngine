@@ -104,6 +104,8 @@ namespace uba
 	enum MutexHandle : u64 {};
 	inline constexpr MutexHandle InvalidMutexHandle = MutexHandle(0);
 	MutexHandle CreateMutexW(bool bInitialOwner, const tchar* name);
+	void ReleaseMutex(MutexHandle mutex);
+	void CloseMutex(MutexHandle mutex);
 
 	enum ProcHandle : u64 {};
 	inline constexpr ProcHandle InvalidProcHandle = ((ProcHandle)(u64)-1);

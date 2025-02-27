@@ -107,6 +107,16 @@ namespace uba
 		config.LoadFromFile(logger, fileName);
 		return config;
 	}
+
+	struct DowngradedLogger : public LoggerWithWriter
+	{
+		DowngradedLogger(LogWriter& writer, const tchar* prefix) : LoggerWithWriter(writer, prefix) {}
+		virtual void Log(LogEntryType type, const tchar* str, u32 strLen) override { LoggerWithWriter::Log(Max(LogEntryType_Info, type), str, strLen); }
+	};
+
+	// Not great with global but 
+	MutexHandle g_exclusiveMutex = InvalidMutexHandle;
+
 }
 
 extern "C"
@@ -283,8 +293,8 @@ extern "C"
 		AWS aws;
 		if (!info.zone || !*info.zone)
 		{
-			LoggerWithWriter logger(info.writer, TC(""));
-			if (aws.QueryAvailabilityZone(logger, info.rootDir))
+			DowngradedLogger downgradedLogger(info.writer, TC("AWS"));
+			if (aws.QueryAvailabilityZone(downgradedLogger, info.rootDir))
 				info.zone = aws.GetAvailabilityZone();
 		}
 		#endif
@@ -293,6 +303,10 @@ extern "C"
 		if (!info.zone || !*info.zone)
 			if (GetZone(zoneTemp))
 				info.zone = zoneTemp.data;
+
+		info.exclusiveMutex = g_exclusiveMutex;
+		g_exclusiveMutex = InvalidMutexHandle;
+
 		#endif
 
 		return new StorageServer(info);
@@ -864,6 +878,14 @@ extern "C"
 		uba::StringBuffer<> errors;
 		uba::FindImports(binary, [&](const uba::tchar* importName, bool isKnown, const char* const* importLoaderPaths) { func(importName, userData); }, errors);
 #endif
+	}
+
+	bool Uba_GetExclusiveAccess(const uba::tchar* path)
+	{
+		using namespace uba;
+		DowngradedLogger downgradedLogger(g_consoleLogWriter, TC("UbaGetExclusiveAccess"));
+		g_exclusiveMutex = StorageImpl::GetExclusiveAccess(downgradedLogger, ToView(path), false);
+		return g_exclusiveMutex != InvalidMutexHandle;
 	}
 
 	struct UbaInstance

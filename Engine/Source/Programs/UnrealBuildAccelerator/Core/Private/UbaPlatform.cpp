@@ -441,6 +441,26 @@ namespace uba
 		#endif
 	}
 
+	void ReleaseMutex(MutexHandle mutex)
+	{
+		if (mutex == InvalidMutexHandle)
+			return;
+		#if PLATFORM_WINDOWS
+		::ReleaseMutex((HANDLE)mutex);
+		#else
+		#endif
+	}
+
+	void CloseMutex(MutexHandle mutex)
+	{
+		if (mutex == InvalidMutexHandle)
+			return;
+		#if PLATFORM_WINDOWS
+		::CloseHandle((HANDLE)mutex);
+		#else
+		#endif
+	}
+
 	u32 GetEnvironmentVariableW(const tchar* name, tchar* buffer, u32 nSize)
 	{
 		#if PLATFORM_WINDOWS

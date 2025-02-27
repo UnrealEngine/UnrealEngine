@@ -521,8 +521,7 @@ namespace uba
 			UnmapViewOfFile(m_logger, m_mem, 256, TC("TraceChannel"));
 		if (m_memHandle.IsValid())
 			CloseFileMapping(m_logger, m_memHandle, TC("TraceChannel"));
-		if (m_mutex)
-			CloseHandle((HANDLE)m_mutex);
+		CloseMutex(m_mutex);
 		#endif
 	}
 
@@ -530,7 +529,7 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		WaitForSingleObject((HANDLE)m_mutex, INFINITE);
-		auto g = MakeGuard([this]() { ReleaseMutex((HANDLE)m_mutex); });
+		auto g = MakeGuard([this]() { ReleaseMutex(m_mutex); });
 		if (ifMatching)
 			if (!Equals((tchar*)m_mem, ifMatching))
 				return true;
@@ -544,7 +543,7 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		WaitForSingleObject((HANDLE)m_mutex, INFINITE);
 		outTraceName.Append((tchar*)m_mem);
-		ReleaseMutex((HANDLE)m_mutex);
+		ReleaseMutex(m_mutex);
 		#endif
 		return true;
 	}

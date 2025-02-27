@@ -91,6 +91,7 @@ namespace uba
 		bool writeToDisk = true;
 		bool keepTransientDataMapped = true;	// Will keep the transient data mapped in instead of doing map/unmap everytime we access it
 		WorkManager* workManager = nullptr;
+		MutexHandle exclusiveMutex = InvalidMutexHandle; // Set this to hand over pre-exclusive access to storage. Storage will release mutex on shutdown
 	};
 
 	struct BufferSlots
@@ -184,6 +185,7 @@ namespace uba
 		bool CheckAllCasFiles(u64 checkContentOfFilesNewerThanTime = ~u64(0));
 		void HandleOverflow(UnorderedSet<CasKey>* outDeletedFiles);
 
+		static MutexHandle GetExclusiveAccess(Logger& logger, const StringView& rootDir, bool reportError);
 		bool DeleteIsRunningFile();
 
 		struct FileEntry;
@@ -247,6 +249,7 @@ namespace uba
 		bool m_asyncUnmapViewOfFile = true;
 		bool m_writeToDisk;
 
+		MutexHandle m_exclusiveMutex = InvalidMutexHandle;
 
 		ExternalFileMappingsProvider m_externalFileMappingsProvider;
 

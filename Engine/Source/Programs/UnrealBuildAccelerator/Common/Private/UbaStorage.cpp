@@ -1231,6 +1231,8 @@ namespace uba
 		if (!m_writeToDisk)
 			m_casCapacityBytes = 0;
 
+		m_exclusiveMutex = info.exclusiveMutex;
+
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 
@@ -1259,15 +1261,30 @@ namespace uba
 	StorageImpl::~StorageImpl()
 	{
 		SaveCasTable(true, true);
+		CloseMutex(m_exclusiveMutex);
 	}
 
-	bool CheckExclusive(Logger& logger, const StringBufferBase& rootDir)
+	MutexHandle StorageImpl::GetExclusiveAccess(Logger& logger, const StringView& rootDir, bool reportError)
 	{
 		StringKey key = ToStringKeyNoCheck(rootDir.data, rootDir.count);
-		MutexHandle h = CreateMutexW(true, KeyToString(key).data);
-		if (h && GetLastError() != ERROR_ALREADY_EXISTS)
-			return true;
-		return logger.Error(TC("Needs exclusive access to storage %s. Another process is running"), rootDir.data);
+		KeyToString keyStr(key);
+		MutexHandle exclusiveMutex = CreateMutexW(true, keyStr.data);
+		u32 lastError = GetLastError();
+		if (exclusiveMutex == InvalidMutexHandle)
+		{
+			if (reportError)
+				logger.Error(TC("Failed to create mutex %s for path %s (%s)"), keyStr.data, rootDir.data, LastErrorToText(lastError).data);
+			return InvalidMutexHandle;
+		}
+
+		if (lastError != ERROR_ALREADY_EXISTS)
+			return exclusiveMutex;
+
+		CloseMutex(exclusiveMutex);
+		exclusiveMutex = InvalidMutexHandle;
+		if (reportError)
+			logger.Error(TC("Needs exclusive access to storage %s. Another process is running"), rootDir.data);
+		return InvalidMutexHandle;
 	}
 
 	StorageImpl::FileEntry& StorageImpl::GetOrCreateFileEntry(const StringKey& fileNameKey)
@@ -1297,9 +1314,12 @@ namespace uba
 		if (!m_writeToDisk)
 			return true;
 
-		static bool isExclusive = CheckExclusive(m_logger, m_rootDir);
-		if (!isExclusive)
-			return false;
+		if (m_exclusiveMutex == InvalidMutexHandle)
+		{
+			m_exclusiveMutex = GetExclusiveAccess(m_logger, m_rootDir, true);
+			if (m_exclusiveMutex == InvalidMutexHandle)
+				return false;
+		}
 
 		CreateDirectory(m_rootDir.data);
 
