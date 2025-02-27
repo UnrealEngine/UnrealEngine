@@ -59,21 +59,12 @@ namespace UnrealBuildTool.Rules
 						"BSPUtils",
 						"InterchangeFbxParser",
 						"MaterialEditor",
+						"MaterialX",
 						"SkeletalMeshUtilitiesCommon",
 						"UnrealEd",
 						"VariantManager",
 					}
 				);
-
-				if (Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Mac || Target.LinkType == TargetLinkType.Monolithic)
-				{
-					PrivateDependencyModuleNames.AddRange(
-						new string[]
-						{
-							"MaterialX"
-						}
-					);
-				}
 			}
 		}
 	}
