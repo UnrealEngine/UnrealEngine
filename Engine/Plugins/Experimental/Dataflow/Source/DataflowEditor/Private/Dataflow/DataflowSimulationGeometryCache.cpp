@@ -44,7 +44,7 @@ namespace UE::DataflowSimulationGeometryCache
 		return TArrayView<TArray<FVector3f>>(Positions.GetData(), NumValidFrames);
 	}
 
-	void SaveGeometryCache(UGeometryCache& GeometryCache, const USkinnedAsset& Asset, TConstArrayView<uint32> ImportedVertexNumbers, TArrayView<TArray<FVector3f>> PositionsToMoveFrom)
+	void SaveGeometryCache(UGeometryCache& GeometryCache, float FrameRate, const USkinnedAsset& Asset, TConstArrayView<uint32> ImportedVertexNumbers, TArrayView<TArray<FVector3f>> PositionsToMoveFrom)
 	{
 #if WITH_EDITOR 
 		const FSkeletalMeshRenderData* RenderData = Asset.GetResourceForRendering();
@@ -59,7 +59,7 @@ namespace UE::DataflowSimulationGeometryCache
 
 		using UE::GeometryCacheHelpers::FGeometryCacheConstantTopologyWriter;
 		using UE::GeometryCacheHelpers::AddTrackWriterFromSkinnedAsset;
-		FGeometryCacheConstantTopologyWriter::FConfig Config; Config.FPS = 24;
+		FGeometryCacheConstantTopologyWriter::FConfig Config; Config.FPS = FrameRate;
 		using FTrackWriter = FGeometryCacheConstantTopologyWriter::FTrackWriter;
 		FGeometryCacheConstantTopologyWriter Writer(GeometryCache, Config);
 		const int32 Index = AddTrackWriterFromSkinnedAsset(Writer, Asset);

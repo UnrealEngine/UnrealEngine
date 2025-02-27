@@ -457,7 +457,7 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 			RenderPositions[Frame] = GeometryCachable->GetGeometryCachePositions(EmbeddedSkeletalMesh);
 			Time += SimulationScene->GetDeltaTime();
 		}
-		UE::DataflowSimulationGeometryCache::SaveGeometryCache(*GeometryCacheAsset, *EmbeddedSkeletalMesh, ImportedVertexNumbers, RenderPositions);
+		UE::DataflowSimulationGeometryCache::SaveGeometryCache(*GeometryCacheAsset, float(CacheParams.FrameRate), *EmbeddedSkeletalMesh, ImportedVertexNumbers, RenderPositions);
 		UE::DataflowSimulationGeometryCache::SavePackage(*GeometryCacheAsset);
 	}
 }

@@ -214,7 +214,7 @@ namespace UE::Chaos::FleshGenerator
 	
 		{
 			UE::Chaos::FleshGenerator::Private::FTimeScope TimeScope(TEXT("Saving"));
-			UE::DataflowSimulationGeometryCache::SaveGeometryCache(*TaskResource->Cache, *Properties->SkeletalMeshAsset, TaskResource->ImportedVertexNumbers, TaskResource->SimulatedPositions);
+			UE::DataflowSimulationGeometryCache::SaveGeometryCache(*TaskResource->Cache, Properties->SolverTiming.FrameRate, *Properties->SkeletalMeshAsset, TaskResource->ImportedVertexNumbers, TaskResource->SimulatedPositions);
 			UE::DataflowSimulationGeometryCache::SavePackage(*TaskResource->Cache);
 		}
 		if (bCancelled)
