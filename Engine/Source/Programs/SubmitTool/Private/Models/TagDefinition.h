@@ -49,6 +49,9 @@ struct FTagDefinition
 	FString TagId;
 
 	UPROPERTY()
+	FString RegexParseOverride;
+
+	UPROPERTY()
 	FString TagLabel;
 
 	UPROPERTY()

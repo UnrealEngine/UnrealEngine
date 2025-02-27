@@ -71,5 +71,6 @@ private:
 	TArray<TCHAR const*> Delimiters;
 	TArray<FString> SplittedDelims;
 	TArray<FString> TagValues;
+	FString TagKeyValue;
 	mutable ETagState ValidationState;
 };
