@@ -2447,7 +2447,6 @@ void FScene::BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives)
 
 	for (T* Primitive : InPrimitives)
 	{
-		FPrimitiveSceneInfoData& SceneData = Primitive->GetSceneData();
 		FPrimitiveSceneProxy* PrimitiveSceneProxy = Primitive->GetSceneProxy();
 		if (PrimitiveSceneProxy)
 		{
@@ -2486,6 +2485,22 @@ void FScene::BatchRemovePrimitives(TArrayView<UPrimitiveComponent*> InPrimitives
 void FScene::BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives)
 {
 	BatchRemovePrimitivesInternal(InPrimitives);
+}
+
+void FScene::BatchRemovePrimitives(TArray<FPrimitiveSceneProxy*>&& InPrimitives)
+{
+	if (!InPrimitives.IsEmpty())
+	{
+		ENQUEUE_RENDER_COMMAND(BatchRemovePrimitives)(
+			[this, InPrimitives = MoveTemp(InPrimitives)](FRHICommandListBase&)
+		{
+			for (FPrimitiveSceneProxy* PrimitiveSceneProxy : InPrimitives)
+			{
+				RemovePrimitiveSceneInfo_RenderThread(PrimitiveSceneProxy->GetPrimitiveSceneInfo());
+				PrimitiveSceneProxy->DestroyRenderThreadResources();
+			}
+		});
+	}
 }
 
 void FScene::ReleasePrimitive(UPrimitiveComponent* PrimitiveComponent)
@@ -7137,6 +7152,8 @@ public:
 	virtual void BatchAddPrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
 	virtual void BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
 	virtual void BatchReleasePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
+
+	virtual void BatchRemovePrimitives(TArray<FPrimitiveSceneProxy*>&& InPrimitives) override {};
 
 	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData&) override {}
 	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) override {};
