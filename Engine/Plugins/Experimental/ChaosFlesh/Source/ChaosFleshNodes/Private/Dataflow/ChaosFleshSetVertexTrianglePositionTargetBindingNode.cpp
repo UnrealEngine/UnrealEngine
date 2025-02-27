@@ -5,11 +5,12 @@
 #include "Chaos/Utilities.h"
 #include "Chaos/HierarchicalSpatialHash.h"
 #include "Chaos/TriangleCollisionPoint.h"
+#include "ChaosFlesh/ChaosFlesh.h"
+#include "ChaosFlesh/ChaosFleshCollectionFacade.h"
+#include "ChaosFlesh/TetrahedralCollection.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "GeometryCollection/Facades/CollectionPositionTargetFacade.h"
 #include "GeometryCollection/Facades/CollectionCollisionFacade.h"
-#include "ChaosFlesh/TetrahedralCollection.h"
-#include "ChaosFlesh/ChaosFleshCollectionFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosFleshSetVertexTrianglePositionTargetBindingNode)
 
@@ -103,7 +104,9 @@ void FSetVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow:
 
 					GeometryCollection::Facades::FPositionTargetFacade PositionTargets(InCollection);
 					PositionTargets.DefineSchema();
-
+#if WITH_EDITOR
+					TArray<float> MassRatioArray;
+#endif 
 					TArray<Chaos::TVec3<Chaos::FReal>> VertexTVec3;
 					VertexTVec3.SetNum(Vertex.Num());
 					for (int32 VertexIdx = 0; VertexIdx < Vertex.Num(); VertexIdx++)
@@ -141,11 +144,18 @@ void FSetVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow:
 								DataPackage.SourceWeights[2] = CollisionPoint.Bary[3];
 								if (TManagedArray<float>* Mass = InCollection.FindAttribute<float>("Mass", FGeometryCollection::VerticesGroup))
 								{
+									float MinMass = (*Mass)[DataPackage.TargetIndex[0]];
+									float MaxMass = (*Mass)[DataPackage.TargetIndex[0]];
 									DataPackage.Stiffness = 0.f;
 									for (int32 k = 0; k < 3; k++)
 									{
+										MinMass = FGenericPlatformMath::Min(MinMass, (*Mass)[DataPackage.SourceIndex[k]]);
+										MaxMass = FGenericPlatformMath::Max(MaxMass, (*Mass)[DataPackage.SourceIndex[k]]);
 										DataPackage.Stiffness += DataPackage.SourceWeights[k] * PositionTargetStiffness * (*Mass)[DataPackage.SourceIndex[k]];
 									}
+#if WITH_EDITOR
+									MassRatioArray.Add(MaxMass / MinMass);
+#endif
 									DataPackage.Stiffness += DataPackage.TargetWeights[0] * PositionTargetStiffness * (*Mass)[DataPackage.TargetIndex[0]];
 								}
 								else
@@ -156,6 +166,14 @@ void FSetVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow:
 							}
 						}
 					}
+#if WITH_EDITOR
+					MassRatioArray.Sort();
+					if (MassRatioArray.Num())
+					{
+						UE_LOG(LogChaosFlesh, Warning, TEXT("SetVertexTrianglePositionTargetBinding: Max mass ratio = %f, median mass ratio = %f")
+							, MassRatioArray[MassRatioArray.Num()-1], MassRatioArray[MassRatioArray.Num()/2]);
+					}
+#endif
 				}
 			}
 		}

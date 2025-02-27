@@ -65,6 +65,8 @@ void FSetFleshDefaultPropertiesNode::Evaluate(UE::Dataflow::FContext& Context, c
 				Mass.Fill(0.f);
 				float MinV = TNumericLimits<float>::Max();
 				float MaxV = -TNumericLimits<float>::Max();
+				int32 NegativeElementVolumeCount = 0;
+				int32 SmallElementVolumeCount = 0;
 				double AvgV = 0.0;
 				TSet<int32> Visited;
 				int32 NumSet = 0;
@@ -81,12 +83,35 @@ void FSetFleshDefaultPropertiesNode::Evaluate(UE::Dataflow::FContext& Context, c
 						FVector3f X1 = Vertex[Tetrahedron[e][1]];
 						FVector3f X2 = Vertex[Tetrahedron[e][2]];
 						FVector3f X3 = Vertex[Tetrahedron[e][3]];
-						ElementVolume[e] = ((X1 - X0).Dot(FVector3f::CrossProduct(X3 - X0, X2 - X0))) / 6.f;
+						ElementVolume[e] = ((X3 - X0).Dot(FVector3f::CrossProduct(X1 - X0, X2 - X0))) / 6.f;
 						if (ElementVolume[e] < 0.f)
 						{
 							ElementVolume[e] = -ElementVolume[e];
+							NegativeElementVolumeCount++;
+						}
+						if (FMath::Abs(ElementVolume[e]) < UE_SMALL_NUMBER)
+						{
+							SmallElementVolumeCount++;
+							if (SmallElementVolumeCount == 1)
+							{
+								UE_LOG(LogChaosFlesh, Error,
+									TEXT("'%s' - Example: tetrahedron %d has volume %f < %e."),
+									*GetName().ToString(), e, ElementVolume[e], UE_SMALL_NUMBER);
+							}
 						}
 						TotalVolume += ElementVolume[e];
+					}
+					if (NegativeElementVolumeCount)
+					{
+						UE_LOG(LogChaosFlesh, Warning,
+							TEXT("'%s' - Flipped negative volume for %d tetrahedra."),
+							*GetName().ToString(), NegativeElementVolumeCount);
+					}
+					if (SmallElementVolumeCount)
+					{
+						UE_LOG(LogChaosFlesh, Error,
+							TEXT("'%s' - %d tetrahedra have volume < %e."),
+							*GetName().ToString(), SmallElementVolumeCount, UE_SMALL_NUMBER);
 					}
 					for (int32 e = 0; e < TetsNum; e++)
 					{

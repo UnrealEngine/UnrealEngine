@@ -1936,11 +1936,12 @@ bool FTriangleMesh::PointClosestTriangleQuery(const TSpatialHashType<T>& Spatial
 		const TVec3<T>& A = Points[MElements[MinTriId][0]];
 		const TVec3<T>& B = Points[MElements[MinTriId][1]];
 		const TVec3<T>& C = Points[MElements[MinTriId][2]];
+		const TTriangle<T> Triangle(A, B, C);
 		TVec3<T> Bary;
 		const TVec3<T> ClosestPoint = FindClosestPointAndBaryOnTriangle(A, B, C, PointPosition, Bary);
 		const T DistSq = (PointPosition - ClosestPoint).SizeSquared();
-		TVec3<T> Normal = TVec3<T>::CrossProduct(B - A, C - A).GetSafeNormal();	
-
+		const TVec3<T> Normal = Triangle.GetNormal();
+		
 		TTriangleCollisionPoint<T> CollisionPoint;
 		CollisionPoint.ContactType = TTriangleCollisionPoint<T>::EContactType::PointFace;
 		CollisionPoint.Indices[0] = PointIndex;
@@ -1949,7 +1950,7 @@ bool FTriangleMesh::PointClosestTriangleQuery(const TSpatialHashType<T>& Spatial
 		CollisionPoint.Location = ClosestPoint;
 		CollisionPoint.Normal = Normal;
 		CollisionPoint.Phi = FMath::Sqrt(DistSq);
-		if (TVec3<T>::DotProduct(Normal, PointPosition - A) > 0) //Point is inside of triangle
+		if (TVec3<T>::DotProduct(Normal, PointPosition - A) > 0) //Point is inside of triangle (normal is pointing inward)
 		{
 			CollisionPoint.Phi = -CollisionPoint.Phi;
 		}
