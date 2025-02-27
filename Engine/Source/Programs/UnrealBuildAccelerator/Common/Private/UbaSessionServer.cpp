@@ -491,8 +491,7 @@ namespace uba
 
 			CasKey casKey;
 			bool deferCreation = true;
-			bool fileIsCompressed = false;
-			if (!m_storage.StoreCasFile(casKey, path, CasKeyZero, deferCreation, fileIsCompressed))
+			if (!m_storage.StoreCasFile(casKey, path, CasKeyZero, deferCreation))
 				return false;
 			UBA_ASSERTF(casKey != CasKeyZero, TC("Failed to store cas for %s when calculating key for tracked inputs on %s"), path, fileName);
 			hasher.Update(&casKey, sizeof(CasKey));
@@ -713,7 +712,6 @@ namespace uba
 
 			StringBuffer<> detoursLib;
 			bool deferCreation = true;
-			bool fileIsCompressed = false;
 
 			// Handle x64 for both architectures and arm64 only for arm64 clients
 			for (u32 i=0; i!=(isClientArm ? 2u : 1u); ++i)
@@ -721,7 +719,7 @@ namespace uba
 				if (detoursBinaryKey[i] != CasKeyZero)
 					continue;
 				detoursLib.Clear().Append(m_detoursLibrary[i].c_str());
-				if (!m_storage.StoreCasFile(detoursBinaryKey[i], detoursLib.data, CasKeyZero, deferCreation, fileIsCompressed) || detoursBinaryKey[i] == CasKeyZero)
+				if (!m_storage.StoreCasFile(detoursBinaryKey[i], detoursLib.data, CasKeyZero, deferCreation) || detoursBinaryKey[i] == CasKeyZero)
 					return m_logger.Error(TC("Failed to create cas for %s"), detoursLib.data);
 				m_detoursBinaryKey[i] = detoursBinaryKey[i];
 			}
@@ -736,14 +734,14 @@ namespace uba
 						return false;
 				UBA_ASSERT(IsWindows);
 				agentDir.Append(PathSeparator).Append(UBA_AGENT_EXECUTABLE);
-				if (!m_storage.StoreCasFile(agentBinaryKey, agentDir.data, CasKeyZero, deferCreation, fileIsCompressed) || agentBinaryKey == CasKeyZero)
+				if (!m_storage.StoreCasFile(agentBinaryKey, agentDir.data, CasKeyZero, deferCreation) || agentBinaryKey == CasKeyZero)
 				{
 					// This is hacky but uba binary is not copied by ubt anymore.
 					StringBuffer<> dir2;
 					if (!GetAlternativeUbaPath(m_logger, dir2, agentDir, IsWindows && isClientArm))
 						return false;
 					dir2.Append(UBA_AGENT_EXECUTABLE);
-					if (!m_storage.StoreCasFile(agentBinaryKey, dir2.data, CasKeyZero, deferCreation, fileIsCompressed) || agentBinaryKey == CasKeyZero)
+					if (!m_storage.StoreCasFile(agentBinaryKey, dir2.data, CasKeyZero, deferCreation) || agentBinaryKey == CasKeyZero)
 						return m_logger.Error(TC("Failed to create cas for %s"), dir2.data);
 				}
 			}
@@ -1091,7 +1089,7 @@ namespace uba
 				}
 				else if (m_storeObjFilesCompressed)
 				{
-					writeCompressed = rules.StoreFileCompressed(destination);
+					writeCompressed = g_globalRules.FileCanBeCompressed(destination);
 				}
 				success = m_storage.CopyOrLink(casKey, destination.data, attributes, writeCompressed, formattingFunc);
 				if (!success)
@@ -1759,8 +1757,7 @@ namespace uba
 			}
 		}
 
-		bool fileIsCompressed = false;
-		if (!m_storage.StoreCasFile(out, fileName, casKeyOverride, deferCreation, fileIsCompressed)) // We can defer the creation of the cas file since client might already have it
+		if (!m_storage.StoreCasFile(out, fileName, casKeyOverride, deferCreation)) // We can defer the creation of the cas file since client might already have it
 			return false;
 		return true;//out != CasKeyZero;
 	}
@@ -2399,14 +2396,13 @@ namespace uba
 		StringBuffer<> dir;
 		if (GetDirectoryOfCurrentModule(m_logger, dir))
 		{
-			bool fileIsCompressed = false;
 			bool deferCreation = true;
 			auto ChangeToSymbolExtension = [](StringBufferBase& str) -> StringBufferBase& { IsWindows ? str.Resize(str.count - 3).Append("pdb") : str.Resize(str.count - 2).Append("debug"); return str; };
-			if (!m_storage.StoreCasFile(detoursSymbolsKey, ChangeToSymbolExtension(dir).data, CasKeyZero, deferCreation, fileIsCompressed) || detoursSymbolsKey == CasKeyZero)
+			if (!m_storage.StoreCasFile(detoursSymbolsKey, ChangeToSymbolExtension(dir).data, CasKeyZero, deferCreation) || detoursSymbolsKey == CasKeyZero)
 			{
 				StringBuffer<> dir2;
 				if (GetAlternativeUbaPath(m_logger, dir2, dir, IsWindows && isClientArm))
-					m_storage.StoreCasFile(detoursSymbolsKey, ChangeToSymbolExtension(dir2.Append(UBA_DETOURS_LIBRARY)).data, CasKeyZero, deferCreation, fileIsCompressed);
+					m_storage.StoreCasFile(detoursSymbolsKey, ChangeToSymbolExtension(dir2.Append(UBA_DETOURS_LIBRARY)).data, CasKeyZero, deferCreation);
 			}
 		}
 		writer.WriteCasKey(detoursSymbolsKey);

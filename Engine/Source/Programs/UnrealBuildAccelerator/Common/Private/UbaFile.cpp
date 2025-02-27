@@ -324,6 +324,19 @@ namespace uba
 #endif
 	}
 
+	bool SetFilePointer(Logger& logger, const tchar* fileName, FileHandle handle, u64 position)
+	{
+#if PLATFORM_WINDOWS
+		if (!::SetFilePointerEx(asHANDLE(handle), ToLargeInteger(position), NULL, FILE_BEGIN))
+			return logger.Error(TC("SetFilePointerEx failed on %s (%s)"), fileName, LastErrorToText().data);
+		return true;
+#else
+		if (lseek(asFileDescriptor(hFile), position, SEEK_SET) != position)
+			return logger.Error("lseek to %llu failed for %s: %s\n", position, hint, strerror(errno));
+		return true;
+#endif
+	}
+
 	bool SetEndOfFile(Logger& logger, const tchar* fileName, FileHandle handle, u64 size)
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().setFileInfo);

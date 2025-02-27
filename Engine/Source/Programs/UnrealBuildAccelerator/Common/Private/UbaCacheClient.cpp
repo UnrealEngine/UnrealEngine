@@ -316,16 +316,15 @@ namespace uba
 			{
 				bool shouldValidate = (m_validateCacheWritesInput && !isOutput) || (m_validateCacheWritesOutput && isOutput);
 				bool deferCreation = true;
-				bool fileIsCompressed = IsFileCompressed(info, path, isOutput);
 
 				if (isOutput)
 				{
-					if (!m_storage.StoreCasFile(casKey, path.data, CasKeyZero, deferCreation, fileIsCompressed))
+					if (!m_storage.StoreCasFile(casKey, path.data, CasKeyZero, deferCreation))
 						return false;
 				}
 				else
 				{
-					if (!m_storage.StoreCasKey(casKey, path.data, CasKeyZero, fileIsCompressed))
+					if (!m_storage.StoreCasKey(casKey, path.data, CasKeyZero))
 						return false;
 				}
 
@@ -582,13 +581,11 @@ namespace uba
 					if (m_useDirectoryPreParsing)
 						PreparseDirectory(fileNameKey, path);
 
-					bool fileIsCompressed = IsFileCompressed(info, path, false);
-
 					#if UBA_TRACE_FETCH_CACHE
 					u64 t = GetTime();
 					#endif
 
-					m_storage.StoreCasKey(localCasKey, fileNameKey, path.data, CasKeyZero, fileIsCompressed);
+					m_storage.StoreCasKey(localCasKey, fileNameKey, path.data, CasKeyZero);
 
 					#if UBA_TRACE_FETCH_CACHE
 					storeTime += GetTime() - t;
@@ -878,8 +875,8 @@ namespace uba
 		else
 		{
 			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientDownload"));
-			bool destinationIsCompressed = IsFileCompressed(info, path, true);
-			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, destinationIsCompressed))
+			bool writeCompressed = m_session.ShouldStoreObjFilesCompressed() && g_globalRules.FileCanBeCompressed(path);
+			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, writeCompressed))
 				return logger.Error(TC("Failed to download cache output %s for %s"), path.data, info.GetDescription());
 		}
 
@@ -1375,8 +1372,7 @@ namespace uba
 		{
 			// Add hash of application binary to key
 			CasKey applicationCasKey;
-			bool fileIsCompressed = false;
-			if (!m_storage.StoreCasKey(applicationCasKey, info.application, CasKeyZero, fileIsCompressed))
+			if (!m_storage.StoreCasKey(applicationCasKey, info.application, CasKeyZero))
 				return CasKeyZero;
 			if (report)
 				m_logger.Info(TC("   %s %s"), CasKeyString(applicationCasKey).str, info.application);
@@ -1467,19 +1463,6 @@ namespace uba
 
 		outPath.Append(root).Append(normalizedPath.data + u32(m_useRoots)); // If we use root paths, then first byte is root path table index
 		return true;
-	}
-
-	bool CacheClient::IsFileCompressed(const ProcessStartInfo& info, const StringView& filename, bool isOutput)
-	{
-		if (!m_session.ShouldStoreObjFilesCompressed())
-			return false;
-		auto rules = info.rules;
-		if (!rules)
-			rules = m_session.GetRules(info);
-		if (isOutput)
-			return rules->StoreFileCompressed(filename);
-		else
-			return rules->ShouldDecompressFiles(filename);
 	}
 
 	void CacheClient::PreparseDirectory(const StringKey& fileNameKey, const StringBufferBase& filePath)

@@ -2507,8 +2507,7 @@ namespace uba
 
 		CasKey key;
 		bool deferCreation = false;
-		bool checkIfCompressed = false;
-		if (!m_storage.StoreCasFile(key, tempFile.data, CasKeyZero, deferCreation, checkIfCompressed))
+		if (!m_storage.StoreCasFile(key, tempFile.data, CasKeyZero, deferCreation))
 			return false;
 
 		writer.WriteCasKey(key);

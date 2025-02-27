@@ -437,7 +437,7 @@ namespace uba
 		return sendEndMessage();
 	}
 
-	bool FileFetcher::RetrieveFile(Logger& logger, NetworkClient& client, const CasKey& casKey, const tchar* destination, bool destinationIsCompressed, MemoryBlock* destinationMem)
+	bool FileFetcher::RetrieveFile(Logger& logger, NetworkClient& client, const CasKey& casKey, const tchar* destination, bool writeCompressed, MemoryBlock* destinationMem)
 	{
 		TimerScope ts(m_stats.recvCas);
 		u8* slot = m_bufferSlots.Pop();
@@ -462,7 +462,7 @@ namespace uba
 			writer.WriteBool(false);
 			writer.WriteCasKey(casKey);
 			writer.WriteString(destination);
-			BinaryReader reader(slot + (destinationIsCompressed ? sizeof(CompressedObjFileHeader) : 0), 0, SendMaxSize); // Create some space in front of reader to write obj file header there if destination is compressed
+			BinaryReader reader(slot + (writeCompressed ? sizeof(CompressedObjFileHeader) : 0), 0, SendMaxSize); // Create some space in front of reader to write obj file header there if destination is compressed
 			if (!msg.Send(reader))
 				return logger.Error(TC("Failed to send fetch begin message for cas %s (%s). Error: %u"), CasKeyString(casKey).str, destination, msg.GetError());
 			sizeOfFirstMessage = u32(reader.GetLeft());
@@ -490,7 +490,7 @@ namespace uba
 		}
 
 		bytesReceived = fileSize;
-		sizeOnDisk = destinationIsCompressed ? (sizeof(CompressedObjFileHeader) + fileSize) : actualSize;
+		sizeOnDisk = writeCompressed ? (sizeof(CompressedObjFileHeader) + fileSize) : actualSize;
 
 		FileAccessor destinationFile(logger, destination);
 
@@ -539,7 +539,7 @@ namespace uba
 
 		u32 readIndex = 0;
 
-		if (destinationIsCompressed)
+		if (writeCompressed)
 		{
 			u8* source = slot + BufferSlotHalfSize;
 			u8* lastSource = readBuffer;

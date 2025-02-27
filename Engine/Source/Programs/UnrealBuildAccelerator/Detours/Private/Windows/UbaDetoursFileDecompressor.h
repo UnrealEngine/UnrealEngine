@@ -111,7 +111,7 @@ namespace uba
 
 			StringBuffer<> file;
 			file.Append(line);
-			if (!g_rules->ShouldDecompressFiles(file))
+			if (!g_globalRules.FileCanBeCompressed(file))
 				return;
 			StringBuffer<> fileFull;
 			FixPath(fileFull, file.data);
@@ -174,7 +174,7 @@ namespace uba
 		{
 			if (!m_isEnabled)
 				return false;
-			return g_rules->ShouldDecompressFiles(fileName);
+			return g_globalRules.FileCanBeCompressed(fileName);
 		}
 
 		bool IsDecompressed(const StringKey& fileNameKey, const StringView& fileName, const StringView& realFileName, FileInfo& info)
@@ -182,7 +182,7 @@ namespace uba
 			if (!m_isEnabled || m_isParsing)
 				return false;
 
-			if (!g_rules->ShouldDecompressFiles(fileName))
+			if (!g_globalRules.FileCanBeCompressed(fileName))
 				return false;
 
 			SCOPED_WRITE_LOCK(m_preloadedObjFilesLock, lock);

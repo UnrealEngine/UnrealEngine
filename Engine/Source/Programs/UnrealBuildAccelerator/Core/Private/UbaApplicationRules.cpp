@@ -5,6 +5,14 @@
 
 namespace uba
 {
+	bool GlobalRules::FileCanBeCompressed(const StringView& fileName)
+	{
+		return IsWindows && (fileName.EndsWith(TC(".obj")) || fileName.EndsWith(TC(".o")));
+	}
+
+	GlobalRules g_globalRules;
+
+
 	class ApplicationRulesDotnet : public ApplicationRules
 	{
 		using Super = ApplicationRules;
@@ -61,11 +69,6 @@ namespace uba
 		}
 	};
 
-	bool IsCompressedObjFile(const StringView& fileName)
-	{
-		return fileName.EndsWith(TC(".obj"));
-	}
-
 	class ApplicationRulesClExe : public ApplicationRulesVC
 	{
 	public:
@@ -102,11 +105,6 @@ namespace uba
 		virtual bool IsCacheable() const override
 		{
 			return true;
-		}
-
-		virtual bool StoreFileCompressed(const StringView& fileName) const override
-		{
-			return IsCompressedObjFile(fileName);
 		}
 
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const override
@@ -184,9 +182,9 @@ namespace uba
 			return true;
 		}
 
-		virtual bool ShouldDecompressFiles(const StringView& fileName) const override
+		virtual bool CanDependOnCompressedFiles() override
 		{
-			return fileName.IsEmpty() || IsCompressedObjFile(fileName);
+			return true;
 		}
 	};
 
@@ -308,11 +306,6 @@ namespace uba
 			return true;
 		}
 
-		virtual bool StoreFileCompressed(const StringView& fileName) const override
-		{
-			return IsCompressedObjFile(fileName) || fileName.EndsWith(TC(".o"));
-		}
-
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const override
 		{
 			return fileName.EndsWith(TC(".obj")) || fileName.EndsWith(TC(".o"));
@@ -344,9 +337,9 @@ namespace uba
 			return 14ull * 1024 * 1024 * 1024; // This is ridiculous (needed for asan targets)
 		}
 
-		virtual bool ShouldDecompressFiles(const StringView& fileName) const override
+		virtual bool CanDependOnCompressedFiles() override
 		{
-			return fileName.IsEmpty() || fileName.EndsWith(TC(".o"));
+			return true;
 		}
 	};
 
@@ -421,9 +414,9 @@ namespace uba
 			return Contains(file, TC("thinlto-")); // Used by a clang based platform's link time optimization pass. Shared from lto process back to linker process
 		}
 
-		virtual bool ShouldDecompressFiles(const StringView& fileName) const override
+		virtual bool CanDependOnCompressedFiles() override
 		{
-			return fileName.IsEmpty() || fileName.EndsWith(TC(".o"));
+			return true;
 		}
 	};
 
@@ -468,9 +461,9 @@ namespace uba
 		//	return fileName.Contains(TC("lto-llvm")); // Used by a clang based platform's link time optimization pass. Shared from lto process back to linker process
 		//}
 
-		virtual bool ShouldDecompressFiles(const StringView& fileName) const override
+		virtual bool CanDependOnCompressedFiles() override
 		{
-			return fileName.IsEmpty() || fileName.EndsWith(TC(".o"));
+			return true;
 		}
 	};
 
@@ -525,11 +518,6 @@ namespace uba
 		virtual bool IsCacheable() const override
 		{
 			return true;
-		}
-
-		virtual bool StoreFileCompressed(const StringView& fileName) const override
-		{
-			return fileName.EndsWith(TC(".obj"));
 		}
 
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const override
@@ -607,14 +595,9 @@ namespace uba
 				|| fileName.EndsWith(TC(".exp"));
 		}
 
-		virtual bool StoreFileCompressed(const StringView& fileName) const override
+		virtual bool CanDependOnCompressedFiles() override
 		{
-			return fileName.EndsWith(TC(".obj")); // Extra obj file for msvc
-		}
-
-		virtual bool ShouldDecompressFiles(const StringView& fileName) const override
-		{
-			return fileName.IsEmpty() || fileName.EndsWith(TC(".o")) || IsCompressedObjFile(fileName);
+			return true;
 		}
 	};
 

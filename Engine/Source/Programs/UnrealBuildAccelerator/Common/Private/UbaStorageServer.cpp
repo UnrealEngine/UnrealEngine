@@ -485,8 +485,7 @@ namespace uba
 						}
 
 						bool deferCreation = false;
-						bool fileIsCompressed = false;
-						if (!AddCasFile(fileNameKey, hint.data, casKey, deferCreation, fileIsCompressed))
+						if (!AddCasFile(fileNameKey, hint.data, casKey, deferCreation))
 						{
 							m_logger.Error(TC("FetchBegin failed for cas file %s (%s). Can't add cas file to database"), CasKeyString(casKey).str, hint.data);
 							writer.WriteU16(0);

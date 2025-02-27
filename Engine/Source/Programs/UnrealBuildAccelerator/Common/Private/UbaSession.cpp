@@ -1159,7 +1159,7 @@ namespace uba
 		UBA_ASSERTF(m_shouldWriteToDisk || m_allowMemoryMaps, TC("Can't disable both should write to disk and allow memory maps"));
 
 		m_storeObjFilesCompressed = info.storeObjFilesCompressed && IsWindows; // Non-windows not implemented (yet)
-		m_readObjFilesCompressed = m_storeObjFilesCompressed || (info.readObjFilesCompressed && IsWindows);
+		m_readObjFilesCompressed = (m_storeObjFilesCompressed || (info.readObjFilesCompressed && IsWindows)) && !runningRemote; // with remote we decompress the files into memory
 		m_allowLocalDetour = info.allowLocalDetour;
 
 		m_detailedTrace = info.detailedTrace;
@@ -2099,22 +2099,20 @@ namespace uba
 		// Reason is because there is additional overhead to use memory mappings.
 		// Upside is that all things that are memory mapped can be stored compressed in cas storage so it saves space.
 
-		if (runningRemote && fileName.EndsWith(TC(".pch")))
-			return 64 * 1024; // pch needs 64k alignment
 		if (fileName.EndsWith(TC(".h")) || fileName.EndsWith(TC(".inl")) || fileName.EndsWith(TC(".gch")))
 			return 4 * 1024; // clang seems to need 4k alignment? Is it a coincidence it works or what is happening inside the code? (msvc works with alignment 1byte here)
 		if (fileName.EndsWith(TC(".h.obj")))
 			return 4 * 1024;
 		if (fileName.EndsWith(TC(".lib")))
 			return 4 * 1024;
-		//if (fileName.EndsWith(TC(".lib")))
-		//	return 4 * 1024;
-		//if (fileName.EndsWith(TC(".rc2.res")))
-		//	return 64;
-		//if (fileName.EndsWith(TC(".rsp")))
-		//	return 4 * 1024; // rsp is read over and over again
-		//if (fileName.EndsWith(TC(".h.obj")) || fileName.EndsWith(TC(".lib")))
-		//	return 4 * 1024; // rsp is read over and over again
+
+		if (runningRemote) // We store these compressed to save space
+		{
+			if (fileName.EndsWith(TC(".obj")) || fileName.EndsWith(TC(".o")))
+				return 4 * 1024; // pch needs 64k alignment
+			if (fileName.EndsWith(TC(".pch")))
+				return 64 * 1024; // pch needs 64k alignment
+		}
 		return 0;
 	}
 
@@ -2623,7 +2621,7 @@ namespace uba
 				auto& rules = *process.m_startInfo.rules;
 				RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
 
-				bool storeCompressed = m_storeObjFilesCompressed && rules.StoreFileCompressed(file.name);
+				bool storeCompressed = m_storeObjFilesCompressed && g_globalRules.FileCanBeCompressed(file.name);
 				bool shouldDevirtualize = false;
 				bool escapeSpaces = false;
 				if (!storeCompressed)

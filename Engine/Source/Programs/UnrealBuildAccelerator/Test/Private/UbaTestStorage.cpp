@@ -28,8 +28,7 @@ namespace uba
 
 		CasKey key;
 		bool deferCreation = false;
-		bool fileIsCompressed = false;
-		if (!storage.StoreCasFile(key, detoursLib.data, CasKeyZero, deferCreation, fileIsCompressed))
+		if (!storage.StoreCasFile(key, detoursLib.data, CasKeyZero, deferCreation))
 			return logger.Error(TC("Failed to store file %s"), detoursLib.data);
 		if (key == CasKeyZero)
 			return logger.Error(TC("Failed to find file %s"), detoursLib.data);

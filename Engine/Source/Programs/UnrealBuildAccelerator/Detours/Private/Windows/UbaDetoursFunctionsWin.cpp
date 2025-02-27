@@ -1108,7 +1108,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	g_stats.attach.time += GetTime() - startTime;
 	g_stats.attach.count = 1;
 
-	if (payload.readObjFilesCompressed && g_rules->ShouldDecompressFiles(StringView()))
+	if (payload.readObjFilesCompressed && g_rules->CanDependOnCompressedFiles())
 	{
 		bool preprocess = true;//g_rules->index == SpecialRulesIndex_LdExePlatform1;
 		g_fileDecompressor.Start(cmdLine, preprocess);

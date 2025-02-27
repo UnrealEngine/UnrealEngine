@@ -6,6 +6,14 @@
 
 namespace uba
 {
+	class GlobalRules
+	{
+	public:
+		bool FileCanBeCompressed(const StringView& fileName);
+	};
+
+	extern GlobalRules g_globalRules;
+
 
 	class ApplicationRules
 	{
@@ -129,15 +137,7 @@ namespace uba
 			return false;
 		}
 
-		// Return true if we want an output file to be stored compressed in destination.
-		// (Used to store .obj files compressed on disk)
-		virtual bool StoreFileCompressed(const StringView& fileName) const
-		{
-			return false;
-		}
-
-		// Return true to check if we need to decompress files when loading them (used in conjunction with StoreFileCompressed)
-		virtual bool ShouldDecompressFiles(const StringView& fileName) const
+		virtual bool CanDependOnCompressedFiles()
 		{
 			return false;
 		}
