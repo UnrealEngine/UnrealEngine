@@ -173,8 +173,8 @@ void UMediaPlateComponent::OnRegister()
 	MediaPlayer->OnPlaybackResumed.AddUniqueDynamic(this, &UMediaPlateComponent::OnMediaResumed);
 	MediaPlayer->OnPlaybackSuspended.AddUniqueDynamic(this, &UMediaPlateComponent::OnMediaSuspended);
 
-	// Set up media texture. Note: don't set player if in proxy mode.
-	SetUpTextures(IsNormalMode() ? UE::MediaPlateComponent::ESetUpTexturesFlags::AllowSetPlayer : UE::MediaPlateComponent::ESetUpTexturesFlags::None);
+	// Set up media texture. Note: will not set player to proxied textures.
+	SetUpTextures(UE::MediaPlateComponent::ESetUpTexturesFlags::AllowSetPlayer);
 
 	// Set up sound component if we have one.
 	if (SoundComponent != nullptr)
@@ -313,6 +313,19 @@ UMediaTexture* UMediaPlateComponent::GetMediaTexture(int32 Index)
 		});
 	}
 	return MediaTexture;
+}
+
+bool UMediaPlateComponent::IsEventStateChangeAllowed(EMediaPlateEventState InEventState) const
+{
+	// Note: centralizing the state change restriction here to make it easier to maintain.
+	switch(InEventState)
+	{
+	case EMediaPlateEventState::Open:
+	case EMediaPlateEventState::Play:
+		return !IsAnyMediaTextureProxied();
+	default:
+		return true;
+	}
 }
 
 void UMediaPlateComponent::Open()
@@ -795,6 +808,15 @@ UMediaTexture* UMediaPlateComponent::ProxyGetMediaTexture(int32 LayerIndex, int3
 	UMediaTexture* MediaTexture = GetMediaTexture(TextureIndex);
 	if (MediaTexture != nullptr)
 	{
+		ProxiedMediaTextureIndices.Add(TextureIndex);
+
+		// Ensure internal media player is closed to not interfere with external one (audio in particular).
+		// todo: revisit this when audio proxying is supported. It might be possible to be more permissive.
+		if (IsMediaPlatePlaying())
+		{
+			Close();
+		}
+		
 		SetNormalMode(false);
 		if (TextureLayers.Num() < LayerIndex + 1)
 		{
@@ -825,6 +847,7 @@ UMediaTexture* UMediaPlateComponent::ProxyGetMediaTexture(int32 LayerIndex, int3
 
 void UMediaPlateComponent::ProxyReleaseMediaTexture(int32 LayerIndex, int32 TextureIndex)
 {
+	ProxiedMediaTextureIndices.Remove(TextureIndex);
 	ProxySetTextureBlend(LayerIndex, TextureIndex, 0.0f);
 
 	if (LayerIndex < TextureLayers.Num())
@@ -1161,9 +1184,9 @@ void UMediaPlateComponent::SetUpTextures(UE::MediaPlateComponent::ESetUpTextures
 {
 	// Prevent media texture blackouts by only updating resource and material uniforms on relevant changes.
 	bool bApplyMaterialUpdate = false;
-	for (UMediaTexture* MediaTexture : MediaTextures)
+	for (int32 MediaTextureIndex = 0; MediaTextureIndex < MediaTextures.Num(); ++MediaTextureIndex)
 	{
-		if (MediaTexture != nullptr)
+		if (UMediaTexture* MediaTexture = MediaTextures[MediaTextureIndex])
 		{
 			bool bApplyTextureUpdate = false;
 
@@ -1180,8 +1203,10 @@ void UMediaPlateComponent::SetUpTextures(UE::MediaPlateComponent::ESetUpTextures
 				bApplyMaterialUpdate = true;
 			}
 
-			if ((EnumHasAllFlags(Flags, UE::MediaPlateComponent::ESetUpTexturesFlags::AllowSetPlayer)) &&
-				(MediaTexture->GetMediaPlayer() != MediaPlayer.Get()))
+			// Even if setting the player is allowed, we don't set the player if the texture is currently being proxied.
+			if (EnumHasAllFlags(Flags, UE::MediaPlateComponent::ESetUpTexturesFlags::AllowSetPlayer)
+				&& MediaTexture->GetMediaPlayer() != MediaPlayer.Get()
+				&& !ProxiedMediaTextureIndices.Contains(MediaTextureIndex))
 			{
 				MediaTexture->SetMediaPlayer(MediaPlayer);
 				bApplyTextureUpdate = true;
@@ -1248,6 +1273,11 @@ bool UMediaPlateComponent::IsNormalMode() const
 #else
 	return true;
 #endif
+}
+
+bool UMediaPlateComponent::IsAnyMediaTextureProxied() const
+{
+	return !ProxiedMediaTextureIndices.IsEmpty();
 }
 
 void UMediaPlateComponent::UpdateTextureLayers()

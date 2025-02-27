@@ -106,6 +106,15 @@ public:
 	UMediaTexture* GetMediaTexture(int32 Index = 0);
 
 	/**
+	 * Indicates if switching to the given event state (open, play, etc) is currently allowed by
+	 * the backend.
+	 * @param InRequestEventState Requested event state to switch to (Open, Play, etc)
+	 * @return true if the state switch is allowed, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
+	bool IsEventStateChangeAllowed(EMediaPlateEventState InRequestEventState) const;
+
+	/**
 	 * Call this to open the media.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
@@ -481,6 +490,12 @@ private:
 	TArray<Layer> TextureLayers;
 
 	/**
+	 * This accurately reflects the set of textures that are actively being used externally
+	 * through the IMediaPlayerProxyInterface's Get/ReleaseMediaTexture functions.
+	 */
+	TSet<int32> ProxiedMediaTextureIndices;
+
+	/**
 	 * Plays a media source.
 	 *
 	 * @param	InMediaSource		Media source to play.
@@ -578,7 +593,13 @@ private:
 	 * Returns true if normal mode of false if proxy mode.
 	 */
 	bool IsNormalMode() const;
-	
+
+	/**
+	 * @brief Indicates if any media texture is currently being proxied by sequencer.
+	 * @return true if at least one media texture is in use by sequencer.
+	 */
+	bool IsAnyMediaTextureProxied() const;
+
 	/**
 	 * Sets textures in our material according to the layer assignments.
 	 */

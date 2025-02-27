@@ -118,23 +118,15 @@ void FMediaPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 						.VAlign(VAlign_Center)
 						.IsEnabled_Lambda([WeakSelf]
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
-								if (const UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-								{
-									return MediaPlayer->IsReady() &&
-										MediaPlayer->SupportsSeeking() &&
-										MediaPlayer->GetTime() > FTimespan::Zero();
-								}
+								return Self->IsButtonEventAllowedForAnyPlate(EMediaPlateEventState::Rewind);
 							}
-
 							return false;
 						})
 						.OnClicked_Lambda([WeakSelf]() -> FReply
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
 								Self->OnButtonEvent(EMediaPlateEventState::Rewind);
 								return FReply::Handled();
@@ -158,21 +150,15 @@ void FMediaPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 						.VAlign(VAlign_Center)
 						.IsEnabled_Lambda([WeakSelf]
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
-								if (UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-								{
-									return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(UMediaPlateComponent::GetReverseRate(MediaPlayer), false);
-								}
+								return Self->IsButtonEventAllowedForAnyPlate(EMediaPlateEventState::Reverse);
 							}
-
 							return false;
 						})
 						.OnClicked_Lambda([WeakSelf]() -> FReply
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
 								Self->OnButtonEvent(EMediaPlateEventState::Reverse);
 								return FReply::Handled();
@@ -196,36 +182,29 @@ void FMediaPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 						.VAlign(VAlign_Center)
 						.IsEnabled_Lambda([WeakSelf]
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
-								// Is the player paused or fast forwarding/rewinding?
-								if (const UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-								{
-									return MediaPlayer->IsReady()
-										&& (!MediaPlayer->IsPlaying() || (MediaPlayer->GetRate() != 1.0f));
-								}
+								return Self->IsButtonEventAllowedForAnyPlate(EMediaPlateEventState::Play);
 							}
 
 							return false;
 						})
 						.Visibility_Lambda([WeakSelf]
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
-								if (const UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
+								const bool bAllPlaying = Self->IsTrueForAllPlayers([](const UMediaPlayer* InMediaPlayer)
 								{
-									return MediaPlayer->IsPlaying() ? EVisibility::Collapsed : EVisibility::Visible;
-								}
+									return InMediaPlayer->IsPlaying();
+								});
+								return bAllPlaying ? EVisibility::Collapsed : EVisibility::Visible;
 							}
 
 							return EVisibility::Visible;
 						})
 						.OnClicked_Lambda([WeakSelf]() -> FReply
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
 								Self->OnButtonEvent(EMediaPlateEventState::Play);
 								return FReply::Handled();
@@ -250,35 +229,27 @@ void FMediaPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 						.VAlign(VAlign_Center)
 						.IsEnabled_Lambda([WeakSelf]
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
-								if (const UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-								{
-									return MediaPlayer->CanPause() && !MediaPlayer->IsPaused();
-								}
+								return Self->IsButtonEventAllowedForAnyPlate(EMediaPlateEventState::Pause);
 							}
-
 							return false;
 						})
 						.Visibility_Lambda([WeakSelf]
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
-								if (const UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
+								const bool bAllPaused = Self->IsTrueForAllPlayers([](const UMediaPlayer* InMediaPlayer)
 								{
-									const bool bIsVisible = MediaPlayer->CanPause() && !MediaPlayer->IsPaused();
-									return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
-								}
+									return InMediaPlayer->IsPaused();
+								});
+								return bAllPaused ? EVisibility::Collapsed : EVisibility::Visible;
 							}
-
 							return EVisibility::Collapsed;
 						})
 						.OnClicked_Lambda([WeakSelf]() -> FReply
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
 								Self->OnButtonEvent(EMediaPlateEventState::Pause);
 								return FReply::Handled();
@@ -302,21 +273,15 @@ void FMediaPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 					.VAlign(VAlign_Center)
 					.IsEnabled_Lambda([WeakSelf]
 					{
-						const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-						if (Self.IsValid())
+						if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 						{
-							if (UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-							{
-								return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(UMediaPlateComponent::GetForwardRate(MediaPlayer), false);
-							}
+							return Self->IsButtonEventAllowedForAnyPlate(EMediaPlateEventState::Forward);
 						}
-
 						return false;
 					})
 					.OnClicked_Lambda([WeakSelf]() -> FReply
 					{
-						const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-						if (Self.IsValid())
+						if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 						{
 							Self->OnButtonEvent(EMediaPlateEventState::Forward);
 							return FReply::Handled();
@@ -338,10 +303,17 @@ void FMediaPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 				[
 					SNew(SButton)
 						.VAlign(VAlign_Center)
+						.IsEnabled_Lambda([WeakSelf]
+						{
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
+							{
+								return Self->IsButtonEventAllowedForAnyPlate(EMediaPlateEventState::Open);
+							}
+							return true;
+						})
 						.OnClicked_Lambda([WeakSelf]() -> FReply
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
 								Self->OnButtonEvent(EMediaPlateEventState::Open);
 								return FReply::Handled();
@@ -365,21 +337,15 @@ void FMediaPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 						.VAlign(VAlign_Center)
 						.IsEnabled_Lambda([WeakSelf]
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
-								if (UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-								{
-									return !MediaPlayer->GetUrl().IsEmpty();
-								}
+								return Self->IsButtonEventAllowedForAnyPlate(EMediaPlateEventState::Close);
 							}
-
 							return false;
 						})
 						.OnClicked_Lambda([WeakSelf]() -> FReply
 						{
-							const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin();
-							if (Self.IsValid())
+							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
 								Self->OnButtonEvent(EMediaPlateEventState::Close);
 								return FReply::Handled();
@@ -940,33 +906,94 @@ void FMediaPlateCustomization::OnStaticMeshChanged(const FAssetData& AssetData)
 	}
 }
 
-void FMediaPlateCustomization::OnButtonEvent(EMediaPlateEventState State)
+bool FMediaPlateCustomization::IsButtonEventAllowedForAnyPlate(EMediaPlateEventState InState) const
+{
+	// Returns true if any of the selected plate allows the action.
+	for (const TWeakObjectPtr<UMediaPlateComponent>& MediaPlateWeak : MediaPlatesList)
+	{
+		if (UMediaPlateComponent* MediaPlate = MediaPlateWeak.Get())
+		{
+			if (MediaPlate->IsEventStateChangeAllowed(InState)
+				&& IsButtonEventAllowedForPlayer(InState, MediaPlate->GetMediaPlayer()))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool FMediaPlateCustomization::IsButtonEventAllowedForPlayer(EMediaPlateEventState InState, UMediaPlayer* InMediaPlayer) const
+{
+	// Note: centralize the state switch conditions here to make it easier to maintain.
+	if (!InMediaPlayer)
+	{
+		return false;
+	}
+	
+	switch (InState)
+	{
+	case EMediaPlateEventState::Play:
+		// Is player paused or fast forwarding/rewinding?
+		return InMediaPlayer->IsReady()
+			&& (!InMediaPlayer->IsPlaying() || InMediaPlayer->GetRate() != 1.0f);
+
+	case EMediaPlateEventState::Open:
+		return true; // The condition is implemented by the media plate already.
+
+	case EMediaPlateEventState::Close:
+		return !InMediaPlayer->GetUrl().IsEmpty();
+
+	case EMediaPlateEventState::Pause:
+		return InMediaPlayer->CanPause() && !InMediaPlayer->IsPaused();
+
+	case EMediaPlateEventState::Reverse:
+		return InMediaPlayer->IsReady() && InMediaPlayer->SupportsRate(UMediaPlateComponent::GetReverseRate(InMediaPlayer), false);
+
+	case EMediaPlateEventState::Forward:
+		return InMediaPlayer->IsReady() && InMediaPlayer->SupportsRate(UMediaPlateComponent::GetForwardRate(InMediaPlayer), false);
+
+	case EMediaPlateEventState::Rewind:
+		return InMediaPlayer->IsReady() && InMediaPlayer->SupportsSeeking() && InMediaPlayer->GetTime() > FTimespan::Zero();
+
+	//case EMediaPlateEventState::Next:	// was not implemented
+	//case EMediaPlateEventState::Previous: // was not implemented
+
+	default:
+		return true;
+	}
+}
+
+void FMediaPlateCustomization::OnButtonEvent(EMediaPlateEventState InState)
 {
 	IMediaAssetsModule* MediaAssets = FModuleManager::LoadModulePtr<IMediaAssetsModule>("MediaAssets");
 	TArray<FString> ActorsPathNames;
 	ActorsPathNames.Reserve(MediaPlatesList.Num());
-	for (TWeakObjectPtr<UMediaPlateComponent>& MediaPlatePtr : MediaPlatesList)
+	for (const TWeakObjectPtr<UMediaPlateComponent>& MediaPlateWeak : MediaPlatesList)
 	{
-		if (!MediaPlatePtr.IsValid())
+		UMediaPlateComponent* MediaPlate = MediaPlateWeak.Get();
+
+		// Note: because of multi-selection and the possibility of different player states, we need check restrictions per plate again.
+		if (!MediaPlate || !MediaPlate->IsEventStateChangeAllowed(InState) || !IsButtonEventAllowedForPlayer(InState, MediaPlate->GetMediaPlayer()))
 		{
 			continue;
 		}
 
-		ActorsPathNames.Add(MediaPlatePtr->GetOwner()->GetPathName());
+		ActorsPathNames.Add(MediaPlate->GetOwner()->GetPathName());
 
-		if (State == EMediaPlateEventState::Open)
+		if (InState == EMediaPlateEventState::Open)
 		{
 			// Tell the editor module that this media plate is playing.
 			FMediaPlateEditorModule* EditorModule = FModuleManager::LoadModulePtr<FMediaPlateEditorModule>("MediaPlateEditor");
 			if (EditorModule != nullptr)
 			{
-				EditorModule->MediaPlateStartedPlayback(MediaPlatePtr.Get());
+				EditorModule->MediaPlateStartedPlayback(MediaPlate);
 			}
 		}
 
-		MediaPlatePtr->SwitchStates(State);
+		MediaPlate->SwitchStates(InState);
 	}
-	MediaAssets->BroadcastOnMediaStateChangedEvent(ActorsPathNames, (uint8)State);
+	MediaAssets->BroadcastOnMediaStateChangedEvent(ActorsPathNames, (uint8)InState);
 }
 
 FReply FMediaPlateCustomization::OnOpenMediaPlate()
@@ -996,22 +1023,6 @@ void FMediaPlateCustomization::StopMediaPlates()
 	OnButtonEvent(EMediaPlateEventState::Close);
 }
 
-UMediaPlayer* FMediaPlateCustomization::GetMediaPlayer() const
-{
-	for (const TWeakObjectPtr<UMediaPlateComponent>& MediaPlatePtr : MediaPlatesList)
-	{
-		if (UMediaPlateComponent* MediaPlate = MediaPlatePtr.Get())
-		{
-			if (UMediaPlayer* MediaPlayer = MediaPlate->GetMediaPlayer())
-			{
-				return MediaPlayer;
-			}
-		}
-	}
-
-	return nullptr;
-}
-
 TArray<TWeakObjectPtr<UMediaPlayer>> FMediaPlateCustomization::GetMediaPlayers() const
 {
 	TArray<TWeakObjectPtr<UMediaPlayer>> MediaPlayers;
@@ -1028,6 +1039,28 @@ TArray<TWeakObjectPtr<UMediaPlayer>> FMediaPlateCustomization::GetMediaPlayers()
 		}
 	}
 	return MediaPlayers;
+}
+
+bool FMediaPlateCustomization::IsTrueForAllPlayers(TFunctionRef<bool(const UMediaPlayer*)> InPredicate) const
+{
+	bool bPredicateCalled = false;
+
+	for (const TWeakObjectPtr<UMediaPlateComponent>& MediaPlateWeak : MediaPlatesList)
+	{
+		if (UMediaPlateComponent* MediaPlate = MediaPlateWeak.Get())
+		{
+			if (const UMediaPlayer* MediaPlayer = MediaPlate->GetMediaPlayer())
+			{
+				if (!InPredicate(MediaPlayer))
+				{
+					return false;
+				}
+				bPredicateCalled = true;
+			}
+		}
+	}
+
+	return bPredicateCalled;
 }
 
 void FMediaPlateCustomization::CustomizeCategories(IDetailLayoutBuilder& InDetailBuilder)

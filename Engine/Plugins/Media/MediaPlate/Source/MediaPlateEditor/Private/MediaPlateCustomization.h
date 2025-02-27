@@ -171,9 +171,20 @@ private:
 	void OnStaticMeshChanged(const FAssetData& AssetData);
 
 	/**
+	 * Determines if the event state switch is allowed in at least one selected components.
+	 */
+	bool IsButtonEventAllowedForAnyPlate(EMediaPlateEventState InState) const;
+
+	/**
+	 * Determines if the event state switch is allowed for the given media player.
+	 * Those are the UI only conditions to mirror the backend's conditions.
+	 */
+	bool IsButtonEventAllowedForPlayer(EMediaPlateEventState InState, UMediaPlayer* InMediaPlayer) const;
+
+	/**
 	* Changes the state of selected media plates and broadcasts the even to the remote endpoints.
 	*/
-	void OnButtonEvent(EMediaPlateEventState State);
+	void OnButtonEvent(EMediaPlateEventState InState);
 
 	/**
 	 * Called when the open media plate button is pressed.
@@ -185,7 +196,10 @@ private:
 	 */
 	void StopMediaPlates();
 
-	UMediaPlayer* GetMediaPlayer() const;
-
 	TArray<TWeakObjectPtr<UMediaPlayer>> GetMediaPlayers() const;
+
+	/**
+	 * Evaluates if the given predicate is true for all players.
+	 */
+	bool IsTrueForAllPlayers(TFunctionRef<bool(const UMediaPlayer*)> InPredicate) const;
 };
