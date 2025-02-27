@@ -598,7 +598,7 @@ void SStaticMeshEditorViewport::ForceLODLevel(int32 InForcedLOD)
 	SceneViewport->Invalidate();
 }
 
-int32 SStaticMeshEditorViewport::GetLODSelection() const
+int32 SStaticMeshEditorViewport::GetCurrentLOD() const
 {
 	if (PreviewMeshComponent)
 	{
@@ -608,18 +608,18 @@ int32 SStaticMeshEditorViewport::GetLODSelection() const
 				&& PreviewMeshComponent->GetStaticMesh()->GetRenderData()
 				&& PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy)
 			{
-				return PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy->PreviewLODLevel + 1;
+				return PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy->PreviewLODLevel;
 			}
 		}
 		else
 		{
-			return PreviewMeshComponent->ForcedLodModel;
+			return PreviewMeshComponent->ForcedLodModel - 1;
 		}
 	}
-	return 0;
+	return INDEX_NONE;
 }
 
-bool SStaticMeshEditorViewport::IsLODModelSelected(int32 InLODSelection) const
+bool SStaticMeshEditorViewport::IsLODSelected(int32 InLODSelection) const
 {
 	if (PreviewMeshComponent)
 	{
@@ -629,18 +629,18 @@ bool SStaticMeshEditorViewport::IsLODModelSelected(int32 InLODSelection) const
 				&& PreviewMeshComponent->GetStaticMesh()->GetRenderData()
 				&& PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy)
 			{
-				return InLODSelection - 1 == PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy->PreviewLODLevel;
+				return InLODSelection == PreviewMeshComponent->GetStaticMesh()->GetRenderData()->RayTracingProxy->PreviewLODLevel;
 			}
 		}
 		else
 		{
-			return (PreviewMeshComponent->ForcedLodModel == InLODSelection) ? true : false;
+			return PreviewMeshComponent->ForcedLodModel - 1 == InLODSelection;
 		}
 	}
 	return false;
 }
 
-void SStaticMeshEditorViewport::OnSetLODModel(int32 InLODSelection)
+void SStaticMeshEditorViewport::SetLODLevel(int32 InLODSelection)
 {
 	if (PreviewMeshComponent)
 	{
@@ -659,14 +659,14 @@ void SStaticMeshEditorViewport::OnSetLODModel(int32 InLODSelection)
 
 			if (RayTracingProxy)
 			{
-				RayTracingProxy->PreviewLODLevel = LODSelection - 1;
+				RayTracingProxy->PreviewLODLevel = LODSelection;
 				PreviewMeshComponent->MarkRenderStateDirty();
 			}
 		}
 		else
 		{
-			PreviewMeshComponent->bOverrideMinLOD = (LODSelection != 0);
-			PreviewMeshComponent->SetForcedLodModel(LODSelection);
+			PreviewMeshComponent->bOverrideMinLOD = (LODSelection >= 0);
+			PreviewMeshComponent->SetForcedLodModel(LODSelection + 1);
 
 			if (RayTracingProxy)
 			{
@@ -681,6 +681,12 @@ void SStaticMeshEditorViewport::OnSetLODModel(int32 InLODSelection)
 	}
 }
 
+void SStaticMeshEditorViewport::FillLODCommands(TArray<TSharedPtr<FUICommandInfo>>& Commands)
+{
+	Commands.Add(FStaticMeshViewportLODCommands::Get().LODAuto);
+	Commands.Add(FStaticMeshViewportLODCommands::Get().LOD0);
+}
+
 void SStaticMeshEditorViewport::OnLODModelChanged()
 {
 	if (PreviewMeshComponent && LODSelection != PreviewMeshComponent->ForcedLodModel)
@@ -689,7 +695,7 @@ void SStaticMeshEditorViewport::OnLODModelChanged()
 	}
 }
 
-int32 SStaticMeshEditorViewport::GetLODModelCount() const
+int32 SStaticMeshEditorViewport::GetLODCount() const
 {
 	if (PreviewMeshComponent && PreviewMeshComponent->GetStaticMesh())
 	{
@@ -894,16 +900,16 @@ void SStaticMeshEditorViewport::BindCommands()
 	//LOD Auto
 	CommandList->MapAction(
 		ViewportLODMenuCommands.LODAuto,
-		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::OnSetLODModel, 0),
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetLODLevel, -1),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsLODModelSelected, 0));
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsLODSelected, -1));
 
 	// LOD 0
 	CommandList->MapAction(
 		ViewportLODMenuCommands.LOD0,
-		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::OnSetLODModel, 1),
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetLODLevel, 0),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsLODModelSelected, 1));
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsLODSelected, 0));
 	// all other LODs will be added dynamically
 
 }

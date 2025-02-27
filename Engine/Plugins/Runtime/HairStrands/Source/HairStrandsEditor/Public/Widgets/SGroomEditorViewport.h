@@ -13,6 +13,7 @@
 #include "SEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
 #include "HairStrandsInterface.h"
+#include "IPreviewLODController.h"
 
 
 class UGroomComponent;
@@ -21,7 +22,7 @@ class SDockTab;
 /**
  * Material Editor Preview viewport widget
  */
-class SGroomEditorViewport : public SEditorViewport, public FGCObject, public ICommonEditorViewportToolbarInfoProvider
+class SGroomEditorViewport : public SEditorViewport, public FGCObject, public ICommonEditorViewportToolbarInfoProvider, public IPreviewLODController
 {
 public:
 
@@ -54,11 +55,15 @@ public:
 
 	// set the mesh on which we are grooming
 	void SetSkeletalMeshComponent(USkeletalMeshComponent *SkeletalGroomTarget);
-
-	int32 GetLODSelection() const;
-	int32 GetLODModelCount() const;
-	bool IsLODModelSelected(int32 InLODSelection) const;
-	void OnSetLODModel(int32 InLODSelection);
+	
+	// IPreviewLODController interface
+	virtual int32 GetCurrentLOD() const override;
+	virtual int32 GetLODCount() const override;
+	virtual bool IsLODSelected(int32 LODIndex) const override;
+	virtual void SetLODLevel(int32 LODIndex) override;
+	virtual void FillLODCommands(TArray<TSharedPtr<FUICommandInfo>>& Commands) override;
+	virtual int32 GetAutoLODStartingIndex() const override { return 1; }
+	// ~IPreviewLODController interface
 
 	TSharedPtr<class FAdvancedPreviewScene> GetAdvancedPreviewScene() { return AdvancedPreviewScene; }
 

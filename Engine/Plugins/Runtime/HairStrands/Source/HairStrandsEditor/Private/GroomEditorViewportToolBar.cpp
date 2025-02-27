@@ -80,7 +80,7 @@ FText SGroomEditorViewportToolbar::GetLODMenuLabel() const
 	TSharedRef<SEditorViewport> BaseViewportRef = GetInfoProvider().GetViewportWidget();
 	TSharedRef<SGroomEditorViewport> ViewportRef = StaticCastSharedRef<SGroomEditorViewport, SEditorViewport>(BaseViewportRef);
 
-	int32 LODSelectionType = ViewportRef->GetLODSelection();
+	int32 LODSelectionType = ViewportRef->GetCurrentLOD();
 
 	if (LODSelectionType >= 0)
 	{
@@ -116,14 +116,14 @@ TSharedRef<SWidget> SGroomEditorViewportToolbar::GenerateLODMenu() const
 			InMenuBuilder.AddMenuEntry(Actions.LODAuto);
 			InMenuBuilder.AddMenuEntry(Actions.LOD0);
 
-			int32 LODCount = ViewportRef->GetLODModelCount();
+			int32 LODCount = ViewportRef->GetLODCount();
 			for (int32 LODId = 1; LODId < LODCount; ++LODId)
 			{
 				FString TitleLabel = FString::Printf(TEXT(" LOD %d"), LODId);
 
-				FUIAction Action(FExecuteAction::CreateSP(ViewportRef, &SGroomEditorViewport::OnSetLODModel, LODId),
+				FUIAction Action(FExecuteAction::CreateSP(ViewportRef, &SGroomEditorViewport::SetLODLevel, LODId),
 					FCanExecuteAction(),
-					FIsActionChecked::CreateSP(ViewportRef, &SGroomEditorViewport::IsLODModelSelected, LODId));
+					FIsActionChecked::CreateSP(ViewportRef, &SGroomEditorViewport::IsLODSelected, LODId));
 
 				InMenuBuilder.AddMenuEntry(FText::FromString(TitleLabel), FText::GetEmpty(), FSlateIcon(), Action, NAME_None, EUserInterfaceActionType::RadioButton);
 			}

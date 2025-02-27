@@ -12,6 +12,7 @@
 #include "GPUSkinCache.h"
 #include "GPUSkinCacheVisualizationMenuCommands.h"
 #include "IPreviewProfileController.h"
+#include "IPreviewLODController.h"
 #include "LevelEditor.h"
 #include "LevelEditorActions.h"
 #include "RayTracingDebugVisualizationMenuCommands.h"
@@ -2806,6 +2807,90 @@ FToolMenuEntry CreateAssetViewerProfileSubmenu()
 			}
 		)
 	);
+}
+
+FToolMenuEntry CreatePreviewLODSelectionSubmenu(TWeakPtr<IPreviewLODController> LODController)
+{
+	return FToolMenuEntry::InitSubMenu(
+		"LOD",
+		TAttribute<FText>::CreateLambda([LODController]
+		{
+			if (TSharedPtr<IPreviewLODController> Controller = LODController.Pin())
+			{
+				const int32 CurrentLOD = Controller->GetCurrentLOD();
+				if (CurrentLOD >= 0)
+				{
+					return FText::Format(LOCTEXT("LODMenu_LabelFormat", "LOD {0}"), CurrentLOD);
+				}
+			}
+			return LOCTEXT("LODMenu_AutoLabel", "LOD Auto");
+		}),
+		LOCTEXT("LODMenu_Tooltip", "Set the Level of Detail of the viewport."),
+		FNewToolMenuDelegate::CreateStatic(&FillPreviewLODSelectionSubmenu, LODController),
+		false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.LOD")
+	);
+}
+
+void FillPreviewLODSelectionSubmenu(UToolMenu* Menu, TWeakPtr<IPreviewLODController> LODController)
+{
+	if (TSharedPtr<IPreviewLODController> Controller = LODController.Pin())
+	{
+		FToolMenuSection& Section = Menu->FindOrAddSection("LOD", LOCTEXT("LODMenuSectionHeader", "Preview LODs"));
+				
+		// Allow some LOD items to be handled by commands
+		TArray<TSharedPtr<FUICommandInfo>> Commands;
+		Controller->FillLODCommands(Commands);
+		for (const TSharedPtr<FUICommandInfo>& Command : Commands)
+		{
+			Section.AddMenuEntry(Command);
+		}
+				
+		// Fill in remaining LOD levels with menu entries
+		const int32 LODCount = Controller->GetLODCount();
+		for (int32 LODIndex = Controller->GetAutoLODStartingIndex(); LODIndex < LODCount; ++LODIndex)
+		{
+			FText Label;
+			FText Tooltip;
+			
+			if (LODIndex == INDEX_NONE)
+			{
+				Label = LOCTEXT("LODMenu_LODAutoLabel", "LOD Auto");
+				Tooltip = LOCTEXT("LODMenu_LODAutoTooltip", "Automatically select the the Level of Detail.");
+			}
+			else
+			{
+				Label = FText::Format(LOCTEXT("LODMenu_LODLabelFormat", "LOD {0}"), LODIndex);
+				Tooltip = FText::Format(LOCTEXT("LODMenu_LODTooltipFormat", "Sets the Level of Detail to {0}"), LODIndex);
+			}
+		
+			Section.AddMenuEntry(
+				NAME_None,
+				Label,
+				Tooltip,
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([LODController, LODIndex]
+					{
+						if (TSharedPtr<IPreviewLODController> Controller = LODController.Pin())
+						{
+							Controller->SetLODLevel(LODIndex);
+						}
+					}),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([LODController, LODIndex]
+					{
+						if (TSharedPtr<IPreviewLODController> Controller = LODController.Pin())
+						{
+							return Controller->IsLODSelected(LODIndex);
+						}
+						return false;
+					})
+				),
+				EUserInterfaceActionType::RadioButton
+			);
+		}
+	}
 }
 
 void ExtendPreviewSceneSettingsWithTabEntry(FName InAssetViewerProfileSubmenuName)

@@ -232,16 +232,16 @@ void SGroomEditorViewport::BindCommands()
 	//LOD Auto
 	CommandList->MapAction(
 		ViewportLODMenuCommands.LODAuto,
-		FExecuteAction::CreateSP(this, &SGroomEditorViewport::OnSetLODModel, -1),
+		FExecuteAction::CreateSP(this, &SGroomEditorViewport::SetLODLevel, -1),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &SGroomEditorViewport::IsLODModelSelected, -1));
+		FIsActionChecked::CreateSP(this, &SGroomEditorViewport::IsLODSelected, -1));
 
 	// LOD 0
 	CommandList->MapAction(
 		ViewportLODMenuCommands.LOD0,
-		FExecuteAction::CreateSP(this, &SGroomEditorViewport::OnSetLODModel, 0),
+		FExecuteAction::CreateSP(this, &SGroomEditorViewport::SetLODLevel, 0),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &SGroomEditorViewport::IsLODModelSelected, 0));
+		FIsActionChecked::CreateSP(this, &SGroomEditorViewport::IsLODSelected, 0));
 	// all other LODs will be added dynamically
 	
 	const FGroomVisualizationMenuCommands& GroomCommands = FGroomVisualizationMenuCommands::Get();
@@ -254,22 +254,46 @@ void SGroomEditorViewport::RefreshViewport()
 	SceneViewport->Invalidate();
 }
 
-void SGroomEditorViewport::OnSetLODModel(int32 InLODSelection)
+void SGroomEditorViewport::SetLODLevel(int32 LODIndex)
 {
 	if (GroomComponent)
 	{
-		GroomComponent->SetForcedLOD(InLODSelection);
+		GroomComponent->SetForcedLOD(LODIndex);
 		RefreshViewport();
-	}
+	}	
 }
 
-bool SGroomEditorViewport::IsLODModelSelected(int32 InLODSelection) const
+bool SGroomEditorViewport::IsLODSelected(int32 InLODSelection) const
 {
 	if (GroomComponent)
 	{
 		return GroomComponent->GetForcedLOD() == InLODSelection;
 	}
 	return false;
+}
+
+int32 SGroomEditorViewport::GetCurrentLOD() const
+{
+	if (GroomComponent)
+	{
+		return GroomComponent->GetForcedLOD();
+	}
+	return -1;
+}
+
+int32 SGroomEditorViewport::GetLODCount() const
+{
+	if (GroomComponent)
+	{
+		return GroomComponent->GetNumLODs();
+	}
+	return -1;
+}
+
+void SGroomEditorViewport::FillLODCommands(TArray<TSharedPtr<FUICommandInfo>>& Commands)
+{
+	Commands.Add(FGroomViewportLODCommands::Get().LODAuto);
+	Commands.Add(FGroomViewportLODCommands::Get().LOD0);
 }
 
 void SGroomEditorViewport::OnFocusViewportToSelection()
@@ -412,65 +436,11 @@ TSharedPtr<SWidget> SGroomEditorViewport::BuildViewportToolbar()
 			// LOD Menu
 			RightSection.AddDynamicEntry("DynamicLOD", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
 			{
-				UUnrealEdViewportToolbarContext* Context = Section.FindContext<UUnrealEdViewportToolbarContext>();
-				if (!Context)
+				if (const UUnrealEdViewportToolbarContext* Context = Section.FindContext<UUnrealEdViewportToolbarContext>())
 				{
-					return;
+					const TWeakPtr<SGroomEditorViewport> GroomViewport = StaticCastWeakPtr<SGroomEditorViewport>(Context->Viewport);
+					Section.AddEntry(UE::UnrealEd::CreatePreviewLODSelectionSubmenu(GroomViewport));
 				}
-				
-				TSharedPtr<SEditorViewport> EditorViewport = Context->Viewport.Pin();
-				if (!EditorViewport)
-				{
-					return;
-				}
-				
-				TSharedPtr<SGroomEditorViewport> GroomViewport = StaticCastSharedPtr<SGroomEditorViewport>(EditorViewport);
-				
-				Section.AddSubMenu(
-					"LOD",
-					TAttribute<FText>::CreateLambda([WeakViewport = GroomViewport.ToWeakPtr()]
-					{
-						if (TSharedPtr<SGroomEditorViewport> Viewport = WeakViewport.Pin())
-						{
-							const int32 LODSelectionType = Viewport->GetLODSelection();
-							if (LODSelectionType >= 0)
-							{
-								return FText::Format(LOCTEXT("LodMenu_LabelFormat", "LOD {0}"), LODSelectionType);
-							}
-						}
-						return LOCTEXT("LODMenu_AutoLabel", "LOD Auto");
-					}),
-					LOCTEXT("LodMenu_Tooltip", "Set the Level of Detail of the viewport."),
-					FNewMenuDelegate::CreateLambda([WeakViewport = GroomViewport.ToWeakPtr()](FMenuBuilder& Menu)
-					{
-						TSharedPtr<SGroomEditorViewport> Viewport = WeakViewport.Pin();
-						if (!Viewport)
-						{
-							return;
-						}
-						
-						Menu.BeginSection("GroomViewportPreviewLODs", LOCTEXT("ShowLOD_PreviewLabel", "Preview LODs"));
-						{
-							Menu.AddMenuEntry(FGroomViewportLODCommands::Get().LODAuto);
-							Menu.AddMenuEntry(FGroomViewportLODCommands::Get().LOD0);
-
-							const int32 LODCount = Viewport->GetLODModelCount();
-							for (int32 LODId = 1; LODId < LODCount; ++LODId)
-							{
-								FString TitleLabel = FString::Printf(TEXT(" LOD %d"), LODId);
-
-								FUIAction Action(
-									FExecuteAction::CreateSP(Viewport.Get(), &SGroomEditorViewport::OnSetLODModel, LODId),
-									FCanExecuteAction(),
-									FIsActionChecked::CreateSP(Viewport.Get(), &SGroomEditorViewport::IsLODModelSelected, LODId)
-								);
-
-								Menu.AddMenuEntry(FText::FromString(TitleLabel), FText::GetEmpty(), FSlateIcon(), Action, NAME_None, EUserInterfaceActionType::RadioButton);
-							}
-						}
-						Menu.EndSection();
-					})
-				);
 			}));
 		}
 		
@@ -518,24 +488,6 @@ TSharedPtr<FExtender> SGroomEditorViewport::GetExtenders() const
 void SGroomEditorViewport::OnFloatingButtonClicked()
 {
 
-}
-
-int32 SGroomEditorViewport::GetLODSelection() const
-{
-	if (GroomComponent)
-	{
-		return GroomComponent->GetForcedLOD();
-	}
-	return -1;
-}
-
-int32 SGroomEditorViewport::GetLODModelCount() const
-{
-	if (GroomComponent)
-	{
-		return GroomComponent->GetNumLODs();
-	}
-	return -1;
 }
 
 #undef LOCTEXT_NAMESPACE

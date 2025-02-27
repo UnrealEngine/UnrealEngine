@@ -15,6 +15,7 @@ class FTabManager;
 class FText;
 class IPreviewProfileController;
 class IPreviewProfileController;
+class IPreviewLODController;
 class SEditorViewport;
 class UToolMenu;
 enum ELevelViewportType : int;
@@ -169,6 +170,16 @@ UE_DEPRECATED(5.6, "Use CreateAssetViewerProfileSubmenu() instead.")
 UNREALED_API FToolMenuEntry CreateViewportToolbarAssetViewerProfileSubmenu();
 UNREALED_API FToolMenuEntry CreateAssetViewerProfileSubmenu();
 UNREALED_API void ExtendPreviewSceneSettingsWithTabEntry(FName InAssetViewerProfileSubmenuName);
+
+/**
+ * Creates a submenu that displays and manipulates the current LOD of the provided LODController.
+ * This should be invoked from within a dynamic menu or section to provide the correct controller.
+ */
+UNREALED_API FToolMenuEntry CreatePreviewLODSelectionSubmenu(TWeakPtr<IPreviewLODController> LODController);
+/**
+ * Fills the given UToolMenu with the appropriate menu items to reflect & manipulate the provided LODController
+ */
+UNREALED_API void FillPreviewLODSelectionSubmenu(UToolMenu* InToolMenu, TWeakPtr<IPreviewLODController> LODController);
 
 UNREALED_API void AddExposureSection(UToolMenu* InMenu, const TSharedPtr<SEditorViewport>& EditorViewport);
 UNREALED_API void PopulateCameraMenu(UToolMenu* InMenu);

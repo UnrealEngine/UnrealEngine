@@ -10,6 +10,7 @@
 #include "EditorViewportClient.h"
 #include "StaticMeshEditorViewportClient.h"
 #include "AdvancedPreviewScene.h"
+#include "IPreviewLODController.h"
 #include "SEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
 #include "SAssetEditorViewport.h"
@@ -24,7 +25,7 @@ class SRichTextBlock;
 /**
  * StaticMesh Editor Preview viewport widget
  */
-class SStaticMeshEditorViewport : public SAssetEditorViewport, public FGCObject, public ICommonEditorViewportToolbarInfoProvider
+class SStaticMeshEditorViewport : public SAssetEditorViewport, public FGCObject, public ICommonEditorViewportToolbarInfoProvider, public IPreviewLODController
 {
 public:
 	SLATE_BEGIN_ARGS( SStaticMeshEditorViewport ){}
@@ -61,21 +62,21 @@ public:
 	 */
 	void ForceLODLevel(int32 InForcedLOD);
 
+	
+	// IPreviewLODController interface
 	/**
 	 *
 	 * Query LOD level of static mesh component 
 	 *
 	 */
-	int32 GetLODSelection() const;
+	virtual int32 GetCurrentLOD() const override;
+	virtual int32 GetLODCount() const override;
+	virtual bool IsLODSelected(int32 LODIndex) const override;
+	virtual void SetLODLevel(int32 LODIndex) override;
+	virtual void FillLODCommands(TArray<TSharedPtr<FUICommandInfo>>& Commands) override;
+	virtual int32 GetAutoLODStartingIndex() const override { return 1; }
+	// ~IPreviewLODController
 
-	/** Function to get the number of LOD models associated with the preview static mesh*/
-	int32 GetLODModelCount() const;
-
-	/**  LOD model selection checking function*/
-	bool IsLODModelSelected(int32 LODSelectionType) const;
-
-	/**  Function to set LOD model selection*/
-	void OnSetLODModel(int32 LODSelectionType);
 	void OnLODModelChanged();
 
 	/** Retrieves the static mesh component. */
