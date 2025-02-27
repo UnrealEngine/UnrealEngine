@@ -398,6 +398,9 @@ void FEngineModule::StartupModule()
 
 void FEngineModule::ShutdownModule()
 {
+	IPrimitiveComponent::RemoveImplementer(UPrimitiveComponent::StaticClass());
+	IStaticMeshComponent::RemoveImplementer(UStaticMeshComponent::StaticClass());
+
 #if UE_WITH_IRIS
 	UE::Net::ShutdownEngineNetObjectFactories();
 #endif

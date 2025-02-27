@@ -101,7 +101,7 @@ public:
 	virtual HHitProxy* CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) = 0;
 	
 	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
-
+	ENGINE_API static void RemoveImplementer(const UClass* ImplementerClass);
 protected:
 
 	template<class T> 
@@ -128,6 +128,7 @@ public:
 	}
 	
 	ENGINE_API static void AddImplementer(const FComponentInterfaceImplementation& Implementer);
+	ENGINE_API static void RemoveImplementer(const UClass* ImplementerClass);
 
 protected:
 
