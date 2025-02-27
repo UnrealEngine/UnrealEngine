@@ -1670,7 +1670,8 @@ void FD3D12DefaultBufferAllocator::UpdateMemoryStats()
 
 	// compute fragmentation percentage stats:
 	uint32 Fragmentation = FreeMemory - EndFreeMemory;
-	float FragmentationPercentage = float(Fragmentation) / float(MemoryUsed + AlignmentWaste + Fragmentation);
+	uint32 FragmentationUsed = MemoryUsed + AlignmentWaste + Fragmentation;
+	float FragmentationPercentage = FragmentationUsed == 0 ? 0.0 : float(Fragmentation) / float(FragmentationUsed);
 
 	SET_MEMORY_STAT(STAT_D3D12BufferPoolMemoryAllocated, MemoryAllocated);
 	SET_MEMORY_STAT(STAT_D3D12BufferPoolMemoryUsed, MemoryUsed);
