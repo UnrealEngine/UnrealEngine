@@ -842,14 +842,15 @@ void UDataflowEditorMode::SetConstructionViewMode(const FName& NewViewModeName)
 					TArray<FName> ViewModesForNode;
 					UE::Dataflow::GetViewModesForNode(*SelectedDataflowEdNode, *EditorContent, ViewModesForNode);
 
-					check(ViewModesForNode.Contains(NewViewModeName));
-
-					ViewModesForNode.Sort([](const FName& A, const FName& B)
+					if (ViewModesForNode.Contains(NewViewModeName))
 					{
-						return A.FastLess(B);
-					});
+						ViewModesForNode.Sort([](const FName& A, const FName& B)
+						{
+							return A.FastLess(B);
+						});
 
-					NodeViewModeHistory.FindOrAdd(ViewModesForNode) = NewViewModeName;
+						NodeViewModeHistory.FindOrAdd(ViewModesForNode) = NewViewModeName;
+					}
 				}
 			}
 		}
