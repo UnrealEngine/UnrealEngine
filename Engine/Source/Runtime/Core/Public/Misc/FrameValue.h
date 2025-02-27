@@ -41,7 +41,7 @@ public:
 	TFrameValue(const TFrameValue& InValue)
 		: FrameSet(GFrameCounter)
 	{
-		Value = InValue;
+		Value = InValue.Value;
 	}
 
 	TFrameValue(TFrameValue&& InValue)
