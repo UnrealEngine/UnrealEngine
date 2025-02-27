@@ -1997,16 +1997,19 @@ protected:
 private:
 	struct UE_INTERNAL FMigratedPhysicsState
 	{
-		int32 NumBodies = 0;
-		int32 NumConstraints = 0;
-
 		void ReadElementDataIntoBuffer(Chaos::FSerializedDataBuffer& TargetBuffer);
 
 		template<typename ElementType>
 		void AppendDataFromElement(ElementType& InElement)
 		{
-			DataOffsetsPerElementIndex.Emplace(GetSize());
+			FDataEntryTag DataTag;
+			DataTag.DataOffset = GetSize();
+			
 			InElement.SerializeState(MigratedStateAsBytes);
+
+			DataTag.DataSize = GetSize() - DataTag.DataOffset;
+
+			Header.DataTagPerElementIndex.Emplace(DataTag);
 		}
 
 		void Serialize(FArchive& Ar);
@@ -2016,12 +2019,71 @@ private:
 			return MigratedStateAsBytes.GetSize();
 		}
 
-	private:
-		int32 GetDataSizeForElementIndex(int32 ElementIndex) const;
-		int32 GetDataOffset(int32 ElementIndex) const;
+private:
 
 		Chaos::FSerializedDataBuffer MigratedStateAsBytes;
-		TArray<int32> DataOffsetsPerElementIndex;
+
+		struct FDataEntryTag
+		{
+			int32 DataOffset = INDEX_NONE;
+			int32 DataSize = INDEX_NONE;
+
+			friend FArchive& operator<<(FArchive& Ar, FDataEntryTag& Data)
+			{
+				Ar << Data.DataOffset;
+				Ar << Data.DataSize;
+				return Ar;
+			}
+
+			bool IsValid() const
+			{
+				return DataOffset != INDEX_NONE && DataSize != INDEX_NONE;
+			}
+		};
+
+		struct FHeader
+		{
+			int32 NumBodies = 0;
+			int32 NumConstraints = 0;
+
+			TArray<FDataEntryTag> DataTagPerElementIndex;
+			
+			friend FArchive& operator<<(FArchive& Ar, FHeader& Data)
+			{
+				Ar << Data.NumBodies;
+				Ar << Data.NumConstraints;
+				Ar << Data.DataTagPerElementIndex;
+
+				return Ar;
+			}
+
+			bool IsValid() const
+			{
+				return NumBodies + NumConstraints == DataTagPerElementIndex.Num();
+			}
+		};
+		
+		FHeader Header;
+
+	public:
+
+		void SetNumOfBodies(int32 NumBodies)
+		{
+			Header.NumBodies = NumBodies;
+		}
+
+		void SetNumOfConstraints(int32 NumConstraints)
+		{
+			Header.NumConstraints = NumConstraints;
+		}
+
+		const FHeader& GetHeader() const
+		{
+			return Header;
+		}
+
+	private:
+
 		int32 CurrentReadElementIndex = 0;
 	};
 

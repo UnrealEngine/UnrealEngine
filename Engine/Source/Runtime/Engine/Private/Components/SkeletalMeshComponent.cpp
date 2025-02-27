@@ -3811,59 +3811,36 @@ void USkeletalMeshComponent::GetResourceSizeEx(FResourceSizeEx& CumulativeResour
 
 void USkeletalMeshComponent::FMigratedPhysicsState::ReadElementDataIntoBuffer(Chaos::FSerializedDataBuffer& TargetBuffer)
 {
-	const int32 SizeToCopy = GetDataSizeForElementIndex(CurrentReadElementIndex);
-	const int32 StartPos = GetDataOffset(CurrentReadElementIndex);
+	FDataEntryTag DataTag = Header.DataTagPerElementIndex.IsValidIndex(CurrentReadElementIndex) ? Header.DataTagPerElementIndex[CurrentReadElementIndex] : FDataEntryTag();
 
 	TArray<uint8>& AsByteArray = MigratedStateAsBytes.GetDataAsByteArrayRef();
 
-	if (ensure(StartPos + SizeToCopy < AsByteArray.Num()))
+	const int32 BufferSize = GetSize();
+
+	UE_LOG(LogSkeletalMesh, Verbose, TEXT("[Physics State Migration] Attempted to read an empty data entry. This might means we failed to obtain data to serialize a specific body or constraint."));
+
+	// If we have entries past the available buffer size, but they were recorded as empty, the serialization code is ok to continue (it will just be a no-op)
+	const bool bHasValidStartingOffset = DataTag.DataOffset < BufferSize || DataTag.DataSize == 0;
+	const bool bThereIsEnoughDataToCopyFromBuffer = DataTag.DataOffset + DataTag.DataSize <= BufferSize;
+
+	if (ensure(DataTag.IsValid() && bHasValidStartingOffset && bThereIsEnoughDataToCopyFromBuffer))
 	{
-		TargetBuffer.GetDataAsByteArrayRef().Append(&AsByteArray[StartPos], SizeToCopy);
+		if (DataTag.DataSize > 0)
+		{
+			TargetBuffer.GetDataAsByteArrayRef().Append(&AsByteArray[DataTag.DataOffset], DataTag.DataSize);
+		}
 	}
 	else
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("[Physics State Migration] Attempted to read data out of bounds! | Buffer size [%d] | Start Pos [%d]| SizeToCopy [%d]"), AsByteArray.Num(), StartPos, SizeToCopy);
+		UE_LOG(LogSkeletalMesh, Error, TEXT("[Physics State Migration] Attempted to read data out of bounds! | Buffer size [%d] | Start Pos [%d]| SizeToCopy [%d]"), AsByteArray.Num(), DataTag.DataOffset, DataTag.DataSize);
 	}
 	
 	CurrentReadElementIndex++;
 }
 
-int32 USkeletalMeshComponent::FMigratedPhysicsState::GetDataSizeForElementIndex(int32 ElementIndex) const
-{
-	if (!ensure(DataOffsetsPerElementIndex.IsValidIndex(ElementIndex)))
-	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("[Physics State Migration] Attempted to get the data size for an invalid element index | Requested Index [%d] | Max Element Index [%d] "), ElementIndex, DataOffsetsPerElementIndex.Num());
-		return 0;
-	}
-
-	const int32 NextIndex = ElementIndex + 1;
-
-	if (DataOffsetsPerElementIndex.IsValidIndex(NextIndex))
-	{
-		return DataOffsetsPerElementIndex[NextIndex] - DataOffsetsPerElementIndex[ElementIndex];
-	}
-
-	if (ensure(DataOffsetsPerElementIndex.Num() == NextIndex))
-	{
-		// If this is the last element, the size of data to read is the remaining of the buffer from where we currently are at
-		const int32 TotalInnerBufferSizeMinusOne = GetSize() - 1;
-		return TotalInnerBufferSizeMinusOne - DataOffsetsPerElementIndex[ElementIndex];
-	}
-
-	UE_LOG(LogSkeletalMesh, Error, TEXT("[Physics State Migration] Failed to get the data size for Index [%d] "), ElementIndex);
-	return 0;
-}
-
-int32 USkeletalMeshComponent::FMigratedPhysicsState::GetDataOffset(int32 ElementIndex) const
-{
-	return DataOffsetsPerElementIndex.IsValidIndex(ElementIndex) ? DataOffsetsPerElementIndex[ElementIndex] : 0;
-}
-
 void USkeletalMeshComponent::FMigratedPhysicsState::Serialize(FArchive& Ar)
 {
-	Ar << NumBodies;
-	Ar << NumConstraints;
-	Ar << DataOffsetsPerElementIndex;
+	Ar << Header;
 	Ar << MigratedStateAsBytes;
 }
 
@@ -3905,8 +3882,8 @@ void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 		if (HasValidPhysicsState())
 		{
 			FMigratedPhysicsState MigratedState;
-			MigratedState.NumBodies = Bodies.Num();
-			MigratedState.NumConstraints = Constraints.Num();
+			MigratedState.SetNumOfBodies(Bodies.Num());
+			MigratedState.SetNumOfConstraints(Constraints.Num());
 
 			for (FBodyInstance* PhysicsBody : Bodies)
 			{
@@ -3965,7 +3942,7 @@ void USkeletalMeshComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuf
 		FMigratedPhysicsState MigratedState;
 		MigratedState.Serialize(MultiBodyStateReader);
 
-		const bool bIsValidMigratedState = MigratedState.NumBodies == Bodies.Num() || MigratedState.NumConstraints == Constraints.Num();
+		const bool bIsValidMigratedState = MigratedState.GetHeader().IsValid() && MigratedState.GetHeader().NumBodies == Bodies.Num() || MigratedState.GetHeader().NumConstraints == Constraints.Num();
 		if (!ensure(bIsValidMigratedState))
 		{
 			return;
