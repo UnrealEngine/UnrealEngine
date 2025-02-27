@@ -75747,10 +75747,11 @@
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/ModuleConversionScripts/CascadeSubUVToNiagaraSubUV.py" Hash="14bc49649ca1f70aa2aa0b3bdd2bb55bfd031e38" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/ModuleConversionScripts/CascadeTrailSourceToNiagara.py" Hash="8a268ea217275c7144dddfd0f7168d59693ac5d3" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/ModuleConversionScripts/CascadeVelocityByLifeToNiagara.py" Hash="8a74cc421d8a33173ff801a784b566f546a41952" />
+    <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/ModuleConversionScripts/CascadeVelocityConeToNiagara.py" Hash="d19a4774dbf6602aea5bf232a1e99576435ebd28" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/ModuleConversionScripts/CascadeWorldOffsetToNiagara.py" Hash="4dec62d08896dc5656fb03f5b83060241ca56dc0" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/ModuleConversionScripts/__init__.py" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/ModuleConverterInterface.py" Hash="bea87aad76118f84870d15a309cb924256f86165" />
-    <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/Paths.py" Hash="e996dee5f29dcd1d9708aad0f1cd8ea3d5342ddd" />
+    <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/Paths.py" Hash="f82b3af9899b09688ad26de97b0c253ec12c58ba" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/PropertiesConversionScripts/CascadeEmitterToNiagaraEmitterState.py" Hash="6546ad2286162ee3f0d906ba8055dc86ed136e80" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/RendererConversionScripts/CascadeBeamTypeDataToNiagaraRibbonRenderer.py" Hash="9b11bacd9dcf1edefd6cca211d13dbd3bda7cb80" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/Python/RendererConversionScripts/CascadeGPUTypeDataToNiagaraSpriteRenderer.py" Hash="621b6cfff661ccfc60be413a898c43189645d896" />
@@ -159453,6 +159454,7 @@
     <Blob Hash="d1970ddd86e454b64f181bca109f13d3f498b835" Size="1612" PackHash="345c925745e4085bbe563c6ba70d0f90d8313db0" PackOffset="321000" />
     <Blob Hash="d1975cbf86376d6151cc68af32121bf98284da64" Size="174480" PackHash="290bdc1a76702b6f5ca1149f6fe23a1a334b6a79" PackOffset="991992" />
     <Blob Hash="d197b88aa06782fea0eb3d25e96305ca81c1e511" Size="1244" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="796301" />
+    <Blob Hash="d19a4774dbf6602aea5bf232a1e99576435ebd28" Size="3412" PackHash="eb47b337cf9ca92db9453996366bc662b4986a7a" PackOffset="8" />
     <Blob Hash="d19c0e0aa98cddd228f1195d1898aa2d5fc8d227" Size="1580" PackHash="0d1a8db8ecac47de71532ff5913a517c64111ce7" PackOffset="970629" />
     <Blob Hash="d19c5cfc871f6f0762002af0b34f9b1653c8eade" Size="541659" PackHash="06ca7e07776b1593923048e999c67969e4ca6ca1" PackOffset="1188578" />
     <Blob Hash="d19d4ccb4ac73004158a4d06c832b9017f6ab3bd" Size="588" PackHash="e19b566904fadf9753489c8505027a671af1fc08" PackOffset="794425" />
@@ -165656,7 +165658,6 @@
     <Blob Hash="e9941759b11a73b80829118ce97fa818839a1f74" Size="708" PackHash="8f208ad7181eee2d713cf66ba7b0617aeb23f048" PackOffset="877672" />
     <Blob Hash="e99545817750250a64c53bebd02a6e5946387472" Size="168" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="1688252" />
     <Blob Hash="e995986f5573cfbb42aeba3071270ed046e897f6" Size="120992" PackHash="c0a80d7405ba1130be53e21ef8a3692d2f153893" PackOffset="1670784" />
-    <Blob Hash="e996dee5f29dcd1d9708aad0f1cd8ea3d5342ddd" Size="12759" PackHash="37597f4cac6a1f71e678ac3261f31e1b69cc76c0" PackOffset="650880" />
     <Blob Hash="e997ddbf7180e489d379c67cb7258a9758312864" Size="1443" PackHash="8f208ad7181eee2d713cf66ba7b0617aeb23f048" PackOffset="1222000" />
     <Blob Hash="e99855ce5c57e557198e69913c15f6ad343730ab" Size="15612" PackHash="ec47a61c9e578fd55eb52d1035235a98b560b026" PackOffset="974208" />
     <Blob Hash="e998d84e28ab1a2bee8fc3ed1f0b507abb02099b" Size="41837" PackHash="59bc8254484e0217b9c98891774a4170539e50ab" PackOffset="785171" />
@@ -169458,6 +169459,7 @@
     <Blob Hash="f8288d8b0ccb9bc9510d96f22e19d88d141a5448" Size="401" PackHash="320c337fca2202b33d589de8cc832ad77bf826eb" PackOffset="1163142" />
     <Blob Hash="f82940025a62d4e47846f36781fece11ec99d4d1" Size="26552" PackHash="ef4bd08229fa0ff98614520ce6756e384f255b67" PackOffset="919523" />
     <Blob Hash="f82a3c8439812294dfc447eb6b7d9604b238c0b8" Size="3242216" PackHash="0057d423b364ea0924a8111ee6ae3edcfa21782c" PackOffset="8" />
+    <Blob Hash="f82b3af9899b09688ad26de97b0c253ec12c58ba" Size="12856" PackHash="eb47b337cf9ca92db9453996366bc662b4986a7a" PackOffset="3420" />
     <Blob Hash="f82bf149ce203b5a4a1e106a495d3409af7a07ac" Size="182" PackHash="254f0e75ca25ca1b01645ed9d74410afc33f063d" PackOffset="196653" />
     <Blob Hash="f82c0954bddd697bfac919a25538a4108b73bcf0" Size="35356" PackHash="62687621740d10a5fa5b52e6b54868f1d27620b4" PackOffset="1435917" />
     <Blob Hash="f82c7f82a472fdb07955dca29d6f17e83049d5e5" Size="308" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="591990" />
@@ -179178,6 +179180,7 @@
     <Pack Hash="eb3f2eab89e1a614f9b42a425d2f0e187b73099e" Size="19595708" CompressedSize="4121096" RemotePath="UnrealEngine-32232271" />
     <Pack Hash="eb4614f2008bf9cff5e41fa6fa9c7a78d3e4e807" Size="35762731" CompressedSize="15048823" RemotePath="UnrealEngine-39802286" />
     <Pack Hash="eb472f5e80923e7dc59481bcf85fd4dea348664c" Size="2096648" CompressedSize="884522" RemotePath="UnrealEngine-33809424" />
+    <Pack Hash="eb47b337cf9ca92db9453996366bc662b4986a7a" Size="16276" CompressedSize="3466" RemotePath="UnrealEngine-40366498" />
     <Pack Hash="eb482e86c544920290da6a340bcdb3cd0c51228e" Size="2650629" CompressedSize="2649263" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="eb4b06b0529fb3406069e57083bc5d026243818c" Size="2070946" CompressedSize="817694" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="eb4c1e10712b88dd57ee12dd3f7b33bab07aab4b" Size="5030319" CompressedSize="5029235" RemotePath="UnrealEngine-31211930" />

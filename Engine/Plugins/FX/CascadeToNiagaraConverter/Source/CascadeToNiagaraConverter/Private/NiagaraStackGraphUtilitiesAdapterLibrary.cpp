@@ -55,6 +55,7 @@
 #include "Particles/VectorField/ParticleModuleVectorFieldLocal.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldRotationRate.h"
 #include "Particles/Velocity/ParticleModuleVelocity.h"
+#include "Particles/Velocity/ParticleModuleVelocityCone.h"
 #include "Particles/Velocity/ParticleModuleVelocityInheritParent.h"
 #include "Particles/Velocity/ParticleModuleVelocityOverLifetime.h"
 #include "Particles/Acceleration/ParticleModuleAccelerationConstant.h"
@@ -763,6 +764,15 @@ void UFXConverterUtilitiesLibrary::GetParticleModuleVelocityProps(UParticleModul
 	OutStartVelocityRadial = ParticleModule->StartVelocityRadial.Distribution;
 	bOutInWorldSpace = ParticleModule->bInWorldSpace;
 	bOutApplyOwnerScale = ParticleModule->bApplyOwnerScale;
+}
+
+void UFXConverterUtilitiesLibrary::GetParticleModuleVelocityConeProps(UParticleModuleVelocityCone* ParticleModule, UDistribution*& OutAngleDistribution, UDistribution*& OutVelocityDistribution, FVector& OutDirection, bool& bOutWorldSpace, bool& bOutApplyOwnerScale)
+{
+	OutAngleDistribution	= ParticleModule->Angle.Distribution;
+	OutVelocityDistribution	= ParticleModule->Velocity.Distribution;
+	OutDirection			= ParticleModule->Direction;
+	bOutWorldSpace			= ParticleModule->bInWorldSpace;
+	bOutApplyOwnerScale		= ParticleModule->bApplyOwnerScale;
 }
 
 void UFXConverterUtilitiesLibrary::GetParticleModuleVelocityOverLifetimeProps(

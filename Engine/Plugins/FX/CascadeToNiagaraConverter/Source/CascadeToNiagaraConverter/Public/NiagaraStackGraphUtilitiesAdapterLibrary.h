@@ -74,6 +74,7 @@ class UParticleModuleTypeDataGpu;
 class UParticleModuleVectorFieldLocal;
 class UParticleModuleVectorFieldRotationRate;
 class UParticleModuleVelocity;
+class UParticleModuleVelocityCone;
 class UParticleModuleVelocityInheritParent;
 class UParticleModuleVelocityOverLifetime;
 class USkeletalMesh;
@@ -1211,6 +1212,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
 	static void GetParticleModuleVelocityProps(UParticleModuleVelocity* ParticleModule, UDistribution*& OutStartVelocity, UDistribution*& OutStartVelocityRadial, bool& bOutInWorldSpace, bool& bOutApplyOwnerScale);
+
+	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
+	static void GetParticleModuleVelocityConeProps(UParticleModuleVelocityCone* ParticleModule, UDistribution*& OutAngleDistribution, UDistribution*& OutVelocityDistribution, FVector& OutDirection, bool& bOutWorldSpace, bool& bOutApplyOwnerScale);
 
 	UFUNCTION(BlueprintCallable, meta = (ScriptMethod), Category = "FXConverterUtilities")
 	static void GetParticleModuleVelocityOverLifetimeProps(
