@@ -110,6 +110,8 @@ protected:
 	void OnNodeTitleCommitted(const FText& InNewText, ETextCommit::Type InCommitType, UEdGraphNode* GraphNode);
 	void OnNodeDoubleClicked(UEdGraphNode* ClickedNode);
 	void OnNodeSelectionChanged(const TSet<UObject*>& NewSelection);
+	void OnEvaluateSelectedNodes(const TSet<UObject*>& SelectedNodes);
+	void OnNodeInvalidated(UDataflow& DataflowAsset, FDataflowNode& Node);
 	void OnNodeDeleted(const TSet<UObject*>& NewSelection);
 	void OnNodeSingleClicked(UObject* ClickedNode) const;
 	void OnAssetPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
@@ -118,7 +120,9 @@ protected:
 	void OnTabClosed(TSharedRef<SDockTab> Tab);
 
 	// Node evaluation
+	void EvaluateTerminalNode(const FDataflowTerminalNode& TerminalNode);
 	void EvaluateNode(const FDataflowNode* Node, const FDataflowOutput* Output, UE::Dataflow::FTimestamp& InOutTimestamp);
+	void RefreshViewsIfNeeded(bool bForce = false);
 	void OnNodeBeginEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
 	void OnNodeFinishEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
 	void OnBeginEvaluate();
@@ -244,6 +248,7 @@ private:
 	// Graph delegates used to update the UI
 	FDelegateHandle OnSelectionChangedMulticastDelegateHandle;
     FDelegateHandle OnNodeDeletedMulticastDelegateHandle;
+	FDelegateHandle OnEvaluateSelectedNodesDelegateHandle;
     FDelegateHandle OnFinishedChangingPropertiesDelegateHandle;
 	FDelegateHandle OnFinishedChangingAssetPropertiesDelegateHandle;
 	FDelegateHandle OnConstructionSelectionChangedDelegateHandle;
@@ -305,6 +310,7 @@ private:
 
 	FDateTime GraphEvaluationBegin;
 	FDateTime GraphEvaluationFinished;
+	bool bViewsNeedRefresh = false;
 
 	/** Persistent component used for debug drawing */
 	TObjectPtr<class UDataflowDebugDrawComponent> DebugDrawComponent;

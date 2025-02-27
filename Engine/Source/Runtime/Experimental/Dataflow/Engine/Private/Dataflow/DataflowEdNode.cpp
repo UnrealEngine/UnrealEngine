@@ -981,7 +981,17 @@ void UDataflowEdNode::RegisterDelegateHandle()
 	{
 		OnNodeInvalidatedDelegateHandle = DataflowNode->GetOnNodeInvalidatedDelegate().AddWeakLambda(this, [this](FDataflowNode* InDataflowNode)
 			{
-				GetGraph()->NotifyNodeChanged(this);
+				if (UEdGraph* EdGraph = GetGraph())
+				{
+					GetGraph()->NotifyNodeChanged(this);
+					if (UDataflow* DataflowAsset = UDataflow::GetDataflowAssetFromEdGraph(EdGraph))
+					{
+						if (InDataflowNode)
+						{
+							FDataflowAssetDelegates::OnNodeInvalidated.Broadcast(*DataflowAsset, *InDataflowNode);
+						}
+					}
+				}
 			});
 	}
 #endif

@@ -14,21 +14,6 @@ FDataflowNodeView::FDataflowNodeView(TObjectPtr<UDataflowBaseContent> InContent)
 {
 }
 
-
-FDataflowNodeView::~FDataflowNodeView()
-{
-	if (SelectedNode)
-	{
-		if (TSharedPtr<FDataflowNode> DataflowNode = SelectedNode->GetDataflowNode())
-		{
-			if (DataflowNode->GetOnNodeInvalidatedDelegate().IsBound() && OnNodeInvalidatedDelegateHandle.IsValid())
-			{
-				DataflowNode->GetOnNodeInvalidatedDelegate().Remove(OnNodeInvalidatedDelegateHandle);
-			}
-		}
-	}
-}
-
 TObjectPtr<UDataflowBaseContent> FDataflowNodeView::GetEditorContent()
 {
 	if (ensure(EditorContent))
@@ -76,20 +61,6 @@ void FDataflowNodeView::OnSelectedNodeChanged(UDataflowEdNode* InNode)
 {
 	if (!bIsPinnedDown)
 	{
-		//
-		// Remove from broadcast
-		//
-		if (SelectedNode)
-		{
-			if (TSharedPtr<FDataflowNode> DataflowNode = SelectedNode->GetDataflowNode())
-			{
-				if (DataflowNode->GetOnNodeInvalidatedDelegate().IsBound() && OnNodeInvalidatedDelegateHandle.IsValid())
-				{
-					DataflowNode->GetOnNodeInvalidatedDelegate().Remove(OnNodeInvalidatedDelegateHandle);
-				}
-			}
-		}
-
 		SelectedNode = nullptr;
 
 		if (InNode)  // nullptr is valid
@@ -98,34 +69,17 @@ void FDataflowNodeView::OnSelectedNodeChanged(UDataflowEdNode* InNode)
 			{
 				SelectedNode = InNode;
 			}
-
-			// 
-			// Bind OnNodeInvalidated() to new SelectedNode
-			// 
-			if (SelectedNode)
-			{
-				if (TSharedPtr<FDataflowNode> DataflowNode = SelectedNode->GetDataflowNode())
-				{
-					OnNodeInvalidatedDelegateHandle = DataflowNode->GetOnNodeInvalidatedDelegate().AddRaw(this, &FDataflowNodeView::OnNodeInvalidated);
-				}
-			}
 		}
 
 		UpdateViewData();
 	}
 }
 
-void FDataflowNodeView::OnNodeInvalidated(FDataflowNode* InvalidatedNode)
+void FDataflowNodeView::RefreshView()
 {
-	if (!bIsRefreshLocked)
+	if (!bIsRefreshLocked && SelectedNode)
 	{
-		if (TSharedPtr<FDataflowNode> DataflowNode = SelectedNode->GetDataflowNode())
-		{
-			if (InvalidatedNode == DataflowNode.Get())
-			{
-				UpdateViewData();
-			}
-		}
+		UpdateViewData();
 	}
 }
 

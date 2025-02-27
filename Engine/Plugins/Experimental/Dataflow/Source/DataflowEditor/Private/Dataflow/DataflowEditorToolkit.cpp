@@ -398,6 +398,8 @@ void FDataflowEditorToolkit::RegisterContextHandlers()
 		OnContextHasWarningDelegateHandle = DataflowContext->OnContextHasWarning.AddSP(this, &FDataflowEditorToolkit::OnContextHasWarning);
 		OnContextHasErrorDelegateHandle = DataflowContext->OnContextHasError.AddSP(this, &FDataflowEditorToolkit::OnContextHasError);
 	}
+
+	FDataflowAssetDelegates::OnNodeInvalidated.AddSP(this, &FDataflowEditorToolkit::OnNodeInvalidated);
 }
 
 void FDataflowEditorToolkit::UnregisterContextHandlers()
@@ -412,8 +414,10 @@ void FDataflowEditorToolkit::UnregisterContextHandlers()
 
 		DataflowContext->OnContextHasInfo.Remove(OnContextHasInfoDelegateHandle);
 		DataflowContext->OnContextHasWarning.Remove(OnContextHasWarningDelegateHandle);
-		DataflowContext->OnContextHasError.Remove(OnContextHasErrorDelegateHandle);
+		DataflowContext->OnContextHasError.Remove(OnContextHasErrorDelegateHandle);	
 	}
+
+	FDataflowAssetDelegates::OnNodeInvalidated.RemoveAll(this);
 }
 
 void FDataflowEditorToolkit::CreateEditorModeManager()
@@ -1287,6 +1291,22 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 	}
 }
 
+void FDataflowEditorToolkit::OnNodeInvalidated(UDataflow& DataflowAsset, FDataflowNode& Node)
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (EditorContent->GetDataflowAsset() == &DataflowAsset)
+		{
+			// evaluate only active terminals nodes 
+			if (FDataflowTerminalNode* TerminalNode = Node.AsType<FDataflowTerminalNode>())
+			{
+				EvaluateTerminalNode(*TerminalNode);
+				bViewsNeedRefresh = true;
+			}
+		}
+	}
+}
+
 void FDataflowEditorToolkit::OnNodeSingleClicked(UObject* ClickedNode) const
 {
 	UDataflowEditorMode* DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId));
@@ -1527,60 +1547,39 @@ void FDataflowEditorToolkit::Tick(float DeltaTime)
 
 			// Update the list of dataflow terminal contents 
 			DataflowEditor->UpdateTerminalContents(InitTimeStamp);
-
-			// OnTick evaluation only pulls the terminal nodes. The other evaluations can be specific nodes.
-			// We only evaluate multiple terminal nodes if the dataflow owner is a UDataflow (Owner == Asset)
-			if (!GetTerminalContents().IsEmpty() && (EditorContent->GetDataflowOwner() == EditorContent->GetDataflowAsset()) && EditorContent->GetDataflowContext())
-			{
-				for (const TObjectPtr<UDataflowBaseContent>& TerminalContent : GetTerminalContents())
-				{
-					if (const UDataflow* const Dataflow = EditorContent->GetDataflowAsset())
-					{
-						if (const TSharedPtr<const UE::Dataflow::FGraph> Graph = Dataflow->GetDataflow())
-						{
-							const FName TerminalNodeName(TerminalContent->GetDataflowTerminal());
-							const FDataflowNode* const Node = Graph->FindBaseNode(TerminalNodeName).Get();
-
-							UE::Dataflow::FTimestamp TerminalNodeTimeStamp = InitTimeStamp;
-							EvaluateNode(Node, nullptr, TerminalNodeTimeStamp);  // When Node is null, EvaluateNode falls back on the EditorContent terminal node
-
-							// Take the Max of the existing time stamp, as other terminal nodes might have more recent invalidations
-							const UE::Dataflow::FTimestamp LastModifiedTimestamp = FMath::Max(EditorContent->GetLastModifiedTimestamp(), TerminalNodeTimeStamp);
-							
-							constexpr bool bDontMakeDirty = false;
-							EditorContent->SetLastModifiedTimestamp(LastModifiedTimestamp, bDontMakeDirty);
-						}
-					}
-				}
-
-				const bool bMakeDirty = (EditorContent->GetLastModifiedTimestamp() != InitTimeStamp);
-				EditorContent->SetLastModifiedTimestamp(EditorContent->GetLastModifiedTimestamp(), bMakeDirty);
-			}
-			else
-			{
-				UE::Dataflow::FTimestamp TerminalNodeTimeStamp = InitTimeStamp;
-				EvaluateNode(nullptr, nullptr, TerminalNodeTimeStamp);
-
-				const bool bMakeDirty = (TerminalNodeTimeStamp != InitTimeStamp);
-				EditorContent->SetLastModifiedTimestamp(TerminalNodeTimeStamp, bMakeDirty);
-			}
-
-			// Ensure the context object's selected node matches the selected node in the graph editor
-			// TODO: Create an Editor Context Object that can just hold a reference to the graph editor, rather than keeping these in sync
-			if (GraphEditor->GetNumberOfSelectedNodes() == 1)
-			{
-				const UDataflowEdNode* const ContextObjectSelectedNode = EditorContent->GetSelectedNode();
-				const UDataflowEdNode* const EditorSelectedNode = Cast<UDataflowEdNode>(GraphEditor->GetSingleSelectedNode());
-				ensure(EditorSelectedNode == ContextObjectSelectedNode);
-			}
-
 		}
 	}
+
+	RefreshViewsIfNeeded();
 }
 
 TStatId FDataflowEditorToolkit::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(FDataflowEditorToolkit, STATGROUP_Tickables);
+}
+
+void FDataflowEditorToolkit::EvaluateTerminalNode(const FDataflowTerminalNode& TerminalNode)
+{
+	using namespace UE::Dataflow;
+
+	// do not evaluate disabled terminal nodes
+	if (!TerminalNode.IsActive())
+	{
+		return;
+	}
+
+	UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowEditorToolkit::EvaluateTerminalNode(): Node [%s]"), *TerminalNode.GetName().ToString());
+
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		FTimestamp TerminalNodeTimeStamp = FTimestamp::Invalid;
+
+		OnBeginEvaluate();
+		EvaluateNode(&TerminalNode, nullptr, TerminalNodeTimeStamp);
+		OnFinishEvaluate();
+
+		EditorContent->SetLastModifiedTimestamp(TerminalNodeTimeStamp, /*bMakeDirty*/true);
+	}
 }
 
 void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FDataflowOutput* Output, UE::Dataflow::FTimestamp& InOutTimestamp)
@@ -1605,6 +1604,18 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 	}
 }
 
+void FDataflowEditorToolkit::RefreshViewsIfNeeded(bool bForce)
+{
+	if (bForce || bViewsNeedRefresh)
+	{
+		for (IDataflowViewListener* Listener : ViewListeners)
+		{
+			Listener->RefreshView();
+		}
+		bViewsNeedRefresh = false;
+	}
+}
+
 TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget(UEdGraph* GraphToEdit, TSharedPtr<IStructureDetailsView> InNodeDetailsEditor)
 {
 	ensure(GraphToEdit);
@@ -1613,11 +1624,9 @@ TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget
 	const FDataflowEditorCommands::FGraphEvaluationCallback Evaluate =
 		[this](const FDataflowNode* Node, const FDataflowOutput* Output)
 		{
-			//
-			// Graph evaluation begin
-			//
-			OnBeginEvaluate();
-
+			// evaluate may already have happen when the node was invalidated in the graph editor code 
+			// and cause on eof the terminal node to evaluate 
+			// but if the node is in a part of the graph that does not end by a terminal node , we need to explictly evaluate it 
 			if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 			{
 				UE::Dataflow::FTimestamp LastNodeTimestamp = EditorContent->GetLastModifiedTimestamp();
@@ -1626,11 +1635,6 @@ TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget
 
 				EditorContent->SetLastModifiedTimestamp(LastNodeTimestamp);
 			}
-
-			//
-			// Graph evaluation done
-			//
-			OnFinishEvaluate();
 		};
 	
 	DataflowEditor->UpdateTerminalContents(FTimestamp::Invalid);

@@ -679,6 +679,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Until LastModifiedTimestamp becomes priv
 	if (LastModifiedTimestamp < InModifiedTimestamp)
 	{
 		LastModifiedTimestamp = InModifiedTimestamp;
+
+		if (OnNodeInvalidatedDelegate.IsBound())
+		{
+			OnNodeInvalidatedDelegate.Broadcast(this);
+		}
+
+		// propagate to downstream
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		for (TPair<UE::Dataflow::FConnectionKey, FDataflowOutput*>& Elem : ExpandedOutputs)
 		{
@@ -687,8 +694,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		OnInvalidate();
-
-		OnNodeInvalidatedDelegate.Broadcast(this);
 	}
 }
 
