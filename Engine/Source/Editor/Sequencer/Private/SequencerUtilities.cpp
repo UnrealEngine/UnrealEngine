@@ -4180,6 +4180,7 @@ void FSequencerUtilities::AddObjectsToBinding(TSharedRef<ISequencer> InSequencer
 		FGuid AddedGuid = InSequencer->GetHandleToObject(ObjectToAdd, false);
 		if (AddedGuid.IsValid())
 		{
+			AddedObjects.Add(ObjectToAdd);
 			continue;
 		}
 
