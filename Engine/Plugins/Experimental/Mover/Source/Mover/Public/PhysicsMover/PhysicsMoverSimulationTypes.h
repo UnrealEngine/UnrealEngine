@@ -97,6 +97,13 @@ public:
 
 	// Optionally run contact modification on the physics thread
 	virtual void OnContactModification_Internal(const FPhysicsMoverSimulationContactModifierParams& Params, Chaos::FCollisionContactModifier& Modifier) const {};
+
+	// Optional TargetHeight getter
+	virtual float GetTargetHeight() const { return -1.f; }
+
+	// Optional TargetHeightOverride methods
+	virtual void SetTargetHeightOverride(float InTargetHeight) {}
+	virtual void ClearTargetHeightOverride() {}
 };
 
 class FDataValidationContext;

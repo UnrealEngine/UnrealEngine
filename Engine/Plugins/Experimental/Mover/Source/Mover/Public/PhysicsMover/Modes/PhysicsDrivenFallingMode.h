@@ -28,9 +28,11 @@ public:
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 
-	void SetTargetHeightOverride(float InTargetHeight);
-	void ClearTargetHeightOverride();
-	
+	virtual float GetTargetHeight() const override { return TargetHeight; }
+
+	virtual void SetTargetHeightOverride(float InTargetHeight) override;
+	virtual void ClearTargetHeightOverride() override;
+
 protected:
 	// Maximum torque the character can apply to rotate in air about the vertical axis
 	UPROPERTY(EditAnywhere, Category = "Physics Mover", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "NewtonMeters"))

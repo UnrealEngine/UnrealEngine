@@ -5,6 +5,7 @@
 #include "MoverComponent.h"
 #include "DefaultMovementSet/MovementModifiers/StanceModifier.h"
 #include "Components/SceneComponent.h"
+#include "PhysicsMover/PhysicsMoverSimulationTypes.h"
 
 #include "PhysicsStanceModifier.generated.h"
 
@@ -44,8 +45,11 @@ protected:
 	{
 		if (T* MovementMode = MoverComp->FindMode_Mutable<T>())
 		{
-			const float ColliderOffset = -MoverComp->GetPrimaryVisualComponent()->GetRelativeLocation().Z - OldHalfHeight;
-			MovementMode->SetTargetHeightOverride(NewHalfHeight + ColliderOffset);
+			if (MovementMode->template Implements<UPhysicsCharacterMovementModeInterface>())
+			{
+				float TargetHeight = MovementMode->GetTargetHeight();
+				MovementMode->SetTargetHeightOverride(TargetHeight + (NewHalfHeight - OldHalfHeight));
+			}
 		}
 	}
 };
