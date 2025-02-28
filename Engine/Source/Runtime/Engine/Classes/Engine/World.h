@@ -31,6 +31,7 @@
 #include "CollisionProfile.h"
 #include "RHIFeatureLevel.h"
 #include "Engine/WorldInitializationValues.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 #include "World.generated.h"
 
@@ -1094,7 +1095,7 @@ private:
 	mutable TOptional<bool> bSupportsMakingInvisibleTransactionRequests;
 
 	/** Used for MT access to MakingVisibleLevels and MakingInvisibleLevels */
-	mutable FRWLock PendingVisibilityLock;
+	mutable FTransactionallySafeRWLock PendingVisibilityLock;
 
 	/** Level(s) in the queue to be made visible. */
 	UPROPERTY(Transient)
