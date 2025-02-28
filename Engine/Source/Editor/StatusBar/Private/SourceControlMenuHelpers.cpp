@@ -83,7 +83,9 @@ void FSourceControlCommands::RegisterCommands()
 	ActionList->MapAction(
 		CheckOutModifiedFiles,
 		FExecuteAction::CreateStatic(&FSourceControlCommands::CheckOutModifiedFiles_Clicked),
-		FCanExecuteAction::CreateStatic(&FSourceControlCommands::CheckOutModifiedFiles_CanExecute)
+		FCanExecuteAction::CreateStatic(&FSourceControlCommands::CheckOutModifiedFiles_CanExecute),
+		FIsActionChecked::CreateLambda([]() { return false; }),
+		FIsActionButtonVisible::CreateStatic(&FSourceControlCommands::CheckOutModifiedFiles_IsVisible)
 	);
 
 	ActionList->MapAction(
@@ -144,6 +146,11 @@ bool FSourceControlCommands::CheckOutModifiedFiles_CanExecute()
 	}
 
 	return false;
+}
+
+bool FSourceControlCommands::CheckOutModifiedFiles_IsVisible()
+{
+	return ISourceControlModule::Get().GetProvider().UsesCheckout();
 }
 
 void FSourceControlCommands::CheckOutModifiedFiles_Clicked()
@@ -222,6 +229,8 @@ void FSourceControlMenuHelpers::OnSourceControlOperationComplete(const FSourceCo
 
 TSharedRef<SWidget> FSourceControlMenuHelpers::GenerateSourceControlMenuContent()
 {
+	// NOTE: This menu should be in sync with MainMenu's SourceControl menu.
+
 	UToolMenu* SourceControlMenu = UToolMenus::Get()->RegisterMenu("StatusBar.ToolBar.SourceControl", NAME_None, EMultiBoxType::Menu, false);
 
 	FToolMenuSection& Section = SourceControlMenu->AddSection("SourceControlActions", LOCTEXT("SourceControlMenuHeadingActions", "Actions"));
@@ -265,7 +274,7 @@ TSharedRef<SWidget> FSourceControlMenuHelpers::GenerateSourceControlMenuContent(
 				FSourceControlCommands::Get().ConnectToSourceControl,
 				TAttribute<FText>(),
 				TAttribute<FText>(),
-				FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Icon")
+				FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.Connect")
 			);
 		}
 	}));
@@ -283,14 +292,14 @@ TSharedRef<SWidget> FSourceControlMenuHelpers::GenerateCheckInComboButtonContent
 		FSourceControlCommands::Get().RevertAll,
 		TAttribute<FText>(),
 		TAttribute<FText>(),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Revert")
+		FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.Actions.Revert")
 	);
 
 	Section.AddMenuEntry(
 		FSourceControlCommands::Get().ViewChangelists,
 		TAttribute<FText>(),
 		TAttribute<FText>(),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.ChangelistsTab")
+		FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.ChangelistsTab")
 	);
 
 	return UToolMenus::Get()->GenerateWidget("StatusBar.ToolBar.SourceControl.CheckInCombo", FToolMenuContext(FSourceControlCommands::ActionList));

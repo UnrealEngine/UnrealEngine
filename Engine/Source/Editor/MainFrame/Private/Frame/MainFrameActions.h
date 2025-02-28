@@ -27,6 +27,8 @@ public:
 	TSharedPtr< FUICommandInfo > Exit;
 	TSharedPtr< FUICommandInfo > ChooseFilesToSave;
 	TSharedPtr< FUICommandInfo > ViewChangelists;
+	TSharedPtr< FUICommandInfo > ViewSnapshotHistory;
+	TSharedPtr< FUICommandInfo > CheckOutModifiedFiles;
 	TSharedPtr< FUICommandInfo > ConnectToSourceControl;
 	TSharedPtr< FUICommandInfo > ChangeSourceControlSettings;
 	TSharedPtr< FUICommandInfo > NewProject;
@@ -117,6 +119,18 @@ public:
 
 	/** Determines whether we can show the changelist view */
 	static bool CanViewChangelists();
+
+	/** Opens a dialog to view the past snapshots */
+	static void ViewSnapshotHistory();
+
+	/** Determines whether we can show the past snapshots view */
+	static bool CanViewSnapshotHistory();
+
+	/** Opens a dialog to check out any assets which have been modified */
+	static void CheckOutModifiedFiles();
+
+	/** Determines whether we can show the dialog to check out any assets which have been modified */
+	static bool CanCheckOutModifiedFiles();
 
 	/** Enable source control features */
 	static void ConnectToSourceControl();

@@ -32,6 +32,7 @@
 #include "ITranslationEditor.h"
 #include "LauncherPlatformModule.h"
 #include "MainFrameLog.h"
+#include "RevisionControlStyle/RevisionControlStyle.h"
 
 #define LOCTEXT_NAMESPACE "MainFileMenu"
 
@@ -657,26 +658,66 @@ void FMainMenu::RegisterToolsMenu()
 		}
 	}
 
+	// NOTE: This menu should be in sync with SourceControlMenuHelpers's SourceControl menu.
+
 	FToolMenuSection& SourceControlSection = Menu->AddSection("Source Control", LOCTEXT("SourceControlHeading", "Revision Control"));
 
-	SourceControlSection.AddMenuEntry(
-		FMainFrameCommands::Get().ViewChangelists,
-		TAttribute<FText>(),
-		TAttribute<FText>(),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.ChangelistsTab")
-	);
+	SourceControlSection.AddDynamicEntry("ChangelistsTab", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	{
+		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+
+		if (SourceControlModule.GetProvider().UsesChangelists() || SourceControlModule.GetProvider().UsesUncontrolledChangelists())
+		{
+			InSection.AddMenuEntry(
+				FMainFrameCommands::Get().ViewChangelists,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.ChangelistsTab")
+			);
+		}
+	}));
+
+	SourceControlSection.AddDynamicEntry("SnapshotHistoryTab", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	{
+		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+
+		if (SourceControlModule.GetProvider().GetName() == TEXT("Unreal Revision Control"))
+		{
+			InSection.AddMenuEntry(
+				FMainFrameCommands::Get().ViewSnapshotHistory,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.SnapshotHistoryTab")
+			);
+		}
+	}));
+
+	SourceControlSection.AddDynamicEntry("CheckOutModifiedFilesTab", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	{
+		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+
+		if (SourceControlModule.GetProvider().UsesCheckout())
+		{
+			InSection.AddMenuEntry(
+				FMainFrameCommands::Get().CheckOutModifiedFiles,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.Actions.CheckOut")
+			);
+		}
+	}));
 
 	SourceControlSection.AddDynamicEntry("ConnectToSourceControl", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 	{
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-		if (ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable())
+		if (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable())
 		{
 			InSection.AddMenuEntry(
 				FMainFrameCommands::Get().ChangeSourceControlSettings,
 				TAttribute<FText>(),
 				TAttribute<FText>(),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.ChangeSettings")
+				FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.Actions.ChangeSettings")
 			);
 		}
 		else
@@ -685,7 +726,7 @@ void FMainMenu::RegisterToolsMenu()
 				FMainFrameCommands::Get().ConnectToSourceControl,
 				TAttribute<FText>(),
 				TAttribute<FText>(),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Connect")
+				FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.Actions.Connect")
 			);
 		}
 	}));

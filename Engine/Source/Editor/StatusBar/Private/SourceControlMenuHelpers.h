@@ -26,11 +26,12 @@ private:
 	static void ConnectToSourceControl_Clicked();
 	static bool ViewChangelists_CanExecute();
 	static bool ViewChangelists_IsVisible();
+	static void ViewChangelists_Clicked();
 	static bool ViewSnapshotHistory_CanExecute();
 	static bool ViewSnapshotHistory_IsVisible();
-	static void ViewChangelists_Clicked();
 	static void ViewSnapshotHistory_Clicked();
 	static bool CheckOutModifiedFiles_CanExecute();
+	static bool CheckOutModifiedFiles_IsVisible();
 	static void CheckOutModifiedFiles_Clicked();
 	static bool RevertAllModifiedFiles_CanExecute();
 	static void RevertAllModifiedFiles_Clicked();
