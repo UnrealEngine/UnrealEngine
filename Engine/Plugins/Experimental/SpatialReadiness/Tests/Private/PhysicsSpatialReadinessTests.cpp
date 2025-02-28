@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "PBDRigidsSolver.h"
 #include "ChaosSolversModule.h"
-#include "Chaos/ChaosScene.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "SpatialReadinessAPI.h"
 #include "SpatialReadinessSimCallback.h"
 #include "Engine/EngineTypes.h"
@@ -82,12 +82,7 @@ namespace
 	class FTestSpatialReadinessSimCallback : public FSpatialReadinessSimCallback
 	{
 	public:
-		FTestSpatialReadinessSimCallback(FChaosScene& InScene) : FSpatialReadinessSimCallback(InScene) { }
-
-		const TSparseArray<FSingleParticlePhysicsProxy*>& GetUnreadyVolumeParticles_GT() const
-		{
-			return UnreadyVolumeParticles_GT;
-		}
+		FTestSpatialReadinessSimCallback(FPhysScene_Chaos& InScene) : FSpatialReadinessSimCallback(InScene) { }
 
 		const TSet<FSingleParticlePhysicsProxy*>& GetUnreadyVolumeParticles_PT() const
 		{
@@ -101,11 +96,10 @@ namespace
 	};
 }
 
-/*
 TEST_CASE("Sim Callback", "[physics spatial readiness]")
 {
 	// Create a solver in the solvers module
-	FChaosScene Scene(nullptr, -1);
+	FPhysScene_Chaos Scene;
 	Chaos::FPBDRigidsSolver* Solver = Scene.GetSolver();
 	Solver->SetThreadingMode_External(EThreadingModeTemp::TaskGraph);
 
@@ -114,38 +108,15 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 	AdvanceAndWait(Solver);
 
 	// Create an API object which is hooked up to the SimCallback's functions
-	FSpatialReadinessAPI SpatialReadiness(SimCallback,
+	FSpatialReadinessAPI SpatialReadiness(
+		static_cast<FSpatialReadinessSimCallback*>(SimCallback),
 		&FTestSpatialReadinessSimCallback::AddUnreadyVolume_GT,
 		&FTestSpatialReadinessSimCallback::RemoveUnreadyVolume_GT);
-
-	SECTION("Create unready volume, and let the readiness system go out of scope")
-	{
-		// Make a volume
-		FSpatialReadinessVolume Handle = SpatialReadiness.AddReadinessVolume(UnitBounds, TEXT("Test Volume"));
-		REQUIRE(SimCallback->GetUnreadyVolumeParticles_GT().Num() == 1);
-		REQUIRE(SimCallback->GetUnreadyVolumeParticles_PT().Num() == 0);
-
-		// Advance the solver, which should result in the unready volume existing
-		// on the physics thread
-		AdvanceAndWait(Solver);
-		REQUIRE(SimCallback->GetUnreadyVolumeParticles_GT().Num() == 1);
-		REQUIRE(SimCallback->GetUnreadyVolumeParticles_PT().Num() == 1);
-
-		// The volume handle should be "valid"
-		REQUIRE(Handle.IsValid());
-
-		// Destroy the sim callback
-		Solver->UnregisterAndFreeSimCallbackObject_External(SimCallback);
-		AdvanceAndWait(Solver);
-
-		// The volume handle should now be "invalid"
-		REQUIRE(!Handle.IsValid());
-	}
 
 	SECTION("Spawn dynamic particle overlapping unready volume, no gravity")
 	{
 		// Make a volume
-		FSpatialReadinessVolume Handle = SpatialReadiness.AddReadinessVolume(UnitBounds, TEXT("Test Volume"));
+		FSpatialReadinessVolume Volume = SpatialReadiness.CreateVolume(UnitBounds, TEXT("Test Volume"));
 		AdvanceAndWait(Solver);
 		REQUIRE(SimCallback->GetUnreadyRigidParticles_PT().Num() == 0);
 
@@ -161,7 +132,7 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 	SECTION("Spawn dynamic particle overlapping unready volume, with gravity")
 	{
 		// Make a volume
-		FSpatialReadinessVolume Handle = SpatialReadiness.AddReadinessVolume(UnitBounds, TEXT("Test Volume"));
+		FSpatialReadinessVolume Volume = SpatialReadiness.CreateVolume(UnitBounds, TEXT("Test Volume"));
 		AdvanceAndWait(Solver);
 		REQUIRE(SimCallback->GetUnreadyRigidParticles_PT().Num() == 0);
 
@@ -181,7 +152,7 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 
 		// Make a volume
 		FBox UnreadyBox(FVector(-1000, -1000, -10000), FVector(1000, 1000, 0));
-		FSpatialReadinessVolume Handle = SpatialReadiness.AddReadinessVolume(UnreadyBox, TEXT("Test Volume"));
+		FSpatialReadinessVolume Volume = SpatialReadiness.CreateVolume(UnreadyBox, TEXT("Test Volume"));
 		AdvanceAndWait(Solver);
 		REQUIRE(SimCallback->GetUnreadyRigidParticles_PT().Num() == 0);
 
@@ -203,9 +174,9 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 			REQUIRE(FrozenX0 == FrozenX1);
 		}
 
-		// Mark the volume handle as "ready" and advance again - the particle
+		// Mark the volume as "ready" and advance again - the particle
 		// should be removed from the list of unready particles
-		Handle.MarkReady();
+		Volume.MarkReady();
 		AdvanceAndWait(Solver);
 		REQUIRE(SimCallback->GetUnreadyRigidParticles_PT().Num() == 0);
 
@@ -215,5 +186,26 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 		const FVec3 FrozenX2 = BoxProxy->GetPhysicsThreadAPI()->X();
 		REQUIRE(FrozenX2.Z < FrozenX0.Z);
 	}
+
+	SECTION("Game thread query for readiness")
+	{
+		// Make a volume
+		FBox UnreadyBox(FVector(-100), FVector(100));
+		FSpatialReadinessVolume Volume = SpatialReadiness.CreateVolume(UnreadyBox, TEXT("Test Volume"));
+
+		// Make temp vars
+		TArray<int32> VolumeIndices;
+		bool bIsReady;
+
+		// Do a query which should intersect the unready area
+		bIsReady = SimCallback->QueryReadiness_GT(FBox(FVector(0), FVector(100)), VolumeIndices);
+		REQUIRE(!bIsReady);
+		REQUIRE(VolumeIndices.Num() == 1);
+		REQUIRE(VolumeIndices[0] == 0);
+
+		// Do a query which should not intersect the unready area
+		bIsReady = SimCallback->QueryReadiness_GT(FBox(FVector(200), FVector(300)), VolumeIndices);
+		REQUIRE(bIsReady);
+		REQUIRE(VolumeIndices.Num() == 0);
+	}
 }
-*/
