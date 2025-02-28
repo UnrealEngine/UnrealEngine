@@ -38,8 +38,7 @@ const TCHAR* FTechSoftInterface::GetVersion()
 #endif
 }
 
-#pragma optimize("", off)
-bool FTechSoftInterface::InitializeKernel(const TCHAR* InEnginePluginsPath)
+bool FTechSoftInterface::InitializeKernel(const TCHAR* InEngineDir)
 {
 #ifdef USE_TECHSOFT_SDK
 	if (bIsInitialize)
@@ -47,20 +46,15 @@ bool FTechSoftInterface::InitializeKernel(const TCHAR* InEnginePluginsPath)
 		return true;
 	}
 
-	FString EnginePluginsPath(InEnginePluginsPath);
-#ifndef CADKERNEL_DEV
-	if (EnginePluginsPath.IsEmpty())
+	FString EngineDir(InEngineDir);
+	if (EngineDir.IsEmpty())
 	{
-		EnginePluginsPath = FPaths::EnginePluginsDir();
+		EngineDir = FPaths::EngineDir();
 	}
-#endif
 
-#ifdef CADKERNEL_DEV
-	FString TechSoftDllPath = EnginePluginsPath;
-#else
-	FString TechSoftDllPath = FPaths::Combine(EnginePluginsPath, TEXT("Enterprise/DatasmithCADImporter"), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), TEXT("TechSoft"));
-#endif
-
+	static const TCHAR* ThirdPartyDir = TEXT("Binaries/ThirdParty/TechSoft");
+	
+	FString TechSoftDllPath = FPaths::Combine(EngineDir, ThirdPartyDir, FPlatformProcess::GetBinariesSubdirectory());
 	TechSoftDllPath = FPaths::ConvertRelativePathToFull(TechSoftDllPath);
 
 	if (A3DSDKLoadLibraryA(TCHAR_TO_UTF8(*TechSoftDllPath)))
@@ -86,7 +80,6 @@ bool FTechSoftInterface::InitializeKernel(const TCHAR* InEnginePluginsPath)
 #endif
 	return false;
 }
-#pragma optimize("", on)
 
 namespace TechSoftInterface
 {
@@ -467,9 +460,16 @@ A3DStatus ExportModelFileToPrcFile(const A3DAsmModelFile* ModelFile, const A3DRW
 double GetModelFileUnit(const A3DAsmModelFile* ModelFile)
 {
 	double FileUnit = 0.1;
-	if (A3DAsmModelFileGetUnit(ModelFile, &FileUnit) != A3DStatus::A3D_SUCCESS)
+	try
 	{
-		return 0.1;
+		if (A3DAsmModelFileGetUnit(ModelFile, &FileUnit) != A3DStatus::A3D_SUCCESS)
+		{
+			return 0.1;
+		}
+	}
+	catch (...)
+	{
+			return 0.1;
 	}
 	return FileUnit * 0.1;
 }

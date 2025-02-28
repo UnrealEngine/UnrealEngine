@@ -8,6 +8,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public CADInterfaces(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bEnableExceptions = true;
 			bLegalToDistributeObjectCode = true;
 			bUseUnity = false;
 
