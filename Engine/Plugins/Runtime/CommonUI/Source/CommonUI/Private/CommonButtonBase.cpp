@@ -1379,12 +1379,22 @@ void UCommonButtonBase::HandleFocusReceived()
 	}
 	OnFocusReceived().Broadcast();
 	BP_OnFocusReceived();
+
+	if (OnButtonBaseFocused.IsBound())
+	{
+		OnButtonBaseFocused.Broadcast(this);
+	}
 }
 
 void UCommonButtonBase::HandleFocusLost()
 {
 	OnFocusLost().Broadcast();
 	BP_OnFocusLost();
+
+	if (OnButtonBaseUnfocused.IsBound())
+	{
+		OnButtonBaseUnfocused.Broadcast(this);
+	}
 }
 
 void UCommonButtonBase::HandleButtonPressed()
