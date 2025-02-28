@@ -11,6 +11,7 @@ namespace UE::MVVM
 	class FBlueprintViewDesignerExtensionFactory;
 	class FClipboardExtension;
 	class FWidgetDragDropExtension;
+	class FWidgetContextMenuExtension;
 	class FMVVMListViewBaseExtensionCustomizationExtender;
 	class FMVVMPanelWidgetExtensionCustomizationExtender;
 	class FMVVMPropertyBindingExtension;
@@ -51,6 +52,7 @@ private:
 	TSharedPtr<UE::MVVM::FMVVMPropertyBindingExtension> PropertyBindingExtension;
 	TSharedPtr<UE::MVVM::FClipboardExtension> ClipboardExtension;
 	TSharedPtr<UE::MVVM::FWidgetDragDropExtension> DragDropExtension;
+	TSharedPtr<UE::MVVM::FWidgetContextMenuExtension> WidgetContextMenuCustomization;
 	TSharedPtr<UE::MVVM::FAssetTypeActions_ViewModelBlueprint> ViewModelBlueprintActions;
 	TSharedPtr<UE::MVVM::FMVVMListViewBaseExtensionCustomizationExtender> ListViewBaseCustomizationExtender;
 	TSharedPtr<UE::MVVM::FMVVMPanelWidgetExtensionCustomizationExtender> PanelWidgetCustomizationExtender;

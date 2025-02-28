@@ -8,6 +8,7 @@
 #include "IHasDesignerExtensibility.h"
 #include "IHasPropertyBindingExtensibility.h"
 #include "IHasWidgetDragDropExtensibility.h"
+#include "IHasWidgetContextMenuExtensibility.h"
 #include "UObject/TopLevelAssetPath.h"
 
 extern const FName UMGEditorAppIdentifier;
@@ -26,7 +27,8 @@ class IUMGEditorModule :
 	public IHasDesignerExtensibility,
 	public IHasPropertyBindingExtensibility,
 	public IHasClipboardExtensibility,
-	public IHasWidgetDragDropExtensibility
+	public IHasWidgetDragDropExtensibility,
+	public IHasWidgetContextMenuExtensibility
 {
 public:
 	virtual class FWidgetBlueprintCompiler* GetRegisteredCompiler() = 0;

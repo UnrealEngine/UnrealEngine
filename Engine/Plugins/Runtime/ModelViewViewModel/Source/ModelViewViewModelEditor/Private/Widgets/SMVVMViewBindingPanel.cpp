@@ -17,6 +17,7 @@
 
 #include "Customizations/MVVMConversionPathCustomization.h"
 #include "Customizations/MVVMPropertyPathCustomization.h"
+#include "Framework/MVVMBindingEditorHelper.h"
 #include "Hierarchy/HierarchyWidgetDragDropOp.h"
 #include "IStructureDetailsView.h"
 #include "PropertyEditorModule.h"
@@ -338,25 +339,11 @@ void SBindingsPanel::AddBindingToWidgetList(const TSet<FWidgetReference>& Widget
 
 			if (AddBindingMode == EAddBindingMode::Selected)
 			{
-				for (const FWidgetReference& WidgetReference : WidgetsToAddBinding)
+				TArray<FGuid> BindingIds;
+				if (FMVVMBindingEditorHelper::CreateWidgetBindings(MVVMExtensionPtr->GetWidgetBlueprint(), WidgetsToAddBinding, BindingIds))
 				{
-					if (WidgetReference.IsValid() && WidgetReference.GetTemplate())
-					{
-						FMVVMBlueprintViewBinding& Binding = EditorSubsystem->AddBinding(MVVMExtensionPtr->GetWidgetBlueprint());
-						FMVVMBlueprintPropertyPath Path;
-						if (WidgetReference.GetTemplate()->GetFName() == MVVMExtensionPtr->GetWidgetBlueprint()->GetFName())
-						{
-							Path.SetSelfContext();
-						}
-						else
-						{
-							Path.SetWidgetName(WidgetReference.GetTemplate()->GetFName());
-						}
-						EditorSubsystem->SetDestinationPathForBinding(MVVMExtensionPtr->GetWidgetBlueprint(), Binding, Path, false);
-						AddedBindingId = Binding.BindingId;
-
-						bBindingAdded = true;
-					}
+					bBindingAdded = true;
+					AddedBindingId = BindingIds.Last();
 				}
 			}
 
