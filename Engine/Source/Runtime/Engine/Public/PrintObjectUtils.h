@@ -9,6 +9,7 @@
 
 class UObject;
 class UStruct;
+class UClass;
 class FOutputDevice;
 
 /**
@@ -89,6 +90,15 @@ UE_INTERNAL void PrintObjectArchetype(UObject* Object, EPrintObjectFlag Flags = 
  * @param OutputDevice The output device to print to (can be NULL).
  */
 UE_INTERNAL void PrintObjectIDO(UObject* Object, EPrintObjectFlag Flags = EPrintObjectFlag::None, FOutputDevice* OutputDevice = nullptr);
+
+/**
+ * Outputs a class' Class Default Object.
+ *
+ * @param Class The class to use.
+ * @param Flags For specifying optional behaviors.
+ * @param OutputDevice The output device to print to (can be NULL).
+ */
+UE_INTERNAL void PrintClassDefaultObject(UClass* Class, EPrintObjectFlag Flags = EPrintObjectFlag::None, FOutputDevice* OutputDevice = nullptr);
 
 } // namespace UE
 
