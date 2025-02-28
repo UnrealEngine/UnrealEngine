@@ -266,7 +266,8 @@ namespace uba
 		UnorderedMap<u32, ActiveFile> m_activeFiles;
 
 		Futex m_virtualSourceFilesLock;
-		UnorderedMap<StringKey, FileMappingHandle> m_virtualSourceFiles;
+		struct VirtualSourceFile { FileMappingHandle mappingHandle; u64 size; };
+		UnorderedMap<StringKey, VirtualSourceFile> m_virtualSourceFiles;
 
 		ReaderWriterLock m_rootsLookupLock;
 		UnorderedMap<RootsHandle, RootsEntry> m_rootsLookup;
