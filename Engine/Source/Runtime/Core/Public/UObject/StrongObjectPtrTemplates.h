@@ -27,7 +27,7 @@ class TStrongObjectPtr
 public:
 	using ElementType = ObjectType;
 
-	TStrongObjectPtr(TStrongObjectPtr&& InOther)
+	[[nodiscard]] TStrongObjectPtr(TStrongObjectPtr&& InOther)
 	{
 		Reset();
 		Object = InOther.Object;
@@ -50,18 +50,18 @@ public:
 		Reset();
 	}
 
-	FORCEINLINE_DEBUGGABLE TStrongObjectPtr(TYPE_OF_NULLPTR = nullptr)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TStrongObjectPtr(TYPE_OF_NULLPTR = nullptr)
 	{
 		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "TStrongObjectPtr can only be constructed with UObject types");
 	}
 
-	FORCEINLINE_DEBUGGABLE explicit TStrongObjectPtr(ObjectType* InObject)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE explicit TStrongObjectPtr(ObjectType* InObject)
 	{
 		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "TStrongObjectPtr can only be constructed with UObject types");
 		Reset(InObject);
 	}
 
-	FORCEINLINE_DEBUGGABLE TStrongObjectPtr(const TStrongObjectPtr& InOther)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TStrongObjectPtr(const TStrongObjectPtr& InOther)
 	{
 		Reset(InOther.Get());
 	}
@@ -71,7 +71,7 @@ public:
 		typename OtherReferencerNameProvider
 		UE_REQUIRES(std::is_convertible_v<OtherObjectType*, ObjectType*>)
 	>
-	FORCEINLINE_DEBUGGABLE TStrongObjectPtr(const TStrongObjectPtr<OtherObjectType, OtherReferencerNameProvider>& InOther)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TStrongObjectPtr(const TStrongObjectPtr<OtherObjectType, OtherReferencerNameProvider>& InOther)
 	{
 		Reset(InOther.Get());
 	}
@@ -93,29 +93,29 @@ public:
 		return *this;
 	}
 
-	FORCEINLINE_DEBUGGABLE ObjectType& operator*() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE ObjectType& operator*() const
 	{
 		check(IsValid());
 		return *(ObjectType*)Get();
 	}
 
-	FORCEINLINE_DEBUGGABLE ObjectType* operator->() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE ObjectType* operator->() const
 	{
 		check(IsValid());
 		return (ObjectType*)Get();
 	}
 
-	FORCEINLINE_DEBUGGABLE bool IsValid() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE bool IsValid() const
 	{
 		return Object != nullptr;
 	}
 
-	FORCEINLINE_DEBUGGABLE explicit operator bool() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE explicit operator bool() const
 	{
 		return IsValid();
 	}
 
-	FORCEINLINE_DEBUGGABLE ObjectType* Get() const
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE ObjectType* Get() const
 	{
 		return (ObjectType*)Object;
 	}

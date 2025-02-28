@@ -21,7 +21,7 @@ class TNonNullSubclassOf : public TSubclassOf<T>
 
 public:
 	/** Default Constructor, defaults to null */
-	FORCEINLINE TNonNullSubclassOf(EDefaultConstructNonNullSubclassOf)
+	[[nodiscard]] FORCEINLINE TNonNullSubclassOf(EDefaultConstructNonNullSubclassOf)
 		: Super(nullptr)
 	{
 	}
@@ -30,7 +30,7 @@ public:
 	template <
 		typename PtrType
 		UE_REQUIRES(std::is_same_v<PtrType, UClass> || std::is_same_v<PtrType, FFieldClass>)>
-	FORCEINLINE TNonNullSubclassOf(PtrType* From)
+	[[nodiscard]] FORCEINLINE TNonNullSubclassOf(PtrType* From)
 		: Super(From)
 	{
 		checkf(From, TEXT("Initializing TNonNullSubclassOf with null"));
@@ -41,7 +41,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U*, T*>)
 	>
-	FORCEINLINE TNonNullSubclassOf(const TSubclassOf<U>& From)
+	[[nodiscard]] FORCEINLINE TNonNullSubclassOf(const TSubclassOf<U>& From)
 		: Super(From)
 	{
 	}
@@ -73,11 +73,12 @@ public:
 	///////////////////////////////////////////////////////////
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = TNonNullSubclassOf;
-	FORCEINLINE explicit TNonNullSubclassOf(FIntrusiveUnsetOptionalState)
+	[[nodiscard]] FORCEINLINE explicit TNonNullSubclassOf(FIntrusiveUnsetOptionalState)
 		: Super(nullptr)
 	{
 	}
-	FORCEINLINE bool operator==(FIntrusiveUnsetOptionalState) const
+	
+	[[nodiscard]] FORCEINLINE bool operator==(FIntrusiveUnsetOptionalState) const
 	{
 		return Super::Get() == nullptr;
 	}

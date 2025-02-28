@@ -32,15 +32,15 @@ private:
 	friend class TSubclassOfField;
 
 public:
-	TSubclassOfField() = default;
-	TSubclassOfField(TSubclassOfField&&) = default;
-	TSubclassOfField(const TSubclassOfField&) = default;
+	[[nodiscard]] TSubclassOfField() = default;
+	[[nodiscard]] TSubclassOfField(TSubclassOfField&&) = default;
+	[[nodiscard]] TSubclassOfField(const TSubclassOfField&) = default;
 	TSubclassOfField& operator=(TSubclassOfField&&) = default;
 	TSubclassOfField& operator=(const TSubclassOfField&) = default;
 	~TSubclassOfField() = default;
 
 	/** Constructor that takes a FFieldClass*. */
-	FORCEINLINE TSubclassOfField(FFieldClass* From)
+	[[nodiscard]] FORCEINLINE TSubclassOfField(FFieldClass* From)
 		: Class(From)
 	{
 	}
@@ -53,7 +53,7 @@ public:
 			std::is_convertible_v<U, FFieldClass*>
 		)
 	>
-	FORCEINLINE TSubclassOfField(U&& From)
+	[[nodiscard]] FORCEINLINE TSubclassOfField(U&& From)
 		: Class(From)
 	{
 	}
@@ -63,7 +63,7 @@ public:
 		typename OtherT
 		UE_REQUIRES(std::is_convertible_v<OtherT*, T*>)
 	>
-	FORCEINLINE TSubclassOfField(const TSubclassOfField<OtherT>& Other)
+	[[nodiscard]] FORCEINLINE TSubclassOfField(const TSubclassOfField<OtherT>& Other)
 		: Class(Other.Class)
 	{
 	}
@@ -101,7 +101,7 @@ public:
 	}
 
 	/** Dereference back into a FFieldClass*, does runtime type checking. */
-	FORCEINLINE FFieldClass* operator*() const
+	[[nodiscard]] FORCEINLINE FFieldClass* operator*() const
 	{
 		if (!Class || !Class->IsChildOf(T::StaticClass()))
 		{
@@ -111,19 +111,19 @@ public:
 	}
 
 	/** Dereference back into a FFieldClass*, does runtime type checking. */
-	FORCEINLINE FFieldClass* Get() const
+	[[nodiscard]] FORCEINLINE FFieldClass* Get() const
 	{
 		return **this;
 	}
 
 	/** Dereference back into a FFieldClass*, does runtime type checking. */
-	FORCEINLINE FFieldClass* operator->() const
+	[[nodiscard]] FORCEINLINE FFieldClass* operator->() const
 	{
 		return **this;
 	}
 
 	/** Implicit conversion to FFieldClass*, does runtime type checking. */
-	FORCEINLINE operator FFieldClass*() const
+	[[nodiscard]] FORCEINLINE operator FFieldClass*() const
 	{
 		return **this;
 	}
@@ -133,7 +133,7 @@ public:
 	 *
 	 * @return the CDO, or null if class is null
 	 */
-	FORCEINLINE T* GetDefaultObject() const
+	[[nodiscard]] FORCEINLINE T* GetDefaultObject() const
 	{
 		FField* Result = nullptr;
 		if (Class)
@@ -149,7 +149,7 @@ public:
 		Ar << Class;
 	}
 
-	friend uint32 GetTypeHash(const TSubclassOfField& SubclassOf)
+	[[nodiscard]] friend uint32 GetTypeHash(const TSubclassOfField& SubclassOf)
 	{
 		return GetTypeHash(SubclassOf.Class);
 	}

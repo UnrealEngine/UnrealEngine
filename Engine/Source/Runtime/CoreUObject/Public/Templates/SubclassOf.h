@@ -35,15 +35,15 @@ private:
 public:
 	using ElementType = T;
 
-	TSubclassOf() = default;
-	TSubclassOf(TSubclassOf&&) = default;
-	TSubclassOf(const TSubclassOf&) = default;
+	[[nodiscard]] TSubclassOf() = default;
+	[[nodiscard]] TSubclassOf(TSubclassOf&&) = default;
+	[[nodiscard]] TSubclassOf(const TSubclassOf&) = default;
 	TSubclassOf& operator=(TSubclassOf&&) = default;
 	TSubclassOf& operator=(const TSubclassOf&) = default;
 	~TSubclassOf() = default;
 
 	/** Constructor that takes a UClass*. */
-	FORCEINLINE TSubclassOf(UClass* From)
+	[[nodiscard]] FORCEINLINE TSubclassOf(UClass* From)
 		: Class(From)
 	{
 	}
@@ -56,7 +56,7 @@ public:
 			std::is_convertible_v<U, UClass*>
 		)
 	>
-	FORCEINLINE TSubclassOf(U&& From)
+	[[nodiscard]] FORCEINLINE TSubclassOf(U&& From)
 		: Class(From)
 	{
 	}
@@ -66,7 +66,7 @@ public:
 		typename OtherT
 		UE_REQUIRES(std::is_convertible_v<OtherT*, T*>)
 	>
-	FORCEINLINE TSubclassOf(const TSubclassOf<OtherT>& Other)
+	[[nodiscard]] FORCEINLINE TSubclassOf(const TSubclassOf<OtherT>& Other)
 		: Class(Other.Class)
 	{
 		IWYU_MARKUP_IMPLICIT_CAST(OtherT, T);
@@ -106,7 +106,7 @@ public:
 	}
 
 	/** Dereference back into a UClass*, does runtime type checking. */
-	FORCEINLINE UClass* operator*() const
+	[[nodiscard]] FORCEINLINE UClass* operator*() const
 	{
 		if (!Class || !Class->IsChildOf(T::StaticClass()))
 		{
@@ -116,19 +116,19 @@ public:
 	}
 
 	/** Dereference back into a UClass*, does runtime type checking. */
-	FORCEINLINE UClass* Get() const
+	[[nodiscard]] FORCEINLINE UClass* Get() const
 	{
 		return **this;
 	}
 
 	/** Dereference back into a UClass*, does runtime type checking. */
-	FORCEINLINE UClass* operator->() const
+	[[nodiscard]] FORCEINLINE UClass* operator->() const
 	{
 		return **this;
 	}
 
 	/** Implicit conversion to UClass*, does runtime type checking. */
-	FORCEINLINE operator UClass*() const
+	[[nodiscard]] FORCEINLINE operator UClass*() const
 	{
 		return **this;
 	}
@@ -138,7 +138,7 @@ public:
 	 *
 	 * @return the CDO, or null if class is null
 	 */
-	FORCEINLINE T* GetDefaultObject() const
+	[[nodiscard]] FORCEINLINE T* GetDefaultObject() const
 	{
 		UObject* Result = nullptr;
 		if (Class)
@@ -164,7 +164,7 @@ public:
 		return GetTypeHash(SubclassOf.Class);
 	}
 
-	TObjectPtr<UClass>& GetGCPtr()
+	[[nodiscard]] TObjectPtr<UClass>& GetGCPtr()
 	{
 		return Class;
 	}
@@ -172,7 +172,7 @@ public:
 #if DO_CHECK
 	// This is a DEVELOPMENT ONLY debugging function and should not be relied upon. Client
 	// systems should never require unsafe access to the referenced UClass
-	UClass* DebugAccessRawClassPtr() const
+	[[nodiscard]] UClass* DebugAccessRawClassPtr() const
 	{
 		return Class;
 	}

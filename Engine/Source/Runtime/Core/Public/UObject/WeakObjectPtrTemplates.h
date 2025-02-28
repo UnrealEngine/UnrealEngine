@@ -36,15 +36,15 @@ struct TWeakObjectPtr
 public:
 	using ElementType = T;
 	
-	TWeakObjectPtr() = default;
-	TWeakObjectPtr(const TWeakObjectPtr&) = default;
+	[[nodiscard]] TWeakObjectPtr() = default;
+	[[nodiscard]] TWeakObjectPtr(const TWeakObjectPtr&) = default;
 	TWeakObjectPtr& operator=(const TWeakObjectPtr&) = default;
 	~TWeakObjectPtr() = default;
 
 	/**
 	 * Construct from a null pointer
 	 */
-	FORCEINLINE TWeakObjectPtr(TYPE_OF_NULLPTR) :
+	[[nodiscard]] FORCEINLINE TWeakObjectPtr(TYPE_OF_NULLPTR) :
 		WeakPtr((UObject*)nullptr)
 	{
 	}
@@ -57,7 +57,7 @@ public:
 		typename U
 		UE_REQUIRES(std::is_convertible_v<U, T*>)
 	>
-	FORCEINLINE TWeakObjectPtr(U Object) :
+	[[nodiscard]] FORCEINLINE TWeakObjectPtr(U Object) :
 		WeakPtr((const UObject*)Object)
 	{
 		// This static assert is in here rather than in the body of the class because we want
@@ -73,7 +73,7 @@ public:
 		typename OtherT
 		UE_REQUIRES(std::is_convertible_v<OtherT*, T*>)
 	>
-	FORCEINLINE TWeakObjectPtr(const TWeakObjectPtr<OtherT, TWeakObjectPtrBase>& Other) :
+	[[nodiscard]] FORCEINLINE TWeakObjectPtr(const TWeakObjectPtr<OtherT, TWeakObjectPtrBase>& Other) :
 		WeakPtr(Other.WeakPtr) // we do a C-style cast to private base here to avoid clang 3.6.0 compilation problems with friend declarations
 	{
 	}
@@ -128,7 +128,7 @@ public:
 	 * @param bEvenIfPendingKill if this is true, pendingkill objects are considered valid
 	 * @return nullptr if this object is gone or the weak pointer is explicitly null, otherwise a valid uobject pointer
 	 */
-	FORCEINLINE T* Get(bool bEvenIfPendingKill) const
+	[[nodiscard]] FORCEINLINE T* Get(bool bEvenIfPendingKill) const
 	{
 		return (T*)WeakPtr.Get(bEvenIfPendingKill);
 	}
@@ -136,7 +136,7 @@ public:
 	/**  
 	 * Dereference the weak pointer. This is an optimized version implying bEvenIfPendingKill=false.
 	 */
-	FORCEINLINE T* Get(/*bool bEvenIfPendingKill = false*/) const
+	[[nodiscard]] FORCEINLINE T* Get(/*bool bEvenIfPendingKill = false*/) const
 	{
 		return (T*)WeakPtr.Get();
 	}
@@ -146,7 +146,7 @@ public:
 	 * @param bEvenIfPendingKill if this is true, pendingkill objects are considered valid
 	 * @return nullptr if this object is gone or the weak pointer is explicitly null, otherwise a valid uobject pointer
 	 */
-	FORCEINLINE TStrongObjectPtr<T> Pin(bool bEvenIfPendingKill) const
+	[[nodiscard]] FORCEINLINE TStrongObjectPtr<T> Pin(bool bEvenIfPendingKill) const
 	{
 		TStrongObjectPtr<T> StrongPtr;
 		StrongPtr.Attach((T*)WeakPtr.Pin(bEvenIfPendingKill).Detach());
@@ -156,7 +156,7 @@ public:
 	/**
 	 * Pin the weak pointer as a strong ptr. This is an optimized version implying bEvenIfPendingKill=false.
 	 */
-	FORCEINLINE TStrongObjectPtr<T> Pin(/*bool bEvenIfPendingKill = false*/) const
+	[[nodiscard]] FORCEINLINE TStrongObjectPtr<T> Pin(/*bool bEvenIfPendingKill = false*/) const
 	{
 		TStrongObjectPtr<T> StrongPtr;
 		StrongPtr.Attach((T*)WeakPtr.Pin().Detach());
@@ -169,7 +169,7 @@ public:
 	* @param bEvenIfPendingKill if this is true, pendingkill objects are considered valid
 	* @return nullptr if this object is gone or the weak pointer is explicitly null, otherwise a valid uobject pointer
 	*/
-	FORCEINLINE TStrongObjectPtr<T> TryPin(bool& bOutPinValid, bool bEvenIfPendingKill) const
+	[[nodiscard]] FORCEINLINE TStrongObjectPtr<T> TryPin(bool& bOutPinValid, bool bEvenIfPendingKill) const
 	{
 		TStrongObjectPtr<T> StrongPtr;
 		StrongPtr.Attach((T*)WeakPtr.TryPin(bOutPinValid, bEvenIfPendingKill).Detach());
@@ -179,13 +179,13 @@ public:
 	/**
 	 * Pin the weak pointer as a strong ptr. This is an optimized version implying bEvenIfPendingKill=false.
 	 */
-	FORCEINLINE TStrongObjectPtr<T> TryPin(bool& bOutPinValid /*, bool bEvenIfPendingKill = false */ ) const
+	[[nodiscard]] FORCEINLINE TStrongObjectPtr<T> TryPin(bool& bOutPinValid /*, bool bEvenIfPendingKill = false */ ) const
 	{
 		return TryPin(bOutPinValid, false);
 	}
 
 	/** Deferences the weak pointer even if its marked RF_Unreachable. This is needed to resolve weak pointers during GC (such as ::AddReferenceObjects) */
-	FORCEINLINE T* GetEvenIfUnreachable() const
+	[[nodiscard]] FORCEINLINE T* GetEvenIfUnreachable() const
 	{
 		return (T*)WeakPtr.GetEvenIfUnreachable();
 	}
@@ -193,7 +193,7 @@ public:
 	/**  
 	 * Dereference the weak pointer
 	 */
-	FORCEINLINE T& operator*() const
+	[[nodiscard]] FORCEINLINE T& operator*() const
 	{
 		return *Get();
 	}
@@ -201,7 +201,7 @@ public:
 	/**  
 	 * Dereference the weak pointer
 	 */
-	FORCEINLINE T* operator->() const
+	[[nodiscard]] FORCEINLINE T* operator->() const
 	{
 		return Get();
 	}
@@ -228,7 +228,7 @@ public:
 	 *							due to the presence of the Unreachable flag.
 	 * @return true if Get() would return a valid non-null pointer
 	 */
-	FORCEINLINE bool IsValid(bool bEvenIfPendingKill, bool bThreadsafeTest = false) const
+	[[nodiscard]] FORCEINLINE bool IsValid(bool bEvenIfPendingKill, bool bThreadsafeTest = false) const
 	{
 		return WeakPtr.IsValid(bEvenIfPendingKill, bThreadsafeTest);
 	}
@@ -240,7 +240,7 @@ public:
 	 * due to the Unreachable flag being set. (see bThreadsafeTest above)
 	 * @return true if Get() would return a valid non-null pointer
 	 */
-	FORCEINLINE bool IsValid(/*bool bEvenIfPendingKill = false, bool bThreadsafeTest = false*/) const
+	[[nodiscard]] FORCEINLINE bool IsValid(/*bool bEvenIfPendingKill = false, bool bThreadsafeTest = false*/) const
 	{
 		return WeakPtr.IsValid();
 	}
@@ -251,7 +251,7 @@ public:
 	 * @param bThreadsafeTest set it to true when testing outside of Game Thread. Results in false if WeakObjPtr point to an existing object (no flags checked)
 	 * @return true if this used to point at a real object but no longer does.
 	 */
-	FORCEINLINE bool IsStale(bool bIncludingIfPendingKill = true, bool bThreadsafeTest = false) const
+	[[nodiscard]] FORCEINLINE bool IsStale(bool bIncludingIfPendingKill = true, bool bThreadsafeTest = false) const
 	{
 		return WeakPtr.IsStale(bIncludingIfPendingKill, bThreadsafeTest);
 	}
@@ -260,7 +260,7 @@ public:
 	 * Returns true if this pointer was explicitly assigned to null, was reset, or was never initialized.
 	 * If this returns true, IsValid() and IsStale() will both return false.
 	 */
-	FORCEINLINE bool IsExplicitlyNull() const
+	[[nodiscard]] FORCEINLINE bool IsExplicitlyNull() const
 	{
 		return WeakPtr.IsExplicitlyNull();
 	}
@@ -269,7 +269,7 @@ public:
 	 * Returns true if two weak pointers were originally set to the same object, even if they are now stale
 	 * @param Other weak pointer to compare to
 	 */
-	FORCEINLINE bool HasSameIndexAndSerialNumber(const TWeakObjectPtr& Other) const
+	[[nodiscard]] FORCEINLINE bool HasSameIndexAndSerialNumber(const TWeakObjectPtr& Other) const
 	{
 		return WeakPtr.HasSameIndexAndSerialNumber(Other.WeakPtr);
 	}
@@ -282,7 +282,7 @@ public:
 		typename OtherT
 		UE_REQUIRES(UE_REQUIRES_EXPR((T*)nullptr == (OtherT*)nullptr))
 	>
-	FORCEINLINE bool HasSameIndexAndSerialNumber(const TWeakObjectPtr<OtherT, TWeakObjectPtrBase>& Other) const
+	[[nodiscard]] FORCEINLINE bool HasSameIndexAndSerialNumber(const TWeakObjectPtr<OtherT, TWeakObjectPtrBase>& Other) const
 	{
 		return WeakPtr.HasSameIndexAndSerialNumber(Other.WeakPtr);
 	}
@@ -294,7 +294,7 @@ public:
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
-	FORCEINLINE bool IsRemote() const
+	[[nodiscard]] FORCEINLINE bool IsRemote() const
 	{
 		return WeakPtr.IsRemote();
 	}
@@ -308,7 +308,7 @@ public:
 	}
 
 	/** Hash function. */
-	FORCEINLINE uint32 GetWeakPtrTypeHash() const
+	[[nodiscard]] FORCEINLINE uint32 GetWeakPtrTypeHash() const
 	{
 		return WeakPtr.GetTypeHash();
 	}
@@ -319,19 +319,19 @@ public:
 	 * @param Other weak pointer to compare to
 	 */
 	template <typename RhsT, typename = decltype((T*)nullptr == (RhsT*)nullptr)>
-	FORCENOINLINE bool operator==(const TWeakObjectPtr<RhsT, TWeakObjectPtrBase>& Rhs) const
+	[[nodiscard]] FORCENOINLINE bool operator==(const TWeakObjectPtr<RhsT, TWeakObjectPtrBase>& Rhs) const
 	{
 		return WeakPtr == Rhs.WeakPtr;
 	}
 
 	template <typename RhsT, typename = decltype((T*)nullptr == (RhsT*)nullptr)>
-	FORCENOINLINE bool operator==(const RhsT* Rhs) const
+	[[nodiscard]] FORCENOINLINE bool operator==(const RhsT* Rhs) const
 	{
 		// NOTE: this constructs a TWeakObjectPtrBase, which has some amount of overhead, so this may not be an efficient operation
 		return WeakPtr == TWeakObjectPtrBase(Rhs);
 	}
 
-	FORCENOINLINE bool operator==(TYPE_OF_NULLPTR) const
+	[[nodiscard]] FORCENOINLINE bool operator==(TYPE_OF_NULLPTR) const
 	{
 		return !IsValid();
 	}
@@ -342,18 +342,18 @@ public:
 	 * @param Other weak pointer to compare to
 	 */
 	template <typename RhsT, typename = decltype((T*)nullptr != (RhsT*)nullptr)>
-	FORCEINLINE bool operator!=(const TWeakObjectPtr<RhsT, TWeakObjectPtrBase>& Rhs) const
+	[[nodiscard]] FORCEINLINE bool operator!=(const TWeakObjectPtr<RhsT, TWeakObjectPtrBase>& Rhs) const
 	{
 		return !(*this == Rhs);
 	}
 
 	template <typename RhsT, typename = decltype((T*)nullptr != (RhsT*)nullptr)>
-	FORCEINLINE bool operator!=(const RhsT* Rhs) const
+	[[nodiscard]] FORCEINLINE bool operator!=(const RhsT* Rhs) const
 	{
 		return !(*this == Rhs);
 	}
 
-	FORCEINLINE bool operator!=(TYPE_OF_NULLPTR) const
+	[[nodiscard]] FORCEINLINE bool operator!=(TYPE_OF_NULLPTR) const
 	{
 		return !(*this == nullptr);
 	}
@@ -381,12 +381,12 @@ TWeakObjectPtr(const TWeakObjectPtr<T>&) -> TWeakObjectPtr<T>;
  * @param Other weak pointer to compare to
  */
 template <typename LhsT, typename RhsT, typename OtherTWeakObjectPtrBase, typename = decltype((LhsT*)nullptr == (RhsT*)nullptr)>
-FORCEINLINE bool operator==(const LhsT* Lhs, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
+[[nodiscard]] FORCEINLINE bool operator==(const LhsT* Lhs, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
 {
 	return Rhs == Lhs;
 }
 template <typename RhsT, typename OtherTWeakObjectPtrBase>
-FORCEINLINE bool operator==(TYPE_OF_NULLPTR, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
+[[nodiscard]] FORCEINLINE bool operator==(TYPE_OF_NULLPTR, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
 {
 	return Rhs == nullptr;
 }
@@ -396,12 +396,12 @@ FORCEINLINE bool operator==(TYPE_OF_NULLPTR, const TWeakObjectPtr<RhsT, OtherTWe
  * @param Other weak pointer to compare to
  */
 template <typename LhsT, typename RhsT, typename OtherTWeakObjectPtrBase, typename = decltype((LhsT*)nullptr != (RhsT*)nullptr)>
-FORCEINLINE bool operator!=(const LhsT* Lhs, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
+[[nodiscard]] FORCEINLINE bool operator!=(const LhsT* Lhs, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
 {
 	return !(Rhs == Lhs);
 }
 template <typename RhsT, typename OtherTWeakObjectPtrBase>
-FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
+[[nodiscard]] FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, const TWeakObjectPtr<RhsT, OtherTWeakObjectPtrBase>& Rhs)
 {
 	return !(Rhs == nullptr);
 }
@@ -409,7 +409,7 @@ FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, const TWeakObjectPtr<RhsT, OtherTWe
 
 // Helper function which deduces the type of the initializer
 template <typename T>
-FORCEINLINE TWeakObjectPtr<T> MakeWeakObjectPtr(T* Ptr)
+[[nodiscard]] FORCEINLINE TWeakObjectPtr<T> MakeWeakObjectPtr(T* Ptr)
 {
 	return TWeakObjectPtr<T>(Ptr);
 }
@@ -491,7 +491,7 @@ void CopyToWeakArray(DestArrayType& Dest, const SourceArrayType& Src)
 
 /** Hash function. */
 template <typename T>
-FORCEINLINE uint32 GetTypeHash(const TWeakObjectPtr<T>& WeakObjectPtr)
+[[nodiscard]] FORCEINLINE uint32 GetTypeHash(const TWeakObjectPtr<T>& WeakObjectPtr)
 {
 	return WeakObjectPtr.GetWeakPtrTypeHash();
 }
