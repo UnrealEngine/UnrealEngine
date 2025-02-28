@@ -31,6 +31,16 @@ void FDataHierarchyEditorStyle::Shutdown()
 
 void FDataHierarchyEditorStyle::InitDataHierarchyEditor()
 {
+	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
+
+	const FSlateColor SelectorColor = FAppStyle::GetSlateColor("SelectorColor");
+	const FSlateColor SelectionColor = FAppStyle::GetSlateColor("SelectionColor");
+	const FSlateColor SelectionColor_Inactive = FAppStyle::GetSlateColor("SelectionColor_Inactive");
+	
+	Set("HierarchyEditor.Drop.Section.Left", new CORE_BOX_BRUSH("Common/DropZoneIndicator_Above", FMargin(10.0f / 16.0f, 10.0f / 16.0f, 0.f, 0.f), SelectionColor));
+	Set("HierarchyEditor.Drop.Section.Onto", new CORE_BOX_BRUSH("Common/DropZoneIndicator_Onto", FMargin(4.0f / 16.0f), SelectionColor));
+	Set("HierarchyEditor.Drop.Section.Below", new CORE_BOX_BRUSH("Common/DropZoneIndicator_Below", FMargin(10.0f / 16.0f, 0.f, 0.f, 10.0f / 16.0f), SelectionColor));
+	
 	const FTextBlockStyle NormalText = FAppStyle::GetWidgetStyle<FTextBlockStyle>("NormalText");
 	FSlateFontInfo CategoryFont = FAppStyle::Get().GetFontStyle(TEXT("DetailsView.CategoryFontStyle"));
 	CategoryFont.Size = 11;
@@ -50,9 +60,6 @@ void FDataHierarchyEditorStyle::InitDataHierarchyEditor()
 	Set("HierarchyEditor.CategoryTextBlock", CategoryText);
 	Set("HierarchyEditor.Category", HierarchyCategoryTextStyle);
 
-	Set("HierarchyEditor.Stack.DropTarget.BorderVertical", new IMAGE_BRUSH("Icons/StackDropTargetBorder_Vertical", FVector2D(2, 8), FLinearColor::White, ESlateBrushTileType::Vertical));
-	Set("HierarchyEditor.Stack.DropTarget.BorderHorizontal", new IMAGE_BRUSH("Icons/StackDropTargetBorder_Horizontal", FVector2D(8, 2), FLinearColor::White, ESlateBrushTileType::Horizontal));
-
 	FButtonStyle SimpleButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton");
 	FButtonStyle ButtonStyle = FButtonStyle(SimpleButtonStyle)
 		.SetNormalForeground(FStyleColors::Foreground)
@@ -63,10 +70,7 @@ void FDataHierarchyEditorStyle::InitDataHierarchyEditor()
 		.SetPressedPadding(FMargin(8.f, 3.f, 8.f, 1.f));
 
 	Set("HierarchyEditor.ButtonStyle", ButtonStyle);
-
-	const FSlateColor SelectorColor = FAppStyle::GetSlateColor("SelectorColor");
-	const FSlateColor SelectionColor = FAppStyle::GetSlateColor("SelectionColor");
-	const FSlateColor SelectionColor_Inactive = FAppStyle::GetSlateColor("SelectionColor_Inactive");
+	
 	FLinearColor HighlightColor = FLinearColor(0.068f, 0.068f, 0.068f);
 	
 	Set("HierarchyEditor.Color.Highlight", HighlightColor);
@@ -83,9 +87,9 @@ void FDataHierarchyEditorStyle::InitDataHierarchyEditor()
 		.SetInactiveHoveredBrush( CORE_IMAGE_BRUSH( "Common/Selection", CoreStyleConstants::Icon8x8, SelectionColor_Inactive))
 		.SetActiveHighlightedBrush( CORE_IMAGE_BRUSH("Common/Selection", CoreStyleConstants::Icon8x8, HighlightColor))
 		.SetInactiveHighlightedBrush( CORE_IMAGE_BRUSH("Common/Selection", CoreStyleConstants::Icon8x8, HighlightColor))
-		.SetDropIndicator_Above(CORE_BOX_BRUSH("Common/DropZoneIndicator_Above", FMargin(10.0f / 16.0f, 10.0f / 16.0f, 0, 0), FStarshipCoreStyle::GetCoreStyle().GetSlateColor("SelectorColor")))
-		.SetDropIndicator_Onto(CORE_BOX_BRUSH("Common/DropZoneIndicator_Onto", FMargin(4.0f / 16.0f), FStarshipCoreStyle::GetCoreStyle().GetSlateColor("SelectorColor")))
-		.SetDropIndicator_Below(CORE_BOX_BRUSH("Common/DropZoneIndicator_Below", FMargin(10.0f / 16.0f, 0, 0, 10.0f / 16.0f), FStarshipCoreStyle::GetCoreStyle().GetSlateColor("SelectorColor")));
+		.SetDropIndicator_Above(CORE_BOX_BRUSH("Common/DropZoneIndicator_Above", FMargin(10.0f / 16.0f, 10.0f / 16.0f, 0, 0), SelectionColor))
+		.SetDropIndicator_Onto(CORE_BOX_BRUSH("Common/DropZoneIndicator_Onto", FMargin(4.0f / 16.0f), SelectionColor))
+		.SetDropIndicator_Below(CORE_BOX_BRUSH("Common/DropZoneIndicator_Below", FMargin(10.0f / 16.0f, 0, 0, 10.0f / 16.0f), SelectionColor));
 	
 	Set("HierarchyEditor.Row.Category", HierarchyEditorCategoryRowStyle);
 	
@@ -94,12 +98,11 @@ void FDataHierarchyEditorStyle::InitDataHierarchyEditor()
 	HierarchyEditorCategoryStyle.TextStyle.SetFontSize(10.f);
 	Set("HierarchyEditor.CategoryTextStyle", HierarchyEditorCategoryStyle);
 	
-	Set("HierarchyEditor.RootDropIcon", new IMAGE_BRUSH_SVG("Starship/Common/caret-down", CoreStyleConstants::Icon20x20));
+	Set("HierarchyEditor.RootDropIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/caret-down", CoreStyleConstants::Icon20x20));
 }
 
 FDataHierarchyEditorStyle::FDataHierarchyEditorStyle() : FSlateStyleSet("DataHierarchyEditorStyle")
 {
-	SetContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 	InitDataHierarchyEditor();
 }
 

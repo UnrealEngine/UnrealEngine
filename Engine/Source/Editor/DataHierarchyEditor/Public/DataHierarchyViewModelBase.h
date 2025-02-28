@@ -461,6 +461,7 @@ public:
 	/** Hierarchy items reflect the already edited hierarchy. This should generally be constructed from persistent serialized data. */
 	const TArray<TSharedPtr<FHierarchyElementViewModel>>& GetHierarchyItems() const;
 
+	TSharedPtr<struct FHierarchySectionViewModel> GetDefaultHierarchySectionViewModel() const { return DefaultHierarchySectionViewModel; }
 public:
 	/** The hierarchy root the widget is editing. This should point to persistent data stored somewhere else as the serialized root of the hierarchy. */
 	virtual UHierarchyRoot* GetHierarchyRoot() const PURE_VIRTUAL(UDataHierarchyViewModelBase::GetHierarchyRoot, return nullptr;);
@@ -571,6 +572,7 @@ protected:
 	
 	TSharedPtr<struct FHierarchyRootViewModel> HierarchyRootViewModel;
 
+	TSharedPtr<FHierarchySectionViewModel> DefaultHierarchySectionViewModel;
 	TWeakPtr<struct FHierarchySectionViewModel> ActiveHierarchySection;
 
 	TSharedPtr<FUICommandList> Commands;
@@ -889,29 +891,41 @@ private:
 
 struct DATAHIERARCHYEDITOR_API FHierarchySectionViewModel : FHierarchyElementViewModel
 {
-	FHierarchySectionViewModel(UHierarchySection* InItem, TSharedRef<FHierarchyRootViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InItem, InParent, InHierarchyViewModel, InParent->IsForHierarchy()) {}
+	FHierarchySectionViewModel(UHierarchySection* InItem, TSharedRef<FHierarchyRootViewModel> InParent, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel) : FHierarchyElementViewModel(InItem, InParent, InHierarchyViewModel, InParent->IsForHierarchy())
+	{
+		if(bIsForHierarchy == false)
+		{
+			SetDropDisallowed(true);
+		}
+	}
 	
 	virtual ~FHierarchySectionViewModel() override {}
 
-	void SetSectionName(FName InSectionName) const { Cast<UHierarchySection>(Element)->SetSectionName(InSectionName); }
-	FName GetSectionName() const { return Cast<UHierarchySection>(Element)->GetSectionName(); }
+	virtual FString ToString() const override;
 	
-	void SetSectionNameAsText(const FText& Text) const { Cast<UHierarchySection>(Element)->SetSectionNameAsText(Text); }
-	FText GetSectionNameAsText() const { return Cast<UHierarchySection>(Element)->GetSectionNameAsText(); }
-	FText GetSectionTooltip() const { return Cast<UHierarchySection>(Element)->GetTooltip(); }
-	
+	void SetSectionName(FName InSectionName);
+	FName GetSectionName() const;
+
+	void SetSectionNameAsText(const FText& Text);
+	FText GetSectionNameAsText() const;
+	FText GetSectionTooltip() const;
+
 	void SetSectionImage(const FSlateBrush* InSectionImage) { SectionImage = InSectionImage; }
 	const FSlateBrush* GetSectionImage() const { return SectionImage; }
 
+	void SetDropDisallowed(bool bInDropDisallowed) { bDropDisallowed = bInDropDisallowed; }
 protected:
 	/** Only hierarchy sections are editable */
 	virtual FCanPerformActionResults IsEditableByUser() override { return FCanPerformActionResults(IsForHierarchy()); }
 	virtual bool CanHaveChildren() const override { return false; }
-	virtual FCanPerformActionResults CanDragInternal() override { return bIsForHierarchy; }
+	virtual FCanPerformActionResults CanDragInternal() override;
+	
 	/** We can only rename hierarchy sections */
-	virtual bool CanRenameInternal() override { return IsForHierarchy(); }
+	virtual bool CanRenameInternal() override;
 	virtual void RenameInternal(FName NewName) override { GetDataMutable<UHierarchySection>()->SetSectionName(NewName); }
 
+	virtual bool CanDeleteInternal() override;
+	
 	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedItem, EItemDropZone ItemDropZone) override;
 	virtual void OnDroppedOnInternal(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone) override;
 
@@ -919,6 +933,8 @@ protected:
 
 private:
 	const FSlateBrush* SectionImage = nullptr;
+	
+	bool bDropDisallowed = false;
 };
 
 struct DATAHIERARCHYEDITOR_API FHierarchyItemViewModel : FHierarchyElementViewModel

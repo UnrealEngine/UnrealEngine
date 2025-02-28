@@ -42,7 +42,7 @@ TSharedRef<SWidget> SummonContextMenu(TArray<TSharedPtr<FHierarchyElementViewMod
 
 void SHierarchyCategory::Construct(const FArguments& InArgs,	TSharedPtr<FHierarchyCategoryViewModel> InCategoryViewModel)
 {
-	CategoryViewModel = InCategoryViewModel;
+	CategoryViewModelWeak = InCategoryViewModel;
 	
 	InCategoryViewModel->GetOnRequestRename().BindSP(this, &SHierarchyCategory::EnterEditingMode);
 
@@ -65,7 +65,7 @@ void SHierarchyCategory::Construct(const FArguments& InArgs,	TSharedPtr<FHierarc
 
 void SHierarchyCategory::EnterEditingMode() const
 {
-	if(CategoryViewModel.Pin()->CanRename())
+	if(CategoryViewModelWeak.Pin()->CanRename())
 	{
 		InlineEditableTextBlock->EnterEditingMode();
 	}
@@ -74,7 +74,7 @@ void SHierarchyCategory::EnterEditingMode() const
 bool SHierarchyCategory::OnVerifyCategoryRename(const FText& NewName, FText& OutTooltip) const
 {
 	TArray<TSharedPtr<FHierarchyCategoryViewModel>> SiblingCategoryViewModels;
-	CategoryViewModel.Pin()->GetParent().Pin()->GetChildrenViewModelsForType<UHierarchyCategory, FHierarchyCategoryViewModel>(SiblingCategoryViewModels);
+	CategoryViewModelWeak.Pin()->GetParent().Pin()->GetChildrenViewModelsForType<UHierarchyCategory, FHierarchyCategoryViewModel>(SiblingCategoryViewModels);
 
 	if(GetCategoryText().ToString() != NewName.ToString())
 	{
@@ -96,133 +96,74 @@ bool SHierarchyCategory::OnVerifyCategoryRename(const FText& NewName, FText& Out
 
 FText SHierarchyCategory::GetCategoryText() const
 {
-	return FText::FromString(CategoryViewModel.Pin()->ToString());
+	return FText::FromString(CategoryViewModelWeak.Pin()->ToString());
 }
 
 void SHierarchyCategory::OnRenameCategory(const FText& NewText, ETextCommit::Type) const
 {
-	FScopedTransaction Transaction(LOCTEXT("Transaction_Rename_Category", "Renamed hierarchy category"));
-	CategoryViewModel.Pin()->GetHierarchyViewModel()->GetHierarchyRoot()->Modify();
-	
-	CategoryViewModel.Pin()->Rename(FName(NewText.ToString()));
+	if(CategoryViewModelWeak.IsValid() && CategoryViewModelWeak.Pin()->GetCategoryName().EqualTo(NewText) == false)
+	{
+		FScopedTransaction Transaction(LOCTEXT("Transaction_Rename_Category", "Renamed hierarchy category"));
+		CategoryViewModelWeak.Pin()->GetHierarchyViewModel()->GetHierarchyRoot()->Modify();
+		
+		CategoryViewModelWeak.Pin()->Rename(FName(NewText.ToString()));
+	}
 }
 
-void SHierarchySection::Construct(const FArguments& InArgs, TSharedPtr<FHierarchySectionViewModel> InSection, TWeakObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel)
+void SHierarchySection::Construct(const FArguments& InArgs, TSharedPtr<FHierarchySectionViewModel> InSection)
 {
-	SectionViewModel = InSection;
-	HierarchyViewModel = InHierarchyViewModel;
+	SectionViewModelWeak = InSection;
+	HierarchyViewModel = InSection->GetHierarchyViewModel();
 
 	IsSectionActive = InArgs._IsSectionActive;
 	OnSectionActivatedDelegate = InArgs._OnSectionActivated;
-	bForbidDropOn = InArgs._bForbidDropOn;
 	
-	if(SectionViewModel != nullptr)
-	{
-		SectionViewModel->GetOnRequestRename().BindSP(this, &SHierarchySection::TryEnterEditingMode);
+	InSection->GetOnRequestRename().BindSP(this, &SHierarchySection::TryEnterEditingMode);
 
-		SDropTarget::FArguments LeftDropTargetArgs;
-		SDropTarget::FArguments OntoDropTargetArgs;
-		SDropTarget::FArguments RightDropTargetArgs;
+	SetToolTipText(TAttribute<FText>::CreateSP(this, &SHierarchySection::GetTooltipText));
 
-		LeftDropTargetArgs
-			.OnAllowDrop(this, &SHierarchySection::OnCanAcceptDrop, EItemDropZone::AboveItem)
-			.OnDropped(this, &SHierarchySection::OnDroppedOn, EItemDropZone::AboveItem)
-			.VerticalImage(FAppStyle::GetNoBrush())
-			.HorizontalImage(FDataHierarchyEditorStyle::Get().GetBrush("HierarchyEditor.Stack.DropTarget.BorderHorizontal"));
-
-		OntoDropTargetArgs
-			.OnAllowDrop(this, &SHierarchySection::OnCanAcceptDrop, EItemDropZone::OntoItem)
-			.OnDropped(this, &SHierarchySection::OnDroppedOn, EItemDropZone::OntoItem);
-		
-		RightDropTargetArgs
-			.OnAllowDrop(this, &SHierarchySection::OnCanAcceptDrop, EItemDropZone::BelowItem)
-			.OnDropped(this, &SHierarchySection::OnDroppedOn, EItemDropZone::BelowItem)
-			.VerticalImage(FAppStyle::GetNoBrush())
-			.HorizontalImage(FDataHierarchyEditorStyle::Get().GetBrush("HierarchyEditor.Stack.DropTarget.BorderHorizontal"));
-
-		SetToolTipText(TAttribute<FText>::CreateSP(this, &SHierarchySection::GetTooltipText));
-
-		ChildSlot
+	ChildSlot
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
+			SAssignNew(CheckBox, SCheckBox)
+			.Visibility(EVisibility::HitTestInvisible)
+			.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+			.OnCheckStateChanged(this, &SHierarchySection::OnSectionCheckChanged)
+			.IsChecked(this, &SHierarchySection::GetSectionCheckState)
+			.Padding(FMargin(8.f, 4.f))
 			[
-				SNew(SSectionDragDropTarget, SectionViewModel, EItemDropZone::AboveItem)
-				.DropTargetArgs(LeftDropTargetArgs)
-			]
-			+ SHorizontalBox::Slot()
-			[
-				SNew(SSectionDragDropTarget, SectionViewModel, EItemDropZone::OntoItem)
-				.DropTargetArgs(OntoDropTargetArgs
-				.Content()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.f)
 				[
-					SAssignNew(CheckBox, SCheckBox)
-					.Visibility(EVisibility::HitTestInvisible)
-					.Style(FAppStyle::Get(), "DetailsView.SectionButton")
-					.OnCheckStateChanged(this, &SHierarchySection::OnSectionCheckChanged)
-					.IsChecked(this, &SHierarchySection::GetSectionCheckState)
-					.Padding(FMargin(8.f, 4.f))
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(2.f)
-						[
-							SNew(SImage).Image(SectionViewModel->GetSectionImage() != nullptr ? SectionViewModel->GetSectionImage() : FStyleDefaults::GetNoBrush())
-						]
-						+ SHorizontalBox::Slot()
-						[
-							SAssignNew(InlineEditableTextBlock, SInlineEditableTextBlock)
-							.Visibility(EVisibility::HitTestInvisible)
-							.Text(this, &SHierarchySection::GetText)
-							.OnTextCommitted(this, &SHierarchySection::OnRenameSection)
-							.OnVerifyTextChanged(this, &SHierarchySection::OnVerifySectionRename)
-							.IsSelected(this, &SHierarchySection::IsSectionSelected)
-							.IsReadOnly(this, &SHierarchySection::IsSectionReadOnly)
-						]
-					]
-				])
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SSectionDragDropTarget, SectionViewModel, EItemDropZone::BelowItem)
-				.DropTargetArgs(RightDropTargetArgs)				
-			]
-		];		
-	}
-	// if this section doesn't represent data, it's the "All" widget
-	else
-	{
-		ChildSlot
-		[
-			SNew(SDropTarget)
-			.OnAllowDrop(this, &SHierarchySection::OnCanAcceptDrop, EItemDropZone::OntoItem)
-			.OnDropped(this, &SHierarchySection::OnDroppedOn, EItemDropZone::OntoItem)
-			[
-				SNew(SCheckBox)
-				.Style(FAppStyle::Get(), "DetailsView.SectionButton")
-				.OnCheckStateChanged(this, &SHierarchySection::OnSectionCheckChanged)
-				.IsChecked(this, &SHierarchySection::GetSectionCheckState)
-				.Padding(FMargin(8.f, 4.f))
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("AllSection", "All"))
+					SNew(SImage).Image(InSection->GetSectionImage() != nullptr ? InSection->GetSectionImage() : FStyleDefaults::GetNoBrush())
 				]
-			]			
-		];
-	}
+				+ SHorizontalBox::Slot()
+				[
+					SAssignNew(InlineEditableTextBlock, SInlineEditableTextBlock)
+					.Visibility(EVisibility::HitTestInvisible)
+					.Text(this, &SHierarchySection::GetText)
+					.OnTextCommitted(this, &SHierarchySection::OnRenameSection)
+					.OnVerifyTextChanged(this, &SHierarchySection::OnVerifySectionRename)
+					.IsSelected(this, &SHierarchySection::IsSectionSelected)
+					.IsReadOnly(this, &SHierarchySection::IsSectionReadOnly)
+				]
+			]
+		]
+	];		
 }
 
 SHierarchySection::~SHierarchySection()
 {
-	SectionViewModel.Reset();
+	SectionViewModelWeak.Reset();
 }
 
 void SHierarchySection::TryEnterEditingMode() const
 {
-	if(SectionViewModel.IsValid() && SectionViewModel->CanRename())
+	if(SectionViewModelWeak.IsValid() && SectionViewModelWeak.Pin()->CanRename())
 	{
 		InlineEditableTextBlock->EnterEditingMode();
 	}
@@ -230,34 +171,59 @@ void SHierarchySection::TryEnterEditingMode() const
 
 TSharedPtr<FHierarchySectionViewModel> SHierarchySection::GetSectionViewModel()
 {
-	return SectionViewModel;
+	return SectionViewModelWeak.Pin();
 }
 
-bool SHierarchySection::OnCanAcceptDrop(TSharedPtr<FDragDropOperation> DragDropOperation, EItemDropZone ItemDropZone) const
+int32 SHierarchySection::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	if(bForbidDropOn)
+	LayerId =  SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	LayerId = PaintDropIndicator(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+
+	return LayerId;
+}
+
+int32 SHierarchySection::PaintDropIndicator(const FPaintArgs& Args, const FGeometry& Geometry, FSlateRect SlateRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const
+{
+	if(CurrentItemDropZone.IsSet())
 	{
-		return false;
+		return OnPaintDropIndicator(CurrentItemDropZone.GetValue(), Args, Geometry, SlateRect, OutDrawElements, LayerId, WidgetStyle, bParentEnabled);
 	}
 
-	if(DragDropOperation->IsOfType<FHierarchyDragDropOp>())
+	return LayerId;
+}
+
+int32 SHierarchySection::OnPaintDropIndicator(EItemDropZone InItemDropZone, const FPaintArgs& Args, const FGeometry& Geometry, FSlateRect SlateRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const
+{
+	const FSlateBrush* DropIndicatorBrush = GetDropIndicatorBrush(InItemDropZone);
+
+	const FVector2f LocalSize(Geometry.GetLocalSize());
+	const FVector2f Pivot(LocalSize * 0.5f);
+	const FVector2f RotatedLocalSize(LocalSize.Y, LocalSize.X);
+	FSlateLayoutTransform RotatedTransform(Pivot - RotatedLocalSize * 0.5f);	// Make the box centered to the alloted geometry, so that it can be rotated around the center.
+	
+	FSlateDrawElement::MakeRotatedBox(
+		OutDrawElements,
+		LayerId++,
+		Geometry.ToPaintGeometry(RotatedLocalSize, RotatedTransform),
+		DropIndicatorBrush,
+		ESlateDrawEffect::None,
+		-UE_HALF_PI,	// 90 deg CCW
+		RotatedLocalSize * 0.5f,	// Relative center to the flipped
+		FSlateDrawElement::RelativeToElement,
+		DropIndicatorBrush->GetTint(WidgetStyle) * WidgetStyle.GetColorAndOpacityTint()
+	);
+
+	return LayerId;
+}
+
+bool SHierarchySection::OnCanAcceptDrop(TSharedPtr<FDragDropOperation> DragDropOperation, EItemDropZone InItemDropZone) const
+{
+	if(DragDropOperation->IsOfType<FHierarchyDragDropOp>() && SectionViewModelWeak.IsValid())
 	{
 		TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = StaticCastSharedPtr<FHierarchyDragDropOp>(DragDropOperation);
 		TSharedPtr<FHierarchyElementViewModel> DraggedItem = HierarchyDragDropOp->GetDraggedElement().Pin();
 		
-		if(SectionViewModel.IsValid())
-		{
-			return SectionViewModel->CanDropOn(DraggedItem, ItemDropZone).bCanPerform;
-		}
-		
-		// for the All section which has no valid view model, we simply do a check if the sections of the dragged categories are different
-		if(DragDropOperation->IsOfType<FHierarchyDragDropOp>())
-		{
-			if(const UHierarchyCategory* Category = Cast<UHierarchyCategory>(DraggedItem->GetData()))
-			{
-				return TryGetSectionData() != Category->GetSection();
-			}
-		}
+		return SectionViewModelWeak.Pin()->CanDropOn(DraggedItem, InItemDropZone).bCanPerform;
 	}
 
 	return false;
@@ -266,36 +232,14 @@ bool SHierarchySection::OnCanAcceptDrop(TSharedPtr<FDragDropOperation> DragDropO
 FReply SHierarchySection::OnDroppedOn(const FGeometry&, const FDragDropEvent& DragDropEvent, EItemDropZone DropZone) const
 {
 	bDraggedOn = false;
+	CurrentItemDropZone.Reset();
+
 	if(TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
 	{
 		TSharedPtr<FHierarchyElementViewModel> DraggedItem = HierarchyDragDropOp->GetDraggedElement().Pin();
-		if(SectionViewModel.IsValid())
-		{
-			SectionViewModel->OnDroppedOn(DraggedItem, DropZone);
-			return FReply::Handled();
-		}
 		
-		if(UHierarchyCategory* Category = Cast<UHierarchyCategory>(DraggedItem->GetDataMutable()))
-		{
-			Category->SetSection(nullptr);
-			TArray<UHierarchyCategory*> ChildrenCategories;
-			Category->GetChildrenOfType<>(ChildrenCategories, true);
-
-			for(UHierarchyCategory* ChildCategory : ChildrenCategories)
-			{
-				ChildCategory->SetSection(nullptr);
-			}
-
-			// we only need to reparent if the parent isn't already the root. This stops unnecessary reordering
-			if(HierarchyDragDropOp->GetDraggedElement().Pin()->GetParent() != HierarchyViewModel->GetHierarchyRootViewModel())
-			{
-				HierarchyViewModel->GetHierarchyRootViewModel()->ReparentToThis(HierarchyDragDropOp->GetDraggedElement().Pin());
-			}
-		
-			HierarchyViewModel->RefreshHierarchyView();
-
-			return FReply::Handled();
-		}
+		SectionViewModelWeak.Pin()->OnDroppedOn(DraggedItem, DropZone);
+		return FReply::Handled();
 	}
 
 	return FReply::Unhandled();
@@ -303,18 +247,15 @@ FReply SHierarchySection::OnDroppedOn(const FGeometry&, const FDragDropEvent& Dr
 
 FReply SHierarchySection::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if(SectionViewModel.IsValid())
+	// we handle the event here so we can react on mouse button up
+	if(MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton))
 	{
-		// we handle the event here so we can react on mouse button up
-		if(MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton))
-		{
-			return FReply::Handled();
-		}
-		else if(MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-		{			
-			OnSectionActivatedDelegate.ExecuteIfBound(SectionViewModel);
-			return FReply::Handled().DetectDrag(AsShared(), EKeys::LeftMouseButton).SetUserFocus(AsShared());	
-		}
+		return FReply::Handled();
+	}
+	else if(MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{			
+		OnSectionActivatedDelegate.ExecuteIfBound(SectionViewModelWeak.Pin());
+		return FReply::Handled().DetectDrag(AsShared(), EKeys::LeftMouseButton).SetUserFocus(AsShared());	
 	}
 
 	return FReply::Unhandled();
@@ -322,7 +263,7 @@ FReply SHierarchySection::OnMouseButtonDown(const FGeometry& MyGeometry, const F
 
 FReply SHierarchySection::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if(SectionViewModel.IsValid() && SectionViewModel->IsForHierarchy())
+	if(SectionViewModelWeak.IsValid() && SectionViewModelWeak.Pin()->IsForHierarchy() && SectionViewModelWeak.Pin()->GetData() != nullptr)
 	{
 		if(MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 		{			
@@ -335,8 +276,21 @@ FReply SHierarchySection::OnMouseButtonUp(const FGeometry& MyGeometry, const FPo
 				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
 			);
 				
-			OnSectionActivatedDelegate.ExecuteIfBound(SectionViewModel);			
+			OnSectionActivatedDelegate.ExecuteIfBound(SectionViewModelWeak.Pin());			
 			return FReply::Handled();
+		}
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SHierarchySection::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if(CurrentItemDropZone.IsSet())
+	{
+		if(OnCanAcceptDrop(DragDropEvent.GetOperation(), CurrentItemDropZone.GetValue()))
+		{
+			return OnDroppedOn(MyGeometry, DragDropEvent, CurrentItemDropZone.GetValue());
 		}
 	}
 
@@ -354,9 +308,9 @@ void SHierarchySection::OnDragEnter(const FGeometry& MyGeometry, const FDragDrop
 
 FReply SHierarchySection::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if(MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && SectionViewModel.IsValid() && SectionViewModel->CanDrag().bCanPerform)
+	if(MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && SectionViewModelWeak.Pin()->CanDrag().bCanPerform)
 	{
-		TSharedRef<FSectionDragDropOp> SectionDragDropOp = MakeShared<FSectionDragDropOp>(SectionViewModel);
+		TSharedRef<FSectionDragDropOp> SectionDragDropOp = MakeShared<FSectionDragDropOp>(SectionViewModelWeak.Pin());
 		SectionDragDropOp->Construct();
 		return FReply::Handled().BeginDragDrop(SectionDragDropOp);
 	}
@@ -367,17 +321,45 @@ FReply SHierarchySection::OnDragDetected(const FGeometry& MyGeometry, const FPoi
 void SHierarchySection::OnDragLeave(const FDragDropEvent& DragDropEvent)
 {
 	bDraggedOn = false;
+	CurrentItemDropZone.Reset();
+	
 	if(TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
 	{
 		HierarchyDragDropOp->SetDescription(FText::GetEmpty());
 	}
 }
 
+FReply SHierarchySection::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	const FVector2f LocalPointerPos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+	const EItemDropZone ItemHoverZone = ZoneFromPointerPosition(LocalPointerPos, MyGeometry.GetLocalSize());
+
+	if(TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
+	{
+		TSharedPtr<FHierarchyElementViewModel> DraggedItem = HierarchyDragDropOp->GetDraggedElement().Pin();
+		FHierarchyElementViewModel::FCanPerformActionResults Results = SectionViewModelWeak.Pin()->CanDropOn(DraggedItem, ItemHoverZone);
+		HierarchyDragDropOp->SetDescription(Results.CanPerformMessage);
+
+		if(Results.bCanPerform)
+		{
+			CurrentItemDropZone = ItemHoverZone;
+		}
+		else
+		{
+			CurrentItemDropZone.Reset();
+		}
+
+		return FReply::Handled();
+	}
+	
+	return FReply::Unhandled();
+}
+
 FReply SHierarchySection::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	if(SectionViewModel.IsValid() && InKeyEvent.GetKey() == EKeys::Delete && SectionViewModel->CanDelete())
+	if(SectionViewModelWeak.IsValid() && InKeyEvent.GetKey() == EKeys::Delete && SectionViewModelWeak.Pin()->CanDelete())
 	{
-		SectionViewModel->Delete();
+		SectionViewModelWeak.Pin()->Delete();
 		return FReply::Handled();
 	}
 
@@ -386,42 +368,44 @@ FReply SHierarchySection::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent
 
 void SHierarchySection::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
-	//bDraggedOn = false;
 	SCompoundWidget::OnMouseLeave(MouseEvent);
 }
 
 UHierarchySection* SHierarchySection::TryGetSectionData() const
 {
-	return SectionViewModel.IsValid() ? Cast<UHierarchySection>(SectionViewModel->GetDataMutable()) : nullptr;
+	return Cast<UHierarchySection>(SectionViewModelWeak.Pin()->GetDataMutable());
 }
 
 FText SHierarchySection::GetText() const
 {
-	return SectionViewModel->GetSectionNameAsText();
+	return SectionViewModelWeak.IsValid() ? SectionViewModelWeak.Pin()->GetSectionNameAsText() : FText::GetEmpty();
 }
 
 FText SHierarchySection::GetTooltipText() const
 {
-	return SectionViewModel->GetSectionTooltip();
+	return SectionViewModelWeak.IsValid() ? SectionViewModelWeak.Pin()->GetSectionTooltip() : FText::GetEmpty();
 }
 
 void SHierarchySection::OnRenameSection(const FText& Text, ETextCommit::Type CommitType) const
 {
-	FScopedTransaction Transaction(LOCTEXT("Transaction_Rename_Section", "Renamed hierarchy section"));
-	HierarchyViewModel->GetHierarchyRoot()->Modify();
-	
-	SectionViewModel->Rename(FName(Text.ToString()));
+	if(SectionViewModelWeak.IsValid() && SectionViewModelWeak.Pin()->GetSectionNameAsText().EqualTo(Text) == false)
+	{
+		FScopedTransaction Transaction(LOCTEXT("Transaction_Rename_Section", "Renamed hierarchy section"));
+		HierarchyViewModel->GetHierarchyRoot()->Modify();
+		
+		SectionViewModelWeak.Pin()->Rename(FName(Text.ToString()));
+	}
 }
 
 bool SHierarchySection::OnVerifySectionRename(const FText& NewName, FText& OutTooltip) const
 {
 	// this function shouldn't be used in case the section isn't valid but we'll make sure regardless
-	if(!SectionViewModel.IsValid())
+	if(!SectionViewModelWeak.IsValid())
 	{
 		return false;
 	}
 
-	if(SectionViewModel->GetSectionName().ToString() != NewName.ToString())
+	if(SectionViewModelWeak.Pin()->GetSectionName().ToString() != NewName.ToString())
 	{
 		TArray<FString> SectionNames;
 
@@ -448,7 +432,7 @@ bool SHierarchySection::IsSectionSelected() const
 
 bool SHierarchySection::IsSectionReadOnly() const
 {
-	return SectionViewModel.IsValid() ? !SectionViewModel->CanRename() : true;
+	return SectionViewModelWeak.IsValid() ? !SectionViewModelWeak.Pin()->CanRename() : true;
 }
 
 ECheckBoxState SHierarchySection::GetSectionCheckState() const
@@ -458,7 +442,7 @@ ECheckBoxState SHierarchySection::GetSectionCheckState() const
 
 void SHierarchySection::OnSectionCheckChanged(ECheckBoxState NewState)
 {
-	OnSectionActivatedDelegate.ExecuteIfBound(SectionViewModel);
+	OnSectionActivatedDelegate.ExecuteIfBound(SectionViewModelWeak.Pin());
 }
 
 EActiveTimerReturnType SHierarchySection::ActivateSectionIfDragging(double CurrentTime, float DeltaTime) const
@@ -467,11 +451,42 @@ EActiveTimerReturnType SHierarchySection::ActivateSectionIfDragging(double Curre
 	{
 		if(IsSectionSelected() == false)
 		{
-			OnSectionActivatedDelegate.ExecuteIfBound(SectionViewModel);
+			OnSectionActivatedDelegate.ExecuteIfBound(SectionViewModelWeak.Pin());
 		}
 	}
 
 	return EActiveTimerReturnType::Stop;
+}
+
+const FSlateBrush* SHierarchySection::GetDropIndicatorBrush(EItemDropZone InItemDropZone) const
+{
+	switch (InItemDropZone)
+	{
+		case EItemDropZone::AboveItem: return FDataHierarchyEditorStyle::Get().GetBrush("HierarchyEditor.Drop.Section.Above"); break;
+		default:
+		case EItemDropZone::OntoItem: return FDataHierarchyEditorStyle::Get().GetBrush("HierarchyEditor.Drop.Section.Onto"); break;
+		case EItemDropZone::BelowItem: return FDataHierarchyEditorStyle::Get().GetBrush("HierarchyEditor.Drop.Section.Below"); break;
+	};
+}
+
+EItemDropZone SHierarchySection::ZoneFromPointerPosition(UE::Slate::FDeprecateVector2DParameter LocalPointerPos, UE::Slate::FDeprecateVector2DParameter LocalSize)
+{
+	const float PointerPos = LocalPointerPos.X;
+	const float Size = LocalSize.X;
+
+	const float ZoneBoundarySu = FMath::Clamp(Size * 0.25f, 3.0f, 10.0f);
+	if (PointerPos < ZoneBoundarySu)
+	{
+		return EItemDropZone::AboveItem;
+	}
+	else if (PointerPos > Size - ZoneBoundarySu)
+	{
+		return EItemDropZone::BelowItem;
+	}
+	else
+	{
+		return EItemDropZone::OntoItem;
+	}
 }
 
 void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataHierarchyViewModelBase> InHierarchyViewModel)
@@ -756,6 +771,8 @@ void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataH
 		FIsActionChecked(), FIsActionButtonVisible::CreateSP(this, &SDataHierarchyEditor::CanNavigateToMatchingHierarchyElementFromSelectedSourceElement));
 	
 	HierarchyViewModel->ForceFullRefresh();
+	
+	SetActiveSourceSection(DefaultSourceSectionViewModel);
 }
 
 SDataHierarchyEditor::~SDataHierarchyEditor()
@@ -942,7 +959,7 @@ void SDataHierarchyEditor::RefreshSectionsView()
 
 	for (TSharedPtr<FHierarchySectionViewModel>& SourceSection : SourceRootViewModel->GetSectionViewModels())
 	{
-		TSharedPtr<SHierarchySection> SectionWidget = SNew(SHierarchySection, SourceSection, HierarchyViewModel)
+		TSharedPtr<SHierarchySection> SectionWidget = SNew(SHierarchySection, SourceSection)
 		.IsSectionActive_Lambda([this, SourceSection]()
 		{
 			return GetActiveSourceSection() == SourceSection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -953,6 +970,7 @@ void SDataHierarchyEditor::RefreshSectionsView()
 		});
 		
 		SourceSectionBox->AddSlot()
+		.Padding(2.f)
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
@@ -962,16 +980,17 @@ void SDataHierarchyEditor::RefreshSectionsView()
 
 	if(SourceRootViewModel->GetSectionViewModels().Num() > 0)
 	{
-		TSharedPtr<SHierarchySection> DefaultSourceSection = SNew(SHierarchySection, nullptr, HierarchyViewModel)
+		DefaultSourceSectionViewModel = MakeShared<FHierarchySectionViewModel>(nullptr, SourceRootViewModel.ToSharedRef(), HierarchyViewModel);
+		
+		TSharedPtr<SHierarchySection> DefaultSourceSection = SNew(SHierarchySection, DefaultSourceSectionViewModel)
 		.IsSectionActive_Lambda([this]()
 		{
-			return GetActiveSourceSection() == nullptr ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			return GetActiveSourceSection() == DefaultSourceSectionViewModel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		})
-		.OnSectionActivated(this, &SDataHierarchyEditor::SetActiveSourceSection)
-		// we forbid drop on here as the 'All' sections don't have a valid view model to determine it instead
-		.bForbidDropOn(true);
+		.OnSectionActivated(this, &SDataHierarchyEditor::SetActiveSourceSection);
 
 		SourceSectionBox->AddSlot()
+		.Padding(2.f)
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
@@ -981,7 +1000,7 @@ void SDataHierarchyEditor::RefreshSectionsView()
 	
 	for (TSharedPtr<FHierarchySectionViewModel>& HierarchySection : HierarchyViewModel->GetHierarchyRootViewModel()->GetSectionViewModels())
 	{
-		TSharedPtr<SHierarchySection> SectionWidget = SNew(SHierarchySection, HierarchySection, HierarchyViewModel)
+		TSharedPtr<SHierarchySection> SectionWidget = SNew(SHierarchySection, HierarchySection)
 		.IsSectionActive_Lambda([this, HierarchySection]()
 		{
 			return HierarchyViewModel->GetActiveHierarchySection() == HierarchySection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -992,6 +1011,7 @@ void SDataHierarchyEditor::RefreshSectionsView()
 		});
 		
 		HierarchySectionBox->AddSlot()
+		.Padding(2.f)
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
@@ -999,10 +1019,10 @@ void SDataHierarchyEditor::RefreshSectionsView()
 		];
 	}
 	
-	TSharedPtr<SHierarchySection> DefaultHierarchySection = SNew(SHierarchySection, nullptr, HierarchyViewModel)
+	TSharedPtr<SHierarchySection> DefaultHierarchySection = SNew(SHierarchySection, HierarchyViewModel->GetDefaultHierarchySectionViewModel())
 	.IsSectionActive_Lambda([this]()
 	{
-		return HierarchyViewModel->GetActiveHierarchySection() == nullptr ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		return HierarchyViewModel->GetActiveHierarchySection() == HierarchyViewModel->GetDefaultHierarchySectionViewModel() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 	})
 	.OnSectionActivated_Lambda([this](TSharedPtr<FHierarchySectionViewModel> SectionViewModel)
 	{
@@ -1010,6 +1030,7 @@ void SDataHierarchyEditor::RefreshSectionsView()
 	});
 
 	HierarchySectionBox->AddSlot()
+	.Padding(2.f)
 	.HAlign(HAlign_Center)
 	.VAlign(VAlign_Center)
 	[
@@ -1161,7 +1182,14 @@ bool SDataHierarchyEditor::FilterForSourceSection(TSharedPtr<const FHierarchyEle
 {
 	if(ActiveSourceSection.IsValid())
 	{
-		return GetActiveSourceSectionData() == ItemViewModel->GetSection();
+		// If the currently selected section data is nullptr, it's the All section, and we let everything pass
+		if(ActiveSourceSection.Pin()->GetData() == nullptr)
+		{
+			return true;
+		}
+
+		// if not, we check against identical section data
+		return ActiveSourceSection.Pin()->GetData() == ItemViewModel->GetSection();
 	}
 
 	return true;
@@ -1379,12 +1407,14 @@ void SDataHierarchyEditor::OnElementAdded(TSharedPtr<FHierarchyElementViewModel>
 
 void SDataHierarchyEditor::OnHierarchySectionActivated(TSharedPtr<FHierarchySectionViewModel> Section)
 {
-	OnSelectionChanged(Section, ESelectInfo::Direct, true);
+	// We forward nullptr in case this is the 'All' default section. We determine this by checking its data for validity.
+	// The all section does not have an actual element associated with it.
+	OnSelectionChanged(Section.IsValid() && Section->GetData() ? Section : nullptr, ESelectInfo::Direct, true);
 }
 
 void SDataHierarchyEditor::OnSourceSectionActivated(TSharedPtr<FHierarchySectionViewModel> Section)
 {
-	OnSelectionChanged(Section, ESelectInfo::Direct, false);
+	OnSelectionChanged(Section.IsValid() && Section->GetData() ? Section : nullptr, ESelectInfo::Direct, false);
 	RunSourceSearch();
 }
 
@@ -1398,7 +1428,7 @@ void SDataHierarchyEditor::OnHierarchySectionDeleted(TSharedPtr<FHierarchySectio
 {
 	if(HierarchyViewModel->GetActiveHierarchySection() == DeletedSection)
 	{
-		HierarchyViewModel->SetActiveHierarchySection(nullptr);
+		HierarchyViewModel->SetActiveHierarchySection(HierarchyViewModel->GetDefaultHierarchySectionViewModel());
 	}
 }
 
@@ -1721,38 +1751,6 @@ FSlateColor SDataHierarchyEditor::GetRootIconColor() const
 void SDataHierarchyEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent,	FProperty* PropertyThatChanged)
 {
 	HierarchyViewModel->OnHierarchyPropertiesChanged().Broadcast();
-}
-
-void SSectionDragDropTarget::Construct(const FArguments& InArgs,TSharedPtr<FHierarchySectionViewModel> InOwningSection, EItemDropZone InItemDropZone)
-{
-	OwningSection = InOwningSection;
-	DropZone = InItemDropZone;
-	
-	SDropTarget::Construct(InArgs._DropTargetArgs);
-}
-
-FReply SSectionDragDropTarget::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
-{
-	if(TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
-	{
-		TSharedPtr<FHierarchyElementViewModel> DraggedItem = HierarchyDragDropOp->GetDraggedElement().Pin();
-		FHierarchyElementViewModel::FCanPerformActionResults Results = OwningSection->CanDropOn(DraggedItem, DropZone);
-		HierarchyDragDropOp->SetDescription(Results.CanPerformMessage);
-	}
-
-	return SDropTarget::OnDragOver(MyGeometry, DragDropEvent);
-}
-
-void SSectionDragDropTarget::OnDragLeave(const FDragDropEvent& DragDropEvent)
-{
-	TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>();
-
-	if(HierarchyDragDropOp.IsValid())
-	{
-		HierarchyDragDropOp->SetDescription(FText::GetEmpty());
-	}
-	
-	SDropTarget::OnDragLeave(DragDropEvent);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -25,32 +25,40 @@ struct FHierarchySectionViewModel;
 class DATAHIERARCHYEDITOR_API SHierarchySection : public SCompoundWidget
 {
 	DECLARE_DELEGATE_OneParam(FOnSectionActivated, TSharedPtr<FHierarchySectionViewModel> SectionViewModel)
+
+	static const FSlateBrush LeftDropBrush;
+	static const FSlateBrush RightDropBrush;
 	
 	SLATE_BEGIN_ARGS(SHierarchySection)
-		: _bForbidDropOn(false)
 		{}
 		SLATE_ATTRIBUTE(ECheckBoxState, IsSectionActive)
 		SLATE_EVENT(FOnSectionActivated, OnSectionActivated)
-		SLATE_ARGUMENT(bool, bForbidDropOn)
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchySectionViewModel> InSection, TWeakObjectPtr<UDataHierarchyViewModelBase> HierarchyViewModel);
+	void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchySectionViewModel> InSection);
 	virtual ~SHierarchySection() override;
-
-	bool OnCanAcceptDrop(TSharedPtr<FDragDropOperation> DragDropOperation, EItemDropZone ItemDropZone) const;
-	FReply OnDroppedOn(const FGeometry&, const FDragDropEvent& DragDropEvent, EItemDropZone DropZone) const;
 
 	void TryEnterEditingMode() const;
 
 	TSharedPtr<struct FHierarchySectionViewModel> GetSectionViewModel();
 private:
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	int32 PaintDropIndicator(const FPaintArgs& Args, const FGeometry& Geometry, FSlateRect SlateRect, FSlateWindowElementList& OutDrawElements, int32 INT32, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const;
+	int32 OnPaintDropIndicator(EItemDropZone ItemDropZone, const FPaintArgs& Args, const FGeometry& Geometry, FSlateRect SlateRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const;
+
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	
+	bool OnCanAcceptDrop(TSharedPtr<FDragDropOperation> DragDropOperation, EItemDropZone ItemDropZone) const;
+	FReply OnDroppedOn(const FGeometry&, const FDragDropEvent& DragDropEvent, EItemDropZone DropZone) const;
 	
 	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	
@@ -68,17 +76,25 @@ private:
 	ECheckBoxState GetSectionCheckState() const;
 	void OnSectionCheckChanged(ECheckBoxState NewState);
 	EActiveTimerReturnType ActivateSectionIfDragging(double CurrentTime, float DeltaTime) const;
+
+	const FSlateBrush* GetDropIndicatorBrush(EItemDropZone ItemDropZone) const;
+
+	/** @return the zone (above, onto, below) based on where the user is hovering over within the row */
+	EItemDropZone ZoneFromPointerPosition(UE::Slate::FDeprecateVector2DParameter LocalPointerPos, UE::Slate::FDeprecateVector2DParameter LocalSize);
+
 private:
 	TSharedPtr<SMenuAnchor> MenuAnchor;
 	TSharedPtr<SCheckBox> CheckBox;
 	TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;
 	TWeakObjectPtr<UDataHierarchyViewModelBase> HierarchyViewModel;
-	TSharedPtr<FHierarchySectionViewModel> SectionViewModel;
+	TWeakPtr<FHierarchySectionViewModel> SectionViewModelWeak;
 private:
 	TAttribute<ECheckBoxState> IsSectionActive;
 	FOnSectionActivated OnSectionActivatedDelegate;
-	bool bForbidDropOn = false;
+	
 	mutable bool bDraggedOn = false;
+	
+	mutable TOptional<EItemDropZone> CurrentItemDropZone;
 };
 
 class DATAHIERARCHYEDITOR_API SDataHierarchyEditor : public SCompoundWidget, public FNotifyHook
@@ -226,6 +242,7 @@ private:
 	TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel;
 	TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> SourceTreeView;
 	TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> HierarchyTreeView;
+	TSharedPtr<FHierarchySectionViewModel> DefaultSourceSectionViewModel;
 	TWeakPtr<struct FHierarchySectionViewModel> ActiveSourceSection;
 	TSharedPtr<class SWrapBox> SourceSectionBox;
 	TSharedPtr<class SWrapBox> HierarchySectionBox;
@@ -256,26 +273,6 @@ public:
 	void OnRenameCategory(const FText& NewText, ETextCommit::Type) const;
 	
 private:
-	TWeakPtr<struct FHierarchyCategoryViewModel> CategoryViewModel;
+	TWeakPtr<struct FHierarchyCategoryViewModel> CategoryViewModelWeak;
 	TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;
-};
-
-class SSectionDragDropTarget : public SDropTarget
-{
-public:
-	SLATE_BEGIN_ARGS(SSectionDragDropTarget)
-		: _DropTargetArgs(SDropTarget::FArguments())
-	{}	
-		SLATE_ARGUMENT(SDropTarget::FArguments, DropTargetArgs)
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& InArgs, TSharedPtr<FHierarchySectionViewModel> OwningSection, EItemDropZone ItemDropZone);
-	
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
-
-private:
-	TSharedPtr<FHierarchySectionViewModel> OwningSection;
-	/** The drop zone this drop target represents */
-	EItemDropZone DropZone = EItemDropZone::OntoItem;
 };
