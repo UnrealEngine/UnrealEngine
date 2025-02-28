@@ -30,6 +30,8 @@ namespace uba
 		const Root* FindRoot(const StringView& path) const;
 		const TString& GetRoot(u32 index) const;
 
+		TString GetAllRoots() const;
+
 		template<typename CharType, typename Func>
 		bool NormalizeString(Logger& logger, const CharType* str, u64 strLen, const Func& func, bool allowPathsWithoutRoot, const tchar* hint, const tchar* hint2 = TC("")) const;
 

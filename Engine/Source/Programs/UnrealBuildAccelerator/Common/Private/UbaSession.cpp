@@ -1741,7 +1741,7 @@ namespace uba
 			return true;
 		auto root = rootsEntry->roots.FindRoot(inOut);
 		if (!root)
-			return m_logger.Error(TC("Can't find root for path %s"), inOut.data);
+			return m_logger.Error(TC("Can't find root for path %s (Available roots: %s)"), inOut.data, rootsEntry->roots.GetAllRoots().c_str());
 
 		auto& path = rootsEntry->locals[root->index/PathsPerRoot];
 		StringBuffer<> temp;

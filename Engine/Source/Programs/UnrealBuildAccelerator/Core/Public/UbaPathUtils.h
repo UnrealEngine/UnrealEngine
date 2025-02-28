@@ -230,6 +230,9 @@ namespace uba
 			*outBufferCharLen = u32(charLen - 1); // Remove terminator
 		return true;
 #else
+		if (fileName[0] == '\"')
+			++fileName;
+
 		StringBuffer<MaxPath> tmp;
 		if (fileName[0] == '~')
 		{
@@ -253,6 +256,8 @@ namespace uba
 		u64 len = strlen(fileName);
 		memcpy(buffer + memPos, fileName, len);
 		memPos += len;
+		if (buffer[memPos -1] == '\"')
+			--memPos;
 		buffer[memPos] = 0;
 		//printf("PATH: %s\n", buffer);
 		//fflush(stdout);

@@ -81,6 +81,20 @@ namespace uba
 		return roots[index].path;
 	}
 
+	TString RootPaths::GetAllRoots() const
+	{
+		TString res;
+		bool isFirst = true;
+		for (auto& root : m_roots)
+		{
+			if (!isFirst)
+				res += ' ';
+			isFirst = false;
+			res += root.path;
+		}
+		return res;
+	}
+
 	CasKey RootPaths::NormalizeAndHashFile(Logger& logger, const tchar* filename, bool warnOnFileNotFound) const
 	{
 		FileAccessor file(logger, filename);

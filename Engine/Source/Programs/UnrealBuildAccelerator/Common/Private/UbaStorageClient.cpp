@@ -972,7 +972,7 @@ namespace uba
 					workManager.AddWork([&, filePath = TString(fullPath.data)](const WorkContext& context)
 						{
 							PopulateCasFromDirsRecursive(filePath.c_str(), workManager, seenIds, seenIdsLock, shouldExit);
-						}, 1, TC(""), ColorWork);
+						}, 1, TC("PopulateCasFromDirsRecursive"), ColorWork);
 					return;
 				}
 
@@ -1032,7 +1032,7 @@ namespace uba
 							localFile.fileName = filePath;
 						}
 
-					}, 1, TC(""), ColorWork);
+					}, 1, TC("PrepopulateCasFromFile"), ColorWork);
 			});
 		return true;
 	}
