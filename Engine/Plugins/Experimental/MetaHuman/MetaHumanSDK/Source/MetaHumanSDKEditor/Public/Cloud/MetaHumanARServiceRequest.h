@@ -35,6 +35,7 @@ namespace UE::MetaHuman
 		int32 HighFrequency = 0;
 		ERigType RigType = ERigType::JointsOnly;
 		ERigRefinementLevel RigRefinementLevel = ERigRefinementLevel::None;
+		float Scale = 1.0f;
 		FString ModelIdentifier;
 	};
 

@@ -183,6 +183,7 @@ namespace UE::MetaHuman
 		}
 
 		Payload.Set(TEXT("highFrequencyId"), SolveParameters.HighFrequency);
+		Payload.Set(TEXT("toTargetScale"), SolveParameters.Scale);
 		{
 			FJsonDomBuilder::FObject Quality;
 			switch (SolveParameters.RigType)
@@ -200,7 +201,7 @@ namespace UE::MetaHuman
 			case ERigRefinementLevel::Medium:
 				Quality.Set(TEXT("refinement"), TEXT("MEDIUM"));
 				break;
-			case ERigRefinementLevel::None:				
+			case ERigRefinementLevel::None:
 			default:
 				Quality.Set(TEXT("refinement"), TEXT("NONE"));
 				break;

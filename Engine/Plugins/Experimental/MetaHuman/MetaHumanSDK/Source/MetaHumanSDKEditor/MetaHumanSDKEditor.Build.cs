@@ -71,5 +71,16 @@ public class MetaHumanSDKEditor : ModuleRules
 
 		// for MH cloud service request compression
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
+
+		if (Target.Type == TargetType.Editor)
+		{
+			// for authentication 
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"EOSSDK",
+					"EOSShared"
+				}
+			);
+		}
 	}
 }

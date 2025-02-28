@@ -8,8 +8,6 @@
 #include "Logging/StructuredLog.h"
 #include "Async/Async.h"
 
-#include "Misc/EngineVersion.h"
-
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheModule.h"
@@ -52,13 +50,15 @@ namespace UE::MetaHuman
 		return Client;
 	}
 
+	// If any of the texture syntheis data we cache (DDC) changes in such a way as to invalidate old cache data this needs to be updated
+	#define TEXTURE_SYNTHESIS_DERIVEDDATA_VER TEXT("2FAE3AC6B09C4FE5941E257A1671562C")
 	FString FTextureSynthesisServiceRequest::GetCacheKey(int32 HighFrequency, ESynthesisedTextureType Type, int32 Resolution) const
 	{
 		// if the data format provided by the TS service changes this version 
 		// must also change in order to invalidate older DDC TS content
-		return FString::Format(TEXT("UEMHCTS{0}{1}{2}{3}"),
+		return FString::Format(TEXT("UEMHCTS_{0}_{1}{2}{3}"),
 			{ 
-				FEngineVersion::Current().GetMajor(), 
+				TEXTURE_SYNTHESIS_DERIVEDDATA_VER,
 				HighFrequency, static_cast<int32>(Type), Resolution>>10u
 			});
 	}
@@ -84,7 +84,6 @@ namespace UE::MetaHuman
 					Data.SetNumUninitialized(HighFrequencyDataBuffer.GetSize());
 					FMemory::Memcpy(Data.GetData(), HighFrequencyDataBuffer.GetData(), HighFrequencyDataBuffer.GetSize());
 					MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(static_cast<float>(Type) / TextureTypesToRequest.Num());
-					UE_LOGFMT(LogMetaHumanTextureSynthesisRequest, Display, "Cache hit for {CacheKey}", *CacheKeyString);
 				}
 				else
 				{

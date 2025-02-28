@@ -12,6 +12,32 @@ enum class EMetaHumanCloudServicesDdcPolicy
 	UseAnyDdc,	
 };
 
+USTRUCT()
+struct FEosConstantsPlatform
+{
+	GENERATED_BODY()
+
+	/** The product id for the running application, found on the dev portal */
+	UPROPERTY()
+	FString ProductId;
+
+	/** The sandbox id for the running application, found on the dev portal */
+	UPROPERTY()
+	FString SandboxId;
+
+	/** The deployment id for the running application, found on the dev portal */
+	UPROPERTY()
+	FString DeploymentId;
+
+	/** Client id of the service permissions entry, found on the dev portal */
+	UPROPERTY()
+	FString ClientCredentialsId;
+
+	/** Client secret for accessing the set of permissions, found on the dev portal */
+	UPROPERTY()
+	FString ClientCredentialsSecret;
+};
+
 /**
  * NOTE: Settings are in MetaHumanCharacter/Config/BaseMetaHumanCharacter.ini
  */
@@ -36,4 +62,8 @@ public:
 	int32 RetryCount;
 	UPROPERTY(Config)
 	EMetaHumanCloudServicesDdcPolicy DdcPolicy;
+	UPROPERTY(Config)
+	FEosConstantsPlatform ProdEosConstants;
+	UPROPERTY(Config)
+	FEosConstantsPlatform GameDevEosConstants;
 };

@@ -9,7 +9,6 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
 
-#include "MetaHumanEulaDialog.h"
 #include "HAL/PlatformFileManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Internationalization/Internationalization.h"
@@ -33,8 +32,6 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanServiceClient"
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanServiceClient, Log, All)
-
-using namespace UE::MetaHuman::Internal;
 
 namespace UE::MetaHuman
 {
@@ -276,7 +273,7 @@ namespace UE::MetaHuman
 
 				FCacheRecordPolicyBuilder PolicyBuilder(QueryPolicy);
 				FCacheGetRequest Request;
-				Request.Name = TEXT("MetaHumanTextureSynthesis"); //<TODO: this should ideally be something that can be traced back to the caller...
+				Request.Name = TEXT("MetaHumanServiceRequest");
 				Request.Key = CacheKey;
 				Request.Policy = PolicyBuilder.Build();
 
@@ -321,15 +318,7 @@ namespace UE::MetaHuman
 							RecordBuilder.Build(),
 							StorePolicy
 						};
-						Cache->Put(MakeArrayView(&PutRequest, 1), PutRequestOwner,
-							[CacheKeyString = CacheKeyString](FCachePutResponse&& Response)
-							{
-								if (Response.Status == EStatus::Ok)
-								{
-									//TOO Noisy?
-									UE_LOGFMT(LogMetaHumanServiceClient, Display, "Cache updated for {CacheKey}", *CacheKeyString);
-								}
-							});
+						Cache->Put(MakeArrayView(&PutRequest, 1), PutRequestOwner, [](FCachePutResponse&& Response) {});
 						PutRequestOwner.Wait();
 					});
 			}
