@@ -5,6 +5,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Selections/MeshConnectedComponents.h"
+#include "VertexConnectedComponents.h"
 #include "Polygroups/PolygroupSet.h"
 #include "DynamicMeshEditor.h"
 #include "UDynamicMesh.h"
@@ -81,6 +82,39 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByComp
 		}
 
 		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&](int32 tid) { return TriSubmeshIndices[tid]; });
+	});
+
+	BuildNewDynamicMeshes(TargetMesh, MeshPool, SplitMeshes, ComponentMeshes);
+
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByVertexOverlap(  
+	UDynamicMesh* TargetMesh, 
+	TArray<UDynamicMesh*>& ComponentMeshes,
+	UDynamicMeshPool* MeshPool,
+	double ConnectVerticesThreshold,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("SplitMeshByVertexOverlap_InvalidInput", "SplitMeshByVertexOverlap: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	
+	double UseThreshold = FMath::Max(ConnectVerticesThreshold, UE_DOUBLE_KINDA_SMALL_NUMBER);
+
+	TArray<FDynamicMesh3> SplitMeshes;
+
+	TargetMesh->ProcessMesh([&SplitMeshes, UseThreshold](const FDynamicMesh3& EditMesh) -> void
+	{
+		FVertexConnectedComponents Components(EditMesh.MaxVertexID());
+		Components.ConnectTriangles(EditMesh);
+		Components.ConnectCloseVertices(EditMesh, UseThreshold, 2);
+		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&Components, &EditMesh](int32 TID) -> int32
+		{
+			return Components.GetComponent(EditMesh.GetTriangle(TID).A);
+		});
 	});
 
 	BuildNewDynamicMeshes(TargetMesh, MeshPool, SplitMeshes, ComponentMeshes);
