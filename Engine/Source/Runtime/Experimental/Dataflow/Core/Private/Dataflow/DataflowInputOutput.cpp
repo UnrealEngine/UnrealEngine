@@ -9,6 +9,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowInputOutput)
 
+namespace UE::Dataflow::Private
+{
+	static bool bDisableFreezingState = true;
+	static FAutoConsoleVariableRef CVar(TEXT("p.Dataflow.DisableFreezingState"), bDisableFreezingState, TEXT("Disable the freezing state of Dataflow nodes. Useful for recovering from crashes caused by frozen nodes."));
+}
 
 FDataflowInput FDataflowInput::NoOpInput = FDataflowInput();
 FDataflowOutput FDataflowOutput::NoOpOutput = FDataflowOutput();
@@ -336,7 +341,7 @@ void FDataflowOutput::Freeze(UE::Dataflow::FContext& Context, FInstancedProperty
 
 bool FDataflowOutput::HasFrozenValue() const
 {
-	return GetOwningNode() && GetOwningNode()->IsFrozen();
+	return GetOwningNode() && GetOwningNode()->IsFrozen() && !UE::Dataflow::Private::bDisableFreezingState;
 }
 
 const uint8* FDataflowOutput::GetFrozenPropertyValue(const uint8* Default) const

@@ -26,7 +26,7 @@
 
 #define LOCTEXT_NAMESPACE "SDataflowEdNode"
 
-namespace Dataflow::Private
+namespace UE::Dataflow::Private
 {
 	static bool bShowPerfData = true;
 	static FAutoConsoleVariableRef CVarChaosBoxCalcBoundsISPCEnabled(TEXT("p.Dataflow.ShowPerfData"), bShowPerfData, TEXT("Whether to display perf data on top of dataflow nodes"));
@@ -234,7 +234,7 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 			Widgets.Add(FreezeImageInfo);
 		}
 
-		if (Dataflow::Private::bShowPerfData)
+		if (UE::Dataflow::Private::bShowPerfData)
 		{
 			if (TSharedPtr<UE::Dataflow::FContext> Context = DataflowInterface->GetDataflowContext())
 			{
