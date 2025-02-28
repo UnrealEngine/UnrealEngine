@@ -242,6 +242,7 @@ private:
 	FPyWrapperObjectMetaData PyMetaData;
 
 	TObjectPtr<UObjectRedirector> ClassRedirector;
+	TObjectPtr<UObjectRedirector> CDORedirector;
 
 	friend class FPythonGeneratedClassBuilder;
 
