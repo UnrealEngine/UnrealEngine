@@ -1,4 +1,6 @@
-﻿#include "ClothEditorViewportToolbarSections.h"
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ClothEditorViewportToolbarSections.h"
 
 #include "ClothEditorRestSpaceViewportClient.h"
 #include "ChaosClothAsset/ClothEditorCommands.h"
