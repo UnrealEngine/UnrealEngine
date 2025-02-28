@@ -35,7 +35,9 @@ public class DataIngestCoreEditor : ModuleRules
 			"PropertyEditor",
 			"DataIngestCore",
 			"CaptureDataEditor",
-			"CaptureDataCore"
+			"CaptureDataCore",
+			"CaptureManagerEditorSettings",
+			"NamingTokens"
 		});
 	}
 }

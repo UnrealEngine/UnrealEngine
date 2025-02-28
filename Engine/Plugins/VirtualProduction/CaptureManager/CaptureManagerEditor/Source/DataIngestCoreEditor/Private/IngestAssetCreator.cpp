@@ -89,7 +89,7 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(const TArray<FCreateAssets
 		{
 			const FCreateAssetsData::FAudioData& Audio = CreateAssetData.AudioClips[AudioClipIndex];
 
-			TObjectPtr<USoundWave> AudioAsset = GetAssetIfExists<USoundWave>(CreateAssetData.PackagePath, Audio.Name);
+			TObjectPtr<USoundWave> AudioAsset = GetAssetIfExists<USoundWave>(CreateAssetData.PackagePath, Audio.AssetName);
 			
 			if (AudioAsset == nullptr)
 			{
@@ -99,7 +99,7 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(const TArray<FCreateAssets
 				ImportTask->bReplaceExisting = true;
 				ImportTask->bSave = false;
 				ImportTask->DestinationPath = CreateAssetData.PackagePath;
-				ImportTask->DestinationName = Audio.Name;
+				ImportTask->DestinationName = Audio.AssetName;
 				ImportTask->Filename = Audio.WAVFile;
 
 				FTakeAssetImportTaskInfo ImportTaskInfo;
@@ -121,12 +121,12 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(const TArray<FCreateAssets
 
 		for (const FCreateAssetsData::FCalibrationData& Calibration : CreateAssetData.Calibrations)
 		{
-			TObjectPtr<UCameraCalibration> CalibrationAsset = GetOrCreateAsset<UCameraCalibration>(CreateAssetData.PackagePath, Calibration.Name);
+			TObjectPtr<UCameraCalibration> CalibrationAsset = GetOrCreateAsset<UCameraCalibration>(CreateAssetData.PackagePath, Calibration.AssetName);
 			CalibrationAsset->CameraCalibrations.Reset();
 			CalibrationAsset->StereoPairs.Reset();
 
 			TArray<FCameraCalibration> CameraCalibrations = Calibration.CameraCalibrations;
-			CalibrationAsset->ConvertFromTrackerNodeCameraModels(CameraCalibrations, true);
+			CalibrationAsset->ConvertFromTrackerNodeCameraModels(CameraCalibrations, Calibration.LensFileAssetNames, true);
 
 			FCaptureDataAssetInfo::FCalibration CalibrationAssetInfo;
 			CalibrationAssetInfo.Asset = MoveTemp(CalibrationAsset);
@@ -206,6 +206,7 @@ bool FIngestAssetCreator::CreateTakeAssetViews_GameThread(const FCreateAssetsDat
 {
 	for (const FCreateAssetsData::FImageSequenceData& ImageSequence : InCreateAssetData.ImageSequences)
 	{
+		// TODO: Check relationship between PackagePath and Asset Name
 		TObjectPtr<UImgMediaSource> VideoAsset = CreateImageSequenceAsset(InCreateAssetData.PackagePath, ImageSequence);
 		if (!VideoAsset)
 		{
@@ -245,10 +246,10 @@ bool FIngestAssetCreator::CreateTakeAssetViews_GameThread(const FCreateAssetsDat
 TObjectPtr<UImgMediaSource> FIngestAssetCreator::CreateImageSequenceAsset(const FString& InPackagePath, 
 																		  const FCreateAssetsData::FImageSequenceData& InImageSequenceData)
 {
-	TObjectPtr<UImgMediaSource> ImageSequenceAsset = GetOrCreateAsset<UImgMediaSource>(InPackagePath, InImageSequenceData.Name);
+	TObjectPtr<UImgMediaSource> ImageSequenceAsset = GetOrCreateAsset<UImgMediaSource>(InPackagePath, InImageSequenceData.AssetName);
 	if (!ImageSequenceAsset)
 	{
-		UE_LOG(LogIngestAssetCreator, Error, TEXT("Failed to create UImgMediaSource '%s'"), *(InImageSequenceData.Name));
+		UE_LOG(LogIngestAssetCreator, Error, TEXT("Failed to create UImgMediaSource '%s'"), *(InImageSequenceData.AssetName));
 		return nullptr;
 	}
 
@@ -498,8 +499,8 @@ FIngestAssetCreator::FAssetCreationResult FIngestAssetCreator::CheckCreatedTakeA
 
 	for (const FCreateAssetsData::FImageSequenceData& ImageSequenceData : InCreateAssetsData.ImageSequences)
 	{
-		UImgMediaSource* ImageSequence = GetAssetIfExists<UImgMediaSource>(InCreateAssetsData.PackagePath, ImageSequenceData.Name);
-		CHECK_UOBJECT_RET(ImageSequence, ImageSequenceData.Name);
+		UImgMediaSource* ImageSequence = GetAssetIfExists<UImgMediaSource>(InCreateAssetsData.PackagePath, ImageSequenceData.AssetName);
+		CHECK_UOBJECT_RET(ImageSequence, ImageSequenceData.AssetName);
 
 		FString ImageSequencePath = ImageSequence->GetFullPath();
 
@@ -511,8 +512,8 @@ FIngestAssetCreator::FAssetCreationResult FIngestAssetCreator::CheckCreatedTakeA
 
 	for (const FCreateAssetsData::FImageSequenceData& DepthSequenceData : InCreateAssetsData.DepthSequences)
 	{
-		UImgMediaSource* DepthSequence = GetAssetIfExists<UImgMediaSource>(InCreateAssetsData.PackagePath, DepthSequenceData.Name);
-		CHECK_UOBJECT_RET(DepthSequence, DepthSequenceData.Name);
+		UImgMediaSource* DepthSequence = GetAssetIfExists<UImgMediaSource>(InCreateAssetsData.PackagePath, DepthSequenceData.AssetName);
+		CHECK_UOBJECT_RET(DepthSequence, DepthSequenceData.AssetName);
 
 		FString DepthSequencePath = DepthSequence->GetFullPath();
 		CHECK_RET(FPaths::DirectoryExists(DepthSequencePath), LOCTEXT("CheckCreatedTakeAssets_DepthDirNotFound", "Depth Sequence directory doesn't exist"));
@@ -523,14 +524,14 @@ FIngestAssetCreator::FAssetCreationResult FIngestAssetCreator::CheckCreatedTakeA
 
 	for (const FCreateAssetsData::FAudioData& AudioData : InCreateAssetsData.AudioClips)
 	{
-		UObject* SoundWave = GetAssetIfExists(InCreateAssetsData.PackagePath, AudioData.Name);
-		CHECK_UOBJECT_RET(SoundWave, AudioData.Name);
+		UObject* SoundWave = GetAssetIfExists(InCreateAssetsData.PackagePath, AudioData.AssetName);
+		CHECK_UOBJECT_RET(SoundWave, AudioData.AssetName);
 	}
 
 	for (const FCreateAssetsData::FCalibrationData& Calibration : InCreateAssetsData.Calibrations)
 	{
-		UCameraCalibration* CalibrationAsset = GetAssetIfExists<UCameraCalibration>(InCreateAssetsData.PackagePath, Calibration.Name);
-		CHECK_UOBJECT_RET(CalibrationAsset, Calibration.Name);
+		UCameraCalibration* CalibrationAsset = GetAssetIfExists<UCameraCalibration>(InCreateAssetsData.PackagePath, Calibration.AssetName);
+		CHECK_UOBJECT_RET(CalibrationAsset, Calibration.AssetName);
 
 		for (const FExtendedLensFile& ExtendedLensFile : CalibrationAsset->CameraCalibrations)
 		{

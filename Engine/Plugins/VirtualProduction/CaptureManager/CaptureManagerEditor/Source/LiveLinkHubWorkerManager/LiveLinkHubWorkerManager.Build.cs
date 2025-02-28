@@ -29,8 +29,10 @@ public class LiveLinkHubWorkerManager : ModuleRules
 			"CaptureDataCore",
 			"CaptureDataUtils",
 			"CaptureManagerTakeMetadata",
+			"CaptureManagerEditorSettings",
 			"Settings",
-			"UnrealEd"
+			"UnrealEd",
+			"NamingTokens"
 		});
 	}
 }

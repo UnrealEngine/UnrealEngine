@@ -4,41 +4,43 @@
 
 #define LOCTEXT_NAMESPACE "CaptureManagerNamingTokens"
 
-TMap<FString, UE::CaptureManager::FArchiveToken> UCaptureManagerNamingTokens::ArchiveTokens = {
-	{FString(UE::CaptureManager::GuidKey), {TEXT("guid"), LOCTEXT("ArchiveGuid", "Archive Unique Id")}},
+TMap<FString, UE::CaptureManager::FArchiveToken> UCaptureManagerGeneralTokens::GeneralTokens = {
+	{FString(UE::CaptureManager::IdKey), {TEXT("id"), LOCTEXT("ArchiveId", "Archive Unique Id")}},
 	{FString(UE::CaptureManager::DeviceKey), {TEXT("device"), LOCTEXT("ArchiveDeviceId", "Archive Device User Id")}},
 	{FString(UE::CaptureManager::SlateKey), {TEXT("slate"), LOCTEXT("ArchiveSlate", "Archive Slate")}},
 	{FString(UE::CaptureManager::TakeKey), {TEXT("take"), LOCTEXT("ArchiveTake", "Archive Take")}}
 };
 
-UCaptureManagerNamingTokens::UCaptureManagerNamingTokens()
+UCaptureManagerGeneralTokens::UCaptureManagerGeneralTokens()
 {
 	Namespace = TEXT("cpman");
 }
 
-void UCaptureManagerNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)
+void UCaptureManagerGeneralTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& OutTokens)
 {
-	Super::OnCreateDefaultTokens(Tokens);
+	Super::OnCreateDefaultTokens(OutTokens);
 
-	for (const TPair<FString, UE::CaptureManager::FArchiveToken>& Token : ArchiveTokens)
+	for (const TPair<FString, UE::CaptureManager::FArchiveToken>& Token : GeneralTokens)
 	{
-		Tokens.Add({
+		OutTokens.Emplace(
 			Token.Value.Name,
 			Token.Value.Description,
-			FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([Token] {
-					return FText::FromString(Token.Value.Name);
-				})
-			});
+			FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda(
+				[Name = Token.Value.Name] {
+					return FText::FromString(Name);
+				}
+			)
+		);
 	}
 
 }
 
-void UCaptureManagerNamingTokens::OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData)
+void UCaptureManagerGeneralTokens::OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData)
 {
 	Super::OnPreEvaluate_Implementation(InEvaluationData);
 }
 
-void UCaptureManagerNamingTokens::OnPostEvaluate_Implementation()
+void UCaptureManagerGeneralTokens::OnPostEvaluate_Implementation()
 {
 	Super::OnPostEvaluate_Implementation();
 }

@@ -14,14 +14,13 @@ class FIngestCaptureDataProcess
 {
 public:
 	static TValueOrError<FIngestProcessResult, FText> StartIngestProcess(const FString& InTakeStoragePath,
-																		 const FString& InTakeName,
-																		 const FGuid& InTakeUploadId,
-																		 const FString& InIngestStorage);
+																		 const FString& InDeviceName,
+																		 const FGuid& InTakeUploadId);
 
 private:
 
-	static UE::CaptureManager::FCreateAssetsData PrepareAssetsData(const FString& InTakeIngestDirectory,
-																   const FString& InTakeName,
+	static UE::CaptureManager::FCreateAssetsData PrepareAssetsData(const FGuid& InTakeUploadId,
+																   const FString& InDeviceName,
 																   const FIngestCaptureData& InIngestCaptureData);
 
 	static void ConvertPathsToFull(const FString& InTakeStoragePath, FIngestCaptureData& OutIngestCaptureData);

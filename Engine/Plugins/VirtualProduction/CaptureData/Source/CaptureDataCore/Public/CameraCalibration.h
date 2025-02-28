@@ -108,10 +108,14 @@ public:
 										  TArray<TPair<FString, FString>>& OutStereoReconstructionPairs) const;
 
 	bool ConvertFromTrackerNodeCameraModels(const TArray<FCameraCalibration>& InCalibrations, bool bInUsingUnrealCoordinateSystem = false);
+	bool ConvertFromTrackerNodeCameraModels(const TArray<FCameraCalibration>& InCalibrations, const TMap<FString, FString>& InLensAssetNamesMap, bool bInUsingUnrealCoordinateSystem = false);
 
 	int32 GetCalibrationIndexByName(const FString& InName) const;
 
 private:
+
+	void CreateLensFileForCalibration(const FCameraCalibration& InCalibration, const FString& InAssetName, bool bInUsingUnrealCoordinateSystem);
+	void AddStereoPair();
 	
 	EMediaOrientation CameraOrientation;
 };

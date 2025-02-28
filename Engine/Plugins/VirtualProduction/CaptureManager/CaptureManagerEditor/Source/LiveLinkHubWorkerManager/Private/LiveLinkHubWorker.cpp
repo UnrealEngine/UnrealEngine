@@ -18,6 +18,7 @@
 
 #include "IngestProcess/IngestCaptureDataProcess.h"
 
+#include "Async/HelperFunctions.h"
 #include "Network/TcpServer.h"
 
 #include "IngestAssetCreator.h"
@@ -25,7 +26,13 @@
 
 #include "SoundWaveTimecodeUtils.h"
 
+#include "Editor.h"
+#include "GlobalNamingTokens.h"
+#include "NamingTokenData.h"
+#include "NamingTokensEditorSubsystem.h"
+
 #include "Settings/CaptureManagerEditorSettings.h"
+#include "Settings/CaptureManagerEditorTemplateTokens.h"
 
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -80,23 +87,41 @@ FLiveLinkHubImportWorker::~FLiveLinkHubImportWorker()
 	}
 }
 
-void FLiveLinkHubImportWorker::UpdatePaths()
+void FLiveLinkHubImportWorker::EvaluateSettings(const FUploadDataHeader& InHeader)
 {
 	const UCaptureManagerEditorSettings* Settings = GetDefault<UCaptureManagerEditorSettings>();
 
-	DataStorage = Settings->UploadDirectory.Path;
-	IngestStorage = Settings->ImportDirectory.Path;
-}
+	FStringFormatNamedArguments GeneralNamedArgs;
+	{
+		using namespace UE::CaptureManager;
+		GeneralNamedArgs.Add(Settings->GetGeneralNamingTokens()->GetToken(FString(GeneralTokens::IdKey)).Name, InHeader.TakeUploadId.ToString());
+		GeneralNamedArgs.Add(Settings->GetGeneralNamingTokens()->GetToken(FString(GeneralTokens::DeviceKey)).Name, InHeader.CaptureSourceName);
+		GeneralNamedArgs.Add(Settings->GetGeneralNamingTokens()->GetToken(FString(GeneralTokens::SlateKey)).Name, InHeader.Slate);
+		GeneralNamedArgs.Add(Settings->GetGeneralNamingTokens()->GetToken(FString(GeneralTokens::TakeKey)).Name, InHeader.TakeNumber);
+	}						 
 
-FString FLiveLinkHubImportWorker::MakeTakeStoragePath(const FUploadDataHeader& InHeader)
-{
-	// This will create path such as: CaptureSourceName/MyTakeName_8e71271b270a40f183a044543e9a3073
-	FString TakeStoragePath = FPaths::Combine(DataStorage, InHeader.CaptureSourceName, InHeader.TakeName + TEXT("_") + InHeader.TakeUploadId.ToString());
+	FString DataStorageOut;
+	// Naming tokens subsystem consults asset registry so need to run on the game thread
+	CallOnGameThread(
+		[&DataStorageOut, &GeneralNamedArgs, Settings]()
+		{
+			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+			check(NamingTokensSubsystem);
 
-	IFileManager& FileManager = IFileManager::Get();
-	FileManager.MakeDirectory(*TakeStoragePath, true);
+			FNamingTokenFilterArgs NamingTokenArgs;
+			if (const TObjectPtr<const UCaptureManagerIngestNamingTokens> Tokens = Settings->GetGeneralNamingTokens())
+			{
+				NamingTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+			}
 
-	return TakeStoragePath;
+			// Evaluate Storage Paths
+			FString UploadDirectory = FString::Format(*Settings->UploadDirectory.Path, GeneralNamedArgs);
+			FNamingTokenResultData UploadDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(UploadDirectory, NamingTokenArgs);
+			DataStorageOut = UploadDirectoryResult.EvaluatedText.ToString();
+		}
+	);
+
+	DataStorage = DataStorageOut;
 }
 
 bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TSharedPtr<UE::CaptureManager::FTcpClientHandler> InClient)
@@ -110,12 +135,14 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 		return false;
 	}
 
-	UpdatePaths();
+	EvaluateSettings(InHeader);
+
+	// Create the storage directory
+	IFileManager& FileManager = IFileManager::Get();
+	FileManager.MakeDirectory(*DataStorage, true);
 
 	FGuid ClientId;
 	FGuid::Parse(SharedMessenger->GetAddress().ToString(), ClientId);
-
-	FString TakeStoragePath = MakeTakeStoragePath(InHeader);
 
 	check(InHeader.ClientId == ClientId);
 
@@ -141,7 +168,7 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 		{
 			UE_LOG(LogLiveLinkHubWorker, Error, TEXT("Failed to fetch file header: %s"), *FileHeaderResult.GetError().GetText().ToString());
 
-			DeleteDownloadedData(TakeStoragePath);
+			DeleteDownloadedData(DataStorage);
 			RemoveContext(InHeader.TakeUploadId);
 
 			FUploadError Error = FileHeaderResult.StealError();
@@ -153,13 +180,13 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 
 		FUploadFileDataHeader FileHeader = FileHeaderResult.StealValue();
 
-		FUploadVoidResult Result = HandleFileDownload(TakeStoragePath, FileHeader, Context, InClient, Task);
+		FUploadVoidResult Result = HandleFileDownload(DataStorage, FileHeader, Context, InClient, Task);
 
 		if (Result.HasError())
 		{
 			UE_LOG(LogLiveLinkHubWorker, Error, TEXT("Failed to fetch file: %s"), *Result.GetError().GetText().ToString());
 
-			DeleteDownloadedData(TakeStoragePath);
+			DeleteDownloadedData(DataStorage);
 			RemoveContext(InHeader.TakeUploadId);
 
 			FUploadError Error = Result.StealError();
@@ -173,7 +200,7 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 	}
 
 	RemoveContext(InHeader.TakeUploadId);
-	SpawnIngestTask(SharedMessenger, InHeader.CaptureSourceId, InHeader.TakeUploadId, TakeStoragePath, InHeader.TakeName, MoveTemp(TaskProgress));
+	SpawnIngestTask(SharedMessenger, InHeader.CaptureSourceId, InHeader.CaptureSourceName, InHeader.TakeUploadId, MoveTemp(TaskProgress));
 
 	// Closes the connection
 	return false;
@@ -271,9 +298,8 @@ void FLiveLinkHubImportWorker::RemoveContext(const FGuid& InUploadId)
 
 void FLiveLinkHubImportWorker::SpawnIngestTask(TSharedPtr<FEditorMessenger> InMessenger,
 	const FGuid& InCaptureSourceId,
+	const FString& InCaptureSourceName,
 	const FGuid& InTakeUploadId,
-	const FString& InTakeStoragePath,
-	const FString& InTakeName,
 	TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress)
 {
 	using namespace UE::CaptureManager;
@@ -281,20 +307,19 @@ void FLiveLinkHubImportWorker::SpawnIngestTask(TSharedPtr<FEditorMessenger> InMe
 	AsyncTask(ENamedThreads::AnyThread, [this,
 		SharedMessenger = MoveTemp(InMessenger),
 		CaptureSourceId = InCaptureSourceId,
+		CaptureSourceName = InCaptureSourceName,
 		TakeUploadId = InTakeUploadId,
-		TakeStoragePath = InTakeStoragePath,
-		TakeName = InTakeName,
 		TaskProgress = MoveTemp(InTaskProgress)
 	]()
 		{
 			TValueOrError<FIngestProcessResult, FText> ProcessResult =
-				FIngestCaptureDataProcess::StartIngestProcess(TakeStoragePath, TakeName, TakeUploadId, IngestStorage);
+				FIngestCaptureDataProcess::StartIngestProcess(DataStorage, CaptureSourceName, TakeUploadId);
 
 			if (ProcessResult.HasValue())
 			{
 				FIngestProcessResult IngestProcessResult = ProcessResult.GetValue();
 
-				ExecuteOnGameThread(TEXT("IngestAssetCreation"), [this, SharedMessenger, IngestProcessResult = MoveTemp(IngestProcessResult), TakeUploadId, CaptureSourceId]()
+				ExecuteOnGameThread(TEXT("IngestAssetCreation"), [this, SharedMessenger, IngestProcessResult = MoveTemp(IngestProcessResult), CaptureSourceId, CaptureSourceName, TakeUploadId]()
 					{
 						FIngestAssetCreator::FPerTakeCallback Callback = FIngestAssetCreator::FPerTakeCallback(
 							FIngestAssetCreator::FPerTakeCallback::Type::CreateLambda([this, SharedMessenger, TakeUploadId, CaptureSourceId](TPair<int32, FIngestAssetCreator::FAssetCreationResult> InResult)

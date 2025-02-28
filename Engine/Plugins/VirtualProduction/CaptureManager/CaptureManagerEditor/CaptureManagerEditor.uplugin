@@ -17,6 +17,11 @@
 	"Installed": false,
 	"Modules": [
 		{
+			"Name": "CaptureManagerEditorSettings",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "LiveLinkHubWorkerManager",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
@@ -52,6 +57,10 @@
 		},
 		{
 			"Name": "CaptureData",
+			"Enabled": true
+		},
+		{
+			"Name": "NamingTokens",
 			"Enabled": true
 		}
 	]

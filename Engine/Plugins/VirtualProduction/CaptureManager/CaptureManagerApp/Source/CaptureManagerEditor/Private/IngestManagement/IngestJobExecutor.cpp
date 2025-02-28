@@ -171,9 +171,10 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 		[&InJob, IngestOptions]()
 		{
 			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+			check(NamingTokensSubsystem);
 
 			FNamingTokenFilterArgs NamingTokenArgs;
-			if (const TObjectPtr<const UCaptureManagerNamingTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetNamingTokens())
+			if (const TObjectPtr<const UCaptureManagerGeneralTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetGeneralTokens())
 			{
 				NamingTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
 			}
@@ -183,10 +184,10 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 			FStringFormatNamedArguments NamedArgs;
 			{
 				using namespace UE::CaptureManager;		
-				NamedArgs.Add(UCaptureManagerNamingTokens::ArchiveTokens[FString(GuidKey)].Name, InJob.GetTakeMetadata().UniqueId);
-				NamedArgs.Add(UCaptureManagerNamingTokens::ArchiveTokens[FString(DeviceKey)].Name, InJob.GetTakeMetadata().Device.UserId);
-				NamedArgs.Add(UCaptureManagerNamingTokens::ArchiveTokens[FString(SlateKey)].Name, InJob.GetTakeMetadata().Slate);
-				NamedArgs.Add(UCaptureManagerNamingTokens::ArchiveTokens[FString(TakeKey)].Name, InJob.GetTakeMetadata().TakeNumber);
+				NamedArgs.Add(UCaptureManagerGeneralTokens::GeneralTokens[FString(UE::CaptureManager::IdKey)].Name, InJob.GetTakeMetadata().UniqueId);
+				NamedArgs.Add(UCaptureManagerGeneralTokens::GeneralTokens[FString(UE::CaptureManager::DeviceKey)].Name, InJob.GetTakeMetadata().Device.UserId);
+				NamedArgs.Add(UCaptureManagerGeneralTokens::GeneralTokens[FString(UE::CaptureManager::SlateKey)].Name, InJob.GetTakeMetadata().Slate);
+				NamedArgs.Add(UCaptureManagerGeneralTokens::GeneralTokens[FString(UE::CaptureManager::TakeKey)].Name, InJob.GetTakeMetadata().TakeNumber);
 			}
 
 			FString WorkingDirectory = FString::Format(*Settings.LocalWorkFolder, NamedArgs);

@@ -57,7 +57,7 @@ FText FCaptureManagerSettingsCustomization::GetDisplayTokenText() const
 	if (GEditor)
 	{
 		FNamingTokenFilterArgs Args;
-		if (const TObjectPtr<const UCaptureManagerNamingTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetNamingTokens())
+		if (const TObjectPtr<const UCaptureManagerGeneralTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetGeneralTokens())
 		{
 			Args.NamespacesToInclude.Add(Tokens->GetNamespace());
 		}

@@ -9,7 +9,7 @@
 namespace UE::CaptureManager
 {
 
-static constexpr FStringView GuidKey = TEXTVIEW("guid");
+static constexpr FStringView IdKey = TEXTVIEW("id");
 static constexpr FStringView DeviceKey = TEXTVIEW("device");
 static constexpr FStringView SlateKey = TEXTVIEW("slate");
 static constexpr FStringView TakeKey = TEXTVIEW("take");
@@ -21,15 +21,15 @@ struct FArchiveToken
 };
 }
 
-UCLASS(NotBlueprintable)
-class CAPTUREMANAGERSETTINGS_API UCaptureManagerNamingTokens final : public UNamingTokens
+UCLASS()
+class CAPTUREMANAGERSETTINGS_API UCaptureManagerGeneralTokens final : public UNamingTokens
 {
 	GENERATED_BODY()
 
 public:
-	UCaptureManagerNamingTokens();
+	UCaptureManagerGeneralTokens();
 
-	static TMap<FString, UE::CaptureManager::FArchiveToken> ArchiveTokens;
+	static TMap<FString, UE::CaptureManager::FArchiveToken> GeneralTokens;
 
 protected:
 	// ~Begin UNamingTokens

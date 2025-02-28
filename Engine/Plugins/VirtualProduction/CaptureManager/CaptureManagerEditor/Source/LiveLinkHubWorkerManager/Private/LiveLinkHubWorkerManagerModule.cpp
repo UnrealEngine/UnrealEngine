@@ -4,8 +4,6 @@
 
 #include "LiveLinkHubExportServerModule.h"
 
-#include "ISettingsModule.h"
-#include "Settings/CaptureManagerEditorSettings.h"
 #include "Misc/CoreDelegates.h"
 
 void FLiveLinkHubWorkerManagerModule::StartupModule()
@@ -32,8 +30,6 @@ TSharedRef<FLiveLinkHubWorkerManager> FLiveLinkHubWorkerManagerModule::GetManage
 
 void FLiveLinkHubWorkerManagerModule::PostEngineInit()
 {
-	UCaptureManagerEditorSettings* Settings = GetMutableDefault<UCaptureManagerEditorSettings>();
-	Settings->Initialize();
 }
 
 bool FLiveLinkHubWorkerManagerModule::CheckExportServerAvailability(float InDelay)

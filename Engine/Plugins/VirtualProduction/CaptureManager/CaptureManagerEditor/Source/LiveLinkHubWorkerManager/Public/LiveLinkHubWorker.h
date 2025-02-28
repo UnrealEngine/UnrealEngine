@@ -44,7 +44,7 @@ private:
 	};
 
 
-	void UpdatePaths();
+	void EvaluateSettings(const FUploadDataHeader& InHeader);
 	bool HandleTakeDownload(FUploadDataHeader InHeader, TSharedPtr<UE::CaptureManager::FTcpClientHandler> InClient);
 	FUploadVoidResult HandleFileDownload(const FString& InTakeStoragePath,
 		const FUploadFileDataHeader& InFileHeader,
@@ -53,15 +53,13 @@ private:
 		UE::CaptureManager::FTaskProgress::FTask& InTask);
 	void DeleteDownloadedData(const FString& InTakeStoragePath);
 
-	FString MakeTakeStoragePath(const FUploadDataHeader& InHeader);
 	FTakeFileContext& AddOrIgnoreContext(const FGuid& InUploadId, uint64 InTotalLength);
 	void RemoveContext(const FGuid& InUploadId);
 
 	void SpawnIngestTask(TSharedPtr<FEditorMessenger> InMessenger,
 		const FGuid& InCaptureSourceId,
+		const FString& InCaptureSourceName,
 		const FGuid& InTakeUploadId,
-		const FString& InTakeStoragePath,
-		const FString& InTakeName,
 		TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress);
 
 	bool CreateCaptureAsset(const FString& InAssetPath,
@@ -76,7 +74,6 @@ private:
 	TWeakPtr<FEditorMessenger> Messenger;
 
 	FString DataStorage;
-	FString IngestStorage;
 };
 
 }

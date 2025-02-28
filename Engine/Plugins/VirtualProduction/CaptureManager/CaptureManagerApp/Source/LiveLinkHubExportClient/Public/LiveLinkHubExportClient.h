@@ -70,7 +70,7 @@ private:
 		uint64 TotalSizeBytes;
 	};
 
-	FUploadVoidResult SendTakeHeader(const FTakeUploadParams& InTakeUploadParams, const FString& InTakeName, const FTakeMetadata& InTake, const uint64 InTotalLength);
+	FUploadVoidResult SendTakeHeader(const FTakeUploadParams& InTakeUploadParams, const FTakeMetadata& InTake, const uint64 InTotalLength);
 	FUploadVoidResult SendFile(const FString& InFileName, const FString& InFilePath, const UE::CaptureManager::FStopToken& InStopToken);
 	FUploadVoidResult SendFileHeader(const FString& InFileName, const FString& InFilePath);
 	FUploadVoidResult SendFileData(const FString& InFilePath, const UE::CaptureManager::FStopToken& InStopToken);

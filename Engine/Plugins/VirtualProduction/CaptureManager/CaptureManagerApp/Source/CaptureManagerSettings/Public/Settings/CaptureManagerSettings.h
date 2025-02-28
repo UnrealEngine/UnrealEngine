@@ -6,7 +6,7 @@
 
 #include "CaptureManagerSettings.generated.h"
 
-class UCaptureManagerNamingTokens;
+class UCaptureManagerGeneralTokens;
 
 UCLASS(config = Editor, defaultconfig)
 class CAPTUREMANAGERSETTINGS_API UCaptureManagerSettings : public UObject
@@ -17,7 +17,7 @@ public:
 	void Initialize();
 
 	/** Get the naming tokens for Capture Manager. */
-	TObjectPtr<const UCaptureManagerNamingTokens> GetNamingTokens() const;
+	TObjectPtr<const UCaptureManagerGeneralTokens> GetGeneralTokens() const;
 
 	/** Default location to where the converted data will be stored. It can be overriden when configuring the Ingest Job. */
 	UPROPERTY(config, EditAnywhere, Category = "Conversion")
@@ -69,5 +69,5 @@ private:
 	* This isn't serialized to the config file, and exists here for singleton-like access.
 	*/
 	UPROPERTY(Instanced, Transient)
-	TObjectPtr<UCaptureManagerNamingTokens> NamingTokens;
+	TObjectPtr<UCaptureManagerGeneralTokens> GeneralTokens;
 };

@@ -23,6 +23,8 @@ struct DATAINGESTCOREEDITOR_API FCreateAssetsData
 	/** Image sequence information. */
 	struct FImageSequenceData
 	{
+		FString AssetName;
+
 		FString Name;
 		FString SequenceDirectory;
 		FFrameRate FrameRate = FFrameRate(30, 1);
@@ -37,6 +39,8 @@ struct DATAINGESTCOREEDITOR_API FCreateAssetsData
 	/** Audio information. */
 	struct FAudioData
 	{
+		FString AssetName;
+
 		FString Name;
 		FString WAVFile;
 
@@ -50,9 +54,14 @@ struct DATAINGESTCOREEDITOR_API FCreateAssetsData
 	/** Calibration information. */
 	struct FCalibrationData
 	{
+		FString AssetName;
+
 		FString Name = TEXT("Calibration");
 		TArray<FCameraCalibration> CameraCalibrations;
+		TMap<FString, FString> LensFileAssetNames;
 	};
+
+	FString CaptureDataAssetName;
 
 	/** Unique identifier for this take. */
 	int32 TakeId;
@@ -123,7 +132,6 @@ public:
 	}
 
 private:
-
 	static void CreateTakeAssets_GameThread(const TArray<FCreateAssetsData>& InOutCreateAssetsData,
 											const FPerTakeCallback& InPerTakeCallback,
 											TArray<FCaptureDataAssetInfo>& OutTakes);

@@ -110,7 +110,7 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 		if (!Uploader.IsValid())
 		{
 			Uploader = CommunicationManager->GetUploader(Owner->DeviceGuid,
-														 Owner->GetName(),
+														 Owner->GetDisplayName().ToString(),
 														 FUploader::FUploadStateUpdate::CreateRaw(this, &FImpl::UploadTakeStateHandler),
 														 FUploader::FUploadFinished::CreateRaw(this, &FImpl::UploadTakeFinished));
 		}

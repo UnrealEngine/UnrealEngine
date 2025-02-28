@@ -14,14 +14,13 @@ void UCaptureManagerSettings::Initialize()
 {
 	InitializeValuesIfNotSet();
 
-	NamingTokens = NewObject<UCaptureManagerNamingTokens>(const_cast<UCaptureManagerSettings*>(this),
-		UCaptureManagerNamingTokens::StaticClass());
-	NamingTokens->CreateDefaultTokens();
+	GeneralTokens = NewObject<UCaptureManagerGeneralTokens>(this, UCaptureManagerGeneralTokens::StaticClass());
+	GeneralTokens->CreateDefaultTokens();
 }
 
-TObjectPtr<const UCaptureManagerNamingTokens> UCaptureManagerSettings::GetNamingTokens() const
+TObjectPtr<const UCaptureManagerGeneralTokens> UCaptureManagerSettings::GetGeneralTokens() const
 {	
-	return NamingTokens;
+	return GeneralTokens;
 }
 
 void UCaptureManagerSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)

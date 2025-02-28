@@ -52,7 +52,8 @@ FUploadVoidResult FUploadDataMessage::SerializeHeader(const FUploadDataHeader In
 	const FString CaptureSourceId = InHeader.CaptureSourceId.ToString(EGuidFormats::Digits);;
 	const FString TakeUploadId = InHeader.TakeUploadId.ToString(EGuidFormats::Digits);;
 	const FString& CaptureSourceName = InHeader.CaptureSourceName;
-	const FString& TakeName = InHeader.TakeName;
+	const FString& Slate = InHeader.Slate;
+	const uint32 TakeNumber = InHeader.TakeNumber;
 	
 	TArray<uint8> Data;
 
@@ -60,13 +61,13 @@ FUploadVoidResult FUploadDataMessage::SerializeHeader(const FUploadDataHeader In
 	auto CaptureSourceIdUTF8 = StringCast<UTF8CHAR>(*CaptureSourceId);
 	auto TakeUploadIdUTF8 = StringCast<UTF8CHAR>(*TakeUploadId);
 	auto CaptureSourceNameUTF8 = StringCast<UTF8CHAR>(*CaptureSourceName);
-	auto TakeNameUTF8 = StringCast<UTF8CHAR>(*TakeName);
+	auto SlateUTF8 = StringCast<UTF8CHAR>(*Slate);
 	
 	const uint16 ClientIdLen = ClientIdUTF8.Length();
 	const uint16 CaptureSourceIdLen = CaptureSourceIdUTF8.Length();
 	const uint16 TakeUploadIdLen = TakeUploadIdUTF8.Length();
 	const uint16 CaptureSourceNameLen = CaptureSourceNameUTF8.Length();
-	const uint16 TakeNameLen = TakeNameUTF8.Length();
+	const uint16 SlateLen = SlateUTF8.Length();
 
 	Data.Append(FUploadDataHeader::Header.GetData(), FUploadDataHeader::Header.Num());
 	Data.Append(reinterpret_cast<const uint8*>(&ClientIdLen), sizeof(ClientIdLen));
@@ -77,12 +78,13 @@ FUploadVoidResult FUploadDataMessage::SerializeHeader(const FUploadDataHeader In
 	Data.Append(reinterpret_cast<const uint8*>(CaptureSourceNameUTF8.Get()), CaptureSourceNameLen);
 	Data.Append(reinterpret_cast<const uint8*>(&TakeUploadIdLen), sizeof(TakeUploadIdLen));
 	Data.Append(reinterpret_cast<const uint8*>(TakeUploadIdUTF8.Get()), TakeUploadIdLen);
-	Data.Append(reinterpret_cast<const uint8*>(&TakeNameLen), sizeof(TakeNameLen));
-	Data.Append(reinterpret_cast<const uint8*>(TakeNameUTF8.Get()), TakeNameLen);
+	Data.Append(reinterpret_cast<const uint8*>(&SlateLen), sizeof(SlateLen));
+	Data.Append(reinterpret_cast<const uint8*>(SlateUTF8.Get()), SlateLen);
+	Data.Append(reinterpret_cast<const uint8*>(&TakeNumber), sizeof(TakeNumber));
 	Data.Append(reinterpret_cast<const uint8*>(&(InHeader.TotalLength)), sizeof(InHeader.TotalLength));
 
 	TProtocolResult<void> Result = InWriter.SendMessage(Data);
-	CHECK_AND_CONVERT_ERROR(Result, LOCTEXT("SerializeHeader_Error", "Error while writing a header"));
+	CHECK_AND_CONVERT_ERROR(Result, LOCTEXT("SerializeHeader_Error", "Error while writing the Upload Data header"));
 
 	return MakeValue();
 }
@@ -140,7 +142,8 @@ FUploadResult<FUploadDataHeader> FUploadDataMessage::DeserializeHeader(UE::Captu
 	CHECK_AND_RET_ERROR(DeserializeGuid(InReader, Header.CaptureSourceId));
 	CHECK_AND_RET_ERROR(DeserializeString(InReader, Header.CaptureSourceName));
 	CHECK_AND_RET_ERROR(DeserializeGuid(InReader, Header.TakeUploadId));
-	CHECK_AND_RET_ERROR(DeserializeString(InReader, Header.TakeName));
+	CHECK_AND_RET_ERROR(DeserializeString(InReader, Header.Slate));
+	CHECK_AND_RET_ERROR(DeserializeTakeNumber(InReader, Header.TakeNumber));
 	CHECK_AND_RET_ERROR(DeserializeTotalLength(InReader, Header.TotalLength));
 
 	return MakeValue(MoveTemp(Header));
@@ -195,6 +198,22 @@ FUploadVoidResult FUploadDataMessage::DeserializeGuid(UE::CaptureManager::ITcpSo
 		return MakeError(LOCTEXT("DeserializeHeader_InvalidGuidError", "Invalid client id format"));
 	}
 	
+	return MakeValue();
+}
+
+FUploadVoidResult FUploadDataMessage::DeserializeTakeNumber(UE::CaptureManager::ITcpSocketReader& InReader, uint32& OutTakeNumber)
+{
+	using namespace UE::CaptureManager;
+
+	uint32 TakeNumber;
+
+	TProtocolResult<TArray<uint8>> TakeNumberResult = InReader.ReceiveMessage(sizeof(TakeNumber), InactivityTimeout);
+	CHECK_AND_CONVERT_ERROR(TakeNumberResult, LOCTEXT("DeserializeHeader_TakeNumberError", "Failed to read take number"));
+
+	TArray<uint8> TakeNumberData = TakeNumberResult.StealValue();
+
+	OutTakeNumber = *reinterpret_cast<const uint32*>(TakeNumberData.GetData());
+
 	return MakeValue();
 }
 

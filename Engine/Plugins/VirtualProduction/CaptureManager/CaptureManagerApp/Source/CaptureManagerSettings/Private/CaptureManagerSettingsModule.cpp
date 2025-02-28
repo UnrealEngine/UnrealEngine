@@ -22,6 +22,8 @@ void FCaptureManagerSettingsModule::StartupModule()
 
 void FCaptureManagerSettingsModule::ShutdownModule()
 {
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 }
 
 void FCaptureManagerSettingsModule::PostEngineInit()
@@ -29,6 +31,7 @@ void FCaptureManagerSettingsModule::PostEngineInit()
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
 		UCaptureManagerSettings* Settings = GetMutableDefault<UCaptureManagerSettings>();
+		check(Settings);
 		Settings->Initialize();
 
 		SettingsModule->RegisterSettings("Project", "Plugins", "Capture Manager",

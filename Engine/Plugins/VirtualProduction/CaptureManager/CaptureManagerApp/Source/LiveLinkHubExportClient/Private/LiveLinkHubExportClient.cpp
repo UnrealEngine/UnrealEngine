@@ -58,13 +58,13 @@ bool FLiveLinkHubExportClient::HasTasks() const
 	return TaskCounter == 0;
 }
 
-FUploadVoidResult FLiveLinkHubExportClient::SendTakeHeader(const FTakeUploadParams& InTakeUploadParams, const FString& InTakeName, const FTakeMetadata& InTake, const uint64 InTakeTotalLength)
+FUploadVoidResult FLiveLinkHubExportClient::SendTakeHeader(const FTakeUploadParams& InTakeUploadParams, const FTakeMetadata& InTake, const uint64 InTakeTotalLength)
 {
 	using namespace UE::CaptureManager;
 
 	FTcpClientWriter Writer(*TcpClient);
 
-	FUploadVoidResult Result = FUploadDataMessage::SerializeHeader({ ClientId, InTakeUploadParams.CaptureSourceId, InTakeUploadParams.TakeUploadId, InTakeUploadParams.CaptureSourceName, InTakeName, InTakeTotalLength }, Writer);
+	FUploadVoidResult Result = FUploadDataMessage::SerializeHeader({ ClientId, InTakeUploadParams.CaptureSourceId, InTakeUploadParams.TakeUploadId, InTakeUploadParams.CaptureSourceName, InTake.Slate, InTake.TakeNumber, InTakeTotalLength }, Writer);
 
 	if (Result.HasError())
 	{
@@ -202,7 +202,6 @@ void FLiveLinkHubExportClient::OnUploadTake(TUniquePtr<FTransferContext> InTrans
 	FPaths::NormalizeDirectoryName(Context.TakeStorage);
 
 	const FTakeMetadata& TakeMetadata = Context.TakeMetadata;
-	FString TakeName = TakeMetadata.Slate + TEXT("_") + FString::FromInt(TakeMetadata.TakeNumber);
 
 	FUploadVoidResult TakeHeaderResult = MakeValue();
 	constexpr int32 NumberOfRetries = 3;
@@ -212,7 +211,7 @@ void FLiveLinkHubExportClient::OnUploadTake(TUniquePtr<FTransferContext> InTrans
 
 		if (bConnected)
 		{
-			TakeHeaderResult = SendTakeHeader(TakeUploadParams, TakeName, Context.TakeMetadata, Context.TotalSizeBytes);
+			TakeHeaderResult = SendTakeHeader(TakeUploadParams, Context.TakeMetadata, Context.TotalSizeBytes);
 
 			if (!TakeHeaderResult.HasError())
 			{
@@ -233,6 +232,8 @@ void FLiveLinkHubExportClient::OnUploadTake(TUniquePtr<FTransferContext> InTrans
 	if (TakeHeaderResult.HasError())
 	{
 		FUploadError UploadError = TakeHeaderResult.StealError();
+
+		FString TakeName = TakeMetadata.Slate + TEXT("_") + FString::FromInt(TakeMetadata.TakeNumber);
 
 		UE_LOG(LogLiveLinkHubExportClient, Error, TEXT("Serialize header for take: %s %s %d"), *TakeName, *UploadError.GetText().ToString(), UploadError.GetCode());
 

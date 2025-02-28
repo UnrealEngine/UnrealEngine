@@ -42,7 +42,8 @@ struct FUploadDataHeader
 	FGuid TakeUploadId;
 
 	FString CaptureSourceName;
-	FString TakeName;
+	FString Slate;
+	uint32 TakeNumber = 0;
 	uint64 TotalLength = 0;
 };
 
@@ -72,6 +73,7 @@ private:
 
 	static FUploadVoidResult DeserializeStartHeader(UE::CaptureManager::ITcpSocketReader& InReader);
 	static FUploadVoidResult DeserializeGuid(UE::CaptureManager::ITcpSocketReader& InReader, FGuid& OutFGuid);
+	static FUploadVoidResult DeserializeTakeNumber(UE::CaptureManager::ITcpSocketReader& InReader, uint32& OutTakeNumber);
 	static FUploadVoidResult DeserializeString(UE::CaptureManager::ITcpSocketReader& InReader, FString& OutTakeName);
 	static FUploadVoidResult DeserializeTotalLength(UE::CaptureManager::ITcpSocketReader& InReader, uint64& OutTotalLength);
 	static FUploadVoidResult DeserializeFileName(UE::CaptureManager::ITcpSocketReader& InReader, FString& OutFileName);
