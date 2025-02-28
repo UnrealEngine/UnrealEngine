@@ -51,9 +51,15 @@ void Main(
 	// Calculate radial view distance for stable fading
 	float ViewDistance = GetDistanceToCameraFromViewVector(PrimaryView.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
 
+	FMaterialPixelParameters MaterialParameters = MakeInitializedMaterialPixelParameters();
+
+#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
+	InitializeVirtualTextureFeedback(MaterialParameters.VirtualTextureFeedback);
+#endif
+
 	float GreyScale;
 	{
-		float3 Color = GetLightFunctionColor(LightVector, TranslatedWorldPosition);
+		float3 Color = GetLightFunctionColor(LightVector, TranslatedWorldPosition, MaterialParameters);
 		GreyScale = dot(Color, .3333f);
 	}
 
@@ -73,5 +79,9 @@ void Main(
 
 	// Light function shadows write to the blue channel.
 	OutColor = lerp(float4(1, 1, EncodedLightAttenuation.xx), EncodedLightAttenuation.xxxx, LightFunctionParameters2.z);
+#endif
+
+#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
+	FinalizeVirtualTextureFeedback(MaterialParameters.VirtualTextureFeedback, SvPosition, View.VTFeedbackBuffer);
 #endif
 }

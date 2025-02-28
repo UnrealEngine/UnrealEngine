@@ -22,7 +22,7 @@ float4x4 LightFunctionTranslatedWorldToLight;
  * Calculates the light function color with the given light vector. 
  * LightVector is the vector from the light to the position being shaded, in the light's coordinate space.
  */
-float3 GetLightFunctionColor(float3 LightVector, float3 TranslatedWorldSpace
+float3 GetLightFunctionColor(float3 LightVector, float3 TranslatedWorldSpace, in out FMaterialPixelParameters MaterialParameters
 #if LIGHT_FUNCTION_ATLAS
 	, float2 UVs
 #endif
@@ -58,7 +58,6 @@ float3 GetLightFunctionColor(float3 LightVector, float3 TranslatedWorldSpace
 
 #endif // LIGHT_FUNCTION_ATLAS
 
-	FMaterialPixelParameters MaterialParameters = MakeInitializedMaterialPixelParameters();
 #if NUM_MATERIAL_TEXCOORDS
 	for(int CoordinateIndex = 0;CoordinateIndex < NUM_MATERIAL_TEXCOORDS;CoordinateIndex++)
 	{
@@ -95,4 +94,18 @@ float3 GetLightFunctionColor(float3 LightVector, float3 TranslatedWorldSpace
    #endif
 
 #endif // SUBSTRATE_ENABLED
+}
+
+float3 GetLightFunctionColor(float3 LightVector, float3 TranslatedWorldSpace
+#if LIGHT_FUNCTION_ATLAS
+	, float2 UVs
+#endif
+)
+{
+	FMaterialPixelParameters MaterialParameters = MakeInitializedMaterialPixelParameters();
+	return GetLightFunctionColor(LightVector, TranslatedWorldSpace, MaterialParameters
+#if LIGHT_FUNCTION_ATLAS
+	, UVs
+#endif
+	);
 }
