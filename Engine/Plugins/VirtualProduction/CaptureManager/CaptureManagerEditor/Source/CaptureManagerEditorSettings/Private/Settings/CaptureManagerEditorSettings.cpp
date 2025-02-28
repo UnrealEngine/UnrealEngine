@@ -54,6 +54,9 @@ void UCaptureManagerEditorSettings::Initialize()
 
 	CalibrationNamingTokens = NewObject<UCaptureManagerCalibrationNamingTokens>(this, UCaptureManagerCalibrationNamingTokens::StaticClass());
 	CalibrationNamingTokens->CreateDefaultTokens();
+
+	LensFileNamingTokens = NewObject<UCaptureManagerLensFileNamingTokens>(this, UCaptureManagerLensFileNamingTokens::StaticClass());
+	LensFileNamingTokens->CreateDefaultTokens();
 }
 
 TObjectPtr<const UCaptureManagerIngestNamingTokens> UCaptureManagerEditorSettings::GetGeneralNamingTokens() const
