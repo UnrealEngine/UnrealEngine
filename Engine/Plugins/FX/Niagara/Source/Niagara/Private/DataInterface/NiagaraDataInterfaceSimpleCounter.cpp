@@ -104,14 +104,18 @@ struct FNDISimpleCounterProxy : public FNiagaraDataInterfaceProxyRW
 			if (FNDISimpleCounterInstanceData_RenderThread* InstanceData = PerInstanceData_RenderThread.Find(SystemInstanceID))
 			{
 				//-TODO:RDG: This should be done using the graph builder
-				const FNiagaraGPUInstanceCountManager& CountManager = Context.GetComputeDispatchInterface().GetGPUInstanceCounterManager();
-				FNiagaraGpuReadbackManager* ReadbackManager = Context.GetComputeDispatchInterface().GetGpuReadbackManager();
+				const FNiagaraGpuComputeDispatch& ComputeDispatch = static_cast<const FNiagaraGpuComputeDispatch&>(Context.GetComputeDispatchInterface());
+				const FNiagaraGPUInstanceCountManager& CountManager = ComputeDispatch.GetGPUInstanceCounterManager();
+				FNiagaraGpuReadbackManager* ReadbackManager = ComputeDispatch.GetGpuReadbackManager();
+
+				const ERHIAccess CountRHIAccess = ComputeDispatch.IsExecutingLastDispatchGroup() ? FNiagaraGPUInstanceCountManager::kCountBufferDefaultState : ERHIAccess::UAVCompute;
 
 				AddPass(
 					Context.GetGraphBuilder(),
 					RDG_EVENT_NAME("NiagaraSimpleCounter::PostStage"),
-					[InstanceData, SystemInstanceID, ReadbackManager, CountBuffer=CountManager.GetInstanceCountBuffer().Buffer, Proxy=this](FRHICommandListImmediate& RHICmdList)
+					[InstanceData, SystemInstanceID, ReadbackManager, CountBuffer=CountManager.GetInstanceCountBuffer().Buffer, CountRHIAccess, Proxy=this](FRHICommandListImmediate& RHICmdList)
 					{
+						RHICmdList.Transition(FRHITransitionInfo(CountBuffer, CountRHIAccess, ERHIAccess::CopySrc));
 						ReadbackManager->EnqueueReadback(
 							RHICmdList,
 							CountBuffer,
@@ -137,6 +141,7 @@ struct FNDISimpleCounterProxy : public FNiagaraDataInterfaceProxyRW
 								);
 							}
 						);
+						RHICmdList.Transition(FRHITransitionInfo(CountBuffer, ERHIAccess::CopySrc, CountRHIAccess));
 					}
 				);
 			}

@@ -1167,6 +1167,7 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 		const bool bIsLastGroup = &DispatchGroup == &DispatchList.DispatchGroups.Last();
 
 		bIsExecutingFirstDispatchGroup = bIsFirstGroup;
+		bIsExecutingLastDispatchGroup = bIsLastGroup;
 
 		// Consume per tick data from the game thread
 		//-TODO: This does not work currently as some senders assume the data will not be deferred processed

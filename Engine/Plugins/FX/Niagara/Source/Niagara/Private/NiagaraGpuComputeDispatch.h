@@ -182,7 +182,9 @@ public:
 
 	//-TODO: Temporary while the count buffer is not an RDG resource
 	bool IsExecutingFirstDispatchGroup() const { return bIsExecutingFirstDispatchGroup; }
+	bool IsExecutingLastDispatchGroup() const { return bIsExecutingLastDispatchGroup; }
 	bool bIsExecutingFirstDispatchGroup = false;
+	bool bIsExecutingLastDispatchGroup = false;
 
 private:
 	void DumpDebugFrame();
