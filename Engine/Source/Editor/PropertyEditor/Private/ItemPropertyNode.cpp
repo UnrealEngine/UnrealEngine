@@ -98,45 +98,6 @@ uint8* FItemPropertyNode::GetValueAddress(uint8* StartAddress, bool bIsSparseDat
 /**
  * Overridden function for special setup
  */
-TSharedPtr<FPropertyNode>& FItemPropertyNode::GetOrCreateOptionalValueNode(void)
-{
-	if (OptionalValueNode)
-	{
-		return OptionalValueNode;
-	}
-
-	FProperty* MyProperty = GetProperty();
-	if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(MyProperty))
-	{
-		void* Optional = NULL;
-		FReadAddressList Addresses;
-		if (GetReadAddress(Addresses))
-		{
-			for (int i = 0; i < Addresses.Num(); i++)
-			{
-				Optional = Addresses.GetAddress(i);
-				if (OptionalProperty->IsSet(Optional))
-				{
-					OptionalValueNode = TSharedRef<FPropertyNode>(new FItemPropertyNode());
-
-					FPropertyNodeInitParams InitParams;
-					InitParams.ParentNode = SharedThis(this);
-					InitParams.Property = OptionalProperty->GetValueProperty();
-					InitParams.bAllowChildren = true;
-					InitParams.bForceHiddenPropertyVisibility = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowHiddenProperties);
-					InitParams.bCreateDisableEditOnInstanceNodes = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowDisableEditOnInstance);
-
-					OptionalValueNode->InitNode(InitParams);
-				}
-			}
-		}
-	}
-	return OptionalValueNode;
-}
-
-/**
- * Overridden function for special setup
- */
 void FItemPropertyNode::InitBeforeNodeFlags()
 {
 	FPropertyNode::InitBeforeNodeFlags();
