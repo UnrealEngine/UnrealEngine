@@ -1688,6 +1688,10 @@ namespace EditorUtilities
 		{
 			UActorComponent* SourceComponent = ComponentPair.Key;
 			UActorComponent* TargetComponent = ComponentPair.Value;
+			if (!IsValid(TargetComponent)) // The Target Component might not be valid if the component list has been regenerated (see AActor::PostEditChangeProperty)
+			{
+				TargetComponent = FindMatchingComponentInstance(SourceComponent, TargetActor);
+			}
 
 			UClass* ComponentClass = SourceComponent->GetClass();
 			check( ComponentClass == TargetComponent->GetClass() );
@@ -1810,6 +1814,12 @@ namespace EditorUtilities
 							{
 								FPropertyChangedEvent PropertyChangedEvent( Property );
 								TargetActor->PostEditChangeProperty( PropertyChangedEvent );
+								// When simulating, a call to AActor::PostEditChangeProperty will reset and reconstruct the Actor's component array
+								// which will make the TargetComponent invalid, so we need to update the variable to point to the newly created one
+								if (!IsValid(TargetComponent))
+								{
+									TargetComponent = FindMatchingComponentInstance(SourceComponent, TargetActor);
+								}
 							}
 
 							if( Options.Flags & ECopyOptions::PropagateChangesToArchetypeInstances )
