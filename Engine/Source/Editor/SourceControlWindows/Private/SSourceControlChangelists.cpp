@@ -53,6 +53,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/ComparisonUtility.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "RevisionControlStyle/RevisionControlStyle.h"
 
 #define LOCTEXT_NAMESPACE "SourceControlChangelist"
 
@@ -598,7 +599,7 @@ TSharedRef<SWidget> SSourceControlChangelistsWidget::MakeToolBar()
 			NAME_None,
 			LOCTEXT("SourceControl_RefreshButton", "Refresh"),
 			LOCTEXT("SourceControl_RefreshButton_Tooltip", "Refreshes changelists from revision control provider."),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Refresh"));
+			FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.Refresh"));
 
 	return ToolBarBuilder.MakeWidget();
 }
@@ -3278,7 +3279,35 @@ TSharedRef<SListView<FChangelistTreeItemPtr>> SSourceControlChangelistsWidget::C
 					.Visibility_Lambda([this](){ return GetColumnSortMode(SourceControlFileViewColumn::Icon::Id()) == EColumnSortMode::None ? EVisibility::Visible : EVisibility::Collapsed; })
 					[
 						SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("SourceControl.ChangelistsTab"))
+						.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.ChangelistsTab"))
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					]
+				]
+			]
+
+			+SHeaderRow::Column(SourceControlFileViewColumn::Shelve::Id())
+			.DefaultLabel(SourceControlFileViewColumn::Shelve::GetDisplayText()) // Displayed in the drop down menu to show/hide columns
+			.DefaultTooltip(SourceControlFileViewColumn::Shelve::GetToolTipText())
+			.ShouldGenerateWidget(true) // Ensure the column cannot be hidden (grayed out in the show/hide drop down menu)
+			.FillSized(18)
+			.HeaderContentPadding(FMargin(0))
+			.SortPriority(this, &SSourceControlChangelistsWidget::GetColumnSortPriority, SourceControlFileViewColumn::Shelve::Id())
+			.SortMode(this, &SSourceControlChangelistsWidget::GetColumnSortMode, SourceControlFileViewColumn::Shelve::Id())
+			.OnSort(this, &SSourceControlChangelistsWidget::OnColumnSortModeChanged)
+			[
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.Padding(1, 0)
+				[
+					SNew(SBox)
+					.WidthOverride(16)
+					.HeightOverride(16)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.Visibility_Lambda([this](){ return GetColumnSortMode(SourceControlFileViewColumn::Shelve::Id()) == EColumnSortMode::None ? EVisibility::Visible : EVisibility::Collapsed; })
+					[
+						SNew(SImage)
+						.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.Shelved"))
 						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 					]
 				]
@@ -3656,7 +3685,7 @@ void SSourceControlChangelistsWidget::OnColumnSortModeChanged(const EColumnSortP
 		SecondarySortMode = InSortMode;
 	}
 
-	if (IsFileViewSortedByFileStatusIcon())
+	if (IsFileViewSortedByFileStatusIcon() || IsFileViewSortedByFileShelveIcon())
 	{
 		bUpdateMonitoredFileStatusList = true;
 	}
@@ -3668,6 +3697,11 @@ void SSourceControlChangelistsWidget::OnColumnSortModeChanged(const EColumnSortP
 bool SSourceControlChangelistsWidget::IsFileViewSortedByFileStatusIcon() const
 {
 	return PrimarySortedColumn == SourceControlFileViewColumn::Icon::Id() || SecondarySortedColumn == SourceControlFileViewColumn::Icon::Id();
+};
+
+bool SSourceControlChangelistsWidget::IsFileViewSortedByFileShelveIcon() const
+{
+	return PrimarySortedColumn == SourceControlFileViewColumn::Shelve::Id() || SecondarySortedColumn == SourceControlFileViewColumn::Shelve::Id();
 };
 
 bool SSourceControlChangelistsWidget::IsFileViewSortedByLastModifiedTimestamp() const
@@ -3689,6 +3723,14 @@ void SSourceControlChangelistsWidget::SortFileView()
 		int32 LhsVal = Lhs->GetIconSortingPriority();
 		int32 RhsVal = Rhs->GetIconSortingPriority();
 		return LhsVal < RhsVal ? -1 : ( LhsVal == RhsVal ? 0 : 1);
+	};
+
+	auto CompareShelves = [](const IFileViewTreeItem* Lhs, const IFileViewTreeItem* Rhs)
+	{
+		const IChangelistTreeItem::TreeItemType LhsTreeItemType = Lhs->GetTreeItemType();
+		const IChangelistTreeItem::TreeItemType RhsTreeItemType = Rhs->GetTreeItemType();
+
+		return LhsTreeItemType < RhsTreeItemType ? -1 : (LhsTreeItemType == RhsTreeItemType ? 0 : 1);
 	};
 
 	auto CompareNames = [](const IFileViewTreeItem* Lhs, const IFileViewTreeItem* Rhs)
@@ -3723,6 +3765,10 @@ void SSourceControlChangelistsWidget::SortFileView()
 		if (ColumnId == SourceControlFileViewColumn::Icon::Id())
 		{
 			return TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)>(CompareIcons);
+		}
+		if (ColumnId == SourceControlFileViewColumn::Shelve::Id())
+		{
+			return TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)>(CompareShelves);
 		}
 		else if (ColumnId == SourceControlFileViewColumn::Name::Id())
 		{

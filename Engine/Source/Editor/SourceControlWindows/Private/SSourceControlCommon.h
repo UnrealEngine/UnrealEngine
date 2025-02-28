@@ -389,8 +389,10 @@ private:
 
 namespace SSourceControlCommon
 {
-	TSharedRef<SWidget> GetSCCFileWidget(FSourceControlStateRef InFileState, bool bIsShelvedFile = false);
-	TSharedRef<SWidget> GetSCCFileWidget();
+	TSharedRef<SWidget> GetSCCStatusWidget(FSourceControlStateRef InFileState);
+	TSharedRef<SWidget> GetSCCStatusWidget();
+	TSharedRef<SWidget> GetSCCShelveWidget(bool bIsShelvedFile);
+	TSharedRef<SWidget> GetSCCShelveWidget();
 	FText GetDefaultAssetName();
 	FText GetDefaultAssetType();
 	FText GetDefaultUnknownAssetType();
@@ -431,11 +433,11 @@ struct FSCCFileDragDropOp : public FDragDropOperation
 		// Offline files won't coexist with Files
 		if (!OfflineFiles.IsEmpty())
 		{
-			return SSourceControlCommon::GetSCCFileWidget();
+			return SSourceControlCommon::GetSCCStatusWidget();
 		}
 
 		FSourceControlStateRef FileState = Files.IsEmpty() ? UncontrolledFiles[0] : Files[0];
-		return SSourceControlCommon::GetSCCFileWidget(MoveTemp(FileState));
+		return SSourceControlCommon::GetSCCStatusWidget(MoveTemp(FileState));
 	}
 
 	TArray<FSourceControlStateRef> Files;

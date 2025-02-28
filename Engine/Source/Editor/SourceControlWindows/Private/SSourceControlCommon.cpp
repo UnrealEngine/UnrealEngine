@@ -11,6 +11,7 @@
 #include "AssetDefinitionRegistry.h"
 #include "AssetToolsModule.h"
 #include "Styling/AppStyle.h"
+#include "RevisionControlStyle/RevisionControlStyle.h"
 #include "ISourceControlModule.h"
 #include "SourceControlAssetDataCache.h"
 #include "SourceControlHelpers.h"
@@ -379,32 +380,19 @@ void FOfflineFileTreeItem::RefreshAssetInformation()
 namespace SSourceControlCommon
 {
 
-TSharedRef<SWidget> GetSCCFileWidget(FSourceControlStateRef InFileState, bool bIsShelvedFile)
+TSharedRef<SWidget> GetSCCStatusWidget(FSourceControlStateRef InFileState)
 {
-	const FSlateBrush* IconBrush = FAppStyle::GetBrush("ContentBrowser.ColumnViewAssetIcon");
-
-	// Make icon overlays (eg, SCC and dirty status) a reasonable size in relation to the icon size (note: it is assumed this icon is square)
-	const float ICON_SCALING_FACTOR = 0.7f;
-	const float IconOverlaySize = IconBrush->ImageSize.X * ICON_SCALING_FACTOR;
+	const float SizeOverride = 16;
 
 	return SNew(SOverlay)
-		// The actual icon
-		+ SOverlay::Slot()
-		[
-			SNew(SImage)
-			.Image(IconBrush)
-			.ColorAndOpacity_Lambda([bIsShelvedFile]() -> FSlateColor {
-				return FSlateColor(bIsShelvedFile ? FColor::Yellow : FColor::White);
-			})
-		]
 		// Source control state
 		+ SOverlay::Slot()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Top)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
 		[
 			SNew(SBox)
-			.WidthOverride(IconOverlaySize)
-			.HeightOverride(IconOverlaySize)
+			.WidthOverride(SizeOverride)
+			.HeightOverride(SizeOverride)
 			[
 				SNew(SLayeredImage, InFileState->GetIcon())
 				.ToolTipText(InFileState->GetDisplayTooltip())
@@ -412,31 +400,45 @@ TSharedRef<SWidget> GetSCCFileWidget(FSourceControlStateRef InFileState, bool bI
 		];
 }
 
-TSharedRef<SWidget> GetSCCFileWidget()
+TSharedRef<SWidget> GetSCCStatusWidget()
 {
-	const FSlateBrush* IconBrush = FAppStyle::GetBrush("ContentBrowser.ColumnViewAssetIcon");
-
-	// Make icon overlays (eg, SCC and dirty status) a reasonable size in relation to the icon size (note: it is assumed this icon is square)
-	const float ICON_SCALING_FACTOR = 0.7f;
-	const float IconOverlaySize = IconBrush->ImageSize.X * ICON_SCALING_FACTOR;
+	const float SizeOverride = 16;
 
 	return SNew(SOverlay)
-		// The actual icon
+		// Source control state
 		+ SOverlay::Slot()
-		[
-			SNew(SImage)
-			.Image(IconBrush)
-		.ColorAndOpacity(FSlateColor(FColor::White))
-		]
-	// Source control state
-	+ SOverlay::Slot()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Top)
-		[
-			SNew(SBox)
-			.WidthOverride(IconOverlaySize)
-		.HeightOverride(IconOverlaySize)
-		];
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Top)
+			[
+				SNew(SBox)
+				.WidthOverride(SizeOverride)
+				.HeightOverride(SizeOverride)
+			];
+}
+
+TSharedRef<SWidget> GetSCCShelveWidget(bool bIsShelvedFile)
+{
+	if (bIsShelvedFile)
+	{
+		const FSlateBrush* IconBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.Shelved");
+
+		return SNew(SOverlay)
+			// Source control shelved
+			+ SOverlay::Slot()
+			[
+				SNew(SImage)
+				.Image(IconBrush)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.ToolTipText(LOCTEXT("SourceControl_Shelved", "Shelved"))
+			];
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+TSharedRef<SWidget> GetSCCShelveWidget()
+{
+	return GetSCCShelveWidget(/*bIsShelvedFile=*/false);
 }
 
 FText GetDefaultAssetName()

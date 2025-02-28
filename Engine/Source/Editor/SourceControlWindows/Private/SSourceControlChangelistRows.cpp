@@ -67,6 +67,10 @@ FName SourceControlFileViewColumn::Icon::Id() { return TEXT("Icon"); }
 FText SourceControlFileViewColumn::Icon::GetDisplayText() {return LOCTEXT("Name_Icon", "Revision Control Status"); }
 FText SourceControlFileViewColumn::Icon::GetToolTipText() { return LOCTEXT("Icon_Column_Tooltip", "Displays the asset/file status"); }
 
+FName SourceControlFileViewColumn::Shelve::Id() { return TEXT("Shelve"); }
+FText SourceControlFileViewColumn::Shelve::GetDisplayText() { return LOCTEXT("Name_Shelve", "Revision Control Shelve"); }
+FText SourceControlFileViewColumn::Shelve::GetToolTipText() { return LOCTEXT("Shelve_Column_Tooltip", "Displays the shelve status"); }
+
 FName SourceControlFileViewColumn::Name::Id() { return TEXT("Name"); }
 FText SourceControlFileViewColumn::Name::GetDisplayText() { return LOCTEXT("Name_Column", "Name"); }
 FText SourceControlFileViewColumn::Name::GetToolTipText() { return LOCTEXT("Name_Column_Tooltip", "Displays the asset/file name"); }
@@ -397,48 +401,78 @@ void SFileTableRow::Construct(const FArguments& InArgs, const TSharedRef<STableV
 
 TSharedRef<SWidget> SFileTableRow::GenerateWidgetForColumn(const FName& ColumnId)
 {
+	auto ConstructPaddedWidget =
+		[](const TSharedRef<SWidget>& Widget)
+		{
+			TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox);
+
+			HorizontalBox->AddSlot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8, 0, 0, 0)
+				[
+					Widget
+				];
+
+			return HorizontalBox;
+		};
+
 	if (ColumnId == SourceControlFileViewColumn::Icon::Id())
 	{
 		return SNew(SBox)
 			.WidthOverride(16) // Small Icons are usually 16x16
 			.HAlign(HAlign_Center)
 			[
-				SSourceControlCommon::GetSCCFileWidget(TreeItem->FileState, TreeItem->IsShelved())
+				SSourceControlCommon::GetSCCStatusWidget(TreeItem->FileState)
+			];
+	}
+	else if (ColumnId == SourceControlFileViewColumn::Shelve::Id())
+	{
+		return SNew(SBox)
+			.WidthOverride(16) // Small Icons are usually 16x16
+			.HAlign(HAlign_Center)
+			[
+				SSourceControlCommon::GetSCCShelveWidget(TreeItem->IsShelved())
 			];
 	}
 	else if (ColumnId == SourceControlFileViewColumn::Name::Id())
 	{
-		return SNew(STextBlock)
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
 			.Text(this, &SFileTableRow::GetDisplayName)
 			.ToolTipText(this, &SFileTableRow::GetDisplayName)
 			.HighlightText(HighlightText);
+		return ConstructPaddedWidget(Widget.ToSharedRef());
 	}
 	else if (ColumnId == SourceControlFileViewColumn::Path::Id())
 	{
-		return SNew(STextBlock)
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
 			.Text(this, &SFileTableRow::GetDisplayPath)
 			.ToolTipText(this, &SFileTableRow::GetFilename)
 			.HighlightText(HighlightText);
+		return ConstructPaddedWidget(Widget.ToSharedRef());
 	}
 	else if (ColumnId == SourceControlFileViewColumn::Type::Id())
 	{
-		return SNew(STextBlock)
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
 			.Text(this, &SFileTableRow::GetDisplayType)
 			.ToolTipText(this, &SFileTableRow::GetDisplayType)
 			.ColorAndOpacity(this, &SFileTableRow::GetDisplayColor)
 			.HighlightText(HighlightText);
+		return ConstructPaddedWidget(Widget.ToSharedRef());
 	}
 	else if (ColumnId == SourceControlFileViewColumn::LastModifiedTimestamp::Id())
 	{
-		return SNew(STextBlock)
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
 			.ToolTipText(this, &SFileTableRow::GetLastModifiedTimestamp)
 			.Text(this, &SFileTableRow::GetLastModifiedTimestamp);
+		return ConstructPaddedWidget(Widget.ToSharedRef());
 	}
 	else if (ColumnId == SourceControlFileViewColumn::CheckedOutByUser::Id())
 	{
-		return SNew(STextBlock)
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
 			.ToolTipText(this, &SFileTableRow::GetCheckedOutByUser)
 			.Text(this, &SFileTableRow::GetCheckedOutByUser);
+		return ConstructPaddedWidget(Widget.ToSharedRef());
 	}
 	else
 	{
@@ -562,6 +596,22 @@ void SOfflineFileTableRow::Construct(const FArguments& InArgs, const TSharedRef<
 
 TSharedRef<SWidget> SOfflineFileTableRow::GenerateWidgetForColumn(const FName& ColumnId)
 {
+	auto ConstructPaddedWidget =
+		[](const TSharedRef<SWidget>& Widget)
+		{
+			TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox);
+
+			HorizontalBox->AddSlot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8, 0, 0, 0)
+				[
+					Widget
+				];
+
+			return HorizontalBox;
+		};
+
 	if (ColumnId == SourceControlFileViewColumn::Icon::Id())
 	{
 		return SNew(SBox)
@@ -572,38 +622,52 @@ TSharedRef<SWidget> SOfflineFileTableRow::GenerateWidgetForColumn(const FName& C
 				.Image(FAppStyle::GetBrush(FName("SourceControl.OfflineFile_Small")))
 			];
 	}
+	if (ColumnId == SourceControlFileViewColumn::Shelve::Id())
+	{
+		return SNew(SBox)
+			.WidthOverride(16) // Small Icons are usually 16x16
+			.HAlign(HAlign_Center)
+			[
+				SNullWidget::NullWidget
+			];
+	}
 	else if (ColumnId == SourceControlFileViewColumn::Name::Id())
 	{
-		return SNew(STextBlock)
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
 			.ToolTipText(this, &SOfflineFileTableRow::GetDisplayName)
 			.Text(this, &SOfflineFileTableRow::GetDisplayName)
 			.HighlightText(HighlightText);
+		return ConstructPaddedWidget(Widget.ToSharedRef());
 	}
 	else if (ColumnId == SourceControlFileViewColumn::Path::Id())
 	{
-		return SNew(STextBlock)
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
 			.Text(this, &SOfflineFileTableRow::GetDisplayPath)
 			.ToolTipText(this, &SOfflineFileTableRow::GetFilename)
 			.HighlightText(HighlightText);
+		return ConstructPaddedWidget(Widget.ToSharedRef());
 	}
 	else if (ColumnId == SourceControlFileViewColumn::Type::Id())
 	{
-		return SNew(STextBlock)
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
 			.Text(this, &SOfflineFileTableRow::GetDisplayType)
 			.ToolTipText(this, &SOfflineFileTableRow::GetDisplayType)
 			.ColorAndOpacity(this, &SOfflineFileTableRow::GetDisplayColor)
 			.HighlightText(HighlightText);
+		return ConstructPaddedWidget(Widget.ToSharedRef());
 	}
 	else if (ColumnId == SourceControlFileViewColumn::LastModifiedTimestamp::Id())
 	{
-		return SNew(STextBlock)
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
 			.ToolTipText(this, &SOfflineFileTableRow::GetLastModifiedTimestamp)
 			.Text(this, &SOfflineFileTableRow::GetLastModifiedTimestamp);
+		return ConstructPaddedWidget(Widget.ToSharedRef());
 	}
 	else if (ColumnId == SourceControlFileViewColumn::CheckedOutByUser::Id())
 	{
-		return SNew(STextBlock)
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
 			.Text(FText::GetEmpty());
+		return ConstructPaddedWidget(Widget.ToSharedRef());
 	}
 	else if (ColumnId == SourceControlFileViewColumn::Dirty::Id())
 	{

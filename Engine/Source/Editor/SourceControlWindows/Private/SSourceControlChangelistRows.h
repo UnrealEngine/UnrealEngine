@@ -21,6 +21,14 @@ namespace SourceControlFileViewColumn
 		FText GetToolTipText();
 	};
 
+	/** The shelve column. */
+	namespace Shelve
+	{
+		FName Id();
+		FText GetDisplayText();
+		FText GetToolTipText();
+	};
+
 	/** The file/asset name column. */
 	namespace Name
 	{

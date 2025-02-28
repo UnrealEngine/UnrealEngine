@@ -78,6 +78,7 @@ private:
 	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
 	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
 	bool IsFileViewSortedByFileStatusIcon() const;
+	bool IsFileViewSortedByFileShelveIcon() const;
 	bool IsFileViewSortedByLastModifiedTimestamp() const;
 	void SortFileView();
 
