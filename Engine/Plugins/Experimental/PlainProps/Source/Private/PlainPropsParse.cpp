@@ -715,7 +715,7 @@ TOptional<FToken> FYamlTokenizer::GrabToken()
 
 FUtf8StringView FYamlTokenizer::GetLastError() const
 {
-	return LastError.ToString();
+	return LastError;
 }
 
 TOptional<FToken> FYamlTokenizer::GrabBeginDocument()
