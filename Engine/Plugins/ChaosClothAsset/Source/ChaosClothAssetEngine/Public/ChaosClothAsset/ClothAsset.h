@@ -226,8 +226,8 @@ private:
 	/** Re-calculate the bounds for this asset. */
 	void CalculateBounds();
 
-	/** Build the SkeletalMeshLODModel for this asset. */
-	void BuildMeshModel();
+	/** Prepare the SkeletalMeshLODModel for the CacheDerivedData call. */
+	void PrepareMeshModel();
 #endif
 
 	/** Build the clothing simulation meshes from the Cloth Collection. */
