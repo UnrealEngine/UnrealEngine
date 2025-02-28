@@ -58,6 +58,12 @@ using FShaderStatVariant = TVariant<bool, float, int32, uint32, FString>;
 
 bool operator==(const FShaderStatVariant LHS, const FShaderStatVariant RHS);
 
+namespace FShaderStatTagNames
+{
+	/** Tag name for shader analysis artifacts. See CFLAG_OutputAnalysisArtifacts. */
+	extern RENDERCORE_API const FName AnalysisArtifactsName;
+}
+
 struct FGenericShaderStat
 {
 public:
@@ -69,6 +75,7 @@ public:
 	FName StatName;
 	FShaderStatVariant Value;
 	EFlags Flags = EFlags::None;
+	FName TagName;
 
 	FGenericShaderStat() = default;
 

@@ -902,6 +902,12 @@ static bool CompileAndProcessD3DShaderFXCExt(
 				);
 			};
 
+			if (Input.Environment.CompilerFlags.Contains(CFLAG_OutputAnalysisArtifacts) && !bSecondPassAferUnusedInputRemoval)
+			{
+				// Add disassembly string to reflection output
+				Output.AddStatistic<FString>(TEXT("Optimized HLSL-2018"), ANSI_TO_TCHAR(CrossCompiledSource.GetData()), FGenericShaderStat::EFlags::Hidden, FShaderStatTagNames::AnalysisArtifactsName);
+			}
+
 			// Compile again with FXC - 1st try
 			const uint32 CompileFlagsNoWarningsAsErrors = CompileFlags & (~D3DCOMPILE_WARNINGS_ARE_ERRORS);
 			Result = CompileCrossCompiledHlsl(CrossCompiledSource, CompileFlagsNoWarningsAsErrors);
@@ -1157,6 +1163,23 @@ static bool CompileAndProcessD3DShaderFXCExt(
 		// Save results if compilation and reflection succeeded
 		if (Output.bSucceeded)
 		{
+			if (Input.Environment.CompilerFlags.Contains(CFLAG_OutputAnalysisArtifacts) && !bSecondPassAferUnusedInputRemoval)
+			{
+				TRefCountPtr<ID3DBlob> Disassembly;
+				if (SUCCEEDED(D3DDisassembleFunc(Shader->GetBufferPointer(), Shader->GetBufferSize(), 0, "", Disassembly.GetInitReference())))
+				{
+					// Convert disassembly from ID3DBlob to FString
+					TArray<ANSICHAR> DisassemblyAnsiString;
+					DisassemblyAnsiString.SetNumUninitialized(Disassembly->GetBufferSize() + 1);
+					FMemory::Memcpy(DisassemblyAnsiString.GetData(), Disassembly->GetBufferPointer(), Disassembly->GetBufferSize());
+					DisassemblyAnsiString[Disassembly->GetBufferSize()] = '\0';
+					FString DisassemblyString(DisassemblyAnsiString);
+
+					// Add disassembly string to reflection output
+					Output.AddStatistic<FString>(TEXT("DXBC"), MoveTemp(DisassemblyString), FGenericShaderStat::EFlags::Hidden, FShaderStatTagNames::AnalysisArtifactsName);
+				}
+			}
+
 			TRefCountPtr<ID3DBlob> CompressedData;
 
 			if (Input.Environment.CompilerFlags.Contains(CFLAG_GenerateSymbols))

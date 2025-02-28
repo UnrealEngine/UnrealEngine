@@ -279,16 +279,22 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 		}
 		
 		// If source data was modified, reload it into the compiler context
+		const bool bOutputAnalysisArtifacts = Input.Environment.CompilerFlags.Contains(CFLAG_OutputAnalysisArtifacts);
 		if (bSourceDataWasModified)
 		{
 			CompilerContext.LoadSource(FAnsiStringView(*SourceData, SourceData.Len()), Input.VirtualSourceFilePath, Input.EntryPointName, Frequency);
+
+			if (bOutputAnalysisArtifacts)
+			{
+				Output.AddStatistic<FString>(TEXT("Modified HLSL"), ANSI_TO_TCHAR(&SourceData[0]), FGenericShaderStat::EFlags::Hidden, FShaderStatTagNames::AnalysisArtifactsName);
+			}
 		}
 
 		if (bDumpDebugInfo)
 		{
 			DumpDebugShaderText(Input, &SourceData[0], SourceData.Len(), TEXT("rewritten.hlsl"));
 		}
-		
+
 		CrossCompiler::FHlslccHeaderWriter CCHeaderWriter;
 
 		FString ALNString;
@@ -309,6 +315,15 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				DumpDebugShaderDisassembledSpirv(Input, SpirvData.GetData(), SpirvData.Num() * sizeof(uint32), TEXT("spvasm"));
 			}
 			
+			if (bOutputAnalysisArtifacts)
+			{
+				FGenericShaderStat ShaderIRReflection;
+				if (CompilerContext.Disassemble(CrossCompiler::EShaderConductorIR::Spirv, SpirvData.GetData(), SpirvData.Num() * sizeof(uint32), ShaderIRReflection))
+				{
+					Output.ShaderStatistics.Add(MoveTemp(ShaderIRReflection));
+				}
+			}
+
 			// Now perform reflection on the SPIRV and tweak any decorations that we need to.
 			// This used to be done via JSON, but that was slow and alloc happy so use SPIRV-Reflect instead.
 			spv_reflect::ShaderModule Reflection(SpirvData.Num() * sizeof(uint32), SpirvData.GetData());

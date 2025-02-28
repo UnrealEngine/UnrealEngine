@@ -1123,6 +1123,30 @@ namespace CrossCompiler
 		}
 	}
 
+	static const TCHAR* LexToString(EShaderConductorIR Language)
+	{
+		switch (Language)
+		{
+		case EShaderConductorIR::Spirv: return TEXT("SPIR-V");
+		case EShaderConductorIR::Dxil: return TEXT("DXIL");
+		default: return TEXT("");
+		}
+	}
+
+	bool FShaderConductorContext::Disassemble(EShaderConductorIR Language, const void* Binary, uint32 BinaryByteSize, FGenericShaderStat& OutShaderStat)
+	{
+		TArray<ANSICHAR> AssemblyText;
+		if (FShaderConductorContext::Disassemble(Language, Binary, BinaryByteSize, AssemblyText))
+		{
+			OutShaderStat.StatName = LexToString(Language);
+			OutShaderStat.Value.Set<FString>(ANSI_TO_TCHAR(AssemblyText.GetData()));
+			OutShaderStat.Flags = FGenericShaderStat::EFlags::Hidden;
+			OutShaderStat.TagName = FShaderStatTagNames::AnalysisArtifactsName;
+			return true;
+		}
+		return false;
+	}
+
 	void FShaderConductorContext::Shutdown()
 	{
 #if PLATFORM_LINUX

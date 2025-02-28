@@ -1343,6 +1343,19 @@ static bool CompileWithShaderConductor(
 
 	// Flush warnings
 	CompilerContext.FlushErrors(Output.Errors);
+
+	// Return code reflection if requested for shader analysis
+	if (Input.Environment.CompilerFlags.Contains(CFLAG_OutputAnalysisArtifacts) && Output.bSucceeded)
+	{
+		const TArray<uint32>& SpirvData = SerializedOutput.Spirv.Data;
+		FGenericShaderStat ShaderReflection;
+		if (CrossCompiler::FShaderConductorContext::Disassemble(CrossCompiler::EShaderConductorIR::Spirv, SpirvData.GetData(), SpirvData.Num() * SpirvData.GetTypeSize(), ShaderReflection))
+		{
+			ShaderReflection.StatName = FName(FString::Printf(TEXT("%s (%s)"), *ShaderReflection.StatName.ToString(), *InternalState.Input.EntryPointName));
+			Output.ShaderStatistics.Add(MoveTemp(ShaderReflection));
+		}
+	}
+
 	return true;
 }
 
@@ -1654,6 +1667,42 @@ static bool CompileShaderGroup(
 			uint32 SpirvCodeSizeBytes = IntersectionSerializedOutput.Spirv.GetByteSize();
 			Ar << SpirvCodeSizeBytes;
 			Ar.Serialize((uint8*)IntersectionSerializedOutput.Spirv.Data.GetData(), SpirvCodeSizeBytes);
+		}
+	}
+
+	// Return code reflection if requested for shader analysis
+	if (InternalState.Input.Environment.CompilerFlags.Contains(CFLAG_OutputAnalysisArtifacts) && bSuccess)
+	{
+		{
+			const TArray<uint32>& SpirvData = ClosestHitSerializedOutput.Spirv.Data;
+			FGenericShaderStat ClosestHitReflection;
+			if (CrossCompiler::FShaderConductorContext::Disassemble(CrossCompiler::EShaderConductorIR::Spirv, SpirvData.GetData(), SpirvData.Num() * SpirvData.GetTypeSize(), ClosestHitReflection))
+			{
+				ClosestHitReflection.StatName = FName(FString::Printf(TEXT("%s (%s)"), *ClosestHitReflection.StatName.ToString(), *InternalState.GetEntryPointName()));
+				MergedOutput.ShaderStatistics.Add(MoveTemp(ClosestHitReflection));
+			}
+		}
+
+		if (bHasAnyHitModule)
+		{
+			const TArray<uint32>& SpirvData = AnyHitSerializedOutput.Spirv.Data;
+			FGenericShaderStat AnyHitReflection;
+			if (CrossCompiler::FShaderConductorContext::Disassemble(CrossCompiler::EShaderConductorIR::Spirv, SpirvData.GetData(), SpirvData.Num() * SpirvData.GetTypeSize(), AnyHitReflection))
+			{
+				AnyHitReflection.StatName = FName(FString::Printf(TEXT("%s (%s)"), *AnyHitReflection.StatName.ToString(), *InternalState.AnyHitEntry));
+				MergedOutput.ShaderStatistics.Add(MoveTemp(AnyHitReflection));
+			}
+		}
+
+		if (bHasIntersectionModule)
+		{
+			const TArray<uint32>& SpirvData = IntersectionSerializedOutput.Spirv.Data;
+			FGenericShaderStat IntersectionReflection;
+			if (CrossCompiler::FShaderConductorContext::Disassemble(CrossCompiler::EShaderConductorIR::Spirv, SpirvData.GetData(), SpirvData.Num()* SpirvData.GetTypeSize(), IntersectionReflection))
+			{
+				IntersectionReflection.StatName = FName(FString::Printf(TEXT("%s (%s)"), *IntersectionReflection.StatName.ToString(), *InternalState.IntersectionEntry));
+				MergedOutput.ShaderStatistics.Add(MoveTemp(IntersectionReflection));
+			}
 		}
 	}
 

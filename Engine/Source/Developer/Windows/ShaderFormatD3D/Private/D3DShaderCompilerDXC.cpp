@@ -1261,6 +1261,17 @@ bool CompileAndProcessD3DShaderDXC(
 			}
 
 			Output.bSucceeded = UE::ShaderCompilerCommon::ValidatePackedResourceCounts(Output, PackedResourceCounts);
+
+			// Return code reflection if requested for shader analysis
+			if (Input.Environment.CompilerFlags.Contains(CFLAG_OutputAnalysisArtifacts))
+			{
+				FGenericShaderStat ShaderCodeReflection;
+				if (CrossCompiler::FShaderConductorContext::Disassemble(CrossCompiler::EShaderConductorIR::Dxil, ShaderBlob->GetBufferPointer(), ShaderBlob->GetBufferSize(), ShaderCodeReflection))
+				{
+					ShaderCodeReflection.StatName = FName(FString::Printf(TEXT("%s (%s)"), *ShaderCodeReflection.StatName.ToString(), *Input.EntryPointName));
+					Output.ShaderStatistics.Add(MoveTemp(ShaderCodeReflection));
+				}
+			}
 		}
 
 		// Save results if compilation and reflection succeeded

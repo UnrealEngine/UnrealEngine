@@ -53,6 +53,11 @@
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif
 
+namespace FShaderStatTagNames
+{
+	extern RENDERCORE_API const FName AnalysisArtifactsName = TEXT("ShaderStatTags.AnalysisArtifacts");
+}
+
 bool operator==(const FShaderStatVariant LHS, const FShaderStatVariant RHS)
 {
 	if (LHS.IsType<bool>() && RHS.IsType<bool>())
@@ -85,16 +90,24 @@ FArchive& operator<<(FArchive& Ar, FGenericShaderStat& Stat)
 	{
 		FString StatNameString = Stat.StatName.ToString();
 		Ar << StatNameString;
+
+		FString TagNameString = Stat.TagName.ToString();
+		Ar << TagNameString;
 	}
 	else if (Ar.IsLoading())
 	{
 		FString StatNameString;
 		Ar << StatNameString;
 		Stat.StatName = FName(*StatNameString);
+
+		FString TagNameString;
+		Ar << TagNameString;
+		Stat.TagName = FName(*TagNameString);
 	}
 	else
 	{
 		Ar << Stat.StatName;
+		Ar << Stat.TagName;
 	}
 
 	Ar << Stat.Value;
@@ -104,7 +117,7 @@ FArchive& operator<<(FArchive& Ar, FGenericShaderStat& Stat)
 
 bool FGenericShaderStat::operator==(const FGenericShaderStat& RHS) const
 {
-	return (StatName == RHS.StatName) && (Value == RHS.Value) && (Flags == RHS.Flags);
+	return (StatName == RHS.StatName) && (Value == RHS.Value) && (Flags == RHS.Flags) && (TagName == RHS.TagName);
 }
 
 static TAutoConsoleVariable<bool> CVarDumpDebugInfoForCacheHits(

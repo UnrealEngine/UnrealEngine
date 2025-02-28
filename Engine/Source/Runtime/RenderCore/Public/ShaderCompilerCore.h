@@ -30,7 +30,7 @@ typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStrin
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
 inline const int32 ShaderCompileWorkerInputVersion = 29;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
-inline const int32 ShaderCompileWorkerOutputVersion = 27;
+inline const int32 ShaderCompileWorkerOutputVersion = 28;
 // this is for the protocol, not the data.
 inline const int32 ShaderCompileWorkerSingleJobHeader = 'S';
 // this is for the protocol, not the data.
@@ -38,7 +38,7 @@ inline const int32 ShaderCompileWorkerPipelineJobHeader = 'P';
 
 // Modify this to invalidate _just_ the cache/DDC entries for individual shaders (will not cause shadermaps to rebuild if they are not otherwise out-of-date).
 // This should be bumped for changes to the FShaderCompilerOutput data structure (in addition to ShaderCompileWorkerOutputVersion)
-inline static const FGuid UE_SHADER_CACHE_VERSION = FGuid("902C35E9-5B0A-460C-96FF-C988651E9B50");
+inline static const FGuid UE_SHADER_CACHE_VERSION = FGuid("092A667D-E873-4E2D-957B-262A421AED5A");
 
 namespace UE::ShaderCompiler
 {
@@ -170,6 +170,8 @@ enum ECompilerFlags
 	CFLAG_DisableSourceStripping,
 	// Shader uses RHI Shader Binding Layout for global shader binding
 	CFLAG_ShaderBindingLayout,
+	// Request full shader analysis artifacts in output statistics. This may contain multiple compilation steps in full text form.
+	CFLAG_OutputAnalysisArtifacts,
 	CFLAG_Max,
 };
 static_assert(CFLAG_Max < 64, "Out of bitfield space! Modify FShaderCompilerFlags");
@@ -632,12 +634,13 @@ struct FShaderCompilerOutput
 	RENDERCORE_API void SerializeShaderDiagnosticData();
 
 	template<typename TValue>
-	void AddStatistic(const TCHAR* Name, TValue Value, FGenericShaderStat::EFlags Flags = FGenericShaderStat::EFlags::None)
+	void AddStatistic(const TCHAR* Name, TValue Value, FGenericShaderStat::EFlags Flags = FGenericShaderStat::EFlags::None, FName TagName = NAME_None)
 	{
 		FGenericShaderStat& Stat = ShaderStatistics.AddZeroed_GetRef();
 		Stat.StatName = FName(Name);
 		Stat.Value = FShaderStatVariant(TInPlaceType<TValue>(), Value);
 		Stat.Flags = Flags;
+		Stat.TagName = TagName;
 	}
 
 	const FShaderCodeResource& GetFinalizedCodeResource() const
