@@ -392,7 +392,7 @@ const FString FPoseSearchDatabaseAnimationAssetBase::GetName() const
 UAnimationAsset* FPoseSearchDatabaseAnimationAssetBase::GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const
 {
 	check(GetNumRoles() == 1);
-	return CastChecked<UAnimationAsset>(GetAnimationAsset());
+	return Cast<UAnimationAsset>(GetAnimationAsset());
 }
 
 FTransform FPoseSearchDatabaseAnimationAssetBase::GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const
@@ -979,7 +979,7 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies()
 		{
 			if (Asset.IsInstanceOf(UAnimSequenceBase::StaticClass()))
 			{
-				if (UAnimSequenceBase* SequenceBase = CastChecked<UAnimSequenceBase>(Asset.FastGetAsset(true)))
+				if (UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(Asset.FastGetAsset(true)))
 				{
 					for (const FAnimNotifyEvent& NotifyEvent : SequenceBase->Notifies)
 					{

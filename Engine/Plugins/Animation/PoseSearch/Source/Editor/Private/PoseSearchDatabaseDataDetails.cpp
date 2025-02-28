@@ -360,9 +360,46 @@ public:
 													const int32 AssetIdx = PreviewActor.GetIndexAssetIndex();
 													if (Assets.IsValidIndex(AssetIdx))
 													{
-														FString AssetIdxString;
-														AssetIdxString.AppendInt(Assets[AssetIdx].GetSourceAssetIdx());
-														return FText::FromString(AssetIdxString);
+														FString SourceAssetIndexString;
+														SourceAssetIndexString.AppendInt(Assets[AssetIdx].GetSourceAssetIdx());
+														return FText::FromString(SourceAssetIndexString);
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+							return FText::GetEmpty();
+						});
+			}
+
+			if (ChannelItem->GetCompactLabel() == "BlendParams")
+			{
+				return SNew(STextBlock)
+					.Margin(FMargin(1.f, 1.f, 1.f, 1.f))
+					.Text_Lambda([this, ColumnName]() -> FText
+						{
+							if (!ChannelItem->IsExpanded())
+							{
+								if (const TSharedPtr<FDatabaseViewModel> ViewModel = EditorViewModel.Pin())
+								{
+									const UPoseSearchDatabase* PoseSearchDatabase = ViewModel->GetPoseSearchDatabase();
+									if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(PoseSearchDatabase, ERequestAsyncBuildFlag::ContinueRequest))
+									{
+										for (const TArray<FDatabasePreviewActor>& PreviewActorGroup : ViewModel->GetPreviewActors())
+										{
+											for (const FDatabasePreviewActor& PreviewActor : PreviewActorGroup)
+											{
+												if (*GetNameSafe(PreviewActor.GetActor()) == ColumnName)
+												{
+													const TConstArrayView<FSearchIndexAsset> Assets = PoseSearchDatabase->GetSearchIndex().Assets;
+													const int32 AssetIdx = PreviewActor.GetIndexAssetIndex();
+													if (Assets.IsValidIndex(AssetIdx))
+													{
+														const FVector BlendParameters = Assets[AssetIdx].GetBlendParameters();
+														FString BlendParamsString = FString::Printf(TEXT("%f, %f"), BlendParameters.X, BlendParameters.Y);
+														return FText::FromString(BlendParamsString);
 													}
 												}
 											}
@@ -616,6 +653,7 @@ void SDatabaseDataDetails::RebuildChannelItemsStats(TArray<FChannelItemPtr>& Cha
 	ChannelItem->GetChannelItems().Add(MakeShareable(new FChannelItem("SDatabaseDataDetailsPoseIndex", "PoseIndex")));
 	ChannelItem->GetChannelItems().Add(MakeShareable(new FChannelItem("SDatabaseDataDetailsPoseIndex", "SearchAssetIndex")));
 	ChannelItem->GetChannelItems().Add(MakeShareable(new FChannelItem("SDatabaseDataDetailsPoseIndex", "SourceAssetIndex")));
+	ChannelItem->GetChannelItems().Add(MakeShareable(new FChannelItem("SDatabaseDataDetailsPoseIndex", "BlendParams")));
 	// @todo: add support for additional stats
 	//ChannelItem->GetChannelItems().Add(MakeShareable(new FChannelItem("SDatabaseDataDetailsValueVectorIndex", "ValueVectorIndex")));
 	//ChannelItem->GetChannelItems().Add(MakeShareable(new FChannelItem("SDatabaseDataDetailsPCAValueVectorIndex", "PCAValueVectorIndex")));

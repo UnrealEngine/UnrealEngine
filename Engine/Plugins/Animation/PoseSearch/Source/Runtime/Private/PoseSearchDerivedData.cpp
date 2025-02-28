@@ -913,22 +913,25 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 	{
 		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = DatabaseToLookForAssets->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
 		{
-			DatabaseAnimationAssetBase->IterateOverSamplingParameter([DatabaseAnimationAssetBase, &SamplerMap, &Samplers](const FVector& BlendParameters)
-				{
-					const int32 NumRoles = DatabaseAnimationAssetBase->GetNumRoles();
-					for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
+			if (DatabaseAnimationAssetBase->IsEnabled())
+			{
+				DatabaseAnimationAssetBase->IterateOverSamplingParameter([DatabaseAnimationAssetBase, &SamplerMap, &Samplers](const FVector& BlendParameters)
 					{
-						const FRole& Role = DatabaseAnimationAssetBase->GetRole(RoleIndex);
-						const UAnimationAsset* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(Role);
-						const FTransform RootTransformOrigin = DatabaseAnimationAssetBase->GetRootTransformOriginForRole(Role);
-						const FSamplerMapKey SamplerMapKey(AnimationAsset, RootTransformOrigin, BlendParameters);
-						if (!SamplerMap.Contains(SamplerMapKey))
+						const int32 NumRoles = DatabaseAnimationAssetBase->GetNumRoles();
+						for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 						{
-							SamplerMap.Add(SamplerMapKey, Samplers.Num());
-							Samplers.Emplace(AnimationAsset, RootTransformOrigin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
+							const FRole& Role = DatabaseAnimationAssetBase->GetRole(RoleIndex);
+							const UAnimationAsset* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(Role);
+							const FTransform RootTransformOrigin = DatabaseAnimationAssetBase->GetRootTransformOriginForRole(Role);
+							const FSamplerMapKey SamplerMapKey(AnimationAsset, RootTransformOrigin, BlendParameters);
+							if (!SamplerMap.Contains(SamplerMapKey))
+							{
+								SamplerMap.Add(SamplerMapKey, Samplers.Num());
+								Samplers.Emplace(AnimationAsset, RootTransformOrigin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
+							}
 						}
-					}
-				});
+					});
+			}
 		}
 	}
 
@@ -2318,8 +2321,10 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 			const UPoseSearchDatabase* Database = nullptr;
 			int32 AnimationAssetIndex = INDEX_NONE;
 			const UAnimationAsset* AnimationAsset = nullptr;
+			FTransform RootTransformOrigin = FTransform::Identity;
+			FVector BlendParameters = FVector::ZeroVector;
 			int32 SampleIndex = INDEX_NONE;
-			float SampleTime = 0.f;
+			float SampleNormalizedTime = 0.f;
 
 			TAlignedArray<uint8> SerializedData;
 
@@ -2344,29 +2349,36 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 					{
 						if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
 						{
-							for (int32 RoleIndex = 0; RoleIndex < DatabaseAsset->GetNumRoles(); ++RoleIndex)
+							if (DatabaseAsset->IsEnabled())
 							{
-								const FRole Role = DatabaseAsset->GetRole(RoleIndex);
-								if (const UAnimationAsset* AnimationAsset = DatabaseAsset->GetAnimationAssetForRole(Role))
-								{
-									if (const FBoneContainer* BoneContainer = RoledBoneContainers.Find(Role))
+								DatabaseAsset->IterateOverSamplingParameter([Database, DatabaseAsset, AnimationAssetIndex, &TestSamples, &RoledBoneContainers](const FVector& BlendParameters)
 									{
-										static float SAMPLING_TIME = 1 / 30.f;
-										const float PlayLength = AnimationAsset->GetPlayLength();
-										const int32 NumSamples = FMath::FloorToInt(PlayLength / SAMPLING_TIME);
-
-										for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
+										const int32 NumRoles = DatabaseAsset->GetNumRoles();
+										for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 										{
-											FTestSample& TestSample = TestSamples.AddDefaulted_GetRef();
-											TestSample.BoneContainer = *BoneContainer;
-											TestSample.Database = Database;
-											TestSample.AnimationAssetIndex = AnimationAssetIndex;
-											TestSample.AnimationAsset = AnimationAsset;
-											TestSample.SampleIndex = SampleIndex;
-											TestSample.SampleTime = SampleIndex * SAMPLING_TIME;
+											const FRole& Role = DatabaseAsset->GetRole(RoleIndex);
+											if (const FBoneContainer* BoneContainer = RoledBoneContainers.Find(Role))
+											{
+												const UAnimationAsset* AnimationAsset = DatabaseAsset->GetAnimationAssetForRole(Role);
+												const FTransform RootTransformOrigin = DatabaseAsset->GetRootTransformOriginForRole(Role);
+
+												static int32 NUM_TESTING_SAMPLES_PER_DATABASE_ASSET = 100; // make sure it's greater than 1
+
+												for (int32 SampleIndex = 0; SampleIndex < NUM_TESTING_SAMPLES_PER_DATABASE_ASSET; SampleIndex++)
+												{
+													FTestSample& TestSample = TestSamples.AddDefaulted_GetRef();
+													TestSample.BoneContainer = *BoneContainer;
+													TestSample.Database = Database;
+													TestSample.AnimationAssetIndex = AnimationAssetIndex;
+													TestSample.AnimationAsset = AnimationAsset;
+													TestSample.RootTransformOrigin = RootTransformOrigin;
+													TestSample.BlendParameters = BlendParameters;
+													TestSample.SampleIndex = SampleIndex;
+													TestSample.SampleNormalizedTime = SampleIndex / (NUM_TESTING_SAMPLES_PER_DATABASE_ASSET - 1);
+												}
+											}
 										}
-									}
-								}
+									});
 							}
 						}
 					}
@@ -2380,11 +2392,12 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 
 				FTestSample& TestSample = TestSamples[TestSampleIndex];
 				const FAnimationAssetSampler AssetSampler(TestSample.AnimationAsset);
+				const float SampleTime = AssetSampler.GetPlayLength() * TestSample.SampleNormalizedTime;
 
 				FCompactPose Pose;
 				Pose.SetBoneContainer(&TestSample.BoneContainer);
-				AssetSampler.ExtractPose(TestSample.SampleTime, Pose);
-				const FTransform RootTransform = AssetSampler.ExtractRootTransform(TestSample.SampleTime);
+				AssetSampler.ExtractPose(SampleTime, Pose);
+				const FTransform RootTransform = AssetSampler.ExtractRootTransform(SampleTime);
 
 				const TConstArrayView<FTransform> Bones = Pose.GetBones();
 
@@ -2394,8 +2407,8 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 					{
 						FCompactPose TestPose;
 						TestPose.SetBoneContainer(&TestSample.BoneContainer);
-						AssetSampler.ExtractPose(TestSample.SampleTime, TestPose);
-						const FTransform TestRootTransform = AssetSampler.ExtractRootTransform(TestSample.SampleTime);
+						AssetSampler.ExtractPose(SampleTime, TestPose);
+						const FTransform TestRootTransform = AssetSampler.ExtractRootTransform(SampleTime);
 
 						if (FMemory::Memcmp(&RootTransform, &TestRootTransform, sizeof(FTransform)) != 0)
 						{

@@ -146,9 +146,9 @@ private:
 		bool bClamped = false;
 
 		// RootTransform and ComponentSpacePose are stored mirrored in case SearchIndexAsset.IsMirrored
-		TArray<FTransform> RootTransform;
-		TArray<FCachedCSPose> ComponentSpacePose;
-		TArray<FBlendedHeapCurve> Curves;
+		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> RootTransform;
+		TArray<FCachedCSPose, TInlineAllocator<PreallocatedRolesNum>> ComponentSpacePose;
+		TArray<FBlendedHeapCurve, TInlineAllocator<PreallocatedRolesNum>> Curves;
 	};
 
 	void GetSampleInfo(float SampleTime, int32 RoleIndex, FTransform& OutRootTransform, float& OutClipTime, bool& bOutClamped) const;
