@@ -2998,7 +2998,11 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 	{
 		for (TSharedPtr<SPCGEditorGraphDetailsView> Widget : PropertyDetailsWidgets)
 		{
-			Widget->GetDetailsView()->ForceRefresh();
+			if (Widget.IsValid() && Widget->GetVisibility() == EVisibility::Visible)
+			{
+				const TSharedPtr<IDetailsView> DetailsViewPtr = Widget->GetDetailsView();
+				DetailsViewPtr->ForceRefresh();
+			}
 		}
 	}
 }
