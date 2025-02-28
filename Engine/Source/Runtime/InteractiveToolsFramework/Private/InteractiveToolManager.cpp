@@ -112,6 +112,11 @@ bool UInteractiveToolManager::SelectActiveToolType(EToolSide Side, const FString
 }
 
 
+const FString& UInteractiveToolManager::GetActiveToolType(EToolSide Side) const
+{
+	return Side == EToolSide::Right ? ActiveRightBuilderName : ActiveLeftBuilderName;
+}
+
 
 bool UInteractiveToolManager::CanActivateTool(EToolSide Side, FString Identifier)
 {

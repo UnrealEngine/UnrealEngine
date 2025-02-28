@@ -131,6 +131,12 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool SelectActiveToolType(EToolSide Side, const FString& Identifier);
 
 	/**
+	 * Get active ToolBuilder string identifier for a ToolSide
+	 * @param Side which "side" should we get this Builder from 
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API virtual const FString& GetActiveToolType(EToolSide Side) const;
+
+	/**
 	 * Check if a named Tool type can currently be activated on the given ToolSide
 	 * @param Side which "side" you would like to active the tool on
 	 * @param Identifier string name of the Tool type
