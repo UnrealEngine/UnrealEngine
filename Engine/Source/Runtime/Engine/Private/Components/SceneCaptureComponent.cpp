@@ -1309,6 +1309,9 @@ USceneCaptureComponentCube::USceneCaptureComponentCube(const FObjectInitializer&
 	bTickInEditor = true;
 	bCaptureRotation = false;
 
+	// default to full blend weight..
+	PostProcessBlendWeight = 1.0f;
+
 	// Update default post-processing values to reflect default values (previously and still) applied in code.
 	PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
 	PostProcessSettings.ReflectionMethod = EReflectionMethod::None;
