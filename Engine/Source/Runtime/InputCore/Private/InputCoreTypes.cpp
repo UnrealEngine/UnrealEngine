@@ -440,7 +440,8 @@ const FKey EKeys::Virtual_Accept = FPlatformInput::GetGamepadAcceptKey();
 const FKey EKeys::Virtual_Back = FPlatformInput::GetGamepadBackKey();
 
 bool EKeys::bInitialized = false;
-TMap<FKey, TSharedPtr<FKeyDetails> > EKeys::InputKeys;
+TMap<FKey, TSharedPtr<FKeyDetails>> EKeys::InputKeys;
+TMap<FKey, EKeys::FPairedKeyDetails> EKeys::PairedInputKeysLookup;
 TMap<FName, EKeys::FCategoryDisplayInfo> EKeys::MenuCategoryDisplayInfo;
 
 FKeyDetails::FKeyDetails(const FKey InKey, const TAttribute<FText>& InLongDisplayName, const TAttribute<FText>& InShortDisplayName, const uint32 InKeyFlags, const FName InMenuCategory)
@@ -1021,11 +1022,15 @@ void EKeys::AddPairedKey(const FKeyDetails& PairedKeyDetails, FKey KeyX, FKey Ke
 	AddKey(PairedKeyDetails);
 
 	// Update key details on the paired keys to point them to the vector version
-	// TODO: Do we want a reverse lookup from vector version to the single axis versions?
 
 	InputKeys[KeyX]->PairedAxis = EPairedAxis::X;
 	InputKeys[KeyY]->PairedAxis = EPairedAxis::Y;
 	InputKeys[KeyX]->PairedAxisKey = InputKeys[KeyY]->PairedAxisKey = PairedKeyDetails.GetKey();
+
+	PairedInputKeysLookup.Add(
+		PairedKeyDetails.GetKey(),
+		FPairedKeyDetails{ GetKeyDetails(KeyX), GetKeyDetails(KeyY) }
+	); 
 }
 
 void EKeys::GetAllKeys(TArray<FKey>& OutKeys)
@@ -1085,6 +1090,11 @@ FName EKeys::GetMenuCategoryPaletteIcon(const FName CategoryName)
 		return DisplayInfo->PaletteIcon;
 	}
 	return MenuCategoryDisplayInfo[NAME_KeyboardCategory].PaletteIcon;
+}
+
+EKeys::FPairedKeyDetails* EKeys::GetPairedKeyDetails(const FKey& PairedKey)
+{
+	return EKeys::PairedInputKeysLookup.Find(PairedKey);
 }
 
 EConsoleForGamepadLabels::Type EKeys::ConsoleForGamepadLabels = EConsoleForGamepadLabels::None;

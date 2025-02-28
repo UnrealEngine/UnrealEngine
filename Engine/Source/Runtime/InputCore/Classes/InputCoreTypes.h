@@ -703,7 +703,8 @@ struct EKeys
 
 	static INPUTCORE_API void Initialize();
 	static INPUTCORE_API void AddKey(const FKeyDetails& KeyDetails);
-	static INPUTCORE_API void AddPairedKey(const FKeyDetails& PairedKeyDetails, FKey KeyX, FKey KeyY);	// Map the two provided keys to the X and Z axes of the paired key
+	// Map the two provided keys to the X and Y axes of the paired key
+	static INPUTCORE_API void AddPairedKey(const FKeyDetails& PairedKeyDetails, FKey KeyX, FKey KeyY);
 	static INPUTCORE_API void GetAllKeys(TArray<FKey>& OutKeys);
 	static INPUTCORE_API TSharedPtr<FKeyDetails> GetKeyDetails(const FKey Key);
 	static INPUTCORE_API void RemoveKeysWithCategory(const FName InCategory);
@@ -721,7 +722,25 @@ struct EKeys
 	static INPUTCORE_API void AddMenuCategoryDisplayInfo(const FName CategoryName, const FText DisplayName, const FName PaletteIcon);
 	static INPUTCORE_API FText GetMenuCategoryDisplayName(const FName CategoryName);
 	static INPUTCORE_API FName GetMenuCategoryPaletteIcon(const FName CategoryName);
-
+	
+	/**
+	 * Stores some data which make up a pair from the "root" key of the pair.
+	 *
+	 * Created in EKeys::AddPairedKey. The key details of these types should always be valid
+	 */
+	struct INPUTCORE_API FPairedKeyDetails
+	{
+		explicit FPairedKeyDetails(TSharedPtr<FKeyDetails> XDetails, TSharedPtr<FKeyDetails> YDetails)
+			: XKeyDetails(XDetails)
+			, YKeyDetails(YDetails)
+		{ }
+		
+		TSharedPtr<FKeyDetails> XKeyDetails;
+		TSharedPtr<FKeyDetails> YKeyDetails;
+	};
+	
+	static INPUTCORE_API FPairedKeyDetails* GetPairedKeyDetails(const FKey& PairedKey);
+	
 private:
 
 	struct FCategoryDisplayInfo
@@ -730,7 +749,14 @@ private:
 		FName PaletteIcon;
 	};
 
-	static INPUTCORE_API TMap<FKey, TSharedPtr<FKeyDetails> > InputKeys;
+	static INPUTCORE_API TMap<FKey, TSharedPtr<FKeyDetails>> InputKeys;
+	
+	/**
+	 * A map of Paired Key's (keys which are made up of a "pair" of other FKeys, such as Mouse2D
+	 * being made up of MouseX and MouseY) to the keys which make up their pair.
+	 */
+	static INPUTCORE_API TMap<FKey, FPairedKeyDetails> PairedInputKeysLookup;
+	
 	static INPUTCORE_API TMap<FName, FCategoryDisplayInfo> MenuCategoryDisplayInfo;
 	static INPUTCORE_API bool bInitialized;
 

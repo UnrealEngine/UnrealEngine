@@ -1124,18 +1124,33 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 }
 
 template<typename T>
-void InjectKey(T* InjectVia, FKey Key, const FInputActionValue& Value, float DeltaTime)
+void InjectKey(T* InjectVia, FKey Key, const FInputActionValue& Value, float DeltaTime, const FPlatformUserId OwningUser)
 {
-	// TODO: Overwrite PlayerInput->KeyStateMap directly to block device inputs whilst these are active?
-	// TODO: Multi axis FKey support
-	if (Key.IsAnalog())
+	const FInputDeviceId DeviceToSimulate = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(OwningUser);
+	
+	auto SimulateKeyPress = [InjectVia, DeltaTime, DeviceToSimulate](const FKey& KeyToSim, const float Value)
 	{
-		InjectVia->InputKey(FInputKeyParams(Key, Value.Get<FVector>(), DeltaTime, 1, Key.IsGamepadKey()));
+		FInputKeyParams Params;
+		Params.Delta.X = Value;
+		Params.Key = KeyToSim;
+		Params.NumSamples = KeyToSim.IsAnalog() ? 1 : 0;
+		Params.DeltaTime = DeltaTime;
+		Params.InputDevice = DeviceToSimulate;
+		
+		InjectVia->InputKey(Params);
+	};
+
+	if (const EKeys::FPairedKeyDetails* PairDetails = EKeys::GetPairedKeyDetails(Key))
+	{
+		// For paired axis keys, send a key press for each 
+		const FVector ValueVector = Value.Get<FVector>();
+		SimulateKeyPress(PairDetails->XKeyDetails->GetKey(), static_cast<float>(ValueVector.X));
+		SimulateKeyPress(PairDetails->YKeyDetails->GetKey(), static_cast<float>(ValueVector.Y));
 	}
 	else
 	{
 		// TODO: IE_Repeat support. Ideally ticking at whatever rate the application platform is sending repeat key messages.
-		InjectVia->InputKey(FInputKeyParams(Key, IE_Pressed, static_cast<double>(Value.Get<float>()), Key.IsGamepadKey()));
+		SimulateKeyPress(Key, Value.Get<float>());
 	}
 }
 
@@ -1174,11 +1189,11 @@ void IEnhancedInputSubsystemInterface::TickForcedInput(float DeltaTime)
 		// Prefer sending the key pressed event via a player controller if one is available.
 		if (APlayerController* Controller = Cast<APlayerController>(PlayerInput->GetOuter()))
 		{
-			InjectKey(Controller, ForcedKeyPair.Key, ForcedKeyPair.Value.InputValue, DeltaTime);
+			InjectKey(Controller, ForcedKeyPair.Key, ForcedKeyPair.Value.InputValue, DeltaTime, Controller->GetPlatformUserId());
 		}
 		else
 		{
-			InjectKey(PlayerInput, ForcedKeyPair.Key, ForcedKeyPair.Value.InputValue, DeltaTime);
+			InjectKey(PlayerInput, ForcedKeyPair.Key, ForcedKeyPair.Value.InputValue, DeltaTime, PLATFORMUSERID_NONE);
 		}
 
 		// Keep track of the fact that we have injected this input value so we can check
