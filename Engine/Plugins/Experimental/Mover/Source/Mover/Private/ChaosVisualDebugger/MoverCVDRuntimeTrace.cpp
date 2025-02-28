@@ -17,6 +17,7 @@
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Interfaces/IPhysicsComponent.h"
+#include "Engine/World.h"
 
 CVD_DEFINE_OPTIONAL_DATA_CHANNEL(MoverData, EChaosVDDataChannelInitializationFlags::CanChangeEnabledState)
 
