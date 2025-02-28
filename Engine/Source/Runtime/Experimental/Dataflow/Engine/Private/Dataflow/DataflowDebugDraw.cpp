@@ -182,3 +182,26 @@ void FDataflowDebugDraw::DrawSphere(const FVector& Center, double Radius) const
 {
 	DebugRenderSceneProxy->Spheres.Add(FDebugRenderSceneProxy::FSphere(Radius, Center, ColorWithTranslucency, DrawType));
 }
+
+/* ----------------------------------------------------------------------------------------------------------------------- */
+
+void FDataflowNodeDebugDrawSettings::SetDebugDrawSettings(IDataflowDebugDrawInterface& DataflowRenderingInterface) const
+{
+	DataflowRenderingInterface.SetWireframe(true);
+	DataflowRenderingInterface.SetWorldPriority();
+	DataflowRenderingInterface.SetLineWidth(LineWidthMultiplier);
+	if (RenderType == EDataflowDebugDrawRenderType::Shaded)
+	{
+		DataflowRenderingInterface.SetShaded(true);
+		DataflowRenderingInterface.SetTranslucent(bTranslucent);
+		DataflowRenderingInterface.SetWireframe(true);
+	}
+	else
+	{
+		DataflowRenderingInterface.SetShaded(false);
+		DataflowRenderingInterface.SetWireframe(true);
+	}
+	DataflowRenderingInterface.SetWorldPriority();
+	DataflowRenderingInterface.SetColor(Color);
+}
+

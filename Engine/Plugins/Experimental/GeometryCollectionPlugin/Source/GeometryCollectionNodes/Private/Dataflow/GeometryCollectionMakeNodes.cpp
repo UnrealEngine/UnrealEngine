@@ -45,6 +45,9 @@
 #include "Generators/CapsuleGenerator.h"
 #include "Generators/SweepGenerator.h"
 #include "Generators/GridBoxMeshGenerator.h"
+#include "Generators/DiscMeshGenerator.h"
+#include "Generators/StairGenerator.h"
+#include "Generators/RectangleMeshGenerator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionMakeNodes)
 
@@ -77,6 +80,11 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeCapsuleMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeCylinderMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeBoxMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakePlaneDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeDiscMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeStairMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeRectangleMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeTorusMeshDataflowNode);
 	}
 }
 
@@ -533,4 +541,267 @@ void FMakeBoxMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 
 /* -------------------------------------------------------------------------------- */
 
+FMakePlaneDataflowNode::FMakePlaneDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&BasePoint) .SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&Normal) .SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterOutputConnection(&Plane);
+}
 
+void FMakePlaneDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Plane))
+	{
+		const FVector InBasePoint = GetValue(Context, &BasePoint);
+		const FVector InNormal = GetValue(Context, &Normal);
+
+		const FPlane OutPlane = FPlane(InBasePoint, InNormal);
+
+		SetValue(Context, OutPlane, &Plane);
+	}
+}
+
+void FMakePlaneDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
+
+		FSimpleDebugDrawMesh Mesh;
+		Mesh.MakeRectangleMesh(FVector(0.0), PlaneSizeMultiplier * 10.f, PlaneSizeMultiplier * 10.f, 11, 11);
+
+		const FVector Up = FVector::UpVector;
+		FQuat Quat = FQuat::FindBetweenVectors(Up, Normal);
+
+		FTransform PlaneTransform = FTransform::Identity;
+		PlaneTransform.SetRotation(Quat);
+		PlaneTransform.SetTranslation(BasePoint);
+
+		for (int32 VertexIdx = 0; VertexIdx < Mesh.GetMaxVertexIndex(); ++VertexIdx)
+		{
+			Mesh.Vertices[VertexIdx] = PlaneTransform.TransformPosition(Mesh.Vertices[VertexIdx]);
+		}
+
+		DataflowRenderingInterface.DrawMesh(Mesh);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
+FMakeDiscMeshDataflowNode::FMakeDiscMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterOutputConnection(&Mesh);
+}
+
+void FMakeDiscMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+
+	if (Out->IsA(&Mesh))
+	{
+		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+		NewMesh->Reset();
+
+		FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
+
+		FDiscMeshGenerator DiscGenerator;
+		DiscGenerator.Radius = FMath::Max(FMathf::ZeroTolerance, Radius);
+		DiscGenerator.Normal = FVector3f(Normal);
+		DiscGenerator.AngleSamples = AngleSamples;
+		DiscGenerator.RadialSamples = RadialSamples;
+		DiscGenerator.StartAngle = StartAngle;
+		DiscGenerator.EndAngle = EndAngle;
+		DiscGenerator.bSinglePolygroup = true;
+		DiscGenerator.Generate();
+
+		DynMesh.Copy(&DiscGenerator);
+		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
+FMakeStairMeshDataflowNode::FMakeStairMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterOutputConnection(&Mesh);
+}
+
+void FMakeStairMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+
+	if (Out->IsA(&Mesh))
+	{
+		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+		NewMesh->Reset();
+
+		FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
+
+		if (StairType == EDataflowStairTypeEnum::Linear)
+		{
+			FLinearStairGenerator StairGenerator;
+			StairGenerator.NumSteps = NumSteps;
+			StairGenerator.StepWidth = StepWidth;
+			StairGenerator.StepHeight = StepHeight;
+			StairGenerator.StepDepth = StepDepth;
+			StairGenerator.bScaleUVByAspectRatio = true;
+			StairGenerator.bPolygroupPerQuad = true;
+			StairGenerator.Generate();
+
+			DynMesh.Copy(&StairGenerator);
+		}
+		else if (StairType == EDataflowStairTypeEnum::Floating)
+		{
+			FFloatingStairGenerator StairGenerator;
+			StairGenerator.NumSteps = NumSteps;
+			StairGenerator.StepWidth = StepWidth;
+			StairGenerator.StepHeight = StepHeight;
+			StairGenerator.StepDepth = StepDepth;
+			StairGenerator.bScaleUVByAspectRatio = true;
+			StairGenerator.bPolygroupPerQuad = true;
+			StairGenerator.Generate();
+
+			DynMesh.Copy(&StairGenerator);
+		}
+		else if (StairType == EDataflowStairTypeEnum::Curved)
+		{
+			FCurvedStairGenerator StairGenerator;
+			StairGenerator.NumSteps = NumSteps;
+			StairGenerator.StepWidth = StepWidth;
+			StairGenerator.StepHeight = StepHeight;
+			StairGenerator.CurveAngle = CurveAngle;
+			StairGenerator.InnerRadius = InnerRadius;
+			StairGenerator.bScaleUVByAspectRatio = true;
+			StairGenerator.bPolygroupPerQuad = true;
+			StairGenerator.Generate();
+
+			DynMesh.Copy(&StairGenerator);
+		}
+		else if (StairType == EDataflowStairTypeEnum::Spiral)
+		{
+			FSpiralStairGenerator StairGenerator;
+			StairGenerator.NumSteps = NumSteps;
+			StairGenerator.StepWidth = StepWidth;
+			StairGenerator.StepHeight = StepHeight;
+			StairGenerator.CurveAngle = CurveAngle;
+			StairGenerator.InnerRadius = InnerRadius;
+			StairGenerator.bScaleUVByAspectRatio = true;
+			StairGenerator.bPolygroupPerQuad = true;
+			StairGenerator.Generate();
+
+			DynMesh.Copy(&StairGenerator);
+		}
+
+		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
+FMakeRectangleMeshDataflowNode::FMakeRectangleMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Origin) .SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&Normal) .SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterOutputConnection(&Mesh);
+}
+
+void FMakeRectangleMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+
+	if (Out->IsA(&Mesh))
+	{
+		const FVector InOrigin = GetValue(Context, &Origin);
+		const FVector InNormal = GetValue(Context, &Normal);
+
+		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+		NewMesh->Reset();
+
+		FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
+
+		FRectangleMeshGenerator RectangleGenerator;
+		RectangleGenerator.Origin = InOrigin;
+		RectangleGenerator.Normal = FVector3f(InNormal);
+		RectangleGenerator.Width = Width;
+		RectangleGenerator.Height = Height;
+		RectangleGenerator.WidthVertexCount = WidthVertexCount;
+		RectangleGenerator.HeightVertexCount = HeightVertexCount;
+		RectangleGenerator.bSinglePolyGroup = true;
+		RectangleGenerator.Generate();
+
+		DynMesh.Copy(&RectangleGenerator);
+		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */
+
+FMakeTorusMeshDataflowNode::FMakeTorusMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Origin).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterOutputConnection(&Mesh);
+}
+
+void FMakeTorusMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+
+	if (Out->IsA(&Mesh))
+	{
+		const FVector InOrigin = GetValue(Context, &Origin);
+
+		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+		NewMesh->Reset();
+
+		FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
+
+		TArray<FVector3d> ProfileCurve; ProfileCurve.SetNumUninitialized(ProfileVertexCount);
+		TArray<FFrame3d> SweepCurve; SweepCurve.SetNumUninitialized(SweepVertexCount);
+
+		FVector Vec1(0.0, -Radius1, 0.0);
+		const float RotateAngle1 = 360.f / float(ProfileVertexCount);
+
+		// Create profile curve
+		for (int32 Idx = 0; Idx < ProfileVertexCount; ++Idx)
+		{
+			ProfileCurve[Idx] = Vec1;
+
+			Vec1 = Vec1.RotateAngleAxis(RotateAngle1, FVector::XAxisVector);
+		}
+
+		FVector Vec2(0.0, -Radius2, 0.0);
+		const float RotateAngle2 = 360.f / float(SweepVertexCount);
+		TQuaternion<double> Quat(FVector::ZAxisVector, RotateAngle2, true);
+
+		FFrame3d Frame; // Construct a frame positioned at(0, 0, 0) aligned to the unit axes
+
+		// Create sweep curve
+		for (int32 Idx = 0; Idx < SweepVertexCount; ++Idx)
+		{
+			FFrame3d Frame1 = Frame;
+			Frame1.Origin = Vec2 + InOrigin;
+
+			SweepCurve[Idx] = Frame1;
+
+			Frame.Rotate(Quat);
+			Vec2 = Vec2.RotateAngleAxis(RotateAngle2, FVector::ZAxisVector);
+		}
+
+		FProfileSweepGenerator SweepGenerator;
+		SweepGenerator.ProfileCurve = ProfileCurve;
+		SweepGenerator.SweepCurve = SweepCurve;
+		SweepGenerator.bSweepCurveIsClosed = true;
+		SweepGenerator.bProfileCurveIsClosed = true;
+		SweepGenerator.Generate();
+
+		DynMesh.Copy(&SweepGenerator);
+		SetValue(Context, NewMesh, &Mesh);
+	}
+}
+
+/* -------------------------------------------------------------------------------- */

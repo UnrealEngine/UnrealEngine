@@ -54,3 +54,27 @@ enum class EDataflowDebugDrawRenderType : uint8
 	Shaded UMETA(DisplayName = "Shaded"),
 };
 
+/**
+ * DebugDraw basic common settings
+ */
+USTRUCT()
+struct FDataflowNodeDebugDrawSettings
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw")
+	EDataflowDebugDrawRenderType RenderType = EDataflowDebugDrawRenderType::Wireframe;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (EditCondition = "RenderType==EDataflowDebugDrawRenderType::Shaded"));
+	bool bTranslucent = true;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw");
+	FLinearColor Color = FLinearColor::Gray;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (UIMin = "0.1", UIMax = "10.0", ClampMin = "0.1", ClampMax = "10.0"));
+	float LineWidthMultiplier = 1.f;
+
+	DATAFLOWENGINE_API void SetDebugDrawSettings(IDataflowDebugDrawInterface& DataflowRenderingInterface) const;
+};
+
+
