@@ -349,6 +349,13 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 				FSkeletalMeshLODRenderData::FBuildSettings BuildSettings;
 				BuildSettings.BuildFlags = VertexBufferBuildFlags;
 				BuildSettings.bBuildHalfEdgeBuffers = LODInfo->bBuildHalfEdgeBuffers;
+
+				// The presence of a deformer on the skinned asset almost guarantees dependency on HalfEdgeBuffer,
+				// so let's build half edge buffer for them automatically
+				if (LODInfo->bAllowMeshDeformer && Owner->GetDefaultMeshDeformer())
+				{
+					BuildSettings.bBuildHalfEdgeBuffers = true;
+				}
 				
 				LODData->BuildFromLODModel(LODModel, LODInfo->VertexAttributes, BuildSettings);
 			}

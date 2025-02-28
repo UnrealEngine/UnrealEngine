@@ -224,10 +224,11 @@ struct FSkeletalMeshLODInfo
 	uint8 bAllowCPUAccess : 1;
 	
 	/**
-	 * If true, we will cache/cook half edge data that provides vertex connectivity information across material sections, which
- 	 * may be useful for other systems like Mesh Deformer.
+	 * Whether to force cache/cook half edge data that provides vertex connectivity information across material sections, which
+ 	 * may be useful for other systems like Mesh Deformer. Please note that Half Edge buffers are always built if the Skeletal Mesh Asset
+ 	 * has Default Mesh Deformer assigned, and the LOD has AllowMeshDeformer enabled, 
 	 */
-	UPROPERTY(EditAnywhere, Category = SkeletalMeshLODInfo)
+	UPROPERTY(EditAnywhere, Category = SkeletalMeshLODInfo, meta=(DisplayName="Force Build Half Edge Buffers"))
 	uint8 bBuildHalfEdgeBuffers : 1;
 
 	/** Whether a Mesh Deformer applied to the mesh asset or Skinned Mesh Component should be used on this LOD or not */

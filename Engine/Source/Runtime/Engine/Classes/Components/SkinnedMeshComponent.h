@@ -331,6 +331,7 @@ protected:
 public:
 	const FMeshDeformerInstanceSet& GetMeshDeformerInstances() const { return MeshDeformerInstances; }
 
+	ENGINE_API TObjectPtr<UMeshDeformer> GetComponentMeshDeformer() const { return MeshDeformer; }
 private:
 	/** Initializes the MeshDeformerInstances property */
 	void CreateMeshDeformerInstances(const FMeshDeformerSet& DeformerSet);
