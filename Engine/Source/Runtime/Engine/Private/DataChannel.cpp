@@ -5536,7 +5536,9 @@ void UActorChannel::AddedToChannelPool()
 
 bool UActorChannel::WriteSubObjectInBunch(UObject* Obj, FOutBunch& Bunch, FReplicationFlags RepFlags)
 {
-	if (!IsValid(Obj))
+	// This matches the check in FObjectReplicator::InitWithObject if we do not early out here then the connection will be improperly initialized.
+	TWeakObjectPtr<UObject> WeakObjectPtr = Obj;
+	if (!IsValid(Obj) || !WeakObjectPtr.IsValid())
 	{
 		return false;
 	}
