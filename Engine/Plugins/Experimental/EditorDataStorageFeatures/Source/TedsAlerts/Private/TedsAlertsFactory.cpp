@@ -278,7 +278,10 @@ void UTedsAlertsFactory::RegisterChildAlertUpdatesQueries(IEditorDataStorageProv
 				.MakeActivatable(AlertConditionName),
 			[](IQueryContext& Context, RowHandle Row, FTedsAlertColumn& Alert, const FTableRowParentColumn& Parent)
 			{
-				AddChildAlertsToHierarchy(Context, Parent.Parent, 0);
+				if (Context.IsRowAssigned(Parent.Parent))
+				{
+					AddChildAlertsToHierarchy(Context, Parent.Parent, 0);
+				}
 			})
 		.Where()
 			.None<FTedsAlertChainTag>()
