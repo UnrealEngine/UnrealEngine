@@ -35,6 +35,7 @@
 #include "Engine/TextureCube.h"
 #include "TEDS/ChaosVDParticleEditorDataFactory.h"
 #include "TEDS/ChaosVDStructTypedElementData.h"
+#include "TEDS/ChaosVDSelectionInterface.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
@@ -538,6 +539,11 @@ UWorld* FChaosVDScene::CreatePhysicsVDWorld()
 	ActorDestroyedHandle = NewWorld->AddOnActorDestroyedHandler(FOnActorDestroyed::FDelegate::CreateRaw(this, &FChaosVDScene::HandleActorDestroyed));
 	
 	return NewWorld;
+}
+
+TArray<FTypedElementHandle> FChaosVDScene::GetSelectedElementHandles()
+{
+	return GetElementSelectionSet()->GetSelectedElementHandles(UChaosVDSelectionInterface::StaticClass());
 }
 
 FTypedElementHandle FChaosVDScene::GetSelectionHandleForObject(const UObject* Object) const

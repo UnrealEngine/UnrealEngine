@@ -29,6 +29,7 @@ class FStructOnScope;
 class FUICommandList;
 class SButton;
 class SDockTab;
+class FChaosVDScene;
 
 struct FDetailsViewArgs;
 struct FStructureDetailsViewArgs;
@@ -62,6 +63,8 @@ public:
 	{
 		return ChaosVDEngine.ToSharedRef();
 	}
+
+	CHAOSVD_API TSharedPtr<FChaosVDScene> GetScene();
 
 	template<typename TabType>
 	TWeakPtr<TabType> GetTabSpawnerInstance(FName TabID);
@@ -144,8 +147,8 @@ private:
 	void RegisterMainTabMenu();
 	void RegisterSettingsMenu();
 
-	void HandleTabSpawned(TSharedRef<SDockTab> Tab, FName TabID);
-	void HandleTabDestroyed(TSharedRef<SDockTab> Tab, FName TabID);
+	CHAOSVD_API void HandleTabSpawned(TSharedRef<SDockTab> Tab, FName TabID);
+	CHAOSVD_API void HandleTabDestroyed(TSharedRef<SDockTab> Tab, FName TabID);
 
 	TSharedRef<FTabManager::FLayout> GenerateMainLayout();
 

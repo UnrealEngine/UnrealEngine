@@ -15,12 +15,14 @@ FChaosVDExtensionsManager::~FChaosVDExtensionsManager()
 	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
 	IModularFeatures::Get().OnModularFeatureUnregistered().RemoveAll(this);
 	
-	EnumerateExtensions([this](const TSharedRef<FChaosVDExtension>& InExtension)
+	// We can't use EnumerateExtensions here as it iterates on AvailableExtensions
+	// which is being modified by UnRegisterExtension, causing a crash
+	TArray<TSharedRef<FChaosVDExtension>> AvailableExtensionsCopy;
+	AvailableExtensions.GenerateValueArray(AvailableExtensionsCopy);
+	for (TSharedRef<FChaosVDExtension> AvailableExtension : AvailableExtensionsCopy)
 	{
-		UnRegisterExtension(InExtension);
-
-		return true;
-	});
+		UnRegisterExtension(AvailableExtension);
+	}
 }
 
 FChaosVDExtensionsManager& FChaosVDExtensionsManager::Get()

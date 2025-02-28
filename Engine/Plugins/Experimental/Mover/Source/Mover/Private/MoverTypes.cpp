@@ -84,7 +84,68 @@ bool FMoverDataCollection::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bO
 	return true;
 }
 
+struct FMoverDataDeleter
+{
+	FORCEINLINE void operator()(FMoverDataStructBase* Object) const
+	{
+		check(Object);
+		UScriptStruct* ScriptStruct = Object->GetScriptStruct();
+		check(ScriptStruct);
+		ScriptStruct->DestroyStruct(Object);
+		FMemory::Free(Object);
+	}
+};
 
+bool FMoverDataCollection::SerializeDebugData(FArchive& Ar)
+{
+	// DISCLAIMER: This serialization is not version independent, so it might not be good enough to be used for the Chaos Visual Debugger in the long run
+
+	// First serialize the number of structs in the collection
+	int32 NumDataStructs;
+	if (Ar.IsLoading())
+	{
+		Ar << NumDataStructs;
+		DataArray.SetNumZeroed(NumDataStructs);
+	}
+	else
+	{
+		NumDataStructs = DataArray.Num();
+		Ar << NumDataStructs;
+	}
+
+	if (Ar.IsLoading())
+	{
+		DataArray.Empty();
+		for (int32 i = 0; i < NumDataStructs && !Ar.IsError(); ++i)
+		{
+			FString StructName;
+			Ar << StructName;
+			if (UScriptStruct* MoveDataStruct = Cast<UScriptStruct>(FindObject<UStruct>(nullptr, *StructName)))
+			{
+				FMoverDataStructBase* NewMoverData = AddDataByType(MoveDataStruct);
+				MoveDataStruct->SerializeBin(Ar, NewMoverData);
+			}
+		}
+	}
+	else
+	{
+		for (int32 i = 0; i < DataArray.Num() && !Ar.IsError(); ++i)
+		{
+			FMoverDataStructBase* MoveDataStruct = DataArray[i].Get();
+			if (MoveDataStruct)
+			{
+				// The FullName of the script struct will be something like "ScriptStruct /Script/Mover.FCharacterDefaultInputs"
+				FString FullStructName = MoveDataStruct->GetScriptStruct()->GetFullName(nullptr);
+				// We don't need to save the first part since we only ever save UScriptStructs (C++ structs)
+				FString StructName = FullStructName.RightChop(13); // So we chop the "ScriptStruct " part (hence 13 characters)
+				Ar << StructName;
+				MoveDataStruct->GetScriptStruct()->SerializeBin(Ar, MoveDataStruct);
+			}
+		}
+	}
+
+	return true;
+}
 
 FMoverDataCollection& FMoverDataCollection::operator=(const FMoverDataCollection& Other)
 {
@@ -251,18 +312,6 @@ TArray<TSharedPtr<FMoverDataStructBase>>::TConstIterator FMoverDataCollection::G
 {
 	return DataArray.CreateConstIterator();
 }
-
-struct FMoverDataDeleter
-{
-	FORCEINLINE void operator()(FMoverDataStructBase* Object) const
-	{
-		check(Object);
-		UScriptStruct* ScriptStruct = Object->GetScriptStruct();
-		check(ScriptStruct);
-		ScriptStruct->DestroyStruct(Object);
-		FMemory::Free(Object);
-	}
-};
 
 //static 
 TSharedPtr<FMoverDataStructBase> FMoverDataCollection::CreateDataByType(const UScriptStruct* DataStructType)

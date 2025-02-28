@@ -24,6 +24,16 @@ struct FChaosVDSelectionMultipleView
 
 	template<typename StructType>
 	void AddData(StructType* Struct);
+	
+	void AddData(TSharedPtr<FStructOnScope> StructOnScope)
+	{
+		DataInstances.Add(StructOnScope);
+	}
+
+	void Clear()
+	{
+		DataInstances.Empty();
+	}
 
 protected:
 	TArray<TSharedPtr<FStructOnScope>> DataInstances;

@@ -37,28 +37,28 @@ struct MOVER_API FCharacterDefaultInputs : public FMoverDataStructBase
 	EMoveInputType GetMoveInputType() const { return MoveInputType; }
 
 protected:
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	EMoveInputType MoveInputType;
 
 	// Representing the directional move input for this frame. Must be interpreted according to MoveInputType. Relative to MovementBase if set, world space otherwise. Will be truncated to match network serialization precision.
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	FVector MoveInput;
 
 public:
 	// Facing direction intent, as a normalized forward-facing direction. A zero vector indicates no intent to change facing direction. Relative to MovementBase if set, world space otherwise.
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	FVector OrientationIntent;
 
 	// World space orientation that the controls were based on. This is commonly a player's camera rotation.
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	FRotator ControlRotation;
 
 	// Used to force the Mover actor into a different movement mode
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	FName SuggestedMovementMode;
 
 	// Specifies whether we are using a movement base, which will affect how move inputs are interpreted
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bUsingMovementBase;
 
 	// Optional: when moving on a base, input may be relative to this object
@@ -66,12 +66,12 @@ public:
 	TObjectPtr<UPrimitiveComponent> MovementBase;
 
 	// Optional: for movement bases that are skeletal meshes, this is the bone we're based on. Only valid if MovementBase is set.
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	FName MovementBaseBoneName;
 
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bIsJumpJustPressed;
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bIsJumpPressed;
 
 	FVector GetMoveInput_WorldSpace() const;

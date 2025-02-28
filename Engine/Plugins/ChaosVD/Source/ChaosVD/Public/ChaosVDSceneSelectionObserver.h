@@ -10,7 +10,7 @@ class UTypedElementSelectionSet;
 /** Base class that provided access to selection events from the Chaos visual debugger
  * local selection system.
  */
-class FChaosVDSceneSelectionObserver
+class CHAOSVD_API FChaosVDSceneSelectionObserver
 {
 public:
 

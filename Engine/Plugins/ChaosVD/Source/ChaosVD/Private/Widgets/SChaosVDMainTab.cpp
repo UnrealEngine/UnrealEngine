@@ -236,6 +236,11 @@ UWorld* SChaosVDMainTab::GetWorld() const
 	return GetChaosVDEngineInstance()->GetCurrentScene()->GetUnderlyingWorld();
 }
 
+TSharedPtr<FChaosVDScene> SChaosVDMainTab::GetScene()
+{
+	return GetChaosVDEngineInstance()->GetCurrentScene();
+}
+
 FEditorModeTools& SChaosVDMainTab::GetEditorModeManager() const
 {
 	check(EditorModeTools.IsValid())

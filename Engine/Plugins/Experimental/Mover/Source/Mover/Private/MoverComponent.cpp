@@ -25,7 +25,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "MotionWarpingComponent.h"
-
+#include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -421,6 +421,9 @@ void UMoverComponent::InitializeSimulationState(FMoverSyncState* OutSync, FMover
 
 void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& SimInput, OUT FMoverTickEndData& SimOutput)
 {
+	// Send mover info to the Chaos Visual Debugger (this will do nothing if CVD is not recording, or the mover info data channel not enabled)
+	FMoverCVDRuntimeTrace::TraceMoverData(this, &SimInput.InputCmd, &SimInput.SyncState);
+
 	const bool bIsResimulating = InTimeStep.BaseSimTimeMs <= CachedNewestSimTickTimeStep.BaseSimTimeMs;
 
 	FMoverTimeStep MoverTimeStep(InTimeStep);

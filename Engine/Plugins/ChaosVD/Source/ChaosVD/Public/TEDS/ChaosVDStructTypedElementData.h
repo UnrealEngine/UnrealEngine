@@ -90,7 +90,7 @@ namespace Chaos::VD::TypedElementDataUtil
 		return StructElement ? StructElement->GetData<StructDataType>() : nullptr;
 	}
 
-	TSharedPtr<FStructOnScope> GetStructOnScopeDataFromTypedElementHandle(const FTypedElementHandle& InHandle, const bool bSilent = false);
+	CHAOSVD_API TSharedPtr<FStructOnScope> GetStructOnScopeDataFromTypedElementHandle(const FTypedElementHandle& InHandle, const bool bSilent = false);
 
 	void CleanUpTypedElementStore();
 }

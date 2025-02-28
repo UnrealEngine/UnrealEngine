@@ -36,6 +36,12 @@ public class Mover : ModuleRules
 			}
 			);
 
+		if (IsChaosVisualDebuggerSupported(Target))
+		{
+			PublicDependencyModuleNames.Add("MoverCVDData");
+		}
+		SetupModuleChaosVisualDebuggerSupport(Target);
+
 		SetupGameplayDebuggerSupport(Target);
 	}
 }

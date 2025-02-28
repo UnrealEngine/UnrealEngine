@@ -16,6 +16,7 @@
 #include "PhysicsMover/PhysicsMoverSimulationTypes.h"
 #include "DefaultMovementSet/Modes/FallingMode.h"
 #include "Misc/DataValidation.h"
+#include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
 
 #define LOCTEXT_NAMESPACE "Mover"
 
@@ -298,6 +299,9 @@ void UMoverNetworkPhysicsLiaisonComponent::PerformProcessInputs_Internal(int32 P
 		CommonMovementSettings->MaxSpeed = MovementSettings->MaxSpeed;
 		CommonMovementSettings->Acceleration = MovementSettings->Acceleration;
 	}
+	
+	// This will only do something if CVD is actively tracing and the mover info CVD data channel checked
+	FMoverCVDRuntimeTrace::TraceMoverData(&GetMoverComponent(), &Input.InputCmd, &Input.SyncState);
 }
 
 bool UMoverNetworkPhysicsLiaisonComponent::CanSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input) const

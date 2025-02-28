@@ -216,6 +216,9 @@ public:
 		return LoadedRecording;
 	}
 
+	// Returns the currently selected elements in the scene, which can then be further inspected with GetStructDataFromTypedElementHandle
+	CHAOSVD_API TArray<FTypedElementHandle> GetSelectedElementHandles();
+
 	FName GetTEDSSelectionSetName();
 
 	void ClearSelectionAndNotify();

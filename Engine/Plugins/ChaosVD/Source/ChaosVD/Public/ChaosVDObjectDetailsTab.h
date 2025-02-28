@@ -57,7 +57,7 @@ void FChaosVDStandAloneObjectDetailsTab::SetStructToInspect(TStruct* NewStruct)
 }
 
 /** Spawns and handles an instance for the visual debugger details panel */
-class FChaosVDObjectDetailsTab : public FChaosVDStandAloneObjectDetailsTab, public FChaosVDSceneSelectionObserver
+class CHAOSVD_API FChaosVDObjectDetailsTab : public FChaosVDStandAloneObjectDetailsTab, public FChaosVDSceneSelectionObserver
 {
 public:
 

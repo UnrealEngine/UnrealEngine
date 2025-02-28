@@ -207,6 +207,11 @@ struct MOVER_API FMoverDataCollection
 	/** Serialize all data in this collection */
 	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
 
+	/** Serializes data in this collection for debug purposes.
+	*   This is currently only usable in the context of sending mover info to the Chaos Visual Debugger
+	*/
+	bool SerializeDebugData(FArchive& Ar);
+
 	/** Copy operator - deep copy so it can be used for archiving/saving off data */
 	FMoverDataCollection& operator=(const FMoverDataCollection& Other);
 
@@ -287,6 +292,11 @@ struct MOVER_API FMoverDataCollection
 
 	/** Adds data to the collection. If an existing data struct of the same type is already there, it will be removed first. */
 	void AddOrOverwriteData(const TSharedPtr<FMoverDataStructBase> DataInstance);
+
+	const TArray< TSharedPtr<FMoverDataStructBase> >& GetDataArray() const
+	{
+		return DataArray;
+	}
 
 protected:
 	static TSharedPtr<FMoverDataStructBase> CreateDataByType(const UScriptStruct* DataStructType);

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosVDStructTypedElementData.h"
+#include "TEDS/ChaosVDStructTypedElementData.h"
 
 #include "Elements/Framework/TypedElementOwnerStore.h"
 #include "Elements/Framework/TypedElementRegistry.h"

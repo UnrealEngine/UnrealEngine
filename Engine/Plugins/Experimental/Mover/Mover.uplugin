@@ -21,7 +21,18 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "MoverCVDData",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		},
+		{
 			"Name": "MoverEditor",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name": "MoverCVDEditor",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "PreDefault"
 		}
@@ -41,6 +52,10 @@
 		},
 		{
 			"Name": "Water",
+			"Enabled": true
+		},
+		{
+			"Name": "ChaosVD",
 			"Enabled": true
 		}
 	]

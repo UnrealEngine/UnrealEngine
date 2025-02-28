@@ -4,8 +4,8 @@
 
 #include "ChaosVDParentDataStorageFactory.h"
 #include "ChaosVDSceneParticle.h"
-#include "ChaosVDSelectionInterface.h"
-#include "ChaosVDStructTypedElementData.h"
+#include "TEDS/ChaosVDSelectionInterface.h"
+#include "TEDS/ChaosVDStructTypedElementData.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
