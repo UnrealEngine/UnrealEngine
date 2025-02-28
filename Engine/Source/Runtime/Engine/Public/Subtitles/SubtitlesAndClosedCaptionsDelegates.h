@@ -3,8 +3,18 @@
 #pragma once
 #include "Delegates/Delegate.h"
 
+#include "SubtitlesAndClosedCaptionsDelegates.generated.h"
+
 class FCanvas;
 class UAssetUserData;
+
+UENUM()
+enum class ESubtitleTiming : uint8
+{
+	InternallyTimed,
+	ExternallyTimed
+};
+
 
 struct ENGINE_API FQueueSubtitleParameters
 {
@@ -17,7 +27,7 @@ class ENGINE_API FSubtitlesAndClosedCaptionsDelegates
 public:
 
 	// Have the subtitle subsystem to queue a subtitle to be displayed
-	static TDelegate<void(const FQueueSubtitleParameters&)> QueueSubtitle;
+	static TDelegate<void(const FQueueSubtitleParameters&, const ESubtitleTiming)> QueueSubtitle;
 
 	static TDelegate<bool(const UAssetUserData&)> IsSubtitleActive;
 
