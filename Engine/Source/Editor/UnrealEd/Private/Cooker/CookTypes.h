@@ -14,6 +14,7 @@
 #include "HAL/PlatformMath.h"
 #include "HAL/Platform.h"
 #include "Interfaces/IPluginManager.h"
+#include "Logging/LogMacros.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/AssertionMacros.h"
 #include "Serialization/PackageWriter.h"
@@ -50,6 +51,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FInitializeConfigSettin
 #define DEBUG_COOKONTHEFLY 0
 
 LLM_DECLARE_TAG(Cooker_CachedPlatformData);
+DECLARE_LOG_CATEGORY_EXTERN(LogCookGenerationHelper, Verbose, All);
 
 inline constexpr uint32 ExpectedMaxNumPlatforms = 32;
 

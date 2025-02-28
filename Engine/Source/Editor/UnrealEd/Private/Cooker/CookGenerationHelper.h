@@ -424,7 +424,7 @@ public:
 	 * Called on the director when the generator or one of the generated packages was found to be iteratively skipped
 	 * and marked already cooked in an incremental cook. Does not call Initialize.
 	 */
-	void MarkPackageIterativelySkipped(FPackageData& PackageData);
+	void MarkPackageIterativelySkipped(FPackageData& PackageData, bool bIncrementallySkipped);
 	/**
 	 * Called on the director and every CookWorker when all saves have been completed; this indicates that
 	 * some of our contract points are complete and the splitter can be destroyed. Does not call Initialize.
@@ -742,21 +742,33 @@ inline const TMap<FName, FAssetPackageData>& FGenerationHelper::GetPreviousGener
 
 inline void FGenerationHelper::SetKeepForIterative()
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForIterative."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	ReferenceFromKeepForIterative = this;
 }
 
 inline void FGenerationHelper::ClearKeepForIterative()
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForIterative."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	ReferenceFromKeepForIterative.SafeRelease();
 }
 
 inline void FGenerationHelper::SetKeepForQueueResults()
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForQueueResults."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	ReferenceFromKeepForQueueResults = this;
 }
 
 inline void FGenerationHelper::ClearKeepForQueueResults()
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForQueueResults."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	ReferenceFromKeepForQueueResults.SafeRelease();
 }
 
@@ -767,22 +779,34 @@ inline bool FGenerationHelper::IsWaitingForQueueResults() const
 
 inline void FGenerationHelper::SetKeepForGeneratorSave()
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForGeneratorSave."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	ReferenceFromKeepForGeneratorSave = this;
 }
 
 inline void FGenerationHelper::ClearKeepForGeneratorSave()
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForGeneratorSave."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	ReferenceFromKeepForGeneratorSave.SafeRelease();
 }
 
 inline void FGenerationHelper::SetKeepForAllSavedOrGC()
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForAllSavedOrGC."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	ReferenceFromKeepForAllSavedOrGC = this;
 	bKeepForAllSavedOrGC = true;
 }
 
 inline void FGenerationHelper::ClearKeepForAllSavedOrGC()
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForAllSavedOrGC."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	bKeepForAllSavedOrGC = false;
 	if (!bKeepForAllSavedOrGC && !bKeepForCompletedAllSavesMessage)
 	{
@@ -792,12 +816,18 @@ inline void FGenerationHelper::ClearKeepForAllSavedOrGC()
 
 inline void FGenerationHelper::SetKeepForCompletedAllSavesMessage()
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForCompletedAllSavesMessage."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	ReferenceFromKeepForAllSavedOrGC = this;
 	bKeepForCompletedAllSavesMessage = true;
 }
 
 inline void FGenerationHelper::ClearKeepForCompletedAllSavesMessage()
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForCompletedAllSavesMessage."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	bKeepForCompletedAllSavesMessage = false;
 	if (!bKeepForAllSavedOrGC && !bKeepForCompletedAllSavesMessage)
 	{

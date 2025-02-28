@@ -21,6 +21,7 @@
 #include "Serialization/PackageWriterToSharedBuffer.h"
 
 LLM_DEFINE_TAG(Cooker_CachedPlatformData);
+DEFINE_LOG_CATEGORY(LogCookGenerationHelper);
 
 namespace UE::Cook
 {

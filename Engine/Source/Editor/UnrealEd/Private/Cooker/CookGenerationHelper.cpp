@@ -162,6 +162,9 @@ FGenerationHelper::FGenerationHelper(FPackageData& InOwner)
 
 FGenerationHelper::~FGenerationHelper()
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: Destructed."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	NotifyCompletion(ICookPackageSplitter::ETeardown::Complete);
 	GetOwner().OnGenerationHelperDestroyed(*this);
 }
@@ -224,6 +227,8 @@ void FGenerationHelper::Initialize(const UObject* InSplitDataObject,
 	check(InSplitDataObject);
 	if (InitializeStatus != EInitializeStatus::Uninitialized)
 	{
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: Redundant initialize ignored."),
+			*WriteToString<256>(GetOwner().GetPackageName()));
 		// If we already have a splitter, keep the old and throw out the new. The old one
 		// still contains some state.
 		return;
@@ -252,6 +257,8 @@ void FGenerationHelper::Initialize(const UObject* InSplitDataObject,
 	{
 		DoesGeneratedRequireGeneratorValue = ICookPackageSplitter::EGeneratedRequiresGenerator::Save;
 	}
+
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: Initialized."), *WriteToString<256>(GetOwner().GetPackageName()));
 }
 
 void FGenerationHelper::InitializeAsInvalid()
@@ -269,6 +276,7 @@ void FGenerationHelper::Uninitialize()
 	{
 		return;
 	}
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: Uninitialized."), *WriteToString<256>(GetOwner().GetPackageName()));
 
 	// Demote stalled packages; we will be garbage collecting so they no longer need to be preserved.
 	// And we need to demote them so that they drop their references to the generation helper and allow it to be
@@ -325,6 +333,9 @@ void FGenerationHelper::ModifyNumSaved(int32 Delta)
 	check(0 <= NumSaved && NumSaved <= NumAllSaved);
 	if (NumSaved == NumAllSaved)
 	{
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: All saves completed (%d/%d)."),
+			*WriteToString<256>(GetOwner().GetPackageName()), NumSaved, NumAllSaved);
+
 		UCookOnTheFlyServer& COTFS = GetOwner().GetPackageDatas().GetCookOnTheFlyServer();
 		// Only send OnAllSavesCompleted from director; clients have incomplete information and
 		// could send it spuriously.
@@ -405,11 +416,19 @@ void FGenerationHelper::DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool b
 					{
 						// Otherwise, when called on the CookDirector, demote them out of save but keep them in the assigned to worker state.
 						Info.PackageData->SendToState(EPackageState::AssignedToWorker, ESendFlags::QueueAddAndRemove, EStateChangeReason::GarbageCollected);
+						UE_LOG(LogCookGenerationHelper, Verbose,
+							TEXT("%s generated package %s: DemoteStalledPackage from SaveStalledAssignedToWorker to AssignedToWorker."),
+							*WriteToString<256>(GetOwner().GetPackageName()),
+							*WriteToString<256>(Info.PackageData->GetPackageName()));
 					}
 				}
 				else
 				{
 					// Demoting stalled packages on a Client just returns them to Idle.
+					UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s generated package %s: DemoteStalledPackage from %s to Idle."),
+						*WriteToString<256>(GetOwner().GetPackageName()),
+						*WriteToString<256>(Info.PackageData->GetPackageName()),
+						LexToString(Info.PackageData->GetState()));
 					COTFS.DemoteToIdle(*Info.PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::RetractedByCookDirector);
 				}
 			}
@@ -912,6 +931,7 @@ bool FGenerationHelper::TryGenerateList()
 	}
 
 	TMap<FPackageData*, int32> AlreadyExistingInfoPackageToIndex;
+	int32 NumAlreadyExisting = PackagesToGenerate.Num();
 	for (int32 ExistingIndex = 0; ExistingIndex < PackagesToGenerate.Num(); ++ExistingIndex)
 	{
 		AlreadyExistingInfoPackageToIndex.Add(PackagesToGenerate[ExistingIndex].PackageData, ExistingIndex);
@@ -1023,6 +1043,11 @@ bool FGenerationHelper::TryGenerateList()
 			PackagesToGenerate.RemoveAt(UnusedIndex);
 		}
 	}
+	UE_LOG(LogCookGenerationHelper, Verbose,
+		TEXT("%s: TryGenerateList: %d packages to generate, %d previously recorded, %d/%d already saved."),
+		*WriteToString<256>(GetOwner().GetPackageName()), PackagesToGenerate.Num(),
+		NumAlreadyExisting, NumSaved, PackagesToGenerate.Num() + 1);
+
 	ModifyNumSaved(0);
 
 	bGeneratedList = true;
@@ -1100,6 +1125,9 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 			OwnerObjectsToMove.Emplace(Object);
 		}
 	}
+
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: PopulateGeneratorPackage."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
 
 	// Contract Point 1: We will not call populate again until the splitter has been destroyed
 	// Contract Point 2: We will not call populate again without garbage collecting the generator package
@@ -1179,6 +1207,10 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 	Info.AddKeepReferencedPackages(*this, PopulateData.KeepReferencedPackages);
 	Info.BuildResultDependencies.Append(MoveTemp(PopulateData.BuildResultDependencies));
 
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s generated package %s: PopulateGeneratedPackage."),
+		*WriteToString<256>(GetOwner().GetPackageName()),
+		*WriteToString<256>(Info.PackageData->GetPackageName()));
+
 	// Contract Point 1: We will not call populate again until the splitter has been destroyed
 	// Contract Point 2: We will not call populate again without garbage collecting the generator package
 	Info.SetHasCalledPopulate(true);
@@ -1205,6 +1237,9 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 	{
 		return;
 	}
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: StartQueueGeneratedPackages."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	NotifyStartQueueGeneratedPackages(COTFS, FWorkerId::Local());
 
 	bool bHybridIterativeEnabled = COTFS.bHybridIterativeEnabled;
@@ -1291,6 +1326,9 @@ bool FGenerationHelper::FDirectorAPI::HasStartedQueueGeneratedPackages() const
 
 void FGenerationHelper::EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: EndQueueGeneratedPackages."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	bHasFinishedQueueGeneratedPackages = true;
 	SetKeepForQueueResults();
 	COTFS.WorkerRequests->EndQueueGeneratedPackages(COTFS, *this);
@@ -1298,6 +1336,9 @@ void FGenerationHelper::EndQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 
 void FGenerationHelper::EndQueueGeneratedPackagesOnDirector(UCookOnTheFlyServer& COTFS, FWorkerId SourceWorkerId)
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: EndQueueGeneratedPackagesOnDirector."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	// Note this function can be called on an uninitialized Generator; the generator is only needed
 	// on the director so it can serve as the passer of messages.
 	bHasFinishedQueueGeneratedPackages = true;
@@ -1334,6 +1375,8 @@ void FGenerationHelper::OnRequestFencePassed(UCookOnTheFlyServer& COTFS)
 	{
 		// PumpRequests has completed and we marked ourselves and all generated packages as iteratively skipped,
 		// so we no longer need the PreviouslyCookedData or this entire GenerationHelper
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: RequestFencePassed and found to be entirely iteratively skipped."),
+			*WriteToString<256>(GetOwner().GetPackageName()));
 		ClearKeepForIterative();
 		PreviousGeneratedPackages.Empty();
 	}
@@ -1357,10 +1400,18 @@ void FGenerationHelper::OnRequestFencePassed(UCookOnTheFlyServer& COTFS)
 		}
 		OnQueuedGeneratedPackagesFencePassed(COTFS);
 	}
+	else
+	{
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: RequestFencePassed, but not yet HasFinishedQueueGeneratedPackages."),
+			*WriteToString<256>(GetOwner().GetPackageName()));
+	}
 }
 
 void FGenerationHelper::OnQueuedGeneratedPackagesFencePassed(UCookOnTheFlyServer& COTFS)
 {
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: RequestFencePassed, and HasFinishedQueueGeneratedPackages."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
+
 	ClearKeepForQueueResults();
 	// We no longer need PreviousGeneratedPackages or KeepForIterative, because they are used only in 
 	// StartQueueGeneratedPackages or the request cluster that they end up in in PumpRequests, both of which
@@ -1450,6 +1501,9 @@ void FGenerationHelper::FinishGeneratorPlatformSave(FPackageData& PackageData, b
 		FetchExternalActorDependencies();
 		COTFS.RecordExternalActorDependencies(GetExternalActorDependencies());
 	}
+
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: Generator package saved."),
+		*WriteToString<256>(GetOwner().GetPackageName()));
 }
 
 void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, FAssetPackageData& OutAssetPackageData,
@@ -1509,6 +1563,10 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, F
 	AssetPackageData.ImportedClasses = MoveTemp(ImportedClasses);
 
 	OutAssetPackageData = AssetPackageData;
+
+	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s generated package %s: Generated package saved."),
+		*WriteToString<256>(GetOwner().GetPackageName()),
+		*WriteToString<256>(Info->PackageData->GetPackageName()));
 }
 
 const FAssetPackageData* FGenerationHelper::GetAssetPackageData(FName PackageName)
@@ -1746,6 +1804,9 @@ void FGenerationHelper::FetchExternalActorDependencies()
 
 void FGenerationHelper::SetPreviousGeneratedPackages(TMap<FName, FAssetPackageData>&& Packages)
 {
+	UE_LOG(LogCookGenerationHelper, Verbose,
+		TEXT("%s: SetPreviousGeneratedPackages with %d generated packages."),
+		*WriteToString<256>(GetOwner().GetPackageName()), Packages.Num());
 	SetKeepForIterative();
 	PreviousGeneratedPackages = MoveTemp(Packages);
 }
@@ -1977,21 +2038,44 @@ void FGenerationHelper::MarkPackageSavedRemotely(UCookOnTheFlyServer& COTFS, FPa
 	}
 }
 
-void FGenerationHelper::MarkPackageIterativelySkipped(FPackageData& PackageData)
+void FGenerationHelper::MarkPackageIterativelySkipped(FPackageData& PackageData, bool bIncrementallySkipped)
 {
 	FCookGenerationInfo* Info = FindInfoNoInitialize(PackageData);
-	if (Info)
+	if (!Info)
+	{
+		check(&PackageData != &GetOwner()); // FindInfoNoInitialize should have succeeded on the owner.
+		return;
+	}
+
+	bool bGenerator = &PackageData == &GetOwner();
+	if (bGenerator)
+	{
+		UE_LOG(LogCookGenerationHelper, Verbose,
+			TEXT("%s: %s"),
+			*WriteToString<256>(GetOwner().GetPackageName()),
+			bIncrementallySkipped ? TEXT("generator found to be entirely incrementally skippable.")
+			: TEXT("generator found to be NOT incrementally skippable. Generation will be reexecuted."));
+	}
+	else
+	{
+		UE_LOG(LogCookGenerationHelper, Verbose,
+			TEXT("%s generated package %s: %s"),
+			*WriteToString<256>(GetOwner().GetPackageName()),
+			*WriteToString<256>(PackageData.GetPackageName()),
+			bIncrementallySkipped ? TEXT("generated package found to be incrementally skippable.")
+			: TEXT("generated package found to be NOT incrementally skippable."));
+	}
+	if (bIncrementallySkipped)
 	{
 		Info->SetHasSaved(*this, true, FWorkerId::Local());
 		Info->SetIterativelySkipped(true);
-	}
-
-	if (&PackageData == &GetOwner())
-	{
-		// The entire generator package has been skipped. Wait for the current cluster to complete
-		// so we can mark all of our generated packages as skipped, but then clear the iterative data;
-		// it will no longer be needed.
-		GetOwner().GetPackageDatas().GetRequestQueue().AddRequestFenceListener(GetOwner().GetPackageName());
+		if (bGenerator)
+		{
+			// The entire generator package has been skipped. Wait for the current cluster to complete
+			// so we can mark all of our generated packages as skipped, but then clear the iterative data;
+			// it will no longer be needed.
+			GetOwner().GetPackageDatas().GetRequestQueue().AddRequestFenceListener(GetOwner().GetPackageName());
+		}
 	}
 }
 

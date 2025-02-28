@@ -2100,11 +2100,11 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 				PackagePlatformData.SetIterativelySkipped(true);
 				if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper())
 				{
-					GenerationHelper->MarkPackageIterativelySkipped(*PackageData);
+					GenerationHelper->MarkPackageIterativelySkipped(*PackageData, true /* bIncrementallySkipped */);
 				}
 				if (ParentGenerationHelper)
 				{
-					ParentGenerationHelper->MarkPackageIterativelySkipped(*PackageData);
+					ParentGenerationHelper->MarkPackageIterativelySkipped(*PackageData, true /* bIncrementallySkipped */);
 				}
 				if (CookResult == ECookResult::Succeeded && PlatformIndex == FirstSessionPlatformIndex)
 				{
@@ -2120,6 +2120,20 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 			}
 
 			Cluster.SetWasMarkedSkipped(*Vertex, true);
+		}
+		else
+		{
+			if (Cluster.TraversalMarkCookable())
+			{
+				if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper())
+				{
+					GenerationHelper->MarkPackageIterativelySkipped(*PackageData, false /* bIncrementallySkipped */);
+				}
+				if (ParentGenerationHelper)
+				{
+					ParentGenerationHelper->MarkPackageIterativelySkipped(*PackageData, false /* bIncrementallySkipped */);
+				}
+			}
 		}
 	}
 
