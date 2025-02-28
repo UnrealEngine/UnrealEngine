@@ -32,11 +32,13 @@ DECLARE_DELEGATE_OneParam(FAssetManagerAcquireResourceDelegate, bool /* bSuccess
 /** Delegate called when new asset search root is registered due to runtime asset mounting, path will not have a trailing slash */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAddedAssetSearchRoot, const FString&);
 
-/** EXPERIMENTAL -  Additional parameters for downloading packages */
+/** EXPERIMENTAL -  Additional parameters for downloading packages 
+ * Asset Manager will automatically create a FStreamableDownloadCachePin for each primary asset requested with download params.
+ * Cache pins can be retrieved with FStreamableHandle::GetDownloadCachePins()
+ * Cache pins will be released along with the primary asset or when bundle state changes.
+ */
 struct FAssetManagerDownloadParams
 {
-	/** Handle to keep packages in the local cache. If no cache pin is provided, a new one will be created. */
-	FStreamableDownloadCachePin CachePin;
 	/** Download priority */
 	EStreamableDownloadPriority Priority = EStreamableDownloadPriority::Normal;
 	/** If set, any soft references will also be installed */

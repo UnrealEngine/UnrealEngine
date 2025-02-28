@@ -424,19 +424,6 @@ namespace UE::AssetManager::Private
 
 		return PathsToLoad;
 	}
-
-	void GetDownloadCachePinDebugName(const TArray<FPrimaryAssetId>& AssetsToLoad, FStringBuilderBase& Builder)
-	{
-		for (const FPrimaryAssetId& PrimaryAssetId : AssetsToLoad)
-		{
-			if (Builder.Len() >= MaxDebugWarningLen)
-			{
-				break;
-			}
-
-			Builder << (Builder.Len() > 0 ? TEXT(", ") : TEXT("")) << PrimaryAssetId.ToString();
-		}
-	}
 }
 
 UAssetManager::UAssetManager()
@@ -1820,13 +1807,6 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 	bool bRemoveAllBundles,
 	FAssetManagerLoadParams&& LoadParams)
 {
-	if (LoadParams.DownloadParams && !LoadParams.DownloadParams->CachePin)
-	{
-		TStringBuilder<256> DebugName;
-		UE::AssetManager::Private::GetDownloadCachePinDebugName(AssetsToChange, DebugName);
-		LoadParams.DownloadParams->CachePin = FStreamableDownloadCachePin::Create(DebugName);
-	}
-
 	TArray<TSharedPtr<FStreamableHandle> > NewHandles, ExistingHandles;
 	TArray<FPrimaryAssetId> NewAssets;
 	int32 MoviePlayerNumAssets = 0;
@@ -1847,10 +1827,10 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 		{
 			FPlatformMisc::PumpEssentialAppMessages();
 
-			// If a request has ever been made with a cache pin, require one for any subsequent requests.
+			// If a request has ever been made with a download params, require a download for any subsequent requests.
 			// This can help prevent user error if downloads aren't consistently requested and prevent losing cache pins
 			// when a handle is destroyed.
-			const bool bDownloadCachePinRequired = 
+			const bool bDownloadRequired = 
 				(NameData->PendingState.Handle && NameData->PendingState.Handle->GetDownloadCachePin().IsValid()) ||
 				(NameData->CurrentState.Handle && NameData->CurrentState.Handle->GetDownloadCachePin().IsValid());
 
@@ -1960,14 +1940,14 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 				LoadParamsWithoutCallbacks.DownloadParams = CopyTemp(*LoadParams.DownloadParams);
 				NewHandle = LoadAssetList(MoveTemp(PathsToLoad), MoveTemp(LoadParamsWithoutCallbacks), FString(DebugName));
 			}
-			else if (!bDownloadCachePinRequired)
+			else if (!bDownloadRequired)
 			{
 				NewHandle = LoadAssetList(MoveTemp(PathsToLoad), MoveTemp(LoadParamsWithoutCallbacks), FString(DebugName));
 			}
 			else
 			{
 				// The user previously use download params for requests with this primary asset, so we expect them going forward.
-				// See comment above where bDownloadCachePinRequired is delcared.
+				// See comment above where bDownloadRequired is delcared.
 				FStreamableAsyncLoadParams StreamableLoadParams;
 				StreamableLoadParams.TargetsToStream = MoveTemp(PathsToLoad);
 				NewHandle = StreamableManager.CreateErrorHandle(
@@ -2386,7 +2366,6 @@ namespace UE::AssetManager::Private
 		if (LoadParams.DownloadParams)
 		{
 			Params.DownloadParams.Emplace();
-			Params.DownloadParams->CachePin = MoveTemp(LoadParams.DownloadParams->CachePin);
 			Params.DownloadParams->Priority = LoadParams.DownloadParams->Priority;
 			Params.DownloadParams->bInstallSoftReferences = LoadParams.DownloadParams->bInstallSoftReferences;
 		}
