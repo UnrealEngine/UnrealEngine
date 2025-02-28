@@ -464,10 +464,6 @@ struct EKeys
 	static INPUTCORE_API const FKey Gesture_Flick;
 	static INPUTCORE_API const FKey Gesture_Rotate;
 
-	// PS4-specific
-	UE_DEPRECATED(5.0, "This key has deprecated and will be removed. Use GamePad_Special_Left/Right instead.")
-	static INPUTCORE_API const FKey PS4_Special;
-
 	// Steam Controller Specific
 	static INPUTCORE_API const FKey Steam_Touch_0;
 	static INPUTCORE_API const FKey Steam_Touch_1;
@@ -490,8 +486,6 @@ struct EKeys
 	static INPUTCORE_API const FKey Android_Menu;
 
 	// HTC Vive Controller
-	UE_DEPRECATED(5.1, "This key has been deprecated and will be removed.")
-	static INPUTCORE_API const FKey Vive_Left_System_Click;
 	static INPUTCORE_API const FKey Vive_Left_Grip_Click;
 	static INPUTCORE_API const FKey Vive_Left_Menu_Click;
 	static INPUTCORE_API const FKey Vive_Left_Trigger_Click;
@@ -505,8 +499,6 @@ struct EKeys
 	static INPUTCORE_API const FKey Vive_Left_Trackpad_Down;
 	static INPUTCORE_API const FKey Vive_Left_Trackpad_Left;
 	static INPUTCORE_API const FKey Vive_Left_Trackpad_Right;
-	UE_DEPRECATED(5.1, "This key has been deprecated and will be removed.")
-	static INPUTCORE_API const FKey Vive_Right_System_Click;
 	static INPUTCORE_API const FKey Vive_Right_Grip_Click;
 	static INPUTCORE_API const FKey Vive_Right_Menu_Click;
 	static INPUTCORE_API const FKey Vive_Right_Trigger_Click;
@@ -589,8 +581,6 @@ struct EKeys
 	static INPUTCORE_API const FKey OculusTouch_Right_B_Click;
 	static INPUTCORE_API const FKey OculusTouch_Right_A_Touch;
 	static INPUTCORE_API const FKey OculusTouch_Right_B_Touch;
-	UE_DEPRECATED(5.1, "This key has been deprecated and will be removed.")
-	static INPUTCORE_API const FKey OculusTouch_Right_System_Click;
 	static INPUTCORE_API const FKey OculusTouch_Right_Grip_Click;
 	static INPUTCORE_API const FKey OculusTouch_Right_Grip_Axis;
 	static INPUTCORE_API const FKey OculusTouch_Right_Trigger_Click;
@@ -611,10 +601,6 @@ struct EKeys
 	static INPUTCORE_API const FKey ValveIndex_Left_B_Click;
 	static INPUTCORE_API const FKey ValveIndex_Left_A_Touch;
 	static INPUTCORE_API const FKey ValveIndex_Left_B_Touch;
-	UE_DEPRECATED(5.1, "This key has been deprecated and will be removed.")
-	static INPUTCORE_API const FKey ValveIndex_Left_System_Click;
-	UE_DEPRECATED(5.1, "This key has been deprecated and will be removed.")
-	static INPUTCORE_API const FKey ValveIndex_Left_System_Touch;
 	static INPUTCORE_API const FKey ValveIndex_Left_Grip_Axis;
 	static INPUTCORE_API const FKey ValveIndex_Left_Grip_Force;
 	static INPUTCORE_API const FKey ValveIndex_Left_Trigger_Click;
@@ -642,10 +628,6 @@ struct EKeys
 	static INPUTCORE_API const FKey ValveIndex_Right_B_Click;
 	static INPUTCORE_API const FKey ValveIndex_Right_A_Touch;
 	static INPUTCORE_API const FKey ValveIndex_Right_B_Touch;
-	UE_DEPRECATED(5.1, "This key has been deprecated and will be removed.")
-	static INPUTCORE_API const FKey ValveIndex_Right_System_Click;
-	UE_DEPRECATED(5.1, "This key has been deprecated and will be removed.")
-	static INPUTCORE_API const FKey ValveIndex_Right_System_Touch;
 	static INPUTCORE_API const FKey ValveIndex_Right_Grip_Axis;
 	static INPUTCORE_API const FKey ValveIndex_Right_Grip_Force;
 	static INPUTCORE_API const FKey ValveIndex_Right_Trigger_Click;

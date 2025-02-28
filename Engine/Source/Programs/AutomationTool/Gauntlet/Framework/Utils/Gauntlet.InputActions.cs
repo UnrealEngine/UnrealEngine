@@ -334,7 +334,6 @@ namespace Gauntlet.Utils
 		public static FKey Gamepad_FaceButton_Top = new FKey("Gamepad_FaceButton_Top");
 		public static FKey Gamepad_LeftShoulder = new FKey("Gamepad_LeftShoulder");
 		public static FKey Gamepad_RightShoulder = new FKey("Gamepad_RightShoulder");
-		public static FKey PS4_Special = new FKey("PS4_Special");
 
 		// Motion Controls
 		public static FKey Tilt = new FKey("Tilt");
@@ -369,7 +368,6 @@ namespace Gauntlet.Utils
 		public static FKey Android_Menu = new FKey("Android_Menu");
 
 		// Vive Controls
-		public static FKey Vive_Left_System_Click = new FKey("Vive_Left_System_Click");
 		public static FKey Vive_Left_Grip_Click = new FKey("Vive_Left_Grip_Click");
 		public static FKey Vive_Left_Menu_Click = new FKey("Vive_Left_Menu_Click");
 		public static FKey Vive_Left_Trigger_Click = new FKey("Vive_Left_Trigger_Click");
@@ -383,7 +381,6 @@ namespace Gauntlet.Utils
 		public static FKey Vive_Left_Trackpad_Down = new FKey("Vive_Left_Trackpad_Down");
 		public static FKey Vive_Left_Trackpad_Left = new FKey("Vive_Left_Trackpad_Left");
 		public static FKey Vive_Left_Trackpad_Right = new FKey("Vive_Left_Trackpad_Right");
-		public static FKey Vive_Right_System_Click = new FKey("Vive_Right_System_Click");
 		public static FKey Vive_Right_Grip_Click = new FKey("Vive_Right_Grip_Click");
 		public static FKey Vive_Right_Menu_Click = new FKey("Vive_Right_Menu_Click");
 		public static FKey Vive_Right_Trigger_Click = new FKey("Vive_Right_Trigger_Click");
@@ -466,7 +463,6 @@ namespace Gauntlet.Utils
 		public static FKey OculusTouch_Right_B_Click = new FKey("OculusTouch_Right_B_Click");
 		public static FKey OculusTouch_Right_A_Touch = new FKey("OculusTouch_Right_A_Touch");
 		public static FKey OculusTouch_Right_B_Touch = new FKey("OculusTouch_Right_B_Touch");
-		public static FKey OculusTouch_Right_System_Click = new FKey("OculusTouch_Right_System_Click");
 		public static FKey OculusTouch_Right_Grip_Click = new FKey("OculusTouch_Right_Grip_Click");
 		public static FKey OculusTouch_Right_Grip_Axis = new FKey("OculusTouch_Right_Grip_Axis");
 		public static FKey OculusTouch_Right_Trigger_Click = new FKey("OculusTouch_Right_Trigger_Click");
@@ -487,8 +483,6 @@ namespace Gauntlet.Utils
 		public static FKey ValveIndex_Left_B_Click = new FKey("ValveIndex_Left_B_Click");
 		public static FKey ValveIndex_Left_A_Touch = new FKey("ValveIndex_Left_A_Touch");
 		public static FKey ValveIndex_Left_B_Touch = new FKey("ValveIndex_Left_B_Touch");
-		public static FKey ValveIndex_Left_System_Click = new FKey("ValveIndex_Left_System_Click");
-		public static FKey ValveIndex_Left_System_Touch = new FKey("ValveIndex_Left_System_Touch");
 		public static FKey ValveIndex_Left_Grip_Axis = new FKey("ValveIndex_Left_Grip_Axis");
 		public static FKey ValveIndex_Left_Grip_Force = new FKey("ValveIndex_Left_Grip_Force");
 		public static FKey ValveIndex_Left_Trigger_Click = new FKey("ValveIndex_Left_Trigger_Click");
@@ -516,8 +510,6 @@ namespace Gauntlet.Utils
 		public static FKey ValveIndex_Right_B_Click = new FKey("ValveIndex_Right_B_Click");
 		public static FKey ValveIndex_Right_A_Touch = new FKey("ValveIndex_Right_A_Touch");
 		public static FKey ValveIndex_Right_B_Touch = new FKey("ValveIndex_Right_B_Touch");
-		public static FKey ValveIndex_Right_System_Click = new FKey("ValveIndex_Right_System_Click");
-		public static FKey ValveIndex_Right_System_Touch = new FKey("ValveIndex_Right_System_Touch");
 		public static FKey ValveIndex_Right_Grip_Axis = new FKey("ValveIndex_Right_Grip_Axis");
 		public static FKey ValveIndex_Right_Grip_Force = new FKey("ValveIndex_Right_Grip_Force");
 		public static FKey ValveIndex_Right_Trigger_Click = new FKey("ValveIndex_Right_Trigger_Click");
