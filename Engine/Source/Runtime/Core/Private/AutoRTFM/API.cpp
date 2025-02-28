@@ -151,7 +151,7 @@ namespace AutoRTFM
 #endif
 		}
 
-		bool IsAutoRTFMRuntimeEnabled()
+		bool IsAutoRTFMRuntimeEnabledInternal()
 		{
 			// #noop if AutoRTFM is not compiled in
 #if UE_AUTORTFM
