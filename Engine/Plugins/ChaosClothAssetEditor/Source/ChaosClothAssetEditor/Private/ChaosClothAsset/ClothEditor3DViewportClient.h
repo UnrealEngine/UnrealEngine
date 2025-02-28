@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowNodeParameters.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "InputBehaviorSet.h"
+#include "IPreviewLODController.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 
 class UChaosClothComponent;
@@ -29,7 +30,8 @@ class CHAOSCLOTHASSETEDITOR_API FChaosClothAssetEditor3DViewportClient : public 
 	public TSharedFromThis<FChaosClothAssetEditor3DViewportClient>, 
 	public IClickBehaviorTarget,
 	public IClickDragBehaviorTarget,
-	public IInputBehaviorSource
+	public IInputBehaviorSource,
+	public IPreviewLODController
 {
 public:
 
@@ -64,11 +66,15 @@ public:
 	void SetEnableSimulation(bool bEnable);
 	bool IsSimulationEnabled() const;
 
+	// IPreviewLODController interface
 	// LODIndex == INDEX_NONE is LOD Auto
-	void SetLODModel(int32 LODIndex);
-	bool IsLODModelSelected(int32 LODIndex) const;
-	int32 GetLODModel() const;
-	int32 GetNumLODs() const;
+	virtual void SetLODLevel(int32 LODIndex) override;
+	virtual int32 GetLODCount() const override;
+	virtual int32 GetCurrentLOD() const override;
+	virtual bool IsLODSelected(int32 LODIndex) const override;
+	virtual int32 GetAutoLODStartingIndex() const override { return 1; }
+	virtual void FillLODCommands(TArray<TSharedPtr<FUICommandInfo>>& Commands) override;
+	// ~IPreviewLODController
 
 	FBox PreviewBoundingBox() const;
 

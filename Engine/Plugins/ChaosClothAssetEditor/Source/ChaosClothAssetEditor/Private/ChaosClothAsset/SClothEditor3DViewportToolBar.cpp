@@ -190,7 +190,7 @@ FText SChaosClothAssetEditor3DViewportToolBar::GetLODMenuLabel() const
 	TSharedRef<FChaosClothAssetEditor3DViewportClient> ViewportClient = 
 		StaticCastSharedPtr<FChaosClothAssetEditor3DViewportClient>(ChaosClothAssetEditor3DViewportPtr.Pin()->GetViewportClient()).ToSharedRef();
 
-	const int32 LODSelectionType = ViewportClient->GetLODModel();
+	const int32 LODSelectionType = ViewportClient->GetCurrentLOD();
 	if (LODSelectionType >= 0)
 	{
 		const FString TitleLabel = FString::Printf(TEXT("LOD %d"), LODSelectionType);
@@ -209,7 +209,7 @@ TSharedRef<SWidget> SChaosClothAssetEditor3DViewportToolBar::MakeLODMenu() const
 	FMenuBuilder MenuBuilder(bInShouldCloseWindowAfterMenuSelection, CommandList);
 
 	MenuBuilder.PushCommandList(CommandList.ToSharedRef());
-	const int32 NumLODs = ViewportClient->GetNumLODs();
+	const int32 NumLODs = ViewportClient->GetLODCount();
 
 	MenuBuilder.BeginSection("ClothAssetPreviewLODs", LOCTEXT("ShowLOD_PreviewLabel", "Preview LODs"));
 	{
@@ -220,9 +220,9 @@ TSharedRef<SWidget> SChaosClothAssetEditor3DViewportToolBar::MakeLODMenu() const
 		{
 			FString TitleLabel = FString::Printf(TEXT("LOD %d"), LODIndex);
 
-			FUIAction Action(FExecuteAction::CreateSP(ViewportClient, &FChaosClothAssetEditor3DViewportClient::SetLODModel, LODIndex),
+			FUIAction Action(FExecuteAction::CreateSP(ViewportClient, &FChaosClothAssetEditor3DViewportClient::SetLODLevel, LODIndex),
 				FCanExecuteAction(),
-				FIsActionChecked::CreateSP(ViewportClient, &FChaosClothAssetEditor3DViewportClient::IsLODModelSelected, LODIndex));
+				FIsActionChecked::CreateSP(ViewportClient, &FChaosClothAssetEditor3DViewportClient::IsLODSelected, LODIndex));
 
 			MenuBuilder.AddMenuEntry(FText::FromString(TitleLabel), FText::GetEmpty(), FSlateIcon(), Action, NAME_None, EUserInterfaceActionType::RadioButton);
 		}

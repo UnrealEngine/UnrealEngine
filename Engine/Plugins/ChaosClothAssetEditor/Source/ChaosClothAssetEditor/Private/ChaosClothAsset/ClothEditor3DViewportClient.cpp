@@ -18,6 +18,7 @@
 #include "EngineUtils.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "AssetViewerSettings.h"
+#include "ClothEditorCommands.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Transforms/TransformGizmoDataBinder.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
@@ -207,7 +208,7 @@ bool FChaosClothAssetEditor3DViewportClient::IsSimulationEnabled() const
 	return false;
 }
 
-void FChaosClothAssetEditor3DViewportClient::SetLODModel(int32 LODIndex)
+void FChaosClothAssetEditor3DViewportClient::SetLODLevel(int32 LODIndex)
 {
 	if (ClothEdMode)
 	{
@@ -215,7 +216,7 @@ void FChaosClothAssetEditor3DViewportClient::SetLODModel(int32 LODIndex)
 	}
 }
 
-bool FChaosClothAssetEditor3DViewportClient::IsLODModelSelected(int32 LODIndex) const
+bool FChaosClothAssetEditor3DViewportClient::IsLODSelected(int32 LODIndex) const
 {
 	if (ClothEdMode)
 	{
@@ -224,7 +225,7 @@ bool FChaosClothAssetEditor3DViewportClient::IsLODModelSelected(int32 LODIndex) 
 	return false;
 }
 
-int32 FChaosClothAssetEditor3DViewportClient::GetLODModel() const
+int32 FChaosClothAssetEditor3DViewportClient::GetCurrentLOD() const
 {
 	if (ClothEdMode)
 	{
@@ -233,13 +234,19 @@ int32 FChaosClothAssetEditor3DViewportClient::GetLODModel() const
 	return INDEX_NONE;
 }
 
-int32 FChaosClothAssetEditor3DViewportClient::GetNumLODs() const
+int32 FChaosClothAssetEditor3DViewportClient::GetLODCount() const
 {
 	if (ClothEdMode)
 	{
 		return ClothEdMode->GetNumLODs();
 	}
 	return 0;
+}
+
+void FChaosClothAssetEditor3DViewportClient::FillLODCommands(TArray<TSharedPtr<FUICommandInfo>>& Commands)
+{
+	Commands.Add(FChaosClothAssetEditorCommands::Get().LODAuto);
+	Commands.Add(FChaosClothAssetEditorCommands::Get().LOD0);
 }
 
 void FChaosClothAssetEditor3DViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI)

@@ -39,21 +39,7 @@ void SChaosClothAssetEditorRestSpaceViewportToolBar::Construct(const FArguments&
 		.BorderImage(FAppStyle::Get().GetBrush("EditorViewportToolBar.Background"))
 		.Cursor(EMouseCursor::Default)
 		[
-			SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-			[
-				SAssignNew( MainBoxPtr, SHorizontalBox )
-			]
-			+ SVerticalBox::Slot()
-			.Padding(FMargin(4.0f, 3.0f, 0.0f, 0.0f))
-			[
-				// Display text (e.g., item being previewed)
-				SNew(SRichTextBlock)
-					.DecoratorStyleSet(&FAppStyle::Get())
-					.Text(this, &SChaosClothAssetEditorRestSpaceViewportToolBar::GetDisplayString)
-					.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("AnimViewport.MessageText"))
-			]
+			SAssignNew( MainBoxPtr, SHorizontalBox )
 		]
 	];
 
@@ -245,24 +231,6 @@ TSharedRef<SWidget> SChaosClothAssetEditorRestSpaceViewportToolBar::MakeToolBar(
 	ToolbarBuilder.EndSection(); // View Controls
 
 	return ToolbarBuilder.MakeWidget();
-}
-
-FText SChaosClothAssetEditorRestSpaceViewportToolBar::GetDisplayString() const
-{
-	if (const FEditorModeTools* const EditorModeTools = RestSpaceViewportClient->GetModeTools())
-	{
-		if (UChaosClothAssetEditorMode* const ClothEdMode = Cast<UChaosClothAssetEditorMode>(EditorModeTools->GetActiveScriptableMode(UChaosClothAssetEditorMode::EM_ChaosClothAssetEditorModeId)))
-		{
-			if (ClothEdMode->IsMeshStatsActive())
-			{
-				const int TriangleCount = ClothEdMode->GetConstructionViewTriangleCount();
-				const int VertexCount = ClothEdMode->GetConstructionViewVertexCount();
-				const FText MeshStats = FText::Format(LOCTEXT("RestSpaceMeshStats", "Tris: {0}, Verts: {1}"), TriangleCount, VertexCount);
-				return MeshStats;
-			}
-		}
-	}
-	return FText();
 }
 
 FText SChaosClothAssetEditorRestSpaceViewportToolBar::GetViewModeMenuLabel() const

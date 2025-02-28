@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/SClothEditor3DViewport.h"
+
+#include "ClothEditorViewportToolbarSections.h"
 #include "ChaosClothAsset/ClothEditor3DViewportClient.h"
 #include "ChaosClothAsset/SClothEditor3DViewportToolBar.h"
 #include "ChaosClothAsset/ClothEditorCommands.h"
@@ -9,8 +11,11 @@
 #include "ChaosClothAsset/SClothAnimationScrubPanel.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "EditorModeTools.h"
+#include "ToolMenus.h"
+#include "PreviewProfileController.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "SChaosClothAssetEditor3DViewport"
 
@@ -60,6 +65,10 @@ TWeakPtr<const UE::Chaos::ClothAsset::FChaosClothPreviewScene> SChaosClothAssetE
 	return ClothViewportClient->GetClothPreviewScene();
 }
 
+TSharedPtr<IPreviewProfileController> SChaosClothAssetEditor3DViewport::CreatePreviewProfileController()
+{
+	return MakeShared<FPreviewProfileController>();	
+}
 
 void SChaosClothAssetEditor3DViewport::BindCommands()
 {
@@ -123,13 +132,13 @@ void SChaosClothAssetEditor3DViewport::BindCommands()
 		FExecuteAction::CreateLambda([this]()
 		{
 			TSharedPtr<FChaosClothAssetEditor3DViewportClient> ClothViewportClient = StaticCastSharedPtr<FChaosClothAssetEditor3DViewportClient>(Client);
-			ClothViewportClient->SetLODModel(INDEX_NONE);
+			ClothViewportClient->SetLODLevel(INDEX_NONE);
 		}),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateLambda([this]()
 		{
 			TSharedPtr<FChaosClothAssetEditor3DViewportClient> ClothViewportClient = StaticCastSharedPtr<FChaosClothAssetEditor3DViewportClient>(Client);
-			return ClothViewportClient->IsLODModelSelected(INDEX_NONE);
+			return ClothViewportClient->IsLODSelected(INDEX_NONE);
 		}
 		));
 
@@ -138,13 +147,13 @@ void SChaosClothAssetEditor3DViewport::BindCommands()
 		FExecuteAction::CreateLambda([this]()
 		{
 			TSharedPtr<FChaosClothAssetEditor3DViewportClient> ClothViewportClient = StaticCastSharedPtr<FChaosClothAssetEditor3DViewportClient>(Client);
-			ClothViewportClient->SetLODModel(0);
+			ClothViewportClient->SetLODLevel(0);
 		}),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateLambda([this]()
 		{
 			TSharedPtr<FChaosClothAssetEditor3DViewportClient> ClothViewportClient = StaticCastSharedPtr<FChaosClothAssetEditor3DViewportClient>(Client);
-			return ClothViewportClient->IsLODModelSelected(0);
+			return ClothViewportClient->IsLODSelected(0);
 		}
 		));
 
@@ -156,6 +165,92 @@ TSharedPtr<SWidget> SChaosClothAssetEditor3DViewport::MakeViewportToolbar()
 {
 	return SNew(SChaosClothAssetEditor3DViewportToolBar, SharedThis(this))
 		.CommandList(ToolkitCommandList);
+}
+
+TSharedPtr<SWidget> SChaosClothAssetEditor3DViewport::BuildViewportToolbar()
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	const FName ViewportToolbarName = "ChaosClothEditor.3DViewportToolbar";
+	
+	if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarName))
+	{
+		UToolMenu* ToolbarMenu = UToolMenus::Get()->RegisterMenu(ViewportToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		ToolbarMenu->StyleName = "ViewportToolbar";
+		
+		ToolbarMenu->FindOrAddSection("Left");
+		
+		{
+			FToolMenuSection& RightSection = ToolbarMenu->FindOrAddSection("Right");
+			RightSection.Alignment = EToolMenuSectionAlign::Last;
+			
+			RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowAll()));
+			
+			{
+				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+				UToolMenu* ViewModesMenu = UToolMenus::Get()->ExtendMenu(UToolMenus::JoinMenuPaths(ViewportToolbarName, "ViewModes"));
+				FToolMenuSection& ViewSection = ViewModesMenu->FindOrAddSection("Cloth", LOCTEXT("ClothViewModeSection", "Cloth"));
+				
+				FToolMenuEntry& WireframeEntry = ViewSection.AddMenuEntry(FChaosClothAssetEditorCommands::Get().TogglePreviewWireframe);
+				WireframeEntry.SetShowInToolbarTopLevel(true);
+				WireframeEntry.ToolBarData.ResizeParams.ClippingPriority = 2000;
+			}
+			
+			{
+				// LOD
+				RightSection.AddDynamicEntry("DynamicLOD", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+				{
+					if (UUnrealEdViewportToolbarContext* Context = Section.FindContext<UUnrealEdViewportToolbarContext>())
+					{
+						if (TSharedPtr<SEditorViewport> EditorViewport = Context->Viewport.Pin())
+						{
+							if (TSharedPtr<FEditorViewportClient> Client = EditorViewport->GetViewportClient())
+							{
+								TSharedPtr<FChaosClothAssetEditor3DViewportClient> ClothClient = StaticCastSharedPtr<FChaosClothAssetEditor3DViewportClient>(Client);
+								Section.AddEntry(UE::UnrealEd::CreatePreviewLODSelectionSubmenu(ClothClient));
+							}
+						}
+					}
+				}));
+			}
+			
+			{
+				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+				UToolMenu* AssetViewerMenu = UToolMenus::Get()->ExtendMenu(UToolMenus::JoinMenuPaths(ViewportToolbarName, "AssetViewerProfile"));
+				FToolMenuSection& SimulationSection = AssetViewerMenu->FindOrAddSection("SimulationControls", LOCTEXT("SimulationControlsSection", "Simulation Playback Controls"));
+				
+				// Simulation Controls
+				FToolMenuEntryToolBarData ToolBarData;
+				ToolBarData.BlockGroupName = "SimulationControlGroup";
+				ToolBarData.LabelOverride = FText::GetEmpty();
+				ToolBarData.ResizeParams.ClippingPriority = 2000;
+				
+				FToolMenuEntry& HardReset = SimulationSection.AddMenuEntry(FChaosClothAssetEditorCommands::Get().HardResetSimulation);
+				HardReset.ToolBarData = ToolBarData;
+				HardReset.SetShowInToolbarTopLevel(true);
+				
+				FToolMenuEntry& SoftReset = SimulationSection.AddMenuEntry(FChaosClothAssetEditorCommands::Get().SoftResetSimulation);
+				SoftReset.ToolBarData = ToolBarData;
+				SoftReset.SetShowInToolbarTopLevel(true);
+				
+				FToolMenuEntry& ToggleSimulation = SimulationSection.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleSimulationSuspended);
+				ToggleSimulation.ToolBarData = ToolBarData;
+				ToggleSimulation.SetShowInToolbarTopLevel(true);
+			}
+		}
+	}
+	
+	FToolMenuContext Context;
+	{
+		Context.AppendCommandList(GetCommandList());
+		Context.AppendCommandList(ToolkitCommandList);
+		Context.AddExtender(GetExtenders());
+		
+		UUnrealEdViewportToolbarContext* ContextObject = UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
+		Context.AddObject(ContextObject);
+	}
+	
+	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, Context);
 }
 
 bool SChaosClothAssetEditor3DViewport::IsVisible() const

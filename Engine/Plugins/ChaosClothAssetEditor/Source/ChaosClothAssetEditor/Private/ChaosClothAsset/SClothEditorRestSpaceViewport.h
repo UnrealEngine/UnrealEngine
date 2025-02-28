@@ -24,6 +24,8 @@ public:
 	// SEditorViewport
 	virtual void BindCommands() override;
 	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 	virtual void OnFocusViewportToSelection() override;
 	virtual bool IsVisible() const override;
 
@@ -35,6 +37,8 @@ public:
 private:
 
 	UChaosClothAssetEditorMode* GetEdMode() const;
+	
+	FText GetDisplayString() const; 
 
 	TSharedPtr<UE::Chaos::ClothAsset::FChaosClothEditorRestSpaceViewportClient> RestSpaceViewportClient;
 

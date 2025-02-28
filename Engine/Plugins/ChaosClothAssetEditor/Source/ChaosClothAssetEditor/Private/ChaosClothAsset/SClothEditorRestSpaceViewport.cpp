@@ -1,12 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/SClothEditorRestSpaceViewport.h"
+
+#include "ClothEditorViewportToolbarSections.h"
 #include "ChaosClothAsset/ClothEditorRestSpaceViewportClient.h"
 #include "SViewportToolBar.h"
 #include "ChaosClothAsset/SClothEditorRestSpaceViewportToolBar.h"
 #include "ChaosClothAsset/ClothEditorCommands.h"
 #include "ChaosClothAsset/ClothEditorMode.h"
 #include "EditorModeManager.h"
+#include "ToolMenus.h"
+#include "Widgets/Input/SSpinBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
+#include "Widgets/Text/SRichTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SChaosClothAssetEditorRestSpaceViewport"
 
@@ -294,6 +301,115 @@ TSharedPtr<SWidget> SChaosClothAssetEditorRestSpaceViewport::MakeViewportToolbar
 		.RestSpaceViewportClient(RestSpaceViewportClient);
 }
 
+TSharedPtr<SWidget> SChaosClothAssetEditorRestSpaceViewport::BuildViewportToolbar()
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	const FName ToolbarName = "ChaosClothEditor.RestSpaceViewportToolbar";
+	
+	if (!UToolMenus::Get()->IsMenuRegistered(ToolbarName))
+	{
+		UToolMenu* ToolbarMenu = UToolMenus::Get()->RegisterMenu(ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		ToolbarMenu->StyleName = "ViewportToolbar";
+		
+		ToolbarMenu->FindOrAddSection("Left");
+		
+		{
+			FToolMenuSection& RightSection = ToolbarMenu->FindOrAddSection("Right");
+			RightSection.Alignment = EToolMenuSectionAlign::Last;
+			
+			RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowAll()));
+			
+			{
+				// View Modes
+				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+				UToolMenu* ViewModesMenu = UToolMenus::Get()->ExtendMenu(UToolMenus::JoinMenuPaths(ToolbarName, "ViewModes"));
+				FToolMenuSection& ViewSection = ViewModesMenu->FindOrAddSection("Cloth", LOCTEXT("ClothViewModeSection", "Cloth"));
+				
+				FToolMenuEntry& WireframeEntry = ViewSection.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleConstructionViewWireframe);
+				WireframeEntry.SetShowInToolbarTopLevel(true);
+				WireframeEntry.ToolBarData.ResizeParams.ClippingPriority = 2000;
+				
+				ViewSection.AddEntry(CreateDynamicLightIntensityItem());
+			}
+			
+			{
+				// Show Menu
+				FToolMenuEntry& ShowEntry = RightSection.AddSubMenu(
+					"Show",
+					LOCTEXT("ShowSubmenuLabel", "Show"),
+					LOCTEXT("ShowSubmenuTooltip", "Show flags related to the current viewport"),
+					FNewToolMenuDelegate::CreateLambda(
+						[](UToolMenu* InMenu) -> void
+						{
+							FToolMenuSection& Section = InMenu->FindOrAddSection("Cloth", LOCTEXT("ClothShowMenu", "Chaos Cloth"));
+							Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleMeshStats);
+							Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleConstructionViewSeams);
+							Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleConstructionViewSeamsCollapse);
+							Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().TogglePatternColor);
+							Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleConstructionViewSurfaceNormals);
+						}
+					),
+					false,
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x")
+				);
+				
+				ShowEntry.ToolBarData.LabelOverride = FText();
+				ShowEntry.ToolBarData.ResizeParams.ClippingPriority = 800;
+			}
+			
+			RightSection.AddEntry(CreateDynamicSimulationMenuItem());
+		}
+	}
+	
+	FToolMenuContext Context;
+	{
+		Context.AppendCommandList(GetCommandList());
+		Context.AddExtender(GetExtenders());
+		
+		UUnrealEdViewportToolbarContext* ContextObject = UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
+		Context.AddObject(ContextObject);
+	}
+	
+	return UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
+}
+
+void SChaosClothAssetEditorRestSpaceViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
+{
+	Overlay->AddSlot()
+	.Padding(TAttribute<FMargin>::CreateLambda([]
+	{
+		if (UE::UnrealEd::ShowOldViewportToolbars())
+		{
+			return FMargin(4.f, 36.f, 0.f, 0.f);
+		}
+		return FMargin(4.f, 4.f, 0.f, 0.f); 
+	}))
+	[
+		SNew(SRichTextBlock)
+		.DecoratorStyleSet(&FAppStyle::Get())
+		.Text(this, &SChaosClothAssetEditorRestSpaceViewport::GetDisplayString)
+		.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("AnimViewport.MessageText"))
+	];
+}
+
+FText SChaosClothAssetEditorRestSpaceViewport::GetDisplayString() const
+{
+	if (const FEditorModeTools* const EditorModeTools = RestSpaceViewportClient->GetModeTools())
+	{
+		if (UChaosClothAssetEditorMode* const ClothEdMode = Cast<UChaosClothAssetEditorMode>(EditorModeTools->GetActiveScriptableMode(UChaosClothAssetEditorMode::EM_ChaosClothAssetEditorModeId)))
+		{
+			if (ClothEdMode->IsMeshStatsActive())
+			{
+				const int TriangleCount = ClothEdMode->GetConstructionViewTriangleCount();
+				const int VertexCount = ClothEdMode->GetConstructionViewVertexCount();
+				const FText MeshStats = FText::Format(LOCTEXT("RestSpaceMeshStats", "Tris: {0}, Verts: {1}"), TriangleCount, VertexCount);
+				return MeshStats;
+			}
+		}
+	}
+	return FText();
+}
 
 void SChaosClothAssetEditorRestSpaceViewport::OnFocusViewportToSelection()
 {
