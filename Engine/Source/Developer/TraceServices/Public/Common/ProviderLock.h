@@ -68,21 +68,6 @@ public:
 	TRACESERVICES_API void BeginWrite(FThreadLocalState& State);
 	TRACESERVICES_API void EndWrite(FThreadLocalState& State);
 
-	UE_DEPRECATED(5.3, "Please use the FThreadLocalState overload")
-	void ReadAccessCheck(const FProviderLock* CurrentProviderLock, const int32& CurrentReadProviderLockCount, const int32& CurrentWriteProviderLockCount) const;
-	UE_DEPRECATED(5.3, "Please use the FThreadLocalState overload")
-	void WriteAccessCheck(const int32& CurrentWriteProviderLockCount) const;
-
-	UE_DEPRECATED(5.3, "Please use the FThreadLocalState overload")
-	void BeginRead(FProviderLock*& CurrentProviderLock, int32& CurrentReadProviderLockCount, const int32& WriteProviderLockCount);
-	UE_DEPRECATED(5.3, "Please use the FThreadLocalState overload")
-	void EndRead(FProviderLock*& CurrentProviderLock, int32& CurrentReadProviderLockCount);
-
-	UE_DEPRECATED(5.3, "Please use the FThreadLocalState overload")
-	void BeginWrite(FProviderLock*& CurrentProviderLock, const int32& CurrentReadProviderLockCount, int32& WriteProviderLockCount);
-	UE_DEPRECATED(5.3, "Please use the FThreadLocalState overload")
-	void EndWrite(FProviderLock*& CurrentProviderLock, int32& WriteProviderLockCount);
-
 private:
 	FRWLock RWLock;
 };
