@@ -7,6 +7,7 @@
 #pragma once
 
 #include "D3D12RHICommon.h"
+#include "D3D12Texture.h"
 #include "HAL/Runnable.h"
 #include "MultiGPU.h"
 #include "RHIResources.h"
