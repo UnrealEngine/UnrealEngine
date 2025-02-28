@@ -1046,6 +1046,12 @@ void UVerseClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Col
 namespace VerseClassPrivate
 {
 
+#if WITH_EDITOR
+// Property attributes used by the editor implementation. Set here to avoid requiring a recompile on cooked class types.
+static const FName MD_EditInline(TEXT("EditInline"));
+static const FName MD_SupportsDynamicInstance(TEXT("SupportsDynamicInstance"));
+#endif // WITH_EDITOR
+
 // Determines if the given property can be treated as an instanced reference.
 bool CanTreatAsInstancedProperty(FProperty* RefProp)
 {
@@ -1108,6 +1114,14 @@ void ApplyInstancedObjectPropertyFlags(FProperty* RefProp)
 	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(RefProp))
 	{
 		ObjectProperty->SetPropertyFlags(CPF_PersistentInstance | CPF_ExportObject | CPF_InstancedReference);
+#if WITH_EDITOR
+		// This is imposed by the @editable attribute when instanced reference semantics are enabled in the absence of
+		// "editinline" meta. See ProcessEditableUeProperty() / "verse.EditInlineSubobjectProperties" for more context.
+		if (!ObjectProperty->HasMetaData(MD_EditInline))
+		{
+			ObjectProperty->SetMetaData(MD_SupportsDynamicInstance, TEXT("true"));
+		}
+#endif // WITH_EDITOR
 	}
 #if WITH_VERSE_BPVM
 	else if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(RefProp))
@@ -1173,6 +1187,14 @@ void ClearInstancedObjectPropertyFlags(FProperty* RefProp)
 	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(RefProp))
 	{
 		ObjectProperty->ClearPropertyFlags(CPF_PersistentInstance | CPF_ExportObject | CPF_InstancedReference);
+#if WITH_EDITOR
+		// This is imposed by the @editable attribute when instanced reference semantics are enabled in the absence of
+		// "editinline" meta. See ProcessEditableUeProperty() / "verse.EditInlineSubobjectProperties" for more context.
+		if (!ObjectProperty->HasMetaData(MD_EditInline))
+		{
+			ObjectProperty->RemoveMetaData(MD_SupportsDynamicInstance);
+		}
+#endif // WITH_EDITOR
 	}
 #if WITH_VERSE_BPVM
 	else if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(RefProp))
