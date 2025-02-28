@@ -39,6 +39,10 @@ public:
 	bool IsHighlighted() const { return bIsHighlighted; }
 	void SetHighlighted(bool bOnOff) { bIsHighlighted = bOnOff; }
 
+	bool IsDragging() const { return bIsDragging; }
+	void StartDragging() { bIsDragging = true; }
+	void StopDragging() { bIsDragging = false; }
+
 	float GetCrtTextWidth() const { return CrtTextWidth; }
 	void SetCrtTextWidthAnimated(const float InTextWidth) const { CrtTextWidth = CrtTextWidth * 0.6f + InTextWidth * 0.4f; }
 
@@ -48,6 +52,7 @@ private:
 	FLinearColor Color = FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
 	bool bIsVisible = true;
 	bool bIsHighlighted = false;
+	bool bIsDragging = false;
 
 	// Smoothed time marker text width to avoid flickering
 	mutable float CrtTextWidth = 0.0f;

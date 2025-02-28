@@ -170,6 +170,7 @@ public:
 	 */
 	virtual void RebuildTree(bool bResync);
 
+	bool CheckIfShouldUpdateStats() const;
 	void UpdateStats();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -369,6 +370,9 @@ private:
 	// Sample Count, Min, Max, Average
 	double StatsStartTime = 0.0;
 	double StatsEndTime = 0.0;
+
+	bool bShouldUpdateStats = false;
+	bool bShouldUpdateBudgets = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

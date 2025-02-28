@@ -72,6 +72,21 @@ class IMemoryProvider : public IProvider
 public:
 	virtual ~IMemoryProvider() = default;
 
+	virtual void BeginRead() const = 0;
+	virtual void EndRead() const = 0;
+	virtual void ReadAccessCheck() const = 0;
+
+	/**
+	 * @returns Whether the provider is initialized or not.
+	 */
+	virtual bool IsInitialized() const = 0;
+
+	/**
+	 * When this provider is completed it cannot be further modified.
+	 * @returns Whether this provider is completed or not.
+	 */
+	virtual bool IsCompleted() const = 0;
+
 	/**
 	 * Unique serial index that changes when new tags are registered or when the Trackers flags is updated for a tag.
 	 * @return Unique index

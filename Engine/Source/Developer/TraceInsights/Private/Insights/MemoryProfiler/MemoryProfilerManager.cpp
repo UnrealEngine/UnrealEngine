@@ -160,7 +160,7 @@ void FMemoryProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 {
 	bool bShouldRegister = true;
 
-#if WITH_EDITOR 
+#if WITH_EDITOR
 	#if UE_BUILD_SHIPPING
 		bShouldRegister = false;
 	#else
@@ -291,17 +291,19 @@ bool FMemoryProfilerManager::Tick(float DeltaTime)
 		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 		if (Session.IsValid())
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-
-			if (Session->IsAnalysisComplete())
 			{
-				// Never check again during this session.
-				AvailabilityCheck.Disable();
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+				if (Session->IsAnalysisComplete())
+				{
+					// Never check again during this session.
+					AvailabilityCheck.Disable();
+				}
 			}
 
 			const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
 			if (MemoryProvider)
 			{
+				TraceServices::FProviderReadScopeLock _(*MemoryProvider);
 				uint32 TagCount = MemoryProvider->GetTagCount();
 				if (TagCount > 0)
 				{
@@ -426,7 +428,7 @@ void FMemoryProfilerManager::ShowHideModulesView(const bool bIsVisible)
 
 void FMemoryProfilerManager::OnWindowClosedEvent()
 {
-	// Need to close MemAlloc window to prevent it being saved in the layout and spawning as an "Unregister Tab" on the next application start. 
+	// Need to close MemAlloc window to prevent it being saved in the layout and spawning as an "Unregister Tab" on the next application start.
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
 	if (Wnd.IsValid())
 	{

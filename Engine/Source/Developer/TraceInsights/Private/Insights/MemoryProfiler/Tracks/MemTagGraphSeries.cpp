@@ -3,6 +3,7 @@
 #include "MemTagGraphSeries.h"
 
 // TraceServices
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/Memory.h"
 
 // TraceInsights
@@ -143,7 +144,7 @@ void FMemTagGraphSeries::PreUpdate(FGraphTrack& GraphTrack, const FTimingTrackVi
 		const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
 		if (MemoryProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			TraceServices::FProviderReadScopeLock _(*MemoryProvider);
 
 			const uint64 TotalSampleCount = MemoryProvider->GetTagSampleCount(TrackerId, TagId);
 			if (TotalSampleCount > 0)
@@ -209,7 +210,7 @@ void FMemTagGraphSeries::Update(FGraphTrack& GraphTrack, const FTimingTrackViewp
 		const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
 		if (MemoryProvider)
 		{
-			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			TraceServices::FProviderReadScopeLock _(*MemoryProvider);
 
 			const uint64 TotalSampleCount = MemoryProvider->GetTagSampleCount(TrackerId, TagId);
 			if (TotalSampleCount > 0)

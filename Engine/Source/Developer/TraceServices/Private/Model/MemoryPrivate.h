@@ -5,22 +5,29 @@
 #include "UObject/NameTypes.h"
 
 #include "Common/PagedArray.h"
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/Memory.h"
 
 namespace TraceServices
 {
 
-class FMemoryProvider : public IMemoryProvider
+extern thread_local FProviderLock::FThreadLocalState GMemoryProviderLockState;
+
+class FMemoryProvider : public IMemoryProvider, public IEditableProvider
 {
 public:
 	explicit FMemoryProvider(IAnalysisSession& Session);
 	virtual ~FMemoryProvider();
 
-	void AddTrackerSpec(FMemoryTrackerId TrackerId, const FString& Name);
-	void AddTagSetSpec(FMemoryTagSetId TagSetId, const FString& Name);
-	void AddTagSpec(FMemoryTagId Tag, const FString& Name, FMemoryTagId ParentTag, FMemoryTagSetId TagSet);
+	//////////////////////////////////////////////////
+	// Read operations
 
-	void AddTagSnapshot(FMemoryTrackerId TrackerId, double Time, const int64* Tags, const FMemoryTagSample* Values, uint32 TagCount);
+	virtual void BeginRead() const override { Lock.BeginRead(GMemoryProviderLockState); }
+	virtual void EndRead() const override { Lock.EndRead(GMemoryProviderLockState); }
+	virtual void ReadAccessCheck() const override { Lock.ReadAccessCheck(GMemoryProviderLockState); }
+
+	virtual bool IsInitialized() const override { return bIsInitialized; }
+	virtual bool IsCompleted() const override { return bIsCompleted; }
 
 	virtual uint32 GetTagSerial() const override;
 	virtual uint32 GetTagCount() const override;
@@ -43,6 +50,23 @@ public:
 		double EnddTime,
 		bool bIncludeRangeNeighbours,
 		TFunctionRef<void(double Time, double Duration, const FMemoryTagSample&)> Callback) const override;
+
+	//////////////////////////////////////////////////
+	// Edit operations
+
+	virtual void BeginEdit() const override { Lock.BeginWrite(GMemoryProviderLockState); }
+	virtual void EndEdit() const override { Lock.EndWrite(GMemoryProviderLockState); }
+	virtual void EditAccessCheck() const override { Lock.WriteAccessCheck(GMemoryProviderLockState); }
+
+	void AddTrackerSpec(FMemoryTrackerId TrackerId, const FString& Name);
+	void AddTagSetSpec(FMemoryTagSetId TagSetId, const FString& Name);
+	void AddTagSpec(FMemoryTagId Tag, const FString& Name, FMemoryTagId ParentTag, FMemoryTagSetId TagSet);
+
+	void AddTagSnapshot(FMemoryTrackerId TrackerId, double Time, const int64* Tags, const FMemoryTagSample* Values, uint32 TagCount);
+
+	void OnAnalysisCompleted();
+
+	//////////////////////////////////////////////////
 
 private:
 	struct FTagSampleData
@@ -89,12 +113,17 @@ private:
 	};
 
 private:
+	void InternalAddTrackerSpec(FMemoryTrackerId TrackerId, const FString& Name);
+	void InternalAddTagSetSpec(FMemoryTagSetId TagSetId, const FString& Name);
+	void InternalAddTagSpec(FMemoryTagId Tag, const FString& Name, FMemoryTagId ParentTag, FMemoryTagSetId TagSet);
 	FTrackerData* GetTracker(FMemoryTrackerId TrackerId) const;
 	FTrackerData* GetOrAddTracker(FMemoryTrackerId TrackerId);
 	FTagSetData* GetTagSet(FMemoryTagSetId TagSetId) const;
 	FTagSetData* GetOrAddTagSet(FMemoryTagSetId TagSetId);
 
 private:
+	mutable FProviderLock Lock;
+
 	IAnalysisSession& Session;
 
 	TArray<FTrackerData*> AvailableTrackers;
@@ -110,6 +139,9 @@ private:
 	TPagedArray<double> SnapshotTimes;
 
 	uint32 TagsSerial = 0;
+
+	std::atomic<bool> bIsInitialized = false;
+	std::atomic<bool> bIsCompleted = false;
 };
 
 } // namespace TraceServices

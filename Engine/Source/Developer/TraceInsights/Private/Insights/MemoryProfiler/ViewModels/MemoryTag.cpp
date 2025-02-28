@@ -3,6 +3,7 @@
 #include "MemoryTag.h"
 
 // TraceServices
+#include "Common/ProviderLock.h"
 #include "TraceServices/Model/Memory.h"
 
 // TraceInsights
@@ -141,10 +142,11 @@ void FMemoryTagList::UpdateInternal()
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 		const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
 		if (MemoryProvider)
 		{
+			TraceServices::FProviderReadScopeLock _(*MemoryProvider);
+
 			const int32 TraceSerialNumber = MemoryProvider->GetTagSerial();
 			if (LastTraceSerialNumber != TraceSerialNumber)
 			{

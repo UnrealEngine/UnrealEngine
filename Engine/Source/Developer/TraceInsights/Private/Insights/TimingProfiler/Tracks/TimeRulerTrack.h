@@ -80,6 +80,8 @@ private:
 	 */
 	TArray<TSharedRef<FTimeMarker>> TimeMarkers;
 
+	TSharedPtr<FTimeMarker> ScrubbingTimeMarker;
+
 	/** True if the user is currently dragging a time marker. */
 	bool bIsScrubbing;
 };

@@ -151,6 +151,9 @@ void FTimeRulerTrack::StartScrubbing(TSharedRef<FTimeMarker> InTimeMarker)
 	TimeMarkers.Remove(InTimeMarker);
 	TimeMarkers.Add(InTimeMarker);
 
+	ScrubbingTimeMarker = InTimeMarker;
+	ScrubbingTimeMarker->StartDragging();
+
 	bIsScrubbing = true;
 }
 
@@ -160,6 +163,7 @@ void FTimeRulerTrack::StopScrubbing()
 {
 	if (bIsScrubbing)
 	{
+		ScrubbingTimeMarker->StopDragging();
 		bIsScrubbing = false;
 	}
 }

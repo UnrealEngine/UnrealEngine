@@ -13,6 +13,10 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 
+// TraceServices
+#include "Common/ProviderLock.h"
+#include "TraceServices/Model/Memory.h"
+
 // TraceInsightsCore
 #include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Table/ViewModels/Table.h"
@@ -365,6 +369,8 @@ void SMemTagTreeView::TagSet_OnSelectionChanged(TSharedPtr<FMemoryTagSetId> NewT
 	{
 		TagSetFilter = *NewTagSet;
 		OnNodeFilteringChanged();
+		bShouldUpdateStats = true;
+		bShouldUpdateBudgets = true;
 	}
 }
 
@@ -916,14 +922,26 @@ void SMemTagTreeView::Tick(const FGeometry& AllottedGeometry, const double InCur
 	{
 		RebuildTree(false);
 
-		UpdateStats();
-
-		// 1000 tags --> check each 120ms
-		// 10000 tags --> check each 300ms
-		// 100000 tags --> check each 2.1s
-		const double WaitTimeSec = 0.1 + FilteredNodesPtr->Num() / 50000.0;
+		const int32 NumTags = GetTableRowNodes().Num();
+		// 1000 tags --> check each 200ms
+		// 10000 tags --> check each 1.1s
+		// 100000 tags --> check each 10.1s
+		const double WaitTimeSec = 0.1 + (double)NumTags / 10000.0;
 		const uint64 WaitTime = static_cast<uint64>(WaitTimeSec / FPlatformTime::GetSecondsPerCycle64());
 		NextTimestamp = Time + WaitTime;
+	}
+
+	bShouldUpdateStats = CheckIfShouldUpdateStats();
+	if (bShouldUpdateStats)
+	{
+		bShouldUpdateStats = false;
+		UpdateStats();
+	}
+
+	if (bShouldUpdateBudgets)
+	{
+		bShouldUpdateBudgets = false;
+		ApplyBudgetToNodes();
 	}
 }
 
@@ -991,7 +1009,7 @@ void SMemTagTreeView::RebuildTree(bool bResync)
 				}
 			}
 
-			ApplyBudgetToNodes();
+			bShouldUpdateBudgets = true;
 		}
 
 		if (AvailableTagSets.Num() != SharedState.GetNumTagSets())
@@ -1051,30 +1069,82 @@ void SMemTagTreeView::RebuildTree(bool bResync)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool SMemTagTreeView::CheckIfShouldUpdateStats() const
+{
+	if (bShouldUpdateStats)
+	{
+		return true;
+	}
+
+	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
+	if (!ProfilerWindow.IsValid())
+	{
+		return false;
+	}
+	FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
+
+	bool bUpdateWhileDragging = true;
+
+	// Do not update while dragging the A or B time markers and analysis is still active (ex.: during live session).
+	if (Session.IsValid())
+	{
+		const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
+		if (MemoryProvider && !MemoryProvider->IsCompleted())
+		{
+			bUpdateWhileDragging = false;
+		}
+	}
+
+	// Do not update while dragging the A or B time markers and current tag set is other than Systems.
+	if (TagSetFilter != FMemoryTagSet::DefaultTagSetId)
+	{
+		bUpdateWhileDragging = false;
+	}
+
+	const TSharedRef<TimingProfiler::FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
+	const TSharedRef<TimingProfiler::FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
+	const bool bIsDragging = MarkerA->IsDragging() || MarkerB->IsDragging();
+
+	if (bUpdateWhileDragging || !bIsDragging)
+	{
+		if (StatsTimeA != MarkerA->GetTime() ||
+			StatsTimeB != MarkerB->GetTime())
+		{
+			return true;
+		}
+	}
+
+	TSharedPtr<TimingProfiler::STimingView> TimingView = ProfilerWindow->GetTimingView();
+	if (TimingView &&
+		(bUpdateWhileDragging || !TimingView->IsSelecting()))
+	{
+		double SelectionStartTime = TimingView->GetSelectionStartTime();
+		double SelectionEndTime = TimingView->GetSelectionEndTime();
+		if (SelectionStartTime < SelectionEndTime)
+		{
+			if (StatsStartTime != SelectionStartTime ||
+				StatsEndTime != SelectionEndTime)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SMemTagTreeView::UpdateStats()
 {
-	bool bShouldUpdateStats = false;
-
-	FStopwatch AggregationStopwatch;
-	FStopwatch Stopwatch;
-	Stopwatch.Start();
-
 	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
 	if (ProfilerWindow.IsValid())
 	{
 		const TSharedRef<TimingProfiler::FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
-		if (StatsTimeA != MarkerA->GetTime())
-		{
-			StatsTimeA = MarkerA->GetTime();
-			bShouldUpdateStats = true;
-		}
+		StatsTimeA = MarkerA->GetTime();
 
 		const TSharedRef<TimingProfiler::FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
-		if (StatsTimeB != MarkerB->GetTime())
-		{
-			StatsTimeB = MarkerB->GetTime();
-			bShouldUpdateStats = true;
-		}
+		StatsTimeB = MarkerB->GetTime();
 
 		TSharedPtr<TimingProfiler::STimingView> TimingView = ProfilerWindow->GetTimingView();
 		if (TimingView)
@@ -1083,29 +1153,21 @@ void SMemTagTreeView::UpdateStats()
 			double SelectionEndTime = TimingView->GetSelectionEndTime();
 			if (SelectionStartTime < SelectionEndTime)
 			{
-				if (StatsStartTime != SelectionStartTime)
-				{
-					StatsStartTime = SelectionStartTime;
-					bShouldUpdateStats = true;
-				}
-				if (StatsEndTime != SelectionEndTime)
-				{
-					StatsEndTime = SelectionEndTime;
-					bShouldUpdateStats = true;
-				}
+				StatsStartTime = SelectionStartTime;
+				StatsEndTime = SelectionEndTime;
 			}
 		}
+	}
 
-		if (bShouldUpdateStats)
-		{
-			UpdateStatsInternal();
+	FStopwatch Stopwatch;
+	Stopwatch.Start();
 
-			bool bShouldUpdateTreeWithStats = false; // TODO: UI toggle (advanced setting)
-			if (bShouldUpdateTreeWithStats)
-			{
-				UpdateTree();
-			}
-		}
+	UpdateStatsInternal();
+
+	bool bShouldUpdateTreeWithStats = false; // TODO: UI toggle (advanced setting)
+	if (bShouldUpdateTreeWithStats)
+	{
+		UpdateTree();
 	}
 
 	Stopwatch.Stop();
@@ -1125,10 +1187,11 @@ void SMemTagTreeView::UpdateStatsInternal()
 		return;
 	}
 
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 	const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
 	if (MemoryProvider)
 	{
+		TraceServices::FProviderReadScopeLock _(*MemoryProvider);
+
 		for (const FTableTreeNodePtr& NodePtr : TableRowNodes)
 		{
 			if (!NodePtr->Is<FMemTagNode>())
@@ -1141,6 +1204,11 @@ void SMemTagTreeView::UpdateStatsInternal()
 			if (!MemTag)
 			{
 				MemTagNode.ResetAggregatedStats();
+				continue;
+			}
+
+			if (MemTagNode.GetMemTagSetId() != TagSetFilter)
+			{
 				continue;
 			}
 
@@ -1214,10 +1282,10 @@ void SMemTagTreeView::UpdateStatsInternal()
 				MemTagNode.GetStats().SizeAverage = 0;
 			}
 		}
-
-		UpdateSelectionStatsText();
-		UpdateAggregatedValuesRec(*Root);
 	}
+
+	UpdateSelectionStatsText();
+	UpdateAggregatedValuesRec(*Root);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2014,7 +2082,7 @@ void SMemTagTreeView::BudgetMode_OnSelectionChanged(TSharedPtr<FMemTagBudgetMode
 		if (!SelectedBudgetMode.IsValid() || !SelectedBudgetMode->Name.Equals(InBudgetMode->Name, ESearchCase::IgnoreCase))
 		{
 			SelectedBudgetMode = InBudgetMode;
-			ApplyBudgetToNodes();
+			bShouldUpdateBudgets = true;
 		}
 	}
 }
@@ -2056,7 +2124,7 @@ void SMemTagTreeView::BudgetPlatform_OnSelectionChanged(TSharedPtr<FMemTagBudget
 		if (!SelectedBudgetPlatform.IsValid() || !SelectedBudgetPlatform->Name.Equals(InBudgetPlatform->Name, ESearchCase::IgnoreCase))
 		{
 			SelectedBudgetPlatform = InBudgetPlatform;
-			ApplyBudgetToNodes();
+			bShouldUpdateBudgets = true;
 		}
 	}
 }
@@ -2254,7 +2322,7 @@ void SMemTagTreeView::OnBudgetChanged()
 	}
 
 	bIsLoadingBudget = false;
-	ApplyBudgetToNodes();
+	bShouldUpdateBudgets = true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2265,6 +2333,9 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 	{
 		return;
 	}
+
+	FStopwatch Stopwatch;
+	Stopwatch.Start();
 
 	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
 	if (!ProfilerWindow.IsValid())
@@ -2286,34 +2357,51 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 		return;
 	}
 	const FMemTagBudgetMode& BudgetMode = *FoundBudgetMode;
-	
-	const TCHAR* CachedTagSetName = nullptr;
-	const FMemoryTagSet* TagSet = SharedState.GetTagSetById(TagSetFilter);
-	if (TagSet)
-	{
-		CachedTagSetName = CurrentBudget->FindString(TagSet->GetName());
-	}
+
+	const TCHAR* CachedTagSetNames[3];
+	CachedTagSetNames[0] = CurrentBudget->FindString(TEXTVIEW("Systems"));
+	CachedTagSetNames[1] = CurrentBudget->FindString(TEXTVIEW("Assets"));
+	CachedTagSetNames[2] = CurrentBudget->FindString(TEXTVIEW("AssetClasses"));
 
 	const TCHAR* CachedDefaultTrackerName = CurrentBudget->FindString(TEXTVIEW("Default"));
 	const TCHAR* CachedPlatformTrackerName = CurrentBudget->FindString(TEXTVIEW("Platform"));
 
 	const FMemTagBudgetPlatform& DefaultPlatform = BudgetMode.GetDefaultPlatform();
-	const FMemTagBudgetTagSet* DefaultTagSet = DefaultPlatform.FindTagSet(CachedDefaultTrackerName, CachedTagSetName);
-	const FMemTagBudgetTagSet* PlatformTagSet = DefaultPlatform.FindTagSet(CachedPlatformTrackerName, CachedTagSetName);
-	const FMemTagBudgetTagSet* DefaultTagSetOverride = nullptr;
-	const FMemTagBudgetTagSet* PlatformTagSetOverride = nullptr;
-	if (SelectedBudgetPlatform.IsValid())
+
+	const FMemTagBudgetTagSet* DefaultTagSet[3];
+	const FMemTagBudgetTagSet* PlatformTagSet[3];
+	const FMemTagBudgetTagSet* DefaultTagSetOverride[3];
+	const FMemTagBudgetTagSet* PlatformTagSetOverride[3];
+
+	bool bHasAnyBudget = false;
+
+	for (int32 TagSetIndex = 0; TagSetIndex < 3; ++TagSetIndex)
 	{
-		const TCHAR* CachedPlatformName = CurrentBudget->FindString(SelectedBudgetPlatform->Name);
-		const FMemTagBudgetPlatform* PlatformOverride = BudgetMode.FindPlatformOverride(CachedPlatformName);
-		if (PlatformOverride)
+		const TCHAR* CachedTagSetName = CachedTagSetNames[TagSetIndex];
+
+		DefaultTagSet[TagSetIndex] = DefaultPlatform.FindTagSet(CachedDefaultTrackerName, CachedTagSetName);
+		PlatformTagSet[TagSetIndex] = DefaultPlatform.FindTagSet(CachedPlatformTrackerName, CachedTagSetName);
+
+		DefaultTagSetOverride[TagSetIndex] = nullptr;
+		PlatformTagSetOverride[TagSetIndex] = nullptr;
+		if (SelectedBudgetPlatform.IsValid())
 		{
-			DefaultTagSetOverride = PlatformOverride->FindTagSet(CachedDefaultTrackerName, CachedTagSetName);
-			PlatformTagSetOverride = PlatformOverride->FindTagSet(CachedPlatformTrackerName, CachedTagSetName);
+			const TCHAR* CachedPlatformName = CurrentBudget->FindString(SelectedBudgetPlatform->Name);
+			const FMemTagBudgetPlatform* PlatformOverride = BudgetMode.FindPlatformOverride(CachedPlatformName);
+			if (PlatformOverride)
+			{
+				DefaultTagSetOverride[TagSetIndex] = PlatformOverride->FindTagSet(CachedDefaultTrackerName, CachedTagSetName);
+				PlatformTagSetOverride[TagSetIndex] = PlatformOverride->FindTagSet(CachedPlatformTrackerName, CachedTagSetName);
+			}
 		}
+
+		bHasAnyBudget = bHasAnyBudget || (DefaultTagSet[TagSetIndex] != nullptr);
+		bHasAnyBudget = bHasAnyBudget || (PlatformTagSet[TagSetIndex] != nullptr);
+		bHasAnyBudget = bHasAnyBudget || (DefaultTagSetOverride[TagSetIndex] != nullptr);
+		bHasAnyBudget = bHasAnyBudget || (PlatformTagSetOverride[TagSetIndex] != nullptr);
 	}
 
-	if (!DefaultTagSet && !PlatformTagSet && !DefaultTagSetOverride && !PlatformTagSetOverride)
+	if (!bHasAnyBudget)
 	{
 		ResetBudgetForAllNodes();
 		return;
@@ -2333,11 +2421,19 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 			continue;
 		}
 
+		if (MemTagNode.GetMemTagSetId() != TagSetFilter)
+		{
+			continue;
+		}
+
+		int32 TagSetIndex = (int32)MemoryTag->GetTagSetId();
+		check(TagSetIndex >= 0 && TagSetIndex < 3);
+
 		const TCHAR* CachedTagName = CurrentBudget->FindString(MemoryTag->GetStatFullName());
 
 		bool bIsDefaultTracker = MemoryTag->GetTrackerId() == SharedState.GetDefaultTrackerId();
 
-		const FMemTagBudgetTagSet* BudgetTagSetOverride = bIsDefaultTracker ? DefaultTagSetOverride : PlatformTagSetOverride;
+		const FMemTagBudgetTagSet* BudgetTagSetOverride = bIsDefaultTracker ? DefaultTagSetOverride[TagSetIndex] : PlatformTagSetOverride[TagSetIndex];
 		if (BudgetTagSetOverride)
 		{
 			const int64* ValuePtr = BudgetTagSetOverride->FindValue(CachedTagName);
@@ -2349,7 +2445,7 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 			}
 		}
 
-		const FMemTagBudgetTagSet* BudgetTagSet = bIsDefaultTracker ? DefaultTagSet : PlatformTagSet;
+		const FMemTagBudgetTagSet* BudgetTagSet = bIsDefaultTracker ? DefaultTagSet[TagSetIndex] : PlatformTagSet[TagSetIndex];
 		if (BudgetTagSet)
 		{
 			const int64* ValuePtr = BudgetTagSet->FindValue(CachedTagName);
@@ -2363,6 +2459,13 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 
 		MemTagNode.ResetSizeBudget();
 		UpdateHighThreshold(MemTagNode, SharedState);
+	}
+
+	Stopwatch.Stop();
+	const double TotalTime = Stopwatch.GetAccumulatedTime();
+	if (TotalTime > 0.01)
+	{
+		UE_LOG(LogMemoryProfiler, Log, TEXT("[LLM Tags] Budgets updated in %.4fs"), TotalTime);
 	}
 }
 

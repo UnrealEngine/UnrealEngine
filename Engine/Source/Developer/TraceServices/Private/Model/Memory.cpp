@@ -3,18 +3,25 @@
 #include "TraceServices/Model/Memory.h"
 #include "Model/MemoryPrivate.h"
 
+#include "Common/Utils.h"
+
 namespace TraceServices
 {
+
+thread_local FProviderLock::FThreadLocalState GMemoryProviderLockState;
 
 FMemoryProvider::FMemoryProvider(IAnalysisSession& InSession)
 	: Session(InSession)
 	, SnapshotTimes(Session.GetLinearAllocator(), 8 * 1024)
 {
-	AddTagSetSpec((FMemoryTagSetId)0, TEXT("Default"));
+	bIsInitialized = true;
+	InternalAddTagSetSpec((FMemoryTagSetId)0, TEXT("Default"));
 }
 
 FMemoryProvider::~FMemoryProvider()
 {
+	bIsInitialized = false;
+
 	for (FTrackerData* Tracker : AvailableTrackers)
 	{
 		if (Tracker)
@@ -46,6 +53,12 @@ FMemoryProvider::~FMemoryProvider()
 }
 
 void FMemoryProvider::AddTrackerSpec(FMemoryTrackerId TrackerId, const FString& Name)
+{
+	EditAccessCheck();
+	InternalAddTrackerSpec(TrackerId, Name);
+}
+
+void FMemoryProvider::InternalAddTrackerSpec(FMemoryTrackerId TrackerId, const FString& Name)
 {
 	if (TrackerId < 0 || TrackerId >= FMemoryTrackerInfo::MaxTrackers)
 	{
@@ -90,11 +103,17 @@ FMemoryProvider::FTrackerData* FMemoryProvider::GetOrAddTracker(FMemoryTrackerId
 	{
 		return Tracker;
 	}
-	AddTagSetSpec(TrackerId, TEXT("<unknown>"));
+	InternalAddTrackerSpec(TrackerId, TEXT("<unknown>"));
 	return AvailableTrackers[TrackerId];
 }
 
 void FMemoryProvider::AddTagSetSpec(FMemoryTagSetId TagSetId, const FString& Name)
+{
+	EditAccessCheck();
+	InternalAddTagSetSpec(TagSetId, Name);
+}
+
+void FMemoryProvider::InternalAddTagSetSpec(FMemoryTagSetId TagSetId, const FString& Name)
 {
 	if (TagSetId < 0 || TagSetId >= FMemoryTagSetInfo::MaxTagSets)
 	{
@@ -140,11 +159,17 @@ FMemoryProvider::FTagSetData* FMemoryProvider::GetOrAddTagSet(FMemoryTagSetId Ta
 	{
 		return TagSet;
 	}
-	AddTagSetSpec(TagSetId, TEXT("<unknown>"));
+	InternalAddTagSetSpec(TagSetId, TEXT("<unknown>"));
 	return AvailableTagSets[TagSetId];
 }
 
 void FMemoryProvider::AddTagSpec(FMemoryTagId TagId, const FString& Name, FMemoryTagId ParentTagId, FMemoryTagSetId TagSetId)
+{
+	EditAccessCheck();
+	InternalAddTagSpec(TagId, Name, ParentTagId, TagSetId);
+}
+
+void FMemoryProvider::InternalAddTagSpec(FMemoryTagId TagId, const FString& Name, FMemoryTagId ParentTagId, FMemoryTagSetId TagSetId)
 {
 	if (TagId == FMemoryTagInfo::InvalidTagId || TagId == -1)
 	{
@@ -187,6 +212,8 @@ void FMemoryProvider::AddTagSpec(FMemoryTagId TagId, const FString& Name, FMemor
 
 void FMemoryProvider::AddTagSnapshot(FMemoryTrackerId TrackerId, double Time, const int64* Tags, const FMemoryTagSample* Values, uint32 TagCount)
 {
+	EditAccessCheck();
+
 	if (TrackerId < 0 || TrackerId >= FMemoryTrackerInfo::MaxTrackers)
 	{
 		// invalid tracker id
@@ -206,8 +233,8 @@ void FMemoryProvider::AddTagSnapshot(FMemoryTrackerId TrackerId, double Time, co
 		FTagSampleData* TagSamples = Tracker->Samples.FindRef(TagId);
 		if (!TagSamples)
 		{
-			FTagSampleData* TagSampleData = new FTagSampleData(Session.GetLinearAllocator());
-			TagSamples = Tracker->Samples.Add(TagId, TagSampleData);
+			TagSamples = new FTagSampleData(Session.GetLinearAllocator());
+			Tracker->Samples.Add(TagId, TagSamples);
 		}
 
 		auto& TagValues = TagSamples->Values;
@@ -248,18 +275,31 @@ void FMemoryProvider::AddTagSnapshot(FMemoryTrackerId TrackerId, double Time, co
 	}
 }
 
+void FMemoryProvider::OnAnalysisCompleted()
+{
+	EditAccessCheck();
+
+	bIsCompleted = true;
+
+	UE_LOG(LogTraceServices, Log, TEXT("[MemTags] Analysis completed (%u trackers, %u tag sets, %d tags)."), NumTrackers, NumTagSets, AvailableTags.Num());
+}
+
 uint32 FMemoryProvider::GetTagSerial() const
 {
+	ReadAccessCheck();
 	return TagsSerial;
 }
 
 uint32 FMemoryProvider::GetTagCount() const
 {
+	ReadAccessCheck();
 	return AvailableTags.Num();
 }
 
 void FMemoryProvider::EnumerateTags(TFunctionRef<void(const FMemoryTagInfo&)> Callback) const
 {
+	ReadAccessCheck();
+
 	for (const FMemoryTagInfo* Tag : AvailableTags)
 	{
 		Callback(*Tag);
@@ -268,6 +308,8 @@ void FMemoryProvider::EnumerateTags(TFunctionRef<void(const FMemoryTagInfo&)> Ca
 
 void FMemoryProvider::EnumerateTags(FMemoryTagSetId TagSetId, TFunctionRef<void(const FMemoryTagInfo&)> Callback) const
 {
+	ReadAccessCheck();
+
 	FTagSetData* TagSet = GetTagSet(TagSetId);
 	if (!TagSet)
 	{
@@ -282,16 +324,20 @@ void FMemoryProvider::EnumerateTags(FMemoryTagSetId TagSetId, TFunctionRef<void(
 
 const FMemoryTagInfo* FMemoryProvider::GetTag(FMemoryTagId TagId) const
 {
+	ReadAccessCheck();
 	return TagMap.FindRef(TagId);
 }
 
 uint32 FMemoryProvider::GetTrackerCount() const
 {
+	ReadAccessCheck();
 	return NumTrackers;
 }
 
 void FMemoryProvider::EnumerateTrackers(TFunctionRef<void(const FMemoryTrackerInfo&)> Callback) const
 {
+	ReadAccessCheck();
+
 	for (const FTrackerData* Tracker : AvailableTrackers)
 	{
 		if (Tracker)
@@ -303,11 +349,14 @@ void FMemoryProvider::EnumerateTrackers(TFunctionRef<void(const FMemoryTrackerIn
 
 uint32 FMemoryProvider::GetTagSetCount() const
 {
+	ReadAccessCheck();
 	return NumTagSets;
 }
 
 void FMemoryProvider::EnumerateTagSets(TFunctionRef<void(const FMemoryTagSetInfo&)> Callback) const
 {
+	ReadAccessCheck();
+
 	for (const FTagSetData* TagSet : AvailableTagSets)
 	{
 		if (TagSet)
@@ -319,6 +368,8 @@ void FMemoryProvider::EnumerateTagSets(TFunctionRef<void(const FMemoryTagSetInfo
 
 uint64 FMemoryProvider::GetTagSampleCount(FMemoryTrackerId TrackerId, FMemoryTagId TagId) const
 {
+	ReadAccessCheck();
+
 	FTrackerData* Tracker = GetTracker(TrackerId);
 	if (!Tracker)
 	{
@@ -338,6 +389,8 @@ uint64 FMemoryProvider::GetTagSampleCount(FMemoryTrackerId TrackerId, FMemoryTag
 
 void FMemoryProvider::EnumerateTagSamples(FMemoryTrackerId TrackerId, FMemoryTagId TagId, double StartTime, double EndTime, bool bIncludeRangeNeighbours, TFunctionRef<void(double Time, double Duration, const FMemoryTagSample&)> Callback) const
 {
+	ReadAccessCheck();
+
 	FTrackerData* Tracker = GetTracker(TrackerId);
 	if (!Tracker)
 	{

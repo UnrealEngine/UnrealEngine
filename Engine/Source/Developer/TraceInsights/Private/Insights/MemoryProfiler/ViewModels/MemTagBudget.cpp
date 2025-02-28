@@ -268,9 +268,9 @@ bool FMemTagBudget::ReLoadFromFile()
 	const TCHAR* DefaultCachedTrackerName = StoreString(FString(TEXT("Default")));
 	const TCHAR* PlatformCachedTrackerName = StoreString(FString(TEXT("Platform")));
 
-	const TCHAR* SystemCachedTagSetName = StoreString(FString(TEXT("System")));
+	const TCHAR* SystemCachedTagSetName = StoreString(FString(TEXT("Systems")));
 	const TCHAR* AssetCachedTagSetName = StoreString(FString(TEXT("Assets")));
-	const TCHAR* AssetClassCachedTagSetName = StoreString(FString(TEXT("AssetsClasses")));
+	const TCHAR* AssetClassCachedTagSetName = StoreString(FString(TEXT("AssetClasses")));
 
 	static const FString STR_Budget(TEXT("budget"));
 	static const FString STR_Platform(TEXT("platform"));
@@ -343,15 +343,20 @@ bool FMemTagBudget::ReLoadFromFile()
 					FString TagSetName = TagNode->GetAttribute(STR_Set);
 					if (!TagSetName.IsEmpty())
 					{
-						if (!FCString::Stricmp(*TagSetName, TEXT("Asset")) || !FCString::Stricmp(*TagSetName, TEXT("Assets")))
+						if (!FCString::Stricmp(*TagSetName, TEXT("Asset")) ||
+							!FCString::Stricmp(*TagSetName, TEXT("Assets")))
 						{
 							CachedTagSetName = AssetCachedTagSetName;
 						}
-						else if (!FCString::Stricmp(*TagSetName, TEXT("AssetClass")) || !FCString::Stricmp(*TagSetName, TEXT("AssetClasses")))
+						else
+						if (!FCString::Stricmp(*TagSetName, TEXT("AssetClass")) ||
+							!FCString::Stricmp(*TagSetName, TEXT("AssetClasses")))
 						{
 							CachedTagSetName = AssetClassCachedTagSetName;
 						}
-						else if (!FCString::Stricmp(*TagSetName, TEXT("System")) || !FCString::Stricmp(*TagSetName, TEXT("Systems")))
+						else
+						if (!FCString::Stricmp(*TagSetName, TEXT("System")) ||
+							!FCString::Stricmp(*TagSetName, TEXT("Systems")))
 						{
 							CachedTagSetName = SystemCachedTagSetName;
 						}

@@ -412,14 +412,16 @@ void FMemorySharedState::SyncTrackers()
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 	if (Session.IsValid())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 		const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
 		if (MemoryProvider)
 		{
-			MemoryProvider->EnumerateTrackers([this](const TraceServices::FMemoryTrackerInfo& Tracker)
 			{
-				Trackers.Add(MakeShared<FMemoryTracker>(Tracker.Id, Tracker.Name));
-			});
+				TraceServices::FProviderReadScopeLock _(*MemoryProvider);
+				MemoryProvider->EnumerateTrackers([this](const TraceServices::FMemoryTrackerInfo& Tracker)
+				{
+					Trackers.Add(MakeShared<FMemoryTracker>(Tracker.Id, Tracker.Name));
+				});
+			}
 
 			Trackers.Sort([](const TSharedPtr<FMemoryTracker>& A, const TSharedPtr<FMemoryTracker>& B) { return A->GetId() < B->GetId(); });
 		}
@@ -452,6 +454,8 @@ void FMemorySharedState::UpdateTagSets()
 		const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
 		if (MemoryProvider)
 		{
+			TraceServices::FProviderReadScopeLock _(*MemoryProvider);
+
 			const uint32 NumProviderTagSets = MemoryProvider->GetTagSetCount();
 			if (NumProviderTagSets != NumSyncedTagSets)
 			{
