@@ -18,6 +18,7 @@
 #include "StaticMeshResources.h"
 #include "Math/Bounds.h"
 #include "NaniteBuilder.h"
+#include "NaniteHelper.h"
 #include "Rendering/NaniteResources.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "RenderMath.h"
@@ -100,29 +101,6 @@ static void ComputeBoundsFromVertexList(const TArray<FStaticMeshBuildVertex>& Ve
 	BoundsOut.Origin = FVector(Center);
 	BoundsOut.BoxExtent = FVector(Bounds.GetExtent());
 	BoundsOut.SphereRadius = FMath::Sqrt( RadiusSqr );
-}
-
-static void CorrectFallbackSettings( FMeshNaniteSettings& NaniteSettings, int32 NumTris, bool bIsAssembly, bool bIsRayTracing )
-{
-	static const auto CVarFallbackThreshold = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.Builder.FallbackTriangleThreshold"));
-	static const auto CVarFallbackTargetAutoRelativeError = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Nanite.Builder.FallbackTargetAutoRelativeError"));
-	static const auto CVarRayTracingProxyFallbackTargetAutoRelativeError = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Nanite.Builder.RayTracingProxy.FallbackTargetAutoRelativeError"));
-
-	const float AutoRelativeError = bIsRayTracing ? CVarRayTracingProxyFallbackTargetAutoRelativeError->GetValueOnAnyThread() : CVarFallbackTargetAutoRelativeError->GetValueOnAnyThread();
-
-	switch( NaniteSettings.FallbackTarget )
-	{
-	case ENaniteFallbackTarget::Auto:
-		NaniteSettings.FallbackPercentTriangles = 1.0f;
-		NaniteSettings.FallbackRelativeError = (!bIsAssembly && NumTris <= CVarFallbackThreshold->GetValueOnAnyThread()) ? 0.0f : AutoRelativeError;
-		break;
-	case ENaniteFallbackTarget::PercentTriangles:
-		NaniteSettings.FallbackRelativeError = 0.0f;
-		break;
-	case ENaniteFallbackTarget::RelativeError:
-		NaniteSettings.FallbackPercentTriangles = 1.0f;
-		break;
-	}
 }
 
 static void ScaleStaticMeshVertex(
@@ -270,7 +248,7 @@ static bool PrepareNaniteStaticMeshBuild(
 	}
 	
 	OutContext.Settings = StaticMesh->NaniteSettings;
-	CorrectFallbackSettings(OutContext.Settings, LOD0MeshDescription->Triangles().Num(), bIsAssembly, /*bIsRayTracing*/false);
+	Nanite::CorrectFallbackSettings(OutContext.Settings, LOD0MeshDescription->Triangles().Num(), bIsAssembly, /* bIsRayTracing */ false);
 
 	const bool bIsAssemblyPart = ParentContext != nullptr;
 	if (bIsAssemblyPart)
@@ -329,7 +307,9 @@ static bool InitNaniteBuildInput(FStaticMeshNaniteBuildContext& Context, Nanite:
 	// Prepare the PerSectionIndices array so we can optimize the index buffer for the GPU
 	TArray<TArray<uint32>> PerSectionIndices;
 	PerSectionIndices.AddDefaulted(MeshDescription.PolygonGroups().Num());
-	OutData.Sections.Empty(MeshDescription.PolygonGroups().Num());
+
+	FStaticMeshSectionArray StaticMeshSections;
+	StaticMeshSections.Empty(MeshDescription.PolygonGroups().Num());
 
 	// We only need this to de-duplicate vertices inside of BuildVertexBuffer
 	// (And only if there are overlapping corners in the mesh description).
@@ -346,7 +326,7 @@ static bool InitNaniteBuildInput(FStaticMeshNaniteBuildContext& Context, Nanite:
 		MeshDescription,
 		BuildSettings,
 		WedgeMap,
-		OutData.Sections,
+		StaticMeshSections,
 		PerSectionIndices,
 		OutData.Vertices,
 		MeshDescriptionHelper.GetOverlappingCorners(),
@@ -359,9 +339,11 @@ static bool InitNaniteBuildInput(FStaticMeshNaniteBuildContext& Context, Nanite:
 	bool bNeeds32BitIndices = false;
 	UE::Private::StaticMeshBuilder::BuildCombinedSectionIndices(
 		PerSectionIndices,
-		OutData.Sections,
+		StaticMeshSections,
 		OutData.TriangleIndices,
 		bNeeds32BitIndices);
+
+	OutData.Sections = Nanite::BuildMeshSections(StaticMeshSections);
 
 	// Nanite build requires the section material indices to have already been resolved from the SectionInfoMap
 	// as the indices are baked into the FMaterialTriangles.
@@ -576,7 +558,7 @@ static void BuildNaniteFallbackMeshDescription(
 	}
 
 	const TArray<FStaticMaterial>& StaticMaterials = Context.StaticMesh->GetStaticMaterials();
-	for (const FStaticMeshSection& Section : InMeshData.Sections)
+	for (const Nanite::FMeshDataSection& Section : InMeshData.Sections)
 	{
 		const FPolygonGroupID PolygonGroupID = OutMesh.CreatePolygonGroup();
 		const FName MaterialSlotName = StaticMaterials.IsValidIndex(Section.MaterialIndex) ?
@@ -662,7 +644,7 @@ static bool BuildNanite(
 	auto HasValidSections = [](Nanite::IBuilderModule::FOutputMeshData& MeshData)
 	{
 		bool bHasValidSections = false;
-		for (const FStaticMeshSection& Section : MeshData.Sections)
+		for (const Nanite::FMeshDataSection& Section : MeshData.Sections)
 		{
 			if (Section.NumTriangles > 0)
 			{
@@ -682,12 +664,12 @@ static bool BuildNanite(
 		if (HasValidSections(FallbackMeshData))
 		{
 			bool bNeeds32BitIndices = false;
-			LOD0Resources.Sections.Empty(FallbackMeshData.Sections.Num());
-			for (FStaticMeshSection& Section : FallbackMeshData.Sections)
+			for (Nanite::FMeshDataSection& Section : FallbackMeshData.Sections)
 			{
-				LOD0Resources.Sections.Add(Section);
 				bNeeds32BitIndices |= Section.MaxVertexIndex > MAX_uint16;
 			}
+
+			LOD0Resources.Sections = Nanite::BuildStaticMeshSections(FallbackMeshData.Sections);
 
 			TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshBuilder::Build::BufferInit);
 
@@ -763,7 +745,7 @@ bool PrepareRayTracingFallbackBuild(
 			const FMeshDescription* InputMeshDescription = NaniteBuildContext.SourceModel->GetCachedMeshDescription();
 			check(InputMeshDescription);
 
-			CorrectFallbackSettings(NaniteSettings, InputMeshDescription->Triangles().Num(), NaniteBuildContext.bIsAssembly, /*bIsRayTracing*/true);
+			Nanite::CorrectFallbackSettings(NaniteSettings, InputMeshDescription->Triangles().Num(), NaniteBuildContext.bIsAssembly, /* bIsRayTracing */ true);
 
 			OutBuildContext.Settings.FallbackPercentTriangles = NaniteSettings.FallbackPercentTriangles;
 			OutBuildContext.Settings.FallbackRelativeError = NaniteSettings.FallbackRelativeError;

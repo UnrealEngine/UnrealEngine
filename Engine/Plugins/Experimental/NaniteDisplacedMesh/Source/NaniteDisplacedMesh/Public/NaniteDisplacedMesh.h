@@ -6,6 +6,7 @@
 #include "RenderCommandFence.h"
 #include "StaticMeshResources.h"
 #include "IO/IoHash.h"
+#include "Rendering/NaniteResources.h"
 
 #include "NaniteDisplacedMesh.generated.h"
 
@@ -188,7 +189,7 @@ struct FNaniteData
 	TPimplPtr<Nanite::FResources> ResourcesPtr;
 
 	// Material section information that matches displaced mesh.
-	FStaticMeshSectionArray MeshSections;
+	Nanite::FMeshDataSectionArray MeshSections;
 };
 
 UCLASS()
@@ -222,7 +223,7 @@ public:
 		return Data.ResourcesPtr.Get();
 	}
 
-	inline const FStaticMeshSectionArray& GetMeshSections() const
+	inline const Nanite::FMeshDataSectionArray& GetMeshSections() const
 	{
 		return Data.MeshSections;
 	}
