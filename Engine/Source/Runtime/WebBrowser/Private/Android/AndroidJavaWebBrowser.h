@@ -15,7 +15,7 @@
 class FJavaAndroidWebBrowser : public FJavaClassObject
 {
 public:
-	FJavaAndroidWebBrowser(bool swizzlePixels, bool vulkanRenderer, int32 width, int32 height, jlong widgetPtr, bool bEnableRemoteDebugging, bool bUseTransparency, bool bEnableDomStorage, bool bShouldUseBitmapRender, const FString& UserAgentApplication);
+	FJavaAndroidWebBrowser(bool swizzlePixels, bool vulkanRenderer, int32 width, int32 height, jlong widgetPtr, bool bEnableRemoteDebugging, bool bUseTransparency, bool bEnableDomStorage, bool bShouldUseBitmapRender, const FString& UserAgentApplication, bool bEnableFloatingCloseButton);
 	virtual ~FJavaAndroidWebBrowser();
 	void Release();
 	bool GetVideoLastFrameBitmap(void* outPixels, int64 outCount);
@@ -29,6 +29,7 @@ public:
 	void StopLoad();
 	void Reload();
 	void Close();
+	void ShowFloatingCloseButton(bool bShow, bool bDraggable);
 	void GoBack();
 	void GoForward();
 	void SendTouchDown(float x, float y);
@@ -55,6 +56,7 @@ private:
 	FJavaClassMethod StopLoadMethod;
 	FJavaClassMethod ReloadMethod;
 	FJavaClassMethod CloseMethod;
+	FJavaClassMethod ShowFloatingCloseButtonMethod;
 	FJavaClassMethod GoBackOrForwardMethod;
 	FJavaClassMethod SendTouchEventMethod;
 	FJavaClassMethod SendKeyEventMethod;

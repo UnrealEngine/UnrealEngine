@@ -55,10 +55,12 @@ public:
 	void StopLoad();
 	void Reload();
 	void Close();
+	void ShowFloatingCloseButton(bool bShow, bool bDraggable);
 	void GoBack();
 	void GoForward();
 	bool CanGoBack();
 	bool CanGoForward();
+	void FloatingCloseButtonPressed();
 
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;

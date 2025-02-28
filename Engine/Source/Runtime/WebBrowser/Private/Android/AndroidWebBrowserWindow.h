@@ -93,6 +93,7 @@ public:
 	virtual void SetIsDisabled(bool bValue) override;
 	virtual TSharedPtr<SWindow> GetParentWindow() const override;
 	virtual void SetParentWindow(TSharedPtr<SWindow> Window) override;
+	virtual void ShowFloatingCloseButton(bool bShow, bool bDraggable) override;
 
 	DECLARE_DERIVED_EVENT(FAndroidWebBrowserWindow, IWebBrowserWindow::FOnDocumentStateChanged, FOnDocumentStateChanged);
 	virtual FOnDocumentStateChanged& OnDocumentStateChanged() override
@@ -142,6 +143,11 @@ public:
 	virtual FOnCloseWindow& OnCloseWindow() override
 	{
 		return CloseWindowDelegate;
+	}
+
+	virtual FOnFloatingCloseButtonPressed& OnFloatingCloseButtonPressed() override
+	{
+		return FloatingCloseButtonPressedDelegate;
 	}
 
 	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) override
@@ -233,6 +239,10 @@ public:
 	*/
 	bool IsVisible();
 
+	/**
+	* Webvew floating close button was pressed
+	*/
+	void FloatingCloseButtonPressed();
 private:
 
 	void SetTitle(const FString& InTitle)
@@ -303,6 +313,9 @@ private:
 
 	/** Delegate for handling requests to close new windows that were created. */
 	FOnCloseWindow CloseWindowDelegate;
+
+	/** Delegate for handling requests to close from the webview floating close button. */
+	FOnFloatingCloseButtonPressed FloatingCloseButtonPressedDelegate;
 
 	/** Delegate for handling requests to show the popup menu. */
 	FOnShowPopup ShowPopupEvent;

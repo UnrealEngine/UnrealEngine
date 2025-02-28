@@ -14,6 +14,7 @@
 #import <MetalKit/MetalKit.h>
 #include "ExternalTexture.h"
 #include "WebBrowserModule.h"
+#include "WebViewCloseButton.h"
 #include "IWebBrowserSingleton.h"
 
 #if !UE_BUILD_SHIPPING
@@ -39,7 +40,7 @@ class SIOSWebBrowserWidget : public SLeafWidget
 
 	SLATE_END_ARGS()
 
-		SIOSWebBrowserWidget()
+	SIOSWebBrowserWidget()
 		: WebViewWrapper(nil)
 	{}
 
@@ -53,13 +54,29 @@ class SIOSWebBrowserWidget : public SLeafWidget
 		// At this point we MUST be a Metal renderer.
 		check(bSupportsMetal);
 
-		WebViewWrapper = [IOSWebViewWrapper alloc];
-		[WebViewWrapper create : TSharedPtr<SIOSWebBrowserWidget>(this) userAgentApplication : Args._UserAgentApplication.GetNSString() useTransparency : Args._UseTransparency supportsMetal : bSupportsMetal supportsMetalMRT : bSupportsMetalMRT];
-
 		WebBrowserWindowPtr = Args._WebBrowserWindow;
 		IsIOS3DBrowser = false;
 
+		bool bEnableFloatingCloseButton = false;
+		GConfig->GetBool(TEXT("Browser"), TEXT("bEnableFloatingCloseButton"), bEnableFloatingCloseButton, GEngineIni);
+
+		TSharedPtr<SIOSWebBrowserWidget> SharedThis(this);
+		WebViewWrapper = [IOSWebViewWrapper alloc];
+		[WebViewWrapper create : SharedThis userAgentApplication : Args._UserAgentApplication.GetNSString() useTransparency : Args._UseTransparency supportsMetal : bSupportsMetal supportsMetalMRT : bSupportsMetalMRT enableFloatingCloseButton : bEnableFloatingCloseButton];
+
 #if !PLATFORM_TVOS
+		OnSafeFrameChangedEventHandle = FCoreDelegates::OnSafeFrameChangedEvent.AddLambda( [this, WeakThis = TWeakPtr<SIOSWebBrowserWidget>(SharedThis)]()
+										{
+											if (TSharedPtr<SIOSWebBrowserWidget> StrongThis = WeakThis.Pin())
+											{
+												if (WebViewWrapper != nil)
+												{
+													[WebViewWrapper didRotate];
+												}
+											}
+										});
+
+
 		TextureSamplePool = new FWebBrowserTextureSamplePool();
 		WebBrowserTextureSamplesQueue = MakeShared<FWebBrowserTextureSampleQueue, ESPMode::ThreadSafe>();
 		WebBrowserTexture = nullptr;
@@ -267,6 +284,8 @@ class SIOSWebBrowserWidget : public SLeafWidget
 
 	void Close()
 	{
+		FCoreDelegates::OnSafeFrameChangedEvent.Remove(OnSafeFrameChangedEventHandle);
+
 		if (WebViewWrapper != nil)
 		{
 			[WebViewWrapper close];
@@ -275,6 +294,14 @@ class SIOSWebBrowserWidget : public SLeafWidget
 		WebBrowserWindowPtr.Reset();
 	}
 
+	void ShowFloatingCloseButton(bool bShow, bool bDraggable)
+	{
+		if (WebViewWrapper != nil)
+		{
+			[WebViewWrapper showFloatingCloseButton: bShow setDraggable: bDraggable];
+		}
+	}
+	
 	void GoBack()
 	{
 		if (WebViewWrapper != nil)
@@ -439,7 +466,23 @@ class SIOSWebBrowserWidget : public SLeafWidget
 		}
 	}
 
-
+	void FloatingCloseButtonPressed()
+	{
+		if (WebBrowserWindowPtr.IsValid())
+		{
+			TWeakPtr<FWebBrowserWindow> AsyncWebBrowserWindowPtr = WebBrowserWindowPtr;
+			
+			[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
+			{
+				if (TSharedPtr<FWebBrowserWindow> BrowserWindow = AsyncWebBrowserWindowPtr.Pin())
+				{
+					BrowserWindow->FloatingCloseButtonPressed();
+				}
+				return true;
+			}];
+		}
+	}
+	
 	~SIOSWebBrowserWidget()
 	{
 		Close();
@@ -468,20 +511,27 @@ private:
 
 	/** Texture sample object pool. */
 	FWebBrowserTextureSamplePool* TextureSamplePool;
+
+	// Handle to detect changes in valid area to move the floating close button */
+	FDelegateHandle OnSafeFrameChangedEventHandle;
 #endif
 };
+
+
+
 
 @implementation IOSWebViewWrapper
 
 #if !PLATFORM_TVOS
 @synthesize WebView;
+@synthesize CloseButton;
 @synthesize WebViewContainer;
 #endif
 @synthesize NextURL;
 @synthesize NextContent;
 
 -(void)create:(TSharedPtr<SIOSWebBrowserWidget>)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency
-supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMRT;
+supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMRT enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
 {
 	WebBrowserWidget = InWebBrowserWidget;
 	NextURL = nil;
@@ -525,10 +575,34 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 			[self.WebView setOpaque : YES];
 		}
 
+		if (bEnableFloatingCloseButton)
+		{
+			CloseButton = MakeCloseButton();
+			[self.WebView addSubview : CloseButton];
+
+			TWeakPtr<SIOSWebBrowserWidget> WeakWebBrowserWidget = InWebBrowserWidget;
+			CloseButton.TapHandler = [^{
+				if (TSharedPtr<SIOSWebBrowserWidget> StrongWebBrowserWidget = WeakWebBrowserWidget.Pin())
+				{
+					StrongWebBrowserWidget->FloatingCloseButtonPressed();
+				}
+			} copy];
+		}
+
 		[theConfiguration release];
 		[self setDefaultVisibility];
 	});
 #endif
+}
+
+-(void)didRotate;
+{
+	dispatch_async(dispatch_get_main_queue(), ^ {
+		if (CloseButton)
+		{
+			[CloseButton setupLayout];
+		}
+	});
 }
 
 -(void)close;
@@ -540,13 +614,33 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 		[self.WebViewContainer removeFromSuperview];
 		[self.WebView removeFromSuperview];
 		
+		if (CloseButton)
+		{
+			[CloseButton release];
+		}
 		[WebView release];
 		[WebViewContainer release];
 
+		CloseButton = nil;
 		WebView = nil;
 		WebViewContainer = nil;
 	});
 #endif
+}
+
+-(void)showFloatingCloseButton:(BOOL)bShow setDraggable:(BOOL)bDraggable;
+{
+	dispatch_async(dispatch_get_main_queue(), ^
+	{
+		if (CloseButton)
+		{
+			[CloseButton showButton:bShow setDraggable: bDraggable];
+		}
+		else
+		{
+			UE_LOG(LogIOS, Warning, TEXT("[PlatformWebBrowser]: Close button not enabled in config. Add config for Engine:[Browser]bEnableFloatingCloseButton=true"));
+		}
+	});
 }
 
 -(void)dealloc;
@@ -557,6 +651,12 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 		WebView.navigationDelegate = nil;
 		[WebView release];
 		WebView = nil;
+	};
+
+	if (CloseButton)
+	{
+		[CloseButton release];
+		CloseButton = nil;
 	};
 
 	[WebViewContainer release];
@@ -585,6 +685,10 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 			{
 				bNeedsAddToView = false;
 				[[IOSAppDelegate GetDelegate].IOSView addSubview : WebViewContainer];
+				if (CloseButton != nil)
+				{
+					[CloseButton setupLayout];
+				}
 			}
 			else
 			{
@@ -1168,6 +1272,14 @@ void FWebBrowserWindow::SetParentWindow(TSharedPtr<SWindow> Window)
 	ParentWindow = Window;
 }
 
+void FWebBrowserWindow::ShowFloatingCloseButton(bool bShow, bool bDraggable)
+{
+	if (BrowserWidget)
+	{
+		BrowserWidget->ShowFloatingCloseButton(bShow, bDraggable);
+	}
+}
+
 void FWebBrowserWindow::ExecuteJavascript(const FString& Script)
 {
 	BrowserWidget->ExecuteJavascript(Script);
@@ -1220,4 +1332,11 @@ bool FWebBrowserWindow::IsVisible()
 	return bIsVisible;
 }
 
+void FWebBrowserWindow::FloatingCloseButtonPressed()
+{
+	if (OnFloatingCloseButtonPressed().IsBound())
+	{
+		OnFloatingCloseButtonPressed().Execute();
+	}
+}
 #endif

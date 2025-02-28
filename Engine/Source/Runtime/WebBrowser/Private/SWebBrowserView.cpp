@@ -93,6 +93,7 @@ void SWebBrowserView::Construct(const FArguments& InArgs, const TSharedPtr<IWebB
 	OnBeforePopup = InArgs._OnBeforePopup;
 	OnCreateWindow = InArgs._OnCreateWindow;
 	OnCloseWindow = InArgs._OnCloseWindow;
+	OnFloatingCloseButtonPressed = InArgs._OnFloatingCloseButtonPressed;
 	AddressBarUrl = FText::FromString(InArgs._InitialURL);
 	PopupMenuMethod = InArgs._PopupMenuMethod;
 	OnUnhandledKeyDown = InArgs._OnUnhandledKeyDown;
@@ -151,6 +152,11 @@ void SWebBrowserView::Construct(const FArguments& InArgs, const TSharedPtr<IWebB
 		if(OnCloseWindow.IsBound())
 		{
 			BrowserWindow->OnCloseWindow().BindSP(this, &SWebBrowserView::HandleCloseWindow);
+		}
+
+		if (OnFloatingCloseButtonPressed.IsBound())
+		{
+			BrowserWindow->OnFloatingCloseButtonPressed().BindSP(this, &SWebBrowserView::HandleFloatingCloseButtonPressed);
 		}
 
 		BrowserWindow->OnDocumentStateChanged().AddSP(this, &SWebBrowserView::HandleBrowserWindowDocumentStateChanged);
@@ -497,6 +503,11 @@ void SWebBrowserView::CloseBrowser()
 	BrowserWindow->CloseBrowser(true /*force*/, true /*block until closed*/);
 }
 
+void SWebBrowserView::ShowFloatingCloseButton(bool bShow, bool bDraggable)
+{
+	BrowserWindow->ShowFloatingCloseButton(bShow, bDraggable);
+}
+
 void SWebBrowserView::HandleToolTip(FString ToolTipText)
 {
 	if(ToolTipText.IsEmpty())
@@ -592,6 +603,14 @@ bool SWebBrowserView::HandleCloseWindow(const TWeakPtr<IWebBrowserWindow>& NewBr
 		return OnCloseWindow.Execute(NewBrowserWindow);
 	}
 	return false;
+}
+
+void SWebBrowserView::HandleFloatingCloseButtonPressed()
+{
+	if (OnFloatingCloseButtonPressed.IsBound())
+	{
+		OnFloatingCloseButtonPressed.Execute();
+	}
 }
 
 void SWebBrowserView::BindUObject(const FString& Name, UObject* Object, bool bIsPermanent)

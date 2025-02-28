@@ -6,6 +6,8 @@ import android.graphics.Bitmap;
 import android.graphics.Bitmap.Config;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;
 import android.opengl.EGLContext;
@@ -45,6 +47,10 @@ class WebViewPositionLayout extends ViewGroup
 	protected void onLayout(boolean changed, int left, int top, int right, int bottom)
 	{
 		webViewControl.webView.layout(webViewControl.curX,webViewControl.curY,webViewControl.curX+webViewControl.curW,webViewControl.curY+webViewControl.curH);
+		if (webViewControl.closeButton != null)
+		{
+			webViewControl.closeButton.layout(webViewControl.curX,webViewControl.curY,webViewControl.curX+webViewControl.curW,webViewControl.curY+webViewControl.curH);
+		}
 	}
 
 	private WebViewControl webViewControl;
@@ -82,7 +88,7 @@ class WebViewControl
 		public float VOffset;
 	}
 
-	public WebViewControl(long inNativePtr, int width, int height, boolean swizzlePixels, boolean vulkanRenderer, final boolean bEnableRemoteDebugging, final boolean bUseTransparency, final boolean bEnableDomStorage, final boolean bShouldUseBitmapRender, final String userAgentApplication)
+	public WebViewControl(long inNativePtr, int width, int height, boolean swizzlePixels, boolean vulkanRenderer, final boolean bEnableRemoteDebugging, final boolean bUseTransparency, final boolean bEnableDomStorage, final boolean bShouldUseBitmapRender, final String userAgentApplication, boolean bEnableFloatingCloseButton)
 	{
 		final WebViewControl w = this;
 
@@ -145,9 +151,15 @@ class WebViewControl
 
 				// Wrap the webview in a layout that will do absolute positioning for us
 				positionLayout = new WebViewPositionLayout(GameActivity.Get(), w);
-				ViewGroup.LayoutParams params = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.FILL_PARENT, ViewGroup.LayoutParams.FILL_PARENT);
+				ViewGroup.LayoutParams params = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
 
 				positionLayout.addView(webView, params);
+
+				if (bEnableFloatingCloseButton)
+				{
+					closeButton = new CloseButton(GameActivity.Get(), positionLayout, w);
+					closeButton.setElevation(webView.getElevation() + 0.1f);
+				}
 
 				bShown = false;
 				NextURL = null;
@@ -284,6 +296,25 @@ class WebViewControl
 			public void run()
 			{
 				webView.reload();
+			}
+		});
+	}
+
+	public void ShowFloatingCloseButton(boolean bShow, boolean bDraggable)
+	{
+		GameActivity.Get().runOnUiThread(new Runnable()
+		{
+			@Override
+			public void run()
+			{
+				if (closeButton == null)
+				{
+					GameActivity.Log.warn("Close button not enabled in config. Add config for Engine:[Browser]bEnableFloatingCloseButton=true");
+				}
+				else
+				{
+					closeButton.ShowFloatingCloseButton(bShow, bDraggable);
+				}
 			}
 		});
 	}
@@ -516,7 +547,7 @@ class WebViewControl
 					bShown = true;
 					
 					// add to the activitiy, on top of the SurfaceView
-					ViewGroup.LayoutParams params = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.FILL_PARENT, ViewGroup.LayoutParams.FILL_PARENT);			
+					ViewGroup.LayoutParams params = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);			
 					GameActivity.Get().addContentView(positionLayout, params);
 					if(!webView.IsAndroid3DBrowser && TargetBitmap == null)
 					{
@@ -612,6 +643,10 @@ class WebViewControl
 					{
 						parent.removeView(webView);
 					}
+					if (closeButton != null)
+					{
+						closeButton.destroy();
+					}
 					parent = (ViewGroup)positionLayout.getParent();
 					if (parent != null)
 					{
@@ -624,7 +659,8 @@ class WebViewControl
 		});
 	}
 
-	
+	public native void FloatingCloseButtonPressed();
+
 	// ======================================================================================
 	private boolean CreateBitmapRenderer()
 	{
@@ -1961,6 +1997,7 @@ class WebViewControl
 	}
 		
 	public GLWebView webView;
+	public CloseButton closeButton;
 	private WebViewPositionLayout positionLayout;
 	public int curX, curY, curW, curH;
 	private boolean bShown;
@@ -1970,4 +2007,201 @@ class WebViewControl
 	
 	// Address of the native SAndroidWebBrowserWidget object
 	private long nativePtr;
+
+	public class CloseButton extends View implements View.OnTouchListener {
+
+		private final static float CLICK_DRAG_TOLERANCE = 10;
+		final float Radius = 25f;
+		final float Size = 20f;
+		final float OutlineSize = 2f;
+		final float Margin = 18f; // dp
+		private final RectF ViewRect = new RectF();
+		private final Paint BackgroundPaint;
+		private final Paint CrossPaint;
+		private final Paint CrossOutlinePaint;
+		float RectWidth = 0f;
+		float SafeSpaceWidth = 0f;
+		float SafeSpaceHeight = 0f;
+		private float downRawX, downRawY;
+		private float downDisplacementX, downDisplacementY;
+		private float xDisplacement, yDisplacement;
+		private WebViewControl WebView;
+		private boolean bIsDraggable = false;
+
+		public CloseButton(Context context, ViewGroup parent, WebViewControl InWebView) {
+			super(context);
+
+			WebView = InWebView;
+			BackgroundPaint = new Paint();
+			BackgroundPaint.setColor(Color.argb(20, 20, 20, 20));
+			CrossPaint = new Paint();
+			CrossPaint.setColor(Color.WHITE);
+			CrossPaint.setStrokeWidth(5);
+			CrossOutlinePaint = new Paint();
+			CrossOutlinePaint.setColor(Color.BLACK);
+			CrossOutlinePaint.setStrokeWidth(10);
+			SafeSpaceWidth = pixelsFromDp(Margin);
+			SafeSpaceHeight = pixelsFromDp(Margin);
+
+			parent.addView(this, new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+			setOutlineProvider(null);
+			ShowFloatingCloseButton(false, false);
+			invalidate();
+		}
+
+		public void destroy() {
+			setOnTouchListener(null);
+			if (getParent() != null) {
+				((ViewGroup) getParent()).removeView(this);
+			}
+		}
+
+		public float pixelsFromDp(final float dp) {
+			return dp * getContext().getResources().getDisplayMetrics().density;
+		}
+
+		@Override
+		public void onSizeChanged(int Width, int Height, int OldWidth, int OldHeight) {
+			xDisplacement = 0;
+			yDisplacement = 0;
+			ViewRect.set(0, 0, Width, Height);
+			RectWidth = ViewRect.width();
+		}
+
+		public float GetOriginX()
+		{
+			return RectWidth - SafeSpaceWidth - 2 * Size + xDisplacement;
+		}
+
+		public float GetOriginY()
+		{
+			return SafeSpaceHeight + yDisplacement;
+		}
+		@Override
+		public void draw(Canvas Canvas) {
+			super.draw(Canvas);
+
+			// Draw background
+			//Canvas.drawCircle(RectWidth - SafeSpaceWidth, SafeSpaceHeight, Radius, BackgroundPaint);
+
+			// Draw cross
+			float originX = GetOriginX();
+			float originY = GetOriginY();
+
+			Canvas.drawLine(
+				originX - OutlineSize,
+				originY - OutlineSize,
+				originX + OutlineSize + Size * 2,
+				originY + OutlineSize + Size * 2,
+				CrossOutlinePaint);
+			Canvas.drawLine(
+				originX - OutlineSize,
+				originY + OutlineSize + Size * 2,
+				originX + OutlineSize + Size * 2,
+				originY - OutlineSize,
+				CrossOutlinePaint);
+			Canvas.drawLine(
+				originX,
+				originY,
+				originX + Size * 2,
+				originY + Size * 2,
+				CrossPaint);
+			Canvas.drawLine(
+				originX,
+				originY + Size * 2,
+				originX + Size * 2,
+				originY,
+				CrossPaint);
+
+			invalidate();
+		}
+
+		public void ShowFloatingCloseButton(boolean bShow, boolean bDraggable)
+		{
+			bIsDraggable = bDraggable;
+			if (bShow)
+			{
+				setOnTouchListener(this);
+				setVisibility(View.VISIBLE);
+			}
+			else
+			{
+				setOnTouchListener(null);
+				setVisibility(View.GONE);
+			}
+		}
+
+		public boolean IsTouchInside(float X, float Y) {
+			float originX = GetOriginX();
+			float originY = GetOriginY();
+
+			RectF rect = new RectF(
+				originX - Size * 0.5f,
+				originY - Size * 0.5f,
+				originX + Size * 2.5f,
+				originY + Size * 2.5f
+			);
+			int[] rawViewOrigin = new int[2];
+			getLocationOnScreen(rawViewOrigin);
+			return rect.contains(X - rawViewOrigin[0], Y - rawViewOrigin[1]);
+		}
+
+		@Override
+		public boolean onTouch(View view, MotionEvent motionEvent) {
+			boolean IsInside = IsTouchInside(motionEvent.getRawX(), motionEvent.getRawY());
+
+			switch (motionEvent.getAction()) {
+				case MotionEvent.ACTION_DOWN: {
+					//add the offset so we can drag again after a displacement
+					downRawX = motionEvent.getRawX() ;
+					downRawY = motionEvent.getRawY();
+
+					downDisplacementX = downRawX - xDisplacement;
+					downDisplacementY = downRawY - yDisplacement;
+
+					if (IsInside)
+					{
+						return true;
+					}
+					return false;
+				}
+				case MotionEvent.ACTION_MOVE: {
+					if (bIsDraggable)
+					{
+						float newXDisplacement = motionEvent.getRawX() - downDisplacementX;
+						float newYDisplacement = motionEvent.getRawY() - downDisplacementY;
+
+						int viewWidth = view.getWidth();
+						int viewHeight = view.getHeight();
+
+						xDisplacement = Math.max(-(viewWidth - 2 * SafeSpaceWidth - 2 * Size), Math.min(0, newXDisplacement));
+						yDisplacement = Math.max(0, Math.min(viewHeight - 2 * SafeSpaceHeight - 2 * Size, newYDisplacement));
+					}
+					return true;
+				}
+				case MotionEvent.ACTION_UP: {
+					float upRawX = motionEvent.getRawX();
+					float upRawY = motionEvent.getRawY();
+
+					float upDX = upRawX - downRawX;
+					float upDY = upRawY - downRawY;
+
+					if (Math.abs(upDX) < CLICK_DRAG_TOLERANCE && Math.abs(upDY) < CLICK_DRAG_TOLERANCE) { 
+						// A click
+						return performClick();
+					}
+
+					return true;
+				}
+			}
+			return false;
+		}
+
+		@Override
+		public boolean performClick() {
+			WebView.FloatingCloseButtonPressed();
+			return super.performClick();
+		}
+	}
 }

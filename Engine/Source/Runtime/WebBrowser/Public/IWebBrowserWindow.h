@@ -368,7 +368,13 @@ public:
 	*/
 	virtual void SetParentWindow(TSharedPtr<class SWindow> Window) = 0;
 
+	/**
+	* Shows floating button in the browser if supported by platform
+	*/
+	virtual void ShowFloatingCloseButton(bool bShow, bool bDraggable) = 0;
+
 	virtual void CheckTickActivity() {};
+
 public:
 
 	/** A delegate that is invoked when the loading state of a document changed. */
@@ -423,6 +429,10 @@ public:
 	/** A delegate that is invoked when closing created popup windows. */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnCloseWindow, const TWeakPtr<IWebBrowserWindow>& /*BrowserWindow*/)
 	virtual FOnCloseWindow& OnCloseWindow() = 0;
+
+	/** A delegate that is invoked when close is requested from the floating close button. */
+	DECLARE_DELEGATE(FOnFloatingCloseButtonPressed)
+	virtual FOnFloatingCloseButtonPressed& OnFloatingCloseButtonPressed() = 0;
 
 	/** A delegate that is invoked when the browser needs to show a popup menu. */
 	DECLARE_EVENT_OneParam(IWebBrowserWindow, FOnShowPopup, const FIntRect& /*PopupSize*/)

@@ -345,6 +345,11 @@ void FAndroidWebBrowserWindow::SetParentWindow(TSharedPtr<SWindow> Window)
 	ParentWindow = Window;
 }
 
+void FAndroidWebBrowserWindow::ShowFloatingCloseButton(bool bShow, bool bDraggable)
+{
+	BrowserWidget->ShowFloatingCloseButton(bShow, bDraggable);
+}
+
 void FAndroidWebBrowserWindow::ExecuteJavascript(const FString& Script)
 {
 	BrowserWidget->ExecuteJavascript(Script);
@@ -395,6 +400,14 @@ void FAndroidWebBrowserWindow::SetTickLastFrame()
 bool FAndroidWebBrowserWindow::IsVisible()
 {
 	return bIsVisible;
+}
+
+void FAndroidWebBrowserWindow::FloatingCloseButtonPressed()
+{
+	if (OnFloatingCloseButtonPressed().IsBound())
+	{
+		OnFloatingCloseButtonPressed().Execute();
+	}
 }
 
 #endif // USE_ANDROID_JNI

@@ -26,6 +26,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnCreateWindowDelegate, const TWeakPtr<
 DECLARE_DELEGATE_RetVal_OneParam(bool, FOnCloseWindowDelegate, const TWeakPtr<IWebBrowserWindow>&);
 DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<IToolTip>, FOnCreateToolTip, const FText&);
 DECLARE_DELEGATE_FourParams(FOnConsoleMessageDelegate, const FString& /*Message*/, const FString& /*Source*/, int32 /*Line*/, EWebBrowserConsoleLogSeverity /*Severity*/);
+DECLARE_DELEGATE(FOnFloatingCloseButtonPressedDelegate);
 
 #if WITH_CEF3
 typedef SViewport SWebBrowserWidget;
@@ -123,6 +124,9 @@ public:
 
 		/** Called when a browser window close event is detected */
 		SLATE_EVENT(FOnCloseWindowDelegate, OnCloseWindow)
+
+		/** Called when a browser window requests to close through the floating close button*/
+		SLATE_EVENT(FOnFloatingCloseButtonPressedDelegate, OnFloatingCloseButtonPressed)
 
 		/** Called before browser navigation. */
 		SLATE_EVENT(FOnBeforeBrowse, OnBeforeNavigation)
@@ -289,6 +293,9 @@ public:
 		Calling this is optional, CEF has object lifetime requirements that mean on shutdown you must destroy browsers before exit.*/
 	WEBBROWSER_API void CloseBrowser();
 
+	/** Shows floating close button.*/
+	WEBBROWSER_API void ShowFloatingCloseButton(bool bShow, bool bDraggable);
+
 private:
 
 	WEBBROWSER_API void SetupParentWindowHandlers();
@@ -330,6 +337,9 @@ private:
 	 * @return true if if the window close was handled, false otherwise.
 	 */
 	WEBBROWSER_API bool HandleCloseWindow(const TWeakPtr<IWebBrowserWindow>& BrowserWindow);
+
+	/** Callback for handling requests from floating close button */
+	WEBBROWSER_API void HandleFloatingCloseButtonPressed();
 
 	/** Callback for showing dialogs to the user */
 	WEBBROWSER_API EWebBrowserDialogEventResponse HandleShowDialog(const TWeakPtr<IWebBrowserDialog>& DialogParams);
@@ -416,6 +426,9 @@ private:
 
 	/** A delegate that is invoked when a window close event is detected */
 	FOnCloseWindowDelegate OnCloseWindow;
+
+	/** A delegate that is invoked when the floating close button is pressed */
+	FOnFloatingCloseButtonPressedDelegate OnFloatingCloseButtonPressed;
 
 	/** A delegate that is invoked prior to browser navigation */
 	FOnBeforeBrowse OnBeforeNavigation;

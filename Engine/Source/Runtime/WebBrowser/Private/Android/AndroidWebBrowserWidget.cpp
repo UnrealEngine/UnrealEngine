@@ -127,8 +127,11 @@ void SAndroidWebBrowserWidget::Construct(const FArguments& Args)
 	FIntPoint viewportSize = WebBrowserWindowPtr.Pin()->GetViewportSize();
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("SAndroidWebBrowserWidget::Construct viewport=%d x %d"), viewportSize.X, viewportSize.Y);
 
+	bool bEnableFloatingCloseButton = false;
+	GConfig->GetBool(TEXT("Browser"), TEXT("bEnableFloatingCloseButton"), bEnableFloatingCloseButton, GEngineIni);
+
 	JavaWebBrowser = MakeShared<FJavaAndroidWebBrowser, ESPMode::ThreadSafe>(false, FAndroidMisc::ShouldUseVulkan(), viewportSize.X, viewportSize.Y,
-		reinterpret_cast<jlong>(this), !(UE_BUILD_SHIPPING || UE_BUILD_TEST), Args._UseTransparency, bEnableDomStorage, bShouldUseBitmapRender, Args._UserAgentApplication);
+		reinterpret_cast<jlong>(this), !(UE_BUILD_SHIPPING || UE_BUILD_TEST), Args._UseTransparency, bEnableDomStorage, bShouldUseBitmapRender, Args._UserAgentApplication, bEnableFloatingCloseButton);
 
 	TextureSamplePool = new FWebBrowserTextureSamplePool();
 	WebBrowserTextureSamplesQueue = MakeShared<FWebBrowserTextureSampleQueue, ESPMode::ThreadSafe>();
@@ -504,6 +507,11 @@ void SAndroidWebBrowserWidget::Close()
 	WebBrowserWindowPtr.Reset();
 }
 
+void SAndroidWebBrowserWidget::ShowFloatingCloseButton(bool bShow, bool bDraggable)
+{
+	JavaWebBrowser->ShowFloatingCloseButton(bShow, bDraggable);
+}
+
 void SAndroidWebBrowserWidget::GoBack()
 {
 	JavaWebBrowser->GoBack();
@@ -843,7 +851,32 @@ void SAndroidWebBrowserWidget::HandleReceivedError(jint ErrorCode, jstring /* ig
 	}
 }
 
+void SAndroidWebBrowserWidget::FloatingCloseButtonPressed()
+{
+	if (WebBrowserWindowPtr.IsValid())
+	{
+		TSharedPtr<FAndroidWebBrowserWindow> BrowserWindow = WebBrowserWindowPtr.Pin();
+		if (BrowserWindow.IsValid())
+		{
+			FGraphEventRef OnRequestClose = FFunctionGraphTask::CreateAndDispatchWhenReady([&]()
+				{
+					BrowserWindow->FloatingCloseButtonPressed();
+				}, TStatId(), NULL, ENamedThreads::GameThread);
+			FTaskGraphInterface::Get().WaitUntilTaskCompletes(OnRequestClose);
+		}
+	}
+}
+
 // Native method implementations:
+
+JNI_METHOD void Java_com_epicgames_unreal_WebViewControl_FloatingCloseButtonPressed(JNIEnv* JEnv, jobject Client)
+{
+	TSharedPtr<SAndroidWebBrowserWidget> Widget = SAndroidWebBrowserWidget::GetWidgetPtr(JEnv, Client);
+	if (Widget.IsValid())
+	{
+		Widget->FloatingCloseButtonPressed();
+	}
+}
 
 JNI_METHOD jbyteArray Java_com_epicgames_unreal_WebViewControl_00024ViewClient_shouldInterceptRequestImpl(JNIEnv* JEnv, jobject Client, jstring JUrl)
 {

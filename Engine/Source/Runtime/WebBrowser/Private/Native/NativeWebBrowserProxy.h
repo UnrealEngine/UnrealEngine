@@ -70,6 +70,9 @@ public:
 	virtual void SetIsDisabled(bool bValue) override;
 	virtual TSharedPtr<SWindow> GetParentWindow() const override;
 	virtual void SetParentWindow(TSharedPtr<SWindow> Window) override;
+	virtual void ShowFloatingCloseButton(bool bShow, bool bDraggable) override
+	{		
+	}
 
 	// @todo: None of these are actually called at the moment.
 	DECLARE_DERIVED_EVENT(FNativeWebBrowserProxy, IWebBrowserWindow::FOnDocumentStateChanged, FOnDocumentStateChanged);
@@ -229,6 +232,9 @@ private:
 
 	/** Delegate for handling requests to close new windows that were created. */
 	FOnCloseWindow CloseWindowDelegate;
+
+	/** Delegate for handling requests to close from the webview floating close button. */
+	FOnFloatingCloseButtonPressed FloatingCloseButtonPressedDelegate;
 
 	/** Delegate for handling requests to show the popup menu. */
 	FOnShowPopup ShowPopupEvent;

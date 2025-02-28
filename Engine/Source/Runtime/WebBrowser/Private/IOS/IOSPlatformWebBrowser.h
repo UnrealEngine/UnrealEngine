@@ -27,6 +27,8 @@ class SWebBrowserView;
 * Wrapper to contain the UIWebView and implement its delegate functions
 */
 #if !PLATFORM_TVOS
+@class WebViewCloseButton;
+
 @interface IOSWebViewWrapper : NSObject <WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler>
 #else
 @interface IOSWebViewWrapper : NSObject
@@ -42,6 +44,7 @@ class SWebBrowserView;
 }
 #if !PLATFORM_TVOS
 @property(strong) WKWebView* WebView;
+@property(strong) WebViewCloseButton* CloseButton;
 @property(strong) UIView* WebViewContainer;
 #endif
 @property(copy) NSURL* NextURL;
@@ -49,8 +52,10 @@ class SWebBrowserView;
 @property CGRect DesiredFrame;
 
 -(void)create:(TSharedPtr<SIOSWebBrowserWidget>)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency
-supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMRT;
+supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMRT enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
+-(void)didRotate;
 -(void)close;
+-(void)showFloatingCloseButton:(BOOL)bShow setDraggable:(BOOL)bDraggable;
 -(void)dealloc;
 -(void)updateframe:(CGRect)InFrame;
 -(void)loadstring:(NSString*)InString dummyurl:(NSURL*)InURL;
@@ -153,6 +158,7 @@ public:
 	virtual void SetIsDisabled(bool bValue) override;
 	virtual TSharedPtr<SWindow> GetParentWindow() const override;
 	virtual void SetParentWindow(TSharedPtr<SWindow> Window) override;
+	virtual void ShowFloatingCloseButton(bool bShow, bool bDraggable) override;
 
 	// TODO: None of these events are actually called
 
@@ -204,6 +210,11 @@ public:
 	virtual FOnCloseWindow& OnCloseWindow() override
 	{
 		return CloseWindowDelegate;
+	}
+
+	virtual FOnFloatingCloseButtonPressed& OnFloatingCloseButtonPressed() override
+	{
+		return FloatingCloseButtonPressedDelegate;
 	}
 
 	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) override
@@ -302,6 +313,12 @@ public:
 	*/
 	bool IsVisible();
 
+	/**
+	* Webvew floating close button was pressed
+	*/
+	void FloatingCloseButtonPressed();
+
+
 	void SetTitle(const FString& InTitle)
 	{
 		Title = InTitle;
@@ -367,6 +384,9 @@ private:
 
 	/** Delegate for handling requests to close new windows that were created. */
 	FOnCloseWindow CloseWindowDelegate;
+
+	/** Delegate for handling requests to close from the webview floating close button. */
+	FOnFloatingCloseButtonPressed FloatingCloseButtonPressedDelegate;
 
 	/** Delegate for handling requests to show the popup menu. */
 	FOnShowPopup ShowPopupEvent;
