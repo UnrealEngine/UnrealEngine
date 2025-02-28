@@ -231,7 +231,7 @@ bool FPCGRuntimeGenScheduler::ShouldTick()
 	}
 
 	// We can stop ticking if there are no runtime gen components alive and there are no generated components that need cleaning up.
-	if (!bAnyRuntimeGenComponentsExist && GeneratedComponents.IsEmpty())
+	if (!bAnyRuntimeGenComponentsExist && GeneratedComponents.IsEmpty() && GeneratedComponentsToRemove.IsEmpty())
 	{
 		return false;
 	}
