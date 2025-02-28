@@ -152,10 +152,6 @@ namespace AutomationTool.Tasks
 			{
 				commandLine.Append(" -installed");
 			}
-			if (GlobalCommandLine.UTF8Output)
-			{
-				commandLine.AppendFormat(" -UTF8Output");
-			}
 
 			// Get the executable path
 			FileReference unrealPakExe;

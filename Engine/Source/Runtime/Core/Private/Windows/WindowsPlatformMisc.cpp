@@ -1270,8 +1270,9 @@ bool FWindowsPlatformMisc::IsRemoteSession()
 
 void FWindowsPlatformMisc::SetUTF8Output()
 {
-	CA_SUPPRESS(6031)
-	_setmode(_fileno(stdout), _O_U8TEXT);
+	// Unicode support requires the UTF-8 code page and the use of printf.
+	// Note that this impacts stdout whether or not a console is attached.
+	SetConsoleOutputCP(CP_UTF8);
 }
 
 void FWindowsPlatformMisc::LocalPrint(const TCHAR* Message)

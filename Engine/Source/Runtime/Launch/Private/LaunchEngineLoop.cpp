@@ -447,10 +447,11 @@ private:
 	#if PLATFORM_WINDOWS
 		if (bIsConsoleOutput)
 		{
-			return WriteLine<WIDECHAR>(V, Verbosity, Category, Time);
+			WriteLine<WIDECHAR>(V, Verbosity, Category, Time);
+			return;
 		}
 	#endif
-	#if PLATFORM_TCHAR_IS_UTF8CHAR || PLATFORM_TCHAR_IS_CHAR16
+	#if PLATFORM_WINDOWS || PLATFORM_TCHAR_IS_UTF8CHAR || PLATFORM_TCHAR_IS_CHAR16
 		WriteLine<UTF8CHAR>(V, Verbosity, Category, Time);
 	#else
 		WriteLine<WIDECHAR>(V, Verbosity, Category, Time);
@@ -640,10 +641,11 @@ private:
 	#if PLATFORM_WINDOWS
 		if (bIsConsoleOutput)
 		{
-			return WriteLine<WIDECHAR>(Object);
+			WriteLine<WIDECHAR>(Object);
+			return;
 		}
 	#endif
-	#if PLATFORM_TCHAR_IS_UTF8CHAR || PLATFORM_TCHAR_IS_CHAR16
+	#if PLATFORM_WINDOWS || PLATFORM_TCHAR_IS_UTF8CHAR || PLATFORM_TCHAR_IS_CHAR16
 		WriteLine<UTF8CHAR>(Object);
 	#else
 		WriteLine<WIDECHAR>(Object);
@@ -1973,10 +1975,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	FMemory::SetupTLSCachesOnCurrentThread();
 
-	if (FParse::Param(CmdLine, TEXT("UTF8Output")))
-	{
-		FPlatformMisc::SetUTF8Output();
-	}
+	FPlatformMisc::SetUTF8Output();
 
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(CmdLine, TEXT("IgnoreDebugger")))
@@ -2096,6 +2095,12 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		InitializeStdOutDevice();
 	}
 #endif
+
+	if (FParse::Param(CmdLine, TEXT("UTF8Output")))
+	{
+		// UE_DEPRECATED(5.6, "This comment exists to describe when -UTF8Output was deprecated and allow finding it in a search for UE 5.6 deprecations.")
+		UE_LOG(LogInit, Display, TEXT("Output is UTF-8 by default. Use of -UTF8Output on the command is deprecated and can be removed."));
+	}
 
 // If we are in Debug, Development, or Test/Shipping with ALLOW_PROFILEGPU... enabled, then automatically allow draw events.
 // Command lines allow disabling of draw events if WITH_PROGILEGPU is enabled. Test/Shipping on their own require explicit opt in.

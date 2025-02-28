@@ -329,7 +329,6 @@ namespace AutomationTool
 			);
 			if (GlobalCommandLine.UTF8Output)
 			{
-				Args += " -UTF8Output";
 				RunOptions |= ERunOptions.UTF8Output;
 			}
 			RunResult = Run(EditorExe, Args, Options: RunOptions, Identifier: Commandlet, SpewFilterCallback: SpewFilterCallback);
