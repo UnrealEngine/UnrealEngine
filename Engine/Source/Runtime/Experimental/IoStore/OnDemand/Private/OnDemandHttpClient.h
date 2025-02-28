@@ -46,6 +46,7 @@ struct FMultiEndpointHttpClientConfig
 	bool						bAllowChunkedTransfer = true;
 	/** Logging will be disabled if this is set to a nullptr, it is up to the calling system to assign a LogCategory */
 	const UE_LOG_CATEGORY_TYPE*	LogCategory = nullptr;
+	ELogVerbosity::Type			LogVerbosity = ELogVerbosity::Log;
 };
 
 struct FMultiEndpointHttpClientResponse
