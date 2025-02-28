@@ -2000,6 +2000,24 @@ bool URigVMEdGraphSchema::ArePinsCompatible(const UEdGraphPin* PinA, const UEdGr
 		}
 	}
 
+	if(PinA->PinType.ContainerType == EPinContainerType::None &&
+		PinB->PinType.ContainerType == EPinContainerType::None &&
+		PinA->PinType.PinCategory == UEdGraphSchema_K2::PC_Struct &&
+		PinB->PinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
+	{
+		if(const UScriptStruct* ScriptStructA = Cast<UScriptStruct>(PinA->PinType.PinSubCategoryObject))
+		{
+			if(const UScriptStruct* ScriptStructB = Cast<UScriptStruct>(PinB->PinType.PinSubCategoryObject))
+			{
+				if(ScriptStructA->IsChildOf(FRigVMExecutePin::StaticStruct()) &&
+					ScriptStructB->IsChildOf(FRigVMExecutePin::StaticStruct()))
+				{
+					return true;
+				}
+			}
+		}
+	}
+
 	if(GetDefault<UEdGraphSchema_K2>()->ArePinsCompatible(PinA, PinB, CallingContext, bIgnoreArray))
 	{
 		return true;
