@@ -147,6 +147,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Data Channel", AdvancedDisplay)
 	bool bUpdateDestinationDataEveryTick = true;
 
+	/**
+	 * If a system is ticking multiple times in a single frame (for example due to fixed tick delta time or because the user is scrubbing the desired time in the timeline),
+	 * it is usually not desirable to also write data channel entries for each subtick, as consumers reading on the next frame will potentially see a huge number of entries.
+	 *
+	 * When enabled, the emitter will only execute write functions on the last subtick of the frame.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Data Channel", AdvancedDisplay)
+	bool bOnlyWriteOnceOnSubticks = true;
+
 	/** The Data Channel to write to. */
 	UPROPERTY(EditAnywhere, Category = "Data Channel")
 	TObjectPtr<UNiagaraDataChannelAsset> Channel;

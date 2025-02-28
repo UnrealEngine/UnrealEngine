@@ -947,8 +947,7 @@ void UNiagaraComponent::TickComponent(float DeltaSeconds, enum ELevelTick TickTy
 					AgeDiff = DesiredAge - SystemInstanceController->GetAge();
 				}
 
-				FNiagaraSystemSimulation* SystemSim = SystemInstanceController->GetSoloSystemSimulation().Get();
-				if (SystemSim)
+				if (SystemInstanceController->GetSoloSystemSimulation().IsValid())
 				{
 					FGraphEventRef CompletionEvent = (GNiagaraAllowDesiredAgeAsync && ThisTickFunction && ThisTickFunction->IsCompletionHandleValid()) ? ThisTickFunction->GetCompletionHandle() : nullptr;
 
@@ -957,33 +956,10 @@ void UNiagaraComponent::TickComponent(float DeltaSeconds, enum ELevelTick TickTy
 					if (bLockDesiredAgeDeltaTimeToSeekDelta || AgeDiff > TickDelta)
 					{
 						// If we're locking the delta time to the seek delta, or we need to seek more than a frame, tick the simulation by the seek delta.
-						const bool bUseMaxSimTime = MaxSimTime > 0.0f;
-						const double EndMaxSimTime = bUseMaxSimTime ? FPlatformTime::Seconds() + MaxSimTime : 0.0f;
-
 						TicksToProcess = FMath::FloorToInt(AgeDiff / TickDelta);
 						CompletionEvent = TicksToProcess == 1 ? CompletionEvent : nullptr;
 
-						while ( TicksToProcess > 0 )
-						{
-							// Cannot do multiple tick off the game thread here without additional work. So we pass in null for the completion event which will force GT execution.
-							// If this becomes a perf problem I can add a new path for the tick code to handle multiple ticks.
-							SystemInstanceController->ManualTick(TickDelta, CompletionEvent);
-							if (IsComplete())
-							{
-								break;
-							}
-							--TicksToProcess;
-
-							// This limits the amount of time we will consume seeking forward
-							if ( bUseMaxSimTime )
-							{
-								const double CurrentTime = FPlatformTime::Seconds();
-								if ( CurrentTime >= EndMaxSimTime )
-								{
-									break;
-								}
-							}
-						}
+						SystemInstanceController->MultiTick(TicksToProcess, TickDelta, MaxSimTime, CompletionEvent);
 					}
 					else
 					{

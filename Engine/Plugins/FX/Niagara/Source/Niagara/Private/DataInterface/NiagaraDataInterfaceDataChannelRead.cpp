@@ -30,7 +30,6 @@
 #if WITH_EDITOR
 #include "INiagaraEditorOnlyDataUtlities.h"
 #include "Modules/ModuleManager.h"
-#include "NiagaraModule.h"
 #endif
 
 //////////////////////////////////////////////////////////////////////////
@@ -1158,7 +1157,8 @@ bool UNiagaraDataInterfaceDataChannelRead::Equals(const UNiagaraDataInterface* O
 			Channel == OtherTyped->Channel &&
 			bReadCurrentFrame == OtherTyped->bReadCurrentFrame &&
 			bUpdateSourceDataEveryTick == OtherTyped->bUpdateSourceDataEveryTick &&
-			bOverrideSpawnGroupToDataChannelIndex == OtherTyped->bOverrideSpawnGroupToDataChannelIndex)
+			bOverrideSpawnGroupToDataChannelIndex == OtherTyped->bOverrideSpawnGroupToDataChannelIndex &&
+			bOnlySpawnOnceOnSubticks == OtherTyped->bOnlySpawnOnceOnSubticks)
 		{
 			return true;
 		}
@@ -1183,7 +1183,8 @@ bool UNiagaraDataInterfaceDataChannelRead::CopyToInternal(UNiagaraDataInterface*
 		DestTyped->CompiledData = CompiledData;
 		DestTyped->bReadCurrentFrame = bReadCurrentFrame;
 		DestTyped->bUpdateSourceDataEveryTick = bUpdateSourceDataEveryTick;
-		DestTyped->bOverrideSpawnGroupToDataChannelIndex = bOverrideSpawnGroupToDataChannelIndex;		
+		DestTyped->bOverrideSpawnGroupToDataChannelIndex = bOverrideSpawnGroupToDataChannelIndex;
+		DestTyped->bOnlySpawnOnceOnSubticks = bOnlySpawnOnceOnSubticks;
 		return true;
 	}
 
@@ -1741,21 +1742,22 @@ void UNiagaraDataInterfaceDataChannelRead::SpawnConditional(FVectorVMExternalFun
 	FNDIVariadicInputHandler<16> VariadicInputs(Context, BindingInfo);//TODO: Make static / avoid allocation
 
 	const FNiagaraEmitterID EmitterID = InEmitterID.GetAndAdvance();
-	const int32 NumEmitters = SystemInstance->GetEmitters().Num();
 	FNiagaraEmitterInstance* EmitterInst = SystemInstance->GetEmitterByID(EmitterID);
 
 	FNiagaraDataChannelData* DataChannelData = InstData->DataChannelData.Get();
 
 	const bool bReadPrevFrame = bReadCurrentFrame == false || GNDCReadForcePrevFrame;
 	FNiagaraDataBuffer* Data = DataChannelData ? DataChannelData->GetCPUData(bReadPrevFrame) : nullptr;
-
-	const bool bSpawn = INiagaraModule::DataChannelsEnabled() && Data && Data->GetNumInstances() > 0 && EmitterInst && EmitterInst->IsActive() && InEnabled.GetAndAdvance();
+	const FNiagaraTickInfo& TickInfo = SystemInstance->GetSystemSimulation()->GetTickInfo();
+	bool bProcessCurrentTick = bOnlySpawnOnceOnSubticks ? TickInfo.TickNumber == TickInfo.TickCount - 1 : true;
+	
+	const bool bSpawn = INiagaraModule::DataChannelsEnabled() && Data && Data->GetNumInstances() > 0 && EmitterInst && EmitterInst->IsActive() && InEnabled.GetAndAdvance() && bProcessCurrentTick;
 	if(bSpawn)
 	{
 		FNDIRandomHelperFromStream RandHelper(Context);
 
-		ENDIDataChannelSpawnMode Mode = (ENDIDataChannelSpawnMode)InMode.GetAndAdvance();
-		ENiagaraConditionalOperator Op = (ENiagaraConditionalOperator)InOp.GetAndAdvance();
+		ENDIDataChannelSpawnMode Mode = static_cast<ENDIDataChannelSpawnMode>(InMode.GetAndAdvance());
+		ENiagaraConditionalOperator Op = static_cast<ENiagaraConditionalOperator>(InOp.GetAndAdvance());
 		int32 NumDataChannelInstances = Data->GetNumInstances();
 
 		//Is mode none or invalid?
@@ -1876,8 +1878,10 @@ void UNiagaraDataInterfaceDataChannelRead::SpawnDirect(FVectorVMExternalFunction
 
 	const bool bReadPrevFrame = bReadCurrentFrame == false || GNDCReadForcePrevFrame;
 	FNiagaraDataBuffer* Data = DataChannelData ? DataChannelData->GetCPUData(bReadPrevFrame) : nullptr;
-
-	const bool bApply = INiagaraModule::DataChannelsEnabled() && Data && Data->GetNumInstances() > 0 && EmitterInst && EmitterInst->IsActive() && InEnabled.GetAndAdvance();
+	const FNiagaraTickInfo& TickInfo = SystemInstance->GetSystemSimulation()->GetTickInfo();
+	bool bProcessCurrentTick = bOnlySpawnOnceOnSubticks ? TickInfo.TickNumber == TickInfo.TickCount - 1 : true;
+	
+	const bool bApply = INiagaraModule::DataChannelsEnabled() && Data && Data->GetNumInstances() > 0 && EmitterInst && EmitterInst->IsActive() && InEnabled.GetAndAdvance() && bProcessCurrentTick;
 	if (bApply)
 	{
 		FNDIRandomHelperFromStream RandHelper(Context);

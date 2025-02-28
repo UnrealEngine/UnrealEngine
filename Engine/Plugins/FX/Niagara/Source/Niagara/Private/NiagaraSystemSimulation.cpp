@@ -1112,6 +1112,48 @@ void FNiagaraSystemSimulation::Tick_GameThread(float DeltaSeconds, const FGraphE
 	}
 }
 
+void FNiagaraSystemSimulation::MultiTick_GameThread(int32 TicksToProcess, float DeltaSecondsPerTick, float MaxSimTime, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	if (DeltaSecondsPerTick <= 0 || TicksToProcess <= 0)
+	{
+		return;
+	}
+
+	TickInfo.UsesFixedTick = true;
+	TickInfo.EngineTick = TicksToProcess * DeltaSecondsPerTick;
+	TickInfo.SystemTick = DeltaSecondsPerTick;
+	TickInfo.TickCount = TicksToProcess;
+	TickInfo.TickNumber = -1;
+	TickInfo.TimeStepFraction = 0;
+	
+	const bool bUseMaxSimTime = MaxSimTime > 0.0f;
+	const double EndMaxSimTime = bUseMaxSimTime ? FPlatformTime::Seconds() + MaxSimTime : 0.0f;
+		
+	for (int i = 0; i < TicksToProcess; i++)
+	{
+		TickInfo.TickNumber = i;
+		TickInfo.TimeStepFraction = 1.0f * (i + 1) / TicksToProcess;
+
+		//TODO: allow passing in MyCompletionGraphEvent to tick off the game thread here
+		Tick_GameThread_Internal(DeltaSecondsPerTick, nullptr);
+
+		if (System->HasFixedTickDelta())
+		{
+			FixedDeltaTickAge += DeltaSecondsPerTick;
+		}
+
+		// This limits the amount of time we will consume seeking forward
+		if (bUseMaxSimTime)
+		{
+			const double CurrentTime = FPlatformTime::Seconds();
+			if ( CurrentTime >= EndMaxSimTime )
+			{
+				break;
+			}
+		}
+	}
+}
+
 void FNiagaraSystemSimulation::Tick_GameThread_Internal(float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	TArray<FNiagaraSystemInstance*>& SystemInstances = GetSystemInstances(ENiagaraSystemInstanceState::Running);

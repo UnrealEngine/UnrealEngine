@@ -126,6 +126,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Spawning", AdvancedDisplay)
 	bool bOverrideSpawnGroupToDataChannelIndex = false;
 
+	/**
+	 * If a system is ticking multiple times in a single frame (for example due to fixed tick delta time or because the user is scrubbing the desired time in the timeline),
+	 * it is usually not desirable to also spawn new particles every tick for the data channel entries, as the data channel itself doesn't change.
+	 *
+	 * When enabled, the emitter will only spawn particles on the last subtick of the frame.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Data Channel", AdvancedDisplay)
+	bool bOnlySpawnOnceOnSubticks = true;
+
 	//UObject Interface
 	NIAGARA_API virtual void PostInitProperties() override;
 	NIAGARA_API virtual void BeginDestroy() override;

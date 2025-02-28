@@ -14,9 +14,6 @@
 
 #include "NiagaraCompileHashVisitor.h"
 #include "ShaderCompilerCore.h"
-#include "SystemTextures.h"
-#include "RenderGraphUtils.h"
-#include "NiagaraModule.h"
 #include "NiagaraShaderParametersBuilder.h"
 
 #include "NiagaraDataChannel.h"
@@ -287,12 +284,16 @@ struct FNDIDataChannelWriteInstanceData
 	//Buffer we're currently writing into this frame.
 	FNiagaraDataBuffer* DestinationData = nullptr;
 
+	FNiagaraSystemInstance* Owner = nullptr;
+
 	~FNDIDataChannelWriteInstanceData()
 	{
 	}
 
 	bool Init(UNiagaraDataInterfaceDataChannelWrite* Interface, FNiagaraSystemInstance* Instance)
 	{
+		Owner = Instance;
+		
 		//In non test/shipping builds we gather and log and missing parameters that cause us to fail to find correct bindings.
 		TArray<FNiagaraVariableBase> MissingParams;
 
@@ -312,6 +313,7 @@ struct FNDIDataChannelWriteInstanceData
 		DynamicAllocationCount = 0;
 		AtomicNumInstances = 0;
 		DestinationData = nullptr;
+		Owner = Instance;
 		
 		LwcTile = Instance->GetLWCTile();
 		if (Interface->ShouldPublish())
@@ -762,6 +764,7 @@ bool UNiagaraDataInterfaceDataChannelWrite::Equals(const UNiagaraDataInterface* 
 			bPublishToCPU == OtherTyped->bPublishToCPU &&
 			bPublishToGPU == OtherTyped->bPublishToGPU &&
 			Channel == OtherTyped->Channel &&
+			bOnlyWriteOnceOnSubticks == OtherTyped->bOnlyWriteOnceOnSubticks &&
 			bUpdateDestinationDataEveryTick == OtherTyped->bUpdateDestinationDataEveryTick)
 		{
 			return true;
@@ -1090,6 +1093,7 @@ bool UNiagaraDataInterfaceDataChannelWrite::CopyToInternal(UNiagaraDataInterface
 		DestTyped->Channel = Channel;
 		DestTyped->CompiledData = CompiledData;
 		DestTyped->bUpdateDestinationDataEveryTick = bUpdateDestinationDataEveryTick;
+		DestTyped->bOnlyWriteOnceOnSubticks = bOnlyWriteOnceOnSubticks;
 		return true;
 	}
 
@@ -1188,9 +1192,15 @@ void UNiagaraDataInterfaceDataChannelWrite::Write(FVectorVMExternalFunctionConte
 	FNDIOutputParam<FNiagaraBool> OutSuccess(Context);
 
 	std::atomic<uint32>& AtomicNumInstances = InstData->AtomicNumInstances;
+	bool bProcessCurrentTick = true;
+	if (bOnlyWriteOnceOnSubticks && InstData->Owner)
+	{
+		const FNiagaraTickInfo& TickInfo = InstData->Owner->GetSystemSimulation()->GetTickInfo();
+		bProcessCurrentTick = TickInfo.TickNumber == TickInfo.TickCount - 1;
+	}
 
 	bool bAllFailedFallback = true;
-	if (InstData->DestinationData && BindingInfo && INiagaraModule::DataChannelsEnabled())
+	if (InstData->DestinationData && BindingInfo && INiagaraModule::DataChannelsEnabled() && bProcessCurrentTick)
 	{
 		if(FNiagaraDataBuffer* Data = InstData->DestinationData)
 		{			
@@ -1298,8 +1308,15 @@ void UNiagaraDataInterfaceDataChannelWrite::Append(FVectorVMExternalFunctionCont
 
 	std::atomic<uint32>& AtomicNumInstances = InstData->AtomicNumInstances;
 
+	bool bProcessCurrentTick = true;
+	if (bOnlyWriteOnceOnSubticks && InstData->Owner)
+	{
+		const FNiagaraTickInfo& TickInfo = InstData->Owner->GetSystemSimulation()->GetTickInfo();
+		bProcessCurrentTick = TickInfo.TickNumber == TickInfo.TickCount - 1;
+	}
+
 	bool bAllFailedFallback = true;
-	if (InstData->DestinationData && BindingInfo &&  INiagaraModule::DataChannelsEnabled())
+	if (InstData->DestinationData && BindingInfo && INiagaraModule::DataChannelsEnabled() && bProcessCurrentTick)
 	{
 		if(FNiagaraDataBuffer* Data = InstData->DestinationData)
 		{
