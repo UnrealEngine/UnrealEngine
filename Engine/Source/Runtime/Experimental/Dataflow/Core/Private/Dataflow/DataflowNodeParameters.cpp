@@ -91,6 +91,64 @@ namespace UE::Dataflow
 
 	//////////////////////////////////////////////////////////////////////
 
+	void FContext::SetThreaded(bool bValue)
+	{
+		if (bValue != IsThreaded())
+		{
+			if (bValue)
+			{
+				DataLock = MakeUnique<FCriticalSection>();
+			}
+			else
+			{
+				DataLock.Reset();
+			}
+		}
+	}
+
+	int32 FContext::GetKeys(TSet<FContextCacheKey>& InKeys) const
+	{ 
+		FScopedOptionalLock Lock(DataLock.Get());
+		return DataStore.GetKeys(InKeys);
+	}
+
+	void FContext::SetDataImpl(FContextCacheKey Key, TUniquePtr<FContextCacheElementBase>&& DataStoreEntry)
+	{
+		FScopedOptionalLock Lock(DataLock.Get());
+		if (IsThreaded())
+		{
+			// Threaded evaluation can only set an output once per context evaluation. Otherwise
+				// downstream nodes that are extracting the data will get corrupted store entries. 
+			const TUniquePtr<FContextCacheElementBase>* const CurrentData = DataStore.Find(Key);
+			if (!CurrentData || !(*CurrentData) || (*CurrentData)->GetTimestamp() < DataStoreEntry->GetTimestamp())
+			{
+				DataStore.Emplace(Key, MoveTemp(DataStoreEntry));
+			}
+		}
+		else
+		{
+			DataStore.Emplace(Key, MoveTemp(DataStoreEntry));
+		}
+	}
+
+	const TUniquePtr<FContextCacheElementBase>* FContext::GetDataImpl(FContextCacheKey Key) const
+	{
+		FScopedOptionalLock Lock(DataLock.Get());
+		return DataStore.Find(Key);
+	}
+
+	bool FContext::HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp) const
+	{
+		FScopedOptionalLock Lock(DataLock.Get());
+		return DataStore.Contains(Key) && DataStore[Key]->GetTimestamp() >= InTimestamp;
+	}
+
+	bool FContext::IsEmptyImpl() const
+	{
+		FScopedOptionalLock Lock(DataLock.Get());
+		return DataStore.IsEmpty();
+	}
+
 	FTimestamp FContext::GetTimestamp(FContextCacheKey Key) const
 	{
 		if (const TUniquePtr<FContextCacheElementBase>* const Cache = const_cast<FContext*>(this)->GetDataImpl(Key))
@@ -283,6 +341,27 @@ namespace UE::Dataflow
 		Context.PopFromCallstack(Connection);
 	}
 
+	void FContext::CheckIntrinsicInputs(const FDataflowOutput& Connection)
+	{
+#if WITH_EDITOR
+		//
+		// Check if all DataflowIntrinsic input(s) connected
+		// 
+		if (const FDataflowNode* Node = Connection.GetOwningNode())
+		{
+			TArray<FDataflowInput*> Inputs = Node->GetInputs();
+			for (const FDataflowInput* Input : Inputs)
+			{
+				if (Input && Input->IsRequired() && !Input->IsConnected())
+				{
+					const FString WarningMsg = FString::Printf(TEXT("Input %s must be connected"), *Input->GetName().ToString());
+					Warning(WarningMsg, Node);
+				}
+			}
+		}
+#endif // EDITOR_ONLY
+	}
+
 	void FContext::BeginContextEvaluation(const FDataflowNode * Node, const FDataflowOutput * Output)
 	{
 		if (Output)
@@ -307,17 +386,17 @@ namespace UE::Dataflow
 				//       The purpose of the node evaluation function is to evaluate outputs.
 				//       Therefore if a node has no outputs, then it shouldn't need any evaluation.
 
-				if (this->OnNodeBeginEvaluateMulticast.IsBound())
+				if (!IsThreaded() && OnNodeBeginEvaluateMulticast.IsBound())
 				{
-					this->OnNodeBeginEvaluateMulticast.Broadcast(Node, Output);
+					OnNodeBeginEvaluateMulticast.Broadcast(Node, Output);
 				}
 
 				UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowNode::Evaluate(): Node [%s], Output [nullptr], NodeTimestamp [%lu]"), *Node->GetName().ToString(), Node->GetTimestamp().Value);
 				Node->Evaluate(*this, nullptr);
 
-				if (this->OnNodeFinishEvaluateMulticast.IsBound())
+				if (!IsThreaded() && OnNodeFinishEvaluateMulticast.IsBound())
 				{
-					this->OnNodeFinishEvaluateMulticast.Broadcast(Node, Output);
+					OnNodeFinishEvaluateMulticast.Broadcast(Node, Output);
 				}
 			}
 		}
@@ -327,57 +406,32 @@ namespace UE::Dataflow
 		}
 	}
 
-	void FContextSingle::Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
+	void FContext::Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
 	{
 		BeginContextEvaluation(Node, Output);
 	}
 
-	bool FContextSingle::Evaluate(const FDataflowOutput& Connection)
+	bool FContext::Evaluate(const FDataflowOutput& Connection)
 	{
-#if WITH_EDITOR
-		//
-		// Check if all DataflowIntrinsic input(s) connected
-		// 
-		const FDataflowNode* Node = Connection.GetOwningNode();
-		TArray<FDataflowInput*> Inputs = Node->GetInputs();
-		for (FDataflowInput* Input : Inputs)
+		CheckIntrinsicInputs(Connection);
+
+		if (!IsThreaded() && OnNodeBeginEvaluateMulticast.IsBound())
 		{
-			if (Input->IsRequired() && Input->GetConnection() == nullptr)
-			{
-				const FString InputNameStr = Input->GetName().ToString();
-				const FString WarningMsg = FString::Printf(TEXT("Missing connection to required input : %s"), *InputNameStr);
-				this->Warning(WarningMsg, Node);
-			}
+			OnNodeBeginEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
 		}
 
-		UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FContextSingle::Evaluate(): Node [%s], Output [%s]"), *Connection.GetOwningNode()->GetName().ToString(), *Connection.GetName().ToString());
-#endif // EDITOR_ONLY
-
-		if (OnNodeBeginEvaluateMulticast.IsBound())
+		UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FContext::Evaluate(): Node [%s], Output [%s]"), *Connection.GetOwningNode()->GetName().ToString(), *Connection.GetName().ToString());
+		bool RetValue = false;
 		{
-			this->OnNodeBeginEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
+			FScopedOptionalLock Lock(IsThreaded() ? Connection.OutputLock.Get() : nullptr);
+			RetValue = Connection.EvaluateImpl(*this);
 		}
-
-		const bool RetValue = Connection.EvaluateImpl(*this);
-
-		if (OnNodeFinishEvaluateMulticast.IsBound())
+		if (!IsThreaded() && OnNodeFinishEvaluateMulticast.IsBound())
 		{
-			this->OnNodeFinishEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
+			OnNodeFinishEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
 		}
 
 		return !GetNumErrors() && RetValue;
-	}
-
-	void FContextThreaded::Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
-	{
-		BeginContextEvaluation(Node, Output);
-	}
-
-	bool FContextThreaded::Evaluate(const FDataflowOutput& Connection)
-	{
-		UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FContextThreaded::Evaluate(): Node [%s], Output [%s]"), *Connection.GetOwningNode()->GetName().ToString(), *Connection.GetName().ToString());
-		Connection.OutputLock->Lock(); ON_SCOPE_EXIT{ Connection.OutputLock->Unlock(); };
-		return Connection.EvaluateImpl(*this);
 	}
 
 	void FContextCache::Serialize(FArchive& Ar)
@@ -446,7 +500,7 @@ namespace UE::Dataflow
 					NewElement->NodeGuid = NodeGuid;
 					NewElement->NodeHash = NodeHash;
 					NewElement->Timestamp = Timestamp;
-					this->Add(InKey, TUniquePtr<FContextCacheElementBase>(NewElement));
+					Add(InKey, TUniquePtr<FContextCacheElementBase>(NewElement));
 				}
 				DATAFLOW_OPTIONAL_BLOCK_READ_ELSE()
 				{

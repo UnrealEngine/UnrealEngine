@@ -84,6 +84,42 @@ namespace UE::Dataflow
 	};
 
 	//////////////////////////////////////////////////////////////////////////////////
+	class FScopedOptionalLock final
+	{
+	public:
+		UE_NODISCARD_CTOR explicit FScopedOptionalLock(FCriticalSection* InCriticalSection)
+			: CriticalSection(InCriticalSection)
+		{
+			if (CriticalSection)
+			{
+				CriticalSection->Lock();
+			}
+		}
+
+		~FScopedOptionalLock()
+		{
+			Unlock();
+		}
+
+		void Unlock()
+		{
+			if (CriticalSection)
+			{
+				CriticalSection->Unlock();
+				CriticalSection = nullptr;
+			}
+		}
+
+	private:
+		FScopedOptionalLock() = delete;
+		FScopedOptionalLock(const FScopedOptionalLock& InScopeLock) = delete;
+		FScopedOptionalLock& operator=(const FScopedOptionalLock& InScopeLock) = delete;
+
+	private:
+		FCriticalSection* CriticalSection;
+	};
+
+	//////////////////////////////////////////////////////////////////////////////////
 
 	/*
 	* Dataflow context base class
@@ -98,6 +134,7 @@ namespace UE::Dataflow
 		FContext& operator=(const FContext&) = delete;
 
 		FContextCache DataStore;
+		TUniquePtr<FCriticalSection> DataLock;
 
 	public:
 		FContext() = default;
@@ -108,8 +145,6 @@ namespace UE::Dataflow
 		virtual bool IsA(FName InType) const { return InType==StaticType(); }
 
 		virtual FName GetType() const { return FContext::StaticType(); }
-
-		virtual int32 GetKeys(TSet<FContextCacheKey>& InKeys) const { return DataStore.GetKeys(InKeys); }
 
 		template<class T>
 		const T* AsType() const
@@ -131,8 +166,18 @@ namespace UE::Dataflow
 			return nullptr;
 		}
 
-		virtual void SetDataImpl(FContextCacheKey Key, TUniquePtr<FContextCacheElementBase>&& DataStoreEntry) = 0;
-		
+		DATAFLOWCORE_API bool IsThreaded() const { return DataLock.IsValid(); }
+		DATAFLOWCORE_API void SetThreaded(bool bValue);
+
+		DATAFLOWCORE_API virtual void SetDataImpl(FContextCacheKey Key, TUniquePtr<FContextCacheElementBase>&& DataStoreEntry);
+		DATAFLOWCORE_API virtual const TUniquePtr<FContextCacheElementBase>* GetDataImpl(FContextCacheKey Key) const;
+		DATAFLOWCORE_API virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) const;
+		DATAFLOWCORE_API virtual bool IsEmptyImpl() const;
+		DATAFLOWCORE_API virtual int32 GetKeys(TSet<FContextCacheKey>& InKeys) const;
+
+		DATAFLOWCORE_API virtual void Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
+		DATAFLOWCORE_API virtual bool Evaluate(const FDataflowOutput& Connection);
+
 		template<typename T>
 		void SetData(FContextCacheKey InKey, const FProperty* InProperty, T&& InValue, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp)
 		{
@@ -187,8 +232,6 @@ namespace UE::Dataflow
 			SetDataImpl(InKey, MoveTemp(CacheNullElement));
 		}
 
-		virtual const TUniquePtr<FContextCacheElementBase>* GetDataImpl(FContextCacheKey Key) const = 0;
-
 		template<class T>
 		const T& GetData(FContextCacheKey Key, const FProperty* InProperty, const T& Default = T()) const
 		{
@@ -208,15 +251,11 @@ namespace UE::Dataflow
 			return nullptr;
 		}
 
-		virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) const = 0;
-		
 		bool HasData(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) const
 		{
 			FContextCacheKey IntKey = (FContextCacheKey)Key;
 			return HasDataImpl(Key, InTimestamp);
 		}
-
-		virtual bool IsEmptyImpl() const = 0;
 
 		bool IsEmpty() const
 		{
@@ -242,9 +281,6 @@ namespace UE::Dataflow
 		// End - IContextCacheStore
 
 		DATAFLOWCORE_API FTimestamp GetTimestamp(FContextCacheKey Key) const;
-
-		virtual void Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output) = 0;
-		virtual bool Evaluate(const FDataflowOutput& Connection) = 0;
 
 		DATAFLOWCORE_API void PushToCallstack(const FDataflowConnection* Connection);
 		DATAFLOWCORE_API void PopFromCallstack(const FDataflowConnection* Connection);
@@ -288,6 +324,9 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API void BeginContextEvaluation(const FDataflowNode* Node, const FDataflowOutput* Output);
 
 	private:
+
+		void CheckIntrinsicInputs(const FDataflowOutput& Connection);
+
 #if DATAFLOW_EDITOR_EVALUATION
 		FContextCallstack Callstack;
 		FContextPerfData PerfData;
@@ -320,87 +359,20 @@ namespace UE::Dataflow
 
 	class FContextSingle : public FContext
 	{
-
 	public:
 		DATAFLOW_CONTEXT_INTERNAL(FContext, FContextSingle);
-
-		FContextSingle() = default;
-
-		virtual void SetDataImpl(FContextCacheKey Key, TUniquePtr<FContextCacheElementBase>&& DataStoreEntry) override
-		{
-			DataStore.Emplace(Key, MoveTemp(DataStoreEntry));
-		}
-
-		virtual const TUniquePtr<FContextCacheElementBase>* GetDataImpl(FContextCacheKey Key) const override
-		{
-			return DataStore.Find(Key);
-		}
-
-		virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) const override
-		{
-			return DataStore.Contains(Key) && (DataStore[Key]->GetTimestamp() >= InTimestamp);
-		}
-
-		virtual bool IsEmptyImpl() const override
-		{
-			return DataStore.IsEmpty();
-		}
-
-		DATAFLOWCORE_API virtual void Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output) override;
-		DATAFLOWCORE_API virtual bool Evaluate(const FDataflowOutput& Connection) override;
-
 	};
 	
 	class FContextThreaded : public FContext
 	{
-		TSharedPtr<FCriticalSection> CacheLock;
-
 	public:
 		DATAFLOW_CONTEXT_INTERNAL(FContext, FContextThreaded);
-
 
 		FContextThreaded()
 			: FContext()
 		{
-			CacheLock = MakeShared<FCriticalSection>();
+			SetThreaded(true);
 		}
-
-		virtual void SetDataImpl(FContextCacheKey Key, TUniquePtr<FContextCacheElementBase>&& DataStoreEntry) override
-		{
-			CacheLock->Lock(); ON_SCOPE_EXIT { CacheLock->Unlock(); };
-			
-
-			// Threaded evaluation can only set an output once per context evaluation. Otherwise
-			// downstream nodes that are extracting the data will get currupted store entries. 
-			TUniquePtr<FContextCacheElementBase>* CurrentData = DataStore.Find(Key);
-			if (!CurrentData || !(*CurrentData) || (*CurrentData)->GetTimestamp() < DataStoreEntry->GetTimestamp())
-			{
-				DataStore.Emplace(Key, MoveTemp(DataStoreEntry));
-			}
-		}
-
-		virtual const TUniquePtr<FContextCacheElementBase>* GetDataImpl(FContextCacheKey Key) const override
-		{
-			CacheLock->Lock(); ON_SCOPE_EXIT { CacheLock->Unlock(); };
-			
-			return DataStore.Find(Key);
-		}
-
-		virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) const override
-		{
-			CacheLock->Lock(); ON_SCOPE_EXIT { CacheLock->Unlock(); };
-			
-			return DataStore.Contains(Key) && DataStore[Key]->GetTimestamp() >= InTimestamp;
-		}
-
-		virtual bool IsEmptyImpl() const override
-		{
-			return DataStore.IsEmpty();
-		}
-
-		DATAFLOWCORE_API virtual void Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output) override;
-		DATAFLOWCORE_API virtual bool Evaluate(const FDataflowOutput& Connection) override;
-
 	};
 }
 
