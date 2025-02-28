@@ -40,10 +40,10 @@ public:
 
 	/**
 	 * Construct 3D hash grid
-	 * @param cellSize size of grid cells
+	 * @param CellSize size of grid cells. Clamped to at least a small tolerance size.
 	 * @param InvalidValue this value will be returned by queries if no valid result is found (e.g. bounded-distance query)
 	 */
-	TPointHashGrid3(RealType cellSize, PointDataType InvalidValue) : Indexer(cellSize), InvalidValue(InvalidValue)
+	TPointHashGrid3(RealType CellSize, PointDataType InvalidValue) : Indexer(FMath::Max(TMathUtil<RealType>::ZeroTolerance, CellSize)), InvalidValue(InvalidValue)
 	{
 	}
 
@@ -58,12 +58,12 @@ public:
 
 	/**
 	 * Remove all entries in the underlying hash map, without resizing or releasing any allocations, and reset the cell size.
-	 * @param NewCellSize The size of grid cells
+	 * @param NewCellSize The size of grid cells. Clamped to at least a small tolerance size.
 	 */
 	void Reset(RealType NewCellSize)
 	{
 		Hash.Reset();
-		Indexer.CellSize = NewCellSize;
+		Indexer.CellSize = FMath::Max(TMathUtil<RealType>::ZeroTolerance, NewCellSize);
 	}
 
 	/** Invalid grid value */
@@ -346,7 +346,7 @@ public:
 							continue;
 						}
 						RealType DistSq = DistanceSqFunc(Value);
-						if (DistSq < RadiusSquared)
+						if (DistSq <= RadiusSquared)
 						{
 							if (!ProcessPointFunc(Value, DistSq))
 							{

@@ -26,11 +26,12 @@ struct TScaleGridIndexer3
 
 	TScaleGridIndexer3() : CellSize((RealType)1) 
 	{
-		ensure(CellSize >= TMathUtil<RealType>::ZeroTolerance);
 	}
 	
-	TScaleGridIndexer3(RealType CellSize) : CellSize(CellSize) 
+	TScaleGridIndexer3(RealType CellSize) : CellSize(CellSize)
 	{
+		// Note a very small cell size is likely to overflow the integer grid coordinates
+		ensure(CellSize >= TMathUtil<RealType>::ZeroTolerance);
 	}
 
 	/** Convert real-valued point to integer grid coordinates */
@@ -67,7 +68,6 @@ struct TShiftGridIndexer3
 	TShiftGridIndexer3() 
 		: CellSize((RealType)1), Origin(TVector<RealType>::Zero())
 	{
-		ensure(CellSize >= TMathUtil<RealType>::ZeroTolerance);
 	}
 
 	TShiftGridIndexer3(const TVector<RealType>& origin, RealType cellSize)
