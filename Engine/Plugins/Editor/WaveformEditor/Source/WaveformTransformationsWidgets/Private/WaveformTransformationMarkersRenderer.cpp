@@ -217,7 +217,7 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 	LoopPoints.Empty();
 	for (TPair<uint32, FSoundWaveCuePoint>& Pair : CuePointMap)
 	{
-		if (Pair.Value.FrameLength > 0)
+		if (Pair.Value.IsLoopRegion())
 		{
 			LoopPoints.Add(MoveTemp(Pair.Value));
 		}

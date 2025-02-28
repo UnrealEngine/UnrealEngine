@@ -86,7 +86,7 @@ struct FSoundWaveCuePoint
 private:
 	// intentionally kept private.
 	// only USoundFactory should modify this value on import
-	UPROPERTY(Category = Info, VisibleAnywhere)
+	UPROPERTY(Category = Info, EditAnywhere)
 	bool bIsLoopRegion = false;
 };
 
