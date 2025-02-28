@@ -30,8 +30,9 @@ void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 		InComponent->InvalidateCachedBounds();
 		InComponent->UpdateBounds();
 
-		// Send updated transforms to the renderer
+		// Send updated transforms & bounds to the renderer
 		InComponent->SendRenderDynamicData_Concurrent();
+		InComponent->SendRenderTransform_Concurrent();
 
 		if (InComponent->bHasSocketAttachments)
 		{
