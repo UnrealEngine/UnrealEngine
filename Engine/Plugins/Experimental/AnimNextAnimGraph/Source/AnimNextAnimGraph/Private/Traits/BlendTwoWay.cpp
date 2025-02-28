@@ -49,46 +49,60 @@ namespace UE::AnimNext
 		TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
 		Binding.GetStackInterface(ContinuousBlendTrait);
 
+		const bool bAlwaysUpdateChildren = SharedData->GetbAlwaysUpdateChildren(Binding);
+		const bool bResetChildOnActivation = SharedData->GetbResetChildOnActivation(Binding);
+
 		const float BlendWeightB = ContinuousBlendTrait.GetBlendWeight(Context, 1);
-		if (!FAnimWeight::IsFullWeight(BlendWeightB))
+
+		const bool bIsChildARelevant = !FAnimWeight::IsFullWeight(BlendWeightB);
+		const bool bIsChildBRelevant = FAnimWeight::IsRelevant(BlendWeightB);
+
+		const bool bIsChildANeeded = bAlwaysUpdateChildren || bIsChildARelevant;
+		const bool bIsChildBNeeded = bAlwaysUpdateChildren || bIsChildBRelevant;
+
+		InstanceData->bIsChildANewlyRelevant = false;
+		InstanceData->bIsChildBNewlyRelevant = false;
+
+		if (bIsChildANeeded)
 		{
 			if (!InstanceData->ChildA.IsValid())
 			{
 				// We need to blend a child that isn't instanced yet, allocate it
 				InstanceData->ChildA = Context.AllocateNodeInstance(Binding, SharedData->ChildA);
+				InstanceData->bIsChildANewlyRelevant = true;
 			}
-			else
+			else if (bResetChildOnActivation && bIsChildARelevant && !InstanceData->bWasChildARelevant)
 			{
-				InstanceData->bWasChildARelevant = true;
-			}
-
-			if (!FAnimWeight::IsRelevant(BlendWeightB))
-			{
-				// We no longer need this child, release it
-				InstanceData->ChildB.Reset();
-				InstanceData->bWasChildBRelevant = false;
+				InstanceData->bIsChildANewlyRelevant = true;
 			}
 		}
+		else
+		{
+			// We no longer need this child, release it
+			InstanceData->ChildA.Reset();
+		}
 
-		if (FAnimWeight::IsRelevant(BlendWeightB))
+		if (bIsChildBNeeded)
 		{
 			if (!InstanceData->ChildB.IsValid())
 			{
 				// We need to blend a child that isn't instanced yet, allocate it
 				InstanceData->ChildB = Context.AllocateNodeInstance(Binding, SharedData->ChildB);
+				InstanceData->bIsChildBNewlyRelevant = true;
 			}
-			else
+			else if (bResetChildOnActivation && bIsChildBRelevant && !InstanceData->bWasChildBRelevant)
 			{
-				InstanceData->bWasChildBRelevant = true;
-			}
-
-			if (FAnimWeight::IsFullWeight(BlendWeightB))
-			{
-				// We no longer need this child, release it
-				InstanceData->ChildA.Reset();
-				InstanceData->bWasChildARelevant = false;
+				InstanceData->bIsChildBNewlyRelevant = true;
 			}
 		}
+		else
+		{
+			// We no longer need this child, release it
+			InstanceData->ChildB.Reset();
+		}
+
+		InstanceData->bWasChildARelevant = bIsChildARelevant;
+		InstanceData->bWasChildBRelevant = bIsChildBRelevant;
 	}
 
 	void FBlendTwoWayTrait::QueueChildrenForTraversal(FUpdateTraversalContext& Context, const TTraitBinding<IUpdateTraversal>& Binding, const FTraitUpdateState& TraitState, FUpdateTraversalQueue& TraversalQueue) const
@@ -102,12 +116,12 @@ namespace UE::AnimNext
 		if (InstanceData->ChildA.IsValid())
 		{
 			const float BlendWeightA = 1.0f - BlendWeightB;
-			TraversalQueue.Push(InstanceData->ChildA, TraitState.WithWeight(BlendWeightA).AsNewlyRelevant(!InstanceData->bWasChildARelevant));
+			TraversalQueue.Push(InstanceData->ChildA, TraitState.WithWeight(BlendWeightA).AsNewlyRelevant(InstanceData->bIsChildANewlyRelevant));
 		}
 
 		if (InstanceData->ChildB.IsValid())
 		{
-			TraversalQueue.Push(InstanceData->ChildB, TraitState.WithWeight(BlendWeightB).AsNewlyRelevant(!InstanceData->bWasChildBRelevant));
+			TraversalQueue.Push(InstanceData->ChildB, TraitState.WithWeight(BlendWeightB).AsNewlyRelevant(InstanceData->bIsChildBNewlyRelevant));
 		}
 	}
 
