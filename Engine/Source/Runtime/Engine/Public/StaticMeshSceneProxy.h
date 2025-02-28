@@ -20,6 +20,9 @@ struct FStaticMeshVertexFactories;
 using FStaticMeshVertexFactoriesArray = TArray<FStaticMeshVertexFactories>;
 struct FStaticMeshSceneProxyDesc;
 class FTextureResource;
+enum class EPSOPrecachePriority : uint8;
+
+ENGINE_API EPSOPrecachePriority GetStaticMeshComponentBoostPSOPrecachePriority();
 
 /**
  * A static mesh component scene proxy.
