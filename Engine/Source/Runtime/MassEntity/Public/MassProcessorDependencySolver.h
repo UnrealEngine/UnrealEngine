@@ -83,7 +83,6 @@ struct MASSENTITY_API FMassExecutionRequirements
 
 struct FMassProcessorDependencySolver
 {
-private:
 	struct FNode
 	{
 		FNode(const FName InName, UMassProcessor* InProcessor, const int32 InNodeIndex = INDEX_NONE) 
@@ -91,7 +90,11 @@ private:
 		{}
 
 		bool IsGroup() const { return Processor == nullptr; }
-		void IncreaseWaitingNodesCount(TArrayView<FNode> InAllNodes);
+		/**
+		 * @return `true` when everything's fine, `false` when cycles have been encountered. If that
+		 *	happens `OutCycleIndices` gets filled with the relevant node indices.
+		 */
+		bool IncreaseWaitingNodesCount(TArrayView<FNode> InAllNodes, const int32 IterationsLimit, TArray<int32>& OutCycleIndices);
 
 		FName Name = TEXT("");
 		UMassProcessor* Processor = nullptr;
@@ -112,6 +115,7 @@ private:
 		TArray<FMassArchetypeHandle> ValidArchetypes;
 	};
 
+private:
 	struct FResourceUsage
 	{
 		FResourceUsage(const TArray<FNode>& InAllNodes);
@@ -198,7 +202,7 @@ protected:
 	void GatherSubsystemInformation(const UE::Mass::FTypeManager& TypeManager);
 	
 	TArrayView<UMassProcessor* const> Processors;
-	bool bAnyCyclesDetected = false;
+
 	/**
 	 * indicates whether we're generating processor order to be run in single-threaded or multithreaded environment (usually
 	 * this means Dedicated Server vs Any other configuration). In Single-Threaded mode we can skip a bunch of expensive,
