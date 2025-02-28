@@ -1513,7 +1513,25 @@ private:
 	private :
 
 #if WITH_EDITORONLY_DATA
-		void ComputeVMCompilationId_EmitterShared(FNiagaraVMExecutableDataId& Id, const FVersionedNiagaraEmitter& Emitter, ENiagaraRendererSourceDataMode InSourceMode) const;
+	void ComputeVMCompilationId_EmitterShared(FNiagaraVMExecutableDataId& Id, const FVersionedNiagaraEmitter& Emitter, ENiagaraRendererSourceDataMode InSourceMode) const;
+
+	// These data interfaces are populated via InvalidateAndEmptyDefaultDataInterfaces().  This helps avoid naming conflicts of the DataInterfaces stored within
+	// CachedDefaultDataInterfaces.  When we are updating the compiled data we end up creating new DataInterfaces but we want to ensure that they are deterministically
+	// named, and simply having the original DI become unreferenced leaves us in a state where a non-deterministic GC during the cook process could free the DI, but
+	// is not guaranteed.  We resolve this by renaming our invalidated DI, thus creating room for the newly created DI to be named properly.  The last caveat is that
+	// we have to be careful about when we rename the DI as the package containing the DI may get reloaded, which would recreate the DI (with the original name) leaving
+	// us, once again, in a state where the named slot is taken.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UNiagaraDataInterface>> DataInterfacesPendingInvalidation;
+
+	enum EDataInterfaceInvalidationMode
+	{
+		QueueInvaliation,	// data interfaces will be queued up to invalidate in the future
+		ProcessInvaliation, // immediately invalidates any new or previously queued data interfaces
+	};
+
+	// Empties CachedDefaultDataInterfaces and moves the referenced DI to DataInterfacesPendingInvalidation.
+	void InvalidateAndEmptyDefaultDataInterfaces(int32 SlackCount, EDataInterfaceInvalidationMode InvalidationMode);
 #endif
 };
 

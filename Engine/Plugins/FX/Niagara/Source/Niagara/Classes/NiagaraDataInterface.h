@@ -579,7 +579,7 @@ public:
 #if WITH_EDITOR
 	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
-	NIAGARA_API virtual void Serialize(FStructuredArchive::FRecord Record) override;
+	NIAGARA_API virtual void PostLoad() override;
 	// UObject Interface END
 
 #if WITH_EDITOR

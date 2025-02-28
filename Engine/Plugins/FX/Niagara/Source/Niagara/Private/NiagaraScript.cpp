@@ -1587,6 +1587,49 @@ void UNiagaraScript::ComputeVMCompilationId_EmitterShared(FNiagaraVMExecutableDa
 	Id.AdditionalVariables.Sort([](const FNiagaraVariableBase& A, const FNiagaraVariableBase& B) { return A.GetName().LexicalLess(B.GetName()); });
 }
 
+void UNiagaraScript::InvalidateAndEmptyDefaultDataInterfaces(int32 SlackCount, EDataInterfaceInvalidationMode InvalidationMode)
+{
+	DataInterfacesPendingInvalidation.Reserve(DataInterfacesPendingInvalidation.Num() + CachedDefaultDataInterfaces.Num());
+
+	for (FNiagaraScriptDataInterfaceInfo& DefaultDataInterface : CachedDefaultDataInterfaces)
+	{
+		if (DefaultDataInterface.DataInterface)
+		{
+			if (DefaultDataInterface.DataInterface->GetOuter() == this)
+			{
+				DataInterfacesPendingInvalidation.Add(DefaultDataInterface.DataInterface);
+			}
+		}
+	}
+
+	CachedDefaultDataInterfaces.Empty(SlackCount);
+
+	if (InvalidationMode == EDataInterfaceInvalidationMode::ProcessInvaliation)
+	{
+		const ERenameFlags RenameFlags = REN_NonTransactional | REN_DoNotDirty;
+
+		for (UNiagaraDataInterface* DataInterface : DataInterfacesPendingInvalidation)
+		{
+			const FName OrigName = DataInterface->GetFName();
+
+			FNameBuilder InvalidatedName;
+			InvalidatedName << TEXT("Invalidated_");
+			OrigName.AppendString(InvalidatedName);
+
+			FName NewName(InvalidatedName.ToView());
+
+			while (!DataInterface->Rename(*NewName.ToString(), nullptr, (RenameFlags | REN_Test)))
+			{
+				NewName.SetNumber(NewName.GetNumber() + 1);
+			}
+
+			DataInterface->Rename(*NewName.ToString(), nullptr, RenameFlags);
+		}
+
+		DataInterfacesPendingInvalidation.Reset();
+	}
+}
+
 #endif
 
 bool UNiagaraScript::ContainsUsage(ENiagaraScriptUsage InUsage) const
@@ -3064,8 +3107,7 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 	}
 
 	ResolveParameterCollectionReferences();
-
-	CachedDefaultDataInterfaces.Empty(CachedScriptVM.DataInterfaceInfo.Num());
+	InvalidateAndEmptyDefaultDataInterfaces(CachedScriptVM.DataInterfaceInfo.Num(), EDataInterfaceInvalidationMode::ProcessInvaliation);
 	ResolvedDataInterfaces.Empty();
 	for (const FNiagaraScriptDataInterfaceCompileInfo& Info : CachedScriptVM.DataInterfaceInfo)
 	{
@@ -4229,7 +4271,7 @@ bool UNiagaraScript::SynchronizeExecutablesWithCompilation(const UNiagaraScript*
 		CachedScriptVM.OptimizationTask.State = nullptr;
 		CachedParameterCollectionReferences = Script->CachedParameterCollectionReferences;
 		CachedDefaultUObjects = Script->CachedDefaultUObjects;
-		CachedDefaultDataInterfaces.Empty();
+		InvalidateAndEmptyDefaultDataInterfaces(Script->CachedDefaultDataInterfaces.Num(), EDataInterfaceInvalidationMode::ProcessInvaliation);
 		ResolvedDataInterfaces.Empty();
 		for (const FNiagaraScriptDataInterfaceInfo& Info : Script->CachedDefaultDataInterfaces)
 		{
@@ -4270,7 +4312,7 @@ void UNiagaraScript::InvalidateCompileResults(const FString& Reason)
 		GetLastGeneratedVMId().Invalidate();
 	}
 	CachedDefaultUObjects.Reset();
-	CachedDefaultDataInterfaces.Reset();
+	InvalidateAndEmptyDefaultDataInterfaces(0, EDataInterfaceInvalidationMode::QueueInvaliation);
 	ResolvedDataInterfaces.Reset();
 	CachedScriptVM.OptimizationTask.State = nullptr;
 }

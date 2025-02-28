@@ -171,20 +171,17 @@ void UNiagaraDataInterface::PostEditChangeProperty(struct FPropertyChangedEvent&
 }
 #endif
 
-void UNiagaraDataInterface::Serialize(FStructuredArchive::FRecord Record)
+void UNiagaraDataInterface::PostLoad()
 {
-	Super::Serialize(Record);
+	Super::PostLoad();
 #if WITH_EDITORONLY_DATA
-	if (Record.GetUnderlyingArchive().IsLoading())
+	if (BuildObjectFlagsForOwner(GetOuter()) & RF_Public)
 	{
-		if (BuildObjectFlagsForOwner(GetOuter()) & RF_Public)
-		{
-			SetFlags(RF_Public);
-		}
-		else
-		{
-			ClearFlags(RF_Public);
-		}
+		SetFlags(RF_Public);
+	}
+	else
+	{
+		ClearFlags(RF_Public);
 	}
 #endif
 }
