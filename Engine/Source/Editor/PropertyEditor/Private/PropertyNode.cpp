@@ -675,8 +675,8 @@ void FPropertyNode::MarkChildrenAsRebuilt()
 /** 
  * Used to see if any data has been destroyed from under the property tree.
  *
- * Note: The details panel is completely reliant on this to return a result which refreshes the UI for array/set/map actions... 
- *	they should be refreshing their UI when performing their actions (add, clear, etc) but debugging has shown this function  
+ * Note: The details panel is completely reliant on this to return a result which refreshes the UI for array/set/map actions...
+ *	they should be refreshing their UI when performing their actions (add, clear, etc) but debugging has shown this function
  *	returning to `SDetailsViewBase::Tick` and setting `bUpdateFilteredDetails` to true is what actually causes the UI to refresh.
  */
 EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
