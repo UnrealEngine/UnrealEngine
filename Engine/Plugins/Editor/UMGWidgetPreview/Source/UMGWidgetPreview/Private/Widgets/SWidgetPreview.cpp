@@ -265,7 +265,7 @@ namespace UE::UMGWidgetPreview::Private
 
 				if (bSizeOverridden)
 				{
-					return FText::Format(LOCTEXT("PreviewSizeTextCustom", "Preview Size: Overriden ({0}, {1})"),
+					return FText::Format(LOCTEXT("PreviewSizeTextOverriden", "Preview Size: Overriden ({0}, {1})"),
 						FText::AsNumber(CreatedWidgetPreviewCustomSize.X, &FNumberFormattingOptions::DefaultNoGrouping()),
 						FText::AsNumber(CreatedWidgetPreviewCustomSize.Y, &FNumberFormattingOptions::DefaultNoGrouping()));
 				}

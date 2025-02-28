@@ -134,7 +134,7 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 					SAssignNew(ApplyButtonWidget, SButton)
 					.ContentPadding(LargeIconToolBarButtonContentPadding)
 					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
-					.ToolTipText(LOCTEXT("MaterialDesignerSaveTooltip", "Apply the preview Material Designer Material back to the original asset.."))
+					.ToolTipText(LOCTEXT("MaterialDesignerApplyTooltip", "Apply the preview Material Designer Material back to the original asset.."))
 					.OnClicked(this, &SDMToolBar::OnApplyClicked)
 					[
 						SNew(STextBlock)
