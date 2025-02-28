@@ -88,46 +88,39 @@ class UKismetInputLibrary : public UBlueprintFunctionLibrary
 	static ENGINE_API bool Key_IsKeyboardKey(const FKey& Key);
 
 	/**
-	 * Returns true if the key is a vector axis
-	 * @note Deprecated. Use Is Axis 2D/3D instead.
-	 */
-	UFUNCTION(BlueprintPure, meta = (DisplayName = "Is Vector Axis", DeprecatedFunction, DeprecationMessage = "Use Is Axis 2D/3D instead."), Category = "Input|Key")
-	static ENGINE_API bool Key_IsVectorAxis(const FKey& Key);
-
-	/**
 	 * Returns true if the key is a 1D (float) axis
 	 */
-	UFUNCTION(BlueprintPure, meta = (Keywords = "IsFloatAxis", DisplayName = "Is Axis 1D"), Category="Input|Key")
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Is Axis 1D"), Category="Input|Key")
 	static ENGINE_API bool Key_IsAxis1D(const FKey& Key);
 
 	/**
 	 * Returns true if the key is a 2D (vector) axis
 	 */
-	UFUNCTION(BlueprintPure, meta = (Keywords = "IsVectorAxis", DisplayName = "Is Axis 2D"), Category="Input|Key")
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Is Axis 2D"), Category="Input|Key")
 	static ENGINE_API bool Key_IsAxis2D(const FKey& Key);
 
 	/**
 	 * Returns true if the key is a 3D (vector) axis
 	 */
-	UFUNCTION(BlueprintPure, meta = (Keywords = "IsVectorAxis", DisplayName = "Is Axis 3D"), Category="Input|Key")
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Is Axis 3D"), Category="Input|Key")
 	static ENGINE_API bool Key_IsAxis3D(const FKey& Key);
 
 	/**
 	 * Returns true if the key is a 1D axis emulating a digital button press.
 	 */
-	UFUNCTION(BlueprintPure, meta = (Keywords = "IsFloatAxis", DisplayName = "Is Button Axis"), Category = "Input|Key")
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Is Button Axis"), Category = "Input|Key")
 	static ENGINE_API bool Key_IsButtonAxis(const FKey& Key);
 
 	/**
 	 * Returns true if the key is an analog axis
 	 */
-	UFUNCTION(BlueprintPure, meta = (Keywords = "IsFloatAxis, IsVectorAxis", DisplayName = "Is Analog"), Category = "Input|Key")
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Is Analog"), Category = "Input|Key")
 	static ENGINE_API bool Key_IsAnalog(const FKey& Key);
 
 	/**
 	 * Returns true if the key is a digital button press
 	 */
-	UFUNCTION(BlueprintPure, meta = (Keywords = "IsFloatAxis, IsVectorAxis", DisplayName = "Is Digital"), Category = "Input|Key")
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Is Digital"), Category = "Input|Key")
 	static ENGINE_API bool Key_IsDigital(const FKey& Key);
 
 	/**

@@ -78,10 +78,6 @@ struct FKey
 	INPUTCORE_API bool IsAxis1D() const;
 	INPUTCORE_API bool IsAxis2D() const;
 	INPUTCORE_API bool IsAxis3D() const;
-	UE_DEPRECATED(4.26, "Please use IsAxis1D instead.")
-	INPUTCORE_API bool IsFloatAxis() const;
-	UE_DEPRECATED(4.26, "Please use IsAxis2D/IsAxis3D instead.")
-	INPUTCORE_API bool IsVectorAxis() const;
 	INPUTCORE_API bool IsDigital() const;
 	INPUTCORE_API bool IsAnalog() const;
 	INPUTCORE_API bool IsBindableInBlueprints() const;
@@ -160,11 +156,6 @@ struct FKeyDetails
 		// Gesture input types such as Flick, Pinch, and Rotate
 		Gesture					 = 1 << 12,
 
-		// Deprecated. Replace with axis definitions for clarity.
-
-		FloatAxis  UE_DEPRECATED(4.26, "Please use Axis1D instead.") = Axis1D,
-		VectorAxis UE_DEPRECATED(4.26, "Please use Axis2D/Axis3D instead.") = Axis3D,
-
 		NoFlags                  = 0,
 	};
 
@@ -179,10 +170,6 @@ struct FKeyDetails
 	FORCEINLINE bool IsAxis2D() const { return AxisType == EInputAxisType::Axis2D; }
 	FORCEINLINE bool IsAxis3D() const { return AxisType == EInputAxisType::Axis3D; }
 	FORCEINLINE bool IsButtonAxis() const { return AxisType == EInputAxisType::Button; }	// Analog 1D axis emulating a digital button press.
-	UE_DEPRECATED(4.26, "Please use IsAxis1D instead.")
-	FORCEINLINE bool IsFloatAxis() const { return IsAxis1D(); }
-	UE_DEPRECATED(4.26, "Please use IsAxis2D/IsAxis3D instead.")
-	FORCEINLINE bool IsVectorAxis() const { return IsAxis2D() || IsAxis3D(); }
 	FORCEINLINE bool IsAnalog() const { return IsAxis1D() || IsAxis2D() || IsAxis3D(); }
 	FORCEINLINE bool IsDigital() const { return !IsAnalog(); }
 	FORCEINLINE bool IsBindableInBlueprints() const { return bIsBindableInBlueprints != 0; }

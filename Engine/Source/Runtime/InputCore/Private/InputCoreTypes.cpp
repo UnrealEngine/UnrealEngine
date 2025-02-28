@@ -1367,17 +1367,6 @@ bool FKey::IsAxis3D() const
 	return (KeyDetails.IsValid() ? KeyDetails->IsAxis3D() : false);
 }
 
-bool FKey::IsFloatAxis() const
-{
-	return IsAxis1D();
-}
-
-bool FKey::IsVectorAxis() const
-{
-	ConditionalLookupKeyDetails();
-	return (KeyDetails.IsValid() ? KeyDetails->IsAnalog() && !KeyDetails->IsAxis1D() : false);
-}
-
 bool FKey::IsDigital() const
 {
 	ConditionalLookupKeyDetails();
