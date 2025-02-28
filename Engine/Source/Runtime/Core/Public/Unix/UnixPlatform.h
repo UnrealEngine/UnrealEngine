@@ -79,7 +79,7 @@ typedef FUnixPlatformTypes FPlatformTypes;
 #endif
 
 #if PLATFORM_CPU_X86_FAMILY
-	#define PLATFORM_BREAK()							__asm__ volatile("int $0x03")
+	#define PLATFORM_BREAK()							{ PRAGMA_DISABLE_CPP20_EXTENSION_WARNINGS __asm__ volatile("int $0x03"); PRAGMA_ENABLE_CPP20_EXTENSION_WARNINGS }
 #else
 	#define PLATFORM_BREAK()							raise(SIGTRAP)
 #endif // PLATFORM_CPU_X86_FAMILY
