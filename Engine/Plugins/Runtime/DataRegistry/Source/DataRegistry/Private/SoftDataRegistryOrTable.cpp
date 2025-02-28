@@ -51,6 +51,19 @@ bool FSoftDataRegistryOrTable::Serialize(FArchive& Ar)
 
 bool FSoftDataRegistryOrTable::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
 {
+	// Note: This assumes the previous slot was an FDataRegistryType
+	if (Tag.GetType().IsStruct(FDataRegistryType::StaticStruct()->GetFName()))
+	{
+		FDataRegistryType Reference;
+		FDataRegistryType::StaticStruct()->SerializeItem(Slot, &Reference, nullptr);
+		if (!Reference.GetName().IsNone())
+		{
+			RegistryType = Reference;
+			bUseDataRegistry = true;
+			return true;
+		}
+	}
+	
 	// NOTE: this code assumes that the previous soft object ptr was for a UDataTable
 	if (Tag.Type == NAME_SoftObjectProperty)
 	{
