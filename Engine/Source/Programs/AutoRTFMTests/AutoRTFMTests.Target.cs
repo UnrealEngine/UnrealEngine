@@ -76,6 +76,9 @@ public class AutoRTFMTestsTarget : TargetRules
 		GlobalDefinitions.Add("CSV_PROFILER=1");
 		GlobalDefinitions.Add("CSV_PROFILER_ENABLE_IN_SHIPPING=1");
 
+		// Need to force the heartbeat on so we can test with it!
+		GlobalDefinitions.Add("USE_HITCH_DETECTION=1");
+
 		// For testing insights, this sets `UE_TRACE_ENABLED`.
 		bEnableTrace = true;
 	}

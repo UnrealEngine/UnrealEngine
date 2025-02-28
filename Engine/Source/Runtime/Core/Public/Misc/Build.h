@@ -446,7 +446,9 @@
 	#define USE_PER_MODULE_UOBJECT_BOOTSTRAP 0
 #endif
 
-#define USE_HITCH_DETECTION (ALLOW_HITCH_DETECTION && !WITH_EDITORONLY_DATA && !IS_PROGRAM && !UE_BUILD_DEBUG && !USING_THREAD_SANITISER && !USING_INSTRUMENTATION)
+#ifndef USE_HITCH_DETECTION
+	#define USE_HITCH_DETECTION (ALLOW_HITCH_DETECTION && !WITH_EDITORONLY_DATA && !IS_PROGRAM && !UE_BUILD_DEBUG && !USING_THREAD_SANITISER && !USING_INSTRUMENTATION)
+#endif
 
 // Controls whether shipping builds create backups of the most recent log file.
 // All other configurations always create backups.
