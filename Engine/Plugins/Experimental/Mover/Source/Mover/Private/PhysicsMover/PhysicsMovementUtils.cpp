@@ -144,7 +144,8 @@ FVector UPhysicsMovementUtils::ComputeGroundVelocityFromHitResult(const FVector&
 	FVector GroundVelocity = FVector::ZeroVector;
 	if (const Chaos::FPBDRigidParticleHandle* Rigid = GetRigidParticleHandleFromHitResult(FloorHit))
 	{
-		FVector Offset = CharacterPosition - Rigid->GetX();
+		Chaos::FRigidTransform3 ComTransform = Rigid->GetTransformXRCom();
+		FVector Offset = CharacterPosition - ComTransform.GetLocation();
 		Offset -= Offset.ProjectOnToNormal(FloorHit.ImpactNormal);
 		GroundVelocity = Rigid->GetV() + Rigid->GetW().Cross(Offset);
 	}
@@ -156,7 +157,8 @@ FVector UPhysicsMovementUtils::ComputeIntegratedGroundVelocityFromHitResult(cons
 	FVector GroundVelocity = FVector::ZeroVector;
 	if (const Chaos::FPBDRigidParticleHandle* Rigid = GetRigidParticleHandleFromHitResult(FloorHit))
 	{
-		FVector Offset = CharacterPosition - Rigid->GetX();
+		Chaos::FRigidTransform3 ComTransform = Rigid->GetTransformXRCom();
+		FVector Offset = CharacterPosition - ComTransform.GetLocation();
 		Offset -= Offset.ProjectOnToNormal(FloorHit.ImpactNormal);
 		GroundVelocity = Rigid->GetV() + Rigid->GetW().Cross(Offset);
 

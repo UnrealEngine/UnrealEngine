@@ -18,7 +18,8 @@ namespace Private
 {
 	static void ApplyImpulse(Chaos::FPBDRigidParticleHandle* Particle, const Chaos::FVec3& Impulse, const Chaos::FVec3& Location)
 	{
-		const Chaos::FVec3 Offset = Location - Particle->GetX();
+		Chaos::FRigidTransform3 ComTransform = Particle->GetTransformXRCom();
+		const Chaos::FVec3 Offset = Location - ComTransform.GetLocation();
 		Particle->SetW(Particle->GetW() + Particle->InvI() * Offset.Cross(Impulse));
 		Particle->SetV(Particle->GetV() + Particle->InvM() * Impulse);
 	}
