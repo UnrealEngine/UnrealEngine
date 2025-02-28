@@ -132,7 +132,7 @@ public:
 	FString GetInitialDefaultValueForPin(const FName& InRootPinName, const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
 
 	// returns the display name for a pin
-	virtual FName GetDisplayNameForPin(const FString& InPinPath) const override;
+	virtual FName GetDisplayNameForPin(const URigVMPin* InPin) const override;
 
 	// Tries to reduce the input types to a single type, if all are compatible
 	// Will prioritize the InPreferredType if available

@@ -22,9 +22,12 @@ FText URigVMFunctionReferenceNode::GetToolTipText() const
 	return ReferencedFunctionHeader.GetTooltip();
 }
 
-FName URigVMFunctionReferenceNode::GetDisplayNameForPin(const FString& InPinPath) const
+FName URigVMFunctionReferenceNode::GetDisplayNameForPin(const URigVMPin* InPin) const
 {
-	if(const FString* DisplayName = ReferencedFunctionHeader.Layout.FindDisplayName(InPinPath))
+	check(InPin);
+	
+	const FString PinPath = InPin->GetPinPath();
+	if(const FString* DisplayName = ReferencedFunctionHeader.Layout.FindDisplayName(PinPath))
 	{
 		if(!DisplayName->IsEmpty())
 		{
@@ -32,31 +35,28 @@ FName URigVMFunctionReferenceNode::GetDisplayNameForPin(const FString& InPinPath
 		}
 	}
 
-	if(const URigVMPin* Pin = FindPin(InPinPath))
+	if(InPin->IsRootPin())
 	{
-		if(Pin->IsRootPin())
+		const FRigVMGraphFunctionArgument* Argument = ReferencedFunctionHeader.Arguments.FindByPredicate([InPin](const FRigVMGraphFunctionArgument& Argument)
 		{
-			const FRigVMGraphFunctionArgument* Argument = ReferencedFunctionHeader.Arguments.FindByPredicate([Pin](const FRigVMGraphFunctionArgument& Argument)
-			{
-				return Argument.Name == Pin->GetFName();
-			});
+			return Argument.Name == InPin->GetFName();
+		});
 
-			if (Argument && !Argument->DisplayName.IsNone())
-			{
-				return Argument->DisplayName;
-			}
+		if (Argument && !Argument->DisplayName.IsNone())
+		{
+			return Argument->DisplayName;
 		}
 	}
 
 	if (IsReferencedNodeLoaded())
 	{
-		if(const URigVMPin* ReferencedPin = FindReferencedPin(InPinPath))
+		if(const URigVMPin* ReferencedPin = FindReferencedPin(InPin))
 		{
 			return ReferencedPin->GetDisplayName();
 		}
 	}
 
-	return Super::GetDisplayNameForPin(InPinPath);
+	return Super::GetDisplayNameForPin(InPin);
 }
 
 FString URigVMFunctionReferenceNode::GetCategoryForPin(const FString& InPinPath) const

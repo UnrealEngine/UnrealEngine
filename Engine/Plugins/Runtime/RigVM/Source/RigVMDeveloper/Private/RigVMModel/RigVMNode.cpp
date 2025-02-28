@@ -11,6 +11,7 @@
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMUserWorkflowRegistry.h"
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Algo/Count.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMNode)
 
@@ -380,17 +381,17 @@ FRigVMNodeLayout URigVMNode::GetNodeLayout(bool bIncludeEmptyCategories) const
 	// fill in all user provided display names and pin category indices
 	for(const URigVMPin* Pin : AllPins)
 	{
-		const FString SegmentPath = Pin->GetSegmentPath(true);
-		
 		if(!Pin->GetCategory().IsEmpty() && Pin->GetIndexInCategory() != INDEX_NONE)
 		{
+			const FString SegmentPath = Pin->GetSegmentPath(true);
 			Layout.PinIndexInCategory.Add(SegmentPath, Pin->GetIndexInCategory());
 		}
 
 		if(!Pin->DisplayName.IsNone())
 		{
-			if(!Pin->DisplayName.IsEqual(GetDisplayNameForPin(SegmentPath), ENameCase::CaseSensitive))
+			if(!Pin->DisplayName.IsEqual(GetDisplayNameForPin(Pin), ENameCase::CaseSensitive))
 			{
+				const FString SegmentPath = Pin->GetSegmentPath(true);
 				Layout.DisplayNames.Add(SegmentPath, Pin->DisplayName.ToString());
 			}
 		}
@@ -973,9 +974,31 @@ FName URigVMNode::GetDisplayNameForPin(const FString& InPinPath) const
 {
 	if(const URigVMPin* Pin = FindPin(InPinPath))
 	{
-		if(Pin->IsArrayElement())
+		return GetDisplayNameForPin(Pin);
+	}
+	return NAME_None;
+}
+
+FName URigVMNode::GetDisplayNameForPin(const URigVMPin* InPin) const
+{
+	check(InPin);
+	if(InPin->IsArrayElement())
+	{
+		return *FString::FromInt(InPin->GetPinIndex());
+	}
+	if(InPin->IsExecuteContext())
+	{
+		if(InPin->GetDirection() == ERigVMPinDirection::IO)
 		{
-			return *FString::FromInt(Pin->GetPinIndex());
+			return FRigVMStruct::ExecuteName;
+		}
+		const int32 NumExecutePins = Algo::CountIf(GetPins(), [](const URigVMPin* Pin) -> bool
+		{
+			return Pin->IsExecuteContext();
+		});
+		if(NumExecutePins == 1)
+		{
+			return FRigVMStruct::ExecuteName;
 		}
 	}
 	return NAME_None;

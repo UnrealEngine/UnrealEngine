@@ -667,14 +667,30 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 	return DefaultValue;
 }
 
-FName URigVMTemplateNode::GetDisplayNameForPin(const FString& InPinPath) const
+FName URigVMTemplateNode::GetDisplayNameForPin(const URigVMPin* InPin) const
 {
 #if WITH_EDITOR
 	if(const FRigVMTemplate* Template = GetTemplate())
 	{
-		if(!InPinPath.Contains(TEXT(".")))
+		check(InPin);
+		
+		if(InPin->IsRootPin())
 		{
-			const FName RootPinName = *InPinPath;
+			if(InPin->IsExecuteContext())
+			{
+				if(InPin->GetDirection() == ERigVMPinDirection::IO)
+				{
+					return FRigVMStruct::ExecuteName;
+				}
+
+				const FRigVMDispatchContext DispatchContext;
+				if(Template->NumExecuteArguments(DispatchContext) == 1)
+				{
+					return FRigVMStruct::ExecuteName;
+				}
+			}
+		
+			const FName RootPinName = InPin->GetFName();
 			const TArray<int32> AllPermutations = GetResolvedPermutationIndices(false);
 
 			const FText DisplayNameText = Template->GetDisplayNameForArgument(RootPinName, AllPermutations);
@@ -699,7 +715,7 @@ FName URigVMTemplateNode::GetDisplayNameForPin(const FString& InPinPath) const
 		}
 	}
 #endif
-	return Super::GetDisplayNameForPin(InPinPath);
+	return Super::GetDisplayNameForPin(InPin);
 }
 
 TRigVMTypeIndex URigVMTemplateNode::TryReduceTypesToSingle(const TArray<TRigVMTypeIndex>& InTypes, const TRigVMTypeIndex PreferredType) const

@@ -384,7 +384,8 @@ public:
 	}
 
 	// returns the display name for a pin
-	virtual FName GetDisplayNameForPin(const FString& InPinPath) const;
+	FName GetDisplayNameForPin(const FString& InPinPath) const;
+	virtual FName GetDisplayNameForPin(const URigVMPin* InPin) const;
 
 	// returns the display name for a struct member
 	static FName GetDisplayNameForStructMember(const UStruct* InStruct, const FString& InPath);

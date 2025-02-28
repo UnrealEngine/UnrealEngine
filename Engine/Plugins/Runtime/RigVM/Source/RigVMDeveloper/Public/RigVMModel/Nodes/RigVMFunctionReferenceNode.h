@@ -24,7 +24,7 @@ public:
 	virtual FString GetNodeTitle() const override;
 	virtual FLinearColor GetNodeColor() const override;
 	virtual FText GetToolTipText() const override;
-	virtual FName GetDisplayNameForPin(const FString& InPinPath) const override;
+	virtual FName GetDisplayNameForPin(const URigVMPin* InPin) const override;
 	virtual FString GetCategoryForPin(const FString& InPinPath) const override;
 	virtual int32 GetIndexInCategoryForPin(const FString& InPinPath) const override;
 	virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const override;

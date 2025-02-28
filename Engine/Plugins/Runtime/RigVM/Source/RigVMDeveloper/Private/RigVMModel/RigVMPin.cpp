@@ -407,7 +407,7 @@ FName URigVMPin::GetDisplayName() const
 		
 		if(const URigVMNode* Node = GetNode())
 		{
-			const FName DisplayNameFromNode = Node->GetDisplayNameForPin(this->GetSegmentPath(true));
+			const FName DisplayNameFromNode = Node->GetDisplayNameForPin(this);
 			if(!DisplayNameFromNode.IsNone())
 			{
 				return DisplayNameFromNode;
