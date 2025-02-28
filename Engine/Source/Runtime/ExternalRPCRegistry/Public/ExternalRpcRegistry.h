@@ -214,4 +214,11 @@ public:
 	 */
 	EXTERNALRPCREGISTRY_API bool HttpListOASv3JSONRoutes(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 
+
+	/**
+	 * Route Showing SwaggerUI using /swagger.json to describe the current REST API.
+	 * Always registered at /swagger/html.index GET by default
+	 */
+	EXTERNALRPCREGISTRY_API bool HttpSwaggerUI(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+
 };
