@@ -36,7 +36,13 @@ float4 FSH_ErodeDilate(float2 InUV : TEXCOORD0) : SV_Target0
 	float2 UV = TileInfo_fromCurrentTileToLayer(InUV);
 	
 	float4 OrgClr = Input.Sample(SamplerStates_Linear_Clamp, UV);
+	
+#if ED_SINGLECHANNEL 
+	float3 Clr = OrgClr.rrr;
+#else
 	float3 Clr = OrgClr.rgb;
+#endif 
+	
 	float3 TmpClr = Clr;
 	float Brightness = LumaFromRGB(Clr);
 
@@ -58,7 +64,11 @@ float4 FSH_ErodeDilate(float2 InUV : TEXCOORD0) : SV_Target0
 #endif
 
 			float2 OffsetUV = UV + float2(Xf, Yf);
+#if ED_SINGLECHANNEL 
+			float3 NClr = Input.Sample(SamplerStates_Linear_Clamp, OffsetUV).rrr;
+#else
 			float3 NClr = Input.Sample(SamplerStates_Linear_Clamp, OffsetUV).rgb;
+#endif 
 			float NBrightness = LumaFromRGB(NClr);
         
 #if ED_TYPE == ED_DILATE

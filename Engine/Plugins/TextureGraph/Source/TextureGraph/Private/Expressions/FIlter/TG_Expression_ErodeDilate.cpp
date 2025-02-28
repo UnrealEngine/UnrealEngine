@@ -26,6 +26,8 @@ void UTG_Expression_ErodeDilate::Evaluate(FTG_EvaluationContext* InContext)
 	FSH_ErodeDilate::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FVar_ErodeDilate_Type>((int32)Type);
 	PermutationVector.Set<FVar_ErodeDilate_Kernel>((int32)Kernel);
+	bool bIsSingleChannel = Input->GetDescriptor().ItemsPerPoint == 1;
+	PermutationVector.Set<FVar_ErodeDilate_IsSingleChannel>(bIsSingleChannel);
 
 	RenderMaterial_FXPtr RenderMaterial = TextureGraphEngine::GetMaterialManager()->CreateMaterial_FX<VSH_Simple, FSH_ErodeDilate>(TEXT("T_ErodeDilate"), PermutationVector);
 	check(RenderMaterial);

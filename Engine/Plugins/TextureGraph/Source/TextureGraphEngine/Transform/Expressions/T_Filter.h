@@ -109,6 +109,7 @@ public:
 
 class FVar_ErodeDilate_Type : SHADER_PERMUTATION_INT("ED_TYPE", 2);
 class FVar_ErodeDilate_Kernel : SHADER_PERMUTATION_INT("ED_KERNEL", 3);
+class FVar_ErodeDilate_IsSingleChannel : SHADER_PERMUTATION_BOOL("ED_SINGLECHANNEL");
 //////////////////////////////////////////////////////////////////////////
 /// Erode/Dilate
 //////////////////////////////////////////////////////////////////////////
@@ -124,7 +125,7 @@ public:
 		SHADER_PARAMETER(int, Size)
 	END_SHADER_PARAMETER_STRUCT()
 
-	using FPermutationDomain = TShaderPermutationDomain<FVar_ErodeDilate_Type, FVar_ErodeDilate_Kernel>;
+	using FPermutationDomain = TShaderPermutationDomain<FVar_ErodeDilate_Type, FVar_ErodeDilate_Kernel, FVar_ErodeDilate_IsSingleChannel>;
 public:
 	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
 	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
