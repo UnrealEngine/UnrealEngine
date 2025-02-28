@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -58,13 +58,23 @@ struct ANIMNEXT_API FAnimNextDataInterfaceInstance
 	uint8* GetMemoryForVariable(int32 InVariableIndex, FName InVariableName, const FProperty* InVariableProperty) const;
 
 	// Get a variable's value given its name.
-	// @param	InVariableName		The name of the variable to get he value of
+	// @param	InVariableName		The name of the variable to get the value of
 	// @param	OutResult			Result that will be filled if no errors occur
-	// @return nullptr if the variable is not present
+	// @return see EPropertyBagResult
 	template<typename ValueType>
 	EPropertyBagResult GetVariable(FName InVariableName, ValueType& OutResult) const
 	{
 		return GetVariableInternal(InVariableName, FAnimNextParamType::GetType<ValueType>(), TArrayView<uint8>(reinterpret_cast<uint8*>(&OutResult), sizeof(ValueType)));
+	}
+
+	// Set a variable's value given its name.
+	// @param	InVariableName		The name of the variable to set the value of
+	// @param	OutResult			Result that will be filled if no errors occur
+	// @return see EPropertyBagResult
+	template<typename ValueType>
+	EPropertyBagResult SetVariable(const FName InVariableName, const ValueType& InNewValue)
+	{
+		return SetVariableInternal(InVariableName, FAnimNextParamType::GetType<ValueType>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&InNewValue), sizeof(ValueType)));
 	}
 
 	// Get the instance (graph, module etc.) that owns/hosts us
@@ -80,6 +90,8 @@ struct ANIMNEXT_API FAnimNextDataInterfaceInstance
 private:
 	// Helper function for GetVariable
 	EPropertyBagResult GetVariableInternal(FName InVariableName, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const;
+	// Helper function for SetVariable
+	EPropertyBagResult SetVariableInternal(const FName InVariableName, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue);
 
 protected:
 	// Hard reference to the asset used to create this instance to ensure we can release it safely

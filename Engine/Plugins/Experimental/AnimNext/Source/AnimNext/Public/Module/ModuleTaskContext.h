@@ -41,6 +41,8 @@ public:
 		});
 	}
 
+	ANIMNEXT_API FAnimNextModuleInstance* const GetModuleInstance() const;
+
 private:
 	FModuleTaskContext(FAnimNextModuleInstance& InModuleInstance);
 

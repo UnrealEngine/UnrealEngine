@@ -9,6 +9,7 @@
 #include "TraitCore/TraitSharedData.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
+#include "Module/ModuleHandle.h"
 #include "MotionMatchingTrait.generated.h"
 
 USTRUCT(meta = (DisplayName = "Motion Matching"))
@@ -65,6 +66,14 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	// Applied EPoseSearchInterruptMode on the next update that controls the continuing pose search eveluation. This is set back to EPoseSearchInterruptMode::DoNotInterrupt after each update.
 	EPoseSearchInterruptMode NextUpdateInterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 
+	// If set, the motion matching result will be written to this variable
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FName MotionMatchingResultVariableName = NAME_None;
+
+	// If set along with result variable name, the motion matching result will be written to the variable in this module
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FAnimNextModuleHandle MotionMatchingResultModuleHandle;
+
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	TArray<FPoseSearchInteractionAvailability> Availabilities;
 
@@ -94,6 +103,8 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(bShouldUseCachedChannelData) \
 		GeneratorMacro(bUpdateBlendSpaceInputs) \
 		GeneratorMacro(NextUpdateInterruptMode) \
+		GeneratorMacro(MotionMatchingResultVariableName) \
+		GeneratorMacro(MotionMatchingResultModuleHandle) \
 		GeneratorMacro(Availabilities) \
 		GeneratorMacro(bValidateResultAgainstAvailabilities) \
 		GeneratorMacro(bWarpUsingRootBone) \

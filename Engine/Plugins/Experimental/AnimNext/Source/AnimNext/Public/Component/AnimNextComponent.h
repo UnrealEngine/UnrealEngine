@@ -233,6 +233,9 @@ public:
 	// @param	InEventName			The event to remove the dependency from
 	ANIMNEXT_API void RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName);
 
+	UFUNCTION(BlueprintCallable, Category = "AnimNext", meta=(DisplayName = "Get Module Handle"))
+	ANIMNEXT_API FAnimNextModuleHandle BlueprintGetModuleHandle() const;
+
 private:
 	DECLARE_FUNCTION(execSetVariable);
 

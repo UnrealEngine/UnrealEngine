@@ -12,6 +12,7 @@
 #include "Component/AnimNextComponent.h"
 #include "Curves/CurveFloat.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/ModuleHandle.h"
 #include "Modules/ModuleManager.h"
 #include "Param/AnimNextActorLocatorFragment.h"
 #include "Param/AnimNextComponentLocatorFragment.h"
@@ -65,6 +66,7 @@ namespace UE::AnimNext
 			FRigVMGraphFunctionHeader::StaticStruct(),
 			TBaseStructure<FGuid>::Get(),
 			FRigVMVariant::StaticStruct(),
+			FAnimNextModuleHandle::StaticStruct(),
 		};
 
 		RigVMRegistry.RegisterStructTypes(AllowedStructTypes);

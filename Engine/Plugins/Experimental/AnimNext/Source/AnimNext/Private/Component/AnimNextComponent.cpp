@@ -949,3 +949,8 @@ void UAnimNextComponent::RemoveSubsequent(UObject* InObject, FTickFunction& InTi
 		Subsystem->RemoveDependency(this, InObject, InTickFunction, InEventName, UAnimNextWorldSubsystem::EDependency::Subsequent);
 	}
 }
+
+FAnimNextModuleHandle UAnimNextComponent::BlueprintGetModuleHandle() const
+{
+	return FAnimNextModuleHandle(ModuleHandle);
+}

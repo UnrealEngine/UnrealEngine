@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataInterface/AnimNextDataInterfaceInstance.h"
 #include "Logging/StructuredLog.h"
@@ -593,6 +593,43 @@ EPropertyBagResult FAnimNextDataInterfaceInstance::GetVariableInternal(FName InV
 	}
 
 	Desc->CachedProperty->CopyCompleteValue(OutResult.GetData(), Memory);
+	return EPropertyBagResult::Success;
+}
+
+EPropertyBagResult FAnimNextDataInterfaceInstance::SetVariableInternal(FName InVariableName, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
+{
+	// @TODO: Combine w/ GetVariable since they're almost identical.
+	using namespace UE::AnimNext;
+
+	const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct();
+	if(PropertyBag == nullptr)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	const FPropertyBagPropertyDesc* Desc = PropertyBag->FindPropertyDescByName(InVariableName);
+	if(Desc == nullptr)
+	{
+		if(HostInstance)
+		{
+			return HostInstance->SetVariableInternal(InVariableName, InType, InNewValue);
+		}
+		else
+		{
+			return EPropertyBagResult::PropertyNotFound;
+		}
+	}
+
+	const int32 DescIndex = Desc - &PropertyBag->GetPropertyDescs()[0];
+	uint8* Memory = ExtendedExecuteContext.ExternalVariableRuntimeData[DescIndex].Memory;
+
+	const FAnimNextParamType InternalType(Desc->ValueType, Desc->ContainerTypes.GetFirstContainerType(), Desc->ValueTypeObject);
+	if(InternalType != InType)
+	{
+		return Private::GetVariableFromMismatchedType(Desc, InternalType, InType, InNewValue.GetData(), Memory);
+	}
+
+	Desc->CachedProperty->CopyCompleteValue(Memory, InNewValue.GetData());
 	return EPropertyBagResult::Success;
 }
 

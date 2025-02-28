@@ -32,6 +32,7 @@ public:
 		{
 			FTransformTrajectorySample::StaticStruct(),
 			FTransformTrajectory::StaticStruct(),
+			FPoseSearchBlueprintResult::StaticStruct(),
 			FAlphaBlendArgs::StaticStruct(),
 			FPoseSearchInteractionAvailability::StaticStruct(),
 		};

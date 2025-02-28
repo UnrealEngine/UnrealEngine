@@ -13,6 +13,7 @@
 #include "GraphInterfaces/AnimNextNativeDataInterface_BlendSpacePlayer.h"
 #include "IPoseHistory.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
@@ -22,6 +23,7 @@
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "VisualLogger/VisualLogger.h"
+#include "TraitCore/NodeInstance.h"
 
 #if ENABLE_ANIM_DEBUG
 namespace UE::Private
@@ -336,6 +338,48 @@ namespace UE::AnimNext
 						BlendSpacePayload->YAxisSamplePoint = SharedData->GetYAxisSamplePoint(Binding);
 					}
 					break;
+				}
+			}
+		}
+
+		FName ResultOutputVariableName = SharedData->GetMotionMatchingResultVariableName(Binding);
+		const FAnimNextModuleHandle ResultModuleHandle = SharedData->GetMotionMatchingResultModuleHandle(Binding);
+		if (ResultOutputVariableName != NAME_None && ResultModuleHandle.ModuleHandle.IsValid())
+		{
+			FAnimNextModuleInstance* ModuleInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetModuleInstance();
+
+			const UPoseSearchDatabase* Database = MotionMatchingState.CurrentSearchResult.Database.Get();
+
+			if (const FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
+			{
+				const UPoseSearchDatabase* CurrentResultDatabase = MotionMatchingState.CurrentSearchResult.Database.Get();
+				if (CurrentResultDatabase && CurrentResultDatabase->Schema)
+				{
+					if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
+					{
+						FPoseSearchBlueprintResult Result;
+						Result.SelectedAnimation = DatabaseAsset->GetAnimationAsset();
+						Result.SelectedTime = MotionMatchingState.CurrentSearchResult.AssetTime;
+						Result.bIsContinuingPoseSearch = MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
+						Result.bLoop = SearchIndexAsset->IsLooping();
+						Result.bIsMirrored = SearchIndexAsset->IsMirrored();
+						Result.BlendParameters = SearchIndexAsset->GetBlendParameters();
+						Result.SelectedDatabase = CurrentResultDatabase;
+						Result.WantedPlayRate = MotionMatchingState.WantedPlayRate;
+
+						ModuleInstance->QueueTaskOnOtherModule(
+							ResultModuleHandle.ModuleHandle,
+							FRigUnit_AnimNextPrePhysicsEvent::EventName,
+							[Result, ResultOutputVariableName](const UE::AnimNext::FModuleTaskContext& TaskContext)
+								{
+									FAnimNextModuleInstance* OtherModuleInstance = TaskContext.GetModuleInstance();
+									if (OtherModuleInstance)
+									{
+										OtherModuleInstance->SetVariable(ResultOutputVariableName, Result);
+									}
+								},
+							UE::AnimNext::ETaskRunLocation::Before);
+					}
 				}
 			}
 		}

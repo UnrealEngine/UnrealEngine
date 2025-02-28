@@ -759,3 +759,64 @@ TArrayView<UE::AnimNext::FModuleEventTickFunction> FAnimNextModuleInstance::GetT
 
 	return TickFunctions;
 }
+
+void FAnimNextModuleInstance::QueueTask(FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
+{
+	using namespace UE::AnimNext;
+
+	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>>* Queue = nullptr;
+	FModuleEventTickFunction* FoundTickFunction = nullptr;
+	if(TickFunctions.Num() > 0)
+	{
+		if(InModuleEventName == NAME_None)
+		{
+			// passing NAME_None means 'any tick function' in this context, so just use the first one
+			FoundTickFunction = &TickFunctions[0];
+		}
+		else
+		{
+			FoundTickFunction = TickFunctions.FindByPredicate([InModuleEventName](const FModuleEventTickFunction& InTickFunction)
+			{
+				return InTickFunction.EventName == InModuleEventName;
+			});
+		}
+	}
+
+	if (FoundTickFunction)
+	{
+		switch (InLocation)
+		{
+		case ETaskRunLocation::Before:
+			Queue = &FoundTickFunction->PreExecuteTasks;
+			break;
+		case ETaskRunLocation::After:
+			Queue = &FoundTickFunction->PostExecuteTasks;
+			break;
+		}
+	}
+
+	if (Queue)
+	{
+		Queue->Enqueue(MoveTemp(InTaskFunction));
+	}
+	else
+	{
+		UE_LOGFMT(LogAnimation, Warning, "QueueTask: Could not find event '{EventName}' in module '{ModuleName}'", InModuleEventName, GetDataInterfaceName());
+	}
+}
+
+void FAnimNextModuleInstance::QueueTaskOnOtherModule(const UE::AnimNext::FModuleHandle InOtherModuleHandle, FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
+{
+	if (Pool == nullptr)
+	{
+		return;
+	}
+
+	FAnimNextModuleInstance* OtherModuleInstance = Pool->TryGet(InOtherModuleHandle);
+	if (OtherModuleInstance == nullptr)
+	{
+		return;
+	}
+
+	OtherModuleInstance->QueueTask(InModuleEventName, MoveTemp(InTaskFunction), InLocation);
+}

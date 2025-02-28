@@ -35,4 +35,9 @@ void FModuleTaskContext::TryAccessComponent(UScriptStruct* InComponentType, TFun
 	InFunction(*Component);
 }
 
+FAnimNextModuleInstance* const FModuleTaskContext::GetModuleInstance() const
+{
+	return ModuleInstance;
+}
+
 }
