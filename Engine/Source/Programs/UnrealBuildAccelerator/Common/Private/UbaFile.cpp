@@ -191,7 +191,7 @@ namespace uba
 			InitializeObjectAttributes(&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
 			NTSTATUS res = NtQueryFullAttributesFile(&oa, &info);
 			if (res != STATUS_SUCCESS)
-				return logger.Error(TC("GetFileBasicInformationByHandle (NtQueryFullAttributesFile) failed on %s (%u)"), fileName, res);
+				return logger.Error(TC("GetFileBasicInformationByHandle (NtQueryFullAttributesFile) failed on %s (0x%11x)"), fileName, res);
 		}
 		else
 		{
@@ -199,7 +199,7 @@ namespace uba
 			IO_STATUS_BLOCK b;
 			NTSTATUS res = NtQueryInformationFile(asHANDLE(hFile), &b, &info, sizeof(info), FileNetworkOpenInformation);
 			if (res != STATUS_SUCCESS)
-				return logger.Error(TC("GetFileBasicInformationByHandle (NtQueryInformationFile) failed on %s (%u)"), fileName, res);
+				return logger.Error(TC("GetFileBasicInformationByHandle (NtQueryInformationFile) failed on %s (0x%11x)"), fileName, res);
 		}
 		out.attributes = info.FileAttributes;
 		out.lastWriteTime = info.LastWriteTime.QuadPart;
