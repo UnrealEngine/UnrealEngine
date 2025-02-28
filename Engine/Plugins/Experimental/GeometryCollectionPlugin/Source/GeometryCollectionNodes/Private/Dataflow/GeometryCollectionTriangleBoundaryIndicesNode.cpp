@@ -9,11 +9,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionTriangleBoundaryIndicesNode)
 
+FTriangleBoundaryIndicesNode::FTriangleBoundaryIndicesNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterOutputConnection(&BoundaryIndicesOut);
+}
+
 void FTriangleBoundaryIndicesNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA<TArray<int32>>(&BoundaryIndicesOut))
+	if (Out->IsA(&BoundaryIndicesOut))
 	{
-		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 
 		TArray<Chaos::TVec3<int32>> TriangleMeshArray;
 
@@ -44,6 +51,6 @@ void FTriangleBoundaryIndicesNode::Evaluate(UE::Dataflow::FContext& Context, con
 
 		TArray<int32> IndicesOut = Chaos::Utilities::ComputeBoundaryNodes(TriangleMeshArray);
 
-		SetValue<TArray<int32>>(Context, MoveTemp(IndicesOut), &BoundaryIndicesOut);
+		SetValue(Context, MoveTemp(IndicesOut), &BoundaryIndicesOut);
 	}
 }
