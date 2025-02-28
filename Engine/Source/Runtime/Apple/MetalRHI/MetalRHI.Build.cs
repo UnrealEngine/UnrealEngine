@@ -15,7 +15,8 @@ public class MetalRHI : ModuleRules
 				"RHI",
 				"RHICore",
 				"RenderCore",
-				"Projects"
+				"Projects",
+				"TraceLog",
 			}
 			);
 

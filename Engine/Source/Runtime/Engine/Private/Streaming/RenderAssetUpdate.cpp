@@ -9,6 +9,9 @@ RenderAssetUpdate.cpp: Base class of helpers to stream in and out texture/mesh L
 #include "RenderingThread.h"
 #include "Streaming/TextureStreamingHelpers.h"
 #include "UObject/UObjectIterator.h"
+#include "HAL/LowLevelMemStats.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "UObject/Package.h"
 
 float GStreamingFlushTimeOut = 3.00f;
 static FAutoConsoleVariableRef CVarStreamingFlushTimeOut(
@@ -199,6 +202,10 @@ void FRenderAssetUpdate::Tick(EThreadType InCurrentThread)
 			ETaskState TickResult;
 			do // Iterate as longs as there is progress
 			{
+				LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(StreamableAsset, ELLMTagSet::Assets);
+				LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(StreamableAsset->GetClass(), ELLMTagSet::AssetClasses);
+				UE_TRACE_METADATA_SCOPE_ASSET(StreamableAsset, StreamableAsset->GetClass());
+
 				// Only test for suspension the first time and in normal progress.
 				// When cancelled, we want the update to complete without interruptions, allowing reference to be freed.
 				TickResult = TickInternal(InCurrentThread, !bWasAlreadyLocked && !bIsCancelled);

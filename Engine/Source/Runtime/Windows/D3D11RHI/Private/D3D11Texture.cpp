@@ -16,8 +16,10 @@
 #endif
 #include "Windows/HideWindowsPlatformTypes.h"
 
+#include "HAL/LowLevelMemStats.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "ProfilingDebugging/MemoryTrace.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "RHICoreStats.h"
 #include "RHIUtilities.h"
 #include "RHITextureUtils.h"
@@ -807,6 +809,9 @@ FD3D11Texture* FD3D11DynamicRHI::FinalizeCreateTextureInternal(FD3D11Texture* Te
 
 FD3D11Texture* FD3D11DynamicRHI::CreateTextureInternal(const FRHITextureCreateDesc& CreateDesc, TConstArrayView<uint8> InitialData)
 {
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
 	FD3D11Texture* Texture = BeginCreateTextureInternal(CreateDesc);
 	return FinalizeCreateTextureInternal(Texture, CreateDesc, InitialData);
 }
@@ -940,6 +945,7 @@ FTextureRHIRef FD3D11DynamicRHI::RHIAsyncReallocateTexture2D(FRHITexture* Textur
 	);
 	CreateDesc.Extent = FIntPoint(NewSizeX, NewSizeY);
 	CreateDesc.NumMips = NewMipCount;
+	CreateDesc.SetOwnerName(Texture2D->GetOwnerName());
 
 	// Allocate a new texture.
 	FD3D11Texture* NewTexture2D = CreateTextureInternal(CreateDesc, {});
@@ -973,6 +979,7 @@ FTextureRHIRef FD3D11DynamicRHI::AsyncReallocateTexture2D_RenderThread(
 		);
 		CreateDesc.Extent = FIntPoint(NewSizeX, NewSizeY);
 		CreateDesc.NumMips = NewMipCount;
+		CreateDesc.SetOwnerName(Texture2D->GetOwnerName());
 
 		NewTexture2D = CreateTextureInternal(CreateDesc, {});
 

@@ -19,7 +19,8 @@ public class OpenGLDrv : ModuleRules
 			"Engine",
 			"RHICore",
 			"RenderCore",
-			"PreLoadScreen"
+			"PreLoadScreen",
+			"TraceLog",
 		});
 
 		PrivateIncludePathModuleNames.Add("ImageWrapper");

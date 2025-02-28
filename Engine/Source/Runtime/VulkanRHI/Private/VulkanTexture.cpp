@@ -14,6 +14,8 @@
 #include "VulkanTransientResourceAllocator.h"
 #include "RHICoreStats.h"
 #include "RHILockTracker.h"
+#include "HAL/LowLevelMemStats.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 
 // This is a workaround for issues with AFBC on Mali GPUs before the G710
@@ -979,6 +981,9 @@ void FVulkanDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdLis
 FVulkanDynamicRHI::FCreateTextureResult FVulkanDynamicRHI::BeginCreateTextureInternal(const FRHITextureCreateDesc& CreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation)
 {
 	LLM_SCOPE_VULKAN(GetMemoryTagForTextureFlags(CreateDesc.Flags));
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
 
 	FVulkanTexture* Texture = new FVulkanTexture(*Device, CreateDesc, InTransientHeapAllocation);
 
@@ -1166,7 +1171,8 @@ FTextureRHIRef FVulkanDynamicRHI::AsyncReallocateTexture2D_RenderThread(FRHIComm
 		.SetFlags(OldDesc.Flags)
 		.SetNumMips(NewMipCount)
 		.SetNumSamples(OldDesc.NumSamples)
-		.DetermineInititialState();
+		.DetermineInititialState()
+		.SetOwnerName(OldTexture->GetOwnerName());
 
 	FVulkanTexture* NewTexture = CreateTextureInternal(RHICmdList, CreateDesc, {});
 

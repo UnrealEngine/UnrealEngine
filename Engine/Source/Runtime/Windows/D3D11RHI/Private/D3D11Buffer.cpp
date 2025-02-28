@@ -6,6 +6,8 @@
 
 #include "D3D11RHIPrivate.h"
 #include "RHICoreBufferInitializer.h"
+#include "HAL/LowLevelMemStats.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 TAutoConsoleVariable<int32> GCVarUseSharedKeyedMutex(
 	TEXT("r.D3D11.UseSharedKeyMutex"),
@@ -154,6 +156,10 @@ FD3D11Buffer* FD3D11DynamicRHI::CreateBufferInternal(const FRHIBufferCreateDesc&
 
 FRHIBufferInitializer FD3D11DynamicRHI::RHICreateBufferInitializer(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc)
 {
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
+
 	if (CreateDesc.IsNull())
 	{
 		FD3D11Buffer* Buffer = BeginCreateBufferInternal(CreateDesc);

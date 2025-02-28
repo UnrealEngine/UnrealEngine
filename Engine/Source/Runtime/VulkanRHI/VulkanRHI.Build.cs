@@ -38,10 +38,11 @@ public class VulkanRHI : ModuleRules
 				"RHICore",
 				"RenderCore", 
 				"HeadMountedDisplay",
-                "PreLoadScreen",
-				"BuildSettings"
-            }
-        );
+				"PreLoadScreen",
+				"BuildSettings",
+				"TraceLog",
+			}
+		);
 
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{

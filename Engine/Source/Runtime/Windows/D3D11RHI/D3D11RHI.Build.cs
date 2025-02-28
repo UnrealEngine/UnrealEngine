@@ -14,7 +14,8 @@ public class D3D11RHI : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"RHICore",
-			"RenderCore"
+			"RenderCore",
+			"TraceLog"
 		);
 
 		PublicDependencyModuleNames.AddAll(

@@ -7,6 +7,8 @@
 #include "CoreMinimal.h"
 #include "Containers/ResourceArray.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemStats.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "OpenGLDrv.h"
 #include "RHICoreBufferInitializer.h"
 
@@ -210,6 +212,10 @@ static GLenum GetNewBufferType(const FRHIBufferCreateDesc& CreateDesc)
 
 FRHIBufferInitializer FOpenGLDynamicRHI::RHICreateBufferInitializer(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc)
 {
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
+
 	const GLenum BufferType = GetNewBufferType(CreateDesc);
 
 	const void* InitialData = nullptr;

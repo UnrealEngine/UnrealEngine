@@ -5,15 +5,10 @@ D3D12Buffer.cpp: D3D Common code for buffers.
 =============================================================================*/
 
 #include "D3D12RHIPrivate.h"
+#include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "RHICoreBufferInitializer.h"
 #include "RHICoreStats.h"
-
-static FName GetRHIBufferClassName(const FName ClassName)
-{
-	const static FLazyName RHIBufferName(TEXT("FRHIBuffer"));
-	return (ClassName == NAME_None) ? RHIBufferName : ClassName;
-}
 
 extern int32 GD3D12BindResourceLabels;
 
@@ -219,7 +214,9 @@ FD3D12Buffer* FD3D12Adapter::CreateRHIBuffer(
 	TRACE_CPUPROFILER_EVENT_SCOPE(D3D12RHI::CreateRHIBuffer);
 	SCOPE_CYCLE_COUNTER(STAT_D3D12CreateBufferTime);
 
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(CreateDesc.DebugName), GetRHIBufferClassName(CreateDesc.ClassName), CreateDesc.OwnerName);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
 
 	check(InDesc.Width >= CreateDesc.Size);
 
@@ -447,7 +444,9 @@ static FRHIBufferInitializer CreateBufferInitializerForWriting(FRHICommandListBa
 
 FRHIBufferInitializer FD3D12DynamicRHI::RHICreateBufferInitializer(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc)
 {
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, GetRHIBufferClassName(CreateDesc.ClassName), CreateDesc.OwnerName);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
 
 	if (CreateDesc.IsNull())
 	{
