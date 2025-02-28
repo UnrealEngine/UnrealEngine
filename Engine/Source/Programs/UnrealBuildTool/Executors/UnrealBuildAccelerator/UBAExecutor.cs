@@ -305,6 +305,15 @@ namespace UnrealBuildTool
 				UBAConfig.Zone = "local";
 			}
 
+			if (UBAConfig.bForcedRetry)
+			{
+				UBAConfig.bAllowRetry = true;
+			}
+			else if (UBAConfig.bStoreObjFilesCompressed)
+			{
+				UBAConfig.bAllowRetry = false;
+			}
+
 			if (!String.IsNullOrEmpty(UBAConfig.CacheServer))
 			{
 				foreach (LinkedAction action in inputActions)
@@ -895,7 +904,7 @@ namespace UnrealBuildTool
 				using (IProcess process = _session!.RunProcess(startInfo, false, null, enableDetour))
 				{
 					Interlocked.Add(ref _localProcessedActions, 1);
-					if (!UBAConfig.bStoreObjFilesCompressed && (process.ExitCode != 0 && UBAConfig.bForcedRetry || (process.ExitCode >= 9000 && process.ExitCode < 10000)))
+					if (UBAConfig.bAllowRetry && (process.ExitCode != 0 && UBAConfig.bForcedRetry || (process.ExitCode >= 9000 && process.ExitCode < 10000)))
 					{
 						_threadedLogger.LogInformation("{Description} {StatusDescription}: Exited with error code {ExitCode}. This action will retry without UBA", action.CommandDescription, action.StatusDescription, process.ExitCode);
 						_forcedRetryActions.AddOrUpdate(action, false, (k, v) => false);

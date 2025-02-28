@@ -26,7 +26,14 @@ namespace UnrealBuildTool
 		public bool bForceBuildAllRemote { get; set; } = false;
 
 		/// <summary>
-		/// When set to true, actions that fail locally with UBA will be retried without UBA.
+		/// When set to true, actions that fail locally with certain error codes will retry without uba.
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[CommandLine("-UBANoRetry", Value = "false")]
+		public bool bAllowRetry { get; set; } = true;
+
+		/// <summary>
+		/// When set to true, all actions that fail locally with UBA will be retried without UBA.
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
 		[CommandLine("-UBAForcedRetry")]
