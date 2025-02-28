@@ -1115,23 +1115,11 @@ void UE::AnimationEditor::ExtendCameraMenu(FName InCameraOptionsMenuName)
 					return;
 				}
 
-				FToolMenuSection& PositioningSection =
-					InDynamicMenu->FindOrAddSection("Positioning", LOCTEXT("PositioningLabel", "Positioning"));
+				FToolMenuSection& MovementSection = InDynamicMenu->FindOrAddSection("Movement");
 
-				PositioningSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
+				MovementSection.AddSeparator("PositioningSeparator_1");
 
-				PositioningSection.AddSeparator("PositioningSeparator_1");
-
-				// Frame Selection
-				{
-					FToolMenuEntry FocusViewportToSelection =
-						FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
-					FocusViewportToSelection.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
-					FocusViewportToSelection.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
-					PositioningSection.AddEntry(FocusViewportToSelection);
-				}
-
-				PositioningSection.AddSubMenu(
+				MovementSection.AddSubMenu(
 					"FollowMode",
 					LOCTEXT("CameraFollowModeLabel", "Follow Mode"),
 					LOCTEXT("CameraFollowModeTooltip", "Set various camera follow modes"),
@@ -1145,7 +1133,7 @@ void UE::AnimationEditor::ExtendCameraMenu(FName InCameraOptionsMenuName)
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "AnimViewportMenu.CameraFollow")
 				);
 
-				PositioningSection.AddMenuEntry(FAnimViewportMenuCommands::Get().TogglePauseAnimationOnCameraMove);
+				MovementSection.AddMenuEntry(FAnimViewportMenuCommands::Get().TogglePauseAnimationOnCameraMove);
 
 				FToolMenuSection& DefaultCameraSection =
 					InDynamicMenu->FindOrAddSection("DefaultCamera", LOCTEXT("DefaultCameraLabel", "Default Camera"));

@@ -2222,6 +2222,8 @@ FToolMenuEntry CreateNumericEntry(
 		FUIAction(FExecuteAction(), InCanExecuteAction),
 		CreateNumericEntryWidget(NumericEntryWidget, InLabel)
 	);
+	
+	NumericEntry.ToolTip = InTooltip;
 
 	return NumericEntry;
 }
@@ -2636,12 +2638,40 @@ FToolMenuEntry CreateViewportToolbarCameraSubmenu()
 	return CreateCameraSubmenu();
 }
 
-FToolMenuEntry CreateCameraSubmenu()
+FViewportCameraMenuOptions::FViewportCameraMenuOptions()
+	: bShowCameraMovement(false)
+	, bShowFieldOfView(false)
+	, bShowNearAndFarPlanes(false)
+{
+}
+
+FViewportCameraMenuOptions& FViewportCameraMenuOptions::ShowAll()
+{
+	bShowCameraMovement = true;
+	bShowFieldOfView = true;
+	bShowNearAndFarPlanes = true;
+	return *this;
+}
+
+FViewportCameraMenuOptions& FViewportCameraMenuOptions::ShowCameraMovement()
+{
+	bShowCameraMovement = true;
+	return *this;
+}
+
+FViewportCameraMenuOptions& FViewportCameraMenuOptions::ShowLensControls()
+{
+	bShowFieldOfView = true;
+	bShowNearAndFarPlanes = true;
+	return *this;
+}
+
+FToolMenuEntry CreateCameraSubmenu(const FViewportCameraMenuOptions& InOptions)
 {
 	return FToolMenuEntry::InitDynamicEntry(
 		"DynamicCameraOptions",
 		FNewToolMenuSectionDelegate::CreateLambda(
-			[](FToolMenuSection& InDynamicSection) -> void
+			[Options = InOptions](FToolMenuSection& InDynamicSection) -> void
 			{
 				TWeakPtr<SEditorViewport> WeakViewport;
 				if (UUnrealEdViewportToolbarContext* const EditorViewportContext =
@@ -2681,9 +2711,9 @@ FToolMenuEntry CreateCameraSubmenu()
 					Label,
 					LOCTEXT("CameraSubmenuTooltip", "Camera options"),
 					FNewToolMenuDelegate::CreateLambda(
-						[](UToolMenu* Submenu) -> void
+						[Options](UToolMenu* Submenu) -> void
 						{
-							PopulateCameraMenu(Submenu);
+							PopulateCameraMenu(Submenu, Options);
 						}
 					),
 					false,
@@ -2945,7 +2975,7 @@ void AddExposureSection(UToolMenu* InMenu, const TSharedPtr<SEditorViewport>& Ed
 	Section.AddEntry(FToolMenuEntry::InitWidget("FixedEV100", FixedEV100Menu, LOCTEXT("FixedEV100", "EV100")));
 }
 
-void PopulateCameraMenu(UToolMenu* InMenu)
+void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InOptions)
 {
 	UUnrealEdViewportToolbarContext* const EditorViewportContext = InMenu->FindContext<UUnrealEdViewportToolbarContext>();
 	if (!EditorViewportContext)
@@ -2974,9 +3004,56 @@ void PopulateCameraMenu(UToolMenu* InMenu)
 		OrthographicCameraSection.AddMenuEntry(FEditorViewportCommands::Get().Front);
 		OrthographicCameraSection.AddMenuEntry(FEditorViewportCommands::Get().Back);
 	}
+	
+	// Movement
+	{
+		FToolMenuSection& MovementSection = InMenu->FindOrAddSection("Movement", LOCTEXT("CameraMovementSectionLabel", "Movement"));
+		if (InOptions.bShowCameraMovement)
+		{
+			MovementSection.AddEntry(CreateCameraSpeedMenu());
+			
+			FToolMenuEntry& FrameEntry = MovementSection.AddMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
+			FrameEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
+		}
+	}
+	
+	// View
+	{
+		FToolMenuSection& ViewSection = InMenu->FindOrAddSection("View", LOCTEXT("CameraViewSectionLabel", "View"));
+		
+		if (InOptions.bShowFieldOfView)
+		{
+			FToolMenuEntry CameraFOV = FToolMenuEntry::InitWidget(
+				"CameraFOV",
+				UE::UnrealEd::CreateFOVMenuWidget(EditorViewport.ToSharedRef()),
+				LOCTEXT("CameraSubmenu_FieldOfViewLabel", "Field of View")
+			);
+			CameraFOV.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.FieldOfView");
+			CameraFOV.ToolTip = LOCTEXT("CameraMovementTooltip", "Sets the field of view of the viewport's camera.");
+			ViewSection.AddEntry(CameraFOV);
+		}
+		
+		if (InOptions.bShowNearAndFarPlanes)
+		{
+			FToolMenuEntry CameraNearViewPlane = FToolMenuEntry::InitWidget(
+				"CameraNearViewPlane",
+				UE::UnrealEd::CreateNearViewPlaneMenuWidget(EditorViewport.ToSharedRef()),
+				LOCTEXT("CameraSubmenu_NearViewPlaneLabel", "Near View Plane")
+			);
+			CameraNearViewPlane.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.NearViewPlane");
+			ViewSection.AddEntry(CameraNearViewPlane);
+				
+			FToolMenuEntry CameraFarViewPlane = FToolMenuEntry::InitWidget(
+				"CameraFarViewPlane",
+				UE::UnrealEd::CreateFarViewPlaneMenuWidget(EditorViewport.ToSharedRef()),
+				LOCTEXT("CameraSubmenu_FarViewPlaneLabel", "Far View Plane")
+			);
+			CameraFarViewPlane.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.FarViewPlane");
+			ViewSection.AddEntry(CameraFarViewPlane);
+		}
+	}
 
 	// Auto Exposure
-	//if (EditorViewportContext->bExposureSectionLivesInCameraMenu)
 	{
 		if (UE::UnrealEd::Private::ViewModesSubmenu::IsMenuSectionAvailable(
 				EditorViewportContext, EHidableViewModeMenuSections::Exposure
@@ -3875,6 +3952,8 @@ FToolMenuEntry CreateCameraSpeedSlider(const TWeakPtr<::SEditorViewport>& InEdit
 	FToolMenuEntry CameraSpeedSliderEntry = FToolMenuEntry::InitMenuEntry(
 		"CameraSpeed", FUIAction(FExecuteAction()), CreateCameraSpeedSliderWidget(InEditorViewportWeak)
 	);
+	
+	CameraSpeedSliderEntry.ToolTip = LOCTEXT("CameraSpeedSliderTooltip", "Sets the speed of the camera in FPS mode.\n\nCan be changed on the fly by scrolling the mouse wheel\nwhile holding the left or right mouse button.");
 
 	return CameraSpeedSliderEntry;
 }
@@ -3887,7 +3966,7 @@ FToolMenuEntry CreateCameraSpeedScalarSlider(TWeakPtr<::SEditorViewport> InEdito
 	return UE::UnrealEd::CreateNumericEntry(
 		"CameraSpeedScalar",
 		LOCTEXT("CameraSpeedScalarLabel", "Speed Scalar"),
-		LOCTEXT("CameraSpeedScalarTooltip", "Scalar to increase camera movement range"),
+		LOCTEXT("CameraSpeedScalarTooltip", "Multiplies the effective value of the camera slider.\n\nEffectively changes how quickly changing the slider changes camera speed."),
 		FCanExecuteAction(),
 		UE::UnrealEd::FNumericEntryExecuteActionDelegate::CreateLambda(
 			[InEditorViewportWeak](float InValue)

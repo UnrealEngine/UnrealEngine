@@ -386,18 +386,7 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 				
 				// Camera Menu
-				{
-					RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
-					const FName CameraSubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
-					UE::UnrealEd::ExtendCameraSubmenu(CameraSubmenuName);
-					
-					UToolMenu* CameraSubMenu = UToolMenus::Get()->ExtendMenu(CameraSubmenuName);
-					FToolMenuSection& Section = CameraSubMenu->FindOrAddSection(NAME_None);
-					Section.InsertPosition.Name = "Exposure";
-					Section.InsertPosition.Position = EToolMenuInsertType::Before;
-					
-					Section.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
-				}
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowAll()));
 				
 				// View Menu
 				{

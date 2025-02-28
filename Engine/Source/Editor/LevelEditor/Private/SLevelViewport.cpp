@@ -2077,10 +2077,8 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 					UToolMenus::Get()->RegisterMenu(SubmenuName, ParentSubmenuName);
 
 					// Extending using both Level Editor specific and UnrealEd generic entries
-					UE::LevelEditor::ExtendCameraSubmenu(SubmenuName);
-					UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
-
 					RightSection.AddEntry(UE::LevelEditor::CreateToolbarCameraSubmenu());
+					UE::LevelEditor::ExtendCameraSubmenu(SubmenuName);
 				}
 
 				// Add the "View Modes" sub menu.

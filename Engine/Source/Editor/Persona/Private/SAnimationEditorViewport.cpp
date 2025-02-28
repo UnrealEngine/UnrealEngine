@@ -242,12 +242,9 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 			// Add the "Camera" submenu.
 			{
 				// Build the menu name our Camera menu will be using so we can extend it.
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowAll()));
 				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
-
-				UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
 				UE::AnimationEditor::ExtendCameraMenu(SubmenuName);
-
-				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
 			}
 
 			// Add the "View Modes" sub menu.

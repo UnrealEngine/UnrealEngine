@@ -520,27 +520,9 @@ FToolMenuEntry CreateActorSnapCheckboxMenu()
 	return ActorSnapping;
 }
 
-void AddPilotSubmenu(UToolMenu* InMenu)
+FToolMenuEntry CreatePilotSubmenu(TWeakPtr<::SLevelViewport> LevelViewportWeak)
 {
-	if (!InMenu)
-	{
-		return;
-	}
-
-	ULevelViewportContext* LevelViewportContext = InMenu->FindContext<ULevelViewportContext>();
-	if (!LevelViewportContext)
-	{
-		return;
-	}
-
-	TWeakPtr<::SLevelViewport> LevelViewportWeak = LevelViewportContext->LevelViewport;
-
-	FToolMenuInsert InsertPosition("LevelViewportCameraType_Ortho", EToolMenuInsertType::After);
-
-	FToolMenuSection& PostOrthoSection = InMenu->FindOrAddSection("CameraSubmenuPostOrtho", FText(), InsertPosition);
-	PostOrthoSection.AddSeparator("CameraSubmenuSeparator");
-
-	PostOrthoSection.AddSubMenu(
+	return FToolMenuEntry::InitSubMenu(
 		"PilotingSubmenu",
 		LOCTEXT("PilotingSubmenu", "Pilot"),
 		LOCTEXT("PilotingSubmenu_ToolTip", "Piloting cameras and actors"),
@@ -606,19 +588,10 @@ void AddPilotSubmenu(UToolMenu* InMenu)
 	);
 }
 
-void AddCameraMovementSubmenu(UToolMenu* InMenu)
+FToolMenuEntry CreateCameraMovementSubmenu()
 {
-	if (!InMenu)
-	{
-		return;
-	}
-
-	FToolMenuInsert InsertPosition("PilotingSubmenu", EToolMenuInsertType::After);
-
-	FToolMenuSection& PostOrthoSection = InMenu->FindOrAddSection("CameraSubmenuPostOrtho", FText(), InsertPosition);
-	PostOrthoSection.AddSeparator("CameraSubmenuSeparator");
-	PostOrthoSection.AddSubMenu(
-		"CameraMovementSubmenu",
+	return FToolMenuEntry::InitSubMenu(
+		"CameraMovement",
 		LOCTEXT("CameraMovementSubmenu", "Camera Movement"),
 		LOCTEXT("CameraMovementSubmenu_ToolTip", "Camera movement options"),
 		FNewToolMenuDelegate::CreateLambda(
@@ -632,11 +605,8 @@ void AddCameraMovementSubmenu(UToolMenu* InMenu)
 
 					// Frame Selection
 					{
-						FToolMenuEntry FocusViewportToSelection =
-							FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
-						FocusViewportToSelection.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
-						FocusViewportToSelection.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
-						CameraMovementSection.AddEntry(FocusViewportToSelection);
+						FToolMenuEntry& FrameEntry = CameraMovementSection.AddMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
+						FrameEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
 					}
 
 					CameraMovementSection.AddMenuEntry(FLevelEditorCommands::Get().SnapCameraToObject);
@@ -2844,13 +2814,14 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 					AddCameraActorSelectSection(InDynamicMenu);
 				}
 
-				// Post Ortho Viewport
-				// A section of entries shown right after orthographic view selection
+				// Movement Menus
 				{
-					UE::LevelEditor::Private::AddPilotSubmenu(InDynamicMenu);
-					UE::LevelEditor::Private::AddCameraMovementSubmenu(InDynamicMenu);
+					FToolMenuSection& MovementSection = InDynamicMenu->FindOrAddSection("Movement");
+					
+					MovementSection.AddEntry(Private::CreatePilotSubmenu(LevelViewportWeak));
+					MovementSection.AddEntry(Private::CreateCameraMovementSubmenu());
 				}
-
+				
 				UE::UnrealEd::GenerateViewportTypeMenu(InDynamicMenu);
 
 				// Create Section
@@ -2920,6 +2891,19 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 			}
 		)
 	);
+	
+	// Extend Camera Movement Menu
+	{
+		UToolMenu* CameraMovementMenu = UToolMenus::Get()->ExtendMenu(UToolMenus::JoinMenuPaths(InCameraOptionsSubmenuName, "CameraMovement"));
+		
+		FToolMenuSection& CameraMovementSection = CameraMovementMenu->FindOrAddSection("CameraMovement");
+		CameraMovementSection.AddMenuEntry(FLevelEditorCommands::Get().SnapObjectToCamera)
+			.InsertPosition = FToolMenuInsert("SnapCameraToObject", EToolMenuInsertType::After);
+		
+		FToolMenuSection& CameraOrthoSection = CameraMovementMenu->FindOrAddSection("Orthographic");
+		CameraOrthoSection.AddMenuEntry(FLevelEditorCommands::Get().LinkOrthographicViewports)
+			.InsertPosition = FToolMenuInsert("OrthoZoomToCursor", EToolMenuInsertType::Before);
+	}
 }
 
 void ExtendTransformSubmenu(FName InTransformSubmenuName)
@@ -3000,7 +2984,7 @@ FToolMenuEntry CreateToolbarCameraSubmenu()
 						FNewToolMenuDelegate::CreateLambda(
 							[](UToolMenu* Submenu) -> void
 							{
-								UnrealEd::PopulateCameraMenu(Submenu);
+								UnrealEd::PopulateCameraMenu(Submenu, UnrealEd::FViewportCameraMenuOptions().ShowLensControls());
 							}
 						),
 						false,

@@ -1262,14 +1262,9 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 
 			// Add the "Camera" submenu.
 			{
-				// Build the menu name our Camera menu will be using so we can extend it.
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowLensControls()));
 				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
-				UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
 				UE::NiagaraSystemEditor::Private::ExtendCameraSubmenu(SubmenuName);
-
-				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
-
-				// TODO: add navigation options --> Orbit Mode toggle
 			}
 
 			// Add the "View Modes" sub menu.

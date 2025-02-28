@@ -277,13 +277,7 @@ TSharedPtr<SWidget> SGeometryCacheEditorViewport::BuildViewportToolbar()
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 
 			// Add the "Camera" submenu.
-			{
-				// Build the menu name our Camera menu will be using so we can extend it 
-				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
-				// Extending using UnrealEd generic entries
-				UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
-				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
-			}
+			RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowLensControls()));
 
 			// Add the "View Modes" sub menu.
 			RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());

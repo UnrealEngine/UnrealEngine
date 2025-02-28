@@ -67,43 +67,6 @@ void CreateCameraSpeedMenu(UToolMenu* InMenu, TWeakPtr<FSCSEditorViewportClient>
 	PositioningSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
 }
 
-void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName, TSharedPtr<FSCSEditorViewportClient> InViewportClient)
-{
-	UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(InCameraOptionsSubmenuName);
-
-	TWeakPtr<FSCSEditorViewportClient> WeakViewportClient = InViewportClient;
-	Submenu->AddDynamicSection(
-		"EditorCameraExtensionDynamicSection",
-		FNewToolMenuDelegate::CreateLambda(
-			[WeakViewportClient](UToolMenu* InDynamicMenu)
-			{
-				UUnrealEdViewportToolbarContext* const EditorViewportContext =
-					InDynamicMenu->FindContext<UUnrealEdViewportToolbarContext>();
-				if (!EditorViewportContext)
-				{
-					return;
-				}
-
-				const TSharedPtr<SEditorViewport> EditorViewport = EditorViewportContext->Viewport.Pin();
-				if (!EditorViewport)
-				{
-					return;
-				}
-
-				FToolMenuSection& PositioningSection =
-					InDynamicMenu->FindOrAddSection("Positioning", LOCTEXT("PositioningLabel", "Positioning"));
-
-				// Camera Speed Submenu
-				{
-					CreateCameraSpeedMenu(InDynamicMenu, WeakViewportClient);
-				}
-
-				PositioningSection.AddMenuEntry(FBlueprintEditorCommands::Get().ResetCamera);
-			}
-		)
-	);
-}
-
 bool IsViewModeSupported(EViewModeIndex InViewModeIndex)
 {
 	switch (InViewModeIndex)
@@ -421,11 +384,12 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 
 			// Add the "Camera" submenu.
 			{
-				// Build the menu name our Camera menu will be using so we can extend it.
+				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowCameraMovement()));
+				
 				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
-				UE::SCSEditor::Private::ExtendCameraSubmenu(SubmenuName, ViewportClient);
-
-				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
+                UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(SubmenuName);
+                FToolMenuSection& MovementSection = Submenu->FindOrAddSection("Movement");
+                MovementSection.AddMenuEntry(FBlueprintEditorCommands::Get().ResetCamera);
 			}
 
 			// TODO: Filter this menu with IsViewModeSupportedDelegate (see further down in this file) and remove the

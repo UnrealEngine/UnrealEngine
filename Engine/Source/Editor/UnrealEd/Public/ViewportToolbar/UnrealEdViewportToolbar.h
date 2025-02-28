@@ -164,7 +164,21 @@ UNREALED_API FText GetCameraSubmenuLabelFromViewportType(const ELevelViewportTyp
 UNREALED_API FName GetCameraSubmenuIconFNameFromViewportType(const ELevelViewportType ViewportType);
 UE_DEPRECATED(5.6, "Use CreateCameraSubmenu() instead.")
 UNREALED_API FToolMenuEntry CreateViewportToolbarCameraSubmenu();
-UNREALED_API FToolMenuEntry CreateCameraSubmenu();
+
+struct UNREALED_API FViewportCameraMenuOptions
+{
+	FViewportCameraMenuOptions();
+
+	bool bShowCameraMovement: 1;
+	bool bShowFieldOfView: 1;
+	bool bShowNearAndFarPlanes: 1;
+	
+	FViewportCameraMenuOptions& ShowAll();
+	FViewportCameraMenuOptions& ShowCameraMovement();
+	FViewportCameraMenuOptions& ShowLensControls();
+};
+
+UNREALED_API FToolMenuEntry CreateCameraSubmenu(const FViewportCameraMenuOptions& InOptions = {});
 
 UE_DEPRECATED(5.6, "Use CreateAssetViewerProfileSubmenu() instead.")
 UNREALED_API FToolMenuEntry CreateViewportToolbarAssetViewerProfileSubmenu();
@@ -182,11 +196,12 @@ UNREALED_API FToolMenuEntry CreatePreviewLODSelectionSubmenu(TWeakPtr<IPreviewLO
 UNREALED_API void FillPreviewLODSelectionSubmenu(UToolMenu* InToolMenu, TWeakPtr<IPreviewLODController> LODController);
 
 UNREALED_API void AddExposureSection(UToolMenu* InMenu, const TSharedPtr<SEditorViewport>& EditorViewport);
-UNREALED_API void PopulateCameraMenu(UToolMenu* InMenu);
+UNREALED_API void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InOptions = {});
 
 /**
- * Adds Field of View and Far View Plane entries to the specified Camera Submenu
+ * Adds Field of View and Far/Near View Plane entries to the specified Camera Submenu
  */
+UE_DEPRECATED(5.6, "Use the options parameters of CreateCameraSubmenu() or PopulateCameraMenu() instead.")
 UNREALED_API void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName, bool bInShowViewPlaneEntries = true);
 
 UNREALED_API void GenerateViewportTypeMenu(UToolMenu* InMenu);
