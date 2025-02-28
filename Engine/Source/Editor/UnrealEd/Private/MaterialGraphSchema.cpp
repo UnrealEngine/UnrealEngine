@@ -85,6 +85,7 @@ UEdGraphNode* FMaterialGraphSchemaAction_NewNode::PerformAction(class UEdGraph* 
 	}
 
 	UMaterialExpression* NewExpression = FMaterialEditorUtilities::CreateNewMaterialExpression(ParentGraph, MaterialExpressionClass, Location, bSelectNewNode, /*bAutoAssignResource*/true);
+	PostCreationDelegate.ExecuteIfBound(NewExpression);
 
 	if (NewExpression)
 	{

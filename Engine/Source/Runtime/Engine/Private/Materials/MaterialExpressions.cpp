@@ -23237,6 +23237,7 @@ UMaterialExpressionConvert::UMaterialExpressionConvert(const FObjectInitializer&
 {
 #if WITH_EDITORONLY_DATA
 	bHidePreviewWindow = true;
+	MenuCategories.Add(LOCTEXT("Convert", "Convert"));
 #endif
 }
 
@@ -23246,7 +23247,8 @@ void UMaterialExpressionConvert::PostEditChangeProperty(FPropertyChangedEvent& P
 	const bool bNeedsNodeUpdate = 
 			PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ConvertInputs)
 		|| 	PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ConvertMappings)
-		|| 	PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ConvertOutputs);
+		|| 	PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ConvertOutputs)
+		||	PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, NodeName);
 
 	if (bNeedsNodeUpdate)
 	{
@@ -23378,8 +23380,8 @@ int32 UMaterialExpressionConvert::Compile(class FMaterialCompiler* Compiler, int
 }
 
 void UMaterialExpressionConvert::GetCaption(TArray<FString>& OutCaptions) const 
-{ 
-	OutCaptions.Add(TEXT("Convert")); 
+{
+	OutCaptions.Add(NodeName);
 }
 
 void UMaterialExpressionConvert::GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip)
@@ -23491,6 +23493,111 @@ TSharedPtr<class SGraphNodeMaterialBase> UMaterialExpressionConvert::CreateCusto
 	}
 
 	return nullptr;
+}
+
+void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FText& CategoryName)
+{
+	// Helper Lambda to Create a Make Node of a specified ConvertType
+	auto CreateMakeNode = [this, &ActionMenuBuilder, &CategoryName](EMaterialExpressionConvertType ConvertType)
+	{
+		const int32 NumComponents = MaterialExpressionConvertType::GetComponentCount(ConvertType);
+		const FText ActionName = FText::Format(LOCTEXT("Convert_MakeNode_Name", "Make Float{0}"), NumComponents);
+		const FText ActionTooltip = FText::Format(LOCTEXT("Convert_MakeNode_Tooltip", "Adds a Make Float{0} Node"), NumComponents);
+
+		TSharedPtr<FMaterialGraphSchemaAction_NewNode> Action_MakeNode(new FMaterialGraphSchemaAction_NewNode(
+			CategoryName,
+			ActionName,
+			ActionTooltip,
+			0,
+			GetKeywords()
+		));
+		Action_MakeNode->MaterialExpressionClass = GetClass();
+		Action_MakeNode->PostCreationDelegate = TDelegate<void(UMaterialExpression*)>::CreateLambda(
+			[ConvertType, NumComponents, ActionName](UMaterialExpression* NewExpression)
+			{
+				UMaterialExpressionConvert* NewConvertExpression = CastChecked<UMaterialExpressionConvert>(NewExpression);
+				NewConvertExpression->NodeName = ActionName.ToString();
+			
+				// Initialize NumComponents Float1 Inputs
+				FMaterialExpressionConvertInput Float1Input;
+				Float1Input.Type = EMaterialExpressionConvertType::Float1;
+				NewConvertExpression->ConvertInputs.Init(Float1Input, NumComponents);
+
+				// Add a single Output of our desired Convert Type
+				FMaterialExpressionConvertOutput ConvertOutput;
+				ConvertOutput.Type = ConvertType;
+				NewConvertExpression->ConvertOutputs = { ConvertOutput };
+
+				// Create the relevant mappings
+				for (int32 MappingIndex = 0; MappingIndex < NumComponents; ++MappingIndex)
+				{
+					FMaterialExpressionConvertMapping NewMapping(MappingIndex, 0, 0, MappingIndex);
+					NewConvertExpression->ConvertMappings.Add(NewMapping);
+				}
+
+				if (NewExpression->GraphNode)
+				{
+					NewExpression->GraphNode->ReconstructNode();
+				}
+			}
+		);
+		ActionMenuBuilder.AddAction(Action_MakeNode);
+	};
+
+	CreateMakeNode(EMaterialExpressionConvertType::Float2);
+	CreateMakeNode(EMaterialExpressionConvertType::Float3);
+	CreateMakeNode(EMaterialExpressionConvertType::Float4);
+
+	// Helper Lambda to Create a Break Node of a specified ConvertType
+	auto CreateBreakNode = [this, &ActionMenuBuilder, &CategoryName](EMaterialExpressionConvertType ConvertType)
+	{
+		const int32 NumComponents = MaterialExpressionConvertType::GetComponentCount(ConvertType);
+		const FText ActionName = FText::Format(LOCTEXT("Convert_MakeNode_Name", "Break Float{0}"), NumComponents);
+		const FText ActionTooltip = FText::Format(LOCTEXT("Convert_MakeNode_Tooltip", "Adds a Break Float{0} Node"), NumComponents);
+
+		TSharedPtr<FMaterialGraphSchemaAction_NewNode> Action_BreakNode(new FMaterialGraphSchemaAction_NewNode(
+			CategoryName,
+			ActionName,
+			ActionTooltip,
+			0,
+			GetKeywords()
+		));
+		Action_BreakNode->MaterialExpressionClass = GetClass();
+		Action_BreakNode->PostCreationDelegate = TDelegate<void(UMaterialExpression*)>::CreateLambda(
+			[ConvertType, NumComponents, ActionName](UMaterialExpression* NewExpression)
+			{
+				UMaterialExpressionConvert* NewConvertExpression = CastChecked<UMaterialExpressionConvert>(NewExpression);
+				NewConvertExpression->NodeName = ActionName.ToString();
+			
+				// Add a single Input of our desired Convert Type
+				FMaterialExpressionConvertInput ConvertInput;
+				ConvertInput.Type = ConvertType;
+				NewConvertExpression->ConvertInputs = { ConvertInput };
+
+				// Initialize NumComponents Float1 Outputs
+				FMaterialExpressionConvertOutput Float1Output;
+				Float1Output.Type = EMaterialExpressionConvertType::Float1;
+				NewConvertExpression->ConvertOutputs.Init(Float1Output, NumComponents);
+
+				// Create the relevant mappings
+				for (int32 MappingIndex = 0; MappingIndex < NumComponents; ++MappingIndex)
+				{
+					FMaterialExpressionConvertMapping NewMapping(0, MappingIndex, MappingIndex, 0);
+					NewConvertExpression->ConvertMappings.Add(NewMapping);
+				}
+
+				if (NewExpression->GraphNode)
+				{
+					NewExpression->GraphNode->ReconstructNode();
+				}
+			}
+		);
+		ActionMenuBuilder.AddAction(Action_BreakNode);
+	};
+
+	CreateBreakNode(EMaterialExpressionConvertType::Float2);
+	CreateBreakNode(EMaterialExpressionConvertType::Float3);
+	CreateBreakNode(EMaterialExpressionConvertType::Float4);
 }
 
 void UMaterialExpressionConvert::RecreateOutputs()

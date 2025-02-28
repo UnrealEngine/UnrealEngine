@@ -3,11 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Delegates/Delegate.h"
 #include "UObject/ObjectMacros.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "MaterialGraphSchema.generated.h"
 
 class UEdGraph;
+class UMaterialExpression;
 struct FToolMenuContext;
 
 /** Action to add an expression node to the graph */
@@ -19,6 +21,9 @@ struct FMaterialGraphSchemaAction_NewNode : public FEdGraphSchemaAction
 	/** Class of expression we want to create */
 	UPROPERTY()
 	TObjectPtr<class UClass> MaterialExpressionClass;
+
+	/** Delegate to be run immediately after expression of class 'MaterialExpressionClass' is created */
+	TDelegate<void(UMaterialExpression*)> PostCreationDelegate;
 
 	// Simple type info
 	static FName StaticGetTypeId() {static FName Type("FMaterialGraphSchemaAction_NewNode"); return Type;}

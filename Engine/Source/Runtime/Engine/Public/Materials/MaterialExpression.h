@@ -15,6 +15,7 @@ class UEdGraphNode;
 class UMaterial;
 class UTexture;
 class UTextureCollection;
+struct FGraphActionMenuBuilder;
 struct FPropertyChangedEvent;
 struct FMaterialParameterMetadata;
 struct FMaterialShadingModelField;
@@ -565,6 +566,13 @@ class UMaterialExpression : public UObject
 	 * @param PinIndex index of the pin
 	 */
 	virtual void DeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) {}
+
+	/**
+	 * Allows Material Expressions to register additional actions in the context menu
+	 * @param ActionMenuBuilder action menu builder to add actions to
+	 * @param CategoryName category name for actions
+	 */
+	virtual void RegisterAdditionalMenuActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FText& CategoryName) {}
 
 protected:
 	/** Caches the list of fixed expression inputs this expression has. */

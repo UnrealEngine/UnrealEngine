@@ -96,6 +96,14 @@ struct FMaterialExpressionConvertMapping
 {
 	GENERATED_BODY()
 
+	FMaterialExpressionConvertMapping() = default;
+	FMaterialExpressionConvertMapping(int32 InputIndex, int32 InputComponentIndex, int32 OutputIndex, int32 OutputComponentIndex)
+	: InputIndex(InputIndex)
+	, InputComponentIndex(InputComponentIndex)
+	, OutputIndex(OutputIndex)
+	, OutputComponentIndex(OutputComponentIndex)
+	{}
+
 	/** Which Input to map from */
 	UPROPERTY(EditAnywhere, Category = "MaterialExpressionConvert")
 	int32 InputIndex = 0;
@@ -128,6 +136,9 @@ public:
 	UPROPERTY()
 	TArray<FMaterialExpressionConvertMapping> ConvertMappings;
 
+	UPROPERTY(EditAnywhere, Category = "MaterialExpressionConvert")
+	FString NodeName = TEXT("Convert");
+
 	UMaterialExpressionConvert(const FObjectInitializer& ObjectInitializer);
 
 	//~Begin UObject Interface
@@ -154,6 +165,7 @@ public:
 	virtual bool CanDeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) const override;
 	virtual void DeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) override;
 	virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget() override;
+	virtual void RegisterAdditionalMenuActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FText& CategoryName) override;
 	#endif //WITH_EDITOR
 	//~ End UMaterialExpression Interface
 private:
