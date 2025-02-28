@@ -319,6 +319,11 @@ public:
 	 */
 	RENDERCORE_API void SetFlushResourcesRHI();
 
+	/** Tells the RDG Builder that it is safe not to issue a fence from Async Compute -> Graphics at the start of the graph.
+	 *  By default RDG will issue the fence to keep new work from overlapping with work from prior builders.
+	 */
+	void SkipInitialAsyncComputeFence();
+
 	/** Queues a buffer upload operation prior to execution. The resource lifetime is extended and the data is uploaded prior to executing passes. */
 	void QueueBufferUpload(FRDGBufferRef Buffer, const void* InitialData, uint64 InitialDataSize, ERDGInitialDataFlags InitialDataFlags = ERDGInitialDataFlags::None);
 
@@ -490,6 +495,7 @@ private:
 	FRDGPass* ProloguePass = nullptr;
 	FRDGPass* EpiloguePass = nullptr;
 
+	bool bInitialAsyncComputeFence = GSupportsEfficientAsyncCompute;
 	bool bSupportsAsyncCompute = false;
 	bool bSupportsRenderPassMerge = false;
 

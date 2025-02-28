@@ -1407,6 +1407,9 @@ UE::Tasks::FTask FGPUSkinCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::Ta
 
 	if (TaskData->Pipeline == ERHIPipeline::AsyncCompute)
 	{
+		// Tell the builder that we will manually sync async compute work back to graphics.
+		GraphBuilder.SkipInitialAsyncComputeFence();
+
 		GraphBuilder.AddPostExecuteCallback([TaskData, &RHICmdList = GraphBuilder.RHICmdList]
 		{
 			checkf(TaskData->bWaitPassAdded, TEXT("FGPUSkinCache::AddAsyncComputeWait was never called!"));

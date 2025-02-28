@@ -2054,7 +2054,7 @@ void FRDGBuilder::Execute()
 			}
 		};
 
-		if (GSupportsEfficientAsyncCompute)
+		if (bInitialAsyncComputeFence)
 		{
 			// Insert a manual fence from async compute to graphics to synchronize any all pipeline external access resources from the last run.
 			RHICmdList.Transition({}, ERHIPipeline::AsyncCompute, ERHIPipeline::Graphics);

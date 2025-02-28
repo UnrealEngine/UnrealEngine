@@ -367,6 +367,11 @@ inline void FRDGBuilder::SetPassWorkload(FRDGPass* Pass, uint32 Workload)
 	Pass->Workload = Workload;
 }
 
+inline void FRDGBuilder::SkipInitialAsyncComputeFence()
+{
+	bInitialAsyncComputeFence = false;
+}
+
 inline void FRDGBuilder::QueueBufferUpload(FRDGBufferRef Buffer, const void* InitialData, uint64 InitialDataSize, ERDGInitialDataFlags InitialDataFlags)
 {
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateUploadBuffer(Buffer, InitialData, InitialDataSize));
