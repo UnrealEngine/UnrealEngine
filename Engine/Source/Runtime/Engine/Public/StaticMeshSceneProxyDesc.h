@@ -163,6 +163,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	
 	ENGINE_API bool ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials = nullptr) const;
 	ENGINE_API bool UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const;
+	ENGINE_API bool IsStaticMeshFirstPersonRelevant() const { return bIsFirstPerson || bIsFirstPersonWorldSpaceRepresentation; }
 	
 	UMaterialInterface* GetNaniteAuditMaterial(int32 MaterialIndex) const
 	{

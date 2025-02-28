@@ -12,6 +12,7 @@ struct FResources;
 class FVertexFactoryResource;
 
 extern ENGINE_API TGlobalResource<FVertexFactoryResource> GVertexFactoryResource;
+extern ENGINE_API int32 GEnableNaniteMaterialOverrides;
 
 enum class ERayTracingMode : uint8
 {

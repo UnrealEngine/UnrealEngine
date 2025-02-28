@@ -735,6 +735,8 @@ public:
 	ENGINE_API void CopyInstanceVertexColorsIfCompatible( const UStaticMeshComponent* SourceComponent );
 #endif
 
+	ENGINE_API bool IsStaticMeshFirstPersonRelevant() const { return FirstPersonPrimitiveType != EFirstPersonPrimitiveType::None; }
+
 	/**
 	 * Removes instance vertex colors from the specified LOD
 	 * @param LODToRemoveColorsFrom Index of the LOD to remove instance colors from
@@ -881,6 +883,7 @@ private:
 	FOnGetNaniteResources OnGetNaniteResourcesEvent;
 
 	friend class FStaticMeshComponentRecreateRenderStateContext;
+	friend class FStaticMeshComponentHelper;
 };
 
 /** Vertex data stored per-LOD */

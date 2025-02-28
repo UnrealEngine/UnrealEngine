@@ -56,8 +56,8 @@ public:
 
 	/** Get the overlay material used by this instance */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
-	float GetOverlayMaterialMaxDrawDistance() const;
-	
+	ENGINE_API float GetOverlayMaterialMaxDrawDistance() const;
+
 	/** Change the overlay material max draw distance used by this instance */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
 	ENGINE_API void SetOverlayMaterialMaxDrawDistance(float InMaxDrawDistance);

@@ -44,6 +44,7 @@
 #include "TextureResource.h"
 
 #include "StaticMeshSceneProxyDesc.h"
+#include "Rendering/NaniteResourcesHelper.h"
 
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -87,6 +88,10 @@ static FAutoConsoleVariableRef CVarStaticMeshComponentBoostPSOPrecachePri(
 	ECVF_Default
 );
 
+EPSOPrecachePriority GetStaticMeshComponentBoostPSOPrecachePriority()
+{
+	return GStaticMeshComponentBoostPSOPrecachePri ? EPSOPrecachePriority::Highest : EPSOPrecachePriority::High;
+}
 
 static FAutoConsoleCommand GToggleReversedIndexBuffersCmd(
 	TEXT("ToggleReversedIndexBuffers"),
@@ -107,17 +112,20 @@ TAutoConsoleVariable<int32> CVarRenderNaniteMeshes(
 );
 
 // TODO: Should move this outside of SM, since Nanite can be used for multiple primitive types
-int32 GEnableNaniteMaterialOverrides = 1;
-FAutoConsoleVariableRef CVarEnableNaniteNaterialOverrides(
-	TEXT("r.Nanite.MaterialOverrides"),
-	GEnableNaniteMaterialOverrides,
-	TEXT("Enable support for Nanite specific material overrides."),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
-	{
-		FGlobalComponentRecreateRenderStateContext Context;
-	}),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
+namespace Nanite
+{
+	int32 GEnableNaniteMaterialOverrides = 1;
+	FAutoConsoleVariableRef CVarEnableNaniteNaterialOverrides(
+		TEXT("r.Nanite.MaterialOverrides"),
+		GEnableNaniteMaterialOverrides,
+		TEXT("Enable support for Nanite specific material overrides."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			FGlobalComponentRecreateRenderStateContext Context;
+		}),
+		ECVF_Scalability | ECVF_RenderThreadSafe
+	);
+}
 
 int32 GNaniteProxyRenderMode = 0;
 FAutoConsoleVariableRef CVarNaniteProxyRenderMode(
@@ -2625,74 +2633,14 @@ FLODMask FStaticMeshSceneProxy::GetLODMask(const FSceneView* View) const
 	return Result;
 }
 
-namespace Nanite
-{
-	bool IsStaticMeshFirstPersonRelevant(const UStaticMeshComponent& Component)
-	{
-		return Component.FirstPersonPrimitiveType != EFirstPersonPrimitiveType::None;
-	}
-
-	bool IsStaticMeshFirstPersonRelevant(const FStaticMeshSceneProxyDesc& Component)
-	{
-		return Component.bIsFirstPerson || Component.bIsFirstPersonWorldSpaceRepresentation;
-	}
-
-	template<class T> 
-	bool ShouldCreateNaniteProxy(const T& Component, FMaterialAudit* OutNaniteMaterials)
-	{
-		// Whether or not to allow Nanite for this component
-	#if WITH_EDITORONLY_DATA
-		const bool bForceFallback = Component.bDisplayNaniteFallbackMesh;
-	#else
-		const bool bForceFallback = false;
-	#endif
-
-		// Force disable Nanite on first person primitives as they cause issues when used together with bOwnerNoSee/bOnlyOwnerSee, which is often the case for FirstPerson.
-		const bool bIsFirstPersonRelevant = IsStaticMeshFirstPersonRelevant(Component);
-		if (bForceFallback || Component.bDisallowNanite || Component.bForceDisableNanite || bIsFirstPersonRelevant)
-		{
-			// Regardless of the static mesh asset supporting Nanite, this component does not want Nanite to be used
-			return false;
-		}
-
-		const EShaderPlatform ShaderPlatform = Component.GetScene() ? Component.GetScene()->GetShaderPlatform() : GMaxRHIShaderPlatform;
-	
-		if (!UseNanite(ShaderPlatform) || !Component.HasValidNaniteData())
-		{
-			return false;
-		}
-
-		{
-			FMaterialAudit NaniteMaterials{};
-			AuditMaterials(&Component, NaniteMaterials, OutNaniteMaterials != nullptr);
-
-			const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(Component.GetWorld(), Component.bForceNaniteForMasked);
-			if (!NaniteMaterials.IsValid(bIsMaskingAllowed))
-			{
-				return false;
-			}
-
-			if (OutNaniteMaterials)
-			{
-				*OutNaniteMaterials = MoveTemp(NaniteMaterials);
-			}
-		}
-
-		return true;
-	}
-	
-	template bool ShouldCreateNaniteProxy(const UStaticMeshComponent& Component, FMaterialAudit* OutNaniteMaterials);
-	template bool ShouldCreateNaniteProxy(const FStaticMeshSceneProxyDesc& Component, FMaterialAudit* OutNaniteMaterials);
-}
-
 bool UStaticMeshComponent::ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials) const
 {
-	return Nanite::ShouldCreateNaniteProxy(*this, OutNaniteMaterials);
+	return Nanite::FNaniteResourcesHelper::ShouldCreateNaniteProxy(*this, OutNaniteMaterials);
 }
 
 bool FStaticMeshSceneProxyDesc::ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials /*= nullptr*/) const
 {
-	return Nanite::ShouldCreateNaniteProxy(*this, OutNaniteMaterials);
+	return Nanite::FNaniteResourcesHelper::ShouldCreateNaniteProxy(*this, OutNaniteMaterials);
 }
 
 FTextureResource* FStaticMeshSceneProxyDesc::GetMeshPaintTextureResource() const
@@ -2818,7 +2766,7 @@ FPrimitiveSceneProxy* UStaticMeshComponent::CreateSceneProxy()
 		return nullptr;
 	}
 
-	EPSOPrecachePriority PSOPrecachePriority = GStaticMeshComponentBoostPSOPrecachePri ? EPSOPrecachePriority::Highest : EPSOPrecachePriority::High;
+	EPSOPrecachePriority PSOPrecachePriority = GetStaticMeshComponentBoostPSOPrecachePriority();
 	if (CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
 		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (Static mesh component PSOs are still compiling)"), *GetFullName());

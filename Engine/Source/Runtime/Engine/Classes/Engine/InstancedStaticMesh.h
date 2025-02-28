@@ -72,10 +72,10 @@ class FStaticMeshInstanceBuffer : public FRenderResource
 public:
 
 	/** Default constructor. */
-	FStaticMeshInstanceBuffer(ERHIFeatureLevel::Type InFeatureLevel, bool InRequireCPUAccess);
+	ENGINE_API FStaticMeshInstanceBuffer(ERHIFeatureLevel::Type InFeatureLevel, bool InRequireCPUAccess);
 
 	/** Destructor. */
-	~FStaticMeshInstanceBuffer();
+	ENGINE_API ~FStaticMeshInstanceBuffer();
 
 	/**
 	 * Initializes the buffer with the component's data.
@@ -86,7 +86,7 @@ public:
 	/**
 	 * Specialized assignment operator, only used when importing LOD's. 
 	 */
-	void operator=(const FStaticMeshInstanceBuffer &Other);
+	ENGINE_API void operator=(const FStaticMeshInstanceBuffer &Other);
 
 	// Other accessors.
 	FORCEINLINE uint32 GetNumInstances() const
@@ -128,14 +128,14 @@ public:
 	}
 
 	// FRenderResource interface.
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	virtual void ReleaseRHI() override;
-	virtual void InitResource(FRHICommandListBase& RHICmdList) override;
-	virtual void ReleaseResource() override;
+	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	ENGINE_API virtual void ReleaseRHI() override;
+	ENGINE_API virtual void InitResource(FRHICommandListBase& RHICmdList) override;
+	ENGINE_API virtual void ReleaseResource() override;
 	virtual FString GetFriendlyName() const override { return TEXT("Static-mesh instances"); }
 	SIZE_T GetResourceSize() const;
 
-	void BindInstanceVertexBuffer(const class FVertexFactory* VertexFactory, struct FInstancedStaticMeshDataType& InstancedStaticMeshData) const;
+	ENGINE_API void BindInstanceVertexBuffer(const class FVertexFactory* VertexFactory, struct FInstancedStaticMeshDataType& InstancedStaticMeshData) const;
 
 	/**
 	 * Call to flush any pending GPU data copies, if bFlushToGPUPending is false it does nothing. Should be called by the Proxy on the render thread
@@ -260,9 +260,9 @@ struct FInstancedStaticMeshDataType
  */
 struct FInstancedStaticMeshVertexFactory : public FLocalVertexFactory
 {
-	DECLARE_VERTEX_FACTORY_TYPE(FInstancedStaticMeshVertexFactory);
+	DECLARE_VERTEX_FACTORY_TYPE_API(FInstancedStaticMeshVertexFactory, ENGINE_API);
 public:
-	FInstancedStaticMeshVertexFactory(ERHIFeatureLevel::Type InFeatureLevel)
+	ENGINE_API FInstancedStaticMeshVertexFactory(ERHIFeatureLevel::Type InFeatureLevel)
 		: FLocalVertexFactory(InFeatureLevel, "FInstancedStaticMeshVertexFactory")
 	{
 	}
@@ -283,6 +283,16 @@ public:
 	 */
 	static ENGINE_API void GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
 	static ENGINE_API void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, bool bSupportsManualVertexFetch, FDataType& Data, FInstancedStaticMeshDataType& InstanceData, FVertexDeclarationElementList& Elements);
+
+	static ENGINE_API void InitInstancedStaticMeshVertexFactoryComponents(
+		const FStaticMeshVertexBuffers& VertexBuffers,
+		const FColorVertexBuffer* ColorVertexBuffer,
+		const FStaticMeshInstanceBuffer* InstanceBuffer,
+		const FInstancedStaticMeshVertexFactory* VertexFactory,
+		int32 LightMapCoordinateIndex,
+		bool bRHISupportsManualVertexFetch,
+		FInstancedStaticMeshVertexFactory::FDataType& OutData,
+		FInstancedStaticMeshDataType& OutInstanceData);
 
 	/**
 	 * An implementation of the interface used by TSynchronizedResource to update the resource with new data from the game thread.

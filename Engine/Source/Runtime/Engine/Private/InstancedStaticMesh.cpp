@@ -50,6 +50,7 @@
 #include "NaniteVertexFactory.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "InstancedStaticMesh/ISMInstanceDataManager.h"
+#include "InstancedStaticMeshComponentHelper.h"
 
 #if WITH_EDITOR
 #include "DeviceProfiles/DeviceProfile.h"
@@ -324,19 +325,6 @@ public:
 };
 
 TGlobalResource<FDummyFloatBuffer> GDummyFloatBuffer;
-
-// Dummy instance buffer used for PSO pre-caching
-class FDummyStaticMeshInstanceBuffer : public FStaticMeshInstanceBuffer
-{
-public:
-	FDummyStaticMeshInstanceBuffer()
-	: FStaticMeshInstanceBuffer(GMaxRHIFeatureLevel, false /*InRequireCPUAccess*/)
-	{
-		InstanceData = MakeShared<FStaticMeshInstanceData, ESPMode::ThreadSafe>(GVertexElementTypeSupport.IsSupported(VET_Half2));
-	}
-};
-
-TGlobalResource<FDummyStaticMeshInstanceBuffer> GDummyStaticMeshInstanceBuffer;
 
 FInstancedStaticMeshDelegates::FOnInstanceIndexUpdated FInstancedStaticMeshDelegates::OnInstanceIndexUpdated;
 
@@ -954,7 +942,7 @@ void FInstancedStaticMeshRenderData::ReleaseResources(FSceneInterface* Scene, co
 	}
 }
 
-void InitInstancedStaticMeshVertexFactoryComponents(
+void FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComponents(
 	const FStaticMeshVertexBuffers& VertexBuffers,
 	const FColorVertexBuffer* ColorVertexBuffer,
 	const FStaticMeshInstanceBuffer* InstanceBuffer,
@@ -1013,7 +1001,7 @@ void FInstancedStaticMeshRenderData::BindBuffersToVertexFactories(FRHICommandLis
 		{
 			ColorVertexBuffer = Component->LODData[LODIndex].OverrideVertexColors;
 		}
-		InitInstancedStaticMeshVertexFactoryComponents(RenderData->VertexBuffers, ColorVertexBuffer, InstanceBuffer, &VertexFactory, LightMapCoordinateIndex, bRHISupportsManualVertexFetch, Data, InstanceData);
+		FInstancedStaticMeshVertexFactory::InitInstancedStaticMeshVertexFactoryComponents(RenderData->VertexBuffers, ColorVertexBuffer, InstanceBuffer, &VertexFactory, LightMapCoordinateIndex, bRHISupportsManualVertexFetch, Data, InstanceData);
 		VertexFactory.SetData(RHICmdList, Data, InstanceBuffer ? &InstanceData : nullptr);
 		VertexFactory.InitResource(RHICmdList);
 	}
@@ -5092,38 +5080,8 @@ void UInstancedStaticMeshComponent::PostLoad()
 }
 
 void UInstancedStaticMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
-{	
-	if (GetStaticMesh() == nullptr || GetStaticMesh()->GetRenderData() == nullptr)
-	{
-		return;
-	}
-
-	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel);
-	FStaticMeshInstanceBuffer* InstanceBuffer = bCanUseGPUScene ? nullptr : &GDummyStaticMeshInstanceBuffer;
-	int32 LightMapCoordinateIndex = GetStaticMesh()->GetLightMapCoordinateIndex();
-	
-	auto ISMC_GetElements = [LightMapCoordinateIndex, InstanceBuffer, this](const FStaticMeshLODResources& LODRenderData, int32 LODIndex, bool bSupportsManualVertexFetch, FVertexDeclarationElementList& Elements)
-	{
-		FInstancedStaticMeshDataType InstanceData;
-		FInstancedStaticMeshVertexFactory::FDataType Data;
-		const FColorVertexBuffer* ColorVertexBuffer = LODRenderData.bHasColorVertexData ? &(LODRenderData.VertexBuffers.ColorVertexBuffer) : nullptr;
-		if (LODData.IsValidIndex(LODIndex) && LODData[LODIndex].OverrideVertexColors)
-		{
-			ColorVertexBuffer = LODData[LODIndex].OverrideVertexColors;
-		}
-		InitInstancedStaticMeshVertexFactoryComponents(LODRenderData.VertexBuffers, ColorVertexBuffer, InstanceBuffer, nullptr /*VertexFactory*/, LightMapCoordinateIndex, bSupportsManualVertexFetch, Data, InstanceData);
-		FInstancedStaticMeshVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, InstanceData, Elements);
-	};
-
-	Nanite::FMaterialAudit NaniteMaterials{};
-	if (ShouldCreateNaniteProxy(&NaniteMaterials))
-	{
-		CollectPSOPrecacheDataImpl(&FNaniteVertexFactory::StaticType, BasePrecachePSOParams, ISMC_GetElements, OutParams);
-	}
-	else
-	{
-		CollectPSOPrecacheDataImpl(&FInstancedStaticMeshVertexFactory::StaticType, BasePrecachePSOParams, ISMC_GetElements, OutParams);
-	}
+{
+	FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
 }
 
 void UInstancedStaticMeshComponent::OnPostLoadPerInstanceData()

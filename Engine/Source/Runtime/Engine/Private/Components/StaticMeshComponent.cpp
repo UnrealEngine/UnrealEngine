@@ -55,6 +55,9 @@
 #include "VT/MeshPaintVirtualTexture.h"
 #include "WorldPartition/ActorInstanceGuids.h"
 #include "NaniteSceneProxy.h"
+#include "Rendering/NaniteResourcesHelper.h"
+#include "MeshComponentHelper.h"
+#include "StaticMeshComponentHelper.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshComponent)
 
@@ -66,8 +69,6 @@ constexpr bool UseStaticMeshStateStream = true;
 
 DECLARE_MEMORY_STAT( TEXT( "StaticMesh VxColor Inst Mem" ), STAT_InstVertexColorMemory, STATGROUP_MemoryStaticMesh );
 DECLARE_MEMORY_STAT( TEXT( "StaticMesh PreCulled Index Memory" ), STAT_StaticMeshPreCulledIndexMemory, STATGROUP_MemoryStaticMesh );
-
-extern int32 GEnableNaniteMaterialOverrides;
 
 FStaticMeshComponentInstanceData::FStaticMeshComponentInstanceData(const UStaticMeshComponent* SourceComponent)
 	: FPrimitiveComponentInstanceData(SourceComponent)
@@ -1665,118 +1666,14 @@ void UStaticMeshComponent::InitResources()
 	}
 }
 
-void UStaticMeshComponent::CollectPSOPrecacheDataImpl(
-	const FVertexFactoryType* VFType, 
-	const FPSOPrecacheParams& BasePrecachePSOParams, 
-	GetPSOVertexElementsFn GetVertexElements,
-	FMaterialInterfacePSOPrecacheParamsList& OutParams) const
+void UStaticMeshComponent::CollectPSOPrecacheDataImpl(const FVertexFactoryType* VFType, const FPSOPrecacheParams& BasePrecachePSOParams, GetPSOVertexElementsFn GetVertexElements,FMaterialInterfacePSOPrecacheParamsList& OutParams) const
 {
-	check(StaticMesh != nullptr && StaticMesh->GetRenderData() != nullptr);
-
-	UWorld* World = GetWorld();
-	ERHIFeatureLevel::Type FeatureLevel = World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel;
-
-	bool bSupportsManualVertexFetch = VFType->SupportsManualVertexFetch(GMaxRHIFeatureLevel);
-	bool bAnySectionCastsShadows = false;
-	int32 MeshMinLOD = GetStaticMesh()->GetMinLODIdx();
-
-	FPSOPrecacheVertexFactoryDataPerMaterialIndexList VFTypesPerMaterialIndex;
-	FStaticMeshLODResourcesArray& LODResources = GetStaticMesh()->GetRenderData()->LODResources;
-	for (int32 LODIndex = MeshMinLOD; LODIndex < LODResources.Num(); ++LODIndex)
-	{
-		FStaticMeshLODResources& LODRenderData = LODResources[LODIndex];
-		FVertexDeclarationElementList VertexElements;
-		if (!bSupportsManualVertexFetch)
-		{
-			GetVertexElements(LODRenderData, LODIndex, bSupportsManualVertexFetch, VertexElements);
-		}
-
-		for (FStaticMeshSection& RenderSection : LODRenderData.Sections)
-		{
-			bAnySectionCastsShadows |= RenderSection.bCastShadow;
-
-			int16 MaterialIndex = RenderSection.MaterialIndex;
-			FPSOPrecacheVertexFactoryDataPerMaterialIndex* VFsPerMaterial = VFTypesPerMaterialIndex.FindByPredicate(
-				[MaterialIndex](const FPSOPrecacheVertexFactoryDataPerMaterialIndex& Other) { return Other.MaterialIndex == MaterialIndex; });
-			if (VFsPerMaterial == nullptr)
-			{
-				VFsPerMaterial = &VFTypesPerMaterialIndex.AddDefaulted_GetRef();
-				VFsPerMaterial->MaterialIndex = RenderSection.MaterialIndex;
-			}
-
-			if (bSupportsManualVertexFetch)
-			{
-				VFsPerMaterial->VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(VFType));
-			}
-			else
-			{	
-				VFsPerMaterial->VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(VFType, VertexElements));
-			}			
-		}
-	}
-
-	bool bIsLocalToWorldDeterminantNegative = GetRenderMatrix().Determinant() < 0;
-
-	FPSOPrecacheParams PrecachePSOParams = BasePrecachePSOParams;
-	PrecachePSOParams.bCastShadow = bAnySectionCastsShadows;
-	PrecachePSOParams.bReverseCulling = PrecachePSOParams.bReverseCulling || bReverseCulling != bIsLocalToWorldDeterminantNegative;
-	PrecachePSOParams.bForceLODModel = ForcedLodModel > 0;
-
-	for (FPSOPrecacheVertexFactoryDataPerMaterialIndex& VFsPerMaterial : VFTypesPerMaterialIndex)
-	{
-		UMaterialInterface* MaterialInterface = GetMaterial(VFsPerMaterial.MaterialIndex);
-		if (MaterialInterface == nullptr)
-		{
-			MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
-		}
-
-		FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
-		ComponentParams.MaterialInterface = MaterialInterface;
-		ComponentParams.VertexFactoryDataList = VFsPerMaterial.VertexFactoryDataList;
-		ComponentParams.PSOPrecacheParams = PrecachePSOParams;
-	}
-
-	UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
-	if (OverlayMaterialInterface && VFTypesPerMaterialIndex.Num() != 0)
-	{
-		// Overlay is rendered with the same set of VFs
-		FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
-		
-		ComponentParams.MaterialInterface = OverlayMaterialInterface;
-		ComponentParams.VertexFactoryDataList = VFTypesPerMaterialIndex[0].VertexFactoryDataList;
-		ComponentParams.PSOPrecacheParams = PrecachePSOParams;
-		ComponentParams.PSOPrecacheParams.bCastShadow = false;
-	}
+	FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(*this, VFType, BasePrecachePSOParams, GetVertexElements, OutParams);
 }
 
 void UStaticMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
-	if (StaticMesh == nullptr || StaticMesh->GetRenderData() == nullptr)
-	{
-		return;
-	}
-
-	int32 LightMapCoordinateIndex = StaticMesh->GetLightMapCoordinateIndex();
-
-	auto SMC_GetElements = [LightMapCoordinateIndex, &LODData = this->LODData](const FStaticMeshLODResources& LODRenderData, int32 LODIndex, bool bSupportsManualVertexFetch, FVertexDeclarationElementList& Elements)
-	{
-		int32 NumTexCoords = (int32)LODRenderData.VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
-		int32 LODLightMapCoordinateIndex = LightMapCoordinateIndex < NumTexCoords ? LightMapCoordinateIndex : NumTexCoords - 1;
-		bool bOverrideColorVertexBuffer = LODIndex < LODData.Num() && LODData[LODIndex].OverrideVertexColors != nullptr;
-		FLocalVertexFactory::FDataType Data;
-		LODRenderData.VertexBuffers.InitComponentVF(nullptr /*VertexFactory*/, LODLightMapCoordinateIndex, bOverrideColorVertexBuffer, Data);
-		FLocalVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, Elements);
-	};
-	
-	Nanite::FMaterialAudit NaniteMaterials{};
-	if (ShouldCreateNaniteProxy(&NaniteMaterials))
-	{
-		CollectPSOPrecacheDataImpl(&FNaniteVertexFactory::StaticType, BasePrecachePSOParams, SMC_GetElements, OutParams);
-	}
-	else
-	{
-		CollectPSOPrecacheDataImpl(&FLocalVertexFactory::StaticType, BasePrecachePSOParams, SMC_GetElements, OutParams);
-	}
+	FStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
 }
 
 #if WITH_EDITOR
@@ -2445,39 +2342,19 @@ const Nanite::FResources* UStaticMeshComponent::GetNaniteResources() const
 	return nullptr;
 }
 
-namespace Nanite
-{
-	template<class T> 
-	bool ShouldCreateNaniteProxy(const T& Component, FMaterialAudit* OutNaniteMaterials);
-
-	template<class T> 
-	bool HasValidNaniteData(const T& Component)
-	{
-		const FResources* NaniteResources = Component.GetNaniteResources();
-		return NaniteResources != nullptr ? NaniteResources->PageStreamingStates.Num() > 0 : false;
-	}
-
-	template<class T> 
-	bool UseNaniteOverrideMaterials(const T& Component, bool bDoingMaterialAudit) 
-	{
-		// Check for valid data on this SMC and support for Nanite material overrides
-		return (bDoingMaterialAudit || ShouldCreateNaniteProxy(Component, nullptr)) && GEnableNaniteMaterialOverrides != 0;
-	}
-}
-
 bool UStaticMeshComponent::HasValidNaniteData() const
 {
-	return Nanite::HasValidNaniteData(*this);
+	return Nanite::FNaniteResourcesHelper::HasValidNaniteData(*this);
 }
 
 bool FStaticMeshSceneProxyDesc::HasValidNaniteData() const
 {
-	return Nanite::HasValidNaniteData(*this);
+	return Nanite::FNaniteResourcesHelper::HasValidNaniteData(*this);
 }
 
 bool UStaticMeshComponent::UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const
 {
-	return Nanite::UseNaniteOverrideMaterials(*this, bDoingMaterialAudit);	
+	return Nanite::FNaniteResourcesHelper::UseNaniteOverrideMaterials(*this, bDoingMaterialAudit);
 }
 
 bool UStaticMeshComponent::UseNaniteOverrideMaterials() const
@@ -2487,7 +2364,7 @@ bool UStaticMeshComponent::UseNaniteOverrideMaterials() const
 
 bool FStaticMeshSceneProxyDesc::UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const
 {
-	return Nanite::UseNaniteOverrideMaterials(*this, bDoingMaterialAudit);	
+	return Nanite::FNaniteResourcesHelper::UseNaniteOverrideMaterials(*this, bDoingMaterialAudit);	
 }
 
 void UStaticMeshComponent::SetForcedLodModel(int32 NewForcedLodModel)
@@ -2965,90 +2842,24 @@ UMaterialInterface* UStaticMeshComponent::GetEditorMaterial(int32 MaterialIndex)
 }
 #endif
 
-template<typename T>
-void GetUsedRayTracingOnlyMaterials(TArray<UMaterialInterface*>& OutMaterials, const T* Component)
-{
-	TArray<UMaterialInterface*> RayTracingMaterials;
-	Component->GetStaticMesh()->GetUsedMaterials(RayTracingMaterials, [Component](int32 MaterialIndex) {
-		UMaterialInterface* OutMaterial = nullptr;
-
-		// If we have a base materials array, use that
-		if (Component->OverrideMaterials.IsValidIndex(MaterialIndex) && Component->OverrideMaterials[MaterialIndex])
-		{
-			OutMaterial = Component->OverrideMaterials[MaterialIndex];
-		}
-		// Otherwise get from static mesh
-		else if (Component->GetStaticMesh())
-		{
-			OutMaterial = Component->GetStaticMesh()->GetMaterial(MaterialIndex);
-		}
-
-		if (OutMaterial)
-		{
-			//@note FH: temporary preemptive PostLoad until zenloader load ordering improvements
-			OutMaterial->ConditionalPostLoad();
-
-			if (UMaterialInterface* NaniteOverride = OutMaterial->GetNaniteOverride())
-			{
-				return OutMaterial;
-			}
-		}
-
-		return (UMaterialInterface*)nullptr;
-	});
-
-	if (!RayTracingMaterials.IsEmpty())
-	{
-		RayTracingMaterials.RemoveAll([](UMaterialInterface* Material) { return Material == nullptr; });
-		OutMaterials.Append(RayTracingMaterials);
-	}
-}
-
 void UStaticMeshComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
-	//TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMeshComponent::GetUsedMaterials);
-
-	if (GetStaticMesh())
-	{
-		GetStaticMesh()->GetUsedMaterials(OutMaterials, [this](int32 Index) { return GetMaterial(Index); });
-
-		// For ray tracing if the mesh is using nanite override materials we need to include fallback materials as well
-		if (IsRayTracingAllowed() && GetStaticMesh()->bSupportRayTracing && UseNaniteOverrideMaterials(false))
-		{
-			GetUsedRayTracingOnlyMaterials(OutMaterials, this);
-		}
-
-		if (OutMaterials.Num() > 0)
-		{
-			UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
-			if (OverlayMaterialInterface != nullptr)
-			{
-				OutMaterials.Add(OverlayMaterialInterface);
-			}
-		}
-	}
+	FStaticMeshComponentHelper::GetUsedMaterials(*this, OutMaterials, bGetDebugMaterials);
 }
 
 void FStaticMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
-	if (GetStaticMesh())
+	FStaticMeshComponentHelper::GetUsedMaterials(*this, OutMaterials, bGetDebugMaterials);
+}
+
+FMaterialRelevance FStaticMeshSceneProxyDesc::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	if (bUseProvidedMaterialRelevance)
 	{
-		GetStaticMesh()->GetUsedMaterials(OutMaterials, [this](int32 Index) { return GetMaterial(Index); });
-
-		// For ray tracing if the mesh is using nanite override materials we need to include fallback materials as well
-		if (IsRayTracingAllowed() && GetStaticMesh()->bSupportRayTracing && UseNaniteOverrideMaterials(false))
-		{
-			GetUsedRayTracingOnlyMaterials(OutMaterials, this);
-		}
-
-		if (OutMaterials.Num() > 0)
-		{
-			if (OverlayMaterial != nullptr)
-			{
-				OutMaterials.Add(OverlayMaterial);
-			}
-		}
+		return MaterialRelevance;
 	}
+
+	return FMeshComponentHelper::GetMaterialRelevance(*this, InFeatureLevel);
 }
 
 #if WITH_EDITOR

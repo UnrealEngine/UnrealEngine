@@ -22,6 +22,7 @@
 #include "NaniteSceneProxy.h"
 #include "NaniteVertexFactory.h"
 #include "Rendering/NaniteCoarseMeshStreamingManager.h"
+#include "Rendering/NaniteResourcesHelper.h"
 #include "Elements/SMInstance/SMInstanceElementData.h" // For SMInstanceElementDataUtil::SMInstanceElementsEnabled
 #include "MaterialCachedData.h"
 #include "MaterialDomain.h"
@@ -2864,273 +2865,24 @@ uint8 FSkinnedSceneProxy::GetCurrentFirstLODIdx_RenderThread() const
 	return RenderData->CurrentFirstLODIdx;
 }
 
-struct FAuditMaterialSlotInfo
-{
-	UMaterialInterface* Material;
-	FName SlotName;
-	FMeshUVChannelInfo UVChannelData;
-};
-
-template<class T>
-TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> GetMaterialSlotInfos(const T& Object)
-{
-	TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> Infos;
-
-	if (UStaticMesh* StaticMesh = Object.GetStaticMesh())
-	{
-		TArray<FStaticMaterial>& StaticMaterials = StaticMesh->GetStaticMaterials();
-
-		uint32 Index = 0;
-		for (FStaticMaterial& Material : StaticMaterials)
-		{
-			Infos.Add({Object.GetNaniteAuditMaterial(Index), Material.MaterialSlotName, Material.UVChannelData});
-			Index++;
-		}
-	}
-
-	return Infos;
-}
-
-template<>
-TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> GetMaterialSlotInfos<USkinnedMeshComponent>(const USkinnedMeshComponent& Object)
-{
-	TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> Infos;
-
-	if (const USkinnedAsset* SkinnedAsset = Object.GetSkinnedAsset())
-	{
-		const TArray<FSkeletalMaterial>& Materials = SkinnedAsset->GetMaterials();
-		for (int32 Index = 0; Index < Materials.Num(); ++Index)
-		{
-			const FSkeletalMaterial& Material = Materials[Index];
-			Infos.Add({ Material.MaterialInterface, Material.MaterialSlotName, Material.UVChannelData });
-		}
-	}
-
-	return Infos;
-}
-
-template<>
-TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> GetMaterialSlotInfos<FSkinnedMeshSceneProxyDesc>(const FSkinnedMeshSceneProxyDesc& Object)
-{
-	TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> Infos;
-	if (const USkinnedAsset* SkinnedAsset = Object.GetSkinnedAsset())
-	{
-		const TArray<FSkeletalMaterial>& Materials = SkinnedAsset->GetMaterials();
-		for (int32 Index = 0; Index < Materials.Num(); ++Index)
-		{
-			const FSkeletalMaterial& Material = Materials[Index];
-			Infos.Add({ Material.MaterialInterface, Material.MaterialSlotName, Material.UVChannelData });
-		}
-	}
-
-	return Infos;
-}
-
-template<class T>
-FString GetMaterialMeshName(const T& Object)
-{
-	return Object.GetStaticMesh()->GetName();
-}
-
-template<>
-FString GetMaterialMeshName<USkinnedMeshComponent>(const USkinnedMeshComponent& Object)
-{
-	return Object.GetSkinnedAsset()->GetName();
-}
-
-template<>
-FString GetMaterialMeshName<FSkinnedMeshSceneProxyDesc>(const FSkinnedMeshSceneProxyDesc& Object)
-{
-	return Object.GetSkinnedAsset()->GetName();
-}
-
-template<class T>
-bool IsMaterialSkeletalMesh(const T& Object)
-{
-	return false;
-}
-
-template<>
-bool IsMaterialSkeletalMesh<USkinnedMeshComponent>(const USkinnedMeshComponent& Object)
-{
-	return true;
-}
-
-template<>
-bool IsMaterialSkeletalMesh<FSkinnedMeshSceneProxyDesc>(const FSkinnedMeshSceneProxyDesc& Object)
-{
-	return true;
-}
-
-template<class T> 
-FMaterialAudit& AuditMaterialsImp(const T* InProxyDesc, FMaterialAudit& Audit, bool bSetMaterialUsage)
-{
-	static const auto NaniteForceEnableMeshesCvar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.ForceEnableMeshes"));
-	static const bool bNaniteForceEnableMeshes = NaniteForceEnableMeshesCvar && NaniteForceEnableMeshesCvar->GetValueOnAnyThread() != 0;
-
-	Audit.bHasAnyError = false;
-	Audit.Entries.Reset();
-
-	if (InProxyDesc != nullptr)
-	{
-		TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> Slots = Nanite::GetMaterialSlotInfos(*InProxyDesc);
-
-		uint32 Index = 0;
-		for (const FAuditMaterialSlotInfo& SlotInfo : Slots)
-		{
-			FMaterialAuditEntry& Entry = Audit.Entries.AddDefaulted_GetRef();
-			Entry.MaterialSlotName = SlotInfo.SlotName;
-			Entry.MaterialIndex = Index;
-			Index++;
-			Entry.Material = SlotInfo.Material;
-			Entry.bHasNullMaterial = Entry.Material == nullptr;
-			Entry.LocalUVDensities = FVector4f(
-				SlotInfo.UVChannelData.LocalUVDensities[0],
-				SlotInfo.UVChannelData.LocalUVDensities[1],
-				SlotInfo.UVChannelData.LocalUVDensities[2],
-				SlotInfo.UVChannelData.LocalUVDensities[3]
-			);
-
-			if (Entry.bHasNullMaterial)
-			{
-				// Never allow null materials, assign default instead
-				Entry.Material = UMaterial::GetDefaultMaterial(MD_Surface);
-			}
-
-			const UMaterial* Material = Entry.Material->GetMaterial_Concurrent();
-			check(Material != nullptr); // Should always be valid here
-
-			const EBlendMode BlendMode = Entry.Material->GetBlendMode();
-
-			bool bUsingCookedEditorData = false;
-		#if WITH_EDITORONLY_DATA
-			bUsingCookedEditorData = Material->GetOutermost()->bIsCookedForEditor;
-		#endif
-			bool bUsageSetSuccessfully = false;
-
-			const FMaterialCachedExpressionData& CachedMaterialData = Material->GetCachedExpressionData();
-			Entry.bHasVertexInterpolator		= CachedMaterialData.bHasVertexInterpolator;
-			Entry.bHasPerInstanceRandomID		= CachedMaterialData.bHasPerInstanceRandom;
-			Entry.bHasPerInstanceCustomData		= CachedMaterialData.bHasPerInstanceCustomData;
-			Entry.bHasVertexUVs					= CachedMaterialData.bHasCustomizedUVs;
-			Entry.bHasPixelDepthOffset			= Material->HasPixelDepthOffsetConnected();
-			Entry.bHasWorldPositionOffset		= Material->HasVertexPositionOffsetConnected();
-			Entry.bHasTessellationEnabled		= Material->IsTessellationEnabled();
-			Entry.bHasUnsupportedBlendMode		= !IsSupportedBlendMode(BlendMode);
-			Entry.bHasUnsupportedShadingModel	= !IsSupportedShadingModel(Material->GetShadingModels());
-			Entry.bHasInvalidUsage				= (bUsingCookedEditorData || !bSetMaterialUsage) ? Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_Nanite) : !Material->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
-
-			if (IsMaterialSkeletalMesh(*InProxyDesc))
-			{
-				Entry.bHasInvalidUsage |= (bUsingCookedEditorData || !bSetMaterialUsage) ? Material->NeedsSetMaterialUsage_Concurrent(bUsageSetSuccessfully, MATUSAGE_SkeletalMesh) : !Material->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
-			}
-
-			if (BlendMode == BLEND_Masked)
-			{
-				Audit.bHasMasked = true;
-			}
-
-			if (Material->bIsSky)
-			{
-				// Sky material is a special case we want to skip
-				Audit.bHasSky = true;
-			}
-
-			Entry.bHasAnyError =
-				Entry.bHasUnsupportedBlendMode |
-				Entry.bHasUnsupportedShadingModel |
-				Entry.bHasInvalidUsage;
-
-			if (!bUsingCookedEditorData && Entry.bHasAnyError && !Audit.bHasAnyError)
-			{
-				// Only populate on error for performance/memory reasons
-				Audit.AssetName = GetMaterialMeshName(*InProxyDesc);
-				Audit.FallbackMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-			}
-
-			Audit.bHasAnyError |= Entry.bHasAnyError;
-
-		#if !(UE_BUILD_SHIPPING) || WITH_EDITOR
-			if (!bUsingCookedEditorData && !bNaniteForceEnableMeshes)
-			{
-				if (Entry.bHasUnsupportedBlendMode)
-				{
-					const FString BlendModeName = GetBlendModeString(Entry.Material->GetBlendMode());
-					if (IsMaterialSkeletalMesh(*InProxyDesc))
-					{
-						UE_LOG
-						(
-							LogSkeletalMesh, Warning,
-							TEXT("Invalid material [%s] used on Nanite skeletal mesh [%s]. Only opaque or masked blend modes are currently supported, [%s] blend mode was specified."),
-							*Entry.Material->GetName(),
-							*Audit.AssetName,
-							*BlendModeName
-						);
-					}
-					else
-					{
-						UE_LOG
-						(
-							LogStaticMesh, Warning,
-							TEXT("Invalid material [%s] used on Nanite static mesh [%s]. Only opaque or masked blend modes are currently supported, [%s] blend mode was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)"),
-							*Entry.Material->GetName(),
-							*Audit.AssetName,
-							*BlendModeName
-						);
-					}
-				}
-				if (Entry.bHasUnsupportedShadingModel)
-				{
-					const FString ShadingModelString = GetShadingModelFieldString(Entry.Material->GetShadingModels());
-					if (IsMaterialSkeletalMesh(*InProxyDesc))
-					{
-						UE_LOG
-						(
-							LogSkeletalMesh, Warning,
-							TEXT("Invalid material [%s] used on Nanite skeletal mesh [%s]. The SingleLayerWater shading model is currently not supported, [%s] shading model was specified."),
-							*Entry.Material->GetName(),
-							*Audit.AssetName,
-							*ShadingModelString
-						);
-					}
-					else
-					{
-						UE_LOG
-						(
-							LogStaticMesh, Warning,
-							TEXT("Invalid material [%s] used on Nanite static mesh [%s]. The SingleLayerWater shading model is currently not supported, [%s] shading model was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)"),
-							*Entry.Material->GetName(),
-							*Audit.AssetName,
-							*ShadingModelString
-						);
-					}
-				}
-			}
-		#endif
-		}
-	}
-
-	return Audit;
-}
-
 void AuditMaterials(const USkinnedMeshComponent* Component, FMaterialAudit& Audit, bool bSetMaterialUsage)
 {
-	AuditMaterialsImp(Component, Audit, bSetMaterialUsage);
+	FNaniteResourcesHelper::AuditMaterials(Component, Audit, bSetMaterialUsage);
 }
 
 void AuditMaterials(const UStaticMeshComponent* Component, FMaterialAudit& Audit, bool bSetMaterialUsage)
 {
-	AuditMaterialsImp(Component, Audit, bSetMaterialUsage);
+	FNaniteResourcesHelper::AuditMaterials(Component, Audit, bSetMaterialUsage);
 }
 
 void AuditMaterials(const FStaticMeshSceneProxyDesc* ProxyDesc, FMaterialAudit& Audit, bool bSetMaterialUsage)
 {
-	AuditMaterialsImp(ProxyDesc, Audit, bSetMaterialUsage);
+	FNaniteResourcesHelper::AuditMaterials(ProxyDesc, Audit, bSetMaterialUsage);
 }
 
 void AuditMaterials(const FSkinnedMeshSceneProxyDesc* ProxyDesc, FMaterialAudit& Audit, bool bSetMaterialUsage)
 {
-	AuditMaterialsImp(ProxyDesc, Audit, bSetMaterialUsage);
+	FNaniteResourcesHelper::AuditMaterials(ProxyDesc, Audit, bSetMaterialUsage);
 }
 
 bool IsSupportedBlendMode(EBlendMode BlendMode)
