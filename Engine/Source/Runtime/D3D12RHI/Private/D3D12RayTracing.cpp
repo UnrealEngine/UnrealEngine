@@ -5798,8 +5798,11 @@ static void SetRayTracingHitGroup(
 	// If Shader table doesn't support hit group indexing then only set the hit group identifier and it should be first record index
 	if (ShaderTable->HitGroupIndexingMode == ERayTracingHitGroupIndexingMode::Disallow)
 	{
-		check(RecordIndex == 0);
-		ShaderTable->SetHitGroupIdentifier(RecordIndex, Pipeline->HitGroupShaders.Identifiers[HitGroupIndex]);
+		check(RecordIndex == 0 && Pipeline);
+		if (Pipeline)
+		{
+			ShaderTable->SetHitGroupIdentifier(RecordIndex, Pipeline->HitGroupShaders.Identifiers[HitGroupIndex]);
+		}
 		return;
 	}
 	
