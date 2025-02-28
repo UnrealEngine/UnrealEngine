@@ -735,9 +735,10 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 	for (TObjectPtr<ALandscape> ActorPtr : LandscapeActors)
 	{
 		ALandscape* Landscape = ActorPtr.Get();
+		if (ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo())
 		{
 			const bool bLandscapeIsUpToDate = Landscape->IsUpToDate();
-			const bool bLandscapeSupportsEditing = Landscape->GetLandscapeInfo()->SupportsLandscapeEditing();
+			const bool bLandscapeSupportsEditing = LandscapeInfo->SupportsLandscapeEditing();
 			const bool bLandscapeUpdateAllowed = bLandscapeSupportsEditing && (Landscape->GetWorld()->GetFeatureLevel() >= ERHIFeatureLevel::SM5);
 
 			// if either of these things are true, then we wait for them to complete before running ANY grass map updates..
