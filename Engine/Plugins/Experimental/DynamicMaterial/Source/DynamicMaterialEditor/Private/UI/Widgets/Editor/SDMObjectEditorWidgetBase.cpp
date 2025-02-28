@@ -42,7 +42,7 @@ void SDMObjectEditorWidgetBase::Construct(const FArguments& InArgs, const TShare
 
 	if (!WorldContext)
 	{
-		WorldContext = InEditorWidget->GetPreviewMaterialModelBase();
+		WorldContext = InEditorWidget->GetMaterialModelBase();
 	}
 
 	if (WorldContext)

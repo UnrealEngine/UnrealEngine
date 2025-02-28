@@ -155,7 +155,7 @@ UDynamicMaterialModelBase* SDMMaterialDesigner::GetMaterialModelBase() const
 
 	if (Content->GetWidgetClass().GetWidgetType() == SDMMaterialEditor::StaticWidgetClass().GetWidgetType())
 	{
-		return StaticCastSharedPtr<SDMMaterialEditor>(Content)->GetPreviewMaterialModelBase();
+		return StaticCastSharedPtr<SDMMaterialEditor>(Content)->GetMaterialModelBase();
 	}
 
 	if (Content->GetWidgetClass().GetWidgetType() == SDMMaterialWizard::StaticWidgetClass().GetWidgetType())
@@ -502,7 +502,7 @@ void SDMMaterialDesigner::OnLayoutChanged()
 	// Already assured
 	TSharedPtr<SDMMaterialEditor> CurrentEditor = StaticCastSharedRef<SDMMaterialEditor>(Content.ToSharedRef());
 
-	UDynamicMaterialModelBase* MaterialModelBase = CurrentEditor->GetPreviewMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = CurrentEditor->GetMaterialModelBase();
 	const FDMObjectMaterialProperty* MaterialObjectProperty = CurrentEditor->GetMaterialObjectProperty();
 	EDMMaterialEditorMode EditorMode = CurrentEditor->GetEditMode();
 	EDMMaterialPropertyType SelectedProperty = CurrentEditor->GetSelectedPropertyType();

@@ -112,7 +112,7 @@ bool FDMComponentPropertyRowGenerator::IsDynamic(const TSharedRef<SDMMaterialCom
 {
 	if (TSharedPtr<SDMMaterialEditor> EditorWidget = InComponentEditorWidget->GetEditorWidget())
 	{
-		if (UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetPreviewMaterialModelBase())
+		if (UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase())
 		{
 			return !!Cast<UDynamicMaterialModelDynamic>(MaterialModelBase);
 		}

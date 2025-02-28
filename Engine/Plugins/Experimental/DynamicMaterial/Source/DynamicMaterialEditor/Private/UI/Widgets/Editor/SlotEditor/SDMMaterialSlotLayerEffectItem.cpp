@@ -175,7 +175,7 @@ bool SDMMaterialSlotLayerEffectItem::CanModifyMaterialModel() const
 				{
 					if (TSharedPtr<SDMMaterialEditor> EditorWidget = SlotEditorWidget->GetEditorWidget())
 					{
-						if (UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetPreviewMaterialModelBase())
+						if (UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase())
 						{
 							return MaterialModelBase->IsA<UDynamicMaterialModel>();
 						}

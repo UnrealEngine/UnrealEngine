@@ -16,8 +16,6 @@
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
-#include "Material/DynamicMaterialInstance.h"
-#include "Material/DynamicMaterialInstanceFactory.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Misc/MessageDialog.h"
@@ -25,10 +23,7 @@
 #include "Model/DynamicMaterialModelBase.h"
 #include "Model/DynamicMaterialModelDynamic.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
-#include "PackageTools.h"
-#include "Selection.h"
 #include "Styling/SlateIconFinder.h"
-#include "UObject/Linker.h"
 #include "UI/Utils/DMEditorSelectionContext.h"
 #include "UI/Utils/DMPreviewMaterialManager.h"
 #include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
@@ -201,51 +196,18 @@ TSharedPtr<SDMMaterialDesigner> SDMMaterialEditor::GetDesignerWidget() const
 	return DesignerWidgetWeak.Pin();
 }
 
-UDynamicMaterialModelBase* SDMMaterialEditor::GetOriginalMaterialModelBase() const
+UDynamicMaterialModelBase* SDMMaterialEditor::GetMaterialModelBase() const
 {
-	return OriginalMaterialModelBaseWeak.Get();
-}
-
-UDynamicMaterialModelBase* SDMMaterialEditor::GetPreviewMaterialModelBase() const
-{
-	return PreviewMaterialModelBase.Get();
+	return MaterialModelBaseWeak.Get();
 }
 
 void SDMMaterialEditor::SetMaterialModelBase(UDynamicMaterialModelBase* InMaterialModelBase)
 {
-	OriginalMaterialModelBaseWeak = InMaterialModelBase;
+	MaterialModelBaseWeak = InMaterialModelBase;
 
-	if (!InMaterialModelBase)
+	if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(InMaterialModelBase))
 	{
-		PreviewMaterialModelBase = nullptr;
-	}
-	else
-	{
-		PreviewMaterialModelBase = Cast<UDynamicMaterialModelBase>(StaticDuplicateObject(InMaterialModelBase, GetTransientPackage()));
-		PreviewMaterialModelBase->SetDynamicMaterialInstance(nullptr);
-
-		if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(PreviewMaterialModelBase))
-		{
-			MaterialModelDynamic->EnsureComponents();
-		}
-
-		if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(PreviewMaterialModelBase.Get()))
-		{
-			EditorOnlyData->RequestMaterialBuild(/* Immediate */ true);
-		}
-
-		UDynamicMaterialInstanceFactory* Factory = NewObject<UDynamicMaterialInstanceFactory>();
-
-		UDynamicMaterialInstance* NewInstance = Cast<UDynamicMaterialInstance>(Factory->FactoryCreateNew(
-			UDynamicMaterialInstance::StaticClass(),
-			GetTransientPackage(),
-			NAME_None,
-			RF_Transactional,
-			PreviewMaterialModelBase,
-			nullptr
-		));
-
-		PreviewMaterialInstance = NewInstance;
+		MaterialModelDynamic->EnsureComponents();
 	}
 
 	EditGlobalSettings();
@@ -255,9 +217,9 @@ void SDMMaterialEditor::SetMaterialModelBase(UDynamicMaterialModelBase* InMateri
 	BindEditorOnlyDataUpdate(InMaterialModelBase);
 }
 
-UDynamicMaterialModel* SDMMaterialEditor::GetPreviewMaterialModel() const
+UDynamicMaterialModel* SDMMaterialEditor::GetMaterialModel() const
 {
-	if (UDynamicMaterialModelBase* MaterialModelBase = GetPreviewMaterialModelBase())
+	if (UDynamicMaterialModelBase* MaterialModelBase = MaterialModelBaseWeak.Get())
 	{
 		return MaterialModelBase->ResolveMaterialModel();
 	}
@@ -267,7 +229,7 @@ UDynamicMaterialModel* SDMMaterialEditor::GetPreviewMaterialModel() const
 
 bool SDMMaterialEditor::IsDynamicModel() const
 {
-	return !!Cast<UDynamicMaterialModelDynamic>(GetPreviewMaterialModelBase());
+	return !!Cast<UDynamicMaterialModelDynamic>(MaterialModelBaseWeak.Get());
 }
 
 const FDMObjectMaterialProperty* SDMMaterialEditor::GetMaterialObjectProperty() const
@@ -361,7 +323,7 @@ void SDMMaterialEditor::SelectProperty(EDMMaterialPropertyType InProperty, bool 
 
 	PageHistoryAdd({EDMMaterialEditorMode::EditSlot, InProperty});
 
-	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(GetPreviewMaterialModelBase()))
+	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(MaterialModelBaseWeak))
 	{
 		UDMMaterialSlot* CurrentSlot = SelectionContext.Slot.Get();
 
@@ -476,7 +438,7 @@ void SDMMaterialEditor::OnEffectSelected(const TSharedRef<SDMMaterialSlotLayerEf
 
 void SDMMaterialEditor::OpenMaterialPreviewTab()
 {
-	UDynamicMaterialModelBase* MaterialModelBase = GetPreviewMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase();
 
 	if (!MaterialModelBase)
 	{
@@ -542,7 +504,7 @@ void SDMMaterialEditor::CloseMaterialPreviewTab()
 
 TSharedPtr<IToolTip> SDMMaterialEditor::GetMaterialPreviewToolTip()
 {
-	UDynamicMaterialModelBase* MaterialModelBase = GetPreviewMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase();
 
 	if (!MaterialModelBase)
 	{
@@ -607,7 +569,7 @@ void SDMMaterialEditor::Validate()
 		return;
 	}
 
-	UDynamicMaterialModelBase* MaterialModelBase = GetPreviewMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase();
 
 	if (!IsValid(MaterialModelBase))
 	{
@@ -709,41 +671,6 @@ void SDMMaterialEditor::PostRedo(bool bInSuccess)
 	OnUndo();
 }
 
-void SDMMaterialEditor::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	if (PreviewMaterialInstance)
-	{
-		Collector.AddReferencedObject(PreviewMaterialInstance);
-	}
-
-	if (PreviewMaterialModelBase)
-	{
-		Collector.AddReferencedObject(PreviewMaterialModelBase);
-	}
-}
-
-FString SDMMaterialEditor::GetReferencerName() const
-{
-	return TEXT("SDMMaterialEditor");
-}
-
-UPackage* SDMMaterialEditor::GetSaveablePackage(UObject* InObject)
-{
-	if (!IsValid(InObject))
-	{
-		return nullptr;
-	}
-
-	UPackage* Package = InObject->GetPackage();
-
-	if (!Package || Package->HasAllFlags(RF_Transient))
-	{
-		return nullptr;
-	}
-
-	return Package;
-}
-
 void SDMMaterialEditor::BindCommands(SDMMaterialSlotEditor* InSlotEditor)
 {
 	const FGenericCommands& GenericCommands = FGenericCommands::Get();
@@ -829,7 +756,7 @@ void SDMMaterialEditor::BindCommands(SDMMaterialSlotEditor* InSlotEditor)
 
 bool SDMMaterialEditor::IsPropertyValidForModel(EDMMaterialPropertyType InProperty) const
 {
-	UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(GetPreviewMaterialModelBase());
+	UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(MaterialModelBaseWeak);
 
 	if (!EditorOnlyData)
 	{
@@ -986,57 +913,6 @@ void SDMMaterialEditor::PageHistoryAdd(const FDMMaterialEditorPage& InPage)
 	SelectionContext.PageHistoryCount = NewPageIndex + 1;
 }
 
-void SDMMaterialEditor::ApplyToOriginal()
-{
-	UDynamicMaterialModelBase* Copy = GetPreviewMaterialModelBase();
-
-	if (!Copy)
-	{
-		return;
-	}
-
-	UDynamicMaterialModelBase* Original = GetOriginalMaterialModelBase();
-
-	if (!Original)
-	{
-		return;
-	}
-
-	if (Original->IsSelected())
-	{
-		GEditor->GetSelectedObjects()->Deselect(Original);
-	}
-
-	ResetLoaders(Original->GetPackage());
-
-	UDynamicMaterialInstance* Outer = Cast<UDynamicMaterialInstance>(Original->GetOuter());
-
-	Original = Cast<UDynamicMaterialModelBase>(StaticDuplicateObject(
-		Copy, 
-		Original->GetOuter(),
-		Original->GetFName(),
-		RF_AllFlags, 
-		Original->GetClass()
-	));
-
-	Original->SetDynamicMaterialInstance(Outer);
-
-	if (Outer)
-	{
-		Outer->SetMaterialModel(Original);
-	}
-
-	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(Original))
-	{
-		EditorOnlyData->RequestMaterialBuild(/* Immediate */ true);
-	}
-
-	if (Outer)
-	{
-		Outer->InitializeMIDPublic();
-	}
-}
-
 bool SDMMaterialEditor::SetActivePage(const FDMMaterialEditorPage& InPage)
 {
 	switch (InPage.EditorMode)
@@ -1057,21 +933,6 @@ bool SDMMaterialEditor::SetActivePage(const FDMMaterialEditorPage& InPage)
 		case EDMMaterialEditorMode::EditSlot:
 			SelectProperty(InPage.MaterialProperty);
 			return true;
-	}
-}
-
-void SDMMaterialEditor::SaveOriginal()
-{
-	if (UDynamicMaterialModelBase* MaterialModelBase = GetOriginalMaterialModelBase())
-	{
-		ApplyToOriginal();
-
-		if (!!GetSaveablePackage(MaterialModelBase))
-		{
-			TArray<UObject*> AssetsToSave;
-			AssetsToSave.Add(MaterialModelBase);
-			UPackageTools::SavePackagesForObjects(AssetsToSave);
-		}
 	}
 }
 
@@ -1104,7 +965,7 @@ void SDMMaterialEditor::HandleDrop_TextureSet(UDMTextureSet* InTextureSet)
 		return;
 	}
 
-	UDynamicMaterialModel* MaterialModel = GetPreviewMaterialModel();
+	UDynamicMaterialModel* MaterialModel = GetMaterialModel();
 
 	if (!MaterialModel)
 	{
@@ -1243,7 +1104,7 @@ TSharedRef<SDMToolBar> SDMMaterialEditor::CreateSlot_ToolBar()
 
 TSharedRef<SDMMaterialGlobalSettingsEditor> SDMMaterialEditor::CreateSlot_GlobalSettingsEditor()
 {
-	return SNew(SDMMaterialGlobalSettingsEditor, SharedThis(this), GetPreviewMaterialModelBase());
+	return SNew(SDMMaterialGlobalSettingsEditor, SharedThis(this), GetMaterialModelBase());
 }
 
 TSharedRef<SDMMaterialProperties> SDMMaterialEditor::CreateSlot_MaterialProperties()
@@ -1256,7 +1117,7 @@ TSharedRef<SWidget> SDMMaterialEditor::CreateSlot_Preview()
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
 		[
-			SNew(SDMMaterialPreview, SharedThis(this), GetPreviewMaterialModelBase())
+			SNew(SDMMaterialPreview, SharedThis(this), GetMaterialModelBase())
 		]
 		+ SOverlay::Slot()
 		.HAlign(EHorizontalAlignment::HAlign_Left)
@@ -1279,7 +1140,7 @@ TSharedRef<SDMMaterialPropertySelector> SDMMaterialEditor::CreateSlot_PropertySe
 
 	if (SelectionContext.EditorMode == EDMMaterialEditorMode::EditSlot && SelectionContext.Property == EDMMaterialPropertyType::None)
 	{
-		if (UDynamicMaterialModel* MaterialModel = GetPreviewMaterialModel())
+		if (UDynamicMaterialModel* MaterialModel = GetMaterialModel())
 		{
 			if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(MaterialModel))
 			{
@@ -1333,12 +1194,12 @@ TSharedRef<SDMMaterialComponentEditor> SDMMaterialEditor::CreateSlot_ComponentEd
 
 TSharedRef<SDMStatusBar> SDMMaterialEditor::CreateSlot_StatusBar()
 {
-	return SNew(SDMStatusBar, SharedThis(this), GetPreviewMaterialModelBase());
+	return SNew(SDMStatusBar, SharedThis(this), GetMaterialModelBase());
 }
 
 void SDMMaterialEditor::OnUndo()
 {
-	UDynamicMaterialModelBase* MaterialModel = GetPreviewMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModel = GetMaterialModelBase();
 
 	if (!IsValid(MaterialModel))
 	{
@@ -1372,7 +1233,7 @@ void SDMMaterialEditor::ApplySelectionContext()
 
 	if (SelectionContext.EditorMode == EDMMaterialEditorMode::EditSlot)
 	{
-		if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(GetPreviewMaterialModelBase()))
+		if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(MaterialModelBaseWeak))
 		{
 			if (UDMMaterialSlot* Slot = SelectionContext.Slot.Get())
 			{

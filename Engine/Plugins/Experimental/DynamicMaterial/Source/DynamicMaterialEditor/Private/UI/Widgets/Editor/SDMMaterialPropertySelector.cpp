@@ -108,7 +108,7 @@ UDynamicMaterialModelEditorOnlyData* SDMMaterialPropertySelector::GetEditorOnlyD
 		return nullptr;
 	}
 
-	UDynamicMaterialModel* MaterialModel = EditorWidget->GetPreviewMaterialModel();
+	UDynamicMaterialModel* MaterialModel = EditorWidget->GetMaterialModel();
 
 	if (!IsValid(MaterialModel))
 	{
