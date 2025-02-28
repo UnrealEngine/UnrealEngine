@@ -45,7 +45,7 @@ protected:
 		FObjectRef TargetRef(FName(PackageName), NAME_None, NAME_None, UE::CoreUObject::Private::FObjectPathId(ObjectName));
 		UObject* ResolvedObject = TargetRef.Resolve();
 		FObjectPtr Ptr(ResolvedObject);
-		Ptr.Get();
+		(void)Ptr.Get();
 		TEST_TRUE(TEXT("expected not null"), ResolvedObject != nullptr);
 		ObjectRefMetrics.TestNumResolves(TEXT("NumResolves should be incremented by one after a resolve attempt"), 1);
 		ObjectRefMetrics.TestNumReads(TEXT("NumReads should be incremented by one after a resolve attempt"), 1, bExpectSubRefReads /*bAllowAdditionalReads*/);
@@ -672,10 +672,10 @@ TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::FObjectHandle::Type Safety
 	CHECK(ToRawPtr(TestLateResolveUnsafeInvalidObjectPtr) == nullptr);
 	{
 		SKIP(); // comment this out to run the tests below (they should assert as they will not be resolved)
-		ToRawPtrTArrayUnsafe(TestLateResolveSafeObjectPtrArray);
-		ToRawPtrTArrayUnsafe(TestLateResolveSafeConstObjectPtrArray);
-		ToRawPtrTArrayUnsafe(TestLateResolveUnsafeObjectPtrArray);
-		ToRawPtrTArrayUnsafe(TestLateResolveUnsafeConstObjectPtrArray);
+		(void)ToRawPtrTArrayUnsafe(TestLateResolveSafeObjectPtrArray);
+		(void)ToRawPtrTArrayUnsafe(TestLateResolveSafeConstObjectPtrArray);
+		(void)ToRawPtrTArrayUnsafe(TestLateResolveUnsafeObjectPtrArray);
+		(void)ToRawPtrTArrayUnsafe(TestLateResolveUnsafeConstObjectPtrArray);
 	}
 #endif
 }
