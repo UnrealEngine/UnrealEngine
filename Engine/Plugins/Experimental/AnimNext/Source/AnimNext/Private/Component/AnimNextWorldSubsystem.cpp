@@ -452,3 +452,41 @@ void UAnimNextWorldSubsystem::RemoveDependencyHandle(UE::AnimNext::FModuleHandle
 		}
 	}
 }
+
+void UAnimNextWorldSubsystem::AddModuleEventDependencyHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName, UE::AnimNext::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	check(InHandle != OtherHandle);
+	if (IsValidHandle(OtherHandle))
+	{
+		FAnimNextModuleInstance& Instance = Instances.Get(OtherHandle);
+		FModuleEventTickFunction* TickFunction = Instance.FindTickFunction(OtherEventName);
+		if(TickFunction == nullptr)
+		{
+			UE_LOGFMT(LogAnimation, Warning, "AddDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", OtherEventName, Instance.GetDataInterfaceName());
+			return;
+		}
+
+		AddDependencyHandle(InHandle, Instance.GetObject(), *TickFunction, InEventName, InDependency);
+	}
+}
+
+void UAnimNextWorldSubsystem::RemoveModuleEventDependencyHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName, UE::AnimNext::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	check(InHandle != OtherHandle);
+	if (IsValidHandle(InHandle))
+	{
+		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
+		FModuleEventTickFunction* TickFunction = Instance.FindTickFunction(InEventName);
+		if(TickFunction == nullptr)
+		{
+			UE_LOGFMT(LogAnimation, Warning, "RemoveDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", OtherEventName, Instance.GetDataInterfaceName());
+			return;
+		}
+
+		RemoveDependencyHandle(InHandle, Instance.GetObject(), *TickFunction, InEventName, InDependency);
+	}
+}

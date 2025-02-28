@@ -91,6 +91,22 @@ void UAnimNextComponentWorldSubsystem::RemoveDependency(UAnimNextComponent* InCo
 	RemoveDependencyHandle(InComponent->ModuleHandle, InObject, InTickFunction, InEventName, InDependency);
 }
 
+void UAnimNextComponentWorldSubsystem::AddModuleEventDependency(UAnimNextComponent* InComponent, FName InEventName, UAnimNextComponent* OtherComponent, FName OtherEventName, EDependency InDependency)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	check(InComponent && OtherComponent && InComponent != OtherComponent);
+	AddModuleEventDependencyHandle(InComponent->ModuleHandle, InEventName, OtherComponent->ModuleHandle, OtherEventName, InDependency);
+}
+
+void UAnimNextComponentWorldSubsystem::RemoveModuleEventDependency(UAnimNextComponent* InComponent, FName InEventName, UAnimNextComponent* OtherComponent, FName OtherEventName, EDependency InDependency)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	check(InComponent && OtherComponent && InComponent != OtherComponent);
+	RemoveModuleEventDependencyHandle(InComponent->ModuleHandle, InEventName, OtherComponent->ModuleHandle, OtherEventName, InDependency);
+}
+
 #if WITH_EDITOR
 
 void UAnimNextComponentWorldSubsystem::OnModuleCompiled(UAnimNextModule* InModule)

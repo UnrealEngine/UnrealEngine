@@ -233,6 +233,34 @@ public:
 	// @param	InEventName			The event to remove the dependency from
 	ANIMNEXT_API void RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName);
 
+	// Add a prerequisite anim next event dependency to the specified event
+	// @param	InEventName			The event name in this component
+	// @param	InTickFunction		The other component we want a prerequisite on
+	// @param	InEventName			The other component's event name
+	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	ANIMNEXT_API void AddModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
+
+	// Add a subsequent anim next event dependency to the specified event
+	// @param	InEventName			The event name in this component
+	// @param	InTickFunction		The other component we want to add a prerequisite to
+	// @param	InEventName			The other component's event name
+	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	ANIMNEXT_API void AddModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
+
+	// Remove a prerequisite anim next event dependency from the specified event
+	// @param	InEventName			The event name in this component
+	// @param	InTickFunction		The other component we want to remove a prerequisite from
+	// @param	InEventName			The other component's event name
+	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	ANIMNEXT_API void RemoveModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
+
+	// Remove a subsequent anim next event dependency from the specified event
+	// @param	InEventName			The event name in this component
+	// @param	InTickFunction		The other component we want to remove a prerequisite to
+	// @param	InEventName			The other component's event name
+	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	ANIMNEXT_API void RemoveModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
+
 	UFUNCTION(BlueprintCallable, Category = "AnimNext", meta=(DisplayName = "Get Module Handle"))
 	ANIMNEXT_API FAnimNextModuleHandle BlueprintGetModuleHandle() const;
 

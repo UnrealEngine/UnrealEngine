@@ -171,6 +171,22 @@ protected:
 	// @param	InDependency		The kind of dependency to remove
 	void RemoveDependencyHandle(UE::AnimNext::FModuleHandle InHandle, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency);
 
+	// Add a dependency on a module event to the specified module event
+	// @param	InHandle			The handle of the module whose dependencies are being modified
+	// @param	InEventName			The event to add the dependency to/from
+	// @param	OtherHandle			The handle of the other module whose dependencies are being modified
+	// @param	OtherEventName		The other module's event to add the dependency to/from
+	// @param	InDependency		The kind of dependency to add
+	void AddModuleEventDependencyHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName, UE::AnimNext::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency);
+
+	// Remove a dependency on a module event from the specified module event
+	// @param	InHandle			The handle of the module whose dependencies are being modified
+	// @param	InEventName			The event to remove the dependency to/from
+	// @param	OtherHandle			The handle of the other module whose dependencies are being modified
+	// @param	OtherEventName		The other module's event to remove the dependency to/from
+	// @param	InDependency		The kind of dependency to remove
+	void RemoveModuleEventDependencyHandle(UE::AnimNext::FModuleHandle InHandle, FName InEventName, UE::AnimNext::FModuleHandle OtherHandle, FName OtherEventName, EDependency InDependency);
+
 protected:
 	friend struct FRigUnit_AnimNextInitializeEvent;
 	friend struct UE::AnimNext::FModuleEndTickFunction;

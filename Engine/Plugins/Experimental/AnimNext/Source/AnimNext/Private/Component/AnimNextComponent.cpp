@@ -950,6 +950,70 @@ void UAnimNextComponent::RemoveSubsequent(UObject* InObject, FTickFunction& InTi
 	}
 }
 
+void UAnimNextComponent::AddModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName)
+{
+	if (!OtherAnimNextComponent)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::AddModuleEventPrerequisite called with null OtherAnimNextComponent"));
+	}
+	else if (OtherAnimNextComponent == this)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::AddModuleEventPrerequisite called using the same component"));
+	}
+	else if (Subsystem)
+	{
+		Subsystem->AddModuleEventDependency(this, InEventName, OtherAnimNextComponent, OtherEventName, UAnimNextWorldSubsystem::EDependency::Prerequisite);
+	}
+}
+
+void UAnimNextComponent::AddModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName)
+{
+	if (!OtherAnimNextComponent)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::AddModuleEventSubsequent called with null OtherAnimNextComponent"));
+	}
+	else if (OtherAnimNextComponent == this)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::AddModuleEventPrerequisite called using the same component"));
+	}
+	else if (Subsystem)
+	{
+		Subsystem->AddModuleEventDependency(this, InEventName, OtherAnimNextComponent, OtherEventName, UAnimNextWorldSubsystem::EDependency::Subsequent);
+	}
+}
+
+void UAnimNextComponent::RemoveModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName)
+{
+	if (!OtherAnimNextComponent)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::RemoveModuleEventPrerequisite called with null OtherAnimNextComponent"));
+	}
+	else if (OtherAnimNextComponent == this)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::AddModuleEventPrerequisite called using the same component"));
+	}
+	else if (Subsystem)
+	{
+		Subsystem->RemoveModuleEventDependency(this, InEventName, OtherAnimNextComponent, OtherEventName, UAnimNextWorldSubsystem::EDependency::Prerequisite);
+	}
+}
+
+void UAnimNextComponent::RemoveModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName)
+{
+	if (!OtherAnimNextComponent)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::RemoveModuleEventSubsequent called with null OtherAnimNextComponent"));
+	}
+	else if (OtherAnimNextComponent == this)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::AddModuleEventPrerequisite called using the same component"));
+	}
+	else if (Subsystem)
+	{
+		Subsystem->RemoveModuleEventDependency(this, InEventName, OtherAnimNextComponent, OtherEventName, UAnimNextWorldSubsystem::EDependency::Subsequent);
+	}
+}
+
 FAnimNextModuleHandle UAnimNextComponent::BlueprintGetModuleHandle() const
 {
 	return FAnimNextModuleHandle(ModuleHandle);

@@ -68,6 +68,22 @@ class UAnimNextComponentWorldSubsystem : public UAnimNextWorldSubsystem
 	// @param	InEventName			The event to remove the dependency from
 	void RemoveDependency(UAnimNextComponent* InComponent, UObject* InObject, FTickFunction& InTickFunction, FName InEventName, EDependency InDependency);
 
+	// Add a dependency on a module event to the specified module event
+	// @param	InComponent			The component whose dependencies are being modified
+	// @param	InEventName			The event to add the dependency to/from
+	// @param	OtherComponent		The other component whose dependencies are being modified
+	// @param	OtherEventName		The other module's event to add the dependency to/from
+	// @param	InDependency		The kind of dependency to add
+	void AddModuleEventDependency(UAnimNextComponent* InComponent, FName InEventName, UAnimNextComponent* OtherComponent, FName OtherEventName, EDependency InDependency);
+
+	// Remove a dependency on a module event to the specified module event
+	// @param	InComponent			The component whose dependencies are being modified
+	// @param	InEventName			The event to remove the dependency to/from
+	// @param	OtherComponent		The other component whose dependencies are being modified
+	// @param	OtherEventName		The other module's event to remove the dependency to/from
+	// @param	InDependency		The kind of dependency to remove
+	void RemoveModuleEventDependency(UAnimNextComponent* InComponent, FName InEventName, UAnimNextComponent* OtherComponent, FName OtherEventName, EDependency InDependency);
+
 #if WITH_EDITOR
 	// UAnimNextWorldSubsystem interface
 	virtual void OnModuleCompiled(UAnimNextModule* InModule) override;
