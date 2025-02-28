@@ -1063,8 +1063,8 @@ void FNiagaraSystemViewModel::AddReferencedObjects(FReferenceCollector& Collecto
 void FNiagaraSystemViewModel::PostUndo(bool bSuccess)
 {
 	// Reset system stack and emitter handle view models to prevent accessing invalid data if they were in the undo operation.
+	System->KillAllActiveCompilations();
 	ResetStack();
-	System->InvalidateActiveCompiles();
 	System->RequestCompile(false);
 }
 
