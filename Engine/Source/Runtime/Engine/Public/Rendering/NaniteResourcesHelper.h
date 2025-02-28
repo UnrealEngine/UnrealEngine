@@ -12,6 +12,7 @@
 #include "MaterialShaderType.h"
 #include "MeshUVChannelInfo.h"
 #include "Engine/StaticMesh.h"
+#include "UObject/Package.h"
 #include "EngineLogs.h"
 
 class USkinnedMeshComponent;
