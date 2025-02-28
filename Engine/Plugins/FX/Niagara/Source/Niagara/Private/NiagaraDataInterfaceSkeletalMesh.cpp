@@ -337,7 +337,8 @@ void FSkeletalMeshSkinningData::RegisterUser(FSkeletalMeshSkinningDataUsage Usag
 	if (bNeedsDataImmediately)
 	{
 		check(IsInGameThread());
-		if (CurrBoneRefToLocals().Num() == 0 || CurrComponentTransforms().Num() == 0 )
+		const int32 NumExpectedTransforms = SkelMesh->GetRefBasesInvMatrix().Num();
+		if (CurrBoneRefToLocals().Num() != NumExpectedTransforms || CurrComponentTransforms().Num() != NumExpectedTransforms)
 		{
 			UpdateBoneTransforms();
 		}
