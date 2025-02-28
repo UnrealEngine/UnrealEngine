@@ -1444,7 +1444,7 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 		FString ReferencingAssetInDifferentMountPoint;
 		if (RenameData.bCreateRedirector)
 		{
-			ReferencingAssetInDifferentMountPoint = OldPackageName.ToString();
+			ReferencingAssetInDifferentMountPoint = OldPackageName;
 		}
 		if (ReferencingAssetInDifferentMountPoint.IsEmpty())
 		{
@@ -1454,7 +1454,7 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 				const FStringView ReferencingPackagMountPoint = FPathViews::GetMountPointNameFromPath(ReferencingPackageName);
 				if (!ReferencingPackagMountPoint.Equals(NewPackageMountPoint, ESearchCase::IgnoreCase))
 				{
-					ReferencingAssetInDifferentMountPoint = ReferencingPackageName.ToString();
+					ReferencingAssetInDifferentMountPoint = ReferencingPackageName;
 					break;
 				}
 			}

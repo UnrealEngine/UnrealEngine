@@ -3510,7 +3510,7 @@ void FAssetHeaderPatcherInner::DumpState(FStringView OutputDirectory)
 							Builder.Append(TEXT("\t"));
 						}
 					}
-					const TCHAR* ToString() const
+					const TCHAR* ToString()
 					{
 						return Builder.ToString();
 					}

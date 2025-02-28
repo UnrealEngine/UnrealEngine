@@ -7043,7 +7043,7 @@ void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDepende
 						DependsNode->SetIsReferencersSorted(ShouldSortReferencers());
 
 						// This was newly created, see if we need to read the script package Guid
-						const FNameBuilder DependencyPackageNameStr(DependencyPackageName);
+						FNameBuilder DependencyPackageNameStr(DependencyPackageName);
 
 						if (FPackageName::IsScriptPackage(DependencyPackageNameStr))
 						{

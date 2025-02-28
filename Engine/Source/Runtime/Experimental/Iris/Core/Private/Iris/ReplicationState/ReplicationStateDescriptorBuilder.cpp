@@ -511,7 +511,8 @@ void FPropertyReplicationStateDescriptorBuilder::ValidateIsFullyPushModelClassDe
 	}
 
 	// A class and its descriptors is expected to be validated at most once. We want to report all of the failing descriptors because the user has explicitly requested us to.
-	ensureAlwaysMsgf(false, TEXT("ReplicationStateDescriptor %s for class %s does not have the HasPushBasedDirtiness trait. This prevents the class from being fully push based. See log for additional details."), ToCStr(Descriptor->DebugName), (Context.BuildParams.PathName ? Context.BuildParams.PathName->ToString() : TEXT("UNKNOWN")));
+	ensureAlwaysMsgf(false, TEXT("ReplicationStateDescriptor %s for class %s does not have the HasPushBasedDirtiness trait. This prevents the class from being fully push based. See log for additional details."),
+		ToCStr(Descriptor->DebugName), *WriteToString<128>(Context.BuildParams.PathName ? Context.BuildParams.PathName->ToView() : TEXTVIEW("UNKNOWN")));
 
 	// Try to figure out the cause of the lack of push based trait
 	if (!Members.IsEmpty())
@@ -541,7 +542,8 @@ void FPropertyReplicationStateDescriptorBuilder::ValidateIsFullyPushModelClassDe
 	}
 	else
 	{
-		UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("ReplicationStateDescriptor %s for class %s does not have the HasPushBasedDirtiness trait. No additional info."), ToCStr(Descriptor->DebugName), Context.BuildParams.PathName ? Context.BuildParams.PathName->ToString() : TEXT(""));
+		UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("ReplicationStateDescriptor %s for class %s does not have the HasPushBasedDirtiness trait. No additional info."),
+			ToCStr(Descriptor->DebugName), *WriteToString<128>(Context.BuildParams.PathName ? Context.BuildParams.PathName->ToView() : TEXTVIEW("")));
 	}
 }
 
@@ -1937,7 +1939,7 @@ FPropertyReplicationStateDescriptorBuilder::Build(const FString& StateName, FRep
 		UpperCaseNameForHash.ToUpperInline();
 		Descriptor->DescriptorIdentifier.Value = CityHash64WithSeed((const char*)UpperCaseNameForHash.GetCharArray().GetData(), sizeof(TCHAR) * UpperCaseNameForHash.GetCharArray().Num(), Seed);
 
-		UE_LOG_DESCRIPTORBUILDER(Verbose, TEXT("Generated identifier(0x%" UINT64_x_FMT ") From %s:%s"), Descriptor->DescriptorIdentifier.Value, PathLen ? BuildParams.PathName->ToString() : TEXT(""), *StateName);
+		UE_LOG_DESCRIPTORBUILDER(Verbose, TEXT("Generated identifier(0x%" UINT64_x_FMT ") From %s:%s"), Descriptor->DescriptorIdentifier.Value, *WriteToString<128>(PathLen ? BuildParams.PathName->ToView() : TEXTVIEW("")), *StateName);
 
 		if (Descriptor->InternalSize && BuildParams.DefaultStateSourceData)
 		{

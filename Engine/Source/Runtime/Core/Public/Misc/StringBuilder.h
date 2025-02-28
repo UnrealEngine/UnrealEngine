@@ -115,7 +115,19 @@ public:
 		return Base;
 	}
 
-	/** Returns a pointer to a null-terminated string that is valid until the builder is mutated. */
+	/**
+	 * Prefer operator*() for a pointer to a null-terminated string.
+	 *
+	 * Construct FString and other string types directly from the string builder: FString Str(Builder).
+	 */
+	inline const CharType* ToString() UE_LIFETIMEBOUND
+	{
+		EnsureNulTerminated();
+		return Base;
+	}
+
+	/** Prefer operator*() for a pointer to a null-terminated string. */
+	UE_DEPRECATED(5.6, "Call the non-const operator*().")
 	inline const CharType* ToString() const UE_LIFETIMEBOUND
 	{
 		EnsureNulTerminated();
@@ -123,9 +135,18 @@ public:
 	}
 
 	/** Returns a pointer to a null-terminated string that is valid until the builder is mutated. */
+	inline const CharType* operator*() UE_LIFETIMEBOUND
+	{
+		EnsureNulTerminated();
+		return Base;
+	}
+
+	/** Returns a pointer to a null-terminated string that is valid until the builder is mutated. */
+	UE_DEPRECATED(5.6, "Call the non-const operator*().")
 	inline const CharType* operator*() const UE_LIFETIMEBOUND
 	{
-		return ToString();
+		EnsureNulTerminated();
+		return Base;
 	}
 
 	/** Returns a view of the string that is valid until the builder is mutated. */

@@ -1151,7 +1151,7 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName,
 		TMap<FString, FName> AssignedPackageLocalizationIds;
 		PackagesPendingGather.RemoveAll([this, &OutExternalActorsWithStaleOrMissingCaches, &AssignedPackageLocalizationIds, &NumPackagesProcessed, InitialNumPackagesToGather](const FPackagePendingGather& PackagePendingGather) -> bool
 		{
-			const FNameBuilder PackageNameStr(PackagePendingGather.PackageName);
+			FNameBuilder PackageNameStr(PackagePendingGather.PackageName);
 			const int32 CurrentPackageNum = ++NumPackagesProcessed;
 			const float PercentageComplete = static_cast<float>(CurrentPackageNum) / static_cast<float>(InitialNumPackagesToGather) * 100.0f;
 
@@ -1283,7 +1283,7 @@ bool UGatherTextFromAssetsCommandlet::LoadAndProcessUncachedPackages(TArray<FNam
 	while (PackagesPendingGather.Num() > 0)
 	{
 		const FPackagePendingGather PackagePendingGather = PackagesPendingGather.Pop(EAllowShrinking::No);
-		const FNameBuilder PackageNameStr(PackagePendingGather.PackageName);
+		FNameBuilder PackageNameStr(PackagePendingGather.PackageName);
 
 		const int32 CurrentPackageNum = ++NumPackagesProcessed;
 		const float PercentageComplete = static_cast<float>(CurrentPackageNum) / static_cast<float>(PackageCount) * 100.0f;
