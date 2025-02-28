@@ -60,6 +60,9 @@ struct FPyWrapperEnum : public FPyWrapperBase
 
 	/** Add the given enum entry on the given enum type (returns borrowed reference) */
 	static FPyWrapperEnum* AddEnumEntry(PyTypeObject* InType, const int64 InEnumEntryValue, const char* InEnumEntryName, const char* InEnumEntryDoc);
+
+	/** Add the given deprecated enum entry on the given enum type (returns borrowed reference) */
+	static FPyWrapperEnum* AddDeprecatedEnumEntry(PyTypeObject* InType, FPyWrapperEnum* InEnumEntry, const char* InEnumEntryName, const char* InEnumEntryDoc);
 };
 
 /** Meta-data for all Unreal exposed enum types */

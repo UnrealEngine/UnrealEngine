@@ -108,6 +108,9 @@ struct FPyWrapperEnumValueDescrObject
 	/** The enum entry doc string (may be null) */
 	PyObject* EnumEntryDoc;
 
+	/** Set if this enum entry is deprecated and using it should emit a deprecation warning */
+	TOptional<FString> DeprecationMessage;
+
 	/** New an instance */
 	static FPyWrapperEnumValueDescrObject* New(PyTypeObject* InEnumType, const int64 InEnumEntryValue, const char* InEnumEntryName, const char* InEnumEntryDoc)
 	{
@@ -117,6 +120,24 @@ struct FPyWrapperEnumValueDescrObject
 			Self->EnumEntry = FPyWrapperEnum::New(InEnumType);
 			FPyWrapperEnum::Init(Self->EnumEntry, InEnumEntryValue, InEnumEntryName);
 			Self->EnumEntryDoc = InEnumEntryDoc ? PyUnicode_FromString(InEnumEntryDoc) : nullptr;
+			new(&Self->DeprecationMessage) TOptional<FString>();
+		}
+		return Self;
+	}
+
+	/** New a deprecated instance */
+	static FPyWrapperEnumValueDescrObject* NewDeprecated(FPyWrapperEnum* InEnumEntry, const char* InEnumEntryName, const char* InEnumEntryDoc)
+	{
+		FPyWrapperEnumValueDescrObject* Self = (FPyWrapperEnumValueDescrObject*)PyWrapperEnumValueDescrType.tp_alloc(&PyWrapperEnumValueDescrType, 0);
+		if (Self)
+		{
+			Py_XINCREF(InEnumEntry);
+			Self->EnumEntry = InEnumEntry;
+			Self->EnumEntryDoc = InEnumEntryDoc ? PyUnicode_FromString(InEnumEntryDoc) : nullptr;
+			new(&Self->DeprecationMessage) TOptional<FString>(FString::Printf(TEXT("Enum entry '%s.%s' is deprecated: Use '%s.%s'"), 
+				UTF8_TO_TCHAR(Py_TYPE(Self->EnumEntry)->tp_name), UTF8_TO_TCHAR(InEnumEntryName),
+				UTF8_TO_TCHAR(Py_TYPE(Self->EnumEntry)->tp_name), *PyUtil::PyObjectToUEString(Self->EnumEntry->EntryName)
+				));
 		}
 		return Self;
 	}
@@ -129,6 +150,8 @@ struct FPyWrapperEnumValueDescrObject
 
 		Py_XDECREF(InSelf->EnumEntryDoc);
 		InSelf->EnumEntryDoc = nullptr;
+
+		InSelf->DeprecationMessage.~TOptional<FString>();
 
 		Py_TYPE(InSelf)->tp_free((PyObject*)InSelf);
 	}
@@ -319,6 +342,20 @@ FPyWrapperEnum* FPyWrapperEnum::AddEnumEntry(PyTypeObject* InType, const int64 I
 	return nullptr;
 }
 
+FPyWrapperEnum* FPyWrapperEnum::AddDeprecatedEnumEntry(PyTypeObject* InType, FPyWrapperEnum* InEnumEntry, const char* InEnumEntryName, const char* InEnumEntryDoc)
+{
+	if (!FPyWrapperEnumMetaData::IsEnumFinalized(InType))
+	{
+		FPyWrapperEnumValueDescrObjectPtr PyEnumValueDescr = FPyWrapperEnumValueDescrObjectPtr::StealReference(FPyWrapperEnumValueDescrObject::NewDeprecated(InEnumEntry, InEnumEntryName, InEnumEntryDoc));
+		if (PyEnumValueDescr)
+		{
+			PyDict_SetItemString(InType->tp_dict, InEnumEntryName, (PyObject*)PyEnumValueDescr.GetPtr());
+			return PyEnumValueDescr->EnumEntry;
+		}
+	}
+	return nullptr;
+}
+
 PyTypeObject InitializePyWrapperEnumType()
 {
 	struct FFuncs
@@ -489,6 +526,13 @@ PyTypeObject InitializePyWrapperEnumValueDescrType()
 					// -1 from SetPythonWarning means the warning should be an exception
 					return nullptr;
 				}
+			}
+
+			// Deprecated enum entries emit a warning
+			if (InSelf->DeprecationMessage.IsSet() && PyUtil::SetPythonWarning(PyExc_DeprecationWarning, InSelf->EnumEntry, *InSelf->DeprecationMessage.GetValue()) == -1)
+			{
+				// -1 from SetPythonWarning means the warning should be an exception
+				return nullptr;
 			}
 
 			Py_INCREF(InSelf->EnumEntry);

@@ -752,6 +752,11 @@ void FGeneratedWrappedEnumType::Finalize_PostReady()
 				if (PyEnumEntry)
 				{
 					EnumMetaData->EnumEntries.Add(PyEnumEntry);
+
+					for (const FUTF8Buffer& EntryDeprecatedAlias : EnumEntry.EntryDeprecatedAliases)
+					{
+						FPyWrapperEnum::AddDeprecatedEnumEntry(&PyType, PyEnumEntry, EntryDeprecatedAlias.GetData(), EnumEntry.EntryDoc.GetData());
+					}
 				}
 			}
 		}
@@ -786,13 +791,19 @@ void FGeneratedWrappedEnumType::ExtractEnumEntries(const UEnum* InEnum)
 {
 	for (int32 EnumEntryIndex = 0; EnumEntryIndex < InEnum->NumEnums() - 1; ++EnumEntryIndex)
 	{
-		// todo: deprecated enum entries?
 		if (ShouldExportEnumEntry(InEnum, EnumEntryIndex))
 		{
 			FGeneratedWrappedEnumEntry& EnumEntry = EnumEntries.AddDefaulted_GetRef();
 			EnumEntry.EntryName = TCHARToUTF8Buffer(*GetEnumEntryPythonName(InEnum, EnumEntryIndex));
 			EnumEntry.EntryDoc = TCHARToUTF8Buffer(*PythonizeTooltip(ParseTooltip(GetEnumEntryTooltip(InEnum, EnumEntryIndex))));
 			EnumEntry.EntryValue = InEnum->GetValueByIndex(EnumEntryIndex);
+
+			const TArray<FString> DeprecatedEnumEntryNames = GetDeprecatedEnumEntryPythonNames(InEnum, EnumEntryIndex);
+			EnumEntry.EntryDeprecatedAliases.Reserve(DeprecatedEnumEntryNames.Num());
+			for (const FString& DeprecatedEnumEntryName : DeprecatedEnumEntryNames)
+			{
+				EnumEntry.EntryDeprecatedAliases.Add(TCHARToUTF8Buffer(*DeprecatedEnumEntryName));
+			}
 		}
 	}
 }
@@ -3040,6 +3051,50 @@ FString GetEnumEntryPythonName(const UEnum* InEnum, const int32 InEntryIndex)
 	}
 
 	return PythonizeName(EnumEntryName, EPythonizeNameCase::Upper);
+}
+
+TArray<FString> GetDeprecatedEnumEntryPythonNames(const UEnum* InEnum, const int32 InEntryIndex)
+{
+	TArray<FString> EnumEntryNames;
+
+	// First see if we have a name override in the meta-data
+	{
+		const FString EnumEntryName = InEnum->GetMetaData(TEXT("ScriptName"), InEntryIndex);
+
+		// This may be a semi-colon separated list - everything but the first item is deprecated
+		if (!EnumEntryName.IsEmpty())
+		{
+			EnumEntryName.ParseIntoArray(EnumEntryNames, TEXT(";"), false);
+
+			// Remove the non-deprecated entry
+			if (EnumEntryNames.Num() > 0)
+			{
+				EnumEntryNames.RemoveAt(0, EAllowShrinking::No);
+			}
+
+			// Trim whitespace and remove empty items
+			EnumEntryNames.RemoveAll([](FString& InStr)
+			{
+				InStr.TrimStartAndEndInline();
+				return InStr.IsEmpty();
+			});
+
+			for (FString& EnumEntryNamePart : EnumEntryNames)
+			{
+				FText ValidationError;
+				if (!IsValidName(EnumEntryNamePart, &ValidationError))
+				{
+					REPORT_PYTHON_GENERATION_ISSUE(Error, TEXT("'%s' has an invalid 'ScriptName' meta-data value '%s' (from '%s'): %s."), *InEnum->GetPathName(), *EnumEntryNamePart, *EnumEntryName, *ValidationError.ToString());
+				}
+
+				EnumEntryNamePart = PythonizeName(EnumEntryNamePart, EPythonizeNameCase::Upper);
+			}
+		}
+	}
+
+	// TODO: Support reading deprecated names from CoreRedirects?
+
+	return EnumEntryNames;
 }
 
 FString GetDelegatePythonName(const UFunction* InDelegateSignature)

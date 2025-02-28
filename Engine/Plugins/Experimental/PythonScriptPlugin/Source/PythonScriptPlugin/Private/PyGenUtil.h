@@ -827,6 +827,9 @@ namespace PyGenUtil
 		FGeneratedWrappedEnumEntry& operator=(FGeneratedWrappedEnumEntry&&) = delete;
 		FGeneratedWrappedEnumEntry& operator=(const FGeneratedWrappedEnumEntry&) = default;
 
+		/** Array of deprecated aliases for this enum entry, if any */
+		TArray<FUTF8Buffer> EntryDeprecatedAliases;
+
 		/** The name of the entry */
 		FUTF8Buffer EntryName;
 
@@ -1191,6 +1194,9 @@ namespace PyGenUtil
 
 	/** Get the Python name of the given enum entry */
 	FString GetEnumEntryPythonName(const UEnum* InEnum, const int32 InEntryIndex);
+
+	/** Get the deprecated Python names of the given enum entry */
+	TArray<FString> GetDeprecatedEnumEntryPythonNames(const UEnum* InEnum, const int32 InEntryIndex);
 
 	/** Get the Python name of the given delegate signature */
 	FString GetDelegatePythonName(const UFunction* InDelegateSignature);
