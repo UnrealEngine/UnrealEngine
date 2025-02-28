@@ -2011,13 +2011,16 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 		ReturnHandle = NewHandles[0];
 		ensure(NewAssets.Num() == 1);
 
-		// If only one handle, return it and add callback
-		// Call internal callback and external callback when it finishes
-		LoadParams.OnComplete = FStreamableDelegateWithHandle::CreateWeakLambda(this,
-			[this, PrimaryAssetId = NewAssets[0], DelegateToCall = MoveTemp(LoadParams.OnComplete)](const TSharedPtr<FStreamableHandle>& Handle) mutable
-			{
-				OnAssetStateChangeCompleted(Handle, PrimaryAssetId, MoveTemp(DelegateToCall));
-			});
+		if (!ReturnHandle->HasLoadCompleted()) // OnAssetStateChangeCompleted should only be called for pending handles
+		{
+			// If only one handle, return it and add callback
+			// Call internal callback and external callback when it finishes
+			LoadParams.OnComplete = FStreamableDelegateWithHandle::CreateWeakLambda(this,
+				[this, PrimaryAssetId = NewAssets[0], DelegateToCall = MoveTemp(LoadParams.OnComplete)](const TSharedPtr<FStreamableHandle>& Handle) mutable
+				{
+					OnAssetStateChangeCompleted(Handle, PrimaryAssetId, MoveTemp(DelegateToCall));
+				});
+		}
 	}
 
 	if (ReturnHandle)
