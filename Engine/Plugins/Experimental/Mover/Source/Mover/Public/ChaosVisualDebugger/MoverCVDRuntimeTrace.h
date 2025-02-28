@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
+#include "Templates/SharedPointer.h"
 
 #include "ChaosVisualDebugger/ChaosVDOptionalDataChannel.h"
 
