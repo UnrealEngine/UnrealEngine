@@ -63,6 +63,7 @@ TArray<FLandscapeTextureStreamingManager*> FLandscapeTextureStreamingManager::Al
 bool FLandscapeTextureStreamingManager::RequestTextureFullyStreamedIn(UTexture* Texture, bool bWaitForStreaming)
 {
 	using namespace UE::Landscape;
+	check(Texture != nullptr);
 	TWeakObjectPtr<UTexture> TexturePtr = Texture;
 	FTextureState& State = TextureStates.FindOrAdd(TexturePtr);
 
@@ -90,6 +91,7 @@ bool FLandscapeTextureStreamingManager::RequestTextureFullyStreamedIn(UTexture* 
 bool FLandscapeTextureStreamingManager::RequestTextureFullyStreamedInForever(UTexture* Texture, bool bWaitForStreaming)
 {
 	using namespace UE::Landscape;
+	check(Texture != nullptr);
 	TWeakObjectPtr<UTexture> TexturePtr = Texture;
 	FTextureState& State = TextureStates.FindOrAdd(TexturePtr);
 	State.bForever = true;
