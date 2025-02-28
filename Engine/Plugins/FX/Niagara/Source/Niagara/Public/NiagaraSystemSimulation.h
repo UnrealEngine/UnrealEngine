@@ -343,8 +343,8 @@ protected:
 		TUniquePtr<FNiagaraScriptExecutionContextBase>& ExecContext,
 		FScriptExecutionConstantBufferTable& ConstantBufferTable) const;
 
-	void AddSystemToTickBatch(FNiagaraSystemInstance* Instance, FNiagaraSystemSimulationTickContext& Context);
-	void FlushTickBatch(FNiagaraSystemSimulationTickContext& Context);
+	void AddSystemToTickBatch(FNiagaraSystemSimulationTickContext& Context, FNiagaraSystemInstance* Instance, bool bIsLastInstance);
+	void FlushTickBatch(FNiagaraSystemSimulationTickContext& Context, bool bIsLastInstance);
 
 	void Tick_GameThread_Internal(float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent);
 
