@@ -33,6 +33,7 @@ namespace uba
 
 	bool g_isDetouring;
 	bool g_isInitialized;
+	bool g_isCancelled;
 	void Deinit();
 }
 
@@ -2666,6 +2667,7 @@ namespace uba
 		g_isInitialized = false;
 		g_isDetouring = false;
 
+		if (!g_isCancelled)
 		{
 			SCOPED_WRITE_LOCK(g_fileHandlesLock, lock);
 			for (auto& kv : g_fileHandles)

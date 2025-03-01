@@ -19,6 +19,7 @@ namespace uba
 	SharedEvent* g_readEvent;
 	SharedEvent* g_writeEvent;
 	u8* g_messageMappingMem;
+	extern bool g_isCancelled;
 
 	void PreInit(const char* logFile);
 	void Init();
@@ -122,11 +123,13 @@ static void __attribute__((destructor(102))) InitDtor()
 
 namespace uba
 {
+	constexpr u32 WritableMemSize = CommunicationMemSize - sizeof(SharedEvent) * 3;
+
 	BinaryWriter::BinaryWriter()
 	{
 		m_begin = g_messageMappingMem;
 		m_pos = m_begin;
-		m_end = m_begin + CommunicationMemSize - sizeof(SharedEvent) * 3;
+		m_end = m_begin + WritableMemSize;
 	}
 
 	void BinaryWriter::Flush(bool waitOnResponse)
@@ -144,10 +147,16 @@ namespace uba
 			
 			// check if session process is gone
 			if (kill(g_sessionPid, 0) == -1 && errno == ESRCH)
+			{
+				g_isCancelled = true;
 				exit(1337);
-			
+			}
+
 			if (g_cancelEvent->IsSet(0))
+			{
+				g_isCancelled = true;
 				exit(1339);
+			}
 		} while (true);
 	}
 
@@ -155,6 +164,6 @@ namespace uba
 	{
 		m_begin = g_messageMappingMem;
 		m_pos = m_begin;
-		m_end = m_begin + CommunicationMemSize - sizeof(SharedEvent) * 3;
+		m_end = m_begin + WritableMemSize;
 	}
 }
