@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Common.h"
+#include <chrono>
 
 namespace BlackmagicDesign
 {
