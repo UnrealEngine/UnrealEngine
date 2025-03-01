@@ -1183,7 +1183,7 @@ namespace uba
 			info.downloadDetoursLib = downloadDetoursLib;
 			info.memWaitLoadPercent = u8(memWaitLoadPercent);
 			info.memKillLoadPercent = u8(memKillLoadPercent);
-			info.useIncludeCrawler = useCrawler;
+			info.useDependencyCrawler = useCrawler;
 
 			if (!quiet)
 				info.processFinished = processFinished;

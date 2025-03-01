@@ -15,6 +15,14 @@ namespace uba
 	extern GlobalRules g_globalRules;
 
 
+	enum DependencyCrawlerType
+	{
+		DependencyCrawlerType_None,
+		DependencyCrawlerType_ClangCompiler,
+		DependencyCrawlerType_MsvcCompiler,
+	};
+
+
 	class ApplicationRules
 	{
 	public:
@@ -167,9 +175,9 @@ namespace uba
 			return false;
 		}
 
-		virtual bool SupportsIncludeCrawler() const
+		virtual DependencyCrawlerType GetDependencyCrawlerType() const
 		{
-			return false;
+			return DependencyCrawlerType_None;
 		}
 
 		u32 index = ~0u;

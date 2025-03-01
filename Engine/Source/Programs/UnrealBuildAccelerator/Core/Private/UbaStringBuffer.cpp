@@ -311,6 +311,16 @@ namespace uba
 		return TStrchr(data, c) != nullptr;
 	}
 
+	bool StringBufferBase::StartsWith(const StringView& str, bool ignoreCase) const
+	{
+		return str.count >= count && uba::StartsWith(data, str.data, ignoreCase);
+	}
+
+	bool StringBufferBase::Equals(const StringView& str, bool ignoreCase) const
+	{
+		return count == str.count && uba::Equals(data, str.data, count, ignoreCase);
+	}
+
 	const tchar* StringBufferBase::First(tchar c, u64 offset) const
 	{
 		return TStrchr(data + offset, c);

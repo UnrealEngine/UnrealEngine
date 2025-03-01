@@ -22,7 +22,7 @@ namespace uba
 
 		if (const ConfigTable* table = config.GetTable(TC("Session")))
 		{
-			table->GetValueAsBool(useIncludeCrawler, TC("UseIncludeCrawler"));
+			table->GetValueAsBool(useDependencyCrawler, TC("UseDependencyCrawler"));
 		}
 	}
 
@@ -44,7 +44,7 @@ namespace uba
 	,	m_waitToSendEvent(false)
 	,	m_loop(true)
 	,	m_allowSpawn(true)
-	,	m_includeCrawler(m_logger, m_client)
+	,	m_dependencyCrawler(m_logger, m_client)
 	{
 		m_maxProcessCount = info.maxProcessCount;
 		m_dedicated = info.dedicated;
@@ -58,7 +58,7 @@ namespace uba
 		m_memKillLoadPercent = info.memKillLoadPercent;
 		m_processFinished = info.processFinished;
 
-		m_useIncludeCrawler = info.useIncludeCrawler;
+		m_useDependencyCrawler = info.useDependencyCrawler;
 
 		m_processIdCounter = ~0u / 2; // We set this value to a very high value.. because it will be used by child processes and we don't want id from server and child process id to collide
 
@@ -82,8 +82,8 @@ namespace uba
 
 
 
-		if (m_useIncludeCrawler)
-			m_includeCrawler.Init([this](const StringView& fileName, u32& outAttr) // FileExists
+		if (m_useDependencyCrawler)
+			m_dependencyCrawler.Init([this](const StringView& fileName, u32& outAttr) // FileExists
 				{
 					u32 tableOffset = 0;
 					if (!EntryExists(fileName, tableOffset))
@@ -95,7 +95,7 @@ namespace uba
 					outAttr = reader.ReadFileAttributes();
 					return true;
 				},
-			[this](const StringView& path, const IncludeCrawler::FileFunc& fileFunc) // TraverseFilesFunc
+			[this](const StringView& path, const DependencyCrawler::FileFunc& fileFunc) // TraverseFilesFunc
 				{
 					u32 tableOffset = 0;
 					if (!EntryExists(path, tableOffset))
@@ -513,7 +513,8 @@ namespace uba
 			if (!SendRootsHandle(rootsHandle))
 				return false;
 
-		RunIncludeCrawler(process);
+		if (!process.m_parentProcess)
+			RunDependencyCrawler(process);
 
 		return true;
 	}
@@ -2102,20 +2103,22 @@ namespace uba
 		return logLineCount;
 	}
 
-	void SessionClient::RunIncludeCrawler(ProcessImpl& process)
+	void SessionClient::RunDependencyCrawler(ProcessImpl& process)
 	{
-		if (!m_useIncludeCrawler)
+		if (!m_useDependencyCrawler)
 			return;
 
 		auto& startInfo = process.GetStartInfo();
-		if (!startInfo.rules->SupportsIncludeCrawler())
+
+		auto crawlerType = startInfo.rules->GetDependencyCrawlerType();
+		if (crawlerType == DependencyCrawlerType_None)
 			return;
 
 		const tchar* at = TStrchr(startInfo.arguments, '@');
 		if (!at)
 			return;
 
-		auto CreateFileFunc = [this, processId = process.GetId(), rules = startInfo.rules](const StringView& fileName, const IncludeCrawler::AccessFileFunc& func)
+		auto CreateFileFunc = [this, processId = process.GetId(), rules = startInfo.rules](const StringView& fileName, const DependencyCrawler::AccessFileFunc& func)
 			{
 				CreateFileResponse out;
 				{
@@ -2154,7 +2157,7 @@ namespace uba
 				return DevirtualizePath(inOut, rootsHandle);
 			};
 
-		m_includeCrawler.Add(at + 1, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, startInfo.rules);
+		m_dependencyCrawler.Add(at + 1, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, crawlerType, startInfo.rules->index);
 	}
 
 	bool SessionClient::ParseDirectoryTable()
@@ -2178,6 +2181,7 @@ namespace uba
 		else
 			key = ToStringKey(path);
 
+		StringBuffer<> dirName;
 		u32 tableOffset = 0;
 		DirectoryTable::Exists exists = m_directoryTable.EntryExists(key, path, true, &tableOffset);
 		if (exists == DirectoryTable::Exists_Maybe)
@@ -2189,7 +2193,6 @@ namespace uba
 
 			if (exists == DirectoryTable::Exists_Maybe)
 			{
-				StringBuffer<> dirName;
 				if (const tchar* lastSeparator = TStrrchr(path.data, PathSeparator))
 					dirName.Append(path.data, lastSeparator - path.data);
 				
@@ -2214,10 +2217,11 @@ namespace uba
 				exists = m_directoryTable.EntryExists(key, path, true, &tableOffset);
 			}
 		}
-		if (exists == DirectoryTable::Exists_No)
-			return false;
 
-		UBA_ASSERT(exists != DirectoryTable::Exists_Maybe);
+		UBA_ASSERTF(exists != DirectoryTable::Exists_Maybe, TC("This should not happen. Asking for directory %s"), dirName.data);
+
+		if (exists != DirectoryTable::Exists_Yes)
+			return false;
 
 		outTableOffset = tableOffset;
 

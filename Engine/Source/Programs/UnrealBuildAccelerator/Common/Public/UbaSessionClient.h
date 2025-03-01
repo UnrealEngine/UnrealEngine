@@ -29,7 +29,7 @@ namespace uba
 		bool killRandom = false;
 		bool useStorage = true;
 		bool downloadDetoursLib = true;
-		bool useIncludeCrawler = false;	// IncludeCrawler will go wide and try to prefetch all headers and source files needed by the build
+		bool useDependencyCrawler = false;	// Dependency crawler will go wide and try to prefetch all dependencies needed by the process
 		Function<void(const ProcessHandle&)> processFinished;
 	};
 
@@ -104,7 +104,7 @@ namespace uba
 		void SendLogFileToServer(ProcessImpl& pi);
 		void GetLogFileName(StringBufferBase& out, const tchar* logFile, const tchar* arguments, u32 processId);
 		u32 WriteLogLines(BinaryWriter& writer, ProcessImpl& process);
-		void RunIncludeCrawler(ProcessImpl& process);
+		void RunDependencyCrawler(ProcessImpl& process);
 		bool ParseDirectoryTable();
 		bool EntryExists(const StringView& path, u32& outTableOffset);
 
@@ -132,7 +132,7 @@ namespace uba
 		bool m_shouldSendLogToServer = false;
 		bool m_shouldSendTraceToServer = false;
 		bool m_remoteExecutionEnabled = true;
-		bool m_useIncludeCrawler = false;
+		bool m_useDependencyCrawler = false;
 		
 		Atomic<const tchar*> m_terminationReason;
 		Atomic<u64> m_terminationTime;
@@ -181,7 +181,7 @@ namespace uba
 		UnorderedMap<CasKey, Vector<u8>> m_hostRunCache;
 		Futex m_hostRunCacheLock;
 
-		IncludeCrawler m_includeCrawler;
+		DependencyCrawler m_dependencyCrawler;
 		u32 m_dirtableParsedPosition = 0;
 		Futex m_dirVisitedLock;
 		struct DirVisitedEntry { Futex lock; bool handled = false; };

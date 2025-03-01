@@ -8,17 +8,19 @@
 #include "UbaProcessUtils.h"
 #include "UbaWorkManager.h"
 
+#define UBA_CRAWLER_DEBUG_PRINT(str1, str2) //wprintf(TC("") str1 ": %s\n", str2);
+
 // Note
-// IncludeCrawler is quite Unreal specific. It might work in different environments but is based on using response (.rsp) files.
+// DependencyCrawler is quite Unreal specific. It might work in different environments but is based on using response (.rsp) files.
 // It does parse some defines to figure out custom paths but code should also work without this
 // Ideally it should be a full fledged preprocessor parser but that would also not make it possible to run this in parallel
 
 namespace uba
 {
-	class IncludeCrawler
+	class DependencyCrawler
 	{
 	public:
-		inline IncludeCrawler(Logger& logger, WorkManager& workManager);
+		inline DependencyCrawler(Logger& logger, WorkManager& workManager);
 
 		using FileExistsFunc = Function<bool(const StringView& fileName, u32& outAttr)>;
 		using FileFunc = Function<void(const StringView& file, bool isDirectory)>;
@@ -29,7 +31,7 @@ namespace uba
 		using CreateFileFunc = Function<bool(const StringView& fileName, const AccessFileFunc& func)>;
 
 		inline void Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc);
-		inline bool Add(const tchar* rsp, const tchar* workDir, CreateFileFunc&& func, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app = nullptr, const ApplicationRules* rules = nullptr);
+		inline bool Add(const tchar* rsp, const tchar* workDir, CreateFileFunc&& func, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex);
 
 		Logger& m_logger;
 		WorkManager& m_workManager;
@@ -50,6 +52,7 @@ namespace uba
 
 		struct Instance
 		{
+			DependencyCrawlerType type;
 			TString application;
 			TString rsp;
 			TString workDir;
@@ -63,10 +66,18 @@ namespace uba
 			DevirtualizePathFunc devirtualizePathFunc;
 			Vector<IncludeRoot> includeRoots;
 			Pch* pch = nullptr;
+
+			Atomic<u32> refCount;
 		};
 
-		Futex m_instancesLock;
-		List<Instance> m_instances;
+		struct InstanceRef
+		{
+			InstanceRef(Instance& i) : instance(i) { ++instance.refCount; }
+			InstanceRef(const InstanceRef& i) : instance(i.instance) { ++instance.refCount; }
+			~InstanceRef() { if (!--instance.refCount) delete &instance; }
+			Instance& instance;
+		};
+
 		Futex m_builtIncludesHandledLock;
 		UnorderedSet<u32> m_builtIncludesHandled;
 		FileExistsFunc m_fileExistsFunc;
@@ -84,27 +95,27 @@ namespace uba
 	};
 
 
-	IncludeCrawler::IncludeCrawler(Logger& logger, WorkManager& workManager)
+	DependencyCrawler::DependencyCrawler(Logger& logger, WorkManager& workManager)
 	:	m_logger(logger)
 	,	m_workManager(workManager)
 	{
 	}
 
-	void IncludeCrawler::Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc)
+	void DependencyCrawler::Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc)
 	{
 		m_fileExistsFunc = std::move(fileExistsFunc);
 		m_traverseFilesFunc = std::move(traverseFilesFunc);
 	}
 
-	bool IncludeCrawler::Add(const tchar* rsp, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, const ApplicationRules* rules)
+	bool DependencyCrawler::Add(const tchar* rsp, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex)
 	{
-		SCOPED_FUTEX(m_instancesLock, lock);
-		Instance& instance = m_instances.emplace_back();
-		lock.Leave();
+		auto& instance = *new Instance();
 
+		instance.type = type;
 		instance.application = app;
 		instance.rsp = rsp;
 		instance.workDir = workDir;
+		UBA_ASSERT(*workDir);
 		if (CaseInsensitiveFs)
 			ToLower(instance.workDir.data());
 		if (instance.workDir.back() != PathSeparator)
@@ -112,8 +123,9 @@ namespace uba
 		instance.createFileFunc = std::move(createFileFunc);
 		instance.devirtualizePathFunc = std::move(devirtualizePathFunc);
 
-		m_workManager.AddWork([this, &instance, rules](const WorkContext& context)
+		m_workManager.AddWork([this, ref = InstanceRef(instance), ruleIndex](const WorkContext& context)
 			{
+				auto& instance = ref.instance;
 				CodeFiles codeFiles;
 				if (!ParseRsp(instance, instance.rsp.c_str(), codeFiles))
 					return;
@@ -158,10 +170,10 @@ namespace uba
 					}
 				}
 
-				if (rules && !instance.builtinIncludesDir.empty())
+				if (!instance.builtinIncludesDir.empty())
 				{
 					SCOPED_FUTEX(m_builtIncludesHandledLock, lock);
-					bool shouldHandle = m_builtIncludesHandled.insert(rules->index).second;
+					bool shouldHandle = m_builtIncludesHandled.insert(ruleIndex).second;
 					lock.Leave();
 					if (shouldHandle)
 					{
@@ -178,9 +190,9 @@ namespace uba
 								if (isDirectory)
 									return;
 								codeFilePath.Resize(fixedPath.count).Append(file);
-								m_workManager.AddWork([this, &instance, codeFile = TString(codeFilePath.data)](const WorkContext& context)
+								m_workManager.AddWork([this, ref, codeFile = TString(codeFilePath.data)](const WorkContext& context)
 									{
-										instance.createFileFunc(codeFile, [&](const void* data, u64 dataSize) { return true; });
+										ref.instance.createFileFunc(codeFile, [&](const void* data, u64 dataSize) { return true; });
 									}, 1, TC("Crawler"), ColorWork);
 							});
 					}
@@ -190,7 +202,7 @@ namespace uba
 		return true;
 	}
 
-	bool IncludeCrawler::ParseRsp(Instance& instance, const tchar* rsp, CodeFiles& outCodeFiles)
+	bool DependencyCrawler::ParseRsp(Instance& instance, const tchar* rsp, CodeFiles& outCodeFiles)
 	{
 		StringBuffer<> fixedPath;
 		FixPath(rsp, instance.workDir.data(), instance.workDir.size(), fixedPath);
@@ -204,14 +216,13 @@ namespace uba
 			});
 	}
 
-	bool IncludeCrawler::ParseRsp2(Instance& instance, const void* data, u64 dataSize, const tchar* rsp, CodeFiles& outCodeFiles)
+	bool DependencyCrawler::ParseRsp2(Instance& instance, const void* data, u64 dataSize, const tchar* rsp, CodeFiles& outCodeFiles)
 	{
-		StringBuffer<> prevArg;
-
-		auto AddCodeFile = [&](const tchar* file, bool pushFront, bool hasPch)
+		auto AddCodeFile = [&](const StringView& file, bool pushFront, bool hasPch)
 			{
+				UBA_CRAWLER_DEBUG_PRINT("CODEFILE", file.data);
 				StringBuffer<> fixedPath2;
-				FixPath(file, instance.workDir.data(), instance.workDir.size(), fixedPath2);
+				FixPath(file.data, instance.workDir.data(), instance.workDir.size(), fixedPath2);
 				if (!instance.devirtualizePathFunc(fixedPath2))
 					m_logger.Info(TC("Failed to devirtualize path %s in %s"), fixedPath2.data, rsp);
 
@@ -223,10 +234,11 @@ namespace uba
 					outCodeFiles.push_back({TString(fixedPath2.data), hasPch});
 			};
 
-		auto AddRoot = [&](const tchar* path)
+		auto AddRoot = [&](const StringView& path)
 			{
+				UBA_CRAWLER_DEBUG_PRINT("ROOT", path.data);
 				StringBuffer<> fixedPath2;
-				FixPath(path, instance.workDir.data(), instance.workDir.size(), fixedPath2);
+				FixPath(path.data, instance.workDir.data(), instance.workDir.size(), fixedPath2);
 				if (!instance.devirtualizePathFunc(fixedPath2))
 					m_logger.Info(TC("Failed to devirtualize path %s in %s"), fixedPath2.data, rsp);
 				if (CaseInsensitiveFs)
@@ -242,111 +254,242 @@ namespace uba
 					instance.includeRoots.push_back({TString(fixedPath2.data), bloomFilter});
 			};
 
+		auto IgnoreOption = [](const StringView& path) { UBA_CRAWLER_DEBUG_PRINT("IGNORED", path.data); };
 
-		ParseArguments((const char*)data, dataSize, [&](const char* arg, u32 argLen)
+		if (instance.type == DependencyCrawlerType_MsvcCompiler)
+		{
+			struct MsvcOptionWithArg { const StringView name; bool addRoot; };
+			const MsvcOptionWithArg msvcOptionsWithArg[] = 
 			{
-				StringBuffer<> sb;
-				sb.Append(arg, argLen);
-				if (sb[0] == '-')
-				{
-					prevArg.Clear();
-					if (sb.StartsWith(TC("-isystem"), false))
-						AddRoot(sb.data + 8);
-					else if (sb.StartsWith(TC("-I"), false))
-						AddRoot(sb.data + 2);
-					else if (sb.StartsWith(TC("-resource-dir"), false))
-					{
-						instance.builtinIncludesDir = sb.data + 14;
-						instance.builtinIncludesDir += TC("/include");
-					}
-					else
-					{
-						constexpr const tchar* optionsWithArg[] = 
-						{
-							TC("-D"),
-							TC("-x"),
-							TC("-o"),
-							TC("-include"),
-							TC("-include-pch"),
-							TC("-vctoolsdir"),
-							TC("-Xclang"),
-							TC("-target"),
-							TC("-arch"),
-						};
+				{ TCV("/I"), true },
+				{ TCV("/external:I"), true },
+				{ TCV("/imsvc"), true },
+				{ TCV("/experimental:log"), false },
+				{ TCV("/sourceDependencies"), false},
+			};
 
-						for (auto option : optionsWithArg)
+			constexpr const tchar* clangClOptionsWithArg[] = 
+			{
+				TC("-D"),
+				TC("-x"),
+				TC("-o"),
+				TC("-include"),
+				TC("-include-pch"),
+				TC("-vctoolsdir"),
+				TC("-Xclang"),
+				TC("-target"),
+				TC("-arch"),
+			};
+
+			StringBuffer<> prevArg;
+			bool addRoot = false;
+			bool handled = false;
+			ParseArguments((const char*)data, dataSize, [&](const char* arg, u32 argLen)
+				{
+					StringBuffer<> sb;
+					sb.Append(arg, argLen);
+
+					if (handled)
+					{
+						handled = false;
+						if (addRoot)
+							AddRoot(sb);
+						else
+							IgnoreOption(sb);
+						addRoot = false;
+						return;
+					}
+					else if (sb[0] == '/')
+					{
+						for (auto& option : msvcOptionsWithArg)
 						{
-							if (!sb.Equals(option, false))
+							if (!option.name.Equals(sb))
 								continue;
-							prevArg = sb;
-							break;
+							addRoot = option.addRoot;
+							handled = true;
+							return;
 						}
-					}
-				}
-				else if (sb[0] == '/')
-				{
-					if (sb.StartsWith(TC("/FI")))
-					{
-						// Check if there is a precompiled header deps file
-						StringBuffer<> fixedFile;
-						FixPath(sb.data + 3, instance.workDir.data(), instance.workDir.size(), fixedFile);
-						if (!instance.devirtualizePathFunc(fixedFile))
-							m_logger.Info(TC("Failed to devirtualize path %s in %s"), fixedFile.data, rsp);
 
-						if (CaseInsensitiveFs)
-							fixedFile.MakeLower();
-
-						StringKey key = ToStringKey(fixedFile);
-						SCOPED_FUTEX(m_codeFilesHandledLock, lock);
-						auto insres = m_codeFilesHandled.try_emplace(key);
-						lock.Leave();
-
-						HandledFile& handledFile = insres.first->second;
-						SCOPED_FUTEX(handledFile.lock, fileLock);
-						if (!handledFile.handled)
+						if (sb.StartsWith(TC("/FI")))
 						{
-							handledFile.handled = true;
+							// Check if there is a precompiled header deps file
+							StringBuffer<> fixedFile;
+							FixPath(sb.data + 3, instance.workDir.data(), instance.workDir.size(), fixedFile);
+							if (!instance.devirtualizePathFunc(fixedFile))
+								m_logger.Info(TC("Failed to devirtualize path %s in %s"), fixedFile.data, rsp);
 
-							fixedFile.Append(TC(".pch"));
+							if (CaseInsensitiveFs)
+								fixedFile.MakeLower();
 
-							u32 attributes = 0;
-							bool hasPch = m_fileExistsFunc(fixedFile, attributes);
-							AddCodeFile(sb.data + 3, true, hasPch);
+							StringKey key = ToStringKey(fixedFile);
+							SCOPED_FUTEX(m_codeFilesHandledLock, lock);
+							auto insres = m_codeFilesHandled.try_emplace(key);
+							lock.Leave();
+
+							HandledFile& handledFile = insres.first->second;
+							SCOPED_FUTEX(handledFile.lock, fileLock);
+							if (!handledFile.handled)
+							{
+								handledFile.handled = true;
+
+								fixedFile.Append(TC(".pch"));
+
+								u32 attributes = 0;
+								bool hasPch = m_fileExistsFunc(fixedFile, attributes);
+								AddCodeFile(StringView(sb).Skip(3), true, hasPch);
+							}
+
+							prevArg.Clear();
+							return;
 						}
-
-						prevArg.Clear();
-					}
-					else if (sb.StartsWith(TC("/Yu")))
-					{
-						instance.usePch = true;
-					}
-					else
-					{
+						else if (sb.StartsWith(TC("/Yu")))
+						{
+							instance.usePch = true;
+							prevArg.Clear();
+							return;
+						}
+						else
+						{
+							IgnoreOption(sb);
+						}
 						prevArg = sb;
 					}
-				}
-				else if (sb[0] == '@')
-				{
-					ParseRsp(instance, sb.data + 1, outCodeFiles);
-				}
-				else
-				{
-					if (prevArg.Equals(TC("/I")) || prevArg.Equals(TC("/imsvc")) || prevArg.Equals(TC("/external:I")))
-						AddRoot(sb.data);
-					if (prevArg.Equals(TC("-include"), false))
+					else if (sb[0] == '-')
 					{
-						if (!sb.EndsWith(TC(".gch")))
-							AddCodeFile(sb.data, true, false);
+						for (auto option : clangClOptionsWithArg)
+							handled |= sb.Equals(option);
+						if (sb.StartsWith(TC("-resource-dir"), false))
+						{
+							instance.builtinIncludesDir = sb.data + 14;
+							instance.builtinIncludesDir += TC("/include");
+							UBA_CRAWLER_DEBUG_PRINT("RESOURCEDIR", sb.data + 14);
+						}
+						else
+							IgnoreOption(sb);
 					}
-					else if (prevArg.IsEmpty())
-						AddCodeFile(sb.data, false, false);
-					prevArg.Clear();
-				}
-			});
+					else if (sb[0] == '@')
+					{
+						ParseRsp(instance, sb.data + 1, outCodeFiles);
+					}
+					else
+					{
+						AddCodeFile(sb, false, false);
+					}
+				});
+		}
+		else if (instance.type == DependencyCrawlerType_ClangCompiler)
+		{
+			enum ArgType { ArgType_None, ArgType_Ignore, ArgType_RootPath, ArgType_ResourceDir, ArgType_Code };
+			struct OptionWithArg { const StringView name; ArgType type; };
+			constexpr const OptionWithArg dashOptionsWithArg[] = 
+			{
+				{ TCV("-D"), ArgType_Ignore },
+				{ TCV("-x"), ArgType_Ignore },
+				{ TCV("-o"), ArgType_Ignore },
+				{ TCV("-include"), ArgType_Code },
+				{ TCV("-include-pch"), ArgType_Ignore },
+				{ TCV("-vctoolsdir"), ArgType_Ignore },
+				{ TCV("-Xclang"), ArgType_Ignore },
+				{ TCV("-target"), ArgType_Ignore },
+				{ TCV("-arch"), ArgType_Ignore },
+				{ TCV("--sysroot"), ArgType_RootPath},
+				{ TCV("-isystem"), ArgType_RootPath },
+				{ TCV("-isysroot"), ArgType_RootPath },
+				{ TCV("-internal-isystem"), ArgType_RootPath },
+				{ TCV("-I"), ArgType_RootPath },
+				{ TCV("-resource-dir"), ArgType_ResourceDir },
+				{ TCV("-dependency-file"), ArgType_Ignore },
+				{ TCV("-internal-externc-isystem"), ArgType_Ignore },
+				{ TCV("-MT"), ArgType_Ignore },
+			};
+
+			//StringBuffer<> prevArg;
+			ArgType type = ArgType_None;
+			ParseArguments((const char*)data, dataSize, [&](const char* arg, u32 argLen)
+				{
+					StringBuffer<> sb;
+					sb.Append(arg, argLen);
+
+					if (type == ArgType_None)
+					{
+						if (sb[0] == '-')
+						{
+							for (auto& option : dashOptionsWithArg)
+							{
+								if (!sb.Equals(option.name, false))
+									continue;
+								//prevArg = sb; // Arg comes in next parse call
+								type = option.type;
+								return;
+							}
+
+							if (auto equalsPos = TStrchr(sb.data, '='))
+							{
+								u32 equalsOffset = u32(equalsPos - sb.data);
+								StringView option2(sb.data, equalsOffset);
+								for (auto option : dashOptionsWithArg)
+								{
+									if (!option2.Equals(option.name, false))
+										continue;
+									++equalsOffset;
+									sb.Clear().Append(arg + equalsOffset, argLen - equalsOffset);
+									type = option.type;
+									//prevArg = option;
+									break;
+								}
+							}
+							else if (sb.StartsWith(TC("-I"), false))
+							{
+								type = ArgType_RootPath;
+								sb.Clear().Append(arg + 2, argLen - 2);
+							}
+							else if (sb.StartsWith(TC("-isystem"), false))
+							{
+								type = ArgType_RootPath;
+								sb.Clear().Append(arg + 8, argLen - 8);
+							}
+							if (type == ArgType_None)
+							{
+								IgnoreOption(sb);
+								return;
+							}
+						}
+					}
+
+					if (type != ArgType_None)
+					{
+						switch (type)
+						{
+						case ArgType_RootPath:
+							AddRoot(sb);
+							break;
+						case ArgType_Code:
+							if (!sb.EndsWith(TC(".gch")))
+								AddCodeFile(sb, true, false);
+							break;
+						case ArgType_ResourceDir:
+							instance.builtinIncludesDir = sb.data;
+							instance.builtinIncludesDir += TC("/include");
+							break;
+						default:
+							IgnoreOption(sb);
+						}
+						type = ArgType_None;
+						return;
+					}
+					else if (sb[0] == '@')
+						ParseRsp(instance, sb.data + 1, outCodeFiles);
+					else if (sb.Contains('/'))
+						AddCodeFile(sb, false, false);
+					else
+						IgnoreOption(sb);
+				});
+			}
+				
 		return true;
 	}
 
-	bool IncludeCrawler::ParsePch(Pch& pch, Instance& instance, const void* data, u64 dataSize)
+	bool DependencyCrawler::ParsePch(Pch& pch, Instance& instance, const void* data, u64 dataSize)
 	{
 		auto AddHandled = [&](const StringView& str)
 			{
@@ -394,7 +537,7 @@ namespace uba
 		return true;
 	}
 
-	bool IncludeCrawler::ParseCodeFile(Instance& instance, const StringView& codeFile, bool parseDefines)
+	bool DependencyCrawler::ParseCodeFile(Instance& instance, const StringView& codeFile, bool parseDefines)
 	{
 		return instance.createFileFunc(codeFile, [&](const void* data, u64 dataSize)
 			{
@@ -402,7 +545,7 @@ namespace uba
 			});
 	}
 
-	bool IncludeCrawler::ParseCodeFile2(Instance& instance, const void* data, u64 dataSize, const StringView& codeFile, bool parseDefines)
+	bool DependencyCrawler::ParseCodeFile2(Instance& instance, const void* data, u64 dataSize, const StringView& codeFile, bool parseDefines)
 	{
 		const char* it = (const char*)data;
 		const char* end = it + dataSize;
@@ -506,8 +649,9 @@ namespace uba
 					{
 						include.MakeLower().FixPathSeparators();
 						auto work = 
-						[this, &instance, isQuote, include2 = TString(include.data), codeFile2 = TString(codeFile.data), parseDefines](const WorkContext& context)
+						[this, ref = InstanceRef(instance), isQuote, include2 = TString(include.data), codeFile2 = TString(codeFile.data), parseDefines](const WorkContext& context)
 							{
+								auto& instance = ref.instance;
 								if (isQuote)
 								{
 									StringBuffer<> localDir;
@@ -585,8 +729,10 @@ namespace uba
 		return true;
 	}
 
-	bool IncludeCrawler::HandleInclude(Instance& instance, const StringView& rootPath, const StringView& include, const StringView& codeFile, bool parseDefines)
+	bool DependencyCrawler::HandleInclude(Instance& instance, const StringView& rootPath, const StringView& include, const StringView& codeFile, bool parseDefines)
 	{
+		if (include.EndsWith(TC(".ush")))
+			return true;
 		StringBuffer<> fullPath;
 		FixPath(include.data, rootPath.data, rootPath.count, fullPath);
 		if (IsAbsolutePath(include.data))

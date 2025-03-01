@@ -118,9 +118,9 @@ namespace uba
 			return fileName.EndsWith(TC(".dep.json"));
 		}
 
-		virtual bool SupportsIncludeCrawler() const override
+		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
 		{
-			return true;
+			return DependencyCrawlerType_MsvcCompiler;
 		}
 	};
 
@@ -317,9 +317,9 @@ namespace uba
 			return fileName.EndsWith(TC(".d"));
 		}
 
-		virtual bool SupportsIncludeCrawler() const override
+		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
 		{
-			return true;
+			return DependencyCrawlerType_ClangCompiler;
 		}
 	};
 

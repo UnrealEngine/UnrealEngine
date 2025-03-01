@@ -54,10 +54,12 @@ namespace uba
 
 		bool IsEmpty() const { return count == 0; }
 		bool StartsWith(const tchar* str, bool ignoreCase = true) const { return uba::StartsWith(data, str, ignoreCase); }
+		bool StartsWith(const StringView& str, bool ignoreCase = true) const;
 		bool EndsWith(const tchar* value, bool ignoreCase = true) const { return uba::EndsWith(data, count, value, ignoreCase); }
 		bool Contains(tchar c) const;
 		bool Contains(const tchar* str, bool ignoreCase = true, const tchar** pos = nullptr) const { return uba::Contains(data, str, ignoreCase, pos); }
 		bool Equals(const tchar* str, bool ignoreCase = true) const { return uba::Equals(data, str, ignoreCase); }
+		bool Equals(const StringView& str, bool ignoreCase = true) const;
 		const tchar* First(tchar c, u64 offset = 0) const;
 		const tchar* Last(tchar c, u64 offset = 0) const;
 		const tchar* GetFileName() const { return uba::GetFileName(data); }
@@ -101,11 +103,11 @@ namespace uba
 
 	struct StringView
 	{
-		StringView() : data(TC("")), count(0) {}
-		StringView(NoInitEnum) {}
-		StringView(const StringView&) = default;
-		StringView(const tchar* d, u32 c) : data(d), count(c) {}
-		StringView(const StringBufferBase& sb) : data(sb.data), count(sb.count) {}
+		constexpr StringView() : data(TC("")), count(0) {}
+		constexpr StringView(NoInitEnum) {}
+		constexpr StringView(const StringView&) = default;
+		constexpr StringView(const tchar* d, u32 c) : data(d), count(c) {}
+		constexpr StringView(const StringBufferBase& sb) : data(sb.data), count(sb.count) {}
 		StringView(const TString& str) : data(str.data()), count(u32(str.size())) {}
 
 		bool IsEmpty() const { return count == 0; }
@@ -113,7 +115,9 @@ namespace uba
 		bool EndsWith(const tchar* value, bool ignoreCase = true) const { return uba::EndsWith(data, count, value, ignoreCase); }
 		bool Contains(const tchar* str, bool ignoreCase = true) const { return uba::Contains(data, str, ignoreCase); }
 		bool Equals(const tchar* str, bool ignoreCase = true) const { return uba::Equals(data, str, ignoreCase); }
+		bool Equals(const StringView& str, bool ignoreCase = true) const { return count == str.count && uba::Equals(data, str.data, count, ignoreCase); }
 		StringView GetFileName() const { const tchar* str = uba::GetFileName(data); return StringView(str, count - u32(str - data)); }
+		StringView Skip(u32 skipCount) { return StringView(data + skipCount, count - skipCount); }
 
 		TString ToString() const { return TString(data, data + count); }
 
@@ -124,7 +128,7 @@ namespace uba
 	StringView ToView(const tchar* s);
 
 	template<typename T, size_t size>
-	StringView AsView(T (&buffer)[size]) { return StringView(buffer, size-1); }
+	constexpr StringView AsView(T (&buffer)[size]) { return StringView(buffer, size-1); }
 
 	#define TCV(x) AsView(TC(x))
 
