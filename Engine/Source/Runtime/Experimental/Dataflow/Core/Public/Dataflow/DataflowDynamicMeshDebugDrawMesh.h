@@ -6,13 +6,14 @@
 
 struct FDynamicMeshDebugDrawMesh : public IDataflowDebugDrawInterface::IDebugDrawMesh
 {
-	FDynamicMeshDebugDrawMesh(const class UE::Geometry::FDynamicMesh3* DynamicMesh);
+	DATAFLOWCORE_API FDynamicMeshDebugDrawMesh(const class UE::Geometry::FDynamicMesh3* DynamicMesh);
 
 	DATAFLOWCORE_API virtual ~FDynamicMeshDebugDrawMesh() = default;
 
 	DATAFLOWCORE_API virtual int32 GetMaxVertexIndex() const override;
 	DATAFLOWCORE_API virtual bool IsValidVertex(int32 VertexIndex) const override;
 	DATAFLOWCORE_API virtual FVector GetVertexPosition(int32 VertexIndex) const override;
+	DATAFLOWCORE_API virtual FVector GetVertexNormal(int32 VertexIndex) const override;
 
 	DATAFLOWCORE_API virtual int32 GetMaxTriangleIndex() const override;
 	DATAFLOWCORE_API virtual bool IsValidTriangle(int32 VertexIndex) const override;

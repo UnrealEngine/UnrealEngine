@@ -32,6 +32,16 @@ FVector FDynamicMeshDebugDrawMesh::GetVertexPosition(int32 VertexIndex) const
 	return FVector(0.0);
 }
 
+FVector FDynamicMeshDebugDrawMesh::GetVertexNormal(int32 VertexIndex) const
+{
+	if (IsValidVertex(VertexIndex))
+	{
+		return FVector(DynamicMesh->GetVertexNormal(VertexIndex));
+	}
+
+	return FVector(0.0);
+}
+
 int32 FDynamicMeshDebugDrawMesh::GetMaxTriangleIndex() const
 {
 	if (DynamicMesh)

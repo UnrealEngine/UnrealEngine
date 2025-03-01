@@ -8,14 +8,18 @@
 #include "GeometryCollection/GeometryCollectionConvexUtility.h"
 #include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
+#include "Dataflow/DataflowDebugDrawInterface.h"
+#include "Dataflow/DataflowDebugDraw.h"
+#include "Dataflow/DataflowDynamicMeshDebugDrawMesh.h"
+#include "FractureEngineConvex.h"
+#include "DynamicMesh/DynamicMesh3.h"
 
 #include "Operations/MeshSelfUnion.h"
 #include "MeshQueries.h"
 
 #include "MeshSimplification.h"
 
-
-//#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionUtilityNodes)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionUtilityNodes)
 
 namespace UE::Dataflow
 {
@@ -66,14 +70,34 @@ void FMakeDataflowConvexDecompositionSettingsNode::Evaluate(UE::Dataflow::FConte
 	}
 }
 
+/* --------------------------------------------------------------------------------------------------------------------------- */
+
+namespace UE::Dataflow::Convex
+{
+	static FLinearColor GetRandomColor(const int32 RandomSeed, int32 Idx)
+	{
+		FRandomStream RandomStream(RandomSeed * 23 + Idx * 4078);
+
+		const uint8 R = static_cast<uint8>(RandomStream.FRandRange(128, 255));
+		const uint8 G = static_cast<uint8>(RandomStream.FRandRange(128, 255));
+		const uint8 B = static_cast<uint8>(RandomStream.FRandRange(128, 255));
+
+		return FLinearColor(FColor(R, G, B, 255));
+	}
+}
+
 FCreateLeafConvexHullsDataflowNode::FCreateLeafConvexHullsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Collection);
-	RegisterInputConnection(&OptionalSelectionFilter);
-	RegisterInputConnection(&SimplificationDistanceThreshold);
-	RegisterInputConnection(&ConvexDecompositionSettings);
+	RegisterInputConnection(&OptionalSelectionFilter).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SimplificationDistanceThreshold).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ConvexDecompositionSettings).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterOutputConnection(&Collection);
+
+	DebugDrawRenderSettings.RenderType = EDataflowDebugDrawRenderType::Wireframe;
+	DebugDrawRenderSettings.Color = FLinearColor::Green;
+	DebugDrawRenderSettings.LineWidthMultiplier = 5.0;
 }
 
 void FCreateLeafConvexHullsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -118,6 +142,38 @@ void FCreateLeafConvexHullsDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 		}
 	}
 }
+
+void FCreateLeafConvexHullsDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	using namespace UE::Geometry;
+
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
+
+		if (const FDataflowOutput* Output = FindOutput(&Collection))
+		{
+			const FManagedArrayCollection& InCollection = Output->GetValue(Context, Collection);
+
+			TArray<FDynamicMesh3> HullsMeshes;
+			UE::FractureEngine::Convex::GetConvexHullsAsDynamicMeshes(InCollection, HullsMeshes, false, {});
+
+			int32 Idx = 0;
+			for (const FDynamicMesh3& Mesh : HullsMeshes)
+			{
+				FDynamicMeshDebugDrawMesh DebugdrawMesh(&Mesh);
+				DataflowRenderingInterface.DrawMesh(DebugdrawMesh);
+
+				if (bRandomizeColor)
+				{
+					DataflowRenderingInterface.SetColor(UE::Dataflow::Convex::GetRandomColor(ColorRandomSeed, Idx++));
+				}
+			}
+		}
+	}
+}
+
+/* --------------------------------------------------------------------------------------------------------------------------- */
 
 FSimplifyConvexHullsDataflowNode::FSimplifyConvexHullsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
@@ -199,6 +255,8 @@ void FCreateNonOverlappingConvexHullsDataflowNode::Evaluate(UE::Dataflow::FConte
 	}
 }
 
+/* --------------------------------------------------------------------------------------------------------------------------- */
+
 // local helper to convert the dataflow enum
 static UE::Geometry::FNegativeSpaceSampleSettings::ESampleMethod ConvertNegativeSpaceSampleMethodDataflowEnum(ENegativeSpaceSampleMethodDataflowEnum SampleMethod)
 {
@@ -216,18 +274,22 @@ FGenerateClusterConvexHullsFromLeafHullsDataflowNode::FGenerateClusterConvexHull
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Collection);
-	RegisterInputConnection(&ConvexCount);
-	RegisterInputConnection(&ErrorTolerance);
-	RegisterInputConnection(&OptionalSelectionFilter);
-	RegisterInputConnection(&bAllowMergingLeafHulls);
-	RegisterInputConnection(&bProtectNegativeSpace);
-	RegisterInputConnection(&TargetNumSamples);
-	RegisterInputConnection(&MinSampleSpacing);
-	RegisterInputConnection(&NegativeSpaceTolerance);
-	RegisterInputConnection(&MinRadius);
+	RegisterInputConnection(&ConvexCount).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ErrorTolerance).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&OptionalSelectionFilter).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bAllowMergingLeafHulls).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bProtectNegativeSpace).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&TargetNumSamples).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinSampleSpacing).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&NegativeSpaceTolerance).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinRadius).SetCanHidePin(true).SetPinIsHidden(true);
 
 	RegisterOutputConnection(&Collection);
 	RegisterOutputConnection(&SphereCovering);
+
+	DebugDrawRenderSettings.RenderType = EDataflowDebugDrawRenderType::Wireframe;
+	DebugDrawRenderSettings.Color = FLinearColor::Green;
+	DebugDrawRenderSettings.LineWidthMultiplier = 5.0;
 }
 
 void FGenerateClusterConvexHullsFromLeafHullsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -302,22 +364,58 @@ void FGenerateClusterConvexHullsFromLeafHullsDataflowNode::Evaluate(UE::Dataflow
 	}
 }
 
+void FGenerateClusterConvexHullsFromLeafHullsDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	using namespace UE::Geometry;
+
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
+
+		if (const FDataflowOutput* Output = FindOutput(&Collection))
+		{
+			const FManagedArrayCollection& InCollection = Output->GetValue(Context, Collection);
+
+			TArray<FDynamicMesh3> HullsMeshes;
+			UE::FractureEngine::Convex::GetConvexHullsAsDynamicMeshes(InCollection, HullsMeshes, false, {});
+
+			int32 Idx = 0;
+			for (const FDynamicMesh3& Mesh : HullsMeshes)
+			{
+				FDynamicMeshDebugDrawMesh DebugdrawMesh(&Mesh);
+				DataflowRenderingInterface.DrawMesh(DebugdrawMesh);
+
+				if (bRandomizeColor)
+				{
+					DataflowRenderingInterface.SetColor(UE::Dataflow::Convex::GetRandomColor(ColorRandomSeed, Idx++));
+				}
+			}
+		}
+	}
+}
+
+/* --------------------------------------------------------------------------------------------------------------------------- */
+
 FGenerateClusterConvexHullsFromChildrenHullsDataflowNode::FGenerateClusterConvexHullsFromChildrenHullsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Collection);
-	RegisterInputConnection(&ConvexCount);
-	RegisterInputConnection(&ErrorTolerance);
-	RegisterInputConnection(&OptionalSelectionFilter);
-	RegisterInputConnection(&bAllowMergingLeafHulls);
-	RegisterInputConnection(&bProtectNegativeSpace);
-	RegisterInputConnection(&TargetNumSamples);
-	RegisterInputConnection(&MinSampleSpacing);
-	RegisterInputConnection(&NegativeSpaceTolerance);
-	RegisterInputConnection(&MinRadius);
+	RegisterInputConnection(&ConvexCount).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ErrorTolerance).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&OptionalSelectionFilter).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bAllowMergingLeafHulls).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bProtectNegativeSpace).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&TargetNumSamples).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinSampleSpacing).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&NegativeSpaceTolerance).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinRadius).SetCanHidePin(true).SetPinIsHidden(true);
 
 	RegisterOutputConnection(&Collection);
 	RegisterOutputConnection(&SphereCovering);
+
+	DebugDrawRenderSettings.RenderType = EDataflowDebugDrawRenderType::Wireframe;
+	DebugDrawRenderSettings.Color = FLinearColor::Green;
+	DebugDrawRenderSettings.LineWidthMultiplier = 5.0;
 }
 
 void FGenerateClusterConvexHullsFromChildrenHullsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -391,6 +489,38 @@ void FGenerateClusterConvexHullsFromChildrenHullsDataflowNode::Evaluate(UE::Data
 		SetValue(Context, MoveTemp(Spheres), &SphereCovering);
 	}
 }
+
+void FGenerateClusterConvexHullsFromChildrenHullsDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	using namespace UE::Geometry;
+
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
+
+		if (const FDataflowOutput* Output = FindOutput(&Collection))
+		{
+			const FManagedArrayCollection& InCollection = Output->GetValue(Context, Collection);
+
+			TArray<FDynamicMesh3> HullsMeshes;
+			UE::FractureEngine::Convex::GetConvexHullsAsDynamicMeshes(InCollection, HullsMeshes, false, {});
+
+			int32 Idx = 0;
+			for (const FDynamicMesh3& Mesh : HullsMeshes)
+			{
+				FDynamicMeshDebugDrawMesh DebugdrawMesh(&Mesh);
+				DataflowRenderingInterface.DrawMesh(DebugdrawMesh);
+
+				if (bRandomizeColor)
+				{
+					DataflowRenderingInterface.SetColor(UE::Dataflow::Convex::GetRandomColor(ColorRandomSeed, Idx++));
+				}
+			}
+		}
+	}
+}
+
+/* --------------------------------------------------------------------------------------------------------------------------- */
 
 FMergeConvexHullsDataflowNode::FMergeConvexHullsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
