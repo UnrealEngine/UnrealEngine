@@ -5,6 +5,7 @@
 #include "Dataflow/DataflowConnection.h"
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowDynamicConnections.h"
 #include "StructUtils/PropertyBag.h"
 
 #include "DataflowSubGraphNodes.generated.h"
@@ -24,46 +25,7 @@ namespace UE::Dataflow
 	};
 }
 
-USTRUCT()
-struct FDataflowDynamicConnections
-{
-	GENERATED_USTRUCT_BODY()
 
-	struct IOwnerInterface
-	{
-		virtual FDataflowNode* GetOwner(const FDataflowDynamicConnections* Caller) = 0;
-		virtual const FInstancedPropertyBag& GetPropertyBag(const FDataflowDynamicConnections* Caller) = 0;
-	};
-
-public:
-	FDataflowDynamicConnections();
-	FDataflowDynamicConnections(UE::Dataflow::FPin::EDirection PInDirection, IOwnerInterface* OwnerInterface, UDataflow* DataflowAsset);
-
-	void Refresh();
-
-private:
-	using FConnectionReference = UE::Dataflow::TConnectionReference<FDataflowAllTypes>;
-	FConnectionReference GetConnectionReference(int32 Index) const;
-
-	bool IsSupportedType(const FPropertyBagPropertyDesc& PropertyDesc);
-	FDataflowConnection* CreateConnection(FConnectionReference Connectionreference);
-	TArray<FDataflowConnection*> GetDynamicConnections() const;
-	void ClearDynamicConnections();
-
-	bool SetConnectionTypeFromPropertyDesc(FDataflowConnection& Connection, const FPropertyBagPropertyDesc& PropertyDesc);
-	FName GetCppTypeFromPropertyDesc(const FPropertyBagPropertyDesc& PropertyDesc);
-	FDataflowConnection* AddNewConnectionFromPropertyDesc(const FPropertyBagPropertyDesc& PropertyDesc);
-
-private:
-	UPROPERTY()
-	TArray<FDataflowAllTypes> DynamicProperties;
-
-	TMap<FName, FGuid> ConnectionNameToPropertyId;
-
-	UE::Dataflow::FPin::EDirection PinDirection = UE::Dataflow::FPin::EDirection::NONE;
-	IOwnerInterface* OwnerInterface;
-	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
-};
 
 /**
 * This node represent the inputs of a dataflow subgraph 
