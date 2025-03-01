@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "UbaIncludeCrawler.h"
+#include "UbaDependencyCrawler.h"
 #include "UbaNetwork.h"
 #include "UbaSession.h"
 
