@@ -232,8 +232,10 @@ u64 g_memoryFileIndexCounter = ~u64(0) - 1000000; // I really hope this will not
 FileDecompressor& g_fileDecompressor = *new FileDecompressor(); // Leak for shutdown
 bool CouldBeCompressedFile(const StringView& fileName)
 {
-	return g_rules->CanDependOnCompressedFiles() && g_globalRules.FileCanBeCompressed(fileName);
-	//return g_fileDecompressor.CouldBeCompressedFile(fileName);
+	if (g_runningRemote)
+		return g_rules->CanDependOnCompressedFiles() && g_globalRules.FileCanBeCompressed(fileName);
+	else
+		return g_fileDecompressor.CouldBeCompressedFile(fileName);
 }
 
 
