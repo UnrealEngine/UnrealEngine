@@ -53,7 +53,7 @@ namespace UE::CADKernel::MeshUtilities
 		}
 
 		TArrayView<FVector3f> Positions = VertexPositions.GetRawArray();
-		ConvertVectorArray(Context.ModelParams.ModelCoordSys, Positions);
+		UE::CADKernel::MathUtils::ConvertVectorArray(Context.ModelParams.ModelCoordSys, Positions);
 
 		const float ScaleFactor = Context.ModelParams.ModelUnitToCentimeter * Context.MeshParams.ScaleFactor;
 		if (!FMath::IsNearlyEqual(ScaleFactor, 1.f))
@@ -328,7 +328,7 @@ namespace UE::CADKernel::MeshUtilities
 			Normal = Normal.GetSafeNormal();
 		}
 
-		ConvertVectorArray(Context.ModelParams.ModelCoordSys, Normals);
+		UE::CADKernel::MathUtils::ConvertVectorArray(Context.ModelParams.ModelCoordSys, Normals);
 
 		TexCoords = InTexCoords;
 
@@ -352,7 +352,7 @@ namespace UE::CADKernel::MeshUtilities
 			}
 		}
 
-		ConvertVectorArray(Context.ModelParams.ModelCoordSys, Normals);
+		UE::CADKernel::MathUtils::ConvertVectorArray(Context.ModelParams.ModelCoordSys, Normals);
 
 		return true;
 	}

@@ -181,52 +181,6 @@ namespace UE::CADKernel::MeshUtilities
 	void GetExistingFaceGroups(UE::Geometry::FDynamicMesh3& Mesh, TSet<int32>& FaceGroupsOut);
 
 	template<typename VecType>
-	void ConvertVectorArray(uint8 ModelCoordSys, TArrayView<VecType>& Array)
-	{
-		switch (ECADKernelModelCoordSystem(ModelCoordSys))
-		{
-		case ECADKernelModelCoordSystem::YUp_LeftHanded:
-			for (VecType& Vector : Array)
-			{
-				Vector.Set(Vector[2], Vector[0], Vector[1]);
-			}
-			break;
-
-		case ECADKernelModelCoordSystem::YUp_RightHanded:
-			for (VecType& Vector : Array)
-			{
-				Vector.Set(-Vector[2], Vector[0], Vector[1]);
-			}
-			break;
-
-		case ECADKernelModelCoordSystem::ZUp_RightHanded:
-			for (VecType& Vector : Array)
-			{
-				Vector.Set(-Vector[0], Vector[1], Vector[2]);
-			}
-			break;
-
-		case ECADKernelModelCoordSystem::ZUp_RightHanded_FBXLegacy:
-			for (VecType& Vector : Array)
-			{
-				Vector.Set(Vector[0], -Vector[1], Vector[2]);
-			}
-			break;
-
-		case ECADKernelModelCoordSystem::ZUp_LeftHanded:
-		default:
-			break;
-		}
-	}
-
-	template<typename VecType>
-	void ConvertVectorArray(uint8 ModelCoordSys, TArray<VecType>& Array)
-	{
-		TArrayView<VecType> ArrayView(Array);
-		ConvertVectorArray(ModelCoordSys, ArrayView);
-	}
-
-	template<typename VecType>
 	void ConvertVectorArray(uint8 ModelCoordSys, UE::Geometry::TDynamicVector<VecType>& Array)
 	{
 		switch (ECADKernelModelCoordSystem(ModelCoordSys))
@@ -262,29 +216,6 @@ namespace UE::CADKernel::MeshUtilities
 			case ECADKernelModelCoordSystem::ZUp_LeftHanded:
 			default:
 			break;
-		}
-	}
-
-	template<typename VecType>
-	VecType ConvertVector(uint8 ModelCoordSys, const VecType& V)
-	{
-		switch (ECADKernelModelCoordSystem(ModelCoordSys))
-		{
-		case ECADKernelModelCoordSystem::YUp_LeftHanded:
-			return VecType(V[2], V[0], V[1]);
-
-		case ECADKernelModelCoordSystem::YUp_RightHanded:
-			return VecType(-V[2], V[0], V[1]);
-
-		case ECADKernelModelCoordSystem::ZUp_RightHanded:
-			return VecType(-V[0], V[1], V[2]);
-
-		case ECADKernelModelCoordSystem::ZUp_RightHanded_FBXLegacy:
-			return VecType(V[0], -V[1], V[2]);
-
-		case ECADKernelModelCoordSystem::ZUp_LeftHanded:
-		default:
-			return VecType(V[0], V[1], V[2]);
 		}
 	}
 

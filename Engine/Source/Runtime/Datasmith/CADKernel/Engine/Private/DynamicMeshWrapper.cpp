@@ -82,7 +82,7 @@ namespace UE::CADKernel::MeshUtilities
 			}
 		}
 
-		ConvertVectorArray(Context.ModelParams.ModelCoordSys, Normals);
+		UE::CADKernel::MathUtils::ConvertVectorArray(Context.ModelParams.ModelCoordSys, Normals);
 
 		AddTriangles();
 	}
