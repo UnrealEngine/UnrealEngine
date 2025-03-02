@@ -1,5 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+struct FILE_NETWORK_OPEN_INFORMATION
+{
+	LARGE_INTEGER CreationTime;
+	LARGE_INTEGER LastAccessTime;
+	LARGE_INTEGER LastWriteTime;
+	LARGE_INTEGER ChangeTime;
+	LARGE_INTEGER AllocationSize;
+	LARGE_INTEGER EndOfFile;
+	ULONG FileAttributes;
+};
+
 bool IsContentWrite(u32 desiredAccess, u32 createDisposition)
 {
 	if (desiredAccess & (FILE_WRITE_DATA | FILE_APPEND_DATA | GENERIC_WRITE))
@@ -213,17 +224,6 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 			}
 			if (FileInformationClass == 34) // FileNetworkOpenInformation
 			{
-				struct FILE_NETWORK_OPEN_INFORMATION
-				{
-					LARGE_INTEGER CreationTime;
-					LARGE_INTEGER LastAccessTime;
-					LARGE_INTEGER LastWriteTime;
-					LARGE_INTEGER ChangeTime;
-					LARGE_INTEGER AllocationSize;
-					LARGE_INTEGER EndOfFile;
-					ULONG FileAttributes;
-				};
-
 				UBA_ASSERT(dh.dirTableOffset != ~0u);
 				DirectoryTable::EntryInformation entryInfo;
 				g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
@@ -236,7 +236,10 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 				info.LastWriteTime.QuadPart = entryInfo.lastWrite;
 				info.ChangeTime.QuadPart = entryInfo.lastWrite;
 				info.AllocationSize.QuadPart = entryInfo.size;
-				info.EndOfFile.QuadPart = entryInfo.size;
+				u64 fileSize = dh.fileObject->fileInfo->size;
+				if (fileSize == InvalidValue)
+					fileSize = entryInfo.size;
+				info.EndOfFile.QuadPart = fileSize;
 				info.FileAttributes = entryInfo.attributes;
 				return STATUS_SUCCESS;
 			}
@@ -424,6 +427,65 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 		//DEBUG_LOG_TRUE(L"NtQueryDirectoryFile", L"(%u) %llu (%ls) -> %ls", FileInformationClass, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res));
 	}
 #endif
+	return res;
+}
+
+NTSTATUS Detoured_NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes, PVOID Attributes)
+{
+	auto fileName = (const wchar_t*)ObjectAttributes->ObjectName->Buffer;
+	u32 fileNameLen = ObjectAttributes->ObjectName->Length/sizeof(tchar);
+	UBA_ASSERT(fileName[fileNameLen] == 0);
+
+	if (!fileName || !StartsWith(fileName, L"\\??\\") || !CanDetour(fileName + 4) || wcschr(fileName, ',') != nullptr || Contains(fileName, L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
+	{
+		TimerScope ts(g_kernelStats.getFileInfo);
+		auto res = True_NtQueryFullAttributesFile(ObjectAttributes, Attributes);
+		DEBUG_LOG_TRUE(L"NtQueryFullAttributesFile", L"(%.*s) -> %s", fileNameLen, fileName, ToString(res).data);
+		return res;
+	}
+
+
+	StringBuffer<MaxPath> fixedName;
+	FixPath(fixedName, fileName + 4);
+	/*
+	if (fixedName.StartsWith(g_systemTemp.data))
+	{
+		auto res = True_NtQueryFullAttributesFile(ObjectAttributes, Attributes);
+		DEBUG_LOG_TRUE(L"NtQueryFullAttributesFile", L"(%.*s) -> %s", fileNameLen, fileName, ToString(res).data);
+		return res;
+	}
+	*/
+
+	DevirtualizePath(fixedName);
+
+	FileAttributes attr;
+	Shared_GetFileAttributes(attr, fixedName.data);
+
+	if (!attr.useCache)
+	{
+		auto res = True_NtQueryFullAttributesFile(ObjectAttributes, Attributes);
+		DEBUG_LOG_TRUE(L"NtQueryFullAttributesFile", L"(%.*s) -> %s", fileNameLen, fileName, ToString(res).data);
+		return res;
+	}
+
+	UBA_ASSERT(!ObjectAttributes->RootDirectory);
+
+	NTSTATUS res = STATUS_OBJECT_NAME_NOT_FOUND;
+	if (attr.exists && attr.lastError == ErrorSuccess)
+	{
+		WIN32_FILE_ATTRIBUTE_DATA& data = attr.data;
+		res = STATUS_SUCCESS;
+		auto& info = *(FILE_NETWORK_OPEN_INFORMATION*)Attributes;;
+		info.CreationTime = ToLargeInteger(data.ftCreationTime.dwHighDateTime, data.ftCreationTime.dwLowDateTime);
+		info.LastAccessTime = ToLargeInteger(data.ftLastAccessTime.dwHighDateTime, data.ftLastAccessTime.dwLowDateTime);
+		info.LastWriteTime = ToLargeInteger(data.ftLastWriteTime.dwHighDateTime, data.ftLastWriteTime.dwLowDateTime);
+		info.ChangeTime = ToLargeInteger(data.ftLastWriteTime.dwHighDateTime, data.ftLastWriteTime.dwLowDateTime);
+		info.AllocationSize = ToLargeInteger(data.nFileSizeHigh, data.nFileSizeLow);
+		info.EndOfFile = info.AllocationSize;
+		info.FileAttributes = data.dwFileAttributes;
+	}
+
+	DEBUG_LOG_DETOURED(L"NtQueryFullAttributesFile", L"(%.*s) -> %s", fileNameLen, fileName, ToString(res).data);
 	return res;
 }
 
@@ -1661,14 +1723,6 @@ NTSTATUS NTAPI Detoured_NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_
 {
 	UBA_ASSERT(!isDetouredHandle(*IoCompletionHandle));
 	return True_NtCreateIoCompletion(IoCompletionHandle, DesiredAccess, ObjectAttributes, Count);
-}
-
-NTSTATUS Detoured_NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes, PVOID Attributes)
-{
-	DETOURED_CALL(NtQueryFullAttributesFile);
-	NTSTATUS res = True_NtQueryFullAttributesFile(ObjectAttributes, Attributes);
-	DEBUG_LOG_TRUE(L"NtQueryFullAttributesFile", L"(%ls) -> %ls", ObjectAttributes->ObjectName->Buffer, ToString(res).data);
-	return res;
 }
 
 NTSTATUS NTAPI Detoured_NtFlushBuffersFileEx(HANDLE FileHandle, ULONG Flags, PVOID Parameters, ULONG ParametersSize, PIO_STATUS_BLOCK IoStatusBlock)

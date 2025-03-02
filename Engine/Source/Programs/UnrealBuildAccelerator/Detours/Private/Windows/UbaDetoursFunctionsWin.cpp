@@ -230,6 +230,11 @@ UnorderedMap<HMODULE, TString>& g_loadedModules = *new UnorderedMap<HMODULE, TSt
 u64 g_memoryFileIndexCounter = ~u64(0) - 1000000; // I really hope this will not collide with anything
 
 FileDecompressor& g_fileDecompressor = *new FileDecompressor(); // Leak for shutdown
+bool CouldBeCompressedFile(const StringView& fileName)
+{
+	return g_rules->CanDependOnCompressedFiles() && g_globalRules.FileCanBeCompressed(fileName);
+	//return g_fileDecompressor.CouldBeCompressedFile(fileName);
+}
 
 
 struct SuppressCreateFileDetourScope

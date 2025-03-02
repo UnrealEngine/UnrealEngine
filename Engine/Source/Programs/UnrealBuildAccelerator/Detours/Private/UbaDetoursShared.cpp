@@ -407,6 +407,7 @@ namespace uba
 	{
 		StringBuffer<MaxPath> fileNameForKey;
 		fileNameForKey.Append(fileName);
+		StringView fileNameView(fileName, fileNameForKey.count);
 		if (CaseInsensitiveFs)
 			fileNameForKey.MakeLower();
 
@@ -416,7 +417,7 @@ namespace uba
 
 		memset(&outAttr.data, 0, sizeof(outAttr.data));
 
-		bool keepInMemory = KeepInMemory(StringView(fileName, fileNameForKey.count), false);
+		bool keepInMemory = KeepInMemory(fileNameView, false);
 		if (keepInMemory)
 		{
 			SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, lock);
@@ -519,6 +520,17 @@ namespace uba
 
 					if (info.attributes)
 					{
+						u64 fileSize = info.size;
+
+						// Could be compressed and then directory table size is wrong
+						if (CouldBeCompressedFile(fileNameView))
+						{
+							SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, lock);
+							auto findIt = g_mappedFileTable.m_lookup.find(fileNameKey);
+							if (findIt != g_mappedFileTable.m_lookup.end() && !findIt->second.deleted)
+								fileSize = findIt->second.size;
+						}
+
 						outAttr.useCache = true;
 						outAttr.exists = true;
 						outAttr.lastError = ErrorSuccess;
@@ -528,7 +540,7 @@ namespace uba
 						outAttr.volumeSerial = info.volumeSerial;
 
 #if PLATFORM_WINDOWS
-						LARGE_INTEGER li = ToLargeInteger(info.size);
+						LARGE_INTEGER li = ToLargeInteger(fileSize);
 						outAttr.data.dwFileAttributes = info.attributes;
 						outAttr.data.nFileSizeLow = li.LowPart;
 						outAttr.data.nFileSizeHigh = li.HighPart;
@@ -540,7 +552,7 @@ namespace uba
 						outAttr.data.st_mode = (mode_t)info.attributes;
 						outAttr.data.st_dev = info.volumeSerial;
 						outAttr.data.st_ino = info.fileIndex;
-						outAttr.data.st_size = info.size;
+						outAttr.data.st_size = fileSize;
 #endif
 					}
 					else

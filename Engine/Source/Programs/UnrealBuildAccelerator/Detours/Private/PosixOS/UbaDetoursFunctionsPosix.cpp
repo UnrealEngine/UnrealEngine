@@ -295,6 +295,9 @@ namespace uba
 	{
 		return CaseInsensitiveFs ? ToStringKeyLower(b) : ToStringKey(b);
 	}
+
+	bool CouldBeCompressedFile(const StringView& fileName) { return false; }
+
 }
 
 bool CanDetour2(const StringView& file)

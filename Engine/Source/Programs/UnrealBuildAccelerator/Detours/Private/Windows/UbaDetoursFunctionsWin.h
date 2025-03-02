@@ -142,6 +142,7 @@
 	DETOURED_FUNCTION(NtQueryVolumeInformationFile) \
 	DETOURED_FUNCTION(NtQueryInformationFile) \
 	DETOURED_FUNCTION(NtQueryDirectoryFile) \
+	DETOURED_FUNCTION(NtQueryFullAttributesFile) \
 	DETOURED_FUNCTION(NtQueryObject) \
 	DETOURED_FUNCTION(NtQueryInformationProcess) \
 	DETOURED_FUNCTION(NtSetInformationFile) \
@@ -329,7 +330,6 @@
 	DETOURED_FUNCTION(RtlValidateHeap) \
 	DETOURED_FUNCTION(RtlDosPathNameToNtPathName_U_WithStatus) \
 	DETOURED_FUNCTION(NtCreateIoCompletion) \
-	DETOURED_FUNCTION(NtQueryFullAttributesFile) \
 	DETOURED_FUNCTION(NtFlushBuffersFileEx) \
 	DETOURED_FUNCTION(NtReadFile) \
 	DETOURED_FUNCTION(NtAlpcCreatePort) \
