@@ -433,7 +433,7 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 NTSTATUS Detoured_NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes, PVOID Attributes)
 {
 	auto fileName = (const wchar_t*)ObjectAttributes->ObjectName->Buffer;
-	u32 fileNameLen = ObjectAttributes->ObjectName->Length/sizeof(tchar);
+	u32 fileNameLen = ObjectAttributes->ObjectName->Length/sizeof(tchar);(void)fileNameLen;
 	UBA_ASSERT(fileName[fileNameLen] == 0);
 
 	if (!fileName || !StartsWith(fileName, L"\\??\\") || !CanDetour(fileName + 4) || wcschr(fileName, ',') != nullptr || Contains(fileName, L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!

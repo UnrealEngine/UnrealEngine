@@ -1621,12 +1621,16 @@ bool Shared_MoveFile(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dw
 		auto cg = MakeGuard([&]() { CloseHandle(h); });
 		UBA_ASSERT(sourceInfo.memoryFile->writtenSize < ~0u);
 		u32 toWrite = u32(sourceInfo.memoryFile->writtenSize);
-		DWORD written = 0;
-		if (!WriteFile(h, sourceInfo.memoryFile->baseAddress, toWrite, &written, NULL))
-			return false;
-
+		while (toWrite)
+		{
+			DWORD written = 0;
+			if (!WriteFile(h, sourceInfo.memoryFile->baseAddress, toWrite, &written, NULL))
+				return false;
+			toWrite -= written;
+		}
+		SetLastError(ERROR_SUCCESS);
 		sourceInfo.deleted = true;
-		return written == toWrite;
+		return true;
 	}
 
 	StringKey destKey = ToStringKeyLower(dest);
