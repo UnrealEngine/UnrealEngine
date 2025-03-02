@@ -46,6 +46,42 @@ FPropertyBindingBinding* FStateTreeEditorPropertyBindings::AddBindingInternal(co
 	return &PropertyBindings.Emplace_GetRef(InSourcePath, InTargetPath);
 }
 
+void FStateTreeEditorPropertyBindings::CopyBindingsInternal(const FGuid InFromStructID, const FGuid InToStructID)
+{
+	// Find the StructID and copy the binding. If we find functions, then copy the function and copy the functions binding recursively.
+	TArray<TTuple<FGuid, FGuid>, TInlineAllocator<8>> TargetIDs;
+	TargetIDs.Emplace(InFromStructID, InToStructID);
+
+	for (int32 Index = 0; Index < TargetIDs.Num(); ++Index)
+	{
+		const FGuid& FromStructID = TargetIDs[Index].Get<0>();
+		const FGuid& ToStructID = TargetIDs[Index].Get<1>();
+
+		TArray<TTuple<const UScriptStruct*, FPropertyBindingPath, FPropertyBindingPath>, TInlineAllocator<8>> FunctionBindingsToCopy;
+		CopyBindingsImplementation(FromStructID, ToStructID, [ToStructID, &FunctionBindingsToCopy](const FPropertyBindingBinding& Binding)
+			{
+				const bool bIsFunctionBinding = Binding.GetPropertyFunctionNode().IsValid();
+				if (bIsFunctionBinding)
+				{
+					const FStateTreeEditorNode* EditorNode = Binding.GetPropertyFunctionNode().GetPtr<const FStateTreeEditorNode>();
+					if (ensure(EditorNode))
+					{
+						FunctionBindingsToCopy.Emplace(EditorNode->Node.GetScriptStruct(), Binding.GetSourcePath(), FPropertyBindingPath(ToStructID, Binding.GetTargetPath().GetSegments()));
+					}
+				}
+				return !bIsFunctionBinding;
+			});
+
+		// Copy all functions bindings that target "FromStructID" and retarget them to "ToStructID".
+		for (const TTuple<const UScriptStruct*, FPropertyBindingPath, FPropertyBindingPath>& FunctionBindingToCopy : FunctionBindingsToCopy)
+		{
+			const FGuid NewID = AddFunctionBinding(FunctionBindingToCopy.Get<0>(), FunctionBindingToCopy.Get<1>().GetSegments(), FunctionBindingToCopy.Get<2>()).GetStructID();
+			// Adds the new function binding to the list of copy bindings to look for.
+			TargetIDs.AddUnique(TTuple<FGuid, FGuid>{FunctionBindingToCopy.Get<1>().GetStructID(), NewID});
+		}
+	}
+}
+
 void FStateTreeEditorPropertyBindings::RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate)
 {
 	PropertyBindings.RemoveAllSwap(InPredicate);

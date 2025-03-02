@@ -99,19 +99,33 @@ void FPropertyBindingBindingCollection::RemoveBindings(TFunctionRef<bool(FProper
 
 void FPropertyBindingBindingCollection::CopyBindings(const FGuid InFromStructID, const FGuid InToStructID)
 {
-	// Copy all bindings that target "InFromStructID" and retarget them to "InToStructID".
-	TArray<TPair<FPropertyBindingPath, FPropertyBindingPath>, TInlineAllocator<8>> BindingsToCopy;
-	ForEachBinding([&BindingsToCopy, InFromStructID, InToStructID](const FPropertyBindingBinding& Binding)
-	{
-		if (Binding.GetTargetPath().GetStructID() == InFromStructID)
-		{
-			BindingsToCopy.Add({Binding.GetSourcePath(), FPropertyBindingPath(InToStructID, Binding.GetTargetPath().GetSegments())});
-		}
-	});
+	CopyBindingsInternal(InFromStructID, InToStructID);
+}
 
-	for (const TPair<FPropertyBindingPath, FPropertyBindingPath>& BindingToCopy : BindingsToCopy)
+void FPropertyBindingBindingCollection::CopyBindingsInternal(const FGuid InFromStructID, const FGuid InToStructID)
+{
+	CopyBindingsImplementation(InFromStructID, InToStructID, [](const FPropertyBindingBinding&){ return true; });
+}
+
+void FPropertyBindingBindingCollection::CopyBindingsImplementation(const FGuid InFromStructID, const FGuid InToStructID, TFunctionRef<bool(const FPropertyBindingBinding& Binding)> CanCopy)
+{
+	// Find the StructID and copy the binding. If we find functions, then copy the function and copy the functions binding recursively.
+	TArray<TTuple<FPropertyBindingPath, FPropertyBindingPath>, TInlineAllocator<8>> BindingsToCopy;
+	ForEachBinding([&InFromStructID, &InToStructID, &BindingsToCopy, &CanCopy](const FPropertyBindingBinding& Binding)
+		{
+			if (Binding.GetTargetPath().GetStructID() == InFromStructID)
+			{
+				if (CanCopy(Binding))
+				{
+					BindingsToCopy.Emplace(Binding.GetSourcePath(), FPropertyBindingPath(InToStructID, Binding.GetTargetPath().GetSegments()));
+				}
+			}
+		});
+
+	// Copy all bindings that target "FromStructID" and retarget them to "ToStructID".
+	for (const TTuple<FPropertyBindingPath, FPropertyBindingPath>& BindingToCopy : BindingsToCopy)
 	{
-		AddBindingInternal(BindingToCopy.Key, BindingToCopy.Value);
+		AddBindingInternal(BindingToCopy.Get<0>(), BindingToCopy.Get<1>());
 	}
 }
 
