@@ -1667,7 +1667,7 @@ namespace uba
 						}
 						m_logger.Error(TC("Cas key and content mismatch for key %s (expected %s) (%s ago)"), CasKeyString(casKey).str, CasKeyString(checkedKey).str, timeStr.data);
 						
-					}, 1, TC(""));
+					}, 1, TC("CheckCasContent"));
 			});
 		m_logger.Info(TC("Validating %u entries..."), entryCount);
 
@@ -1744,7 +1744,7 @@ namespace uba
 								m_logger.Error(TC("CasKey mismatch for %s even though size and lastwritten were the same. Corrupt path table! (Correct: %s. Wrong: %s)"), p.data(), CasKeyString(casKey).str, CasKeyString(fe.casKey).str);
 							}
 
-						}, 1, TC(""));
+						}, 1, TC("CheckFileTable"));
 				});
 		}
 		workManager.FlushWork();
@@ -1805,7 +1805,7 @@ namespace uba
 							u32 deleteCountTemp = 0;
 							DeleteAllFiles(m_logger, fullPath.data, true, &deleteCountTemp);
 							atomicDeleteCount += deleteCountTemp;
-						}, 1, TC(""));
+						}, 1, TC("DeleteAllCas"));
 				});
 			workManager.FlushWork();
 			deleteCount += atomicDeleteCount;
