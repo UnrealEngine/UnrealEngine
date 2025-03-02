@@ -779,7 +779,7 @@ private:
 		{
 			FGuid Guid;
 			FPlatformMisc::CreateGuid(Guid);
-			TempFilePath = WorkingDirectory + Guid.ToString();
+			TempFilePath = WorkingDirectory + Guid.ToString() + TEXT(".tmp");
 		} while (IFileManager::Get().FileSize(*TempFilePath) != INDEX_NONE);
 
 		const double StartTime2 = FPlatformTime::Seconds();
