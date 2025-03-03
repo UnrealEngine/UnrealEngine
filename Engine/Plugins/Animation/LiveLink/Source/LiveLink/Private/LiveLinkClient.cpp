@@ -451,6 +451,7 @@ FGuid FLiveLinkClient::AddVirtualSubjectSource(FName SourceName)
 		NewSettings->SourceName = SourceName;
 		Data.Setting = TStrongObjectPtr(NewSettings);
 		Data.bIsVirtualSource = true;
+		Data.TimedData = MakeShared<FLiveLinkTimedDataInput>(this, Guid);
 		Collection->AddSource(MoveTemp(Data));
 
 		Source->ReceiveClient(this, Guid);
@@ -706,12 +707,6 @@ void FLiveLinkClient::PushSubjectStaticData_Internal(FPendingSubjectStatic&& Sub
 	const FLiveLinkCollectionSourceItem* SourceItem = Collection->FindSource(SubjectStaticData.SubjectKey.Source);
 	if (SourceItem == nullptr || SourceItem->bPendingKill)
 	{
-		return;
-	}
-
-	if (SourceItem->IsVirtualSource())
-	{
-		FLiveLinkLog::Error(TEXT("Trying to add frame data to the virtual subject '%s'."), *SubjectStaticData.Role->GetName(), *SubjectStaticData.SubjectKey.SubjectName.ToString());
 		return;
 	}
 
