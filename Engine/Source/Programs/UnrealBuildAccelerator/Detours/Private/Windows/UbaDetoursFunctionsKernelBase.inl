@@ -1638,11 +1638,13 @@ bool Shared_MoveFile(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dw
 		auto cg = MakeGuard([&]() { CloseHandle(h); });
 		UBA_ASSERT(sourceInfo.memoryFile->writtenSize < ~0u);
 		u32 toWrite = u32(sourceInfo.memoryFile->writtenSize);
+		u8* readPos = sourceInfo.memoryFile->baseAddress;
 		while (toWrite)
 		{
 			DWORD written = 0;
-			if (!WriteFile(h, sourceInfo.memoryFile->baseAddress, toWrite, &written, NULL))
+			if (!WriteFile(h, readPos, toWrite, &written, NULL))
 				return false;
+			readPos += written;
 			toWrite -= written;
 		}
 		SetLastError(ERROR_SUCCESS);

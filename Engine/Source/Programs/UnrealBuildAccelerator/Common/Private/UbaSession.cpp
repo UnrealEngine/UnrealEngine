@@ -2529,29 +2529,51 @@ namespace uba
 	bool Session::MoveFile(MoveFileResponse& out, const MoveFileMessage& msg)
 	{
 		auto& process = msg.process;
+		bool isMoved = false;
 		{
 			SCOPED_FUTEX(process.m_writtenFilesLock, writtenLock);
 			auto findIt = process.m_writtenFiles.find(msg.fromName.data);
 			if (findIt != process.m_writtenFiles.end())
 			{
+				auto& oldFile = findIt->second;
+				bool isMapping = oldFile.mappingHandle.IsValid();
+				if (!isMapping)
+				{
+					out.result = MoveFileExW(msg.fromName.data, msg.toName.data, msg.flags);
+					if (!out.result)
+					{
+						out.errorCode = GetLastError();
+						return true;
+					}
+					isMoved = true;
+				}
+
 				auto insres = process.m_writtenFiles.try_emplace(msg.toName.data);
 				UBA_ASSERT(insres.second);
 				WrittenFile& newFile = insres.first->second;
-				newFile = findIt->second;
+				newFile = oldFile;
 				newFile.name = msg.toName.data;
 				process.m_writtenFiles.erase(findIt);
-				out.errorCode = ERROR_SUCCESS;
-				out.result = true;
+
+				if (isMapping)
+				{
+					out.errorCode = ERROR_SUCCESS;
+					out.result = true;
+					return true;
+				}
+			}
+		}
+
+		if (!isMoved)
+		{
+			out.result = MoveFileExW(msg.fromName.data, msg.toName.data, msg.flags);
+			if (!out.result)
+			{
+				out.errorCode = GetLastError();
 				return true;
 			}
 		}
 
-		out.result = MoveFileExW(msg.fromName.data, msg.toName.data, msg.flags);
-		if (!out.result)
-		{
-			out.errorCode = GetLastError();
-			return true;
-		}
 		out.errorCode = ERROR_SUCCESS;
 		if (RegisterCreateFileForWrite(msg.toKey, msg.toName, true))
 			TraceWrittenFile(process.m_id, msg.toName, 0);
