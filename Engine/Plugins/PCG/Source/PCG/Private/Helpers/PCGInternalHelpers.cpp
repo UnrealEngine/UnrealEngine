@@ -6,20 +6,6 @@
 #include "PCGComponent.h"
 #include "PCGSubgraph.h" // FPCGInputForwardingElement
 
-namespace PCGInternalHelpersLocals
-{
-	class FPCGGenericElementAnyThread : public FPCGGenericElement
-	{
-	public:
-		FPCGGenericElementAnyThread(
-			TFunction<bool(FPCGContext*)> InOperation)
-			: FPCGGenericElement(InOperation)
-		{}
-
-		virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return false; }
-	};
-}
-
 TSharedPtr<FPCGGraphExecutor> UE::FPCGInternalHelpers::CreateExecutor()
 {
 	return MakeShared<FPCGGraphExecutor>();
@@ -41,8 +27,6 @@ bool UE::FPCGInternalHelpers::ScheduleOnExecutorAndWait(FPCGGraphExecutor& Execu
 	UPCGComponent* PCGComponent, const FPCGDataCollection& InputData,
 	FPCGDataCollection& OutputData, int32 CyclesToWait, double SleepDurationPerCycle)
 {
-	using namespace PCGInternalHelpersLocals;
-
 	if (!PCGComponent)
 	{
 		return false;
@@ -70,18 +54,22 @@ bool UE::FPCGInternalHelpers::ScheduleOnExecutorAndWait(FPCGGraphExecutor& Execu
 	};
 	TSharedPtr<FOutputState> OutputState = MakeShared<FOutputState>();
 
-	FPCGGraphExecutorInternalAccess::ScheduleSingleElement(Executor,
-		MakeShared<FPCGGenericElementAnyThread>([&Executor, OutputStateWeak = OutputState.ToWeakPtr(), TaskId](FPCGContext*) -> bool
+	auto Operation = [&Executor, OutputStateWeak = OutputState.ToWeakPtr(), TaskId](FPCGContext*) -> bool
+	{
+		TSharedPtr<FOutputState> OutputStatePinned = OutputStateWeak.Pin();
+		if (OutputStatePinned.IsValid())
 		{
-			TSharedPtr<FOutputState> OutputStatePinned = OutputStateWeak.Pin();
-			if (OutputStatePinned.IsValid())
-			{
-				Executor.GetOutputData(TaskId, OutputStatePinned->Output);
-				OutputStatePinned->bDone = true;
-			}
-			return true;
-		}), 
-		false, PCGComponent, { TaskId }, {});
+			Executor.GetOutputData(TaskId, OutputStatePinned->Output);
+			OutputStatePinned->bDone = true;
+		}
+		return true;
+	};
+
+	FPCGScheduleGenericParams Params(MoveTemp(Operation), PCGComponent);
+	Params.bCanExecuteOnlyOnMainThread = false;
+	Params.ExecutionDependencies = { TaskId };
+
+	Executor.ScheduleGeneric(Params);
 
 	int32 CycleCount = 0;
 	CyclesToWait = FMath::Max(0, CyclesToWait);

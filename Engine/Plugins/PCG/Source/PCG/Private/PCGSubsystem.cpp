@@ -843,6 +843,12 @@ TStatId UPCGSubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UPCGSubsystem, STATGROUP_Tickables);
 }
 
+FPCGTaskId UPCGSubsystem::ScheduleGeneric(const FPCGScheduleGenericParams& InParams)
+{
+	check(GraphExecutor);
+	return GraphExecutor->ScheduleGeneric(InParams);
+}
+
 FPCGTaskId UPCGSubsystem::ScheduleGeneric(TFunction<bool()> InOperation, UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies)
 {
 	check(GraphExecutor);

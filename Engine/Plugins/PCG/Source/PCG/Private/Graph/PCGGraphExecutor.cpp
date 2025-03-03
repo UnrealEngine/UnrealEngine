@@ -691,6 +691,12 @@ void FPCGGraphExecutor::SetExecutionCacheData(FPCGTaskId InGraphExecutionTaskId,
 	}
 }
 
+FPCGTaskId FPCGGraphExecutor::ScheduleGeneric(const FPCGScheduleGenericParams& Params)
+{
+	return ScheduleSingleElement(MakeShared<FPCGGenericElement>(Params.Operation, Params.AbortOperation, Params.bSupportBasePointDataInput, Params.bCanExecuteOnlyOnMainThread),
+		!!Params.AbortOperation, Params.SourceComponent, Params.ExecutionDependencies, Params.DataDependencies);
+}
+
 FPCGTaskId FPCGGraphExecutor::ScheduleGeneric(TFunction<bool()> InOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies)
 {
 	return ScheduleGeneric(
@@ -733,11 +739,11 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGenericWithContext(TFunction<bool(FPCGCont
 
 FPCGTaskId FPCGGraphExecutor::ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput)
 {
-	return ScheduleSingleElement(MakeShared<FPCGGenericElement>(InOperation, InAbortOperation, bSupportBasePointDataInput), 
-		!!InAbortOperation, InSourceComponent, TaskExecutionDependencies, TaskDataDependencies, bSupportBasePointDataInput);
+	return ScheduleSingleElement(MakeShared<FPCGGenericElement>(InOperation, InAbortOperation, bSupportBasePointDataInput),
+		!!InAbortOperation, InSourceComponent, TaskExecutionDependencies, TaskDataDependencies);
 }
 
-FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Element, bool bHasAbortCallbacks, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput)
+FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Element, bool bHasAbortCallbacks, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies)
 {
 	// Build task & element to hold the operation to perform
 	FPCGGraphTask Task;
@@ -769,16 +775,6 @@ FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Elem
 		ScheduledTask.bHasAbortCallbacks = bHasAbortCallbacks;
 	}
 	return Task.NodeId;
-}
-
-// Used to expose ScheduleSingleElement to internal helpers without exposing everything
-FPCGTaskId UE::FPCGGraphExecutorInternalAccess::ScheduleSingleElement(FPCGGraphExecutor& Executor, 
-	TSharedRef<IPCGElement> Element, bool bHasAbortCallbacks, UPCGComponent* InSourceComponent, 
-	const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, 
-	bool bSupportBasePointDataInput)
-{
-	return Executor.ScheduleSingleElement(Element, bHasAbortCallbacks, InSourceComponent, 
-		TaskExecutionDependencies, TaskDataDependencies, bSupportBasePointDataInput);
 }
 
 void FPCGGraphExecutor::MarkInputResults(TArrayView<const FPCGTaskId> InInputResults)
@@ -2793,6 +2789,15 @@ FPCGGenericElement::FPCGGenericElement(TFunction<bool(FPCGContext*)> InOperation
 {
 }
 
+FPCGGenericElement::FPCGGenericElement(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, bool bInSupportBasePointDataInput, bool bInCanExecuteOnlyOnMainThread, const FContextAllocator& InContextAllocator)
+	: Operation(InOperation)
+	, AbortOperation(InAbortOperation)
+	, bSupportBasePointDataInput(bInSupportBasePointDataInput)
+	, bCanExecuteOnlyOnMainThread(bInCanExecuteOnlyOnMainThread)
+	, ContextAllocator(InContextAllocator)
+{
+}
+
 FPCGContext* FPCGGenericElement::Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node)
 {
 	check(ContextAllocator);
@@ -2971,7 +2976,7 @@ namespace PCGGraphExecutor
 
 			// At this point we could not get to the data, so we'll try executing the graph if we did not do that already.
 
-			auto WakeUpLambda = [ComponentWithData, ContextHandle=InContext->GetOrCreateHandle()]()
+			auto WakeUpLambda = [ComponentWithData, ContextHandle=InContext->GetOrCreateHandle()](FPCGContext* InContext)
 			{
 				TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin();
 				if (FPCGContext* ContextPtr = SharedHandle ? SharedHandle->GetContext() : nullptr)
@@ -2999,7 +3004,18 @@ namespace PCGGraphExecutor
 				FPCGTaskId GenerationTask = ComponentWithData->GetGenerationTaskId();
 				if (ensure(GenerationTask != InvalidPCGTaskId))
 				{
-					Subsystem->ScheduleGeneric(WakeUpLambda, InContext->SourceComponent.Get(), { ComponentWithData->GetGenerationTaskId() });
+					if(PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
+					{
+						InContext->DynamicDependencies.Add(ComponentWithData->GetGenerationTaskId());
+					}
+					else
+					{
+						FPCGScheduleGenericParams Params(MoveTemp(WakeUpLambda), InContext->SourceComponent.Get());
+						Params.bCanExecuteOnlyOnMainThread = false;
+						Params.ExecutionDependencies = { ComponentWithData->GetGenerationTaskId() };
+
+						Subsystem->ScheduleGeneric(Params);
+					}
 				}
 
 				return false;
@@ -3016,7 +3032,19 @@ namespace PCGGraphExecutor
 
 				// Wake up this task after graph has generated.
 				const FPCGTaskId GraphTaskId = ComponentWithData->GenerateLocalGetTaskId(GenTrigger, /*bForce=*/true);
-				Subsystem->ScheduleGeneric(WakeUpLambda, InContext->SourceComponent.Get(), { GraphTaskId });
+				
+				if (PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
+				{
+					InContext->DynamicDependencies.Add(GraphTaskId);
+				}
+				else
+				{
+					FPCGScheduleGenericParams Params(MoveTemp(WakeUpLambda), InContext->SourceComponent.Get());
+					Params.bCanExecuteOnlyOnMainThread = false;
+					Params.ExecutionDependencies = { GraphTaskId };
+
+					Subsystem->ScheduleGeneric(Params);
+				}
 
 				// Update state and go to paused.
 				InContext->bScheduledGraph = true;

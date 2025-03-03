@@ -12,6 +12,7 @@ static const FPCGTaskId InvalidPCGTaskId = (uint64)-1;
 using FPCGPinId = uint64;
 
 class UPCGComponent;
+struct FPCGContext;
 
 namespace PCGLog
 {
@@ -497,6 +498,35 @@ enum class EPCGGenerationStatus : uint8
 {
 	Completed,
 	Aborted
+};
+
+struct FPCGScheduleGenericParams
+{
+	FPCGScheduleGenericParams(TFunction<bool(FPCGContext*)>&& InOperation, UPCGComponent* InSourceComponent)
+		: Operation(MoveTemp(InOperation)), SourceComponent(InSourceComponent)
+	{
+	}
+
+	// Callback that takes a Context as argument and returns true if the task is done, false otherwise
+	TFunction<bool(FPCGContext*)> Operation;
+
+	// PCG component associated with this task. Can be null.
+	UPCGComponent* SourceComponent = nullptr;
+
+	// Callback that is called if the task is aborted (cancelled) before fully executed.
+	TFunction<void(FPCGContext*)> AbortOperation;
+
+	// Task will wait on these tasks to execute and won't take their output data as input.
+	TArray<FPCGTaskId> ExecutionDependencies;
+
+	// Task will wait on these tasks to execute and will take their output data as input.
+	TArray<FPCGTaskId> DataDependencies;
+
+	// When true, generic element will not convert input to UPCGPointData, this is false by default to preserver backward compatibility.
+	bool bSupportBasePointDataInput = false;
+
+	// When false, generic element can be executed outside of the game thread.
+	bool bCanExecuteOnlyOnMainThread = true;
 };
 
 // Enable to debug if some PCG Elements are creating some data that should be pre-created by the graph PreGraph element

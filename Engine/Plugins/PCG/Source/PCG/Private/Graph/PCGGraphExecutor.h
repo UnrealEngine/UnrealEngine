@@ -29,10 +29,6 @@ class UPCGGraph;
 class UPCGNode;
 struct FPCGStack;
 class FTextFormat;
-namespace UE
-{
-	class FPCGGraphExecutorInternalAccess;
-}
 
 namespace PCGGraphExecutor
 {
@@ -85,7 +81,10 @@ public:
 	/** Returns true if any task is scheduled or executing for any graph */
 	bool IsAnyGraphCurrentlyExecuting() const;
 	
-	// Back compatibility function. Use ScheduleGenericWithContext
+	// General job scheduling
+	FPCGTaskId ScheduleGeneric(const FPCGScheduleGenericParams& Params);
+
+	// Back compatibility function. Use ScheduleGenericWithContext or ScheduleGeneric taking a FPCGScheduleGenericParams
 	FPCGTaskId ScheduleGeneric(TFunction<bool()> InOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies);
 	FPCGTaskId ScheduleGeneric(TFunction<bool()> InOperation, TFunction<void()> InAbortOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies);
 
@@ -147,7 +146,6 @@ public:
 
 private:
 	friend UPCGSubsystem;
-	friend UE::FPCGGraphExecutorInternalAccess;
 
 	enum class EExecutionCacheDataType : int8
 	{
@@ -205,9 +203,8 @@ private:
 		FPCGGraphExecutor* Executor = nullptr;
 	};
 
-	// Used by ScheduleGenericWithContext and exposed to an internal helper to schedule non-game-thread generics via FPCGGraphExecutorInternalAccess
 	FPCGTaskId ScheduleSingleElement(TSharedRef<IPCGElement> Element, bool bHasAbortCallbacks, UPCGComponent* InSourceComponent,
-		const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput);
+		const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
 
 	void PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTask, bool bIsDone);
 	bool ProcessScheduledTasks();
@@ -420,11 +417,21 @@ public:
 	{
 		return new FPCGContext();
 	});
+
+	FPCGGenericElement(
+		TFunction<bool(FPCGContext*)> InOperation,
+		TFunction<void(FPCGContext*)> InAbortOperation,
+		bool bInSupportBasePointDataInput,
+		bool bInCanExecuteOnlyOnMainThread,
+		const FContextAllocator& InContextAllocator = (FContextAllocator)[](const FPCGDataCollection&, TWeakObjectPtr<UPCGComponent>, const UPCGNode*)
+	{
+		return new FPCGContext();
+	});
 	
 	virtual FPCGContext* Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node) override;
 
 	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
-	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
+	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return bCanExecuteOnlyOnMainThread; }
 
 protected:
 	// Important note: generic elements must always be run on the main thread
@@ -442,6 +449,7 @@ private:
 	TFunction<bool(FPCGContext*)> Operation;
 	TFunction<void(FPCGContext*)> AbortOperation;
 	bool bSupportBasePointDataInput = false;
+	bool bCanExecuteOnlyOnMainThread = true;
 
 	/** Creates a context object for this element. */
 	FContextAllocator ContextAllocator;
@@ -535,18 +543,3 @@ public:
 	UPROPERTY()
 	TSoftObjectPtr<const UPCGPin> UpstreamPin = nullptr;
 };
-
-namespace UE
-{
-	// Helper to give FPCGInternalsHelper limited access to FPCGGraphExecutor private functions
-	//  rather than friending it completely.
-	// Currently used to allow for scheduling a custom generic element that does not require
-	//  running on game thread.
-	class FPCGGraphExecutorInternalAccess
-	{
-		friend class FPCGInternalHelpers;
-		static FPCGTaskId ScheduleSingleElement(FPCGGraphExecutor& Executor, TSharedRef<IPCGElement> Element, 
-			bool bHasAbortCallbacks, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, 
-			const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput = false);
-	};
-}

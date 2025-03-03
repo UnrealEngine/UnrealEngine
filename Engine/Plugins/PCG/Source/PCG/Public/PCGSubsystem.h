@@ -28,6 +28,7 @@ class FPCGGraphCompiler;
 class FPCGGraphExecutor;
 struct FPCGContext;
 struct FPCGDataCollection;
+struct FPCGScheduleGenericParams;
 struct FPCGStack;
 class UPCGSettings;
 
@@ -139,6 +140,9 @@ public:
 
 	// Schedule graph (used internally for dynamic subgraph execution)
 	FPCGTaskId ScheduleGraph(UPCGComponent* SourceComponent, const TArray<FPCGTaskId>& Dependencies);
+
+	// General job scheduling
+	FPCGTaskId ScheduleGeneric(const FPCGScheduleGenericParams& InParams);
 
 	/** General job scheduling
 	*  @param InOperation:               Callback that returns true if the task is done, false otherwise.
