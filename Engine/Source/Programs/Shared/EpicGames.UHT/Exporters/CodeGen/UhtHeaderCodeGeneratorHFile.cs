@@ -42,20 +42,28 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append(HeaderCopyright);
 				builder.Append("// IWYU pragma: private, include \"").Append(HeaderFile.IncludeFilePath).Append("\"\r\n");
 
+				string strippedName = Path.GetFileNameWithoutExtension(HeaderFile.FilePath);
+				string defineName = $"{Module.ShortName.ToUpper()}_{strippedName}_generated_h".Replace('.', '_');
+
+				builder.Append("\r\n");
+				builder.Append("#ifdef ").Append(defineName).Append("\r\n");
+				builder.Append("#error \"").Append(strippedName).Append(".generated.h already included, missing '#pragma once' in ").Append(strippedName).Append(".h\"\r\n");
+				builder.Append("#endif\r\n");
+				builder.Append("#define ").Append(defineName).Append("\r\n");
+
 				// Attempt to limit the headers included. This is needed in the lower level engine code
 				// to get around circular header include issues.
+				builder.Append("\r\n");
+				if (HeaderFile.References.ExportTypes.Count > 0 && HeaderFile.References.ExportTypes.Find(x => x is not UhtEnum) == null)
 				{
-					if (HeaderFile.References.ExportTypes.Count > 0 && HeaderFile.References.ExportTypes.Find(x => x is not UhtEnum) == null)
-					{
-						builder.Append("#include \"Templates/IsUEnumClass.h\"\r\n");
-						builder.Append("#include \"UObject/ObjectMacros.h\"\r\n");
-						builder.Append("#include \"UObject/ReflectedTypeAccessors.h\"\r\n");
-					}
-					else
-					{
-						builder.Append("#include \"UObject/ObjectMacros.h\"\r\n");
-						builder.Append("#include \"UObject/ScriptMacros.h\"\r\n");
-					}
+					builder.Append("#include \"Templates/IsUEnumClass.h\"\r\n");
+					builder.Append("#include \"UObject/ObjectMacros.h\"\r\n");
+					builder.Append("#include \"UObject/ReflectedTypeAccessors.h\"\r\n");
+				}
+				else
+				{
+					builder.Append("#include \"UObject/ObjectMacros.h\"\r\n");
+					builder.Append("#include \"UObject/ScriptMacros.h\"\r\n");
 				}
 				
 				if (headerInfo.NeedsPushModelHeaders)
@@ -82,11 +90,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("#include \"VersePointer.h\"\r\n");
 				}
+
 				builder.Append("\r\n");
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");
-
-				string strippedName = Path.GetFileNameWithoutExtension(HeaderFile.FilePath);
-				string defineName = $"{Module.ShortName.ToUpper()}_{strippedName}_generated_h".Replace('.', '_');
 
 				if (HeaderFile.References.ForwardDeclarations.Count > 0)
 				{
@@ -97,17 +103,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						sorted[index++] = forwardDeclaration;
 					}
 					Array.Sort(sorted, StringComparerUE.OrdinalIgnoreCase);
+					builder.Append("\r\n");
 					foreach (string forwardDeclaration in sorted)
 					{
 						builder.Append(forwardDeclaration).Append("\r\n");
 					}
 				}
-
-				builder.Append("#ifdef ").Append(defineName).Append("\r\n");
-				builder.Append("#error \"").Append(strippedName).Append(".generated.h already included, missing '#pragma once' in ").Append(strippedName).Append(".h\"\r\n");
-				builder.Append("#endif\r\n");
-				builder.Append("#define ").Append(defineName).Append("\r\n");
-				builder.Append("\r\n");
 
 				foreach (UhtField field in HeaderFile.References.ExportTypes)
 				{
@@ -118,33 +119,39 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
 						{
+							using UhtCodeBlockComment blockComment = new(builder, field);
 							AppendScriptStruct(builder, scriptStruct);
 						}
 					}
 					else if (field is UhtFunction function)
 					{
+						using UhtCodeBlockComment blockComment = new(builder, field);
 						AppendDelegate(builder, function);
 					}
 					else if (field is UhtClass classObj)
 					{
 						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
 						{
+							using UhtCodeBlockComment blockComment = new(builder, field);
 							AppendClass(builder, classObj);
 						}
 					}
 				}
 
+				builder.Append("\r\n");
 				builder.Append("#undef CURRENT_FILE_ID\r\n");
-				builder.Append("#define CURRENT_FILE_ID ").Append(headerInfo.FileId).Append("\r\n\r\n\r\n");
+				builder.Append("#define CURRENT_FILE_ID ").Append(headerInfo.FileId).Append("\r\n");
 
 				foreach (UhtField field in HeaderFile.References.ExportTypes)
 				{
 					if (field is UhtEnum enumObject)
 					{
+						using UhtCodeBlockComment blockComment = new(builder, field);
 						AppendEnum(builder, enumObject);
 					}
 				}
 
+				builder.Append("\r\n");
 				builder.Append(EnableDeprecationWarnings).Append("\r\n");
 
 				if (SaveExportedHeaders)
@@ -619,19 +626,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				// For back compat we still need to forward declare the struct here
 				builder.Append("struct ").Append(scriptStruct.SourceName).Append(";\r\n");
-				
-				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.Header);
 
 				// Verse declarations
 				if (scriptStruct.IsVerseField)
 				{
 					if (!scriptStruct.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias))
 					{
-						builder.Append("namespace verse { using ").Append(scriptStruct.EngineName).Append(" = ::").Append(scriptStruct.SourceName).Append("; }\r\n");
+						builder.Append("namespace verse { using ").Append(scriptStruct.EngineName).Append(" = ").Append(scriptStruct.SourceName).Append("; }\r\n");
 					}
 					builder.Append("V_DECLARE_STRUCT_RUNTIME_TRAITS(, ").Append(scriptStruct.SourceName).Append(", \"").AppendVerseUEPackageName(scriptStruct).Append("\", \"").AppendVerseName(scriptStruct).Append("\")\r\n");
-					builder.Append("\r\n");
 				}
+
+				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.Header);
 			}
 			return builder;
 		}
@@ -684,14 +690,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{	
 				// Forward declare the StaticEnum<> specialization for enum classes
 				builder.Append("template<> ").Append(Module.Api).Append("UEnum* StaticEnum<").Append(enumObj.CppType).Append(">();\r\n");
-				builder.Append("\r\n");
 			}
 
 			// Verse declarations
 			if (enumObj.IsVerseField)
 			{
+				if (!enumObj.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias))
+				{
+					builder.Append("namespace verse { using ").Append(enumObj.EngineName).Append(" = ::").Append(enumObj.SourceName).Append("; }\r\n");
+				}
 				builder.Append("V_DECLARE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", ").Append(enumObj.SourceName).Append(");\r\n");
-				builder.Append("\r\n");
 			}
 			return builder;
 		}
@@ -860,9 +868,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// For back compat we still need to forward declare the class here
 			builder.Append("class ").Append(classObj.SourceName).Append(";\r\n");
 			
-			Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Header);
-			builder.Append("\r\n");
-
 			// Verse declarations
 			if (classObj.IsVerseField)
 			{
@@ -870,8 +875,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("namespace verse { using ").Append(classObj.EngineName).Append(" = ::").Append(classObj.SourceName).Append("; }\r\n");
 				}
-				builder.Append("\r\n");
 			}
+
+			Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Header);
+			builder.Append("\r\n");
 			return builder;
 		}
 

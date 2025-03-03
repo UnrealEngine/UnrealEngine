@@ -148,8 +148,6 @@ namespace EpicGames.UHT.Utils
 			return builder.ToString();
 		}
 
-
-
 		private static int Gather(List<UhtToken> typeTokens, List<UhtTypeSegment> segments, IUhtTokenReader tokenReader, int depth)
 		{
 			int argumentCount = 1;

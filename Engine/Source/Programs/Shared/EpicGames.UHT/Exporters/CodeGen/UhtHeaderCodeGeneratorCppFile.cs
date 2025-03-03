@@ -10,56 +10,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	internal readonly struct UhtCodeBlockComment : IDisposable
-	{
-		private readonly StringBuilder _builder;
-		private readonly UhtType? _primaryType = null;
-		private readonly UhtType? _secondaryType = null;
-		private readonly string? _text = null;
-
-		public UhtCodeBlockComment(StringBuilder builder, string text)
-		{
-			_builder = builder;
-			_text = text;
-			builder.Append("\r\n// Begin");
-			AppendText();
-			_builder.Append("\r\n");
-		}
-
-		public UhtCodeBlockComment(StringBuilder builder, UhtType primaryType, UhtType? secondaryType = null)
-		{
-			_builder = builder;
-			_primaryType = primaryType;
-			_secondaryType = secondaryType;
-			builder.Append("\r\n// Begin");
-			AppendText();
-			_builder.Append("\r\n");
-		}
-
-		public void Dispose()
-		{
-			_builder.Append("// End");
-			AppendText();
-			_builder.Append("\r\n");
-		}
-
-		private void AppendText()
-		{
-			if (!String.IsNullOrEmpty(_text))
-			{
-				_builder.Append(' ').Append(_text);
-			}
-			if (_primaryType != null)
-			{
-				_builder.Append(' ').Append(_primaryType.EngineType).Append(' ').Append(_primaryType.SourceName);
-			}
-			if (_secondaryType != null)
-			{
-				_builder.Append(' ').Append(_secondaryType.EngineType).Append(' ').Append(_secondaryType.SourceName);
-			}
-		}
-	}
-
 	/// <summary>
 	/// Collection of all registrations for a specific package
 	/// </summary>
@@ -210,7 +160,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("#include \"").Append(include).Append("\"\r\n");
 				}
 
+				builder.Append("\r\n");
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");
+
+				builder.Append("\r\n");
 				string cleanFileName = HeaderFile.FileNameWithoutExtension.Replace('.', '_');
 				builder.Append("void EmptyLinkFunctionForGeneratedCode").Append(cleanFileName).Append("() {}\r\n");
 
@@ -374,6 +327,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				int generatedBodyEnd = builder.Length;
 
+				builder.Append("\r\n");
 				builder.Append(EnableDeprecationWarnings).Append("\r\n");
 
 				{
@@ -926,7 +880,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Everything from this point on will be part of the definition hash
 			int hashCodeBlockStart = builder.Length;
 
-			// Note: This is fairly agressive 
+			// Note: This is fairly aggressive 
 			using (UhtMacroBlockEmitter blockEmitter = new(builder, UhtDefineScopeNames.WithEditor, function.DefineScope))
 			{
 

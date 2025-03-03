@@ -327,7 +327,6 @@ namespace EpicGames.UHT.Utils
 							if (c < 31)
 							{
 								trailingHex = true;
-								//Builder.Append($"\\x{(uint)c:x2}");
 								builder.Append("\\x").AppendFormat(CultureInfo.InvariantCulture, "{0:x2}", (uint)c);
 							}
 							else
