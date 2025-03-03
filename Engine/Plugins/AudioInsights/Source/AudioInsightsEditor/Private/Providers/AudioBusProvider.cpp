@@ -13,11 +13,135 @@ namespace UE::Audio::Insights
 	FAudioBusProvider::FAudioBusProvider()
 		: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FAudioBusAssetDashboardEntry>>(GetName_Static())
 	{
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+
+		AssetRegistryModule.Get().OnAssetAdded().AddRaw(this, &FAudioBusProvider::OnAssetAdded);
+		AssetRegistryModule.Get().OnAssetRemoved().AddRaw(this, &FAudioBusProvider::OnAssetRemoved);
+		AssetRegistryModule.Get().OnFilesLoaded().AddRaw(this, &FAudioBusProvider::OnFilesLoaded);
+
+		FEditorDashboardFactory::OnActiveAudioDeviceChanged.AddRaw(this, &FAudioBusProvider::OnActiveAudioDeviceChanged);
+	}
+
+	FAudioBusProvider::~FAudioBusProvider()
+	{
+		if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
+		{
+			AssetRegistryModule->Get().OnAssetAdded().RemoveAll(this);
+			AssetRegistryModule->Get().OnAssetRemoved().RemoveAll(this);
+			AssetRegistryModule->Get().OnFilesLoaded().RemoveAll(this);
+		}
+
+		FEditorDashboardFactory::OnActiveAudioDeviceChanged.RemoveAll(this);
 	}
 
 	FName FAudioBusProvider::GetName_Static()
 	{
 		return "AudioBusesProvider";
+	}
+
+		void FAudioBusProvider::OnAssetAdded(const FAssetData& InAssetData)
+	{
+		if (bAreFilesLoaded && InAssetData.AssetClassPath == FTopLevelAssetPath(UAudioBus::StaticClass()))
+		{
+			AddAudioBusAsset(InAssetData);
+		}
+	}
+
+	void FAudioBusProvider::OnAssetRemoved(const FAssetData& InAssetData)
+	{
+		if (InAssetData.AssetClassPath == FTopLevelAssetPath(UAudioBus::StaticClass()))
+		{
+			RemoveAudioBusAsset(InAssetData);
+		}
+	}
+
+	void FAudioBusProvider::OnFilesLoaded()
+	{
+		bAreFilesLoaded = true;
+		UpdateAudioBusAssetNames();
+	}
+
+	void FAudioBusProvider::OnActiveAudioDeviceChanged()
+	{
+		UpdateAudioBusAssetNames();
+	}
+
+	void FAudioBusProvider::AddAudioBusAsset(const FAssetData& InAssetData)
+	{
+		const bool bIsAudioBusAssetAlreadAdded = AudioBusDataViewEntries.ContainsByPredicate(
+			[AssetName = InAssetData.GetObjectPathString()](const TSharedPtr<FAudioBusAssetDashboardEntry>& AudioBusAssetDashboardEntry)
+			{
+				return AudioBusAssetDashboardEntry->Name == AssetName;
+			});
+
+		if (!bIsAudioBusAssetAlreadAdded)
+		{
+			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
+			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
+
+			TSharedPtr<FAudioBusAssetDashboardEntry> AudioBusAssetDashboardEntry = MakeShared<FAudioBusAssetDashboardEntry>();
+			AudioBusAssetDashboardEntry->DeviceId   = AudioDeviceId;
+			AudioBusAssetDashboardEntry->EntryType  = EAudioBusEntryType::AssetBased;
+			AudioBusAssetDashboardEntry->Name       = InAssetData.GetObjectPathString();
+			AudioBusAssetDashboardEntry->AudioBus   = Cast<UAudioBus>(InAssetData.GetAsset());
+			AudioBusAssetDashboardEntry->AudioBusId = AudioBusAssetDashboardEntry->AudioBus->GetUniqueID();
+
+			AudioBusDataViewEntries.Add(MoveTemp(AudioBusAssetDashboardEntry));
+
+			OnAudioBusAssetAdded.Broadcast(InAssetData.GetAsset());
+
+			bAssetsUpdated = true;
+			++LastUpdateId;
+		}
+	}
+
+	void FAudioBusProvider::RemoveAudioBusAsset(const FAssetData& InAssetData)
+	{
+		const int32 FoundAudioBusAssetNameIndex = AudioBusDataViewEntries.IndexOfByPredicate(
+			[AssetName = InAssetData.GetObjectPathString()](const TSharedPtr<FAudioBusAssetDashboardEntry>& AudioBusAssetDashboardEntry)
+			{
+				return AudioBusAssetDashboardEntry->Name == AssetName;
+			});
+
+		if (FoundAudioBusAssetNameIndex != INDEX_NONE)
+		{
+			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
+			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
+
+			RemoveDeviceEntry(AudioDeviceId, AudioBusDataViewEntries[FoundAudioBusAssetNameIndex]->AudioBus->GetUniqueID());
+
+			AudioBusDataViewEntries.RemoveAt(FoundAudioBusAssetNameIndex);
+
+			OnAudioBusAssetRemoved.Broadcast(InAssetData.GetAsset());
+
+			bAssetsUpdated = true;
+			++LastUpdateId;
+		}
+	}
+
+	void FAudioBusProvider::UpdateAudioBusAssetNames()
+	{
+		// Get all UAudioBus assets
+		TArray<FAssetData> AssetDataArray;
+
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		AssetRegistryModule.Get().GetAssetsByClass(FTopLevelAssetPath(UAudioBus::StaticClass()), AssetDataArray);
+
+		// Build AudioBusDataViewEntries
+		Reset();
+		AudioBusDataViewEntries.Empty();
+
+		for (const FAssetData& AssetData : AssetDataArray)
+		{
+			AddAudioBusAsset(AssetData);
+		}
+
+		AudioBusDataViewEntries.Sort([](const TSharedPtr<FAudioBusAssetDashboardEntry>& A, const TSharedPtr<FAudioBusAssetDashboardEntry>& B)
+		{
+			return A->GetDisplayName().CompareToCaseIgnored(B->GetDisplayName()) < 0;
+		});
+
+		OnAudioBusAssetListUpdated.Broadcast();
 	}
 
 	bool FAudioBusProvider::ProcessMessages()
@@ -51,12 +175,44 @@ namespace UE::Audio::Insights
 
 
 		// Process messages
+		if (bAssetsUpdated)
+		{
+			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
+			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
+
+			for (const TSharedPtr<FAudioBusAssetDashboardEntry>& AudioBusDataViewEntry : AudioBusDataViewEntries)
+			{
+				if (AudioBusDataViewEntry.IsValid() && AudioBusDataViewEntry->AudioBus.IsValid())
+				{
+					UpdateDeviceEntry(AudioDeviceId, AudioBusDataViewEntry->AudioBusId, [&AudioBusDataViewEntry](TSharedPtr<FAudioBusAssetDashboardEntry>& Entry)
+					{
+						if (!Entry.IsValid())
+						{
+							Entry = AudioBusDataViewEntry;
+						}
+					});
+				}
+			}
+
+			bAssetsUpdated = false;
+		}
+
 		ProcessMessageQueue<FAudioBusActivateMessage>(TraceMessages.ActivateMessages, BumpEntryFunc,
 		[](const FAudioBusActivateMessage& Msg, TSharedPtr<FAudioBusAssetDashboardEntry>* OutEntry)
 		{
 			FAudioBusAssetDashboardEntry& EntryRef = *OutEntry->Get();
-			EntryRef.Name = *Msg.Name;
-			EntryRef.EntryType = FSoftObjectPath(EntryRef.Name).IsAsset() ? EAudioBusEntryType::AssetBased : EAudioBusEntryType::CodeGenerated;
+
+			if (EntryRef.Name.IsEmpty())
+			{
+				EntryRef.Name = *Msg.Name;
+			}
+
+			if (EntryRef.EntryType == EAudioBusEntryType::None)
+			{
+				EntryRef.EntryType = FSoftObjectPath(EntryRef.Name).IsAsset() ? EAudioBusEntryType::AssetBased : EAudioBusEntryType::CodeGenerated;
+			}
+
+			EntryRef.bIsRegistered = true;
 		});
 
 		ProcessMessageQueue<FAudioBusDeactivateMessage>(TraceMessages.DeactivateMessages, GetEntry,
@@ -66,9 +222,12 @@ namespace UE::Audio::Insights
 			{
 				FAudioBusAssetDashboardEntry& EntryRef = *OutEntry->Get();
 
-				OnAudioBusDeactivated.Broadcast(EntryRef.GetObject());
+				EntryRef.bIsRegistered = false;
 
-				RemoveDeviceEntry(Msg.DeviceId, Msg.AudioBusId);
+				if (EntryRef.EntryType == EAudioBusEntryType::CodeGenerated)
+				{
+					RemoveDeviceEntry(Msg.DeviceId, Msg.AudioBusId);
+				}
 			}
 		});
 
@@ -78,8 +237,12 @@ namespace UE::Audio::Insights
 			if (OutEntry)
 			{
 				FAudioBusAssetDashboardEntry& EntryRef = *OutEntry->Get();
-				EntryRef.bHasActivity = Msg.bHasActivity;
-				EntryRef.Timestamp = Msg.Timestamp;
+
+				if (EntryRef.bIsRegistered)
+				{
+					EntryRef.bHasActivity = Msg.bHasActivity;
+					EntryRef.Timestamp = Msg.Timestamp;
+				}
 			}
 		});
 

@@ -41,9 +41,9 @@ namespace UE::Audio::Insights
 			OnSubmixAssetCheckedHandle = FSubmixesDashboardViewFactory::OnSubmixAssetChecked.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnSubmixAssetChecked);
 		}
 
-		if (!OnAudioBusItemCheckedHandle.IsValid())
+		if (!OnAudioBusAssetCheckedHandle.IsValid())
 		{
-			OnAudioBusItemCheckedHandle = FAudioBusesDashboardViewFactory::OnAudioBusItemChecked.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAudioBusItemChecked);
+			OnAudioBusAssetCheckedHandle = FAudioBusesDashboardViewFactory::OnAudioBusAssetChecked.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAudioBusAssetChecked);
 		}
 
 		if (!OnSubmixAssetRemovedHandle.IsValid())
@@ -51,9 +51,9 @@ namespace UE::Audio::Insights
 			OnSubmixAssetRemovedHandle = FSoundSubmixProvider::OnSubmixAssetRemoved.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAssetRemoved);
 		}
 
-		if (!OnAudioBusDeactivatedHandle.IsValid())
+		if (!OnAudioBusAssetRemovedHandle.IsValid())
 		{
-			OnAudioBusDeactivatedHandle = FAudioBusProvider::OnAudioBusDeactivated.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAssetRemoved);
+			OnAudioBusAssetRemovedHandle = FAudioBusProvider::OnAudioBusAssetRemoved.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAssetRemoved);
 		}
 		
 		if (!MeterViewsScrollBox.IsValid())
@@ -104,7 +104,7 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioMetersDashboardViewFactory::HandleOnAudioBusItemChecked(const bool bInIsChecked, const TWeakObjectPtr<UAudioBus> InAudioBus)
+	void FAudioMetersDashboardViewFactory::HandleOnAudioBusAssetChecked(const bool bInIsChecked, const TWeakObjectPtr<UAudioBus> InAudioBus)
 	{
 		if (!InAudioBus.IsValid())
 		{

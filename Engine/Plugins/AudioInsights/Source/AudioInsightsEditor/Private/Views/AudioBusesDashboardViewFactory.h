@@ -3,7 +3,6 @@
 
 #include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
-#include "Messages/AudioBusMessages.h"
 #include "Views/TableDashboardViewFactory.h"
 
 class UAudioBus;
@@ -14,7 +13,7 @@ namespace UE::Audio::Insights
 	{
 	public:
 		FAudioBusesDashboardViewFactory();
-		virtual ~FAudioBusesDashboardViewFactory() = default;
+		virtual ~FAudioBusesDashboardViewFactory();
 
 		virtual FName GetName() const override;
 		virtual FText GetDisplayName() const override;
@@ -22,8 +21,8 @@ namespace UE::Audio::Insights
 		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
 		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
-		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAudioBusItemChecked, const bool /*bIsChecked*/, const TWeakObjectPtr<UAudioBus> /*AudioBus*/);
-		inline static FOnAudioBusItemChecked OnAudioBusItemChecked;
+		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAudioBusAssetChecked, const bool /*bIsChecked*/, const TWeakObjectPtr<UAudioBus> /*AudioBus*/);
+		inline static FOnAudioBusAssetChecked OnAudioBusAssetChecked;
 
 	private:
 		enum class EAudioBusTypeComboboxSelection : uint8
@@ -44,7 +43,9 @@ namespace UE::Audio::Insights
 		void FilterByAudioBusName();
 		void FilterByAudioBusType();
 
-		void HandleOnAudioDeviceDestroyed(::Audio::FDeviceId InAudioDeviceId);
+		void RequestListRefresh();
+
+		void HandleOnAudioBusAssetListUpdated(const TWeakObjectPtr<UObject> InAsset);
 
 		TMap<const TWeakObjectPtr<UAudioBus>, bool> AudioBusCheckboxCheckedStates;
 

@@ -22,15 +22,14 @@ namespace UE::Audio::Insights
 		{
 			return static_cast<const FAudioBusAssetDashboardEntry&>(InData);
 		};
-
-		FAudioBusAssetDashboardEntry& CastEntry(IDashboardDataViewEntry& InData)
-		{
-			return static_cast<FAudioBusAssetDashboardEntry&>(InData);
-		};
 	}
 
 	FAudioBusesDashboardViewFactory::FAudioBusesDashboardViewFactory()
 	{
+		FAudioBusProvider::OnAudioBusAssetAdded.AddRaw(this, &FAudioBusesDashboardViewFactory::HandleOnAudioBusAssetListUpdated);
+		FAudioBusProvider::OnAudioBusAssetRemoved.AddRaw(this, &FAudioBusesDashboardViewFactory::HandleOnAudioBusAssetListUpdated);
+		FAudioBusProvider::OnAudioBusAssetListUpdated.AddRaw(this, &FAudioBusesDashboardViewFactory::RequestListRefresh);
+
 		IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsEditorModule::GetChecked().GetTraceModule();
 
 		const TSharedPtr<FAudioBusProvider> AudioBusProvider = MakeShared<FAudioBusProvider>();
@@ -44,6 +43,13 @@ namespace UE::Audio::Insights
 
 		SortByColumn = "Name";
 		SortMode     = EColumnSortMode::Ascending;
+	}
+
+	FAudioBusesDashboardViewFactory::~FAudioBusesDashboardViewFactory()
+	{
+		FAudioBusProvider::OnAudioBusAssetAdded.RemoveAll(this);
+		FAudioBusProvider::OnAudioBusAssetRemoved.RemoveAll(this);
+		FAudioBusProvider::OnAudioBusAssetListUpdated.RemoveAll(this);
 	}
 
 	FName FAudioBusesDashboardViewFactory::GetName() const
@@ -88,11 +94,11 @@ namespace UE::Audio::Insights
 				return SNullWidget::NullWidget;
 			}
 
-			FAudioBusAssetDashboardEntry& AudioBusAssetDashboardEntry = AudioBusesPrivate::CastEntry(InRowData.Get());
+			const FAudioBusAssetDashboardEntry& AudioBusAssetDashboardEntry = AudioBusesPrivate::CastEntry(InRowData.Get());
 
 			if (AudioBusAssetDashboardEntry.EntryType == EAudioBusEntryType::AssetBased)
 			{
-				const TWeakObjectPtr<UAudioBus> AudioBus(Cast<UAudioBus>(AudioBusAssetDashboardEntry.GetObject()));
+				const TWeakObjectPtr<UAudioBus> AudioBus = AudioBusAssetDashboardEntry.AudioBus;
 
 				if (!AudioBus.IsValid())
 				{
@@ -110,8 +116,11 @@ namespace UE::Audio::Insights
 						.IsChecked_Lambda([this, AudioBus]()
 						{
 							const bool* FoundAudioBusCheckedState = AudioBusCheckboxCheckedStates.Find(AudioBus);
-							return FoundAudioBusCheckedState && *FoundAudioBusCheckedState == true ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+							const bool bIsAudioBusChecked = FoundAudioBusCheckedState && *FoundAudioBusCheckedState == true;
+
+							return bIsAudioBusChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 						})
+
 						.OnCheckStateChanged_Lambda([this, AudioBus](ECheckBoxState NewState)
 						{
 							if (bool* FoundAudioBusCheckedState = AudioBusCheckboxCheckedStates.Find(AudioBus))
@@ -119,7 +128,7 @@ namespace UE::Audio::Insights
 								*FoundAudioBusCheckedState = NewState == ECheckBoxState::Checked;
 							}
 
-							OnAudioBusItemChecked.Broadcast(NewState == ECheckBoxState::Checked, AudioBus);
+							OnAudioBusAssetChecked.Broadcast(NewState == ECheckBoxState::Checked, AudioBus);
 						})
 					]
 					+ SHorizontalBox::Slot()
@@ -134,14 +143,23 @@ namespace UE::Audio::Insights
 						SNew(STextBlock)
 						.Text(ValueText)
 						.MinDesiredWidth(300)
+						.ColorAndOpacity_Lambda([InRowData]()
+						{
+							static const FSlateColor DefaultColor(FColor::White);
+							static const FSlateColor AudioBusAssetColor(FColor(80, 200, 255));
+							
+							const FAudioBusAssetDashboardEntry& AudioBusAssetDashboardEntry = AudioBusesPrivate::CastEntry(InRowData.Get());
+
+							return AudioBusAssetDashboardEntry.bIsRegistered ? AudioBusAssetColor : DefaultColor;
+						})
 						.OnDoubleClicked_Lambda([this, InRowData](const FGeometry& MyGeometry, const FPointerEvent& PointerEvent)
 						{
 							if (GEditor)
 							{
-								TSharedPtr<IObjectDashboardEntry> ObjectData = StaticCastSharedPtr<IObjectDashboardEntry>(InRowData.ToSharedPtr());
+								const TSharedPtr<IObjectDashboardEntry> ObjectData = StaticCastSharedPtr<IObjectDashboardEntry>(InRowData.ToSharedPtr());
 								if (ObjectData.IsValid())
 								{
-									const UObject* Object = ObjectData->GetObject();
+									const TObjectPtr<UObject> Object = ObjectData->GetObject();
 									if (Object && Object->IsAsset())
 									{
 										GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object);
@@ -165,6 +183,7 @@ namespace UE::Audio::Insights
 						SNew(STextBlock)
 						.Text(ValueText)
 						.MinDesiredWidth(300)
+						.ColorAndOpacity(FSlateColor(FColor(80, 200, 255)))
 					];
 			}
 		}
@@ -256,8 +275,6 @@ namespace UE::Audio::Insights
 	{
 		if (!DashboardWidget.IsValid())
 		{
-			FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddSP(this, &FAudioBusesDashboardViewFactory::HandleOnAudioDeviceDestroyed);
-
 			SAssignNew(DashboardWidget, SVerticalBox)
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -412,9 +429,17 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioBusesDashboardViewFactory::HandleOnAudioDeviceDestroyed(::Audio::FDeviceId InAudioDeviceId)
+	void FAudioBusesDashboardViewFactory::RequestListRefresh()
 	{
-		AudioBusCheckboxCheckedStates.Empty();
+		if (FilteredEntriesListView.IsValid())
+		{
+			FilteredEntriesListView->RequestListRefresh();
+		}
+	}
+
+	void FAudioBusesDashboardViewFactory::HandleOnAudioBusAssetListUpdated(const TWeakObjectPtr<UObject> InAsset)
+	{
+		RequestListRefresh();
 	}
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE

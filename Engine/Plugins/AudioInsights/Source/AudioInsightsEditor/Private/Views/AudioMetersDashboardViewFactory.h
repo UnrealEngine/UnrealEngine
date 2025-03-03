@@ -27,7 +27,7 @@ namespace UE::Audio::Insights
 
 	private:
 		void HandleOnSubmixAssetChecked(const bool bInIsChecked, const TWeakObjectPtr<USoundSubmix> InSoundSubmix);
-		void HandleOnAudioBusItemChecked(const bool bInIsChecked, const TWeakObjectPtr<UAudioBus> InAudioBus);
+		void HandleOnAudioBusAssetChecked(const bool bInIsChecked, const TWeakObjectPtr<UAudioBus> InAudioBus);
 
 		void HandleOnAssetRemoved(const TWeakObjectPtr<UObject> InAsset);
 
@@ -36,8 +36,8 @@ namespace UE::Audio::Insights
 		TMap<uint32, TSharedRef<FAudioMeterView>> AudioMeterViews;
 
 		FDelegateHandle OnSubmixAssetCheckedHandle;
-		FDelegateHandle OnAudioBusItemCheckedHandle;
+		FDelegateHandle OnAudioBusAssetCheckedHandle;
 		FDelegateHandle OnSubmixAssetRemovedHandle;
-		FDelegateHandle OnAudioBusDeactivatedHandle;
+		FDelegateHandle OnAudioBusAssetRemovedHandle;
 	};
 } // namespace UE::Audio::Insights

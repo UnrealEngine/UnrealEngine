@@ -2,10 +2,11 @@
 #pragma once
 
 #include "AudioDefines.h"
-#include "Math/NumericLimits.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Trace/Analyzer.h"
 #include "Views/TableDashboardViewFactory.h"
+
+class UAudioBus;
 
 namespace UE::Audio::Insights
 {
@@ -82,7 +83,9 @@ namespace UE::Audio::Insights
 
 		EAudioBusEntryType EntryType = EAudioBusEntryType::None;
 
+		TWeakObjectPtr<UAudioBus> AudioBus;
 		uint32 AudioBusId = INDEX_NONE;
+		bool bIsRegistered = false;
 		bool bHasActivity = false;
 	};
 } // namespace UE::Audio::Insights
