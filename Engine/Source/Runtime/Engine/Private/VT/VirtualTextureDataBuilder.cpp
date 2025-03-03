@@ -385,14 +385,8 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 
 	const uint32 Size = FMath::Max(SizeX, SizeY);
 
-	// Mip down to 1x1 pixels, but don't create more mips than can fit in max page table texture
-
-	// This is incorrect - should be floor not ceil. Testing _so far_ has found there to be no difference noted
-	// in projects, however saving this work to a separate CL since this is old and presumably stable code, due to
-	// the fact that the Min(x, VIRTUALTEXTURE_LOG2_MAX_PAGETABLE_SIZE) is load bearing. In order to get an incorrect
-	// mip count, you need Size to be non pow2 and the result to be larger than VIRTUALTEXTURE_LOG2_MAX_PAGETABLE_SIZE.
-	//	(Size can be non-pow2 because UDIM blocks must be pow2 but UDIM count can be non-pow2)
-	NumMips = FMath::Min<uint32>(FMath::CeilLogTwo(Size) + 1, VIRTUALTEXTURE_LOG2_MAX_PAGETABLE_SIZE);
+	// Mip down to 1x1 pixels
+	NumMips = FMath::FloorLog2(Size) + 1;
 
 	return true;
 }
