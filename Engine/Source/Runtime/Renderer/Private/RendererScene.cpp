@@ -3585,8 +3585,11 @@ static void UpdateRuntimeVirtualTextureHidePrimitiveMasks(TSparseArray<FRuntimeV
 	bOutGame = false;
 	for (TSparseArray<FRuntimeVirtualTextureSceneProxy*>::TConstIterator It(InProxies); It && !bOutEditor && !bOutGame; ++It)
 	{
-		bOutEditor |= (*It)->bHidePrimitivesInEditor;
-		bOutGame |= (*It)->bHidePrimitivesInGame;
+		if ((*It)->RuntimeVirtualTextureId != -1)
+		{
+			bOutEditor |= (*It)->bHidePrimitivesInEditor;
+			bOutGame |= (*It)->bHidePrimitivesInGame;
+		}
 	}
 }
 
