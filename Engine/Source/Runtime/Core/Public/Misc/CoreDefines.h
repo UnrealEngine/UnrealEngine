@@ -67,7 +67,7 @@ Can be overridden by setting to 1 or 0 in the project's .Target.cs files.
 #endif
 
 #ifndef UE_DEPRECATE_MUTABLE_TOBJECTPTR
-#define UE_DEPRECATE_MUTABLE_TOBJECTPTR 0
+#define UE_DEPRECATE_MUTABLE_TOBJECTPTR 1
 #endif
 
 #ifndef UE_REFERENCE_COLLECTOR_REQUIRE_OBJECTPTR
