@@ -1711,14 +1711,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				builder.Append("\tstatic constexpr FCppClassTypeInfoStatic StaticCppClassTypeInfo = {\r\n");
-				if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
-				{
-					builder.Append("\t\tTCppClassTypeTraits<I").Append(classObj.EngineName).Append(">::IsAbstract,\r\n");
-				}
-				else
-				{
-					builder.Append("\t\tTCppClassTypeTraits<").Append(classObj.SourceName).Append(">::IsAbstract,\r\n");
-				}
+				builder.Append("\t\tTCppClassTypeTraits<").AppendClassSourceNameOrInterfaceName(classObj).Append(">::IsAbstract,\r\n");
 				builder.Append("\t};\r\n");
 
 				builder.Append("\tstatic const UECodeGen_Private::FClassParams ClassParams;\r\n");

@@ -423,7 +423,7 @@ namespace EpicGames.UHT.Utils
 				case UhtClassType.NativeInterface:
 					return builder.Append(classObj.SourceName);
 				case UhtClassType.Interface:
-					return builder.Append('I').Append(classObj.EngineName);
+					return builder.Append('I').Append(classObj.SourceName[1..]);
 				default:
 					throw new NotImplementedException();
 			}
