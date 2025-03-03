@@ -837,15 +837,22 @@ double STableViewBase::GetTargetScrollOffset() const
 		// We don't do that if we are at the end of the list because in this case showing the last line correctly is more important.
 		const int32 NumItemsPerLine = GetNumItemsPerLine();
 		double DesiredLineOffset = DesiredScrollOffset / NumItemsPerLine;
-		if (bIsInertialScroll)
+		const double RoundedDesiredLineOffset = FMath::RoundToDouble(DesiredLineOffset);
+
+		// If DesiredLineOffset is almost equal to RoundedDesiredLineOffset:
+		// There is no need to round it and it is better not to floor it in case it is slightly less that the rounded value
+		if (!FMath::IsNearlyEqual(RoundedDesiredLineOffset, DesiredLineOffset, UE_DOUBLE_KINDA_SMALL_NUMBER))
 		{
-			// Scroll to the item most in view
-			DesiredLineOffset = FMath::RoundToDouble(DesiredLineOffset);
-		}
-		else
-		{
-			// Scroll to the topmost item.
-			DesiredLineOffset = FMath::FloorToDouble(DesiredLineOffset);
+			if (bIsInertialScroll)
+			{
+				// Scroll to the item most in view
+				DesiredLineOffset = RoundedDesiredLineOffset;
+			}
+			else
+			{
+				// Scroll to the topmost item.
+				DesiredLineOffset = FMath::FloorToDouble(DesiredLineOffset);
+			}
 		}
 		DesiredLineOffset -= FixedLineScrollOffset.GetValue();
 
@@ -856,7 +863,7 @@ double STableViewBase::GetTargetScrollOffset() const
 
 bool STableViewBase::ShouldScrollToFixedLineOffsetAtZeroVelocity() const
 {
-	return !bWasAtEndOfList && FixedLineScrollOffset.IsSet() && !IsRightClickScrolling() && !bStartedTouchInteraction;
+	return !bWasAtEndOfList && FixedLineScrollOffset.IsSet() && !IsRightClickScrolling();
 }
 
 float STableViewBase::ScrollBy(const FGeometry& MyGeometry, float ScrollByAmountInSlateUnits, EAllowOverscroll InAllowOverscroll)

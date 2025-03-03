@@ -707,7 +707,7 @@ protected:
 	float ScrollingAnimationInterpolationSpeed = 12.f;
 
 	/** True to enable lerped animation when scrolling through the list with touch*/
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Scrolling)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Scrolling, DisplayName = "Enable Touch Animated Scrolling")
 	bool bInEnableTouchAnimatedScrolling = false;
 
 	/**  Disable to stop scrollbars from activating inertial overscrolling */
