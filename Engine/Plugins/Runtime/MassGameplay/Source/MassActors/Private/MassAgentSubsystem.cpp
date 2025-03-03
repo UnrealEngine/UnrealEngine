@@ -306,7 +306,7 @@ void UMassAgentSubsystem::HandlePendingInitialization()
 
 	{
 		// this block is scoped so that CreationContext gets released by the end
-		TSharedPtr<FMassEntityManager::FEntityCreationContext> CreationContext;
+		TSharedPtr<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->GetOrMakeCreationContext();
 
 		for (TTuple<FMassEntityTemplateID, FMassAgentInitializationQueue>& Data : PendingAgentEntities)
 		{
