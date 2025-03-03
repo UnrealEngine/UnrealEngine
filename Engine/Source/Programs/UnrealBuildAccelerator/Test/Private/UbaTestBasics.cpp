@@ -257,10 +257,32 @@ namespace uba
 			return false;
 		#endif
 
-		LoggerWithWriter nullLogger(g_nullLogWriter);
-		if (TraverseDir(nullLogger, AsView(TC("TestDir2")), [&](const DirectoryEntry&) {}, true))
-			return logger.Error(TC("TraverseDir failed to report fail on non existing dir"));
+		return true;
+	}
 
+	bool TestTraverseDir(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	{
+		LoggerWithWriter nullLogger(g_nullLogWriter);
+		CHECK_TRUE(!TraverseDir(nullLogger, AsView(TC("TestDir2")), [&](const DirectoryEntry&) {}, true));
+		u32 foundCount = 0;
+		CHECK_TRUE(TraverseDir(nullLogger, rootDir, [&](const DirectoryEntry&) { ++foundCount; }, true));
+		CHECK_TRUE(foundCount == 0);
+
+		bool isFile = false;
+		StringBuffer<> entry(rootDir);
+		entry.Append(TC("Entry"));
+		FileAccessor fileHandle(logger, entry.data);
+		CHECK_TRUE(fileHandle.CreateWrite(false));
+		CHECK_TRUE(fileHandle.Close());
+		CHECK_TRUE(TraverseDir(nullLogger, rootDir, [&](const DirectoryEntry& e) { ++foundCount; isFile = !IsDirectory(e.attributes); }, true));
+		CHECK_TRUE(foundCount == 1);
+		CHECK_TRUE(isFile);
+		CHECK_TRUE(DeleteFileW(entry.data));
+		CHECK_TRUE(CreateDirectoryW(entry.data));
+		foundCount = 0;
+		CHECK_TRUE(TraverseDir(nullLogger, rootDir, [&](const DirectoryEntry& e) { ++foundCount; isFile = !IsDirectory(e.attributes); }, true));
+		CHECK_TRUE(foundCount == 1);
+		CHECK_TRUE(!isFile);
 		return true;
 	}
 

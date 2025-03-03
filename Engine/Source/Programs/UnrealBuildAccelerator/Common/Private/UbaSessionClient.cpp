@@ -2139,7 +2139,11 @@ namespace uba
 						return res;
 					}
 					else
-						m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
+						return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
+				}
+				else if (out.fileName.Equals(TC("$d")))
+				{
+					return m_logger.Warning(TC("Trying to open directory %s as file"), fileName.data);
 				}
 				else
 				{
@@ -2147,9 +2151,8 @@ namespace uba
 					if (fa.OpenMemoryRead(0, false))
 						return func(fa.GetData(), fa.GetSize());
 					else
-						m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
+						return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
 				}
-				return true;
 			};
 
 		auto DevirtualizePathFunc = [this, rootsHandle = startInfo.rootsHandle](StringBufferBase& inOut)
