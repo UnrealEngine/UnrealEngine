@@ -15,6 +15,7 @@ namespace UE::PixelStreaming2
 	void FStreamerReconnectTimer::Start(TWeakPtr<IPixelStreaming2Streamer> InWeakStreamer)
 	{
 		WeakStreamer = InWeakStreamer;
+		NumReconnectAttempts = 0;
 		bEnabled = true;
 	}
 
@@ -57,15 +58,24 @@ namespace UE::PixelStreaming2
 
 		uint64 CyclesNow = FPlatformTime::Cycles64();
 		uint64 DeltaCycles = CyclesNow - LastReconnectCycles;
-		float DeltaSeconds = FPlatformTime::ToSeconds(DeltaCycles);
+		float  DeltaSeconds = FPlatformTime::ToSeconds(DeltaCycles);
 
 		// If enough time has elapsed, try a reconnect
 		if (DeltaSeconds >= ReconnectInterval)
 		{
-			UE_LOG(LogPixelStreaming2, Log, TEXT("Streamer reconnecting..."))
-				Streamer->StartStreaming();
+			// Check if the next attempt to reconnect will exceed the maximum number of attempts
+			if (UPixelStreaming2PluginSettings::CVarSignalingMaxReconnectAttempts.GetValueOnAnyThread() >= 0 && (NumReconnectAttempts + 1) > UPixelStreaming2PluginSettings::CVarSignalingMaxReconnectAttempts.GetValueOnAnyThread())
+			{
+				// Maxmimum exceeded so don't attempt it and instead stop the timer
+				Stop();
+				OnExceededMaxReconnectAttempts.Broadcast();
+				return;
+			}
+
+			NumReconnectAttempts++;
+			UE_LOGFMT(LogPixelStreaming2, Log, "Streamer reconnecting... Attempt {0}", NumReconnectAttempts);
+			Streamer->StartStreaming();
 			LastReconnectCycles = CyclesNow;
 		}
 	}
-
 } // namespace UE::PixelStreaming2

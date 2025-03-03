@@ -27,8 +27,6 @@ namespace UE::PixelStreaming2Input
 		TPayload(FArchive& Ar)
 		{
 			TPayloadParser<TMakeIntegerSequence<uint32, sizeof...(Types)>>::Parse(*this, Ar);
-
-			checkf(Ar.GetArchiveState().AtEnd(), TEXT("Archive isn't empty after parsing into payload. You may be losing information!"));
 		}
 	};
 } // namespace UE::PixelStreaming2Input

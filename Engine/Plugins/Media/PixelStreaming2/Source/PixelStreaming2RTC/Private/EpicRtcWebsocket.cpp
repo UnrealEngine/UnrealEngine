@@ -16,9 +16,10 @@ namespace UE::PixelStreaming2
 	DECLARE_LOG_CATEGORY_EXTERN(LogEpicRtcWebsocket, Log, All);
 	DEFINE_LOG_CATEGORY(LogEpicRtcWebsocket);
 
-	FEpicRtcWebsocket::FEpicRtcWebsocket(bool bKeepAlive, TSharedPtr<IWebSocket> InWebSocket)
+	FEpicRtcWebsocket::FEpicRtcWebsocket(bool bKeepAlive, TSharedPtr<IWebSocket> InWebSocket, TFunction<void(void)> InOnMaxReconnectAttemptsExceeded)
 		: WebSocket(InWebSocket)
 		, bSendKeepAlive(bKeepAlive)
+		, OnMaxReconnectAttemptsExceeded(InOnMaxReconnectAttemptsExceeded)
 	{
 	}
 
@@ -121,6 +122,7 @@ namespace UE::PixelStreaming2
 		UE_LOG(LogEpicRtcWebsocket, Log, TEXT("Websocket connection made to: %s"), *Url);
 		bCloseRequested = false;
 		bReconnectOnError = false;
+		NumReconnectAttempts = 0;
 		LastKeepAliveCycles = FPlatformTime::Cycles64();
 		Observer->OnOpen();
 	}
@@ -132,7 +134,7 @@ namespace UE::PixelStreaming2
 			// Reconnecting case where we had not connected yet and got an error while connecting (e.g. server not up)
 			bReconnectOnError = true;
 
-			UE_LOG(LogEpicRtcWebsocket, Log, TEXT("Failed to connect to %s. (\"%s\") - signalling server may not be up yet. Reconnecting..."), *Url, *Error);
+			LastError = Error;
 
 			// To reconnect we must close the existing WS (amusingly this does no trigger WS `OnClosed`)
 			WebSocket->Close();
@@ -281,6 +283,18 @@ namespace UE::PixelStreaming2
 		// If enough time has elapsed, try a reconnect
 		if (DeltaSeconds >= ReconnectIntervalSeconds)
 		{
+			// Check if the next attempt to reconnect will exceed the maximum number of attempts
+			if (UPixelStreaming2PluginSettings::CVarSignalingMaxReconnectAttempts.GetValueOnAnyThread() >= 0 && (NumReconnectAttempts + 1) > UPixelStreaming2PluginSettings::CVarSignalingMaxReconnectAttempts.GetValueOnAnyThread())
+			{
+				// Maxmimum exceeded so don't attempt it and instead stop the timer
+				UE_LOGFMT(LogEpicRtcWebsocket, Warning, "Maximum number of reconnect attempts ({0}) exceeded!", UPixelStreaming2PluginSettings::CVarSignalingMaxReconnectAttempts.GetValueOnAnyThread());
+				bReconnectOnError = false;
+				OnMaxReconnectAttemptsExceeded();
+				return;
+			}
+
+			NumReconnectAttempts++;
+			UE_LOGFMT(LogEpicRtcWebsocket, Log, "Failed to connect to {0}. (\"{1}\") - signalling server may not be up yet. Reconnecting... Attempt: {2}", Url, LastError, NumReconnectAttempts);
 			WebSocket->Connect();
 			LastReconnectCycles = CyclesNow;
 			// Do not try to reconnect until we hear the next error

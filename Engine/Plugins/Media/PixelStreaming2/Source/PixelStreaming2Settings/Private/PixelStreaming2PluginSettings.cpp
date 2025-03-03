@@ -63,25 +63,25 @@ namespace
 	static void VerifyCVarDefaultStreamerType(IConsoleVariable* CVar)
 	{
 		TArray<FString> AvailableFactoryTypes = IPixelStreaming2StreamerFactory::GetAvailableFactoryTypes();
-		FString SpecifiedFactory = CVar->GetString();
+		FString			SpecifiedFactory = CVar->GetString();
 
-		if(AvailableFactoryTypes.Num() == 0)
+		if (AvailableFactoryTypes.Num() == 0)
 		{
 			// This code path executes when the cvar is initially set and no factories have been registered
 			return;
 		}
 
 		bool bValid = false;
-		for(const FString& AvailableFactory : AvailableFactoryTypes)
+		for (const FString& AvailableFactory : AvailableFactoryTypes)
 		{
-			if(SpecifiedFactory == AvailableFactory)
+			if (SpecifiedFactory == AvailableFactory)
 			{
-				bValid =  true;
+				bValid = true;
 				break;
 			}
 		}
 
-		if(!bValid)
+		if (!bValid)
 		{
 			UE_LOGFMT(LogPixelStreaming2Settings, Warning, "\"{0}\" isn't a registered streamer type. Valid types: [{1}]. Restoring to \"{2}\"", SpecifiedFactory, FString::Join(AvailableFactoryTypes, TEXT(",")), CVar->GetDefaultValue());
 			CVar->SetWithCurrentPriority(*CVar->GetDefaultValue());
@@ -279,6 +279,12 @@ TAutoConsoleVariable<float> UPixelStreaming2PluginSettings::CVarSignalingReconne
 	TEXT("PixelStreaming2.SignalingReconnectInterval"),
 	2.0f,
 	TEXT("Changes the number of seconds between attempted reconnects to the signaling server. This is useful for reducing the log spam produced from attempted reconnects. A value <= 0 results in no reconnect. Default: 2.0s"),
+	ECVF_Default);
+
+TAutoConsoleVariable<float> UPixelStreaming2PluginSettings::CVarSignalingMaxReconnectAttempts(
+	TEXT("PixelStreaming2.SignalingMaxReconnectAttempts"),
+	-1,
+	TEXT("Changes the number of attempts that will be made to reconnect to the signalling server. This is useful for triggering application shutdowns if this value is exceeded. A value of < 0 results in unlimited attempts. Default: -1"),
 	ECVF_Default);
 
 TAutoConsoleVariable<float> UPixelStreaming2PluginSettings::CVarSignalingKeepAliveInterval(
