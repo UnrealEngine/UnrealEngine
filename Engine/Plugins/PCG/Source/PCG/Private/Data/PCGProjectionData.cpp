@@ -382,7 +382,7 @@ const UPCGBasePointData* UPCGProjectionData::CreateBasePointData(FPCGContext* Co
 	};
 
 	FPCGAsync::AsyncProcessingRangeEx(
-		&Context->AsyncState,
+		Context ? &Context->AsyncState : nullptr,
 		SourcePointData->GetNumPoints(),
 		InitializeFunc,
 		ProcessRangeFunc,

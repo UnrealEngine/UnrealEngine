@@ -542,7 +542,7 @@ void UPCGUnionData::CreateSequentialPointData(FPCGContext* Context, TArray<const
 		const UPCGBasePointData* CurrentPointData = PointInputDatas[DataIndex];
 
 		FPCGAsync::AsyncProcessingRangeEx(
-			&Context->AsyncState,
+			Context ? &Context->AsyncState : nullptr,
 			CurrentPointData->GetNumPoints(),
 			[]() {},
 			ProcessRangeCurrentIndex,
