@@ -27,6 +27,11 @@ void FKeySelection::RemoveDuplicateKeys(TArrayView<FKeyHandle> KeyHandles)
 		{
 			if (FMovieSceneChannel* Channel = ChannelModel->GetChannel())
 			{
+				if (Channel->GetIndex(KeyHandle) == INDEX_NONE)
+				{
+					continue;
+				}
+
 				FFrameNumber KeyTime;
 				Channel->GetKeyTime(KeyHandle, KeyTime);
 
