@@ -299,6 +299,11 @@ bool FSkinnedMeshSceneProxyDesc::IsSkinCacheAllowed(int32 LodIdx) const
 {
 	const bool bGlobalDefault = GetSkinCacheDefaultBehavior() == ESkinCacheDefaultBehavior::Inclusive;
 
+	if (!GEnableGPUSkinCache)
+	{
+		return false;
+	}
+
 	if (GetMeshDeformerInstance() != nullptr)
 	{
 		// Disable skin cache if a mesh deformer is in use.
@@ -308,13 +313,21 @@ bool FSkinnedMeshSceneProxyDesc::IsSkinCacheAllowed(int32 LodIdx) const
 
 	if (!GetSkinnedAsset())
 	{
-		return GEnableGPUSkinCache && bGlobalDefault;
+		return bGlobalDefault;
+	}
+
+	if (FSkeletalMeshRenderData* SkelMeshRenderData = GetSkinnedAsset()->GetResourceForRendering())
+	{
+		if (SkelMeshRenderData->bSupportRayTracing)
+		{
+			return true;
+		}
 	}
 
 	FSkeletalMeshLODInfo* LodInfo = GetSkinnedAsset()->GetLODInfo(LodIdx);
 	if (!LodInfo)
 	{
-		return GEnableGPUSkinCache && bGlobalDefault;
+		return bGlobalDefault;
 	}
 
 	bool bLodEnabled = LodInfo->SkinCacheUsage == ESkinCacheUsage::Auto ?
@@ -323,14 +336,14 @@ bool FSkinnedMeshSceneProxyDesc::IsSkinCacheAllowed(int32 LodIdx) const
 
 	if (!SkinCacheUsage.IsValidIndex(LodIdx))
 	{
-		return GEnableGPUSkinCache && bLodEnabled;
+		return bLodEnabled;
 	}
 
 	bool bComponentEnabled = SkinCacheUsage[LodIdx] == ESkinCacheUsage::Auto ? 
 		bLodEnabled :
 		SkinCacheUsage[LodIdx] == ESkinCacheUsage::Enabled;
 
-	return GEnableGPUSkinCache && bComponentEnabled;
+	return bComponentEnabled;
 }
 
 UMeshDeformerInstance* FSkinnedMeshSceneProxyDesc::GetMeshDeformerInstance() const
@@ -341,7 +354,12 @@ UMeshDeformerInstance* FSkinnedMeshSceneProxyDesc::GetMeshDeformerInstance() con
 bool FSkinnedMeshSceneProxyDynamicData::IsSkinCacheAllowed(int32 LodIdx, const USkinnedAsset* InSkinnedAsset) const
 {
 	const bool bGlobalDefault = GetSkinCacheDefaultBehavior() == ESkinCacheDefaultBehavior::Inclusive;
-	
+
+	if (!GEnableGPUSkinCache)
+	{
+		return false;
+	}
+
 	if (bHasMeshDeformerInstance)
 	{
 		// Disable skin cache if a mesh deformer is in use.
@@ -351,13 +369,21 @@ bool FSkinnedMeshSceneProxyDynamicData::IsSkinCacheAllowed(int32 LodIdx, const U
 
 	if (!InSkinnedAsset)
 	{
-		return GEnableGPUSkinCache && bGlobalDefault;
+		return bGlobalDefault;
+	}
+
+	if (FSkeletalMeshRenderData* SkelMeshRenderData = InSkinnedAsset->GetResourceForRendering())
+	{
+		if (SkelMeshRenderData->bSupportRayTracing)
+		{
+			return true;
+		}
 	}
 
 	const FSkeletalMeshLODInfo* LodInfo = InSkinnedAsset->GetLODInfo(LodIdx);
 	if (!LodInfo)
 	{
-		return GEnableGPUSkinCache && bGlobalDefault;
+		return bGlobalDefault;
 	}
 
 	bool bLodEnabled = LodInfo->SkinCacheUsage == ESkinCacheUsage::Auto ?
@@ -366,14 +392,14 @@ bool FSkinnedMeshSceneProxyDynamicData::IsSkinCacheAllowed(int32 LodIdx, const U
 
 	if (!SkinCacheUsage.IsValidIndex(LodIdx))
 	{
-		return GEnableGPUSkinCache && bLodEnabled;
+		return bLodEnabled;
 	}
 
 	bool bComponentEnabled = SkinCacheUsage[LodIdx] == ESkinCacheUsage::Auto ? 
 		bLodEnabled :
 		SkinCacheUsage[LodIdx] == ESkinCacheUsage::Enabled;
 
-	return GEnableGPUSkinCache && bComponentEnabled;
+	return bComponentEnabled;
 }
 
 extern TAutoConsoleVariable<int32> CVarMeshDeformerMaxLod;

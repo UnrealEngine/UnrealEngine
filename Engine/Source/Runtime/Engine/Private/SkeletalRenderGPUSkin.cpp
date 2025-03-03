@@ -898,6 +898,12 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 		if (GEnableMorphTargets && LODData.GetNumVertices() > 0 && (bHasWeightedActiveMorphs || bHasExternalMorphs))
 		{
 			bMorphNeedsUpdate |= GForceUpdateMorphTargets != 0;
+
+			if (bMorphNeedsUpdate)
+			{
+				LOD.MorphVertexBufferPool->SetCurrentRevisionNumber(CurrentRevisionNumber);
+			}
+
 			MorphVertexBuffer = &LOD.MorphVertexBufferPool->GetMorphVertexBufferForWriting();
 
 			// Force an update if this is the first use of the buffer
@@ -908,7 +914,6 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 
 			if (bMorphNeedsUpdate)
 			{
-				LOD.MorphVertexBufferPool->SetCurrentRevisionNumber(CurrentRevisionNumber);
 				LOD.MorphVertexBufferPool->SetUpdatedFrameNumber(BoneTransformFrameNumber);
 			}
 		}
@@ -919,12 +924,9 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 		}
 	}
 
-	const bool bGPUSkinCacheEnabled = GPUSkinCache && GEnableGPUSkinCache &&
-		// Force skin cache enabled for ray tracing if the inline skinning technique was requested.
-		(DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache || (DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::Inline && Mode == EGPUSkinCacheEntryMode::RayTracing));
+	const bool bGPUSkinCacheEnabled = GPUSkinCache && GEnableGPUSkinCache && DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache;
 
 	// Immediately release any stale entry if we've recently switched to a LOD level that disallows skin cache
-	// This saves memory and avoids confusing ShouldUseSeparateSkinCacheEntryForRayTracing() which checks SkinCacheEntry == nullptr
 	if (!bGPUSkinCacheEnabled)
 	{
 #if RHI_RAYTRACING
@@ -976,7 +978,7 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 		FGPUBaseSkinAPEXClothVertexFactory::ClothShaderType* ClothShaderData = nullptr;
 
 		const bool bSectionUsingCloth = GEnableCloth && ClothVertexFactory != nullptr;
-		const bool bSectionUsingMorph = MorphVertexBuffer && !bSectionUsingCloth && (bHasExternalMorphs || (bHasWeightedActiveMorphs && DynamicData->SectionIdsUseByActiveMorphTargets.Contains(SectionIdx)));
+		const bool bSectionUsingMorph = Mode == EGPUSkinCacheEntryMode::Raster && MorphVertexBuffer && !bSectionUsingCloth && (bHasExternalMorphs || (bHasWeightedActiveMorphs && DynamicData->SectionIdsUseByActiveMorphTargets.Contains(SectionIdx)));
 		bool bSectionUsingSkinCache = bAllowAddToSkinCache ? Section.MaxBoneInfluences != 0 : false;
 
 		VertexFactory->UpdateMorphState(RHICmdList, bSectionUsingMorph);

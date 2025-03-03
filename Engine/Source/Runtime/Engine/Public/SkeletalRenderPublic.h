@@ -286,7 +286,7 @@ public:
 	virtual FRWBuffer* GetRayTracingDynamicVertexBuffer() { return nullptr; }
 	virtual int32 GetRayTracingLOD() const { return GetLOD(); }
 
-	virtual bool ShouldUseSeparateSkinCacheEntryForRayTracing() const { return GetLOD() != GetRayTracingLOD() || SkinCacheEntry == nullptr; }
+	virtual bool ShouldUseSeparateSkinCacheEntryForRayTracing() const { return GetLOD() != GetRayTracingLOD(); }
 	virtual FGPUSkinCacheEntry* GetSkinCacheEntryForRayTracing() const { return ShouldUseSeparateSkinCacheEntryForRayTracing() ? SkinCacheEntryForRayTracing : SkinCacheEntry; }
 
 	/** Request ray tracing geometry to be updated with specified LOD Vertex Buffers */
