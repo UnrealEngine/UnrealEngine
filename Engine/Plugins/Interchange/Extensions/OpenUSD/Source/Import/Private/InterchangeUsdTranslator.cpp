@@ -272,14 +272,16 @@ namespace UE::InterchangeUsdTranslator::Private
 	public:
 		/** Add a material instance to the node container, otherwise it will add a material if it comes from a Translator (for example coming from
 		 * MaterialX which cannot handle material instances) */
-		TArray<FString> AddMaterialNode(
+		FString AddMaterialNode(
 			const UE::FUsdPrim& Prim,
 			UInterchangeUsdTranslatorSettings* TranslatorSettings,
-			UInterchangeBaseNodeContainer& NodeContainer
+			UInterchangeBaseNodeContainer& NodeContainer,
+			bool bForceTwoSided = false
 		);
 
 		FString AddMeshNode(
 			const UE::FUsdPrim& Prim,
+			UInterchangeUsdTranslatorSettings* TranslatorSettings,
 			UInterchangeBaseNodeContainer& NodeContainer,
 			const FTraversalInfo& Info,
 			bool bPrimitiveShape = false
@@ -310,18 +312,6 @@ namespace UE::InterchangeUsdTranslator::Private
 			UInterchangeUsdTranslatorSettings* TranslatorSettings,
 			UInterchangeBaseNodeContainer& NodeContainer,
 			TArray<FUsdMaterialXShaderGraph::FGeomProp>& OutGeomPropValues
-		);
-
-		/**
-		 * Set the material slot dependencies on the meshes, if bIterateShaderGraphs is true, it will iterate over the shader graphs to rename them
-		 * according to the MaterialPrimName
-		 */
-		void SetMaterialSlotDependencies(
-			const FString& MaterialPrimName,
-			const FString& MaterialUid,
-			UInterchangeBaseNodeContainer& NodeContainer,
-			const TArray<FUsdMaterialXShaderGraph::FGeomProp>& GeomPropValues = {},
-			bool bIterateShaderGraphs = false
 		);
 
 		/**
@@ -393,13 +383,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		TMap<FString, TArray<UsdUtils::FVolumePrimInfo>> PrimPathToVolumeInfo;
 
 	private:
-		struct FMaterialSlotMesh
-		{
-			FString MaterialSlotName;
-			UInterchangeMeshNode* MeshNode;
-		};
-		TMap<FString, FString> MaterialUidToActualNodeUid;
-		TMap<FString, TArray<FMaterialSlotMesh>> PrimPathToSlotMeshNodes;
+		TMap<FString, TArray<FUsdMaterialXShaderGraph::FGeomProp>> MaterialUidToGeomProps;
 
 		// Used within a translation. We cache these because we make a volume node *per .vdb file*, and on the USD side we may have
 		// any number of Volume prims internally using the same .vdb file, and we want to share these whenever possible
@@ -870,14 +854,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		FString DisplayColorDesc = Slot.MaterialSource;
 		FString NodeUid = MaterialPrefix + Slot.MaterialSource;
 
-		if (Slot.bMeshIsDoubleSided)
-		{
-			NodeUid += TwoSidedSuffix;
-			DisplayColorDesc += TwoSidedSuffix;
-		}
-
 		// We'll treat the DisplayColorDesc (something like "!DisplayColor_1_0") as the material instance UID here
-		const UInterchangeShaderGraphNode* Node = Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(NodeUid));
+		const UInterchangeMaterialInstanceNode* Node = Cast<UInterchangeMaterialInstanceNode>(NodeContainer.GetNode(NodeUid));
 		if (Node)
 		{
 			return NodeUid;
@@ -891,16 +869,14 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 		FString NodeName = ParsedMat->ToPrettyString();
 
-		UInterchangeShaderGraphNode* NewNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
+		UInterchangeMaterialInstanceNode* NewNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
 		NewNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
-		NewNode->AddBooleanAttribute(UE::Interchange::USD::ParseMaterialIdentifier, true);
-		NewNode->AddStringAttribute(*UE::Interchange::USD::DisplayColorDescIdentifier, DisplayColorDesc);
 
-		if (Slot.bMeshIsDoubleSided)
+		if (const FSoftObjectPath* ParentMaterialPath = GetReferenceMaterialPath(ParsedMat.GetValue()))
 		{
-			NewNode->SetCustomTwoSided(true);
-			NewNode->SetCustomTwoSidedTransmission(true); // weirdly enough we also have to set this in case of a translucent material
+			NewNode->SetCustomParent(ParentMaterialPath->GetAssetPathString());
 		}
+
 		NodeContainer.AddNode(NewNode);
 
 		return NodeUid;
@@ -930,99 +906,147 @@ namespace UE::InterchangeUsdTranslator::Private
 		return NodeUid;
 	}
 
-	void UInterchangeUSDTranslatorImpl::SetMaterialSlotDependencies(
-		const FString& MaterialPrimName,
-		const FString& MaterialUid,
-		UInterchangeBaseNodeContainer& NodeContainer,
-		const TArray<FUsdMaterialXShaderGraph::FGeomProp>& GeomPropValues,
-		bool bIterateShaderGraphs
-	)
+	// Returns the UID of the material translated node that was generated from the MaterialX translation of a particular
+	// material prim.
+	//
+	// This works because when parsing MaterialX files we generate shader graph nodes with UIDs that match the original
+	// material prim name in the USD file (e.g. on USD we have a binding relationship to </MaterialX/Materials/Marble_3D>,
+	// and we end up generating a shader graph node with Uid \\Shaders\\Marble_3D).
+	FString GetMaterialXMaterialUid(const FString& PrimName, UInterchangeBaseNodeContainer& NodeContainer)
 	{
-		using namespace UE::Interchange;
-		if (bIterateShaderGraphs)
-		{
-			// The material from the MaterialXTranslator doesn't have the same UID, both the PrimPath have the same name but not the same path
-			// We need to retrieve that name (which is the Material name) in the translator, then we can map it to the right mesh
-			NodeContainer.BreakableIterateNodesOfType<UInterchangeShaderGraphNode>(
-				[this, &MaterialPrimName, &MaterialUid](const FString&, UInterchangeShaderGraphNode* ShaderGraphNode)
+		FString Result;
+
+		NodeContainer.BreakableIterateNodesOfType<UInterchangeShaderGraphNode>(
+			[&NodeContainer, &PrimName, &Result](const FString&, UInterchangeShaderGraphNode* ShaderGraphNode)
+			{
+				FString NodeUid = ShaderGraphNode->GetUniqueID();
+				if (FPaths::GetBaseFilename(NodeUid) == PrimName)
 				{
-					FString UID = ShaderGraphNode->GetUniqueID();
-					if (FPaths::GetBaseFilename(UID) == MaterialPrimName)
-					{
-						MaterialUidToActualNodeUid.Add(MaterialUid, UID);
-						return true;
-					}
-					else
-					{
-						return false;
-					}
+					Result = NodeUid;
+					return true;
 				}
-			);
+				else
+				{
+					return false;
+				}
+			}
+		);
+
+		return Result;
+	}
+
+	FString GetOrCreateTwoSidedShaderGraphNode(const FString& OneSidedShaderGraphNodeUid, UInterchangeBaseNodeContainer& NodeContainer)
+	{
+		FString TwoSidedUid = OneSidedShaderGraphNodeUid + TwoSidedSuffix;
+
+		// We already created this, just return it
+		if (const UInterchangeShaderGraphNode* Node = Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(TwoSidedUid)))
+		{
+			return TwoSidedUid;
 		}
 
-		// Let's iterate over the Shader Nodes, the TextureSample ones more specifically,
-		// to see if have to retrieve any attributes related to the conversion of geompropvalues
+		const UInterchangeShaderGraphNode* OneSidedNode = Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(OneSidedShaderGraphNodeUid));
+		if (!OneSidedNode)
+		{
+			UE_LOG(
+				LogUsd,
+				Warning,
+				TEXT("Failed to create TwoSided material, as the UID '%s' does not point to a one-sided material!"),
+				*OneSidedShaderGraphNodeUid
+			);
+			return OneSidedShaderGraphNodeUid;
+		}
+
+		// One-sided node is already two-sided, so just return that.
+		// This can happen e.g. if the MaterialX translator internally sets the node as two-sided because the shader graph says to do that.
+		// Note that we don't have anything caring for the exact opposite: If the USD Mesh is explicitly one-sided and the MaterialX material is
+		// two-sided in this way we'll just use the two-sided material on the mesh. For now let's presume that's what the user intended, as you
+		// have to explicitly set the MaterialX material as two-sided for that
+		bool bIsTwoSided = false;
+		if (OneSidedNode->GetCustomTwoSided(bIsTwoSided) && bIsTwoSided)
+		{
+			return OneSidedShaderGraphNodeUid;
+		}
+
+		FString TwoSidedNodeName = OneSidedNode->GetDisplayLabel() + TwoSidedSuffix;
+		UInterchangeShaderGraphNode* TwoSidedNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
+
+		UInterchangeBaseNode::CopyStorage(OneSidedNode, TwoSidedNode);
+		TwoSidedNode->InitializeNode(TwoSidedUid, TwoSidedNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		TwoSidedNode->SetCustomTwoSided(true);
+		TwoSidedNode->SetCustomTwoSidedTransmission(true);
+
+		NodeContainer.AddNode(TwoSidedNode);
+		return TwoSidedUid;
+	}
+
+	// Sets on the provided MeshNode custom attributes needed to bake the provided GeomPropValue geomprops / primvars
+	// into textures, for the provided MaterialNodeUid
+	void AddPrimvarBakingAttributes(
+		UInterchangeMeshNode* MeshNode,
+		const FString& MaterialNodeUid,
+		UInterchangeBaseNodeContainer& NodeContainer,
+		const TArray<FUsdMaterialXShaderGraph::FGeomProp>& GeomPropValues
+	)
+	{
 #if WITH_EDITOR
+		using namespace UE::Interchange;
+
+		if (!MeshNode)
+		{
+			return;
+		}
+
 		// Let's iterate over the Shader Nodes, the TextureSample ones, more specifically,
 		// to see if we have to retrieve any attributes related to the conversion of geompropvalues
 		// we'll store the UID of the shader node in order to retrieve it during the baking phase (in the post factory import)
 		TArray<FString> ShaderNodesTextureSampleUIDs;
 		NodeContainer.IterateNodesOfType<UInterchangeShaderNode>(
-			[&ShaderNodesTextureSampleUIDs](const FString&, UInterchangeShaderNode* ShaderNode)
+			[&ShaderNodesTextureSampleUIDs, &MaterialNodeUid](const FString& ShaderUid, UInterchangeShaderNode* ShaderNode)
 			{
 				using namespace UE::Interchange::Materials::Standard::Nodes;
 
-				constexpr const TCHAR* GeomPropHandledAttribute = TEXT("GeomPropHandled");
+				// We only care about baking the geomprop nodes that were generated when parsing this Material, and
+				// they should always have the Uid of the material as a prefix
+				if (!ShaderUid.StartsWith(MaterialNodeUid))
+				{
+					return;
+				}
+
 				if (FString ShaderType; ShaderNode->GetCustomShaderType(ShaderType) && ShaderType == TextureSample::Name.ToString())
 				{
 					if (bool bIsGeomProp; ShaderNode->GetBooleanAttribute(::MaterialX::Attributes::GeomPropImage, bIsGeomProp) && bIsGeomProp)
 					{
-						// We only want the geomprops that were not already assigned to the mesh node
-						if (bool bGeomPropHandled; !ShaderNode->GetBooleanAttribute(GeomPropHandledAttribute, bGeomPropHandled) || !bGeomPropHandled)
-						{
-							ShaderNode->AddBooleanAttribute(GeomPropHandledAttribute, true);
-							ShaderNodesTextureSampleUIDs.Emplace(ShaderNode->GetUniqueID());
-						}
+						ShaderNodesTextureSampleUIDs.Emplace(ShaderNode->GetUniqueID());
 					}
 				}
 			}
 		);
-#endif	  // WITH_EDITOR
 
-		// Now we need to check if we have to set the slot of the mesh nodes here
-		if (TArray<FMaterialSlotMesh>* SlotMeshes = PrimPathToSlotMeshNodes.Find(MaterialUid))
+		if (GeomPropValues.Num() != ShaderNodesTextureSampleUIDs.Num())
 		{
-			if (FString* NewMaterialUID = MaterialUidToActualNodeUid.Find(MaterialUid))
-			{
-				for (const FMaterialSlotMesh& MaterialSlotMesh : *SlotMeshes)
-				{
-#if WITH_EDITOR
-					if (!GeomPropValues.IsEmpty())
-					{
-						MaterialSlotMesh.MeshNode->AddInt32Attribute(USD::Primvar::Number, GeomPropValues.Num());
-
-						for (int32 Index = 0; Index < GeomPropValues.Num(); ++Index)
-						{
-							MaterialSlotMesh.MeshNode->AddStringAttribute(USD::Primvar::Name + FString::FromInt(Index), GeomPropValues[Index].Name);
-							MaterialSlotMesh.MeshNode->AddBooleanAttribute(
-								USD::Primvar::TangentSpace + FString::FromInt(Index),
-								GeomPropValues[Index].bTangentSpace
-							);
-							MaterialSlotMesh.MeshNode->AddStringAttribute(
-								USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index),
-								ShaderNodesTextureSampleUIDs[Index]
-							);
-						}
-					}
-#endif	  // WITH_EDITOR
-					if (!MaterialSlotMesh.MeshNode->GetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID))
-					{
-						MaterialSlotMesh.MeshNode->SetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID);
-					}
-				}
-			}
+			UE_LOG(
+				LogUsd,
+				Warning,
+				TEXT("Failed to bake primvars for mesh '%s' and material '%s': Encountered %d GeomPropValues but %d geomprop shader nodes!"),
+				*MeshNode->GetUniqueID(),
+				*MaterialNodeUid,
+				GeomPropValues.Num(),
+				ShaderNodesTextureSampleUIDs.Num()
+			);
+			return;
 		}
-	};
+
+		MeshNode->AddInt32Attribute(USD::Primvar::Number, GeomPropValues.Num());
+
+		for (int32 Index = 0; Index < GeomPropValues.Num(); ++Index)
+		{
+			MeshNode->AddStringAttribute(USD::Primvar::Name + FString::FromInt(Index), GeomPropValues[Index].Name);
+			MeshNode->AddBooleanAttribute(USD::Primvar::TangentSpace + FString::FromInt(Index), GeomPropValues[Index].bTangentSpace);
+			MeshNode->AddStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index), ShaderNodesTextureSampleUIDs[Index]);
+		}
+#endif	  // WITH_EDITOR
+	}
 
 	bool UInterchangeUSDTranslatorImpl::AddMaterialXShaderGraph(
 		const UE::FUsdPrim& Prim,
@@ -1096,7 +1120,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		return false;
 	}
 
-	// We use this visitor to set UsdToUnreal::FParameterValue TVariant values onto UInterchangeShaderGraphNode.
+	// We use this visitor to set UsdToUnreal::FParameterValue TVariant values onto UInterchangeMaterialInstanceNode.
 	//
 	// For now we only set attributes meant to be parsed as material instance parameters.
 	// If/whenever we want to support generating full material shader graphs from USD, we likely don't want to just fill out inputs
@@ -1108,7 +1132,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		FMaterialInstanceParameterValueVisitor(
 			const UE::FUsdPrim& InPrim,
 			UInterchangeBaseNodeContainer& InNodeContainer,
-			UInterchangeShaderGraphNode& InMaterialNode,
+			UInterchangeMaterialInstanceNode& InMaterialNode,
 			const TMap<FString, int32>& InPrimvarToUVIndex
 		)
 			: Prim(InPrim)
@@ -1118,30 +1142,22 @@ namespace UE::InterchangeUsdTranslator::Private
 		{
 		}
 
-		static FString MakeInstanceParameterName(const FString& InParameterName)
-		{
-			return UE::Interchange::USD::AttributeIdentifierPrefix + InParameterName;
-		}
-
 		void EnableTextureForChannel(bool bEnable) const
 		{
 			using namespace UE::Interchange::USD;
 
-			MaterialNode.AddFloatAttribute(
-				MakeInstanceParameterName(UseTextureParameterPrefix + *BaseParameterName + UseTextureParameterSuffix),
-				bEnable ? 1.0f : 0.0f
-			);
+			MaterialNode.AddScalarParameterValue(UseTextureParameterPrefix + *BaseParameterName + UseTextureParameterSuffix, bEnable ? 1.0f : 0.0f);
 		}
 
 		void operator()(const float Value) const
 		{
-			MaterialNode.AddFloatAttribute(MakeInstanceParameterName(*BaseParameterName), Value);
+			MaterialNode.AddScalarParameterValue(*BaseParameterName, Value);
 			EnableTextureForChannel(false);
 		}
 
 		void operator()(const FVector& Value) const
 		{
-			MaterialNode.AddLinearColorAttribute(MakeInstanceParameterName(*BaseParameterName), FLinearColor{Value});
+			MaterialNode.AddVectorParameterValue(*BaseParameterName, FLinearColor{Value});
 			EnableTextureForChannel(false);
 		}
 
@@ -1154,8 +1170,8 @@ namespace UE::InterchangeUsdTranslator::Private
 			AddTextureNode(Prim, TextureUid, Value, NodeContainer);
 
 			// Actual texture assignment
-			MaterialNode.AddStringAttribute(	//
-				MakeInstanceParameterName(FString::Printf(TEXT("%sTexture"), **BaseParameterName)),
+			MaterialNode.AddTextureParameterValue(	  //
+				FString::Printf(TEXT("%sTexture"), **BaseParameterName),
 				TextureUid
 			);
 			EnableTextureForChannel(true);
@@ -1167,20 +1183,17 @@ namespace UE::InterchangeUsdTranslator::Private
 				Value.UVTranslation[0],
 				Value.UVTranslation[1]
 			};
-			MaterialNode.AddLinearColorAttribute(
-				MakeInstanceParameterName(FString::Printf(TEXT("%sScaleTranslation"), **BaseParameterName)),
-				ScaleAndTranslation
-			);
-			MaterialNode.AddFloatAttribute(	   //
-				MakeInstanceParameterName(FString::Printf(TEXT("%sRotation"), **BaseParameterName)),
+			MaterialNode.AddVectorParameterValue(FString::Printf(TEXT("%sScaleTranslation"), **BaseParameterName), ScaleAndTranslation);
+			MaterialNode.AddScalarParameterValue(	 //
+				FString::Printf(TEXT("%sRotation"), **BaseParameterName),
 				Value.UVRotation
 			);
 
 			// UV index
 			if (const int32* FoundIndex = PrimvarToUVIndex.Find(Value.Primvar))
 			{
-				MaterialNode.AddFloatAttribute(	   //
-					MakeInstanceParameterName(*BaseParameterName + UE::Interchange::USD::UVIndexParameterSuffix),
+				MaterialNode.AddScalarParameterValue(	 //
+					*BaseParameterName + UE::Interchange::USD::UVIndexParameterSuffix,
 					*FoundIndex
 				);
 			}
@@ -1223,39 +1236,38 @@ namespace UE::InterchangeUsdTranslator::Private
 					ComponentMask = FLinearColor{0.f, 0.f, 0.f, 1.f};
 					break;
 			}
-			MaterialNode.AddLinearColorAttribute(
-				MakeInstanceParameterName(FString::Printf(TEXT("%sTextureComponent"), **BaseParameterName)),
-				ComponentMask
-			);
+			MaterialNode.AddVectorParameterValue(FString::Printf(TEXT("%sTextureComponent"), **BaseParameterName), ComponentMask);
 		}
 
 		void operator()(const UsdToUnreal::FPrimvarReaderParameterValue& Value) const
 		{
-			MaterialNode.AddLinearColorAttribute(MakeInstanceParameterName(*BaseParameterName), FLinearColor{Value.FallbackValue});
+			MaterialNode.AddVectorParameterValue(*BaseParameterName, FLinearColor{Value.FallbackValue});
 
 			if (Value.PrimvarName == TEXT("displayColor"))
 			{
-				MaterialNode.AddFloatAttribute(MakeInstanceParameterName(TEXT("UseVertexColorForBaseColor")), 1.0f);
+				MaterialNode.AddScalarParameterValue(TEXT("UseVertexColorForBaseColor"), 1.0f);
 			}
 		}
 
 		void operator()(const bool Value) const
 		{
-			MaterialNode.AddBooleanAttribute(MakeInstanceParameterName(*BaseParameterName), static_cast<float>(Value));
+			// Actual booleans are only meant for static switches on Interchange
+			MaterialNode.AddScalarParameterValue(*BaseParameterName, static_cast<float>(Value));
 		}
 
 	public:
 		const UE::FUsdPrim& Prim;
 		UInterchangeBaseNodeContainer& NodeContainer;
-		UInterchangeShaderGraphNode& MaterialNode;
+		UInterchangeMaterialInstanceNode& MaterialNode;
 		const TMap<FString, int32>& PrimvarToUVIndex;
 		const FString* BaseParameterName = nullptr;
 	};
 
-	TArray<FString> UInterchangeUSDTranslatorImpl::AddMaterialNode(
+	FString UInterchangeUSDTranslatorImpl::AddMaterialNode(
 		const UE::FUsdPrim& Prim,
 		UInterchangeUsdTranslatorSettings* TranslatorSettings,
-		UInterchangeBaseNodeContainer& NodeContainer
+		UInterchangeBaseNodeContainer& NodeContainer,
+		bool bForceTwoSided
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeUSDTranslatorImpl::AddMaterialNode)
@@ -1273,53 +1285,48 @@ namespace UE::InterchangeUsdTranslator::Private
 			TOptional<FString> UnrealContentPath = UsdUtils::GetUnrealSurfaceOutput(Prim);
 			if (UnrealContentPath.IsSet())
 			{
-				return { UE::InterchangeUsdTranslator::Private::AddUnrealMaterialReferenceNodeIfNeeded(NodeContainer, UnrealContentPath.GetValue()) };
+				return {UE::InterchangeUsdTranslator::Private::AddUnrealMaterialReferenceNodeIfNeeded(NodeContainer, UnrealContentPath.GetValue())};
 			}
 		}
 
-		TArray<FString> MaterialUids;
-
 		FString PrimPath = Prim.GetPrimPath().GetString();
+		FString MaterialPrimName = Prim.GetName().ToString();
 		FString MaterialUid = MaterialPrefix + PrimPath;
-		FString MaterialTwoSidedUid = MaterialUid + TwoSidedSuffix;
-		FString MaterialPrimName(Prim.GetName().ToString());
-		bool bDuplicateMaterialToBeTwoSided = PrimPathToSlotMeshNodes.Contains(MaterialTwoSidedUid);
+		FString MaterialNodeName = MaterialPrimName;
 
-		MaterialUids.Emplace(MaterialUid);
-		if (bDuplicateMaterialToBeTwoSided)
+		if (bForceTwoSided)
 		{
-			MaterialUids.Emplace(MaterialTwoSidedUid);
+			MaterialUid += TwoSidedSuffix;
+			MaterialNodeName += TwoSidedSuffix;
 		}
 
-		// Check if Node already exist as a TwoSided material
-		if (const UInterchangeShaderGraphNode* Node = Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(MaterialTwoSidedUid)))
+		if (const UInterchangeMaterialInstanceNode* Node = Cast<UInterchangeMaterialInstanceNode>(NodeContainer.GetNode(MaterialUid)))
 		{
-			return MaterialUids;
-		}
-
-		// Check if Node already exist with this ID
-		if (const UInterchangeShaderGraphNode* ShaderGraphNode = Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(MaterialUid)))
-		{
-			return MaterialUids;
+			return MaterialUid;
 		}
 
 		// we only create material instances if we didn't find any MaterialX instances (including a shader graph)
 		if (TArray<FUsdMaterialXShaderGraph::FGeomProp> GeomPropValues;
 			AddMaterialXShaderGraph(Prim, TranslatorSettings, NodeContainer, GeomPropValues))
 		{
-			SetMaterialSlotDependencies(MaterialPrimName, MaterialUid, NodeContainer, GeomPropValues, true);
-			return MaterialUids;
+			FString MaterialXMaterialUid = GetMaterialXMaterialUid(MaterialPrimName, NodeContainer);
+			if (bForceTwoSided)
+			{
+				MaterialXMaterialUid = GetOrCreateTwoSidedShaderGraphNode(MaterialXMaterialUid, NodeContainer);
+			}
+
+			if (GeomPropValues.Num() > 0)
+			{
+				MaterialUidToGeomProps.Add(MaterialXMaterialUid, GeomPropValues);
+			}
+
+			return MaterialXMaterialUid;
 		}
 
-		UInterchangeShaderGraphNode* MaterialNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
-		MaterialNode->InitializeNode(MaterialUid, MaterialPrimName, EInterchangeNodeContainerType::TranslatedAsset);
-		MaterialNode->SetAssetName(MaterialPrimName);
-		MaterialNode->AddBooleanAttribute(UE::Interchange::USD::ParseMaterialIdentifier, true);
+		UInterchangeMaterialInstanceNode* MaterialNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
+		MaterialNode->InitializeNode(MaterialUid, MaterialNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		MaterialNode->SetAssetName(MaterialNodeName);
 		NodeContainer.AddNode(MaterialNode);
-
-		// Set the material instance node to the correct mesh nodes
-		MaterialUidToActualNodeUid.Add(MaterialUid, MaterialUid);
-		SetMaterialSlotDependencies(MaterialPrimName, MaterialUid, NodeContainer);
 
 		UsdToUnreal::FUsdPreviewSurfaceMaterialData MaterialData;
 		const bool bSuccess = UsdToUnreal::ConvertMaterial(Prim, MaterialData, *RenderContext.ToString());
@@ -1368,40 +1375,41 @@ namespace UE::InterchangeUsdTranslator::Private
 
 				MaterialNode->AddInt32Attribute(UE::Interchange::USD::PrimvarUVIndexAttributePrefix + Primvar, UVIndex);
 			}
+
+			// Let the pipeline know that it should process this node and handle these attributes we just added
+			if (MaterialData.PrimvarToUVIndex.Num() > 0 || MaterialData.Parameters.Num() > 0)
+			{
+				MaterialNode->AddBooleanAttribute(UE::Interchange::USD::ParseMaterialIdentifier, true);
+			}
 		}
 
-		// Find and set the relevant info so that we can pick the reference material on the pipeline
-		//
-		// TODO: Proper VT texture support (we'd need to know the texture resolution at this point, and we haven't parsed them yet...).
-		// The way it currently works on Interchange is that the factory will create a VT or nonVT version of the texture to match the
-		// material parameter slot. Since we'll currently never set the VT reference material, it essentially means it will always
-		// downgrade our VT textures to non-VT.
-		// The only exception is how we upgrade the reference material to VT in case we have any UDIM textures a few lines above,
-		// as those are trivial to check for (we don't have to actually load the textures to do it)
+		EUsdReferenceMaterialProperties Properties = EUsdReferenceMaterialProperties::None;
 		if (UsdUtils::IsMaterialTranslucent(MaterialData))
 		{
-			MaterialNode->SetCustomBlendMode(EBlendMode::BLEND_Translucent);
+			Properties |= EUsdReferenceMaterialProperties::Translucent;
+		}
+		if (bForceTwoSided)
+		{
+			Properties |= EUsdReferenceMaterialProperties::TwoSided;
 		}
 		if (bNeedsVTParent)
 		{
-			MaterialNode->AddBooleanAttribute(UE::Interchange::USD::NeedsVTParentIdentifier, true);
+			// TODO: Proper VT texture support (we'd need to know the texture resolution at this point, and we haven't parsed them yet...).
+			// The way it currently works on Interchange is that the factory will create a VT or nonVT version of the texture to match the
+			// material parameter slot. Since we'll currently never set the VT reference material, it essentially means it will always
+			// downgrade our VT textures to non-VT.
+			// The only exception is how we upgrade the reference material to VT in case we have any UDIM textures a few lines above,
+			// as those are trivial to check for (we don't have to actually load the textures to do it)
+			Properties |= EUsdReferenceMaterialProperties::VT;
 		}
 
-		// Check if we have to duplicate the material to be TwoSided
-		if (bDuplicateMaterialToBeTwoSided)
+		FSoftObjectPath ParentMaterial = UsdUnreal::MaterialUtils::GetReferencePreviewSurfaceMaterial(Properties);
+		if (ParentMaterial.IsValid())
 		{
-			FString MaterialAssetName = MaterialPrimName + TwoSidedSuffix;
-			UInterchangeShaderGraphNode* MaterialTwoSidedNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
-			UInterchangeBaseNode::CopyStorage(MaterialNode, MaterialTwoSidedNode);
-			MaterialTwoSidedNode->InitializeNode(MaterialTwoSidedUid, MaterialAssetName, EInterchangeNodeContainerType::TranslatedAsset);
-			MaterialTwoSidedNode->SetCustomTwoSided(true);
-			MaterialTwoSidedNode->SetCustomTwoSidedTransmission(true);
-			NodeContainer.AddNode(MaterialTwoSidedNode);
-
-			MaterialUidToActualNodeUid.Add(MaterialTwoSidedUid, MaterialTwoSidedUid);
-			SetMaterialSlotDependencies(MaterialAssetName, MaterialTwoSidedUid, NodeContainer);
+			MaterialNode->SetCustomParent(ParentMaterial.GetAssetPathString());
 		}
-		return MaterialUids;
+
+		return MaterialUid;
 	}
 
 	FString UInterchangeUSDTranslatorImpl::GetTextureSourcePath(const FString& TexturePathOnDisk)
@@ -1907,6 +1915,7 @@ namespace UE::InterchangeUsdTranslator::Private
 
 	FString UInterchangeUSDTranslatorImpl::AddMeshNode(
 		const UE::FUsdPrim& Prim,
+		UInterchangeUsdTranslatorSettings* TranslatorSettings,
 		UInterchangeBaseNodeContainer& NodeContainer,
 		const FTraversalInfo& Info,
 		bool bPrimitiveShape
@@ -1917,6 +1926,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		FString PrimPath = Prim.GetPrimPath().GetString();
 		FString NodeUid = (bPrimitiveShape ? PrimitiveShapePrefix : MeshPrefix) + PrimPath;
 		FString NodeName(Prim.GetName().ToString());
+
+		UE::FUsdStage Stage = Prim.GetStage();
 
 		// Check if Node already exist with this ID
 		if (const UInterchangeMeshNode* Node = Cast<UInterchangeMeshNode>(NodeContainer.GetNode(NodeUid)))
@@ -1956,7 +1967,6 @@ namespace UE::InterchangeUsdTranslator::Private
 		{
 			GeometryCacheNode->SetPayLoadKey(PrimPath, EInterchangeMeshPayLoadType::ANIMATED);
 
-			UE::FUsdStage Stage = Prim.GetStage();
 			int32 StartFrame = FMath::FloorToInt(Stage.GetStartTimeCode());
 			int32 EndFrame = FMath::CeilToInt(Stage.GetEndTimeCode());
 			UsdUtils::GetAnimatedMeshTimeCodes(Stage, PrimPath, StartFrame, EndFrame);
@@ -2044,33 +2054,26 @@ namespace UE::InterchangeUsdTranslator::Private
 				const FString& SlotName = Slot.MaterialSource;
 
 				// Get the Uid of the material instance that we'll end up assigning to this slot
-				FString MaterialInstanceUid;
-				bool bAddDirectlyAsSlotDependency = false;
+				FString MaterialUid;
 				switch (Slot.AssignmentType)
 				{
 					case UsdUtils::EPrimAssignmentType::DisplayColor:
 					{
-						bAddDirectlyAsSlotDependency = true;
-
 						// MaterialSource here is e.g. "!DisplayColor_0_1"
-						MaterialInstanceUid = AddDisplayColorMaterialInstanceNodeIfNeeded(NodeContainer, Slot);
+						MaterialUid = AddDisplayColorMaterialInstanceNodeIfNeeded(NodeContainer, Slot);
 						break;
 					}
 					case UsdUtils::EPrimAssignmentType::MaterialPrim:
 					{
-						MaterialInstanceUid = MaterialPrefix + Slot.MaterialSource;	   // This is the prim path
-						if (Slot.bMeshIsDoubleSided)
-						{
-							MaterialInstanceUid += TwoSidedSuffix;
-						}
+						// MaterialSource here is the material prim path
+						UE::FUsdPrim MaterialPrim = Stage.GetPrimAtPath(UE::FSdfPath{*Slot.MaterialSource});
+						MaterialUid = AddMaterialNode(MaterialPrim, TranslatorSettings, NodeContainer, Slot.bMeshIsDoubleSided);
 						break;
 					}
 					case UsdUtils::EPrimAssignmentType::UnrealMaterial:
 					{
-						bAddDirectlyAsSlotDependency = true;
-
 						// MaterialSource here is the content path, e.g. "/Game/MyFolder/Red.Red"
-						MaterialInstanceUid = AddUnrealMaterialReferenceNodeIfNeeded(NodeContainer, Slot.MaterialSource);
+						MaterialUid = AddUnrealMaterialReferenceNodeIfNeeded(NodeContainer, Slot.MaterialSource);
 						break;
 					}
 					default:
@@ -2080,22 +2083,11 @@ namespace UE::InterchangeUsdTranslator::Private
 					}
 				}
 
-				// If we're a DisplayColor/Unreal material, we know everything we need right now
-				if (bAddDirectlyAsSlotDependency)
+				MeshNode->SetSlotMaterialDependencyUid(SlotName, *MaterialUid);
+
+				if (TArray<FUsdMaterialXShaderGraph::FGeomProp>* FoundGeomProps = MaterialUidToGeomProps.Find(MaterialUid))
 				{
-					MeshNode->SetSlotMaterialDependencyUid(SlotName, *MaterialInstanceUid);
-				}
-				// If we found a match let's set the slot to the corresponding Material right away, as we already must have traversed this material
-				else if (FString* ActualMaterialInstanceUid = MaterialUidToActualNodeUid.Find(MaterialInstanceUid))
-				{
-					MeshNode->SetSlotMaterialDependencyUid(SlotName, *ActualMaterialInstanceUid);
-				}
-				// Otherwise, we need to wait until the material prim itself is translated, as we may need to defer to another translator
-				// (e.g. MaterialX) for the translation, which could generate an entirely different translated node we can't know about yet
-				else
-				{
-					// one material can be attached to several meshes
-					PrimPathToSlotMeshNodes.FindOrAdd(MaterialInstanceUid).Add({SlotName, MeshNode});
+					AddPrimvarBakingAttributes(MeshNode, MaterialUid, NodeContainer, *FoundGeomProps);
 				}
 			}
 		}
@@ -3295,11 +3287,11 @@ namespace UE::InterchangeUsdTranslator::Private
 		TArray<FString> AssetNodeUids;
 		if (Prim.IsA(TEXT("Material")))
 		{
-			AssetNodeUids = TranslatorImpl.AddMaterialNode(Prim, TranslatorSettings, NodeContainer);
+			AssetNodeUids = {TranslatorImpl.AddMaterialNode(Prim, TranslatorSettings, NodeContainer)};
 		}
 		else if (Prim.IsA(TEXT("Mesh")))
 		{
-			AssetNodeUids = {TranslatorImpl.AddMeshNode(Prim, NodeContainer, Info)};
+			AssetNodeUids = {TranslatorImpl.AddMeshNode(Prim, TranslatorSettings, NodeContainer, Info)};
 		}
 		else if (Prim.IsA(TEXT("Camera")))
 		{
@@ -3315,7 +3307,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			// Volumes are also not currently supported.
 
 			constexpr bool bPrimitiveShape_True = true;
-			AssetNodeUids = {TranslatorImpl.AddMeshNode(Prim, NodeContainer, Info, bPrimitiveShape_True)};
+			AssetNodeUids = {TranslatorImpl.AddMeshNode(Prim, TranslatorSettings, NodeContainer, Info, bPrimitiveShape_True)};
 		}
 		else if (Prim.IsA(TEXT("Volume")))
 		{

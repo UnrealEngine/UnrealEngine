@@ -6,6 +6,7 @@
 #include "InterchangeManager.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialFactoryNode.h"
+#include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
@@ -211,240 +212,64 @@ namespace UE::InterchangeUsdPipeline::Private
 		);
 	}
 
-	// Resolves which should be the parent material for NewFactoryNode and sets it
-	void SetCustomParentMaterial(const UInterchangeShaderGraphNode& ShaderGraphNode, UInterchangeMaterialInstanceFactoryNode& NewFactoryNode)
+	// Moves our primvar-compatible custom attributes from our flagged material instance translated nodes to the
+	// corresponding factory nodes.
+	//
+	// Must run before ProcessMeshNodes(), as it will use these attributes
+	void MoveCustomAttributesToMaterialFactoryNodes(UInterchangeBaseNodeContainer& NodeContainer)
 	{
-		using namespace UsdUnreal::MaterialUtils;
-
-		// Priority 1) Explicitly set parent material
-		//
-		// This can be from an UnrealMaterial or from anything the user may have manually set
-		// TODO: Maybe use this to handle UnrealMaterials?
-		if (FString ParentMaterialPath;
-			ShaderGraphNode.GetStringAttribute(UE::Interchange::USD::ParentMaterialIdentifier, ParentMaterialPath) && !ParentMaterialPath.IsEmpty())
-		{
-			NewFactoryNode.SetCustomParent(ParentMaterialPath);
-			return;
-		}
-
-		// Priority 2) DisplayColor material
-		//
-		// This is usually a lower priority, but we explicitly flag these so it's easy to check for them
-		if (FString DisplayColorDesc;
-			ShaderGraphNode.GetStringAttribute(UE::Interchange::USD::DisplayColorDescIdentifier, DisplayColorDesc) && !DisplayColorDesc.IsEmpty())
-		{
-			TOptional<FDisplayColorMaterial> ParsedMat = FDisplayColorMaterial::FromString(DisplayColorDesc);
-			if (ParsedMat.IsSet())
+		NodeContainer.IterateNodesOfType<UInterchangeMaterialInstanceFactoryNode>(
+			[&NodeContainer](const FString& NodeUid, UInterchangeMaterialInstanceFactoryNode* FactoryNode)
 			{
-				if (const FSoftObjectPath* ParentMaterialPath = GetReferenceMaterialPath(ParsedMat.GetValue()))
+				TArray<FString> TargetNodeUids;
+				FactoryNode->GetTargetNodeUids(TargetNodeUids);
+
+				for (const FString& TargetNodeUid : TargetNodeUids)
 				{
-					NewFactoryNode.SetCustomParent(ParentMaterialPath->GetAssetPathString());
-					return;
-				}
-			}
-		}
+					const UInterchangeMaterialInstanceNode* TranslatedNode = Cast<UInterchangeMaterialInstanceNode>(
+						NodeContainer.GetNode(TargetNodeUid)
+					);
 
-		// Priority 3) UsdPreviewSurface material
-		{
-			EUsdReferenceMaterialProperties Properties = EUsdReferenceMaterialProperties::None;
+					if (!TranslatedNode)
+					{
+						continue;
+					}
 
-			// Translucent
-			int BlendMode = EBlendMode::BLEND_Opaque;
-			if (ShaderGraphNode.GetCustomBlendMode(BlendMode) && BlendMode == EBlendMode::BLEND_Translucent)
-			{
-				Properties |= EUsdReferenceMaterialProperties::Translucent;
-			}
+					// We explicitly flag the material nodes to parse with this attribute
+					bool bParse;
+					if (!TranslatedNode->GetBooleanAttribute(*UE::Interchange::USD::ParseMaterialIdentifier, bParse) || !bParse)
+					{
+						continue;
+					}
 
-			// TwoSided
-			// TODO: Actually set this somewhere
-			bool bTwoSided = false;
-			if (ShaderGraphNode.GetCustomTwoSided(bTwoSided) && bTwoSided)
-			{
-				Properties |= EUsdReferenceMaterialProperties::TwoSided;
-			}
+					TArray<UE::Interchange::FAttributeKey> AllAttributeKeys;
+					TranslatedNode->GetAttributeKeys(AllAttributeKeys);
 
-			// VT
-			bool bNeedsVT = false;
-			if (ShaderGraphNode.GetBooleanAttribute(UE::Interchange::USD::NeedsVTParentIdentifier, bNeedsVT) && bNeedsVT)
-			{
-				Properties |= EUsdReferenceMaterialProperties::VT;
-			}
+					for (const UE::Interchange::FAttributeKey& AttributeKey : AllAttributeKeys)
+					{
+						const FString AttributeKeyString = AttributeKey.ToString();
 
-			FSoftObjectPath ParentMaterial = GetReferencePreviewSurfaceMaterial(Properties);
-			if (ParentMaterial.IsValid())
-			{
-				NewFactoryNode.SetCustomParent(ParentMaterial.GetAssetPathString());
-				return;
-			}
-		}
-	}
-
-	// Creates a new material instance factory node and fills it in with the parameter/parent material path
-	// stored as base translated node attributes on the provided ShaderGraphNode
-	UInterchangeMaterialInstanceFactoryNode* BuildMaterialInstance(
-		UInterchangeBaseNodeContainer& NodeContainer,
-		const UInterchangeShaderGraphNode& ShaderGraphNode
-	)
-	{
-		const FString ShaderGraphNodeUid = ShaderGraphNode.GetUniqueID();
-		FString MaterialFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderGraphNodeUid);
-		FString MaterialFactoryNodeName = ShaderGraphNode.GetDisplayLabel();
-
-		UInterchangeMaterialInstanceFactoryNode* NewFactoryNode = NewObject<UInterchangeMaterialInstanceFactoryNode>(&NodeContainer);
-		NewFactoryNode->InitializeNode(MaterialFactoryNodeUid, MaterialFactoryNodeName, EInterchangeNodeContainerType::FactoryData);
-		NewFactoryNode->AddTargetNodeUid(ShaderGraphNodeUid);
-
-		const bool bAddSourceNodeName = false;
-		UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(&ShaderGraphNode, NewFactoryNode, bAddSourceNodeName);
-
-		SetCustomParentMaterial(ShaderGraphNode, *NewFactoryNode);
-
-		// Pick material instance class
-		{
-			UInterchangeEditorUtilitiesBase* EditorUtilities = UInterchangeManager::GetInterchangeManager().GetEditorUtilities();
-			const UClass* MaterialClass = (EditorUtilities && EditorUtilities->IsRuntimeOrPIE()) ? UMaterialInstanceDynamic::StaticClass()
-																								 : UMaterialInstanceConstant::StaticClass();
-			NewFactoryNode->SetCustomInstanceClassName(MaterialClass->GetPathName());
-		}
-
-		// Move material attributes to the factory nodes
-		TArray<UE::Interchange::FAttributeKey> AllAttributeKeys;
-		ShaderGraphNode.GetAttributeKeys(AllAttributeKeys);
-		for (const UE::Interchange::FAttributeKey& AttributeKey : AllAttributeKeys)
-		{
-			const FString AttributeKeyString = AttributeKey.ToString();
-
-			// It's a regular material attribute
-			if (AttributeKeyString.Contains(UE::Interchange::USD::AttributeIdentifierPrefix))
-			{
-				const FString CleanAttributeKey = AttributeKeyString.Replace(	 //
-					*UE::Interchange::USD::AttributeIdentifierPrefix,
-					TEXT(""),
-					ESearchCase::CaseSensitive
-				);
-				const FString StandardParameterName = UInterchangeShaderPortsAPI::MakeInputValueKey(CleanAttributeKey);
-
-				const UE::Interchange::EAttributeTypes AttributeType = ShaderGraphNode.GetAttributeType(AttributeKey);
-				switch (AttributeType)
-				{
-					case UE::Interchange::EAttributeTypes::Bool:
-						if (bool Value; ShaderGraphNode.GetBooleanAttribute(AttributeKey.Key, Value))
+						// It's another attribute related to primvar-compatible materials, just move it over to the factory node as-is
+						if (AttributeKeyString.StartsWith(UE::Interchange::USD::ParameterToPrimvarAttributePrefix))
 						{
-							NewFactoryNode->AddBooleanAttribute(StandardParameterName, Value);
+							FString AttributeValue;
+							if (TranslatedNode->GetStringAttribute(AttributeKey.Key, AttributeValue))
+							{
+								FactoryNode->AddStringAttribute(AttributeKeyString, AttributeValue);
+							}
 						}
-						break;
-					case UE::Interchange::EAttributeTypes::Float:
-						if (float Value; ShaderGraphNode.GetFloatAttribute(AttributeKey.Key, Value))
+						else if (AttributeKeyString.StartsWith(UE::Interchange::USD::PrimvarUVIndexAttributePrefix))
 						{
-							NewFactoryNode->AddFloatAttribute(StandardParameterName, Value);
+							int32 AttributeValue;
+							if (TranslatedNode->GetInt32Attribute(AttributeKey.Key, AttributeValue))
+							{
+								FactoryNode->AddInt32Attribute(AttributeKeyString, AttributeValue);
+							}
 						}
-						break;
-					case UE::Interchange::EAttributeTypes::LinearColor:
-						if (FLinearColor Value; ShaderGraphNode.GetLinearColorAttribute(AttributeKey.Key, Value))
-						{
-							NewFactoryNode->AddLinearColorAttribute(StandardParameterName, Value);
-						}
-						break;
-					case UE::Interchange::EAttributeTypes::String:
-						if (FString TextureTranslatedNodeUid; ShaderGraphNode.GetStringAttribute(AttributeKey.Key, TextureTranslatedNodeUid))
-						{
-							// We only use string attributes for textures for now
-							FString FactoryTextureUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TextureTranslatedNodeUid);
-
-							NewFactoryNode->AddStringAttribute(StandardParameterName, FactoryTextureUid);
-							NewFactoryNode->AddFactoryDependencyUid(FactoryTextureUid);
-						}
-						break;
-					default:
-						break;
+					}
 				}
 			}
-			// It's another attribute related to primvar-compatible materials, just move it over to the factory node as-is
-			else if (AttributeKeyString.StartsWith(UE::Interchange::USD::ParameterToPrimvarAttributePrefix))
-			{
-				FString AttributeValue;
-				if (ShaderGraphNode.GetStringAttribute(AttributeKey.Key, AttributeValue))
-				{
-					NewFactoryNode->AddStringAttribute(AttributeKeyString, AttributeValue);
-				}
-			}
-			else if (AttributeKeyString.StartsWith(UE::Interchange::USD::PrimvarUVIndexAttributePrefix))
-			{
-				int32 AttributeValue;
-				if (ShaderGraphNode.GetInt32Attribute(AttributeKey.Key, AttributeValue))
-				{
-					NewFactoryNode->AddInt32Attribute(AttributeKeyString, AttributeValue);
-				}
-			}
-		}
-
-		return NewFactoryNode;
-	}
-
-	// Replaces dummy material instance factory nodes with new nodes where we properly fill in the
-	// material parameters and parent materials.
-	//
-	// We always translate the USD materials into UInterchangeShaderGraphNode (as opposed to directly
-	// UInterchangeMaterialInstanceNode) and fill in all parameters as base translated node attributes,
-	// in order to defer to the UInterchangeGenericMaterialPipeline (or other pipelines) whether to emit
-	// new material graphs or material instances.
-	//
-	// Here, we will likely run *after* UInterchangeGenericMaterialPipeline, which means is will already have
-	// converted our UInterchangeShaderGraphNodes into either material or material instance factory nodes,
-	// according to its "MaterialImport" option.
-	//
-	// If MaterialImport is set to "ImportAsMaterialInstances" however, UInterchangeGenericMaterialPipeline
-	// will not convert our base translated node attributes into the factory node like we need it to.
-	// This is what this function aims to repair: It will go over any of these broken material instance factory
-	// nodes, and replace them with new nodes that have the correct material info extracted from the
-	// corresponding ("target") UInterchangeShaderGraphNode base node attributes. It is also in charge of
-	// picking the correct parent material for these nodes, according to all the info added to the shader graph
-	// nodes.
-	//
-	// Note: This is all for the material instance code path. Unfortunately the full material graph code path
-	// won't work either, as we don't emit the shader graph translated node data from the USD translator just yet.
-	// We will likely want to support arbitrary shader graph generation for that though, which may come at a
-	// later point
-	void RepairMaterialInstanceFactoryNodes(UInterchangeBaseNodeContainer& NodeContainer)
-	{
-		TMap<FString, const UInterchangeShaderGraphNode*> MaterialFactoryNodeUidsToShaderGraphNodes;
-
-		auto CollectNodes =
-			[&NodeContainer, &MaterialFactoryNodeUidsToShaderGraphNodes](const FString& NodeUid, UInterchangeMaterialInstanceFactoryNode* FactoryNode)
-		{
-			TArray<FString> TargetNodeUids;
-			FactoryNode->GetTargetNodeUids(TargetNodeUids);
-
-			for (const FString& TargetNodeUid : TargetNodeUids)
-			{
-				const UInterchangeShaderGraphNode* ShaderGraphNode = Cast<UInterchangeShaderGraphNode>(NodeContainer.GetNode(TargetNodeUid));
-				if (!ShaderGraphNode)
-				{
-					continue;
-				}
-
-				// We explicitly flag our shader graph nodes with this attribute
-				bool bParse;
-				if (ShaderGraphNode->GetBooleanAttribute(*UE::Interchange::USD::ParseMaterialIdentifier, bParse) && bParse)
-				{
-					MaterialFactoryNodeUidsToShaderGraphNodes.Add(NodeUid, ShaderGraphNode);
-					break;
-				}
-			}
-		};
-		NodeContainer.IterateNodesOfType<UInterchangeMaterialInstanceFactoryNode>(CollectNodes);
-
-		for (const TPair<FString, const UInterchangeShaderGraphNode*>& Pair : MaterialFactoryNodeUidsToShaderGraphNodes)
-		{
-			const FString& FactoryNodeUid = Pair.Key;
-			const UInterchangeShaderGraphNode* ShaderGraphNode = Pair.Value;
-
-			UInterchangeMaterialInstanceFactoryNode* NewFactoryNode = BuildMaterialInstance(NodeContainer, *ShaderGraphNode);
-			if (NewFactoryNode)
-			{
-				NodeContainer.ReplaceNode(FactoryNodeUid, NewFactoryNode);
-			}
-		}
+		);
 	}
 
 	// Move custom attribute info from first volume nodes into corresponding factory nodes.
@@ -1474,7 +1299,7 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 
 	DisableNodesBasedOnGeometryPurpose(*NodeContainer, (EUsdPurpose)GeometryPurpose);
 
-	RepairMaterialInstanceFactoryNodes(*NodeContainer);
+	MoveCustomAttributesToMaterialFactoryNodes(*NodeContainer);
 
 	ProcessVolumeNodes(*NodeContainer);
 

@@ -11,9 +11,6 @@ namespace UE::Interchange::USD
 	// Name of a custom attribute added to translated nodes to contain their geometry purpose (proxy, render, guide, etc.)
 	const FString GeometryPurposeIdentifier = TEXT("USD_Geometry_Purpose");
 
-	// Prefix for custom attributes that describe material instance parameters
-	const FString AttributeIdentifierPrefix = TEXT("USD_MI_Attribute_");
-
 	// Prefixes we use to stash some primvar mapping information as custom attributes on mesh / material nodes, so that
 	// the USD Pipeline can produce primvar-compatible materials
 	const FString PrimvarUVIndexAttributePrefix = TEXT("USD_PrimvarUVIndex_");
@@ -28,23 +25,9 @@ namespace UE::Interchange::USD
 	const FString UseTextureParameterSuffix = TEXT("Texture");
 	const FString UVIndexParameterSuffix = TEXT("UVIndex");
 
-	// Flag indicating whether we should parse a UInterchangeShaderGraphNode on the InterchangeUSDPipeline
+	// Flag indicating whether we should parse a UInterchangeShaderGraphNode on the InterchangeUSDPipeline.
+	// This is now only used for the compatible primvar code
 	const FString ParseMaterialIdentifier = TEXT("USD_MI_ParseMaterial");
-
-	// Means we should pick this material to use as parent material, regardless of what else is provided
-	// (NeedsVTParent, DisplayColor, etc.)
-	const FString ParentMaterialIdentifier = TEXT("USD_MI_Parent");
-
-	// Means that we should use a display color material parent for this material, according to the
-	// value provided in this attribute
-	const FString DisplayColorDescIdentifier = TEXT("USD_MI_DisplayColorDescription");
-
-	// Means that if we were to pick one of the UsdPreviewSurface parent materials for this material
-	// translated node, we should pick the "VT" variant of that material.
-	//
-	// Note: To indicate TwoSided/Translucent we use the CustomTwoSided/BlendMode standard UInterchangeShaderGraphNode
-	// attributes.
-	const FString NeedsVTParentIdentifier = TEXT("USD_MI_NeedsVTParent");
 
 	// Used for volumetric material parameters, whenever we assign an SVT to a material as a fallback due
 	// to it's field name only
