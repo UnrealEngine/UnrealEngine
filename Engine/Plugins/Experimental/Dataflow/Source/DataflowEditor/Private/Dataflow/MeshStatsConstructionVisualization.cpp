@@ -16,7 +16,7 @@ namespace UE::Dataflow
 
 	void FMeshStatsConstructionVisualization::ExtendViewportShowMenu(const TSharedPtr<FDataflowConstructionViewportClient>& ViewportClient, FMenuBuilder& MenuBuilder)
 	{
-		MenuBuilder.BeginSection(TEXT("MeshStatsVisualization"), LOCTEXT("MeshStatsVisualizationSectionName", "Mesh"));
+		MenuBuilder.BeginSection(TEXT("MeshStatsVisualization"), LOCTEXT("MeshStatsVisualizationSectionName", "Mesh Stats"));
 		{
 			const FUIAction MeshStatsToggleAction(
 				FExecuteAction::CreateLambda([this, ViewportClient]()
