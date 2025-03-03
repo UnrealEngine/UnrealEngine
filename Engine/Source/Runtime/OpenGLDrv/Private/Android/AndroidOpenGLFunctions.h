@@ -66,6 +66,10 @@ namespace GLFuncPointers
 	extern PFNGLOBJECTPTRLABELKHRPROC		glObjectPtrLabelKHR;
 	extern PFNGLGETOBJECTPTRLABELKHRPROC	glGetObjectPtrLabelKHR;
 
+	// GL_EXT_disjoint_timer_query
+	extern PFNGLQUERYCOUNTEREXTPROC         glQueryCounterEXT;
+	extern PFNGLGETQUERYOBJECTUI64VEXTPROC  glGetQueryObjectui64vEXT;
+
 	// ES 3.2
 	extern PFNGLTEXBUFFEREXTPROC				glTexBufferEXT;
 	extern PFNGLTEXBUFFERRANGEEXTPROC			glTexBufferRangeEXT;

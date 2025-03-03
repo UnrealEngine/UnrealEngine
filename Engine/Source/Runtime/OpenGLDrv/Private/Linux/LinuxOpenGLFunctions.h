@@ -342,7 +342,8 @@
 	EnumMacro(PFNGLGETPROGRAMPIPELINEIVPROC, glGetProgramPipelineiv)\
 	EnumMacro(PFNGLVALIDATEPROGRAMPIPELINEPROC, glValidateProgramPipeline)\
 	EnumMacro(PFNGLGETPROGRAMPIPELINEINFOLOGPROC, glGetProgramPipelineInfoLog)\
-	EnumMacro(PFNGLISPROGRAMPIPELINEPROC, glIsProgramPipeline)
+	EnumMacro(PFNGLISPROGRAMPIPELINEPROC, glIsProgramPipeline)\
+	EnumMacro(PFNGLGETINTEGER64VPROC, glGetInteger64v)
 
 /** List of all OpenGL entry points. */
 #define ENUM_GL_ENTRYPOINTS_ALL(EnumMacro) \

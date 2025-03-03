@@ -140,7 +140,6 @@ void FOpenGLRenderQuery::Begin()
 	switch(Type)
 	{
 	default:
-	case EType::Timestamp:
 		checkNoEntry();
 		break;
 
@@ -153,13 +152,15 @@ void FOpenGLRenderQuery::Begin()
 		);
 		break;
 
+#if RHI_NEW_GPU_PROFILER == 0
 	case EType::Disjoint:
 		FOpenGL::BeginQuery(UGL_TIME_ELAPSED, Resource);
 		break;
+#endif
 	};
 }
 
-void FOpenGLRenderQuery::End()
+void FOpenGLRenderQuery::End(uint64* InTarget)
 {
 	VERIFY_GL_SCOPE();
 	AcquireGlQuery();
@@ -180,21 +181,34 @@ void FOpenGLRenderQuery::End()
 		FOpenGL::QueryTimestampCounter(Resource);
 		break;
 
+#if RHI_NEW_GPU_PROFILER
+	case EType::Profiler:
+		FOpenGL::QueryTimestampCounter(Resource);
+		break;
+#else
 	case EType::Disjoint:
 		FOpenGL::EndQuery(UGL_TIME_ELAPSED);
 		break;
+#endif
 	}
 
 	BOPCounter++;
 
+	Target = InTarget;
+
 	Link();
+}
+
+bool FOpenGLRenderQuery::IsCached()
+{
+	return BOPCounter == LastCachedBOPCounter.load(std::memory_order_relaxed);
 }
 
 bool FOpenGLRenderQuery::CacheResult(bool bWait)
 {
 	VERIFY_GL_SCOPE();
 
-	if (BOPCounter == LastCachedBOPCounter.load(std::memory_order_relaxed))
+	if (IsCached())
 	{
 		// Value has been cached and no newer query operation has started.
 		check(!IsLinked());
@@ -241,6 +255,39 @@ bool FOpenGLRenderQuery::CacheResult(bool bWait)
 		}
 		break;
 
+#if RHI_NEW_GPU_PROFILER
+	case EType::Profiler:
+		{
+			FOpenGLDynamicRHI& RHI = FOpenGLDynamicRHI::Get();
+
+			// TimerQueryDisjoint is a one-shot state in the driver, it is not pipelined.
+			// If it returns true, all timers we've submitted after this timer but haven't
+			// yet resolved should be discarded for having invalid data.
+			if (FOpenGL::TimerQueryDisjoint())
+			{
+				for (FOpenGLRenderQuery* Other = this; Other; Other = Other->Next)
+				{
+					if (Other->Type == EType::Profiler)
+					{
+						Other->SetResult(RHI.Profiler.ResolveQuery(0, Other->Target, true));
+
+						// Return the query to the pool
+						RHI.Profiler.QueryPool.Push(Other);
+					}
+				}
+			}
+			else
+			{
+				GLuint64 Value;
+				FOpenGL::GetQueryObject(Resource, FOpenGL::QM_Result, &Value);
+				SetResult(RHI.Profiler.ResolveQuery(Value, Target, false));
+
+				// Return the query to the pool
+				RHI.Profiler.QueryPool.Push(this);
+			}
+		}
+		break;
+#else
 	case EType::Disjoint:
 		{
 			// TimerQueryDisjoint is a one-shot state in the driver, it is not pipelined.
@@ -266,6 +313,7 @@ bool FOpenGLRenderQuery::CacheResult(bool bWait)
 			}
 		}
 		break;
+#endif
 	}
 
 	return true;
@@ -273,6 +321,12 @@ bool FOpenGLRenderQuery::CacheResult(bool bWait)
 
 void FOpenGLRenderQuery::SetResult(uint64 Value)
 {
+	if (Target)
+	{
+		*Target = Value;
+		Target = nullptr;
+	}
+
 	Result = Value;
 	ReleaseGlQuery();
 
@@ -321,12 +375,17 @@ bool FOpenGLRenderQuery_RHI::GetResult(bool bWait, uint64& OutResult)
 	return true;
 }
 
-void FOpenGLRenderQuery::PollQueryResults()
+bool FOpenGLRenderQuery::PollQueryResults(FOpenGLRenderQuery* TargetQuery)
 {
 	if (!PlatformOpenGLThreadHasRenderingContext())
 	{
 		// Don't poll queries if this thread doesn't own the GL context.
-		return;
+		return false;
+	}
+
+	if (TargetQuery && TargetQuery->IsCached())
+	{
+		return true;
 	}
 
 	if (ActiveQueries.First)
@@ -335,11 +394,22 @@ void FOpenGLRenderQuery::PollQueryResults()
 
 		do
 		{
-			if (!ActiveQueries.First->CacheResult(/*bWait = */ false))
-				break;
+			FOpenGLRenderQuery* Current = ActiveQueries.First;
+			if (!Current->CacheResult(/*bWait = */ false))
+			{
+				// Not complete yet
+				return false;
+			}
+
+			if (Current == TargetQuery)
+			{
+				return true;
+			}
 		}
 		while (ActiveQueries.First);
 	}
+
+	return TargetQuery == nullptr;
 }
 
 void FOpenGLRenderQuery::Cleanup()

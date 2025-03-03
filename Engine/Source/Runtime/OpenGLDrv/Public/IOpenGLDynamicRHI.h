@@ -20,7 +20,7 @@ struct IOpenGLDynamicRHI : public FDynamicRHIPSOFallback
 
 	virtual GLuint RHIGetResource(FRHITexture* InTexture) const = 0;
 	virtual bool RHIIsValidTexture(GLuint InTexture) const = 0;
-	virtual void RHISetExternalGPUTime(uint32 InExternalGPUTime) = 0;
+	virtual void RHISetExternalGPUTime(uint64 InExternalGPUTime) = 0;
 
 	virtual void RHIGenerateMips(FRHITexture* Texture) = 0;
 

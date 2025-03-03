@@ -97,9 +97,9 @@ namespace AndroidGL
 	{
 		const double GPUTimeInSeconds = (double)gpu_time_ns / 1000000000.0;
 
-		GGPUFrameTime = GPUTimeInSeconds / FPlatformTime::GetSecondsPerCycle64();
+		uint64 Cycles = GPUTimeInSeconds / FPlatformTime::GetSecondsPerCycle64();
 
-		GetDynamicRHI<FOpenGLDynamicRHI>()->RHISetExternalGPUTime(GGPUFrameTime);
+		GetDynamicRHI<FOpenGLDynamicRHI>()->RHISetExternalGPUTime(Cycles);
 	}
 
 	void SetSwappyPostWaitCallback()

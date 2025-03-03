@@ -272,7 +272,7 @@ public:
 	virtual FTextureRHIRef RHICreateTextureCubeFromResource(EPixelFormat Format, uint32 Size, bool bArray, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, uint32 NumSamplesTileMem, const FClearValueBinding& ClearValueBinding, GLuint Resource, ETextureCreateFlags Flags) final override;
 	virtual GLuint RHIGetResource(FRHITexture* InTexture) const final override;
 	virtual bool RHIIsValidTexture(GLuint InTexture) const final override;
-	virtual void RHISetExternalGPUTime(uint32 InExternalGPUTime) final override;
+	virtual void RHISetExternalGPUTime(uint64 InExternalGPUTime) final override;
 
 #if PLATFORM_ANDROID
 	virtual EGLDisplay RHIGetEGLDisplay() const final override;
@@ -694,7 +694,23 @@ private:
 	/** Underlying platform-specific data */
 	struct FPlatformOpenGLDevice* PlatformDevice = nullptr;
 
-#if (RHI_NEW_GPU_PROFILER == 0)
+#if RHI_NEW_GPU_PROFILER
+
+	friend class FOpenGLRenderQuery;
+
+	FOpenGLProfiler Profiler;
+	
+	void FlushProfilerStats()
+	{
+		// Flush accumulated draw stats
+		if (Profiler.bEnabled && StatEvent)
+		{
+			Profiler.EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FStats>() = StatEvent;
+			StatEvent = {};
+		}
+	}
+
+#else
 
 	TOptional<FOpenGLGPUProfiler> GPUProfilingData;
 	friend FOpenGLGPUProfiler;

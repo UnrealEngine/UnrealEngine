@@ -1132,6 +1132,67 @@ public:
 	uint8 const bMultisampleRenderbuffer : 1;
 };
 
+#if RHI_NEW_GPU_PROFILER
+
+struct FOpenGLProfiler
+{
+	struct FCalibration
+	{
+		// FPlatformTime::Cycles64()
+		int64 CPUTimestamp = 0;
+		int64 CPUFrequency = 0;
+
+		// The GL timestamp as queried directly from the driver by the CPU
+		int64 GLTimestamp = 0;
+
+		// Frequency of the GLTimestamp clock
+		static constexpr int64 GLFrequency = 1'000'000'000; // one tick per nanosecond
+	};
+
+	struct FFrame
+	{
+		UE::RHI::GPUProfiler::FEventStream EventStream;
+		FCalibration Calibration;
+
+		class FOpenGLRenderQuery* EndWorkQuery = nullptr;
+		UE::RHI::GPUProfiler::FEvent::FFrameBoundary* FrameBoundaryEvent = nullptr;
+
+		// True if this frame contained any timestamp queries which the driver flagged as disjoint. 
+		// If this happens, we discard all the timestamp events from this frame, leaving only the 
+		// frame boundary, since the timing will be unreliable.
+		bool bDisjoint = false;
+
+		FFrame(FOpenGLProfiler& Profiler);
+	};
+
+	bool bEnabled = false;
+
+	TUniquePtr<FFrame> Current;
+	TQueue<TUniquePtr<FFrame>> Pending;
+
+	TArray<FOpenGLRenderQuery*> QueryPool;
+
+	TOptional<uint32> ExternalGPUTime;
+
+	FOpenGLRenderQuery* GetQuery();
+	FOpenGLRenderQuery* InsertQuery(uint64* Target);
+
+	uint64 ResolveQuery(uint64 Value, uint64* Target, bool bDisjoint);
+
+	void Setup();
+	void Shutdown();
+
+	void EndFrame(FDynamicRHI::FRHIEndFrameArgs const& Args);
+
+	template <typename TEventType, typename... TArgs>
+	TEventType& EmplaceEvent(TArgs&&... Args)
+	{
+		return Current->EventStream.Emplace<TEventType>(Forward<TArgs>(Args)...);
+	}
+};
+
+#endif
+
 class FOpenGLRenderQuery
 {
 public:
@@ -1139,12 +1200,18 @@ public:
 	{
 		Timestamp,
 		Occlusion,
+	#if RHI_NEW_GPU_PROFILER
+		Profiler,
+	#else
 		Disjoint,
+	#endif
 
 		Num
 	};
 
+#if RHI_NEW_GPU_PROFILER == 0
 	static constexpr uint64 InvalidDisjointMask = 0x8000000000000000;
+#endif
 
 private:
 	// Render queries that should be polled by the RHI thread.
@@ -1169,8 +1236,11 @@ private:
 	/** The query resource. */
 	GLuint Resource = 0;
 
+	// Additional data used for profiler timestamps
+	uint64* Target = nullptr;
+
 protected:
-	EType const Type : 2;
+	EType const Type;
 
 	std::atomic<uint8> LastCachedBOPCounter = 0;
 	uint8 BOPCounter = 0;
@@ -1189,7 +1259,7 @@ public:
 	bool IsLinked() const { return Prev != nullptr; }
 
 	void Begin();
-	void End();
+	void End(uint64* InTarget = nullptr);
 
 	uint64 GetResult() const
 	{
@@ -1198,7 +1268,7 @@ public:
 
 	bool CacheResult(bool bWait);
 
-	static void PollQueryResults();
+	static bool PollQueryResults(FOpenGLRenderQuery* TargetQuery = nullptr);
 	static void Cleanup();
 
 private:
@@ -1206,6 +1276,8 @@ private:
 	void Unlink();
 
 	void SetResult(uint64 Value);
+
+	bool IsCached();
 };
 
 class FOpenGLRenderQuery_RHI : public FRHIRenderQuery, public FOpenGLRenderQuery

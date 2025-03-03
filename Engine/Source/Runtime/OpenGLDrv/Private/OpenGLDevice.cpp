@@ -92,7 +92,9 @@ extern void BeginFrame_VertexBufferCleanup();
 
 void FOpenGLDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
-#if (RHI_NEW_GPU_PROFILER == 0)
+#if RHI_NEW_GPU_PROFILER
+	Profiler.EndFrame(Args);
+#else
 	GPUProfilingData->EndFrame();
 #endif
 
@@ -1339,6 +1341,10 @@ void FOpenGLDynamicRHI::Init()
 	// Flush here since we might be switching to a different context/thread for rendering
 	FOpenGL::Flush();
 
+#if RHI_NEW_GPU_PROFILER
+	Profiler.Setup();
+#endif
+
 	FHardwareInfo::RegisterHardwareInfo( NAME_RHI, TEXT( "OpenGL" ) );
 
 	FRenderResource::InitPreRHIResources();
@@ -1349,6 +1355,9 @@ void FOpenGLDynamicRHI::Shutdown()
 {
 	check(IsInGameThread() && IsInRenderingThread()); // require that the render thread has been shut down
 
+#if RHI_NEW_GPU_PROFILER
+	Profiler.Shutdown();
+#endif
 	Cleanup();
 
 	FOpenGLRenderQuery::Cleanup();
@@ -1442,3 +1451,213 @@ bool FOpenGLDynamicRHIModule::IsSupported()
 {
 	return true;
 }
+
+#if RHI_NEW_GPU_PROFILER
+
+FOpenGLRenderQuery* FOpenGLProfiler::GetQuery()
+{
+	if (QueryPool.IsEmpty())
+	{
+		return new FOpenGLRenderQuery(FOpenGLRenderQuery::EType::Profiler);
+	}
+	else
+	{
+		return QueryPool.Pop();
+	}
+}
+
+FOpenGLRenderQuery* FOpenGLProfiler::InsertQuery(uint64* Target)
+{
+	check(bEnabled);
+
+	// Temporarily store the current frame pointer in the Target.
+	// We retrieve this later when resolving the query.
+	*Target = reinterpret_cast<uint64>(Current.Get());
+
+	FOpenGLRenderQuery* Query = GetQuery();
+	Query->End(Target);
+	return Query;
+}
+
+FOpenGLProfiler::FFrame::FFrame(FOpenGLProfiler& Profiler)
+	: EventStream(UE::RHI::GPUProfiler::FQueue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0))
+{
+	if (Profiler.bEnabled)
+	{
+		glGetInteger64v(GL_TIMESTAMP_EXT, (GLint64*)&Calibration.GLTimestamp);
+		Calibration.CPUTimestamp = FPlatformTime::Cycles64();
+		Calibration.CPUFrequency = uint64(1.0 / FPlatformTime::GetSecondsPerCycle64());
+	}
+}
+
+void FOpenGLProfiler::Setup()
+{
+	bEnabled = false;
+
+	if (!FOpenGL::SupportsDisjointTimeQueries())
+	{
+		UE_LOG(LogOpenGL, Warning, TEXT("OpenGL RHI profiler not supported."));
+	}
+	else
+	{
+		// Test for the correctness of the GL timestamp functions.
+		// On some devices, the values reported by the GPU queries do not tick at the same rate as those reported by the CPU function.
+		
+		GLuint Query;
+		FOpenGL::GenQueries(1, &Query);
+
+		GLuint64 GPU = 0;
+		GLint64 CPU = 0;
+
+		for (int32 Attempts = 0; Attempts < 10; ++Attempts)
+		{
+			GPU = 0;
+			CPU = 0;
+
+			// Sample both the GPU and CPU timestamps, as close to simultenously as possible
+			FOpenGL::QueryTimestampCounter(Query);
+			FOpenGL::GetQueryObject(Query, FOpenGL::QM_Result, &GPU);
+			glGetInteger64v(GL_TIMESTAMP_EXT, &CPU);
+
+			GLint64 Delta = FMath::Abs(GLint64(GPU) - CPU);
+
+			// We consider the timestamps reliable if the GPU and CPU clocks are within 100ms of each other.
+			// On devices that don't implement this properly, the difference between the clocks can be minutes / hours.
+			const GLint64 Threshold = 100 * 1000 * 1000; // 100ms in nanoseconds
+			if (!FOpenGL::TimerQueryDisjoint() && GPU != 0 && CPU != 0 && Delta < Threshold)
+			{
+				bEnabled = true;
+				break;
+			}
+		}
+
+		FOpenGL::DeleteQueries(1, &Query);
+
+		if (bEnabled)
+		{
+			UE_LOG(LogOpenGL, Display, TEXT("OpenGL RHI profiler detected reliable timestamps. GPU profiler is enabled. GPU clock: 0x%llx, CPU Clock: 0x%llx"), GPU, CPU);
+		}
+		else
+		{
+			UE_LOG(LogOpenGL, Warning, TEXT("OpenGL RHI profiler detected unreliable timestamps. GPU profiler is disabled. GPU clock: 0x%llx, CPU Clock: 0x%llx"), GPU, CPU);
+		}
+	}
+
+	// Register the single graphics GPU queue we have access to in OpenGL.
+	UE::RHI::GPUProfiler::FQueue Queue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0);
+	UE::RHI::GPUProfiler::InitializeQueues(MakeConstArrayView(&Queue, 1));
+
+	Current = MakeUnique<FFrame>(*this);
+
+	if (bEnabled)
+	{
+		//
+		// Since we can't tell when the GPU is actually executing engine work in OpenGL,
+		// just mark the GPU as always busy in the frame. We also push begin/end work
+		// markers in RHIEndFrame either side of the frame boundary.
+		//
+		auto& Event = EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(Current->Calibration.CPUTimestamp);
+		InsertQuery(&Event.GPUTimestampTOP);
+	}
+}
+
+void FOpenGLProfiler::Shutdown()
+{
+	// Drain the query readback queue
+	FOpenGLRenderQuery::PollQueryResults();
+}
+
+void FOpenGLProfiler::EndFrame(FDynamicRHI::FRHIEndFrameArgs const& Args)
+{
+	if (bEnabled)
+	{
+		auto& EventWork = EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
+		Current->EndWorkQuery = InsertQuery(&EventWork.GPUTimestampBOP);
+	}
+
+	if (ExternalGPUTime)
+	{
+		EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FFrameTime>(*ExternalGPUTime);
+	}
+
+	// Flushing after the EndWork event helps improve the accuracy of the timer
+	FOpenGL::Flush();
+
+	// We must always emit the frame boundary event, even if the profiler is disabled in the RHI.
+	TUniquePtr<FFrame> NewFrame = MakeUnique<FFrame>(*this);
+
+	// Insert frame boundary
+	Current->FrameBoundaryEvent = &EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(NewFrame->Calibration.CPUTimestamp, Args.FrameNumber
+#if WITH_RHI_BREADCRUMBS
+		, Args.GPUBreadcrumbs[ERHIPipeline::Graphics]
+#endif
+#if STATS
+		, Args.StatsFrame
+#endif
+	);
+
+	Pending.Enqueue(MoveTemp(Current));
+	Current = MoveTemp(NewFrame);
+
+	// Attempt to process historic results
+	while (TUniquePtr<FFrame>* PreviousFramePtr = Pending.Peek())
+	{
+		TUniquePtr<FFrame>& PreviousFrame = *PreviousFramePtr;
+
+		// When the profiler is disabled, EndWorkQuery will be nullptr
+		if (PreviousFrame->EndWorkQuery && !FOpenGLRenderQuery::PollQueryResults(PreviousFrame->EndWorkQuery))
+		{
+			// Frame not yet finished on the GPU
+			break;
+		}
+
+		// Previous frame has completed and the data is available.
+
+		if (PreviousFrame->bDisjoint)
+		{
+			// Discard all the events from this frame, except the frame boundary
+			UE::RHI::GPUProfiler::FEventStream Stream(PreviousFrame->EventStream.Queue);
+			Stream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(*PreviousFrame->FrameBoundaryEvent);
+
+			UE::RHI::GPUProfiler::ProcessEvents(MakeArrayView(&Stream, 1));
+		}
+		else
+		{
+			// This is a valid frame. Publish the profiler events.
+			UE::RHI::GPUProfiler::ProcessEvents(MakeArrayView(&PreviousFrame->EventStream, 1));
+		}
+
+		Pending.Pop();
+	}
+
+	if (bEnabled)
+	{
+		// Start the next frame's GPU work
+		auto& BeginWork = EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(Current->Calibration.CPUTimestamp);
+		InsertQuery(&BeginWork.GPUTimestampTOP);
+	}
+}
+
+uint64 FOpenGLProfiler::ResolveQuery(uint64 Value, uint64* Target, bool bDisjoint)
+{
+	check(bEnabled);
+
+	// Read the current frame pointer back out of the target, which was stored here during InsertQuery().
+	FFrame* Frame = reinterpret_cast<FFrame*>(*Target);
+
+	Frame->bDisjoint |= bDisjoint;
+	if (Frame->bDisjoint)
+	{
+		return 0;
+	}
+	else
+	{
+		// Convert from GPU timestamp to CPU timestamp (relative to FPlatformTime::Cycles64())
+		int64 GLDelta = Value - Frame->Calibration.GLTimestamp;
+		int64 CPUDelta = (GLDelta * Frame->Calibration.CPUFrequency) / Frame->Calibration.GLFrequency;
+
+		return CPUDelta + Frame->Calibration.CPUTimestamp;
+	}
+}
+
+#endif // RHI_NEW_GPU_PROFILER

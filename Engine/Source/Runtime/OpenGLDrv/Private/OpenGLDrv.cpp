@@ -56,11 +56,12 @@ bool FOpenGLDynamicRHI::RHIIsValidTexture(GLuint InTexture) const
 	return glIsTexture(InTexture) == GL_TRUE;
 }
 
-void FOpenGLDynamicRHI::RHISetExternalGPUTime(uint32 InExternalGPUTime)
+void FOpenGLDynamicRHI::RHISetExternalGPUTime(uint64 InExternalGPUTime)
 {
 #if RHI_NEW_GPU_PROFILER
-	checkNoEntry(); // @todo - new gpu profiler
+	Profiler.ExternalGPUTime = InExternalGPUTime;
 #else
+	GGPUFrameTime = InExternalGPUTime;
 	GPUProfilingData->ExternalGPUTime = InExternalGPUTime;
 #endif
 }
@@ -142,7 +143,15 @@ void FOpenGLDynamicRHI::RHIEGLTerminateContext()
 	#endif
 		}
 
-	#if (RHI_NEW_GPU_PROFILER == 0)
+	#if RHI_NEW_GPU_PROFILER
+		FlushProfilerStats();
+
+		if (Profiler.bEnabled)
+		{
+			auto& Event = Profiler.EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
+			Profiler.InsertQuery(&Event.GPUTimestampTOP);
+		}
+	#else
 		if (GPUProfilingData->IsProfilingGPU())
 		{
 			GPUProfilingData->PushEvent(GetNameStr(), FColor::White);
@@ -152,7 +161,15 @@ void FOpenGLDynamicRHI::RHIEGLTerminateContext()
 
 	void FOpenGLDynamicRHI::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 	{
-	#if (RHI_NEW_GPU_PROFILER == 0)
+	#if RHI_NEW_GPU_PROFILER
+		FlushProfilerStats();
+
+		if (Profiler.bEnabled)
+		{
+			auto& Event = Profiler.EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
+			Profiler.InsertQuery(&Event.GPUTimestampBOP);
+		}
+	#else
 		if (GPUProfilingData->IsProfilingGPU())
 		{
 			GPUProfilingData->PopEvent();

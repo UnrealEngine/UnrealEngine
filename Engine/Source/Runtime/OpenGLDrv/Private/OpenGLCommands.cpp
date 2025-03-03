@@ -2795,6 +2795,10 @@ IRHIComputeContext* FOpenGLDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipelin
 
 void FOpenGLDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
 {
+#if RHI_NEW_GPU_PROFILER
+	FlushProfilerStats();
+#endif
+
 	for(IRHIComputeContext* Context : Args.Contexts)
 	{
 		// "Context" will always be the default context, since we don't implement parallel execution.
