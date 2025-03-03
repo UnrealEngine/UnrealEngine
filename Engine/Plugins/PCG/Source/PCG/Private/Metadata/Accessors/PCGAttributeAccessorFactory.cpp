@@ -108,7 +108,7 @@ namespace PCGAttributeAccessorFactory
 		}
 
 		const FPCGMetadataDomain* Metadata = InData->ConstMetadata()->GetConstMetadataDomain(DomainID);
-		const bool bAddDefaultValueIfEmpty = Metadata->GetDomainID() == PCGMetadataDomainID::Data;
+		const bool bAddDefaultValueIfEmpty = Metadata ? (Metadata->GetDomainID() == PCGMetadataDomainID::Data) : false;
 		return Metadata ? MakeUnique<const FPCGAttributeAccessorKeysEntries>(Metadata, /*bAddDefaultValueIfEmpty=*/bAddDefaultValueIfEmpty) : TUniquePtr<const IPCGAttributeAccessorKeys>();
 	}
 }
