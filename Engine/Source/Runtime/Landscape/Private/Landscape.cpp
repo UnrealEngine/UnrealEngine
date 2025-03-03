@@ -4186,7 +4186,25 @@ void ALandscapeProxy::PostLoad()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscapeProxy::PostLoad);
 
+
 #if WITH_EDITOR
+	// Not sure that this can ever happen without someone deliberately changing the root component but a landscape without a root component is 
+	//  worthless and will lead to pain and crash, so attempt to fix it up on load here : 
+	if (GetRootComponent() == nullptr)
+	{
+		TInlineComponentArray<USceneComponent*> SceneComponents;
+		GetComponents<USceneComponent>(SceneComponents, /*bIncludeFromChildActors = */false);
+		UClass* SceneComponentClass = USceneComponent::StaticClass();
+		if (USceneComponent** RootComponentCandidate = Algo::FindByPredicate(SceneComponents, [SceneComponentClass](USceneComponent* InComponent) { return (InComponent->GetClass() == SceneComponentClass); }))
+		{
+			SetRootComponent(*RootComponentCandidate);
+		}
+		else
+		{
+			UE_LOG(LogLandscape, Error, TEXT("Unable to retrieve a root component for landscape proxy %s. The landscape will not work properly."), *GetFullName());
+		}
+	}
+
 	// Fix up bHasLayersContent if needed : there was a point where there was a missing call (when adding new components) that was leading to  it not being 
 	//  properly updated even though there was some layer content. We need to fix it now, so that we don't attempt to migrate data from non-edit layers to 
 	//  edit layers later on, since that would stomp the edit layer data : 

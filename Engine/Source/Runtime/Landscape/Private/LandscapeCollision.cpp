@@ -935,6 +935,12 @@ void ULandscapeHeightfieldCollisionComponent::CreateCollisionObject()
 				{
 					RegisterMaterials(HeightfieldRef->UsedChaosMaterials, CookedPhysicalMaterials);
 				}
+				else
+				{
+					// A heightfield with invalid content is as good as an invalid heightfield and ULandscapeHeightfieldCollisionComponent::CreateCollisionObject won't survive it anyway 
+					//  so we're better off invalidating it here entirely : 
+					HeightfieldRef = nullptr;
+				}
 
 				// Return unconditionally even if GenerateCollisionObjects failed.  CookCollisionData succeeds or fails in the same conditions, so trying that
 				// as a fallback doesn't gain anything.
