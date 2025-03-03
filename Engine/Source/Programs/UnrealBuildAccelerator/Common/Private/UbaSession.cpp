@@ -359,7 +359,9 @@ namespace uba
 				#if UBA_DEBUG_TRACK_DIR
 				m_debugLogger->Info(TC("    FAILED (not existing?)\n"));
 				#endif
-				return false;
+
+				if (!IsWindows || dirPath.count > 3)
+					return false;
 			}
 		}
 		else
@@ -400,7 +402,6 @@ namespace uba
 			tableWriter.WriteStringKey(dirKey);
 			tableOffset = writePos + u32(tableWriter.GetPosition());
 			tableWriter.Write7BitEncoded(dir.tableOffset);
-			UBA_ASSERT(dirAttributes != 0);
 			tableWriter.WriteFileAttributes(dirAttributes);
 			tableWriter.WriteVolumeSerial(volumeSerialIndex);
 			tableWriter.WriteFileIndex(fileIndex);

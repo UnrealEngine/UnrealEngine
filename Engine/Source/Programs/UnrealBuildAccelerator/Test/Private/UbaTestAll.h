@@ -49,6 +49,7 @@ namespace uba
 		UBA_TEST(TestRegisterChangesRemote) \
 		UBA_TEST(TestDetouredClang) \
 		UBA_TEST(TestFileMappingBuffer) \
+		UBA_TEST(TestRemoteDirectoryTable) \
 		UBA_TEST_EXTRA \
 
 #define UBA_POSIX_TESTS \

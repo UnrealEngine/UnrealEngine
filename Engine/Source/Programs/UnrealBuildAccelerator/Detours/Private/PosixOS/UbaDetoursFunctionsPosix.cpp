@@ -1236,7 +1236,7 @@ UBA_EXPORT DIR* UBA_WRAPPER(opendir)(const char* name)
 	if (insres.second)
 		if (g_directoryTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)
 			Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
-\
+
 	bool exists = false;
 	if (dir.tableOffset != InvalidTableOffset)
 	{

@@ -173,20 +173,27 @@ namespace uba
 				startSkip = 1;
 			}
 
-			// scan backwards first
-			const tchar* rit = entryName.data + entryName.count - startSkip;
+			// Scan backwards
+			const tchar* rend = entryName.data;
+			const tchar* rit = rend + entryName.count - startSkip;
+
 			bool inAncestor = false;
-			while (rit > entryName.data)
+			while (rit > rend)
 			{
 				if (*rit != PathSeparator)
 				{
 					--rit;
-					continue;
+
+					#if !PLATFORM_WINDOWS
+					if (rit != rend) // We want to test empty for non-windows
+					#endif
+						continue;
 				}
 
-				u64 sublen = u64(rit - entryName.data);
+				u64 sublen = u64(rit - rend);
+
 				StringKeyHasher ancestorHasher;
-				ancestorHasher.Update(entryName.data, sublen);
+				ancestorHasher.Update(rend, sublen);
 				StringKey ancestorKey = ToStringKey(ancestorHasher);
 				auto dirIt = m_lookup.find(ancestorKey);
 				if (dirIt != m_lookup.end())
@@ -243,6 +250,25 @@ namespace uba
 			u64 size;
 			u64 lastWrite;
 		};
+
+		u32 GetAttributes(u32 tableOffset)
+		{
+			if (tableOffset & 0x80000000)
+			{
+				tableOffset = tableOffset & ~0x80000000;
+				BinaryReader reader(m_memory, tableOffset);
+				u64 prevTableOffset = reader.Read7BitEncoded();
+				while (prevTableOffset != InvalidTableOffset)
+				{
+					reader.SetPosition(prevTableOffset);
+					prevTableOffset = reader.Read7BitEncoded();
+				}
+				return reader.ReadFileAttributes();
+			}
+			BinaryReader reader(m_memory, tableOffset);
+			reader.SkipString();
+			return reader.ReadFileAttributes();
+		}
 
 		u32 GetEntryInformation(EntryInformation& outInfo, u32 tableOffset, tchar* outFileName = nullptr, u32 fileNameCapacity = 0)
 		{

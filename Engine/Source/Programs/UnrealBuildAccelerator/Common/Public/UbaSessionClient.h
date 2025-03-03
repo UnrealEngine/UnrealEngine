@@ -49,6 +49,8 @@ namespace uba
 
 		u64 GetBestPing();
 
+		bool Exists(const StringView& path, u32& outAttributes);
+
 	private:
 		bool RetrieveCasFile(CasKey& outNewKey, u64& outSize, const CasKey& casKey, const tchar* hint, bool storeUncompressed, bool allowProxy = true);
 

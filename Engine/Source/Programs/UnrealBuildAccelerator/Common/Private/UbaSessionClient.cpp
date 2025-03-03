@@ -85,15 +85,7 @@ namespace uba
 		if (m_useDependencyCrawler)
 			m_dependencyCrawler.Init([this](const StringView& fileName, u32& outAttr) // FileExists
 				{
-					u32 tableOffset = 0;
-					if (!EntryExists(fileName, tableOffset))
-						return false;
-					if ((tableOffset & 0x80000000) != 0)
-						return false;
-					BinaryReader reader(m_directoryTableMem, tableOffset, m_directoryTableMemPos);
-					reader.SkipString();
-					outAttr = reader.ReadFileAttributes();
-					return true;
+					return Exists(fileName, outAttr);
 				},
 			[this](const StringView& path, const DependencyCrawler::FileFunc& fileFunc) // TraverseFilesFunc
 				{
@@ -192,6 +184,15 @@ namespace uba
 	u64 SessionClient::GetBestPing()
 	{
 		return m_bestPing;
+	}
+
+	bool SessionClient::Exists(const StringView& path, u32& outAttributes)
+	{
+		u32 tableOffset = 0;
+		if (!EntryExists(path, tableOffset))
+			return false;
+		outAttributes = m_directoryTable.GetAttributes(tableOffset);
+		return outAttributes != 0;
 	}
 
 	bool SessionClient::RetrieveCasFile(CasKey& outNewKey, u64& outSize, const CasKey& casKey, const tchar* hint, bool storeUncompressed, bool allowProxy)

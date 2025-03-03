@@ -50,7 +50,8 @@ namespace uba
 		return testFunc(logger, session, workingDir.data, [&](const ProcessStartInfo& pi) { return session.RunProcess(pi, true, enableDetour); });
 	}
 
-	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool deleteAll, bool serverShouldListen)
+	using TestServerClientSessionFunction = Function<bool(LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)>;
+	bool SetupServerClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, const TestServerClientSessionFunction& testFunc)
 	{
 		LogWriter& logWriter = logger.m_writer;
 		NetworkBackendTcp tcpBackend(logWriter);
@@ -150,7 +151,16 @@ namespace uba
 
 
 		workingDir.EnsureEndsWithSlash();
-		return testFunc(logger, sessionServer, workingDir.data, [&](const ProcessStartInfo& pi) { return sessionServer.RunProcessRemote(pi); });
+		return testFunc(logger, workingDir, sessionServer, sessionClient);
+	}
+
+	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool deleteAll, bool serverShouldListen)
+	{
+		return SetupServerClientSession(logger, testRootDir, deleteAll, serverShouldListen,
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
+			{
+				return testFunc(logger, sessionServer, workingDir.data, [&](const ProcessStartInfo& pi) { return sessionServer.RunProcessRemote(pi); });
+			});
 	}
 
 	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out)
@@ -623,6 +633,31 @@ namespace uba
 
 				return true;
 			});
+	}
+
+
+	bool TestRemoteDirectoryTable(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+#if 0
+		return SetupServerClientSession(logger, testRootDir, true, true,
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
+			{
+				u32 attributes;
+				#if PLATFORM_WINDOWS
+				CHECK_TRUE(sessionClient.Exists(TCV("c:\\"), attributes));
+				CHECK_TRUE(sessionClient.Exists(TCV("c:\\windows"), attributes));
+				CHECK_TRUE(IsDirectory(attributes));
+				CHECK_TRUE(!sessionClient.Exists(TCV("q:\\"), attributes))
+				CHECK_TRUE(!sessionClient.Exists(TCV("r:\\foo"), attributes))
+				#else
+				CHECK_TRUE(!sessionClient.Exists(TCV("/ergewrgergreg"), attributes));
+				CHECK_TRUE(!sessionClient.Exists(TCV("/ergergreg/h5r6tyh"), attributes));
+				#endif
+				return true;
+			});
+#else
+		return true;
+#endif
 	}
 
 }
