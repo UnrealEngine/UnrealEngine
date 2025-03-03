@@ -470,7 +470,7 @@ void UInterchangeSparseVolumeTexturePipeline::ExecutePipeline(
 		const bool bAddSourceNodeName = false;
 		UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(FirstVolume, FactoryNode, bAddSourceNodeName);
 
-		// Just record this for information's sake, as we won't really use this for anything after this point
+		// Providing the animationID is required to have the factory treat this node as an actual volume animation
 		FactoryNode->SetCustomAnimationID(AnimationID);
 
 		TSet<const UInterchangeVolumeNode*> AddedNodes;
