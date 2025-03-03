@@ -754,9 +754,20 @@ struct FRemoveUnusedOutputs : FRemoveAlgorithm
 		return true;
 	}
 
-	bool IsSemanticUsed(const TCHAR* SemanticName)
+	// Returns true if the semantic names is explicitly exempt from removal by the shader backend. This applies to output-only system values such as SV_ClipDistance.
+	bool IsSemanticExempt(const TCHAR* SemanticName) const
 	{
-		if (bLeaveAllUsed || IsStringInArray(UsedOutputs, SemanticName) || IsSubstringInArray(Exceptions, SemanticName))
+		return IsSubstringInArray(Exceptions, SemanticName);
+	}
+
+	bool IsSemanticExempt(const CrossCompiler::AST::FSemanticSpecifier* Semantic) const
+	{
+		return Semantic && IsSemanticExempt(Semantic->Semantic);
+	}
+
+	bool IsSemanticUsed(const TCHAR* SemanticName) const
+	{
+		if (bLeaveAllUsed || IsStringInArray(UsedOutputs, SemanticName) || IsSemanticExempt(SemanticName))
 		{
 			return true;
 		}
@@ -772,7 +783,7 @@ struct FRemoveUnusedOutputs : FRemoveAlgorithm
 		return false;
 	}
 
-	bool IsSemanticUsed(const CrossCompiler::AST::FSemanticSpecifier* Semantic)
+	bool IsSemanticUsed(const CrossCompiler::AST::FSemanticSpecifier* Semantic) const
 	{
 		return Semantic ? IsSemanticUsed(Semantic->Semantic) : false;
 	}
@@ -897,6 +908,43 @@ struct FRemoveUnusedOutputs : FRemoveAlgorithm
 */
 			}
 		}
+
+		/*
+		Move output only system values to the end, to ensure they don't occupy an output register that might be used by an input register in the pixel shader stage.
+		The following output struct for example will mismatch with input interpolators:
+
+			struct FOptimizedReturn
+			{
+				float4 Position : SV_POSITION;
+				float ClipDistance : SV_CLIPDISTANCE; // <-- Only available in vertex output
+				nointerpolation uint SomeIndex : SOMEINDEX;
+			};
+
+		The pixel shader will end up with the following input struct, because SV_CLIPDISTANCE is not supported in the pixel shader stage:
+
+			struct FOptimizedReturn
+			{
+				float4 Position : SV_POSITION;
+				nointerpolation uint SomeIndex : SOMEINDEX;
+			};
+
+		Now SV_CLIPDISTANCE will occupy output register 1 but this register is expected for "SOMEINDEX", resulting in a mismatch and PSO creation failure.
+		*/
+
+		auto IsMemberWithExemptSemantic = [this](FNode& Member) -> bool
+			{
+				CrossCompiler::AST::FDeclaratorList* MemberDeclList = Member.AsDeclaratorList();
+				checkf(MemberDeclList->Declarations.Num() == 1, TEXT("Destination structure for removed unused output interpolators must have exactly 1 member in its declaration list per statement, but %d are specified"), MemberDeclList->Declarations.Num());
+				CrossCompiler::AST::FDeclaration* MemberDecl = MemberDeclList->Declarations[0]->AsDeclaration();
+				return IsSemanticExempt(MemberDecl->Semantic);
+			};
+
+		DestStruct->Members.StableSort(
+			[this, &IsMemberWithExemptSemantic](CrossCompiler::AST::FNode& LhsNode, CrossCompiler::AST::FNode& RhsNode) -> bool
+			{
+				return IsMemberWithExemptSemantic(LhsNode) < IsMemberWithExemptSemantic(RhsNode);
+			}
+		);
 
 		return true;
 	}
