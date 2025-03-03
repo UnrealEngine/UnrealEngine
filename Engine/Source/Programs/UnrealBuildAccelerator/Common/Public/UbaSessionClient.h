@@ -40,7 +40,7 @@ namespace uba
 		~SessionClient();
 
 		bool Start();
-		void Stop();
+		void Stop(bool wait = true);
 		bool Wait(u32 milliseconds = 0xFFFFFFFF, Event* wakeupEvent = nullptr);
 		void SendSummary(const Function<void(Logger&)>& extraInfo);
 		void SetIsTerminating(const tchar* reason = TC("Terminating"), u64 delayMs = 0); // Session stores pointer directly. Can't be temporary

@@ -159,11 +159,12 @@ namespace uba
 		return true;
 	}
 
-	void SessionClient::Stop()
+	void SessionClient::Stop(bool wait)
 	{
 		m_loop = false;
 		m_waitToSendEvent.Set();
-		m_loopThread.Wait();
+		if (wait)
+			m_loopThread.Wait();
 	}
 
 	bool SessionClient::Wait(u32 milliseconds, Event* wakeupEvent)
@@ -2143,6 +2144,7 @@ namespace uba
 				}
 				else if (out.fileName.Equals(TC("$d")))
 				{
+					// This can happen on apple targets.. crawler finds some includes that are not proper includes
 					return m_logger.Warning(TC("Trying to open directory %s as file"), fileName.data);
 				}
 				else

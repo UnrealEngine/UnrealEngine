@@ -146,7 +146,7 @@ namespace uba
 		if (g_logger)
 			g_logger->Info(TC("  Exiting..."));
 		if (g_sessionClient)
-			g_sessionClient->Stop();
+			g_sessionClient->Stop(false);
 		g_exitLock->Leave();
 	}
 
