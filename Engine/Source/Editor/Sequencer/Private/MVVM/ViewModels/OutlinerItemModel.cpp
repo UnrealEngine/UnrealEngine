@@ -199,35 +199,42 @@ void FOutlinerItemModelMixin::SetIdentifier(FName InNewIdentifier)
 
 bool FOutlinerItemModelMixin::IsExpanded() const
 {
-	if (bInitializedExpansion)
+	const FViewModel* ViewModel = AsViewModel();
+
+	if (!bInitializedExpansion)
 	{
-		return bIsExpanded;
+		bInitializedExpansion = true;
+
+		TStringBuilder<256> StringBuilder;
+		IOutlinerExtension::GetPathName(*ViewModel, StringBuilder);
+
+		TSharedPtr<FSequenceModel> SequenceModel = ViewModel->FindAncestorOfType<FSequenceModel>();
+		UMovieSceneSequence*       Sequence      = SequenceModel ? SequenceModel->GetSequence() : nullptr;
+
+		if (Sequence)
+		{
+			FStringView StringView = StringBuilder.ToView();
+			UMovieScene* MovieScene = Sequence->GetMovieScene();
+			FMovieSceneEditorData& EditorData = MovieScene->GetEditorData();
+			if (const FMovieSceneExpansionState* Expansion = EditorData.ExpansionStates.FindByHash(GetTypeHash(StringView), StringView))
+			{
+				const_cast<FOutlinerItemModelMixin*>(this)->bIsExpanded = Expansion->bExpanded;
+			}
+			else
+			{
+				const_cast<FOutlinerItemModelMixin*>(this)->bIsExpanded = GetDefaultExpansionState();
+			}
+		}
 	}
 
-	bInitializedExpansion = true;
-
-	TStringBuilder<256> StringBuilder;
-	IOutlinerExtension::GetPathName(*AsViewModel(), StringBuilder);
-
-	TSharedPtr<FSequenceModel> SequenceModel = AsViewModel()->FindAncestorOfType<FSequenceModel>();
-	UMovieSceneSequence*       Sequence      = SequenceModel ? SequenceModel->GetSequence() : nullptr;
-
-	if (Sequence)
+	if (bIsExpanded)
 	{
-		FStringView StringView = StringBuilder.ToView();
-		UMovieScene* MovieScene = Sequence->GetMovieScene();
-		FMovieSceneEditorData& EditorData = MovieScene->GetEditorData();
-		if (const FMovieSceneExpansionState* Expansion = EditorData.ExpansionStates.FindByHash(GetTypeHash(StringView), StringView))
-		{
-			const_cast<FOutlinerItemModelMixin*>(this)->bIsExpanded = Expansion->bExpanded;
-		}
-		else
-		{
-			const_cast<FOutlinerItemModelMixin*>(this)->bIsExpanded = GetDefaultExpansionState();
-		}
+		// If there are no children, no need to allow this to be expanded
+		const bool bHasChildren = ViewModel->GetChildren(EViewModelListType::Outliner).ToArray().Num() > 0;
+		return bHasChildren;
 	}
 
-	return bIsExpanded;
+	return false;
 }
 
 bool FOutlinerItemModelMixin::GetDefaultExpansionState() const
@@ -237,9 +244,17 @@ bool FOutlinerItemModelMixin::GetDefaultExpansionState() const
 
 void FOutlinerItemModelMixin::SetExpansion(bool bInIsExpanded)
 {
+	FViewModel* ViewModel = AsViewModel();
+
+	// If no children, there's no need to set this expanded
+	const bool bHasChildren = ViewModel->GetChildren(EViewModelListType::Outliner).ToArray().Num() > 0;
+	if (!bHasChildren)
+	{
+		return;
+	}
+
 	SetExpansionWithoutSaving(bInIsExpanded);
 
-	FViewModel* ViewModel = AsViewModel();
 	if (ViewModel->GetParent())
 	{
 		// Expansion state has changed, save it to the movie scene now
