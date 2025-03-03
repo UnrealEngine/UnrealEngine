@@ -807,7 +807,7 @@ TEST_CASE("UECore.FUObjectItem")
 	SECTION("CreateStatID First In Open")
 	{
 		FUObjectItem Item;
-		Item.Object = NewObject<UMyAutoRTFMTestObject>();
+		Item.SetObject(NewObject<UMyAutoRTFMTestObject>());
 		Item.CreateStatID();
 
 		PROFILER_CHAR* const StatIDStringStorage = Item.StatIDStringStorage;
@@ -835,7 +835,7 @@ TEST_CASE("UECore.FUObjectItem")
 	SECTION("CreateStatID First In Closed")
 	{
 		FUObjectItem Item;
-		Item.Object = NewObject<UMyAutoRTFMTestObject>();
+		Item.SetObject(NewObject<UMyAutoRTFMTestObject>());
 		REQUIRE(nullptr == Item.StatIDStringStorage);
 		REQUIRE(!Item.StatID.IsValidStat());
 
@@ -864,7 +864,7 @@ TEST_CASE("UECore.FUObjectItem")
 		AutoRTFM::Testing::Abort([&]
 		{
 			FUObjectItem Item;
-			Item.Object = NewObject<UMyAutoRTFMTestObject>();
+			Item.SetObject(NewObject<UMyAutoRTFMTestObject>());
 			Item.CreateStatID();
 
 			AutoRTFM::Open([&]
@@ -879,7 +879,7 @@ TEST_CASE("UECore.FUObjectItem")
 		AutoRTFM::Testing::Commit([&]
 		{
 			FUObjectItem Item;
-			Item.Object = NewObject<UMyAutoRTFMTestObject>();
+			Item.SetObject(NewObject<UMyAutoRTFMTestObject>());
 			Item.CreateStatID();
 
 			AutoRTFM::Open([&]
@@ -894,7 +894,7 @@ TEST_CASE("UECore.FUObjectItem")
 	{
 		{
 			FUObjectItem Item;
-			Item.Object = NewObject<UMyAutoRTFMTestObject>();
+			Item.SetObject(NewObject<UMyAutoRTFMTestObject>());
 			REQUIRE(nullptr == Item.StatIDStringStorage);
 			REQUIRE(!Item.StatID.IsValidStat());
 
@@ -924,7 +924,7 @@ TEST_CASE("UECore.FUObjectItem")
 
 		{
 			FUObjectItem Item;
-			Item.Object = NewObject<UMyAutoRTFMTestObject>();
+			Item.SetObject(NewObject<UMyAutoRTFMTestObject>());
 			REQUIRE(nullptr == Item.StatIDStringStorage);
 			REQUIRE(!Item.StatID.IsValidStat());
 

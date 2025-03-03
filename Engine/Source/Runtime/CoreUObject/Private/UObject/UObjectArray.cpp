@@ -283,8 +283,8 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	}
 	// Add to global table.
 	FUObjectItem* ObjectItem = IndexToObject(Index);
-	UE_CLOG(ObjectItem->Object != nullptr, LogUObjectArray, Fatal, TEXT("Attempting to add %s at index %d but another object (0x%016llx) exists at that index!"), *Object->GetFName().ToString(), Index, (int64)(PTRINT)ObjectItem->Object);
-	ObjectItem->Object = Object;
+	UE_CLOG(ObjectItem->GetObject() != nullptr, LogUObjectArray, Fatal, TEXT("Attempting to add %s at index %d but another object (0x%016llx) exists at that index!"), *Object->GetFName().ToString(), Index, (int64)(PTRINT)ObjectItem->GetObject());
+	ObjectItem->SetObject(Object);
 	// At this point all not-compiled-in objects are not fully constructed yet and this is the earliest we can mark them as such
 	ObjectItem->Flags = (int32)EInternalObjectFlags::PendingConstruction;
 	if (!(IsOpenForDisregardForGC() & GUObjectArray.DisregardForGCEnabled())) //-V792
@@ -372,7 +372,7 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 
 	int32 Index = Object->InternalIndex;
 	FUObjectItem* ObjectItem = IndexToObject(Index);
-	UE_CLOG(ObjectItem->Object != Object, LogUObjectArray, Fatal, TEXT("Removing object (0x%016llx) at index %d but the index points to a different object (0x%016llx)!"), (int64)(PTRINT)Object, Index, (int64)(PTRINT)ObjectItem->Object);
+	UE_CLOG(ObjectItem->GetObject() != Object, LogUObjectArray, Fatal, TEXT("Removing object (0x%016llx) at index %d but the index points to a different object (0x%016llx)!"), (int64)(PTRINT)Object, Index, (int64)(PTRINT)ObjectItem->GetObject());
 
 	// Can't destroy a refcounted object
 	check((ObjectItem->RefCount == 0 && (ObjectItem->GetFlags() & EInternalObjectFlags::RefCounted) == EInternalObjectFlags::None) || GExitPurge);
@@ -392,7 +392,7 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 		ObjectItem->RefCount = 0;
 	};
 
-	ObjectItem->Object = nullptr;
+	ObjectItem->SetObject(nullptr);
 	ObjectItem->ClusterRootIndex = 0;
 	ObjectItem->SerialNumber = 0;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -561,7 +561,7 @@ void FUObjectArray::DumpUObjectCountsToLog() const
 	for (int32 ObjectIndex = 0; ObjectIndex < GetObjectArrayNum(); ++ObjectIndex)
 	{
 		const FUObjectItem& ObjectItem = GetObjectItemArrayUnsafe()[ObjectIndex];
-		UObject* Object = (UObject*)ObjectItem.Object;
+		UObject* Object = (UObject*)ObjectItem.GetObject();
 		if (Object && Object->IsA(UClass::StaticClass()))
 		{
 			NumClasses++;
@@ -574,9 +574,9 @@ void FUObjectArray::DumpUObjectCountsToLog() const
 	for (int32 ObjectIndex = 0; ObjectIndex < GetObjectArrayNum(); ++ObjectIndex)
 	{
 		const FUObjectItem& ObjectItem = GetObjectItemArrayUnsafe()[ObjectIndex];
-		if (ObjectItem.Object)
+		if (ObjectItem.GetObject())
 		{
-			UObject* Object = (UObject*)ObjectItem.Object;
+			UObject* Object = (UObject*)ObjectItem.GetObject();
 			UClass* ObjectClass = Object->GetClass();
 			FClassEntry& ClassEntry = ClassCountMap.FindOrAdd(ObjectClass);
 			ClassEntry.Class = ObjectClass;

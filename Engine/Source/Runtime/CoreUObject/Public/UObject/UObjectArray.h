@@ -107,6 +107,11 @@ public:
 		return Object;
 	}
 
+	FORCEINLINE void SetObject(class UObjectBase* InObject)
+	{
+		Object = InObject;
+	}
+
 	FORCEINLINE void SetOwnerIndex(int32 OwnerIndex)
 	{
 		ClusterRootIndex = OwnerIndex;
@@ -992,11 +997,11 @@ public:
 	FORCEINLINE FUObjectItem* IndexToObject(int32 Index, bool bEvenIfGarbage)
 	{
 		FUObjectItem* ObjectItem = IndexToObject(Index);
-		if (ObjectItem && ObjectItem->Object)
+		if (ObjectItem && ObjectItem->GetObject())
 		{
 			if (!bEvenIfGarbage && ObjectItem->HasAnyFlags(EInternalObjectFlags::Garbage))
 			{
-				ObjectItem = nullptr;;
+				ObjectItem = nullptr;
 			}
 		}
 		return ObjectItem;
@@ -1317,7 +1322,7 @@ public:
 			while(++Index < Array.GetObjectArrayNum())
 			{
 				NextObject = const_cast<FUObjectItem*>(&Array.ObjObjects[Index]);
-				if (NextObject->Object)
+				if (NextObject->GetObject())
 				{
 					CurrentObject = NextObject;
 					return true;
