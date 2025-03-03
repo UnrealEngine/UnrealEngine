@@ -212,15 +212,9 @@ void FRayTracingShaderBindingTable::AllocatePersistentShaderBindingTable(FRHICom
 	FRHISizeAndStride InlineBindingDataSizeAndStride = PersistentSBTs[PersistentSBTID].ShaderBindingTable->GetInlineBindingDataSizeAndStride();
 	if (InlineBindingDataSizeAndStride.Size > 0)
 	{	
-		uint32 InlineBindingDataElementCount = InlineBindingDataSizeAndStride.Size / InlineBindingDataSizeAndStride.Stride;
+		const uint32 InlineBindingDataElementCount = InlineBindingDataSizeAndStride.Size / InlineBindingDataSizeAndStride.Stride;
 
-		FRHIBufferCreateDesc InlineBindingDataBufferCreateDesc = 
-			FRHIBufferCreateDesc::Create(TEXT("InlineRayTracingBindingDataSize"), InlineBindingDataSizeAndStride.Size, InlineBindingDataSizeAndStride.Stride, BUF_Static | BUF_StructuredBuffer | BUF_ShaderResource)
-			.SetInitialState(ERHIAccess::SRVCompute);
-
-		PersistentSBTs[PersistentSBTID].InlineBindingDataBuffer = RHICmdList.CreateBuffer(InlineBindingDataBufferCreateDesc);
-		PersistentSBTs[PersistentSBTID].InlineBindingDataBufferSRV = RHICmdList.CreateShaderResourceView(PersistentSBTs[PersistentSBTID].InlineBindingDataBuffer,
-		    FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Structured).SetStride(InlineBindingDataSizeAndStride.Stride).SetNumElements(InlineBindingDataElementCount));
+		PersistentSBTs[PersistentSBTID].InlineBindingDataPooledBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateStructuredDesc(InlineBindingDataSizeAndStride.Stride, InlineBindingDataElementCount), TEXT("InlineRayTracingBindingData"));
 	}
 }
 	

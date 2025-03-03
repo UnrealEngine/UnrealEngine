@@ -574,9 +574,7 @@ static void DeduplicateRayGenerationShaders(TArray< FRHIRayTracingShader*>& RayG
 	RayGenShaders = UniqueRayGenShaders.Array();
 }
 
-BEGIN_SHADER_PARAMETER_STRUCT(FBuildAccelerationStructurePassParams, )
-	RDG_BUFFER_ACCESS(DynamicGeometryScratchBuffer, ERHIAccess::UAVCompute)
-
+BEGIN_SHADER_PARAMETER_STRUCT(FSetRayTracingBindingsPassParams, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingLightGrid, LightGridPacked)
@@ -585,6 +583,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FBuildAccelerationStructurePassParams, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, RayTracingDataBuffer)
+
+	RDG_BUFFER_ACCESS(InlineRayTracingBindingDataBuffer, ERHIAccess::CopyDest)
 END_SHADER_PARAMETER_STRUCT()
 
 bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuilder& GraphBuilder, bool bAnyInlineHardwareRayTracingPassEnabled, bool& bOutIsUsingFallbackRTPSO)
@@ -763,8 +763,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 	FRHIShaderBindingTable* LumenSBT = nullptr;
 	FRHIShaderBindingTable* InlineSBT = nullptr;
 
-	FRHIBuffer* InlineBindingDataBuffer = nullptr;
-	FRHIShaderResourceView* InlineBindingDataBufferSRV = nullptr;
+	FRDGBufferRef InlineBindingDataBuffer = nullptr;
 
 	if (ShaderBindingMode != ERayTracingShaderBindingMode::Disabled)
 	{
@@ -776,13 +775,12 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 		if (Scene->InlineRayTracingSBTID != INDEX_NONE)
 		{
 			InlineSBT = Scene->RayTracingSBT.GetPersistentSBT(Scene->InlineRayTracingSBTID);
-			InlineBindingDataBuffer = Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(Scene->InlineRayTracingSBTID);
-			InlineBindingDataBufferSRV = Scene->RayTracingSBT.GetPersistentInlineBindingDataBufferSRV(Scene->InlineRayTracingSBTID);
+			InlineBindingDataBuffer = Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, Scene->InlineRayTracingSBTID);
 		}
 	}
 
 	// Send SBTs to all views since they all share the same ones
-	EnumerateLinkedViews([MaterialSBT, LumenSBT, InlineSBT, InlineBindingDataBuffer, InlineBindingDataBufferSRV] (FViewInfo& View)
+	EnumerateLinkedViews([MaterialSBT, LumenSBT, InlineSBT, InlineBindingDataBuffer] (FViewInfo& View)
 	{
 		if (View.bHasAnyRayTracingPass)
 		{
@@ -791,7 +789,6 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 			View.InlineRayTracingData.ShaderBindingTable = InlineSBT;
 
 			View.InlineRayTracingBindingDataBuffer = InlineBindingDataBuffer;
-			View.InlineRayTracingBindingDataBufferSRV = InlineBindingDataBufferSRV;
 		}
 		return true;
 	});
@@ -1010,11 +1007,11 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 	const bool bIsPathTracing = ViewFamily.EngineShowFlags.PathTracing;
 
-	FBuildAccelerationStructurePassParams* PassParams = GraphBuilder.AllocParameters<FBuildAccelerationStructurePassParams>();
+	FSetRayTracingBindingsPassParams* PassParams = GraphBuilder.AllocParameters<FSetRayTracingBindingsPassParams>();
 	PassParams->Scene = GetSceneUniformBufferRef(GraphBuilder);
-	PassParams->DynamicGeometryScratchBuffer = nullptr;
 	PassParams->LightGridPacked = bIsPathTracing ? nullptr : ReferenceView.RayTracingLightGridUniformBuffer; // accessed by FRayTracingLightingMS // Is this needed for anything?
 	PassParams->LumenHardwareRayTracingUniformBuffer = ReferenceView.LumenHardwareRayTracingUniformBuffer;
+	PassParams->InlineRayTracingBindingDataBuffer = ReferenceView.InlineRayTracingBindingDataBuffer;
 
 	const bool bShouldRenderNanite = ShouldRenderNanite();
 
@@ -1098,10 +1095,8 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 					check(ReferenceView.InlineRayTracingBindingDataBuffer);
 
 					SetRaytracingShaderBindings(RHICmdList, Allocator, ReferenceView.InlineRayTracingData);
-
-					RHICmdList.Transition(FRHITransitionInfo(ReferenceView.InlineRayTracingBindingDataBuffer, ERHIAccess::SRVCompute, ERHIAccess::CopyDest));						
-					RHICmdList.CommitShaderBindingTable(ReferenceView.InlineRayTracingData.ShaderBindingTable, ReferenceView.InlineRayTracingBindingDataBuffer);
-					RHICmdList.Transition(FRHITransitionInfo(ReferenceView.InlineRayTracingBindingDataBuffer, ERHIAccess::CopyDest, ERHIAccess::SRVCompute));
+					
+					RHICmdList.CommitShaderBindingTable(ReferenceView.InlineRayTracingData.ShaderBindingTable, PassParams->InlineRayTracingBindingDataBuffer->GetRHI());
 				}
 			}
 		}

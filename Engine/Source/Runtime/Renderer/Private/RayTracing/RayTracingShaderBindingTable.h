@@ -6,6 +6,7 @@
 #include "RHIDefinitions.h"
 #include "SpanAllocator.h"
 #include "RayTracingMeshDrawCommands.h"
+#include "RenderGraph.h"
 
 #if RHI_RAYTRACING
 
@@ -117,9 +118,8 @@ public:
 		PersistentSBTs[PersistentSBTID].Reset();
 	}
 		
-	FRHIShaderBindingTable* GetPersistentSBT(FRayTracingPersistentShaderBindingTableID PersistentSBTID)							{ return PersistentSBTs[PersistentSBTID].ShaderBindingTable; }
-	FRHIBuffer* GetPersistentInlineBindingDataBuffer(FRayTracingPersistentShaderBindingTableID PersistentSBTID) 				{ return PersistentSBTs[PersistentSBTID].InlineBindingDataBuffer; }
-	FRHIShaderResourceView* GetPersistentInlineBindingDataBufferSRV(FRayTracingPersistentShaderBindingTableID PersistentSBTID)	{ return PersistentSBTs[PersistentSBTID].InlineBindingDataBufferSRV; }
+	FRHIShaderBindingTable* GetPersistentSBT(FRayTracingPersistentShaderBindingTableID PersistentSBTID) { return PersistentSBTs[PersistentSBTID].ShaderBindingTable; }
+	FRDGBufferRef GetPersistentInlineBindingDataBuffer(FRDGBuilder& GraphBuilder, FRayTracingPersistentShaderBindingTableID PersistentSBTID) { return GraphBuilder.RegisterExternalBuffer(PersistentSBTs[PersistentSBTID].InlineBindingDataPooledBuffer); }
 
 	uint32 GetNumShaderSlotsPerSegment() const { return NumShaderSlotsPerGeometrySegment; }
 
@@ -266,14 +266,12 @@ private:
 		{
 			ShaderBindingMode = ERayTracingShaderBindingMode::Disabled;
 			ShaderBindingTable = nullptr;
-			InlineBindingDataBuffer = nullptr;
-			InlineBindingDataBufferSRV = nullptr;
+			InlineBindingDataPooledBuffer = nullptr;
 		}
 
 		ERayTracingShaderBindingMode ShaderBindingMode = ERayTracingShaderBindingMode::Disabled;
 		FShaderBindingTableRHIRef ShaderBindingTable;					//< Actual persistent RHI shader binding table
-		FBufferRHIRef InlineBindingDataBuffer;							//< Optional inline binding data buffer - size is retrieved from the RHI SBT after creation
-		FShaderResourceViewRHIRef InlineBindingDataBufferSRV;			//< SRV on the inline binding data buffer used during inline raytracing
+		TRefCountPtr<FRDGPooledBuffer> InlineBindingDataPooledBuffer;	//< Optional inline binding data buffer - size is retrieved from the RHI SBT after creation
 	};
 
 	uint32 NumShaderSlotsPerGeometrySegment = 0;						 //< Number of slots per geometry segment (engine wide fixed)

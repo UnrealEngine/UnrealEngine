@@ -1557,10 +1557,7 @@ public:
 	FRayTracingData InlineRayTracingData;	
 
 	// Buffer to the shader binding data used for inline raytracing - only valid when inline raytracing is enabled
-	FBufferRHIRef InlineRayTracingBindingDataBuffer = nullptr;
-
-	// SRV to the inline shader binding data buffer used during inline raytracing dispatches
-	FShaderResourceViewRHIRef InlineRayTracingBindingDataBufferSRV = nullptr;
+	FRDGBufferRef InlineRayTracingBindingDataBuffer = nullptr;
 
 	// Buffer that stores the hit group data for Lumen passes that use MinimalPayload and inline ray tracing.
 	FRDGBufferRef LumenHardwareRayTracingHitDataBuffer = nullptr;
