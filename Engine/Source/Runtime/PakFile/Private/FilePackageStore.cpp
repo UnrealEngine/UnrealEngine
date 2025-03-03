@@ -705,6 +705,11 @@ void FFilePackageStoreBackend::Update()
 
 		// Finally reallocate entry data and build new map
 		EntryData.Shrink();
+		LocalizedPackages.Shrink();
+		RedirectsPackageMap.Shrink();
+#if WITH_EDITOR
+		OptionalSegmentStoreEntriesMap.Shrink();
+#endif
 		PackageEntries = FPackageIdMap(MoveTemp(Pairs));
 
 		bNeedsContainerUpdate = false;	
