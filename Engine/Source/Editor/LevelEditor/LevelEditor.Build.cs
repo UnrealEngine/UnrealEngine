@@ -13,6 +13,7 @@ public class LevelEditor : ModuleRules
 			new string[] {
 				"AssetTools",
 				"ClassViewer",
+				"EditorInteractiveToolsFramework",
 				"MainFrame",
                 "PlacementMode",
 				"SlateReflector",
