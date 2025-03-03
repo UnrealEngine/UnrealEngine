@@ -1093,7 +1093,9 @@ namespace Jupiter.Controllers
 
 				Tracer.CurrentSpan.SetAttribute("blockId", blockId.ToString());
 				await _blockStore.PutBlockMetadataAsync(ns, blockId, metadataBlockId);
-				await _blobIndex.AddBlobReferencesAsync(ns, blockId, metadataBlockId);
+
+				// blob references track incoming references e.g. the block requires the metadata block to be kept around
+				await _blobIndex.AddBlobReferencesAsync(ns, metadataBlockId, blockId);
 
 				return Ok();
 			}

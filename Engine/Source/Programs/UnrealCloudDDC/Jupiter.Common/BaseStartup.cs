@@ -16,7 +16,6 @@ using System.Threading.Tasks;
 using Amazon;
 using EpicGames.AspNet;
 using Jupiter.Common;
-using Jupiter.Common.Implementation;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;

@@ -5,7 +5,6 @@ using System.ComponentModel.DataAnnotations;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
-using Jupiter.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -19,13 +18,11 @@ namespace Jupiter.Controllers
 	public class AuthController : ControllerBase
 	{
 		private readonly IRequestHelper _requestHelper;
-		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly IOptionsMonitor<AuthSettings> _authSettings;
 
-		public AuthController(IRequestHelper requestHelper, INamespacePolicyResolver namespacePolicyResolver, IOptionsMonitor<AuthSettings> authSettings)
+		public AuthController(IRequestHelper requestHelper, IOptionsMonitor<AuthSettings> authSettings)
 		{
 			_requestHelper = requestHelper;
-			_namespacePolicyResolver = namespacePolicyResolver;
 			_authSettings = authSettings;
 		}
 
