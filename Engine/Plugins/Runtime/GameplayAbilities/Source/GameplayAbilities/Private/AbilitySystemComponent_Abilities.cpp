@@ -242,7 +242,10 @@ void UAbilitySystemComponent::ClearActorInfo()
 
 void UAbilitySystemComponent::OnRep_OwningActor()
 {
-	check(AbilityActorInfo.IsValid());
+	if (!ensure(AbilityActorInfo.IsValid()))
+	{
+		return;
+	}
 
 	AActor* LocalOwnerActor = GetOwnerActor();
 	AActor* LocalAvatarActor = GetAvatarActor_Direct();
