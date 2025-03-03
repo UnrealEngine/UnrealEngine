@@ -1610,7 +1610,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 		SetBundleStatus(BundleInfoLambda, EBundleState::Mounted);
 
 		StatsEnd(Request->BundleName, EContentRequestState::Mounting);
-		TRACE_BOOKMARK(TEXT("Finsihed Mount Bundle %s"), *Request->BundleName.ToString());
+		TRACE_BOOKMARK(TEXT("Finished Mount Bundle %s"), *Request->BundleName.ToString());
 		Request->StepResult = EContentRequestStepResult::Done;
 	};
 
@@ -1701,7 +1701,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 						ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
 
 						PinnedThis->StatsEnd(Request->BundleName, EContentRequestState::Mounting);
-						TRACE_BOOKMARK(TEXT("Finsihed Mount Bundle %s"), *Request->BundleName.ToString());
+						TRACE_BOOKMARK(TEXT("Finished Mount Bundle %s"), *Request->BundleName.ToString());
 
 						Request->Result = EInstallBundleResult::InstallError;
 						Request->OptionalErrorCode = MoveTemp(ErrorCode);
@@ -1719,7 +1719,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 					LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Skipping Mounting Paks for Request %s"), *Request->BundleName.ToString());
 
 					PinnedThis->StatsEnd(Request->BundleName, EContentRequestState::Mounting);
-					TRACE_BOOKMARK(TEXT("Finsihed Mount Bundle %s"), *Request->BundleName.ToString());
+					TRACE_BOOKMARK(TEXT("Finished Mount Bundle %s"), *Request->BundleName.ToString());
 					Request->StepResult = EContentRequestStepResult::Done;
 					return;
 				}
