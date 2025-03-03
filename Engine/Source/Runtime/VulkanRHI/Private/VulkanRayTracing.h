@@ -277,9 +277,14 @@ public:
 	FVulkanRayTracingPipelineState(FVulkanDevice* const InDevice, const FRayTracingPipelineStateInitializer& Initializer);
 	~FVulkanRayTracingPipelineState();
 
-	inline VkPipeline GetPipeline() const
+	VkPipeline GetPipeline() const
 	{
 		return Pipeline;
+	}
+
+	bool IsPartialPipeline() const
+	{
+		return bIsPartialPipeline;
 	}
 
 	int32 GetShaderIndex(const FVulkanRayTracingShader* Shader) const;
@@ -303,6 +308,8 @@ private:
 	ShaderData Callable;
 
 	VkPipeline Pipeline = VK_NULL_HANDLE;
+
+	const bool bIsPartialPipeline;
 
 public:
 	UE_DEPRECATED(5.5, "bAllowHitGroupIndexing is now stored in the ShaderBindingTable.")

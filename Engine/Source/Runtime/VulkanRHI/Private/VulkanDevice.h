@@ -23,6 +23,8 @@ class FVulkanTransientHeapCache;
 class FVulkanDeviceExtension;
 class FVulkanRenderPassManager;
 class FVulkanRayTracingCompactionRequestHandler;
+class FVulkanRayTracingPipelineLibraryCache;
+
 
 #define VULKAN_USE_DEBUG_NAMES 1
 #if VULKAN_USE_DEBUG_NAMES
@@ -351,7 +353,15 @@ public:
 		return GpuSubgroupProps;
 	}
 
-	FVulkanRayTracingCompactionRequestHandler* GetRayTracingCompactionRequestHandler() { return RayTracingCompactionRequestHandler; }
+	FVulkanRayTracingCompactionRequestHandler* GetRayTracingCompactionRequestHandler()
+	{
+		return RayTracingCompactionRequestHandler; 
+	}
+
+	FVulkanRayTracingPipelineLibraryCache* GetRayTracingPipelineLibraryCache()
+	{
+		return RayTracingPipelineLibraryCache;
+	}
 
 	void InitializeRayTracing();
 	void CleanUpRayTracing();
@@ -593,6 +603,7 @@ private:
 	VkPhysicalDeviceSubgroupProperties GpuSubgroupProps;
 
 	FVulkanRayTracingCompactionRequestHandler* RayTracingCompactionRequestHandler = nullptr;
+	FVulkanRayTracingPipelineLibraryCache* RayTracingPipelineLibraryCache = nullptr;
 
 	FVulkanPhysicalDeviceFeatures PhysicalDeviceFeatures;
 

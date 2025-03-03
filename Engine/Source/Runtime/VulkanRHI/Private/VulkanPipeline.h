@@ -503,6 +503,8 @@ public:
 	FVulkanComputePipeline* GetOrCreateComputePipeline(FVulkanComputeShader* ComputeShader);
 	void NotifyDeletedComputePipeline(FVulkanComputePipeline* Pipeline);
 
+	VkResult CreateRayTracingPipeline(const VkRayTracingPipelineCreateInfoKHR& CreateInfo, bool bIsPartial, VkPipeline& OutPipeline);
+
 private:
 	class FPipelineCache;
 

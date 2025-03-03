@@ -1670,6 +1670,35 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanRHIGraphicsPi
  	return Result;
 }
 
+VkResult FVulkanPipelineStateCacheManager::CreateRayTracingPipeline(const VkRayTracingPipelineCreateInfoKHR& CreateInfo, bool bIsPartial, VkPipeline& OutPipeline)
+{
+	if (bIsPartial)
+	{
+		FScopedPipelineCache PipelineCacheShared = CurrentPrecompilingPSOCache.Get(EPipelineCacheAccess::Shared);
+		if (PipelineCacheShared.Get() != VK_NULL_HANDLE)
+		{
+			return VulkanDynamicAPI::vkCreateRayTracingPipelinesKHR(
+				Device->GetInstanceHandle(),
+				VK_NULL_HANDLE, // Deferred Operation
+				PipelineCacheShared.Get(), // Pipeline Cache 
+				1,
+				&CreateInfo,
+				VULKAN_CPU_ALLOCATOR,
+				&OutPipeline);
+		}
+	}
+
+	FScopedPipelineCache PipelineCacheShared = GlobalPSOCache.Get(EPipelineCacheAccess::Shared);
+	return VulkanDynamicAPI::vkCreateRayTracingPipelinesKHR(
+		Device->GetInstanceHandle(),
+		VK_NULL_HANDLE, // Deferred Operation
+		PipelineCacheShared.Get(), // Pipeline Cache 
+		1,
+		&CreateInfo,
+		VULKAN_CPU_ALLOCATOR,
+		&OutPipeline);
+}
+
 void FVulkanPipelineStateCacheManager::DestroyCache()
 {
 	VkDevice DeviceHandle = Device->GetInstanceHandle();
