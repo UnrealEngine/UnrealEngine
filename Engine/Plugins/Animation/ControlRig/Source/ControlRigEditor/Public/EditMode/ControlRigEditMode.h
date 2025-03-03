@@ -21,6 +21,7 @@
 #include "WidgetFocusUtils.h"
 #include "Transform/TransformConstraintUtil.h"
 #include "ControlRigEditModeUtil.h"
+#include "Sequencer/EditModeAnimationUtil.h"
 
 #include "ControlRigEditMode.generated.h"
 
@@ -678,6 +679,10 @@ private:
 
 	TOptional<FTransform> GetConstraintParentTransform(const UControlRig* InControlRig, const FName& InControlName) const;
 	mutable UE::TransformConstraintUtil::FConstraintsInteractionCache ConstraintsCache;
+
+	// Used to store and apply keyframes (if deferred)  
+	mutable UE::AnimationEditMode::FControlRigKeyframer Keyframer;
+	bool DeferAutokeyOnMouseRelease() const;
 
 	friend class FControlRigEditorModule;
 	friend class FControlRigEditor;

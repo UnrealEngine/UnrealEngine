@@ -1031,6 +1031,22 @@ public:
 		}
 	}
 
+	const TArray<FRigElementKey>& GetElementsBeingInteracted() const
+	{
+		if(ensure(ControlRig.IsValid()))
+		{
+			return ControlRig->ElementsBeingInteracted;
+		}
+
+		static const TArray<FRigElementKey> DummyElements;
+		return DummyElements;
+	}
+
+	UControlRig* GetControlRig() const
+	{
+		return ControlRig.Get();
+	}
+
 private:
 
 	TWeakObjectPtr<UControlRig> ControlRig;

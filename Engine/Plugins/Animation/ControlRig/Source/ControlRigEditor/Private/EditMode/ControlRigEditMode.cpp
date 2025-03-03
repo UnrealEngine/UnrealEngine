@@ -97,9 +97,19 @@ namespace UE::ControlRigEditMode::Private
 	{
 		return IConsoleManager::Get().FindConsoleVariable(FocusModeName);
 	}
+
+	const TCHAR* AutoKeyOnReleaseName = TEXT("AnimMode.AutoKeyOnRelease");
+
+	static bool bAutoKeyOnRelease = false;
+	static FAutoConsoleVariableRef CVarAutoKeyOnRelease(
+	   AutoKeyOnReleaseName,
+	   bAutoKeyOnRelease,
+	   TEXT("Only add keys on release (or when sequencer is playing)")
+	   );
 }
 
 using namespace UE::ControlRigEditMode;
+using namespace UE::AnimationEditMode;
 
 void UControlRigEditModeDelegateHelper::OnPoseInitialized()
 {
@@ -1130,6 +1140,7 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 	InteractionType = GetInteractionType(InViewportClient);
 	bIsTracking = true;
 	InteractionDependencies.Reset();
+	Keyframer.Init(DeferAutokeyOnMouseRelease());
 	
 	if (InteractionScopes.Num() == 0)
 	{
@@ -1223,7 +1234,13 @@ bool FControlRigEditMode::HandleEndTransform(FEditorViewportClient* InViewportCl
 	{
 		return false;
 	}
-	
+
+	const UE::Widget::EWidgetMode WidgetMode = InViewportClient->GetWidgetMode();
+	FTransformContext TransformContext;
+	TransformContext.bTranslation = WidgetMode == UE::Widget::WM_Translate || WidgetMode == UE::Widget::WM_TranslateRotateZ;
+	TransformContext.bRotation = WidgetMode == UE::Widget::WM_Rotate || WidgetMode == UE::Widget::WM_TranslateRotateZ;
+	TransformContext.bScale = WidgetMode == UE::Widget::WM_Scale;
+
 	const bool bWasInteracting = bManipulatorMadeChange && InteractionType != (uint8)EControlRigInteractionType::None;
 	
 	InteractionType = (uint8)EControlRigInteractionType::None;
@@ -1240,16 +1257,24 @@ bool FControlRigEditMode::HandleEndTransform(FEditorViewportClient* InViewportCl
 
 		TArray<TWeakObjectPtr<UControlRig>> RigsToTick;
 		RigsToTick.Reserve(InteractionScopes.Num());
-		
-		for (TPair<UControlRig*, FControlRigInteractionScope*>& InteractionScope : InteractionScopes)
+
+		for (TPair<UControlRig*, FControlRigInteractionScope*>& RigInteractionScope : InteractionScopes)
 		{
-			RigsToTick.Add(InteractionScope.Key);
-			if (InteractionScope.Value)
+			if (UControlRig* ControlRig = RigInteractionScope.Key)
 			{
-				delete InteractionScope.Value; 
+				RigsToTick.Add(ControlRig);
+			}
+
+			if (FControlRigInteractionScope* InteractionScope = RigInteractionScope.Value)
+			{
+				Keyframer.Apply(*InteractionScope, TransformContext);
+				delete InteractionScope; 
 			}
 		}
 
+		Keyframer.Finalize(InViewportClient->GetWorld());
+		Keyframer.Reset();
+		
 		InteractionScopes.Reset();
 
 		if (bWasInteracting && !AreEditingControlRigDirectly())
@@ -4992,19 +5017,25 @@ void FControlRigEditMode::SetControlShapeTransform(
 		}
 	}
 
+	FTransform LocalTransform = ControlRig->GetControlLocalTransform(InShapeActor->ControlName);
+
+	FControlKeyframeData KeyframeData;
+	KeyframeData.LocalTransform = LocalTransform;
+	
 	if (bNeedsConstraintPostProcess)
 	{
-		if (!bApplyExplicitRotation)	
+		if (!bApplyExplicitRotation)
 		{
 			// switch to constraint space
 			const FTransform WorldTransform = InGlobalTransform * InToWorldTransform;
-			FTransform LocalTransform = ControlRig->GetControlLocalTransform(InShapeActor->ControlName);
 
 			const TOptional<FTransform> RelativeTransform =
 				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, LocalTransform, WorldTransform);
 			if (RelativeTransform)
 			{
-				LocalTransform = *RelativeTransform; 
+				LocalTransform = *RelativeTransform;
+				KeyframeData.LocalTransform = LocalTransform;
+				KeyframeData.bConstraintSpace = true;
 			}
 
 			FRigControlModifiedContext Context = InContext;
@@ -5018,6 +5049,8 @@ void FControlRigEditMode::SetControlShapeTransform(
 		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
 		Controller.EvaluateAllConstraints();
 	}
+
+	Keyframer.Store(ControlHash, MoveTemp(KeyframeData));
 }
 
 FTransform FControlRigEditMode::GetControlShapeTransform(const AControlRigShapeActor* ShapeActor)
@@ -5148,8 +5181,10 @@ bool FControlRigEditMode::MoveControlShapeLocally( AControlRigShapeActor* ShapeA
 	{
 		ControlRig->InteractionType = InteractionType;
 		ControlRig->ElementsBeingInteracted.AddUnique(ShapeActor->GetElementKey());
-		
-		ControlRig->SetControlLocalTransform(ShapeActor->ControlName, CurrentLocalTransform,true, FRigControlModifiedContext(), true, /*fix eulers*/ true);
+
+		const bool bDeferAutokey = DeferAutokeyOnMouseRelease();
+		const FRigControlModifiedContext Context(bDeferAutokey ? EControlRigSetKey::Never : EControlRigSetKey::DoNotCare);
+		ControlRig->SetControlLocalTransform(ShapeActor->ControlName, CurrentLocalTransform,true, Context, true, /*fix eulers*/ true);
 
 		FTransform CurrentTransform  = ControlRig->GetControlGlobalTransform(ShapeActor->ControlName);			// assumes it's attached to actor
 		CurrentTransform = ToWorldTransform * CurrentTransform;
@@ -5165,6 +5200,14 @@ bool FControlRigEditMode::MoveControlShapeLocally( AControlRigShapeActor* ShapeA
 		//ShapeActor->SetGlobalTransform(CurrentTransform);
 
 		RigsToEvaluateDuringThisTick.AddUnique(ControlRig);
+
+		if (bDeferAutokey)
+		{
+			FControlKeyframeData KeyframeData;
+			KeyframeData.LocalTransform = ControlRig->GetControlLocalTransform(ShapeActor->ControlName);
+			const uint32 ControlHash = UTransformableControlHandle::ComputeHash(ControlRig, ShapeActor->ControlName);
+			Keyframer.Store(ControlHash, MoveTemp(KeyframeData));
+		}
 	}
 
 	return bTransformChanged; 
@@ -5282,6 +5325,11 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 		FRigControlModifiedContext Context;
 		Context.EventName = FRigUnit_BeginExecution::EventName;
 		Context.bConstraintUpdate = true;
+		
+		if (DeferAutokeyOnMouseRelease())
+		{
+			Context.SetKey = EControlRigSetKey::Never;
+		}
 
 		FTransform TransformSpace = FTransform::Identity; 
 		if (bCalcLocal && InOutLocal)
@@ -6383,6 +6431,11 @@ FInteractionDependencyCache& FControlRigEditMode::GetInteractionDependencies(UCo
 	}
 
 	return DummyDependencies;
+}
+
+bool FControlRigEditMode::DeferAutokeyOnMouseRelease() const
+{
+	return Private::bAutoKeyOnRelease && !bSequencerPlaying && IsInLevelEditor();
 }
 
 /**
