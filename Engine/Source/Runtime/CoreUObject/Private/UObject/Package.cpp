@@ -407,7 +407,7 @@ bool UPackage::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags
 
 #if WITH_EDITORONLY_DATA
 
-FIoHash UPackage::GetSavedHash()
+FIoHash UPackage::GetSavedHash() const
 {
 #if UE_STRIP_DEPRECATED_PROPERTIES
 	return FIoHash();

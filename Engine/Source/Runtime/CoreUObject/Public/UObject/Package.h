@@ -841,7 +841,7 @@ public:
 	}
 
 	/** Hash of the package's .uasset/.umap file when it was last saved by the editor. */
-	COREUOBJECT_API FIoHash GetSavedHash();
+	COREUOBJECT_API FIoHash GetSavedHash() const;
 	COREUOBJECT_API void SetSavedHash(const FIoHash& InSavedHash);
 #endif
 
