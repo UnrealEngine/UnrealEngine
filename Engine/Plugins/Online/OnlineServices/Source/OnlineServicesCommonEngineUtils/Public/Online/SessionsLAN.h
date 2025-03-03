@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Online/SessionsCommon.h"
+#include "Templates/ValueOrError.h"
 
 class FInternetAddr;
 class FLANSession;
@@ -54,7 +55,7 @@ public:
 	using Super = FSessionsCommon;
 
 	FSessionsLAN(FOnlineServicesCommon& InServices);
-	virtual ~FSessionsLAN() = default;
+	virtual ~FSessionsLAN() override;
 
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -66,7 +67,10 @@ public:
 	virtual TFuture<TOnlineResult<FJoinSession>> JoinSessionImpl(const FJoinSession::Params& Params) override;
 
 protected:
-	TOptional<FOnlineError> TryHostLANSession();
+	using FHostSessionResult = TValueOrError<void, FOnlineError>;
+
+	FHostSessionResult TryHostLANSession();
+	TSharedRef<FSessionLAN> AddLANSession(const FCreateSession::Params& Params);
 	void FindLANSessions(const FAccountId& LocalAccountId);
 	void StopLANSession();
 	void OnValidQueryPacketReceived(uint8* PacketData, int32 PacketLength, uint64 ClientNonce);
@@ -75,9 +79,7 @@ protected:
 	virtual void AppendSessionToPacket(FNboSerializeToBuffer& Packet, const FSessionLAN& Session) = 0;
 	virtual void ReadSessionFromPacket(FNboSerializeFromBuffer& Packet, FSessionLAN& Session) = 0;
 
-protected:
-	uint32 PublicSessionsHosted = 0;
-
+	TSharedPtr<FSessionLAN> HostedLANSession = nullptr;
 	TSharedRef<FLANSession> LANSessionManager;
 };
 

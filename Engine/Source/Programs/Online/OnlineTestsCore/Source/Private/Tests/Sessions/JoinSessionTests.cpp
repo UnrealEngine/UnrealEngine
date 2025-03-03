@@ -127,6 +127,10 @@ SESSIONS_TEST_CASE("If I call JoinSession with an name already in use, I get an 
 	SecondCreateSessionHelperParams.OpParams->SessionSettings.SchemaName = TEXT("SessionNameInUseSchemaName1");
 	SecondCreateSessionHelperParams.OpParams->SessionSettings.NumMaxConnections = 4;
 
+	// Friends Only for the second session, because otherwise it defaults to public.
+	// For LAN sessions, we will try to host public ones and only 1 can be hosted at a time, which should be occupied by the first session.
+	SecondCreateSessionHelperParams.OpParams->SessionSettings.JoinPolicy = ESessionJoinPolicy::FriendsOnly;
+
 	FAddSessionMember::Params OpFirstAddParams;
 	FAddSessionMemberHelper::FHelperParams FirstAddSessionMemberHelperParams;
 	FirstAddSessionMemberHelperParams.OpParams = &OpFirstAddParams;
@@ -187,7 +191,6 @@ SESSIONS_TEST_CASE("If I call JoinSession with an name already in use, I get an 
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(FirstCreateSessionHelperParams))
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(SecondCreateSessionHelperParams))
-		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(6000))
 		.EmplaceStep<FAddSessionMemberHelper>(MoveTemp(FirstAddSessionMemberHelperParams))
 		.EmplaceStep<FAddSessionMemberHelper>(MoveTemp(SecondAddSessionMemberHelperParams))
 		.EmplaceLambda([&FirstFindSessionsHelperParams](SubsystemType OnlineSubsystem)

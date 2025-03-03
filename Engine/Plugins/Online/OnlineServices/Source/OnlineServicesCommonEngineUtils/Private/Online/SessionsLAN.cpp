@@ -114,6 +114,15 @@ FSessionsLAN::FSessionsLAN(FOnlineServicesCommon& InServices)
 
 }
 
+FSessionsLAN::~FSessionsLAN()
+{
+	// Stop hosted LAN session if one is running
+	if (HostedLANSession)
+	{
+		StopLANSession();
+	}
+}
+
 void FSessionsLAN::Tick(float DeltaSeconds)
 {
 	if (LANSessionManager->GetBeaconState() > ELanBeaconState::NotUsingLanBeacon)
@@ -132,25 +141,20 @@ TFuture<TOnlineResult<FCreateSession>> FSessionsLAN::CreateSessionImpl(const FCr
 	// We'll only host on the LAN beacon for public sessions
 	if (Params.SessionSettings.JoinPolicy == ESessionJoinPolicy::Public)
 	{
-		if (TOptional<FOnlineError> TryHostLANSessionResult = TryHostLANSession())
+		FHostSessionResult TryHostLANSessionResult = TryHostLANSession();
+		if (TryHostLANSessionResult.HasError())
 		{
-			Promise.EmplaceValue(TryHostLANSessionResult.GetValue());
+			Promise.EmplaceValue(TryHostLANSessionResult.StealError());
 			return Future;
 		}
+
+		UE_LOG(LogOnlineServices, Verbose, TEXT("Hosting LAN session named '%s'"), *(Params.SessionName.ToString()));
+		HostedLANSession = AddLANSession(Params);
 	}
-
-	TSharedRef<FSessionLAN> NewSessionLANRef = MakeShared<FSessionLAN>();
-	NewSessionLANRef->OwnerAccountId = Params.LocalAccountId;
-	NewSessionLANRef->SessionInfo.bAllowSanctionedPlayers = Params.bAllowSanctionedPlayers;
-	NewSessionLANRef->SessionInfo.bAntiCheatProtected = Params.bAntiCheatProtected;
-	NewSessionLANRef->SessionInfo.bIsDedicatedServerSession = IsRunningDedicatedServer();
-	NewSessionLANRef->SessionInfo.bIsLANSession = true;
-	NewSessionLANRef->SessionInfo.SessionId = FOnlineSessionIdRegistryLAN::GetChecked(Services.GetServicesProvider()).GetNextSessionId();
-	NewSessionLANRef->SessionInfo.SessionIdOverride = Params.SessionIdOverride;
-	NewSessionLANRef->SessionSettings = Params.SessionSettings;
-
-	// We save the local object for the session, and set up the appropriate references
-	AddSessionWithReferences(NewSessionLANRef, Params.SessionName, Params.LocalAccountId, Params.bPresenceEnabled);
+	else
+	{
+		AddLANSession(Params);
+	}
 
 	Promise.EmplaceValue(FCreateSession::Result{ });
 
@@ -176,15 +180,24 @@ TFuture<TOnlineResult<FUpdateSessionSettings>> FSessionsLAN::UpdateSessionSettin
 		// There is no FriendsLAN interface at the time of this implementation, hence the binary behavior (Public/Non-Public)
 		if (SessionSettings.JoinPolicy != ESessionJoinPolicy::Public && Params.Mutations.JoinPolicy.GetValue() == ESessionJoinPolicy::Public)
 		{
-			if (TOptional<FOnlineError> TryHostLANSessionResult = TryHostLANSession())
+			FHostSessionResult TryHostLANSessionResult = TryHostLANSession();
+			if (TryHostLANSessionResult.HasError())
 			{
-				Promise.EmplaceValue(TryHostLANSessionResult.GetValue());
+				Promise.EmplaceValue(TryHostLANSessionResult.StealError());
 				return Future;
 			}
+
+			// This session already exists, we are moving it to be a hosted session
+			// So we only need to update our hosting session information
+			UE_LOG(LogOnlineServices, Verbose, TEXT("Transitioning session %s to a hosted LAN session."), *Params.SessionName.ToString());
+			HostedLANSession = StaticCastSharedRef<FSessionLAN>(FoundSession).ToSharedPtr();
 		}
 		else if (SessionSettings.JoinPolicy == ESessionJoinPolicy::Public && Params.Mutations.JoinPolicy.GetValue() != ESessionJoinPolicy::Public)
 		{
-			StopLANSession();
+			// Stop hosting the LAN session, since it's no longer public
+			LANSessionManager->StopLANSession();
+			HostedLANSession.Reset();
+			UE_LOG(LogOnlineServices, Verbose, TEXT("No longer hosting LAN session %s as it's no longer publicly accessible."), *Params.SessionName.ToString());
 		}
 	}
 
@@ -210,6 +223,13 @@ TFuture<TOnlineResult<FFindSessions>> FSessionsLAN::FindSessionsImpl(const FFind
 	// Before we start the search, we reset the cache and save the promise
 	SearchResultsUserMap.FindOrAdd(Params.LocalAccountId).Reset();
 	CurrentSessionSearchPromisesUserMap.Emplace(Params.LocalAccountId, MoveTemp(Promise));
+
+	// If we were hosting public sessions before the search, add it to the search results
+	if (HostedLANSession)
+	{
+		UE_LOG(LogOnlineServices, Verbose, TEXT("[FSessionsLAN::FindSessionsImpl] Adding local hosted LAN session with ID %s to search results."), *ToString(HostedLANSession->GetSessionId()));
+		SearchResultsUserMap.FindOrAdd(Params.LocalAccountId).Add(HostedLANSession->GetSessionId());
+	}
 
 	FindLANSessions(Params.LocalAccountId);
 
@@ -281,10 +301,8 @@ TFuture<TOnlineResult<FLeaveSession>> FSessionsLAN::LeaveSessionImpl(const FLeav
 
 /** LANSessionManager methods */
 
-TOptional<FOnlineError> FSessionsLAN::TryHostLANSession()
+FSessionsLAN::FHostSessionResult FSessionsLAN::TryHostLANSession()
 {
-	TOptional<FOnlineError> Result;
-
 	// The LAN Beacon can only broadcast one session at a time
 	if (LANSessionManager->GetBeaconState() == ELanBeaconState::NotUsingLanBeacon)
 	{
@@ -294,7 +312,7 @@ TOptional<FOnlineError> FSessionsLAN::TryHostLANSession()
 		{
 			UE_LOG(LogOnlineServices, VeryVerbose, TEXT("[FSessionsLAN::TryHostLANSession] LAN Beacon hosting..."));
 
-			PublicSessionsHosted++;
+			return MakeValue();
 		}
 		else
 		{
@@ -302,17 +320,32 @@ TOptional<FOnlineError> FSessionsLAN::TryHostLANSession()
 
 			LANSessionManager->StopLANSession();
 
-			Result.Emplace(Errors::RequestFailure());
+			return MakeError(Errors::RequestFailure());
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, VeryVerbose, TEXT("[FSessionsLAN::TryHostLANSession] LAN Beacon already in use!"));
-
-		Result.Emplace(Errors::AlreadyPending());
+		UE_LOG(LogOnlineServices, Warning, TEXT("[FSessionsLAN::TryHostLANSession] LAN Beacon already in use!"));
+		return MakeError(Errors::AlreadyPending());
 	}
+}
 
-	return Result;
+TSharedRef<FSessionLAN> FSessionsLAN::AddLANSession(const FCreateSession::Params& Params)
+{
+	TSharedRef<FSessionLAN> NewSessionLANRef = MakeShared<FSessionLAN>();
+	NewSessionLANRef->OwnerAccountId = Params.LocalAccountId;
+	NewSessionLANRef->SessionInfo.bAllowSanctionedPlayers = Params.bAllowSanctionedPlayers;
+	NewSessionLANRef->SessionInfo.bAntiCheatProtected = Params.bAntiCheatProtected;
+	NewSessionLANRef->SessionInfo.bIsDedicatedServerSession = IsRunningDedicatedServer();
+	NewSessionLANRef->SessionInfo.bIsLANSession = true;
+	NewSessionLANRef->SessionInfo.SessionId = FOnlineSessionIdRegistryLAN::GetChecked(Services.GetServicesProvider()).GetNextSessionId();
+	NewSessionLANRef->SessionInfo.SessionIdOverride = Params.SessionIdOverride;
+	NewSessionLANRef->SessionSettings = Params.SessionSettings;
+
+	// We save the local object for the session, and set up the appropriate references
+	AddSessionWithReferences(NewSessionLANRef, Params.SessionName, Params.LocalAccountId, Params.bPresenceEnabled);
+
+	return NewSessionLANRef;
 }
 
 void FSessionsLAN::FindLANSessions(const FAccountId& LocalAccountId)
@@ -336,11 +369,10 @@ void FSessionsLAN::FindLANSessions(const FAccountId& LocalAccountId)
 		}
 
 		// Trigger the delegate as having failed
-		CurrentSessionSearchPromisesUserMap.FindChecked(LocalAccountId).EmplaceValue(Errors::RequestFailure());
-		CurrentSessionSearchPromisesUserMap.Remove(LocalAccountId);
+		CurrentSessionSearchPromisesUserMap.FindAndRemoveChecked(LocalAccountId).EmplaceValue(Errors::RequestFailure());
 
 		// If we were hosting public sessions before the search, we'll return the beacon to that state
-		if (PublicSessionsHosted > 0)
+		if (HostedLANSession)
 		{
 			TryHostLANSession();
 		}
@@ -353,14 +385,9 @@ void FSessionsLAN::FindLANSessions(const FAccountId& LocalAccountId)
 
 void FSessionsLAN::StopLANSession()
 {
-	check(PublicSessionsHosted > 0);
-
-	PublicSessionsHosted--;
-
-	if (PublicSessionsHosted == 0)
-	{
-		LANSessionManager->StopLANSession();
-	}
+	check(HostedLANSession);
+	HostedLANSession.Reset();
+	LANSessionManager->StopLANSession();
 }
 
 void FSessionsLAN::OnValidQueryPacketReceived(uint8* PacketData, int32 PacketLength, uint64 ClientNonce)
@@ -409,15 +436,13 @@ void FSessionsLAN::OnLANSearchTimeout(const FAccountId LocalAccountId)
 		LANSessionManager->StopLANSession();
 	}
 
-	UE_LOG(LogOnlineServices, Verbose, TEXT("[FSessionsLAN::OnLANSearchTimeout] %d sessions found!"), SearchResultsUserMap.FindChecked(LocalAccountId).Num());
+	const TArray<FOnlineSessionId>& FoundSessionIds = SearchResultsUserMap.FindChecked(LocalAccountId);
+	UE_LOG(LogOnlineServices, Verbose, TEXT("[FSessionsLAN::OnLANSearchTimeout] %d sessions found!"), FoundSessionIds.Num());
 
-	TArray<FOnlineSessionId>& FoundSessionIds = SearchResultsUserMap.FindChecked(LocalAccountId);
-
-	CurrentSessionSearchPromisesUserMap.FindChecked(LocalAccountId).EmplaceValue(FFindSessions::Result{ FoundSessionIds });
-	CurrentSessionSearchPromisesUserMap.Remove(LocalAccountId); 
+	CurrentSessionSearchPromisesUserMap.FindAndRemoveChecked(LocalAccountId).EmplaceValue(FFindSessions::Result{ FoundSessionIds });
 
 	// If we were hosting public sessions before the search, we'll return the beacon to that state
-	if (PublicSessionsHosted > 0)
+	if (HostedLANSession)
 	{
 		TryHostLANSession();
 	}
