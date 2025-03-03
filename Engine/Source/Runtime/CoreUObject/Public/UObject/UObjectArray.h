@@ -47,11 +47,12 @@ struct
 	friend class FUObjectArray;
 	friend class UE::GC::Private::FGCFlags;
 
-private:
 	// Pointer to the allocated object
 	class UObjectBase* Object;
+private:
 	// Internal flags. These can only be changed via Set* and Clear* functions
 	int32 Flags;
+public:
 	// UObject Owner Cluster Index
 	int32 ClusterRootIndex;	
 	// Weak Object Pointer Serial number associated with the object
@@ -59,7 +60,6 @@ private:
 	// RefCount associated with the object preventing its destruction.
 	int32 RefCount;
 
-public:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// Globally unique id of this object
 	FRemoteObjectId RemoteId;
