@@ -2,6 +2,8 @@
 #include "WebViewCloseButton.h"
 
 #if PLATFORM_IOS
+#if !PLATFORM_TVOS
+
 static constexpr float GFullscreenCloseButtonSize = 40.0f;
 static constexpr float GFullscreenCloseButtonInnerXInnerSize = 32.0f;
 static constexpr float GFullscreenCloseButtonInnerXOuterSize = 34.0f;
@@ -394,4 +396,5 @@ WebViewCloseButton* MakeCloseButton()
 	return Button;
 }
 
-#endif
+#endif // !PLATFORM_TVOS
+#endif // PLATFORM_IOS
