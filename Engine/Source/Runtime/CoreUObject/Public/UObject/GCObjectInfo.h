@@ -33,7 +33,7 @@ public:
 		: Name(Obj->GetFName())
 		, Flags(Obj->GetFlags())
 		, InternalFlags(Obj->GetInternalFlags())
-		, ClusterRootIndex(GUObjectArray.ObjectToObjectItem(Obj)->ClusterRootIndex)
+		, ClusterRootIndex(GUObjectArray.ObjectToObjectItem(Obj)->GetOwnerIndex())
 		, bDisregardForGC(GUObjectArray.IsDisregardForGC(Obj))
 		, RefCount(GUObjectArray.ObjectToObjectItem(Obj)->GetRefCount())
 	{

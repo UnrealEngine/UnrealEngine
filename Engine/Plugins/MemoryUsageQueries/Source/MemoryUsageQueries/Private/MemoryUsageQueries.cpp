@@ -346,7 +346,7 @@ void FMemoryUsageReferenceProcessor::Init(const TArray<FName>& PackageNames)
 	for (FRawObjectIterator It(true); It; ++It)
 	{
 		FUObjectItem* ObjectItem = *It;
-		UObject* Object = (UObject*)ObjectItem->Object;
+		UObject* Object = (UObject*)ObjectItem->GetObject();
 
 		if (ObjectItem->IsUnreachable())
 		{
@@ -447,7 +447,7 @@ void FMemoryUsageReferenceProcessor::GetUnreachablePackages(TSet<FName>& OutUnre
 	{
 		if (ReachableFull[i] && !ReachableExcluded[i])
 		{
-			UObject* Obj = static_cast<UObject*>(GUObjectArray.IndexToObjectUnsafeForGC(i)->Object);
+			UObject* Obj = static_cast<UObject*>(GUObjectArray.IndexToObjectUnsafeForGC(i)->GetObject());
 			if (Obj && Obj->IsA<UPackage>())
 			{
 				OutUnreachablePackages.Add(Obj->GetFName());

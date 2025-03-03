@@ -561,7 +561,7 @@ FORCEINLINE_DEBUGGABLE void VisitFieldPath(DispatcherType& Dispatcher, FFieldPat
 {
 	if (FUObjectItem* FieldOwnerItem = FGCInternals::GetResolvedOwner(FieldPath))
 	{
-		UObject* OwnerObject = static_cast<UObject*>(FieldOwnerItem->Object);
+		UObject* OwnerObject = static_cast<UObject*>(FieldOwnerItem->GetObject());
 		UObject* PreviousOwner = OwnerObject;
 		Dispatcher.HandleReferenceDirectly(Dispatcher.Context.GetReferencingObject(), OwnerObject, FMemberId(MemberIdx), Origin, true);
 								

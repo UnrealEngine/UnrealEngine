@@ -27,7 +27,7 @@ const TObject* GetObjetPointerFromID(int32 ID)
 {
 	constexpr  bool bEvenIfGarbage = false;
 	const FUObjectItem* ObjectItem = GUObjectArray.IndexToValidObject(ID, bEvenIfGarbage);
-	if (const TObject* CastedObject = Cast<TObject>(ObjectItem ? static_cast<const UObject*>(ObjectItem->Object) : nullptr))
+	if (const TObject* CastedObject = Cast<TObject>(ObjectItem ? static_cast<const UObject*>(ObjectItem->GetObject()) : nullptr))
 	{
 		return CastedObject;
 	}

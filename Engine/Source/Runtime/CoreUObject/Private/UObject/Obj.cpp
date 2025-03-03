@@ -3849,7 +3849,7 @@ static void StaticShutdownAfterError()
 
 		for( FRawObjectIterator It; It; ++It )
 		{
-			UObject* Object = static_cast<UObject*>(It->Object);
+			UObject* Object = static_cast<UObject*>(It->GetObject());
 			Object->ShutdownAfterError();
 		}
 	}

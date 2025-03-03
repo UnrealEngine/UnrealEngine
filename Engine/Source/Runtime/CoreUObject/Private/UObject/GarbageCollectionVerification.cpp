@@ -141,9 +141,9 @@ void VerifyGCAssumptions()
 		for (int32 ObjectIndex = 0; ObjectIndex < NumObjects && (FirstObjectIndex + ObjectIndex) < MaxNumberOfObjects; ++ObjectIndex)
 		{
 			FUObjectItem& ObjectItem = GUObjectArray.GetObjectItemArrayUnsafe()[FirstObjectIndex + ObjectIndex];
-			if (ObjectItem.Object && ObjectItem.Object != FGCObject::GGCObjectReferencer)
+			if (ObjectItem.GetObject() && ObjectItem.GetObject() != FGCObject::GGCObjectReferencer)
 			{
-				ObjectsToSerialize.Add(static_cast<UObject*>(ObjectItem.Object));
+				ObjectsToSerialize.Add(static_cast<UObject*>(ObjectItem.GetObject()));
 			}
 		}
 		
@@ -184,8 +184,8 @@ public:
 		Cluster = GUObjectClusters.GetObjectCluster(CurrentObject);
 		check(Cluster);
 		FUObjectItem* RootItem = GUObjectArray.IndexToObject(Cluster->RootIndex);
-		check(RootItem && RootItem->Object);
-		ClusterRootObject = static_cast<UObject*>(RootItem->Object);
+		check(RootItem && RootItem->GetObject());
+		ClusterRootObject = static_cast<UObject*>(RootItem->GetObject());
 	}
 	/**
 	* Handles UObject reference from the token stream. Performance is critical here so we're FORCEINLINING this function.
@@ -242,8 +242,8 @@ public:
 					const FUObjectItem* ClusterRootObjectItem = GUObjectArray.ObjectToObjectItem(ClusterRootObject);
 					const int32 OtherClusterRootIndex = GUObjectArray.ObjectToIndex(Object);
 					const FUObjectItem* OtherClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(OtherClusterRootIndex);
-					check(OtherClusterRootItem && OtherClusterRootItem->Object);
-					UObject* OtherClusterRootObject = static_cast<UObject*>(OtherClusterRootItem->Object);
+					check(OtherClusterRootItem && OtherClusterRootItem->GetObject());
+					UObject* OtherClusterRootObject = static_cast<UObject*>(OtherClusterRootItem->GetObject());
 					UE_CLOG(
 						OtherClusterRootIndex != Cluster->RootIndex  // Same cluster is legal 
 					&&	!Cluster->ReferencedClusters.Contains(OtherClusterRootIndex)  // cluster-cluster reference is legal
@@ -284,8 +284,8 @@ public:
 				const int32 OtherClusterRootIndex = ObjectItem->GetOwnerIndex();
 				check(OtherClusterRootIndex > 0);
 				const FUObjectItem* OtherClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(OtherClusterRootIndex);
-				check(OtherClusterRootItem && OtherClusterRootItem->Object);
-				UObject* OtherClusterRootObject = static_cast<UObject*>(OtherClusterRootItem->Object);
+				check(OtherClusterRootItem && OtherClusterRootItem->GetObject());
+				UObject* OtherClusterRootObject = static_cast<UObject*>(OtherClusterRootItem->GetObject());
 				UE_CLOG(
 						OtherClusterRootIndex != Cluster->RootIndex  // Same cluster is legal 
 					&&	!Cluster->ReferencedClusters.Contains(OtherClusterRootIndex)  // Cluster-cluster reference 
@@ -362,15 +362,15 @@ void VerifyClustersAssumptions()
 				{
 					FUObjectItem* RootItem = GUObjectArray.IndexToObject(Cluster.RootIndex);
 					check(RootItem);
-					check(RootItem->Object);
-					ObjectsToSerialize.Add(static_cast<UObject*>(RootItem->Object));
+					check(RootItem->GetObject());
+					ObjectsToSerialize.Add(static_cast<UObject*>(RootItem->GetObject()));
 				}
 				for (int32 ObjectIndex : Cluster.Objects)
 				{
 					FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
 					check(ObjectItem);
-					check(ObjectItem->Object);
-					ObjectsToSerialize.Add(static_cast<UObject*>(ObjectItem->Object));
+					check(ObjectItem->GetObject());
+					ObjectsToSerialize.Add(static_cast<UObject*>(ObjectItem->GetObject()));
 				}
 
 				UE::GC::FWorkerContext Context;
@@ -402,9 +402,9 @@ void VerifyObjectFlags()
 		for (int32 ObjectIndex = 0; ObjectIndex < NumObjects && (FirstObjectIndex + ObjectIndex) < MaxNumberOfObjects; ++ObjectIndex)
 		{
 			FUObjectItem& ObjectItem = GUObjectArray.GetObjectItemArrayUnsafe()[FirstObjectIndex + ObjectIndex];
-			if (ObjectItem.Object)
+			if (ObjectItem.GetObject())
 			{
-				UObject* Object = (UObject*)ObjectItem.Object;
+				UObject* Object = (UObject*)ObjectItem.GetObject();
 				bool bHasObjectFlag = Object->HasAnyFlags(RF_MirroredGarbage);
 				bool bHasInternalFlag = ObjectItem.HasAnyFlags(EInternalObjectFlags::Garbage);
 				if (bHasObjectFlag != bHasInternalFlag)
@@ -536,9 +536,9 @@ void VerifyNoUnreachableObjects(int32 NumUnreachable)
 		for (int32 ObjectIndex = 0; ObjectIndex < NumObjects && (FirstObjectIndex + ObjectIndex) < GUObjectArray.GetObjectArrayNum(); ++ObjectIndex)
 		{
 			FUObjectItem& ObjectItem = GUObjectArray.GetObjectItemArrayUnsafe()[FirstObjectIndex + ObjectIndex];
-			if (ObjectItem.Object)
+			if (ObjectItem.GetObject())
 			{
-				UObject* Object = static_cast<UObject*>(ObjectItem.Object);
+				UObject* Object = static_cast<UObject*>(ObjectItem.GetObject());
 				if (!ObjectItem.HasAnyFlags(EInternalObjectFlags::Unreachable))
 				{
 					if (FGCFlags::IsMaybeUnreachable_ForGC(&ObjectItem))

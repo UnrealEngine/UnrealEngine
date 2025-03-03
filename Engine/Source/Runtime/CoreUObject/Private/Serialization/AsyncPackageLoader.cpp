@@ -737,7 +737,7 @@ void CancelAsyncLoading()
 	for (int32 ObjectIndex = 0; ObjectIndex < GUObjectArray.GetObjectArrayNum(); ++ObjectIndex)
 	{
 		FUObjectItem* ObjectItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ObjectIndex];
-		if (UObject* Obj = static_cast<UObject*>(ObjectItem->Object))
+		if (UObject* Obj = static_cast<UObject*>(ObjectItem->GetObject()))
 		{
 			check(!Obj->HasAnyInternalFlags(AsyncFlags));
 		}

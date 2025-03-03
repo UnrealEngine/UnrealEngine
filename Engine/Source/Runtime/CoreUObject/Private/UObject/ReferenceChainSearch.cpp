@@ -64,7 +64,7 @@ namespace UE::ReferenceChainSearch
 		}
 		ObjectType VertexToObject(FVertex Vertex) const
 		{
-			return static_cast<UObject*>(GUObjectArray.IndexToObject(Vertex)->Object);
+			return static_cast<UObject*>(GUObjectArray.IndexToObject(Vertex)->GetObject());
 		}
 
 		bool IsIn(ConstObjectType Outer, ConstObjectType PotentialInner) const
@@ -419,7 +419,7 @@ namespace UE::ReferenceChainSearch
 						for (int32 ObjectIndex = 0; ObjectIndex < NumObjects; ++ObjectIndex)
 						{
 							FUObjectItem& ObjectItem = GUObjectArray.GetObjectItemArrayUnsafe()[FirstObjectIndex + ObjectIndex];
-							UObject* Object = static_cast<UObject*>(ObjectItem.Object);
+							UObject* Object = static_cast<UObject*>(ObjectItem.GetObject());
 							if (Object && !ObjectItem.IsUnreachable() && !This->ShouldSkipReferencer(ThreadIndex, Object))
 							{
 								ObjectsToSerialize.Add(Object);
@@ -439,7 +439,7 @@ namespace UE::ReferenceChainSearch
 				for (FRawObjectIterator It; It; ++It)
 				{
 					FUObjectItem* ObjItem = *It;
-					UObject* Object = static_cast<UObject*>(ObjItem->Object);
+					UObject* Object = static_cast<UObject*>(ObjItem->GetObject());
 
 					// // We can't ask the iterator for only GC objects because that would skip the GC Object referencer
 					// if (bGCOnly && GUObjectArray.IsDisregardForGC(Object) && (Object != FGCObject::GGCObjectReferencer))

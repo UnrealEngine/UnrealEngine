@@ -248,7 +248,7 @@ UObject* GetArchetypeImpl(const UObject* InObject, const FObjectArchetypeHelper:
 	{
 		FUObjectItem* ArchetypeItem = GUObjectArray.IndexToObject(ArchetypeIndex);
 		check(ArchetypeItem != nullptr);
-		Archetype = static_cast<UObject*>(ArchetypeItem->Object);
+		Archetype = static_cast<UObject*>(ArchetypeItem->GetObject());
 #if UE_VERIFY_CACHED_ARCHETYPE
 		UObject* ExpectedArchetype = GetArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
 		if (ExpectedArchetype != Archetype)

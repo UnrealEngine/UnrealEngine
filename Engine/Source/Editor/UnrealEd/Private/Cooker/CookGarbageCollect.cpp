@@ -288,7 +288,7 @@ void ConstructSoftGCPackageToObjectList(TArray<UObject*>& PackageToObjectListBuf
 			for (int32 ObjectIndex = 0; ObjectIndex < NumObjects && (FirstObjectIndex + ObjectIndex) < MaxNumberOfObjects; ++ObjectIndex)
 			{
 				FUObjectItem& ObjectItem = GUObjectArray.GetObjectItemArrayUnsafe()[FirstObjectIndex + ObjectIndex];
-				if (!ObjectItem.Object)
+				if (!ObjectItem.GetObject())
 				{
 					continue;
 				}
@@ -296,7 +296,7 @@ void ConstructSoftGCPackageToObjectList(TArray<UObject*>& PackageToObjectListBuf
 				{
 					continue;
 				}
-				UObject* Object = static_cast<UObject*>(ObjectItem.Object);
+				UObject* Object = static_cast<UObject*>(ObjectItem.GetObject());
 				if (!Object->HasAnyFlags(RF_Public))
 				{
 					continue;

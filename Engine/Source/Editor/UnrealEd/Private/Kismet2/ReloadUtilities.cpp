@@ -1039,7 +1039,7 @@ void FReload::Reinstance()
 	TArray<UScriptStruct*> ScriptStructs;
 	for (FRawObjectIterator It; It; ++It)
 	{
-		if (UFunction* Function = Cast<UFunction>(static_cast<UObject*>(It->Object)))
+		if (UFunction* Function = Cast<UFunction>(static_cast<UObject*>(It->GetObject())))
 		{
 			if (FNativeFuncPtr NewFunction = FunctionRemap.FindRef(Function->GetNativeFunc()))
 			{
@@ -1047,7 +1047,7 @@ void FReload::Reinstance()
 				Function->SetNativeFunc(NewFunction);
 			}
 		} 
-		else if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(static_cast<UObject*>(It->Object)))
+		else if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(static_cast<UObject*>(It->GetObject())))
 		{
 			// IMPORTANT: The order here is very important.  There is a chance that GetCppStructOps will fail for 
 			// types that are in a package we don't care about.  So we have to filter on the package first.

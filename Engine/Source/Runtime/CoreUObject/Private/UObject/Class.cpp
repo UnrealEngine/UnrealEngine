@@ -6674,7 +6674,7 @@ bool UClass::HotReloadPrivateStaticClass(
 		int32 CountClass = 0;
 		for ( FRawObjectIterator It; It; ++It )
 		{
-			UObject* Target = static_cast<UObject*>(It->Object);
+			UObject* Target = static_cast<UObject*>(It->GetObject());
 			if (OldVTable == *(void**)Target)
 			{
 				*(void**)Target = NewVTable;
@@ -6897,7 +6897,7 @@ void UClass::AssembleReferenceTokenStreams()
 	// not taken into account for garbage collection but have instances that are.
 	for (FRawObjectIterator It(false); It; ++It) // GetDefaultObject can create a new class, that need to be handled as well, so we cannot use TObjectIterator
 	{
-		if (UClass* Class = Cast<UClass>((UObject*)(It->Object)))
+		if (UClass* Class = Cast<UClass>((UObject*)(It->GetObject())))
 		{
 			// Force the default object to be created (except when we're in the middle of exit purge -
 			// this may happen if we exited PreInit early because of error).

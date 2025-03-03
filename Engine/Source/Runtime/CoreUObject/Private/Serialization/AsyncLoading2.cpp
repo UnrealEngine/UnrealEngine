@@ -1108,7 +1108,7 @@ private:
 					FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
 					if (!ObjectItem->IsUnreachable())
 					{
-						UObject* Object = static_cast<UObject*>(ObjectItem->Object);
+						UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
 						checkObject(Object, !ObjectItem->HasAnyFlags(EInternalObjectFlags::LoaderImport));
 						ObjectItem->SetFlags(EInternalObjectFlags::LoaderImport);
 						ValidExportCount++;
@@ -1132,7 +1132,7 @@ private:
 			{
 				if (ObjectIndex >= 0)
 				{
-					UObject* Object = static_cast<UObject*>(GUObjectArray.IndexToObject(ObjectIndex)->Object);
+					UObject* Object = static_cast<UObject*>(GUObjectArray.IndexToObject(ObjectIndex)->GetObject());
 					checkObject(Object, Object->HasAnyInternalFlags(EInternalObjectFlags::LoaderImport));
 					Object->AtomicallyClearInternalFlags(EInternalObjectFlags::LoaderImport);
 				}
@@ -1305,7 +1305,7 @@ public:
 	{
 		if (HasPackage())
 		{
-			return static_cast<UPackage*>(GUObjectArray.IndexToObject(PackageObjectIndex)->Object);
+			return static_cast<UPackage*>(GUObjectArray.IndexToObject(PackageObjectIndex)->GetObject());
 		}
 		return nullptr;
 	}
@@ -1418,7 +1418,7 @@ public:
 		int32 ObjectIndex = PublicExportMap.Find(ExportHash);
 		if (ObjectIndex >= 0)
 		{
-			return static_cast<UObject*>(GUObjectArray.IndexToObject(ObjectIndex)->Object);
+			return static_cast<UObject*>(GUObjectArray.IndexToObject(ObjectIndex)->GetObject());
 		}
 		return nullptr;
 	}
@@ -1870,7 +1870,7 @@ public:
 		for (auto It = PackageRef.GetPublicExportObjectIndices(); It; ++It)
 		{
 			const int32 ObjectIndex = *It;
-			UObject* Object = static_cast<UObject*>(GUObjectArray.IndexToObject(ObjectIndex)->Object);
+			UObject* Object = static_cast<UObject*>(GUObjectArray.IndexToObject(ObjectIndex)->GetObject());
 			ensureMsgf(!Object->HasAnyInternalFlags(EInternalObjectFlags::LoaderImport) || GUObjectArray.IsDisregardForGC(Object),
 					TEXT("FGlobalImportStore::VerifyPackageForRemoval: The loaded public export object '%s' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %s is probably still referenced by the loader."),
 					*Object->GetFullName(),
@@ -9184,7 +9184,7 @@ static void VerifyObjectLoadFlagsWhenFinishedLoading()
 		[AsyncFlags,LoadIntermediateFlags](int32 ObjectIndex)
 	{
 		FUObjectItem* ObjectItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ObjectIndex];
-		if (UObject* Obj = static_cast<UObject*>(ObjectItem->Object))
+		if (UObject* Obj = static_cast<UObject*>(ObjectItem->GetObject()))
 		{
 			const EInternalObjectFlags InternalFlags = Obj->GetInternalFlags();
 			const EObjectFlags Flags = Obj->GetFlags();
@@ -9244,7 +9244,7 @@ void FAsyncLoadingThread2::CollectUnreachableObjects(
 		ParallelFor(TEXT("CollectUnreachableObjectsTask"), UnreachableObjectItems.Num(), 2048,
 			[&UnreachableObjectItems, &OutUnreachableObjects](int32 Index)
 		{
-			UObject* Object = static_cast<UObject*>(UnreachableObjectItems[Index]->Object);
+			UObject* Object = static_cast<UObject*>(UnreachableObjectItems[Index]->GetObject());
 
 			FUnreachableObject& Item = OutUnreachableObjects[Index];
 			Item.ObjectIndex = GUObjectArray.ObjectToIndex(Object);
@@ -9278,7 +9278,7 @@ void FAsyncLoadingThread2::CollectUnreachableObjects(
 		ParallelFor(TEXT("VerifyUnreachableObjectsDebugTask"), UnreachableObjectItems.Num(), 512,
 			[this, &UnreachableObjectItems](int32 Index)
 		{
-			UObject* Object = static_cast<UObject*>(UnreachableObjectItems[Index]->Object);
+			UObject* Object = static_cast<UObject*>(UnreachableObjectItems[Index]->GetObject());
 			UObject* Outer = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
 			if (!Outer)
 			{

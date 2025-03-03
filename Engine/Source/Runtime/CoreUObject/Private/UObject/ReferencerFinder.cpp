@@ -200,11 +200,11 @@ static TArray<UObject*> GetAllReferencersIncludingWeak(
 		{
 			FUObjectItem& ObjectItem = GUObjectArray.GetObjectItemArrayUnsafe()[Index];
 			// Skip any objects still being deserialized because it is not safe to access them until they are constructed correctly.
-			if (!ObjectItem.Object || ObjectItem.IsUnreachable() || ObjectItem.HasAnyFlags(EInternalObjectFlags::AsyncLoadingPhase1))
+			if (!ObjectItem.GetObject() || ObjectItem.IsUnreachable() || ObjectItem.HasAnyFlags(EInternalObjectFlags::AsyncLoadingPhase1))
 			{
 				continue;
 			}
-			UObject* PotentialReferencer = static_cast<UObject*>(ObjectItem.Object);
+			UObject* PotentialReferencer = static_cast<UObject*>(ObjectItem.GetObject());
 			
 			if(!IsValid(PotentialReferencer))
 			{
@@ -281,9 +281,9 @@ static TArray<UObject*> GetAllReferencersExcludingWeak(
 		for (int32 Index = FirstObjectIndex; Index < EndIndex; ++Index)
 		{
 			FUObjectItem& ObjectItem = GUObjectArray.GetObjectItemArrayUnsafe()[Index];
-			if (ObjectItem.Object && !ObjectItem.IsUnreachable())
+			if (ObjectItem.GetObject() && !ObjectItem.IsUnreachable())
 			{
-				UObject* PotentialReferencer = static_cast<UObject*>(ObjectItem.Object);
+				UObject* PotentialReferencer = static_cast<UObject*>(ObjectItem.GetObject());
 				if (ObjectsToIgnore && ObjectsToIgnore->Contains(PotentialReferencer))
 				{
 					continue;

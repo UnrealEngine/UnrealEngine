@@ -5487,7 +5487,7 @@ FORCENOINLINE static void CollectFieldPathReference(FReferenceCollector& Collect
 	if (FUObjectItem* FieldOwnerItem = FGCInternals::GetResolvedOwner(FieldPath))
 	{
 		// Handle reference synchronously and update field path if reference was nulled out
-		UObject* Owner = static_cast<UObject*>(FieldOwnerItem->Object);		
+		UObject* Owner = static_cast<UObject*>(FieldOwnerItem->GetObject());
 		if (CollectStackReference(Collector, Property, Owner, Referencer))
 		{
 			FGCInternals::ClearCachedField(FieldPath);

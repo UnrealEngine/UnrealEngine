@@ -81,7 +81,7 @@ void FRigVMRegistry_NoLock::AddReferencedObjects(FReferenceCollector& Collector)
 						{
 							if(const FUObjectItem* Item = GUObjectArray.IndexToObject(ObjectIndex))
 							{
-								if(Item->Object == Type.Type.CPPTypeObject)
+								if(Item->GetObject() == Type.Type.CPPTypeObject)
 								{
 									Collector.AddReferencedObject(Type.Type.CPPTypeObject);
 								}

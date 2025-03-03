@@ -47,12 +47,11 @@ struct
 	friend class FUObjectArray;
 	friend class UE::GC::Private::FGCFlags;
 
+private:
 	// Pointer to the allocated object
 	class UObjectBase* Object;
-private:
 	// Internal flags. These can only be changed via Set* and Clear* functions
 	int32 Flags;
-public:
 	// UObject Owner Cluster Index
 	int32 ClusterRootIndex;	
 	// Weak Object Pointer Serial number associated with the object
@@ -60,8 +59,9 @@ public:
 	// RefCount associated with the object preventing its destruction.
 	int32 RefCount;
 
+public:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	// Globally unqiue id of this object
+	// Globally unique id of this object
 	FRemoteObjectId RemoteId;
 #endif
 
@@ -101,6 +101,11 @@ public:
 	FUObjectItem(const FUObjectItem&) = delete;
 	FUObjectItem& operator=(FUObjectItem&&) = delete;
 	FUObjectItem& operator=(const FUObjectItem&) = delete;
+
+	FORCEINLINE class UObjectBase* GetObject() const
+	{
+		return Object;
+	}
 
 	FORCEINLINE void SetOwnerIndex(int32 OwnerIndex)
 	{
@@ -504,7 +509,7 @@ public:
 		check(Result == NumElements);
 		++NumElements;
 		FPlatformMisc::MemoryBarrier();
-		check(Objects[Result].Object == nullptr);
+		check(Objects[Result].GetObject() == nullptr);
 		return Result;
 	}
 
@@ -515,7 +520,7 @@ public:
 		check(Result == (NumElements + Count - 1));
 		NumElements += Count;
 		FPlatformMisc::MemoryBarrier();
-		check(Objects[Result].Object == nullptr);
+		check(Objects[Result].GetObject() == nullptr);
 		return Result;
 	}
 
@@ -1538,7 +1543,7 @@ struct FIndexToObject
 	static FORCEINLINE class UObjectBase* IndexToObject(int32 Index, bool bEvenIfGarbage)
 	{
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(Index, bEvenIfGarbage);
-		return ObjectItem ? ObjectItem->Object : nullptr;
+		return ObjectItem ? ObjectItem->GetObject() : nullptr;
 	}
 };
 

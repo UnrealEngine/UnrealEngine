@@ -1113,13 +1113,13 @@ void UEditorDataStorageCompatibility::OnPostGcUnreachableAnalysis()
 				[this](RowHandle Row, const FTypedElementUObjectIdColumn& ObjectId)
 				{
 					FUObjectItem* Description = GUObjectArray.IndexToObject(ObjectId.Id);
-					if (ensureMsgf(Description && Description->SerialNumber == ObjectId.SerialNumber,
+					if (ensureMsgf(Description && Description->GetSerialNumber() == ObjectId.SerialNumber,
 						TEXT("The UObject found in TEDS no longer exists. TEDS was likely not informed in an earlier GC pass.")))
 						// Unable to provide additional information such as the UObject's name as the UObject will not be valid.
 					{
 						if (Description->HasAnyFlags(EInternalObjectFlags::Garbage | EInternalObjectFlags::Unreachable))
 						{
-							if (UObject* Object = static_cast<UObject*>(Description->Object)) // No need to delete if this isn't a full UObject.
+							if (UObject* Object = static_cast<UObject*>(Description->GetObject())) // No need to delete if this isn't a full UObject.
 							{
 								QueuedCommands.AddCommand(FRemoveCompatibleUObject{ .Object = Object, .ObjectRow = Row });
 							}
@@ -1137,7 +1137,7 @@ void UEditorDataStorageCompatibility::OnPostGcUnreachableAnalysis()
 				[&DeletedObjects](RowHandle Row, const FTypedElementUObjectIdColumn& ObjectId)
 				{
 					FUObjectItem* Description = GUObjectArray.IndexToObject(ObjectId.Id);
-					if (ensureMsgf(Description && Description->SerialNumber == ObjectId.SerialNumber,
+					if (ensureMsgf(Description && Description->GetSerialNumber() == ObjectId.SerialNumber,
 						TEXT("The UObject found in TEDS no longer exists. TEDS was likely not informed in an earlier GC pass.")))
 						// Unable to provide additional information such as the UObject's name as the UObject will not be valid.
 					{
@@ -1150,7 +1150,7 @@ void UEditorDataStorageCompatibility::OnPostGcUnreachableAnalysis()
 
 			for (TPair<FUObjectItem*, RowHandle>& ObjectItem : DeletedObjects)
 			{
-				if (UObject* Object = static_cast<UObject*>(ObjectItem.Key->Object)) // No need to delete if this isn't a full UObject.
+				if (UObject* Object = static_cast<UObject*>(ObjectItem.Key->GetObject())) // No need to delete if this isn't a full UObject.
 				{
 					RemoveCompatibleObjectExplicitTransactionable<false>(Object, ObjectItem.Value);
 				}

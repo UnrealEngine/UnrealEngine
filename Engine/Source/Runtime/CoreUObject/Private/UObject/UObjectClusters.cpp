@@ -199,7 +199,7 @@ void FUObjectClusterContainer::DissolveClusterAndMarkObjectsAsUnreachable(FUObje
 	}
 
 #if !UE_GCCLUSTER_VERBOSE_LOGGING
-	UObject* ClusterRootObject = static_cast<UObject*>(RootObjectItem->Object);
+	UObject* ClusterRootObject = static_cast<UObject*>(RootObjectItem->GetObject());
 #endif
 	ClusterRootObject->OnClusterMarkedAsPendingKill();
 
@@ -308,7 +308,7 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 #endif
 
 	FUObjectItem* RootItem = GUObjectArray.IndexToObjectUnsafeForGC(Cluster.RootIndex);
-	UObject* RootObject = static_cast<UObject*>(RootItem->Object);
+	UObject* RootObject = static_cast<UObject*>(RootItem->GetObject());
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	FString ExtraDetail = FString::Printf(TEXT(", MutableCells: %d"), Cluster.MutableCells.Num());
 #else
@@ -324,7 +324,7 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 			if (!bIndexOnly)
 			{
 				FUObjectItem* ObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ObjectIndex);
-				UObject* Object = static_cast<UObject*>(ObjectItem->Object);
+				UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
 				UE_LOG(LogObj, Display, TEXT("    [%.4d]: %s (Index: %d)"), Index++, *Object->GetFullName(), ObjectIndex);
 			}
 			else
@@ -340,7 +340,7 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 				if (!bIndexOnly)
 				{
 					FUObjectItem* ClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterRootIndex);
-					UObject* ClusterRootObject = static_cast<UObject*>(ClusterRootItem->Object);
+					UObject* ClusterRootObject = static_cast<UObject*>(ClusterRootItem->GetObject());
 					UE_LOG(LogObj, Display, TEXT("    -> %s (Index: %d)"), *ClusterRootObject->GetFullName(), ClusterRootIndex);
 				}
 				else
@@ -361,7 +361,7 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 				if (!bIndexOnly)
 				{
 					FUObjectItem* ObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ObjectIndex);
-					UObject* Object = static_cast<UObject*>(ObjectItem->Object);
+					UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
 					UE_LOG(LogObj, Display, TEXT("    => %s (Index: %d)"), *Object->GetFullName(), ObjectIndex);
 				}
 				else
@@ -409,7 +409,7 @@ void ListClusters(const TArray<FString>& Args)
 		{
 			Algo::SortBy(AllClusters, [](FUObjectCluster* A)
 			{
-				return GUObjectArray.IndexToObject(A->RootIndex)->Object->GetFName();
+				return GUObjectArray.IndexToObject(A->RootIndex)->GetObject()->GetFName();
 			}, FNameLexicalLess());
 		}
 		else if (Arg == TEXT("SortByObjectCount"))
@@ -496,7 +496,7 @@ void FindStaleClusters(const TArray<FString>& Args)
 		{
 			TotalNumClusters++;
 
-			UObject* ClusterRootObject = static_cast<UObject*>(ObjectItem->Object);
+			UObject* ClusterRootObject = static_cast<UObject*>(ObjectItem->GetObject());
 			FReferenceChainSearch SearchRefs(ClusterRootObject, EReferenceChainSearchMode::ExternalOnly);
 			
 			if (SearchRefs.GetReferenceChains().Num() == 0)
@@ -515,13 +515,13 @@ void DumpRefsToCluster(FUObjectCluster* Cluster)
 {
 	FUObjectItem* RootItem = GUObjectArray.IndexToObject(Cluster->RootIndex);
 
-	UE_LOG(LogObj, Display, TEXT("Dumping references to objects in cluster %s"), *static_cast<UObject*>(RootItem->Object)->GetFullName());
+	UE_LOG(LogObj, Display, TEXT("Dumping references to objects in cluster %s"), *static_cast<UObject*>(RootItem->GetObject())->GetFullName());
 
 	bool bIsReferenced = false;
 	for (int32 ObjectIndex : Cluster->Objects)
 	{
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
-		FReferenceChainSearch SearchRefs(static_cast<UObject*>(ObjectItem->Object), EReferenceChainSearchMode::ExternalOnly | EReferenceChainSearchMode::Shortest);
+		FReferenceChainSearch SearchRefs(static_cast<UObject*>(ObjectItem->GetObject()), EReferenceChainSearchMode::ExternalOnly | EReferenceChainSearchMode::Shortest);
 		if (SearchRefs.GetReferenceChains().Num())
 		{
 			bIsReferenced = true;
@@ -530,7 +530,7 @@ void DumpRefsToCluster(FUObjectCluster* Cluster)
 	}
 	if (!bIsReferenced)
 	{
-		UE_LOG(LogObj, Display, TEXT("Cluster %s is not currently referenced by anything."), *static_cast<UObject*>(RootItem->Object)->GetFullName());
+		UE_LOG(LogObj, Display, TEXT("Cluster %s is not currently referenced by anything."), *static_cast<UObject*>(RootItem->GetObject())->GetFullName());
 	}
 }
 
@@ -556,7 +556,7 @@ void DumpRefsToCluster(const TArray<FString>& Args)
 		FUObjectItem* RootItem = GUObjectArray.IndexToObject(RootIndex);
 		if (RootItem->HasAnyFlags(EInternalObjectFlags::ClusterRoot))
 		{
-			FUObjectCluster* Cluster = GUObjectClusters.GetObjectCluster(static_cast<UObject*>(RootItem->Object));
+			FUObjectCluster* Cluster = GUObjectClusters.GetObjectCluster(static_cast<UObject*>(RootItem->GetObject()));
 			DumpRefsToCluster(Cluster);
 		}
 	}
@@ -635,7 +635,7 @@ public:
 
 	UObject* GetClusterRoot()
 	{
-		return static_cast<UObject*>(GUObjectArray.IndexToObject(Cluster.RootIndex)->Object);
+		return static_cast<UObject*>(GUObjectArray.IndexToObject(Cluster.RootIndex)->GetObject());
 	}
 
 	/**
@@ -882,7 +882,7 @@ void UObjectBaseUtility::AddToCluster(UObjectBaseUtility* ClusterRootOrObjectFro
 		const int32 ClusterRootIndex = Cluster->RootIndex;
 		if (!bAddAsMutableObject)
 		{
-			UObject* ClusterRootObject = static_cast<UObject*>(GUObjectArray.IndexToObjectUnsafeForGC(Cluster->RootIndex)->Object);
+			UObject* ClusterRootObject = static_cast<UObject*>(GUObjectArray.IndexToObjectUnsafeForGC(Cluster->RootIndex)->GetObject());
 			FClusterReferenceProcessor Processor(ClusterRootIndex, *Cluster, ClusterRootObject->GetOutermost());
 			UObject* ThisObject = static_cast<UObject*>(this);
 			UObject** ThisObjPtr = &ThisObject;

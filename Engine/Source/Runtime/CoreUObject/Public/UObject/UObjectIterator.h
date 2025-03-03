@@ -191,7 +191,7 @@ public:
 	{
 		// casting UObjectBase to UObject for clients
 		FUObjectItem* ObjectItem = GetObject();
-		return (UObject*)(ObjectItem ? ObjectItem->Object : nullptr);
+		return (UObject*)(ObjectItem ? ObjectItem->GetObject() : nullptr);
 	}
 	/**
 	 * Iterator dereference
@@ -200,7 +200,7 @@ public:
 	FORCEINLINE UObject* operator->() const
 	{
 		FUObjectItem* ObjectItem = GetObject();
-		return (UObject*)(ObjectItem ? ObjectItem->Object : nullptr);
+		return (UObject*)(ObjectItem ? ObjectItem->GetObject() : nullptr);
 	}
 private:
 	/** Class to restrict results to */

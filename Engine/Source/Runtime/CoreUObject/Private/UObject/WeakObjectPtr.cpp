@@ -126,7 +126,7 @@ UObject* FWeakObjectPtr::GetEvenIfUnreachable() const
 	if (Internal_IsValid(true, true))
 	{
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(GetObjectIndex_Private(), true);
-		Result = static_cast<UObject*>(ObjectItem->Object);
+		Result = static_cast<UObject*>(ObjectItem->GetObject());
 	}
 	return Result;
 }
@@ -149,7 +149,7 @@ TStrongObjectPtr<UObject> FWeakObjectPtr::PinEvenIfUnreachable() const
 	if (Internal_IsValid(true, true))
 	{
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(GetObjectIndex_Private(), true);
-		Result = static_cast<UObject*>(ObjectItem->Object);
+		Result = static_cast<UObject*>(ObjectItem->GetObject());
 	}
 	return TStrongObjectPtr<UObject>(Result);
 }
@@ -158,7 +158,7 @@ TStrongObjectPtr<UObject> FWeakObjectPtr::Internal_Pin(bool bEvenIfGarbage) cons
 {
 	FGCScopeGuard GCScopeGuard;
 	FUObjectItem* const ObjectItem = Internal_GetObjectItem();
-	return TStrongObjectPtr<UObject>(((ObjectItem != nullptr) && GUObjectArray.IsValid(ObjectItem, bEvenIfGarbage)) ? (UObject*)ObjectItem->Object : nullptr);
+	return TStrongObjectPtr<UObject>(((ObjectItem != nullptr) && GUObjectArray.IsValid(ObjectItem, bEvenIfGarbage)) ? (UObject*)ObjectItem->GetObject() : nullptr);
 }
 
 class TStrongObjectPtr<UObject> FWeakObjectPtr::TryPin(bool& bOutPinValid, bool bEvenIfGarbage) const
@@ -183,7 +183,7 @@ bool FWeakObjectPtr::TryPinEvenIfUnreachable(class TStrongObjectPtr<UObject>& Ou
 	if (Internal_IsValid(true, true))
 	{
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(GetObjectIndex_Private(), true);
-		Result = static_cast<UObject*>(ObjectItem->Object);
+		Result = static_cast<UObject*>(ObjectItem->GetObject());
 	}
 	OutResult = TStrongObjectPtr<UObject>(Result);
 	return true;
@@ -198,7 +198,7 @@ TStrongObjectPtr<UObject> FWeakObjectPtr::Internal_TryPin(bool& bOutPinValid, bo
 	if (bOutPinValid)
 	{
 		FUObjectItem* const ObjectItem = Internal_GetObjectItem();
-		Result = TStrongObjectPtr<UObject>(((ObjectItem != nullptr) && GUObjectArray.IsValid(ObjectItem, bEvenIfGarbage)) ? (UObject*)ObjectItem->Object : nullptr);
+		Result = TStrongObjectPtr<UObject>(((ObjectItem != nullptr) && GUObjectArray.IsValid(ObjectItem, bEvenIfGarbage)) ? (UObject*)ObjectItem->GetObject() : nullptr);
 	}
 
 	return Result;

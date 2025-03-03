@@ -739,7 +739,7 @@ void OnDisregardForGCSetDisabled(int32 NumObjects)
 		{
 			int32 ObjectIndex = ThreadState.Index++;
 			FUObjectItem* RootItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ObjectIndex];	
-			if (RootItem->Object)
+			if (RootItem->GetObject())
 			{
 				FGCFlags::SetReachable_ForGC(RootItem);
 				if (RootItem->HasAnyFlags(EInternalObjectFlags_RootFlags))
@@ -813,7 +813,7 @@ public:
 				FUObjectItem* ObjectItem = UnreachableObject.ObjectItem;
 				check(ObjectItem->IsUnreachable());
 
-				UObject* Object = (UObject*)ObjectItem->Object;
+				UObject* Object = (UObject*)ObjectItem->GetObject();
 				check(Object->HasAllFlags(RF_FinishDestroyed | RF_BeginDestroyed));
 
 				GUObjectArray.FreeUObjectIndex(Object);
@@ -1025,7 +1025,7 @@ static bool MarkClusterMutableObjectsAsReachable(FUObjectCluster& Cluster, Conta
 					if (FGCFlags::MarkAsReachableInterlocked_ForGC(ReferencedMutableObjectItem))
 					{
 						// Needs doing because this is either a normal unclustered object (clustered objects are never unreachable) or a cluster root
-						ObjectsToSerialize.Add(static_cast<UObject*>(ReferencedMutableObjectItem->Object));
+						ObjectsToSerialize.Add(static_cast<UObject*>(ReferencedMutableObjectItem->GetObject()));
 
 						// So is this a cluster root maybe?
 						if (ReferencedMutableObjectItem->GetOwnerIndex() < 0)
@@ -1126,7 +1126,7 @@ static FORCENOINLINE void MarkReferencedClustersAsReachable(int32 ClusterIndex, 
 		for (int32 ClusterObjectIndex : Cluster.Objects)
 		{
 			FUObjectItem* ClusterObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterObjectIndex);
-			UObject* ClusterObject = static_cast<UObject*>(ClusterObjectItem->Object);
+			UObject* ClusterObject = static_cast<UObject*>(ClusterObjectItem->GetObject());
 			ObjectsToSerialize.Add(ClusterObject);
 		}
 		Cluster.bNeedsDissolving = true;
@@ -4203,7 +4203,7 @@ public:
 				while (ThreadState.Index <= ThreadState.LastIndex)
 				{
 					FUObjectItem* RootItem = &GUObjectArray.GetObjectItemArrayUnsafe()[RootsArray[ThreadState.Index++]];
-					UObject* Object = static_cast<UObject*>(RootItem->Object);
+					UObject* Object = static_cast<UObject*>(RootItem->GetObject());
 
 					// IsValidLowLevel is extremely slow in this loop so only do it in debug
 					checkSlow(Object->IsValidLowLevel());					
@@ -4236,7 +4236,7 @@ public:
 				while (ThreadState.Index <= ThreadState.LastIndex)
 				{
 					FUObjectItem* ObjectItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ThreadState.Index++];
-					UObject* Object = static_cast<UObject*>(ObjectItem->Object);
+					UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
 					if (Object &&
 						!ObjectItem->HasAnyFlags(EInternalObjectFlags_RootFlags) && // It may be counter intuitive to reject roots but these are tracked with GRoots and have already been marked and added
 						!(bWithGarbageElimination && ObjectItem->IsGarbage()) && Object->HasAnyFlags(KeepFlags)) // Garbage elimination works regardless of KeepFlags
@@ -4278,7 +4278,7 @@ public:
 				for (; ThreadState.Index <= ThreadState.LastIndex; ++ThreadState.Index)
 				{
 					FUObjectItem* ObjectItem = &GUObjectArray.GetObjectItemArrayUnsafe()[ThreadState.Index];
-					if (ObjectItem->Object)
+					if (ObjectItem->GetObject())
 					{
 						FGCFlags::SetMaybeUnreachable_ForGC(ObjectItem);
 					}
@@ -4750,7 +4750,7 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 				check(!FGCFlags::IsReachable_ForGC(ObjectItem) && FGCFlags::IsMaybeUnreachable_ForGC(ObjectItem));
 				if (ObjectItem->IsUnreachable())
 				{
-					UObject* Object = static_cast<UObject*>(ObjectItem->Object);
+					UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
 					// Object should always have had BeginDestroy called on it and never already be destroyed
 					check( Object->HasAnyFlags( RF_BeginDestroyed ) && !Object->HasAnyFlags( RF_FinishDestroyed ) );
 
@@ -6040,7 +6040,7 @@ bool UnhashUnreachableObjects(bool bUseTimeLimit, double TimeLimit)
 
 			FUObjectItem* ObjectItem = GUnreachableObjects[GUnrechableObjectIndex++].ObjectItem;
 			{
-				UObject* Object = static_cast<UObject*>(ObjectItem->Object);
+				UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
 				FScopedCBDProfile Profile(Object);
 				// Begin the object's asynchronous destruction.
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -6200,7 +6200,7 @@ void PurgeAllUObjectsOnExit()
 
 		FUObjectItem* ObjItem = *It;
 		checkSlow(ObjItem);
-		UObject* Obj = static_cast<UObject*>(ObjItem->Object);
+		UObject* Obj = static_cast<UObject*>(ObjItem->GetObject());
 		if (Obj)
 		{
 			// Skip Structures, properties, etc.. They could be still necessary while GC.
@@ -6309,7 +6309,7 @@ FORCEINLINE static void MarkObjectItemAsReachable(FUObjectItem* ObjectItem)
 	else
 #endif
 	{
-		checkf(GIsIncrementalReachabilityPending, TEXT("%s is marked as MaybeUnreachable but Incremental Reachability Analysis is not in progress"), *static_cast<UObject*>(ObjectItem->Object)->GetFullName());
+		checkf(GIsIncrementalReachabilityPending, TEXT("%s is marked as MaybeUnreachable but Incremental Reachability Analysis is not in progress"), *static_cast<UObject*>(ObjectItem->GetObject())->GetFullName());
 	}
 	if (FGCFlags::MarkAsReachableInterlocked_ForGC(ObjectItem))
 	{
@@ -6317,7 +6317,7 @@ FORCEINLINE static void MarkObjectItemAsReachable(FUObjectItem* ObjectItem)
 		{
 			// This object became reachable so add it to a list of new objects to process in the next iteration of incremental GC because
 			// we need to mark objects it's referencing as reachable too
-			GReachableObjects.Push(static_cast<UObject*>(ObjectItem->Object));
+			GReachableObjects.Push(static_cast<UObject*>(ObjectItem->GetObject()));
 		}
 		else
 		{
