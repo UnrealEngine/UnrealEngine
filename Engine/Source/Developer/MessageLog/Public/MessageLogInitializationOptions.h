@@ -10,7 +10,7 @@
 struct FMessageLogInitializationOptions
 {
 	FMessageLogInitializationOptions()
-		: bShowFilters(false)
+		: bShowFilters(true)
 		, bShowPages(false)
 		, bAllowClear(true)
 		, bDiscardDuplicates(false)
