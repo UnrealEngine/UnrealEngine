@@ -590,6 +590,11 @@ namespace uba
 			return file.Contains(TC(".uba."));
 		}
 
+		virtual bool IsOutputFile(const StringView& fileName) const override
+		{
+			return fileName.EndsWith(TC(".tmp")) || fileName.EndsWith(TC(".out"));
+		}
+
 		virtual bool AllowDetach() const override
 		{
 			return true;
