@@ -207,6 +207,16 @@ bool FMassArchetypeEntityCollection::IsSame(const FMassArchetypeEntityCollection
 	return true;
 }
 
+void FMassArchetypeEntityCollection::ExportEntityHandles(TArray<FMassEntityHandle>& InOutHandles) const
+{
+	const FMassArchetypeData* ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandle(Archetype);
+	if (ensureMsgf(ArchetypeData, TEXT("This operation is supported only for collections containing created entities (i.e. not 'reserved'")))
+	{
+		checkf(IsUpToDate(), TEXT("The entity collection is out of that. The following action might crash and if not, the results might be incorrect."));
+		ArchetypeData->ExportEntityHandles(Ranges, InOutHandles);
+	}
+}
+
 //-----------------------------------------------------------------------------
 // FMassArchetypeEntityCollectionWithPayload
 //-----------------------------------------------------------------------------

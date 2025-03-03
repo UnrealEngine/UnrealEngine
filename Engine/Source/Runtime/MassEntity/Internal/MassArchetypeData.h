@@ -57,7 +57,14 @@ public:
 	// Returns the Entity array element at the specified index
 	FMassEntityHandle& GetEntityArrayElementRef(int32 ChunkBase, int32 IndexWithinChunk)
 	{
-		return ((FMassEntityHandle*)(RawMemory + ChunkBase))[IndexWithinChunk];
+		checkSlow(reinterpret_cast<SIZE_T>(RawMemory + ChunkBase + IndexWithinChunk * sizeof(FMassEntityHandle))< AllocSize);
+		return reinterpret_cast<FMassEntityHandle*>(RawMemory + ChunkBase)[IndexWithinChunk];
+	}
+
+	const FMassEntityHandle* GetEntityArray(int32 ChunkBase) const
+	{
+		checkSlow(reinterpret_cast<SIZE_T>(RawMemory + ChunkBase)< AllocSize);
+		return reinterpret_cast<const FMassEntityHandle*>(RawMemory + ChunkBase);
 	}
 
 	uint8* GetRawMemory() const
@@ -325,6 +332,8 @@ public:
 	void GetRequirementsSharedFragmentMapping(TConstArrayView<FMassFragmentRequirementDescription> Requirements, FMassFragmentIndicesMapping& OutFragmentIndices) const;
 
 	SIZE_T GetAllocatedSize() const;
+
+	void ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const;
 
 	// Converts the list of fragments into a user-readable debug string
 	FString DebugGetDescription() const;

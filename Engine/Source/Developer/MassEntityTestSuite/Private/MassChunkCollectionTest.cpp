@@ -6,6 +6,8 @@
 #include "MassExecutionContext.h"
 #include "Algo/RandomShuffle.h"
 #include "MassExecutor.h"
+#include "Algo/Compare.h"
+#include "Algo/RemoveIf.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -514,6 +516,38 @@ struct FEntityCollection_ZeroLength_BatchSetFragmentValues : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FEntityCollection_ZeroLength_BatchSetFragmentValues, "System.Mass.Entity.ZeroLengthRanges.BatchSetFragmentValues");
+
+struct FEntityCollection_ExportHandles_Created : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+		const FMassArchetypeHandle SourceArchetype = FloatsArchetype;
+		const int32 EntitiesPerChunk = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype).GetNumEntitiesPerChunk();
+		const int32 NumChunks = 3;
+		const int32 EntityCount = NumChunks * EntitiesPerChunk;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(SourceArchetype, {}, EntityCount, Entities);
+
+		// deterministically removing half of the entities
+		FRandomStream RandomStream(0);
+		const int32 RemainingCount = Algo::StableRemoveIf(Entities, [&RandomStream](const FMassEntityHandle& Element)
+		{
+			return RandomStream.FRand() < 0.5f;
+		});
+		Entities.SetNum(RemainingCount);
+
+		FMassArchetypeEntityCollection Collection(SourceArchetype, Entities, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
+
+		TArray<FMassEntityHandle> ExportedHandles;
+		Collection.ExportEntityHandles(ExportedHandles);
+
+		AITEST_TRUE("Exported handles are the same as the input data", Algo::Compare(ExportedHandles, Entities));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FEntityCollection_ExportHandles_Created, "System.Mass.EntityCollection.ExportHandles.CreatedEntities");
 
 #endif // WITH_MASSENTITY_DEBUG
 //

@@ -178,6 +178,12 @@ public:
 	/** The comparison function that checks if Other is identical to this. Intended for diagnostics/debugging. */
 	bool IsSame(const FMassArchetypeEntityCollection& Other) const;
 
+	/**
+	 * Converts stored entity ranges to FMassEntityHandles and appends them to InOutHandles.
+	 * Note that the operation is only supported for already created entities (i.e. not "reserved")
+	 */
+	void ExportEntityHandles(TArray<FMassEntityHandle>& InOutHandles) const;
+
 protected:
 	friend struct FMassArchetypeEntityCollectionWithPayload;
 	void BuildEntityRanges(TStridedView<const int32> TrueIndices);

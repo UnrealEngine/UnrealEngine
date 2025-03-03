@@ -909,6 +909,27 @@ SIZE_T FMassArchetypeData::GetAllocatedSize() const
 		FragmentIndexMap.GetAllocatedSize();
 }
 
+void FMassArchetypeData::ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const
+{
+	int32 TotalEntities = 0;
+	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : Ranges)
+	{
+		TotalEntities += Range.Length;
+	}
+	int32 StartIndex = InOutHandles.Num();
+	InOutHandles.AddUninitialized(TotalEntities);
+
+	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : Ranges)
+	{
+		check(Chunks.IsValidIndex(Range.ChunkIndex))
+		const FMassEntityHandle* EntitiesArray = Chunks[Range.ChunkIndex].GetEntityArray(EntityListOffsetWithinChunk);
+
+		FMemory::Memcpy(&InOutHandles[StartIndex], &EntitiesArray[Range.SubchunkStart], Range.Length * sizeof(FMassEntityHandle));
+
+		StartIndex += Range.Length;
+	}
+}
+
 FString FMassArchetypeData::DebugGetDescription() const
 {
 #if WITH_MASSENTITY_DEBUG
