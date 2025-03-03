@@ -399,7 +399,7 @@ void UExtrudeMeshSelectionTool::SetTransform(const FTransform& NewTransform)
 	TUniquePtr<FToolCommandChange> Change = ChangeSource.EndChange();
 	if (Change.IsValid())
 	{
-		GetToolManager()->EmitObjectChange(this, MoveTemp(Change), LOCTEXT("ExtrudeSelection", "Set Transform"));
+		GetToolManager()->EmitObjectChange(this, MoveTemp(Change), LOCTEXT("SetTransform", "Set Transform"));
 	}
 }
 
