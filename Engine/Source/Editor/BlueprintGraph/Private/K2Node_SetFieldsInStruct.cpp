@@ -65,7 +65,7 @@ public:
 
 	virtual UEdGraphPin* FindStructPinChecked(UEdGraphNode* InNode) const override
 	{
-		check(CastChecked<UK2Node_SetFieldsInStruct>(InNode));
+		check(InNode != nullptr && InNode->IsA<UK2Node_SetFieldsInStruct>());
 		UEdGraphPin* FoundPin = InNode->FindPinChecked(SetFieldsInStructHelper::StructRefPinName());
 		check(EGPD_Input == FoundPin->Direction);
 		return FoundPin;
