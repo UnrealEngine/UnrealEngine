@@ -46,33 +46,32 @@ namespace UE::Mass::Private
 }
 
 //-----------------------------------------------------------------------------
-// FMassEntityManager::FObserverLock
+// FMassEntityManager::FEntityCreationContext
 //-----------------------------------------------------------------------------
-FMassEntityManager::FObserverLock::FObserverLock()
+FMassEntityManager::FEntityCreationContext::FEntityCreationContext()
 	: OwnerThreadId(FPlatformTLS::GetCurrentThreadId())
 {	
 }
 
-FMassEntityManager::FObserverLock::FObserverLock(FMassEntityManager& InManager, const TConstArrayView<FMassEntityHandle> InCreatedEntities)
-	: FObserverLock()
+FMassEntityManager::FEntityCreationContext::FEntityCreationContext(FMassEntityManager& InManager, const TConstArrayView<FMassEntityHandle> InCreatedEntities)
+	: FEntityCreationContext()
 {
 	CreatedEntities = InCreatedEntities;
 	Manager = InManager.AsShared();
-	bDuringCreation = (InCreatedEntities.Num() > 0);
 }
 
-FMassEntityManager::FObserverLock::FObserverLock(FMassEntityManager& InManager, const TConstArrayView<FMassEntityHandle> InCreatedEntities
+FMassEntityManager::FEntityCreationContext::FEntityCreationContext(FMassEntityManager& InManager, const TConstArrayView<FMassEntityHandle> InCreatedEntities
 	, FMassArchetypeEntityCollection&& InEntityCollection)
-	: FObserverLock(InManager, InCreatedEntities)
+	: FEntityCreationContext(InManager, InCreatedEntities)
 {
-	checkf(InCreatedEntities.IsEmpty() || InEntityCollection.IsEmpty() == false, TEXT("Trying to create FObserverLock instance with no entities but non-empty entity collection. This is not supported."))
+	checkf(InCreatedEntities.IsEmpty() || InEntityCollection.IsEmpty() == false, TEXT("Trying to create FEntityCreationContext instance with no entities but non-empty entity collection. This is not supported."))
 	if (InCreatedEntities.IsEmpty() == false)
 	{
 		EntityCollections.Add(MoveTemp(InEntityCollection));
 	}
 }
 
-FMassEntityManager::FObserverLock::~FObserverLock()
+FMassEntityManager::FEntityCreationContext::~FEntityCreationContext()
 {
 	if (((EntityCollections.IsEmpty() == false) || (CreatedEntities.IsEmpty() == false)) && ensure(Manager))
 	{
@@ -80,7 +79,7 @@ FMassEntityManager::FObserverLock::~FObserverLock()
 	}
 }
 
-TConstArrayView<FMassArchetypeEntityCollection> FMassEntityManager::FObserverLock::GetEntityCollections() const
+TConstArrayView<FMassArchetypeEntityCollection> FMassEntityManager::FEntityCreationContext::GetEntityCollections() const
 {
 	// the EntityCollection has been dirtied, we need to rebuild it
 	if (IsDirty() && ensure(Manager))
@@ -91,16 +90,16 @@ TConstArrayView<FMassArchetypeEntityCollection> FMassEntityManager::FObserverLoc
 	return EntityCollections;
 }
 
-void FMassEntityManager::FObserverLock::MarkDirty()
+void FMassEntityManager::FEntityCreationContext::MarkDirty()
 {
-	checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("%hs: all FObserverLock operations ere expected to be run in a single thread"), __FUNCTION__);
+	checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("%hs: all FEntityCreationContext operations ere expected to be run in a single thread"), __FUNCTION__);
 
 	EntityCollections.Reset();
 }
 
-void FMassEntityManager::FObserverLock::AppendCreatedEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend)
+void FMassEntityManager::FEntityCreationContext::AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend)
 {
-	checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("%hs: all FObserverLock operations ere expected to be run in a single thread"), __FUNCTION__);
+	checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("%hs: all FEntityCreationContext operations ere expected to be run in a single thread"), __FUNCTION__);
 
 	if (InEntitiesToAppend.Num())
 	{
@@ -120,9 +119,9 @@ void FMassEntityManager::FObserverLock::AppendCreatedEntities(const TConstArrayV
 	}
 }
 
-void FMassEntityManager::FObserverLock::AppendCreatedEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend, FMassArchetypeEntityCollection&& InEntityCollection)
+void FMassEntityManager::FEntityCreationContext::AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend, FMassArchetypeEntityCollection&& InEntityCollection)
 {
-	checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("%hs: all FObserverLock operations are expected to be run in a single thread"), __FUNCTION__);
+	checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("%hs: all FEntityCreationContext operations are expected to be run in a single thread"), __FUNCTION__);
 
 	if (InEntitiesToAppend.Num() == 0)
 	{
@@ -131,9 +130,9 @@ void FMassEntityManager::FObserverLock::AppendCreatedEntities(const TConstArrayV
 
 	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
 
-	AppendCreatedEntities(InEntitiesToAppend);
+	AppendEntities(InEntitiesToAppend);
 
-	// this condition boils down to checking if this FObserverLock instance only connects the just added EntitiesToAppend
+	// this condition boils down to checking if this FEntityCreationContext instance only connects the just added EntitiesToAppend
 	if (CreatedEntities.Num() == InEntitiesToAppend.Num())
 	{
 		checkf(EntityCollections.Num() == 0, TEXT("We never expect EntityCollections to be non-empty while there are no entities in CreatedEntities."));
@@ -141,7 +140,7 @@ void FMassEntityManager::FObserverLock::AppendCreatedEntities(const TConstArrayV
 	}
 }
 
-void FMassEntityManager::FObserverLock::ForceUpdateCurrentThreadID()
+void FMassEntityManager::FEntityCreationContext::ForceUpdateCurrentThreadID()
 {
 	OwnerThreadId = FPlatformTLS::GetCurrentThreadId();
 }
@@ -381,7 +380,7 @@ void FMassEntityManager::OnPostFork(EForkProcessRole Role)
 			}
 		}
 
-		if (TSharedPtr<FObserverLock> ActiveContext = ActiveObserverLock.Pin())
+		if (TSharedPtr<FEntityCreationContext> ActiveContext = ActiveCreationContext.Pin())
 		{
 			ActiveContext->ForceUpdateCurrentThreadID();
 		}
@@ -684,8 +683,8 @@ FMassEntityHandle FMassEntityManager::CreateEntity(TConstArrayView<FInstancedStr
 	const FMassEntityHandle Entity = ReserveEntity();
 
 	// Using a creation context to prevent InternalBuildEntity from notifying observers before we set fragments data
-	const TSharedRef<FObserverLock> ObserverLock = GetOrMakeObserverLock();
-	ObserverLock->AppendCreatedEntities({Entity});
+	const TSharedRef<FEntityCreationContext> CreationContext = GetOrMakeCreationContext();
+	CreationContext->AppendEntities({Entity});
 
 	InternalBuildEntity(Entity, ArchetypeHandle, SharedFragmentValues);
 
@@ -740,8 +739,8 @@ void FMassEntityManager::BuildEntity(FMassEntityHandle Entity, TConstArrayView<F
 	check(ArchetypeHandle.IsValid());
 
 	// Using a creation context to prevent InternalBuildEntity from notifying observers before we set fragments data
-	const TSharedRef<FObserverLock> ObserverLock = GetOrMakeObserverLock();
-	ObserverLock->AppendCreatedEntities({Entity});
+	const TSharedRef<FEntityCreationContext> CreationContext = GetOrMakeCreationContext();
+	CreationContext->AppendEntities({Entity});
 
 	InternalBuildEntity(Entity, ArchetypeHandle, SharedFragmentValues);
 
@@ -764,7 +763,7 @@ int32 FMassEntityManager::BatchReserveEntities(TArrayView<FMassEntityHandle> InO
 	return GetEntityStorageInterface().Acquire(InOutEntities);
 }
 
-TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::BatchBuildEntities(const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
+TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::BatchBuildEntities(const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
 	, const FMassFragmentBitSet& FragmentsAffected, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const FMassArchetypeCreationParams& CreationParams)
 {
 	CHECK_SYNC_API();
@@ -783,7 +782,7 @@ TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::BatchBuildEnti
 	return BatchBuildEntities(EncodedEntitiesWithPayload, MoveTemp(Composition), SharedFragmentValues, CreationParams);
 }
 
-TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::BatchBuildEntities(const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
+TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::BatchBuildEntities(const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
 	, FMassArchetypeCompositionDescriptor&& Composition
 	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const FMassArchetypeCreationParams& CreationParams)
 {
@@ -837,11 +836,11 @@ TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::BatchBuildEnti
 	// and as such won't cause observers triggering (which usually is prevented by context's existence), and that we 
 	// strongly assume the all entity creation/building (not to be mistaken with "reserving") takes place in a single thread
 	// @todo add checks/ensures enforcing the assumption mentioned above.
-	return GetOrMakeObserverLock(EntityHandles
+	return GetOrMakeCreationContext(EntityHandles
 		, FMassArchetypeEntityCollection(TargetArchetypeHandle, MoveTemp(TargetArchetypeEntityRanges)));
 }
 
-TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::BatchCreateReservedEntities(const FMassArchetypeHandle& ArchetypeHandle
+TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::BatchCreateReservedEntities(const FMassArchetypeHandle& ArchetypeHandle
 	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TConstArrayView<FMassEntityHandle> ReservedEntities)
 {
 	CHECK_SYNC_API();
@@ -854,11 +853,11 @@ TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::BatchCreateRes
 		, SharedFragmentValues, ReservedEntities);
 }
 
-TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::BatchCreateEntities(const FMassArchetypeHandle& ArchetypeHandle
+TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::BatchCreateEntities(const FMassArchetypeHandle& ArchetypeHandle
 	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const int32 Count, TArray<FMassEntityHandle>& InOutEntities)
 {
 	CHECK_SYNC_API();
-	testableCheckfReturn(ArchetypeHandle.IsValid(), return GetOrMakeObserverLock()
+	testableCheckfReturn(ArchetypeHandle.IsValid(), return GetOrMakeCreationContext()
 		, TEXT("%hs expecting a valid ArchetypeHandle"), __FUNCTION__);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchCreateEntities);
@@ -870,7 +869,7 @@ TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::BatchCreateEnt
 		, SharedFragmentValues, ReservedEntities);
 }
 
-TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::InternalBatchCreateReservedEntities(const FMassArchetypeHandle& ArchetypeHandle
+TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::InternalBatchCreateReservedEntities(const FMassArchetypeHandle& ArchetypeHandle
 	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TConstArrayView<FMassEntityHandle> ReservedEntities)
 {
 	// Functions calling into this one are required to verify that the archetype handle is valid
@@ -891,7 +890,7 @@ TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::InternalBatchC
 
 	UE_TRACE_MASS_ENTITIES_CREATED(ReservedEntities, *ArchetypeData)
 
-	return GetOrMakeObserverLock(ReservedEntities, FMassArchetypeEntityCollection(ArchetypeHandle, MoveTemp(TargetArchetypeEntityRanges)));
+	return GetOrMakeCreationContext(ReservedEntities, FMassArchetypeEntityCollection(ArchetypeHandle, MoveTemp(TargetArchetypeEntityRanges)));
 }
 
 void FMassEntityManager::DestroyEntity(FMassEntityHandle Entity)
@@ -1645,7 +1644,7 @@ void FMassEntityManager::BatchChangeTagsForEntities(TConstArrayView<FMassArchety
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchChangeTagsForEntities);
 
-	const FScopedObserverLockOperations ObserverLockOperations(*this);
+	const FScopedCreationContextOperations CreationContextOperations(*this);
 	
 	for (const FMassArchetypeEntityCollection& Collection : EntityCollections)
 	{
@@ -1659,7 +1658,7 @@ void FMassEntityManager::BatchChangeTagsForEntities(TConstArrayView<FMassArchety
 			FMassTagBitSet TagsAdded = TagsToAdd - CurrentArchetype->GetTagBitSet();
 			FMassTagBitSet TagsRemoved = TagsToRemove.GetOverlap(CurrentArchetype->GetTagBitSet());
 
-			if (ObserverLockOperations.IsAllowedToTriggerObservers()
+			if (CreationContextOperations.IsAllowedToTriggerObservers()
 				&& ObserverManager.HasObserversForBitSet(TagsRemoved, EMassObservedOperation::Remove))
 			{
 				// @todo should use OnPreCompositionRemoved here instead, but we're missing a FMassArchetypeEntityCollection version
@@ -1683,7 +1682,7 @@ void FMassEntityManager::BatchChangeTagsForEntities(TConstArrayView<FMassArchety
 				GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 			}
 
-			if (bTagsAddedAreObserved && ObserverLockOperations.IsAllowedToTriggerObservers())
+			if (bTagsAddedAreObserved && CreationContextOperations.IsAllowedToTriggerObservers())
 			{
 				// @todo should use OnPostCompositionAdded here instead, but we're missing a FMassArchetypeEntityCollection version
 				ObserverManager.OnCompositionChanged(
@@ -1701,7 +1700,7 @@ void FMassEntityManager::BatchChangeFragmentCompositionForEntities(TConstArrayVi
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchChangeFragmentCompositionForEntities);
 
-	FScopedObserverLockOperations ObserverLockOperations(*this);
+	FScopedCreationContextOperations CreationContextOperations(*this);
 
 	for (const FMassArchetypeEntityCollection& Collection : EntityCollections)
 	{
@@ -1718,7 +1717,7 @@ void FMassEntityManager::BatchChangeFragmentCompositionForEntities(TConstArrayVi
 				const bool bFragmentsAddedAreObserved = ObserverManager.HasObserversForBitSet(FragmentsAdded, EMassObservedOperation::Add);
 				FMassFragmentBitSet FragmentsRemoved = FragmentsToRemove.GetOverlap(CurrentArchetype->GetFragmentBitSet());
 				
-				if (ObserverLockOperations.IsAllowedToTriggerObservers()
+				if (CreationContextOperations.IsAllowedToTriggerObservers()
 					&& ObserverManager.HasObserversForBitSet(FragmentsRemoved, EMassObservedOperation::Remove))
 				{
 					ObserverManager.OnCompositionChanged(Collection, FMassArchetypeCompositionDescriptor(MoveTemp(FragmentsRemoved)), EMassObservedOperation::Remove);
@@ -1740,7 +1739,7 @@ void FMassEntityManager::BatchChangeFragmentCompositionForEntities(TConstArrayVi
 					GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 				}
 
-				if (bFragmentsAddedAreObserved && ObserverLockOperations.IsAllowedToTriggerObservers())
+				if (bFragmentsAddedAreObserved && CreationContextOperations.IsAllowedToTriggerObservers())
 				{
 					ObserverManager.OnCompositionChanged(
 						FMassArchetypeEntityCollection(NewArchetypeHandle, MoveTemp(NewArchetypeEntityRanges))
@@ -1773,7 +1772,7 @@ void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FM
 	//		archetype. This could be utilized as a basis for optimization. To be investigated.
 	// 
 
-	FScopedObserverLockOperations ObserverLockOperations(*this);
+	FScopedCreationContextOperations CreationContextOperations(*this);
 
 	for (const FMassArchetypeEntityCollectionWithPayload& EntityRangesWithPayload : EntityCollections)
 	{
@@ -1821,7 +1820,7 @@ void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FM
 			// corresponds to the order in FMassArchetypeEntityCollectionWithPayload's payload
 			TargetArchetypeHandle.DataPtr->BatchSetFragmentValues(TargetArchetypeEntityRanges, EntityRangesWithPayload.GetPayload());
 			
-			if (bFragmentsAddedAreObserved && ObserverLockOperations.IsAllowedToTriggerObservers())
+			if (bFragmentsAddedAreObserved && CreationContextOperations.IsAllowedToTriggerObservers())
 			{
 				ObserverManager.OnCompositionChanged(
 					FMassArchetypeEntityCollection(TargetArchetypeHandle, MoveTemp(TargetArchetypeEntityRanges))
@@ -2106,51 +2105,44 @@ void FMassEntityManager::AppendCommands(TSharedPtr<FMassCommandBuffer>& InOutCom
 	Defer().MoveAppend(*InOutCommandBuffer.Get());
 }
 
-TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::GetOrMakeObserverLock()
+TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::GetOrMakeCreationContext()
 {
-	if (ActiveObserverLock.IsValid())
+	if (ActiveCreationContext.IsValid())
 	{
-		return ActiveObserverLock.Pin().ToSharedRef();
+		return ActiveCreationContext.Pin().ToSharedRef();
 	}
 	else
 	{
-		FObserverLock* ObserverLock = new FObserverLock(*this);
-		TSharedRef<FObserverLock> SharedContext = MakeShareable(ObserverLock);
-		ActiveObserverLock = SharedContext;
+		FEntityCreationContext* CreationContext = new FEntityCreationContext(*this);
+		TSharedRef<FEntityCreationContext> SharedContext = MakeShareable(CreationContext);
+		ActiveCreationContext = SharedContext;
 		return SharedContext;
 	}
 }
 
-TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::GetOrMakeCreationContext()
-{
-	TSharedRef<FObserverLock> ObserverLock = GetOrMakeObserverLock();
-	ObserverLock->bDuringCreation = true;
-	return ObserverLock;
-}
-
-TSharedRef<FMassEntityManager::FObserverLock> FMassEntityManager::GetOrMakeObserverLock(TConstArrayView<FMassEntityHandle> ReservedEntities
+TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::GetOrMakeCreationContext(TConstArrayView<FMassEntityHandle> ReservedEntities
 	, FMassArchetypeEntityCollection&& EntityCollection)
 {
 	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
-	if (ActiveObserverLock.IsValid())
+	if (ActiveCreationContext.IsValid())
 	{
-		TSharedPtr<FObserverLock> SharedContext = ActiveObserverLock.Pin();
+		TSharedPtr<FEntityCreationContext> SharedContext = ActiveCreationContext.Pin();
 		CA_ASSUME(SharedContext);
-		SharedContext->AppendCreatedEntities(ReservedEntities, MoveTemp(EntityCollection));
+		SharedContext->AppendEntities(ReservedEntities, MoveTemp(EntityCollection));
 		return SharedContext.ToSharedRef();
 	}
 	else
 	{
-		FObserverLock* ObserverLock = new FObserverLock(*this, ReservedEntities, MoveTemp(EntityCollection));
-		TSharedRef<FObserverLock> SharedContext = MakeShareable(ObserverLock);
-		ActiveObserverLock = SharedContext;
+		FEntityCreationContext* CreationContext = new FEntityCreationContext(*this, ReservedEntities, MoveTemp(EntityCollection));
+		TSharedRef<FEntityCreationContext> SharedContext = MakeShareable(CreationContext);
+		ActiveCreationContext = SharedContext;
 		return SharedContext;
 	}
 }
 
-bool FMassEntityManager::DirtyObserverLock()
+bool FMassEntityManager::DirtyCreationContext()
 {
-	if (TSharedPtr<FObserverLock> AsSharedPtr = ActiveObserverLock.Pin())
+	if (TSharedPtr<FEntityCreationContext> AsSharedPtr = ActiveCreationContext.Pin())
 	{
 		AsSharedPtr->MarkDirty();
 		return true;
@@ -2165,7 +2157,7 @@ UE::Mass::FEntityBuilder FMassEntityManager::MakeEntityBuilder()
 
 bool FMassEntityManager::DebugDoCollectionsOverlapCreationContext(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections) const
 {
-	if (TSharedPtr<FObserverLock> AsSharedPtr = ActiveObserverLock.Pin())
+	if (TSharedPtr<FEntityCreationContext> AsSharedPtr = ActiveCreationContext.Pin())
 	{
 		TConstArrayView<FMassArchetypeEntityCollection> CreationCollections = AsSharedPtr->EntityCollections;
 		return CreationCollections.GetData() <= EntityCollections.GetData()
@@ -2345,7 +2337,7 @@ const UE::Mass::FStorageType& FMassEntityManager::DebugGetEntityStorageInterface
 // DEPRECATED
 //-----------------------------------------------------------------------------
 
-const FMassArchetypeEntityCollection& FMassEntityManager::FObserverLock::GetEntityCollection() const
+const FMassArchetypeEntityCollection& FMassEntityManager::FEntityCreationContext::GetEntityCollection() const
 {
 	static FMassArchetypeEntityCollection EmptyCollection;
 	return EntityCollections.Num() ? EntityCollections[0] : EmptyCollection;
