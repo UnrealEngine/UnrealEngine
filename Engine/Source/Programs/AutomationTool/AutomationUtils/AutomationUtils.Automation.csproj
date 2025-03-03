@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="..\..\Shared\UnrealEngine.csproj.props" />
+  <Import Project="..\..\Shared\UnrealEngine.Automation.csproj.props" />
   
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -12,26 +12,24 @@
     <Configurations>Debug;Release;Development</Configurations>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <DebugType>pdbonly</DebugType>
-    <DebugType Condition="'$(IsWindows)' == 'true' And '$(IsArm64)' == 'true'">portable</DebugType>
+    <DebugType>portable</DebugType>
   </PropertyGroup>
   <PropertyGroup Condition="'$(EpicGamesMsBuild)' == 'true'">
     <OutputPath>..\..\..\..\Binaries\DotNET\AutomationTool\AutomationUtils</OutputPath>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="fastJSON">
-      <HintPath>..\..\..\..\Binaries\ThirdParty\fastJSON\netstandard2.0\fastJSON.dll</HintPath>
-      <Private>False</Private>
+      <HintPath>$(EngineDir)\Binaries\ThirdParty\fastJSON\netstandard2.0\fastJSON.dll</HintPath>
+      <Private>false</Private>
     </Reference>
     <Reference Include="Ionic.Zip.Reduced">
-      <HintPath>..\..\..\..\Binaries\DotNET\Ionic.Zip.Reduced.dll</HintPath>
-      <Private>False</Private>
+      <HintPath>$(EngineDir)\Binaries\DotNET\Ionic.Zip.Reduced.dll</HintPath>
+      <Private>false</Private>
     </Reference>
   </ItemGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DefineConstants>$(DefineConstants);TRACE</DefineConstants>
     <DebugSymbols>true</DebugSymbols>
-    <DebugType>full</DebugType>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Development|AnyCPU'">
     <Optimize>true</Optimize>
@@ -54,14 +52,13 @@
   </ItemGroup>
   
   <ItemGroup>
-    <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="All"><Private>true</Private></ProjectReference>
-    <ProjectReference Include="..\..\Shared\EpicGames.Build\EpicGames.Build.csproj" PrivateAssets="All"> <Private>true</Private> </ProjectReference>
-    <ProjectReference Include="..\..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" PrivateAssets="All">
-      <Private>true</Private>
-    </ProjectReference>
-    <ProjectReference Include="..\..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" />
-    <ProjectReference Include="..\..\Shared\EpicGames.ProjectStore\EpicGames.ProjectStore.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="All"><Private>true</Private></ProjectReference>
+    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
+    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.Build\EpicGames.Build.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
+    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.Horde\EpicGames.Horde.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
+    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.IoHash\EpicGames.IoHash.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
+    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" PrivateAssets="all" />
+    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.ProjectStore\EpicGames.ProjectStore.csproj" PrivateAssets="all" />
+    <ProjectReference Include="$(EngineDir)\Source\Programs\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" Version="14.0.0" PrivateAssets="all" />
