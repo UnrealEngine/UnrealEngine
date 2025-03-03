@@ -1796,7 +1796,7 @@ namespace uba
 			Atomic<u32> atomicDeleteCount;
 			TraverseDir(m_logger, m_rootDir, [&](const DirectoryEntry& e)
 				{
-					if (IsDirectory(e.attributes))
+					if (!IsDirectory(e.attributes))
 						return;
 					workManager.AddWork([&, name = TString(e.name)](const WorkContext&)
 						{
