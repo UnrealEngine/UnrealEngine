@@ -320,7 +320,7 @@ namespace uba
 					memoryWriter.WriteString(e.name, e.nameLen);
 
 					#if UBA_DEBUG_TRACK_DIR
-					m_debugLogger->Info(TC("    %s (Size: %llu, Key: %s, Id: %llu)\n"), e.name, e.size, KeyToString(fileKey).data, e.id);
+					m_debugLogger->Info(TC("    %s (Size: %llu, Attr: %u, Key: %s, Id: %llu)\n"), e.name, e.size, e.attributes, KeyToString(fileKey).data, e.id);
 					#endif
 
 					u64 id = e.id;
@@ -928,7 +928,7 @@ namespace uba
 		}
 
 		#if UBA_DEBUG_TRACK_DIR
-		m_debugLogger->Info(TC("TRACKADD    %s (Size: %llu, Key: %s, Id: %llu)\n"), fileName.data, fileSize, KeyToString(fileNameKey).data, fileIndex);
+		m_debugLogger->Info(TC("TRACKADD    %s (Size: %llu, Attr: %u, Key: %s, Id: %llu)\n"), fileName.data, fileSize, attributes, KeyToString(fileNameKey).data, fileIndex);
 		#endif
 
 
