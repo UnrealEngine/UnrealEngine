@@ -664,9 +664,9 @@ public:
 	/** 
 	 * @param InCommandBuffer if not set then the default command buffer will be flushed. If set and there's already 
 	 *		a command buffer being flushed (be it the main one or a previously requested one) then this command buffer 
-	 *		will be queue itself.
+	 *		will be queued itself.
 	 */
-	void FlushCommands(TSharedPtr<FMassCommandBuffer>& InCommandBuffer);
+	void FlushCommands(const TSharedPtr<FMassCommandBuffer>& InCommandBuffer);
 
 	void FlushCommands();
 
@@ -675,7 +675,7 @@ public:
 	 * InOutCommandBuffer into the main command buffer or append it to the list of command buffers waiting to be flushed.
 	 * @note as a consequence of the call InOutCommandBuffer can get its contents emptied due some of the underlying code using Move semantics
 	 */
-	void AppendCommands(TSharedPtr<FMassCommandBuffer>& InOutCommandBuffer);
+	void AppendCommands(const TSharedPtr<FMassCommandBuffer>& InOutCommandBuffer);
 
 	template<typename T>
 	UE_DEPRECATED(5.5, "This method will no longer be exposed. Use GetOrCreateConstSharedFragment instead.")

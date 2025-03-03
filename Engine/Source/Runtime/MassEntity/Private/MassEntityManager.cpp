@@ -2035,7 +2035,7 @@ FMassExecutionContext FMassEntityManager::CreateExecutionContext(const float Del
 	return MoveTemp(ExecutionContext);
 }
 
-void FMassEntityManager::FlushCommands(TSharedPtr<FMassCommandBuffer>& InCommandBuffer)
+void FMassEntityManager::FlushCommands(const TSharedPtr<FMassCommandBuffer>& InCommandBuffer)
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("Calling %hs is supported only on the Game Tread"), __FUNCTION__))
 	{
@@ -2094,7 +2094,7 @@ void FMassEntityManager::FlushCommands()
 	}
 }
 
-void FMassEntityManager::AppendCommands(TSharedPtr<FMassCommandBuffer>& InOutCommandBuffer)
+void FMassEntityManager::AppendCommands(const TSharedPtr<FMassCommandBuffer>& InOutCommandBuffer)
 {
 	if (!ensureMsgf(Algo::Find(DeferredCommandBuffers, InOutCommandBuffer) == nullptr
 		, TEXT("We don't expect AppendCommands to be called with EntityManager's command buffer as the input parameter")))

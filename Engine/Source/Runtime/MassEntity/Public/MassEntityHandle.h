@@ -70,6 +70,11 @@ struct alignas(8) FMassEntityHandle
 		return HashCombine(Entity.Index, Entity.SerialNumber);
 	}
 
+	friend FString LexToString(const FMassEntityHandle Entity)
+	{
+		return Entity.DebugGetDescription();
+	}
+
 	FString DebugGetDescription() const
 	{
 		return FString::Printf(TEXT("i: %d sn: %d"), Index, SerialNumber);
