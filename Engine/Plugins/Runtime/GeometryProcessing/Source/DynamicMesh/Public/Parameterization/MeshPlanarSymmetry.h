@@ -79,6 +79,11 @@ public:
 	void FullSymmetryUpdate();
 
 
+	/** @return true if the TestMesh vertices match the current tracked vertex symmetry correspondence (i.e., the TestMesh vertex IDs match the known correspondence, and have the expected mirror symmetry) */
+	bool ValidateSymmetry(const FDynamicMesh3& TestMesh) const;
+
+	/** @return true if the TestMesh vertices in VertexROI match the current tracked vertex symmetry correspondence (i.e., the vertex IDs match the known correspondence, and have the expected mirror symmetry) */
+	bool ValidateSymmetry(const FDynamicMesh3& TestMesh, TConstArrayView<int32> VertexROI) const;
 
 	//
 	// The set of functions below are intended to be used together in situations like 3D sculpting

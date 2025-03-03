@@ -458,6 +458,11 @@ void UMeshVertexSculptTool::Setup()
 
 	SymmetryProperties->WatchProperty(SymmetryProperties->bEnableSymmetry,
 		[this](bool bNewValue) { bApplySymmetry = bMeshSymmetryIsValid && bNewValue; });
+	SymmetryProperties->WatchProperty(SymmetryProperties->bSymmetryCanBeEnabled,
+		[this](bool bNewValue) 
+		{
+			bApplySymmetry = bMeshSymmetryIsValid && bNewValue && SymmetryProperties->bEnableSymmetry; 
+		});
 }
 
 void UMeshVertexSculptTool::RegisterBrushes()
@@ -589,7 +594,16 @@ void UMeshVertexSculptTool::UpdateToolMeshes(TFunctionRef<TUniquePtr<FMeshRegion
 			// Note this change should be in the context of a larger transaction, so the text isn't that important
 			GetToolManager()->EmitObjectChange(DynamicMeshComponent, MoveTemp(NewChange), LOCTEXT("UpdateVertexSculptMesh", "Updated Mesh"));
 			
-			// TODO: If bMeshSymmetryIsValid, re-check that symmetry is still valid after sculpt layer change
+			if (bMeshSymmetryIsValid)
+			{
+				// Re-validate that the symmetry still holds after the external mesh change
+				if (!Symmetry->ValidateSymmetry(*GetSculptMesh()))
+				{
+					GetToolManager()->EmitObjectChange(this, MakeUnique<FVertexSculptNonSymmetricChange>(), LOCTEXT("InvalidateSymmetryChange", "Invalidate Symmetry"));
+					bMeshSymmetryIsValid = false;
+					SymmetryProperties->bSymmetryCanBeEnabled = bMeshSymmetryIsValid;
+				}
+			}
 		}
 		// No change is ready to emit, just update component rendering
 		else
