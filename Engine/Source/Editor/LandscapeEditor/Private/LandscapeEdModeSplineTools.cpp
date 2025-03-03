@@ -1295,7 +1295,7 @@ public:
 			}
 
 			// No Spline Owner found
-			if (!SplineOwner)
+			if (!SplineOwner || !SplineOwner->IsSplineOwnerValid())
 			{
 				return false;
 			}
@@ -1668,11 +1668,14 @@ public:
 					if (HitProxy->IsA(HLandscapeSplineProxy_Segment::StaticGetType()))
 					{
 						HLandscapeSplineProxy_Segment* SplineProxy = (HLandscapeSplineProxy_Segment*)HitProxy;
-						ClickedSplineSegment = SplineProxy->SplineSegment;
-						ULandscapeSplinesComponent* SplineComponent = ClickedSplineSegment->GetOuterULandscapeSplinesComponent();
+						ULandscapeSplinesComponent* SplineComponent = SplineProxy->SplineSegment->GetOuterULandscapeSplinesComponent();
 						ILandscapeSplineInterface* SplineOwner = SplineComponent->GetSplineOwner();
 						check(SplineOwner);
-						LandscapeToSpline = SplineOwner->LandscapeActorToWorld().GetRelativeTransform(SplineComponent->GetComponentTransform());
+						if (SplineOwner->IsSplineOwnerValid())
+						{
+							ClickedSplineSegment = SplineProxy->SplineSegment;
+							LandscapeToSpline = SplineOwner->LandscapeActorToWorld().GetRelativeTransform(SplineComponent->GetComponentTransform());
+						}
 					}
 					else if (HitProxy->IsA(HActor::StaticGetType()))
 					{
@@ -1689,11 +1692,14 @@ public:
 								{
 									if (ULandscapeSplineSegment* SplineSegment = Cast<ULandscapeSplineSegment>(ComponentOwner))
 									{
-										ClickedSplineSegment = SplineSegment;
 										// Find actual SplineComponent owner of the Segment (not the SplineComponent owner of the mesh)
 										SplineComponent = SplineSegment->GetTypedOuter<ULandscapeSplinesComponent>();
 										ILandscapeSplineInterface* SplineOwner = SplineComponent->GetSplineOwner();
-										LandscapeToSpline = SplineOwner->LandscapeActorToWorld().GetRelativeTransform(SplineComponent->GetComponentTransform());
+										if (SplineOwner->IsSplineOwnerValid())
+										{
+											ClickedSplineSegment = SplineSegment;
+											LandscapeToSpline = SplineOwner->LandscapeActorToWorld().GetRelativeTransform(SplineComponent->GetComponentTransform());
+										}
 									}
 								}
 							}

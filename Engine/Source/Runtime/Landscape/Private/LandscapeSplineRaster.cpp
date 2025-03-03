@@ -613,7 +613,7 @@ bool ULandscapeInfo::ApplySplinesInternal(bool bOnlySelected, TScriptInterface<I
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeInfo_ApplySplinesInternal);
 
-	if (!SplineOwner)
+	if (!SplineOwner || !SplineOwner->IsSplineOwnerValid())
 	{
 		return false;
 	}
