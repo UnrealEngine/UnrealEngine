@@ -9,6 +9,9 @@
 #include "Helpers/Identity/IdentityAutoLoginHelper.h"
 #include "Helpers/Identity/IdentityLoginHelper.h"
 #include "Helpers/Identity/IdentityLogoutHelper.h"
+
+#include "Helpers/TickForTime.h"
+
 #include "OnlineSubsystemNames.h"
 #include "Misc/CommandLine.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
@@ -190,7 +193,7 @@ FTestPipeline& FOnlineSubsystemTestBaseFixture::GetPipeline() const
 	return GetLoginPipeline(0);
 }
 
-void FOnlineSubsystemTestBaseFixture::RunToCompletion() const
+void FOnlineSubsystemTestBaseFixture::RunToCompletion(bool bWaitBeforeLogout, const FTimespan TimeToWaitMilliseconds) const
 {
 	bool bUseAutoLogin = false;
 	bool bUseImplicitLogin = false;
@@ -211,6 +214,12 @@ void FOnlineSubsystemTestBaseFixture::RunToCompletion() const
 	{
 		for (uint32 i = 0; i < NumLocalUsers; i++)
 		{
+			if (bWaitBeforeLogout)
+			{
+				Pipeline
+					.EmplaceStep<FTickForTime>(TimeToWaitMilliseconds);
+			}
+
 			Pipeline.EmplaceStep<FIdentityLogoutStep>(i);
 		}
 	}
@@ -222,7 +231,8 @@ void FOnlineSubsystemTestBaseFixture::RunToCompletion() const
 	Driver.RunToCompletion();
 }
 
-void FOnlineSubsystemFixtureInvoker::SetSubsystem(const FString& InStoredSubsystem) {
+void FOnlineSubsystemFixtureInvoker::SetSubsystem(const FString& InStoredSubsystem) 
+{
 	StoredSubsystem = InStoredSubsystem;
 }
 

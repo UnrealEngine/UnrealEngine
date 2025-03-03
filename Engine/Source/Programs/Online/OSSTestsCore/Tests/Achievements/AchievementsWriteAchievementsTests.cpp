@@ -20,12 +20,19 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements WriteAchievements with valid
 	FUniqueNetIdPtr LocalUserId = nullptr;
 	FOnlineAchievementsWritePtr AchievementWriteObject = MakeShareable(new FOnlineAchievementsWrite());
 	FOnlineAchievementsWriteRef AchievementWriter = AchievementWriteObject.ToSharedRef();
+
+	double CurrentTimeSeconds = FPlatformTime::Seconds();
+	FString TimestampString = FString::Printf(TEXT("%f"), CurrentTimeSeconds);
+
+	AchievementWriter->Properties.Emplace(/*TimestampString*/"test_unlockachievements", 1);
+
 	int32 NumUsersToImplicitLogin = 1;
+	bool bWaitBeforeLogout = true;
 
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&LocalUserId](FUniqueNetIdPtr InUserId) {LocalUserId = InUserId; })
 		.EmplaceStep<FAchievementsQueryAchievementsStep>(&LocalUserId)
 		.EmplaceStep<FAchievementsWriteAchievementsStep>(&LocalUserId, AchievementWriter);
 
-	RunToCompletion();
+	RunToCompletion(bWaitBeforeLogout);
 }

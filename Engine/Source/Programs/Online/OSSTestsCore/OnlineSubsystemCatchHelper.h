@@ -80,19 +80,24 @@ template <typename C>
 class TestInvokerFixture : public FOnlineSubsystemFixtureInvoker
 {
 public:
-	constexpr TestInvokerFixture(void (C::* InTestAsMethod)()) noexcept :
-		TestAsMethod(InTestAsMethod) {}
+	constexpr TestInvokerFixture(void (C::* InTestAsMethod)()) noexcept 
+		: TestAsMethod(InTestAsMethod) 
+	{
+	}
 
-	void PrepareTestCase() const {
+	void PrepareTestCase() const
+	{
 		Fixture = Catch::Detail::make_unique<C>();
 		Fixture->ConstructInternal(StoredSubsystem);
 	}
 
-	void TearDownTestCase() const {
+	void TearDownTestCase() const
+	{
 		Fixture.reset();
 	}
 
-	void invoke() const override {
+	void invoke() const override
+	{
 		PrepareTestCase();
 		auto* f = Fixture.get();
 		(f->*TestAsMethod)();
@@ -143,7 +148,7 @@ protected:
 	/* Returns the ini login category name for the configured service */
 	FString GetLoginCredentialCategory() const;
 
-	void RunToCompletion() const;
+	void RunToCompletion(bool bWaitBeforeLogout = false, const FTimespan TimeToWaitMilliseconds = FTimespan::FromMilliseconds(1000)) const;
 
 	/* ITestInvoker */
 	virtual void invoke() const override = 0;

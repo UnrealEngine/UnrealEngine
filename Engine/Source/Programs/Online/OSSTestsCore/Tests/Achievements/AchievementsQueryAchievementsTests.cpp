@@ -18,10 +18,11 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements QueryAchievements with valid
 	int32 LocalUserNum = 0;
 	FUniqueNetIdPtr LocalUserId = nullptr;
 	int32 NumUsersToImplicitLogin = 1;
+	bool bWaitBeforeLogout = true;
 
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&LocalUserId](FUniqueNetIdPtr InUserId) {LocalUserId = InUserId; })
 		.EmplaceStep<FAchievementsQueryAchievementsStep>(&LocalUserId);
 
-	RunToCompletion();
+	RunToCompletion(bWaitBeforeLogout);
 }

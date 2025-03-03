@@ -9,6 +9,8 @@
 #include "Helpers/Achievements/AchievementsQueryAchievementDescriptionsHelper.h"
 #include "Helpers/Achievements/AchievementsGetCachedAchievementDescriptionHelper.h"
 
+#include "Helpers/OnlineSubsystemTestFixtures.h"
+
 #define ACHIEVEMENTS_TAG "[suite_achievements]"
 #define EG_ACHIEVEMENTS_GETCACHEDACHIEMENTDESCRIPTION_TAG ACHIEVEMENTS_TAG "[getcachedachievementdescription]"
 
@@ -18,13 +20,14 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements GetCachedAchievementDescript
 {
 	int32 LocalUserNum = 0;
 	FUniqueNetIdPtr LocalUserId = nullptr;
-	const FString AchievementId = TEXT("null-ach-0");
+	const FString AchievementId = TEXT("test_getachievementdefinitioncount");
 	int32 NumUsersToImplicitLogin = 1;
+	bool bWaitBeforeLogout = true;
 
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&LocalUserId](FUniqueNetIdPtr InUserId) {LocalUserId = InUserId; })
 		.EmplaceStep<FAchievementsQueryAchievementDescriptionsStep>(&LocalUserId)
 		.EmplaceStep<FAchievementsGetCachedAchievementDescriptionStep>(AchievementId);
 	
-	RunToCompletion();
+	RunToCompletion(bWaitBeforeLogout);
 }
