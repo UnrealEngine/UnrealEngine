@@ -79,6 +79,7 @@ namespace uba
 		u64 mappedSize = 0;
 		u64 committedSize = 0;
 		u64 writtenSize = 0;
+		ReaderWriterLock lock;
 		bool isLocalOnly;
 		bool isReported = false;
 		bool isThrowAway = false;

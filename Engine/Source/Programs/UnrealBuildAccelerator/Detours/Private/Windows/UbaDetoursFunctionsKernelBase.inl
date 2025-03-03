@@ -661,7 +661,24 @@ BOOL Detoured_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWr
 		auto& fi = *fo.fileInfo;
 		if (MemoryFile* mf = fi.memoryFile)
 		{
-			mf->Write(dh, lpBuffer, nNumberOfBytesToWrite);
+			if (lpOverlapped)
+			{
+				u64 offset = ToLargeInteger(lpOverlapped->OffsetHigh, lpOverlapped->Offset).QuadPart;
+				u64 writtenSize = offset + nNumberOfBytesToWrite;
+				{
+					SCOPED_WRITE_LOCK(mf->lock, lock);
+					mf->EnsureCommitted(dh, writtenSize);
+					mf->writtenSize = Max(mf->writtenSize, writtenSize);
+					mf->isReported = false;
+				}
+				memcpy(mf->baseAddress + offset, lpBuffer, nNumberOfBytesToWrite);
+				//dh.pos = writtenSize;
+				if (lpOverlapped->hEvent)
+					SetEvent(lpOverlapped->hEvent);
+			}
+			else
+				mf->Write(dh, lpBuffer, nNumberOfBytesToWrite);
+
 			*lpNumberOfBytesWritten = nNumberOfBytesToWrite;
 			SetLastError(ERROR_SUCCESS);
 			DEBUG_LOG_DETOURED(L"WriteFile", L"(MEMORY) %llu (%ls) ToWrite: %u -> Success", uintptr_t(hFile), HandleToName(hFile), nNumberOfBytesToWrite);

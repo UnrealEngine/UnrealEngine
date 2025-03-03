@@ -1264,6 +1264,8 @@ namespace uba
 		kernelStats.Write(statsWriter);
 		BinaryReader statsReader(statsWriter.GetData(), 0, statsWriter.GetPosition());
 
+		WriteFilesToDisk();
+
 		bool newProcess = false;
 		m_exitCode = prevExitCode;
 		m_messageSuccess = m_session.GetNextProcess(*this, newProcess, nextProcess, prevExitCode, statsReader) && m_messageSuccess;
@@ -1284,7 +1286,8 @@ namespace uba
 		m_logLines.clear();
 		m_trackedInputs.clear();
 		m_trackedOutputs.clear();
-		
+		m_writtenFiles.clear();
+
 		ClearTempFiles();
 		
 		m_processStats = {};
