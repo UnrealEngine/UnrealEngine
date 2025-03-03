@@ -49,6 +49,7 @@
 #include "InterchangeUsdContext.h"
 #include "InterchangeVolumeNode.h"
 #include "Mesh/InterchangeMeshPayload.h"
+#include "Nodes/InterchangeSourceNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "Volume/InterchangeVolumeDefinitions.h"
@@ -4091,6 +4092,20 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		return true;
 	}
+
+	void ProcessExtraInformation(UInterchangeBaseNodeContainer& NodeContainer, UE::FUsdStage Stage)
+	{
+		UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(&NodeContainer);
+
+		TMap<FString, FString> MetadataMap;
+		UsdUtils::ReadStageMetaData(Stage, MetadataMap);
+
+		for (TPair<FString, FString>& MetaDataEntry : MetadataMap)
+		{
+			SourceNode->SetExtraInformation(MetaDataEntry.Key, MetaDataEntry.Value);
+		}
+	}
+
 #else
 	class UInterchangeUSDTranslatorImpl
 	{
@@ -4228,6 +4243,8 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 
 			StageToImport.SetInterpolationType(Settings->InterpolationType);
 		}
+
+		ProcessExtraInformation(NodeContainer, StageToImport);
 	}
 
 	// Setup info cache

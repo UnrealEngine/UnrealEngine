@@ -655,4 +655,7 @@ namespace UsdUtils
 	/** Collects how many times each schema shows up on the provided stage and send it as an analytics event */
 	UE_DEPRECATED(5.5, "This function has been moved to the USDSchemasModule")
 	USDUTILITIES_API void CollectSchemaAnalytics(const UE::FUsdStage& Stage, const FString& EventName);
+
+	/** Parses and stores primary Stage metadata key-info pairs in the MetadataMap */
+	USDUTILITIES_API void ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& OutMetaDataMap);
 }	 // namespace UsdUtils
