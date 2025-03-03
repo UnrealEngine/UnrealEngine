@@ -843,7 +843,7 @@ private:
 	void RenderLights(
 		FRDGBuilder& GraphBuilder,
 		FMinimalSceneTextures& SceneTextures,
-		const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures,
+		FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures,
 		FRDGTextureRef LightingChannelsTexture,
 		const FSortedLightSetSceneInfo& SortedLightSet);
 

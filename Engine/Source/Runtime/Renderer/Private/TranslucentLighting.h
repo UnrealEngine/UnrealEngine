@@ -122,8 +122,8 @@ void InjectTranslucencyLightingVolume(
 	const uint32 ViewIndex,
 	const FScene* Scene,
 	const FSceneRenderer& Renderer,
-	const FTranslucencyLightingVolumeTextures& Textures,
-	const FTranslucentLightInjectionCollector& Collector);
+	const FTranslucentLightInjectionCollector& Collector,
+	FTranslucencyLightingVolumeTextures& Textures);
 
 void InjectSimpleTranslucencyLightingVolumeArray(
 	FRDGBuilder& GraphBuilder,

@@ -57,6 +57,11 @@ float3 GetTranslatedWorldPosition(float2 UV, uint LayerIndex)
 	return TranslatedWorldPosition;
 }
 
+float3 GetTranslatedWorldPosition(uint3 VolumeCoord)
+{
+	return View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].xyz + (VolumeCoord + .5f) * View.TranslucencyLightingVolumeInvSize[VolumeCascadeIndex].w;
+}
+
 void AccumulateSHLighting(
 	float3 NormalizedLightVector,
 	float3 Lighting,
@@ -131,12 +136,10 @@ void SimpleLightInjectMainPS(
 		OutColor0, OutColor1);
 }
 
-float GetBorderLerpFactor(float2 UV, uint LayerIndex)
+float GetBorderLerpFactorFromVolumeUVs(float3 VolumeUVs)
 {
 	// Larger values result in a shorter transition distance
 	float TransitionScale = 10;
-
-	float3 VolumeUVs = float3(UV, (LayerIndex + .5f) * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w);
 
 	// Rescale the UVs to make the fade go to 0 before the edge of the volume
 	float3 FadeUVs = VolumeUVs * (1 + 4 * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w) - 2 * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w;
@@ -145,6 +148,18 @@ float GetBorderLerpFactor(float2 UV, uint LayerIndex)
 	float FinalLerpFactor = LerpFactors.x * LerpFactors.y * LerpFactors.z;
 
 	return FinalLerpFactor;
+}
+
+float GetBorderLerpFactor(float2 UV, uint LayerIndex)
+{
+	const float3 VolumeUVs = float3(UV, (LayerIndex + .5f) * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w);
+	return GetBorderLerpFactorFromVolumeUVs(VolumeUVs);
+}
+
+float GetBorderLerpFactor(uint3 VolumeCoord)
+{
+	const float3 VolumeUVs = (VolumeCoord + 0.5f) * View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].w;
+	return GetBorderLerpFactorFromVolumeUVs(VolumeUVs);
 }
 
 float GetTranslucencyVolumeLocalLightAttenuation(float3 TranslatedWorldPosition, FDeferredLightData LightData)
@@ -344,7 +359,7 @@ void InjectMainPS(
 
 #endif // #if INJECTION_PIXEL_SHADER
 
-#if INJECTION_BATCH_PIXEL_SHADER
+#ifdef InjectBatchMainCS
 
 #include "LightGridCommon.ush"
 #include "LightData.ush"
@@ -355,17 +370,31 @@ void InjectMainPS(
 StructuredBuffer<uint> BatchedLocalLights;
 uint MaxBatchedLocalLights;
 
-/** Pixel shader that calculates direct lighting for all the affected voxels of a volume texture. */
-void InjectBatchMainPS(
-	FWriteToSliceGeometryOutput Input,
-	out float4 RTOutColor0 : SV_Target0,
-	out float4 RTOutColor1 : SV_Target1
-)
+uint3 VolumeSize;
+
+RWTexture3D<float4> RWTranslucencyLightingVolumeAmbient;
+RWTexture3D<float4> RWTranslucencyLightingVolumeDirectional;
+
+#if !USE_UAV_TYPED_LOAD
+Texture3D<float4> TranslucencyLightingVolumeAmbient;
+Texture3D<float4> TranslucencyLightingVolumeDirectional;
+#endif
+
+/** Compute shader that calculates direct lighting for all the affected voxels of a volume texture. */
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, THREADGROUP_SIZE_Z)]
+void InjectBatchMainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
+	uint3 VolumeCoord = DispatchThreadId.xyz;
+
+	if (any(VolumeCoord >= VolumeSize))
+	{
+		return;
+	}
+
 	float4 OutColor0 = 0;
 	float4 OutColor1 = 0;
 
-	float3 TranslatedWorldPosition = GetTranslatedWorldPosition(Input.Vertex.UV, Input.LayerIndex);
+	float3 TranslatedWorldPosition = GetTranslatedWorldPosition(VolumeCoord);
 	
 	const uint NumUints = (MaxBatchedLocalLights + 31U) / 32U;
 	for (uint UintIndex = 0; UintIndex < NumUints; ++UintIndex)
@@ -402,7 +431,7 @@ void InjectBatchMainPS(
 
 						if (VolumeCascadeIndex == 1)
 						{
-							float FinalLerpFactor = GetBorderLerpFactor(Input.Vertex.UV, Input.LayerIndex);
+							float FinalLerpFactor = GetBorderLerpFactor(VolumeCoord);
 							// For local lights, fade attenuation to 0 for the border voxels
 							Attenuation = lerp(0, Attenuation, FinalLerpFactor);
 							ShadowFactor = lerp(0.0f, ShadowFactor, FinalLerpFactor);
@@ -424,11 +453,16 @@ void InjectBatchMainPS(
 		}
 	}
 
-	RTOutColor0 = OutColor0;
-	RTOutColor1 = OutColor1;
+#if USE_UAV_TYPED_LOAD
+	RWTranslucencyLightingVolumeAmbient[DispatchThreadId] = RWTranslucencyLightingVolumeAmbient[DispatchThreadId] + OutColor0;
+	RWTranslucencyLightingVolumeDirectional[DispatchThreadId] = RWTranslucencyLightingVolumeDirectional[DispatchThreadId] + OutColor1;
+#else
+	RWTranslucencyLightingVolumeAmbient[DispatchThreadId] = TranslucencyLightingVolumeAmbient[DispatchThreadId] + OutColor0;
+	RWTranslucencyLightingVolumeDirectional[DispatchThreadId] = TranslucencyLightingVolumeDirectional[DispatchThreadId] + OutColor1;
+#endif
 }
 
-#endif // #if INJECTION_BATCH_PIXEL_SHADER
+#endif // InjectBatchMainCS
 
 
 #if CLEAR_COMPUTE_SHADER

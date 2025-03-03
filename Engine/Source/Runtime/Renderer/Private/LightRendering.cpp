@@ -1431,7 +1431,7 @@ FHairStrandsTransmittanceMaskData CreateDummyHairStrandsTransmittanceMaskData(FR
 void FDeferredShadingSceneRenderer::RenderLights(
 	FRDGBuilder& GraphBuilder,
 	FMinimalSceneTextures& SceneTextures,
-	const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures,
+	FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures,
 	FRDGTextureRef LightingChannelsTexture,
 	const FSortedLightSetSceneInfo& SortedLightSet)
 {
@@ -1524,7 +1524,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 					FViewInfo& View = Views[ViewIndex];
 					RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 					RDG_EVENT_SCOPE(GraphBuilder, "InjectTranslucencyLightingVolume(View=%d)", ViewIndex);
-					InjectTranslucencyLightingVolume(GraphBuilder, View, ViewIndex, Scene, *this, TranslucencyLightingVolumeTextures, Collector);
+					InjectTranslucencyLightingVolume(GraphBuilder, View, ViewIndex, Scene, *this, Collector, TranslucencyLightingVolumeTextures);
 				}
 			}
 		}
