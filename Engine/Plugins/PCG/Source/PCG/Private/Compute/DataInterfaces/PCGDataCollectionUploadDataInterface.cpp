@@ -75,6 +75,7 @@ FComputeDataProviderRenderProxy* UPCGDataProviderDataCollectionUpload::GetRender
 		OutputPinLabel,
 		OutputPinLabelAlias,
 		ExportMode,
+		bRequiresZeroInitialization,
 		ElementCountMultiplier,
 		bExposeElementCounters);
 
@@ -108,9 +109,10 @@ FPCGDataProviderDataCollectionUploadProxy::FPCGDataProviderDataCollectionUploadP
 	FName InOutputPinLabel,
 	FName InOutputPinLabelAlias,
 	EPCGExportMode InExportMode,
+	bool bInZeroInitialize,
 	uint32 InElementCountMultiplier,
 	bool bInExposeElementCounters)
-	: FPCGDataCollectionDataProviderProxy(InDataProvider, InPinDesc, InExportMode, InElementCountMultiplier, bInExposeElementCounters, InOutputPinLabel, InOutputPinLabelAlias)
+	: FPCGDataCollectionDataProviderProxy(InDataProvider, InPinDesc, InExportMode, bInZeroInitialize, InElementCountMultiplier, bInExposeElementCounters, InOutputPinLabel, InOutputPinLabelAlias)
 	, DataAdaptor(InDataAdaptor)
 	, DownstreamInputPinLabels(InDownstreamInputPinLabels)
 {

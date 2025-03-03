@@ -8,6 +8,11 @@
 
 class UPCGStaticMeshSpawnerSettings;
 
+namespace PCGStaticMeshSpawnerConstants
+{
+	const FName InstanceCountsPinLabel = TEXT("InstanceCounts");
+}
+
 UCLASS()
 class UPCGStaticMeshSpawnerKernel : public UPCGComputeKernel
 {
@@ -31,9 +36,6 @@ public:
 
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const override;
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const override;
-
-	/** Setup Procedural ISMCs. Returns true if at least one component was set up. */
-	virtual bool SetupProceduralISMComponents(FPCGContext* InContext, UPCGDataBinding* InBinding) const;
 
 public:
 	UPROPERTY()

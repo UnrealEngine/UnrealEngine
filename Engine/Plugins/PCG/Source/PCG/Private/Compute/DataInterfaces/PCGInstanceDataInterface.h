@@ -5,13 +5,13 @@
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 
 #include "RHIResources.h"
-#include "ComputeFramework/ComputeDataProvider.h"
 
 #include "PCGInstanceDataInterface.generated.h"
 
 class FPCGInstanceDataInterfaceParameters;
 class FPrimitiveSceneProxy;
 class UPCGSettings;
+class UPCGStaticMeshSpawnerKernel;
 
 /** Data Interface for writing instance data (transform and custom floats) to an intermediate buffer, which is then injected into the GPU Scene. */
 UCLASS(ClassGroup = (Procedural))
@@ -41,16 +41,20 @@ private:
 
 /** Compute Framework Data Provider for writing to the GPU Scene. */
 UCLASS()
-class UPCGInstanceDataProvider : public UComputeDataProvider
+class UPCGInstanceDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UComputeDataProvider Interface
 	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
+	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
+
+	UPROPERTY()
+	TObjectPtr<const UPCGStaticMeshSpawnerKernel> ProducerKernel;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UPrimitiveComponent>> Primitives;

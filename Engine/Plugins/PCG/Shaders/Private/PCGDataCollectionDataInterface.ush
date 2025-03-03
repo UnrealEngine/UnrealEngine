@@ -345,6 +345,19 @@ void SetName_{DataInterfaceName}(uint DataIndex, uint ElementIndex, int Attribut
 	SetInt_{DataInterfaceName}(DataIndex, ElementIndex, AttributeId, (int)Value.x);
 }
 
+// #################### ATOMICS ##########################
+
+// Returns value of attribute before incrementing.
+int AtomicAddInt_{DataInterfaceName}(uint DataIndex, uint ElementIndex, int AttributeId, int ValueToAdd)
+{
+	const uint AttributeAddress = GetFirstElementAddressInternal_{DataInterfaceName}(DataIndex, AttributeId);
+
+	uint OriginalValue;
+	{DataInterfaceName}_DataCollectionBuffer.InterlockedAdd(AttributeAddress + ElementIndex * 1 * 4, (uint)ValueToAdd, OriginalValue);
+
+	return (int)OriginalValue;
+}
+
 // #################### POINT ATTRIBUTE GETTERS ##########################
 
 float3 GetPosition_{DataInterfaceName}(uint DataIndex, uint ElementIndex)

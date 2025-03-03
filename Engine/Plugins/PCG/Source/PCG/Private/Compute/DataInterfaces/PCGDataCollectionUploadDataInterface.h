@@ -57,6 +57,7 @@ public:
 		FName InOutputPinLabel,
 		FName InOutputPinLabelAlias,
 		EPCGExportMode InExportMode,
+		bool bInZeroInitialize,
 		uint32 InElementCountMultiplier,
 		bool bInExposeElementCounters);
 

@@ -169,56 +169,15 @@ bool UPCGCopyPointsDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataB
 		return true;
 	}
 
-	int32 FirstAnalysisDataIndex = INDEX_NONE;
-
-	if (InBinding->Graph && ProducerKernel)
-	{
-		const int32 BindingIndex = InBinding->Graph->GetBindingIndex(ProducerKernel->GetKernelIndex(), PCGCopyPointsConstants::SelectedFlagsPinLabel, /*bIsInput=*/true);
-		if (ensure(BindingIndex != INDEX_NONE))
-		{
-			if (const FName* VirtualLabel = InBinding->Graph->GetVirtualPinLabelFromBindingIndex(BindingIndex))
-			{
-				FirstAnalysisDataIndex = InBinding->InputDataCollection.TaggedData.IndexOfByPredicate([VirtualLabel](const FPCGTaggedData& InData)
-				{
-					return InData.Pin == *VirtualLabel;
-				});
-			}
-		}
-	}
-
-	if (FirstAnalysisDataIndex == INDEX_NONE)
+	const int32 AnalysisDataIndex = ProducerKernel ? InBinding->GetFirstInputDataIndex(ProducerKernel, PCGCopyPointsConstants::SelectedFlagsPinLabel) : INDEX_NONE;
+	if (AnalysisDataIndex == INDEX_NONE)
 	{
 		ensure(false);
 		return true;
 	}
 
-	const UPCGProxyForGPUData* DataWithGPUSupport = Cast<UPCGProxyForGPUData>(InBinding->InputDataCollection.TaggedData[FirstAnalysisDataIndex].Data);
-	if (DataWithGPUSupport)
-	{
-		TSharedPtr<FPCGContextHandle> Context = InBinding->ContextHandle.Pin();
-
-		// Poll until readback is done.
-		UPCGProxyForGPUData::FReadbackResult Result = DataWithGPUSupport->GetCPUData(Context ? Context->GetContext() : nullptr);
-
-		if (!Result.bComplete)
-		{
-			// Read back pending - wait for it to complete.
-			return false;
-		}
-
-		if (Result.TaggedData.Data)
-		{
-			InBinding->InputDataCollection.TaggedData[FirstAnalysisDataIndex].Data = Result.TaggedData.Data;
-			InBinding->InputDataCollection.TaggedData[FirstAnalysisDataIndex].Tags = MoveTemp(Result.TaggedData.Tags);
-		}
-		else
-		{
-			ensure(false);
-			return true;
-		}
-	}
-
-	return true;
+	// Readback analysis data - poll until readback complete.
+	return InBinding->ReadbackInputDataToCPU(AnalysisDataIndex);
 }
 
 bool UPCGCopyPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -235,21 +194,8 @@ bool UPCGCopyPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 
 	if (Settings->bMatchBasedOnAttribute)
 	{
-		int32 FirstAnalysisDataIndex = INDEX_NONE;
-
-		const int32 BindingIndex = InBinding->Graph ? InBinding->Graph->GetBindingIndex(ProducerKernel->GetKernelIndex(), PCGCopyPointsConstants::SelectedFlagsPinLabel, /*bIsInput=*/true) : INDEX_NONE;
-		if (ensure(BindingIndex != INDEX_NONE))
-		{
-			if (const FName* VirtualLabel = InBinding->Graph->GetVirtualPinLabelFromBindingIndex(BindingIndex))
-			{
-				FirstAnalysisDataIndex = InBinding->InputDataCollection.TaggedData.IndexOfByPredicate([VirtualLabel](const FPCGTaggedData& InData)
-				{
-					return InData.Pin == *VirtualLabel;
-				});
-			}
-		}
-
-		if (FirstAnalysisDataIndex == INDEX_NONE)
+		const int32 AnalysisDataIndex = InBinding->GetFirstInputDataIndex(ProducerKernel, PCGCopyPointsConstants::SelectedFlagsPinLabel);
+		if (AnalysisDataIndex == INDEX_NONE)
 		{
 			return true;
 		}
@@ -262,7 +208,7 @@ bool UPCGCopyPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 		const int32 NumOutputs = Settings->bCopyEachSourceOnEveryTarget ? SourcePinDesc.DataDescs.Num() * TargetPinDesc.DataDescs.Num() : FMath::Max(SourcePinDesc.DataDescs.Num(), TargetPinDesc.DataDescs.Num());
 		SourceAndTargetDataIndices.Reserve(NumOutputs);
 
-		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[FirstAnalysisDataIndex].Data);
+		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data);
 		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
 		const FPCGMetadataAttributeBase* AnalysisAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCopyPointsConstants::SelectedFlagAttributeName) : nullptr;
 		const int32 NumElements = AnalysisAttributeBase ? AnalysisMetadata->GetItemCountForChild() : INDEX_NONE;

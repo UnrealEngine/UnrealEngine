@@ -199,13 +199,6 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			return true;
 		}
 
-		const bool bAnyComponentsSetup = SetupProceduralISMComponents(Context, DataBinding);
-
-		if (bAnyComponentsSetup)
-		{
-			Context->SourceComponent->NotifyProceduralInstancesInUse();
-		}
-
 		const UPCGGraph* Graph = Context->Stack ? Context->Stack->GetNearestNonInlinedGraphForCurrentFrame() : nullptr;
 		const UPCGGraph::FComputeGraphInstanceKey Key = { Context->SourceComponent->GetGenerationGridSize(), ComputeGraphIndex };
 
@@ -290,47 +283,9 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 				});
 			}
 		}
-
-		if (bAnyComponentsSetup)
-		{
-			// Delay to give time for proxy to settle and for scene update to allocate space in the GPU scene.
-			SleepUntilNextFrame(Context);
-			return false;
-		}
 	}
 
 	check(Context->DataBinding && InContext->SourceComponent.Get());
-
-	if (!Context->bPrimitiveProxiesValidated)
-	{
-		bool bAllProxiesCreated = true;
-
-		for (const TPair<TObjectPtr<const UPCGStaticMeshSpawnerKernel>, FPCGSpawnerPrimitives>& SpawnerToPrimitives : Context->DataBinding->MeshSpawnersToPrimitives)
-		{
-			for (const TObjectPtr<UPrimitiveComponent>& Primitive : SpawnerToPrimitives.Value.Primitives)
-			{
-				const UPCGProceduralISMComponent* PISMC = Cast<UPCGProceduralISMComponent>(Primitive);
-				if (PISMC && PISMC->GetNumInstances() > 0 && !PISMC->GetSceneProxy())
-				{
-					bAllProxiesCreated = false;
-					break;
-				}
-			}
-
-			if (!bAllProxiesCreated)
-			{
-				break;
-			}
-		}
-
-		if (!bAllProxiesCreated)
-		{
-			SleepUntilNextFrame(Context);
-			return false;
-		}
-
-		Context->bPrimitiveProxiesValidated = true;
-	}
 
 	// Allow data providers to do early readbacks, which some may use to download analysis results which feed into final data descriptions.
 	if (!Context->bDataProvidersReadbacksComplete)
@@ -462,29 +417,6 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		ResetAsyncOperations(InContext);
 		return true;
 	}
-}
-
-bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContext, UPCGDataBinding* InBinding) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGComputeGraphElement::SetupProceduralISMComponents);
-	check(InContext);
-	check(InBinding);
-
-	FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
-
-	bool bAnyComponentsSetup = false;
-
-	for (const UPCGStaticMeshSpawnerKernel* Kernel : Context->ComputeGraph->StaticMeshSpawners)
-	{
-		if (!ensure(Kernel))
-		{
-			continue;
-		}
-
-		bAnyComponentsSetup |= Kernel->SetupProceduralISMComponents(InContext, InBinding);
-	}
-
-	return bAnyComponentsSetup;
 }
 
 void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const

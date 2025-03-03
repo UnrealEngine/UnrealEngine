@@ -42,6 +42,8 @@ public:
 
 	void SetRequiresExport(bool bInRequiresExport) { bRequiresExport = bInRequiresExport; }
 
+	void SetRequiresZeroInitialization(bool bInZeroInit) { bRequiresZeroInitialization = bInZeroInit; }
+
 	void SetElementCountMultiplier(uint32 InElementCountMultiplier) { ElementCountMultiplier = InElementCountMultiplier; }
 
 	void SetExposeElementCounters(bool bInExposeElementCounters) { bExposeElementCounters = bInExposeElementCounters; }
@@ -50,6 +52,10 @@ public:
 	/** Settings of node that produces this data, normally the upstream node. */
 	UPROPERTY()
 	TObjectPtr<const UPCGSettings> ProducerSettings;
+
+	/** Whether to perform full 0-initialization of the buffer. */
+	UPROPERTY()
+	bool bRequiresZeroInitialization = false;
 
 	/** Whether this data is passed to downstream tasks outside of this compute graph. */
 	UPROPERTY()
@@ -108,6 +114,9 @@ public:
 	uint32 ElementCountMultiplier = 0;
 
 	UPROPERTY()
+	bool bRequiresZeroInitialization = false;
+
+	UPROPERTY()
 	bool bExposeElementCounters = false;
 
 	UPROPERTY()
@@ -139,6 +148,7 @@ public:
 		TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
 		const FPCGDataCollectionDesc& InPinDesc,
 		EPCGExportMode InExportMode,
+		bool bInZeroInitialize,
 		uint32 InElementCountMultiplier,
 		bool bInExposeElementCounters,
 		FName InOutputPinLabel,
@@ -166,6 +176,8 @@ protected:
 	uint32 SizeBytes = 0;
 
 	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
+
+	bool bZeroInitialize = false;
 
 	uint32 ElementCountMultiplier = 0;
 

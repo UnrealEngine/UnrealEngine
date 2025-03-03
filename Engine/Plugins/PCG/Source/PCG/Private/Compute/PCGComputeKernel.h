@@ -63,6 +63,9 @@ public:
 	/** Get any data labels that are used statically by this node. */
 	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const {}
 
+	/** Initialize all buffer data to 0. This is not free so should only be used when kernel execution requires 0-initialized data, such as for counters. */
+	virtual bool DoesOutputPinRequireZeroInitialization(FName InOutputPinLabel) const { return false; }
+
 	/** Whether the output pin should have a buffer of counters attached, useful for compaction and other counting requirements. */
 	virtual bool DoesOutputPinRequireElementCounters(FName InOutputPinLabel) const { return false; }
 

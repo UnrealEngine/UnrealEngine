@@ -76,26 +76,11 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 	
 	if (Settings->bMatchBasedOnAttribute)
 	{
-		int32 FirstAnalysisDataIndex = INDEX_NONE;
+		const int32 AnalysisDataIndex = InBinding->GetFirstInputDataIndex(this, PCGCopyPointsConstants::SelectedFlagsPinLabel);
 
-		if (InBinding->Graph)
+		if (AnalysisDataIndex != INDEX_NONE)
 		{
-			const int32 BindingIndex = InBinding->Graph->GetBindingIndex(KernelIndex, PCGCopyPointsConstants::SelectedFlagsPinLabel, /*bIsInput=*/true);
-			if (ensure(BindingIndex != INDEX_NONE))
-			{
-				if (const FName* VirtualLabel = InGraph->GetVirtualPinLabelFromBindingIndex(BindingIndex))
-				{
-					FirstAnalysisDataIndex = InBinding->InputDataCollection.TaggedData.IndexOfByPredicate([VirtualLabel](const FPCGTaggedData& InData)
-					{
-						return InData.Pin == *VirtualLabel;
-					});
-				}
-			}
-		}
-
-		if (FirstAnalysisDataIndex != INDEX_NONE)
-		{
-			const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[FirstAnalysisDataIndex].Data);
+			const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data);
 			const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
 			const FPCGMetadataAttributeBase* AnalysisAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCopyPointsConstants::SelectedFlagAttributeName) : nullptr;
 
@@ -118,7 +103,7 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 			else
 			{
 				UE_LOG(LogPCG, Warning, TEXT("No analysis data received by copy points kernel, no points will be copied."));
-				if (InBinding->InputDataCollection.TaggedData[FirstAnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
+				if (InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
 				{
 					UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
 				}

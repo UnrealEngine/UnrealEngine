@@ -10,6 +10,8 @@
 class FPCGStaticMeshSpawnerDataInterfaceParameters;
 class UPCGStaticMeshSpawnerSettings;
 class UPCGSettings;
+class UPCGStaticMeshSpawnerKernel;
+struct FPCGContext;
 
 /** Data Interface to marshal Static Mesh Spawner settings to the GPU. */
 UCLASS(ClassGroup = (Procedural))
@@ -30,16 +32,25 @@ public:
 };
 
 UCLASS()
-class UPCGStaticMeshSpawnerDataProvider : public UComputeDataProvider
+class UPCGStaticMeshSpawnerDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UComputeDataProvider Interface
 	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
+	virtual bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) override;
+	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
+
+	/** Setup Procedural ISMCs. Returns true if at least one component was set up. */
+	virtual bool SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding);
+
+public:
+	UPROPERTY()
+	TObjectPtr<const UPCGStaticMeshSpawnerKernel> ProducerKernel;
 
 	UPROPERTY()
 	TArray<FUintVector4> AttributeIdOffsetStrides;
@@ -51,7 +62,7 @@ public:
 	TArray<FBox> PrimitiveMeshBounds;
 
 	UPROPERTY()
-	TArray<float> SelectionCDF;
+	TArray<float> PrimitiveSelectionCDF;
 
 	/** Attribute Id for mesh selector. */
 	UPROPERTY()
@@ -63,6 +74,13 @@ public:
 	/** Output attribute Id for the output selected mesh. */
 	UPROPERTY()
 	int32 SelectedMeshAttributeId = INDEX_NONE;
+
+	/** The number of instances per string key value, used for by-attribute spawning. */
+	TMap<int32, uint32> StringKeyToInstanceCount;
+
+	int32 AnalysisDataIndex = INDEX_NONE;
+
+	bool bPrimitivesSetUp = false;
 };
 
 class FPCGStaticMeshSpawnerDataProviderProxy : public FComputeDataProviderRenderProxy

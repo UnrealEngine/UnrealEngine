@@ -160,6 +160,55 @@ TWeakObjectPtr<UPCGComponent> UPCGDataBinding::GetSourceComponent() const
 	return nullptr;
 }
 
+int32 UPCGDataBinding::GetFirstInputDataIndex(const UPCGComputeKernel* InKernel, FName InPinLabel) const
+{
+	int32 FirstDataIndex = INDEX_NONE;
+
+	const int32 BindingIndex = Graph ? Graph->GetBindingIndex(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true) : INDEX_NONE;
+
+	if (ensure(BindingIndex != INDEX_NONE))
+	{
+		if (const FName* VirtualLabel = Graph->GetVirtualPinLabelFromBindingIndex(BindingIndex))
+		{
+			FirstDataIndex = InputDataCollection.TaggedData.IndexOfByPredicate([VirtualLabel](const FPCGTaggedData& InData)
+			{
+				return InData.Pin == *VirtualLabel;
+			});
+		}
+	}
+
+	return FirstDataIndex;
+}
+
+bool UPCGDataBinding::ReadbackInputDataToCPU(int32 InInputDataIndex)
+{
+	const UPCGProxyForGPUData* DataWithGPUSupport = InputDataCollection.TaggedData.IsValidIndex(InInputDataIndex) ? Cast<UPCGProxyForGPUData>(InputDataCollection.TaggedData[InInputDataIndex].Data) : nullptr;
+
+	if (!DataWithGPUSupport)
+	{
+		// No work to do, signal completion.
+		return true;
+	}
+
+	TSharedPtr<FPCGContextHandle> Context = ContextHandle.Pin();
+
+	UPCGProxyForGPUData::FReadbackResult Result = DataWithGPUSupport->GetCPUData(Context ? Context->GetContext() : nullptr);
+
+	if (!Result.bComplete)
+	{
+		// Read back pending - wait for it to complete.
+		return false;
+	}
+
+	if (ensure(Result.TaggedData.Data))
+	{
+		InputDataCollection.TaggedData[InInputDataIndex].Data = Result.TaggedData.Data;
+		InputDataCollection.TaggedData[InInputDataIndex].Tags = MoveTemp(Result.TaggedData.Tags);
+	}
+
+	return true;
+}
+
 void UPCGDataBinding::InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::InitializeInputData);

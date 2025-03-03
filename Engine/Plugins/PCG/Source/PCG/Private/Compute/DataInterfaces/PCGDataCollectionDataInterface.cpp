@@ -249,6 +249,17 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 			.AddParam(EShaderFundamentalType::Uint, 2); // Name represented by 2 uints
 	}
 
+	// Atomics
+	{
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("AtomicAddInt"))
+			.AddReturnType(EShaderFundamentalType::Int) // Value before it was incremented
+			.AddParam(EShaderFundamentalType::Uint) // DataIndex
+			.AddParam(EShaderFundamentalType::Uint) // ElementIndex
+			.AddParam(EShaderFundamentalType::Int) // AttributeId
+			.AddParam(EShaderFundamentalType::Int); // ValueToAdd
+	}
+
 	// Point Attribute Getters
 	{
 		OutFunctions.AddDefaulted_GetRef()
@@ -465,6 +476,8 @@ void UPCGDataCollectionDataProvider::Initialize(const UComputeDataInterface* InD
 
 	ExportMode = DataInterface->bRequiresExport ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
 
+	bRequiresZeroInitialization = DataInterface->bRequiresZeroInitialization;
+
 	ElementCountMultiplier = DataInterface->ElementCountMultiplier;
 
 	bExposeElementCounters = DataInterface->bExposeElementCounters;
@@ -513,7 +526,7 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::GetRenderProxy);
 
-	FPCGDataCollectionDataProviderProxy* Proxy = new FPCGDataCollectionDataProviderProxy(this, PinDesc, ExportMode, ElementCountMultiplier, bExposeElementCounters, OutputPinLabel, OutputPinLabelAlias);
+	FPCGDataCollectionDataProviderProxy* Proxy = new FPCGDataCollectionDataProviderProxy(this, PinDesc, ExportMode, bRequiresZeroInitialization, ElementCountMultiplier, bExposeElementCounters, OutputPinLabel, OutputPinLabelAlias);
 
 #if WITH_EDITOR
 	if (const UPCGNode* Node = Cast<UPCGNode>(ProducerSettings ? ProducerSettings->GetOuter() : nullptr))
@@ -596,6 +609,7 @@ void UPCGDataCollectionDataProvider::Reset()
 	PinDesc = {};
 	bReadbackComplete = false;
 	ReadbackCounters.Empty();
+	bRequiresZeroInitialization = false;
 
 	Super::Reset();
 }
@@ -604,11 +618,13 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(
 	TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
 	const FPCGDataCollectionDesc& InPinDesc,
 	EPCGExportMode InExportMode,
+	bool bInZeroInitialize,
 	uint32 InElementCountMultiplier,
 	bool bInExposeElementCounters,
 	FName InOutputPinLabel,
 	FName InOutputPinLabelAlias)
 	: ExportMode(InExportMode)
+	, bZeroInitialize(bInZeroInitialize)
 	, ElementCountMultiplier(InElementCountMultiplier)
 	, bExposeElementCounters(bInExposeElementCounters)
 	, PinDesc(InPinDesc)
@@ -709,9 +725,19 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 	// Initialize with an empty data collection. The kernel may not run, for example if indirect dispatch args end up being 0. This ensures
 	// there is something meaningful to readback.
 	TArray<uint32> PackedDataCollection;
+	PackedDataCollection.Reserve(bZeroInitialize ? (SizeBytes / PackedDataCollection.GetTypeSize()) : PinDesc.ComputePackedHeaderSizeBytes());
+
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources::WriteHeader);
 		PinDesc.WriteHeader(PackedDataCollection);
+	}
+
+	if (bZeroInitialize)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataCollectionDataProviderProxy::AllocateResources::ZeroInitialize);
+
+		// Fill remaining part of full buffer with 0s.
+		PackedDataCollection.SetNumZeroed(SizeBytes / PackedDataCollection.GetTypeSize());
 	}
 
 	GraphBuilder.QueueBufferUpload(Buffer, PackedDataCollection.GetData(), PackedDataCollection.Num() * PackedDataCollection.GetTypeSize(), ERDGInitialDataFlags::None);

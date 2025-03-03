@@ -613,12 +613,14 @@ uint32 GetTypeHash(const FPCGKernelAttributeKey& In)
 int32 FPCGKernelAttributeTable::GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const
 {
 	const int TableIndex = AttributeTable.IndexOfByKey(InAttribute);
-	if (ensureMsgf(TableIndex >= 0, TEXT("Missing attribute '%s', has this attribute been declared using GetKernelAttributeKeys()?"), *InAttribute.Name.ToString()))
+	if (TableIndex >= 0)
 	{
 		return PCGComputeHelpers::GetAttributeIdFromMetadataAttributeIndex(TableIndex);
 	}
 	else
 	{
+		// Attribute with the given name and type is not present. If this is unexpected, check this attribute table for attributes
+		// in case the supplied name or type is wrong, and ensure any attribute created by a kernel is declared using GetKernelAttributeKeys().
 		return INDEX_NONE;
 	}
 }

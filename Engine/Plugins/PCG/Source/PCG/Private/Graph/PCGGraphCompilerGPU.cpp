@@ -58,33 +58,19 @@ void FPCGGraphCompilerGPU::LabelConnectedGPUNodeIslands(
 
 		for (const FPCGGraphTaskInput& Input : InCompiledTasks[InTaskId].Inputs)
 		{
-			if (Input.TaskId == InTraversedFromTaskId)
-			{
-				continue;
-			}
-
-			if (OutIslandIDs[Input.TaskId] == 0 && InGPUCompatibleTaskIds.Contains(Input.TaskId))
+			if (Input.TaskId != InTraversedFromTaskId && OutIslandIDs[Input.TaskId] == 0 && InGPUCompatibleTaskIds.Contains(Input.TaskId))
 			{
 				RecursiveCall(Input.TaskId, InIslandID, InTaskId, RecursiveCall);
 			}
 		}
 
-		UPCGComputeKernel* const* FoundKernel = InTaskIdToKernel.Find(InTaskId);
-		if (!FoundKernel || !(*FoundKernel)->SplitGraphAtOutput())
+		if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
 		{
-			if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
+			for (FPCGTaskId Successor : *Successors)
 			{
-				for (FPCGTaskId Successor : *Successors)
+				if (Successor != InTraversedFromTaskId && OutIslandIDs[Successor] == 0 && InGPUCompatibleTaskIds.Contains(Successor))
 				{
-					if (Successor == InTraversedFromTaskId)
-					{
-						continue;
-					}
-
-					if (OutIslandIDs[Successor] == 0 && InGPUCompatibleTaskIds.Contains(Successor))
-					{
-						RecursiveCall(Successor, InIslandID, InTaskId, RecursiveCall);
-					}
+					RecursiveCall(Successor, InIslandID, InTaskId, RecursiveCall);
 				}
 			}
 		}
@@ -114,12 +100,6 @@ void FPCGGraphCompilerGPU::CollectGPUNodeSubsets(
 	TArray<uint32> ConnectedGPUNodeIslandIDs;
 	LabelConnectedGPUNodeIslands(InCompiledTasks, InGPUCompatibleTaskIds, InTaskSuccessors, InTaskIdToKernel, ConnectedGPUNodeIslandIDs);
 
-	// For every CPU node that has one or more downstream GPU node connected, check for a GPU -> CPU -> GPU pattern where data flows
-	// from a GPU node island to the CPU and then back to the same island. For such cases, we traverse the entire tree of GPU nodes that
-	// are in the island and downstream of the CPU node and bump their island ID - splitting the island into a portion that is independent
-	// of the CPU node and a portion that is dependent on it, so that we can read the data back to CPU, execute the CPU portion, then
-	// re-upload to GPU.
-	
 	// Any new island IDs will be created from the task count which will be larger than any island IDs presently set.
 	uint32 NextIslandId = InCompiledTasks.Num();
 
@@ -130,15 +110,54 @@ void FPCGGraphCompilerGPU::CollectGPUNodeSubsets(
 	FPCGGraphCompiler::VisitTasksInExecutionOrder(
 		InCompiledTasks,
 		InTaskSuccessors,
-		[&InCompiledTasks, &InTaskSuccessors, &InGPUCompatibleTaskIds, &ConnectedGPUNodeIslandIDs, &NextIslandId, &CPUNodeIsDependentOnIslandCached](FPCGTaskId InTaskId) -> bool
+		[&InCompiledTasks, &InTaskSuccessors, &InGPUCompatibleTaskIds, &ConnectedGPUNodeIslandIDs, &InTaskIdToKernel, &NextIslandId, &CPUNodeIsDependentOnIslandCached](FPCGTaskId InTaskId) -> bool
 		{
+			auto PropagateIslandIDDownstream = [&InCompiledTasks, &InTaskSuccessors, &InGPUCompatibleTaskIds, &ConnectedGPUNodeIslandIDs](FPCGTaskId InTaskId, uint32 InOldIslandID, uint32 InNewIslandID, auto&& RecursiveCall) -> void
+			{
+				ConnectedGPUNodeIslandIDs[InTaskId] = InNewIslandID;
+
+				if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
+				{
+					for (FPCGTaskId Successor : *Successors)
+					{
+						if (ConnectedGPUNodeIslandIDs[Successor] == InOldIslandID && InGPUCompatibleTaskIds.Contains(Successor))
+						{
+							RecursiveCall(Successor, InOldIslandID, InNewIslandID, RecursiveCall);
+						}
+					}
+				}
+			};
+
+			// GPU task. Split at output if the kernel requests it.
 			if (InGPUCompatibleTaskIds.Contains(InTaskId))
 			{
-				// Skip GPU nodes.
-				return true;
-			}
+				UPCGComputeKernel* const* FoundKernel = InTaskIdToKernel.Find(InTaskId);
+				if (FoundKernel && (*FoundKernel)->SplitGraphAtOutput())
+				{
+					if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
+					{
+						for (FPCGTaskId SuccessorTaskId : *Successors)
+						{
+							if (InGPUCompatibleTaskIds.Contains(SuccessorTaskId))
+							{
+								const uint32 SuccessorIsland = ConnectedGPUNodeIslandIDs[SuccessorTaskId];
 
-			if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
+								if (ConnectedGPUNodeIslandIDs[InTaskId] == SuccessorIsland)
+								{
+									// Propagate a new island ID to all downstream GPU tasks within the island.
+									PropagateIslandIDDownstream(SuccessorTaskId, SuccessorIsland, NextIslandId++, PropagateIslandIDDownstream);
+								}
+							}
+						}
+					}
+				}
+			}
+			// Otherwise CPU task. For every CPU node that has one or more downstream GPU node connected, check for a GPU -> CPU -> GPU pattern where data flows
+			// from a GPU node island to the CPU and then back to the same island. For such cases, we traverse the entire tree of GPU nodes that
+			// are in the island and downstream of the CPU node and bump their island ID - splitting the island into a portion that is independent
+			// of the CPU node and a portion that is dependent on it, so that we can read the data back to CPU, execute the CPU portion, then
+			// re-upload to GPU.
+			else if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
 			{
 				for (FPCGTaskId SuccessorTaskId : *Successors)
 				{
@@ -181,23 +200,6 @@ void FPCGGraphCompilerGPU::CollectGPUNodeSubsets(
 					if (CPUNodeIsDependentOnIsland(InTaskId, SuccessorIsland, CPUNodeIsDependentOnIsland))
 					{
 						// Propagate a new island ID to all downstream GPU tasks within the island.
-
-						auto PropagateIslandIDDownstream = [&InCompiledTasks, &InTaskSuccessors, &InGPUCompatibleTaskIds, &ConnectedGPUNodeIslandIDs](FPCGTaskId InTaskId, uint32 InOldIslandID, uint32 InNewIslandID, auto&& RecursiveCall) -> void
-						{
-							ConnectedGPUNodeIslandIDs[InTaskId] = InNewIslandID;
-
-							if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(InTaskId))
-							{
-								for (FPCGTaskId Successor : *Successors)
-								{
-									if (ConnectedGPUNodeIslandIDs[Successor] == InOldIslandID && InGPUCompatibleTaskIds.Contains(Successor))
-									{
-										RecursiveCall(Successor, InOldIslandID, InNewIslandID, RecursiveCall);
-									}
-								}
-							}
-						};
-
 						PropagateIslandIDDownstream(SuccessorTaskId, SuccessorIsland, NextIslandId++, PropagateIslandIDDownstream);
 					}
 				}
@@ -354,6 +356,8 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 
 				if (const UPCGComputeKernel* UpstreamKernel = Edge->UpstreamPin.Kernel)
 				{
+					checkf(KernelToTaskId.Contains(UpstreamKernel), TEXT("Missing kernel '%s', was kernel emitted from CreateKernels()?"), *UpstreamKernel->GetName());
+
 					// Connection from an upstream kernel from this node.
 					const FPCGTaskId UpstreamTaskId = KernelToTaskId[UpstreamKernel];
 
@@ -883,8 +887,13 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 			check(DataInterfacePCGData);
 			DataInterfacePCGData->SetProducerSettings(ProducerSettings);
 			DataInterfacePCGData->SetRequiresExport(bRequiresExport);
-			DataInterfacePCGData->SetElementCountMultiplier((ProducerKernel && ProducerPin) ? ProducerKernel->GetElementCountMultiplier(ProducerPin->Properties.Label) : 1);
-			DataInterfacePCGData->SetExposeElementCounters(ProducerKernel && ProducerPin && ProducerKernel->DoesOutputPinRequireElementCounters(ProducerPin->Properties.Label));
+
+			if (ProducerPin)
+			{
+				DataInterfacePCGData->SetElementCountMultiplier(ProducerKernel ? ProducerKernel->GetElementCountMultiplier(ProducerPin->Properties.Label) : 1);
+				DataInterfacePCGData->SetExposeElementCounters(ProducerKernel && ProducerKernel->DoesOutputPinRequireElementCounters(ProducerPin->Properties.Label));
+				DataInterfacePCGData->SetRequiresZeroInitialization(ProducerKernel && ProducerKernel->DoesOutputPinRequireZeroInitialization(ProducerPin->Properties.Label));
+			}
 
 			DataInterface = DataInterfacePCGData;
 			break;

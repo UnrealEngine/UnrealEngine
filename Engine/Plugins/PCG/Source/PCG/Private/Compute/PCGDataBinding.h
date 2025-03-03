@@ -89,6 +89,14 @@ public:
 
 	TWeakObjectPtr<UPCGComponent> GetSourceComponent() const;
 
+	/** Helper to get index in input data collection of the first data item for the given kernel and input pin label. */
+	int32 GetFirstInputDataIndex(const UPCGComputeKernel* InKernel, FName InPinLabel) const;
+
+	/** If there is a GPU proxy at the given index of the input data collection, triggers a readback and replaces the data item with CPU data if readback succeeds.
+	* Returns false while readback is in progress.
+	*/
+	bool ReadbackInputDataToCPU(int32 InInputDataIndex);
+
 private:
 	void InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData);
 
