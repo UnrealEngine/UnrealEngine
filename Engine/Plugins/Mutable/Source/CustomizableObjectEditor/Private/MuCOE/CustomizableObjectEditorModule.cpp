@@ -124,6 +124,17 @@ constexpr int32 MaxAccessTimespan = 30;
 
 IMPLEMENT_MODULE( FCustomizableObjectEditorModule, CustomizableObjectEditor );
 
+// TODO UE-226453: UPackage and FAssetPackageData originally had an FGuid PackageGuid, but this was changed to
+// FIoHash PackageSavedHash for SavePackage determinism. We wrote our ParticipatingObject change detection in terms of
+// PackageGuid, and we need to instead save and compare FIoHashes. Change our TMap<FName,FGuid> into
+// TMap<FName,FIoHash>. In the meantime, we change the format back to an FGuid by truncating the FIoHash.
+static FGuid TruncatePackageSavedHash(const FIoHash& PackageSavedHash)
+{
+	FGuid Result;
+	static_assert(sizeof(Result) < sizeof(PackageSavedHash.GetBytes()), "We copy sizeof(FGuid) bytes from FIoHash.GetBytes");
+	FMemory::Memcpy(&Result, PackageSavedHash.GetBytes(), sizeof(Result));
+	return Result;
+}
 
 void DeleteUnusedMutableStreamedDataEditorFiles()
 {
@@ -570,11 +581,7 @@ void IsCompilationOutOfDate_Async(const TSharedRef<FCompilationOutOfDateContext>
 		TSoftObjectPtr SoftObjectPtr(FSoftObjectPath(ParticipatingObject.Key.ToString()));
 		if (SoftObjectPtr) // If loaded
 		{
-			// TODO UE-226453 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			const FGuid PackageGuid = SoftObjectPtr->GetPackage()->GetGuid();
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			
+			const FGuid PackageGuid = TruncatePackageSavedHash(SoftObjectPtr->GetPackage()->GetSavedHash());
 			if (PackageGuid != ParticipatingObject.Value)
 			{
 				Context->OutOfDatePackages.Add(ParticipatingObject.Key);
@@ -590,10 +597,7 @@ void IsCompilationOutOfDate_Async(const TSharedRef<FCompilationOutOfDateContext>
 				Context->RemovedPackages.Add(ParticipatingObject.Key);
 			}
 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			const FGuid PackageGuid = AssetPackageData.PackageGuid;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			
+			const FGuid PackageGuid = TruncatePackageSavedHash(AssetPackageData.GetPackageSavedHash());
 			if (PackageGuid != ParticipatingObject.Value)
 			{
 				Context->OutOfDatePackages.Add(ParticipatingObject.Key);
@@ -824,10 +828,7 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 		if (Candidate)
 		{
 			// TODO UE-226453
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			const FGuid PackageGuid = Candidate->GetPackage()->GetGuid();
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
+			const FGuid PackageGuid = TruncatePackageSavedHash(Candidate->GetPackage()->GetSavedHash());
 			FName PackageName = Candidate->GetPackage()->GetFName();
 			Result.Emplace(PackageName, PackageGuid);
 		}
@@ -842,10 +843,7 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 			return;
 		}
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const FGuid PackageGuid = AssetPackageData.PackageGuid;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
+		const FGuid PackageGuid = TruncatePackageSavedHash(AssetPackageData.GetPackageSavedHash());
 		Result.Emplace(SoftPath.GetLongPackageFName(), PackageGuid);
 	};
 	

@@ -137,29 +137,17 @@ void GenerateNewPackage(const FCustomizableObjectStreamedResourceData& StreamedD
 	// To support iterative cooking, GenerationHash should only change when OwnerPackage
 	// changes.
 	//
-	// The simplest and fastest way to do this is to set it to OwnerPackage's GUID.
+	// The simplest and fastest way to do this is to set it to OwnerPackage's PackageSavedHash.
 	{
 		// Zero the hash, as we won't be writing all bytes of it below
 		Package.GenerationHash.Reset();
 
-		// Ensure there's no padding within FGuid, as the padding could be uninitialized
-		static_assert(sizeof(FGuid) == sizeof(uint32) * 4);
-		// Ensure an FGuid will fit within the hash buffer
-		static_assert(sizeof(FGuid) <= sizeof(FBlake3Hash::ByteArray));
+		FIoHash OwnerSavedHash = OwnerPackage->GetSavedHash();
+		static_assert(sizeof(Package.GenerationHash.GetBytes()) >= sizeof(OwnerSavedHash.GetBytes()));
+		static_assert(sizeof(Package.GenerationHash.GetBytes()) > 8); // It should be a byte array, not a pointer
+		static_assert(sizeof(OwnerSavedHash.GetBytes()) > 8); // It should be a byte array, not a pointer
+		FMemory::Memcpy(Package.GenerationHash.GetBytes(), OwnerSavedHash.GetBytes(), sizeof(OwnerSavedHash.GetBytes()));
 
-		// Create a copy that we can get the address of
-		//
-		// Note that UPackage::GetGuid is deprecated but there's no replacement yet. The engine
-		// team has advised me to use it anyway, so it's necessary to suppress the deprecation
-		// warning here.
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const FGuid OwnerGuid = OwnerPackage->GetGuid();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		FMemory::Memcpy(Package.GenerationHash.GetBytes(), &OwnerGuid, sizeof(FGuid));
-
-		// If OwnerGuid is non-zero, the hash should now be non-zero
-		check(!OwnerGuid.IsValid() || !Package.GenerationHash.IsZero());
 	}
 }
 
