@@ -617,7 +617,7 @@ struct FComputeBufferDetail
 		}
 	}
 
-	const unsigned char* WaitToRead(int ReaderIdx, size_t MinSize, int TimeoutMs)
+	const unsigned char* WaitToRead(int ReaderIdx, size_t MinSize, int TimeoutMs, bool* bOutHasTimedOut)
 	{
 		for (; ; )
 		{
@@ -636,6 +636,10 @@ struct FComputeBufferDetail
 				// Wait until the current chunk is readable
 				if (!ReaderEvents[ReaderIdx].Wait(TimeoutMs))
 				{
+					if (bOutHasTimedOut)
+					{
+						*bOutHasTimedOut = true;
+					}
 					return nullptr;
 				}
 			}
@@ -649,6 +653,10 @@ struct FComputeBufferDetail
 				// Wait until there is more data in the chunk
 				if (!ReaderEvents[ReaderIdx].Wait(TimeoutMs))
 				{
+					if (bOutHasTimedOut)
+					{
+						*bOutHasTimedOut = true;
+					}
 					return nullptr;
 				}
 			}
@@ -1039,9 +1047,9 @@ size_t FComputeBufferReader::GetMaxReadSize() const
 	return Detail->GetMaxReadSize(ReaderIdx);
 }
 
-size_t FComputeBufferReader::Read(void* Buffer, size_t MaxSize, int TimeoutMs)
+size_t FComputeBufferReader::Read(void* Buffer, size_t MaxSize, int TimeoutMs, bool* bOutTimedOut)
 {
-	const unsigned char* RecvData = WaitToRead(1, TimeoutMs);
+	const unsigned char* RecvData = WaitToRead(1, TimeoutMs, bOutTimedOut);
 	if (RecvData == nullptr)
 	{
 		return 0;
@@ -1058,10 +1066,10 @@ size_t FComputeBufferReader::Read(void* Buffer, size_t MaxSize, int TimeoutMs)
 	return RecvSize;
 }
 
-const unsigned char* FComputeBufferReader::WaitToRead(size_t MinSize, int TimeoutMs)
+const unsigned char* FComputeBufferReader::WaitToRead(size_t MinSize, int TimeoutMs, bool* bOutTimedOut)
 {
 	check(Detail);
-	return Detail->WaitToRead(ReaderIdx, MinSize, TimeoutMs);
+	return Detail->WaitToRead(ReaderIdx, MinSize, TimeoutMs, bOutTimedOut);
 }
 
 FComputeBufferReader::FComputeBufferReader(FComputeBufferDetail* InDetail, int InReaderIdx)

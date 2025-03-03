@@ -109,11 +109,11 @@ public:
 	HORDE_API size_t GetMaxReadSize() const;
 
 	// Reads data into the given buffer
-	HORDE_API size_t Read(void* Buffer, size_t MaxSize, int TimeoutMs = -1);
+	HORDE_API size_t Read(void* Buffer, size_t MaxSize, int TimeoutMs = -1, bool* bOutTimedOut = nullptr);
 
 	// Waits until the given amount of data has been read, and returns a pointer to it. Returns nullptr if the timeout expires, or
 	// if the requested amount of data is not in a contiguous block of memory.
-	HORDE_API const unsigned char* WaitToRead(size_t MinSize, int TimeoutMs = -1);
+	HORDE_API const unsigned char* WaitToRead(size_t MinSize, int TimeoutMs = -1, bool* bOutTimedOut = nullptr);
 
 private:
 	struct FReaderRef;

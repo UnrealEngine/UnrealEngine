@@ -22,7 +22,7 @@ public:
 
 	/* Upload the proper executables/binaries. The Locator is just the contents of the bundle ref file.
 	 * e.g. Locator = abcdef1234567890abcdef1234567890abcdef12@34567890abcdef1234567890#123 */
-	bool UploadBinaries(const FString& BundleDirectory, const char* BundleLocator);
+	bool UploadBinaries(const FString& BundleDirectory, const char* BundleLocator, FEvent* CancelEvent = nullptr);
 
 	void Execute(const char* Exe, const char* const * Args, size_t NumArgs, const char* WorkingDir, const char* const * EnvVars, size_t NumEnvVars, bool bUseWine = false);
 

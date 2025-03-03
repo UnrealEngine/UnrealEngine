@@ -153,7 +153,7 @@ void FAgentMessageChannel::Xor(const unsigned char* Data, size_t Length, unsigne
 	FlushMessage();
 }
 
-EAgentMessageType FAgentMessageChannel::ReadResponse(int32 TimeoutMS)
+EAgentMessageType FAgentMessageChannel::ReadResponse(int32 TimeoutMS, bool* bOutTimedOut)
 {
 	if (ResponseData)
 	{
@@ -162,14 +162,14 @@ EAgentMessageType FAgentMessageChannel::ReadResponse(int32 TimeoutMS)
 		ResponseLength = 0;
 	}
 
-	const unsigned char* Header = ChannelBuffers->Reader.WaitToRead(MessageHeaderLength, TimeoutMS);
+	const unsigned char* Header = ChannelBuffers->Reader.WaitToRead(MessageHeaderLength, TimeoutMS, bOutTimedOut);
 	if (Header == nullptr)
 	{
 		return EAgentMessageType::None;
 	}
 	unsigned int Length = *((unsigned int*)(Header + 1));
 
-	Header = ChannelBuffers->Reader.WaitToRead(MessageHeaderLength + Length);
+	Header = ChannelBuffers->Reader.WaitToRead(MessageHeaderLength + Length, TimeoutMS, bOutTimedOut);
 
 	ResponseType = (EAgentMessageType)Header[0];
 	ResponseData = Header + MessageHeaderLength;

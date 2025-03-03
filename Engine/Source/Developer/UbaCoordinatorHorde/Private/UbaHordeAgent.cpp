@@ -100,7 +100,7 @@ bool FUbaHordeAgent::BeginCommunication()
 	return true;
 }
 
-bool FUbaHordeAgent::UploadBinaries(const FString& BundleDirectory, const char* BundleLocator)
+bool FUbaHordeAgent::UploadBinaries(const FString& BundleDirectory, const char* BundleLocator, FEvent* CancelEvent)
 {
 	// Prepare for giving the remote machine work.
 	// 1) Send binaries to remote machine.
@@ -144,12 +144,30 @@ bool FUbaHordeAgent::UploadBinaries(const FString& BundleDirectory, const char* 
 
 	EAgentMessageType Type = EAgentMessageType::None;
 
+	constexpr int kReadResponseTimeoutMS = 1000;
+
 	for (;;)
 	{
-		Type = ChildChannel->ReadResponse();
+		// Try to read channel response and check for cancel event periodically
+		bool bTimedOut = false;
+		Type = ChildChannel->ReadResponse(kReadResponseTimeoutMS, &bTimedOut);
 		if (Type != EAgentMessageType::ReadBlob)
 		{
-			break;
+			if (bTimedOut)
+			{
+				// If the cancel event was triggered, stop waiting for channel messages
+				if (CancelEvent != nullptr && CancelEvent->Wait(0))
+				{
+					UE_LOG(LogUbaHordeAgent, Log, TEXT("Uploading UBA agent binaries has been canceled"));
+					return false;
+				}
+				continue;
+			}
+			else
+			{
+				// End of stream reached
+				break;
+			}
 		}
 
 		AgentMessage::FBlobRequest BlobRequest;
