@@ -4,12 +4,13 @@
 
 #include "WriteLog.h"
 
+#include "BuildMacros.h"
 #include "Utils.h"
 
 namespace AutoRTFM
 {
 
-#if PLATFORM_CPU_X86_FAMILY
+#if defined(__x86_64__) || defined(_M_X64)
 #define WRITELOG_HASH_MAYBE_HAS_AVX2 1
 #include <immintrin.h>
 #else
@@ -48,7 +49,7 @@ bool SmallHash(const std::byte* Data, size_t Size, FWriteLog::FHash& Hash)
 		case 2:
 			if (AUTORTFM_LIKELY((reinterpret_cast<uintptr_t>(Data) & 1) == 0))
 			{
-				uint16 Load = *reinterpret_cast<uint16 const*>(Data);
+				uint16_t Load = *reinterpret_cast<uint16_t const*>(Data);
 				Hash = (Hash * 31) ^ static_cast<FWriteLog::FHash>(Load);
 				return true;
 			}

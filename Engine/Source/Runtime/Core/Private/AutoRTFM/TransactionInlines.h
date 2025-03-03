@@ -180,7 +180,7 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransacti
 	}
 }
 
-template<unsigned SIZE> AUTORTFM_NO_ASAN FORCENOINLINE void FTransaction::RecordWriteNotInsertedSlow(void* LogicalAddress)
+template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransaction::RecordWriteNotInsertedSlow(void* LogicalAddress)
 {
     FHitSetEntry Entry{};
     Entry.Address = reinterpret_cast<uintptr_t>(LogicalAddress);
@@ -197,7 +197,7 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN FORCENOINLINE void FTransaction::Record
 	return RecordWriteInsertedSlow<SIZE>(LogicalAddress);
 }
 
-template<unsigned SIZE> AUTORTFM_NO_ASAN FORCENOINLINE void FTransaction::RecordWriteInsertedSlow(void* LogicalAddress)
+template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransaction::RecordWriteInsertedSlow(void* LogicalAddress)
 {
 	if (NewMemoryTracker.Contains(LogicalAddress, SIZE))
 	{

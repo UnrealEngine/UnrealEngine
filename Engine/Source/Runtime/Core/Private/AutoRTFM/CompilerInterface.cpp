@@ -3,6 +3,7 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM/AutoRTFM.h"
+#include "BuildMacros.h"
 #include "ContextInlines.h"
 #include "ExternAPI.h"
 #include "FunctionMapInlines.h"
@@ -30,7 +31,7 @@ void CheckAlignment(FContext* Context, void* Ptr, size_t AlignmentMask)
     }
 }
 
-#if !UE_BUILD_SHIPPING
+#if !AUTORTFM_BUILD_SHIPPING
 
 // Check for writes to null in development code, so that the inevitable crash will occur
 // in the caller's code rather than in the AutoRTFM runtime.

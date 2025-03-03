@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Misc/Build.h"
+#include "BuildMacros.h"
 
 namespace AutoRTFM
 {
@@ -11,7 +11,7 @@ namespace AutoRTFM
 static constexpr bool bCollectStats = false;
 
 // Tracking the locations of allocations is helpful for catching invalid frees.
-#if UE_BUILD_SHIPPING
+#if AUTORTFM_BUILD_SHIPPING
 static constexpr bool bTrackAllocationLocations = false;
 #else
 static constexpr bool bTrackAllocationLocations = true;

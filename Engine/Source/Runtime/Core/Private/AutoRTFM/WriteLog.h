@@ -5,6 +5,7 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM/AutoRTFM.h"
+#include "BuildMacros.h"
 #include "Utils.h"
 
 #include <cstddef>
@@ -168,7 +169,7 @@ namespace AutoRTFM
 
 				DataEnd += Entry.Size;
 
-#if UE_BUILD_DEBUG
+#if AUTORTFM_BUILD_DEBUG
 				AUTORTFM_ASSERT(DataEnd <= reinterpret_cast<std::byte*>(LastRecord));
 #endif
 
@@ -214,7 +215,7 @@ namespace AutoRTFM
 			{
 				NumEntries++;
 			}
-			else if (UNLIKELY(PushResult == FBlock::EPushResult::Full))
+			else if (AUTORTFM_UNLIKELY(PushResult == FBlock::EPushResult::Full))
 			{
 				const size_t RequiredSize = AlignUp(sizeof(FBlock) + Entry.Size, alignof(FRecord)) + sizeof(FRecord);
 				FBlock* NewBlock = FBlock::Allocate(std::max(RequiredSize, FBlock::DefaultSize));

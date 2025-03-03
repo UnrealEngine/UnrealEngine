@@ -8,6 +8,7 @@
 
 #include <random>
 #include <tuple>
+#include <utility>
 
 #if UE_AUTORTFM
 static_assert(UE_AUTORTFM_ENABLED, "AutoRTFM/API.cpp requires the compiler flag '-fautortfm'");
@@ -147,6 +148,7 @@ namespace AutoRTFM
 
 			return true;
 #else
+			UE_AUTORTFM_UNUSED(State);
 			return false;
 #endif
 		}
@@ -175,6 +177,8 @@ namespace AutoRTFM
 #if UE_AUTORTFM
 			AUTORTFM_ASSERT(Chance >= 0.0f && Chance <= 100.0f);
 			GAutoRTFMEnabledProbability = Chance;
+#else
+			UE_AUTORTFM_UNUSED(Chance);
 #endif
 		}
 
@@ -246,6 +250,8 @@ namespace AutoRTFM
 					GExternAPI.OnRetryTransactionsChanged();
 				}
 			}
+#else
+			UE_AUTORTFM_UNUSED(State);
 #endif
 		}
 
@@ -313,6 +319,8 @@ namespace AutoRTFM
 					GExternAPI.OnMemoryValidationLevelChanged();
 				}
 			}
+#else
+			UE_AUTORTFM_UNUSED(Level);
 #endif
 		}
 
@@ -336,6 +344,8 @@ namespace AutoRTFM
 					GExternAPI.OnMemoryValidationThrottlingChanged();
 				}
 			}
+#else
+			UE_AUTORTFM_UNUSED(bEnabled);
 #endif
 		}
 
@@ -359,6 +369,8 @@ namespace AutoRTFM
 					GExternAPI.OnMemoryValidationStatisticsChanged();
 				}
 			}
+#else
+			UE_AUTORTFM_UNUSED(bEnabled);
 #endif
 		}
 
@@ -551,35 +563,35 @@ AUTORTFM_CORE_API void RTFM_CascadingAbortTransactionInternal(TTask<void()>&& Ru
 {
 	FContext* const Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingAbort, MoveTemp(RunAfterAbort));
+	Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingAbort, std::move(RunAfterAbort));
 }
 
 AUTORTFM_CORE_API void RTFM_CascadingRetryTransactionInternal(TTask<void()> && RunAfterAbortBeforeRetryWork)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, MoveTemp(RunAfterAbortBeforeRetryWork));
+	Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, std::move(RunAfterAbortBeforeRetryWork));
 }
 
 AUTORTFM_CORE_API void RTFM_OnCommitInternal(TTask<void()> && Work)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->GetCurrentTransaction()->DeferUntilCommit(MoveTemp(Work));
+	Context->GetCurrentTransaction()->DeferUntilCommit(std::move(Work));
 }
 
 AUTORTFM_CORE_API void RTFM_OnAbortInternal(TTask<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->GetCurrentTransaction()->DeferUntilAbort(MoveTemp(Work));
+	Context->GetCurrentTransaction()->DeferUntilAbort(std::move(Work));
 }
 
 AUTORTFM_CORE_API void RTFM_PushOnCommitHandlerInternal(const void* Key, TTask<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->GetCurrentTransaction()->PushDeferUntilCommitHandler(Key, MoveTemp(Work));
+	Context->GetCurrentTransaction()->PushDeferUntilCommitHandler(Key, std::move(Work));
 }
 
 AUTORTFM_CORE_API void RTFM_PopOnCommitHandlerInternal(const void* Key)
@@ -600,7 +612,7 @@ AUTORTFM_CORE_API void RTFM_PushOnAbortHandlerInternal(const void* Key, TTask<vo
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
-	Context->GetCurrentTransaction()->PushDeferUntilAbortHandler(Key, MoveTemp(Work));
+	Context->GetCurrentTransaction()->PushDeferUntilAbortHandler(Key, std::move(Work));
 }
 
 AUTORTFM_CORE_API void RTFM_PopOnAbortHandlerInternal(const void* Key)
@@ -1004,14 +1016,14 @@ void ForTheRuntime::Initialize(const ForTheRuntime::FExternAPI& ExternAPI)
 void ForTheRuntime::CascadingAbortTransactionInternal(TTask<void()>&& RunAfterAbort)
 {
 	AUTORTFM_ASSERT(autortfm_is_closed());
-	RTFM_CascadingAbortTransactionInternal(MoveTemp(RunAfterAbort));
+	RTFM_CascadingAbortTransactionInternal(std::move(RunAfterAbort));
 }
 
 void ForTheRuntime::CascadingRetryTransactionInternal(TTask<void()>&& RunAfterAbortBeforeRetryWork)
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_CascadingRetryTransactionInternal(MoveTemp(RunAfterAbortBeforeRetryWork));
+		return RTFM_CascadingRetryTransactionInternal(std::move(RunAfterAbortBeforeRetryWork));
 	}
 }
 
@@ -1019,7 +1031,7 @@ void ForTheRuntime::OnCommitInternal(TTask<void()> && Work)
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_OnCommitInternal(MoveTemp(Work));
+		return RTFM_OnCommitInternal(std::move(Work));
 	}
 
 	Work();
@@ -1029,7 +1041,7 @@ void ForTheRuntime::OnAbortInternal(TTask<void()> && Work)
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_OnAbortInternal(MoveTemp(Work));
+		return RTFM_OnAbortInternal(std::move(Work));
 	}
 }
 
@@ -1037,7 +1049,7 @@ void ForTheRuntime::PushOnCommitHandlerInternal(const void* Key, TTask<void()>&&
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_PushOnCommitHandlerInternal(Key, MoveTemp(Work));
+		return RTFM_PushOnCommitHandlerInternal(Key, std::move(Work));
 	}
 }
 
@@ -1061,7 +1073,7 @@ void ForTheRuntime::PushOnAbortHandlerInternal(const void* Key, TTask<void()> &&
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_PushOnAbortHandlerInternal(Key, MoveTemp(Work));
+		return RTFM_PushOnAbortHandlerInternal(Key, std::move(Work));
 	}
 }
 

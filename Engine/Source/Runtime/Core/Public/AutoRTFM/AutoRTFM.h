@@ -68,16 +68,48 @@
 #define UE_AUTORTFM_ASSUME_SAFE
 #endif
 
-#if defined(UE_AUTORTFM_STANDALONE)
-#define UE_AUTORTFM_API
-#define UE_AUTORTFM_FORCEINLINE inline
+#define UE_AUTORTFM_CONCAT_IMPL(A, B) A ## B
+#define UE_AUTORTFM_CONCAT(A, B) UE_AUTORTFM_CONCAT_IMPL(A, B)
+
+#if defined(PLATFORM_MICROSOFT) && PLATFORM_MICROSOFT
+#define AUTORTFM_DLLEXPORT __declspec(dllexport)
+#define AUTORTFM_DLLIMPORT __declspec(dllimport)
 #else
-#include <HAL/Platform.h>
-#define UE_AUTORTFM_API CORE_API
-#define UE_AUTORTFM_FORCEINLINE FORCEINLINE
+#define AUTORTFM_DLLEXPORT __attribute__((visibility("default")))
+#define AUTORTFM_DLLIMPORT __attribute__((visibility("default")))
 #endif
 
-#if defined(UE_BUILD_DEBUG) && UE_BUILD_DEBUG
+#if defined(UE_AUTORTFM_STANDALONE)
+#define UE_AUTORTFM_API
+#else
+#include <HAL/Platform.h>  // TODO(SOL-7652): Remove
+// CORE_API will be defined to "", "DLLEXPORT" or "DLLIMPORT".
+// AutoRTFM cannot depend on Core definitions for DLLEXPORT or DLLIMPORT, and it
+// would be risky to have AutoRTFM provide its own definitions for these as they
+// will leak into code that includes this header, so use macro concatenation to
+// map UE_AUTORTFM_API to "", "AUTORTFM_DLLEXPORT", "AUTORTFM_DLLIMPORT",
+// respectively.
+#define UE_AUTORTFM_PUBLIC_API_
+#define UE_AUTORTFM_PUBLIC_API_DLLEXPORT AUTORTFM_DLLEXPORT
+#define UE_AUTORTFM_PUBLIC_API_DLLIMPORT AUTORTFM_DLLIMPORT
+#define UE_AUTORTFM_API UE_AUTORTFM_CONCAT(UE_AUTORTFM_PUBLIC_API_, CORE_API)
+#endif
+
+#if defined(_MSC_VER)
+#define UE_AUTORTFM_FORCEINLINE __forceinline
+#define UE_AUTORTFM_FORCENOINLINE __declspec(noinline)
+#define UE_AUTORTFM_ASSUME(x) __assume(x)
+#elif defined(__clang__)
+#define UE_AUTORTFM_FORCEINLINE __attribute__((always_inline)) inline
+#define UE_AUTORTFM_FORCENOINLINE __attribute__((noinline))
+#define UE_AUTORTFM_ASSUME(x) __builtin_assume(x)
+#else
+#define UE_AUTORTFM_FORCEINLINE inline
+#define UE_AUTORTFM_FORCENOINLINE
+#define UE_AUTORTFM_ASSUME(x)
+#endif
+
+#if (defined(UE_BUILD_DEBUG) && UE_BUILD_DEBUG) || (defined(AUTORTFM_BUILD_DEBUG) && AUTORTFM_BUILD_DEBUG)
 // Force-inlining can make debugging glitchy. Disable this if we're running a debug build.
 #undef UE_AUTORTFM_CALLSITE_FORCEINLINE
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE
@@ -228,6 +260,7 @@ UE_AUTORTFM_API void autortfm_initialize(const autortfm_extern_api* ExternAPI);
 #else
 static UE_AUTORTFM_FORCEINLINE void autortfm_initialize(const autortfm_extern_api* ExternAPI)
 {
+	UE_AUTORTFM_UNUSED(ExternAPI);
 }
 #endif
 
@@ -422,6 +455,7 @@ UE_AUTORTFM_API bool autortfm_is_on_current_transaction_stack(void* Ptr);
 #else
 static UE_AUTORTFM_FORCEINLINE bool autortfm_is_on_current_transaction_stack(void* Ptr)
 {
+	UE_AUTORTFM_UNUSED(Ptr);
 	return false;
 }
 #endif
@@ -1072,7 +1106,10 @@ static UE_AUTORTFM_FORCEINLINE void PopOnAbortHandler(const void* Key)
 }
 #else
 // Unregister the most recently pushed handler (via `PushOnAbortHandler`) for the given key.
-static UE_AUTORTFM_FORCEINLINE void PopOnAbortHandler(const void* Key) {}
+static UE_AUTORTFM_FORCEINLINE void PopOnAbortHandler(const void* Key)
+{
+	UE_AUTORTFM_UNUSED(Key);
+}
 #endif
 
 #if UE_AUTORTFM
@@ -1086,7 +1123,10 @@ static UE_AUTORTFM_FORCEINLINE void PopAllOnAbortHandlers(const void* Key)
 }
 #else
 // Unregister all pushed handlers (via `PushOnAbortHandler`) for the given key.
-static UE_AUTORTFM_FORCEINLINE void PopAllOnAbortHandlers(const void* Key) {}
+static UE_AUTORTFM_FORCEINLINE void PopAllOnAbortHandlers(const void* Key)
+{
+	UE_AUTORTFM_UNUSED(Key);
+}
 #endif
 
 // Inform the runtime that we have performed a new object allocation. It's only
@@ -1559,9 +1599,6 @@ namespace AutoRTFM::Private
 // Runs a block of code in the closed, transactionally, within a new transaction.
 // Calls should be written like this: UE_AUTORTFM_TRANSACT { ... code ... };
 #define UE_AUTORTFM_TRANSACT  UE_AUTORTFM_TRANSACT_IMPL
-
-#define UE_AUTORTFM_CONCAT_IMPL(A, B) A ## B
-#define UE_AUTORTFM_CONCAT(A, B) UE_AUTORTFM_CONCAT_IMPL(A, B)
 
 #if UE_AUTORTFM
 #define UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(...) \

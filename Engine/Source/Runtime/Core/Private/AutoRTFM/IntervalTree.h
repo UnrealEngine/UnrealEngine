@@ -19,13 +19,13 @@ struct FIntervalTree final
     FIntervalTree(const FIntervalTree&) = delete;
     FIntervalTree& operator=(const FIntervalTree&) = delete;
 
-	FORCENOINLINE bool Insert(const void* const Address, const size_t Size)
+	UE_AUTORTFM_FORCENOINLINE bool Insert(const void* const Address, const size_t Size)
     {        
         FRange NewRange(Address, Size);
         return Insert(std::move(NewRange));
     }
 
-    FORCENOINLINE bool Contains(const void* const Address, const size_t Size) const
+    UE_AUTORTFM_FORCENOINLINE bool Contains(const void* const Address, const size_t Size) const
     {
         const FRange NewRange(Address, Size);
 
@@ -138,7 +138,7 @@ private:
 
 	static constexpr bool bExtraDebugging = false;
 
-	FORCEINLINE FIntervalTreeNodeIndex AddNode(FRange&& NewRange)
+	UE_AUTORTFM_FORCEINLINE FIntervalTreeNodeIndex AddNode(FRange&& NewRange)
 	{
 		const FIntervalTreeNodeIndex Index = NodeRanges.Num();
         NodeRanges.Push(NewRange);
@@ -149,7 +149,7 @@ private:
 		return Index;
 	}
 
-	FORCEINLINE FIntervalTreeNodeIndex AddNode(FRange&& NewRange, FIntervalTreeNodeIndex Parent)
+	UE_AUTORTFM_FORCEINLINE FIntervalTreeNodeIndex AddNode(FRange&& NewRange, FIntervalTreeNodeIndex Parent)
 	{
 		const FIntervalTreeNodeIndex Index = NodeRanges.Num();
         NodeRanges.Push(NewRange);
@@ -160,7 +160,7 @@ private:
 		return Index;
 	}
 
-    FORCENOINLINE bool Insert(FRange&& NewRange)
+    UE_AUTORTFM_FORCENOINLINE bool Insert(FRange&& NewRange)
     {
         if (AUTORTFM_UNLIKELY(IntervalTreeNodeIndexNone == Root))
         {
@@ -233,7 +233,7 @@ private:
         {
             FIntervalTreeNodeIndex Parent = NodeParents[Current];
 
-            UE_ASSUME(Current != Parent);
+            UE_AUTORTFM_ASSUME(Current != Parent);
 
             // The root will always have a black parent, so this check covers both.
             if (Parent == Root)
@@ -248,14 +248,14 @@ private:
 
             const FIntervalTreeNodeIndex GrandParent = NodeParents[Parent];
 
-            UE_ASSUME((Parent != GrandParent) && (Current != GrandParent));
+            UE_AUTORTFM_ASSUME((Parent != GrandParent) && (Current != GrandParent));
 
             const bool bParentIsLeft = NodeLefts[GrandParent] == Parent;
 
             // The uncle is the other node of our parent.
             const FIntervalTreeNodeIndex Uncle = bParentIsLeft ? NodeRights[GrandParent] : NodeLefts[GrandParent];
 
-            UE_ASSUME((GrandParent != Uncle) && (Parent != Uncle) && (Current != Uncle));
+            UE_AUTORTFM_ASSUME((GrandParent != Uncle) && (Parent != Uncle) && (Current != Uncle));
 
             if (!IsBlack(Uncle))
             {
@@ -383,7 +383,7 @@ private:
 		}
 	}
 
-	FORCENOINLINE void AssertNodeIsOk(FIntervalTreeNodeIndex Index) const
+	UE_AUTORTFM_FORCENOINLINE void AssertNodeIsOk(FIntervalTreeNodeIndex Index) const
 	{
 		// We need to use recursion to check because we cannot have any
 		// allocations within the checker itself!

@@ -307,7 +307,7 @@ void FTransaction::SetOpenActiveValidatorEnabled(EMemoryValidationLevel NewMemor
 
 void FTransaction::SetOpenActive(EMemoryValidationLevel NewMemoryValidationLevel, const void* ReturnAddress)
 {
-	if (UNLIKELY(NewMemoryValidationLevel != EMemoryValidationLevel::Disabled))
+	if (AUTORTFM_UNLIKELY(NewMemoryValidationLevel != EMemoryValidationLevel::Disabled))
 	{
 		AUTORTFM_MUST_TAIL return SetOpenActiveValidatorEnabled(NewMemoryValidationLevel, ReturnAddress);
 	}
@@ -450,7 +450,7 @@ void FTransaction::DebugBreakIfMemoryValidationFails()
 		if (OldHash != NewHash)
 		{
 			AUTORTFM_WARN("DebugBreakIfInvalidMemoryHash() detected a change in hash");
-			PLATFORM_BREAK();
+			__builtin_debugtrap();
 		}
 	}
 }

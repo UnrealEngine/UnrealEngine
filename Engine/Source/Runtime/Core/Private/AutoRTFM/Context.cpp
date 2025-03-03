@@ -16,7 +16,7 @@
 #include "TransactionInlines.h"
 #include "Utils.h"
 
-#if PLATFORM_WINDOWS
+#if AUTORTFM_PLATFORM_WINDOWS
 extern "C" __declspec(dllimport) void __stdcall GetCurrentThreadStackLimits(void**, void**);
 #endif
 
@@ -399,7 +399,7 @@ AutoRTFM::FStackRange FContext::GetThreadStackRange()
 	{
 		FStackRange Stack;
 
-#if PLATFORM_WINDOWS
+#if AUTORTFM_PLATFORM_WINDOWS
 		GetCurrentThreadStackLimits(&Stack.Low, &Stack.High);
 #elif defined(__APPLE__)         
 		Stack.High = pthread_get_stackaddr_np(pthread_self());

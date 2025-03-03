@@ -5,11 +5,12 @@
 #include "Utils.h"
 
 #include "ContextInlines.h"
+#include "BuildMacros.h"
 
 #include <utility>
 
-#if PLATFORM_WINDOWS
-#include "Windows/WindowsHWrapper.h"
+#if AUTORTFM_PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"  // TODO(SOL-7652): change to "WindowsHeader.h"
 #include <dbghelp.h>
 #else
 #include <execinfo.h>
@@ -21,7 +22,7 @@ namespace AutoRTFM
 
 std::string GetFunctionDescription(void* FunctionPtr)
 {
-#if PLATFORM_WINDOWS
+#if AUTORTFM_PLATFORM_WINDOWS
     // This is gross, but it works. It's possible for someone to have SymInitialized before. But if they had, then this
     // will just fail. Also, this function is called in cases where we're failing, so it's ok if we do dirty things.
     SymInitialize(GetCurrentProcess(), nullptr, true);
@@ -40,15 +41,15 @@ std::string GetFunctionDescription(void* FunctionPtr)
     {
         return "<error getting description>";
     }
-#else // PLATFORM_WINDOWS -> so !PLATFORM_WINDOWS
+#else // AUTORTFM_PLATFORM_WINDOWS -> so !AUTORTFM_PLATFORM_WINDOWS
     char** const symbols = backtrace_symbols(&FunctionPtr, 1);
     std::string Name(*symbols);
     free(symbols);
     return Name;
-#endif // PLATFORM_WINDOWS -> so !PLATFORM_WINDOWS
+#endif // AUTORTFM_PLATFORM_WINDOWS -> so !AUTORTFM_PLATFORM_WINDOWS
 }
 
-UE_AUTORTFM_API FORCENOINLINE void ReportError(const char* Format, ...)
+UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* Format, ...)
 {
 	FContext* const Context = FContext::Get();
 

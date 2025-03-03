@@ -136,7 +136,7 @@ namespace AutoRTFM
 
 		UE_AUTORTFM_FORCEINLINE uint64_t Capacity() const
 		{
-			UE_ASSUME(SixtyFourMinusLogCapacity < 64);
+			UE_AUTORTFM_ASSUME(SixtyFourMinusLogCapacity < 64);
 			return static_cast<uint64_t>(1) << (64 - SixtyFourMinusLogCapacity);
 		}
 

@@ -38,7 +38,7 @@ std::string GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...
 // fatal process destroying explosions happen here).
 [[clang::preserve_most]]
 [[noreturn]]
-FORCENOINLINE inline void DoAssert(void(*Logger)()) //-V1082 Silence PVS [[noreturn]] false positive warning
+UE_AUTORTFM_FORCENOINLINE inline void DoAssert(void(*Logger)()) //-V1082 Silence PVS [[noreturn]] false positive warning
 {
 	Logger();
 	__builtin_unreachable();
@@ -49,7 +49,7 @@ FORCENOINLINE inline void DoAssert(void(*Logger)()) //-V1082 Silence PVS [[noret
 // be called because it is the expecting true codepath, EG. only
 // things we don't expect to happen get here).
 [[clang::preserve_most]]
-FORCENOINLINE inline void DoExpect(void(*Logger)())
+UE_AUTORTFM_FORCENOINLINE inline void DoExpect(void(*Logger)())
 {
 	Logger();
 }

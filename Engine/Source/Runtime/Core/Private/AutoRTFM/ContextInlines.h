@@ -32,7 +32,7 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FContext::
 	}
 }
 
-template<unsigned SIZE> AUTORTFM_NO_ASAN FORCENOINLINE void FContext::RecordWriteSlow(void* LogicalAddress)
+template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FContext::RecordWriteSlow(void* LogicalAddress)
 {
 	// Going through get current transaction will do the materialization of deferred transactions, but it is slow
 	// so that is why we use this carve out.

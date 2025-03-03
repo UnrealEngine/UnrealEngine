@@ -3,9 +3,10 @@
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM/AutoRTFM.h"
+#include "BuildMacros.h"
 #include "ContextInlines.h"
-#include "Utils.h"
 #include "Memcpy.h"
+#include "Utils.h"
 
 #include <algorithm>
 #include <charconv>
@@ -22,11 +23,11 @@
 #include <malloc.h>
 #endif
 
-#if PLATFORM_WINDOWS
-#include "Windows/WindowsHWrapper.h"
+#if AUTORTFM_PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"  // TODO(SOL-7652): change to "WindowsHeader.h"
 #endif
 
-#if PLATFORM_LINUX
+#if AUTORTFM_PLATFORM_LINUX
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/types.h>
@@ -122,8 +123,8 @@ static void ThrowIfFormatContainsPercentN(const wchar_t* Format)
     }
 }
 
-#if PLATFORM_WINDOWS
-// vvvvvvvvvvvvvvvvvvvvvvvvvvvvvv PLATFORM_WINDOWS vvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+#if AUTORTFM_PLATFORM_WINDOWS
+// vvvvvvvvvvvvvvvvvvvvvvvvvvvvvv AUTORTFM_PLATFORM_WINDOWS vvvvvvvvvvvvvvvvvvvvvvvvvvvvv
 template<typename RETURN, typename CHAR, RETURN FN(const CHAR*, CHAR**, _locale_t)>
 RETURN RTFM_StringToFloat(const CHAR* String, CHAR** EndPtr, _locale_t Locale)
 {
@@ -267,15 +268,15 @@ BOOL RTFM_TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)
 	return TlsSetValue(dwTlsIndex, lpTlsValue);
 }
 
-// ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ PLATFORM_WINDOWS ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+// ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ AUTORTFM_PLATFORM_WINDOWS ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 #else
-// vvvvvvvvvvvvvvvvvvvvvvvvvvvvv !PLATFORM_WINDOWS vvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+// vvvvvvvvvvvvvvvvvvvvvvvvvvvvv !AUTORTFM_PLATFORM_WINDOWS vvvvvvvvvvvvvvvvvvvvvvvvvvvvv
 extern "C" size_t _ZNSt3__112__next_primeEm(size_t N) __attribute__((weak));
-// ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ !PLATFORM_WINDOWS ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+// ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ !AUTORTFM_PLATFORM_WINDOWS ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 #endif
 
-#if PLATFORM_LINUX
-// vvvvvvvvvvvvvvvvvvvvvvvvvvvvvv PLATFORM_LINUX vvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+#if AUTORTFM_PLATFORM_LINUX
+// vvvvvvvvvvvvvvvvvvvvvvvvvvvvvv AUTORTFM_PLATFORM_LINUX vvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
 int RTFM_stat(const char* Path, struct stat* StatBuf) throw()
 {
 	FContext* Context = FContext::Get();
@@ -307,7 +308,7 @@ int RTFM___fxstat(int Ver, int Fd, struct stat* StatBuf) throw()
 
 	return __fxstat(Ver, Fd, StatBuf);
 }
-// ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ PLATFORM_LINUX ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+// ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ AUTORTFM_PLATFORM_LINUX ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 #endif
 
 void* RTFM_memcpy(void* Dst, const void* Src, size_t Size) throw()
@@ -497,7 +498,7 @@ int RTFM_vswprintf(wchar_t* Str, size_t Size, const wchar_t* Format, va_list Arg
         va_list ArgList2;
         va_copy(ArgList2, ArgList);
 
-#if PLATFORM_WINDOWS
+#if AUTORTFM_PLATFORM_WINDOWS
         int Count = vswprintf(nullptr, 0, Format, ArgList2);
 #else
         // vswprintf(nullptr, 0, ...) will return -1.
@@ -604,7 +605,7 @@ UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(__asan_get_current_fake_stack),
 #endif
 
-#if PLATFORM_WINDOWS
+#if AUTORTFM_PLATFORM_WINDOWS
 	UE_AUTORTFM_MAP_OPEN_TO_CLOSED(_strtoi64, (RTFM_StringToIntNoLocale<long long, char, _strtoi64>)),
 	UE_AUTORTFM_MAP_OPEN_TO_CLOSED(_wcstoi64, (RTFM_StringToInt<long long, wchar_t, _wcstoi64>)),
 	UE_AUTORTFM_MAP_OPEN_TO_CLOSED(_wcstoui64, (RTFM_StringToInt<unsigned long long, wchar_t, _wcstoui64>)),
@@ -655,7 +656,7 @@ UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(_ZNSt3__112__next_primeEm),
 #endif
 
-#if PLATFORM_LINUX
+#if AUTORTFM_PLATFORM_LINUX
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(getpid),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(clock_gettime),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(gettimeofday),

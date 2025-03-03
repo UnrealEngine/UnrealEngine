@@ -5,6 +5,7 @@
 #include "FunctionMap.h"
 
 #include "Atomic.h"
+#include "BuildMacros.h"
 #include "FastLock.h"
 #include "FunctionMapInlines.h"
 #include "LockGuard.h"
@@ -22,7 +23,7 @@ namespace AutoRTFM
 // be resolved (or is not an import thunk).
 static inline void* FollowRelocation(void* Function)
 {
-#if PLATFORM_WINDOWS
+#if AUTORTFM_PLATFORM_WINDOWS
 #if defined(_x86_64) || defined(__x86_64__) || defined(_M_X64) || defined(_M_AMD64)
 	// Note: Windows has multiple ways to perform relocations:
 	// https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#base-relocation-types
@@ -40,7 +41,7 @@ static inline void* FollowRelocation(void* Function)
 		return Ptr;
 	}
 #endif  // is-x64
-#endif  // PLATFORM_WINDOWS
+#endif  // AUTORTFM_PLATFORM_WINDOWS
 	return nullptr;
 }
 

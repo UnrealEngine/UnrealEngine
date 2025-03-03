@@ -4,6 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "BuildMacros.h"
 #include "Utils.h"
 
 #include <setjmp.h>
@@ -36,11 +37,11 @@ template<typename TTryFunctor, typename TCatchFunctor>
 void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& CatchFunctor)
 {
     AUTORTFM_ASSERT(!bIsSet);
-#if PLATFORM_WINDOWS
+#if AUTORTFM_PLATFORM_WINDOWS
 	if (!setjmp(JmpBuf))
 #else
 	if (!_setjmp(JmpBuf))
-#endif // PLATFORM_WINDOWS
+#endif // AUTORTFM_PLATFORM_WINDOWS
     {
         bIsSet = true;
         TryFunctor();
@@ -57,11 +58,11 @@ void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& Cat
 inline void FLongJump::Throw()
 {
     AUTORTFM_ASSERT(bIsSet);
-#if PLATFORM_WINDOWS
+#if AUTORTFM_PLATFORM_WINDOWS
 	longjmp(JmpBuf, 1);
 #else
 	_longjmp(JmpBuf, 1);
-#endif // PLATFORM_WINDOWS
+#endif // AUTORTFM_PLATFORM_WINDOWS
 }
 
 } // namespace AutoRTFM
