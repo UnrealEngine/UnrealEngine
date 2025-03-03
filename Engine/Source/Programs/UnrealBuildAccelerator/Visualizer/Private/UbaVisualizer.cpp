@@ -1429,7 +1429,7 @@ namespace uba
 							if (rect.right <= progressRect.left)
 								continue;
 
-							if (!m_filterString.empty() && !Contains(process.description.c_str(), m_filterString.c_str()))
+							if (!m_filterString.empty() && !Contains(process.description.c_str(), m_filterString.c_str()) && !Contains(process.breadcrumbs.c_str(), m_filterString.c_str()))
 								continue;
 							++visibleBoxes;
 
@@ -2924,7 +2924,7 @@ namespace uba
 							if (rect.right <= progressRect.left)
 								continue;
 
-							if (!m_filterString.empty() && !Contains(process.description.c_str(), m_filterString.c_str()))
+							if (!m_filterString.empty() && !Contains(process.description.c_str(), m_filterString.c_str()) && !Contains(process.breadcrumbs.c_str(), m_filterString.c_str()))
 								continue;
 
 							rect.right = Max(int(rect.right), left + 1);

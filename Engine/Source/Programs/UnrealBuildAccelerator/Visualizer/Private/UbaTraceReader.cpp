@@ -707,7 +707,7 @@ namespace uba
 			reader.ReadString(reason);
 			if (out.version < 15)
 				time = reader.Read7BitEncoded();
-			TraceView::ProcessLocation active = findIt->second;
+			TraceView::ProcessLocation& active = findIt->second;
 			auto& session = GetSession(out, active.sessionIndex);
 
 			auto& processes = session.processors[active.processorIndex].processes;
@@ -742,11 +742,14 @@ namespace uba
 			process.exitCode = 0u;
 			process.stop = time;
 			process.bitmapDirty = true;
+			process.createFilesTime = processStats.createFile.time;
+			process.writeFilesTime = Max(processStats.writeFiles.time, processStats.sendFiles.time);
+
 			bool isRemote = process.isRemote;
 
 			processes.emplace_back();
 			auto& process2 = processes.back();
-			m_activeProcesses[processId].processIndex = u32(processes.size() - 1);
+			active.processIndex = u32(processes.size() - 1);
 			process2.id = processId;
 			process2.description = reason.data;
 			process2.breadcrumbs = breadcrumbs;
@@ -1146,14 +1149,31 @@ namespace uba
 				breadcrumbs = reader.ReadLongString();
 			bool deleteOld = reader.ReadBool();
 
+			auto writeBreadcrumb = [&](TraceView::Process& process)
+				{
+					if (deleteOld)
+						process.breadcrumbs.clear();
+					else if (!process.breadcrumbs.empty())
+						process.breadcrumbs += '\n';
+					process.breadcrumbs += breadcrumbs;
+				};
+
+			auto findIt = m_activeProcesses.find(processId);
+			if (findIt != m_activeProcesses.end())
+			{
+				auto& active = findIt->second;
+				writeBreadcrumb(GetSession(out, active.sessionIndex).processors[active.processorIndex].processes[active.processIndex]);
+				break;
+			}
+
+			// Process is not active anymore, search for it the slow way
 			for (auto& session : out.sessions)
 				for (auto& processor : session.processors)
 					for (auto& process : processor.processes)
 						if (process.id == processId)
 						{
-							if (deleteOld)
-								process.breadcrumbs.clear();
-							process.breadcrumbs += breadcrumbs;
+							writeBreadcrumb(process);
+							return true;
 						}
 			break;
 		}
