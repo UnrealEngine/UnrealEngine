@@ -265,6 +265,7 @@ namespace uba
 				{ TCV("/external:I"), true },
 				{ TCV("/imsvc"), true },
 				{ TCV("/experimental:log"), false },
+				{ TCV("/analyze:log"), false },
 				{ TCV("/sourceDependencies"), false},
 			};
 

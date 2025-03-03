@@ -652,7 +652,7 @@ namespace uba
 			{ ApplicationHash(TC("lld-link.exe")),				new ApplicationRulesLldLinkExe() },
 			{ ApplicationHash(TC("clang++.exe")),				new ApplicationRulesClangPlusPlusExe() },
 			{ ApplicationHash(TC("clang-cl.exe")),				new ApplicationRulesClangClExe() },
-			{ ApplicationHash(TC("verse-clang-cl.exe")),		new ApplicationRulesClangPlusPlusExe() },
+			{ ApplicationHash(TC("verse-clang-cl.exe")),		new ApplicationRulesClangClExe() },
 			{ ApplicationHash(TC("ispc.exe")),					new ApplicationRulesISPCExe() },
 			{ ApplicationHash(TC("radlink.exe")),				new ApplicationRulesRadLinkExe() },
 			{ 3340509542,										new ApplicationRulesClangPlusPlusExePlatform1() },

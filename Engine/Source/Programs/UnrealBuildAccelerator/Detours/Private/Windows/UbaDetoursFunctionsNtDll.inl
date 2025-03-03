@@ -712,6 +712,11 @@ NTSTATUS NTAPI Local_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCESS
 		{
 			if (!--retriesLeft)
 				return res;
+
+			StringView fileName(ObjectAttributes->ObjectName->Buffer, ObjectAttributes->ObjectName->Length / 2);
+			if (!fileName.EndsWith(TC(".pch")))
+				return res;
+
 			#if UBA_DEBUG
 			StringBuffer<> b;
 			b.Appendf(L"Got access denied trying to open %.*s. Retrying in one second", ObjectAttributes->ObjectName->Length / 2, ObjectAttributes->ObjectName->Buffer);
