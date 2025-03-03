@@ -162,7 +162,7 @@ bool FMassObserverManager::OnPostEntitiesCreated(FMassProcessingContext& Process
 
 bool FMassObserverManager::OnPostEntitiesCreated(FMassProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections)
 {
-	if (!ensureMsgf(EntityManager.IsDuringEntityCreation() == false, TEXT("Entity creation not done yet.")))
+	if (!ensureMsgf(EntityManager.IsObserverExecutionLocked() == false, TEXT("Observes execution is locked right now.")))
 	{
 		return false;
 	}

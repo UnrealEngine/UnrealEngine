@@ -240,31 +240,36 @@ public:
 	 * A dedicated structure for ensuring the "on entities creation" observers get notified only once all other 
 	 * initialization operations are done and this creation context instance gets released. 
 	 */
-	struct MASSENTITY_API FEntityCreationContext
+	struct MASSENTITY_API FObserverLock
 	{
 	private:
-		FEntityCreationContext();
-		explicit FEntityCreationContext(FMassEntityManager& InManager, const TConstArrayView<FMassEntityHandle> InCreatedEntities = {});
-		FEntityCreationContext(FMassEntityManager& InManager, const TConstArrayView<FMassEntityHandle> InCreatedEntities, FMassArchetypeEntityCollection&& InEntityCollection);
+		FObserverLock();
+		explicit FObserverLock(FMassEntityManager& InManager, const TConstArrayView<FMassEntityHandle> InCreatedEntities = {});
+		FObserverLock(FMassEntityManager& InManager, const TConstArrayView<FMassEntityHandle> InCreatedEntities, FMassArchetypeEntityCollection&& InEntityCollection);
 		
 	public:
-		~FEntityCreationContext();
+		~FObserverLock();
 
 		/** Returns EntityCollections, reconstructing them if needed (empty or dirtied). */
 		TConstArrayView<FMassArchetypeEntityCollection> GetEntityCollections() const;
-		int32 GetSpawnedNum() const { return CreatedEntities.Num(); }
+		int32 GetSpawnedNum() const;
 		void MarkDirty();
-		FORCEINLINE bool IsDirty() const { return EntityCollections.IsEmpty() && (CreatedEntities.IsEmpty() == false); }
-		void AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend);
-		void AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend, FMassArchetypeEntityCollection&& InEntityCollection);
+		bool IsDirty() const;
+		bool IsDuringCreation() const;
+		void AppendCreatedEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend);
+		void AppendCreatedEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend, FMassArchetypeEntityCollection&& InEntityCollection);
 
 		/** Function for debugging/testing purposes. We don't expect users to ever call it, always get collections via GetEntityCollections */
-		bool DebugAreEntityCollectionsUpToDate() const { return EntityCollections.IsEmpty() == CreatedEntities.IsEmpty(); }
+		bool DebugAreEntityCollectionsUpToDate() const;
 
 		UE_DEPRECATED(5.5, "This constructor is now deprecated and defunct. Use one of the others instead.")
-		explicit FEntityCreationContext(const int32 InNumSpawned) : FEntityCreationContext() {}
-		UE_DEPRECATED(5.5, "This function is now deprecated since FEntityCreationContext can contain more than a single collection now. Use GetEntityCollections instead.")
+		explicit FObserverLock(const int32) : FObserverLock() {}
+		UE_DEPRECATED(5.5, "This function is now deprecated since FObserverLock can contain more than a single collection now. Use GetEntityCollections instead.")
 		const FMassArchetypeEntityCollection& GetEntityCollection() const;
+		UE_DEPRECATED(5.6, "AppendEntities is deprecated. Call AppendCreatedEntities instead.")
+		void AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend);
+		UE_DEPRECATED(5.6, "AppendEntities is deprecated. Call AppendCreatedEntities instead.")
+		void AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend, FMassArchetypeEntityCollection&& InEntityCollection);
 
 	private:
 		friend FMassEntityManager;
@@ -272,7 +277,7 @@ public:
 		void ForceUpdateCurrentThreadID();
 
 		/**
-		 * Identifies the thread where given FEntityCreationContext instance was created. All subsequent operations are 
+		 * Identifies the thread where given FObserverLock instance was created. All subsequent operations are 
 		 * expected to be run in the same thread.
 		 */
 		uint32 OwnerThreadId;
@@ -280,13 +285,22 @@ public:
 		TArray<FMassEntityHandle> CreatedEntities;
 		FMassArchetypeEntityCollection::EDuplicatesHandling CollectionCreationDuplicatesHandling = FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates;
 		TSharedPtr<FMassEntityManager> Manager;
+		bool bDuringCreation = false;
 	};
+	using FEntityCreationContext = FObserverLock;
+
 	/**
-	 * The main use-case for this function is to create a blank FEntityCreationContext and hold on to it while creating 
+	 * The main use-case for this function is to create a blank FObserverLock and hold on to it while creating 
 	 * a bunch of entities (with multiple calls to BatchCreate* and/or BatchBuild*) and modifying them (with mutating batched API)
-	 * while not causing multiple Observers to trigger. All the observers will be triggered at one go, once the FEntityCreationContext 
+	 * while not causing multiple Observers to trigger. All the observers will be triggered at one go, once the FObserverLock 
 	 * instance gets destroyed. 
-	 * @return ActiveCreationContext. If it's valid FEntityCreationContext instance will be created and assigned to ActiveCreationContext first.
+	 * @return ActiveObserverLock. If it's valid FObserverLock instance will be created and assigned to ActiveObserverLock first.
+	 */
+	TSharedRef<FObserverLock> GetOrMakeObserverLock();
+
+	/**
+	 * creates FObserverLock and marks it up to properly to handle newly-created entities
+	 * @see GetOrMakeObserverLock
 	 */
 	TSharedRef<FEntityCreationContext> GetOrMakeCreationContext();
 
@@ -1026,6 +1040,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UObject* GetOwner() const { return Owner.Get(); }
 
 	bool IsDuringEntityCreation() const;
+	bool IsObserverExecutionLocked() const;
 
 	void SetDebugName(const FString& NewDebugGame);
 #if WITH_MASSENTITY_DEBUG
@@ -1136,47 +1151,47 @@ private:
 	}
 
 	/**
-	 * If ActiveCreationContext is not valid the function creates a new shared FEntityCreationContext instance and returns that.
-	 * Otherwise ActiveCreationContext will get extended with ReservedEntities and EntityCollection, and returned by the function.
+	 * If ActiveObserverLock is not valid the function creates a new shared FObserverLock instance and returns that.
+	 * Otherwise, ActiveObserverLock will get extended with ReservedEntities and EntityCollection, and returned by the function.
 	 */
-	TSharedRef<FEntityCreationContext> GetOrMakeCreationContext(TConstArrayView<FMassEntityHandle> ReservedEntities, FMassArchetypeEntityCollection&& EntityCollection);
+	TSharedRef<FObserverLock> GetOrMakeObserverLock(TConstArrayView<FMassEntityHandle> ReservedEntities, FMassArchetypeEntityCollection&& EntityCollection);
 
 	/** 
-	 * This type is used in entity mutating batched API to ensure the active FEntityCreationContext gets dirtied 
-	 * upon function's end (since the mutating operations render FEntityCreationContext.EntityCollections invalid).
-	 * It also serves as a cached IsDuringEntityCreation value.
+	 * This type is used in entity mutating batched API to ensure the active FObserverLock gets dirtied 
+	 * upon function's end (since the mutating operations render invalid the entity collections stored by FObserverLock).
+	 * It also serves as a cached IsObserverExecutionLocked() value.
 	 */
-	struct FScopedCreationContextOperations
+	struct FScopedObserverLockOperations
 	{
-		FScopedCreationContextOperations(FMassEntityManager& InManager)
-			: bIsDuringEntityCreation(InManager.IsDuringEntityCreation())
+		FScopedObserverLockOperations(FMassEntityManager& InManager)
+			: bIsObserverExecutionLocked(InManager.IsObserverExecutionLocked())
 			, Manager(InManager)
 		{}
-		~FScopedCreationContextOperations()
+		~FScopedObserverLockOperations()
 		{
-			if (bIsDuringEntityCreation)
+			if (bIsObserverExecutionLocked)
 			{
-				Manager.DirtyCreationContext();
+				Manager.DirtyObserverLock();
 			}
 			// else, there's nothing to do, there's no creation context to call functions for
 		}
 
-		bool IsAllowedToTriggerObservers() const { return (bIsDuringEntityCreation == false); }
+		bool IsAllowedToTriggerObservers() const { return (bIsObserverExecutionLocked == false); }
 
 	private:
-		const bool bIsDuringEntityCreation = false;
+		const bool bIsObserverExecutionLocked = false;
 		FMassEntityManager& Manager;
 	};
-	friend FScopedCreationContextOperations;
+	friend FScopedObserverLockOperations;
 
 	/** @return whether actual context dirtying took place which is equivalent to IsDuringEntityCreation */
-	bool DirtyCreationContext();
+	bool DirtyObserverLock();
 
 	/** 
 	 * @return whether it's allowed for observers to get triggered. If not then the active creation context will be dirtied
 	 *	to cause observers triggering upon context's destruction
 	 */
-	bool IsAllowedToTriggerObservers() { return DirtyCreationContext() == false; }
+	bool IsAllowedToTriggerObservers();
 	bool DebugDoCollectionsOverlapCreationContext(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections) const;
 		
 private:
@@ -1191,8 +1206,8 @@ private:
 	UE::Mass::FStorageType* DebugEntityStoragePtr = nullptr;
 #endif // WITH_MASSENTITY_DEBUG
 
-	/** Never access directly, use GetOrMakeCreationContext instead. */
-	TWeakPtr<FEntityCreationContext> ActiveCreationContext;
+	/** Never access directly, use GetOrMakeObserverLock or GetOrMakeCreationContext instead. */
+	TWeakPtr<FObserverLock> ActiveObserverLock;
 
 	std::atomic<bool> bCommandBufferFlushingInProgress = false;
 
@@ -1335,6 +1350,10 @@ public:
 	void ForEachSharedFragmentConditional(TFunctionRef< bool(T& /*SharedFragment*/) > ConditionFunction, TFunctionRef< void(T& /*SharedFragment*/) > ExecuteFunction)
 	{
 	}
+
+	// @todo consider removing DirtyObserverLock altoghether
+	UE_DEPRECATED(5.6, "DirtyCreationContext is deprecated. Use DirtyObserverLock instead.")
+	bool DirtyCreationContext();
 };
 
 //-----------------------------------------------------------------------------
@@ -1413,5 +1432,53 @@ inline UE::Mass::FTypeManager& FMassEntityManager::GetTypeManager()
 
 inline bool FMassEntityManager::IsDuringEntityCreation() const
 {
-	return ActiveCreationContext.IsValid();
+	return ActiveObserverLock.IsValid() && ActiveObserverLock.Pin()->IsDuringCreation();
+}
+
+inline bool FMassEntityManager::IsObserverExecutionLocked() const
+{
+	return ActiveObserverLock.IsValid();
+}
+
+inline bool FMassEntityManager::IsAllowedToTriggerObservers() 
+{ 
+	return DirtyObserverLock() == false; 
+}
+
+inline int32 FMassEntityManager::FObserverLock::GetSpawnedNum() const 
+{ 
+	return CreatedEntities.Num(); 
+}
+
+inline bool FMassEntityManager::FObserverLock::IsDirty() const 
+{ 
+	return EntityCollections.IsEmpty() && (CreatedEntities.IsEmpty() == false); 
+}
+
+inline bool FMassEntityManager::FObserverLock::IsDuringCreation() const 
+{ 
+	return bDuringCreation; 
+}
+
+inline bool FMassEntityManager::FObserverLock::DebugAreEntityCollectionsUpToDate() const 
+{ 
+	return EntityCollections.IsEmpty() == CreatedEntities.IsEmpty(); 
+}
+
+//-----------------------------------------------------------------------------
+// DEPRECATED
+//-----------------------------------------------------------------------------
+inline bool FMassEntityManager::DirtyCreationContext()
+{
+	return DirtyObserverLock();
+}
+
+inline void FMassEntityManager::FObserverLock::AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend)
+{
+	AppendCreatedEntities(InEntitiesToAppend);
+}
+
+inline void FMassEntityManager::FObserverLock::AppendEntities(const TConstArrayView<FMassEntityHandle> InEntitiesToAppend, FMassArchetypeEntityCollection&& InEntityCollection)
+{
+	AppendCreatedEntities(InEntitiesToAppend, Forward<FMassArchetypeEntityCollection>(InEntityCollection));
 }
