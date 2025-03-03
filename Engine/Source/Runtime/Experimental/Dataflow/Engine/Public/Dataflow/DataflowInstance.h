@@ -145,7 +145,8 @@ private:
 #endif
 
 	// Owning Object
-	TObjectPtr<UObject> Owner = nullptr;
+	UPROPERTY()
+	TObjectPtr<UObject> Owner;
 };
 
 UINTERFACE(MinimalAPI)

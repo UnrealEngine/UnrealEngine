@@ -50,7 +50,7 @@ public:
 private:
 	//~ Begin FDataflowNode interface
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override {}
+	virtual void Evaluate(UE::Dataflow::FContext& Context) const override {}
 	virtual TArray<UE::Dataflow::FPin> AddPins() override;
 	virtual bool CanAddPin() const override { return true; }
 	virtual bool CanRemovePin() const override { return CollectionLods.Num() > NumInitialCollectionLods; }
