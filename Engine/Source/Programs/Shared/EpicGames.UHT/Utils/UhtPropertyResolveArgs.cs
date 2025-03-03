@@ -28,6 +28,22 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
+	/// Controls what is returned from the parsing of a template object
+	/// </summary>
+	public enum UhtTemplateObjectMode
+	{
+		/// <summary>
+		/// If the specified type.  If the type is a native interface, return the UInterface
+		/// </summary>
+		Normal,
+
+		/// <summary>
+		/// If a native interface is specified, return it
+		/// </summary>
+		PreserveNativeInterface,
+	}
+
+	/// <summary>
 	/// Structure defining the arguments used in the delegate to resolve property types
 	/// </summary>
 	/// <param name="ResolvePhase">Specifies if this is being resolved during the parsing phase or the resolution phase.  Type lookups can not happen during the parsing phase</param>
@@ -162,9 +178,9 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Parse a template type
 		/// </summary>
-		/// <param name="returnUInterface">If true, return the UInterface instead of the type listed</param>
+		/// <param name="mode">Adjust what is returned and/or what is searched</param>
 		/// <returns>Referenced class</returns>
-		public readonly UhtClass? ParseTemplateObject(bool returnUInterface)
+		public readonly UhtClass? ParseTemplateObject(UhtTemplateObjectMode mode)
 		{
 			if (TokenReader.TryOptional("const"))
 			{
@@ -183,6 +199,7 @@ namespace EpicGames.UHT.Utils
 				.Optional("const", () => { isNativeConstTemplateArg = true; })
 				.Optional("class")
 				.RequireIdentifier((ref UhtToken token) => { identifier = token; })
+				.ExceptionIf("::", "Template arguments to object types do not currently support namespaces")
 				.Optional("const", () => { isNativeConstTemplateArg = true; })
 				.Require('>');
 
@@ -193,7 +210,7 @@ namespace EpicGames.UHT.Utils
 
 			Config.RedirectTypeIdentifier(ref identifier);
 			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, ref identifier, TokenReader) as UhtClass;
-			if (returnClass != null && returnClass.AlternateObject != null && returnUInterface)
+			if (returnClass != null && returnClass.AlternateObject != null && mode == UhtTemplateObjectMode.Normal)
 			{
 				returnClass = returnClass.AlternateObject as UhtClass;
 			}
@@ -222,6 +239,7 @@ namespace EpicGames.UHT.Utils
 				.Require('<')
 				.Optional("class")
 				.RequireIdentifier((ref UhtToken token) => { identifier = token; })
+				.ExceptionIf("::", "Template arguments to object types do not currently support namespaces")
 				.Require('>');
 
 			Config.RedirectTypeIdentifier(ref identifier);
@@ -255,6 +273,7 @@ namespace EpicGames.UHT.Utils
 				.Require('<')
 				.Optional("struct")
 				.RequireIdentifier((ref UhtToken token) => { identifier = token; })
+				.ExceptionIf("::", "Template arguments to object types do not currently support namespaces")
 				.Require('>');
 
 			Config.RedirectTypeIdentifier(ref identifier);

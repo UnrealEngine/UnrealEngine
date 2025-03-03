@@ -283,7 +283,7 @@ namespace EpicGames.UHT.Utils
 				}
 				relativePath = Path.GetRelativePath(includePath!, filePath);
 			}
-			return relativePath!.Replace("\\", "/");
+			return relativePath!.Replace("\\", "/", StringComparison.Ordinal);
 		}
 
 		private string MakePath(UHTManifest.Module module, string fileName, string suffix)

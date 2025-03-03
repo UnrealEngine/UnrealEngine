@@ -107,7 +107,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? LazyObjectPtrProperty(UhtPropertyResolveArgs args)
 		{
-			UhtClass? propertyClass = args.ParseTemplateObject(true);
+			UhtClass? propertyClass = args.ParseTemplateObject(UhtTemplateObjectMode.Normal);
 			if (propertyClass == null)
 			{
 				return null;

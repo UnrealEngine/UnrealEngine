@@ -363,5 +363,23 @@ namespace EpicGames.UHT.Tokenizer
 			}
 			return tokenReader;
 		}
+
+		/// <summary>
+		/// Throw an exception if the given symbol is found in the token stream
+		/// </summary>
+		/// <param name="tokenReader">Token reader</param>
+		/// <param name="candidate">Symbol or identifier to match</param>
+		/// <param name="message">Message thrown if found</param>
+		/// <returns>Token reader</returns>
+		/// <exception cref="UhtException"></exception>
+		public static IUhtTokenReader ExceptionIf(this IUhtTokenReader tokenReader, string candidate, string message)
+		{
+			UhtToken token = tokenReader.PeekToken();
+			if ((token.IsIdentifier() || token.IsSymbol()) && token.IsValue(candidate))
+			{
+				throw new UhtException(tokenReader, message);
+			}
+			return tokenReader;
+		}
 	}
 }

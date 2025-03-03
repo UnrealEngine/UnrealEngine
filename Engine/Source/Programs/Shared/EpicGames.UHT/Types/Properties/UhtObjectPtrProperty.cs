@@ -126,7 +126,7 @@ namespace EpicGames.UHT.Types
 		{
 			int typeStartPos = args.TokenReader.PeekToken().InputStartPos;
 
-			UhtClass? propertyClass = args.ParseTemplateObject(true);
+			UhtClass? propertyClass = args.ParseTemplateObject(UhtTemplateObjectMode.Normal);
 			if (propertyClass == null)
 			{
 				return null;
