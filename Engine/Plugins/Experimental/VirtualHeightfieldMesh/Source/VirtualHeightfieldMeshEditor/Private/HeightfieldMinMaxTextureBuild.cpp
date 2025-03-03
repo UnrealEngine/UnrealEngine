@@ -130,11 +130,11 @@ namespace VirtualHeightfieldMesh
 		}
 
 		FSceneInterface* Scene = VirtualTextureComponent->GetScene();
-		const uint32 VirtualTextureSceneIndex = RuntimeVirtualTexture::GetRuntimeVirtualTextureSceneIndex_GameThread(VirtualTextureComponent);
 		const FTransform Transform = VirtualTextureComponent->GetComponentTransform();
 		const FBox Bounds = VirtualTextureComponent->Bounds.GetBox();
 
-		URuntimeVirtualTexture const* VirtualTexture = InComponent->GetVirtualTexture();
+		URuntimeVirtualTexture* VirtualTexture = InComponent->GetVirtualTexture();
+		const int32 RuntimeVirtualTextureId = VirtualTexture->GetUniqueID();
 
 		FVTProducerDescription VTDesc;
 		VirtualTexture->GetProducerDescription(VTDesc, URuntimeVirtualTexture::FInitSettings(), Transform);
@@ -185,7 +185,7 @@ namespace VirtualHeightfieldMesh
 				IStreamingManager::Get().StreamAllResources(0);
 
 				ENQUEUE_RENDER_COMMAND(MinMaxTextureTileCommand)([
-					Scene, VirtualTextureSceneIndex,
+					Scene, RuntimeVirtualTextureId,
 					&RenderTileResources,
 					Transform, Bounds, UVRange,
 					TileX, TileY, TileSize,
@@ -199,7 +199,7 @@ namespace VirtualHeightfieldMesh
 
 					RuntimeVirtualTexture::FRenderPageBatchDesc Desc;
 					Desc.Scene = Scene->GetRenderScene();
-					Desc.RuntimeVirtualTextureMask = 1 << VirtualTextureSceneIndex;
+					Desc.RuntimeVirtualTextureId = RuntimeVirtualTextureId;
 					Desc.UVToWorld = Transform;
 					Desc.WorldBounds = Bounds;
 					Desc.MaterialType = ERuntimeVirtualTextureMaterialType::WorldHeight;

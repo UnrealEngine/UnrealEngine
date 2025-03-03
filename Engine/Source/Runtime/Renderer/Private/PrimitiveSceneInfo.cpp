@@ -297,16 +297,17 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	SceneData(InAdapter.SceneData),	
 	bNeedsUniformBufferUpdate(false),
 	bIndirectLightingCacheBufferDirty(false),
-	bRegisteredVirtualTextureProducerCallback(false),
+	bRegisteredLightmapVirtualTextureProducerCallback(false),
 	bRegisteredWithVelocityData(false),
 	bCacheShadowAsStatic((InAdapter.Mobility != EComponentMobility::Movable && InAdapter.SceneProxy->GetShadowCacheInvalidationBehavior() != EShadowCacheInvalidationBehavior::Always) || InAdapter.SceneProxy->GetShadowCacheInvalidationBehavior() == EShadowCacheInvalidationBehavior::Static),
 	bNaniteRasterBinsRenderCustomDepth(false),
 	bPendingAddToScene(false),
 	bPendingAddStaticMeshes(false),
-	bPendingFlushVirtualTexture(false),
+	bPendingFlushRuntimeVirtualTexture(false),
 	bNeedsCachedReflectionCaptureUpdate(true),
 	bShouldRenderInMainPass(InAdapter.SceneProxy->ShouldRenderInMainPass()),
 	bVisibleInRealTimeSkyCapture(InAdapter.SceneProxy->IsVisibleInRealTimeSkyCaptures()),
+	bWritesRuntimeVirtualTexture(InAdapter.SceneProxy->WritesVirtualTexture()),
 #if RHI_RAYTRACING
 	bDrawInGame(Proxy->IsDrawnInGame()),
 	bRayTracingFarField(Proxy->IsRayTracingFarField()),
@@ -1387,6 +1388,46 @@ void FPrimitiveSceneInfo::RemoveCachedRayTracingPrimitives()
 }
 #endif
 
+static bool GetRuntimeVirtualTextureLODRange(TArray<class FStaticMeshBatchRelevance> const& MeshRelevances, int8& OutMinLOD, int8& OutMaxLOD)
+{
+	OutMinLOD = MAX_int8;
+	OutMaxLOD = 0;
+
+	for (int32 MeshIndex = 0; MeshIndex < MeshRelevances.Num(); ++MeshIndex)
+	{
+		const FStaticMeshBatchRelevance& MeshRelevance = MeshRelevances[MeshIndex];
+		if (MeshRelevance.bRenderToVirtualTexture)
+		{
+			OutMinLOD = FMath::Min(OutMinLOD, MeshRelevance.GetLODIndex());
+			OutMaxLOD = FMath::Max(OutMaxLOD, MeshRelevance.GetLODIndex());
+		}
+	}
+
+	return OutMinLOD <= OutMaxLOD;
+}
+
+static FPrimitiveRuntimeVirtualTextureLodInfo BuildRuntimeVirtualTextureLodInfo(FPrimitiveSceneInfo const& InPrimitveSceneInfo)
+{
+	FPrimitiveRuntimeVirtualTextureLodInfo LodInfo;
+
+	if (InPrimitveSceneInfo.bWritesRuntimeVirtualTexture)
+	{
+		int8 MinLod, MaxLod;
+		if (GetRuntimeVirtualTextureLODRange(InPrimitveSceneInfo.StaticMeshRelevances, MinLod, MaxLod))
+		{
+			FPrimitiveSceneProxy* Proxy = InPrimitveSceneInfo.Proxy;
+
+			LodInfo.MinLod = FMath::Clamp((int32)MinLod, 0, 15);
+			LodInfo.MaxLod = FMath::Clamp((int32)MaxLod, 0, 15);
+			LodInfo.LodBias = FMath::Clamp(Proxy->GetVirtualTextureLodBias() + FPrimitiveRuntimeVirtualTextureLodInfo::LodBiasOffset, 0, 15);
+			LodInfo.CullMethod = Proxy->GetVirtualTextureMinCoverage() == 0 ? 0 : 1;
+			LodInfo.CullValue = LodInfo.CullMethod == 0 ? Proxy->GetVirtualTextureCullMips() : Proxy->GetVirtualTextureMinCoverage();
+		}
+	}
+
+	return LodInfo;
+}
+
 void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos, bool bCacheMeshDrawCommands)
 {
 	LLM_SCOPE(ELLMTag::StaticMesh);
@@ -1403,6 +1444,7 @@ void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScen
 			SceneInfo->Proxy->DrawStaticElements(&BatchingSPDI);
 			SceneInfo->StaticMeshes.Shrink();
 			SceneInfo->StaticMeshRelevances.Shrink();
+			SceneInfo->RuntimeVirtualTextureLodInfo = BuildRuntimeVirtualTextureLodInfo(*SceneInfo);
 			SceneInfo->bPendingAddStaticMeshes = false;
 
 			check(SceneInfo->StaticMeshRelevances.Num() == SceneInfo->StaticMeshes.Num());
@@ -1447,7 +1489,7 @@ void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScen
 	}
 }
 
-static void OnVirtualTextureDestroyed(const FVirtualTextureProducerHandle& InHandle, void* Baton)
+static void OnLightmapVirtualTextureDestroyed(const FVirtualTextureProducerHandle& InHandle, void* Baton)
 {
 	FPrimitiveSceneInfo* PrimitiveSceneInfo = static_cast<FPrimitiveSceneInfo*>(Baton);
 
@@ -1458,33 +1500,15 @@ static void OnVirtualTextureDestroyed(const FVirtualTextureProducerHandle& InHan
 	PrimitiveSceneInfo->Scene->GPUScene.AddPrimitiveToUpdate(PrimitiveSceneInfo->GetPersistentIndex(), EPrimitiveDirtyState::ChangedStaticLighting);
 }
 
-static void GetRuntimeVirtualTextureLODRange(TArray<class FStaticMeshBatchRelevance> const& MeshRelevances, int8& OutMinLOD, int8& OutMaxLOD)
-{
-	OutMinLOD = MAX_int8;
-	OutMaxLOD = 0;
-
-	for (int32 MeshIndex = 0; MeshIndex < MeshRelevances.Num(); ++MeshIndex)
-	{
-		const FStaticMeshBatchRelevance& MeshRelevance = MeshRelevances[MeshIndex];
-		if (MeshRelevance.bRenderToVirtualTexture)
-		{
-			OutMinLOD = FMath::Min(OutMinLOD, MeshRelevance.GetLODIndex());
-			OutMaxLOD = FMath::Max(OutMaxLOD, MeshRelevance.GetLODIndex());
-		}
-	}
-
-	check(OutMinLOD <= OutMaxLOD);
-}
-
 int32 FPrimitiveSceneInfo::UpdateStaticLightingBuffer()
 {
 	checkSlow(IsInRenderingThread());
 
-	if (bRegisteredVirtualTextureProducerCallback)
+	if (bRegisteredLightmapVirtualTextureProducerCallback)
 	{
 		// Remove any previous VT callbacks
 		FVirtualTextureSystem::Get().RemoveAllProducerDestroyedCallbacks(this);
-		bRegisteredVirtualTextureProducerCallback = false;
+		bRegisteredLightmapVirtualTextureProducerCallback = false;
 	}
 
 	FPrimitiveSceneProxy::FLCIArray LCIs;
@@ -1502,8 +1526,8 @@ int32 FPrimitiveSceneInfo::UpdateStaticLightingBuffer()
 			FVirtualTextureProducerHandle VTProducerHandle;
 			if (LCI->GetVirtualTextureLightmapProducer(Scene->GetFeatureLevel(), VTProducerHandle))
 			{
-				FVirtualTextureSystem::Get().AddProducerDestroyedCallback(VTProducerHandle, &OnVirtualTextureDestroyed, this);
-				bRegisteredVirtualTextureProducerCallback = true;
+				FVirtualTextureSystem::Get().AddProducerDestroyedCallback(VTProducerHandle, &OnLightmapVirtualTextureDestroyed, this);
+				bRegisteredLightmapVirtualTextureProducerCallback = true;
 			}
 		}
 	}
@@ -1812,32 +1836,6 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 	}
 }
 
-void FPrimitiveSceneInfo::UpdateVirtualTextures(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos)
-{
-	SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_UpdateVirtualTexture, FColor::Emerald);
-	for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-	{
-		FPrimitiveSceneProxy* Proxy = SceneInfo->Proxy;
-		// Store the runtime virtual texture flags.
-		SceneInfo->UpdateRuntimeVirtualTextureFlags();
-		Scene->PrimitiveVirtualTextureFlags[SceneInfo->PackedIndex] = SceneInfo->RuntimeVirtualTextureFlags;
-
-		// Store the runtime virtual texture Lod info.
-		if (SceneInfo->RuntimeVirtualTextureFlags.bRenderToVirtualTexture)
-		{
-			int8 MinLod, MaxLod;
-			GetRuntimeVirtualTextureLODRange(SceneInfo->StaticMeshRelevances, MinLod, MaxLod);
-
-			FPrimitiveVirtualTextureLodInfo& LodInfo = Scene->PrimitiveVirtualTextureLod[SceneInfo->PackedIndex];
-			LodInfo.MinLod = FMath::Clamp((int32)MinLod, 0, 15);
-			LodInfo.MaxLod = FMath::Clamp((int32)MaxLod, 0, 15);
-			LodInfo.LodBias = FMath::Clamp(Proxy->GetVirtualTextureLodBias() + FPrimitiveVirtualTextureLodInfo::LodBiasOffset, 0, 15);
-			LodInfo.CullMethod = Proxy->GetVirtualTextureMinCoverage() == 0 ? 0 : 1;
-			LodInfo.CullValue = LodInfo.CullMethod == 0 ? Proxy->GetVirtualTextureCullMips() : Proxy->GetVirtualTextureMinCoverage();
-		}
-	}
-}
-
 void FPrimitiveSceneInfo::RemoveStaticMeshes()
 {
 	// Deallocate potential OIT dynamic index buffer
@@ -1915,10 +1913,10 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 		RemoveStaticMeshes();
 	}
 
-	if (bRegisteredVirtualTextureProducerCallback)
+	if (bRegisteredLightmapVirtualTextureProducerCallback)
 	{
 		FVirtualTextureSystem::Get().RemoveAllProducerDestroyedCallbacks(this);
-		bRegisteredVirtualTextureProducerCallback = false;
+		bRegisteredLightmapVirtualTextureProducerCallback = false;
 	}
 
 	if (Proxy->ShouldNotifyOnWorldAddRemove())
@@ -1936,38 +1934,6 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 			{
 				// Update swapped element's LevelUpdateNotificationIndex
 				((*LevelNotifyPrimitives)[LevelUpdateNotificationIndex])->LevelUpdateNotificationIndex = LevelUpdateNotificationIndex;
-			}
-		}
-	}
-}
-
-void FPrimitiveSceneInfo::UpdateRuntimeVirtualTextureFlags()
-{
-	RuntimeVirtualTextureFlags.bRenderToVirtualTexture = false;
-	RuntimeVirtualTextureFlags.RuntimeVirtualTextureMask = 0;
-
-	if (Proxy->WritesVirtualTexture())
-	{
-		if (Proxy->IsNaniteMesh())
-		{
-			UE_LOG(LogRenderer, Warning, TEXT("Rendering a nanite mesh to a runtime virtual texture isn't yet supported. Please disable this option on primitive component : %s"), *Proxy->GetOwnerName().ToString());
-		}
-		else if (StaticMeshes.Num() > 0)
-		{
-			RuntimeVirtualTextureFlags.bRenderToVirtualTexture = true;
-
-			// Performance assumption: The arrays of runtime virtual textures are small (less that 5?) so that O(n^2) scan isn't expensive
-			for (TSparseArray<FRuntimeVirtualTextureSceneProxy*>::TConstIterator It(Scene->RuntimeVirtualTextures); It; ++It)
-			{
-				int32 SceneIndex = It.GetIndex();
-				if (SceneIndex < FPrimitiveVirtualTextureFlags::RuntimeVirtualTexture_BitCount)
-				{
-					URuntimeVirtualTexture* SceneVirtualTexture = (*It)->VirtualTexture;
-					if (Proxy->WritesVirtualTexture(SceneVirtualTexture))
-					{
-						RuntimeVirtualTextureFlags.RuntimeVirtualTextureMask |= 1 << SceneIndex;
-					}
-				}
 			}
 		}
 	}
@@ -2095,18 +2061,14 @@ FInstanceDataBufferHeader FPrimitiveSceneInfo::GetInstanceDataHeader() const
 
 void FPrimitiveSceneInfo::FlushRuntimeVirtualTexture()
 {
-	if (RuntimeVirtualTextureFlags.bRenderToVirtualTexture)
+	if (bWritesRuntimeVirtualTexture)
 	{
-		uint32 RuntimeVirtualTextureIndex = 0;
-		uint32 Mask = RuntimeVirtualTextureFlags.RuntimeVirtualTextureMask;
-		while (Mask != 0)
+		for (TSparseArray<FRuntimeVirtualTextureSceneProxy*>::TIterator It(Scene->RuntimeVirtualTextures); It; ++It)
 		{
-			if (Mask & 1)
+			if (Proxy->GetRuntimeVirtualTextureIds().Contains((*It)->RuntimeVirtualTextureId))
 			{
-				Scene->RuntimeVirtualTextures[RuntimeVirtualTextureIndex]->Dirty(Proxy->GetBounds(), EVTInvalidatePriority::Normal);
+				(*It)->Dirty(Proxy->GetBounds(), EVTInvalidatePriority::Normal);
 			}
-			Mask >>= 1;
-			RuntimeVirtualTextureIndex++;
 		}
 	}
 }

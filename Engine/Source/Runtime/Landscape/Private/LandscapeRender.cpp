@@ -1392,6 +1392,9 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	bNaniteActive = InComponent->IsNaniteActive();
 	bUsesLandscapeCulling = (!bNaniteActive && Culling::UseCulling(GetScene().GetShaderPlatform()));
 
+	// Landscape meshes can write to runtime virtual texture if they are set to do so.
+	bSupportsRuntimeVirtualTexture = true;
+
 	EnableGPUSceneSupportFlags();
 
 	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
@@ -1967,7 +1970,7 @@ FLandscapeComponentSceneProxy::~FLandscapeComponentSceneProxy()
 
 bool FLandscapeComponentSceneProxy::CanBeOccluded() const
 {
-	if (IsVirtualTextureOnly())
+	if (IsRuntimeVirtualTextureOnly())
 	{
 		return false;
 	}

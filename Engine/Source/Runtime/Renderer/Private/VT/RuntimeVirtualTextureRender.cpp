@@ -18,6 +18,7 @@
 #include "PostProcess/SceneRenderTargets.h"
 #include "ShaderBaseClasses.h"
 #include "VT/RuntimeVirtualTexture.h"
+#include "VT/RuntimeVirtualTextureSceneExtension.h"
 #include "VT/RuntimeVirtualTextureSceneProxy.h"
 #include "MeshPassProcessor.inl"
 #include "RenderCaptureInterface.h"
@@ -1084,7 +1085,7 @@ namespace RuntimeVirtualTexture
 
 
 	/** Collect meshes to draw. */
-	void GatherMeshesToDraw(FDynamicPassMeshDrawListContext* DynamicMeshPassContext, FScene const* Scene, FViewInfo* View, ERuntimeVirtualTextureMaterialType MaterialType, uint32 RuntimeVirtualTextureMask, uint8 vLevel, uint8 MaxLevel, bool bAllowCachedMeshDrawCommands)
+	void GatherMeshesToDraw(FDynamicPassMeshDrawListContext* DynamicMeshPassContext, FScene const* Scene, FViewInfo* View, ERuntimeVirtualTextureMaterialType MaterialType, int32 RuntimeVirtualTextureId, uint8 vLevel, uint8 MaxLevel, bool bAllowCachedMeshDrawCommands)
 	{
 		// Cached draw command collectors
 		const FCachedPassMeshDrawList& SceneDrawList = Scene->CachedDrawLists[EMeshPass::VirtualTexture];
@@ -1096,20 +1097,11 @@ namespace RuntimeVirtualTexture
 		const float RcpWorldSize = 1.f / (View->ViewMatrices.GetInvProjectionMatrix().M[0][0]);
 		const float WorldToPixel = View->ViewRect.Width() * RcpWorldSize;
 
-		// Iterate over scene and collect visible virtual texture draw commands for this view
-		//todo: Consider a broad phase (quad tree etc?) here. (But only if running over PrimitiveVirtualTextureFlags shows up as a bottleneck.)
-		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene->Primitives.Num(); ++PrimitiveIndex)
-		{
-			const FPrimitiveVirtualTextureFlags Flags = Scene->PrimitiveVirtualTextureFlags[PrimitiveIndex];
-			if (!Flags.bRenderToVirtualTexture)
-			{
-				continue;
-			}
-			if ((Flags.RuntimeVirtualTextureMask & RuntimeVirtualTextureMask) == 0)
-			{
-				continue;
-			}
+		TArray<int32> PrimitiveIndices;
+		Scene->GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>()->GetPrimitivesForRuntimeVirtualTexture(Scene, RuntimeVirtualTextureId, PrimitiveIndices);
 
+		for (const int32 PrimitiveIndex : PrimitiveIndices)
+ 		{
 			//todo[vt]: In our case we know that frustum is an oriented box so investigate cheaper test for intersecting that
 			const FSphere SphereBounds = Scene->PrimitiveBounds[PrimitiveIndex].BoxSphereBounds.GetSphere();
 			if (!View->ViewFrustum.IntersectSphere(SphereBounds.Center, SphereBounds.W))
@@ -1117,8 +1109,10 @@ namespace RuntimeVirtualTexture
 				continue;
 			}
 
+			FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
+
 			// Cull primitives according to mip level or pixel coverage
-			const FPrimitiveVirtualTextureLodInfo LodInfo = Scene->PrimitiveVirtualTextureLod[PrimitiveIndex];
+			const FPrimitiveRuntimeVirtualTextureLodInfo LodInfo = PrimitiveSceneInfo->GetRuntimeVirtualTextureLodInfo();
 			if (LodInfo.CullMethod == 0)
 			{
 				if (MaxLevel - vLevel < LodInfo.CullValue)
@@ -1136,7 +1130,6 @@ namespace RuntimeVirtualTexture
 				}
 			}
 
-			FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
 			FMeshDrawCommandPrimitiveIdInfo IdInfo = PrimitiveSceneInfo->GetMDCIdInfo();
 
 			// Calculate Lod for current mip
@@ -1144,7 +1137,7 @@ namespace RuntimeVirtualTexture
 			const int32 CurFirstLODIdx = PrimitiveSceneInfo->Proxy->GetCurrentFirstLODIdx_RenderThread();
 			const int32 MinLODIdx = FMath::Max((int32)LodInfo.MinLod, CurFirstLODIdx);
 			const int32 MaxLODIdx = FMath::Max((int32)LodInfo.MaxLod, CurFirstLODIdx);
-			const int32 LodBias = (int32)LodInfo.LodBias - FPrimitiveVirtualTextureLodInfo::LodBiasOffset;
+			const int32 LodBias = (int32)LodInfo.LodBias - FPrimitiveRuntimeVirtualTextureLodInfo::LodBiasOffset;
 			const int32 LodIndex = FMath::Clamp<int32>(LodBias - FMath::FloorToInt(FMath::Log2(AreaRatio)), MinLODIdx, MaxLODIdx);
 
 			// Process meshes
@@ -1493,7 +1486,7 @@ namespace RuntimeVirtualTexture
 		FRDGBuilder& GraphBuilder,
 		FScene* Scene,
 		ISceneRenderer* SceneRenderer,
-		uint32 RuntimeVirtualTextureMask,
+		int32 RuntimeVirtualTextureId,
 		ERuntimeVirtualTextureMaterialType MaterialType,
 		bool bClearTextures,
 		bool bIsThumbnails,
@@ -1618,9 +1611,9 @@ namespace RuntimeVirtualTexture
 			PassParameters->RenderTargets[2] = GraphSetup.RenderTexture2 ? FRenderTargetBinding(GraphSetup.RenderTexture2, LoadAction) : FRenderTargetBinding();
     		
 			AddSimpleMeshPass(GraphBuilder, PassParameters, Scene, *View, nullptr, RDG_EVENT_NAME("VirtualTextureDraw"), View->ViewRect,
-	    	[Scene, View, MaterialType, RuntimeVirtualTextureMask, vLevel, MaxLevel, bAllowCachedMeshDrawCommands](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+	    	[Scene, View, MaterialType, RuntimeVirtualTextureId, vLevel, MaxLevel, bAllowCachedMeshDrawCommands](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 	    	{
-	    		GatherMeshesToDraw(DynamicMeshPassContext, Scene, View, MaterialType, RuntimeVirtualTextureMask, vLevel, MaxLevel, bAllowCachedMeshDrawCommands);
+	    		GatherMeshesToDraw(DynamicMeshPassContext, Scene, View, MaterialType, RuntimeVirtualTextureId, vLevel, MaxLevel, bAllowCachedMeshDrawCommands);
 	    	});
 		}
 
@@ -1706,7 +1699,7 @@ namespace RuntimeVirtualTexture
 					GraphBuilder,
 					InDesc.Scene,
 					SceneRenderer,
-					InDesc.RuntimeVirtualTextureMask,
+					InDesc.RuntimeVirtualTextureId,
 					InDesc.MaterialType,
 					InDesc.bClearTextures,
 					InDesc.bIsThumbnails,
@@ -1759,19 +1752,27 @@ namespace RuntimeVirtualTexture
 		}
 	}
 
-	uint32 GetRuntimeVirtualTextureSceneIndex_GameThread(class URuntimeVirtualTextureComponent* InComponent)
+	/** This function is deprecated! */
+	uint32 GetRuntimeVirtualTextureSceneIndex_GameThread(URuntimeVirtualTextureComponent* InComponent)
 	{
-		int32 SceneIndex = 0;
-		ENQUEUE_RENDER_COMMAND(GetSceneIndexCommand)(
-			[&SceneIndex, InComponent](FRHICommandListImmediate& RHICmdList)
+		if (InComponent == nullptr || InComponent->GetScene() == nullptr || InComponent->GetVirtualTexture() == nullptr)
 		{
-			if (InComponent->GetScene() != nullptr)
+			return ~0u;
+		}
+
+		int32 SceneIndex = 0;
+		FSceneInterface* SceneInterface = InComponent->GetScene();
+		int32 RuntimeVirtualTextureId = InComponent->GetVirtualTexture()->GetUniqueID();
+
+		ENQUEUE_RENDER_COMMAND(GetSceneIndexCommand)(
+			[&SceneIndex, SceneInterface, RuntimeVirtualTextureId](FRHICommandListImmediate& RHICmdList)
+		{
+			if (FScene* Scene = SceneInterface->GetRenderScene())
 			{
-				FScene* Scene = InComponent->GetScene()->GetRenderScene();
-				if (Scene != nullptr && InComponent->SceneProxy != nullptr)
+				SceneIndex = Scene->RuntimeVirtualTextures.IndexOfByPredicate([RuntimeVirtualTextureId] (FRuntimeVirtualTextureSceneProxy const* SceneProxy)
 				{
-					SceneIndex = Scene->GetRuntimeVirtualTextureSceneIndex(InComponent->SceneProxy->ProducerId);
-				}
+					return SceneProxy->RuntimeVirtualTextureId == RuntimeVirtualTextureId;
+				});
 			}
 		});
 		FlushRenderingCommands();

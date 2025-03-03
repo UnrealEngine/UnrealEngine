@@ -17,7 +17,7 @@ class FRuntimeVirtualTextureFinalizer : public IVirtualTextureFinalizer
 public:
 	FRuntimeVirtualTextureFinalizer(
 		FVTProducerDescription const& InDesc, 
-		uint32 InProducerId, 
+		int32 InRuntimeVirtualTextureId,
 		ERuntimeVirtualTextureMaterialType InMaterialType, 
 		bool InClearTextures, 
 		FSceneInterface* InScene, 
@@ -38,9 +38,6 @@ public:
 	/** Returns false if we don't yet have everything we need to render a VT page. */
 	bool IsReady();
 
-	/** Does some one time work at the first call to set up the Producer */
-	void InitProducer(const FVirtualTextureProducerHandle& ProducerHandle);
-
 	/** Add a tile to the finalize queue. */
 	void AddTile(FTileEntry& Tile);
 
@@ -51,10 +48,8 @@ public:
 private:
 	/** Description of our virtual texture. */
 	const FVTProducerDescription Desc;
-	/** Producer index used once to build the RuntimeVirtualTextureMask for any rendering. */
-	uint32 ProducerId;
-	/** The mask of runtime virtual textures in the scene that we should render to. */
-	uint32 RuntimeVirtualTextureMask;
+	/** Object ID of our virtual texture. */
+	int32 RuntimeVirtualTextureId;
 	/** Contents of virtual texture layer stack. */
 	ERuntimeVirtualTextureMaterialType MaterialType;
 	/** Clear before render flag. */
@@ -78,7 +73,7 @@ public:
 	UE_DEPRECATED(5.6, "Use constructor that takes InCustomMaterialData.")
 	RENDERER_API FRuntimeVirtualTextureProducer(
 		FVTProducerDescription const& InDesc, 
-		uint32 InProducerId, 
+		int32 InRuntimeVirtualTextureId,
 		ERuntimeVirtualTextureMaterialType InMaterialType, 
 		bool InClearTextures, 
 		FSceneInterface* InScene, 
@@ -87,7 +82,7 @@ public:
 
 	RENDERER_API FRuntimeVirtualTextureProducer(
 		FVTProducerDescription const& InDesc,
-		uint32 InProducerId,
+		int32 InRuntimeVirtualTextureId,
 		ERuntimeVirtualTextureMaterialType InMaterialType,
 		bool InClearTextures,
 		FSceneInterface* InScene,

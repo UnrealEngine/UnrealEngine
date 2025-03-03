@@ -6,12 +6,8 @@
 #include "VT/RuntimeVirtualTextureEnum.h"
 #include "RHIAccess.h"
 
-class FRHICommandListImmediate;
 class FRHITexture;
-class FRHIUnorderedAccessView;
 class FRDGBuilder;
-class FRDGTexture;
-class FRDGTextureUAV;
 class FScene;
 class FSceneInterface;
 struct IPooledRenderTarget;
@@ -19,15 +15,6 @@ class URuntimeVirtualTextureComponent;
 
 namespace RuntimeVirtualTexture
 {
-#if WITH_EDITOR
-	/**
-	 * Get the scene index of the FRuntimeVirtualTextureSceneProxy associated with a URuntimeVirtualTextureComponent.
-	 * This is needed when rendering runtime virtual texture pages in alternative contexts such as when building previews etc.
-	 * This function is slow because it needs to flush render commands.
-	 */
-	RENDERER_API uint32 GetRuntimeVirtualTextureSceneIndex_GameThread(URuntimeVirtualTextureComponent* InComponent);
-#endif
-
 	/** Enum for our maximum RenderPages() batch size. */
 	enum { EMaxRenderPageBatch = 8 };
 
@@ -62,7 +49,9 @@ namespace RuntimeVirtualTexture
 	{
 		/** Scene to use when rendering the batch. */
 		FScene* Scene;
-		/** Mask created from the target runtime virtual texture's index within the scene. */
+		/** Unique object ID of the runtime virtual texture that we are rendering. */
+		int32 RuntimeVirtualTextureId;
+		UE_DEPRECATED(5.6, "Use RuntimeVirtualTextureId instead.")
 		uint32 RuntimeVirtualTextureMask;
 		/** Virtual texture UV space to world space transform. */
 		FTransform UVToWorld;
@@ -101,4 +90,9 @@ namespace RuntimeVirtualTexture
 	 * Performs the required scene rendering setup such that it can be called from a render thread task.
 	 */
 	RENDERER_API void RenderPagesStandAlone(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc);
+
+#if WITH_EDITOR
+	UE_DEPRECATED(5.6, "Use RuntimeVirtualTextureId everywhere that you would previously use a SceneIndex.")
+	RENDERER_API uint32 GetRuntimeVirtualTextureSceneIndex_GameThread(URuntimeVirtualTextureComponent* InComponent);
+#endif
 }

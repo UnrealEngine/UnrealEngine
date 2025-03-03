@@ -517,6 +517,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,	bSkinnedMesh(false)
 ,	bIsFirstPerson(InProxyDesc.bIsFirstPerson)
 ,	bIsFirstPersonWorldSpaceRepresentation(InProxyDesc.bIsFirstPersonWorldSpaceRepresentation)
+,	bSupportsRuntimeVirtualTexture(false)
 ,	bUseAsOccluder(InProxyDesc.bUseAsOccluder)
 ,	bSelectable(InProxyDesc.bSelectable)
 ,	bHasPerInstanceHitProxies(InProxyDesc.bHasPerInstanceHitProxies)
@@ -631,12 +632,12 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 	// Setup the runtime virtual texture information
 	if (UseVirtualTexturing(GetScene().GetShaderPlatform()))
 	{
-		for (URuntimeVirtualTexture* VirtualTexture : InProxyDesc.GetRuntimeVirtualTextures())
+		for (URuntimeVirtualTexture* RuntimeVirtualTexture : InProxyDesc.GetRuntimeVirtualTextures())
 		{
-			if (VirtualTexture != nullptr)
+			if (RuntimeVirtualTexture != nullptr)
 			{
-				RuntimeVirtualTextures.Add(VirtualTexture);
-				RuntimeVirtualTextureMaterialTypes.AddUnique(VirtualTexture->GetMaterialType());
+				RuntimeVirtualTextures.Add(RuntimeVirtualTexture->GetUniqueID());
+				RuntimeVirtualTextureMaterialTypes.AddUnique(RuntimeVirtualTexture->GetMaterialType());
 			}
 		}
 	}
@@ -1264,8 +1265,7 @@ void FPrimitiveSceneProxy::SetDrawDistance_RenderThread(float InMinDrawDistance,
 	MinDrawDistance = InMinDrawDistance;
 	MaxDrawDistance = InMaxDrawDistance > 0.0f ? InMaxDrawDistance : FLT_MAX;
 	// Modify max draw distance for main pass if we are using virtual texturing
-	const bool bUseVirtualTexture = RuntimeVirtualTextures.Num() > 0;
-	if (bUseVirtualTexture && InVirtualTextureMaxDrawDistance > 0.f)
+	if (WritesVirtualTexture() && InVirtualTextureMaxDrawDistance > 0.f)
 	{
 		MaxDrawDistance = FMath::Min(MaxDrawDistance, InVirtualTextureMaxDrawDistance);
 	}
@@ -1394,7 +1394,7 @@ void FPrimitiveSceneProxy::SetupInstanceSceneDataBuffers(const FInstanceSceneDat
 	InstanceSceneDataBuffersInternal = InInstanceSceneDataBuffers;
 }
 
-bool FPrimitiveSceneProxy::DrawInVirtualTextureOnly(bool bEditor) const
+bool FPrimitiveSceneProxy::DrawInRuntimeVirtualTextureOnly(bool bEditor) const
 {
 	if (bVirtualTextureMainPassDrawAlways)
 	{
@@ -1404,12 +1404,11 @@ bool FPrimitiveSceneProxy::DrawInVirtualTextureOnly(bool bEditor) const
 	{
 		return true;
 	}
-	// Conditional path tests the flags stored on scene virtual texture.
-	uint8 bHideMaskEditor, bHideMaskGame;
-	Scene->GetRuntimeVirtualTextureHidePrimitiveMask(bHideMaskEditor, bHideMaskGame);
-	const uint8 bHideMask = bEditor ? bHideMaskEditor : bHideMaskGame;
-	const uint8 RuntimeVirtualTextureMask = GetPrimitiveSceneInfo()->GetRuntimeVirtualTextureFlags().RuntimeVirtualTextureMask;
-	return (RuntimeVirtualTextureMask & bHideMask) != 0;
+	// Conditional path tests against the collected flags from all runtime virtual textures in the scene.
+ 	uint8 bHideMaskEditor, bHideMaskGame;
+ 	Scene->GetRuntimeVirtualTextureHidePrimitiveMask(bHideMaskEditor, bHideMaskGame);
+ 	const uint8 bHideMask = bEditor ? bHideMaskEditor : bHideMaskGame;
+ 	return bHideMask != 0;
 }
 
 void FPrimitiveSceneProxy::EnableGPUSceneSupportFlags()
@@ -1630,7 +1629,7 @@ bool FPrimitiveSceneProxy::IsShown(const FSceneView* View) const
 			return false;
 		}
 
-		if (DrawInVirtualTextureOnly(true) && !View->bIsVirtualTexture && !View->Family->EngineShowFlags.VirtualTexturePrimitives && !IsSelected())
+		if (DrawInRuntimeVirtualTextureOnly(true) && !View->bIsVirtualTexture && !View->Family->EngineShowFlags.VirtualTexturePrimitives && !IsSelected())
 		{
 			return false;
 		}
@@ -1648,7 +1647,7 @@ bool FPrimitiveSceneProxy::IsShown(const FSceneView* View) const
 			return false;
 		}
 
-		if (DrawInVirtualTextureOnly(false) && !View->bIsVirtualTexture)
+		if (DrawInRuntimeVirtualTextureOnly(false) && !View->bIsVirtualTexture)
 		{
 			return false;
 		}
@@ -1730,7 +1729,7 @@ bool FPrimitiveSceneProxy::IsShadowCast(const FSceneView* View) const
 			return false;
 		}
 
-		if (DrawInVirtualTextureOnly(View->Family->EngineShowFlags.Editor) && !View->bIsVirtualTexture)
+		if (DrawInRuntimeVirtualTextureOnly(View->Family->EngineShowFlags.Editor) && !View->bIsVirtualTexture)
 		{
 			return false;
 		}

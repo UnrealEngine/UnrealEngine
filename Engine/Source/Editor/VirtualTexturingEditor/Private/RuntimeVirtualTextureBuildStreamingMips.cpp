@@ -175,10 +175,10 @@ namespace RuntimeVirtualTexture
 		}
 
 		URuntimeVirtualTexture* RuntimeVirtualTexture = InComponent->GetVirtualTexture();
+		const int32 RuntimeVirtualTextureId = RuntimeVirtualTexture->GetUniqueID();
 		FSceneInterface* Scene = InComponent->GetScene();
 		checkf(Scene != nullptr, TEXT("Trying to build streaming mips for a component (from actor %s) that doesn't have a valid scene"), *InComponent->GetOwner()->GetActorNameOrLabel());
 
-		const uint32 VirtualTextureSceneIndex = RuntimeVirtualTexture::GetRuntimeVirtualTextureSceneIndex_GameThread(InComponent);
 		const FTransform Transform = InComponent->GetComponentTransform();
 		const FBox Bounds = InComponent->Bounds.GetBox();
 		const FVector4f CustomMaterialData = InComponent->GetCustomMaterialData();
@@ -248,7 +248,7 @@ namespace RuntimeVirtualTexture
 				IStreamingManager::Get().StreamAllResources(0);
 
 				ENQUEUE_RENDER_COMMAND(BakeStreamingTextureTileCommand)([
-					Scene, VirtualTextureSceneIndex, 
+					Scene, RuntimeVirtualTextureId, 
 					&RenderTileResources,
 					MaterialType, NumLayers,
 					Transform, Bounds, UVRange,
@@ -267,7 +267,7 @@ namespace RuntimeVirtualTexture
 
 						RuntimeVirtualTexture::FRenderPageBatchDesc Desc;
 						Desc.Scene = Scene->GetRenderScene();
-						Desc.RuntimeVirtualTextureMask = 1 << VirtualTextureSceneIndex;
+						Desc.RuntimeVirtualTextureId = RuntimeVirtualTextureId;
 						Desc.UVToWorld = Transform;
 						Desc.WorldBounds = Bounds;
 						Desc.MaterialType = MaterialType;

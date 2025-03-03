@@ -16,14 +16,7 @@
 
 #define LOCTEXT_NAMESPACE "VirtualTexture"
 
-int32 FRuntimeVirtualTextureSceneProxy::ProducerIdGenerator = 1;
-
 FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtualTextureComponent* InComponent)
-	: SceneIndex(0)
-	, ProducerId(0)
-	, VirtualTexture(nullptr)
-	, bHidePrimitivesInEditor(false)
-	, bHidePrimitivesInGame(false)
 {
 	// Evaluate the flags used to hide primitives writing to this virtual texture.
 	InComponent->GetHidePrimitiveSettings(bHidePrimitivesInEditor, bHidePrimitivesInGame);
@@ -32,14 +25,12 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 	{
 		if (InComponent->IsEnabledInScene())
 		{
-			// We store a ProducerId here so that we will be able to find our SceneIndex from the Producer during rendering.
-			// We will need the SceneIndex to determine which primitives should render to this Producer.
-			ProducerId = ProducerIdGenerator++;
-
 			URuntimeVirtualTexture::FInitSettings InitSettings;
 			InitSettings.TileCountBias = InComponent->IsScalable() ? VirtualTextureScalability::GetRuntimeVirtualTextureSizeBias(InComponent->GetScalabilityGroup()) : 0;
 
 			VirtualTexture = InComponent->GetVirtualTexture();
+			RuntimeVirtualTextureId = VirtualTexture->GetUniqueID();
+
 			Transform = InComponent->GetComponentTransform();
 			const FBox Bounds = InComponent->Bounds.GetBox();
 			const FVector4f CustomMaterialData = InComponent->GetCustomMaterialData();
@@ -85,7 +76,7 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 			if (StreamingTexture == nullptr)
 			{
 				// Create the runtime virtual texture producer.
-				Producer = new FRuntimeVirtualTextureProducer(ProducerDesc, ProducerId, MaterialType, bClearTextures, SceneInterface, Transform, Bounds, CustomMaterialData);
+				Producer = new FRuntimeVirtualTextureProducer(ProducerDesc, RuntimeVirtualTextureId, MaterialType, bClearTextures, SceneInterface, Transform, Bounds, CustomMaterialData);
 
 				// We only need to dirty flush up to the producer description MaxLevel which accounts for the RemoveLowMips
 				MaxDirtyLevel = ProducerDesc.MaxLevel;
@@ -112,7 +103,7 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 				}
 
 				// Create the runtime virtual texture producer.
-				Producer = new FRuntimeVirtualTextureProducer(ProducerDesc, ProducerId, MaterialType, bClearTextures, SceneInterface, Transform, Bounds, CustomMaterialData);
+				Producer = new FRuntimeVirtualTextureProducer(ProducerDesc, RuntimeVirtualTextureId, MaterialType, bClearTextures, SceneInterface, Transform, Bounds, CustomMaterialData);
 
 				// Bind the runtime virtual texture producer to the streaming producer.
 				const int32 NumLevels = (int32)FMath::CeilLogTwo(FMath::Max(ProducerDesc.BlockWidthInTiles, ProducerDesc.BlockHeightInTiles));

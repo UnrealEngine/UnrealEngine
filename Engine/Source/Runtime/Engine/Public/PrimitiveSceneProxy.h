@@ -688,6 +688,7 @@ public:
 	inline int32 GetVirtualTextureLodBias() const { return VirtualTextureLodBias; }
 	inline int32 GetVirtualTextureCullMips() const { return VirtualTextureCullMips; }
 	inline int32 GetVirtualTextureMinCoverage() const {	return VirtualTextureMinCoverage; }
+	inline const TArray<int32>& GetRuntimeVirtualTextureIds() const { return RuntimeVirtualTextures; }
 
 	inline bool IsMovable() const 
 	{ 
@@ -741,8 +742,9 @@ public:
 	inline bool CastsStaticShadow() const { return bCastStaticShadow; }
 	inline bool CastsDynamicShadow() const { return bCastDynamicShadow; }
 	inline bool IsEmissiveLightSource() const { return bEmissiveLightSource; }
-	inline bool WritesVirtualTexture() const{ return RuntimeVirtualTextures.Num() > 0; }
-	inline bool WritesVirtualTexture(URuntimeVirtualTexture* VirtualTexture) const { return RuntimeVirtualTextures.Find(VirtualTexture) != INDEX_NONE; }
+	inline bool WritesVirtualTexture() const{ return bSupportsRuntimeVirtualTexture && RuntimeVirtualTextures.Num() > 0; }
+	UE_DEPRECATED(5.6, "Use GetRuntimeVirtualTextureIds() instead.")
+	inline bool WritesVirtualTexture(URuntimeVirtualTexture* VirtualTexture) const { return false; }
 	inline bool AffectsDynamicIndirectLighting() const { return bAffectDynamicIndirectLighting; }
 	inline bool AffectsDistanceFieldLighting() const { return bAffectDistanceFieldLighting; }
 	inline bool AffectsIndirectLightingWhileHidden() const { return bAffectIndirectLightingWhileHidden; }
@@ -1157,10 +1159,10 @@ protected:
 	ENGINE_API void UpdateVisibleInLumenScene();
 
 	/** Returns true if a primitive can never be rendered outside of a runtime virtual texture. */
-	bool IsVirtualTextureOnly() const { return bVirtualTextureMainPassDrawNever; }
+	bool IsRuntimeVirtualTextureOnly() const { return bVirtualTextureMainPassDrawNever; }
 
 	/** Returns true if a primitive should currently be hidden because it is drawn only to the runtime virtual texture. The result can depend on the current scene state. */
-	bool DrawInVirtualTextureOnly(bool bEditor) const;
+	bool DrawInRuntimeVirtualTextureOnly(bool bEditor) const;
 
 	/** Allow subclasses to override the primitive name. Used primarily by BSP. */
 	void OverrideOwnerName(FName InOwnerName)
@@ -1489,6 +1491,9 @@ protected:
 
 	/** If this is True, this primitive represents another first person primitive in world space. Mutually exclusive with bIsFirstPerson. */
 	uint8 bIsFirstPersonWorldSpaceRepresentation : 1;
+
+	/** This is only set true by the constructors of proxy types which support writing to runtime virtual texture. */
+	uint8 bSupportsRuntimeVirtualTexture : 1;
 	
 private:
 
@@ -1565,8 +1570,8 @@ protected:
 
 	FVector2f MinMaxMaterialDisplacement;
 
-	/** Array of runtime virtual textures that this proxy should render to. */
-	TArray<URuntimeVirtualTexture*> RuntimeVirtualTextures;
+	/** Array of runtime virtual textures unique ids that this proxy should render to. */
+	TArray<int32> RuntimeVirtualTextures;
 	/** Set of unique runtime virtual texture material types referenced by RuntimeVirtualTextures. */
 	TArray<ERuntimeVirtualTextureMaterialType> RuntimeVirtualTextureMaterialTypes;
 

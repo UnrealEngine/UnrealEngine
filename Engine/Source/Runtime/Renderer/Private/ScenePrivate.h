@@ -2955,10 +2955,6 @@ public:
 	TScenePrimitiveArray<FBoxSphereBounds> PrimitiveOcclusionBounds;
 	/** Packed array of primitive components associated with the primitive. */
 	TArray<FPrimitiveComponentId> PrimitiveComponentIds;
-	/** Packed array of runtime virtual texture flags. */
-	TArray<FPrimitiveVirtualTextureFlags> PrimitiveVirtualTextureFlags;
-	/** Packed array of runtime virtual texture lod info. */
-	TArray<FPrimitiveVirtualTextureLodInfo> PrimitiveVirtualTextureLod;
 #if RHI_RAYTRACING
 	/** Packed array of ray tracing primitive caching flags*/
 	TArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;
@@ -3255,6 +3251,10 @@ public:
 	/** Whether this is an editor scene. */
 	bool bIsEditorScene;
 
+	/** Determines whether primitives that draw to a runtime virtual texture should also be drawn in the main pass. */
+	bool bRuntimeVirtualTexturePrimitiveHideEditor;
+	bool bRuntimeVirtualTexturePrimitiveHideGame;
+
 	/** Set by the rendering thread to signal to the game thread that the scene needs a static lighting build. */
 	volatile mutable int32 NumUncachedStaticLightingInteractions;
 
@@ -3286,10 +3286,6 @@ public:
 	FSubstrateSceneData SubstrateSceneData;
 
 	LightFunctionAtlas::FLightFunctionAtlasSceneData LightFunctionAtlasSceneData;
-
-	/** Mask used to determine whether primitives that draw to a runtime virtual texture should also be drawn in the main pass. */
-	uint8 RuntimeVirtualTexturePrimitiveHideMaskEditor;
-	uint8 RuntimeVirtualTexturePrimitiveHideMaskGame;
 
 	float DefaultMaxDistanceFieldOcclusionDistance;
 
@@ -3667,9 +3663,6 @@ public:
 		return PrimitiveComponentIds;
 	}
 
-	/** Get the scene index of the FRuntimeVirtualTextureSceneProxy associated with the producer. */
-	uint32 GetRuntimeVirtualTextureSceneIndex(uint32 ProducerId);
-
 	/** Flush any dirty runtime virtual texture pages */
 	void FlushDirtyRuntimeVirtualTextures();
 
@@ -3951,15 +3944,6 @@ private:
 
 	/** Updates all static draw lists. */
 	void UpdateStaticDrawLists_RenderThread(FRHICommandListImmediate& RHICmdList);
-
-	/** Add a runtime virtual texture proxy to the scene. Called in the rendering thread by AddRuntimeVirtualTexture. */
-	void AddRuntimeVirtualTexture_RenderThread(FRuntimeVirtualTextureSceneProxy* SceneProxy);
-	/** Update a runtime virtual texture proxy to the scene. Called in the rendering thread by AddRuntimeVirtualTexture. */
-	void UpdateRuntimeVirtualTexture_RenderThread(FRuntimeVirtualTextureSceneProxy* SceneProxy, FRuntimeVirtualTextureSceneProxy* SceneProxyToReplace);
-	/** Remove a runtime virtual texture proxy from the scene. Called in the rendering thread by RemoveRuntimeVirtualTexture. */
-	void RemoveRuntimeVirtualTexture_RenderThread(FRuntimeVirtualTextureSceneProxy* SceneProxy);
-	/** Update the scene primitive data after completing operations that add or remove runtime virtual textures. This can be slow and should be called rarely. */
-	void UpdateRuntimeVirtualTextureForAllPrimitives_RenderThread();
 
 	/**
 	 * Shifts scene data by provided delta
