@@ -179,6 +179,9 @@ struct DATAVALIDATION_API FValidateAssetsSettings
 	 */
 	TOptional<EMessageSeverity::Type> ShowMessageLogSeverity;
 
+	/** The name of the message log to use for warnings/errors/etc */
+	FName MessageLogName;
+
 	/** Title of message log page to use for warnings/errors/etc */
 	FText MessageLogPageTitle;
 
