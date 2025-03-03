@@ -23,9 +23,24 @@
 
 ULiveLinkUAssetRecording::~ULiveLinkUAssetRecording()
 {
-	if (!IsTemplate() && !IsEngineExitRequested())
+	if (!IsTemplate())
 	{
-		UnloadRecordingData();
+		if (!IsEngineExitRequested())
+		{
+			UnloadRecordingData();
+		}
+		else
+		{
+			bCancelStream = true;
+			if (AsyncStreamTask.IsValid())
+			{
+				if (!AsyncStreamTask->Cancel())
+				{
+					AsyncStreamTask->EnsureCompletion();
+				}
+				AsyncStreamTask.Reset();
+			}
+		}
 	}
 }
 
