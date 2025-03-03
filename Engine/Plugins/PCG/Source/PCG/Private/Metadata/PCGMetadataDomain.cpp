@@ -564,7 +564,7 @@ void FPCGMetadataDomain::RemoveAttributeInternal(FName AttributeName)
 
 void FPCGMetadataDomain::SetLastCachedSelectorOnOwner(FName AttributeName)
 {
-	TopMetadata->SetLastCachedSelectorOnOwner(AttributeName);
+	TopMetadata->SetLastCachedSelectorOnOwner(AttributeName, DomainID);
 }
 
 FPCGMetadataAttributeBase* FPCGMetadataDomain::GetMutableAttribute(FName AttributeName)

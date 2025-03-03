@@ -19,6 +19,12 @@
 
 #define LOCTEXT_NAMESPACE "PCGSplineData"
 
+UPCGSplineData::UPCGSplineData()
+{
+	check(Metadata);
+	Metadata->SetupDomain(PCGMetadataDomainID::Elements, /*bIsDefault=*/false);
+}
+
 void UPCGSplineData::Initialize(const USplineComponent* InSpline)
 {
 	check(InSpline);
@@ -94,6 +100,33 @@ void UPCGSplineData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	Ar << ClassName;
 
 	Ar << SplineStruct;
+}
+
+FPCGMetadataDomainID UPCGSplineData::GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const
+{
+	const FName DomainName = InSelector.GetDomainName();
+
+	if (DomainName == PCGSplineData::ControlPointDomainName)
+	{
+		return PCGMetadataDomainID::Elements;
+	}
+	else
+	{
+		return Super::GetMetadataDomainIDFromSelector(InSelector);
+	}
+}
+
+bool UPCGSplineData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const
+{
+	if (InDomainID == PCGMetadataDomainID::Elements)
+	{
+		InOutSelector.SetDomainName(PCGSplineData::ControlPointDomainName);
+		return true;
+	}
+	else
+	{
+		return Super::SetDomainFromDomainID(InDomainID, InOutSelector);
+	}
 }
 
 FTransform UPCGSplineData::GetTransform() const

@@ -1076,6 +1076,33 @@ bool UPCGBasePointData::ProjectPoint(const FTransform& InTransform, const FBox& 
 	return ProjectPoint(InTransform, InBounds, InParams, OutPoint, OutMetadata, true);
 }
 
+FPCGMetadataDomainID UPCGBasePointData::GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const
+{
+	const FName DomainName = InSelector.GetDomainName();
+
+	if (DomainName == PCGPointDataConstants::ElementsDomainName)
+	{
+		return PCGMetadataDomainID::Elements;
+	}
+	else
+	{
+		return Super::GetMetadataDomainIDFromSelector(InSelector);
+	}
+}
+
+bool UPCGBasePointData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const
+{
+	if (InDomainID == PCGMetadataDomainID::Elements)
+	{
+		InOutSelector.SetDomainName(PCGPointDataConstants::ElementsDomainName);
+		return true;
+	}
+	else
+	{
+		return Super::SetDomainFromDomainID(InDomainID, InOutSelector);
+	}
+}
+
 bool UPCGBasePointData::ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, bool bUseBounds) const
 {
 	//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBasePointData::ProjectPoint);

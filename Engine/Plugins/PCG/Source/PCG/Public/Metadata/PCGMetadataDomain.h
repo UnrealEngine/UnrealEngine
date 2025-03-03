@@ -229,6 +229,8 @@ public:
 	/** Computes Crc from all attributes & keys from outer's data. */
 	void AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool bFullDataCrc) const;
 
+	FPCGMetadataDomainID GetDomainID() const { return DomainID; }
+
 protected:
 	FPCGMetadataAttributeBase* CopyAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues);
 

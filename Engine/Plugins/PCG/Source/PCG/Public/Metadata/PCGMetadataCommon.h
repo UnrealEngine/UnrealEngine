@@ -54,6 +54,9 @@ enum class EPCGMetadataDomainFlag : uint8
 
 	/** Metadata on elements like points on point data and entries on param data. */
 	Elements = 2,
+	
+	/** For invalid domain. */
+	Invalid = 254,
 
 	/** For data that can have more domains. */
 	Custom = 255
@@ -97,6 +100,7 @@ struct FPCGMetadataDomainID
 	}
 
 	bool IsDefault() const { return Flag == EPCGMetadataDomainFlag::Default; }
+	bool IsValid() const { return Flag != EPCGMetadataDomainFlag::Invalid; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	EPCGMetadataDomainFlag Flag = EPCGMetadataDomainFlag::Default;
@@ -113,6 +117,7 @@ namespace PCGMetadataDomainID
 	static const FPCGMetadataDomainID Default{EPCGMetadataDomainFlag::Default, -1, TEXT("Default")};
 	static const FPCGMetadataDomainID Elements{EPCGMetadataDomainFlag::Elements, -1, TEXT("Elements")};
 	static const FPCGMetadataDomainID Data{EPCGMetadataDomainFlag::Data, -1, TEXT("Data")};
+	static const FPCGMetadataDomainID Invalid{EPCGMetadataDomainFlag::Invalid, -1, TEXT("Invalid")};
 }
 
 USTRUCT(BlueprintType)

@@ -7,6 +7,11 @@
 
 #include "PCGParamData.generated.h"
 
+namespace PCGParamDataConstants
+{
+	const FName ElementsDomainName = "Elements";
+}
+
 /**
 * Class to hold execution parameters that will be consumed in nodes of the graph
 */
@@ -31,6 +36,8 @@ public:
 
 	virtual FPCGMetadataDomainID GetDefaultMetadataDomainID() const override { return PCGMetadataDomainID::Elements; }
 	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const override { return {PCGMetadataDomainID::Data, PCGMetadataDomainID::Elements}; }
+	virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const override;
+	virtual FPCGMetadataDomainID GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const override;
 
 	/** Returns the entry for the given name */
 	UFUNCTION(BlueprintCallable, Category = Params)

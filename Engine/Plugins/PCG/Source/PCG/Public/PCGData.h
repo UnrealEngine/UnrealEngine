@@ -32,6 +32,11 @@ enum class EPCGDataUsage : uint8
 };
 ENUM_CLASS_FLAGS(EPCGDataUsage);
 
+namespace PCGDataConstants
+{
+	const FName GlobalDomainName = "Global";
+}
+
 /**
 * Base class for any "data" class in the PCG framework.
 * This is an intentionally vague base class so we can have the required
@@ -73,8 +78,13 @@ public:
 	/** CRC for this object instance. */
 	mutable FPCGCrc Crc;
 
+	/** Returns true if the data has a cached last selector. Used to know how to convert `@Last` in an attribute selector. */
 	virtual bool HasCachedLastSelector() const { return false; }
+
+	/** Returns the cached last selector. Used to know how to convert `@Last` in an attribute selector. */
 	virtual FPCGAttributePropertyInputSelector GetCachedLastSelector() const { return FPCGAttributePropertyInputSelector{}; }
+
+	/** Set the last selector used to modify an attribute. */
 	virtual void SetLastSelector(const FPCGAttributePropertySelector& InSelector) {};
 
 	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
@@ -96,8 +106,21 @@ public:
 	virtual UPCGMetadata* MutableMetadata() { return Metadata; }
 
 	virtual void Flatten();
+
+	/** Returns the default domain for this data. Any data that has other default domain should override this method. */
 	virtual FPCGMetadataDomainID GetDefaultMetadataDomainID() const { return PCGMetadataDomainID::Data; }
+
+	/** Returns all the supported domain for this data. Any data that has more than one domain should override this method. */
 	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const { return {PCGMetadataDomainID::Data}; }
+
+	/** Returns true if the domain is supported by this data's metadata. */
+	bool IsSupportedMetadataDomainID(const FPCGMetadataDomainID& InDomainID) const;
+
+	/** Return the associated domain ID for a given domain name in the selector. Must return "Invalid" if it is not supported. Each data is responsible to override this for every supported domain.*/
+	virtual FPCGMetadataDomainID GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const;
+
+	/** Write the domain name into the selector associated with this domain ID. Each data is responsible to override this for every supported domain. */
+	virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const;
 
 	// Not accessible through blueprint to make sure the constness is preserved.
 	UPROPERTY()

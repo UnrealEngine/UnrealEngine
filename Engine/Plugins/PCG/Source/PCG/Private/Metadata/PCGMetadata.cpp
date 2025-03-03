@@ -144,10 +144,22 @@ FPCGMetadataDomain* UPCGMetadata::GetMetadataDomain(const FPCGMetadataDomainID& 
 	return FindOrCreateMetadataDomain(InMetadataDomainID);
 }
 
+FPCGMetadataDomain* UPCGMetadata::GetMetadataDomainFromSelector(const FPCGAttributePropertySelector& InSelector)
+{
+	const UPCGData* OwnerData = Cast<UPCGData>(GetOuter());
+	return OwnerData ? GetMetadataDomain(OwnerData->GetMetadataDomainIDFromSelector(InSelector)) : nullptr;
+}
+
 const FPCGMetadataDomain* UPCGMetadata::GetConstMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID) const
 {
 	const TSharedPtr<FPCGMetadataDomain>* FoundMetadataDomain = MetadataDomains.Find(InMetadataDomainID);
 	return FoundMetadataDomain ? FoundMetadataDomain->Get() : nullptr;
+}
+
+const FPCGMetadataDomain* UPCGMetadata::GetConstMetadataDomainFromSelector(const FPCGAttributePropertySelector& InSelector) const
+{
+	const UPCGData* OwnerData = Cast<UPCGData>(GetOuter());
+	return OwnerData ? GetConstMetadataDomain(OwnerData->GetMetadataDomainIDFromSelector(InSelector)) : nullptr;
 }
 
 FPCGMetadataDomain* UPCGMetadata::FindOrCreateMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID)
@@ -1005,12 +1017,17 @@ void UPCGMetadata::AccumulatePointWeightedAttributes(const FPCGPoint& InPoint, c
 	AccumulateWeightedAttributes(InPoint.MetadataEntry, InMetadata, Weight, bSetNonInterpolableAttributes, OutPoint.MetadataEntry);
 }
 
-void UPCGMetadata::SetLastCachedSelectorOnOwner(FName AttributeName)
+void UPCGMetadata::SetLastCachedSelectorOnOwner(FName AttributeName, FPCGMetadataDomainID DomainID)
 {
 	if (UPCGData* OwnerData = Cast<UPCGData>(GetOuter()))
 	{
 		FPCGAttributePropertyInputSelector Selector;
 		Selector.SetAttributeName(AttributeName);
+		if (!DomainID.IsDefault() && DomainID != DefaultDomain)
+		{
+			OwnerData->SetDomainFromDomainID(DomainID, Selector);
+		}
+
 		OwnerData->SetLastSelector(Selector);
 	}
 }

@@ -32,7 +32,14 @@ namespace PCGAttributeAccessorFactory
 		}
 		else if (InSelector.GetSelection() == EPCGAttributePropertySelection::Attribute)
 		{
-			UPCGMetadata* Metadata = InData->MutableMetadata();
+			const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
+			if (!DomainID.IsValid())
+			{
+				PCGLog::Metadata::LogInvalidMetadataDomain(InSelector);
+				return TUniquePtr<IPCGAttributeAccessor>();
+			}
+
+			FPCGMetadataDomain* Metadata = InData->MutableMetadata()->GetMetadataDomain(DomainID);
 			FPCGMetadataAttributeBase* Attribute = Metadata ? Metadata->GetMutableAttribute(InSelector.GetAttributeName()) : nullptr;
 		
 			Accessor = PCGAttributeAccessorHelpers::CreateAccessor(Attribute, Metadata, bQuiet);
@@ -62,7 +69,14 @@ namespace PCGAttributeAccessorFactory
 		}
 		else if (InSelector.GetSelection() == EPCGAttributePropertySelection::Attribute)
 		{
-			const UPCGMetadata* Metadata = InData->ConstMetadata();
+			const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
+			if (!DomainID.IsValid())
+			{
+				PCGLog::Metadata::LogInvalidMetadataDomain(InSelector);
+				return TUniquePtr<IPCGAttributeAccessor>();
+			}
+
+			const FPCGMetadataDomain* Metadata = InData->ConstMetadata()->GetConstMetadataDomain(DomainID);
 			const FPCGMetadataAttributeBase* Attribute = Metadata ? Metadata->GetConstAttribute(InSelector.GetAttributeName()) : nullptr;
 		
 			Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Attribute, Metadata, bQuiet);
@@ -73,23 +87,29 @@ namespace PCGAttributeAccessorFactory
 	
 	TUniquePtr<IPCGAttributeAccessorKeys> CreateDefaultAccessorKeys(UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet)
 	{
-		UPCGMetadata* Metadata = InData->MutableMetadata();
+		const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
+		if (!DomainID.IsValid())
+		{
+			PCGLog::Metadata::LogInvalidMetadataDomain(InSelector);
+			return  TUniquePtr<IPCGAttributeAccessorKeys>();
+		}
+
+		FPCGMetadataDomain* Metadata = InData->MutableMetadata()->GetMetadataDomain(DomainID);
 		return Metadata ? MakeUnique<FPCGAttributeAccessorKeysEntries>(Metadata) : TUniquePtr<IPCGAttributeAccessorKeys>();
 	}
 	
 	TUniquePtr<const IPCGAttributeAccessorKeys> CreateDefaultConstAccessorKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet)
 	{
-		const UPCGMetadata* Metadata = InData->ConstMetadata();
-		return Metadata ? MakeUnique<const FPCGAttributeAccessorKeysEntries>(Metadata) : TUniquePtr<const IPCGAttributeAccessorKeys>();
-	}
-	
-	TUniquePtr<const IPCGAttributeAccessorKeys> CreateSpatialConstAccessorKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet)
-	{
-		// For const metadata, that is on SpatialData (not points), we allow for Default Value to support "data-wide" metadata
-		// It's only for spatial data and not Param data because for ParamData, GetNum on the keys should return the number of entries.
-		// If we have a default key, GetNum will return 1, while there is actually 0 values.
-		const UPCGMetadata* Metadata = InData->ConstMetadata();
-		return Metadata ? MakeUnique<const FPCGAttributeAccessorKeysEntries>(Metadata, /*bAddDefaultValueIfEmpty=*/true) : TUniquePtr<const IPCGAttributeAccessorKeys>();
+		const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
+		if (!DomainID.IsValid())
+		{
+			PCGLog::Metadata::LogInvalidMetadataDomain(InSelector);
+			return  TUniquePtr<IPCGAttributeAccessorKeys>();
+		}
+
+		const FPCGMetadataDomain* Metadata = InData->ConstMetadata()->GetConstMetadataDomain(DomainID);
+		const bool bAddDefaultValueIfEmpty = Metadata->GetDomainID() == PCGMetadataDomainID::Data;
+		return Metadata ? MakeUnique<const FPCGAttributeAccessorKeysEntries>(Metadata, /*bAddDefaultValueIfEmpty=*/bAddDefaultValueIfEmpty) : TUniquePtr<const IPCGAttributeAccessorKeys>();
 	}
 }
 
@@ -270,17 +290,10 @@ void FPCGAttributeAccessorFactory::RegisterDefaultMethods()
 		.CreateConstAccessorKeysFunc = PCGAttributeAccessorFactory::CreateDefaultConstAccessorKeys,
 	};
 
-	FPCGAttributeAccessorMethods SpatialMethods
-	{
-		.CreateConstAccessorKeysFunc = PCGAttributeAccessorFactory::CreateSpatialConstAccessorKeys,
-	};
-
 	RegisterMethods<UPCGData>(std::move(DefaultMethods));
-	RegisterMethods<UPCGSpatialData>(std::move(SpatialMethods));
 }
 
 void FPCGAttributeAccessorFactory::UnregisterDefaultMethods()
 {
-	UnregisterMethods<UPCGSpatialData>();
 	UnregisterMethods<UPCGData>();
 }

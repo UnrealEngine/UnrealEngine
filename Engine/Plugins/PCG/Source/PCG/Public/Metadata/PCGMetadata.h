@@ -393,9 +393,11 @@ public:
 
 	/** Expected to be used when metadata domains are already setup. */
 	FPCGMetadataDomain* GetMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID);
+	FPCGMetadataDomain* GetMetadataDomainFromSelector(const FPCGAttributePropertySelector& InSelector);
 	
 	/** Expected to be used when metadata domain are already setup. */
 	const FPCGMetadataDomain* GetConstMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID) const;
+	const FPCGMetadataDomain* GetConstMetadataDomainFromSelector(const FPCGAttributePropertySelector& InSelector) const;
 
 	FPCGMetadataDomain* GetDefaultMetadataDomain() { return GetMetadataDomain(PCGMetadataDomainID::Default); }
 	const FPCGMetadataDomain* GetConstDefaultMetadataDomain() const { return GetConstMetadataDomain(PCGMetadataDomainID::Default); }
@@ -426,7 +428,7 @@ protected:
 
 	bool ParentHasAttribute(FPCGAttributeIdentifier AttributeName) const;
 
-	void SetLastCachedSelectorOnOwner(FName AttributeName);
+	void SetLastCachedSelectorOnOwner(FName AttributeName, FPCGMetadataDomainID DomainID);
 
 	void SetupDomainsFromOtherMetadataIfNeeded(const UPCGMetadata* OtherMetadata);
 

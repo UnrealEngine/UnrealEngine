@@ -82,6 +82,46 @@ void UPCGData::ClearUsage(EPCGDataUsage InUsage) const
 	}
 }
 
+bool UPCGData::IsSupportedMetadataDomainID(const FPCGMetadataDomainID& InDomainID) const
+{
+	return InDomainID == PCGMetadataDomainID::Default || GetAllSupportedMetadataDomainIDs().Contains(InDomainID);
+}
+
+FPCGMetadataDomainID UPCGData::GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const
+{
+	const FName DomainName = InSelector.GetDomainName();
+	if (DomainName == NAME_None)
+	{
+		return PCGMetadataDomainID::Default;
+	}
+	else if (DomainName == PCGDataConstants::GlobalDomainName)
+	{
+		return PCGMetadataDomainID::Data;
+	}
+	else
+	{
+		return FPCGMetadataDomainID(EPCGMetadataDomainFlag::Invalid);
+	}
+}
+
+bool UPCGData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const
+{
+	if (InDomainID == PCGMetadataDomainID::Data)
+	{
+		InOutSelector.SetDomainName(PCGDataConstants::GlobalDomainName);
+		return true;
+	}
+	else if (InDomainID == PCGMetadataDomainID::Default)
+	{
+		InOutSelector.SetDomainName(NAME_None);
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
 FPCGCrc UPCGData::ComputeCrc(bool bFullDataCrc) const
 {
 	FArchiveCrc32 Ar;
