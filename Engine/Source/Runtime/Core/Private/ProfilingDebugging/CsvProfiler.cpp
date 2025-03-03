@@ -4410,7 +4410,10 @@ void FCsvProfiler::RecordCustomStat(const char * StatName, uint32 CategoryIndex,
 #if !CSV_PROFILER_MINIMAL
 	if (GCsvProfilerIsCapturing && GCsvCategoriesEnabled[CategoryIndex])
 	{
-		FCsvProfilerThreadData::Get().AddCustomStat(StatName, CategoryIndex, Value, CustomStatOp);
+		UE_AUTORTFM_OPEN
+		{
+			FCsvProfilerThreadData::Get().AddCustomStat(StatName, CategoryIndex, Value, CustomStatOp);
+		};
 	}
 #endif
 }
@@ -4428,8 +4431,11 @@ void FCsvProfiler::RecordCustomStat(const FName& StatName, uint32 CategoryIndex,
 #if !CSV_PROFILER_MINIMAL
 	if (GCsvProfilerIsCapturing && GCsvCategoriesEnabled[CategoryIndex])
 	{
-		ValidateFName(StatName);
-		FCsvProfilerThreadData::Get().AddCustomStat(StatName, CategoryIndex, Value, CustomStatOp);
+		UE_AUTORTFM_OPEN
+		{
+			ValidateFName(StatName);
+			FCsvProfilerThreadData::Get().AddCustomStat(StatName, CategoryIndex, Value, CustomStatOp);
+		};
 	}
 #endif
 }
@@ -4448,7 +4454,10 @@ void FCsvProfiler::RecordCustomStat(const char * StatName, uint32 CategoryIndex,
 #if !CSV_PROFILER_MINIMAL
 	if (GCsvProfilerIsCapturing && GCsvCategoriesEnabled[CategoryIndex])
 	{
-		FCsvProfilerThreadData::Get().AddCustomStat(StatName, CategoryIndex, Value, CustomStatOp);
+		UE_AUTORTFM_OPEN
+		{
+			FCsvProfilerThreadData::Get().AddCustomStat(StatName, CategoryIndex, Value, CustomStatOp);
+		};
 	}
 #endif
 }
@@ -4458,8 +4467,11 @@ void FCsvProfiler::RecordCustomStat(const FName& StatName, uint32 CategoryIndex,
 #if !CSV_PROFILER_MINIMAL
 	if (GCsvProfilerIsCapturing && GCsvCategoriesEnabled[CategoryIndex])
 	{
-		ValidateFName(StatName);
-		FCsvProfilerThreadData::Get().AddCustomStat(StatName, CategoryIndex, Value, CustomStatOp);
+		UE_AUTORTFM_OPEN
+		{
+			ValidateFName(StatName);
+			FCsvProfilerThreadData::Get().AddCustomStat(StatName, CategoryIndex, Value, CustomStatOp);
+		};
 	}
 #endif
 }
