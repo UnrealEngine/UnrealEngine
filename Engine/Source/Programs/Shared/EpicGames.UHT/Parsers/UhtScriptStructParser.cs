@@ -110,9 +110,9 @@ namespace EpicGames.UHT.Parsers
 					topScope.TokenReader.Optional("final");
 
 					// Parse the inheritance
-					UhtParserHelpers.ParseInheritance(parentScope.HeaderParser, topScope.Session.Config!, out UhtToken superIdentifier, out List<UhtToken[]>? baseIdentifiers);
-					scriptStruct.SuperIdentifier = superIdentifier;
-					scriptStruct.BaseIdentifiers = baseIdentifiers;
+					UhtParserHelpers.ParseInheritance(parentScope.HeaderParser, topScope.Session.Config!, out UhtInheritance inheritance);
+					scriptStruct.SuperIdentifier = inheritance.SuperIdentifier;
+					scriptStruct.BaseIdentifiers = inheritance.BaseIdentifiers;
 
 					// Add the comments here for compatibility with old UHT
 					//COMPATIBILITY-TODO - Move this back to where the AddModuleRelativePathToMetaData is called.

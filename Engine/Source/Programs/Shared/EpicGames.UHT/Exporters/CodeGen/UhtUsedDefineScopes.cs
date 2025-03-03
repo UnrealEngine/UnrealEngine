@@ -216,6 +216,24 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		/// <summary>
+		/// Append multiple  for the given collection of scopes
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="instances">Defined scope instances</param>
+		/// <param name="defineScopeNames">Which set of scope names will be used</param>
+		/// <param name="appendAction">Action to invoke to append an instance</param>
+		/// <returns>String builder</returns>
+		public static StringBuilder AppendMultiScoped<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtDefineScopeNames defineScopeNames,
+			Action<StringBuilder, IEnumerable<T>> appendAction) where T : UhtType
+		{
+			foreach (UhtDefineScope defineScope in instances.EnumerateDefinedScopes())
+			{
+				AppendScoped(builder, defineScopeNames, defineScope, builder => appendAction(builder, instances.Instances.Where(x => x.DefineScope == defineScope)));
+			}
+			return builder;
+		}
+
+		/// <summary>
 		/// Append a macro scoped macro
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
@@ -273,7 +291,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <param name="macroSuffix">Macro being created</param>
 		/// <param name="appendAction">Action to invoke to append an instance</param>
 		/// <returns>String builder</returns>
-		public static StringBuilder AppendMultiMacros<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtDefineScopeNames defineScopeNames,
+		public static StringBuilder AppendMultiScopedMacros<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtDefineScopeNames defineScopeNames,
 			UhtHeaderCodeGenerator generator, UhtType outerType, string macroSuffix, Action<StringBuilder, IEnumerable<T>> appendAction) where T : UhtType
 		{
 			foreach (UhtDefineScope defineScope in instances.EnumerateDefinedScopes())

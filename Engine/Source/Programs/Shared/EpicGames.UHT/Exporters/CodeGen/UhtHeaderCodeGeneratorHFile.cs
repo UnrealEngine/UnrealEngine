@@ -939,7 +939,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				return builder;
 			}
 
-			return builder.AppendMultiMacros(autoGetterSetterProperties, UhtDefineScopeNames.Standard, this, classObj, AutoGettersSettersMacroSuffix,
+			return builder.AppendMultiScopedMacros(autoGetterSetterProperties, UhtDefineScopeNames.Standard, this, classObj, AutoGettersSettersMacroSuffix,
 				(builder, properties) =>
 				{
 					foreach (UhtProperty property in properties)
@@ -981,7 +981,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			AppendSparseStructDeclarations(builder, classObj, sparseScriptStructs);
 
-			builder.AppendMultiMacros(sparseProperties, UhtDefineScopeNames.Standard, this, classObj, SparseDataPropertyAccessorsMacroSuffix, 
+			builder.AppendMultiScopedMacros(sparseProperties, UhtDefineScopeNames.Standard, this, classObj, SparseDataPropertyAccessorsMacroSuffix, 
 				(builder, properties) =>
 				{
 					foreach (UhtProperty property in properties)
@@ -1031,7 +1031,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendRpcFunctions(StringBuilder builder, UhtClass classObj, bool usesLegacy, UhtUsedDefineScopes<UhtFunction> functions)
 		{
-			builder.AppendMultiMacros(functions, UhtDefineScopeNames.WithEditor, this, classObj, usesLegacy ? RpcWrappersMacroSuffix : RpcWrappersNoPureDeclsMacroSuffix, 
+			builder.AppendMultiScopedMacros(functions, UhtDefineScopeNames.WithEditor, this, classObj, usesLegacy ? RpcWrappersMacroSuffix : RpcWrappersNoPureDeclsMacroSuffix,
 				(builder, functions) =>
 				{
 					if (usesLegacy)

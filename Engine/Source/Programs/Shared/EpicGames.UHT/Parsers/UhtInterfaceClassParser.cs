@@ -78,10 +78,8 @@ namespace EpicGames.UHT.Parsers
 					classObj.SourceName = topScope.TokenReader.GetIdentifier().Value.ToString();
 
 					// Parse the inheritance
-					topScope.TokenReader.OptionalInheritance((ref UhtToken identifier) =>
-					{
-						classObj.SuperIdentifier = identifier;
-					});
+					UhtParserHelpers.ParseInheritance(parentScope.HeaderParser, topScope.Session.Config!, out UhtInheritance inheritance);
+					classObj.SuperIdentifier = inheritance.SuperIdentifier;
 
 					// Split the source name into the different parts
 					UhtEngineNameParts nameParts = UhtUtilities.GetEngineNameParts(classObj.SourceName);

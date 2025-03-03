@@ -9,6 +9,31 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Parsers
 {
+
+	/// <summary>
+	/// Collection of parsed inheritance data
+	/// </summary>
+	public struct UhtInheritance
+	{
+
+		/// <summary>
+		/// Super class identifier
+		/// </summary>
+		public UhtToken SuperIdentifier { get; set; } = new();
+
+		/// <summary>
+		/// Collection of other base identifiers
+		/// </summary>
+		public List<UhtToken[]> BaseIdentifiers { get; } = new();
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public UhtInheritance()
+		{
+		}
+	}
+		
 	/// <summary>
 	/// Collection of helper methods
 	/// </summary>
@@ -20,32 +45,37 @@ namespace EpicGames.UHT.Parsers
 		/// </summary>
 		/// <param name="headerFileParser">Header file being parsed</param>
 		/// <param name="config">Configuration</param>
-		/// <param name="superIdentifier">Output super identifier</param>
-		/// <param name="baseIdentifiers">Output base identifiers</param>
-		public static void ParseInheritance(UhtHeaderFileParser headerFileParser, IUhtConfig config, out UhtToken superIdentifier, out List<UhtToken[]>? baseIdentifiers)
+		/// <param name="inheritance">Collection of inheritance information</param>
+		public static void ParseInheritance(UhtHeaderFileParser headerFileParser, IUhtConfig config, out UhtInheritance inheritance)
 		{
-
 			// TODO: C++ UHT doesn't allow preprocessor statements inside of inheritance lists
 			string? restrictedPreprocessorContext = headerFileParser.RestrictedPreprocessorContext;
 			headerFileParser.RestrictedPreprocessorContext = "parsing inheritance list";
 
 			try
 			{
-				UhtToken superIdentifierTemp = new();
-				List<UhtToken[]>? baseIdentifiersTemp = null;
-				headerFileParser.TokenReader.OptionalInheritance(
-					(ref UhtToken identifier) =>
-					{
-						config.RedirectTypeIdentifier(ref identifier);
-						superIdentifierTemp = identifier;
-					},
-					(UhtTokenList identifier) =>
-					{
-						baseIdentifiersTemp ??= new List<UhtToken[]>();
-						baseIdentifiersTemp.Add(identifier.ToArray());
-					});
-				superIdentifier = superIdentifierTemp;
-				baseIdentifiers = baseIdentifiersTemp;
+				UhtInheritance scratch = new();
+				IUhtTokenReader tokenReader = headerFileParser.TokenReader;
+				tokenReader.Optional(':', () =>
+				{
+					tokenReader
+						.Require("public", "public access modifier")
+						.RequireIdentifier((ref UhtToken identifier) =>
+						{
+							config.RedirectTypeIdentifier(ref identifier);
+							scratch.SuperIdentifier = identifier;
+						})
+						.While(',', () =>
+						{
+							tokenReader
+								.Require("public", "public interface access specifier")
+								.RequireCppIdentifier(UhtCppIdentifierOptions.AllowTemplates, (UhtTokenList identifier) =>
+								{
+									scratch.BaseIdentifiers.Add(identifier.ToArray());
+								});
+						});
+				});
+				inheritance = scratch;
 			}
 			finally
 			{

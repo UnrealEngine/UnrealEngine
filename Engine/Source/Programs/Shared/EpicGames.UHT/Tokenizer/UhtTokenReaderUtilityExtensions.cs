@@ -7,7 +7,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Tokenizer
 {
-
 	/// <summary>
 	/// Collection of assorted utility token reader extensions
 	/// </summary>
@@ -48,47 +47,6 @@ namespace EpicGames.UHT.Tokenizer
 			}
 			apiMacroToken = new UhtToken();
 			return false;
-		}
-
-		/// <summary>
-		/// Parse an optional single inheritance
-		/// </summary>
-		/// <param name="tokenReader">Token reader</param>
-		/// <param name="superClassDelegate">Invoked with the inherited type name</param>
-		/// <returns>Token reader</returns>
-		public static IUhtTokenReader OptionalInheritance(this IUhtTokenReader tokenReader, UhtTokenDelegate superClassDelegate)
-		{
-			tokenReader.Optional(':', () =>
-			{
-				tokenReader
-					.Require("public", "public access modifier")
-					.RequireIdentifier(superClassDelegate);
-			});
-			return tokenReader;
-		}
-
-		/// <summary>
-		/// Parse an optional inheritance
-		/// </summary>
-		/// <param name="tokenReader">Token reader</param>
-		/// <param name="superClassDelegate">Invoked with the inherited type name</param>
-		/// <param name="baseClassDelegate">Invoked when other base classes are parsed</param>
-		/// <returns>Token reader</returns>
-		public static IUhtTokenReader OptionalInheritance(this IUhtTokenReader tokenReader, UhtTokenDelegate superClassDelegate, UhtTokenListDelegate baseClassDelegate)
-		{
-			tokenReader.Optional(':', () =>
-			{
-				tokenReader
-					.Require("public", "public access modifier")
-					.RequireIdentifier(superClassDelegate)
-					.While(',', () =>
-					{
-						tokenReader
-							.Require("public", "public interface access specifier")
-							.RequireCppIdentifier(UhtCppIdentifierOptions.AllowTemplates, baseClassDelegate);
-					});
-			});
-			return tokenReader;
 		}
 
 		/// <summary>
