@@ -174,33 +174,19 @@ namespace uba
 		return ReportOpenFileError(logger, fileName, lastError);
 	}
 
-	bool GetFileBasicInformationByHandle(FileBasicInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile)
+	bool GetFileBasicInformationByHandle(FileBasicInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile, bool errorOnFail)
 	{
 #if PLATFORM_WINDOWS
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 
-		FILE_NETWORK_OPEN_INFORMATION info;
 		if (IsRunningWine())
-		{
-			MAKE_NT_FILENAME(fileName);
-			UNICODE_STRING us;
-			us.Length = USHORT(TStrlen(fileName)*sizeof(tchar));
-			us.MaximumLength = us.Length;
-			us.Buffer = (tchar*)fileName;
-			OBJECT_ATTRIBUTES oa;
-			InitializeObjectAttributes(&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
-			NTSTATUS res = NtQueryFullAttributesFile(&oa, &info);
-			if (res != STATUS_SUCCESS)
-				return logger.Error(TC("GetFileBasicInformationByHandle (NtQueryFullAttributesFile) failed on %s (0x%x)"), fileName, res);
-		}
-		else
-		{
-			constexpr auto FileNetworkOpenInformation = (FILE_INFORMATION_CLASS)34;
-			IO_STATUS_BLOCK b;
-			NTSTATUS res = NtQueryInformationFile(asHANDLE(hFile), &b, &info, sizeof(info), FileNetworkOpenInformation);
-			if (res != STATUS_SUCCESS)
-				return logger.Error(TC("GetFileBasicInformationByHandle (NtQueryInformationFile) failed on %s (0x%x)"), fileName, res);
-		}
+			return GetFileBasicInformation(out, logger, fileName, errorOnFail);
+		constexpr auto FileNetworkOpenInformation = (FILE_INFORMATION_CLASS)34;
+		IO_STATUS_BLOCK b;
+		FILE_NETWORK_OPEN_INFORMATION info;
+		NTSTATUS res = NtQueryInformationFile(asHANDLE(hFile), &b, &info, sizeof(info), FileNetworkOpenInformation);
+		if (res != STATUS_SUCCESS)
+			return errorOnFail ? logger.Error(TC("GetFileBasicInformationByHandle (NtQueryInformationFile) failed on %s (0x%x)"), fileName, res) : false;
 		out.attributes = info.FileAttributes;
 		out.lastWriteTime = info.LastWriteTime.QuadPart;
 		out.size = info.EndOfFile.QuadPart;
@@ -208,6 +194,36 @@ namespace uba
 #else
 		FileInformation info;
 		if (!GetFileInformationByHandle(info, logger, fileName, hFile))
+			return false;
+		out.attributes = info.attributes;
+		out.lastWriteTime = info.lastWriteTime;
+		out.size = info.size;
+		return true;
+#endif
+	}
+
+	bool GetFileBasicInformation(FileBasicInformation& out, Logger& logger, const tchar* fileName, bool errorOnFail)
+	{
+#if PLATFORM_WINDOWS
+		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
+		FILE_NETWORK_OPEN_INFORMATION info;
+		MAKE_NT_FILENAME(fileName);
+		UNICODE_STRING us;
+		us.Length = USHORT(TStrlen(fileName)*sizeof(tchar));
+		us.MaximumLength = us.Length;
+		us.Buffer = (tchar*)fileName;
+		OBJECT_ATTRIBUTES oa;
+		InitializeObjectAttributes(&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
+		NTSTATUS res = NtQueryFullAttributesFile(&oa, &info);
+		if (res != STATUS_SUCCESS)
+			return errorOnFail ? logger.Error(TC("GetFileBasicInformationByHandle (NtQueryFullAttributesFile) failed on %s (0x%x)"), fileName, res) : false;
+		out.attributes = info.FileAttributes;
+		out.lastWriteTime = info.LastWriteTime.QuadPart;
+		out.size = info.EndOfFile.QuadPart;
+		return true;
+#else
+		FileInformation info;
+		if (!GetFileInformation(info, logger, fileName))
 			return false;
 		out.attributes = info.attributes;
 		out.lastWriteTime = info.lastWriteTime;
