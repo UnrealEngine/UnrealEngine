@@ -91,5 +91,20 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="filePath">External dependency to add</param>
 		public void AddExternalDependency(string filePath);
+
+		/// <summary>
+		/// Return the shortest relative include path
+		/// </summary>
+		/// <param name="moduleObj">Module in question</param>
+		/// <param name="filePath">File path</param>
+		/// <returns>Shortest include path relative to the given file path</returns>
+		public string GetModuleShortestIncludePath(UhtModule moduleObj, string filePath);
+
+		/// <summary>
+		/// Return the shortest relative include path
+		/// </summary>
+		/// <param name="filePath">File path</param>
+		/// <returns>Shortest include path relative to the given file path</returns>
+		public string GetPluginShortestIncludePath(string filePath);
 	}
 }

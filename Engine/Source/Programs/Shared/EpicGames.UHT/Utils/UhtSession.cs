@@ -242,6 +242,50 @@ namespace EpicGames.UHT.Utils
 			ExternalDependencies.Add(filePath);
 		}
 
+		/// <inheritdoc/>
+		public string GetModuleShortestIncludePath(UhtModule moduleObj, string filePath)
+		{
+			return GetShortestIncludePath(moduleObj.Module, filePath);
+		}
+
+		/// <inheritdoc/>
+		public string GetPluginShortestIncludePath(string filePath)
+		{
+			if (PluginModule == null)
+			{
+				throw new UhtIceException("Made a request for the plugin's shortest include path but there is no plugin");
+			}
+			return GetShortestIncludePath(PluginModule, filePath);
+		}
+
+		public string GetShortestIncludePath(UHTManifest.Module moduleObj, string filePath)
+		{
+			string? relativePath = null;
+			foreach (string includePath in moduleObj.IncludePaths)
+			{
+				if (filePath.StartsWith(includePath, StringComparison.Ordinal))
+				{
+					if (relativePath == null || (includePath.Length - filePath.Length - 1) < relativePath.Length)
+					{
+						relativePath = filePath.Substring(includePath.Length + 1);
+					}
+				}
+			}
+
+			// This will create a "../" path which is not great
+			if (relativePath == null)
+			{
+				string? includePath = moduleObj.IncludePaths.Find(includePath => includePath.StartsWith(moduleObj.BaseDirectory, StringComparison.Ordinal));
+				if (includePath == null)
+				{
+					Session.Logger.LogWarning("There are no include paths in module {ModuleName} for {FileName}. It will be included by a \"../\" path external to the module.", moduleObj.Name, filePath);
+					includePath = moduleObj.IncludePaths.FirstOrDefault(".");
+				}
+				relativePath = Path.GetRelativePath(includePath!, filePath);
+			}
+			return relativePath!.Replace("\\", "/");
+		}
+
 		private string MakePath(UHTManifest.Module module, string fileName, string suffix)
 		{
 			if (PluginModule != null)

@@ -245,31 +245,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			ref HeaderInfo headerInfo = ref HeaderInfos[headerFile.HeaderFileTypeIndex];
 
 			// Find the shortest matching relative path
-			string? relativePath = null;
-			foreach (string includePath in headerFile.Module.Module.IncludePaths)
-			{
-				if (headerFile.FilePath.StartsWith(includePath, StringComparison.Ordinal))
-				{
-					if (relativePath == null || (includePath.Length - headerFile.FilePath.Length - 1) < relativePath.Length)
-					{
-						relativePath = headerFile.FilePath.Substring(includePath.Length + 1);
-					}
-				}
-			}
-
-			// This will create a "../" path which is not great
-			if (relativePath == null)
-			{
-				string? includePath = headerFile.Module.Module.IncludePaths.Find(includePath => includePath.StartsWith(headerFile.Module.Module.BaseDirectory, StringComparison.Ordinal));
-				if (includePath == null)
-				{
-					Session.Logger.LogWarning("There are no include paths in module {ModuleName} for {FileName}. It will be included by a \"../\" path external to the module.", headerFile.Module.ShortName, headerFile.FilePath);
-					includePath = headerFile.Module.Module.IncludePaths.FirstOrDefault(".");
-				}
-				relativePath = Path.GetRelativePath(includePath!, headerFile.FilePath);
-			}
-
-			headerInfo.IncludePath = relativePath.Replace('\\', '/');
+			headerInfo.IncludePath = Factory.GetModuleShortestIncludePath(headerFile.Module, headerFile.FilePath);
 
 			// Convert the file path to a C identifier
 			string filePath = headerFile.FilePath;

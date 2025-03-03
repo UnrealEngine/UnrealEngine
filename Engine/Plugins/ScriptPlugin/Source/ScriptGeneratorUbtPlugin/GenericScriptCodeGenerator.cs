@@ -184,7 +184,7 @@ namespace ScriptGeneratorUbtPlugin
 			sortedHeaders.Sort(StringComparerUE.OrdinalIgnoreCase);
 			foreach (string filePath in sortedHeaders)
 			{
-				string relativePath = Path.GetRelativePath(Factory.PluginModule!.IncludeBase, filePath).Replace("\\", "/");
+				string relativePath = Factory.GetPluginShortestIncludePath(filePath);
 				builder.Append("#include \"").Append(relativePath).Append("\"\r\n");
 			}
 
