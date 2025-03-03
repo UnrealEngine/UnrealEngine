@@ -130,6 +130,48 @@ const TArray<TArray<double>>& GetBinomialTable()
 	return Table;
 }
 
+// Bezier basis computation
+template <int32 Order>
+static void ComputeBezierBasis(float t, TArray<float>& OutBasis)
+{
+	OutBasis.SetNumZeroed(4); // Cubic Bezier
+
+	const float mt = 1.0f - t;
+
+	if constexpr (Order == 0)
+	{
+		// Position basis
+		OutBasis[0] = mt * mt * mt;
+		OutBasis[1] = 3.0f * mt * mt * t;
+		OutBasis[2] = 3.0f * mt * t * t;
+		OutBasis[3] = t * t * t;
+	}
+	else if constexpr (Order == 1)
+	{
+		// First derivative basis
+		OutBasis[0] = -3.0f * mt * mt;
+		OutBasis[1] = 3.0f * mt * (1.0f - 3.0f * t);
+		OutBasis[2] = 3.0f * t * (2.0f - 3.0f * t);
+		OutBasis[3] = 3.0f * t * t;
+	}
+	else if constexpr (Order == 2)
+	{
+		// Second derivative basis
+		OutBasis[0] = 6.0f * mt;
+		OutBasis[1] = -12.0f + 18.0f * t;
+		OutBasis[2] = 6.0f - 18.0f * t;
+		OutBasis[3] = 6.0f * t;
+	}
+	else if constexpr (Order == 3)
+	{
+		// Third derivative basis (constant)
+		OutBasis[0] = -6.0f;
+		OutBasis[1] = 18.0f;
+		OutBasis[2] = -18.0f;
+		OutBasis[3] = 6.0f;
+	}
+}
+	
 // compute basis functions for a given degree
 static void ComputeBSplineBasisFunctions(
 	const TArray<float>& KnotVector,
@@ -477,47 +519,7 @@ struct TBezierDerivativeCalculator
 
 
 
-// Bezier basis computation
-template <int32 Order>
-static void ComputeBezierBasis(float t, TArray<float>& OutBasis)
-{
-	OutBasis.SetNumZeroed(4); // Cubic Bezier
 
-	const float mt = 1.0f - t;
-
-	if constexpr (Order == 0)
-	{
-		// Position basis
-		OutBasis[0] = mt * mt * mt;
-		OutBasis[1] = 3.0f * mt * mt * t;
-		OutBasis[2] = 3.0f * mt * t * t;
-		OutBasis[3] = t * t * t;
-	}
-	else if constexpr (Order == 1)
-	{
-		// First derivative basis
-		OutBasis[0] = -3.0f * mt * mt;
-		OutBasis[1] = 3.0f * mt * (1.0f - 3.0f * t);
-		OutBasis[2] = 3.0f * t * (2.0f - 3.0f * t);
-		OutBasis[3] = 3.0f * t * t;
-	}
-	else if constexpr (Order == 2)
-	{
-		// Second derivative basis
-		OutBasis[0] = 6.0f * mt;
-		OutBasis[1] = -12.0f + 18.0f * t;
-		OutBasis[2] = 6.0f - 18.0f * t;
-		OutBasis[3] = 6.0f * t;
-	}
-	else if constexpr (Order == 3)
-	{
-		// Third derivative basis (constant)
-		OutBasis[0] = -6.0f;
-		OutBasis[1] = 18.0f;
-		OutBasis[2] = -18.0f;
-		OutBasis[3] = 6.0f;
-	}
-}
 /** 
  * Find nearest point on a cubic Bezier curve segment to a target point
  * @param Coeffs - Array of 4 coefficients in Bezier form relative to target point
