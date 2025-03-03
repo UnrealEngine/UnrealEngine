@@ -59,19 +59,6 @@ DEFINE_STAT(STAT_AudioMixerSubmixSoundfieldProcessors);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 
-UE_TRACE_EVENT_BEGIN(Audio, SoundSubmixActivate)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
-	UE_TRACE_EVENT_FIELD(double, Timestamp)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Audio, SoundSubmixDeactivate)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
-	UE_TRACE_EVENT_FIELD(double, Timestamp)
-UE_TRACE_EVENT_END()
-
 UE_TRACE_EVENT_BEGIN(Audio, SoundSubmixHasActivity)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint32, SubmixId)
@@ -239,16 +226,6 @@ namespace Audio
 				MutableSubmix->StopRecordingOutput(MixerDevice, EAudioRecordingExportType::WavFile, InterruptedFileName, FString());
 			}
 		}
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		if (MixerDevice && OwningSubmixObject.IsValid())
-		{
-			UE_TRACE_LOG(Audio, SoundSubmixDeactivate, AudioChannel)
-				<< SoundSubmixDeactivate.DeviceId(MixerDevice->DeviceID)
-				<< SoundSubmixDeactivate.SubmixId(OwningSubmixObject->GetUniqueID())
-				<< SoundSubmixDeactivate.Timestamp(FPlatformTime::Cycles64());
-		}
-#endif
 	}
 
 	void FMixerSubmix::Init(const USoundSubmixBase* InSoundSubmix, bool bAllowReInit)
@@ -281,17 +258,6 @@ namespace Audio
 				TArray<USoundfieldEffectBase*> Effects = SoundfieldSubmix->GetSoundfieldProcessors();
 				SetupSoundfieldStreams(EncodingSettings, Effects, SoundfieldFactory);
 			}
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-			if (MixerDevice)
-			{
-				UE_TRACE_LOG(Audio, SoundSubmixActivate, AudioChannel)
-					<< SoundSubmixActivate.DeviceId(MixerDevice->DeviceID)
-					<< SoundSubmixActivate.SubmixId(OwningSubmixObject->GetUniqueID())
-					<< SoundSubmixActivate.Timestamp(FPlatformTime::Cycles64())
-					<< SoundSubmixActivate.Name(*OwningSubmixObject->GetPathName());
-			}
-#endif
 		}
 	}
 

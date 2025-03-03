@@ -7,6 +7,8 @@
 #include "Trace/Analyzer.h"
 #include "Views/TableDashboardViewFactory.h"
 
+class USoundSubmix;
+
 namespace UE::Audio::Insights
 {
 	struct FSoundSubmixMessageBase
@@ -27,23 +29,6 @@ namespace UE::Audio::Insights
 		double Timestamp = 0.0;
 	};
 
-	struct FSoundSubmixActivateMessage : public FSoundSubmixMessageBase
-	{
-		FSoundSubmixActivateMessage() = default;
-
-		FSoundSubmixActivateMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FSoundSubmixMessageBase(InContext)
-		{
-			const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-
-			EventData.GetString("Name", Name);
-		}
-
-		FString Name;
-	};
-
-	using FSoundSubmixDeactivateMessage = FSoundSubmixMessageBase;
-
 	struct FSoundSubmixHasActivityMessage : public FSoundSubmixMessageBase
 	{
 		FSoundSubmixHasActivityMessage() = default;
@@ -61,8 +46,6 @@ namespace UE::Audio::Insights
 
 	class FSoundSubmixMessages
 	{
-		UE::Audio::Insights::TAnalyzerMessageQueue<FSoundSubmixActivateMessage> ActivateMessages{ 0.1 };
-		UE::Audio::Insights::TAnalyzerMessageQueue<FSoundSubmixDeactivateMessage> DeactivateMessages{ 0.1 };
 		UE::Audio::Insights::TAnalyzerMessageQueue<FSoundSubmixHasActivityMessage> HasActivityMessages{ 0.1 };
 
 		friend class FSoundSubmixProvider;
@@ -73,6 +56,7 @@ namespace UE::Audio::Insights
 		FSoundSubmixAssetDashboardEntry() = default;
 		virtual ~FSoundSubmixAssetDashboardEntry() = default;
 
+		TWeakObjectPtr<USoundSubmix> SoundSubmix;
 		uint32 SubmixId = INDEX_NONE;
 		bool bHasActivity = false;
 	};

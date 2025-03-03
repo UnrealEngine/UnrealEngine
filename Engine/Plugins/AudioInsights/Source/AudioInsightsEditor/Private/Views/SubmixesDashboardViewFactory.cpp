@@ -20,15 +20,14 @@ namespace UE::Audio::Insights
 		{
 			return static_cast<const FSoundSubmixAssetDashboardEntry&>(InData);
 		};
-
-		FSoundSubmixAssetDashboardEntry& CastEntry(IDashboardDataViewEntry& InData)
-		{
-			return static_cast<FSoundSubmixAssetDashboardEntry&>(InData);
-		};
 	}
 
 	FSubmixesDashboardViewFactory::FSubmixesDashboardViewFactory()
 	{
+		FSoundSubmixProvider::OnSubmixAssetAdded.AddRaw(this, &FSubmixesDashboardViewFactory::HandleOnSubmixAssetListUpdated);
+		FSoundSubmixProvider::OnSubmixAssetRemoved.AddRaw(this, &FSubmixesDashboardViewFactory::HandleOnSubmixAssetListUpdated);
+		FSoundSubmixProvider::OnSubmixAssetListUpdated.AddRaw(this, &FSubmixesDashboardViewFactory::RequestListRefresh);
+
 		IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsEditorModule::GetChecked().GetTraceModule();
 
 		const TSharedPtr<FSoundSubmixProvider> SoundSubmixProvider = MakeShared<FSoundSubmixProvider>();
@@ -42,6 +41,13 @@ namespace UE::Audio::Insights
 
 		SortByColumn = "Name";
 		SortMode     = EColumnSortMode::Ascending;
+	}
+
+	FSubmixesDashboardViewFactory::~FSubmixesDashboardViewFactory()
+	{
+		FSoundSubmixProvider::OnSubmixAssetAdded.RemoveAll(this);
+		FSoundSubmixProvider::OnSubmixAssetRemoved.RemoveAll(this);
+		FSoundSubmixProvider::OnSubmixAssetListUpdated.RemoveAll(this);
 	}
 
 	FName FSubmixesDashboardViewFactory::GetName() const
@@ -86,8 +92,7 @@ namespace UE::Audio::Insights
 				return SNullWidget::NullWidget;
 			}
 
-			FSoundSubmixAssetDashboardEntry& SoundSubmixAssetDashboardEntry = SubmixesPrivate::CastEntry(InRowData.Get());
-			const TWeakObjectPtr<USoundSubmix> SoundSubmix(Cast<USoundSubmix>(SoundSubmixAssetDashboardEntry.GetObject()));
+			const TWeakObjectPtr<USoundSubmix> SoundSubmix = SubmixesPrivate::CastEntry(InRowData.Get()).SoundSubmix;
 
 			if (!SoundSubmix.IsValid())
 			{
@@ -105,7 +110,9 @@ namespace UE::Audio::Insights
 					.IsChecked_Lambda([this, SoundSubmix]()
 					{
 						const bool* FoundSubmixCheckedState = SubmixCheckboxCheckedStates.Find(SoundSubmix);
-						return FoundSubmixCheckedState && *FoundSubmixCheckedState == true ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						const bool bIsSubmixChecked = FoundSubmixCheckedState && *FoundSubmixCheckedState == true;
+
+						return bIsSubmixChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
 					.OnCheckStateChanged_Lambda([this, SoundSubmix](ECheckBoxState NewState)
 					{
@@ -114,7 +121,7 @@ namespace UE::Audio::Insights
 							*FoundSubmixCheckedState = NewState == ECheckBoxState::Checked;
 						}
 
-						OnSubmixItemChecked.Broadcast(NewState == ECheckBoxState::Checked, SoundSubmix);
+						OnSubmixAssetChecked.Broadcast(NewState == ECheckBoxState::Checked, SoundSubmix);
 					})
 				]
 				+ SHorizontalBox::Slot()
@@ -133,10 +140,10 @@ namespace UE::Audio::Insights
 					{
 						if (GEditor)
 						{
-							TSharedPtr<IObjectDashboardEntry> ObjectData = StaticCastSharedPtr<IObjectDashboardEntry>(InRowData.ToSharedPtr());
+							const TSharedPtr<IObjectDashboardEntry> ObjectData = StaticCastSharedPtr<IObjectDashboardEntry>(InRowData.ToSharedPtr());
 							if (ObjectData.IsValid())
 							{
-								const UObject* Object = ObjectData->GetObject();
+								const TObjectPtr<UObject> Object = ObjectData->GetObject();
 								if (Object && Object->IsAsset())
 								{
 									GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object);
@@ -179,8 +186,6 @@ namespace UE::Audio::Insights
 	{
 		if (!DashboardWidget.IsValid())
 		{
-			FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddSP(this, &FSubmixesDashboardViewFactory::HandleOnAudioDeviceDestroyed);
-
 			DashboardWidget = FTraceTableDashboardViewFactory::MakeWidget(OwnerTab, SpawnTabArgs);
 
 			if (FilteredEntriesListView.IsValid())
@@ -280,19 +285,23 @@ namespace UE::Audio::Insights
 	{
 		if (SelectedItem.IsValid())
 		{
-			FSoundSubmixAssetDashboardEntry& SoundSubmixAssetDashboardEntry = SubmixesPrivate::CastEntry(*SelectedItem.Get());
+			const FSoundSubmixAssetDashboardEntry& SoundSubmixAssetDashboardEntry = SubmixesPrivate::CastEntry(*SelectedItem.Get());
 
-			const TWeakObjectPtr<USoundSubmix> SoundSubmixWeakObjectPtr(Cast<USoundSubmix>(SoundSubmixAssetDashboardEntry.GetObject()));
-			if (SoundSubmixWeakObjectPtr.IsValid())
-			{
-				OnSubmixSelectionChanged.Broadcast(SoundSubmixWeakObjectPtr);
-			}
+			OnSubmixSelectionChanged.Broadcast(SoundSubmixAssetDashboardEntry.SoundSubmix);
 		}
 	}
 
-	void FSubmixesDashboardViewFactory::HandleOnAudioDeviceDestroyed(::Audio::FDeviceId InAudioDeviceId)
+	void FSubmixesDashboardViewFactory::RequestListRefresh()
 	{
-		SubmixCheckboxCheckedStates.Empty();
+		if (FilteredEntriesListView.IsValid())
+		{
+			FilteredEntriesListView->RequestListRefresh();
+		}
+	}
+
+	void FSubmixesDashboardViewFactory::HandleOnSubmixAssetListUpdated(const TWeakObjectPtr<UObject> InAsset)
+	{
+		RequestListRefresh();
 	}
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE

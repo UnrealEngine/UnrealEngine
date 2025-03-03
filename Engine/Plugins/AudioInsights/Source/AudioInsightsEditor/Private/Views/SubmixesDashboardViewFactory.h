@@ -3,7 +3,6 @@
 
 #include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
-#include "Messages/SoundSubmixMessages.h"
 #include "Views/TableDashboardViewFactory.h"
 #include "Widgets/Input/SCheckBox.h"
 
@@ -15,7 +14,7 @@ namespace UE::Audio::Insights
 	{
 	public:
 		FSubmixesDashboardViewFactory();
-		virtual ~FSubmixesDashboardViewFactory() = default;
+		virtual ~FSubmixesDashboardViewFactory();
 
 		virtual FName GetName() const override;
 		virtual FText GetDisplayName() const override;
@@ -23,8 +22,8 @@ namespace UE::Audio::Insights
 		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
 		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
-		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSubmixItemChecked, const bool /*bIsChecked*/, TWeakObjectPtr<USoundSubmix> /*SoundSubmix*/);
-		inline static FOnSubmixItemChecked OnSubmixItemChecked;
+		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSubmixAssetChecked, const bool /*bIsChecked*/, TWeakObjectPtr<USoundSubmix> /*SoundSubmix*/);
+		inline static FOnSubmixAssetChecked OnSubmixAssetChecked;
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmixSelectionChanged, const TWeakObjectPtr<USoundSubmix> /*SoundSubmix*/);
 		inline static FOnSubmixSelectionChanged OnSubmixSelectionChanged;
@@ -38,7 +37,9 @@ namespace UE::Audio::Insights
 
 		virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
 
-		void HandleOnAudioDeviceDestroyed(::Audio::FDeviceId InAudioDeviceId);
+		void RequestListRefresh();
+
+		void HandleOnSubmixAssetListUpdated(const TWeakObjectPtr<UObject> InAsset);
 
 		TMap<const TWeakObjectPtr<USoundSubmix>, bool> SubmixCheckboxCheckedStates;
 	};

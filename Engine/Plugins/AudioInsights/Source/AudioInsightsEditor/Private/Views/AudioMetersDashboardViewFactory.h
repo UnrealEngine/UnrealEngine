@@ -26,22 +26,18 @@ namespace UE::Audio::Insights
 		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 	private:
-		void HandleOnSubmixItemChecked(const bool bInIsChecked, const TWeakObjectPtr<USoundSubmix> InSoundSubmix);
+		void HandleOnSubmixAssetChecked(const bool bInIsChecked, const TWeakObjectPtr<USoundSubmix> InSoundSubmix);
 		void HandleOnAudioBusItemChecked(const bool bInIsChecked, const TWeakObjectPtr<UAudioBus> InAudioBus);
 
 		void HandleOnAssetRemoved(const TWeakObjectPtr<UObject> InAsset);
-
-		void HandleOnAudioDeviceDestroyed(::Audio::FDeviceId InAudioDeviceId);
 
 		TSharedPtr<SScrollBox> MeterViewsScrollBox;
 		TSharedPtr<SHorizontalBox> AudioMeterViewsContainer;
 		TMap<uint32, TSharedRef<FAudioMeterView>> AudioMeterViews;
 
-		FDelegateHandle OnSubmixItemCheckedHandle;
+		FDelegateHandle OnSubmixAssetCheckedHandle;
 		FDelegateHandle OnAudioBusItemCheckedHandle;
-		FDelegateHandle OnSubmixDeactivatedHandle;
+		FDelegateHandle OnSubmixAssetRemovedHandle;
 		FDelegateHandle OnAudioBusDeactivatedHandle;
-
-		FDelegateHandle OnAudioDeviceDestroyedHandle;
 	};
 } // namespace UE::Audio::Insights
