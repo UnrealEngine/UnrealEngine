@@ -188,6 +188,7 @@ namespace uba
 		bool DevirtualizeDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, bool escapeSpaces, const tchar* hint);
 		
 		void ThreadTraceLoop();
+		void TraceWrittenFile(u32 processId, const StringView& file, u64 size = 0);
 		virtual void TraceSessionUpdate();
 
 		Storage& m_storage;
@@ -215,6 +216,7 @@ namespace uba
 		bool m_shouldWriteToDisk;
 		bool m_detailedTrace;
 		bool m_traceChildProcesses;
+		bool m_traceWrittenFiles;
 		bool m_logToFile;
 		bool m_storeObjFilesCompressed;
 		bool m_readObjFilesCompressed;

@@ -226,6 +226,7 @@ namespace uba
 		table.GetValueAsBool(traceEnabled, TC("TraceEnabled"));
 		table.GetValueAsBool(detailedTrace, TC("DetailedTrace"));
 		table.GetValueAsBool(traceChildProcesses, TC("TraceChildProcesses"));
+		table.GetValueAsBool(traceWrittenFiles, TC("TraceWrittenFiles"));
 		table.GetValueAsBool(storeObjFilesCompressed, TC("StoreObjFilesCompressed"));
 		table.GetValueAsBool(allowLocalDetour, TC("AllowLocalDetour"));
 		table.GetValueAsBool(extractObjFilesSymbols, TC("ExtractObjFilesSymbols"));
@@ -1164,6 +1165,7 @@ namespace uba
 
 		m_detailedTrace = info.detailedTrace;
 		m_traceChildProcesses = info.traceChildProcesses;
+		m_traceWrittenFiles = info.traceWrittenFiles;
 		m_logToFile = info.logToFile;
 		if (info.extraInfo)
 			m_extraInfo = info.extraInfo;
@@ -2473,12 +2475,16 @@ namespace uba
 		if (!msg.newName.IsEmpty())
 		{
 			RegisterDeleteFile(file.nameKey, file.name);
-			RegisterCreateFileForWrite(msg.newNameKey, msg.newName, registerRealFile, fileSize, lastWriteTime);
+			if (RegisterCreateFileForWrite(msg.newNameKey, msg.newName, registerRealFile, fileSize, lastWriteTime) && registerRealFile)
+				TraceWrittenFile(msg.process.m_id, msg.newName, fileSize);
 		}
 		else if (msg.deleteOnClose)
 			RegisterDeleteFile(file.nameKey, file.name);
 		else
-			RegisterCreateFileForWrite(file.nameKey, file.name, registerRealFile, fileSize, lastWriteTime);
+		{
+			if (RegisterCreateFileForWrite(file.nameKey, file.name, registerRealFile, fileSize, lastWriteTime) && registerRealFile)
+				TraceWrittenFile(msg.process.m_id, file.name, fileSize);
+		}
 
 		out.directoryTableSize = GetDirectoryTableSize();
 		return true;
@@ -2522,6 +2528,24 @@ namespace uba
 
 	bool Session::MoveFile(MoveFileResponse& out, const MoveFileMessage& msg)
 	{
+		auto& process = msg.process;
+		{
+			SCOPED_FUTEX(process.m_writtenFilesLock, writtenLock);
+			auto findIt = process.m_writtenFiles.find(msg.fromName.data);
+			if (findIt != process.m_writtenFiles.end())
+			{
+				auto insres = process.m_writtenFiles.try_emplace(msg.toName.data);
+				UBA_ASSERT(insres.second);
+				WrittenFile& newFile = insres.first->second;
+				newFile = findIt->second;
+				newFile.name = msg.toName.data;
+				process.m_writtenFiles.erase(findIt);
+				out.errorCode = ERROR_SUCCESS;
+				out.result = true;
+				return true;
+			}
+		}
+
 		out.result = MoveFileExW(msg.fromName.data, msg.toName.data, msg.flags);
 		if (!out.result)
 		{
@@ -2529,7 +2553,8 @@ namespace uba
 			return true;
 		}
 		out.errorCode = ERROR_SUCCESS;
-		RegisterCreateFileForWrite(msg.toKey, msg.toName, true);
+		if (RegisterCreateFileForWrite(msg.toKey, msg.toName, true))
+			TraceWrittenFile(process.m_id, msg.toName, 0);
 		out.directoryTableSize = RegisterDeleteFile(msg.fromKey, msg.fromName);
 		return true;
 	}
@@ -2800,6 +2825,9 @@ namespace uba
 				m_fileMappingTableSize = (u32)newSize;
 			}
 			file.mappingHandle = {};
+
+			TraceWrittenFile(process.m_id, file.name, file.mappingWritten);
+
 			return true;
 		};
 
@@ -3586,6 +3614,26 @@ namespace uba
 			if (m_traceThreadEvent.IsSet(500))
 				break;
 		}
+	}
+
+	void Session::TraceWrittenFile(u32 processId, const StringView& file, u64 size)
+	{
+		if (!m_traceWrittenFiles)
+			return;
+		StringBuffer<> str(TC("WrittenFile: "));
+		str.Append(file);
+		if (!size)
+		{
+			size = InvalidValue;
+			FileBasicInformation info;
+			if (!GetFileBasicInformation(info, m_logger, file.data, false))
+				str.Append(TC(" (GetFileBasicInformation failed)")).Append(BytesToText(size).str).Append(TC(')'));
+			else
+				size = info.size;
+		}
+		if (size != InvalidValue)
+			str.Append(TC( " (size: ")).Append(BytesToText(size).str).Append(TC(')'));
+		m_trace.ProcessAddBreadcrumbs(processId, str, false);
 	}
 
 	void Session::TraceSessionUpdate()

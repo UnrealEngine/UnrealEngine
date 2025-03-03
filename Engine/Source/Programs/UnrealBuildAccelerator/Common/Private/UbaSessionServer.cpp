@@ -1094,6 +1094,8 @@ namespace uba
 				success = m_storage.CopyOrLink(casKey, destination.data, attributes, writeCompressed, formattingFunc);
 				if (!success)
 					m_logger.Error(TC("Failed to copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, GetProcessDescription(processId).c_str());
+				else
+					TraceWrittenFile(processId, destination);
 			}
 			else
 			{
