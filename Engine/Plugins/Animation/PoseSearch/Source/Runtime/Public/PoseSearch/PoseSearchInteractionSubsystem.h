@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Subsystems/WorldSubsystem.h"
+#include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchInteractionValidator.h"
 #include "PoseSearchInteractionSubsystem.generated.h"
@@ -55,6 +56,29 @@ struct FAvailabilitiesMap : protected TMap<TWeakObjectPtr<const UObject>, FInter
 	
 	void AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const IPoseHistory* PoseHistory)
 	{
+#if WITH_EDITOR && DO_CHECK
+		check(AnimContext);
+		const AActor* ContextOwningActor = GetContextOwningActor(AnimContext);
+		check(ContextOwningActor);
+
+		for (const TPair<TWeakObjectPtr<const UObject>, FInteractionAvailabilities>& AvailabilitiesMapPair : *this)
+		{
+			if (const UObject* OtherAnimContext = AvailabilitiesMapPair.Key.Get())
+			{
+				if (const AActor* OtherContextOwningActor = GetContextOwningActor(OtherAnimContext))
+				{
+					// same actor but different AnimContext? Do we have multiple AddAvailabilities from different components?
+					// It's not currently supported! and if not filtered out it could potentially add interactions within the same actor...
+					if (ContextOwningActor == OtherContextOwningActor && AnimContext != OtherAnimContext)
+					{
+						UE_LOG(LogPoseSearch, Error, TEXT("FAvailabilitiesMap::AddAvailabilities from different AnimContexts %s, %s sharing the same Actor %s. This is not currently supported!"), *AnimContext->GetName(), *OtherAnimContext->GetName(), *ContextOwningActor->GetName());
+						return;
+					}
+				}
+			}
+		}
+#endif // WITH_EDITOR && DO_CHECK
+
 		FInteractionAvailabilities& AnimContextAvailabilities = FindOrAdd(AnimContext);
 		for (const FPoseSearchInteractionAvailability& Availability : Availabilities)
 		{
