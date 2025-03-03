@@ -11,6 +11,22 @@
 
 namespace UE::DragTools
 {
+void UnregisterDragTools(FEditorViewportClient* InViewportClient)
+{
+	if (InViewportClient)
+	{
+		InViewportClient->UnregisterDragTools();
+	}
+}
+
+void RegisterDragTools(FEditorViewportClient* InViewportClient)
+{
+	if (InViewportClient)
+	{
+		InViewportClient->RegisterDragTools();
+	}
+}
+
 // CVar initializer
 static TAutoConsoleVariable<int32> CVarEnableITFTools(
 	TEXT("SelectionMode.EnableITFTools"),
@@ -19,13 +35,16 @@ static TAutoConsoleVariable<int32> CVarEnableITFTools(
 	FConsoleVariableDelegate::CreateLambda(
 		[](const IConsoleVariable* InVariable)
 		{
-			if (InVariable->GetBool())
+			if (FEditorViewportClient* ViewportClient = GLevelEditorModeTools().GetFocusedViewportClient())
 			{
-				OnITFDragToolsActivated().Broadcast();
-			}
-			else
-			{
-				OnITFDragToolsDeactivated().Broadcast();
+				if (InVariable->GetBool())
+				{
+					RegisterDragTools(ViewportClient);
+				}
+				else
+				{
+					UnregisterDragTools(ViewportClient);
+				}
 			}
 		}
 	)
@@ -35,20 +54,7 @@ bool UseITFTools()
 {
 	return CVarEnableITFTools->GetBool();
 }
-
-FOnDragToolsToggleDelegate& OnITFDragToolsActivated()
-{
-	static FOnDragToolsToggleDelegate OnDragToolsActivated;
-	return OnDragToolsActivated;
 }
-
-FOnDragToolsToggleDelegate& OnITFDragToolsDeactivated()
-{
-	static FOnDragToolsToggleDelegate OnDragToolsDeactivated;
-	return OnDragToolsDeactivated;
-}
-
-} // namespace UE::DragTools
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //

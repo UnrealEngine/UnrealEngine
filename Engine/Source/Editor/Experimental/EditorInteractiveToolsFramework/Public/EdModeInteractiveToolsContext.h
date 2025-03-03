@@ -6,7 +6,6 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
-#include "Editor.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
 #include "HAL/Platform.h"
@@ -37,7 +36,6 @@ class ILevelEditor;
 class IToolsContextQueriesAPI;
 class IToolsContextRenderAPI;
 class IToolsContextTransactionsAPI;
-class UDragToolsBehaviorSource;
 class UEdModeInteractiveToolsContext;
 class UGizmoViewContext;
 class UInputRouter;
@@ -340,46 +338,16 @@ public:
 	 */
 	bool OnChildEdModeDeactivated(UEdModeInteractiveToolsContext* ChildToolsContext);
 
-	
-	/**
-	 * Mark Editor Modes Tools for Drag Tools Support
-	 */
-	void SetDragToolsEnabled(bool bInEnabled)
-	{
-		bUsesDragTools = bInEnabled;
-	}
-
-	/**
-	 * Are Drag Tools supported? e.g. Marquee Select
-	 * Enable/Disable support by using SetDragToolsEnabled(...)
-	 */
-	bool UsesDragTools() const
-	{
-		return bUsesDragTools;
-	};
-
 protected:
-	/**
-	 * Activating Drag Tools if current Mode Manager requires them
-	 */
-	void RegisterDragTools();
-
-	/**
-	 * Deactivating Drag Tools
-	 */
-	void UnregisterDragTools();
-
-	/**
-	 * Responding to Mode Changes in order to deactivate/activate Drag Tools accordingly
-	 */
-	void OnEditorModeChanged(const FEditorModeID& InModeID, bool bInIsEnteringMode);
-
 	//~Begin ITF Alt processing Bypass
 
 	/**
 	 * These functions are declared protected to avoid having to deal with deprecation later on.
 	 * The Alt modifier bypass will be removed once a complete switch to ITF happens
 	 */
+
+	// Needs to use Alt modifier for Drag Tools to work
+	friend class FEditorViewportClient;
 
 	/** Enable/Disable Alt modifier bypass */
 	void SetBypassAltModifier(bool bInBypassAltModifier);
@@ -391,14 +359,6 @@ protected:
 	bool bBypassAltModifier = true;
 
 	//~End ITF Alt processing Bypass
-
-	/**
-	 *
-	 */
-	UPROPERTY(Transient)
-	TObjectPtr<UDragToolsBehaviorSource> DragToolsBehaviorSource;
-
-	bool bUsesDragTools = false;
 };
 
 

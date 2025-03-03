@@ -79,7 +79,6 @@
 #include "SLevelViewport.h"
 #include "LevelEditorOutlinerSettings.h"
 #include "IWorldHierarchy.h"
-#include "EdModeInteractiveToolsContext.h"
 
 #define LOCTEXT_NAMESPACE "SLevelEditor"
 
@@ -95,11 +94,6 @@ SLevelEditor::SLevelEditor()
 	// Ensure the Actor main menu has a default label before the first selection change.
 	, CachedViewportContextMenuTitle(FLevelEditorContextMenu::GetContextMenuTitle(ELevelEditorMenuContext::MainMenu, nullptr))
 {
-	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
-			SLevelEditor::GetEditorModeManager().GetInteractiveToolsContext())
-	{
-		ModeManagerInteractiveToolsContext->SetDragToolsEnabled(true);
-	}
 }
 
 void SLevelEditor::BindCommands()

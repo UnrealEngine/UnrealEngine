@@ -33,11 +33,9 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "EditorModeManager.h"
 #include "EdMode.h"
-#include "EditorDragTools.h"
 
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "UnrealClient.h"
-#include "Editor/UnrealEd/Private/Tools/DragToolsBehaviourSource.h"
 #include "UObject/ObjectSaveContext.h"
 
 //#define ENABLE_DEBUG_PRINTING
@@ -887,11 +885,6 @@ void UModeManagerInteractiveToolsContext::DrawHUD(FViewportClient* ViewportClien
 	{
 		EdModeContext->DrawHUD(ViewportClient, Viewport, View, Canvas);
 	}
-
-	if (DragToolsBehaviorSource)
-	{
-		DragToolsBehaviorSource->RenderTools(View, Canvas);
-	}
 }
 
 
@@ -1231,21 +1224,10 @@ void UModeManagerInteractiveToolsContext::Initialize(IToolsContextQueriesAPI* Qu
 	{
 		RestoreEditorState();
 	});
-
-	GetParentEditorModeManager()->OnEditorModeIDChanged().AddUObject(this, &UModeManagerInteractiveToolsContext::OnEditorModeChanged);
-
-	// Delegates used to handle SelectionMode.EnableITFTools CVAR changes
-	UE::DragTools::OnITFDragToolsActivated().AddUObject(this, &UModeManagerInteractiveToolsContext::RegisterDragTools);
-	UE::DragTools::OnITFDragToolsDeactivated().AddUObject(this, &UModeManagerInteractiveToolsContext::UnregisterDragTools);
 }
 
 void UModeManagerInteractiveToolsContext::Shutdown()
 {
-	UnregisterDragTools();
-	GetParentEditorModeManager()->OnEditorModeIDChanged().RemoveAll(this);
-	UE::DragTools::OnITFDragToolsActivated().RemoveAll(this);
-	UE::DragTools::OnITFDragToolsDeactivated().RemoveAll(this);
-
 	if (ToolManager)
 	{
 		ToolManager->OnToolPostBuild.RemoveAll(this);
@@ -1307,69 +1289,6 @@ bool UModeManagerInteractiveToolsContext::OnChildEdModeDeactivated(UEdModeIntera
 void UModeManagerInteractiveToolsContext::SetBypassAltModifier(bool bInBypassAltModifier)
 {
 	bBypassAltModifier = bInBypassAltModifier;
-}
-
-void UModeManagerInteractiveToolsContext::RegisterDragTools()
-{
-	FEditorModeTools* EditorModeTools = GetParentEditorModeManager();
-	if (!EditorModeTools)
-	{
-		return;
-	}
-
-	// Ignore uninitialized Mode Tools missing a Viewport Client
-	if (!EditorModeTools->GetFocusedViewportClient())
-	{
-		return;
-	}
-
-	// This Mode Manager does not require Drag Tools
-	if (!UsesDragTools())
-	{
-		return;
-	}
-
-	// Not initialized yet
-	if (!DragToolsBehaviorSource)
-	{
-		// Alt modifier input required by Drag Tools, but currently skipped by ITF in Tool Context.
-		// Let's make sure Alt keys are processed
-		SetBypassAltModifier(false);
-
-		DragToolsBehaviorSource = NewObject<UDragToolsBehaviorSource>();
-		DragToolsBehaviorSource->Initialize(this);
-
-		if (DragToolsBehaviorSource->GetInputBehaviors())
-		{
-			InputRouter->RegisterSource(DragToolsBehaviorSource);
-		}
-	}
-}
-void UModeManagerInteractiveToolsContext::UnregisterDragTools()
-{
-	if (DragToolsBehaviorSource)
-	{
-		// Revert to previous state, with Alt Modifier not being processed
-		SetBypassAltModifier(true);
-		InputRouter->DeregisterSource(DragToolsBehaviorSource);
-		DragToolsBehaviorSource = nullptr;
-	}
-}
-void UModeManagerInteractiveToolsContext::OnEditorModeChanged(const FEditorModeID& InModeID, bool bInIsEnteringMode)
-{
-	if (!UE::DragTools::UseITFTools())
-	{
-		return;
-	}
-
-	if (bInIsEnteringMode)
-	{
-		RegisterDragTools();
-	}
-	else
-	{
-		UnregisterDragTools();
-	}
 }
 
 void UEdModeInteractiveToolsContext::InitializeContextFromModeManagerContext(UModeManagerInteractiveToolsContext* ModeManagerToolsContext)

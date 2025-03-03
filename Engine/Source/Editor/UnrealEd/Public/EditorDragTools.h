@@ -19,16 +19,17 @@ class FUICommandInfo;
  */
 namespace UE::DragTools
 {
-
-DECLARE_MULTICAST_DELEGATE(FOnDragToolsToggleDelegate)
 /**
  * Returns true if ITF-based drag tools should be used.
  * If an ITF version of a drag tool is not available yet, legacy will be used.
  */
 UNREALED_API bool UseITFTools();
 
-UNREALED_API FOnDragToolsToggleDelegate& OnITFDragToolsActivated();
-UNREALED_API FOnDragToolsToggleDelegate& OnITFDragToolsDeactivated();
+/** Register/Activate available ITF-based drag tools for default ed mode ("Selection Mode") */
+void RegisterDragTools(FEditorViewportClient* InViewportClient);
+
+/** Deregisters/Deactivates ITF-based drag tools for default ed mode ("Selection Mode") */
+void UnregisterDragTools(FEditorViewportClient* InViewportClient);
 
 } // namespace UE::DragTools
 

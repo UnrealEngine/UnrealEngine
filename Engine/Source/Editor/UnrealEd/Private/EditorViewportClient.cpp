@@ -80,6 +80,7 @@
 #include "Settings/EditorStyleSettings.h"
 #include "GameFramework/ActorPrimitiveColorHandler.h"
 #include "LandscapeRender.h"
+#include "Tools/DragToolsBehaviourSource.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewportClient"
 
@@ -543,6 +544,8 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 
 	FSlateApplication::Get().OnWindowDPIScaleChanged().AddRaw(this, &FEditorViewportClient::HandleWindowDPIScaleChanged);
 
+	RegisterDragTools();
+
 	double MaxViewLocation = HALF_WORLD_MAX;
 	if(GetScene() != nullptr && GetScene()->GetWorld() != nullptr)
 	{
@@ -592,6 +595,8 @@ FEditorViewportClient::~FEditorViewportClient()
 	{
 		FSlateApplication::Get().OnWindowDPIScaleChanged().RemoveAll(this);
 	}
+
+	UnregisterDragTools();
 
 	ModeTools.Reset();
 }
@@ -3975,6 +3980,11 @@ void FEditorViewportClient::AddReferencedObjects( FReferenceCollector& Collector
 			StereoViewState.GetReference()->AddReferencedObjects(Collector);
 		}
 	}
+
+	if (DragToolsBehaviorSource) 
+	{
+		Collector.AddReferencedObject(DragToolsBehaviorSource);
+	}
 }
 
 FString FEditorViewportClient::GetReferencerName() const
@@ -4615,6 +4625,14 @@ void FEditorViewportClient::DrawPreviewLightVisualization(const FSceneView* View
 
 void FEditorViewportClient::RenderDragTool(const FSceneView* View, FCanvas* Canvas)
 {
+	if (DragToolsBehaviorSource)
+	{
+		if (FDragTool* ActiveDragTool = DragToolsBehaviorSource->GetActiveTool())
+		{
+			ActiveDragTool->Render(View, Canvas);
+		}
+	}
+
 	MouseDeltaTracker->RenderDragTool(View, Canvas);
 }
 
@@ -6663,6 +6681,50 @@ void FEditorViewportClient::DisableOverrideEngineShowFlags()
 float FEditorViewportClient::GetMinimumOrthoZoom() const
 {
 	return FMath::Max(GetDefault<ULevelEditorViewportSettings>()->MinimumOrthographicZoom, MIN_ORTHOZOOM);
+}
+
+void FEditorViewportClient::RegisterDragTools()
+{
+	if (UE::DragTools::UseITFTools())
+	{
+		if (!DragToolsBehaviorSource)
+		{
+			if (const FEditorModeTools* EditorModeTools = GetModeTools())
+			{
+				if (UModeManagerInteractiveToolsContext* InteractiveToolContext = EditorModeTools->GetInteractiveToolsContext())
+				{
+					// Alt modifier input required by Drag Tools, but currently skipped by ITF in Tool Context.
+					// Let's make sure Alt keys are processed
+					InteractiveToolContext->SetBypassAltModifier(false);
+
+					DragToolsBehaviorSource = NewObject<UDragToolsBehaviorSource>();
+					DragToolsBehaviorSource->Initialize(InteractiveToolContext, this);
+
+					if (ensure(DragToolsBehaviorSource->GetInputBehaviors()))
+					{
+						InteractiveToolContext->InputRouter->RegisterSource(DragToolsBehaviorSource);
+					}
+				}
+			}
+		}
+	}
+}
+
+void FEditorViewportClient::UnregisterDragTools()
+{
+	if (DragToolsBehaviorSource)
+	{
+		if (const FEditorModeTools* EditorModeTools = GetModeTools())
+		{
+			if (UModeManagerInteractiveToolsContext* InteractiveToolContext = EditorModeTools->GetInteractiveToolsContext())
+			{
+				// Revert to previous state, with Alt Modifier not being processed
+				InteractiveToolContext->SetBypassAltModifier(true);
+				InteractiveToolContext->InputRouter->DeregisterSource(DragToolsBehaviorSource);
+				DragToolsBehaviorSource = nullptr;
+			}
+		}
+	}
 }
 
 ////////////////

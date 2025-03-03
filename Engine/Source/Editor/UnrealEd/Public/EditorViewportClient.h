@@ -36,6 +36,7 @@ struct FTypedElementHandle;
 class IAssetFactoryInterface;
 class SEditorViewport;
 class UActorFactory;
+class UDragToolsBehaviorSource;
 class UTypedElementViewportInteraction;
 enum class EViewStatusForScreenPercentage;
 struct FGizmoState;
@@ -2146,6 +2147,23 @@ private:
 	 * true during FEditorViewportClient::StopTracking. Used to guard against reentry.
 	 */
 	bool bIsTrackingBeingStopped;
+
+public:
+	/**
+	 * Initializes and registers ITF-based drag tools
+	 */
+	UNREALED_API void RegisterDragTools();
+
+	/**
+	 * Unregistering of ITF drag tools
+	 */
+	UNREALED_API void UnregisterDragTools();
+
+protected:
+	/**
+	 * Hosting and accessing Drag Tools
+	 */
+	TObjectPtr<UDragToolsBehaviorSource> DragToolsBehaviorSource;
 };
 
 

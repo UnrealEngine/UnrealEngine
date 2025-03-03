@@ -5,9 +5,8 @@
 #include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "DragTool_FrustumSelect.h"
 #include "EdModeInteractiveToolsContext.h"
-#include "EditorModeManager.h"
 
-void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext)
+void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext, FEditorViewportClient* InViewportClient)
 {
 	if (!InInteractiveToolsContext)
 	{
@@ -26,13 +25,7 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		return;
 	}
 
-	FEditorViewportClient* EditorViewportClient = nullptr;
-
-	if (const FEditorModeTools* const ModeManager = InInteractiveToolsContext->GetParentEditorModeManager())
-	{
-		EditorViewportClient = ModeManager->GetFocusedViewportClient();
-	}
-
+	FEditorViewportClient* EditorViewportClient = InViewportClient;
 	if (!EditorViewportClient)
 	{
 		FViewport* Viewport = ContextQueriesAPI->GetFocusedViewport();
@@ -143,13 +136,5 @@ void UDragToolsBehaviorSource::OnDeactivateTool(EDragTool::Type InDragToolType)
 	if (ActiveToolType == InDragToolType)
 	{
 		ActiveToolType = -1;
-	}
-}
-
-void UDragToolsBehaviorSource::RenderTools(const FSceneView* InSceneView, FCanvas* InCanvas) const
-{
-	if (FDragTool* ActiveDragTool = GetActiveTool())
-	{
-		ActiveDragTool->Render(InSceneView, InCanvas);
 	}
 }
