@@ -146,6 +146,16 @@ public:
         return Storage.AddValue(Value, Parameter);
     }
 
+	/**
+	 * Removes a value from the channel at the given index
+	 * @param Index - Index of the value to remove
+	 * @return True if the value was removed
+	 */
+	bool RemoveValue(int32 Index)
+	{
+		return Storage.RemoveValue(Index);
+	}
+	
     /**
      * Evaluates the channel at the given parameter in channel space
      * @param Parameter - Parameter value in channel's local space

@@ -227,6 +227,16 @@ public:
 		GetEvaluator().ExpandRangeToInclude(Parameter);
 		return Values.AddValue(Value, Parameter);		
 	}
+	
+	/**
+	 * Removes value from the spline's main storage channel.
+	 * @param Index - Index of the value to remove
+	 * @return true if the value was removed
+	 */
+	virtual bool RemoveValue(int32 Index)
+	{
+		return Values.RemoveValue(Index);		
+	}
 
 	/**
      * Updates an existing value at the specified index
@@ -265,7 +275,7 @@ public:
 	template<int32 Order>
 	ValueType EvaluateDerivative(float Parameter) const
 	{
-		return Values.GetEvaluator().template EvaluateDerivative<Order>(
+		return GetEvaluator().template EvaluateDerivative<Order>(
 			Values.GetStorage().GetEntries(), Parameter);
 	}
 
@@ -462,6 +472,28 @@ protected:
 	/** Hook for derived classes to copy their specific data after base data is copied */
 	virtual void OnClone(TSharedPtr<TSplineBase> NewSpline, ESplineCloneFlags CloneFlags) const {}
 
+	/** 
+	 * Get the number of segments in the spline. Derived classes must implement this.
+	 * @return Number of segments
+	 */
+	virtual int32 GetNumSegments() const = 0;
+	
+	/**
+	 * Find nearest point on the spline to a target point
+	 * @param Point - Target point
+	 * @outparam OutSquaredDistance - Squared distance to the nearest point
+	 * @return Parameter value of the nearest point
+	 */
+	virtual float FindNearest(const ValueType& Point, float& OutSquaredDistance) const = 0;
+
+	/**
+	 * Find nearest point on a specific segment
+	 * @param Point - Target point
+	 * @param SegmentIndex - Index of segment to search
+	 * @outparam OutSquaredDistance - Squared distance to the nearest point
+	 * @return Parameter value of the nearest point
+	 */
+	virtual float FindNearestOnSegment(const ValueType& Point, int32 SegmentIndex, float& OutSquaredDistance) const = 0;
 private:
 	/**
 	 * Creates a new instance of the correct derived type for cloning.
@@ -476,7 +508,7 @@ private:
 
 		// Create new instance of correct derived type
 		TSharedPtr<TSplineBase> NewSpline = CreateNewInstance();
-        NewSpline->Values = MakeUnique<TAttributeChannel<ValueType>>(*Values);
+        NewSpline->Values = Values;
 
 		// Copy parameter range settings
 		float Start, End;

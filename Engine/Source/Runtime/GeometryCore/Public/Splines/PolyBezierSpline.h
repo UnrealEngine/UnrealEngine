@@ -204,16 +204,92 @@ public:
         float Parameter) const
     {
         // Order 0 is just regular evaluation
-        if constexpr (Order == 0)
-        {
-            return InterpolateWindow(FindWindow(Entries, Parameter), Parameter);
-        }
+	    if constexpr (Order == 0)
+	    {
+	        return InterpolateWindow(FindWindow(Entries, Parameter), Parameter);
+	    }
 
-        TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
-        const float MappedParam = Base::MapToParentSpace(Parameter);
-        return Math::TBezierDerivativeCalculator<ValueType, Order>::Compute(Window, MappedParam);
+	    // Map to parent space
+	    const float MappedParam = Base::MapToParentSpace(Parameter);
+	    
+		// Get window for the current parameter
+	    TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
+	    if (Window.Num() < 4)  // Need all 4 control points for a cubic Bezier
+	    {
+	        return ValueType();
+	    }
+	    
+	    // Find segment index and local parameter
+	    const float ClampedParam = FMath::Clamp(MappedParam, 0.0f, static_cast<float>(NumSegments));
+	    int32 SegmentIndex;
+		float LocalT;
+    	
+    	// Correctly handle exact segment boundary cases
+    	if (ClampedParam == static_cast<float>(NumSegments)) 
+    	{
+    		// If exactly at the end of the last segment
+    		LocalT = 1.0f;
+    		SegmentIndex = NumSegments - 1;
+    	}
+    	else
+    	{
+    		SegmentIndex = FMath::FloorToInt(ClampedParam);
+    		LocalT = ClampedParam - static_cast<float>(SegmentIndex);
+    	}
+		        
+	    // For PolyBezier, each segment is normalized to unit parameter space
+	    const float SegmentScale = 1.0f;
+	    
+	    // Compute the derivative with proper scaling
+	    return Math::TBezierDerivativeCalculator<ValueType, Order>::Compute(
+	        Window, LocalT, SegmentScale);
     }
-   
+
+	/**
+	 * Alternative implementation that leverages B-spline properties for cubic Bezier curves
+	 * A cubic Bezier curve is a B-spline of degree 3 with a specific knot vector
+	 */
+	template<int32 Order>
+	ValueType EvaluateDerivativeAsBSpline(
+		TArrayView<const TStorageEntry<ValueType>> Entries,
+		float Parameter) const
+    {
+    	// Order 0 is just regular evaluation
+    	if constexpr (Order == 0)
+    	{
+    		return InterpolateWindow(FindWindow(Entries, Parameter), Parameter);
+    	}
+
+    	// Map to parent space
+    	const float MappedParam = Base::MapToParentSpace(Parameter);
+    
+    	// Find segment index and local parameter
+    	const float ClampedParam = FMath::Clamp(MappedParam, 0.0f, static_cast<float>(NumSegments));
+    	const int32 SegmentIndex = FMath::Min(FMath::FloorToInt(ClampedParam), NumSegments - 1);
+    	const float LocalT = ClampedParam - static_cast<float>(SegmentIndex); // Parameter [0,1] within segment
+    
+    	// For a cubic Bezier segment, construct the appropriate knot vector
+    	TArray<float> KnotVector;
+    	KnotVector.SetNum(8); // For a cubic B-spline with one segment
+    
+    	// Knot vector for this segment (clamped at both ends)
+    	for (int32 i = 0; i < 4; ++i)
+    		KnotVector[i] = 0.0f;  // [0,0,0,0]
+    
+    	for (int32 i = 4; i < 8; ++i)
+    		KnotVector[i] = 1.0f;  // [1,1,1,1]
+    
+    	// Get control points for this segment
+    	TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
+    
+    	// For a cubic Bezier curve represented as a B-spline, the span is always 3
+    	const int32 Span = 3;
+    
+    	// Compute the derivative using B-spline methods
+    	return Math::TBSplineDerivativeCalculator<ValueType, Order>::Compute(
+			Window, KnotVector, Span, LocalT, 3);
+    }
+	
     virtual float GetParentSpaceMapping(float NormalizedParam) const override
     {
         return NormalizedParam * static_cast<float>(NumSegments);
@@ -260,29 +336,31 @@ public:
      * @param P1 First control point
      * @param P2 Second control point
      * @param P3 End point
+     * @param bEnforceContinuity If true, enforces that the segment connects to the previous one
      * @return Index of the new segment
      */
-    int32 AddBezierSegment(const ValueType& P0, const ValueType& P1, const ValueType& P2, const ValueType& P3)
+    int32 AddBezierSegment(const ValueType& P0, const ValueType& P1, const ValueType& P2, const ValueType& P3, bool bEnforceContinuity = true)
     {
         const int32 NumPoints = Base::GetNumKeys();
-        
-        // Validate continuity with previous segment if this isn't the first one
-        if (NumPoints > 0)
-        {
-            const ValueType& LastPoint = Base::GetValueAt(NumPoints - 1);
-            if (!LastPoint.Equals(P0))
-            {
-                UE_LOG(LogSpline, Warning, TEXT("PolyBezier segment start point doesn't match previous end point"));
-                return INDEX_NONE;
-            }
-        }
+        ValueType AdjustedP0 = P0;
+    	
+    	// Check continuity with previous segment if this isn't the first one
+    	if (NumPoints > 0 && bEnforceContinuity)
+    	{
+    		const ValueType& LastPoint = Base::GetValueAt(NumPoints - 1);
+    		if (!LastPoint.Equals(P0, UE_KINDA_SMALL_NUMBER))
+    		{
+    			UE_LOG(LogSpline, Warning, TEXT("PolyBezier segment start point doesn't match previous end point. Adjusting for continuity."));
+    			AdjustedP0 = LastPoint; // Adjust the start point for continuity
+    		}
+    	}
 
-        // Add control points using base storage
-        const float SegmentT = static_cast<float>(NumPoints / 4);
-        Base::AddValue(P0, SegmentT);
-        Base::AddValue(P1, SegmentT);
-        Base::AddValue(P2, SegmentT);
-        Base::AddValue(P3, SegmentT);
+    	// Add control points using base storage
+    	const float SegmentT = static_cast<float>(NumPoints / 4);
+    	Base::AddValue(AdjustedP0, SegmentT);
+    	Base::AddValue(P1, SegmentT);
+    	Base::AddValue(P2, SegmentT);
+    	Base::AddValue(P3, SegmentT);
 
         // Update segment structure
         UpdateSegmentStructure();
@@ -291,13 +369,38 @@ public:
     }
 
     /**
- * Updates a single control point within a Bezier segment
- * @param SegmentIndex - Which cubic Bezier segment (each has 4 points)
- * @param PointIndex - Which point in the segment (0=P0, 1=P1, 2=P2, 3=P3)
- * @param NewValue - New position for the control point
- * @return true if successfully updated
- */
-    bool UpdateSegmentPoint(int32 SegmentIndex, int32 PointIndex, const ValueType& NewValue)
+     * Removes a Bezier segment from the spline
+     * @param SegmentIndex Segment index to remove
+     * @return true if successfully removed
+     */
+    bool RemoveSegment(const int32 SegmentIndex)
+    {
+    	const int32 NumSegments = GetNumSegments();
+    	if (SegmentIndex < 0 || SegmentIndex >= NumSegments)
+    	{
+    		return false;
+    	}
+
+    	const int32 BaseIndex = SegmentIndex * 4;
+    	bool bSuccess = true;
+    	bSuccess &= Base::RemoveValue(BaseIndex + 3);
+    	bSuccess &= Base::RemoveValue(BaseIndex + 2);
+    	bSuccess &= Base::RemoveValue(BaseIndex + 1);
+    	bSuccess &= Base::RemoveValue(BaseIndex);
+
+    	// Update segment structure
+    	UpdateSegmentStructure();
+    	
+    	return bSuccess;
+    }
+    /**
+	 * Updates a single control point within a Bezier segment
+	 * @param SegmentIndex - Which cubic Bezier segment (each has 4 points)
+	 * @param PointIndex - Which point in the segment (0=P0, 1=P1, 2=P2, 3=P3)
+	 * @param NewValue - New position for the control point
+	 * @return true if successfully updated
+	 */
+    bool UpdateSegmentPoint(const int32 SegmentIndex, const int32 PointIndex, const ValueType& NewValue)
     {
         const int32 NumSegments = GetNumSegments();
         if (SegmentIndex < 0 || SegmentIndex >= NumSegments ||
@@ -341,10 +444,65 @@ public:
 
 
     /** Returns the number of Bezier segments in the spline */
-    int32 GetNumSegments() const
+    virtual int32 GetNumSegments() const override
     {
         const int32 NumPoints = this->GetNumKeys();
-        return NumPoints/4;//this->IsClosedLoop() ? NumPoints/4 : (NumPoints/4 - 1);
+        return NumPoints/4;
+    }
+
+	virtual float FindNearest(const ValueType& Point, float& OutSquaredDistance) const override
+    {
+    	// Can use same structure as TBSpline since we're cubic
+    	float BestDistSq = TNumericLimits<float>::Max();
+    	float BestParam = 0.0f;
+    	int32 BestSegment = 0;
+
+    	const int32 NumSegments = GetNumSegments();
+    	for (int32 i = 0; i < NumSegments; ++i)
+    	{
+    		float SegmentDistSq;
+    		const float LocalT = FindNearestOnSegment(Point, i, SegmentDistSq);
+    		// Convert local [0,1] parameter to normalized spline parameter
+    		const float SplineParam = (i + LocalT) / static_cast<float>(NumSegments);
+    		if (SegmentDistSq < BestDistSq)
+    		{
+    			BestDistSq = SegmentDistSq;
+    			BestParam = SplineParam;
+    			BestSegment = i;
+    		}
+    	}
+
+    	OutSquaredDistance = BestDistSq;
+    	
+    	return BestParam;
+    }
+	
+	virtual float FindNearestOnSegment(const ValueType& Point, int32 SegmentIndex, float& OutSquaredDistance) const override
+    {
+    	if (!IsValidSegmentIndex(SegmentIndex))
+    	{
+    		OutSquaredDistance = TNumericLimits<float>::Max();
+    		return 0.0f;
+    	}
+
+    	// Get Bezier control points for this segment
+    	TArray<ValueType> Coeffs;
+    	Coeffs.SetNum(4);
+    	const int32 BaseIndex = SegmentIndex * 4;  // Changed from *3 to *4
+        
+    	// Get the control points
+    	const ValueType& P0 = this->GetValueAt(BaseIndex);
+    	const ValueType& P1 = this->GetValueAt(BaseIndex + 1);
+    	const ValueType& P2 = this->GetValueAt(BaseIndex + 2);
+    	const ValueType& P3 = this->GetValueAt(BaseIndex + 3);
+
+    	// Setup coefficients in standard Bezier polynomial form relative to test point
+    	Coeffs[0] = P0 - Point;                    // constant term
+    	Coeffs[1] = 3 * (P1 - P0);                 // linear coefficient
+    	Coeffs[2] = 3 * (P2 - 2*P1 + P0);         // quadratic coefficient  
+    	Coeffs[3] = P3 - 3*P2 + 3*P1 - P0;        // cubic coefficient
+
+    	return Math::FindNearestPoint_Cubic(Coeffs, 0.0f, 1.0f, OutSquaredDistance);
     }
 
     /** Gets the endpoint of a segment */

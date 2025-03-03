@@ -22,7 +22,10 @@ struct FSplineValidation
 		{
 			return T(ForceInit);
 		}
-		return T(); 
+		else
+		{
+			return T(); 
+		} 
 	}
 
 	template<typename T>
@@ -72,7 +75,7 @@ struct FSplineValidation
 	}
 
 	template<typename T>
-	static bool IsValidGeometry(TArrayView<const T* const> Window, float Tolerance = KINDA_SMALL_NUMBER)
+	static bool IsValidGeometry(TArrayView<const T* const> Window, float Tolerance = UE_KINDA_SMALL_NUMBER)
 	{
 		if (Window.Num() < 2) return false;
 
@@ -127,6 +130,63 @@ const TArray<TArray<double>>& GetBinomialTable()
 	return Table;
 }
 
+// compute basis functions for a given degree
+static void ComputeBSplineBasisFunctions(
+	const TArray<float>& KnotVector,
+	int32 Span,
+	float Parameter, 
+	int32 Degree,
+	TArray<float>& OutBasis)
+{
+	OutBasis.SetNum(Degree + 1);
+	TArray<float> Left;
+	TArray<float> Right;
+	Left.SetNum(Degree + 1);
+	Right.SetNum(Degree + 1);
+
+	OutBasis[0] = 1.0f;
+
+	for (int32 j = 1; j <= Degree; ++j)
+	{
+		const int32 LeftIndex = Span + 1 - j;
+		const int32 RightIndex = Span + j;
+
+		if (LeftIndex < 0 || LeftIndex >= KnotVector.Num() ||
+			RightIndex < 0 || RightIndex >= KnotVector.Num())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Invalid knot indices in ComputeBasisFunctions: LeftIndex=%d, RightIndex=%d"),
+				   LeftIndex, RightIndex);
+			// Instead of continuing, we should zero out the basis and return.
+			OutBasis.SetNumZeroed(Degree + 1);
+			return;
+		}
+
+		Left[j] = Parameter - KnotVector[LeftIndex];
+		Right[j] = KnotVector[RightIndex] - Parameter;
+
+		float Saved = 0.0f;
+
+		for (int32 r = 0; r < j; ++r)
+		{
+			float Temp;
+			const float Denominator = Right[r + 1] + Left[j - r];
+            // Correctly handle zero denominator
+            if (FMath::IsNearlyZero(Denominator))
+			{
+				Temp = 0.0f;
+			}
+			else
+			{
+				Temp = OutBasis[r] / Denominator;
+			}
+
+			OutBasis[r] = Saved + Right[r + 1] * Temp;
+			Saved = Left[j - r] * Temp;
+		}
+
+		OutBasis[j] = Saved;
+	}
+}
 /** Template-based derivative calculators for spline types */
 
 // Helper struct for shared derivative implementation
@@ -150,8 +210,8 @@ struct TGenericDerivativeHelper
 		}
 		
 		// Get pre-computed binomial coefficients
-		static const auto& BinomialTable = GetBinomialTable<20>();
-		static const auto& FactorialTable = GetFactorialTable<20>();
+		static const TArray<TArray<double>>& BinomialTable = GetBinomialTable<20>();
+		static const TArray<double>& FactorialTable = GetFactorialTable<20>();
 
 		const int32 WindowSize = Window.Num();
 		if (Order >= WindowSize || Order >= BinomialTable.Num())
@@ -207,67 +267,165 @@ struct TGenericDerivativeHelper
 	}
 };
 
-// B-spline specific calculations
-template <typename T, int32 Order>
+// Computes the nth derivative (where n == DerivOrder) of a BSpline curve.
+// Note: This implementation assumes that DerivOrder <= Degree.
+template <typename T, int32 DerivOrder>
 struct TBSplineDerivativeCalculator
 {
+	/**
+	 * Computes the DerivOrder-th derivative of a BSpline curve at a given parameter.
+	 *
+	 * @param Window     A view of pointers to control points for the current BSpline segment.
+	 *                   For a BSpline of degree p, this view should contain p+1 control points.
+	 * @param Knots      The global knot vector.
+	 * @param Span       The knot span index such that Parameter ∈ [Knots[Span], Knots[Span+1]).
+	 * @param Parameter  The parameter at which to evaluate.
+	 * @param Degree     The degree of the current BSpline (should be ≥ DerivOrder).
+	 *
+	 * @return The DerivOrder-th derivative (of type T) evaluated at Parameter.
+	 */
 	static T Compute(
 		TArrayView<const T* const> Window,
 		const TArray<float>& Knots,
 		int32 Span,
 		float Parameter,
-		int32 Degree,
-		const T& DefaultValue = FSplineValidation::GetDefaultValue<T>())
+		int32 Degree)
 	{
-		// Extended validation
-		if (!FSplineValidation::IsValidWindow(Window, Degree + 1) ||
-			!FSplineValidation::IsValidKnotVector(Knots, Degree) ||
-			!FSplineValidation::IsValidParameter(Parameter))
-		{
-			return FSplineValidation::GetDefaultValue<T>();
-		}
+		// Basic validation
+        if (Window.Num() < Degree + 1 || DerivOrder > Degree)
+        {
+            return T();
+        }
 
-		// Validate span range
-		if (Span < 0 || Span >= Knots.Num() - Degree - 1)
-		{
-			return FSplineValidation::GetDefaultValue<T>();
-		}
+		TArray<T> DerivControlPoints;
+        DerivControlPoints.SetNum(Degree);
+        const int32 KnotStart = Span - Degree;
 
-		// For higher derivatives, check geometry
-		if (Order > 1 && !FSplineValidation::IsValidGeometry(Window))
-		{
-			return FSplineValidation::GetDefaultValue<T>();
-		}
-		
-		// Compute basis functions and derivatives using Oslo algorithm
-		TArray<TArray<float>> Basis;
-		ComputeBSplineBasisFunctions<Order>(
-			Span, Parameter, Degree, Knots, Basis);
+        // Determine if knots are uniformly spaced
+        bool bIsUniform = true;
+        const float h = Knots[1] - Knots[0];
+        for (int32 i = 2; i < Knots.Num(); ++i) {
+            if (!FMath::IsNearlyEqual(Knots[i] - Knots[i-1], h, UE_KINDA_SMALL_NUMBER)) {
+                bIsUniform = false;
+                break;
+            }
+        }
 
-		// Validate basis computation succeeded
-		if (Basis.Num() == 0 || Basis[Order].Num() == 0)
-		{
-			return FSplineValidation::GetDefaultValue<T>();
-		}
-		
-		// Apply basis to control points
-		T Result = FSplineValidation::GetDefaultValue<T>();
-		for (int32 i = 0; i <= Degree - Order; ++i)
-		{
-			Result += *Window[i] * Basis[Order][i];
-		}
+        // Compute derivative control points
+        for (int32 i = 0; i < Degree; ++i)
+        {
+            const int32 KnotDenom = KnotStart + i + Degree - DerivOrder + 2; //Knot index for the denominator
+            const int32 KnotNum = KnotStart + i + 1; //Knot index in the numerator
 
-		// Scale by factorial ratio
-		static const auto& FactorialTable = GetFactorialTable<20>();
-		const double Scale = FactorialTable[Degree] / FactorialTable[Degree - Order];
-		if (Scale > 0.0 && Scale < DBL_MAX)
+            if (KnotDenom >= Knots.Num() || KnotNum >= Knots.Num() ||
+                KnotDenom < 0 || KnotNum < 0)
+            {
+                return T();
+            }
+
+            const float Denom = Knots[KnotDenom] - Knots[KnotNum];
+
+            // Handle uniform knots differently
+            if (bIsUniform)
+            {
+                // For uniform knots, use the fixed interval h instead of Denom
+                DerivControlPoints[i] = ((*Window[i + 1] - *Window[i])) * (static_cast<float>(Degree) / h); //Correct scaling for uniform knots
+            }
+            else
+            {
+                DerivControlPoints[i] = ((*Window[i + 1] - *Window[i])) * (static_cast<float>(Degree) / Denom); //Correct scaling for non-uniform knots
+            }
+        }
+
+        // Adjust scale factor for uniform knots
+        //Removing the scale factor
+        float ScaleFactor = 1.0;
+
+        // Recurse for higher derivatives with adjusted knots and parameters
+        if constexpr (DerivOrder > 1)
+        {
+           //No change here
+            TArray<const T*> DerivWindow;
+            DerivWindow.SetNum(DerivControlPoints.Num());
+            for (int32 i = 0; i < DerivControlPoints.Num(); ++i)
+            {
+                DerivWindow[i] = &DerivControlPoints[i];
+            }
+
+            // Trim the knot vector for uniform case
+            TArray<float> TrimmedKnots;
+            if (bIsUniform)
+            {
+                TrimmedKnots.Reserve(Knots.Num() - 2);
+                for (int32 i = 1; i < Knots.Num() - 1; ++i)
+                {
+                    TrimmedKnots.Add(Knots[i]);
+                }
+            }
+            else
+            {
+                TrimmedKnots = Knots;
+            }
+
+            return TBSplineDerivativeCalculator<T, DerivOrder - 1>::Compute(
+                DerivWindow, //Reduced degree control points
+                TrimmedKnots, //Remove the first and the last knot as the degree is now p-1
+                Span, // Keep Span the same for uniform knots
+                Parameter, //Same parameter
+                Degree - 1 //Reduce the degree
+            ) * ScaleFactor; //Multiply with scale factor
+        }
+        else
+        {
+            // Base case: First derivative
+            TArray<float> Basis;
+            Math::ComputeBSplineBasisFunctions(Knots, Span, Parameter, Degree - 1, Basis);
+
+            T Result = T();
+            for (int32 i = 0; i < Degree; ++i)
+            {
+                Result += DerivControlPoints[i] * Basis[i];
+            }
+            return Result * ScaleFactor;
+        }
+    }
+};
+
+// Base case: 0th derivative is just the original BSpline evaluation.
+template <typename T>
+struct TBSplineDerivativeCalculator<T, 0>
+{
+	/**
+	 * Evaluates the BSpline curve at Parameter using de Boor's algorithm.
+	 *
+	 * @param Window     A view of pointers to the BSpline's control points (should be Degree+1 points).
+	 * @param Knots      The (possibly trimmed) knot vector.
+	 * @param Span       The knot span index.
+	 * @param Parameter  The parameter at which to evaluate.
+	 * @param Degree     The degree of the BSpline.
+	 *
+	 * @return The BSpline value (of type T) at Parameter.
+	 */
+	static T Compute(
+		TArrayView<const T* const> Window,
+		const TArray<float>& Knots,
+		int32 Span,
+		float Parameter,
+		int32 Degree)
+	{
+		// Regular evaluation using current basis functions
+		TArray<float> Basis;
+		ComputeBSplineBasisFunctions(Knots, Span, Parameter, Degree, Basis);
+
+		T Result = T();
+		for (int32 i = 0; i <= Degree; ++i)
 		{
-			return Result * Scale;
+			Result += *Window[i] * Basis[i];
 		}
-		
-		return FSplineValidation::GetDefaultValue<T>();
+		return Result;
 	}
 };
+
 
 // Bezier curve specific calculations
 template <typename T, int32 Order>
@@ -298,89 +456,26 @@ struct TBezierDerivativeCalculator
 		}
 
 		// Apply segment scaling based on derivative order
-		return Result * FMath::Pow(SegmentScale, Order);
+		// For derivatives, we need to divide by SegmentScale^Order because 
+		// derivatives scale inversely with parameter range
+		if constexpr (Order > 0)
+		{
+			// Calculate scaling factor: 1 / SegmentScale^Order
+			float ScalingFactor = 1.0f;
+			for (int32 i = 0; i < Order; ++i)
+			{
+				ScalingFactor /= SegmentScale;
+			}
+			return Result * ScalingFactor;
+		}
+		else
+		{
+			return Result; // No scaling needed for position (Order = 0)
+		}
 	}
 };
 
-// B-spline basis functions with derivatives
-template <int32 Order>
-void ComputeBSplineBasisFunctions(
-	int32 Span,
-	float Parameter,
-	int32 Degree,
-	const TArray<float>& Knots,
-	TArray<TArray<float>>& OutBasis)
-{
-	// Initialize workspace for Oslo algorithm
-	OutBasis.SetNum(Order + 1);
-	for (auto& Row : OutBasis)
-	{
-		Row.SetNum(Degree + 1);
-	}
 
-	// Allocate workspace arrays
-	TArray<float> Nders;
-	Nders.SetNum((Degree + 1) * 2);
-
-	// Initialize zeroth-degree functions
-	for (int32 j = 0; j <= Degree; ++j)
-	{
-		Nders[j] = 0.0f;
-	}
-
-	// Find index of knot interval containing Parameter
-	const float eps = 1e-6f;
-	int32 Index = Span - Degree;
-	for (int32 j = 0; j <= Degree; ++j, ++Index)
-	{
-		if (Parameter >= Knots[Index] - eps &&
-			Parameter < Knots[Index + 1] + eps)
-		{
-			Nders[j] = 1.0f;
-			break;
-		}
-	}
-
-	// Compute derivatives using optimized Oslo algorithm
-	for (int32 k = 1; k <= Order; ++k)
-	{
-		const int32 Stride = Degree + 1;
-		float* Previous = &Nders[0];
-		float* Current = &Nders[Stride];
-
-		// Clear current row
-		FMemory::Memzero(Current, Stride * sizeof(float));
-
-		for (int32 j = 0; j < Degree - k + 1; ++j)
-		{
-			const float OneOverDeltaKnot = 1.0f / (
-				Knots[Span + j + Degree - k + 1] - Knots[Span + j]);
-			Current[j] = Previous[j] * OneOverDeltaKnot;
-
-			if (j > 0)
-			{
-				Current[j] -= Previous[j - 1] * OneOverDeltaKnot;
-			}
-		}
-
-		// Scale by degree
-		const float Scale = static_cast<const float>(Degree - k + 1);
-		for (int32 j = 0; j < Degree - k + 1; ++j)
-		{
-			Current[j] *= Scale;
-		}
-
-		// Swap buffers for next iteration
-		Swap(Previous, Current);
-	}
-
-	// Copy results to output basis
-	const float* FinalDerivs = &Nders[((Order + 1) % 2) * (Degree + 1)];
-	for (int32 i = 0; i <= Degree - Order; ++i)
-	{
-		OutBasis[Order][i] = FinalDerivs[i];
-	}
-}
 
 // Bezier basis computation
 template <int32 Order>
@@ -423,6 +518,75 @@ static void ComputeBezierBasis(float t, TArray<float>& OutBasis)
 		OutBasis[3] = 6.0f;
 	}
 }
+/** 
+ * Find nearest point on a cubic Bezier curve segment to a target point
+ * @param Coeffs - Array of 4 coefficients in Bezier form relative to target point
+ * @param StartParam - Start parameter of segment
+ * @param EndParam - End parameter of segment  
+ * @param OutSquaredDistance - Output squared distance to nearest point
+ * @return Parameter at nearest point between StartParam and EndParam
+ */
+
+template<typename ValueType>
+float FindNearestPoint_Cubic(
+	const TArray<ValueType>& Coeffs,
+	float StartParam,
+	float EndParam, 
+	float& OutSquaredDistance)
+{
+	// Test endpoints first
+	const ValueType& P0 = Coeffs[0]; // Already relative to target
+	const ValueType At1 = P0 + Coeffs[1] + Coeffs[2] + Coeffs[3]; // Curve at t=1
+
+	float BestDistSq = static_cast<float>(P0.SizeSquared());
+	float BestParam = StartParam;
+
+	const float EndDistSq = static_cast<float>(At1.SizeSquared());
+	if (EndDistSq < BestDistSq)
+	{
+		BestDistSq = EndDistSq;
+		BestParam = EndParam;
+	}
+
+	// Find roots of (C(t) - P).Dot(C'(t))
+	const ValueType& P1 = Coeffs[1];
+	const ValueType& P2 = Coeffs[2];
+	const ValueType& P3 = Coeffs[3];
+
+	TStaticArray<double, 6> RootCoeffs;
+	RootCoeffs[5] = 3.0 * P3.Dot(P3);
+	RootCoeffs[4] = 5.0 * P3.Dot(P2);
+	RootCoeffs[3] = 4.0 * P3.Dot(P1) + 2.0 * P2.Dot(P2);
+	RootCoeffs[2] = 3.0 * P2.Dot(P1) + 3.0 * P3.Dot(P0);
+	RootCoeffs[1] = P1.Dot(P1) + 2.0 * P2.Dot(P0);
+	RootCoeffs[0] = P1.Dot(P0);
+
+	// Find roots in [0,1]  
+	UE::Math::TPolynomialRootSolver<double, 5> RootSolver(RootCoeffs, 0, 1);
+
+	// Check each root
+	for (int32 RootIdx = 0; RootIdx < RootSolver.Roots.Num(); ++RootIdx)
+	{
+		const float t = static_cast<float>(RootSolver.Roots[RootIdx]);
+		const float Param = FMath::Lerp(StartParam, EndParam, t);
+
+		const ValueType Point = P0 +
+								P1 * t +
+								P2 * (t * t) +
+								P3 * (t * t * t);
+
+		const float DistSq = static_cast<float>(Point.SizeSquared());
+		if (DistSq < BestDistSq)
+		{
+			BestDistSq = DistSq;
+			BestParam = Param;
+		}
+	}
+
+	OutSquaredDistance = BestDistSq;
+	return BestParam;
+}
+	
 } // end namespace UE::Geometry::Spline::Math
 } // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry

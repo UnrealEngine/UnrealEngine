@@ -200,7 +200,7 @@ public:
 		NumValues = Points.Num();
 		if (NumValues < Degree + 1)
 		{
-			UE_LOG(LogSpline, Error, TEXT("Not enough points for B-spline: %d (need >= %d)"),
+			UE_LOG(LogSpline, Warning, TEXT("Not enough points for B-spline: %d (need >= %d)"),
 				   NumValues, Degree + 1);
 			return;
 		}
@@ -302,7 +302,10 @@ public:
 
 		TArray<const ValueType*> Window = FindWindow(Entries, Parameter);
 		const float MappedParam = Base::MapToParentSpace(Parameter);
-		return Math::TBSplineDerivativeCalculator<ValueType, Order>::Compute(Window, MappedParam);
+		const int32 Span = FindKnotSpan(MappedParam);
+		
+		return Math::TBSplineDerivativeCalculator<ValueType, Order>::Compute(
+			Window, KnotVector, Span, MappedParam, Degree);
 	}
 	
 protected:
@@ -386,60 +389,7 @@ private:
 	/** Compute B-spline basis functions and their derivatives */
 	void ComputeBasisFunctions(int32 Span, float Parameter, TArray<float>& OutBasis) const
 	{
-		const int32 MinKnots = NumValues + Degree + 1;
-		if (KnotVector.Num() < MinKnots)
-		{
-			UE_LOG(LogSpline, Warning, TEXT("Not enough knots in ComputeBasisFunctions. Have %d, need %d"),
-			       KnotVector.Num(), MinKnots);
-			return;
-		}
-
-		OutBasis.SetNum(Degree + 1);
-		TArray<float> Left;
-		TArray<float> Right;
-		Left.SetNum(Degree + 1);
-		Right.SetNum(Degree + 1);
-
-		OutBasis[0] = 1.0f;
-
-		for (int32 j = 1; j <= Degree; ++j)
-		{
-			// Validate array indices before access
-			const int32 LeftIndex = Span + 1 - j;
-			const int32 RightIndex = Span + j;
-
-			if (LeftIndex < 0 || LeftIndex >= KnotVector.Num() ||
-				RightIndex < 0 || RightIndex >= KnotVector.Num())
-			{
-				UE_LOG(LogSpline, Warning, TEXT("Invalid knot indices in ComputeBasisFunctions: LeftIndex=%d, RightIndex=%d"),
-				       LeftIndex, RightIndex);
-				continue;
-			}
-
-			Left[j] = Parameter - KnotVector[LeftIndex];
-			Right[j] = KnotVector[RightIndex] - Parameter;
-
-			float Saved = 0.0f;
-
-			for (int32 r = 0; r < j; ++r)
-			{
-				float Temp;
-				const float Denominator = Right[r + 1] + Left[j - r];
-				if (FMath::Abs(Denominator) < UE_SMALL_NUMBER)
-				{
-					Temp = 0.0f;
-				}
-				else
-				{
-					Temp = OutBasis[r] / Denominator;
-				}
-
-				OutBasis[r] = Saved + Right[r + 1] * Temp;
-				Saved = Left[j - r] * Temp;
-			}
-
-			OutBasis[j] = Saved;
-		}
+		Math::ComputeBSplineBasisFunctions(KnotVector, Span, Parameter, Degree, OutBasis);
 
 		UE_LOG(LogSpline, VeryVerbose, TEXT("BSpline basis at t=%f, span=%d:"), Parameter, Span);
 		for (int32 i = 0; i <= Degree; ++i)
@@ -567,12 +517,12 @@ private:
 					else if (i >= KnotCount - Degree - 1)
 					{
 						// Multiple knots at end for endpoint interpolation
-						KnotVector[i] = KnotCount - 2 * Degree;
+						KnotVector[i] = KnotCount - 2 * static_cast<float>(Degree);
 					}
 					else
 					{
 						// Uniform spacing for internal knots
-						KnotVector[i] = i - Degree;
+						KnotVector[i] = i - static_cast<float>(Degree);
 					}
 				}
 				else
@@ -834,7 +784,55 @@ public:
 		}
 		return true;
 	}
-	
+
+	virtual float FindNearest(const ValueType& Point, float& OutSquaredDistance) const override
+	{
+		float BestDistSq = TNumericLimits<float>::Max();
+		float BestParam = 0.0f;
+
+		// Test each segment
+		const int32 NumSegments = GetNumSegments();
+		for (int32 i = 0; i < NumSegments; ++i)
+		{
+			float SegmentDistSq;
+			const float SegmentParam = FindNearestOnSegment(Point, i, SegmentDistSq);
+			if (SegmentDistSq < BestDistSq)
+			{
+				BestDistSq = SegmentDistSq;
+				BestParam = SegmentParam;
+			}
+		}
+
+		OutSquaredDistance = BestDistSq;
+		return BestParam;
+	}
+
+	virtual float FindNearestOnSegment(const ValueType& Point, int32 SegmentIndex, float& OutSquaredDistance) const override
+	{
+		//TODO: Implement this
+		return 0.0f;
+	}
+
+	virtual int32 GetNumSegments() const override
+	{
+		const auto& KnotVector = this->GetEvaluator().GetKnotVector();
+		const int32 NumPoints = this->GetNumKeys();
+
+		// For B-splines, number of segments depends on:
+		// - Whether it's closed loop
+		// - Number of distinct internal knots
+
+		if (this->IsClosedLoop())
+		{
+			return NumPoints;  // For closed loop, number of segments equals number of control points
+		}
+		else
+		{
+			// Number of segments = Number of distinct internal knot spans
+			// For standard clamped B-spline: NumPoints - Degree
+			return NumPoints - Degree;
+		}
+	}
 	/**
 	 * Changes how the knot vector is generated
 	 * @param Mode - The new knot generation mode

@@ -46,6 +46,38 @@ public:
         Entries.Insert({Parameter, Value}, Index);
     	return Index;
     }
+	/**
+	 * Remove value from the storage
+	 * @param Index - Index of the value to remove
+	 * @return true if the index was valid and value was removed
+	 */
+	bool RemoveValue(int32 Index)
+	{
+		if (Entries.IsValidIndex(Index))
+		{
+			Entries.RemoveAt(Index);
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Update an existing value at the specified index
+	 * @param Index - Index of the value to update
+	 * @param NewValue - New value to set
+	 * @return true if the index was valid and value was updated
+	 */
+	bool UpdateValue(int32 Index, const ValueType& NewValue)
+	{
+		if (!Entries.IsValidIndex(Index))
+		{
+			return false;
+		}
+		
+		Entries[Index].Value = NewValue;
+		return true;	
+	}
+	
 
 	// Read-only access through view
 	TArrayView<const TStorageEntry<ValueType>> GetEntries() const
