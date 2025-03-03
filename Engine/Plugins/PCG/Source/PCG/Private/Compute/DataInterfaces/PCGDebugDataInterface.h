@@ -31,6 +31,7 @@ public:
 	void SetDebugBufferSize(uint32 InDebugBufferSizeFloats) { DebugBufferSizeFloats = InDebugBufferSizeFloats; }
 
 public:
+	UPROPERTY()
 	uint32 DebugBufferSizeFloats = 0;
 };
 
