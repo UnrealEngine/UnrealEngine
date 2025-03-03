@@ -10,7 +10,7 @@ UENUM()
 enum class EMeshLODSelectionType : uint8
 {
 	// Whether or not to export all of the LODs found in the source meshes
-	AllLODs = 0 UMETA(DisplayName = "Use all LOD levels"),
+	AllLODs = 0 UMETA(DisplayName = "Use all LOD levels", ScriptName="AllLods;AllLODs"),
 	// Whether or not to export all of the LODs found in the source meshes
 	SpecificLOD = 1 UMETA(DisplayName = "Use specific LOD level"),
 	// Whether or not to calculate the appropriate LOD model for the given screen size

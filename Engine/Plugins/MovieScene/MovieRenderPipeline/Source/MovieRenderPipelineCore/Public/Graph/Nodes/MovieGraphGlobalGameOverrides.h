@@ -70,28 +70,28 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_ScalabilityQualityLevel : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (ScriptName="Override_DisableTextureStreaming;Override_bDisableTextureStreaming", InlineEditConditionToggle))
 	uint8 bOverride_bDisableTextureStreaming : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (ScriptName="Override_DisableLods;Override_bDisableLODs", InlineEditConditionToggle))
 	uint8 bOverride_bDisableLODs : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (ScriptName="Override_DisableHlods;Override_bDisableHLODs", InlineEditConditionToggle))
 	uint8 bOverride_bDisableHLODs : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (ScriptName="Override_FlushLevelStreaming;Override_bFlushLevelStreaming", InlineEditConditionToggle))
 	uint8 bOverride_bFlushLevelStreaming : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (ScriptName="Override_FlushAssetCompiler;Override_bFlushAssetCompiler", InlineEditConditionToggle))
 	uint8 bOverride_bFlushAssetCompiler: 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (ScriptName="Override_FlushShaderCompiler;Override_bFlushShaderCompiler", InlineEditConditionToggle))
 	uint8 bOverride_bFlushShaderCompiler : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (ScriptName="Override_FlushGrassStreaming;Override_bFlushGrassStreaming", InlineEditConditionToggle))
 	uint8 bOverride_bFlushGrassStreaming : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (ScriptName="Override_FlushStreamingManagers;Override_bFlushStreamingManagers", InlineEditConditionToggle))
 	uint8 bOverride_bFlushStreamingManagers : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -139,14 +139,14 @@ public:
 	 * - foliage.DitheredLOD
 	 * - foliage.ForceLOD
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (EditCondition = "bOverride_bDisableLODs"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (ScriptName="bDisableLods;DisableLODs", EditCondition = "bOverride_bDisableLODs"))
 	bool bDisableLODs;
 
 	/**
 	 * Determines if hierarchical LODs should be disabled and their real meshes used instead, regardless of distance.
 	 * Note that this does not affect World Partition HLODs.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (EditCondition = "bOverride_bDisableHLODs"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (ScriptName="bDisableHlods;bDisableHLODs", EditCondition = "bOverride_bDisableHLODs"))
 	bool bDisableHLODs;
 
 	/**

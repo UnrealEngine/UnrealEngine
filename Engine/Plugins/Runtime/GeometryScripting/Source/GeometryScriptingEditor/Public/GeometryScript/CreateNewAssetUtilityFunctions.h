@@ -183,7 +183,7 @@ public:
 	 * Create a new StaticMesh asset from a collection of LODs represented by an array of DynamicMeshes.
 	 * Save the asset at the AssetPathAndName location.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ScriptName="CreateNewStaticMeshAssetFromMeshLods;CreateNewStaticMeshAssetFromMeshLODs", ExpandEnumAsExecs = "Outcome"))
 	static UPARAM(DisplayName = "Static Mesh Asset") UStaticMesh* 
 	CreateNewStaticMeshAssetFromMeshLODs(
 		TArray<UDynamicMesh*> FromDynamicMesh, 
@@ -210,7 +210,7 @@ public:
 	 * Create a new SkeletalMesh asset from a collection of LODs represented by an array of DynamicMeshes and a Skeleton.
 	 * Save the asset at the AssetPathAndName location.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ScriptName="CreateNewSkeletalMeshAssetFromMeshLods;CreateNewSkeletalMeshAssetFromMeshLODs", ExpandEnumAsExecs = "Outcome"))
 	static UPARAM(DisplayName = "Skeletal Mesh Asset") USkeletalMesh* 
 	CreateNewSkeletalMeshAssetFromMeshLODs(
 		TArray<UDynamicMesh*> FromDynamicMeshLODs, 

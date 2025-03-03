@@ -190,7 +190,7 @@ public:
 #endif
 	// End UObject Interface.
 
-	UFUNCTION(BlueprintPure, Category = "Lidar Point Cloud")
+	UFUNCTION(BlueprintPure, Category = "Lidar Point Cloud", meta=(ScriptName="GetNumLods;GetNumLODs"))
 	int32 GetNumLODs() const { return Octree.GetNumLODs(); }
 
 	UFUNCTION(BlueprintPure, Category = "Lidar Point Cloud")

@@ -238,7 +238,7 @@ public:
 		config,
 		EditAnywhere,
 		Category = "Processing",
-		meta = (DisplayName = "Interpret LOD variant sets", EditCondition = bImportGeometry)
+		meta = (DisplayName = "Interpret LOD variant sets", ScriptName="InterpretLods;InterpretLODs", EditCondition = bImportGeometry)
 	)
 	bool bInterpretLODs;
 

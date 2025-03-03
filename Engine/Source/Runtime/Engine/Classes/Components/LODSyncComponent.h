@@ -66,7 +66,7 @@ class ULODSyncComponent : public UActorComponent
 
 	// if -1, it's default and it will calculate the max number of LODs from all sub components
 	// if not, it is a number of LODs (not the max index of LODs)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LOD)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LOD, meta=(ScriptName="NumLods;NumLODs"))
 	int32 NumLODs = -1;
 
 	// if -1, it's automatically switching

@@ -992,7 +992,7 @@ public:
 	ENGINE_API virtual void SetPhysicsAsset(class UPhysicsAsset* NewPhysicsAsset, bool bForceReInit = false);
 
 	/** Get the number of LODs on this component */
-	UFUNCTION(BlueprintCallable, Category = "Components|SkinnedMesh")
+	UFUNCTION(BlueprintCallable, Category = "Components|SkinnedMesh", meta=(ScriptName="GetNumLods;GetNumLODs"))
 	ENGINE_API int32 GetNumLODs() const;
 
 	/**

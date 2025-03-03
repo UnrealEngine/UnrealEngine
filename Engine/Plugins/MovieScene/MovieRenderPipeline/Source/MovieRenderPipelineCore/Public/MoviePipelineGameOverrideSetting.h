@@ -88,7 +88,7 @@ public:
 	bool bUseLODZero;
 
 	/** Should we disable Hierarchical LODs and instead use their real meshes regardless of distance? */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta=(ScriptName="DisableHlods;DisableHLODs"))
 	bool bDisableHLODs;
 
 	/** Should we override shadow-related CVars with some high quality preset settings? */

@@ -162,7 +162,7 @@ public:
 	 * @return true if re-import all LODs works, false otherwise see log for explanation.
 	 */
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Library")
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem"))
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh", meta = (ScriptName="ReimportAllCustomLods;ReimportAllCustomLODs", DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Static Mesh Editor Subsystem"))
 	static bool ReimportAllCustomLODs(UStaticMesh* StaticMesh);
 
 	/**

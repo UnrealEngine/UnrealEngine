@@ -126,7 +126,7 @@ public:
 	 *
 	 * @return true if re-import all LODs works, false otherwise see log for explanation.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh", meta=(ScriptName="ReimportAllCustomLods;ReimportAllCustomLODs"))
 	bool ReimportAllCustomLODs(UStaticMesh* StaticMesh);
 	/**
 	 * Adds or create a LOD at DestinationLodIndex using the geometry from SourceStaticMesh SourceLodIndex

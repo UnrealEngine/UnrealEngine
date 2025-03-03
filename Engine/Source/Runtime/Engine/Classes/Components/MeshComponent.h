@@ -126,7 +126,7 @@ public:
 	 *  @return bool							True if streaming was successfully requested
 	 *	@param Seconds							Number of seconds to force all LODs to be resident
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	UFUNCTION(BlueprintCallable, Category = "Rendering", meta=(ScriptName="PrestreamMeshLods;PrestreamMeshLODs"))
 	ENGINE_API virtual bool PrestreamMeshLODs( float Seconds ) { return false; }
 
 	/**

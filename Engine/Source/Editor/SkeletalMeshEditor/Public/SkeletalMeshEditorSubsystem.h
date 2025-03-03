@@ -207,7 +207,7 @@ public:
 	 * @return true if the successfully remove all the LODs. False otherwise, but evedn if it return false it
 	 * will have removed all valid LODs.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta=(ScriptName="RemoveLods;RemoveLODs"))
 	static bool RemoveLODs(USkeletalMesh* BaseMesh, const TArray<int32> ToRemoveLODs);
 
 	/**
@@ -229,7 +229,7 @@ public:
 	 *
 	 * @return true if re-import works, false otherwise see log for explanation.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta=(ScriptName="ReimportAllCustomLods;ReimportAllCustomLODs"))
 	static bool ReimportAllCustomLODs(USkeletalMesh* SkeletalMesh);
 
 	/**

@@ -227,7 +227,7 @@ public:
 	/**
 	 * Determine the number of available LODs of the requested LODType in a Static Mesh Asset
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta=(ScriptName="GetNumStaticMeshLodsOfType;GetNumStaticMeshLODsOfType"))
 	static int
 	GetNumStaticMeshLODsOfType(
 		UStaticMesh* StaticMeshAsset, 
