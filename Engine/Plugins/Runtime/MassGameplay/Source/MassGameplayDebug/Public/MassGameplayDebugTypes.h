@@ -33,8 +33,8 @@ namespace UE::Mass::Debug
 	 * Fetches entity handles and their locations for entities indicated by index range as set by
 	 * mass.debug.SetDebugEntityRange or mass.debug.DebugEntity console commands.
 	 */
-	MASSGAMEPLAYDEBUG_API extern void GetDebugEntitiesAndLocations(const FMassEntityManager& EntitySubsystem, TArray<FMassEntityHandle>& OutEntities, TArray<FVector>& OutLocations);
-	MASSGAMEPLAYDEBUG_API extern FMassEntityHandle ConvertEntityIndexToHandle(const FMassEntityManager& EntitySubsystem, const int32 EntityIndex);
+	MASSGAMEPLAYDEBUG_API extern void GetDebugEntitiesAndLocations(const FMassEntityManager& EntityManager, TArray<FMassEntityHandle>& OutEntities, TArray<FVector>& OutLocations);
+	MASSGAMEPLAYDEBUG_API extern FMassEntityHandle ConvertEntityIndexToHandle(const FMassEntityManager& EntityManager, const int32 EntityIndex);
 } // namespace UE::Mass::Debug
 #endif // WITH_MASSGAMEPLAY_DEBUG
 

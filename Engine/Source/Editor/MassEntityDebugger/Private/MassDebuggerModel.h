@@ -212,7 +212,7 @@ struct FMassDebuggerModel
 	TWeakPtr<SMassEntitiesView> ShowEntitiesView(int32 Index);
 
 protected:
-	void StoreArchetypes(const FMassEntityManager& EntitySubsystem, TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& OutTransientArchetypesMap);
+	void StoreArchetypes(const FMassEntityManager& EntityManager, TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& OutTransientArchetypesMap);
 
 	void ResetSelectedArchetypes();
 	void ResetSelectedProcessors();
