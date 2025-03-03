@@ -85,58 +85,54 @@ void LexFromString( EStatFontTypes& OutValue, const TCHAR* Buffer )
 struct FStatRenderGlobals
 {
 	/** Rendering offset for first column from stat label. */
-	int32 AfterNameColumnOffset;
+	int32 AfterNameColumnOffset = 0;
+
+	/** Same as above, but for stat groups that don't need to display as many characters in the name column. */
+	int32 AfterNameColumnOffsetNarrow = 0;
 
 	/** Rendering offsets for additional columns. */
-	int32 InterColumnOffset;
+	int32 InterColumnOffset = 0;
+
+	/** Same as above, but for stat columns that don't need to display as many value characters. */
+	int32 InterColumnOffsetNarrow = 0;
 
 	/** Color for rendering stats. */
-	FLinearColor StatColor;
+	FLinearColor StatColor = { 0.f, 1.f, 0.f };
 
 	/** Color to use when rendering headings. */
-	FLinearColor HeadingColor;
+	FLinearColor HeadingColor = { 1.f, 0.2f, 0.f };
 
 	/** Color to use when rendering group names. */
-	FLinearColor GroupColor;
+	FLinearColor GroupColor = FLinearColor::White;
 
 	/** Color used as the background for every other stat item to make it easier to read across lines. */
 	FLinearColor BackgroundColors[2];
 
 	/** The font used for rendering stats. */
-	UFont* StatFont;
+	UFont* StatFont = nullptr;
 
 	/** The cached max char height of StatFont. */
-	int32 StatFontHeight;
+	int32 StatFontHeight = 12;
 
 	/** The legacy font size of StatFont the last time Initialize was called. */
-	int32 CachedLegacyFontSize;
+	int32 CachedLegacyFontSize = 0;
 
 	/** Current size of the viewport, used to detect resolution changes. */
 	FIntPoint SizeXY;
 
 	/** The X size that can be used to render the stats. */
-	int32 SafeSizeX;
+	int32 SafeSizeX = 0;
 
 	/** Current stat font type. */
-	EStatFontTypes StatFontType;
+	EStatFontTypes StatFontType = EStatFontTypes::NumFonts;
 
 	/** Whether we are in the stereo mode. */
-	bool bIsStereo;
+	bool bIsStereo = false;
 
 	/** Whether we need update internals. */
-	bool bNeedRefresh;
+	bool bNeedRefresh = true;
 
-	FStatRenderGlobals() :
-		AfterNameColumnOffset(0),
-		InterColumnOffset(0),
-		StatColor(0.f,1.f,0.f),
-		HeadingColor(1.f,0.2f,0.f),
-		GroupColor(FLinearColor::White),
-		StatFont(nullptr),
-		StatFontHeight(12),
-		CachedLegacyFontSize(0),
-		StatFontType(EStatFontTypes::NumFonts),
-		bNeedRefresh(true)
+	FStatRenderGlobals()
 	{
 		BackgroundColors[0] = FLinearColor(0.05f, 0.05f, 0.05f, 0.92f); // dark gray mostly occluding the background
 		BackgroundColors[1] = FLinearColor(0.02f, 0.02f, 0.02f, 0.88f); // slightly different to help make long lines more readable
@@ -193,9 +189,11 @@ struct FStatRenderGlobals
 		{
 			// This is the number of W characters to leave spacing for in the stat name column.
 			const FString STATNAME_COLUMN_WIDTH = FString::ChrN( GetNumCharsForStatName(), 'S' );
+			const FString STATNAME_COLUMN_WIDTH_NARROW = FString::ChrN(GetNumCharsForStatName() / 2, 'S');
 
 			// This is the number of W characters to leave spacing for in the other stat columns.
 			const FString STATDATA_COLUMN_WIDTH = FString::ChrN( StatFontType == EStatFontTypes::Small ? 8 : 7, 'W' );
+			const FString STATDATA_COLUMN_WIDTH_NARROW = FString::ChrN(StatFontType == EStatFontTypes::Small ? 5 : 4, 'W');
 
 			// Get the size of the spaces, since we can't render the width calculation strings.
 			int32 StatColumnSpaceSizeY = 0;
@@ -204,9 +202,11 @@ struct FStatRenderGlobals
 			// #TODO: Compute on the stats thread to get the exact measurement
 			// Determine where the first column goes.
 			StringSize(StatFont, AfterNameColumnOffset, StatColumnSpaceSizeY, *STATNAME_COLUMN_WIDTH);
+			StringSize(StatFont, AfterNameColumnOffsetNarrow, StatColumnSpaceSizeY, *STATNAME_COLUMN_WIDTH_NARROW);
 
 			// Determine the width of subsequent columns.
 			StringSize(StatFont, InterColumnOffset, TimeColumnSpaceSizeY, *STATDATA_COLUMN_WIDTH);
+			StringSize(StatFont, InterColumnOffsetNarrow, TimeColumnSpaceSizeY, *STATDATA_COLUMN_WIDTH_NARROW);
 
 			bNeedRefresh = false;
 		}
@@ -312,7 +312,7 @@ protected:
 }
 StatCmdEngineExec;
 
-static void RightJustify( FCanvas* Canvas, const int32 X, const int32 Y, TCHAR const* Text, FLinearColor const& Color )
+static void RightJustify(FCanvas* Canvas, const int32 X, const int32 Y, TCHAR const* Text, FLinearColor const& Color)
 {
 	const FStatRenderGlobals& Globals = GetStatRenderGlobals();
 
@@ -590,6 +590,64 @@ static int32 RenderMemoryCounter( const FGameThreadStatsData& ViewData, const FC
 	return Globals.GetFontHeight();
 }
 
+static void RenderCounterLabel(const FComplexStatMessage& All, class FCanvas* Canvas, const int32 X, const int32 Y)
+{
+	const FStatRenderGlobals& Globals = GetStatRenderGlobals();
+
+	const FString StatDesc = All.GetDescription();
+	const FString StatDisplay = StatDesc.Len() == 0 ? All.GetShortName().GetPlainNameString() : StatDesc;
+	Canvas->DrawShadowedString(X, Y, *ShortenName(*StatDisplay), Globals.StatFont, Globals.StatColor);
+}
+
+static void RenderCounterValues(const FComplexStatMessage& All, class FCanvas* Canvas, int32& X, const int32 Y, int32 Spacing, float ZeroStatAlphaMult = 1.0f)
+{
+	const FStatRenderGlobals& Globals = GetStatRenderGlobals();
+
+	auto RenderValue = [&](EComplexStatField::Type Field)
+	{
+		if (All.NameAndInfo.GetField<EStatDataType>() == EStatDataType::ST_double)
+		{
+			const FString ValueFormatted = FormatStatValueFloat(All.GetValue_double(Field));
+
+			FLinearColor Color = Globals.StatColor;
+			if (ValueFormatted == TEXT("0.00"))
+			{
+				Color.A *= ZeroStatAlphaMult;
+			}
+
+			RightJustify(Canvas, X, Y, *ValueFormatted, Color);
+		}
+		else if (All.NameAndInfo.GetField<EStatDataType>() == EStatDataType::ST_int64)
+		{
+			int64 Value = All.GetValue_int64(Field);
+			const FString ValueFormatted = FormatStatValueInt64(Value);
+
+			FLinearColor Color = Globals.StatColor;
+			if (Value == 0)
+			{
+				Color.A *= ZeroStatAlphaMult;
+			}
+
+			RightJustify(Canvas, X, Y, *ValueFormatted, Color);
+		}
+	};
+
+	if (All.NameAndInfo.GetFlag(EStatMetaFlags::ShouldClearEveryFrame))
+	{
+		// Append the average.
+		RenderValue(EComplexStatField::IncAve);
+	}
+	X += Spacing;
+
+	// Append the maximum.
+	RenderValue(EComplexStatField::IncMax);
+	X += Spacing;
+
+	// Append the minimum.
+	RenderValue(EComplexStatField::IncMin);
+	X += Spacing;
+}
+
 static int32 RenderCounter( const FGameThreadStatsData& ViewData, const FComplexStatMessage& All, class FCanvas* Canvas, const int32 X, const int32 Y, const float Budget, const bool bIsBudgetIgnored )
 {
 	const FStatRenderGlobals& Globals = GetStatRenderGlobals();
@@ -601,56 +659,11 @@ static int32 RenderCounter( const FGameThreadStatsData& ViewData, const FComplex
 		return RenderCycle( All, Canvas, X, Y, 0, false, Budget, bIsBudgetIgnored );
 	}
 
-	const bool bDisplayAll = All.NameAndInfo.GetFlag(EStatMetaFlags::ShouldClearEveryFrame);
-
 	// Draw the label
-	const FString StatDesc = All.GetDescription();
-	const FString StatDisplay = StatDesc.Len() == 0 ? All.GetShortName().GetPlainNameString() : StatDesc;
-	Canvas->DrawShadowedString(X, Y, *ShortenName(*StatDisplay), Globals.StatFont, Globals.StatColor);
-	int32 CurrX = X + Globals.AfterNameColumnOffset;
-
-	if( bDisplayAll )
-	{
-		// Append the average.
-		if (All.NameAndInfo.GetField<EStatDataType>() == EStatDataType::ST_double)
-		{
-			const FString ValueFormatted = FormatStatValueFloat( All.GetValue_double( EComplexStatField::IncAve ) );
-			RightJustify(Canvas, CurrX, Y, *ValueFormatted, Globals.StatColor);
-		}
-		else if (All.NameAndInfo.GetField<EStatDataType>() == EStatDataType::ST_int64)
-		{
-			const FString ValueFormatted = FormatStatValueInt64( All.GetValue_int64( EComplexStatField::IncAve ) );
-			RightJustify(Canvas, CurrX, Y, *ValueFormatted, Globals.StatColor);
-		}
-	}
-	CurrX += Globals.InterColumnOffset;
-
-	// Append the maximum.
-	if (All.NameAndInfo.GetField<EStatDataType>() == EStatDataType::ST_double)
-	{
-		const FString ValueFormatted = FormatStatValueFloat( All.GetValue_double( EComplexStatField::IncMax ) );
-		RightJustify(Canvas, CurrX, Y, *ValueFormatted, Globals.StatColor);
-	}
-	else if (All.NameAndInfo.GetField<EStatDataType>() == EStatDataType::ST_int64)
-	{
-		const FString ValueFormatted = FormatStatValueInt64( All.GetValue_int64( EComplexStatField::IncMax ) );
-		RightJustify(Canvas, CurrX, Y, *ValueFormatted, Globals.StatColor);
-	}
-
-	CurrX += Globals.InterColumnOffset;
-
-	// Append the minimum.
-	if (All.NameAndInfo.GetField<EStatDataType>() == EStatDataType::ST_double)
-	{
-		const FString ValueFormatted = FormatStatValueFloat(All.GetValue_double(EComplexStatField::IncMin));
-		RightJustify(Canvas, CurrX, Y, *ValueFormatted, Globals.StatColor);
-	}
-	else if (All.NameAndInfo.GetField<EStatDataType>() == EStatDataType::ST_int64)
-	{
-		const FString ValueFormatted = FormatStatValueInt64(All.GetValue_int64(EComplexStatField::IncMin));
-		RightJustify(Canvas, CurrX, Y, *ValueFormatted, Globals.StatColor);
-	}
-
+	int32 CurrX = X;
+	RenderCounterLabel(All, Canvas, CurrX, Y);
+	CurrX += Globals.AfterNameColumnOffset;
+	RenderCounterValues(All, Canvas, CurrX, Y, Globals.InterColumnOffset);
 
 	return Globals.GetFontHeight();
 }
@@ -769,6 +782,143 @@ void RenderArrayOfStats( FCanvas* Canvas, const int32 X, int32& Y, const TArray<
 	}
 }
 
+#if RHI_NEW_GPU_PROFILER
+struct FGpuStatMessage
+{
+	const FComplexStatMessage* Busy;
+	const FComplexStatMessage* Wait;
+	const FComplexStatMessage* Idle;
+};
+
+static int32 RenderGpuStatHeadings(class FCanvas* Canvas, const int32 X, const int32 Y)
+{
+	const FStatRenderGlobals& Globals = GetStatRenderGlobals();
+
+	Canvas->DrawShadowedString(X, Y, TEXT("Counters"), Globals.StatFont, Globals.HeadingColor);
+
+	TCHAR const* Types[] =
+	{
+		TEXT("Busy"),
+		TEXT("Wait"),
+		TEXT("Idle")
+	};
+
+	// Draw headers
+	int32 CurrX = X + Globals.AfterNameColumnOffsetNarrow + Globals.InterColumnOffsetNarrow;
+	for (TCHAR const* Type : Types)
+	{
+		RightJustify(Canvas, CurrX, Y - Globals.GetFontHeight(), Type, Globals.HeadingColor);
+		CurrX += Globals.InterColumnOffsetNarrow * 2 + Globals.InterColumnOffset;
+	}
+
+	// Draw column labels
+	CurrX = X + Globals.AfterNameColumnOffsetNarrow;
+	for (TCHAR const* Type : Types)
+	{
+		// Draw the average column label.
+		RightJustify(Canvas, CurrX, Y, TEXT("Avg"), Globals.HeadingColor);
+		CurrX += Globals.InterColumnOffsetNarrow;
+
+		// Draw the max column label.
+		RightJustify(Canvas, CurrX, Y, TEXT("Max"), Globals.HeadingColor);
+		CurrX += Globals.InterColumnOffsetNarrow;
+
+		// Draw the max column label.
+		RightJustify(Canvas, CurrX, Y, TEXT("Min"), Globals.HeadingColor);
+
+		// Use a larger space between the stat types
+		CurrX += Globals.InterColumnOffset;
+	}
+
+	return Globals.GetFontHeight() + (Globals.GetFontHeight() / 3);
+}
+
+void RenderArrayOfGpuStats(FCanvas* Canvas, const int32 X, int32& Y, const TMap<FName, FGpuStatMessage>& Aggregates, const FGameThreadStatsData& ViewData)
+{
+	const FStatRenderGlobals& Globals = GetStatRenderGlobals();
+	const FTexture* BackgroundTexture = Globals.GetBackgroundTexture();
+
+	int32 RowIndex = 0;
+	auto DrawRowBackground = [&]()
+	{
+		if (BackgroundTexture != nullptr)
+		{
+			Canvas->DrawTile(
+				X,
+				Y + Globals.GetYOffset(),
+				Globals.AfterNameColumnOffsetNarrow + Globals.InterColumnOffsetNarrow * 6 + Globals.InterColumnOffset * 3,
+				Globals.GetFontHeight(),
+				0, 0, 1, 1,
+				Globals.BackgroundColors[RowIndex & 1],
+				BackgroundTexture,
+				true
+			);
+		}
+	};
+
+	// Render all counters.
+	int32 MaxStatsPerGroup = CVarNumStatsPerGroup.GetValueOnGameThread();
+	for (auto const& [Name, Stat] : Aggregates)
+	{
+		if (RowIndex >= MaxStatsPerGroup)
+		{
+			break;
+		}
+		
+		DrawRowBackground();
+
+		int32 CurrX = X;
+		const FComplexStatMessage* StatForLabel = 
+			Stat.Busy ? Stat.Busy :
+			Stat.Wait ? Stat.Wait : 
+			Stat.Idle ? Stat.Idle : nullptr;
+
+		if (StatForLabel)
+		{
+			RenderCounterLabel(*StatForLabel, Canvas, CurrX, Y);
+			CurrX += Globals.AfterNameColumnOffsetNarrow;
+
+			// Render the Busy, Wait and Idle stats all on the same row
+			auto RenderCol = [&](const FComplexStatMessage* Message)
+			{
+				if (Message)
+				{
+					RenderCounterValues(*Message, Canvas, CurrX, Y, Globals.InterColumnOffsetNarrow, 0.4f);
+				}
+				else
+				{
+					CurrX += Globals.InterColumnOffsetNarrow * 3;
+				}
+
+				// Adjust for a wider space between stat types
+				CurrX -= Globals.InterColumnOffsetNarrow;
+				CurrX += Globals.InterColumnOffset;
+			};
+
+			RenderCol(Stat.Busy);
+			RenderCol(Stat.Wait);
+			RenderCol(Stat.Idle);
+
+			Y += Globals.GetFontHeight();
+		}
+
+		// Stop drawing after we have gone off the bottom of the screen
+		if (Y > (Globals.SizeXY.Y + Globals.GetFontHeight()))
+		{
+			break;
+		}
+
+		RowIndex++;
+	}
+
+	if (MaxStatsPerGroup < Aggregates.Num())
+	{
+		DrawRowBackground();
+		Y += RenderMoreStatsLine(Canvas, X, Y, Aggregates.Num() - MaxStatsPerGroup);
+	}
+}
+#endif
+
 static int32 RenderFlatCycle( const FGameThreadStatsData& ViewData, const FComplexStatMessage& Item, class FCanvas* Canvas, const int32 X, const int32 Y, const  float Budget, const bool bIsBudgetIgnored )
 {
 	return RenderCycle( Item, Canvas, X, Y, 0, true, Budget, bIsBudgetIgnored);
@@ -873,6 +1023,36 @@ static void RenderGroupedWithHierarchy(const FGameThreadStatsData& ViewData, FVi
 			RenderArrayOfStats(Canvas, X, Y, StatGroup.CountersAggregate, ViewData, StatGroup.BudgetIgnoreStats, -1.f, RenderCounter);
 			Y += Globals.GetFontHeight();
 		}
+
+		// Render GPU stats
+	#if RHI_NEW_GPU_PROFILER
+		if (StatGroup.GpuStatsAggregate.Num())
+		{
+			// Group together the individual GPU Busy, Wait and Idle stats 
+			TMap<FName, FGpuStatMessage> GroupedStats;
+			for (const FComplexStatMessage& Message : StatGroup.GpuStatsAggregate)
+			{
+				FName ShortName = Message.GetShortName();
+				int32 Number = ShortName.GetNumber();
+				ShortName.SetNumber(0);
+
+				using EType = UE::RHI::GPUProfiler::FGPUStat::EType;
+
+				FGpuStatMessage& Stat = GroupedStats.FindOrAdd(ShortName);
+				switch (EType(Number))
+				{
+				default: checkNoEntry(); [[fallthrough]];
+				case EType::Busy: Stat.Busy = &Message; break;
+				case EType::Wait: Stat.Wait = &Message; break;
+				case EType::Idle: Stat.Idle = &Message; break;
+				}
+			}
+
+			Y += RenderGpuStatHeadings(Canvas, X, Y);
+			RenderArrayOfGpuStats(Canvas, X, Y, GroupedStats, ViewData);
+			Y += Globals.GetFontHeight();
+		}
+	#endif
 	}
 }
 

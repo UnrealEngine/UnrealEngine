@@ -858,6 +858,9 @@ struct FActiveStatGroupInfo
 	/** Counters aggregates. */
 	TArray<FComplexStatMessage> CountersAggregate;
 
+	/** GPU aggregates. */
+	TArray<FComplexStatMessage> GpuStatsAggregate;
+
 	/** Children stats that should not be used when adding up group cost **/
 	TSet<FName> BudgetIgnoreStats;
 

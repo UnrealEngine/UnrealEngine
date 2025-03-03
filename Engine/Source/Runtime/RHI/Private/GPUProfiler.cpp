@@ -1326,84 +1326,83 @@ namespace UE::RHI::GPUProfiler
 	static FGPUStat GPUStat_Total(TEXT("Queue Total"));
 #endif
 
-	TMap<FGPUStat::FStatIdentifier, TUniquePtr<FGPUStat::FStatCategory>> FGPUStat::Categories;
+	TMap<FQueue, TUniquePtr<FGPUStat::FStatCategory>> FGPUStat::Categories;
 
-	FGPUStat::FStatCategory& FGPUStat::GetCategory(FStatIdentifier ID)
+	FGPUStat::FStatCategory& FGPUStat::GetCategory(FQueue Queue)
 	{
-		TUniquePtr<FStatCategory>& Category = Categories.FindOrAdd(ID);
+		TUniquePtr<FStatCategory>& Category = Categories.FindOrAdd(Queue);
 		if (!Category)
 		{
-			Category = MakeUnique<FStatCategory>(ID);
+			Category = MakeUnique<FStatCategory>(Queue);
 		}
 		return *Category;
 	}
 
-	FString FGPUStat::FStatIdentifier::GetIDString(bool bFriendly) const
+	FString FGPUStat::GetIDString(FQueue Queue, bool bFriendly)
 	{
-		TCHAR const* TypeStr;
-		switch (Type)
-		{
-		default: checkNoEntry(); [[fallthrough]];
-		case EType::Busy: TypeStr = TEXT("Busy"); break;
-		case EType::Idle: TypeStr = TEXT("Idle"); break;
-		case EType::Wait: TypeStr = TEXT("Wait"); break;
-		}
-
 		if (bFriendly)
 		{
-			return FString::Printf(TEXT("GPU %d %s Queue %d (%s)")
+			return FString::Printf(TEXT("GPU %d %s Queue %d")
 				, Queue.GPU
 				, Queue.GetTypeString()
 				, Queue.Index
-				, TypeStr
 			);
 		}
 		else
 		{
-			return FString::Printf(TEXT("GPU%d_%s%d_%s")
+			return FString::Printf(TEXT("GPU%d_%s%d")
 				, Queue.GPU
 				, Queue.GetTypeString()
 				, Queue.Index
-				, TypeStr
 			);
 		}
 	}
 
-	FGPUStat::FStatCategory_Stats::FStatCategory_Stats(FStatIdentifier const& ID)
+	FGPUStat::FStatCategory_Stats::FStatCategory_Stats(FQueue Queue)
 	#if STATS
-		: GroupName(FString::Printf(TEXT("STATGROUP_%s"), *ID.GetIDString(false)))
-		, GroupDesc(FString::Printf(TEXT("%s Timing"), *ID.GetIDString(true)))
+		: GroupName(FString::Printf(TEXT("STATGROUP_%s"), *GetIDString(Queue, false)))
+		, GroupDesc(FString::Printf(TEXT("%s Timing"), *GetIDString(Queue, true)))
 	#endif
 	{}
 
-	FGPUStat::FStatCategory_Csv::FStatCategory_Csv(FStatIdentifier const& ID)
+	FGPUStat::FStatCategory_Csv::FStatCategory_Csv(FQueue Queue)
 	#if CSV_PROFILER_STATS
-		: Csv(*ID.GetIDString(false), true)
+		: Csv(*GetIDString(Queue, false), true)
 	#endif
 	{}
 
-	FGPUStat::FStatCategory::FStatCategory(FStatIdentifier const& ID)
-		: FStatCategory_Stats(ID)
-		, FStatCategory_Csv(ID)
+	FGPUStat::FStatCategory::FStatCategory(FQueue Queue)
+		: FStatCategory_Stats(Queue)
+		, FStatCategory_Csv(Queue)
 	{}
 
 #if STATS
 	TStatId FGPUStat::GetStatId(FQueue Queue, EType Type)
 	{
-		FStatIdentifier ID = { Queue, Type };
-		FStatInstance& Instance = Instances.FindOrAdd(ID);
+		FStatInstance& Instance = Instances.FindOrAdd(Queue);
 
-		if (!Instance.Stat)
+		FStatInstance::FInner* Inner;
+		switch (Type)
 		{
-			FStatCategory& Category = GetCategory(ID);
+		default: checkNoEntry(); [[fallthrough]];
+		case EType::Busy: Inner = &Instance.Busy; break;
+		case EType::Wait: Inner = &Instance.Wait; break;
+		case EType::Idle: Inner = &Instance.Idle; break;
+		}
 
-			Instance.StatName = MakeUnique<FAnsiString>(FString::Printf(TEXT("STAT_%s_%s"), *ID.GetIDString(false), Name));
+		if (!Inner->Stat)
+		{
+			FStatCategory& Category = GetCategory(Queue);
 
-			Instance.Stat = MakeUnique<FDynamicStat>(
-				**Instance.StatName,
+			// Encode the stat type in the FName number
+			int32 Number = int32(Type);
+			Inner->StatName = FName(*FString::Printf(TEXT("STAT_%s_%s"), *GetIDString(Queue, false), Name), Number);
+
+			Inner->Stat = MakeUnique<FDynamicStat>(
+				Inner->StatName,
 				Name,
 				*Category.GroupName,
-				"STATCAT_GPU",
+				FStatNameAndInfo::GpuStatCategory,
 				*Category.GroupDesc,
 				true, // IsDefaultEnabled
 				true, // IsClearEveryFrame
@@ -1414,23 +1413,22 @@ namespace UE::RHI::GPUProfiler
 			);
 		}
 
-		return Instance.Stat->GetStatId();
+		return Inner->Stat->GetStatId();
 	}
 #endif
 
 #if CSV_PROFILER_STATS
 	FCsvDeclaredStat& FGPUStat::GetCsvStat(FQueue Queue)
 	{
-		FStatIdentifier ID = { Queue, EType::Busy };
-		FStatInstance& Instance = Instances.FindOrAdd(ID);
+		FStatInstance& Instance = Instances.FindOrAdd(Queue);
 
-		if (!Instance.CsvStat.IsSet())
+		if (!Instance.Busy.CsvStat.IsSet())
 		{
-			FStatCategory& Category = GetCategory(ID);
-			Instance.CsvStat.Emplace(Name, Category.Csv.Index);
+			FStatCategory& Category = GetCategory(Queue);
+			Instance.Busy.CsvStat.Emplace(Name, Category.Csv.Index);
 		}
 
-		return *Instance.CsvStat;
+		return *Instance.Busy.CsvStat;
 	}
 #endif
 
@@ -1603,6 +1601,9 @@ namespace UE::RHI::GPUProfiler
 
 			uint64 CPUFrameBoundary = 0;
 
+			// Used to override the GPU time calculation for this queue, if an FFrameTime event is in the stream
+			TOptional<uint64> TotalBusyCycles;
+
 		#if WITH_RHI_BREADCRUMBS
 			TMap<FRHIBreadcrumbData_Stats, FStatState> Stats;
 		#endif
@@ -1717,15 +1718,15 @@ namespace UE::RHI::GPUProfiler
 						}
 					}
 
-					auto Recurse = [&](auto& Recurse, FNode* Root, FNode* Current, bool bParentMatchedFilter, int32 Level) -> bool
+					auto Recurse = [&](auto& Recurse, FNode* Root, FNode* CurrentNode, bool bParentMatchedFilter, int32 Level) -> bool
 					{
 						// Percent that this node was of the total frame time
-						const double Percent = Root ? (Current->Inclusive.GetBusyMilliseconds() / Root->Inclusive.GetBusyMilliseconds()) * 100.0 : 100.0;
+						const double Percent = Root ? (CurrentNode->Inclusive.GetBusyMilliseconds() / Root->Inclusive.GetBusyMilliseconds()) * 100.0 : 100.0;
 
 						// Filter nodes according to cvar settings
 						const bool bAboveThreshold = Percent >= PercentThreshold;
-						const bool bNameMatches = bParentMatchedFilter || RootWildcard.IsMatch(Current->Name);
-						const bool bHasWork = bShowEmptyNodes || Current->Inclusive.HasWork();
+						const bool bNameMatches = bParentMatchedFilter || RootWildcard.IsMatch(CurrentNode->Name);
+						const bool bHasWork = bShowEmptyNodes || CurrentNode->Inclusive.HasWork();
 
 						const bool bDisplayEvent = bNameMatches && bHasWork && bAboveThreshold;
 			
@@ -1733,14 +1734,14 @@ namespace UE::RHI::GPUProfiler
 						{
 							if (Root == nullptr)
 							{
-								Root = Current;
+								Root = CurrentNode;
 							}
 
 							Table.AddRow(
 								Root,
-								Current->Inclusive,
-								Current->Exclusive,
-								Current->Name,
+								CurrentNode->Inclusive,
+								CurrentNode->Exclusive,
+								CurrentNode->Name,
 								Level
 							);
 						}
@@ -1749,7 +1750,7 @@ namespace UE::RHI::GPUProfiler
 						FNode::FStats OtherChildrenExclusive;
 						uint32 NumHiddenChildren = 0;
 
-						for (FNode* Child : Current->Children)
+						for (FNode* Child : CurrentNode->Children)
 						{
 							bool bChildShown = Recurse(Recurse, Root, Child, bDisplayEvent, bDisplayEvent ? Level + 1 : Level);
 							if (!bChildShown)
@@ -2053,6 +2054,11 @@ namespace UE::RHI::GPUProfiler
 				}
 			}
 
+			void FrameTime(uint64 TotalGPUTime)
+			{
+				Timestamps.TotalBusyCycles = TotalGPUTime;
+			}
+
 			void FrameBoundary(FEvent::FFrameBoundary const& Event, FFrameState& FrameState, uint32 FrameNumber)
 			{
 				check(!bBusy);
@@ -2254,6 +2260,13 @@ namespace UE::RHI::GPUProfiler
 					}
 					break;
 
+				case FEvent::EType::FrameTime:
+					{
+						const FEvent::FFrameTime& FrameTime = Event->Value.Get<FEvent::FFrameTime>();
+						QueueState.FrameTime(FrameTime.TotalGPUTime);
+					}
+					break;
+
 				case FEvent::EType::FrameBoundary:
 					{
 						FEvent::FFrameBoundary const& FrameBoundary = Event->Value.Get<FEvent::FFrameBoundary>();
@@ -2328,6 +2341,8 @@ namespace UE::RHI::GPUProfiler
 			const bool bCsvStatsEnabled = false;
 		#endif
 
+			TOptional<uint64> MaxQueueBusyCycles;
+
 			for (auto const& [Queue, QueueTimestamps] : FrameState)
 			{
 			#if WITH_RHI_BREADCRUMBS
@@ -2360,18 +2375,32 @@ namespace UE::RHI::GPUProfiler
 					, bCsvStatsEnabled ? CsvProfiler : nullptr
 				#endif
 				);
+
+				if (QueueTimestamps.TotalBusyCycles.IsSet())
+				{
+					uint64 CurrentMax = MaxQueueBusyCycles ? *MaxQueueBusyCycles : 0;
+					MaxQueueBusyCycles = FMath::Max(CurrentMax, *QueueTimestamps.TotalBusyCycles);
+				}
 			}
 
-			// Compute the whole-frame total GPU time.
-			TArray<FTimestampStream::FState, TInlineAllocator<GetRHIPipelineCount() * MAX_NUM_GPUS>> StreamPointers;
-			for (auto const& [Queue, State] : FrameState)
+			if (MaxQueueBusyCycles.IsSet())
 			{
-				StreamPointers.Emplace(State.Queue);
+				// Set the total GPU time stat according to the value directly provided by the platform RHI
+				GGPUFrameTime = FPlatformMath::TruncToInt(FPlatformTime::ToSeconds64(*MaxQueueBusyCycles) / FPlatformTime::GetSecondsPerCycle());
 			}
-			uint64 WholeFrameUnion = FTimestampStream::ComputeUnion(StreamPointers);
+			else
+			{
+				// Compute the whole-frame total GPU time.
+				TArray<FTimestampStream::FState, TInlineAllocator<GetRHIPipelineCount() * MAX_NUM_GPUS>> StreamPointers;
+				for (auto const& [Queue, State] : FrameState)
+				{
+					StreamPointers.Emplace(State.Queue);
+				}
+				uint64 WholeFrameUnion = FTimestampStream::ComputeUnion(StreamPointers);
 
-			// Update the global GPU frame time stats - need to convert to Cycles32 rather than Cycles64.
-			GGPUFrameTime = FPlatformMath::TruncToInt(FPlatformTime::ToSeconds64(WholeFrameUnion) / FPlatformTime::GetSecondsPerCycle());
+				// Update the global GPU frame time stats - need to convert to Cycles32 rather than Cycles64.
+				GGPUFrameTime = FPlatformMath::TruncToInt(FPlatformTime::ToSeconds64(WholeFrameUnion) / FPlatformTime::GetSecondsPerCycle());
+			}
 
 			// @todo set global csv GPU time
 			//RHISetGPUStatTotals(bCsvStatsEnabled, FPlatformTime::ToMilliseconds64(WholeFrameUnion));

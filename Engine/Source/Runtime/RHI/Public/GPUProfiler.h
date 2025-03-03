@@ -127,6 +127,18 @@ namespace UE::RHI::GPUProfiler
 			{}
 		};
 
+		// When present in the stream, overrides the total GPU time stat with the value it contains.
+		// Used for platform RHIs which don't support accurate GPU timing.
+		struct FFrameTime
+		{
+			// Same frequency as FPlatformTime::Cycles64()
+			uint64 TotalGPUTime;
+
+			FFrameTime(uint64 InTotalGPUTime)
+				: TotalGPUTime(InTotalGPUTime)
+			{}
+		};
+
 	#if WITH_RHI_BREADCRUMBS
 		struct FBeginBreadcrumb
 		{
@@ -243,6 +255,7 @@ namespace UE::RHI::GPUProfiler
 		
 		using FStorage = TVariant<
 			  FFrameBoundary
+			, FFrameTime
 		#if WITH_RHI_BREADCRUMBS
 			, FBeginBreadcrumb
 			, FEndBreadcrumb
@@ -259,6 +272,7 @@ namespace UE::RHI::GPUProfiler
 		enum class EType
 		{
 			FrameBoundary   = FStorage::IndexOfType<FFrameBoundary  >(),
+			FrameTime       = FStorage::IndexOfType<FFrameTime      >(),
 		#if WITH_RHI_BREADCRUMBS
 			BeginBreadcrumb = FStorage::IndexOfType<FBeginBreadcrumb>(),
 			EndBreadcrumb   = FStorage::IndexOfType<FEndBreadcrumb  >(),
@@ -495,26 +509,12 @@ namespace UE::RHI::GPUProfiler
 	{
 		enum class EType
 		{
-			Busy, Idle, Wait
+			Busy,
+			Wait,
+			Idle
 		};
 
-		struct FStatIdentifier
-		{
-			FQueue Queue;
-			EType Type;
-
-			FString GetIDString(bool bFriendly) const;
-
-			bool operator == (FStatIdentifier const& RHS) const
-			{
-				return Queue == RHS.Queue && Type == RHS.Type;
-			}
-
-			friend uint32 GetTypeHash(FStatIdentifier const& ID)
-			{
-				return HashCombineFast(GetTypeHash(ID.Queue), GetTypeHash(ID.Type));
-			}
-		};
+		static FString GetIDString(FQueue Queue, bool bFriendly);
 
 	private:
 		struct FStatCategory_Stats
@@ -524,7 +524,7 @@ namespace UE::RHI::GPUProfiler
 			FString     const GroupDesc;
 		#endif
 
-			FStatCategory_Stats(FStatIdentifier const& ID);
+			FStatCategory_Stats(FQueue Queue);
 		};
 
 		struct FStatCategory_Csv
@@ -533,31 +533,36 @@ namespace UE::RHI::GPUProfiler
 			FCsvCategory const Csv;
 		#endif
 
-			FStatCategory_Csv(FStatIdentifier const& ID);
+			FStatCategory_Csv(FQueue Queue);
 		};
 
 		struct FStatCategory
 			: public FStatCategory_Stats
 			, public FStatCategory_Csv
 		{
-			FStatCategory(FStatIdentifier const& ID);
+			FStatCategory(FQueue Queue);
 		};
 
 		struct FStatInstance
 		{
-		#if STATS
-			TUniquePtr<FAnsiString> StatName;
-			TUniquePtr<FDynamicStat> Stat;
-		#endif
-		#if CSV_PROFILER_STATS
-			TOptional<FCsvDeclaredStat> CsvStat;
-		#endif
+			struct FInner
+			{
+			#if STATS
+				FName StatName;
+				TUniquePtr<FDynamicStat> Stat;
+			#endif
+			#if CSV_PROFILER_STATS
+				TOptional<FCsvDeclaredStat> CsvStat;
+			#endif
+			};
+
+			FInner Busy, Wait, Idle;
 		};
 
-		static TMap<FStatIdentifier, TUniquePtr<FStatCategory>> Categories;
-		static FStatCategory& GetCategory(FStatIdentifier ID);
+		static TMap<FQueue, TUniquePtr<FStatCategory>> Categories;
+		static FStatCategory& GetCategory(FQueue Queue);
 
-		TMap<FStatIdentifier, FStatInstance> Instances;
+		TMap<FQueue, FStatInstance> Instances;
 
 	public:
 		TCHAR const* const Name;

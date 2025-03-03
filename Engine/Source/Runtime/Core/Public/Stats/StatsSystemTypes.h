@@ -262,8 +262,8 @@ struct EStatMetaFlags
 		Invalid = 0x00,
 		/** this bit is always one and is used for error checking. */
 		DummyAlwaysOne = 0x01,
-		/** if true, then this message contains all meta data as well and the name is long. NOT USED. */
-		HasLongNameAndMetaInfo = 0x02,
+		/** if true, then this message contains a GPU stat */
+		IsGPU = 0x02,
 		/** if true, then this message contains and int64 cycle or IsPackedCCAndDuration. */
 		IsCycle = 0x04,
 		/** if true, then this message contains a memory stat. */
@@ -359,6 +359,8 @@ class FStatNameAndInfo
 	int32 Number;
 
 public:
+	static CORE_API const char* GpuStatCategory;
+
 	FORCEINLINE_STATS FStatNameAndInfo()
 	{
 	}
@@ -390,7 +392,7 @@ public:
 
 		// ok, you can't have numbered stat FNames too large
 		checkStats(!(Number >> EStatAllFields::StartShift));
-		Number |= (EStatMetaFlags::DummyAlwaysOne | EStatMetaFlags::HasLongNameAndMetaInfo) << (EStatMetaFlags::Shift + EStatAllFields::StartShift);
+		Number |= EStatMetaFlags::DummyAlwaysOne << (EStatMetaFlags::Shift + EStatAllFields::StartShift);
 
 		SetField<EStatDataType>(InStatType);
 		SetFlag(EStatMetaFlags::ShouldClearEveryFrame, bShouldClearEveryFrame);
@@ -399,6 +401,11 @@ public:
 		{
 			SetFlag(EStatMetaFlags::IsMemory, true);
 			SetField<EMemoryRegion>(EMemoryRegion::Type(MemoryRegion));
+		}
+
+		if (InCategory == GpuStatCategory)
+		{
+			SetFlag(EStatMetaFlags::IsGPU, true);
 		}
 
 		CheckInvariants();
@@ -1774,8 +1781,8 @@ public:
 struct FThreadSafeStaticStatBase
 {
 protected:
-	mutable TAtomic<const TStatIdData*> HighPerformanceEnable; // must be uninitialized, because we need atomic initialization
-	CORE_API const TStatIdData* DoSetup(const char* InStatName, const TCHAR* InStatDesc, const char* InGroupName, const char* InGroupCategory, const TCHAR* InGroupDesc, bool bDefaultEnable, bool bShouldClearEveryFrame, EStatDataType::Type InStatType, bool bCycleStat, bool bSortByName, FPlatformMemory::EMemoryCounterRegion InMemoryRegion) const;
+	mutable TAtomic<const TStatIdData*> HighPerformanceEnable { nullptr };
+	CORE_API const TStatIdData* DoSetup(FName InStatName, const TCHAR* InStatDesc, const char* InGroupName, const char* InGroupCategory, const TCHAR* InGroupDesc, bool bDefaultEnable, bool bShouldClearEveryFrame, EStatDataType::Type InStatType, bool bCycleStat, bool bSortByName, FPlatformMemory::EMemoryCounterRegion InMemoryRegion) const;
 };
 
 template<class TStatData, bool TCompiledIn>
@@ -1787,7 +1794,7 @@ struct FThreadSafeStaticStatInner : public FThreadSafeStaticStatBase
 		if (!LocalHighPerformanceEnable)
 		{
 			LocalHighPerformanceEnable = DoSetup(
-				TStatData::GetStatName(),
+				FName(TStatData::GetStatName()),
 				TStatData::GetDescription(),
 				TStatData::TGroup::GetGroupName(),
 				TStatData::TGroup::GetGroupCategory(),
@@ -1812,7 +1819,7 @@ struct FThreadSafeStaticStatInner : public FThreadSafeStaticStatBase
 struct FDynamicStat : public FThreadSafeStaticStatBase
 {
 	FDynamicStat(
-		const char* InStatName,
+		FName InStatName,
 		const TCHAR* InStatDesc,
 		const char* InGroupName,
 		const char* InGroupCategory,
