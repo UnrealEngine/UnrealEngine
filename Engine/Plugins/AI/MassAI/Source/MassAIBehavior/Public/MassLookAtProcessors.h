@@ -3,8 +3,8 @@
 #pragma once
 
 #include "MassProcessor.h"
-#include "MassSignalProcessorBase.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassSignalProcessorBase.h"
 #include "MassCommonTypes.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassLookAtProcessors.generated.h"
