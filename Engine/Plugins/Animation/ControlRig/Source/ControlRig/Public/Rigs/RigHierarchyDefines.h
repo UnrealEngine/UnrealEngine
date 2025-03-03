@@ -1712,7 +1712,7 @@ inline bool FRigHierarchyModulePath::ReplaceModuleNameInline<FName>(const FName&
 {
 	if(HasModuleName(InOldModuleFName))
 	{
-		*this = Join(InOldModuleFName, GetElementFName());
+		*this = Join(InNewModuleFName, GetElementFName());
 		return true;
 	}
 	return false;
