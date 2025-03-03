@@ -31,7 +31,7 @@ THIRD_PARTY_INCLUDES_END
 class GAMEINPUTBASE_API IGameInputDeviceProcessor
 {
 public:
-	IGameInputDeviceProcessor() = default;
+	IGameInputDeviceProcessor();
 
 	virtual ~IGameInputDeviceProcessor() = default;
 
@@ -148,6 +148,12 @@ protected:
 		GameInputSwitchPosition CurrentPosition,
 		GameInputSwitchPosition& PreviousPosition,
 		TArray<double>& RepeatTimes);
+
+	/** Delay before sending a repeat message after a button was first pressed */
+	float InitialButtonRepeatDelay;
+
+	/** Delay before sending a repeat message after a button has been pressed for a while */
+	float ButtonRepeatDelay;
 };
 
 /**

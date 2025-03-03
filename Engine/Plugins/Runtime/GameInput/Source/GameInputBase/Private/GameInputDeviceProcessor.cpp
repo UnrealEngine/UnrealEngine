@@ -11,6 +11,7 @@
 #include "GenericPlatform/CursorUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "GameInputDeveloperSettings.h"
 
 #if GAME_INPUT_SUPPORT
@@ -43,6 +44,15 @@ namespace UE::GameInput
 
 ////////////////////////////////////////////////////////
 // IGameInputDeviceProcessor
+
+IGameInputDeviceProcessor::IGameInputDeviceProcessor()
+{
+	InitialButtonRepeatDelay = UE::GameInput::InitialRepeatDelay;
+	ButtonRepeatDelay = UE::GameInput::SubsequentRepeatDelay;
+
+	GConfig->GetFloat(TEXT("/Script/Engine.InputSettings"), TEXT("InitialButtonRepeatDelay"), InitialButtonRepeatDelay, GInputIni);
+	GConfig->GetFloat(TEXT("/Script/Engine.InputSettings"), TEXT("ButtonRepeatDelay"), ButtonRepeatDelay, GInputIni);
+}
 
 const GameInputDeviceInfo* IGameInputDeviceProcessor::FGameInputEventParams::GetDeviceInfo() const
 {
@@ -185,7 +195,7 @@ void IGameInputDeviceProcessor::EvaluateButtonStates(
 				{
 					UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Pressed"), Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *ButtonKey.ToString());
 					Params.MessageHandler->OnControllerButtonPressed(ButtonKey, Params.PlatformUserId, Params.InputDeviceId, false);
-					RepeatTime[n] = CurrentTime + UE::GameInput::InitialRepeatDelay;
+					RepeatTime[n] = CurrentTime + InitialButtonRepeatDelay;
 				}
 				else
 				{
@@ -200,7 +210,7 @@ void IGameInputDeviceProcessor::EvaluateButtonStates(
 			{
 				FInputDeviceScope InputScope(nullptr, UE::GameInput::InputClassName, DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), GetHardwareDeviceIdentifierName(Params));
 
-				RepeatTime[n] = CurrentTime + UE::GameInput::SubsequentRepeatDelay;
+				RepeatTime[n] = CurrentTime + ButtonRepeatDelay;
 				UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Repeat Pressed"), Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *ButtonKey.ToString());
 				Params.MessageHandler->OnControllerButtonPressed(ButtonKey, Params.PlatformUserId, Params.InputDeviceId, true);
 			}
@@ -266,7 +276,7 @@ void IGameInputDeviceProcessor::EvaluateSwitchState(
 				Params.MessageHandler->OnControllerButtonPressed(KeyName, Params.PlatformUserId, Params.InputDeviceId, true);
 			}
 
-			RepeatTimes[static_cast<int32>(CurrentPosition)] = CurrentTime + UE::GameInput::InitialRepeatDelay;
+			RepeatTimes[static_cast<int32>(CurrentPosition)] = CurrentTime + InitialButtonRepeatDelay;
 		}
 	}
 	// Otherwise, the states are the same. Check if we can repeat them
@@ -282,7 +292,7 @@ void IGameInputDeviceProcessor::EvaluateSwitchState(
 		}
 
 		// Check for repeat key
-		RepeatTimes[static_cast<int32>(CurrentPosition)] = CurrentTime + UE::GameInput::SubsequentRepeatDelay;
+		RepeatTimes[static_cast<int32>(CurrentPosition)] = CurrentTime + ButtonRepeatDelay;
 	}
 
 	// Keep track of the previous position
