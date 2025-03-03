@@ -1775,7 +1775,13 @@ void FControlRigEditor::Compile()
 		ControlRigBlueprint->ClearTransientControls();
 
 		// default to always reset all bone modifications 
-		ResetAllBoneModification(); 
+		ResetAllBoneModification();
+
+		// remove all cached transforms from modified constrols
+		if (FControlRigEditorEditMode* EditoMode = GetEditMode())
+		{
+			EditoMode->ModifiedRigElements.Reset();
+		}
 
 		{
 			FRigVMEditorBase::Compile();
@@ -6146,8 +6152,12 @@ void FControlRigEditor::OnPreConstructionForUI_AnyThread(UControlRig* InRig, con
 
 	if(ShouldExecuteControlRig(InRig))
 	{
-		const TArrayView<const FRigElementKey> Elements;
-		PreConstructionPose = InRig->GetHierarchy()->GetPose(false, ERigElementType::ToResetAfterConstructionEvent, Elements);
+		FControlRigEditorEditMode* EditMode = GetEditMode();
+		PreConstructionPose.Reset();
+		if (!EditMode->ModifiedRigElements.IsEmpty())
+		{
+			PreConstructionPose = InRig->GetHierarchy()->GetPose(false, ERigElementType::ToResetAfterConstructionEvent, TArrayView<FRigElementKey>(EditMode->ModifiedRigElements));
+		}
 
 		if(const UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
 		{
@@ -6226,7 +6236,7 @@ void FControlRigEditor::OnPostConstruction_AnyThread(UControlRig* InRig, const F
 		}
 	}
 	
-	const int32 HierarchyHash = InRig->GetHierarchy()->GetTopologyHash(false);
+	const uint32 HierarchyHash = InRig->GetHierarchy()->GetTopologyHash(false);
 	if(LastHierarchyHash != HierarchyHash)
 	{
 		LastHierarchyHash = HierarchyHash;

@@ -264,3 +264,23 @@ void FControlRigEditorEditMode::GetOnScreenDebugInfo(TArray<FText>& OutDebugInfo
 {
 
 }
+
+bool FControlRigEditorEditMode::HandleBeginTransform(const FEditorViewportClient* InViewportClient)
+{
+	const bool bResult = FControlRigEditMode::HandleBeginTransform(InViewportClient);
+
+	for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
+	{
+		if (UControlRig* ControlRig = RuntimeRigPtr.Get())
+		{
+			TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
+			SelectedRigElements = SelectedRigElements.FilterByPredicate([](FRigElementKey Key) { return Key.Type == ERigElementType::Control; });
+			for (const FRigElementKey& Key : SelectedRigElements)
+			{
+				ModifiedRigElements.AddUnique(Key);
+			}
+		}
+	}
+	
+	return bResult;
+}

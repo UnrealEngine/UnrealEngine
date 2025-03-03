@@ -276,8 +276,8 @@ protected:
 	/** Returns true if all control rig shapes are visible in the viewport */
 	bool AreControlsVisible() const;
 
-	bool HandleBeginTransform(const FEditorViewportClient* InViewportClient);
-	bool HandleEndTransform(FEditorViewportClient* InViewportClient);
+	virtual bool HandleBeginTransform(const FEditorViewportClient* InViewportClient);
+	virtual bool HandleEndTransform(FEditorViewportClient* InViewportClient);
 
 public:
 	
@@ -621,8 +621,11 @@ private:
     };
 
 	FMarqueeDragTool DragToolHandler;
-	
+
+protected:
 	TArray<TWeakObjectPtr<UControlRig>> RuntimeControlRigs;
+
+private:
 	TMap<UControlRig*,TStrongObjectPtr<UControlRigEditModeDelegateHelper>> DelegateHelpers;
 
 	TArray<FRigElementKey> DeferredItemsToFrame;
