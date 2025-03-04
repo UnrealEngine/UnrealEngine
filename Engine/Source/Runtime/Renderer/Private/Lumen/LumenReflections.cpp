@@ -597,11 +597,6 @@ class FLumenReflectionResolveCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		LumenReflections::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -611,8 +606,30 @@ class FLumenReflectionResolveCS : public FGlobalShader
 	class FFrontLayerTranslucency : SHADER_PERMUTATION_BOOL("FRONT_LAYER_TRANSLUCENCY");
 	class FResolveBackgroundVisibility : SHADER_PERMUTATION_BOOL("RESOLVE_BACKGROUND_VISIBILITY");
 	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
+	class FUseAnisotropy : SHADER_PERMUTATION_BOOL("USE_ANISOTROPY");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FSpatialReconstruction, FFrontLayerTranslucency, FResolveBackgroundVisibility, FDownsampleFactor, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FSpatialReconstruction, FFrontLayerTranslucency, FResolveBackgroundVisibility, FDownsampleFactor, FUseAnisotropy, FDebugMode>;
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FSpatialReconstruction>() == 0)
+		{
+			PermutationVector.Set<FUseAnisotropy>(1);
+		}
+
+		return PermutationVector;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
+		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1327,6 +1344,9 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			FIntVector(PassParameters->ResolveTileViewportDimensions.X, PassParameters->ResolveTileViewportDimensions.Y, ResolvedClosureCount-1));
 	}
 
+	// #lumen_todo: use tile classification instead
+	const bool bUseAnisotropy = HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass]) || Substrate::IsSubstrateEnabled();
+
 	// Resolve reflections
 	auto ResolveReflections = [&](uint32 ClosureIndex)
 	{
@@ -1362,12 +1382,14 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		PermutationVector.Set<FLumenReflectionResolveCS::FFrontLayerTranslucency>(bFrontLayer);
 		PermutationVector.Set<FLumenReflectionResolveCS::FResolveBackgroundVisibility>(false);
 		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactor>(LumenReflectionDownsampleFactor);
+		PermutationVector.Set<FLumenReflectionResolveCS::FUseAnisotropy>(bUseAnisotropy);
 		PermutationVector.Set<FLumenReflectionResolveCS::FDebugMode>(bDebug);
+		PermutationVector = FLumenReflectionResolveCS::RemapPermutation(PermutationVector);
 		auto ComputeShader = View.ShaderMap->GetShader<FLumenReflectionResolveCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("ReflectionsResolve DonwsampleFactor:%d SpatialReconstruction:%d", LumenReflectionDownsampleFactor, bUseSpatialReconstruction ? 1 : 0),
+			RDG_EVENT_NAME("ReflectionsResolve DonwsampleFactor:%d SpatialReconstruction:%d Aniso:%d", LumenReflectionDownsampleFactor, bUseSpatialReconstruction ? 1 : 0, bUseAnisotropy),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
@@ -1811,6 +1833,9 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 			0);
 	}
 
+	// #lumen_todo: use tile classification instead
+	const bool bUseAnisotropy = HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass]) || Substrate::IsSubstrateEnabled();
+
 	// Resolve translucency
 	{
 		FLumenReflectionResolveCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenReflectionResolveCS::FParameters>();
@@ -1845,12 +1870,14 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		PermutationVector.Set<FLumenReflectionResolveCS::FFrontLayerTranslucency>(true);
 		PermutationVector.Set<FLumenReflectionResolveCS::FResolveBackgroundVisibility>(true);
 		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactor>(DownsampleFactor);
+		PermutationVector.Set<FLumenReflectionResolveCS::FUseAnisotropy>(bUseAnisotropy);
 		PermutationVector.Set<FLumenReflectionResolveCS::FDebugMode>(bDebug);
+		PermutationVector = FLumenReflectionResolveCS::RemapPermutation(PermutationVector);
 		auto ComputeShader = View.ShaderMap->GetShader<FLumenReflectionResolveCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("ReflectionsResolve DonwsampleFactor:%d", DownsampleFactor),
+			RDG_EVENT_NAME("ReflectionsResolve DonwsampleFactor:%d Aniso:%d", DownsampleFactor, bUseAnisotropy),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,

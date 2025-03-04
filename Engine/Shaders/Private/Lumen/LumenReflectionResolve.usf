@@ -75,9 +75,27 @@ FReflectionLighting InitReflectionLighting(float3 InitLighting=0.f)
 {
 	FReflectionLighting Out;
 	Out.Lighting = InitLighting;
-	Out.WeightSum = 0.f;
+	Out.WeightSum = 0.0f;
 	Out.MinRayHitT = FLOAT_32_MAX;
 	return Out;
+}
+
+// Weight reflection rays by BRDF(Ray) / RayPDF
+float GetSampleWeight(float3 RayDir, float RayPDF, const float3x3 TangentBasis, float3 V, bool bHasAnisotropy, float a2, float2 ax_ay)
+{
+	float3 H = mul(TangentBasis, normalize(V + RayDir));
+
+	float SampleNDF = 1.0f;
+	if (bHasAnisotropy)
+	{
+		SampleNDF = D_GGXaniso(ax_ay.x, ax_ay.y, H.z, H.x, H.y);
+	}
+	else
+	{
+		SampleNDF = D_GGX(a2, H.z);
+	}
+
+	return SampleNDF / RayPDF;
 }
 
 [numthreads(REFLECTION_THREADGROUP_SIZE_2D, REFLECTION_THREADGROUP_SIZE_2D, 1)]
@@ -109,6 +127,9 @@ void LumenReflectionResolveCS(
 	#endif
 
 	FLumenMaterialData Material = ApplySmoothBias(ReadMaterialData(Coord, MaxRoughnessToTrace, false/*bAllowStochaticMaterial*/), true /*bTopLayerRoughness*/);
+#if !USE_ANISOTROPY
+	Material.Anisotropy = 0.0f;
+#endif
 	bool bMatchSampledMaterialClosureIndex = false;
 
 	// Mark invalid values with INVALID_LIGHTING for history accumulation
@@ -132,13 +153,12 @@ void LumenReflectionResolveCS(
 		#if DOWNSAMPLE_FACTOR == 1
 		{
 			Center.Lighting = TonemapLighting(TraceRadiance[ReflectionScreenCoord_Flatten]);
+			Center.WeightSum = 1.0f;
 
 			bool bHit;
 			Center.MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
 
 			BackgroundVisibility = TraceBackgroundVisibility[ReflectionScreenCoord_Flatten];
-
-			Center.WeightSum += 1.0f;
 
 			#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
 			if (Substrate.bStochasticLighting)
@@ -205,7 +225,7 @@ void LumenReflectionResolveCS(
 				ReflectionScreenCoord_Flatten.xy = (int2(Coord.SvPositionFlatten.xy) - 1) / DOWNSAMPLE_FACTOR + StochasticBilinearOffset;
 				
 				Center.Lighting = TonemapLighting(TraceRadiance[ReflectionScreenCoord_Flatten]);
-				Center.WeightSum += 1.0f;
+				Center.WeightSum = 1.0f;
 
 				bool bHit;
 				Center.MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
@@ -264,10 +284,9 @@ void LumenReflectionResolveCS(
 
 				bool bHit;
 				Center.MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
+				Center.WeightSum = 1.0f;
 
 				BackgroundVisibility = TraceBackgroundVisibility[ReflectionScreenCoord_Flatten];
-
-				Center.WeightSum += 1.0f;
 			}
 #endif //STOCHASTIC_UPSAMPLE
 		}
@@ -293,7 +312,11 @@ void LumenReflectionResolveCS(
 
 		#if USE_SPATIAL_RECONSTRUCTION
 		{
-			const float KernelRadiusInPixels = max(DOWNSAMPLE_FACTOR * SpatialReconstructionKernelRadius * saturate(Material.TopLayerRoughness * 8.0f), MinKernelRadiusInPixels);
+			float KernelRadiusInPixels = 0.0f;
+			if (Material.TopLayerRoughness > 0.05f)
+			{
+				KernelRadiusInPixels = max(DOWNSAMPLE_FACTOR * SpatialReconstructionKernelRadius * saturate(Material.TopLayerRoughness * 8.0f), MinKernelRadiusInPixels);
+			}
 
 			#if DEBUG_MODE
 			if (bDebug)
@@ -361,6 +384,18 @@ void LumenReflectionResolveCS(
 				// Reference RayHitT
 				const float CenterRayHitT = Center.MinRayHitT;
 
+				// Re-weight center sample
+				{
+					FRayData CenterRayData = GetRayData(ReflectionScreenCoord_Flatten);
+					float CenterSampleWeight = GetSampleWeight(CenterRayData.Direction, CenterRayData.PDF, TangentBasis, V, bHasAnisotropy, a2, ax_ay);
+
+					// We always want to take the center sample
+					CenterSampleWeight = max(CenterSampleWeight, 0.001f);
+
+					Center.Lighting *= CenterSampleWeight;
+					Center.WeightSum = CenterSampleWeight;
+				}
+
 				#if DEBUG_MODE
 				if (bDebug)
 				{
@@ -371,8 +406,11 @@ void LumenReflectionResolveCS(
 					Print(Context, TEXT("KernelMinorAxis: "));
 					Print(Context, KernelMinorAxis);
 					Newline(Context);
-					Print(Context, TEXT("CenterRayHitT: "));
+					Print(Context, TEXT("CenterRayHitT:   "));
 					Print(Context, CenterRayHitT);
+					Newline(Context);
+					Print(Context, TEXT("CenterWeight:    "));
+					Print(Context, Center.WeightSum);
 				}
 				#endif
 
@@ -421,20 +459,8 @@ void LumenReflectionResolveCS(
 							{
 								DirectionToNeighborHit = (NeighborHitPosition - TranslatedWorldPosition) / DistanceToNeighborHit;
 							}
-							float3 TangentH = mul(TangentBasis, normalize(V + DirectionToNeighborHit));
 
-							// Re-weight neighbor ray by the ratio of our PDF to neighbor PDF
-							float NewPDF = 1.f;
-							if (bHasAnisotropy)
-							{
-								NewPDF = min(VisibleGGXPDF_aniso(TangentV, TangentH, ax_ay), 1.0f / MinReflectionConeAngle);
-							}
-							else
-							{
-								NewPDF = min(VisibleGGXPDF(TangentV, TangentH, a2), 1.0f / MinReflectionConeAngle);
-							}
-
-							float SampleWeight = saturate(NewPDF / RayData.PDF);
+							const float SampleWeight = GetSampleWeight(DirectionToNeighborHit, RayData.PDF, TangentBasis, V, bHasAnisotropy, a2, ax_ay);
 
 							#if DEBUG_MODE
 							if (bDebug)
@@ -496,10 +522,11 @@ void LumenReflectionResolveCS(
 				#endif
 
 				// Re-weight neighborhood if we didn't find any good samples
-				if (Neighbor.WeightSum > 1e-6 && SpatialReconstructionMinWeight > Neighbor.WeightSum)
+				const float RelativeSpatialReconstructionMinWeight = SpatialReconstructionMinWeight * Center.WeightSum;
+				if (Neighbor.WeightSum > 1e-6 && RelativeSpatialReconstructionMinWeight > Neighbor.WeightSum)
 				{
-					Neighbor.Lighting = (Neighbor.Lighting / Neighbor.WeightSum) * SpatialReconstructionMinWeight;
-					Neighbor.WeightSum = SpatialReconstructionMinWeight;
+					Neighbor.Lighting = (Neighbor.Lighting / Neighbor.WeightSum) * RelativeSpatialReconstructionMinWeight;
+					Neighbor.WeightSum = RelativeSpatialReconstructionMinWeight;
 				}
 				
 				Center.Lighting += Neighbor.Lighting;
