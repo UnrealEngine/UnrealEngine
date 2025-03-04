@@ -124,9 +124,54 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? ObjectPtrProperty(UhtPropertyResolveArgs args)
 		{
+			return ObjectTypeProperty(args, UhtObjectCppForm.Native);
+		}
+
+		[UhtPropertyType(Keyword = "verse::subtype")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseSubTypeProperty(UhtPropertyResolveArgs args)
+		{
+			return ObjectTypeProperty(args, UhtObjectCppForm.VerseSubtype);
+		}
+
+		[UhtPropertyType(Keyword = "verse::castable_subtype")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseCastableSubtypeProperty(UhtPropertyResolveArgs args)
+		{
+			return ObjectTypeProperty(args, UhtObjectCppForm.VerseCastableSubtype);
+		}
+
+		[UhtPropertyType(Keyword = "verse::type", Options = UhtPropertyTypeOptions.Simple)]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseTypeProperty(UhtPropertyResolveArgs args)
+		{
+			return SimpleObjectTypeProperty(args, UhtObjectCppForm.VerseType);
+		}
+
+		[UhtPropertyType(Keyword = "verse::castable_type", Options = UhtPropertyTypeOptions.Simple)]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseCastableTypeProperty(UhtPropertyResolveArgs args)
+		{
+			return SimpleObjectTypeProperty(args, UhtObjectCppForm.VerseCastableType);
+		}
+
+		[UhtPropertyType(Keyword = "TInterfaceInstance")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? TInterfaceInstanceProperty(UhtPropertyResolveArgs args)
+		{
+			return ObjectTypeProperty(args, UhtObjectCppForm.TInterfaceInstance);
+		}
+
+		private static UhtProperty? ObjectTypeProperty(UhtPropertyResolveArgs args, UhtObjectCppForm cppForm)
+		{
 			int typeStartPos = args.TokenReader.PeekToken().InputStartPos;
 
-			UhtClass? propertyClass = args.ParseTemplateObject(UhtTemplateObjectMode.Normal);
+			UhtClass? propertyClass = args.ParseTemplateObject(cppForm == UhtObjectCppForm.TInterfaceInstance ? UhtTemplateObjectMode.NativeInterfaceProxy : UhtTemplateObjectMode.Normal);
 			if (propertyClass == null)
 			{
 				return null;
@@ -135,15 +180,25 @@ namespace EpicGames.UHT.Types
 			args.ConditionalLogPointerUsage(args.Config.EngineObjectPtrMemberBehavior, args.Config.EnginePluginObjectPtrMemberBehavior,
 				args.Config.NonEngineObjectPtrMemberBehavior, "ObjectPtr", typeStartPos, null);
 
+			UhtObjectPropertyBase? property;
 			if (propertyClass.IsChildOf(propertyClass.Session.UClass))
 			{
 				// UObject specifies that there is no limiter
-				return new UhtClassPtrProperty(args.PropertySettings, propertyClass, propertyClass.Session.UObject);
+				property = new UhtClassPtrProperty(args.PropertySettings, propertyClass, propertyClass.Session.UObject);
 			}
 			else
 			{
-				return new UhtObjectPtrProperty(args.PropertySettings, propertyClass);
+				property = new UhtObjectPtrProperty(args.PropertySettings, propertyClass);
 			}
+			property.CppForm = cppForm;
+			return property;
+		}
+
+		private static UhtProperty SimpleObjectTypeProperty(UhtPropertyResolveArgs args, UhtObjectCppForm cppForm)
+		{
+			UhtClassPtrProperty property = new UhtClassPtrProperty(args.PropertySettings, args.Session.UClass, args.Session.UObject);
+			property.CppForm = cppForm;
+			return property;
 		}
 		#endregion
 	}

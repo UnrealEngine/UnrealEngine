@@ -97,6 +97,11 @@ namespace EpicGames.UHT.Types
 		/// If true, the type is a TPtr
 		/// </summary>
 		TPtr = 0x00008000,
+
+		/// <summary>
+		/// If true, the type is a TPtr
+		/// </summary>
+		TNonNullPtr = 0x00010000,
 	};
 
 	/// <summary>

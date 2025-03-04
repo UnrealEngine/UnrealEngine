@@ -9,6 +9,7 @@ namespace EpicGames.UHT.Utils
 	/// </summary>
 	public static class UhtNames
 	{
+		// FNames
 		public const string AdvancedClassDisplay = "AdvancedClassDisplay";
 		public const string AdvancedDisplay = "AdvancedDisplay";
 		public const string AllowPrivateAccess = "AllowPrivateAccess";
@@ -65,5 +66,8 @@ namespace EpicGames.UHT.Utils
 		public const string UIMin = "UIMin";
 		public const string UIMax = "UIMax";
 		public const string Visible = "Visible";
+
+		// Other names
+		public const string VerseProxySuffix = "__Proxy";
 	}
 }

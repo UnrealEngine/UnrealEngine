@@ -1131,10 +1131,10 @@ namespace EpicGames.UHT.Parsers
 	[UnrealHeaderTool]
 	static class UhtVerseTypeParser
 	{
-		[UhtPropertyType(Keyword = "verse::TVal")]
+		[UhtPropertyType(Keyword = "TVal")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? VerseTValType(UhtPropertyResolveArgs args)
+		private static UhtProperty? TValType(UhtPropertyResolveArgs args)
 		{
 			if (!args.SkipExpectedType())
 			{
@@ -1146,6 +1146,28 @@ namespace EpicGames.UHT.Parsers
 			UhtProperty? inner = args.ParseWrappedType();
 			args.TokenReader.Require('>');
 			return inner;
+		}
+
+		[UhtPropertyType(Keyword = "TNonNullPtr")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? TNonNullPtrType(UhtPropertyResolveArgs args)
+		{
+			UhtClass? propertyClass = args.ParseTemplateObject(UhtTemplateObjectMode.Normal);
+			if (propertyClass == null)
+			{
+				return null;
+			}
+
+			if (propertyClass.IsChildOf(propertyClass.Session.UClass))
+			{
+				// UObject specifies that there is no limiter
+				return new UhtClassProperty(args.PropertySettings, propertyClass, propertyClass.Session.UObject);
+			}
+			else
+			{
+				return new UhtObjectProperty(args.PropertySettings, propertyClass);
+			}
 		}
 
 		[UhtPropertyType(Keyword = "verse::TPtr")]

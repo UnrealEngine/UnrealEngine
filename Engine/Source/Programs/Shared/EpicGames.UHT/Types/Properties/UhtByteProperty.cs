@@ -12,6 +12,24 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
+
+	/// <summary>
+	/// The form that the byte was defined
+	/// </summary>
+	public enum UhtByteCppForm
+	{
+
+		/// <summary>
+		/// uint8
+		/// </summary>
+		UnsignedInt8,
+
+		/// <summary>
+		/// UTF8CHAR
+		/// </summary>
+		Utf8Char,
+	}
+
 	/// <summary>
 	/// FByteProperty
 	/// </summary>
@@ -29,13 +47,35 @@ namespace EpicGames.UHT.Types
 		public override string EngineClassName => "ByteProperty";
 
 		/// <inheritdoc/>
-		protected override string CppTypeText => "uint8";
+		protected override string CppTypeText => CppForm == UhtByteCppForm.Utf8Char ? "UTF8CHAR" : "uint8";
 
 		/// <inheritdoc/>
-		protected override string PGetMacroText => Enum == null || Enum.CppForm != UhtEnumCppForm.EnumClass ? "PROPERTY" : "ENUM";
+		protected override string PGetMacroText
+		{
+			get
+			{
+				if (Enum != null && Enum.CppForm == UhtEnumCppForm.EnumClass)
+				{
+					return "ENUM";
+				}
+				else if (CppForm == UhtByteCppForm.Utf8Char)
+				{
+					return "UTF8CHAR";
+				}
+				else
+				{
+					return "PROPERTY";
+				}
+			}
+		}
 
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => Enum == null || Enum.CppForm != UhtEnumCppForm.EnumClass ? UhtPGetArgumentType.EngineClass : UhtPGetArgumentType.TypeText;
+
+		/// <summary>
+		/// Form in which the uint8 was specified
+		/// </summary>
+		public UhtByteCppForm CppForm { get; set; } = UhtByteCppForm.UnsignedInt8;
 
 		/// <summary>
 		/// Construct a new property
@@ -170,6 +210,23 @@ namespace EpicGames.UHT.Types
 			else
 			{
 				return new UhtByteProperty(args.PropertySettings);
+			}
+		}
+
+		[UhtPropertyType(Keyword = "verse::char8", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseChar8Property(UhtPropertyResolveArgs args)
+		{
+			if (args.PropertySettings.IsBitfield)
+			{
+				return new UhtBoolProperty(args.PropertySettings, UhtBoolType.UInt8);
+			}
+			else
+			{
+				UhtByteProperty property = new(args.PropertySettings);
+				property.CppForm = UhtByteCppForm.Utf8Char;
+				return property;
 			}
 		}
 		#endregion

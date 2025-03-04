@@ -41,6 +41,11 @@ namespace EpicGames.UHT.Utils
 		/// If a native interface is specified, return it
 		/// </summary>
 		PreserveNativeInterface,
+
+		/// <summary>
+		/// The specified type must be an interface proxy
+		/// </summary>
+		NativeInterfaceProxy,
 	}
 
 	/// <summary>
@@ -209,6 +214,19 @@ namespace EpicGames.UHT.Utils
 			}
 
 			Config.RedirectTypeIdentifier(ref identifier);
+
+			string scratchString;
+			if (mode == UhtTemplateObjectMode.NativeInterfaceProxy)
+			{
+				if (!identifier.Value.Span.StartsWith("I") || !identifier.Value.Span.EndsWith(UhtNames.VerseProxySuffix))
+				{
+					TokenReader.LogError(identifier.InputLine, $"Expected a Verse interface proxy.  Must begin with 'I' and end with '{UhtNames.VerseProxySuffix}'");
+					return null;
+				}
+				scratchString = $"U{identifier.Value.Span[1..(identifier.Value.Length - UhtNames.VerseProxySuffix.Length)]}";
+				identifier.Value = scratchString;
+			}
+
 			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, ref identifier, TokenReader) as UhtClass;
 			if (returnClass != null && returnClass.AlternateObject != null && mode == UhtTemplateObjectMode.Normal)
 			{

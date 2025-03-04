@@ -13,6 +13,43 @@ using EpicGames.UHT.Utils;
 namespace EpicGames.UHT.Types
 {
 	/// <summary>
+	/// How the object property appeared in the code
+	/// </summary>
+	public enum UhtObjectCppForm
+	{
+
+		/// <summary>
+		/// Existing native (raw pointer or TObjectPtr)
+		/// </summary>
+		Native,
+
+		/// <summary>
+		/// verse::type
+		/// </summary>
+		VerseType,
+
+		/// <summary>
+		/// verse::castable_type
+		/// </summary>
+		VerseCastableType,
+
+		/// <summary>
+		/// verse::subtype
+		/// </summary>
+		VerseSubtype,
+
+		/// <summary>
+		/// verse:castable_subtype
+		/// </summary>
+		VerseCastableSubtype,
+
+		/// <summary>
+		/// TInterfaceInstance
+		/// </summary>
+		TInterfaceInstance,
+	}
+
+	/// <summary>
 	/// FObjectPropertyBase
 	/// </summary>
 	[UhtEngineClass(Name = "ObjectPropertyBase", IsProperty = true)]
@@ -38,6 +75,11 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonConverter(typeof(UhtNullableTypeSourceNameJsonConverter<UhtClass>))]
 		public UhtClass? MetaClass { get; set; }
+
+		/// <summary>
+		/// The form that the object property appeared in the code
+		/// </summary>
+		public UhtObjectCppForm CppForm { get; set; } = UhtObjectCppForm.Native;
 
 		/// <summary>
 		/// Construct a property
