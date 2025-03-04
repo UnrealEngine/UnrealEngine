@@ -49,25 +49,25 @@ void FAnimNextModuleInjectionComponent::OnInjectionEvent(UE::AnimNext::FInjectio
 	const FInjectionRequestArgs& RequestArgs = InEvent.Request->GetArgs();
 
 	FName FoundName = NAME_None;
-	TStructView<FAnimNextAnimGraph> InjectableGraph = InjectionInfo.FindInjectableGraphInstance(RequestArgs.Name, FoundName);
+	TStructView<FAnimNextAnimGraph> InjectableGraph = InjectionInfo.FindInjectableGraphInstance(RequestArgs.Site, FoundName);
 	if(!InjectableGraph.IsValid())
 	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not find injection site {SiteName} for injection request", RequestArgs.Name);
+		UE_LOGFMT(LogAnimation, Warning, "Could not find injection site {SiteName} for injection request", RequestArgs.Site.DesiredSiteName);
 		InEvent.MarkConsumed();
 		return;
 	}
 
 	// Correct the name found above as we may have targeted NAME_None (any)
-	if(RequestArgs.Name != FoundName)
+	if(RequestArgs.Site.DesiredSiteName != FoundName)
 	{
-		InEvent.Request->GetMutableArgs().Name = FoundName;
+		InEvent.Request->GetMutableArgs().Site = FInjectionSite(FoundName);
 	}
 
 	// Mark as handled so any additional trait events dont get processed at the module level
 	InEvent.MarkHandled();
 
 	// Store request as it will need to be re-applied each frame to ensure that bindings do not override it
-	FInjectionRecord& InjectionRecord = CurrentRequests.FindOrAdd(InEvent.Request->GetArgs().Name);
+	FInjectionRecord& InjectionRecord = CurrentRequests.FindOrAdd(InEvent.Request->GetArgs().Site.DesiredSiteName);
 
 	FAnimNextAnimGraph& Graph = InjectableGraph.Get<FAnimNextAnimGraph>();
 	switch(RequestArgs.Type)
@@ -110,10 +110,10 @@ void FAnimNextModuleInjectionComponent::OnUninjectionEvent(UE::AnimNext::FInject
 
 	// Injection modifiers can have private access to take over low-level tasks
 	FName FoundName = NAME_None;
-	TStructView<FAnimNextAnimGraph> InjectableGraph = InjectionInfo.FindInjectableGraphInstance(RequestArgs.Name, FoundName);
+	TStructView<FAnimNextAnimGraph> InjectableGraph = InjectionInfo.FindInjectableGraphInstance(RequestArgs.Site, FoundName);
 	if(!InjectableGraph.IsValid())
 	{
-		UE_LOGFMT(LogAnimation, Warning, "Could not find injection site {SiteName} for un-injection request", RequestArgs.Name);
+		UE_LOGFMT(LogAnimation, Warning, "Could not find injection site {SiteName} for un-injection request", RequestArgs.Site.DesiredSiteName);
 		InEvent.MarkConsumed();
 		return;
 	}
@@ -152,7 +152,7 @@ void FAnimNextModuleInjectionComponent::OnUninjectionEvent(UE::AnimNext::FInject
 
 	if(!InjectionRecord.IsValid())
 	{
-		CurrentRequests.Remove(InEvent.Request->GetArgs().Name);
+		CurrentRequests.Remove(InEvent.Request->GetArgs().Site.DesiredSiteName);
 	}
 }
 
@@ -165,7 +165,7 @@ void FAnimNextModuleInjectionComponent::OnReapplyInjection(const UE::AnimNext::F
 	for(const TPair<FName, FInjectionRecord>& RequestPair : Component.CurrentRequests)
 	{
 		FName FoundName = NAME_None;
-		TStructView<FAnimNextAnimGraph> InjectableGraph = Component.InjectionInfo.FindInjectableGraphInstance(RequestPair.Key, FoundName);
+		TStructView<FAnimNextAnimGraph> InjectableGraph = Component.InjectionInfo.FindInjectableGraphInstance(UE::AnimNext::FInjectionSite(RequestPair.Key), FoundName);
 		if(!InjectableGraph.IsValid())
 		{
 			continue;

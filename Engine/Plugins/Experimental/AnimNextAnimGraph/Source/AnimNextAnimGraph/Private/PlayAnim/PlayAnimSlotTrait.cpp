@@ -86,7 +86,7 @@ namespace UE::AnimNext
 		const FName SlotName = SharedData->GetSlotName(Binding);
 
 		const FAnimNextInjectionRequestArgs& RequestArgs = Event.Request->GetArgs();
-		if (SlotName == RequestArgs.Name)
+		if (SlotName == RequestArgs.Site.DesiredSiteName)
 		{
 			FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -108,7 +108,7 @@ namespace UE::AnimNext
 		const FName SlotName = SharedData->GetSlotName(Binding);
 
 		const FAnimNextInjectionRequestArgs& RequestArgs = Event.Request->GetArgs();
-		if (SlotName == RequestArgs.Name)
+		if (SlotName == RequestArgs.Site.DesiredSiteName)
 		{
 			FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 

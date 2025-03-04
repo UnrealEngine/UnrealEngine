@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "InjectionRequest.h"
+#include "Injection/InjectionSite.h"
 
 struct FAnimNextDataInterfaceInstance;
 class UAnimNextComponent;
@@ -22,7 +23,7 @@ namespace UE::AnimNext
 		// @param InComponent          The UAnimNextComponent that hosts the module being played on
 		// @param InHost               The object that hosts the module (e.g. UAnimNextComponent) being played on
 		// @param InModuleHandle       The module handle being injected into
-		// @param InSiteName           The injection site to 'play' the animation sequence on
+		// @param InSite               The injection site to 'play' the animation sequence on
 		// @param InAnimSequence       The animation sequence to play
 		// @param InPlayRate           The play rate multiplier to use
 		// @param InStartPosition      The start position to use
@@ -32,7 +33,7 @@ namespace UE::AnimNext
 		// @return the new injection request for tracking, or an invalid request if injection failed. This can be discarded for fire-and-forget style behavior.
 		ANIMNEXTANIMGRAPH_API static FInjectionRequestPtr PlayAnim(
 			UAnimNextComponent* InComponent,
-			FName InSiteName,
+			const FInjectionSite& InSite,
 			UAnimSequence* InAnimSequence,
 			float InPlayRate = 1.0f,
 			float InStartPosition = 0.0f,
@@ -44,7 +45,7 @@ namespace UE::AnimNext
 		ANIMNEXTANIMGRAPH_API static FInjectionRequestPtr PlayAnim(
 			UObject* InHost,
 			FModuleHandle InModuleHandle,
-			FName InSiteName,
+			const FInjectionSite& InSite,
 			UAnimSequence* InAnimSequence,
 			float InPlayRate = 1.0f,
 			float InStartPosition = 0.0f,
@@ -56,7 +57,7 @@ namespace UE::AnimNext
 		// @param InComponent          The UAnimNextComponent that hosts the module being played on
 		// @param InHost               The object that hosts the module (e.g. UAnimNextComponent) being played on
 		// @param InHandle             The module handle being injected into
-		// @param InSiteName           The injection site to 'play' the asset on
+		// @param InSite               The injection site to 'play' the asset on
 		// @param InAsset              The asset to 'play'
 		// @param InPayload            The payload for the asset to use
 		// @param InBindingComponent   A component to use to supply additional data interface bindings at the injection site
@@ -67,7 +68,7 @@ namespace UE::AnimNext
 		// @return the new injection request for tracking, or an invalid request if injection failed. This can be discarded for fire-and-forget style behavior.
 		ANIMNEXTANIMGRAPH_API static FInjectionRequestPtr InjectAsset(
 			UAnimNextComponent* InComponent,
-			FName InSiteName,
+			const FInjectionSite& InSite,
 			UObject* InAsset,
 			FAnimNextDataInterfacePayload&& InPayload = FAnimNextDataInterfacePayload(),
 			UAnimNextComponent* InBindingComponent = nullptr,
@@ -79,7 +80,7 @@ namespace UE::AnimNext
 		ANIMNEXTANIMGRAPH_API static FInjectionRequestPtr InjectAsset(
 			UObject* InHost,
 			FModuleHandle InModuleHandle,
-			FName InSiteName,
+			const FInjectionSite& InSite,
 			UObject* InAsset,
 			FAnimNextDataInterfacePayload&& InPayload = FAnimNextDataInterfacePayload(),
 			FModuleHandle InBindingModuleHandle = FModuleHandle(),
@@ -93,19 +94,19 @@ namespace UE::AnimNext
 		// @param InHost               The object that hosts the module (e.g. UAnimNextComponent) being injected into
 		// @param InModuleHandle       The module handle being injected into
 		// @param InEvaluationModifier The evaluation modifier to inject
-		// @param InSiteName           The injection site to use. If this is NAME_None, then the first site will be used.
+		// @param InSite               The injection site to use. If this is NAME_None, then the first site will be used.
 		// @return the new injection request for tracking, or an invalid request if injection failed. This can be discarded for fire-and-forget style behavior.
 		ANIMNEXTANIMGRAPH_API static FInjectionRequestPtr InjectEvaluationModifier(
 			UAnimNextComponent* InComponent,
 			const TSharedRef<IEvaluationModifier>& InEvaluationModifier,
-			FName InSiteName = NAME_None);
+			const FInjectionSite& InSite = FInjectionSite());
 
 		// @see InjectExternalGraph
 		ANIMNEXTANIMGRAPH_API static FInjectionRequestPtr InjectEvaluationModifier(
 			UObject* InHost,
 			FModuleHandle InModuleHandle,
 			const TSharedRef<IEvaluationModifier>& InEvaluationModifier,
-			FName InSiteName = NAME_None);
+			const FInjectionSite& InSite = FInjectionSite());
 
 		// Inject into a running AnimNext module (raw custom args)
 		// @param InComponent          The UAnimNextComponent that hosts the module being injected into

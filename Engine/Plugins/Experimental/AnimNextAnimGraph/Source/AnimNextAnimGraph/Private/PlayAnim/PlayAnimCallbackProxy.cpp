@@ -50,7 +50,7 @@ bool UPlayAnimCallbackProxy::Play(
 
 		PlayingRequest = UE::AnimNext::FInjectionUtils::PlayAnim(
 			AnimNextComponent,
-			SiteName,
+			UE::AnimNext::FInjectionSite(SiteName),
 			AnimSequence,
 			PlayRate,
 			StartPosition,

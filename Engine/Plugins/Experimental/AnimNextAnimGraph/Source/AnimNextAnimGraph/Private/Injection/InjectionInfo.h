@@ -8,9 +8,11 @@
 struct FAnimNextDataInterfaceInstance;
 struct FAnimNextAnimGraph;
 struct FAnimNextModuleInjectionComponent;
+struct FAnimNextInjectionSite;
 
 namespace UE::AnimNext
 {
+using FInjectionSite = FAnimNextInjectionSite;
 
 // Info used to track injection sites for a data interface instance (graph, module etc)
 struct FInjectionInfo
@@ -23,9 +25,9 @@ struct FInjectionInfo
 	bool GetDefaultInjectableGraph(FName& OutName, TStructView<FAnimNextAnimGraph>& OutGraph) const;
 
 	// Find an injectable graph instance by name.
-	// @param   InName            The name of the injection site. If NAME_None is passed then the default site will be returned
+	// @param   InSite            The injection site. If bUseModuleFallback is true, the default site will be returned if the site does not exist
 	// @param   OutRealName       The name of the actual injection site we found (in the case NAME_None was passed)
-	TStructView<FAnimNextAnimGraph> FindInjectableGraphInstance(FName InName, FName& OutRealName) const;
+	TStructView<FAnimNextAnimGraph> FindInjectableGraphInstance(const FInjectionSite& InSite, FName& OutRealName) const;
 
 	// Iterate each injectable graph instance
 	template<typename PredicateType>

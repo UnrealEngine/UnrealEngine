@@ -51,7 +51,7 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovi
 struct FMovieSceneAnimNextTargetData
 {
 	TWeakObjectPtr<UAnimNextComponent> AnimNextComponent = nullptr;
-	FName InjectionSiteName = FName();
+	UE::AnimNext::FInjectionSite InjectionSite;
 	UE::AnimNext::FInjectionRequestPtr InjectionRequestHandle = nullptr;
 	TSharedPtr<FMovieSceneAnimMixerEvaluationModifier> Modifier = nullptr;
 };

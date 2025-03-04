@@ -40,6 +40,14 @@
 
 namespace UE::MovieScene
 {
+	FName GSequencerDefaultAnimNextInjectionSite = NAME_None;
+	FAutoConsoleVariableRef CVarDefaultAnimNextInjectionSite(
+		TEXT("Sequencer.AnimNext.DefaultInjectionSite"),
+		GSequencerDefaultAnimNextInjectionSite,
+		TEXT("(Default: None) Specifies the default injection site name for Sequencer Anim Next Targets that is used when none is specified on the target itself."),
+		ECVF_Default
+	);
+
 	/** Pre-animated state for skeletal animations */
 	struct FPreAnimatedAnimNextState
 	{
@@ -158,17 +166,27 @@ namespace UE::MovieScene
 			if (AnimNextComponent)
 			{
 				// If not currently injected, inject
-				FMovieSceneAnimNextTargetData* TargetData = System->CurrentTargets.FindByPredicate([AnimNextComponent, InjectionTarget](const FMovieSceneAnimNextTargetData& Data) { return Data.AnimNextComponent == AnimNextComponent && Data.InjectionSiteName == InjectionTarget->InjectionSiteName;});
+				FMovieSceneAnimNextTargetData* TargetData = System->CurrentTargets.FindByPredicate([AnimNextComponent, InjectionTarget](const FMovieSceneAnimNextTargetData& Data) { return Data.AnimNextComponent == AnimNextComponent && Data.InjectionSite.DesiredSiteName == InjectionTarget->InjectionSiteName;});
 
 				if (!TargetData)
 				{
 					TargetData = &System->CurrentTargets.AddDefaulted_GetRef();
 					TargetData->AnimNextComponent = AnimNextComponent;
-					TargetData->InjectionSiteName = InjectionTarget->InjectionSiteName;
+
+					if (InjectionTarget->InjectionSiteName == NAME_None)
+					{
+						TargetData->InjectionSite.DesiredSiteName = GSequencerDefaultAnimNextInjectionSite;
+						TargetData->InjectionSite.bUseModuleFallback = true;
+					}
+					else
+					{
+						TargetData->InjectionSite.DesiredSiteName = InjectionTarget->InjectionSiteName;
+						TargetData->InjectionSite.bUseModuleFallback = false;
+					}
 					TargetData->Modifier = MakeShared<FMovieSceneAnimMixerEvaluationModifier>(MixerTask);
 
 					// Inject
-					TargetData->InjectionRequestHandle = UE::AnimNext::FInjectionUtils::InjectEvaluationModifier(AnimNextComponent, TargetData->Modifier.ToSharedRef(), TargetData->InjectionSiteName);
+					TargetData->InjectionRequestHandle = UE::AnimNext::FInjectionUtils::InjectEvaluationModifier(AnimNextComponent, TargetData->Modifier.ToSharedRef(), TargetData->InjectionSite);
 
 					// For now, we always restore state
 					PreAnimatedStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), AnimNextComponent);

@@ -81,7 +81,7 @@ namespace UE::AnimNext
 		switch(InRequestArgs.Type)
 		{
 		case EAnimNextInjectionType::InjectObject:
-			if(InRequestArgs.Name == NAME_None)
+			if(InRequestArgs.Site.DesiredSiteName == NAME_None)
 			{
 				UE_LOGFMT(LogAnimation, Warning, "FInjectionRequest::ValidateArgs: Missing injection site name");
 				return false;

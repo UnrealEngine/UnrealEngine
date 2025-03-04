@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InjectionInfo.h"
+#include "Injection/InjectionSite.h"
 
 #include "DataInterface/AnimNextDataInterfaceInstance.h"
 #include "Graph/AnimNextAnimGraph.h"
@@ -77,17 +78,30 @@ bool FInjectionInfo::GetDefaultInjectableGraph(FName& OutName, TStructView<FAnim
 	return OutName != NAME_None && OutGraph.IsValid();
 }
 
-TStructView<FAnimNextAnimGraph> FInjectionInfo::FindInjectableGraphInstance(FName InName, FName& OutRealName) const
+TStructView<FAnimNextAnimGraph> FInjectionInfo::FindInjectableGraphInstance(const FInjectionSite& InSite, FName& OutRealName) const
 {
-	const int32 InjectableGraphNum = InjectableGraphs.Num();
-	for(int32 InjectableGraphIndex = 0; InjectableGraphIndex < InjectableGraphNum; ++InjectableGraphIndex)
+	FName SiteName = InSite.DesiredSiteName;
+	if(SiteName != NAME_None)
 	{
-		const FInjectableGraphInfo& InjectableGraphInfo = InjectableGraphs[InjectableGraphIndex];
-		if((InName == NAME_None && InjectableGraphIndex == DefaultInjectableGraphIndex) || InName == InjectableGraphInfo.Name)
+		// Linear search all the injectable graphs for the name
+		const int32 InjectableGraphNum = InjectableGraphs.Num();
+		for(int32 InjectableGraphIndex = 0; InjectableGraphIndex < InjectableGraphNum; ++InjectableGraphIndex)
 		{
-			OutRealName = InjectableGraphInfo.Name;
-			return InjectableGraphInfo.StructView;
+			const FInjectableGraphInfo& InjectableGraphInfo = InjectableGraphs[InjectableGraphIndex];
+			if(SiteName == InjectableGraphInfo.Name)
+			{
+				OutRealName = SiteName;
+				return InjectableGraphInfo.StructView;
+			}
 		}
+	}
+
+	const bool bUseModuleDefault = SiteName == NAME_None || InSite.bUseModuleFallback;
+	if(bUseModuleDefault && InjectableGraphs.IsValidIndex(DefaultInjectableGraphIndex))
+	{
+		const FInjectableGraphInfo& InjectableGraphInfo = InjectableGraphs[DefaultInjectableGraphIndex];
+		OutRealName = InjectableGraphInfo.Name;
+		return InjectableGraphInfo.StructView;
 	}
 
 	return TStructView<FAnimNextAnimGraph>();

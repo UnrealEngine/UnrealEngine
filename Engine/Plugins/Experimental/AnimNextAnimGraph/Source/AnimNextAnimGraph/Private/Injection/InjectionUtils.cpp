@@ -39,7 +39,7 @@ namespace UE::AnimNext
 
 	FInjectionRequestPtr FInjectionUtils::PlayAnim(
 		UAnimNextComponent* InComponent,
-		FName InSiteName,
+		const FInjectionSite& InSite,
 		UAnimSequence* InAnimSequence,
 		float InPlayRate,
 		float InStartPosition,
@@ -50,7 +50,7 @@ namespace UE::AnimNext
 		return PlayAnim(
 			InComponent,
 			InComponent->GetModuleHandle(),
-			InSiteName,
+			InSite,
 			InAnimSequence,
 			InPlayRate,
 			InStartPosition,
@@ -62,7 +62,7 @@ namespace UE::AnimNext
 	FInjectionRequestPtr FInjectionUtils::PlayAnim(
 		UObject* InHost,
 		FModuleHandle InModuleHandle,
-		FName InSiteName,
+		const FInjectionSite& InSite,
 		UAnimSequence* InAnimSequence,
 		float InPlayRate, float InStartPosition,
 		const FInjectionBlendSettings& InBlendInSettings,
@@ -80,7 +80,7 @@ namespace UE::AnimNext
 		PlayNativeInterface.Loop = InAnimSequence->bLoop;
 
 		FInjectionRequestArgs RequestArgs;
-		RequestArgs.Name = InSiteName;
+		RequestArgs.Site = InSite;
 		RequestArgs.Object = InAnimSequence;
 		RequestArgs.Type = EAnimNextInjectionType::InjectObject;
 		RequestArgs.BlendInSettings = InBlendInSettings;
@@ -92,7 +92,7 @@ namespace UE::AnimNext
 
 	FInjectionRequestPtr FInjectionUtils::InjectAsset(
 		UAnimNextComponent* InComponent,
-		FName InSiteName,
+		const FInjectionSite& InSite,
 		UObject* InAsset,
 		FAnimNextDataInterfacePayload&& InPayload,
 		UAnimNextComponent* InBindingComponent,
@@ -103,7 +103,7 @@ namespace UE::AnimNext
 		return InjectAsset(
 			InComponent,
 			InComponent->GetModuleHandle(),
-			InSiteName,
+			InSite,
 			InAsset,
 			MoveTemp(InPayload),
 			InBindingComponent ? InBindingComponent->GetModuleHandle() : FModuleHandle(),
@@ -115,7 +115,7 @@ namespace UE::AnimNext
 	FInjectionRequestPtr FInjectionUtils::InjectAsset(
 		UObject* InHost,
 		FModuleHandle InModuleHandle,
-		FName InSiteName,
+		const FInjectionSite& InSite,
 		UObject* InAsset,
 		FAnimNextDataInterfacePayload&& InPayload,
 		FModuleHandle InBindingModuleHandle,
@@ -126,7 +126,7 @@ namespace UE::AnimNext
 		check(IsInGameThread());
 
 		FInjectionRequestArgs RequestArgs;
-		RequestArgs.Name = InSiteName;
+		RequestArgs.Site = InSite;
 		RequestArgs.Object = InAsset;
 		RequestArgs.BindingModuleHandle = InBindingModuleHandle;
 		RequestArgs.Type = EAnimNextInjectionType::InjectObject;
@@ -140,25 +140,25 @@ namespace UE::AnimNext
 	FInjectionRequestPtr FInjectionUtils::InjectEvaluationModifier(
 		UAnimNextComponent* InComponent,
 		const TSharedRef<IEvaluationModifier>& InEvaluationModifier,
-		FName InSiteName)
+		const FInjectionSite& InSite)
 	{
 		return InjectEvaluationModifier(
 			InComponent,
 			InComponent->GetModuleHandle(),
 			InEvaluationModifier,
-			InSiteName);
+			InSite);
 	}
 
 	FInjectionRequestPtr FInjectionUtils::InjectEvaluationModifier(
 		UObject* InHost,
 		FModuleHandle InModuleHandle,
 		const TSharedRef<IEvaluationModifier>& InEvaluationModifier,
-		FName InSiteName)
+		const FInjectionSite& InSite)
 	{
 		check(IsInGameThread());
 
 		FInjectionRequestArgs RequestArgs;
-		RequestArgs.Name = InSiteName;
+		RequestArgs.Site = InSite;
 		RequestArgs.Type = EAnimNextInjectionType::EvaluationModifier;
 		RequestArgs.EvaluationModifier = InEvaluationModifier;
 

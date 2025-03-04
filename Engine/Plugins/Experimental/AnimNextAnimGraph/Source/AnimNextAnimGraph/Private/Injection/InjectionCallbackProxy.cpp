@@ -38,7 +38,7 @@ bool UInjectionCallbackProxy::Inject(
 	}
 
 	UE::AnimNext::FInjectionRequestArgs RequestArgs;
-	RequestArgs.Name = SiteName;
+	RequestArgs.Site = FAnimNextInjectionSite(SiteName);
 	RequestArgs.Object = Object;
 	RequestArgs.BlendInSettings = BlendInSettings;
 	RequestArgs.BlendOutSettings = BlendOutSettings;

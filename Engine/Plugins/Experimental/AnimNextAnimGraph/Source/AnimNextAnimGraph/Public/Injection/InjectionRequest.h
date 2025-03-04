@@ -9,6 +9,7 @@
 #include "TraitCore/TraitEvent.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "Injection/InjectionStatus.h"
+#include "Injection/InjectionSite.h"
 #include "Module/ModuleHandle.h"
 
 #include "InjectionRequest.generated.h"
@@ -94,9 +95,9 @@ private:
 	friend FAnimNextModuleInjectionComponent;
 	friend UInjectionCallbackProxy;
 
-	// The injection site name to target with this request.
+	// The injection site to target with this request.
 	UPROPERTY()
-	FName Name;
+	FAnimNextInjectionSite Site;
 
 	// The blend settings to use when blending in
 	UPROPERTY()

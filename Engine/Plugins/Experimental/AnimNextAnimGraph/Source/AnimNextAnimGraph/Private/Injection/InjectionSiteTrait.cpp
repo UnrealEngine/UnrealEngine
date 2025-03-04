@@ -94,7 +94,7 @@ namespace UE::AnimNext
 		if (Graph.InjectionData.InjectionSerialNumber == Event.SerialNumber)
 		{
 			const FAnimNextInjectionRequestArgs& RequestArgs = Event.Request->GetArgs();
-			ensureMsgf(!InstanceData->PendingRequest.IsValid(), TEXT("Injection site %s already contained a pending request, it will be overwritten"), *RequestArgs.Name.ToString());
+			ensureMsgf(!InstanceData->PendingRequest.IsValid(), TEXT("Injection site %s already contained a pending request, it will be overwritten"), *RequestArgs.Site.DesiredSiteName.ToString());
 
 			// Overwrite any request we might have, we'll pick it up on the next update
 			InstanceData->PendingRequest.Reset();
