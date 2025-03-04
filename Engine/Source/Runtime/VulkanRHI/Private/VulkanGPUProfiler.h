@@ -13,7 +13,6 @@
 class FVulkanCommandBuffer;
 class FVulkanContextCommon;
 class FVulkanDevice;
-class FVulkanTimingQueryPool;
 
 #if (RHI_NEW_GPU_PROFILER == 0)
 

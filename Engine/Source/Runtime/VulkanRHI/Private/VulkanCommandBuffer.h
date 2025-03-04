@@ -16,8 +16,7 @@ class FVulkanContextCommon;
 class FVulkanRenderTargetLayout;
 class FVulkanQueue;
 class FVulkanDescriptorPoolSetContainer;
-class FVulkanGPUTiming;
-class FVulkanTimingQueryPool;
+class FVulkanQueryPool;
 
 namespace VulkanRHI
 {
@@ -75,8 +74,8 @@ public:
 		return CommandBufferHandle;
 	}
 
-	void Begin(FVulkanTimingQueryPool* QueryPool);
-	void End(FVulkanTimingQueryPool* QueryPool);
+	void Begin(FVulkanQueryPool* QueryPool);
+	void End(FVulkanQueryPool* QueryPool);
 
 	enum class EState : uint8
 	{

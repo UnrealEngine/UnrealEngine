@@ -493,8 +493,8 @@ public:
 	}
 #endif
 
-	FVulkanOcclusionQueryPool* AcquireOcclusionQueryPool(uint32 NumQueries);
-	FVulkanTimingQueryPool* AcquireTimingQueryPool();
+	FVulkanQueryPool* AcquireOcclusionQueryPool(uint32 NumQueries);
+	FVulkanQueryPool* AcquireTimingQueryPool();
 	void ReleaseQueryPool(FVulkanQueryPool* Pool);
 	void RemoveStaleQueryPools();
 

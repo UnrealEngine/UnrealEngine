@@ -13,7 +13,6 @@
 
 class FVulkanDevice;
 class FVulkanDynamicRHI;
-class FVulkanOcclusionQueryPool;
 class FVulkanPendingGfxState;
 class FVulkanPendingComputeState;
 class FVulkanQueue;
@@ -186,7 +185,7 @@ public:
 		return Payload.QueryPools[(int32)Type];
 	}
 
-	FVulkanTimingQueryPool* GetCurrentTimestampQueryPool()
+	FVulkanQueryPool* GetCurrentTimestampQueryPool()
 	{
 		return GetCurrentTimestampQueryPool(GetPayload(EPhase::Execute));
 	}
@@ -196,7 +195,7 @@ protected:
 	uint64 FrameCounter = 0;
 
 private:
-	FVulkanTimingQueryPool* GetCurrentTimestampQueryPool(FVulkanPayload& Payload);
+	FVulkanQueryPool* GetCurrentTimestampQueryPool(FVulkanPayload& Payload);
 	void PrepareNewCommandBuffer(FVulkanPayload& Payload);
 	void NewPayload();
 	void EndPayload();
@@ -375,7 +374,7 @@ public:
 
 	void ReleasePendingState();
 
-	FVulkanOcclusionQueryPool* GetCurrentOcclusionQueryPool();
+	FVulkanQueryPool* GetCurrentOcclusionQueryPool();
 
 protected:
 	FVulkanDynamicRHI* RHI;

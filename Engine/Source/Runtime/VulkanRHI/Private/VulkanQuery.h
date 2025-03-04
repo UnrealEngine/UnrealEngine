@@ -100,24 +100,6 @@ protected:
 	friend FVulkanDynamicRHI;
 };
 
-class FVulkanOcclusionQueryPool : public FVulkanQueryPool
-{
-public:
-	FVulkanOcclusionQueryPool(FVulkanDevice& InDevice, uint32 InMaxQueries)
-		: FVulkanQueryPool(InDevice, InMaxQueries, EVulkanQueryPoolType::Occlusion)
-	{
-	}
-};
-
-class FVulkanTimingQueryPool : public FVulkanQueryPool
-{
-public:
-	FVulkanTimingQueryPool(FVulkanDevice& InDevice, uint32 InBufferedCount)
-		: FVulkanQueryPool(InDevice, InBufferedCount * 2, EVulkanQueryPoolType::Timestamp)
-	{
-	}
-};
-
 class FVulkanRenderQuery : public FRHIRenderQuery
 {
 public:

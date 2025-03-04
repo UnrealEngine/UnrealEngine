@@ -115,7 +115,7 @@ void FVulkanCommandListContext::BeginOcclusionQueryBatch(uint32 NumQueriesInBatc
 	OcclusionPoolArray.Add(NewOcclusionQueryPool);
 }
 
-FVulkanOcclusionQueryPool* FVulkanDevice::AcquireOcclusionQueryPool(uint32 NumQueries)
+FVulkanQueryPool* FVulkanDevice::AcquireOcclusionQueryPool(uint32 NumQueries)
 {
 	FScopeLock Lock(&QueryPoolLock);
 
@@ -141,14 +141,14 @@ FVulkanOcclusionQueryPool* FVulkanDevice::AcquireOcclusionQueryPool(uint32 NumQu
 	{
 		FVulkanQueryPool* Pool = FreeOcclusionPools.Pop(EAllowShrinking::No);
 		checkSlow(Pool && (Pool->GetPoolType() == EVulkanQueryPoolType::Occlusion));
-		return (FVulkanOcclusionQueryPool*)Pool;
+		return Pool;
 	}
 
-	FVulkanOcclusionQueryPool* Pool = new FVulkanOcclusionQueryPool(*this, OcclusionQueryPoolSize);
+	FVulkanQueryPool* Pool = new FVulkanQueryPool(*this, OcclusionQueryPoolSize, EVulkanQueryPoolType::Occlusion);
 	return Pool;
 }
 
-FVulkanTimingQueryPool* FVulkanDevice::AcquireTimingQueryPool()
+FVulkanQueryPool* FVulkanDevice::AcquireTimingQueryPool()
 {
 	FScopeLock Lock(&QueryPoolLock);
 
@@ -157,9 +157,9 @@ FVulkanTimingQueryPool* FVulkanDevice::AcquireTimingQueryPool()
 	{
 		FVulkanQueryPool* Pool = FreeTimingPools.Pop(EAllowShrinking::No);
 		checkSlow(Pool && (Pool->GetPoolType() == EVulkanQueryPoolType::Timestamp));
-		return (FVulkanTimingQueryPool*)Pool;
+		return Pool;
 	}
-	return new FVulkanTimingQueryPool(*this, GTimingQueryPoolSize);
+	return new FVulkanQueryPool(*this, GTimingQueryPoolSize, EVulkanQueryPoolType::Timestamp);
 }
 
 void FVulkanDevice::ReleaseQueryPool(FVulkanQueryPool* Pool)
@@ -318,7 +318,7 @@ void FVulkanCommandListContext::RHIBeginRenderQuery(FRHIRenderQuery* QueryRHI)
 	FVulkanRenderQuery* Query = ResourceCast(QueryRHI);
 	if (Query->QueryType == RQT_Occlusion)
 	{
-		FVulkanOcclusionQueryPool* CurrentOcclusionQueryPool = GetCurrentOcclusionQueryPool();
+		FVulkanQueryPool* CurrentOcclusionQueryPool = GetCurrentOcclusionQueryPool();
 		CurrentOcclusionQueryPool->ReserveQuery(Query);
 		VulkanRHI::vkCmdBeginQuery(GetCommandBuffer().GetHandle(), CurrentOcclusionQueryPool->GetHandle(), Query->IndexInPool, VK_QUERY_CONTROL_PRECISE_BIT);
 	}
@@ -334,12 +334,12 @@ void FVulkanCommandListContext::RHIEndRenderQuery(FRHIRenderQuery* QueryRHI)
 	check(Query->SyncPoint.IsValid());
 	if (Query->QueryType == RQT_Occlusion)
 	{
-		FVulkanOcclusionQueryPool* CurrentPool = GetCurrentOcclusionQueryPool();
+		FVulkanQueryPool* CurrentPool = GetCurrentOcclusionQueryPool();
 		VulkanRHI::vkCmdEndQuery(GetCommandBuffer().GetHandle(), CurrentPool->GetHandle(), Query->IndexInPool);
 	}
 	else if (Query->QueryType == RQT_AbsoluteTime)
 	{
-		FVulkanTimingQueryPool* CurrentPool = GetCurrentTimestampQueryPool();
+		FVulkanQueryPool* CurrentPool = GetCurrentTimestampQueryPool();
 		CurrentPool->ReserveQuery(Query);
 
 		const VkPipelineStageFlagBits QueryPipelineStage = GTimestampQueryStage ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
@@ -359,19 +359,19 @@ void FVulkanCommandListContext::RHICalibrateTimers(FRHITimestampCalibrationQuery
 }
 #endif
 
-FVulkanOcclusionQueryPool* FVulkanCommandListContext::GetCurrentOcclusionQueryPool()
+FVulkanQueryPool* FVulkanCommandListContext::GetCurrentOcclusionQueryPool()
 {
 	TArray<FVulkanQueryPool*>& OcclusionPoolArray = GetQueryPoolArray(EVulkanQueryPoolType::Occlusion);
 	checkSlow(OcclusionPoolArray.Num() && !OcclusionPoolArray.Last()->IsFull());
-	return (FVulkanOcclusionQueryPool*)OcclusionPoolArray.Last();
+	return OcclusionPoolArray.Last();
 }
 
-FVulkanTimingQueryPool* FVulkanContextCommon::GetCurrentTimestampQueryPool(FVulkanPayload& Payload)
+FVulkanQueryPool* FVulkanContextCommon::GetCurrentTimestampQueryPool(FVulkanPayload& Payload)
 {
 	TArray<FVulkanQueryPool*>& TimestampPoolArray = Payload.QueryPools[(int32)EVulkanQueryPoolType::Timestamp];
 	if ((TimestampPoolArray.Num() == 0) || TimestampPoolArray.Last()->IsFull())
 	{
-		FVulkanTimingQueryPool* NewPool = Device.AcquireTimingQueryPool();
+		FVulkanQueryPool* NewPool = Device.AcquireTimingQueryPool();
 
 		if (Payload.CommandBuffers.Num() == 0)
 		{
@@ -381,5 +381,5 @@ FVulkanTimingQueryPool* FVulkanContextCommon::GetCurrentTimestampQueryPool(FVulk
 
 		TimestampPoolArray.Add(NewPool);
 	}
-	return (FVulkanTimingQueryPool*)TimestampPoolArray.Last();
+	return TimestampPoolArray.Last();
 }

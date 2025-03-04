@@ -1298,7 +1298,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 			if (GRHIGlobals.SupportsTimestampRenderQueries)
 			{
 				auto& Event = GetCommandBuffer().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
-				FVulkanTimingQueryPool* CurrentPool = GetCurrentTimestampQueryPool();
+				FVulkanQueryPool* CurrentPool = GetCurrentTimestampQueryPool();
 				const uint32 IndexInPool = CurrentPool->ReserveQuery(&Event.GPUTimestampTOP);
 				VulkanRHI::vkCmdWriteTimestamp(GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, CurrentPool->GetHandle(), IndexInPool);
 			}
@@ -1329,7 +1329,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 			if (GRHIGlobals.SupportsTimestampRenderQueries)
 			{
 				auto& Event = GetCommandBuffer().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
-				FVulkanTimingQueryPool* CurrentPool = GetCurrentTimestampQueryPool();
+				FVulkanQueryPool* CurrentPool = GetCurrentTimestampQueryPool();
 				const uint32 IndexInPool = CurrentPool->ReserveQuery(&Event.GPUTimestampBOP);
 				VulkanRHI::vkCmdWriteTimestamp(GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, CurrentPool->GetHandle(), IndexInPool);
 			}

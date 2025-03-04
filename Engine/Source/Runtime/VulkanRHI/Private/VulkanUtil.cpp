@@ -113,7 +113,7 @@ void FVulkanGPUTiming::StartTiming(FVulkanContextCommon* InContext)
 		check(!ActiveQuery);
 		ActiveQuery = new FPendingQuery;
 
-		FVulkanTimingQueryPool* CurrentPool = InContext->GetCurrentTimestampQueryPool();
+		FVulkanQueryPool* CurrentPool = InContext->GetCurrentTimestampQueryPool();
 		const uint32 IndexInPool = CurrentPool->ReserveQuery(&ActiveQuery->StartResult);
 		VulkanRHI::vkCmdWriteTimestamp(InContext->GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, CurrentPool->GetHandle(), IndexInPool);
 		ActiveQuery->StartSyncPoint = InContext->GetContextSyncPoint();
@@ -138,7 +138,7 @@ void FVulkanGPUTiming::EndTiming(FVulkanContextCommon* InContext)
 
 		check(ActiveQuery);
 
-		FVulkanTimingQueryPool* CurrentPool = InContext->GetCurrentTimestampQueryPool();
+		FVulkanQueryPool* CurrentPool = InContext->GetCurrentTimestampQueryPool();
 		const uint32 IndexInPool = CurrentPool->ReserveQuery(&ActiveQuery->EndResult);
 		VulkanRHI::vkCmdWriteTimestamp(InContext->GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, CurrentPool->GetHandle(), IndexInPool);
 		ActiveQuery->EndSyncPoint = InContext->GetContextSyncPoint();

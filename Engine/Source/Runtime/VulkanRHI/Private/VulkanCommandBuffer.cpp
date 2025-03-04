@@ -120,7 +120,7 @@ void FVulkanCommandBuffer::BeginRenderPass(const FVulkanRenderTargetLayout& Layo
 	}
 }
 
-void FVulkanCommandBuffer::End(FVulkanTimingQueryPool* QueryPool)
+void FVulkanCommandBuffer::End(FVulkanQueryPool* QueryPool)
 {
 	checkf(IsOutsideRenderPass(), TEXT("Can't End as we're inside a render pass! CmdBuffer 0x%p State=%d"), CommandBufferHandle, (int32)State);
 
@@ -143,7 +143,7 @@ void FVulkanCommandBuffer::End(FVulkanTimingQueryPool* QueryPool)
 	State = EState::HasEnded;
 }
 
-void FVulkanCommandBuffer::Begin(FVulkanTimingQueryPool* QueryPool)
+void FVulkanCommandBuffer::Begin(FVulkanQueryPool* QueryPool)
 {
 	{
 		FScopeLock ScopeLock(CommandBufferPool->GetCS());
