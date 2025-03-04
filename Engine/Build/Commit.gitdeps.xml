@@ -69351,6 +69351,8 @@
     <File Name="Engine/Plugins/Animation/PerformanceCaptureCore/Resources/Icon128.png" Hash="c14e07cfff13a5defd87475474ad5ada69d82aa0" />
     <File Name="Engine/Plugins/Animation/RigLogic/Content/Test/DNA/rl_unit_behavior_test.dna" Hash="28b08cf1db91443fe276c14bbdf6808e39bed0d6" />
     <File Name="Engine/Plugins/Animation/RigLogic/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Animation/SkeletalMeshModelingTools/Content/SkeletalMeshGizmoMaterial.uasset" Hash="4338a7809f37379900e34b0987d0addaa879035b" />
+    <File Name="Engine/Plugins/Animation/SkeletalMeshModelingTools/Resources/Icon128.png" Hash="432993770ab21715b9e130923c5327f4716856be" />
     <File Name="Engine/Plugins/Animation/TweeningUtils/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Animation/TweeningUtils/Resources/Icons/BlendEase.svg" Hash="a4182b6a2ddfde4d958547dbb4c9851d62b271a7" />
     <File Name="Engine/Plugins/Animation/TweeningUtils/Resources/Icons/BlendNeighbor.svg" Hash="a4182b6a2ddfde4d958547dbb4c9851d62b271a7" />
@@ -71788,8 +71790,6 @@
     <File Name="Engine/Plugins/Experimental/Animation/RigMapper/Content/Utilities/BPI_RigMapper.uasset" Hash="d426613979006f1cebc0069d8cf2d88de1875ff7" />
     <File Name="Engine/Plugins/Experimental/Animation/RigMapper/Content/Utilities/BP_RigMapperDefinition_AssetActions.uasset" Hash="6c4ba230a86ae32d3f8ba6f0f3ec63b187953b2d" />
     <File Name="Engine/Plugins/Experimental/Animation/RigMapper/Content/Utilities/BP_RigMapperLinkedDefinitions_AssetActions.uasset" Hash="891116d08d365b575a4d41f88870ba0f88b2eaaa" />
-    <File Name="Engine/Plugins/Experimental/Animation/SkeletalMeshModelingTools/Content/SkeletalMeshGizmoMaterial.uasset" Hash="4338a7809f37379900e34b0987d0addaa879035b" />
-    <File Name="Engine/Plugins/Experimental/Animation/SkeletalMeshModelingTools/Resources/Icon128.png" Hash="432993770ab21715b9e130923c5327f4716856be" />
     <File Name="Engine/Plugins/Experimental/Animation/SkeletalMeshMorphTargetEditingTools/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Content/CanvasMaterial.uasset" Hash="277b5824ac6af95c311334f878a5b70cc4e4e07c" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Content/ColorPickerAlphaMask.uasset" Hash="9f22e71233822e71427e571daac01a675d1878b8" />
