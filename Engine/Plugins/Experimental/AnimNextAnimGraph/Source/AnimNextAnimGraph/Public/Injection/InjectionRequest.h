@@ -18,6 +18,7 @@ class FReferenceCollector;
 struct FAnimNextModuleInjectionComponent;
 struct FAnimNextGraphInstance;
 class UInjectionCallbackProxy;
+class UWorld;
 
 namespace UE::AnimNext
 {
@@ -220,10 +221,10 @@ namespace UE::AnimNext
 		static bool ValidateArgs(const FInjectionRequestArgs& InRequestArgs);
 
 		// Setup dependencies between the module being injected into and any module used for data interface bindings
-		static void SetupBindingModuleDependencies(UObject* InHost, FModuleHandle InHandle, const FInjectionRequestArgs& InRequestArgs);
+		static void SetupBindingModuleDependencies(UWorld* InWorld, FModuleHandle InHandle, const FInjectionRequestArgs& InRequestArgs);
 
 		// Remove dependencies between the module being injected into and any module used for data interface bindings
-		static void RemoveBindingModuleDependencies(UObject* InHost, FModuleHandle InHandle, const FInjectionRequestArgs& InRequestArgs);
+		static void RemoveBindingModuleDependencies(UWorld* InWorld, FModuleHandle InHandle, const FInjectionRequestArgs& InRequestArgs);
 
 		// The request arguments
 		FInjectionRequestArgs RequestArgs;
@@ -232,7 +233,10 @@ namespace UE::AnimNext
 		FInjectionLifetimeEvents LifetimeEvents;
 
 		// The object we are playing on
-		TObjectPtr<UObject> Host;
+		TWeakObjectPtr<UObject> WeakHost;
+
+		// The world within which we are playing
+		TWeakObjectPtr<UWorld> WeakWorld;
 
 		// Handle to the module instance
 		FModuleHandle Handle;
