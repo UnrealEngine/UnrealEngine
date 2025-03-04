@@ -527,7 +527,6 @@ void UBodySetup::FinishCreatePhysicsMeshesAsync(FAsyncCookHelper* AsyncPhysicsCo
 	if(AsyncPhysicsCookHelper)
 	{
 		FinishCreatingPhysicsMeshes_Chaos(*AsyncPhysicsCookHelper);
-		UVInfo = AsyncPhysicsCookHelper->UVInfo;
 
 		delete AsyncPhysicsCookHelper;
 	}
