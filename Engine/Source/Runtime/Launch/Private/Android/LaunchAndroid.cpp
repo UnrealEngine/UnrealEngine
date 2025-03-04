@@ -44,6 +44,7 @@
 #include "HAL/ExceptionHandling.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "Android/AndroidPlatformCrashContext.h"
+#include "UObject/GarbageCollection.h"
 
 #if USE_ANDROID_STANDALONE
 #include "HAL/FileManager.h"
@@ -1449,6 +1450,7 @@ static void ActivateApp_EventThread()
 	FAppEventManager::GetInstance()->EnqueueAppEvent(APP_EVENT_STATE_APP_ACTIVATED);
 
 	bAppIsActive_EventThread = true;
+	UE::GC::Private::SetSkipDestroy(false);
 	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("event thread, activate app, UNLOCKED HW window lock. bReadyToProcessEvents=%d, bAppIsActive_EventThread=%d"), bReadyToProcessEvents, bAppIsActive_EventThread);
 	FAppEventManager::GetInstance()->EnqueueAppEvent(APP_EVENT_RUN_CALLBACK, FAppEventData([]()
 	{
@@ -1484,6 +1486,7 @@ static void SuspendApp_EventThread()
 		return;
 	}
 	bAppIsActive_EventThread = false;
+	UE::GC::Private::SetSkipDestroy(true);
 	// Lock the window, this prevents event thread from removing the window whilst the RHI initializes.
 
 	UE_LOG(LogAndroid, Log, TEXT("SuspendApp_EventThread -> event thread, suspending app, acquiring HW window lock."));

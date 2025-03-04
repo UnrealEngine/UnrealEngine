@@ -28,6 +28,7 @@
 #include "Misc/App.h"
 #include "Misc/EmbeddedCommunication.h"
 #include "Containers/Ticker.h"
+#include "UObject/GarbageCollection.h"
 #if USE_MUTE_SWITCH_DETECTION
 #include "SharkfoodMuteSwitchDetector.h"
 #include "SharkfoodMuteSwitchDetector.m"
@@ -1509,6 +1510,7 @@ FCriticalSection RenderSuspend;
 	 	down OpenGL ES frame rates. Games should use this method to pause the
 		game.
 	 */
+	UE::GC::Private::SetSkipDestroy(true);
     if (bEngineInit)
     {
  		FEmbeddedCommunication::KeepAwake(TEXT("Background"), false);
@@ -1616,6 +1618,7 @@ FCriticalSection RenderSuspend;
 
 - (void)applicationWillEnterForeground:(UIApplication *)application
 {
+	UE::GC::Private::SetSkipDestroy(false);
 	FBackgroundURLSessionHandler::HandleWillEnterForeground();
 	FEmbeddedCommunication::KeepAwake(TEXT("Background"), false);
 

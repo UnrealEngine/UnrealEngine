@@ -120,6 +120,8 @@ static FGCTimingInfo GTimingInfo;
 
 TSAN_ATOMIC(bool) GIsGarbageCollecting = false;
 
+static std::atomic<bool> GSkipDestroyGarbage = false;
+
 /**
 * Call back into the async loading code to inform of the destruction of serialized objects
 */
@@ -362,6 +364,16 @@ static FAutoConsoleVariableRef CVarDumpGCAnalyticsToLog(
 	ECVF_Default
 );
 #endif
+
+static int32 GAllowSkipDestroyGarbage = 0;
+static FAutoConsoleVariableRef CVarAllowSkipDestroyGarbage(
+	TEXT("gc.AllowSkipDestroyGarbage"),
+	GAllowSkipDestroyGarbage,
+	TEXT("Set to allow skipping destroying garbage (not allowed by default)"),
+	ECVF_Default
+);
+
+
 
 namespace UE::GC
 {
@@ -616,6 +628,11 @@ namespace UE::GC::Private
 
 	/** Current EInternalObjectFlags value representing a maybe unreachable object */
 	EInternalObjectFlags FGCFlags::MaybeUnreachableObjectFlag = EInternalObjectFlags::ReachabilityFlag1;
+
+	void SetSkipDestroy(bool bSkip) 
+	{
+		GSkipDestroyGarbage.store(bSkip, std::memory_order_relaxed);
+	}
 }
 
 static bool GatherUnreachableObjects(UE::GC::EGatherOptions Options, double TimeLimit = 0.0);
@@ -4803,8 +4820,15 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 			while( GGCObjectsPendingDestructionCount > 0 )
 			{
 				int32 CurPendingObjIndex = 0;
-				while( CurPendingObjIndex < GGCObjectsPendingDestructionCount )
+				int32 AmortizeSkipDestroyGarbage = 0;
+				while (CurPendingObjIndex < GGCObjectsPendingDestructionCount)
 				{
+					if (GAllowSkipDestroyGarbage && ((AmortizeSkipDestroyGarbage++ % 100) == 0) && GSkipDestroyGarbage.load(std::memory_order_relaxed)) 
+					{
+						UE_LOG(LogGarbage, Warning, TEXT("Not destroying garbage because GAllowSkipDestroyGarbage==1 && GSkipDestroyGarbage==1"));
+						break;
+					}
+
 					// Grab the actual object for the current pending object list iteration
 					UObject* Object = GGCObjectsPendingDestruction[ CurPendingObjIndex ];
 
@@ -4905,6 +4929,11 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 									*GetFullNameSafe(LastObjectNotReadyForFinishDestroy));
 								if (LastObjectNotReadyForFinishDestroy)
 								{
+									if (GAllowSkipDestroyGarbage && GSkipDestroyGarbage.load(std::memory_order_relaxed)) 
+									{
+										UE_LOG(LogGarbage, Warning, TEXT("Not crashing because GAllowSkipDestroyGarbage==1 and GSkipDestroyGarbage==1"));
+										break;
+									}
 									LastObjectNotReadyForFinishDestroy->AbortInsideMemberFunction();
 								}
 								else

@@ -44,7 +44,8 @@ DECLARE_STATS_GROUP(TEXT("Garbage Collection"), STATGROUP_GC, STATCAT_Advanced);
 #define DO_POINTER_CHECKS_ON_GC 0 
 
 
-namespace UE::GC {
+namespace UE::GC
+{
 
 enum class EAROFlags
 {
@@ -204,3 +205,8 @@ FORCEINLINE bool IsGarbageCollecting()
 * Whether garbage collection is locking the global uobject hash tables
 */
 COREUOBJECT_API bool IsGarbageCollectingAndLockingUObjectHashTables();
+
+namespace UE::GC::Private
+{
+	COREUOBJECT_API void SetSkipDestroy(bool bSkip);
+}
