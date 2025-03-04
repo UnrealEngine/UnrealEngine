@@ -4,6 +4,7 @@
 #include "JsonObjectConverter.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Logging/MessageLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeImportTestPlan)
@@ -87,5 +88,35 @@ void UInterchangeImportTestPlan::RunThisTest()
 	}
 }
 
-#undef LOCTEXT_NAMESPACE
+namespace UE::Interchange
+{
+	FString FInterchangeImportTestPlanStaticHelpers::GetTestNameFromObjectPathString(const FString& InObjectPathString, bool bAddBeautifiedTestNamePrefix /*= false*/)
+	{
+		FString PackagePath, ObjectName;
+		InObjectPathString.Split(TEXT("."), &PackagePath, &ObjectName);
 
+		FString BeautifiedName = PackagePath;
+		FPaths::MakePathRelativeTo(BeautifiedName, *GetInterchangeImportTestRootGameFolder());
+		BeautifiedName.ReplaceCharInline(TEXT('/'), TEXT('.'));
+		BeautifiedName.ReplaceCharInline(TEXT('\\'), TEXT('.'));
+		
+		if (bAddBeautifiedTestNamePrefix)
+		{
+			return FString::Printf(TEXT("%s.%s"), *GetBeautifiedTestName() , *BeautifiedName);
+		}
+
+		return BeautifiedName;
+	}
+
+	FString FInterchangeImportTestPlanStaticHelpers::GetBeautifiedTestName()
+	{
+		return TEXT("Editor.Interchange");
+	}
+
+	FString FInterchangeImportTestPlanStaticHelpers::GetInterchangeImportTestRootGameFolder()
+	{
+		return TEXT("/Game/Tests/Interchange/");
+	}
+
+}
+#undef LOCTEXT_NAMESPACE

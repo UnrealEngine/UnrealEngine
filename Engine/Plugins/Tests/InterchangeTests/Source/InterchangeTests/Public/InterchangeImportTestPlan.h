@@ -28,15 +28,19 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = Definition, Meta = (DisplayPriority = 0))
 	TArray<TObjectPtr<UInterchangeImportTestStepBase>> Steps;
 
-	/** Whether or not this test plan is currently enabled */
-	UPROPERTY(EditAnywhere, Category = Activation)
-	bool bIsEnabledInAutomationTests = true;
-
-	/** Why is the test plan disabled. */
-	UPROPERTY(EditAnywhere, Category = Activation, Meta = (EditCondition = "!bIsEnabledInAutomationTests"))
-	FString DisabledTestReason;
-
 	/** Click here to immediately run this single test through the automation framework */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = Run, Meta = (DisplayPriority = 1))
 	void RunThisTest();
 };
+
+
+namespace UE::Interchange
+{
+	class INTERCHANGETESTS_API FInterchangeImportTestPlanStaticHelpers
+	{
+	public:
+		static FString GetTestNameFromObjectPathString(const FString& InObjectPathString, bool bAddBeautifiedTestNamePrefix = false);
+		static FString GetBeautifiedTestName();
+		static FString GetInterchangeImportTestRootGameFolder();
+	};
+}
