@@ -134,6 +134,11 @@ private:
 
 	void CloseConnections(const TArray<FMessageAddress>& ClosedAddresses);
 
+	/** 
+	 * Get the client id that corresponds to this address from our cache. 
+	 * May return an invalid ID if the address is not in the cache (ie. If client is disconnecting))
+	 **/
+	FLiveLinkHubClientId AddressToClientId(const FMessageAddress& Address) const;
 protected:
 	//~ Begin ILiveLinkHubClientsModel interface
 	virtual void OnConnectionsClosed(const TArray<FMessageAddress>& ClosedAddresses) override;

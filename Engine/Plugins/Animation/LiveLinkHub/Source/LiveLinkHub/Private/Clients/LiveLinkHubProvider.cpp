@@ -171,7 +171,7 @@ void FLiveLinkHubProvider::DisconnectClient(const FLiveLinkHubClientId& Client)
 	FMessageAddress* TargetAddress = AllAddresses.FindByPredicate(
 		[this, Client](const FMessageAddress& Address)
 		{
-			return AddressToIdCache.FindChecked(Address) == Client;
+			return AddressToClientId(Address) == Client;
 		});
 
 	// Todo: We may want to remove the client info and tracked address.
@@ -238,7 +238,7 @@ void FLiveLinkHubProvider::SendCustomTimeStepSettings(const FLiveLinkHubCustomTi
 
 		FMessageAddress* TargetAddress = AllAddresses.FindByPredicate([this, ClientId](const FMessageAddress& Address)
 			{
-				return AddressToIdCache.FindChecked(Address) == ClientId;
+				return AddressToClientId(Address) == ClientId;
 			});
 
 		if (TargetAddress)
@@ -557,6 +557,21 @@ void FLiveLinkHubProvider::CloseConnections(const TArray<FMessageAddress>& Close
 	{
 		OnClientEventDelegate.Broadcast(Client, EClientEventType::Disconnected);
 	}
+}
+
+FLiveLinkHubClientId FLiveLinkHubProvider::AddressToClientId(const FMessageAddress& Address) const
+{
+	FLiveLinkHubClientId ClientId;
+	if (const FLiveLinkHubClientId* FoundId = AddressToIdCache.Find(Address))
+	{
+		ClientId = *FoundId;
+	}
+	else
+	{
+		UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find a client for address %s."), *Address.ToString());
+	}
+	
+	return ClientId;
 }
 
 TArray<FLiveLinkHubClientId> FLiveLinkHubProvider::GetSessionClients() const
