@@ -16,6 +16,7 @@ using EpicGames.Compression;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Storage;
 using EpicGames.Horde.Streams;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
@@ -375,6 +376,16 @@ namespace AutomationTool.Tasks
 
 			// set part name to default by default - should be exposed as a option to allow for uploading separate parts
 			string partName = "default";
+
+			Uri buildUri = new Uri($"{host}/api/v2/builds/{ns}/{bucketId}/{buildId}");
+
+			// we create the artifact descriptor that Horde can then pickup
+			// TODO: upload this to horde
+			ArtifactDescriptor _ = new ArtifactDescriptor
+			{
+				Backend = new ArtifactBackend {Type = ArtifactBackend.BackendTypeEnum.Zen}, Name = name.ToString(), BaseUrl = buildUri
+			};
+
 			if (_parameters.UseZenCli)
 			{
 				BuildUploader.UploadBuild(host, baseDir, ns, bucketId, buildId, partName, partId, metadata, accessToken, new BuildUploader.BuildInfo

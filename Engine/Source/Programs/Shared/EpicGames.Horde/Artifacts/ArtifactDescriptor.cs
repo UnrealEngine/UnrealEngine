@@ -12,6 +12,32 @@ using EpicGames.Core;
 namespace EpicGames.Horde.Storage
 {
 	/// <summary>
+	/// Class that defines which backend to use to fetch an artifact
+	/// </summary>
+	public class ArtifactBackend
+	{
+		/// <summary>
+		/// The different types of supported backends
+		/// </summary>
+		public enum BackendTypeEnum
+		{
+			/// <summary>
+			/// The horde storage backend
+			/// </summary>
+			Horde,
+			/// <summary>
+			/// A zen based backend
+			/// </summary>
+			Zen
+		}
+
+		/// <summary>
+		/// Enum indicating which type of backend it is and thus how these options should be interpreted
+		/// </summary>
+		public BackendTypeEnum Type { get; set; } = BackendTypeEnum.Horde;
+	}
+
+	/// <summary>
 	/// Class which describes an artifact on Horde which can be serialized to JSON.
 	/// </summary>
 	public class ArtifactDescriptor
@@ -60,6 +86,11 @@ namespace EpicGames.Horde.Storage
 		/// Filter for the files selected for download
 		/// </summary>
 		public List<string>? Filter { get; set; }
+
+		/// <summary>
+		/// Information about which backend system to use. Defaults to Horde.
+		/// </summary>
+		public ArtifactBackend Backend { get; set; } = new ArtifactBackend();
 
 		/// <summary>
 		/// Default constructor
