@@ -535,11 +535,11 @@ URigVMMemoryStorageGeneratorClass* URigVMMemoryStorageGeneratorClass::CreateStor
 		OldClass->ClassFlags |= CLASS_NewerVersionExists;
 		RenameAndMarkGarbage(OldClass, DiscardedMemoryClassName);
  
-		if (OldClass->ClassDefaultObject)
+		if (OldClass->GetDefaultObject(false))
 		{
 			static const TCHAR* DiscardedMemoryCDOTemplate(TEXT("DiscardedMemoryCDOTemplate"));
 			static int32 DiscardedMemoryCDOIndex = 0;
-			RenameAndMarkGarbage(OldClass->ClassDefaultObject, FindUniqueName(DiscardedMemoryCDOTemplate, DiscardedMemoryCDOIndex));
+			RenameAndMarkGarbage(OldClass->GetDefaultObject(false), FindUniqueName(DiscardedMemoryCDOTemplate, DiscardedMemoryCDOIndex));
 		}
 	}
 

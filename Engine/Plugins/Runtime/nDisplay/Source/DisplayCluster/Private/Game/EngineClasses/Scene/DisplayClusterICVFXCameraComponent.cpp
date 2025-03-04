@@ -120,7 +120,7 @@ void UDisplayClusterICVFXCameraComponent::PostLoad()
 	const int32 CustomVersion = GetLinkerCustomVersion(FDisplayClusterICVFXCameraCustomVersion::GUID);
 	if (CustomVersion < FDisplayClusterICVFXCameraCustomVersion::UpdateChromakeyConfig)
 	{
-		const bool bHasCustomArchetype = GetArchetype() != StaticClass()->ClassDefaultObject;
+		const bool bHasCustomArchetype = GetArchetype() != StaticClass()->GetDefaultObject(false);
 		const int32 ArchetypeVersion = GetArchetype()->GetLinkerCustomVersion(FDisplayClusterICVFXCameraCustomVersion::GUID);
 
 		// UE-184291: If this camera component has a user-defined archetype and that archetype has been updated already, do not

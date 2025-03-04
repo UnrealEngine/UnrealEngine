@@ -1446,7 +1446,7 @@ void UMovieGraphConfig::GetOutputDirectory(FString& OutOutputDirectory) const
 		if (OutOutputDirectory.IsEmpty())
 		{
 			// If we didn't find any overrides, use the CDO values
-			UMovieGraphGlobalOutputSettingNode* CDO = Cast<UMovieGraphGlobalOutputSettingNode>(UMovieGraphGlobalOutputSettingNode::StaticClass()->ClassDefaultObject);
+			UMovieGraphGlobalOutputSettingNode* CDO = Cast<UMovieGraphGlobalOutputSettingNode>(UMovieGraphGlobalOutputSettingNode::StaticClass()->GetDefaultObject(false));
 			check(CDO);
 			
 			OutOutputDirectory = CDO->OutputDirectory.Path;

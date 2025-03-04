@@ -1392,7 +1392,7 @@ namespace ObjectTools
 					if (BPObjectToUpdate)
 					{
 						FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceInBPClassObject_Ar(BPObjectToUpdate->GeneratedClass, ReplacementMap, EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef);
-						FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceInBPClassDefaultObject_Ar(BPObjectToUpdate->GeneratedClass->ClassDefaultObject, ReplacementMap, EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef);
+						FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceInBPClassDefaultObject_Ar(BPObjectToUpdate->GeneratedClass->GetDefaultObject(false), ReplacementMap, EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef);
 					}
 
 					UDataTable* DataTableObjectToUpdate = Cast<UDataTable>(CurObject);
@@ -3630,10 +3630,10 @@ namespace ObjectTools
 
 			// If the object about to be deleted is a Blueprint asset, make sure that any instances of the Blueprint class get deleted as well
 			UBlueprint* BlueprintObject = Cast<UBlueprint>(CurrentObject);
-			if ( BlueprintObject && BlueprintObject->GeneratedClass && BlueprintObject->GeneratedClass->ClassDefaultObject )
+			if ( BlueprintObject && BlueprintObject->GeneratedClass && BlueprintObject->GeneratedClass->GetDefaultObject(false) )
 			{
 				TArray<UObject*> InstancesToDelete;
-				BlueprintObject->GeneratedClass->ClassDefaultObject->GetArchetypeInstances( InstancesToDelete );
+				BlueprintObject->GeneratedClass->GetDefaultObject(false)->GetArchetypeInstances( InstancesToDelete );
 
 				for ( TArray<UObject*>::TConstIterator InstanceItr( InstancesToDelete ); InstanceItr; ++InstanceItr )
 				{
@@ -5430,7 +5430,7 @@ namespace ThumbnailTools
 			{
 				if (Blueprint->GeneratedClass != nullptr)
 				{
-					ObjectToRender = Blueprint->GeneratedClass->ClassDefaultObject;
+					ObjectToRender = Blueprint->GeneratedClass->GetDefaultObject(false);
 				}
 			}
 		}

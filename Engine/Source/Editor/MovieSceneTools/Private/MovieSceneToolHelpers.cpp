@@ -5868,7 +5868,7 @@ void MovieSceneToolHelpers::ImportAnimSequenceTransforms(const TSharedRef<ISeque
 
 				if(ObjectClass)
 				{
-					const ACharacter* Character = Cast<const ACharacter>(ObjectClass->ClassDefaultObject);
+					const ACharacter* Character = Cast<const ACharacter>(ObjectClass->GetDefaultObject(false));
 					if(Character)
 					{
 						const USkeletalMeshComponent* SkeletalMeshComponent = Character->GetMesh();

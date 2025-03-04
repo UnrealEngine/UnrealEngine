@@ -463,7 +463,7 @@ void FCompElementDetailsCustomization::OnCameraSourceSelected(const FString& Sel
 				if (Outer)
 				{
 					UClass* ObjClass = Outer->GetClass();
-					ACompositingElement* CDO = ObjClass ? Cast<ACompositingElement>(ObjClass->ClassDefaultObject): nullptr;
+					const ACompositingElement* CDO = ObjClass ? Cast<ACompositingElement>(ObjClass->GetDefaultObject(false)): nullptr;
 
 					if (CDO && CDO->CameraSource != ESceneCameraLinkType::Unused)
 					{

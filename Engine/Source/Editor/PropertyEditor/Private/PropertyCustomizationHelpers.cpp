@@ -418,7 +418,7 @@ namespace PropertyCustomizationHelpers
 							FEditorScriptExecutionGuard ScriptGuard;
 							UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine);
 							UObject* WorldContextObject = EditorEngine->GetEditorWorldContext().World();
-							TStrongObjectPtr<UObject> CDO(Function->GetOwnerClass()->ClassDefaultObject);
+							TStrongObjectPtr<UObject> CDO(Function->GetOwnerClass()->GetDefaultObject(false));
 							CDO->ProcessEvent(Function, &WorldContextObject);
 						}
 						else

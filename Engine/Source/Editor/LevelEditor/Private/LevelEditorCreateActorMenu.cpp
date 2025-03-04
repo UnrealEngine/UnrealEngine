@@ -104,7 +104,7 @@ static void GetMenuEntryText(const FAssetData& Asset, const TArray<FActorFactory
 			UClass* MenuItemClass = Cast<UClass>(MenuItem.AssetData.GetAsset());
 			if (MenuItemClass && MenuItemClass->IsChildOf(AActor::StaticClass()))
 			{
-				AActor* DefaultActor = Cast<AActor>(Cast<UClass>(MenuItem.AssetData.GetAsset())->ClassDefaultObject);
+				AActor* DefaultActor = Cast<AActor>(Cast<UClass>(MenuItem.AssetData.GetAsset())->GetDefaultObject(false));
 				OutActorTypeDisplayName = DefaultActor->GetClass()->GetDisplayNameText();
 			}
 		}

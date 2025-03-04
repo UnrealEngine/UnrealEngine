@@ -679,7 +679,7 @@ namespace UE::Reload::Private
 					REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_SkipGeneratedClasses);
 
 				// Clear the class default object so it gets recreated.
-				Pair.Value.OldClass->ClassDefaultObject = nullptr;
+				Pair.Value.OldClass->SetDefaultObject(nullptr);
 			}
 		}
 

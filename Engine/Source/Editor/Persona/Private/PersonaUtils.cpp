@@ -208,7 +208,7 @@ static TSharedRef<SWidget> MakeNewNotifyPicker(UAnimSequenceBase* Sequence, cons
 		{
 			const bool bChildOfObjectClass = InClass->IsChildOf(NotifyTypeClass::StaticClass());
 			const bool bMatchesFlags = !InClass->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown | CLASS_Deprecated | CLASS_Abstract);
-			return bChildOfObjectClass && bMatchesFlags && CastChecked<NotifyTypeClass>(InClass->ClassDefaultObject)->CanBePlaced(Sequence);
+			return bChildOfObjectClass && bMatchesFlags && CastChecked<NotifyTypeClass>(InClass->GetDefaultObject(false))->CanBePlaced(Sequence);
 		}
 
 		virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef< const IUnloadedBlueprintData > InUnloadedClassData, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override
@@ -220,7 +220,7 @@ static TSharedRef<SWidget> MakeNewNotifyPicker(UAnimSequenceBase* Sequence, cons
 			{
 				if (const UClass* NativeBaseClass = InUnloadedClassData->GetNativeParent())
 				{
-					bValidToPlace = CastChecked<NotifyTypeClass>(NativeBaseClass->ClassDefaultObject)->CanBePlaced(Sequence);
+					bValidToPlace = CastChecked<NotifyTypeClass>(NativeBaseClass->GetDefaultObject(false))->CanBePlaced(Sequence);
 				}
 			}
 

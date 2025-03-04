@@ -36,7 +36,7 @@ void SObjectMixerPlacementAssetMenuEntry::Construct(const FArguments& InArgs, co
 	}
 	else if (bIsActor)
 	{
-		DefaultActor = CastChecked<AActor>(CastChecked<UClass>(Item->AssetData.GetAsset())->ClassDefaultObject);
+		DefaultActor = CastChecked<AActor>(CastChecked<UClass>(Item->AssetData.GetAsset())->GetDefaultObject(false));
 	}
 
 	UClass* DocClass = nullptr;

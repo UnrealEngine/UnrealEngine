@@ -98,7 +98,7 @@ void UMVVMBlueprintViewExtension_ListViewBase::Precompile(UE::MVVM::Compiler::IM
 
 				WidgetPathHandle = FieldPathResult.StealValue();
 
-				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryWidgetClass->ClassDefaultObject))
+				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryWidgetClass->GetDefaultObject(false)))
 				{
 					if (const UMVVMBlueprintView* EntryBPView = GetEntryWidgetBlueprintView(EntryUserWidget))
 					{
@@ -171,7 +171,7 @@ void UMVVMBlueprintViewExtension_ListViewBase::Compile(UE::MVVM::Compiler::IMVVM
 
 				// Check that we have a valid entry view and valid entry viewmodel
 				// Otherwise, no runtime extension will be created.
-				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryWidgetClass->ClassDefaultObject))
+				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryWidgetClass->GetDefaultObject(false)))
 				{
 					if (const UMVVMBlueprintView* EntryBPView = GetEntryWidgetBlueprintView(EntryUserWidget))
 					{
