@@ -2901,7 +2901,8 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 			const int64 TableSize = Writer.Tell() - TableStartOffset;
 			const int64 Delta = TableSize - SourceSection.Size;
-			checkf(Delta == 0, TEXT("Delta should be Zero. is %d"), (int)Delta);
+			PatchSummaryOffsets(Summary, TableStartOffset, Delta);
+			Summary.TotalHeaderSize += (int32)Delta;
 			check(Summary.SoftObjectPathsCount == SoftObjectPathTable.Num());
 			check(Summary.SoftObjectPathsOffset == TableStartOffset);
 
