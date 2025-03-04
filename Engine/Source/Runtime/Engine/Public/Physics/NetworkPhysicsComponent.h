@@ -1189,11 +1189,11 @@ private:
 
 public:
 	// Actor component that will be used to fill the histories
-	TWeakObjectPtr<UActorComponent> ActorComponent;
+	TWeakObjectPtr<UActorComponent> ActorComponent = nullptr;
 
 private:
 	// Root components physics object
-	Chaos::FConstPhysicsObjectHandle PhysicsObject;
+	Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
 
 	// Locally relayed inputs makes this component act as if it's a locally controlled pawn.
 	bool bIsRelayingLocalInputs = false;

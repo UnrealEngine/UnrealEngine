@@ -555,6 +555,7 @@ void UNetworkPhysicsComponent::UninitializeComponent()
 		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 		{
 			AsyncInput->ActorComponent = nullptr;
+			AsyncInput->PhysicsObject = nullptr;
 		}
 	}
 
@@ -1475,6 +1476,7 @@ FAsyncNetworkPhysicsComponent::FAsyncNetworkPhysicsComponent() : TSimCallbackObj
 	, NetworkPhysicsTickOffset(0)
 	, PhysicsReplicationMode(EPhysicsReplicationMode::Default)
 	, SettingsComponent(nullptr)
+	, ActorComponent(nullptr)
 	, PhysicsObject(nullptr)
 	, bCompareStateToTriggerRewind(false)
 	, bCompareStateToTriggerRewindIncludeSimProxies(false)
