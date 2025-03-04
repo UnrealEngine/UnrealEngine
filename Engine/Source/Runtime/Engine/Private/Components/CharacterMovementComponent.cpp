@@ -2002,8 +2002,13 @@ void UCharacterMovementComponent::SimulatedTick(float DeltaSeconds)
 				const FQuat NewCapsuleRotation = UpdatedComponent->GetComponentQuat();
 				if (Mesh == CharacterOwner->GetMesh() && !NewCapsuleRotation.Equals(SavedCapsuleRotation, 1e-6f) && ClientPredictionData)
 				{
-					// Smoothing should lerp toward this new rotation target, otherwise it will just try to go back toward the old rotation.
-					ClientPredictionData->MeshRotationTarget = NewCapsuleRotation;
+					// Add delta rotation to the target rotation and original offset. Otherwise this object will move back toward the old rotation.
+					const FQuat RotationDelta = NewCapsuleRotation - SavedCapsuleRotation;
+					ClientPredictionData->MeshRotationTarget += RotationDelta;
+					ClientPredictionData->OriginalMeshRotationOffset += RotationDelta;
+
+					// Update the MeshRotationOffset to match the capsule rotation.
+					ClientPredictionData->MeshRotationOffset = NewCapsuleRotation;
 					Mesh->SetRelativeLocationAndRotation(SavedMeshRelativeLocation, CharacterOwner->GetBaseRotationOffset());
 				}
 			}
