@@ -22,6 +22,7 @@
 #include "Cloner/Layouts/CEClonerSphereRandomLayout.h"
 #include "Cloner/Layouts/CEClonerSphereUniformLayout.h"
 #include "Cloner/Layouts/CEClonerSplineLayout.h"
+#include "Cloner/Logs/CEClonerLogs.h"
 #include "Containers/Ticker.h"
 #include "Effector/CEEffectorActor.h"
 #include "Materials/MaterialInterface.h"
@@ -32,8 +33,6 @@
 #include "Selection.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #endif
-
-DEFINE_LOG_CATEGORY_STATIC(LogCEClonerActor, Log, All);
 
 struct FCEClonerActorVersion
 {
@@ -119,14 +118,13 @@ void ACEClonerActor::MigrateDeprecatedProperties()
 		return;
 	}
 
-	UE_LOG(LogCEClonerActor, Warning, TEXT("%s : Cloner migrating from version %i to latest %i, please re-save this asset"), *GetActorNameOrLabel(), MigrateToVersion, FCEClonerActorVersion::LatestVersion);
+	UE_LOG(LogCECloner, Warning, TEXT("%s : Cloner migrating from version %i to latest %i, please re-save this asset"), *GetActorNameOrLabel(), MigrateToVersion, FCEClonerActorVersion::LatestVersion);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	if (MigrateToVersion <= FCEClonerActorVersion::ComponentMigration)
 	{
 		ClonerComponent->SetEnabled(bEnabled);
-		ClonerComponent->SetTreeUpdateInterval(TreeUpdateInterval);
 		ClonerComponent->SetSeed(Seed);
 		ClonerComponent->SetColor(Color);
 		ClonerComponent->SetLayoutName(LayoutName);

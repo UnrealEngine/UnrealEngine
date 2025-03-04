@@ -3,13 +3,13 @@
 #include "Cloner/Extensions/CEClonerMeshRendererExtension.h"
 
 #include "Cloner/CEClonerComponent.h"
+#include "Cloner/Logs/CEClonerLogs.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraSystem.h"
 #include "Settings/CEClonerEffectorSettings.h"
 #include "UObject/ConstructorHelpers.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogCEClonerMeshRenderer, Log, All);
+#include "Utilities/CEClonerEffectorUtilities.h"
 
 UCEClonerMeshRendererExtension::UCEClonerMeshRendererExtension()
 	: UCEClonerExtensionBase(
@@ -194,12 +194,14 @@ TArray<FNiagaraMeshMaterialOverride> UCEClonerMeshRendererExtension::GetOverride
 
 void UCEClonerMeshRendererExtension::OnOverrideMaterialOptionsChanged()
 {
-	if (IsValid(OverrideMaterial) && !UCEClonerComponent::IsMaterialUsageFlagSet(OverrideMaterial))
+	using namespace UE::ClonerEffector::Utilities;
+
+	if (IsValid(OverrideMaterial) && !IsMaterialUsageFlagSet(OverrideMaterial))
 	{
-		UE_LOG(LogCEClonerMeshRenderer, Warning, TEXT("%s : The override material (%s) you wish to use does not have the required usage flag (bUsedWithNiagaraMeshParticles) to work with the cloner, enable the flag on the material and save the asset"), *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *OverrideMaterial->GetMaterial()->GetPathName());
+		UE_LOG(LogCECloner, Warning, TEXT("%s : The override material (%s) you wish to use does not have the required usage flag (bUsedWithNiagaraMeshParticles) to work with the cloner, enable the flag on the material and save the asset"), *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *OverrideMaterial->GetMaterial()->GetPathName());
 
 #if WITH_EDITOR
-		UCEClonerComponent::ShowMaterialWarning(1);
+		ShowWarning(FText::Format(GetMaterialWarningText(), 1));
 #endif
 
 		OverrideMaterial = nullptr;

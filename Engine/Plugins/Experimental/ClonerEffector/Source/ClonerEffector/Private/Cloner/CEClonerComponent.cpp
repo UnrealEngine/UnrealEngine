@@ -3,6 +3,7 @@
 #include "Cloner/CEClonerComponent.h"
 
 #include "Async/Async.h"
+#include "Cloner/Attachments/CEClonerAttachmentTreeBehavior.h"
 #include "Cloner/CEClonerActor.h"
 #include "Cloner/Extensions/CEClonerExtensionBase.h"
 #include "Cloner/Layouts/CEClonerLayoutBase.h"
@@ -13,6 +14,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Logs/CEClonerLogs.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraMeshRendererProperties.h"
@@ -21,26 +23,23 @@
 #include "Subsystems/CEClonerSubsystem.h"
 #include "UDynamicMesh.h"
 #include "UObject/Package.h"
+#include "Utilities/CEClonerEffectorUtilities.h"
 
 #if WITH_EDITOR
 #include "Editor/EditorEngine.h"
-#include "Framework/Notifications/NotificationManager.h"
 #include "Materials/Material.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ScopedSlowTask.h"
 #include "ScopedTransaction.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #endif
+
+#define LOCTEXT_NAMESPACE "CEClonerComponent"
 
 UCEClonerComponent::FOnClonerInitialized UCEClonerComponent::OnClonerInitializedDelegate;
 UCEClonerComponent::FOnClonerLayoutLoaded UCEClonerComponent::OnClonerLayoutLoadedDelegate;
 UCEClonerComponent::FOnClonerMeshUpdated UCEClonerComponent::OnClonerMeshUpdatedDelegate;
 UCEClonerComponent::FOnClonerAttachmentChanged UCEClonerComponent::OnClonerActorAttachedDelegate;
 UCEClonerComponent::FOnClonerAttachmentChanged UCEClonerComponent::OnClonerActorDetachedDelegate;
-
-DEFINE_LOG_CATEGORY_STATIC(LogCEClonerComponent, Log, All);
-
-#define LOCTEXT_NAMESPACE "CEClonerComponent"
 
 UCEClonerComponent::UCEClonerComponent()
 	: UNiagaraComponent()
@@ -69,18 +68,17 @@ UCEClonerComponent::UCEClonerComponent()
 	{
 		UCEClonerSubsystem::OnClonerSetEnabled().AddUObject(this, &UCEClonerComponent::OnClonerSetEnabled);
 
-		// Bind to delegate to detect material changes
-#if WITH_EDITOR
-		USceneComponent::MarkRenderStateDirtyEvent.AddUObject(this, &UCEClonerComponent::OnRenderStateDirty);
-
-		FCoreUObjectDelegates::OnObjectPropertyChanged.AddUObject(this, &UCEClonerComponent::OnActorPropertyChanged);
-
-		UMaterial::OnMaterialCompilationFinished().AddUObject(this, &UCEClonerComponent::OnMaterialCompiled);
-#endif
-
 		// Apply default layout
 		const TArray<FName> LayoutNames = GetClonerLayoutNames();
 		LayoutName = !LayoutNames.IsEmpty() ? LayoutNames[0] : NAME_None;
+
+		// Apply default behavior
+		const TArray<FName> BehaviorNames = GetClonerTreeBehaviorNames();
+		TreeBehaviorName = !BehaviorNames.IsEmpty() ? BehaviorNames[0] : NAME_None;
+
+		// Bind attachment tree events
+		ClonerTree.OnItemAttached().BindUObject(this, &UCEClonerComponent::OnTreeItemAttached);
+		ClonerTree.OnItemDetached().BindUObject(this, &UCEClonerComponent::OnTreeItemDetached);
 	}
 }
 
@@ -121,13 +119,9 @@ void UCEClonerComponent::PostLoad()
 }
 
 #if WITH_EDITOR
-void UCEClonerComponent::PostEditImport()
+void UCEClonerComponent::PreDuplicate(FObjectDuplicationParameters& InParams)
 {
-	SetAsset(nullptr);
-
-	Super::PostEditImport();
-
-	RegisterTicker();
+	Super::PreDuplicate(InParams);
 
 	ForceUpdateCloner();
 }
@@ -137,6 +131,17 @@ void UCEClonerComponent::PostDuplicate(bool bInPIE)
 	SetAsset(nullptr);
 
 	Super::PostDuplicate(bInPIE);
+
+	RegisterTicker();
+
+	ForceUpdateCloner();
+}
+
+void UCEClonerComponent::PostEditImport()
+{
+	SetAsset(nullptr);
+
+	Super::PostEditImport();
 
 	RegisterTicker();
 
@@ -161,6 +166,7 @@ const TCEPropertyChangeDispatcher<UCEClonerComponent> UCEClonerComponent::Proper
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, Color), &UCEClonerComponent::OnColorChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, GlobalScale), &UCEClonerComponent::OnGlobalScaleChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, GlobalRotation), &UCEClonerComponent::OnGlobalRotationChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, TreeBehaviorName), &UCEClonerComponent::OnTreeBehaviorNameChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, bVisualizerSpriteVisible), &UCEClonerComponent::OnVisualizerSpriteVisibleChanged },
 	/** Layout */
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, LayoutName), &UCEClonerComponent::OnLayoutNameChanged },
@@ -185,13 +191,7 @@ void UCEClonerComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 {
 	Super::OnComponentDestroyed(bInDestroyingHierarchy);
 
-#if WITH_EDITOR
-	USceneComponent::MarkRenderStateDirtyEvent.RemoveAll(this);
-	
-	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-	
-	UMaterial::OnMaterialCompilationFinished().RemoveAll(this);
-#endif
+	ClonerTree.Cleanup();
 
 	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
 
@@ -210,7 +210,7 @@ void UCEClonerComponent::UpdateClonerRenderState()
 	if (!GetAsset()
 		|| IsGarbageCollectingAndLockingUObjectHashTables()
 		|| bClonerMeshesUpdating
-		|| !bClonerMeshesDirty
+		|| !ClonerTree.bItemAttachmentsDirty
 		|| ClonerTree.Status != ECEClonerAttachmentStatus::Updated)
 	{
 		return;
@@ -223,543 +223,20 @@ void UCEClonerComponent::UpdateClonerRenderState()
 #endif
 }
 
-void UCEClonerComponent::UpdateClonerAttachmentTree(bool bInReset)
-{
-	if (ClonerTree.Status == ECEClonerAttachmentStatus::Updated)
-	{
-		ClonerTree.Status = ECEClonerAttachmentStatus::Outdated;
-	}
-
-	if (bInReset)
-	{
-		ClonerTree.Reset();
-		ClonerTree.Status = ECEClonerAttachmentStatus::Outdated;
-	}
-
-	UpdateAttachmentTree();
-}
-
-void UCEClonerComponent::UpdateAttachmentTree()
-{
-	if (ClonerTree.Status != ECEClonerAttachmentStatus::Outdated)
-	{
-		return;
-	}
-	ClonerTree.Status = ECEClonerAttachmentStatus::Updating;
-
-	// Invalidate all, to see what is outdated and what is still invalid
-	for (TPair<TWeakObjectPtr<AActor>, FCEClonerAttachmentItem>& AttachmentPair : ClonerTree.ItemAttachmentMap)
-	{
-		AttachmentPair.Value.Status = ECEClonerAttachmentStatus::Invalid;
-	}
-
-	// Update root attachment items
-	TArray<AActor*> RootChildren;
-	GetOrderedRootActors(RootChildren);
-
-	TArray<TObjectPtr<UStaticMesh>> NewCombinesMeshes;
-	TArray<TWeakObjectPtr<AActor>> NewRootActors;
-	for (int32 RootIdx = 0; RootIdx < RootChildren.Num(); RootIdx++)
-	{
-		AActor* RootChild = RootChildren[RootIdx];
-
-		if (!IsValid(RootChild))
-		{
-			continue;
-		}
-
-		UpdateActorAttachment(RootChild, nullptr);
-
-		// Lets find the old root idx
-		const int32 OldIdx = ClonerTree.RootActors.Find(RootChild);
-		TObjectPtr<UStaticMesh> CombineBakedMesh = nullptr;
-		if (ClonerTree.MergedBakedMeshes.IsValidIndex(OldIdx))
-		{
-			CombineBakedMesh = ClonerTree.MergedBakedMeshes[OldIdx].Get();
-
-			// Did we rearrange stuff ?
-			if (RootIdx != OldIdx)
-			{
-				bClonerMeshesDirty = true;
-			}
-		}
-		NewCombinesMeshes.Add(CombineBakedMesh);
-		NewRootActors.Add(RootChild);
-	}
-
-	// Did we remove any root actors ?
-	if (ClonerTree.RootActors.Num() != NewRootActors.Num())
-	{
-		bClonerMeshesDirty = true;
-	}
-
-	// Did we need to update meshes
-	TArray<TWeakObjectPtr<AActor>> ClonedActors;
-	ClonerTree.ItemAttachmentMap.GenerateKeyArray(ClonedActors);
-	for (const TWeakObjectPtr<AActor>& ClonedActorWeak : ClonedActors)
-	{
-		FCEClonerAttachmentItem* ClonedItem = ClonerTree.ItemAttachmentMap.Find(ClonedActorWeak);
-
-		if (!ClonedItem)
-		{
-			continue;
-		}
-
-		AActor* ClonedActor = ClonedActorWeak.Get();
-
-		if (ClonedItem->Status == ECEClonerAttachmentStatus::Invalid)
-		{
-			InvalidateBakedStaticMesh(ClonedActor);
-			UnbindActorDelegates(ClonedActor);
-			ClonerTree.ItemAttachmentMap.Remove(ClonedItem->ItemActor);
-			SetActorVisibility(ClonedActor, true);
-
-			OnClonerActorDetachedDelegate.Broadcast(this, ClonedActor);
-		}
-		else if (ClonedItem->Status == ECEClonerAttachmentStatus::Outdated)
-		{
-			if (ClonedItem->MeshStatus == ECEClonerAttachmentStatus::Outdated)
-			{
-				ClonerTree.DirtyItemAttachments.Add(ClonedItem->ItemActor);
-				InvalidateBakedStaticMesh(ClonedActor);
-			}
-			bClonerMeshesDirty = true;
-			ClonedItem->Status = ECEClonerAttachmentStatus::Updated;
-		}
-	}
-
-	// Did we remove an attachment ?
-	if (ClonedActors.Num() != ClonerTree.ItemAttachmentMap.Num())
-	{
-		bClonerMeshesDirty = true;
-	}
-
-	if (!ClonerTree.DirtyItemAttachments.IsEmpty())
-	{
-		bClonerMeshesDirty = true;
-	}
-
-	ClonerTree.RootActors = NewRootActors;
-	ClonerTree.MergedBakedMeshes = NewCombinesMeshes;
-	ClonerTree.Status = ECEClonerAttachmentStatus::Updated;
-}
-
-void UCEClonerComponent::UpdateActorAttachment(AActor* InActor, AActor* InParent)
-{
-	if (!IsValid(InActor))
-	{
-		return;
-	}
-
-	const AActor* ClonerActor = GetOwner();
-	const FTransform& ClonerTransform = ClonerActor->GetActorTransform();
-
-	// Here order is not important
-	TArray<AActor*> ChildrenActors;
-	InActor->GetAttachedActors(ChildrenActors, true, false);
-
-	FCEClonerAttachmentItem* AttachmentItem = ClonerTree.ItemAttachmentMap.Find(InActor);
-	if (AttachmentItem)
-	{
-		AttachmentItem->Status = ECEClonerAttachmentStatus::Updated;
-
-		// Check Root is the same
-		const bool bIsRoot = InParent == nullptr;
-		if (AttachmentItem->bRootItem != bIsRoot)
-		{
-			InvalidateBakedStaticMesh(InActor);
-			AttachmentItem->bRootItem = bIsRoot;
-			AttachmentItem->Status = ECEClonerAttachmentStatus::Outdated;
-		}
-
-		// Check parent is the same
-		if (AttachmentItem->ParentActor.Get() != InParent)
-		{
-			InvalidateBakedStaticMesh(InParent);
-			InvalidateBakedStaticMesh(AttachmentItem->ParentActor.Get());
-			AttachmentItem->ParentActor = InParent;
-			AttachmentItem->Status = ECEClonerAttachmentStatus::Outdated;
-		}
-
-		// Check transform is the same
-		const FTransform ActorTransform = InActor->GetActorTransform().GetRelativeTransform(ClonerTransform);
-		if (!ActorTransform.Equals(AttachmentItem->ActorTransform))
-		{
-			// invalidate if not root, else change transform in mesh renderer
-			if (!bIsRoot)
-			{
-				InvalidateBakedStaticMesh(InActor);
-			}
-			AttachmentItem->ActorTransform = ActorTransform;
-			AttachmentItem->Status = ECEClonerAttachmentStatus::Outdated;
-		}
-
 #if WITH_EDITOR
-		// Check bounds change
-		if (AttachmentItem->CheckBoundsChanged(/** CheckAndUpdate */true))
-		{
-			InvalidateBakedStaticMesh(InActor);
-			AttachmentItem->Status = ECEClonerAttachmentStatus::Outdated;
-		}
-#endif
-	}
-	else
-	{
-		AttachmentItem = &ClonerTree.ItemAttachmentMap.Add(InActor, FCEClonerAttachmentItem());
-		AttachmentItem->ItemActor = InActor;
-		AttachmentItem->ParentActor = InParent;
-		AttachmentItem->ActorTransform = InActor->GetActorTransform().GetRelativeTransform(ClonerTransform);
-		AttachmentItem->MeshStatus = ECEClonerAttachmentStatus::Outdated;
-		AttachmentItem->bRootItem = InParent == nullptr;
-		AttachmentItem->Status = ECEClonerAttachmentStatus::Outdated;
-
-#if WITH_EDITOR
-		AttachmentItem->CheckBoundsChanged(/** CheckAndUpdate */true);
-#endif
-
-		InvalidateBakedStaticMesh(InActor);
-	}
-
-	if (!AttachmentItem->bSetupDone)
-	{
-		AttachmentItem->bSetupDone = true;
-
-		BindActorDelegates(InActor);
-		SetActorVisibility(InActor, false);
-
-		OnClonerActorAttachedDelegate.Broadcast(this, InActor);
-	}
-
-	if (AttachmentItem->ChildrenActors.Num() != ChildrenActors.Num())
-	{
-		InvalidateBakedStaticMesh(InActor);
-	}
-
-	AttachmentItem->ChildrenActors.Empty(ChildrenActors.Num());
-	for (AActor* ChildActor : ChildrenActors)
-	{
-		AttachmentItem->ChildrenActors.Add(ChildActor);
-		UpdateActorAttachment(ChildActor, InActor);
-	}
+FName UCEClonerComponent::GetActiveExtensionsPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UCEClonerComponent, ActiveExtensions);
 }
 
-void UCEClonerComponent::BindActorDelegates(AActor* InActor)
+FName UCEClonerComponent::GetActiveLayoutPropertyName()
 {
-	if (!IsValid(InActor))
-	{
-		return;
-	}
-
-	InActor->OnDestroyed.AddUniqueDynamic(this, &UCEClonerComponent::OnActorDestroyed);
-
-#if WITH_EDITOR
-	// Detect static mesh change
-	TArray<UStaticMeshComponent*> StaticMeshComponents;
-	InActor->GetComponents(StaticMeshComponents, false);
-	for (UStaticMeshComponent* StaticMeshComponent : StaticMeshComponents)
-	{
-		if (!StaticMeshComponent->OnStaticMeshChanged().IsBoundToObject(this))
-		{
-			StaticMeshComponent->OnStaticMeshChanged().AddUObject(this, &UCEClonerComponent::OnMeshChanged, InActor);
-		}
-	}
-
-	// Detect dynamic mesh change
-	TArray<UDynamicMeshComponent*> DynamicMeshComponents;
-	InActor->GetComponents(DynamicMeshComponents, false);
-	for (UDynamicMeshComponent* DynamicMeshComponent : DynamicMeshComponents)
-	{
-		if (!DynamicMeshComponent->OnMeshChanged.IsBoundToObject(this))
-		{
-			UStaticMeshComponent* NullComponent = nullptr;
-			DynamicMeshComponent->OnMeshChanged.AddUObject(this, &UCEClonerComponent::OnMeshChanged, NullComponent, InActor);
-		}
-	}
-#endif
-
-	// Detect components transform
-	TArray<USceneComponent*> SceneComponents;
-	InActor->GetComponents(SceneComponents, /** IncludeChildren */false);
-	for (USceneComponent* SceneComponent : SceneComponents)
-	{
-		if (!SceneComponent->TransformUpdated.IsBoundToObject(this))
-		{
-			SceneComponent->TransformUpdated.AddUObject(this, &UCEClonerComponent::OnComponentTransformed);
-		}
-	}
+	return GET_MEMBER_NAME_CHECKED(UCEClonerComponent, ActiveLayout);
 }
 
-void UCEClonerComponent::UnbindActorDelegates(AActor* InActor) const
+FName UCEClonerComponent::GetLayoutNamePropertyName()
 {
-	if (!InActor)
-	{
-		return;
-	}
-
-	InActor->OnDestroyed.RemoveAll(this);
-
-#if WITH_EDITOR
-	TArray<UStaticMeshComponent*> StaticMeshComponents;
-	InActor->GetComponents(StaticMeshComponents, false);
-	for (UStaticMeshComponent* StaticMeshComponent : StaticMeshComponents)
-	{
-		StaticMeshComponent->OnStaticMeshChanged().RemoveAll(this);
-	}
-
-	TArray<UDynamicMeshComponent*> DynamicMeshComponents;
-	InActor->GetComponents(DynamicMeshComponents, false);
-	for (UDynamicMeshComponent* DynamicMeshComponent : DynamicMeshComponents)
-	{
-		DynamicMeshComponent->OnMeshChanged.RemoveAll(this);
-	}
-#endif
-
-	TArray<USceneComponent*> SceneComponents;
-	InActor->GetComponents(SceneComponents, /** IncludeChildren */false);
-	for (USceneComponent* SceneComponent : SceneComponents)
-	{
-		SceneComponent->TransformUpdated.RemoveAll(this);
-	}
-}
-
-void UCEClonerComponent::SetActorVisibility(AActor* InActor, bool bInVisibility, ECEClonerActorVisibility InTarget)
-{
-	if (!InActor)
-	{
-		return;
-	}
-
-#if WITH_EDITOR
-	if (EnumHasAnyFlags(InTarget, ECEClonerActorVisibility::Editor))
-	{
-		InActor->SetIsTemporarilyHiddenInEditor(!bInVisibility);
-	}
-#endif
-
-	if (EnumHasAnyFlags(InTarget, ECEClonerActorVisibility::Game))
-	{
-		InActor->SetActorHiddenInGame(!bInVisibility);
-	}
-}
-
-void UCEClonerComponent::OnActorDestroyed(AActor* InDestroyedActor)
-{
-	if (ClonerTree.ItemAttachmentMap.Contains(InDestroyedActor))
-	{
-		InvalidateBakedStaticMesh(InDestroyedActor);
-		UnbindActorDelegates(InDestroyedActor);
-		ClonerTree.ItemAttachmentMap.Remove(InDestroyedActor);
-		SetActorVisibility(InDestroyedActor, true);
-		bClonerMeshesDirty = true;
-
-		OnClonerActorDetachedDelegate.Broadcast(this, InDestroyedActor);
-	}
-}
-
-#if WITH_EDITOR
-void UCEClonerComponent::OnActorPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
-{
-	OnMaterialChanged(InObject);
-}
-
-void UCEClonerComponent::OnMaterialCompiled(UMaterialInterface* InMaterial)
-{
-	OnMaterialChanged(InMaterial);
-}
-#endif
-
-void UCEClonerComponent::OnMaterialChanged(UObject* InObject)
-{
-	if (!IsValid(InObject))
-	{
-		return;
-	}
-
-	const AActor* ClonerActor = GetOwner();
-
-	if (!ClonerActor)
-	{
-		return;
-	}
-
-	AActor* ActorChanged = Cast<AActor>(InObject);
-	ActorChanged = ActorChanged ? ActorChanged : InObject->GetTypedOuter<AActor>();
-
-	if (!ActorChanged)
-	{
-		return;
-	}
-
-	FCEClonerAttachmentItem* AttachmentItem = ClonerTree.ItemAttachmentMap.Find(ActorChanged);
-
-	if (!AttachmentItem)
-	{
-		return;
-	}
-
-	TArray<UPrimitiveComponent*> PrimitiveComponents;
-	ActorChanged->GetComponents(PrimitiveComponents, /** IncludeChildrenActors */false);
-
-	int32 MatIdx = 0;
-	bool bMaterialChanged = false;
-	TArray<TWeakObjectPtr<UMaterialInterface>> NewMaterials;
-	NewMaterials.Reserve(PrimitiveComponents.Num());
-	UMaterialInterface* DefaultMaterial = LoadObject<UMaterialInterface>(nullptr, UCEClonerEffectorSettings::DefaultMaterialPath);
-
-	TArray<TWeakObjectPtr<UMaterialInterface>> UnsetMaterialsWeak;
-	for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
-	{
-		if (!PrimitiveComponent || !FCEMeshBuilder::HasAnyGeometry(PrimitiveComponent))
-		{
-			continue;
-		}
-
-		for (int32 MatIndex = 0; MatIndex < PrimitiveComponent->GetNumMaterials(); MatIndex++)
-		{
-			UMaterialInterface* PreviousMaterial = PrimitiveComponent->GetMaterial(MatIndex);
-			UMaterialInterface* NewMaterial = PreviousMaterial;
-
-			if (FilterSupportedMaterial(NewMaterial, DefaultMaterial))
-			{
-				UnsetMaterialsWeak.Add(PreviousMaterial);
-			}
-
-			if (!AttachmentItem->BakedMaterials.IsValidIndex(MatIdx)
-				|| AttachmentItem->BakedMaterials[MatIdx] != NewMaterial)
-			{
-				bMaterialChanged = true;
-			}
-
-			NewMaterials.Add(NewMaterial);
-			MatIdx++;
-		}
-	}
-
-	// Show warning for unset materials
-	if (!UnsetMaterialsWeak.IsEmpty())
-	{
-		FireMaterialWarning(ActorChanged, UnsetMaterialsWeak);
-	}
-
-	if (bMaterialChanged)
-	{
-		UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Detected material change for %s"), *ClonerActor->GetActorNameOrLabel(), *ActorChanged->GetActorNameOrLabel());
-
-		if (NewMaterials.Num() == AttachmentItem->BakedMaterials.Num())
-		{
-			AttachmentItem->BakedMaterials = NewMaterials;
-		}
-		else
-		{
-			AttachmentItem->MeshStatus = ECEClonerAttachmentStatus::Outdated;
-		}
-
-		InvalidateBakedStaticMesh(ActorChanged);
-	}
-}
-
-void UCEClonerComponent::OnMeshChanged(UStaticMeshComponent*, AActor* InActor)
-{
-	if (!InActor)
-	{
-		return;
-	}
-
-	const AActor* ClonerActor = GetOwner();
-
-	if (!ClonerActor)
-	{
-		return;
-	}
-
-	FCEClonerAttachmentItem* Item = ClonerTree.ItemAttachmentMap.Find(InActor);
-
-	if (!Item || Item->MeshStatus == ECEClonerAttachmentStatus::Outdated)
-	{
-		return;
-	}
-
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Detected mesh change for %s"), *ClonerActor->GetActorNameOrLabel(), *InActor->GetActorNameOrLabel());
-
-	Item->MeshStatus = ECEClonerAttachmentStatus::Outdated;
-	InvalidateBakedStaticMesh(InActor);
-	ClonerTree.DirtyItemAttachments.Add(Item->ItemActor);
-}
-
-void UCEClonerComponent::GetOrderedRootActors(TArray<AActor*>& OutActors) const
-{
-	const AActor* ClonerActor = GetOwner();
-	if (!ClonerActor)
-	{
-		return;
-	}
-
-	UCEClonerSubsystem* ClonerSubsystem = UCEClonerSubsystem::Get();
-	if (!ClonerSubsystem)
-	{
-		return;
-	}
-
-	const UCEClonerSubsystem::FOnGetOrderedActors& CustomActorResolver = ClonerSubsystem->GetCustomActorResolver();
-
-	if (CustomActorResolver.IsBound())
-	{
-		OutActors = CustomActorResolver.Execute(ClonerActor);
-	}
-	else
-	{
-		ClonerActor->GetAttachedActors(OutActors, true, false);
-	}
-
-	OutActors.RemoveAll([](const AActor* InActor)
-	{
-		return !IsValid(InActor);
-	});
-}
-
-AActor* UCEClonerComponent::GetRootActor(AActor* InActor) const
-{
-	if (InActor == nullptr)
-	{
-		return nullptr;
-	}
-	if (const FCEClonerAttachmentItem* Item = ClonerTree.ItemAttachmentMap.Find(InActor))
-	{
-		if (Item->bRootItem)
-		{
-			return InActor;
-		}
-
-		return GetRootActor(Item->ParentActor.Get());
-	}
-	return nullptr;
-}
-
-void UCEClonerComponent::InvalidateBakedStaticMesh(AActor* InActor)
-{
-#if WITH_EDITOR
-	if (!InActor)
-	{
-		return;
-	}
-
-	if (const FCEClonerAttachmentItem* FoundItem = ClonerTree.ItemAttachmentMap.Find(InActor))
-	{
-		if (FoundItem->bRootItem || !FoundItem->ParentActor.IsValid())
-		{
-			const int32 RootIdx = ClonerTree.RootActors.Find(InActor);
-			if (ClonerTree.MergedBakedMeshes.IsValidIndex(RootIdx))
-			{
-				ClonerTree.MergedBakedMeshes[RootIdx] = nullptr;
-				bClonerMeshesDirty = true;
-			}
-		}
-		else
-		{
-			InvalidateBakedStaticMesh(FoundItem->ParentActor.Get());
-		}
-	}
-#endif
+	return GET_MEMBER_NAME_CHECKED(UCEClonerComponent, LayoutName);
 }
 
 void UCEClonerComponent::UpdateDirtyMeshesAsync()
@@ -773,6 +250,8 @@ void UCEClonerComponent::UpdateDirtyMeshesAsync()
 
 	TSet<TWeakObjectPtr<AActor>> DirtyAttachments = ClonerTree.DirtyItemAttachments;
 	ClonerTree.DirtyItemAttachments.Empty(DirtyAttachments.Num());
+	
+	UE_LOG(LogCECloner, Verbose, TEXT("%s : Updating %i dirty actor meshes"), *GetOwner()->GetActorNameOrLabel(), DirtyAttachments.Num());
 
 	// Update baked dynamic meshes on other thread
 	TWeakObjectPtr<UCEClonerComponent> ThisWeak(this);
@@ -803,7 +282,7 @@ void UCEClonerComponent::UpdateDirtyMeshesAsync()
 				continue;
 			}
 
-			This->UpdateActorBakedDynamicMesh(DirtyActor);
+			This->UpdateActorDynamicMesh(DirtyActor);
 		}
 
 		// Create baked static mesh on main thread (required)
@@ -825,18 +304,18 @@ void UCEClonerComponent::UpdateDirtyMeshesAsync()
 			// Update actors baked static mesh
 			for (int32 Idx = 0; Idx < This->ClonerTree.RootActors.Num(); Idx++)
 			{
-				if (IsGarbageCollectingAndLockingUObjectHashTables())
-				{
-					bSuccess = false;
-					break;
-				}
-
 				const UStaticMesh* RootStaticMesh = This->ClonerTree.MergedBakedMeshes[Idx].Get();
 
 				if (!RootStaticMesh)
 				{
+					if (IsGarbageCollectingAndLockingUObjectHashTables())
+					{
+						bSuccess = false;
+						break;
+					}
+
 					AActor* RootActor = This->ClonerTree.RootActors[Idx].Get();
-					This->UpdateRootActorBakedStaticMesh(RootActor);
+					This->UpdateActorStaticMesh(RootActor);
 				}
 			}
 
@@ -846,18 +325,7 @@ void UCEClonerComponent::UpdateDirtyMeshesAsync()
 	});
 }
 
-void UCEClonerComponent::OnDirtyMeshesUpdated(bool bInSuccess)
-{
-	bClonerMeshesUpdating = false;
-
-	// Update niagara parameters
-	if (bInSuccess)
-	{
-		UpdateClonerMeshes();
-	}
-}
-
-void UCEClonerComponent::UpdateActorBakedDynamicMesh(AActor* InActor)
+void UCEClonerComponent::UpdateActorDynamicMesh(AActor* InActor)
 {
 	if (!InActor)
 	{
@@ -880,7 +348,7 @@ void UCEClonerComponent::UpdateActorBakedDynamicMesh(AActor* InActor)
 
 	AttachmentItem->MeshStatus = ECEClonerAttachmentStatus::Updating;
 
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Updating baked actor mesh %s"), *ClonerActor->GetActorNameOrLabel(), *InActor->GetActorNameOrLabel());
+	UE_LOG(LogCECloner, Log, TEXT("%s : Updating actor dynamic mesh %s"), *ClonerActor->GetActorNameOrLabel(), *InActor->GetActorNameOrLabel());
 
 	UDynamicMesh* Mesh = NewObject<UDynamicMesh>();
 	TArray<TWeakObjectPtr<UMaterialInterface>> MeshMaterials;
@@ -893,20 +361,25 @@ void UCEClonerComponent::UpdateActorBakedDynamicMesh(AActor* InActor)
 
 	TArray<TWeakObjectPtr<UMaterialInterface>> UnsetMaterials;
 	UMaterialInterface* DefaultMaterial = LoadObject<UMaterialInterface>(nullptr, UCEClonerEffectorSettings::DefaultMaterialPath);
-	if (FilterSupportedMaterials(MeshMaterials, UnsetMaterials, DefaultMaterial))
+	if (UE::ClonerEffector::Utilities::FilterSupportedMaterials(MeshMaterials, UnsetMaterials, DefaultMaterial))
 	{
-		FireMaterialWarning(InActor, UnsetMaterials);
+		if (UCEClonerSubsystem* ClonerSubsystem = UCEClonerSubsystem::Get())
+		{
+			ClonerSubsystem->FireMaterialWarning(ClonerActor, InActor, UnsetMaterials);	
+		}
 	}
 
 	AttachmentItem->BakedMaterials = MoveTemp(MeshMaterials);
 
-	// Was the mesh invalidated during the update process ?
-	AttachmentItem->MeshStatus = AttachmentItem->MeshStatus == ECEClonerAttachmentStatus::Outdated ? ECEClonerAttachmentStatus::Outdated : ECEClonerAttachmentStatus::Updated; //-V547
-
-	InvalidateBakedStaticMesh(AttachmentItem->ItemActor.Get());
+	// Was the mesh invalidated during the update process, then leave it outdated
+	if (AttachmentItem->MeshStatus == ECEClonerAttachmentStatus::Updating)
+	{
+		AttachmentItem->MeshStatus = ECEClonerAttachmentStatus::Updated;
+		ClonerTree.MarkCacheOutdated(InActor);
+	}
 }
 
-void UCEClonerComponent::UpdateRootActorBakedStaticMesh(AActor* InRootActor)
+void UCEClonerComponent::UpdateActorStaticMesh(AActor* InRootActor)
 {
 	if (!InRootActor)
 	{
@@ -934,12 +407,12 @@ void UCEClonerComponent::UpdateRootActorBakedStaticMesh(AActor* InRootActor)
 		return;
 	}
 
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Updating root merged baked mesh %s"), *ClonerActor->GetActorNameOrLabel(), *InRootActor->GetActorNameOrLabel());
+	UE_LOG(LogCECloner, Log, TEXT("%s : Updating actor static mesh %s"), *ClonerActor->GetActorNameOrLabel(), *InRootActor->GetActorNameOrLabel());
 
-	TArray<FCEClonerAttachmentItem*> AttachmentItems;
-	GetActorAttachmentItems(InRootActor, AttachmentItems);
+	TArray<const FCEClonerAttachmentItem*> AttachmentItems;
+	ClonerTree.GetAttachments(InRootActor, AttachmentItems, /** Recurse */true);
 
-	for (FCEClonerAttachmentItem* AttachmentItem : AttachmentItems)
+	for (const FCEClonerAttachmentItem* AttachmentItem : AttachmentItems)
 	{
 		if (!AttachmentItem)
 		{
@@ -952,164 +425,44 @@ void UCEClonerComponent::UpdateRootActorBakedStaticMesh(AActor* InRootActor)
 			continue;
 		}
 
-		FTransform MeshTransform = FTransform::Identity;
-		if (AttachmentItem->ParentActor.IsValid())
-		{
-			const FTransform& ParentTransform = AttachmentItem->ParentActor->GetTransform();
-			MeshTransform = AttachmentItem->ItemActor->GetTransform().GetRelativeTransform(ParentTransform);
-		}
-
-		MeshBuilder.AppendMesh(AttachmentItem->BakedMesh, AttachmentItem->BakedMaterials, MeshTransform);
+		MeshBuilder.AppendMesh(AttachmentItem->BakedMesh, AttachmentItem->BakedMaterials, AttachmentItem->ActorTransform);
 	}
 
-	// Avoid dirtying asset
-	UStaticMesh* Mesh = NewObject<UStaticMesh>();
+	// Avoid dirtying asset by creating it transient first,
+	// and avoid bounds log spamming by renaming asset with prefix LandscapeNaniteMesh
+	const FName PreObjectName(FString::Printf(TEXT("LandscapeNaniteMesh_C%i_M%i"), ClonerActor->GetUniqueID(), InRootActor->GetUniqueID()));
+	UStaticMesh* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), PreObjectName);
+
+	// Rename the asset + outer once build is done
+	Mesh->OnPostMeshBuild().AddUObject(this, &UCEClonerComponent::OnActorStaticMeshPostBuild);
 
 	TArray<TWeakObjectPtr<UMaterialInterface>> MeshMaterials;
-	bClonerMeshesDirty = MeshBuilder.BuildStaticMesh(Mesh, MeshMaterials);
+	ClonerTree.bItemAttachmentsDirty = MeshBuilder.BuildStaticMesh(Mesh, MeshMaterials);
 	MeshBuilder.Reset();
-
-	Mesh->Rename(nullptr, this, REN_NonTransactional | REN_DoNotDirty);
 
 	ClonerTree.MergedBakedMeshes[RootIdx] = Mesh;
 }
 
-bool UCEClonerComponent::FilterSupportedMaterials(TArray<TWeakObjectPtr<UMaterialInterface>>& InMaterials, TArray<TWeakObjectPtr<UMaterialInterface>>& OutUnsetMaterials, UMaterialInterface* InDefaultMaterial)
+void UCEClonerComponent::OnActorStaticMeshPostBuild(UStaticMesh* InMesh)
 {
-	check(InDefaultMaterial)
-
-	OutUnsetMaterials.Reset(InMaterials.Num());
-
-	for (int32 Index = 0; Index < InMaterials.Num(); Index++)
+	if (InMesh)
 	{
-		UMaterialInterface* PreviousMaterialInterface = InMaterials[Index].Get();
-
-		UMaterialInterface* NewMaterialInterface = PreviousMaterialInterface;
-
-		if (FilterSupportedMaterial(NewMaterialInterface, InDefaultMaterial))
-		{
-			// Add original material to unset list
-			OutUnsetMaterials.Add(PreviousMaterialInterface);
-		}
-
-		// Replace material
-		InMaterials[Index] = NewMaterialInterface;
-	}
-
-	return OutUnsetMaterials.IsEmpty();
-}
-
-bool UCEClonerComponent::FilterSupportedMaterial(UMaterialInterface*& InMaterial, UMaterialInterface* InDefaultMaterial)
-{
-	if (InMaterial && !IsMaterialUsageFlagSet(InMaterial))
-	{
-		// Replace material if dirtyable and not in read only location
-		if (!IsMaterialDirtyable(InMaterial))
-		{
-			InMaterial = InDefaultMaterial;
-		}
-
-		return true;
-	}
-
-	return false;
-}
-
-void UCEClonerComponent::GetActorAttachmentItems(AActor* InActor, TArray<FCEClonerAttachmentItem*>& OutAttachmentItems)
-{
-	if (!InActor)
-	{
-		return;
-	}
-
-	FCEClonerAttachmentItem* AttachmentItem = ClonerTree.ItemAttachmentMap.Find(InActor);
-
-	if (!AttachmentItem)
-	{
-		return;
-	}
-
-	OutAttachmentItems.Add(AttachmentItem);
-
-	for (TWeakObjectPtr<AActor>& ChildActor : AttachmentItem->ChildrenActors)
-	{
-		if (ChildActor.IsValid())
-		{
-			GetActorAttachmentItems(ChildActor.Get(), OutAttachmentItems);
-		}
+		InMesh->OnPostMeshBuild().RemoveAll(this);
+		const FName MeshName = MakeUniqueObjectName(this, UStaticMesh::StaticClass(), TEXT("ClonerMesh"));
+		InMesh->Rename(*MeshName.ToString(), this, REN_NonTransactional | REN_DoNotDirty);
 	}
 }
+#endif // WITH_EDITOR
 
-bool UCEClonerComponent::IsAllMergedMeshesValid() const
+void UCEClonerComponent::OnDirtyMeshesUpdated(bool bInSuccess)
 {
-	for (const TObjectPtr<UStaticMesh>& MergedMesh : ClonerTree.MergedBakedMeshes)
+	bClonerMeshesUpdating = false;
+
+	// Update niagara parameters
+	if (bInSuccess)
 	{
-		if (!MergedMesh.Get())
-		{
-			return false;
-		}
+		UpdateClonerMeshes();
 	}
-	return true;
-}
-
-bool UCEClonerComponent::IsMaterialDirtyable(const UMaterialInterface* InMaterial)
-{
-	const UMaterial* BaseMaterial = InMaterial->GetMaterial_Concurrent();
-	const FString ContentFolder = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
-
-	const UPackage* MaterialPackage = BaseMaterial->GetPackage();
-	const FPackagePath& LoadedPath = MaterialPackage->GetLoadedPath();
-	const FString PackagePath = FPaths::ConvertRelativePathToFull(LoadedPath.GetLocalFullPath());
-	const FString MaterialPath = BaseMaterial->GetPathName();
-
-	const bool bTransientPackage = MaterialPackage == GetTransientPackage() || MaterialPath.StartsWith("/Temp/");
-	const bool bContentFolder = PackagePath.StartsWith(ContentFolder);
-
-	return bTransientPackage || bContentFolder;
-}
-
-bool UCEClonerComponent::IsMaterialUsageFlagSet(const UMaterialInterface* InMaterial)
-{
-	if (InMaterial)
-	{
-		if (const UMaterial* Material = InMaterial->GetMaterial_Concurrent())
-		{
-			return Material->GetUsageByFlag(EMaterialUsage::MATUSAGE_NiagaraMeshParticles);
-		}
-	}
-
-	return false;
-}
-
-void UCEClonerComponent::FireMaterialWarning(const AActor* InContextActor, const TArray<TWeakObjectPtr<UMaterialInterface>>& InUnsetMaterials)
-{
-	if (!IsValid(InContextActor) || InUnsetMaterials.IsEmpty())
-	{
-		return;
-	}
-
-	UE_LOG(LogCEClonerComponent, Warning, TEXT("%s : %i unsupported material(s) detected due to missing niagara usage flag (bUsedWithNiagaraMeshParticles) on actor (%s), see logs below"), *GetOwner()->GetActorNameOrLabel(), InUnsetMaterials.Num(), *InContextActor->GetActorNameOrLabel());
-
-	const AActor* ClonerActor = GetOwner();
-	for (const TWeakObjectPtr<UMaterialInterface>& UnsetMaterialWeak : InUnsetMaterials)
-	{
-		if (UMaterialInterface* UnsetMaterial = UnsetMaterialWeak.Get())
-		{
-			UE_LOG(LogCEClonerComponent, Warning, TEXT("%s : The following materials (%s) on actor (%s) does not have the usage flag (bUsedWithNiagaraMeshParticles) set to work with the cloner, set the flag and resave the asset to avoid this warning"), *ClonerActor->GetActorNameOrLabel(), *UnsetMaterial->GetMaterial()->GetPathName(), *InContextActor->GetActorNameOrLabel());
-		}
-	}
-
-#if WITH_EDITOR
-	// Fire warning notification when invalid materials are found and at least 5s has elapsed since last notification
-	constexpr double MinNotificationElapsedTime = 5.0;
-	const double CurrentTime = FApp::GetCurrentTime();
-
-	if (CurrentTime - LastNotificationTime > MinNotificationElapsedTime)
-	{
-		LastNotificationTime = CurrentTime;
-		ShowMaterialWarning(InUnsetMaterials.Num());
-	}
-#endif
 }
 
 void UCEClonerComponent::GetPreloadDependencies(TArray<UObject*>& OutDeps)
@@ -1125,39 +478,12 @@ void UCEClonerComponent::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	}
 }
 
-#if WITH_EDITOR
-void UCEClonerComponent::ShowMaterialWarning(int32 InMaterialCount)
-{
-	if (InMaterialCount > 0)
-	{
-		FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("MaterialsMissingUsageFlag", "Detected {0} material(s) with missing usage flag required to work properly with cloner (See logs)"), InMaterialCount));
-		NotificationInfo.ExpireDuration = 5.f;
-		NotificationInfo.bFireAndForget = true;
-		NotificationInfo.Image = FAppStyle::GetBrush("Icons.WarningWithColor");
-
-		FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-	}
-}
-
-FName UCEClonerComponent::GetActiveExtensionsPropertyName()
-{
-	return GET_MEMBER_NAME_CHECKED(UCEClonerComponent, ActiveExtensions);
-}
-
-FName UCEClonerComponent::GetActiveLayoutPropertyName()
-{
-	return GET_MEMBER_NAME_CHECKED(UCEClonerComponent, ActiveLayout);
-}
-
-FName UCEClonerComponent::GetLayoutNamePropertyName()
-{
-	return GET_MEMBER_NAME_CHECKED(UCEClonerComponent, LayoutName);
-}
-#endif // WITH_EDITOR
-
 void UCEClonerComponent::InitializeCloner()
 {
-	if (IsTemplate() || bClonerInitialized)
+	AActor* Owner = GetOwner();
+	if (bClonerInitialized
+		|| IsTemplate()
+		|| !Owner)
 	{
 		return;
 	}
@@ -1169,14 +495,15 @@ void UCEClonerComponent::InitializeCloner()
 #if WITH_EDITOR
 	OnVisualizerSpriteVisibleChanged();
 
-	const AActor* Owner = GetOwner();
-
 	// Skip init for preview actor
-	if (Owner && Owner->bIsEditorPreviewActor)
+	if (Owner->bIsEditorPreviewActor)
 	{
 		return;
 	}
 #endif
+
+	ClonerTree.SetAttachmentRoot(Owner);
+	OnTreeBehaviorNameChanged();
 
 	// When level is streamed in, wait until actor hierarchy and resources are ready before initializing
 	if (const ULevel* Level = GetComponentLevel())
@@ -1209,10 +536,7 @@ void UCEClonerComponent::OnLevelLoaded(ULevel* InLevel, UWorld* InWorld)
 void UCEClonerComponent::PostInitializeCloner()
 {
 	// Register a custom ticker to avoid using the component tick that needs the simulation to be solo
-	TreeUpdateDeltaTime = TreeUpdateInterval;
-
 	RegisterTicker();
-
 	OnClonerInitializedDelegate.Broadcast(this);
 }
 
@@ -1239,12 +563,9 @@ bool UCEClonerComponent::CheckResourcesReady()
 	}
 
 	// Check cached meshes are not async loading
-	for (const TObjectPtr<UStaticMesh>& BakedMesh : ClonerTree.MergedBakedMeshes)
+	if (!ClonerTree.IsCacheAvailable(/** AllowInvalid */true))
 	{
-		if (BakedMesh && BakedMesh->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
-		{
-			return false;
-		}
+		return false;
 	}
 
 	// Check cached active system is not async loading
@@ -1282,15 +603,9 @@ bool UCEClonerComponent::TickCloner(float InDelta)
 
 	if (bEnabled)
 	{
-		TreeUpdateDeltaTime += InDelta;
-
 		// Update attachment tree
-		if (TreeUpdateDeltaTime >= TreeUpdateInterval)
-		{
-			TreeUpdateDeltaTime -= TreeUpdateInterval != 0.f ? TreeUpdateInterval : TreeUpdateDeltaTime;
-			UpdateClonerAttachmentTree();
-			UpdateClonerRenderState();
-		}
+		ClonerTree.UpdateAttachments();
+		UpdateClonerRenderState();
 
 		// Update layout parameters
 		if (ActiveLayout && ActiveLayout->IsLayoutDirty())
@@ -1327,16 +642,6 @@ void UCEClonerComponent::SetEnabled(bool bInEnable)
 
 	bEnabled = bInEnable;
 	OnEnabledChanged();
-}
-
-void UCEClonerComponent::SetTreeUpdateInterval(float InInterval)
-{
-	if (InInterval == TreeUpdateInterval)
-	{
-		return;
-	}
-
-	TreeUpdateInterval = InInterval;
 }
 
 void UCEClonerComponent::SetSeed(int32 InSeed)
@@ -1424,6 +729,23 @@ TSubclassOf<UCEClonerLayoutBase> UCEClonerComponent::GetLayoutClass() const
 }
 
 #if WITH_EDITOR
+void UCEClonerComponent::SetTreeBehaviorName(FName InBehaviorName)
+{
+	if (TreeBehaviorName == InBehaviorName)
+	{
+		return;
+	}
+
+	const TArray<FName> BehaviorNames = GetClonerTreeBehaviorNames();
+	if (!BehaviorNames.Contains(InBehaviorName))
+	{
+		return;
+	}
+
+	TreeBehaviorName = InBehaviorName;
+	OnTreeBehaviorNameChanged();
+}
+
 void UCEClonerComponent::SetVisualizerSpriteVisible(bool bInVisible)
 {
 	if (bVisualizerSpriteVisible == bInVisible)
@@ -1457,7 +779,8 @@ int32 UCEClonerComponent::GetAttachmentCount() const
 #if WITH_EDITOR
 void UCEClonerComponent::ForceUpdateCloner()
 {
-	UpdateClonerAttachmentTree();
+	ClonerTree.MarkAttachmentOutdated();
+	ClonerTree.UpdateAttachments();
 	UpdateClonerRenderState();
 	OnLayoutNameChanged();
 }
@@ -1536,9 +859,7 @@ void UCEClonerComponent::CreateDefaultActorAttached()
 
 void UCEClonerComponent::ConvertToStaticMesh()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (!IsThisNotNull(this, "UCEClonerComponent::ConvertToStaticMesh") || !IsValidChecked(this) || !bEnabled)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!IsValid(this) || !bEnabled)
 	{
 		return;
 	}
@@ -1546,23 +867,21 @@ void UCEClonerComponent::ConvertToStaticMesh()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToStaticMesh", "Converting cloner to static mesh"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Request ConvertToStaticMesh..."), *GetOwner()->GetActorNameOrLabel())
+	UE_LOG(LogCECloner, Log, TEXT("%s : Request ConvertToStaticMesh..."), *GetOwner()->GetActorNameOrLabel())
 
 	if (UE::ClonerEffector::Conversion::ConvertClonerToStaticMesh(this))
 	{
-		UE_LOG(LogCEClonerComponent, Log, TEXT("%s : ConvertToStaticMesh Completed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOG(LogCECloner, Log, TEXT("%s : ConvertToStaticMesh Completed"), *GetOwner()->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogCEClonerComponent, Warning, TEXT("%s : ConvertToStaticMesh Failed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOG(LogCECloner, Warning, TEXT("%s : ConvertToStaticMesh Failed"), *GetOwner()->GetActorNameOrLabel())
 	}
 }
 
 void UCEClonerComponent::ConvertToDynamicMesh()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (!IsThisNotNull(this, "UCEClonerComponent::ConvertToDynamicMesh") || !IsValidChecked(this) || !bEnabled)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!IsValid(this) || !bEnabled)
 	{
 		return;
 	}
@@ -1570,23 +889,21 @@ void UCEClonerComponent::ConvertToDynamicMesh()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToDynamicMesh", "Converting cloner to dynamic mesh"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Request ConvertToDynamicMesh..."), *GetOwner()->GetActorNameOrLabel())
+	UE_LOG(LogCECloner, Log, TEXT("%s : Request ConvertToDynamicMesh..."), *GetOwner()->GetActorNameOrLabel())
 
 	if (UE::ClonerEffector::Conversion::ConvertClonerToDynamicMesh(this))
 	{
-		UE_LOG(LogCEClonerComponent, Log, TEXT("%s : ConvertToDynamicMesh Completed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOG(LogCECloner, Log, TEXT("%s : ConvertToDynamicMesh Completed"), *GetOwner()->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogCEClonerComponent, Warning, TEXT("%s : ConvertToDynamicMesh Failed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOG(LogCECloner, Warning, TEXT("%s : ConvertToDynamicMesh Failed"), *GetOwner()->GetActorNameOrLabel())
 	}
 }
 
 void UCEClonerComponent::ConvertToStaticMeshes()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (!IsThisNotNull(this, "UCEClonerComponent::ConvertToStaticMeshes") || !IsValidChecked(this) || !bEnabled)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!IsValid(this) || !bEnabled)
 	{
 		return;
 	}
@@ -1594,23 +911,21 @@ void UCEClonerComponent::ConvertToStaticMeshes()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToStaticMeshes", "Converting cloner to static meshes"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Request ConvertToStaticMeshes..."), *GetOwner()->GetActorNameOrLabel())
+	UE_LOG(LogCECloner, Log, TEXT("%s : Request ConvertToStaticMeshes..."), *GetOwner()->GetActorNameOrLabel())
 
 	if (!UE::ClonerEffector::Conversion::ConvertClonerToStaticMeshes(this).IsEmpty())
 	{
-		UE_LOG(LogCEClonerComponent, Log, TEXT("%s : ConvertToStaticMeshes Completed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOG(LogCECloner, Log, TEXT("%s : ConvertToStaticMeshes Completed"), *GetOwner()->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogCEClonerComponent, Warning, TEXT("%s : ConvertToStaticMeshes Failed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOG(LogCECloner, Warning, TEXT("%s : ConvertToStaticMeshes Failed"), *GetOwner()->GetActorNameOrLabel())
 	}
 }
 
 void UCEClonerComponent::ConvertToDynamicMeshes()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (!IsThisNotNull(this, "UCEClonerComponent::ConvertToDynamicMeshes") || !IsValidChecked(this) || !bEnabled)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!IsValid(this) || !bEnabled)
 	{
 		return;
 	}
@@ -1618,23 +933,21 @@ void UCEClonerComponent::ConvertToDynamicMeshes()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToDynamicMeshes", "Converting cloner to dynamic meshes"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Request ConvertToDynamicMeshes..."), *GetOwner()->GetActorNameOrLabel())
+	UE_LOG(LogCECloner, Log, TEXT("%s : Request ConvertToDynamicMeshes..."), *GetOwner()->GetActorNameOrLabel())
 
 	if (!UE::ClonerEffector::Conversion::ConvertClonerToDynamicMeshes(this).IsEmpty())
 	{
-		UE_LOG(LogCEClonerComponent, Log, TEXT("%s : ConvertToDynamicMeshes Completed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOG(LogCECloner, Log, TEXT("%s : ConvertToDynamicMeshes Completed"), *GetOwner()->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogCEClonerComponent, Warning, TEXT("%s : ConvertToDynamicMeshes Failed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOG(LogCECloner, Warning, TEXT("%s : ConvertToDynamicMeshes Failed"), *GetOwner()->GetActorNameOrLabel())
 	}
 }
 
 void UCEClonerComponent::ConvertToInstancedStaticMeshes()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (!IsThisNotNull(this, "UCEClonerComponent::ConvertToInstancedStaticMeshes") || !IsValidChecked(this) || !bEnabled)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!IsValid(this) || !bEnabled)
 	{
 		return;
 	}
@@ -1642,15 +955,15 @@ void UCEClonerComponent::ConvertToInstancedStaticMeshes()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToInstancedStaticMeshes", "Converting cloner to instanced static meshes"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Request ConvertToInstancedStaticMeshes..."), *GetOwner()->GetActorNameOrLabel())
+	UE_LOG(LogCECloner, Log, TEXT("%s : Request ConvertToInstancedStaticMeshes..."), *GetOwner()->GetActorNameOrLabel())
 
 	if (!UE::ClonerEffector::Conversion::ConvertClonerToInstancedStaticMeshes(this).IsEmpty())
 	{
-		UE_LOG(LogCEClonerComponent, Log, TEXT("%s : ConvertToInstancedStaticMeshes Completed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOG(LogCECloner, Log, TEXT("%s : ConvertToInstancedStaticMeshes Completed"), *GetOwner()->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogCEClonerComponent, Warning, TEXT("%s : ConvertToInstancedStaticMeshes Failed"), *GetOwner()->GetActorNameOrLabel())
+		UE_LOG(LogCECloner, Warning, TEXT("%s : ConvertToInstancedStaticMeshes Failed"), *GetOwner()->GetActorNameOrLabel())
 	}
 }
 #endif
@@ -1743,12 +1056,31 @@ void UCEClonerComponent::OnColorChanged()
 void UCEClonerComponent::OnGlobalScaleChanged()
 {
 	GlobalScale = GlobalScale.ComponentMax(FVector(UE_KINDA_SMALL_NUMBER));
-	bClonerMeshesDirty = true;
+	ClonerTree.bItemAttachmentsDirty = true;
 }
 
 void UCEClonerComponent::OnGlobalRotationChanged()
 {
-	bClonerMeshesDirty = true;
+	ClonerTree.bItemAttachmentsDirty = true;
+}
+
+void UCEClonerComponent::OnTreeBehaviorNameChanged()
+{
+	const TArray<FName> BehaviorNames = GetClonerTreeBehaviorNames();
+
+	// Set default if value does not exists
+	if (!BehaviorNames.Contains(TreeBehaviorName) && !BehaviorNames.IsEmpty())
+	{
+		TreeBehaviorName = BehaviorNames[0];
+	}
+
+	if (const UCEClonerSubsystem* ClonerSubsystem = UCEClonerSubsystem::Get())
+	{
+		if (const TSharedPtr<ICEClonerAttachmentTreeBehavior> TreeBehavior = ClonerSubsystem->CreateAttachmentTreeBehavior(TreeBehaviorName))
+		{
+			ClonerTree.SetBehaviorImplementation(TreeBehavior.ToSharedRef());
+		}
+	}
 }
 
 void UCEClonerComponent::OnLayoutNameChanged()
@@ -1790,88 +1122,24 @@ void UCEClonerComponent::OnVisualizerSpriteVisibleChanged()
 		}
 	}
 }
-
-void UCEClonerComponent::OnRenderStateDirty(UActorComponent& InActorComponent)
-{
-	AActor* Owner = InActorComponent.GetOwner();
-	const AActor* ClonerActor = GetOwner();
-
-	if (!Owner || Owner->GetLevel() != ClonerActor->GetLevel())
-	{
-		return;
-	}
-
-	// Does it contain geometry that we can convert
-	if (!FCEMeshBuilder::IsComponentSupported(&InActorComponent))
-	{
-		return;
-	}
-
-	FCEClonerAttachmentItem* Item = ClonerTree.ItemAttachmentMap.Find(Owner);
-
-	if (!Item || !Item->CheckBoundsChanged(/** CheckAndUpdate */false))
-	{
-		return;
-	}
-
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Render state changed for %s"), *ClonerActor->GetActorNameOrLabel(), *Owner->GetActorNameOrLabel());
-
-	// Rebind delegates as new components might be available
-	BindActorDelegates(Owner);
-
-	Item->MeshStatus = ECEClonerAttachmentStatus::Outdated;
-	InvalidateBakedStaticMesh(Owner);
-	ClonerTree.DirtyItemAttachments.Add(Item->ItemActor);
-}
 #endif
 
-void UCEClonerComponent::OnComponentTransformed(USceneComponent* InComponent, EUpdateTransformFlags InFlags, ETeleportType InTeleport)
+void UCEClonerComponent::OnTreeItemAttached(AActor* InActor, FCEClonerAttachmentItem& InItem)
 {
-	if (!InComponent || !InComponent->GetOwner() || InFlags == EUpdateTransformFlags::PropagateFromParent)
+	if (InActor)
 	{
-		return;
+		UE::ClonerEffector::Utilities::SetActorVisibility(InActor, /** Visible */false);
+		OnClonerActorAttachedDelegate.Broadcast(this, InActor);
 	}
+}
 
-	AActor* Owner = InComponent->GetOwner();
-	const AActor* RootActor = GetRootActor(Owner);
-
-	// Skip update if root component has moved, since we can simply offset the mesh
-	if (!RootActor || (RootActor == Owner && RootActor->GetRootComponent() == InComponent))
+void UCEClonerComponent::OnTreeItemDetached(AActor* InActor, FCEClonerAttachmentItem& InItem)
+{
+	if (InActor)
 	{
-		return;
+		UE::ClonerEffector::Utilities::SetActorVisibility(InActor, /** Visible */true);
+		OnClonerActorDetachedDelegate.Broadcast(this, InActor);
 	}
-
-	bool bComponentSupported = FCEMeshBuilder::IsComponentSupported(InComponent);
-
-	if (!bComponentSupported)
-	{
-		for (const TObjectPtr<USceneComponent>& ChildComponent : InComponent->GetAttachChildren())
-		{
-			if (FCEMeshBuilder::IsComponentSupported(ChildComponent))
-			{
-				bComponentSupported = true;
-				break;
-			}
-		}
-	}
-
-	if (!bComponentSupported)
-	{
-		return;
-	}
-
-	FCEClonerAttachmentItem* Item = ClonerTree.ItemAttachmentMap.Find(Owner);
-
-	if (!Item)
-	{
-		return;
-	}
-
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Transform state changed for %s"), *GetOwner()->GetActorNameOrLabel(), *Owner->GetActorNameOrLabel());
-
-	Item->MeshStatus = ECEClonerAttachmentStatus::Outdated;
-	InvalidateBakedStaticMesh(Owner);
-	ClonerTree.DirtyItemAttachments.Add(Item->ItemActor);
 }
 
 UCEClonerLayoutBase* UCEClonerComponent::FindOrAddLayout(TSubclassOf<UCEClonerLayoutBase> InClass)
@@ -1991,9 +1259,21 @@ TArray<FName> UCEClonerComponent::GetClonerLayoutNames() const
 	return LayoutNames;
 }
 
+TArray<FName> UCEClonerComponent::GetClonerTreeBehaviorNames() const
+{
+	TArray<FName> LayoutNames;
+
+	if (const UCEClonerSubsystem* Subsystem = UCEClonerSubsystem::Get())
+	{
+		LayoutNames = Subsystem->GetAttachmentTreeBehaviorNames();
+	}
+
+	return LayoutNames;
+}
+
 void UCEClonerComponent::RefreshClonerMeshes()
 {
-	if (!bClonerMeshesUpdating && !bClonerMeshesDirty)
+	if (!bClonerMeshesUpdating && !ClonerTree.bItemAttachmentsDirty)
 	{
 		UpdateClonerMeshes();
 	}
@@ -2033,12 +1313,7 @@ UCEClonerExtensionBase* UCEClonerComponent::GetExtension(FName InExtensionName) 
 
 TArray<AActor*> UCEClonerComponent::GetClonerRootActors() const
 {
-	TArray<AActor*> RootActors;
-	Algo::Transform(ClonerTree.RootActors, RootActors, [](const TWeakObjectPtr<AActor>& InActorWeak)->AActor*
-	{
-		return InActorWeak.Get();
-	});
-	return RootActors;
+	return ClonerTree.GetRootActors();
 }
 
 void UCEClonerComponent::OnActiveLayoutLoaded(UCEClonerLayoutBase* InLayout, bool bInSuccess)
@@ -2052,11 +1327,11 @@ void UCEClonerComponent::OnActiveLayoutLoaded(UCEClonerLayoutBase* InLayout, boo
 
 	if (!bInSuccess)
 	{
-		UE_LOG(LogCEClonerComponent, Warning, TEXT("%s : Cloner layout system failed to load %s - %s"), *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
+		UE_LOG(LogCECloner, Warning, TEXT("%s : Cloner layout system failed to load %s - %s"), *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
 		return;
 	}
 
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Cloner layout system loaded %s - %s"), *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
+	UE_LOG(LogCECloner, Log, TEXT("%s : Cloner layout system loaded %s - %s"), *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
 
 	OnClonerLayoutLoadedDelegate.Broadcast(this, InLayout);
 
@@ -2088,11 +1363,11 @@ void UCEClonerComponent::ActivateLayout(UCEClonerLayoutBase* InLayout)
 
 	ActiveLayout = InLayout;
 
-	UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Cloner layout system changed %s - %s"), *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
+	UE_LOG(LogCECloner, Log, TEXT("%s : Cloner layout system changed %s - %s"), *GetOwner()->GetActorNameOrLabel(), *InLayout->GetLayoutName().ToString(), *InLayout->GetLayoutAssetPath());
 
 	OnActiveLayoutChanged();
 
-	bClonerMeshesDirty = true;
+	ClonerTree.bItemAttachmentsDirty = true;
 }
 
 void UCEClonerComponent::OnActiveLayoutChanged()
@@ -2156,7 +1431,7 @@ void UCEClonerComponent::UpdateClonerMeshes()
 
 	if (ActiveLayout->GetSystem() != ActiveSystem)
 	{
-		UE_LOG(LogCEClonerComponent, Warning, TEXT("%s : Invalid system for cloner layout"), *ClonerActor->GetActorNameOrLabel());
+		UE_LOG(LogCECloner, Warning, TEXT("%s : Invalid system for cloner layout"), *ClonerActor->GetActorNameOrLabel());
 		return;
 	}
 
@@ -2164,13 +1439,13 @@ void UCEClonerComponent::UpdateClonerMeshes()
 
 	if (!MeshRenderer)
 	{
-		UE_LOG(LogCEClonerComponent, Warning, TEXT("%s : Invalid mesh renderer for cloner system"), *ClonerActor->GetActorNameOrLabel());
+		UE_LOG(LogCECloner, Warning, TEXT("%s : Invalid mesh renderer for cloner system"), *ClonerActor->GetActorNameOrLabel());
 		return;
 	}
 
 	bool bMeshChanged = MeshRenderer->Meshes.Num() != ClonerTree.MergedBakedMeshes.Num();
 
-	if (bClonerMeshesDirty)
+	if (ClonerTree.bItemAttachmentsDirty)
 	{
 		// Resize mesh array properly
 		if (MeshRenderer->Meshes.Num() > ClonerTree.MergedBakedMeshes.Num())
@@ -2185,19 +1460,27 @@ void UCEClonerComponent::UpdateClonerMeshes()
 
 			FNiagaraMeshRendererMeshProperties& MeshProperties = !MeshRenderer->Meshes.IsValidIndex(Idx) ? MeshRenderer->Meshes.AddDefaulted_GetRef() : MeshRenderer->Meshes[Idx];
 			bMeshChanged |= MeshProperties.Mesh != StaticMesh;
-			MeshProperties.Mesh = StaticMesh && StaticMesh->GetNumTriangles(0) > 0 ? StaticMesh : nullptr;
+
+			if (StaticMesh && StaticMesh->GetNumTriangles(0) > 0)
+			{
+				MeshProperties.Mesh = StaticMesh;
+			}
+			else
+			{
+				MeshProperties.Mesh = nullptr;
+			}
 
 			if (ClonerTree.RootActors.IsValidIndex(Idx))
 			{
-				if (const FCEClonerAttachmentItem* Item = ClonerTree.ItemAttachmentMap.Find(ClonerTree.RootActors[Idx]))
+				if (const AActor* RootActor = ClonerTree.RootActors[Idx].Get())
 				{
-					MeshProperties.Rotation = GlobalRotation + Item->ActorTransform.Rotator();
-					MeshProperties.Scale = GlobalScale * Item->ActorTransform.GetScale3D();
+					MeshProperties.Rotation = GlobalRotation + RootActor->GetActorRotation();
+					MeshProperties.Scale = GlobalScale * RootActor->GetActorScale3D();
 				}
 			}
 		}
 
-		bClonerMeshesDirty = !ClonerTree.DirtyItemAttachments.IsEmpty();
+		ClonerTree.bItemAttachmentsDirty = !ClonerTree.DirtyItemAttachments.IsEmpty();
 	}
 
 	for (const TObjectPtr<UCEClonerExtensionBase>& ActiveExtension : ActiveExtensions)
@@ -2210,7 +1493,7 @@ void UCEClonerComponent::UpdateClonerMeshes()
 
 	if (bMeshChanged)
 	{
-		UE_LOG(LogCEClonerComponent, Log, TEXT("%s : Cloner mesh updated - %i baked meshes - %i rendered meshes"), *ClonerActor->GetActorNameOrLabel(), ClonerTree.MergedBakedMeshes.Num(), MeshRenderer->Meshes.Num())
+		UE_LOG(LogCECloner, Log, TEXT("%s : Cloner mesh updated - %i cached meshes - %i rendered meshes"), *ClonerActor->GetActorNameOrLabel(), ClonerTree.MergedBakedMeshes.Num(), MeshRenderer->Meshes.Num())
 	}
 
 	// Set new number of meshes in renderer

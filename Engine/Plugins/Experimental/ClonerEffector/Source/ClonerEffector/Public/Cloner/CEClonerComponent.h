@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Attachments/CEClonerAttachmentTree.h"
 #include "CEClonerEffectorShared.h"
 #include "CEMeshBuilder.h"
 #include "CEPropertyChangeDispatcher.h"
@@ -33,18 +34,7 @@ class UCEClonerComponent : public UNiagaraComponent
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnClonerAttachmentChanged, UCEClonerComponent* /** ClonerComponent */, AActor* /** InActor */)
 
 public:
-	/** Only materials transient or part of the content folder can be dirtied, engine or plugins cannot */
-	static bool IsMaterialDirtyable(const UMaterialInterface* InMaterial);
-
-	/** Check if material has niagara usage flag set */
-	static bool IsMaterialUsageFlagSet(const UMaterialInterface* InMaterial);
-
-	static void SetActorVisibility(AActor* InActor, bool bInVisibility, ECEClonerActorVisibility InTarget = ECEClonerActorVisibility::All);
-
 #if WITH_EDITOR
-	/** Show material warning notification when missing niagara usage flag */
-	static void ShowMaterialWarning(int32 InMaterialCount);
-
 	static CLONEREFFECTOR_API FName GetActiveExtensionsPropertyName();
 
 	static CLONEREFFECTOR_API FName GetActiveLayoutPropertyName();
@@ -86,15 +76,6 @@ public:
 	bool GetEnabled() const
 	{
 		return bEnabled;
-	}
-
-	UFUNCTION(BlueprintCallable, Category="Cloner")
-	CLONEREFFECTOR_API void SetTreeUpdateInterval(float InInterval);
-
-	UFUNCTION(BlueprintPure, Category="Cloner")
-	float GetTreeUpdateInterval() const
-	{
-		return TreeUpdateInterval;
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Cloner")
@@ -176,6 +157,15 @@ public:
 	}
 
 #if WITH_EDITOR
+	UFUNCTION(BlueprintCallable, Category="Cloner")
+	void SetTreeBehaviorName(FName InBehaviorName);
+
+	UFUNCTION(BlueprintPure, Category="Cloner")
+	FName GetTreeBehaviorName() const
+	{
+		return TreeBehaviorName;
+	}
+
 	UFUNCTION(BlueprintCallable, Category="Cloner")
 	CLONEREFFECTOR_API void SetVisualizerSpriteVisible(bool bInVisible);
 
@@ -280,21 +270,14 @@ protected:
 	/** Called when cloner actor is detached */
 	CLONEREFFECTOR_API static FOnClonerAttachmentChanged OnClonerActorDetachedDelegate;
 
-	/** Replaces all unsupported material by default material, gathers unset materials that needs recompiling with proper flags */
-	static bool FilterSupportedMaterials(TArray<TWeakObjectPtr<UMaterialInterface>>& InMaterials, TArray<TWeakObjectPtr<UMaterialInterface>>& OutUnsetMaterials, UMaterialInterface* InDefaultMaterial);
-
-	static bool FilterSupportedMaterial(UMaterialInterface*& InMaterial, UMaterialInterface* InDefaultMaterial);
-
-	/** Fires a warning about unset materials used within this cloner */
-	void FireMaterialWarning(const AActor* InContextActor, const TArray<TWeakObjectPtr<UMaterialInterface>>& InUnsetMaterials);
-
 	//~ Begin UObject
 	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditImport() override;
+	virtual void PreDuplicate(FObjectDuplicationParameters& InParams) override;
 	virtual void PostDuplicate(bool bInPIE) override;
+	virtual void PostEditImport() override;
 	virtual void PostEditUndo() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
@@ -305,36 +288,24 @@ protected:
 	virtual void OnComponentDestroyed(bool bInDestroyingHierarchy) override;
 	//~ End UActorComponent
 
-	void UpdateAttachmentTree();
-	void UpdateActorAttachment(AActor* InActor, AActor* InParent);
-
-	/** Get cloner direct children in the correct order */
-	void GetOrderedRootActors(TArray<AActor*>& OutActors) const;
-
-	/** Get the root cloner actor (direct child) for a specific actor */
-	AActor* GetRootActor(AActor* InActor) const;
-
-	/** Resets the root baked static mesh to be regenerated later */
-	void InvalidateBakedStaticMesh(AActor* InActor);
-
+#if WITH_EDITOR
 	/** Runs async update to rebuild dirty meshes */
 	void UpdateDirtyMeshesAsync();
+
+	/** Merges all primitive components from a single actor into a dynamic mesh */
+	void UpdateActorDynamicMesh(AActor* InActor);
+
+	/** Merges all actors dynamic meshes into a single static mesh */
+	void UpdateActorStaticMesh(AActor* InRootActor);
+
+	/** Called once static mesh is done building */
+	void OnActorStaticMeshPostBuild(UStaticMesh* InMesh);
+#endif
+
 	void OnDirtyMeshesUpdated(bool bInSuccess);
-
-	/** Merges all primitive components from an actor to dynamic mesh, does not recurse */
-	void UpdateActorBakedDynamicMesh(AActor* InActor);
-
-	/** Merges all baked dynamic meshes from children and self into one static mesh to use as niagara mesh input */
-	void UpdateRootActorBakedStaticMesh(AActor* InRootActor);
-
-	/** Gets all attachment items based on an actor, will recurse */
-	void GetActorAttachmentItems(AActor* InActor, TArray<FCEClonerAttachmentItem*>& OutAttachmentItems);
 
 	/** Update niagara asset static meshes */
 	void UpdateClonerMeshes();
-
-	/** Checks that all root static meshes are valid */
-	bool IsAllMergedMeshesValid() const;
 
 	/** Sets the layout to use for this cloner simulation */
 	void SetClonerActiveLayout(UCEClonerLayoutBase* InLayout);
@@ -365,9 +336,9 @@ protected:
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category=General)
 	FRotator GlobalRotation = FRotator::ZeroRotator;
 
-	/** Interval to update the attachment tree and update the cloner meshes, 0 means each tick */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category=General, AdvancedDisplay, meta=(ClampMin="0"))
-	float TreeUpdateInterval = 0.f;
+	/** Set the tree behavior with attachments */
+	UPROPERTY(EditInstanceOnly, DisplayName="Tree Mode", Category=General, meta=(GetOptions="GetClonerTreeBehaviorNames"))
+	FName TreeBehaviorName = NAME_None;
 
 #if WITH_EDITORONLY_DATA
 	/** Toggle the sprite to visualize and click on this cloner */
@@ -406,12 +377,6 @@ private:
 	bool CheckResourcesReady();
 	bool TickCloner(float InDelta);
 
-	/**
-	* Triggers an update of the attachment tree to detect updated items
-	* If reset is true, clears the attachment tree and rebuilds it otherwise diff update
-	*/
-	void UpdateClonerAttachmentTree(bool bInReset = false);
-
 	/** Called to trigger an update of cloner rendering state tree */
 	void UpdateClonerRenderState();
 
@@ -424,35 +389,15 @@ private:
 	void OnColorChanged();
 	void OnGlobalScaleChanged();
 	void OnGlobalRotationChanged();
+	void OnTreeBehaviorNameChanged();
 	void OnLayoutNameChanged();
 
 #if WITH_EDITOR
 	void OnVisualizerSpriteVisibleChanged();
 #endif
 
-	void BindActorDelegates(AActor* InActor);
-	void UnbindActorDelegates(AActor* InActor) const;
-
-#if WITH_EDITOR
-	void OnActorPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
-	void OnMaterialCompiled(UMaterialInterface* InMaterial);
-
-	/** Called when the render state of a cloned component changes */
-	void OnRenderStateDirty(UActorComponent& InActorComponent);
-#endif
-
-	/** Called when a cloned actor is destroyed */
-	UFUNCTION()
-	void OnActorDestroyed(AActor* InDestroyedActor);
-
-	/** Called when a material has changed in any cloned actors */
-	void OnMaterialChanged(UObject* InObject);
-
-	/** Called when a mesh has changed in any cloned actors */
-	void OnMeshChanged(UStaticMeshComponent*, AActor* InActor);
-
-	/** Called when the transform state of a cloned component changes */
-	void OnComponentTransformed(USceneComponent* InComponent, EUpdateTransformFlags InFlags, ETeleportType InTeleport);
+	void OnTreeItemAttached(AActor* InActor, FCEClonerAttachmentItem& InItem);
+	void OnTreeItemDetached(AActor* InActor, FCEClonerAttachmentItem& InItem);
 
 	template<
 		typename InLayoutClass
@@ -486,20 +431,20 @@ private:
 	UFUNCTION()
 	TArray<FName> GetClonerLayoutNames() const;
 
+	/** Gets all tree implementation names available */
+	UFUNCTION()
+	TArray<FName> GetClonerTreeBehaviorNames() const;
+
 	/** Attachment tree view */
 	UPROPERTY(NonTransactional)
 	FCEClonerAttachmentTree ClonerTree;
 
+	/** Mesh builder to create final meshes that are sent to niagara */
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	FCEMeshBuilder MeshBuilder;
 
-	/** Asset meshes needs update */
-	bool bClonerMeshesDirty = true;
-
 	/** State of the baked dynamic and static mesh creation */
 	std::atomic<bool> bClonerMeshesUpdating = false;
-
-	float TreeUpdateDeltaTime = 0.f;
 
 	bool bNeedsRefresh = false;
 
@@ -510,8 +455,6 @@ private:
 	FTSTicker::FDelegateHandle ClonerTickerHandle;
 
 #if WITH_EDITOR
-	double LastNotificationTime = 0.0;
-
 	/** Used for PECP */
 	static const TCEPropertyChangeDispatcher<UCEClonerComponent> PropertyChangeDispatcher;
 #endif

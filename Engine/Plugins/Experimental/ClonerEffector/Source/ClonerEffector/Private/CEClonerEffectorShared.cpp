@@ -23,44 +23,6 @@
 
 #define LOCTEXT_NAMESPACE "CEClonerEffectorShared"
 
-#if WITH_EDITOR
-bool FCEClonerAttachmentItem::CheckBoundsChanged(bool bInUpdate)
-{
-	bool bChanged = false;
-
-	if (const AActor* Actor = ItemActor.Get())
-	{
-		FBox LocalBox(EForceInit::ForceInit);
-
-		TArray<UPrimitiveComponent*> PrimitiveComponents;
-		Actor->GetComponents(PrimitiveComponents);
-		for (const UPrimitiveComponent* Component : PrimitiveComponents)
-		{
-			if (Component && Component->IsRegistered())
-			{
-				FTransform ComponentToActorTransform = Component->GetComponentTransform().GetRelativeTransform(Actor->GetActorTransform());
-				FBoxSphereBounds ComponentBounds = Component->CalcBounds(ComponentToActorTransform);
-
-				LocalBox += ComponentBounds.GetBox();
-			}
-		}
-
-		const FVector ActorOrigin = LocalBox.GetCenter();
-		const FVector ActorExtent = LocalBox.GetExtent();
-
-		bChanged = !ActorOrigin.Equals(Origin) || !ActorExtent.Equals(Extent);
-
-		if (bInUpdate)
-		{
-			Origin = ActorOrigin;
-			Extent = ActorExtent;
-		}
-	}
-
-	return bChanged;
-}
-#endif
-
 void FCEClonerEffectorChannelData::Write(UNiagaraDataChannelWriter* InWriter) const
 {
 	if (!InWriter)

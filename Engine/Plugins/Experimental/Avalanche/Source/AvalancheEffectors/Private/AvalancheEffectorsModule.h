@@ -4,8 +4,11 @@
 
 #include "Containers/Array.h"
 #include "Modules/ModuleInterface.h"
+#include "Templates/SharedPointerFwd.h"
 
 class AActor;
+class ICEClonerSceneTreeCustomResolver;
+class ULevel;
 
 class FAvalancheEffectorsModule : public IModuleInterface
 {
@@ -16,8 +19,5 @@ public:
 	//~ End IModuleInterface interface
 
 protected:
-	void RegisterCustomActorResolver();
-	void UnregisterCustomActorResolver();
-
-	TArray<AActor*> GetOrderedChildrenActors(const AActor* InParentActor);
+	static TSharedPtr<ICEClonerSceneTreeCustomResolver> CreateSceneTreeResolver(ULevel* InLevel);
 };

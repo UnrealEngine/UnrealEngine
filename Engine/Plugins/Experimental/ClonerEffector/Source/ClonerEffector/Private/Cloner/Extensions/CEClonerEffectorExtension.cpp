@@ -4,6 +4,7 @@
 
 #include "Cloner/CEClonerComponent.h"
 #include "Cloner/Layouts/CEClonerLayoutBase.h"
+#include "Cloner/Logs/CEClonerLogs.h"
 #include "Effector/CEEffectorActor.h"
 #include "Effector/CEEffectorComponent.h"
 #include "NiagaraDataInterfaceArrayInt.h"
@@ -13,8 +14,6 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #endif
-
-DEFINE_LOG_CATEGORY_STATIC(LogCEClonerEffectorExtension, Log, All);
 
 #if WITH_EDITOR
 FName UCEClonerEffectorExtension::GetEffectorActorsWeakName()
@@ -43,7 +42,7 @@ bool UCEClonerEffectorExtension::LinkEffector(AActor* InEffectorActor)
 
 	OnEffectorsChanged();
 
-	UE_LOG(LogCEClonerEffectorExtension, Log, TEXT("%s : Effector %s linked to Cloner"), *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *InEffectorActor->GetActorNameOrLabel());
+	UE_LOG(LogCECloner, Log, TEXT("%s : Effector %s linked to Cloner"), *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *InEffectorActor->GetActorNameOrLabel());
 
 	return true;
 }
@@ -59,7 +58,7 @@ bool UCEClonerEffectorExtension::UnlinkEffector(AActor* InEffectorActor)
 	{
 		OnEffectorsChanged();
 
-		UE_LOG(LogCEClonerEffectorExtension, Log, TEXT("%s : Effector %s unlinked from Cloner"), *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *InEffectorActor->GetActorNameOrLabel());
+		UE_LOG(LogCECloner, Log, TEXT("%s : Effector %s unlinked from Cloner"), *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *InEffectorActor->GetActorNameOrLabel());
 	}
 
 	return true;

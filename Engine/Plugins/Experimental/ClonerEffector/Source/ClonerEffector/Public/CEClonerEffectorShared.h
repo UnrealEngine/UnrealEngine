@@ -196,19 +196,6 @@ enum class ECEClonerEffectorPushDirection : uint8
 	Random
 };
 
-UENUM()
-enum class ECEClonerAttachmentStatus : uint8
-{
-	/** Item should be removed, no longer valid */
-	Invalid,
-	/** Item should be updated, changes detected */
-	Outdated,
-	/** Item is up to date, no changes needed */
-	Updated,
-	/** Item is being updated at the moment */
-	Updating
-};
-
 /** Enumerate all texture channels to sample for constraint */
 UENUM()
 enum class ECEClonerTextureSampleChannel : uint8
@@ -298,115 +285,6 @@ enum class ECEClonerActorVisibility : uint8
 	Game = 1 << 0,
 	Editor = 1 << 1,
 	All = Game | Editor
-};
-
-USTRUCT()
-struct FCEClonerAttachmentItem
-{
-	GENERATED_BODY()
-
-	/** Children attached to this actor, order is not important here as they are combined into one */
-	UPROPERTY()
-	TSet<TWeakObjectPtr<AActor>> ChildrenActors;
-
-	/** Current cloner attached actor represented by this item */
-	UPROPERTY()
-	TWeakObjectPtr<AActor> ItemActor;
-
-	/** Parent of this item actor or null if below cloner */
-	UPROPERTY()
-	TWeakObjectPtr<AActor> ParentActor;
-
-	/** Actual baked mesh for the current actor item,
-		dynamic because it's easier for merging them together and avoid conversions again */
-	UPROPERTY(Transient)
-	TObjectPtr<UDynamicMesh> BakedMesh;
-
-	/** Actual baked materials for the current actor item */
-	UPROPERTY(Transient)
-	TArray<TWeakObjectPtr<UMaterialInterface>> BakedMaterials;
-
-	/** Status of the baked mesh, does it needs to be updated */
-	UPROPERTY()
-	ECEClonerAttachmentStatus MeshStatus = ECEClonerAttachmentStatus::Outdated;
-
-	/** Last actor item transform, used to trigger an update if changed */
-	UPROPERTY()
-	FTransform ActorTransform;
-
-	/** Item is root cloner actor */
-	UPROPERTY()
-	bool bRootItem = false;
-
-	/** Item setup is done (visibility, delegates) once attached/loaded */
-	UPROPERTY(Transient)
-	bool bSetupDone = false;
-
-	/** Status of this attachment item */
-	UPROPERTY(Transient)
-	ECEClonerAttachmentStatus Status = ECEClonerAttachmentStatus::Outdated;
-
-#if WITH_EDITORONLY_DATA
-	/** Cached pivot to detect changes in geometry */
-	UPROPERTY(Transient)
-	FVector Origin;
-
-	/** Cached extent to detect changes in geometry */
-	UPROPERTY(Transient)
-	FVector Extent;
-#endif
-
-	friend uint32 GetTypeHash(const FCEClonerAttachmentItem& InItem)
-	{
-		return GetTypeHash(InItem.ItemActor);
-	}
-
-	bool operator==(const FCEClonerAttachmentItem& InOther) const
-	{
-		return ItemActor.Get() == InOther.ItemActor.Get();
-	}
-
-#if WITH_EDITOR
-	bool CheckBoundsChanged(bool bInUpdate);
-#endif
-};
-
-USTRUCT()
-struct FCEClonerAttachmentTree
-{
-	GENERATED_BODY()
-
-	/** All cloner attached actor items */
-	UPROPERTY()
-	TMap<TWeakObjectPtr<AActor>, FCEClonerAttachmentItem> ItemAttachmentMap;
-
-	/** Actors directly attached to the cloner actor, order is important here */
-	UPROPERTY()
-	TArray<TWeakObjectPtr<AActor>> RootActors;
-
-	/**
-	 * Merged static meshes corresponding to the root actors for niagara,
-	 * result of merging dynamic meshes together
-	 */
-	UPROPERTY()
-	TArray<TObjectPtr<UStaticMesh>> MergedBakedMeshes;
-
-	/** Status of the cloner tree */
-	UPROPERTY(Transient)
-	ECEClonerAttachmentStatus Status = ECEClonerAttachmentStatus::Updated;
-
-	/** Attachment items that are dirty and need an update */
-	UPROPERTY(Transient)
-	TSet<TWeakObjectPtr<AActor>> DirtyItemAttachments;
-
-	void Reset()
-	{
-		ItemAttachmentMap.Reset();
-		RootActors.Reset();
-		MergedBakedMeshes.Reset();
-		DirtyItemAttachments.Reset();
-		Status = ECEClonerAttachmentStatus::Updated;
-	}
 };
 
 USTRUCT()

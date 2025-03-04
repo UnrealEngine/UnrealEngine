@@ -3,11 +3,17 @@
 #pragma once
 
 #include "Cloner/Layouts/CEClonerLayoutBase.h"
+#include "Containers/Map.h"
+#include "Engine/Level.h"
 #include "Subsystems/EngineSubsystem.h"
+#include "Templates/SharedPointerFwd.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "CEClonerSubsystem.generated.h"
 
 class AActor;
+class ICEClonerAttachmentTreeBehavior;
+class ICEClonerSceneTreeCustomResolver;
 class UCEClonerExtensionBase;
 
 UCLASS(MinimalAPI)
@@ -27,6 +33,12 @@ public:
 	static FOnClonerSetEnabled::RegistrationType& OnClonerSetEnabled()
 	{
 		return OnClonerSetEnabledDelegate;
+	}
+
+	DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<ICEClonerSceneTreeCustomResolver>, FOnGetSceneTreeResolver, ULevel* /** Level */)
+	static FOnGetSceneTreeResolver::RegistrationType& OnGetSceneTreeResolver()
+	{
+		return OnGetSceneTreeResolverDelegate;
 	}
 
 	/** Get this subsystem instance */
@@ -52,13 +64,6 @@ public:
 
 	/** Creates a new layout instance for a cloner */
 	UCEClonerLayoutBase* CreateNewLayout(FName InLayoutName, UCEClonerComponent* InCloner);
-
-	DECLARE_DELEGATE_RetVal_OneParam(TArray<AActor*> /** Children */, FOnGetOrderedActors, const AActor* /** InParent */)
-	CLONEREFFECTOR_API void RegisterCustomActorResolver(FOnGetOrderedActors InCustomResolver);
-
-	CLONEREFFECTOR_API void UnregisterCustomActorResolver();
-
-	FOnGetOrderedActors& GetCustomActorResolver();
 
 	CLONEREFFECTOR_API bool RegisterExtensionClass(UClass* InClass);
 
@@ -95,17 +100,41 @@ public:
 	/** Creates a new cloner with actors attached */
 	CLONEREFFECTOR_API AActor* CreateClonerWithActors(UWorld* InWorld, const TSet<AActor*>& InActors, bool bInShouldTransact);
 
+	/** Fires a warning about unset materials used within a cloner */
+	void FireMaterialWarning(const AActor* InClonerActor, const AActor* InContextActor, const TArray<TWeakObjectPtr<UMaterialInterface>>& InUnsetMaterials);
+
+	/** Register an attachment tree behavior */
+	bool RegisterAttachmentTreeBehavior(FName InName, TFunction<TSharedRef<ICEClonerAttachmentTreeBehavior>()>& InCreator);
+
+	/** Unregister an attachment tree behavior */
+	bool UnregisterAttachmentTreeBehavior(FName InName);
+
+	/** Gets all attachment behavior registered */
+	TArray<FName> GetAttachmentTreeBehaviorNames() const;
+
+	/** Creates the specific attachment tree behavior */
+	TSharedPtr<ICEClonerAttachmentTreeBehavior> CreateAttachmentTreeBehavior(FName InName) const;
+
+	/** Finds a custom scene tree resolver for a specific level if available */
+	TSharedPtr<ICEClonerSceneTreeCustomResolver> FindCustomLevelSceneTreeResolver(ULevel* InLevel);
+
 protected:
 	CLONEREFFECTOR_API static FOnSubsystemInitialized OnSubsystemInitializedDelegate;
 
 	/** Delegate to change state of cloners in a world */
 	static FOnClonerSetEnabled OnClonerSetEnabledDelegate;
 
+	CLONEREFFECTOR_API static FOnGetSceneTreeResolver OnGetSceneTreeResolverDelegate;
+
 	//~ Begin USubsystem
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 	//~ End USubsystem
 
 	void ScanForRegistrableClasses();
+
+	void OnLevelCleanup(ULevel* InLevel);
+	void OnWorldCleanup(UWorld* InWorld, bool, bool bInCleanupResources);
 
 	/** Linking name to the layout class */
 	UPROPERTY()
@@ -115,6 +144,13 @@ protected:
 	UPROPERTY()
 	TMap<FName, TSubclassOf<UCEClonerExtensionBase>> ExtensionClasses;
 
+	/** Used to create a cloner tree attachment behavior */
+	TMap<FName, TFunction<TSharedRef<ICEClonerAttachmentTreeBehavior>()>> TreeBehaviorCreators;
+
 	/** Used to gather ordered actors based on parent */
-	FOnGetOrderedActors ActorResolver;
+	TMap<TObjectKey<ULevel>, TSharedRef<ICEClonerSceneTreeCustomResolver>> LevelCustomResolvers;
+
+#if WITH_EDITOR
+	double LastNotificationTime = 0.0;
+#endif
 };

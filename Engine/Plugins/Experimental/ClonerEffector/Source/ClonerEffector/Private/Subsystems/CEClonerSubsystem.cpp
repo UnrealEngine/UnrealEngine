@@ -4,6 +4,8 @@
 
 #include "Cloner/CEClonerActor.h"
 #include "Cloner/CEClonerComponent.h"
+#include "Cloner/Attachments/CEClonerAttachmentTreeBehavior.h"
+#include "Cloner/Attachments/CEClonerSceneTreeCustomResolver.h"
 #include "Cloner/Extensions/CEClonerEffectorExtension.h"
 #include "Cloner/Extensions/CEClonerExtensionBase.h"
 #include "Cloner/Layouts/CEClonerCircleLayout.h"
@@ -16,9 +18,13 @@
 #include "Cloner/Layouts/CEClonerSphereRandomLayout.h"
 #include "Cloner/Layouts/CEClonerSphereUniformLayout.h"
 #include "Cloner/Layouts/CEClonerSplineLayout.h"
+#include "Cloner/Logs/CEClonerLogs.h"
 #include "Engine/Engine.h"
+#include "GameFramework/Actor.h"
+#include "Materials/Material.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectIterator.h"
+#include "Utilities/CEClonerEffectorUtilities.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -27,6 +33,7 @@
 
 UCEClonerSubsystem::FOnSubsystemInitialized UCEClonerSubsystem::OnSubsystemInitializedDelegate;
 UCEClonerSubsystem::FOnClonerSetEnabled UCEClonerSubsystem::OnClonerSetEnabledDelegate;
+UCEClonerSubsystem::FOnGetSceneTreeResolver UCEClonerSubsystem::OnGetSceneTreeResolverDelegate;
 
 #define LOCTEXT_NAMESPACE "CEEffectorSubsystem"
 
@@ -58,7 +65,31 @@ void UCEClonerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// Scan for new layouts
 	ScanForRegistrableClasses();
 
+	// Tree implementation
+	{
+		TFunction<TSharedRef<ICEClonerAttachmentTreeBehavior>()> GroupImplCreator = []()
+		{
+			return MakeShared<FCEClonerAttachmentGroupBehavior>();
+		};
+		RegisterAttachmentTreeBehavior(TEXT("Group"), GroupImplCreator);
+		
+		TFunction<TSharedRef<ICEClonerAttachmentTreeBehavior>()> FlatImplCreator = []()
+		{
+			return MakeShared<FCEClonerAttachmentFlatBehavior>();
+		};
+		RegisterAttachmentTreeBehavior(TEXT("Flat"), FlatImplCreator);
+	}
+
 	OnSubsystemInitializedDelegate.Broadcast();
+
+	FWorldDelegates::OnWorldCleanup.AddUObject(this, &UCEClonerSubsystem::OnWorldCleanup);
+}
+
+void UCEClonerSubsystem::Deinitialize()
+{
+	Super::Deinitialize();
+
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 }
 
 bool UCEClonerSubsystem::RegisterLayoutClass(UClass* InClonerLayoutClass)
@@ -135,21 +166,6 @@ bool UCEClonerSubsystem::IsLayoutClassRegistered(UClass* InClonerLayoutClass)
 	}
 
 	return false;
-}
-
-void UCEClonerSubsystem::RegisterCustomActorResolver(FOnGetOrderedActors InCustomResolver)
-{
-	ActorResolver = InCustomResolver;
-}
-
-void UCEClonerSubsystem::UnregisterCustomActorResolver()
-{
-	ActorResolver = FOnGetOrderedActors();
-}
-
-UCEClonerSubsystem::FOnGetOrderedActors& UCEClonerSubsystem::GetCustomActorResolver()
-{
-	return ActorResolver;
 }
 
 bool UCEClonerSubsystem::RegisterExtensionClass(UClass* InClass)
@@ -437,6 +453,102 @@ AActor* UCEClonerSubsystem::CreateClonerWithActors(UWorld* InWorld, const TSet<A
 	return NewClonerActor;
 }
 
+void UCEClonerSubsystem::FireMaterialWarning(const AActor* InClonerActor, const AActor* InContextActor, const TArray<TWeakObjectPtr<UMaterialInterface>>& InUnsetMaterials)
+{
+	if (!IsValid(InContextActor) || !IsValid(InClonerActor) || InUnsetMaterials.IsEmpty())
+	{
+		return;
+	}
+
+	UE_LOG(LogCECloner, Warning, TEXT("%s : %i unsupported material(s) detected due to missing niagara usage flag (bUsedWithNiagaraMeshParticles) on actor (%s), see logs below"), *InClonerActor->GetActorNameOrLabel(), InUnsetMaterials.Num(), *InContextActor->GetActorNameOrLabel());
+
+	for (const TWeakObjectPtr<UMaterialInterface>& UnsetMaterialWeak : InUnsetMaterials)
+	{
+		if (UMaterialInterface* UnsetMaterial = UnsetMaterialWeak.Get())
+		{
+			UE_LOG(LogCECloner, Warning, TEXT("%s : The following materials (%s) on actor (%s) does not have the usage flag (bUsedWithNiagaraMeshParticles) set to work with the cloner, set the flag and resave the asset to avoid this warning"), *InClonerActor->GetActorNameOrLabel(), *UnsetMaterial->GetMaterial()->GetPathName(), *InContextActor->GetActorNameOrLabel());
+		}
+	}
+
+#if WITH_EDITOR
+	using namespace UE::ClonerEffector::Utilities;
+
+	// Fire warning notification when invalid materials are found and at least 5s has elapsed since last notification
+	constexpr double MinNotificationElapsedTime = 5.0;
+	const double CurrentTime = FApp::GetCurrentTime();
+
+	if (CurrentTime - LastNotificationTime > MinNotificationElapsedTime)
+	{
+		LastNotificationTime = CurrentTime;
+		ShowWarning(FText::Format(GetMaterialWarningText(), InUnsetMaterials.Num()));
+	}
+#endif
+}
+
+bool UCEClonerSubsystem::RegisterAttachmentTreeBehavior(FName InName, TFunction<TSharedRef<ICEClonerAttachmentTreeBehavior>()>& InCreator)
+{
+	if (!TreeBehaviorCreators.Contains(InName))
+	{
+		TreeBehaviorCreators.Add(InName, InCreator);
+		return true;
+	}
+
+	return false;
+}
+
+bool UCEClonerSubsystem::UnregisterAttachmentTreeBehavior(FName InName)
+{
+	return TreeBehaviorCreators.Remove(InName) > 0;
+}
+
+TArray<FName> UCEClonerSubsystem::GetAttachmentTreeBehaviorNames() const
+{
+	TArray<FName> TreeImplNames;
+	TreeBehaviorCreators.GenerateKeyArray(TreeImplNames);
+	return TreeImplNames;
+}
+
+TSharedPtr<ICEClonerAttachmentTreeBehavior> UCEClonerSubsystem::CreateAttachmentTreeBehavior(FName InName) const
+{
+	TSharedPtr<ICEClonerAttachmentTreeBehavior> TreeBehavior = nullptr;
+
+	if (const TFunction<TSharedRef<ICEClonerAttachmentTreeBehavior>()>* BehaviorCreator = TreeBehaviorCreators.Find(InName))
+	{
+		TreeBehavior = (*BehaviorCreator)();
+	}
+
+	return TreeBehavior;
+}
+
+TSharedPtr<ICEClonerSceneTreeCustomResolver> UCEClonerSubsystem::FindCustomLevelSceneTreeResolver(ULevel* InLevel)
+{
+	TSharedPtr<ICEClonerSceneTreeCustomResolver> Resolver = nullptr;
+
+	if (!InLevel)
+	{
+		return Resolver;
+	}
+
+	if (const TSharedRef<ICEClonerSceneTreeCustomResolver>* CachedResolver = LevelCustomResolvers.Find(InLevel))
+	{
+		Resolver = *CachedResolver;
+	}
+
+	if (!Resolver.IsValid() && OnGetSceneTreeResolverDelegate.IsBound())
+	{
+		Resolver = OnGetSceneTreeResolverDelegate.Execute(InLevel);
+
+		if (Resolver.IsValid())
+		{
+			LevelCustomResolvers.Add(InLevel, Resolver.ToSharedRef());
+			InLevel->OnCleanupLevel.AddUObject(this, &UCEClonerSubsystem::OnLevelCleanup, InLevel);
+			Resolver->Activate();
+		}
+	}
+
+	return Resolver;
+}
+
 TSet<FName> UCEClonerSubsystem::GetLayoutNames() const
 {
 	TArray<FName> LayoutNames;
@@ -507,6 +619,27 @@ void UCEClonerSubsystem::ScanForRegistrableClasses()
 		for (UClass* ExtensionClass : DerivedExtensionClasses)
 		{
 			RegisterExtensionClass(ExtensionClass);
+		}
+	}
+}
+
+void UCEClonerSubsystem::OnLevelCleanup(ULevel* InLevel)
+{
+	if (const TSharedRef<ICEClonerSceneTreeCustomResolver>* CustomResolver = LevelCustomResolvers.Find(InLevel))
+	{
+		InLevel->OnCleanupLevel.RemoveAll(this);
+		(*CustomResolver)->Deactivate();
+		LevelCustomResolvers.Remove(InLevel);
+	}
+}
+
+void UCEClonerSubsystem::OnWorldCleanup(UWorld* InWorld, bool, bool bInCleanupResources)
+{
+	if (bInCleanupResources)
+	{
+		for (ULevel* Level : InWorld->GetLevels())
+		{
+			OnLevelCleanup(Level);
 		}
 	}
 }

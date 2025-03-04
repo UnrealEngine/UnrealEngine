@@ -3,8 +3,7 @@
 #include "Cloner/Extensions/CEClonerExtensionBase.h"
 
 #include "Cloner/CEClonerComponent.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogCEClonerExtensionBase, Log, All);
+#include "Cloner/Logs/CEClonerLogs.h"
 
 #if WITH_EDITOR
 FCEExtensionSection UCEClonerExtensionBase::GetExtensionSection() const
@@ -60,7 +59,7 @@ void UCEClonerExtensionBase::ActivateExtension()
 	{
 		bExtensionActive = true;
 		const UCEClonerComponent* ClonerComponent = GetClonerComponentChecked();
-		UE_LOG(LogCEClonerExtensionBase, Verbose, TEXT("%s : Cloner extension activated %s"), *ClonerComponent->GetOwner()->GetActorNameOrLabel(), *GetExtensionName().ToString());
+		UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner extension activated %s"), *ClonerComponent->GetOwner()->GetActorNameOrLabel(), *GetExtensionName().ToString());
 		OnExtensionActivated();
 	}
 }
@@ -71,7 +70,7 @@ void UCEClonerExtensionBase::DeactivateExtension()
 	{
 		bExtensionActive = false;
 		const UCEClonerComponent* ClonerComponent = GetClonerComponentChecked();
-		UE_LOG(LogCEClonerExtensionBase, Verbose, TEXT("%s : Cloner extension deactivated %s"), *ClonerComponent->GetOwner()->GetActorNameOrLabel(), *GetExtensionName().ToString());
+		UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner extension deactivated %s"), *ClonerComponent->GetOwner()->GetActorNameOrLabel(), *GetExtensionName().ToString());
 		OnExtensionDeactivated();
 	}
 }
