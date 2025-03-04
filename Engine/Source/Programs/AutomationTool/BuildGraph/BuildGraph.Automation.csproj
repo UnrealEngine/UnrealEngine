@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="..\..\Shared\UnrealEngine.Automation.csproj.props" />
+  <Import Project="..\..\Shared\UnrealEngine.csproj.props" />
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -14,7 +14,8 @@
     <WarningsNotAsErrors>612,618</WarningsNotAsErrors>
     <OutputPath>..\..\..\..\Binaries\DotNET\AutomationTool\AutomationScripts\BuildGraph</OutputPath>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <DebugType>portable</DebugType>
+    <DebugType>pdbonly</DebugType>
+    <DebugType Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows)))' == 'true' And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">portable</DebugType>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Development|AnyCPU' ">
@@ -28,6 +29,7 @@
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
     <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Analyze|AnyCPU'">
     <DocumentationFile></DocumentationFile>
@@ -38,31 +40,24 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="fastJSON">
-      <HintPath>$(EngineDir)\Binaries\ThirdParty\fastJSON\netstandard2.0\fastJSON.dll</HintPath>
-      <Private>false</Private>
+      <HintPath>..\..\..\..\Binaries\ThirdParty\fastJSON\netstandard2.0\fastJSON.dll</HintPath>
     </Reference>
     <Reference Include="Ionic.Zip.Reduced">
-      <HintPath>$(EngineDir)\Binaries\DotNET\Ionic.Zip.Reduced.dll</HintPath>
-      <Private>false</Private>
+      <HintPath>..\..\..\..\Binaries\DotNET\Ionic.Zip.Reduced.dll</HintPath>
+      <Private>False</Private>
     </Reference>
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="$(EngineDir)\Source\Programs\Shared\MetaData.cs">
+    <Compile Include="..\..\Shared\MetaData.cs">
       <Link>Properties\MetaData.cs</Link>
     </Compile>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.BuildGraph\EpicGames.BuildGraph.csproj" />
-    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.Build\EpicGames.Build.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.Horde\EpicGames.Horde.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.IoHash\EpicGames.IoHash.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.Oodle\EpicGames.Oodle.csproj" PrivateAssets="all" Private="false"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.Serialization\EpicGames.Serialization.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.ProjectStore\EpicGames.ProjectStore.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\AutomationTool\AutomationUtils\AutomationUtils.Automation.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
+    <ProjectReference Include="..\..\Shared\EpicGames.BuildGraph\EpicGames.BuildGraph.csproj" />
+    <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="All"><Private>false</Private></ProjectReference>
+    <ProjectReference Include="..\..\Shared\EpicGames.ProjectStore\EpicGames.ProjectStore.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="All"><Private>false</Private></ProjectReference>
+    <ProjectReference Include="..\AutomationUtils\AutomationUtils.Automation.csproj" PrivateAssets="All"><Private>false</Private></ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />

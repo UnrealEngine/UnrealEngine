@@ -1,5 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="..\..\Shared\UnrealEngine.Automation.csproj.props" />
+  <Import Project="..\..\Shared\UnrealEngine.csproj.props" />
   
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -14,7 +14,7 @@
     <WarningsNotAsErrors>612,618</WarningsNotAsErrors>
     <OutputPath>..\..\..\..\Binaries\DotNET\AutomationTool\AutomationScripts\CookedEditor</OutputPath>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <DebugType>portable</DebugType>
+    <DebugType>pdbonly</DebugType>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Development|AnyCPU' ">
     <DefineConstants>$(DefineConstants);TRACE</DefineConstants>
@@ -27,21 +27,21 @@
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
     <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(EngineDir)\Source\Programs\Shared\MetaData.cs">
+    <Compile Include="..\..\Shared\MetaData.cs">
       <Link>Properties\MetaData.cs</Link>
     </Compile>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\AutomationTool\AutomationUtils\AutomationUtils.Automation.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\AutomationTool\Linux\Linux.Automation.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\AutomationTool\Apple\Apple.Automation.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\AutomationTool\Mac\Mac.Automation.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\AutomationTool\Scripts\AutomationScripts.Automation.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
-    <ProjectReference Include="$(EngineDir)\Source\Programs\AutomationTool\Win\Win.Automation.csproj" PrivateAssets="all"><Private>false</Private></ProjectReference>
+    <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="All"><Private>false</Private></ProjectReference>
+    <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="All"><Private>false</Private></ProjectReference>
+    <ProjectReference Include="..\AutomationUtils\AutomationUtils.Automation.csproj" PrivateAssets="All"><Private>false</Private></ProjectReference>
+    <ProjectReference Include="..\Linux\Linux.Automation.csproj" />
+    <ProjectReference Include="..\Mac\Mac.Automation.csproj" />
+    <ProjectReference Include="..\Scripts\AutomationScripts.Automation.csproj" />
+    <ProjectReference Include="..\Win\Win.Automation.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
