@@ -230,6 +230,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	FHLSLPrinter Printer;
 	FString PixelAttributesHLSL;
 	FString WorldPositionOffsetHLSL;
+	FString EvaluateNormalMaterialAttributeHLSL;
 	FString EvaluateOtherMaterialAttributesHLSL;
 
 	void GeneratePixelAttributesHLSL()
@@ -253,23 +254,33 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 	}
 	
-	FString GenerateStageHLSL(MIR::EStage Stage)
+	void GenerateVertexStageHLSL()
+	{
+		BeginStage(MIR::Stage_Vertex);
+
+		LowerBlock(Module->GetRootBlock(MIR::Stage_Vertex));
+
+		WorldPositionOffsetHLSL = MoveTemp(Printer.Buffer);
+	}
+	
+	void GenerateFragmentStageHLSL()
+	{
+		BeginStage(MIR::Stage_Fragment);
+
+		LowerBlock(Module->GetRootBlock(CurrentStage));
+
+		Printer << TEXT("PixelMaterialInputs.FrontMaterial = GetInitialisedSubstrateData()") << EndOfStatement;
+		Printer << TEXT("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
+
+		EvaluateOtherMaterialAttributesHLSL = MoveTemp(Printer.Buffer);
+	}
+
+	void BeginStage(MIR::EStage Stage)
 	{
 		Printer = {};
 		Printer.Tabs = 1;
 		Printer << Indentation;
-
 		CurrentStage = Stage;
-
-		LowerBlock(Module->GetRootBlock(CurrentStage));
-
-		if (Stage == MIR::Stage_Fragment)
-		{
-			Printer << TEXT("PixelMaterialInputs.FrontMaterial = GetInitialisedSubstrateData()") << EndOfStatement;
-			Printer << TEXT("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
-		}
-
-		return MoveTemp(Printer.Buffer);
 	}
 	
 	ENoOp LowerBlock(const MIR::FBlock& Block)
@@ -305,6 +316,14 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			else
 			{
 				Printer << EndOfStatement;
+			}
+
+			// Store the code needed to evaluate the normal in a separate chunk than the other material attributes
+			// since this needs to be emitted before the others in the material template.
+			const MIR::FSetMaterialOutput* SetMaterialOutput = MIR::As<MIR::FSetMaterialOutput>(Instr);
+			if (SetMaterialOutput && SetMaterialOutput->Property == MP_Normal) 
+			{
+				EvaluateNormalMaterialAttributeHLSL = MoveTemp(Printer.Buffer);
 			}
         }
 
@@ -780,8 +799,15 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		};
 
 		Params.Add(TEXT("pixel_material_inputs"), MoveTemp(PixelAttributesHLSL));
-		Params.Add(TEXT("calc_pixel_material_inputs_initial_calculations"), EvaluateOtherMaterialAttributesHLSL);
-		Params.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_initial"), MoveTemp(EvaluateOtherMaterialAttributesHLSL));
+
+		// "Normal" is treated in a special way because the rest of the attributes may lead back to reading it.
+		// Therefore, in the way MaterialTemplate.ush is structured, it needs to be evaluated before other attributes.
+		Params.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_normal"), EvaluateNormalMaterialAttributeHLSL);
+		Params.Add(TEXT("calc_pixel_material_inputs_normal"), EvaluateNormalMaterialAttributeHLSL);
+
+		// Then the other other attributes.
+		Params.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), EvaluateOtherMaterialAttributesHLSL);
+		Params.Add(TEXT("calc_pixel_material_inputs_other_inputs"), EvaluateOtherMaterialAttributesHLSL);
 		
 		// MaterialAttributes
 		TArray<FGuid> OrderedVisibleAttributes = FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList();
@@ -992,8 +1018,8 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutParameters, FS
 
 	FTranslator Translator{ *this };
 	Translator.GeneratePixelAttributesHLSL();
-	Translator.WorldPositionOffsetHLSL = Translator.GenerateStageHLSL(MIR::Stage_Vertex);
-	Translator.EvaluateOtherMaterialAttributesHLSL = Translator.GenerateStageHLSL(MIR::Stage_Fragment);
+	Translator.GenerateVertexStageHLSL();
+	Translator.GenerateFragmentStageHLSL();
 	Translator.GenerateTemplateStringParameters(OutParameters);
 	Translator.GetShaderCompilerEnvironment(OutEnvironment);
 }

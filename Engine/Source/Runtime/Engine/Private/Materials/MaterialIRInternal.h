@@ -19,7 +19,7 @@ namespace MIR::Internal {
 bool IsMaterialPropertyEnabled(EMaterialProperty InProperty);
 
 //
-bool NextMaterialAttributeInput(UMaterial* BaseMaterial, int32& PropertyIndex, FMaterialInputDescription& Input);
+bool NextMaterialAttributeInput(UMaterial* BaseMaterial, int32& PropertyIndex);
 
 //
 FValue* CreateMaterialAttributeDefaultValue(FEmitter& Emitter, const UMaterial* Material, EMaterialProperty Property);

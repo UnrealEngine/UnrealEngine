@@ -14,40 +14,39 @@ bool IsMaterialPropertyEnabled(EMaterialProperty InProperty)
 {
 	switch (InProperty)
 	{
-	case MP_Normal:
-	case MP_Tangent:
-	case MP_EmissiveColor:
-	case MP_Opacity:
-	case MP_OpacityMask:
-	case MP_BaseColor:
-	case MP_Metallic:
-	case MP_Specular:
-	case MP_Roughness:
-	case MP_Anisotropy:
-	case MP_AmbientOcclusion:
-	case MP_Refraction:
-	case MP_PixelDepthOffset:
-	case MP_SubsurfaceColor:
-	case MP_ShadingModel:
-	case MP_SurfaceThickness:
-	case MP_FrontMaterial:
-	case MP_Displacement:
-	case MP_WorldPositionOffset:
-		return true;
-	default:
-		return false;
+		case MP_Normal:
+		case MP_Tangent:
+		case MP_EmissiveColor:
+		case MP_Opacity:
+		case MP_OpacityMask:
+		case MP_BaseColor:
+		case MP_Metallic:
+		case MP_Specular:
+		case MP_Roughness:
+		case MP_Anisotropy:
+		case MP_AmbientOcclusion:
+		case MP_Refraction:
+		case MP_PixelDepthOffset:
+		case MP_SubsurfaceColor:
+		case MP_ShadingModel:
+		case MP_SurfaceThickness:
+		case MP_FrontMaterial:
+		case MP_Displacement:
+		case MP_WorldPositionOffset:
+			return true;
+		default:
+			return false;
 	}
 }
 
-bool NextMaterialAttributeInput(UMaterial* BaseMaterial, int32& PropertyIndex, FMaterialInputDescription& Input)
+bool NextMaterialAttributeInput(UMaterial* BaseMaterial, int32& PropertyIndex)
 {
 	for (; PropertyIndex < MP_MAX; ++PropertyIndex)
 	{
 		EMaterialProperty Property = (EMaterialProperty)PropertyIndex;
 		if (MIR::Internal::IsMaterialPropertyEnabled(Property) 
 			&& Property != MP_SubsurfaceColor
-			&& Property != MP_FrontMaterial
-			&& BaseMaterial->GetExpressionInputDescription(Property, Input))
+			&& Property != MP_FrontMaterial)
 		{
 			return true;
 		}

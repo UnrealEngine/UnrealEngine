@@ -82,26 +82,39 @@ struct FMaterialIRModuleBuilderImpl
 
 	void Step_GenerateOutputInstructions()
 	{
-		// Prepare the array of FSetMaterialOutputInstr outputs from the material attributes inputs.
-		FMaterialInputDescription Input;
-		for (int32 Index = 0; MIR::Internal::NextMaterialAttributeInput(Builder->Material, Index, Input); ++Index)
+		// The normal input is read back from the value set in the material attribute.
+		// For this reason, the normal attribute is evaluated and set first, ensuring that
+		// other inputs can read its value.
+		PrepareSingleMaterialAttribute(MP_Normal);
+
+		// Then prepare all the other material attributes.
+		for (int32 Index = 0; MIR::Internal::NextMaterialAttributeInput(Builder->Material, Index); ++Index)
 		{
-			EMaterialProperty Property = (EMaterialProperty)Index;
+			if (Index != MP_Normal)
+			{
+				PrepareSingleMaterialAttribute((EMaterialProperty)Index);
+			}
+		}
+	}
 
-			MIR::FSetMaterialOutput* Output = Emitter->EmitSetMaterialOutput(Property, nullptr);
+	void PrepareSingleMaterialAttribute(EMaterialProperty Property)
+	{
+		FMaterialInputDescription Input;
+		Builder->Material->GetExpressionInputDescription(Property, Input);
 
-			if (Input.bUseConstant)
-			{
-				Output->Arg = Emitter->EmitConstantFromShaderValue(Input.ConstantValue);
-			}
-			else if (!Input.Input->IsConnected())
-			{
-				Output->Arg = MIR::Internal::CreateMaterialAttributeDefaultValue(*Emitter, Builder->Material, Property);
-			}
-			else
-			{
-				AnalysisContextStack.Last().ExpressionStack.Add(Input.Input->Expression);
-			}
+		MIR::FSetMaterialOutput* Output = Emitter->EmitSetMaterialOutput(Property, nullptr);
+
+		if (Input.bUseConstant)
+		{
+			Output->Arg = Emitter->EmitConstantFromShaderValue(Input.ConstantValue);
+		}
+		else if (!Input.Input->IsConnected())
+		{
+			Output->Arg = MIR::Internal::CreateMaterialAttributeDefaultValue(*Emitter, Builder->Material, Property);
+		}
+		else
+		{
+			AnalysisContextStack.Last().ExpressionStack.Add(Input.Input->Expression);
 		}
 	}
 
@@ -273,7 +286,7 @@ struct FMaterialIRModuleBuilderImpl
 			// Get the function output type.
 			MIR::FTypePtr OutputType = MIR::FType::FromMaterialValueType((EMaterialValueType)FunctionOutput.ExpressionOutput->GetOutputType(0));
 
-			// Cast the value to the expected output type. This may fail (value will be null). 
+			// Cast the value to the expected output type. This may fail (value will be poison). 
 			Value = Emitter->EmitConstruct(OutputType, Value);
 
 			// And flow it to the relative function *call* output in the parent context.
