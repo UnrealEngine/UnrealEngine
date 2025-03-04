@@ -246,6 +246,8 @@ void UMovieSceneAnimNextTargetSystem::AddReferencedObjects(UObject* InThis, FRef
 {
 	UMovieSceneAnimNextTargetSystem* This = static_cast<UMovieSceneAnimNextTargetSystem*>(InThis);
 
+	Super::AddReferencedObjects(InThis, Collector);
+
 	for (const FMovieSceneAnimNextTargetData& TargetData : This->CurrentTargets)
 	{
 		if (TargetData.InjectionRequestHandle)
