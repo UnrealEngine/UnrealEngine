@@ -875,8 +875,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "In streaming downloading http r
 		FPlatformProcess::Sleep(0.001f);
 	}
 	CHECK(*UserInstance->TotalBytesReceived < 60 * 1024 * 1024);
-	CHECK(UserInstance.GetSharedReferenceCount() == 1);
 	HttpRequest->CancelRequest();
+	CHECK(UserInstance.GetSharedReferenceCount() == 1);
 	UserInstance.Reset();
 }
 
