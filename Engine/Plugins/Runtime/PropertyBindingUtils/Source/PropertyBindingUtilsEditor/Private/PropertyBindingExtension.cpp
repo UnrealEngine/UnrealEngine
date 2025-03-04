@@ -1191,14 +1191,6 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 		return;
 	}
 
-	if (const FProperty* Property = InPropertyHandle->GetProperty())
-	{
-		if (!UE::PropertyBinding::IsPropertyBindable(*Property))
-		{
-			return;
-		}
-	}
-
 	using namespace UE::PropertyBinding;
 
 	IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
