@@ -195,7 +195,6 @@ namespace HordeServer.Devices
 		[HttpPut]
 		[Authorize]
 		[Route("/api/v2/devices/{deviceId}")]
-		[ProducesResponseType(typeof(List<GetDeviceResponse>), 200)]
 		public async Task<ActionResult> UpdateDeviceAsync(string deviceId, [FromBody] UpdateDeviceRequest update, CancellationToken cancellationToken = default)
 		{
 			IUser? internalUser = await _userCollection.GetUserAsync(User, cancellationToken);
