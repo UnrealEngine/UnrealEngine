@@ -42,6 +42,13 @@ namespace UE::PixelStreaming2
 		DECLARE_MULTICAST_DELEGATE(FOnFrameCaptured);
 		FOnFrameCaptured OnFrameCaptured;
 
+		/**
+		 * Each time the frame capturer is created. This could be triggered by a multitude of situations such as cvar changes, frame 
+		 * resizes, etc
+		 */
+		DECLARE_MULTICAST_DELEGATE(FOnFrameCapturerCreated);
+		FOnFrameCapturerCreated OnFrameCapturerCreated;
+
 	protected:
 		FVideoCapturer(TSharedPtr<FVideoProducer> VideoProducer);
 

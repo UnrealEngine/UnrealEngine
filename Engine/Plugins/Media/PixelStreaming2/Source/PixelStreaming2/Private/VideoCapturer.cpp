@@ -140,6 +140,8 @@ namespace UE::PixelStreaming2
 
 	TSharedPtr<FPixelCaptureCapturer> FVideoCapturer::CreateCapturer(int32 FinalFormat, float FinalScale)
 	{
+		OnFrameCapturerCreated.Broadcast();
+		
 		if (LastFrameType == PixelCaptureBufferFormat::FORMAT_RHI)
 		{
 			switch (FinalFormat)

@@ -97,6 +97,7 @@ namespace UE::PixelStreaming2
 		void RemoveSession(bool bDisconnect);
 		void RemoveRoom();
 		void OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats);
+		void OnFrameCapturerCreated();
 		void OnUIInteraction(FMemoryReader Ar);
 		void OnSendMessage(FString MessageName, FMemoryReader Ar);
 

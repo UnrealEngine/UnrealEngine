@@ -86,7 +86,7 @@ namespace UE::PixelStreaming2
 		if (const FPeerStats* SinglePeerStats = PeerStats.Find(PlayerId))
 		{
 			const TMap<FName, FStatGroup>& StatGroups = SinglePeerStats->GetStatGroups();
-			TArray<FName>			 StatCategories;
+			TArray<FName>				   StatCategories;
 			StatGroups.GetKeys(StatCategories);
 
 			// Stat groups contain a name as well as additional info like track index and ssrc
@@ -218,6 +218,12 @@ namespace UE::PixelStreaming2
 		{
 			FireStatChanged(FString(TEXT("Application")), Stat.StatName, Stat.StatValue);
 		}
+	}
+
+	void FStats::RemoveAllApplicationStats()
+	{
+		FScopeLock Lock(&ApplicationStatsCS);
+		ApplicationStats.Empty();
 	}
 
 	void FStats::FireStatChanged(const FString& PlayerId, FName StatName, float StatValue)
@@ -647,8 +653,6 @@ namespace UE::PixelStreaming2
 		const double TimeCPU = AddTimeStat(FrameMetadata.CaptureProcessCPUTime, FString::Printf(TEXT("%s Layer %d Frame Capture CPU Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
 		const double TimeGPUDelay = AddTimeStat(FrameMetadata.CaptureProcessGPUDelay, FString::Printf(TEXT("%s Layer %d Frame Capture GPU Delay Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
 		const double TimeGPU = AddTimeStat(FrameMetadata.CaptureProcessGPUTime, FString::Printf(TEXT("%s Layer %d Frame Capture GPU Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
-		const double TimeEncode = AddTimeDeltaStat(FrameMetadata.LastEncodeEndTime, FrameMetadata.LastEncodeStartTime, FString::Printf(TEXT("%s Layer %d Frame Encode Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
-		const double TimePacketize = AddTimeDeltaStat(FrameMetadata.LastPacketizationEndTime, FrameMetadata.LastPacketizationStartTime, FString::Printf(TEXT("%s Layer %d Frame Packetization Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
 
 		const FStatData UseData{ FName(*FString::Printf(TEXT("%s Layer %d Frame Uses"), *FrameMetadata.ProcessName, FrameMetadata.Layer)), static_cast<double>(FrameMetadata.UseCount), 0, false };
 		StoreApplicationStat(UseData);
@@ -658,8 +662,6 @@ namespace UE::PixelStreaming2
 		GraphValue(*FString::Printf(TEXT("%d CPU Time"), FrameMetadata.Layer), StaticCast<float>(TimeCPU), Samples, 0.0f, 30.0f);
 		GraphValue(*FString::Printf(TEXT("%d GPU Delay Time"), FrameMetadata.Layer), StaticCast<float>(TimeGPUDelay), Samples, 0.0f, 30.0f);
 		GraphValue(*FString::Printf(TEXT("%d GPU Time"), FrameMetadata.Layer), StaticCast<float>(TimeGPU), Samples, 0.0f, 30.0f);
-		GraphValue(*FString::Printf(TEXT("%d Encode Time"), FrameMetadata.Layer), StaticCast<float>(TimeEncode), Samples, 0.0f, 10.0f);
-		GraphValue(*FString::Printf(TEXT("%d Packetization Time"), FrameMetadata.Layer), StaticCast<float>(TimePacketize), Samples, 0.0f, 10.0f);
 		GraphValue(*FString::Printf(TEXT("%d Frame Uses"), FrameMetadata.Layer), StaticCast<float>(FrameMetadata.UseCount), Samples, 0.0f, 10.0f);
 	}
 

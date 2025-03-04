@@ -94,6 +94,7 @@ namespace UE::PixelStreaming2
 		void RemoveAllPeerStats();
 		void StorePeerStat(const FString& PlayerId, FName StatCategory, FStatData Stat);
 		void StoreApplicationStat(FStatData PeerStat);
+		void RemoveAllApplicationStats();
 		void Tick(float DeltaTime);
 
 		bool  OnToggleStats(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream);
