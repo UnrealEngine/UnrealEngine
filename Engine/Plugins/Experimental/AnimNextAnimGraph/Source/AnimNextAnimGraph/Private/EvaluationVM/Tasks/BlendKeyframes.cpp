@@ -82,8 +82,10 @@ void FAnimNextBlendTwoKeyframesTask::Execute(UE::AnimNext::FEvaluationVM& VM) co
 		}
 
 		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
-		{
-			UE::Anim::Attributes::BlendAttributes({ KeyframeA->Attributes, KeyframeB->Attributes }, { WeightOfPoseA, WeightOfPoseB }, { 0, 1 }, KeyframeB->Attributes);
+		{			
+			UE::Anim::FStackAttributeContainer OutputAttributes;
+			UE::Anim::Attributes::BlendAttributes({ KeyframeA->Attributes, KeyframeB->Attributes }, { WeightOfPoseA, WeightOfPoseB }, { 0, 1 }, OutputAttributes);			
+			KeyframeB->Attributes.MoveFrom(OutputAttributes);
 		}
 
 		VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeB));
