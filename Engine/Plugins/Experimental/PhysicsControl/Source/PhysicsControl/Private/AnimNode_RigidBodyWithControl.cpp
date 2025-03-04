@@ -165,7 +165,7 @@ FAnimNode_RigidBodyWithControl::FAnimNode_RigidBodyWithControl()
 	, AnimPhysicsMinDeltaTime(0.0f)
 	, bSimulateAnimPhysicsAfterReset(false)
 	, SkelMeshCompWeakPtr()
-	, PhysicsSimulation(nullptr)
+	, Simulation(nullptr)
 	, SolverSettings()
 	, SolverIterations()
 	, SimulationTask()
@@ -421,7 +421,7 @@ void FAnimNode_RigidBodyWithControl::RunPhysicsSimulation(float DeltaSeconds, co
 	const int32 MaxSteps = RBANWithControl_MaxSubSteps;
 	const float MaxDeltaSeconds = 1.f / 30.f;
 
-	PhysicsSimulation->Simulate_AssumesLocked(DeltaSeconds, MaxDeltaSeconds, MaxSteps, SimSpaceGravity);
+	Simulation->Simulate_AssumesLocked(DeltaSeconds, MaxDeltaSeconds, MaxSteps, SimSpaceGravity);
 	bSimulationStarted = true;
 }
 
@@ -439,8 +439,8 @@ void FAnimNode_RigidBodyWithControl::DestroyPhysicsSimulation()
 {
 	ClothColliders.Reset();
 	FlushDeferredSimulationTask();
-	delete PhysicsSimulation;
-	PhysicsSimulation = nullptr;
+	delete Simulation;
+	Simulation = nullptr;
 	CurrentConstraintProfile = FName();
 }
 
@@ -487,7 +487,7 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 	const float DeltaSeconds = AccumulatedDeltaTime;
 	AccumulatedDeltaTime = 0.f;
 
-	if (bEnabled && PhysicsSimulation)	
+	if (bEnabled && Simulation)	
 	{
 		FlushDeferredSimulationTask();
 
@@ -804,14 +804,14 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 			UpdateWorldObjects(SpaceTransform, SimulationSpaceLinearVelocity, SimulationSpaceAngularVelocity, DeltaSeconds);
 			UpdateClothColliderObjects(SpaceTransform);
 
-			PhysicsSimulation->UpdateSimulationSpace(
+			Simulation->UpdateSimulationSpace(
 				SpaceTransform, SimulationSpaceLinearVelocity, SimulationSpaceAngularVelocity,
 				SimulationSpaceLinearAcceleration, SimulationSpaceAngularAcceleration);
 
-			PhysicsSimulation->SetSimulationSpaceSettings(
+			Simulation->SetSimulationSpaceSettings(
 				(SimSpaceSettingsToUse->WorldAlpha > 0.0f), SimSpaceSettingsToUse->DampingAlpha, SimSpaceSettingsToUse->ExternalLinearDragV);
 
-			PhysicsSimulation->SetSolverSettings(
+			Simulation->SetSolverSettings(
 				SolverSettings.FixedTimeStep,
 				SolverSettings.CullDistance,
 				SolverSettings.MaxDepenetrationVelocity,
@@ -829,7 +829,7 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 			// Draw here even if the simulation is deferred since we want the shapes drawn relative to the current transform
 			if (bRBANWithControl_DebugDraw)
 			{
-				PhysicsSimulation->DebugDraw();
+				Simulation->DebugDraw();
 			}
 		}
 		
@@ -993,14 +993,14 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 	bEnabled = PhysicsAssetToUse && SkeletalMeshComp->GetAllowRigidBodyAnimNode() && CVarEnableRigidBodyNodeWithControl.GetValueOnAnyThread() != 0;
 	if(bEnabled)
 	{
-		PhysicsSimulation = new ImmediatePhysics::FSimulation();
+		Simulation = new ImmediatePhysics::FSimulation();
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
-		PhysicsSimulation->GetChaosVDContextData().Id = FChaosVDRuntimeModule::Get().GenerateUniqueID();
-		PhysicsSimulation->GetChaosVDContextData().Type = static_cast<int32>(EChaosVDContextType::Solver);
+		Simulation->GetChaosVDContextData().Id = FChaosVDRuntimeModule::Get().GenerateUniqueID();
+		Simulation->GetChaosVDContextData().Type = static_cast<int32>(EChaosVDContextType::Solver);
 #endif
 
-		PhysicsSimulation->SetRewindVelocities(true);
+		Simulation->SetRewindVelocities(true);
 
 		const int32 NumBodies = PhysicsAssetToUse->SkeletalBodySetups.Num();
 		BodyNameToIndexMap.Reset();
@@ -1080,7 +1080,7 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 				// as kinematic prevents them being subsequently made dynamic.
 				bool bSimulated = (BodySetup->PhysicsType == EPhysicsType::PhysType_Simulated);
 				ImmediatePhysics::EActorType ActorType = ImmediatePhysics::EActorType::DynamicActor;
-				ImmediatePhysics::FActorHandle* ActorHandle = PhysicsSimulation->CreateActor(
+				ImmediatePhysics::FActorHandle* ActorHandle = Simulation->CreateActor(
 					ActorType, BodyInstance, BodyInstance->GetUnrealWorldTransform());
 				if (ActorHandle)
 				{
@@ -1095,7 +1095,7 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 						// before making it kinematic, otherwise we end up with particles that are
 						// disabled, but still simulate.
 						ActorHandle->SetEnabled(true);
-						PhysicsSimulation->SetIsKinematic(ActorHandle, true);
+						Simulation->SetIsKinematic(ActorHandle, true);
 					}
 
 					ActorHandle->SetName(BodySetup->BoneName);
@@ -1163,7 +1163,7 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 					if (bMakeKinematicConstraints || (Body1Handle->IsSimulated() || Body2Handle->IsSimulated()))
 					{
 						ImmediatePhysics::FJointHandle* JointHandle =
-							PhysicsSimulation->CreateJoint(CI, Body1Handle, Body2Handle);
+							Simulation->CreateJoint(CI, Body1Handle, Body2Handle);
 
 						// Record the joint handle under the child bone (i.e. more leaf-ward bone),
 						// since each bone may have multiple children, but only one parent.
@@ -1243,13 +1243,13 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 			}
 		}
 
-		PhysicsSimulation->SetIgnoreCollisionPairTable(IgnorePairs);
-		PhysicsSimulation->SetIgnoreCollisionActors(IgnoreCollisionActors);
+		Simulation->SetIgnoreCollisionPairTable(IgnorePairs);
+		Simulation->SetIgnoreCollisionActors(IgnoreCollisionActors);
 
 		CollectClothColliderObjects(SkeletalMeshComp);
 
 		SolverSettings = PhysicsAssetToUse->SolverSettings;
-		PhysicsSimulation->SetSolverSettings(
+		Simulation->SetSolverSettings(
 			SolverSettings.FixedTimeStep,
 			SolverSettings.CullDistance,
 			SolverSettings.MaxDepenetrationVelocity,
@@ -1475,7 +1475,7 @@ void FAnimNode_RigidBodyWithControl::PreUpdate(const UAnimInstance* InAnimInstan
 			// Store game time for use in parallel evaluation. This may be the totol time (inc pauses) or the time the game has been unpaused.
 			WorldTimeSeconds = (float) (SKC->PrimaryComponentTick.bTickEvenWhenPaused ? World->UnpausedTimeSeconds : World->TimeSeconds);
 
-			if (PhysicsSimulation && bEnableWorldGeometry)
+			if (Simulation && bEnableWorldGeometry)
 			{ 
 				// @todo: this logic can be simplified now. We used to run PurgeExpiredWorldObjects and CollectWorldObjects
 				// in UpdateAnimation, but we can't access the world actor's geometry there
@@ -1554,7 +1554,7 @@ void FAnimNode_RigidBodyWithControl::UpdateInternal(const FAnimationUpdateContex
 
 void FAnimNode_RigidBodyWithControl::CollectClothColliderObjects(const USkeletalMeshComponent* SkeletalMeshComp)
 {
-	if (bUseExternalClothCollision && bRBANWithControl_IncludeClothColliders && SkeletalMeshComp && PhysicsSimulation)
+	if (bUseExternalClothCollision && bRBANWithControl_IncludeClothColliders && SkeletalMeshComp && Simulation)
 	{
 		const TArray<FClothCollisionSource>& SkeletalMeshClothCollisionSources = SkeletalMeshComp->GetClothCollisionSources();
 		
@@ -1572,8 +1572,8 @@ void FAnimNode_RigidBodyWithControl::CollectClothColliderObjects(const USkeletal
 				{
 					FBodyInstance* const BodyInstance = BodyInstances[BodyInstanceIndex];
 
-					ImmediatePhysics::FActorHandle* const ActorHandle = PhysicsSimulation->CreateActor(ImmediatePhysics::EActorType::KinematicActor, BodyInstance, BodyInstance->GetUnrealWorldTransform());
-					PhysicsSimulation->AddToCollidingPairs(ActorHandle); // <-allow collision between this actor and all dynamic actors.
+					ImmediatePhysics::FActorHandle* const ActorHandle = Simulation->CreateActor(ImmediatePhysics::EActorType::KinematicActor, BodyInstance, BodyInstance->GetUnrealWorldTransform());
+					Simulation->AddToCollidingPairs(ActorHandle); // <-allow collision between this actor and all dynamic actors.
 					ClothColliders.Add(FClothCollider(ActorHandle, SourceComponent, BodyInstance->InstanceBoneIndex));
 
 					// Terminate the instance.
@@ -1596,7 +1596,7 @@ void FAnimNode_RigidBodyWithControl::RemoveClothColliderObjects()
 {
 	for (const FClothCollider& ClothCollider : ClothColliders)
 	{
-		PhysicsSimulation->DestroyActor(ClothCollider.ActorHandle);
+		Simulation->DestroyActor(ClothCollider.ActorHandle);
 	}
 	
 	ClothColliders.Reset();
@@ -1677,10 +1677,10 @@ void FAnimNode_RigidBodyWithControl::CollectWorldObjects()
 						FTransform TM = OverlapComp->GetComponentTransform();
 						// Create a kinematic actor. Not using Static as world-static objects may
 						// move in the simulation's frame of reference. Note that TM may be in the wrong space here
-						ImmediatePhysics::FActorHandle* ActorHandle = PhysicsSimulation->CreateActor(
+						ImmediatePhysics::FActorHandle* ActorHandle = Simulation->CreateActor(
 							ImmediatePhysics::EActorType::KinematicActor, &OverlapComp->BodyInstance, TM);
 						ActorHandle->SetName(FName(OverlapComp->GetName()));
-						PhysicsSimulation->AddToCollidingPairs(ActorHandle);
+						Simulation->AddToCollidingPairs(ActorHandle);
 						ComponentsInSim.Add(OverlapComp, FWorldObject(ActorHandle, ComponentsInSimTick));
 						// We need this: 
 						// OverlapComp->BodyInstance.bUpdateKinematicFromSimulation = true;
@@ -1724,7 +1724,7 @@ void FAnimNode_RigidBodyWithControl::PurgeExpiredWorldObjects()
 
 		if (WorldObject.bExpired)
 		{
-			PhysicsSimulation->DestroyActor(WorldObject.ActorHandle);
+			Simulation->DestroyActor(WorldObject.ActorHandle);
 			WorldObject.ActorHandle = nullptr;
 
 			PurgedEntries.Add(WorldEntry.Key);
@@ -1947,9 +1947,9 @@ void FAnimNode_RigidBodyWithControl::InitializeBoneReferences(const FBoneContain
 		// We'll have to initialize their transform.
 		bCheckForBodyTransformInit = true;
 
-		if (PhysicsSimulation)
+		if (Simulation)
 		{
-			PhysicsSimulation->SetNumActiveBodies(NumSimulatedBodies, SimulatedBodyIndices);
+			Simulation->SetNumActiveBodies(NumSimulatedBodies, SimulatedBodyIndices);
 		}
 
 		// We're switching to a new LOD, this invalidates our captured poses.

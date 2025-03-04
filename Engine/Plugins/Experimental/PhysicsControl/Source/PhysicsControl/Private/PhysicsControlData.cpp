@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PhysicsControlData.h"
+#include "Physics/ImmediatePhysics/ImmediatePhysicsActorHandle.h"
 
 #define SET_SPARSE_DATA(NAME) NAME = SparseData.bEnable##NAME ? SparseData.NAME : NAME
 
@@ -36,6 +37,15 @@ bool FPhysicsControlAndBodyModifierCreationDatas::operator==(const FPhysicsContr
 	return false;
 }
 
+//======================================================================================================================
+FVector FPhysicsControlData::GetControlPoint(const ImmediatePhysics::FActorHandle* ChildActorHandle) const
+{
+	if (bUseCustomControlPoint)
+	{
+		return CustomControlPoint;
+	}
+	return ChildActorHandle->GetLocalCoMLocation();
+}
 
 //======================================================================================================================
 FPhysicsControlData Interpolate(

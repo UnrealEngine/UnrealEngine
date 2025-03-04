@@ -6,6 +6,7 @@
 #include "Components/ActorComponent.h"
 #include "Components/MeshComponent.h"
 #include "EngineDefines.h"
+#include "Physics/ImmediatePhysics/ImmediatePhysicsDeclares.h"
 #include "PhysicsControlData.generated.h"
 
 /**
@@ -692,6 +693,9 @@ struct PHYSICSCONTROL_API FPhysicsControlData
 	/** If true then the control will only affect the child object, not the parent */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	bool bOnlyControlChildObject;
+
+	/** Returns the control point, which may be custom or automatic (centre of mass) */
+	FVector GetControlPoint(const ImmediatePhysics::FActorHandle* ChildActorHandle) const;
 };
 
 /**
@@ -814,6 +818,19 @@ struct PHYSICSCONTROL_API FPhysicsControlMultiplier
 		, AngularExtraDampingMultiplier(1.0)
 		, MaxTorqueMultiplier(1.0)
 	{
+	}
+
+	friend FArchive& operator<<(FArchive& Ar, FPhysicsControlMultiplier& Data)
+	{
+		Ar << Data.LinearStrengthMultiplier;
+		Ar << Data.LinearDampingRatioMultiplier;
+		Ar << Data.LinearExtraDampingMultiplier;
+		Ar << Data.MaxForceMultiplier;
+		Ar << Data.AngularStrengthMultiplier;
+		Ar << Data.AngularDampingRatioMultiplier;
+		Ar << Data.AngularExtraDampingMultiplier;
+		Ar << Data.MaxTorqueMultiplier;
+		return Ar;
 	}
 
 	bool operator==(const FPhysicsControlMultiplier& other) const = default;

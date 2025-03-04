@@ -60,6 +60,21 @@ PHYSICSCONTROL_API void UpdateBodyFromModifierData(
 	const FPhysicsControlModifierData& ModifierData,
 	const FVector& SimSpaceGravity);
 
+PHYSICSCONTROL_API bool UpdateDriveSpringDamperSettings(
+	ImmediatePhysics::FJointHandle* JointHandle,
+	const Chaos::FPBDJointSettings& Settings,
+	const FPhysicsControlData& Data,
+	const FPhysicsControlMultiplier& Multiplier);
+
+// Creates a physics joint in the form that's useful for controls.
+PHYSICSCONTROL_API ImmediatePhysics::FJointHandle* CreatePhysicsJoint(
+	ImmediatePhysics::FSimulation*  Simulation,
+	ImmediatePhysics::FActorHandle* ChildActorHandle,
+	ImmediatePhysics::FActorHandle* ParentActorHandle);
+
+PHYSICSCONTROL_API void SetPhysicsJointEnabled(
+	ImmediatePhysics::FJointHandle* const JointHandle, const bool bIsEnabled);
+
 /**
  * Controller that simulates physics based on the physics asset of the skeletal mesh component
  */
@@ -94,7 +109,7 @@ struct PHYSICSCONTROL_API FAnimNode_RigidBodyWithControl : public FAnimNode_Skel
 	virtual void AddImpulseAtLocation(FVector Impulse, FVector Location, FName BoneName = NAME_None);
 
 	// TEMP: Exposed for use in PhAT as a quick way to get drag handles working with Chaos
-	virtual ImmediatePhysics::FSimulation* GetSimulation() { return PhysicsSimulation; }
+	virtual ImmediatePhysics::FSimulation* GetSimulation() { return Simulation; }
 
 	/**
 	 * Set the override physics asset. This will automatically trigger a physics re-init if the 
@@ -571,7 +586,7 @@ private:
 	/** This should only be used for removing the delegate during termination. Do NOT use this for any per frame work */
 	TWeakObjectPtr<USkeletalMeshComponent> SkelMeshCompWeakPtr;
 
-	ImmediatePhysics::FSimulation* PhysicsSimulation;
+	ImmediatePhysics::FSimulation* Simulation;
 	FPhysicsAssetSolverSettings SolverSettings;
 	FSolverIterations SolverIterations;	// to be deprecated
 

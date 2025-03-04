@@ -31,7 +31,9 @@ FRigUnit_AddPhysicsControl_Execute()
 						Hierarchy->FindComponent(ControlComponentKey)))
 					{
 						Component->ParentBodyComponentKey = ParentBodyComponentKey;
+						Component->ChildBodyComponentKey = ChildBodyComponentKey;
 						Component->ControlData = ControlData;
+						Component->ControlMultiplier = ControlMultiplier;
 						Component->ControlTarget = ControlTarget;
 					}
 				}
@@ -43,3 +45,46 @@ FRigUnit_AddPhysicsControl_Execute()
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AddPhysicsControl can only be used during Setup"));
 	}
 }
+
+//======================================================================================================================
+FRigUnit_HierarchySetControlData_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlData = ControlData;
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetControlTarget_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlTarget = ControlTarget;
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetControlMultiplier_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlMultiplier = ControlMultiplier;
+		}
+	}
+}
+

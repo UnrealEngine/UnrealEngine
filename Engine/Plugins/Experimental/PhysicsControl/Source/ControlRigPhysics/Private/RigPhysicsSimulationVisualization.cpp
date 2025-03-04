@@ -305,6 +305,9 @@ void FRigPhysicsSimulation::Draw(
 	const FRigPhysicsVisualizationSettings& VisualizationSettings,
 	const UWorld*                           DebugWorld) const
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_Draw);
+
 #if CHAOS_DEBUG_DRAW
 	// Danny TODO enable/disable chaos debug draw with a cvar or flag
 	if (DebugWorld && DebugWorld->GetPhysicsScene() && DebugWorld->GetPhysicsScene()->GetDebugDrawScene())
@@ -324,9 +327,9 @@ void FRigPhysicsSimulation::Draw(
 	// component space.
 	const FTransform SpaceTransform = ConvertSimSpaceTransformToComponentSpace(SolverSettings, FTransform());
 
-	for (const ImmediatePhysics::FActorHandle* ActorHandle : AdditionalActorHandles)
+	if (CollisionActorHandle)
 	{
-		DrawActor(DI, VisualizationSettings, SpaceTransform, *ActorHandle);
+		DrawActor(DI, VisualizationSettings, SpaceTransform, *CollisionActorHandle);
 	}
 
 	for (const TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
