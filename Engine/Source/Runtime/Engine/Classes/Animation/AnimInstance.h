@@ -1711,6 +1711,9 @@ public:
 	/** Dispatch AnimEvents (AnimNotifies, Montage Events) queued during UpdateAnimation() */
 	ENGINE_API void DispatchQueuedAnimEvents();
 
+	/** Clear AnimEvents (AnimNotifies, Montage Events) queued. Note this is mainly needed for very specific scenarios where our notify queue is populated more than once per tick, avoid calling it if not needed. */
+	ENGINE_API void ClearQueuedAnimEvents(bool bShouldUpdateActiveAnimNotifiesSinceLastTick);
+	
 #if WITH_EDITOR
 	// Helper function to handle reinstancing in editor
 	ENGINE_API virtual void HandleObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);

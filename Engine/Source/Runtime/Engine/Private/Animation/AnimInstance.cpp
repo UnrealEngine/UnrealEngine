@@ -552,7 +552,7 @@ void UAnimInstance::UpdateAnimation(float DeltaSeconds, bool bNeedsValidRootMoti
 				A side effect of this, is that we're stopping all state notifies in the graph, until ticking resumes.
 				This should be fine. But if it is ever a problem, we should keep two versions of them. One for montages and one for the graph.
 			*/
-			NotifyQueue.Reset(GetSkelMeshComponent());
+			ClearQueuedAnimEvents(true);
 
 			/** 
 				Reset UpdateCounter(), this will force Update to occur if Eval is triggered without an Update.
@@ -674,9 +674,8 @@ void UAnimInstance::PreUpdateAnimation(float DeltaSeconds)
 
 	bNeedsUpdate = true;
 
-	GetProxyOnGameThread<FAnimInstanceProxy>().UpdateActiveAnimNotifiesSinceLastTick(NotifyQueue);
-	
-	NotifyQueue.Reset(GetSkelMeshComponent());
+	ClearQueuedAnimEvents(true);
+
 	RootMotionBlendQueue.Reset();
 
 	GetProxyOnGameThread<FAnimInstanceProxy>().PreUpdate(this, DeltaSeconds);
@@ -803,6 +802,24 @@ void UAnimInstance::DispatchQueuedAnimEvents()
 			}
 		}
 	}
+}
+
+void UAnimInstance::ClearQueuedAnimEvents(bool bShouldUpdateActiveAnimNotifiesSinceLastTick)
+{
+	FAnimInstanceProxy& Proxy = GetProxyOnGameThread<FAnimInstanceProxy>();
+	
+	if (bShouldUpdateActiveAnimNotifiesSinceLastTick)
+	{
+		// Before clearing notify queue we need to ensure we record the notifies that where triggered last tick.
+		Proxy.UpdateActiveAnimNotifiesSinceLastTick(NotifyQueue);
+	}
+	else
+	{
+		// In the case this function is manually called multiple times a tick, we need to ensure we keep track of previous anim notifies properly.
+		Proxy.ActiveAnimNotifiesSinceLastTick.Append(NotifyQueue.AnimNotifies);
+	}
+	
+	NotifyQueue.Reset(GetSkelMeshComponent());
 }
 
 void UAnimInstance::ParallelUpdateAnimation()

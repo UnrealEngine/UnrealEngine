@@ -10464,13 +10464,18 @@ void UCharacterMovementComponent::MoveAutonomous
 		
 		if (CharacterMovementCVars::EnableQueuedAnimEventsOnServer)
 		{
-			if (const UAnimInstance* AnimInstance = OwnerMesh->GetAnimInstance())
+			if (UAnimInstance* AnimInstance = OwnerMesh->GetAnimInstance())
 			{
 				if (OwnerMesh->VisibilityBasedAnimTickOption <= EVisibilityBasedAnimTickOption::AlwaysTickPose && AnimInstance->NeedsUpdate())
 				{
 					// If we are doing a full graph update on the server but its doing a parallel update,
-					// trigger events right away since these are notifies queued from the montage update and we could be receiving multiple ServerMoves per frame.
+					// trigger events right away since these are notifies queued from the montage update, and we could be receiving multiple ServerMoves per frame.
 					OwnerMesh->ConditionallyDispatchQueuedAnimEvents();
+
+					// We need to manually clear the anim notify queue (since normally its only is cleared in PreUpdateAnimation()) otherwise if animation ticks, the notifies queued from the ServerMove would fire twice.
+					AnimInstance->ClearQueuedAnimEvents(false);
+
+					// When animation ticks, we want its queued events to be triggered.
 					OwnerMesh->AllowQueuedAnimEventsNextDispatch();
 				}
 			}
