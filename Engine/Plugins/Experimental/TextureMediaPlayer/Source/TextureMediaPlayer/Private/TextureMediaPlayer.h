@@ -82,7 +82,6 @@ public:
 	bool Open(const FString& Url, const IMediaOptions* Options, const FMediaPlayerOptions* PlayerOptions) override;
 	bool Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& Archive, const FString& OriginalUrl, const IMediaOptions* Options) override;
 	void TickInput(FTimespan DeltaTime, FTimespan Timecode) override;
-	void SetLastAudioRenderedSampleTime(FTimespan SampleTime) override;
 	bool FlushOnSeekStarted() const override
 	{
 		return true;
@@ -97,11 +96,11 @@ public:
 	FTimespan GetTime() const override;
 
 	// ITextureMediaPlayer interface
-	virtual void OnFrame(const TArray<uint8>& TextureBuffer, FIntPoint Size) override; // TODO (aidan.possemiers) 
+	virtual void OnFrame(const TArray<uint8>& TextureBuffer, FIntPoint Size) override; // TODO (aidan.possemiers)
 #if PLATFORM_WINDOWS
 	virtual void OnFrame(FTextureRHIRef TextureRHIRef, TRefCountPtr<ID3D12Fence> D3DFence, uint64 FenceValue) override;
 #else
-	virtual void OnFrame(FTextureRHIRef TextureRHIRef, FGPUFenceRHIRef Fence, uint64 FenceValue) override { unimplemented(); }; // TODO (aidan.possemiers) 
+	virtual void OnFrame(FTextureRHIRef TextureRHIRef, FGPUFenceRHIRef Fence, uint64 FenceValue) override { unimplemented(); }; // TODO (aidan.possemiers)
 #endif // PLATFORM_WINDOWS
 
 private:

@@ -1119,9 +1119,3 @@ bool FElectraPlayerPlugin::SetVideoTrackFrameRate(int32 TrackIndex, int32 Format
 {
 	return false;
 }
-
-
-void FElectraPlayerPlugin::SetLastAudioRenderedSampleTime(FTimespan SampleTime)
-{
-	// No-op.
-}

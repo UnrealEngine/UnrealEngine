@@ -98,7 +98,6 @@ public:
 	bool Open(const FString& Url, const IMediaOptions* Options, const FMediaPlayerOptions* PlayerOptions) override;
 	bool Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& Archive, const FString& OriginalUrl, const IMediaOptions* Options) override;
 	void TickInput(FTimespan DeltaTime, FTimespan Timecode) override;
-	void SetLastAudioRenderedSampleTime(FTimespan SampleTime) override;
 
 	FVariant GetMediaInfo(FName InInfoName) const override;
 

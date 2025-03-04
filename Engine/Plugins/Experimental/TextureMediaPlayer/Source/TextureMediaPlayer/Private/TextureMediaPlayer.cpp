@@ -165,15 +165,6 @@ void FTextureMediaPlayer::Close()
 
 //-----------------------------------------------------------------------------
 /**
- *	TODO: This would be a better clock. This is the actual time of the audio renderer.
- */
-void FTextureMediaPlayer::SetLastAudioRenderedSampleTime(FTimespan SampleTime)
-{
-	// No-op.
-}
-
-//-----------------------------------------------------------------------------
-/**
  *	Tick the player from the game thread
  */
 void FTextureMediaPlayer::TickInput(FTimespan DeltaTime, FTimespan Timecode)
@@ -187,7 +178,7 @@ void FTextureMediaPlayer::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 	}
 
 	// Handle state changes as we receive frames.
-	if (State != EMediaState::Error)	
+	if (State != EMediaState::Error)
 	{
 		// Has a new frame arrived?
 		if (MostRecentFrameCount != CurrentFrameCount)
@@ -435,7 +426,7 @@ void FTextureMediaPlayer::OnFrame(const TArray<uint8>& TextureBuffer, FIntPoint 
 		// Ownership of the decoded frame is thereby transfered to the texture sample.
 		TextureSample->Initialize(VideoDecoderOutput);
 		++MostRecentFrameCount;
-		MediaSamples->AddVideo(TextureSample);		
+		MediaSamples->AddVideo(TextureSample);
 	}
 }
 
@@ -448,7 +439,7 @@ void FTextureMediaPlayer::OnFrame(FTextureRHIRef TextureRHIRef, TRefCountPtr<ID3
 		int32 Width = SizeXYZ.X;
 		int32 SampleHeight = SizeXYZ.Y;
 		int32 Height = (SampleHeight * 2) / 3;
-		
+
 		FVideoDecoderOutputPtr NewVideoDecoderOutput = MakeShared<TextureMediaPlayerVideoDecoderOutput, ESPMode::ThreadSafe>();
 		TextureMediaPlayerVideoDecoderOutput* VideoDecoderOutput = static_cast<TextureMediaPlayerVideoDecoderOutput*>(NewVideoDecoderOutput.Get());
 
