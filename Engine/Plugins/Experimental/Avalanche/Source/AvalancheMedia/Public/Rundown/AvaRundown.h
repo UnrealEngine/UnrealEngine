@@ -335,6 +335,7 @@ public:
 #if WITH_EDITOR
 	virtual void PreEditUndo() override;
 	virtual void PostEditUndo() override;
+	virtual void OnCookEvent(UE::Cook::ECookEvent InCookEvent, UE::Cook::FCookEventContext& InCookContext) override;
 #endif
 	//~ End UObject Interface
 

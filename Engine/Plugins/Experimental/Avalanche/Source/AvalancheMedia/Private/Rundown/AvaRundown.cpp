@@ -17,6 +17,7 @@
 #include "Rundown/Transition/AvaRundownPageTransitionBuilder.h"
 
 #if WITH_EDITOR
+#include "Cooker/CookEvents.h"
 #include "Editor.h"
 #endif
 
@@ -124,6 +125,20 @@ namespace UE::AvaMedia::Rundown::Private
 		for (FAvaRundownPage& Page : InPages)
 		{
 			Page.PostLoad();
+		}
+	}
+
+	/**
+	 * Collect the referenced asset paths from page RC values.
+	 */
+	void CollectReferencedAssetPaths(const TArray<FAvaRundownPage>& InPages, TSet<FSoftObjectPath>& OutReferencedPaths)
+	{
+		for (const FAvaRundownPage& Page : InPages)
+		{
+			// Collect asset package references from values
+			const FAvaPlayableRemoteControlValues& Values = Page.GetRemoteControlValues();
+			FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values.EntityValues, OutReferencedPaths);
+			FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values.ControllerValues, OutReferencedPaths);
 		}
 	}
 }
@@ -234,6 +249,37 @@ void UAvaRundown::PostEditUndo()
 		PreUndoBackup.Reset();
 	}
 }
+
+void UAvaRundown::OnCookEvent(UE::Cook::ECookEvent InCookEvent, UE::Cook::FCookEventContext& InCookContext)
+{
+	Super::OnCookEvent(InCookEvent, InCookContext);
+
+	if (InCookEvent == UE::Cook::ECookEvent::PlatformCookDependencies)
+	{
+		TSet<FSoftObjectPath> ReferencedPaths;
+		UE::AvaMedia::Rundown::Private::CollectReferencedAssetPaths(TemplatePages.Pages, ReferencedPaths);
+		UE::AvaMedia::Rundown::Private::CollectReferencedAssetPaths(InstancedPages.Pages, ReferencedPaths);
+
+		TSet<FName> ReferencedPackages;
+		Algo::Transform(ReferencedPaths, ReferencedPackages, [](const FSoftObjectPath& InPath){ return InPath.GetLongPackageFName(); });
+		
+		// Let the referenced packages be picked up by StormSync.
+		for (const FName PackageName : ReferencedPackages)
+		{
+			InCookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(PackageName));
+		}
+
+		if (InCookContext.IsCooking())
+		{
+			// Seems to be necessary for references to be picked up when cooking.
+			for (const FSoftObjectPath& ObjectPath : ReferencedPaths)
+			{
+				InCookContext.AddRuntimeDependency(ObjectPath);
+			}
+		}
+	}
+}
+
 #endif
 
 bool UAvaRundown::IsEmpty() const

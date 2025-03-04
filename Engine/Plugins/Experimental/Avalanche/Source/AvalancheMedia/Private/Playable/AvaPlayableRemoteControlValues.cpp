@@ -3,10 +3,14 @@
 #include "Playable/AvaPlayableRemoteControlValues.h"
 
 #include "AvaMediaSerializationUtils.h"
+#include "Dom/JsonObject.h"
+#include "Misc/PackageName.h"
 #include "Playable/AvaPlayableRemoteControl.h"
 #include "Playable/AvaPlayableRemoteControlValuesPrivate.h"
 #include "RCVirtualProperty.h"
 #include "Serialization/CustomVersion.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 namespace UE::AvaPlayableRemoteControlValues::Private
 {
@@ -130,6 +134,46 @@ namespace UE::AvaPlayableRemoteControlValues::Private
 	EAvaPlayableRemoteControlChanges ToRemoteControlChanges(bool bInModified, EAvaPlayableRemoteControlChanges InModifiedChanges)
 	{
 		return bInModified ? InModifiedChanges : EAvaPlayableRemoteControlChanges::None;
+	}
+
+	void CollectReferencedAssetPaths(const TSharedPtr<FJsonValue>& InJsonValue, TSet<FSoftObjectPath>& OutReferencedPaths)
+	{
+		if (!InJsonValue.IsValid())
+		{
+			return;
+		}
+
+		switch (InJsonValue->Type)
+		{
+		case EJson::String:
+			{
+				// See if that is a valid package or asset path.
+				const FString ValueAsString = InJsonValue->AsString();
+				if ((FPackageName::IsValidTextForLongPackageName(ValueAsString) || FPackageName::IsValidObjectPath(ValueAsString))
+					&& FPackageName::DoesPackageExist(ValueAsString))
+				{
+					OutReferencedPaths.Add(FSoftObjectPath(*ValueAsString));
+				}
+			}
+			break;
+		case EJson::Array:
+			for(const TSharedPtr<FJsonValue>& JsonValue : InJsonValue->AsArray())
+			{
+				CollectReferencedAssetPaths(JsonValue, OutReferencedPaths);
+			}
+			break;
+		case EJson::Object:
+			if (const TSharedPtr<FJsonObject>& JsonObject = InJsonValue->AsObject())
+			{
+				for (const TPair<FString, TSharedPtr<FJsonValue>>& JsonValue : JsonObject->Values)
+				{
+					CollectReferencedAssetPaths(JsonValue.Value, OutReferencedPaths);
+				}
+			}
+			break;
+		default:
+			break;	// don't care about number and bool.
+		}
 	}
 }
 
@@ -441,4 +485,25 @@ const FAvaPlayableRemoteControlValues& FAvaPlayableRemoteControlValues::GetDefau
 {
 	const static FAvaPlayableRemoteControlValues Empty;
 	return Empty;
+}
+
+void FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(const TMap<FGuid, FAvaPlayableRemoteControlValue>& InValues,TSet<FSoftObjectPath>& OutReferencedPaths)
+{
+	// Try to extract a package reference from the value
+	for (const TPair<FGuid, FAvaPlayableRemoteControlValue>& Value : InValues)
+	{
+		TSharedPtr<FJsonObject> ValueObject;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Value.Value.Value), ValueObject) || !ValueObject.IsValid())
+		{
+			UE_LOG(LogAvaPlayableRemoteControl, Warning, TEXT("CollectReferencedPaths: Unable to parse json '%s'"), *Value.Value.Value);
+			continue;
+		}
+
+		// For now, we don't care about the field name.
+		// Just trying to find values that could possibly be an existing asset reference.
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& JsonValue : ValueObject->Values)
+		{
+			UE::AvaPlayableRemoteControlValues::Private::CollectReferencedAssetPaths(JsonValue.Value, OutReferencedPaths);
+		}
+	}
 }

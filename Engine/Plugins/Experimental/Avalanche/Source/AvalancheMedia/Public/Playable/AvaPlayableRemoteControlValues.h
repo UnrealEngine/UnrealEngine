@@ -193,4 +193,9 @@ struct AVALANCHEMEDIA_API FAvaPlayableRemoteControlValues
 	static bool HasIdCollisions(const TMap<FGuid, FAvaPlayableRemoteControlValue>& InValues, const TMap<FGuid, FAvaPlayableRemoteControlValue>& InOtherValues);
 	
 	static const FAvaPlayableRemoteControlValues& GetDefaultEmpty();
+
+	/**
+	 * Collect the referenced asset paths from the given values.
+	 */
+	static void CollectReferencedAssetPaths(const TMap<FGuid, FAvaPlayableRemoteControlValue>& InValues,TSet<FSoftObjectPath>& OutReferencedPaths);
 };
