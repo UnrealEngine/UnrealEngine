@@ -13,11 +13,26 @@
 
 #include "PCGComputeGraphElement.generated.h"
 
+UENUM()
+enum class EPCGComputeGraphExecutionPhase : uint8
+{
+	None,
+	GetComputeGraph,
+	InitializeDataBinding,
+	PreExecuteReadbacks,
+	PrepareForExecute,
+	ValidateComputeGraphCompilation,
+	ScheduleComputeGraph,
+	WaitForExecutionComplete,
+};
+
 struct FPCGComputeGraphContext : public FPCGContext
 {
 public:
 	virtual bool IsComputeContext() const override { return true; }
 	virtual ~FPCGComputeGraphContext();
+
+	bool HasPendingAsyncOperations() const;
 
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
@@ -34,21 +49,11 @@ public:
 	/** Whether the compute graph instance has been initialized (data providers created, etc). */
 	bool bComputeGraphInstanceInitialized = false;
 
-	/** Graph enqueued (scheduled for execution by GPU). */
-	bool bGraphEnqueued = false;
-
 	/** Graph was enqueued but was invalid for some reason and the work could not be submitted. */
 	bool bGraphSubmitFailed = false;
 
 	/** Graph executed successfully. */
 	bool bExecutionSuccess = false;
-
-	/** Whether all required primitive proxies have been created. */
-	bool bPrimitiveProxiesValidated = false;
-
-	bool bDataProvidersReadbacksComplete = false;
-
-	bool bDataProvidersReady = false;
 
 	/** Data providers with buffers that are passed to downstream tasks. The buffer will be created on the render thread, and then passed
 	* back to main thread, upon which a reference is taken to the buffer and the provider is removed from this set to signal completion.
@@ -56,6 +61,8 @@ public:
 	TSet<TObjectPtr<UComputeDataProvider>> ProvidersWithBufferExports;
 
 	TSet<TObjectPtr<UComputeDataProvider>> ProvidersWithReadbacks;
+
+	EPCGComputeGraphExecutionPhase ExecutionSubPhase = EPCGComputeGraphExecutionPhase::GetComputeGraph;
 };
 
 /** Executes a CF graph. Created by the compiler when collapsing GPU nodes rather than by a settings/node. */
