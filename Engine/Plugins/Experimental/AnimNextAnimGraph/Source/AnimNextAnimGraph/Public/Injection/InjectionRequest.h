@@ -194,6 +194,8 @@ namespace UE::AnimNext
 		// Returns whether or not this request was interrupted (by Stop or by another request)
 		ANIMNEXTANIMGRAPH_API bool WasInterrupted() const;
 
+		ANIMNEXTANIMGRAPH_API void ExternalAddReferencedObjects(FReferenceCollector& Collector);
+
 	private:
 		// Sends this request to the specified host and it will attempt to play with the requested arguments
 		bool Inject(FInjectionRequestArgs&& InRequestArgs, FInjectionLifetimeEvents&& InLifetimeEvents, UObject* InHost, FModuleHandle InHandle);

@@ -242,6 +242,19 @@ UMovieSceneAnimNextTargetSystem::UMovieSceneAnimNextTargetSystem(const FObjectIn
 	}
 }
 
+void UMovieSceneAnimNextTargetSystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	UMovieSceneAnimNextTargetSystem* This = static_cast<UMovieSceneAnimNextTargetSystem*>(InThis);
+
+	for (const FMovieSceneAnimNextTargetData& TargetData : This->CurrentTargets)
+	{
+		if (TargetData.InjectionRequestHandle)
+		{
+			TargetData.InjectionRequestHandle->ExternalAddReferencedObjects(Collector);
+		}
+	}
+}
+
 void UMovieSceneAnimNextTargetSystem::OnUnlink()
 {
 	// Clean up system data

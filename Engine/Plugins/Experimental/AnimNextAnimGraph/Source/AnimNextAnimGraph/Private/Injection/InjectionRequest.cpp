@@ -241,6 +241,11 @@ namespace UE::AnimNext
 		TimelineState = NewTimelineState;
 	}
 
+	void FInjectionRequest::ExternalAddReferencedObjects(FReferenceCollector& Collector)
+	{
+		AddReferencedObjects(Collector);
+	}
+
 	void FInjectionRequest::AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		Collector.AddPropertyReferencesWithStructARO(FInjectionRequestArgs::StaticStruct(), &RequestArgs);

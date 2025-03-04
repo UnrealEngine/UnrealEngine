@@ -67,6 +67,8 @@ public:
 
 	UMovieSceneAnimNextTargetSystem(const FObjectInitializer& ObjInit);
 
+	MOVIESCENEANIMMIXER_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
 	void OnUnlink() override;
 
 	TArray<FMovieSceneAnimNextTargetData> CurrentTargets;
