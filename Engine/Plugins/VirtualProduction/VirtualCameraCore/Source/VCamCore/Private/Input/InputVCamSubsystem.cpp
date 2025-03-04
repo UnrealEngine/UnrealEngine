@@ -155,13 +155,30 @@ void UInputVCamSubsystem::OnUpdate(float DeltaTime)
 	PlayerInput->ProcessInputStack(InputStack, DeltaTime, false);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UInputVCamSubsystem::InputKey(const FInputKeyParams& Params)
+{
+	FInputKeyEventArgs NewArgs(
+		/*Viewport*/ nullptr,
+		Params.InputDevice,
+		Params.Key,
+		/*Delta*/Params.Delta.X,
+		Params.DeltaTime,
+		Params.NumSamples,
+		/*timestamp*/ FPlatformTime::Cycles64());
+
+	NewArgs.Event = Params.Event;
+
+	return InputKey(NewArgs);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool UInputVCamSubsystem::InputKey(const FInputKeyEventArgs& Params)
 {
 	// UVCamComponent::Update causes UInputVCamSubsystem::OnUpdate to be called.
 	// If CanUpdate tells us that won't be called, no input should be enqueued.
 	// If it was, then the next time an Update occurs, there would be an "explosion" of processed, accumulated, outdated inputs.
-	return GetVCamComponent()->CanUpdate()
-		&& PlayerInput->InputKey(Params);
+	return GetVCamComponent()->CanUpdate() && PlayerInput->InputKey(Params);
 }
 
 void UInputVCamSubsystem::PushInputComponent(UInputComponent* InInputComponent)

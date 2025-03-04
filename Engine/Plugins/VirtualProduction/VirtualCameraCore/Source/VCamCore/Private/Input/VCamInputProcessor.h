@@ -7,7 +7,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UInputVCamSubsystem;
-struct FInputKeyParams;
+struct FInputKeyEventArgs;
 
 namespace UE::VCamCore
 {
@@ -54,7 +54,7 @@ namespace UE::VCamCore
 		void ProcessAccumulatedPointerInput(float DeltaTime);
 	
 		/** Tells the Enhanced Input Editor subsystem about the given key event */
-		bool InputKeyToSubsystem(const FInputKeyParams& Params);
+		bool InputKeyToSubsystem(const FInputKeyEventArgs& Params);
 	};
 }
 

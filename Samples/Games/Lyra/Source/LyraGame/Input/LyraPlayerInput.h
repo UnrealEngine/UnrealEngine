@@ -24,10 +24,10 @@ public:
 
 protected:
 	//~ Begin UEnhancedPlayerInput Interface
-	virtual bool InputKey(const FInputKeyParams& Params) override;
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	//~ End of UEnhancedPlayerInput interface
 
-	void ProcessInputEventForLatencyMarker(const FInputKeyParams& Params);
+	void ProcessInputEventForLatencyMarker(const FInputKeyEventArgs& Params);
 	void BindToLatencyMarkerSettingChange();
 	void UnbindLatencyMarkerSettingChangeListener();
 	void HandleLatencyMarkerSettingChanged();

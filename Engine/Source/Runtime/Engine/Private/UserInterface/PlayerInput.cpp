@@ -161,8 +161,9 @@ void UPlayerInput::FlushPressedKeys()
 			for (int32 KeyIndex = 0; KeyIndex < PressedKeys.Num(); KeyIndex++)
 			{
 				FKey& Key = PressedKeys[KeyIndex];
-				FInputKeyParams Params(Key, IE_Released, 0.0);
-				Params.NumSamples = 1;
+				
+				FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.0f, 1);
+
 				InputKey(Params);
 			}
 		}
@@ -224,7 +225,7 @@ void UPlayerInput::FlushPressedActionBindingKeys(FName ActionName)
 		//go through all the keys, releasing them
 		for (const FKey& Key : AssociatedPressedKeys)
 		{
-			InputKey(FInputKeyParams(Key, IE_Released, 0.0));
+			InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.0f));
 		}
 
 		UWorld* World = GetWorld();
@@ -246,18 +247,39 @@ void UPlayerInput::FlushPressedActionBindingKeys(FName ActionName)
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UPlayerInput::InputKey(const FInputKeyParams& Params)
 {
-	UE_LOG(LogPlayerInput, VeryVerbose, TEXT("[%hs] Frame: %ld %s (outer: %s) received input : Key: %s Value: %s Event:  %s"),
+	if (Params.Delta.Y != 0.0 || Params.Delta.Z != 0.0)
+	{
+		UE_LOG(LogPlayerInput, Warning, TEXT("Call to the deprecated version of UPlayerInput::InputKey will no longer consider the YZ components of the input delta. Use paired key axis instead."));
+	}
+	
+	FInputKeyEventArgs NewArgs(
+		/*Viewport*/ nullptr,
+		Params.InputDevice,
+		Params.Key,
+		/*Delta*/Params.Delta.X,
+		Params.DeltaTime,
+		Params.NumSamples,
+		/*timestamp*/0u);
+
+	NewArgs.Event = Params.Event;
+	
+	return InputKey(NewArgs);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool UPlayerInput::InputKey(const FInputKeyEventArgs& Params)
+{
+	UE_LOG(LogPlayerInput, VeryVerbose, TEXT("[%hs] Frame: %llu %s (outer: %s) received input : Key: %s Value: %.4f Event:  %s"),
 		__func__,
 		GFrameCounter,
 		*GetNameSafe(this),
 		*GetNameSafe(GetOuter()),
 		*Params.Key.GetFName().ToString(),
-		*Params.Delta.ToString(),
+		Params.AmountDepressed,
 		UE::Input::LexToString(Params.Event));
-	
-	const bool bGamepad = Params.IsGamepad();
 
 	// MouseX and MouseY should not be treated as analog if there are no samples, as they need their EventAccumulator to be incremented 
 	// in the case of a IE_Pressed or IE_Released
@@ -272,11 +294,11 @@ bool UPlayerInput::InputKey(const FInputKeyParams& Params)
 		auto TestEventEdges = [this, &Params](FKeyState& TestKeyState, float EdgeValue)
 		{
 			// look for event edges
-			if (EdgeValue == 0.f && Params.Delta.Size() != 0.f)
+			if (EdgeValue == 0.f && Params.AmountDepressed != 0.0f)
 			{
 				TestKeyState.EventAccumulator[IE_Pressed].Add(++EventCount);
 			}
-			else if (EdgeValue != 0.f && Params.Delta.Size() == 0.f)
+			else if (EdgeValue != 0.f && Params.AmountDepressed == 0.0f)
 			{
 				TestKeyState.EventAccumulator[IE_Released].Add(++EventCount);
 			}
@@ -294,7 +316,7 @@ bool UPlayerInput::InputKey(const FInputKeyParams& Params)
 
 			// accumulate deltas until processed next
 			KeyState.SampleCountAccumulator += Params.NumSamples;
-			KeyState.RawValueAccumulator += Params.Delta;
+			KeyState.RawValueAccumulator.X += Params.AmountDepressed;
 		}
 
 		// Mirror the key press to any associated paired axis
@@ -381,7 +403,7 @@ bool UPlayerInput::InputKey(const FInputKeyParams& Params)
 			//
 			// Without this, the key will incorrectly evaluate as being released/pressed
 			// every frame, even if you are just holding it
-			KeyState.RawValueAccumulator.X = Params.Delta.X;
+			KeyState.RawValueAccumulator.X = Params.AmountDepressed;
 			KeyState.EventAccumulator[IE_Pressed].Add(++EventCount);
 			KeyState.LastUpDownTransitionTime = WorldRealTimeSeconds;
 			KeyState.SampleCountAccumulator++;
@@ -395,7 +417,7 @@ bool UPlayerInput::InputKey(const FInputKeyParams& Params)
 		{
 		case IE_Pressed:
 		case IE_Repeat:
-			KeyState.RawValueAccumulator.X = Params.Delta.X;
+			KeyState.RawValueAccumulator.X = Params.AmountDepressed;
 			KeyState.EventAccumulator[Params.Event].Add(++EventCount);
 			if (KeyState.bDownPrevious == false)
 			{
@@ -415,7 +437,7 @@ bool UPlayerInput::InputKey(const FInputKeyParams& Params)
 			KeyState.EventAccumulator[IE_Released].Add(++EventCount);
 			break;
 		case IE_DoubleClick:
-			KeyState.RawValueAccumulator.X = Params.Delta.X;
+			KeyState.RawValueAccumulator.X = Params.AmountDepressed;
 			KeyState.EventAccumulator[IE_Pressed].Add(++EventCount);
 			KeyState.EventAccumulator[IE_DoubleClick].Add(++EventCount);
 			break;

@@ -22,7 +22,7 @@ ULyraPlayerInput::~ULyraPlayerInput()
 	UnbindLatencyMarkerSettingChangeListener();
 }
 
-bool ULyraPlayerInput::InputKey(const FInputKeyParams& Params)
+bool ULyraPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 {
 	const bool bResult = Super::InputKey(Params);
 
@@ -34,7 +34,7 @@ bool ULyraPlayerInput::InputKey(const FInputKeyParams& Params)
 	return bResult;
 }
 
-void ULyraPlayerInput::ProcessInputEventForLatencyMarker(const FInputKeyParams& Params)
+void ULyraPlayerInput::ProcessInputEventForLatencyMarker(const FInputKeyEventArgs& Params)
 {
 	if (!bShouldTriggerLatencyFlash)
 	{

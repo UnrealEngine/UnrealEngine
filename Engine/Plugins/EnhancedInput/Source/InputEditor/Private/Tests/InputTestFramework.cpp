@@ -265,11 +265,11 @@ void AKeyIsActuated(UControllablePlayer& PlayerData, FKey Key, float Delta)
 {
 	if (Key.IsAnalog())
 	{
-		PlayerData.Player->InputKey(FInputKeyParams(Key, Delta, 1 / 60.f, 1));
+		PlayerData.Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Axis, Delta));
 	}
 	else
 	{
-		PlayerData.Player->InputKey(FInputKeyParams(Key, EInputEvent::IE_Pressed, 1.0));
+		PlayerData.Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.0f));
 	}
 }
 
@@ -277,11 +277,11 @@ void AKeyIsReleased(UControllablePlayer& PlayerData, FKey Key)
 {
 	if (Key.IsAnalog())
 	{
-		PlayerData.Player->InputKey(FInputKeyParams(Key, 0.f, 1 / 60.f, 1, Key.IsGamepadKey()));
+		PlayerData.Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Axis, 0.0f));
 	}
 	else
 	{
-		PlayerData.Player->InputKey(FInputKeyParams(Key, EInputEvent::IE_Released, 0.0));
+		PlayerData.Player->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.0f));
 	}
 }
 

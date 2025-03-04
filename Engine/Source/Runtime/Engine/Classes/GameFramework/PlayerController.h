@@ -25,6 +25,7 @@
 #include "Physics/AsyncPhysicsData.h"
 #include "WorldPartition/WorldPartitionStreamingSource.h"
 #include "EngineDefines.h"		// For UE_ENABLE_DEBUG_DRAWING
+#include "InputKeyEventArgs.h"
 
 #include "PlayerController.generated.h"
 
@@ -1747,7 +1748,13 @@ public:
 	ENGINE_API TSubclassOf<UPlayerInput> GetOverridePlayerInputClass() const;
 
 	/** Handles a key press */
-	ENGINE_API virtual bool InputKey(const FInputKeyParams& Params);
+	UE_DEPRECATED(5.6, "Use the version which takes a FInputKeyEventArgs instead.")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ENGINE_API virtual bool InputKey(const FInputKeyParams& Params) final;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Handles a key press */
+	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& Params);
 
 	/** Handles a touch screen action */
 	ENGINE_API virtual bool InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex);

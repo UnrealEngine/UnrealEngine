@@ -7,6 +7,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerInput.h"
 #include "Input/Events.h"
+#include "InputKeyEventArgs.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 
 namespace UE::VCamCore
 {
@@ -21,41 +23,48 @@ namespace UE::VCamCore
 
 	bool FVCamInputProcessor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 	{
-		FInputKeyParams Params = {};
-		Params.Key = InKeyEvent.GetKey();
-		Params.Event = IE_Pressed;
-		Params.Delta.X = 1.0;
-		Params.DeltaTime = SlateApp.GetDeltaTime();
-		Params.NumSamples = Params.Key.IsAnalog() ? 1 : 0;
-		Params.InputDevice = InKeyEvent.GetInputDeviceId();
+		FInputKeyEventArgs Args(
+			nullptr,
+			InKeyEvent.GetInputDeviceId(),
+			InKeyEvent.GetKey(),
+			IE_Pressed,
+			InKeyEvent.GetEventTimestamp());
 
-		return InputKeyToSubsystem(Params);
+		Args.DeltaTime = SlateApp.GetDeltaTime();
+		Args.NumSamples = Args.Key.IsAnalog() ? 1 : 0;
+
+		return InputKeyToSubsystem(Args);
 	}
 
 	bool FVCamInputProcessor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 	{
-		FInputKeyParams Params = {};
-		Params.Key = InKeyEvent.GetKey();
-		Params.Event = IE_Released;
-		Params.Delta.X = 0.0;
-		Params.DeltaTime = SlateApp.GetDeltaTime();
-		Params.NumSamples = Params.Key.IsAnalog() ? 1 : 0;
-		Params.InputDevice = InKeyEvent.GetInputDeviceId();
+		FInputKeyEventArgs Args(
+			nullptr,
+			InKeyEvent.GetInputDeviceId(),
+			InKeyEvent.GetKey(),
+			IE_Released,
+			/*AmountDepressed*/0.0f,
+			/*bIsTouchEvent*/false,
+			InKeyEvent.GetEventTimestamp());
+
+		Args.DeltaTime = SlateApp.GetDeltaTime();
+		Args.NumSamples = Args.Key.IsAnalog() ? 1 : 0;
 		
-		return InputKeyToSubsystem(Params);
+		return InputKeyToSubsystem(Args);
 	}
 
 	bool FVCamInputProcessor::HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent)
 	{
-		FInputKeyParams Params = {};
-		Params.Key = InAnalogInputEvent.GetKey();
-		Params.Event = IE_Pressed;
-		Params.Delta.X = InAnalogInputEvent.GetAnalogValue();
-		Params.DeltaTime = SlateApp.GetDeltaTime();
-		Params.NumSamples = 1;
-		Params.InputDevice = InAnalogInputEvent.GetInputDeviceId();
+		FInputKeyEventArgs Args(
+			nullptr,
+			InAnalogInputEvent.GetInputDeviceId(),
+			InAnalogInputEvent.GetKey(),
+			/*AmountDepressed*/InAnalogInputEvent.GetAnalogValue(),
+			/*deltaTime*/SlateApp.GetDeltaTime(),
+			/*numsamples*/1,
+			InAnalogInputEvent.GetEventTimestamp());
 		
-		return InputKeyToSubsystem(Params);
+		return InputKeyToSubsystem(Args);
 	}
 
 	bool FVCamInputProcessor::HandleMouseMoveEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
@@ -66,38 +75,44 @@ namespace UE::VCamCore
 
 	bool FVCamInputProcessor::HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 	{
-		FInputKeyParams Params = {};
-		Params.Key = MouseEvent.GetEffectingButton();
-		Params.Event = IE_Pressed;
-		Params.Delta.X = 1.0;
-		Params.DeltaTime = SlateApp.GetDeltaTime();
-		Params.NumSamples = 0;
+		FInputKeyEventArgs Args(
+			nullptr,
+			MouseEvent.GetInputDeviceId(),
+			MouseEvent.GetEffectingButton(),
+			IE_Pressed,
+			1.0f,
+			MouseEvent.IsTouchEvent(),
+			MouseEvent.GetEventTimestamp());
 
-		return InputKeyToSubsystem(Params);
+		return InputKeyToSubsystem(Args);
 	}
 
 	bool FVCamInputProcessor::HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 	{
-		FInputKeyParams Params = {};
-		Params.Key = MouseEvent.GetEffectingButton();
-		Params.Event = IE_Released;
-		Params.Delta.X = 0.0;
-		Params.DeltaTime = SlateApp.GetDeltaTime();
-		Params.NumSamples = 0;
+		FInputKeyEventArgs Args(
+			nullptr,
+			MouseEvent.GetInputDeviceId(),
+			MouseEvent.GetEffectingButton(),
+			IE_Released,
+			0.0f,
+			MouseEvent.IsTouchEvent(),
+			MouseEvent.GetEventTimestamp());
 		
-		return InputKeyToSubsystem(Params);
+		return InputKeyToSubsystem(Args);
 	}
 
 	bool FVCamInputProcessor::HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 	{
-		FInputKeyParams Params = {};
-		Params.Key = MouseEvent.GetEffectingButton();
-		Params.Event = IE_DoubleClick;
-		Params.Delta.X = 1.0;
-		Params.DeltaTime = SlateApp.GetDeltaTime();
-		Params.NumSamples = 0;
+		FInputKeyEventArgs Args(
+			nullptr,
+			MouseEvent.GetInputDeviceId(),
+			MouseEvent.GetEffectingButton(),
+			IE_DoubleClick,
+			1.0f,
+			MouseEvent.IsTouchEvent(),
+			MouseEvent.GetEventTimestamp());
 		
-		return InputKeyToSubsystem(Params);
+		return InputKeyToSubsystem(Args);
 	}
 
 	bool FVCamInputProcessor::HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent, const FPointerEvent* InGestureEvent)
@@ -107,28 +122,33 @@ namespace UE::VCamCore
 		// Input the Mouse wheel key events (mouse scroll down or scroll up) as being pressed and released this frame
 		// The SceneViewport Inputs the Mouse Scroll Wheel buttons up and down in the same frame, this replicates that behavior
 		{
-			FInputKeyParams PressedParams = {};
-			PressedParams.Key = MouseWheelKey;
-			PressedParams.Event = IE_Pressed;
-			PressedParams.Delta.X = 1.0;
-			PressedParams.DeltaTime = SlateApp.GetDeltaTime();
-			PressedParams.NumSamples = 0;
+			FInputKeyEventArgs PressedArgs(
+				nullptr,
+				InWheelEvent.GetInputDeviceId(),
+				MouseWheelKey,
+				IE_Pressed,
+				1.0f,
+				InWheelEvent.IsTouchEvent(),
+				InWheelEvent.GetEventTimestamp());
 			
-			FInputKeyParams ReleasedParams = PressedParams;
-			ReleasedParams.Event = IE_Released;
+			FInputKeyEventArgs ReleasedArgs = PressedArgs;
+			ReleasedArgs.Event = IE_Released;
 
-			InputKeyToSubsystem(PressedParams);
-			InputKeyToSubsystem(ReleasedParams);	
+			InputKeyToSubsystem(PressedArgs);
+			InputKeyToSubsystem(ReleasedArgs);	
 		}
 		// Input the wheel axis delta to get the MouseWheelAxis button working
 		{
-			FInputKeyParams Params = {};
-			Params.Key = EKeys::MouseWheelAxis;
-			Params.Delta.X = InWheelEvent.GetWheelDelta();
-			Params.DeltaTime = SlateApp.GetDeltaTime();
-			Params.NumSamples = 1;
+			FInputKeyEventArgs Args(
+				nullptr,
+				InWheelEvent.GetInputDeviceId(),
+				EKeys::MouseWheelAxis,
+				InWheelEvent.GetWheelDelta(),
+				SlateApp.GetDeltaTime(),
+				1,
+				InWheelEvent.GetEventTimestamp());
 			
-			InputKeyToSubsystem(Params);
+			InputKeyToSubsystem(Args);
 		}
 		
 		return IInputProcessor::HandleMouseWheelOrGestureEvent(SlateApp, InWheelEvent, InGestureEvent);
@@ -144,31 +164,41 @@ namespace UE::VCamCore
 
 	void FVCamInputProcessor::ProcessAccumulatedPointerInput(float DeltaTime)
 	{
+		const FInputDeviceId DefaultInputDevice = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+		
 		// Input the MouseX value
 		{
-			FInputKeyParams Params = {};
-			Params.Key = EKeys::MouseX;
-			Params.Delta.X = CachedCursorDelta.X;
-			Params.DeltaTime = DeltaTime;
-			Params.NumSamples = NumCursorSamplesThisFrame.X;
-			InputKeyToSubsystem(Params);
+			FInputKeyEventArgs MouseXArgs (
+				nullptr,
+				DefaultInputDevice,
+				EKeys::MouseX,
+				CachedCursorDelta.X,
+				DeltaTime,
+				NumCursorSamplesThisFrame.X,
+				0u);
+			
+			InputKeyToSubsystem(MouseXArgs);
 		}
 
 		// Input the MouseY value
 		{
-			FInputKeyParams Params = {};
-			Params.Key = EKeys::MouseY;
-			Params.Delta.X = CachedCursorDelta.Y;
-			Params.DeltaTime = DeltaTime;
-			Params.NumSamples = NumCursorSamplesThisFrame.Y;
-			InputKeyToSubsystem(Params);
+			FInputKeyEventArgs MouseYArgs (
+				nullptr,
+				DefaultInputDevice,
+				EKeys::MouseX,
+				CachedCursorDelta.Y,
+				DeltaTime,
+				NumCursorSamplesThisFrame.Y,
+				0u);
+			
+			InputKeyToSubsystem(MouseYArgs);
 		}
 		
 		NumCursorSamplesThisFrame = FIntPoint::ZeroValue;
 		CachedCursorDelta = FVector2D::ZeroVector;
 	}
 
-	bool FVCamInputProcessor::InputKeyToSubsystem(const FInputKeyParams& Params)
+	bool FVCamInputProcessor::InputKeyToSubsystem(const FInputKeyEventArgs& Params)
 	{
 		// Even after our owning subsystem is destroyed, the core input system may hold onto us for just a little bit longer due to how the input system is designed
 		if (OwningSubsystem.IsValid())

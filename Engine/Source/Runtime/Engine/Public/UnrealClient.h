@@ -14,6 +14,7 @@
 #include "HitProxies.h"
 #include "RenderGraphDefinitions.h"
 #include "Elements/Framework/TypedElementListFwd.h"
+#include "GenericPlatform/GenericWindow.h"
 #include "DynamicRenderScaling.h"
 
 class FCanvas;

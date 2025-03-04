@@ -140,7 +140,7 @@ protected:
 	* 
 	* This should only be called by the FEnhancedInputWorldProcessor 
 	*/
-	bool InputKey(const FInputKeyParams& Params);
+	bool InputKey(const FInputKeyEventArgs& Params);
 
 	/** 
 	* Builds the current input stack and ticks the world subsystem's player input.

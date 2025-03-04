@@ -4,6 +4,7 @@
 #include "EnhancedInputEditorSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Editor.h"		// For GEditor
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 
 void FEnhancedInputEditorProcessor::Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor)
 {
@@ -12,12 +13,14 @@ void FEnhancedInputEditorProcessor::Tick(const float DeltaTime, FSlateApplicatio
 
 bool FEnhancedInputEditorProcessor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = InKeyEvent.GetKey();
-	Params.Event = IE_Pressed;
-	Params.Delta.X = 1.0;
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		InKeyEvent.GetKey(),
+		IE_Pressed,
+		1.0f,
+		InKeyEvent.GetKey().IsAnalog() ? 1 : 0,
+		InKeyEvent.GetInputDeviceId());
+
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = Params.Key.IsAnalog() ? 1 : 0;
 	
 	InputKeyToSubsystem(Params);
 	
@@ -26,12 +29,14 @@ bool FEnhancedInputEditorProcessor::HandleKeyDownEvent(FSlateApplication& SlateA
 
 bool FEnhancedInputEditorProcessor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = InKeyEvent.GetKey();
-	Params.Event = IE_Released;
-	Params.Delta.X = 0.0;
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		InKeyEvent.GetKey(),
+		IE_Released,
+		0.0f,
+		InKeyEvent.GetKey().IsAnalog() ? 1 : 0,
+		InKeyEvent.GetInputDeviceId());
+	
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = Params.Key.IsAnalog() ? 1 : 0;
 	
 	InputKeyToSubsystem(Params);
 	return IInputProcessor::HandleKeyUpEvent(SlateApp, InKeyEvent);
@@ -39,12 +44,14 @@ bool FEnhancedInputEditorProcessor::HandleKeyUpEvent(FSlateApplication& SlateApp
 
 bool FEnhancedInputEditorProcessor::HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = InAnalogInputEvent.GetKey();
-	Params.Event = IE_Pressed;
-	Params.Delta.X = InAnalogInputEvent.GetAnalogValue();
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		InAnalogInputEvent.GetKey(),
+		IE_Pressed,
+		InAnalogInputEvent.GetAnalogValue(),
+		1,
+		InAnalogInputEvent.GetInputDeviceId());
+
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = 1;
 	
 	InputKeyToSubsystem(Params);
 	return IInputProcessor::HandleAnalogInputEvent(SlateApp, InAnalogInputEvent);
@@ -59,12 +66,14 @@ bool FEnhancedInputEditorProcessor::HandleMouseMoveEvent(FSlateApplication& Slat
 
 bool FEnhancedInputEditorProcessor::HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = MouseEvent.GetEffectingButton();
-	Params.Event = IE_Pressed;
-	Params.Delta.X = 1.0;
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		MouseEvent.GetEffectingButton(),
+		IE_Pressed,
+		1.0f,
+		0,
+		MouseEvent.GetInputDeviceId());
+
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = 0;
 	
 	InputKeyToSubsystem(Params);
 	return IInputProcessor::HandleMouseButtonDownEvent(SlateApp, MouseEvent);
@@ -72,12 +81,14 @@ bool FEnhancedInputEditorProcessor::HandleMouseButtonDownEvent(FSlateApplication
 
 bool FEnhancedInputEditorProcessor::HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = MouseEvent.GetEffectingButton();
-	Params.Event = IE_Released;
-	Params.Delta.X = 0.0;
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		MouseEvent.GetEffectingButton(),
+		IE_Released,
+		0.0f,
+		0,
+		MouseEvent.GetInputDeviceId());
+	
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = 0;
 	
 	InputKeyToSubsystem(Params);
 	return IInputProcessor::HandleMouseButtonUpEvent(SlateApp, MouseEvent);
@@ -85,12 +96,14 @@ bool FEnhancedInputEditorProcessor::HandleMouseButtonUpEvent(FSlateApplication& 
 
 bool FEnhancedInputEditorProcessor::HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = MouseEvent.GetEffectingButton();
-	Params.Event = IE_DoubleClick;
-	Params.Delta.X = 1.0;
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		MouseEvent.GetEffectingButton(),
+		IE_DoubleClick,
+		1.0f,
+		0,
+		MouseEvent.GetInputDeviceId());
+
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = 0;
 	
 	InputKeyToSubsystem(Params);
 	return IInputProcessor::HandleMouseButtonDoubleClickEvent(SlateApp, MouseEvent);
@@ -103,14 +116,16 @@ bool FEnhancedInputEditorProcessor::HandleMouseWheelOrGestureEvent(FSlateApplica
 	// Input the Mouse wheel key events (mouse scroll down or scroll up) as being pressed and released this frame
 	// The SceneViewport Inputs the Mouse Scroll Wheel buttons up and down in the same frame, this replicates that behavior
 	{
-		FInputKeyParams PressedParams = {};
-		PressedParams.Key = MouseWheelKey;
-		PressedParams.Event = IE_Pressed;
-		PressedParams.Delta.X = 1.0;
-		PressedParams.DeltaTime = SlateApp.GetDeltaTime();
-		PressedParams.NumSamples = 0;
+		FInputKeyEventArgs PressedParams = FInputKeyEventArgs::CreateSimulated(
+			MouseWheelKey,
+			IE_Pressed,
+			1.0f,
+			0,
+			InWheelEvent.GetInputDeviceId());
 		
-		FInputKeyParams ReleasedParams = PressedParams;
+		PressedParams.DeltaTime = SlateApp.GetDeltaTime();
+		
+		FInputKeyEventArgs ReleasedParams = PressedParams;
 		ReleasedParams.Event = IE_Released;
 
 		InputKeyToSubsystem(PressedParams);
@@ -118,11 +133,14 @@ bool FEnhancedInputEditorProcessor::HandleMouseWheelOrGestureEvent(FSlateApplica
 	}
 	// Input the wheel axis delta to get the MouseWheelAxis button working
 	{
-		FInputKeyParams Params = {};
-		Params.Key = EKeys::MouseWheelAxis;
-		Params.Delta.X = InWheelEvent.GetWheelDelta();
+		FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+			EKeys::MouseWheelAxis,
+			IE_Axis,
+			InWheelEvent.GetWheelDelta(),
+			1,
+			InWheelEvent.GetInputDeviceId());
+		
 		Params.DeltaTime = SlateApp.GetDeltaTime();
-		Params.NumSamples = 1;
 		
 		InputKeyToSubsystem(Params);
 	}
@@ -142,21 +160,28 @@ void FEnhancedInputEditorProcessor::ProcessAccumulatedPointerInput(float DeltaTi
 {
 	// Input the MouseX value
 	{
-		FInputKeyParams Params = {};
-		Params.Key = EKeys::MouseX;
-		Params.Delta.X = CachedCursorDelta.X;
+		FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+			EKeys::MouseX,
+			IE_Axis,
+			CachedCursorDelta.X,
+			NumCursorSamplesThisFrame.X,
+			IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+		
 		Params.DeltaTime = DeltaTime;
-		Params.NumSamples = NumCursorSamplesThisFrame.X;
 		InputKeyToSubsystem(Params);
 	}
 
 	// Input the MouseY value
 	{
-		FInputKeyParams Params = {};
-		Params.Key = EKeys::MouseY;
-		Params.Delta.X = CachedCursorDelta.Y;
+		FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+			EKeys::MouseY,
+			IE_Axis,
+			CachedCursorDelta.Y,
+			NumCursorSamplesThisFrame.Y,
+			IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+
 		Params.DeltaTime = DeltaTime;
-		Params.NumSamples = NumCursorSamplesThisFrame.Y;
+		
 		InputKeyToSubsystem(Params);
 	}
 	
@@ -164,7 +189,7 @@ void FEnhancedInputEditorProcessor::ProcessAccumulatedPointerInput(float DeltaTi
 	CachedCursorDelta = FVector2D::ZeroVector;
 }
 
-bool FEnhancedInputEditorProcessor::InputKeyToSubsystem(const FInputKeyParams& Params)
+bool FEnhancedInputEditorProcessor::InputKeyToSubsystem(const FInputKeyEventArgs& Params)
 {
 	// TODO: We may want to process the slate user ID that this input key came from in the future
 	// but for now we don't need to worry about it.

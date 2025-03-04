@@ -1131,15 +1131,16 @@ void InjectKey(T* InjectVia, FKey Key, const FInputActionValue& Value, float Del
 	
 	auto SimulateKeyPress = [InjectVia, DeltaTime, DeviceToSimulate, Event](const FKey& KeyToSim, const float Value)
 	{
-		FInputKeyParams Params;
-		Params.Event = Event;
-		Params.Delta.X = Value;
-		Params.Key = KeyToSim;
-		Params.NumSamples = KeyToSim.IsAnalog() ? 1 : 0;
-		Params.DeltaTime = DeltaTime;
-		Params.InputDevice = DeviceToSimulate;
+		FInputKeyEventArgs Args = FInputKeyEventArgs::CreateSimulated(
+			KeyToSim,
+			Event,
+			Value,
+			KeyToSim.IsAnalog() ? 1 : 0,
+			DeviceToSimulate);
+
+		Args.DeltaTime = DeltaTime;
 		
-		InjectVia->InputKey(Params);
+		InjectVia->InputKey(Args);
 	};
 
 	if (const EKeys::FPairedKeyDetails* PairDetails = EKeys::GetPairedKeyDetails(Key))

@@ -17,7 +17,7 @@ class VCAMCORE_API UVCamPlayerInput : public UEnhancedPlayerInput
 public:
 
 	//~ Begin UEnhancedPlayerInput Interface
-	virtual bool InputKey(const FInputKeyParams& Params) override;
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	//~ End UEnhancedPlayerInput Interface
 
 	const FVCamInputDeviceConfig& GetInputSettings() const { return InputDeviceSettings; }

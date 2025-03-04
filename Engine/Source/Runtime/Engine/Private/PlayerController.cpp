@@ -2323,7 +2323,30 @@ TSubclassOf<UPlayerInput> APlayerController::GetOverridePlayerInputClass() const
 	return OverridePlayerInputClass;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool APlayerController::InputKey(const FInputKeyParams& Params)
+{
+	if (Params.Delta.Y != 0.0 || Params.Delta.Z != 0.0)
+	{
+		UE_LOG(LogPlayerInput, Warning, TEXT("Call to the deprecated version of UPlayerInput::InputKey will no longer consider the YZ components of the input delta. Use paired key axis instead."));
+	}
+	
+	FInputKeyEventArgs NewArgs(
+		/*Viewport*/ nullptr,
+		Params.InputDevice,
+		Params.Key,
+		/*Delta*/Params.Delta.X,
+		Params.DeltaTime,
+		Params.NumSamples,
+		/*timestamp*/0u);
+
+	NewArgs.Event = Params.Event;
+	
+	return InputKey(NewArgs);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool APlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
 	bool bResult = false;
 
@@ -2349,7 +2372,7 @@ bool APlayerController::InputKey(const FInputKeyParams& Params)
 		if (GEngine->XRSystem.IsValid())
 		{
 			IXRInput* XRInput = GEngine->XRSystem->GetXRInput();
-			if (XRInput && XRInput->HandleInputKey(PlayerInput, Params.Key, Params.Event, Params.Delta.X, Params.IsGamepad()))
+			if (XRInput && XRInput->HandleInputKey(PlayerInput, Params.Key, Params.Event, Params.AmountDepressed, Params.IsGamepad()))
 			{
 				return true;
 			}

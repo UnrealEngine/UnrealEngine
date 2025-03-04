@@ -11,6 +11,7 @@ public class VCamCore : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ApplicationCore",
 				"Composure",
 				"Core",
 				"CinematicCamera",

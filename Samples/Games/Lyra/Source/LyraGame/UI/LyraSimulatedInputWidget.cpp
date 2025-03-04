@@ -4,6 +4,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "LyraLogChannels.h"
+#include "InputKeyEventArgs.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LyraSimulatedInputWidget)
 
@@ -95,17 +96,18 @@ void ULyraSimulatedInputWidget::InputKeyValue(const FVector& Value)
 		if(KeyToSimulate.IsValid())
 		{
 			const float DeltaTime = GetWorld()->GetDeltaSeconds();
-			auto SimulateKeyPress = [Input, DeltaTime, DeviceToSimulate](const FKey& KeyToSim, const float Value)
+			auto SimulateKeyPress = [Input, DeltaTime, DeviceToSimulate](const FKey& KeyToSim, const float Value, const EInputEvent Event)
 			{
-				FInputKeyParams Params;
-				Params.Delta.X = Value;
-				Params.Key = KeyToSim;
-				Params.NumSamples = KeyToSim.IsAnalog() ? 1 : 0;
-				Params.DeltaTime = DeltaTime;
-				Params.InputDevice = DeviceToSimulate;
-				Params.bIsGamepadOverride = KeyToSim.IsGamepadKey();
+				FInputKeyEventArgs Args = FInputKeyEventArgs::CreateSimulated(
+					KeyToSim,
+					Event,
+					Value,
+					KeyToSim.IsAnalog() ? 1 : 0,
+					DeviceToSimulate);
+
+				Args.DeltaTime = DeltaTime;
 			
-				Input->InputKey(Params);
+				Input->InputKey(Args);
 			};
 			
 			// For keys which are the "root" of the key pair (such as Mouse2D
@@ -116,12 +118,12 @@ void ULyraSimulatedInputWidget::InputKeyValue(const FVector& Value)
 			// do so as well.
 			if (const EKeys::FPairedKeyDetails* PairDetails = EKeys::GetPairedKeyDetails(KeyToSimulate))
 			{
-				SimulateKeyPress(PairDetails->XKeyDetails->GetKey(), Value.X);
-				SimulateKeyPress(PairDetails->YKeyDetails->GetKey(), Value.Y);
+				SimulateKeyPress(PairDetails->XKeyDetails->GetKey(), Value.X, IE_Axis);
+				SimulateKeyPress(PairDetails->YKeyDetails->GetKey(), Value.Y, IE_Axis);
 			}
 			else
 			{
-				SimulateKeyPress(KeyToSimulate, Value.X);
+				SimulateKeyPress(KeyToSimulate, Value.X, IE_Pressed);
 			}
 		}
 	}

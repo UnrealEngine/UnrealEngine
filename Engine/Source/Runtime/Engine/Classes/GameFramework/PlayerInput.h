@@ -9,13 +9,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#include "UObject/Object.h"
-#include "InputCoreTypes.h"
-#include "UObject/ScriptMacros.h"
 #include "Framework/Commands/InputChord.h"
 #include "GestureRecognizer.h"
+#include "InputCoreTypes.h"
+#include "InputKeyEventArgs.h"
 #include "KeyState.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ScriptMacros.h"
+
 #include "PlayerInput.generated.h"
 
 class FDebugDisplayInfo;
@@ -325,9 +327,8 @@ public:
 	{}
 };
 
-
 /** Paramaters to be considered when calling UPlayerInput::InputKey. */
-struct FInputKeyParams
+struct UE_DEPRECATED(5.6, "Use FInputKeyEventArgs instead") FInputKeyParams
 {
 	FInputKeyParams() = default;
 	
@@ -581,7 +582,13 @@ public:
 	ENGINE_API void FlushPressedActionBindingKeys(FName ActionName);
 
 	/** Handles a key input event.  Returns true if there is an action that handles the specified key. */
-	ENGINE_API virtual bool InputKey(const FInputKeyParams& Params);
+	UE_DEPRECATED(5.6, "Use the version which takes a FInputKeyEventArgs instead.")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ENGINE_API virtual bool InputKey(const FInputKeyParams& Params) final;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Handles a key input event.  Returns true if there is an action that handles the specified key. */
+	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& Params);
 
 	/** Handles a touch input event.  Returns true. */
 	ENGINE_API bool InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex);

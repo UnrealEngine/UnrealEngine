@@ -5,6 +5,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "EnhancedInputDeveloperSettings.h"
 #include "UObject/UObjectIterator.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 
 void FEnhancedInputWorldProcessor::Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor)
 {
@@ -13,13 +14,14 @@ void FEnhancedInputWorldProcessor::Tick(const float DeltaTime, FSlateApplication
 
 bool FEnhancedInputWorldProcessor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = InKeyEvent.GetKey();
-	Params.Event = IE_Pressed;
-	Params.Delta.X = 1.0;
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		InKeyEvent.GetKey(),
+		IE_Pressed,
+		1.0f,
+		InKeyEvent.GetKey().IsAnalog() ? 1 : 0,
+		InKeyEvent.GetInputDeviceId());
+	
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = Params.Key.IsAnalog() ? 1 : 0;
-	Params.InputDevice = InKeyEvent.GetInputDeviceId();
 	
 	InputKeyToSubsystem(Params);
 	
@@ -28,13 +30,14 @@ bool FEnhancedInputWorldProcessor::HandleKeyDownEvent(FSlateApplication& SlateAp
 
 bool FEnhancedInputWorldProcessor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = InKeyEvent.GetKey();
-	Params.Event = IE_Released;
-	Params.Delta.X = 0.0;
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		InKeyEvent.GetKey(),
+		IE_Released,
+		0.0f,
+		InKeyEvent.GetKey().IsAnalog() ? 1 : 0,
+		InKeyEvent.GetInputDeviceId());
+	
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = Params.Key.IsAnalog() ? 1 : 0;
-	Params.InputDevice = InKeyEvent.GetInputDeviceId();
 	
 	InputKeyToSubsystem(Params);
 	return IInputProcessor::HandleKeyUpEvent(SlateApp, InKeyEvent);
@@ -42,13 +45,14 @@ bool FEnhancedInputWorldProcessor::HandleKeyUpEvent(FSlateApplication& SlateApp,
 
 bool FEnhancedInputWorldProcessor::HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = InAnalogInputEvent.GetKey();
-	Params.Event = IE_Pressed;
-	Params.Delta.X = InAnalogInputEvent.GetAnalogValue();
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		InAnalogInputEvent.GetKey(),
+		IE_Pressed,
+		InAnalogInputEvent.GetAnalogValue(),
+		1,
+		InAnalogInputEvent.GetInputDeviceId());
+	
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = 1;
-	Params.InputDevice = InAnalogInputEvent.GetInputDeviceId();
 	
 	InputKeyToSubsystem(Params);
 	return IInputProcessor::HandleAnalogInputEvent(SlateApp, InAnalogInputEvent);
@@ -63,13 +67,15 @@ bool FEnhancedInputWorldProcessor::HandleMouseMoveEvent(FSlateApplication& Slate
 
 bool FEnhancedInputWorldProcessor::HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = MouseEvent.GetEffectingButton();
-	Params.Event = IE_Pressed;
-	Params.Delta.X = 1.0;
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		MouseEvent.GetEffectingButton(),
+		IE_Pressed,
+		1.0f,
+		0,
+		MouseEvent.GetInputDeviceId(),
+		MouseEvent.IsTouchEvent());
+
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = 0;
-	Params.InputDevice = MouseEvent.GetInputDeviceId();
 	
 	InputKeyToSubsystem(Params);
 	return IInputProcessor::HandleMouseButtonDownEvent(SlateApp, MouseEvent);
@@ -77,13 +83,15 @@ bool FEnhancedInputWorldProcessor::HandleMouseButtonDownEvent(FSlateApplication&
 
 bool FEnhancedInputWorldProcessor::HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = MouseEvent.GetEffectingButton();
-	Params.Event = IE_Released;
-	Params.Delta.X = 0.0;
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		MouseEvent.GetEffectingButton(),
+		IE_Released,
+		0.0f,
+		0,
+		MouseEvent.GetInputDeviceId(),
+		MouseEvent.IsTouchEvent());
+	
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = 0;
-	Params.InputDevice = MouseEvent.GetInputDeviceId();
 	
 	InputKeyToSubsystem(Params);
 	return IInputProcessor::HandleMouseButtonUpEvent(SlateApp, MouseEvent);
@@ -91,13 +99,15 @@ bool FEnhancedInputWorldProcessor::HandleMouseButtonUpEvent(FSlateApplication& S
 
 bool FEnhancedInputWorldProcessor::HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	FInputKeyParams Params = {};
-	Params.Key = MouseEvent.GetEffectingButton();
-	Params.Event = IE_DoubleClick;
-	Params.Delta.X = 1.0;
+	FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+		MouseEvent.GetEffectingButton(),
+		IE_DoubleClick,
+		1.0f,
+		0,
+		MouseEvent.GetInputDeviceId(),
+		MouseEvent.IsTouchEvent());
+
 	Params.DeltaTime = SlateApp.GetDeltaTime();
-	Params.NumSamples = 0;
-	Params.InputDevice = MouseEvent.GetInputDeviceId();
 	
 	InputKeyToSubsystem(Params);
 	return IInputProcessor::HandleMouseButtonDoubleClickEvent(SlateApp, MouseEvent);
@@ -110,15 +120,17 @@ bool FEnhancedInputWorldProcessor::HandleMouseWheelOrGestureEvent(FSlateApplicat
 	// Input the Mouse wheel key events (mouse scroll down or scroll up) as being pressed and released this frame
 	// The SceneViewport Inputs the Mouse Scroll Wheel buttons up and down in the same frame, this replicates that behavior
 	{
-		FInputKeyParams PressedParams = {};
-		PressedParams.Key = MouseWheelKey;
-		PressedParams.Event = IE_Pressed;
-		PressedParams.Delta.X = 1.0;
+		FInputKeyEventArgs PressedParams = FInputKeyEventArgs::CreateSimulated(
+			MouseWheelKey,
+			IE_Pressed,
+			1.0f,
+			0,
+			InWheelEvent.GetInputDeviceId(),
+			InWheelEvent.IsTouchEvent());
+
 		PressedParams.DeltaTime = SlateApp.GetDeltaTime();
-		PressedParams.NumSamples = 0;
-		PressedParams.InputDevice = InWheelEvent.GetInputDeviceId();
 		
-		FInputKeyParams ReleasedParams = PressedParams;
+		FInputKeyEventArgs ReleasedParams = PressedParams;
 		ReleasedParams.Event = IE_Released;
 
 		InputKeyToSubsystem(PressedParams);
@@ -126,12 +138,15 @@ bool FEnhancedInputWorldProcessor::HandleMouseWheelOrGestureEvent(FSlateApplicat
 	}
 	// Input the wheel axis delta to get the MouseWheelAxis button working
 	{
-		FInputKeyParams Params = {};
-		Params.Key = EKeys::MouseWheelAxis;
-		Params.Delta.X = InWheelEvent.GetWheelDelta();
+		FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+			EKeys::MouseWheelAxis,
+			IE_Axis,
+			InWheelEvent.GetWheelDelta(),
+			1,
+			InWheelEvent.GetInputDeviceId(),
+			InWheelEvent.IsTouchEvent());
+
 		Params.DeltaTime = SlateApp.GetDeltaTime();
-		Params.NumSamples = 1;
-		Params.InputDevice = InWheelEvent.GetInputDeviceId();
 		
 		InputKeyToSubsystem(Params);
 	}
@@ -151,25 +166,29 @@ void FEnhancedInputWorldProcessor::ProcessAccumulatedPointerInput(float DeltaTim
 {
 	// Input the MouseX value
 	{
-		FInputKeyParams Params = {};
-		Params.Key = EKeys::MouseX;
-		Params.Delta.X = CachedCursorDelta.X;
+		FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+			EKeys::MouseX,
+			IE_Axis,
+			CachedCursorDelta.X,
+			NumCursorSamplesThisFrame.X,
+			IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+
 		Params.DeltaTime = DeltaTime;
-		Params.NumSamples = NumCursorSamplesThisFrame.X;
-		Params.InputDevice = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
 
 		InputKeyToSubsystem(Params);
 	}
 
 	// Input the MouseY value
 	{
-		FInputKeyParams Params = {};
-		Params.Key = EKeys::MouseY;
-		Params.Delta.X = CachedCursorDelta.Y;
-		Params.DeltaTime = DeltaTime;
-		Params.NumSamples = NumCursorSamplesThisFrame.Y;
-		Params.InputDevice = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+		FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+			EKeys::MouseY,
+			IE_Axis,
+			CachedCursorDelta.Y,
+			NumCursorSamplesThisFrame.Y,
+			IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
 
+		Params.DeltaTime = DeltaTime;
+		
 		InputKeyToSubsystem(Params);
 	}
 	
@@ -178,7 +197,7 @@ void FEnhancedInputWorldProcessor::ProcessAccumulatedPointerInput(float DeltaTim
 }
 
 
-bool FEnhancedInputWorldProcessor::InputKeyToSubsystem(const FInputKeyParams& Params)
+bool FEnhancedInputWorldProcessor::InputKeyToSubsystem(const FInputKeyEventArgs& Params)
 {
 	bool bRes = false;
 	

@@ -3,9 +3,12 @@
 #pragma once
 
 #include "Engine/EngineBaseTypes.h"
+#include "InputCoreTypes.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "GenericPlatform/GenericWindow.h"
-#include "InputCoreTypes.h"
+#endif
 
 class FViewport;
 
@@ -19,10 +22,12 @@ class FViewport;
  *
  * This data can represent gamepad, keyboard, mouse, or touch data. 
  */
-struct FInputKeyEventArgs
+struct ENGINE_API FInputKeyEventArgs
 {
 public:
 
+	FInputKeyEventArgs() = default;
+	
 	/**
 	 * Construct a FInputKeyEventArgs based on data acquired from the Slate input events.
 	 * These event args are used to translate from Slate input event arguments into a
@@ -43,21 +48,7 @@ public:
 		const EInputEvent InEvent,
 		const float InAmountDepressed,
 		const bool bInIsTouchEvent,
-		const uint64 InEventTimestamp)
-	: Viewport(InViewport)
-	, InputDevice(InInputDevice)
-	, Key(InKey)
-	, Event(InEvent)
-	, AmountDepressed(InAmountDepressed)
-	, bIsTouchEvent(bInIsTouchEvent)
-	, EventTimestamp(InEventTimestamp)
-	{
-		// Populate the legacy ControllerId based on the newer FPlatformUserId. This is used in some cases in PIE
-		// to pass input events along to the next viewport client and "fake" that the input came from that viewports
-		// primary player.
-		const FPlatformUserId UserID = IPlatformInputDeviceMapper::Get().GetUserForInputDevice(InInputDevice);
-		ControllerId = FPlatformMisc::GetUserIndexForPlatformUser(UserID);
-	}
+		const uint64 InEventTimestamp);
 
 	UE_DEPRECATED(5.6, "Use the newer constructors which takes a timestamp instead.")
 	FInputKeyEventArgs(
@@ -149,6 +140,16 @@ public:
 		NumSamples = InNumSamples;
 	}
 	
+	static FInputKeyEventArgs CreateSimulated(
+		const FKey& InKey,
+		const EInputEvent InEvent,
+		const float AmountDepressed,
+		const int32 InNumSamplesOverride = -1,
+		const FInputDeviceId InputDevice = INPUTDEVICEID_NONE,
+		const bool bIsTouchEvent = false,
+		FViewport* Viewport = nullptr
+	);
+	
 	UE_DEPRECATED(5.6, "Use the newer constructors which take in a FInputDeviceId and a timestamp instead.")
 	FInputKeyEventArgs(FViewport* InViewport, int32 InControllerId, FKey InKey, EInputEvent InEvent, float InAmountDepressed, bool bInIsTouchEvent)
 		: Viewport(InViewport)
@@ -180,18 +181,20 @@ public:
 	 */
 	bool IsGamepad() const { return Key.IsGamepadKey(); }
 
+	bool IsSimulatedInput() const { return bIsSimulatedInput; }
+
 	/**
 	 * @return The platform user which this input event originated from based on its input device.
 	 */
-	FPlatformUserId GetPlatformUser() const
-	{
-		return IPlatformInputDeviceMapper::Get().GetUserForInputDevice(InputDevice);
-	}
+	FPlatformUserId GetPlatformUser() const;
 
 public:
 	
 	/**
 	 * The viewport from which this key event originated from.
+	 *
+	 * This viewport may be null if this input event is from a simulated source,
+	 * such as a unit test or a widget simulating player input.
 	 */
 	FViewport* Viewport = nullptr;
 
@@ -235,6 +238,16 @@ public:
 	 * Note: This may be set to true for simulated touch inputs from things like a mouse button.
 	 */
 	bool bIsTouchEvent = false;
+
+private:
+
+	/**
+	 * True if this input event is NOT sourced from a physical Human Interface Device (controller, keyboard, mouse, etc)
+	 * and is instead sourced from code, such as faking input events or simulating input for touch screens.
+	 */
+	bool bIsSimulatedInput = false;
+	
+public:
 	
 	/**
 	 * The timestamp of when this input event was originally polled.

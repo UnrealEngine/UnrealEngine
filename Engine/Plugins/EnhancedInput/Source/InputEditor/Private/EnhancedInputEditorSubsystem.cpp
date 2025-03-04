@@ -231,7 +231,7 @@ UWorld* UEnhancedInputEditorSubsystem::GetWorld() const
 	return Super::GetWorld();
 }
 
-bool UEnhancedInputEditorSubsystem::InputKey(const FInputKeyParams& Params)
+bool UEnhancedInputEditorSubsystem::InputKey(const FInputKeyEventArgs& Params)
 {
 	if (PlayerInput)
 	{

@@ -303,7 +303,7 @@ bool UEnhancedInputWorldSubsystem::RemoveActorInputComponent(AActor* Actor)
     return false;
 }
 
-bool UEnhancedInputWorldSubsystem::InputKey(const FInputKeyParams& Params)
+bool UEnhancedInputWorldSubsystem::InputKey(const FInputKeyEventArgs& Params)
 {
 	if (PlayerInput)
 	{

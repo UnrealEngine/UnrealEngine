@@ -77,7 +77,7 @@ public:
 	bool IsConsumingInput() const { return bIsCurrentlyConsumingInput; }
 
 	/** Inputs a key on this subsystem's player input which can then be processed as normal during Tick. */
-	bool InputKey(const FInputKeyParams& Params);
+	bool InputKey(const FInputKeyEventArgs& Params);
 	
 	/** Adds all the default mapping contexts from the UEnhancedInputEditorSettings */
 	void AddDefaultMappingContexts();

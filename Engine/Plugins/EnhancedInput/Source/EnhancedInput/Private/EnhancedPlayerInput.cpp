@@ -239,13 +239,13 @@ void UEnhancedPlayerInput::InjectInputForAction(TObjectPtr<const UInputAction> A
 	InputsInjectedThisTick.FindOrAdd(Action).Injected.Emplace(MoveTemp(Input));
 }
 
-bool UEnhancedPlayerInput::InputKey(const FInputKeyParams& Params)
+bool UEnhancedPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 {
 	const bool bResult = Super::InputKey(Params);
 
 	if (Params.Key.IsButtonAxis() && Params.Event == IE_Pressed)
 	{
-		KeysPressedThisTick.FindOrAdd(Params.Key, Params.Delta);
+		KeysPressedThisTick.FindOrAdd(Params.Key, FVector(Params.AmountDepressed, 0.0, 0.0));
 	}
 	
 	return bResult;

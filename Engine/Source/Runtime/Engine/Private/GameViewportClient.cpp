@@ -749,8 +749,7 @@ bool UGameViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 		ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, EventArgs.InputDevice);
 		if (TargetPlayer && TargetPlayer->PlayerController)
 		{
-			// TODO: Deprecate FInputKeyParams and use FInputKeyParams instead.
-			bResult = TargetPlayer->PlayerController->InputKey(FInputKeyParams(EventArgs.Key, EventArgs.Event, EventArgs.AmountDepressed, EventArgs.IsGamepad(), EventArgs.InputDevice));
+			bResult = TargetPlayer->PlayerController->InputKey(EventArgs);
 		}
 
 		// A gameviewport is always considered to have responded to a mouse buttons to avoid throttling
@@ -832,7 +831,7 @@ bool UGameViewportClient::InputAxis(const FInputKeyEventArgs& InArgs)
 				ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, MutableEventArgs.InputDevice);
 				if (TargetPlayer && TargetPlayer->PlayerController)
 				{
-					bResult = TargetPlayer->PlayerController->InputKey(FInputKeyParams(MutableEventArgs.Key, (double)Delta, MutableEventArgs.DeltaTime, MutableEventArgs.NumSamples, MutableEventArgs.IsGamepad(), MutableEventArgs.InputDevice));
+					bResult = TargetPlayer->PlayerController->InputKey(MutableEventArgs);
 				}
 			}
 

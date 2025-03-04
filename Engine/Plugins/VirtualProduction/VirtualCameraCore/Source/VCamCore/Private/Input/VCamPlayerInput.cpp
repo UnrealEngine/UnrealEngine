@@ -5,6 +5,7 @@
 #include "LogVCamCore.h"
 
 #include "HAL/IConsoleManager.h"
+#include "InputKeyEventArgs.h"
 
 namespace UE::VCamCore
 {
@@ -22,7 +23,7 @@ namespace UE::VCamCore
 		}
 	}
 	
-	static FString ToString(const FInputKeyParams& Params)
+	static FString ToString(const FInputKeyEventArgs& Params)
 	{
 		return FString::Printf(TEXT("{ InputID: %d, Key: %s, EInputEvent: %s, bIsGamepad: %s }"),
 			Params.InputDevice.GetId(),
@@ -32,7 +33,7 @@ namespace UE::VCamCore
 			);
 	}
 
-	static void LogInput(FVCamInputDeviceConfig InputDeviceSettings, const FInputKeyParams& Params, bool bIsFilteredOut)
+	static void LogInput(FVCamInputDeviceConfig InputDeviceSettings, const FInputKeyEventArgs& Params, bool bIsFilteredOut)
 	{
 		switch (InputDeviceSettings.LoggingMode)
 		{
@@ -56,7 +57,7 @@ namespace UE::VCamCore
 	}
 }
 
-bool UVCamPlayerInput::InputKey(const FInputKeyParams& Params)
+bool UVCamPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 {
 	// VCam will never allow mouse
 	const bool bIsMouseAxis = Params.Key == EKeys::MouseX || Params.Key == EKeys::MouseY || Params.Key == EKeys::Mouse2D;

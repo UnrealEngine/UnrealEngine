@@ -41,7 +41,13 @@ public:
 	//~ End USubsystem Interface
 
 	/** Inputs a key on this subsystem's player input which can then be processed as normal during Tick. */
+	UE_DEPRECATED(5.6, "Use the version of InputKey which takes in a FInputKeyEventArgs instead.")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool InputKey(const FInputKeyParams& Params);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Inputs a key on this subsystem's player input which can then be processed as normal during Tick. */
+	bool InputKey(const FInputKeyEventArgs& Params);
 
 	/** Pushes this input component onto the stack to be processed by this subsystem's tick function */
 	void PushInputComponent(UInputComponent* InInputComponent);
