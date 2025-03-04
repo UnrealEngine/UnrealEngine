@@ -118,6 +118,8 @@ void FetchAndComputeScreenVelocity(
 
 	#if VELOCITY_ENCODE_HAS_PIXEL_ANIMATION
 		bHasPixelAnimation = DecodeHasPixelAnimationFromVelocityTexture(EncodedVelocity);
+	#else
+		bHasPixelAnimation = false;
 	#endif
 	
 	#if CONFIG_USE_SCENE_VELOCITY
