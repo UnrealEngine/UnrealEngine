@@ -32,9 +32,9 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
 					"AssetTools",
 					"WorkspaceMenuStructure",
-					"EditorScriptingUtilities",
 					"SlateCore",
-					"Slate"
+					"Slate",
+					"AutomationTest"
 				}
 			);
 		}

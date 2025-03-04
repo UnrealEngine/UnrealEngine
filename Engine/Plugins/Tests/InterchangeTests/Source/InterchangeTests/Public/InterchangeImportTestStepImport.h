@@ -4,7 +4,6 @@
 
 #include "InterchangeImportTestStepBase.h"
 #include "UObject/StrongObjectPtr.h"
-
 #include "InterchangeTestPlanPipelineSettings.h"
 
 #include "InterchangeImportTestStepImport.generated.h"
@@ -40,16 +39,12 @@ public:
 	bool bEmptyDestinationFolderPriorToImport = true;
 
 	/** Whether imported assets should be saved and freshly reloaded after import */
-	UPROPERTY(EditAnywhere, Category = General, Meta=(EditCondition="!bImportIntoLevel"))
+	UPROPERTY(EditAnywhere, Category = General, meta=(EditCondition="!bImportIntoLevel"))
 	bool bSaveThenReloadImportedAssets = true;
 
-	/**  Please use the Import Into Level(v2) that has more validations. This property will soon be deprecated. */
-	UPROPERTY()
+	/**  Whether we should use the import into level workflow */
+	UPROPERTY(EditAnywhere, Category = General)
 	bool bImportIntoLevel = false;
-
-	/** Whether we should use the import into level workflow */
-	UPROPERTY(EditAnywhere, Category = General, meta=(DisplayName="Import Into Level"))
-	FInterchangeImportIntoLevelBoolean bMessageBoxImportIntoLevel;
 
 public:
 	// UInterchangeImportTestStepBase interface
@@ -62,7 +57,6 @@ public:
 	virtual void EditPipelineSettings() override;
 	virtual void ClearPipelineSettings() override;
 
-	void OnImportIntoLevelChanged(bool bNewImportIntoLevel);
 	bool ShouldImportIntoLevelChangeRequireMessageBox() const;
 
 #if WITH_EDITOR

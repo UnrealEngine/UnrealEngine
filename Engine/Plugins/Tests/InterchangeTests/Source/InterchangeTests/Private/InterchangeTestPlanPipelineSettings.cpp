@@ -59,32 +59,3 @@ bool FInterchangeTestPlanPipelineSettings::CanEditPipelineSettings() const
 
 	return false;
 }
-
-FInterchangeImportIntoLevelBoolean::FInterchangeImportIntoLevelBoolean()
-	:FInterchangeImportIntoLevelBoolean(false)
-{
-}
-
-FInterchangeImportIntoLevelBoolean::FInterchangeImportIntoLevelBoolean(bool InValue)
-	:bImportIntoLevel(InValue)
-{
-}
-
-bool FInterchangeImportIntoLevelBoolean::GetValue() const
-{
-	return bImportIntoLevel;
-}
-
-bool& FInterchangeImportIntoLevelBoolean::GetMutableValue()
-{
-	return bImportIntoLevel;
-}
-
-void FInterchangeImportIntoLevelBoolean::SetValue(bool bNewImportIntoLevel)
-{
-	if (bImportIntoLevel != bNewImportIntoLevel)
-	{
-		bImportIntoLevel = bNewImportIntoLevel;
-		OnValueChanged.ExecuteIfBound(bNewImportIntoLevel);
-	}
-}

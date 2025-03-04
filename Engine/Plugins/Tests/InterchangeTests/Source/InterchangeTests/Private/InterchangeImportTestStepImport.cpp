@@ -24,13 +24,6 @@
 UInterchangeImportTestStepImport::UInterchangeImportTestStepImport(const FObjectInitializer& InObjectInitializer)
 {
 	PipelineSettings.ParentTestStep = this;
-
-	bMessageBoxImportIntoLevel = FInterchangeImportIntoLevelBoolean(bImportIntoLevel);
-	bMessageBoxImportIntoLevel.MessageBoxTitle = LOCTEXT("TestStepImport_ImportIntoLevelTitle", "Import Type Changed");
-	bMessageBoxImportIntoLevel.MessageBoxText = LOCTEXT("TestStepImport_ImportIntoLevelText", "Import type is changed. This will delete all the modifications made.\nNOTE: This change is irreversible.\nDo you still wish to continue? ");
-	bMessageBoxImportIntoLevel.MessageBoxShowDialogINISetting = "InterchangeImportTestPlanImportIntoLevelWarning";
-	bMessageBoxImportIntoLevel.OnValueChanged.BindUObject(this, &UInterchangeImportTestStepImport::OnImportIntoLevelChanged);
-	bMessageBoxImportIntoLevel.ShouldValueChangeShowMessageBox.BindUObject(this, &UInterchangeImportTestStepImport::ShouldImportIntoLevelChangeRequireMessageBox);
 }
 
 TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResultPtr> UInterchangeImportTestStepImport::StartStep(FInterchangeImportTestData& Data)
@@ -373,7 +366,6 @@ void UInterchangeImportTestStepImport::EditPipelineSettings()
 void UInterchangeImportTestStepImport::ClearPipelineSettings()
 {
 #if WITH_EDITOR
-	
 	if (bUseOverridePipelineStack)
 	{
 		FScopedTransaction ScopedTransaction(LOCTEXT("ClearPipelineSettings", "Clear Pipeline Settings"));
@@ -385,12 +377,6 @@ void UInterchangeImportTestStepImport::ClearPipelineSettings()
 		PipelineSettings.ClearPipelines();
 	}
 #endif
-}
-
-void UInterchangeImportTestStepImport::OnImportIntoLevelChanged(bool bNewImportIntoLevel)
-{
-	bImportIntoLevel = bNewImportIntoLevel;
-	PipelineSettings.ClearPipelines();
 }
 
 bool UInterchangeImportTestStepImport::ShouldImportIntoLevelChangeRequireMessageBox() const
@@ -406,17 +392,43 @@ void UInterchangeImportTestStepImport::PostEditChangeProperty(FPropertyChangedEv
 		if (bUseOverridePipelineStack && !PipelineSettings.CustomPipelines.IsEmpty())
 		{
 			FSuppressableWarningDialog::FSetupInfo DialogSetupInfo = FSuppressableWarningDialog::FSetupInfo(
-				LOCTEXT("TestStepImport_UseOverridePipelinesText", "You are using override pipelines now. This will erase all the previous modifications made to the default pipeline settings."),
-				LOCTEXT("TestStepImport_UseOverridePipelinesTitle", "Using Override Pipelines"),
+				LOCTEXT("UseOverridePipelinesDialogText", "You are using override pipelines now. This will erase all the previous modifications made to the default pipeline settings."),
+				LOCTEXT("UseOverridePipelinesDialogTitle", "Using Override Pipelines"),
 				"InterchangeImportTestPlanUseOverridePipelinesWarning");
 
-			DialogSetupInfo.ConfirmText = LOCTEXT("TestStepImport_UseOverridePipelines_Confirm", "OK");
+			DialogSetupInfo.ConfirmText = LOCTEXT("UseOverridePipelinesDialogOptionConfirm", "OK");
 			DialogSetupInfo.bDefaultToSuppressInTheFuture = false;
-			DialogSetupInfo.CheckBoxText = LOCTEXT("TestStepImport_UseOverridePipelines_CheckBoxText", "Don't show this dialog again");
+			DialogSetupInfo.CheckBoxText = LOCTEXT("UseOverridePipelinesDialogCheckBoxText", "Don't show this dialog again");
 			FSuppressableWarningDialog SuppressableWarningDialog(DialogSetupInfo);
 			SuppressableWarningDialog.ShowModal();
 
 			PipelineSettings.ClearPipelines();
+		}
+	}
+
+	if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UInterchangeImportTestStepImport, bImportIntoLevel))
+	{
+		if (ShouldImportIntoLevelChangeRequireMessageBox())
+		{
+			FSuppressableWarningDialog::FSetupInfo DialogSetupInfo = FSuppressableWarningDialog::FSetupInfo(
+				LOCTEXT("ImportIntoLevelDialogMessage", "Import type is changed. This will delete all the modifications made.\nNOTE: This change is irreversible.\nDo you still wish to continue? "),
+				LOCTEXT("ImportIntoLevelDialogTitle", "Import Type Changed"),
+				"InterchangeImportTestPlanImportIntoLevelWarning");
+
+			DialogSetupInfo.ConfirmText = LOCTEXT("ImportIntoLevelDialogOptionConfirm", "Yes");
+			DialogSetupInfo.CancelText =  LOCTEXT("ImportIntoLevelDialogOptionCancel", "No");
+			DialogSetupInfo.bDefaultToSuppressInTheFuture = false;
+			DialogSetupInfo.CheckBoxText = LOCTEXT("ImportIntoLevelDialogCheckBoxText", "Don't show this dialog again");
+			FSuppressableWarningDialog SuppressableWarningDialog(DialogSetupInfo);
+			FSuppressableWarningDialog::EResult DialogResult = SuppressableWarningDialog.ShowModal();
+			if (DialogResult != FSuppressableWarningDialog::Cancel)
+			{
+				PipelineSettings.ClearPipelines();
+			}
+			else
+			{
+				bImportIntoLevel = !bImportIntoLevel;
+			}
 		}
 	}
 }

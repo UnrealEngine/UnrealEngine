@@ -2,9 +2,11 @@
 
 #include "InterchangeTestEditorModule.h"
 #include "InterchangeTestFunctionLayout.h"
-#include "InterchangeTestPlanPipelineSettingsLayout.h"
 #include "InterchangeTestFunction.h"
 #include "InterchangeTestPlanPipelineSettings.h"
+#include "InterchangeTestPlanPipelineSettingsLayout.h"
+#include "InterchangeImportTestPlanAssetDetails.h"
+#include "InterchangeImportTestPlan.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 
@@ -28,14 +30,15 @@ void FInterchangeTestEditorModule::StartupModule()
 {
 	// Register the FInterchangeTestFunction struct customization
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+	PropertyModule.RegisterCustomClassLayout(UInterchangeImportTestPlan::StaticClass()->GetFName(), 
+		FOnGetDetailCustomizationInstance::CreateStatic(&FInterchangeImportTestPlanAssetDetailsCustomization::MakeInstance));
+
 	PropertyModule.RegisterCustomPropertyTypeLayout(FInterchangeTestFunction::StaticStruct()->GetFName(),
 	FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FInterchangeTestFunctionLayout::MakeInstance));
 
 	PropertyModule.RegisterCustomPropertyTypeLayout(FInterchangeTestPlanPipelineSettings::StaticStruct()->GetFName(),
 	FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FInterchangeTestPlanPipelineSettingsLayout::MakeInstance));
-
-	PropertyModule.RegisterCustomPropertyTypeLayout(FInterchangeImportIntoLevelBoolean::StaticStruct()->GetFName(),
-	FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FInterchangeTestPlanImportIntoLevelLayout::MakeInstance));
 
 	PropertyModule.NotifyCustomizationModuleChanged();
 }
@@ -46,9 +49,9 @@ void FInterchangeTestEditorModule::ShutdownModule()
 	if (UObjectInitialized())
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomClassLayout(UInterchangeImportTestPlan::StaticClass()->GetFName());
 		PropertyModule.UnregisterCustomPropertyTypeLayout(FInterchangeTestFunction::StaticStruct()->GetFName());
 		PropertyModule.UnregisterCustomPropertyTypeLayout(FInterchangeTestPlanPipelineSettings::StaticStruct()->GetFName());
-		PropertyModule.UnregisterCustomPropertyTypeLayout(FInterchangeImportIntoLevelBoolean::StaticStruct()->GetFName());
 	}
 }
 
