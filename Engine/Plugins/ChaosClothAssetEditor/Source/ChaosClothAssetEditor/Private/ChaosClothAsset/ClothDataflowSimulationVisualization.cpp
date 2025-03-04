@@ -61,6 +61,11 @@ namespace UE::Chaos::ClothAsset
 		return ClothEditorSimulationVisualization.GetDisplayString(GetClothComponent(SimulationScene));
 	}
 
+	void FClothDataflowSimulationVisualization::SimulationSceneUpdated(const FDataflowSimulationScene* SimulationScene)
+	{
+		ClothEditorSimulationVisualization.RefreshMenusForClothComponent(GetClothComponent(SimulationScene));
+	}
+
 }  // End namespace UE::Chaos::ClothAsset
 
 #undef LOCTEXT_NAMESPACE 

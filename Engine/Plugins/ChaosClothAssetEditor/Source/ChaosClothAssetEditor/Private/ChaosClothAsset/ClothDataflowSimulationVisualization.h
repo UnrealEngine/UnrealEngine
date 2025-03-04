@@ -21,6 +21,7 @@ namespace UE::Chaos::ClothAsset
 		virtual void Draw(const FDataflowSimulationScene* SimulationScene, FPrimitiveDrawInterface* PDI) override;
 		virtual void DrawCanvas(const FDataflowSimulationScene* SimulationScene, FCanvas* Canvas, const FSceneView* SceneView) override;
 		virtual FText GetDisplayString(const FDataflowSimulationScene* SimulationScene) const override;
+		virtual void SimulationSceneUpdated(const FDataflowSimulationScene* SimulationScene) override;
 
 		const UChaosClothComponent* GetClothComponent(const FDataflowSimulationScene* SimulationScene) const;
 

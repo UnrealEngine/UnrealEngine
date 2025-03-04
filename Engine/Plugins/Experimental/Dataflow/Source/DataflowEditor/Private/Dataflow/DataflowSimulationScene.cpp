@@ -3,6 +3,7 @@
 #include "Dataflow/DataflowSimulationScene.h"
 #include "Dataflow/DataflowSimulationManager.h"
 #include "Dataflow/DataflowSimulationControls.h"
+#include "Dataflow/DataflowSimulationVisualization.h"
 #include "Dataflow/DataflowEditor.h"
 #include "Components/PrimitiveComponent.h"
 #include "Chaos/CacheManagerActor.h"
@@ -338,6 +339,15 @@ void FDataflowSimulationScene::TickDataflowScene(const float DeltaSeconds)
 
 				// Reset the dirty flag
 				EditorContent->SetSimulationDirty(false);
+
+				// Update simulation visualizations
+				for (const TPair<FName, TUniquePtr<UE::Dataflow::IDataflowSimulationVisualization>>& Visualization : UE::Dataflow::FDataflowSimulationVisualizationRegistry::GetInstance().GetVisualizations())
+				{
+					if (Visualization.Value.IsValid())
+					{
+						Visualization.Value->SimulationSceneUpdated(this);
+					}
+				}
 			}
 		}
 

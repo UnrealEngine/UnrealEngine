@@ -26,6 +26,7 @@ namespace UE::Dataflow
 		DATAFLOWEDITOR_API virtual void Draw(const FDataflowSimulationScene* SimulationScene, FPrimitiveDrawInterface* PDI) {};
 		DATAFLOWEDITOR_API virtual void DrawCanvas(const FDataflowSimulationScene* SimulationScene, FCanvas* Canvas, const FSceneView* SceneView) {};
 		DATAFLOWEDITOR_API virtual FText GetDisplayString(const FDataflowSimulationScene* SimulationScene) const { return FText(); };
+		DATAFLOWEDITOR_API virtual void SimulationSceneUpdated(const FDataflowSimulationScene* SimulationScene) {};
 	};
 
 	class FDataflowSimulationVisualizationRegistry
