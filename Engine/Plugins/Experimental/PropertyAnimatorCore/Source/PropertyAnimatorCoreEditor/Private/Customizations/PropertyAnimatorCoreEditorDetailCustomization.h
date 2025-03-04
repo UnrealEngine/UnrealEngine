@@ -34,6 +34,9 @@ protected:
 	ECheckBoxState IsPropertiesEnabled() const;
 	void OnPropertiesEnabled(ECheckBoxState InNewState) const;
 
+	int32 GetPropertiesCount() const;
+	FText GetPropertiesCountText() const;
+
 	FReply UnlinkProperties() const;
 
 	FReply OnCreatePropertyPresetClicked() const;

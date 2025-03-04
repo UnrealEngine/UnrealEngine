@@ -121,12 +121,59 @@ void FPropertyAnimatorCoreEditorDetailCustomization::CustomizeDetails(IDetailLay
 			[
 				LinkedPropertiesHandle->CreatePropertyNameWidget()
 			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Font(InDetailBuilder.GetDetailFont())
+				.Text(this, &FPropertyAnimatorCoreEditorDetailCustomization::GetPropertiesCountText)
+			]
 		]
 		.ValueContent()
 		[
 			NewValueWidget
 		];
 	}
+}
+
+int32 FPropertyAnimatorCoreEditorDetailCustomization::GetPropertiesCount() const
+{
+	int32 Count = INDEX_NONE;
+	for (const TWeakObjectPtr<UPropertyAnimatorCoreBase>& AnimatorWeak : AnimatorsWeak)
+	{
+		const UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();
+		if (!Animator)
+		{
+			continue;
+		}
+
+		const int32 LinkedPropertiesCount = Animator->GetLinkedPropertiesCount();
+
+		if (Count == INDEX_NONE)
+		{
+			Count = LinkedPropertiesCount;
+		}
+		else if (Count != LinkedPropertiesCount)
+		{
+			Count = INDEX_NONE;
+			break;
+		}
+	}
+
+	return Count;
+}
+
+FText FPropertyAnimatorCoreEditorDetailCustomization::GetPropertiesCountText() const
+{
+	const int32 Count = GetPropertiesCount();
+
+	if (Count != INDEX_NONE)
+	{
+		return FText::Format(LOCTEXT("LinkedPropertiesCount", " ({0}) "), FText::FromString(FString::FromInt(Count)));
+	}
+
+	return LOCTEXT("LinkedPropertiesCountMismatch", " (multiple) ");
 }
 
 TSharedRef<SWidget> FPropertyAnimatorCoreEditorDetailCustomization::GenerateLinkMenu()

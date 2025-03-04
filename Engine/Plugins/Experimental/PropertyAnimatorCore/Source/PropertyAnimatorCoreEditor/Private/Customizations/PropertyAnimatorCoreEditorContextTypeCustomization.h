@@ -26,16 +26,9 @@ public:
 	//~ End IPropertyTypeCustomization
 
 protected:
-	static UPropertyAnimatorCoreContext* GetPropertyContextValue(TSharedPtr<IPropertyHandle> InHandle);
-
 	ECheckBoxState IsPropertyEnabled() const;
 	void OnPropertyEnabled(ECheckBoxState InNewState) const;
-
-	/** Hide converter custom value widget */
-	void HideCustomValueWidget(IDetailPropertyRow* InConverterRow);
-
 	FReply UnlinkProperty() const;
 
 	TSharedPtr<IPropertyHandle> PropertyContextHandle;
-	TSharedPtr<IPropertyUtilities> PropertyUtilities;
 };

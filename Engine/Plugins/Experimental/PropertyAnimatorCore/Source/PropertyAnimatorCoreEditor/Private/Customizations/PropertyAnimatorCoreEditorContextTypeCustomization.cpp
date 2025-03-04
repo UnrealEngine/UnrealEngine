@@ -4,7 +4,6 @@
 
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
-#include "IPropertyUtilities.h"
 #include "Subsystems/PropertyAnimatorCoreSubsystem.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -20,20 +19,34 @@ void FPropertyAnimatorCoreEditorContextTypeCustomization::CustomizeHeader(TShare
 		return;
 	}
 
-	if (InPropertyHandle->GetNumOuterObjects() != 1)
+	// Dive into the array handle
+	const TSharedPtr<IPropertyHandle> LinkedPropertiesHandle = InPropertyHandle->GetChildHandle(0);
+	if (!LinkedPropertiesHandle.IsValid() || !LinkedPropertiesHandle->IsValidHandle())
 	{
 		return;
 	}
 
-	const UPropertyAnimatorCoreContext* PropertyContext = GetPropertyContextValue(InPropertyHandle);
+	// Dive into array slot
+	const TSharedPtr<IPropertyHandle> LinkedPropertyHandle = LinkedPropertiesHandle->GetChildHandle(0);
+	if (!LinkedPropertyHandle.IsValid() || !LinkedPropertyHandle->IsValidHandle())
+	{
+		return;
+	}
 
+	TArray<UObject*> Objects;
+	LinkedPropertyHandle->GetOuterObjects(Objects);
+	if (Objects.IsEmpty())
+	{
+		return;
+	}
+
+	const UPropertyAnimatorCoreContext* PropertyContext = Cast<UPropertyAnimatorCoreContext>(Objects[0]);
 	if (!PropertyContext)
 	{
 		return;
 	}
 
-	PropertyContextHandle = InPropertyHandle;
-
+	PropertyContextHandle = LinkedPropertyHandle;
 	const FString PropertyDisplayName = PropertyContext->GetAnimatedProperty().GetPropertyDisplayName();
 	const FName PropertyTypeName = PropertyContext->GetAnimatedProperty().GetLeafPropertyTypeName();
 
@@ -51,7 +64,7 @@ void FPropertyAnimatorCoreEditorContextTypeCustomization::CustomizeHeader(TShare
 			+ SHorizontalBox::Slot()
 			.FillWidth(1.f)
 			[
-				InPropertyHandle->CreatePropertyNameWidget(FText::FromString(PropertyDisplayName + TEXT(" (") + PropertyTypeName.ToString() + TEXT(")")))
+				LinkedPropertiesHandle->CreatePropertyNameWidget(FText::FromString(PropertyDisplayName + TEXT(" (") + PropertyTypeName.ToString() + TEXT(")")))
 			]
 		]
 		.ValueContent()
@@ -78,95 +91,75 @@ void FPropertyAnimatorCoreEditorContextTypeCustomization::CustomizeHeader(TShare
 
 void FPropertyAnimatorCoreEditorContextTypeCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InBuilder, IPropertyTypeCustomizationUtils& InUtils)
 {
-	UObject* PropertyObject;
-	if (FPropertyAccess::Success != InPropertyHandle->GetValue(PropertyObject))
-	{
-		return;
-	}
-
 	static const TSet<FName> SkipProperties
 	{
 		GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreContext, bAnimated)
 	};
 
-	if (UPropertyAnimatorCoreContext* Options = Cast<UPropertyAnimatorCoreContext>(PropertyObject))
+	if (PropertyContextHandle.IsValid() && PropertyContextHandle->IsValidHandle())
 	{
-		for (const FProperty* Property : TFieldRange<FProperty>(Options->GetClass()))
+		uint32 ChildrenCount = 0;
+		PropertyContextHandle->GetNumChildren(ChildrenCount);
+
+		for (uint32 ChildIndex = 0; ChildIndex < ChildrenCount; ++ChildIndex)
 		{
-			if (Property
-				&& Property->HasAnyPropertyFlags(EPropertyFlags::CPF_Edit)
-				&& !SkipProperties.Contains(Property->GetFName()))
+			TSharedPtr<IPropertyHandle> ChildHandle = PropertyContextHandle->GetChildHandle(ChildIndex);
+
+			if (ChildHandle.IsValid() && !SkipProperties.Contains(ChildHandle->GetProperty()->GetFName()))
 			{
-				IDetailPropertyRow* Row = InBuilder.AddExternalObjectProperty({Options}, Property->GetFName());
-
-				if (Row && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreContext, ConverterRule))
-				{
-					if (const TSharedPtr<IPropertyHandle> ConverterHandle = Row->GetPropertyHandle())
-					{
-						PropertyUtilities = InUtils.GetPropertyUtilities();
-
-						// Fix for container properties (array, set, map) in instanced struct not updating details view (when adding/removing entries)
-						ConverterHandle->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda([this, Row](const FPropertyChangedEvent& InEvent)
-						{
-							if (PropertyUtilities.IsValid()
-								&& InEvent.Property
-								&& (InEvent.Property->IsA<FArrayProperty>()
-								|| InEvent.Property->IsA<FSetProperty>()
-								|| InEvent.Property->IsA<FMapProperty>()))
-							{
-								PropertyUtilities->RequestRefresh();
-							}
-						}));
-
-						// Hide customization dropdown to avoid user changing instanced struct type
-						PropertyUtilities->EnqueueDeferredAction(FSimpleDelegate::CreateSP(this, &FPropertyAnimatorCoreEditorContextTypeCustomization::HideCustomValueWidget, Row));
-					}
-				}
+				InBuilder.AddProperty(ChildHandle.ToSharedRef());
 			}
 		}
 	}
 }
 
-UPropertyAnimatorCoreContext* FPropertyAnimatorCoreEditorContextTypeCustomization::GetPropertyContextValue(TSharedPtr<IPropertyHandle> InHandle)
-{
-	if (!InHandle.IsValid() || !InHandle->IsValidHandle())
-	{
-		return nullptr;
-	}
-
-	UObject* ValueData = nullptr;
-
-	if (InHandle->GetValue(ValueData) == FPropertyAccess::Result::Success)
-	{
-		return Cast<UPropertyAnimatorCoreContext>(ValueData);
-	}
-
-	return nullptr;
-}
-
 ECheckBoxState FPropertyAnimatorCoreEditorContextTypeCustomization::IsPropertyEnabled() const
 {
-	if (const UPropertyAnimatorCoreContext* PropertyContext = GetPropertyContextValue(PropertyContextHandle))
+	TOptional<ECheckBoxState> State;
+
+	if (PropertyContextHandle.IsValid())
 	{
-		return PropertyContext->IsAnimated() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		TArray<UObject*> Objects;
+		PropertyContextHandle->GetOuterObjects(Objects);
+
+		for (UObject* Object : Objects)
+		{
+			if (UPropertyAnimatorCoreContext* ContextObject = Cast<UPropertyAnimatorCoreContext>(Object))
+			{
+				const ECheckBoxState ContextState = ContextObject->IsAnimated() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+
+				if (!State.IsSet())
+				{
+					State = ContextState;
+				}
+				else if (State.GetValue() != ContextState)
+				{
+					State = ECheckBoxState::Undetermined;
+					break;
+				}
+			}
+		}
 	}
 
-	return ECheckBoxState::Undetermined;
+	return State.Get(ECheckBoxState::Undetermined);
 }
 
 void FPropertyAnimatorCoreEditorContextTypeCustomization::OnPropertyEnabled(ECheckBoxState InNewState) const
 {
-	if (UPropertyAnimatorCoreContext* PropertyContext = GetPropertyContextValue(PropertyContextHandle))
+	if (!PropertyContextHandle.IsValid())
 	{
-		PropertyContext->SetAnimated(InNewState == ECheckBoxState::Checked);
+		return;
 	}
-}
 
-void FPropertyAnimatorCoreEditorContextTypeCustomization::HideCustomValueWidget(IDetailPropertyRow* InConverterRow)
-{
-	if (InConverterRow && InConverterRow->CustomValueWidget())
+	TArray<UObject*> Objects;
+	PropertyContextHandle->GetOuterObjects(Objects);
+
+	for (UObject* Object : Objects)
 	{
-		InConverterRow->CustomValueWidget()->Widget->SetVisibility(EVisibility::Hidden);
+		if (UPropertyAnimatorCoreContext* ContextObject = Cast<UPropertyAnimatorCoreContext>(Object))
+		{
+			ContextObject->SetAnimated(InNewState == ECheckBoxState::Checked);
+		}
 	}
 }
 
@@ -177,24 +170,19 @@ FReply FPropertyAnimatorCoreEditorContextTypeCustomization::UnlinkProperty() con
 		return FReply::Unhandled();
 	}
 
-	const UPropertyAnimatorCoreContext* PropertyContext = GetPropertyContextValue(PropertyContextHandle);
-	if (!PropertyContext)
+	UPropertyAnimatorCoreSubsystem* AnimatorSubsystem = UPropertyAnimatorCoreSubsystem::Get();
+	TArray<UObject*> Objects;
+	PropertyContextHandle->GetOuterObjects(Objects);
+
+	constexpr bool bShouldTransact = true;
+	for (UObject* Object : Objects)
 	{
-		return FReply::Unhandled();
-	}
-
-	TArray<UObject*> Owners;
-	PropertyContextHandle->GetOuterObjects(Owners);
-
-	if (UPropertyAnimatorCoreSubsystem* AnimatorSubsystem = UPropertyAnimatorCoreSubsystem::Get())
-	{
-		FPropertyAnimatorCoreData PropertyData = PropertyContext->GetAnimatedProperty();
-
-		for (UObject* Owner : Owners)
+		if (const UPropertyAnimatorCoreContext* ContextObject = Cast<UPropertyAnimatorCoreContext>(Object))
 		{
-			if (UPropertyAnimatorCoreBase* PropertyAnimator = Cast<UPropertyAnimatorCoreBase>(Owner))
+			if (UPropertyAnimatorCoreBase* PropertyAnimator = ContextObject->GetTypedOuter<UPropertyAnimatorCoreBase>())
 			{
-				AnimatorSubsystem->UnlinkAnimatorProperty(PropertyAnimator, PropertyData, true);
+				FPropertyAnimatorCoreData Property = ContextObject->GetAnimatedProperty();
+				AnimatorSubsystem->UnlinkAnimatorProperty(PropertyAnimator, Property, bShouldTransact);
 			}
 		}
 	}
