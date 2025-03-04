@@ -494,8 +494,20 @@ namespace EpicGames.Core
 					case "IsLinux": projectInfo.Properties[element.Name] = OperatingSystem.IsLinux().ToString(); continue;
 					case "IsMacOS": projectInfo.Properties[element.Name] = OperatingSystem.IsMacOS().ToString(); continue;
 					case "IsWindows": projectInfo.Properties[element.Name] = OperatingSystem.IsWindows().ToString(); continue;
+					case "IsX64": projectInfo.Properties[element.Name] = (RuntimeInformation.OSArchitecture == Architecture.X64).ToString(); continue;
+					case "IsArm64": projectInfo.Properties[element.Name] = (RuntimeInformation.OSArchitecture == Architecture.Arm64).ToString(); continue;
 					case "OSArchitecture": projectInfo.Properties[element.Name] = RuntimeInformation.OSArchitecture.ToString(); continue;
 					case "EngineDirectory": projectInfo.Properties.TryAdd(element.Name, String.Empty); continue;
+					case "EngineDir":
+					case "EnginePath":
+						{
+							projectInfo.Properties[element.Name] = String.Empty;
+							if (projectInfo.Properties.TryGetValue("EngineDirectory", out string? engineDirectory) && !String.IsNullOrEmpty(engineDirectory))
+							{
+								projectInfo.Properties[element.Name] = engineDirectory;
+							}
+							continue;
+						}
 					case "IsEngineProject":
 					{
 						projectInfo.Properties[element.Name] = "False";

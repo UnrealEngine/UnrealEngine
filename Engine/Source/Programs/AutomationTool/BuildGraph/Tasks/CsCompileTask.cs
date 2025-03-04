@@ -189,6 +189,7 @@ namespace AutomationTool.Tasks
 			// Try to figure out the output files
 			HashSet<FileReference> projectBuildProducts;
 			HashSet<FileReference> projectReferences;
+			properties["EngineDirectory"] = Unreal.EngineDirectory.FullName;
 			FindBuildProductsAndReferences(projectFiles, properties, out projectBuildProducts, out projectReferences);
 
 			// Apply the optional tag to the produced archive
