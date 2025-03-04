@@ -489,10 +489,15 @@ public:
 	void RequestTransformWidgetMode(UE::Widget::EWidgetMode InWidgetMode);
 	
 private:
-	/** Whether or not Pivot Transforms have changed, in which case we need to redraw viewport*/
-	bool HasPivotTransformsChanged() const;
-	/** Set a RigElement's selection state */
+	/** Set a RigElement's selection state. */
 	void SetRigElementSelectionInternal(UControlRig* ControlRig, ERigElementType Type, const FName& InRigElementName, bool bSelected);
+
+	/** Set multiple RigElements' selection states. */
+	void SetRigElementsSelectionInternal(const TMap<UControlRig*, TArray<FRigElementKey>>& InRigElementsToSelect, const bool bSelected);
+
+	/** Whether or not Pivot Transforms have changed, in which case we need to redraw viewport. */
+	bool HasPivotTransformsChanged() const;
+
 	/** Updates the pivot transforms before ticking to ensure that they are up-to-date when needed. */
 	void UpdatePivotTransformsIfNeeded(UControlRig* InControlRig, FTransform& InOutTransform) const;
 	
