@@ -5,6 +5,8 @@
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 
+#include "Components/PCGProceduralISMComponent.h"
+
 #include "PCGStaticMeshSpawnerDataInterface.generated.h"
 
 class FPCGStaticMeshSpawnerDataInterfaceParameters;
@@ -45,6 +47,8 @@ public:
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
+	void CreatePrimitiveDescriptors(FPCGContext* InContext, UPCGDataBinding* InBinding);
+
 	/** Setup Procedural ISMCs. Returns true if at least one component was set up. */
 	virtual bool SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding);
 
@@ -80,7 +84,16 @@ public:
 
 	int32 AnalysisDataIndex = INDEX_NONE;
 
+	bool bPrimitiveDescriptorsCreated = false;
+
+	TArray<FPCGProceduralISMComponentDescriptor> PrimitiveDescriptors;
+
+	uint32 CustomFloatCount = 0;
+
 	bool bPrimitivesSetUp = false;
+
+	/** Number of primitives created during primitive setup. */
+	int32 NumPrimitivesSetup = 0;
 };
 
 class FPCGStaticMeshSpawnerDataProviderProxy : public FComputeDataProviderRenderProxy
