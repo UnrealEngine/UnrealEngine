@@ -16,6 +16,7 @@
 
 #if WITH_MASSENTITY_DEBUG
 #include "MassRequirementAccessDetector.h"
+#include "MassDebugLogging.h"
 #endif // WITH_MASSENTITY_DEBUG
 
 namespace UE::Mass::Tweakables
@@ -655,6 +656,16 @@ void FMassEntityQuery::ExportRequirements(FMassExecutionRequirements& OutRequire
 {
 	FMassSubsystemRequirements::ExportRequirements(OutRequirements);
 	FMassFragmentRequirements::ExportRequirements(OutRequirements);
+}
+
+void FMassEntityQuery::DebugEnableEntityOwnerLogging()
+{
+#if WITH_MASSENTITY_DEBUG
+	if (RequiredOptionalFragments.Contains<FMassDebugLogFragment>() == false)
+	{
+		AddRequirement<FMassDebugLogFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	}
+#endif // WITH_MASSENTITY_DEBUG
 }
 
 //-----------------------------------------------------------------------------

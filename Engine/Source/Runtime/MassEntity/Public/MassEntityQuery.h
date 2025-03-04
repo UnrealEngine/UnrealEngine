@@ -213,6 +213,12 @@ public:
 	 */
 	void SetParallelCommandBufferEnabled(const bool bInAllowParallelCommands) { bAllowParallelCommands = bInAllowParallelCommands; }
 
+	/**
+	 * Configures the query to support per-entity logging based on their individual UObject "owners",
+	 * as declared via debug fragments.
+	 */
+	void DebugEnableEntityOwnerLogging();
+
 private:
 	/**
 	 * Incrementally sorts all ValidArchetypes to fill OrderedArchetypeIndices with the expected order of archetype processing.
