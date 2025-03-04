@@ -402,6 +402,11 @@ TMap< FName, TSharedPtr<class FWorkflowTabFactory> >::TIterator FWorkflowAllowed
 	return Factories.CreateIterator();
 }
 
+TMap< FName, TSharedPtr<class FWorkflowTabFactory> >::TConstIterator FWorkflowAllowedTabSet::CreateConstIterator() const
+{
+	return Factories.CreateConstIterator();
+}
+
 /////////////////////////////////////////////////////
 // FDocumentTracker
 

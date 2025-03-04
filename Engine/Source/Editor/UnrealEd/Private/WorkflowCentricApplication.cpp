@@ -113,10 +113,10 @@ void FWorkflowCentricApplication::SetCurrentMode(FName NewMode)
 	}
 }
 
-void FWorkflowCentricApplication::PushTabFactories(FWorkflowAllowedTabSet& FactorySetToPush)
+void FWorkflowCentricApplication::PushTabFactories(FWorkflowAllowedTabSet& FactorySetToPush) const
 {
 	check(TabManager.IsValid());
-	for (auto FactoryIt = FactorySetToPush.CreateIterator(); FactoryIt; ++FactoryIt)
+	for (auto FactoryIt = FactorySetToPush.CreateConstIterator(); FactoryIt; ++FactoryIt)
 	{
 		FactoryIt.Value()->RegisterTabSpawner(TabManager.ToSharedRef(), CurrentAppModePtr.Get());
 	}
@@ -157,6 +157,11 @@ void FWorkflowCentricApplication::AddApplicationMode(FName ModeName, TSharedRef<
 void FWorkflowCentricApplication::RemoveAllApplicationModes()
 {
 	ApplicationModeList.Reset();
+}
+
+const TMap<FName, TSharedPtr<FApplicationMode>>& FWorkflowCentricApplication::GetApplicationModeList() const
+{
+	return ApplicationModeList;
 }
 
 /////////////////////////////////////////////////////

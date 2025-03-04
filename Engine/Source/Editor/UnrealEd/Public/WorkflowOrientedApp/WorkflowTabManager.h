@@ -46,6 +46,7 @@ public:
 
 	// Allows iteration over Factories
 	UNREALED_API TMap< FName, TSharedPtr<class FWorkflowTabFactory> >::TIterator CreateIterator();
+	UNREALED_API TMap< FName, TSharedPtr<class FWorkflowTabFactory> >::TConstIterator CreateConstIterator() const;
 
 private:
 	// Map of available factories in this mode
