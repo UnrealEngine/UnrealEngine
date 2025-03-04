@@ -467,14 +467,13 @@ namespace uba
 			break;
 		}
 
-		if (rit <= dirPath.data) // There are no path separators left, this is the drive
+		if (IsWindows && rit <= dirPath.data) // There are no path separators left, this is the drive
 		{
 			dirPath.count = 0;
 			return;
 		}
 
 		dirPath.count = u32(rit - dirPath.data);
-		//*(rit) = 0;
 
 		StringBuffer<> parentDirForHash;
 		parentDirForHash.Append(dirPath);
