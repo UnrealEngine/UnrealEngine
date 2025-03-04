@@ -2,7 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "SCommonEditorViewportToolbarBase.h"
+#include "Dataflow/DataflowEditorViewportToolBarBase.h"
 
 // ----------------------------------------------------------------------------------
 class SDataflowSimulationViewport;
@@ -10,7 +10,7 @@ class FExtender;
 class FUICommandList;
 
 /** Base toolbar for the dataflow. Should be extended to add more features */
-class SDataflowSimulationViewportToolBar : public SCommonEditorViewportToolbarBase
+class SDataflowSimulationViewportToolBar : public SDataflowEditorViewportToolBarBase
 {
 public:
 	SLATE_BEGIN_ARGS(SDataflowSimulationViewportToolBar) {}

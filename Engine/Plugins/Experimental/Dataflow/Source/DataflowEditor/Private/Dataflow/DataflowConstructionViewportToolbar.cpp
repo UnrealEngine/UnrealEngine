@@ -107,7 +107,7 @@ void SDataflowConstructionViewportSelectionToolBar::Construct(const FArguments& 
 				.OnGetMenuContent(this, &SDataflowConstructionViewportSelectionToolBar::GenerateShowMenu)
 		];
 
-
+	// Preview Profile selector
 	MainBoxPtr->AddSlot()
 		.AutoWidth()
 		.Padding(ToolbarSlotPadding)
@@ -147,36 +147,6 @@ TSharedRef<SWidget> SDataflowConstructionViewportSelectionToolBar::GenerateShowM
 	}
 
 	return MenuBuilder.MakeWidget();
-}
-
-// Mostly copied from the inaccessible SCommonEditorViewportToolbarBase::GenerateOptionsMenu()
-TSharedRef<SWidget> SDataflowConstructionViewportSelectionToolBar::GenerateOptionsMenu() const
-{
-	GetInfoProvider().OnFloatingButtonClicked();
-	TSharedRef<SEditorViewport> ViewportRef = GetInfoProvider().GetViewportWidget();
-
-	const bool bIsPerspective = GetViewportClient().GetViewportType() == LVT_Perspective;
-
-	constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
-	FMenuBuilder OptionsMenuBuilder(bInShouldCloseWindowAfterMenuSelection, ViewportRef->GetCommandList());
-	{
-		OptionsMenuBuilder.BeginSection("LevelViewportViewportOptions", LOCTEXT("OptionsMenuHeader", "Viewport Options"));
-		{
-			OptionsMenuBuilder.AddMenuEntry(FEditorViewportCommands::Get().ToggleRealTime);
-			OptionsMenuBuilder.AddMenuEntry(FEditorViewportCommands::Get().ToggleStats);
-			OptionsMenuBuilder.AddMenuEntry(FEditorViewportCommands::Get().ToggleFPS);
-
-			if (bIsPerspective)
-			{
-				OptionsMenuBuilder.AddWidget(GenerateFOVMenu(), LOCTEXT("FOVAngle", "Field of View (H)"));
-			}
-		}
-		OptionsMenuBuilder.EndSection();
-
-		ExtendOptionsMenu(OptionsMenuBuilder);
-	}
-
-	return OptionsMenuBuilder.MakeWidget();
 }
 
 TSharedRef<SWidget> SDataflowConstructionViewportSelectionToolBar::MakeToolBar(const TSharedPtr<FExtender> InExtenders)

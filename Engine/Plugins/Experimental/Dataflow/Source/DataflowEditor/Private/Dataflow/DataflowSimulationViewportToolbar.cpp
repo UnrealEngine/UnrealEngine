@@ -13,6 +13,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 #include "LODSyncInterface.h"
+#include "SEditorViewportViewMenu.h"
 
 #define LOCTEXT_NAMESPACE "DataflowSimulationViewportToolBar"
 
@@ -47,6 +48,61 @@ void SDataflowSimulationViewportToolBar::Construct(const FArguments& InArgs, TSh
 		PreviewProfileController(MakeShared<FDataflowPreviewProfileController>(ProfileIndexStorage));
 
 	SCommonEditorViewportToolbarBase::Construct(Args, InDataflowViewport);
+
+
+	const FMargin ToolbarSlotPadding(4.0f, 1.0f);
+	TSharedPtr<SHorizontalBox> MainBox;
+
+	ChildSlot
+	[
+		SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("EditorViewportToolBar.Background"))
+			.Cursor(EMouseCursor::Default)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SAssignNew(MainBox, SHorizontalBox)
+					]
+			]
+	];
+
+	// Options menu
+	MainBox->AddSlot()
+		.AutoWidth()
+		.Padding(ToolbarSlotPadding)
+		[
+			SNew(SEditorViewportToolbarMenu)
+				.ParentToolBar(SharedThis(this))
+				.Cursor(EMouseCursor::Default)
+				.Image("EditorViewportToolBar.OptionsDropdown")
+				.OnGetMenuContent(this, &SDataflowSimulationViewportToolBar::GenerateOptionsMenu)
+		];
+
+	// Display (Lit, Unlit, Wireframe, etc.)
+	const TSharedRef<SEditorViewport> ViewportRef = StaticCastSharedPtr<SEditorViewport>(EditorViewport.Pin()).ToSharedRef();
+	MainBox->AddSlot()
+		.AutoWidth()
+		.Padding(ToolbarSlotPadding)
+		[
+			SNew(SEditorViewportViewMenu, ViewportRef, SharedThis(this))
+				.Cursor(EMouseCursor::Default)
+				.MenuExtenders(Extenders)
+		];
+
+	// Preview Profile selector
+	MainBox->AddSlot()
+		.AutoWidth()
+		.Padding(ToolbarSlotPadding)
+		[
+			SNew(SPreviewSceneProfileSelector).PreviewProfileController(
+				MakeShared<FDataflowPreviewProfileController>(ProfileIndexStorage))
+		];
+
+	// Add optional toolbar slots to be added by child classes inherited from this common viewport toolbar
+	ExtendLeftAlignedToolbarSlots(MainBox, SharedThis(this));
+
 }
 
 void SDataflowSimulationViewportToolBar::ExtendLeftAlignedToolbarSlots(TSharedPtr<SHorizontalBox> MainBoxPtr, TSharedPtr<SViewportToolBar> ParentToolBarPtr) const
