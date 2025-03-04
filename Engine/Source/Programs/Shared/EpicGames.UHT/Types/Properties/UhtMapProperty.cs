@@ -149,6 +149,10 @@ namespace EpicGames.UHT.Types
 					builder.AppendFunctionThunkParameterArrayType(KeyProperty).Append(',').AppendFunctionThunkParameterArrayType(ValueProperty);
 					break;
 
+				case UhtPropertyTextType.VerseMangledType:
+					builder.Append('[').AppendPropertyText(KeyProperty, textType, true).Append(']').AppendPropertyText(ValueProperty, textType, true);
+					break;
+
 				default:
 					builder.Append("TMap<").AppendPropertyText(KeyProperty, textType, true).Append(',').AppendPropertyText(ValueProperty, textType, true).Append('>');
 					break;

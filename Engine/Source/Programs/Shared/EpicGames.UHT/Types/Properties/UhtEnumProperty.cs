@@ -141,6 +141,10 @@ namespace EpicGames.UHT.Types
 					builder.Append(enumObj.CppType);
 					break;
 
+				case UhtPropertyTextType.VerseMangledType:
+					builder.AppendVersePath(enumObj);
+					break;
+
 				default:
 					if (enumObj.CppForm == UhtEnumCppForm.EnumClass)
 					{

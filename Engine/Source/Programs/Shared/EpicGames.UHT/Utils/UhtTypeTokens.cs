@@ -123,28 +123,7 @@ namespace EpicGames.UHT.Utils
 		public static string ToString(ReadOnlySpan<UhtToken> tokens)
 		{
 			StringBuilder builder = new();
-			if (tokens.IsEmpty)
-			{
-				builder.Append("(empty type)");
-			}
-			else
-			{
-				bool priorIsIdentifier = false;
-				foreach (UhtToken token in tokens)
-				{
-					bool isIdentifier = token.IsIdentifier();
-					if (priorIsIdentifier && token.IsIdentifier())
-					{
-						builder.Append(' ');
-					}
-					builder.Append(token.ToString());
-					if (token.IsSymbol(','))
-					{
-						builder.Append(' ');
-					}
-					priorIsIdentifier = isIdentifier;
-				}
-			}
+			builder.AppendTokens(tokens);
 			return builder.ToString();
 		}
 
@@ -342,6 +321,57 @@ namespace EpicGames.UHT.Utils
 		public override readonly string ToString()
 		{
 			return UhtTypeTokens.ToString(MyTokens.Span);
+		}
+	}
+
+	/// <summary>
+	/// Helper methods to append type tokens to a string builder
+	/// </summary>
+	public static class UhtTypeTokensStringBuilderExtensions
+	{
+
+		/// <summary>
+		/// Append the type tokens to the given builder
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="tokens">Tokens to append</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendTokens(this StringBuilder builder, ReadOnlySpan<UhtToken> tokens)
+		{
+			if (tokens.IsEmpty)
+			{
+				builder.Append("(empty type)");
+			}
+			else
+			{
+				bool priorIsIdentifier = false;
+				foreach (UhtToken token in tokens)
+				{
+					bool isIdentifier = token.IsIdentifier();
+					if (priorIsIdentifier && token.IsIdentifier())
+					{
+						builder.Append(' ');
+					}
+					builder.Append(token.ToString());
+					if (token.IsSymbol(','))
+					{
+						builder.Append(' ');
+					}
+					priorIsIdentifier = isIdentifier;
+				}
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the type tokens to the given builder
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="tokens">Tokens to append</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendTokens(this StringBuilder builder, ReadOnlyMemory<UhtToken> tokens)
+		{
+			return builder.AppendTokens(tokens.Span);
 		}
 	}
 }

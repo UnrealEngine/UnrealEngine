@@ -188,5 +188,36 @@ namespace EpicGames.UHT.Types
 			return type == typeof(UhtObjectProperty)
 				|| (type == typeof(UhtClassProperty) && !PropertyFlags.HasFlag(EPropertyFlags.UObjectWrapper));
 		}
+
+		/// <summary>
+		/// Append the mangled name for all object types
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="type">Underlying type</param>
+		/// <returns>Builder</returns>
+		protected StringBuilder AppendVerseMangledType(StringBuilder builder, UhtClass type)
+		{
+			switch (CppForm)
+			{
+				case UhtObjectCppForm.VerseType:
+				case UhtObjectCppForm.VerseCastableType:
+					builder.Append(SourceName);
+					break;
+
+				case UhtObjectCppForm.VerseSubtype:
+					builder.Append("subtype ").AppendVersePath(type);
+					break;
+
+				case UhtObjectCppForm.VerseCastableSubtype:
+					builder.Append("castable_subtype ").AppendVersePath(type);
+					break;
+
+				case UhtObjectCppForm.TInterfaceInstance:
+				default:
+					builder.AppendVersePath(type);
+					break;
+			}
+			return builder;
+		}
 	}
 }

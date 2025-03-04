@@ -441,7 +441,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				if (enumObj.IsVerseField)
 				{
-					builder.Append("V_DEFINE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").AppendVerseName(enumObj).Append("\", ").Append(enumObj.SourceName).Append(");\r\n");
+					builder.Append("V_DEFINE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").Append(enumObj.VersePath).Append("\", ").Append(enumObj.SourceName).Append(");\r\n");
 				}
 
 				// Everything from this point on will be part of the definition hash

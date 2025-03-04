@@ -74,6 +74,10 @@ namespace EpicGames.UHT.Types
 					builder.Append(Class.SourceName);
 					break;
 
+				case UhtPropertyTextType.VerseMangledType:
+					AppendVerseMangledType(builder, Class);
+					break;
+
 				default:
 					builder.Append(Class.SourceName).Append('*');
 					break;

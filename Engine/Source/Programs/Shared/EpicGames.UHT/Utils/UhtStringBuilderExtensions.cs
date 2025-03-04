@@ -428,6 +428,27 @@ namespace EpicGames.UHT.Utils
 					throw new NotImplementedException();
 			}
 		}
+
+		/// <summary>
+		/// Append the given name of the class but always encode interfaces as the native interface proxy name (i.e. "I...")
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="classObj">Class to append name</param>
+		/// <returns>Destination builder</returns>
+		/// <exception cref="NotImplementedException">Class has an unexpected class type</exception>
+		public static StringBuilder AppendClassSourceNameOrInterfaceProxyName(this StringBuilder builder, UhtClass classObj)
+		{
+			switch (classObj.ClassType)
+			{
+				case UhtClassType.Class:
+				case UhtClassType.NativeInterface:
+					return builder.Append(classObj.SourceName);
+				case UhtClassType.Interface:
+					return builder.Append('I').Append(classObj.SourceName[1..]).Append(UhtNames.VerseProxySuffix);
+				default:
+					throw new NotImplementedException();
+			}
+		}
 	}
 
 	/// <summary>

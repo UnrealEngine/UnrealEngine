@@ -118,7 +118,21 @@ namespace EpicGames.UHT.Types
 			}
 			else
 			{
-				return base.AppendText(builder, textType, isTemplateArgument);
+				switch (textType)
+				{
+					case UhtPropertyTextType.VerseMangledType:
+						if (CppForm == UhtByteCppForm.Utf8Char)
+						{
+							return builder.Append("char");
+						}
+						else
+						{
+							return base.AppendText(builder, textType, isTemplateArgument);
+						}
+
+					default:
+						return base.AppendText(builder, textType, isTemplateArgument);
+				}
 			}
 		}
 

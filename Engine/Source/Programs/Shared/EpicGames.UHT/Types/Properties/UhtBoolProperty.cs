@@ -114,7 +114,7 @@ namespace EpicGames.UHT.Types
 		/// Return the engine name without and 'b' prefixes
 		/// </summary>
 		[JsonIgnore]
-		public override string StrippedEngineName => EngineName.StartsWith('b') ? EngineName.Substring(1) : EngineName;
+		public override string StrippedEngineName => EngineName.StartsWith('b') ? EngineName[1..] : EngineName;
 
 		/// <summary>
 		/// Construct a new boolean property
@@ -147,6 +147,7 @@ namespace EpicGames.UHT.Types
 					builder.Append(CppTypeText);
 					break;
 
+				default:
 				case UhtPropertyTextType.Sparse:
 				case UhtPropertyTextType.SparseShort:
 				case UhtPropertyTextType.GenericFunctionArgOrRetValImpl:
@@ -157,6 +158,10 @@ namespace EpicGames.UHT.Types
 				case UhtPropertyTextType.EventParameterFunctionMember:
 				case UhtPropertyTextType.GetterSetterArg:
 					builder.Append("bool");
+					break;
+
+				case UhtPropertyTextType.VerseMangledType:
+					builder.Append("logic");
 					break;
 			}
 			return builder;

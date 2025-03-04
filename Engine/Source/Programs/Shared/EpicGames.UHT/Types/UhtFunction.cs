@@ -403,6 +403,63 @@ namespace EpicGames.UHT.Types
 			base.AddChild(type);
 		}
 
+		/// <summary>
+		/// Helper method that appends only this instance contribution to the verse path.
+		/// </summary>
+		/// <param name="builder"></param>
+		protected override void AppendVersePathPath(StringBuilder builder)
+		{
+			UhtProperty? returnProperty = ReturnProperty;
+			ReadOnlyMemory<UhtType> parameterProperties = ParameterProperties;
+			if (returnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == Session.EVerseNativeCallResult)
+			{
+				parameterProperties = parameterProperties[..^1];
+			}
+
+			builder.Append(VerseName);
+			if (!parameterProperties.IsEmpty)
+			{
+				bool needsWhereClause = false;
+				bool isFirst = true;
+				builder.Append('(');
+				foreach (UhtType type in parameterProperties.Span)
+				{
+					if (type is UhtProperty property)
+					{
+						if (!isFirst)
+						{
+							builder.Append(',');
+						}
+						builder.Append(':').AppendPropertyVerseMangledType(property);
+						isFirst = false;
+						if (!needsWhereClause)
+						{
+							needsWhereClause = type is UhtObjectPropertyBase objectProperty && (objectProperty.CppForm != UhtObjectCppForm.Native && objectProperty.CppForm != UhtObjectCppForm.TInterfaceInstance);
+						}
+					}
+				}
+
+				if (needsWhereClause)
+				{
+					isFirst = true;
+					builder.Append(" where");
+					foreach (UhtType type in parameterProperties.Span)
+					{
+						if (type is UhtObjectPropertyBase objectProperty && (objectProperty.CppForm != UhtObjectCppForm.Native && objectProperty.CppForm != UhtObjectCppForm.TInterfaceInstance))
+						{
+							if (!isFirst)
+							{
+								builder.Append(',');
+							}
+							builder.Append(' ').Append(objectProperty.SourceName);
+							isFirst = false;
+						}
+					}
+				}
+				builder.Append(')');
+			}
+		}
+
 		#region Resolution support
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)

@@ -26,7 +26,7 @@ namespace EpicGames.UHT.Types
 		protected override string CppTypeText => "TOptional";
 
 		/// <inheritdoc/>
-		protected override string PGetMacroText => "TOptional";
+		protected override string PGetMacroText => "TOPTIONAL";
 
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.TypeText;
@@ -48,7 +48,7 @@ namespace EpicGames.UHT.Types
 			}
 
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef;
-			PropertyCaps &= ~(UhtPropertyCaps.CanBeContainerValue | UhtPropertyCaps.CanBeContainerKey);
+			PropertyCaps &= ~(UhtPropertyCaps.CanBeContainerKey);
 			UpdateCaps();
 
 			ValueProperty.SourceName = SourceName;
@@ -118,6 +118,11 @@ namespace EpicGames.UHT.Types
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
 					builder.AppendFunctionThunkParameterArrayType(ValueProperty);
+					break;
+
+				case UhtPropertyTextType.VerseMangledType:
+					builder.Append('?');
+					builder.AppendPropertyVerseMangledType(ValueProperty);
 					break;
 
 				default:

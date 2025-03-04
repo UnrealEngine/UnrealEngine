@@ -827,6 +827,12 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public UhtScriptStruct? FStateTreePropertyRef { get; set; } = null;
 
+		/// <summary>
+		/// After headers are parsed, returns the EVerseNativeCallResult enumeration.
+		/// There is no requirement for EVerseNativeCallResult to be defined. May be null.
+		/// </summary>
+		public UhtEnum? EVerseNativeCallResult { get; set; } = null;
+
 		private readonly List<UhtModule> _modules = new();
 		private readonly List<UhtHeaderFile> _headerFiles = new();
 		private readonly List<UhtHeaderFile> _sortedHeaderFiles = new();
@@ -1993,6 +1999,7 @@ namespace EpicGames.UHT.Utils
 				_uclass = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UClass");
 				_uinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UInterface");
 				_iinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "IInterface");
+				EVerseNativeCallResult = (UhtEnum?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Enum, "EVerseNativeCallResult");
 				AActor = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "AActor");
 				INotifyFieldValueChanged = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "INotifyFieldValueChanged");
 				FInstancedStruct = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FInstancedStruct");

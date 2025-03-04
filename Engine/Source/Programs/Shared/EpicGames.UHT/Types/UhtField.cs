@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.UHT.Utils;
@@ -98,6 +99,32 @@ namespace EpicGames.UHT.Types
 		public bool IsVerseField => VerseName != null;
 
 		/// <summary>
+		/// Return the complete verse name
+		/// </summary>
+		public string VersePath
+		{
+			get
+			{
+				StringBuilder builder = new();
+				AppendVersePath(builder);
+				return builder.ToString();
+			}
+		}
+
+		/// <summary>
+		/// REturn the function name encoded for BPVM
+		/// </summary>
+		public string EncodedVersePath
+		{
+			get
+			{
+				StringBuilder builder = new();
+				builder.AppendEncodedVerseName(VersePath);
+				return builder.ToString();
+			}
+		}
+
+		/// <summary>
 		/// Construct a new field
 		/// </summary>
 		/// <param name="headerFile">Header file being parsed</param>
@@ -105,6 +132,61 @@ namespace EpicGames.UHT.Types
 		/// <param name="lineNumber">Line number of declaration</param>
 		protected UhtField(UhtHeaderFile headerFile, UhtType outer, int lineNumber) : base(headerFile, outer, lineNumber)
 		{
+		}
+
+		/// <summary>
+		/// Append the verse path to the given builder
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <exception cref="UhtException"></exception>
+		public void AppendVersePath(StringBuilder builder)
+		{
+			AppendVersePath(builder, 0);
+		}
+
+		/// <summary>
+		/// Append the verse path to the given builder
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="depth">Recusions depth</param>
+		/// <exception cref="UhtException"></exception>
+		protected void AppendVersePath(StringBuilder builder, int depth)
+		{
+			if (!IsVerseField)
+			{
+				throw new UhtException(this, "Attempt to write the Verse name on a field that isn't part of Verse");
+			}
+			if (Outer is UhtField outerField)
+			{
+				outerField.AppendVersePath(builder, depth + 1);
+			}
+			else
+			{
+				UhtModule module = Module;
+				builder.Append('(').Append(module.Module.VersePath);
+				if (!String.IsNullOrEmpty(VerseModule))
+				{
+					builder.Append('/').Append(VerseModule);
+				}
+			}
+			if (depth != 0)
+			{
+				builder.Append('/');
+			}
+			else
+			{
+				builder.Append(":)");
+			}
+			AppendVersePathPath(builder);
+		}
+
+		/// <summary>
+		/// Helper method that appends only this instance contribution to the verse path.
+		/// </summary>
+		/// <param name="builder"></param>
+		protected virtual void AppendVersePathPath(StringBuilder builder)
+		{
+			builder.Append(VerseName);
 		}
 	}
 
@@ -152,19 +234,81 @@ namespace EpicGames.UHT.Types
 		/// <param name="builder">Destination builder</param>
 		/// <param name="fieldObj">Field to serialize</param>
 		/// <returns>Builder</returns>
-		public static StringBuilder AppendVerseName(this StringBuilder builder, UhtField fieldObj)
+		public static StringBuilder AppendVersePath(this StringBuilder builder, UhtField fieldObj)
 		{
-			if (!fieldObj.IsVerseField)
+			fieldObj.AppendVersePath(builder);
+			return builder;
+		}
+
+		/// <summary>
+		/// Given a verse name, encode it so it can be represented as an FName
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="name">Name to encode</param>
+		/// <returns>Builder</returns>
+		public static StringBuilder AppendEncodedVerseName(this StringBuilder builder, ReadOnlySpan<char> name)
+		{
+			bool isFirstChar = true;
+			while (!name.IsEmpty)
 			{
-				throw new UhtException(fieldObj, "Attempt to write the Verse name on a field that isn't part of Verse");
+				char c = name[0];
+				name = name[1..];
+
+				if ((c >= 'a' && c <= 'z')
+					|| (c >= 'A' && c <= 'Z')
+					|| (c >= '0' && c <= '9' && !isFirstChar))
+				{
+					builder.Append(c);
+				}
+				else if (c == '[' && !name.IsEmpty && name[0] == ']')
+				{
+					name = name[1..];
+					builder.Append("_K");
+				}
+				else if (c == '-' && !name.IsEmpty && name[0] == '>')
+				{
+					name = name[1..];
+					builder.Append("_T");
+				}
+				else if (c == '_')
+				{
+					builder.Append("__");
+				}
+				else if (c == '(')
+				{
+					builder.Append("_L");
+				}
+				else if (c == ',')
+				{
+					builder.Append("_M");
+				}
+				else if (c == ':')
+				{
+					builder.Append("_N");
+				}
+				else if (c == '^')
+				{
+					builder.Append("_P");
+				}
+				else if (c == '?')
+				{
+					builder.Append("_Q");
+				}
+				else if (c == ')')
+				{
+					builder.Append("_R");
+				}
+				else if (c == '\'')
+				{
+					builder.Append("_U");
+				}
+				else
+				{
+					builder.Append('_').AppendFormat(CultureInfo.InvariantCulture, "{0:x2}", (uint)c);
+				}
+
+				isFirstChar = false;
 			}
-			UhtModule module = fieldObj.Module;
-			builder.Append('(').Append(module.Module.VersePath);
-			if (!String.IsNullOrEmpty(fieldObj.VerseModule))
-			{
-				builder.Append('/').Append(fieldObj.VerseModule);
-			}
-			builder.Append(":)").Append(fieldObj.VerseName);
 			return builder;
 		}
 	}

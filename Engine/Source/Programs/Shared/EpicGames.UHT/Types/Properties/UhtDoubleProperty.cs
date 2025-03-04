@@ -33,6 +33,20 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument = false)
+		{
+			switch (textType)
+			{
+				case UhtPropertyTextType.VerseMangledType:
+					builder.Append("float");
+					return builder;
+
+				default:
+					return base.AppendText(builder, textType, isTemplateArgument);
+			}
+		}
+
+		/// <inheritdoc/>
 		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
 		{
 			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FDoublePropertyParams");

@@ -124,6 +124,10 @@ namespace EpicGames.UHT.Types
 		{
 			switch (textType)
 			{
+				case UhtPropertyTextType.VerseMangledType:
+					builder.AppendVersePath(ScriptStruct);
+					break;
+
 				default:
 					builder.Append(ScriptStruct.SourceName);
 					break;

@@ -44,6 +44,10 @@ namespace EpicGames.UHT.Types
 		{
 			switch (textType)
 			{
+				case UhtPropertyTextType.VerseMangledType:
+					AppendVerseMangledType(builder, Class);
+					break;
+
 				default:
 					builder.Append("TObjectPtr<").Append(Class.SourceName).Append('>');
 					break;

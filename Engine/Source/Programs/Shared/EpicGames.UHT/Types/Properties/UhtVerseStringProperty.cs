@@ -48,6 +48,22 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		public override StringBuilder AppendText(StringBuilder builder, UhtPropertyTextType textType, bool isTemplateArgument)
+		{
+			switch (textType)
+			{
+				case UhtPropertyTextType.VerseMangledType:
+					builder.Append("[]char");
+					break;
+
+				default:
+					base.AppendText(builder, textType, isTemplateArgument);
+					break;
+			}
+			return builder;
+		}
+
+		/// <inheritdoc/>
 		protected override bool NeedsGCBarrierWhenPassedToFunctionImpl(UhtFunction function)
 		{
 			return CharTypeProperty.NeedsGCBarrierWhenPassedToFunction(function);

@@ -552,6 +552,11 @@ namespace EpicGames.UHT.Types
 		/// Type expected as a setter argument
 		/// </summary>
 		SetterParameterArgType,
+
+		/// <summary>
+		/// Used when mangling a function
+		/// </summary>
+		VerseMangledType,
 	}
 
 	/// <summary>
@@ -2498,6 +2503,17 @@ namespace EpicGames.UHT.Types
 		public static StringBuilder AppendPropertySetterWrapperName(this StringBuilder builder, UhtProperty property)
 		{
 			return builder.Append("Set").Append(property.SourceName).Append("_WrapperImpl");
+		}
+
+		/// <summary>
+		/// Append the mangled type for function name mangling
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="property">Property in question</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendPropertyVerseMangledType(this StringBuilder builder, UhtProperty property)
+		{
+			return property.AppendText(builder, UhtPropertyTextType.VerseMangledType, false);
 		}
 	}
 }
