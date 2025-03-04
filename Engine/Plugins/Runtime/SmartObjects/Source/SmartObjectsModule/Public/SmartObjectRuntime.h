@@ -314,7 +314,8 @@ public:
 
 	const USmartObjectDefinition& GetDefinition() const
 	{
-		checkf(Definition != nullptr, TEXT("Initialized from a valid reference from the constructor")); return *Definition;
+		checkf(Definition != nullptr, TEXT("Initialized from a valid reference from the constructor"));
+		return *Definition;
 	}
 	
 	/** Returns all tags assigned to the smart object instance */
