@@ -167,10 +167,12 @@ static const TSet<TPair<FString, FString>> GetCmdArg = {
 	{ "PixelStreaming2.DecoupleFrameRate", "DecoupleFramerate" },
 	{ "PixelStreaming2.DecoupleWaitFactor", "DecoupleWaitFactor" },
 	{ "PixelStreaming2.SignalingReconnectInterval", "SignalingReconnectInterval" },
+	{ "PixelStreaming2.SignalingMaxReconnectAttempts", "SignalingMaxReconnectAttempts" },
 	{ "PixelStreaming2.SignalingKeepAliveInterval", "SignalingKeepAliveInterval" },
 	{ "PixelStreaming2.UseMediaCapture", "UseMediaCapture" },
 	{ "PixelStreaming2.ID", "DefaultStreamerID" },
 	{ "PixelStreaming2.DefaultStreamerType", "DefaultStreamerType" },
+	{ "PixelStreaming2.AutoStartStream", "AutoStartStream" },
 	{ "PixelStreaming2.ConnectionURL", "ConnectionURL" },
 	{ "PixelStreaming2.CaptureUseFence", "CaptureUseFence" },
 	{ "PixelStreaming2.Encoder.Codec", "Codec" },
@@ -310,6 +312,12 @@ TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarDefaultStreame
 	TEXT("DefaultRtc"),
 	TEXT("Default Streamer Type to be used when not specified elsewhere."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { VerifyCVarDefaultStreamerType(Var); }),
+	ECVF_Default);
+
+TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarAutoStartStream(
+	TEXT("PixelStreaming2.AutoStartStream"),
+	true,
+	TEXT("Configure the PixelStreaming2 plugin to automatically start streaming once loaded (if not in editor). You may wish to set this value to false and manually call StartStreaming at a later point from your c++ code. Default: true"),
 	ECVF_Default);
 
 TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarConnectionURL(

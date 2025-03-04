@@ -152,6 +152,13 @@ public:
 		))
 	FString DefaultStreamerType = TEXT("DefaultRtc");
 
+	static TAutoConsoleVariable<bool> CVarAutoStartStream;
+	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
+		DisplayName = "Automatically Start Streaming",
+		ToolTip = "Configure the PixelStreaming2 plugin to automatically start streaming once loaded (if not in editor). You may wish to set this value to false and manually call StartStreaming at a later point from your c++ code. Default: true"
+		))
+	bool AutoStartStream = true;
+
 	static TAutoConsoleVariable<FString> CVarConnectionURL;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Default Connection URL",

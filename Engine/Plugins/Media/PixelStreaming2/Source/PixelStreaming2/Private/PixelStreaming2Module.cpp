@@ -128,7 +128,10 @@ namespace UE::PixelStreaming2
 				// We don't want to create the default streamer when using the editor
 				InitDefaultStreamer();
 
-				DefaultStreamer->StartStreaming();
+				if (UPixelStreaming2PluginSettings::CVarAutoStartStream.GetValueOnAnyThread())
+				{
+					DefaultStreamer->StartStreaming();
+				}
 			}
 		});
 	}
@@ -197,7 +200,7 @@ namespace UE::PixelStreaming2
 		TSharedPtr<IPixelStreaming2Streamer> NewStreamer = Factory->CreateNewStreamer(StreamerId);
 		NewStreamer->Initialize();
 		// Any time we create a new streamer, populate it's signalling server URL with whatever is in the ini, console or command line
-		if(!UPixelStreaming2PluginSettings::CVarConnectionURL.GetValueOnAnyThread().IsEmpty())
+		if (!UPixelStreaming2PluginSettings::CVarConnectionURL.GetValueOnAnyThread().IsEmpty())
 		{
 			NewStreamer->SetConnectionURL(UPixelStreaming2PluginSettings::CVarConnectionURL.GetValueOnAnyThread());
 		}
