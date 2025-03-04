@@ -3,6 +3,7 @@
 #include "MediaPlateComponent.h"
 
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "IMediaAssetsModule.h"
 #include "IMediaClock.h"
@@ -12,6 +13,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MediaPlate.h"
 #include "MediaPlateModule.h"
+#include "MediaPlateOpenLatentAction.h"
 #include "MediaPlayer.h"
 #include "MediaPlaylist.h"
 #include "MediaSoundComponent.h"
@@ -64,6 +66,11 @@ namespace UE::MediaPlateComponent
 			}
 		}
 #endif
+	}
+
+	UMediaSource* GetMediaSource(UMediaPlaylist* InPlaylist, int32 InPlaylistIndex)
+	{
+		return InPlaylist ? InPlaylist->Get(InPlaylistIndex) : nullptr;
 	}
 };
 
@@ -197,6 +204,14 @@ void UMediaPlateComponent::BeginPlay()
 	{
 		Open();
 	}
+}
+
+void UMediaPlateComponent::EndPlay(const EEndPlayReason::Type InEndPlayReason)
+{
+	// Ensure media resources are properly released.
+	Close();
+
+	Super::EndPlay(InEndPlayReason);
 }
 
 void UMediaPlateComponent::BeginDestroy()
@@ -345,11 +360,7 @@ void UMediaPlateComponent::Open()
 		bool bIsPlaying = false;
 		if (MediaPlayer != nullptr)
 		{
-			UMediaSource* MediaSource = nullptr;
-			if (UMediaPlaylist* Playlist = GetMediaPlaylist())
-			{
-				MediaSource = Playlist->Get(PlaylistIndex);
-			}
+			UMediaSource* MediaSource = UE::MediaPlateComponent::GetMediaSource(GetMediaPlaylist(), PlaylistIndex);
 			bIsPlaying = PlayMediaSource(MediaSource, bPlayOnOpen);
 		}
 
@@ -366,6 +377,21 @@ void UMediaPlateComponent::Open()
 	}
 
 	UpdateTicking();
+}
+
+void UMediaPlateComponent::OpenLatent(const UObject* InWorldContextObject, struct FLatentActionInfo InLatentInfo, float InTimeout, bool bInWaitForTexture, bool& bOutSuccess)
+{
+	bOutSuccess = false;
+
+	if (UWorld* World = GEngine->GetWorldFromContextObject(InWorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
+	{
+		FLatentActionManager& LatentManager = World->GetLatentActionManager();
+		if (LatentManager.FindExistingAction<FMediaPlateOpenLatentAction>(InLatentInfo.CallbackTarget, InLatentInfo.UUID) == nullptr)
+		{
+			FMediaPlateOpenLatentAction* NewAction = new FMediaPlateOpenLatentAction(InLatentInfo, this, InTimeout, bInWaitForTexture, bOutSuccess);
+			LatentManager.AddNewAction(InLatentInfo.CallbackTarget, InLatentInfo.UUID, NewAction);
+		}
+	}
 }
 
 bool UMediaPlateComponent::Next()
@@ -794,13 +820,7 @@ const FMediaSourceCacheSettings& UMediaPlateComponent::GetCacheSettings() const
 
 UMediaSource* UMediaPlateComponent::ProxyGetMediaSourceFromIndex(int32 Index) const
 {
-	UMediaSource* MediaSource = nullptr;
-
-	if (UMediaPlaylist* Playlist = GetMediaPlaylist())
-	{
-		MediaSource = Playlist->Get(Index);
-	}
-	return MediaSource;
+	return UE::MediaPlateComponent::GetMediaSource(GetMediaPlaylist(), Index);
 }
 
 UMediaTexture* UMediaPlateComponent::ProxyGetMediaTexture(int32 LayerIndex, int32 TextureIndex)
@@ -1411,6 +1431,19 @@ void UMediaPlateComponent::InitializeMediaPlateResource()
 void UMediaPlateComponent::RefreshMediaPlateResource()
 {
 	MediaPlateResource.RefreshActivePlaylist(this);
+
+	// Remote Control may call PostEditChangeProperty more than once from various paths
+	// with some delays causing Media Plate to close when it shouldn't. We mitigate that by
+	// skipping the closing/restarting logic if the media source didn't change.
+	if (MediaPlayer)
+	{
+		const UMediaSource* MediaSource = UE::MediaPlateComponent::GetMediaSource(GetMediaPlaylist(), PlaylistIndex);
+		const UMediaSource* PlayerMediaSource = UE::MediaPlateComponent::GetMediaSource(MediaPlayer->GetPlaylist(), MediaPlayer->GetPlaylistIndex());
+		if (MediaSource == PlayerMediaSource)
+		{
+			return;
+		}
+	}
 
 	if (RestartPlayer())
 	{

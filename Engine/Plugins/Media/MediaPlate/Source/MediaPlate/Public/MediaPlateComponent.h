@@ -84,6 +84,7 @@ public:
 #endif // WITH_EDITOR
 	virtual void OnRegister() override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
 	virtual void BeginDestroy() override;
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void OnUnregister() override;
@@ -120,6 +121,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
 	void Open();
 
+	/**
+	 * Open the media using a latent action.
+	 *
+	 * @param InTimeout Wait timeout in seconds
+	 * @param bInWaitForTexture Wait for the media texture to have rendered a sample.
+	 * @param bOutSuccess The media was opened successfully.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent", meta = (Latent, LatentInfo="InLatentInfo", WorldContext="InWorldContextObject", InTimeout="10.0f", bInWaitForTexture="true"))	
+	void OpenLatent(const UObject* InWorldContextObject, struct FLatentActionInfo InLatentInfo, float InTimeout, bool bInWaitForTexture, bool& bOutSuccess);
+	
 	/**
 	 * Play the next item in the playlist.
 	 *
