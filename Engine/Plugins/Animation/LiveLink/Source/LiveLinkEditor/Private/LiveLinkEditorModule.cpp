@@ -110,7 +110,9 @@ public:
 		StyleSet->Set("LiveLinkHub.Playback.Icon", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Playback"), Icon16x16));
 		StyleSet->Set("LiveLinkHub.Subjects.Icon", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Subjects"), Icon16x16));
 
-		StyleSet->Set("LiveLinkHub.AutoConnect", new IMAGE_PLUGIN_BRUSH_SVG("Starship/AutoConnect", Icon16x16));
+		StyleSet->Set("LiveLinkHub.AutoConnect.Disabled", new IMAGE_PLUGIN_BRUSH_SVG("Starship/AutoConnectDisabled", Icon16x16));
+		StyleSet->Set("LiveLinkHub.AutoConnect.Global", new IMAGE_PLUGIN_BRUSH_SVG("Starship/AutoConnectGlobal", Icon16x16));
+		StyleSet->Set("LiveLinkHub.AutoConnect.Local", new IMAGE_PLUGIN_BRUSH_SVG("Starship/AutoConnectLocal", Icon16x16));
 
 		StyleSet->Set("LiveLinkHub.Icon.Small", new IMAGE_PLUGIN_BRUSH(TEXT("Starship/LiveLinkHub_16x16"), Icon16x16));
 		StyleSet->Set("LiveLinkHub.Icon", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/LiveLinkHub_Icon"), Icon40x40));

@@ -43,34 +43,34 @@ DECLARE_DELEGATE_OneParam(FOnRemoveClientFromSession, FLiveLinkHubClientId/*Clie
 static const FName NameColumnId = "Name";
 static const FName StatusColumnId = "Status";
 static const FName EnabledIconColumnId = "EnabledIcon";
+static const FName DisabledIconName = "LiveLinkHub.AutoConnect.Disabled";
+static const FName GlobalIconName = "LiveLinkHub.AutoConnect.Global";
+static const FName LocalOnlyIconName = "LiveLinkHub.AutoConnect.Local";
 
 namespace LiveLinkHubClientsViewUtils
 {
-	static TSharedRef<SWidget> GetAutoConnectIcon(ELiveLinkHubAutoConnectMode Mode)
+	static FSlateIcon GetAutoConnectIcon(ELiveLinkHubAutoConnectMode Mode)
 	{
-		FSlateColor IconColor;
+		FName IconName;
 
-		// Note: Temporary until we have icons for autoconnect modes.
 		switch (Mode)
 		{
 			case ELiveLinkHubAutoConnectMode::Disabled:
-				IconColor = FSlateColor::UseSubduedForeground();
+				IconName = DisabledIconName;
 				break;
 			
 			case ELiveLinkHubAutoConnectMode::All:
-				IconColor = FLinearColor::Yellow;
+				IconName = GlobalIconName;
 				break;
 
 			case ELiveLinkHubAutoConnectMode::LocalOnly:
-				IconColor = FSlateColor::UseForeground();
+				IconName = LocalOnlyIconName;
 				break;
 			default:
 				checkNoEntry();
 		}
 
-		return SNew(SImage)
-		.ColorAndOpacity(IconColor)
-		.Image(FSlateIcon("LiveLinkStyle", "LiveLinkHub.AutoConnect").GetIcon());
+		return FSlateIcon("LiveLinkStyle", IconName);
 	}
 }
 
@@ -876,7 +876,9 @@ private:
 			for (int32 Index = 0; Index < Enum->NumEnums() - 1; Index++)
 			{
 				const ELiveLinkHubAutoConnectMode Mode = (ELiveLinkHubAutoConnectMode)Enum->GetValueByIndex(Index);
-				MenuBuilder.AddMenuEntry(Enum->GetDisplayNameTextByIndex(Index), Enum->GetToolTipTextByIndex(Index), FSlateIcon("LiveLinkStyle", "LiveLinkHub.AutoConnect"), FExecuteAction::CreateRaw(this, &SLiveLinkHubClientsView::SetAutoConnectMode, Mode));
+
+				const FSlateIcon Icon = LiveLinkHubClientsViewUtils::GetAutoConnectIcon(Mode);
+				MenuBuilder.AddMenuEntry(Enum->GetDisplayNameTextByIndex(Index), Enum->GetToolTipTextByIndex(Index), Icon, FExecuteAction::CreateRaw(this, &SLiveLinkHubClientsView::SetAutoConnectMode, Mode));
 			}
 
 			MenuBuilder.EndSection();
@@ -889,7 +891,7 @@ private:
 	void SetAutoConnectMode(ELiveLinkHubAutoConnectMode AutoConnectMode)
 	{
 		GetMutableDefault<ULiveLinkHubSettings>()->AutoConnectClients = AutoConnectMode;
-		GetMutableDefault<ULiveLinkHubSettings>()->SaveConfig();
+		GetMutableDefault<ULiveLinkHubSettings>()->TryUpdateDefaultConfigFile();
 	}
 
 	/** Create the widget for switching autoconnect mode. */
@@ -908,9 +910,12 @@ private:
 		{
 			const int32 Value = Enum->GetValueByIndex(Index);
 
+			const FSlateIcon Icon = LiveLinkHubClientsViewUtils::GetAutoConnectIcon((ELiveLinkHubAutoConnectMode)Value);
+
 			Switcher->AddSlot()
 				[
-					LiveLinkHubClientsViewUtils::GetAutoConnectIcon((ELiveLinkHubAutoConnectMode)Value)
+					SNew(SImage)
+						.Image(Icon.GetIcon())
 				];
 		}
 		return Switcher;
