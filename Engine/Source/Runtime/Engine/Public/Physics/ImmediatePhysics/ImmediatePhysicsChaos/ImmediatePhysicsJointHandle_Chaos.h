@@ -15,6 +15,9 @@ namespace Chaos
 }
 
 struct FConstraintProfileProperties;
+struct FLinearConstraint;
+struct FConeConstraint;
+struct FTwistConstraint;
 
 namespace ImmediatePhysics_Chaos
 {
@@ -49,4 +52,15 @@ namespace ImmediatePhysics_Chaos
 	/** Transfers parameters from a constraint profile into the joint settings */
 	ENGINE_API void UpdateJointSettingsFromConstraintProfile(
 		const FConstraintProfileProperties& Profile, Chaos::FPBDJointSettings& JointSettings);
+
+	/** Extracts parameters from a constraint constraint into the joint settings */
+	ENGINE_API void UpdateJointSettingsFromLinearConstraint(
+		const FLinearConstraint& Constraint, Chaos::FPBDJointSettings& JointSettings);
+	/** Extracts parameters from a constraint constraint into the joint settings */
+	ENGINE_API void UpdateJointSettingsFromConeConstraint(
+		const FConeConstraint& Constraint, Chaos::FPBDJointSettings& JointSettings);
+	/** Extracts parameters from a constraint constraint into the joint settings */
+	ENGINE_API void UpdateJointSettingsFromTwistConstraint(
+		const FTwistConstraint& Constraint, Chaos::FPBDJointSettings& JointSettings);
+
 }
