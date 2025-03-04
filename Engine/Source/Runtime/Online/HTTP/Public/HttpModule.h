@@ -290,16 +290,6 @@ public:
 		return bSupportsDynamicProxy;
 	}
 
-protected:
-	/** timeout in seconds to establish the connection */
-	float HttpConnectionTimeout;
-	/** timeout in seconds for the entire http request to complete. 0 is no timeout */
-	float HttpTotalTimeout;
-	/**  timeout in seconds to check there is any ongoing activity on the established connection */
-	float HttpActivityTimeout;
-
-private:
-
 	// IModuleInterface
 
 	/**
@@ -325,6 +315,15 @@ private:
 	 */
 	virtual void ShutdownModule() override;
 
+protected:
+	/** timeout in seconds to establish the connection */
+	float HttpConnectionTimeout;
+	/** timeout in seconds for the entire http request to complete. 0 is no timeout */
+	float HttpTotalTimeout;
+	/**  timeout in seconds to check there is any ongoing activity on the established connection */
+	float HttpActivityTimeout;
+
+private:
 	/**
 	 * Delegate for config file changes.
 	 */

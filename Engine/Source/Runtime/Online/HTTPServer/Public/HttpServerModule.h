@@ -79,8 +79,6 @@ public:
 	  */
 	 HTTPSERVER_API bool HasPendingListeners() const;
 
-private:
-
 	// IModuleInterface
 
 	/**

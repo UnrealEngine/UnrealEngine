@@ -129,8 +129,7 @@ public:
 	void InitModule()
 	{
 		HttpModule = new FMockHttpModule();
-		IModuleInterface* Module = HttpModule;
-		Module->StartupModule();
+		HttpModule->StartupModule();
 		if (bRetryEnabled)
 		{
 			HttpRetryManager = MakeShared<FMockRetryManager>(FHttpRetrySystem::FRetryLimitCountSetting(0), FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(/*RetryTimeoutRelativeSeconds*/));
@@ -141,11 +140,10 @@ public:
 	{
 		HttpRetryManager = nullptr;
 
-		IModuleInterface* Module = HttpModule;
-		if (Module)
+		if (HttpModule)
 		{
-			Module->ShutdownModule();
-			delete Module;
+			HttpModule->ShutdownModule();
+			delete HttpModule;
 			HttpModule = nullptr;
 		}
 	}
@@ -2783,8 +2781,7 @@ public:
 	FLocalHttpServerFixture()
 	{
 		HttpServerModule = new FHttpServerModule();
-		IModuleInterface* Module = HttpServerModule;
-		Module->StartupModule();
+		HttpServerModule->StartupModule();
 
 		HttpRouter = HttpServerModule->GetHttpRouter(LocalHttpServerPort);
 		CHECK(HttpRouter.IsValid());
@@ -2809,9 +2806,8 @@ public:
 		HttpRouter->UnbindRoute(HttpRouteHandle);
 		HttpRouter.Reset();
 
-		IModuleInterface* Module = HttpServerModule;
-		Module->ShutdownModule();
-		delete Module;
+		HttpServerModule->ShutdownModule();
+		delete HttpServerModule;
 	}
 
 	TSharedPtr<IHttpRouter> HttpRouter;
