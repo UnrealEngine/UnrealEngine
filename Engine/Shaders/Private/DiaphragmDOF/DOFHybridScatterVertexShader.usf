@@ -27,8 +27,48 @@ float ScatteringScaling;
 float CocRadiusToCircumscribedRadius;
 StructuredBuffer<float4> ScatterDrawList;
 
+float Petzval;
+float PetzvalFalloffPower;
+float2 PetzvalExclusionBoxExtents;
+float PetzvalExclusionBoxRadius;
 
-//------------------------------------------------------- ENTRY POINT
+//------------------------------------------------------- FUNCTIONS
+
+float2x2 CalcPetzvalTransform(float2 BokehCenter)
+{
+	float2x2 Transform = {1,0,0,1};
+#if CONFIG_PETZVAL
+	if (Petzval != 0)
+	{
+		const float Radius = PetzvalExclusionBoxRadius * min(PetzvalExclusionBoxExtents.x, PetzvalExclusionBoxExtents.y);
+		const float2 BoxToBokeh = sign(BokehCenter) * max(abs(BokehCenter) - PetzvalExclusionBoxExtents + Radius, 0.0);
+		float BokehDistance = max(0.0, length(BoxToBokeh));
+		const float2 Normal = BoxToBokeh / BokehDistance;
+		BokehDistance = max(0.0, BokehDistance - Radius);
+
+		if (BokehDistance > 0)
+		{
+			const float2 Tangent = float2(Normal.y, -Normal.x);
+
+			const float Intensity = pow(BokehDistance, PetzvalFalloffPower);
+			const float Stretch = 1 + abs(Petzval) * Intensity;
+
+			float2x2 ToSaggitalSpace = { Normal.x, Normal.y, Tangent.x, Tangent.y };
+
+			bool bMask = Petzval > 0;
+			float XStretch =  bMask ? Stretch : 1.0; // Sagittal
+			float YStretch = !bMask ? Stretch : 1.0; // Tangential
+			float2x2 StretchTransform = { 
+				XStretch, 0,
+				0, YStretch
+			};
+
+			Transform = mul(mul(ToSaggitalSpace, StretchTransform), transpose(ToSaggitalSpace));
+		}
+	}
+#endif //CONFIG_PETZVAL
+	return Transform;
+}
 
 void ScatterMainVS(
 	in uint VertexId : SV_VertexID,
@@ -42,6 +82,7 @@ void ScatterMainVS(
 	out nointerpolation float4 TaylorExpensionMAD0   : TEXCOORD5,
 	out nointerpolation float4 TaylorExpensionMAD1   : TEXCOORD6,
 #endif
+	out nointerpolation float2x2 PetzvalTransform : TEXCOORD7,
 	out float4 OutPosition : SV_POSITION)
 {
 	#if SCATTERING_GROUP_PACKING
@@ -120,6 +161,8 @@ void ScatterMainVS(
 		}
 		#endif
 	}
+
+	PetzvalTransform = CalcPetzvalTransform(BokehCenterClipPos);
 
 	#if BOKEH_DRAW_METHOD == BOKEH_DRAW_METHOD_TRIANGLE
 		float2 VertexPos = kSpriteVertices[SpriteVertexId];

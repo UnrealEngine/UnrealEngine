@@ -27,41 +27,6 @@ Texture2D BokehLUT;
 float4 ScatterOcclusionSize;
 Texture2D ScatterOcclusion;
 
-float Petzval;
-float PetzvalFalloffPower;
-float2 PetzvalExclusionBoxExtents;
-float PetzvalExclusionBoxRadius;
-
-float2 ApplyPetzval(float2 BokehCenter, float2 SamplePos)
-{
-#if CONFIG_PETZVAL
-	if (Petzval != 0)
-	{
-		const float Radius = PetzvalExclusionBoxRadius * min(PetzvalExclusionBoxExtents.x, PetzvalExclusionBoxExtents.y);
-		const float2 BoxToBokeh = sign(BokehCenter) * max(abs(BokehCenter) - PetzvalExclusionBoxExtents + Radius, 0.0);
-		float BokehDistance = max(0.0, length(BoxToBokeh));
-		const float2 Normal = BoxToBokeh / BokehDistance;
-		BokehDistance = max(0.0, BokehDistance - Radius);
-
-		if (BokehDistance > 0)
-		{
-			const float2 Tangent = float2(Normal.y, -Normal.x);
-
-			const float Intensity = pow(BokehDistance, PetzvalFalloffPower);
-			const float Stretch = 1 + abs(Petzval) * Intensity;
-
-			float2x2 ToSaggitalSpace = { Normal.x, Normal.y, Tangent.x, Tangent.y };
-			
-			float2 SagittalPos = mul(SamplePos, ToSaggitalSpace);
-			bool bMask = Petzval > 0;
-			SagittalPos.x *=  bMask ? Stretch : 1.0; // Sagittal
-			SagittalPos.y *= !bMask ? Stretch : 1.0; // Tangential
-			return mul(SagittalPos, transpose(ToSaggitalSpace));
-		}
-	}
-#endif //CONFIG_PETZVAL
-	return SamplePos;
-}
 
 //------------------------------------------------------- ENTRY POINT
 
@@ -75,6 +40,7 @@ void ScatterMainPS(
 	in nointerpolation float4 TaylorExpensionMAD0   : TEXCOORD5,
 	in nointerpolation float4 TaylorExpensionMAD1   : TEXCOORD6,
 #endif
+	in nointerpolation float2x2 PetzvalTransform : TEXCOORD7,
 	in float4 SvPosition : SV_Position,
 	out float4 OutColor : SV_Target0) 
 {
@@ -122,7 +88,7 @@ void ScatterMainPS(
 		// Pixel coordinate of the center of the bokeh.
 		float2 PixelOffset = PixelOffset0 - ScatteringScaling * kSquare2x2[i];
 		
-		PixelOffset = ApplyPetzval(BokehCenterClipPos, PixelOffset);
+		PixelOffset = mul(PixelOffset, PetzvalTransform);
 
 		PixelOffset.x *= rcp(CocInvSqueeze);
 
