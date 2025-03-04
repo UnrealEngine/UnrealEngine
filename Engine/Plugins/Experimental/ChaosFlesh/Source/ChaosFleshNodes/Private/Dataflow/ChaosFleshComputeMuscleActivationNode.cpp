@@ -6,6 +6,8 @@
 #include "GeometryCollection/Facades/CollectionMuscleActivationFacade.h"
 #include "ChaosFlesh/TetrahedralCollection.h"
 #include "Engine/SkeletalMesh.h"
+#include "Dataflow/DataflowSelection.h"
+#include "ChaosFlesh/ChaosFlesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosFleshComputeMuscleActivationNode)
 
@@ -143,6 +145,11 @@ FReadSkeletalMeshCurvesDataflowNode::FReadSkeletalMeshCurvesDataflowNode(const U
 						{
 							TArray<FName> CurveNamesArray;
 							AnimCurveMetaData->GetCurveMetaDataNames(CurveNamesArray);
+							CurveNamesArray.Sort([](const FName& A, const FName& B)
+							{
+								return A.ToString() < B.ToString();
+							});
+
 							for (FName Curvename : CurveNamesArray)
 							{
 								CurveMuscleNameArray.Add(FCurveMuscleName(Curvename.ToString(), FString()));
@@ -160,22 +167,38 @@ FReadSkeletalMeshCurvesDataflowNode::FReadSkeletalMeshCurvesDataflowNode(const U
 	RegisterInputConnection(&Collection);
 	RegisterInputConnection(&SkeletalMesh);
 	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&GeometrySelection);
 }
 
 void FReadSkeletalMeshCurvesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&Collection))
+	if (Out->IsA(&Collection) || Out->IsA(&GeometrySelection))
 	{
 		FManagedArrayCollection InCollection = GetValue(Context, &Collection);
 		GeometryCollection::Facades::FMuscleActivationFacade MuscleActivationFacade(InCollection);
+		TArray<int32> MuscleCurveGeometry;
 		if (MuscleActivationFacade.IsValid())
 		{
 			for (const FCurveMuscleName& CurveMuscleName : CurveMuscleNameArray)
 			{
-				MuscleActivationFacade.AssignCurveName(CurveMuscleName.CurveName, CurveMuscleName.MuscleName);
+				const int32 MuscleIdx = MuscleActivationFacade.AssignCurveName(CurveMuscleName.CurveName, CurveMuscleName.MuscleName);
+				if (MuscleIdx != INDEX_NONE)
+				{
+					MuscleCurveGeometry.Add(MuscleActivationFacade.FindMuscleGeometryIndex(MuscleIdx));
+				}
+				else
+				{
+					UE_LOG(LogChaosFlesh, Error,
+						TEXT("ReadSkeletalMeshCurves: Geometry %s (connecting to curve %s) is not an active muscle."),
+						*CurveMuscleName.MuscleName, *CurveMuscleName.CurveName);
+				}
 			}
 		}
-		Out->SetValue(MoveTemp(InCollection), Context);
+		FDataflowGeometrySelection OutGeometrySelection;
+		OutGeometrySelection.Initialize(InCollection.NumElements(FGeometryCollection::GeometryGroup), false);
+		OutGeometrySelection.SetFromArray(MuscleCurveGeometry);
+		SetValue(Context, MoveTemp(InCollection), &Collection);
+		SetValue(Context, MoveTemp(OutGeometrySelection), &GeometrySelection);
 	}
 }
 

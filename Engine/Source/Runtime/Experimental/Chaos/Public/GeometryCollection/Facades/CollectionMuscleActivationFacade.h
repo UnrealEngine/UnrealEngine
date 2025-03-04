@@ -68,6 +68,7 @@ namespace GeometryCollection::Facades
 		CHAOS_API int32 NumMuscleVertices(const int32 MuscleIndex) const;
 		CHAOS_API FString FindMuscleName(const int32 MuscleIndex) const;
 		CHAOS_API int32 FindMuscleIndexByName(const FString MuscleName) const;
+		CHAOS_API int32 FindMuscleGeometryIndex(const int32 MuscleIndex) const;
 		CHAOS_API int32 RemoveInvalidMuscles();
 		CHAOS_API bool SetUpMuscleActivation(const TArray<int32>& Origin, const TArray<int32>& Insertion);
 		CHAOS_API bool SetUpMuscleActivation(const TArray<int32>& Origin, const TArray<int32>& Insertion, float ContractionVolumeScale);
@@ -82,7 +83,7 @@ namespace GeometryCollection::Facades
 			float InGlobalMuscleLengthRatioThresholdForMaxActivation);
 		CHAOS_API TArray<TArray<TArray<FVector3f>>> BuildStreamlines(const TArray<int32>& Origin, const TArray<int32>& Insertion,
 			 int32 NumLinesMultiplier, int32 MaxStreamlineIterations, int32 MaxPointsPerLine);
-		CHAOS_API bool AssignCurveName(const FString& CurveName, const FString& MuscleName);
+		CHAOS_API int32 AssignCurveName(const FString& CurveName, const FString& MuscleName);
 		CHAOS_API TArray<int32> FindMuscleIndexByCurveName(const FString& CurveName) const;
 	private:
 		const FManagedArrayCollection& ConstCollection;

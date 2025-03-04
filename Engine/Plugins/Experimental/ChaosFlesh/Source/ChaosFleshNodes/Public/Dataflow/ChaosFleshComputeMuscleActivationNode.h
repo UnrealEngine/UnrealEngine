@@ -192,6 +192,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DataflowInput, DisplayName = "SkeletalMesh"))
 	TObjectPtr<const USkeletalMesh> SkeletalMesh = nullptr;
 
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowGeometrySelection GeometrySelection;
+
 	/** Click on this button to import curve names from the skeletal mesh. */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Curves", meta = (ButtonImage = "Icons.Import"))
 	FDataflowFunctionProperty ImportSKMCurveNames;

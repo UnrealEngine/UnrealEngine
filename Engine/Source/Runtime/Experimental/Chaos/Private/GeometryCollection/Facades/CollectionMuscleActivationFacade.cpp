@@ -196,6 +196,15 @@ namespace GeometryCollection::Facades
 		return INDEX_NONE;
 	}
 
+	int32 FMuscleActivationFacade::FindMuscleGeometryIndex(const int32 MuscleIndex) const
+	{
+		if (GeometryGroupIndexAttribute.IsValidIndex(MuscleIndex))
+		{
+			return GeometryGroupIndexAttribute[MuscleIndex];
+		}
+		return INDEX_NONE;
+	}
+
 	int32 FMuscleActivationFacade::RemoveInvalidMuscles()
 	{
 		check(!IsConst());
@@ -764,15 +773,14 @@ namespace GeometryCollection::Facades
 		return MuscleLineSegments;
 	}
 
-	bool FMuscleActivationFacade::AssignCurveName(const FString& CurveName, const FString& MuscleName)
+	int32 FMuscleActivationFacade::AssignCurveName(const FString& CurveName, const FString& MuscleName)
 	{
 		const int32 MuscleIdx = FindMuscleIndexByName(MuscleName);
 		if (MuscleActivationCurveNameAttribute.IsValidIndex(MuscleIdx))
 		{
 			MuscleActivationCurveNameAttribute.Modify()[MuscleIdx] = CurveName;
-			return true;
 		}
-		return false;
+		return MuscleIdx;
 	}
 
 	TArray<int32> FMuscleActivationFacade::FindMuscleIndexByCurveName(const FString& CurveName) const
