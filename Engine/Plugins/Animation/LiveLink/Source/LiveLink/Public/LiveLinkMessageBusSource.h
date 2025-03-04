@@ -117,6 +117,16 @@ private:
 	// Threadsafe update of the last active time
 	FORCEINLINE void UpdateConnectionLastActive();
 
+	// Start discovering sources
+	void StartDiscovering();
+
+	// Stop discovering sources
+	void StopDiscovering();
+
+	// Initialize (can be used after a shutdown request)
+	void Initialize();
+
+private:
 	// List of the roles available when the bus was opened
 	TArray<TWeakObjectPtr<ULiveLinkRole>> RoleInstances;
 
@@ -131,4 +141,11 @@ private:
 
 	// Offset between sender's machine engine time and receiver's machine engine time
 	double MachineTimeOffset;
+
+	// Actively discovering the source
+	bool bDiscovering;
+
+	// Flag to keep track of initialization state
+	bool bInitialized;
 };
+
