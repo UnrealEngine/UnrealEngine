@@ -824,9 +824,7 @@ namespace Gauntlet
 				Message += "\nThe following reservation services were available:\n";
 				Message += string.Join("\n\t", ReservationServices.Select(Service => Service.GetType().Name));
 				Message += "\nEnsure your environment is configured to enable any necessary services.";
-				Log.Warning(Message);
-
-				return false;
+				throw new AutomationException(Message);
 			}
 
 			foreach (var ReservationPair in ServiceMapping)

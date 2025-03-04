@@ -841,7 +841,7 @@ namespace Gauntlet
 						HashSet<Type> AssemblyTypes = new HashSet<Type>(Assembly.GetTypes().Where(T => typeof(InterfaceType).IsAssignableFrom(T)));
 						if (bConcreteTypesOnly)
 						{
-							AssemblyTypes = AllTypes.Where(Type => !Type.IsAbstract && !Type.IsInterface).ToHashSet();
+							AssemblyTypes = AssemblyTypes.Where(Type => !Type.IsAbstract && !Type.IsInterface).ToHashSet();
 						}
 
 						AllTypes.UnionWith(AssemblyTypes);
