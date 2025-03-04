@@ -230,7 +230,8 @@ public:
 public:
 	/** Element Data to display */
 	FRigHierarchyKey Key;
-	FName ShortName;
+	FText LongName;
+	FText ShortName;
 	FName ChannelName;
 	bool bIsTransient;
 	bool bIsAnimationChannel;

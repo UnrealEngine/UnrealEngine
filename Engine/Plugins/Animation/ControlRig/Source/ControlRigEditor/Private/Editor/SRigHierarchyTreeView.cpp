@@ -36,7 +36,7 @@ FRigTreeDisplaySettings FRigTreeDelegates::DefaultDisplaySettings;
 FRigTreeElement::FRigTreeElement(const FRigHierarchyKey& InKey, TWeakPtr<SRigHierarchyTreeView> InTreeView, bool InSupportsRename, ERigTreeFilterResult InFilterResult)
 {
 	Key = InKey;
-	ShortName = InKey.GetFName();
+	ShortName = LongName = FText::FromName(InKey.GetFName());
 	ChannelName = NAME_None;
 	bIsTransient = false;
 	bIsAnimationChannel = false;
@@ -51,7 +51,8 @@ FRigTreeElement::FRigTreeElement(const FRigHierarchyKey& InKey, TWeakPtr<SRigHie
 		{
 			if(InKey.IsElement())
 			{
-				ShortName = *Hierarchy->GetDisplayNameForUI(InKey.GetElement(), false).ToString();
+				LongName = Hierarchy->GetDisplayNameForUI(InKey.GetElement(), true);
+				ShortName = Hierarchy->GetDisplayNameForUI(InKey.GetElement(), false);
 			}
 			
 			const FRigTreeDisplaySettings& Settings = InTreeView.Pin()->GetRigTreeDelegates().GetDisplaySettings();
@@ -271,9 +272,9 @@ FText SRigHierarchyItem::GetName(bool bUseShortName) const
 	}
 	if(bUseShortName)
 	{
-		return (FText::FromName(WeakRigTreeElement.Pin()->ShortName));
+		return WeakRigTreeElement.Pin()->ShortName;
 	}
-	return (FText::FromName(WeakRigTreeElement.Pin()->Key.GetFName()));
+	return WeakRigTreeElement.Pin()->LongName;
 }
 
 FText SRigHierarchyItem::GetItemTooltip() const
@@ -655,12 +656,9 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 								}
 							}
 
-							FName Name = ConnectorKey.Name;
-							if (GetRigTreeDelegates().GetDisplaySettings().bUseShortName)
-							{
-								Name = *Hierarchy->GetDisplayNameForUI(ConnectorKey).ToString();
-							}
-							TagArguments.Text(FText::FromName(Name));
+							const bool bUseShortName = GetRigTreeDelegates().GetDisplaySettings().bUseShortName;
+							const FText Label = Hierarchy->GetDisplayNameForUI(ConnectorKey, !bUseShortName);
+							TagArguments.Text(Label);
 							TagArguments.TooltipText(FText::FromName(ConnectorKey.Name));
 							TagArguments.Color(BackgroundColor);
 							TagArguments.IconColor(IconColor);

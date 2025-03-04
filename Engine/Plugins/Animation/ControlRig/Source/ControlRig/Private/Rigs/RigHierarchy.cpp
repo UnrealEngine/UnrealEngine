@@ -2853,9 +2853,8 @@ FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, bool 
 		const FName ModuleName = GetNameMetadata(InElement->Key, ModuleMetadataName, NAME_None);
 		if(!ModuleName.IsNone())
 		{
-			const FString ModuleNameString = ModuleName.ToString();
-			const FString ModuleDisplayName = FRigHierarchyModulePath(ModuleNameString, DisplayNameString);
-			return FText::FromString(ModuleDisplayName);
+			static const FText ModulePathDisplayFormat = NSLOCTEXT("URigHierarchy", "ModulePathDisplayFormat", "{0} / {1}");
+			return FText::Format(ModulePathDisplayFormat, FText::FromName(ModuleName), FText::FromString(DisplayNameString));
 		}
 	}
 
