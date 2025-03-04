@@ -121,10 +121,10 @@ namespace UE::PixelStreaming2
 			PrependData(Builder);
 
 			// Write message type
-			Builder.Insert(Type);
+			Builder.Insert(Forward<uint8>(Type));
 
 			// Write size of payload
-			Builder.Insert(DataSize);
+			Builder.Insert(Forward<const int32>(DataSize));
 
 			// Write the data bytes payload
 			Builder.Serialize(DataBytes.GetData() + BytesTransmitted, BytesToTransmit);
@@ -167,12 +167,12 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		uint16 StringLength = static_cast<uint16>(ValueSize(PlayerId));
+		uint16 StringLength = static_cast<uint16>(GetByteSizeOf(Forward<FString>(FString(PlayerId))));
 
-		Builder.Buffer.SetNum(Builder.Buffer.Num() + ValueSize(Type) + ValueSize(StringLength) + StringLength);
+		Builder.Buffer.SetNum(Builder.Buffer.Num() + GetByteSizeOf(Forward<uint8>(Type)) + GetByteSizeOf(Forward<uint16>(StringLength)) + StringLength);
 
-		Builder.Insert(Type);
-		Builder.Insert(StringLength);
-		Builder.Insert<FString>(FString(PlayerId));
+		Builder.Insert(Forward<uint8>(Type));
+		Builder.Insert(Forward<uint16>(StringLength));
+		Builder.Insert(Forward<FString>(FString(PlayerId)));
 	}
 } // namespace UE::PixelStreaming2
