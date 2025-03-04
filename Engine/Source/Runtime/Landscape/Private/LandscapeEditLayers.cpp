@@ -1699,7 +1699,8 @@ public:
 			MoveTemp(InRDGEventName),
 			PixelShader,
 			InParameters,
-			FIntRect(0, 0, InTextureSize.X, InTextureSize.Y));
+			FIntRect(0, 0, InTextureSize.X, InTextureSize.Y),
+			TStaticBlendStateWriteMask<CW_RG>::GetRHI());
 	}
 };
 
