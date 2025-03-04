@@ -841,6 +841,12 @@ void AInstancedActorsManager::PreRegisterAllComponents()
 		// Modify the ISMCs here since the components might have been serialized before this change.
 		for (TObjectPtr<UInstancedStaticMeshComponent> ISMComponent : InstanceData->EditorPreviewISMComponents)
 		{
+			if (ISMComponent == nullptr)
+			{
+				ensureAlwaysMsgf(false, TEXT("UInstancedActorsData has a null EditorPreviewISMComponents element: %s"), *InstanceData->GetDebugName(/*bCompact*/ false));
+				continue;
+			}
+
 			SetUpEditorPreviewISMComponent(ISMComponent);
 		}
 
