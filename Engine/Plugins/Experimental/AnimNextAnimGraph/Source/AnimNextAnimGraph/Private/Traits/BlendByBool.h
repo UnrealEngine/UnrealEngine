@@ -28,6 +28,10 @@ struct FAnimNextBlendByBoolTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = "Default")
 	bool bCondition = false;
 
+	/** Always update TrueChild, regardless of whether or not that child has weight. */
+	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
+	bool bAlwaysUpdateTrueChild = false;
+
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(bCondition) \
