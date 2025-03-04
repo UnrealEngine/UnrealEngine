@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextWorkspaceEditorMode.h"
 
@@ -63,6 +63,14 @@ void UAnimNextWorkspaceEditorMode::Enter()
 void UAnimNextWorkspaceEditorMode::Exit()
 {
 	Super::Exit();
+
+	for (TPair<FObjectKey, TSharedRef<UE::AnimNext::Editor::IAssetCompilationHandler>>& AssetCompiler : AssetCompilers)
+	{
+		TSharedRef<UE::AnimNext::Editor::IAssetCompilationHandler> AssetCompilerRef = AssetCompiler.Value;
+		AssetCompilerRef->OnCompileStatusChanged().Unbind();
+	}
+
+	AssetCompilers.Reset();
 
 	for(TObjectKey<UObject> Asset : WeakAssets)
 	{
