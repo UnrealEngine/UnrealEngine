@@ -368,6 +368,9 @@ public:
 	/** Separate blobs for shader code */
 	TArray<FCompositeBuffer> JobCode;
 
+	/** Separate blobs for shader symbols */
+	TArray<FCompressedBuffer> JobSymbols;
+
 	/** Path to where the cached debug info is stored. */
 	FString CachedDebugInfoPath;
 
@@ -403,7 +406,16 @@ public:
 
 	uint64 GetAllocatedSize() const
 	{
-		return static_cast<uint64>(JobOutput.GetSize() + sizeof(*this));
+		uint64 Size = JobOutput.GetSize() + sizeof(*this);
+		for (const FCompositeBuffer& CodeBuf : JobCode)
+		{
+			Size += CodeBuf.GetSize();
+		}
+		for (const FCompressedBuffer& SymbolBuf : JobSymbols)
+		{
+			Size += SymbolBuf.GetCompressedSize();
+		}
+		return Size;
 	}
 };
 
@@ -1632,7 +1644,7 @@ void FShaderJobCache::AddToCacheAndProcessPending(FShaderCommonCompileJob* Finis
 
 		check(SaveContext.HasData());
 		// Construct a single load context pointing to the data in the save context used above
-		FShaderCacheLoadContext LoadContext(SaveContext.ShaderObjectData, SaveContext.ShaderCode);
+		FShaderCacheLoadContext LoadContext(SaveContext.ShaderObjectData, SaveContext.ShaderCode, SaveContext.ShaderSymbols);
 		for (FShaderCommonCompileJob* DuplicateJob : FinishedDuplicateJobs)
 		{
 			// reuse the same load context for each duplicate job to avoid reallocating anything
@@ -1763,7 +1775,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 		// update the output hit count
 		(*CannedOutput)->NumHits++;
 
-		return FShaderCacheLoadContext((*CannedOutput)->JobOutput, (*CannedOutput)->JobCode);
+		return FShaderCacheLoadContext((*CannedOutput)->JobOutput, (*CannedOutput)->JobCode, (*CannedOutput)->JobSymbols);
 	}
 #if WITH_EDITOR
 	else
@@ -1897,7 +1909,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 							check(LoadContext.HasData()); // sanity check that the load context was populated properly
 							StoredOutput = new FStoredOutput();
 							StoredOutput->JobOutput = LoadContext.ShaderObjectData;
-							LoadContext.MoveCode(StoredOutput->JobCode);
+							LoadContext.MoveCode(StoredOutput->JobCode, StoredOutput->JobSymbols);
 							Outputs.Add(OutputHash, StoredOutput);
 							CurrentlyAllocatedMemory += StoredOutput->GetAllocatedSize();
 						}
@@ -1944,7 +1956,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 							JobLock.WriteUnlock();
 
 							// Re-initialize load context pointing to the stored code array in the cache and reuse for each duplicate job needing population
-							LoadContext.Reset(StoredOutput->JobOutput, StoredOutput->JobCode);
+							LoadContext.Reset(StoredOutput->JobOutput, StoredOutput->JobCode, StoredOutput->JobSymbols);
 
 							// Call ProcessFinishedJob on main job and duplicates
 							for (FShaderCommonCompileJob* FinishedJob : FinishedJobs)
@@ -2018,7 +2030,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 
 				if (StoredOutput)
 				{
-					return FShaderCacheLoadContext(StoredOutput->JobOutput, StoredOutput->JobCode);
+					return FShaderCacheLoadContext(StoredOutput->JobOutput, StoredOutput->JobCode, StoredOutput->JobSymbols);
 				}
 			}
 		}
@@ -2193,7 +2205,7 @@ void FShaderJobCache::AddJobOutput(FShaderJobData& JobData, const FShaderCommonC
 			FStoredOutput* NewStoredOutput = new FStoredOutput();
 			NewStoredOutput->NumHits = InitialHitCount;
 			NewStoredOutput->JobOutput = SaveContext.ShaderObjectData;
-			SaveContext.MoveCode(NewStoredOutput->JobCode);
+			SaveContext.MoveCode(NewStoredOutput->JobCode, NewStoredOutput->JobSymbols);
 			NewStoredOutput->CachedDebugInfoPath = InputDebugInfoPath;
 			NewStoredOutput->AddRef();
 			Outputs.Add(OutputHash, NewStoredOutput);

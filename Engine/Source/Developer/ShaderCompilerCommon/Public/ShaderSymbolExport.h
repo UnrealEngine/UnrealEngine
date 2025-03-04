@@ -6,6 +6,7 @@
 
 #if WITH_ENGINE
 
+#include "Compression/CompressedBuffer.h"
 #include "CoreTypes.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/Map.h"
@@ -28,7 +29,11 @@ public:
 	*   Template type is the platform specific symbol data structure.
 	*/
 	template<typename TPlatformShaderSymbolData>
-	void NotifyShaderCompiled(const TConstArrayView<uint8>& PlatformSymbolData, const FString& DebugInfo = FString());
+	UE_DEPRECATED(5.6, "Use overload accepting an FCompressedBuffer for symbol data.")
+	void NotifyShaderCompiled(const TConstArrayView<uint8>& PlatformSymbolData, const FString& DebugInfo = FString()) {}
+
+	template<typename TPlatformShaderSymbolData>
+	void NotifyShaderCompiled(const FCompressedBuffer& PlatformSymbolDataCompressed, const FString& DebugInfo = FString());
 
 	/** Called at the end of a cook to free resources and finalize artifacts created during the cook. */
 	void NotifyShaderCompilersShutdown();
@@ -68,7 +73,7 @@ private:
 };
 
 template<typename TPlatformShaderSymbolData>
-inline void FShaderSymbolExport::NotifyShaderCompiled(const TConstArrayView<uint8>& PlatformSymbolData, const FString& DebugInfo)
+inline void FShaderSymbolExport::NotifyShaderCompiled(const FCompressedBuffer& PlatformSymbolDataCompressed, const FString& DebugInfo)
 {
 	FScopeLock Lock(&Cs);
 	if (!bInitialized)
@@ -83,7 +88,8 @@ inline void FShaderSymbolExport::NotifyShaderCompiled(const TConstArrayView<uint
 	{
 		// Deserialize the platform symbol data
 		TPlatformShaderSymbolData FullSymbolData;
-		FMemoryReaderView Ar(PlatformSymbolData);
+		FSharedBuffer PlatformSymbolData = PlatformSymbolDataCompressed.Decompress();
+		FMemoryReaderView Ar(PlatformSymbolData.GetView());
 		Ar << FullSymbolData;
 
 		for (const auto& SymbolData : FullSymbolData.GetAllSymbolData())

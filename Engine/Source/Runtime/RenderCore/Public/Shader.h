@@ -530,10 +530,15 @@ public:
 #if WITH_EDITORONLY_DATA
 	struct FShaderEditorOnlyDataEntry
 	{
-		static uint64 GetDebugDataHash(TConstArrayView<uint8> PlatformDebugData);
-	
-		uint64 PlatformDebugDataHash = 0u; // Used only to ensure the copy of debug data saved is stable for determinism's sake; does not need to be serialized.
+		UE_DEPRECATED(5.6, "Use SymbolBuffer")
 		TArray<uint8> PlatformDebugData;
+
+		// Sets the symbols for this entry to the given buffer if either unset or the hash of the new buffer is "less" than the hash of the stored buffer.
+		// This is done purely for determinism's sake (we always want to store the same copy of symbols in the editoronly data for any given shader bytecode).
+		void ConditionalSetSymbolBuffer(FCompressedBuffer InSymbols);
+	
+		uint64 SymbolHash = 0u; // Used only to ensure the copy of symbols saved is stable for determinism's sake; does not need to be serialized.
+		FCompressedBuffer SymbolBuffer;
 
 		/** This field contains a debug string stored in a ShaderSymbols.info file when using r.Shaders.SymbolInfo=1
 		*   Used to facilitate reverse lookup of a shader from a platform shader hash when no full shader symbol 
@@ -551,13 +556,18 @@ public:
 
 		friend FArchive& operator<<(FArchive& Ar, FShaderEditorOnlyDataEntry& Entry)
 		{
-			Ar << Entry.PlatformDebugData << Entry.DebugInfo << Entry.CompilerWarnings << Entry.ShaderStatistics;
-			if (Ar.IsLoading())
-			{
-				Entry.PlatformDebugDataHash = GetDebugDataHash(Entry.PlatformDebugData);
-			}
-			return Ar;
+			return Ar << Entry.DebugInfo << Entry.CompilerWarnings << Entry.ShaderStatistics;
 		}
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// Explicitly-defaulted copy/move ctors & assignment operators are needed temporarily due to deprecation
+		// of PlatformDebugData field. These can be removed once the deprecation window for said field ends.
+		FShaderEditorOnlyDataEntry() = default;
+		FShaderEditorOnlyDataEntry(FShaderEditorOnlyDataEntry&&) = default;
+		FShaderEditorOnlyDataEntry(const FShaderEditorOnlyDataEntry&) = default;
+		FShaderEditorOnlyDataEntry& operator=(FShaderEditorOnlyDataEntry&&) = default;
+		FShaderEditorOnlyDataEntry& operator=(const FShaderEditorOnlyDataEntry&) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 #endif // WITH_EDITORONLY_DATA
 
@@ -582,8 +592,8 @@ public:
 	int32 FindShaderIndex(const FSHAHash& InHash) const;
 
 #if WITH_EDITORONLY_DATA
-	void AddEditorOnlyData(int32 Index, const FString& DebugName, TConstArrayView<uint8> InPlatformDebugData, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const TArray<FGenericShaderStat>& ShaderStatistics, const FString& DebugInfo = FString());
-	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, TConstArrayView<uint8> InPlatformDebugData, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo);
+	void AddEditorOnlyData(int32 Index, const FString& DebugName, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const TArray<FGenericShaderStat>& ShaderStatistics, const FString& DebugInfo = FString());
+	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo);
 
 	RENDERCORE_API void LogShaderCompilerWarnings();
 #endif
