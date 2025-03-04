@@ -293,7 +293,10 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 		bHasValidCachedState = true;
 	}
 
-	OnPostFinalize.Broadcast(*SyncState, *AuxState);
+	if (OnPostFinalize.IsBound())
+	{
+		OnPostFinalize.Broadcast(*SyncState, *AuxState);
+	}
 }
 
 void UMoverComponent::FinalizeSmoothingFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
@@ -434,7 +437,10 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 		ProcessFirstSimTickAfterRollback(InTimeStep);
 	}
 
-	OnPreSimulationTick.Broadcast(MoverTimeStep, SimInput.InputCmd);
+	if (OnPreSimulationTick.IsBound())
+	{
+		OnPreSimulationTick.Broadcast(MoverTimeStep, SimInput.InputCmd);
+	}
 
 	if (!ModeFSM)
 	{
@@ -485,7 +491,10 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 		ModeFSM->QueueNextMode(Input->SuggestedMovementMode);
 	}
 
-	OnPreMovement.Broadcast(MoverTimeStep, SimInput.InputCmd, SimInput.SyncState, SimInput.AuxState);
+	if (OnPreMovement.IsBound())
+	{
+		OnPreMovement.Broadcast(MoverTimeStep, SimInput.InputCmd, SimInput.SyncState, SimInput.AuxState);
+	}
 
 	// Tick the actual simulation. This is where the proposed moves are queried and executed, affecting change to the moving actor's gameplay state and captured in the output sim state
 	if (IsInGameThread())
@@ -524,7 +533,10 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 			*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), MoverTimeStep.ServerFrame, *SimOutput.MoveRecord.ToString());
 	}
 
-	OnPostMovement.Broadcast(MoverTimeStep, SimOutput.SyncState, SimOutput.AuxState);
+	if (OnPostMovement.IsBound())
+	{
+		OnPostMovement.Broadcast(MoverTimeStep, SimOutput.SyncState, SimOutput.AuxState);
+	}
 
 	CachedLastUsedInputCmd = SimInput.InputCmd;
 	bHasValidCachedUsedInput = true;

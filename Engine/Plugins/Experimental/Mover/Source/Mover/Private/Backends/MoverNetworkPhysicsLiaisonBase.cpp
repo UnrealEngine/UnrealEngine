@@ -556,7 +556,10 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProduceInput_External(int32 Physi
 		MoverComp.CachedLastSimTickTimeStep = MoverTimeStep;
 		
 		//@todo DanH: The input info broadcast here will be empty/incorrect when not locally controlled. That seems like a possible landmine of confusion?
-		MoverComp.OnPreSimulationTick.Broadcast(MoverTimeStep, Input.InputCmd);
+		if (MoverComp.OnPreSimulationTick.IsBound())
+		{
+			MoverComp.OnPreSimulationTick.Broadcast(MoverTimeStep, Input.InputCmd);
+		}
 	}
 }
 
@@ -690,7 +693,11 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformProcessInputs_Internal(int
 {
 	const FMoverTimeStep MoverTimeStep = bUsingAsyncPhysics ? GetCurrentAsyncMoverTimeStep_Internal() : GetCurrentMoverTimeStep(DeltaTime);
 	FMoverAuxStateContext UnusedAuxState;
-	GetMoverComponent().OnPreMovement.Broadcast(MoverTimeStep, Input.InputCmd, Input.SyncState, UnusedAuxState);
+
+	if (GetMoverComponent().OnPreMovement.IsBound())
+	{
+		GetMoverComponent().OnPreMovement.Broadcast(MoverTimeStep, Input.InputCmd, Input.SyncState, UnusedAuxState);
+	}
 
 	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle_Internal())
 	{
