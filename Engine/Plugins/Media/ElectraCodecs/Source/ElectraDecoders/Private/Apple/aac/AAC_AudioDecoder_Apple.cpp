@@ -53,6 +53,7 @@ public:
 		ci.NumberOfChannels = (int32) ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("num_channels"), 0);
 
 		if (!(ci.NumberOfChannels <= 8 && (
+			ci.ChannelConfiguration == 0 ||		// unspecified
 			ci.ChannelConfiguration == 1 ||		// Mono
 			ci.ChannelConfiguration == 2 ||		// Stereo
 			ci.ChannelConfiguration == 3 ||		// L/C/R
