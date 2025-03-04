@@ -86,9 +86,6 @@ FAudioMaterialButtonStyle::FAudioMaterialButtonStyle()
 	, ButtonUnpressedOutlineColor(SlateTypesPrivate::ButtonUnpressedOutlineColor)
 	, ButtonPressedOutlineColor(SlateTypesPrivate::ButtonPressedOutlineColor)
 {
-	FString Path = PLUGIN_BASE_DIR + "MI_AudioMaterialToggleButton.MI_AudioMaterialToggleButton";
-	Material = LoadObject<UMaterialInterface>(nullptr, *Path);
-
 	DesiredSize = FVector2f(128.f, 128.f);	
 }
 
@@ -104,6 +101,17 @@ const FAudioMaterialButtonStyle& FAudioMaterialButtonStyle::GetDefault()
 	return Default;
 }
 
+UMaterialInstanceDynamic* FAudioMaterialButtonStyle::CreateDynamicMaterial(UObject* InOuter) const
+{
+	// Use default material if none provided
+	if (!Material)
+	{
+		const FString Path = PLUGIN_BASE_DIR + "MI_AudioMaterialToggleButton.MI_AudioMaterialToggleButton";
+		return UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, *Path), InOuter);
+	}
+	return Super::CreateDynamicMaterial(InOuter);
+}
+
 FAudioMaterialSliderStyle::FAudioMaterialSliderStyle()
 	: SliderBackgroundColor(SlateTypesPrivate::SliderBackgroundColor)
 	, SliderBackgroundAccentColor(SlateTypesPrivate::SliderBackgroundAccentColor)
@@ -112,9 +120,6 @@ FAudioMaterialSliderStyle::FAudioMaterialSliderStyle()
 	, SliderHandleOutlineColor(SlateTypesPrivate::SliderHandleOutlineColor)
 	, TextBoxStyle(FAudioTextBoxStyle::GetDefault())
 {
-	FString Path = PLUGIN_BASE_DIR + "MI_AudioMaterialRoundedSlider.MI_AudioMaterialRoundedSlider";
-	Material = LoadObject<UMaterialInterface>(nullptr, *Path);
-
 	DesiredSize = FVector2f(25.f, 250.f);
 }
 
@@ -131,6 +136,17 @@ const FAudioMaterialSliderStyle& FAudioMaterialSliderStyle::GetDefault()
 	return Default;
 }
 
+UMaterialInstanceDynamic* FAudioMaterialSliderStyle::CreateDynamicMaterial(UObject* InOuter) const
+{
+	// Use default material if none provided
+	if (!Material)
+	{
+		const FString Path = PLUGIN_BASE_DIR + "MI_AudioMaterialRoundedSlider.MI_AudioMaterialRoundedSlider";
+		return UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, *Path), InOuter);
+	}
+	return Super::CreateDynamicMaterial(InOuter);
+}
+
 FAudioMaterialKnobStyle::FAudioMaterialKnobStyle()
 	: KnobMainColor(SlateTypesPrivate::KnobMainColor)
 	, KnobAccentColor(SlateTypesPrivate::KnobAccentColor)
@@ -145,9 +161,6 @@ FAudioMaterialKnobStyle::FAudioMaterialKnobStyle()
 	, KnobBarFillMaxColor(SlateTypesPrivate::KnobBarFillMaxColor)
 	, KnobBarFillTintColor(SlateTypesPrivate::KnobBarFillTintColor)
 {
-	FString Path = PLUGIN_BASE_DIR + "MI_AudioMaterialKnob.MI_AudioMaterialKnob";
-	Material = LoadObject<UMaterialInterface>(nullptr, *Path);
-
 	DesiredSize = FVector2f(128.f,128.f);
 }
 
@@ -162,6 +175,17 @@ const FAudioMaterialKnobStyle& FAudioMaterialKnobStyle::GetDefault()
 void FAudioMaterialKnobStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
 {
 	// Add any brush resources here so that Slate can correctly atlas and reference them
+}
+
+UMaterialInstanceDynamic* FAudioMaterialKnobStyle::CreateDynamicMaterial(UObject* InOuter) const
+{
+	// Use default material if none provided
+	if (!Material)
+	{
+		const FString Path = PLUGIN_BASE_DIR + "MI_AudioMaterialKnob.MI_AudioMaterialKnob";
+		return UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, *Path), InOuter);
+	}
+	return Super::CreateDynamicMaterial(InOuter);
 }
 
 FAudioMaterialMeterStyle::FAudioMaterialMeterStyle()
@@ -179,9 +203,6 @@ FAudioMaterialMeterStyle::FAudioMaterialMeterStyle()
 	, DecibelsPerHash(SlateTypesPrivate::MeterDecibelsPerHash)
 	, Font(FStyleDefaults::GetFontInfo(5))
 {
-	FString Path = PLUGIN_BASE_DIR + "MI_AudioMaterialMeter.MI_AudioMaterialMeter";
-	Material = LoadObject<UMaterialInterface>(nullptr, *Path);
-
 	DesiredSize = FVector2f(25.f, 512.f);
 }
 
@@ -196,6 +217,17 @@ const FAudioMaterialMeterStyle& FAudioMaterialMeterStyle::GetDefault()
 void FAudioMaterialMeterStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
 {
 	// Add any brush resources here so that Slate can correctly atlas and reference them
+}
+
+UMaterialInstanceDynamic* FAudioMaterialMeterStyle::CreateDynamicMaterial(UObject* InOuter) const
+{
+	// Use default material if none provided
+	if (!Material)
+	{
+		const FString Path = PLUGIN_BASE_DIR + "MI_AudioMaterialMeter.MI_AudioMaterialMeter";
+		return UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, *Path), InOuter);
+	}
+	return Super::CreateDynamicMaterial(InOuter);
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -214,9 +246,6 @@ FAudioMaterialEnvelopeStyle::FAudioMaterialEnvelopeStyle()
 	, BackgroundColor(FLinearColor::Black)
 	, OutlineColor(FLinearColor::Gray)
 {
-	FString Path = PLUGIN_BASE_DIR + "MI_AudioMaterialEnvelope_ADSR.MI_AudioMaterialEnvelope_ADSR";
-	Material = LoadObject<UMaterialInterface>(nullptr, *Path);
-
 	DesiredSize = FVector2f(256.f, 256.f);
 }
 
@@ -231,4 +260,15 @@ const FAudioMaterialEnvelopeStyle& FAudioMaterialEnvelopeStyle::GetDefault()
 void FAudioMaterialEnvelopeStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
 {
 	// Add any brush resources here so that Slate can correctly atlas and reference them
+}
+
+UMaterialInstanceDynamic* FAudioMaterialEnvelopeStyle::CreateDynamicMaterial(UObject* InOuter) const
+{
+	// Use default material if none provided
+	if (!Material)
+	{
+		const FString Path = PLUGIN_BASE_DIR + "MI_AudioMaterialEnvelope_ADSR.MI_AudioMaterialEnvelope_ADSR";
+		return UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, *Path), InOuter);
+	}
+	return Super::CreateDynamicMaterial(InOuter);
 }

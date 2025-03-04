@@ -32,7 +32,7 @@ public:
 
 public:
 
-	UMaterialInstanceDynamic* CreateDynamicMaterial(UObject* InOuter) const;
+	virtual UMaterialInstanceDynamic* CreateDynamicMaterial(UObject* InOuter) const;
 
 };
 
@@ -51,6 +51,7 @@ struct AUDIOWIDGETS_API FAudioMaterialButtonStyle : public FAudioMaterialWidgetS
 	static const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 	static const FAudioMaterialButtonStyle& GetDefault();
+	virtual UMaterialInstanceDynamic* CreateDynamicMaterial(UObject* InOuter) const override;
 
 	FAudioMaterialButtonStyle& SetMaterial(UMaterialInterface* InMaterialInterface) { Material = InMaterialInterface; return *this; }
 
@@ -106,6 +107,7 @@ struct AUDIOWIDGETS_API FAudioMaterialSliderStyle : public FAudioMaterialWidgetS
 	static const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 	static const FAudioMaterialSliderStyle& GetDefault();
+	virtual UMaterialInstanceDynamic* CreateDynamicMaterial(UObject* InOuter) const override;
 
 	FAudioMaterialSliderStyle& SetMaterial(UMaterialInterface* InMaterialInterface) { Material = InMaterialInterface; return *this; }
 
@@ -156,6 +158,7 @@ struct AUDIOWIDGETS_API FAudioMaterialKnobStyle : public FAudioMaterialWidgetSty
 	static const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 	static const FAudioMaterialKnobStyle& GetDefault();
+	virtual UMaterialInstanceDynamic* CreateDynamicMaterial(UObject* InOuter) const override;
 
 	FAudioMaterialKnobStyle& SetMaterial(UMaterialInterface* InMaterialInterface) { Material = InMaterialInterface; return *this; }
 
@@ -241,6 +244,7 @@ struct AUDIOWIDGETS_API FAudioMaterialMeterStyle : public FAudioMaterialWidgetSt
 	static const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 	static const FAudioMaterialMeterStyle& GetDefault();
+	virtual UMaterialInstanceDynamic* CreateDynamicMaterial(UObject* InOuter) const override;
 
 	FAudioMaterialMeterStyle& SetMaterial(UMaterialInterface* InMaterialInterface) { Material = InMaterialInterface; return *this; }
 
@@ -348,6 +352,7 @@ struct AUDIOWIDGETS_API FAudioMaterialEnvelopeStyle : public FAudioMaterialWidge
 	static const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 	static const FAudioMaterialEnvelopeStyle& GetDefault();
+	virtual UMaterialInstanceDynamic* CreateDynamicMaterial(UObject* InOuter) const override;
 
 	FAudioMaterialEnvelopeStyle& SetMaterial(UMaterialInterface* InMaterialInterface) { Material = InMaterialInterface; return *this; }
 
