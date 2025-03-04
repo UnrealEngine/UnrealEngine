@@ -26,10 +26,8 @@ void FCustomizableObjectMacroLibraryEditor::InitEditor(const EToolkitMode::Type 
 {
 	MacroLibrary = Cast<UCustomizableObjectMacroLibrary>(ObjectToEdit);
 
-	if (MacroLibrary->Macros.Num())
-	{
-		SelectedMacro = MacroLibrary->Macros[0];
-	}
+	// Bind Commands
+	BindGraphCommands();
 
 	// Tab Generation
 	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_CustomizableObjectMacroLibraryEditor_Layout_v0.1")
@@ -138,7 +136,7 @@ TSharedRef<SDockTab> FCustomizableObjectMacroLibraryEditor::SpawnTab_MacroSelect
 		.MacroLibrary(MacroLibrary)
 		.OnAddMacroButtonClicked(FExecuteAction::CreateSP(this, &FCustomizableObjectMacroLibraryEditor::OnAddMacroButtonClicked))
 		.OnSelectMacro(SCustomizableObjectMacroLibraryList::FOnSelectMacroDelegate::CreateSP(this, &FCustomizableObjectMacroLibraryEditor::OnMacroSelectionChanged))
-		.OnRemoveMacro(SCustomizableObjectMacroLibraryList::FOnSelectMacroDelegate::CreateSP(this, &FCustomizableObjectMacroLibraryEditor::OnRemoveMacroButtonClicked));
+		.OnRemoveMacro(SCustomizableObjectMacroLibraryList::FOnRemoveMacroDelegate::CreateSP(this, &FCustomizableObjectMacroLibraryEditor::OnRemoveMacroButtonClicked));
 	}
 
 	return SNew(SDockTab)
@@ -238,20 +236,10 @@ FLinearColor FCustomizableObjectMacroLibraryEditor::GetWorldCentricTabColorScale
 }
 
 
-void FCustomizableObjectMacroLibraryEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
-{
-	check(PropertyThatChanged);
-
-	// Refresh macros listview if a macro has been renamed
-	if (PropertyThatChanged->NamePrivate == "Name")
-	{
-		OnMacroNameChanged();
-	}
-}
-
-
 void FCustomizableObjectMacroLibraryEditor::PostUndo(bool bSuccess) 
 {
+	FCustomizableObjectGraphEditorToolkit::PostUndo(bSuccess);
+
 	if (bSuccess)
 	{
 		//TODO(Max): Select the correct macro after an undo.
@@ -265,6 +253,8 @@ void FCustomizableObjectMacroLibraryEditor::PostUndo(bool bSuccess)
 
 void FCustomizableObjectMacroLibraryEditor::PostRedo(bool bSuccess)
 {
+	FCustomizableObjectGraphEditorToolkit::PostRedo(bSuccess);
+
 	if (bSuccess)
 	{
 		//TODO(Max): Select the correct macro after a redo.
@@ -284,8 +274,6 @@ void FCustomizableObjectMacroLibraryEditor::OnAddMacroButtonClicked()
 		MacroLibrary->Modify();
 
 		UCustomizableObjectMacro* NewMacro = MacroLibrary->AddMacro();
-		
-		SetSelectedMacro(NewMacro);
 	}
 }
 
@@ -304,22 +292,13 @@ void FCustomizableObjectMacroLibraryEditor::OnRemoveMacroButtonClicked(UCustomiz
 }
 
 
-void FCustomizableObjectMacroLibraryEditor::OnMacroNameChanged()
-{
-	if (MacroSelector.IsValid())
-	{
-		MacroSelector->GenerateRowView();
-	}
-}
-
-
 void FCustomizableObjectMacroLibraryEditor::OnMacroSelectionChanged(UCustomizableObjectMacro* NewSelection)
 {
 	SetSelectedMacro(NewSelection);
 }
 
 
-void FCustomizableObjectMacroLibraryEditor::SetSelectedMacro(UCustomizableObjectMacro* NewSelection)
+void FCustomizableObjectMacroLibraryEditor::SetSelectedMacro(UCustomizableObjectMacro* NewSelection, bool bRefreshMacroSelection)
 {
 	if (!NewSelection)
 	{
@@ -339,15 +318,22 @@ void FCustomizableObjectMacroLibraryEditor::SetSelectedMacro(UCustomizableObject
 
 			SGraphEditor::FGraphEditorEvents InEvents;
 			InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &FCustomizableObjectMacroLibraryEditor::OnSelectedGraphNodesChanged);
-			InEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &FCustomizableObjectMacroLibraryEditor::OnNodeDoubleClicked);
 
 			CreateGraphEditorWidget(NewSelection->Graph, InEvents);
 
 			GraphTab->SetContent(GraphEditor.ToSharedRef());
+
+			if (bRefreshMacroSelection)
+			{
+				MacroSelector->SetSelectedMacro(NewSelection);
+			}
 		}
 	}
 
-	DetailsView->SetObject(SelectedMacro, true);
+	if (DetailsView.IsValid())
+	{
+		DetailsView->SetObject(SelectedMacro, true);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

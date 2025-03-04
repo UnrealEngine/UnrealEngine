@@ -9,6 +9,7 @@ class UCustomizableObjectNodeObject;
 class UEdGraph;
 class UEdGraphPin;
 class UCustomizableObjectNode;
+class UCustomizableObjectNodeMacroInstance;
 
 
 /** Follow the given pin returning its connected pin.
@@ -67,7 +68,9 @@ UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject*
 
 namespace GraphTraversal
 {
-	/** Return Customizable Object of the given node. */
+	/** Return Customizable Object of the given node.
+	* Returns null if the Node belongs to a Macro graph
+	*/
 	UCustomizableObject* GetObject(const UCustomizableObjectNode& Node);
 
 	/** Provided a CO object it provides the root CO it is connected. In other words : it returns the root of the entire
@@ -87,10 +90,19 @@ namespace GraphTraversal
 	
 	/** Return the full graph Customizable Object Node root of the node given as parameter */
 	UCustomizableObjectNodeObject* GetFullGraphRootNode(const UCustomizableObject* Object, TArray<const UCustomizableObject*>& VisitedObjects);
+
+	void RecursiveVisitNodes(UCustomizableObjectNode& CurrentNode, const TFunction<void(UCustomizableObjectNode&)>& VisitFunction,
+		TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext, TSet<UCustomizableObjectNode*>& VisitedNodes, const TMultiMap<FGuid, UCustomizableObjectNodeObject*>* ObjectGroupMap = nullptr);
+
+	/** Given an output pin, return the output pin where the string node is located.
+	* @param Pin: Input pin where the search starts.
+	* @param MacroContext: Copy of the current macro context.
+	*/
+	const UEdGraphPin* FindStringSource(const UEdGraphPin& Pin, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext);
 }
 
 /** Given an output pin, return the output pin where the mesh is located. */
-const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLookForStaticMesh);
+const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLookForStaticMesh, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr);
 
 /** Return the mapping of Group Object Nodes to Child Object Nodes of the given hierarchy.
  * @param Object Child or root Object to start the search from. */

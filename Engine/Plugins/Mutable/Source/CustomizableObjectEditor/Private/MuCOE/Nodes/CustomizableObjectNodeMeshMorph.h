@@ -48,7 +48,7 @@ public:
 
 	void Serialize(FArchive& Ar) override;
 
-	UPROPERTY(Category=CustomizableObject, EditAnywhere)
+	UPROPERTY(Category=MeshMorph, EditAnywhere)
 	FString MorphTargetName;
 
 	/** Experimental - Enable the deformation of the skeleton of the base mesh. */

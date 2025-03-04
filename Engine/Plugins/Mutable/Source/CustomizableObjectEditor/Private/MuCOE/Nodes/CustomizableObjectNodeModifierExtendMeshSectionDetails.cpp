@@ -55,32 +55,31 @@ void FCustomizableObjectNodeModifierExtendMeshSectionDetails::CustomizeDetails( 
 		EnableTagsPropertyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeModifierExtendMeshSectionDetails::OnRequiredTagsPropertyChanged));
 
 		TagsCategory.AddCustomRow(FText::FromString(TEXT("Enable Tags")))
-			.PropertyHandleList({ EnableTagsPropertyHandle })
-			.NameContent()
-			.VAlign(VAlign_Fill)
-			[
-				SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.VAlign(VAlign_Top)
-					.Padding(FMargin(0, 4.0f, 0, 4.0f))
-					[
-						SNew(STextBlock)
-							.Text(LOCTEXT("ExtendMeshSectionDetails_Tags", "Tags enabled for extended data"))
-							.Font(IDetailLayoutBuilder::GetDetailFont())
-					]
-			]
-			.ValueContent()
-			.HAlign(HAlign_Fill)
-			[
-				SAssignNew(this->EnableTagListWidget, SMutableTagListWidget)
-					.Node(Node)
-					.TagArray(&Node->Tags)
-					.AllowInternalTags(false)
-					.EmptyListText(LOCTEXT("ExtendMeshSectionDetails_NoTags", "No tags enabled by this extended mesh section."))
-					.OnTagListChanged(this, &FCustomizableObjectNodeModifierExtendMeshSectionDetails::OnEnableTagsPropertyChanged)
-			];
+		.PropertyHandleList({ EnableTagsPropertyHandle })
+		.NameContent()
+		.VAlign(VAlign_Fill)
+		[
+			SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.VAlign(VAlign_Top)
+				.Padding(FMargin(0, 4.0f, 0, 4.0f))
+				[
+					SNew(STextBlock)
+						.Text(LOCTEXT("ExtendMeshSectionDetails_Tags", "Tags enabled for extended data"))
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+				]
+		]
+		.ValueContent()
+		.HAlign(HAlign_Fill)
+		[
+			SAssignNew(this->EnableTagListWidget, SMutableTagListWidget)
+				.Node(Node)
+				.TagArray(&Node->Tags)
+				.AllowInternalTags(false)
+				.EmptyListText(LOCTEXT("ExtendMeshSectionDetails_NoTags", "No tags enabled by this extended mesh section."))
+				.OnTagListChanged(this, &FCustomizableObjectNodeModifierExtendMeshSectionDetails::OnEnableTagsPropertyChanged)
+		];
 	}
-
 }
 
 

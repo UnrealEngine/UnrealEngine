@@ -35,6 +35,9 @@ public:
 	/** Callback to regenerate the List View when a Macro has been removed. It is also used to comunicate the Macro Library editor. */
 	void OnRemoveCurrentMacro(UCustomizableObjectMacro* MacroToDelete);
 
+	/** Set the Selected Macro */
+	void SetSelectedMacro(UCustomizableObjectMacro* MacroToSelect);
+
 private:
 
 	/** Pointer to the Macro Library that contains the macros. */

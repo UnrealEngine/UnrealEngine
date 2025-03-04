@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/CustomizableObjectGraphEditorToolkit.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UIAction.h"
@@ -30,6 +30,7 @@ bool FCustomizableObjectGraphEditorToolkit::CanPasteNodes() const
 	return FEdGraphUtilities::CanImportNodesFromText(GraphEditor->GetCurrentGraph(), ClipboardContent);
 }
 
+
 void FCustomizableObjectGraphEditorToolkit::PasteNodes()
 {
 	if (!GraphEditor.IsValid())
@@ -40,12 +41,16 @@ void FCustomizableObjectGraphEditorToolkit::PasteNodes()
 	PasteNodesHere(GraphEditor->GetPasteLocation());
 }
 
+
 void FCustomizableObjectGraphEditorToolkit::PasteNodesHere(const FVector2D& Location) 
 {
 	if (!GraphEditor.IsValid() || !GraphEditor->GetCurrentGraph())
 	{
 		return;
 	}
+
+	const FScopedTransaction Transaction(LOCTEXT("CustomizableObjectEditorPaste", "Customizable Object Editor Editor: Paste"));
+	GraphEditor->GetCurrentGraph()->Modify();
 
 	// Clear the selection set (newly pasted stuff will be selected)
 	GraphEditor->ClearSelectionSet();
@@ -102,10 +107,11 @@ void FCustomizableObjectGraphEditorToolkit::PasteNodesHere(const FVector2D& Loca
 	// Update UI
 	GraphEditor->NotifyGraphChanged();
 
-	//TODO(Max)
+	//TODO(Max): Review why do we need to call the line below. Does it make sence?
 	//CustomizableObject->PostEditChange();
 	GraphEditor->GetCurrentGraph()->MarkPackageDirty();
 }
+
 
 void FCustomizableObjectGraphEditorToolkit::SelectNode(const UEdGraphNode* Node) 
 {
@@ -116,6 +122,18 @@ void FCustomizableObjectGraphEditorToolkit::SelectNode(const UEdGraphNode* Node)
 
 	GraphEditor->JumpToNode(Node);
 }
+
+
+void FCustomizableObjectGraphEditorToolkit::SelectSingleNode(UCustomizableObjectNode& Node)
+{
+	FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
+	if (SelectedNodes.Num() != 1 || Cast<UCustomizableObjectNode>(*SelectedNodes.CreateIterator()) != &Node)
+	{
+		GraphEditor->ClearSelectionSet();
+		GraphEditor->SetNodeSelection(&Node, true);
+	}
+}
+
 
 void FCustomizableObjectGraphEditorToolkit::DeleteSelectedNodes()
 {
@@ -149,6 +167,7 @@ void FCustomizableObjectGraphEditorToolkit::DeleteSelectedNodes()
 	}
 }
 
+
 bool FCustomizableObjectGraphEditorToolkit::CanDeleteNodes() const
 {
 	if (GraphEditor.IsValid() && GraphEditor->GetSelectedNodes().Num() > 0)
@@ -169,24 +188,26 @@ bool FCustomizableObjectGraphEditorToolkit::CanDeleteNodes() const
 	return false;
 }
 
+
 void FCustomizableObjectGraphEditorToolkit::DuplicateSelectedNodes()
 {
 	CopySelectedNodes();
 	PasteNodes();
 }
 
+
 bool FCustomizableObjectGraphEditorToolkit::CanDuplicateSelectedNodes() const
 {
 	return CanCopyNodes();
 }
 
+
 void FCustomizableObjectGraphEditorToolkit::OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged)
 {
 	if (NodeBeingChanged)
 	{
-		//TODO(Max)
-		//const FScopedTransaction Transaction(LOCTEXT("RenameNode", "Rename Node"));
-		//NodeBeingChanged->Modify();
+		const FScopedTransaction Transaction(LOCTEXT("RenameNode", "Rename Node"));
+		NodeBeingChanged->Modify();
 		NodeBeingChanged->OnRenameNode(NewText.ToString());
 	}
 }
@@ -234,6 +255,7 @@ void FCustomizableObjectGraphEditorToolkit::CopySelectedNodes()
 	}
 }
 
+
 bool FCustomizableObjectGraphEditorToolkit::CanCopyNodes() const
 {
 	// If any of the nodes can be duplicated then we should allow copying
@@ -250,6 +272,7 @@ bool FCustomizableObjectGraphEditorToolkit::CanCopyNodes() const
 	return false;
 }
 
+
 void FCustomizableObjectGraphEditorToolkit::CutSelectedNodes()
 {
 	CopySelectedNodes();
@@ -257,10 +280,12 @@ void FCustomizableObjectGraphEditorToolkit::CutSelectedNodes()
 	DeleteSelectedNodes();
 }
 
+
 bool FCustomizableObjectGraphEditorToolkit::CanCutNodes() const
 {
 	return CanCopyNodes() && CanDeleteNodes();
 }
+
 
 void FCustomizableObjectGraphEditorToolkit::OnRenameNode()
 {
@@ -281,6 +306,7 @@ void FCustomizableObjectGraphEditorToolkit::OnRenameNode()
 	}
 }
 
+
 bool FCustomizableObjectGraphEditorToolkit::CanRenameNodes() const
 {
 	if (GraphEditor.IsValid())
@@ -299,10 +325,12 @@ bool FCustomizableObjectGraphEditorToolkit::CanRenameNodes() const
 	return false;
 }
 
+
 void FCustomizableObjectGraphEditorToolkit::CreateCommentBoxFromKey()
 {
 	CreateCommentBox(GraphEditor->GetPasteLocation());
 }
+
 
 UEdGraphNode* FCustomizableObjectGraphEditorToolkit::CreateCommentBox(const FVector2D& NodePos)
 {
@@ -316,9 +344,6 @@ UEdGraphNode* FCustomizableObjectGraphEditorToolkit::CreateCommentBox(const FVec
 	UEdGraphNode_Comment* NewComment = nullptr;
 
 	{
-		//TODO(Max)
-		//CustomizableObject->Modify();
-
 		// const FGraphPanelSelectionSet& SelectionSet = GraphEditor->GetSelectedNodes();
 		FSlateRect Bounds;
 		FVector2D Location;
@@ -346,12 +371,12 @@ UEdGraphNode* FCustomizableObjectGraphEditorToolkit::CreateCommentBox(const FVec
 		NewComment->NodeComment = FString(TEXT("Comment"));
 	}
 
-	//TODO(Max)
-	GraphEditor->NotifyGraphChanged();
 	GraphEditor->GetCurrentGraph()->MarkPackageDirty();
+	GraphEditor->NotifyGraphChanged();
 
 	return NewComment;
 }
+
 
 void FCustomizableObjectGraphEditorToolkit::OnEnterText(const FText& NewText, ETextCommit::Type TextType)
 {
@@ -417,6 +442,7 @@ void FCustomizableObjectGraphEditorToolkit::OnEnterText(const FText& NewText, ET
 		.CustomNotification()
 		.Log();
 }
+
 
 void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Property, const void* InContainer, const FString& FindString, const UObject& Context, bool& bFound)
 {
@@ -513,6 +539,7 @@ void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Proper
 		}
 	}
 }
+
 
 void FCustomizableObjectGraphEditorToolkit::LogSearchResult(const UObject& Context, const FString& Type, bool bIsFirst, const FString& Result) const
 {
@@ -630,6 +657,50 @@ void FCustomizableObjectGraphEditorToolkit::CreateGraphEditorWidget(UEdGraph* In
 
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().DistributeNodesVertically,
 		FExecuteAction::CreateSP(GraphEditor.Get(), &SGraphEditor::OnDistributeNodesV));
+}
+
+
+void FCustomizableObjectGraphEditorToolkit::UpdateGraphNodeProperties()
+{
+	// Cache a copy of the selected nodes so we can later restore them
+	const FGraphPanelSelectionSet PreClearingSelectedNodes = GraphEditor->GetSelectedNodes();
+
+	OnSelectedGraphNodesChanged(FGraphPanelSelectionSet());
+	OnSelectedGraphNodesChanged(PreClearingSelectedNodes);
+}
+
+
+void FCustomizableObjectGraphEditorToolkit::BindGraphCommands()
+{
+	// Undo-Redo
+	ToolkitCommands->MapAction(
+		FGenericCommands::Get().Undo,
+		FExecuteAction::CreateSP(this, &FCustomizableObjectGraphEditorToolkit::UndoGraphAction));
+
+	ToolkitCommands->MapAction(
+		FGenericCommands::Get().Redo,
+		FExecuteAction::CreateSP(this, &FCustomizableObjectGraphEditorToolkit::RedoGraphAction));
+}
+
+
+void FCustomizableObjectGraphEditorToolkit::PostUndo(bool bSuccess)
+{
+	GraphEditor->NotifyGraphChanged();
+}
+
+
+void FCustomizableObjectGraphEditorToolkit::UndoGraphAction()
+{
+	GEditor->UndoTransaction();
+}
+
+
+void FCustomizableObjectGraphEditorToolkit::RedoGraphAction()
+{
+	// Clear selection, to avoid holding refs to nodes that go away
+	GraphEditor->ClearSelectionSet();
+
+	GEditor->RedoTransaction();
 }
 
 #undef LOCTEXT_NAMESPACE

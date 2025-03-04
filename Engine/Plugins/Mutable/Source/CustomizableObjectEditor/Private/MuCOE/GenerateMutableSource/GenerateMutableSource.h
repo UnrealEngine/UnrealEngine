@@ -41,9 +41,11 @@ class FCustomizableObjectCompiler;
 class UTextureLODSettings;
 class UAnimInstance;
 class UCompositeDataTable;
+class UCustomizableObjectNodeMacroInstance;
 class UCustomizableObjectNodeMaterial;
 class UCustomizableObjectNodeMeshMorph;
 class UCustomizableObjectNodeObjectGroup;
+class UCustomizableObjectNodeVariation;
 class UEdGraphNode;
 class UMaterialInterface;
 class UObject;
@@ -113,7 +115,7 @@ struct FMorphNodeData
 	FString MorphTargetName;
 
 	// Pin to the node that generates the factor of the morph
-	const UEdGraphPin* FactorPin;
+	mu::Ptr<mu::NodeScalar> FactorNode;
 
 	// Pin of the mesh where the morphs will ble apllied
 	const UEdGraphPin* MeshPin;
@@ -121,7 +123,7 @@ struct FMorphNodeData
 	bool operator==(const FMorphNodeData& Other) const
 	{
 		return OwningNode == Other.OwningNode && MorphTargetName == Other.MorphTargetName
-			&& FactorPin == Other.FactorPin && MeshPin == Other.MeshPin;
+			&& FactorNode == Other.FactorNode && MeshPin == Other.MeshPin;
 	}
 };
 
@@ -156,6 +158,9 @@ public:
 	
 	/** When caching a generated mesh, true if we force to generate the connected LOD when using Automatic LODs From Mesh. */
 	bool bOnlyConnectedLOD = false;
+
+	/** Pointer to control if this is a node inside a Mutable Macro. */
+	TArray<const UCustomizableObjectNodeMacroInstance*> MacroContext;
 };
 
 
@@ -396,6 +401,9 @@ struct FMutableComponentInfo
 	TArray<TMap<FName, bool>> BonesToRemovePerLOD;
 	
 	UCustomizableObjectNodeComponentMesh* Node = nullptr;
+
+	// Keeps track of the macro context where this component node is instantiated
+	TArray<const UCustomizableObjectNodeMacroInstance*> MacroContext;
 };
 
 
@@ -408,7 +416,7 @@ struct FGraphCycleKey
 {
 	friend uint32 GetTypeHash(const FGraphCycleKey& Key);
 
-	FGraphCycleKey(const UEdGraphPin& Pin, const FString& Id);
+	FGraphCycleKey(const UEdGraphPin& Pin, const FString& Id, const UCustomizableObjectNodeMacroInstance* MacroContext);
 
 	bool operator==(const FGraphCycleKey& Other) const;
 	
@@ -417,6 +425,8 @@ struct FGraphCycleKey
 
 	/** Unique id. */
 	FString Id;
+
+	const UCustomizableObjectNodeMacroInstance* MacroContext;
 };
 
 /** Graph Cycle scope.
@@ -442,7 +452,7 @@ private:
 
 /** Return the default value if there is a cycle. */
 #define RETURN_ON_CYCLE(Pin, GenerationContext) \
-	FGraphCycle GraphCycle(FGraphCycleKey(Pin, TEXT(__FILE__ PREPROCESSOR_TO_STRING(__LINE__))), GenerationContext); \
+	FGraphCycle GraphCycle(FGraphCycleKey(Pin, TEXT(__FILE__ PREPROCESSOR_TO_STRING(__LINE__)),GenerationContext.MacroNodesStack.Num() ? GenerationContext.MacroNodesStack.Top() : nullptr), GenerationContext); \
 	if (GraphCycle.FoundCycle()) \
 	{ \
 		return {}; \
@@ -871,6 +881,10 @@ struct FMutableGraphGenerationContext
 
 	/** Index of the Referenced Material being generated */
 	int32 CurrentReferencedMaterialIndex = -1;
+	
+	// This should be automatized (create a struct that each time that a Macro is stacked, it adds 1 to the count.
+	// it also substracts 1 each time we remove a Macro from the stack)
+	TArray<const UCustomizableObjectNodeMacroInstance*> MacroNodesStack;
 };
 
 
@@ -985,3 +999,5 @@ uint32 AddUniqueSurfaceMetadata(const FSkeletalMaterial* Material, const FSkelMe
 /** Convert a mesh to Mutable format.
 */
 TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(const FMutableSourceMeshData& Source, FMutableCompilationContext& Context, const FString& MorphName);
+
+FString GetVariationTag(const UCustomizableObjectNodeVariation& VariationNode, int32 VariationIndex, FMutableGraphGenerationContext& GenerationContext);

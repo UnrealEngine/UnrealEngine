@@ -37,10 +37,10 @@ class SCOMacroPinTypeSelector : public SCompoundWidget
 	void Construct(const FArguments& InArgs);
 
 	/** Generates the widget of a List view row. */
-	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FPinNameRowData> RowData, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedRef<SWidget> OnGenerateRow(TSharedPtr<FPinNameRowData> Option);
 
 	/** Returns the name of the pin type of the variable.*/
-	FText GetVariablePinTypeText() const;
+	TSharedRef<SWidget> GenerateSelectedContent() const;
 
 	/** Callback of the remove variable button. */
 	void OnRemoveClicked();
@@ -57,7 +57,7 @@ private:
 	TObjectPtr<UCustomizableObjectNodeTunnel> IONode;
 
 	/** Array that contains all the pin types showed in the list view widget.*/
-	TArray<TSharedPtr<FPinNameRowData>> ListViewSource;
+	TArray<TSharedPtr<FPinNameRowData>> ComboBoxSource;
 
 	/** Callback to indicate that a variable has been removed */
 	FOnVariableRemoved OnVariableRemoved;

@@ -115,6 +115,15 @@ void UCustomizableObjectNodeModifierExtendMeshSection::AllocateDefaultPins(UCust
 
 	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName("Add Mesh") );
 
+	//Create Node Modifier Common Pins
+	Super::AllocateDefaultPins(RemapPins);
+
+	if (IsInMacro())
+	{
+		UEdGraphPin* EnableTags = CustomCreatePin(EGPD_Input, Schema->PC_String, FName("Enable Tags"), true);
+		EnableTags->bDefaultValueIsIgnored = true;
+	}
+
 	// Begin texture pins
 	{
 		const int32 NumImages = GetNumParameters(EMaterialParameterType::Texture);

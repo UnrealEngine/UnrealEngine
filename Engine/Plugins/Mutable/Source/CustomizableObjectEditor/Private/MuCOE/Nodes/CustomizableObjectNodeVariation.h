@@ -33,14 +33,19 @@ class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeVariation : public UCu
 	GENERATED_BODY()
 
 public:
+
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	TArray<FCustomizableObjectVariation> VariationsData; // The variable name can not be Variations due issues with the on to UObject Serialization system
 
+	static const FString VariationTagSufix;
+
 private:
+
 	UPROPERTY()
 	TArray<FEdGraphPinReference> VariationsPins;
 	
 public:
+
 	// UObject interface.
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
@@ -71,5 +76,9 @@ public:
 
 	/** Get the Variation Input Pin. */
 	UEdGraphPin* VariationPin(int32 Index) const;
+
+	// Needed to convert the NodeTextureVariation into a NodeVariation
+	friend class UCustomizableObjectNodeTextureVariation;
+
 };
 

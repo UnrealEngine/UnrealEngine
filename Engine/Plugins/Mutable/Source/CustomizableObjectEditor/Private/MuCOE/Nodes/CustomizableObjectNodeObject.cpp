@@ -9,7 +9,7 @@
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/ICustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialVariation.h"
@@ -32,6 +32,7 @@ const FName UCustomizableObjectNodeObject::ChildrenPinName(TEXT("Children"));
 const FName UCustomizableObjectNodeObject::ComponentsPinName(TEXT("Components"));
 const FName UCustomizableObjectNodeObject::ModifiersPinName(TEXT("Modifiers"));
 const FName UCustomizableObjectNodeObject::OutputPinName(TEXT("Object"));
+const FName UCustomizableObjectNodeObject::NamePinName(TEXT("Name"));
 
 
 UCustomizableObjectNodeObject::UCustomizableObjectNodeObject()
@@ -596,6 +597,19 @@ void UCustomizableObjectNodeObject::AllocateDefaultPins(UCustomizableObjectNodeR
 	{
 		OutputPin->bHidden = true;
 	}
+	else
+	{
+		if (IsInMacro())
+		{
+			UEdGraphPin* NamePin = CustomCreatePin(EGPD_Input, Schema->PC_String, NamePinName);
+		}
+	}
+}
+
+
+bool UCustomizableObjectNodeObject::IsNodeSupportedInMacros()
+{
+	return false;
 }
 
 
@@ -686,15 +700,18 @@ void UCustomizableObjectNodeObject::PostDuplicate(bool bDuplicateForPIE)
 
 void UCustomizableObjectNodeObject::SetParentObject(UCustomizableObject* CustomizableParentObject)
 {
-	if (CustomizableParentObject != GetGraphEditor()->GetCustomizableObject())
+	if (TSharedPtr<FCustomizableObjectEditor> Editor = StaticCastSharedPtr<FCustomizableObjectEditor>(GetGraphEditor()))
 	{
-		ParentObject = CustomizableParentObject;
-
-		// Update the cached flag in the main object
-		UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(GetCustomizableObjectGraph()->GetOuter());
-		if (CustomizableObject)
+		if (CustomizableParentObject != Editor->GetCustomizableObject())
 		{
-			CustomizableObject->GetPrivate()->SetIsChildObject(ParentObject != nullptr);
+			ParentObject = CustomizableParentObject;
+
+			// Update the cached flag in the main object
+			UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(GetCustomizableObjectGraph()->GetOuter());
+			if (CustomizableObject)
+			{
+				CustomizableObject->GetPrivate()->SetIsChildObject(ParentObject != nullptr);
+			}
 		}
 	}
 }

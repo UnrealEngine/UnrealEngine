@@ -32,6 +32,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeCopyMaterial.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatParameter.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierEditMeshSection.h"
@@ -40,7 +41,9 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMeshBlocks.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStringConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageMipmap.h"
 #include "MuT/NodeImageNormalComposite.h"
@@ -69,6 +72,10 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
 
+	// Bool that determines if a node can be added to the cache of nodes.
+	// Most nodes need to be added to the cache but there are some that don't. For exampel, MacroInstanceNodes
+	bool bCacheNode = true;
+
 	const FGeneratedKey Key(reinterpret_cast<void*>(&GenerateMutableSourceSurface), *Pin, *Node, GenerationContext, true);
 	if (const FGeneratedData* Generated = GenerationContext.Generated.Find(Key))
 	{
@@ -96,7 +103,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 		// TODO: delete the if clause and the warning when static meshes are operational again
 		if (ConnectedMaterialPin)
 		{
-			if (const UEdGraphPin* StaticMeshPin = FindMeshBaseSource(*ConnectedMaterialPin, true))
+			if (const UEdGraphPin* StaticMeshPin = FindMeshBaseSource(*ConnectedMaterialPin, true, &GenerationContext.MacroNodesStack))
 			{
 				const UCustomizableObjectNode* StaticMeshNode = CastChecked<UCustomizableObjectNode>(StaticMeshPin->GetOwningNode());
 				GenerationContext.Log(LOCTEXT("UnsupportedStaticMeshes", "Static meshes are currently not supported as material meshes"), StaticMeshNode);
@@ -127,7 +134,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 			if (ConnectedMaterialPin)
 			{
-				if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedMaterialPin, false))
+				if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedMaterialPin, false, &GenerationContext.MacroNodesStack))
 				{
 					FSkeletalMaterial* SkeletalMaterial = nullptr;
 					const FSkelMeshSection* ReferenceSkelMeshSection = nullptr;
@@ -816,6 +823,32 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			SurfNode->Tags.AddUnique( TypedNodeMat->GetInternalTag() );
 		}
 
+		// Add Macro linked Tags
+		if (TypedNodeMat->IsInMacro())
+		{
+			UEdGraphPin* TagsPin = TypedNodeMat->GetEnableTagsPin();
+			
+			if (TagsPin)
+			{
+				for (const UEdGraphPin* StringPin : FollowInputPinArray(*TagsPin))
+				{
+					const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*StringPin, &GenerationContext.MacroNodesStack);
+
+					if (SourceStringPin)
+					{
+						if (const UCustomizableObjectNodeStringConstant* StringNode = Cast<UCustomizableObjectNodeStringConstant>(SourceStringPin->GetOwningNode()))
+						{
+							SurfNode->Tags.AddUnique(StringNode->Value);
+						}
+					}
+					else
+					{
+						GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not found a linked String node."), Node);
+					}
+				}
+			}
+		}
+
 		// If an alternate resolution for a particular state is present, clone the surface node, add the image resizing and inject the surface variation node
 		if (TextureNameToProjectionResFactor.Num() > 0 && !AlternateResStateName.IsEmpty())
 		{
@@ -914,7 +947,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 			if (UEdGraphPin* VariationPin = TypedNodeVar->VariationPin(VariationIndex))
 			{
-				SurfNode->Variations[VariationIndex].Tag = TypedNodeVar->GetVariation(VariationIndex).Tag;
+				SurfNode->Variations[VariationIndex].Tag = GetVariationTag(*TypedNodeVar, VariationIndex, GenerationContext);
 				for (const UEdGraphPin* ConnectedPin : FollowInputPinArray(*VariationPin))
 				{
 					// Is it a modifier?
@@ -1006,6 +1039,68 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 		}(); // invoke lambda.
 	}
 
+	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
+	{
+		bCacheNode = false;
+
+		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
+		{
+			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
+			{
+				GenerationContext.MacroNodesStack.Push(TypedNodeMacro);
+				Result = GenerateMutableSourceSurface(FollowPin, GenerationContext);
+				GenerationContext.MacroNodesStack.Pop();
+			}
+			else
+			{
+				FString Msg = FString::Printf(TEXT("Macro Pin [%s] not linked."), *Pin->PinName.ToString());
+				GenerationContext.Log(FText::FromString(Msg), Node);
+			}
+		}
+		else
+		{
+			FString Msg = FString::Printf(TEXT("Macro Output node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
+			GenerationContext.Log(FText::FromString(Msg), Node);
+		}
+	}
+
+	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
+	{
+		check(TypedNodeTunnel->bIsInputNode);
+		check(GenerationContext.MacroNodesStack.Num());
+
+		bCacheNode = false;
+
+		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
+		check(MacroInstanceNode);
+
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
+		{
+			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
+			{
+				Result = GenerateMutableSourceSurface(FollowPin, GenerationContext);
+			}
+			else
+			{
+				FString Msg = FString::Printf(TEXT("Macro Instance Pin [%s] is not linked."), *Pin->PinName.ToString());
+				GenerationContext.Log(FText::FromString(Msg), Node);
+			}
+		}
+		else
+		{
+			FString Msg = FString::Printf(TEXT("Macro Instance Node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
+			GenerationContext.Log(FText::FromString(Msg), Node);
+		}
+
+		if (!Result)
+		{
+			GenerationContext.Log(LOCTEXT("ScalarMacroInstanceEmptyAssets", "Something went wrong"), Node);
+		}
+
+		// Push the Macro again even if the result is null
+		GenerationContext.MacroNodesStack.Push(MacroInstanceNode);
+	}
+
 	else
 	{
 		GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);
@@ -1017,8 +1112,11 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 		Result->SetMessageContext(Node);
 	}
 
-	GenerationContext.Generated.Add(Key, FGeneratedData(Node, Result));
-	GenerationContext.GeneratedNodes.Add(Node);
+	if (bCacheNode)
+	{
+		GenerationContext.Generated.Add(Key, FGeneratedData(Node, Result));
+		GenerationContext.GeneratedNodes.Add(Node);
+	}
 
 	return Result;
 }

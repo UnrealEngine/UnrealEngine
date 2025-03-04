@@ -50,6 +50,13 @@ bool UCustomizableObjectNodeObjectChild::CanDuplicateNode() const
 	return true;
 }
 
+
+bool UCustomizableObjectNodeObjectChild::IsNodeSupportedInMacros()
+{
+	return true;
+}
+
+
 FText UCustomizableObjectNodeObjectChild::GetTooltipText() const
 {
 	return LOCTEXT("Child_Object_Tooltip",

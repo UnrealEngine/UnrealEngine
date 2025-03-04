@@ -26,6 +26,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatParameter.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackApplication.h"
@@ -37,7 +38,9 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStringConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeMeshMakeMorph.h"
@@ -2963,8 +2966,10 @@ TSharedPtr<mu::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, 
 }
 
 
-void GenerateMorphFactor(const UCustomizableObjectNode* Node, const UEdGraphPin& FactorPin, FMutableGraphGenerationContext& GenerationContext, mu::Ptr<mu::NodeMeshMorph> MeshNode)
+mu::Ptr<mu::NodeScalar> GenerateMorphFactor(const UCustomizableObjectNode* Node, const UEdGraphPin& FactorPin, FMutableGraphGenerationContext& GenerationContext)
 {
+	mu::Ptr<mu::NodeScalar> FactorNode;
+
 	if (const UEdGraphPin* ConnectedPin = FollowInputPin(FactorPin))
 	{
 		UEdGraphNode* floatNode = ConnectedPin->GetOwningNode();
@@ -3004,10 +3009,11 @@ void GenerateMorphFactor(const UCustomizableObjectNode* Node, const UEdGraphPin&
 
 		if (validStaticFactor)
 		{
-			mu::Ptr<mu::NodeScalar> FactorNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-			MeshNode->Factor = FactorNode;
+			FactorNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
 		}
 	}
+
+	return FactorNode;
 }
 
 TArray<TTuple<USkeletalMesh*, TSoftClassPtr<UAnimInstance>>> GetSkeletalMeshesInfoForReshapeSelection(
@@ -3471,8 +3477,9 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 	mu::Ptr<mu::NodeMeshMorph> Result = new mu::NodeMeshMorph();
 	
 	// Factor
-	GenerateMorphFactor(MorphNode, *TypedNodeMorphs[MorphIndex].FactorPin, GenerationContext, Result);
-	
+	//GenerateMorphFactor(MorphNode, , GenerationContext, Result);
+	Result->Factor = TypedNodeMorphs[MorphIndex].FactorNode;
+
 	// Base
 	if (MorphIndex == TypedNodeMorphs.Num() - 1)
 	{
@@ -3573,8 +3580,8 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 				Result->bReshapeSkeleton = TypedMorphNode->bReshapeSkeleton;
 				Result->bReshapePhysicsVolumes = TypedMorphNode->bReshapePhysicsVolumes;
 				{
-					const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedMorphNode->MeshPin());
-					const UEdGraphPin* SourceMeshPin = ConnectedPin ? FindMeshBaseSource(*ConnectedPin, false) : nullptr;
+					//const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedMorphNode->MeshPin());
+					const UEdGraphPin* SourceMeshPin = Pin ? FindMeshBaseSource(*Pin, false) : nullptr;
 					const UEdGraphNode* SkeletalMeshNode = SourceMeshPin ? SourceMeshPin->GetOwningNode() : nullptr;
 
 					TArray<TTuple<USkeletalMesh*, TSoftClassPtr<UAnimInstance>>> SkeletalMeshesToDeform = 
@@ -3626,6 +3633,7 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 	return Result;
 }
 
+
 mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 	FMutableGraphGenerationContext& GenerationContext,
 	FMutableGraphMeshGenerationData& MeshData,
@@ -3653,6 +3661,10 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 	{
 		Node->SetRefreshNodeWarning();
 	}
+
+	// Bool that determines if a node can be added to the cache of nodes.
+	// Most nodes need to be added to the cache but there are some that don't. For exampel, MacroInstanceNodes
+	bool bCacheNode = true;
 
 	//SkeletalMesh Result
 	mu::Ptr<mu::NodeMesh> Result;
@@ -3959,8 +3971,31 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 	{
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMorph->MeshPin()))
 		{
+			FString MorphTargetName = TypedNodeMorph->MorphTargetName;
+
+			if (UEdGraphPin* MorphTargetNamePin = Node->FindPin(FString("Morph Target Name"), EEdGraphPinDirection::EGPD_Input))
+			{
+				const UEdGraphPin* ConnectedStringPin = FollowInputPin(*MorphTargetNamePin);
+				const UEdGraphPin* SourceStringPin = ConnectedStringPin ? GraphTraversal::FindStringSource(*ConnectedStringPin, &GenerationContext.MacroNodesStack) : nullptr;
+
+				if (SourceStringPin)
+				{
+					if (const UCustomizableObjectNodeStringConstant* StringNode = Cast<UCustomizableObjectNodeStringConstant>(SourceStringPin->GetOwningNode()))
+					{
+						MorphTargetName = StringNode->Value;
+					}
+				}
+				else
+				{
+					GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not found a linked String node."), Node);
+				}
+			}
+
+			// Factor
+			mu::Ptr<mu::NodeScalar> FactorNode = GenerateMorphFactor(Node, *TypedNodeMorph->FactorPin(), GenerationContext);
+
 			// Mesh Morph Stack Management
-			FMorphNodeData NewMorphData = { TypedNodeMorph, TypedNodeMorph->MorphTargetName ,TypedNodeMorph->FactorPin(), TypedNodeMorph->MeshPin() };
+			FMorphNodeData NewMorphData = { TypedNodeMorph, MorphTargetName, FactorNode, TypedNodeMorph->MeshPin() };
 			GenerationContext.MeshMorphStack.Push(NewMorphData);
 			Result = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, MeshData, SurfaceMetadataId, false, bOnlyConnectedLOD);
 			GenerationContext.MeshMorphStack.Pop(EAllowShrinking::Yes);
@@ -4015,8 +4050,11 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 						continue;
 					}
 
+					//Factor
+					mu::Ptr<mu::NodeScalar> FactorNode = GenerateMorphFactor(Node, *MorphPin, GenerationContext);
+
 					// Mesh Morph Stack Management. TODO(Max): should we add the stack application node here instead of the def? Or both?
-					FMorphNodeData NewMorphData = { TypedNodeMeshMorphStackDef, MorphName, MorphPin, TypedNodeMeshMorphStackApp->GetMeshPin() };
+					FMorphNodeData NewMorphData = { TypedNodeMeshMorphStackDef, MorphName, FactorNode, TypedNodeMeshMorphStackApp->GetMeshPin() };
 					GenerationContext.MeshMorphStack.Push(NewMorphData);
 
 					AddedMorphs++;
@@ -4134,13 +4172,17 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 		}
 
 		const int32 NumVariations = TypedNodeMeshVar->GetNumVariations();
+
 		MeshNode->Variations.SetNum(NumVariations);
+
 		for (int VariationIndex = 0; VariationIndex < NumVariations; ++VariationIndex)
 		{
 			const UEdGraphPin* VariationPin = TypedNodeMeshVar->VariationPin(VariationIndex);
 			if (!VariationPin) continue;
 
-			MeshNode->Variations[VariationIndex].Tag = StringCast<ANSICHAR>(*TypedNodeMeshVar->GetVariation(VariationIndex).Tag).Get();
+			FString VariationTag = GetVariationTag(*TypedNodeMeshVar, VariationIndex, GenerationContext);
+			MeshNode->Variations[VariationIndex].Tag = StringCast<ANSICHAR>(*VariationTag).Get();
+
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VariationPin))
 			{
 				FMutableGraphMeshGenerationData VariationMeshData;
@@ -4607,13 +4649,78 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 		Result = ParameterNode;
 	}
 
+	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
+	{
+		bCacheNode = false;
+
+		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
+		{
+			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
+			{
+				GenerationContext.MacroNodesStack.Push(TypedNodeMacro);
+				Result = GenerateMutableSourceMesh(FollowPin, GenerationContext, MeshData, SurfaceMetadataId, bLinkedToExtendMaterial, bOnlyConnectedLOD);
+				GenerationContext.MacroNodesStack.Pop();
+			}
+			else
+			{
+				FString Msg = FString::Printf(TEXT("Macro Pin [%s] not linked."), *Pin->PinName.ToString());
+				GenerationContext.Log(FText::FromString(Msg), Node);
+			}
+		}
+		else
+		{
+			FString Msg = FString::Printf(TEXT("Macro Output node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
+			GenerationContext.Log(FText::FromString(Msg), Node);
+		}
+	}
+
+	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
+	{
+		check(TypedNodeTunnel->bIsInputNode);
+		check(GenerationContext.MacroNodesStack.Num());
+
+		bCacheNode = false;
+
+		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
+		check(MacroInstanceNode);
+
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
+		{
+			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
+			{
+				Result = GenerateMutableSourceMesh(FollowPin, GenerationContext, MeshData, SurfaceMetadataId, bLinkedToExtendMaterial, bOnlyConnectedLOD);
+			}
+			else
+			{
+				FString Msg = FString::Printf(TEXT("Macro Instance Pin [%s] is not linked."), *Pin->PinName.ToString());
+				GenerationContext.Log(FText::FromString(Msg), Node);
+			}
+		}
+		else
+		{
+			FString Msg = FString::Printf(TEXT("Macro Instance Node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
+			GenerationContext.Log(FText::FromString(Msg), Node);
+		}
+
+		if (!Result)
+		{
+			GenerationContext.Log(LOCTEXT("ScalarMacroInstanceEmptyAssets", "Something went wrong"), Node);
+		}
+
+		// Push the Macro again even if the result is null
+		GenerationContext.MacroNodesStack.Push(MacroInstanceNode);
+	}
+
 	else
 	{
 		GenerationContext.Log(LOCTEXT("UnimplementedMeshNode", "Mesh node type not implemented yet."), Node);
 	}
 	
-	GenerationContext.Generated.Add(Key, FGeneratedData(Node, Result, &MeshData));
-	GenerationContext.GeneratedNodes.Add(Node);
+	if (bCacheNode)
+	{
+		GenerationContext.Generated.Add(Key, FGeneratedData(Node, Result, &MeshData));
+		GenerationContext.GeneratedNodes.Add(Node);
+	}
 
 	// We return the mesh modified by morphs if there is any
 	if (MorphResult)

@@ -3,7 +3,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMesh.h"
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/ICustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 
 class UCustomizableObjectNodeRemapPins;
@@ -19,6 +19,9 @@ void UCustomizableObjectNodeModifierRemoveMesh::AllocateDefaultPins(UCustomizabl
 	RemoveMeshPin->bDefaultValueIsIgnored = true;
 
 	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName("Modifier"));
+
+	//Create Node Modifier Common Pins
+	Super::AllocateDefaultPins(RemapPins);
 }
 
 
@@ -34,7 +37,7 @@ void UCustomizableObjectNodeModifierRemoveMesh::PinConnectionListChanged(UEdGrap
 
 	if (Pin == OutputPin())
 	{
-		TSharedPtr<ICustomizableObjectEditor> Editor = GetGraphEditor();
+		TSharedPtr<FCustomizableObjectGraphEditorToolkit> Editor = GetGraphEditor();
 
 		if (Editor.IsValid())
 		{

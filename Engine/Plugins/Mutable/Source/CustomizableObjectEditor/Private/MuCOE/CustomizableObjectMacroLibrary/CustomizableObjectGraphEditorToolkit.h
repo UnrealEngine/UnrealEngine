@@ -2,21 +2,22 @@
 
 #pragma once
 
-#include "Misc/NotifyHook.h"
-#include "Toolkits/AssetEditorToolkit.h"
 #include "BlueprintUtilities.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphUtilities.h"
+#include "EditorUndoClient.h"
 #include "GraphEditor.h"
 #include "GraphEditorActions.h"
+#include "Misc/NotifyHook.h"
 #include "ScopedTransaction.h"
+#include "Toolkits/AssetEditorToolkit.h"
 
 class UClass;
 class UCustomizableObjectNode;
 
 // Public interface to Customizable Object Editor
-class FCustomizableObjectGraphEditorToolkit : public FAssetEditorToolkit, public FNotifyHook
+class FCustomizableObjectGraphEditorToolkit : public FAssetEditorToolkit, public FNotifyHook, public FSelfRegisteringEditorUndoClient
 {
 public:
 	
@@ -25,16 +26,32 @@ public:
 	void FindProperty(const FProperty* Property, const void* InContainer, const FString& FindString, const UObject& Context, bool& bFound);
 	void LogSearchResult(const UObject& Context, const FString& Type, bool bIsFirst, const FString& Result) const;
 
+	/** Bind common graph commands */
+	void BindGraphCommands();
+
+	// FEditorUndoClient Interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
 	// Graph Node Actions --------------------------
 	void SelectNode(const UEdGraphNode* Node);
+
+	/** Select only and this node only. Do nothing if already was only selected. */
+	void SelectSingleNode(UCustomizableObjectNode& Node);
 		
 	void DeleteSelectedNodes();
 	bool CanDeleteNodes() const;
 	
 	void DuplicateSelectedNodes();
 	bool CanDuplicateSelectedNodes() const;
-		
+
+	/**
+	 * Called when a node's title is committed for a rename
+	 *
+	 * @param	NewText				New title text
+	 * @param	CommitInfo			How text was committed
+	 * @param	NodeBeingChanged	The node being changed
+	 */
 	void OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged);
 	
 	void CopySelectedNodes();
@@ -55,6 +72,10 @@ public:
 
 	void OnNodeDoubleClicked(UEdGraphNode* Node);
 
+	//Undo/Redo graph Actions
+	void UndoGraphAction();
+	void RedoGraphAction();
+
 	// ------------------------------------------
 
 	/** Creates a new graph editor widget 
@@ -62,6 +83,11 @@ public:
 	* @param InEvents are custom events occurring in/on the graph.
 	*/
 	void CreateGraphEditorWidget(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents);
+
+	/** Graph Editor callbacks */
+	virtual void OnSelectedGraphNodesChanged(const FGraphPanelSelectionSet& NewSelection) = 0;
+
+	virtual void UpdateGraphNodeProperties();
 
 public:
 

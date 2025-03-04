@@ -191,3 +191,15 @@ struct FComponentSettings
 	UPROPERTY()
 	TArray<FLODReductionSettings> LODReductionSettings;
 };
+
+
+// UCustomizableObjectNodeTextureVariation
+// Deprecated, do not use!
+USTRUCT()
+struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectTextureVariation
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	FString Tag;
+};

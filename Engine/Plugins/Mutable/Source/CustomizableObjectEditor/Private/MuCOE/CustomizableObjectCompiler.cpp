@@ -654,17 +654,21 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 		}
 	}
 
+	TSet<UCustomizableObjectNode*> VisitedNodes;
+
 	// First pass. Only used to recollect info required for the primary pass.
 	// Notice that the traversal is different form the primary pass. Here we follow all pins indiscriminately,
 	// while the primary pass follows the Mutable Source structure (which may cut branches).
-	GraphTraversal::VisitNodes(*RootNodeObject, [&GenerationContext](UCustomizableObjectNode& Node)
+	GraphTraversal::RecursiveVisitNodes(*RootNodeObject, [&GenerationContext](UCustomizableObjectNode& Node)
 	{
 		if (UCustomizableObjectNodeComponentMesh* NodeComponentMesh = Cast<UCustomizableObjectNodeComponentMesh>(&Node))
 		{
 			FirstPass(*NodeComponentMesh, GenerationContext);
 		}
-	},
-	&GenerationContext.GroupIdToExternalNodeMap);
+	}, 
+	GenerationContext.MacroNodesStack, VisitedNodes, &GenerationContext.GroupIdToExternalNodeMap);
+
+	check(GenerationContext.MacroNodesStack.Num() == 0); // Ensure Macro context is empty after visiting all the nodes
 	
     GenerationContext.CompilationContext.RealTimeMorphTargetsOverrides = RootNodeObject->RealTimeMorphSelectionOverrides;
 

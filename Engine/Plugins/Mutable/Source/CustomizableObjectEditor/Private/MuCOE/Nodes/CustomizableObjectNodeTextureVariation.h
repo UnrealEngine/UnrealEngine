@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CustomizableObjectNode.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeVariation.h"
+#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 
 #include "CustomizableObjectNodeTextureVariation.generated.h"
 
@@ -14,26 +15,11 @@ class UObject;
 struct FPropertyChangedEvent;
 
 
-USTRUCT()
-struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectTextureVariation
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	FString Tag;
-};
-
-
 UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTextureVariation : public UCustomizableObjectNode
+class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTextureVariation : public UCustomizableObjectNodeVariation
 {
 public:
 	GENERATED_BODY()
-
-	UCustomizableObjectNodeTextureVariation();
-
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	TArray<FCustomizableObjectTextureVariation> Variations;
 
 	// UObject interface.
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -44,22 +30,14 @@ public:
 	virtual FText GetTooltipText() const override;
 	
 	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	
-	UEdGraphPin* DefaultPin() const
-	{
-		return FindPin(TEXT("Default"));
-	}
 
-	int32 GetNumVariations() const
-	{
-		return Variations.Num();
-	}
+	// UCustomizableObjectNodeVariation interface
+	virtual FName GetCategory() const override;
 
-	UEdGraphPin* VariationPin(int Index) const
-	{
-		return FindPin(FString::Printf(TEXT("Variation %d"),Index));
-	}
+private:
+
+	UPROPERTY()
+	TArray<FCustomizableObjectTextureVariation> Variations_DEPRECATED;
 };
 

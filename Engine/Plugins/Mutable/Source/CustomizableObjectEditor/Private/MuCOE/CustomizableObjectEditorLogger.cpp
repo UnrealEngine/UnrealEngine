@@ -8,7 +8,9 @@
 #include "Misc/UObjectToken.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuCOE/CustomizableObjectGraph.h"
-#include "MuCOE/ICustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibraryEditor.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "Toolkits/ToolkitManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -62,10 +64,30 @@ void OnMessageLogLinkActivated(const TSharedRef<IMessageToken>& Token)
 	if (Token->GetType() == EMessageToken::Object)
 	{
 		const TSharedRef<FUObjectToken> UObjectToken = StaticCastSharedRef<FUObjectToken>(Token);
+		
 		if (UObjectToken->GetObject().IsValid())
 		{
-			UObject* Object = UObjectToken->GetObject().Get();
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object);
+			if (UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(UObjectToken->GetObject().Get()))
+			{
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(CustomizableObject);
+			}
+			else if (UCustomizableObjectMacro* CustomizableObjectMacro = Cast<UCustomizableObjectMacro>(UObjectToken->GetObject().Get()))
+			{
+				if (UCustomizableObjectMacroLibrary* ParentMacroLibrary = Cast<UCustomizableObjectMacroLibrary>(CustomizableObjectMacro->GetOuter()))
+				{
+					// Open the editor for the Macro library
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ParentMacroLibrary);
+
+					// Find the editor we just opened
+					IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(ParentMacroLibrary, false);
+
+					// Set the Parent Macro to edit
+					if (FCustomizableObjectMacroLibraryEditor* Editor = static_cast<FCustomizableObjectMacroLibraryEditor*>(AssetEditor))
+					{
+						Editor->SetSelectedMacro(CustomizableObjectMacro, true);
+					}
+				}
+			}
 		}
 	}
 
@@ -73,20 +95,40 @@ void OnMessageLogLinkActivated(const TSharedRef<IMessageToken>& Token)
 	else if (Token->GetType() == EMessageToken::Text)
 	{
 		const TSharedRef<FCustomizableObjectToken> UObjectToken = StaticCastSharedRef<FCustomizableObjectToken>(Token);
+
 		if (UObjectToken->GetNode())
 		{
 			const UEdGraphNode* Node = UObjectToken->GetNode();
 			UObject* Object = Node->GetOuter()->GetOuter();
 
-			// Make sure the editor exists for this asset
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object);
-
 			// Find it
 			if (const UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(Object))
 			{
+				// Make sure the editor exists for this asset
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(CustomizableObject);
+
 				if (const TSharedPtr<IToolkit> FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomizableObject))
 				{
-					StaticCastSharedPtr<ICustomizableObjectEditor>(FoundAssetEditor)->SelectNode(Node);
+					StaticCastSharedPtr<FCustomizableObjectGraphEditorToolkit>(FoundAssetEditor)->SelectNode(Node);
+				}
+			}
+
+			else if (UCustomizableObjectMacro* CustomizableObjectMacro = Cast<UCustomizableObjectMacro>(Object))
+			{
+				if (UCustomizableObjectMacroLibrary* ParentMacroLibrary = Cast<UCustomizableObjectMacroLibrary>(CustomizableObjectMacro->GetOuter()))
+				{
+					// Open the editor for the Macro library
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ParentMacroLibrary);
+
+					// Find the editor we just opened
+					IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(ParentMacroLibrary, false);
+
+					// Set the Parent Macro to edit
+					if (FCustomizableObjectMacroLibraryEditor* Editor = static_cast<FCustomizableObjectMacroLibraryEditor*>(AssetEditor))
+					{
+						Editor->SetSelectedMacro(CustomizableObjectMacro, true);
+						Editor->SelectNode(Node);
+					}
 				}
 			}
 		}

@@ -152,6 +152,7 @@ public:
 	virtual int32 GetImageUVLayout(int32 ImageIndex) const override;
 	virtual UEdGraphPin* GetMeshPin() const override;
 	virtual UEdGraphPin* GetMaterialAssetPin() const override;
+	virtual UEdGraphPin* GetEnableTagsPin() const override;
 	virtual const UCustomizableObjectNodeMaterial* GetMaterialNode() const override;
 	virtual bool RealMaterialDataHasChanged() const override;
 	virtual FPostImagePinModeChangedDelegate* GetPostImagePinModeChangedDelegate() override;

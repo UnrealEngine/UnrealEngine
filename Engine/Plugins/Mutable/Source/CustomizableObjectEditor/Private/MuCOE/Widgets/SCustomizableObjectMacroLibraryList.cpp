@@ -27,8 +27,6 @@ public:
 		RowItem = InRowItem;
 		OnRemoveMacro = Args._OnRemoveMacro;
 
-		FText MacroName = RowItem->Macro.IsValid() ? FText::FromName(RowItem->Macro->Name) : FText::FromString("#Error# - Null Macro");
-
 		this->ChildSlot
 			[
 				SNew(SHorizontalBox)
@@ -43,7 +41,7 @@ public:
 				.Padding(5.0f, 5.0f, 0.0f, 5.0f)
 				.AutoWidth()
 				[
-					SNew(STextBlock).Text(MacroName)
+					SNew(STextBlock).Text(this, &SMacroLibraryTreeRow::GetMacroName)
 				]
 
 				+ SHorizontalBox::Slot()
@@ -67,6 +65,13 @@ public:
 			.ShowSelection(true)
 			, InOwnerTableView);
 	}
+
+
+	FText GetMacroName() const
+	{
+		return RowItem->Macro.IsValid() ? FText::FromName(RowItem->Macro->Name) : FText::FromString("#Error# - Null Macro");
+	}
+
 
 	void RemoveMacro()
 	{
@@ -97,50 +102,59 @@ void SCustomizableObjectMacroLibraryList::Construct(const FArguments& InArgs)
 	GenerateRowView();
 
 	SAssignNew(ListView, SListView<TSharedPtr<FMacroTreeEntry>>)
-		.SelectionMode(ESelectionMode::Single)
-		.ListItemsSource(&ListViewSource)
-		.OnGenerateRow_Lambda([this](TSharedPtr<FMacroTreeEntry> InItem, const TSharedRef<STableViewBase>& InOwnerTable) -> TSharedRef<ITableRow>
-		{
-			TSharedRef<SMacroLibraryTreeRow> Row = SNew(SMacroLibraryTreeRow, InOwnerTable, InItem)
-			.OnRemoveMacro(SMacroLibraryTreeRow::FOnRemoveMacroButtonClickedDelegate::CreateSP(this, &SCustomizableObjectMacroLibraryList::OnRemoveCurrentMacro));
+	.SelectionMode(ESelectionMode::Single)
+	.ListItemsSource(&ListViewSource)
+	.OnGenerateRow_Lambda([this](TSharedPtr<FMacroTreeEntry> InItem, const TSharedRef<STableViewBase>& InOwnerTable) -> TSharedRef<ITableRow>
+	{
+		TSharedRef<SMacroLibraryTreeRow> Row = SNew(SMacroLibraryTreeRow, InOwnerTable, InItem)
+		.OnRemoveMacro(SMacroLibraryTreeRow::FOnRemoveMacroButtonClickedDelegate::CreateSP(this, &SCustomizableObjectMacroLibraryList::OnRemoveCurrentMacro));
 
-			return Row;
-		})
-		.OnSelectionChanged_Lambda([this](TSharedPtr<FMacroTreeEntry> InItem, ESelectInfo::Type)
+		return Row;
+	})
+	.OnSelectionChanged_Lambda([this](TSharedPtr<FMacroTreeEntry> InItem, ESelectInfo::Type SelectInfo)
+	{
+		if (InItem.IsValid() && InItem->Macro.IsValid())
 		{
-			if (InItem.IsValid() && InItem->Macro.IsValid())
-			{
-				OnSelectMacro.ExecuteIfBound(InItem->Macro.Get());
-			}
-		});
+			OnSelectMacro.ExecuteIfBound(InItem->Macro.Get());
+		}
+	});
 
-		this->ChildSlot
+	// Select the firs macro on create the list view
+	if (ListView.IsValid() && ListViewSource.Num())
+	{
+		ListView->SetSelection(ListViewSource[0]);
+	}
+
+	this->ChildSlot
+	[
+		SNew(SVerticalBox)
+		+SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			SNew(SVerticalBox)
-			+SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SPositiveActionButton)
-				.OnClicked_Lambda([this]() 
+			SNew(SPositiveActionButton)
+			.OnClicked_Lambda([this]() 
+			{
+				if (OnAddMacroButtonClicked.IsBound())
 				{
-					if (OnAddMacroButtonClicked.IsBound())
-					{
-						OnAddMacroButtonClicked.Execute();
-						GenerateRowView();
-						ListView->RequestListRefresh();
-						return FReply::Handled();
-					}
+					OnAddMacroButtonClicked.Execute();
+					GenerateRowView();
+					
+					ListView->SetSelection(ListViewSource.Last());
+					ListView->RequestListRefresh();
+					
+					return FReply::Handled();
+				}
 
-					return FReply::Unhandled();
-				})
-			]
+				return FReply::Unhandled();
+			})
+		]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				ListView.ToSharedRef()
-			]
-		];
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			ListView.ToSharedRef()
+		]
+	];
 }
 
 
@@ -168,6 +182,21 @@ void SCustomizableObjectMacroLibraryList::OnRemoveCurrentMacro(UCustomizableObje
 	{
 		OnRemoveMacro.ExecuteIfBound(MacroToDelete);
 		GenerateRowView();
+	}
+}
+
+void SCustomizableObjectMacroLibraryList::SetSelectedMacro(UCustomizableObjectMacro* MacroToSelect)
+{
+	if (ListView.IsValid())
+	{
+		for (TSharedPtr<FMacroTreeEntry> MacroElement : ListViewSource)
+		{
+			if (MacroElement->Macro == MacroToSelect)
+			{
+				ListView->SetSelection(MacroElement);
+				break;
+			}
+		}
 	}
 }
 

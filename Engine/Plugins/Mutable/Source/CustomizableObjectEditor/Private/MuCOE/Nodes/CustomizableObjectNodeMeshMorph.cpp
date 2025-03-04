@@ -4,9 +4,10 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/ICustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeCommon.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 
@@ -37,6 +38,14 @@ void UCustomizableObjectNodeMeshMorph::AllocateDefaultPins(UCustomizableObjectNo
 	PinName = TEXT("Factor");
 	UEdGraphPin* FactorPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
 	FactorPin->bDefaultValueIsIgnored = true;
+
+	// Create this pin only if we are in a Macro graph
+	if (IsInMacro())
+	{
+		PinName = TEXT("Morph Target Name");
+		UEdGraphPin* MorphNamePin = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(*PinName));
+		MorphNamePin->bDefaultValueIsIgnored = true;
+	}
 }
 
 
@@ -119,7 +128,7 @@ void UCustomizableObjectNodeMeshMorph::PinConnectionListChanged(UEdGraphPin* Pin
 
 	if (Pin->Direction == EGPD_Input && Pin->PinName == "Mesh")
 	{
-		TSharedPtr<ICustomizableObjectEditor> Editor = GetGraphEditor();
+		TSharedPtr<FCustomizableObjectGraphEditorToolkit> Editor = GetGraphEditor();
 
 		if (Editor.IsValid())
 		{

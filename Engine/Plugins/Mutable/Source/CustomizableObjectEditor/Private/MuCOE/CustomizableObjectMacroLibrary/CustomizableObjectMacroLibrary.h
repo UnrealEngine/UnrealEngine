@@ -56,7 +56,7 @@ public:
 	void RemoveVariable(UCustomizableObjectMacroInputOutput* Variable);
 
 	/** Returns the input or output node */
-	const UCustomizableObjectNodeTunnel* GetIONode(ECOMacroIOType Type) const;
+	UCustomizableObjectNodeTunnel* GetIONode(ECOMacroIOType Type) const;
 
 public:
 

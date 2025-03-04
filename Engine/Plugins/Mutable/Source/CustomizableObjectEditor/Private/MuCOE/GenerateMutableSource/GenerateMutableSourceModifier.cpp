@@ -14,6 +14,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTransform.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/MutableUtils.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipDeform.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
@@ -29,6 +30,8 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStringConstant.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuR/Mesh.h"
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeModifierMeshClipDeform.h"
@@ -42,6 +45,36 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
+
+TArray<FString> GetNodeRequiredTags(const UCustomizableObjectNodeModifierBase& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	TArray<FString> OutTags = Node.RequiredTags;
+
+	if (Node.IsInMacro())
+	{
+		UEdGraphPin* TagsPin = Node.RequiredTagsPin();
+		check(TagsPin);
+
+		for (const UEdGraphPin* StringPin : FollowInputPinArray(*TagsPin))
+		{
+			const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*StringPin, &GenerationContext.MacroNodesStack);
+
+			if (SourceStringPin)
+			{
+				if (const UCustomizableObjectNodeStringConstant* StringNode = Cast<UCustomizableObjectNodeStringConstant>(SourceStringPin->GetOwningNode()))
+				{
+					OutTags.Add(StringNode->Value);
+				}
+			}
+			else
+			{
+				GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not found a linked String node."), &Node);
+			}
+		}
+	}
+
+	return OutTags;
+}
 
 
 mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin, FMutableGraphGenerationContext & GenerationContext)
@@ -63,9 +96,10 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 	
 	mu::Ptr<mu::NodeModifier> Result;
 
-	bool bDoNotAddToGeneratedCache = false; // TODO Remove on MTBL-829 
+	// Bool that determines if a node can be added to the cache of nodes.
+	// Most nodes need to be added to the cache but there are some that don't. For exampel, MacroInstanceNodes
+	bool bCacheNode = true; 
 
-	
 	if (const UCustomizableObjectNodeModifierClipMorph* TypedNodeClip = Cast<UCustomizableObjectNodeModifierClipMorph>(Node))
 	{
 		const EMutableMeshConversionFlags ModifiersMeshFlags =
@@ -75,7 +109,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 		// This modifier can be connected to multiple nodes at the same time and, when that happens and if the cache is being used, only the first node to be processed does work. 
 		// By not caching the mutable node we avoid this from even happening
-		bDoNotAddToGeneratedCache = true;
+		bCacheNode = false;
 		
 		mu::Ptr<mu::NodeModifierMeshClipMorphPlane> ClipNode = new mu::NodeModifierMeshClipMorphPlane();
 		Result = ClipNode;
@@ -90,7 +124,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		ClipNode->SetVertexSelectionBone(GenerationContext.CompilationContext.GetBoneUnique(TypedNodeClip->BoneName), TypedNodeClip->MaxEffectRadius);
 
 		ClipNode->MultipleTagsPolicy = TypedNodeClip->MultipleTagPolicy;
-		ClipNode->RequiredTags = TypedNodeClip->RequiredTags;
+		ClipNode->RequiredTags = GetNodeRequiredTags(*TypedNodeClip, GenerationContext);
 
 		ClipNode->Parameters.FaceCullStrategy = TypedNodeClip->FaceCullStrategy;
 
@@ -143,7 +177,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		}
 	
 		ClipNode->MultipleTagsPolicy = TypedNodeClipDeform->MultipleTagPolicy;
-		ClipNode->RequiredTags = TypedNodeClipDeform->RequiredTags;
+		ClipNode->RequiredTags = GetNodeRequiredTags(*TypedNodeClipDeform, GenerationContext);
 
 		GenerationContext.MeshGenerationFlags.Pop();
 	}
@@ -157,7 +191,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 		// MeshClipWithMesh can be connected to multiple objects, so the compiled NodeModifierMeshClipWithMesh
 		// needs to be different for each object. If it were added to the Generated cache, all the objects would get the same.
-		bDoNotAddToGeneratedCache = true;
+		bCacheNode = false;
 
 		mu::Ptr<mu::NodeModifierMeshClipWithMesh> ClipNode = new mu::NodeModifierMeshClipWithMesh();
 		Result = ClipNode;
@@ -189,7 +223,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		}
 
 		ClipNode->MultipleTagsPolicy = TypedNodeClipMesh->MultipleTagPolicy;
-		ClipNode->RequiredTags = TypedNodeClipMesh->RequiredTags;
+		ClipNode->RequiredTags = GetNodeRequiredTags(*TypedNodeClipMesh, GenerationContext);
 
 		GenerationContext.MeshGenerationFlags.Pop();
 	}
@@ -203,7 +237,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 		// This modifier can be connected to multiple objects, so the compiled node
 		// needs to be different for each object. If it were added to the Generated cache, all the objects would get the same.
-		bDoNotAddToGeneratedCache = true;
+		bCacheNode = false;
 
 		mu::Ptr<mu::NodeModifierMeshClipWithUVMask> ClipNode = new mu::NodeModifierMeshClipWithUVMask();
 		Result = ClipNode;
@@ -228,7 +262,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		ClipNode->LayoutIndex = TypedNodeClipUVMask->UVChannelForMask;
 
 		ClipNode->MultipleTagsPolicy = TypedNodeClipUVMask->MultipleTagPolicy;
-		ClipNode->RequiredTags = TypedNodeClipUVMask->RequiredTags;
+		ClipNode->RequiredTags = GetNodeRequiredTags(*TypedNodeClipUVMask, GenerationContext);
 
 		GenerationContext.MeshGenerationFlags.Pop();
 	}
@@ -245,7 +279,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		const int32 LOD = Node->IsAffectedByLOD() ? GenerationContext.CurrentLOD : 0;
 
 		SurfNode->MultipleTagsPolicy = TypedNodeExt->MultipleTagPolicy;
-		SurfNode->RequiredTags = TypedNodeExt->RequiredTags;
+		SurfNode->RequiredTags = GetNodeRequiredTags(*TypedNodeExt, GenerationContext);
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
 		int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
@@ -271,7 +305,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 				if (ConnectedPin)
 				{
 					//NOTE: This is the same is done in GenerateMutableSourceSurface. 
-					if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedPin, false))
+					if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedPin, false, &GenerationContext.MacroNodesStack))
 					{
 						FSkeletalMaterial* SkeletalMaterial = nullptr;
 						const FSkelMeshSection* ReferenceSkelMeshSection = nullptr;
@@ -373,6 +407,31 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		}
 
 		SurfNode->EnableTags = TypedNodeExt->Tags;
+		
+		// Add Macro linked Tags
+		if (TypedNodeExt->IsInMacro())
+		{
+			UEdGraphPin* TagsPin = TypedNodeExt->FindPin(FString("Enable Tags"), EEdGraphPinDirection::EGPD_Input);
+			check(TagsPin);
+
+			for (const UEdGraphPin* StringPin : FollowInputPinArray(*TagsPin))
+			{
+				const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*StringPin, &GenerationContext.MacroNodesStack);
+
+				if (SourceStringPin)
+				{
+					if (const UCustomizableObjectNodeStringConstant* StringNode = Cast<UCustomizableObjectNodeStringConstant>(SourceStringPin->GetOwningNode()))
+					{
+						SurfNode->EnableTags.Add(StringNode->Value);
+					}
+				}
+				else
+				{
+					GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not found a linked String node."), Node);
+				}
+			}
+		}
+
 		SurfNode->EnableTags.AddUnique(TypedNodeExt->GetInternalTag());
 
 		GenerationContext.MeshGenerationFlags.Pop();
@@ -392,7 +451,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		Result = SurfNode;
 
 		SurfNode->MultipleTagsPolicy = TypedNodeRem->MultipleTagPolicy;
-		SurfNode->RequiredTags = TypedNodeRem->RequiredTags;
+		SurfNode->RequiredTags = GetNodeRequiredTags(*TypedNodeRem, GenerationContext);
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeRem->RemoveMeshPin()))
 		{
@@ -431,7 +490,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		ClipNode->FaceCullStrategy = TypedNodeRemBlocks->FaceCullStrategy;
 
 		ClipNode->MultipleTagsPolicy = TypedNodeRemBlocks->MultipleTagPolicy;
-		ClipNode->RequiredTags = TypedNodeRemBlocks->RequiredTags;
+		ClipNode->RequiredTags = GetNodeRequiredTags(*TypedNodeRemBlocks, GenerationContext);
 
 		bool bWasEmpty = false;
 		mu::Ptr<mu::NodeLayout> SourceLayout = CreateMutableLayoutNode(GenerationContext, TypedNodeRemBlocks->Layout, true, bWasEmpty);
@@ -452,7 +511,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		Result = SurfNode;
 
 		SurfNode->MultipleTagsPolicy = TypedNodeEdit->MultipleTagPolicy;
-		SurfNode->RequiredTags = TypedNodeEdit->RequiredTags;
+		SurfNode->RequiredTags = GetNodeRequiredTags(*TypedNodeEdit, GenerationContext);
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
 		int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
@@ -532,9 +591,29 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		SurfNode->bApplyBeforeNormalOperations = true;
 
 		SurfNode->MultipleTagsPolicy = TypedNodeMorph->MultipleTagPolicy;
-		SurfNode->RequiredTags = TypedNodeMorph->RequiredTags;
+		SurfNode->RequiredTags = GetNodeRequiredTags(*TypedNodeMorph, GenerationContext);
 
-		SurfNode->MeshMorph = TypedNodeMorph->MorphTargetName;
+		FString MorphTargetName = TypedNodeMorph->MorphTargetName;
+
+		if (UEdGraphPin* MorphTargetNamePin = Node->FindPin(FString("Morph Target Name"), EEdGraphPinDirection::EGPD_Input))
+		{
+			const UEdGraphPin* ConnectedStringPin = FollowInputPin(*MorphTargetNamePin);
+			const UEdGraphPin* SourceStringPin = ConnectedStringPin ? GraphTraversal::FindStringSource(*ConnectedStringPin, &GenerationContext.MacroNodesStack) : nullptr;
+
+			if (SourceStringPin)
+			{
+				if (const UCustomizableObjectNodeStringConstant* StringNode = Cast<UCustomizableObjectNodeStringConstant>(SourceStringPin->GetOwningNode()))
+				{
+					MorphTargetName = StringNode->Value;
+				}
+			}
+			else
+			{
+				GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not found a linked String node."), Node);
+			}
+		}
+
+		SurfNode->MeshMorph = MorphTargetName;
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMorph->FactorPin()))
 		{
@@ -590,7 +669,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 		// MeshTransformInMesh can be connected to multiple objects, so the compiled NodeModifierMeshTransformInMesh
 		// needs to be different for each object. If it were added to the Generated cache, all the objects would get the same.
-		bDoNotAddToGeneratedCache = true;
+		bCacheNode = false;
 
 		mu::Ptr<mu::NodeModifierMeshTransformInMesh> TransformNode = new mu::NodeModifierMeshTransformInMesh();
 		Result = TransformNode;
@@ -620,9 +699,71 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		}
 
 		TransformNode->MultipleTagsPolicy = TypedNodeTransformMesh->MultipleTagPolicy;
-		TransformNode->RequiredTags = TypedNodeTransformMesh->RequiredTags;
+		TransformNode->RequiredTags = GetNodeRequiredTags(*TypedNodeTransformMesh, GenerationContext);
 
 		GenerationContext.MeshGenerationFlags.Pop();
+	}
+
+	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
+	{
+		bCacheNode = false;
+
+		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
+		{
+			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
+			{
+				GenerationContext.MacroNodesStack.Push(TypedNodeMacro);
+				Result = GenerateMutableSourceModifier(FollowPin, GenerationContext);
+				GenerationContext.MacroNodesStack.Pop();
+			}
+			else
+			{
+				FString Msg = FString::Printf(TEXT("Macro Pin [%s] not linked."), *Pin->PinName.ToString());
+				GenerationContext.Log(FText::FromString(Msg), Node);
+			}
+		}
+		else
+		{
+			FString Msg = FString::Printf(TEXT("Macro Output node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
+			GenerationContext.Log(FText::FromString(Msg), Node);
+		}
+	}
+
+	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
+	{
+		check(TypedNodeTunnel->bIsInputNode);
+		check(GenerationContext.MacroNodesStack.Num());
+
+		bCacheNode = false;
+
+		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
+		check(MacroInstanceNode);
+
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
+		{
+			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
+			{
+				Result = GenerateMutableSourceModifier(FollowPin, GenerationContext);
+			}
+			else
+			{
+				FString Msg = FString::Printf(TEXT("Macro Instance Pin [%s] is not linked."), *Pin->PinName.ToString());
+				GenerationContext.Log(FText::FromString(Msg), Node);
+			}
+		}
+		else
+		{
+			FString Msg = FString::Printf(TEXT("Macro Instance Node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
+			GenerationContext.Log(FText::FromString(Msg), Node);
+		}
+
+		if (!Result)
+		{
+			GenerationContext.Log(LOCTEXT("ScalarMacroInstanceEmptyAssets", "Something went wrong"), Node);
+		}
+
+		// Push the Macro again even if the result is null
+		GenerationContext.MacroNodesStack.Push(MacroInstanceNode);
 	}
 
 	else
@@ -639,7 +780,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		Result->RequiredComponentId = ComponentId;
 	}
 
-	if (!bDoNotAddToGeneratedCache)
+	if (bCacheNode)
 	{
 		GenerationContext.Generated.Add(Key, FGeneratedData(Node, Result));
 	}

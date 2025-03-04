@@ -172,6 +172,7 @@ public:
  */
 class FCustomizableObjectInstanceEditor : 
 	public ICustomizableObjectInstanceEditor,
+	public FAssetEditorToolkit,
 	public FGCObject,
 	public FTickableEditorObject
 {
@@ -219,6 +220,7 @@ public:
 	virtual TSharedPtr<SCustomizableObjectEditorAdvancedPreviewSettings> GetAdvancedPreviewSettings() override;
 	virtual bool ShowLightingSettings() override;
 	virtual bool ShowProfileManagementOptions() override;
+	virtual const UObject* GetObjectBeingEdited() override;
 
 	/** Callback to notify the editor when the PreviewInstance has been updated */
 	void OnUpdatePreviewInstance(UCustomizableObjectInstance* Instance);

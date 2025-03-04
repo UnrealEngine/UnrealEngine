@@ -52,9 +52,11 @@ public:
 	// UCustomizableObjectNode interface
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	virtual void PostBackwardsCompatibleFixup() override;
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	// Own interface
 	virtual UEdGraphPin* OutputPin() const;
+	virtual UEdGraphPin* RequiredTagsPin() const;
 
 	/** Return true if the tags and policy in this node would make this node modify the given parameter node. */
 	bool IsApplicableTo(UCustomizableObjectNode* Candidate);
@@ -75,5 +77,10 @@ protected:
 	*/
 	UPROPERTY()
 	TArray<FLegacyTag> LegacyBackportsRequiredTags;
+
+private:
+	
+	static const FName RequiredTagsPinName;
+
 };
 

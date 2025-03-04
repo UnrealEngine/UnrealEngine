@@ -9,7 +9,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceLayout.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/MutableUtils.h"
-#include "MuCOE/ICustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
@@ -85,8 +85,9 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 {
 	UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(GetOuter());
 	TSoftObjectPtr<const UObject> Mesh = GetMesh();
+	TSharedPtr<FCustomizableObjectEditor> Editor = StaticCastSharedPtr<FCustomizableObjectEditor>(Node->GetGraphEditor());
 
-	if (!Node || !Mesh)
+	if (!Node || !Mesh || !Editor)
 	{
 		return;
 	}
@@ -98,7 +99,9 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 
 	// Create a GenerationContext
 	TSharedRef<FCustomizableObjectCompiler> Compiler = MakeShared<FCustomizableObjectCompiler>();
-	UCustomizableObject* Object = Node->GetGraphEditor()->GetCustomizableObject();
+	UCustomizableObject* Object = Editor->GetCustomizableObject();
+	check(Object);
+
 	FCompilationOptions Options = Object->GetPrivate()->GetCompileOptions();
 	
 	FMutableCompilationContext CompilationContext(Object, Compiler, Options);

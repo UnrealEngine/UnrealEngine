@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshBase.h"
 
@@ -19,7 +19,12 @@ void UCustomizableObjectNodeComponentMeshBase::AllocateDefaultPins(UCustomizable
 		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Schema->PC_Material, FName(*LODName), true);
 		LODPins.Add(Pin);
 	}
-	
+
+	if (IsInMacro())
+	{
+		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Schema->PC_String, FName("Component Name"));
+	}
+
 	OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Component, FName(TEXT("Component")));
 }
 

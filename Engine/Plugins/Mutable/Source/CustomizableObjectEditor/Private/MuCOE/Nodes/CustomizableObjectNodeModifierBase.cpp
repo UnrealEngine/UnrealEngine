@@ -9,6 +9,7 @@
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuT/NodeModifier.h"
 
+const FName UCustomizableObjectNodeModifierBase::RequiredTagsPinName(TEXT("Required Tags"));
 
 FLinearColor UCustomizableObjectNodeModifierBase::GetNodeTitleColor() const
 {
@@ -20,6 +21,12 @@ FLinearColor UCustomizableObjectNodeModifierBase::GetNodeTitleColor() const
 UEdGraphPin* UCustomizableObjectNodeModifierBase::OutputPin() const
 {
 	return FindPin(TEXT("Modifier"));
+}
+
+
+UEdGraphPin* UCustomizableObjectNodeModifierBase::RequiredTagsPin() const
+{
+	return FindPin(RequiredTagsPinName, EEdGraphPinDirection::EGPD_Input);
 }
 
 
@@ -290,4 +297,14 @@ FString UCustomizableObjectNodeModifierBase::MakeNodeAutoTag( UEdGraphNode* Node
 	const FString ShortName = FPackageName::GetShortName(PackageName);
 	FString NewLegacyTag = FString::Printf(TEXT("%s_%s"), *ShortName, *Node->NodeGuid.ToString());
 	return NewLegacyTag;
+}
+
+
+void UCustomizableObjectNodeModifierBase::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+{
+	if (IsInMacro())
+	{
+		UEdGraphPin* RquiredTags = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, RequiredTagsPinName, true);
+		RquiredTags->bDefaultValueIsIgnored = true;
+	}
 }

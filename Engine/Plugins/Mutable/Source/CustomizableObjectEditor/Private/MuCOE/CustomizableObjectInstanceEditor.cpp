@@ -607,6 +607,14 @@ bool FCustomizableObjectInstanceEditor::ShowProfileManagementOptions()
 }
 
 
+const UObject* FCustomizableObjectInstanceEditor::GetObjectBeingEdited()
+{
+	ensure(GetObjectsCurrentlyBeingEdited()->Num());
+
+	return (*GetObjectsCurrentlyBeingEdited())[0];
+}
+
+
 void FCustomizableObjectInstanceEditor::OnInstancePropertySelectionChanged(FProperty* InProperty)
 {
 	Viewport->GetViewportClient()->Invalidate();

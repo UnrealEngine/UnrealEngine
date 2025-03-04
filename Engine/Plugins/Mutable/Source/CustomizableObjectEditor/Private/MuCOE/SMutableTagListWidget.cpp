@@ -281,34 +281,6 @@ void SMutableTagComboBox::RefreshOptions()
 					}
 				}
 			}
-
-			// Texture variation nodes
-			{
-				UCustomizableObjectNodeTextureVariation* VariationNode = Cast<UCustomizableObjectNodeTextureVariation>(CandidateNode);
-				if (VariationNode)
-				{
-					for (const FCustomizableObjectTextureVariation& Var : VariationNode->Variations)
-					{
-						TSharedPtr<SMutableSearchComboBox::FFilteredOption> NodeOption = AddNodeHierarchyOptions(VariationNode, AddedOptions);
-
-						if (Var.Tag.IsEmpty())
-						{
-							continue;
-						}
-
-						if (!bAllowInternalTags && UCustomizableObjectNode::IsInternalTag(Var.Tag))
-						{
-							continue;
-						}
-
-						TSharedRef Option = MakeShared<SMutableSearchComboBox::FFilteredOption>();
-						Option->ActualOption = Var.Tag;
-						Option->DisplayOption = Var.Tag;
-						Option->Parent = NodeOption;
-						TagComboOptionsSource.Add(Option);
-					}
-				}
-			}
 		}
 	}
 }

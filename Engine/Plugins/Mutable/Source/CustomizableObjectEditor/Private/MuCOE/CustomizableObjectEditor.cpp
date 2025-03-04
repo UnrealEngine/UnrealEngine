@@ -155,7 +155,6 @@ FCustomizableObjectEditor::~FCustomizableObjectEditor()
 	}
 	
 	ObjectDetailsView.Reset();
-	GEditor->UnregisterForUndo(this);
 
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
 
@@ -179,11 +178,6 @@ void FCustomizableObjectEditor::InitCustomizableObjectEditor(const EToolkitMode:
 	
 	EditorProperties = NewObject<UCustomizableObjectEditorProperties>();
 
-	// Support undo/redo
-	CustomizableObject->SetFlags(RF_Transactional);
-
-	GEditor->RegisterForUndo(this);
-
 	// Register our commands. This will only register them if not previously registered
 	FGraphEditorCommands::Register();
 	FCustomizableObjectEditorCommands::Register();
@@ -191,6 +185,7 @@ void FCustomizableObjectEditor::InitCustomizableObjectEditor(const EToolkitMode:
 	FCustomizableObjectEditorNodeContextCommands::Register();
 
 	BindCommands();
+	BindGraphCommands();
 
 	FPropertyEditorModule& PropPlugin = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -317,12 +312,6 @@ FText FCustomizableObjectEditor::GetBaseToolkitName() const
 }
 
 
-void FCustomizableObjectEditor::SelectNode(const UEdGraphNode* Node)
-{
-	GraphEditor->JumpToNode(Node);
-}
-
-
 void FCustomizableObjectEditor::AddReferencedObjects( FReferenceCollector& Collector )
 {
 	Collector.AddReferencedObject( CustomizableObject );
@@ -406,114 +395,14 @@ TSharedRef<SDockTab> FCustomizableObjectEditor::SpawnTab_InstanceProperties( con
 }
 
 
-/** Create new tab for the supplied graph - don't call this directly, call SExplorer->FindTabForGraph.*/
-void FCustomizableObjectEditor::CreateGraphEditorWidget(UEdGraph* InGraph)
-{
-	UCustomizableObjectGraph* CustomizableObjectGraph = Cast<UCustomizableObjectGraph>(InGraph);
-	check(CustomizableObjectGraph != NULL);
-
-	// Add essential graph nodes if they do not exist
-	CustomizableObjectGraph->AddEssentialGraphNodes();
-
-	GraphEditorCommands = MakeShareable(new FUICommandList);
-
-	TSharedRef<SWidget> TitleBarWidget =
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.HAlign(HAlign_Left)
-		.FillWidth(10.f)
-		.Padding(5.f)
-		[
-			SNew(SSearchBox)
-			.HintText(LOCTEXT("Search", "Search..."))
-			.ToolTipText(LOCTEXT("Search Nodes, Properties or Values that contain the inserted words", "Search Nodes, Properties or Values that contain the inserted words"))
-			.OnTextCommitted(FOnTextCommitted::CreateSP(this, &FCustomizableObjectEditor::OnEnterText))
-			.SelectAllTextWhenFocused(true)
-		];
-
-	// Create the appearance info
-	FGraphAppearanceInfo AppearanceInfo;	
-	AppearanceInfo.CornerText = LOCTEXT("ApperanceCornerText", "MUTABLE");
-
-	// TODO(Max) Each editor has to bind its own events
-	SGraphEditor::FGraphEditorEvents InEvents;
-	InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP( this, &FCustomizableObjectEditor::OnSelectedGraphNodesChanged );
-	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FCustomizableObjectEditor::OnNodeTitleCommitted);
-	InEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &FCustomizableObjectEditor::OnNodeDoubleClicked);// TODO(Max): Remove this once this editor starts using the new toolkit
-
-	// Make full graph editor
-	GraphEditor = SNew(SGraphEditor)
-		.AdditionalCommands(GraphEditorCommands)
-		.Appearance(AppearanceInfo)
-		.GraphToEdit(InGraph)
-		.GraphEvents(InEvents)
-		.TitleBar(TitleBarWidget)
-		.ShowGraphStateOverlay(false); // Removes graph state overlays (border and text) such as "SIMULATING" and "READ-ONLY"
-
-	// Editing commands
-	GraphEditorCommands->MapAction(FGenericCommands::Get().Delete,
-		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::DeleteSelectedNodes),
-		FCanExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CanDeleteNodes));
-
-	GraphEditorCommands->MapAction( FGenericCommands::Get().Copy,
-		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CopySelectedNodes),
-		FCanExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CanCopyNodes));
-
-	GraphEditorCommands->MapAction(FGenericCommands::Get().Paste,
-		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::PasteNodes),
-		FCanExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CanPasteNodes));
-
-	GraphEditorCommands->MapAction(FGenericCommands::Get().Cut,
-		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CutSelectedNodes),
-		FCanExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CanCutNodes));
-
-	GraphEditorCommands->MapAction(FGenericCommands::Get().Duplicate,
-		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::DuplicateSelectedNodes),
-		FCanExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CanDuplicateSelectedNodes));
-
-	GraphEditorCommands->MapAction(FGenericCommands::Get().Rename,
-		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::OnRenameNode),
-		FCanExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CanRenameNodes));
-
-	GraphEditorCommands->MapAction(FCustomizableObjectEditorNodeContextCommands::Get().CreateComment,
-		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CreateCommentBoxFromKey));
-
-	// Alignment Commands
-	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesTop,
-		FExecuteAction::CreateSP(GraphEditor.Get(), &SGraphEditor::OnAlignTop));
-
-	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesMiddle,
-		FExecuteAction::CreateSP(GraphEditor.Get(), &SGraphEditor::OnAlignMiddle));
-
-	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesBottom,
-		FExecuteAction::CreateSP(GraphEditor.Get(), &SGraphEditor::OnAlignBottom));
-
-	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesLeft,
-		FExecuteAction::CreateSP(GraphEditor.Get(), &SGraphEditor::OnAlignLeft));
-
-	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesCenter,
-		FExecuteAction::CreateSP(GraphEditor.Get(), &SGraphEditor::OnAlignCenter));
-
-	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesRight,
-		FExecuteAction::CreateSP(GraphEditor.Get(), &SGraphEditor::OnAlignRight));
-
-	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().StraightenConnections,
-		FExecuteAction::CreateSP(GraphEditor.Get(), &SGraphEditor::OnStraightenConnections));
-
-	// Distribution Commands
-	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().DistributeNodesHorizontally,
-		FExecuteAction::CreateSP(GraphEditor.Get(), &SGraphEditor::OnDistributeNodesH));
-	
-	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().DistributeNodesVertically,
-		FExecuteAction::CreateSP(GraphEditor.Get(), &SGraphEditor::OnDistributeNodesV));
-}
-
-
 TSharedRef<SDockTab> FCustomizableObjectEditor::SpawnTab_Graph( const FSpawnTabArgs& Args )
 {
 	check( Args.GetTabId().TabType == GraphTabId );
 
-	CreateGraphEditorWidget(CustomizableObject->GetPrivate()->GetSource());
+	SGraphEditor::FGraphEditorEvents InEvents;
+	InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &FCustomizableObjectEditor::OnSelectedGraphNodesChanged);
+
+	CreateGraphEditorWidget(CustomizableObject->GetPrivate()->GetSource(), InEvents);
 
 	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.Label( FText::FromString( GetTabPrefix() + LOCTEXT( "SourceGraph", "Source Graph" ).ToString() ) )
@@ -613,30 +502,6 @@ void FCustomizableObjectEditor::BindCommands()
 		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::OpenPerformanceAnalyzerTab),
 		FCanExecuteAction(),
 		FIsActionChecked());
-	
-	// Undo-Redo
-	ToolkitCommands->MapAction(
-		FGenericCommands::Get().Undo,
-		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::UndoGraphAction));
-
-	ToolkitCommands->MapAction(
-		FGenericCommands::Get().Redo,
-		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::RedoGraphAction));
-}
-
-
-void FCustomizableObjectEditor::UndoGraphAction()
-{
-	GEditor->UndoTransaction();
-}
-
-
-void FCustomizableObjectEditor::RedoGraphAction()
-{
-	// Clear selection, to avoid holding refs to nodes that go away
-	GraphEditor->ClearSelectionSet();
-
-	GEditor->RedoTransaction();
 }
 
 
@@ -714,17 +579,6 @@ UProjectorParameter* FCustomizableObjectEditor::GetProjectorParameter()
 UCustomSettings* FCustomizableObjectEditor::GetCustomSettings()
 {
 	return CustomSettings;
-}
-
-
-void FCustomizableObjectEditor::SelectSingleNode(UCustomizableObjectNode& Node)
-{
-	FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
-	if (SelectedNodes.Num() != 1 || Cast<UCustomizableObjectNode>(*SelectedNodes.CreateIterator()) != &Node)
-	{
-		GraphEditor->ClearSelectionSet();
-		GraphEditor->SetNodeSelection(&Node, true);
-	}
 }
 
 
@@ -1103,6 +957,8 @@ UCustomizableObjectEditorProperties* FCustomizableObjectEditor::GetEditorPropert
 
 void FCustomizableObjectEditor::PostUndo(bool bSuccess)
 {
+	FCustomizableObjectGraphEditorToolkit::PostUndo(bSuccess);
+
 	if (bSuccess)
 	{
 		if (ObjectDetailsView.IsValid())
@@ -1115,7 +971,6 @@ void FCustomizableObjectEditor::PostUndo(bool bSuccess)
 			CustomizableInstanceDetailsView->RemoveInvalidObjects();
 		}
 
-		GraphEditor->NotifyGraphChanged();
 		CustomizableObject->MarkPackageDirty();
 
 		FSlateApplication::Get().DismissAllMenus();
@@ -1542,73 +1397,6 @@ void FCustomizableObjectEditor::SaveAsset_Execute()
 }
 
 
-void FCustomizableObjectEditor::DeleteSelectedNodes()
-{
-	if (!GraphEditor.IsValid())
-	{
-		return;
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("UEdGraphSchema_CustomizableObject", "Delete Nodes"));
-
-	const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
-	GraphEditor->ClearSelectionSet();
-
-	for (FGraphPanelSelectionSet::TConstIterator NodeIt( SelectedNodes ); NodeIt; ++NodeIt)
-	{
-		if (UEdGraphNode* Node = Cast<UEdGraphNode>(*NodeIt))
-		{
-			if (Node->CanUserDeleteNode())
-			{
-				if (const UEdGraph* GraphObj = Node->GetGraph())
-				{
-					if (const UEdGraphSchema* Schema = GraphObj->GetSchema())
-					{
-						Schema->BreakNodeLinks(*Node);  // Required to notify to all connected nodes (UEdGraphNode::PinConnectionListChanged() and UEdGraphNode::PinConnectionListChanged(...))
-					}
-				}
-
-				Node->DestroyNode();
-			}
-		}
-	}
-}
-
-
-bool FCustomizableObjectEditor::CanDeleteNodes() const
-{
-	if (GraphEditor.IsValid() && GraphEditor->GetSelectedNodes().Num() > 0)
-	{
-		for (auto Itr = GraphEditor->GetSelectedNodes().CreateConstIterator(); Itr; ++Itr)
-		{
-			UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(*Itr);
-
-			if (Node && !Node->CanUserDeleteNode())
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-
-	return false;
-}
-
-
-void FCustomizableObjectEditor::DuplicateSelectedNodes()
-{
-	CopySelectedNodes();
-	PasteNodes();
-}
-
-
-bool FCustomizableObjectEditor::CanDuplicateSelectedNodes() const
-{
-	return CanCopyNodes();
-}
-
-
 void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSelectionSet& NewSelection)
 {
 	TArray<UObject*> Objects;
@@ -1686,15 +1474,6 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 }
 
 
-void FCustomizableObjectEditor::OnNodeDoubleClicked(UEdGraphNode* Node) //TODO(Max): Remove this once this editor uses the new toolkit
-{
-	if (Node->CanJumpToDefinition())
-	{
-		Node->JumpToDefinition();
-	}
-}
-
-
 void FCustomizableObjectEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged  )
 {
 	// Is it a source graph node?
@@ -1713,235 +1492,6 @@ void FCustomizableObjectEditor::NotifyPostChange( const FPropertyChangedEvent& P
 	}
 }
 
-void FCustomizableObjectEditor::CopySelectedNodes()
-{
-	// Export the selected nodes and place the text on the clipboard
-	const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
-
-	FString ExportedText;
-
-	for (FGraphPanelSelectionSet::TConstIterator SelectedIter(SelectedNodes); SelectedIter; ++SelectedIter)
-	{
-		if(UEdGraphNode* Node = Cast<UEdGraphNode>(*SelectedIter))
-		{
-			Node->PrepareForCopying();
-		}
-	}
-
-	FEdGraphUtilities::ExportNodesToText(SelectedNodes, /*out*/ ExportedText);
-
-	FPlatformApplicationMisc::ClipboardCopy(*ExportedText);
-
-	// Make sure Material remains the owner of the copied nodes
-	for (FGraphPanelSelectionSet::TConstIterator SelectedIter(SelectedNodes); SelectedIter; ++SelectedIter)
-	{
-		if (UMaterialGraphNode* Node = Cast<UMaterialGraphNode>(*SelectedIter))
-		{
-			Node->PostCopyNode();
-		}
-		else if (UMaterialGraphNode_Comment* Comment = Cast<UMaterialGraphNode_Comment>(*SelectedIter))
-		{
-			Comment->PostCopyNode();
-		}
-	}
-}
-
-bool FCustomizableObjectEditor::CanCopyNodes() const
-{
-	// If any of the nodes can be duplicated then we should allow copying
-	const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
-	for (FGraphPanelSelectionSet::TConstIterator SelectedIter(SelectedNodes); SelectedIter; ++SelectedIter)
-	{
-		UEdGraphNode* Node = Cast<UEdGraphNode>(*SelectedIter);
-		if ((Node != NULL) && Node->CanDuplicateNode())
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-
-void FCustomizableObjectEditor::PasteNodes()
-{
-	PasteNodesHere(GraphEditor->GetPasteLocation());
-}
-
-
-void FCustomizableObjectEditor::PasteNodesHere(const FVector2D& Location)
-{
-	// Undo/Redo support
-	const FScopedTransaction Transaction( LOCTEXT("CustomizableObjectEditorPaste", "Customizable Object Editor Editor: Paste") );
-	CustomizableObject->GetPrivate()->GetSource()->Modify();
-	CustomizableObject->Modify();
-
-	// Clear the selection set (newly pasted stuff will be selected)
-	GraphEditor->ClearSelectionSet();
-
-	// Grab the text to paste from the clipboard.
-	FString TextToImport;
-	FPlatformApplicationMisc::ClipboardPaste(TextToImport);
-
-	// Import the nodes
-	TSet<UEdGraphNode*> PastedNodes;
-	FEdGraphUtilities::ImportNodesFromText(CustomizableObject->GetPrivate()->GetSource(), TextToImport, /*out*/ PastedNodes);
-	
-	//Average position of nodes so we can move them while still maintaining relative distances to each other
-	FVector2D AvgNodePosition(0.0f,0.0f);
-
-	for (TSet<UEdGraphNode*>::TIterator It(PastedNodes); It; ++It)
-	{
-		UEdGraphNode* Node = *It;
-		AvgNodePosition.X += Node->NodePosX;
-		AvgNodePosition.Y += Node->NodePosY;
-	}
-
-	if ( PastedNodes.Num() > 0 )
-	{
-		float InvNumNodes = 1.0f/float(PastedNodes.Num());
-		AvgNodePosition.X *= InvNumNodes;
-		AvgNodePosition.Y *= InvNumNodes;
-	}
-
-	for (TSet<UEdGraphNode*>::TIterator It(PastedNodes); It; ++It)
-	{
-		UEdGraphNode* Node = *It;
-		if (UCustomizableObjectNode* GraphNode = Cast<UCustomizableObjectNode>(Node))
-		{
-			// There can be only one default mesh paint texture.
-			//UMaterialExpressionTextureBase* TextureSample = Cast<UMaterialExpressionTextureBase>( NewExpression );
-			//if( TextureSample )
-			//{
-			//	TextureSample->IsDefaultMeshpaintTexture = false;
-			//}
-
-			//NewExpression->UpdateParameterGuid(true, true);
-
-			//UMaterialExpressionFunctionInput* FunctionInput = Cast<UMaterialExpressionFunctionInput>( NewExpression );
-			//if( FunctionInput )
-			//{
-			//	FunctionInput->ConditionallyGenerateId(true);
-			//	FunctionInput->ValidateName();
-			//}
-
-			//UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>( NewExpression );
-			//if( FunctionOutput )
-			//{
-			//	FunctionOutput->ConditionallyGenerateId(true);
-			//	FunctionOutput->ValidateName();
-			//}
-		}
-		//else if (UMaterialGraphNode_Comment* CommentNode = Cast<UMaterialGraphNode_Comment>(Node))
-		//{
-		//	CommentNode->MaterialDirtyDelegate = Material->MaterialGraph->MaterialDirtyDelegate;
-		//	CommentNode->MaterialExpressionComment->Material = Material;
-		//	Material->EditorComments.Add(CommentNode->MaterialExpressionComment);
-		//}
-
-		// Select the newly pasted stuff
-		GraphEditor->SetNodeSelection(Node, true);
-
-		Node->NodePosX = (Node->NodePosX - AvgNodePosition.X) + Location.X ;
-		Node->NodePosY = (Node->NodePosY - AvgNodePosition.Y) + Location.Y ;
-
-		Node->SnapToGrid(SNodePanel::GetSnapGridSize());
-
-		// Give new node a different Guid from the old one
-		Node->CreateNewGuid();
-	}
-
-	// Force new pasted Material Expressions to have same connections as graph nodes
-	//Material->MaterialGraph->LinkMaterialExpressionsFromGraph();
-	
-	for (UEdGraphNode* PastedNode : PastedNodes)
-	{
-		if (UCustomizableObjectNode* TypedNode = Cast<UCustomizableObjectNode>(PastedNode))
-		{
-			TypedNode->PostBackwardsCompatibleFixup();
-		}
-	}
-	
-	// Update UI
-	GraphEditor->NotifyGraphChanged();
-
-	CustomizableObject->PostEditChange();
-	CustomizableObject->MarkPackageDirty();
-}
-
-
-bool FCustomizableObjectEditor::CanPasteNodes() const
-{
-	FString ClipboardContent;
-
-	FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
-
-	return FEdGraphUtilities::CanImportNodesFromText(CustomizableObject->GetPrivate()->GetSource(), ClipboardContent);
-}
-
-
-void FCustomizableObjectEditor::CutSelectedNodes()
-{
-	CopySelectedNodes();
-	// Cut should only delete nodes that can be duplicated
-	DeleteSelectedNodes();
-}
-
-
-bool FCustomizableObjectEditor::CanCutNodes() const
-{
-	return CanCopyNodes() && CanDeleteNodes();
-}
-
-
-void FCustomizableObjectEditor::CreateCommentBoxFromKey()
-{
-	CreateCommentBox(GraphEditor->GetPasteLocation());
-}
-
-UEdGraphNode* FCustomizableObjectEditor::CreateCommentBox(const FVector2D& InTargetPosition)
-{
-	//const FScopedTransaction Transaction(LOCTEXT("UEdGraphSchema_CustomizableObject", "Add Comment Box"));
-
-	UEdGraphNode_Comment* CommentTemplate = NewObject<UEdGraphNode_Comment>();
-
-	UEdGraphNode_Comment* NewComment = nullptr;
-	{
-		CustomizableObject->Modify();
-
-		// const FGraphPanelSelectionSet& SelectionSet = GraphEditor->GetSelectedNodes();
-		FSlateRect Bounds;
-		FVector2D Location;
-		FVector2D Size;
-
-		if (GraphEditor->GetBoundsForSelectedNodes(Bounds, 50.f))
-		{
-			Location.X = Bounds.Left;
-			Location.Y = Bounds.Top;
-			Size = Bounds.GetSize();
-		}
-		else
-		{
-			Location.X = InTargetPosition.X;
-			Location.Y = InTargetPosition.Y;
-			Size.X = 400;
-			Size.Y = 100;
-		}
-
-		NewComment = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(GraphEditor->GetCurrentGraph(), CommentTemplate, InTargetPosition, true);
-		NewComment->NodePosX = Location.X;
-		NewComment->NodePosY = Location.Y;
-		NewComment->NodeWidth = Size.X;
-		NewComment->NodeHeight = Size.Y;
-		NewComment->NodeComment = FString(TEXT("Comment"));
-	}
-
-	CustomizableObject->MarkPackageDirty();
-	GraphEditor->NotifyGraphChanged();
-
-	return NewComment;
-}
-
 
 TSharedPtr<SCustomizableObjectEditorAdvancedPreviewSettings> FCustomizableObjectEditor::GetAdvancedPreviewSettings()
 {
@@ -1958,6 +1508,14 @@ bool FCustomizableObjectEditor::ShowLightingSettings()
 bool FCustomizableObjectEditor::ShowProfileManagementOptions()
 {
 	return true;
+}
+
+
+const UObject* FCustomizableObjectEditor::GetObjectBeingEdited()
+{
+	ensure(GetObjectsCurrentlyBeingEdited()->Num());
+
+	return (*GetObjectsCurrentlyBeingEdited())[0];
 }
 
 
@@ -2065,72 +1623,6 @@ void FCustomizableObjectEditor::OnPostCompile()
 }
 
 
-void FCustomizableObjectEditor::OnEnterText(const FText& NewText, ETextCommit::Type TextType)
-{
-	if (TextType != ETextCommit::OnEnter)
-	{
-		return;
-	}
-	
-	if (!GraphEditor)
-	{
-		return;
-	}
-
-	const UEdGraph* Graph = GraphEditor->GetCurrentGraph();
-	if (!Graph)
-	{
-		return;
-	}
-
-	bool bFound = false;
-
-	const FString FindString = NewText.ToString();
-
-	for (TObjectPtr<UEdGraphNode> Node : Graph->Nodes)
-	{
-		if (!Node)
-		{
-			continue;
-		}
-
-		// Node names are not in the reflection system
-		const FString NodeName = Node->GetNodeTitle(ENodeTitleType::FullTitle).ToString().Replace(TEXT("\n"), TEXT(" "));
-		if (NodeName.Contains(NewText.ToString(), ESearchCase::IgnoreCase))
-		{
-			LogSearchResult(*Node, "Node", bFound, NodeName);
-			bFound = true;
-		}
-
-		// Pins are not in the reflection system
-		for (const UEdGraphPin* Pin : Node->GetAllPins())
-		{
-			const FString PinFriendlyName = Pin->PinFriendlyName.ToString();
-			if (PinFriendlyName.Contains(FindString))
-			{
-				LogSearchResult(*Node, "Pin", bFound, PinFriendlyName);
-				bFound = true;
-			}
-		}
-
-		// Find anything marked as a UPROPERTY
-		for (TFieldIterator<FProperty> It(Node->GetClass()); It; ++It)
-		{
-			FindProperty(*It, Node, FindString, *Node, bFound);
-		}
-	}
-
-	const FText Text = bFound ?
-		LOCTEXT("SearchCompleted", "Search completed") :
-		FText::FromString("No Results for: " + NewText.ToString());
-
-	FCustomizableObjectEditorLogger::CreateLog(Text)
-		.Category(ELoggerCategory::GraphSearch)
-		.CustomNotification()
-		.Log();
-}
-
-
 void FCustomizableObjectEditor::LogSearchResult(const UObject& Context, const FString& Type, bool bIsFirst, const FString& Result) const
 {
 	if (!bIsFirst)
@@ -2154,27 +1646,6 @@ void FCustomizableObjectEditor::OnUpdatePreviewInstance(UCustomizableObjectInsta
 	{
 		TextureAnalyzer->RefreshTextureAnalyzerTable(PreviewInstance);
 	}
-}
-
-
-void FCustomizableObjectEditor::OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged)
-{
-	if (NodeBeingChanged)
-	{
-		const FScopedTransaction Transaction(LOCTEXT("RenameNode", "Rename Node"));
-		NodeBeingChanged->Modify();
-		NodeBeingChanged->OnRenameNode(NewText.ToString());
-	}
-}
-
-
-void FCustomizableObjectEditor::UpdateGraphNodeProperties()
-{
-	// Cache a copy of the selected nodes so we can later restore them
-	const FGraphPanelSelectionSet PreClearingSelectedNodes = GraphEditor->GetSelectedNodes();
-	
-	OnSelectedGraphNodesChanged(FGraphPanelSelectionSet());
-	OnSelectedGraphNodesChanged(PreClearingSelectedNodes);
 }
 
 
@@ -2297,46 +1768,5 @@ void FCustomizableObjectEditor::OnCustomizableObjectStatusChanged(FCustomizableO
 		}
 	}
 }
-
-
-void FCustomizableObjectEditor::OnRenameNode()
-{
-	if (GraphEditor.IsValid())
-	{
-		const FGraphPanelSelectionSet& SelectedNodes = GraphEditor->GetSelectedNodes();
-
-		for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
-		{
-			// Rename only the first valid selected node
-			UEdGraphNode* SelectedNode = Cast<UEdGraphNode>(*NodeIt);
-			if (SelectedNode && SelectedNode->GetCanRenameNode())
-			{
-				GraphEditor->IsNodeTitleVisible(SelectedNode, true);
-				break;
-			}
-		}
-	}
-}
-
-
-bool FCustomizableObjectEditor::CanRenameNodes() const
-{
-	if (GraphEditor.IsValid())
-	{
-		const FGraphPanelSelectionSet& SelectedNodes = GraphEditor->GetSelectedNodes();
-
-		for (FGraphPanelSelectionSet::TConstIterator SelectedIter(SelectedNodes); SelectedIter; ++SelectedIter)
-		{
-			if (UEdGraphNode* Node = Cast<UEdGraphNode>(*SelectedIter))
-			{
-				return Node->GetCanRenameNode();
-			}
-		}
-	}
-
-	return false;
-}
-
-
 
 #undef LOCTEXT_NAMESPACE

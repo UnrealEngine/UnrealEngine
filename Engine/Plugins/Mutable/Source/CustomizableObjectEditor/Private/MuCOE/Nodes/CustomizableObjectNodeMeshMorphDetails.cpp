@@ -33,80 +33,91 @@ void FCustomizableObjectNodeMeshMorphDetails::CustomizeDetails( IDetailLayoutBui
 	}
 
 	IDetailCategoryBuilder& BlocksCategory = DetailBuilder.EditCategory( "Morph Target" );
+	TSharedRef<IPropertyHandle> MorphTargetNameProperty = DetailBuilder.GetProperty("MorphTargetName");
+
 	//BlocksCategory.CategoryIcon( "ActorClassIcon.CustomizableObject" );
 	
 	MorphTargetComboOptions.Empty();
 
 	bool SourceMeshFound = false;
-	if (Node)
+
+	if (!Node)
 	{
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node->MeshPin()))
+		return;
+	}
+
+	if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node->MeshPin()))
+	{
+		TSharedPtr<FString> ItemToSelect;
+		const UEdGraphPin* BaseSourcePin = FindMeshBaseSource(*ConnectedPin, false );
+		
+		if ( BaseSourcePin )
 		{
-			SourceMeshFound = true;
-			
-			TSharedPtr<FString> ItemToSelect;
-
-			const UEdGraphPin* BaseSourcePin = FindMeshBaseSource(*ConnectedPin, false );
-			if ( BaseSourcePin )
+			USkeletalMesh* SkeletalMesh = nullptr;
+			if ( const UCustomizableObjectNodeSkeletalMesh* TypedNodeSkeletalMesh = Cast<UCustomizableObjectNodeSkeletalMesh>(BaseSourcePin->GetOwningNode()) )
 			{
-				USkeletalMesh* SkeletalMesh = nullptr;
-				if ( const UCustomizableObjectNodeSkeletalMesh* TypedNodeSkeletalMesh = Cast<UCustomizableObjectNodeSkeletalMesh>(BaseSourcePin->GetOwningNode()) )
-				{
-					SkeletalMesh = MutablePrivate::LoadObject(TypedNodeSkeletalMesh->SkeletalMesh);
-				}
-				else if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(BaseSourcePin->GetOwningNode()))
-				{
-					SkeletalMesh = TypedNodeTable->GetColumnDefaultAssetByType<USkeletalMesh>(BaseSourcePin);
-				}
-
-				if (SkeletalMesh)
-				{
-					for (int m = 0; m < SkeletalMesh->GetMorphTargets().Num(); ++m)
-					{
-						FString MorphName = *SkeletalMesh->GetMorphTargets()[m]->GetName();
-						MorphTargetComboOptions.Add(MakeShareable(new FString(MorphName)));
-
-						if (Node->MorphTargetName == MorphName)
-						{
-							ItemToSelect = MorphTargetComboOptions.Last();
-						}
-					}
-				}
+				SkeletalMesh = MutablePrivate::LoadObject(TypedNodeSkeletalMesh->SkeletalMesh);
+			}
+			else if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(BaseSourcePin->GetOwningNode()))
+			{
+				SkeletalMesh = TypedNodeTable->GetColumnDefaultAssetByType<USkeletalMesh>(BaseSourcePin);
 			}
 
-			MorphTargetComboOptions.Sort(CompareNames);
+			if (SkeletalMesh)
+			{
+				SourceMeshFound = true;
 
-			TSharedRef<IPropertyHandle> MorphTargetNameProperty = DetailBuilder.GetProperty("MorphTargetName");
+				for (int m = 0; m < SkeletalMesh->GetMorphTargets().Num(); ++m)
+				{
+					FString MorphName = *SkeletalMesh->GetMorphTargets()[m]->GetName();
+					MorphTargetComboOptions.Add(MakeShareable(new FString(MorphName)));
 
-			BlocksCategory.AddCustomRow( LOCTEXT("MeshMorphDetails_Target", "Target") )
-			[
-				SNew(SProperty, MorphTargetNameProperty)
-				.ShouldDisplayName( false)
-				.CustomWidget()
+					if (Node->MorphTargetName == MorphName)
+					{
+						ItemToSelect = MorphTargetComboOptions.Last();
+					}
+				}
+
+				MorphTargetComboOptions.Sort(CompareNames);
+
+				BlocksCategory.AddCustomRow(LOCTEXT("MeshMorphDetails_Target", "Target"))
 				[
-					SNew(SBorder)
-					.BorderImage(UE_MUTABLE_GET_BRUSH("NoBorder"))
-					.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
+					SNew(SProperty, MorphTargetNameProperty)
+					.ShouldDisplayName(false)
+					.CustomWidget()
 					[
-						SNew(STextComboBox)
-							.OptionsSource( &MorphTargetComboOptions )
-							.InitiallySelectedItem( ItemToSelect )
+						SNew(SBorder)
+						.BorderImage(UE_MUTABLE_GET_BRUSH("NoBorder"))
+						.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
+						[
+							SNew(STextComboBox)
+							.OptionsSource(&MorphTargetComboOptions)
+							.InitiallySelectedItem(ItemToSelect)
 							.OnSelectionChanged(this, &FCustomizableObjectNodeMeshMorphDetails::OnMorphTargetComboBoxSelectionChanged, MorphTargetNameProperty)
+						]
 					]
-				]
-			];
+				];
+			}
 		}
 	}
-	
+
 	if (!SourceMeshFound)
 	{
-		BlocksCategory.AddCustomRow( LOCTEXT("MeshMorphDetails_Node", "Node") )
-		[
-			SNew( STextBlock )
-			.Text( LOCTEXT( "MeshMorphDetails_NoSource", "No source mesh found." ) )			
-		];
-	}
+		FText Message = Node->IsInMacro() ? LOCTEXT("MeshMorphDetails_PinMessage", "In Mutable Macros, Morph Target Names are deffined through String Nodes.") : LOCTEXT("MeshMorphDetails_NoSource", "No source mesh found.");
 
+		DetailBuilder.EditDefaultProperty(MorphTargetNameProperty)->
+			CustomWidget()
+			.NameContent()
+			[
+				SNew(STextBlock).Text(LOCTEXT("MeshMorphDetails_MorphTargetName", "Morph Target Name")).Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				SNew(STextBlock)
+					.Text(Message)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+			];
+	}
 }
 
 void FCustomizableObjectNodeMeshMorphDetails::OnMorphTargetComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, TSharedRef<IPropertyHandle> ParentProperty)

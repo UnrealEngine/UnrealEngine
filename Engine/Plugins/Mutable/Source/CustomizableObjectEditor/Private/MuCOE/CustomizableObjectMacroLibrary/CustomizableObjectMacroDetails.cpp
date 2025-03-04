@@ -11,7 +11,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "SListViewSelectorDropdownMenu.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -230,60 +230,44 @@ void SCOMacroPinTypeSelector::Construct(const FArguments& InArgs)
 	const UEdGraphSchema_CustomizableObject* Schema = Cast<UEdGraphSchema_CustomizableObject>(Macro->Graph->GetSchema());
 	check(Schema);
 
+	TSharedPtr<FPinNameRowData> InitialSelection;
+
 	for (const FName& PinType : Schema->SupportedMacroPinTypes)
 	{
 		TSharedPtr<FPinNameRowData> NewSourceData = MakeShareable(new FPinNameRowData());
 		NewSourceData->PinCategory = PinType;
 		NewSourceData->PinFriendlyName = Schema->GetPinCategoryName(PinType);
 
-		ListViewSource.Add(NewSourceData);
-	}
-	
-	TSharedPtr<SListView<TSharedPtr<FPinNameRowData>>> PinTypesListView = SNew(SListView<TSharedPtr<FPinNameRowData>>)
-	.ListItemsSource(&ListViewSource)
-	.SelectionMode(ESelectionMode::Single)
-	.OnMouseButtonClick_Lambda([this](TSharedPtr<FPinNameRowData> Item)
-	{
-		if (Item)
+		ComboBoxSource.Add(NewSourceData);
+
+		if (Variable->PinCategoryType == PinType)
 		{
-			Variable->PinCategoryType = Item->PinCategory;
-			IONode->ReconstructNode();
+			InitialSelection = ComboBoxSource.Last();
 		}
-	})
-	.ListViewStyle(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>("SimpleListView"))
-	.OnGenerateRow(this, &SCOMacroPinTypeSelector::OnGenerateRow);
+	}
 
 	ChildSlot
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
-		.AutoWidth()
+		.FillWidth(0.7f)
 		[
 			// Combo button that summons the dropdown menu
-			SNew(SComboButton)
-			.ButtonContent()
+			SNew(SComboBox<TSharedPtr<FPinNameRowData>>)
+			.OptionsSource(&ComboBoxSource)
+			.OnGenerateWidget(this, &SCOMacroPinTypeSelector::OnGenerateRow)
+			.OnSelectionChanged_Lambda([this](TSharedPtr<FPinNameRowData> Item, ESelectInfo::Type)
+			{
+				if (Item.IsValid())
+				{
+					Variable->PinCategoryType = Item->PinCategory;
+					IONode->ReconstructNode();
+				}
+			})
+			.Content()
 			[
-				SNew(STextBlock)
-				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				.Text(this, &SCOMacroPinTypeSelector::GetVariablePinTypeText)
+				GenerateSelectedContent()
 			]
-			.MenuContent()
-			[
-				SNew(SListViewSelectorDropdownMenu<TSharedPtr<FPinNameRowData>>, nullptr, PinTypesListView)
-				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-					.Padding(2)
-					[
-						SNew(SBox)
-						[
-							PinTypesListView.ToSharedRef()
-						]
-					]
-				]
-			]
-			.IsFocusable(true)
-			.ContentPadding(2.0f)
 		]
 
 		+ SHorizontalBox::Slot()
@@ -296,32 +280,61 @@ void SCOMacroPinTypeSelector::Construct(const FArguments& InArgs)
 }
 
 
-TSharedRef<ITableRow> SCOMacroPinTypeSelector::OnGenerateRow(TSharedPtr<FPinNameRowData> RowData, const TSharedRef<STableViewBase>& OwnerTable)
+TSharedRef<SWidget> SCOMacroPinTypeSelector::OnGenerateRow(TSharedPtr<FPinNameRowData> Option)
 {
-	TSharedPtr<STableRow<TSharedPtr<FString>>> ListTableRow;
+	//return SNew(STextBlock).Text(FText::FromName(Item->PinFriendlyName));
+	const FSlateBrush* IconBrush = FAppStyle::GetBrush(TEXT("Kismet.VariableList.TypeIcon"));
 
-	SAssignNew(ListTableRow, STableRow<TSharedPtr<FString>>, OwnerTable)
+	TSharedPtr<SHorizontalBox> RowWidget = SNew(SHorizontalBox)
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
 	[
-		SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(20.0f, 1.0f, 20.0f, 1.0f)
-			[
-				SNew(STextBlock)
-					.Text(FText::FromName(RowData.IsValid() ? RowData->PinFriendlyName : FName("Invalid")))
-			]
+		SNew(SImage)
+		.Image(IconBrush)
+		.ColorAndOpacity(UEdGraphSchema_CustomizableObject::GetPinTypeColor(Option->PinCategory))
+	]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(7.5f, 0.0f, 0.0f, 0.0f)
+	[
+		SNew(STextBlock)
+		.Text(FText::FromName(Option.IsValid() ? Option->PinFriendlyName : FName("Invalid")))
+		.Font(IDetailLayoutBuilder::GetDetailFont())
 	];
 
-	return ListTableRow.ToSharedRef();
+	return RowWidget.ToSharedRef();
 }
 
 
-FText SCOMacroPinTypeSelector::GetVariablePinTypeText() const
+TSharedRef<SWidget> SCOMacroPinTypeSelector::GenerateSelectedContent() const
 {
-	const UEdGraphSchema_CustomizableObject* Schema = Cast<UEdGraphSchema_CustomizableObject>(Macro->Graph->GetSchema());
-	check(Schema);
+	//return SNew(STextBlock).Text(FText::FromName(Item->PinFriendlyName));
+	const FSlateBrush* IconBrush = FAppStyle::GetBrush(TEXT("Kismet.VariableList.TypeIcon"));
 
-	return Variable ? FText::FromName(Schema->GetPinCategoryName(Variable->PinCategoryType)) : FText();
+	TSharedPtr<SHorizontalBox> RowWidget = SNew(SHorizontalBox)
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	[
+		SNew(SImage)
+		.Image(IconBrush)
+		.ColorAndOpacity_Lambda([this]() 
+		{
+			return UEdGraphSchema_CustomizableObject::GetPinTypeColor(Variable->PinCategoryType); 
+		})
+	]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(7.5f, 0.0f, 0.0f, 0.0f)
+	[
+		SNew(STextBlock)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.Text_Lambda([this]() 
+		{
+			return FText::FromName(Variable ? UEdGraphSchema_CustomizableObject::GetPinCategoryName(Variable->PinCategoryType) : FName("Invalid"));
+		})
+	];
+
+	return RowWidget.ToSharedRef();
 }
 
 

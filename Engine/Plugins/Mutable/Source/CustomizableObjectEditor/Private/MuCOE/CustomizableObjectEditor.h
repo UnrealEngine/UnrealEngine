@@ -3,10 +3,9 @@
 #pragma once
 
 #include "CustomizableObjectInstanceEditor.h"
-#include "EditorUndoClient.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 #include "GraphEditor.h"
 #include "Misc/NotifyHook.h"
-#include "MuCOE/ICustomizableObjectEditor.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "Widgets/Input/SNumericDropDown.h"
 
@@ -80,11 +79,10 @@ public:
 /**
  * CustomizableObject Editor class
  */
-class FCustomizableObjectEditor : 
-	public ICustomizableObjectEditor, 
-	public FGCObject,
-	public FNotifyHook,
-	public FEditorUndoClient
+class FCustomizableObjectEditor :
+	public FCustomizableObjectGraphEditorToolkit,
+	public ICustomizableObjectInstanceEditor,
+	public FGCObject
 {
 public:
 	explicit FCustomizableObjectEditor(UCustomizableObject& ObjectToEdit);
@@ -117,15 +115,11 @@ public:
 	virtual FString GetWorldCentricTabPrefix() const override;
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 
-	// ICustomizableObjectEditor interface
-	virtual UCustomizableObject* GetCustomizableObject() override;
+	// ICustomizableObjectInstanceEditor interface
+	UCustomizableObject* GetCustomizableObject();
 	virtual void RefreshTool() override;
 	virtual TSharedPtr<SCustomizableObjectEditorViewportTabBody> GetViewport() override;
 	virtual UCustomizableObjectInstance* GetPreviewInstance() override;
-	virtual bool CanPasteNodes() const override;
-	virtual void PasteNodesHere(const FVector2D& Location) override;
-	virtual void SelectNode(const UEdGraphNode* Node) override;
-	virtual void ReconstructAllChildNodes(UCustomizableObjectNode& StartNode, const UClass& NodeType) override;
 	virtual UProjectorParameter* GetProjectorParameter() override;
 	virtual UCustomSettings* GetCustomSettings() override;
 	virtual void HideGizmo() override;
@@ -145,15 +139,13 @@ public:
 	virtual TSharedPtr< SCustomizableObjectEditorAdvancedPreviewSettings> GetAdvancedPreviewSettings() override;
 	virtual bool ShowLightingSettings() override;
 	virtual bool ShowProfileManagementOptions() override;
+	virtual const UObject* GetObjectBeingEdited() override;
 
-	/** Select only this node only. Do nothing if already was only selected. */
-	void SelectSingleNode(UCustomizableObjectNode& Node);
-	
-	/** Called to undo the last action */
-	void UndoGraphAction();
 
-	/** Called to redo the last undone action */
-	void RedoGraphAction();
+	/** Reconstructs all child the nodes that match the given type.
+	 * @param StartNode Root node to start the graph traversal. This one also will be reconstructed.
+	 * @param NodeType Node types to reconstruct. */
+	void ReconstructAllChildNodes(UCustomizableObjectNode& StartNode, const UClass& NodeType);
 
 	/** Utility method: Test whether the CO Node Object given as parameter is linked to any of the CO Node Object Group nodes
 	* in the Test CO given as parameter */
@@ -161,7 +153,6 @@ public:
 
 	// FEditorUndoClient Interface
 	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
 	// FNotifyHook interface
 	virtual void NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged ) override;
@@ -172,18 +163,6 @@ public:
 	void DuplicateSelectedNodes();
 	bool CanDuplicateSelectedNodes() const;
 	void OnSelectedGraphNodesChanged(const FGraphPanelSelectionSet& NewSelection);
-	void OnNodeDoubleClicked(UEdGraphNode* Node); //TODO(Max): Remove this once this editor uses the new toolkit
-
-	/**
-	 * Called when a node's title is committed for a rename
-	 *
-	 * @param	NewText				New title text
-	 * @param	CommitInfo			How text was committed
-	 * @param	NodeBeingChanged	The node being changed
-	 */
-	void OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged);
-
-	virtual void UpdateGraphNodeProperties() override;
 
 	/** Callback to notify the editor when the PreviewInstance has been updated */
 	void OnUpdatePreviewInstance(UCustomizableObjectInstance* Instance);
@@ -243,32 +222,6 @@ private:
 
 	/** Callback for the object modified event */
 	void OnObjectModified(UObject* Object);
-		
-	void CreateGraphEditorWidget(UEdGraph* InGraph);
-
-	/** Copy the currently selected nodes */
-	void CopySelectedNodes();
-	/** Whether we are able to copy the currently selected nodes */
-	bool CanCopyNodes() const;
-
-	/** Paste the contents of the clipboard */
-	void PasteNodes();
-
-	/** Cut the currently selected nodes */
-	void CutSelectedNodes();
-	/** Whether we are able to cut the currently selected nodes */
-	bool CanCutNodes() const;
-
-	/** On starting to rename node */
-	void OnRenameNode();
-
-	/** Check if node can be renamed */
-	bool CanRenameNodes() const;
-
-	virtual UEdGraphNode* CreateCommentBox(const FVector2D& NodePos) override;
-	
-	/** Searches a node that contains the inserted word */
-	void OnEnterText(const FText& NewText, ETextCommit::Type TextType);
 
 	/** Logs the search results of the search
 	 * @param Context The UObject we have found to be related with the searched string.
@@ -330,9 +283,6 @@ private:
 
 	/** Property View for Customizable Object and Nodes. */
 	TSharedPtr<class IDetailsView> ObjectDetailsView;
-
-	/** */
-	TSharedPtr<SGraphEditor> GraphEditor;
 
 	/** Widget to select which node pins are visible. */
 	TSharedPtr<class SCustomizableObjectNodePinViewer> NodePinViewer;

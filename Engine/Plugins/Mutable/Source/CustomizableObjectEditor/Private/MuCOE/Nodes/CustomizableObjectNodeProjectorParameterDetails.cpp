@@ -9,7 +9,7 @@
 #include "ScopedTransaction.h"
 #include "MuCOE/CustomizableObjectEditorUtilities.h"
 #include "MuCOE/CustomizableObjectGraph.h"
-#include "MuCOE/ICustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorParameter.h"
 #include "PropertyCustomizationHelpers.h"
@@ -155,7 +155,7 @@ FReply FCustomizableObjectNodeProjectorParameterDetails::OnProjectorPastePressed
 
 	FPlatformApplicationMisc::ClipboardPaste(ClipText);
 
-	TSharedPtr<ICustomizableObjectEditor> Editor = nullptr;
+	TSharedPtr<FCustomizableObjectGraphEditorToolkit> Editor = nullptr;
 
 	if (NodeParameter)
 	{

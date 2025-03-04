@@ -5,7 +5,6 @@
 #include "CustomizableObjectInstanceEditor.h"
 #include "AssetRegistry/AssetData.h"
 #include "SAdvancedPreviewDetailsTab.h"
-#include "MuCOE/ICustomizableObjectEditor.h"
 #include "Widgets/SWindow.h"
 
 class FAdvancedPreviewScene;

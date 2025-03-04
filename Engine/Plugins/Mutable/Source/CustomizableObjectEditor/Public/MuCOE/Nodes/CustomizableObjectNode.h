@@ -10,6 +10,7 @@
 #include "CustomizableObjectNode.generated.h"
 
 class FArchive;
+class FCustomizableObjectGraphEditorToolkit;
 class SWidget;
 class UCustomizableObjectNodeObject;
 class UCustomizableObjectNodeRemapPins;
@@ -17,6 +18,7 @@ class UCustomizableObjectNodeRemapPinsByName;
 class UCustomizableObjectNodeRemapPinsByPosition;
 class IDetailsView;
 class ICustomizableObjectEditor;
+
 struct FPropertyChangedEvent;
 
 /** Abstract base class for all pin data. */
@@ -151,7 +153,7 @@ public:
 	// Used to replace Ids of referenced nodes by their new ids after duplicating the CustomizableObject.
 	virtual void UpdateReferencedNodeId(const FGuid& NewGuid) {};
 
-	TSharedPtr<ICustomizableObjectEditor> GetGraphEditor() const;
+	TSharedPtr<FCustomizableObjectGraphEditorToolkit> GetGraphEditor() const;
 
 	virtual bool ProvidesCustomPinRelevancyTest() const { return false; } // Override and return true if IsPinRelevant is overridden.
 	virtual bool IsPinRelevant(const UEdGraphPin*) const { return true; } // Override if default pins allocated with AllocateDefaultPins do not provide enough information.
@@ -284,7 +286,8 @@ public:
 	/** returs true if this node can be added to a COMacro Graph */
 	virtual bool IsNodeSupportedInMacros() { return true; } 
 
-	bool IsMacroNode() const;
+	/** Returns true if this node is inside a Macro Graph */
+	bool IsInMacro() const;
 	
 	UPROPERTY()
 	FPostEditChangePropertyDelegate PostEditChangePropertyDelegate;

@@ -18,7 +18,10 @@ void UCustomizableObjectNodeModifierClipDeform::AllocateDefaultPins(UCustomizabl
 	ClipMeshPin->bDefaultValueIsIgnored = true;
 	
 	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName("Modifier"));
-	ClipMeshPin->bDefaultValueIsIgnored = true;
+	OutputPin->bDefaultValueIsIgnored = true;
+
+	//Create Node Modifier Common Pins
+	Super::AllocateDefaultPins(RemapPins);
 }
 
 

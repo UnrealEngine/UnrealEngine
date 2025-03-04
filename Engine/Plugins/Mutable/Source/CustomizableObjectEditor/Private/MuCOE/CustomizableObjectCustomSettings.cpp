@@ -15,7 +15,6 @@
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/LoadUtils.h"
-#include "MuCOE/ICustomizableObjectEditor.h"
 #include "MuCOE/ICustomizableObjectInstanceEditor.h"
 #include "Subsystems/ImportSubsystem.h"
 #include "Toolkits/ToolkitManager.h"

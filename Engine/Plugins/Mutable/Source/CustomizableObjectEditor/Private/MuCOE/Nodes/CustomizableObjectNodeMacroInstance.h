@@ -70,4 +70,8 @@ public:
 	virtual UCustomizableObjectNodeMacroInstanceRemapPins* CreateRemapPinsDefault() const override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
+	// Node MacroInstance Interface
+	/** Returns the pin of the Macro's input/output node with the same name */
+	UEdGraphPin* GetMacroIOPin(ECOMacroIOType IONodeType, const FName& PinName) const;
+
 };

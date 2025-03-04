@@ -145,7 +145,7 @@ FText SCustomizableObjectEditorViewport::GetCompileErrorOverlayText() const
 		return {};
 	}
 
-	const UObject* EditingObject = (*Editor->GetObjectsCurrentlyBeingEdited())[0];
+	const UObject* EditingObject = Editor->GetObjectBeingEdited();
 
 	const UCustomizableObject* Object = nullptr;
 	const UCustomizableObjectInstance* Instance = nullptr;

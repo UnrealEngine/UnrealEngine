@@ -161,6 +161,7 @@ public:
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	virtual void PostBackwardsCompatibleFixup() override;
 	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual bool IsNodeSupportedInMacros() override;
 
 	// Own Interface
 	void SetParentObject(UCustomizableObject* CustomizableParentObject);
@@ -203,5 +204,6 @@ private:
 	static const FName ComponentsPinName;
 	static const FName ModifiersPinName;
 	static const FName OutputPinName;
+	static const FName NamePinName;
 };
 

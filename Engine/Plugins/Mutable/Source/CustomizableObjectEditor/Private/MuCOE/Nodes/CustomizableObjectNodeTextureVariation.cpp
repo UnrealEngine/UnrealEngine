@@ -10,10 +10,9 @@ class UCustomizableObjectNodeRemapPins;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-UCustomizableObjectNodeTextureVariation::UCustomizableObjectNodeTextureVariation()
-	: Super()
+FName UCustomizableObjectNodeTextureVariation::GetCategory() const
 {
-
+	return UEdGraphSchema_CustomizableObject::PC_Image;
 }
 
 
@@ -29,25 +28,6 @@ void UCustomizableObjectNodeTextureVariation::PostEditChangeProperty(FPropertyCh
 }
 
 
-void UCustomizableObjectNodeTextureVariation::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
-{
-	UEdGraphPin* OutputPin = CustomCreatePinSimple(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Image);
-	OutputPin->bDefaultValueIsIgnored = true;
-
-	for ( int VariationIndex = Variations.Num() - 1; VariationIndex >= 0; --VariationIndex)
-	{
-		FString PinName = FString::Printf( TEXT("Variation %d"), VariationIndex);
-		UEdGraphPin* VariationPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Image, FName(*PinName), false);
-		VariationPin->bDefaultValueIsIgnored = true;
-
-		FString TagName = GetTagDisplayName(Variations[VariationIndex].Tag);
-		VariationPin->PinFriendlyName = FText::Format(LOCTEXT("Variation_Pin_FriendlyName", "Variation {0} [{1}]"), VariationIndex, FText::FromString(TagName));
-	}
-
-	UEdGraphPin* DefaultVariation = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Image, FName(TEXT("Default")), false);
-	DefaultVariation->bDefaultValueIsIgnored = true;
-}
-
 void UCustomizableObjectNodeTextureVariation::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
@@ -57,6 +37,26 @@ void UCustomizableObjectNodeTextureVariation::BackwardsCompatibleFixup(int32 Cus
 		if (UEdGraphPin* TexturePin = FindPin(TEXT("Texture")))
 		{
 			TexturePin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
+		}
+	}
+
+	// Converting TextureVariations to VariationNodes
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::TextureVariationsToVariations)
+	{
+		VariationsPins.SetNum(Variations_DEPRECATED.Num());
+		VariationsData.SetNum(Variations_DEPRECATED.Num());
+
+		for (int32 VariationIndex = 0; VariationIndex < Variations_DEPRECATED.Num(); ++VariationIndex)
+		{
+			if (UEdGraphPin* VariationPin = FindPin(FString::Printf(TEXT("Variation %d"), VariationIndex)))
+			{
+				VariationsPins[VariationIndex] = VariationPin;
+				VariationsData[VariationIndex].Tag = Variations_DEPRECATED[VariationIndex].Tag;
+			}
+			else
+			{
+				check(false);
+			}
 		}
 	}
 }

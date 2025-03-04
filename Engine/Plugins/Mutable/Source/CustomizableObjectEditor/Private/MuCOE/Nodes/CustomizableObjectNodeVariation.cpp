@@ -9,6 +9,7 @@ class UCustomizableObjectNodeRemapPins;
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
+const FString UCustomizableObjectNodeVariation::VariationTagSufix = " - Tag";
 
 void UCustomizableObjectNodeVariation::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -44,6 +45,13 @@ void UCustomizableObjectNodeVariation::AllocateDefaultPins(UCustomizableObjectNo
 		VariationPin->PinFriendlyName = FText::Format(LOCTEXT("Variation_Pin_FriendlyName", "Variation {0} [{1}]"), VariationIndex, FText::FromString(TagName));
 		
 		VariationsPins[VariationIndex] = VariationPin;
+
+		if (IsInMacro())
+		{
+			const FName TagPinName = FName(PinName.ToString() + VariationTagSufix);
+			UEdGraphPin* VariationTagPin = CustomCreatePin(EGPD_Input, Schema->PC_String, TagPinName);
+			VariationTagPin->bDefaultValueIsIgnored = true;
+		}
 	}
 
 	CustomCreatePin(EGPD_Input, Category, FName(TEXT("Default")), bIsInputPinArray);

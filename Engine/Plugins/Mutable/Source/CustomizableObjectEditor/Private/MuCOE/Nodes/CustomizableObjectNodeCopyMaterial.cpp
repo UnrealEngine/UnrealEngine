@@ -135,6 +135,19 @@ bool UCustomizableObjectNodeCopyMaterial::RealMaterialDataHasChanged() const
 }
 
 
+UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetEnableTagsPin() const
+{
+	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	{
+		return NodeMaterial->GetEnableTagsPin();
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+
+
 UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetMeshSectionPin() const
 {
 	UEdGraphPin* Pin = FindPin(CustomizableObjectNodeCopyMaterial::MeshSectionPinName, EEdGraphPinDirection::EGPD_Input);

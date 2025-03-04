@@ -3,14 +3,14 @@
 #pragma once
 
 #include "EditorUndoClient.h"
-#include "MuCOE/CustomizableObjectGraphEditorToolkit.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
 class SCustomizableObjectMacroLibraryList;
 class SDockTab;
 
 /** Macro Library Editor. */
-class FCustomizableObjectMacroLibraryEditor : public FCustomizableObjectGraphEditorToolkit, public FSelfRegisteringEditorUndoClient
+class FCustomizableObjectMacroLibraryEditor : public FCustomizableObjectGraphEditorToolkit
 {
 public:
 
@@ -29,14 +29,14 @@ public:
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 
 	/** NotifyHook Interface */
-	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
+	//virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 
 	/** FEditorUndoClient Interface */
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 
 	/** Sets which macro is edited in the editor. */
-	void SetSelectedMacro(UCustomizableObjectMacro* NewSelection);
+	void SetSelectedMacro(UCustomizableObjectMacro* NewSelection, bool bRefreshMacroSelection = false);
 
 private:
 
@@ -45,16 +45,14 @@ private:
 	TSharedRef<SDockTab> SpawnTab_MacroSelector(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Graph(const FSpawnTabArgs& Args);
 
+	// CO Graph Editor Toolkit Interface
 	/** Graph Editor callbacks */
-	void OnSelectedGraphNodesChanged(const FGraphPanelSelectionSet& NewSelection);
+	virtual void OnSelectedGraphNodesChanged(const FGraphPanelSelectionSet& NewSelection) override;
 
 	/** Macro List View callbacks */
 	void OnAddMacroButtonClicked();
 	void OnRemoveMacroButtonClicked(UCustomizableObjectMacro* NewSelection);
 	void OnMacroSelectionChanged(UCustomizableObjectMacro* NewSelection);
-	
-	/** Editor Details View callbacks */
-	void OnMacroNameChanged();
 
 public:
 

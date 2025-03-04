@@ -20,7 +20,7 @@ class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierMorphMeshSecti
 	
 public:
 
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	UPROPERTY(EditAnywhere, Category = MeshMorph)
 	FString MorphTargetName;
 
 public:

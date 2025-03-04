@@ -33,6 +33,9 @@ void UCustomizableObjectNodeModifierTransformInMesh::AllocateDefaultPins(UCustom
 	TransformPin->bDefaultValueIsIgnored = true;
 	
 	(void)CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName(OutputPinName));
+
+	//Create Node Modifier Common Pins
+	Super::AllocateDefaultPins(RemapPins);
 }
 
 UEdGraphPin* UCustomizableObjectNodeModifierTransformInMesh::OutputPin() const

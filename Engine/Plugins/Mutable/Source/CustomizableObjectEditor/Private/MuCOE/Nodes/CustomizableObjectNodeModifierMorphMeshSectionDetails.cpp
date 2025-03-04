@@ -52,52 +52,70 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::CustomizeDetails( I
 	
 	// Add a morph selection widget.
 	IDetailCategoryBuilder& MorphCategory = DetailBuilder.EditCategory( "Morph" );
-
-	// Scan for hint morph names
-	RefreshMorphOptions();
-
 	TSharedRef<IPropertyHandle> MorphTargetNameProperty = DetailBuilder.GetProperty("MorphTargetName");
-	MorphCategory.AddCustomRow(LOCTEXT("MorphMaterialDetails_Target", "Target"))
+
+	if (!Node->IsInMacro())
+	{
+		// Scan for hint morph names
+		RefreshMorphOptions();
+
+		MorphCategory.AddCustomRow(LOCTEXT("MorphMaterialDetails_Target", "Target"))
 		[
 			SNew(SProperty, MorphTargetNameProperty)
-				.ShouldDisplayName(false)
-				.CustomWidget()
+			.ShouldDisplayName(false)
+			.CustomWidget()
+			[
+				SNew(SBorder)
+				.BorderImage(UE_MUTABLE_GET_BRUSH("NoBorder"))
+				.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
 				[
-					SNew(SBorder)
-						.BorderImage(UE_MUTABLE_GET_BRUSH("NoBorder"))
-						.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
+					SNew(SHorizontalBox)
+
+					+ SHorizontalBox::Slot()
+					.FillWidth(10.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text(LOCTEXT("MorphMaterialDetails_MorphTarget", "Morph Target"))
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+
+					+ SHorizontalBox::Slot()
+					.FillWidth(10.0f)
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Center)
+					[
+						SAssignNew(this->MorphCombo , SMutableSearchComboBox)
+						.ButtonStyle(FAppStyle::Get(), "NoBorder")
+						.OptionsSource(&MorphOptionsSource)
+						.OnSelectionChanged(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::OnMorphTargetComboBoxSelectionChanged)
+						.Content()
 						[
-							SNew(SHorizontalBox)
-
-							+ SHorizontalBox::Slot()
-							.FillWidth(10.0f)
-							.VAlign(VAlign_Center)
-							[
-								SNew(STextBlock)
-									.Text(LOCTEXT("MorphMaterialDetails_MorphTarget", "Morph Target"))
-									.Font(IDetailLayoutBuilder::GetDetailFont())
-							]
-
-							+ SHorizontalBox::Slot()
-							.FillWidth(10.0f)
-							.HAlign(HAlign_Fill)
-							.VAlign(VAlign_Center)
-							[
-								SAssignNew(this->MorphCombo , SMutableSearchComboBox)
-								.ButtonStyle(FAppStyle::Get(), "NoBorder")
-								.OptionsSource(&MorphOptionsSource)
-								.OnSelectionChanged(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::OnMorphTargetComboBoxSelectionChanged)
-								.Content()
-								[
-									SNew(SEditableTextBox)
-									.Font(IDetailLayoutBuilder::GetDetailFont())
-									.Text_Lambda([&]() { return Node ? FText::FromString(Node->MorphTargetName) : FText();})
-									.OnTextChanged(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::OnMorphTargetComboBoxSelectionChanged)
-								]
-							]
+							SNew(SEditableTextBox)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+							.Text_Lambda([&]() { return Node ? FText::FromString(Node->MorphTargetName) : FText();})
+							.OnTextChanged(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::OnMorphTargetComboBoxSelectionChanged)
 						]
+					]
 				]
+			]
 		];
+	}
+	else
+	{
+		DetailBuilder.EditDefaultProperty(MorphTargetNameProperty)->
+		CustomWidget()
+		.NameContent()
+		[
+			SNew(STextBlock).Text(LOCTEXT("MorphMaterialDetails_MorphTargetName", "Morph Target Name")).Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("MorphMaterialDetails_PinMessage", "In Mutable Macros, Morph Target Names are defined through String Nodes."))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		];
+	}
 }
 
 

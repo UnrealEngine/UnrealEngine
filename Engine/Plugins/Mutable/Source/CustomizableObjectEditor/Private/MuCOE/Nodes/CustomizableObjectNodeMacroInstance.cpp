@@ -5,6 +5,7 @@
 #include "Editor.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibraryEditor.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectNodeMacroInstance"
@@ -124,7 +125,7 @@ void UCustomizableObjectNodeMacroInstance::JumpToDefinition() const
 	// Set the Parent Macro to edit
 	if (FCustomizableObjectMacroLibraryEditor* Editor = static_cast<FCustomizableObjectMacroLibraryEditor*>(AssetEditor))
 	{
-		Editor->SetSelectedMacro(ParentMacro);
+		Editor->SetSelectedMacro(ParentMacro, true);
 	}
 }
 
@@ -157,6 +158,23 @@ void UCustomizableObjectNodeMacroInstance::PostEditChangeProperty(FPropertyChang
 		ParentMacro = nullptr;
 		ReconstructNode();
 	}
+}
+
+UEdGraphPin* UCustomizableObjectNodeMacroInstance::GetMacroIOPin(ECOMacroIOType IONodeType, const FName& PinName) const
+{
+	UEdGraphPin* MacroIOPin = nullptr;
+
+	if (ParentMacroLibrary && ParentMacro)
+	{
+		// Input Node contains output pins and output Node contains input pins!
+		EEdGraphPinDirection PinDirection = IONodeType == ECOMacroIOType::COMVT_Input ? EEdGraphPinDirection::EGPD_Output : EEdGraphPinDirection::EGPD_Input;
+		const UCustomizableObjectNodeTunnel* OutputNode = ParentMacro->GetIONode(IONodeType);
+		check(OutputNode);
+
+		MacroIOPin = OutputNode->FindPin(PinName, PinDirection);
+	}
+
+	return (MacroIOPin && !MacroIOPin->bOrphanedPin) ? MacroIOPin : nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

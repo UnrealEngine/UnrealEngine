@@ -20,6 +20,7 @@
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectSystem.h"
+#include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 
 #include "AssetThumbnail.h"
@@ -70,14 +71,29 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 	CustomInstance = Cast<UCustomizableObjectInstance>(DetailsView->GetSelectedObjects()[0].Get());
 	check(CustomInstance.IsValid());
 
-	TSharedPtr<IToolkit> FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomInstance.Get()); // Tab spawned in a COEInstanceEditor
+	TSharedPtr<IToolkit> FoundAssetEditor;
+
+	// Tab spawned in a COEInstanceEditor
+	if (FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomInstance.Get())) 
+	{
+		if (TSharedPtr<FCustomizableObjectInstanceEditor> InstanceEditor = StaticCastSharedPtr<FCustomizableObjectInstanceEditor>(FoundAssetEditor))
+		{
+			WeakEditor = StaticCastSharedPtr<ICustomizableObjectInstanceEditor>(InstanceEditor).ToWeakPtr();
+		}
+	}
+
 	if (!FoundAssetEditor)
 	{
-		FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomInstance->GetCustomizableObject()); // Tab spawned in a COEditor
+		// Tab spawned in a COEditor
+		if (FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomInstance->GetCustomizableObject()))
+		{
+			if (TSharedPtr<FCustomizableObjectEditor> ObjectEditor = StaticCastSharedPtr<FCustomizableObjectEditor>(FoundAssetEditor))
+			{
+				WeakEditor = StaticCastSharedPtr<ICustomizableObjectInstanceEditor>(ObjectEditor).ToWeakPtr();
+			}
+		}
 	}
-	check(FoundAssetEditor);
-
-	WeakEditor = StaticCastSharedPtr<ICustomizableObjectInstanceEditor>(FoundAssetEditor).ToWeakPtr();
+	check(WeakEditor.IsValid());
 
 	if (CustomInstance->GetPrivate()->IsSelectedParameterProfileDirty())
 	{

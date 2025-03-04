@@ -24,5 +24,8 @@ public:
 	FText GetTooltipText() const override;
 	bool CanUserDeleteNode() const override;
 	bool CanDuplicateNode() const override;
+
+	// UCustomizableObjectNode interface
+	virtual bool IsNodeSupportedInMacros() override;
 };
 

@@ -14,7 +14,8 @@
 #include "MuCO/CustomizableObjectExtension.h"
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCOE/CustomizableObjectGraph.h"
-#include "MuCOE/ICustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
+#include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorArithmeticOp.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorConstant.h"
@@ -110,18 +111,17 @@ namespace MutablePrivate
 }
 
 
-TSharedPtr<ICustomizableObjectEditor> GetCustomizableObjectEditor(const UEdGraph* ParentGraph)
+TSharedPtr<FCustomizableObjectGraphEditorToolkit> GetCustomizableObjectEditor(const UEdGraph* ParentGraph)
 {
 	// Find the associated Editor
-	UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(ParentGraph->GetOuter());
+	const UCustomizableObjectGraph* CustomizableObjectGraph = Cast<UCustomizableObjectGraph>(ParentGraph);
 
-	TSharedPtr<ICustomizableObjectEditor> CustomizableObjectEditor;
-	if (CustomizableObject)
+	if (CustomizableObjectGraph)
 	{
-		TSharedPtr< IToolkit > FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomizableObject);
+		TSharedPtr< IToolkit > FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomizableObjectGraph);
 		if (FoundAssetEditor.IsValid())
 		{
-			return StaticCastSharedPtr<ICustomizableObjectEditor>(FoundAssetEditor);
+			return StaticCastSharedPtr<FCustomizableObjectGraphEditorToolkit>(FoundAssetEditor);
 		}
 	}
 
@@ -234,7 +234,7 @@ void FCustomizableObjectSchemaAction_NewNode::AddReferencedObjects( FReferenceCo
 
 UEdGraphNode* FCustomizableObjectSchemaAction_Paste::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode/* = true*/)
 {
-	TSharedPtr<ICustomizableObjectEditor> CustomizableObjectEditor = GetCustomizableObjectEditor(ParentGraph);
+	TSharedPtr<FCustomizableObjectGraphEditorToolkit> CustomizableObjectEditor = GetCustomizableObjectEditor(ParentGraph);
 
 	if (CustomizableObjectEditor.IsValid() && CustomizableObjectEditor->CanPasteNodes())
 	{
@@ -270,7 +270,7 @@ const FName UEdGraphSchema_CustomizableObject::PC_Transform("transform");
 const FName UEdGraphSchema_CustomizableObject::PC_String("string");
 
 // Add more pin types to this array if needed
-const TArray<FName> UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes = { PC_Component, PC_Material, PC_Modifier, PC_Mesh, PC_Image,
+const TArray<FName> UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes = { PC_Object, PC_Component, PC_Material, PC_Modifier, PC_Mesh, PC_Image,
 PC_PassThroughImage, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_MaterialAsset, PC_PoseAsset, PC_Transform, PC_String };
 
 // Node categories
@@ -913,8 +913,10 @@ void GetContextMenuActionsReconstructAllChildNodes(UToolMenu* Menu, TWeakObjectP
 				return;
 			}
 
-			const TSharedRef<ICustomizableObjectEditor> Editor = GetCustomizableObjectEditor(Context->Graph).ToSharedRef();
-			Editor->ReconstructAllChildNodes(*Node, *NodeType);			
+			if (TSharedPtr<FCustomizableObjectEditor> Editor = StaticCastSharedPtr<FCustomizableObjectEditor>(GetCustomizableObjectEditor(Context->Graph)))
+			{
+				Editor->ReconstructAllChildNodes(*Node, *NodeType);
+			};
 		};
 
 		SubSection.AddMenuEntry(
@@ -980,7 +982,7 @@ void UEdGraphSchema_CustomizableObject::GetContextMenuActions(UToolMenu* Menu, U
 			{
 				if (Schema && Graph)
 				{
-					if (TSharedPtr<ICustomizableObjectEditor> CustomizableObjectEditor = GetCustomizableObjectEditor(Graph))
+					if (TSharedPtr<FCustomizableObjectGraphEditorToolkit> CustomizableObjectEditor = GetCustomizableObjectEditor(Graph))
 					{
 						CustomizableObjectEditor->CreateCommentBox(FVector2D::ZeroVector);
 					}

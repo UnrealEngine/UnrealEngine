@@ -269,7 +269,7 @@ void SCustomizableObjectEditorTagExplorer::OnTagTableSelectionChanged(TWeakObjec
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object);
 
 		// Find it
-		TSharedPtr<ICustomizableObjectEditor> Editor = Entry->GetGraphEditor();
+		TSharedPtr<FCustomizableObjectGraphEditorToolkit> Editor = Entry->GetGraphEditor();
 		Editor->SelectNode(Entry.Get());
 
 		if (ListViewWidget.IsValid())

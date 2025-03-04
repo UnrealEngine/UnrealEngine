@@ -103,21 +103,21 @@ void UCustomizableObjectNode::PostEditChangeProperty(FPropertyChangedEvent& Prop
 }
 
 
-TSharedPtr<ICustomizableObjectEditor> UCustomizableObjectNode::GetGraphEditor() const
+TSharedPtr<FCustomizableObjectGraphEditorToolkit> UCustomizableObjectNode::GetGraphEditor() const
 {
 	const UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(GetCustomizableObjectGraph()->GetOuter());
 
-	TSharedPtr<ICustomizableObjectEditor> CustomizableObjectEditor;
+	TSharedPtr<FCustomizableObjectGraphEditorToolkit> CustomizableObjectEditor;
 	if (CustomizableObject)
 	{
 		TSharedPtr< IToolkit > FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomizableObject);
 		if (FoundAssetEditor.IsValid())
 		{
-			return StaticCastSharedPtr<ICustomizableObjectEditor>(FoundAssetEditor);
+			return StaticCastSharedPtr<FCustomizableObjectGraphEditorToolkit>(FoundAssetEditor);
 		}
 	}
 
-	return TSharedPtr<ICustomizableObjectEditor>();
+	return TSharedPtr<FCustomizableObjectGraphEditorToolkit>();
 }
 
 
@@ -776,6 +776,16 @@ UCustomizableObjectNodePinData* UCustomizableObjectNode::GetPinData(const UEdGra
 	{
 		return nullptr;
 	}
+}
+
+bool UCustomizableObjectNode::IsInMacro() const
+{
+	if (UCustomizableObjectGraph* Graph = Cast<UCustomizableObjectGraph>(GetGraph()))
+	{
+		return Graph->IsMacro();
+	}
+
+	return false;
 }
 
 

@@ -66,17 +66,17 @@ void UCustomizableObjectMacro::RemoveVariable(UCustomizableObjectMacroInputOutpu
 	}
 }
 
-const UCustomizableObjectNodeTunnel* UCustomizableObjectMacro::GetIONode(ECOMacroIOType Type) const
+UCustomizableObjectNodeTunnel* UCustomizableObjectMacro::GetIONode(ECOMacroIOType Type) const
 {
-	const UCustomizableObjectNodeTunnel* OutNode = nullptr;
+	UCustomizableObjectNodeTunnel* OutNode = nullptr;
 
 	if (Graph)
 	{
-		TArray<const UCustomizableObjectNodeTunnel*> IONodes;
-		Graph->GetNodesOfClass<const UCustomizableObjectNodeTunnel>(IONodes);
+		TArray<UCustomizableObjectNodeTunnel*> IONodes;
+		Graph->GetNodesOfClass<UCustomizableObjectNodeTunnel>(IONodes);
 		check(IONodes.Num() == 2);
 
-		for (const UCustomizableObjectNodeTunnel* IONode : IONodes)
+		for (UCustomizableObjectNodeTunnel* IONode : IONodes)
 		{
 			if (IONode->bIsInputNode && Type == ECOMacroIOType::COMVT_Input)
 			{

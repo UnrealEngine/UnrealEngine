@@ -56,6 +56,7 @@ public:
 	virtual TArray<UCustomizableObjectLayout*> GetLayouts() const override;
 	virtual UEdGraphPin* OutputPin() const override;
 	virtual bool RealMaterialDataHasChanged() const override;
+	virtual UEdGraphPin* GetEnableTagsPin() const override;
 	
 	// Own interface
 	UCustomizableObjectNodeSkeletalMesh* GetMeshNode() const;
