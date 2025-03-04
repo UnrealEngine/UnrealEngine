@@ -62,66 +62,6 @@ struct POSESEARCH_API FPoseSearchInteractionAvailability
 };
 
 // Experimental, this feature might be removed without warning, not for production use
-USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
-struct POSESEARCH_API FPoseSearchInteractionBlueprintResult
-{
-	GENERATED_BODY()
-public:
-
-	// animation assigned to this character to partecipate in the interaction
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	TObjectPtr<UObject> SelectedAnimation = nullptr;
-	
-	// SelectedAnimation associated time
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	float SelectedTime = 0.f;
-	
-	// SelectedAnimation at SelectedTime is from the continuing pose search
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	bool bIsContinuingPoseSearch = false;
-
-	// SelectedAnimation associated play rate
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	float WantedPlayRate = 0.f;
-
-	// SelectedAnimation associated looping state
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	bool bLoop = false;
-	
-	// SelectedAnimation associated mirror state
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	bool bIsMirrored = false;
-	
-	// SelectedAnimation associated BlendParameters (if SelectedAnimation is a UBlendSpace)
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	FVector BlendParameters = FVector::ZeroVector;
-
-	// selected SelectedDatabase for this character interaction
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	TWeakObjectPtr<const UPoseSearchDatabase> SelectedDatabase = nullptr;
-
-	// associated motion matching search cost for this result
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	float SearchCost = MAX_flt;
-
-	// assigned role to this character (AnimInstance)
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	FName Role;
-
-	// cached actors root transforms for all the roles in SelectedAnimation (as UMultiAnimAsset). If the role is missing because optional the ActorRootTransform will be identity
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	TArray<FTransform> ActorRootTransforms;
-
-	// cached actors root bone transforms for all the roles in SelectedAnimation (as UMultiAnimAsset). If the role is missing because optional the ActorRootBoneTransform will be identity
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	TArray<FTransform> ActorRootBoneTransforms;
-
-	// AnimContexts involved in this interaction for all the roles in SelectedAnimation (as UMultiAnimAsset). If the role is missing because optional the AnimContext will be null
-	// BE CAREFUL HOW YOU USE THEM! since accessing data from other actors without proper tick dependencies leads to threading problems!
-	TArray<TWeakObjectPtr<const UObject>> AnimContexts;
-};
-
-// Experimental, this feature might be removed without warning, not for production use
 UCLASS(Experimental)
 class POSESEARCH_API UPoseSearchInteractionLibrary : public UBlueprintFunctionLibrary
 {
@@ -133,22 +73,22 @@ public:
 	// FPoseSearchInteractionAvailability represents the character availability to partecipate in an interaction with other characters for the next frame.
 	// that means there will always be one frame delay between publiching availabilities and getting a result back from MotionMatchInteraction_Pure!
 	// 
-	// if FPoseSearchInteractionBlueprintResult has a valid SelectedAnimation, this will be the animation assigned to this character to partecipate in this interaction.
+	// if FPoseSearchBlueprintResult has a valid SelectedAnimation, this will be the animation assigned to this character to partecipate in this interaction.
 	// additional interaction properties, like assigned role, SelectedAnimation time, SearchCost, etc can be found within the result
 	// ContinuingProperties are used to figure out the continuing pose and bias it accordingly. ContinuingProperties can reference directly the UMultiAnimAsset
 	// or any of the roled UMultiAnimAsset::GetAnimationAsset, and the UPoseSearchInteractionSubsystem will figure out the related UMultiAnimAsset
 	// PoseHistoryName is the name of the pose history node used for the associated motion matching search
 	// if bValidateResultAgainstAvailabilities is true, the result will be invalidated if doesn't respect the new availabilities
 	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
-	static FPoseSearchInteractionBlueprintResult MotionMatchInteraction_Pure(TArray<FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FPoseSearchContinuingProperties ContinuingProperties, FName PoseHistoryName, bool bValidateResultAgainstAvailabilities = true);
+	static FPoseSearchBlueprintResult MotionMatchInteraction_Pure(TArray<FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FPoseSearchContinuingProperties ContinuingProperties, FName PoseHistoryName, bool bValidateResultAgainstAvailabilities = true);
 
 	// BlueprintCallable version of MotionMatchInteraction_Pure
 	UFUNCTION(Experimental, BlueprintCallable, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
-	static FPoseSearchInteractionBlueprintResult MotionMatchInteraction(TArray<FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FPoseSearchContinuingProperties ContinuingProperties, FName PoseHistoryName, bool bValidateResultAgainstAvailabilities = true);
+	static FPoseSearchBlueprintResult MotionMatchInteraction(TArray<FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FPoseSearchContinuingProperties ContinuingProperties, FName PoseHistoryName, bool bValidateResultAgainstAvailabilities = true);
 
-	static void MotionMatchInteraction(FPoseSearchInteractionBlueprintResult& Result, const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities = true);
+	static void MotionMatchInteraction(FPoseSearchBlueprintResult& Result, const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities = true);
 
-	static FPoseSearchInteractionBlueprintResult GetCachedInteraction(const UObject* AnimContext, bool bCompareOwningActors = false);
+	static FPoseSearchBlueprintResult GetCachedInteraction(const UObject* AnimContext, bool bCompareOwningActors = false);
 	
 	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
 	static FPoseSearchContinuingProperties GetMontageContinuingProperties(UAnimInstance* AnimInstance);

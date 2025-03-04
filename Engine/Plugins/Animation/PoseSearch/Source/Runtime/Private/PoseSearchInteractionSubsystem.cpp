@@ -1160,14 +1160,14 @@ TStatId UPoseSearchInteractionSubsystem::GetStatId() const
 }
 
 void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, 
-	const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result,
+	const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchBlueprintResult& Result,
 	FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_Query_AnyThread);
 
 	using namespace UE::PoseSearch;
 
-	Result = FPoseSearchInteractionBlueprintResult();
+	Result = FPoseSearchBlueprintResult();
 
 #if !NO_CVARS
 	if (!GVarPoseSearchInteractionEnabled)
@@ -1181,7 +1181,7 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 	{
 		Island->DoSearch_AnyThread(AnimContext, ContinuingProperties, Result);
 
-		if (bValidateResultAgainstAvailabilities && Result.SelectedAnimation)
+		if (bValidateResultAgainstAvailabilities && Result.SelectedAnim != nullptr)
 		{
 			bool bResultValidated = false;
 
@@ -1197,7 +1197,7 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 
 			if (!bResultValidated)
 			{
-				Result = FPoseSearchInteractionBlueprintResult();
+				Result = FPoseSearchBlueprintResult();
 			}
 		}
 	}
@@ -1209,7 +1209,7 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 	}
 }
 
-void UPoseSearchInteractionSubsystem::GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result, bool bCompareOwningActors)
+void UPoseSearchInteractionSubsystem::GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors)
 {
 	using namespace UE::PoseSearch;
 
@@ -1219,7 +1219,7 @@ void UPoseSearchInteractionSubsystem::GetResult_AnyThread(const UObject* AnimCon
 	}
 	else
 	{
-		Result = FPoseSearchInteractionBlueprintResult();
+		Result = FPoseSearchBlueprintResult();
 	}
 }
 

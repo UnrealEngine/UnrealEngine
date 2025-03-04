@@ -112,7 +112,7 @@ struct FTagToDatabases;
 // World subsystem accepting the publication of characters (via their AnimInstance(s)) FPoseSearchInteractionAvailability, representing the characters willingness to partecipate in an 
 // interaction with other characters from the next frame forward via Query_AnyThread method.
 //
-// The same method will return the FPoseSearchInteractionBlueprintResult from the PREVIOUS Tick processing (categorization of FPoseSearchInteractionAvailability(s) in multiple FInteractionIsland(s)),
+// The same method will return the FPoseSearchBlueprintResult from the PREVIOUS Tick processing (categorization of FPoseSearchInteractionAvailability(s) in multiple FInteractionIsland(s)),
 // to the requesting character, containing the animation to play at what time, and the assigned role to partecipate in the selected interaction within the assigned 
 // FInteractionIsland
 
@@ -167,16 +167,16 @@ public:
 	virtual TStatId GetStatId() const override;
 
 	// publishing FPoseSearchInteractionAvailability(s) for the requesting character (via AnimContext as UAnimInstance or UAnimNextComponent) 
-	// and getting the FPoseSearchInteractionBlueprintResult from the PREVIOUS Tick update
+	// and getting the FPoseSearchBlueprintResult from the PREVIOUS Tick update
 	// containing the animation to play at what time, and the assigned role to partecipate in the selected interaction.
 	// Either a PoseHistoryName or a PoseHistory are required to perform the associated motion matching searches
 	// if bValidateResultAgainstAvailabilities is true, the result will be validated against the currently published availabilities,
 	// that could differ from the previous frame one for this AnimContext, and discarded if not valid within the context of the new availabilities
 	void Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, 
-		const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result,
+		const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchBlueprintResult& Result,
 		FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities);
 
-	void GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result, bool bCompareOwningActors = false);
+	void GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors = false);
 
 	// returns and array containing all the other AnimContext(s) that the input AnimContext is currently interacting with
 	TArray<const UObject*> GetInteractingAnimContextsWith(const UObject* AnimContext) const;

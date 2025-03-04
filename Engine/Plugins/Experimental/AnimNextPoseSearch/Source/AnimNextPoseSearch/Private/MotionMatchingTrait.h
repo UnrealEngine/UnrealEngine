@@ -70,7 +70,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FName MotionMatchingResultVariableName = NAME_None;
 
-	// If set along with result variable name, the motion matching result will be written to the variable in this module
+	// If set along with result variable name, the motion matching result will be written to the variable in this module, otherwise the variable will be written in the module containing the MotionMatchingTrait
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FAnimNextModuleHandle MotionMatchingResultModuleHandle;
 
@@ -129,7 +129,11 @@ struct FMotionMatchingTrait : FAdditiveTrait, IUpdate, IEvaluate
 		FMotionMatchingState MotionMatchingState;
 
 		// @todo: merge this with MotionMatchingState
-		FPoseSearchInteractionBlueprintResult MotionMatchingInteractionState;
+		FPoseSearchBlueprintResult MotionMatchingInteractionState;
+
+#if WITH_EDITOR
+		bool bIsPostEvaluateBeingCalled = true;
+#endif // WITH_EDITOR
 	};
 
 	// IUpdate impl
@@ -138,6 +142,9 @@ struct FMotionMatchingTrait : FAdditiveTrait, IUpdate, IEvaluate
 
 	// IEvaluate impl
 	virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
+
+private:
+	void PublishResults(const TTraitBinding<IUpdate>& Binding) const;
 };
 
 } // namespace UE::AnimNext

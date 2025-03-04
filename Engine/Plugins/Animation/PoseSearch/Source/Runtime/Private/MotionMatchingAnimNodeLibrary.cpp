@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/MotionMatchingAnimNodeLibrary.h"
+#include "AlphaBlend.h"
 #include "PoseSearch/AnimNode_MotionMatching.h"
 #include "PoseSearch/PoseSearchDatabase.h"
-#include "AlphaBlend.h"
+#include "PoseSearch/PoseSearchDerivedData.h"
+#include "PoseSearch/PoseSearchSchema.h"
 
 FMotionMatchingBlueprintBlendSettings::FMotionMatchingBlueprintBlendSettings()
 	: BlendTime(0.2f)
@@ -21,34 +23,50 @@ FMotionMatchingAnimNodeReference UMotionMatchingAnimNodeLibrary::ConvertToMotion
 void UMotionMatchingAnimNodeLibrary::GetMotionMatchingSearchResult(const FMotionMatchingAnimNodeReference& MotionMatchingNode, FPoseSearchBlueprintResult& Result, bool& bIsResultValid)
 {
 	using namespace UE::PoseSearch;
-
+	
+	Result = FPoseSearchBlueprintResult();
 	bIsResultValid = false;
+
 	if (FAnimNode_MotionMatching* MotionMatchingNodePtr = MotionMatchingNode.GetAnimNodePtr<FAnimNode_MotionMatching>())
 	{
 		const FMotionMatchingState& MotionMatchingState = MotionMatchingNodePtr->GetMotionMatchingState();
-		if (const FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
+		const UPoseSearchDatabase* CurrentResultDatabase = MotionMatchingState.CurrentSearchResult.Database.Get();
+		if (CurrentResultDatabase == nullptr || CurrentResultDatabase->Schema == nullptr)
 		{
-			const UPoseSearchDatabase* CurrentResultDatabase = MotionMatchingState.CurrentSearchResult.Database.Get();
-			if (CurrentResultDatabase && CurrentResultDatabase->Schema)
+			// @todo: should we log a warning?
+		}
+#if WITH_EDITOR
+		else if (EAsyncBuildIndexResult::Success != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(CurrentResultDatabase, ERequestAsyncBuildFlag::ContinueRequest))
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::GetMotionMatchingSearchResult called while '%s' is indexing. returning an invalid result.."), *CurrentResultDatabase->GetName());
+		}
+		// in case this node is not updated, and MotionMatchingState.CurrentSearchResult.Database gets modified, we could end up with CurrentSearchResult being out of synch with the updated database, so we need to reset the state
+		else if (MotionMatchingState.CurrentSearchResult.IsValid() && MotionMatchingState.CurrentSearchResult.PoseIdx >= MotionMatchingState.CurrentSearchResult.Database->GetSearchIndex().GetNumPoses())
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::GetMotionMatchingSearchResult inconsistency between MotionMatchingState and '%s', probably because of stale MotionMatchingState after database got reindexed. returning an invalid result.."), *CurrentResultDatabase->GetName());
+		}
+#endif // WITH_EDITOR
+		else if (const FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
+		{
+			if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 			{
-				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
-				{
-					Result.SelectedAnimation = DatabaseAsset->GetAnimationAsset();
-					Result.SelectedTime = MotionMatchingState.CurrentSearchResult.AssetTime;
-					Result.bIsContinuingPoseSearch = MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
-					Result.bLoop = SearchIndexAsset->IsLooping();
-					Result.bIsMirrored = SearchIndexAsset->IsMirrored();
-					Result.BlendParameters = SearchIndexAsset->GetBlendParameters();
-					Result.SelectedDatabase = CurrentResultDatabase;
-					Result.WantedPlayRate = MotionMatchingState.WantedPlayRate;
-					bIsResultValid = true;
-				}
+				Result.SelectedAnim = DatabaseAsset->GetAnimationAsset();
+				Result.SelectedTime = MotionMatchingState.CurrentSearchResult.AssetTime;
+				Result.bIsContinuingPoseSearch = MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
+				Result.WantedPlayRate = MotionMatchingState.WantedPlayRate;
+				Result.bLoop = SearchIndexAsset->IsLooping();
+				Result.bIsMirrored = SearchIndexAsset->IsMirrored();
+				Result.BlendParameters = SearchIndexAsset->GetBlendParameters();
+				Result.SelectedDatabase = CurrentResultDatabase;
+				Result.SearchCost = MotionMatchingState.CurrentSearchResult.PoseCost;
+				Result.Role = CurrentResultDatabase->Schema->GetDefaultRole();
+				bIsResultValid = true;
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::SetDatabase called on an invalid context or with an invalid type"));
+		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::GetMotionMatchingSearchResult called on an invalid context or with an invalid type"));
 	}
 }
 
@@ -91,7 +109,7 @@ void UMotionMatchingAnimNodeLibrary::SetDatabaseToSearch(const FMotionMatchingAn
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::SetDatabase called on an invalid context or with an invalid type"));
+		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::SetDatabaseToSearch called on an invalid context or with an invalid type"));
 	}
 }
 
@@ -103,7 +121,7 @@ void UMotionMatchingAnimNodeLibrary::SetDatabasesToSearch(const FMotionMatchingA
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::SetDatabases called on an invalid context or with an invalid type"));
+		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::SetDatabasesToSearch called on an invalid context or with an invalid type"));
 	}
 }
 
@@ -127,6 +145,6 @@ void UMotionMatchingAnimNodeLibrary::SetInterruptMode(const FMotionMatchingAnimN
 	}
 	else
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::ForceInterruptOneFrame called on an invalid context or with an invalid type"));
+		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingAnimNodeLibrary::SetInterruptMode called on an invalid context or with an invalid type"));
 	}
 }

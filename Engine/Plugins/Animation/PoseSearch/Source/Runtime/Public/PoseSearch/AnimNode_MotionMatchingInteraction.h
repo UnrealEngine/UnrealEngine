@@ -62,12 +62,12 @@ struct POSESEARCH_API FAnimNode_MotionMatchingInteraction : public FAnimNode_Ble
 
 	virtual void Reset() override;
 
-	bool IsInteracting() const { return CurrentResult.SelectedAnimation != nullptr; }
+	bool IsInteracting() const { return CurrentResult.bIsInteraction; }
 
 protected:
 	bool NeedsReset(const FAnimationUpdateContext& Context) const;
 
-	FPoseSearchInteractionBlueprintResult CurrentResult;
+	FPoseSearchBlueprintResult CurrentResult;
 	FTransform MeshWithOffset = FTransform::Identity;
 	FTransform MeshWithoutOffset = FTransform::Identity;
 

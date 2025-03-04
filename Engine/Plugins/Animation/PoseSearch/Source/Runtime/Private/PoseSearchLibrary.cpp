@@ -886,14 +886,7 @@ void UPoseSearchLibrary::MotionMatch(
 	using namespace UE::Anim;
 	using namespace UE::PoseSearch;
 
-	Result.SelectedAnimation = nullptr;
-	Result.SelectedTime = 0.f;
-	Result.bIsContinuingPoseSearch = false;
-	Result.bLoop = false;
-	Result.bIsMirrored = false;
-	Result.BlendParameters = FVector::ZeroVector;
-	Result.SelectedDatabase = nullptr;
-	Result.SearchCost = MAX_flt;
+	Result = FPoseSearchBlueprintResult();
 
 	if (AnimInstances.IsEmpty() || AnimInstances.Num() != Roles.Num())
 	{
@@ -943,7 +936,7 @@ void UPoseSearchLibrary::MotionMatch(
 		const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset();
 		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 		{
-			Result.SelectedAnimation = DatabaseAsset->GetAnimationAsset();
+			Result.SelectedAnim = DatabaseAsset->GetAnimationAsset();
 			Result.SelectedTime = SearchResult.AssetTime;
 			Result.bIsContinuingPoseSearch = SearchResult.bIsContinuingPoseSearch;
 			Result.bLoop = SearchIndexAsset->IsLooping();

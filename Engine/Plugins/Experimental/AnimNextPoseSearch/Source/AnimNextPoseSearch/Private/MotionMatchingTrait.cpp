@@ -55,11 +55,11 @@ namespace UE::AnimNext
 		GeneratorMacro(IUpdate) \
 		GeneratorMacro(IEvaluate) \
 
-		// Trait implementation boilerplate
-		GENERATE_ANIM_TRAIT_IMPLEMENTATION(FMotionMatchingTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
+	// Trait implementation boilerplate
+	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FMotionMatchingTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 #undef TRAIT_INTERFACE_ENUMERATOR
 
-		void FMotionMatchingTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+	void FMotionMatchingTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
 		IUpdate::OnBecomeRelevant(Context, Binding, TraitState);
 
@@ -71,7 +71,19 @@ namespace UE::AnimNext
 	{
 		using namespace UE::PoseSearch;
 
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		IUpdate::PreUpdate(Context, Binding, TraitState);
+
+#if WITH_EDITOR
+		if (InstanceData->bIsPostEvaluateBeingCalled)
+		{
+			InstanceData->bIsPostEvaluateBeingCalled = false;
+		}
+		else
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, PostEvaluate has not being called last frame! Some trait in the TraitStack didn't propagate correctly the PostEvaluate!"));
+		}
+#endif // WITH_EDITOR
 
 		TTraitBinding<IBlendStack> BlendStackBinding;
 		if (!Binding.GetStackInterface(BlendStackBinding))
@@ -102,12 +114,8 @@ namespace UE::AnimNext
 		}
 
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
-		check(SharedData);
-
-		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		check(InstanceData);
 		FMotionMatchingState& MotionMatchingState = InstanceData->MotionMatchingState;
-		FPoseSearchInteractionBlueprintResult& MotionMatchingInteractionState = InstanceData->MotionMatchingInteractionState;
+		FPoseSearchBlueprintResult& MotionMatchingInteractionState = InstanceData->MotionMatchingInteractionState;
 
 		bool bNeedsReset = false;
 #if WITH_EDITOR
@@ -126,7 +134,7 @@ namespace UE::AnimNext
 		if (bNeedsReset)
 		{
 			MotionMatchingState.Reset();
-			MotionMatchingInteractionState = FPoseSearchInteractionBlueprintResult();
+			MotionMatchingInteractionState = FPoseSearchBlueprintResult();
 
 			// @todo: implement me!
 			//BlendStackBinding.ResetBlendStack();
@@ -177,7 +185,7 @@ namespace UE::AnimNext
 		const TArray<FPoseSearchInteractionAvailability>& Availabilities = SharedData->GetAvailabilities(Binding);
 		if (Availabilities.IsEmpty())
 		{
-			MotionMatchingInteractionState = FPoseSearchInteractionBlueprintResult();
+			MotionMatchingInteractionState = FPoseSearchBlueprintResult();
 		}
 		else
 		{
@@ -186,22 +194,22 @@ namespace UE::AnimNext
 
 			// we're NOT providing the UMultiAnimAsset here, relying on the interaction subsystem to resolve the ContinuingProperties properly
 			FPoseSearchContinuingProperties ContinuingProperties;
-			ContinuingProperties.PlayingAsset = MotionMatchingInteractionState.SelectedAnimation; // GetAnimAsset();
+			ContinuingProperties.PlayingAsset = MotionMatchingInteractionState.SelectedAnim.Get(); // GetAnimAsset();
 			ContinuingProperties.PlayingAssetAccumulatedTime = MotionMatchingInteractionState.SelectedTime;
 
 			UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingInteractionState, Availabilities, AnimContext, ContinuingProperties, FName(), PoseHistory, SharedData->GetbValidateResultAgainstAvailabilities(Binding));
 			check(MotionMatchingInteractionState.ActorRootTransforms.Num() == MotionMatchingInteractionState.ActorRootBoneTransforms.Num());
 		}
 
-		if (MotionMatchingInteractionState.SelectedAnimation)
+		if (MotionMatchingInteractionState.SelectedAnim != nullptr)
 		{
 			if (!MotionMatchingInteractionState.bIsContinuingPoseSearch)
 			{
-				if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(MotionMatchingInteractionState.SelectedAnimation))
+				if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(MotionMatchingInteractionState.SelectedAnim))
 				{
 					AnimationAsset = MultiAnimAsset->GetAnimationAsset(MotionMatchingInteractionState.Role);
 				}
-				else if (UAnimationAsset* SingleAnimAsset = Cast<UAnimationAsset>(MotionMatchingInteractionState.SelectedAnimation))
+				else if (const UAnimationAsset* SingleAnimAsset = Cast<UAnimationAsset>(MotionMatchingInteractionState.SelectedAnim))
 				{
 					AnimationAsset = SingleAnimAsset;
 				}
@@ -218,7 +226,11 @@ namespace UE::AnimNext
 			const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch = SharedData->GetDatabases(Binding);
 			if (DatabasesToSearch.IsEmpty())
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, No database assets provided for motion matching."));
+				// if we have availabilities, it's ok to have a FMotionMatchingTrait set up purely for interactions, without any other database to search! 
+				if (Availabilities.IsEmpty())
+				{
+					UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, No database assets provided for motion matching."));
+				}
 			}
 			else
 			{
@@ -250,18 +262,24 @@ namespace UE::AnimNext
 				WantedPlayRate = MotionMatchingState.WantedPlayRate;
 			}
 
-			const bool bJumpToPose = MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
-			if (bJumpToPose)
+			const UPoseSearchDatabase* Database = MotionMatchingState.CurrentSearchResult.Database.Get();
+#if WITH_EDITOR
+			// we need to validate if Database is not reindexing because of any possible throttling of the search!
+			if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, ERequestAsyncBuildFlag::ContinueRequest))
+#endif // WITH_EDITOR
 			{
-				if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
+				const bool bJumpToPose = MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
+				if (bJumpToPose)
 				{
-					const UPoseSearchDatabase* Database = MotionMatchingState.CurrentSearchResult.Database.Get();
-					if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
+					if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
 					{
-						AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
-						AssetTime = MotionMatchingState.CurrentSearchResult.AssetTime;
-						bLoop = SearchIndexAsset->IsLooping();
-						BlendSpaceParameters = SearchIndexAsset->GetBlendParameters();
+						if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
+						{
+							AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
+							AssetTime = MotionMatchingState.CurrentSearchResult.AssetTime;
+							bLoop = SearchIndexAsset->IsLooping();
+							BlendSpaceParameters = SearchIndexAsset->GetBlendParameters();
+						}
 					}
 				}
 			}
@@ -342,46 +360,86 @@ namespace UE::AnimNext
 			}
 		}
 
+		PublishResults(Binding);
+	}
+
+	void FMotionMatchingTrait::PublishResults(const TTraitBinding<IUpdate>& Binding) const
+	{
+		using namespace UE::PoseSearch;
+
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		const FMotionMatchingState& MotionMatchingState = InstanceData->MotionMatchingState;
+		const FPoseSearchBlueprintResult& MotionMatchingInteractionState = InstanceData->MotionMatchingInteractionState;
+
 		FName ResultOutputVariableName = SharedData->GetMotionMatchingResultVariableName(Binding);
-		const FAnimNextModuleHandle ResultModuleHandle = SharedData->GetMotionMatchingResultModuleHandle(Binding);
-		if (ResultOutputVariableName != NAME_None && ResultModuleHandle.ModuleHandle.IsValid())
+		if (ResultOutputVariableName == NAME_None)
 		{
-			FAnimNextModuleInstance* ModuleInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetModuleInstance();
+			return;
+		}
 
-			const UPoseSearchDatabase* Database = MotionMatchingState.CurrentSearchResult.Database.Get();
+		FPoseSearchBlueprintResult Result;
 
-			if (const FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
+		const bool bIsMotionMatchingInteractionStateValid = MotionMatchingInteractionState.SelectedAnim != nullptr;
+		const UPoseSearchDatabase* CurrentResultDatabase = bIsMotionMatchingInteractionStateValid ? MotionMatchingInteractionState.SelectedDatabase.Get() : MotionMatchingState.CurrentSearchResult.Database.Get();
+		if (CurrentResultDatabase == nullptr || CurrentResultDatabase->Schema == nullptr)
+		{
+			// @todo: should we log a warning?
+		}
+
+#if WITH_EDITOR
+		else if (EAsyncBuildIndexResult::Success != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(CurrentResultDatabase, ERequestAsyncBuildFlag::ContinueRequest))
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("FMotionMatchingTrait::PreUpdate called while '%s' is indexing. returning an invalid result.."), *CurrentResultDatabase->GetName());
+		}
+		// in case this node is not updated, and MotionMatchingState.CurrentSearchResult.Database gets modified, we could end up with CurrentSearchResult being out of synch with the updated database, so we need to reset the state
+		else if (!bIsMotionMatchingInteractionStateValid && MotionMatchingState.CurrentSearchResult.IsValid() && MotionMatchingState.CurrentSearchResult.PoseIdx >= MotionMatchingState.CurrentSearchResult.Database->GetSearchIndex().GetNumPoses())
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("FMotionMatchingTrait::PreUpdate inconsistency between MotionMatchingState and '%s', probably because of stale MotionMatchingState after database got reindexed. returning an invalid result.."), *CurrentResultDatabase->GetName());
+		}
+#endif // WITH_EDITOR
+		else if (bIsMotionMatchingInteractionStateValid)
+		{
+			Result = MotionMatchingInteractionState;
+		}
+		else if (const FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
+		{
+			if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 			{
-				const UPoseSearchDatabase* CurrentResultDatabase = MotionMatchingState.CurrentSearchResult.Database.Get();
-				if (CurrentResultDatabase && CurrentResultDatabase->Schema)
-				{
-					if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
-					{
-						FPoseSearchBlueprintResult Result;
-						Result.SelectedAnimation = DatabaseAsset->GetAnimationAsset();
-						Result.SelectedTime = MotionMatchingState.CurrentSearchResult.AssetTime;
-						Result.bIsContinuingPoseSearch = MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
-						Result.bLoop = SearchIndexAsset->IsLooping();
-						Result.bIsMirrored = SearchIndexAsset->IsMirrored();
-						Result.BlendParameters = SearchIndexAsset->GetBlendParameters();
-						Result.SelectedDatabase = CurrentResultDatabase;
-						Result.WantedPlayRate = MotionMatchingState.WantedPlayRate;
-
-						ModuleInstance->QueueTaskOnOtherModule(
-							ResultModuleHandle.ModuleHandle,
-							FRigUnit_AnimNextPrePhysicsEvent::EventName,
-							[Result, ResultOutputVariableName](const UE::AnimNext::FModuleTaskContext& TaskContext)
-								{
-									FAnimNextModuleInstance* OtherModuleInstance = TaskContext.GetModuleInstance();
-									if (OtherModuleInstance)
-									{
-										OtherModuleInstance->SetVariable(ResultOutputVariableName, Result);
-									}
-								},
-							UE::AnimNext::ETaskRunLocation::Before);
-					}
-				}
+				Result.SelectedAnim = DatabaseAsset->GetAnimationAsset();
+				Result.SelectedTime = MotionMatchingState.CurrentSearchResult.AssetTime;
+				Result.bIsContinuingPoseSearch = MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
+				Result.bLoop = SearchIndexAsset->IsLooping();
+				Result.bIsMirrored = SearchIndexAsset->IsMirrored();
+				Result.BlendParameters = SearchIndexAsset->GetBlendParameters();
+				Result.SelectedDatabase = CurrentResultDatabase;
+				Result.WantedPlayRate = MotionMatchingState.WantedPlayRate;
+				Result.SearchCost = MotionMatchingState.CurrentSearchResult.PoseCost;
 			}
+		}
+
+		FAnimNextModuleInstance* ModuleInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetModuleInstance();
+		check(ModuleInstance);
+
+		const FAnimNextModuleHandle ResultModuleHandle = SharedData->GetMotionMatchingResultModuleHandle(Binding);
+		if (ResultModuleHandle.ModuleHandle.IsValid())
+		{
+			ModuleInstance->QueueTaskOnOtherModule(
+				ResultModuleHandle.ModuleHandle,
+				FRigUnit_AnimNextPrePhysicsEvent::EventName,
+				[Result, ResultOutputVariableName](const UE::AnimNext::FModuleTaskContext& TaskContext)
+				{
+					FAnimNextModuleInstance* OtherModuleInstance = TaskContext.GetModuleInstance();
+					if (OtherModuleInstance)
+					{
+						OtherModuleInstance->SetVariable(ResultOutputVariableName, Result);
+					}
+				},
+				UE::AnimNext::ETaskRunLocation::Before);
+		}
+		else
+		{
+			ModuleInstance->SetVariable(ResultOutputVariableName, Result);
 		}
 	}
 
@@ -392,16 +450,26 @@ namespace UE::AnimNext
 		IEvaluate::PostEvaluate(Context, Binding);
 
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		check(InstanceData);
+
+#if WITH_EDITOR
+		if (InstanceData->bIsPostEvaluateBeingCalled)
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PostEvaluate, PostEvaluate called without calling PreUpdate on this frame! Some trait in the TraitStack doesn't propagate correctly the PreUpdate!"));
+		}
+		else
+		{
+			InstanceData->bIsPostEvaluateBeingCalled = true;
+		}
+#endif // WITH_EDITOR
 
 		// if it's not a multi character interaction we can skip the warping logic entirely
-		if (!InstanceData->MotionMatchingInteractionState.SelectedAnimation)
+		if (InstanceData->MotionMatchingInteractionState.SelectedAnim == nullptr)
 		{
 			return;
 		}
 
-		const FPoseSearchInteractionBlueprintResult& CurrentResult = InstanceData->MotionMatchingInteractionState;
-		if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(CurrentResult.SelectedAnimation))
+		const FPoseSearchBlueprintResult& CurrentResult = InstanceData->MotionMatchingInteractionState;
+		if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(CurrentResult.SelectedAnim))
 		{
 			const int32 CurrentResultRoleIndex = GetRoleIndex(MultiAnimAsset, CurrentResult.Role);
 			if (CurrentResultRoleIndex != INDEX_NONE)
@@ -459,8 +527,8 @@ void FAnimNextMotionMatchingTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 		return;
 	}
 
-	const FPoseSearchInteractionBlueprintResult& CurrentResult = InstanceData->MotionMatchingInteractionState;
-	const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(CurrentResult.SelectedAnimation);
+	const FPoseSearchBlueprintResult& CurrentResult = InstanceData->MotionMatchingInteractionState;
+	const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(CurrentResult.SelectedAnim);
 	if (!MultiAnimAsset)
 	{
 		return;

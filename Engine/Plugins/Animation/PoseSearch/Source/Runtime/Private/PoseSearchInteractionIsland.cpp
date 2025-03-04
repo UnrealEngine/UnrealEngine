@@ -971,7 +971,7 @@ void FInteractionIsland::LogTickDependencies() const
 }
 #endif // ENABLE_ANIM_DEBUG
 
-bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result)
+bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchBlueprintResult& Result)
 {
 	check(AnimContext);
 
@@ -987,7 +987,7 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FP
 	{
 		// search failed, because AnimContext is not the context from the main actor. continuing the search would lead to threading issues,
 		// since the threading model expect the main actor to perform the search! (this happens when recompiling animation blue prints..)
-		Result = FPoseSearchInteractionBlueprintResult();
+		Result = FPoseSearchBlueprintResult();
 		return false;
 	}
 
@@ -1059,7 +1059,7 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const FP
 	return GetResult_AnyThread(AnimContext, Result);
 }
 
-bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result, bool bCompareOwningActors)
+bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors)
 {
 	check(AnimContext);
 
@@ -1094,7 +1094,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 
 				const FRole Role = SearchContext.Roles[AnimContextIndex];
 
-				Result.SelectedAnimation = DatabaseAnimationAssetBase->GetAnimationAsset();
+				Result.SelectedAnim = DatabaseAnimationAssetBase->GetAnimationAsset();
 				Result.SelectedTime = SearchResult.AssetTime;
 				Result.bIsContinuingPoseSearch = SearchResult.bIsContinuingPoseSearch;
 				Result.bLoop = SearchIndexAsset->IsLooping();
@@ -1102,6 +1102,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 				Result.BlendParameters = SearchIndexAsset->GetBlendParameters();
 				Result.SelectedDatabase = Database;
 				Result.SearchCost = SearchResult.PoseCost;
+				Result.bIsInteraction = true;
 				Result.Role = Role;
 
 				// figuring out the WantedPlayRate
@@ -1120,7 +1121,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 				//	}
 				//}
 
-				if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Result.SelectedAnimation))
+				if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Result.SelectedAnim))
 				{
 					const int32 NumRoles = MultiAnimAsset->GetNumRoles();
 					Result.ActorRootTransforms.SetNum(NumRoles);
@@ -1161,7 +1162,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 		}
 	}
 
-	Result = FPoseSearchInteractionBlueprintResult();
+	Result = FPoseSearchBlueprintResult();
 	return false;
 }
 
