@@ -148,6 +148,7 @@ EDataValidationResult UAssetValidator_CustomizableObjects::IsCustomizableObjectV
 	{
 		// Run Sync compilation -> Warning : Potentially long operation -------------
 		TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*RootObject);
+		CompileRequest->Options = Options;
 		CompileRequest->bAsync = false;
 		ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 		// --------------------------------------------------------------------------

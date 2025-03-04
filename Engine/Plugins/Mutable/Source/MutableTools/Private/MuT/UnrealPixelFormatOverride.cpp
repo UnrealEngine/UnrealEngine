@@ -82,24 +82,24 @@ void PrepareUnrealCompression()
 			
 			if (bHasFormat)
 			{
-				ITextureFormatModule* TextureFormatModule = FModuleManager::LoadModulePtr<ITextureFormatModule>(*TextureCompressionFormat);
-			
-				ITextureFormat* TextureFormat = TextureFormatModule->GetTextureFormat();
-				if (TextureFormat)
+				if (ITextureFormatModule* TextureFormatModule = FModuleManager::LoadModulePtr<ITextureFormatModule>(*TextureCompressionFormat))
 				{
-					FString FormatPrefix = TextureFormat->GetAlternateTextureFormatPrefix();
-					check(!FormatPrefix.IsEmpty());
-				
-					FName NewFormatName(FormatPrefix + TextureFormatName.ToString());
-
-					// check that prefixed name is one we support
-					// only apply prefix if it is in list
-					TArray<FName> SupportedFormats;
-					TextureFormat->GetSupportedFormats(SupportedFormats);
-
-					if (SupportedFormats.Contains(NewFormatName))
+					if (ITextureFormat* TextureFormat = TextureFormatModule->GetTextureFormat())
 					{
-						SPrefixedMutableTextureFormatNameTable[FormatEnumIndex] = NewFormatName;
+						FString FormatPrefix = TextureFormat->GetAlternateTextureFormatPrefix();
+						check(!FormatPrefix.IsEmpty());
+				
+						FName NewFormatName(FormatPrefix + TextureFormatName.ToString());
+
+						// check that prefixed name is one we support
+						// only apply prefix if it is in list
+						TArray<FName> SupportedFormats;
+						TextureFormat->GetSupportedFormats(SupportedFormats);
+
+						if (SupportedFormats.Contains(NewFormatName))
+						{
+							SPrefixedMutableTextureFormatNameTable[FormatEnumIndex] = NewFormatName;
+						}
 					}
 				}
 			}
