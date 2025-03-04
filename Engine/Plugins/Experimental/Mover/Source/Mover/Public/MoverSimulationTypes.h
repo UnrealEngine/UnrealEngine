@@ -119,7 +119,6 @@ public:
 	FMoverSyncState()
 	{
 		MovementMode = NAME_None;
-		SyncStateCollection.FindOrAddDataByType<FMoverDefaultSyncState>();
 	}
 
 	UScriptStruct* GetStruct() const { return StaticStruct(); }

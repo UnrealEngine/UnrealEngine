@@ -298,14 +298,19 @@ struct MOVER_API FMoverDataCollection
 		return DataArray;
 	}
 
-protected:
-	static TSharedPtr<FMoverDataStructBase> CreateDataByType(const UScriptStruct* DataStructType);
-	FMoverDataStructBase* AddDataByType(const UScriptStruct* DataStructType);
-
+	/** Find data of a specific type in the collection. */
 	FMoverDataStructBase* FindDataByType(const UScriptStruct* DataStructType) const;
+
+	/** Find data of a specific type in the collection. If not found, a new default instance will be added. */
 	FMoverDataStructBase* FindOrAddDataByType(const UScriptStruct* DataStructType);
+
+	/** Removes data of a specific type in the collection. Returns true if data was removed. */
 	bool RemoveDataByType(const UScriptStruct* DataStructType);
 
+protected:
+	FMoverDataStructBase* AddDataByType(const UScriptStruct* DataStructType);
+	static TSharedPtr<FMoverDataStructBase> CreateDataByType(const UScriptStruct* DataStructType);
+	
 	/** Helper function for serializing array of data */
 	static void NetSerializeDataArray(FArchive& Ar, TArray<TSharedPtr<FMoverDataStructBase>>& DataArray);
 

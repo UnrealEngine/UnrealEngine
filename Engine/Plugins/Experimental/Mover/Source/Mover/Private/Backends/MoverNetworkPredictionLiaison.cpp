@@ -97,6 +97,12 @@ void UMoverNetworkPredictionLiaisonComponent::SimulationTick(const FNetSimTimeSt
 	StartData.SyncState = *SimInput.Sync;
 	StartData.AuxState  = *SimInput.Aux;
 
+	// Ensure persistent SyncStates are present in the start state for a SimTick.
+	for (const FMoverDataPersistence& PersistentSyncEntry : MoverComp->PersistentSyncStateDataTypes)
+	{
+		StartData.SyncState.SyncStateCollection.FindOrAddDataByType(PersistentSyncEntry.RequiredType);
+	}
+	
 	MoverComp->SimulationTick(FMoverTimeStep(TimeStep), StartData, OUT EndData);
 
 	*SimOutput.Sync = EndData.SyncState;
