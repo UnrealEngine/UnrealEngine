@@ -564,7 +564,7 @@ public:
 protected:
 	void UpdateBufferStats(bool bAllocating)
 	{
-		int64 AllocSize = ( bAllocating ? -1 : 1 ) * GetSize();
+		int64 AllocSize = ( bAllocating ? 1 : -1 ) * GetSize();
 		LLM_SCOPED_PAUSE_TRACKING_WITH_ENUM_AND_AMOUNT(ELLMTag::GraphicsPlatform, AllocSize, ELLMTracker::Platform, ELLMAllocType::None);
 		LLM_SCOPED_PAUSE_TRACKING_WITH_ENUM_AND_AMOUNT(ELLMTag::Meshes, AllocSize, ELLMTracker::Default, ELLMAllocType::None);
 		
