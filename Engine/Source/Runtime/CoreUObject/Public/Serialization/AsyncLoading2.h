@@ -242,6 +242,17 @@ enum class EExportFilterFlags : uint8
 	NotForClient,
 	NotForServer
 };
+static const TCHAR* LexToString(EExportFilterFlags Flags)
+{
+	switch (Flags)
+	{
+		case EExportFilterFlags::NotForServer: return TEXT("NotForServer");
+		case EExportFilterFlags::NotForClient: return TEXT("NotForClient");
+		case EExportFilterFlags::None: return TEXT("None");
+		default: checkNoEntry();
+	}
+	return TEXT("");
+}
 
 enum class EZenPackageVersion : uint32
 {
