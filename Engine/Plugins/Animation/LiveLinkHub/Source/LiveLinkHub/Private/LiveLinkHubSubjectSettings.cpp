@@ -10,13 +10,16 @@
 
 void ULiveLinkHubSubjectSettings::Initialize(FLiveLinkSubjectKey InSubjectKey)
 {
-	ILiveLinkClient* LiveLinkClient = &IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
-	SubjectName = InSubjectKey.SubjectName.ToString();
-	Key = InSubjectKey;
+	if (Key != InSubjectKey)
+	{
+		ILiveLinkClient* LiveLinkClient = &IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+		SubjectName = InSubjectKey.SubjectName.ToString();
+		Key = InSubjectKey;
 
-	OutboundName = SubjectName;
+		OutboundName = SubjectName;
 
-	Source = LiveLinkClient->GetSourceType(InSubjectKey.Source).ToString();
+		Source = LiveLinkClient->GetSourceType(InSubjectKey.Source).ToString();
+	}
 }
 
 void ULiveLinkHubSubjectSettings::PreEditChange(FProperty* PropertyAboutToChange)

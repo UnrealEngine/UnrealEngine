@@ -92,7 +92,7 @@ int32 RunLiveLinkHub(const TCHAR* CommandLine)
 	});
 
 	// Start up the main loop, adding some extra command line arguments:
-	const TCHAR* const ExtraArgs = TEXT("-xrtrackingonly");
+	const TCHAR* const ExtraArgs = TEXT("-xrtrackingonly -dpcvars=Engine.Python.ForceWrapperGenerationOnSingleThread=false");
 	int32 Result = GEngineLoop.PreInit(*FString::Printf(TEXT("%s %s %s"),
 		*FPaths::GetProjectFilePath(), CommandLine, ExtraArgs));
 
