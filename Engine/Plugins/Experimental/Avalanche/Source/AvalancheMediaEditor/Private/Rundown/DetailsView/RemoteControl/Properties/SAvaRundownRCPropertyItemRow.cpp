@@ -139,6 +139,7 @@ TSharedRef<SWidget> SAvaRundownRCPropertyItemRow::CreateValue()
 
 	if (FieldItem->IsEntityControlled())
 	{
+		ValueRow->SetEnabled(false);
 		ValueRow->AddSlot()
 			.VAlign(EVerticalAlignment::VAlign_Center)
 			.Padding(3.f, 0.f, 0.f, 0.f)

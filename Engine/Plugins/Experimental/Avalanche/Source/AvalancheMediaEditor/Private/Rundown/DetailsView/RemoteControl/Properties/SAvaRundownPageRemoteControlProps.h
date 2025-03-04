@@ -75,6 +75,9 @@ public:
 	/** Refreshes the content of this widget. */
 	void Refresh(const TArray<int32>& InSelectedPageIds);
 
+	/** Sets the visibility on the properties that are set by controllers */
+	void SetShowControlledProperties(bool bInShowControlledProperties);
+
 	//~ Begin SWidget
 	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	//~ End SWidget
@@ -167,4 +170,7 @@ private:
 	friend class FAvaRundownPageRCPropsNotifyHookImpl;
 
 	bool bRefreshRequested = false;
+
+	/** Whether the properties that are set by controllers are shown */
+	bool bShowControlledProperties = false;
 };

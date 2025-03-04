@@ -9,6 +9,7 @@
 #include "RemoteControlEntity.h"
 #include "RemoteControlPreset.h"
 #include "Rundown/AvaRundownEditor.h"
+#include "Rundown/AvaRundownEditorSettings.h"
 #include "Rundown/AvaRundownEditorUtils.h"
 #include "Rundown/AvaRundownManagedInstanceCache.h"
 #include "Rundown/AvaRundownPage.h"
@@ -81,6 +82,9 @@ void SAvaRundownPageRemoteControlProps::Construct(const FArguments& InArgs, TSha
 	NotifyHook = MakeShared<FAvaRundownPageRCPropsNotifyHookImpl>(SharedThis<SAvaRundownPageRemoteControlProps>(this).ToWeakPtr());
 
 	ContextMenu = MakeShared<FAvaRundownPagePropertyContextMenu>(CommandList);
+
+	const UAvaRundownEditorSettings* RundownEditorSettings = UAvaRundownEditorSettings::Get();
+	bShowControlledProperties = !RundownEditorSettings || RundownEditorSettings->bPageDetailsShowProperties;
 
 	TSharedRef<SHeaderRow> HeaderRow =
 		SNew(SHeaderRow)
@@ -320,7 +324,11 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 					}
 
 					const bool bEntityControlled = ManagedInstance->GetDefaultRemoteControlValues().EntitiesControlledByController.Contains(FieldEntity->GetId());
-					ItemsToAdd.Add({ FieldEntity, bEntityControlled });
+
+					if (!bEntityControlled || bShowControlledProperties)
+					{
+						ItemsToAdd.Add({ FieldEntity, bEntityControlled });
+					}
 				}
 			}
 
@@ -386,7 +394,19 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 				FieldItems.Add(MoveTemp(Item));
 			}
 		}
+
+		FieldItems.StableSort(
+			[](const TSharedPtr<FAvaRundownRCFieldItem>& InItemA, const TSharedPtr<FAvaRundownRCFieldItem>& InItemB)
+			{
+				return InItemA->IsEntityControlled() < InItemB->IsEntityControlled();
+			});
 	}
+}
+
+void SAvaRundownPageRemoteControlProps::SetShowControlledProperties(bool bInShowControlledProperties)
+{
+	bShowControlledProperties = bInShowControlledProperties;
+	Refresh({ActivePageId});
 }
 
 void SAvaRundownPageRemoteControlProps::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)

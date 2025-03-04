@@ -164,7 +164,6 @@ void SAvaRundownPageDetails::Construct(const FArguments& InArgs, const TSharedPt
 			.AutoHeight()
 			[
 				SAssignNew(RemoteControlProps, SAvaRundownPageRemoteControlProps, InRundownEditor)
-				.Visibility(UE::AvaMedia::RundownEditor::Private::ShouldPageDetailsShowProperties() ? EVisibility::Visible : EVisibility::Collapsed)
 			]
 		]
 	];
@@ -232,17 +231,8 @@ FReply SAvaRundownPageDetails::ToggleExposedPropertiesVisibility()
 	{
 		RundownEditorSettings->bPageDetailsShowProperties = !RundownEditorSettings->bPageDetailsShowProperties;
 		RundownEditorSettings->SaveConfig();
-
-		if (RundownEditorSettings->bPageDetailsShowProperties)
-		{
-			RemoteControlProps->SetVisibility(EVisibility::SelfHitTestInvisible);
-		}
-		else
-		{
-			RemoteControlProps->SetVisibility(EVisibility::Collapsed);
-		}
+		RemoteControlProps->SetShowControlledProperties(RundownEditorSettings->bPageDetailsShowProperties);
 	}
-
 	return FReply::Handled();
 }
 

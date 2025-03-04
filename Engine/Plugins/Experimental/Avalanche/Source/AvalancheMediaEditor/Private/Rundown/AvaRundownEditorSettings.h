@@ -34,7 +34,8 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Preview")
 	bool bPreviewCheckerBoard = false;
 
-	UPROPERTY(Config, EditAnywhere, Category = "Page Details", meta = (DisplayName = "Show RC Properties"))
+	/** Whether to show controller properties in Rundown Page Details */
+	UPROPERTY(Config, EditAnywhere, Category = "Page Details", meta = (DisplayName = "Show RC Controlled Properties"))
 	bool bPageDetailsShowProperties = false;
 
 	/** Current macro collection used by the rundown editor. */
