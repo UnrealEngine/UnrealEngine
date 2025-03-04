@@ -583,9 +583,10 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 	FMeshDescription* MeshDescriptionPtr = SkeletalMeshBuildParameters.SkeletalMesh->GetMeshDescription(SkeletalMeshBuildParameters.LODIndex);
 	FSkeletalMeshConstAttributes MeshAttributes(*MeshDescriptionPtr);
 
+	const bool bHasClothing = SkeletalMeshBuildParameters.SkeletalMesh->GetMeshClothingAssets().Num() > 0;
 	const bool bHasMorphTargets = MeshAttributes.GetMorphTargetNames().Num() > 0;
 	const bool bBuildNanite = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteEnabled() && SkeletalMeshBuildParameters.LODIndex == 0;
-	const bool bBuildNaniteFallback = bBuildNanite && !bHasMorphTargets;
+	const bool bBuildNaniteFallback = bBuildNanite && !bHasClothing && !bHasMorphTargets;
 
 	const float TaskTotal = 6.01f /*FinalizeContext*/ + (bBuildNanite ? 1.f : 0.f);
 	FScopedSlowTask SlowTask(TaskTotal, NSLOCTEXT("SkeletalMeshBuilder", "BuildingSkeletalMeshLOD", "Building skeletal mesh LOD"));
@@ -610,6 +611,9 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 			SkeletalMeshBuilderPrivate::FContext NaniteContext(SkeletalMeshBuildParameters, &FallbackMeshDescription, bBuildNanite);
 			check(NaniteContext.IsNaniteBuildEnabled());
 
+			// Unbind any existing clothing assets before we reimport the geometry
+			NaniteContext.UnbindClothingAndBackup();
+
 			NaniteContext.BuildLODModel();
 
 			BuildNanite(SlowTask, NaniteContext, OutRenderData);
@@ -625,6 +629,9 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 	else
 	{
 		SkeletalMeshBuilderPrivate::FContext Context(SkeletalMeshBuildParameters, MeshDescriptionPtr, bBuildNanite);
+
+		// Unbind any existing clothing assets before we reimport the geometry
+		Context.UnbindClothingAndBackup();
 
 		SlowTask.EnterProgressFrame(1.0f);
 		Context.BuildLODModel();
