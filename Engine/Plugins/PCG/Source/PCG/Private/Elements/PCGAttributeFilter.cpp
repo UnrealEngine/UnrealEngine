@@ -622,6 +622,7 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 			// Disable Spatial Queries
 			FirstThresholdInfo.bUseSpatialQuery = false;
 			SecondThresholdInfo.bUseSpatialQuery = false;
+			OperationData.bIsInputPointData = false;
 		}
 		else
 		{
