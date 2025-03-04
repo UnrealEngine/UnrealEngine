@@ -263,7 +263,8 @@ void UMovieSceneAnimNextTargetSystem::OnUnlink()
 	for (const FMovieSceneAnimNextTargetData& TargetData : CurrentTargets)
 	{
 		// Remove injection
-		if (TargetData.InjectionRequestHandle.IsValid())
+		if (TargetData.AnimNextComponent.Get() != nullptr && // This shouldn't be necessary due to UMovieSceneAnimNextTargetSystem::AddReferencedObjects, but somehow there is still a crash so we're going with the belt-and-braces approach
+			TargetData.InjectionRequestHandle.IsValid())
 		{
 			UE::AnimNext::FInjectionUtils::Uninject(TargetData.InjectionRequestHandle);
 		}
