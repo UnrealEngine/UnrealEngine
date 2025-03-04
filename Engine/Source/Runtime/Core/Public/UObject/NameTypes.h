@@ -245,6 +245,7 @@ private:
 	{
 		ANSICHAR			AnsiName[NAME_SIZE];
 		WIDECHAR			WideName[NAME_SIZE];
+		uint8				NameData[0];
 		FNumberedData		NumberedName;
 	};
 
@@ -300,21 +301,11 @@ public:
 
 	CORE_API void DebugDump(FOutputDevice& Out) const;
 
-	/**
-	 * Returns the size in bytes for FNameEntry structure. This is != sizeof(FNameEntry) as we only allocated as needed.
-	 *
-	 * @param	Length			Length of name
-	 * @param	bIsPureAnsi		Whether name is pure ANSI or not
-	 * @return	required size of FNameEntry structure to hold this string (might be wide or ansi)
-	 */
-	static int32 GetSize( int32 Length, bool bIsPureAnsi );
-	static CORE_API int32 GetSize(const TCHAR* Name);
-
 	CORE_API int32 GetSizeInBytes() const;
 
 	CORE_API void Write(FArchive& Ar) const;
 
-	static CORE_API int32 GetDataOffset();
+	static constexpr int32 GetDataOffset() { return offsetof(FNameEntry, NameData); }
 	struct CORE_API FNameStringView MakeView(union FNameBuffer& OptionalDecodeBuffer) const;
 private:
 	friend class FName;
@@ -322,14 +313,6 @@ private:
 	friend class FNameEntryAllocator;
 	friend class FNamePoolShardBase;
 	friend class FNamePool;
-
-	static void Encode(ANSICHAR* Name, uint32 Len);
-	static void Encode(WIDECHAR* Name, uint32 Len);
-	static void Decode(ANSICHAR* Name, uint32 Len);
-	static void Decode(WIDECHAR* Name, uint32 Len);
-
-	void StoreName(const ANSICHAR* InName, uint32 Len);
-	void StoreName(const WIDECHAR* InName, uint32 Len);
 	void CopyUnterminatedName(ANSICHAR* OutName, uint32 Len) const;
 	void CopyUnterminatedName(WIDECHAR* OutName, uint32 Len) const;
 	void CopyAndConvertUnterminatedName(TCHAR* OutName, uint32 Len) const;
@@ -1654,13 +1637,6 @@ struct FNameLexicalLess
 		return A.LexicalLess(B);
 	}
 };
-
-#ifndef WITH_CUSTOM_NAME_ENCODING
-inline void FNameEntry::Encode(ANSICHAR*, uint32) {}
-inline void FNameEntry::Encode(WIDECHAR*, uint32) {}
-inline void FNameEntry::Decode(ANSICHAR*, uint32) {}
-inline void FNameEntry::Decode(WIDECHAR*, uint32) {}
-#endif
 
 struct FNameDebugVisualizer
 {
