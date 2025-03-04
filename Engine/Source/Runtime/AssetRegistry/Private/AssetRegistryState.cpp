@@ -4020,7 +4020,11 @@ void FAssetRegistryState::Dump(const TArray<FString>& Arguments, TArray<FString>
 			PageBuffer.Append(TEXT("	"));
 			Key.AppendString(PageBuffer);
 			PageBuffer.Append(TEXT(" : "));
+#if WITH_EDITORONLY_DATA
 			PageBuffer << PackageData->GetPackageSavedHash();
+#else
+			PageBuffer << FIoHash();
+#endif
 			PageBuffer.Appendf(TEXT(" : %d bytes"), PackageData->DiskSize);
 			AddLine();
 		}

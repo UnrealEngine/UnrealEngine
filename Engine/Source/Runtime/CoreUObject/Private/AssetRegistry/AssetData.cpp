@@ -930,9 +930,33 @@ bool FPackageCustomVersion::TryRead(const FCbFieldView& Field)
 void FAssetPackageData::SerializeForCacheInternal(FArchive& Ar, FAssetPackageData& PackageData, FAssetRegistryVersion::Type Version)
 {
 	Ar << PackageData.DiskSize;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Ar << PackageData.PackageGuid;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// The serialization format for FAssetPackageData is shared between editor and runtime, so that PackageDatas
+	// written by one can be read by the other. But the PackageSavedHash is excluded from the runtime data and API to
+	// save memory. Whenever serializing an AssetPackageData at runtime, we read a placeholder and write zeroes.
+	// Caveat: this means a round trip from editor -> runtime -> editor will lose the PackageSavedHash data and replace
+	// it with zeroes.
+	if (Version < FAssetRegistryVersion::PackageSavedHash)
+	{
+		FGuid LegacyGuid;
+		Ar << LegacyGuid;
+#if WITH_EDITORONLY_DATA
+		if (Ar.IsLoading())
+		{
+			FMemory::Memcpy(&PackageData.PackageSavedHash, &LegacyGuid,
+				FMath::Min(sizeof(decltype(PackageData.PackageSavedHash.GetBytes())), sizeof(LegacyGuid)));
+		}
+#endif
+	}
+	else
+	{
+#if WITH_EDITORONLY_DATA
+		Ar << PackageData.PackageSavedHash;
+#else
+		FIoHash PlaceholderSavedHash;
+		Ar << PlaceholderSavedHash;
+#endif
+	}
 	if (Version >= FAssetRegistryVersion::AddedCookedMD5Hash)
 	{
 		Ar << PackageData.CookedHash;
@@ -1000,21 +1024,18 @@ void FAssetPackageData::SerializeForCacheOldVersion(FArchive& Ar, FAssetRegistry
 
 FIoHash FAssetPackageData::GetPackageSavedHash() const
 {
-	FIoHash Result;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	FMemory::Memcpy(&Result.GetBytes(), &this->PackageGuid,
-		FMath::Min(sizeof(decltype(Result.GetBytes())), sizeof(PackageGuid)));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	return Result;
+#if WITH_EDITORONLY_DATA
+	return PackageSavedHash;
+#else
+	return FIoHash();
+#endif
 }
 
 void FAssetPackageData::SetPackageSavedHash(const FIoHash& InHash)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	PackageGuid = FGuid();
-	FMemory::Memcpy(&PackageGuid, &InHash.GetBytes(),
-		FMath::Min(sizeof(PackageGuid), sizeof(decltype(InHash.GetBytes()))));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+#if WITH_EDITORONLY_DATA
+	PackageSavedHash = InHash;
+#endif
 }
 
 inline FCbWriter& operator<<(FCbWriter& Writer, const TPair<FIoChunkId, FIoHash>& Value)
@@ -1042,13 +1063,20 @@ void FAssetPackageData::NetworkWrite(FCbWriter& Writer) const
 	{
 		Writer << CookedHash;
 	}
-	FIoHash PackageSavedHash = GetPackageSavedHash();
+
+	// The network serialization format for FAssetPackageData is shared between editor and runtime for robustness
+	// just like the persistent format; see the comment in SerializeForCacheInternal for notes.
+#if WITH_EDITORONLY_DATA
 	bool bPackageSavedHash = !PackageSavedHash.IsZero();
 	Writer << bPackageSavedHash;
 	if (bPackageSavedHash)
 	{
 		Writer << PackageSavedHash;
 	}
+#else
+	bool bPackageSavedHash = false;
+	Writer << bPackageSavedHash;
+#endif
 	Writer << ChunkHashes.Array();
 	Writer << ImportedClasses;
 	Writer << DiskSize;
@@ -1076,13 +1104,23 @@ bool FAssetPackageData::TryNetworkRead(FCbFieldView Field)
 		CookedHash = FMD5Hash();
 	}
 	bool bPackageSavedHash = false;
-	FIoHash PackageSavedHash;
 	bOk = LoadFromCompactBinary(*Iter++, bPackageSavedHash) & bOk;
+#if WITH_EDITORONLY_DATA
 	if (bPackageSavedHash)
 	{
 		bOk = LoadFromCompactBinary(*Iter++, PackageSavedHash) & bOk;
 	}
-	SetPackageSavedHash(PackageSavedHash);
+	else
+	{
+		PackageSavedHash = FIoHash::Zero;
+	}
+#else
+	if (bPackageSavedHash)
+	{
+		FIoHash UnusedPackageSavedHash;
+		bOk = LoadFromCompactBinary(*Iter++, UnusedPackageSavedHash) & bOk;
+	}
+#endif
 	TArray<TPair<FIoChunkId, FIoHash>> ChunkHashesArray;
 	if (LoadFromCompactBinary(*Iter++, ChunkHashesArray))
 	{

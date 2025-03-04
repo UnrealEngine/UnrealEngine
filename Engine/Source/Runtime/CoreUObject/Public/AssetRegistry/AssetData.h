@@ -100,6 +100,7 @@ struct FAssetRegistryVersion
 		AssetPackageDataHasExtension,		// Added Extension to AssetPackageData.
 		AssetPackageDataHasPackageLocation,	// Added PackageLocation to AssetPackageData.
 		MarshalledTextAsUTF8String,			// Replaced 2 byte wide string with UTF8 String
+		PackageSavedHash,					// Replaced FAssetPackageData::PackageGuid with PackageSavedHash
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
@@ -914,14 +915,9 @@ private:
 }
 
 /** A class to hold data about a package on disk, this data is updated on save/load and is not updated when an asset changes in memory */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // Silence deprecation warnings for deprecated PackageGuid member in implicit constructors
 class FAssetPackageData
 {
 public:
-	/** Guid of the source package, uniquely identifies an asset package */
-	UE_DEPRECATED(5.4, "Use GetPackageSavedHash instead.")
-	FGuid PackageGuid;
-
 	/** MD5 of the cooked package on disk, for tracking nondeterministic changes */
 	FMD5Hash CookedHash;
 
@@ -945,6 +941,9 @@ public:
 	int32 FileVersionLicenseeUE;
 
 private:
+#if WITH_EDITORONLY_DATA
+	FIoHash PackageSavedHash;
+#endif
 	UE::AssetRegistry::FPackageCustomVersionsHandle CustomVersions;
 	/** Bit storage for flags */
 	uint32 Flags;
@@ -1005,8 +1004,15 @@ public:
 	}
 
 	/** Hash of the package's .uasset/.umap file when it was last saved by the editor. */
+#if WITH_EDITORONLY_DATA
 	COREUOBJECT_API FIoHash GetPackageSavedHash() const;
 	COREUOBJECT_API void SetPackageSavedHash(const FIoHash& InHash);
+#else
+	UE_DEPRECATED(5.6, "No longer supported in non-editor configurations, to save memory.")
+	COREUOBJECT_API FIoHash GetPackageSavedHash() const;
+	UE_DEPRECATED(5.6, "No longer supported in non-editor configurations, to save memory.")
+	COREUOBJECT_API void SetPackageSavedHash(const FIoHash& InHash);
+#endif
 
 	// Note: these functions should only be used for live communication between processes running the same version of the engine.
 	// There is no versioning support
@@ -1043,7 +1049,6 @@ private:
 		FLAG_PACKAGE_LOCATION_MASK					= uint32(FPackageName::EPackageLocationFilter::ValidMask) << FLAG_PACKAGE_LOCATION_TO_ENUM_SHIFT_SIZE
 	};
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 /**
