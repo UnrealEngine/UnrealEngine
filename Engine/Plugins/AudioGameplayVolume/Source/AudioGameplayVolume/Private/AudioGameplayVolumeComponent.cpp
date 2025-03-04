@@ -1,11 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AudioGameplayVolumeComponent.h"
+#include "AudioGameplayVolumeProxy.h"
 #include "AudioGameplayVolumeSubsystem.h"
 #include "AudioDevice.h"
 #include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioGameplayVolumeComponent)
+
+namespace AudioGameplayVolumeComponentVariables
+{
+	int32 bDuplicateProxy = 1;
+	FAutoConsoleVariableRef CVarProxyDistanceCulling(
+		TEXT("au.AudioGameplayVolumes.DuplicateProxy"),
+		bDuplicateProxy,
+		TEXT("Prevent cluster verification to fail by duplicating volume proxy if spawned actor references an existing volume proxy - 0: Disable, 1: Enable (default)"),
+		ECVF_Default);
+}
 
 UAudioGameplayVolumeComponent::UAudioGameplayVolumeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -76,6 +87,19 @@ void UAudioGameplayVolumeComponent::PostEditChangeProperty(FPropertyChangedEvent
 	}
 }
 #endif // WITH_EDITOR
+
+void UAudioGameplayVolumeComponent::OnRegister()
+{
+	Super::OnRegister();
+
+	if (AudioGameplayVolumeComponentVariables::bDuplicateProxy)
+	{
+		if (Proxy != nullptr && Proxy->IsTemplate())
+		{
+			Proxy = DuplicateObject<UAudioGameplayVolumeProxy>(Proxy, this);
+		}
+	}
+}
 
 void UAudioGameplayVolumeComponent::OnUnregister()
 {

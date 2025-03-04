@@ -56,6 +56,7 @@ protected:
 #endif // WITH_EDITOR
 
 	//~ Begin UActorComponent Interface
+	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 	//~ End UActorComponent Interface
 
