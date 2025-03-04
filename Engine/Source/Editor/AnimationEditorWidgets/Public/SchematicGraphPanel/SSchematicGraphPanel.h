@@ -241,6 +241,9 @@ public:
 	FOnCancelDrag& OnCancelDrag() { return OnCancelDragDelegate; }
 	FOnDrop& OnAcceptDrop() { return OnDropDelegate; }
 
+	const FVector2d& GetNodeLabelOffset() const { return NodeLabelOffset; }
+	void IncrementNodeLabelOffset(const FVector2d& InOffset);
+
 private:
 
 	void UpdatePerNodeCaches(bool bRemoveNodesFromAutoGroups);
@@ -298,6 +301,7 @@ private:
 	mutable TMap<FGuid, ESchematicGraphVisibility::Type> NodeVisibilityByGuid;
 	mutable TOptional<FGuid> DropTarget;
 	mutable TOptional<float> DPIScale;
+	FVector2d NodeLabelOffset = FVector2d::ZeroVector;
 };
 
 #endif

@@ -75,7 +75,7 @@ const FText& FControlRigSchematicRigElementKeyNode::GetLabel() const
 				for(const FRigElementKey& Connector : Connectors)
 				{
 					static const FText NodeLabelConnectionFormat = LOCTEXT("NodeLabelConnectionFormat", "{0}\nConnection: {1}");
-					const FText ConnectorShortestPath = Hierarchy->GetDisplayNameForUI(Connector, false);
+					const FText ConnectorShortestPath = Hierarchy->GetDisplayNameForUI(Connector, true);
 					LabelText = FText::Format(NodeLabelConnectionFormat, LabelText, ConnectorShortestPath);
 				}
 			}

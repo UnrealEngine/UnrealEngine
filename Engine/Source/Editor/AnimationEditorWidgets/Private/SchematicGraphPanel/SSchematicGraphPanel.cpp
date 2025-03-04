@@ -295,7 +295,11 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 		FVector2d NodeLabelSize = FontMeasureService->Measure(NodeLabelString, SmallFontStyle);
 
 		const FVector2d NodeBottomCenter = AllottedGeometry.GetLocalSize() * FVector2d(0.5f, 1.f) + FVector2d(0.f, 8.f);
-		const FVector2d NodeLabelOffset = NodeBottomCenter - NodeLabelSize * FVector2d(0.5, 0);
+		FVector2d NodeLabelOffset = NodeBottomCenter - NodeLabelSize * FVector2d(0.5, 0);
+		if(SchematicGraphPanel)
+		{
+			NodeLabelOffset += SchematicGraphPanel->GetNodeLabelOffset();
+		}
 
 		static const FVector2d LabelBackgroundPadding = FVector2d(2.f);
 		const FVector2d LabelBackgroundSize = NodeLabelSize + LabelBackgroundPadding * 2.f;
@@ -325,6 +329,11 @@ int32 SSchematicGraphNode::OnPaint(const FPaintArgs& Args, const FGeometry& Allo
 			ESlateDrawEffect::None,
 			FLinearColor::White * FadedOutFactor
 		);
+
+		if(SchematicGraphPanel)
+		{
+			SchematicGraphPanel->IncrementNodeLabelOffset(FVector2d(0, LabelBackgroundSize.Y));
+		}
 	}
 	
 	return NodeLayerId;
@@ -1028,6 +1037,7 @@ TStatId SSchematicGraphPanel::GetStatId() const
 void SSchematicGraphPanel::Tick(float DeltaTime)
 {
 	DPIScale.Reset();
+	NodeLabelOffset = FVector2d::ZeroVector;
 	
 	if(GraphData)
 	{
@@ -1300,6 +1310,11 @@ bool SSchematicGraphPanel::IsAutoScaleEnabledForNode(FGuid InNodeGuid) const
 	}
 	return 0.f;
  }
+
+void SSchematicGraphPanel::IncrementNodeLabelOffset(const FVector2d& InOffset)
+{
+	NodeLabelOffset += InOffset + FVector2d(0,3);
+}
 
 void SSchematicGraphPanel::UpdatePerNodeCaches(bool bRemoveNodesFromAutoGroups)
 {
