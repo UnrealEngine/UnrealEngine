@@ -34,8 +34,6 @@ struct FEvaluationNotifiesTraitSharedData : public FAnimNextTraitSharedData
 
 namespace UE::AnimNext
 {
-
-	
 /**
  * this trait will run evaluation time code for notifies which have a registered handler
  */
@@ -47,6 +45,8 @@ struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, 
 
 	struct FInstanceData : FTrait::FInstanceData
 	{
+		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
+
 		/** Delta in seconds between updates, populated during PreUpdate */
 		float DeltaTime = 0.f;
 

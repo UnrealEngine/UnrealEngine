@@ -1,22 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "EvaluationNotifiesTrait.h"
+#include "AnimNext/EvaluationNotifiesTrait.h"
 
-#include "AnimNextAnimGraphSettings.h"
-// #include "AnimNextWarpingLog.h"
-#include <AHEasing/easing.h>
-
-#include "Animation/AnimRootMotionProvider.h"
-#include "Animation/AnimSequence.h"
-#include "EvaluationNotifies/AnimNotifyState_Alignment.h"
-#include "EvaluationVM/EvaluationVM.h"
-#include "Graph/AnimNextGraphInstance.h"
-#include "TraitCore/NodeInstance.h"
-#include "TraitInterfaces/IBlendStack.h"
-#include "TraitInterfaces/IGraphFactory.h"
+#include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "TraitInterfaces/INotifySource.h"
-#include "TraitInterfaces/ITimelinePlayer.h"
 #include "TraitInterfaces/ITimeline.h"
+#include "TraitCore/NodeInstance.h"
 
 static const FName RootBoneTransformName = "RootBoneTransform";
 
@@ -74,7 +63,7 @@ namespace UE::AnimNext
 				{
 					if (UScriptStruct** HandlerType = NotifyEvaluationHandlerMap.Find(Notify->GetClass()))
 					{
-						if (FInstancedStruct* FoundInstance = InstanceData->EvaluationNotifies.FindByPredicate([NotifyEvent](const FInstancedStruct ExistingInstance)
+						if (FInstancedStruct* FoundInstance = InstanceData->EvaluationNotifies.FindByPredicate([NotifyEvent](const FStructView ExistingInstance)
 						{
 							// check if we already have an instance for this event
 							return ExistingInstance.Get<FEvaluationNotify_BaseInstance>().NotifyEvent == NotifyEvent;
@@ -140,17 +129,31 @@ namespace UE::AnimNext
 		Context.AppendTask(FAnimNextEvaluationNotifiesTask::Make(InstanceData, SharedData));
 	}
 
-
 	void FEvaluationNotifiesTrait::RegisterEvaluationHandler(UClass* NotifyType, UScriptStruct* HandlerType)
-    {
-    	NotifyEvaluationHandlerMap.Add(NotifyType, HandlerType);
-    }
-    
-    void FEvaluationNotifiesTrait::UnregisterEvaluationHandler(UClass* NotifyType)
-    {
-    	NotifyEvaluationHandlerMap.Remove(NotifyType);
-    }
-	
+	{
+		NotifyEvaluationHandlerMap.Add(NotifyType, HandlerType);
+	}
+
+	void FEvaluationNotifiesTrait::UnregisterEvaluationHandler(UClass* NotifyType)
+	{
+		NotifyEvaluationHandlerMap.Remove(NotifyType);
+	}
+
+	void FEvaluationNotifiesTrait::FInstanceData::Destruct(const FExecutionContext& Context, const FTraitBinding& Binding)
+	{
+		for (FStructView NotifyInstanceData : Binding.GetInstanceData<FInstanceData>()->EvaluationNotifies)
+		{
+			FEvaluationNotify_BaseInstance& NotifyInstance = NotifyInstanceData.Get<FEvaluationNotify_BaseInstance>();
+			if (NotifyInstance.bActive)
+			{
+				NotifyInstance.bActive = false;
+				NotifyInstance.End();
+			}
+		}
+
+		FTrait::FInstanceData::Destruct(Context, Binding);
+	}
+
 } // namespace UE::AnimNext
 
 

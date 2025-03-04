@@ -2,18 +2,10 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "EvaluationNotifiesTrait.h"
-#include "DataInterface/AnimNextDataInterfaceInstance.h"
-#include "EvaluationNotifies/AnimNotifyState_Alignment.h"
-#include "Kismet/KismetMathLibrary.h"
-#include "TraitCore/Trait.h"
-#include "TraitCore/TraitSharedData.h"
-#include "TraitInterfaces/IAttributeProvider.h"
-#include "TraitInterfaces/IEvaluate.h"
-#include "TraitInterfaces/ITimeline.h"
-#include "TraitInterfaces/IUpdate.h"
+#include "AnimNext/EvaluationNotifiesTrait.h"
 #include "AnimNextAlignment.generated.h"
+
+struct FAlignmentWarpCurve;
 
 struct AlignmentAnimTrajectoryData
 {
