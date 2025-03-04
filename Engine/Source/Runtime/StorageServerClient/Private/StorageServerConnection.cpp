@@ -109,110 +109,6 @@ bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresse
 	return false;
 }
 
-TIoStatusOr<FStorageServerConnection::Workspaces> FStorageServerConnection::GetWorkspaces()
-{
-	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(BaseURI, EStorageServerContentType::CbObject);
-	TIoStatusOr<FIoBuffer> RequestResult = ResultTuple.Get<0>();
-	if (RequestResult.IsOk())
-	{
-		FMemoryReaderView Reader(RequestResult.ValueOrDie().GetView());
-		FCbObject ResponseObj = LoadCompactBinary(Reader).AsObject();
-
-		Workspaces Result;
-		FCbArrayView WorkspacesArray = ResponseObj["workspaces"].AsArrayView();
-		for (FCbFieldView WorkspaceField : WorkspacesArray)
-		{
-			FCbObjectView WorkspaceObject = WorkspaceField.AsObjectView();
-
-			Workspaces::Workspace Workspace = {
-				.Id = *WriteToString<64>(WorkspaceObject["id"].AsObjectId()),
-				.Root = FString(WorkspaceObject["root_path"].AsString()),
-				.AllowShareCreationFromHttp = WorkspaceObject["allow_share_creation_from_http"].AsBool()
-			};
-
-			if (!Workspace.Id.IsEmpty())
-			{
-				FCbArrayView SharesArray = WorkspaceObject["shares"].AsArrayView();
-				for (FCbFieldView ShareField : SharesArray)
-				{
-					FCbObjectView ShareObject = ShareField.AsObjectView();
-
-					Workspaces::Share Share = {
-						.Id = *WriteToString<64>(ShareObject["id"].AsObjectId()),
-						.Path = FString(ShareObject["share_path"].AsString()),
-						.Alias = FString(ShareObject["alias"].AsString())
-					};
-
-					if (!Share.Id.IsEmpty())
-					{
-						Workspace.Shares.Add(Share);
-					}
-				}
-				Result.Workspaces.Add(Workspace);
-			}
-		}
-		return Result;
-	}
-	return RequestResult.Status();
-}
-
-static void PercentEncodeString(FAnsiStringBuilderBase& EncodedBuilder, const FString& String)
-{
-	for (FString::ElementType C : String)
-	{
-		switch (C)
-		{
-		case '!':
-		case '#':
-		case '$':
-		case '&':
-		case '\'':
-		case '(':
-		case ')':
-		case '*':
-		case '+':
-		case ',':
-		case '/':
-		case ':':
-		case ';':
-		case '=':
-		case '?':
-		case '@':
-		case '[':
-		case ']':
-			EncodedBuilder.Append("%02X", C);
-			break;
-		default:
-			EncodedBuilder.Appendf("%c", C);
-		}
-	}
-}
-
-TIoStatusOr<FString> FStorageServerConnection::CreateShare(const FString& WorkspaceId, const FString& SharePath, const FString& Alias)
-{
-	TAnsiStringBuilder<256> ResourceBuilder;
-	ResourceBuilder.Append(BaseURI);
-	ResourceBuilder.Append("/");
-	ResourceBuilder.Append(WorkspaceId);
-	ResourceBuilder.Append("/");
-	ResourceBuilder.Append("000000000000000000000000");
-	ResourceBuilder.Append("?share_path=");
-	PercentEncodeString(ResourceBuilder, SharePath);
-	if (!Alias.IsEmpty())
-	{
-		ResourceBuilder.Append("&alias=");
-		PercentEncodeString(ResourceBuilder, Alias);
-	}
-	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::Unknown, "PUT");
-	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
-	if (Result.IsOk())
-	{
-		FMemoryView TextView(Result.ValueOrDie().GetView());
-		return FString::ConstructFromPtrSize(reinterpret_cast<const ANSICHAR*>(TextView.GetData()), TextView.GetSize());
-	}
-	return Result.Status();
-}
-
 void FStorageServerConnection::PackageStoreRequest(TFunctionRef<void(FPackageStoreEntryResource&&)> Callback)
 {
 	TAnsiStringBuilder<256> ResourceBuilder;
@@ -925,7 +821,7 @@ void FStorageServerConnection::GetDefaultCacheConfiguration(FCacheConfiguration&
 	OutConfiguration.bEnable = bPlatformSupportsCaching && bPlatformEnablesCachingByDefault;
 
 	// always check it first to ensure we disable cache if cmd arg is provided
-	if ((FCString::Strstr(CmdLine, TEXT("-ZenDisableCache")) != nullptr) || UE::IsUsingZenPakFileStreaming())
+	if ((FCString::Strstr(CmdLine, TEXT("-ZenDisableCache")) != nullptr))
 	{
 		OutConfiguration.bEnable = false;
 	}

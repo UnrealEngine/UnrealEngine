@@ -914,114 +914,9 @@ TUniquePtr<FArchive> FStorageServerPlatformFile::TryFindProjectStoreMarkerFile(I
 	return nullptr;
 }
 
-static FAnsiString FindWorkspaceSharePath(const FString& WorkspaceSharePath, const FStorageServerConnection::Workspaces& Workspaces)
-{
-	const bool IsRelative = FPaths::IsRelative(WorkspaceSharePath);
-	for (const auto& Workspace : Workspaces.Workspaces)
-	{
-		if (!Workspace.Root.IsEmpty())
-		{
-			FString WorkspaceRoot = Workspace.Root;
-			FPaths::NormalizeDirectoryName(WorkspaceRoot);
-			for (const auto& Share : Workspace.Shares)
-			{
-				FString SharePath(Share.Path);
-				FPaths::NormalizeDirectoryName(SharePath);
-				if (FPaths::IsSamePath(IsRelative ? SharePath : FPaths::Combine(WorkspaceRoot, SharePath), WorkspaceSharePath))
-				{
-					TAnsiStringBuilder<256> SharePathBuilder;
-					SharePathBuilder.Append("/ws/");
-					SharePathBuilder.Append(Workspace.Id);
-					SharePathBuilder.Append("/");
-					SharePathBuilder.Append(Share.Id);
-					return SharePathBuilder.ToString();
-				}
-			}
-		}
-	}
-	return {};
-}
-
-static FString GetAsSubPath(const FString& WorkspaceRootPath, const FString& WorkspaceSharePath)
-{
-	FString TestRoot = FPaths::GetPath(WorkspaceSharePath);
-	while (TestRoot.Len() >= WorkspaceRootPath.Len())
-	{
-		if (FPaths::IsSamePath(TestRoot, WorkspaceRootPath))
-		{
-			return WorkspaceSharePath.Mid(TestRoot.Len() + 1);
-		}
-		TestRoot = FPaths::GetPath(TestRoot);
-	}
-	return {};
-}
-
-static FAnsiString CreateWorkspaceShare(FStorageServerConnection& QueryConnection, const FString& WorkspaceSharePath, const FStorageServerConnection::Workspaces& Workspaces)
-{
-	const bool IsRelative = FPaths::IsRelative(WorkspaceSharePath);
-	for (const auto& Workspace : Workspaces.Workspaces)
-	{
-		if (Workspace.AllowShareCreationFromHttp)
-		{
-			FString WorkspaceRoot = Workspace.Root;
-			FPaths::NormalizeDirectoryName(WorkspaceRoot);
-			if (!Workspace.Root.IsEmpty())
-			{
-				FString SharePath = IsRelative ? WorkspaceSharePath : GetAsSubPath(WorkspaceRoot, WorkspaceSharePath);
-				FPaths::NormalizeDirectoryName(SharePath);
-				if (!SharePath.IsEmpty())
-				{
-					TIoStatusOr<FString> CreateResult = QueryConnection.CreateShare(Workspace.Id, SharePath, "");
-					if (CreateResult.IsOk())
-					{
-						TAnsiStringBuilder<256> SharePathBuilder;
-						SharePathBuilder.Append("/ws/");
-						SharePathBuilder.Append(Workspace.Id);
-						SharePathBuilder.Append("/");
-						SharePathBuilder.Append(CreateResult.ValueOrDie());
-						return SharePathBuilder.ToString();
-					}
-				}
-			}
-		}
-	}
-	return {};
-}
-
 FAnsiString FStorageServerPlatformFile::MakeBaseURI()
 {
 	TAnsiStringBuilder<256> BaseURIBuilder;
-	if (UE::IsUsingZenPakFileStreaming() && !WorkspaceSharePath.IsEmpty())
-	{
-		FPaths::NormalizeDirectoryName(WorkspaceSharePath);
-		FStorageServerConnection QueryConnection;
-		if (QueryConnection.Initialize(HostAddrs, HostPort, "/ws"))
-		{
-			TIoStatusOr<FStorageServerConnection::Workspaces> WorkspacesResponse = QueryConnection.GetWorkspaces();
-			if (WorkspacesResponse.IsOk())
-			{
-				const FStorageServerConnection::Workspaces& Workspaces = WorkspacesResponse.ValueOrDie();
-
-				if (FAnsiString ExistingShareURI = FindWorkspaceSharePath(WorkspaceSharePath, Workspaces); !ExistingShareURI.IsEmpty())
-				{
-					return ExistingShareURI;
-				}
-				if (FAnsiString NewShareURI = CreateWorkspaceShare(QueryConnection, WorkspaceSharePath, Workspaces); !NewShareURI.IsEmpty())
-				{
-					return NewShareURI;
-				}
-				UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to to resolve or create workspace share path '%s' from %s"), *WorkspaceSharePath, *FString(QueryConnection.GetHostAddr()));
-			}
-			else
-			{
-				UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to get list of workspaces from %s. Status: %s"), *FString(QueryConnection.GetHostAddr()), *WorkspacesResponse.Status().ToString());
-			}
-		}
-		else
-		{
-			UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to connect to %s to get list of workspace shares"), *FString(QueryConnection.GetHostAddr()));
-		}
-	}
 	if (!BaseURI.IsEmpty())
 	{
 		BaseURIBuilder.Append(BaseURI);
@@ -1059,8 +954,6 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 	if (FParse::Param(FCommandLine::Get(), TEXT("SkipZenStore")))
 		return false;
 
-	bool bPreferFileSystem = false;
-
 #if WITH_COTF
 	UE::Cook::ICookOnTheFlyModule& CookOnTheFlyModule = FModuleManager::LoadModuleChecked<UE::Cook::ICookOnTheFlyModule>(TEXT("CookOnTheFly"));
 	TSharedPtr<UE::Cook::ICookOnTheFlyServerConnection> DefaultConnection = CookOnTheFlyModule.GetDefaultServerConnection();
@@ -1082,13 +975,6 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 			if (ProjectStoreObject->TryGetObjectField(TEXT("zenserver"), ZenServerObjectPtr) && (ZenServerObjectPtr != nullptr))
 			{
 				const TSharedPtr<FJsonObject>& ZenServerObject = *ZenServerObjectPtr;
-
-				FString FilesystemOperatingMode;
-				if (ZenServerObject->TryGetStringField(TEXT("operatingmode"), FilesystemOperatingMode) && (FilesystemOperatingMode == "Filesystem"))
-				{
-					bPreferFileSystem = true;
-				}
-
 #if PLATFORM_DESKTOP || PLATFORM_ANDROID
 				FString HostName;
 				if (ZenServerObject->TryGetStringField(TEXT("hostname"), HostName) && !HostName.IsEmpty())
@@ -1112,7 +998,7 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 									// As this is the fastest connection when on USB-C, set this as the first to test
 									// TODO: what about when using USB2?? Should we detect device type?
 									HostAddrs.Insert(MacHostName + TEXT(".local"), 0);
-
+								
 									// Some macs drop the ".local", so try that as well, but as a last resort
 									HostAddrs.Add(MacHostName);
 								}
@@ -1153,13 +1039,7 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 	{
 		UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using connection settings from command line: -ZenStorePort='%d'"), HostPort);
 	}
-
-	if (!bPreferFileSystem || UE::IsUsingZenPakFileStreaming())
-	{
-		return HostAddrs.Num() > 0;
-	}
-
-	return false;
+	return HostAddrs.Num() > 0;
 }
 
 bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
@@ -1213,10 +1093,6 @@ bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* C
 					{
 						BaseURI.Empty();
 					}
-					if (!ZenServerObject->TryGetStringField(TEXT("workspacesharepath"), WorkspaceSharePath))
-					{
-						WorkspaceSharePath.Empty();
-					}
 					UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from ue.projectstore: ServerProject='%s' and ServerPlatform='%s'"), *ServerProject, *ServerPlatform);
 				}
 
@@ -1246,10 +1122,6 @@ bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* C
 		if (FParse::Value(CmdLine, TEXT("-ZenStoreBaseURI="), BaseURI))
 		{
 			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from command line: -ZenStoreBaseURI='%s'"), *BaseURI);
-		}
-		if (FParse::Value(CmdLine, TEXT("-ZenWorkspaceSharePath="), WorkspaceSharePath))
-		{
-			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from command line: -ZenWorkspaceSharePath='%s'"), *WorkspaceSharePath);
 		}
 
 		if (UE::IsUsingZenPakFileStreaming())
