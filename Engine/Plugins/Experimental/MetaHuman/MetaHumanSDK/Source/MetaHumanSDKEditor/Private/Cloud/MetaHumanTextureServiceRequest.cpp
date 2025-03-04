@@ -119,6 +119,10 @@ namespace UE::MetaHuman
 		// submit requests for a subset of the maps (for now)
 		const TArray<ESynthesisedTextureType, TInlineAllocator<5>> TextureTypesToRequest =
 		{
+			ESynthesisedTextureType::Basecolor,
+			ESynthesisedTextureType::Basecolor_Animated_CM1,
+			ESynthesisedTextureType::Basecolor_Animated_CM2,
+			ESynthesisedTextureType::Basecolor_Animated_CM3,
 			ESynthesisedTextureType::Normal,
 			ESynthesisedTextureType::Normal_Animated_WM1,
 			ESynthesisedTextureType::Normal_Animated_WM2,
@@ -147,6 +151,11 @@ namespace UE::MetaHuman
 				Request->MapType = Type;
 				switch (Type)
 				{
+				case ESynthesisedTextureType::Basecolor_Animated_CM1:
+				case ESynthesisedTextureType::Basecolor_Animated_CM2:
+				case ESynthesisedTextureType::Basecolor_Animated_CM3:
+					Request->MapId = static_cast<int32>(Type);
+					break;
 				case ESynthesisedTextureType::Normal_Animated_WM1:
 				case ESynthesisedTextureType::Normal_Animated_WM2:
 				case ESynthesisedTextureType::Normal_Animated_WM3:
@@ -187,6 +196,9 @@ namespace UE::MetaHuman
 			RequestUrl += "normal";
 			break;
 		case ESynthesisedTextureType::Basecolor:
+		case ESynthesisedTextureType::Basecolor_Animated_CM1:
+		case ESynthesisedTextureType::Basecolor_Animated_CM2:
+		case ESynthesisedTextureType::Basecolor_Animated_CM3:
 			RequestUrl += "albedo";
 			break;
 		default:
