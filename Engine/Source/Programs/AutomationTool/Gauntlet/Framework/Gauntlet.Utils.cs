@@ -825,20 +825,36 @@ namespace Gauntlet
 
 		public static class InterfaceHelpers
 		{
-
-			public static IEnumerable<InterfaceType> FindImplementations<InterfaceType>(bool bIncludeCompiledScripts = false)
+			public static IEnumerable<Type> FindTypes<InterfaceType>(bool bIncludeCompiledScripts = false, bool bConcreteTypesOnly = false)
 				where InterfaceType : class
 			{
-				HashSet<Type> AllTypes = new HashSet<Type>(Assembly.GetExecutingAssembly().GetTypes().Where(T => typeof(InterfaceType).IsAssignableFrom(T)));
+				HashSet<Type> AllTypes = new HashSet<Type>(Assembly.GetExecutingAssembly().GetTypes().Where(Type => typeof(InterfaceType).IsAssignableFrom(Type)));
+				if (bConcreteTypesOnly)
+				{
+					AllTypes = AllTypes.Where(Type => !Type.IsAbstract && !Type.IsInterface).ToHashSet();
+				}
 
 				if (bIncludeCompiledScripts)
 				{
 					foreach (Assembly Assembly in ScriptManager.AllScriptAssemblies)
 					{
-						List<Type> AssemblyTypes = Assembly.GetTypes().Where(T => typeof(InterfaceType).IsAssignableFrom(T)).ToList();
+						HashSet<Type> AssemblyTypes = new HashSet<Type>(Assembly.GetTypes().Where(T => typeof(InterfaceType).IsAssignableFrom(T)));
+						if (bConcreteTypesOnly)
+						{
+							AssemblyTypes = AllTypes.Where(Type => !Type.IsAbstract && !Type.IsInterface).ToHashSet();
+						}
+
 						AllTypes.UnionWith(AssemblyTypes);
 					}
 				}
+
+				return AllTypes;
+			}
+
+			public static IEnumerable<InterfaceType> FindImplementations<InterfaceType>(bool bIncludeCompiledScripts = false)
+				where InterfaceType : class
+			{
+				HashSet<Type> AllTypes = FindTypes<InterfaceType>(bIncludeCompiledScripts).ToHashSet();
 
 				List<InterfaceType> ConstructedTypes = new List<InterfaceType>();
 
