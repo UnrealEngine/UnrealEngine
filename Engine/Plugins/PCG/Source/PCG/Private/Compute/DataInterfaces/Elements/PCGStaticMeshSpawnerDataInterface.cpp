@@ -425,7 +425,11 @@ void UPCGStaticMeshSpawnerDataProvider::Reset()
 	SelectedMeshAttributeId = INDEX_NONE;
 	StringKeyToInstanceCount.Empty();
 	AnalysisDataIndex = INDEX_NONE;
+	bPrimitiveDescriptorsCreated = false;
+	PrimitiveDescriptors.Empty();
+	CustomFloatCount = 0;
 	bPrimitivesSetUp = false;
+	NumPrimitivesSetup = 0;
 
 	Super::Reset();
 }
