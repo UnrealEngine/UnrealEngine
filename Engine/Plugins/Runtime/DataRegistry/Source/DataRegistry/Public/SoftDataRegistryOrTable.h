@@ -12,7 +12,7 @@
 /** 
  * Defines a DataRegistry or a DataTable with a common interface to both
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FSoftDataRegistryOrTable
 {
 	GENERATED_BODY()
