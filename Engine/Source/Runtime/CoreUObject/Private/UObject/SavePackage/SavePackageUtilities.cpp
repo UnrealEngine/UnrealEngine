@@ -11,7 +11,9 @@
 #include "Cooker/CookEvents.h"
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
+#include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "IO/IoHash.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/CommandLine.h"
@@ -2405,6 +2407,19 @@ void SaveWorldLevelInfo(UPackage* InOuter, FLinkerSave* Linker, FStructuredArchi
 		Linker->Summary.WorldTileInfoDataOffset = (int32)Linker->Tell();
 		Record << SA_VALUE(TEXT("WorldLevelInfo"), *WorldTileInfo);
 	}
+}
+
+bool TryHashFile(FStringView Filename, FIoHash& OutHash, int64 Offset, int64 Size)
+{
+	FBlake3 Builder;
+	if (!TryHashFile(Filename, Builder, Offset, Size))
+	{
+		OutHash = FIoHash::Zero;
+		return false;
+	}
+
+	OutHash = FIoHash(Builder.Finalize());
+	return true;
 }
 
 } // end namespace UE::SavePackageUtilities

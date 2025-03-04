@@ -5,6 +5,7 @@
 #include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
+#include "HAL/PlatformMath.h"
 #include "Memory/MemoryView.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/ByteSwap.h"
@@ -12,10 +13,13 @@
 #include "Misc/Paths.h"
 #include "Math/IntRect.h"
 #include "Misc/OutputDeviceFile.h"
+#include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/ProfilingHelpers.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/SecureHash.h"
 #include "HAL/FileManagerGeneric.h"
+#include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 
 #define LOCTEXT_NAMESPACE "FileHelper"
 
@@ -89,6 +93,47 @@ bool FFileHelper::LoadFileToArray(TArray64<uint8>& Result, const TCHAR* Filename
 	bool bSuccess = Reader->Close();
 	delete Reader;
 	return bSuccess;
+}
+
+bool FFileHelper::LoadFileInBlocks(FStringView Filename, TFunctionRef<void(FMemoryView)> BlockVisitor,
+	int64 Offset, int64 Size, uint32 Flags, int64 BlockSize)
+{
+	TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*WriteToString<256>(Filename), Flags));
+	if (!FileReader)
+	{
+		return false;
+	}
+
+	const int64 DiskSize = FileReader->TotalSize();;
+	Offset = FMath::Clamp(Offset, (int64)0, DiskSize);
+	int64 RemainingLength = DiskSize - Offset;
+	RemainingLength = Size < 0 ? RemainingLength : FMath::Min(Size, RemainingLength);
+
+	if (RemainingLength > 0)
+	{
+		if (Offset > 0)
+		{
+			FileReader->Seek(Offset);
+		}
+
+		constexpr int64 DefaultMaxBufferSize = 1024 * 1024;
+		const int64 MaxBufferSize = BlockSize <= 0 ? DefaultMaxBufferSize : BlockSize;
+		int64 BufferSize = FMath::Min(MaxBufferSize, RemainingLength);
+		TUniquePtr<uint8[]> Buffer(new uint8[BufferSize]);
+		while (RemainingLength > 0)
+		{
+			int64 ReadLength = FMath::Min(RemainingLength, BufferSize);
+			FileReader->Serialize(Buffer.Get(), ReadLength);
+			RemainingLength -= ReadLength;
+			BlockVisitor(FMemoryView(Buffer.Get(), ReadLength));
+		}
+		if (FileReader->IsError())
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 /**

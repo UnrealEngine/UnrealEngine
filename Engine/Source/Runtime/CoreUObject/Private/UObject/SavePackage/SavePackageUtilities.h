@@ -7,6 +7,8 @@
 #include "Containers/Set.h"
 #include "Containers/StringFwd.h"
 #include "HAL/ThreadSingleton.h"
+#include "Memory/MemoryView.h"
+#include "Misc/FileHelper.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/ArchiveObjectCrc32.h"
 #include "Serialization/ArchiveStackTrace.h"
@@ -28,6 +30,7 @@ class FSavePackageContext;
 class IPackageWriter;
 class ITargetPlatform;
 enum class ESavePackageResult;
+struct FIoHash;
 
 // Save Time trace
 #if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
@@ -364,6 +367,10 @@ void WriteToFile(const FString& Filename, const uint8* InDataPtr, int64 InDataSi
 void AsyncWriteFile(FLargeMemoryPtr Data, const int64 DataSize, const TCHAR* Filename, EAsyncWriteOptions Options, TArrayView<const FFileRegion> InFileRegions);
 void AsyncWriteFile(EAsyncWriteOptions Options, FSavePackageOutputFile& File);
 
+template <typename HashBuilderType>
+bool TryHashFile(FStringView Filename, HashBuilderType& Builder, int64 Offset = 0, int64 Size = -1);
+bool TryHashFile(FStringView Filename, FIoHash& OutHash, int64 Offset = 0, int64 Size = -1);
+
 void GetCDOSubobjects(UObject* CDO, TArray<UObject*>& Subobjects);
 
 enum class EEditorOnlyObjectFlags
@@ -414,3 +421,23 @@ struct FSavePackageStats
 	static void MergeStats(const TMap<FName, FArchiveDiffStats>& ToMerge);
 };
 #endif
+
+
+///////////////////////////////////////////////////////
+// Inline implementations
+///////////////////////////////////////////////////////
+
+
+namespace UE::SavePackageUtilities
+{
+
+template <typename HashBuilderType>
+bool TryHashFile(FStringView Filename, HashBuilderType& Builder, int64 Offset, int64 Size)
+{
+	return FFileHelper::LoadFileInBlocks(Filename, [&Builder](FMemoryView Block)
+		{
+			Builder.Update(Block);
+		}, Offset, Size);
+}
+
+}

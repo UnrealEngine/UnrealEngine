@@ -13,6 +13,7 @@
 #include "HAL/PlatformCrt.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
+#include "Memory/MemoryFwd.h"
 #include "Misc/EnumClassFlags.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -77,6 +78,30 @@ struct FFileHelper
 	*/
 	static CORE_API bool LoadFileToArray( TArray64<uint8>& Result, const TCHAR* Filename, uint32 Flags = 0 );
 
+	/**
+	 * Load a binary file a block at a time into a buffer and call the visitor each time the buffer is populated
+	 * with a new block. This uses less memory and has higher cache coherency than loading the entire file into
+	 * a block of bytes, and is more performant than reading the file a byte at a time. Useful for e.g. hashing or
+	 * parsing.
+	 * 
+	 * @param Filename The file to read
+	 * @param BlockVisitor Function called repeatedly with each sequential block.
+	 *        Size of the input might change for performance and should not be assumed. Possibly the entire file will
+	 *        be passed in a single block. If LoadFileInBlocks returns true, the sum of sizes in each call to
+	 *        BlockVisitor equals the size of the requested range of the the file on disk. If the requested range
+	 *        has size 0, LoadFileInBlocks will return true and the BlockVisitor will not be called.
+	 * @param Offset Start of the range of bytes to read from the file. If less than zero or larger than filesize,
+	 *        it will be silently clamped to the [0,FileSize] range. This may result in LoadFileInBlocks returning true
+	 *        but using an empty range and not calling BlockVisitor.
+	 * @param Length of the range of bytes to read from the file. If less than zero, all bytes between Offset and end
+	 *        of file are read. If larger than the size of the range between Offset and end of file, it will be
+	 *        silently shortened to the size of the range.
+	 * @param Flags Flags to pass to IFileManager::CreateFileReader
+	 * @param BlockSize Size of the internally-allocated buffer to read bytes into and pass to each call to
+	 *        BlockVisitor. Sizes <= 0 use the default-selected block size for the current platform.
+	 */
+	static CORE_API bool LoadFileInBlocks(FStringView Filename, TFunctionRef<void(FMemoryView)> BlockVisitor,
+		int64 Offset = 0, int64 Size = -1, uint32 Flags = 0, int64 BlockSize = 0);
 	/**
 	 * Loads a text file from an FArchive to an FString. Supports all combination of ANSI/Unicode files and platforms.
 	 *
