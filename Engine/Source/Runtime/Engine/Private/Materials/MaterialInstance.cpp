@@ -3065,6 +3065,7 @@ void UMaterialInstance::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebug
 			{
 				for (const FMaterialResourceForCooking& CookResource : Iter.Value())
 				{
+					OutDebugInfo << "Resource for platform " << LexToString(CookResource.Platform) << ", IsCachingShaders=" << (CookResource.Resource->IsCachingShaders() ? "true" : "false") << "\n";
 					bAnyResources = true;
 					CookResource.Resource->AppendCompileStateDebugInfo(OutDebugInfo);
 				}
