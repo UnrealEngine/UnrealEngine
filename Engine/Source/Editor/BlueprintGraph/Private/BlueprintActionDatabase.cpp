@@ -1566,7 +1566,7 @@ void FBlueprintActionDatabase::RefreshClassActions(UClass* const Class)
 		}
 
 		FBlueprintActionDatabaseRegistrar Registrar(ActionRegistry, UnloadedActionRegistry, ActionPrimingQueue);
-		Cast<UBlueprint>(Class->GetDefaultObject(false))->GetTypeActions(Registrar);
+		Cast<UBlueprint>(Class->ClassDefaultObject)->GetTypeActions(Registrar);
 	}
 	else
 	{

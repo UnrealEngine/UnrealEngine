@@ -648,7 +648,7 @@ const UObject* DiffUtils::GetCDO(const UBlueprint* ForBlueprint)
 		return NULL;
 	}
 
-	return ForBlueprint->GeneratedClass->GetDefaultObject(false);
+	return ForBlueprint->GeneratedClass->ClassDefaultObject;
 }
 
 void DiffUtils::CompareUnrelatedStructs(const UStruct* StructA, const void* A, const UStruct* StructB, const void* B,

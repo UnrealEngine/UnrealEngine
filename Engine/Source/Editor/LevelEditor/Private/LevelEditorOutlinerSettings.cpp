@@ -225,14 +225,14 @@ void FLevelEditorOutlinerSettings::CreateDefaultFilters()
 			// Get the underlying class from the Actor belonging to this item
 			const bool bIsClass = Item->AssetData.GetClass() == UClass::StaticClass();
 			const bool bIsActor = bIsClass ? CastChecked<UClass>(Item->AssetData.GetAsset())->IsChildOf(AActor::StaticClass()) : false;
-			const AActor* DefaultActor = nullptr;
+			AActor* DefaultActor = nullptr;
 			if (Item->Factory != nullptr)
 			{
 				DefaultActor = Item->Factory->GetDefaultActor(Item->AssetData);
 			}
 			else if (bIsActor)
 			{
-				DefaultActor = CastChecked<AActor>(CastChecked<UClass>(Item->AssetData.GetAsset())->GetDefaultObject(false));
+				DefaultActor = CastChecked<AActor>(CastChecked<UClass>(Item->AssetData.GetAsset())->ClassDefaultObject);
 			
 			}
 			if (!DefaultActor)

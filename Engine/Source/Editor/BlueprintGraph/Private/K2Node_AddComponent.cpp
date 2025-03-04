@@ -119,7 +119,7 @@ void UK2Node_AddComponent::AllocatePinsForExposedVariables()
 	const UClass* ComponentClass = GetSpawnedType();
 	if (ComponentClass != nullptr)
 	{
-		const UObject* ClassDefaultObject = ComponentClass->GetDefaultObject(false);
+		const UObject* ClassDefaultObject = ComponentClass->ClassDefaultObject;
 
 		for (TFieldIterator<FProperty> PropertyIt(ComponentClass, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
 		{
@@ -261,9 +261,9 @@ void UK2Node_AddComponent::ValidateNodeDuringCompilation(FCompilerResultsLog& Me
 					MessageLog.Error(*FText::Format(NSLOCTEXT("KismetCompiler", "AddSelfComponent_Error", "@@ cannot add a '{ChildActorClass}' component in the construction script (could cause infinite recursion)."), Args).ToString(), this);
 				}
 			}
-			else if (ChildActorClass != nullptr && ChildActorClass->GetDefaultObject(false))
+			else if (ChildActorClass != nullptr && ChildActorClass->ClassDefaultObject)
 			{
-				AActor const* ChildActor = Cast<AActor>(ChildActorClass->GetDefaultObject(false));
+				AActor const* ChildActor = Cast<AActor>(ChildActorClass->ClassDefaultObject);
 				check(ChildActor != nullptr);
 				USceneComponent* RootComponent = ChildActor->GetRootComponent();
 

@@ -723,7 +723,7 @@ void FAssetRenameManager::FindCDOReferences(const TArrayView<FAssetRenameDataWit
 	for (TObjectIterator<UClass> ClassDefaultObjectIt; ClassDefaultObjectIt; ++ClassDefaultObjectIt)
 	{
 		UClass* Cls = (*ClassDefaultObjectIt);
-		UObject* CDO = Cls->GetDefaultObject(false);
+		UObject* CDO = Cls->ClassDefaultObject;
 
 		if (!CDO || !CDO->HasAllFlags(RF_ClassDefaultObject) || !IsValidChecked(CDO) || Cls->ClassGeneratedBy != nullptr)
 		{

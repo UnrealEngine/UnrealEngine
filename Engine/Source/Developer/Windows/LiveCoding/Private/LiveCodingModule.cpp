@@ -871,14 +871,14 @@ void FLiveCodingModule::AttemptSyncLivePatching()
 				// where the reinstanced crashes recreating the default object probably due to a mismatch between then
 				// new constructor being invoked and the blueprint data associated with the old class.  With LC, the
 				// old constructor has been replaced.
-				static UObject* DummyDefaultObject = UObject::StaticClass()->GetDefaultObject(false);
+				static UObject* DummyDefaultObject = UObject::StaticClass()->ClassDefaultObject;
 				for (TObjectIterator<UClass> It; It; ++It)
 				{
 					UClass* Class = *It;
 					if (Class->GetName().StartsWith(TEXT("LIVECODING_")) ||
 						Class->GetName().StartsWith(TEXT("REINST_")))
 					{
-						Class->SetDefaultObject(DummyDefaultObject);
+						Class->ClassDefaultObject = DummyDefaultObject;
 					}
 				}
 			}

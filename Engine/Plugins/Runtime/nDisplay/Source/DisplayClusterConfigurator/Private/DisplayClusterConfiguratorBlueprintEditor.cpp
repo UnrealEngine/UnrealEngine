@@ -517,7 +517,7 @@ ADisplayClusterRootActor* FDisplayClusterConfiguratorBlueprintEditor::GetDefault
 	{
 		if (Blueprint->GeneratedClass)
 		{
-			return Cast<ADisplayClusterRootActor>(Blueprint->GeneratedClass->GetDefaultObject(false));
+			return Cast<ADisplayClusterRootActor>(Blueprint->GeneratedClass->ClassDefaultObject);
 		}
 	}
 

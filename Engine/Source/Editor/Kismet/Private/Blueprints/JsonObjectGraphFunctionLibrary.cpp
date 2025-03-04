@@ -126,7 +126,7 @@ void UJsonObjectGraphFunctionLibrary::WriteBlueprintClassToTempFile(const UBluep
 		return;
 	}
 
-	if (!BPGC->GetDefaultObject(false))
+	if (!BPGC->ClassDefaultObject)
 	{
 		UE_LOG(LogBlueprint, Warning, TEXT("Attempted to serialize class with no CDO: %s"), *BPGC->GetPathName());
 		return;
@@ -134,7 +134,7 @@ void UJsonObjectGraphFunctionLibrary::WriteBlueprintClassToTempFile(const UBluep
 
 	// When writing a class we should always exclude editor only data:
 	Options.Flags |= EJsonStringifyFlags::FilterEditorOnlyData;
-	FUtf8String Result = UE::JsonObjectGraph::Stringify({ BPGC, BPGC->GetDefaultObject(false) }, Options);
+	FUtf8String Result = UE::JsonObjectGraph::Stringify({ BPGC, BPGC->ClassDefaultObject }, Options);
 	FString Filename = UE::Private::GetIntermediateAssetName(BP->GetPackage(), *Label);
 	TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateDebugFileWriter(*Filename));
 	FileArchive->Serialize((void*)Result.GetCharArray().GetData(), Result.GetCharArray().Num() - 1);

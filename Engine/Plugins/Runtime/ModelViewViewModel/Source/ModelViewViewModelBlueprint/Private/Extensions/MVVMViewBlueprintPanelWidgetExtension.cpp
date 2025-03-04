@@ -133,7 +133,7 @@ void UMVVMBlueprintViewExtension_PanelWidget::Precompile(UE::MVVM::Compiler::IMV
 				}
 				WidgetPathHandle = FieldPathResult.StealValue();
 
-				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryWidgetClass->GetDefaultObject(false)))
+				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryWidgetClass->ClassDefaultObject))
 				{
 					if (const UMVVMBlueprintView* EntryBPView = GetEntryWidgetBlueprintView(EntryUserWidget))
 					{
@@ -209,7 +209,7 @@ void UMVVMBlueprintViewExtension_PanelWidget::Compile(UE::MVVM::Compiler::IMVVMB
 
 				// Check that we have a valid entry view and valid entry viewmodel
 				// Otherwise, no runtime extension will be created.
-				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryWidgetClass->GetDefaultObject(false)))
+				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryWidgetClass->ClassDefaultObject))
 				{
 					if (const UMVVMBlueprintView* EntryBPView = GetEntryWidgetBlueprintView(EntryUserWidget))
 					{

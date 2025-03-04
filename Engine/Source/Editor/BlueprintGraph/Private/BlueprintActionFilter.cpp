@@ -1222,7 +1222,7 @@ static bool BlueprintActionFilterImpl::IsIncompatibleWithGraphType(FBlueprintAct
 	
 	if (UClass const* NodeClass = BlueprintAction.GetNodeClass())
 	{
-		if (UEdGraphNode const* NodeCDO = CastChecked<UEdGraphNode>(NodeClass->GetDefaultObject(false)))
+		if (UEdGraphNode const* NodeCDO = CastChecked<UEdGraphNode>(NodeClass->ClassDefaultObject))
 		{
 			for (UEdGraph* Graph : FilterContext.Graphs)
 			{
@@ -1355,7 +1355,7 @@ static bool BlueprintActionFilterImpl::IsSchemaIncompatible(FBlueprintActionFilt
 	FBlueprintActionContext const& FilterContext = Filter.Context;
 
 	UClass const* NodeClass = BlueprintAction.GetNodeClass();
-	UEdGraphNode const* NodeCDO = CastChecked<UEdGraphNode>(NodeClass->GetDefaultObject(false));
+	UEdGraphNode const* NodeCDO = CastChecked<UEdGraphNode>(NodeClass->ClassDefaultObject);
 	checkSlow(NodeCDO != nullptr);
 
 

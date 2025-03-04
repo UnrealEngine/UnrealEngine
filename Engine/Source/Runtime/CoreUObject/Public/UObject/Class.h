@@ -2957,7 +2957,6 @@ public:
 	friend class FRestoreClassInfo;
 	friend class FBlueprintEditorUtils;
 	friend class FBlueprintCompileReinstancer;
-	friend struct FBlueprintCompilationManagerImpl;
 
 	typedef void		(*ClassConstructorType)				(const FObjectInitializer&);
 	typedef UObject*	(*ClassVTableHelperCtorCallerType)	(FVTableHelper& Helper);
@@ -3069,7 +3068,6 @@ public:
 #endif
 
 	/** The class default object; used for delta serialization and object initialization */
-	UE_DEPRECATED(5.6, "ClassDefaultObject will be made private in the next release. For general purpose access to the CDO consider using the global GetDefault<>() or GetMutableDefault<>() functions.")
 	TObjectPtr<UObject> ClassDefaultObject;
 
 protected:
@@ -3462,9 +3460,7 @@ public:
 	/** Returns amount of memory used by default object */
 	int32 GetDefaultsCount()
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return ClassDefaultObject != nullptr ? GetPropertiesSize() : 0;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -3474,37 +3470,12 @@ public:
 	 */
 	UObject* GetDefaultObject(bool bCreateIfNeeded = true) const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (ClassDefaultObject == nullptr && bCreateIfNeeded)
 		{
 			InternalCreateDefaultObjectWrapper();
 		}
 
 		return ClassDefaultObject;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	/**
-	 * Sets the default object of the class
-	 * @param	InClassDefaultObject new class default object or null
-	 */
-	void SetDefaultObject(UObject* InClassDefaultObject)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ClassDefaultObject = InClassDefaultObject;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	/**
-	 * Checks if the class default object is valid (not null and its address is a properly aligned pointer)
-	 * @param	AlignmentCheck address alignment to check
-	 * @return	true if the CDO is valid
-	 */
-	FORCEINLINE bool CheckDefaultObjectIsValidLowLevelFast(const int32 AlignmentCheck) const
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return ClassDefaultObject != nullptr && ((UPTRINT)ObjectPtr_Private::Friend::NoAccessTrackingGet(ClassDefaultObject) & AlignmentCheck) == 0;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**

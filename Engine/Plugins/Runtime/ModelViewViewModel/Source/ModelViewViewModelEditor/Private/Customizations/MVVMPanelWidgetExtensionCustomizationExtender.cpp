@@ -356,7 +356,7 @@ void FMVVMPanelWidgetExtensionCustomizationExtender::HandleEntryClassChanged(boo
 	// Update other values that depend on the entry class (only if the cached value actually changed)
 	if (bEntryClassChanged)
 	{
-		if (const UUserWidget* EntryCDO = EntryClass ? GetDefault<UUserWidget>(EntryClass) : nullptr)
+		if (UUserWidget* EntryCDO = EntryClass ? Cast<UUserWidget>(EntryClass->ClassDefaultObject) : nullptr)
 		{
 			EntryWidgetBlueprint = Cast<UWidgetBlueprint>(EntryCDO->GetClass()->ClassGeneratedBy);
 		}
@@ -391,7 +391,7 @@ FText FMVVMPanelWidgetExtensionCustomizationExtender::OnGetSelectedViewModel() c
 		{
 			if (UMVVMBlueprintViewExtension_PanelWidget* PanelWidgetExtension = GetPanelWidgetExtension())
 			{
-				if (const UUserWidget* EntryUserWidget = GetDefault<UUserWidget>(EntryClass))
+				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryClass->ClassDefaultObject))
 				{
 					if (const UWidgetBlueprint* EntryBlueprint = Cast<UWidgetBlueprint>(EntryUserWidget->GetClass()->ClassGeneratedBy))
 					{

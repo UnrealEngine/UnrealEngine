@@ -281,7 +281,7 @@ bool FRCPanelWidgetRegistry::IsNDisplayObject(UObject* InObject, const FString& 
 		if (Actor != nullptr)
 		{
 			UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(Actor->GetClass());
-			if (BlueprintClass && BlueprintClass->GetDefaultObject(false))
+			if (BlueprintClass && BlueprintClass->ClassDefaultObject)
 			{
 				static constexpr TCHAR ConfigurationDataName[] = TEXT("DisplayClusterConfigurationData");
 				const FString ObjectClassName = InObject->GetClass()->GetName();

@@ -422,7 +422,7 @@ namespace UE
 		{
 			if (const UObject* BlueprintGeneratedObject = GetBlueprintGeneratedObject(InObject))
 			{
-				const bool bIsArchetype = BlueprintGeneratedObject->GetClass()->GetDefaultObject(false) == BlueprintGeneratedObject;
+				const bool bIsArchetype = BlueprintGeneratedObject->GetClass()->ClassDefaultObject == BlueprintGeneratedObject;
 				if (!bEnableIDOsForBlueprintArchetypes && bIsArchetype)
 				{
 					return false;

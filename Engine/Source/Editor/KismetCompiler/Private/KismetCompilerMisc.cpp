@@ -189,8 +189,8 @@ static bool DoesTypeNotMatchProperty(UEdGraphPin* SourcePin, const FEdGraphPinTy
 			ObjectType->HasAnyFlags(RF_Transient) &&
 			ObjectType->HasAnyClassFlags(CLASS_NewerVersionExists) &&
 			!ObjectType->IsRooted() && 
-			ObjectType->GetDefaultObject(false) &&
-			!ObjectType->GetDefaultObject(false)->IsRooted())
+			ObjectType->ClassDefaultObject &&
+			!ObjectType->ClassDefaultObject->IsRooted())
 		{
 			MessageLog.Error(*LOCTEXT("InvalidClassForPin_Error", "Class for pin @@ is invalid! It has likely been deleted.").ToString(), SourcePin);
 		}
@@ -507,12 +507,12 @@ void FKismetCompilerUtilities::ConsignToOblivion(UClass* OldClass, bool bForceNo
 		TSharedPtr<FBlueprintCompileReinstancer> CTOResinstancer = FBlueprintCompileReinstancer::Create(OldClass);
 
 		UPackage* OwnerPackage = OldClass->GetPackage();
-		if (UObject* OldClassDefaultObject = OldClass->GetDefaultObject(false))
+		if( OldClass->ClassDefaultObject )
 		{
 			// rename to a temp name, move into transient package
-			OldClassDefaultObject->ClearFlags(RF_Public);
-			OldClassDefaultObject->SetFlags(RF_Transient);
-			OldClassDefaultObject->RemoveFromRoot(); // make sure no longer in root set
+			OldClass->ClassDefaultObject->ClearFlags(RF_Public);
+			OldClass->ClassDefaultObject->SetFlags(RF_Transient);
+			OldClass->ClassDefaultObject->RemoveFromRoot(); // make sure no longer in root set
 		}
 		
 		OldClass->SetMetaData(FBlueprintMetadata::MD_IsBlueprintBase, TEXT("false"));
@@ -816,9 +816,9 @@ UEdGraphPin* FKismetCompilerUtilities::GenerateAssignmentNodes(class FKismetComp
 
 					if (!FBlueprintCompilationManager::GetDefaultValue(ForClass, Property, DefaultValueAsString))
 					{
-						if (ForClass->GetDefaultObject(false))
+						if (ForClass->ClassDefaultObject)
 						{
-							FBlueprintEditorUtils::PropertyValueToString(Property, (uint8*)ForClass->GetDefaultObject(false), DefaultValueAsString);
+							FBlueprintEditorUtils::PropertyValueToString(Property, (uint8*)ForClass->ClassDefaultObject.Get(), DefaultValueAsString);
 						}
 					}
 

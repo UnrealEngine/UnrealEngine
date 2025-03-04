@@ -183,7 +183,7 @@ FThumbnailRenderingInfo* UThumbnailManager::GetRenderingInfo(UObject* Object)
 		{
 			if (Blueprint->GeneratedClass != nullptr)
 			{
-				UObject* ClassCDO = Blueprint->GeneratedClass->GetDefaultObject(false);
+				UObject* ClassCDO = Blueprint->GeneratedClass->ClassDefaultObject;
 				RenderInfo = FindThumbnailRendererForClass(ClassCDO, Blueprint->GeneratedClass);
 				if (RenderInfo != nullptr)
 				{

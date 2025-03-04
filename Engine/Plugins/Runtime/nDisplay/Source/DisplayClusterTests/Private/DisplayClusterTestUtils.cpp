@@ -164,10 +164,10 @@ namespace DisplayClusterTestUtils
 		Asset->RemoveFromRoot();
 
 		UBlueprint* BlueprintObject = Cast<UBlueprint>(Asset);
-		if (BlueprintObject && BlueprintObject->GeneratedClass && BlueprintObject->GeneratedClass->GetDefaultObject(false))
+		if (BlueprintObject && BlueprintObject->GeneratedClass && BlueprintObject->GeneratedClass->ClassDefaultObject)
 		{
 			TArray<UObject*> InstancesToDelete;
-			BlueprintObject->GeneratedClass->GetDefaultObject(false)->GetArchetypeInstances( InstancesToDelete );
+			BlueprintObject->GeneratedClass->ClassDefaultObject->GetArchetypeInstances( InstancesToDelete );
 			
 			for (TArray<UObject*>::TConstIterator InstanceItr( InstancesToDelete ); InstanceItr; ++InstanceItr)
 			{

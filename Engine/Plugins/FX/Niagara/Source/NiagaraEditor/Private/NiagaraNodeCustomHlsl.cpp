@@ -289,7 +289,7 @@ bool UNiagaraNodeCustomHlsl::CallsImpureDataInterfaceFunctions() const
 		FNiagaraTypeDefinition NiagaraType = UEdGraphSchema_Niagara::PinToTypeDefinition(InputPin, ENiagaraStructConversion::Simulation);
 		if (NiagaraType.IsDataInterface())
 		{
-			if (UNiagaraDataInterface* DataInterfaceClass = CastChecked<UNiagaraDataInterface>(NiagaraType.GetClass()->GetDefaultObject(false)))
+			if (UNiagaraDataInterface* DataInterfaceClass = CastChecked<UNiagaraDataInterface>(NiagaraType.GetClass()->ClassDefaultObject))
 			{
 				TArray<FNiagaraFunctionSignature> FunctionSignatures;
 				DataInterfaceClass->GetFunctionSignatures(FunctionSignatures);

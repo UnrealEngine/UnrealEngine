@@ -4784,7 +4784,6 @@ void UClass::GetDefaultObjectSubobjects(TArray<UObject*>& OutDefaultSubobjects)
  */
 void UClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UClass* This = CastChecked<UClass>(InThis);
 	for (FImplementedInterface& Inter : This->Interfaces)
 	{
@@ -4821,7 +4820,6 @@ void UClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 	}
 	
 	Super::AddReferencedObjects( This, Collector );
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 /**
@@ -4881,9 +4879,7 @@ public:
 #if WITH_EDITORONLY_DATA
 		Target->ClassGeneratedBy = GeneratedBy;
 #endif
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Target->ClassDefaultObject = DefaultObject;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Target->ClassFlags |= Flags;
 		Target->ClassCastFlags |= CastFlags;
 		Target->ClassConstructor = Constructor;
@@ -4910,7 +4906,6 @@ FRestoreForUObjectOverwrite* UClass::GetRestoreForUObjectOverwrite()
 **/
 UObject* UClass::CreateDefaultObject()
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if ( ClassDefaultObject == NULL )
 	{
 		ensureMsgf(!bLayoutChanging, TEXT("Class named %s creating its CDO while changing its layout"), *GetName());
@@ -4991,7 +4986,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		}
 	}
 	return ClassDefaultObject;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 class FFeedbackContextImportDefaults final : public FFeedbackContext
@@ -5059,13 +5053,11 @@ bool UClass::Rename( const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags 
 {
 	bool bSuccess = Super::Rename( InName, NewOuter, Flags );
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// If we have a default object, rename that to the same package as the class, and rename so it still matches the class name (Default__ClassName)
 	if(bSuccess && (ClassDefaultObject != NULL))
 	{
 		ClassDefaultObject->Rename(*GetDefaultObjectName().ToString(), NewOuter, Flags);
 	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Now actually rename the class
 	return bSuccess;
@@ -5074,13 +5066,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UClass::TagSubobjects(EObjectFlags NewFlags)
 {
 	Super::TagSubobjects(NewFlags);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 	if (ClassDefaultObject && !ClassDefaultObject->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS) && !ClassDefaultObject->IsRooted())
 	{
 		ClassDefaultObject->SetFlags(NewFlags);
 		ClassDefaultObject->TagSubobjects(NewFlags);
 	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 /**
@@ -5204,9 +5195,7 @@ void UClass::FinishDestroy()
 	NetFields.Empty();
 	ClassReps.Empty();
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ClassDefaultObject = nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	CleanupSparseClassData();
 	SparseClassDataStruct = nullptr;
@@ -5650,9 +5639,7 @@ void UClass::SetSuperStruct(UStruct* NewSuperStruct)
 
 bool UClass::IsStructTrashed() const
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return Children == nullptr && ChildProperties == nullptr && ClassDefaultObject == nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITORONLY_DATA
@@ -5795,8 +5782,6 @@ void UClass::SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data, 
 
 void UClass::Serialize( FArchive& Ar )
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 	if ( Ar.IsLoading() || (Ar.IsModifyingWeakAndStrongReferences() && !Ar.IsSaving()) )
 	{
 		// Rehash since SuperStruct will be serialized in UStruct::Serialize
@@ -6068,7 +6053,6 @@ void UClass::Serialize( FArchive& Ar )
 			}
 		}
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UClass::ImplementsInterface( const class UClass* SomeInterface ) const
@@ -6234,9 +6218,7 @@ void UClass::PurgeClass(bool bRecompilingOnLoad)
 	}
 #endif
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ClassDefaultObject = nullptr;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	Interfaces.Empty();
 	NativeFunctionLookupTable.Empty();
@@ -6371,9 +6353,7 @@ UClass::UClass(const FObjectInitializer& ObjectInitializer)
 ,	ClassGeneratedBy(nullptr)
 ,	PropertiesPendingDestruction(nullptr)
 #endif
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ,	ClassDefaultObject(nullptr)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	SparseClassData(nullptr)
 ,	SparseClassDataStruct(nullptr)
 {
@@ -6398,9 +6378,7 @@ UClass::UClass(const FObjectInitializer& ObjectInitializer, UClass* InBaseClass)
 ,	ClassGeneratedBy(nullptr)
 ,	PropertiesPendingDestruction(nullptr)
 #endif
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ,	ClassDefaultObject(nullptr)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	SparseClassData(nullptr)
 ,	SparseClassDataStruct(nullptr)
 {
@@ -6461,9 +6439,7 @@ UClass::UClass
 #endif
 ,	ClassConfigName			()
 ,	NetFields				()
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ,	ClassDefaultObject		( nullptr )
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	SparseClassData			( nullptr )
 ,	SparseClassDataStruct	( nullptr )
 {
@@ -7257,12 +7233,11 @@ bool UClass::CanCreateInstanceDataObject() const
 IMPLEMENT_CORE_INTRINSIC_CLASS(UClass, UStruct,
 	{
 		Class->CppClassStaticFunctions = UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(UClass);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 		UE::GC::DeclareIntrinsicMembers(Class, {	UE_GC_MEMBER(UClass, ClassDefaultObject),
 													UE_GC_MEMBER(UClass, ClassWithin), 
 													UE_GC_MEMBER(UClass, NetFields),
 													UCLASS_EDITOR_GC_MEMBERS} );
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 );
 

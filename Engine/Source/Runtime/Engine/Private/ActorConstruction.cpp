@@ -188,7 +188,7 @@ void AActor::DestroyConstructedComponents()
 				if (Component->CreationMethod == EComponentCreationMethod::Native && Component->HasAnyFlags(RF_DefaultSubObject))
 				{
 					UObject* ComponentArchetype = Component->GetArchetype();
-					if (ComponentArchetype == ComponentArchetype->GetClass()->GetDefaultObject(false))
+					if (ComponentArchetype == ComponentArchetype->GetClass()->ClassDefaultObject)
 					{
 						bDestroyComponent = true;
 					}

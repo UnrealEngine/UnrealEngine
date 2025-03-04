@@ -100,7 +100,7 @@ void FKismet2CompilerModule::RefreshVariables(UBlueprint* Blueprint)
 
 	if(MissingVariables.Num() != 0)
 	{
-		UObject* OldCDO = Blueprint->GeneratedClass->GetDefaultObject(false);
+		UObject* OldCDO = Blueprint->GeneratedClass->ClassDefaultObject;
 		auto Reinstancer = FBlueprintCompileReinstancer::Create(*Blueprint->GeneratedClass);
 		ensure(OldCDO->GetClass() != *Blueprint->GeneratedClass);
 		// move old cdo aside:
@@ -108,7 +108,7 @@ void FKismet2CompilerModule::RefreshVariables(UBlueprint* Blueprint)
 		{
 			OldCDO->Rename(NULL, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 		}
-		Blueprint->GeneratedClass->SetDefaultObject(nullptr);
+		Blueprint->GeneratedClass->ClassDefaultObject = nullptr;
 
 		// add missing properties:
 		for( int32 MissingVarIndex : MissingVariables)
@@ -137,7 +137,7 @@ void FKismet2CompilerModule::RefreshVariables(UBlueprint* Blueprint)
 		// cpfuo:
 		UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;
 		Params.bNotifyObjectReplacement = true;
-		UEngine::CopyPropertiesForUnrelatedObjects(OldCDO, Blueprint->GeneratedClass->GetDefaultObject(false), Params);
+		UEngine::CopyPropertiesForUnrelatedObjects(OldCDO, Blueprint->GeneratedClass->ClassDefaultObject, Params);
 	}
 }
 

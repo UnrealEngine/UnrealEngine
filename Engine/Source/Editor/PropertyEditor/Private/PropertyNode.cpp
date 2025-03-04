@@ -4011,10 +4011,10 @@ void FPropertyNode::PropagatePropertyChange( UObject* ModifiedObject, const TCHA
 			GetDerivedClasses(Object->GetClass(), Children);
 			for (UClass* ChildClass : Children)
 			{
-				if (ChildClass->GetDefaultObject(false) &&
+				if (ChildClass->ClassDefaultObject &&
 					!ChildClass->GetPackage()->HasAnyFlags(RF_Transient))
 				{
-					ArchetypeInstances.Add(ChildClass->GetDefaultObject(false));
+					ArchetypeInstances.Add(ChildClass->ClassDefaultObject);
 				}
 			}
 		}

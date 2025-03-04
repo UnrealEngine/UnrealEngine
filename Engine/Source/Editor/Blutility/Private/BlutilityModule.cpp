@@ -238,7 +238,7 @@ public:
 			{
 				if (NativeParent->IsChildOf(AActor::StaticClass()))
 				{
-					if(const AActor* NativeCDO = Cast<AActor>(NativeParent->GetDefaultObject(false)))
+					if(const AActor* NativeCDO = Cast<AActor>(NativeParent->ClassDefaultObject))
 					{
 						return !NativeCDO->IsEditorOnlyLoadedInPIE();
 					}

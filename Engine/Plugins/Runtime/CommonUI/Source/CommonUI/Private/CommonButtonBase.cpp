@@ -63,7 +63,7 @@ UCommonTextStyle* UCommonButtonStyle::GetNormalTextStyle() const
 {
 	if (NormalTextStyle)
 	{
-		if (UCommonTextStyle* TextStyle = Cast<UCommonTextStyle>(NormalTextStyle->GetDefaultObject(false)))
+		if (UCommonTextStyle* TextStyle = Cast<UCommonTextStyle>(NormalTextStyle->ClassDefaultObject))
 		{
 			return TextStyle;
 		}
@@ -75,7 +75,7 @@ UCommonTextStyle* UCommonButtonStyle::GetNormalHoveredTextStyle() const
 {
 	if (NormalHoveredTextStyle)
 	{
-		if (UCommonTextStyle* TextStyle = Cast<UCommonTextStyle>(NormalHoveredTextStyle->GetDefaultObject(false)))
+		if (UCommonTextStyle* TextStyle = Cast<UCommonTextStyle>(NormalHoveredTextStyle->ClassDefaultObject))
 		{
 			return TextStyle;
 		}
@@ -87,7 +87,7 @@ UCommonTextStyle* UCommonButtonStyle::GetSelectedTextStyle() const
 {
 	if (SelectedTextStyle)
 	{
-		if (UCommonTextStyle* TextStyle = Cast<UCommonTextStyle>(SelectedTextStyle->GetDefaultObject(false)))
+		if (UCommonTextStyle* TextStyle = Cast<UCommonTextStyle>(SelectedTextStyle->ClassDefaultObject))
 		{
 			return TextStyle;
 		}
@@ -99,7 +99,7 @@ UCommonTextStyle* UCommonButtonStyle::GetSelectedHoveredTextStyle() const
 {
 	if (SelectedHoveredTextStyle)
 	{
-		if (UCommonTextStyle* TextStyle = Cast<UCommonTextStyle>(SelectedHoveredTextStyle->GetDefaultObject(false)))
+		if (UCommonTextStyle* TextStyle = Cast<UCommonTextStyle>(SelectedHoveredTextStyle->ClassDefaultObject))
 		{
 			return TextStyle;
 		}
@@ -111,7 +111,7 @@ UCommonTextStyle* UCommonButtonStyle::GetDisabledTextStyle() const
 {
 	if (DisabledTextStyle)
 	{
-		if (UCommonTextStyle* TextStyle = Cast<UCommonTextStyle>(DisabledTextStyle->GetDefaultObject(false)))
+		if (UCommonTextStyle* TextStyle = Cast<UCommonTextStyle>(DisabledTextStyle->ClassDefaultObject))
 		{
 			return TextStyle;
 		}
@@ -1115,7 +1115,7 @@ const UCommonButtonStyle* UCommonButtonBase::GetStyleCDO() const
 {
 	if (Style)
 	{
-		if (const UCommonButtonStyle* CommonButtonStyle = Cast<UCommonButtonStyle>(Style->GetDefaultObject(false)))
+		if (const UCommonButtonStyle* CommonButtonStyle = Cast<UCommonButtonStyle>(Style->ClassDefaultObject))
 		{
 			return CommonButtonStyle;
 		}

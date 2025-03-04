@@ -422,7 +422,7 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
     return false;
 	}
 	// These should all be non-NULL (except CDO-alignment check which should be 0)
-	if (Class == nullptr || !Class->CheckDefaultObjectIsValidLowLevelFast(AlignmentCheck))
+	if (Class == nullptr || Class->ClassDefaultObject == nullptr || ((UPTRINT)ObjectPtr_Private::Friend::NoAccessTrackingGet(Class->ClassDefaultObject) & AlignmentCheck) != 0)
 	{
 #if WITH_LIVE_CODING
 		// When live coding is re-instancing blueprint generated classes, we have to clear out the default object so it can get 

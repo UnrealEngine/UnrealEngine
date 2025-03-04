@@ -60,7 +60,7 @@ void UBlueprint::ConformNativeComponents()
 {
 	if (UClass* const BlueprintClass = GeneratedClass)
 	{
-		if (AActor* BlueprintCDO = Cast<AActor>(BlueprintClass->GetDefaultObject(false)))
+		if (AActor* BlueprintCDO = Cast<AActor>(BlueprintClass->ClassDefaultObject))
 		{
 			TInlineComponentArray<UActorComponent*> OldNativeComponents;
 			// collect the native components that this blueprint was serialized out 
@@ -68,7 +68,7 @@ void UBlueprint::ConformNativeComponents()
 			BlueprintCDO->GetComponents(OldNativeComponents);
 
 			UClass* const NativeSuperClass = FBlueprintEditorUtils::FindFirstNativeClass(BlueprintClass);
-			AActor* NativeCDO = CastChecked<AActor>(NativeSuperClass->GetDefaultObject(false));
+			AActor* NativeCDO = CastChecked<AActor>(NativeSuperClass->ClassDefaultObject);
 			// collect the more up to date native components (directly from the 
 			// native super-class)
 			TInlineComponentArray<UActorComponent*> NewNativeComponents;
@@ -637,10 +637,10 @@ UClass* UBlueprint::RegenerateClass(UClass* ClassToRegenerate, UObject* Previous
 
 	UClass* GeneratedClassResolved = GeneratedClass;
 
-	if (ensure(GeneratedClassResolved->GetDefaultObject(false)))
+	if (ensure(GeneratedClassResolved->ClassDefaultObject ))
 	{
 		UBlueprint::ForceLoadMembers(GeneratedClassResolved);
-		UBlueprint::ForceLoadMembers(GeneratedClassResolved->GetDefaultObject(false));
+		UBlueprint::ForceLoadMembers(GeneratedClassResolved->ClassDefaultObject);
 	}
 	UBlueprint::ForceLoadMembers(this);
 
@@ -1165,7 +1165,7 @@ FPrimaryAssetId UBlueprint::GetPrimaryAssetId() const
 {
 	// Forward to our Class, which will forward to CDO if needed
 	// We use Generated instead of Skeleton because the CDO data is more accurate on Generated
-	if (GeneratedClass && GeneratedClass->GetDefaultObject(false))
+	if (GeneratedClass && GeneratedClass->ClassDefaultObject)
 	{
 		return GeneratedClass->GetPrimaryAssetId();
 	}

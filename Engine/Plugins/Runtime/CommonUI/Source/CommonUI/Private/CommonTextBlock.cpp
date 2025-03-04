@@ -130,7 +130,7 @@ void UCommonTextBlock::PostLoad()
 		UCommonUIEditorSettings& Settings = ICommonUIModule::GetEditorSettings();
 		Settings.ConditionalPostLoad();
 		TSubclassOf<UCommonTextStyle> DefaultStyle = Settings.GetTemplateTextStyle();
-		UCommonTextStyle* DefaultStyleCDO = DefaultStyle ? Cast<UCommonTextStyle>(DefaultStyle->GetDefaultObject(false)) : nullptr;
+		UCommonTextStyle* DefaultStyleCDO = DefaultStyle ? Cast<UCommonTextStyle>(DefaultStyle->ClassDefaultObject) : nullptr;
 		if (DefaultStyleCDO)
 		{
 			DefaultStyleCDO->ConditionalPostLoad();
@@ -615,12 +615,12 @@ TSharedRef<SWidget> UCommonTextBlock::RebuildWidget()
 
 const UCommonTextStyle* UCommonTextBlock::GetStyleCDO() const
 {
-	return Style ? Cast<UCommonTextStyle>(Style->GetDefaultObject(false)) : nullptr;
+	return Style ? Cast<UCommonTextStyle>(Style->ClassDefaultObject) : nullptr;
 }
 
 const UCommonTextScrollStyle* UCommonTextBlock::GetScrollStyleCDO() const
 {
-	return ScrollStyle ? Cast<UCommonTextScrollStyle>(ScrollStyle->GetDefaultObject(false)) : nullptr;
+	return ScrollStyle ? Cast<UCommonTextScrollStyle>(ScrollStyle->ClassDefaultObject) : nullptr;
 }
 
 void UCommonTextBlock::ApplyFontSizeMultiplier() const

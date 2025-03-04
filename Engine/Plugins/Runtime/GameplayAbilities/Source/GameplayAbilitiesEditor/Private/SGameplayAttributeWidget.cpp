@@ -388,7 +388,7 @@ void SGameplayAttributeWidget::OnCopyAttribute(FProperty* AttributeProperty)
 
 	if (Attribute.IsValid())
 	{
-		if (const TObjectPtr<UObject> OwnerObject = Attribute.GetAttributeSetClass()->GetDefaultObject(false))
+		if (const TObjectPtr<UObject> OwnerObject = Attribute.GetAttributeSetClass()->ClassDefaultObject)
 		{
 			FString ExportedString;
 

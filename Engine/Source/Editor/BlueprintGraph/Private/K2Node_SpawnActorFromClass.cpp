@@ -393,7 +393,7 @@ void UK2Node_SpawnActorFromClass::FixupScaleMethodPin()
 	        const UEnum* const ScaleMethodEnum = StaticEnum<ESpawnActorScaleMethod>();
             if (const UClass* Class = Cast<UClass>(ClassPin->DefaultObject))
             {
-            	if (const AActor* ActorCDO = Cast<AActor>(Class->GetDefaultObject(false)))
+            	if (const AActor* ActorCDO = Cast<AActor>(Class->ClassDefaultObject))
                 {
                     if (const USceneComponent* Root = ActorCDO->GetRootComponent()) // native root component
                     {

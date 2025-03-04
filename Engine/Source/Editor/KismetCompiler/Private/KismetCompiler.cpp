@@ -655,7 +655,7 @@ void FKismetCompilerContext::CleanAndSanitizeClass(UBlueprintGeneratedClass* Cla
 	TransientClass->ClassFlags |= CLASS_CompiledFromBlueprint|CLASS_NewerVersionExists;
 
 	SetNewClass( ClassToClean );
-	InOldCDO = ClassToClean->GetDefaultObject(false); // we don't need to create the CDO at this point
+	InOldCDO = ClassToClean->ClassDefaultObject; // we don't need to create the CDO at this point
 	
 	const ERenameFlags RenFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
 
@@ -5263,7 +5263,7 @@ void FKismetCompilerContext::CompileFunctions(EInternalCompilerFlags InternalFla
 
 
 	check(NewClass->PropertiesSize >= UObject::StaticClass()->PropertiesSize);
-	check(NewClass->GetDefaultObject(false) != NULL);
+	check(NewClass->ClassDefaultObject != NULL);
 
 	PostCompileDiagnostics();
 
@@ -5439,23 +5439,23 @@ void FKismetCompilerContext::PostCDOCompiled(const UObject::FPostCDOCompiledCont
 	}
 
 	// Conform any sparse class data now that the CDO is ready
-	NewClass->ConformSparseClassData(NewClass->GetDefaultObject(false));
+	NewClass->ConformSparseClassData(NewClass->ClassDefaultObject);
 
 	// Notify the CDO that it has finished compiling
-	NewClass->GetDefaultObject(false)->PostCDOCompiled(Context);
+	NewClass->ClassDefaultObject->PostCDOCompiled(Context);
 	if (!Context.bIsSkeletonOnly)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		NewClass->GetDefaultObject(false)->PostCDOCompiled();
+		NewClass->ClassDefaultObject->PostCDOCompiled();
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		
 		for (const TFunction<void(const UObject::FPostCDOCompiledContext&, UObject*)>& Step : PostCDOCompileSteps)
 		{
-			Step(Context, NewClass->GetDefaultObject(false));
+			Step(Context, NewClass->ClassDefaultObject);
 		}
 	}
 	
-	FCoreUObjectDelegates::OnObjectPostCDOCompiled.Broadcast(NewClass->GetDefaultObject(false), Context);
+	FCoreUObjectDelegates::OnObjectPostCDOCompiled.Broadcast(NewClass->ClassDefaultObject, Context);
 
 	// Allow children to customize PostCDOCompile:
 	OnPostCDOCompiled(Context);
