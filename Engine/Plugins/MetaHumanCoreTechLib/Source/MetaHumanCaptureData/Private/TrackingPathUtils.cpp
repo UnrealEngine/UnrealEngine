@@ -46,9 +46,66 @@ bool FTrackingPathUtils::GetTrackingFilePathAndInfo(const FString& InFullSequenc
 
 FString FTrackingPathUtils::ExpandFilePathFormat(const FString& InFilePathFormat, int32 InFrameNumber)
 {
-	static_assert(sizeof(TCHAR) == 2); // Ensure TCHAR is the 16-bit wchar_t type expected by swprintf
+	// The function will expand a limited set of format specifiers, specifically %d or %i with
+	// optional 0 character padding, eg %i, %04i, %d, %5d. The function used to use sprintf
+	// but that caused cross platform compile issues. While only a very limited set of sprintf
+	// format specifiers are supported, they are whats needed for the use case here of
+	// specifying an image sequence.
 
-	TCHAR Buffer[512];
-	swprintf(Buffer, sizeof(Buffer) / sizeof(TCHAR), *InFilePathFormat, InFrameNumber);
-	return Buffer;
+	const int32 Percent = InFilePathFormat.Find("%");
+	if (Percent == INDEX_NONE)
+	{
+		return InFilePathFormat;
+	}
+
+	int32 Decimal = 0;
+	const int32 DecimalD = InFilePathFormat.Find("d", ESearchCase::IgnoreCase, ESearchDir::FromStart, Percent);
+	const int32 DecimalI = InFilePathFormat.Find("i", ESearchCase::IgnoreCase, ESearchDir::FromStart, Percent);
+
+	if (DecimalD == INDEX_NONE && DecimalI == INDEX_NONE)
+	{
+		return InFilePathFormat;
+	}
+	else if (DecimalD == INDEX_NONE)
+	{
+		Decimal = DecimalI;
+	}
+	else if (DecimalI == INDEX_NONE)
+	{
+		Decimal = DecimalD;
+	}
+	else
+	{
+		Decimal = FMath::Min(DecimalD, DecimalI);
+	}
+
+	int32 Padding = 0;
+	if (Decimal - Percent > 1)
+	{
+		const FString PaddingString = InFilePathFormat.Mid(Percent + 1, Decimal - (Percent + 1));
+
+		if (!PaddingString.IsNumeric())
+		{
+			return InFilePathFormat;
+		}
+
+		Padding = FCString::Atoi(*PaddingString);
+
+		if (Padding < 0 || Padding > 50) // apply sensible limits for padding
+		{
+			return InFilePathFormat;
+		}
+	}
+
+	FString FrameNumber = FString::Printf(TEXT("%d"), InFrameNumber);
+	while (FrameNumber.Len() < Padding)
+	{
+		FrameNumber = TEXT("0") + FrameNumber;
+	}
+
+	FString Filename = InFilePathFormat.Left(Percent);
+	Filename += FrameNumber;
+	Filename += InFilePathFormat.Mid(Decimal + 1);
+
+	return Filename;
 }
