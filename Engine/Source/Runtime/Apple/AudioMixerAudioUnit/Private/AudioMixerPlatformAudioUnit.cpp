@@ -464,6 +464,11 @@ namespace Audio
 		if (SuspendCounter > 0)
 		{
 			FPlatformAtomics::InterlockedDecrement(&SuspendCounter);
+			
+			if (bIsUsingNullDevice)
+			{
+				StopRunningNullDevice();
+			}
             
             if (AudioUnitGraph != NULL)
             {
