@@ -29,6 +29,7 @@
 #include "Nodes/InterchangeSourceNode.h"
 #include "PropertyEditorModule.h"
 #include "SInterchangeGraphInspectorWindow.h"
+#include "SInterchangeTranslatorSettingsDialog.h"
 #include "SPrimaryButton.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StyleColors.h"
@@ -236,136 +237,47 @@ FReply SInterchangePipelineConfigurationDialog::OnEditTranslatorSettings()
 	{
 		return FReply::Handled();
 	}
-	UInterchangeTranslatorSettings* TranslatorSettingsCDO = TranslatorSettings->GetClass()->GetDefaultObject<UInterchangeTranslatorSettings>();
-	UInterchangeTranslatorSettings* OriginalTranslatorSettings = DuplicateObject<UInterchangeTranslatorSettings>(TranslatorSettings, GetTransientPackage());
 
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.bAllowSearch = true;
-	DetailsViewArgs.bShowPropertyMatrixButton = false;
-	DetailsViewArgs.bShowSectionSelector = false;
-	DetailsViewArgs.bAllowMultipleTopLevelObjects = false;
-	DetailsViewArgs.bShowModifiedPropertiesOption = false;
-	DetailsViewArgs.bShowKeyablePropertiesOption = false;
-	DetailsViewArgs.bShowAnimatedPropertiesOption = false;
-	DetailsViewArgs.bShowHiddenPropertiesWhilePlayingOption = false;
-	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-	TSharedRef<IDetailsView> TranslatorSettingsDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-
-	bool bIsSettingsModified = false;
-	TranslatorSettingsDetailsView->OnFinishedChangingProperties().AddLambda([&bIsSettingsModified](const FPropertyChangedEvent& PropertyChangedEvent)
-		{
-			bIsSettingsModified = true;
-		});
-	TranslatorSettingsDetailsView->SetObject(TranslatorSettings);
-
-	TSharedRef<SCustomDialog> OptionsDialog =
-		SNew(SCustomDialog)
-		.Title(LOCTEXT("OptionsDialogTitle", "Translator Settings"))
+	TSharedRef<SInterchangeTranslatorSettingsDialog> OptionsDialog =
+		SNew(SInterchangeTranslatorSettingsDialog)
 		.WindowArguments(SWindow::FArguments()
-			.IsTopmostWindow(true)
-			.MinWidth(400)
-			.MaxHeight(800)
-			.SizingRule(ESizingRule::Autosized))
-		.HAlignContent(HAlign_Fill)
-		.VAlignContent(VAlign_Fill)
-		.HAlignIcon(HAlign_Left)
-		.VAlignIcon(VAlign_Top)
-		.UseScrollBox(true)
-		.RootPadding(FMargin(16.f, 16.f))
-		.ButtonAreaPadding(FMargin(0.f, 16.f, 0.f, 0.f))
-		.Content()
-		[
-			SNew(SBorder)
-			.Padding(FMargin(0.f, 4.f, 0.f, 0.f))
-			.BorderImage(FAppStyle::GetBrush("ToolPanel.DarkGroupBorder"))
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Fill)
-				.FillHeight(1.0)
-				[
-					TranslatorSettingsDetailsView
-				]
-			]
-			
-		]
-		.AutoCloseOnButtonPress(false)
-		.BeforeButtons()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.Padding(0.f, 0.f)
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.Text(LOCTEXT("DialogButtonResetToDefault", "Reset to Default"))
-				.OnClicked_Lambda([this, &bIsSettingsModified, &TranslatorSettingsCDO, &OriginalTranslatorSettings]()
-					{
-						if (TranslatorSettingsCDO)
-						{
-							//Save the CDO settings
-							TranslatorSettingsCDO->SaveSettings();
-							//load the CDO settings
-							TranslatorSettings->LoadSettings();
-							bIsSettingsModified = true;
-						}
-						return FReply::Handled();
-					})
-			]
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			[
-				SNullWidget::NullWidget
-			]
-		]
-		.Buttons(
+			.IsTopmostWindow(false)
+			.MinWidth(500)
+			.MinHeight(400)
+			.ClientSize(FVector2f{500, 400})
+			.SizingRule(ESizingRule::UserSized))
+		.TranslatorSettings(TranslatorSettings);
+
+
+	OptionsDialog->GetTranslatorSettingsDialogClosed().BindLambda([this](bool bUserResponse, bool bTranslatorSettingsChanged)
 		{
-			SCustomDialog::FButton(LOCTEXT("DialogButtonOk", "Ok"))
-			.SetOnClicked(FSimpleDelegate::CreateLambda([&OptionsDialog]()
-				{
-					OptionsDialog.Get().RequestDestroyWindow();
-				}))
-			.SetPrimary(true),
-			SCustomDialog::FButton(LOCTEXT("DialogButtonCancel", "Cancel"))
-			.SetOnClicked(FSimpleDelegate::CreateLambda([this, &bIsSettingsModified, &OptionsDialog, &OriginalTranslatorSettings]()
-				{
-					if (OriginalTranslatorSettings)
-					{
-						OriginalTranslatorSettings->SaveSettings();
-					}
-					//Revert the settings to what it was before loading the dialog
-					bIsSettingsModified = false;
-					TranslatorSettings->LoadSettings();
-					OptionsDialog.Get().RequestDestroyWindow();
-				}))
+			if (!bTranslatorSettingsChanged)
+			{
+				return;
+			}
+
+			if (UClass* TranslatorSettingsClass = TranslatorSettings->GetClass())
+			{
+				//Save the config locally before the translation.
+				TranslatorSettings->SaveSettings();
+
+				//Need to Translate the source data
+				FScopedSlowTask Progress(2.f, NSLOCTEXT("SInterchangePipelineConfigurationDialog", "TranslatingSourceFile...", "Translating source file..."));
+				Progress.MakeDialog();
+				Progress.EnterProgressFrame(1.f);
+				//Reset the container
+				BaseNodeContainer->Reset();
+
+				Translator->Translate(*BaseNodeContainer.Get());
+
+				//Refresh the dialog
+				UpdateStack(CurrentStackName);
+
+				Progress.EnterProgressFrame(1.f);
+			}
 		});
 
 	OptionsDialog->ShowModal();
-
-	if (bIsSettingsModified && Translator.IsValid() && TranslatorSettings)
-	{
-		if (UClass* TranslatorSettingsClass = TranslatorSettings->GetClass())
-		{
-			//Save the config locally before the translation.
-			TranslatorSettings->SaveSettings();
-
-			//Need to Translate the source data
-			FScopedSlowTask Progress(2.f, NSLOCTEXT("SInterchangePipelineConfigurationDialog", "TranslatingSourceFile...", "Translating source file..."));
-			Progress.MakeDialog();
-			Progress.EnterProgressFrame(1.f);
-			//Reset the container
-			BaseNodeContainer->Reset();
-
-			Translator->Translate(*BaseNodeContainer.Get());
-
-			//Refresh the dialog
-			UpdateStack(CurrentStackName);
-
-			Progress.EnterProgressFrame(1.f);
-		}
-	}
 
 	return FReply::Handled();
 }
