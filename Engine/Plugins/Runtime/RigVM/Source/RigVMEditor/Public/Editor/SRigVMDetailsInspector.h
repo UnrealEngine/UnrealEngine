@@ -11,6 +11,7 @@
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
 #include "PropertyEditorDelegates.h"
+#include "RigVMBlueprint.h"
 #include "SlateFwd.h"
 #include "Styling/SlateTypes.h"
 #include "Templates/SharedPointer.h"
@@ -118,6 +119,8 @@ public:
 
 	/** returns the list of selected objects */
 	const TArray< TWeakObjectPtr<UObject> >& GetSelectedObjects() const;
+
+	void OnEditorClose(const FRigVMEditorBase* RigVMEditorBase, URigVMBlueprint* RigVMBlueprint);
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;

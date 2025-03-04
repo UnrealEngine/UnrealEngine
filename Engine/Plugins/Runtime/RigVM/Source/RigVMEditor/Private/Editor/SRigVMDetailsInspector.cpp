@@ -127,6 +127,12 @@ const TArray< TWeakObjectPtr<UObject> >& SRigVMDetailsInspector::GetSelectedObje
 	return SelectedObjects;
 }
 
+void SRigVMDetailsInspector::OnEditorClose(const FRigVMEditorBase* RigVMEditorBase, URigVMBlueprint* RigVMBlueprint)
+{
+	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMEdGraph::StaticClass());
+	PropertyView->UnregisterInstancedCustomPropertyLayout(UPropertyWrapper::StaticClass());
+}
+
 void SRigVMDetailsInspector::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(RefreshPropertyObjects);
@@ -228,17 +234,14 @@ void SRigVMDetailsInspector::Construct(const FArguments& InArgs)
 	IsPropertyEditingEnabledDelegate = InArgs._IsPropertyEditingEnabledDelegate;
 	UserOnFinishedChangingProperties = InArgs._OnFinishedChangingProperties;
 
-	TWeakPtr<SRigVMEditorGraphExplorer> GraphExplorer = Editor.IsValid() ? Editor->GetGraphExplorerWidget() : InArgs._GraphExplorerWidget;
-	
-	if( GraphExplorer.IsValid() )
-	{
-		const UClass* BlueprintClass = URigVMBlueprint::StaticClass();
-		FOnGetDetailCustomizationInstance FunctionDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMGraphDetailCustomization::MakeInstance, Editor, BlueprintClass);
-		PropertyView->RegisterInstancedCustomPropertyLayout(URigVMEdGraph::StaticClass(), FunctionDetails);
+	const UClass* BlueprintClass = Editor->GetRigVMBlueprint()->GetClass();
+	FOnGetDetailCustomizationInstance FunctionDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMGraphDetailCustomization::MakeInstance, Editor, BlueprintClass);
+	PropertyView->RegisterInstancedCustomPropertyLayout(URigVMEdGraph::StaticClass(), FunctionDetails);
 
-		FOnGetDetailCustomizationInstance LayoutVariableDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMVariableDetailCustomization::MakeInstance, Editor);
-		PropertyView->RegisterInstancedCustomPropertyLayout(UPropertyWrapper::StaticClass(), LayoutVariableDetails);
-	}
+	FOnGetDetailCustomizationInstance LayoutVariableDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMVariableDetailCustomization::MakeInstance, Editor);
+	PropertyView->RegisterInstancedCustomPropertyLayout(UPropertyWrapper::StaticClass(), LayoutVariableDetails);
+
+	Editor->OnEditorClosed().AddSP(this, &SRigVMDetailsInspector::OnEditorClose);
 
 	// Create the border that all of the content will get stuffed into
 	ChildSlot
@@ -251,10 +254,6 @@ void SRigVMDetailsInspector::Construct(const FArguments& InArgs)
 			SAssignNew( ContextualEditingBorderWidget, SBorder )
 			.Padding(0.0f)
 			.BorderImage( FAppStyle::GetBrush("NoBorder") )
-		]
-		+SVerticalBox::Slot()
-		[
-			SNew(STextBlock).Text(LOCTEXT("RigVMDetailsInspectorTest", "Test"))
 		]
 	];
 
