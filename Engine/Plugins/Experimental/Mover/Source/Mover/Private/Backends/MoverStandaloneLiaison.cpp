@@ -112,8 +112,7 @@ void UMoverStandaloneLiaisonComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	CurrentSimTimeMs = GetWorld()->GetTimeSeconds() * 1000.0;
-	CurrentSimFrame = GFrameCounter;
+	UpdateSimulationTime();
 
 	if (const AActor* OwnerActor = GetOwner())
 	{
@@ -199,6 +198,30 @@ bool UMoverStandaloneLiaisonComponent::GetUseAsyncProduceInput() const
 	return bUseAsyncProduceInput;
 }
 
+void UMoverStandaloneLiaisonComponent::SetEnableProduceInput(bool bEnableInputProduction)
+{
+	ProduceInputTickFunction.SetTickFunctionEnable(bEnableInputProduction);
+	ProduceInputTickFunction.bStartWithTickEnabled = bEnableInputProduction;
+
+	if (HasBegunPlay())
+	{
+		if (!bEnableInputProduction && ProduceInputTickFunction.IsTickFunctionRegistered())
+		{
+			ProduceInputTickFunction.UnRegisterTickFunction();
+		}
+		else if (bEnableInputProduction && !ProduceInputTickFunction.IsTickFunctionRegistered())
+		{
+			const AActor* Owner = GetOwner();
+			ULevel* ComponentLevel = (Owner ? Owner->GetLevel() : ToRawPtr(GetWorld()->PersistentLevel));
+			ProduceInputTickFunction.RegisterTickFunction(ComponentLevel);
+		}
+	}
+}
+
+bool UMoverStandaloneLiaisonComponent::GetEnableProduceInput() const
+{
+	return ProduceInputTickFunction.IsTickFunctionEnabled();
+}
 
 void UMoverStandaloneLiaisonComponent::SetUseAsyncMovementSimulationTick(bool bUseAsyncMovementSim)
 {
@@ -282,12 +305,17 @@ void UMoverStandaloneLiaisonComponent::RegisterComponentTickFunctions(bool bRegi
 }
 
 
-void UMoverStandaloneLiaisonComponent::TickInputProduction(float DeltaSeconds)
+void UMoverStandaloneLiaisonComponent::UpdateSimulationTime()
 {
-	const int32 DeltaTimeMs = DeltaSeconds * 1000.f;
-
 	CurrentSimTimeMs = GetWorld()->GetTimeSeconds() * 1000.0;
 	CurrentSimFrame = GFrameCounter;
+}
+
+void UMoverStandaloneLiaisonComponent::TickInputProduction(float DeltaSeconds)
+{
+	UpdateSimulationTime();
+
+	const int32 DeltaTimeMs = DeltaSeconds * 1000.f;
 
 	FMoverInputCmdContext InputCmd;
 	{
@@ -298,6 +326,12 @@ void UMoverStandaloneLiaisonComponent::TickInputProduction(float DeltaSeconds)
 
 void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds)
 {
+	if (!GetEnableProduceInput())
+	{
+		// If input production is turned off, we need to update current time ourselves
+		UpdateSimulationTime();
+	}
+
 	FMoverTimeStep TimeStep;
 	TimeStep.ServerFrame = CurrentSimFrame;
 	TimeStep.BaseSimTimeMs = CurrentSimTimeMs;

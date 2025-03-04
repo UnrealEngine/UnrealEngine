@@ -120,27 +120,37 @@ public:
 	 * @param TickOrder				What order OtherComponent's should have relative to TickPhase i.e. OtherComponent Before SimulateMovement.
 	 * @param TickPhase				The mover tick phase we want to a dependency with.
 	 */
-	UFUNCTION(BlueprintCallable, Category = Mover, meta = (Keywords = "Tick Dependency"))
+	UFUNCTION(BlueprintCallable, Category = "Ticking", meta = (Keywords = "Tick Dependency"))
 	void AddTickDependency(UActorComponent* OtherComponent, EMoverTickDependencyOrder TickOrder, EMoverTickPhase TickPhase);
 	
-	/** Sets whether this instance's produce input can run on worker threads or not. See @bUseAsyncProduceInput */
-	UFUNCTION(BlueprintCallable, Category = "Async Movement")
+	/** Sets whether this instance's produce input can run on worker threads or not. See @bUseAsyncProduceInput and @SetEnableProduceInput */
+	UFUNCTION(BlueprintCallable, Category = "Ticking")
 	void SetUseAsyncProduceInput(bool bUseAsyncInputProduction);
 
-	UFUNCTION(BlueprintCallable, Category = "Async Movement")
+	UFUNCTION(BlueprintCallable, Category = "Ticking")
 	bool GetUseAsyncProduceInput() const;
+
+	/** Sets whether this instance's produce-input tick will run at all. It may be useful to disable on actors that don't rely on Mover input to move.  */
+	UFUNCTION(BlueprintCallable, Category = "Ticking")
+	void SetEnableProduceInput(bool bEnableInputProduction);
+	
+	/** Whether this instance will have its produce-input tick called. */
+	UFUNCTION(BlueprintCallable, Category = "Ticking")
+	bool GetEnableProduceInput() const;
 	
 	/** Sets whether this instance's movement simulation tick can run on worker threads or not. See @bUseAsyncMovementSimulationTick */
-	UFUNCTION(BlueprintCallable, Category = "Async Movement")
+	UFUNCTION(BlueprintCallable, Category = "Ticking")
 	void SetUseAsyncMovementSimulationTick(bool bUseAsyncMovementSim);
 
-	UFUNCTION(BlueprintCallable, Category = "Async Movement")
+	UFUNCTION(BlueprintCallable, Category = "Ticking")
 	bool GetUseAsyncMovementSimulationTick() const;
 
 protected:
 	void TickInputProduction(float DeltaSeconds);
 	void TickMovementSimulation(float DeltaSeconds);
 	void TickApplySimulationState(float DeltaSeconds);
+
+	void UpdateSimulationTime();
 
 	// Called when controller changes, used to manage ticking dependencies
 	UFUNCTION()
