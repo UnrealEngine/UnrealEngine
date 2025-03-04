@@ -6522,6 +6522,7 @@ void UGeometryCollectionComponent::IncrementSleepTimer(float DeltaTime)
 			FGeometryCollectionDecayContext DecayContext(*PhysicsProxy, DecayFacade);
 
 			const TManagedArray<int32>& OriginalParents = RestCollection->GetGeometryCollection()->Parent;
+			const bool bAutomaticCrumblePartialClusters = RestCollection->bAutomaticCrumblePartialClusters;
 
 			const int32 NumTransforms = OriginalParents.Num();
 			for (int32 TransformIdx = 0; TransformIdx < NumTransforms; ++TransformIdx)
@@ -6534,7 +6535,7 @@ void UGeometryCollectionComponent::IncrementSleepTimer(float DeltaTime)
 					const bool HasDynamicInternalClusterParent = DynamicStateFacade.HasDynamicInternalClusterParent(TransformIdx);
 					if (OriginalParentIdx > INDEX_NONE && HasDynamicInternalClusterParent && RemoveOnSleepFacade.IsRemovalActive(OriginalParentIdx))
 					{
-						const bool UseClusterCrumbling = true; // with sleep removal : internal clusters always crumble - this will change when we merge the removal feature together
+						const bool UseClusterCrumbling = bAutomaticCrumblePartialClusters;
 						const float UpdatedBreakDecay = UE_SMALL_NUMBER; // since we crumble we can only pass a timy number since this will be ignore ( but need to be >0 to ake sure Update Decay works properly )
 						UpdateDecay(TransformIdx, UpdatedBreakDecay, UseClusterCrumbling, HasDynamicInternalClusterParent, DecayContext);
 					}

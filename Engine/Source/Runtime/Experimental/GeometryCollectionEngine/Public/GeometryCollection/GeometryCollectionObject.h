@@ -757,7 +757,11 @@ public:
 	/** Remove particle from simulation and dissolve rendered geometry once sleep threshold has been exceeded. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Removal, meta = (DisplayName = "Remove on Sleep"))
 	bool bRemoveOnMaxSleep;
-	
+
+	/** When using remove on sleep , automatically crumble partial cluster into smaller pieces when possible */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Removal, meta = (EditCondition = "bRemoveOnMaxSleep"))
+	bool bAutomaticCrumblePartialClusters;
+
 	/** How long may the particle sleep before initiating removal (in seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Removal, meta = (DisplayName = "Sleep Min Max", EditCondition="bRemoveOnMaxSleep"))
 	FVector2D MaximumSleepTime;
