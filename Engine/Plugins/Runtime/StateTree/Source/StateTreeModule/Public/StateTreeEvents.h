@@ -193,9 +193,9 @@ struct STATETREEMODULE_API FStateTreeEventQueue
 	 * @param Function a lambda which takes const FStateTreeSharedEvent& Event, and returns EStateTreeLoopEvents.
 	 */
 	template<typename TFunc>
-	void ForEachEvent(TFunc&& Function) const
+	void ForEachEvent(TFunc&& Function)
 	{
-		for (TArray<FStateTreeSharedEvent>::TConstIterator It(SharedEvents); It; ++It)
+		for (TArray<FStateTreeSharedEvent>::TIterator It(SharedEvents); It; ++It)
 		{
 			const EStateTreeLoopEvents Result = Function(*It);
 			if (Result == EStateTreeLoopEvents::Break)

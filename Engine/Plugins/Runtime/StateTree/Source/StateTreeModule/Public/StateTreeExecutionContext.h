@@ -390,12 +390,12 @@ public:
 		{
 			return;
 		}
-		EventQueue->template ForEachEvent(Function);
+		EventQueue->ForEachEvent(Function);
 	}
 
 	/**
 	 * Iterates over all events.
-	 * @param Function a lambda which takes const FStateTreeSharedEvent& Event, and returns EStateTreeLoopEvents.
+	 * @param Function a lambda which takes const FStateTreeEvent& Event, and returns EStateTreeLoopEvents.
 	 * Less preferable than FStateTreeSharedEvent version.
 	 */
 	template<typename TFunc>
@@ -405,7 +405,7 @@ public:
 		{
 			return;
 		}
-		EventQueue->template ForEachEvent([Function](const FStateTreeSharedEvent& Event)
+		EventQueue->ForEachEvent([Function](const FStateTreeSharedEvent& Event)
 		{
 			return Function(*Event);
 		});
