@@ -246,8 +246,10 @@ private:
 
 	void CreateVariableOverrideDetailView();
 	void RefreshVariableOverrideDetailView(const UGeometryCollection* RestCollection);
-	void OverridesDetailsViewFinishedChangingProperties(const FPropertyChangedEvent& InPropertyChangedEvent);
 
+	FReply OnDataflowOverridesUpdateAsset();
+	bool CanDataflowOverridesUpdateAsset() const;
+	bool GetDataflowOverridesUpdateAssetEnabled() const;
 private:
 	TObjectPtr<UFractureModalTool> ActiveTool;
 
@@ -257,6 +259,7 @@ private:
 	FDelegateHandle ProjectSettingsModifiedHandle;
 
 	TSharedPtr<IDetailsView> DetailsView;
+	TSharedPtr<IDetailsView> FractureSettingsDetailsView;
 	TSharedPtr<IStructureDetailsView> OverridesDetailsView;
 	TSharedPtr<IDetailsView> HistogramDetailsView;
 	TSharedPtr<IDetailsView> OutlinerDetailsView;
