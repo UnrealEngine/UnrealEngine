@@ -16868,9 +16868,15 @@ private:
                     EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]()
                         {
                             const CClass* ScopeAsClass = &static_cast<const CClass&>(DataDefAst->_DataMember->_EnclosingScope);
+
                             if (!ScopeAsClass->IsNative())
                             {
                                 AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_NativeMemberOfNonNativeClass);
+                            }
+
+                            if (ScopeAsClass->_Definition->HasAttributeFunctionHack(_Program->_import_as.Get(), *_Program))
+                            {
+                                AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "Data definitions inside classes/structs with the `@import_as` attribute must not be marked as `<native>`. The compiler will instead determine if they are native from introspecting the imported class/struct.");
                             }
                         });
                 }

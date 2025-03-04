@@ -843,8 +843,8 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 				UeClassOrStruct,
 				Entry.Name.Get()->AsStringView(),
 				&Entry.Type.Follow().StaticCast<VType>(),
-				Entry.IsNative() || bHasAttributes,
-				Entry.IsInstanced());
+				Entry.IsInstanced(),
+				Entry.IsNative() || bHasAttributes);
 
 			// If needed update the property flags prior to finalizing the UClass
 			if (!Entry.HasDefaultValueExpression())
