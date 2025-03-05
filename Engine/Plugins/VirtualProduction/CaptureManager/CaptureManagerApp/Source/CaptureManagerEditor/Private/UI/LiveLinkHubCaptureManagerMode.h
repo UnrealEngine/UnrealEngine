@@ -27,7 +27,7 @@ class SDockTab;
 class FLiveLinkHubCaptureManagerMode : public FLiveLinkHubApplicationMode
 {
 public:
-	FLiveLinkHubCaptureManagerMode(TSharedPtr<class FWorkflowCentricApplication> App);
+	FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveLinkHubApplicationBase> App);
 	virtual ~FLiveLinkHubCaptureManagerMode();
 
 	//~ Begin FLiveLinkHubApplicationMode interface
@@ -36,15 +36,8 @@ public:
 		return FSlateIcon(FCaptureManagerTabStyle::Get().GetStyleSetName(), TEXT("CaptureManager.Tabs.CaptureManager"));
 	}
 
-	/** Get widgets that should appear in the status bar. */
 	virtual TArray<TSharedRef<SWidget>> GetStatusBarWidgets_Impl() override;
-
 	//~ End FLiveLinkHubApplicationMode interface
-
-	//~ Begin FApplicationMode interface
-	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
-	//~ End FApplicationMode interace
-
 private:
 
 	static constexpr float ConnectionInvokePeriod = 3.0f;
@@ -67,9 +60,6 @@ private:
 	FDelegateHandle ConnectionChangedHandler;
 
 	TSharedPtr<class FCaptureManagerPanelController> PanelController;
-
-	/** Set of spawnable tabs in the mode */
-	FWorkflowAllowedTabSet TabFactories;
 	
 	std::atomic<bool> bIsConnected = false;
 };

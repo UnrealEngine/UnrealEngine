@@ -8,6 +8,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailsView.h"
 #include "ILiveLinkClient.h"
+#include "LiveLinkHubApplicationBase.h"
 #include "LiveLinkClientPanelViews.h"
 #include "LiveLinkClientPanelToolbar.h"
 #include "LiveLinkHub.h"
@@ -298,7 +299,7 @@ public:
 class FLiveLinkHubCreatorAppMode : public FLiveLinkHubApplicationMode
 {
 public:
-	FLiveLinkHubCreatorAppMode(TSharedPtr<class FWorkflowCentricApplication> App)
+	FLiveLinkHubCreatorAppMode(TSharedPtr<FLiveLinkHubApplicationBase> App)
 		: FLiveLinkHubApplicationMode("CreatorMode", LOCTEXT("CreatorModeLabel", "Creator Mode"), App)
 	{
 
@@ -424,17 +425,6 @@ public:
 			]
 		};
 	}
-
-	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override
-	{
-		if (TSharedPtr<FWorkflowCentricApplication> App = WeakApp.Pin())
-		{
-			// Pushing the tab factories will register the tab spwaners for the current mode.
-			App->PushTabFactories(TabFactories);
-		}
-
-		FApplicationMode::RegisterTabFactories(InTabManager);
-	}
 	//~ End FLiveLinkHubApplicationMode interface
 
 private:
@@ -480,8 +470,6 @@ private:
 
 
 protected:
-	/** Set of spawnable tabs in the mode */
-	FWorkflowAllowedTabSet TabFactories;
 
 	/** Holds the livelink panel controller responsible for creating sources and subjects tabs. */
 	TSharedPtr<FLiveLinkPanelController> PanelController;

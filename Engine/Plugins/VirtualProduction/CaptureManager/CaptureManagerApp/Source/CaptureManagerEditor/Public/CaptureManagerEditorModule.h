@@ -14,6 +14,6 @@ public:
 	virtual void ShutdownModule() override;
 
 	//~ Begin ILiveLinkHubApplicationModeFactory
-	virtual TSharedRef<FLiveLinkHubApplicationMode> CreateApplicationMode(TSharedPtr<FWorkflowCentricApplication> InApp) override;
+	virtual TSharedRef<FLiveLinkHubApplicationMode> CreateLiveLinkHubAppMode(TSharedPtr<class FLiveLinkHubApplicationBase> InApp) override;
 	//~ End ILiveLinkHubApplicationModeFactory
 };

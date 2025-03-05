@@ -21,7 +21,7 @@
 #define LOCTEXT_NAMESPACE "LiveLinkHubApplication"
 
 FLiveLinkHubApplication::FLiveLinkHubApplication()
-	: FWorkflowCentricApplication()
+	: FLiveLinkHubApplicationBase()
 {
 	LayoutIni = TEXT("LiveLinkHubLayout");
 
@@ -53,12 +53,72 @@ void FLiveLinkHubApplication::AddToolbarExtenders(FToolBarBuilder&)
 void FLiveLinkHubApplication::AddLiveLinkHubApplicationMode(FName ModeName, TSharedRef<FLiveLinkHubApplicationMode> Mode)
 {
 	CachedModeInfo.Add(ModeName, FLiveLinkHubAppModeInfo{ Mode->GetModeIcon(), Mode->GetDisplayName()});
+
+	TabManager->AddLocalWorkspaceMenuItem(Mode->GetWorkspaceMenuCategory());
+
+	AddApplicationMode(ModeName, MoveTemp(Mode));
+}
+
+void FLiveLinkHubApplication::PushTabFactories(const FWorkflowAllowedTabSet& FactorySetToPush, TSharedPtr<FLiveLinkHubApplicationMode> ApplicationMode)
+{
+	check(TabManager.IsValid());
+
+	for (auto FactoryIt = FactorySetToPush.CreateConstIterator(); FactoryIt; ++FactoryIt)
+	{
+		FactoryIt.Value()->RegisterTabSpawner(TabManager.ToSharedRef(), ApplicationMode.Get());
+	}
+}
+
+void FLiveLinkHubApplication::AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode)
+{
+	// Register tabs for a mode once it's registered so that other modes have access to that tab.
+	Mode->RegisterTabFactories(TabManager);
 	FWorkflowCentricApplication::AddApplicationMode(ModeName, MoveTemp(Mode));
 }
 
 void FLiveLinkHubApplication::SetCurrentMode(FName NewMode)
 {
-	FWorkflowCentricApplication::SetCurrentMode(NewMode);
+	// Behaves like FWorkflowCentricApplication, but does not clear or add tab spawners, allowing us to share tabs between modes.
+	const bool bModeAlreadyActive = CurrentAppModePtr.IsValid() && (NewMode == CurrentAppModePtr->GetModeName());
+
+	if (!bModeAlreadyActive)
+	{
+		check(TabManager.IsValid());
+
+		const TSharedPtr<FApplicationMode> NewModePtr = GetApplicationModeList().FindRef(NewMode);
+
+		LayoutExtenders.Reset();
+
+		if (NewModePtr.IsValid())
+		{
+			if (NewModePtr->LayoutExtender.IsValid())
+			{
+				LayoutExtenders.Add(NewModePtr->LayoutExtender);
+			}
+			
+			// Deactivate the old mode
+			if (CurrentAppModePtr.IsValid())
+			{
+				CurrentAppModePtr->PreDeactivateMode();
+				CurrentAppModePtr->DeactivateMode(TabManager);
+				RemoveToolbarExtender(CurrentAppModePtr->GetToolbarExtender());
+				RemoveAllToolbarWidgets();
+			}
+
+			CurrentAppModePtr = NewModePtr;
+
+			// Activate the new layout
+			const TSharedRef<FTabManager::FLayout> NewLayout = CurrentAppModePtr->ActivateMode(TabManager);
+			RestoreFromLayout(NewLayout);
+
+			// Give the new mode a chance to do init
+			CurrentAppModePtr->PostActivateMode();
+
+			AddToolbarExtender(NewModePtr->GetToolbarExtender());
+			RegenerateMenusAndToolbars();
+		}
+	}
+
 	AppModeChangedDelegate.Broadcast(NewMode);
 }
 

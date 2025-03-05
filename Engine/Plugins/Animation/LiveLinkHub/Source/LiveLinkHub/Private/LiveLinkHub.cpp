@@ -160,19 +160,22 @@ void FLiveLinkHub::InitializePostEngineInit()
 	// Update the mode in our connection manager as well.
 	MessagingModule.SetInstanceId(InstanceId);
 
-	AddLiveLinkHubApplicationMode("CreatorMode", MakeShared<FLiveLinkHubCreatorAppMode>(SharedThis<FWorkflowCentricApplication>(this)));
-
-	for (ILiveLinkHubApplicationModeFactory* Factory : IModularFeatures::Get().GetModularFeatureImplementations<ILiveLinkHubApplicationModeFactory>(ILiveLinkHubApplicationModeFactory::ModularFeatureName))
-	{
-		TSharedRef<FLiveLinkHubApplicationMode> AppMode = Factory->CreateApplicationMode(SharedThis<FWorkflowCentricApplication>(this));
-		AddLiveLinkHubApplicationMode(AppMode->GetModeName(), MoveTemp(AppMode));
-	}
-
 	IModularFeatures::Get().OnModularFeatureRegistered().AddSP(this, &FLiveLinkHub::OnModularFeatureRegistered);
 
 	WindowController = MakeShared<FLiveLinkHubWindowController>();
 	
 	WindowController->RestoreLayout(AsShared());
+	
+	// Note: Registering modes *must* happen after the layout was restored, since RestoreLayout will initiate the asset editor. 
+	// Otherwise, the mode tabs will get registered with the global tab manager instead of the host app's tab manager.
+	AddLiveLinkHubApplicationMode("CreatorMode", MakeShared<FLiveLinkHubCreatorAppMode>(SharedThis<FLiveLinkHubApplicationBase>(this)));
+
+	for (ILiveLinkHubApplicationModeFactory* Factory : IModularFeatures::Get().GetModularFeatureImplementations<ILiveLinkHubApplicationModeFactory>(ILiveLinkHubApplicationModeFactory::ModularFeatureName))
+	{
+		TSharedRef<FLiveLinkHubApplicationMode> AppMode = Factory->CreateLiveLinkHubAppMode(SharedThis<FLiveLinkHubApplicationBase>(this));
+		AddLiveLinkHubApplicationMode(AppMode->GetModeName(), MoveTemp(AppMode));
+	}
+
 	SetCurrentMode("CreatorMode");
 
 	LiveLinkHubClient->OnStaticDataReceived_AnyThread().AddSP(this, &FLiveLinkHub::OnStaticDataReceived_AnyThread);
@@ -413,7 +416,7 @@ void FLiveLinkHub::OnModularFeatureRegistered(const FName& Type, IModularFeature
 	{
 		ILiveLinkHubApplicationModeFactory* Factory = static_cast<ILiveLinkHubApplicationModeFactory*>(ModularFeature);
 
-		TSharedRef<FLiveLinkHubApplicationMode> AppMode = Factory->CreateApplicationMode(SharedThis<FWorkflowCentricApplication>(this));
+		TSharedRef<FLiveLinkHubApplicationMode> AppMode = Factory->CreateLiveLinkHubAppMode(SharedThis<FLiveLinkHubApplicationBase>(this));
 		AddLiveLinkHubApplicationMode(AppMode->GetModeName(), MoveTemp(AppMode));
 	}
 }

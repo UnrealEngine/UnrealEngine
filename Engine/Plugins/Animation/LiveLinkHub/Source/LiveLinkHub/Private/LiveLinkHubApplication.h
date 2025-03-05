@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "LiveLinkHubApplicationBase.h"
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 #include "Math/Color.h"
 #include "Misc/Optional.h"
@@ -17,11 +18,10 @@ struct FLiveLinkHubAppModeInfo
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnApplicationModeChanged, /*CurrentMode*/FName);
 
-class FLiveLinkHubApplication : public FWorkflowCentricApplication
+class FLiveLinkHubApplication : public FLiveLinkHubApplicationBase
 {
 public:
 	FLiveLinkHubApplication();
-	virtual ~FLiveLinkHubApplication() {}
 
 	/** Get the delegate called when the app mode has changed. */
 	FOnApplicationModeChanged& OnApplicationModeChanged() { return AppModeChangedDelegate; }
@@ -33,7 +33,10 @@ public:
 	TArray<FName> GetApplicationModes() const;
 
 	/** Add a LiveLinkHub application mode. */
-	void AddLiveLinkHubApplicationMode(FName ModeName, TSharedRef<FLiveLinkHubApplicationMode> Mode);
+	virtual void AddLiveLinkHubApplicationMode(FName ModeName, TSharedRef<FLiveLinkHubApplicationMode> Mode);
+
+	/** Push tab factories for the given mode. */
+	virtual void PushTabFactories(const FWorkflowAllowedTabSet& FactorySetToPush, TSharedPtr<FLiveLinkHubApplicationMode> ApplicationMode);
 
 	//~ Begin FWorkflowCentricApplication interface
 	virtual void SetCurrentMode(FName NewMode) override;
@@ -59,6 +62,9 @@ protected:
 	//~ End AssetEditorToolkit interface
 
 private:
+	/** Don't allow LiveLinkHub to call this directly since it wouldn't register the cached mode info. */
+	virtual void AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode) override;
+
 	/** Register and populate the file menu with the config commands. */
 	void RegisterFileMenu(UToolMenu* Menu);
 	/** Create the main menu bar. */
@@ -71,8 +77,6 @@ private:
 	void AddToolbarExtenders(FToolBarBuilder&);
 
 private:
-	/** Don't allow LiveLinkHub to call this directly since it wouldn't register the cached mode info. */
-	using FWorkflowCentricApplication::AddApplicationMode;
 
 	/** Delegate called when the active app mode has changed. */
 	FOnApplicationModeChanged AppModeChangedDelegate;

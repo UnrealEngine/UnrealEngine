@@ -4,11 +4,14 @@
 
 #include "Features/IModularFeature.h"
 
+#include "LiveLinkHubApplicationBase.h"
 #include "WorkflowOrientedApp/ApplicationMode.h"
+#include "WorkflowOrientedApp/WorkflowTabManager.h"
 
 struct FSlateIcon;
 class FToolBarBuilder;
 class FWorkflowCentricApplication;
+class FLiveLinkHubApplicationBase;
 class SWidget;
 
 /** Factory used by external plugins to register custom LiveLinkHub layouts. */
@@ -18,8 +21,12 @@ public:
 	/** Name of the modular feature. */
 	static const FName ModularFeatureName;
 
+
+	UE_DEPRECATED(5.6, "Use CreateLiveLinkHubAppMode.")
+	virtual TSharedRef<class FLiveLinkHubApplicationMode> CreateApplicationMode(TSharedPtr<FWorkflowCentricApplication> InApp);
+
 	/** Instantiate an application mode so LiveLinkHub can register it and display it in its Layout Selector. */
-	virtual TSharedRef<class FLiveLinkHubApplicationMode> CreateApplicationMode(TSharedPtr<FWorkflowCentricApplication> InApp) = 0;
+	virtual TSharedRef<class FLiveLinkHubApplicationMode> CreateLiveLinkHubAppMode(TSharedPtr<FLiveLinkHubApplicationBase> InApp) = 0;
 };
 
 class LIVELINKHUB_API FLiveLinkHubApplicationMode : public FApplicationMode
@@ -29,7 +36,7 @@ public:
 	static const FName FileMenuExtensionPoint;
 
 	/** Get the icon for this mode. */
-	virtual FSlateIcon GetModeIcon() const = 0;
+	virtual FSlateIcon GetModeIcon() const { return FSlateIcon(); }
 
 	/** Get the display name for this mode */
 	const FText& GetDisplayName() const { return DisplayName; }
@@ -38,11 +45,25 @@ public:
 	TArray<TSharedRef<SWidget>> GetToolbarWidgets();
 
 protected:
-	FLiveLinkHubApplicationMode(FName InApplicationMode, FText InDisplayName, TSharedPtr<FWorkflowCentricApplication> InApp);
+	FLiveLinkHubApplicationMode(FName InApplicationMode, FText InDisplayName, TSharedPtr<FLiveLinkHubApplicationBase> InApp);
 
 	//~ Begin FApplicationMode interface
 	virtual void PostActivateMode() override;
 	virtual void PreDeactivateMode() override;
+	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override
+	{
+		if (!bRegisteredTabFactories)
+		{
+			if (TSharedPtr<FLiveLinkHubApplicationBase> App = WeakApp.Pin())
+			{
+				// Pushing the tab factories will register the tab spwaners for the current mode.
+				App->PushTabFactories(TabFactories, StaticCastSharedRef<FLiveLinkHubApplicationMode>(AsShared()));
+			}
+
+			FApplicationMode::RegisterTabFactories(InTabManager);
+			bRegisteredTabFactories = true;
+		}
+	}
 	//~ End FApplicationMode interface
 
 	/** Implement in a child class in order to have status bar extensions show up when the mode is active. */
@@ -51,12 +72,25 @@ protected:
 	
 	/** Get widgets that should appear in the status bar. */
 	virtual TArray<TSharedRef<SWidget>> GetStatusBarWidgets_Impl() { return {}; }
-
 protected:
 	/** The application that hosts this app mode. */
-	TWeakPtr<FWorkflowCentricApplication> WeakApp;
+	TWeakPtr<FLiveLinkHubApplicationBase> WeakApp;
+
+	/** Set of spawnable tabs in the mode */
+	FWorkflowAllowedTabSet TabFactories;
+
+private:
+	friend class ILiveLinkHubApplicationModeFactory;
+	// Invalid contructor meant to be used by ILiveLinkHubApplicationModeFactory to support the deprecated factory method.
+	FLiveLinkHubApplicationMode()
+		: FApplicationMode("INVALID_MODE")
+	{
+	}
 
 private:
 	/** Display name for this mode. */
 	FText DisplayName;
+
+	/** Keeps track of whether or not the tab factories were registered, so we don't end up with duplicate tab spawners for this mode. */
+	bool bRegisteredTabFactories = false;
 };

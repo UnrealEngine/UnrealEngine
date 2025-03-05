@@ -6,6 +6,7 @@
 #include "CaptureCommunicationManagerModule.h"
 #include "CaptureManagerPanelController.h"
 #include "CaptureUtilsModule.h"
+#include "LiveLinkHubApplicationBase.h"
 #include "LiveLinkHubDiscoveryModule.h"
 #include "Network/NetworkMisc.h"
 #include "SIngestJobProcessor.h"
@@ -53,7 +54,7 @@ namespace UE::CaptureManager
 struct FTakeBrowserTabSummoner : public FWorkflowTabFactory
 {
 public:
-	FTakeBrowserTabSummoner(TSharedPtr<FAssetEditorToolkit> InHostingApp, TSharedPtr<FCaptureManagerPanelController> InPanelController)
+	FTakeBrowserTabSummoner(TSharedPtr<FLiveLinkHubApplicationBase> InHostingApp, TSharedPtr<FCaptureManagerPanelController> InPanelController)
 		: FWorkflowTabFactory(UE::CaptureManager::TakeBrowserTabId, MoveTemp(InHostingApp))
 		, PanelController(MoveTemp(InPanelController))
 	{
@@ -75,7 +76,7 @@ private:
 struct FJobsListTabSummoner : public FWorkflowTabFactory
 {
 public:
-	FJobsListTabSummoner(TSharedPtr<FAssetEditorToolkit> InHostingApp, TSharedPtr<FCaptureManagerPanelController> InPanelController)
+	FJobsListTabSummoner(TSharedPtr<FLiveLinkHubApplicationBase> InHostingApp, TSharedPtr<FCaptureManagerPanelController> InPanelController)
 		: FWorkflowTabFactory(UE::CaptureManager::JobsListTabId, MoveTemp(InHostingApp))
 		, PanelController(MoveTemp(InPanelController))
 	{
@@ -101,7 +102,7 @@ private:
 struct FJobsDetailsTabSummoner : public FWorkflowTabFactory
 {
 public:
-	FJobsDetailsTabSummoner(TSharedPtr<FAssetEditorToolkit> InHostingApp, TSharedPtr<FCaptureManagerPanelController> InPanelController)
+	FJobsDetailsTabSummoner(TSharedPtr<FLiveLinkHubApplicationBase> InHostingApp, TSharedPtr<FCaptureManagerPanelController> InPanelController)
 		: FWorkflowTabFactory(UE::CaptureManager::JobDetailsTabId, MoveTemp(InHostingApp))
 		, PanelController(MoveTemp(InPanelController))
 	{
@@ -122,7 +123,7 @@ private:
 	TSharedPtr<FCaptureManagerPanelController> PanelController;
 };
 
-FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<class FWorkflowCentricApplication> App)
+FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveLinkHubApplicationBase> App)
 	: FLiveLinkHubApplicationMode("CaptureManager", LOCTEXT("CaptureManagerModeLabel", "Capture Manager"), App)
 	, TimerManager(UE::CaptureManager::GetTimerManager())
 	, DiscoveryRequester(UE::CaptureManager::GetDiscoveryRequester())
@@ -211,18 +212,6 @@ TArray<TSharedRef<SWidget>> FLiveLinkHubCaptureManagerMode::GetStatusBarWidgets_
 			.Text(this, &FLiveLinkHubCaptureManagerMode::GetConnectionStateText)
 		]
 	};
-}
-
-
-void FLiveLinkHubCaptureManagerMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManager)
-{
-	if (TSharedPtr<FWorkflowCentricApplication> App = WeakApp.Pin())
-	{
-		// Pushing the tab factories will register the tab spwaners for the current mode.
-		App->PushTabFactories(TabFactories);
-	}
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 void FLiveLinkHubCaptureManagerMode::OnTick(TSharedRef<UE::CaptureManager::FDiscoveryRequester> InDiscoveryRequester,

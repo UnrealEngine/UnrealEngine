@@ -3,6 +3,7 @@
 #include "CaptureManagerEditorModule.h"
 
 #include "Features/IModularFeatures.h"
+#include "LiveLinkHubApplicationBase.h"
 #include "UI/LiveLinkHubCaptureManagerMode.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "UI/TakeThumbnailRenderer.h"
@@ -36,7 +37,7 @@ void FCaptureManagerEditorModule::ShutdownModule()
 }
 
 /** Instantiate an application mode so LiveLinkHub can register it and display it in its Layout Selector. */
-TSharedRef<FLiveLinkHubApplicationMode> FCaptureManagerEditorModule::CreateApplicationMode(TSharedPtr<FWorkflowCentricApplication> InApp)
+TSharedRef<FLiveLinkHubApplicationMode> FCaptureManagerEditorModule::CreateLiveLinkHubAppMode(TSharedPtr<FLiveLinkHubApplicationBase> InApp)
 {
 	return MakeShared<FLiveLinkHubCaptureManagerMode>(InApp);
 }
