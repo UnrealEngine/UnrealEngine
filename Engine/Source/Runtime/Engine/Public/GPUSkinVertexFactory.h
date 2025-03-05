@@ -267,19 +267,9 @@ public:
 
 		void SetRevisionNumbers(uint32 InCurrentRevisionNumber, uint32 InPreviousRevisionNumber)
 		{
-			// Both previous and current revision numbers are being assigned, so both buffers will be filled.
-			if (InPreviousRevisionNumber != INDEX_NONE)
-			{
-				CurrentRevisionNumber = InCurrentRevisionNumber;
-				PreviousRevisionNumber = InPreviousRevisionNumber;
-			}
-			// Only flip the buffers if the current revision number differs from the previous one.
-			else if (CurrentRevisionNumber != InCurrentRevisionNumber)
-			{
-				PreviousRevisionNumber = CurrentRevisionNumber;
-				CurrentRevisionNumber = InCurrentRevisionNumber;
-				CurrentBuffer = 1 - CurrentBuffer;
-			}
+			PreviousRevisionNumber = InPreviousRevisionNumber != INDEX_NONE ? InPreviousRevisionNumber : CurrentRevisionNumber;
+			CurrentRevisionNumber = InCurrentRevisionNumber;
+			CurrentBuffer = 1 - CurrentBuffer;
 		}
 
 		uint32 GetRevisionNumber(bool bPrevious) const
@@ -814,6 +804,8 @@ public:
 
 	void GetOverrideVertexStreams(FVertexInputStreamArray& VertexStreams) const;
 
+	EPixelFormat GetTangentFormat() const { return TangentFormat; }
+
 public:
 	TUniformBufferRef<FGPUSkinPassThroughFactoryLooseParameters> LooseParametersUniformBuffer;
 
@@ -833,6 +825,7 @@ private:
 	uint32 UpdatedFrameNumber = ~0u;
 	EVertexAttributeFlags VertexAttributesRequested;
 	EVertexAttributeFlags VertexAttributesToBind = EVertexAttributeFlags::None;
+	EPixelFormat TangentFormat = PF_Unknown;
 };
 
 ENUM_CLASS_FLAGS(FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags)
