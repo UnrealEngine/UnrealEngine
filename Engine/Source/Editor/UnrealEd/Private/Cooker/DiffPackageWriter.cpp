@@ -309,10 +309,7 @@ void FDiffPackageWriter::UpdateSaveArguments(FSavePackageArgs& SaveArgs)
 	{
 		SaveArgs.SaveFlags |= SAVE_Optional;
 	}
-	else
-	{
-		SaveArgs.SaveFlags &= ~SAVE_Optional;
-	}
+
 	Inner->UpdateSaveArguments(SaveArgs);
 }
 
