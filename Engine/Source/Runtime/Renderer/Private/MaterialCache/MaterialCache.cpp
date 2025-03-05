@@ -1,4 +1,6 @@
-﻿#include "MaterialCache/MaterialCache.h"
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MaterialCache/MaterialCache.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "VT/VirtualTextureBuildSettings.h"
 #include "HAL/IConsoleManager.h"

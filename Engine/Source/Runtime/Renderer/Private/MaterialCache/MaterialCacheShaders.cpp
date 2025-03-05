@@ -1,4 +1,6 @@
-﻿#include "MaterialCache/MaterialCacheShaders.h"
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MaterialCache/MaterialCacheShaders.h"
 #include "MaterialCache/MaterialCache.h"
 #include "DataDrivenShaderPlatformInfo.h"
 

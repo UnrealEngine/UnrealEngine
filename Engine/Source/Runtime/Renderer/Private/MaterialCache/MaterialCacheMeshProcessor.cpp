@@ -1,4 +1,6 @@
-﻿#include "MaterialCache/MaterialCacheMeshProcessor.h"
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "MeshPassUtils.h"
 #include "NaniteSceneProxy.h"
 #include "NaniteVertexFactory.h"
