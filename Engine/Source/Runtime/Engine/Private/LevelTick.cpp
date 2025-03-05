@@ -1564,6 +1564,9 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 			}
 
 			// Update cameras
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+			if (IsActorTickAndUserCallbacksEnabled())
+#endif
 			{
 				SCOPE_CYCLE_COUNTER(STAT_UpdateCameraTime);
 				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Camera);
@@ -1585,6 +1588,9 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 			}
 
 			// Update streaming volumes
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+			if (IsActorTickAndUserCallbacksEnabled())
+#endif
 			{
 				if (!bIsPaused && IsGameWorld())
 				{
