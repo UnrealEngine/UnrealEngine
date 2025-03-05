@@ -106,7 +106,7 @@ public:
 	uint32 GetNumWarnings() const { return NumWarnings; }
 	uint32 GetNumErrors() const { return NumErrors; }
 
-	COREUOBJECT_API void SplitIssues(TArray<FText>& Warnings, TArray<FText>& Errors) const;
+	COREUOBJECT_API void SplitIssues(TArray<FText>& Warnings, TArray<FText>& Errors, TArray<TSharedRef<FTokenizedMessage>>* Messages = nullptr) const;
 	
 private:
 	TArray<FIssue> Issues;

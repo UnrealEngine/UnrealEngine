@@ -74,23 +74,38 @@ TSharedRef<FTokenizedMessage> FDataValidationContext::AddMessage(EMessageSeverit
 	return Message;
 }
 
-void FDataValidationContext::SplitIssues(TArray<FText>& Warnings, TArray<FText>& Errors) const
+void FDataValidationContext::SplitIssues(TArray<FText>& Warnings, TArray<FText>& Errors, TArray<TSharedRef<FTokenizedMessage>>* Messages) const
 {
 	for (const FIssue& Issue : GetIssues())
 	{
-		FText Message = Issue.Message;
-		if (Issue.TokenizedMessage.IsValid())
+		if (Issue.Severity == EMessageSeverity::Error || Issue.Severity == EMessageSeverity::Warning)
 		{
-			Message = Issue.TokenizedMessage->ToText();
+			FText Message = Issue.Message;
+			if (Issue.TokenizedMessage)
+			{
+				Message = Issue.TokenizedMessage->ToText();
+			}
+
+			if (Issue.Severity == EMessageSeverity::Error)
+			{
+				Errors.Add(MoveTemp(Message));
+			}
+			else if (Issue.Severity == EMessageSeverity::Warning)
+			{
+				Warnings.Add(MoveTemp(Message));
+			}
 		}
 
-		if (Issue.Severity == EMessageSeverity::Error)
+		if (Messages)
 		{
-			Errors.Add(MoveTemp(Message));
-		}
-		else if (Issue.Severity == EMessageSeverity::Warning)
-		{	
-			Warnings.Add(MoveTemp(Message));
+			if (Issue.TokenizedMessage)
+			{
+				Messages->Add(Issue.TokenizedMessage.ToSharedRef());
+			}
+			else
+			{
+				Messages->Add(FTokenizedMessage::Create(Issue.Severity, Issue.Message));
+			}
 		}
 	}
 }

@@ -719,7 +719,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			Details.PackageName = Data.PackageName;
 			Details.AssetName = Data.AssetName;
 			Details.Result = AssetResult;
-			ValidationContext.SplitIssues(Details.ValidationWarnings, Details.ValidationErrors);
+			ValidationContext.SplitIssues(Details.ValidationWarnings, Details.ValidationErrors, &Details.ValidationMessages);
 
 			Details.ExternalObjects.Reserve(ValidationExternalObjects.Num());
 			for (const FAssetData& ExtData : ValidationExternalObjects)
@@ -893,20 +893,6 @@ void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	{
 		OutValidationWarnings = Details->ValidationWarnings;
 		OutValidationErrors = Details->ValidationErrors;
-		
-		for (const TSharedRef<FTokenizedMessage>& Message : Details->ValidationMessages)
-		{
-			switch (Message->GetSeverity())
-			{
-				case EMessageSeverity::Error:
-					OutValidationErrors.Add(Message->ToText());
-					break;
-				case EMessageSeverity::Warning:
-				case EMessageSeverity::PerformanceWarning:
-					OutValidationWarnings.Add(Message->ToText());
-					break;
-			}
-		}
 	}
 }
 
