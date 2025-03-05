@@ -10,9 +10,11 @@
 #include "Outfit.generated.h"
 
 class UChaosClothAssetBase;
+class FSkeletalMeshRenderData;
 class UPhysicsAsset;
 struct FChaosClothSimulationModel;
 struct FManagedArrayCollection;
+struct FSkeletalMaterial;
 
 USTRUCT()
 struct CHAOSOUTFITASSETENGINE_API FChaosOutfitPiece final
@@ -23,6 +25,9 @@ struct CHAOSOUTFITASSETENGINE_API FChaosOutfitPiece final
 	FName Name;
 
 	UPROPERTY()
+	FGuid AssetGuid;
+
+	UPROPERTY()
 	TObjectPtr<const UPhysicsAsset> PhysicsAsset;
 
 	TSharedRef<FChaosClothSimulationModel> ClothSimulationModel;
@@ -31,15 +36,22 @@ struct CHAOSOUTFITASSETENGINE_API FChaosOutfitPiece final
 
 	FChaosOutfitPiece();
 	~FChaosOutfitPiece();
+	FChaosOutfitPiece(
+		FName InName, 
+		FGuid InAssetGuid, 
+		const UPhysicsAsset* InPhysicsAsset, 
+		const FChaosClothSimulationModel& InClothSimulationModel, 
+		const TArray<TSharedRef<const FManagedArrayCollection>>& InCollections);
+
 	FChaosOutfitPiece(const UChaosClothAssetBase& ClothAssetBase, int32 ModelIndex);
 
 	FChaosOutfitPiece(const FChaosOutfitPiece& Other);
+
 	FChaosOutfitPiece(FChaosOutfitPiece&& Other);
 
 	FChaosOutfitPiece& operator=(const FChaosOutfitPiece& Other);
 	FChaosOutfitPiece& operator=(FChaosOutfitPiece&& Other);
 
-	// Custom serialize for TSharedRef
 	bool Serialize(FArchive& Ar);
 
 private:
@@ -75,6 +87,12 @@ public:
 	void Append(const UChaosOutfit& Other);
 	void Add(const UChaosClothAssetBase& ClothAssetBase);
 
+	void CopyTo(
+		TArray<FChaosOutfitPiece>& OutPieces,
+		FReferenceSkeleton& OutReferenceSkeleton,
+		TUniquePtr<FSkeletalMeshRenderData>& OutSkeletalMeshRenderData,
+		TArray<FSkeletalMaterial>& OutMaterials) const;
+
 	const TArray<FChaosOutfitPiece>& GetPieces() const
 	{
 		return Pieces;
@@ -89,9 +107,44 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject interface
 
+	struct FLODRenderData;
+	struct FRenderData;
+
+	template<typename RenderDataType UE_REQUIRES(std::is_same_v<RenderDataType, FSkeletalMeshRenderData> || std::is_same_v<RenderDataType, UChaosOutfit::FRenderData>)>
+	static void Init(
+		TArray<FChaosOutfitPiece>& OutPieces,
+		FReferenceSkeleton& OutReferenceSkeleton,
+		TUniquePtr<RenderDataType>& OutSkeletalMeshRenderData,
+		TArray<FSkeletalMaterial>& OutMaterials);
 private:
+	template<typename InLODRenderDataType, typename OutLODRenderDataType>
+	static void MergeLODRenderDatas(
+		const InLODRenderDataType& LODRenderData,
+		const TArray<FGuid>& AssetGuids,
+		const int32 MaterialOffset,
+		const FReferenceSkeleton& ReferenceSkeleton,
+		const TArray<int32>& BoneMap,
+		OutLODRenderDataType& OutLODRenderData);
+
+	template<typename InRenderDataType, typename OutRenderDataType>
+	static void Merge(
+		const FReferenceSkeleton& InReferenceSkeleton,
+		const InRenderDataType* const InRenderData,
+		const TArray<FSkeletalMaterial>& InMaterials,
+		const int32 NumPieces,
+		TFunction<FChaosOutfitPiece(int32)>&& MakePiece,
+		TArray<FChaosOutfitPiece>& OutPieces,
+		FReferenceSkeleton& OutReferenceSkeleton,
+		OutRenderDataType* const OutRenderData,
+		TArray<FSkeletalMaterial>& OutMaterials);
+
 	UPROPERTY()
 	TArray<FChaosOutfitPiece> Pieces;
 
+	UPROPERTY()
+	TArray<FSkeletalMaterial> Materials;
+
 	FReferenceSkeleton ReferenceSkeleton;
+
+	TUniquePtr<FRenderData> RenderData;
 };

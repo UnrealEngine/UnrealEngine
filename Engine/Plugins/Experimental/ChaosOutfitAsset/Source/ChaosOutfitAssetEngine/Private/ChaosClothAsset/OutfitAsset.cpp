@@ -2,10 +2,12 @@
 
 #include "ChaosClothAsset/OutfitAsset.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
+#include "Engine/SkinnedAssetCommon.h"
 #if WITH_EDITOR
 #include "DerivedDataCacheInterface.h"
 #endif
 #include "Rendering/SkeletalMeshRenderData.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutfitAsset)
 
@@ -19,6 +21,9 @@ UChaosOutfitAsset::UChaosOutfitAsset(const FObjectInitializer& ObjectInitializer
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	DataflowInstance.SetDataflowTerminal(TEXT("OutfitAssetTerminal"));
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Init an empty asset with a root bone and empty but initialized render data
+	Build(nullptr);
 }
 
 UChaosOutfitAsset::UChaosOutfitAsset(FVTableHelper& Helper)
@@ -38,6 +43,93 @@ bool UChaosOutfitAsset::HasValidClothSimulationModels() const
 		}
 	}
 	return false;
+}
+
+void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> Outfit)
+{
+	// Stop the rendering
+	ReleaseResources();
+
+	// Copy the outfit to this asset
+	TUniquePtr<FSkeletalMeshRenderData> TempSkeletalMeshRenderData = MakeUnique<FSkeletalMeshRenderData>();
+	FReferenceSkeleton TempReferenceSkeleton;
+
+	if (Outfit)
+	{
+		Outfit->CopyTo(
+			Pieces,
+			TempReferenceSkeleton,
+			TempSkeletalMeshRenderData,
+			Materials);
+	}
+	else
+	{
+		UChaosOutfit::Init(
+			Pieces,
+			TempReferenceSkeleton,
+			TempSkeletalMeshRenderData,
+			Materials);
+	}
+
+	// Set the new reference skeleton
+	SetReferenceSkeleton(&TempReferenceSkeleton);
+	CalculateInvRefMatrices();
+
+	// Create the render data
+	if (!TempSkeletalMeshRenderData->LODRenderData.Num())
+	{
+		TempSkeletalMeshRenderData->LODRenderData.Add(new FSkeletalMeshLODRenderData());  // Always needs at least one LOD when rendering
+		TempSkeletalMeshRenderData->LODRenderData[0].StaticVertexBuffers.PositionVertexBuffer.Init(0);  //  Required for serialization
+		TempSkeletalMeshRenderData->LODRenderData[0].StaticVertexBuffers.StaticMeshVertexBuffer.Init(0, 0);  //  Required for serialization
+	}
+	SetResourceForRendering(MoveTemp(TempSkeletalMeshRenderData));
+
+	CalculateBounds();
+
+	const int32 NumLODs = GetResourceForRendering()->LODRenderData.Num();  // The render data will always look for at least one default LOD 0
+	LODInfo.Reset(NumLODs);
+	LODInfo.AddDefaulted(NumLODs);
+
+	if (FApp::CanEverRender())
+	{
+		InitResources();
+	}
+
+	// Re-register any components using this asset to restart the simulation and update the leader bone map
+	ReregisterComponents();
+}
+
+void UChaosOutfitAsset::Serialize(FArchive& Ar)
+{
+	LLM_SCOPE_BYNAME(TEXT("Physics/Cloth"));
+	Super::Serialize(Ar);
+
+	{
+		LLM_SCOPE_BYNAME(TEXT("Physics/ClothRendering"));
+		if (Ar.IsLoading())
+		{
+			SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
+		}
+		GetResourceForRendering()->Serialize(Ar, this);
+	}
+}
+
+void UChaosOutfitAsset::PostLoad()
+{
+	LLM_SCOPE_BYNAME(TEXT("Physics/Cloth"));
+	Super::PostLoad();
+
+	if (FApp::CanEverRender())
+	{
+		InitResources();
+	}
+	else
+	{
+		UpdateUVChannelData(false);  // Update any missing data when cooking
+	}
+
+	CalculateInvRefMatrices();
+	CalculateBounds();
 }
 
 FName UChaosOutfitAsset::GetClothSimulationModelName(int32 ModelIndex) const
@@ -62,7 +154,7 @@ const UPhysicsAsset* UChaosOutfitAsset::GetPhysicsAssetForModel(int32 ModelIndex
 
 FGuid UChaosOutfitAsset::GetAssetGuid(int32 ModelIndex) const
 {
-	return FGuid(); // Pieces[ModelIndex].AssetGuid;
+	return Pieces[ModelIndex].AssetGuid;
 }
 
 #if WITH_EDITOR
@@ -77,19 +169,18 @@ FString UChaosOutfitAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlat
 }
 #endif // #if WITH_EDITOR
 
-void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> Outfit)
+void UChaosOutfitAsset::CalculateBounds()
 {
-	// Copy pieces across
-	const TArray<FChaosOutfitPiece>& InPieces = Outfit->GetPieces();
-	Pieces.Reset(InPieces.Num());
-	Pieces.Append(InPieces);
+	FBox BoundingBox(ForceInit);
+	for (const FSkeletalMeshLODRenderData& LODRenderDatum : GetResourceForRendering()->LODRenderData)
+	{
+		const FPositionVertexBuffer& PositionVertexBuffer = LODRenderDatum.StaticVertexBuffers.PositionVertexBuffer;
 
-	// Copy reference skeleton
-	SetReferenceSkeleton(&Outfit->GetReferenceSkeleton());
-
-	// Create dummy skm render data
-	SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
-
-	// Re-register any components using this asset to restart the simulation and update the leader bone map
-	ReregisterComponents();
+		for (uint32 VertexIndex = 0; VertexIndex < PositionVertexBuffer.GetNumVertices(); ++VertexIndex)
+		{
+			const FVector3f& VertexPosition = PositionVertexBuffer.VertexPosition(VertexIndex);
+			BoundingBox += (FVector)VertexPosition;
+		}
+	}
+	Bounds = FBoxSphereBounds(BoundingBox);
 }

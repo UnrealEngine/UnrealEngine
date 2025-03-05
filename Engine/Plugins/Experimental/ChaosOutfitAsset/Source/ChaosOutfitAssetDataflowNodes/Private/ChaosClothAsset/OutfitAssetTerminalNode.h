@@ -22,7 +22,7 @@ public:
 private:
 	//~ Begin FDataflowNode interface
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override {}
+	virtual void Evaluate(UE::Dataflow::FContext& Context) const override {}
 	//~ End FDataflowNode interface
 
 	/** Input outfit collection. */

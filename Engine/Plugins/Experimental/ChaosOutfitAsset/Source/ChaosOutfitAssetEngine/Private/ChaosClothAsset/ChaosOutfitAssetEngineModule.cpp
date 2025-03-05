@@ -2,8 +2,11 @@
 
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "ChaosClothAsset/OutfitAssetPrivate.h"
 
 #define LOCTEXT_NAMESPACE "OutfitAssetEngineModule"
+
+DEFINE_LOG_CATEGORY(LogChaosOutfitAsset);
 
 namespace UE::Chaos::ClothAsset
 {

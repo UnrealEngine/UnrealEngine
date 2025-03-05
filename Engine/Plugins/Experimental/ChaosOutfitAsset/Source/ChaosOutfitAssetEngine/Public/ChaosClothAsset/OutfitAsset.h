@@ -21,7 +21,12 @@ public:
 	UChaosOutfitAsset(FVTableHelper& Helper);  // This is declared so we can use TUniquePtr<FClothSimulationModel> with just a forward declare of that class
 	virtual ~UChaosOutfitAsset() override;
 
-	void Build(const TObjectPtr<const UChaosOutfit> Outfit = nullptr);  // TODO: Remove default value once the terminal node code is in
+	void Build(const TObjectPtr<const UChaosOutfit> Outfit);
+
+	//~ Begin UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
+	//~ End UObject interface
 
 private:
 	//~ Begin UChaosClothAssetBase interface
@@ -63,9 +68,10 @@ private:
 	{
 		return nullptr;
 	}
-#endif // WITH_EDITORONLY_DATA
-
+#endif
 	//~ End USkinnedAsset interface
+
+	void CalculateBounds();
 
 	UPROPERTY()
 	TArray<FChaosOutfitPiece> Pieces;

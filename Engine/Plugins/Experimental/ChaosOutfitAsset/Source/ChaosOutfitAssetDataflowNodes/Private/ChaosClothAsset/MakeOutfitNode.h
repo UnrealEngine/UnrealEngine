@@ -42,11 +42,11 @@ private:
 	static constexpr int32 NumRequiredInputs = 0;
 	static constexpr int32 NumInitialClothAssets = 1;
 
-	/** The outfit output collection. */
+	/** The outfit output. */
 	UPROPERTY(Meta = (DataflowOutput))
 	TObjectPtr<const UChaosOutfit> Outfit;
 
-	/** The cloth assets to import into the collection. */
+	/** The cloth assets or outfits to import into a new outfit. */
 	UPROPERTY(EditAnywhere, Category = "ClothAssetToOutfit")
 	TArray<FChaosClothAssetOrArrayAnyType> ClothAssets;
 };
