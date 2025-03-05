@@ -2258,7 +2258,7 @@ FOutBunch* UPackageMapClient::CreateCustomExportsBunch(const FOutBunch& Outgoing
 
 			// Write token 
 			NetTokenResolveContext.NetTokenStore->WriteNetToken(*ExportsBunch, NetToken);
-			NetTokenResolveContext.NetTokenStore->WriteTokenData(*ExportsBunch, NetToken);
+			NetTokenResolveContext.NetTokenStore->WriteTokenData(*ExportsBunch, NetToken, this);
 
 			// Track what exports we exported until we know what packet we actually did commit to.
 			ExportsBunch->NetTokensPendingExport.Add(NetToken);
@@ -2293,7 +2293,7 @@ void UPackageMapClient::ReceiveCustomExportsBunch(FInBunch &InBunch)
 	{
 		FNetToken ImportedNetToken = NetTokenStore->ReadNetToken(InBunch);
 
-		NetTokenStore->ReadTokenData(InBunch, ImportedNetToken, *RemoteNetTokenStoreState);
+		NetTokenStore->ReadTokenData(InBunch, ImportedNetToken, *RemoteNetTokenStoreState, this);
 
 		UE_LOG(LogNetToken, VeryVerbose, TEXT("%hs: Imported token %s"), __func__, *ImportedNetToken.ToString());
 
@@ -4309,13 +4309,14 @@ void FNetFieldExport::CountBytes(FArchive& Ar) const
 
 FArchive& operator<<(FArchive& Ar, FNetFieldExport& C)
 {
-	uint8 Flags = C.bExported ? 1 : 0;
-
+	uint8 Flags = 0;
+	Flags |= C.bExported	? (1 << 0) : 0;
+	Flags |= C.bExportBlob	? (1 << 1) : 0;
 	Ar << Flags;
-
 	if (Ar.IsLoading())
 	{
-		C.bExported = (Flags == 1);
+		C.bExported =	Flags & (1 << 0);
+		C.bExportBlob = Flags & (1 << 1);
 	}
 
 	if (C.bExported)
@@ -4343,6 +4344,11 @@ FArchive& operator<<(FArchive& Ar, FNetFieldExport& C)
 			{
 				UPackageMap::StaticSerializeName(Ar, C.ExportName);
 			}
+		}
+
+		if (C.bExportBlob)
+		{
+			SafeNetSerializeTArray_Default<4096>(Ar,C.Blob);
 		}
 	}
 

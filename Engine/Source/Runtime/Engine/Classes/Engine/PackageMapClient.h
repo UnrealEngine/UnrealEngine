@@ -43,16 +43,30 @@ enum class EChannelGetAdditionalRequiredBunchesFlags : uint32;
 class FNetFieldExport
 {
 public:
-	FNetFieldExport() : Handle( 0 ), CompatibleChecksum( 0 ), bExported( false ), bDirtyForReplay( true ), bIncompatible( false )
+	FNetFieldExport() : Blob ( {} ), Handle( 0 ), CompatibleChecksum( 0 ), bExported( false ),  bDirtyForReplay( true ), bExportBlob( false ), bIncompatible( false )
 	{
 	}
 
 	FNetFieldExport( const uint32 InHandle, const uint32 InCompatibleChecksum, const FName& InName ) :
+		Blob ( {} ),
 		Handle( InHandle ),
 		CompatibleChecksum( InCompatibleChecksum ),
 		ExportName( InName ),
 		bExported( false ),
 		bDirtyForReplay( true ),
+		bExportBlob( false ),
+		bIncompatible( false )
+	{
+	}
+
+	FNetFieldExport( const uint32 InHandle, const uint32 InCompatibleChecksum, const FName& InName, const TArray<uint8>& InBlob ) :
+		Blob ( InBlob ),
+		Handle( InHandle ),
+		CompatibleChecksum( InCompatibleChecksum ),
+		ExportName( InName ),
+		bExported( false ),
+		bDirtyForReplay( true ),
+		bExportBlob( true ),
 		bIncompatible( false )
 	{
 	}
@@ -60,12 +74,15 @@ public:
 	friend FArchive& operator<<(FArchive& Ar, FNetFieldExport& C);
 
 	ENGINE_API void CountBytes(FArchive& Ar) const;
-
+	
+	TArray<uint8>	Blob;
 	uint32			Handle;
 	uint32			CompatibleChecksum;
 	FName			ExportName;
 	bool			bExported;
 	bool			bDirtyForReplay;
+	bool			bExportBlob;
+	
 
 	// Transient properties
 	mutable bool	bIncompatible;		// If true, we've already determined that this property isn't compatible. We use this to curb warning spam.
