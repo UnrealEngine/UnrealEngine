@@ -304,9 +304,17 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Convex")
 	bool bPreferExternalCollisionShapes = true;
 
-	/** Method to determine which convex hull pairs can potentially be merged */
-	UPROPERTY(EditAnywhere, Category = "Convex")
+	/** Method to determine if the convex hulls from two separate bones can potentially be merged */
+	UPROPERTY(EditAnywhere, Category = "Convex", meta = (DisplayName = "Allow Merges Between Bones"))
 	EAllowConvexMergeMethod AllowMerges = EAllowConvexMergeMethod::ByProximity;
+
+	/** Filter to optionally only consider spatially close convex hulls for merges */
+	UPROPERTY(EditAnywhere, Category = "Convex")
+	EConvexHullProximityFilter MergeProximityFilter = EConvexHullProximityFilter::None;
+
+	/** If applying a convex hull proximity filter, the distance threshold to use for determining that two convex hulls are close enough to merge */
+	UPROPERTY(EditAnywhere, Category = "Convex", meta = (Units = cm, EditCondition = "MergeProximityFilter != EConvexHullProximityFilter::None"))
+	float MergeProximityDistanceThreshold = .1f;
 
 	/** Optional transform selection to compute cluster hulls on -- if not provided, all cluster hulls will be computed. */
 	UPROPERTY(meta = (DataflowInput))
@@ -407,6 +415,14 @@ private:
 	/** Optional transform selection to compute cluster hulls on -- if not provided, all cluster hulls will be computed. */
 	UPROPERTY(meta = (DataflowInput))
 	FDataflowTransformSelection OptionalSelectionFilter;
+
+	/** Filter to optionally only consider spatially close convex hulls for merges */
+	UPROPERTY(EditAnywhere, Category = "Convex")
+	EConvexHullProximityFilter MergeProximityFilter = EConvexHullProximityFilter::None;
+
+	/** If applying a convex hull proximity filter, the distance threshold to use for determining that two convex hulls are close enough to merge */
+	UPROPERTY(EditAnywhere, Category = "Convex", meta = (Units = cm, EditCondition = "MergeProximityFilter != EConvexHullProximityFilter::None"))
+	float MergeProximityDistanceThreshold = .1f;
 
 	/** Also allow the same hull merging process to run on leaf hulls (merging hulls on leaves in the selection) */
 	UPROPERTY(EditAnywhere, Category = "Convex", meta = (DataflowInput))
@@ -523,6 +539,14 @@ public:
 	/** Optional transform selection to compute cluster hulls on -- if not provided, all cluster hulls will be computed. */
 	UPROPERTY(meta = (DataflowInput))
 	FDataflowTransformSelection OptionalSelectionFilter;
+
+	/** Filter to optionally only consider spatially close convex hulls for merges */
+	UPROPERTY(EditAnywhere, Category = "Convex")
+	EConvexHullProximityFilter MergeProximityFilter = EConvexHullProximityFilter::None;
+
+	/** If applying a convex hull proximity filter, the distance threshold to use for determining that two convex hulls are close enough to merge */
+	UPROPERTY(EditAnywhere, Category = "Convex", meta = (Units = cm, EditCondition = "MergeProximityFilter != EConvexHullProximityFilter::None"))
+	float MergeProximityDistanceThreshold = .1f;
 
 	/** Whether to use a sphere cover to define negative space that should not be covered by convex hulls */
 	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput))

@@ -40,13 +40,25 @@ enum class EGenerateConvexMethod : uint8
 	IntersectExternalWithComputed
 };
 
-UENUM()
+// Controls which bones are allowed to merge their convex hulls
+UENUM(meta=(DisplayName="Allow Convex Bone Merge Method"))
 enum class EAllowConvexMergeMethod : uint8
 {
-	// Only allow merging convex hulls that are in proximity
-	ByProximity,
+	// Only allow merging convex hulls of bones that are in proximity
+	ByProximity UMETA(DisplayName = "By Bone Proximity"),
 	// Allow any pair of convex hulls to merge
 	Any
+};
+
+// Controls which individual convex hulls are considered for merges
+UENUM()
+enum class EConvexHullProximityFilter : uint8
+{
+	// Do not require convex hull geometry to be in proximity to merge
+	// Note: May still use bone proximity to limit possible merges in the cluster merge case, via the Allow Convex Bone Merge Method options
+	None,
+	// Only consider convex hull merges if their bounding boxes are in proximity
+	BoundingBox
 };
 
 namespace UE::GeometryCollectionConvexUtility
@@ -126,7 +138,12 @@ public:
 		bool bUseExternalCollisionIfAvailable = true;
 		// Option to apply the same hull merging settings to leaf hulls
 		bool bAllowMergingLeafHulls = false;
+		// How to allow merges between hulls on different bones
 		EAllowConvexMergeMethod AllowMergesMethod = EAllowConvexMergeMethod::ByProximity;
+		// How to filter by proximity for all merges (including within bones)
+		EConvexHullProximityFilter ProximityFilter = EConvexHullProximityFilter::None;
+		float ProximityDistanceThreshold = 0.1f;
+
 		UE::Geometry::FSphereCovering* EmptySpace = nullptr;
 	};
 
@@ -144,6 +161,9 @@ public:
 
 		// Optional settings to compute targeted empty space per-bone
 		UE::Geometry::FNegativeSpaceSampleSettings* ComputeEmptySpacePerBoneSettings = nullptr;
+
+		EConvexHullProximityFilter ProximityFilter = EConvexHullProximityFilter::None;
+		float ProximityDistanceThreshold = 0.1f;
 	};
 	// Merge convex hulls that are currently on each (selected) transform. If convex hulls are not present, does nothing.
 	// @params OptionalSphereCoveringOut		If non-null, will be filled with spheres from all used sphere covering.

@@ -333,6 +333,8 @@ void FGenerateClusterConvexHullsFromLeafHullsDataflowNode::Evaluate(UE::Dataflow
 			HullMergeSettings.AllowMergesMethod = AllowMerges;
 			HullMergeSettings.bAllowMergingLeafHulls = GetValue(Context, &bAllowMergingLeafHulls);
 			HullMergeSettings.EmptySpace = bHasNegativeSpace ? &NegativeSpace : nullptr;
+			HullMergeSettings.ProximityFilter = MergeProximityFilter;
+			HullMergeSettings.ProximityDistanceThreshold = MergeProximityDistanceThreshold;
 
 			if (bHasSelectionFilter)
 			{
@@ -459,6 +461,8 @@ void FGenerateClusterConvexHullsFromChildrenHullsDataflowNode::Evaluate(UE::Data
 			HullMergeSettings.AllowMergesMethod = EAllowConvexMergeMethod::Any; // Note: Only 'Any' is supported for this node currently
 			HullMergeSettings.EmptySpace = bHasNegativeSpace ? &NegativeSpace : nullptr;
 			HullMergeSettings.bAllowMergingLeafHulls = GetValue(Context, &bAllowMergingLeafHulls);
+			HullMergeSettings.ProximityFilter = MergeProximityFilter;
+			HullMergeSettings.ProximityDistanceThreshold = MergeProximityDistanceThreshold;
 
 			if (bHasSelectionFilter)
 			{
@@ -615,6 +619,8 @@ void FMergeConvexHullsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 		HullMergeSettings.ErrorToleranceInCm = InErrorToleranceInCm;
 		HullMergeSettings.MaxConvexCount = InMaxConvexCount;
 		HullMergeSettings.ComputeEmptySpacePerBoneSettings = (bInProtectNegativeSpace && bComputeNegativeSpacePerBone) ? &NegativeSpaceSettings : nullptr;
+		HullMergeSettings.ProximityFilter = MergeProximityFilter;
+		HullMergeSettings.ProximityDistanceThreshold = MergeProximityDistanceThreshold;
 
 		UE::Geometry::FSphereCovering UsedNegativeSpace;
 		FGeometryCollectionConvexUtility::MergeHullsOnTransforms(InCollection, HullMergeSettings, bHasSelectionFilter, SelectionArray, &UsedNegativeSpace);

@@ -1589,6 +1589,51 @@ bool CopyHulls(
 	return true;
 }
 
+// enum to pass to AddHullProximity's GetTransformBFn to indicate that all hulls use the same constant FTransform, so we can skip transforms and keep hulls in the shared space
+enum class EUseConstantTransform
+{
+	ConstantTransform
+};
+
+// Helper to add hull proximities for one hull to a set of neighboring hulls
+template<typename GetOtherTransformFn, typename HullIndexMapContainer = TArray<int32>>
+static void AddHullProximity(TArray<TPair<int32, int32>>& HullProximity, const EConvexHullProximityFilter ProximityFilter, const float ProximityDistanceThreshold,
+	TFunctionRef<const Chaos::FConvex* (int32)> GetConvex, const FTransform& TransformA, int32 ConvexA,
+	GetOtherTransformFn GetTransformBFn, int32 ConvexBIdxStart, int32 ConvexBIdxEnd, const HullIndexMapContainer* ConvexBIdxMap = nullptr)
+{
+	Chaos::FConvex::FAABB3Type BoxA;
+	if (ProximityFilter == EConvexHullProximityFilter::BoundingBox)
+	{
+		BoxA = GetConvex(ConvexA)->GetLocalBoundingBox();
+		if constexpr (!std::is_same_v<GetOtherTransformFn, EUseConstantTransform>)
+		{
+			BoxA = BoxA.TransformedAABB(TransformA);
+			BoxA.Thicken(ProximityDistanceThreshold);
+		}
+		else
+		{
+			float ThickenScaleFactor = 1.0f / FMath::Max(FMathf::ZeroTolerance, (float)TransformA.GetScale3D().GetAbsMax());
+			BoxA.Thicken(ProximityDistanceThreshold * ThickenScaleFactor);
+		}
+	}
+	for (int32 ConvexBIdx = ConvexBIdxStart; ConvexBIdx < ConvexBIdxEnd; ++ConvexBIdx)
+	{
+		const int32 ConvexB = ConvexBIdxMap ? (*ConvexBIdxMap)[ConvexBIdx] : ConvexBIdx;
+		if (ProximityFilter == EConvexHullProximityFilter::BoundingBox)
+		{
+			Chaos::FConvex::FAABB3Type BoxB = GetConvex(ConvexB)->GetLocalBoundingBox();
+			if constexpr (!std::is_same_v<GetOtherTransformFn, EUseConstantTransform>)
+			{
+				BoxB = BoxB.TransformedAABB(GetTransformBFn(ConvexB));
+			}
+			if (!BoxA.Intersects(BoxB))
+			{
+				continue;
+			}
+		}
+		HullProximity.Emplace(ConvexA, ConvexB);
+	}
+}
 
 }
 
@@ -2122,10 +2167,11 @@ void FGeometryCollectionConvexUtility::GenerateClusterConvexHullsFromLeafOrChild
 								{
 									for (int32 SourceHullIdxA : (*HullIndicesA))
 									{
-										for (int32 SourceHullIdxB : (*HullIndicesB))
-										{
-											HullProximity.Emplace(SourceHullIdxA, SourceHullIdxB);
-										}
+
+										AddHullProximity(HullProximity, Settings.ProximityFilter, Settings.ProximityDistanceThreshold,
+											[&Hulls](int32 Idx) -> const Chaos::FConvex* { return Hulls[Idx].Convex; }, Hulls[SourceHullIdxA].Transform,
+											SourceHullIdxA, [&Hulls](int32 Idx) -> const FTransform& { return Hulls[Idx].Transform; },
+											0, HullIndicesB->Num(), HullIndicesB);
 									}
 								}
 							}
@@ -2135,11 +2181,9 @@ void FGeometryCollectionConvexUtility::GenerateClusterConvexHullsFromLeafOrChild
 								for (int32 HullSubIdx = 0; HullSubIdx + 1 < HullIndicesA->Num(); ++HullSubIdx)
 								{
 									const int32 HullA = (*HullIndicesA)[HullSubIdx];
-									for (int32 ToHull = HullSubIdx + 1; ToHull < HullIndicesA->Num(); ++ToHull)
-									{
-										const int32 HullB = (*HullIndicesA)[ToHull];
-										HullProximity.Emplace(HullA, HullB);
-									}
+									AddHullProximity(HullProximity, Settings.ProximityFilter, Settings.ProximityDistanceThreshold,
+										[&Hulls](int32 Idx) -> const Chaos::FConvex* { return Hulls[Idx].Convex; }, Hulls[HullA].Transform,
+										HullA, EUseConstantTransform::ConstantTransform, HullSubIdx + 1, HullIndicesA->Num(), HullIndicesA);
 								}
 							}
 						}
@@ -2161,10 +2205,11 @@ void FGeometryCollectionConvexUtility::GenerateClusterConvexHullsFromLeafOrChild
 								{
 									for (int32 SourceHullIdx : SourceHullIndices)
 									{
-										for (int32 NeighborHullIdx : (*NeighborHullIndices))
-										{
-											HullProximity.Emplace(SourceHullIdx, NeighborHullIdx);
-										}
+										AddHullProximity(HullProximity, Settings.ProximityFilter, Settings.ProximityDistanceThreshold,
+											[&Hulls](int32 Idx) -> const Chaos::FConvex* { return Hulls[Idx].Convex; }, Hulls[SourceHullIdx].Transform,
+											SourceHullIdx, [&Hulls](int32 Idx) -> const FTransform& { return Hulls[Idx].Transform; },
+											0, NeighborHullIndices->Num(), NeighborHullIndices);
+
 									}
 								}
 							}
@@ -2174,11 +2219,9 @@ void FGeometryCollectionConvexUtility::GenerateClusterConvexHullsFromLeafOrChild
 								for (int32 HullSubIdx = 0; HullSubIdx + 1 < SourceHullIndices.Num(); ++HullSubIdx)
 								{
 									const int32 HullA = SourceHullIndices[HullSubIdx];
-									for (int32 ToHull = HullSubIdx + 1; ToHull < SourceHullIndices.Num(); ++ToHull)
-									{
-										const int32 HullB = SourceHullIndices[ToHull];
-										HullProximity.Emplace(HullA, HullB);
-									}
+									AddHullProximity(HullProximity, Settings.ProximityFilter, Settings.ProximityDistanceThreshold,
+										[&Hulls](int32 Idx) -> const Chaos::FConvex* { return Hulls[Idx].Convex; }, Hulls[HullA].Transform,
+										HullA, EUseConstantTransform::ConstantTransform, HullSubIdx + 1, SourceHullIndices.Num(), &SourceHullIndices);
 								}
 							}
 						}
@@ -2288,10 +2331,9 @@ void FGeometryCollectionConvexUtility::MergeHullsOnTransforms(FManagedArrayColle
 		TArray<TPair<int32, int32>> HullProximity;
 		for (int32 ConvexA = 0; ConvexA < InitialNumConvex; ++ConvexA)
 		{
-			for (int32 ConvexB = ConvexA + 1; ConvexB < InitialNumConvex; ++ConvexB)
-			{
-				HullProximity.Emplace(ConvexA, ConvexB);
-			}
+			AddHullProximity(HullProximity, Settings.ProximityFilter, Settings.ProximityDistanceThreshold,
+					[&Hulls](int32 Idx) -> const Chaos::FConvex* { return Hulls[Idx]; }, GlobalTransforms[TransformIndex],
+					ConvexA, EUseConstantTransform::ConstantTransform, ConvexA + 1, InitialNumConvex);
 		}
 
 		// try to merge the leaf convex into a simpler set of convex
