@@ -380,6 +380,20 @@ FReply SProductionListButton::OnMouseButtonDown(const FGeometry& MyGeometry, con
 			EUserInterfaceActionType::Button
 		);
 
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("DuplicateProduction", "Duplicate"),
+			LOCTEXT("DuplicateProductionToolTip", "Duplicate production"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
+			FUIAction(FExecuteAction::CreateLambda([this]()
+				{
+					UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
+					ProductionSettings->DuplicateProduction(ProductionID.Get());
+				}
+			)),
+			NAME_None,
+			EUserInterfaceActionType::Button
+		);
+
 		FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
 
 		FSlateApplication::Get().PushMenu(

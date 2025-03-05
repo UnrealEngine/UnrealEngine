@@ -85,6 +85,9 @@ public:
 	/** Adds a new production to the list */
 	void AddProduction();
 
+	/** Adds a duplicate of the input production to the list */
+	void DuplicateProduction(FGuid ProductionID);
+
 	/** Removes the production matching the input ID from the list */
 	void DeleteProduction(FGuid ProductionID);
 
@@ -144,6 +147,7 @@ public:
 
 	/** Returns a new unique production name */
 	FString GetUniqueProductionName() const;
+	FString GetUniqueProductionName(const FString& BaseName) const;
 
 	/** Returns the delegate that broadcasts when a production is added/removed */
 	FOnProductionListChanged& OnProductionListChanged() { return ProductionListChangedDelegate; }

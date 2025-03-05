@@ -292,6 +292,28 @@ void UProductionSettings::AddProduction()
 	ProductionListChangedDelegate.Broadcast();
 }
 
+void UProductionSettings::DuplicateProduction(FGuid ProductionID)
+{
+	const FCinematicProduction* ProductionToCopy = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (ProductionToCopy)
+	{
+		FCinematicProduction DuplicateProduction = *ProductionToCopy;
+
+		// Give the duplicate production its own GUID and a unique name
+		DuplicateProduction.ProductionID = FGuid::NewGuid();
+		DuplicateProduction.ProductionName = GetUniqueProductionName(ProductionToCopy->ProductionName);
+
+		Productions.Add(DuplicateProduction);
+
+		// Reset the active production pointer, in case the array was reallocated
+		ActiveProduction = Productions.FindByPredicate([this](const FCinematicProduction& Other) { return Other.ProductionName == ActiveProductionName; });
+
+		TryUpdateDefaultConfigFile();
+
+		ProductionListChangedDelegate.Broadcast();
+	}
+}
+
 void UProductionSettings::DeleteProduction(FGuid ProductionID)
 {
 	if (!ProductionID.IsValid())
@@ -620,14 +642,41 @@ void UProductionSettings::SetActiveProductionName()
 
 FString UProductionSettings::GetUniqueProductionName() const
 {
-	const FText NameTemplate = LOCTEXT("NewProductionText", "New Production");
-	FString WorkingName = NameTemplate.ToString();
-	int32 Suffix = 1;
+	const FText BaseName = LOCTEXT("NewProductionBaseName", "NewProduction");
+	return GetUniqueProductionName(BaseName.ToString());
+}
 
+FString UProductionSettings::GetUniqueProductionName(const FString& BaseName) const
+{
+	// This implementation is based on a similar utility in AssetTools for creating a unique asset name.
+	// If the input BaseName does not end in a numeric character, then a 1 will be appended to it.
+	// If it already ends in a numeric character, then that number will get incremented.
+	// Ex: NewProduction -> NewProduction1
+	// Ex: NewProduction1 -> NewProduction2
+
+	// Find the index in the string of the last non-numeric character
+	int32 CharIndex = BaseName.Len() - 1;
+	while (CharIndex >= 0 && BaseName[CharIndex] >= TEXT('0') && BaseName[CharIndex] <= TEXT('9'))
+	{
+		--CharIndex;
+	}
+
+	// Trim the numeric characters off the end of the BaseName string, but remember the integer that was trimmed off to increment and append to the output
+	int32 IntSuffix = 1;
+	FString TrimmedBaseName = BaseName;
+	if (CharIndex >= 0 && CharIndex < BaseName.Len() - 1)
+	{
+		TrimmedBaseName = BaseName.Left(CharIndex + 1);
+
+		const FString TrailingInteger = BaseName.RightChop(CharIndex + 1);
+		IntSuffix = FCString::Atoi(*TrailingInteger) + 1;
+	}
+
+	FString WorkingName = TrimmedBaseName;
 	while (Productions.ContainsByPredicate([WorkingName](const FCinematicProduction& Other) { return Other.ProductionName == WorkingName; }))
 	{
-		WorkingName = FString::Printf(TEXT("%s %d"), *NameTemplate.ToString(), Suffix);
-		Suffix++;
+		WorkingName = FString::Printf(TEXT("%s%d"), *TrimmedBaseName, IntSuffix);
+		IntSuffix++;
 	}
 
 	return WorkingName;
