@@ -1061,7 +1061,7 @@ void IPCGElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UP
 		}
 	}
 
-	if (InComponent)
+	if (InComponent && (!InSettings || InSettings->UseSeed()))
 	{
 		Crc.Combine(InComponent->Seed);
 	}
