@@ -1534,13 +1534,15 @@ void UClothEditorWeightMapPaintTool::OnSelectionModified()
 	{
 		const FGroupTopologySelection NewSelection = PolygonSelectionMechanic->GetActiveSelection();
 
-		const bool bSelectingLowValueGradientVertices = GetCtrlToggle();
+		const bool bSelectingLowValueGradientVertices = !GetCtrlToggle();
 		if (bSelectingLowValueGradientVertices)
 		{
+			HighValueGradientVertexSelection.Remove(NewSelection);
 			LowValueGradientVertexSelection = NewSelection;
 		}
 		else
 		{
+			LowValueGradientVertexSelection.Remove(NewSelection);
 			HighValueGradientVertexSelection = NewSelection;
 		}
 
@@ -1829,10 +1831,10 @@ void UClothEditorWeightMapPaintTool::Render(IToolsContextRenderAPI* RenderAPI)
 		const FTransform Transform = DynamicMeshComponent->GetComponentTransform();
 		GradientSelectionRenderer.SetTransform(Transform);
 			
-		GradientSelectionRenderer.SetPointParameters(FLinearColor::Red, 1.0);
+		GradientSelectionRenderer.SetPointParameters(FLinearColor::Green, 1.0);
 		PolygonSelectionMechanic->UMeshTopologySelectionMechanic::GetTopologySelector()->DrawSelection(LowValueGradientVertexSelection, &GradientSelectionRenderer, &RenderCameraState);
 
-		GradientSelectionRenderer.SetPointParameters(FLinearColor::Green, 1.0);
+		GradientSelectionRenderer.SetPointParameters(FLinearColor::Red, 1.0);
 		PolygonSelectionMechanic->UMeshTopologySelectionMechanic::GetTopologySelector()->DrawSelection(HighValueGradientVertexSelection, &GradientSelectionRenderer, &RenderCameraState);
 
 		// Now the current unsaved selection
