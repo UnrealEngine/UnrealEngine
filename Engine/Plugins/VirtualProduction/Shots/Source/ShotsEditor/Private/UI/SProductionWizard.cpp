@@ -7,6 +7,7 @@
 #include "UI/SNamingTokensPanel.h"
 #include "UI/SAssetNamingPanel.h"
 #include "UI/SProductionListPanel.h"
+#include "UI/SRevisionControlPanel.h"
 #include "UI/SSequencerSettingsPanel.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -189,7 +190,7 @@ TSharedRef<SWidget> SProductionWizard::MakeMenuPanel()
 	TSharedPtr<FProductionWizardMenuEntry> RevisionControlMenuEntry = MakeShared<FProductionWizardMenuEntry>();
 	RevisionControlMenuEntry->Label = LOCTEXT("RevisionControlMenuLabel", "Revision Control");
 	RevisionControlMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.RevisionControl");
-	RevisionControlMenuEntry->Panel = MakeRevisionControlPanel();
+	RevisionControlMenuEntry->Panel = SNew(SRevisionControlPanel);
 
 	// Build the Productions menu entry, including its content panel
 	TSharedPtr<FProductionWizardMenuEntry> ProductionMenuEntry = MakeShared<FProductionWizardMenuEntry>();
@@ -326,26 +327,6 @@ void SProductionWizard::OnProductionMenuSelectionChanged(TSharedPtr<FProductionW
 		UserMenuListView->ClearSelection();
 		ContentPanelSlot->AttachWidget(SelectedEntry->Panel.ToSharedRef());
 	}
-}
-
-TSharedRef<SWidget> SProductionWizard::MakeRevisionControlPanel()
-{
-	// TODO: Fill in this stubbed out panel
-	return SNew(SVerticalBox)
-
-	+ SVerticalBox::Slot()
-		.FillHeight(1.0f)
-		.HAlign(HAlign_Center)
-		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(LOCTEXT("RevisionControlPanel", "REVISION CONTROL PANEL"))
-				]
-		];
 }
 
 TSharedRef<SWidget> SProductionWizard::MakeFolderHierarchyPanel()

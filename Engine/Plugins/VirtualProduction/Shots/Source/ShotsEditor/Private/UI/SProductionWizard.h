@@ -43,7 +43,6 @@ private:
 	TSharedRef<SWidget> MakeButtonsPanel();
 
 	/** Functions for creating the panels for each of the production wizard's menu entries */
-	TSharedRef<SWidget> MakeRevisionControlPanel();
 	TSharedRef<SWidget> MakeFolderHierarchyPanel();
 
 	/** Generates a row in the menu list views */
