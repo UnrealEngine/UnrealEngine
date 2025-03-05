@@ -112,7 +112,7 @@ const RenderDynamic: React.FC<{ jobDetails: JobDetailsV2, dataView: StepsDataVie
 
    if (step && column === "ETA") {
 
-      let eta:HordeTime = {
+      let eta: HordeTime = {
          display: "",
          server: ""
       };
@@ -121,7 +121,7 @@ const RenderDynamic: React.FC<{ jobDetails: JobDetailsV2, dataView: StepsDataVie
          return null;
       }
 
-      let finished:HordeTime = { display: "", server: "" };
+      let finished: HordeTime = { display: "", server: "" };
 
       eta = getStepETA(step, jobDetails.jobData!);
 
@@ -303,7 +303,8 @@ export const StepsPanelInner: React.FC<{ jobDetails: JobDetailsV2, depStepId?: s
 
       const step = item.step!;
       const disabled = !item.step?.logId;
-
+      const spawnedJobs = step.spawnedJobs ?? [];
+      const spawnedJobUrl = spawnedJobs.length > 0 ? `/job/${spawnedJobs[0]}` : undefined;
 
       const renderViewLogColumn = () => {
 
@@ -334,9 +335,14 @@ export const StepsPanelInner: React.FC<{ jobDetails: JobDetailsV2, depStepId?: s
 
          case 'Name':
             // see data-automation-key in onRenderRow selectors
-            return <Link to={stepUrl}><Stack horizontal horizontalAlign="start" verticalAlign="center" style={{ width: "100%", height: "100%", paddingLeft: 8 }}><StepStatusIcon step={step} />
-               <Text style={{ paddingTop: 1 }}>{stepName}</Text>
-            </Stack></Link>;
+            return <Stack horizontal horizontalAlign="start" verticalAlign="center" verticalFill tokens={{ childrenGap: 24 }}>
+               <Stack><Link to={stepUrl}><Stack horizontal horizontalAlign="start" verticalAlign="center" style={{ width: "100%", height: "100%", paddingLeft: 8 }}><StepStatusIcon step={step} />
+                  <Text style={{ paddingTop: 1 }}>{stepName}</Text>
+               </Stack>
+               </Link>
+               </Stack>
+               {!!spawnedJobUrl && <Stack><Text>(<a href={spawnedJobUrl}> Spawned Job </a>)</Text></Stack>}
+            </Stack>;
          case 'Progress':
             return <RenderDynamic jobDetails={jobDetails} dataView={dataView} step={step} column="Progress" />
          case 'Duration':

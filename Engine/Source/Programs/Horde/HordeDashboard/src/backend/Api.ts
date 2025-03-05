@@ -1333,6 +1333,13 @@ export type GetJobResponse = {
 
 	/**  Whether the current user is allowed to update this job */
 	canUpdate?: boolean;
+
+	/// The parent job id, if any
+	parentJobId?: string;
+
+	/// The parent job step id, if any
+	parentJobStepId?: string;
+
 }
 
 /**Request used to update a jobstep */
@@ -1451,6 +1458,9 @@ export type GetStepResponse = {
 
 	/// Annotations for this node
 	annotations?: Record<string, string>;
+
+	/// Spawned jobs
+	spawnedJobs?: string[];
 }
 
 //**Returns information about test data */

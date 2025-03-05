@@ -235,6 +235,10 @@ export const StepSummaryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
 
    const reportData = jobDetails.getReportData(ReportPlacement.Summary, stepId);
 
+   const spawnedJobs = step.spawnedJobs ?? [];
+   const spawnedJobUrl = spawnedJobs.length > 0 ? `/job/${spawnedJobs[0]}` : undefined;
+   const parentJobUrl = jobData.parentJobId && jobData.parentJobId ? `/job/${jobData.parentJobId}?step=${jobData.parentJobStepId}` : undefined;
+
    return (<Stack id={sideRail.url} styles={{ root: { paddingTop: 0, paddingRight: 12 } }}>
       <Stack className={hordeClasses.raised}>
          <Stack tokens={{ childrenGap: 18 }}>
@@ -252,6 +256,8 @@ export const StepSummaryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
                   <Markdown>{step.cancellationReason}</Markdown>
                </Stack>
                }
+               {!!parentJobUrl && <Stack style={{ paddingTop: 8}}><Markdown>{`This step was spawned by a [parent job](${parentJobUrl}).`}</Markdown></Stack>}
+               {!!spawnedJobUrl && <Stack style={{ paddingTop: 8 }}><Markdown>{`This step spawned a [new job](${spawnedJobUrl}).`}</Markdown></Stack>}
                {!!reportData && <Stack style={{ paddingTop: 8 }}> <Markdown>{reportData}</Markdown> </Stack>}
                {!!priceText && <Stack style={{ paddingTop: 8 }}>
                   <Text>{priceText}</Text>

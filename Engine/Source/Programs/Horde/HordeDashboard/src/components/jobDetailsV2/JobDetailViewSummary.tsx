@@ -107,6 +107,8 @@ export const SummaryPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ 
    const summary = text.join(".  ");
 
    const reportData = jobDetails.getReportData(ReportPlacement.Summary);
+   
+   const parentJobUrl = jobData.parentJobId && jobData.parentJobId ? `/job/${jobData.parentJobId}?step=${jobData.parentJobStepId}` : undefined;
 
    return (<Stack id={sideRail.url} styles={{ root: { paddingTop: 0, paddingRight: 12 } }}>
       <Stack className={hordeClasses.raised} >
@@ -124,7 +126,7 @@ export const SummaryPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ 
                      <Markdown>{jobData.cancellationReason}</Markdown>
                   </Stack>
                   }
-
+                  {!!parentJobUrl && <Stack><Markdown>{`This job was spawned by a [parent job](${parentJobUrl}).`}</Markdown></Stack>}
                   {!!reportData && <Stack> <Markdown>{reportData}</Markdown></Stack>}
                   {!!price && <Stack>
                      <Text>{`Estimated cost: $${price.toFixed(2)}`}</Text>
