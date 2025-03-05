@@ -475,6 +475,8 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 		SplineMeshComponent->SetEndScale(SplineMeshParams.EndScale);
 		SplineMeshComponent->SetForwardAxis((ESplineMeshAxis::Type)SplineMeshParams.ForwardAxis);
 		SplineMeshComponent->SetSplineUpDir(SplineMeshParams.SplineUpDir);
+		SplineMeshComponent->SetStartOffset(SplineMeshParams.StartOffset);
+		SplineMeshComponent->SetEndOffset(SplineMeshParams.EndOffset);
 		SplineMeshComponent->SplineParams.NaniteClusterBoundsScale = SplineMeshParams.NaniteClusterBoundsScale;
 		SplineMeshComponent->SplineBoundaryMin = SplineMeshParams.SplineBoundaryMin;
 		SplineMeshComponent->SplineBoundaryMax = SplineMeshParams.SplineBoundaryMax;
