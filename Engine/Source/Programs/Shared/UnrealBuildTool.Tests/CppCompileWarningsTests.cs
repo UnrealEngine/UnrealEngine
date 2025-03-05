@@ -387,7 +387,7 @@ namespace UnrealBuildTool.Tests
 					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Default;
 				}
 
-				// ToolChainVersionConstrainedWarningsClangToolChainAttribute
+				// ToolChainVersionConstrainedFilterAttribute
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.Shorten64To32WarningLevel = WarningLevel.Off;
@@ -404,7 +404,7 @@ namespace UnrealBuildTool.Tests
 					baseWarnings.Shorten64To32WarningLevel = WarningLevel.Default;
 				}
 
-				// ConfigurationConstrainedClangToolChainAttribute
+				// ConfigurationFilterAttribute
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.UnusedValueWarningLevel = WarningLevel.Off;
@@ -423,7 +423,7 @@ namespace UnrealBuildTool.Tests
 					baseWarnings.UnusedValueWarningLevel = WarningLevel.Default;
 				}
 
-				// CppStandardConstrainedClangToolChainAttribute
+				// CppStandardConstrainedFilterAttribute
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.AmbiguousReversedOperatorWarningLevel = WarningLevel.Off;
@@ -448,7 +448,7 @@ namespace UnrealBuildTool.Tests
 					baseWarnings.AmbiguousReversedOperatorWarningLevel = WarningLevel.Default;
 				}
 
-				// DeterministicClangToolChainAttribute
+				// DeterministcFlagSetFilter
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.DeterministicWarningLevel = WarningLevel.Off;
@@ -465,8 +465,14 @@ namespace UnrealBuildTool.Tests
 					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 					Assert.IsFalse(args.Any());
 
+					deterministicCompileEnvironment.bDeterministic = false;
 					baseWarnings.DeterministicWarningLevel = WarningLevel.Warning;
 					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					deterministicCompileEnvironment.bDeterministic = true;
+					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
+
 					Assert.IsTrue(args.Count() == 2);
 					Assert.IsTrue(args.Contains("-Wdate-time"));
 					Assert.IsTrue(args.Contains("-Wno-error=date-time"));
@@ -479,7 +485,7 @@ namespace UnrealBuildTool.Tests
 					baseWarnings.DeterministicWarningLevel = WarningLevel.Default;
 				}
 
-				// PGOOptimizedClangToolChainAttribute
+				// PGOOptimizedFilter
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.ProfileInstructWarningLevel = WarningLevel.Off;
@@ -502,12 +508,12 @@ namespace UnrealBuildTool.Tests
 					baseWarnings.ProfileInstructWarningLevel = WarningLevel.Off;
 				}
 
-				// AndroidNDKR28ToolChainVersionExclusionAttribute
+				// AndroidNDKR28ToolChainVersionExclusion
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.CastFunctionTypeMistmatchWarningLevel = WarningLevel.Off;
 
-					VersionNumber newVersionNumber = new VersionNumber(19,0,0);
+					VersionNumber newVersionNumber = new VersionNumber(19, 0, 0);
 					CppCompileEnvironment androidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 					args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 
@@ -527,7 +533,7 @@ namespace UnrealBuildTool.Tests
 					baseWarnings.CastFunctionTypeMistmatchWarningLevel = WarningLevel.Default;
 				}
 
-				// AndroidNDKR26ToolChainVersionExclusionAttribute
+				// AndroidNDKR26ToolChainVersionExclusion
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.InvalidUnevaluatedStringWarningLevel = WarningLevel.Off;
@@ -590,13 +596,19 @@ namespace UnrealBuildTool.Tests
 					Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-unused-value"));
 				}
 
-				// VCClangToolChainAttribute
+				// VCClangCompilerFilter
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.MicrosoftGroupWarningLevel = WarningLevel.Off;
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
 					Assert.IsTrue(args.Any());
+					Assert.IsTrue(args.Contains("-Wno-microsoft"));
+
+					// make sure exclusively ONLY the clang stuff is in:
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
+					Assert.IsFalse(args.Any());
 				}
 			}
 		}
