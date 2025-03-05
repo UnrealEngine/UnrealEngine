@@ -69,7 +69,9 @@ namespace uba
 			return false;
 		}
 
-		// Max file size if using memory files.
+		// Max file size if using memory files. Setting this value to a proper size is important because of Wine on linux use this
+		// .. on windows this size can be very big since it is just virtual address space and nothing is committed...
+		// On wine (as of version 9.10) a ftruncate is done on the wine server causing large max sizes to take up actual disk space on the tmp partition
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const
 		{
 			return 8ull * 1024 * 1024 * 1024;
