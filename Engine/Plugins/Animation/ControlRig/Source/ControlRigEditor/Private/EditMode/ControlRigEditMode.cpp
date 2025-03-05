@@ -57,7 +57,7 @@
 #include "LevelSequence.h"
 #include "LevelEditor.h"
 #include "InteractiveToolManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Transform/TransformConstraint.h"

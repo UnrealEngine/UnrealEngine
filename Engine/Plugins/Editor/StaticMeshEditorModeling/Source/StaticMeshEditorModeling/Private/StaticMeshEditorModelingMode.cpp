@@ -2,7 +2,7 @@
 
 #include "StaticMeshEditorModelingMode.h"
 #include "StaticMeshEditorModelingToolkit.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ToolTargetManager.h"
 #include "ModelingToolsManagerActions.h"
 #include "ModelingToolsEditorModeSettings.h"

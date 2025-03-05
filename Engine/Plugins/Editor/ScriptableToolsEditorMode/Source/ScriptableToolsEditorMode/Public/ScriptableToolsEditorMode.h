@@ -7,7 +7,7 @@
 
 #include "InputState.h"
 #include "InteractiveToolManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 #include "ScriptableToolsEditorMode.generated.h"
 

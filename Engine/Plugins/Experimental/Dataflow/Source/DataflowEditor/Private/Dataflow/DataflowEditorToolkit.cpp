@@ -50,7 +50,7 @@
 #include "EditorViewportTabContent.h"
 #include "EditorViewportLayout.h"
 #include "EditorViewportCommands.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Engine/SkeletalMesh.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GameFramework/Actor.h"

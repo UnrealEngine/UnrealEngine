@@ -13,7 +13,7 @@
 #include "CanvasTypes.h"
 #include "EditorModeManager.h"
 #include "FractureEditorMode.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "GameFramework/Actor.h"
 #include "Engine/Selection.h"

@@ -4,7 +4,7 @@
 #include "WidgetEditorToolPaletteCommands.h"
 #include "WidgetEditorToolPaletteToolkit.h"
 #include "ContextObjectStore.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ToolContexts/ToolStackContext.h"
 #include "ToolTargetManager.h"
 #include "DefaultTools/RectangleSelectTool.h"

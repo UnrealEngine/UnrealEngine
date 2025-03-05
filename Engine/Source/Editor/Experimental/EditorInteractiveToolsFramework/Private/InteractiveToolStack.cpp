@@ -5,7 +5,7 @@
 
 #include "ContextObjectStore.h"
 #include "Delegates/Delegate.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Framework/Commands/Contexts/UIContentContext.h"
 #include "Framework/Commands/Contexts/UIIdentifierContext.h"
 #include "Framework/Commands/UIAction.h"

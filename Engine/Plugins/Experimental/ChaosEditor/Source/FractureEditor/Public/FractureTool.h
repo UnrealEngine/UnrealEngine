@@ -10,7 +10,7 @@
 #include "FractureEditorCommands.h"
 #include "FractureEditorModeToolkit.h"
 
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 #include "FractureTool.generated.h"
 

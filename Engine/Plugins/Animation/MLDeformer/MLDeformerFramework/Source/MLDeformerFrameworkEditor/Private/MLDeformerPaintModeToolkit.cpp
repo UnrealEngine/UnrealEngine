@@ -2,7 +2,7 @@
 
 #include "MLDeformerPaintModeToolkit.h"
 #include "MLDeformerEditorToolkit.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailsView.h"
 #include "InteractiveTool.h"

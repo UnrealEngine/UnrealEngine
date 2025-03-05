@@ -9,7 +9,7 @@
 #include "IMeshPaintComponentAdapter.h"
 #include "MeshPaintModeSettings.h"
 #include "InteractiveToolManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Engine/SkeletalMesh.h"
 #include "ComponentReregisterContext.h"
 #include "Dialogs/Dialogs.h"

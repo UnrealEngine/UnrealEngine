@@ -3,7 +3,7 @@
 #include "GizmoEdMode.h"
 #include "DefaultAssetEditorGizmoFactory.h"
 #include "EditorModeManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "InteractiveGizmo.h"
 #include "InteractiveGizmoManager.h"
 #include "Settings/LevelEditorViewportSettings.h"

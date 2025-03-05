@@ -20,7 +20,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Modules/ModuleManager.h"
 #include "InteractiveToolManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "BaseBehaviors/MouseWheelBehavior.h"
 #include "InputRouter.h"
 #include "ToolContextInterfaces.h"

@@ -9,7 +9,7 @@
 #include "EditorModeManager.h"
 #include "Engine/Selection.h"
 #include "Behaviors/2DViewportBehaviorTargets.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "CameraController.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Framework/Application/SlateApplication.h"

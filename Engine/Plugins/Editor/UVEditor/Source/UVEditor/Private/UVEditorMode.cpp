@@ -19,7 +19,7 @@
 #include "EditorModelingObjectsCreationAPI.h"
 #include "EditorModes.h"
 #include "EditorViewportClient.h"
-#include "EdModeInteractiveToolsContext.h" //ToolsContext, EditorInteractiveToolsContext
+#include "Tools/EdModeInteractiveToolsContext.h" //ToolsContext, EditorInteractiveToolsContext
 #include "EngineAnalytics.h"
 #include "Framework/Commands/UICommandList.h"
 #include "InteractiveTool.h"

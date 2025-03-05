@@ -22,7 +22,7 @@
 #include "AssetEditorModeManager.h"
 #include "Selection.h"
 #include "EditorModeManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ContextObjectStore.h"
 #include "SGraphDocument.h"
 #include "WorkspaceSchema.h"

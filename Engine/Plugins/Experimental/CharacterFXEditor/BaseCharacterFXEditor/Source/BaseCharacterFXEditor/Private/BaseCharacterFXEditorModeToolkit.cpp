@@ -13,7 +13,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Images/SImage.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "EditorModeManager.h"
 #include "AssetEditorModeManager.h"
 #include "Toolkits/AssetEditorModeUILayer.h"

@@ -15,7 +15,7 @@
 #include "SpotLightGizmo.h"
 #include "DirectionalLightGizmo.h"
 #include "LevelEditor.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "InteractiveGizmoManager.h"
 
 #define LOCTEXT_NAMESPACE "FLightGizmosModule"

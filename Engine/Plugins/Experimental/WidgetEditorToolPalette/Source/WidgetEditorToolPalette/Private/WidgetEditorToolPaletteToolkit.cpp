@@ -7,7 +7,7 @@
 
 #include "Tools/UEdMode.h"
 #include "InteractiveTool.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "InteractiveToolManager.h"
 #include "Widgets/Text/STextBlock.h"
 #include "IDetailsView.h"

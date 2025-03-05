@@ -109,7 +109,7 @@
 #include "Materials/MaterialExpressionBounds.h"
 #include "LevelEditorDragDropHandler.h"
 #include "UnrealWidget.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "TextureResource.h"

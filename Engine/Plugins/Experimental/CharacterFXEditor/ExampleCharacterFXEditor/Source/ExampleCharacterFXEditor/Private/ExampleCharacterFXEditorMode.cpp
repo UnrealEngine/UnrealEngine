@@ -8,7 +8,7 @@
 #include "TargetInterfaces/MaterialProvider.h"
 #include "TargetInterfaces/DynamicMeshCommitter.h"
 #include "TargetInterfaces/DynamicMeshProvider.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ToolTargetManager.h"
 #include "ToolTargets/StaticMeshComponentToolTarget.h"
 #include "ToolTargets/DynamicMeshComponentToolTarget.h"

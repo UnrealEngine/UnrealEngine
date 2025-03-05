@@ -7,7 +7,7 @@
 
 #include "UDynamicMesh.h"
 #include "GeometryScript/MeshAssetFunctions.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Engine/Selection.h"
 #include "Engine/StaticMeshActor.h"
 #include "GeometryScript/MeshNormalsFunctions.h"

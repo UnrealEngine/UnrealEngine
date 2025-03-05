@@ -3,7 +3,7 @@
 #include "IPersonaEditorModeManager.h"
 
 #include "ContextObjectStore.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "SEditorViewport.h"
 #include "Slate/SceneViewport.h"
 #include "Framework/Application/SlateApplication.h"

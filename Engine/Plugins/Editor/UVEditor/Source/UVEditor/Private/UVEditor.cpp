@@ -7,7 +7,7 @@
 #include "UVEditorToolkit.h"
 #include "UVEditorSubsystem.h"
 #include "EditorModeManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 #include "AssetEditorModeManager.h"
 #include "UVEditorMode.h"

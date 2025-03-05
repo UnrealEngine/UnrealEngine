@@ -5,7 +5,7 @@
 #include "EditorModeManager.h"
 #include "EditorModes.h"
 #include "Toolkits/BaseToolkit.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Toolkits/ToolkitManager.h"
 #include "InteractiveToolManager.h"
 #include "InteractiveToolQueryInterfaces.h"

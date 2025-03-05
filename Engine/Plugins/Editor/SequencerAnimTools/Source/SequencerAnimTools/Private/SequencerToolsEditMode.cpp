@@ -2,7 +2,7 @@
 
 #include "SequencerToolsEditMode.h"
 #include "EditorModeManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ILevelEditor.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"

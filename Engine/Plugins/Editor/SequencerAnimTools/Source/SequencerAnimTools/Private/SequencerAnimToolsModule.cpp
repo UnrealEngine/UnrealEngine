@@ -4,7 +4,7 @@
 #include "EditorModeManager.h"
 #include "ILevelEditor.h"
 #include "LevelEditor.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "InteractiveToolManager.h"
 #include "LevelEditorSequencerIntegration.h"
 

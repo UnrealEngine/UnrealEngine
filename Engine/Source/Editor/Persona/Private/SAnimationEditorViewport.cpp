@@ -32,7 +32,7 @@
 #include "PreviewProfileController.h"
 #include "Materials/Material.h"
 #include "EditorFontGlyphs.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ContextObjectStore.h"
 #include "IPersonaEditMode.h"
 

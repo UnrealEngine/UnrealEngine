@@ -4,7 +4,7 @@
 
 #include "Components/DynamicMeshComponent.h"
 #include "AssetEditorModeManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ModelingToolTargetUtil.h"
 #include "BaseCharacterFXEditorCommands.h"
 #include "BaseCharacterFXEditorModeToolkit.h"

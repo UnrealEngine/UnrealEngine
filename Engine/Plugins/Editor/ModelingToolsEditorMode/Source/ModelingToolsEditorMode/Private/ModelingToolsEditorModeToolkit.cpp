@@ -5,7 +5,7 @@
 #include "EditorModeManager.h"
 #include "IGeometryProcessingInterfacesModule.h"
 #include "GeometryProcessingInterfaces/IUVEditorModularFeature.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ModelingToolsManagerActions.h"
 #include "InteractiveToolManager.h"
 #include "ModelingToolsEditorModeSettings.h"

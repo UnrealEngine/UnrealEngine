@@ -3,7 +3,7 @@
 #include "GroomEditorMode.h"
 #include "GroomEditorCommands.h"
 #include "Framework/Commands/UICommandList.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "InteractiveToolManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GroomEditorMode)

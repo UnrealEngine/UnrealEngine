@@ -6,7 +6,7 @@
 #include "BaseBehaviors/MouseWheelBehavior.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Drawing/MeshDebugDrawing.h"
 #include "FrameTypes.h"
 #include "UVEditorMode.h"

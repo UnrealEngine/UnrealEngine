@@ -11,7 +11,7 @@
 #include "StateTreeEditorSettings.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeDelegates.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "IMessageLogListing.h"
 #include "InteractiveToolManager.h"
 #include "PropertyPath.h"

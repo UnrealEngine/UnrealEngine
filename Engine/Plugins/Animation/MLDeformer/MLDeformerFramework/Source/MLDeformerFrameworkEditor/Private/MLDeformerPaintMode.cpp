@@ -4,7 +4,7 @@
 #include "MLDeformerPaintModeToolkit.h"
 #include "MeshAttributePaintTool.h"
 #include "EdMode.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "EditorModeManager.h"
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
 #include "ModelingToolsManagerActions.h"

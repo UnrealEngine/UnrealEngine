@@ -14,7 +14,7 @@
 #include "Customizations/StateTreeBindingExtension.h"
 #include "DetailsViewArgs.h"
 #include "EditorModeManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "IDetailsView.h"
 #include "IContentBrowserSingleton.h"
 #include "ISourceCodeAccessModule.h"

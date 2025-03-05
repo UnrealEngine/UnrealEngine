@@ -26,7 +26,7 @@
 #include "Dataflow/DataflowToolTarget.h"
 #include "Dataflow/DataflowToolRegistry.h"
 #include "EditorModeManager.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "EngineAnalytics.h"
 #include "MeshSelectionTool.h"

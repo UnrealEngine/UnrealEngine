@@ -6,7 +6,7 @@
 #include "IPersonaPreviewScene.h"
 #include "Selection.h"
 #include "Animation/DebugSkelMeshComponent.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ContextObjectStore.h"
 
 bool FPersonaEditorModeManager::GetCameraTarget(FSphere& OutTarget) const

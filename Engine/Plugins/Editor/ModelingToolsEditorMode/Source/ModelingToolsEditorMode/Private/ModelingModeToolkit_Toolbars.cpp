@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelingToolsEditorModeToolkit.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ModelingToolsEditorMode.h"
 #include "Framework/Commands/UICommandList.h"
 #include "ModelingToolsManagerActions.h"

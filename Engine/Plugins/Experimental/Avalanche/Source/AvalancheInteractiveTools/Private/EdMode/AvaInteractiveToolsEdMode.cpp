@@ -9,7 +9,7 @@
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "IAvalancheInteractiveToolsModule.h"
 #include "Selection.h"
 #include "Tools/AvaInteractiveToolsToolBase.h"

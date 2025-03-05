@@ -13,7 +13,7 @@
 #include "StateTreeEditorMode.h"
 #include "WorkspaceItemMenuContext.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "AnimNextStateTreeEditorHost.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorStyle.h"

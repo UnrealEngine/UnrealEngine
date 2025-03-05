@@ -9,7 +9,7 @@
 
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "EdMode.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "Features/IModularFeatures.h"

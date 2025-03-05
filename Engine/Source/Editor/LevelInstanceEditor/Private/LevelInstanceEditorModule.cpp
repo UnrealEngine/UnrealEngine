@@ -49,7 +49,7 @@
 #include "WorldPartition/WorldPartitionActorLoaderInterface.h"
 #include "ScopedTransaction.h"
 #include "ISCSEditorUICustomization.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "SceneOutlinerModule.h"
 #include "SceneOutlinerFwd.h"
 

@@ -3,7 +3,7 @@
 #include "AnimationEditMode.h"
 
 #include "ContextObjectStore.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "EditorModeManager.h"
 #include "Misc/AssertionMacros.h"
 #include "Tools/Modes.h"

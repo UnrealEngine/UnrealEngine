@@ -14,7 +14,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InteractiveToolManager.h"
 #include "SEditorViewport.h"
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "SBaseCharacterFXEditorViewport.h"
 #include "Widgets/Input/SButton.h"
 #include "SPrimaryButton.h"

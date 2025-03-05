@@ -32,7 +32,7 @@
 
 #include "SLevelViewport.h"
 
-#include "EdModeInteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 #define LOCTEXT_NAMESPACE "UVEditorToolkit"
 
