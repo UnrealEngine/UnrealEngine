@@ -132,8 +132,15 @@ public:
 	FVector2D GetDesiredRTTSize(const FVector2D& InSize) const;
 	FIntPoint GetDesiredRTTSize(const FIntPoint& InSize) const;
 
-	/** Get the maximum texture size that is allowed to be used in the viewport. */
-	int32 GetViewportTextureMaxSize() const;
+	/** 
+	* Limit viewport size within:
+	* 1. MaxArea - for main viewports only, controlled by ShouldApplyMaxTextureConstraints().
+	* 2. Maximum texture size based on hardware limitations	* The output size will have the same aspect ratio as the input size.
+	* 
+	* @param InViewport - the nDisplay viewport for which the size is used.
+	* @param InSize     - The base size of the viewport.
+	*/
+	FIntPoint ApplyViewportSizeConstraint(const class FDisplayClusterViewport& InViewport, const FIntPoint& InSize) const;
 
 	/** Should use Cross-GPU transfers. */
 	inline bool ShouldUseCrossGPUTransfers() const

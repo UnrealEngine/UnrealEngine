@@ -452,11 +452,7 @@ FIntPoint FDisplayClusterViewport::GetDesiredContextSize(const FIntPoint& InCont
 		? InSize // Use original RenderTarget size.
 		: FDisplayClusterViewportHelpers::ScaleTextureSize(InSize, FinalRenderTargetMult);
 
-	const int32 MaxTextureSize = FDisplayClusterViewportHelpers::GetMaxTextureDimension();
-	DesiredContextSize.X = FMath::Min(DesiredContextSize.X, MaxTextureSize);
-	DesiredContextSize.Y = FMath::Min(DesiredContextSize.Y, MaxTextureSize);
-
-	return DesiredContextSize;
+	return InFrameSettings.ApplyViewportSizeConstraint(*this, DesiredContextSize);
 }
 
 float FDisplayClusterViewport::GetCustomBufferRatio(const FDisplayClusterRenderFrameSettings& InFrameSettings) const
@@ -625,13 +621,6 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 			// don't use this tile
 			return false;
 		}
-	}
-
-	// Apply restrictions on the maximum size of the viewport texture.
-	const int32 ViewportTextureMaxSize = InFrameSettings.GetViewportTextureMaxSize();
-	if (ViewportTextureMaxSize > 0)
-	{
-		DesiredContextSize = FDisplayClusterViewportHelpers::GetTextureSizeLessThanMax(DesiredContextSize, ViewportTextureMaxSize);
 	}
 
 	// Exclude zero-size viewports from render

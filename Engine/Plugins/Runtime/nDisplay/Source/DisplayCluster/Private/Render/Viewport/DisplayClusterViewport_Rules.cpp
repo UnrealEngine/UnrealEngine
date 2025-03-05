@@ -204,6 +204,17 @@ bool FDisplayClusterViewport::IsUsedByMedia() const
 	return RenderSettings.HasAnyMediaStates(EDisplayClusterViewportMediaState::Input | EDisplayClusterViewportMediaState::Capture);
 }
 
+bool FDisplayClusterViewport::ShouldApplyMaxTextureConstraints() const
+{
+	if (IsUsedByMedia())
+	{
+		// Do not apply this restriction to a viewport that uses media.
+		return false;
+	}
+
+	return true;
+}
+
 bool FDisplayClusterViewport::IsRenderEnabledByMedia() const
 {
 	// Use this function to disable rendering of this viewport.

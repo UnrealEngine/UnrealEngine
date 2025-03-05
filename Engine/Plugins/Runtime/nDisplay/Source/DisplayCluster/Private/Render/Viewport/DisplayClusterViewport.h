@@ -336,6 +336,11 @@ public:
 	/** Returns true if per-view Lumen scene is enabled. */
 	bool ShouldUseLumenPerView() const;
 
+	/** Returns true if textures in this viewport with an area larger than the MaxTextureArea limit
+	*  must be reduced to stay within that limit with the same aspect ratio.
+	*/
+	bool ShouldApplyMaxTextureConstraints() const;
+
 	/** Returns true if this viewport should use this type of resource. */
 	bool IsResourceUsed(const EDisplayClusterViewportResource InResourceType) const;
 

@@ -9,32 +9,19 @@
 #include "Engine/TextureRenderTarget2D.h"
 
 ////////////////////////////////////////////////////////////////////////////////
-int32 GDisplayClusterOverrideMaxTextureDimension = 8192;
-static FAutoConsoleVariableRef CVarDisplayClusterOverrideMaxTextureDimension(
-	TEXT("DC.OverrideMaxTextureDimension"),
-	GDisplayClusterOverrideMaxTextureDimension,
-	TEXT("Override max texture dimension for nDisplay rendering (-1 == disabled, positive values == override)"),
+int32 GDisplayClusterMaxTextureAreaRoot = 8192;
+static FAutoConsoleVariableRef CVarDisplayClusterMaxTextureAreaRoot(
+	TEXT("nDisplay.render.MaxTextureAreaRoot"),
+	GDisplayClusterMaxTextureAreaRoot,
+	TEXT("The root value of the maximum texture area. (The default value is 8192, which means Area=8192*8192.\n")
+	TEXT("Textures with an area larger than this limit will be reduced to stay within this limit with the same aspect ratio.\n")
+	TEXT("Set a negative or zero value to disable this constraint.\n"),
 	ECVF_RenderThreadSafe
 );
 
-int32 GDisplayClusterOverrideMinTextureDimension = -1;
-static FAutoConsoleVariableRef CVarDisplayClusterOverrideMinTextureDimension(
-	TEXT("DC.OverrideMinTextureDimension"),
-	GDisplayClusterOverrideMinTextureDimension,
-	TEXT("Override min texture dimension for nDisplay rendering (-1 == disabled, positive values == override)"),
-	ECVF_RenderThreadSafe
-);
-
-int32 GDisplayClusterMaxNumMips = -1;
-static FAutoConsoleVariableRef CVarDisplayClusterMaxNumMips(
-	TEXT("DC.TextureMaxNumMips"),
-	GDisplayClusterMaxNumMips,
-	TEXT("Maximum number of mips for viewport texture.\n")
-	TEXT(" '0' - disable mips generation.\n")
-	TEXT("'-1' - disable this limit.\n")
-	TEXT("positive value - set the limit.\n"),
-	ECVF_RenderThreadSafe
-);
+static FAutoConsoleVariableDeprecated CVarDisplayClusterOverrideMaxTextureDimension_Dep(TEXT("DC.OverrideMaxTextureDimension"), TEXT(""), TEXT("5.5"));
+static FAutoConsoleVariableDeprecated CVarDisplayClusterOverrideMinTextureDimension_Dep(TEXT("DC.OverrideMinTextureDimension"), TEXT(""), TEXT("5.5"));
+static FAutoConsoleVariableDeprecated CVarDisplayClusterMaxNumMips_Dep(TEXT("DC.TextureMaxNumMips"), TEXT(""), TEXT("5.5"));
 
 // Default pixel format for preview rendering
 int32 GDisplayClusterPreviewDefaultPixelFormat = 1;
@@ -59,7 +46,6 @@ namespace UE::DisplayCluster::ViewportHelpers
 		return SPixelFormat[ValidIndex];
 	}
 };
-using namespace UE::DisplayCluster::ViewportHelpers;
 
 ////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewportHelpers
@@ -76,47 +62,36 @@ int32 FDisplayClusterViewportHelpers::GetMaxTextureNumMips(const FDisplayCluster
 		NumMips = 0;
 	}
 
-	if (GDisplayClusterMaxNumMips >= 0)
+	return NumMips;
+}
+
+int32 FDisplayClusterViewportHelpers::GetMaxTextureArea()
+{
+	if (GDisplayClusterMaxTextureAreaRoot > 0)
 	{
-		return FMath::Min(GDisplayClusterMaxNumMips, NumMips);
+		// make sure this value is within hardware limits.
+		const int32 MaxTextureAreaRoot = FMath::Clamp(
+			GDisplayClusterMaxTextureAreaRoot,
+			GetMinTextureDimension(),
+			GetMaxTextureDimension());
+
+		// Returns the area calculated from the root.
+		return MaxTextureAreaRoot * MaxTextureAreaRoot;
 	}
 
-	return NumMips;
+	return -1;
 }
 
 int32 FDisplayClusterViewportHelpers::GetMaxTextureDimension()
 {
-	// The target always needs be within GMaxTextureDimensions, larger dimensions are not supported by the engine
-	static const int32 MaxTextureDimension = 1 << (GMaxTextureMipCount - 1);
+	static int32 NativeMaxTextureDimension = 1 << (GMaxTextureMipCount - 1);
 
-	// Use overridden value
-	if (GDisplayClusterOverrideMaxTextureDimension > 0)
-	{
-		// Protect vs wrong CVar values
-		if (GDisplayClusterOverrideMinTextureDimension < 0 || GDisplayClusterOverrideMaxTextureDimension > GDisplayClusterOverrideMinTextureDimension)
-		{
-			return GDisplayClusterOverrideMaxTextureDimension;
-		}
-	}
-
-	return MaxTextureDimension;
+	return NativeMaxTextureDimension;
 }
 
 int32 FDisplayClusterViewportHelpers::GetMinTextureDimension()
 {
-	static const int32 MinTextureDimension = 16;
-
-	// Use overridden value
-	if (GDisplayClusterOverrideMinTextureDimension > 0)
-	{
-		// Protect vs wrong CVar values
-		if (GDisplayClusterOverrideMaxTextureDimension < 0 || GDisplayClusterOverrideMaxTextureDimension > GDisplayClusterOverrideMinTextureDimension)
-		{
-			return GDisplayClusterOverrideMinTextureDimension;
-		}
-	}
-
-	return MinTextureDimension;
+	return 1;
 }
 
 FIntRect FDisplayClusterViewportHelpers::GetValidViewportRect(const FIntRect& InRect, const FString& InViewportId, const TCHAR* InResourceName)
@@ -189,19 +164,6 @@ bool FDisplayClusterViewportHelpers::IsValidTextureSize(const FIntPoint& InSize)
 	return InSize.GetMin() >= GetMinTextureDimension() && InSize.GetMax() <= GetMaxTextureDimension();
 }
 
-// Return size less than max texture dimension. Aspect ratio not changed
-FIntPoint FDisplayClusterViewportHelpers::GetTextureSizeLessThanMax(const FIntPoint& InSize, const int32 InMaxTextureDimension)
-{
-	if (InSize.GetMax() > InMaxTextureDimension)
-	{
-		const float DownscaleMult =  double(InMaxTextureDimension) / double(InSize.GetMax());
-
-		return ScaleTextureSize(InSize, DownscaleMult);
-	}
-
-	return InSize;
-}
-
 FIntPoint FDisplayClusterViewportHelpers::ScaleTextureSize(const FIntPoint& InSize, float InMult)
 {
 	const int32 ScaledX = FMath::CeilToInt(InSize.X * InMult);
@@ -251,6 +213,8 @@ float FDisplayClusterViewportHelpers::GetValidSizeMultiplier(const FIntPoint& In
 
 EPixelFormat FDisplayClusterViewportHelpers::GetPreviewDefaultPixelFormat()
 {
+	using namespace UE::DisplayCluster::ViewportHelpers;
+
 	const ETextureRenderTargetFormat RenderTargetFormat = ImplGetRenderTargetFormatFromInt(GDisplayClusterPreviewDefaultPixelFormat);
 
 	return GetPixelFormatFromRenderTargetFormat(RenderTargetFormat);

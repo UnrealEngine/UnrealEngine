@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
+#include "Render/Viewport/DisplayClusterViewport.h"
+#include "Render/Viewport/DisplayClusterViewportHelpers.h"
 #include "HAL/IConsoleManager.h"
-
 
 ////////////////////////////////////////////////////////////////////////////////
 // Experimental feature: to be approved after testing
@@ -62,15 +63,52 @@ bool FDisplayClusterRenderFrameSettings::CanReuseViewportWithinClusterNodes() co
 	return false;
 }
 
-int32 FDisplayClusterRenderFrameSettings::GetViewportTextureMaxSize() const
+FIntPoint FDisplayClusterRenderFrameSettings::ApplyViewportSizeConstraint(const FDisplayClusterViewport& InViewport, const FIntPoint& InSize) const
 {
-	if (IsPreviewRendering())
+	// Adjust the size of the viewport size depending on the constraints
+	FIntPoint OutSize = InSize;
+
+	if (InViewport.ShouldApplyMaxTextureConstraints())
 	{
-		// Special constraints for texture when rendering previews
-		return PreviewSettings.PreviewMaxTextureDimension;
+		// Apply restrictions on the maximum texture area
+		const int32 MaxTextureArea = FDisplayClusterViewportHelpers::GetMaxTextureArea();
+		if (MaxTextureArea > 0)
+		{
+			const int32 OutArea = OutSize.X * OutSize.Y;
+			if (OutArea > MaxTextureArea)
+			{
+				// downsize to the max area
+				const double DownsizeMult = FMath::Sqrt(double(MaxTextureArea) / OutArea);
+				OutSize = FDisplayClusterViewportHelpers::ScaleTextureSize(OutSize, DownsizeMult);
+			}
+		}
 	}
 
-	return -1;
+	const int32 MinTextureDimension = FDisplayClusterViewportHelpers::GetMinTextureDimension();
+	int32 MaxTextureDimension = FDisplayClusterViewportHelpers::GetMaxTextureDimension();
+
+	// Preview rendering has its own maximum texture size, which overrides the default one
+	if (IsPreviewRendering() && PreviewSettings.PreviewMaxTextureDimension > 0)
+	{
+		const int32 MaxPreviewTextureDimension = FMath::Clamp(PreviewSettings.PreviewMaxTextureDimension, MinTextureDimension, MaxTextureDimension);
+
+		// Preview consume less GPU memory
+		MaxTextureDimension = MaxPreviewTextureDimension;
+	}
+
+	// Downsize the size to the limits
+	if (MaxTextureDimension < OutSize.GetMax())
+	{
+		// downsize to the max dimension
+		const double DownsizeMult = double(MaxTextureDimension) / OutSize.GetMax();
+		OutSize = FDisplayClusterViewportHelpers::ScaleTextureSize(OutSize, DownsizeMult);
+	}
+
+	// Final crop
+	OutSize.X = FMath::Clamp(OutSize.X, MinTextureDimension, MaxTextureDimension);
+	OutSize.Y = FMath::Clamp(OutSize.Y, MinTextureDimension, MaxTextureDimension);
+
+	return OutSize;
 }
 
 bool FDisplayClusterRenderFrameSettings::ShouldUseLinearGamma() const

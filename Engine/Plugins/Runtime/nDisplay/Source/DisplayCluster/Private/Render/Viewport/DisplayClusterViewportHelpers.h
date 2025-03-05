@@ -20,6 +20,9 @@ public:
 	/** Get the minimum allowable texture size used for the nDisplay viewport. */
 	static int32 GetMaxTextureDimension();
 
+	/** Get the maximum allowable texture area that can be used for the nDisplay viewport. */
+	static int32 GetMaxTextureArea();
+
 	/** Get the valid viewport size.
 	* 
 	* @param InRect         - source region
@@ -46,15 +49,6 @@ public:
 	* @return - scaled texture size
 	*/
 	static FIntPoint ScaleTextureSize(const FIntPoint& InSize, float InMult);
-
-	/** The returned size is smaller than the maximum texture size. The aspect ratio does not change
-	* 
-	* @param InSize - input texture size
-	* @param InMaxTextureDimension - max alloable dimension
-	* 
-	* @return - the same as the input size, or reduced to the InMaxTextureDimension
-	 */
-	static FIntPoint GetTextureSizeLessThanMax(const FIntPoint& InSize, const int32 InMaxTextureDimension);
 
 	/** Find an acceptable multiplier for the texture size
 	* 
