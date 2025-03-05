@@ -105,6 +105,8 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	UTexture* MeshPaintTexture = nullptr;
 	int32 MeshPaintTextureCoordinateIndex = 0;
 
+	UTexture* MaterialCacheTexture = nullptr;
+
 	UStaticMesh* GetStaticMesh() const { return StaticMesh; }
 
 	UBodySetup* BodySetup = nullptr;
@@ -175,6 +177,8 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	int32 GetStaticLightMapResolution() const { return StaticLightMapResolution; }
 	
 	FTextureResource* GetMeshPaintTextureResource() const;
+	
+	FTextureResource* GetMaterialCacheTextureResource() const;
 
 	void SetCollisionResponseToChannels(const FCollisionResponseContainer& InContainer) 
 	{ 

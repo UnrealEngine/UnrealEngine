@@ -151,6 +151,7 @@
 #include "Materials/MaterialExpressionModulo.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNaniteReplace.h"
+#include "Materials/MaterialExpressionMaterialCache.h"
 #include "Materials/MaterialExpressionNormalize.h"
 #include "Materials/MaterialExpressionNeuralPostProcessNode.h"
 #include "Materials/MaterialExpressionObjectBounds.h"
@@ -19834,6 +19835,81 @@ void UMaterialExpressionNaniteReplace::GetCaption(TArray<FString>& OutCaptions) 
 void UMaterialExpressionNaniteReplace::GetExpressionToolTip(TArray<FString>& OutToolTip)
 {
 	ConvertToMultilineToolTip(TEXT("Allows material to define specialized behavior when being rendered with Nanite."), 40, OutToolTip);
+}
+#endif // WITH_EDITOR
+
+//
+//	UMaterialExpressionMaterialCache
+//
+#if WITH_EDITOR
+int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (!Value.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing value"));
+	}
+
+	// Evaluate the value to be cached
+	// Non object-space permutations will DCE this
+	const int32 MaterialCacheValue = Value.Compile(Compiler);
+
+	// Evaluate the UV, default to the base texture coordinate if not supplied
+	int32 MaterialUV;
+	if (UV.GetTracedInput().Expression)
+	{
+		MaterialUV = UV.Compile(Compiler);
+	}
+	else
+	{
+		MaterialUV = Compiler->TextureCoordinate(0, false, false);
+	}
+
+	// If we're compiling the custom output, we emit the uv and output
+	if (Compiler->GetTopCustomOutput() == this)
+	{
+		(void) Compiler->CustomOutput(this, 1, MaterialUV);
+		return Compiler->CustomOutput(this, 0, MaterialCacheValue, EMaterialCustomOutputFlags::AllowAttributeConnection);
+	}
+
+	// Evaluation path
+	const int32 Descriptor = Compiler->MaterialCacheTextureDescriptor();
+
+	// TODO[MP]: Linear/SRGB selection
+	int32 Sample = Compiler->TextureSample(
+		Descriptor,
+		MaterialUV,
+		SAMPLERTYPE_LinearColor,
+		INDEX_NONE,
+		INDEX_NONE,
+		TMVM_None,
+		SSM_FromTextureAsset,
+		TGM_None,
+		INDEX_NONE,
+		false,
+		false,
+		true
+	);
+
+	// Downcast to the user type by default
+	Sample = Compiler->ForceCast(Sample, Compiler->GetType(MaterialCacheValue));
+	
+	return Compiler->MaterialCache(Sample, MaterialCacheValue);
+}
+
+void UMaterialExpressionMaterialCache::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Material Cache Value"));
+}
+
+void UMaterialExpressionMaterialCache::GetExpressionToolTip(TArray<FString>& OutToolTip)
+{
+	ConvertToMultilineToolTip(TEXT("Evaluate an expression in cache-space, subsequent (base pass, shadow, etc.) fetches are a virtual sample"), 40, OutToolTip);
+}
+
+EShaderFrequency UMaterialExpressionMaterialCache::GetShaderFrequency(uint32 OutputIndex)
+{
+	// UV is always compiled as vertex, Nanite barycentric reconstruction works with VS attributes
+	return OutputIndex ? SF_Vertex : SF_Pixel;
 }
 #endif // WITH_EDITOR
 

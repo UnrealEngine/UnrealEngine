@@ -366,6 +366,9 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture> MeshPaintTextureOverride;
 
+	UPROPERTY(Transient, Experimental)
+	TObjectPtr<UTexture> MaterialCacheTexture;
+
 	/** 
 	 * Controls how dark the dynamic indirect shadow can be.
 	 */

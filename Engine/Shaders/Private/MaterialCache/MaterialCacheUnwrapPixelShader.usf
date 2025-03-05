@@ -1,0 +1,50 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../Common.ush"
+#include "../BRDF.ush"
+ 
+#define SceneTexturesStruct MaterialCachePass.SceneTextures 
+
+#include "/Engine/Generated/Material.ush"
+#include "/Engine/Generated/VertexFactory.ush"
+
+struct FMaterialCacheInterpolantsVSToPS
+{
+
+};
+
+float3 Gamma(float3 Value)
+{
+	return pow(Value, MaterialCachePass.InvGamma);
+}
+
+void Main(
+	FVertexFactoryInterpolantsVSToPS Interpolants,
+	FMaterialCacheInterpolantsVSToPS PassInterpolants,
+	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position
+	OPTIONAL_IsFrontFace,
+	out float4 OutTarget0 : SV_Target0)
+{
+	ResolvedView = ResolveView();
+	
+	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
+
+	const float4 ScreenPosition          = SvPositionToResolvedScreenPosition(SvPosition);
+	const float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(SvPosition);
+	
+	FPixelMaterialInputs PixelMaterialInputs;
+	CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
+
+	// Handle opacity
+#if MATERIALBLENDING_ANY_TRANSLUCENT
+	clip(GetMaterialOpacity(PixelMaterialInputs) - 1e-2f);
+#elif MATERIALBLENDING_MASKED // MATERIALBLENDING_ANY_TRANSLUCENT
+	clip(GetMaterialMask(PixelMaterialInputs));
+#endif // MATERIALBLENDING_MASKED
+
+#if NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+	OutTarget0 = float4(Gamma(GetMaterialCache0(MaterialParameters).xyz), 1.0f);
+#else // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+	OutTarget0 = float4(1, 0, 0, 1);
+#endif // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+}

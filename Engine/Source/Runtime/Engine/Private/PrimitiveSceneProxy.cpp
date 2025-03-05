@@ -472,6 +472,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,   bAffectDynamicIndirectLighting(InProxyDesc.bAffectDynamicIndirectLighting)
 ,	bAffectIndirectLightingWhileHidden(InProxyDesc.bAffectDynamicIndirectLighting && InProxyDesc.bAffectIndirectLightingWhileHidden)
 ,   bAffectDistanceFieldLighting(InProxyDesc.bAffectDistanceFieldLighting)
+,   bSupportsMaterialCache(false)
 ,	bCastStaticShadow(InProxyDesc.CastShadow && InProxyDesc.bCastStaticShadow)
 ,	ShadowCacheInvalidationBehavior(InProxyDesc.ShadowCacheInvalidationBehavior)
 ,	bCastVolumetricTranslucentShadow(InProxyDesc.bCastDynamicShadow && InProxyDesc.CastShadow && InProxyDesc.bCastVolumetricTranslucentShadow)
@@ -904,6 +905,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 			.RayTracingFarField(IsRayTracingFarField())
 			.RayTracingHasGroupId(GetRayTracingGroupId() != FPrimitiveSceneProxy::InvalidRayTracingGroupId)
 			.MeshPaintTextureDescriptor(GetMeshPaintTextureDescriptor())
+			.MaterialCacheTextureDescriptor(GetMaterialCacheTextureDescriptor())
 			.IsFirstPerson(IsFirstPerson());
 
 	if (PrimitiveSceneInfo != nullptr)

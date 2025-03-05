@@ -8,6 +8,7 @@
 #include "NaniteRasterizationCommon.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapPageAccessCommon.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapPageOverlap.ush"
+#include "../MaterialCache/MaterialCacheCommon.ush"
 #include "../ComputeShaderUtils.ush"
 #include "../Random.ush"
 #include "../Matrices.ush"
@@ -2113,6 +2114,16 @@ VSOut CommonRasterizerVS(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveDa
 		Out.TexCoords.zw = InputVert.RawAttributeData.TexCoords[1];
 	#endif
 #endif
+	
+#if MATERIAL_CACHE
+	#if NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+		float2 MaterialCacheUV = GetMaterialCache1(MaterialShader.VertexParameters);
+	#else // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+		float2 MaterialCacheUV = InputVert.RawAttributeData.TexCoords[0];
+	#endif // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE
+		
+	PointClip = GetUnwrapClipPosition(MaterialCacheUV, NaniteView.MaterialCacheUnwrapMinAndInvSize, NaniteView.MaterialCachePageAdvanceAndInvCount.xy);
+#endif // MATERIAL_CACHE
 
 #if !PIXELSHADER
 	Out.Position = PointClip;

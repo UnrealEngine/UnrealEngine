@@ -167,6 +167,13 @@ struct FBoxCull
 		bSkipDisplacementFadeOutDistance	= false;
 	#endif
 
+#if MATERIAL_CACHE
+		bSkipCullFrustum		 = true;
+		bSkipCullHZB			 = true;
+		bSkipCullGlobalClipPlane = true;
+		bSkipDrawDistance		 = true;
+#endif // MATERIAL_CACHE
+
 		bIsVisible			= true;
 		bWasOccluded		= false;
 		bNeedsClipping		= false;
@@ -469,11 +476,13 @@ struct FBoxCull
 
 	void FrustumHZB( bool bClampToPageLevel )
 	{
+#if !MATERIAL_CACHE
 		BRANCH
 		if( bIsVisible )
 		{
 			FFrustumCullData FrustumCull = Frustum();
 			HZB( FrustumCull, bClampToPageLevel );
 		}
+#endif // MATERIAL_CACHE
 	}
 };

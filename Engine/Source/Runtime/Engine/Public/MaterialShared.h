@@ -1072,6 +1072,7 @@ struct FMaterialShaderParametersBase
 			uint64 bAlwaysEvaluateWorldPositionOffset : 1;
 			uint64 bDisablePreExposureScale : 1;
 			uint64 bAllowVariableRateShading : 1;
+			uint64 bSupportsMaterialCache : 1;
 		};
 	};
 
@@ -2190,6 +2191,7 @@ public:
 	virtual bool IsUsedWithNanite() const { return false; }
 	virtual bool IsUsedWithVolumetricCloud() const { return false; }
 	virtual bool IsUsedWithHeterogeneousVolumes() const { return false; }
+	virtual bool SupportsMaterialCache() const { return false; }
 	virtual bool IsUsedWithUI() const { return false; }
 	virtual bool IsUsedWithGeometryCache() const { return false; }
 	virtual bool IsUsedWithWater() const { return false; }
@@ -2982,6 +2984,7 @@ public:
 	ENGINE_API virtual bool IsUsedWithNanite() const override;
 	ENGINE_API virtual bool IsUsedWithVolumetricCloud() const override;
 	ENGINE_API virtual bool IsUsedWithHeterogeneousVolumes() const override;
+	ENGINE_API virtual bool SupportsMaterialCache() const override;
 	ENGINE_API virtual bool IsFullyRough() const override;
 	ENGINE_API virtual bool GetForceCompatibleWithLightFunctionAtlas() const override;
 	ENGINE_API virtual bool UseNormalCurvatureToRoughness() const override;

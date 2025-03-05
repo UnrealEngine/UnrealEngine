@@ -51,7 +51,8 @@ enum class EPipeline : uint8
 	Primary,
 	Shadows,
 	Lumen,
-	HitProxy
+	HitProxy,
+	MaterialCache
 };
 
 struct FSharedContext
@@ -148,6 +149,7 @@ struct FConfiguration
 	uint32 bIsSceneCapture : 1;
 	uint32 bIsReflectionCapture : 1;
 	uint32 bIsLumenCapture : 1;
+	uint32 bIsMaterialCache : 1;
 	uint32 bIsGameView : 1;
 	uint32 bEditorShowFlag : 1;
 	uint32 bGameShowFlag : 1;

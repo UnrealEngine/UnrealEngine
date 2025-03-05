@@ -1416,6 +1416,11 @@ void FMeshDrawCommand::SubmitDrawEnd(const FMeshDrawCommand& MeshDrawCommand, co
 		RHICmdList.SetUniformBufferDynamicOffset(SceneArgs.BatchedPrimitiveSlot, SceneArgs.PrimitiveIdOffset);
 	}
 
+	if (SceneArgs.RootConstants.IsSet())
+	{
+		RHICmdList.SetShaderRootConstants(SceneArgs.RootConstants.GetValue());
+	}
+
 	if (MeshDrawCommand.IndexBuffer)
 	{
 		if (MeshDrawCommand.NumPrimitives > 0 && !bDoOverrideArgs)

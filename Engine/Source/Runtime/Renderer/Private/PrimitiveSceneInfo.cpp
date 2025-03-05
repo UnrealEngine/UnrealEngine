@@ -41,6 +41,7 @@
 #include "RendererPrivateUtils.h"
 #include "ODSC/ODSCManager.h"
 #include "VirtualTextureEnum.h"
+#include "MaterialCache/MaterialCacheMeshProcessor.h"
 
 extern int32 GGPUSceneInstanceClearList;
 
@@ -805,6 +806,7 @@ void FPrimitiveSceneInfo::CacheNaniteMaterialBins(FScene* Scene, const TArrayVie
 
 		Scene->NaniteShadingPipelines[ENaniteMeshPass::BasePass].bBuildCommands = true;
 		Scene->NaniteShadingPipelines[ENaniteMeshPass::LumenCardCapture].bBuildCommands = true;
+		Scene->NaniteShadingPipelines[ENaniteMeshPass::MaterialCache].bBuildCommands = true;
 	}
 }
 
@@ -823,11 +825,23 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 		{
 			for (int32 MeshPassIndex = 0; MeshPassIndex < ENaniteMeshPass::Num; ++MeshPassIndex)
 			{
-				if (MeshPassIndex == ENaniteMeshPass::LumenCardCapture)
+				switch (MeshPassIndex)
 				{
-					if (!LumenScene::HasPrimitiveNaniteMeshBatches(Proxy) || !bLumenEnabled)
+					case ENaniteMeshPass::LumenCardCapture:
 					{
-						continue;
+						if (!LumenScene::HasPrimitiveNaniteMeshBatches(Proxy) || !bLumenEnabled)
+						{
+							continue;
+						}
+						break;
+					}
+					case ENaniteMeshPass::MaterialCache:
+					{
+						if (!Proxy->SupportsMaterialCache())
+						{
+							continue;
+						}
+						break;
 					}
 				}
 
@@ -878,15 +892,26 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 						NaniteProxy->GetMaterialDisplacementFadeOutSize() > 0.0f;
 
 					FNaniteShadingPipeline& ShadingPipeline = PipelinesCommand.ShadingPipelines.Emplace_GetRef();
-					if (MeshPassIndex == ENaniteMeshPass::LumenCardCapture)
+					switch (MeshPassIndex)
 					{
-						bool bLoaded = LoadLumenCardPipeline(*Scene, NaniteProxy, MaterialSection, ShadingPipeline);
-						check(bLoaded);
-					}
-					else
-					{
-						bool bLoaded = LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, ShadingPipeline);
-						check(bLoaded);
+						case ENaniteMeshPass::BasePass:
+						{
+							bool bLoaded = LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, ShadingPipeline);
+							check(bLoaded);
+							break;
+						}
+						case ENaniteMeshPass::LumenCardCapture:
+						{
+							bool bLoaded = LoadLumenCardPipeline(*Scene, NaniteProxy, MaterialSection, ShadingPipeline);
+							check(bLoaded);
+							break;
+						}
+						case ENaniteMeshPass::MaterialCache:
+						{
+							bool bLoaded = LoadMaterialCachePipeline(*Scene, NaniteProxy, MaterialSection, ShadingPipeline);
+							check(bLoaded);
+							break;
+						}
 					}
 				}
 			}

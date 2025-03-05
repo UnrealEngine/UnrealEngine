@@ -531,6 +531,7 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	MaterialRelevance.SubstrateUintPerPixel = SubstrateUintPerPixel;
 	MaterialRelevance.bUsesComplexSpecialRenderPath = MaterialResource->MaterialGetSubstrateUsesComplexSpecialRenderPath_GameThread();
 	MaterialRelevance.bIsLightFunctionAtlasCompatible = MaterialResource->MaterialIsLightFunctionAtlasCompatible_GameThread();
+	MaterialRelevance.bSupportsMaterialCache = MaterialResource->SupportsMaterialCache();
 
 	return MaterialRelevance;
 }

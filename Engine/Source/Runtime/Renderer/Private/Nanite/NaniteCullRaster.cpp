@@ -30,6 +30,7 @@
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "PSOPrecacheValidation.h"
 #include "UnrealEngine.h"
+#include "MaterialCache/MaterialCache.h"
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("CullingContexts"), STAT_NaniteCullingContexts, STATGROUP_Nanite);
 
@@ -689,10 +690,11 @@ class FInstanceHierarchyCull_CS : public FNaniteGlobalShader
 	SHADER_USE_PARAMETER_STRUCT( FInstanceHierarchyCull_CS, FNaniteGlobalShader);
 
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
+	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
 	class FDebugFlagsDim : SHADER_PERMUTATION_BOOL( "DEBUG_FLAGS" );
 	class FCullingPassDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_PASS", CULLING_PASS_NO_OCCLUSION, CULLING_PASS_OCCLUSION_MAIN, CULLING_PASS_OCCLUSION_POST);
 
-	using FPermutationDomain = TShaderPermutationDomain<FDebugFlagsDim, FCullingPassDim, FVirtualTextureTargetDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FDebugFlagsDim, FCullingPassDim, FVirtualTextureTargetDim, FMaterialCacheDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -836,8 +838,9 @@ class FInstanceCull_CS : public FNaniteGlobalShader
 	class FDebugFlagsDim : SHADER_PERMUTATION_BOOL("DEBUG_FLAGS");
 	class FDepthOnlyDim : SHADER_PERMUTATION_BOOL("DEPTH_ONLY");
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
+	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
 	class FUseGroupWorkBufferDim : SHADER_PERMUTATION_BOOL("INSTANCE_CULL_USE_WORK_GROUP_BUFFER"); // TODO: this permutation is mutually exclusive with NANITE_MULTI_VIEW, but need to be careful around what defines are set. )
-	using FPermutationDomain = TShaderPermutationDomain<FCullingPassDim, FMultiViewDim, FPrimitiveFilterDim, FDebugFlagsDim, FDepthOnlyDim, FVirtualTextureTargetDim, FUseGroupWorkBufferDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FCullingPassDim, FMultiViewDim, FPrimitiveFilterDim, FDebugFlagsDim, FDepthOnlyDim, FVirtualTextureTargetDim, FMaterialCacheDim, FUseGroupWorkBufferDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -956,10 +959,11 @@ class FNodeAndClusterCull_CS : public FNaniteGlobalShader
 	class FCullingTypeDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_TYPE", NANITE_CULLING_TYPE_NODES, NANITE_CULLING_TYPE_CLUSTERS, NANITE_CULLING_TYPE_PERSISTENT_NODES_AND_CLUSTERS);
 	class FMultiViewDim : SHADER_PERMUTATION_BOOL("NANITE_MULTI_VIEW");
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
+	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
 	class FDebugFlagsDim : SHADER_PERMUTATION_BOOL("DEBUG_FLAGS");
 	class FSplineDeformDim : SHADER_PERMUTATION_BOOL("USE_SPLINEDEFORM");
 	
-	using FPermutationDomain = TShaderPermutationDomain<FCullingPassDim, FCullingTypeDim, FMultiViewDim, FVirtualTextureTargetDim, FDebugFlagsDim, FSplineDeformDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FCullingPassDim, FCullingTypeDim, FMultiViewDim, FVirtualTextureTargetDim, FMaterialCacheDim, FDebugFlagsDim, FSplineDeformDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FNodeAndClusterCullSharedParameters, SharedParameters)
@@ -1168,10 +1172,11 @@ class FRasterBinBuild_CS : public FNaniteGlobalShader
 	class FIsPostPass : SHADER_PERMUTATION_BOOL("IS_POST_PASS");
 	class FPatches : SHADER_PERMUTATION_BOOL("PATCHES");
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
+	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
 	class FBuildPassDim : SHADER_PERMUTATION_SPARSE_INT("RASTER_BIN_PASS", NANITE_RASTER_BIN_COUNT, NANITE_RASTER_BIN_SCATTER);
 	class FDepthBucketingDim : SHADER_PERMUTATION_BOOL("DEPTH_BUCKETING");
 
-	using FPermutationDomain = TShaderPermutationDomain<FIsPostPass, FPatches, FVirtualTextureTargetDim, FBuildPassDim, FDepthBucketingDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FIsPostPass, FPatches, FVirtualTextureTargetDim, FMaterialCacheDim, FBuildPassDim, FDepthBucketingDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
@@ -1352,10 +1357,11 @@ class FPatchSplitCS : public FNaniteGlobalShader
 	class FCullingPassDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_PASS", CULLING_PASS_NO_OCCLUSION, CULLING_PASS_OCCLUSION_MAIN, CULLING_PASS_OCCLUSION_POST);
 	class FMultiViewDim : SHADER_PERMUTATION_BOOL("NANITE_MULTI_VIEW");
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
+	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
 	class FSplineDeformDim : SHADER_PERMUTATION_BOOL("USE_SPLINEDEFORM");
 	class FSkinningDim : SHADER_PERMUTATION_BOOL("USE_SKINNING");
 	class FWriteStatsDim : SHADER_PERMUTATION_BOOL("WRITE_STATS");
-	using FPermutationDomain = TShaderPermutationDomain< FCullingPassDim, FMultiViewDim, FVirtualTextureTargetDim, FSplineDeformDim, FSkinningDim, FWriteStatsDim >;
+	using FPermutationDomain = TShaderPermutationDomain< FCullingPassDim, FMultiViewDim, FVirtualTextureTargetDim, FMaterialCacheDim, FSplineDeformDim, FSkinningDim, FWriteStatsDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT( FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
@@ -1521,6 +1527,7 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 	class FTwoSidedDim : SHADER_PERMUTATION_BOOL("NANITE_TWO_SIDED");
 	class FVisualizeDim : SHADER_PERMUTATION_BOOL("VISUALIZE");
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
+	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
 	class FVertexProgrammableDim : SHADER_PERMUTATION_BOOL("NANITE_VERTEX_PROGRAMMABLE");
 	class FPixelProgrammableDim : SHADER_PERMUTATION_BOOL("NANITE_PIXEL_PROGRAMMABLE");
 	class FTessellationDim : SHADER_PERMUTATION_BOOL("NANITE_TESSELLATION");
@@ -1535,6 +1542,7 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 		FTwoSidedDim,
 		FVisualizeDim,
 		FVirtualTextureTargetDim,
+		FMaterialCacheDim,
 		FVertexProgrammableDim,
 		FPixelProgrammableDim,
 		FTessellationDim,
@@ -1744,6 +1752,7 @@ class FHWRasterizeVS : public FNaniteMaterialShader
 	class FDepthOnlyDim : SHADER_PERMUTATION_BOOL("DEPTH_ONLY");
 	class FPrimShaderDim : SHADER_PERMUTATION_BOOL("NANITE_PRIM_SHADER");
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
+	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
 	class FVertexProgrammableDim : SHADER_PERMUTATION_BOOL("NANITE_VERTEX_PROGRAMMABLE");
 	class FPixelProgrammableDim : SHADER_PERMUTATION_BOOL("NANITE_PIXEL_PROGRAMMABLE");
 	class FSplineDeformDim : SHADER_PERMUTATION_BOOL("USE_SPLINEDEFORM");
@@ -1754,6 +1763,7 @@ class FHWRasterizeVS : public FNaniteMaterialShader
 		FDepthOnlyDim,
 		FPrimShaderDim,
 		FVirtualTextureTargetDim,
+		FMaterialCacheDim,
 		FVertexProgrammableDim,
 		FPixelProgrammableDim,
 		FSplineDeformDim,
@@ -1877,6 +1887,7 @@ class FHWRasterizeMS : public FNaniteMaterialShader
 
 	class FDepthOnlyDim : SHADER_PERMUTATION_BOOL("DEPTH_ONLY");
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
+	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
 	class FVertexProgrammableDim : SHADER_PERMUTATION_BOOL("NANITE_VERTEX_PROGRAMMABLE");
 	class FPixelProgrammableDim : SHADER_PERMUTATION_BOOL("NANITE_PIXEL_PROGRAMMABLE");
 	class FSplineDeformDim : SHADER_PERMUTATION_BOOL("USE_SPLINEDEFORM");
@@ -1888,6 +1899,7 @@ class FHWRasterizeMS : public FNaniteMaterialShader
 	<
 		FDepthOnlyDim,
 		FVirtualTextureTargetDim,
+		FMaterialCacheDim,
 		FVertexProgrammableDim,
 		FPixelProgrammableDim,
 		FSplineDeformDim,
@@ -2060,6 +2072,7 @@ public:
 	class FPrimShaderDim : SHADER_PERMUTATION_BOOL("NANITE_PRIM_SHADER");
 	class FVisualizeDim : SHADER_PERMUTATION_BOOL("VISUALIZE");
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
+	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
 	class FVertexProgrammableDim : SHADER_PERMUTATION_BOOL("NANITE_VERTEX_PROGRAMMABLE");
 	class FPixelProgrammableDim : SHADER_PERMUTATION_BOOL("NANITE_PIXEL_PROGRAMMABLE");
 	class FAllowSvBarycentricsDim : SHADER_PERMUTATION_BOOL("NANITE_ALLOW_SV_BARYCENTRICS");
@@ -2071,6 +2084,7 @@ public:
 		FPrimShaderDim,
 		FVisualizeDim,
 		FVirtualTextureTargetDim,
+		FMaterialCacheDim,
 		FVertexProgrammableDim,
 		FPixelProgrammableDim,
 		FAllowSvBarycentricsDim
@@ -2381,6 +2395,7 @@ void SetupPermutationVectors(
 	ERasterHardwarePath HardwarePath,
 	bool bVisualizeActive,
 	bool bHasVirtualShadowMapArray,
+	bool bIsMaterialCache,
 	FHWRasterizeVS::FPermutationDomain& PermutationVectorVS,
 	FHWRasterizeMS::FPermutationDomain& PermutationVectorMS,
 	FHWRasterizePS::FPermutationDomain& PermutationVectorPS,
@@ -2393,27 +2408,32 @@ void SetupPermutationVectors(
 	PermutationVectorVS.Set<FHWRasterizeVS::FDepthOnlyDim>(bDepthOnly);
 	PermutationVectorVS.Set<FHWRasterizeVS::FPrimShaderDim>(HardwarePath == ERasterHardwarePath::PrimitiveShader);
 	PermutationVectorVS.Set<FHWRasterizeVS::FVirtualTextureTargetDim>(bHasVirtualShadowMapArray);
+	PermutationVectorVS.Set<FHWRasterizeVS::FMaterialCacheDim>(bIsMaterialCache);
 
 	PermutationVectorMS.Set<FHWRasterizeMS::FDepthOnlyDim>(bDepthOnly);
 	PermutationVectorMS.Set<FHWRasterizeMS::FVirtualTextureTargetDim>(bHasVirtualShadowMapArray);
+	PermutationVectorMS.Set<FHWRasterizeMS::FMaterialCacheDim>(bIsMaterialCache);
 
 	PermutationVectorPS.Set<FHWRasterizePS::FDepthOnlyDim>(bDepthOnly);
 	PermutationVectorPS.Set<FHWRasterizePS::FMeshShaderDim>(IsMeshShaderRasterPath(HardwarePath));
 	PermutationVectorPS.Set<FHWRasterizePS::FPrimShaderDim>(HardwarePath == ERasterHardwarePath::PrimitiveShader);
 	PermutationVectorPS.Set<FHWRasterizePS::FVisualizeDim>(bEnableVisualize);
 	PermutationVectorPS.Set<FHWRasterizePS::FVirtualTextureTargetDim>(bHasVirtualShadowMapArray);
+	PermutationVectorPS.Set<FHWRasterizePS::FMaterialCacheDim>(bIsMaterialCache);
 
 	// SW Rasterize
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPatchesDim>(false); // Clusters
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FDepthOnlyDim>(bDepthOnly);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVisualizeDim>(bEnableVisualize);
 	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FVirtualTextureTargetDim>(bHasVirtualShadowMapArray);
+	PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FMaterialCacheDim>(bIsMaterialCache);
 
 	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FTessellationDim>(true);
 	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FPatchesDim>(true); // Patches
 	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FDepthOnlyDim>(bDepthOnly);
 	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FVisualizeDim>(bEnableVisualize);
 	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FVirtualTextureTargetDim>(bHasVirtualShadowMapArray);
+	PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FMaterialCacheDim>(bIsMaterialCache);
 }
 
 static void GetMaterialShaderTypes(
@@ -2799,6 +2819,7 @@ void CollectRasterPSOInitializersForPipeline(
 
 	const EOutputBufferMode RasterMode = Pipeline == EPipeline::Shadows ? EOutputBufferMode::DepthOnly : EOutputBufferMode::VisBuffer;
 	const bool bHasVirtualShadowMapArray = Pipeline == EPipeline::Shadows && UseVirtualShadowMaps(ShaderPlatform, SceneTexturesConfig.FeatureLevel); // true during shadow pass
+	const bool bIsMaterialCache = Pipeline == EPipeline::MaterialCache && IsMaterialCacheSupported(ShaderPlatform);
 	const bool bVisualizeActive = false; // no precache for visualization modes
 
 	FHWRasterizeVS::FPermutationDomain PermutationVectorVS;
@@ -2813,6 +2834,7 @@ void CollectRasterPSOInitializersForPipeline(
 		HardwarePath,
 		bVisualizeActive,
 		bHasVirtualShadowMapArray,
+		bIsMaterialCache,
 		PermutationVectorVS,
 		PermutationVectorMS,
 		PermutationVectorPS,
@@ -3639,6 +3661,8 @@ private:
 	
 	inline bool IsUsingVirtualShadowMap() const { return VirtualShadowMapArray != nullptr; }
 
+	inline bool IsMaterialCache() const { return RenderFlags & NANITE_RENDER_FLAG_IS_MATERIAL_CACHE; }
+
 	inline bool IsDebuggingEnabled() const
 	{
 		return DebugFlags != 0 || (RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u;
@@ -3726,6 +3750,7 @@ FRenderer::FRenderer(
 	RenderFlags |= Configuration.bIsSceneCapture		? NANITE_RENDER_FLAG_IS_SCENE_CAPTURE : 0u;
 	RenderFlags |= Configuration.bIsReflectionCapture	? NANITE_RENDER_FLAG_IS_REFLECTION_CAPTURE : 0u;
 	RenderFlags |= Configuration.bIsLumenCapture		? NANITE_RENDER_FLAG_IS_LUMEN_CAPTURE : 0u;
+	RenderFlags |= Configuration.bIsMaterialCache       ? NANITE_RENDER_FLAG_IS_MATERIAL_CACHE : 0u;
 	RenderFlags |= Configuration.bIsGameView			? NANITE_RENDER_FLAG_IS_GAME_VIEW : 0u;
 	RenderFlags |= Configuration.bGameShowFlag			? NANITE_RENDER_FLAG_GAME_SHOW_FLAG_ENABLED : 0u;
 #if WITH_EDITOR
@@ -4044,6 +4069,7 @@ void FRenderer::AddPass_NodeAndClusterCull(
 	PermutationVector.Set<FNodeAndClusterCull_CS::FCullingPassDim>(CullingPass);
 	PermutationVector.Set<FNodeAndClusterCull_CS::FMultiViewDim>(bMultiView);
 	PermutationVector.Set<FNodeAndClusterCull_CS::FVirtualTextureTargetDim>(IsUsingVirtualShadowMap());
+	PermutationVector.Set<FNodeAndClusterCull_CS::FMaterialCacheDim>(IsMaterialCache());
 	PermutationVector.Set<FNodeAndClusterCull_CS::FSplineDeformDim>(NaniteSplineMeshesSupported()); // TODO: Nanite-Skinning - leverage this?
 	PermutationVector.Set<FNodeAndClusterCull_CS::FDebugFlagsDim>(IsDebuggingEnabled());
 	PermutationVector.Set<FNodeAndClusterCull_CS::FCullingTypeDim>(CullingType);
@@ -4264,6 +4290,7 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 			check(!(IsUsingVirtualShadowMap() && bUseExplicitListCullingPass));
 			check(!(IsValid(InstanceWorkGroupParameters) && bUseExplicitListCullingPass));
 			PermutationVector.Set<FInstanceCull_CS::FVirtualTextureTargetDim>(IsUsingVirtualShadowMap() && !bUseExplicitListCullingPass);
+			PermutationVector.Set<FInstanceCull_CS::FMaterialCacheDim>(IsMaterialCache());
 			PermutationVector.Set<FInstanceCull_CS::FUseGroupWorkBufferDim>(IsValid(InstanceWorkGroupParameters) && !bUseExplicitListCullingPass);
 
 			bool bGroupWorkBuffer = IsValid(InstanceWorkGroupParameters) && !bUseExplicitListCullingPass;
@@ -4358,6 +4385,22 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 	}
 }
 
+static ENaniteMeshPass::Type GetMeshPass(const FConfiguration& Configuration)
+{
+	if (Configuration.bIsMaterialCache)
+	{
+		return ENaniteMeshPass::MaterialCache;
+	}
+	else if (Configuration.bIsLumenCapture)
+	{
+		return ENaniteMeshPass::LumenCardCapture;
+	}
+	else
+	{
+		return ENaniteMeshPass::BasePass;
+	}
+}
+	
 FBinningData FRenderer::AddPass_Binning(
 	const FDispatchContext& DispatchContext,
 	const ERasterHardwarePath HardwarePath,
@@ -4374,7 +4417,7 @@ FBinningData FRenderer::AddPass_Binning(
 	FBinningData BinningData = {};
 	BinningData.BinCount = DispatchContext.MetaBufferData.Num();
 
-	const ENaniteMeshPass::Type MeshPass = Configuration.bIsLumenCapture ? ENaniteMeshPass::LumenCardCapture : ENaniteMeshPass::BasePass;
+	ENaniteMeshPass::Type MeshPass = GetMeshPass(Configuration);
 
 	if (BinningData.BinCount > 0)
 	{
@@ -4652,6 +4695,7 @@ void FRenderer::PrepareRasterizerPasses(
 )
 {
 	const bool bHasVirtualShadowMap = IsUsingVirtualShadowMap();
+	const bool bIsMaterialCache     = IsMaterialCache();
 
 	Context.FixedMaterialProxy	= UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 	Context.HiddenMaterialProxy	= GEngine->NaniteHiddenSectionMaterial->GetRenderProxy();
@@ -4747,7 +4791,8 @@ void FRenderer::PrepareRasterizerPasses(
 		RasterMode = RasterContext.RasterMode,
 		VisualizeActive = RasterContext.VisualizeActive,
 		HardwarePath,
-		bHasVirtualShadowMap
+		bHasVirtualShadowMap,
+		bIsMaterialCache
 	]
 	{
 		SCOPED_NAMED_EVENT(PrepareRasterizerPasses_Async, FColor::Emerald);
@@ -4769,6 +4814,7 @@ void FRenderer::PrepareRasterizerPasses(
 			HardwarePath,
 			VisualizeActive,
 			bHasVirtualShadowMap,
+			bIsMaterialCache,
 			PermutationVectorVS,
 			PermutationVectorMS,
 			PermutationVectorPS,
@@ -6245,7 +6291,7 @@ void FRenderer::DrawGeometry(
 		UniformParameters->MaxCandidatePatches				= Nanite::FGlobalResources::GetMaxCandidatePatches();
 		UniformParameters->InvDiceRate						= CVarNaniteMaxPixelsPerEdge.GetValueOnRenderThread() / CVarNaniteDicingRate.GetValueOnRenderThread();
 		UniformParameters->MaxPatchesPerGroup				= GetMaxPatchesPerGroup();
-		UniformParameters->MeshPass							= Configuration.bIsLumenCapture ? ENaniteMeshPass::LumenCardCapture : ENaniteMeshPass::BasePass;
+		UniformParameters->MeshPass							= GetMeshPass(Configuration);
 		UniformParameters->RenderFlags						= RenderFlags;
 		UniformParameters->DebugFlags						= DebugFlags;
 		DispatchContext.RasterUniformBuffer					= GraphBuilder.CreateUniformBuffer(UniformParameters);
@@ -6364,7 +6410,7 @@ void FRenderer::ExtractResults( FRasterResults& RasterResults )
 
 	RasterResults.InvDiceRate			= CVarNaniteMaxPixelsPerEdge.GetValueOnRenderThread() / CVarNaniteDicingRate.GetValueOnRenderThread();
 	RasterResults.MaxPatchesPerGroup	= GetMaxPatchesPerGroup();
-	RasterResults.MeshPass				= Configuration.bIsLumenCapture ? ENaniteMeshPass::LumenCardCapture : ENaniteMeshPass::BasePass;
+	RasterResults.MeshPass				= GetMeshPass(Configuration);
 
 	RasterResults.ViewsBuffer			= ViewsBuffer;
 	RasterResults.VisibleClustersSWHW	= VisibleClustersSWHW;
@@ -6423,7 +6469,8 @@ class FCalculateClusterStatsCS : public FNaniteGlobalShader
 
 	class FTwoPassCullingDim : SHADER_PERMUTATION_BOOL("TWO_PASS_CULLING");
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
-	using FPermutationDomain = TShaderPermutationDomain<FTwoPassCullingDim, FVirtualTextureTargetDim>;
+	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
+	using FPermutationDomain = TShaderPermutationDomain<FTwoPassCullingDim, FVirtualTextureTargetDim, FMaterialCacheDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{

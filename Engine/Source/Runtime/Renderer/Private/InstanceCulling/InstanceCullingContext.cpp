@@ -1679,6 +1679,7 @@ void FInstanceCullingContext::SubmitDrawCommands(
 				
 		FMeshDrawCommandSceneArgs SceneArgs;
 		SceneArgs.PrimitiveIdsBuffer = OverrideArgs.InstanceBuffer;
+		SceneArgs.RootConstants = OverrideArgs.RootConstants;
 		
 		if (IsUniformBufferStaticSlotValid(InstanceCullingStaticSlot))
 		{

@@ -282,6 +282,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 
 	bStaticElementsAlwaysUseProxyPrimitiveUniformBuffer = true;
 	bOpaqueOrMasked = MaterialRelevance.bOpaque || MaterialRelevance.bMasked;
+	bSupportsMaterialCache = MaterialRelevance.bSupportsMaterialCache;
 
 	UpdateVisibleInLumenScene();
 	UpdateLumenCardsFromBounds();

@@ -188,6 +188,8 @@ struct FNaniteView
 	int4		ViewRect;
 	float4		ViewSizeAndInvSize;
 	float4		ClipSpaceScaleOffset;
+	float4      MaterialCacheUnwrapMinAndInvSize;
+	float4      MaterialCachePageAdvanceAndInvCount;
 	FDFVector3	PreViewTranslation;
 	FDFVector3	PrevPreViewTranslation;
 	FDFVector3	WorldCameraOrigin;
@@ -913,6 +915,8 @@ FNaniteView UnpackNaniteView(FPackedNaniteView PackedView)
 	NaniteView.ViewRect						= PackedView.ViewRect;
 	NaniteView.ViewSizeAndInvSize			= PackedView.ViewSizeAndInvSize;
 	NaniteView.ClipSpaceScaleOffset			= PackedView.ClipSpaceScaleOffset;
+	NaniteView.MaterialCacheUnwrapMinAndInvSize = PackedView.MaterialCacheUnwrapMinAndInvSize;
+	NaniteView.MaterialCachePageAdvanceAndInvCount = PackedView.MaterialCachePageAdvanceAndInvCount;
 	NaniteView.PreViewTranslation			= MakeDFVector3(PackedView.PreViewTranslationHigh, PackedView.PreViewTranslationLow);
 	NaniteView.PrevPreViewTranslation		= MakeDFVector3(PackedView.PrevPreViewTranslationHigh, PackedView.PrevPreViewTranslationLow);
 	NaniteView.WorldCameraOrigin			= MakeDFVector3(ViewOriginHigh, PackedView.ViewOriginLow);

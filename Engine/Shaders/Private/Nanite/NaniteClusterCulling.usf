@@ -710,7 +710,14 @@ struct FNaniteTraversalClusterCullCallback
 			BRANCH
 			if( CULLING_PASS != CULLING_PASS_OCCLUSION_POST || (VisibleCluster.Flags & NANITE_CULLING_FLAG_TEST_LOD) != 0 )
 			{
+#if MATERIAL_CACHE
+				const bool bSmallEnoughToDraw = true;
+
+				// TODO[MP]: Drive this better
+				bUseHWRaster = RenderFlags & NANITE_RENDER_FLAG_FORCE_HW_RASTER;
+#else // MATERIAL_CACHE
 				const bool bSmallEnoughToDraw = SmallEnoughToDraw(NaniteView, InstanceData, DynamicData, ClusterBounds, Cluster.LODError, Cluster.EdgeLength, bUseHWRaster);
+#endif // MATERIAL_CACHE
 
 			#if VIRTUAL_TEXTURE_TARGET
 				// If there was a large delta between bSmallEnoughToDraw 

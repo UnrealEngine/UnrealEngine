@@ -728,6 +728,7 @@ public:
 	inline bool IsVisibleInRayTracing() const { return bVisibleInRayTracing; }
 	inline bool IsVisibleInLumenScene() const { return bVisibleInLumenScene; }
 	inline bool IsOpaqueOrMasked() const { return bOpaqueOrMasked; }
+	inline bool SupportsMaterialCache() const { return bSupportsMaterialCache; }
 	inline bool ShouldRenderInMainPass() const { return bRenderInMainPass; }
 	inline bool ShouldRenderInDepthPass() const { return bRenderInMainPass || bRenderInDepthPass; }
 	inline bool SupportsParallelGDME() const { return bSupportsParallelGDME; }
@@ -1114,6 +1115,8 @@ public:
 	/** */
 	virtual FUintVector2 GetMeshPaintTextureDescriptor() const { return FUintVector2(0, 0); }
 
+	virtual FUintVector2 GetMaterialCacheTextureDescriptor() const { return FUintVector2(0, 0); }
+
 	/** 
 	 * Get the custom primitive data for this scene proxy.
 	 * @return The payload of custom data that will be set on the primitive and accessible in the material through a material expression.
@@ -1331,6 +1334,8 @@ protected:
 	uint8 bAffectIndirectLightingWhileHidden : 1;
 
 	uint8 bAffectDistanceFieldLighting : 1;
+
+	uint8 bSupportsMaterialCache : 1;
 
 	/** True if the primitive casts static shadows. */
 	uint8 bCastStaticShadow : 1;

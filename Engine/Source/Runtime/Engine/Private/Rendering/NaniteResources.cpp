@@ -65,6 +65,7 @@
 
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
+#include "MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
 
 DEFINE_GPU_STAT(NaniteStreaming);
 DEFINE_GPU_STAT(NaniteReadback);
@@ -905,12 +906,15 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 	FilterFlags |= ProxyDesc.Mobility == EComponentMobility::Static ? EFilterFlags::StaticMobility : EFilterFlags::NonStaticMobility;
 
 	bReverseCulling = ProxyDesc.bReverseCulling;
+	bSupportsMaterialCache = CombinedMaterialRelevance.bSupportsMaterialCache;
 
 	bOpaqueOrMasked = true; // Nanite only supports opaque
 	UpdateVisibleInLumenScene();
 
 	MeshPaintTextureResource = ProxyDesc.GetMeshPaintTextureResource();
 	MeshPaintTextureCoordinateIndex = ProxyDesc.MeshPaintTextureCoordinateIndex;
+
+	MaterialCacheTextureResource = ProxyDesc.GetMaterialCacheTextureResource();
 }
 
 FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FInstancedStaticMeshSceneProxyDesc& InProxyDesc)
@@ -997,6 +1001,8 @@ void FSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 #endif
 
 	MeshPaintTextureDescriptor = MeshPaintVirtualTexture::GetTextureDescriptor(MeshPaintTextureResource, MeshPaintTextureCoordinateIndex);
+
+	MaterialCacheTextureDescriptor = PackMaterialCacheTextureDescriptor(MaterialCacheTextureResource);
 }
 
 void FSceneProxy::OnEvaluateWorldPositionOffsetChanged_RenderThread()

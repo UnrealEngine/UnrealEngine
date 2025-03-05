@@ -36,7 +36,7 @@ public:
 	virtual FString GetDisplayName() const override;
 #if WITH_EDITOR
 	virtual bool NeedsPreviousFrameEvaluation() override { return true; }
-	virtual EShaderFrequency GetShaderFrequency() override { return SF_Vertex; }
+	virtual EShaderFrequency GetShaderFrequency(uint32 OutputIndex) override { return SF_Vertex; }
 #endif
 	//~ End UMaterialExpressionCustomOutput Interface
 };

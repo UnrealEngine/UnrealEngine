@@ -245,7 +245,7 @@ namespace ENaniteMeshPass
 	{
 		BasePass,
 		LumenCardCapture,
-
+		MaterialCache,
 		Num,
 	};
 }

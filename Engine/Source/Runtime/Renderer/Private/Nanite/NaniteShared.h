@@ -49,6 +49,8 @@ struct FPackedView
 	FIntVector4	ViewRect;
 	FVector4f	ViewSizeAndInvSize;
 	FVector4f	ClipSpaceScaleOffset;
+	FVector4f   MaterialCacheUnwrapMinAndInvSize;
+	FVector4f   MaterialCachePageAdvanceAndInvCount;
 	FVector3f	PreViewTranslationHigh;
 	float		ViewOriginHighX;
 	FVector3f	PrevPreViewTranslationHigh;
@@ -381,7 +383,7 @@ public:
 		const bool bPixelProgrammable = IsPixelProgrammable(MaterialParameters);
 		const bool bHasVertexUVs = bPixelProgrammable && (MaterialParameters.bHasVertexInterpolator || MaterialParameters.NumCustomizedUVs > 0);
 		const bool bHasTessellation = (!bHWRasterShader && MaterialParameters.bIsTessellationEnabled);
-		return MaterialParameters.bHasVertexPositionOffsetConnected || bHasVertexUVs || bHasTessellation;
+		return MaterialParameters.bHasVertexPositionOffsetConnected || bHasVertexUVs || bHasTessellation || MaterialParameters.bSupportsMaterialCache;
 	}
 
 	static bool IsVertexProgrammable(uint32 MaterialBitFlags)
@@ -775,12 +777,14 @@ struct FNaniteShadingBin
 
 struct FNaniteBasePassData;
 struct FNaniteLumenCardData;
+struct FNaniteMaterialCacheData;
 class FMeshDrawShaderBindings;
 
 struct FNaniteShadingPipeline
 {
 	TPimplPtr<FNaniteBasePassData, EPimplPtrMode::DeepCopy> BasePassData;
 	TPimplPtr<FNaniteLumenCardData, EPimplPtrMode::DeepCopy> LumenCardData;
+	TPimplPtr<FNaniteMaterialCacheData, EPimplPtrMode::DeepCopy> MaterialCacheData;
 	TPimplPtr<FMeshDrawShaderBindings, EPimplPtrMode::DeepCopy> ShaderBindings;
 
 	const FMaterialRenderProxy* MaterialProxy = nullptr;

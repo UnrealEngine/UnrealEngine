@@ -105,6 +105,8 @@
 #include "GenerateMips.h"
 #include "Froxel/Froxel.h"
 #include "ViewData.h"
+#include "MaterialCache/MaterialCache.h"
+#include "MaterialCache/MaterialCacheRenderer.h"
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "Shadows/FirstPersonSelfShadow.h"
 #include "GPUSkinCache.h"
@@ -2011,6 +2013,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 #endif
 		}
+	}
+
+	// Render all pending material cache pages
+	if (IsMaterialCacheEnabled(Scene->GetShaderPlatform()))
+	{
+		MaterialCacheRenderPages(GraphBuilder, this);
 	}
 
 	{

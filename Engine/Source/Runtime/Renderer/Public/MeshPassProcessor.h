@@ -73,6 +73,7 @@ namespace EMeshPass
 		MeshDecal_AmbientOcclusion,
 		WaterInfoTextureDepthPass,
 		WaterInfoTexturePass,
+		MaterialCacheProjection,
 
 #if WITH_EDITOR
 		HitProxy,
@@ -135,13 +136,14 @@ inline const TCHAR* GetMeshPassName(EMeshPass::Type MeshPass)
 	case EMeshPass::HitProxyOpaqueOnly: return TEXT("HitProxyOpaqueOnly");
 	case EMeshPass::EditorLevelInstance: return TEXT("EditorLevelInstance");
 	case EMeshPass::EditorSelection: return TEXT("EditorSelection");
+	case EMeshPass::MaterialCacheProjection: return TEXT("ObjectProjection");
 #endif
 	}
 
 #if WITH_EDITOR
-	static_assert(EMeshPass::Num == 38 + 4, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {674D7D62-CFD8-4971-9A8D-CD91E5612CD8}
+	static_assert(EMeshPass::Num == 39 + 4, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {674D7D62-CFD8-4971-9A8D-CD91E5612CD8}
 #else
-	static_assert(EMeshPass::Num == 38, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {674D7D62-CFD8-4971-9A8D-CD91E5612CD8}
+	static_assert(EMeshPass::Num == 39, "Need to update switch(MeshPass) after changing EMeshPass"); // GUID to prevent incorrect auto-resolves, please change when changing the expression: {674D7D62-CFD8-4971-9A8D-CD91E5612CD8}
 #endif
 
 	checkf(0, TEXT("Missing case for EMeshPass %u"), (uint32)MeshPass);
@@ -1178,6 +1180,7 @@ struct FMeshDrawCommandOverrideArgs
 	FRHIUniformBuffer* InstanceCullingStaticUB;
 	uint32 InstanceDataByteOffset;
 	uint32 IndirectArgsByteOffset;
+	TOptional<FUintVector4> RootConstants;
 	
 	FMeshDrawCommandOverrideArgs()
 	{
@@ -1196,6 +1199,7 @@ struct FMeshDrawCommandSceneArgs
 	uint32 PrimitiveIdOffset;
 	uint32 IndirectArgsByteOffset;
 	FUniformBufferStaticSlot BatchedPrimitiveSlot;
+	TOptional<FUintVector4> RootConstants;
 
 	FMeshDrawCommandSceneArgs()
 	{

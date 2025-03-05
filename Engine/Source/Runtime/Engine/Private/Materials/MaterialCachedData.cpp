@@ -43,6 +43,7 @@
 #include "Engine/TextureCollection.h"
 #include "ShaderCompilerCore.h"
 #include "MaterialShared.h"
+#include "Materials/MaterialExpressionMaterialCache.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCachedData)
 
@@ -59,6 +60,7 @@ FMaterialCachedExpressionData::FMaterialCachedExpressionData()
 	, bHasMaterialLayers(false)
 	, bHasRuntimeVirtualTextureOutput(false)
 	, bHasFirstPersonOutput(false)
+	, bHasMaterialCacheOutput(false)
 	, bHasSceneColor(false)
 	, bHasPerInstanceCustomData(false)
 	, bHasPerInstanceRandom(false)
@@ -566,6 +568,10 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 		else if (Expression->IsA(UMaterialExpressionFirstPersonOutput::StaticClass()))
 		{
 			bHasFirstPersonOutput = true;
+		}
+		else if (Expression->IsA(UMaterialExpressionMaterialCache::StaticClass()))
+		{
+			bHasMaterialCacheOutput = true;
 		}
 		else if (Expression->IsA(UMaterialExpressionSceneColor::StaticClass()))
 		{

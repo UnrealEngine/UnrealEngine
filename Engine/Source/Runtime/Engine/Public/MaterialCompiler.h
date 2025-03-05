@@ -95,6 +95,13 @@ enum ESubstrateMaterialExportContext : uint8
 	SMEC_Translucent = 1
 };
 
+enum class EMaterialCustomOutputFlags : uint8
+{
+	None = 0u,
+	AllowAttributeConnection = (1u << 0)
+};
+ENUM_CLASS_FLAGS(EMaterialCustomOutputFlags);
+
 /** Additional parameters used in TransformPosition / TransformVector. */
 struct FTransformParameters
 {
@@ -129,6 +136,8 @@ public:
 	virtual const FGuid GetMaterialAttribute() = 0;
 	/** Sets the bottom MaterialAttributes property of the stack. */
 	virtual void SetBaseMaterialAttribute(const FGuid& InAttributeID) = 0;
+
+	virtual class UMaterialExpressionCustomOutput* GetTopCustomOutput() = 0;
 
 	/** Pushes a parameter owner onto the stack. Called as we begin compiling each layer function of MaterialAttributeLayers. */
 	virtual void PushParameterOwner(const FMaterialParameterInfo& InOwnerInfo) = 0;
@@ -491,6 +500,8 @@ public:
 	virtual int32 MeshPaintTextureDescriptor() = 0;
 	virtual int32 MeshPaintTextureReplace(int32 Invalid, int32 Valid) = 0;
 
+	virtual int32 MaterialCacheTextureDescriptor() = 0;
+	
 	virtual int32 PreSkinnedPosition() = 0;
 	virtual int32 PreSkinnedNormal() = 0;
 
@@ -566,6 +577,7 @@ public:
 	virtual int32 GIReplace(int32 Direct, int32 StaticIndirect, int32 DynamicIndirect) = 0;
 	virtual int32 ShadowReplace(int32 Default, int32 Shadow) = 0;
 	virtual int32 NaniteReplace(int32 Default, int32 Nanite) = 0;
+	virtual int32 MaterialCache(int32 Default, int32 MaterialCache) = 0;
 	virtual int32 RayTracingQualitySwitchReplace(int32 Normal, int32 RayTraced) = 0;
 	virtual int32 PathTracingQualitySwitchReplace(int32 Normal, int32 PathTraced) = 0;
 	virtual int32 PathTracingRayTypeSwitch(int32 Main, int32 Shadow, int32 IndirectDiffuse, int32 IndirectSpecular, int32 IndirectVolume) = 0;
@@ -581,7 +593,7 @@ public:
 	virtual int32 IsFirstPerson() = 0;
 
 	virtual int32 CustomExpression(class UMaterialExpressionCustom* Custom, int32 OutputIndex, TArray<int32>& CompiledInputs) = 0;
-	virtual int32 CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode) = 0;
+	virtual int32 CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode, EMaterialCustomOutputFlags Flags = EMaterialCustomOutputFlags::None) = 0;
 	
 	virtual int32 PushRuntimeVirtualTextureOutput() = 0;
 	virtual int32 PopRuntimeVirtualTextureOutput(uint8 AttributeMask) = 0;
@@ -878,6 +890,8 @@ public:
 	virtual const FGuid GetMaterialAttribute() override { return Compiler->GetMaterialAttribute(); }
 	virtual void SetBaseMaterialAttribute(const FGuid& InAttributeID) override { Compiler->SetBaseMaterialAttribute(InAttributeID); }
 
+	virtual UMaterialExpressionCustomOutput* GetTopCustomOutput() override { return Compiler->GetTopCustomOutput(); }
+
 	virtual bool IsTangentSpaceNormal() const override { return Compiler->IsTangentSpaceNormal(); }
 
 	virtual void PushParameterOwner(const FMaterialParameterInfo& InOwnerInfo) override { Compiler->PushParameterOwner(InOwnerInfo); }
@@ -1082,6 +1096,8 @@ public:
 	virtual int32 MeshPaintTextureDescriptor() override { return Compiler->MeshPaintTextureDescriptor(); }
 	virtual int32 MeshPaintTextureReplace(int32 Invalid, int32 Valid) override { return Compiler->MeshPaintTextureReplace(Invalid, Valid); }
 
+	virtual int32 MaterialCacheTextureDescriptor() override { return Compiler->MaterialCacheTextureDescriptor(); }
+
 	virtual int32 PreSkinnedPosition() override { return Compiler->PreSkinnedPosition(); }
 	virtual int32 PreSkinnedNormal() override { return Compiler->PreSkinnedNormal(); }
 
@@ -1133,6 +1149,7 @@ public:
 	virtual int32 GIReplace(int32 Direct, int32 StaticIndirect, int32 DynamicIndirect) override { return Compiler->GIReplace(Direct, StaticIndirect, DynamicIndirect); }
 	virtual int32 ShadowReplace(int32 Default, int32 Shadow) override { return Compiler->ShadowReplace(Default, Shadow); }
 	virtual int32 NaniteReplace(int32 Default, int32 Nanite) override { return Compiler->NaniteReplace(Default, Nanite); }
+	virtual int32 MaterialCache(int32 Default, int32 MaterialCache) override { return Compiler->MaterialCache(Default, MaterialCache); }
 	virtual int32 RayTracingQualitySwitchReplace(int32 Normal, int32 RayTraced) override { return Compiler->RayTracingQualitySwitchReplace(Normal, RayTraced); }
 	virtual int32 PathTracingQualitySwitchReplace(int32 Normal, int32 PathTraced) override { return Compiler->PathTracingQualitySwitchReplace(Normal, PathTraced); }
 	virtual int32 PathTracingRayTypeSwitch(int32 Main, int32 Shadow, int32 IndirectDiffuse, int32 IndirectSpecular, int32 IndirectVolume) override { return Compiler->PathTracingRayTypeSwitch(Main, Shadow, IndirectDiffuse, IndirectSpecular, IndirectVolume); }
@@ -1151,7 +1168,7 @@ public:
 	virtual int32 IsFirstPerson() override { return Compiler->IsFirstPerson(); }
 
 	virtual int32 CustomExpression(class UMaterialExpressionCustom* Custom, int32 OutputIndex, TArray<int32>& CompiledInputs) override { return Compiler->CustomExpression(Custom, OutputIndex, CompiledInputs); }
-	virtual int32 CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode) override { return Compiler->CustomOutput(Custom, OutputIndex, OutputCode); }
+	virtual int32 CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode, EMaterialCustomOutputFlags Flags) override { return Compiler->CustomOutput(Custom, OutputIndex, OutputCode, Flags); }
 	
 	virtual int32 PushRuntimeVirtualTextureOutput() override { return Compiler->PushRuntimeVirtualTextureOutput(); }
 	virtual int32 PopRuntimeVirtualTextureOutput(uint8 AttributeMask) override { return Compiler->PopRuntimeVirtualTextureOutput(AttributeMask); }

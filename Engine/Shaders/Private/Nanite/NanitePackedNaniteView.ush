@@ -21,6 +21,8 @@ struct FPackedNaniteView
 	int4		ViewRect;
 	float4		ViewSizeAndInvSize;
 	float4		ClipSpaceScaleOffset;
+	float4      MaterialCacheUnwrapMinAndInvSize;
+	float4      MaterialCachePageAdvanceAndInvCount;
 	float3		PreViewTranslationHigh;
 	float		ViewOriginHighX;
 	float3		PrevPreViewTranslationHigh;

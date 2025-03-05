@@ -1,0 +1,402 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
+#include "Components/PrimitiveComponent.h"
+#include "EngineModule.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "RendererInterface.h"
+#include "RendererModule.h"
+#include "RenderUtils.h"
+#include "ScenePrivate.h"
+#include "ShaderPlatformCachedIniValue.h"
+#include "TextureResource.h"
+#include "VirtualTextureEnum.h"
+#include "VirtualTexturing.h"
+#include "MaterialCache/MaterialCache.h"
+#include "MaterialCache/MaterialCacheMeshProcessor.h"
+#include "MaterialCache/MaterialCacheSceneExtension.h"
+#include "MaterialCache/MaterialCacheVirtualFinalizer.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "VT/VirtualTextureBuildSettings.h"
+
+struct FMaterialCacheVirtualBaton
+{
+	FMaterialCacheSceneExtension* SceneExtension = nullptr;
+	IAllocatedVirtualTexture*   VirtualTexture = nullptr;
+};
+
+class FMaterialCacheVirtualProducer : public IVirtualTexture
+{
+public:
+	FMaterialCacheVirtualProducer(FScene* Scene, FPrimitiveComponentId InPrimitiveComponentId, const FVTProducerDescription& InProducerDesc)
+		: Finalizer(InPrimitiveComponentId, InProducerDesc)
+		, Scene(Scene)
+		, PrimitiveComponentId(InPrimitiveComponentId)
+	{
+	
+	}
+
+public: /** IVirtualTexture */
+	virtual ~FMaterialCacheVirtualProducer() override = default;
+
+	virtual bool IsPageStreamed(uint8 vLevel, uint32 vAddress) const override
+	{
+		return false;
+	}
+
+	virtual FVTRequestPageResult RequestPageData(
+		FRHICommandList& RHICmdList,
+		const FVirtualTextureProducerHandle& ProducerHandle,
+		uint8 LayerMask,
+		uint8 vLevel,
+		uint64 vAddress,
+		EVTRequestPagePriority Priority
+	) override
+	{
+#if WITH_EDITOR
+		auto& Extension = Scene->GetExtension<FMaterialCacheSceneExtension>();
+
+		// If any material is being cached, handle the request later
+		// (Or if the proxy isn't ready, for any reason)
+		FPrimitiveSceneProxy* Proxy = Extension.GetSceneProxy(PrimitiveComponentId);
+		if (!Proxy || !IsMaterialCacheMaterialReady(Scene->GetFeatureLevel(), Proxy))
+		{
+			// Note: Used Saturated as Pending may still be processed the same update
+			return FVTRequestPageResult(EVTRequestPageStatus::Saturated, 0u);
+		}
+#endif // WITH_EDITOR
+		
+		// All pages are implicitly available
+		return FVTRequestPageResult(EVTRequestPageStatus::Available, 0u);
+	}
+
+	virtual IVirtualTextureFinalizer* ProducePageData(
+		FRHICommandList& RHICmdList,
+		ERHIFeatureLevel::Type FeatureLevel,
+		EVTProducePageFlags Flags,
+		const FVirtualTextureProducerHandle& ProducerHandle,
+		uint8 LayerMask,
+		uint8 vLevel,
+		uint64 vAddress,
+		uint64 RequestHandle,
+		const FVTProduceTargetLayer* TargetLayers
+	) override
+	{
+		FMaterialCacheTileEntry Tile;
+		Tile.Target = TargetLayers[0];
+		Tile.Address = vAddress;
+		Tile.Level = vLevel;
+		Finalizer.AddTile(Tile);
+		
+		return &Finalizer;
+	}
+
+	/** Single finalizer per producer */
+	FMaterialCacheVirtualFinalizer Finalizer;
+	
+private:
+	/** Render scene, lifetime tied to the parent game virtual texture */
+	FScene* Scene = nullptr;
+
+	/** Owning component id, lifetime tied to the parent game virtual texture */
+	FPrimitiveComponentId PrimitiveComponentId;
+};
+
+class FMaterialCacheVirtualTextureResource : public FVirtualTexture2DResource
+{
+public:
+	FMaterialCacheVirtualTextureResource(FSceneInterface* Scene, FPrimitiveComponentId InPrimitiveComponentId, FIntPoint InTileCount, int32 InTileSize, int32 InTileBorderSize)
+		: Scene(Scene)
+		, PrimitiveComponentId(InPrimitiveComponentId)
+		, TileCount(InTileCount)
+		, TileSize(InTileSize)
+		, TileBorderSize(InTileBorderSize)
+	{
+		MaxLevel = FMath::CeilLogTwo(FMath::Max(InTileCount.X, InTileCount.Y));
+	}
+
+	virtual uint32 GetNumLayers() const override
+	{
+		return 1;
+	}
+	
+	virtual EPixelFormat GetFormat(uint32 LayerIndex) const override
+	{
+		return Format;
+	}
+	
+	virtual uint32 GetTileSize() const override
+	{
+		return TileSize;
+	}
+	
+	virtual uint32 GetBorderSize() const override
+	{
+		return TileBorderSize;
+	}
+	
+	virtual uint32 GetNumTilesX() const override
+	{
+		return TileCount.X;
+	}
+	
+	virtual uint32 GetNumTilesY() const override
+	{
+		return TileCount.Y;
+	}
+
+	virtual uint32 GetNumMips() const override
+	{
+		return MaxLevel + 1;
+	}
+
+	virtual FIntPoint GetSizeInBlocks() const override
+	{
+		return 1;
+	}
+
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
+	{
+		FSamplerStateInitializerRHI SamplerStateInitializer;
+		SamplerStateInitializer.Filter = SF_Bilinear;
+		SamplerStateRHI = GetOrCreateSamplerState(SamplerStateInitializer);
+
+		// Create underlying producer
+		FVTProducerDescription ProducerDesc;
+		ProducerDesc.Name               = TextureName;
+		ProducerDesc.FullNameHash       = GetTypeHash(TextureName);
+		ProducerDesc.bContinuousUpdate  = false;
+		ProducerDesc.Dimensions         = 2;
+		ProducerDesc.TileSize           = TileSize;
+		ProducerDesc.TileBorderSize     = TileBorderSize;
+		ProducerDesc.BlockWidthInTiles  = TileCount.X;
+		ProducerDesc.BlockHeightInTiles = TileCount.Y;
+		ProducerDesc.DepthInTiles       = 1u;
+		ProducerDesc.MaxLevel           = MaxLevel;
+		ProducerDesc.NumTextureLayers   = 1;
+		ProducerDesc.NumPhysicalGroups  = 1;
+		ProducerDesc.LayerFormat[0]     = Format;
+		ProducerDesc.Priority           = EVTProducerPriority::Normal;
+		
+		// Register producer on page feedback
+		FMaterialCacheVirtualProducer* Producer = new FMaterialCacheVirtualProducer(Scene->GetRenderScene(), PrimitiveComponentId, ProducerDesc);
+		ProducerHandle = GetRendererModule().RegisterVirtualTextureProducer(RHICmdList, ProducerDesc, Producer);
+	}
+
+private:
+	/** Owning scene, lifetime tied to the parent game virtual texture */
+	FSceneInterface* Scene = nullptr;
+	
+	/** Owning component id, lifetime tied to the parent game virtual texture */
+	FPrimitiveComponentId PrimitiveComponentId;
+	
+	/** Physical format, hardcoded for now */
+	EPixelFormat Format = PF_B8G8R8A8;
+
+	/** Tiled properties */
+	FIntPoint TileCount;
+	uint32    TileSize       = 0;
+	uint32    TileBorderSize = 0;
+	uint32    MaxLevel       = 0;
+	uint32    NumSourceMips  = 1;
+};
+
+UMaterialCacheVirtualTexture::UMaterialCacheVirtualTexture(const FObjectInitializer& ObjectInitializer) : UTexture(ObjectInitializer)
+{
+	VirtualTextureStreaming = false;
+
+#if WITH_EDITORONLY_DATA
+	CompressionNone = true;
+	CompressionForceAlpha = true;
+#endif // WITH_EDITORONLY_DATA
+}
+
+UMaterialCacheVirtualTexture::~UMaterialCacheVirtualTexture()
+{
+	
+}
+
+void UMaterialCacheVirtualTexture::Unregister()
+{
+	FTextureResource* Resource = GetResource();
+	if (!Resource)
+	{
+		return;
+	}
+
+	// Get the resource on the game thread
+	FVirtualTexture2DResource* VTResource = Resource->GetVirtualTexture2DResource();
+	check(VTResource);
+
+	// May not exist if the owning component isnt associated with a world
+	FSceneInterface* Scene = OwningComponent->GetScene();
+	if (!Scene)
+	{
+		return;
+	}
+
+	// May not exist if headless
+	FScene* RenderScene = Scene->GetRenderScene();
+	if (!RenderScene)
+	{
+		return;
+	}
+	
+	ENQUEUE_RENDER_COMMAND(ReleaseVT)([this, VTResource, RenderScene](FRHICommandListImmediate&)
+	{
+		auto& SceneExtension = RenderScene->SceneExtensions.GetExtension<FMaterialCacheSceneExtension>();
+
+		// If not allocated, ignore
+		IAllocatedVirtualTexture* AllocatedVT = VTResource->GetAllocatedVT();
+		if (!AllocatedVT)
+		{
+			return;
+		}
+
+		// Register this virtual texture to the scene
+		SceneExtension.Unregister(AllocatedVT);
+
+		// Remove pending Batons
+		if (DestructionBaton)
+		{
+			GetRendererModule().RemoveAllVirtualTextureProducerDestroyedCallbacks(DestructionBaton);
+			delete DestructionBaton;
+		}
+	});
+}
+
+void UMaterialCacheVirtualTexture::GetVirtualTextureBuildSettings(FVirtualTextureBuildSettings& OutSettings) const
+{
+	OutSettings.TileSize       = GetMaterialCacheTileWidth();
+	OutSettings.TileBorderSize = GetMaterialCacheTileBorderWidth();
+}
+
+void UMaterialCacheVirtualTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
+{	
+	Super::UpdateResourceWithParams(InFlags);
+
+	FTextureResource* Resource = GetResource();
+	if (!Resource)
+	{
+		return;
+	}
+
+	// Get the resource on the game thread
+	FVirtualTexture2DResource* VTResource = Resource->GetVirtualTexture2DResource();
+	check(VTResource);
+
+	// May not exist if the owning component isnt associated with a world
+	FSceneInterface* Scene = OwningComponent->GetScene();
+	if (!Scene)
+	{
+		return;
+	}
+
+	// May not exist if headless
+	FScene* RenderScene = Scene->GetRenderScene();
+	if (!RenderScene)
+	{
+		return;
+	}
+	
+	ENQUEUE_RENDER_COMMAND(AcquireVT)([this, VTResource, RenderScene](FRHICommandListImmediate&)
+	{
+		auto& SceneExtension = RenderScene->SceneExtensions.GetExtension<FMaterialCacheSceneExtension>();
+		
+		// If already allocated, ignore
+		if (VTResource->GetAllocatedVT())
+		{
+			return;
+		}
+
+		// Attempt to allocate
+		IAllocatedVirtualTexture* AllocatedVT = VTResource->AcquireAllocatedVT();
+		if (!ensure(AllocatedVT))
+		{
+			return;
+		}
+
+		// Register this virtual texture to the scene
+		SceneExtension.Register(AllocatedVT);
+
+		// Baton for destruction
+		DestructionBaton = new FMaterialCacheVirtualBaton();
+		DestructionBaton->SceneExtension = &SceneExtension;
+		DestructionBaton->VirtualTexture = AllocatedVT;
+
+		GetRendererModule().AddVirtualTextureProducerDestroyedCallback(
+			AllocatedVT->GetProducerHandle(0),
+			[](const FVirtualTextureProducerHandle&, void* InBaton)
+			{
+				auto* Baton = static_cast<const FMaterialCacheVirtualBaton*>(InBaton);
+				Baton->SceneExtension->Unregister(Baton->VirtualTexture);
+				delete Baton;
+			},
+			DestructionBaton
+		);
+	});
+
+	// Recreate the owning components scene proxy to update the relevant descriptor
+	if (UPrimitiveComponent* PrimitiveComponent = OwningComponent.Get())
+	{
+		PrimitiveComponent->MarkRenderStateDirty();
+	}
+}
+
+EMaterialValueType UMaterialCacheVirtualTexture::GetMaterialType() const
+{
+	return MCT_TextureVirtual;
+}
+
+float UMaterialCacheVirtualTexture::GetSurfaceWidth() const
+{
+	return GetMaterialCacheTileWidth() * TileCount.X;
+}
+
+float UMaterialCacheVirtualTexture::GetSurfaceHeight() const
+{
+	return GetMaterialCacheTileWidth() * TileCount.Y;
+}
+
+uint32 UMaterialCacheVirtualTexture::GetSurfaceArraySize() const
+{
+	return 1;
+}
+
+float UMaterialCacheVirtualTexture::GetSurfaceDepth() const
+{
+	return 1;
+}
+
+ETextureClass UMaterialCacheVirtualTexture::GetTextureClass() const
+{
+	return ETextureClass::TwoD;
+}
+
+FTextureResource* UMaterialCacheVirtualTexture::CreateResource()
+{
+	check(IsInGameThread());
+	
+	if (!OwningComponent.Get())
+	{
+		UE_LOG(LogRenderer, Error, TEXT("Object space virtual texture requires an owning component"));
+		return nullptr;
+	}
+	
+	FVirtualTextureBuildSettings DefaultSettings;
+	DefaultSettings.Init();
+	GetVirtualTextureBuildSettings(DefaultSettings);
+
+	return new FMaterialCacheVirtualTextureResource(
+		OwningComponent->GetScene(),
+		OwningComponent->GetPrimitiveSceneId(),
+		TileCount,
+		DefaultSettings.TileSize,
+		DefaultSettings.TileBorderSize
+	);
+}
+
+bool UMaterialCacheVirtualTexture::IsCurrentlyVirtualTextured() const
+{
+	return true;
+}

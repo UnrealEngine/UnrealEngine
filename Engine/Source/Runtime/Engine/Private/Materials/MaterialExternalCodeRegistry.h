@@ -62,6 +62,7 @@ enum class EMaterialValueTypeBridge : uint32
 	UInt4               = MCT_UInt4 UMETA(Hidden),
 	TextureCollection   = MCT_TextureCollection UMETA(Hidden),
 	TextureMeshPaint    = MCT_TextureMeshPaint,
+	TextureMaterialCache= MCT_TextureMaterialCache,
 	Texture             = MCT_Texture UMETA(Hidden),
 	Float               = MCT_Float,
 	UInt                = MCT_UInt UMETA(Hidden),

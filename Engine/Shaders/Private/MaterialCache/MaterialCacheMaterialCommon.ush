@@ -1,0 +1,28 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "/Engine/Private/SceneData.ush"
+
+bool GetMaterialCacheState()
+{
+#if MATERIAL_CACHE
+	return true;
+#else // MATERIAL_CACHE
+	return false;
+#endif // MATERIAL_CACHE
+}
+
+uint2 GetMaterialCacheTextureDescriptor(FPrimitiveSceneData PrimitiveData)
+{
+	return PrimitiveData.MaterialCacheTextureDescriptor;
+}
+
+uint GetMaterialCacheTextureCoordinateIndex(FPrimitiveSceneData PrimitiveData)
+{
+	return GetMaterialCacheTextureDescriptor(PrimitiveData).y >> 30;
+}
+
+bool GetMaterialCacheTextureDescriptorIsValid(FPrimitiveSceneData PrimitiveData)
+{
+	return GetMaterialCacheTextureDescriptor(PrimitiveData).x != 0;
+}

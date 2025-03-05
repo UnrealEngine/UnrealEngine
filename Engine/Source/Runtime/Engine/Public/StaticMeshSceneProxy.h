@@ -158,8 +158,10 @@ public:
 	ENGINE_API virtual const FCardRepresentationData* GetMeshCardRepresentation() const override;
 
 	ENGINE_API virtual bool IsCullingReversedByComponent() const override { return bReverseCulling; }
-
+	
 	ENGINE_API virtual FUintVector2 GetMeshPaintTextureDescriptor() const override { return MeshPaintTextureDescriptor; }
+
+	ENGINE_API virtual FUintVector2 GetMaterialCacheTextureDescriptor() const override { return MaterialCacheTextureDescriptor; }
 
 #if RHI_RAYTRACING
 	ENGINE_API virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const override;
@@ -327,6 +329,9 @@ private:
 
 	FTextureResource* MeshPaintTextureResource = nullptr;
 	FUintVector2 MeshPaintTextureDescriptor = FUintVector2(0, 0);
+
+	FTextureResource* MaterialCacheTextureResource = nullptr;
+	FUintVector2 MaterialCacheTextureDescriptor = FUintVector2(0, 0);
 
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 	UObject* Owner;

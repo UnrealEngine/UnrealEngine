@@ -191,6 +191,7 @@ struct FMaterialVTStackEntry
 	bool bAdaptive;
 	bool bGenerateFeedback;
 	bool bMeshPaint;
+	bool bMaterialCache;
 	float AspectRatio;
 
 	int32 CodeIndex;
@@ -276,6 +277,8 @@ protected:
 	TArray<FShaderCodeChunk>* CurrentScopeChunks;
 	uint64 CurrentScopeID;
 	uint64 NextTempScopeID;
+
+	UMaterialExpressionCustomOutput* TopCustomOutput = nullptr;
 
 	// List of Shared pixel properties. Used to share generated code
 	bool SharedPixelProperties[CompiledMP_MAX];
@@ -876,6 +879,8 @@ protected:
 	virtual const FGuid GetMaterialAttribute() override;
 	virtual void SetBaseMaterialAttribute(const FGuid& InAttributeID) override;
 
+	virtual UMaterialExpressionCustomOutput* GetTopCustomOutput() override;
+
 	virtual void PushParameterOwner(const FMaterialParameterInfo& InOwnerInfo) override;
 	virtual FMaterialParameterInfo PopParameterOwner() override;
 
@@ -1038,7 +1043,7 @@ protected:
 		const FString& UV_Value,
 		const FString& UV_Ddx,
 		const FString& UV_Ddy,
-		bool bAdaptive, bool bGenerateFeedback, bool bMeshPaint);
+		bool bAdaptive, bool bGenerateFeedback, bool bMeshPaint, bool bMaterialCache);
 
 	virtual int32 TextureSample(
 		int32 TextureIndex,
@@ -1143,6 +1148,8 @@ protected:
 	virtual int32 MeshPaintTextureDescriptor() override;
 	virtual int32 MeshPaintTextureReplace(int32 Invalid, int32 Valid) override;
 
+	virtual int32 MaterialCacheTextureDescriptor() override;
+
 	virtual int32 PreSkinnedPosition() override;
 	virtual int32 PreSkinnedNormal() override;
 
@@ -1201,6 +1208,7 @@ protected:
 	virtual int32 GIReplace(int32 Direct, int32 StaticIndirect, int32 DynamicIndirect) override;
 	virtual int32 ShadowReplace(int32 Default, int32 Shadow) override;
 	virtual int32 NaniteReplace(int32 Default, int32 Nanite) override;
+	virtual int32 MaterialCache(int32 Default, int32 MaterialCache) override;
 	virtual int32 ReflectionCapturePassSwitch(int32 Default, int32 Reflection) override;
 
 	virtual int32 RayTracingQualitySwitchReplace(int32 Normal, int32 RayTraced) override;
@@ -1290,8 +1298,8 @@ protected:
 	virtual int32 MapARPassthroughCameraUV(int32 UV) override;
 
 	virtual int32 CustomExpression(class UMaterialExpressionCustom* Custom, int32 OutputIndex, TArray<int32>& CompiledInputs) override;
-	virtual int32 CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode) override;
-	int32 CustomOutput(const FString& CustomOutputName, const FString& FunctionName, int32 OutputIndex, int32 OutputCode); // Only used internally and intentionally not exposed on FMaterialCompiler.
+	virtual int32 CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode, EMaterialCustomOutputFlags Flags) override;
+	int32 CustomOutput(const FString& CustomOutputName, const FString& FunctionName, int32 OutputIndex, int32 OutputCode, EMaterialCustomOutputFlags Flags); // Only used internally and intentionally not exposed on FMaterialCompiler.
 
 	virtual int32 PushRuntimeVirtualTextureOutput() override;
 	virtual int32 PopRuntimeVirtualTextureOutput(uint8 MaterialAttributeMask) override;

@@ -240,10 +240,11 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 {
 	enum EVirtualPageType
 	{
-		TABLE_GLOBAL = 1,
-		TABLE0 = 2,
-		TABLE1 = 4,
-		TABLE_INDIRECTION = 8,
+		TABLE_MESH_PAINT = 1,
+		TABLE_MATERIAL_CACHE = 2,
+		LOCAL_TABLE0 = 4,
+		LOCAL_TABLE1 = 8,
+		LOCAL_ADAPTIVE_INDIRECTION = 16
 	};
 
 	bool bNeedsParticlePosition;
@@ -989,6 +990,8 @@ void FHLSLMaterialTranslator::CompileCustomOutputs(TArray<UMaterialExpressionCus
 		}
 		else
 		{
+			TopCustomOutput = CustomOutput;
+			
 			SeenCustomOutputExpressionsClasses.Add(CustomOutput->GetClass());
 
 			int32 MaxOutputs = CustomOutput->GetMaxOutputs();
@@ -1006,15 +1009,19 @@ void FHLSLMaterialTranslator::CompileCustomOutputs(TArray<UMaterialExpressionCus
 
 				if (NumOutputs > 0)
 				{
-					EShaderFrequency CustomOutputShaderFrequency = CustomOutput->GetShaderFrequency();
 					const bool bNeedsPreviousFrameEvaluation = CustomOutput->NeedsPreviousFrameEvaluation();
 					const int32 NumEvaluations = bNeedsPreviousFrameEvaluation ? 2 : 1;
 					const bool bCachedCompilingPreviousFrame = bCompilingPreviousFrame;
+
+					TArray<EShaderFrequency, TInlineAllocator<4u>> OutputFrequencies;
 
 					for (int32 PreviousFrameEvaluation = 0; PreviousFrameEvaluation < NumEvaluations; PreviousFrameEvaluation++)
 					{
 						for (int32 Index = 0; Index < NumOutputs; Index++)
 						{
+							EShaderFrequency CustomOutputShaderFrequency = CustomOutput->GetShaderFrequency(Index);
+							OutputFrequencies.AddUnique(CustomOutputShaderFrequency);
+							
 							{
 								ClearFunctionStack(CustomOutputShaderFrequency);
 								FunctionStacks[CustomOutputShaderFrequency].Add(new FMaterialFunctionCompileState(nullptr));
@@ -1030,10 +1037,15 @@ void FHLSLMaterialTranslator::CompileCustomOutputs(TArray<UMaterialExpressionCus
 
 					bCompilingPreviousFrame = bCachedCompilingPreviousFrame; // Restore the cached value of bCompilingPreviousFrame
 
-					ClearFunctionStack(CustomOutputShaderFrequency);
-					FunctionStacks[CustomOutputShaderFrequency].Add(new FMaterialFunctionCompileState(nullptr));
+					for (EShaderFrequency CustomOutputShaderFrequency : OutputFrequencies)
+					{
+						ClearFunctionStack(CustomOutputShaderFrequency);
+						FunctionStacks[CustomOutputShaderFrequency].Add(new FMaterialFunctionCompileState(nullptr));
+					}
 				}
 			}
+			
+			TopCustomOutput = nullptr;
 		}
 	}
 }
@@ -1101,7 +1113,7 @@ uint64 FHLSLMaterialTranslator::CompileMaterialAttributesCustomOutputs(uint64 Cu
 			TArray<FShaderCodeChunk> CustomExpressionChunks;
 			AssignTempScope(CustomExpressionChunks);
 			int32 CodeChunk = Material->CompileCustomAttribute(CustomAttribute.AttributeID, this);
-			CustomOutput(CustomAttribute.AttributeName, CustomAttribute.FunctionName, CustomAttribute.OutputIndex, CodeChunk);
+			CustomOutput(CustomAttribute.AttributeName, CustomAttribute.FunctionName, CustomAttribute.OutputIndex, CodeChunk, EMaterialCustomOutputFlags::None);
 		}
 
 		bCompilingPreviousFrame = bCachedCompilingPreviousFrame; // Restore the cached value of bCompilingPreviousFrame
@@ -2710,7 +2722,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 
 	for (int i = 0; i < EnvironmentDefines->VirtualPageTypes.Num(); ++i)
 	{
-		if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::TABLE_GLOBAL)
+		if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::TABLE_MESH_PAINT)
 		{
 			OutEnvironment.SetDefine(
 				*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), i), 
@@ -2720,16 +2732,26 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 				*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), i), 
 				TEXT("GetMeshPaintTextureDescriptor(GetPrimitiveData(Parameters))"));
 		}
+		else if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::TABLE_MATERIAL_CACHE)
+		{
+			OutEnvironment.SetDefine(
+				*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), i), 
+				TEXT("Scene.MaterialCache.PageTableTexture"));
+
+			OutEnvironment.SetDefine(
+				*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), i), 
+				TEXT("GetMaterialCacheTextureDescriptor(GetPrimitiveData(Parameters))"));
+		}
 		else
 		{
 			// Setup page table defines to map each VT stack to either 1 or 2 page table textures, depending on how many layers it uses
 			const FMaterialVirtualTextureStack& Stack = MaterialCompilationOutput.UniformExpressionSet.VTStacks[i];
 			FString PageTableValue = FString::Printf(TEXT("Material.VirtualTexturePageTable0_%d"), i);
-			if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::TABLE1)
+			if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::LOCAL_TABLE1)
 			{
 				PageTableValue += FString::Printf(TEXT(", Material.VirtualTexturePageTable1_%d"), i);
 			}
-			if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::TABLE_INDIRECTION)
+			if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::LOCAL_ADAPTIVE_INDIRECTION)
 			{
 				PageTableValue += FString::Printf(TEXT(", Material.VirtualTexturePageTableIndirection_%d"), i);
 			}
@@ -3466,6 +3488,7 @@ const TCHAR* FHLSLMaterialTranslator::DescribeType(EMaterialValueType Type) cons
 	case MCT_LWCVector4:			return TEXT("LWCVector4");
 	case MCT_TextureCollection:		return TEXT("TextureCollection");
 	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
+	case MCT_TextureMaterialCache:  return TEXT("TextureMaterialCache");
 	default:						return TEXT("unknown");
 	};
 }
@@ -3505,6 +3528,7 @@ const TCHAR* FHLSLMaterialTranslator::HLSLTypeString(EMaterialValueType Type) co
 	case MCT_LWCVector4:			return TEXT("FWSVector4");
 	case MCT_TextureCollection:		return TEXT("FResourceCollection");
 	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
+	case MCT_TextureMaterialCache:	return TEXT("TextureMaterialCache");
 	default:						return TEXT("unknown");
 	};
 }
@@ -3544,6 +3568,7 @@ const TCHAR* FHLSLMaterialTranslator::HLSLTypeStringDeriv(EMaterialValueType Typ
 	case MCT_LWCVector4:			return (DerivativeStatus == EDerivativeStatus::Valid) ? TEXT("FWSVector4Deriv") : TEXT("FWSVector4");
 	case MCT_TextureCollection:		return TEXT("FResourceCollection");
 	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
+	case MCT_TextureMaterialCache:	return TEXT("TextureMaterialCache");
 	default:						return TEXT("unknown");
 	};
 }
@@ -4431,6 +4456,11 @@ void FHLSLMaterialTranslator::SetBaseMaterialAttribute(const FGuid& InAttributeI
 	MaterialAttributesStack.Top() = InAttributeID;
 }
 
+UMaterialExpressionCustomOutput* FHLSLMaterialTranslator::GetTopCustomOutput()
+{
+	return TopCustomOutput;
+}
+
 void FHLSLMaterialTranslator::PushParameterOwner(const FMaterialParameterInfo& InOwnerInfo)
 {
 	ParameterOwnerStack.Push(InOwnerInfo);
@@ -4830,7 +4860,7 @@ int32 FHLSLMaterialTranslator::ValidCast(int32 Code, EMaterialValueType DestType
 			return ValidCast(AccessUniformExpression(Code), DestType);
 		}
 	}
-	else if ((SourceType & MCT_TextureMeshPaint) && (DestType & MCT_Texture2D))
+	else if ((SourceType & (MCT_TextureMeshPaint | MCT_TextureMaterialCache)) && (DestType & MCT_Texture2D))
 	{
 		return Code;
 	}
@@ -4945,7 +4975,7 @@ int32 FHLSLMaterialTranslator::ForceCast(int32 Code, EMaterialValueType DestType
 		StaticBoolToFloat = CastValue(StaticBoolToFloat, MCT_Float, DestType, GetForceCastFlags(ForceCastFlags));
 		return AddInlinedCodeChunk(DestType, *StaticBoolToFloat);
 	}
-	else if ((SourceType & (MCT_TextureVirtual|MCT_TextureMeshPaint)) && (DestType & MCT_Texture2D))
+	else if ((SourceType & (MCT_TextureVirtual|MCT_TextureMeshPaint|MCT_TextureMaterialCache)) && (DestType & MCT_Texture2D))
 	{
 		return Code;
 	}
@@ -6869,7 +6899,7 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	const FString& UV_Value,
 	const FString& UV_Ddx,
 	const FString& UV_Ddy,
-	bool bAdaptive, bool bGenerateFeedback, bool bMeshPaint)
+	bool bAdaptive, bool bGenerateFeedback, bool bMeshPaint, bool bMaterialCache)
 {
 	const uint64 CoordinateHash = GetParameterHash(CoordinateIndex);
 	const uint64 MipValue0Hash = GetParameterHash(MipValue0Index);
@@ -6879,6 +6909,7 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	Flags |= bAdaptive ? (1 << 0) : 0;
 	Flags |= bGenerateFeedback ? (1 << 1) : 0;
 	Flags |= bMeshPaint ? (1 << 2) : 0;
+	Flags |= bMaterialCache ? (1 << 3) : 0;
 
 	uint64 Hash = CityHash128to64({ CurrentScopeID, CoordinateHash });
 	Hash = CityHash128to64({ Hash, MipValue0Hash });
@@ -6907,7 +6938,8 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 			Entry.PreallocatedStackTextureIndex == PreallocatedStackTextureIndex &&
 			Entry.bAdaptive == bAdaptive &&
 			Entry.bGenerateFeedback == bGenerateFeedback &&
-			Entry.bMeshPaint == bMeshPaint)
+			Entry.bMeshPaint == bMeshPaint &&
+			Entry.bMaterialCache == bMaterialCache)
 		{
 			return Index;
 		}
@@ -6932,6 +6964,7 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	Entry.bAdaptive = bAdaptive;
 	Entry.bGenerateFeedback = bGenerateFeedback;
 	Entry.bMeshPaint = bMeshPaint;
+	Entry.bMaterialCache = bMaterialCache;
 
 	MaterialCompilationOutput.UniformExpressionSet.VTStacks.Add(FMaterialVirtualTextureStack(PreallocatedStackTextureIndex));
 
@@ -7181,7 +7214,8 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	}
 
 	const bool bMeshPaint = TextureType == MCT_TextureMeshPaint;
-	const bool bVirtualTexture = bMeshPaint || TextureType == MCT_TextureVirtual;
+	const bool bMaterialCache = TextureType == MCT_TextureMaterialCache;
+	const bool bVirtualTexture = bMeshPaint || bMaterialCache || TextureType == MCT_TextureVirtual;
 	if (bVirtualTexture)
 	{
 		const EMaterialDomain Domain = Material->GetMaterialDomain();
@@ -7302,6 +7336,14 @@ int32 FHLSLMaterialTranslator::TextureSample(
 
 		NumVtSamples++;
 	}
+	else if (bMaterialCache)
+	{
+		check(bVirtualTexture);
+
+		TextureName = TEXT("Scene.MaterialCache.PhysicalTexture, View.SharedBilinearClampedSampler");
+
+		NumVtSamples++;
+	}
 	else if (bVirtualTexture)
 	{
 		// Note, this does not really do anything (by design) other than adding it to the UniformExpressionSet
@@ -7355,7 +7397,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 
 	// Won't be able to get the texture, if this is an external texture sample
 	const UTexture* Texture = nullptr;
-	if (TextureType != MCT_TextureExternal && !bFromCollection && !bMeshPaint)
+	if (TextureType != MCT_TextureExternal && !bFromCollection && !bMeshPaint && !bMaterialCache)
 	{
 		FMaterialUniformExpression* Expression = (*CurrentScopeChunks)[TextureIndex].UniformExpression;
 		const FMaterialUniformExpressionTexture* TextureExpression = Expression ? Expression->GetTextureUniformExpression() : nullptr;
@@ -7684,9 +7726,15 @@ int32 FHLSLMaterialTranslator::TextureSample(
 
 		if (bMeshPaint)
 		{
-			VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, 1.0f, CoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint);
+			VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, 1.0f, CoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
 			VTPageTableIndex = 0;
 			VTPackedUniformName = TEXT("Scene.MeshPaint.PackedUniform");
+		}
+		else if (bMaterialCache)
+		{
+			VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, 1.0f, CoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
+			VTPageTableIndex = 0;
+			VTPackedUniformName = TEXT("Scene.MaterialCache.PackedUniform");
 		}
 		else 
 		{
@@ -7699,7 +7747,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 			{
 				// The layer index in the virtual texture stack is already known
 				// Create a page table sample for each new combination of virtual texture and sample parameters
-				VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, 1.0f, NonLWCCoordinateIndex, MipValue0Index, MipValue1Index, TextureReferenceIndex, UV_Value, UV_Ddx, UV_Ddy, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint);
+				VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, 1.0f, NonLWCCoordinateIndex, MipValue0Index, MipValue1Index, TextureReferenceIndex, UV_Value, UV_Ddx, UV_Ddy, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
 				VTPageTableIndex = UniformTextureExpressions[(uint32)EMaterialTextureParameterType::Virtual][VirtualTextureIndex]->GetPageTableLayerIndex();
 			}
 			else
@@ -7715,7 +7763,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 				const float TextureAspectRatio = (float)Texture->Source.GetSizeX() / (float)Texture->Source.GetSizeY();
 
 				// Create a page table sample for each new set of sample parameters
-				VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, TextureAspectRatio, NonLWCCoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint);
+				VTStackIndex = AcquireVTStackIndex(MipValueMode, StaticAddressX, StaticAddressY, TextureAspectRatio, NonLWCCoordinateIndex, MipValue0Index, MipValue1Index, INDEX_NONE, UV_Value, UV_Ddx, UV_Ddy, AdaptiveVirtualTexture, bGenerateFeedback, bMeshPaint, bMaterialCache);
 				// Allocate a layer in the virtual texture stack for this physical sample
 				VTLayerIndex = MaterialCompilationOutput.UniformExpressionSet.VTStacks[VTStackIndex].AddLayer();
 				VTPageTableIndex = VTLayerIndex;
@@ -9006,6 +9054,11 @@ int32 FHLSLMaterialTranslator::MeshPaintTextureCoordinateIndex()
 int32 FHLSLMaterialTranslator::MeshPaintTextureDescriptor()
 {
 	return AddExternalCodeChunk(TEXT("MeshPaintTextureDescriptor"));
+}
+
+int32 FHLSLMaterialTranslator::MaterialCacheTextureDescriptor()
+{
+	return AddInlinedCodeChunkZeroDeriv(MCT_TextureMaterialCache, TEXT("GetMaterialCacheTextureDescriptor(GetPrimitiveData(Parameters))"));
 }
 
 int32 FHLSLMaterialTranslator::MeshPaintTextureReplace(int32 Invalid, int32 Valid)
@@ -11475,6 +11528,11 @@ int32 FHLSLMaterialTranslator::ShadowReplace(int32 Default, int32 Shadow)
 int32 FHLSLMaterialTranslator::NaniteReplace(int32 Default, int32 Nanite)
 {
 	return GenericSwitch(TEXT("GetNaniteReplaceState()"), Nanite, Default);
+}
+
+int32 FHLSLMaterialTranslator::MaterialCache(int32 Default, int32 MaterialCache)
+{
+	return GenericSwitch(TEXT("GetMaterialCacheState()"), MaterialCache, Default);
 }
 
 int32 FHLSLMaterialTranslator::ReflectionCapturePassSwitch(int32 Default, int32 Reflection)
@@ -15597,9 +15655,9 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 	return Result;
 }
 
-int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, const FString& FunctionName, int32 OutputIndex, int32 OutputCode)
+int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, const FString& FunctionName, int32 OutputIndex, int32 OutputCode, EMaterialCustomOutputFlags Flags)
 {
-	if (MaterialProperty != MP_MAX)
+	if (!EnumHasAnyFlags(Flags, EMaterialCustomOutputFlags::AllowAttributeConnection) && MaterialProperty != MP_MAX)
 	{
 		return Errorf(TEXT("A Custom Output node should not be attached to the %s material property"), *FMaterialAttributeDefinitionMap::GetAttributeName(MaterialProperty));
 	}
@@ -15676,9 +15734,9 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 	return INDEX_NONE;
 }
 
-int32 FHLSLMaterialTranslator::CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode)
+int32 FHLSLMaterialTranslator::CustomOutput(class UMaterialExpressionCustomOutput* Custom, int32 OutputIndex, int32 OutputCode, EMaterialCustomOutputFlags Flags)
 {
-	return CustomOutput(Custom->GetDescription(), Custom->GetFunctionName(), OutputIndex, OutputCode);
+	return CustomOutput(Custom->GetDescription(), Custom->GetFunctionName(), OutputIndex, OutputCode, Flags);
 }
 
 int32 FHLSLMaterialTranslator::PushRuntimeVirtualTextureOutput()
@@ -16005,18 +16063,22 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	for (int i = 0; i < VTStacks.Num(); ++i)
 	{
 		const FMaterialVirtualTextureStack& Stack = MaterialCompilationOutput.UniformExpressionSet.VTStacks[i];
-		EnvironmentDefines->VirtualPageTypes[i] = FEnvironmentDefines::TABLE0;
+		EnvironmentDefines->VirtualPageTypes[i] = FEnvironmentDefines::LOCAL_TABLE0;
 		if (Stack.GetNumLayers() > 4u)
 		{
-			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::TABLE1;
+			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::LOCAL_TABLE1;
 		}
 		if (VTStacks[i].bAdaptive)
 		{
-			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::TABLE_INDIRECTION;
+			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::LOCAL_ADAPTIVE_INDIRECTION;
 		}
 		if (VTStacks[i].bMeshPaint)
 		{
-			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::TABLE_GLOBAL;
+			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::TABLE_MESH_PAINT;
+		}
+		if (VTStacks[i].bMaterialCache)
+		{
+			EnvironmentDefines->VirtualPageTypes[i] |= FEnvironmentDefines::TABLE_MATERIAL_CACHE;
 		}
 	}
 

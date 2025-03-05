@@ -45,6 +45,7 @@
 
 #include "StaticMeshSceneProxyDesc.h"
 #include "Rendering/NaniteResourcesHelper.h"
+#include "MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
 
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -462,6 +463,8 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	}
 
 	bOpaqueOrMasked = MaterialRelevance.bOpaque;
+	bSupportsMaterialCache = MaterialRelevance.bSupportsMaterialCache;
+	
 	if (!MaterialRelevance.bUsesSingleLayerWaterMaterial)
 	{
 		UpdateVisibleInLumenScene();
@@ -469,6 +472,8 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 
 	MeshPaintTextureResource = InProxyDesc.GetMeshPaintTextureResource();
 	MeshPaintTextureCoordinateIndex = InProxyDesc.MeshPaintTextureCoordinateIndex;
+	
+	MaterialCacheTextureResource = InProxyDesc.GetMaterialCacheTextureResource();
 }
 
 void FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase& RHICmdList, bool bEvaluate)
@@ -887,6 +892,8 @@ void FStaticMeshSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHI
 #endif
 
 	MeshPaintTextureDescriptor = MeshPaintVirtualTexture::GetTextureDescriptor(MeshPaintTextureResource, MeshPaintTextureCoordinateIndex);
+
+	MaterialCacheTextureDescriptor = PackMaterialCacheTextureDescriptor(MaterialCacheTextureResource);
 }
 
 void FStaticMeshSceneProxy::DestroyRenderThreadResources()
@@ -2655,6 +2662,15 @@ FTextureResource* FStaticMeshSceneProxyDesc::GetMeshPaintTextureResource() const
 	return nullptr;
 }
 
+FTextureResource* FStaticMeshSceneProxyDesc::GetMaterialCacheTextureResource() const
+{
+	if (MaterialCacheTexture && MaterialCacheTexture->IsCurrentlyVirtualTextured())
+	{
+		return MaterialCacheTexture->GetResource();
+	}
+	
+	return nullptr;
+}
 
 FStaticMeshSceneProxyDesc::FStaticMeshSceneProxyDesc(const UStaticMeshComponent* InComponent)
 	: FStaticMeshSceneProxyDesc()
@@ -2721,6 +2737,8 @@ void FStaticMeshSceneProxyDesc::InitializeFromStaticMeshComponent(const UStaticM
 
 	MeshPaintTexture = InComponent->MeshPaintTextureOverride ? InComponent->MeshPaintTextureOverride.Get() : InComponent->GetMeshPaintTexture();
 	MeshPaintTextureCoordinateIndex = InComponent->GetMeshPaintTextureCoordinateIndex();
+
+	MaterialCacheTexture = InComponent->MaterialCacheTexture;
 }
 
 FPrimitiveSceneProxy* UStaticMeshComponent::CreateStaticMeshSceneProxy(Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite)

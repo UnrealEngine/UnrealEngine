@@ -1778,6 +1778,11 @@ bool FMaterialResource::IsUsedWithHeterogeneousVolumes() const
 	return Material->bUsedWithHeterogeneousVolumes;
 }
 
+bool FMaterialResource::SupportsMaterialCache() const
+{
+	return Material->GetCachedExpressionData().bHasMaterialCacheOutput;
+}
+
 bool FMaterialResource::IsTranslucencyAfterDOFEnabled() const 
 { 
 	return Material->TranslucencyPass == MTP_AfterDOF
@@ -4889,7 +4894,7 @@ void UMaterialInterface::AnalyzeMaterialCustomOutput(UMaterialExpressionCustomOu
 #if WITH_EDITORONLY_DATA
 	AnalyzeMaterialCompilationInCallback([InCustomOutput, InOutputIndex](FMaterialCompiler* Compiler)
 	{
-		Compiler->SetMaterialProperty(MP_MAX, InCustomOutput->GetShaderFrequency());
+		Compiler->SetMaterialProperty(MP_MAX, InCustomOutput->GetShaderFrequency(InOutputIndex));
 		InCustomOutput->Compile(Compiler, InOutputIndex);
 	}, OutResult);
 #endif
@@ -5627,6 +5632,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bAlwaysEvaluateWorldPositionOffset = InMaterial->ShouldAlwaysEvaluateWorldPositionOffset();
 	bDisablePreExposureScale = InMaterial->GetDisablePreExposureScale();
 	bAllowVariableRateShading = InMaterial->IsVariableRateShadingAllowed();
+	bSupportsMaterialCache = InMaterial->SupportsMaterialCache();
 }
 
 FMaterialShaderParameters::FMaterialShaderParameters(const FMaterial* InMaterial)

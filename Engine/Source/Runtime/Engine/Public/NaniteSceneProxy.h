@@ -501,6 +501,8 @@ public:
 
 	ENGINE_API virtual FUintVector2 GetMeshPaintTextureDescriptor() const override { return MeshPaintTextureDescriptor; }
 
+	ENGINE_API virtual FUintVector2 GetMaterialCacheTextureDescriptor() const override { return MaterialCacheTextureDescriptor; }
+
 	const UStaticMesh* GetStaticMesh() const
 	{
 		return StaticMesh;
@@ -553,6 +555,9 @@ protected:
 
 	FTextureResource* MeshPaintTextureResource = nullptr;
 	FUintVector2 MeshPaintTextureDescriptor = FUintVector2(0, 0);
+
+	FTextureResource* MaterialCacheTextureResource = nullptr;
+	FUintVector2 MaterialCacheTextureDescriptor = FUintVector2(0, 0);
 
 	uint32 MinDrawDistance = 0;
 	uint32 EndCullDistance = 0;
