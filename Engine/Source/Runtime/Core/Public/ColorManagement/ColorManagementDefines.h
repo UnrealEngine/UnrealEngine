@@ -7,10 +7,10 @@
 namespace UE { namespace Color {
 
 /** Increment upon breaking changes to the EEncoding enum. Note that changing this forces a rebuild of textures that rely on it. */
-constexpr uint32 ENCODING_TYPES_VER = 4;
+inline constexpr uint32 ENCODING_TYPES_VER = 4;
 
 /** Increment upon breaking changes to the EColorSpace and EChromaticAdaptationMethod enums. Note that changing this forces a rebuild of textures that rely on it.*/
-constexpr uint32 COLORSPACE_VER = 2;
+inline constexpr uint32 COLORSPACE_VER = 2;
 
 /** List of available encodings/transfer functions.
 * 

@@ -2609,14 +2609,6 @@ public:
 
 };
 
-extern template CORE_API void FMath::SegmentDistToSegmentSafe<float>(UE::Math::TVector<float> A1, UE::Math::TVector<float> B1, UE::Math::TVector<float> A2, UE::Math::TVector<float> B2, UE::Math::TVector<float>& OutP1, UE::Math::TVector<float>& OutP2);
-extern template CORE_API void FMath::SegmentDistToSegmentSafe<double>(UE::Math::TVector<double> A1, UE::Math::TVector<double> B1, UE::Math::TVector<double> A2, UE::Math::TVector<double> B2, UE::Math::TVector<double>& OutP1, UE::Math::TVector<double>& OutP2);
-extern template CORE_API UE::Math::TVector<float> FMath::ClosestPointOnLine(const UE::Math::TVector<float>& LineStart, const UE::Math::TVector<float>& LineEnd, const UE::Math::TVector<float>& Point);
-extern template CORE_API UE::Math::TVector<double> FMath::ClosestPointOnLine(const UE::Math::TVector<double>& LineStart, const UE::Math::TVector<double>& LineEnd, const UE::Math::TVector<double>& Point);
-extern template CORE_API UE::Math::TVector<float> FMath::ClosestPointOnSegment(const UE::Math::TVector<float>& Point, const UE::Math::TVector<float>& StartPoint, const UE::Math::TVector<float>& EndPoint);
-extern template CORE_API UE::Math::TVector<double> FMath::ClosestPointOnSegment(const UE::Math::TVector<double>& Point, const UE::Math::TVector<double>& StartPoint, const UE::Math::TVector<double>& EndPoint);
-
-
 // LWC Conversion helpers
 namespace UE
 {

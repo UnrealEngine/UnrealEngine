@@ -1546,7 +1546,7 @@ public:
 			if (!this->Mask)
 			{
 				// Advance to the next uint32.
-				this->Mask = (1 << (NumBitsPerDWORD - 1));
+				this->Mask = (1u << (NumBitsPerDWORD - 1u));
 				--this->WordIndex;
 			}
 			return *this;

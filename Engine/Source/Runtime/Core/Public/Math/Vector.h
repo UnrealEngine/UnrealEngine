@@ -1174,7 +1174,17 @@ public:
         return true;
     }
 
-	bool SerializeFromMismatchedTag(FName StructTag, FStructuredArchive::FSlot Slot);
+	bool SerializeFromMismatchedTag(FName StructTag, FStructuredArchive::FSlot Slot)
+	{
+		if constexpr (std::is_same_v<T, float>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Slot, Vector, Vector3f, Vector3d);
+		}
+		else
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Slot, Vector, Vector3d, Vector3f);
+		}
+	}
 	
     /** 
      * Network serialization function.
@@ -2710,20 +2720,6 @@ inline FVector FMath::VRand()
 
     return Result * (1.0f / Sqrt(L));
 }
-
-template<>
-inline bool FVector3f::SerializeFromMismatchedTag(FName StructTag, FStructuredArchive::FSlot Slot)
-{
-
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Slot, Vector, Vector3f, Vector3d);
-}
-
-template<>
-inline bool FVector3d::SerializeFromMismatchedTag(FName StructTag, FStructuredArchive::FSlot Slot)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Slot, Vector, Vector3d, Vector3f);
-}
-
 
 /* TVector2<T> inline functions
  *****************************************************************************/

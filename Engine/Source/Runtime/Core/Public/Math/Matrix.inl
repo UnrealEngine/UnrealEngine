@@ -985,18 +985,3 @@ FORCEINLINE TLookAtMatrix<T>::TLookAtMatrix(const TVector<T>& EyePosition, const
 
 } // namespace UE::Core
 } // namespace UE
-
-template<>
-inline bool FMatrix44f::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{	
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Matrix, Matrix44f, Matrix44d);
-}
-
-template<>
-inline bool FMatrix44d::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Matrix, Matrix44d, Matrix44f);
-}
-
-
-

@@ -562,7 +562,22 @@ public:
 		return true;
 	}
 
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar);
+	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
+	{
+		if(SerializeFromVector3(StructTag, Ar))
+		{
+			return true;
+		}
+
+		if constexpr (std::is_same_v<T, float>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector4, Vector4f, Vector4d);
+		}
+		else
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector4, Vector4d, Vector4f);
+		}
+	}
 	
 	// Conversion from other type: double->float
 	template<typename FArg UE_REQUIRES(std::is_same_v<FArg, double> && std::is_same_v<T, float>)>
@@ -977,30 +992,6 @@ template<> struct TCanBulkSerialize<FVector4f> { enum { Value = true }; };
 template<> struct TCanBulkSerialize<FVector4d> { enum { Value = true }; };
 DECLARE_INTRINSIC_TYPE_LAYOUT(FVector4f);
 DECLARE_INTRINSIC_TYPE_LAYOUT(FVector4d);
-
-
-template<>
-inline bool FVector4f::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{	
-	if(SerializeFromVector3(StructTag, Ar))
-	{
-		return true;
-	}
-
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector4, Vector4f, Vector4d);
-}
-
-template<>
-inline bool FVector4d::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	if(SerializeFromVector3(StructTag, Ar))
-	{
-		return true;
-	}
-
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector4, Vector4d, Vector4f);
-}
-
 
 /**
  * Calculates 3D Dot product of two 4D vectors.

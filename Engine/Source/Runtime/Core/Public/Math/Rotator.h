@@ -482,7 +482,17 @@ public:
 		return true;
 	}
 
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar);
+	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
+	{
+		if constexpr (std::is_same_v<T, float>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Rotator, Rotator3f, Rotator3d);
+		}
+		else
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Rotator, Rotator3d, Rotator3f);
+		}
+	}
 
 	// Conversion from other type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
@@ -907,20 +917,6 @@ DECLARE_INTRINSIC_TYPE_LAYOUT(FRotator3d);
 // Forward declare all explicit specializations (in UnrealMath.cpp)
 template<> CORE_API FQuat4f FRotator3f::Quaternion() const;
 template<> CORE_API FQuat4d FRotator3d::Quaternion() const;
-
-
-
-template<>
-inline bool FRotator3f::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{	
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Rotator, Rotator3f, Rotator3d);
-}
-
-template<>
-inline bool FRotator3d::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Rotator, Rotator3d, Rotator3f);
-}
 
 
 /* FMath inline functions

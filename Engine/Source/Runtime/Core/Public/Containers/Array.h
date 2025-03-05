@@ -380,8 +380,8 @@ namespace UE::Core::Private
 	// This should be used for repeated growing operations when reallocations are to be amortized over multiple inserts.
 	template <uint32 Flags, typename AllocatorInstanceType>
 	FORCENOINLINE TAllocatorSizeType_T<AllocatorInstanceType> ReallocGrow(
-		std::size_t                                  ElementSize,
-		std::size_t                                  ElementAlignment,
+		uint32                                       ElementSize,
+		uint32                                       ElementAlignment,
 		TAllocatorSizeType_T<AllocatorInstanceType>  Count,
 		AllocatorInstanceType&                       AllocatorInstance,
 		TAllocatorSizeType_T<AllocatorInstanceType>& ArrayNum,
@@ -442,8 +442,8 @@ namespace UE::Core::Private
 	// This should be used for repeated shrinking operations when reallocations are to be amortized over multiple removals.
 	template <uint32 Flags, typename AllocatorInstanceType>
 	FORCENOINLINE void ReallocShrink(
-		size_t                                       ElementSize,
-		std::size_t                                  ElementAlignment,
+		uint32                                       ElementSize,
+		uint32                                       ElementAlignment,
 		AllocatorInstanceType&                       AllocatorInstance,
 		TAllocatorSizeType_T<AllocatorInstanceType>  ArrayNum,
 		TAllocatorSizeType_T<AllocatorInstanceType>& ArrayMax
@@ -477,8 +477,8 @@ namespace UE::Core::Private
 	// Precondition: NewMax >= ArrayNum.
 	template <uint32 Flags, typename AllocatorInstanceType>
 	FORCENOINLINE void ReallocTo(
-		size_t                                       ElementSize,
-		std::size_t                                  ElementAlignment,
+		uint32                                       ElementSize,
+		uint32                                       ElementAlignment,
 		TAllocatorSizeType_T<AllocatorInstanceType>  NewMax,
 		AllocatorInstanceType&                       AllocatorInstance,
 		TAllocatorSizeType_T<AllocatorInstanceType>  ArrayNum,
@@ -513,8 +513,8 @@ namespace UE::Core::Private
 
 	template <uint32 Flags, typename AllocatorInstanceType>
 	FORCENOINLINE void ReallocForCopy(
-		size_t                                       ElementSize,
-		std::size_t                                  ElementAlignment,
+		uint32                                       ElementSize,
+		uint32                                       ElementAlignment,
 		TAllocatorSizeType_T<AllocatorInstanceType>  NewMax,
 		TAllocatorSizeType_T<AllocatorInstanceType>  PrevMax,
 		AllocatorInstanceType&                       AllocatorInstance,
