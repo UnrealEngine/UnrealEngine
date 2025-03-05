@@ -2,9 +2,12 @@
 #pragma once
 
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/STableRow.h"
+#include "Widgets/Views/STreeView.h"
 #include "MassDebugger.h"
 #include "MassDebuggerModel.h"
 
+class IDetailTreeNode;
 class IPropertyHandle;
 class IPropertyRowGenerator;
 class FStructOnScope;
@@ -18,7 +21,7 @@ class SMassEntitiesList : public SCompoundWidget
 {
 public:
 
-	SLATE_BEGIN_ARGS(SMassEntitiesList){}
+	SLATE_BEGIN_ARGS(SMassEntitiesList){}	
 		SLATE_ARGUMENT(TArray<FMassEntityHandle>, Entities)
 	SLATE_END_ARGS()
 
@@ -27,16 +30,15 @@ public:
 	void RefreshEntityData();
 protected:
 
-	struct FFragmentColumn
+
+
+
+	struct FMassEntitiesListColumn
 	{
-		int32 ColumnNum;
 		const UScriptStruct* StructType = nullptr;
-		struct FPropertyColumn
-		{
-			int32 ColumnNum;
-			const FProperty* Property = nullptr;
-		};
-		TArray<FPropertyColumn> PropertyColumns;
+		const FProperty* Property = nullptr;
+		FString ColumnLabel;
+		FName ColumnID;
 	};
 
 	struct FGridRow
@@ -52,23 +54,41 @@ protected:
 		
 		TArray<FFragmentInfo> FragmentInfo;
 		FMassEntityHandle Entity;
+		TWeakPtr<SMassEntitiesList> EntitiesList;
 		bool bDirty = true;
 	};
 
-	static const int32 NumHeaderRows = 2;
-	static const int32 NumGridRowsDrawn = 32;
-	TArray<FGridRow> GridRows;
-	TArray<FFragmentColumn> GridColumns;
 
-	int32 TopIndex;
+
+public:
+
+	using EntitiesTableRowPtr = TSharedPtr<FGridRow>;
+
+	class SEntitiesTableRow : public SMultiColumnTableRow<EntitiesTableRowPtr>
+	{
+		using Super = SMultiColumnTableRow<EntitiesTableRowPtr>;
+	public:
+		SLATE_BEGIN_ARGS(SEntitiesTableRow) {}
+			SLATE_ARGUMENT(EntitiesTableRowPtr, EntitiesTableRow)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView);
+
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override;
+
+	private:
+		EntitiesTableRowPtr TableRowPtr;
+		TSharedRef<SWidget> GenerateBreakpointWidget(FGridRow::FFragmentInfo& Info);
+		TSharedRef<SWidget> GenerateDataWidget(const FProperty* Property, FGridRow::FFragmentInfo& Info);
+	};
+
+	TArray<EntitiesTableRowPtr> GridRows;
+	TArray<FMassEntitiesListColumn> Columns;
+	TMap<FName, int32> ColumnIndexByID;
+
 	void BuildGrid();
-	void PopulateEntityData();
 	void PopulateGridColumns();
-	void PopulateRow(const FMassEntityManager& EntityManager, int RowIndex);
-	void PrepareRowData();
-	void FillGridRow(int Row);
-	FFragmentColumn* GetFragmentColumn(const UScriptStruct* StructType);
-	void SetTopIndex(int32 NewTopIndex);
+	void RefreshFragmentData();
 
 	void AddPropertyRecursive(TSharedPtr<SHorizontalBox> HBox, TSharedPtr<SVerticalBox> VBox, TSharedPtr<IPropertyHandle> Prop, bool bShowName = false);
 	TArray<FName> AvailableFragmentNames;
@@ -77,14 +97,18 @@ protected:
 	TSharedPtr<SWidget> FragmentSelectMenu;
 	FReply OnClearAllSelectedFragmentsClicked();
 
-	TSharedPtr<SGridPanel> EntityGrid;
 	TSharedPtr<SBox> FragmentSelectBox;
 
 	void OnFragmentCheckStateChanged(ECheckBoxState NewState, FName FragmentName);
 	ECheckBoxState GetFragmentCheckState(FName FragmentName) const;
 	void CreateFragmentSelectDropdown();
 	TSharedPtr<FMassDebuggerModel> DebuggerModel;
-	
-	TSharedPtr<SScrollBar> EntityScroll;
-	void OnUserScrolled(float InScrollOffsetFraction);
+	void UpdateTreeColumns();
+
+	void TreeView_OnGetChildren(SMassEntitiesList::EntitiesTableRowPtr InParent, TArray<SMassEntitiesList::EntitiesTableRowPtr>& OutChildren);
+	TSharedRef<ITableRow> TreeView_OnGenerateRow(EntitiesTableRowPtr RowPtr, const TSharedRef<STableViewBase>& OwnerTable);
+
+	TSharedPtr<STreeView<EntitiesTableRowPtr>> TreeView;
+	TSharedPtr<SHeaderRow> TreeViewHeaderRow;
+	TArray<TSharedRef<IDetailTreeNode>> NodesToSearch;
 };

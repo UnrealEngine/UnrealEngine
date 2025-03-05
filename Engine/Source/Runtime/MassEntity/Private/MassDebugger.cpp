@@ -1183,18 +1183,33 @@ const UScriptStruct* FMassDebugger::GetFragmentTypeFromName(FName FragmentName)
 
 TSharedPtr<FStructOnScope> FMassDebugger::GetFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity)
 {
+	TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FragmentType);
+	if (GetFragmentData(EntityManager, FragmentType, Entity, StructOnScope))
+	{
+		return StructOnScope;
+	}
+	return nullptr;
+}
+
+bool FMassDebugger::GetFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData)
+{
 	TSharedPtr<FMassArchetypeData> Archetype = EntityManager.DebugGetEntityStorageInterface().GetArchetypeAsShared(Entity.Index);
 	if (Archetype.IsValid())
 	{
 		void* FragmentData = Archetype->GetFragmentDataForEntity(FragmentType, Entity.Index);
 		if (FragmentData)
 		{
-			TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FragmentType);
-			CastChecked<UScriptStruct>(StructOnScope->GetStruct())->CopyScriptStruct(StructOnScope->GetStructMemory(), FragmentData);
-			return StructOnScope;
+			const UStruct* AsUStruct = FragmentType;
+			if (OutStructData->GetStruct() != AsUStruct)
+			{
+				OutStructData->Initialize(FragmentType);
+			}
+			
+			CastChecked<UScriptStruct>(OutStructData->GetStruct())->CopyScriptStruct(OutStructData->GetStructMemory(), FragmentData);
+			return true;
 		}
 	}
-	return nullptr;
+	return false;
 }
 
 void FMassDebugger::UpdateHasBreakpoint()
@@ -1224,8 +1239,7 @@ FMassDebugger::FEnvironment::FEnvironment(const FMassEntityManager& InEntityMana
 	: EntityManager(InEntityManager.AsWeak())
 {
 #if UE_MASS_TRACE_ENABLED
-	TWeakPtr<const FMassEntityManager> WeakEntityManager = EntityManager;
-	TraceStartedDelegateHandle = FTraceAuxiliary::OnTraceStarted.AddLambda([WeakEntityManager](FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+	TraceStartedDelegateHandle = FTraceAuxiliary::OnTraceStarted.AddLambda([WeakEntityManager = EntityManager](FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 	{
 		if (!WeakEntityManager.IsValid())
 		{

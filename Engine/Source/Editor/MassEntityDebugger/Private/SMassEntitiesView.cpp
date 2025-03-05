@@ -58,7 +58,7 @@ void SMassEntitiesView::Construct(const FArguments& InArgs, TSharedRef<FMassDebu
 			]
 		]
 		+ SVerticalBox::Slot()
-		.AutoHeight()
+		.FillHeight(1.f)
 		[
 			EntitiesList.ToSharedRef()
 		]

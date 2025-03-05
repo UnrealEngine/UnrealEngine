@@ -331,6 +331,12 @@ struct MASSENTITY_API FMassDebugger
 	static TSharedPtr<FStructOnScope> GetFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
 
 	/**
+	 * Finds the fragment data of the specified type in the entity data. Returns nullptr if not found.
+	 */
+	static bool GetFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData);
+
+
+	/**
 	 * Clears all breakpoints in all environments.
 	 */
 	static void ClearAllBreakpoints();
