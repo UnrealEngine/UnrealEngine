@@ -364,8 +364,9 @@ public:
 	/** Get allowed pin categories permissions list */
 	FNamePermissionList& GetPinCategoryPermissions() { return PinCategoryPermissions; }
 
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnIsClassAllowed, const UClass* /*InClass*/)
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnIsClassPathAllowed, const FTopLevelAssetPath& /*InClassPath*/)
+	using FOnIsClassAllowed = TDelegate<bool(const UClass* InClass)>;
+	using FOnIsClassPathAllowed = TDelegate<bool(const FTopLevelAssetPath& InClassPath)>;
+	using FOnIsFunctionAllowedForAsset = TDelegate<bool(const UBlueprint* InBlueprint, const FName InFunctionName)>;
 	
 	/** Delegates called to determine whether a class type is allowed */
 	void RegisterIsClassAllowedDelegate(const FName OwnerName, FOnIsClassAllowed Delegate);
@@ -388,7 +389,13 @@ public:
 	bool IsClassPathAllowedOnPin(const FTopLevelAssetPath& InClassPath) const;
 	bool HasClassPathOnPinFiltering() const { return IsClassPathAllowedOnPinDelegates.Num() > 0; }
 
-	bool IsFunctionAllowed(const UBlueprint* InBlueprint, const FName FunctionName) const;
+	/** Delegates called to determine whether a function is allowed for a given Blueprint asset */
+	void RegisterIsFunctionAllowedForAssetDelegate(const FName OwnerName, FOnIsFunctionAllowedForAsset Delegate);
+	void UnregisterIsFunctionAllowedForAssetDelegate(const FName OwnerName);
+
+	bool IsFunctionAllowed(const UBlueprint* InBlueprint, const FName InFunctionName) const;
+
+	bool IsFunctionAllowedForAsset(const UBlueprint* InBlueprint, const FName InFunctionName) const;
 
 	static bool IsFunctionAllowedForPermissions(const UBlueprint* InBlueprint, const FName FunctionName, const FPathPermissionList& InFunctionPermissions);
 	
@@ -412,6 +419,9 @@ private:
 	/** Delegates called to determine whether a class type is allowed to be displayed on a pin */
 	TMap<FName, FOnIsClassAllowed> IsClassAllowedOnPinDelegates;
 	TMap<FName, FOnIsClassPathAllowed> IsClassPathAllowedOnPinDelegates;
+
+	/** Delegates called to determine whether a function is allowed for a given Blueprint asset */
+	TMap<FName, FOnIsFunctionAllowedForAsset> IsFunctionAllowedForAssetDelegates;
 
 protected:
 	//~ Begin UObject Interface

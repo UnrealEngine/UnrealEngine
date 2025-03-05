@@ -275,19 +275,41 @@ bool UBlueprintEditorSettings::IsClassPathAllowedOnPin(const FTopLevelAssetPath&
 	return true;
 }
 
-bool UBlueprintEditorSettings::IsFunctionAllowed(const UBlueprint* InBlueprint, const FName FunctionName) const
+void UBlueprintEditorSettings::RegisterIsFunctionAllowedForAssetDelegate(const FName OwnerName, FOnIsFunctionAllowedForAsset Delegate)
 {
-	return IsFunctionAllowedForPermissions(InBlueprint, FunctionName, FunctionPermissions);
+	IsFunctionAllowedForAssetDelegates.Add(OwnerName, MoveTemp(Delegate));
 }
 
-bool UBlueprintEditorSettings::IsFunctionAllowedForPermissions(const UBlueprint* InBlueprint, const FName FunctionName, const FPathPermissionList& InFunctionPermissions)
+void UBlueprintEditorSettings::UnregisterIsFunctionAllowedForAssetDelegate(const FName OwnerName)
+{
+	IsFunctionAllowedForAssetDelegates.Remove(OwnerName);
+}
+
+bool UBlueprintEditorSettings::IsFunctionAllowed(const UBlueprint* InBlueprint, const FName InFunctionName) const
+{
+	return IsFunctionAllowedForPermissions(InBlueprint, InFunctionName, FunctionPermissions);
+}
+
+bool UBlueprintEditorSettings::IsFunctionAllowedForAsset(const UBlueprint* InBlueprint, const FName InFunctionName) const
+{
+	for (const TPair<FName, FOnIsFunctionAllowedForAsset>& DelegatePair : IsFunctionAllowedForAssetDelegates)
+	{
+		if (!DelegatePair.Value.Execute(InBlueprint, InFunctionName))
+		{
+			return false;
+		}
+	}
+	return IsFunctionAllowed(InBlueprint, InFunctionName);
+}
+
+bool UBlueprintEditorSettings::IsFunctionAllowedForPermissions(const UBlueprint* InBlueprint, const FName InFunctionName, const FPathPermissionList& InFunctionPermissions)
 {
 	if (!InFunctionPermissions.HasFiltering())
 	{
 		return true;
 	}
 
-	if (InFunctionPermissions.PassesFilter(FunctionName))
+	if (InFunctionPermissions.PassesFilter(InFunctionName))
 	{
 		return true;
 	}
@@ -296,7 +318,7 @@ bool UBlueprintEditorSettings::IsFunctionAllowedForPermissions(const UBlueprint*
 	{
 		if (const UClass* NativeParentClass = FBlueprintEditorUtils::FindFirstNativeClass(InBlueprint->ParentClass))
 		{
-			if (const UFunction* NativeParentFunction = NativeParentClass->FindFunctionByName(FunctionName))
+			if (const UFunction* NativeParentFunction = NativeParentClass->FindFunctionByName(InFunctionName))
 			{
 				if (InFunctionPermissions.PassesFilter(NativeParentFunction->GetPathName()))
 				{
