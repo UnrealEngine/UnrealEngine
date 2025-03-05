@@ -83,6 +83,7 @@ struct PCG_API FPCGSelectionKey
 	bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
 
 	void SetExtraDependency(const UClass* InExtraDependency);
+	void UpdateAfterTagChange();
 
 	UPROPERTY()
 	EPCGActorFilter ActorFilter = EPCGActorFilter::AllWorldActors;
@@ -109,6 +110,10 @@ struct PCG_API FPCGSelectionKey
 	bool IsMatching(const UObject* InObject, const UPCGComponent* InComponent) const;
 	UE_DEPRECATED(5.6, "Replaced by the version with a soft object path.")
 	bool IsMatching(const UObject* InObject, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
+
+protected:
+	FString CachedTagString;
+	bool bTagContainsWildcard = false;
 };
 
 PCG_API FArchive& operator<<(FArchive& Ar, FPCGSelectionKey& Key);
@@ -185,6 +190,14 @@ struct PCG_API FPCGActorSelectorSettings
 
 	FPCGSelectionKey GetAssociatedKey() const;
 	static FPCGActorSelectorSettings ReconstructFromKey(const FPCGSelectionKey& InKey);
+
+	void PrepareForFiltering(bool bForce = false) const;
+	bool MatchesTag(AActor* Actor) const;
+
+protected:
+	mutable FString ActorSelectionTagString;
+	mutable bool bTagContainsWildcards = false;
+	mutable bool bHasPreparedTag = false;
 };
 
 USTRUCT(BlueprintType)
@@ -215,6 +228,13 @@ struct PCG_API FPCGComponentSelectorSettings
 	bool FilterComponent(UActorComponent* InComponent) const;
 	bool FilterActor(AActor* InActor) const;
 	TArray<UActorComponent*> FilterComponents(TArrayView<UActorComponent*> InComponents) const;
+
+	void PrepareForFiltering(bool bForce = false) const;
+
+protected:
+	mutable FString ComponentSelectionTagString;
+	mutable bool bTagContainsWildcards = false;
+	mutable bool bHasPreparedTag = false;
 };
 
 namespace PCGActorSelector
