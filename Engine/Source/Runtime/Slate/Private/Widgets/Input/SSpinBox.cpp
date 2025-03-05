@@ -593,12 +593,12 @@ FReply SSpinBox<NumericType>::OnMouseWheel(const FGeometry& MyGeometry, const FP
 
 		TSharedPtr<INumericTypeInterface<NumericType>> Interface = InterfaceAttr.Get();
 
-		// First SetText is to update the value before calling CommitValue. Otherwise, when the text lose
+		// First SetEditableText is to update the value before calling CommitValue. Otherwise, when the text lose
 		// focus from the CommitValue, it will override the value we just committed.
-		// The second SetText is to update the text to the InternalValue since it could have been clamped.
-		EditableText->SetText(FText::FromString(Interface->ToString((NumericType)NewValue)));
+		// The second SetEditableText is to update the text to the InternalValue since it could have been clamped.
+		EditableText->SetEditableText(FText::FromString(Interface->ToString((NumericType)NewValue)));
 		CommitValue(RoundedNewValue, NewValue, CommittedViaSpin, ETextCommit::OnEnter);
-		EditableText->SetText(FText::FromString(Interface->ToString((NumericType)InternalValue)));
+		EditableText->SetEditableText(FText::FromString(Interface->ToString((NumericType)InternalValue)));
 
 		return FReply::Handled();
 	}
@@ -918,7 +918,7 @@ void SSpinBox<NumericType>::TextField_OnTextChanged(const FText& NewText)
 		if (NumValidChars < Data.Len())
 		{
 			FString ValidData = NumValidChars > 0 ? Data.Left(NumValidChars) : GetValueAsString();
-			EditableText->SetText(FText::FromString(ValidData));
+			EditableText->SetEditableText(FText::FromString(ValidData));
 		}
 
 		// we check that the input is numeric, as we don't want to commit the new value on every change when an expression like *= is entered

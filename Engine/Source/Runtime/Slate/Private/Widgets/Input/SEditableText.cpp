@@ -92,6 +92,11 @@ FText SEditableText::GetText() const
 	return EditableTextLayout->GetText();
 }
 
+bool SEditableText::SetEditableText(const FText& InNewText)
+{
+	return EditableTextLayout->SetEditableText(InNewText);
+}
+
 void SEditableText::SetFont( const TAttribute< FSlateFontInfo >& InNewFont )
 {
 	Font = InNewFont;

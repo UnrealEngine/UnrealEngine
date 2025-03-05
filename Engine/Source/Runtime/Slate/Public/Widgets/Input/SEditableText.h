@@ -204,6 +204,16 @@ public:
 	 */
 	SLATE_API FText GetText() const;
 
+	/**
+	 * Sets the text currently being edited
+	 * Note: Doesn't override the bound Text attribute, nor does it call OnTextChanged
+	 *
+	 * @param InNewText	The new editable text
+	 *
+	 * @return true if the text was updated, false if the text was already up-to-date
+	 */
+	SLATE_API bool SetEditableText(const FText& InNewText);
+
 	/** See the HintText attribute */
 	SLATE_API void SetHintText( const TAttribute< FText >& InHintText );
 	
