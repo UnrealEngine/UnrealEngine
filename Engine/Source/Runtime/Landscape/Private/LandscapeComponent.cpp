@@ -73,6 +73,15 @@ void ULandscapeComponent::UpdateEditToolRenderData()
 		const bool bGetDebugMaterials = true;
 		GetUsedMaterials(UsedMaterialsForVerification, bGetDebugMaterials);
 
+		// The selection/tool/gizmo materials are displayed in a translucent pass with Disable Depth Test == true so that they always show despite being underneath other objects.
+		//  However, for this to work under all circumstances, we must make sure they don't get CPU-culled by primitives whose bounds fully occlude it, so we artificially inflate
+		//  their bounds dynamically (without having to invalidate the render state) : 
+		const bool bDisableCulling = (EditToolRenderData.SelectedType != FLandscapeEditToolRenderData::ST_NONE)
+			|| (EditToolRenderData.ToolMaterial != nullptr)
+			|| (EditToolRenderData.GizmoMaterial != nullptr);
+
+		UpdateOcclusionBoundsSlack(bDisableCulling ? TNumericLimits<float>::Max() : 0.0f);
+
 		FLandscapeEditToolRenderData LandscapeEditToolRenderData = EditToolRenderData;
 		ENQUEUE_RENDER_COMMAND(UpdateEditToolRenderData)(
 			[LandscapeEditToolRenderData, LandscapeSceneProxy, UsedMaterialsForVerification](FRHICommandListImmediate& RHICmdList)

@@ -48,7 +48,7 @@ class FLandscapeBrushCircle : public FLandscapeBrush
 {
 	using Super = FLandscapeBrush;
 
-	// Components which previously we're under the area of the brush.
+	// Components which previously were under the area of the brush.
 	TSet<TWeakObjectPtr<ULandscapeComponent>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<ULandscapeComponent>>> BrushMaterialComponents;
 	
 	// A Cache of previously created and now unused MIDs we can reuse if required.
