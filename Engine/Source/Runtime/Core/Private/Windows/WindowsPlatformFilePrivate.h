@@ -84,8 +84,8 @@ public:
 		FString* OutError = nullptr) override;
 	virtual EFileJournalResult FileJournalGetLatestEntry(const TCHAR* VolumeName, FFileJournalId& OutJournalId, 
 		FFileJournalEntryHandle& OutEntryHandle, FString* OutError = nullptr) override;
-	virtual bool FileJournalIterateDirectory(const TCHAR* Directory, FDirectoryJournalVisitorFunc Visitor) override;
-	virtual FFileJournalData FileJournalGetFileData(const TCHAR* FilenameOrDirectory) override;
+	virtual bool FileJournalIterateDirectory(const TCHAR* Directory, FDirectoryJournalVisitorFunc Visitor, FString* OutError = nullptr) override;
+	virtual FFileJournalData FileJournalGetFileData(const TCHAR* FilenameOrDirectory, FString* OutError = nullptr) override;
 	virtual EFileJournalResult FileJournalReadModified(const TCHAR* VolumeName,
 		const FFileJournalId& JournalIdOfStartingEntry, const FFileJournalEntryHandle& StartingJournalEntry,
 		TMap<FFileJournalFileHandle, FString>& KnownDirectories, TSet<FString>& OutModifiedDirectories,

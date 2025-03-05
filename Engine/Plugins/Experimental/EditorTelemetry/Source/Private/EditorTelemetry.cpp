@@ -1036,6 +1036,14 @@ void FEditorTelemetry::StartSession()
 				{ TEXT("InitialSearchCompleted"), Data.bInitialSearchCompleted },
 			});
 		});
+		Router.OnTelemetry<FFileJournalTelemetry>([this](const FFileJournalTelemetry& Data){
+			FStudioTelemetry::Get().RecordEvent(TEXT("Editor.AssetRegistry.FileJournalError"),
+			{
+				{ TEXT("SchemaVersion"), 1 },
+				{ TEXT("Directory"), Data.Directory },
+				{ TEXT("ErrorString"), Data.ErrorString },
+			});
+		});
 	}
 
 	{

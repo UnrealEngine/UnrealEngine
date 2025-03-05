@@ -1092,7 +1092,7 @@ EFileJournalResult IPlatformFile::FileJournalGetLatestEntry(const TCHAR* VolumeO
 	return EFileJournalResult::InvalidPlatform;
 }
 
-bool IPlatformFile::FileJournalIterateDirectory(const TCHAR* Directory, FDirectoryJournalVisitorFunc Visitor)
+bool IPlatformFile::FileJournalIterateDirectory(const TCHAR* Directory, FDirectoryJournalVisitorFunc Visitor, FString* OutError)
 {
 	return this->IterateDirectoryStat(Directory,
 		[&Visitor](const TCHAR* InPackageFilename, const FFileStatData& StatData)
@@ -1101,7 +1101,7 @@ bool IPlatformFile::FileJournalIterateDirectory(const TCHAR* Directory, FDirecto
 		});
 }
 
-FFileJournalData IPlatformFile::FileJournalGetFileData(const TCHAR* FilenameOrDirectory)
+FFileJournalData IPlatformFile::FileJournalGetFileData(const TCHAR* FilenameOrDirectory, FString* OutError)
 {
 	return UE::PlatformFileJournal::Private::ToJournalData(this->GetStatData(FilenameOrDirectory));
 }

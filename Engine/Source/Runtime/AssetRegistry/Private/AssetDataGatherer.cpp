@@ -3,6 +3,7 @@
 #include "AssetDataGatherer.h"
 #include "AssetDataGathererPrivate.h"
 #include "AssetRegistry.h"
+#include "AssetRegistry/AssetRegistryTelemetry.h"
 
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
@@ -36,6 +37,7 @@
 #include "Serialization/Archive.h"
 #include "String/LexFromString.h"
 #include "Tasks/Task.h"
+#include "TelemetryRouter.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.h"
@@ -2134,18 +2136,49 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 				return true;
 			};
 
+			bool bIteratedDirectory = false;
 			if (Cache.IsWriteEnabled() != EFeatureEnabled::Never)
 			{
-				FPlatformFileManager::Get().GetPlatformFile().FileJournalIterateDirectory(Data.DirLocalAbsPath.ToString(),
+				// If we fail to iterate this directory, fall back to the old way. Meaning we will fail to cache this but still pick up on the assets in the directories
+				if (FPlatformFileManager::Get().GetPlatformFile().FileJournalIterateDirectory(Data.DirLocalAbsPath.ToString(),
 					[this, &Data, &CacheDataToAdd, &ProcessIterData]
 					(const TCHAR* IterFilename, const FFileJournalData& IterData)
 					{
 						return ProcessIterData(IterFilename, IterData.bIsDirectory, IterData.ModificationTime, IterData.JournalHandle, IterData.bIsReparsePoint);
-					});
+					}))
+				{
+					bIteratedDirectory = true;
+					Cache.QueueAdd(FString(Data.DirLocalAbsPath), MoveTemp(CacheDataToAdd));
+				}
+				else
+				{
+					// Only run this once to capture more information on why we fail sometimes here
+					static std::atomic<bool> bRunOnce = false;
+					if (bRunOnce)
+					{
+						// If we failed once, run once more time but grab an error so we can send some telemetry on the issue
+						FString OutError;
+						if (!FPlatformFileManager::Get().GetPlatformFile().FileJournalIterateDirectory(Data.DirLocalAbsPath.ToString(),
+							[this, &Data, &CacheDataToAdd, &ProcessIterData]
+							(const TCHAR* IterFilename, const FFileJournalData& IterData)
+							{
+								return true; // if it doesnt return true it acts as a failure for this function
+							}, &OutError))
+						{
+							bRunOnce = true;
 
-				Cache.QueueAdd(FString(Data.DirLocalAbsPath), MoveTemp(CacheDataToAdd));
+							UE_LOG(LogAssetRegistry, Warning, TEXT("Failed to FileJournalIterateDirectory, failing to cache this directory due to:\n  %s"), *OutError);
+
+							UE::Telemetry::AssetRegistry::FFileJournalTelemetry Telemetry;
+							Telemetry.Directory = Data.DirLocalAbsPath.ToString();
+							Telemetry.ErrorString = OutError;
+							FTelemetryRouter::Get().ProvideTelemetry(Telemetry);
+						}
+					}
+				}
 			}
-			else
+
+			if (!bIteratedDirectory)
 			{
 				IFileManager::Get().IterateDirectoryStat(Data.DirLocalAbsPath.ToString(),
 					[this, &Data, &ProcessIterData]

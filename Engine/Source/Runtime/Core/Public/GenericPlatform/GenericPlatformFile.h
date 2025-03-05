@@ -670,14 +670,14 @@ public:
 	 * 
 	 * @return	false if the directory did not exist or if the visitor returned false.
 	 */
-	CORE_API virtual bool FileJournalIterateDirectory(const TCHAR* Directory, FDirectoryJournalVisitorFunc Visitor);
+	CORE_API virtual bool FileJournalIterateDirectory(const TCHAR* Directory, FDirectoryJournalVisitorFunc Visitor, FString* OutError = nullptr);
 
 	/**
 	 * Return the data for the given path as with GetStatData, but report a FFileJournalData instead, which
 	 * notably includes the FFileJournalFileHandle for the file/directory.
 	 * Check the FFileJournalData::bIsValid member before using the returned data 
 	 */
-	CORE_API virtual FFileJournalData FileJournalGetFileData(const TCHAR* FilenameOrDirectory);
+	CORE_API virtual FFileJournalData FileJournalGetFileData(const TCHAR* FilenameOrDirectory, FString* OutError = nullptr);
 
 	/**
 	 * Query the FileJournal to find a list of all directories on the given volume with files that have been added,

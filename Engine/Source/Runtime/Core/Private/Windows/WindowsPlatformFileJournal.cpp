@@ -191,14 +191,14 @@ EFileJournalResult FWindowsPlatformFile::FileJournalGetLatestEntry(const TCHAR* 
 }
 
 bool FWindowsPlatformFile::FileJournalIterateDirectory(const TCHAR* Directory,
-	FDirectoryJournalVisitorFunc Visitor)
+	FDirectoryJournalVisitorFunc Visitor, FString* OutError)
 {
 	using namespace UE::WindowsPlatformFileJournal::Private;
 	using namespace UE::WindowsPlatformFile::Private;
 
 	if (!FileJournalIsAvailableSystemWide())
 	{
-		return IPlatformFile::FileJournalIterateDirectory(Directory, Visitor);
+		return IPlatformFile::FileJournalIterateDirectory(Directory, Visitor, OutError);
 	}
 
 	FNormalizedDirectory Normalized(Directory);
@@ -211,6 +211,13 @@ bool FWindowsPlatformFile::FileJournalIterateDirectory(const TCHAR* Directory,
 		nullptr);
 	if (Handle == INVALID_HANDLE_VALUE)
 	{
+		if (OutError)
+		{
+			uint32 LastError = GetLastError();
+			*OutError = FString::Printf(TEXT("FileJournal: CreateFile('%s') failed; FileJournal feature is unavailable. LastError=%u (0x%08x) (%s)."),
+				*Normalized, LastError, LastError, *JournalGetLastErrorString(LastError));
+		}
+
 		return false;
 	}
 	ON_SCOPE_EXIT{ ::CloseHandle(Handle); };
@@ -223,6 +230,13 @@ bool FWindowsPlatformFile::FileJournalIterateDirectory(const TCHAR* Directory,
 	BOOL Result = GetFileInformationByHandleEx(Handle, ::FileIdExtdDirectoryRestartInfo, Buffer, BufferSize);
 	if (!Result)
 	{
+		if (OutError)
+		{
+			uint32 LastError = FPlatformMisc::GetLastError();
+			*OutError = FString::Printf(TEXT("Unexpected failure of GetFileInformationByHandleEx('%s') with error code %u (0x%08x) (%s)."),
+				*Normalized, LastError, LastError, *JournalGetLastErrorString(LastError));
+		}
+
 		// TODO: Need to handle filenames with size > buffersize by checking GetLastError and passing in a dynamically sized buffer.
 		return false;
 	}
@@ -279,7 +293,7 @@ bool FWindowsPlatformFile::FileJournalIterateDirectory(const TCHAR* Directory,
 	}
 }
 
-FFileJournalData FWindowsPlatformFile::FileJournalGetFileData(const TCHAR* FilenameOrDirectory)
+FFileJournalData FWindowsPlatformFile::FileJournalGetFileData(const TCHAR* FilenameOrDirectory, FString* OutError)
 {
 	using namespace UE::WindowsPlatformFileJournal::Private;
 	using namespace UE::WindowsPlatformFile::Private;
@@ -308,6 +322,12 @@ FFileJournalData FWindowsPlatformFile::FileJournalGetFileData(const TCHAR* Filen
 		nullptr);
 	if (Handle == INVALID_HANDLE_VALUE)
 	{
+		if (OutError)
+		{
+			uint32 LastError = GetLastError();
+			*OutError = FString::Printf(TEXT("FileJournal: CreateFile('%s') failed; FileJournal feature is unavailable. LastError=%u (0x%08x) (%s)."),
+				*Normalized, LastError, LastError, *JournalGetLastErrorString(LastError));
+		}
 		return OutResult;
 	}
 	ON_SCOPE_EXIT{ ::CloseHandle(Handle); };
@@ -333,6 +353,13 @@ FFileJournalData FWindowsPlatformFile::FileJournalGetFileData(const TCHAR* Filen
 			UE_LOG(LogWindows, Error, TEXT("Unexpected failure of GetFileInformationByHandleEx('%s') with error code %u (0x%08x) (%s)."),
 				*Normalized, LastError, LastError, *JournalGetLastErrorString(LastError));
 		}
+
+		if (OutError)
+		{
+			*OutError = FString::Printf(TEXT("Unexpected failure of GetFileInformationByHandleEx('%s') with error code %u (0x%08x) (%s)."),
+				*Normalized, LastError, LastError, *JournalGetLastErrorString(LastError));
+		}
+
 		return OutResult;
 	}
 
@@ -909,14 +936,14 @@ EFileJournalResult  FWindowsPlatformFile::FileJournalGetLatestEntry(const TCHAR*
 }
 
 bool FWindowsPlatformFile::FileJournalIterateDirectory(const TCHAR* Directory,
-	FDirectoryJournalVisitorFunc Visitor)
+	FDirectoryJournalVisitorFunc Visitor, FString* OutError)
 {
-	return IPlatformFile::FileJournalIterateDirectory(Directory, Visitor);
+	return IPlatformFile::FileJournalIterateDirectory(Directory, Visitor, OutError);
 }
 
-FFileJournalData FWindowsPlatformFile::FileJournalGetFileData(const TCHAR* FilenameOrDirectory)
+FFileJournalData FWindowsPlatformFile::FileJournalGetFileData(const TCHAR* FilenameOrDirectory, FString* OutError)
 {
-	return IPlatformFile::FileJournalGetFileData(FilenameOrDirectory);
+	return IPlatformFile::FileJournalGetFileData(FilenameOrDirectory, OutError);
 }
 
 EFileJournalResult FWindowsPlatformFile::FileJournalReadModified(const TCHAR* VolumeName,

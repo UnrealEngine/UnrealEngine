@@ -4,6 +4,7 @@
 
 #include "AssetDataGathererPrivate.h"
 #include "AssetRegistryPrivate.h"
+#include "AssetRegistry/AssetRegistryTelemetry.h"
 #include "Compression/CompressedBuffer.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -15,6 +16,7 @@
 #include "Serialization/Archive.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/MemoryReader.h"
+#include "TelemetryRouter.h"
 #include "Templates/UniquePtr.h"
 
 FArchive& operator<<(FArchive& Ar, FFileJournalFileHandle& H)
@@ -62,6 +64,22 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 	EFileJournalResult TestResult = PlatformFile.FileJournalGetLatestEntry(*TestVolumeName,	TestJournalId,
 		TestLatestJournalEntry, &TestError);
 	bool bPlatformSupported = TestResult == EFileJournalResult::Success;
+
+	if (bPlatformSupported)
+	{
+		// Do a quick test if can grab data from the journal file which does a similar call in IterateDirectory
+		// If it fails we are very likely going to fail to iterate using journal files, so lets disable the cache
+		FFileJournalData TestData = PlatformFile.FileJournalGetFileData(*FPaths::ConvertRelativePathToFull(ProjectDir), &TestError);
+		if (!TestData.bIsValid)
+		{
+			bPlatformSupported = false;
+
+			UE::Telemetry::AssetRegistry::FFileJournalTelemetry Telemetry;
+			Telemetry.Directory = FPaths::ConvertRelativePathToFull(ProjectDir);
+			Telemetry.ErrorString = TestError;
+			FTelemetryRouter::Get().ProvideTelemetry(Telemetry);
+		}
+	}
 
 	bool bInvalidateEnabled = GPreloadSettings.IsDiscoveryCacheInvalidateEnabled();
 	bool bReadEnabled = GPreloadSettings.IsDiscoveryCacheReadEnabled() && (bPlatformSupported || !bInvalidateEnabled);
