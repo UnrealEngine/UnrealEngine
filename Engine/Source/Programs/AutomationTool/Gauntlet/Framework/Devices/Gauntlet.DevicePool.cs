@@ -13,6 +13,7 @@ using System.Text.Json.Serialization;
 using EpicGames.Core;
 using System.Data;
 using Gauntlet.Utils;
+using System.Reflection;
 
 namespace Gauntlet
 {
@@ -227,7 +228,27 @@ namespace Gauntlet
 		/// <summary>
 		/// Access to our singleton
 		/// </summary>
-		public static DevicePool Instance { get; private set; } = new DevicePool();
+		public static DevicePool Instance
+		{
+			get
+			{
+				if (_Instance == null || _Instance.bDisposed)
+				{
+					if (_Instance != null)
+					{
+						Log.Info("DevicePool has been disposed. Reinitilizing with a new instance.");
+					}
+
+					_Instance = new DevicePool();
+				}
+
+				return _Instance;
+			}
+			private set
+			{
+				_Instance = value;
+			}
+		}
 
 		public static bool SkipInstall;
 
@@ -235,12 +256,12 @@ namespace Gauntlet
 
 		public static bool DeviceReservationBlock;
 
-		private static bool? IsInstallStep;
+		public static bool? IsInstallStep;
 
 		/// <summary>
-		/// Device reservation service URL
+		/// Active pool instance
 		/// </summary>
-		public string DeviceURL;
+		private static DevicePool _Instance;
 
 		/// <summary>
 		/// Object used for locking access to internal data
@@ -248,29 +269,32 @@ namespace Gauntlet
 		private object LockObject = new object();
 
 		/// <summary>
-		/// List of all provisioned devices that are available for reservations
+		/// List of all provisioned devices that are can be claimed
 		/// </summary>
 		private List<ITargetDevice> AvailableDevices = new List<ITargetDevice>();
 
 		/// <summary>
-		/// List of all devices that have been reserved
+		/// List of all provisioned devices that have been claimed
 		/// </summary>
-		private List<ITargetDevice> ReservedDevices = new List<ITargetDevice>();
+		private List<ITargetDevice> ClaimedDevices = new List<ITargetDevice>();
+
+		/// <summary>
+		/// List of all provisioned devices that were not provided by a reservation service
+		/// </summary>
+		private List<ITargetDevice> LocalDevices => AvailableDevices
+			.Union(ClaimedDevices)
+			.Except(ReservationServices.SelectMany(Service => Service.ReservedDevices))
+			.ToList();
+
+		/// <summary>
+		/// List of all enabled reservation services
+		/// </summary>
+		private List<IDeviceReservationService> ReservationServices = new List<IDeviceReservationService>();
 
 		/// <summary>
 		/// List of platforms we've had devices for
 		/// </summary>
 		private HashSet<UnrealTargetPlatform?> UsedPlatforms = new HashSet<UnrealTargetPlatform?>();
-
-		/// <summary>
-		/// Device to reservation lookup
-		/// </summary>
-		private Dictionary<ITargetDevice, DeviceReservationAutoRenew> ServiceReservations = new Dictionary<ITargetDevice, DeviceReservationAutoRenew>();
-
-		/// <summary>
-		/// Target device info, private for reservation use
-		/// </summary>
-		private Dictionary<ITargetDevice, DeviceDefinition> ServiceDeviceInfo = new Dictionary<ITargetDevice, DeviceDefinition>();
 
 		/// <summary>
 		/// List of device definitions that can be provisioned on demand
@@ -283,12 +307,6 @@ namespace Gauntlet
 		private List<DeviceDefinition> FailedProvisions = new List<DeviceDefinition>();
 
 		/// <summary>
-		/// Local connection state for any device. We use this to avoid disconnecting devices that the
-		/// user may already be connected to when running tests
-		/// </summary>
-		private Dictionary<ITargetDevice, bool> InitialConnectState = new Dictionary<ITargetDevice, bool>();
-
-		/// <summary>
 		/// Device constraints for performance profiles, etc
 		/// </summary>
 		private Dictionary<ITargetDevice, UnrealDeviceTargetConstraint> Constraints = new Dictionary<ITargetDevice, UnrealDeviceTargetConstraint>();
@@ -299,22 +317,15 @@ namespace Gauntlet
 		private string LocalTempDir;
 
 		/// <summary>
-		/// The maximum number of problem devices to report to device backend
-		/// This mitigates issues on builders, such as hung local processes, incorrectly reporting problem devices
-		/// </summary>
-		private int MaxDeviceErrorReports = 3;
-
-		/// <summary>
 		/// Protected constructor - code should use DevicePool.Instance
 		/// </summary>
 		protected DevicePool()
 		{
-			// create two local devices by default?
-			AddLocalDevices(2);
-
-			if(Instance == null)
+			lock (LockObject)
 			{
-				Instance = this;
+				// Create two local devices by default for ease of running a client and server
+				AddLocalDevices(2);
+				InitializeReservationServices();
 			}
 
 			SkipInstall = Globals.Params.ParseParams("SkipInstall", "SkipCopy", "SkipDeploy");
@@ -323,6 +334,7 @@ namespace Gauntlet
 		}
 
 		#region IDisposable Support
+		bool bDisposed = false;
 		~DevicePool()
 		{
 			Dispose(false);
@@ -349,54 +361,39 @@ namespace Gauntlet
 		/// <param name="disposing"></param>
 		protected virtual void Dispose(bool disposing)
 		{
+			if (bDisposed)
+			{
+				return;
+			}
+
 			lock (LockObject)
 			{
 				if (disposing)
 				{
-					// warn if more than a third of the devices in our pool had issues.
-					int TotalDevices = AvailableDevices.Count + UnprovisionedDevices.Count;
-
-					if (TotalDevices > 0)
+					// Dispose all local devices
+					foreach (ITargetDevice LocalDevice in LocalDevices)
 					{
-						float Failures = FailedProvisions.Count / TotalDevices;
-
-						if (Failures >= 0.33)
-						{
-							FailedProvisions.ForEach(D => Log.Warning("Device {DeviceName} could not be added", D.Name));
-						}
+						DeviceConfigurationCache.Instance.RevertDeviceConfiguration(LocalDevice);
+						LocalDevice.Dispose();
 					}
 
-					// release any outstanding reservations
-					ReleaseReservations();
-
-					// warn if anything was left registered
-					ReservedDevices.ForEach(D =>
+					// Dispose of any services. These dispose their associated devices
+					foreach (IDeviceReservationService Service in ReservationServices)
 					{
-						Log.Warning("Device {DeviceName} was not unregistered prior to DevicePool.Dispose!. Forcibly disposing.", D.Name);
-						D.Dispose();
-					});
-
-					ReleaseDevices(ReservedDevices);
-
-					// Cleanup our available devices
-					foreach (ITargetDevice Device in AvailableDevices)
-					{
-						if (Device.IsConnected && InitialConnectState[Device] == false)
-						{
-							Device.Disconnect();
-						}
-
-						Device.Dispose();
+						Service.Dispose();
 					}
 
-					// Additional devices cleanup
+					// Cleanup things like platform sdk daemons
 					CleanupDevices(UsedPlatforms);
 
 					AvailableDevices.Clear();
+					ClaimedDevices.Clear();
+					ReservationServices.Clear();
 					UnprovisionedDevices.Clear();
-					ReservedDevices.Clear();
 				}
 			}
+
+			bDisposed = true;
 		}
 		#endregion
 
@@ -421,14 +418,13 @@ namespace Gauntlet
 		{
 			lock (LockObject)
 			{
-				return AvailableDevices.Union(ReservedDevices).Where(D => Validate == null ? Constraint.Check(D) : Validate(D)).Count() +
+				return AvailableDevices.Union(ClaimedDevices).Where(D => Validate == null ? Constraint.Check(D) : Validate(D)).Count() +
 					UnprovisionedDevices.Where(D => Constraint.Check(D)).Count();
 			}
 		}
 
 		public UnrealDeviceTargetConstraint GetConstraint(ITargetDevice Device)
 		{
-
 			if (!Constraints.ContainsKey(Device))
 			{
 				throw new AutomationException("Device pool has no contstaint for {0} (device was likely released)", Device);
@@ -440,7 +436,7 @@ namespace Gauntlet
 		public void SetLocalOptions(string InLocalTemp, bool InUniqueTemps = false, string InDeviceURL = "")
 		{
 			LocalTempDir = InLocalTemp;
-			DeviceURL = InDeviceURL;
+			Legacy_DeviceURL = InDeviceURL;
 		}
 
 		public void AddLocalDevices(int MaxCount)
@@ -596,9 +592,14 @@ namespace Gauntlet
 							string DeviceAddress = DeviceRef;
 							string Model = string.Empty;
 
-							// when using device service, skip adding local non-desktop devices to pool
-							bool IsDesktop = UnrealBuildTool.Utils.GetPlatformsInClass(UnrealPlatformClass.Desktop).Contains(DevicePlatform);
-							if (!IsDesktop && DeviceRef.Equals("default", StringComparison.OrdinalIgnoreCase) && !String.IsNullOrEmpty(DeviceURL))
+							// When using device services, skip adding non-desktop local devices to pool if any of the services can support that platform
+							bool IsDesktop = DevicePlatform.IsInGroup(UnrealPlatformGroup.Desktop);
+							bool ReservationsEnabled = ReservationServices.Count > 0;
+							bool ServicesCanSupportThisPlatform = ReservationsEnabled 
+								&& ReservationServices.Where(Service => Service.CanSupportDeviceConstraint(new UnrealDeviceTargetConstraint(DevicePlatform))).Any();
+							bool DeviceServiceEnabled = ServicesCanSupportThisPlatform;
+
+							if (!IsDesktop && DeviceRef.Equals("default", StringComparison.OrdinalIgnoreCase) && DeviceServiceEnabled)
 							{
 								continue;
 							}
@@ -661,9 +662,8 @@ namespace Gauntlet
 					throw new Exception("Device already registered!");
 				}
 
-				InitialConnectState[Device] = Device.IsConnected;
 				Constraints[Device] = Constraint ?? new UnrealDeviceTargetConstraint(Device.Platform.Value);
-
+				UsedPlatforms.Add(Device.Platform);
 				AvailableDevices.Add(Device);
 
 				if (Log.IsVerbose)
@@ -762,17 +762,17 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Reserve all devices in the provided list. Once reserved a device will not be seen by any code that
+		/// Claim all devices in the provided list. Once reserved a device will not be seen by any code that
 		/// calls EnumerateDevices
 		/// </summary>
 		/// <param name="DeviceList"></param>
 		/// <returns></returns>
-		public bool ReserveDevices(IEnumerable<ITargetDevice> DeviceList)
+		public bool ClaimDevices(IEnumerable<ITargetDevice> DeviceList)
 		{
 			lock (LockObject)
 			{
 				// can reserve if not reserved...
-				if (ReservedDevices.Intersect(DeviceList).Count() > 0)
+				if (ClaimedDevices.Intersect(DeviceList).Count() > 0)
 				{
 					return false;
 				}
@@ -780,130 +780,63 @@ namespace Gauntlet
 				// remove these devices from the available list
 				AvailableDevices = AvailableDevices.Where(D => DeviceList.Contains(D) == false).ToList();
 
-				ReservedDevices.AddRange(DeviceList);
+				ClaimedDevices.AddRange(DeviceList);
 				DeviceList.All(D => UsedPlatforms.Add(D.Platform));
 			}
 			return true;
 		}
 
-		/// <summary>
-		/// Reserve devices from service
-		/// </summary>
-		public bool ReserveDevicesFromService(string DeviceURL, Dictionary<UnrealDeviceTargetConstraint, int> DeviceTypes)
+		public bool ReserveDevicesFromService(Dictionary<UnrealDeviceTargetConstraint, int> DeviceTypes)
 		{
-			if (string.IsNullOrEmpty(DeviceURL) || !Uri.TryCreate(DeviceURL, UriKind.Absolute, out Uri ReservationServerUri))
+			// Flatten the required devices into an enumerable
+			List<UnrealDeviceTargetConstraint> RequiredDeviceConstraints = DeviceTypes
+				.SelectMany(KVP => Enumerable.Repeat(KVP.Key, KVP.Value))
+				.ToList();
+
+			// Project each constraint into a supported service
+			Dictionary<IDeviceReservationService, List<UnrealDeviceTargetConstraint>> ServiceMapping = new();
+			foreach (UnrealDeviceTargetConstraint Constraint in RequiredDeviceConstraints)
 			{
-				return false;
-			}
-
-			Dictionary<UnrealTargetPlatform, string> DeviceMap = UnrealTargetPlatform.GetValidPlatformNames()
-				.ToDictionary(Platform => UnrealTargetPlatform.Parse(Platform), Platform => Platform);
-
-			string PoolID = Globals.DevicePoolId;
-
-			// First pass, validate all of the constraints are valid/possible
-			foreach (KeyValuePair<UnrealDeviceTargetConstraint, int> Entry in DeviceTypes)
-			{
-
-				if (Entry.Key.Platform == null || !DeviceMap.ContainsKey(Entry.Key.Platform.Value))
+				foreach (IDeviceReservationService Service in ReservationServices)
 				{
-					// If an unsupported device, we can't reserve it
-					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to reserve service device of type: {Type}", Entry.Key.Platform);
-					return false;
-				}
-
-				if (!string.IsNullOrEmpty(Entry.Key.Model))
-				{
-					// if specific device model, we can't currently reserve it from (legacy) service
-					if (DeviceURL.ToLower().Contains("deviceservice.epicgames.net"))
+					if (Service.CanSupportDeviceConstraint(Constraint))
 					{
-						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to reserve service device of model: {Model} on legacy service", Entry.Key.Model);
-						return false;
-					}
-				}
-
-				if(!string.IsNullOrEmpty(Entry.Key.DeviceName) && Entry.Value > 1)
-				{
-					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Attempted to make a reservation for multiple devices using the same device name {DeviceName}. This is not supported.", Entry.Key.DeviceName);
-					return false;
-				}
-			}
-
-			// Second pass, reserve devices
-			List<ITargetDevice> ScopeReservedDevices = new List<ITargetDevice>();
-			foreach (KeyValuePair<UnrealDeviceTargetConstraint, int> Entry in DeviceTypes)
-			{
-				string[] DeviceRequirements = Enumerable.Repeat(Entry.Key.FormatWithIdentifier(), Entry.Value).ToArray();
-
-				Reservation NewReservation = Reservation.Create(ReservationServerUri, DeviceRequirements, TimeSpan.FromMinutes(10), PoolID: PoolID, DeviceName: Entry.Key.DeviceName);
-				DeviceReservationAutoRenew DeviceReservation = new DeviceReservationAutoRenew(DeviceURL, NewReservation);
-
-				if (DeviceReservation == null || DeviceReservation.Devices.Count != Entry.Value)
-				{
-					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to make device registration with constraint {Constraint}", Entry.Key);
-					return false;
-				}
-
-				if (DeviceReservationBlock = DeviceReservation.InstallRequired != null)
-				{
-					// InstallRequired is true only for the first reservation attempt of the current step. Cache that value to avoid conflicting value on retry attempt.
-					IsInstallStep = IsInstallStep != null? IsInstallStep : DeviceReservation.InstallRequired == true;
-					SkipInstall = DeviceReservation.InstallRequired == false && IsInstallStep == false;
-					FullClean = !SkipInstall;
-				}
-
-				// Add target devices from reservation
-				foreach (Device Device in DeviceReservation.Devices)
-				{
-					DeviceDefinition Def = new DeviceDefinition();
-					Def.Address = Device.IPOrHostName;
-					Def.Name = Device.Name;
-					Def.Platform = DeviceMap.FirstOrDefault(Entry => Entry.Value == Device.Type.Replace("-DevKit", "", StringComparison.OrdinalIgnoreCase)).Key;
-					Def.DeviceData = Device.DeviceData;
-					Def.Model = Device.Model;
-
-					EPerfSpec PerfSpec = EPerfSpec.Unspecified;
-					if (!string.IsNullOrEmpty(Device.PerfSpec) && !Enum.TryParse(Device.PerfSpec, true, out PerfSpec))
-					{
-						throw new AutomationException("Unable to convert perfspec '{0}' into an EPerfSpec", Device.PerfSpec);
-					}
-					Def.PerfSpec = PerfSpec;
-
-					ITargetDevice TargetDevice = CreateAndRegisterDeviceFromDefinition(Def, Entry.Key);
-
-					// If a device from service can't be added, fail reservation and cleanup devices
-					if (TargetDevice == null)
-					{
-						// If some devices from reservation have been created, release them which will also dispose of reservation
-						if (ScopeReservedDevices.Count > 0)
+						if (ServiceMapping.ContainsKey(Service))
 						{
-							ReleaseDevices(ScopeReservedDevices);
+							ServiceMapping[Service].Add(Constraint);
 						}
 						else
 						{
-							// otherwise, no devices have been creation so just cancel this reservation
-							DeviceReservation.Dispose();
+							ServiceMapping.Add(Service, new List<UnrealDeviceTargetConstraint> { Constraint });
 						}
-
-						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to make device registration: device registration failed for {Platform}:{DeviceName}", Def.Platform, Def.Name);
-						return false;
 					}
-
-					ScopeReservedDevices.Add(TargetDevice);
-					ReservedDevices.Add(TargetDevice);
-					UsedPlatforms.Add(TargetDevice.Platform);
-
-					ServiceDeviceInfo[TargetDevice] = Def;
-					ServiceReservations[TargetDevice] = DeviceReservation;
 				}
 			}
 
-			if (ScopeReservedDevices.Count == 0)
+			// Determine if any constraints do not have a service that can supply an appropriate device
+			List<UnrealDeviceTargetConstraint> DevicesWithService = ServiceMapping.Values.SelectMany(Constraint => Constraint).ToList();
+			List<UnrealDeviceTargetConstraint> DevicesLackingService = RequiredDeviceConstraints.Except(DevicesWithService).ToList();
+
+			if (DevicesLackingService.Any())
 			{
-				Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to reserve all devices from service.");
+				string Message = "No enabled reservation services were capable of supporting the following constraints:\n";
+				Message += string.Join("\n\t", DevicesLackingService);
+				Message += "\nThe following reservation services were available:\n";
+				Message += string.Join("\n\t", ReservationServices.Select(Service => Service.GetType().Name));
+				Message += "\nEnsure your environment is configured to enable any necessary services.";
+				throw new AutomationException(Message);
 			}
 
-			return ScopeReservedDevices.Count > 0;
+			foreach (var ReservationPair in ServiceMapping)
+			{
+				if (!ReservationPair.Key.ReserveDevicesFromService(ReservationPair.Value))
+				{
+					Log.Info("Failed to reserve all devices from service. See above log for details");
+					return false;
+				}
+			}
+
+			return true;
 		}
 
 		/// <summary>
@@ -911,13 +844,14 @@ namespace Gauntlet
 		/// </summary>
 		public void ReportDeviceError(ITargetDevice Device, string ErrorMessage)
 		{
-			DeviceDefinition Def = null;
-			if (!ServiceDeviceInfo.TryGetValue(Device, out Def))
+			if (TryGetDevicesReservationService(Device, out IDeviceReservationService Service))
 			{
-				return;
+				Service.ReportDeviceError(Device.Name, ErrorMessage);
 			}
-
-			ReportDeviceError(Def.Name, ErrorMessage);
+			else
+			{
+				Log.Verbose("{Device} was not reserved by a service! Ignoring error report.");
+			}
 		}
 
 		/// <summary>
@@ -926,54 +860,36 @@ namespace Gauntlet
 		/// <param name="DeviceList"></param>
 		public void ReleaseDevices(IEnumerable<ITargetDevice> DeviceList)
 		{
+			if (DeviceList == null || !DeviceList.Any())
+			{
+				return;
+			}
+
 			lock (LockObject)
 			{
-				// remove all these devices from our reserved list
-				ReservedDevices = ReservedDevices.Where(D => DeviceList.Contains(D) == false).ToList();
-
-				// disconnect them
 				List<ITargetDevice> KeepList = new List<ITargetDevice>();
 				foreach (ITargetDevice Device in DeviceList)
 				{
-					DeviceConfigurationCache.Instance.RevertDeviceConfiguration(Device);
-
-					if (Device.IsConnected && InitialConnectState[Device] == false)
+					if (LocalDevices.Contains(Device))
 					{
-						Device.Disconnect();
+						DeviceConfigurationCache.Instance.RevertDeviceConfiguration(Device);
+						KeepList.Add(Device);
 					}
-
-					// if device is from reservation service, unregister it
-					DeviceReservationAutoRenew Reservation;
-					if (ServiceReservations.TryGetValue(Device, out Reservation))
+					else if (TryGetDevicesReservationService(Device, out IDeviceReservationService Service))
 					{
-						bool DisposeReservation = ServiceReservations.Count(Entry => Entry.Value == Reservation) == 1;
-
-						// remove and dispose of device
-						// @todo: add support for reservation modification on server (partial device release)
-						ServiceReservations.Remove(Device);
-						ServiceDeviceInfo.Remove(Device);
-						AvailableDevices.Remove(Device);
-
-						InitialConnectState.Remove(Device);
-						Constraints.Remove(Device);
-
-						Device.Dispose();
-
-						// if last device in reservation, dispose the reservation
-						if (DisposeReservation)
-						{
-							Reservation.Dispose();
-						}
+						Service.ReleaseDevices([Device]);
 					}
 					else
 					{
-						KeepList.Add(Device);
+						Log.Info("Attempted to release an unregistered device. Ensure the device is registered with DevicePool.Instance.RegisterDevice first.");
 					}
-
 				}
 
-				// Put all devices back into the available list at the front - if another device is requested we want to
-				// try and use one we just put a build on
+				// Remove any provisioned devices
+				AvailableDevices = AvailableDevices.Where(Device => !DeviceList.Contains(Device)).ToList();
+				ClaimedDevices = ClaimedDevices.Where(Device => !DeviceList.Contains(Device)).ToList();
+
+				// But keep local devices available
 				KeepList.ForEach(D => { AvailableDevices.Remove(D); AvailableDevices.Insert(0, D); });
 			}
 		}
@@ -997,7 +913,6 @@ namespace Gauntlet
 
 				Func<ITargetDevice, bool> Validate = (ITargetDevice Device) =>
 				{
-
 					if (!Constraint.Check(Device))
 					{
 						return false;
@@ -1032,21 +947,15 @@ namespace Gauntlet
 			var TooFewTotalDevices = RequiredDevices.Where(KP => TotalDeviceTypes[KP.Key] < RequiredDevices[KP.Key]).Select(KP => KP.Key);
 			var TooFewCurrentDevices = RequiredDevices.Where(KP => AvailableDeviceTypes[KP.Key] < RequiredDevices[KP.Key]).Select(KP => KP.Key);
 
-
 			var Devices = TooFewTotalDevices.Concat(TooFewCurrentDevices);
 
 			// Request devices from the service if we need them
-			if (UseServiceDevices && !String.IsNullOrEmpty(DeviceURL) && (TooFewTotalDevices.Count() > 0 || TooFewCurrentDevices.Count() > 0))
+			if (UseServiceDevices && (TooFewTotalDevices.Count() > 0 || TooFewCurrentDevices.Count() > 0))
 			{
-
 				Dictionary<UnrealDeviceTargetConstraint, int> DeviceCounts = new Dictionary<UnrealDeviceTargetConstraint, int>();
-
 				Devices.ToList().ForEach(Platform => DeviceCounts[Platform] = RequiredDevices[Platform]);
 
-				Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Requesting devices from service at {URL}", DeviceURL);
-
-				// Acquire necessary devices from service
-				if (!ReserveDevicesFromService(DeviceURL, DeviceCounts))
+				if (!ReserveDevicesFromService(DeviceCounts))
 				{
 					return false;
 				}
@@ -1078,13 +987,17 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="Def"></param>
 		/// <returns></returns>
-		protected ITargetDevice CreateAndRegisterDeviceFromDefinition(DeviceDefinition Def, UnrealDeviceTargetConstraint Constraint)
+		public ITargetDevice CreateAndRegisterDeviceFromDefinition(DeviceDefinition Def, UnrealDeviceTargetConstraint Constraint, 
+			IDeviceReservationService Service = null, IDeviceFactory Factory = null)
 		{
 			ITargetDevice NewDevice = null;
 
-			IDeviceFactory Factory = InterfaceHelpers.FindImplementations<IDeviceFactory>()
+			if (Factory == null)
+			{
+				Factory = InterfaceHelpers.FindImplementations<IDeviceFactory>()
 					.Where(F => F.CanSupportPlatform(Def.Platform))
 					.FirstOrDefault();
+			}
 
 			if (Factory == null)
 			{
@@ -1130,7 +1043,10 @@ namespace Gauntlet
 				{
 					if (!string.IsNullOrEmpty(Message))
 					{
-						ReportDeviceError(Def.Name, Message);
+						if (Service != null)
+						{
+							Service.ReportDeviceError(Def.Name, Message);
+						}
 					}
 					Log.Info("\nSkipping device.");
 					return null;
@@ -1149,7 +1065,10 @@ namespace Gauntlet
 				string WarningMessage = $"Failed to create device {Def.Name}. {Ex.Message}\n{Ex.StackTrace}";
 				if (Ex is DeviceException)
 				{
-					ReportDeviceError(Def.Name, WarningMessage);
+					if (Service != null)
+					{
+						Service.ReportDeviceError(Def.Name, WarningMessage);
+					}
 				}
 				else
 				{
@@ -1158,6 +1077,27 @@ namespace Gauntlet
 			}
 
 			return NewDevice;
+		}
+
+		private void InitializeReservationServices()
+		{
+			// In order to avoid constructing an instance of the service to determine if it's enabled on any number of types we have to do a bit of generics reflection...
+			foreach (Type ServiceType in InterfaceHelpers.FindTypes<IDeviceReservationService>(true, true))
+			{
+				MethodInfo Function = typeof(DevicePool).GetMethod("IsServiceEnabled", BindingFlags.Instance | BindingFlags.NonPublic);
+				MethodInfo Generic = Function.MakeGenericMethod(ServiceType);
+				object ReturnValue = Generic.Invoke(this, null);
+				bool IsEnabled = (bool)ReturnValue;
+				if (IsEnabled)
+				{
+					ReservationServices.Add(Activator.CreateInstance(ServiceType) as IDeviceReservationService);
+				}
+			}
+		}
+
+		private bool IsServiceEnabled<T>() where T : IDeviceReservationService
+		{
+			return T.Enabled;
 		}
 
 		/// <summary>
@@ -1221,41 +1161,20 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Reporting device issue using the device name provided by service
-		/// </summary>
-		private void ReportDeviceError(string ServiceDeviceName, string ErrorMessage)
-		{
-			if (MaxDeviceErrorReports == 0)
-			{
-				Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Maximum device errors reported to backend, {DeviceName} : {Message} ignored", ServiceDeviceName, ErrorMessage);
-				return;
-			}
-
-			MaxDeviceErrorReports--;
-
-			Reservation.ReportDeviceError(DeviceURL, ServiceDeviceName, ErrorMessage);
-		}
-
-		/// <summary>
 		/// Explicitly release all device reservations
 		/// </summary>
 		private void ReleaseReservations()
 		{
-			ServiceDeviceInfo.Clear();
-
-			foreach (ITargetDevice Device in ServiceReservations.Keys)
+			foreach (IDeviceReservationService ReservationService in ReservationServices)
 			{
-				AvailableDevices.Remove(Device);
-				ReservedDevices.Remove(Device);
-				Device.Dispose();
-			}
+				foreach (ITargetDevice Device in ReservationService.ReservedDevices)
+				{
+					AvailableDevices.Remove(Device);
+					ClaimedDevices.Remove(Device);
+				}
 
-			foreach (DeviceReservationAutoRenew Reservation in ServiceReservations.Values.Distinct())
-			{
-				Reservation.Dispose();
+				ReservationService.ReleaseDevices(ReservationService.ReservedDevices);
 			}
-
-			ServiceReservations.Clear();
 		}
 
 		private void CleanupDevices(IEnumerable<UnrealTargetPlatform?> Platforms)
@@ -1272,6 +1191,22 @@ namespace Gauntlet
 					}
 				}
 			}
+		}
+
+		private bool TryGetDevicesReservationService(ITargetDevice Device, out IDeviceReservationService OutService)
+		{
+			OutService = null;
+
+			foreach (IDeviceReservationService Service in ReservationServices)
+			{
+				if (Service.ReservedDevices.Contains(Device))
+				{
+					OutService = Service;
+					return true;
+				}
+			}
+
+			return false;
 		}
 
 		/// <summary>
@@ -1349,5 +1284,33 @@ namespace Gauntlet
 
 			return ClientCache;
 		}
+
+		#region Legacy Implementation
+	
+		[Obsolete("Will be removed in a future release")]
+		public string DeviceURL
+		{
+			get { return Legacy_DeviceURL; }
+			set { Legacy_DeviceURL = value; }
+		}
+
+		/// <summary>
+		/// Device reservation service URL
+		/// </summary>
+		private string Legacy_DeviceURL;
+
+		[Obsolete("Misnomer, use ClaimDevices instead. Will be removed in a future release")]
+		public void ReserveDevices(IEnumerable<ITargetDevice> Devices)
+		{
+			ClaimDevices(Devices);
+		}
+
+		[Obsolete("Will be removed in a future release. Use the single parameter overload instead.")]
+		public bool ReserveDevicesFromService(string DeviceURL, Dictionary<UnrealDeviceTargetConstraint, int> DeviceTypes)
+		{
+			return ReserveDevicesFromService(DeviceTypes);
+		}
+
+		#endregion
 	}
 }
