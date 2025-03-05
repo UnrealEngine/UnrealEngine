@@ -114,7 +114,7 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextDeadBlendingApplyTask : public FAnimNextEv
 	float TimeSinceTransition = 0.0f;
 	EAlphaBlendOption BlendMode = EAlphaBlendOption::Linear;
 	
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Properties)
 	TWeakObjectPtr<UCurveFloat> CustomBlendCurve = nullptr;
 };
 

@@ -38,7 +38,13 @@ namespace UnrealBuildTool.Rules
 					"RigVMEditor",
 					"GraphEditor",
 					"Persona",
-					"PropertyEditor"
+					"PropertyEditor",
+					"TraceAnalysis",
+					"TraceLog",
+					"TraceServices",
+					"TraceInsights",
+					"RewindDebuggerInterface",
+					"GameplayInsights",
 				}
 			);
 		}

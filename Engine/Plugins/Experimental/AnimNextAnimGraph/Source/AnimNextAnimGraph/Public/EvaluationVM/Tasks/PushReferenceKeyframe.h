@@ -28,6 +28,6 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextPushReferenceKeyframeTask : public FAnimNe
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// Whether or not the reference pose comes from the skeleton or is the additive identity
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Properties)
 	bool bIsAdditive = false;
 };

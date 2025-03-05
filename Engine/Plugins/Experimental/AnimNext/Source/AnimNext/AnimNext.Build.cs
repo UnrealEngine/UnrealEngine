@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"AssetRegistry",
 					"UniversalObjectLocator",
+					"TraceLog",
 				}
 			);
 
@@ -36,7 +37,6 @@ namespace UnrealBuildTool.Rules
 						"ToolMenus",
 						"Slate",
 						"SlateCore",
-						"TraceLog",
 						"UnrealEd"
 					}
 				);

@@ -9,6 +9,7 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Graph/AnimNext_LODPose.h"
+#include "Graph/TraceAnimNextGraphInstances.h"
 
 namespace UE::AnimNext
 {
@@ -223,6 +224,8 @@ namespace UE::AnimNext
 	void EvaluateGraph(FAnimNextGraphInstance& GraphInstance, const FReferencePose& RefPose, int32 GraphLODLevel, FAnimNextGraphLODPose& OutputPose)
 	{
 		const FEvaluationProgram EvaluationProgram = EvaluateGraph(GraphInstance);
+
+		TRACE_ANIMNEXT_EVALUATIONPROGRAM(EvaluationProgram, GraphInstance);
 
 		FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, GraphLODLevel);
 		bool bHasValidOutput = false;

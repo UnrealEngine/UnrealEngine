@@ -7,6 +7,9 @@
 
 #include <type_traits>
 
+
+struct FSerializableEvaluationProgram;
+
 namespace UE::AnimNext
 {
 	struct FEvaluationVM;
@@ -46,6 +49,7 @@ namespace UE::AnimNext
 		// Returns the program as a string suitable for debug purposes
 		FString ToString() const;
 
+		friend struct ::FSerializableEvaluationProgram;
 	private:
 		// Disallow copy
 		FEvaluationProgram(const FEvaluationProgram&) = delete;

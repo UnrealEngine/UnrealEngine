@@ -29,7 +29,7 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextAnimSequenceKeyframeTask : public FAnimNex
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// Anim Sequence to grab the keyframe from
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Properties)
 	TWeakObjectPtr<UAnimSequence> AnimSequence;
 
 	/** Delta time range required for root motion extraction **/
@@ -37,23 +37,23 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextAnimSequenceKeyframeTask : public FAnimNex
 
 	// The point in time within the animation sequence at which we sample the keyframe.
 	// If negative, the sample time hasn't been provided and we should use the keyframe index.
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Properties)
 	double SampleTime = -1.0;
 
 	// The specific keyframe within the animation sequence to retrieve.
 	// If ~0, the keyframe index hasn't been provided and we should use the sample time.
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Properties)
 	uint32 KeyframeIndex = ~0;
 
 	// Whether to interpolate or step the animation sequence.
 	// Only used when the sample time is used.
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Properties)
 	bool bInterpolate = false;
 
 	// Whether to extract trajectory or not
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Properties)
 	bool bExtractTrajectory = false;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Properties)
 	bool bLooping = false;
 };

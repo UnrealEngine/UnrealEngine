@@ -52,7 +52,7 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendTwoKeyframesTask : public FAnimNextEv
 	float GetInterpolationAlpha(const UE::AnimNext::FKeyframeState* KeyframeA, const UE::AnimNext::FKeyframeState* KeyframeB) const;
 
 	// The interpolation alpha between the two input keyframes
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Properties)
 	float InterpolationAlpha = 0.0f;
 
 	// The curve to evaluate and extract the interpolation alpha between the two input keyframes
@@ -85,7 +85,7 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendOverwriteKeyframeWithScaleTask : publ
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// The scale factor to apply to the keyframe
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Properties)
 	float ScaleFactor = 1.0f;
 };
 
@@ -112,6 +112,6 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendAddKeyframeWithScaleTask : public FAn
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// The scale factor to apply to the keyframe
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Properties)
 	float ScaleFactor = 0.0f;
 };
