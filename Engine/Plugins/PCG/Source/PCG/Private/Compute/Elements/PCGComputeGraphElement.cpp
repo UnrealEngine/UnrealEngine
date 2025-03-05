@@ -154,7 +154,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		Context->DataBinding->Initialize(Context->ComputeGraph.Get(), Context);
 
 		// Perform validation after input data is initialized.
-		if (!Context->ComputeGraph->IsGraphValid(InContext, /*bQuiet=*/false))
+		if (!Context->ComputeGraph->IsGraphValid(InContext))
 		{
 			return true;
 		}

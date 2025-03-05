@@ -129,7 +129,7 @@ bool UPCGDataLabelResolverDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 			{
 				if (TSharedPtr<FPCGContextHandle> Context = InBinding->ContextHandle.Pin())
 				{
-					PCG_KERNEL_VALIDATION_ERR(Context->GetContext(), Kernel->GetSettings(), /*bQuiet=*/false, FText::Format(
+					PCG_KERNEL_VALIDATION_ERR(Context->GetContext(), Kernel->GetSettings(), FText::Format(
 						NSLOCTEXT("PCGDataLabelResolver", "LabelDoesNotExist", "Data label '{0}' was not present in the tags on the incoming data."),
 						FText::FromString(Label)));
 				}

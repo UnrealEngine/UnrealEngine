@@ -21,29 +21,16 @@
 
 #define LOCTEXT_NAMESPACE "PCGCopyPointsAnalysisKernel"
 
-void UPCGCopyPointsAnalysisKernel::Initialize(const UPCGCopyPointsSettings* InSettings, bool bLogDescriptions)
-{
-	Super::Initialize(bLogDescriptions);
-
-	Settings = InSettings;
-}
-
 const UPCGSettings* UPCGCopyPointsAnalysisKernel::GetSettings() const
 {
 	return Settings;
 }
 
-bool UPCGCopyPointsAnalysisKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
+bool UPCGCopyPointsAnalysisKernel::IsKernelValid(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCopyPointsAnalysisKernel::IsKernelValid);
-	const UPCGCopyPointsSettings* CopyPointSettings = Cast<UPCGCopyPointsSettings>(Settings);
 
-	if (!Super::IsKernelValid(InContext, bQuiet) || !ensure(CopyPointSettings))
-	{
-		return false;
-	}
-
-	if (!ValidatePCGNode(InContext, bQuiet, CopyPointSettings))
+	if (!Super::IsKernelValid(InContext))
 	{
 		return false;
 	}
@@ -53,9 +40,7 @@ bool UPCGCopyPointsAnalysisKernel::IsKernelValid(FPCGContext* InContext, bool bQ
 		return true;
 	}
 
-	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
-
-	return PCGCopyPointsKernel::IsKernelValid(this, CopyPointSettings, Context, bQuiet);
+	return PCGCopyPointsKernel::IsKernelValid(this, CastChecked<UPCGCopyPointsSettings>(Settings), static_cast<FPCGComputeGraphContext*>(InContext));
 }
 
 bool UPCGCopyPointsAnalysisKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const

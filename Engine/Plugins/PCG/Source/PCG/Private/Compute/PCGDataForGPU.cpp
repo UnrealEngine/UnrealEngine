@@ -580,7 +580,7 @@ namespace PCGDataForGPUHelpers
 			if (bConflictingTypesInData)
 			{
 				// TODO: in future we could partition the execution - run it once per attribute type in input data.
-				PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, /*bQuiet=*/false,
+				PCG_KERNEL_VALIDATION_ERR(InContext, InSettings,
 					FText::Format(LOCTEXT("AttributePackingTypeConflict", "Attribute '{0}' encountered with multiple different types in input data, custom float packing failed."), FText::FromName(AttributeName)));
 
 				OutAttributeIdOffsetStrides.Empty();

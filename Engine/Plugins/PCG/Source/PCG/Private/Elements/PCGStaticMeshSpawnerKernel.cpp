@@ -32,64 +32,9 @@ namespace PCGStaticMeshSpawnerKernel
 	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in weighted mesh selector.");
 }
 
-void UPCGStaticMeshSpawnerKernel::Initialize(const UPCGStaticMeshSpawnerSettings* InSettings, bool bLogDescriptions)
-{
-	Super::Initialize(bLogDescriptions);
-
-	Settings = InSettings;
-}
-
 const UPCGSettings* UPCGStaticMeshSpawnerKernel::GetSettings() const
 {
 	return Settings;
-}
-
-bool UPCGStaticMeshSpawnerKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshSpawnerKernel::IsKernelValid);
-
-	if (!Super::IsKernelValid(InContext, bQuiet) || !ensure(Settings))
-	{
-		return false;
-	}
-
-	if (!ValidatePCGNode(InContext, bQuiet, Cast<UPCGSettings>(Settings)))
-	{
-		return false;
-	}
-
-	if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(Settings->MeshSelectorParameters))
-	{
-		if (SelectorWeighted->MeshEntries.IsEmpty())
-		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, PCGStaticMeshSpawnerKernel::NoMeshEntriesFormat);
-			return false;
-		}
-
-		for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
-		{
-			if (Entry.Descriptor.StaticMesh.IsNull())
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, LOCTEXT("UnassignedMesh", "Unassigned mesh."));
-				return false;
-			}
-		}
-	}
-	else if (!Settings->MeshSelectorParameters || !Settings->MeshSelectorParameters->IsA<UPCGMeshSelectorByAttribute>())
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, LOCTEXT("InvalidMeshSelector", "Currently GPU Static Mesh Spawner nodes must use PCGMeshSelectorWeighted or UPCGMeshSelectorByAttribute as the mesh selector type."));
-		return false;
-	}
-
-	// Currently instance packers must be able to specify a full list of attribute names upfront, to build the attribute table at compile time.
-	// TODO: We should be able to augment a static attribute table with new attributes at execution time, which will allow other types like regex.
-	if (Settings->InstanceDataPackerParameters && !Settings->InstanceDataPackerParameters->GetAttributeNames(/*OutNames=*/nullptr))
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, LOCTEXT("InvalidInstancePacker", "Selected instance packer does not support GPU execution."));
-		return false;
-	}
-
-	return true;
 }
 
 bool UPCGStaticMeshSpawnerKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
@@ -109,8 +54,10 @@ bool UPCGStaticMeshSpawnerKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 
 	// Add output attribute (selected mesh).
 	{
+		const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(Settings);
+
 		// Create unique value keys for the output string.
-		if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(Settings->MeshSelectorParameters))
+		if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(SMSettings->MeshSelectorParameters))
 		{
 			TArray<int32> UniqueStringKeys;
 
@@ -125,9 +72,9 @@ bool UPCGStaticMeshSpawnerKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 				}
 			}
 
-			PinDesc.AddAttributeToAllData(FPCGKernelAttributeKey(Settings->OutAttributeName, EPCGKernelAttributeType::StringKey), InBinding, &UniqueStringKeys);
+			PinDesc.AddAttributeToAllData(FPCGKernelAttributeKey(SMSettings->OutAttributeName, EPCGKernelAttributeType::StringKey), InBinding, &UniqueStringKeys);
 		}
-		else if (UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(Settings->MeshSelectorParameters))
+		else if (UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(SMSettings->MeshSelectorParameters))
 		{
 			// By-attribute selection - pass on strings from input attribute.
 			if (SelectorByAttribute->AttributeName != NAME_None)
@@ -147,13 +94,13 @@ bool UPCGStaticMeshSpawnerKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 						}
 					}
 
-					DataDesc.AddAttribute(FPCGKernelAttributeKey(Settings->OutAttributeName, EPCGKernelAttributeType::StringKey), InBinding, &StringKeys);
+					DataDesc.AddAttribute(FPCGKernelAttributeKey(SMSettings->OutAttributeName, EPCGKernelAttributeType::StringKey), InBinding, &StringKeys);
 				}
 			}
 		}
-		else if (Settings->MeshSelectorParameters)
+		else if (SMSettings->MeshSelectorParameters)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Mesh selector not supported by GPU Static Mesh Spawner: %s"), *Settings->MeshSelectorParameters->GetName());
+			UE_LOG(LogPCG, Error, TEXT("Mesh selector not supported by GPU Static Mesh Spawner: %s"), *SMSettings->MeshSelectorParameters->GetName());
 		}
 	}
 
@@ -199,7 +146,8 @@ void UPCGStaticMeshSpawnerKernel::CreateAdditionalOutputDataInterfaces(FPCGGPUCo
 
 void UPCGStaticMeshSpawnerKernel::AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const
 {
-	if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(Settings->MeshSelectorParameters))
+	const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(Settings);
+	if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(SMSettings->MeshSelectorParameters))
 	{
 		for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
 		{
@@ -211,7 +159,8 @@ void UPCGStaticMeshSpawnerKernel::AddStaticCreatedStrings(TArray<FString>& InOut
 void UPCGStaticMeshSpawnerKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
 {
 	// Register the attribute this node creates.
-	OutKeys.AddUnique(FPCGKernelAttributeKey(Settings->OutAttributeName, EPCGKernelAttributeType::StringKey));
+	const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(Settings);
+	OutKeys.AddUnique(FPCGKernelAttributeKey(SMSettings->OutAttributeName, EPCGKernelAttributeType::StringKey));
 }
 
 void UPCGStaticMeshSpawnerKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) const
@@ -224,5 +173,60 @@ void UPCGStaticMeshSpawnerKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& Ou
 {
 	OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
 }
+
+#if WITH_EDITOR
+bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshSpawnerKernel::PerformStaticValidation);
+
+	if (!Super::PerformStaticValidation())
+	{
+		return false;
+	}
+
+	const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(Settings);
+
+	if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(SMSettings->MeshSelectorParameters))
+	{
+		if (SelectorWeighted->MeshEntries.IsEmpty())
+		{
+#if PCG_KERNEL_LOGGING_ENABLED
+			StaticLogEntries.Emplace(PCGStaticMeshSpawnerKernel::NoMeshEntriesFormat, EPCGKernelLogVerbosity::Error);
+#endif
+			return false;
+		}
+
+		for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
+		{
+			if (Entry.Descriptor.StaticMesh.IsNull())
+			{
+#if PCG_KERNEL_LOGGING_ENABLED
+				StaticLogEntries.Emplace(LOCTEXT("UnassignedMesh", "Unassigned mesh."), EPCGKernelLogVerbosity::Error);
+#endif
+				return false;
+			}
+		}
+	}
+	else if (!SMSettings->MeshSelectorParameters || !SMSettings->MeshSelectorParameters->IsA<UPCGMeshSelectorByAttribute>())
+	{
+#if PCG_KERNEL_LOGGING_ENABLED
+		StaticLogEntries.Emplace(LOCTEXT("InvalidMeshSelector", "Currently GPU Static Mesh Spawner nodes must use PCGMeshSelectorWeighted or UPCGMeshSelectorByAttribute as the mesh selector type."), EPCGKernelLogVerbosity::Error);
+#endif
+		return false;
+	}
+
+	// Currently instance packers must be able to specify a full list of attribute names upfront, to build the attribute table at compile time.
+	// TODO: We should be able to augment a static attribute table with new attributes at execution time, which will allow other types like regex.
+	if (SMSettings->InstanceDataPackerParameters && !SMSettings->InstanceDataPackerParameters->GetAttributeNames(/*OutNames=*/nullptr))
+	{
+#if PCG_KERNEL_LOGGING_ENABLED
+		StaticLogEntries.Emplace(LOCTEXT("InvalidInstancePacker", "Selected instance packer does not support GPU execution."), EPCGKernelLogVerbosity::Error);
+#endif
+		return false;
+	}
+	
+	return true;
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

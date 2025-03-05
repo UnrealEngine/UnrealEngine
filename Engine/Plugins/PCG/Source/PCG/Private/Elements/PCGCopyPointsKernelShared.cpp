@@ -10,13 +10,16 @@
 
 #define LOCTEXT_NAMESPACE "PCGCopyPointsKernel"
 
-bool PCGCopyPointsKernel::IsKernelValid(const UPCGComputeKernel* InKernel, const UPCGCopyPointsSettings* InCopyPointSettings, const FPCGComputeGraphContext* InContext, bool bQuiet)
+bool PCGCopyPointsKernel::IsKernelValid(const UPCGComputeKernel* InKernel, const UPCGCopyPointsSettings* InCopyPointSettings, const FPCGComputeGraphContext* InContext)
 {
+	check(InCopyPointSettings);
+	check(InContext);
+
 	if (InCopyPointSettings->bMatchBasedOnAttribute)
 	{
 		if (const UPCGDataBinding* DataBinding = InContext->DataBinding.Get(); ensure(DataBinding))
 		{
-			auto ValidateAttributeExists = [InContext, DataBinding, InKernel, InCopyPointSettings, bQuiet](FName InputPin) -> bool
+			auto ValidateAttributeExists = [InContext, DataBinding, InKernel, InCopyPointSettings](FName InputPin) -> bool
 			{
 				FPCGDataCollectionDesc PinDataDesc;
 				ensure(DataBinding->GetKernelPinDataDesc_GameThread(InKernel, InputPin, /*bIsInputPin=*/true, PinDataDesc));
@@ -30,7 +33,7 @@ bool PCGCopyPointsKernel::IsKernelValid(const UPCGComputeKernel* InKernel, const
 				{
 					if (!DataDesc.ContainsAttribute(MatchAttributeName, MatchAttributeType))
 					{
-						PCG_KERNEL_VALIDATION_ERR(InContext, InCopyPointSettings, bQuiet, FText::Format(
+						PCG_KERNEL_VALIDATION_ERR(InContext, InCopyPointSettings, FText::Format(
 							LOCTEXT("MatchAttributeMissing", "Match attribute '{0}' not found, this attribute must be present on all input data, and be of type Integer."),
 							FText::FromName(MatchAttributeName)));
 

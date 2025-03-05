@@ -560,39 +560,6 @@ EPCGDataType UPCGSettings::GetTypeUnionOfIncidentEdges(const FName& PinLabel) co
 	return Result;
 }
 
-bool UPCGSettings::AreInputEdgesValid(FPCGContext* InContext, bool bQuiet) const
-{
-	bool bAllEdgesValid = true;
-
-	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
-	{
-		for (const UPCGPin* InputPin : Node->GetInputPins())
-		{
-			if (!InputPin)
-			{
-				continue;
-			}
-
-			for (const UPCGEdge* InputEdge : InputPin->Edges)
-			{
-				const UPCGPin* UpstreamPin = InputEdge ? InputEdge->GetOtherPin(InputPin) : nullptr;
-				if (UpstreamPin && InputPin->GetRequiredTypeConversion(UpstreamPin) != EPCGTypeConversion::NoConversionRequired)
-				{
-					PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, FText::Format(
-						LOCTEXT("InvalidInputPinEdge", "Unsupported connected upstream pin '{0}' on node '{1}' with type {2}. Recreate the edge to add required conversion nodes."),
-						FText::FromName(UpstreamPin->Properties.Label),
-						Node->GetNodeTitle(EPCGNodeTitleType::ListView),
-						StaticEnum<EPCGDataType>() ? StaticEnum<EPCGDataType>()->GetDisplayNameTextByValue(static_cast<int64>(UpstreamPin->Properties.AllowedTypes)) : FText::FromString(TEXT("MISSING"))));
-
-					bAllEdgesValid = false;
-				}
-			}
-		}
-	}
-
-	return bAllEdgesValid;
-}
-
 TArray<FPCGPinProperties> UPCGSettings::AllOutputPinProperties() const
 {
 	return OutputPinProperties();

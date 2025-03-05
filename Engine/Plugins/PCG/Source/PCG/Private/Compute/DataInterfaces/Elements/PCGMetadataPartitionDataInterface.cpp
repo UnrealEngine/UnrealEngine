@@ -105,7 +105,8 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		return false;
 	}
 
-	const UPCGMetadataPartitionSettings* Settings = Cast<UPCGMetadataPartitionKernel>(Kernel)->Settings;
+	check(Kernel);
+	const UPCGMetadataPartitionSettings* Settings = Cast<UPCGMetadataPartitionSettings>(Kernel->GetSettings());
 	check(Settings);
 
 	if (ensure(Settings->PartitionAttributeSelectors.Num() == 1 && Settings->PartitionAttributeSelectors[0].IsBasicAttribute()))

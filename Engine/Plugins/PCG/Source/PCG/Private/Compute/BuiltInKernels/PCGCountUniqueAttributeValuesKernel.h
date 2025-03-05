@@ -18,9 +18,11 @@ class UPCGCountUniqueAttributeValuesKernel : public UPCGComputeKernel
 	GENERATED_BODY()
 
 public:
-	virtual void Initialize(FName InAttributeName, bool bLogDescriptions);
+#if WITH_EDITOR
+	virtual void Initialize(const UPCGSettings* InSettings, bool bLogDescriptions) override;
+#endif
 
-	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const override;
+	virtual bool IsKernelValid(FPCGContext* InContext) const override;
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
 	virtual bool DoesOutputPinRequireZeroInitialization(FName InOutputPinLabel) const override;

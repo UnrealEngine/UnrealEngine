@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ComputeFramework/ComputeKernel.h"
+#include "Compute/PCGComputeCommon.h"
 
 #include "ComputeFramework/ComputeGraph.h"
 #include "UObject/ObjectKey.h"
@@ -19,23 +20,53 @@ struct FPCGKernelAttributeKey;
 struct FPCGPinProperties;
 struct FPCGPinPropertiesGPU;
 
+UENUM()
+enum class EPCGKernelLogVerbosity
+{
+	Verbose,
+	Warning,
+	Error
+};
+
+USTRUCT()
+struct FPCGKernelLogEntry
+{
+	GENERATED_BODY()
+
+	FPCGKernelLogEntry() = default;
+
+	explicit FPCGKernelLogEntry(const FText& InMessage, EPCGKernelLogVerbosity InVerbosity)
+		: Message(InMessage)
+		, Verbosity(InVerbosity)
+	{}
+
+	UPROPERTY()
+	FText Message;
+
+	UPROPERTY()
+	EPCGKernelLogVerbosity Verbosity = EPCGKernelLogVerbosity::Verbose;
+};
+
 UCLASS(Abstract)
 class UPCGComputeKernel : public UComputeKernel
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(bool bLogDescriptions);
+#if WITH_EDITOR
+	/** Initialize kernel. Editor only as shader compilation only available in editor. */
+	virtual void Initialize(const UPCGSettings* InSettings, bool bLogDescriptions);
+#endif
 
 	/** Get/set index of kernel in kernels array on owning compute graph. */
 	int32 GetKernelIndex() const { return KernelIndex; }
 	void SetKernelIndex(int32 InKernelIndex) { KernelIndex = InKernelIndex; }
 
 	/** Gets settings for node associated with this kernel, if any. */
-	virtual const UPCGSettings* GetSettings() const { return nullptr; }
+	virtual const UPCGSettings* GetSettings() const { return Settings; }
 
-	/** Performs validation and returns true if this node is suitable for deployment to the GPU. */
-	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const { return true; }
+	/** Performs data validation and returns true if this node is suitable for deployment to the GPU. */
+	virtual bool IsKernelValid(FPCGContext* InContext) const;
 
 #if WITH_EDITOR
 	/** Produces the node specific portion of kernel shader source text, including the main entry point. */
@@ -87,13 +118,22 @@ public:
 	/** Helper to compute data descriptions when data is entirely determined by pin properties. */
 	void ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutPinDesc) const;
 
-	/** Do any validation of the PCG node. Returns true if node is valid and GPU execution can proceed. */
-	bool ValidatePCGNode(FPCGContext* InContext, bool bQuiet, const UPCGSettings* InSettings) const;
-
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const {}
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const {}
 
 	virtual bool GetLogDataDescriptions() const { return bLogDataDescriptions; }
+
+protected:
+#if WITH_EDITOR
+	/** Performs validation on compile time information (e.g. Node, Settings, etc.). Caches validation errors/warnings. */
+	virtual bool PerformStaticValidation();
+
+	/** Do any validation of the PCG node. Returns true if node is valid and GPU execution can proceed. */
+	bool ValidatePCGNode(TArray<FPCGKernelLogEntry>& OutLogEntries) const;
+
+	/** Validate input edges, for example checking connected pin types are compatible. */
+	bool AreInputEdgesValid(TArray<FPCGKernelLogEntry>& OutLogEntries) const;
+#endif
 
 protected:
 	/** Index into kernels array on owning compute graph. */
@@ -101,5 +141,19 @@ protected:
 	int32 KernelIndex = INDEX_NONE;
 
 	UPROPERTY()
+	TObjectPtr<const UPCGSettings> Settings;
+
+	UPROPERTY()
 	bool bLogDataDescriptions = false;
+
+	UPROPERTY()
+	bool bInitialized = false;
+
+	UPROPERTY()
+	bool bHasStaticValidationErrors = false;
+
+	// @todo_pcg: These are a bit of a hack to avoid supporting static/compilation logging in PCGNodeVisualLogs.h
+	/** Log entries created and cached on initialization. Are logged during IsKernelValid(), unless PCG_KERNEL_LOGGING_ENABLED is false. */
+	UPROPERTY()
+	TArray<FPCGKernelLogEntry> StaticLogEntries;
 };

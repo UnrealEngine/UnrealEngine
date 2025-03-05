@@ -2,7 +2,10 @@
 
 #include "Compute/PCGComputeKernel.h"
 
+#include "PCGContext.h"
+#include "PCGEdge.h"
 #include "PCGModule.h"
+#include "PCGNode.h"
 #include "PCGSettings.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
@@ -20,9 +23,40 @@ namespace PCGComputeKernel
 		TEXT("Enables warnings when parameters are overidden on GPU nodes."));
 }
 
-void UPCGComputeKernel::Initialize(bool bLogDescriptions)
+#if WITH_EDITOR
+void UPCGComputeKernel::Initialize(const UPCGSettings* InSettings, bool bLogDescriptions)
 {
+	Settings = InSettings;
 	bLogDataDescriptions = bLogDescriptions;
+	bInitialized = true;
+
+	bHasStaticValidationErrors = !PerformStaticValidation();
+}
+#endif
+
+bool UPCGComputeKernel::IsKernelValid(FPCGContext* InContext) const
+{
+	if (!bInitialized)
+	{
+		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, LOCTEXT("UninitializeKernel", "Kernel was not initialized during compilation. Make sure to call Initialize() when creating your kernels."));
+		return false;
+	}
+
+#if PCG_KERNEL_LOGGING_ENABLED
+	for (const FPCGKernelLogEntry& StaticLogEntry : StaticLogEntries)
+	{
+		if (StaticLogEntry.Verbosity == EPCGKernelLogVerbosity::Error)
+		{
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, StaticLogEntry.Message);
+		}
+		else
+		{
+			PCG_KERNEL_VALIDATION_WARN(InContext, Settings, StaticLogEntry.Message);
+		}
+	}
+#endif
+
+	return !bHasStaticValidationErrors;
 }
 
 void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutPinDesc) const
@@ -261,30 +295,76 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 	}
 }
 
-bool UPCGComputeKernel::ValidatePCGNode(FPCGContext* InContext, bool bQuiet, const UPCGSettings* InSettings) const
+#if WITH_EDITOR
+bool UPCGComputeKernel::PerformStaticValidation()
 {
-	check(InSettings);
+	return ValidatePCGNode(StaticLogEntries);
+}
 
-	if (PCGComputeKernel::CVarWarnOnOverridePinUsage.GetValueOnAnyThread() && !bQuiet)
+bool UPCGComputeKernel::ValidatePCGNode(TArray<FPCGKernelLogEntry>& OutLogEntries) const
+{
+	if (!Settings)
 	{
-		for (const FPCGSettingsOverridableParam& Param : InSettings->OverridableParams())
+		return true;
+	}
+
+	if (PCGComputeKernel::CVarWarnOnOverridePinUsage.GetValueOnAnyThread())
+	{
+		for (const FPCGSettingsOverridableParam& Param : Settings->OverridableParams())
 		{
 			if (ensure(!Param.PropertiesNames.IsEmpty()))
 			{
 				const FName PropertyName = Param.PropertiesNames[0];
 
-				if (InSettings->IsPropertyOverriddenByPin(PropertyName))
+				if (Settings->IsPropertyOverriddenByPin(PropertyName))
 				{
-					PCG_KERNEL_VALIDATION_WARN(InContext, InSettings, bQuiet, FText::Format(
-						LOCTEXT("ParamOverrideGPU", "Tried to override pin '{0}', but overrides are not supported on GPU nodes."),
-						FText::FromName(PropertyName)));
+#if PCG_KERNEL_LOGGING_ENABLED
+					OutLogEntries.Emplace(FText::Format(LOCTEXT("ParamOverrideGPU", "Tried to override pin '{0}', but overrides are not supported on GPU nodes."), FText::FromName(PropertyName)), EPCGKernelLogVerbosity::Warning);
+#endif
 				}
 			}
 		}
 	}
 
 	// Validate types of incident edges to make sure we catch invalid cases like Spatial -> Point.
-	return InSettings->AreInputEdgesValid(InContext, bQuiet);
+	return AreInputEdgesValid(OutLogEntries);
 }
+
+bool UPCGComputeKernel::AreInputEdgesValid(TArray<FPCGKernelLogEntry>& OutLogEntries) const
+{
+	bool bAllEdgesValid = true;
+
+	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
+	{
+		for (const UPCGPin* InputPin : Node->GetInputPins())
+		{
+			if (!InputPin)
+			{
+				continue;
+			}
+
+			for (const UPCGEdge* InputEdge : InputPin->Edges)
+			{
+				const UPCGPin* UpstreamPin = InputEdge ? InputEdge->GetOtherPin(InputPin) : nullptr;
+				if (UpstreamPin && InputPin->GetRequiredTypeConversion(UpstreamPin) != EPCGTypeConversion::NoConversionRequired)
+				{
+#if PCG_KERNEL_LOGGING_ENABLED
+					OutLogEntries.Emplace(FText::Format(
+						LOCTEXT("InvalidInputPinEdge", "Unsupported connected upstream pin '{0}' on node '{1}' with type {2}. Recreate the edge to add required conversion nodes."),
+						FText::FromName(UpstreamPin->Properties.Label),
+						Node->GetNodeTitle(EPCGNodeTitleType::ListView),
+						StaticEnum<EPCGDataType>() ? StaticEnum<EPCGDataType>()->GetDisplayNameTextByValue(static_cast<int64>(UpstreamPin->Properties.AllowedTypes)) : FText::FromString(TEXT("MISSING"))),
+						EPCGKernelLogVerbosity::Error);
+#endif
+
+					bAllEdgesValid = false;
+				}
+			}
+		}
+	}
+
+	return bAllEdgesValid;
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

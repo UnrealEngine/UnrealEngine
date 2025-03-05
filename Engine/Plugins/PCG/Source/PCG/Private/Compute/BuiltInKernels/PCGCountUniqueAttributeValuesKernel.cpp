@@ -5,12 +5,14 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGModule.h"
+#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/DataInterfaces/BuiltInKernels/PCGCountUniqueAttributeValuesDataInterface.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
+#include "Elements/PCGStaticMeshSpawner.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
+#include "MeshSelectors/PCGMeshSelectorByAttribute.h"
 
 #include "ShaderCompilerCore.h"
 
@@ -18,18 +20,22 @@
 
 #define LOCTEXT_NAMESPACE "PCGCountUniqueAttributeValuesKernel"
 
-void UPCGCountUniqueAttributeValuesKernel::Initialize(FName InAttributeName, bool bLogDescriptions)
+#if WITH_EDITOR
+void UPCGCountUniqueAttributeValuesKernel::Initialize(const UPCGSettings* InSettings, bool bLogDescriptions)
 {
-	Super::Initialize(bLogDescriptions);
+	Super::Initialize(InSettings, bLogDescriptions);
 
-	AttributeName = InAttributeName;
+	const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(InSettings);
+	const UPCGMeshSelectorByAttribute* Selector = CastChecked<UPCGMeshSelectorByAttribute>(SMSettings->MeshSelectorParameters);
+	AttributeName = Selector->AttributeName;
 }
+#endif
 
-bool UPCGCountUniqueAttributeValuesKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
+bool UPCGCountUniqueAttributeValuesKernel::IsKernelValid(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCountUniqueAttributeValuesKernel::IsKernelValid);
 
-	if (!Super::IsKernelValid(InContext, bQuiet))
+	if (!Super::IsKernelValid(InContext))
 	{
 		return false;
 	}
@@ -53,7 +59,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelValid(FPCGContext* InContext,
 		{
 			if (!InputDataDesc.DataDescs.IsEmpty())
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, /*Settings=*/nullptr, bQuiet, FText::Format(
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
 					LOCTEXT("AttributeMissing", "Count attribute '{0}' not found, this attribute must be present on all input data, and be of type String Key."),
 					FText::FromName(AttributeName)));
 			}
@@ -63,7 +69,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelValid(FPCGContext* InContext,
 
 		if (bConflictingTypesFound)
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, /*Settings=*/nullptr, bQuiet, FText::Format(
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
 				LOCTEXT("AttributeHasMultipleTypes", "Count attribute '{0}' found with multiple types in input data, all attributes must be of type String Key."),
 				FText::FromName(AttributeName)));
 
@@ -73,7 +79,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelValid(FPCGContext* InContext,
 		if (AttributeDesc.Type != EPCGKernelAttributeType::StringKey)
 		{
 			// Attribute value counting only currently supported for attributes of type StringKey.
-			PCG_KERNEL_VALIDATION_ERR(Context, /*Settings=*/nullptr, bQuiet, FText::Format(
+			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(
 				LOCTEXT("AttributeTypeInvalid", "Cannot count values for attribute '{0}', only attributes of type String Key are currently supported."),
 				FText::FromName(AttributeName)));
 

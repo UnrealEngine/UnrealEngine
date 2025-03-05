@@ -45,14 +45,58 @@ namespace PCGCustomHLSLKernel
 }
 
 #if WITH_EDITOR
-void UPCGCustomHLSLKernel::Initialize(const UPCGCustomHLSLSettings* InSettings, bool bLogDescriptions)
+void UPCGCustomHLSLKernel::Initialize(const UPCGSettings* InSettings, bool bLogDescriptions)
 {
-	Super::Initialize(bLogDescriptions);
-
-	check(InSettings);
-	Settings = InSettings;
+	Super::Initialize(InSettings, bLogDescriptions);
 
 	InitEntryPoint();
+
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+
+	FRegexMatcher FunctionsModuleMatcher(FRegexPattern(PCGHLSLElement::AttributeFunctionPattern), CustomHLSLSettings->ShaderFunctions);
+
+	auto ParseAttributeFunctions = [](const FString& SourceToParse, TArray<FPCGParsedAttributeFunction>& OutParsedAttributeFunctions)
+	{
+		const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
+		check(AttributeTypeEnum);
+
+		FRegexMatcher ModuleMatcher(FRegexPattern(PCGHLSLElement::AttributeFunctionPattern), SourceToParse);
+
+		while (ModuleMatcher.FindNext())
+		{
+			const int64 AttributeType = AttributeTypeEnum->GetValueByNameString(ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeTypeCaptureGroup));
+
+			OutParsedAttributeFunctions.Emplace(
+				ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributePinCaptureGroup),
+				ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeFunctionCaptureGroup),
+				AttributeType,
+				ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeNameCaptureGroup),
+				ModuleMatcher.GetMatchBeginning());
+		}
+	};
+
+	ParseAttributeFunctions(CustomHLSLSettings->ShaderSource, SourceParsedAttributeFunctions);
+	ParseAttributeFunctions(CustomHLSLSettings->ShaderFunctions, FunctionsParsedAttributeFunctions);
+
+	auto ParseCopyElementFunctions = [](const FString& SourceToParse, TArray<FPCGParsedCopyElementFunction>& OutParsedCopyElementFunctions)
+	{
+		/** Regex for parsing usages of CopyElementFrom function. */
+		constexpr TCHAR CopyElementPattern[] = { TEXT(/*TargetPin*/"([a-zA-Z0-9]+)" "_CopyElementFrom_" /*SourcePin*/"([a-zA-Z0-9]+)\\s*\\(") };
+		constexpr int CopyElementTargetPinCaptureGroup = 1;
+		constexpr int CopyElementSourcePinCaptureGroup = 2;
+
+		FRegexMatcher ModuleMatcher(FRegexPattern(CopyElementPattern), SourceToParse);
+
+		while (ModuleMatcher.FindNext())
+		{
+			OutParsedCopyElementFunctions.Emplace(
+				ModuleMatcher.GetCaptureGroup(CopyElementSourcePinCaptureGroup),
+				ModuleMatcher.GetCaptureGroup(CopyElementTargetPinCaptureGroup));
+		}
+	};
+
+	ParseCopyElementFunctions(CustomHLSLSettings->ShaderSource, SourceParsedCopyElementFunctions);
+	ParseCopyElementFunctions(CustomHLSLSettings->ShaderFunctions, FunctionsParsedCopyElementFunctions);
 }
 #endif // WITH_EDITOR
 
@@ -61,270 +105,13 @@ const UPCGSettings* UPCGCustomHLSLKernel::GetSettings() const
 	return Settings;
 }
 
-bool UPCGCustomHLSLKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
+bool UPCGCustomHLSLKernel::IsKernelValid(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::IsKernelValid);
 
-	if (!Super::IsKernelValid(InContext, bQuiet) || !ensure(Settings))
+	if (!Super::IsKernelValid(InContext))
 	{
 		return false;
-	}
-
-	if (!ValidatePCGNode(InContext, bQuiet, Cast<UPCGSettings>(Settings)))
-	{
-		return false;
-	}
-
-	if (Settings->OutputPins.IsEmpty())
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, LOCTEXT("NoOutputs", "Custom HLSL nodes must have at least one output."));
-		return false;
-	}
-
-	auto CheckPinLabel = [Settings=Settings, InContext, bQuiet](FName PinLabel)
-	{
-		if (PinLabel == NAME_None)
-		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, LOCTEXT("InvalidPinLabelNone", "Pin label 'None' is not a valid pin label."));
-			return false;
-		}
-
-		bool bFoundPinLabel = false;
-
-		auto IsAlreadyFound = [Settings, InContext, bQuiet, PinLabel, &bFoundPinLabel](const FPCGPinProperties PinProps)
-		{
-			if (PinProps.Label == PinLabel)
-			{
-				if (bFoundPinLabel)
-				{
-					PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(LOCTEXT("DuplicatedPinLabels", "Duplicate pin label '{0}', all labels must be unique."), FText::FromName(PinLabel)));
-					return true;
-				}
-
-				bFoundPinLabel = true;
-			}
-
-			return false;
-		};
-
-		for (const FPCGPinProperties& PinProps : Settings->InputPins)
-		{
-			if (IsAlreadyFound(PinProps))
-			{
-				return false;
-			}
-		}
-
-		for (const FPCGPinProperties& PinProps : Settings->OutputPins)
-		{
-			if (IsAlreadyFound(PinProps))
-			{
-				return false;
-			}
-		}
-
-		return true;
-	};
-
-	// Validate input pins
-	bool bIsFirstInputPin = true;
-	for (const FPCGPinProperties& Properties : Settings->InputPins)
-	{
-		if (!CheckPinLabel(Properties.Label))
-		{
-			return false;
-		}
-
-		if (bIsFirstInputPin && Settings->KernelType == EPCGKernelType::PointProcessor)
-		{
-			if (Properties.AllowedTypes != EPCGDataType::Point)
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
-					LOCTEXT("InvalidNonPointPrimaryInput", "'Point Processor' nodes require primary input pin to be of type 'Point', but found '{0}'."),
-					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))));
-
-				return false;
-			}
-		}
-
-		if (!PCGComputeHelpers::IsTypeAllowedAsInput(Properties.AllowedTypes))
-		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
-				LOCTEXT("InvalidInputType", "Unsupported input type '{0}', found on pin '{1}'."),
-				FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes)),
-				FText::FromName(Properties.Label)));
-
-			return false;
-		}
-
-		bIsFirstInputPin = false;
-	}
-
-	// Validate output pins
-	bool bIsFirstOutputPin = true;
-	for (const FPCGPinPropertiesGPU& Properties : Settings->OutputPins)
-	{
-		if (!CheckPinLabel(Properties.Label))
-		{
-			return false;
-		}
-
-		const bool bPinIsDefinedByKernel = bIsFirstOutputPin && (Settings->KernelType == EPCGKernelType::PointGenerator || Settings->KernelType == EPCGKernelType::PointProcessor);
-
-		if (bPinIsDefinedByKernel)
-		{
-			if (Properties.AllowedTypes != EPCGDataType::Point)
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
-					LOCTEXT("InvalidNonPointPrimaryOutput", "'Point Processor' and 'Point Generator' nodes require primary output pin to be of type 'Point', but found '{0}'."),
-					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))));
-
-				return false;
-			}
-		}
-
-		if (!PCGComputeHelpers::IsTypeAllowedAsOutput(Properties.AllowedTypes))
-		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
-				LOCTEXT("InvalidOutputType", "Unsupported output type '{0}', found on pin '{1}'."),
-				FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes)),
-				FText::FromName(Properties.Label)));
-
-			return false;
-		}
-
-		if (!bPinIsDefinedByKernel)
-		{
-			const FPCGPinPropertiesGPUStruct& Props = Properties.PropertiesGPU;
-
-			if (Props.InitializationMode == EPCGPinInitMode::FromInputPins)
-			{
-				if (Props.PinsToInititalizeFrom.IsEmpty())
-				{
-					PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
-						LOCTEXT("InitFromEmptyPins", "Output pin '{0}' tried to initialize from input pins, but no pins were specified."),
-						FText::FromName(Properties.Label)));
-
-					return false;
-				}
-
-				for (const FName InitPinName : Props.PinsToInititalizeFrom)
-				{
-					const FPCGPinProperties* InitPinProps = Settings->InputPins.FindByPredicate([InitPinName](const FPCGPinProperties& InPinProps)
-					{
-						return InPinProps.Label == InitPinName;
-					});
-
-					if (!InitPinProps)
-					{
-						PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
-							LOCTEXT("InitFromNonExistentPin", "Output pin '{0}' tried to initialize from non-existent input pin '{1}'."),
-							FText::FromName(Properties.Label),
-							FText::FromName(InitPinName)));
-
-						return false;
-					}
-
-					if (!PCGComputeHelpers::IsTypeAllowedInDataCollection(InitPinProps->AllowedTypes))
-					{
-						PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
-							LOCTEXT("InitFromInvalidPinType", "Output pin '{0}' tried to initialize from input pin '{1}', but pin '{1}' has an invalid type."),
-							FText::FromName(Properties.Label),
-							FText::FromName(InitPinName)));
-
-						return false;
-					}
-				}
-
-				// TODO: Could do validation on data multiplicity for Pairwise, checking that data counts are 1 or N, but maybe that should be a runtime error instead.
-			}
-
-			const bool bUsingFixedDataCount = Props.InitializationMode == EPCGPinInitMode::Custom || Props.DataCountMode == EPCGDataCountMode::Fixed;
-
-			if (bUsingFixedDataCount)
-			{
-				if (Props.DataCount < 1)
-				{
-					PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
-						LOCTEXT("InvalidDataCount", "Invalid fixed data count {0} on output pin '{1}'. Must be greater than 0."),
-						FText::AsNumber(Props.DataCount),
-						FText::FromName(Properties.Label)));
-
-					return false;
-				}
-
-			}
-
-			const bool bUsingFixedElemCount = Props.InitializationMode == EPCGPinInitMode::Custom || Props.ElementCountMode == EPCGElementCountMode::Fixed;
-
-			if (bUsingFixedElemCount)
-			{
-				if (Props.ElementCount < 1)
-				{
-					PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
-						LOCTEXT("InvalidElementCount", "Invalid fixed element count {0} on output pin '{1}'. Must be greater than 0."),
-						FText::AsNumber(Props.ElementCount),
-						FText::FromName(Properties.Label)));
-
-					return false;
-				}
-			}
-
-			if (Props.ElementCountMultiplier < 1)
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
-					LOCTEXT("InvalidElementCountMultiplier", "Invalid element count multiplier {0} on output pin '{1}'. Must be greater than 0."),
-					FText::AsNumber(Props.ElementCountMultiplier),
-					FText::FromName(Properties.Label)));
-
-				return false;
-			}
-		}
-
-		bIsFirstOutputPin = false;
-	}
-
-	if (Settings->KernelType == EPCGKernelType::Custom && Settings->DispatchThreadCount == EPCGDispatchThreadCount::FromProductOfInputPins)
-	{
-		if (Settings->ThreadCountInputPinLabels.IsEmpty())
-		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, LOCTEXT("MissingThreadCountPins", "Dispatch thread count is based on input pins but no labels have been set in Input Pins array."));
-			return false;
-		}
-
-		for (const FName& Label : Settings->ThreadCountInputPinLabels)
-		{
-			if (!Settings->InputPins.FindByPredicate([Label](const FPCGPinProperties& InProps) { return InProps.Label == Label; }))
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(LOCTEXT("MissingThreadCountPin", "Invalid pin specified in Input Pins array: '{0}'."), FText::FromName(Label)));
-				return false;
-			}
-		}
-	}
-
-	if (IsThreadCountMultiplierInUse())
-	{
-		if (Settings->ThreadCountMultiplier < 1)
-		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(LOCTEXT("InvalidThreadCountMultiplier", "Thread Count Multiplier has invalid value ({0}). Must be greater than 0."), Settings->ThreadCountMultiplier));
-			return false;
-		}
-	}
-
-	// Validate attributes
-	for (const FPCGKernelAttributeKey& AttributeKey : Settings->KernelAttributeKeys)
-	{
-		if (AttributeKey.Type == EPCGKernelAttributeType::Invalid)
-		{
-			const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
-			check(AttributeTypeEnum);
-
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
-				LOCTEXT("InvalidAttributeTypeNone", "Attribute '{0}' has invalid GPU attribute type '{1}', check the 'Attributes to Create' array on your pins."),
-				FText::FromName(AttributeKey.Name),
-				FText::FromString(AttributeTypeEnum->GetNameStringByValue(static_cast<int64>(AttributeKey.Type)))));
-			return false;
-		}
 	}
 
 	if (InContext)
@@ -339,25 +126,7 @@ bool UPCGCustomHLSLKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) co
 		{
 			if (ErrorTextPtr)
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, *ErrorTextPtr);
-			}
-			return false;
-		}
-
-		if (!ProcessShaderSource(/*InOutSource=*/nullptr, ErrorTextPtr))
-		{
-			if (ErrorTextPtr)
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, *ErrorTextPtr);
-			}
-			return false;
-		}
-
-		if (!Settings->bMuteUnwrittenPinDataErrors && !AreAllOutputPinsWritten(ErrorTextPtr))
-		{
-			if (ErrorTextPtr)
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, *ErrorTextPtr);
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, *ErrorTextPtr);
 			}
 			return false;
 		}
@@ -370,20 +139,22 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 {
 	check(InGraph);
 	check(InBinding);
+	
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
 
 	FPCGDataCollectionDesc OutputDataDesc;
 
-	const FPCGPinPropertiesGPU* OutputPinProperties = Settings->OutputPins.FindByPredicate([InOutputPinLabel](const FPCGPinPropertiesGPU& InProps) {return InProps.Label == InOutputPinLabel; });
+	const FPCGPinPropertiesGPU* OutputPinProperties = CustomHLSLSettings->OutputPins.FindByPredicate([InOutputPinLabel](const FPCGPinPropertiesGPU& InProps) {return InProps.Label == InOutputPinLabel; });
 	if (!OutputPinProperties)
 	{
 		OutDataDesc = {};
 		return true;
 	}
 
-	const FName FirstOutputPinLabel = Settings->OutputPins[0].Label;
+	const FName FirstOutputPinLabel = CustomHLSLSettings->OutputPins[0].Label;
 
 	// The primary output pin follows any rules prescribed by kernel type.
-	if (InOutputPinLabel == FirstOutputPinLabel && Settings->KernelType == EPCGKernelType::PointProcessor)
+	if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::PointProcessor)
 	{
 		FPCGDataCollectionDesc InputDesc;
 
@@ -398,20 +169,20 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 
 		OutputDataDesc = MoveTemp(InputDesc);
 	}
-	else if (InOutputPinLabel == FirstOutputPinLabel && Settings->KernelType == EPCGKernelType::PointGenerator)
+	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
 	{
 		// Generators always produce a single point data with known point count.
-		OutputDataDesc.DataDescs.Emplace(EPCGDataType::Point, Settings->PointCount);
+		OutputDataDesc.DataDescs.Emplace(EPCGDataType::Point, CustomHLSLSettings->PointCount);
 	}
 	else if (ensure(OutputPinProperties))
 	{
-		ComputeDataDescFromPinProperties(*OutputPinProperties, MakeArrayView(Settings->InputPins), InBinding, OutputDataDesc);
+		ComputeDataDescFromPinProperties(*OutputPinProperties, MakeArrayView(CustomHLSLSettings->InputPins), InBinding, OutputDataDesc);
 	}
 
-	for (const FPCGKernelAttributeKey& AttributeKey : Settings->KernelAttributeKeys)
+	for (const FPCGKernelAttributeKey& AttributeKey : CustomHLSLSettings->KernelAttributeKeys)
 	{
 		// Add attributes that will be created for this pin on the GPU.
-		if (const TArray<TTuple<FPCGKernelAttributeKey, bool>>* Keys = Settings->PinToAttributeKeys.Find(InOutputPinLabel))
+		if (const TArray<TTuple<FPCGKernelAttributeKey, bool>>* Keys = CustomHLSLSettings->PinToAttributeKeys.Find(InOutputPinLabel))
 		{
 			const TTuple<FPCGKernelAttributeKey, bool>* Pair = Keys->FindByPredicate([AttributeKey](const TTuple<FPCGKernelAttributeKey, bool>& Pair) { return Pair.Key == AttributeKey; });
 			if (!Pair || !Pair->Value)
@@ -457,7 +228,7 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 		TArray<FPCGDataCollectionDesc> RelevantInputDataDescs;
 
 		// Collect descriptions of input data items that have string key attributes.
-		for(const FPCGPinProperties& PinProps : Settings->InputPins)
+		for(const FPCGPinProperties& PinProps : CustomHLSLSettings->InputPins)
 		{
 			FPCGDataCollectionDesc InputPinDesc;
 			ensure(InBinding->GetKernelPinDataDesc_GameThread(this, PinProps.Label, /*bIsInputPin=*/true, InputPinDesc));
@@ -550,104 +321,11 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 {
 	check(InComputeGraph);
 
-	const FIntVector GroupSize(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	FString Source = CustomHLSLSettings->ShaderSource;
+	FString Functions = TEXT("\n\n// User kernel functions\n") + CustomHLSLSettings->ShaderFunctions;
 
-	FString Source = Settings->ShaderSource;
-	FString Functions = TEXT("\n\n// User kernel functions\n") + Settings->ShaderFunctions;
-
-#if PLATFORM_WINDOWS
-	// Remove old-school stuff.
-	Source.ReplaceInline(TEXT("\r"), TEXT(""));
-	Functions.ReplaceInline(TEXT("\r"), TEXT(""));
-#endif
-
-	ProcessShaderSource(&Source);
-	ProcessShaderSource(&Functions);
-
-	// We inject attribute IDs directly into the source. This is most efficient and saves us passing them into the kernel. However
-	// the trade off is that a shader with a shared source will generate multiple variants if used in different compute graphs with
-	// different attribute IDs.
-	auto ReplaceAttributeNamesWithIds = [InComputeGraph](FString& InOutSource)
-	{
-		FRegexMatcher AttributeFunctionMatcher(FRegexPattern(PCGHLSLElement::AttributeFunctionPattern), InOutSource);
-		TArray<TTuple<int32, int32, int32>> Replacements;
-
-		const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
-		check(AttributeTypeEnum);
-
-		while (AttributeFunctionMatcher.FindNext())
-		{
-			const FString TypeStr = AttributeFunctionMatcher.GetCaptureGroup(PCGHLSLElement::AttributeTypeCaptureGroup);
-			const FString NameStr = AttributeFunctionMatcher.GetCaptureGroup(PCGHLSLElement::AttributeNameCaptureGroup);
-
-			const int64 AttrType = AttributeTypeEnum->GetValueByName(FName(*TypeStr));
-
-			if (!ensure(AttrType != INDEX_NONE))
-			{
-				break;
-			}
-
-			const FPCGKernelAttributeKey AttributeKey(FName(*NameStr), static_cast<EPCGKernelAttributeType>(AttrType));
-			const FString SourceDefinition = PCGCustomHLSLKernel::GetKernelAttributeKeyAsString(AttributeKey);
-
-			const int32 AttributeIndex = InComputeGraph->GetStaticAttributeTable().GetAttributeId(AttributeKey);
-			const int32 ReplaceStartIndex = InOutSource.Find(SourceDefinition, ESearchCase::CaseSensitive, ESearchDir::FromStart, AttributeFunctionMatcher.GetMatchBeginning());
-			const int32 ReplaceEndIndex = ReplaceStartIndex + SourceDefinition.Len();
-
-			Replacements.Emplace(AttributeIndex, ReplaceStartIndex, ReplaceEndIndex);
-		}
-
-		for (int I = Replacements.Num() - 1; I >= 0; --I)
-		{
-			const int32 AttributeIndex = Replacements[I].Get<0>();
-			const int32 ReplaceStartIndex = Replacements[I].Get<1>();
-			const int32 ReplaceEndIndex = Replacements[I].Get<2>();
-
-			InOutSource = InOutSource.Left(ReplaceStartIndex) + FString::FromInt(AttributeIndex) + InOutSource.RightChop(ReplaceEndIndex);
-		}
-	};
-
-	ReplaceAttributeNamesWithIds(Source);
-	ReplaceAttributeNamesWithIds(Functions);
-
-	// We inject data IDs directly into the source. They will get remapped to data indices using a label resolver data interface.
-	if (const FPCGPinDataLabels* PinToDataLabels = InComputeGraph->GetStaticDataLabelsTable().Find(KernelIndex))
-	{
-		for (const TPair<FName, FPCGDataLabels>& Pair : PinToDataLabels->PinToDataLabels)
-		{
-			const FName PinLabel = Pair.Key;
-			const TArray<FString>& DataLabels = Pair.Value.Labels;
-
-			for (int DataId = 0; DataId < DataLabels.Num(); ++DataId)
-			{
-				const FString& DataLabel = DataLabels[DataId];
-				const FString ReplacementStr = FString::Format(TEXT("{0}_GetDataIndexFromIdInternal(/*DataId=*/{1})"),
-					{
-						PCGComputeHelpers::GetDataLabelResolverName(PinLabel),
-						FString::FromInt(DataId)
-					});
-
-				// Matches against {PinName}_AnyFunction('{DataLabel}'...
-				// First capture group is the data label, so that we can find & replace it by index.
-				const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?('{1}')"), { *PinLabel.ToString(), DataLabel });
-
-				auto ReplaceDataLabels = [&Pattern, &ReplacementStr](FString& InOutSource)
-				{
-					FRegexMatcher ModuleMatcher(FRegexPattern(Pattern), InOutSource);
-					while (ModuleMatcher.FindNext())
-					{
-						const int32 DataLabelCharIndexStart = ModuleMatcher.GetCaptureGroupBeginning(1);
-						const int32 DataLabelCharIndexEnd = ModuleMatcher.GetCaptureGroupEnding(1);
-
-						InOutSource = InOutSource.Left(DataLabelCharIndexStart) + ReplacementStr + InOutSource.RightChop(DataLabelCharIndexEnd);
-					}
-				};
-
-				ReplaceDataLabels(Source);
-				ReplaceDataLabels(Functions);
-			}
-		}
-	}
+	ProcessShaderSource(InComputeGraph, Source, Functions);
 
 	FString ShaderPathName = GetPathName();
 	PCGCustomHLSLKernel::ConvertObjectPathToShaderFilePath(ShaderPathName);
@@ -667,6 +345,7 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 		Includes += TEXT("#include \"/Plugin/PCG/Private/PCGShaderUtilsInternal.ush\"\n");
 	}
 
+	const FIntVector GroupSize(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
 	const FString KernelFunc = FString::Printf(
 		TEXT("[numthreads(%d, %d, %d)]\nvoid %s(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)"),
 		GroupSize.X, GroupSize.Y, GroupSize.Z, *GetEntryPoint());
@@ -679,7 +358,7 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 	// Used to signal that a kernel has executed. Set the most significant bit in NumData.
 	FString SetAsExecuted = TEXT("    // Signal kernel executed by setting the most significant bit of NumData.\n");
 
-	for (const FPCGPinPropertiesGPU& PinProps : Settings->OutputPins)
+	for (const FPCGPinPropertiesGPU& PinProps : CustomHLSLSettings->OutputPins)
 	{
 		SetAsExecuted += FString::Format(TEXT("    if (all(GroupId == 0u) && GroupIndex == 0) {0}_SetAsExecutedInternal();\n"), { PinProps.Label.ToString() });
 	}
@@ -695,7 +374,7 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 				{ PinLabel.ToString() });
 		};
 
-	if (Settings->KernelType == EPCGKernelType::PointProcessor)
+	if (CustomHLSLSettings->KernelType == EPCGKernelType::PointProcessor)
 	{
 		const FPCGPinProperties* InputPin = GetFirstPointInputPin();
 		const FPCGPinPropertiesGPU* OutputPin = GetFirstPointOutputPin();
@@ -725,9 +404,9 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 				{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
 		}
 	}
-	else if (Settings->KernelType == EPCGKernelType::PointGenerator)
+	else if (CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
 	{
-		KernelSpecificPreamble += FString::Format(TEXT("    const uint NumPoints = {0};\n"), { Settings->PointCount });
+		KernelSpecificPreamble += FString::Format(TEXT("    const uint NumPoints = {0};\n"), { CustomHLSLSettings->PointCount });
 
 		if (const FPCGPinPropertiesGPU* OutputPin = GetFirstPointOutputPin())
 		{
@@ -782,14 +461,15 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 
 int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
 {
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
 	int ThreadCount = 0;
 
-	if (Settings->KernelType == EPCGKernelType::PointGenerator)
+	if (CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
 	{
 		// Point generator has fixed thread count.
-		ThreadCount = Settings->PointCount;
+		ThreadCount = CustomHLSLSettings->PointCount;
 	}
-	else if (Settings->KernelType == EPCGKernelType::PointProcessor)
+	else if (CustomHLSLSettings->KernelType == EPCGKernelType::PointProcessor)
 	{
 		// Processing volume depends on data arriving on primary pin.
 		if (const FPCGPinProperties* InputPin = GetFirstPointInputPin())
@@ -797,11 +477,11 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 			ThreadCount = GetElementCountForInputPin(*InputPin, InBinding);
 		}
 	}
-	else if (Settings->KernelType == EPCGKernelType::Custom)
+	else if (CustomHLSLSettings->KernelType == EPCGKernelType::Custom)
 	{
-		if (Settings->DispatchThreadCount == EPCGDispatchThreadCount::FromFirstOutputPin)
+		if (CustomHLSLSettings->DispatchThreadCount == EPCGDispatchThreadCount::FromFirstOutputPin)
 		{
-			if (const FPCGPinPropertiesGPU* OutputPin = Settings->OutputPins.IsEmpty() ? nullptr : &Settings->OutputPins[0])
+			if (const FPCGPinPropertiesGPU* OutputPin = CustomHLSLSettings->OutputPins.IsEmpty() ? nullptr : &CustomHLSLSettings->OutputPins[0])
 			{
 				FPCGDataCollectionDesc Desc;
 				if (ensure(ComputeOutputBindingDataDesc(InBinding->Graph, OutputPin->Label, InBinding, Desc)))
@@ -810,19 +490,19 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 				}
 			}
 		}
-		else if (Settings->DispatchThreadCount == EPCGDispatchThreadCount::FromProductOfInputPins)
+		else if (CustomHLSLSettings->DispatchThreadCount == EPCGDispatchThreadCount::FromProductOfInputPins)
 		{
-			for (const FName& PinLabel : Settings->ThreadCountInputPinLabels)
+			for (const FName& PinLabel : CustomHLSLSettings->ThreadCountInputPinLabels)
 			{
-				if (const FPCGPinProperties* InputPin = Settings->InputPins.FindByPredicate([PinLabel](const FPCGPinProperties& InProps) { return InProps.Label == PinLabel; }))
+				if (const FPCGPinProperties* InputPin = CustomHLSLSettings->InputPins.FindByPredicate([PinLabel](const FPCGPinProperties& InProps) { return InProps.Label == PinLabel; }))
 				{
 					ThreadCount = FMath::Max(ThreadCount, 1) * GetElementCountForInputPin(*InputPin, InBinding);
 				}
 			}
 		}
-		else if (Settings->DispatchThreadCount == EPCGDispatchThreadCount::Fixed)
+		else if (CustomHLSLSettings->DispatchThreadCount == EPCGDispatchThreadCount::Fixed)
 		{
-			ThreadCount = Settings->FixedThreadCount;
+			ThreadCount = CustomHLSLSettings->FixedThreadCount;
 		}
 	}
 	else
@@ -832,7 +512,7 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 
 	if (IsThreadCountMultiplierInUse())
 	{
-		ThreadCount *= Settings->ThreadCountMultiplier;
+		ThreadCount *= CustomHLSLSettings->ThreadCountMultiplier;
 	}
 
 	return ThreadCount;
@@ -840,9 +520,11 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 
 void UPCGCustomHLSLKernel::GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const
 {
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+
 	// Matches against {PinName}_AnyFunction('{DataLabel}'...
 	const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?'([a-zA-Z0-9_].*?)'"), { *InPinLabel.ToString() });
-	const FString Source = Settings->ShaderFunctions + TEXT("\n") + Settings->ShaderSource;
+	const FString Source = CustomHLSLSettings->ShaderFunctions + TEXT("\n") + CustomHLSLSettings->ShaderSource;
 
 	// First capture: Data label (supports a - z, A - Z, 0 - 9, and underscores).
 	constexpr int LabelCaptureGroup = 1;
@@ -856,17 +538,21 @@ void UPCGCustomHLSLKernel::GetDataLabels(FName InPinLabel, TArray<FString>& OutD
 
 void UPCGCustomHLSLKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
 {
-	OutKeys.Append(Settings->KernelAttributeKeys);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	OutKeys.Append(CustomHLSLSettings->KernelAttributeKeys);
 }
 
 uint32 UPCGCustomHLSLKernel::GetThreadCountMultiplier() const
 {
-	return Settings->ThreadCountMultiplier;
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	return CustomHLSLSettings->ThreadCountMultiplier;
 }
 
 uint32 UPCGCustomHLSLKernel::GetElementCountMultiplier(FName InOutputPinLabel) const
 {
-	if (const FPCGPinPropertiesGPU* PinProps = Settings->OutputPins.FindByPredicate([InOutputPinLabel](const FPCGPinPropertiesGPU& InProps) { return InProps.Label == InOutputPinLabel; }))
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+
+	if (const FPCGPinPropertiesGPU* PinProps = CustomHLSLSettings->OutputPins.FindByPredicate([InOutputPinLabel](const FPCGPinPropertiesGPU& InProps) { return InProps.Label == InOutputPinLabel; }))
 	{
 		return PinProps->GetElementCountMultiplier();
 	}
@@ -879,14 +565,14 @@ uint32 UPCGCustomHLSLKernel::GetElementCountMultiplier(FName InOutputPinLabel) c
 
 void UPCGCustomHLSLKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) const
 {
-	check(Settings);
-	OutPins = Settings->InputPins;
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	OutPins = CustomHLSLSettings->InputPins;
 }
 
 void UPCGCustomHLSLKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
 {
-	check(Settings);
-	OutPins = Settings->OutputPins;
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	OutPins = CustomHLSLSettings->OutputPins;
 }
 
 #if WITH_EDITOR
@@ -921,188 +607,492 @@ void UPCGCustomHLSLKernel::InitEntryPoint()
 		EntryPoint.ReplaceCharInline(Char, TCHAR('_'));
 	}
 }
-#endif // WITH_EDITOR
 
-bool UPCGCustomHLSLKernel::IsThreadCountMultiplierInUse() const
+bool UPCGCustomHLSLKernel::PerformStaticValidation()
 {
-	return Settings->KernelType == EPCGKernelType::Custom && Settings->DispatchThreadCount != EPCGDispatchThreadCount::Fixed;
-}
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::PerformStaticValidation);
 
-bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* OutErrorText) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::AreAttributesValid);
-
-	// The context can either be a compute graph element context (if the compute graph was successfully created), otherwise
-	// it will be the original CPU node context. We need the former to run the following validation.
-	if (!InContext || !InContext->IsComputeContext())
+	if (!Super::PerformStaticValidation())
 	{
-		return true;
+		return false;
 	}
 
-	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
-	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
 
-	if (DataBinding)
+	if (CustomHLSLSettings->OutputPins.IsEmpty())
 	{
-		TMap<FName, FPCGDataCollectionDesc> InputPinDescs;
+#if PCG_KERNEL_LOGGING_ENABLED
+		StaticLogEntries.Emplace(LOCTEXT("NoOutputs", "Custom HLSL nodes must have at least one output."), EPCGKernelLogVerbosity::Error);
+#endif
+		return false;
+	}
 
-		for (const FPCGPinProperties& Pin : Settings->InputPins)
+	auto CheckPinLabel = [Settings=CustomHLSLSettings, &StaticLogEntries=StaticLogEntries](FName PinLabel)
+	{
+		if (PinLabel == NAME_None)
 		{
-			FPCGDataCollectionDesc DataDesc;
-			ensure(DataBinding->GetKernelPinDataDesc_GameThread(this, Pin.Label, /*bIsInputPin=*/true, DataDesc));
-			InputPinDescs.Add(Pin.Label, MoveTemp(DataDesc));
+#if PCG_KERNEL_LOGGING_ENABLED
+			StaticLogEntries.Emplace(LOCTEXT("InvalidPinLabelNone", "Pin label 'None' is not a valid pin label."), EPCGKernelLogVerbosity::Error);
+#endif
+			return false;
 		}
 
-		TMap<FName, FPCGDataCollectionDesc> OutputPinDescs;
+		bool bFoundPinLabel = false;
 
-		for (const FPCGPinProperties& Pin : Settings->OutputPins)
+		auto IsAlreadyFound = [Settings, &StaticLogEntries, PinLabel, &bFoundPinLabel](const FPCGPinProperties PinProps)
 		{
-			FPCGDataCollectionDesc DataDesc;
-			ensure(DataBinding->GetKernelPinDataDesc_GameThread(this, Pin.Label, /*bIsInputPin=*/false, DataDesc));
-			OutputPinDescs.Add(Pin.Label, MoveTemp(DataDesc));
-		}
-
-		const FString Source = Settings->ShaderFunctions + Settings->ShaderSource;
-		FRegexMatcher ModuleMatcher(FRegexPattern(PCGHLSLElement::AttributeFunctionPattern), Source);
-
-		while (ModuleMatcher.FindNext())
-		{
-			const FString PinStr = ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributePinCaptureGroup);
-			const FString FuncStr = ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeFunctionCaptureGroup);
-			const FString TypeStr = ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeTypeCaptureGroup);
-			const FString NameStr = ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeNameCaptureGroup);
-
-			const FName PinName = FName(*PinStr);
-			const FPCGDataCollectionDesc* PinDesc = nullptr;
-
-			auto ConstructFunctionText = [&PinStr, &FuncStr, &TypeStr]()
-				{
-					return FText::FromString(PinStr + TEXT("_") + FuncStr + TypeStr);
-				};
-
-			if (FuncStr == PCGCustomHLSLKernel::AttributeFunctionSet)
+			if (PinProps.Label == PinLabel)
 			{
-				PinDesc = OutputPinDescs.Find(FName(*PinStr));
-
-				if (!PinDesc && InputPinDescs.Find(PinName))
+				if (bFoundPinLabel)
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
-					if (OutErrorText)
-					{
-						*OutErrorText = FText::Format(
-							LOCTEXT("InvalidSetAttributeUsage", "Tried to call attribute function '{0}' on read-only input pin '{1}'."),
-							ConstructFunctionText(),
-							FText::FromName(PinName));
-					}
+					StaticLogEntries.Emplace(FText::Format(LOCTEXT("DuplicatedPinLabels", "Duplicate pin label '{0}', all labels must be unique."), FText::FromName(PinLabel)), EPCGKernelLogVerbosity::Error);
 #endif
+					return true;
+				}
 
+				bFoundPinLabel = true;
+			}
+
+			return false;
+		};
+
+		for (const FPCGPinProperties& PinProps : Settings->InputPins)
+		{
+			if (IsAlreadyFound(PinProps))
+			{
+				return false;
+			}
+		}
+
+		for (const FPCGPinProperties& PinProps : Settings->OutputPins)
+		{
+			if (IsAlreadyFound(PinProps))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	};
+
+	// Validate input pins
+	bool bIsFirstInputPin = true;
+	for (const FPCGPinProperties& Properties : CustomHLSLSettings->InputPins)
+	{
+		if (!CheckPinLabel(Properties.Label))
+		{
+			return false;
+		}
+
+		if (bIsFirstInputPin && CustomHLSLSettings->KernelType == EPCGKernelType::PointProcessor)
+		{
+			if (Properties.AllowedTypes != EPCGDataType::Point)
+			{
+#if PCG_KERNEL_LOGGING_ENABLED
+				StaticLogEntries.Emplace(FText::Format(
+					LOCTEXT("InvalidNonPointPrimaryInput", "'Point Processor' nodes require primary input pin to be of type 'Point', but found '{0}'."),
+					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
+					EPCGKernelLogVerbosity::Error);
+#endif
+				return false;
+			}
+		}
+
+		if (!PCGComputeHelpers::IsTypeAllowedAsInput(Properties.AllowedTypes))
+		{
+#if PCG_KERNEL_LOGGING_ENABLED
+			StaticLogEntries.Emplace(FText::Format(
+				LOCTEXT("InvalidInputType", "Unsupported input type '{0}', found on pin '{1}'."),
+				FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes)),
+				FText::FromName(Properties.Label)),
+				EPCGKernelLogVerbosity::Error);
+#endif
+			return false;
+		}
+
+		bIsFirstInputPin = false;
+	}
+
+	// Validate output pins
+	bool bIsFirstOutputPin = true;
+	for (const FPCGPinPropertiesGPU& Properties : CustomHLSLSettings->OutputPins)
+	{
+		if (!CheckPinLabel(Properties.Label))
+		{
+			return false;
+		}
+
+		const bool bPinIsDefinedByKernel = bIsFirstOutputPin && (CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator || CustomHLSLSettings->KernelType == EPCGKernelType::PointProcessor);
+
+		if (bPinIsDefinedByKernel)
+		{
+			if (Properties.AllowedTypes != EPCGDataType::Point)
+			{
+#if PCG_KERNEL_LOGGING_ENABLED
+				StaticLogEntries.Emplace(FText::Format(
+					LOCTEXT("InvalidNonPointPrimaryOutput", "'Point Processor' and 'Point Generator' nodes require primary output pin to be of type 'Point', but found '{0}'."),
+					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
+					EPCGKernelLogVerbosity::Error);
+#endif
+				return false;
+			}
+		}
+
+		if (!PCGComputeHelpers::IsTypeAllowedAsOutput(Properties.AllowedTypes))
+		{
+#if PCG_KERNEL_LOGGING_ENABLED
+			StaticLogEntries.Emplace(FText::Format(
+				LOCTEXT("InvalidOutputType", "Unsupported output type '{0}', found on pin '{1}'."),
+				FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes)),
+				FText::FromName(Properties.Label)),
+				EPCGKernelLogVerbosity::Error);
+#endif
+			return false;
+		}
+
+		if (!bPinIsDefinedByKernel)
+		{
+			const FPCGPinPropertiesGPUStruct& Props = Properties.PropertiesGPU;
+
+			if (Props.InitializationMode == EPCGPinInitMode::FromInputPins)
+			{
+				if (Props.PinsToInititalizeFrom.IsEmpty())
+				{
+#if PCG_KERNEL_LOGGING_ENABLED
+					StaticLogEntries.Emplace(FText::Format(
+						LOCTEXT("InitFromEmptyPins", "Output pin '{0}' tried to initialize from input pins, but no pins were specified."),
+						FText::FromName(Properties.Label)),
+						EPCGKernelLogVerbosity::Error);
+#endif
 					return false;
 				}
-			}
-			else if (ensure(FuncStr == PCGCustomHLSLKernel::AttributeFunctionGet))
-			{
-				PinDesc = InputPinDescs.Find(FName(*PinStr));
-			}
 
-			if (!PinDesc)
-			{
-#if PCG_KERNEL_LOGGING_ENABLED
-				if (OutErrorText)
+				for (const FName InitPinName : Props.PinsToInititalizeFrom)
 				{
-					*OutErrorText = FText::Format(
-						LOCTEXT("InvalidAttributePinName", "Tried to call attribute function '{0}' on non-existent pin '{1}'."),
-						ConstructFunctionText(),
-						FText::FromName(PinName));
-				}
-#endif
-
-				return false;
-			}
-
-			const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
-			check(AttributeTypeEnum);
-
-			const int64 AttrType = AttributeTypeEnum->GetValueByName(FName(*TypeStr));
-
-			if (AttrType == INDEX_NONE)
-			{
-#if PCG_KERNEL_LOGGING_ENABLED
-				if (OutErrorText)
-				{
-					*OutErrorText = FText::Format(
-						LOCTEXT("InvalidAttributePinType", "Tried to call attribute function '{0}' on non-existent type '{1}'."),
-						ConstructFunctionText(),
-						FText::FromString(TypeStr));
-				}
-#endif
-
-				return false;
-			}
-
-			const FPCGKernelAttributeDesc* AttrDesc = nullptr;
-			const FName AttrName = FName(*NameStr);
-			bool bFoundMatchingAttributeName = false;
-
-			// Verify that the attribute exists on at least one data in pin data collection.
-			for (const FPCGDataDesc& DataDesc : PinDesc->DataDescs)
-			{
-				AttrDesc = DataDesc.AttributeDescs.FindByPredicate([AttrName, AttrType, &bFoundMatchingAttributeName](const FPCGKernelAttributeDesc& Desc)
-				{
-					const bool bAttributeNameMatches = Desc.Name == AttrName;
-					bFoundMatchingAttributeName |= bAttributeNameMatches;
-
-					return bAttributeNameMatches && Desc.Type == static_cast<EPCGKernelAttributeType>(AttrType);
-				});
-
-				if (AttrDesc)
-				{
-					break;
-				}
-			}
-
-			if (!AttrDesc)
-			{
-#if PCG_KERNEL_LOGGING_ENABLED
-				if (OutErrorText)
-				{
-					if (bFoundMatchingAttributeName)
+					const FPCGPinProperties* InitPinProps = CustomHLSLSettings->InputPins.FindByPredicate([InitPinName](const FPCGPinProperties& InPinProps)
 					{
-						*OutErrorText = FText::Format(
-							LOCTEXT("InvalidAttributeType", "Tried to call attribute function '{0}' on attribute '{1}' which is not of type '{2}'."),
-							ConstructFunctionText(),
-							FText::FromName(AttrName),
-							FText::FromString(TypeStr));
+						return InPinProps.Label == InitPinName;
+					});
+
+					if (InitPinProps)
+					{
+						if (!PCGComputeHelpers::IsTypeAllowedInDataCollection(InitPinProps->AllowedTypes))
+						{
+#if PCG_KERNEL_LOGGING_ENABLED
+							StaticLogEntries.Emplace(FText::Format(
+								LOCTEXT("InitFromInvalidPinType", "Output pin '{0}' tried to initialize from input pin '{1}', but pin '{1}' has an invalid type."),
+								FText::FromName(Properties.Label),
+								FText::FromName(InitPinName)),
+								EPCGKernelLogVerbosity::Error);
+#endif
+							return false;
+						}
 					}
 					else
 					{
-						*OutErrorText = FText::Format(
-							LOCTEXT("InvalidAttributeDNE", "Tried to call attribute function '{0}' on attribute '{1}' which does not exist."),
-							ConstructFunctionText(),
-							FText::FromName(AttrName),
-							FText::FromString(TypeStr));
+#if PCG_KERNEL_LOGGING_ENABLED
+						StaticLogEntries.Emplace(FText::Format(
+							LOCTEXT("InitFromNonExistentPin", "Output pin '{0}' tried to initialize from non-existent input pin '{1}'."),
+							FText::FromName(Properties.Label),
+							FText::FromName(InitPinName)),
+							EPCGKernelLogVerbosity::Error);
+#endif
+						return false;
 					}
 				}
+
+				// TODO: Could do validation on data multiplicity for Pairwise, checking that data counts are 1 or N, but maybe that should be a runtime error instead.
+			}
+
+			const bool bUsingFixedDataCount = Props.InitializationMode == EPCGPinInitMode::Custom || Props.DataCountMode == EPCGDataCountMode::Fixed;
+
+			if (bUsingFixedDataCount)
+			{
+				if (Props.DataCount < 1)
+				{
+#if PCG_KERNEL_LOGGING_ENABLED
+					StaticLogEntries.Emplace(FText::Format(
+						LOCTEXT("InvalidDataCount", "Invalid fixed data count {0} on output pin '{1}'. Must be greater than 0."),
+						FText::AsNumber(Props.DataCount),
+						FText::FromName(Properties.Label)),
+						EPCGKernelLogVerbosity::Error);
+#endif
+					return false;
+				}
+			}
+
+			const bool bUsingFixedElemCount = Props.InitializationMode == EPCGPinInitMode::Custom || Props.ElementCountMode == EPCGElementCountMode::Fixed;
+
+			if (bUsingFixedElemCount)
+			{
+				if (Props.ElementCount < 1)
+				{
+#if PCG_KERNEL_LOGGING_ENABLED
+					StaticLogEntries.Emplace(FText::Format(
+						LOCTEXT("InvalidElementCount", "Invalid fixed element count {0} on output pin '{1}'. Must be greater than 0."),
+						FText::AsNumber(Props.ElementCount),
+						FText::FromName(Properties.Label)),
+						EPCGKernelLogVerbosity::Error);
+#endif
+					return false;
+				}
+			}
+
+			if (Props.ElementCountMultiplier < 1)
+			{
+#if PCG_KERNEL_LOGGING_ENABLED
+				StaticLogEntries.Emplace(FText::Format(
+					LOCTEXT("InvalidElementCountMultiplier", "Invalid element count multiplier {0} on output pin '{1}'. Must be greater than 0."),
+					FText::AsNumber(Props.ElementCountMultiplier),
+					FText::FromName(Properties.Label)),
+					EPCGKernelLogVerbosity::Error);
 #endif
 				return false;
 			}
 		}
+
+		bIsFirstOutputPin = false;
+	}
+
+	if (CustomHLSLSettings->KernelType == EPCGKernelType::Custom && CustomHLSLSettings->DispatchThreadCount == EPCGDispatchThreadCount::FromProductOfInputPins)
+	{
+		if (CustomHLSLSettings->ThreadCountInputPinLabels.IsEmpty())
+		{
+#if PCG_KERNEL_LOGGING_ENABLED
+			StaticLogEntries.Emplace(LOCTEXT("MissingThreadCountPins", "Dispatch thread count is based on input pins but no labels have been set in Input Pins array."), EPCGKernelLogVerbosity::Error);
+#endif
+			return false;
+		}
+
+		for (const FName& Label : CustomHLSLSettings->ThreadCountInputPinLabels)
+		{
+			if (!CustomHLSLSettings->InputPins.FindByPredicate([Label](const FPCGPinProperties& InProps) { return InProps.Label == Label; }))
+			{
+#if PCG_KERNEL_LOGGING_ENABLED
+				StaticLogEntries.Emplace(FText::Format(LOCTEXT("MissingThreadCountPin", "Invalid pin specified in Input Pins array: '{0}'."), FText::FromName(Label)), EPCGKernelLogVerbosity::Error);
+#endif
+				return false;
+			}
+		}
+	}
+
+	if (IsThreadCountMultiplierInUse())
+	{
+		if (CustomHLSLSettings->ThreadCountMultiplier < 1)
+		{
+#if PCG_KERNEL_LOGGING_ENABLED
+			StaticLogEntries.Emplace(FText::Format(LOCTEXT("InvalidThreadCountMultiplier", "Thread Count Multiplier has invalid value ({0}). Must be greater than 0."), CustomHLSLSettings->ThreadCountMultiplier), EPCGKernelLogVerbosity::Error);
+#endif
+			return false;
+		}
+	}
+
+	for (const FPCGKernelAttributeKey& AttributeKey : CustomHLSLSettings->KernelAttributeKeys)
+	{
+		if (AttributeKey.Type == EPCGKernelAttributeType::Invalid)
+		{
+			const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
+			check(AttributeTypeEnum);
+
+#if PCG_KERNEL_LOGGING_ENABLED
+			StaticLogEntries.Emplace(FText::Format(
+				LOCTEXT("InvalidAttributeTypeNone", "Attribute '{0}' has invalid GPU attribute type '{1}', check the 'Attributes to Create' array on your pins."),
+				FText::FromName(AttributeKey.Name),
+				FText::FromString(AttributeTypeEnum->GetNameStringByValue(static_cast<int64>(AttributeKey.Type)))),
+				EPCGKernelLogVerbosity::Error);
+#endif
+			return false;
+		}
+	}
+
+	if (!ValidateShaderSource(StaticLogEntries))
+	{
+		return false;
+	}
+
+	if (!CustomHLSLSettings->bMuteUnwrittenPinDataErrors && !AreAllOutputPinsWritten(StaticLogEntries))
+	{
+		return false;
 	}
 
 	return true;
 }
 
-bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten(FText* OutWarningText) const
+bool UPCGCustomHLSLKernel::ValidateShaderSource(TArray<FPCGKernelLogEntry>& OutLogEntries) const
+{
+	auto ParseCopyElementFunctions = [Settings=Settings, &OutLogEntries](const TArray<FPCGParsedCopyElementFunction>& ParsedFunctions)
+	{
+		const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+
+		for (const FPCGParsedCopyElementFunction& ParsedFunction : ParsedFunctions)
+		{
+			const FPCGPinProperties* SourcePinProps = CustomHLSLSettings->InputPins.FindByPredicate([Label=FName(*ParsedFunction.SourcePin)](const FPCGPinProperties& InProps) { return InProps.Label == Label; });
+			const FPCGPinPropertiesGPU* TargetPinProps = CustomHLSLSettings->OutputPins.FindByPredicate([Label=FName(*ParsedFunction.TargetPin)](const FPCGPinPropertiesGPU& InProps) { return InProps.Label == Label; });
+
+			if (!SourcePinProps)
+			{
+#if PCG_KERNEL_LOGGING_ENABLED
+				OutLogEntries.Emplace(FText::Format(LOCTEXT("InvalidCopySourcePin", "Invalid input pin '{0}' used in copy element expression."), FText::FromString(ParsedFunction.SourcePin)), EPCGKernelLogVerbosity::Error);
+#endif
+				return false;
+			}
+
+			if (!TargetPinProps)
+			{
+#if PCG_KERNEL_LOGGING_ENABLED
+				OutLogEntries.Emplace(FText::Format(LOCTEXT("InvalidCopyTargetPin", "Invalid output pin '{0}' used in copy element expression."), FText::FromString(ParsedFunction.TargetPin)), EPCGKernelLogVerbosity::Error);
+#endif
+				return false;
+			}
+
+			if (SourcePinProps && TargetPinProps && SourcePinProps->AllowedTypes != TargetPinProps->AllowedTypes)
+			{
+#if PCG_KERNEL_LOGGING_ENABLED
+				OutLogEntries.Emplace(LOCTEXT("InvalidCopyPinTypes", "CopyFromElement only allowed across pins of matching type."), EPCGKernelLogVerbosity::Error);
+#endif
+				return false;
+			}
+		}
+
+		return true;
+	};
+
+	if (!ParseCopyElementFunctions(SourceParsedCopyElementFunctions))
+	{
+		return false;
+	}
+
+	if (!ParseCopyElementFunctions(FunctionsParsedCopyElementFunctions))
+	{
+		return false;
+	}
+
+	// @todo_pcg: Validation of parsed attribute functions could be done here?
+
+	return true;
+}
+
+void UPCGCustomHLSLKernel::ProcessShaderSource(const UPCGComputeGraph* InComputeGraph, FString& OutShaderSource, FString& OutShaderFunctions) const
+{
+	// We inject attribute IDs directly into the source. This is most efficient and saves us passing them into the kernel. However
+	// the trade off is that a shader with a shared source will generate multiple variants if used in different compute graphs with
+	// different attribute IDs.
+	auto ReplaceAttributeNamesWithIds = [InComputeGraph](FString& InOutSource, const TArray<FPCGParsedAttributeFunction>& ParsedAttributeFunctions)
+	{
+		TArray<TTuple<int32, int32, int32>> Replacements;
+
+		const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
+		check(AttributeTypeEnum);
+
+		for (const FPCGParsedAttributeFunction& ParsedFunction : ParsedAttributeFunctions)
+		{
+			const int64 AttrType = ParsedFunction.AttributeType;
+
+			if (!ensure(AttrType != INDEX_NONE))
+			{
+				break;
+			}
+
+			const FPCGKernelAttributeKey AttributeKey(FName(*ParsedFunction.AttributeName), static_cast<EPCGKernelAttributeType>(AttrType));
+			const FString SourceDefinition = PCGCustomHLSLKernel::GetKernelAttributeKeyAsString(AttributeKey);
+
+			const int32 AttributeIndex = InComputeGraph->GetStaticAttributeTable().GetAttributeId(AttributeKey);
+			const int32 ReplaceStartIndex = InOutSource.Find(SourceDefinition, ESearchCase::CaseSensitive, ESearchDir::FromStart, ParsedFunction.MatchBeginning);
+			const int32 ReplaceEndIndex = ReplaceStartIndex + SourceDefinition.Len();
+
+			Replacements.Emplace(AttributeIndex, ReplaceStartIndex, ReplaceEndIndex);
+		}
+
+		for (int I = Replacements.Num() - 1; I >= 0; --I)
+		{
+			const int32 AttributeIndex = Replacements[I].Get<0>();
+			const int32 ReplaceStartIndex = Replacements[I].Get<1>();
+			const int32 ReplaceEndIndex = Replacements[I].Get<2>();
+
+			InOutSource = InOutSource.Left(ReplaceStartIndex) + FString::FromInt(AttributeIndex) + InOutSource.RightChop(ReplaceEndIndex);
+		}
+	};
+
+	// Implementation note: Attribute name replacement relies on precomputed indices into the source strings, therefore the attribute name replacement must take place
+	// before any other modifications. Otherwise, the indices will be incorrect and the source will become gibberish.
+	ReplaceAttributeNamesWithIds(OutShaderSource, SourceParsedAttributeFunctions);
+	ReplaceAttributeNamesWithIds(OutShaderFunctions, FunctionsParsedAttributeFunctions);
+
+#if PLATFORM_WINDOWS
+	// Remove old-school stuff.
+	OutShaderSource.ReplaceInline(TEXT("\r"), TEXT(""));
+	OutShaderFunctions.ReplaceInline(TEXT("\r"), TEXT(""));
+#endif
+
+	auto ReplaceCopyElementFrom = [](FString& OutSource, const TArray<FPCGParsedCopyElementFunction>& ParsedFunctions)
+	{
+		// Replace function calls like Out_CopyElementFrom_In(...) with macro PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT(Out, In, ...).
+		for (const FPCGParsedCopyElementFunction& ParsedFunction : ParsedFunctions)
+		{
+			OutSource.ReplaceInline(
+				*FString::Format(TEXT("{1}_CopyElementFrom_{0}("), { ParsedFunction.SourcePin, ParsedFunction.TargetPin }),
+				*FString::Format(TEXT("PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, "), { ParsedFunction.SourcePin, ParsedFunction.TargetPin })
+			);
+		}
+	};
+
+	ReplaceCopyElementFrom(OutShaderSource, SourceParsedCopyElementFunctions);
+	ReplaceCopyElementFrom(OutShaderSource, FunctionsParsedCopyElementFunctions);
+
+	// We inject data IDs directly into the source. They will get remapped to data indices using a label resolver data interface.
+	if (const FPCGPinDataLabels* PinToDataLabels = InComputeGraph->GetStaticDataLabelsTable().Find(KernelIndex))
+	{
+		for (const TPair<FName, FPCGDataLabels>& Pair : PinToDataLabels->PinToDataLabels)
+		{
+			const FName PinLabel = Pair.Key;
+			const TArray<FString>& DataLabels = Pair.Value.Labels;
+
+			for (int DataId = 0; DataId < DataLabels.Num(); ++DataId)
+			{
+				const FString& DataLabel = DataLabels[DataId];
+				const FString ReplacementStr = FString::Format(TEXT("{0}_GetDataIndexFromIdInternal(/*DataId=*/{1})"),
+				{
+					PCGComputeHelpers::GetDataLabelResolverName(PinLabel),
+					FString::FromInt(DataId)
+				});
+
+				// Matches against {PinName}_AnyFunction('{DataLabel}'...
+				// First capture group is the data label, so that we can find & replace it by index.
+				const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?('{1}')"), { *PinLabel.ToString(), DataLabel });
+
+				auto ReplaceDataLabels = [&Pattern, &ReplacementStr](FString& InOutSource)
+				{
+					FRegexMatcher ModuleMatcher(FRegexPattern(Pattern), InOutSource);
+					while (ModuleMatcher.FindNext())
+					{
+						const int32 DataLabelCharIndexStart = ModuleMatcher.GetCaptureGroupBeginning(1);
+						const int32 DataLabelCharIndexEnd = ModuleMatcher.GetCaptureGroupEnding(1);
+
+						InOutSource = InOutSource.Left(DataLabelCharIndexStart) + ReplacementStr + InOutSource.RightChop(DataLabelCharIndexEnd);
+					}
+				};
+
+				ReplaceDataLabels(OutShaderSource);
+				ReplaceDataLabels(OutShaderFunctions);
+			}
+		}
+	}
+}
+
+bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten(TArray<FPCGKernelLogEntry>& OutLogEntries) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::AreAllOutputPinsWritten);
 
-	const FString AllSource = Settings->ShaderFunctions + Settings->ShaderSource;
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const FString AllSource = CustomHLSLSettings->ShaderFunctions + CustomHLSLSettings->ShaderSource;
 
 	// Non-custom kernels initialize the first output pin data automatically.
-	if (Settings->KernelType != EPCGKernelType::Custom && !Settings->OutputPins.IsEmpty())
+	if (CustomHLSLSettings->KernelType != EPCGKernelType::Custom && !CustomHLSLSettings->OutputPins.IsEmpty())
 	{
-		const FName AutomaticallyInitializedPin = Settings->OutputPins[0].Label;
+		const FName AutomaticallyInitializedPin = CustomHLSLSettings->OutputPins[0].Label;
 
-		for (const FPCGPinPropertiesGPU& Pin : Settings->OutputPins)
+		for (const FPCGPinPropertiesGPU& Pin : CustomHLSLSettings->OutputPins)
 		{
 			if (Pin.Label == AutomaticallyInitializedPin || Pin.Label == NAME_None)
 			{
@@ -1128,13 +1118,12 @@ bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten(FText* OutWarningText) const
 
 			if (!bFoundDataWrite)
 			{
-				if (OutWarningText)
-				{
-					*OutWarningText = FText::Format(
-						LOCTEXT("PinMayNotBeWritten", "Data on pin '{0}' may be uninitialized. Add code to write to this data, or mute this error in the node settings."),
-						{ FText::FromName(Pin.Label) });
-				}
-
+#if PCG_KERNEL_LOGGING_ENABLED
+				OutLogEntries.Emplace(FText::Format(
+					LOCTEXT("PinMayNotBeWritten", "Data on pin '{0}' may be uninitialized. Add code to write to this data, or mute this error in the node settings."),
+					{ FText::FromName(Pin.Label) }),
+					EPCGKernelLogVerbosity::Error);
+#endif
 				return false;
 			}
 		}
@@ -1142,74 +1131,189 @@ bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten(FText* OutWarningText) const
 
 	return true;
 }
+#endif // WITH_EDITOR
 
-bool UPCGCustomHLSLKernel::ProcessShaderSource(FString* InOutSource, FText* OutErrorText) const
+bool UPCGCustomHLSLKernel::IsThreadCountMultiplierInUse() const
 {
-	TSet<TPair<FString, FString>> PinsRequiringElementCopy;
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	return CustomHLSLSettings->KernelType == EPCGKernelType::Custom && CustomHLSLSettings->DispatchThreadCount != EPCGDispatchThreadCount::Fixed;
+}
 
-	const FString Source = Settings->ShaderFunctions + TEXT("\n") + Settings->ShaderSource;
+bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* OutErrorText) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::AreAttributesValid);
 
-	/** Regex for parsing usages of CopyElementFrom function. */
-	constexpr TCHAR CopyElementPattern[] = { TEXT(/*TargetPin*/"([a-zA-Z0-9]+)" "_CopyElementFrom_" /*SourcePin*/"([a-zA-Z0-9]+)\\s*\\(") };
-	constexpr int CopyElementTargetPinCaptureGroup = 1;
-	constexpr int CopyElementSourcePinCaptureGroup = 2;
-
-	FRegexMatcher ModuleMatcher(FRegexPattern(CopyElementPattern), Source);
-
-	while (ModuleMatcher.FindNext())
-	{
-		const FString SourcePinStr = ModuleMatcher.GetCaptureGroup(CopyElementSourcePinCaptureGroup);
-		const FPCGPinProperties* SourcePinProps = Settings->InputPins.FindByPredicate([Label=FName(*SourcePinStr)](const FPCGPinProperties& InProps) { return InProps.Label == Label; });
-		if (!SourcePinProps)
-		{
-#if PCG_KERNEL_LOGGING_ENABLED
-			if (OutErrorText)
-			{
-				*OutErrorText = FText::Format(LOCTEXT("InvalidCopySourcePin", "Invalid input pin '{0}' used in copy element expression."), FText::FromString(SourcePinStr));
-			}
-#endif
-			return false;
-		}
-
-		const FString TargetPinStr = ModuleMatcher.GetCaptureGroup(CopyElementTargetPinCaptureGroup);
-		const FPCGPinPropertiesGPU* TargetPinProps = Settings->OutputPins.FindByPredicate([Label=FName(*TargetPinStr)](const FPCGPinPropertiesGPU& InProps) { return InProps.Label == Label; });
-		if (!TargetPinProps)
-		{
-#if PCG_KERNEL_LOGGING_ENABLED
-			if (OutErrorText)
-			{
-				*OutErrorText = FText::Format(LOCTEXT("InvalidCopyTargetPin", "Invalid output pin '{0}' used in copy element expression."), FText::FromString(TargetPinStr));
-			}
-#endif
-			return false;
-		}
-
-		if (SourcePinProps->AllowedTypes != TargetPinProps->AllowedTypes)
-		{
-#if PCG_KERNEL_LOGGING_ENABLED
-			if (OutErrorText)
-			{
-				*OutErrorText = LOCTEXT("InvalidCopyPinTypes", "CopyFromElement only allowed across pins of matching type.");
-			}
-#endif
-			return false;
-		}
-
-		PinsRequiringElementCopy.Emplace({ SourcePinStr, TargetPinStr });
-	}
-
-	if (!InOutSource)
+	// The context can either be a compute graph element context (if the compute graph was successfully created), otherwise
+	// it will be the original CPU node context. We need the former to run the following validation.
+	if (!InContext || !InContext->IsComputeContext())
 	{
 		return true;
 	}
 
-	// Replace function calls like Out_CopyElementFrom_In(...) with macro PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT(Out, In, ...).
-	for (const TPair<FString, FString>& SourcePinTargetPin : PinsRequiringElementCopy)
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
+	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
+
+	if (DataBinding)
 	{
-		InOutSource->ReplaceInline(
-			*FString::Format(TEXT("{1}_CopyElementFrom_{0}("), { SourcePinTargetPin.Key, SourcePinTargetPin.Value }),
-			*FString::Format(TEXT("PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, "), { SourcePinTargetPin.Key, SourcePinTargetPin.Value })
-		);
+		TMap<FName, FPCGDataCollectionDesc> InputPinDescs;
+		TMap<FName, FPCGDataCollectionDesc> OutputPinDescs;
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::AreAttributesValid::GetPinDataDescs);
+
+			for (const FPCGPinProperties& Pin : CustomHLSLSettings->InputPins)
+			{
+				FPCGDataCollectionDesc DataDesc;
+				ensure(DataBinding->GetKernelPinDataDesc_GameThread(this, Pin.Label, /*bIsInputPin=*/true, DataDesc));
+				InputPinDescs.Add(Pin.Label, MoveTemp(DataDesc));
+			}
+
+			for (const FPCGPinProperties& Pin : CustomHLSLSettings->OutputPins)
+			{
+				FPCGDataCollectionDesc DataDesc;
+				ensure(DataBinding->GetKernelPinDataDesc_GameThread(this, Pin.Label, /*bIsInputPin=*/false, DataDesc));
+				OutputPinDescs.Add(Pin.Label, MoveTemp(DataDesc));
+			}
+		}
+
+		auto ValidateParsedAttributeFunctions = [&InputPinDescs, &OutputPinDescs, OutErrorText](const TArray<FPCGParsedAttributeFunction>& ParsedAttributeFunctions)
+		{
+			for (const auto& ParsedFunction : ParsedAttributeFunctions)
+			{
+				const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
+				check(AttributeTypeEnum);
+
+				const FString& PinLabelStr = ParsedFunction.PinLabel;
+				const FString& FunctionName = ParsedFunction.FunctionName;
+				const FString& AttributeName = ParsedFunction.AttributeName;
+				const FString TypeStr = AttributeTypeEnum->GetNameStringByValue(ParsedFunction.AttributeType);
+
+				const FName PinLabel = FName(*PinLabelStr);
+				const FPCGDataCollectionDesc* PinDesc = nullptr;
+
+				auto ConstructFunctionText = [&ParsedFunction, &TypeStr]()
+				{
+					return FText::FromString(ParsedFunction.PinLabel + TEXT("_") + ParsedFunction.FunctionName + TypeStr);
+				};
+
+				if (FunctionName == PCGCustomHLSLKernel::AttributeFunctionSet)
+				{
+					PinDesc = OutputPinDescs.Find(PinLabel);
+
+					if (!PinDesc && InputPinDescs.Find(PinLabel))
+					{
+#if PCG_KERNEL_LOGGING_ENABLED
+						if (OutErrorText)
+						{
+							*OutErrorText = FText::Format(
+								LOCTEXT("InvalidSetAttributeUsage", "Tried to call attribute function '{0}' on read-only input pin '{1}'."),
+								ConstructFunctionText(),
+								FText::FromName(PinLabel));
+						}
+#endif
+
+						return false;
+					}
+				}
+				else if (ensure(FunctionName == PCGCustomHLSLKernel::AttributeFunctionGet))
+				{
+					PinDesc = InputPinDescs.Find(PinLabel);
+				}
+
+				if (!PinDesc)
+				{
+#if PCG_KERNEL_LOGGING_ENABLED
+					if (OutErrorText)
+					{
+						*OutErrorText = FText::Format(
+							LOCTEXT("InvalidAttributePinName", "Tried to call attribute function '{0}' on non-existent pin '{1}'."),
+							ConstructFunctionText(),
+							FText::FromName(PinLabel));
+					}
+#endif
+
+					return false;
+				}
+
+
+				const int64 AttrType = AttributeTypeEnum->GetValueByName(FName(*TypeStr));
+
+				if (AttrType == INDEX_NONE)
+				{
+#if PCG_KERNEL_LOGGING_ENABLED
+					if (OutErrorText)
+					{
+						*OutErrorText = FText::Format(
+							LOCTEXT("InvalidAttributePinType", "Tried to call attribute function '{0}' on non-existent type '{1}'."),
+							ConstructFunctionText(),
+							FText::FromString(TypeStr));
+					}
+#endif
+
+					return false;
+				}
+
+				const FPCGKernelAttributeDesc* AttrDesc = nullptr;
+				const FName AttrName = FName(*AttributeName);
+				bool bFoundMatchingAttributeName = false;
+
+				// Verify that the attribute exists on at least one data in pin data collection.
+				for (const FPCGDataDesc& DataDesc : PinDesc->DataDescs)
+				{
+					AttrDesc = DataDesc.AttributeDescs.FindByPredicate([AttrName, AttrType, &bFoundMatchingAttributeName](const FPCGKernelAttributeDesc& Desc)
+					{
+						const bool bAttributeNameMatches = Desc.Name == AttrName;
+						bFoundMatchingAttributeName |= bAttributeNameMatches;
+
+						return bAttributeNameMatches && Desc.Type == static_cast<EPCGKernelAttributeType>(AttrType);
+					});
+
+					if (AttrDesc)
+					{
+						break;
+					}
+				}
+
+				if (!AttrDesc)
+				{
+#if PCG_KERNEL_LOGGING_ENABLED
+					if (OutErrorText)
+					{
+						if (bFoundMatchingAttributeName)
+						{
+							*OutErrorText = FText::Format(
+								LOCTEXT("InvalidAttributeType", "Tried to call attribute function '{0}' on attribute '{1}' which is not of type '{2}'."),
+								ConstructFunctionText(),
+								FText::FromName(AttrName),
+								FText::FromString(TypeStr));
+						}
+						else
+						{
+							*OutErrorText = FText::Format(
+								LOCTEXT("InvalidAttributeDNE", "Tried to call attribute function '{0}' on attribute '{1}' which does not exist."),
+								ConstructFunctionText(),
+								FText::FromName(AttrName),
+								FText::FromString(TypeStr));
+						}
+					}
+#endif
+					return false;
+				}
+			}
+
+			return true;
+		};
+
+		if (!ValidateParsedAttributeFunctions(SourceParsedAttributeFunctions))
+		{
+			return false;
+		}
+
+		if (!ValidateParsedAttributeFunctions(FunctionsParsedAttributeFunctions))
+		{
+			return false;
+		}
 	}
 
 	return true;
@@ -1218,13 +1322,15 @@ bool UPCGCustomHLSLKernel::ProcessShaderSource(FString* InOutSource, FText* OutE
 const FPCGPinProperties* UPCGCustomHLSLKernel::GetFirstPointInputPin() const
 {
 	// Point processing input pin is first pin of type Point.
-	return Settings->InputPins.FindByPredicate([](const FPCGPinProperties& InProps) { return InProps.AllowedTypes == EPCGDataType::Point; });
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	return CustomHLSLSettings->InputPins.FindByPredicate([](const FPCGPinProperties& InProps) { return InProps.AllowedTypes == EPCGDataType::Point; });
 }
 
 const FPCGPinPropertiesGPU* UPCGCustomHLSLKernel::GetFirstPointOutputPin() const
 {
 	// Point processing output pin is first pin of type Point.
-	return Settings->OutputPins.FindByPredicate([](const FPCGPinPropertiesGPU& InProps) { return InProps.AllowedTypes == EPCGDataType::Point; });
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	return CustomHLSLSettings->OutputPins.FindByPredicate([](const FPCGPinPropertiesGPU& InProps) { return InProps.AllowedTypes == EPCGDataType::Point; });
 }
 
 int UPCGCustomHLSLKernel::GetElementCountForInputPin(const FPCGPinProperties& InInputPinProps, const UPCGDataBinding* InBinding) const

@@ -18,41 +18,17 @@
 
 #define LOCTEXT_NAMESPACE "PCGMetadataPartitionKernel"
 
-void UPCGMetadataPartitionKernel::Initialize(const UPCGMetadataPartitionSettings* InSettings, bool bLogDescriptions)
-{
-	Super::Initialize(bLogDescriptions);
-
-	Settings = InSettings;
-}
-
 const UPCGSettings* UPCGMetadataPartitionKernel::GetSettings() const
 {
 	return Settings;
 }
 
-bool UPCGMetadataPartitionKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
+bool UPCGMetadataPartitionKernel::IsKernelValid(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadataPartitionKernel::IsKernelValid);
 
-	if (!Super::IsKernelValid(InContext, bQuiet) || !ensure(Settings))
+	if (!Super::IsKernelValid(InContext))
 	{
-		return false;
-	}
-
-	if (!ValidatePCGNode(InContext, bQuiet, Cast<UPCGSettings>(Settings)))
-	{
-		return false;
-	}
-
-	if (Settings->PartitionAttributeSelectors.Num() != 1)
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, LOCTEXT("MustProvideOnePartitionAttribute", "GPU implementation currently only supports a single partition attribute."));
-		return false;
-	}
-
-	if (!Settings->PartitionAttributeSelectors[0].IsBasicAttribute())
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, LOCTEXT("OnlyBasicAttributesSupported", "GPU implementation currently only supports basic attributes."));
 		return false;
 	}
 
@@ -60,7 +36,8 @@ bool UPCGMetadataPartitionKernel::IsKernelValid(FPCGContext* InContext, bool bQu
 
 	if (Context && Context->DataBinding)
 	{
-		const FName AttributeName = Settings->PartitionAttributeSelectors[0].GetAttributeName();
+		const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(Settings);
+		const FName AttributeName = MPSettings->PartitionAttributeSelectors[0].GetAttributeName();
 
 		FPCGDataCollectionDesc InputDesc;
 		ensure(Context->DataBinding->GetKernelPinDataDesc_GameThread(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true, InputDesc));
@@ -73,7 +50,7 @@ bool UPCGMetadataPartitionKernel::IsKernelValid(FPCGContext* InContext, bool bQu
 		{
 			if (!InputDesc.DataDescs.IsEmpty())
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
 					LOCTEXT("PartitionAttributeMissing", "Partition attribute was not present in GPU data."),
 					FText::FromName(AttributeName)));
 			}
@@ -83,7 +60,7 @@ bool UPCGMetadataPartitionKernel::IsKernelValid(FPCGContext* InContext, bool bQu
 
 		if (bConflictingTypesInData)
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
 				LOCTEXT("PartitionAttributeTypeConflict", "Attribute '{0}' encountered with multiple different types in input data."),
 				FText::FromName(AttributeName)));
 			return false;
@@ -91,7 +68,7 @@ bool UPCGMetadataPartitionKernel::IsKernelValid(FPCGContext* InContext, bool bQu
 
 		if (AttributeDesc.Type != EPCGKernelAttributeType::StringKey)
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, bQuiet, FText::Format(
+			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(
 				LOCTEXT("PartitionAttributeTypeInvalid", "Attribute '{0}' not usable for partitioning, only attributes of type String Key are currently supported."),
 				FText::FromName(AttributeName)));
 			return false;
@@ -106,6 +83,8 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 	check(InGraph);
 	check(InBinding);
 
+	const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(Settings);
+
 	// Code assumes single output pin.
 	if (!ensure(InOutputPinLabel == PCGPinConstants::DefaultOutputLabel))
 	{
@@ -115,7 +94,7 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 	FPCGDataCollectionDesc InputPinDesc;
 	ensure(InBinding->GetKernelPinDataDesc_GameThread(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true, InputPinDesc));
 
-	const int32 PartitionAttributeId = InBinding->GetAttributeId(Settings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
+	const int32 PartitionAttributeId = InBinding->GetAttributeId(MPSettings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
 
 	FPCGDataCollectionDesc PinDesc;
 
@@ -146,9 +125,9 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 	}
 
 	// Add output attribute (partition index).
-	if (Settings->bAssignIndexPartition)
+	if (MPSettings->bAssignIndexPartition)
 	{
-		PinDesc.AddAttributeToAllData(FPCGKernelAttributeKey(Settings->PartitionIndexAttributeName, EPCGKernelAttributeType::Int), InBinding);
+		PinDesc.AddAttributeToAllData(FPCGKernelAttributeKey(MPSettings->PartitionIndexAttributeName, EPCGKernelAttributeType::Int), InBinding);
 	}
 
 	OutDataDesc = MoveTemp(PinDesc);
@@ -183,10 +162,12 @@ void UPCGMetadataPartitionKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCom
 
 void UPCGMetadataPartitionKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
 {
+	const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(Settings);
+
 	// Register the attributes this node reads or writes for which we know the attribute type. Currently
 	// only StringKey attributes can be partitioned when executing on GPU, so declare the attribute here
 	// rather than doing work to resolve at runtime.
-	for (const FPCGAttributePropertyInputSelector& Selector : Settings->PartitionAttributeSelectors)
+	for (const FPCGAttributePropertyInputSelector& Selector : MPSettings->PartitionAttributeSelectors)
 	{
 		if (Selector.IsBasicAttribute())
 		{
@@ -195,9 +176,9 @@ void UPCGMetadataPartitionKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttrib
 	}
 
 	// Register output attribute created by this node.
-	if (Settings->bAssignIndexPartition)
+	if (MPSettings->bAssignIndexPartition)
 	{
-		OutKeys.AddUnique(FPCGKernelAttributeKey(Settings->PartitionIndexAttributeName, EPCGKernelAttributeType::Int));
+		OutKeys.AddUnique(FPCGKernelAttributeKey(MPSettings->PartitionIndexAttributeName, EPCGKernelAttributeType::Int));
 	}
 }
 
@@ -210,5 +191,35 @@ void UPCGMetadataPartitionKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& Ou
 {
 	OutPins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
 }
+
+#if WITH_EDITOR
+bool UPCGMetadataPartitionKernel::PerformStaticValidation()
+{
+	if (!Super::PerformStaticValidation())
+	{
+		return false;
+	}
+	
+	const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(Settings);
+
+	if (MPSettings->PartitionAttributeSelectors.Num() != 1)
+	{
+#if PCG_KERNEL_LOGGING_ENABLED
+		StaticLogEntries.Emplace(LOCTEXT("MustProvideOnePartitionAttribute", "GPU implementation currently only supports a single partition attribute."), EPCGKernelLogVerbosity::Error);
+#endif
+		return false;
+	}
+
+	if (!MPSettings->PartitionAttributeSelectors[0].IsBasicAttribute())
+	{
+#if PCG_KERNEL_LOGGING_ENABLED
+		StaticLogEntries.Emplace(LOCTEXT("OnlyBasicAttributesSupported", "GPU implementation currently only supports basic attributes."), EPCGKernelLogVerbosity::Error);
+#endif
+		return false;
+	}
+
+	return true;
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

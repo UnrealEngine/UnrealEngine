@@ -100,7 +100,7 @@ public:
 
 	const FName* GetVirtualPinLabelFromBindingIndex(int32 InBindingIndex) const { return CPUDataBindingToVirtualPinLabel.Find(InBindingIndex); }
 
-	bool IsGraphValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const;
+	bool IsGraphValid(FPCGContext* InContext) const;
 
 	void DebugLogDataDescriptions(const UPCGDataBinding* InBinding) const;
 

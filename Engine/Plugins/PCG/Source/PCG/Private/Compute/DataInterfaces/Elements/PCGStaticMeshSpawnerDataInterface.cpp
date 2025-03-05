@@ -204,10 +204,7 @@ void UPCGStaticMeshSpawnerDataProvider::Initialize(const UComputeDataInterface* 
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
 	const UPCGStaticMeshSpawnerDataInterface* DataInterface = CastChecked<UPCGStaticMeshSpawnerDataInterface>(InDataInterface);
-	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-
 	ProducerKernel = CastChecked<UPCGStaticMeshSpawnerKernel>(DataInterface->ProducerKernel);
-	check(ProducerKernel->Settings);
 }
 
 bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
@@ -335,7 +332,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		{
 			if (!InputDataDesc.DataDescs.IsEmpty())
 			{
-				PCG_KERNEL_VALIDATION_ERR(Context, Settings, /*bQuiet=*/false, FText::Format(
+				PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(
 					LOCTEXT("MeshSelectorAttributeNotFound", "Mesh selector attribute '{0}' not found."),
 					FText::FromName(SelectorName)));
 			}
@@ -402,7 +399,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 	// We know the name and type of the selected mesh attribute statically and declared the attribute in GetKernelAttributeKeys,
 	// so the attribute ID should be present in the attribute table.
-	SelectedMeshAttributeId = InBinding->GetAttributeId(ProducerKernel->Settings->OutAttributeName, EPCGKernelAttributeType::StringKey);
+	SelectedMeshAttributeId = InBinding->GetAttributeId(Settings->OutAttributeName, EPCGKernelAttributeType::StringKey);
 	ensure(SelectedMeshAttributeId != INDEX_NONE);
 
 	return true;
@@ -466,7 +463,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		{
 			if (AttributeName == NAME_None)
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, /*bQuiet=*/false,
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
 					FText::Format(LOCTEXT("InstanceDataAttributeInvalid", "Invalid instance data attribute specified '{0}'."), FText::FromName(AttributeName)));
 
 				continue;
@@ -474,7 +471,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 			if (!InputDataDesc.ContainsAttributeOnAnyData(AttributeName))
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, /*bQuiet=*/false,
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
 					FText::Format(LOCTEXT("InstanceDataAttributeNotFound", "Instance data attribute '{0}' not found."), FText::FromName(AttributeName)));
 
 				continue;
@@ -518,7 +515,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 						{
 							// Currently only a single type per attribute name is supported (the name/type in the attribute table). It's possible to wire a graph
 							// for which an attribute is present with multiple types. Warn if this is encountered.
-							PCG_KERNEL_VALIDATION_WARN(InContext, Settings, /*bQuiet=*/false, FText::Format(
+							PCG_KERNEL_VALIDATION_WARN(InContext, Settings, FText::Format(
 								LOCTEXT("MeshSelectorAttributeNotUsable", "Attribute '{0}' not usable for mesh selection, only attributes of type String Key are supported."),
 								FText::FromName(SelectorName)));
 						}
@@ -544,7 +541,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 			if (PrimitiveDescriptors.Num() >= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER)
 			{
-				PCG_KERNEL_VALIDATION_WARN(InContext, Settings, /*bQuiet=*/false,
+				PCG_KERNEL_VALIDATION_WARN(InContext, Settings,
 					FText::Format(PCGStaticMeshSpawnerDataInterface::TooManyPrimitivesFormat, FText::FromString(FString::FromInt(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))));
 
 				break;
@@ -553,7 +550,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			UStaticMesh* StaticMesh = Cast<UStaticMesh>(FSoftObjectPath(MeshPathString).TryLoad());
 			if (!StaticMesh)
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, /*bQuiet=*/false,
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
 					FText::Format(PCGStaticMeshSpawnerDataInterface::CouldNotLoadStaticMeshFormat, FText::FromString(MeshPathString)));
 
 				continue;
@@ -581,7 +578,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 	{
 		if (SelectorWeighted->MeshEntries.IsEmpty())
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, /*bQuiet=*/false, PCGStaticMeshSpawnerDataInterface::NoMeshEntriesFormat);
+			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, PCGStaticMeshSpawnerDataInterface::NoMeshEntriesFormat);
 			return;
 		}
 
@@ -611,7 +608,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 			if (PrimitiveDescriptors.Num() >= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER)
 			{
-				PCG_KERNEL_VALIDATION_WARN(InContext, Settings, /*bQuiet=*/false,
+				PCG_KERNEL_VALIDATION_WARN(InContext, Settings,
 					FText::Format(PCGStaticMeshSpawnerDataInterface::TooManyPrimitivesFormat, FText::FromString(FString::FromInt(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))));
 
 				break;
@@ -658,7 +655,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			}
 			else
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, /*bQuiet=*/false,
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
 					FText::Format(PCGStaticMeshSpawnerDataInterface::CouldNotLoadStaticMeshFormat, FText::FromString(Entry.Descriptor.StaticMesh.ToString())));
 			}
 		}
@@ -673,7 +670,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 	if (TotalInstanceCount >= MAX_INSTANCE_ID)
 	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, /*bQuiet=*/false, FText::Format(
+		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
 			LOCTEXT("TooManyInstances", "Tried to spawn too many instances ({0}), procedural ISM component creation skipped and instances will not be rendered."),
 			FText::FromString(FString::FromInt(TotalInstanceCount))));
 

@@ -176,14 +176,14 @@ int32 UPCGComputeGraph::GetBindingIndex(int32 InKernelIndex, FName InPinLabel, b
 	}
 }
 
-bool UPCGComputeGraph::IsGraphValid(FPCGContext* InContext, bool bQuiet) const
+bool UPCGComputeGraph::IsGraphValid(FPCGContext* InContext) const
 {
 	bool bAllKernelsValid = true;
 
 	// Run validation on all kernels.
 	for (const UComputeKernel* Kernel : KernelInvocations)
 	{
-		bAllKernelsValid &= CastChecked<UPCGComputeKernel>(Kernel)->IsKernelValid(InContext, bQuiet);
+		bAllKernelsValid &= CastChecked<UPCGComputeKernel>(Kernel)->IsKernelValid(InContext);
 	}
 
 	return bAllKernelsValid;
