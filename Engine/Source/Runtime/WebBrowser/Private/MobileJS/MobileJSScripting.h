@@ -22,7 +22,7 @@ public:
 	static const FString JSMessageTag;
 	static const FString JSMessageHandler;
 
-	FMobileJSScripting(bool bJSBindingToLoweringEnabled);
+	FMobileJSScripting(bool bJSBindingToLoweringEnabled, bool bInjectJSOnPageStarted);
 
 	virtual void BindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
 	virtual void UnbindUObject(const FString& Name, UObject* Object = nullptr, bool bIsPermanent = true) override;
@@ -43,7 +43,7 @@ public:
 
 	virtual void InvokeJSFunction(FGuid FunctionId, int32 ArgCount, FWebJSParam Arguments[], bool bIsError=false) override;
 	virtual void InvokeJSErrorResult(FGuid FunctionId, const FString& Error) override;
-	void PageLoaded(TSharedRef<class IWebBrowserWindow> InWindow); // Called on page load
+	void TryInjectJavascript(TSharedRef<class IWebBrowserWindow> InWindow, bool bPageStarted);
 
 	void SetWindow(TSharedRef<class IWebBrowserWindow> InWindow);
 
@@ -63,6 +63,9 @@ private:
 
 	/** Pointer to the Mobile Browser for this window. */
 	TWeakPtr<class IWebBrowserWindow> WindowPtr;
+	
+	/** When to inject JS code */
+	bool bInjectJSOnPageStarted;
 };
 
 #endif // PLATFORM_ANDROID  || PLATFORM_IOS

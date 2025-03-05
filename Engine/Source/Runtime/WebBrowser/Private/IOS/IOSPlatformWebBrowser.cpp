@@ -1023,12 +1023,14 @@ FWebBrowserWindow::FWebBrowserWindow(FString InUrl, TOptional<FString> InContent
 	, bUseTransparency(InUseTransparency)
 	, DocumentState(EWebBrowserDocumentState::NoDocument)
 	, ErrorCode(0)
-	, Scripting(new FMobileJSScripting(bInJSBindingToLoweringEnabled))
 	, IOSWindowSize(FIntPoint(500, 500))
 	, bIsDisabled(false)
 	, bIsVisible(true)
 	, bTickedLastFrame(true)
 {
+	bool bInjectJSOnPageStarted = false;
+	GConfig->GetBool(TEXT("Browser"), TEXT("bInjectJSOnPageStarted"), bInjectJSOnPageStarted, GEngineIni);
+	Scripting = MakeShared<FMobileJSScripting>(bInJSBindingToLoweringEnabled, bInjectJSOnPageStarted);
 }
 
 FWebBrowserWindow::~FWebBrowserWindow()
@@ -1241,7 +1243,8 @@ void FWebBrowserWindow::NotifyDocumentLoadingStateChange(const FString& InCurren
 {
 	// Ignore a load completed notification if there was an error.
 	// For load started, reset any errors from previous page load.
-	if (IsLoading || DocumentState != EWebBrowserDocumentState::Error)
+	bool bIsNotError = DocumentState != EWebBrowserDocumentState::Error;
+	if (IsLoading || bIsNotError)
 	{
 		if (!CurrentUrl.Equals(InCurrentUrl, ESearchCase::CaseSensitive))
 		{
@@ -1249,9 +1252,9 @@ void FWebBrowserWindow::NotifyDocumentLoadingStateChange(const FString& InCurren
 			UrlChangedEvent.Broadcast(CurrentUrl);
 		}
 
-		if (!IsLoading && !InCurrentUrl.StartsWith("javascript:"))
+		if (bIsNotError && !InCurrentUrl.StartsWith("javascript:"))
 		{
-			Scripting->PageLoaded(SharedThis(this));
+			Scripting->TryInjectJavascript(SharedThis(this), IsLoading);
 		}
 		ErrorCode = 0;
 		DocumentState = IsLoading
