@@ -640,6 +640,7 @@ namespace HordeServer.Artifacts
 			descriptor.Description = artifact.Description;
 			descriptor.Keys = new List<string>(artifact.Keys);
 			descriptor.Metadata = new List<string>(artifact.Metadata);
+			descriptor.Backend = new ArtifactBackend { Type = zen ? ArtifactBackend.BackendTypeEnum.Zen : ArtifactBackend.BackendTypeEnum.Horde };
 
 			foreach (string key in artifact.Keys)
 			{
