@@ -14,7 +14,7 @@ namespace UE::Editor::DataStorage::QueryStack
 	class FRowViewNode : public IRowNode
 	{
 	public:
-		TEDSQUERYSTACK_API FRowViewNode() = default;
+		FRowViewNode() = default;
 		TEDSQUERYSTACK_API explicit FRowViewNode(FRowHandleArrayView Rows);
 		virtual ~FRowViewNode() override = default;
 
@@ -24,6 +24,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
 		TEDSQUERYSTACK_API virtual void Update() override;
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
+		TEDSQUERYSTACK_API virtual FRowHandleArray* GetMutableRows() override;
 
 	private:
 		FRowHandleArrayView Rows;

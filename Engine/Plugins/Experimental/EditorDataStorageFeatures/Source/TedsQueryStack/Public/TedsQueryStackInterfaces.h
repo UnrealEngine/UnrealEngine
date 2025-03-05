@@ -4,6 +4,7 @@
 
 #include "Containers/ContainersFwd.h"
 #include "Elements/Common/TypedElementHandles.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
 
 namespace UE::Editor::DataStorage::QueryStack
@@ -25,6 +26,7 @@ namespace UE::Editor::DataStorage::QueryStack
 	{
 	public:
 		virtual ~IQueryNode() = default;
+		/** Returns the handle to the query this node represents. */
 		virtual QueryHandle GetQuery() const = 0;
 	};
 
@@ -33,6 +35,9 @@ namespace UE::Editor::DataStorage::QueryStack
 	{
 	public:
 		virtual ~IRowNode() = default;
+		/** Retrieve access to the rows used by this node. */
 		virtual FRowHandleArrayView GetRows() const = 0;
+		/** Retrieve write access to the rows used by this node. Is allowed to return null if write access can't be granted. */
+		virtual FRowHandleArray* GetMutableRows() = 0;
 	};
 } // UE::Editor::DataStorage::QueryStack

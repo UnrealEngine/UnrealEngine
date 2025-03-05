@@ -32,4 +32,9 @@ namespace UE::Editor::DataStorage::QueryStack
 	{
 		return Rows;
 	}
+
+	FRowHandleArray* FRowViewNode::GetMutableRows()
+	{
+		return nullptr;
+	}
 } // namespace UE::Editor::DataStorage::QueryStack
