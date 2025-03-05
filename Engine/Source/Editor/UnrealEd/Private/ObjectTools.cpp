@@ -236,7 +236,7 @@ namespace ObjectTools
 				if( ObjectPackage != GetTransientPackage()
 					&& (ObjectPackage->HasAnyPackageFlags(PKG_PlayInEditor) == false)
 					&& IsValidChecked(Obj) 
-					&& !Obj->IsA<AActor>())
+					&& !Obj->IsPackageExternal())
 				{
 					bIsSupported = true;
 				}
