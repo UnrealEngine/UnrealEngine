@@ -82,16 +82,19 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 	if (MessageType == NMT_Join)
 	{
 		// For now, the primary game server is always the first registered game server.
-		const int32_t PrimaryGameServerIndex = 0;
-
 		for (int32 Index = 0; Index < ProxyNetDriver->GetGameServerConnectionCount(); Index++)
 		{
 			UE::Net::EJoinFlags Flags = UE::Net::EJoinFlags::NoPawn;
-			if (Index == PrimaryGameServerIndex)
+			if (Index == ProxyNetDriver->PrimaryGameServerForNextClient)
 			{
 				EnumRemoveFlags(Flags, UE::Net::EJoinFlags::NoPawn);
 			}
-			ConnectToGameServer(ProxyConnection, PrimaryGameServerIndex, ProxyNetDriver->GetGameServerConnection(Index), Flags);
+			ConnectToGameServer(ProxyConnection, ProxyNetDriver->PrimaryGameServerForNextClient, ProxyNetDriver->GetGameServerConnection(Index), Flags);
+		}
+
+		if (ProxyNetDriver->bCyclePrimaryGameServer)
+		{
+			ProxyNetDriver->PrimaryGameServerForNextClient = (ProxyNetDriver->PrimaryGameServerForNextClient + 1) % ProxyNetDriver->GetGameServerConnectionCount();
 		}
 	}
 	else
@@ -516,6 +519,17 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 			int32 Port = FCString::Atoi(ToCStr(PortStr));
 			RegisterGameServer(Port);
 		}
+	}
+
+	FString ClientPrimaryGameServer;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ProxyClientPrimaryGameServer="), ClientPrimaryGameServer))
+	{
+		PrimaryGameServerForNextClient = FCString::Atoi(ToCStr(ClientPrimaryGameServer));
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("ProxyCyclePrimaryGameServer")))
+	{
+		bCyclePrimaryGameServer = true;
 	}
 
 	SetReplicateTransactionally(false);

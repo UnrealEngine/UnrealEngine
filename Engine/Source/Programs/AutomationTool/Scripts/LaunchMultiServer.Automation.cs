@@ -470,11 +470,30 @@ namespace AutomationTool
 							Args += "-WaitForDebuggerNoBreak ";
 						}
 
-						Args += "-ProxyGameServers=";
-
-						foreach (var ServerInfo in ServerInfos.Values)
+						if (ServerInfos.Values.Count() > 0)
 						{
-							Args += String.Format("127.0.0.1:{0},", ServerInfo.GameListenPort);
+							Args += "-ProxyGameServers=";
+
+							foreach (var ServerInfo in ServerInfos.Values)
+							{
+								Args += String.Format("127.0.0.1:{0},", ServerInfo.GameListenPort);
+							}
+
+							Args += " ";
+						}
+
+						if (ParseParam("proxyclientprimary"))
+						{
+							int ProxyClientPrimary = 0;
+							string ProxyClientPrimaryStr = ParseParamValue("proxyclientprimary", null);
+							Int32.TryParse(ProxyClientPrimaryStr, out ProxyClientPrimary);
+
+							Args += String.Format("-ProxyClientPrimaryGameServer={0} ", ProxyClientPrimary);
+						}
+
+						if (ParseParam("proxycycleprimary"))
+						{
+							Args += "-ProxyCyclePrimaryGameServer ";
 						}
 					}
 

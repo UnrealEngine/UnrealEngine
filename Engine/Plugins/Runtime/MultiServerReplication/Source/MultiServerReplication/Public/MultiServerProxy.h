@@ -354,4 +354,10 @@ private:
 	TSet<TObjectPtr<AActor>> ProxySpawnedActors;
 
 	int32 NextGameServerClientId = 0;
+	
+	// The primary game server to use for the next primary game client.
+	int32 PrimaryGameServerForNextClient = 0;
+
+	// After a client connects to the proxy increment the value of PrimaryGameServerForNextClient.
+	bool bCyclePrimaryGameServer = false;
 };
