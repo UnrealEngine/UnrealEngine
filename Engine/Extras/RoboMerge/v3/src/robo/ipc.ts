@@ -188,7 +188,7 @@ export class IPC {
 			userTags.add(tag)
 		}
 	
-		return {...OPERATION_SUCCESS, data: await trackChange(this.robo, this.ipcLogger, cl, userTags, queryObj)}
+		return {...OPERATION_SUCCESS, data: await trackChange(this.robo, this.ipcLogger, {cl}, userTags, queryObj)}
 	}
 
 	private async traceRoute(query: Query, tagsObj?: any): Promise<OperationReturnType> {

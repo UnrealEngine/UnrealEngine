@@ -1,34 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 "use strict"
 
-function getMergeMethodString(mergeMethod) {
+function getMergeMethodStyle(mergeMethod) {
 	switch(mergeMethod) {
 		case "automerge":
-			return "Automerge"
+			return {color: "black", style: "solid"}
 		case "initialSubmit":
-			return ""
+			return {color: "", style: ""}
 		case "merge_with_conflict":
-			return "Merge w/ conflict"
+			return {color: "red", style: "dashed"}
 		case "manual_merge":
-			return "Manual merge"
+			return {color: "darkgray", style: "dashed"}
 		case "populate":
-			return "Populate"
-	}
-	return "UNKNOWN CASE: " + mergeMethod
-}
-
-function getMergeMethodColor(mergeMethod) {
-	switch(mergeMethod) {
-		case "automerge":
-			return "black"
-		case "initialSubmit":
-			return ""
-		case "merge_with_conflict":
-			return "red"
-		case "manual_merge":
-			return "darkgray"
-		case "populate":
-			return "blue"
+			return {color: "blue", style: "dashed"}
+		case "transfer":
+			return {color: "orange", style: "solid"}
 	}
 	return "UNKNOWN CASE: " + mergeMethod	
 }
@@ -37,7 +23,8 @@ function getStreamGraphName(streamDisplayName) {
 	if (streamDisplayName.endsWith("/Main")) {
 		return streamDisplayName
 	}
-	return streamDisplayName.split('/').reverse()[0]
+	const match = streamDisplayName.match(/\/\/[^\/]+\/([^\/]+).*/)
+	return match ? match[1] : streamDisplayName
 }
 
 async function getGitHubCommit(cl) {
@@ -74,13 +61,10 @@ async function generateChangeList(dataObj) {
 	const gitHubCommits = await getGitHubCommits(dataObj.changes)
 	let html = '<div style="margin: auto; width: 80%;"><table class="table"><tbody>'
 	for (const cl in dataObj.changes) {
-		console.log()
 		html += '<tr valign="middle">'
 		html += `<td><b>${dataObj.changes[cl].streamDisplayName}</b></td>`
 		html += `<td><a href="https://p4-swarm.epicgames.net/changes/${cl}" target="_blank">CL#${cl}</a></td>`
 		html += `${formatGitHubCommit(gitHubCommits.get(cl))}`
-		//html += `<td style="text-align:center;">${getMergeMethodString(dataObj.changes[cl].mergeMethod)}</td>`
-		//html += `<td style="text-align:center;">${dataObj.changes[cl].sourceCL}</td>`
 		html += '</tr>'
 	}
 	html += "</tbody></table></div>"
@@ -112,7 +96,8 @@ function createGraph(changes) {
 			if (changes[change].mergeMethod == "automerge") {
 				lines.push(`_${changes[change].sourceCL} -> _${change};`)
 			} else {
-				lines.push(`_${changes[change].sourceCL} -> _${change} [color=${getMergeMethodColor(changes[change].mergeMethod)}, style=dashed];`)
+				const mergeMethodStyle = getMergeMethodStyle(changes[change].mergeMethod)
+				lines.push(`_${changes[change].sourceCL} -> _${change} [color=${mergeMethodStyle.color}, style=${mergeMethodStyle.style}];`)
 			}
 		}
 	}
