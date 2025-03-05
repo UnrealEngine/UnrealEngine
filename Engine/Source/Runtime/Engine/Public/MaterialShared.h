@@ -1095,7 +1095,7 @@ private:
 // FMaterialShaderParametersBase split out to ease serializing of raw data
 struct FMaterialShaderParameters : public FMaterialShaderParametersBase
 {
-	FMaterialShaderParameters(const FMaterial* InMaterial = nullptr);
+	ENGINE_API FMaterialShaderParameters(const FMaterial* InMaterial = nullptr);
 
 public:
 #if WITH_EDITOR
