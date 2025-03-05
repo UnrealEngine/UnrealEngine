@@ -2280,7 +2280,7 @@ struct FSoftObjectPath
 
 	/** Optional FString for subobject within an asset */
 	UPROPERTY()
-	FString SubPathString;
+	FUtf8String SubPathString;
 };
 
 /** 
