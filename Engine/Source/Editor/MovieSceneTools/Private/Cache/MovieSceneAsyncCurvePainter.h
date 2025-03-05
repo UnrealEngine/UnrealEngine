@@ -99,7 +99,7 @@ namespace UE::MovieSceneTools
 		void RefineCurvePoints(const TSharedRef<FCurvePainterTask>& Task);
 		
 		/** A map of cached curves with their related tasks that need to be performed asynchronous */
-		TMap<TSharedPtr<FMovieSceneCachedCurve<ChannelType>>, TSharedPtr<FCurvePainterTask>> CachedCurveToTaskMap;
+		TMap<TWeakPtr<FMovieSceneCachedCurve<ChannelType>>, TSharedPtr<FCurvePainterTask>> CachedCurveToTaskMap;
 
 		/** True while work is ongoing */
 		std::atomic<bool> bWorking = false;

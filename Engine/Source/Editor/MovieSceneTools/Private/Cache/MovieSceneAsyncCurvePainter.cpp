@@ -115,7 +115,7 @@ namespace UE::MovieSceneTools
 		}
 
 		// Remove completed and void tasks
-		for (typename TMap<TSharedPtr<FMovieSceneCachedCurve<ChannelType>>, TSharedPtr<FCurvePainterTask>>::TIterator It(CachedCurveToTaskMap); It; ++It)
+		for (typename TMap<TWeakPtr<FMovieSceneCachedCurve<ChannelType>>, TSharedPtr<FCurvePainterTask>>::TIterator It(CachedCurveToTaskMap); It; ++It)
 		{
 			if ((*It).Value->HasAnyFlags(ECurvePainterTaskStateFlags::Completed | ECurvePainterTaskStateFlags::Void))
 			{

@@ -52,12 +52,12 @@ namespace UE::MovieSceneTools
 
 	private:
 		/** Lets cached curves draw to their draw params */
-		void DrawCachedCurves(const TArray<TSharedPtr<IMovieSceneCachedCurve>>& CachedCurves) const;
+		void DrawCachedCurves(const TArray<TWeakPtr<IMovieSceneCachedCurve>>& CachedCurves) const;
 
 		/** Culls cached curves */
-		void CullCachedCurves(const TArray<TSharedPtr<IMovieSceneCachedCurve>>& CachedCurves) const;
+		void CullCachedCurves(const TArray<TWeakPtr<IMovieSceneCachedCurve>>& CachedCurves) const;
 
 		/** Cached curves per curve editor */
-		TMap<TWeakPtr<const FCurveEditor>, TArray<TSharedPtr<IMovieSceneCachedCurve>>> CurveEditorToCachedCurvesMap;
+		TMap<TWeakPtr<const FCurveEditor>, TArray<TWeakPtr<IMovieSceneCachedCurve>>> CurveEditorToCachedCurvesMap;
 	};
 }

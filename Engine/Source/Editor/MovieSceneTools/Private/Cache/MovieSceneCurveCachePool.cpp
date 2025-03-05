@@ -25,7 +25,7 @@ namespace UE::MovieSceneTools
 
 	void FMovieSceneCurveCachePool::DrawCachedCurves(TWeakPtr<const FCurveEditor> WeakCurveEditor)
 	{
-		const TArray<TSharedPtr<IMovieSceneCachedCurve>>* CachedCurvesPtr = CurveEditorToCachedCurvesMap.Find(WeakCurveEditor);
+		const TArray<TWeakPtr<IMovieSceneCachedCurve>>* CachedCurvesPtr = CurveEditorToCachedCurvesMap.Find(WeakCurveEditor);
 		if (CachedCurvesPtr)
 		{
 			DrawCachedCurves(*CachedCurvesPtr);
@@ -41,14 +41,16 @@ namespace UE::MovieSceneTools
 	void FMovieSceneCurveCachePool::Leave(const IMovieSceneCachedCurve& CachedCurve)
 	{
 		// Find where the curve was added
-		TTuple<TWeakPtr<const FCurveEditor>, TArray<TSharedPtr<IMovieSceneCachedCurve>>>* CurveEditorToCachedCurvesPairPtr =
+		TTuple<TWeakPtr<const FCurveEditor>, TArray<TWeakPtr<IMovieSceneCachedCurve>>>* CurveEditorToCachedCurvesPairPtr =
 			Algo::FindByPredicate(CurveEditorToCachedCurvesMap, 
-				[&CachedCurve](const TTuple<TWeakPtr<const FCurveEditor>, TArray<TSharedPtr<IMovieSceneCachedCurve>>>& CurveEditorToCachedCurvesPair)
+				[&CachedCurve](const TTuple<TWeakPtr<const FCurveEditor>, TArray<TWeakPtr<IMovieSceneCachedCurve>>>& CurveEditorToCachedCurvesPair)
 				{
 					return Algo::FindByPredicate(CurveEditorToCachedCurvesPair.Value,
-						[&CachedCurve](const TSharedPtr<IMovieSceneCachedCurve>& OtherCachedCurve)
+						[&CachedCurve](const TWeakPtr<IMovieSceneCachedCurve>& OtherCachedCurve)
 						{
-							return OtherCachedCurve.Get() == &CachedCurve;
+							return 
+								!OtherCachedCurve.IsValid() ||
+								OtherCachedCurve.Pin().Get() == &CachedCurve;
 						}) != nullptr;
 				});
 	
@@ -59,9 +61,11 @@ namespace UE::MovieSceneTools
 				// Remove the curve
 				const int32 OldSize = (*CurveEditorToCachedCurvesPairPtr).Value.Num();
 				const int32 NewSize = Algo::RemoveIf((*CurveEditorToCachedCurvesPairPtr).Value,
-					[&CachedCurve](const TSharedPtr<IMovieSceneCachedCurve>& OtherCachedCurve)
+					[&CachedCurve](const TWeakPtr<IMovieSceneCachedCurve>& OtherCachedCurve)
 					{
-						return OtherCachedCurve.Get() == &CachedCurve;
+						return 
+							!OtherCachedCurve.IsValid() || 
+							OtherCachedCurve.Pin().Get() == &CachedCurve;
 					});
 
 				if (OldSize != NewSize)
@@ -80,17 +84,20 @@ namespace UE::MovieSceneTools
 		}
 	}
 
-	void FMovieSceneCurveCachePool::DrawCachedCurves(const TArray<TSharedPtr<IMovieSceneCachedCurve>>& CachedCurves) const
+	void FMovieSceneCurveCachePool::DrawCachedCurves(const TArray<TWeakPtr<IMovieSceneCachedCurve>>& CachedCurves) const
 	{
 		ParallelFor(CachedCurves.Num(),
 			[CachedCurves](int32 Index)
 			{
-				CachedCurves[Index]->DrawCachedCurve();
+				if (const TSharedPtr<IMovieSceneCachedCurve>& CachedCurve = CachedCurves[Index].Pin())
+				{
+					CachedCurve->DrawCachedCurve();
+				}
 
 			}, EParallelForFlags::Unbalanced);
 	}
 
-	void FMovieSceneCurveCachePool::CullCachedCurves(const TArray<TSharedPtr<IMovieSceneCachedCurve>>& CachedCurves) const
+	void FMovieSceneCurveCachePool::CullCachedCurves(const TArray<TWeakPtr<IMovieSceneCachedCurve>>& CachedCurves) const
 	{
 		if (GCullCachedCurves <= 0)
 		{
@@ -101,11 +108,17 @@ namespace UE::MovieSceneTools
 		TMap<uint32, const FCurveDrawParams*> InterpolatingPointsHashToDrawParamsMap;
 
 		// Reverse to avoid culling those curves that are drawn last resp. top-most
-		TArray<TSharedPtr<IMovieSceneCachedCurve>> InverseCachedCurves = CachedCurves;
+		TArray<TWeakPtr<IMovieSceneCachedCurve>> InverseCachedCurves = CachedCurves;
 		Algo::Reverse(InverseCachedCurves);
 
-		for (const TSharedPtr<IMovieSceneCachedCurve>& CachedCurve : InverseCachedCurves)
+		for (const TWeakPtr<IMovieSceneCachedCurve>& WeakCachedCurve : InverseCachedCurves)
 		{
+			if (!WeakCachedCurve.IsValid())
+			{
+				continue;
+			}
+			const TSharedRef<IMovieSceneCachedCurve> CachedCurve = WeakCachedCurve.Pin().ToSharedRef();
+
 			FCurveDrawParams* DrawParamsPtr = CachedCurve->GetDrawParamsHandle().Get();
 			if (!DrawParamsPtr)
 			{
