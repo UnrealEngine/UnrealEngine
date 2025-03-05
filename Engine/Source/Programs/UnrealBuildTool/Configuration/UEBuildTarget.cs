@@ -5288,6 +5288,7 @@ namespace UnrealBuildTool
 			if (Rules.bUseHeaderUnitsForPch)
 			{
 				GlobalCompileEnvironment.Definitions.Add("UE_DEBUG_SECTION=");
+				GlobalCompileEnvironment.Definitions.Add("UE_HEADER_UNITS=");
 			}
 
 			// Toggle to enable vorbis for audio streaming where available
