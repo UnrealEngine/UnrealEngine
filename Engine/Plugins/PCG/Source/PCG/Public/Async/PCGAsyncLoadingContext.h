@@ -27,6 +27,13 @@ public:
 
 	bool WasLoadRequested() const { return bLoadRequested; }
 
+	/**
+	 * If we need multiple loads (like ObjectA first load, and has a soft ObjectB that also needs to be loaded), we can use this function to reset the bLoadRequested flag.
+	 * Only works if the loading was requested and is done.
+	 * Returns true if a new loading can be requested.
+	 */
+	bool ResetLoadRequestIfDone();
+
 private:
 	/** Resolve already loaded objects and store a reference on them and also remove null paths, will modify in place the array of objects that actually require loading. */
 	void ResolveAlreadyLoadedObjects(TArray<FSoftObjectPath>& ObjectsToLoad);

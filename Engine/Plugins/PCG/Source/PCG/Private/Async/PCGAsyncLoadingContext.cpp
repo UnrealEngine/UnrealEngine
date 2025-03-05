@@ -22,6 +22,20 @@ void IPCGAsyncLoadingContext::CancelLoading()
 	LoadHandle.Reset();
 }
 
+bool IPCGAsyncLoadingContext::ResetLoadRequestIfDone()
+{
+	if (bLoadRequested && LoadHandle.IsValid() && LoadHandle->HasLoadCompleted())
+	{
+		LoadHandle.Reset();
+		bLoadRequested = false;
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
 void IPCGAsyncLoadingContext::ResolveAlreadyLoadedObjects(TArray<FSoftObjectPath>& ObjectsToLoad)
 {
 	for (int32 i = ObjectsToLoad.Num() - 1; i >= 0; --i)
@@ -62,8 +76,16 @@ bool IPCGAsyncLoadingContext::RequestResourceLoad(FPCGContext* ThisContext, TArr
 		{
 			ThisContext->bIsPaused = true;
 
-			// It is a bit unsafe to pass this to a delegate lambda. But if the context dies before the completion of the loading, the context will cancel the loading in its dtor.
-			LoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(std::move(ObjectsToLoad), [ThisContext]() { ThisContext->bIsPaused = false; });
+			LoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(std::move(ObjectsToLoad),
+				[ContextHandle = ThisContext->GetOrCreateHandle()]()
+				{
+					FPCGContext::FSharedContext<FPCGContext> SharedContext(ContextHandle);
+					if (FPCGContext* Context = SharedContext.Get())
+					{
+						Context->bIsPaused = false;
+					}
+				});
+
 			bLoadRequested = true;
 
 			// If the load handle is not active it means objects were invalid
