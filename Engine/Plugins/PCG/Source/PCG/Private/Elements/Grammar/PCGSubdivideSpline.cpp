@@ -23,6 +23,7 @@ namespace PCGSubdivideSplineHelpers
 		bool bAcceptIncompleteSubdivision = false;
 		double ModuleHeight = 0.0;
 		int32 AdditionalSeed = 0;
+		double BisectionTolerance = 0.01;
 
 		const UPCGPolyLineData* PolyLineData = nullptr;
 		TArray<FPCGPoint>* OutPoints = nullptr;
@@ -47,7 +48,7 @@ namespace PCGSubdivideSplineHelpers
 	}
 
 	// Using a numerical method (s.a. bisection), determine the spline alpha from a segment length. Bisection can be slower, but guaranteed to converge.
-	static double FindRootAtLinearDistance_Bisection(const UPCGPolyLineData* PolyLineData, const double SegmentLength, const double StartingAlpha, const double Tolerance = 1)
+	static double FindRootAtLinearDistance_Bisection(const UPCGPolyLineData* PolyLineData, const double SegmentLength, const double StartingAlpha, const double Tolerance)
 	{
 		check(PolyLineData);
 
@@ -160,7 +161,8 @@ namespace PCGSubdivideSplineHelpers
 				if (!bAtSplineEnd)
 				{
 					const double PreviousAlpha = ModuleAlphas.Last();
-					const double CurrentAlpha = FindRootAtLinearDistance_Bisection(InOutParameters.PolyLineData, SubmoduleSize, PreviousAlpha);
+					const double BisectionTolerance = FMath::Max(FMath::Min(InOutParameters.BisectionTolerance, SubmoduleSize), PCGSubdivideSplineConstants::MinimumBisectionTolerance);
+					const double CurrentAlpha = FindRootAtLinearDistance_Bisection(InOutParameters.PolyLineData, SubmoduleSize, PreviousAlpha, BisectionTolerance);
 
 					ModuleAlphas.Add(CurrentAlpha);
 
@@ -331,7 +333,8 @@ bool FPCGSubdivideSplineElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		.Context = InContext,
 		.ModulesInfo = ModulesInfo,
-		.bAcceptIncompleteSubdivision = Settings->bAcceptIncompleteSubdivision
+		.bAcceptIncompleteSubdivision = Settings->bAcceptIncompleteSubdivision,
+		.BisectionTolerance = Settings->ModulePlacementTolerance
 	};
 
 	for (const FPCGTaggedData& Input : Inputs)
