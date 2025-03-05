@@ -18,7 +18,7 @@ namespace UE::Editor::Outliner
 struct FTedsOutlinerHierarchyData
 {
 	/** A delegate used to get the parent row handle for a given row */
-	DECLARE_DELEGATE_RetVal_OneParam(DataStorage::RowHandle, FGetParentRowHandle, void* /* InColumnData */);
+	DECLARE_DELEGATE_RetVal_OneParam(DataStorage::RowHandle, FGetParentRowHandle, const void* /* InColumnData */);
 
 	/** A delegate used to get the children row handles for a given row */
 	DECLARE_DELEGATE_RetVal_OneParam(TArrayView<DataStorage::RowHandle>, FGetChildrenRowsHandles, void* /* InColumnData */);
@@ -50,9 +50,9 @@ struct FTedsOutlinerHierarchyData
 	// Get the default hierarchy data for the TEDS Outliner that uses FTableRowParentColumn to get the parent
 	static FTedsOutlinerHierarchyData GetDefaultHierarchyData()
 	{
-		const FGetParentRowHandle RowHandleGetter = FGetParentRowHandle::CreateLambda([](void* InColumnData)
+		const FGetParentRowHandle RowHandleGetter = FGetParentRowHandle::CreateLambda([](const void* InColumnData)
 			{
-				if(const FTableRowParentColumn* ParentColumn = static_cast<FTableRowParentColumn *>(InColumnData))
+				if(const FTableRowParentColumn* ParentColumn = static_cast<const FTableRowParentColumn *>(InColumnData))
 				{
 					return ParentColumn->Parent;
 				}

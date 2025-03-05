@@ -433,7 +433,7 @@ void FTedsOutlinerImpl::CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TA
 		{
 			for(RowHandle ChildEntityRowHandle : MatchedRowsWithParentColumn)
 			{
-				void* ParentColumnData = DataStorage->GetColumnData(ChildEntityRowHandle, InHierarchyData.GetValue().HierarchyColumn);
+				const void* ParentColumnData = DataStorage->GetColumnData(ChildEntityRowHandle, InHierarchyData.GetValue().HierarchyColumn);
 
 				if (ensureMsgf(ParentColumnData, TEXT("We should always the a parent column since we only grabbed rows with those ")))
 				{
@@ -479,7 +479,7 @@ DataStorage::RowHandle FTedsOutlinerImpl::GetParentRow(DataStorage::RowHandle In
 	}
 	
 	// If this entity does not have a parent entity, return InvalidRowHandle
-	void* ParentColumnData = Storage->GetColumnData(InRowHandle, HierarchyData.GetValue().HierarchyColumn);
+	const void* ParentColumnData = Storage->GetColumnData(InRowHandle, HierarchyData.GetValue().HierarchyColumn);
 	
 	if (!ParentColumnData)
 	{
@@ -591,39 +591,37 @@ void FTedsOutlinerImpl::RecompileQueries()
 		FQueryDescription UpdateParentQueryDescription =
 			Select(
 			TEXT("Update item parent"),
-			FProcessor(EQueryTickPhase::DuringPhysics, Storage->GetQueryTickGroupName(EQueryTickGroups::Update))
+			FProcessor(EQueryTickPhase::PostPhysics, Storage->GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
 				.SetExecutionMode(EExecutionMode::GameThread),
-			[this](IQueryContext& Context, const DataStorage::RowHandle* Rows, const FTedsOutlinerColumn* TedsOutlinerColumns)
+			[this, ParentColumnType](IQueryContext& Context, const RowHandle Row)
 			{
-				const FTableRowParentColumn* ParentColumnBegin = Context.GetColumn<FTableRowParentColumn>();
+				const void* ParentColumn = Context.GetColumn(ParentColumnType);
+				const FTedsOutlinerColumn* TedsOutlinerColumn = Context.GetColumn<FTedsOutlinerColumn>();
 				
-				for (int32 RowIndex = 0; RowIndex < (int32)Context.GetRowCount(); ++RowIndex)
+				RowHandle ParentRowHandle = InvalidRowHandle;
+				
+				if (ParentColumn)
 				{
-					RowHandle Row = Rows[RowIndex];
-					DataStorage::RowHandle ParentRowHandle = InvalidRowHandle;
-					if (ParentColumnBegin)
+					ParentRowHandle = HierarchyData.GetValue().GetParent.Execute(ParentColumn);
+				}
+								
+				if (QueryUtils::HasItemParentChanged(Context, Row, ParentRowHandle, *SceneOutliner))
+				{
+					if (TedsOutlinerColumn && !QueryUtils::CanDisplayRow(Context, *TedsOutlinerColumn, Row, *SceneOutliner))
 					{
-						ParentRowHandle = ParentColumnBegin[RowIndex].Parent;
+						return;
 					}
-									
-					if (QueryUtils::HasItemParentChanged(Context, Row, ParentRowHandle, *SceneOutliner))
-					{
-						const FTedsOutlinerColumn& TedsOutlinerColumn = TedsOutlinerColumns[RowIndex];
-						if (!QueryUtils::CanDisplayRow(Context, TedsOutlinerColumn, Row, *SceneOutliner))
-						{
-							return;
-						}
-						
-						FSceneOutlinerHierarchyChangedData EventData;
-						EventData.Type = FSceneOutlinerHierarchyChangedData::Moved;
-						EventData.ItemIDs.Add(Row);
-						HierarchyChangedEvent.Broadcast(EventData);
-					}
+					
+					FSceneOutlinerHierarchyChangedData EventData;
+					EventData.Type = FSceneOutlinerHierarchyChangedData::Moved;
+					EventData.ItemIDs.Add(Row);
+					HierarchyChangedEvent.Broadcast(EventData);
 				}
 			})
-			.ReadOnly<FTableRowParentColumn>(EOptional::Yes)
+			.ReadOnly(ParentColumnType, EOptional::Yes)
+			.ReadOnly<FTedsOutlinerColumn>(EOptional::Yes)
 		.Where()
-			.All<FTypedElementSyncFromWorldTag>()
+			.Any<FTypedElementSyncFromWorldTag, FTypedElementSyncBackToWorldTag>()
 		.Compile();
 		
 		// Add the conditions from FinalQueryDescription to ensure we are the rows the user requested

@@ -56,9 +56,9 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 	Params.bUseDefaultTedsFilters = false;
 	Params.bShowRowHandleColumn = false;
 
-	const FTedsOutlinerHierarchyData::FGetParentRowHandle RowHandleGetter = FTedsOutlinerHierarchyData::FGetParentRowHandle::CreateLambda([](void* InColumnData)
+	const FTedsOutlinerHierarchyData::FGetParentRowHandle RowHandleGetter = FTedsOutlinerHierarchyData::FGetParentRowHandle::CreateLambda([](const void* InColumnData)
 	{
-		if(const FTableRowParentColumn* ParentColumn = static_cast<FTableRowParentColumn *>(InColumnData))
+		if(const FTableRowParentColumn* ParentColumn = static_cast<const FTableRowParentColumn *>(InColumnData))
 		{
 			return ParentColumn->Parent;
 		}
