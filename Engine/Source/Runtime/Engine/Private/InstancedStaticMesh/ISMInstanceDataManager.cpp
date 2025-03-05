@@ -979,10 +979,8 @@ void FPrimitiveInstanceDataManager::OnRegister(int32 InNumInstances)
 bool FPrimitiveInstanceDataManager::ShouldUsePrecomputed()
 {
 	static const auto CVarPrecomputed = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SceneCulling.Precomputed"));
-	static const auto CVarSceneCull = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SceneCulling"));
-
-	return CVarSceneCull && CVarSceneCull->GetValueOnAnyThread() != 0
-		&& CVarPrecomputed && CVarPrecomputed->GetValueOnAnyThread() != 0;
+	
+	return CVarPrecomputed && CVarPrecomputed->GetValueOnAnyThread() != 0;
 }
 
 #if WITH_EDITOR

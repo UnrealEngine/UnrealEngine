@@ -921,10 +921,8 @@ SIZE_T FInstanceDataManager::GetAllocatedSize() const
 bool FInstanceDataManager::ShouldUsePrecomputed()
 {
 	static const auto CVarPrecomputed = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SceneCulling.Precomputed"));
-	static const auto CVarSceneCull = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SceneCulling"));
-
-	return CVarSceneCull && CVarSceneCull->GetValueOnAnyThread() != 0
-		&& CVarPrecomputed && CVarPrecomputed->GetValueOnAnyThread() != 0;
+	
+	return CVarPrecomputed && CVarPrecomputed->GetValueOnAnyThread() != 0;
 }
 
 
