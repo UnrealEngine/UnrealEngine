@@ -1436,6 +1436,157 @@ public:
 };
 
 
+#if WITH_EDITORONLY_DATA 
+// This is a manual version number for the binary blobs in this asset.
+// Increasing it invalidates all the previously compiled models.
+UENUM()
+enum class ECustomizableObjectVersions : int32
+{
+	FirstEnumeratedVersion = 450,
+
+	DeterminisiticMeshVertexIds,
+
+	NumRuntimeReferencedTextures,
+	
+	DeterminisiticLayoutBlockIds,
+
+	BackoutDeterminisiticLayoutBlockIds,
+
+	FixWrappingProjectorLayoutBlockId,
+
+	MeshReferenceSupport,
+
+	ImproveMemoryUsageForStreamableBlocks,
+
+	FixClipMeshWithMeshCrash,
+
+	SkeletalMeshLODSettingsSupport,
+
+	RemoveCustomCurve,
+
+	AddEditorGamePlayTags,
+
+	AddedParameterThumbnailsToEditor,
+
+	ComponentsLODsRedesign,
+
+	ComponentsLODsRedesign2,
+
+	LayoutToPOD,
+
+	AddedRomFlags,
+
+	LayoutNodeCleanup,
+
+	AddSurfaceAndMeshMetadata,
+
+	TablesPropertyNameBug,
+
+	DataTablesParamTrackingForCompileOnlySelected,
+
+	CompilationOptimizationsMeshFormat,
+
+	ModelStreamableBulkData,
+
+	LayoutBlocksAsInt32,
+	
+	IntParameterOptionDataTable,
+
+	RemoveLODCountLimit,
+
+	IntParameterOptionDataTablePartialBackout,
+
+	IntParameterOptionDataTablePartialRestore,
+
+	CorrectlySerializeTableToParamNames,
+	
+	AddMaterialSlotNameIndexToSurfaceMetadata,
+
+	NodeComponentMesh,
+	
+	MoveEditNodesToModifiers,
+
+	DerivedDataCache,
+
+	ComponentsArray,
+
+	FixComponentNames,
+
+	AddedFaceCullStrategyToSomeOperations,
+
+	DDCParticipatingObjects,
+
+	GroupRomsBySource,
+	
+	RemovedGroupRomsBySource,
+
+	ReGroupRomsBySource,
+
+	UIMetadataGameplayTags,
+
+	TransformInMeshModifier,
+	
+	SurfaceMetadataSlotNameIndexToName,
+
+	BulkDataFilesNumFilesLimit,
+
+	RemoveModifiersHack,
+
+	SurfaceMetadataSerialized,
+
+	FixesForMeshSectionMultipleOutputs,
+
+	ImageParametersInServerBuilds,
+
+	RemovedUnnecessarySerializationVersioning,
+
+	AddTextureCompressionSettingCompilationInfo,
+
+	RestructureConstantImageData,
+
+	RestructureConstantMeshData,
+
+	RestructureRomData,
+
+	RestructureRomDataRemovingRomHash,
+
+	ModifiedRomCompiledDataSerialization,
+
+	ModelResourcesExtensionData,
+
+	LODsPerComponent,
+
+	LODsPerComponentTypeMismatch,
+
+	ImageHiResLODsUseLODGroupInfo,
+
+	MovedTableRowNoneGenerationToUnreal,
+
+	RemoveObsoletMeshInterpolateAndGeometryOp,
+
+	RemoveObsoleteDataTypesFromEnum,
+	ConvertModelResourcesToUObject,
+
+	RemoveObsoletImageGradientOp,
+
+	MeshReferencesExtendedForCompilation,
+
+	RemoveObsoleteBoolOps,
+
+	AddOverlayMaterials,
+
+	PrefetchHighQualityMipMaps,
+
+	AddedMeshParameterOp,
+
+	AddedMeshParameterOpForDDCPollution,
+	
+	// -----<new versions can be added above this line>--------
+	LastCustomizableObjectVersion
+};
+#endif
+
+
 UCLASS()
 class CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate : public UObject
 {
@@ -1699,156 +1850,9 @@ public:
 
 	UPROPERTY()
 	int32 ImageTiling = 0;
+
+	static constexpr int32 CurrentSupportedVersion = static_cast<int32>(ECustomizableObjectVersions::LastCustomizableObjectVersion);
 #endif
-	
-	// This is a manual version number for the binary blobs in this asset.
-	// Increasing it invalidates all the previously compiled models.
-	enum ECustomizableObjectVersions
-	{
-		FirstEnumeratedVersion = 450,
-
-		DeterminisiticMeshVertexIds,
-
-		NumRuntimeReferencedTextures,
-		
-		DeterminisiticLayoutBlockIds,
-
-		BackoutDeterminisiticLayoutBlockIds,
-
-		FixWrappingProjectorLayoutBlockId,
-
-		MeshReferenceSupport,
-
-		ImproveMemoryUsageForStreamableBlocks,
-
-		FixClipMeshWithMeshCrash,
-
-		SkeletalMeshLODSettingsSupport,
-
-		RemoveCustomCurve,
-
-		AddEditorGamePlayTags,
-
-		AddedParameterThumbnailsToEditor,
-
-		ComponentsLODsRedesign,
-
-		ComponentsLODsRedesign2,
-
-		LayoutToPOD,
-
-		AddedRomFlags,
-
-		LayoutNodeCleanup,
-
-		AddSurfaceAndMeshMetadata,
-
-		TablesPropertyNameBug,
-
-		DataTablesParamTrackingForCompileOnlySelected,
-
-		CompilationOptimizationsMeshFormat,
-
-		ModelStreamableBulkData,
-
-		LayoutBlocksAsInt32,
-		
-		IntParameterOptionDataTable,
-
-		RemoveLODCountLimit,
-
-		IntParameterOptionDataTablePartialBackout,
-
-		IntParameterOptionDataTablePartialRestore,
-
-		CorrectlySerializeTableToParamNames,
-		
-		AddMaterialSlotNameIndexToSurfaceMetadata,
-
-		NodeComponentMesh,
-		
-		MoveEditNodesToModifiers,
-
-		DerivedDataCache,
-
-		ComponentsArray,
-
-		FixComponentNames,
-
-		AddedFaceCullStrategyToSomeOperations,
-
-		DDCParticipatingObjects,
-
-		GroupRomsBySource,
-		
-		RemovedGroupRomsBySource,
-
-		ReGroupRomsBySource,
-
-		UIMetadataGameplayTags,
-
-		TransformInMeshModifier,
-		
-		SurfaceMetadataSlotNameIndexToName,
-
-		BulkDataFilesNumFilesLimit,
-
-		RemoveModifiersHack,
-
-		SurfaceMetadataSerialized,
-
-		FixesForMeshSectionMultipleOutputs,
-
-		ImageParametersInServerBuilds,
-
-		RemovedUnnecessarySerializationVersioning,
-
-		AddTextureCompressionSettingCompilationInfo,
-
-		RestructureConstantImageData,
-
-		RestructureConstantMeshData,
-
-		RestructureRomData,
-
-		RestructureRomDataRemovingRomHash,
-
-		ModifiedRomCompiledDataSerialization,
-
-		ModelResourcesExtensionData,
-
-		LODsPerComponent,
-
-		LODsPerComponentTypeMismatch,
-
-		ImageHiResLODsUseLODGroupInfo,
-
-		MovedTableRowNoneGenerationToUnreal,
-
-		RemoveObsoletMeshInterpolateAndGeometryOp,
-
-		RemoveObsoleteDataTypesFromEnum,
-		ConvertModelResourcesToUObject,
-
-		RemoveObsoletImageGradientOp,
-
-		MeshReferencesExtendedForCompilation,
-
-		RemoveObsoleteBoolOps,
-
-		AddOverlayMaterials,
-
-		PrefetchHighQualityMipMaps,
-
-		AddedMeshParameterOp,
-
-		AddedMeshParameterOpForDDCPollution,
-
-		// -----<new versions can be added above this line>--------
-		LastCustomizableObjectVersion
-	};
-	
-	static constexpr int32 CurrentSupportedVersion = ECustomizableObjectVersions::LastCustomizableObjectVersion;
 	
 	static constexpr int32 DerivedDataVersion = 6;
 };

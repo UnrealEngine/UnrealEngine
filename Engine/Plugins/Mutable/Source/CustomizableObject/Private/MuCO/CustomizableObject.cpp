@@ -827,7 +827,7 @@ void UCustomizableObjectPrivate::SaveEmbeddedData(FArchive& Ar)
 
 	TSharedPtr<mu::FModel> Model = GetModel();
 
-	int32 InternalVersion = Model ? CurrentSupportedVersion : -1;
+	int32 InternalVersion = Model ? CurrentSupportedVersion : INDEX_NONE;
 	Ar << InternalVersion;
 
 	if (Model)
@@ -855,7 +855,7 @@ void UCustomizableObjectPrivate::LoadEmbeddedData(FArchive& Ar)
 
 	// If this fails, something went wrong with the packaging: we have data that belongs
 	// to a different version than the code.
-	if (ensure(CurrentSupportedVersion == InternalVersion))
+	if (ensure(InternalVersion != INDEX_NONE))
 	{		
 		// Load model
 		FUnrealMutableInputStream Stream(Ar);
@@ -1337,6 +1337,31 @@ const FString& UCustomizableObject::GetParameterName(int32 ParamIndex) const
 	return s_EmptyString;
 }
 
+#if WITH_EDITOR
+uint32 GetECustomizableObjectVersionEnumHash()
+{
+	static const uint32 VersionsHash = []() -> uint32
+	{
+		UEnum* Enum = StaticEnum<ECustomizableObjectVersions>();
+		check(Enum);
+		
+		const int32 StartIndex = Enum->GetIndexByValue(static_cast<int64>(ECustomizableObjectVersions::FirstEnumeratedVersion));
+		const int32 EndIndex = Enum->GetIndexByValue(static_cast<int64>(ECustomizableObjectVersions::LastCustomizableObjectVersion));
+		check(StartIndex < EndIndex);
+		
+		uint32 CombinedHash = 0;
+		for (int32 Index = StartIndex; Index <= EndIndex; Index++)
+		{
+			const FString VersionString = Enum->GetNameStringByIndex(Index);
+			CombinedHash = HashCombine( GetTypeHash(VersionString), CombinedHash);
+		}
+		
+		return CombinedHash;
+	}();
+
+	return VersionsHash;
+}
+#endif
 
 void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TSharedPtr<mu::FModel>& Model)
 {
@@ -2970,8 +2995,8 @@ TArray<uint8> UCustomizableObjectPrivate::BuildDerivedDataKey(FCompilationOption
 	}
 	
 	{
-		int32 CurrentVersion = CurrentSupportedVersion;
-		Ar << CurrentVersion;	
+		uint32 VersionsHash = GetECustomizableObjectVersionEnumHash();
+		Ar << VersionsHash;
 	}
 
 	// Custom Version
