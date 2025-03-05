@@ -6195,6 +6195,10 @@ UMaterialExpression* FMaterialEditor::CreateNewMaterialExpression(UClass* NewExp
 		{
 			ExpressionGraph->AddExpression(NewExpression, bAutoSelect);
 
+			NewExpression->GraphNode->SnapToGrid(SNodePanel::GetSnapGridSize());
+			NewExpression->MaterialExpressionEditorX = NewExpression->GraphNode->NodePosX;
+			NewExpression->MaterialExpressionEditorY = NewExpression->GraphNode->NodePosY;
+
 			// Select the new node.
 			if ( bAutoSelect && FocusedGraphEd )
 			{
@@ -6323,6 +6327,10 @@ UMaterialExpressionComment* FMaterialEditor::CreateNewMaterialExpressionComment(
 		NewComment->Text = NSLOCTEXT("K2Node", "CommentBlock_NewEmptyComment", "Comment").ToString();
 
 		ExpressionGraph->AddComment(NewComment, true);
+
+		NewComment->GraphNode->SnapToGrid(SNodePanel::GetSnapGridSize());
+		NewComment->MaterialExpressionEditorX = NewComment->GraphNode->NodePosX;
+		NewComment->MaterialExpressionEditorY = NewComment->GraphNode->NodePosY;
 
 		// Select the new comment.
 		if (FocusedGraphEd)
