@@ -49,6 +49,11 @@ debug_paths.source("cmds/debug.py", "Paths")
 debug_paths.invoke("debug", "paths")
 debug_paths.prefix("$")
 
+debug_browse = flow.describe.Command()
+debug_browse.source("cmds/debug.py", "Browse")
+debug_browse.invoke("debug", "browse")
+debug_browse.prefix("$")
+
 debug_wipe = flow.describe.Command()
 debug_wipe.source("cmds/debug.py", "Wipe")
 debug_wipe.invoke("debug", "wipe")

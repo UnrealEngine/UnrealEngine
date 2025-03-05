@@ -115,20 +115,53 @@ class Wipe(flow.cmd.Cmd):
 class Paths(flow.cmd.Cmd):
     """ Prints behind-the-scenes paths. """
 
-    def main(self):
+    def gather(self):
         for item in Path(__file__).parents:
             if (item / "ushell.bat").is_file():
                 deploy_dir = item
                 break
         else:
-            deploy_path = "*unknown*"
+            deploy_path = "?unknown?"
 
         channel = self.get_channel()
         system = channel.get_system()
-        print("Deploy:", deploy_dir)
-        print(" State:", system.get_working_dir())
-        print(" Tools:", system.get_tools_dir())
-        print("  Temp:", system.get_temp_dir())
+        condition = lambda x: Path(x).resolve()
+        return {
+            "deploy"    : condition(deploy_dir),
+            "working"   : condition(system.get_working_dir()),
+            "shims"     : condition(system.get_working_dir()) / "shims",
+            "tools"     : condition(system.get_tools_dir()),
+            "temp"      : condition(system.get_temp_dir()),
+        }
+
+    def main(self):
+        for name, dir in self.gather().items():
+            print("%-8s:" % name, dir)
+
+#-------------------------------------------------------------------------------
+class Browse(Paths):
+    """ Opens internal support directories in a file browser. """
+    what = flow.cmd.Arg(str, "Supporting component's path to explore")
+    complete_what = ("deploy", "working", "tools", "temp", "shims")
+
+    def main(self):
+        paths = self.gather()
+        what = self.args.what.lower()
+        if what not in paths:
+            self.print_error(f"Not sure how to browse '{what}'")
+            return False
+
+        dest = paths[what]
+        print(what, "=", dest)
+
+        if os.name != "nt":
+            self.print_warning("...fancy a shot at an implementation for this platform?")
+            return False
+
+        explorer_arg = ("explorer.exe", "/e,/expand,", dest)
+        print("Launching:", *explorer_arg)
+        import subprocess as sp
+        sp.run(explorer_arg)
 
 #-------------------------------------------------------------------------------
 class _Channels(flow.cmd.Cmd):
