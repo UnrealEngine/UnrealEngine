@@ -1168,6 +1168,12 @@ UActorComponent* AActor::CreateComponentFromTemplateData(const FBlueprintCookedC
 		FBlueprintComponentInstanceDataLoader ComponentInstanceDataLoader(TemplateData->GetCachedPropertyData(), TemplateData->GetCachedPropertyList());
 		NewActorComp->Serialize(ComponentInstanceDataLoader);
 
+		// Instance any subobject values initialized from template data.
+		if (NewActorComp->GetClass()->HasAnyClassFlags(CLASS_HasInstancedReference))
+		{
+			NewActorComp->InstanceSubobjectTemplates();
+		}
+
 		// Handle tasks that would normally occur post-duplication w/ SDO.
 		NewActorComp->PostDuplicate(EDuplicateMode::Normal);
 		{
