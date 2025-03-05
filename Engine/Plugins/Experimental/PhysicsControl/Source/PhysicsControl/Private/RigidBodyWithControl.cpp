@@ -14,6 +14,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsActorHandle.h"
+#include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsJointHandle.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsSimulation.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
@@ -214,7 +215,7 @@ ImmediatePhysics::FJointHandle* CreatePhysicsJoint(
 		Settings.ConnectorTransforms[ConstraintChildIndex].SetLocation(ChildCoMPositionOffset);
 
 		Settings.Sanitize();
-		JointHandle = Simulation->CreateJoint(Settings, ChildActorHandle, ParentActorHandle);
+		JointHandle = Simulation->CreateJoint(ImmediatePhysics::FJointSetup(Settings, ChildActorHandle, ParentActorHandle));
 	}
 
 	if (JointHandle)
@@ -240,7 +241,7 @@ void FAnimNode_RigidBodyWithControl::CreateWorldSpaceControlRootBody(UPhysicsAss
 {
 	// Note that this never moves - it's just defined as being an actor at the root of the world
 	WorldSpaceControlActorHandle = Simulation->CreateActor(
-		ImmediatePhysics::EActorType::StaticActor, nullptr, FTransform());
+		ImmediatePhysics::MakeStaticActorSetup(nullptr, FTransform()));
 	if (WorldSpaceControlActorHandle)
 	{
 		WorldSpaceControlActorHandle->SetName(FName("WorldSpaceControlHandle"));
@@ -980,7 +981,7 @@ void FAnimNode_RigidBodyWithControl::ApplyCurrentConstraintProfile()
 
 					FPBDJointSettings JointSettings = ConstraintHandle->GetSettings();
 					
-					ImmediatePhysics_Chaos::UpdateJointSettingsFromConstraintProfile(Profile, JointSettings);
+					ImmediatePhysics::UpdateJointSettingsFromConstraintProfile(Profile, JointSettings);
 
 					ConstraintHandle->SetSettings(JointSettings);
 				}

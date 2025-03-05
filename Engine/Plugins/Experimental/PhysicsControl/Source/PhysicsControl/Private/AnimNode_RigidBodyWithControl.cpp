@@ -17,6 +17,7 @@
 #include "GameFramework/PawnMovementComponent.h"
 #include "Physics/PhysicsInterfaceCore.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsActorHandle.h"
+#include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsJointHandle.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsSimulation.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsStats.h"
@@ -1081,7 +1082,7 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 				bool bSimulated = (BodySetup->PhysicsType == EPhysicsType::PhysType_Simulated);
 				ImmediatePhysics::EActorType ActorType = ImmediatePhysics::EActorType::DynamicActor;
 				ImmediatePhysics::FActorHandle* ActorHandle = Simulation->CreateActor(
-					ActorType, BodyInstance, BodyInstance->GetUnrealWorldTransform());
+					ImmediatePhysics::MakeActorSetup(ActorType, BodyInstance, BodyInstance->GetUnrealWorldTransform()));
 				if (ActorHandle)
 				{
 					ActorHandle->InitWorldTransform(BodyInstance->GetUnrealWorldTransform());
@@ -1163,7 +1164,7 @@ void FAnimNode_RigidBodyWithControl::InitPhysics(const UAnimInstance* InAnimInst
 					if (bMakeKinematicConstraints || (Body1Handle->IsSimulated() || Body2Handle->IsSimulated()))
 					{
 						ImmediatePhysics::FJointHandle* JointHandle =
-							Simulation->CreateJoint(CI, Body1Handle, Body2Handle);
+							Simulation->CreateJoint(ImmediatePhysics::MakeJointSetup(CI, Body1Handle, Body2Handle));
 
 						// Record the joint handle under the child bone (i.e. more leaf-ward bone),
 						// since each bone may have multiple children, but only one parent.
@@ -1572,7 +1573,7 @@ void FAnimNode_RigidBodyWithControl::CollectClothColliderObjects(const USkeletal
 				{
 					FBodyInstance* const BodyInstance = BodyInstances[BodyInstanceIndex];
 
-					ImmediatePhysics::FActorHandle* const ActorHandle = Simulation->CreateActor(ImmediatePhysics::EActorType::KinematicActor, BodyInstance, BodyInstance->GetUnrealWorldTransform());
+					ImmediatePhysics::FActorHandle* const ActorHandle = Simulation->CreateActor(ImmediatePhysics::MakeKinematicActorSetup(BodyInstance, BodyInstance->GetUnrealWorldTransform()));
 					Simulation->AddToCollidingPairs(ActorHandle); // <-allow collision between this actor and all dynamic actors.
 					ClothColliders.Add(FClothCollider(ActorHandle, SourceComponent, BodyInstance->InstanceBoneIndex));
 
@@ -1678,7 +1679,7 @@ void FAnimNode_RigidBodyWithControl::CollectWorldObjects()
 						// Create a kinematic actor. Not using Static as world-static objects may
 						// move in the simulation's frame of reference. Note that TM may be in the wrong space here
 						ImmediatePhysics::FActorHandle* ActorHandle = Simulation->CreateActor(
-							ImmediatePhysics::EActorType::KinematicActor, &OverlapComp->BodyInstance, TM);
+							ImmediatePhysics::MakeKinematicActorSetup(&OverlapComp->BodyInstance, TM));
 						ActorHandle->SetName(FName(OverlapComp->GetName()));
 						Simulation->AddToCollidingPairs(ActorHandle);
 						ComponentsInSim.Add(OverlapComp, FWorldObject(ActorHandle, ComponentsInSimTick));

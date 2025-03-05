@@ -2,203 +2,71 @@
 
 #include "Physics/ImmediatePhysics/ImmediatePhysicsChaos/ImmediatePhysicsActorHandle_Chaos.h"
 
-#include "BodySetupEnums.h"
-#include "Chaos/MassProperties.h"
 #include "Chaos/PBDRigidsSOAs.h"
 #include "Chaos/Particle/ParticleUtilities.h"
-#include "Chaos/TriangleMeshImplicitObject.h"
-
-#include "Physics/Experimental/ChaosInterfaceUtils.h"
-
 #include "Physics/ImmediatePhysics/ImmediatePhysicsShared/ImmediatePhysicsCore.h"
-#include "PhysicsEngine/BodySetup.h"
-#include "Physics/PhysicsInterfaceTypes.h"
-#include "PhysicsEngine/BodyUtils.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
-
-//UE_DISABLE_OPTIMIZATION
 
 namespace ImmediatePhysics_Chaos
 {
 	//
-	// Utils
+	// FActorSetup
 	//
 
-	bool CreateDefaultGeometry(const FVector& Scale, FReal& OutMass, Chaos::FVec3& OutInertia, Chaos::FRigidTransform3& OutCoMTransform, Chaos::FImplicitObjectPtr& OutGeom, TArray<TUniquePtr<Chaos::FPerShapeData>>& OutShapes)
+	FActorSetup::FActorSetup()
+		: Transform(FTransform::Identity)
+		, Geometry{}
+		, Shapes{}
+		, Material{}
+		, Mass(1.0)
+		, Inertia(FVector::OneVector)
+		, CoMTransform(FTransform::Identity)
+		, LinearDamping(0.0)
+		, AngularDamping(0.0)
+		, ActorType(EActorType::KinematicActor)
+		, CollisionEnabled(ECollisionEnabled::PhysicsOnly)
+		, GravityGroupIndex(0)
+		, bInertiaConditioningEnabled(true)
+		, bEnableGravity(true)
+		, bUpdateKinematicFromSimulation(true)
+		, bGyroscopicTorqueEnabled(false)
 	{
-		using namespace Chaos;
-
-		const FReal Mass = 1.0f;
-		const FReal Radius = 1.0f * Scale.GetMax();
-
-		Chaos::FImplicitObjectPtr ImplicitSphere = MakeImplicitObjectPtr<Chaos::FImplicitSphere3>(FVec3(0), Radius);
-		TUniquePtr<FPerShapeData> NewShape = Chaos::FShapeInstance::Make(OutShapes.Num(), ImplicitSphere);
-		NewShape->UpdateShapeBounds(FTransform::Identity);
-		NewShape->SetUserData(nullptr);
-		NewShape->SetQueryEnabled(false);
-		NewShape->SetSimEnabled(false);
-
-		OutMass = Mass;
-		OutInertia = Chaos::FSphere::GetInertiaTensor(Mass, Radius).GetDiagonal();
-		OutCoMTransform = FTransform::Identity;
-		OutShapes.Emplace(MoveTemp(NewShape));
-		OutGeom = MoveTemp(ImplicitSphere);
-
-		return true;
 	}
 
-	Chaos::FImplicitObjectPtr CloneGeometry(const Chaos::FImplicitObject* Geom, TArray<TUniquePtr<Chaos::FPerShapeData>>& OutShapes)
+	FActorSetup::FActorSetup(FActorSetup&& R)
+		: Transform(R.Transform)
+		, Geometry(R.Geometry)
+		, Shapes(MoveTemp(R.Shapes))
+		, Material(MoveTemp(R.Material))
+		, Mass(R.Mass)
+		, Inertia(R.Inertia)
+		, CoMTransform(R.CoMTransform)
+		, LinearDamping(R.LinearDamping)
+		, AngularDamping(R.AngularDamping)
+		, ActorType(R.ActorType)
+		, CollisionEnabled(R.CollisionEnabled)
+		, GravityGroupIndex(R.GravityGroupIndex)
+		, bInertiaConditioningEnabled(R.bInertiaConditioningEnabled)
+		, bEnableGravity(R.bEnableGravity)
+		, bUpdateKinematicFromSimulation(R.bUpdateKinematicFromSimulation)
+		, bGyroscopicTorqueEnabled(R.bGyroscopicTorqueEnabled)
 	{
-		using namespace Chaos;
-
-		EImplicitObjectType GeomType = GetInnerType(Geom->GetCollisionType());
-		bool bIsInstanced = IsInstanced(Geom->GetCollisionType());
-		bool bIsScaled = IsScaled(Geom->GetCollisionType());
-
-		// Transformed HeightField
-		if (GeomType == ImplicitObjectType::Transformed)
-		{
-			const TImplicitObjectTransformed<FReal, 3>* SrcTransformed = Geom->template GetObject<const TImplicitObjectTransformed<FReal, 3>>();
-			if ((SrcTransformed != nullptr) && (SrcTransformed->GetTransformedObject()->GetType() == ImplicitObjectType::HeightField))
-			{
-				FImplicitObject* InnerGeom = const_cast<FImplicitObject*>(SrcTransformed->GetTransformedObject());
-				return MakeImplicitObjectPtr<Chaos::TImplicitObjectTransformed<FReal, 3, false>>(InnerGeom, SrcTransformed->GetTransform());
-			}
-		}
-
-		// Instanced Trimesh
-		if (bIsInstanced && (GeomType == ImplicitObjectType::TriangleMesh))
-		{
-			const TImplicitObjectInstanced<FTriangleMeshImplicitObject>* SrcInstanced = Geom->template GetObject<const TImplicitObjectInstanced<FTriangleMeshImplicitObject>>();
-			if (SrcInstanced != nullptr)
-			{
-				const TImplicitObjectInstanced<FTriangleMeshImplicitObject>::ObjectType InnerGeom = SrcInstanced->Object();
-				return  MakeImplicitObjectPtr<TImplicitObjectInstanced<FTriangleMeshImplicitObject>>(InnerGeom);
-			}
-		}
-
-		return nullptr;
 	}
 
-	// Intended for use with Tri Mesh and Heightfields when cloning world simulation objects into the immediate scene
-	bool CloneGeometry(FBodyInstance* BodyInstance, EActorType ActorType, const FVector& Scale, FReal& OutMass, Chaos::FVec3& OutInertia, Chaos::FRigidTransform3& OutCoMTransform, Chaos::FImplicitObjectPtr& OutGeom, TArray<TUniquePtr<Chaos::FPerShapeData>>& OutShapes)
+	FActorSetup::~FActorSetup()
 	{
-		// We should only get non-simulated objects through this path, but you never know...
-		if ((BodyInstance != nullptr) && !BodyInstance->bSimulatePhysics && BodyInstance->GetPhysicsActor())
-		{
-			OutMass = 0.0f;
-			OutInertia = FVector::ZeroVector;
-			OutCoMTransform = FTransform::Identity;
-			OutGeom = CloneGeometry(BodyInstance->GetPhysicsActor()->GetGameThreadAPI().GetGeometry(), OutShapes);
-			if (OutGeom != nullptr)
-			{
-				return true;
-			}
-		}
-
-		return CreateDefaultGeometry(Scale, OutMass, OutInertia, OutCoMTransform, OutGeom, OutShapes);
 	}
 
-	bool CreateGeometry(FBodyInstance* BodyInstance, EActorType ActorType, const FVector& Scale, FReal& OutMass, Chaos::FVec3& OutInertia, Chaos::FRigidTransform3& OutCoMTransform, Chaos::FImplicitObjectPtr& OutGeom, TArray<TUniquePtr<Chaos::FPerShapeData>>& OutShapes)
-	{
-		using namespace Chaos;
-
-		OutMass = 0.0f;
-		OutInertia = FVector::ZeroVector;
-		OutCoMTransform = FTransform::Identity;
-
-		// If there's no BodySetup, we may be cloning an in-world object and probably have a TriMesh or HeightField so try to just copy references
-		// @todo(ccaulfield): make this cleaner - we should have a separate path for this
-		if ((BodyInstance == nullptr) || (BodyInstance->BodySetup == nullptr) || (BodyInstance->BodySetup->CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple))
-		{
-			return CloneGeometry(BodyInstance, ActorType, Scale, OutMass, OutInertia, OutCoMTransform, OutGeom, OutShapes);
-		}
-
-		UBodySetup* BodySetup = BodyInstance->GetBodySetup();
-
-		// Set the filter to collide with everything (we use a broad phase that only contains particle pairs that are explicitly set to collide)
-		FBodyCollisionData BodyCollisionData;
-		// @todo(chaos): we need an API for setting up filters
-		BodyCollisionData.CollisionFilterData.SimFilter.Word1 = 0xFFFF;
-		BodyCollisionData.CollisionFilterData.SimFilter.Word3 = 0xFFFF;
-		BodyCollisionData.CollisionFlags.bEnableSimCollisionSimple = true;
-
-		//BodyInstance->BuildBodyFilterData(BodyCollisionData.CollisionFilterData);
-		BodyInstance->BuildBodyCollisionFlags(BodyCollisionData.CollisionFlags, BodyInstance->GetCollisionEnabled(), BodyInstance->BodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);
-
-		FGeometryAddParams AddParams;
-		AddParams.bDoubleSided = BodySetup->bDoubleSidedGeometry;
-		AddParams.CollisionData = BodyCollisionData;
-		AddParams.CollisionTraceType = BodySetup->GetCollisionTraceFlag();
-		AddParams.Scale = Scale;
-		//AddParams.SimpleMaterial = SimpleMaterial;
-		//AddParams.ComplexMaterials = TArrayView<UPhysicalMaterial*>(ComplexMaterials);
-		AddParams.LocalTransform = FTransform::Identity;
-		AddParams.WorldTransform = BodyInstance->GetUnrealWorldTransform();
-		AddParams.Geometry = &BodySetup->AggGeom;
-		AddParams.TriMeshGeometries = MakeArrayView(BodySetup->TriMeshGeometries);
-
-		TArray<Chaos::FImplicitObjectPtr> Geoms;
-		FShapesArray Shapes;
-		ChaosInterface::CreateGeometry(AddParams, Geoms, Shapes);
-
-		if (Geoms.Num() == 0)
-		{
-			return false;
-		}
-
-		if (ActorType == EActorType::DynamicActor)
-		{
-			// Whether each shape contributes to mass
-			// @todo(chaos): it would be easier if ComputeMassProperties knew how to extract this info. Maybe it should be a flag in PerShapeData
-			TArray<bool> bContributesToMass;
-			bContributesToMass.Reserve(Shapes.Num());
-			for (int32 ShapeIndex = 0; ShapeIndex < Shapes.Num(); ++ShapeIndex)
-			{
-				const TUniquePtr<FPerShapeData>& Shape = Shapes[ShapeIndex];
-				const FKShapeElem* ShapeElem = FChaosUserData::Get<FKShapeElem>(Shape->GetUserData());
-				bool bHasMass = ShapeElem && ShapeElem->GetContributeToMass();
-				bContributesToMass.Add(bHasMass);
-			}
-
-			// bInertaScaleIncludeMass = true is to match legacy physics behaviour. This will scale the inertia by the change in mass (density x volumescale) 
-			// as well as the dimension change even though we don't actually change the mass.
-			const bool bInertaScaleIncludeMass = true;
-			FMassProperties MassProperties = BodyUtils::ComputeMassProperties(BodyInstance, Shapes, bContributesToMass, FTransform::Identity, bInertaScaleIncludeMass);
-			OutMass = MassProperties.Mass;
-			OutInertia = MassProperties.InertiaTensor.GetDiagonal();
-			OutCoMTransform = FTransform(MassProperties.RotationOfMass, MassProperties.CenterOfMass);
-		}
-
-		// If we have multiple root shapes, wrap them in a union
-		if (Geoms.Num() == 1)
-		{
-			OutGeom = MoveTemp(Geoms[0]);
-		}
-		else
-		{
-			OutGeom = MakeImplicitObjectPtr<FImplicitObjectUnion>(MoveTemp(Geoms));
-		}
-
-		for (TUniquePtr<FPerShapeData>& Shape : Shapes)
-		{
-			OutShapes.Emplace(MoveTemp(Shape));
-		}
-
-		return true;
-	}
+	//
+	// FActorHandle
+	//
 
 	void FActorHandle::CreateParticleHandle(
-		FBodyInstance*                 BodyInstance,
-		const EActorType               ActorType,
-		const FTransform&              WorldTransform,
-		const FReal                    Mass,
-		const Chaos::FVec3             Inertia,
-		const Chaos::FRigidTransform3& CoMTransform)
+		FActorSetup&& ActorSetup)
 	{
 		using namespace Chaos;
 
-		switch (ActorType)
+		switch (ActorSetup.ActorType)
 		{
 		case EActorType::StaticActor:
 			ParticleHandle = Particles.CreateStaticParticles(1, nullptr, FGeometryParticleParameters())[0];
@@ -213,9 +81,9 @@ namespace ImmediatePhysics_Chaos
 
 		if (ParticleHandle != nullptr)
 		{
-			SetWorldTransform(WorldTransform);
+			SetWorldTransform(ActorSetup.Transform);
 
-			ParticleHandle->SetGeometry(Geometry);
+			ParticleHandle->SetGeometry(ActorSetup.Geometry);
 
 			// Set the collision filter data for the shapes to collide with everything.
 			// Even though we already tried to do this when we created the original shapes array, 
@@ -229,10 +97,10 @@ namespace ImmediatePhysics_Chaos
 				Shape->SetCollisionData(CollisionData);
 			}
 
-			if (Geometry && Geometry->HasBoundingBox())
+			if (ParticleHandle->GetGeometry() && ParticleHandle->GetGeometry()->HasBoundingBox())
 			{
 				ParticleHandle->SetHasBounds(true);
-				ParticleHandle->SetLocalBounds(Geometry->BoundingBox());
+				ParticleHandle->SetLocalBounds(ParticleHandle->GetGeometry()->BoundingBox());
 				ParticleHandle->UpdateWorldSpaceState(FRigidTransform3(ParticleHandle->GetX(), ParticleHandle->GetR()), FVec3(0));
 			}
 
@@ -245,24 +113,21 @@ namespace ImmediatePhysics_Chaos
 			FPBDRigidParticleHandle* Dynamic = ParticleHandle->CastToRigidParticle();
 			if (Dynamic && Dynamic->ObjectState() == EObjectStateType::Dynamic)
 			{
-				FReal MassInv = (Mass > 0.0f) ? 1.0f / Mass : 0.0f;
-				FVec3 InertiaInv = (Mass > 0.0f) ? Inertia.Reciprocal() : FVec3::ZeroVector;
-				Dynamic->SetM(Mass);
+				FReal MassInv = (ActorSetup.Mass > 0.0f) ? 1.0f / ActorSetup.Mass : 0.0f;
+				FVec3 InertiaInv = (ActorSetup.Mass > 0.0f) ? ActorSetup.Inertia.Reciprocal() : FVec3::ZeroVector;
+				Dynamic->SetM(ActorSetup.Mass);
 				Dynamic->SetInvM(MassInv);
-				Dynamic->SetCenterOfMass(CoMTransform.GetTranslation());
-				Dynamic->SetRotationOfMass(CoMTransform.GetRotation());
-				Dynamic->SetI(TVec3<FRealSingle>(Inertia.X, Inertia.Y, Inertia.Z));
+				Dynamic->SetCenterOfMass(ActorSetup.CoMTransform.GetTranslation());
+				Dynamic->SetRotationOfMass(ActorSetup.CoMTransform.GetRotation());
+				Dynamic->SetI(TVec3<FRealSingle>(ActorSetup.Inertia.X, ActorSetup.Inertia.Y, ActorSetup.Inertia.Z));
 				Dynamic->SetInvI(TVec3<FRealSingle>(InertiaInv.X, InertiaInv.Y, InertiaInv.Z));
-				if (BodyInstance != nullptr)
-				{
-					Dynamic->SetInertiaConditioningEnabled(BodyInstance->IsInertiaConditioningEnabled());
-					Dynamic->SetLinearEtherDrag(BodyInstance->LinearDamping);
-					Dynamic->SetAngularEtherDrag(BodyInstance->AngularDamping);
-					Dynamic->SetGravityEnabled(BodyInstance->bEnableGravity);
-					Dynamic->SetGravityGroupIndex(BodyInstance->GravityGroupIndex);
-					Dynamic->SetUpdateKinematicFromSimulation(BodyInstance->bUpdateKinematicFromSimulation);
-					Dynamic->SetGyroscopicTorqueEnabled(BodyInstance->bGyroscopicTorqueEnabled);
-				}
+				Dynamic->SetInertiaConditioningEnabled(ActorSetup.bInertiaConditioningEnabled);
+				Dynamic->SetLinearEtherDrag(ActorSetup.LinearDamping);
+				Dynamic->SetAngularEtherDrag(ActorSetup.AngularDamping);
+				Dynamic->SetGravityEnabled(ActorSetup.bEnableGravity);
+				Dynamic->SetGravityGroupIndex(ActorSetup.GravityGroupIndex);
+				Dynamic->SetUpdateKinematicFromSimulation(ActorSetup.bUpdateKinematicFromSimulation);
+				Dynamic->SetGyroscopicTorqueEnabled(ActorSetup.bGyroscopicTorqueEnabled);
 				Dynamic->SetDisabled(true);
 			}
 		}
@@ -276,26 +141,13 @@ namespace ImmediatePhysics_Chaos
 		Chaos::FPBDRigidsSOAs& InParticles, 
 		Chaos::TArrayCollectionArray<Chaos::FVec3>& InParticlePrevXs, 
 		Chaos::TArrayCollectionArray<Chaos::FRotation3>& InParticlePrevRs, 
-		EActorType ActorType, 
-		FBodyInstance* BodyInstance, 
-		const FTransform& InTransform)
+		FActorSetup&& ActorSetup)
 		: Particles(InParticles)
 		, ParticleHandle(nullptr)
 		, ParticlePrevXs(InParticlePrevXs)
 		, ParticlePrevRs(InParticlePrevRs)
 	{
-		using namespace Chaos;
-
-		const FTransform Transform = FTransform(InTransform.GetRotation(), InTransform.GetTranslation());
-		const FVector Scale = InTransform.GetScale3D();
-
-		FReal Mass = 0;
-		FVec3 Inertia = FVec3::OneVector;
-		FRigidTransform3 CoMTransform = FRigidTransform3::Identity;
-		if (CreateGeometry(BodyInstance, ActorType, Scale, Mass, Inertia, CoMTransform, Geometry, Shapes))
-		{
-			CreateParticleHandle(BodyInstance, ActorType, Transform, Mass, Inertia, CoMTransform);
-		}
+		CreateParticleHandle(MoveTemp(ActorSetup));
 	}
 
 	FActorHandle::~FActorHandle()
@@ -304,7 +156,6 @@ namespace ImmediatePhysics_Chaos
 		{
 			Particles.DestroyParticle(ParticleHandle);
 			ParticleHandle = nullptr;
-			Geometry = nullptr;
 		}
 	}
 

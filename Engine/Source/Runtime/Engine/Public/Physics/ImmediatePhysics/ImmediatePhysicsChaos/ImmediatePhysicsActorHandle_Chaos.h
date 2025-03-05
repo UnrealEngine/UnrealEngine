@@ -4,11 +4,43 @@
 
 #include "Physics/ImmediatePhysics/ImmediatePhysicsChaos/ImmediatePhysicsCore_Chaos.h"
 #include "Chaos/ChaosEngineInterface.h"
+#include "Chaos/ImplicitObject.h"
 
 #include "Engine/EngineTypes.h"
 
 namespace ImmediatePhysics_Chaos
 {
+	struct FActorSetup
+	{
+	public:
+		ENGINE_API FActorSetup();
+		ENGINE_API FActorSetup(FActorSetup&& R);
+		ENGINE_API ~FActorSetup();
+
+		FTransform Transform;
+
+		// NOTE: Shapes and Material are Moved out the setup structure when
+		// ued to create an Actor.
+		Chaos::FImplicitObjectPtr Geometry;
+		TArray<TUniquePtr<Chaos::FPerShapeData>> Shapes;
+		TUniquePtr<Chaos::FChaosPhysicsMaterial> Material;
+
+		FReal Mass;
+		FVector Inertia;
+		FTransform CoMTransform;
+
+		FReal LinearDamping;
+		FReal AngularDamping;
+
+		EActorType ActorType;
+		ECollisionEnabled::Type CollisionEnabled;
+		int8 GravityGroupIndex;
+		uint8 bInertiaConditioningEnabled : 1;
+		uint8 bEnableGravity : 1;
+		uint8 bUpdateKinematicFromSimulation : 1;
+		uint8 bGyroscopicTorqueEnabled : 1;
+	};
+
 	/** handle associated with a physics actor. This is the proper way to read/write to the physics simulation */
 	struct FActorHandle
 	{
@@ -65,9 +97,6 @@ namespace ImmediatePhysics_Chaos
 
 		/** Returns true if the world gravity applies to this actor */
 		ENGINE_API bool IsGravityEnabled() const;
-
-		/** Whether the body is static */
-		ENGINE_API bool IsStatic() const;
 
 		/** Returns true the body is or could be dynamic (i.e. currently simulated, or a rigid body that is currently kinematic) */
 		ENGINE_API bool CouldBeDynamic() const;
@@ -164,38 +193,28 @@ namespace ImmediatePhysics_Chaos
 		ENGINE_API void SetLevel(int32 InLevel);
 
 	private:
-		ENGINE_API FKinematicTarget& GetKinematicTarget();
+		FKinematicTarget& GetKinematicTarget();
 
-		ENGINE_API void CreateParticleHandle(
-			FBodyInstance*                 BodyInstance,
-			const EActorType               ActorType,
-			const FTransform&              WorldTransform,
-			const FReal                    Mass,
-			const Chaos::FVec3             Inertia,
-			const Chaos::FRigidTransform3& CoMTransform);
+		void CreateParticleHandle(
+			FActorSetup&& ActorSetup);
 
 		friend struct FSimulation;
 		friend struct FJointHandle;
 
-		ENGINE_API FActorHandle(
+		FActorHandle(
 			Chaos::FPBDRigidsSOAs& InParticles,
 			Chaos::TArrayCollectionArray<Chaos::FVec3>& InParticlePrevXs,
 			Chaos::TArrayCollectionArray<Chaos::FRotation3>& InParticlePrevRs,
-			EActorType ActorType,
-			FBodyInstance* BodyInstance,
-			const FTransform& Transform);
+			FActorSetup&& ActorSetup);
 
 
-		ENGINE_API Chaos::FGenericParticleHandle Handle() const;
+		Chaos::FGenericParticleHandle Handle() const;
 
 		FName Name;
 		Chaos::FPBDRigidsSOAs& Particles;
 		Chaos::FGeometryParticleHandle* ParticleHandle;
 		Chaos::TArrayCollectionArray<Chaos::FVec3>& ParticlePrevXs;
 		Chaos::TArrayCollectionArray<Chaos::FRotation3>& ParticlePrevRs;
-		Chaos::FImplicitObjectPtr Geometry;
-		TArray<TUniquePtr<Chaos::FPerShapeData>> Shapes;
 		int32 Level;
 	};
-
 }

@@ -18,6 +18,7 @@
 #include "Engine/World.h"
 
 #include "Physics/ImmediatePhysics/ImmediatePhysicsActorHandle.h"
+#include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsJointHandle.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsSimulation.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsChaos/ImmediatePhysicsSimulation_Chaos.h"
@@ -373,9 +374,8 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 	}
 	BodyInstance.InitBody(BodySetup, BodyRelSimSpaceTM, nullptr, nullptr);
 
-	ImmediatePhysics::FActorHandle* ActorHandle = Dynamics ?
-		Simulation->CreateDynamicActor(&BodyInstance, BodyRelSimSpaceTM) :
-		Simulation->CreateKinematicActor(&BodyInstance, BodyRelSimSpaceTM);
+	ImmediatePhysics::EActorType ActorType = Dynamics ? ImmediatePhysics::EActorType::DynamicActor : ImmediatePhysics::EActorType::KinematicActor;
+	ImmediatePhysics::FActorHandle* ActorHandle = Simulation->CreateActor(ImmediatePhysics::MakeActorSetup(ActorType, &BodyInstance, BodyRelSimSpaceTM));
 
 	// Creation is guaranteed to return something
 	check(ActorHandle);
@@ -621,7 +621,7 @@ void FRigPhysicsSimulation::InstantiatePhysicsJoints(const FRigPhysicsSolverComp
 			ConstraintSettings.bUseLinearSolver = SolverSettings.bUseLinearJointSolver;
 
 			ChildBodyRecord.JointHandle = Simulation->CreateJoint(
-				ConstraintSettings, ChildActorHandle, ParentActorHandle);
+				ImmediatePhysics::FJointSetup(ConstraintSettings, ChildActorHandle, ParentActorHandle));
 
 			// Now set up the drive, if requested
 			const FRigPhysicsDrive& Drive = PhysicsJoint.Drive;

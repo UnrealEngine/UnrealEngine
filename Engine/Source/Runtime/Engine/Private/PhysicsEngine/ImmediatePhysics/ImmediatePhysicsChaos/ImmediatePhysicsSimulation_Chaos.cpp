@@ -2,6 +2,7 @@
 
 #include "Physics/ImmediatePhysics/ImmediatePhysicsChaos/ImmediatePhysicsSimulation_Chaos.h"
 #include "Chaos/PBDRigidsSOAs.h"
+#include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsChaos/ImmediatePhysicsActorHandle_Chaos.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsChaos/ImmediatePhysicsJointHandle_Chaos.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsShared/ImmediatePhysicsCore.h"
@@ -250,7 +251,6 @@ FAutoConsoleVariableRef CVarChaosImmPhysScale(TEXT("p.Chaos.ImmPhys.DebugDraw.Sc
 
 namespace ImmediatePhysics_Chaos
 {
-
 	class FSimpleParticleUniqueIndices : public Chaos::IParticleUniqueIndices
 	{
 	public:
@@ -428,47 +428,31 @@ namespace ImmediatePhysics_Chaos
 
 	FActorHandle* FSimulation::CreateStaticActor(FBodyInstance* BodyInstance)
 	{
-		return CreateActor(EActorType::StaticActor, BodyInstance, BodyInstance->GetUnrealWorldTransform());
+		return CreateActor(ImmediatePhysics::MakeActorSetup(EActorType::StaticActor, BodyInstance, BodyInstance->GetUnrealWorldTransform()));
 	}
 
 	FActorHandle* FSimulation::CreateKinematicActor(FBodyInstance* BodyInstance, const FTransform& Transform)
 	{
-		return CreateActor(EActorType::KinematicActor, BodyInstance, Transform);
+		return CreateActor(ImmediatePhysics::MakeActorSetup(EActorType::KinematicActor, BodyInstance, Transform));
 	}
 
 	FActorHandle* FSimulation::CreateDynamicActor(FBodyInstance* BodyInstance, const FTransform& Transform)
 	{
-		return CreateActor(EActorType::DynamicActor, BodyInstance, Transform);
+		return CreateActor(ImmediatePhysics::MakeActorSetup(EActorType::DynamicActor, BodyInstance, Transform));
 	}
 
 	FActorHandle* FSimulation::CreateActor(EActorType ActorType, FBodyInstance* BodyInstance, const FTransform& Transform)
 	{
-		// @todo(ccaulfield): Shared materials
-		// @todo(ccaulfield): Add colliding particle pairs
+		return CreateActor(ImmediatePhysics::MakeActorSetup(ActorType, BodyInstance, Transform));
+	}
 
-		using namespace Chaos;
-
-		FActorHandle* ActorHandle = new FActorHandle(Implementation->Particles, Implementation->ParticlePrevXs, Implementation->ParticlePrevRs, ActorType, BodyInstance, Transform);
+	FActorHandle* FSimulation::CreateActor(FActorSetup&& ActorSetup)
+	{
+		FActorHandle* ActorHandle = new FActorHandle(Implementation->Particles, Implementation->ParticlePrevXs, Implementation->ParticlePrevRs, MoveTemp(ActorSetup));
 		int ActorIndex = Implementation->ActorHandles.Add(ActorHandle);
 
-		TUniquePtr<FChaosPhysicsMaterial> Material = MakeUnique<FChaosPhysicsMaterial>();
-		if (BodyInstance != nullptr)
-		{
-			// @todo(ccaulfield): We cannot ask for the physical material on a task thread, because FMICReentranceGuard in UMaterialInstance will assert (in editor). Fix this...
-			// For now we just use material defaults when actors are created on a task thread. This happens when adding world-objects to a RigidBody AnimNode simulation.
-			if (IsInGameThread())
-			{
-				UPhysicalMaterial* SimplePhysMat = BodyInstance->GetSimplePhysicalMaterial();
-				if (SimplePhysMat != nullptr)
-				{
-					Material->Friction = SimplePhysMat->Friction;
-					Material->Restitution = SimplePhysMat->Restitution;
-				}
-			}
-		}
-
-		ActorHandle->GetParticle()->AuxilaryValue(Implementation->ParticleMaterials) = MakeSerializable(Material);
-		ActorHandle->GetParticle()->AuxilaryValue(Implementation->PerParticleMaterials) = MoveTemp(Material);
+		ActorHandle->GetParticle()->AuxilaryValue(Implementation->ParticleMaterials) = MakeSerializable(ActorSetup.Material);
+		ActorHandle->GetParticle()->AuxilaryValue(Implementation->PerParticleMaterials) = MoveTemp(ActorSetup.Material);
 		ActorHandle->GetParticle()->AuxilaryValue(Implementation->CollidedParticles) = false;
 		ActorHandle->GetParticle()->AuxilaryValue(Implementation->ParticlePrevXs) = ActorHandle->GetParticle()->GetX();
 		ActorHandle->GetParticle()->AuxilaryValue(Implementation->ParticlePrevRs) = ActorHandle->GetParticle()->GetR();
@@ -477,6 +461,7 @@ namespace ImmediatePhysics_Chaos
 
 		return ActorHandle;
 	}
+
 
 	void FSimulation::DestroyActor(FActorHandle* ActorHandle)
 	{
@@ -553,31 +538,20 @@ namespace ImmediatePhysics_Chaos
 
 	FJointHandle* FSimulation::CreateJoint(FConstraintInstance* ConstraintInstance, FActorHandle* Body1, FActorHandle* Body2)
 	{
-		if (ConstraintInstance && !ConstraintInstance->ProfileInstance.bUseLinearJointSolver)
-		{
-			FJointHandle* JointHandle = new FJointHandle(&(Implementation->Joints.NonLinearConstraints), ConstraintInstance, Body1, Body2);
-			Implementation->JointHandles.Add(JointHandle);
-			return JointHandle;
-		}
-		else
-		{
-			FJointHandle* JointHandle = new FJointHandle(&(Implementation->Joints.LinearConstraints), ConstraintInstance, Body1, Body2);
-			Implementation->JointHandles.Add(JointHandle);
-			return JointHandle;
-		}
+		return CreateJoint(ImmediatePhysics::MakeJointSetup(ConstraintInstance, Body1, Body2));
 	}
 
-	FJointHandle* FSimulation::CreateJoint(const Chaos::FPBDJointSettings& ConstraintSettings, FActorHandle* const Body1, FActorHandle* const Body2)
+	FJointHandle* FSimulation::CreateJoint(const FJointSetup& JointSetup)
 	{
-		if (ConstraintSettings.bUseLinearSolver)
+		if (JointSetup.ConstraintSettings.bUseLinearSolver)
 		{
-			FJointHandle* JointHandle = new FJointHandle(&(Implementation->Joints.LinearConstraints), ConstraintSettings, Body1, Body2);
+			FJointHandle* JointHandle = new FJointHandle(&(Implementation->Joints.LinearConstraints), JointSetup);
 			Implementation->JointHandles.Add(JointHandle);
 			return JointHandle;
 		}
 		else
 		{
-			FJointHandle* JointHandle = new FJointHandle(&(Implementation->Joints.NonLinearConstraints), ConstraintSettings, Body1, Body2);
+			FJointHandle* JointHandle = new FJointHandle(&(Implementation->Joints.NonLinearConstraints), JointSetup);
 			Implementation->JointHandles.Add(JointHandle);
 			return JointHandle;
 		}

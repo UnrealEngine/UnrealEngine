@@ -32,16 +32,20 @@ namespace ImmediatePhysics_Chaos
 		ENGINE_API FActorHandle* GetActorHandle(int32 ActorHandleIndex);
 		ENGINE_API const FActorHandle* GetActorHandle(int32 ActorHandleIndex) const;
 
-		/** Create a static body and add it to the simulation */
+		UE_DEPRECATED(5.6, "Use CreateActor with FActorSetup")
 		ENGINE_API FActorHandle* CreateStaticActor(FBodyInstance* BodyInstance);
-
-		/** Create a kinematic body and add it to the simulation */
+		
+		UE_DEPRECATED(5.6, "Use CreateActor with FActorSetup")
 		ENGINE_API FActorHandle* CreateKinematicActor(FBodyInstance* BodyInstance, const FTransform& Transform);
-
-		/** Create a dynamic body and add it to the simulation */
+		
+		UE_DEPRECATED(5.6, "Use CreateActor with FActorSetup")
 		ENGINE_API FActorHandle* CreateDynamicActor(FBodyInstance* BodyInstance, const FTransform& Transform);
 
+		UE_DEPRECATED(5.6, "Use CreateActor with FActorSetup")
 		ENGINE_API FActorHandle* CreateActor(EActorType ActorType, FBodyInstance* BodyInstance, const FTransform& Transform);
+
+		ENGINE_API FActorHandle* CreateActor(FActorSetup&& ActorSetup);
+
 		ENGINE_API void DestroyActor(FActorHandle* ActorHandle);
 
 		ENGINE_API void DestroyActorCollisions(FActorHandle* ActorHandle);
@@ -53,10 +57,11 @@ namespace ImmediatePhysics_Chaos
 		ENGINE_API void SetHasCollision(FActorHandle* ActorHandle, bool bHasCollision);
 
 		/** Create a physical joint and add it to the simulation */
+		UE_DEPRECATED(5.6, "Use CreateActor with FJointSetup")
 		ENGINE_API FJointHandle* CreateJoint(FConstraintInstance* ConstraintInstance, FActorHandle* Body1, FActorHandle* Body2);
 
 		/** Create a physical joint and add it to the simulation */
-		ENGINE_API FJointHandle* CreateJoint(const Chaos::FPBDJointSettings& ConstraintSettings, FActorHandle* const Body1, FActorHandle* const Body2);
+		ENGINE_API FJointHandle* CreateJoint(const FJointSetup& JointSetup);
 
 		ENGINE_API void DestroyJoint(FJointHandle* JointHandle);
 
@@ -94,7 +99,8 @@ namespace ImmediatePhysics_Chaos
 			Chaos::FPBDJointSolverSettings* JointSolverSettings = nullptr, 
 			Chaos::FPBDCollisionSolverSettings* CollisionSolverSettings = nullptr,
 			Chaos::FCollisionDetectorSettings* CollisionDetectorSettings = nullptr);
-		void Simulate_AssumesLocked(FReal DeltaTime, FReal MaxStepTime, int32 MaxSubSteps, const FVector& InGravity,
+
+		ENGINE_API void Simulate_AssumesLocked(FReal DeltaTime, FReal MaxStepTime, int32 MaxSubSteps, const FVector& InGravity,
 			Chaos::FPBDJointSolverSettings* JointSolverSettings = nullptr,
 			Chaos::FPBDCollisionSolverSettings* CollisionSolverSettings = nullptr,
 			Chaos::FCollisionDetectorSettings* CollisionDetectorSettings = nullptr)
@@ -140,19 +146,19 @@ namespace ImmediatePhysics_Chaos
 		ENGINE_API void DebugDraw();
 
 	private:
-		ENGINE_API void RemoveFromCollidingPairs(FActorHandle* ActorHandle);
-		ENGINE_API void UpdateInertiaConditioning(const FVector& Gravity);
-		ENGINE_API void PackCollidingPairs();
-		ENGINE_API void UpdateActivePotentiallyCollidingPairs();
-		ENGINE_API void EnableDisableJoints();
-		ENGINE_API FReal UpdateStepTime(const FReal DeltaTime, const FReal MaxStepTime);
+		void RemoveFromCollidingPairs(FActorHandle* ActorHandle);
+		void UpdateInertiaConditioning(const FVector& Gravity);
+		void PackCollidingPairs();
+		void UpdateActivePotentiallyCollidingPairs();
+		void EnableDisableJoints();
+		FReal UpdateStepTime(const FReal DeltaTime, const FReal MaxStepTime);
 
-		ENGINE_API void UpdateStatCounters();
-		ENGINE_API void DebugDrawStaticParticles();
-		ENGINE_API void DebugDrawKinematicParticles();
-		ENGINE_API void DebugDrawDynamicParticles();
-		ENGINE_API void DebugDrawConstraints();
-		ENGINE_API void DebugDrawSimulationSpace();
+		void UpdateStatCounters();
+		void DebugDrawStaticParticles();
+		void DebugDrawKinematicParticles();
+		void DebugDrawDynamicParticles();
+		void DebugDrawConstraints();
+		void DebugDrawSimulationSpace();
 
 		struct FImplementation;
 		TUniquePtr<FImplementation> Implementation;

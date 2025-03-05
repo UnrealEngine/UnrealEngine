@@ -11,5 +11,7 @@ namespace ImmediatePhysics
 	using EForceType = ImmediatePhysics_Shared::EForceType;
 	using FSimulation = ImmediatePhysics_Chaos::FSimulation;
 	using FActorHandle = ImmediatePhysics_Chaos::FActorHandle;
+	using FActorSetup = ImmediatePhysics_Chaos::FActorSetup;
 	using FJointHandle = ImmediatePhysics_Chaos::FJointHandle;
+	using FJointSetup = ImmediatePhysics_Chaos::FJointSetup;
 }

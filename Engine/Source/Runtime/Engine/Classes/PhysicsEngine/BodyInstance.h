@@ -918,7 +918,7 @@ public:
 	ENGINE_API FVector GetBodyInertiaTensor() const;
 
 	/** Whether inertia conditioning is enabled. @see bInertiaConditioning */
-	bool IsInertiaConditioningEnabled() { return bInertiaConditioning; }
+	bool IsInertiaConditioningEnabled() const { return bInertiaConditioning; }
 
 	/** Enable or disable inertia conditionin.  @see bInertiaConditioning */
 	ENGINE_API void SetInertiaConditioningEnabled(bool bEnabled);

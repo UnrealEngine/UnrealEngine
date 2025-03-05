@@ -2,6 +2,7 @@
 
 #include "Physics/ImmediatePhysics/ImmediatePhysicsChaos/ImmediatePhysicsJointHandle_Chaos.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsChaos/ImmediatePhysicsActorHandle_Chaos.h"
+#include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
 
 #include "Chaos/Particle/ParticleUtilities.h"
 #include "Chaos/PBDJointConstraints.h"
@@ -9,271 +10,43 @@
 
 #include "PhysicsEngine/ConstraintInstance.h"
 
-//UE_DISABLE_OPTIMIZATION
-
-static_assert((int32)Chaos::EJointMotionType::Free == (int32)EAngularConstraintMotion::ACM_Free, "Chaos::EJointMotionType and EAngularConstraintMotion mismatch");
-static_assert((int32)Chaos::EJointMotionType::Limited == (int32)EAngularConstraintMotion::ACM_Limited, "Chaos::EJointMotionType and EAngularConstraintMotion mismatch");
-static_assert((int32)Chaos::EJointMotionType::Locked == (int32)EAngularConstraintMotion::ACM_Locked, "Chaos::EJointMotionType and EAngularConstraintMotion mismatch");
-
-// NOTE: Hard dependence on EJointAngularConstraintIndex - the following will break if we change the order (but can be easily fixed). See FJointHandle::FJointHandle
-static_assert((int32)Chaos::EJointAngularConstraintIndex::Twist == 0, "Angular drive targets have hard dependency on constraint order");
-static_assert((int32)Chaos::EJointAngularConstraintIndex::Swing1 == 2, "Angular drive targets have hard dependency on constraint order");
-
 namespace ImmediatePhysics_Chaos
 {
-	static Chaos::EJointMotionType ConvertToJointMotionType(ELinearConstraintMotion InType)
-	{
-		switch (InType)
-		{
-		case ELinearConstraintMotion::LCM_Free: return Chaos::EJointMotionType::Free;
-		case ELinearConstraintMotion::LCM_Limited: return Chaos::EJointMotionType::Limited;
-		case ELinearConstraintMotion::LCM_Locked: return Chaos::EJointMotionType::Locked;
-		default: ensure(false); return Chaos::EJointMotionType::Locked;
-		}
-	};
-
-	static Chaos::EJointMotionType ConvertToJointMotionType(EAngularConstraintMotion InType)
-	{
-		switch (InType)
-		{
-		case EAngularConstraintMotion::ACM_Free: return Chaos::EJointMotionType::Free;
-		case EAngularConstraintMotion::ACM_Limited: return Chaos::EJointMotionType::Limited;
-		case EAngularConstraintMotion::ACM_Locked: return Chaos::EJointMotionType::Locked;
-		default: ensure(false); return Chaos::EJointMotionType::Locked;
-		}
-	};
-
-	static Chaos::EPlasticityType ConvertToPlasticityType(EConstraintPlasticityType InType)
-	{
-		switch (InType)
-		{
-		case EConstraintPlasticityType::CCPT_Free: return Chaos::EPlasticityType::Free;
-		case EConstraintPlasticityType::CCPT_Shrink: return Chaos::EPlasticityType::Shrink;
-		case EConstraintPlasticityType::CCPT_Grow: return Chaos::EPlasticityType::Grow;
-		default: return Chaos::EPlasticityType::Free;
-		}
-	}
-
-	void UpdateJointSettingsFromLinearConstraint(const FLinearConstraint& Constraint, Chaos::FPBDJointSettings& JointSettings)
-	{
-		using namespace Chaos;
-
-		JointSettings.LinearMotionTypes[0] = ConvertToJointMotionType(Constraint.XMotion);
-		JointSettings.LinearMotionTypes[1] = ConvertToJointMotionType(Constraint.YMotion);
-		JointSettings.LinearMotionTypes[2] = ConvertToJointMotionType(Constraint.ZMotion);
-
-		JointSettings.LinearLimit = Constraint.Limit;
-		JointSettings.bSoftLinearLimitsEnabled = Constraint.bSoftConstraint;
-
-		JointSettings.SoftLinearStiffness =
-			Chaos::ConstraintSettings::SoftLinearStiffnessScale() * Constraint.Stiffness;
-		JointSettings.SoftLinearDamping =
-			Chaos::ConstraintSettings::SoftLinearDampingScale() * Constraint.Damping;
-		JointSettings.LinearRestitution = Constraint.Restitution;
-		JointSettings.LinearContactDistance = Constraint.ContactDistance;
-
-		// UE Disables Soft Limits when the Limit is less than some threshold. This is not necessary
-		// in Chaos but for now we also do it for parity's sake (See FLinearConstraint::UpdateLinearLimit_AssumesLocked).
-		if (JointSettings.LinearLimit < RB_MinSizeToLockDOF)
-		{
-			for (int32 AxisIndex = 0; AxisIndex < 3; ++AxisIndex)
-			{
-				if (JointSettings.LinearMotionTypes[AxisIndex] == EJointMotionType::Limited)
-				{
-					JointSettings.LinearMotionTypes[AxisIndex] = EJointMotionType::Locked;
-				}
-			}
-		}
-	}
-
-	// twist/swing Order is twist, swing1, swing2 and in degrees
-
-	void UpdateJointSettingsFromConeConstraint(const FConeConstraint& Constraint, Chaos::FPBDJointSettings& JointSettings)
-	{
-		JointSettings.AngularMotionTypes[(int32)Chaos::EJointAngularConstraintIndex::Swing1] = ConvertToJointMotionType(Constraint.Swing1Motion);
-		JointSettings.AngularMotionTypes[(int32)Chaos::EJointAngularConstraintIndex::Swing2] = ConvertToJointMotionType(Constraint.Swing2Motion);
-
-		JointSettings.AngularLimits[(int32)Chaos::EJointAngularConstraintIndex::Swing1] = FMath::DegreesToRadians(Constraint.Swing1LimitDegrees);
-		JointSettings.AngularLimits[(int32)Chaos::EJointAngularConstraintIndex::Swing2] = FMath::DegreesToRadians(Constraint.Swing2LimitDegrees);
-
-		JointSettings.bSoftSwingLimitsEnabled = Constraint.bSoftConstraint;
-
-		JointSettings.SoftSwingStiffness =
-			Chaos::ConstraintSettings::SoftAngularStiffnessScale() * Constraint.Stiffness;
-		JointSettings.SoftSwingDamping =
-			Chaos::ConstraintSettings::SoftAngularDampingScale() * Constraint.Damping;
-
-		JointSettings.SwingRestitution = Constraint.Restitution;
-
-		JointSettings.SwingContactDistance = Constraint.ContactDistance;
-	}
-
-	void UpdateJointSettingsFromTwistConstraint(const FTwistConstraint& Constraint, Chaos::FPBDJointSettings& JointSettings)
-	{
-		JointSettings.AngularMotionTypes[(int32)Chaos::EJointAngularConstraintIndex::Twist] = ConvertToJointMotionType(Constraint.TwistMotion);
-		JointSettings.AngularLimits[(int32)Chaos::EJointAngularConstraintIndex::Twist] = FMath::DegreesToRadians(Constraint.TwistLimitDegrees);
-		JointSettings.bSoftTwistLimitsEnabled = Constraint.bSoftConstraint;
-		JointSettings.SoftTwistStiffness =
-			Chaos::ConstraintSettings::SoftAngularStiffnessScale() * Constraint.Stiffness;
-		JointSettings.SoftTwistDamping =
-			Chaos::ConstraintSettings::SoftAngularDampingScale() * Constraint.Damping;
-		JointSettings.TwistRestitution = Constraint.Restitution;
-		JointSettings.TwistContactDistance = Constraint.ContactDistance;
-	}
-
-	// Copies data from a profile into settings
+	// TODO: Deprecated - remove this and decl in ImmediatePhysicsJointHandle_Chaos.h
 	void UpdateJointSettingsFromConstraintProfile(const FConstraintProfileProperties& Profile, Chaos::FPBDJointSettings& JointSettings)
 	{
-		using namespace Chaos;
-
-		JointSettings.Stiffness = ConstraintSettings::JointStiffness();
-		JointSettings.LinearProjection = Profile.bEnableProjection ? Profile.ProjectionLinearAlpha : 0.0f;
-		JointSettings.AngularProjection = Profile.bEnableProjection ? Profile.ProjectionAngularAlpha : 0.0f;
-		JointSettings.ShockPropagation = Profile.bEnableShockPropagation ? Profile.ShockPropagationAlpha : 0.0f;
-		JointSettings.TeleportDistance = Profile.bEnableProjection ? Profile.ProjectionLinearTolerance : -1.0f;
-		JointSettings.TeleportAngle = Profile.bEnableProjection ?
-			FMath::DegreesToRadians(Profile.ProjectionAngularTolerance) : -1.0f;
-		JointSettings.ParentInvMassScale = Profile.bParentDominates ? (FReal)0 : (FReal)1;
-
-		JointSettings.bCollisionEnabled = !Profile.bDisableCollision;
-		JointSettings.bProjectionEnabled = Profile.bEnableProjection;
-		JointSettings.bShockPropagationEnabled = Profile.bEnableShockPropagation;
-		JointSettings.bMassConditioningEnabled = Profile.bEnableMassConditioning;
-
-		JointSettings.bUseLinearSolver = Profile.bUseLinearJointSolver;
-
-		UpdateJointSettingsFromLinearConstraint(Profile.LinearLimit, JointSettings);
-		UpdateJointSettingsFromConeConstraint(Profile.ConeLimit, JointSettings);
-		UpdateJointSettingsFromTwistConstraint(Profile.TwistLimit, JointSettings);
-
-		JointSettings.LinearSoftForceMode = (ConstraintSettings::SoftLinearForceMode() == 0) ?
-			EJointForceMode::Acceleration : EJointForceMode::Force;
-		JointSettings.AngularSoftForceMode = (ConstraintSettings::SoftAngularForceMode() == 0) ?
-			EJointForceMode::Acceleration : EJointForceMode::Force;
-
-		JointSettings.LinearDrivePositionTarget = Profile.LinearDrive.PositionTarget;
-		JointSettings.LinearDriveVelocityTarget = Profile.LinearDrive.VelocityTarget;
-		JointSettings.bLinearPositionDriveEnabled[0] = Profile.LinearDrive.XDrive.bEnablePositionDrive;
-		JointSettings.bLinearPositionDriveEnabled[1] = Profile.LinearDrive.YDrive.bEnablePositionDrive;
-		JointSettings.bLinearPositionDriveEnabled[2] = Profile.LinearDrive.ZDrive.bEnablePositionDrive;
-		JointSettings.bLinearVelocityDriveEnabled[0] = Profile.LinearDrive.XDrive.bEnableVelocityDrive;
-		JointSettings.bLinearVelocityDriveEnabled[1] = Profile.LinearDrive.YDrive.bEnableVelocityDrive;
-		JointSettings.bLinearVelocityDriveEnabled[2] = Profile.LinearDrive.ZDrive.bEnableVelocityDrive;
-
-		JointSettings.LinearDriveForceMode = EJointForceMode::Acceleration; // hardcoded!
-		JointSettings.LinearDriveStiffness = Chaos::ConstraintSettings::LinearDriveStiffnessScale() * FVec3(
-			Profile.LinearDrive.XDrive.Stiffness,
-			Profile.LinearDrive.YDrive.Stiffness,
-			Profile.LinearDrive.ZDrive.Stiffness);
-		JointSettings.LinearDriveDamping = Chaos::ConstraintSettings::LinearDriveDampingScale() * FVec3(
-			Profile.LinearDrive.XDrive.Damping,
-			Profile.LinearDrive.YDrive.Damping,
-			Profile.LinearDrive.ZDrive.Damping);
-		JointSettings.LinearDriveMaxForce[0] = Profile.LinearDrive.XDrive.MaxForce;
-		JointSettings.LinearDriveMaxForce[1] = Profile.LinearDrive.YDrive.MaxForce;
-		JointSettings.LinearDriveMaxForce[2] = Profile.LinearDrive.ZDrive.MaxForce;
-
-		JointSettings.AngularDrivePositionTarget = FQuat(Profile.AngularDrive.OrientationTarget);
-		JointSettings.AngularDriveVelocityTarget = Profile.AngularDrive.AngularVelocityTarget * UE_TWO_PI; // rev/s to rad/s
-
-		JointSettings.AngularDriveForceMode = EJointForceMode::Acceleration; // hardcoded!
-		if (Profile.AngularDrive.AngularDriveMode == EAngularDriveMode::SLERP)
-		{
-			JointSettings.AngularDriveStiffness = FVec3(
-				ConstraintSettings::AngularDriveStiffnessScale() * Profile.AngularDrive.SlerpDrive.Stiffness);
-			JointSettings.AngularDriveDamping = FVec3(
-				ConstraintSettings::AngularDriveDampingScale() * Profile.AngularDrive.SlerpDrive.Damping);
-			JointSettings.AngularDriveMaxTorque = FVec3(
-				Profile.AngularDrive.SlerpDrive.MaxForce);
-			JointSettings.bAngularSLerpPositionDriveEnabled = Profile.AngularDrive.SlerpDrive.bEnablePositionDrive;
-			JointSettings.bAngularSLerpVelocityDriveEnabled = Profile.AngularDrive.SlerpDrive.bEnableVelocityDrive;
-			JointSettings.bAngularTwistPositionDriveEnabled = false;
-			JointSettings.bAngularTwistVelocityDriveEnabled = false;
-			JointSettings.bAngularSwingPositionDriveEnabled = false;
-			JointSettings.bAngularSwingVelocityDriveEnabled = false;
-		}
-		else
-		{
-			JointSettings.AngularDriveStiffness = ConstraintSettings::AngularDriveStiffnessScale() * FVec3(
-				Profile.AngularDrive.TwistDrive.Stiffness,
-				Profile.AngularDrive.SwingDrive.Stiffness,
-				Profile.AngularDrive.SwingDrive.Stiffness);
-			JointSettings.AngularDriveDamping = ConstraintSettings::AngularDriveDampingScale() * FVec3(
-				Profile.AngularDrive.TwistDrive.Damping,
-				Profile.AngularDrive.SwingDrive.Damping,
-				Profile.AngularDrive.SwingDrive.Damping);
-			JointSettings.AngularDriveMaxTorque[0] = Profile.AngularDrive.TwistDrive.MaxForce;
-			JointSettings.AngularDriveMaxTorque[1] = Profile.AngularDrive.SwingDrive.MaxForce;
-			JointSettings.AngularDriveMaxTorque[2] = Profile.AngularDrive.SwingDrive.MaxForce;
-			JointSettings.bAngularSLerpPositionDriveEnabled = false;
-			JointSettings.bAngularSLerpVelocityDriveEnabled = false;
-			JointSettings.bAngularTwistPositionDriveEnabled = Profile.AngularDrive.TwistDrive.bEnablePositionDrive;
-			JointSettings.bAngularTwistVelocityDriveEnabled = Profile.AngularDrive.TwistDrive.bEnableVelocityDrive;
-			JointSettings.bAngularSwingPositionDriveEnabled = Profile.AngularDrive.SwingDrive.bEnablePositionDrive;
-			JointSettings.bAngularSwingVelocityDriveEnabled = Profile.AngularDrive.SwingDrive.bEnableVelocityDrive;
-		}
-
-		JointSettings.LinearBreakForce = Profile.bLinearBreakable ?
-			Chaos::ConstraintSettings::LinearBreakScale() * Profile.LinearBreakThreshold : FLT_MAX;
-		JointSettings.LinearPlasticityLimit = Profile.bLinearPlasticity ?
-			FMath::Clamp((float)Profile.LinearPlasticityThreshold, 0.0f, 1.0f) : FLT_MAX;
-		JointSettings.LinearPlasticityType = ConvertToPlasticityType(Profile.LinearPlasticityType);
-		// JointSettings.LinearPlasticityInitialDistanceSquared = ; // What do we do with this?
-
-		JointSettings.AngularBreakTorque = Profile.bAngularBreakable ?
-			Chaos::ConstraintSettings::AngularBreakScale() * Profile.AngularBreakThreshold : FLT_MAX;
-		JointSettings.AngularPlasticityLimit = Profile.bAngularPlasticity ?
-			FMath::Clamp((float)Profile.AngularPlasticityThreshold, 0.0f, 1.0f) : FLT_MAX;;
-
-		JointSettings.ContactTransferScale = Profile.ContactTransferScale;
+		return ImmediatePhysics::UpdateJointSettingsFromConstraintProfile(Profile, JointSettings);
 	}
+
 
 	FJointHandle::FJointHandle(FChaosConstraintContainer* InConstraints, FConstraintInstance* ConstraintInstance, FActorHandle* Actor1, FActorHandle* Actor2)
-		: ActorHandles({ Actor1, Actor2 })
-		, Constraints(InConstraints)
+		: ActorHandles({ nullptr, nullptr })
+		, Constraints(nullptr)
 	{
-		using namespace Chaos;
-
-		FPBDJointSettings ConstraintSettings;
-
-		if (ConstraintInstance != nullptr)
-		{
-			// BodyInstance/PhysX has the constraint locations in actor-space, but we need them in Center-of-Mass space
-			UpdateJointSettingsFromConstraintProfile(ConstraintInstance->ProfileInstance, ConstraintSettings);
-			FReal JointScale = ConstraintInstance->GetLastKnownScale();
-			ConstraintSettings.ConnectorTransforms[0] = FParticleUtilities::ActorLocalToParticleLocal(FGenericParticleHandle(Actor1->GetParticle()), ConstraintInstance->GetRefFrame(EConstraintFrame::Frame1));
-			ConstraintSettings.ConnectorTransforms[1] = FParticleUtilities::ActorLocalToParticleLocal(FGenericParticleHandle(Actor2->GetParticle()), ConstraintInstance->GetRefFrame(EConstraintFrame::Frame2));
-			ConstraintSettings.ConnectorTransforms[0].ScaleTranslation(JointScale);
-			ConstraintSettings.ConnectorTransforms[1].ScaleTranslation(JointScale);
-		}
-		else
-		{
-			// TEMP: all creation with null ConstraintIndex for PhAt handles
-			ConstraintSettings.ConnectorTransforms[0] = Actor2->GetWorldTransform().GetRelativeTransform(Actor1->GetWorldTransform());
-			ConstraintSettings.ConnectorTransforms[1] = FRigidTransform3();
-			ConstraintSettings.LinearMotionTypes = { EJointMotionType::Limited, EJointMotionType::Limited, EJointMotionType::Limited };
-			ConstraintSettings.LinearLimit = 0.1f;
-			ConstraintSettings.SoftLinearStiffness = 500.0f;
-			ConstraintSettings.SoftLinearDamping = 100.0f;
-			ConstraintSettings.bSoftLinearLimitsEnabled = true;
-			ConstraintSettings.LinearSoftForceMode = EJointForceMode::Acceleration;
-			ConstraintSettings.LinearProjection = 0.0f;
-			ConstraintSettings.AngularProjection = 0.0f;
-			ConstraintSettings.TeleportDistance = -1.0f;
-			ConstraintSettings.TeleportAngle = -1.0f;
-		}
-
-		ConstraintSettings.Sanitize();
-
-		ConstraintHandle = Constraints->AddConstraint({ Actor1->ParticleHandle, Actor2->ParticleHandle }, ConstraintSettings);
-
-		SetActorInertiaConditioningDirty();
+		FJointSetup JointSetup = ImmediatePhysics::MakeJointSetup(ConstraintInstance, Actor1, Actor2);
+		CreateJoint(InConstraints, JointSetup.ConstraintSettings, JointSetup.Actor1, JointSetup.Actor2);
 	}
 
-	FJointHandle::FJointHandle(FChaosConstraintContainer* InConstraints, const FPBDJointSettings& ConstraintSettings, FActorHandle* const Actor1, FActorHandle* const Actor2)
-		: ActorHandles({ Actor1, Actor2 })
-		, Constraints(InConstraints)
+	FJointHandle::FJointHandle(FChaosConstraintContainer* InConstraints, const Chaos::FPBDJointSettings& ConstraintSettings, FActorHandle* Actor1, FActorHandle* Actor2)
+		: ActorHandles({ nullptr, nullptr })
+		, Constraints(nullptr)
 	{
+		CreateJoint(InConstraints, ConstraintSettings, Actor1, Actor2);
+	}
+
+	FJointHandle::FJointHandle(FChaosConstraintContainer* InConstraints, const FJointSetup& JointSetup)
+		: ActorHandles({ nullptr, nullptr })
+		, Constraints(nullptr)
+	{
+		CreateJoint(InConstraints, JointSetup.ConstraintSettings, JointSetup.Actor1, JointSetup.Actor2);
+	}
+
+	void FJointHandle::CreateJoint(FChaosConstraintContainer* InConstraints, const Chaos::FPBDJointSettings& ConstraintSettings, FActorHandle* Actor1, FActorHandle* Actor2)
+	{
+		Constraints = InConstraints;
+		ActorHandles[0] = Actor1;
+		ActorHandles[1] = Actor2;
+
 		ConstraintHandle = Constraints->AddConstraint({ Actor1->ParticleHandle, Actor2->ParticleHandle }, ConstraintSettings);
 
 		SetActorInertiaConditioningDirty();
@@ -308,7 +81,7 @@ namespace ImmediatePhysics_Chaos
 	void FJointHandle::SetSoftLinearSettings(bool bLinearSoft, FReal LinearStiffness, FReal LinearDamping)
 	{
 		using namespace Chaos;
-		FPBDJointSettings JointSettings = ConstraintHandle->GetSettings();
+		Chaos::FPBDJointSettings JointSettings = ConstraintHandle->GetSettings();
 		JointSettings.bSoftLinearLimitsEnabled = bLinearSoft;
 		JointSettings.SoftLinearStiffness = bLinearSoft ? LinearStiffness : 0.0f;
 		JointSettings.SoftLinearDamping = bLinearSoft ? LinearDamping : 0.0f;

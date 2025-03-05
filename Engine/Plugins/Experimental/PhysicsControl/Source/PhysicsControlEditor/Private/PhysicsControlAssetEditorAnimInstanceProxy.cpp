@@ -4,8 +4,10 @@
 #include "PhysicsControlAssetEditorAnimInstance.h"
 
 #include "Physics/ImmediatePhysics/ImmediatePhysicsActorHandle.h"
+#include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsJointHandle.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsSimulation.h"
+#include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
 
 FPhysicsControlAssetEditorAnimInstanceProxy::FPhysicsControlAssetEditorAnimInstanceProxy()
 	: TargetActor(nullptr)
@@ -132,11 +134,11 @@ void FPhysicsControlAssetEditorAnimInstanceProxy::Grab(FName InBoneName, const F
 	if (TargetActor != nullptr)
 	{
 		FTransform HandleTransform = FTransform(Rotation, Location);
-		HandleActor = Simulation->CreateKinematicActor(nullptr, HandleTransform);
+		HandleActor = Simulation->CreateActor(ImmediatePhysics::MakeKinematicActorSetup(nullptr, HandleTransform));
 		HandleActor->SetWorldTransform(HandleTransform);
 		HandleActor->SetKinematicTarget(HandleTransform);
 
-		HandleJoint = Simulation->CreateJoint(nullptr, TargetActor, HandleActor);
+		HandleJoint = Simulation->CreateJoint(ImmediatePhysics::MakeJointSetup(nullptr, TargetActor, HandleActor));
 	}
 }
 
@@ -180,7 +182,7 @@ void FPhysicsControlAssetEditorAnimInstanceProxy::CreateSimulationFloor(
 	ImmediatePhysics::FSimulation* Simulation = RagdollNode.GetSimulation();
 	if (Simulation != nullptr)
 	{
-		FloorActor = Simulation->CreateKinematicActor(FloorBodyInstance, Transform);
+		FloorActor = Simulation->CreateActor(ImmediatePhysics::MakeKinematicActorSetup(FloorBodyInstance, Transform));
 		if (FloorActor != nullptr)
 		{
 			Simulation->AddToCollidingPairs(FloorActor);

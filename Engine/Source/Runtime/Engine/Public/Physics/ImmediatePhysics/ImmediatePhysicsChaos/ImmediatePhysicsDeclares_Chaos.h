@@ -2,9 +2,16 @@
 
 #pragma once
 
+namespace Chaos
+{
+	class FPBDJointSettings;
+}
+
 namespace ImmediatePhysics_Chaos
 {
-	struct FSimulation;
 	struct FActorHandle;
+	struct FActorSetup;
 	struct FJointHandle;
+	struct FJointSetup;
+	struct FSimulation;
 }
