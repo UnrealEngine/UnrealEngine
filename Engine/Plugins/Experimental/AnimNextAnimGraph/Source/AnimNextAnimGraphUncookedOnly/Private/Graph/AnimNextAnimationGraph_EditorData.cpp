@@ -411,9 +411,21 @@ namespace UE::AnimNext::UncookedOnly::Private
 		{
 			for (FTraitEntryMapping& TraitEntry : TraitStack.TraitEntries)
 			{
+				TSharedPtr<FStructOnScope> DecoratorScope = TraitEntry.DecoratorEntryPin->GetTraitInstance();
+				const FRigDecorator_AnimNextCppDecorator* Decorator = (const FRigDecorator_AnimNextCppDecorator*)DecoratorScope->GetStructMemory();
+				const UScriptStruct* SharedDataStruct = Decorator->GetTraitSharedDataStruct();
+
 				for (URigVMPin* Pin : TraitEntry.DecoratorEntryPin->GetSubPins())
 				{
-					if (Pin->IsLazy() && !Pin->GetLinks().IsEmpty())
+					if (!Pin->IsLazy())
+					{
+						continue;
+					}
+					
+					// note that Pin->IsProgrammaticPin(); does not work, it does not check the shared struct
+					const bool bIsProgrammaticPin = SharedDataStruct->FindPropertyByName(Pin->GetFName()) == nullptr;
+					const bool bHasLinks = !Pin->GetLinks().IsEmpty();
+					if (bHasLinks || bIsProgrammaticPin)
 					{
 						// This pin has something linked to it, it is a latent pin
 						check(OutLatentPins.Num() < ((1 << 16) - 1));	// We reserve MAX_uint16 as an invalid value and we must fit on 15 bits when packed
@@ -428,13 +440,23 @@ namespace UE::AnimNext::UncookedOnly::Private
 						// All our programmatic pins are lazy inputs
 						PinInfo.Direction = ERigVMPinDirection::Input;
 						PinInfo.bIsLazy = true;
+						PinInfo.DefaultValue = Pin->GetDefaultValue();
+						PinInfo.DefaultValueType = ERigVMPinDefaultValueType::AutoDetect;
 
 						OutLatentPins.Pins.Emplace(PinInfo);
 
-						const TArray<URigVMLink*>& PinLinks = Pin->GetLinks();
-						check(PinLinks.Num() == 1);
+						if (bHasLinks)
+						{
+							const TArray<URigVMLink*>& PinLinks = Pin->GetLinks();
+							check(PinLinks.Num() == 1);
 
-						OutLatentPinMapping.Add(LatentPinName, PinLinks[0]->GetSourcePin());
+							OutLatentPinMapping.Add(LatentPinName, PinLinks[0]->GetSourcePin());
+						}
+						else if(bIsProgrammaticPin)
+						{
+							// this is a programmatic pin, we make it latent with itself, so we can remap it at trait level
+							OutLatentPinMapping.Add(LatentPinName, Pin);
+						}
 					}
 				}
 			}

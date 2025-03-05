@@ -18,6 +18,7 @@
 
 class FArchive;
 class URigVMController;
+class URigVMPin;
 struct FRigVMPinInfoArray;
 
 #define ANIM_NEXT_IMPL_DECLARE_ANIM_TRAIT_BASIC(TraitName, SuperTraitName) \
@@ -461,7 +462,7 @@ namespace UE::AnimNext
 		virtual bool MultipleInstanceSupport() const { return false; }
 
 		// Enable Traits to generate TraitStack pins
-		virtual void GetProgrammaticPins(FAnimNextTraitSharedData* InSharedData, URigVMController* InController, int32 InParentPinIndex, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const {}
+		virtual void GetProgrammaticPins(FAnimNextTraitSharedData* InSharedData, URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const {}
 #endif
 
 	protected:

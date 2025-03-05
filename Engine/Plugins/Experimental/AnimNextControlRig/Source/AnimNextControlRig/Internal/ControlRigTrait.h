@@ -260,6 +260,7 @@ protected:
 	virtual void GetProgrammaticPins(FAnimNextTraitSharedData* InSharedData,
 		URigVMController* InController,
 		int32 InParentPinIndex,
+		const URigVMPin* TraitPin,
 		const FString& InDefaultValue,
 		struct FRigVMPinInfoArray& OutPinArray) const override;
 

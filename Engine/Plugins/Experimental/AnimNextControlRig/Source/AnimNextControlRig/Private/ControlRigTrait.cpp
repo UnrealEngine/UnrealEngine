@@ -18,6 +18,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimNodeBase.h"
 #include "AnimationDataSource.h"
+#include "RigVMCore/RigVMMemoryStorageStruct.h"
 #if WITH_EDITOR
 #include "RigVMModel/RigVMController.h"
 #include "ControlRigBlueprint.h" // to get the preview skeleton
@@ -595,7 +596,7 @@ bool FControlRigTrait::SetupControlRig(UObject* InAnimContext, UClass* InControl
 }
 
 #if WITH_EDITOR
-void FControlRigTrait::GetProgrammaticPins(FAnimNextTraitSharedData* InSharedData, URigVMController* InController, int32 InParentPinIndex, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const
+void FControlRigTrait::GetProgrammaticPins(FAnimNextTraitSharedData* InSharedData, URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const
 {
 	if (FControlRigTraitSharedData* SharedData = (FControlRigTraitSharedData*)InSharedData)
 	{
@@ -615,7 +616,19 @@ void FControlRigTrait::GetProgrammaticPins(FAnimNextTraitSharedData* InSharedDat
 							continue;
 						}
 
-						OutPinArray.AddPin(const_cast<FProperty*>(Variable.Property), InController, ERigVMPinDirection::Input, InParentPinIndex, ERigVMPinDefaultValueType::AutoDetect, Variable.Memory, true);
+						if (const URigVMPin* SubPin = InTraitPin->FindSubPin(Variable.Name.ToString()))
+						{
+							const FString PinDefaultValue = SubPin->GetDefaultValue();
+							FRigVMMemoryStorageStruct StorageDefaultValue(ERigVMMemoryType::External, {FRigVMPropertyDescription(Variable.Property, PinDefaultValue, Variable.Name)});
+
+							const uint8* DefaultMemory = StorageDefaultValue.GetDataByName<const uint8>(Variable.Name);
+							
+							OutPinArray.AddPin(const_cast<FProperty*>(Variable.Property), InController, ERigVMPinDirection::Input, InParentPinIndex, ERigVMPinDefaultValueType::AutoDetect, DefaultMemory, true);
+						}
+						else
+						{
+							OutPinArray.AddPin(const_cast<FProperty*>(Variable.Property), InController, ERigVMPinDirection::Input, InParentPinIndex, ERigVMPinDefaultValueType::AutoDetect, Variable.Memory, true);
+						}
 					}
 				}
 			}

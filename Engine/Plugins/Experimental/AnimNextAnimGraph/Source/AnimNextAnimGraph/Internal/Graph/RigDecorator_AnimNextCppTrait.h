@@ -22,7 +22,7 @@ struct ANIMNEXTANIMGRAPH_API FRigDecorator_AnimNextCppDecorator : public FRigVMT
 	TObjectPtr<UScriptStruct> DecoratorSharedDataStruct = nullptr;
 
 #if WITH_EDITOR
-	virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const override;
+	virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const override;
 	
 	virtual UScriptStruct* GetTraitSharedDataStruct() const override
 	{

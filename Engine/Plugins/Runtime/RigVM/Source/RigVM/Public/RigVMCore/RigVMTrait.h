@@ -47,7 +47,7 @@ public:
 	virtual void OnTraitAdded(URigVMController* InController, URigVMNode* InNode) {}
 
 	// allows the trait to return dynamic pins (parent pin index must be INDEX_NONE or point to a valid index of the parent pin in the OutPinArray)
-	virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const {}
+	virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, struct FRigVMPinInfoArray& OutPinArray) const {}
 
 	virtual UScriptStruct* GetTraitSharedDataStruct() const { return nullptr; }
 

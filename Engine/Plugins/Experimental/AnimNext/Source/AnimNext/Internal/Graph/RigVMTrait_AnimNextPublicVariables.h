@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -27,7 +27,7 @@ struct ANIMNEXT_API FRigVMTrait_AnimNextPublicVariables : public FRigVMTrait
 	// FRigVMTrait interface
 #if WITH_EDITOR
 	virtual FString GetDisplayName() const override;
-	virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray) const override;
+	virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray) const override;
 	virtual bool ShouldCreatePinForProperty(const FProperty* InProperty) const override;
 
 	// Editor-implemented function ptrs

@@ -10,7 +10,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigDecorator_AnimNextCppTrait)
 
 #if WITH_EDITOR
-void FRigDecorator_AnimNextCppDecorator::GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray) const
+void FRigDecorator_AnimNextCppDecorator::GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray) const
 {
 	if (DecoratorSharedDataStruct == nullptr)
 	{
@@ -39,19 +39,29 @@ void FRigDecorator_AnimNextCppDecorator::GetProgrammaticPins(URigVMController* I
 		return ERigVMPinDefaultValueType::AutoDetect;
 	};
 
-	const int32 StartPinIndex = OutPinArray.Num();
 
 	// Give the Trait an opportunity to generate its own pins
 	const UE::AnimNext::FTrait* Trait = GetTrait();
 	check(Trait != nullptr);
 	FAnimNextTraitSharedData* TraitSharedData = (FAnimNextTraitSharedData*)DefaultValueMemoryScope.GetStructMemory();
-	Trait->GetProgrammaticPins(TraitSharedData, InController, InParentPinIndex, InDefaultValue, OutPinArray);
-	
+
+	// Obtain programmatic pins
+	const int32 ProgrammaticPinIndexStart = OutPinArray.Num();
+	Trait->GetProgrammaticPins(TraitSharedData, InController, InParentPinIndex, InTraitPin, InDefaultValue, OutPinArray);
+
+	const int32 ProgrammaticPinIndexEnd = OutPinArray.Num();
+	for (int32 PinIndex = ProgrammaticPinIndexStart; PinIndex < ProgrammaticPinIndexEnd; ++PinIndex)
+	{
+		FRigVMPinInfo& PinInfo = OutPinArray[PinIndex];
+		PinInfo.bIsLazy = true;			// we flag all programmatic pins as lazy, as currently we have to remap them inside the trait
+		PinInfo.Property = nullptr;		// we setup the pin explicitly, avoid RigVM do additional setup
+	}
+
 	// Generate the shared data struct pins
 	OutPinArray.AddPins(DecoratorSharedDataStruct, InController, ERigVMPinDirection::Invalid, InParentPinIndex, DefaultValueTypeGetter, DefaultValueMemoryScope.GetStructMemory(), true);
 
 	const int32 NumPins = OutPinArray.Num();
-	for (int32 PinIndex = StartPinIndex; PinIndex < NumPins; ++PinIndex)
+	for (int32 PinIndex = ProgrammaticPinIndexEnd; PinIndex < NumPins; ++PinIndex)  // iterate pins created after the programmatic ones
 	{
 		FRigVMPinInfo& PinInfo = OutPinArray[PinIndex];
 
