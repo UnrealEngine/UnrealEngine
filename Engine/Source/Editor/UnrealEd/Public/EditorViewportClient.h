@@ -845,7 +845,7 @@ public:
 	 *
 	 * Returns true if preview actors were updated
 	 */
-	virtual bool UpdateDropPreviewActors(int32 MouseX, int32 MouseY, const TArray<UObject*>& DroppedObjects, bool& out_bDroppedObjectsVisible, UActorFactory* FactoryToUse = NULL) { return false; }
+	virtual bool UpdateDropPreviewActors(int32 MouseX, int32 MouseY, const TArray<UObject*>& DroppedObjects, bool& out_bDroppedObjectsVisible, UActorFactory* FactoryToUse = nullptr) { return false; }
 
 	//~ TODO: UE_DEPRECATED(5.4,"Use DestroyDropPreviewElements instead.")
 	/**
@@ -920,7 +920,7 @@ public:
 	UE_DEPRECATED(5.4, "Use the overload that takes FDropObjectOptions instead.")
 	UNREALED_API virtual bool DropObjectsAtCoordinates(int32 MouseX, int32 MouseY, const TArray<UObject*>& DroppedObjects, TArray<AActor*>& OutNewActors,
 		bool bOnlyDropOnTarget = false, bool bCreateDropPreview = false, bool bSelectActors = true,
-		UActorFactory* FactoryToUse = NULL) { return false; }
+		UActorFactory* FactoryToUse = nullptr) { return false; }
 
 	/** Returns true if the viewport is allowed to be possessed for previewing cinematic sequences or keyframe animations*/
 	bool AllowsCinematicControl() const { return bAllowCinematicControl; }
@@ -1625,7 +1625,7 @@ protected:
 	 * @param	InRotation		Specifies the rotation to apply to the axes
 	 * @param	InAxis			Specifies which axes to draw
 	 */
-	UNREALED_API void DrawAxes(FViewport* Viewport,FCanvas* Canvas, const FRotator* InRotation = NULL, EAxisList::Type InAxis = EAxisList::XYZ);
+	UNREALED_API void DrawAxes(FViewport* Viewport,FCanvas* Canvas, const FRotator* InRotation = nullptr, EAxisList::Type InAxis = EAxisList::XYZ);
 
 	/**
 	 * Draws viewport scale units

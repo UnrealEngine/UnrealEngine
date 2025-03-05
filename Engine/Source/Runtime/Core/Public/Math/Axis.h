@@ -43,6 +43,10 @@ namespace EAxisList
 		Left			= 1 << 4,
 		Up				= 1 << 5,
 		Forward			= 1 << 6,
+
+		LU = Left | Up,
+		LF = Left | Forward,
+		UF = Up | Forward,
 		LeftUpForward	= Left | Up | Forward,
 	};
 }
