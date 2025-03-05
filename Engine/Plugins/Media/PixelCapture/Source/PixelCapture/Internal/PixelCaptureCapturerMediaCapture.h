@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Deque.h"
 #include "MediaCapture.h"
 #include "MediaOutput.h"
 #include "PixelCaptureBufferFormat.h"
@@ -81,10 +82,13 @@ protected:
 	}
 
 	virtual ETextureCreateFlags GetOutputTextureFlags() const override;
+	virtual void				WaitForGPU(FRHITexture* InRHITexture) override;
 
 private:
 	IPixelCaptureOutputFrame* OutputFrame = nullptr;
 	int32					  Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
+
+	TDeque<FGPUFenceRHIRef> Fences;
 };
 
 /**

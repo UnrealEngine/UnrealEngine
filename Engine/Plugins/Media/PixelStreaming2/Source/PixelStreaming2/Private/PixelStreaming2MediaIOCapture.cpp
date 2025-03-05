@@ -30,6 +30,9 @@ void UPixelStreaming2MediaIOCapture::OnCustomCapture_RenderingThread(
 	FVector2D											   CropU,
 	FVector2D											   CropV)
 {
+	FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence(TEXT("UPixelStreaming2MediaIOCapture Fence"));
+	Fences.PushLast(Fence);
+
 	bool bRequiresFormatConversion = InSourceTexture->Desc.Format != OutputTexture->Desc.Format;
 	if (InSourceTexture->Desc.Format == OutputTexture->Desc.Format
 		&& InSourceTexture->Desc.Extent.X == OutputTexture->Desc.Extent.X
@@ -42,8 +45,6 @@ void UPixelStreaming2MediaIOCapture::OnCustomCapture_RenderingThread(
 			InSourceTexture,
 			OutputTexture,
 			FRDGDrawTextureInfo());
-
-		return;
 	}
 	else
 	{
@@ -106,6 +107,15 @@ void UPixelStreaming2MediaIOCapture::OnCustomCapture_RenderingThread(
 			FRDGDrawTextureInfo());
 #endif
 	}
+
+	// clang-format off
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("UPixelStreaming2MediaIOCapture WriteFence"), 
+		ERDGPassFlags::NeverCull,									 
+		[Fence](FRDGAsyncTask, FRHICommandList& RHICmdList) {
+			RHICmdList.WriteGPUFence(Fence);
+		});
+	// clang-format on
 }
 
 bool UPixelStreaming2MediaIOCapture::InitializeCapture()
@@ -142,6 +152,21 @@ ETextureCreateFlags UPixelStreaming2MediaIOCapture::GetOutputTextureFlags() cons
 
 	return Flags;
 #endif
+}
+
+void UPixelStreaming2MediaIOCapture::WaitForGPU(FRHITexture* InRHITexture)
+{
+	FGPUFenceRHIRef Fence;
+	if (!Fences.TryPopFirst(Fence))
+	{
+		return;
+	}
+
+	while (!Fence->Poll())
+	{
+		constexpr float SleepTimeSeconds = 50 * 1E-6;
+		FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+	}
 }
 
 bool UPixelStreaming2MediaIOCapture::PostInitializeCaptureViewport(TSharedPtr<FSceneViewport>& InSceneViewport)

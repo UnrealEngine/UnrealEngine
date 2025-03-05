@@ -72,6 +72,9 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 	FVector2D											   CropU,
 	FVector2D											   CropV)
 {
+	FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence(TEXT("UPixelCaptureMediaCapture Fence"));
+	Fences.PushLast(Fence);
+
 	bool bRequiresFormatConversion = InSourceTexture->Desc.Format != OutputTexture->Desc.Format;
 	if (InSourceTexture->Desc.Format == OutputTexture->Desc.Format
 		&& InSourceTexture->Desc.Extent.X == OutputTexture->Desc.Extent.X
@@ -84,8 +87,6 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 			InSourceTexture,
 			OutputTexture,
 			FRDGDrawTextureInfo());
-
-		return;
 	}
 	else
 	{
@@ -148,6 +149,15 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 			FRDGDrawTextureInfo());
 #endif
 	}
+
+	// clang-format off
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("UPixelCaptureMediaCapture WriteFence"), 
+		ERDGPassFlags::NeverCull,								
+		[Fence](FRDGAsyncTask, FRHICommandList& RHICmdList) {
+			RHICmdList.WriteGPUFence(Fence);
+		});
+	// clang-format on
 }
 
 ETextureCreateFlags UPixelCaptureMediaCapture::GetOutputTextureFlags() const
@@ -168,6 +178,21 @@ ETextureCreateFlags UPixelCaptureMediaCapture::GetOutputTextureFlags() const
 
 	return Flags;
 #endif
+}
+
+void UPixelCaptureMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
+{
+	FGPUFenceRHIRef Fence;
+	if (!Fences.TryPopFirst(Fence))
+	{
+		return;
+	}
+
+	while (!Fence->Poll())
+	{
+		constexpr float SleepTimeSeconds = 50 * 1E-6;
+		FPlatformProcess::SleepNoStats(SleepTimeSeconds);
+	}
 }
 
 TSharedPtr<FPixelCaptureCapturerMediaCapture> FPixelCaptureCapturerMediaCapture::Create(float InScale, int32 InFormat)
@@ -227,6 +252,10 @@ void FPixelCaptureCapturerMediaCapture::InitializeMediaCapture()
 	CaptureOptions.bSkipFrameWhenRunningExpensiveTasks = false;
 	CaptureOptions.OverrunAction = EMediaCaptureOverrunAction::Skip;
 	CaptureOptions.ResizeMethod = EMediaCaptureResizeMethod::ResizeInCapturePass;
+	CaptureOptions.bAutostopOnCapture = true;
+	// This value needs to be >= 1 in order to be a valid configuration
+	// but it isn't actually used with TryCaptureImmediate_RenderThread
+	CaptureOptions.NumberOfFramesToCapture = 1; 
 
 	FRHICaptureResourceDescription ResourceDescription;
 	ResourceDescription.PixelFormat = EPixelFormat::PF_B8G8R8A8;
