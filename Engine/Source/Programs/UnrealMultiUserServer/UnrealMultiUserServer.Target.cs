@@ -9,6 +9,7 @@ public class UnrealMultiUserServerTarget : TargetRules
 	{
 		Type = TargetType.Program;
 		LinkType = TargetLinkType.Modular;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LaunchModuleName = "UnrealMultiUserServer";
 		AdditionalPlugins.Add("UdpMessaging");
 		AdditionalPlugins.Add("QuicMessaging");

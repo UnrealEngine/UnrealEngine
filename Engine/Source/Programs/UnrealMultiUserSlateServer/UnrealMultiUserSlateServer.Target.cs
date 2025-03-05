@@ -9,6 +9,7 @@ public class UnrealMultiUserSlateServerTarget : TargetRules
 	{
 		Type = TargetType.Program;
 		LinkType = TargetLinkType.Modular;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LaunchModuleName = "UnrealMultiUserSlateServer";
 		AdditionalPlugins.Add("UdpMessaging");
 		AdditionalPlugins.Add("QuicMessaging");
