@@ -95,6 +95,10 @@
 	template <typename T>
 	struct TNotNull
 	{
+	private:
+		T Val;
+
+	public:
 		template <typename>
 		friend struct TNotNull;
 
@@ -185,14 +189,11 @@
 
 		// Allow function call syntax, if it's supported
 		template <typename... ArgTypes>
-		decltype(auto) operator()(ArgTypes&&... Args) const
+		auto operator()(ArgTypes&&... Args) const -> decltype(this->Val((ArgTypes&&)Args...))
 		{
 			UE_ASSUME(Val);
 			return Val((ArgTypes&&)Args...);
 		}
-
-	private:
-		T Val;
 
 		// Allow hashing, if it's supported
 		friend uint32 GetTypeHash(const TNotNull& NotNull)
