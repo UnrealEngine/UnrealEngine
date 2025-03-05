@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Async/Async.h"
 #include "Harmonix.h"
+#include "MetasoundSource.h"
 
 namespace MetasoundMusicClockDriver
 {
@@ -313,8 +314,13 @@ bool FMetasoundMusicClockDriver::AttemptToConnectToAudioComponentsMetasound()
 		return false;
 	}
 
-	DetachAllCallbacks();
+	// we have an audio component, but it's not set to play a Metasound (yet)
+	if (!Cast<UMetaSoundSource>(AudioComponentToWatch->GetSound()))
+	{
+		return false;
+	}
 
+	DetachAllCallbacks();
 	CurrentGeneratorHandle.Reset(UMetasoundGeneratorHandle::CreateMetaSoundGeneratorHandle(AudioComponentToWatch.Get()));
 	if (!CurrentGeneratorHandle)
 	{

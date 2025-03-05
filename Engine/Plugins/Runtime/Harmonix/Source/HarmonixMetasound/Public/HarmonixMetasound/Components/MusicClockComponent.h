@@ -59,32 +59,58 @@ public:
 	// Sets default values for this component's properties
 	UMusicClockComponent();
 
-	void BeginPlay() override;
-	void BeginPlayInternal();
-	void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	void EndPlayInternal();
+	/**
+	 * Start this clock ticking and start tracking music time
+	 * Same as "Start()"
+	 *
+	 * Setting bReset to true will restart (trigger "Stop" and then "Start") the clock is already Running
+	 */
+	void Activate(bool bReset) override;
 
-	UPROPERTY(EditDefaultsOnly, Category = "MusicClock")
+	/**
+	 * Stop this clock ticking and stop tracking music time
+	 * Same as "Stop()"
+	 */
+	void Deactivate() override;
+	
+	void BeginPlay() override;
+	void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	
+	UPROPERTY(EditAnywhere, Category = "MusicClock")
 	EMusicClockDriveMethod DriveMethod = EMusicClockDriveMethod::MetaSound;
 
-	UPROPERTY(EditDefaultsOnly, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::MetaSound"))
+	UPROPERTY(EditAnywhere, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::MetaSound"))
 	FName MetasoundOutputName = "MIDI Clock";
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::MetaSound"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::MetaSound"))
 	TObjectPtr<UAudioComponent> MetasoundsAudioComponent;
 
-	UPROPERTY(EditDefaultsOnly, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::WallClock"))
+	UPROPERTY(EditAnywhere, Category = "MusicClock", meta = (EditCondition = "DriveMethod == EMusicClockDriveMethod::WallClock"))
 	TObjectPtr<UMidiFile> TempoMap;
 
+	/**
+	 * Start the clock ticking and tracking music time
+	 * Same as "Activate"
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	void Start();
 
+	/**
+	 * Pause the clock at the current running time
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	void Pause();
 
+	/**
+	 * Continue the clock from paused
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	void Continue();
 
+	/**
+	 * Stop this clock ticking and no longer track music time
+	 * Same as "Deactivate"
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	void Stop();
 
@@ -375,10 +401,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
 	int DefaultTimeSignatureDenom = 4;
 
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintGetter=GetCurrentBeatDurationSeconds, Category = "MusicClock")
+	UPROPERTY(Transient, BlueprintGetter=GetCurrentBeatDurationSeconds, Category = "MusicClock")
 	float CurrentBeatDurationSec = 0.0f;
 
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintGetter=GetCurrentBarDurationSeconds, Category = "MusicClock")
+	UPROPERTY(Transient, BlueprintGetter=GetCurrentBarDurationSeconds, Category = "MusicClock")
 	float CurrentBarDurationSec = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock")
@@ -397,7 +423,7 @@ private:
 	UPROPERTY(BlueprintGetter = GetCurrentRawAudioRenderSongPos, Category = "MusicClock")
 	FMidiSongPos CurrentRawAudioRenderSongPos;
 
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintGetter=GetCurrentClockAdvanceRate, Category = "MusicClock")
+	UPROPERTY(Transient, BlueprintGetter=GetCurrentClockAdvanceRate, Category = "MusicClock")
 	float CurrentClockAdvanceRate = 0.0f;
 
 	float CurrentTempo = 0.0f;

@@ -3,10 +3,10 @@
 #include "HarmonixMetasound/Components/MetasoundMusicClockDriver.h"
 #include "HarmonixMetasound/Components/WallClockMusicClockDriver.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
-#include "Harmonix.h"
 #include "HarmonixMidi/MusicTimeSpan.h"
 #include "Components/AudioComponent.h"
 #include "Templates/SharedPointer.h"
+#include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MusicClockComponent)
 
@@ -16,10 +16,7 @@ UMusicClockComponent::UMusicClockComponent()
 {
 	MakeDefaultSongMap();
 	PrimaryComponentTick.bCanEverTick = true;
-	// We want the music player and clocks to tick before other components, which default to the TG_DuringPhysics group.
-	// Though, this means any other TG_PrePhysics group actors or components that care about accurate song time will
-	// want to manually add a tick prerequisite on this component.
-	PrimaryComponentTick.TickGroup = TG_PrePhysics;
+	bAutoActivate = false;
 }
 
 UMusicClockComponent* UMusicClockComponent::CreateMetasoundDrivenMusicClock(UObject* WorldContextObject, UAudioComponent* InAudioComponent, FName MetasoundOutputPinName, bool Start)
@@ -241,29 +238,80 @@ FMidiSongPos UMusicClockComponent::CalculateSongPosWithOffset(float MsOffset, EC
 	return Result;
 }
 
-void UMusicClockComponent::BeginPlay()
+void UMusicClockComponent::Activate(bool bReset)
 {
-	BeginPlayInternal();
-	Super::BeginPlay();
-}
+	Super::Activate(bReset);
 
-void UMusicClockComponent::BeginPlayInternal()
-{
+	// if Activate is forcing a reset, let's take that as a cue to restart the clock
+	if (bReset && State != EMusicClockState::Stopped)
+	{
+		State = EMusicClockState::Stopped;
+		if (ClockDriver)
+		{
+			ClockDriver->OnStop();
+			DisconnectFromClockDriver();
+		}
+		PlayStateEvent.Broadcast(State);
+	}
+	
+	if (State == EMusicClockState::Running)
+	{
+		return;
+	}
+
+	UMidiClockUpdateSubsystem::TrackMusicClockComponent(this);
+	State = EMusicClockState::Running;
+	MakeDefaultSongMap();
+
+	if (!MetasoundsAudioComponent)
+	{
+		MetasoundsAudioComponent = GetOwner()->FindComponentByClass<UAudioComponent>();
+	}
+
 	if (!ClockDriver)
 	{
 		CreateClockDriver();
 	}
-	UMidiClockUpdateSubsystem::TrackMusicClockComponent(this);
+	ClockDriver->OnStart();
+	LastBroadcastBeat = -1;
+	LastBroadcastBar  = -1;
+	CurrentSmoothedAudioRenderSongPos.Reset();
+	CurrentVideoRenderSongPos.Reset();
+	CurrentPlayerExperiencedSongPos.Reset();
+	CurrentRawAudioRenderSongPos.Reset();
+	PlayStateEvent.Broadcast(State);
+}
+
+void UMusicClockComponent::Deactivate()
+{
+	Super::Deactivate();
+	if (State == EMusicClockState::Stopped)
+	{
+		return;
+	}
+	State = EMusicClockState::Stopped;
+	if (ClockDriver)
+	{
+		ClockDriver->OnStop();
+	}
+	CurrentSmoothedAudioRenderSongPos.Reset();
+	CurrentVideoRenderSongPos.Reset();
+	CurrentPlayerExperiencedSongPos.Reset();
+	CurrentRawAudioRenderSongPos.Reset();
+	PlayStateEvent.Broadcast(State);
+	
+	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
+	DisconnectFromClockDriver();
+}
+
+void UMusicClockComponent::BeginPlay()
+{
+	Super::BeginPlay();
 }
 
 void UMusicClockComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
-	EndPlayInternal();
-}
-
-void UMusicClockComponent::EndPlayInternal()
-{
 	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
 	DisconnectFromClockDriver();
 }
@@ -309,20 +357,7 @@ float UMusicClockComponent::GetCurrentClockAdvanceRate() const
 
 void UMusicClockComponent::Start()
 {
-	MakeDefaultSongMap();
-	if (!ClockDriver)
-	{
-		CreateClockDriver();
-	}
-	ClockDriver->OnStart();
-	LastBroadcastBeat = -1;
-	LastBroadcastBar  = -1;
-	CurrentSmoothedAudioRenderSongPos.Reset();
-	CurrentVideoRenderSongPos.Reset();
-	CurrentPlayerExperiencedSongPos.Reset();
-	CurrentRawAudioRenderSongPos.Reset();
-	State = EMusicClockState::Running;
-	PlayStateEvent.Broadcast(State);
+	Activate(false);
 }
 
 void UMusicClockComponent::Pause()
@@ -359,16 +394,7 @@ void UMusicClockComponent::Continue()
 
 void UMusicClockComponent::Stop()
 {
-	if (ClockDriver)
-	{
-		ClockDriver->OnStop();
-	}
-	State = EMusicClockState::Stopped;
-	CurrentSmoothedAudioRenderSongPos.Reset();
-	CurrentVideoRenderSongPos.Reset();
-	CurrentPlayerExperiencedSongPos.Reset();
-	CurrentRawAudioRenderSongPos.Reset();
-	PlayStateEvent.Broadcast(State);
+	Deactivate();
 }
 
 float UMusicClockComponent::GetSecondsIncludingCountIn(ECalibratedMusicTimebase Timebase) const

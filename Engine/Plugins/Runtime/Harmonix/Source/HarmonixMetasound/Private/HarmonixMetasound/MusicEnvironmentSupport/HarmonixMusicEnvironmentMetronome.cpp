@@ -157,7 +157,7 @@ void UHarmonixMusicEnvironmentMetronome::BeginDestroy()
 {
 	if (MusicClockComponent)
 	{
-		MusicClockComponent->EndPlayInternal();
+		MusicClockComponent->Stop();
 	}
 	UObject::BeginDestroy();
 }
@@ -235,7 +235,6 @@ bool UHarmonixMusicEnvironmentMetronome::BuildAndStartMetasound(UWorld* InWorld)
 	MusicClockComponent->MetasoundOutputName = TEXT("MIDI Clock");
 	MusicClockComponent->ConnectToMetasoundOnAudioComponent(AudioComponent);
 	MusicClockComponent->Start();
-	MusicClockComponent->BeginPlayInternal();
 
 	if (MusicMap)
 	{
