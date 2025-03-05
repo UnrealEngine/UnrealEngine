@@ -7406,7 +7406,7 @@ bool URigVMController::SetNodeSelection(const TArray<FName>& InNodeNames, bool b
 					Action.SetTitle(TEXT("Selected multiple nodes."));
 				}
 			}
-			GetActionStack()->AddAction(Action);
+			GetActionStack()->AddAction(Action, false, false);
 		}
 	}
 

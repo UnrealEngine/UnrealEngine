@@ -317,7 +317,7 @@ public:
 	// a potential merge of this action with the previous action to
 	// compact the stack.
 	template<class ActionType>
-	void AddAction(const ActionType& InAction, bool bPerformMerge = false)
+	void AddAction(const ActionType& InAction, bool bPerformMerge = false, bool bMarkDirty = true)
 	{
 		if(IsDisabled())
 		{
@@ -382,7 +382,7 @@ public:
 #if WITH_EDITOR
 				const FScopedTransaction Transaction(FText::FromString(InAction.GetTitle()));
 				SetFlags(RF_Transactional);
-				Modify();
+				Modify(bMarkDirty);
 #endif
 
 				ActionIndex = ActionIndex + 1;
