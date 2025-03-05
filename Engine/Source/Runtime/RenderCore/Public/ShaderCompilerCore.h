@@ -38,7 +38,7 @@ inline const int32 ShaderCompileWorkerPipelineJobHeader = 'P';
 
 // Modify this to invalidate _just_ the cache/DDC entries for individual shaders (will not cause shadermaps to rebuild if they are not otherwise out-of-date).
 // This should be bumped for changes to the FShaderCompilerOutput data structure (in addition to ShaderCompileWorkerOutputVersion)
-inline static const FGuid UE_SHADER_CACHE_VERSION = FGuid("092A667D-E873-4E2D-957B-262A421AED5A");
+inline static const FGuid UE_SHADER_CACHE_VERSION = FGuid("B04528D6-1A2C-44C8-A742-E7D497D3562C");
 
 namespace UE::ShaderCompiler
 {
@@ -617,6 +617,7 @@ struct FShaderCompilerOutput
 	 * a different entry point than was set on the FShaderCompilerInput struct. */
 	FString ModifiedEntryPointName;
 
+	UE_DEPRECATED(5.6, "Use symbols accessors (GetSymbolWriteAccess, GetSymbolReadView) on FShaderCode object instead (ShaderCode member)")
 	TArray<uint8> PlatformDebugData;
 
 	TArray<FGenericShaderStat> ShaderStatistics;
@@ -674,7 +675,6 @@ struct FShaderCompilerOutput
 		Ar << Output.bSucceeded;
 		Ar << Output.ModifiedShaderSource;
 		Ar << Output.ModifiedEntryPointName;
-		Ar << Output.PlatformDebugData;
 		Ar << Output.ShaderStatistics;
 
 		// note: intentionally never serializing the following fields:
