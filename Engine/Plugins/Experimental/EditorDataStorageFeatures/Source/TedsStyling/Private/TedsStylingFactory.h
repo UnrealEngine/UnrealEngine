@@ -9,7 +9,9 @@
 
 struct FSlateBrush;
 struct FSlateColor;
+struct FSlateFontInfo;
 class ISlateStyle;
+struct FSlateWidgetStyle;
 
 UCLASS()
 class UTedsStylingFactory : public UEditorDataStorageFactory
@@ -19,13 +21,15 @@ class UTedsStylingFactory : public UEditorDataStorageFactory
 public:
 	~UTedsStylingFactory() override = default;
 
-	void RegisterTables(IEditorDataStorageProvider& DataStorage) override;
-	virtual void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
-
+	virtual void RegisterTables(IEditorDataStorageProvider& DataStorage) override;
+	virtual void RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const override;
+	
 	static void RegisterAllKnownStyles();
 	
 private:
 	static void RegisterBrush(IEditorDataStorageProvider* DataStorage, const FName& StyleName, const FSlateBrush* Brush, const ISlateStyle& OwnerStyle);
 	static void RegisterColor(IEditorDataStorageProvider* DataStorage, const FName& StyleName, const FSlateColor& Color, const ISlateStyle& OwnerStyle);
+	static void RegisterFont(IEditorDataStorageProvider* DataStorage, const FName& StyleName, const FSlateFontInfo& Font, const ISlateStyle& OwnerStyle);
+	static void RegisterWidgetStyle(IEditorDataStorageProvider* DataStorage, const FName& WidgetStyleName, const FSlateWidgetStyle* WidgetStyle, const FName& StyleName, const ISlateStyle& OwnerStyle);
 	static UE::Editor::DataStorage::RowHandle AddOrGetStyleRow(IEditorDataStorageProvider* DataStorage, const FName& StyleName, const ISlateStyle& OwnerStyle);
 };

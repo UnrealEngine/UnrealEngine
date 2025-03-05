@@ -86,6 +86,7 @@ public:
 	{
 		LLM_SCOPE_BYTAG(UI_Style);
 		WidgetStyleValues.Add(PropertyName, MakeShared<DefinitionType>(InStyleDefintion));
+		KnownWidgetStyles.Add(DefinitionType::TypeName);
 	}
 
 	/**
@@ -212,7 +213,10 @@ protected:
 
 	SLATECORE_API virtual void LogUnusedBrushResources();
 
-	SLATECORE_API TSet<FName> GetStyleKeys() const;
+	SLATECORE_API virtual TSet<FName> GetStyleKeys() const override;
+
+	SLATECORE_API virtual const TSet<FName>& GetWidgetStyleNames() const override;
+
 protected:
 
 	SLATECORE_API bool IsBrushFromFile(const FString& FilePath, const FSlateBrush* Brush);
@@ -227,6 +231,7 @@ protected:
 	FString CoreContentRootDir;
 
 	TMap< FName, TSharedRef< struct FSlateWidgetStyle > > WidgetStyleValues;
+	TSet<FName> KnownWidgetStyles;
 
 	/** float property storage. */
 	TMap< FName, float > FloatValues;

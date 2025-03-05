@@ -19,11 +19,17 @@ public class TedsStyling : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AppFramework",
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"InputCore",
 					"SlateCore",
-					"Slate"
+					"Slate",
+					"TedsTableViewer",
+					"TedsQueryStack",
+					"ToolWidgets",
+					"WorkspaceMenuStructure"
 				});
 
 			PublicDependencyModuleNames.AddRange(

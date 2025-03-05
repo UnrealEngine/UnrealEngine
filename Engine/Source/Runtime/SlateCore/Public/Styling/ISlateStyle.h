@@ -64,6 +64,18 @@ public:
 		const bool bWarnIfNotFound = false;
 		return GetWidgetStyleInternal( WidgetStyleType::TypeName, Join( PropertyName, Specifier ), nullptr, bWarnIfNotFound) != nullptr;
 	}
+	
+	const FSlateWidgetStyle* GetWidgetStyle( const FName& WidgetStyleTypeName, FName PropertyName, const ANSICHAR* Specifier = nullptr, const FSlateWidgetStyle* DefaultValue = nullptr, bool bWarnIfNotFound = true ) const 
+	{
+		const FSlateWidgetStyle* ExistingStyle = GetWidgetStyleInternal(WidgetStyleTypeName, Join( PropertyName, Specifier ), DefaultValue, bWarnIfNotFound);
+
+		if ( ExistingStyle == nullptr )
+		{
+			return DefaultValue;
+		}
+
+		return ExistingStyle ? ExistingStyle : DefaultValue;
+	}
 
 	/**
 	 * @param PropertyName   Name of the property to get
@@ -165,6 +177,12 @@ public:
 	}
 
 	virtual TSet<FName> GetStyleKeys() const = 0;
+
+	virtual const TSet<FName>& GetWidgetStyleNames() const
+	{
+		static TSet<FName> Dummy;
+		return Dummy;
+	}
 protected:
 
 	/** 

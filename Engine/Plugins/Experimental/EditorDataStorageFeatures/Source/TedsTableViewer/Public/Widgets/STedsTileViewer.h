@@ -34,12 +34,18 @@ namespace UE::Editor::DataStorage
 		SLATE_BEGIN_ARGS(STedsTileViewer)
 			: _WidgetPurpose(TEXT("General.Cell")) // TODO: Have a better "default" widget for tiles
 			, _SelectionMode(ESelectionMode::Type::Single)
+			, _ItemHeight(128)
+			, _ItemWidth(128)
+			, _TileStyle(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
 		{
 			
 		}
 
 		// Query Stack that will supply the rows to be displayed
 		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack)
+
+		// Optional list of columns to give TEDS UI when creating the tile widget
+		SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UScriptStruct>>, Columns)
 
 		// The widget purpose to use to create the widgets
 		SLATE_ARGUMENT(FName, WidgetPurpose)
@@ -49,6 +55,12 @@ namespace UE::Editor::DataStorage
 			
 		// The selection mode for the table viewer (single/multi etc)
 		SLATE_ARGUMENT(ESelectionMode::Type, SelectionMode)
+			
+		SLATE_ATTRIBUTE( float, ItemHeight )
+
+		SLATE_ATTRIBUTE( float, ItemWidth )
+			
+		SLATE_STYLE_ARGUMENT( FTableRowStyle, TileStyle )
 
 		SLATE_END_ARGS()
 
@@ -102,5 +114,11 @@ namespace UE::Editor::DataStorage
 
 		// The widget purpose used to generate tiles
 		FName WidgetPurpose;
+
+		// Optional columns to use when matching the tile widget
+		TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
+
+		// Style name to use for the rows (tiles)
+		const FTableRowStyle* TableRowStyle = nullptr;
 	};
 }

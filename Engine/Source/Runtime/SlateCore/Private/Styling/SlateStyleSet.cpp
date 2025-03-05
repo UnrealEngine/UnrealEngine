@@ -541,6 +541,10 @@ TSet<FName> FSlateStyleSet::GetStyleKeys() const
 
 }
 
+const TSet<FName>& FSlateStyleSet::GetWidgetStyleNames() const
+{
+	return KnownWidgetStyles;
+}
 
 void FSlateStyleSet::Log(ISlateStyle::EStyleMessageSeverity Severity, const FText& Message) const
 {

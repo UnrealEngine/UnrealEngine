@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+
 #include "Widgets/STedsTileViewer.h"
-#include "TedsTableViewerColumn.h"
+
+#include "Brushes/SlateColorBrush.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
+#include "TedsTableViewerColumn.h"
+#include "Styling/StyleColors.h"
 #include "Widgets/STedsTableViewerRow.h"
 
 namespace UE::Editor::DataStorage
@@ -15,11 +19,15 @@ namespace UE::Editor::DataStorage
 	{
 		OnSelectionChanged = InArgs._OnSelectionChanged;
 		WidgetPurpose = InArgs._WidgetPurpose;
+		Columns = InArgs._Columns;
+		TableRowStyle = InArgs._TileStyle;
 
-		TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
 		TArray<FName> Purposes;
+		// While we might have columns for the widget constructor, we don't want to display any UI columns since that doesn't make sense
+		// so we give FTedsTableViewerModel empty dummy columns
+		TArray<TWeakObjectPtr<const UScriptStruct>> DummyColumns;
 		
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, Columns, Purposes,
+		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, DummyColumns, Purposes,
 			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTileViewer::IsItemVisible));
 
 		IEditorDataStorageUiProvider* StorageUi = Model->GetDataStorageUiProvider();
@@ -43,6 +51,8 @@ namespace UE::Editor::DataStorage
 			.ListItemsSource(&Model->GetItems())
 			.OnGenerateTile(this, &STedsTileViewer::MakeTileWidget)
 			.OnSelectionChanged(this, &STedsTileViewer::OnListSelectionChanged)
+			.ItemWidth(InArgs._ItemWidth)
+			.ItemHeight(InArgs._ItemHeight)
 			.SelectionMode(InArgs._SelectionMode)
 			.OnContextMenuOpening(Binder.BindEvent(&FWidgetContextMenuColumn::OnContextMenuOpening))
 			.OnItemScrolledIntoView(Binder.BindEvent(&FWidgetRowScrolledIntoView::OnItemScrolledIntoView))
@@ -65,16 +75,25 @@ namespace UE::Editor::DataStorage
 		// of columns
 		TSharedPtr<FTedsTableViewerColumn> Column;
 		
-		auto AssignWidgetToColumn = [&Column](TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		auto AssignWidgetToColumn = [&Column](TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> InMatchedColumns)
 		{
+			TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnsCopy(InMatchedColumns);
 			TSharedPtr<FTypedElementWidgetConstructor> WidgetConstructor(Constructor.Release());
-			Column = MakeShared<FTedsTableViewerColumn>(TEXT("TileView"), WidgetConstructor);
+			Column = MakeShared<FTedsTableViewerColumn>(TEXT("TileView"), WidgetConstructor, MatchedColumnsCopy);
 			return false;
 		};
 	
 		IEditorDataStorageUiProvider* StorageUi = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
 
-		StorageUi->CreateWidgetConstructors(WidgetPurpose, FMetaDataView(), AssignWidgetToColumn);
+		if (Columns.IsEmpty())
+		{
+			StorageUi->CreateWidgetConstructors(WidgetPurpose, FMetaDataView(), AssignWidgetToColumn);
+		}
+		else
+		{
+			StorageUi->CreateWidgetConstructors(WidgetPurpose, IEditorDataStorageUiProvider::EMatchApproach::ExactMatch, Columns,
+				FMetaDataView(), AssignWidgetToColumn);
+		}
 
 		if (Column)
 		{
@@ -132,6 +151,8 @@ namespace UE::Editor::DataStorage
 		}
 
 		return SNew(STableRow<TableViewerItemPtr>, OwnerTable)
+			.Padding(4.f) // TODO: Make modular
+			.Style(TableRowStyle)
 			[
 				RowWidget.ToSharedRef()
 			];
