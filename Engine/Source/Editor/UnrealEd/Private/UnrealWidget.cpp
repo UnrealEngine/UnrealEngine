@@ -29,13 +29,13 @@ constexpr float FWidget::AXIS_LENGTH_SCALE_OFFSET;
 
 FWidget::FWidget()
 {
-	EditorModeTools      = NULL;
+	EditorModeTools      = nullptr;
 	TotalDeltaRotation   = 0;
 	CurrentDeltaRotation = 0;
 
-	AxisColorX       = AxisDisplayInfo::GetAxisColor(EAxisList::X);
-	AxisColorY       = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
-	AxisColorZ       = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
+	AxisColorX       = AxisDisplayInfo::GetAxisColor(EAxisList::Forward);
+	AxisColorY       = AxisDisplayInfo::GetAxisColor(EAxisList::Left);
+	AxisColorZ       = AxisDisplayInfo::GetAxisColor(EAxisList::Up);
 	ScreenAxisColor  = FLinearColor(0.76, 0.72, 0.14f);
 	PlaneColorXY     = FColor::Yellow;
 	ArcBallColor     = FColor(128, 128, 128, 6);
@@ -44,29 +44,29 @@ FWidget::FWidget()
 
 	UMaterial* AxisMaterialBase = GEngine->ArrowMaterial;
 
-	AxisMaterialX = UMaterialInstanceDynamic::Create(AxisMaterialBase, NULL);
+	AxisMaterialX = UMaterialInstanceDynamic::Create(AxisMaterialBase, nullptr);
 	AxisMaterialX->SetVectorParameterValue("GizmoColor", AxisColorX);
 
-	AxisMaterialY = UMaterialInstanceDynamic::Create(AxisMaterialBase, NULL);
+	AxisMaterialY = UMaterialInstanceDynamic::Create(AxisMaterialBase, nullptr);
 	AxisMaterialY->SetVectorParameterValue("GizmoColor", AxisColorY);
 
-	AxisMaterialZ = UMaterialInstanceDynamic::Create(AxisMaterialBase, NULL);
+	AxisMaterialZ = UMaterialInstanceDynamic::Create(AxisMaterialBase, nullptr);
 	AxisMaterialZ->SetVectorParameterValue("GizmoColor", AxisColorZ);
 
-	CurrentAxisMaterial = UMaterialInstanceDynamic::Create(AxisMaterialBase, NULL);
+	CurrentAxisMaterial = UMaterialInstanceDynamic::Create(AxisMaterialBase, nullptr);
 	CurrentAxisMaterial->SetVectorParameterValue("GizmoColor", CurrentColor);
 
-	OpaquePlaneMaterialXY = UMaterialInstanceDynamic::Create(AxisMaterialBase, NULL);
+	OpaquePlaneMaterialXY = UMaterialInstanceDynamic::Create(AxisMaterialBase, nullptr);
 	OpaquePlaneMaterialXY->SetVectorParameterValue("GizmoColor", FLinearColor::White);
 
 	TransparentPlaneMaterialXY = (UMaterial*)StaticLoadObject(
-	    UMaterial::StaticClass(), NULL,
-	    TEXT("/Engine/EditorMaterials/WidgetVertexColorMaterial.WidgetVertexColorMaterial"), NULL, LOAD_None, NULL);
+	    UMaterial::StaticClass(), nullptr,
+	    TEXT("/Engine/EditorMaterials/WidgetVertexColorMaterial.WidgetVertexColorMaterial"), nullptr, LOAD_None, nullptr);
 
 	GridMaterial = (UMaterial*)StaticLoadObject(
-	    UMaterial::StaticClass(), NULL,
-	    TEXT("/Engine/EditorMaterials/WidgetGridVertexColorMaterial_Ma.WidgetGridVertexColorMaterial_Ma"), NULL,
-	    LOAD_None, NULL);
+	    UMaterial::StaticClass(), nullptr,
+	    TEXT("/Engine/EditorMaterials/WidgetGridVertexColorMaterial_Ma.WidgetGridVertexColorMaterial_Ma"), nullptr,
+	    LOAD_None, nullptr);
 	if (!GridMaterial)
 	{
 		GridMaterial = TransparentPlaneMaterialXY;
