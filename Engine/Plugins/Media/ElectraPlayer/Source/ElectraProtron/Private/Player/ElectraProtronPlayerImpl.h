@@ -21,6 +21,9 @@
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "Utils/AudioChannelMapper.h"
 #include "Decoder/VideoDecoderHelpers.h"
+#include "MediaSamples.h"
+#include "ElectraProtronPlayerCache.h"
+
 
 
 /**
@@ -30,6 +33,186 @@
 class FElectraProtronPlayer::FImpl : public TSharedFromThis<FElectraProtronPlayer::FImpl, ESPMode::ThreadSafe>, public FRunnable
 {
 public:
+	class FSampleQueueInterface : public TSharedFromThis<FSampleQueueInterface, ESPMode::ThreadSafe>
+	{
+	public:
+		FSampleQueueInterface(int32 InNumVideoFramesToCacheAhead, int32 InNumVideoFramesToCacheBehind)
+			: SampleQueue(MakeShared<FMediaSamples, ESPMode::ThreadSafe>())
+			, NumVideoFramesToCache(InNumVideoFramesToCacheAhead + InNumVideoFramesToCacheBehind)
+		{
+			// We need to have some future frames to mimick the behavior of the FMediaSample struct.
+			check(InNumVideoFramesToCacheAhead >= 4);
+			// And we also need to retain some old samples, which is the whole point of having a cache.
+			check(InNumVideoFramesToCacheBehind >= 4);
+			VideoCache.SetMaxFramesToCache(InNumVideoFramesToCacheAhead, InNumVideoFramesToCacheBehind);
+		}
+
+		int32 GetMaxVideoFramesToCache()
+		{
+			return NumVideoFramesToCache;
+		}
+
+		void SetMovieDuration(FTimespan InDuration)
+		{
+			Duration = InDuration;
+			VideoCache.SetPlaybackRange(TRange<FTimespan>(FTimespan(0), InDuration));
+		}
+
+		FTimespan GetMovieDuration()
+		{
+			return Duration;
+		}
+
+		void SetPlaybackRange(TRange<FTimespan> InRange)
+		{
+			PlaybackRange = MoveTemp(InRange);
+		}
+
+		TRange<FTimespan> GetPlaybackRange()
+		{
+			return PlaybackRange;
+		}
+
+		void SetPlaybackRate(float InNewRate)
+		{
+			PlaybackRate = InNewRate;
+			VideoCache.SetPlaybackRate(InNewRate);
+		}
+
+		void SeekIssuedTo(FTimespan InToTime, TOptional<int32> InNextSequenceIndex)
+		{
+			MinSeqIdx = InNextSequenceIndex;
+			SampleQueue->SetMinExpectedNextSequenceIndex(InNextSequenceIndex);
+			VideoCache.SeekIssuedTo(InToTime);
+			FScopeLock lock(&TimestampLock);
+			NextExpectedTimestamp.Invalidate();
+			LastHandedOutTimestamp.Invalidate();
+		}
+
+		bool CanEnqueueVideoSample(FTimespan InPTS)
+		{
+			return VideoCache.CanAccept(InPTS);
+		}
+
+		bool CanEnqueueAudioSample()
+		{
+			return SampleQueue->CanReceiveAudioSamples(1);
+		}
+
+		void EnqueueVideoSample(const TSharedRef<IMediaTextureSample, ESPMode::ThreadSafe>& InSample, FTimespan InRawPTS, FTimespan InRawDuration)
+		{
+			if (InSample->GetTime().GetSequenceIndex() < MinSeqIdx.Get(0))
+			{
+				return;
+			}
+			VideoCache.AddFrame(InSample, InRawPTS, InRawDuration);
+
+			FScopeLock lock(&TimestampLock);
+			if (!NextExpectedTimestamp.IsValid())
+			{
+				NextExpectedTimestamp = InSample->GetTime();
+			}
+		}
+
+		void EnqueueAudioSample(const TSharedRef<IMediaAudioSample, ESPMode::ThreadSafe>& InSample)
+		{
+			SampleQueue->AddAudio(InSample);
+		}
+
+		TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> GetCurrentSampleQueue()
+		{
+			return SampleQueue;
+		}
+
+		bool PeekVideoSampleTime(FMediaTimeStamp& OutTimeStamp)
+		{
+			FScopeLock lock(&TimestampLock);
+			if (NextExpectedTimestamp.IsValid())
+			{
+				OutTimeStamp = NextExpectedTimestamp;
+				return true;
+			}
+			return false;
+		}
+
+		void UpdateLastHandedOutTimestamp(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& InSample)
+		{
+			FScopeLock lock(&TimestampLock);
+			LastHandedOutTimestamp = InSample->GetTime();
+		}
+
+		FMediaTimeStamp GetLastHandedOutTimestamp()
+		{
+			FScopeLock lock(&TimestampLock);
+			return LastHandedOutTimestamp;
+		}
+
+		void UpdateNextExpectedTimestamp(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& InSample, bool bInReverse, bool bInIsLooping)
+		{
+			FScopeLock lock(&TimestampLock);
+			if (!bInReverse)
+			{
+				NextExpectedTimestamp = InSample->GetTime() + InSample->GetDuration();
+				if (NextExpectedTimestamp.GetTime() >= PlaybackRange.GetUpperBoundValue())
+				{
+					if (bInIsLooping)
+					{
+						NextExpectedTimestamp -= PlaybackRange.GetUpperBoundValue() - PlaybackRange.GetLowerBoundValue();
+						NextExpectedTimestamp.AdjustLoopIndex(1);
+					}
+					else
+					{
+						// Set to the time of the last sample. This must be less than the end of the
+						// playback range to work.
+						NextExpectedTimestamp.SetTime(InSample->GetTime().GetTime());
+					}
+				}
+			}
+			else
+			{
+				NextExpectedTimestamp = InSample->GetTime() - InSample->GetDuration();
+				if (NextExpectedTimestamp.GetTime() < PlaybackRange.GetLowerBoundValue())
+				{
+					if (bInIsLooping)
+					{
+						NextExpectedTimestamp += PlaybackRange.GetUpperBoundValue() - PlaybackRange.GetLowerBoundValue();
+						NextExpectedTimestamp.AdjustLoopIndex(-1);
+					}
+					else
+					{
+						// Set to the lower bound of the playback range
+						NextExpectedTimestamp.SetTime(PlaybackRange.GetLowerBoundValue());
+					}
+				}
+			}
+		}
+
+		void ResetCurrentTimestamps()
+		{
+			FScopeLock lock(&TimestampLock);
+			LastHandedOutTimestamp.Invalidate();
+			NextExpectedTimestamp.Invalidate();
+		}
+
+		FProtronVideoCache& GetVideoCache()
+		{
+			return VideoCache;
+		}
+
+	private:
+		FProtronVideoCache VideoCache;
+		TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> SampleQueue;
+		FCriticalSection TimestampLock;
+		FMediaTimeStamp NextExpectedTimestamp;
+		FMediaTimeStamp LastHandedOutTimestamp;
+		TOptional<int32> MinSeqIdx;
+		FTimespan Duration;
+		TRange<FTimespan> PlaybackRange;
+		float PlaybackRate = 0.0f;
+		int32 NumVideoFramesToCache = 0;
+	};
+
+
 	// Define pointer type to get around the ',' in the name that confuses the delegate declaration macro.
 	using ImplPointer = TSharedPtr<FImpl, ESPMode::ThreadSafe>;
 	DECLARE_DELEGATE_OneParam(FCompletionDelegate, ImplPointer);
@@ -39,9 +222,10 @@ public:
 	struct FOpenParam
 	{
 		FString Filename;
-		TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> SampleQueue;
+		TSharedPtr<FSampleQueueInterface, ESPMode::ThreadSafe> SampleQueueInterface;
 		TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> TexturePool;
 		TSharedPtr<FElectraAudioSamplePool, ESPMode::ThreadSafe> AudioSamplePool;
+		TOptional<TRange<FTimespan>> InitialPlaybackRange;
 	};
 	void Open(const FOpenParam& InParam, FCompletionDelegate InCompletionDelegate);
 	void Close(FCompletionDelegate InCompletionDelegate);
@@ -72,15 +256,36 @@ public:
 	FTimespan GetTime();
 	bool SetLooping(bool bInLooping);
 	bool IsLooping();
-	bool Seek(const FTimespan& InTime, const TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>& InNewSampleQueue, int32 InNewSequenceIndex, const TOptional<int32>& InNewLoopIndex);
+	void Seek(const FTimespan& InTime, int32 InNewSequenceIndex, const TOptional<int32>& InNewLoopIndex);
+	TRange<FTimespan> GetPlaybackTimeRange(EMediaTimeRangeType InRangeToGet);
+	bool SetPlaybackTimeRange(const TRange<FTimespan>& InTimeRange);
 
 	void TickFetch(FTimespan InDeltaTime, FTimespan InTimecode);
 	void TickInput(FTimespan InDeltaTime, FTimespan InTimecode);
 
-
 	// Inherited from FRunnable
 	uint32 Run() override;
 	void Exit() override;
+
+	// Forwarded IMediaSamples interface methods from the enclosing FElectraProtronPlayer
+	EFetchBestSampleResult FetchBestVideoSampleForTimeRange(const TRange<FMediaTimeStamp>& TimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample, bool bInReverse, bool bInConsistentResult);
+	bool FetchAudio(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe>& OutSample);
+	bool FetchCaption(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample);
+	bool FetchMetadata(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaBinarySample, ESPMode::ThreadSafe>& OutSample);
+	bool FetchSubtitle(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample);
+	void FlushSamples();
+	void SetMinExpectedNextSequenceIndex(TOptional<int32> InNextSequenceIndex);
+	bool PeekVideoSampleTime(FMediaTimeStamp& OutTimeStamp);
+	bool CanReceiveVideoSamples(uint32 InNum) const;
+	bool CanReceiveAudioSamples(uint32 InNum) const;
+	bool CanReceiveSubtitleSamples(uint32 InNum) const;
+	bool CanReceiveCaptionSamples(uint32 InNum) const;
+	bool CanReceiveMetadataSamples(uint32 InNum) const;
+	int32 NumAudioSamples() const;
+	int32 NumCaptionSamples() const;
+	int32 NumMetadataSamples() const;
+	int32 NumSubtitleSamples() const;
+	int32 NumVideoSamples() const;
 
 private:
 	static constexpr int32 CodecTypeIndex(const ElectraProtronUtils::FCodecInfo::EType InType)
@@ -104,7 +309,6 @@ private:
 
 	struct FSeekRequest
 	{
-		TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> NewSampleQueue;
 		FTimespan NewTime;
 		int32 NewSequenceIndex = 0;
 		TOptional<int32> NewLoopIndex;
@@ -177,6 +381,8 @@ private:
 	};
 	using FMP4SamplePtr = TSharedPtr<FMP4Sample, ESPMode::ThreadSafe>;
 
+	using FTrackIterator = TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe>;
+
 	struct FMP4TrackSampleBuffer
 	{
 		FCriticalSection Lock;
@@ -184,10 +390,14 @@ private:
 		TSortedMap<uint32, FMP4SamplePtr> SampleMap;
 		TSharedPtr<FTrackInfo, ESPMode::ThreadSafe> TrackAndCodecInfo;
 		uint32 TrackID;
+
+		// Used by the sample loader
+		TRange<FTimespan> CurrentPlaybackRange;
+		FTrackIterator FirstRangeSampleIt;
+		FTrackIterator LastRangeSampleIt;
 	};
 	using FMP4TrackSampleBufferPtr = TSharedPtr<FMP4TrackSampleBuffer, ESPMode::ThreadSafe>;
 
-	using FTrackIterator = TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe>;
 
 	void StartThread();
 	void SendWorkerThreadMessage(FWorkerThreadMessage&& InMessage);
@@ -229,6 +439,7 @@ private:
 	TRangeSet<float> ThinnedRates;
 	bool bAreRatesValid = false;
 	FTimespan CurrentPlayPosTime;
+	TRange<FTimespan> CurrentPlaybackRange;
 	float CurrentRate = 0.0f;
 	float IntendedRate = 0.0f;
 
@@ -238,6 +449,13 @@ private:
 	TMap<uint32, FMP4TrackSampleBufferPtr> TrackSampleBuffers;
 
 	TSharedPtr<FSharedPlayParams, ESPMode::ThreadSafe> SharedPlayParams;
+
+	TSharedPtr<FSampleQueueInterface, ESPMode::ThreadSafe> CurrentSampleQueueInterface;
+	TSharedPtr<FSampleQueueInterface, ESPMode::ThreadSafe> GetCurrentSampleQueueInterface() const
+	{
+		return CurrentSampleQueueInterface;
+	}
+
 
 	// ===== Loader and decoder threads =====
 
@@ -261,6 +479,7 @@ private:
 		void StopThread();
 
 		// Called by the player
+		void SetPlaybackRange(TRange<FTimespan> InRange);
 		void RequestLoad(FMP4TrackSampleBufferPtr InTrackSampleBuffer, FTimespan InTime);
 		TRangeSet<FTimespan> GetTimeRangesToLoad();
 
@@ -300,6 +519,7 @@ private:
 		FOpenRequest OpenRequest;
 		FLoadRequest PendingLoadRequest;
 		FLoadRequest ActiveLoadRequest;
+		TRange<FTimespan> PlaybackRange;
 		FCriticalSection TimeRangeLock;
 		TRangeSet<FTimespan> TimeRangesToLoad;
 		volatile int32 LoadRequestDirty = -1;
@@ -351,6 +571,9 @@ private:
 		// Whether or not to loop.
 		bool SetLooping(bool bInLooping);
 
+		// Sets the active playback range.
+		void SetPlaybackRange(TRange<FTimespan> InRange);
+
 		// Did decoding reach the last sample (or first sample when going in reverse)?
 		bool HasReachedEnd();
 
@@ -368,13 +591,16 @@ private:
 		bool IsPausedForSeek();
 		void SetTime(FTimespan InTime, int32 InSeqIdx, TOptional<int32> InLoopIdx);
 		void SetEstimatedPlaybackTime(FTimespan InTime);
+		FTimespan GetEstimatedPlaybackTime();
 
 		void Flush(const TSharedPtr<FMediaEvent, ESPMode::ThreadSafe>& InFlushedSignal);
-		void SetSampleQueue(const TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>& InNewSampleQueue);
 	private:
 
+		void UpdateTrackSampleDurationMap();
+		void HandlePlaybackRangeChanges();
+		FTimespan ClampTimeIntoPlaybackRange(const FTimespan& InTime);
 		void UpdateTrackIterator(const FTimespan& InForTime);
-		void StepTrackIterator(bool bPerformFlush);
+		void StepTrackIterator();
 		bool CreateDecoder();
 		void DestroyDecoder();
 		void DecodeOneFrame();
@@ -410,6 +636,13 @@ private:
 			bool bIsSet = false;
 		};
 
+		struct FPendingPlayRange
+		{
+			FCriticalSection Lock;
+			TRange<FTimespan> NewRange;
+			bool bIsSet = false;
+		};
+
 		const FConfig& Config;
 		int32 DecoderTypeIndex;
 		FRunnableThread* Thread = nullptr;
@@ -420,13 +653,16 @@ private:
 		FOpenParam Params;
 		TSharedPtr<FSharedPlayParams, ESPMode::ThreadSafe> SharedPlayParams;
 		TSharedPtr<FElectraProtronPlayer::FImpl::FMP4TrackSampleBuffer, ESPMode::ThreadSafe> TrackSampleBuffer;
+		TSortedMap<FTimespan, FTimespan> SampleTimeToDurationMap;
 		FGetSampleDlg GetSampleDelegate;
 		FTrackIterator TrackIterator;
-		FTimespan FirstSampleEffectiveStartTime;
-		FTimespan LatestSampleEffectiveEndTime;
+		FTrackIterator FirstRangeSampleIt;
+		FTrackIterator LastRangeSampleIt;
+
 
 		FCriticalSection TimeLock;
 		FTimespan CurrentTime;
+		TRange<FTimespan> PlaybackRange;
 		float CurrentRate = 0.0f;
 		float IntendedRate = 0.0f;
 		float PlaybackDirection = 0.0f;
@@ -440,6 +676,8 @@ private:
 		volatile bool bIsDrainingAtEOS = false;
 
 		FPendingBufferChange PendingBufferChange;
+
+		FPendingPlayRange PendingPlayRangeChange;
 
 		FPendingSeek PendingSeek;
 		TOptional<FTimespan> SeekTimeToHandleTo;

@@ -8,7 +8,7 @@ namespace Electra
 	namespace UtilitiesMP4
 	{
 
-		bool FMP4Track::Prepare(FTimeFraction InMovieDurationFromMVHDBox)
+		bool FMP4Track::Prepare(FTimeFraction InFullMovieDuration, FTimeFraction InAdjustedMovieDuration)
 		{
 			if (!TrakBox.IsValid())
 			{
@@ -22,7 +22,8 @@ namespace Electra
 				return false;
 			}
 			Convs.TrackID = TkhdBox->GetTrackID();
-			Convs.DurationFromMvhdBox = InMovieDurationFromMVHDBox;
+			Convs.FullMovieDuration = InFullMovieDuration;
+			Convs.DurationFromMvhdBox = InAdjustedMovieDuration;
 			Convs.DurationFromTkhdBox.SetFromND(TkhdBox->GetDuration(), Convs.DurationFromMvhdBox.GetDenominator());
 
 			// Check for correct box hierarchy.

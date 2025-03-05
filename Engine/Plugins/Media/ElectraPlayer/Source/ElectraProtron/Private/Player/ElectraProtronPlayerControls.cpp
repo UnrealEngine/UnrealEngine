@@ -32,8 +32,8 @@ TRangeSet<float> FElectraProtronPlayer::FImpl::GetSupportedRates(EMediaRateThinn
 				auto Track = Tracks[UsableTrackArrayIndicesByType[TypeIdx][TrackSelection.SelectedTrackIndex[TypeIdx]]];
 				if (Track.IsValid() && Track->bIsKeyframeOnlyFormat)
 				{
-					TempRates.Add(TRange<float>::Inclusive(0.0f, 64.0f));
-					TempRates.Add(TRange<float>::Inclusive(-64.0f, 0.0f));
+					TempRates.Add(TRange<float>::Inclusive(0.0f, 8.0f));
+					TempRates.Add(TRange<float>::Inclusive(-8.0f, 0.0f));
 				}
 			}
 		}
@@ -108,9 +108,6 @@ void FElectraProtronPlayer::FImpl::HandleRateChanges()
 {
 	if (IntendedRate != CurrentRate)
 	{
-		VideoDecoderThread.SetRate(IntendedRate);
-		AudioDecoderThread.SetRate(IntendedRate);
-
 		// Update the general playback direction. When going into pause retain
 		// the last direction for the loader to know into which direction
 		// the operation went before pausing.
@@ -124,6 +121,10 @@ void FElectraProtronPlayer::FImpl::HandleRateChanges()
 			SharedPlayParams->PlaybackDirection = IntendedRate;
 		}
 		SharedPlayParams->DesiredPlayRate = IntendedRate;
+
+		CurrentSampleQueueInterface->SetPlaybackRate(IntendedRate);
+		VideoDecoderThread.SetRate(IntendedRate);
+		AudioDecoderThread.SetRate(IntendedRate);
 
 		CurrentRate = IntendedRate;
 	}
@@ -148,11 +149,9 @@ void FElectraProtronPlayer::FImpl::HandleSeekRequest(const FSeekRequest& InSeekR
 	UpdateTrackLoader(CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video));
 	UpdateTrackLoader(CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio));
 
-	VideoDecoderThread.SetSampleQueue(InSeekRequest.NewSampleQueue);
 	VideoDecoderThread.SetTime(InSeekRequest.NewTime, InSeekRequest.NewSequenceIndex, InSeekRequest.NewLoopIndex);
 	VideoDecoderThread.ResumeAfterSeek();
 
-	AudioDecoderThread.SetSampleQueue(InSeekRequest.NewSampleQueue);
 	AudioDecoderThread.SetTime(InSeekRequest.NewTime, InSeekRequest.NewSequenceIndex, InSeekRequest.NewLoopIndex);
 	AudioDecoderThread.ResumeAfterSeek();
 }

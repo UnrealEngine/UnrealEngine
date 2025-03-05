@@ -35,6 +35,7 @@ namespace Electra
 			{
 				FFirstSample FirstSample;
 				FLastSample LastSample;
+				FTimeFraction FullMovieDuration;
 				FTimeFraction DurationFromMvhdBox;
 				FTimeFraction DurationFromTkhdBox;
 				FTimeFraction DurationFromMdhdBox;
@@ -51,7 +52,7 @@ namespace Electra
 			{ return MakeShareable<FMP4Track>(new FMP4Track(InTrakBox)); }
 			virtual ~FMP4Track() = default;
 
-			ELECTRABASE_API bool Prepare(FTimeFraction InMovieDurationFromMVHDBox);
+			ELECTRABASE_API bool Prepare(FTimeFraction InFullMovieDuration, FTimeFraction InAdjustedMovieDuration);
 			ELECTRABASE_API FString GetLastError();
 			ELECTRABASE_API const FMP4TrackMetadataCommon& GetCommonMetadata();
 
@@ -131,7 +132,7 @@ namespace Electra
 				bool IsFirstEffective() const
 				{ return SampleNumber <= Convs.FirstSample.SyncSampleNumber; }
 				bool IsLastEffective() const
-				{ return SampleNumber+1 >= Convs.LastSample.LastSampleNumber; }
+				{ return SampleNumber >= Convs.LastSample.LastSampleNumber; }
 
 				// Creates a copy of this iterator.
 				TSharedPtr<FIterator, ESPMode::ThreadSafe> Clone()
@@ -184,6 +185,10 @@ namespace Electra
 			// Returns information about the last sample that is mapped to the 0-based timeline via `elst` box.
 			const FLastSample& GetLastSampleInfo() const
 			{ return Convs.LastSample; }
+
+			// Returns the duration of the movie as a whole, which is set from the longest track.
+			const FTimeFraction& GetFullMovieDuration() const
+			{ return Convs.FullMovieDuration; }
 
 		protected:
 			FMP4Track(const TSharedPtr<FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrakBox) : TrakBox(InTrakBox)

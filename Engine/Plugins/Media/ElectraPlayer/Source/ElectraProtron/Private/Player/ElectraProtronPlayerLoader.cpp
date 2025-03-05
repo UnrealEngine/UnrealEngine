@@ -109,7 +109,8 @@ void FElectraProtronPlayer::FImpl::FLoaderThread::CalcRangeToLoad(FSampleRange& 
 
 	// Given a track iterator, figure out the samples we need to load prior and following the iterator's current position.
 	check(InSampleIt->IsValid());
-	if (!InSampleIt->IsValid())
+	check(InTrackSampleBuffer->FirstRangeSampleIt.IsValid() && InTrackSampleBuffer->LastRangeSampleIt.IsValid());
+	if (!InSampleIt->IsValid() || !InTrackSampleBuffer->FirstRangeSampleIt.IsValid() || !InTrackSampleBuffer->LastRangeSampleIt.IsValid())
 	{
 		return;
 	}
@@ -119,15 +120,14 @@ void FElectraProtronPlayer::FImpl::FLoaderThread::CalcRangeToLoad(FSampleRange& 
 
 	int64 FwdDurNeeded = Electra::FTimeFraction(Config.DurationCacheAhead).GetAsTimebase(TrackTimescale);
 	int64 RevDurNeeded = Electra::FTimeFraction(Config.DurationCacheBehind).GetAsTimebase(TrackTimescale);
-	// See if the combined cache ahead and behind duration encompasses the entire track.
-	// This happens if the track is short (or the cache durations excessively large)
-	if (FwdDurNeeded + RevDurNeeded >= InSampleIt->GetEffectiveTrackDuration().GetNumerator())
+	// See if the combined cache ahead and behind duration encompasses the entire playback range.
+	if (FwdDurNeeded + RevDurNeeded >= InTrackSampleBuffer->LastRangeSampleIt->GetEffectiveDTS().GetNumerator() - InTrackSampleBuffer->FirstRangeSampleIt->GetEffectiveDTS().GetNumerator())
 	{
-		const uint32 NumTrackSamples = InSampleIt->GetLastSampleInfo().LastSampleNumber + 1 - InSampleIt->GetFirstSampleInfo().SyncSampleNumber;
+		const uint32 NumTrackSamples = InTrackSampleBuffer->LastRangeSampleIt->GetSampleNumber() + 1 - InTrackSampleBuffer->FirstRangeSampleIt->GetSampleNumber();
 		OutRange.NumSamplesAfter = SharedPlayParams->PlaybackDirection >= 0.0f ? NumTrackSamples * 3 / 4 : NumTrackSamples / 4;
 		OutRange.NumSamplesBefore = NumTrackSamples - OutRange.NumSamplesAfter;
-		OutRange.TimeRanges.Add(TRange<FTimespan>(FTimespan(), InSampleIt->GetEffectiveTrackDuration().GetAsTimespan()));
-		OutRange.SampleRanges.Add(TRange<uint32>(InSampleIt->GetFirstSampleInfo().SyncSampleNumber, InSampleIt->GetLastSampleInfo().LastSampleNumber + 1));
+		OutRange.TimeRanges.Add(InTrackSampleBuffer->CurrentPlaybackRange);
+		OutRange.SampleRanges.Add(TRange<uint32>(InTrackSampleBuffer->FirstRangeSampleIt->GetSampleNumber(), InTrackSampleBuffer->LastRangeSampleIt->GetSampleNumber() + 1));
 		return;
 	}
 
@@ -145,11 +145,11 @@ void FElectraProtronPlayer::FImpl::FLoaderThread::CalcRangeToLoad(FSampleRange& 
 		const int64 dur = FwdTkIt->GetDuration().GetNumerator();
 		DurHandled += dur;
 		++OutRange.NumSamplesAfter;
-		if (!FwdTkIt->NextEffective())
+		if (!FwdTkIt->NextEffective() || FwdTkIt->GetSampleNumber() >= InTrackSampleBuffer->LastRangeSampleIt->GetSampleNumber())
 		{
 			OutRange.TimeRanges.Add(TRange<FTimespan>(Electra::FTimeFraction(StartDTS, TrackTimescale).GetAsTimespan(), Electra::FTimeFraction(FwdTkIt->GetEffectiveDTS().GetNumerator() + dur, TrackTimescale).GetAsTimespan()));
 			OutRange.SampleRanges.Add(TRange<uint32>(StartSampleNum, FwdTkIt->GetSampleNumber()+1));
-			FwdTkIt = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator(FwdTkIt->GetFirstSampleInfo().SyncSampleNumber);
+			FwdTkIt = InTrackSampleBuffer->FirstRangeSampleIt->Clone();
 			StartDTS = FwdTkIt->GetEffectiveDTS().GetNumerator();
 			StartSampleNum = FwdTkIt->GetSampleNumber();
 		}
@@ -166,7 +166,7 @@ void FElectraProtronPlayer::FImpl::FLoaderThread::CalcRangeToLoad(FSampleRange& 
 	bool bHaveEnough = DurHandled >= RevDurNeeded;
 	while(!bHaveEnough)
 	{
-		if (!RevTkIt->PrevEffective())
+		if (RevTkIt->GetSampleNumber() <= InTrackSampleBuffer->FirstRangeSampleIt->GetSampleNumber() || !RevTkIt->PrevEffective())
 		{
 			TRange<uint32> SmpRng(RevTkIt->GetSampleNumber(), EndSampleNum);
 			if (!SmpRng.IsEmpty())
@@ -177,7 +177,7 @@ void FElectraProtronPlayer::FImpl::FLoaderThread::CalcRangeToLoad(FSampleRange& 
 				OutRange.TimeRanges.Add(TRange<FTimespan>(ts, te));
 				OutRange.SampleRanges.Add(SmpRng);
 			}
-			RevTkIt = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator(RevTkIt->GetLastSampleInfo().LastSampleNumber);
+			RevTkIt = InTrackSampleBuffer->LastRangeSampleIt->Clone();
 			EndDTS = RevTkIt->GetEffectiveDTS().GetNumerator() + RevTkIt->GetDuration().GetNumerator();
 			EndSampleNum = RevTkIt->GetSampleNumber() + 1;
 		}
@@ -247,11 +247,51 @@ TRangeSet<FTimespan> FElectraProtronPlayer::FImpl::FLoaderThread::GetTimeRangesT
 	return TimeRangesToLoad;
 }
 
+void FElectraProtronPlayer::FImpl::FLoaderThread::SetPlaybackRange(TRange<FTimespan> InRange)
+{
+	TimeRangeLock.Lock();
+	PlaybackRange = MoveTemp(InRange);
+	TimeRangeLock.Unlock();
+}
+
 void FElectraProtronPlayer::FImpl::FLoaderThread::RequestLoad(FMP4TrackSampleBufferPtr InTrackSampleBuffer, FTimespan InTime)
 {
 	if (!Reader.IsValid() || !InTrackSampleBuffer.IsValid())
 	{
 		return;
+	}
+
+	// Did the playback range change?
+	TimeRangeLock.Lock();
+	TRange<FTimespan> RangeNow(PlaybackRange);
+	TimeRangeLock.Unlock();
+	if (RangeNow != InTrackSampleBuffer->CurrentPlaybackRange)
+	{
+		InTrackSampleBuffer->CurrentPlaybackRange = RangeNow;
+		// Locate the first and last sample numbers for the range
+		FTrackIterator RangeIt = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(Electra::FTimeValue().SetFromTimespan(RangeNow.GetLowerBoundValue()), Electra::FTimeValue::GetZero());
+		if (!RangeIt.IsValid())
+		{
+			LastErrorMessage = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
+			UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+			return;
+		}
+		InTrackSampleBuffer->FirstRangeSampleIt = RangeIt->Clone();
+
+		// Move forward until we reach the end or both the effective DTS *and* PTS are greater or equal than the end of the range.
+		// We need to look at both DTS and PTS because the effective PTS can be smaller than the effective DTS due to composition time offsets.
+		while(!RangeIt->IsLastEffective())
+		{
+			if (RangeIt->GetEffectiveDTS().GetAsTimespan() >= RangeNow.GetUpperBoundValue() && RangeIt->GetEffectivePTS().GetAsTimespan() >= RangeNow.GetUpperBoundValue())
+			{
+				// We want the last iterator to represent the last sample included in the playback range,
+				// so we need to step one back here as we are currently outside the range.
+				RangeIt->PrevEffective();
+				break;
+			}
+			RangeIt->NextEffective();
+		}
+		InTrackSampleBuffer->LastRangeSampleIt = MoveTemp(RangeIt);
 	}
 
 	FTrackIterator TkIt =
@@ -364,9 +404,9 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 			{
 				FwdTkItTC->Next();
 			}
-			if (!FwdTkIt->NextEffective())
+			if (FwdTkIt->GetSampleNumber() >= InTrackSampleBuffer->LastRangeSampleIt->GetSampleNumber() || !FwdTkIt->NextEffective())
 			{
-				FwdTkIt = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator(FwdTkIt->GetFirstSampleInfo().SyncSampleNumber);
+				FwdTkIt = InTrackSampleBuffer->FirstRangeSampleIt->Clone();
 				FwdTkItTC.Reset();
 				if (auto TimecodeTrack = InTrackSampleBuffer->TrackAndCodecInfo->ReferencedTimecodeTrack.Pin())
 				{
@@ -382,13 +422,13 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 			{
 				RevTkItTC->Prev();
 			}
-			if (!RevTkIt->PrevEffective())
+			if (RevTkIt->GetSampleNumber() <= InTrackSampleBuffer->FirstRangeSampleIt->GetSampleNumber() || !RevTkIt->PrevEffective())
 			{
-				RevTkIt = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator(RevTkIt->GetLastSampleInfo().LastSampleNumber);
+				RevTkIt = InTrackSampleBuffer->LastRangeSampleIt->Clone();
 				RevTkItTC.Reset();
 				if (auto TimecodeTrack = InTrackSampleBuffer->TrackAndCodecInfo->ReferencedTimecodeTrack.Pin())
 				{
-					RevTkItTC = TimecodeTrack->MP4Track->CreateIterator(FwdTkIt->GetSampleNumber());
+					RevTkItTC = TimecodeTrack->MP4Track->CreateIterator(RevTkIt->GetSampleNumber());
 				}
 			}
 

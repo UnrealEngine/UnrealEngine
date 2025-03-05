@@ -12,6 +12,7 @@
 #include "IMediaPlayer.h"
 #include "IMediaTracks.h"
 #include "IMediaView.h"
+#include "IMediaSamples.h"
 #include "IMediaEventSink.h"
 #include "Misc/Timespan.h"
 #include "Misc/Timecode.h"
@@ -29,6 +30,7 @@ class FElectraProtronPlayer : public TSharedFromThis<FElectraProtronPlayer, ESPM
 	, protected IMediaControls
 	, protected IMediaTracks
 	, protected IMediaView
+	, protected IMediaSamples
 {
 public:
 
@@ -60,15 +62,12 @@ public:
 	bool Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& InArchive, const FString& InOriginalUrl, const IMediaOptions* InOptions) override;
 	bool Open(const FString& InUrl, const IMediaOptions* InOptions, const FMediaPlayerOptions* InPlayerOptions) override;
 	FVariant GetMediaInfo(FName InInfoName) const override;
-	bool GetPlayerFeatureFlag(EFeatureFlag /*flag*/) const override;
-
+	bool GetPlayerFeatureFlag(EFeatureFlag InWhichFeature) const override;
 	void TickFetch(FTimespan InDeltaTime, FTimespan InTimecode) override;
 	void TickInput(FTimespan InDeltaTime, FTimespan InTimecode) override;
 
 protected:
-
 	//~ IMediaControls interface
-
 	bool CanControl(EMediaControl InControl) const override;
 	FTimespan GetDuration() const override;
 	float GetRate() const override;
@@ -82,12 +81,11 @@ protected:
 	bool Seek(const FTimespan& InNewTime, const FMediaSeekParams& InAdditionalParams) override;
 	bool SetLooping(bool bInLooping) override;
 	bool SetRate(float InRate) override;
-	bool SetNativeVolume(float InVolume) override;
+	TRange<FTimespan> GetPlaybackTimeRange(EMediaTimeRangeType InRangeToGet) const override;
+	bool SetPlaybackTimeRange(const TRange<FTimespan>& InTimeRange) override;
 
-protected:
 
 	//~ IMediaTracks interface
-
 	bool GetAudioTrackFormat(int32 InTrackIndex, int32 InFormatIndex, FMediaAudioTrackFormat& OutFormat) const override;
 	int32 GetNumTracks(EMediaTrackType InTrackType) const override;
 	int32 GetNumTrackFormats(EMediaTrackType InTrackType, int32 InTrackIndex) const override;
@@ -100,15 +98,32 @@ protected:
 	bool SelectTrack(EMediaTrackType InTrackType, int32 InTrackIndex) override;
 	bool SetTrackFormat(EMediaTrackType InTrackType, int32 InTrackIndex, int32 InFormatIndex) override;
 
-protected:
-
 	//~ IMediaCache interface
 	bool QueryCacheState(EMediaCacheState InState, TRangeSet<FTimespan>& OutTimeRanges) const override;
 	int32 GetSampleCount(EMediaCacheState InState) const override;
 
+	//~ IMediaSamples interface
+	EFetchBestSampleResult FetchBestVideoSampleForTimeRange(const TRange<FMediaTimeStamp>& InTimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample, bool bInReverse, bool bInConsistentResult) override;
+	bool FetchAudio(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe>& OutSample) override;
+	bool FetchCaption(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample) override;
+	bool FetchMetadata(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaBinarySample, ESPMode::ThreadSafe>& OutSample) override;
+	bool FetchSubtitle(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample) override;
+	void FlushSamples() override;
+	void SetMinExpectedNextSequenceIndex(TOptional<int32> InNextSequenceIndex) override;
+	bool PeekVideoSampleTime(FMediaTimeStamp& OutTimeStamp) override;
+	bool CanReceiveVideoSamples(uint32 InNum) const override;
+	bool CanReceiveAudioSamples(uint32 InNum) const override;
+	bool CanReceiveSubtitleSamples(uint32 InNum) const override;
+	bool CanReceiveCaptionSamples(uint32 InNum) const override;
+	bool CanReceiveMetadataSamples(uint32 InNum) const override;
+	int32 NumAudioSamples() const override;
+	int32 NumCaptionSamples() const override;
+	int32 NumMetadataSamples() const override;
+	int32 NumSubtitleSamples() const override;
+	int32 NumVideoSamples() const override;
+
 private:
 	class FImpl;
-
 
 	TSharedPtr<FImpl, ESPMode::ThreadSafe> GetCurrentPlayer() const
 	{
@@ -127,6 +142,7 @@ private:
 
 
 	TSharedPtr<FImpl, ESPMode::ThreadSafe> CurrentPlayer;
+	TOptional<TRange<FTimespan>> CurrentPlaybackRange;
 	int32 CurrentSequenceIndex = 0;
 	EInternalState CurrentInternalState = EInternalState::Closed;
 
@@ -135,9 +151,6 @@ private:
 	FString LastError;
 	FString CurrentURL;
 
-	FCriticalSection SampleQueueLock;
-	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> EmptySampleQueue;
-	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> CurrentSampleQueue;
 	TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> CurrentTexturePool;
 	TSharedPtr<FElectraAudioSamplePool, ESPMode::ThreadSafe> CurrentAudioSamplePool;
 

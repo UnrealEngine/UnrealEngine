@@ -28,6 +28,11 @@ FElectraProtronPlayer::FImpl::FImpl()
 
 	// Create the track-by-type array upfront in case queries to tracks are made before opening a source.
 	UsableTrackArrayIndicesByType.SetNum(UE_ARRAY_COUNT(kCodecTrackIndexMap));
+
+	// Create the sample queue interface.
+	const int32 kVideoFramesToCacheAhead = 8;
+	const int32 kVideoFramesToCacheBehind = 8;
+	CurrentSampleQueueInterface = MakeShared<FSampleQueueInterface, ESPMode::ThreadSafe>(kVideoFramesToCacheAhead, kVideoFramesToCacheBehind);
 }
 
 FElectraProtronPlayer::FImpl::~FImpl()
@@ -47,6 +52,7 @@ void FElectraProtronPlayer::FImpl::Open(const FOpenParam& InParam, FElectraProtr
 {
 	FWorkerThreadMessage Msg;
 	FWorkerThreadMessage::FParamOpen open { InParam };
+	open.Param.SampleQueueInterface = CurrentSampleQueueInterface;
 	Msg.Param.Emplace<FWorkerThreadMessage::FParamOpen>(MoveTemp(open));
 	Msg.Self = AsShared();
 	Msg.Type = FWorkerThreadMessage::EType::Open;
@@ -140,6 +146,13 @@ uint32 FElectraProtronPlayer::FImpl::Run()
 					// Start loader threads when opening was successful.
 					if (LastErrorMessage.IsEmpty())
 					{
+						// Set the duration of the movie on the sample queue for looping/wrapping purposes.
+						CurrentSampleQueueInterface->SetMovieDuration(Duration);
+						// If there an initial playback range set then apply it, otherwise set the entire movie.
+						SetPlaybackTimeRange(open.Param.InitialPlaybackRange.Get(TRange<FTimespan>::Empty()));
+						// By default we start at the beginning of the playback range.
+						CurrentPlayPosTime = CurrentPlaybackRange.GetLowerBoundValue();
+
 						VideoLoaderThread.StartThread(open.Param.Filename, SharedPlayParams);
 						AudioLoaderThread.StartThread(open.Param.Filename, SharedPlayParams);
 
@@ -274,6 +287,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 	int32 NumTimecodeTracks = 0;
 	int64 LongestTrackDuration = -1;
 	int64 LongestSupportedTrackDuration = -1;
+	int64 ShortestSupportedTrackDuration = TNumericLimits<int64>::Max();
 	for(int32 i=0; i<AllTracks.Num(); ++i)
 	{
 		Tracks[i] = MakeShared<FTrackInfo>();
@@ -385,6 +399,8 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 
 				// Take note of the supported track with the longest duration.
 				LongestSupportedTrackDuration = LongestSupportedTrackDuration < Tkhd->GetDuration() ? Tkhd->GetDuration() : LongestSupportedTrackDuration;
+				// Likewise for the shortest.
+				ShortestSupportedTrackDuration = ShortestSupportedTrackDuration > Tkhd->GetDuration() ? Tkhd->GetDuration() : ShortestSupportedTrackDuration;
 			}
 			else
 			{
@@ -395,6 +411,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 
 	// Check that the duration given in the `mvhd` box is not larger than the longest track is.
 	int64 MvhdDur = MovieDuration.GetNumerator();
+
 	if (MvhdDur > LongestTrackDuration)
 	{
 		UE_LOG(LogElectraProtron, Warning, TEXT("Movie duration in `mvhd` box (%lld) is larger than the longest track (%lld) in the file, adjusting movie duration down."), (long long int)MvhdDur, (long long int)LongestTrackDuration);
@@ -402,6 +419,9 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		Duration = MovieDuration.GetAsTimebase(ETimespan::TicksPerSecond);
 		MvhdDur = LongestTrackDuration;
 	}
+	Electra::FTimeFraction EntireMovieDuration(MovieDuration);
+
+#if 0
 	// Check that the movie duration is not larger than the longest supported track.
 	if (LongestSupportedTrackDuration > 0 && MvhdDur > LongestSupportedTrackDuration)
 	{
@@ -409,7 +429,15 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		MovieDuration.SetFromND(LongestSupportedTrackDuration, MovieDuration.GetDenominator());
 		Duration = MovieDuration.GetAsTimebase(ETimespan::TicksPerSecond);
 	}
-
+#else
+	// Check that the movie duration is not larger than the longest supported track.
+	if (ShortestSupportedTrackDuration < TNumericLimits<int64>::Max() && MvhdDur > ShortestSupportedTrackDuration)
+	{
+		UE_LOG(LogElectraProtron, Warning, TEXT("Movie duration in `mvhd` box (%lld) is larger than the shortest supported track (%lld) in the file, adjusting movie duration down."), (long long int)MvhdDur, (long long int)ShortestSupportedTrackDuration);
+		MovieDuration.SetFromND(ShortestSupportedTrackDuration, MovieDuration.GetDenominator());
+		Duration = MovieDuration.GetAsTimebase(ETimespan::TicksPerSecond);
+	}
+#endif
 
 	// If there are timecode tracks, find which tracks references them.
 	// If there are none, then - if there is only a single timecode track - we apply it to all other tracks.
@@ -571,7 +599,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			continue;
 		}
 		Tracks[i]->MP4Track = Electra::UtilitiesMP4::FMP4Track::Create(Tracks[i]->TrackBox);
-		if (!Tracks[i]->MP4Track->Prepare(MovieDuration))
+		if (!Tracks[i]->MP4Track->Prepare(EntireMovieDuration, MovieDuration))
 		{
 			LastErrorMessage = Tracks[i]->MP4Track->GetLastError();
 			check(!LastErrorMessage.IsEmpty());
@@ -1203,6 +1231,18 @@ bool FElectraProtronPlayer::FImpl::QueryCacheState(EMediaCacheState InState, TRa
 			return true;
 		}
 	}
+	else if (InState == EMediaCacheState::Loaded)
+	{
+		if (TrackSelection.SelectedTrackIndex[CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video)] >= 0)
+		{
+			TSharedPtr<FSampleQueueInterface, ESPMode::ThreadSafe> sqi(GetCurrentSampleQueueInterface());
+			if (sqi.IsValid())
+			{
+				sqi->GetVideoCache().QueryCacheState(OutTimeRanges);
+				return true;
+			}
+		}
+	}
 	return false;
 }
 
@@ -1251,17 +1291,59 @@ bool FElectraProtronPlayer::FImpl::IsLooping()
 	return SharedPlayParams->bShouldLoop;
 }
 
-bool FElectraProtronPlayer::FImpl::Seek(const FTimespan& InTime, const TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>& InNewSampleQueue, int32 InNewSequenceIndex, const TOptional<int32>& InNewLoopIndex)
+void FElectraProtronPlayer::FImpl::Seek(const FTimespan& InTime, int32 InNewSequenceIndex, const TOptional<int32>& InNewLoopIndex)
 {
 	FSeekRequest sr;
-	sr.NewSampleQueue = InNewSampleQueue;
 	sr.NewTime = InTime;
 	sr.NewSequenceIndex = InNewSequenceIndex;
 	sr.NewLoopIndex = InNewLoopIndex;
+	if (CurrentSampleQueueInterface.IsValid())
+	{
+		CurrentSampleQueueInterface->SeekIssuedTo(InTime, TOptional<int32>(InNewSequenceIndex));
+	}
 	SeekRequestLock.Lock();
 	PendingSeekRequest = MoveTemp(sr);
 	SeekRequestLock.Unlock();
 	WorkMessageSignal.Signal();
+}
+
+TRange<FTimespan> FElectraProtronPlayer::FImpl::GetPlaybackTimeRange(EMediaTimeRangeType InRangeToGet)
+{
+	return InRangeToGet == EMediaTimeRangeType::Absolute ? TRange<FTimespan>(FTimespan(0), GetDuration()) : CurrentPlaybackRange;
+}
+
+bool FElectraProtronPlayer::FImpl::SetPlaybackTimeRange(const TRange<FTimespan>& InTimeRange)
+{
+	// For proper validation we need to have the content duration.
+	if (Duration <= FTimespan::Zero() || InTimeRange.IsDegenerate() || !InTimeRange.HasLowerBound() || !InTimeRange.HasUpperBound() || InTimeRange.GetLowerBoundValue() > InTimeRange.GetUpperBoundValue())
+	{
+		return false;
+	}
+	// If we get an empty range we instead set the range to be the entire movie.
+	if (InTimeRange.IsEmpty())
+	{
+		CurrentPlaybackRange = TRange<FTimespan>(FTimespan(0), GetDuration());
+	}
+	else
+	{
+		TRange<FTimespan> r(InTimeRange);
+		if (r.GetLowerBoundValue() < FTimespan::Zero())
+		{
+			UE_LOG(LogElectraProtron, Warning, TEXT("Clamping start of playback range to zero as it was set negative."));
+			r.SetLowerBoundValue(FTimespan::Zero());
+		}
+		if (r.GetUpperBoundValue() > Duration)
+		{
+			UE_LOG(LogElectraProtron, Warning, TEXT("Clamping end of playback range to movie duration as it was set larger."));
+			r.SetUpperBoundValue(Duration);
+		}
+		CurrentPlaybackRange = MoveTemp(r);
+	}
+	CurrentSampleQueueInterface->SetPlaybackRange(CurrentPlaybackRange);
+	VideoLoaderThread.SetPlaybackRange(CurrentPlaybackRange);
+	AudioLoaderThread.SetPlaybackRange(CurrentPlaybackRange);
+	VideoDecoderThread.SetPlaybackRange(CurrentPlaybackRange);
+	AudioDecoderThread.SetPlaybackRange(CurrentPlaybackRange);
 	return true;
 }
 
@@ -1291,24 +1373,34 @@ void FElectraProtronPlayer::FImpl::TickInput(FTimespan InDeltaTime, FTimespan In
 		}
 	}
 
-	double Rate = CurrentRate;
-	if (Rate != 0.0)
+	auto sqi = GetCurrentSampleQueueInterface();
+	if (sqi.IsValid())
 	{
-		FTimespan ScaledDeltaTime = InDeltaTime * Rate;
-		FTimespan NewPos = CurrentPlayPosTime + ScaledDeltaTime;
-		if (NewPos < FTimespan::Zero())
+		FMediaTimeStamp ts = sqi->GetLastHandedOutTimestamp();
+		const bool bIsVideoActive = TrackSelection.ActiveTrackIndex[CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video)] != -1;
+		const bool bIsAudioActive = TrackSelection.ActiveTrackIndex[CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio)] != -1;
+		if (ts.IsValid())
 		{
-			NewPos = IsLooping() ? Duration - (NewPos % Duration) : FTimespan::Zero();
+			FTimespan NewPos = ts.GetTime();
+			if (bIsVideoActive)
+			{
+				VideoDecoderThread.SetEstimatedPlaybackTime(NewPos);
+				CurrentPlayPosTime = NewPos;
+			}
+			if (!bIsAudioActive)
+			{
+				AudioDecoderThread.SetEstimatedPlaybackTime(NewPos);
+			}
 		}
-		else if (NewPos > Duration)
+		else if (bIsAudioActive)
 		{
-			NewPos = IsLooping() ? NewPos % Duration : Duration;
+			FTimespan NewPos = AudioDecoderThread.GetEstimatedPlaybackTime();
+			VideoDecoderThread.SetEstimatedPlaybackTime(NewPos);
+			CurrentPlayPosTime = NewPos;
 		}
-		VideoDecoderThread.SetEstimatedPlaybackTime(NewPos);
-		AudioDecoderThread.SetEstimatedPlaybackTime(NewPos);
-		CurrentPlayPosTime = NewPos;
 	}
 }
+
 
 void FElectraProtronPlayer::FImpl::UpdateTrackLoader(int32 InCodecTypeIndex)
 {
@@ -1338,4 +1430,101 @@ void FElectraProtronPlayer::FImpl::UpdateTrackLoader(int32 InCodecTypeIndex)
 			}
 		}
 	}
+}
+
+
+
+IMediaSamples::EFetchBestSampleResult FElectraProtronPlayer::FImpl::FetchBestVideoSampleForTimeRange(const TRange<FMediaTimeStamp>& InTimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample, bool bInReverse, bool bInConsistentResult)
+{
+	TSharedPtr<FSampleQueueInterface, ESPMode::ThreadSafe> sqi(GetCurrentSampleQueueInterface());
+	if (sqi.IsValid())
+	{
+		FProtronVideoCache::EGetResult gr = sqi->GetVideoCache().GetFrame(OutSample, InTimeRange, IsLooping(), bInReverse, bInConsistentResult);
+		if (gr == FProtronVideoCache::EGetResult::Hit)
+		{
+			sqi->UpdateNextExpectedTimestamp(OutSample, bInReverse, IsLooping());
+			sqi->UpdateLastHandedOutTimestamp(OutSample);
+			return IMediaSamples::EFetchBestSampleResult::Ok;
+		}
+		else if (gr == FProtronVideoCache::EGetResult::PurgedEmpty)
+		{
+			sqi->ResetCurrentTimestamps();
+			return IMediaSamples::EFetchBestSampleResult::PurgedToEmpty;
+		}
+	}
+	return IMediaSamples::EFetchBestSampleResult::NoSample;
+}
+bool FElectraProtronPlayer::FImpl::FetchAudio(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe>& OutSample)
+{
+	TSharedPtr<FSampleQueueInterface, ESPMode::ThreadSafe> sqi(GetCurrentSampleQueueInterface());
+	return sqi.IsValid() ? sqi->GetCurrentSampleQueue()->FetchAudio(InTimeRange, OutSample) : false;
+}
+bool FElectraProtronPlayer::FImpl::FetchCaption(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample)
+{
+	return false;
+}
+bool FElectraProtronPlayer::FImpl::FetchMetadata(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaBinarySample, ESPMode::ThreadSafe>& OutSample)
+{
+	return false;
+}
+bool FElectraProtronPlayer::FImpl::FetchSubtitle(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample)
+{
+	return false;
+}
+void FElectraProtronPlayer::FImpl::FlushSamples()
+{
+}
+void FElectraProtronPlayer::FImpl::SetMinExpectedNextSequenceIndex(TOptional<int32> InNextSequenceIndex)
+{
+	TSharedPtr<FSampleQueueInterface, ESPMode::ThreadSafe> sqi(GetCurrentSampleQueueInterface());
+	if (sqi.IsValid())
+	{
+		sqi->GetCurrentSampleQueue()->SetMinExpectedNextSequenceIndex(InNextSequenceIndex);
+	}
+}
+bool FElectraProtronPlayer::FImpl::PeekVideoSampleTime(FMediaTimeStamp& OutTimeStamp)
+{
+	TSharedPtr<FSampleQueueInterface, ESPMode::ThreadSafe> sqi(GetCurrentSampleQueueInterface());
+	return sqi.IsValid() ? sqi->PeekVideoSampleTime(OutTimeStamp) : false;
+}
+bool FElectraProtronPlayer::FImpl::CanReceiveVideoSamples(uint32 InNum) const
+{
+	return true;
+}
+bool FElectraProtronPlayer::FImpl::CanReceiveAudioSamples(uint32 InNum) const
+{
+	TSharedPtr<FSampleQueueInterface, ESPMode::ThreadSafe> sqi(GetCurrentSampleQueueInterface());
+	return sqi.IsValid() ? sqi->CanEnqueueAudioSample() : true;
+}
+bool FElectraProtronPlayer::FImpl::CanReceiveSubtitleSamples(uint32 InNum) const
+{
+	return true;
+}
+bool FElectraProtronPlayer::FImpl::CanReceiveCaptionSamples(uint32 InNum) const
+{
+	return true;
+}
+bool FElectraProtronPlayer::FImpl::CanReceiveMetadataSamples(uint32 InNum) const
+{
+	return true;
+}
+int32 FElectraProtronPlayer::FImpl::NumAudioSamples() const
+{
+	return 0;
+}
+int32 FElectraProtronPlayer::FImpl::NumCaptionSamples() const
+{
+	return 0;
+}
+int32 FElectraProtronPlayer::FImpl::NumMetadataSamples() const
+{
+	return 0;
+}
+int32 FElectraProtronPlayer::FImpl::NumSubtitleSamples() const
+{
+	return 0;
+}
+int32 FElectraProtronPlayer::FImpl::NumVideoSamples() const
+{
+	return 0;
 }

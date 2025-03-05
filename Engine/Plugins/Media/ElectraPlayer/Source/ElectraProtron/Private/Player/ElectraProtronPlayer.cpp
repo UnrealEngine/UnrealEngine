@@ -14,8 +14,6 @@
 FElectraProtronPlayer::FElectraProtronPlayer(IMediaEventSink& InEventSink)
 	: EventSink(InEventSink)
 {
-	EmptySampleQueue = MakeShared<FMediaSamples, ESPMode::ThreadSafe>();
-
 	CurrentState = EMediaState::Closed;
 	CurrentStatus = EMediaStatus::None;
 }
@@ -33,9 +31,6 @@ void FElectraProtronPlayer::Close()
 	CurrentStatus = EMediaStatus::None;
 	CurrentURL.Empty();
 	CurrentInternalState = EInternalState::Closed;
-	SampleQueueLock.Lock();
-	CurrentSampleQueue.Reset();
-	SampleQueueLock.Unlock();
 	if (ToClose.IsValid())
 	{
 		ToClose->Close(FImpl::FCompletionDelegate());
@@ -64,12 +59,7 @@ FGuid FElectraProtronPlayer::GetPlayerPluginGUID() const
 
 IMediaSamples& FElectraProtronPlayer::GetSamples()
 {
-	FScopeLock lock(&SampleQueueLock);
-	if (CurrentSampleQueue.IsValid())
-	{
-		return *CurrentSampleQueue;
-	}
-	return *EmptySampleQueue;
+	return *this;
 }
 
 IMediaTracks& FElectraProtronPlayer::GetTracks()
@@ -118,16 +108,12 @@ bool FElectraProtronPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 	CurrentTexturePool = MakeShareable(new FElectraTextureSamplePool);
 	CurrentAudioSamplePool = MakeShareable(new FElectraAudioSamplePool);
 
-	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> NewSampleQueue = MakeShared<FMediaSamples, ESPMode::ThreadSafe>();
-	SampleQueueLock.Lock();
-	CurrentSampleQueue = NewSampleQueue;
-	SampleQueueLock.Unlock();
 	EventSink.ReceiveMediaEvent(EMediaEvent::MediaConnecting);
 	FImpl::FOpenParam op;
 	op.Filename = Filename;
-	op.SampleQueue = NewSampleQueue;
 	op.TexturePool = CurrentTexturePool;
 	op.AudioSamplePool = CurrentAudioSamplePool;
+	op.InitialPlaybackRange = CurrentPlaybackRange;
 	CurrentPlayer->Open(op, FImpl::FCompletionDelegate::CreateSPLambda(AsShared(), [this](FImpl::ImplPointer InImpl)
 	{
 		if (InImpl == CurrentPlayer)
@@ -163,21 +149,9 @@ bool FElectraProtronPlayer::GetPlayerFeatureFlag(EFeatureFlag InWhichFeature) co
 	switch(InWhichFeature)
 	{
 		case EFeatureFlag::AllowShutdownOnClose:
-		{
-			return true;
-		}
 		case EFeatureFlag::UsePlaybackTimingV2:
-		{
-			return true;
-		}
 		case EFeatureFlag::PlayerUsesInternalFlushOnSeek:
-		{
-			return true;
-		}
 		case EFeatureFlag::IsTrackSwitchSeamless:
-		{
-			return true;
-		}
 		case EFeatureFlag::PlayerSelectsDefaultTracks:
 		{
 			return true;
@@ -310,6 +284,10 @@ bool FElectraProtronPlayer::CanControl(EMediaControl InControl) const
 	{
 		return CurrentState == EMediaState::Playing || CurrentState == EMediaState::Paused || CurrentState == EMediaState::Stopped;
 	}
+	else if (InControl == EMediaControl::PlaybackRange)
+	{
+		return true;
+	}
 	return false;
 }
 
@@ -355,36 +333,21 @@ bool FElectraProtronPlayer::IsLooping() const
 
 bool FElectraProtronPlayer::Seek(const FTimespan& InTime, const FMediaSeekParams& InAdditionalParams)
 {
-	// Create a new sample queue into which the new decoded samples will be added.
-	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> SampleQueue = MakeShared<FMediaSamples, ESPMode::ThreadSafe>();
-	SampleQueueLock.Lock();
-	Swap(CurrentSampleQueue, SampleQueue);
-	SampleQueueLock.Unlock();
-
 	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
 	if (!Player.IsValid())
 	{
 		return false;
 	}
 	check(InAdditionalParams.NewSequenceIndex.IsSet());
-	int32 SequenceIndexNow = CurrentSequenceIndex;
 	CurrentSequenceIndex = InAdditionalParams.NewSequenceIndex.GetValue();
-	CurrentSampleQueue->SetMinExpectedNextSequenceIndex(InAdditionalParams.NewSequenceIndex);
 	TOptional<int32> NewLoopIndex = 0;
-	bool bOk = Player->Seek(InTime, CurrentSampleQueue, CurrentSequenceIndex, NewLoopIndex);
-	if (bOk)
-	{
-		// Send a seek complete event even if that is not really true and the seek is in progress or
-		// has not even started. This is mostly to satisfy code that cannot handle async seeking or
-		// seeks that override an ongoing seek (so the number of completed seeks will not match the
-		// number of issued seeks).
-		EventSink.ReceiveMediaEvent(EMediaEvent::SeekCompleted);
-	}
-	else
-	{
-		CurrentSequenceIndex = SequenceIndexNow;
-	}
-	return bOk;
+	Player->Seek(InTime, CurrentSequenceIndex, NewLoopIndex);
+	// Send a seek complete event even if that is not really true and the seek is in progress or
+	// has not even started. This is mostly to satisfy code that cannot handle async seeking or
+	// seeks that override an ongoing seek (so the number of completed seeks will not match the
+	// number of issued seeks).
+	EventSink.ReceiveMediaEvent(EMediaEvent::SeekCompleted);
+	return true;
 }
 
 bool FElectraProtronPlayer::SetLooping(bool bInLooping)
@@ -399,9 +362,17 @@ bool FElectraProtronPlayer::SetRate(float InRate)
 	return Player.IsValid() ? Player->SetRate(InRate) : false;
 }
 
-bool FElectraProtronPlayer::SetNativeVolume(float Volume)
+TRange<FTimespan> FElectraProtronPlayer::GetPlaybackTimeRange(EMediaTimeRangeType InRangeToGet) const
 {
-	return false;
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->GetPlaybackTimeRange(InRangeToGet) : (InRangeToGet == EMediaTimeRangeType::Current && CurrentPlaybackRange.IsSet()) ? CurrentPlaybackRange.GetValue() :TRange<FTimespan>(FTimespan(0), GetDuration());
+}
+
+bool FElectraProtronPlayer::SetPlaybackTimeRange(const TRange<FTimespan>& InTimeRange)
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	CurrentPlaybackRange = InTimeRange;
+	return Player.IsValid() ? Player->SetPlaybackTimeRange(InTimeRange) : false;
 }
 
 int32 FElectraProtronPlayer::GetNumTracks(EMediaTrackType InTrackType) const
@@ -480,4 +451,103 @@ int32 FElectraProtronPlayer::GetSampleCount(EMediaCacheState InState) const
 {
 	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
 	return Player.IsValid() ? Player->GetSampleCount(InState) : 0;
+}
+
+
+
+IMediaSamples::EFetchBestSampleResult FElectraProtronPlayer::FetchBestVideoSampleForTimeRange(const TRange<FMediaTimeStamp>& InTimeRange, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& OutSample, bool bInReverse, bool bInConsistentResult)
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->FetchBestVideoSampleForTimeRange(InTimeRange, OutSample, bInReverse, bInConsistentResult) : IMediaSamples::EFetchBestSampleResult::NoSample;
+}
+bool FElectraProtronPlayer::FetchAudio(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe>& OutSample)
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->FetchAudio(InTimeRange, OutSample) : false;
+}
+bool FElectraProtronPlayer::FetchCaption(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample)
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->FetchCaption(InTimeRange, OutSample) : false;
+}
+bool FElectraProtronPlayer::FetchMetadata(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaBinarySample, ESPMode::ThreadSafe>& OutSample)
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->FetchMetadata(InTimeRange, OutSample) : false;
+}
+bool FElectraProtronPlayer::FetchSubtitle(TRange<FMediaTimeStamp> InTimeRange, TSharedPtr<IMediaOverlaySample, ESPMode::ThreadSafe>& OutSample)
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->FetchSubtitle(InTimeRange, OutSample) : false;
+}
+void FElectraProtronPlayer::FlushSamples()
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	if (Player.IsValid())
+	{
+		Player->FlushSamples();
+	}
+}
+void FElectraProtronPlayer::SetMinExpectedNextSequenceIndex(TOptional<int32> InNextSequenceIndex)
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	if (Player.IsValid())
+	{
+		Player->SetMinExpectedNextSequenceIndex(InNextSequenceIndex);
+	}
+}
+bool FElectraProtronPlayer::PeekVideoSampleTime(FMediaTimeStamp& OutTimeStamp)
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->PeekVideoSampleTime(OutTimeStamp) : false;
+}
+bool FElectraProtronPlayer::CanReceiveVideoSamples(uint32 Num) const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->CanReceiveVideoSamples(Num) : false;
+}
+bool FElectraProtronPlayer::CanReceiveAudioSamples(uint32 Num) const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->CanReceiveAudioSamples(Num) : false;
+}
+bool FElectraProtronPlayer::CanReceiveSubtitleSamples(uint32 Num) const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->CanReceiveSubtitleSamples(Num) : false;
+}
+bool FElectraProtronPlayer::CanReceiveCaptionSamples(uint32 Num) const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->CanReceiveCaptionSamples(Num) : false;
+}
+bool FElectraProtronPlayer::CanReceiveMetadataSamples(uint32 Num) const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->CanReceiveMetadataSamples(Num) : false;
+}
+int32 FElectraProtronPlayer::NumAudioSamples() const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->NumAudioSamples() : 0;
+}
+int32 FElectraProtronPlayer::NumCaptionSamples() const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->NumCaptionSamples() : 0;
+}
+int32 FElectraProtronPlayer::NumMetadataSamples() const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->NumMetadataSamples() : 0;
+}
+int32 FElectraProtronPlayer::NumSubtitleSamples() const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->NumSubtitleSamples() : 0;
+}
+int32 FElectraProtronPlayer::NumVideoSamples() const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->NumVideoSamples() : 0;
 }

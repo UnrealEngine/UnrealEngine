@@ -15,7 +15,6 @@
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputVideo.h"
 #include "IElectraDecoderOutputAudio.h"
-#include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraPlayerPluginModule.h"
 #include "ElectraDecodersUtils.h"
 
@@ -119,10 +118,18 @@ uint32 FElectraProtronPlayer::FImpl::FDecoderThread::Run()
 				DestroyDecoder();
 				TrackSampleBuffer = MoveTemp(NewTrackSampleBuffer);
 				GetSampleDelegate = MoveTemp(NewGetSampleDelegate);
+				UpdateTrackSampleDurationMap();
+				FirstRangeSampleIt.Reset();
+				LastRangeSampleIt.Reset();
+				HandlePlaybackRangeChanges();
 				TimeLock.Lock();
+				CurrentTime = ClampTimeIntoPlaybackRange(CurrentTime);
 				FTimespan Time = CurrentTime;
 				TimeLock.Unlock();
 				UpdateTrackIterator(Time);
+				// When switching buffers we can skip decoding of samples prior to the current time.
+				SeekTimeToDecodeTo = SeekTimeToHandleTo = Time;
+				SeekTimeNumFramesDecoded = SeekTimeNumFramesSkipped = 0;
 			}
 			else
 			{
@@ -139,16 +146,14 @@ uint32 FElectraProtronPlayer::FImpl::FDecoderThread::Run()
 		// Check for rate changes.
 		if (IntendedRate != CurrentRate)
 		{
-			// Is this a direction change after we reached the end?
-			if (bReachedEnd && IntendedRate != 0.0f && TrackIterator.IsValid())
+			const bool bDirectionChange = (IntendedRate < 0.0f && PlaybackDirection >= 0.0f) || (IntendedRate > 0.0f && PlaybackDirection < 0.0f);
+			FTimespan NewTime;
+			if (bDirectionChange)
 			{
-				bool bDirectionChange = (IntendedRate < 0.0f && PlaybackDirection >= 0.0f) || (IntendedRate > 0.0f && PlaybackDirection < 0.0f);
-				if (bDirectionChange)
-				{
-					PlaybackDirection = IntendedRate;
-					bReachedEnd = false;
-					StepTrackIterator(false);
-				}
+				TimeLock.Lock();
+				NewTime = CurrentTime;
+				TimeLock.Unlock();
+				PerformFlush();
 			}
 
 			// Going into pause?
@@ -172,6 +177,11 @@ uint32 FElectraProtronPlayer::FImpl::FDecoderThread::Run()
 				}
 			}
 			CurrentRate = IntendedRate;
+
+			if (bDirectionChange)
+			{
+				UpdateTrackIterator(NewTime);
+			}
 		}
 
 		// Are we to do something?
@@ -203,6 +213,10 @@ uint32 FElectraProtronPlayer::FImpl::FDecoderThread::Run()
 			SeekTimeNumFramesDecoded = 0;
 			SeekTimeNumFramesSkipped = 0;
 		}
+
+		// Update the playback range if it changed.
+		HandlePlaybackRangeChanges();
+// FIXME: need to check if we are out of bounds and need to flush?
 
 		DecodeOneFrame();
 	}
@@ -242,6 +256,14 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::SetLooping(bool bInLooping)
 	return true;
 }
 
+void FElectraProtronPlayer::FImpl::FDecoderThread::SetPlaybackRange(TRange<FTimespan> InRange)
+{
+	FScopeLock lock(&PendingPlayRangeChange.Lock);
+	PendingPlayRangeChange.NewRange = MoveTemp(InRange);
+	PendingPlayRangeChange.bIsSet = true;
+}
+
+
 bool FElectraProtronPlayer::FImpl::FDecoderThread::HasReachedEnd()
 {
 	return bReachedEnd;
@@ -277,11 +299,6 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::IsPausedForSeek()
 	return bPausedForSeek;
 }
 
-void FElectraProtronPlayer::FImpl::FDecoderThread::SetSampleQueue(const TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>& InNewSampleQueue)
-{
-	Params.SampleQueue = InNewSampleQueue;
-}
-
 void FElectraProtronPlayer::FImpl::FDecoderThread::SetSampleBuffer(const TSharedPtr<FElectraProtronPlayer::FImpl::FMP4TrackSampleBuffer, ESPMode::ThreadSafe>& InTrackSampleBuffer, FElectraProtronPlayer::FImpl::FGetSampleDlg InGetSampleDelegate)
 {
 	FScopeLock lock(&PendingBufferChange.Lock);
@@ -315,11 +332,59 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::SetEstimatedPlaybackTime(FTim
 	CurrentTime = InTime;
 }
 
+FTimespan FElectraProtronPlayer::FImpl::FDecoderThread::GetEstimatedPlaybackTime()
+{
+	FScopeLock lock(&TimeLock);
+	return CurrentTime;
+}
+
 
 void FElectraProtronPlayer::FImpl::FDecoderThread::Flush(const TSharedPtr<FMediaEvent, ESPMode::ThreadSafe>& InFlushedSignal)
 {
 	FlushedSignal = InFlushedSignal;
 	bFlushPending = true;
+}
+
+void FElectraProtronPlayer::FImpl::FDecoderThread::UpdateTrackSampleDurationMap()
+{
+	// Only do this for video tracks.
+	if (DecoderTypeIndex != CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video))
+	{
+		return;
+	}
+
+	// Clear the video sample cache.
+	Params.SampleQueueInterface->GetVideoCache().Empty();
+
+	// Iterate the track and collect the effective PTS values into a sorted list,
+	// then use their difference as the sample duration.
+	FTimespan ClipDur(TrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetFullMovieDuration().GetAsTimespan());
+	struct FSampleTimes
+	{
+		FTimespan PTS;
+		FTimespan Duration;
+	};
+	TArray<FSampleTimes> SampleTimeDurations;
+	TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator();
+	SampleTimeDurations.Reserve(TkIt->GetNumSamples());
+	auto It = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator();
+	do
+	{
+		SampleTimeDurations.Emplace(FSampleTimes({.PTS=It->GetEffectivePTS().GetAsTimespan()}));
+	} while(It->Next());
+	SampleTimeDurations.Sort([](const FSampleTimes& a, const FSampleTimes& b){return a.PTS < b.PTS;});
+	for(int32 i=1,iMax=SampleTimeDurations.Num(); i<iMax; ++i)
+	{
+		SampleTimeDurations[i-1].Duration = SampleTimeDurations[i].PTS - SampleTimeDurations[i-1].PTS;
+	}
+	// The last sample's duration extends to the end of the clip.
+	SampleTimeDurations.Last().Duration = ClipDur - SampleTimeDurations.Last().PTS;
+	// Get the sample durations over into the lookup map.
+	SampleTimeToDurationMap.Empty();
+	for(auto& st : SampleTimeDurations)
+	{
+		SampleTimeToDurationMap.Emplace(st.PTS, st.Duration);
+	}
 }
 
 void FElectraProtronPlayer::FImpl::FDecoderThread::UpdateTrackIterator(const FTimespan& InForTime)
@@ -338,13 +403,84 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::UpdateTrackIterator(const FTi
 		UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
 		return;
 	}
-	// Get the timestamps of the media local timeline needed to adjust the decoded samples.
-	FirstSampleEffectiveStartTime = FTimespan(0);
-	LatestSampleEffectiveEndTime = FirstSampleEffectiveStartTime + TkIt->GetEffectiveTrackDuration().GetAsTimespan();
 	// Use the new iterator.
 	TrackIterator = MoveTemp(TkIt);
 	bReachedEnd = false;
+	// Recalculate the playrange iterators.
+	FirstRangeSampleIt.Reset();
+	LastRangeSampleIt.Reset();
+	HandlePlaybackRangeChanges();
 }
+
+
+FTimespan FElectraProtronPlayer::FImpl::FDecoderThread::ClampTimeIntoPlaybackRange(const FTimespan& InTime)
+{
+	if (InTime < PlaybackRange.GetLowerBoundValue())
+	{
+		return PlaybackRange.GetLowerBoundValue();
+	}
+	else if (InTime > PlaybackRange.GetUpperBoundValue())
+	{
+		return PlaybackRange.GetUpperBoundValue();
+	}
+	return InTime;
+}
+
+
+void FElectraProtronPlayer::FImpl::FDecoderThread::HandlePlaybackRangeChanges()
+{
+	// Can't do anything without a sample buffer.
+	if (!TrackSampleBuffer.IsValid())
+	{
+		return;
+	}
+
+	// Change in playback range?
+	if (PendingPlayRangeChange.bIsSet)
+	{
+		FScopeLock lock(&TimeLock);
+		PendingPlayRangeChange.bIsSet = false;
+		if (PlaybackRange != PendingPlayRangeChange.NewRange)
+		{
+			PlaybackRange = MoveTemp(PendingPlayRangeChange.NewRange);
+			FirstRangeSampleIt.Reset();
+			LastRangeSampleIt.Reset();
+		}
+	}
+	// If the range is not valid we set it to encompass the entire clip.
+	if (PlaybackRange.IsEmpty() || PlaybackRange.IsDegenerate() || !PlaybackRange.HasLowerBound() || !PlaybackRange.HasUpperBound() || PlaybackRange.GetLowerBoundValue() > PlaybackRange.GetUpperBoundValue())
+	{
+		PlaybackRange = TRange<FTimespan>(FTimespan(0), Params.SampleQueueInterface->GetMovieDuration());
+	}
+	// Need to reset the first/last iterators?
+	if (!FirstRangeSampleIt.IsValid())
+	{
+		// Locate the first and last sample numbers for the range
+		FTrackIterator RangeIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(Electra::FTimeValue().SetFromTimespan(PlaybackRange.GetLowerBoundValue()), Electra::FTimeValue::GetZero());
+		if (!RangeIt.IsValid())
+		{
+			LastErrorMessage = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
+			UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+			return;
+		}
+		FirstRangeSampleIt = RangeIt->Clone();
+		// Move forward until we reach the end or both the effective DTS *and* PTS are greater or equal than the end of the range.
+		// We need to look at both DTS and PTS because the effective PTS can be smaller than the effective DTS due to composition time offsets.
+		while(!RangeIt->IsLastEffective())
+		{
+			if (RangeIt->GetEffectiveDTS().GetAsTimespan() >= PlaybackRange.GetUpperBoundValue() && RangeIt->GetEffectivePTS().GetAsTimespan() >= PlaybackRange.GetUpperBoundValue())
+			{
+				// We want the last iterator to represent the last sample included in the playback range,
+				// so we need to step one back here as we are currently outside the range.
+				RangeIt->PrevEffective();
+				break;
+			}
+			RangeIt->NextEffective();
+		}
+		LastRangeSampleIt = MoveTemp(RangeIt);
+	}
+}
+
 
 
 void FElectraProtronPlayer::FImpl::FDecoderThread::PerformFlush()
@@ -458,7 +594,8 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 				}
 				CurrentInputSample->DecAU.DTS = CurrentInputSample->Sample->DTS;
 				CurrentInputSample->DecAU.PTS = CurrentInputSample->Sample->PTS;
-				CurrentInputSample->DecAU.Duration = CurrentInputSample->Sample->Duration;
+				const FTimespan* DurFromMap = SampleTimeToDurationMap.Find(CurrentInputSample->Sample->EffectivePTS);
+				CurrentInputSample->DecAU.Duration = DurFromMap ? *DurFromMap : CurrentInputSample->Sample->Duration;
 				CurrentInputSample->DecAU.UserValue = NextUserValue;
 				CurrentInputSample->DecAU.Flags = CurrentInputSample->Sample->bIsSyncOrRap ? EElectraDecoderFlags::IsSyncSample : EElectraDecoderFlags::None;
 				if (CurrentInputSample->Sample->bIsSyncOrRap)
@@ -480,7 +617,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 				if (SeekTimeToDecodeTo.IsSet())
 				{
 					FTimespan Start = CurrentInputSample->Sample->EffectivePTS;
-					FTimespan End = CurrentInputSample->Sample->EffectivePTS + CurrentInputSample->Sample->Duration;
+					FTimespan End = Start + CurrentInputSample->DecAU.Duration;
 					FTimespan X = SeekTimeToDecodeTo.GetValue();
 					if (X >= Start && X < End)
 					{
@@ -559,14 +696,14 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 			}
 
 			// Move to the next or previous frame
-			StepTrackIterator(true);
+			StepTrackIterator();
 		}
 	}
 }
 
-void FElectraProtronPlayer::FImpl::FDecoderThread::StepTrackIterator(bool bPerformFlush)
+void FElectraProtronPlayer::FImpl::FDecoderThread::StepTrackIterator()
 {
-	if (!TrackSampleBuffer.IsValid() || !TrackIterator.IsValid())
+	if (!TrackSampleBuffer.IsValid() || !TrackIterator.IsValid() || !FirstRangeSampleIt.IsValid() || !LastRangeSampleIt.IsValid())
 	{
 		return;
 	}
@@ -574,17 +711,14 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::StepTrackIterator(bool bPerfo
 	// Going forward or backwards?
 	if (PlaybackDirection >= 0.0f)
 	{
-		if (!TrackIterator->NextEffective())
+		// Move to the next sample. If we are on the last sample of the playback range (inclusive) or there is no next sample
+		// we either have to loop or are done.
+		if (TrackIterator->GetSampleNumber() == LastRangeSampleIt->GetSampleNumber() || !TrackIterator->NextEffective())
 		{
-			if (bPerformFlush)
-			{
-				FlushForEndOrLooping();
-			}
+			FlushForEndOrLooping();
 			if (bShouldLoop)
 			{
-				TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator(TrackIterator->GetFirstSampleInfo().SyncSampleNumber);
-				check(TkIt.IsValid());
-				TrackIterator = MoveTemp(TkIt);
+				TrackIterator = FirstRangeSampleIt->Clone();
 				++LoopIndex;
 			}
 			else
@@ -595,21 +729,18 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::StepTrackIterator(bool bPerfo
 	}
 	else
 	{
-		if (!TrackIterator->PrevEffective())
+		// If we are on the first sample of the playback range (inclusive) or there is no previous sample to go back to
+		// we either have to loop or are done.
+		if (TrackIterator->GetSampleNumber() == FirstRangeSampleIt->GetSampleNumber() || !TrackIterator->PrevEffective())
 		{
-			if (bPerformFlush)
-			{
-				FlushForEndOrLooping();
-			}
+			FlushForEndOrLooping();
 			if (bShouldLoop)
 			{
 				// Re-check this is keyframe-only. For non keyframe-only we cannot go back to the last frame since we need to
 				// go to whatever the last keyframe is to decode up to the last frame from there.
 				if (TrackSampleBuffer.IsValid() && TrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat)
 				{
-					TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator(TrackIterator->GetLastSampleInfo().LastSampleNumber);
-					check(TkIt.IsValid());
-					TrackIterator = MoveTemp(TkIt);
+					TrackIterator = LastRangeSampleIt->Clone();
 					--LoopIndex;
 				}
 				else
@@ -673,10 +804,14 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 		{
 			check(bIsDrainingAtEOS);
 			bIsDrainingAtEOS = false;
+			// Assuming we loop back to the playback range set the skip-until to the start of the range.
+			// When we do not loop or seek somewhere else setting this up here does no harm either.
+			SeekTimeToDecodeTo = SeekTimeToHandleTo = PlaybackRange.GetLowerBoundValue();
+			SeekTimeNumFramesDecoded = SeekTimeNumFramesSkipped = 0;
 		}
 	}
 	// Handle the output.
-	if (CurrentDecoderOutput.IsValid() && InputForCurrentDecoderOutput.IsValid() && Params.SampleQueue.IsValid())
+	if (CurrentDecoderOutput.IsValid() && InputForCurrentDecoderOutput.IsValid() && Params.SampleQueueInterface.IsValid())
 	{
 		TOptional<FTimespan> AdjustToTime;
 		bool bSendToOutput = true;
@@ -687,7 +822,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 			if (SeekTimeToHandleTo.IsSet())
 			{
 				FTimespan Start = InputForCurrentDecoderOutput->Sample->EffectivePTS;
-				FTimespan End = InputForCurrentDecoderOutput->Sample->EffectivePTS + InputForCurrentDecoderOutput->Sample->Duration;
+				FTimespan End = InputForCurrentDecoderOutput->Sample->EffectivePTS + InputForCurrentDecoderOutput->DecAU.Duration;
 				FTimespan X = SeekTimeToHandleTo.GetValue();
 				if (X >= Start && X < End)
 				{
@@ -706,13 +841,20 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 			}
 		};
 
+		// Get the timestamps of the media local timeline needed to adjust the decoded samples.
+		FTimespan FirstSampleEffectiveStartTime = PlaybackRange.GetLowerBoundValue();
+		FTimespan LatestSampleEffectiveEndTime = PlaybackRange.GetUpperBoundValue();
+
 		if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video))
 		{
 			AdjustForSeek();
 
+			FTimespan RawPTS(InputForCurrentDecoderOutput->Sample->EffectivePTS);
+			FTimespan RawDur(InputForCurrentDecoderOutput->DecAU.Duration);
+
 			// When sending the output we need to wait until there is room to receive it.
 			// If the output is not to be sent we can handle it quickly without waiting.
-			if (!bSendToOutput || Params.SampleQueue->CanReceiveVideoSamples(1))
+			if (!bSendToOutput || Params.SampleQueueInterface->CanEnqueueVideoSample(RawPTS))
 			{
 				// First perform any processing that needs to be done regardless of whether the output will be sent or not.
 
@@ -766,11 +908,11 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 					}
 				}
 
-				FTimespan PTS(InputForCurrentDecoderOutput->Sample->EffectivePTS);
-				FTimespan Dur(InputForCurrentDecoderOutput->Sample->Duration);
+				FTimespan PTS(RawPTS);
+				FTimespan Dur(RawDur);
 				if (AdjustToTime.IsSet())
 				{
-					FTimespan Diff(AdjustToTime.GetValue() - InputForCurrentDecoderOutput->Sample->EffectivePTS);
+					FTimespan Diff(AdjustToTime.GetValue() - RawPTS);
 					PTS += Diff;
 					Dur -= Diff;
 				}
@@ -787,12 +929,11 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 					FTimespan Diff = PTS + Dur - LatestSampleEffectiveEndTime;
 					Dur -= Diff;
 				}
-
-				// Set the current time to be the end of this decoded frame, which is the PTS plus the
-				// frame's duration when playing forward, or just the PTS when playing in reverse.
-				TimeLock.Lock();
-				CurrentTime = PTS + (PlaybackDirection >= 0.0f ? Dur : FTimespan(0));
-				TimeLock.Unlock();
+				// Still useful for display?
+				if (Dur <= FTimespan::Zero())
+				{
+					bSendToOutput = false;
+				}
 
 				// Send the output along?
 				if (bSendToOutput)
@@ -835,7 +976,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 					{
 						FElectraTextureSampleRef TextureSample = Params.TexturePool->AcquireShared();
 						TextureSample->Initialize(NewDecoderOutput.Get());
-						Params.SampleQueue->AddVideo(TextureSample);
+						Params.SampleQueueInterface->EnqueueVideoSample(TextureSample, RawPTS, RawDur);
 					}
 				}
 				CurrentDecoderOutput.Reset();
@@ -848,7 +989,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 
 			// When sending the output we need to wait until there is room to receive it.
 			// If the output is not to be sent we can handle it quickly without waiting.
-			if (!bSendToOutput || Params.SampleQueue->CanReceiveAudioSamples(1))
+			if (!bSendToOutput || Params.SampleQueueInterface->CanEnqueueAudioSample())
 			{
 				TSharedPtr<IElectraDecoderAudioOutput, ESPMode::ThreadSafe> AudioDecoderOutput = StaticCastSharedPtr<IElectraDecoderAudioOutput>(CurrentDecoderOutput);
 
@@ -893,6 +1034,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 
 						// Set the current time to be the end of this decoded frame, which is the PTS plus the
 						// frame's duration when playing forward, or just the PTS when playing in reverse.
+						// We do this for audio since it is difficult to get the actual playback position from the outside.
 						TimeLock.Lock();
 						CurrentTime = PTS.Time + (PlaybackDirection >= 0.0f ? Dur : FTimespan(0));
 						TimeLock.Unlock();
@@ -923,7 +1065,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 
 									AudioChannelMapper.MapChannels(const_cast<void*>(AudioSample->GetBuffer()), (int32)AudioSample->GetAllocatedSize(),
 																	ElectraDecodersUtil::AdvancePointer(PCMBuffer, ByteOffsetToFirstSample), NumSamplesProduced * NumBytesPerFrame, NumSamplesProduced);
-									Params.SampleQueue->AddAudio(AudioSample);
+									Params.SampleQueueInterface->EnqueueAudioSample(AudioSample);
 								}
 								else
 								{
@@ -1013,7 +1155,15 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 		DecoderCfgParams.Add(TEXT("height"), FVariant((uint32) vi.Height));
 		DecoderCfgParams.Add(TEXT("max_width"), FVariant((uint32) vi.Width));
 		DecoderCfgParams.Add(TEXT("max_height"), FVariant((uint32) vi.Height));
-		DecoderCfgParams.Add(TEXT("max_output_buffers"), FVariant((uint32) 8));
+		uint32 kNumBufs = Params.SampleQueueInterface->GetMaxVideoFramesToCache() > 0 ? (uint32)Params.SampleQueueInterface->GetMaxVideoFramesToCache() : 8U;
+		// To support playback ranges with GOP codecs we need additional buffers when looping from the range end to its start
+		// since it is possible that we need to decode-discard frames prior to the range. Although these won't be used for display they
+		// will still be produced and thus need additional room.
+		if (!TrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat)
+		{
+			kNumBufs += 5;
+		}
+		DecoderCfgParams.Add(TEXT("max_output_buffers"), FVariant(kNumBufs));
 		if (vi.FrameRate.IsValid())
 		{
 			DecoderCfgParams.Add(TEXT("fps"), FVariant((double)vi.FrameRate.GetAsDouble()));
