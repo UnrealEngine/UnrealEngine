@@ -353,6 +353,9 @@ protected:
 
 	/** TStereoLayerManager<FOpenXRLayer> */
 	void UpdateLayer(FOpenXRLayer& ManagerLayer, uint32 LayerId, bool bIsValid) override;
+	virtual uint32 CreateLayer(const FLayerDesc& InLayerDesc) override;
+	virtual void DestroyLayer(uint32 LayerId) override;
+	virtual void SetLayerDesc(uint32 LayerId, const FLayerDesc& InLayerDesc) override;
 
 	virtual bool PopulateAnalyticsAttributes(TArray<struct FAnalyticsEventAttribute>& EventAttributes) override;
 

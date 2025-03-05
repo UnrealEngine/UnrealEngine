@@ -4491,6 +4491,38 @@ void FOpenXRHMD::UpdateLayer(FOpenXRLayer& ManagerLayer, uint32 LayerId, bool bI
 	});
 }
 
+uint32 FOpenXRHMD::CreateLayer(const FLayerDesc& InLayerDesc)
+{
+	const uint32_t LayerId = TStereoLayerManager::CreateLayer(InLayerDesc);
+
+	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
+	{
+		Module->OnCreateLayer(LayerId);
+	}
+
+	return LayerId;
+}
+
+void FOpenXRHMD::DestroyLayer(uint32 LayerId)
+{
+	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
+	{
+		Module->OnDestroyLayer(LayerId);
+	}
+
+	TStereoLayerManager::DestroyLayer(LayerId);
+}
+
+void FOpenXRHMD::SetLayerDesc(uint32 LayerId, const FLayerDesc& InLayerDesc)
+{
+	TStereoLayerManager::SetLayerDesc(LayerId, InLayerDesc);
+
+	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
+	{
+		Module->OnSetLayerDesc(LayerId);
+	}
+}
+
 FOpenXRSwapchain* FOpenXRHMD::GetColorSwapchain_RenderThread()
 {
 	if (PipelinedLayerStateRendering.ColorSwapchain != nullptr)

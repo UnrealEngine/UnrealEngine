@@ -404,6 +404,21 @@ public:
 		return InNext;
 	}	
 	
+	// FOpenXRHMD::CreateLayer
+	virtual void OnCreateLayer(uint32 LayerId)
+	{
+	}
+
+	// FOpenXRHMD::DestroyLayer
+	virtual void OnDestroyLayer(uint32 LayerId)
+	{
+	}
+
+	// FOpenXRHMD::SetLayerDesc
+	virtual void OnSetLayerDesc(uint32 LayerId)
+	{
+	}
+
 	// FOpenXRHMD::OnBeginRendering_RenderThread
 	virtual void OnSetupLayers_RenderThread(XrSession InSession, const TArray<uint32>& LayerIds)
 	{
