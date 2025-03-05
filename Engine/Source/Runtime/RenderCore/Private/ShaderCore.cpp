@@ -1704,13 +1704,11 @@ public:
 		CombinedSource.Append(PrimaryCode);
 		CombinedSource.Append(SecondaryCode);
 
-		// this could be cleaner, but we currently require backends with secondary outputs to manually merge their symbols during the compilation process
-		// as such we need to save off the symbol buffer before we reset the shader code struct below, then re-set the buffer when finalizing the new combined code
-		FCompressedBuffer SymbolsBuffer = Job.Output.GetFinalizedCodeResource().GetSymbolsBuffer();
-		// Replace Output shader code with the combined result; need to reset first since the code struct is in the finalized state and write access is disallowed
+		// Replace Output shader code with the combined result
 		Job.Output.ShaderCode = {};
-		Job.Output.ShaderCode.GetWriteAccess() = MoveTemp(CombinedSource);
-		Job.Output.ShaderCode.FinalizeShaderCode(SymbolsBuffer);
+		TArray<uint8>& FinalShaderCode = Job.Output.ShaderCode.GetWriteAccess();
+		FinalShaderCode = MoveTemp(CombinedSource);
+		Job.Output.ShaderCode.FinalizeShaderCode();
 	}
 
 	static void InvokeCompile(const IShaderFormat* Compiler, FShaderCompileJob& Job, const FString& WorkingDirectory, FString& OutExceptionMsg, FString& OutExceptionCallstack)
@@ -3969,10 +3967,7 @@ FArchive& operator<<(FArchive& Ar, FSharedBuffer& Buffer)
 	}
 	else if (Ar.IsSaving())
 	{
-		if (Len > 0)
-		{
-			Ar.Serialize(const_cast<void*>(Buffer.GetData()), Len);
-		}
+		Ar.Serialize(const_cast<void*>(Buffer.GetData()), Len);
 	}
 
 	return Ar;
@@ -3982,7 +3977,6 @@ FArchive& operator<<(FArchive& Ar, FShaderCodeResource& Resource)
 {
 	Ar << Resource.Header;
 	Ar << Resource.Code;
-	Ar << Resource.Symbols;
 	return Ar;
 }
 
@@ -4000,10 +3994,6 @@ FArchive& operator<<(FArchive& Ar, FShaderCode& Output)
 	// Note: this serialize is used to pass between UE and the shader compile worker, recompile both when modifying
 	FSharedBuffer& CodeBuffer = Output.ShaderCodeResource.Code;
 	Ar << CodeBuffer;
-
-	FCompressedBuffer& SymbolsBuffer = Output.ShaderCodeResource.Symbols;
-	Ar << SymbolsBuffer;
-
 	Ar << Output.UncompressedSize;
 	{
 		FString CompressionFormatString(Output.CompressionFormat.ToString());
@@ -4250,9 +4240,7 @@ void FShaderCompileJob::OnComplete()
 	Output.PreprocessTime = PreprocessOutput.ElapsedTime;
 
 	const IShaderFormat* ShaderFormat = nullptr;
-	FCompressedBuffer SymbolsBuffer = Output.GetFinalizedCodeResource().GetSymbolsBuffer();
-	const bool bHasSymbols = SymbolsBuffer.GetRawSize() > 0;
-	if (bHasSymbols || Input.DumpDebugInfoEnabled())
+	if (!Output.PlatformDebugData.IsEmpty() || Input.DumpDebugInfoEnabled())
 	{
 		// don't bother looking up the shader format unless needed, this can have non-trivial cost due to thread safety
 		// and the possibility of available target platforms needing to be refreshed
@@ -4287,10 +4275,10 @@ void FShaderCompileJob::OnComplete()
 		}
 	}
 
-	if (bHasSymbols)
+	if (!Output.PlatformDebugData.IsEmpty())
 	{
 		check(ShaderFormat);
-		ShaderFormat->NotifyShaderCompiled(SymbolsBuffer, Input.ShaderFormat, Input.GenerateDebugInfo());
+		ShaderFormat->NotifyShaderCompiled(Output.PlatformDebugData, Input.ShaderFormat, Input.GenerateDebugInfo());
 	}
 }
 
@@ -4465,8 +4453,11 @@ void FShaderPipelineCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ct
 {
 	bool bAllStagesSucceeded = true;
 
-	Ctx.ReserveCode(StageJobs.Num());
-	
+	if (Ctx.ReserveCodeFunc)
+	{
+		Ctx.ReserveCodeFunc(StageJobs.Num());
+	}
+
 	for (int32 Index = 0, Num = StageJobs.Num(); Index < Num; ++Index)
 	{
 		StageJobs[Index]->SerializeOutput(Ctx, Index);

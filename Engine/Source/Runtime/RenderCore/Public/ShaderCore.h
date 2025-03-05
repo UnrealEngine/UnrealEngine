@@ -7,7 +7,6 @@
 #pragma once
 
 #include "Compression/OodleDataCompression.h"
-#include "Compression/CompressedBuffer.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -1123,8 +1122,6 @@ public:
 
 class FShaderCode;
 
-RENDERCORE_API FArchive& operator<<(FArchive& Ar, FSharedBuffer& Buffer);
-
 class FShaderCodeResource
 {
 	struct FHeader
@@ -1141,7 +1138,6 @@ class FShaderCodeResource
 
 	FSharedBuffer Header;		// The above FHeader struct persisted in a shared buffer
 	FSharedBuffer Code;			// The bytecode buffer as constructed by FShaderCode::FinalizeShaderCode
-	FCompressedBuffer Symbols;	// Buffer containing the symbols for this bytecode; will be empty if symbols are disabled
 
 	friend class FShaderCode;
 	friend RENDERCORE_API FArchive& operator<<(FArchive& Ar, FShaderCode& Code);
@@ -1161,12 +1157,6 @@ public:
 	FSharedBuffer GetCodeBuffer() const
 	{
 		return Code;
-	}
-
-	/* Return the buffer storing the (compressed) symbols for this resource */
-	FCompressedBuffer GetSymbolsBuffer() const
-	{
-		return Symbols;
 	}
 
 	/* Returns a single composite buffer referencing both the header and code data to be cached. */
@@ -1190,13 +1180,12 @@ public:
 	/* Sets the Header and Code shared buffer references in this resource to the segments referenced
 	 * by the given composite buffer.
 	 */
-	void PopulateFromComposite(FCompositeBuffer CacheBuffer, FCompressedBuffer SymbolsBuffer)
+	void PopulateFromComposite(FCompositeBuffer CacheBuffer)
 	{
 		check(CacheBuffer.GetSegments().Num() == 2);
 		Header = CacheBuffer.GetSegments()[0];
 		check(Header.GetSize() == sizeof(FHeader));
 		Code = CacheBuffer.GetSegments()[1];
-		Symbols = SymbolsBuffer;
 	}
 
 	/* Populates the header for this code resource with the given sizes and frequency. 
@@ -1240,8 +1229,6 @@ class FShaderCode
 	// access through class methods
 	mutable TArray<uint8> ShaderCodeWithOptionalData;
 
-	mutable TArray<uint8> SymbolData;
-
 	mutable FShaderCodeResource ShaderCodeResource;
 
 	/** ShaderCode may be compressed in SCWs on demand. If this value isn't null, the shader code is compressed. */
@@ -1271,8 +1258,8 @@ public:
 	{
 	}
 
-	// converts code and symbols into shared buffer representations, optionally overriding the symbols buffer with the given input
-	void FinalizeShaderCode(FCompressedBuffer OverrideSymbolsBuffer = FCompressedBuffer()) const
+	// adds CustomData or does nothing if that was already done before
+	void FinalizeShaderCode() const
 	{
 		if (OptionalDataSize != -1)
 		{
@@ -1281,11 +1268,7 @@ public:
 			ShaderCodeWithOptionalData.Append((const uint8*)&OptionalDataSize, sizeof(OptionalDataSize));
 			OptionalDataSize = -1;
 
-			// sanity check: the override symbol buffer is only used currently when merging multiple code outputs into a single one, and in this
-			// case we expect the symbols to be empty (as merging the symbols currently needs to be handled differently in each shader format)
-			check(OverrideSymbolsBuffer.IsNull() || SymbolData.IsEmpty());
 			ShaderCodeResource.Code = MakeSharedBufferFromArray(MoveTemp(ShaderCodeWithOptionalData));
-			ShaderCodeResource.Symbols = !OverrideSymbolsBuffer.IsNull() ? OverrideSymbolsBuffer : FCompressedBuffer::Compress(MakeSharedBufferFromArray(MoveTemp(SymbolData)));
 		}
 	}
 
@@ -1297,18 +1280,6 @@ public:
 		checkf(OptionalDataSize != -1, TEXT("Tried to add ShaderCode after being finalized!"));
 		checkf(OptionalDataSize == 0, TEXT("Tried to add ShaderCode after adding Optional data!"));
 		return ShaderCodeWithOptionalData;
-	}
-
-	TArray<uint8>& GetSymbolWriteAccess()
-	{
-		checkf(OptionalDataSize != -1, TEXT("Tried to add shader symbols after being finalized!"));
-		return SymbolData;
-	}
-
-	TConstArrayView<uint8> GetSymbolReadView() const
-	{
-		checkf(OptionalDataSize != -1, TEXT("Tried to read uncompressed symbol data from bytecode after FinalizeShaderCode was called (which compresses the symbol data)"));
-		return SymbolData;
 	}
 
 	int32 GetShaderCodeSize() const

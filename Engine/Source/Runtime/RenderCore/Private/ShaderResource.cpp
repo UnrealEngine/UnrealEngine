@@ -6,7 +6,6 @@
 
 #include "Shader.h"
 #include "Compression/OodleDataCompression.h"
-#include "Containers/ArrayView.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Misc/Compression.h"
 #include "Misc/CoreMisc.h"
@@ -14,7 +13,6 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/IShaderFormat.h"
-#include "IO/IoHash.h"
 #include "Misc/MemStack.h"
 #include "Misc/ScopeLock.h"
 #include "RenderingThread.h"
@@ -258,15 +256,9 @@ int32 FShaderMapResourceCode::FindShaderIndex(const FSHAHash& InHash) const
 }
 
 #if WITH_EDITORONLY_DATA
-void FShaderMapResourceCode::FShaderEditorOnlyDataEntry::ConditionalSetSymbolBuffer(FCompressedBuffer InSymbols)
+uint64 FShaderMapResourceCode::FShaderEditorOnlyDataEntry::GetDebugDataHash(TConstArrayView<uint8> InPlatformDebugData)
 {
-	// Intentional truncation of hash; 20 bytes is overkill for this purpose so we just take the first 8
-	const uint64 InSymbolHash = reinterpret_cast<uint64*>(InSymbols.GetRawHash().GetBytes())[0];
-	if (SymbolBuffer.IsNull() || InSymbolHash < SymbolHash)
-	{
-		SymbolBuffer = InSymbols;
-		SymbolHash = InSymbolHash;
-	}
+	return CityHash64(reinterpret_cast<const char*>(InPlatformDebugData.GetData()), InPlatformDebugData.Num());
 }
 #endif
 
@@ -276,43 +268,45 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 
 	const FSHAHash& InHash = Output.OutputHash;
 	const int32 Index = Algo::LowerBound(ShaderHashes, InHash);
-	const FShaderCodeResource& CodeResource = Output.GetFinalizedCodeResource();
 	if (Index >= ShaderHashes.Num() || ShaderHashes[Index] != InHash)
 	{
 		ShaderHashes.Insert(InHash, Index);
 
 #if WITH_EDITORONLY_DATA
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
-		AddEditorOnlyData(Index, DebugName, CodeResource.GetSymbolsBuffer(), Output.Errors, Output.ShaderStatistics, DebugInfo);
+		AddEditorOnlyData(Index, DebugName, Output.PlatformDebugData, Output.Errors, Output.ShaderStatistics, DebugInfo);
 #endif
 
-		ShaderCodeResources.Insert(CodeResource, Index);
+		ShaderCodeResources.Insert(Output.GetFinalizedCodeResource(), Index);
 	}
 #if WITH_EDITORONLY_DATA
 	else
 	{
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
 		// We append the warnings and deduplicate other data like DebugInfo for any additional jobs which resulted in the
-		// same bytecode for the sake of determinism in the results saved to DDC.
-		UpdateEditorOnlyData(Index, DebugName, CodeResource.GetSymbolsBuffer(), Output.Errors, DebugInfo);
+		// same bytecode for the sake of determinism in the results saved to DDC. 
+		UpdateEditorOnlyData(Index, DebugName, Output.PlatformDebugData, Output.Errors, DebugInfo);
 		ValidateShaderStatisticsEditorOnlyData(Index, Output.ShaderStatistics);
 	}
 #endif
 }
 
 #if WITH_EDITORONLY_DATA
-void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& DebugName, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const TArray<FGenericShaderStat>& ShaderStatistics, const FString& DebugInfo)
+void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& DebugName, TConstArrayView<uint8> InPlatformDebugData, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const TArray<FGenericShaderStat>& ShaderStatistics, const FString& DebugInfo)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries.InsertDefaulted_GetRef(Index);
+
+	Entry.PlatformDebugData = InPlatformDebugData;
+	Entry.PlatformDebugDataHash = Entry.GetDebugDataHash(InPlatformDebugData);
 
 	// This should be a newly created shader entry.
 	check(Entry.ShaderStatistics.Num() == 0);
 	Entry.ShaderStatistics = ShaderStatistics;
 
-	UpdateEditorOnlyData(Index, DebugName, InSymbols, InCompilerWarnings, DebugInfo);
+	UpdateEditorOnlyData(Index, DebugName, InPlatformDebugData, InCompilerWarnings, DebugInfo);
 }
 
-void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, FCompressedBuffer InSymbols, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo)
+void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, TConstArrayView<uint8> InPlatformDebugData, TConstArrayView<FShaderCompilerError> InCompilerWarnings, const FString& DebugInfo)
 {
 	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries[Index];
 
@@ -322,7 +316,14 @@ void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& De
 		Entry.DebugInfo = DebugInfo;
 	}
 
-	Entry.ConditionalSetSymbolBuffer(InSymbols);
+	// As above, keep only a single copy of the platform debug data, it doesn't matter which, but use the one with the smallest
+	// hash to ensure DDC data is deterministic
+	uint64 InPlatformDebugDataHash = Entry.GetDebugDataHash(InPlatformDebugData);
+	if (InPlatformDebugDataHash < Entry.PlatformDebugDataHash)
+	{
+		Entry.PlatformDebugDataHash = InPlatformDebugDataHash;
+		Entry.PlatformDebugData = InPlatformDebugData;
+	}
 
 	for (const FShaderCompilerError& Warning : InCompilerWarnings)
 	{
@@ -410,8 +411,11 @@ void FShaderMapResourceCode::Serialize(FShaderSerializeContext& Ctx)
 		{
 			ShaderCodeResources.SetNum(ShaderHashes.Num());
 		}
-	
-		Ctx.ReserveCode(ShaderCodeResources.Num());
+		
+		if (Ctx.ReserveCodeFunc)
+		{
+			Ctx.ReserveCodeFunc(ShaderCodeResources.Num());
+		}
 
 		for (int32 CodeIndex = 0; CodeIndex < ShaderCodeResources.Num(); ++CodeIndex)
 		{
@@ -424,16 +428,6 @@ void FShaderMapResourceCode::Serialize(FShaderSerializeContext& Ctx)
 	if (bSerializeEditorOnlyData)
 	{
 		Ar << ShaderEditorOnlyDataEntries;
-	}
-	if (Ar.IsLoading())
-	{
-		// only need to set SymbolBuffer when loading, saving is handled automatically by the serialization of ShaderCodeResources
-		// (this just sets the FSharedBuffer reference in a second place to avoid needing to fix up a bunch of code which retrieves
-		// symbols from the editoronly data)
-		for (int32 CodeIndex = 0; CodeIndex < ShaderCodeResources.Num(); ++CodeIndex)
-		{
-			ShaderEditorOnlyDataEntries[CodeIndex].ConditionalSetSymbolBuffer(ShaderCodeResources[CodeIndex].GetSymbolsBuffer());
-		}
 	}
 #endif // WITH_EDITORONLY_DATA
 	ApplyResourceStats(*this);
@@ -458,7 +452,7 @@ void FShaderMapResourceCode::NotifyShadersCompiled(FName FormatName)
 		{
 			for (const FShaderEditorOnlyDataEntry& Entry : ShaderEditorOnlyDataEntries)
 			{
-				ShaderFormat->NotifyShaderCompiled(Entry.SymbolBuffer, FormatName, Entry.DebugInfo);
+				ShaderFormat->NotifyShaderCompiled(Entry.PlatformDebugData, FormatName, Entry.DebugInfo);
 			}
 		}
 	}

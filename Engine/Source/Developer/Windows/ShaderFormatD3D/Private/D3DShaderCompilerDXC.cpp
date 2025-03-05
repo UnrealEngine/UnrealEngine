@@ -931,7 +931,7 @@ bool CompileAndProcessD3DShaderDXC(
 		// as we use embedded PDBs. Once we are able to use external PDBs, the PDB contents
 		// can be exported too.
 		
-		FMemoryWriter Ar(Output.ShaderCode.GetSymbolWriteAccess());
+		FMemoryWriter Ar(Output.PlatformDebugData);
 		Ar << DebugData;
 	}
 

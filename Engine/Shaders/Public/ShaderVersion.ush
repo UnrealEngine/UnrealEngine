@@ -3,4 +3,4 @@
 // Each time the console command is executed it generates a new GUID. As this file is included
 // in Platform.ush (which should be included in any shader) it allows to invalidate the shader DDC.
 // 
-#pragma message("UESHADERMETADATA_VERSION F65F010C-86F8-422B-AD7C-D3895C89235A")
+#pragma message("UESHADERMETADATA_VERSION A7CF36C0-9ACF-449C-A859-5906B957D36D")

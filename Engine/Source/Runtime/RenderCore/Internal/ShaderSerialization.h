@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Compression/CompressedBuffer.h"
 #include "Memory/CompositeBuffer.h"
 #include "Memory/SharedBuffer.h"
 #include "Templates/Function.h"
@@ -50,6 +49,9 @@ struct FShaderSerializeContext
 	/* FName of the asset which triggered the serialization, this is used only for diagnostic messages */
 	FName SerializingAsset = NAME_None;
 
+	/* Optional function which can be used to reserve space for a number of code entries as a minor optimization. */
+	TFunction<void(int32)> ReserveCodeFunc{};
+
 	/* Helper function to retrieve an FArchive reference; exists for convenience and validation purposes. */
 	FArchive& GetMainArchive()
 	{
@@ -67,9 +69,6 @@ struct FShaderCacheSerializeContext : public FShaderSerializeContext
 	FShaderCacheSerializeContext() : FShaderSerializeContext() 
 	{
 		ShaderCode = OwnedShaderCode;
-		ShaderSymbols = OwnedShaderSymbols;
-
-		checkf(ShaderCode.Num() == ShaderSymbols.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbols buffer for every code buffer."));
 	}
 
 	virtual ~FShaderCacheSerializeContext() = default;
@@ -82,20 +81,10 @@ struct FShaderCacheSerializeContext : public FShaderSerializeContext
 	 */
 	TArrayView<FCompositeBuffer> ShaderCode;
 
-	/* View on array of compressed buffers which store the symbols for the object, one per shader/stage.
-	 * Note that this may or may not point to the OwnedShaderSymbols array below, depending on usage.
-	 */
-	TArrayView<FCompressedBuffer> ShaderSymbols;
-
-	/* Array of code buffers actually owned by this context object; it is valid for this to be empty in cases
+	/* Array of buffers actually owned by this context object; it is valid for this to be empty in cases
 	 * where the array of ShaderCode buffers is stored externally.
 	 */
 	TArray<FCompositeBuffer> OwnedShaderCode;
-
-	/* Array of symbol buffers actually owned by this context object; it is valid for this to be empty in cases
-	 * where the array of ShaderSymbols buffers is stored externally.
-	 */
-	TArray<FCompressedBuffer> OwnedShaderSymbols;
 
 	/* Subclasses of this type must implement custom code serialization function */
 	virtual bool EnableCustomCodeSerialize() override { return true; }
@@ -119,14 +108,10 @@ struct FShaderCacheSerializeContext : public FShaderSerializeContext
 	}
 
 	/* Populates the given code array (transfering ownership) and resets the internal view to point to the new owning array's data */
-	void MoveCode(TArray<FCompositeBuffer>& TargetCode, TArray<FCompressedBuffer>& TargetSymbols)
+	void MoveCode(TArray<FCompositeBuffer>& TargetCode)
 	{
 		TargetCode = MoveTemp(OwnedShaderCode);
 		ShaderCode = TargetCode;
-		TargetSymbols = MoveTemp(OwnedShaderSymbols);
-		ShaderSymbols = TargetSymbols;
-
-		checkf(ShaderCode.Num() == ShaderSymbols.Num(), TEXT("It is required to serialize a (possibly empty, but non-null) symbols buffer for every code buffer."));
 	}
 
 	/* Returns true if there is valid serialized data referenced by this context. */
@@ -176,12 +161,12 @@ struct FShaderCacheLoadContext : public FShaderCacheSerializeContext
 	FShaderCacheLoadContext() = default;
 
 	/* Constructor which references buffers (and an array of code buffers) owned elsewhere, does not allocate the OwnedShaderCode array */
-	RENDERCORE_API FShaderCacheLoadContext(FSharedBuffer ShaderObjectData, TArrayView<FCompositeBuffer> CodeBuffers, TArrayView<FCompressedBuffer> SymbolBuffers);
+	RENDERCORE_API FShaderCacheLoadContext(FSharedBuffer ShaderObjectData, TArrayView<FCompositeBuffer> CodeBuffers);
 
 	virtual ~FShaderCacheLoadContext() = default;
 
 	/* Resets internal state to point to the given buffers and recreates the owned memoryreader */
-	RENDERCORE_API void Reset(FSharedBuffer ShaderObjectData, TArrayView<FCompositeBuffer> CodeBuffers, TArrayView<FCompressedBuffer> SymbolBuffers);
+	RENDERCORE_API void Reset(FSharedBuffer ShaderObjectData, TArrayView<FCompositeBuffer> CodeBuffers);
 
 	/* Call to reset reader to start position so the same load context can be used to populate multiple objects. */
 	RENDERCORE_API void Reuse();
