@@ -320,6 +320,9 @@ namespace Gauntlet
 			// Tear down accounts
 			TeardownAccounts();
 
+			// dispose now, not during shutdown gc, because this runs commands...
+			DevicePool.Instance.Dispose();
+
 			// If only running a single unreal test node, we'll direct the summary artifact link to the specific test
 			string ArtifactPath = Globals.LogDir;
 			if(AllTestNodes.Count == 1)

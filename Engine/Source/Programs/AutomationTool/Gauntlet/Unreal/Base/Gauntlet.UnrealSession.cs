@@ -727,11 +727,9 @@ namespace Gauntlet
 				return true;
 			}
 
-			// Figure out how many of each device we need
+			// figure out how many of each device we need
 			Dictionary<UnrealDeviceTargetConstraint, int> RequiredDeviceTypes = new Dictionary<UnrealDeviceTargetConstraint, int>();
-			IEnumerable<UnrealSessionRole> RolesThatRequireDevice = SessionRoles
-				.Where(Role => !Role.IsNullRole())
-				.Where(RoleNeedsDevice);
+			IEnumerable<UnrealSessionRole> RolesThatRequireDevice = SessionRoles.Where(R => !R.IsNullRole());
 
 			// Get a count of the number of devices required for each platform
 			foreach (UnrealSessionRole Role in RolesThatRequireDevice)
@@ -748,7 +746,7 @@ namespace Gauntlet
 
 			try
 			{
-				return UnrealDeviceReservation.TryReserveDevices(RequiredDeviceTypes, RolesThatRequireDevice.Count(), true);
+				return UnrealDeviceReservation.TryReserveDevices(RequiredDeviceTypes, RolesThatRequireDevice.Count());
 			}
 			catch (Exception ex)
 			{
