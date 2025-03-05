@@ -1220,7 +1220,7 @@ namespace uba
 	StorageImpl::StorageImpl(const StorageCreateInfo& info, const tchar* logPrefix)
 	:	m_workManager(info.workManager)
 	,	m_logger(info.writer, logPrefix)
-	,	m_activeCopyOrLinkEvent(false)
+	,	m_maxParallelCopyOrLinkBottleneck(info.maxParallelCopyOrLink)
 	,	m_casDataBuffer(m_logger, info.workManager)
 	{
 		m_casCapacityBytes = info.casCapacityBytes;
@@ -1247,8 +1247,6 @@ namespace uba
 		m_rootDir.Append(TC("cas")).EnsureEndsWithSlash();
 
 		m_casDataBuffer.AddTransient(TC("CasData"), info.keepTransientDataMapped);
-
-		m_maxParallelCopyOrLink = info.maxParallelCopyOrLink;
 
 		m_casCompressor = DefaultCompressor;
 		m_casCompressionLevel = DefaultCompressionLevel;
@@ -2345,28 +2343,9 @@ namespace uba
 
 		auto& stats = Stats();
 		
-		u32 maxParallelCopyOrLink = m_maxParallelCopyOrLink;
-		{
-			SCOPED_FUTEX(m_activeCopyOrLinkLock, lock);
-			if (m_activeCopyOrLink > maxParallelCopyOrLink)
-			{
-				TimerScope ts(stats.copyOrLinkWait);
-				while (m_activeCopyOrLink > maxParallelCopyOrLink)
-				{
-					lock.Leave();
-					m_activeCopyOrLinkEvent.IsSet(2000);
-					lock.Enter();
-				}
-			}
-			++m_activeCopyOrLink;
-		}
-		
-		auto activeGuard = MakeGuard([&]()
-			{
-				SCOPED_FUTEX(m_activeCopyOrLinkLock, lock);
-				--m_activeCopyOrLink;
-				m_activeCopyOrLinkEvent.Set();
-			});
+		#if PLATFORM_WINDOWS
+		BottleneckScope bs(m_maxParallelCopyOrLinkBottleneck, stats.copyOrLinkWait);
+		#endif
 
 		StringBuffer<> forKey;
 		forKey.Append(destination);
@@ -2444,13 +2423,6 @@ namespace uba
 				SCOPED_FUTEX(fileEntry.lock, entryLock);
 				fileEntry.verified = false;
 				fileEntry.isTemp = isTemp;
-
-				// This is to reduce number of active CreateFiles.. seems like machines don't like tons of CreateFile at the same time
-				#if PLATFORM_WINDOWS
-				constexpr u32 bottleneckMax = 16;
-				static Bottleneck bottleneck(bottleneckMax);
-				BottleneckScope scope(bottleneck);
-				#endif
 
 				u64 sizeOnDisk = decompressedSize;
 

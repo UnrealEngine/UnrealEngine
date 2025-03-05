@@ -174,7 +174,7 @@ namespace uba
 				tr.left += line.left;
 				tr.top += line.top;
 				SetTextColor(hdc, line.color);
-				DrawTextW(hdc, line.str.data(), u32(line.str.size()), &tr, DT_SINGLELINE);
+				DrawTextW(hdc, line.str.data(), u32(line.str.size()), &tr, DT_SINGLELINE|DT_NOPREFIX);
 			}
 		}
 
@@ -946,7 +946,7 @@ namespace uba
 				for (u32 i=0; i!=lineCount; ++i)
 				{
 					RECT rect = { 0, 0, 0, 0 };
-					DrawTextW(hdc, lines[i].data, lines[i].count, &rect, DT_SINGLELINE|DT_NOCLIP|DT_CALCRECT);
+					DrawTextW(hdc, lines[i].data, lines[i].count, &rect, DT_SINGLELINE|DT_NOPREFIX|DT_NOCLIP|DT_CALCRECT);
 					int top = (clientRect.bottom - rect.bottom)/2 + i*20;
 					rect.left = (clientRect.right - rect.right)/2;
 					rect.right = (clientRect.right + rect.right)/2;
@@ -959,7 +959,7 @@ namespace uba
 						InflateRect(&r, 4, 2);
 						fillRect(r, m_tooltipBackgroundBrush);
 					}
-					DrawTextW(hdc, lines[i].data, lines[i].count, &rect, DT_SINGLELINE|DT_NOCLIP);
+					DrawTextW(hdc, lines[i].data, lines[i].count, &rect, DT_SINGLELINE|DT_NOPREFIX|DT_NOCLIP);
 				}
 			};
 
@@ -1071,7 +1071,7 @@ namespace uba
 				str.Appendf(TC("Unsupported trace version %u (Versions supported are %u to %u)"), m_traceView.version, TraceReadCompatibilityVersion, TraceVersion);
 				HFONT handle = CreateFontW(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, m_config.fontName.c_str());
 				SelectObject(hdc, handle);
-				DrawTextW(hdc, str.data, str.count, (RECT*)&clientRect, DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+				DrawTextW(hdc, str.data, str.count, (RECT*)&clientRect, DT_CENTER|DT_NOPREFIX|DT_SINGLELINE|DT_VCENTER);
 				DeleteObject(handle);
 			}
 			else
@@ -1275,9 +1275,14 @@ namespace uba
 			{
 				if (posY + GraphHeight >= progressRect.top && posY + GraphHeight - 5 < progressRect.bottom)
 				{
+					bool isRemote = !isFirst;
 					int posX = int(m_scrollPosX) + progressRect.left;
+					if (isRemote)
+						posX -= 15; // TODO: This should be calculated instead.. remote graph stats are much older
 					int graphBaseY = posY + GraphHeight - 4;
 					double graphHeight = double(GraphHeight - 2);
+
+					Vector<POINT> line;
 
 					auto drawGraph = [&](auto& values, auto maxValue, double scale, HPEN pen, bool accumulatingValue, int offsetY = 0)
 						{
@@ -1289,6 +1294,7 @@ namespace uba
 							int prevX = 0;
 							int prevY = 0;
 							u64 e = Min(values.size(), session.updates.size());
+							line.clear();
 							for (u64 i=0; i!=e; ++i)
 							{
 								u64 updateTime = session.updates[i];
@@ -1320,12 +1326,15 @@ namespace uba
 								if (x > clientRect.left)
 								{
 									if (isFirstUpdate)
-										MoveToEx(hdc, x, x, NULL);
+									{
+										line.push_back({x, y}); //MoveToEx(hdc, x, y, NULL);
+										isFirstDraw = false;
+									}
 									else
 									{
 										if (isFirstDraw)
-											MoveToEx(hdc, prevX, prevY, NULL);
-										LineTo(hdc, x, y);
+											line.push_back({prevX, prevY}); // MoveToEx(hdc, prevX, prevY, NULL);
+										line.push_back({x, y}); // LineTo(hdc, x, y);
 										isFirstDraw = false;
 									}
 								}
@@ -1337,6 +1346,8 @@ namespace uba
 								prevValue = value;
 								prevTime = updateTime;
 							}
+							if (line.size() > 1)
+								Polyline(hdc, line.data(), int(line.size()));
 						};
 
 					if (m_config.showNetworkStats && session.highestSendPerS != 0 && session.highestRecvPerS != 0)
@@ -1361,14 +1372,28 @@ namespace uba
 
 			if (m_config.showDetailedData)
 			{
-				auto drawText = [&](const StringBufferBase& text, RECT& rect)
+				auto drawText = [&](const StringBufferBase& text, RECT& rect, u32* outWidth)
 					{
+						if (rect.top > progressRect.bottom)
+							return;
 						bool selected = m_fetchedFilesSelected == processLocation.sessionIndex && text.StartsWith(TC("Fetched Files"));
 						if (selected)
 							SetBkMode(hdc, OPAQUE);
-						DrawTextW(hdc, text.data, text.count, &rect, DT_SINGLELINE);
+						if (rect.bottom > progressRect.bottom)
+						{
+							rect.bottom = progressRect.bottom;
+							ExtTextOutW(hdc, rect.left, rect.top, ETO_CLIPPED, &rect, text.data, text.count, NULL);
+						}
+						else
+							ExtTextOutW(hdc, rect.left, rect.top, 0, NULL, text.data, text.count, NULL);
 						if (selected)
 							SetBkMode(hdc, TRANSPARENT);
+						if (outWidth)
+						{
+							SIZE s;
+							GetTextExtentPoint32W(hdc, text.data, text.count, &s);
+							*outWidth = u32(s.cx);
+						}
 					};
 				bool isRemote = processLocation.sessionIndex != 0;
 				PaintDetailedStats(posY, progressRect, session, isRemote, playTime, drawText);
@@ -1872,10 +1897,10 @@ namespace uba
 					SetTextColor(hdc, color);
 					RECT r{left, top, left+200, top+200};
 					auto strLen = TStrlen(text);
-					DrawTextW(hdc, text, strLen, &r, DT_SINGLELINE|DT_NOCLIP|DT_CALCRECT);
+					DrawTextW(hdc, text, strLen, &r, DT_SINGLELINE|DT_NOCLIP|DT_NOPREFIX|DT_CALCRECT);
 					left -= (r.right - r.left) + 5;
 					r.left = left;
-					DrawTextW(hdc, text, strLen, &r, DT_SINGLELINE|DT_NOCLIP);
+					DrawTextW(hdc, text, strLen, &r, DT_SINGLELINE|DT_NOCLIP|DT_NOPREFIX);
 				};
 
 			if (m_config.showCpuMemStats)
@@ -2166,7 +2191,7 @@ namespace uba
 
 
 			for (auto& pair : m_stats.drives)
-				logger.SetColor(m_driveColor).Info(L"  %c: %u%%", pair.first, pair.second);
+				logger.SetColor(m_driveColor).Info(L"  %c: %u%% R:%sps W:%sps", pair.first, pair.second.busyPercent, BytesToText(pair.second.readPerSecond).str, BytesToText(pair.second.writePerSecond).str);
 
 			logger.AddSpace(3);
 			logger.DrawAtCursor();
@@ -2441,6 +2466,8 @@ namespace uba
 		progressRect.left += m_progressRectLeft;
 
 		SelectObject(hdc, m_textPen);
+		Vector<DWORD> lines;
+		Vector<POINT> points;
 
 		while (true)
 		{
@@ -2474,21 +2501,25 @@ namespace uba
 					textRect.bottom = textRect.top + m_activeFont.height;
 					textRect.right = pos + 20;
 					textRect.left = pos - 20;
-					DrawTextW(hdc, buffer.data, buffer.count, &textRect, DT_SINGLELINE | DT_CENTER);
+					ExtTextOutW(hdc, textRect.left, textRect.top, 0, NULL, buffer.data, buffer.count, NULL);
 				}
 			}
 			if (!(number % lineStepSize))
 			{
-				MoveToEx(hdc, pos, top, NULL);
-				LineTo(hdc, pos, lineBottom);
+				points.push_back({pos, top});
+				points.push_back({pos, lineBottom});
+				lines.push_back(2);
 			}
 
 			++number;
 			++index;
 		}
 
-		MoveToEx(hdc, m_contentWidth, top - 25, NULL);
-		LineTo(hdc, m_contentWidth, top);
+		points.push_back({m_contentWidth, top - 25});
+		points.push_back({m_contentWidth, top});
+		lines.push_back(2);
+
+		PolyPolyline(hdc, points.data(), lines.data(), int(lines.size()));
 
 		/*
 		POINT cursorPos;
@@ -2508,29 +2539,51 @@ namespace uba
 		int stepY = m_activeFont.height;
 		int startPosY = posY;
 		int posX = progressRect.left + 5;
-		RECT textRect;
-		textRect.top = posY;
-		textRect.bottom = posY + 20;
-		textRect.left = posX;
-		textRect.right = posX + 1000;
+		int maxY = posY + stepY;
+		u32 maxTextWidth = 0;
 
+		RECT textRect;
 		auto drawText = [&](const wchar_t* format, ...)
 			{
 				textRect.top = posY;
-				textRect.bottom = posY + stepY;
+				textRect.bottom = posY + 20;
+				textRect.left = posX;
+				textRect.right = posX + 1000;
 				posY += stepY;
 				StringBuffer<> str;
 				va_list arg;
 				va_start(arg, format);
 				str.Append(format, arg);
 				va_end(arg);
-				drawTextFunc(str, textRect);
+				u32 lastTextWidth = 0;
+				drawTextFunc(str, textRect, &lastTextWidth);
+				maxTextWidth = Max(maxTextWidth, lastTextWidth);
+				maxY = Max(maxY, posY);
 			};
 
 		if (isRemote)
 		{
 			drawText(L"Finished Processes: %u", session.processExitedCount);
 			drawText(L"Active Processes: %u", session.processActiveCount);
+			drawText(L"ClientId: %u  TcpCount: %u", session.clientUid.data1, session.connectionCount.empty() ? 1 : session.connectionCount.back());
+
+			if (session.disconnectTime == ~u64(0))
+			{
+				if (session.proxyCreated)
+					drawText(L"Proxy(HOSTED): %ls", session.proxyName.c_str());
+				else if (!session.proxyName.empty())
+					drawText(L"Proxy: %ls", session.proxyName.c_str());
+				else
+					drawText(L"Proxy: None");
+			}
+
+			bool hasFileDetails = !session.fetchedFiles.empty() || !session.storedFiles.empty();
+
+			if (!hasFileDetails)
+			{
+				posY = startPosY;
+				posX += maxTextWidth + 15;
+			}
 
 			if (!session.updates.empty())
 			{
@@ -2545,21 +2598,9 @@ namespace uba
 					sendPerS = u64(float(updateSend - session.prevSend) / duration);
 					recvPerS = u64(float(updateRecv - session.prevRecv) / duration);
 				}
-				drawText(L"ClientId: %u  TcpCount: %u", session.clientUid.data1, session.connectionCount.back());
-				drawText(L"Recv: %ls (%sps)", BytesToText(updateRecv), BytesToText(recvPerS*8));
-				drawText(L"Send: %ls (%sps)", BytesToText(updateSend), BytesToText(sendPerS*8));
+				drawText(L"Recv: %ls (%sit/s)", BytesToText(updateRecv), BytesToText(recvPerS*8));
+				drawText(L"Send: %ls (%sit/s)", BytesToText(updateSend), BytesToText(sendPerS*8));
 			}
-
-			if (session.disconnectTime == ~u64(0))
-			{
-				if (session.proxyCreated)
-					drawText(L"Proxy(HOSTED): %ls", session.proxyName.c_str());
-				else if (!session.proxyName.empty())
-					drawText(L"Proxy: %ls", session.proxyName.c_str());
-				else
-					drawText(L"Proxy: None");
-			}
-			int posY1 = posY;
 
 			int fileWidth = 700;
 
@@ -2597,14 +2638,18 @@ namespace uba
 				fetchedFiles.push_back(session.fetchedFiles[kv.second]);
 			std::sort(fetchedFiles.begin(), fetchedFiles.end(), [](const TraceView::FileTransfer& a, const TraceView::FileTransfer& b) { return a.start > b.start; });
 
-			posY = startPosY;
-			posX += 150;
-			drawFiles(L"Fetched", fetchedFiles, session.fetchedFiles.size(), session.fetchedFilesBytes, session.fetchedFilesActive.size(), session.maxVisibleFiles);
-			int posY2 = posY;
-			posY = startPosY;
-			posX += fileWidth;
-			drawFiles(L"Stored", session.storedFiles, session.storedFiles.size(), session.storedFilesBytes, session.storedFilesActive.size(), session.maxVisibleFiles);
-			posY = Max(posY, Max(posY1, posY2));
+			if (hasFileDetails)
+			{
+				posY = startPosY;
+				posX += maxTextWidth + 15;
+			}
+			drawFiles(L"Fetched", fetchedFiles, session.fetchedFilesCount, session.fetchedFilesBytes, session.fetchedFilesActive.size(), session.maxVisibleFiles);
+			if (hasFileDetails)
+			{
+				posY = startPosY;
+				posX += fileWidth;
+			}
+			drawFiles(L"Stored", session.storedFiles, session.storedFilesCount, session.storedFilesBytes, session.storedFilesActive.size(), session.maxVisibleFiles);
 		}
 		else
 		{
@@ -2612,7 +2657,7 @@ namespace uba
 			drawText(L"Active Processes: %u (local: %u)", m_traceView.totalProcessActiveCount, session.processActiveCount);
 			drawText(L"Active Helpers: %u", Max(1u, m_traceView.activeSessionCount) - 1);
 
-			if (!session.updates.empty())
+			if (session.highestSendPerS || session.highestRecvPerS)
 			{
 				auto updateTime = session.updates.back();
 				auto updateSend = session.networkSend.back();
@@ -2627,11 +2672,38 @@ namespace uba
 						sendPerS = u64(float(updateSend - session.prevSend) / duration);
 						recvPerS = u64(float(updateRecv - session.prevRecv) / duration);
 					}
-					drawText(L"Recv: %ls (%sps)", BytesToText(updateRecv), BytesToText(recvPerS));
-					drawText(L"Send: %ls (%sps)", BytesToText(updateSend), BytesToText(sendPerS));
+
+					drawText(L"Recv: %ls (%sit/s)", BytesToText(updateRecv), BytesToText(recvPerS));
+					drawText(L"Send: %ls (%sit/s)", BytesToText(updateSend), BytesToText(sendPerS));
+				}
+			}
+
+			if (!session.updates.empty())
+			{
+				posY = startPosY;
+				posX += maxTextWidth + 10;
+
+				for (auto& pair : session.drives)
+				{
+					auto& drive = pair.second;
+
+					u64 readPerS = 0;
+					u64 writePerS = 0;
+
+					u64 updateCount = session.updates.size();
+					float duration = TimeToS(session.updates.back() - session.prevUpdateTime);
+					if (duration != 0 && updateCount > 1)
+					{
+						readPerS = u64(float(drive.readBytes.back()) / duration);
+						writePerS = u64(float(drive.writeBytes.back()) / duration);
+					}
+				
+					drawText(L"%c: Rd %ls (%s/s) Wr %ls (%s/s) ", pair.first, BytesToText(drive.totalReadBytes).str, BytesToText(readPerS).str, BytesToText(drive.totalWriteBytes).str, BytesToText(writePerS).str);
 				}
 			}
 		}
+
+		posY = maxY;
 	}
 
 	u64 Visualizer::GetPlayTime()
@@ -2825,9 +2897,6 @@ namespace uba
 				if (pos.y >= posY && pos.y < posY + GraphHeight)
 				{
 					int posX = int(m_scrollPosX) + progressRect.left;
-					u64 prevTime = 0;
-					u64 prevSend = 0;
-					u64 prevRecv = 0;
 					int prevX = 100000;
 					for (u64 i=0, e=session.updates.size(); i!=e; ++i)
 					{
@@ -2836,17 +2905,19 @@ namespace uba
 						auto updateRecv = session.networkRecv[i];
 						int x = posX + int(float(TimeToS(updateTime)) * scaleX);
 
-						if (prevSend > updateSend || prevRecv > updateRecv)
-						{
-							prevSend = updateSend;
-							prevRecv = updateRecv;
-							prevX = x;
-							continue;
-						}
-
 						int hitOffset = (prevX - x)/2;
 						if (pos.x + hitOffset >= prevX && pos.x + hitOffset <= x)
 						{
+							u64 prevTime = 0;
+							u64 prevSend = 0;
+							u64 prevRecv = 0;
+							if (i > 0)
+							{
+								prevTime = session.updates[i - 1];
+								prevSend = Min(session.networkSend[i - 1], updateSend);
+								prevRecv = Min(session.networkRecv[i - 1], updateRecv);
+							}
+
 							double duration = TimeToS(updateTime - prevTime);
 							outResult.stats.recvBytes = updateRecv;
 							outResult.stats.sendBytes = updateSend;
@@ -2859,14 +2930,19 @@ namespace uba
 							outResult.statsSelected = true;
 
 							for (auto& pair : session.drives)
-								outResult.stats.drives[pair.first].busyPercent = pair.second.busyPercent[i];
+							{
+								auto& updateBusy = pair.second.busyPercent[i];
+								u64 updateRead = pair.second.readBytes[i];
+								u64 updateWrite = pair.second.writeBytes[i];
+								auto& statsDrive = outResult.stats.drives[pair.first];
+								statsDrive.busyPercent = updateBusy;
+								statsDrive.readPerSecond = u64(float(updateRead) / duration);
+								statsDrive.writePerSecond = u64(float(updateWrite) / duration);
+							}
 							return;
 						}
 
 						prevX = x;
-						prevTime = updateTime;
-						prevSend = updateSend;
-						prevRecv = updateRecv;
 					}
 					posY += GraphHeight;
 				}
@@ -2876,9 +2952,8 @@ namespace uba
 
 			if (m_config.showDetailedData)
 			{
-				auto drawText = [&](const StringBufferBase& text, RECT& rect)
+				auto drawText = [&](const StringBufferBase& text, RECT& rect, u32* outWidth)
 					{
-						//DrawTextW(hdc, text.data, text.count, &rect, DT_SINGLELINE);
 						if (pos.x >= rect.left && pos.x < rect.right && pos.y >= rect.top && pos.y < rect.bottom && text.StartsWith(TC("Fetched Files")))
 							outResult.fetchedFilesSelected = sessionIndex;
 					};
@@ -3371,6 +3446,7 @@ namespace uba
 
 		case WM_PAINT:
 		{
+			u64 start = GetTime();
 			PaintClient([&](HDC hdc, HDC memDC, RECT& rect)
 				{
 					FillRect(memDC, &rect, m_backgroundBrush);
@@ -3379,6 +3455,7 @@ namespace uba
 					m_activeHdc = 0;
 					BitBlt(hdc, 0, 0, rect.right - rect.left, rect.bottom - rect.top, memDC, 0, 0, SRCCOPY);
 				});
+			m_lastPaintTimeMs = TimeToMs(GetTime() - start);
 			break;
 		}
 		case WM_SIZE:
@@ -3429,10 +3506,8 @@ namespace uba
 			{
 				UpdateScrollbars(true);
 
-				u64 startTime = GetTime();
-				RedrawWindow(m_hwnd, NULL, NULL, RDW_INVALIDATE|RDW_UPDATENOW);
-				u64 paintTimeMs = TimeToMs(GetTime() - startTime);
-				u32 waitTime = u32(Min(paintTimeMs * 5, 200ull));
+				RedrawWindow(m_hwnd, NULL, NULL, RDW_INVALIDATE); // Don't use RDW_UPDATENOW.. it will cause stutter
+				u32 waitTime = 60u;//u32(Min(m_lastPaintTimeMs * 5, 200ull));
 				if (!m_traceView.finished)
 					SetTimer(m_hwnd, 0, waitTime, NULL);
 			}

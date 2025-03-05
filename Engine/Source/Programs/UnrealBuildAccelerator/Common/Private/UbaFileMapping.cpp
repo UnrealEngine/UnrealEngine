@@ -38,7 +38,8 @@ namespace uba
 		if (flProtect == PAGE_READWRITE)
 		{
 			// Experiment to try to prevent lock happening on AWS servers when lots of helpers are sending back obj files.
-			BottleneckScope bs(g_createFileHandleBottleneck);
+			Timer timer;
+			BottleneckScope bs(g_createFileHandleBottleneck, timer);
 			res = ::CreateFileMappingW(hFile, NULL, flProtect, dwMaximumSizeHigh, dwMaximumSizeLow, lpName);
 		}
 		else

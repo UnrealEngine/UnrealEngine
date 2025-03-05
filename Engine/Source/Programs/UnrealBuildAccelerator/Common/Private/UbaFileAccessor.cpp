@@ -192,12 +192,14 @@ namespace uba
 	{
 		auto& stats = KernelStats::GetCurrent();
 		ExtendedTimerScope ts(stats.writeFile);
-
 		if (!m_isWrite)
 			return m_logger.Error(TC("File %s is not opened for write"), m_fileName);
-
 		stats.writeFile.bytes += dataLen;
+		return InternalWrite(data, dataLen, offset, lastWrite);
+	}
 
+	bool FileAccessor::InternalWrite(const void* data, u64 dataLen, u64 offset, bool lastWrite)
+	{
 #if PLATFORM_WINDOWS
 		bool noBuffering = (m_flagsAndAttributes & FILE_FLAG_NO_BUFFERING) != 0;
 		if (noBuffering)
@@ -216,7 +218,7 @@ namespace uba
 				if (m_writeThroughBufferSize < WriteUnit)
 					return true;
 				m_writeThroughBufferSize = 0;
-				if (!Write(m_writeThroughBuffer, WriteUnit, 0))
+				if (!InternalWrite(m_writeThroughBuffer, WriteUnit, 0, lastWrite))
 					return false;
 			}
 		}

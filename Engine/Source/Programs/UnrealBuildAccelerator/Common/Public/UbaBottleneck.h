@@ -5,6 +5,7 @@
 #include "UbaEvent.h"
 #include "UbaPlatform.h"
 #include "UbaSynchronization.h"
+#include "UbaTimer.h"
 
 namespace uba
 {
@@ -18,7 +19,7 @@ namespace uba
 	{
 		Bottleneck(u32 mc) : m_maxCount(mc) {}
 
-		void Enter(BottleneckTicket& ticket)
+		void Enter(BottleneckTicket& ticket, Timer& timer)
 		{
 			SCOPED_FUTEX(m_lock, lock);
 			if (m_activeCount < m_maxCount)
@@ -39,6 +40,7 @@ namespace uba
 
 			lock.Leave();
 
+			TimerScope ts(timer);
 			ticket.ev.IsSet();
 		}
 
@@ -68,7 +70,7 @@ namespace uba
 
 	struct BottleneckScope
 	{
-		BottleneckScope(Bottleneck& b) : bottleneck(b) { b.Enter(ticket); }
+		BottleneckScope(Bottleneck& b, Timer& timer) : bottleneck(b) { b.Enter(ticket, timer); }
 		~BottleneckScope() { bottleneck.Leave(ticket); }
 
 		Bottleneck& bottleneck;

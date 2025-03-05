@@ -333,6 +333,8 @@ namespace uba
 			Worker* worker = conn.m_server.PopWorker();
 			if (!worker)
 				return false;
+			if (!worker->m_context)
+				return conn.m_server.m_logger.Error(TC("Client %u - Popped worker which has no context"), conn.m_client->id);
 			auto& wc = *worker->m_context;
 			wc.id = messageId;
 			wc.serviceId = serviceId;

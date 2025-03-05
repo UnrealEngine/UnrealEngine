@@ -1116,7 +1116,9 @@ namespace uba
 
 		if (prevQueryTime)
 		{
-			outBusyPercent = (u8)(100.0 - 100.0*(double(idleTime - prevIdleTime) / double(queryTime - prevQueryTime)));
+			double busyPercent = 100.0 - 100.0*(double(idleTime - prevIdleTime) / double(queryTime - prevQueryTime));
+			busyPercent = Max(0.0, Min(100.0, busyPercent));
+			outBusyPercent = (u8)busyPercent;
 			outReadCount = readCount - prevReadCount;
 			outReadBytes = readBytes - prevReadBytes;
 			outWriteCount = writeCount - prevWriteCount;

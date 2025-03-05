@@ -73,6 +73,7 @@ namespace uba
 		UBA_SESSION_STAT(Timer, createMmapFromFile, 12) \
 		UBA_SESSION_STAT(Timer, waitMmapFromFile, 12) \
 		UBA_SESSION_STAT(Timer, getLongNameMsg, 31) \
+		UBA_SESSION_STAT(Timer, waitBottleneck, 40) \
 
     struct SessionStats
 	{

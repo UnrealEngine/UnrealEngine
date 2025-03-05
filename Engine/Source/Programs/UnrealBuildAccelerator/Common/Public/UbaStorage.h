@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaBottleneck.h"
 #include "UbaFile.h"
 #include "UbaFileMapping.h"
 #include "UbaLogger.h"
@@ -253,10 +254,7 @@ namespace uba
 
 		ExternalFileMappingsProvider m_externalFileMappingsProvider;
 
-		u32 m_maxParallelCopyOrLink;
-		Futex m_activeCopyOrLinkLock;
-		Event m_activeCopyOrLinkEvent;
-		u32 m_activeCopyOrLink = 0;
+		Bottleneck m_maxParallelCopyOrLinkBottleneck;
 
 		Futex m_casTableLoadSaveLock;
 		bool m_casTableLoaded = false;

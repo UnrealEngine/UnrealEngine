@@ -537,6 +537,16 @@ namespace uba
 			session.cpuLoad.push_back(cpuLoad);
 			session.connectionCount.push_back(connectionCount);
 			
+			for (auto& pair : session.drives)
+			{
+				auto& drive = pair.second;
+				drive.busyPercent.resize(session.updates.size());
+				drive.readCount.resize(session.updates.size());
+				drive.writeCount.resize(session.updates.size());
+				drive.readBytes.resize(session.updates.size());
+				drive.writeBytes.resize(session.updates.size());
+			}
+
 			if (session.prevUpdateTime)
 			{
 				session.highestSendPerS = Max(session.highestSendPerS, float(totalSend - session.prevSend)/TimeToS(time - session.prevUpdateTime));
@@ -840,8 +850,8 @@ namespace uba
 				return false;
 			if (auto session = GetSession(out, clientUid))
 			{
-				session->fetchedFiles.push_back({ CasKeyZero, fileSize, L"", time, time });
 				session->fetchedFilesBytes += fileSize;
+				++session->fetchedFilesCount;
 			}
 			break;
 		}
@@ -926,6 +936,7 @@ namespace uba
 					auto& file = session->fetchedFiles[findIt->second];
 					file.stop = time;
 					session->fetchedFilesBytes += file.size;
+					++session->fetchedFilesCount;
 					session->fetchedFilesActive.erase(findIt);
 					break;
 				}
@@ -961,6 +972,7 @@ namespace uba
 				session->storedFilesActive.try_emplace(key, u32(session->storedFiles.size()));
 				session->storedFiles.push_back({ key, size, hint, time, ~u64(0) });
 				session->storedFilesBytes += size;
+				++session->storedFilesCount;
 			}
 			break;
 		}
@@ -970,8 +982,8 @@ namespace uba
 			u64 fileSize = reader.Read7BitEncoded();
 			if (auto session = GetSession(out, clientUid))
 			{
-				session->storedFiles.push_back({ CasKeyZero, fileSize, L"", time, time });
 				session->storedFilesBytes += fileSize;
+				++session->storedFilesCount;
 			}
 			break;
 		}
@@ -1102,8 +1114,21 @@ namespace uba
 
 			if (out.sessions.empty())
 				break;
-			auto& drive = out.sessions[0].drives[driveLetter];
+			auto& session = out.sessions[0];
+			auto& drive = session.drives[driveLetter];
+
+			if (drive.busyPercent.empty())
+			{
+				u64 updatesCount = session.updates.size(); // We get these before update
+				drive.busyPercent.resize(updatesCount);
+				drive.readCount.resize(updatesCount);
+				drive.writeCount.resize(updatesCount);
+				drive.readBytes.resize(updatesCount);
+				drive.writeBytes.resize(updatesCount);
+			}
+
 			drive.busyHighest = Max(drive.busyHighest, busyPercent);
+
 			drive.busyPercent.push_back(busyPercent);
 			drive.totalReadCount += readCount;
 			drive.totalWriteCount += writeCount;

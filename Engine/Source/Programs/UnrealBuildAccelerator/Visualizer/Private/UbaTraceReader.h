@@ -119,6 +119,8 @@ namespace uba
 			TString notification;
 			u64 fetchedFilesBytes = 0;
 			u64 storedFilesBytes = 0;
+			u32 fetchedFilesCount = 0;
+			u32 storedFilesCount = 0;
 			u32 maxVisibleFiles = 0;
 			u32 fullNameWidth = 0;
 

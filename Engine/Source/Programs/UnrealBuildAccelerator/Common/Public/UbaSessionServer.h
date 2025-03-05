@@ -203,6 +203,7 @@ namespace uba
 		bool m_allowKillOnMem = false;
 		bool m_remoteLogEnabled = false;
 		bool m_remoteTraceEnabled = false;
+		bool m_traceIOEnabled = false;
 
 		SessionServer(const SessionServer&) = delete;
 		void operator=(const SessionServer&) = delete;

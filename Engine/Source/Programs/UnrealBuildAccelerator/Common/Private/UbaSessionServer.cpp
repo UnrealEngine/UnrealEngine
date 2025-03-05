@@ -105,6 +105,7 @@ namespace uba
 			table->GetValueAsBool(remoteLogEnabled, TC("RemoteLogEnabled"));
 			table->GetValueAsBool(remoteTraceEnabled, TC("RemoteTraceEnabled"));
 			table->GetValueAsBool(nameToHashTableEnabled, TC("NameToHashTableEnabled"));
+			table->GetValueAsBool(traceIOEnabled, TC("TraceIOEnabled"));
 		}
 	}
 
@@ -169,6 +170,7 @@ namespace uba
 		m_memKillLoadPercent = info.memKillLoadPercent;
 		m_remoteLogEnabled = info.remoteLogEnabled;
 		m_remoteTraceEnabled = info.remoteTraceEnabled;
+		m_traceIOEnabled = info.traceIOEnabled;
 
 		if (m_resetCas)
 			m_storage.Reset();
@@ -1071,7 +1073,8 @@ namespace uba
 				if (!h.IsValid())
 				{
 					success = false;
-					return m_logger.Warning(TC("Failed to find process for id %u when receiving SendFileToServer message"), processId);
+					m_logger.Info(TC("Failed to find process for id %u when receiving SendFileToServer message"), processId);
+					return false;
 				}
 
 				RootsHandle rootsHandle = h.GetStartInfo().rootsHandle;
@@ -1394,7 +1397,10 @@ namespace uba
 		u32 processId = u32(reader.Read7BitEncoded());
 		ProcessHandle h(GetProcess(processId));
 		if (!h.IsValid())
-			return m_logger.Error(TC("Failed to find process for id %u when receiving custom message"), processId);
+		{
+			m_logger.Info(TC("Failed to find process for id %u when receiving custom message"), processId);
+			return false;
+		}
 		auto& process = *(RemoteProcess*)h.m_process;
 		auto& inputs = process.m_trackedInputs;
 		u64 size = inputs.size();
@@ -1413,8 +1419,8 @@ namespace uba
 		ProcessHandle h = ProcessRemoved(processId);
 		if (!h.m_process)
 		{
-			m_logger.Warning(TC("Client finished process with id %u that is not found on server"), processId);
-			return true;
+			m_logger.Info(TC("Client finished process with id %u that is not found on server"), processId);
+			return false;
 		}
 		auto& process = *(RemoteProcess*)h.m_process;
 
@@ -1422,8 +1428,8 @@ namespace uba
 		if (!m_activeRemoteProcesses.erase(&process))
 		{
 			cs2.Leave();
-			m_logger.Warning(TC("Got finished process but process was not in active remote processes. Was there a disconnect happening directly after but executed before?"));
-			return true;
+			m_logger.Info(TC("Got finished process but process was not in active remote processes. Was there a disconnect happening directly after but executed before?"));
+			return false;
 		}
 		u32 sessionIndex = process.m_sessionId - 1;
 		if (sessionIndex >= m_clientSessions.size())
@@ -1595,7 +1601,10 @@ namespace uba
 		u32 prevExitCode = reader.ReadU32();
 		ProcessHandle h(GetProcess(processId));
 		if (!h.IsValid())
-			return m_logger.Error(TC("Failed to find process for id %u when receiving GetNextProcess message"), processId);
+		{
+			m_logger.Info(TC("Failed to find process for id %u when receiving GetNextProcess message"), processId);
+			return false;
+		}
 
 		auto& remoteProcess = *(RemoteProcess*)h.m_process;
 		SCOPED_FUTEX(remoteProcess.m_exitedLock, exitedLock);
@@ -1625,7 +1634,10 @@ namespace uba
 		u32 processId = reader.ReadU32();
 		ProcessHandle h(GetProcess(processId));
 		if (!h.IsValid())
-			return m_logger.Error(TC("Failed to find process for id %u when receiving custom message"), processId);
+		{
+			m_logger.Info(TC("Failed to find process for id %u when receiving custom message"), processId);
+			return false;
+		}
 		auto& remoteProcess = *(RemoteProcess*)h.m_process;
 		SCOPED_FUTEX(remoteProcess.m_exitedLock, exitedLock);
 		CustomMessage(remoteProcess, reader, writer);
@@ -1637,7 +1649,10 @@ namespace uba
 		u32 processId = reader.ReadU32();
 		ProcessHandle h(GetProcess(processId));
 		if (!h.IsValid())
-			return m_logger.Error(TC("Failed to find process for id %u when receiving update environment message"), processId);
+		{
+			m_logger.Info(TC("Failed to find process for id %u when receiving update environment message"), processId);
+			return false;
+		}
 		StringBuffer<> reason;
 		reader.ReadString(reason);
 		m_trace.ProcessEnvironmentUpdated(processId, reason, reader.GetPositionData(), reader.GetLeft(), ToView(h.GetStartInfo().breadcrumbs));
@@ -2171,7 +2186,7 @@ namespace uba
 		u64 memTotal = m_memTotal;
 
 
-		if (m_detailedTrace)
+		if (m_traceIOEnabled)
 		{
 			for (auto& volume : m_volumeCache.volumes)
 			{
@@ -2182,7 +2197,10 @@ namespace uba
 				u64 readBytes;
 				u32 writeCount;
 				u64 writeBytes;
-				volume.UpdateStats(busyPercent, readCount, readBytes, writeCount, writeBytes);
+				if (!volume.UpdateStats(busyPercent, readCount, readBytes, writeCount, writeBytes))
+					continue;
+				if (!busyPercent && !readCount && !readBytes && !writeCount && !writeBytes)
+					continue;
 				m_trace.DriveUpdate(volume.drives[0], busyPercent, readCount, readBytes, writeCount, writeBytes);
 			}
 		}

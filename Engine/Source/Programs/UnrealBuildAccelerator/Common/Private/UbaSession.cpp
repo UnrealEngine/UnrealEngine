@@ -2855,7 +2855,7 @@ namespace uba
 
 		// This is to not kill I/O when writing lots of pdb/dlls in parallel
 		#if PLATFORM_WINDOWS
-		BottleneckScope scope(m_writeFilesBottleneck);
+		BottleneckScope scope(m_writeFilesBottleneck, Stats().waitBottleneck);
 		#endif
 
 		Atomic<bool> success = true;
