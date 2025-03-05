@@ -54,21 +54,16 @@ void UProductionSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	// Register a callback to detect when a ULevelSequenceProjectSettings property has changed to be notified when the DefaultDisplayRate changes
-	ULevelSequenceProjectSettings* LevelSequenceSettings = GetMutableDefault<ULevelSequenceProjectSettings>();
-	LevelSequenceSettings->OnSettingChanged().AddUObject(this, &UProductionSettings::OnLevelSequenceSettingChanged);
+	CacheProjectDefaults();
 
-	const UMovieSceneToolsProjectSettings* const MovieSceneToolsSettings = GetDefault<UMovieSceneToolsProjectSettings>();
-
-	// Cache the original tooltips for these properties to reset if the active production is set to "None"
+	// Cache the original values for these tooltips to reset if the active production is set to "None"
+	const ULevelSequenceProjectSettings* const LevelSequenceSettings = GetMutableDefault<ULevelSequenceProjectSettings>();
 	FProperty* DefaultDisplayRateProperty = LevelSequenceSettings->GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ULevelSequenceProjectSettings, DefaultDisplayRate));
 	OriginalDefaultDisplayRateTooltip = DefaultDisplayRateProperty->GetMetaData(TEXT("ToolTip"));
 
+	const UMovieSceneToolsProjectSettings* const MovieSceneToolsSettings = GetDefault<UMovieSceneToolsProjectSettings>();
 	FProperty* DefaultStartTimeProperty = MovieSceneToolsSettings->GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMovieSceneToolsProjectSettings, DefaultStartTime));
 	OriginalDefaultStartTimeTooltip = DefaultStartTimeProperty->GetMetaData(TEXT("ToolTip"));
-
-	// Cache the original config value for the default display rate, so that it can be reset if the user sets their active production to "None"
-	DefaultDisplayRateProjectSetting = LevelSequenceSettings->DefaultDisplayRate;
 
 	// Load the serialized active production name from user settings
 	const FString ConfigSection = UProductionSettings::StaticClass()->GetPathName();
@@ -101,6 +96,16 @@ void UProductionSettings::PostInitProperties()
 		};
 
 	FCoreDelegates::OnPostEngineInit.AddLambda(RegisterNamespaceFilter);
+}
+
+void UProductionSettings::CacheProjectDefaults()
+{
+	// Cache the original values for these properties to reset if the active production is set to "None"
+	const ULevelSequenceProjectSettings* const LevelSequenceSettings = GetMutableDefault<ULevelSequenceProjectSettings>();
+	ProjectDefaultDisplayRate = LevelSequenceSettings->DefaultDisplayRate;
+
+	const UMovieSceneToolsProjectSettings* const MovieSceneToolsSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+	ProjectDefaultStartTime = MovieSceneToolsSettings->DefaultStartTime;
 }
 
 void UProductionSettings::ApplyProjectOverrides()
@@ -151,7 +156,7 @@ void UProductionSettings::OverrideDefaultDisplayRate()
 	}
 	else
 	{
-		LevelSequenceSettings->DefaultDisplayRate = DefaultDisplayRateProjectSetting;
+		LevelSequenceSettings->DefaultDisplayRate = ProjectDefaultDisplayRate;
 	}
 
 	// Update the default display rate cvar to match
@@ -163,13 +168,17 @@ void UProductionSettings::OverrideDefaultDisplayRate()
 
 void UProductionSettings::OverrideDefaultStartTime()
 {
+	// Update the DefaultStartTime property of the movie scene tools project settings to the value of the active production
+	// If there is no active production, the movie scene tools project setting is reset to its default config value
+	UMovieSceneToolsProjectSettings* MovieSceneToolsSettings = GetMutableDefault<UMovieSceneToolsProjectSettings>();
+
 	if (ActiveProduction)
 	{
-		// Update the DefaultStartTime property of the movie scene tools project settings to the value of the active production
-		UMovieSceneToolsProjectSettings* MovieSceneToolsSettings = GetMutableDefault<UMovieSceneToolsProjectSettings>();
-
 		MovieSceneToolsSettings->DefaultStartTime = ActiveProduction->DefaultDisplayRate.AsSeconds(FFrameNumber(ActiveProduction->DefaultStartFrame));
-		MovieSceneToolsSettings->SaveConfig();
+	}
+	else
+	{
+		MovieSceneToolsSettings->DefaultStartTime = ProjectDefaultStartTime;
 	}
 }
 
@@ -271,15 +280,6 @@ void UProductionSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 	}
 }
 
-void UProductionSettings::OnLevelSequenceSettingChanged(UObject* Object, struct FPropertyChangedEvent& PropertyChangedEvent)
-{
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULevelSequenceProjectSettings, DefaultDisplayRate))
-	{
-		const ULevelSequenceProjectSettings* const LevelSequenceSettings = GetDefault<ULevelSequenceProjectSettings>();
-		DefaultDisplayRateProjectSetting = LevelSequenceSettings->DefaultDisplayRate;
-	}
-}
-
 void UProductionSettings::AddProduction()
 {
 	const int32 ArrayIndex = Productions.Add(FCinematicProduction());
@@ -351,6 +351,12 @@ FCinematicProduction* UProductionSettings::GetActiveProduction() const
 
 void UProductionSettings::SetActiveProduction(FGuid ProductionID)
 {
+	// If the active production is currently None, before setting it and applying the project overrides, cache some project defaults to restore later if the active production is set to None again
+	if (!ActiveProduction)
+	{
+		CacheProjectDefaults();
+	}
+
 	if (ActiveProduction)
 	{
 		// Unregister any default asset names that the previously active production had set

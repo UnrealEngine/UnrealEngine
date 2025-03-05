@@ -152,9 +152,6 @@ public:
 	FOnActiveProductionChanged& OnActiveProductionChanged() { return ActiveProductionChangedDelegate; }
 
 private:
-	/** Callback when a property of ULevelSequenceProjectSettings has changed */
-	void OnLevelSequenceSettingChanged(UObject* Object, struct FPropertyChangedEvent& PropertyChangedEvent);
-
 	/** Applies overrides to various project settings based on the active production settings */
 	void ApplyProjectOverrides();
 
@@ -176,6 +173,9 @@ private:
 	/** Set the active production name and write out the new value to EditorPerProjectUserSettings.ini */
 	void SetActiveProductionName();
 
+	/** Cache the default project settings that are overridden by the active production, used to reset when there is no active production */
+	void CacheProjectDefaults();
+
 public:
 	/** Name of the active production */
 	UPROPERTY(VisibleAnywhere, Category = "Default", meta=(DisplayName="Active Production"))
@@ -189,8 +189,9 @@ private:
 	/** Pointer to the active production (in the Productions array) */
 	FCinematicProduction* ActiveProduction;
 
-	/** Default value of DefaultDisplayRate in the level sequence project setting, used to reset it when there is no active production */
-	FString DefaultDisplayRateProjectSetting;
+	/** Cached default project settings that are overridden by the active production, used to reset when there is no active production */
+	FString ProjectDefaultDisplayRate;
+	float ProjectDefaultStartTime;
 
 	/** Default asset names previously registered with AssetTools, used to reset them when the active production changes */
 	TMap<const UClass*, FString> ProjectDefaultAssetNames;
