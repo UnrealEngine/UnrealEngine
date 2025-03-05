@@ -195,6 +195,10 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	async tick() {
 		// Update the Last Good Change from the gate file in Perforce
 		this.gate.tick()
+		if (this.sourceNode.previewMode) {
+		    return true
+		}
+		// Add any actions that should occur only if not in preview mode here
 		return true
 	}
 

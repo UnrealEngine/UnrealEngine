@@ -88,7 +88,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 	constructor(
 		branchDef: Branch,
-		private readonly previewMode: boolean,
+		readonly previewMode: boolean,
 		mailer: Mailer,
 		slackMessages: SlackMessages | undefined,
 		externalUrl: string, 
@@ -242,10 +242,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 	/** @return true if full tick completed, only used for analytics */
 	async tick() {
+		await Promise.all(Array.from(this.edges.values(), async edgeBot => edgeBot.tick()))
 		if (this.previewMode) {
 			return false
 		}
-		await Promise.all(Array.from(this.edges.values(), async edgeBot => edgeBot.tick()))
 
 		// Pre-tick
 
