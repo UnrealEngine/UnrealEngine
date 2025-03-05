@@ -42,12 +42,14 @@ namespace UE::Learning
 		LEARNINGTRAINING_API ETrainerResponse RecvNetwork(
 			FSocket& Socket,
 			const int32 NetworkId,
+			int32& OutNetworkVersion,
 			ULearningNeuralNetworkData& OutNetwork,
 			FSubprocess* Process,
 			TLearningArrayView<1, uint8> OutNetworkBuffer,
 			const float Timeout = Trainer::DefaultTimeout,
 			FRWLock* NetworkLock = nullptr,
-			const ELogSetting LogSettings = Trainer::DefaultLogSettings);
+			const ELogSetting LogSettings = Trainer::DefaultLogSettings,
+			const float SignalTimeout = Trainer::DefaultTimeout);
 
 		LEARNINGTRAINING_API ETrainerResponse SendWithTimeout(
 			FSocket& Socket,
@@ -84,6 +86,7 @@ namespace UE::Learning
 
 		LEARNINGTRAINING_API ETrainerResponse SendExperience(
 			FSocket& Socket,
+			const int32 NetworksVersion,
 			const int32 ReplayBufferId,
 			const FReplayBuffer& ReplayBuffer,
 			FSubprocess* Process,

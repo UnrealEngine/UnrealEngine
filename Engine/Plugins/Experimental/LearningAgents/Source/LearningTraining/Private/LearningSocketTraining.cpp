@@ -73,26 +73,24 @@ namespace UE::Learning::SocketTraining
 	ETrainerResponse RecvNetwork(
 		FSocket& Socket,
 		const int32 NetworkId,
+		int32& OutNetworkVersion,
 		ULearningNeuralNetworkData& OutNetwork,
 		FSubprocess* Process,
 		TLearningArrayView<1, uint8> OutNetworkBuffer,
 		const float Timeout,
 		FRWLock* NetworkLock,
-		const ELogSetting LogSettings)
+		const ELogSetting LogSettings,
+		const float SignalTimeout)
 	{
 		check(OutNetworkBuffer.Num() == OutNetwork.GetSnapshotByteNum());
-
-		if (LogSettings != ELogSetting::Silent)
-		{
-			UE_LOG(LogLearning, Display, TEXT("Pulling Network..."));
-		}
 
 		uint8 Signal = (uint8)ESignal::Invalid;
 		ETrainerResponse Response = ETrainerResponse::Unexpected;
 
 		while (true)
 		{
-			Response = RecvWithTimeout(Socket, Process, &Signal, 1, Timeout);
+			Response = RecvWithTimeout(Socket, Process, &Signal, 1, SignalTimeout);
+			if (Response == ETrainerResponse::Timeout) { return ETrainerResponse::NetworkSignalTimeout; }
 			if (Response != ETrainerResponse::Success) { return Response; }
 
 			if (Signal == (uint8)ESignal::RecvComplete)
@@ -117,6 +115,9 @@ namespace UE::Learning::SocketTraining
 		Response = RecvWithTimeout(Socket, Process, (uint8*)&Id, sizeof(int32), Timeout);
 		if (Response != ETrainerResponse::Success) { return Response; }
 		checkf(Id == NetworkId, TEXT("Received unexpected network id!"))
+
+		Response = RecvWithTimeout(Socket, Process, (uint8*)&OutNetworkVersion, sizeof(int32), Timeout);
+		if (Response != ETrainerResponse::Success) { return Response; }
 
 		Response = RecvWithTimeout(Socket, Process, OutNetworkBuffer.GetData(), OutNetworkBuffer.Num(), Timeout);
 		if (Response != ETrainerResponse::Success) { return Response; }
@@ -287,6 +288,7 @@ namespace UE::Learning::SocketTraining
 
 	ETrainerResponse SendExperience(
 		FSocket& Socket,
+		const int32 NetworksVersion,
 		const int32 ReplayBufferId,
 		const FReplayBuffer& ReplayBuffer,
 		FSubprocess* Process,
@@ -300,6 +302,9 @@ namespace UE::Learning::SocketTraining
 
 		const uint8 Signal = (uint8)ESignal::SendExperience;
 		ETrainerResponse Response = SendWithTimeout(Socket, Process, &Signal, 1, Timeout);
+		if (Response != ETrainerResponse::Success) { return Response; }
+
+		Response = SendWithTimeout(Socket, Process, (const uint8*)&NetworksVersion, sizeof(int32), Timeout);
 		if (Response != ETrainerResponse::Success) { return Response; }
 
 		Response = SendWithTimeout(Socket, Process, (const uint8*)&ReplayBufferId, sizeof(int32), Timeout);

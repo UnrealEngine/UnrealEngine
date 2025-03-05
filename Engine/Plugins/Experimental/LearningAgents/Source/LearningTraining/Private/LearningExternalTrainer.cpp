@@ -6,7 +6,6 @@
 #include "LearningNeuralNetwork.h"
 #include "LearningSharedMemoryTraining.h"
 #include "LearningSocketTraining.h"
-
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 
@@ -14,6 +13,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+
+#include "Algo/AllOf.h"
 
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
@@ -274,7 +275,7 @@ namespace UE::Learning
 
 		// Add intermediate path as a temp directory for the tensorboard logging on python side
 		TrainerConfigObject->SetStringField(TEXT("TempDirectory"), *FileManager.ConvertToAbsolutePathForExternalAppForRead(*IntermediatePath));
-
+		
 		TSharedRef<FJsonObject> SharedMemoryConfigObject = MakeShared<FJsonObject>();
 
 		TArray<TSharedPtr<FJsonValue>> NetworkGuidsArray;
@@ -408,6 +409,38 @@ namespace UE::Learning
 			Timeout,
 			NetworkLock,
 			LogSettings);
+	}
+
+	TArray<ETrainerResponse> FSharedMemoryTrainer::ReceiveNetworks(
+		const TArray<int32>& NetworkIds,
+		TArray<TObjectPtr<ULearningNeuralNetworkData>> Networks,
+		TArray<FRWLock*> NetworkLocks,
+		const ELogSetting LogSettings)
+	{
+		checkf(Controls.Region, TEXT("ReceiveNetworks: Controls Shared Memory Region is nullptr"));		
+		check(NetworkIds.Num() == Networks.Num());
+
+		TArray<ETrainerResponse> Responses;
+		Responses.Init(ETrainerResponse::Unexpected, NetworkIds.Num());
+
+		for (int32 i = 0; i < NetworkIds.Num(); ++i)
+		{
+			if (!ensureMsgf(NeuralNetworkSharedMemoryArrayViews.Num() >= NetworkIds[i], TEXT("Network %d has not been added. Call AddNetwork prior to ReceiveNetwork."), NetworkIds[i]))
+			{
+				return Responses;
+			}
+
+			Responses[i] = SharedMemoryTraining::RecvNetwork(
+				Controls.View,
+				NetworkIds[i],
+				*Networks[i],
+				TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
+				NeuralNetworkSharedMemoryArrayViews[NetworkIds[i]].View,
+				Timeout,
+				NetworkLocks.IsValidIndex(i) ? NetworkLocks[i] : nullptr,
+				LogSettings);
+		}
+		return Responses;
 	}
 
 	ETrainerResponse FSharedMemoryTrainer::SendNetwork(
@@ -812,7 +845,124 @@ namespace UE::Learning
 		NetworkBuffers[NetworkId].SetNumUninitialized({Network.GetSnapshotByteNum()});
 		return NetworkId;
 	}
+	
+	TArray<ETrainerResponse> FSocketTrainer::ReceiveNetworks(
+		const TArray<int32>& NetworkIds,
+		TArray<TObjectPtr<ULearningNeuralNetworkData>> Networks,
+		TArray<FRWLock*> NetworkLocks,
+		const ELogSetting LogSettings)
+	{
+		check(NetworkIds.Num() == Networks.Num());
 
+		TArray<ETrainerResponse> Responses;
+		Responses.Init(ETrainerResponse::Unexpected, NetworkIds.Num());
+
+		if (!Socket)
+		{
+			UE_LOG(LogLearning, Error, TEXT("Training socket is nullptr"));
+			return Responses;
+		}
+
+		for (int32 i = 0; i < NetworkIds.Num(); i++)
+		{
+			if (!ensureMsgf(NetworkBuffers.Num() >= NetworkIds[i], TEXT("Network %d has not been added. Call AddNetwork prior to ReceiveNetwork."), NetworkIds[i]))
+			{
+				Responses[i] = ETrainerResponse::Unexpected;
+				continue;
+			}
+			
+			Responses[i] = SocketTraining::RecvNetwork(
+				*Socket,
+				NetworkIds[i],
+				NetworksVersion,
+				*Networks[i],
+				TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
+				NetworkBuffers[NetworkIds[i]],
+				Timeout,
+				NetworkLocks.IsValidIndex(i) ? NetworkLocks[i] : nullptr,
+				LogSettings);
+			}
+
+		if (!Responses.Contains(ETrainerResponse::Completed))
+		{
+			bool bAllSuccess = Algo::AllOf(Responses, [](const ETrainerResponse& Response) { 
+				return Response == ETrainerResponse::Success; 
+			});
+			if (bAllSuccess)
+			{
+				return ReceiveQueuedNetworks(NetworkIds, Networks, NetworkLocks, LogSettings);
+			}
+		}
+		return Responses;
+	}
+
+	TArray<ETrainerResponse> FSocketTrainer::ReceiveQueuedNetworks(
+		const TArray<int32>& NetworkIds,
+		TArray<TObjectPtr<ULearningNeuralNetworkData>> Networks,
+		TArray<FRWLock*> NetworkLocks,
+		const ELogSetting LogSettings)
+	{
+		check(NetworkIds.Num() == Networks.Num());
+
+		TArray<ETrainerResponse> Responses;
+		Responses.Init(ETrainerResponse::Unexpected, NetworkIds.Num());
+
+		if (!Socket)
+		{
+			UE_LOG(LogLearning, Error, TEXT("Training socket is nullptr"));
+			return Responses;
+		}
+		
+		UE_LOG(LogLearning, Display, TEXT("Checking if there is any newer networks... Current version: %d"), NetworksVersion);
+
+		for (int32 i = 0; i < NetworkIds.Num(); i++)
+		{
+			if (!ensureMsgf(NetworkBuffers.Num() >= NetworkIds[i], TEXT("Network %d has not been added. Call AddNetwork prior to ReceiveNetwork."), NetworkIds[i]))
+			{
+				Responses[i] = ETrainerResponse::Unexpected;
+				continue;
+			}
+						
+			// Signal timeout is 0.0f to avoid blocking when checking queued networks
+			const float SignalTimeout = 0.0f;
+			ETrainerResponse Response = SocketTraining::RecvNetwork(
+				*Socket,
+				NetworkIds[i],
+				NetworksVersion,
+				*Networks[i],
+				TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
+				NetworkBuffers[NetworkIds[i]],
+				Timeout,
+				NetworkLocks.IsValidIndex(i) ? NetworkLocks[i] : nullptr,
+				LogSettings,
+				SignalTimeout);
+			
+			// If it's the first network and we received a NetworkSignalTimeout, networks queue is consumed and can end recursion
+			if (i == 0 && Response == ETrainerResponse::NetworkSignalTimeout)
+			{
+				UE_LOG(LogLearning, Display, TEXT("Using the most updated networks version: %d"), NetworksVersion);
+				Responses.Init(ETrainerResponse::Success, NetworkIds.Num());
+				return Responses;
+			}
+
+			Responses[i] = Response;
+		}
+
+		if (!Responses.Contains(ETrainerResponse::Completed))
+		{
+			bool bAllSuccess = Algo::AllOf(Responses, [](const ETrainerResponse& Response) { 
+				return Response == ETrainerResponse::Success; 
+			});
+
+			// Recursively check if there's newer networks in the socket
+			if (bAllSuccess)
+			{
+				return ReceiveQueuedNetworks(NetworkIds, Networks, NetworkLocks, LogSettings);
+			}
+		}
+		return Responses;
+	}
+	
 	ETrainerResponse FSocketTrainer::ReceiveNetwork(
 		const int32 NetworkId,
 		ULearningNeuralNetworkData& OutNetwork,
@@ -833,6 +983,7 @@ namespace UE::Learning
 		return SocketTraining::RecvNetwork(
 			*Socket,
 			NetworkId,
+			NetworksVersion,
 			OutNetwork,
 			TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,
 			NetworkBuffers[NetworkId],
@@ -890,6 +1041,7 @@ namespace UE::Learning
 
 		return SocketTraining::SendExperience(
 			*Socket,
+			NetworksVersion,
 			ReplayBufferId,
 			ReplayBuffer,
 			TrainingProcess.IsValid() ? TrainingProcess->GetTrainingSubprocess() : nullptr,

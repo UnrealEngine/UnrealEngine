@@ -52,6 +52,9 @@ namespace UE::Learning
 
 		// The communication timed-out
 		Timeout = 4,
+
+		// The communication timed-out for a network signal
+		NetworkSignalTimeout = 5,
 	};
 
 	/**

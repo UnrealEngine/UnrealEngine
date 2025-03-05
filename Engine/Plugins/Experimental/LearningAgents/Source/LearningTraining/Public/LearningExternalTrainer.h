@@ -84,6 +84,22 @@ namespace UE::Learning
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) = 0;
 
 		/**
+		* Wait for the trainer to push an array of updated networks.
+		*
+		* @param NetworkIds		Unique network ids
+		* @param OutNetworks		Networks to update
+		* @param Timeout		Timeout to wait in seconds
+		* @param NetworkLocks	Locks to use when updating networks
+		* @param LogSettings	The log verbosity level
+		* @returns				Trainer response
+		*/
+		virtual TArray<ETrainerResponse> ReceiveNetworks(
+			const TArray<int32>& NetworkIds,
+			TArray<TObjectPtr<ULearningNeuralNetworkData>> Networks,
+			TArray<FRWLock*> NetworkLocks = TArray<FRWLock*>(),
+			const ELogSetting LogSettings = Trainer::DefaultLogSettings) = 0;
+
+		/**
 		* Wait for the trainer to be ready and push the current policy network.
 		*
 		* @param NetworkId		Unique network id
@@ -267,6 +283,12 @@ namespace UE::Learning
 			FRWLock* NetworkLock = nullptr,
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
 
+		virtual TArray<ETrainerResponse> ReceiveNetworks(
+			const TArray<int32>& NetworkIds,
+			TArray<TObjectPtr<ULearningNeuralNetworkData>> Networks,
+			TArray<FRWLock*> NetworkLocks = TArray<FRWLock*>(),
+			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
+
 		virtual ETrainerResponse SendNetwork(
 			const int32 NetworkId,
 			const ULearningNeuralNetworkData& Network,
@@ -411,6 +433,18 @@ namespace UE::Learning
 			FRWLock* NetworkLock = nullptr,
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
 
+		virtual TArray<ETrainerResponse> ReceiveNetworks(
+			const TArray<int32>& NetworkIds,
+			TArray<TObjectPtr<ULearningNeuralNetworkData>> Networks,
+			TArray<FRWLock*> NetworkLocks = TArray<FRWLock*>(),
+			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
+
+		virtual TArray<ETrainerResponse> ReceiveQueuedNetworks(
+			const TArray<int32>& NetworkIds,
+			TArray<TObjectPtr<ULearningNeuralNetworkData>> Networks,
+			TArray<FRWLock*> NetworkLocks = TArray<FRWLock*>(),
+			const ELogSetting LogSettings = Trainer::DefaultLogSettings);
+
 		virtual ETrainerResponse SendNetwork(
 			const int32 NetworkId,
 			const ULearningNeuralNetworkData& Network,
@@ -436,5 +470,7 @@ namespace UE::Learning
 		TSharedPtr<FSocketTrainerServerProcess> TrainingProcess = nullptr;
 
 		FSocket* Socket = nullptr;
+
+		int32 NetworksVersion = -1;
 	};
 }

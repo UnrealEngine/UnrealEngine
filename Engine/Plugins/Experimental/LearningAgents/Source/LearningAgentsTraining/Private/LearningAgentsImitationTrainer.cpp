@@ -169,25 +169,6 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 		return;
 	}
 
-	// Check Paths
-
-	const FString PythonExecutablePath = UE::Learning::Trainer::GetPythonExecutablePath(ImitationTrainerPathSettings.GetIntermediatePath());
-
-	if (!FPaths::FileExists(PythonExecutablePath))
-	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Can't find Python executable \"%s\"."), *GetName(), *PythonExecutablePath);
-		return;
-	}
-	const FString PythonContentPath = UE::Learning::Trainer::GetPythonContentPath(ImitationTrainerPathSettings.GetEditorEnginePath());
-
-	if (!FPaths::DirectoryExists(PythonContentPath))
-	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Can't find LearningAgents plugin Content \"%s\"."), *GetName(), *PythonContentPath);
-		return;
-	}
-
-	const FString IntermediatePath = UE::Learning::Trainer::GetIntermediatePath(ImitationTrainerPathSettings.GetIntermediatePath());
-
 	// Sizes
 
 	const int32 ObservationNum = Interactor->GetObservationVectorSize();
@@ -425,7 +406,6 @@ TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateTrainerConfig(con
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
 
 	// Add Training Config Entries
-	ConfigObject->SetStringField(TEXT("TaskName"), TEXT("Training"));
 	ConfigObject->SetStringField(TEXT("TrainerMethod"), TEXT("BehaviorCloning"));
 	ConfigObject->SetStringField(TEXT("TimeStamp"), *FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%S")));
 

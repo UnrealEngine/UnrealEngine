@@ -450,7 +450,6 @@ TSharedRef<FJsonObject> ULearningAgentsPPOTrainer::CreateTrainerConfig(const FLe
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
 
 	// Add Training Task-specific Config Entries
-	ConfigObject->SetStringField(TEXT("TaskName"), TEXT("Training"));
 	ConfigObject->SetStringField(TEXT("TrainerMethod"), TEXT("PPO"));
 	ConfigObject->SetStringField(TEXT("TimeStamp"), *FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%S")));
 
@@ -617,58 +616,31 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 
 		ReplayBuffer->Reset();
 
-		// Get Updated Policy
-		Response = Trainer->ReceiveNetwork(PolicyNetworkId, *Policy->GetPolicyNetworkAsset()->NeuralNetworkData);
-		Policy->GetPolicyNetworkAsset()->ForceMarkDirty();
-
-		if (Response == UE::Learning::ETrainerResponse::Completed)
+		const TArray<int32> NetworkIds = {PolicyNetworkId, CriticNetworkId, EncoderNetworkId, DecoderNetworkId};
+		const TArray<TObjectPtr<ULearningNeuralNetworkData>> Networks = {Policy->GetPolicyNetworkAsset()->NeuralNetworkData, Critic->GetCriticNetworkAsset()->NeuralNetworkData, Policy->GetEncoderNetworkAsset()->NeuralNetworkData, Policy->GetDecoderNetworkAsset()->NeuralNetworkData};
+		TArray<UE::Learning::ETrainerResponse> NetworkResponses = Trainer->ReceiveNetworks(NetworkIds, Networks);
+	
+		TArray<ULearningAgentsNeuralNetwork*> NetworkAssets = { Policy->GetPolicyNetworkAsset(), Critic->GetCriticNetworkAsset(), Policy->GetEncoderNetworkAsset(), Policy->GetDecoderNetworkAsset() };
+		for (ULearningAgentsNeuralNetwork* NetworkAsset : NetworkAssets)
 		{
-			UE_LOG(LogLearning, Display, TEXT("%s: Trainer completed training."), *GetName());
-			DoneTraining();
-			return;
-		}
-		else if (Response != UE::Learning::ETrainerResponse::Success)
-		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Error waiting for policy from trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
-			bHasTrainingFailed = true;
-			EndTraining();
-			return;
+			NetworkAsset->ForceMarkDirty();	
 		}
 
-		// Get Updated Critic
-		Response = Trainer->ReceiveNetwork(CriticNetworkId, *Critic->GetCriticNetworkAsset()->NeuralNetworkData);
-		Critic->GetCriticNetworkAsset()->ForceMarkDirty();
-
-		if (Response != UE::Learning::ETrainerResponse::Success)
+		for (int32 i = 0; i < NetworkIds.Num(); i++)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Error waiting for critic from trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
-			bHasTrainingFailed = true;
-			EndTraining();
-			return;
-		}
-
-		// Get Updated Encoder
-		Response = Trainer->ReceiveNetwork(EncoderNetworkId, *Policy->GetEncoderNetworkAsset()->NeuralNetworkData);
-		Policy->GetEncoderNetworkAsset()->ForceMarkDirty();
-
-		if (Response != UE::Learning::ETrainerResponse::Success)
-		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Error waiting for encoder from trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
-			bHasTrainingFailed = true;
-			EndTraining();
-			return;
-		}
-
-		// Get Updated Decoder
-		Response = Trainer->ReceiveNetwork(DecoderNetworkId, *Policy->GetDecoderNetworkAsset()->NeuralNetworkData);
-		Policy->GetDecoderNetworkAsset()->ForceMarkDirty();
-
-		if (Response != UE::Learning::ETrainerResponse::Success)
-		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Error waiting for decoder from trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
-			bHasTrainingFailed = true;
-			EndTraining();
-			return;
+			if (NetworkResponses[i] == UE::Learning::ETrainerResponse::Completed)
+			{
+				UE_LOG(LogLearning, Display, TEXT("%s: Trainer completed training."), *GetName());
+				DoneTraining();
+				return;
+			}
+			else if (NetworkResponses[i] != UE::Learning::ETrainerResponse::Success)
+			{
+				UE_LOG(LogLearning, Error, TEXT("Error receiving network (id=%d) from trainer: %s. Check log for errors."), NetworkIds[i], UE::Learning::Trainer::GetResponseString(NetworkResponses[i]));
+				bHasTrainingFailed = true;
+				EndTraining();
+				return;
+			}
 		}
 
 		if (bResetAgentsOnUpdate)
