@@ -748,6 +748,34 @@ TEST_CASE_NAMED(FDequeCopyVariableSizeWithHeadTailWrapTest, "System::Core::Conta
 	CHECK(int32Token::EvenConstructionDestructionCalls());
 }
 
+TEST_CASE_NAMED(FDequeCopyFullQueueAndPopFirstEmplaceLastTest, "System::Core::Containers::TDeque::Copy with source deque at capacity and PopFirst/EmplaceLast on copied deque", "[SmokeFilter][Core][Containers][Deque]")
+{
+	int32Token::Reset();
+	{
+		TDeque<int32Token> Deque;
+		Deque.Reserve(Test::DefaultCapacity);
+		CHECK(Deque.Max() == Test::DefaultCapacity);
+		for (int32 Value = 0; Value < Test::DefaultCapacity; ++Value)
+		{
+			Deque.EmplaceLast(Value);
+		}
+		CHECK(Deque.Num() == Test::DefaultCapacity);
+
+		TDeque<int32Token> DestQueue(Deque);
+		CHECK(Deque == DestQueue);
+		CHECK(DestQueue.Max() == Test::DefaultCapacity);
+
+		DestQueue.PopFirst();
+		DestQueue.EmplaceLast(Test::DefaultCapacity);
+		int32 CheckValue = 1;
+		for (const auto& Value : DestQueue)
+		{
+			CHECK(Value == CheckValue++);
+		}
+	}
+	CHECK(int32Token::EvenConstructionDestructionCalls());
+}
+
 TEST_CASE_NAMED(FDequeCopyWithInlineAllocator, "System::Core::Containers::TDeque Copy with inline allocator", "[SmokeFilter][Core][Containers][Deque]")
 {
 	SECTION("Copy empty TDeque")

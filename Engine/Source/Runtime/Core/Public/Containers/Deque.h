@@ -528,29 +528,9 @@ private:
 			ConstructItems<ElementType>(GetData(), Other.GetData() + Other.Head, HeadToEndOffset);
 			ConstructItems<ElementType>(GetData() + HeadToEndOffset, Other.GetData(), Other.Tail);
 		}
+		Count = Other.Count;
 		Head = 0;
-		Tail = Count = Other.Count;
-	}
-
-	/*
-	 * Moves the parameter container elements into this one.
-	 * The moved range is linearized.
-	 */
-	void MoveElements(TDeque& Other)
-	{
-		if (Other.Head < Other.Tail)
-		{
-			RelocateConstructItems<ElementType>(GetData(), Other.GetData(), Other.Count);
-		}
-		else
-		{
-			const SizeType HeadToEndOffset = Other.Capacity - Other.Head;
-			RelocateConstructItems<ElementType>(GetData(), Other.GetData() + Other.Head, HeadToEndOffset);
-			RelocateConstructItems<ElementType>(GetData() + HeadToEndOffset, Other.GetData(), Other.Tail);
-		}
-		Head = 0;
-		Tail = Count = Other.Count;
-		Other.Head = Other.Tail = Other.Count = 0;
+		Tail = UE::Deque::Private::WrapAround(Count, Capacity); 
 	}
 
 	/**
