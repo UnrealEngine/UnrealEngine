@@ -360,7 +360,7 @@ namespace Metasound
 			{
 				NumConnectedAudioPins++;
 			}
-			InputBuffers.Add(InputData.GetOrConstructDataReadReference<FAudioBuffer>(PinName, InParams.OperatorSettings));
+			InputBuffers.Add(InputData.GetOrCreateDefaultDataReadReference<FAudioBuffer>(PinName, InParams.OperatorSettings));
 		}
 		
 		// Only create a real operator if there's some connected pins.

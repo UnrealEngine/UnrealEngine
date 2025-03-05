@@ -138,7 +138,7 @@ namespace HarmonixMetasound
 			{
 				InputData.GetOrCreateDefaultDataReadReference<bool>(
 					Inputs::EnableName, InParams.OperatorSettings),
-				InputData.GetOrConstructDataReadReference<FAudioBuffer>(
+				InputData.GetOrCreateDefaultDataReadReference<FAudioBuffer>(
 					METASOUND_GET_PARAM_NAME(Inputs::Audio), InParams.OperatorSettings),
 				InputData.GetOrCreateDefaultDataReadReference<int32>(
 					METASOUND_GET_PARAM_NAME(Inputs::FFTSize), InParams.OperatorSettings),

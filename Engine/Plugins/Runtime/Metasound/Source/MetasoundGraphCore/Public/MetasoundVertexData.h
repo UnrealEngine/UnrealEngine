@@ -831,6 +831,7 @@ namespace Metasound
 		 * arguments.
 		 */
 		template<typename DataType, typename ... ConstructorArgTypes>
+		UE_DEPRECATED(5.6, "Please GetOrCreateDefaultDataReadReference instead.")
 		TDataReadReference<DataType> GetOrConstructDataReadReference(const FVertexName& InVertexName, ConstructorArgTypes&&... ConstructorArgs) const
 		{
 			if (const FInputBinding* Binding = Find(InVertexName))
@@ -878,6 +879,7 @@ namespace Metasound
 		 * arguments.
 		 */
 		template<typename DataType, typename ... ConstructorArgTypes>
+		UE_DEPRECATED(5.6, "Please GetOrCreateDefaultDataWriteReference instead.")
 		TDataWriteReference<DataType> GetOrConstructDataWriteReference(const FVertexName& InVertexName, ConstructorArgTypes&&... ConstructorArgs) const
 		{
 			if (const FInputBinding* Binding = Find(InVertexName))

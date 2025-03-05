@@ -202,32 +202,10 @@ namespace Metasound
 
 				virtual TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) override
 				{
-					TDataWriteReference<ToDataType> WriteReference = TDataWriteReferenceFactory<ToDataType>::CreateAny(InParams.OperatorSettings);
+					TDataWriteReference<ToDataType> WriteReference = TDataWriteReferenceFactory<ToDataType>::CreateExplicitArgs(InParams.OperatorSettings);
+					TDataReadReference<FromDataType> ReadReference = InParams.InputData.GetOrCreateDefaultDataReadReference<FromDataType>(GetInputName(), InParams.OperatorSettings);
 
-					const FVertexName& InputName = GetInputName();
-					const bool bContainsRef = InParams.InputData.IsVertexBound(InputName);
-					if (bContainsRef)
-					{
-						TDataReadReference<FromDataType> ReadReference = InParams.InputData.GetDataReadReference<FromDataType>(InputName);
-						return MakeUnique<FConverterOperator>(ReadReference, WriteReference);
-					}
-
-					if constexpr (TIsParsable<FromDataType>::Value)
-					{
-						TDataReadReference<FromDataType> ReadReference = TDataReadReferenceFactory<FromDataType>::CreateAny(InParams.OperatorSettings);
-						return MakeUnique<FConverterOperator>(ReadReference, WriteReference);
-					}
-					else
-					{
-						// Converter node requires parsable reference if input not connected. Report as an error.
-						if (ensure(InParams.Node.GetVertexInterface().ContainsInputVertex(InputName)))
-						{
-							FInputDataDestination Dest(InParams.Node, InParams.Node.GetVertexInterface().GetInputVertex(GetInputName()));
-							AddBuildError<FMissingInputDataReferenceError>(OutResults.Errors, Dest);
-						}
-	
-						return TUniquePtr<IOperator>(nullptr);
-					}
+					return MakeUnique<FConverterOperator>(MoveTemp(ReadReference), MoveTemp(WriteReference));
 				}
 		};
 

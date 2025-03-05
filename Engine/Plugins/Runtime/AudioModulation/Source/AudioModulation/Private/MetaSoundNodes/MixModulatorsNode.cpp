@@ -71,9 +71,9 @@ namespace AudioModulation
 				
 			if (InParams.Environment.Contains<Audio::FDeviceId>(Metasound::Frontend::SourceInterface::Environment::DeviceID))
 			{
-				FSoundModulatorAssetReadRef Modulator1ReadRef = InputData.GetOrConstructDataReadReference<FSoundModulatorAsset>("In1");
-				FSoundModulatorAssetReadRef Modulator2ReadRef = InputData.GetOrConstructDataReadReference<FSoundModulatorAsset>("In2");
-				FSoundModulationParameterAssetReadRef ParameterReadRef = InputData.GetOrConstructDataReadReference<FSoundModulationParameterAsset>("MixParameter");
+				FSoundModulatorAssetReadRef Modulator1ReadRef = InputData.GetOrCreateDefaultDataReadReference<FSoundModulatorAsset>("In1", InParams.OperatorSettings);
+				FSoundModulatorAssetReadRef Modulator2ReadRef = InputData.GetOrCreateDefaultDataReadReference<FSoundModulatorAsset>("In2", InParams.OperatorSettings);
+				FSoundModulationParameterAssetReadRef ParameterReadRef = InputData.GetOrCreateDefaultDataReadReference<FSoundModulationParameterAsset>("MixParameter", InParams.OperatorSettings);
 				FBoolReadRef NormalizedReadRef = InputData.GetOrCreateDefaultDataReadReference<bool>("Normalized", InParams.OperatorSettings);
 
 				return MakeUnique<FMixModulatorsNodeOperator>(InParams, Modulator1ReadRef, Modulator2ReadRef, ParameterReadRef, NormalizedReadRef);

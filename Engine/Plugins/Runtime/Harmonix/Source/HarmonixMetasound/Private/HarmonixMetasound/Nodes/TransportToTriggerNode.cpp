@@ -99,7 +99,7 @@ namespace HarmonixMetasound
 			using namespace CommonPinNames;
 
 			const FInputVertexInterfaceData& InputData = InParams.InputData;
-			FMusicTransportEventStreamReadRef InTransport = InputData.GetOrConstructDataReadReference<FMusicTransportEventStream>(METASOUND_GET_PARAM_NAME(Inputs::Transport), InParams.OperatorSettings);
+			FMusicTransportEventStreamReadRef InTransport = InputData.GetOrCreateDefaultDataReadReference<FMusicTransportEventStream>(METASOUND_GET_PARAM_NAME(Inputs::Transport), InParams.OperatorSettings);
 			
 			return MakeUnique<FTransportToTriggerOperator>(InParams, InTransport);
 		}

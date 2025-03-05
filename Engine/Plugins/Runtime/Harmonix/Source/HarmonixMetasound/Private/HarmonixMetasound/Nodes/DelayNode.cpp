@@ -199,8 +199,8 @@ namespace HarmonixMetasound::DelayNode
 			
 			FInputs InputReferences
 			{
-				InputData.GetOrConstructDataReadReference<FAudioBuffer>(Inputs::AudioLeftName, InParams.OperatorSettings),
-				InputData.GetOrConstructDataReadReference<FAudioBuffer>(Inputs::AudioRightName, InParams.OperatorSettings),
+				InputData.GetOrCreateDefaultDataReadReference<FAudioBuffer>(Inputs::AudioLeftName, InParams.OperatorSettings),
+				InputData.GetOrCreateDefaultDataReadReference<FAudioBuffer>(Inputs::AudioRightName, InParams.OperatorSettings),
 				{},
 				InputData.GetOrCreateDefaultDataReadReference<FEnumTimeSyncOption>(
 					Inputs::DelayTimeTypeName,

@@ -124,7 +124,7 @@ namespace HarmonixMetasound::Nodes::DjFilter
 			
 			FInputs Inputs
 			{
-				InputData.GetOrConstructDataReadReference<Metasound::FAudioBuffer>(
+				InputData.GetOrCreateDefaultDataReadReference<Metasound::FAudioBuffer>(
 					Inputs::AudioMonoName,
 					OperatorSettings),
 				InputData.GetOrCreateDefaultDataReadReference<float>(

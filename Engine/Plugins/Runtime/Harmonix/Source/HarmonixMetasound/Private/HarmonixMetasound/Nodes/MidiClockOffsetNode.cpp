@@ -76,9 +76,9 @@ namespace HarmonixMetasound::Nodes::MidiClockOffset
 			static const FVertexInterface Interface(
 				FInputVertexInterface(
 					TInputDataVertex<FMidiClock>(METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::MidiClock)),
-					TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::OffsetBars)),
-					TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::OffsetBeats)),
-					TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::OffsetMs))
+					TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::OffsetBars), 0),
+					TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::OffsetBeats), 0.0f),
+					TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::OffsetMs), 0.0f)
 				),
 				FOutputVertexInterface(
 					TOutputDataVertex<FMidiClock>(METASOUND_GET_PARAM_NAME_AND_METADATA(Outputs::MidiClock))
@@ -92,10 +92,10 @@ namespace HarmonixMetasound::Nodes::MidiClockOffset
 		{
 			const FOperatorSettings& Settings = InParams.OperatorSettings;
 			const FInputVertexInterfaceData& InputData = InParams.InputData;
-			FMidiClockReadRef InMidiClock = InputData.GetOrConstructDataReadReference<FMidiClock>(METASOUND_GET_PARAM_NAME(Inputs::MidiClock), Settings);
-			FInt32ReadRef InOffsetBars = InputData.GetOrConstructDataReadReference<int32>(METASOUND_GET_PARAM_NAME(Inputs::OffsetBars), 0);
-			FFloatReadRef InOffsetBeats = InputData.GetOrConstructDataReadReference<float>(METASOUND_GET_PARAM_NAME(Inputs::OffsetBeats), 0.0f);
-			FFloatReadRef InOffsetMs = InputData.GetOrConstructDataReadReference<float>(METASOUND_GET_PARAM_NAME(Inputs::OffsetMs), 0.0f);
+			FMidiClockReadRef InMidiClock = InputData.GetOrCreateDefaultDataReadReference<FMidiClock>(METASOUND_GET_PARAM_NAME(Inputs::MidiClock), Settings);
+			FInt32ReadRef InOffsetBars = InputData.GetOrCreateDefaultDataReadReference<int32>(METASOUND_GET_PARAM_NAME(Inputs::OffsetBars), Settings);
+			FFloatReadRef InOffsetBeats = InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME(Inputs::OffsetBeats), Settings);
+			FFloatReadRef InOffsetMs = InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME(Inputs::OffsetMs), Settings);
 			return MakeUnique<FMidiClockOffsetOperator>(InParams.OperatorSettings, InMidiClock, InOffsetBars, InOffsetBeats, InOffsetMs);	
 		}
 

@@ -236,7 +236,7 @@ namespace Metasound
 
 			for (uint32 Chan = 0; Chan < NumChannels; Chan++)
 			{
-				InputBuffers.Add(InputData.GetOrConstructDataReadReference<FAudioBuffer>(AudioInputNames[Chan], InParams.OperatorSettings));
+				InputBuffers.Add(InputData.GetOrCreateDefaultDataReadReference<FAudioBuffer>(AudioInputNames[Chan], InParams.OperatorSettings));
 			}
 
 			for (uint32 Band = 0; Band < NumBands - 1; Band++)

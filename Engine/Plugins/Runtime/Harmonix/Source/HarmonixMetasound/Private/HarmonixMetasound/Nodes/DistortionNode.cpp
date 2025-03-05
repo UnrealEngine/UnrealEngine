@@ -252,26 +252,26 @@ namespace HarmonixMetasound
 			
 			const FInputVertexInterfaceData& InputData = InParams.InputData;
 
-			FAudioBufferReadRef InAudio = InputData.GetOrConstructDataReadReference<Metasound::FAudioBuffer>(
+			FAudioBufferReadRef InAudio = InputData.GetOrCreateDefaultDataReadReference<Metasound::FAudioBuffer>(
 				METASOUND_GET_PARAM_NAME(Inputs::AudioIn), InParams.OperatorSettings);
 			FFloatReadRef InInputGain = InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME(Inputs::InputGain), InParams.OperatorSettings);
 			FFloatReadRef InOutputGain = InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME(Inputs::OutputGain), InParams.OperatorSettings);
 			FFloatReadRef InWetGain = InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME(Inputs::WetGain), InParams.OperatorSettings);
 			FFloatReadRef InDryGain = InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME(Inputs::DryGain), InParams.OperatorSettings);
 			FFloatReadRef InDCAdjust = InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME(Inputs::DCAdjust), InParams.OperatorSettings);
-			FDistortionTypeReadRef InDistortionType = InputData.GetOrConstructDataReadReference<FEnumDistortionType>(
-				METASOUND_GET_PARAM_NAME(Inputs::DistortionType));
+			FDistortionTypeReadRef InDistortionType = InputData.GetOrCreateDefaultDataReadReference<FEnumDistortionType>(
+				METASOUND_GET_PARAM_NAME(Inputs::DistortionType), InParams.OperatorSettings);
 			FBoolReadRef InOversample = InputData.GetOrCreateDefaultDataReadReference<bool>(METASOUND_GET_PARAM_NAME(Inputs::Oversample), InParams.OperatorSettings);
 
 			auto MakeFilterSettings = [&InputData, &InParams](int Index)-> FFilterSettings
 			{			
 				return FFilterSettings(
 					InputData.GetOrCreateDefaultDataReadReference<bool>(METASOUND_GET_PARAM_NAME_WITH_INDEX(Inputs::FilterEnabled, Index), InParams.OperatorSettings),
-					InputData.GetOrConstructDataReadReference<FEnumHmxBiquadFilterType>(METASOUND_GET_PARAM_NAME_WITH_INDEX(Inputs::FilterType, Index)),
+					InputData.GetOrCreateDefaultDataReadReference<FEnumHmxBiquadFilterType>(METASOUND_GET_PARAM_NAME_WITH_INDEX(Inputs::FilterType, Index), InParams.OperatorSettings),
 					InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME_WITH_INDEX(Inputs::Freq, Index), InParams.OperatorSettings),
 					InputData.GetOrCreateDefaultDataReadReference<float>(METASOUND_GET_PARAM_NAME_WITH_INDEX(Inputs::Q, Index), InParams.OperatorSettings),
 					InputData.GetOrCreateDefaultDataReadReference<bool>(METASOUND_GET_PARAM_NAME_WITH_INDEX(Inputs::PreClip, Index), InParams.OperatorSettings),
-					InputData.GetOrConstructDataReadReference<FEnumDistortionFilterPasses>(METASOUND_GET_PARAM_NAME_WITH_INDEX(Inputs::Passes, Index))
+					InputData.GetOrCreateDefaultDataReadReference<FEnumDistortionFilterPasses>(METASOUND_GET_PARAM_NAME_WITH_INDEX(Inputs::Passes, Index), InParams.OperatorSettings)
 				);
 			};
 				

@@ -129,7 +129,7 @@ namespace HarmonixMetasound::Nodes::MidiPulseGeneratorNode
 		{
 			FInputs Inputs
 			{
-				InParams.InputData.GetOrConstructDataReadReference<FMidiClock>(Inputs::MidiClockName, InParams.OperatorSettings),
+				InParams.InputData.GetOrCreateDefaultDataReadReference<FMidiClock>(Inputs::MidiClockName, InParams.OperatorSettings),
 				InParams.InputData.GetOrCreateDefaultDataReadReference<Metasound::FEnumMidiClockSubdivisionQuantizationType>(
 					Inputs::IntervalName, InParams.OperatorSettings),
 				InParams.InputData.GetOrCreateDefaultDataReadReference<int32>(Inputs::IntervalMultiplierName, InParams.OperatorSettings),

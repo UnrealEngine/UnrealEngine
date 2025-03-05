@@ -130,21 +130,21 @@ namespace Metasound
 			{
 				using namespace ClampVertexNames;
 				const FInputVertexInterfaceData& InputData = InParams.InputData;
-				return InputData.GetOrConstructDataReadReference<FAudioBuffer>(METASOUND_GET_PARAM_NAME(InputValue), InParams.OperatorSettings);
+				return InputData.GetOrCreateDefaultDataReadReference<FAudioBuffer>(METASOUND_GET_PARAM_NAME(InputValue), InParams.OperatorSettings);
 			}
 
 			static TDataReadReference<FAudioBuffer> CreateInMin(const FBuildOperatorParams& InParams)
 			{
 				using namespace ClampVertexNames;
 				const FInputVertexInterfaceData& InputData = InParams.InputData;
-				return InputData.GetOrConstructDataReadReference<FAudioBuffer>(METASOUND_GET_PARAM_NAME(InputMinValue), InParams.OperatorSettings);
+				return InputData.GetOrCreateDefaultDataReadReference<FAudioBuffer>(METASOUND_GET_PARAM_NAME(InputMinValue), InParams.OperatorSettings);
 			}
 
 			static TDataReadReference<FAudioBuffer> CreateInMax(const FBuildOperatorParams& InParams)
 			{
 				using namespace ClampVertexNames;
 				const FInputVertexInterfaceData& InputData = InParams.InputData;
-				return InputData.GetOrConstructDataReadReference<FAudioBuffer>(METASOUND_GET_PARAM_NAME(InputMaxValue), InParams.OperatorSettings);
+				return InputData.GetOrCreateDefaultDataReadReference<FAudioBuffer>(METASOUND_GET_PARAM_NAME(InputMaxValue), InParams.OperatorSettings);
 			}
 		};
 	}

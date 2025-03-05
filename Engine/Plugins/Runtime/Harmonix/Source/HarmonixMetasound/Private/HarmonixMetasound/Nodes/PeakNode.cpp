@@ -102,7 +102,7 @@ namespace HarmonixMetasound::Nodes::Peak
 		{
 			FInputs Inputs
 			{
-				InParams.InputData.GetOrConstructDataReadReference<Metasound::FAudioBuffer>(
+				InParams.InputData.GetOrCreateDefaultDataReadReference<Metasound::FAudioBuffer>(
 					Inputs::AudioMonoName,
 					InParams.OperatorSettings),
 				InParams.InputData.GetOrCreateDefaultDataReadReference<bool>(

@@ -181,7 +181,7 @@ namespace Metasound
 				return MakeUnique<TReceiverOperator>(
 					DefaultReadRef,
 					TDataWriteReferenceFactory<TDataType>::CreateAny(InParams.OperatorSettings, *DefaultReadRef),
-					InParams.InputData.GetOrConstructDataReadReference<FSendAddress>(METASOUND_GET_PARAM_NAME(AddressInput)),
+					InParams.InputData.GetOrCreateDefaultDataReadReference<FSendAddress>(METASOUND_GET_PARAM_NAME(AddressInput), InParams.OperatorSettings),
 					InParams.OperatorSettings
 					);
 			}

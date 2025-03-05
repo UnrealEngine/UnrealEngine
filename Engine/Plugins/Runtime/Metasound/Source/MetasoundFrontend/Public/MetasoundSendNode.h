@@ -141,8 +141,9 @@ namespace Metasound
 
 				if (InParams.InputData.IsVertexBound(GetSendInputName()))
 				{
-					return MakeUnique<SendNodePrivate::TSendOperator<TDataType>>(InParams.InputData.GetDataReadReference<TDataType>(GetSendInputName()),
-						InParams.InputData.GetOrConstructDataReadReference<FSendAddress>(METASOUND_GET_PARAM_NAME(AddressInput)),
+					return MakeUnique<SendNodePrivate::TSendOperator<TDataType>>(
+						InParams.InputData.GetOrCreateDefaultDataReadReference<TDataType>(GetSendInputName(), InParams.OperatorSettings),
+						InParams.InputData.GetOrCreateDefaultDataReadReference<FSendAddress>(METASOUND_GET_PARAM_NAME(AddressInput), InParams.OperatorSettings),
 						InParams.OperatorSettings
 					);
 				}

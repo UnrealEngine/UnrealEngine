@@ -118,7 +118,7 @@ namespace Metasound
 			{
 				using namespace AbsVertexNames;
 				const FInputVertexInterfaceData& InputData = InParams.InputData;
-				return InputData.GetOrConstructDataReadReference<FAudioBuffer>(METASOUND_GET_PARAM_NAME(InputValue), InParams.OperatorSettings);
+				return InputData.GetOrCreateDefaultDataReadReference<FAudioBuffer>(METASOUND_GET_PARAM_NAME(InputValue), InParams.OperatorSettings);
 			}
 		};
 	}
