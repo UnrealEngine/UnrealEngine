@@ -686,10 +686,10 @@ namespace UE
 							switch (Entry.Level)
 							{
 								case UnrealLog.LogLevel.Error:
-									TestNodeEvents.Add(new UnrealTestEvent(EventSeverity.Error, Entry.Message, Enumerable.Empty<string>()));
+									AddTestEvent(new UnrealTestEvent(EventSeverity.Error, Entry.Message, Enumerable.Empty<string>()));
 									break;
 								case UnrealLog.LogLevel.Warning:
-									TestNodeEvents.Add(new UnrealTestEvent(EventSeverity.Warning, Entry.Message, Enumerable.Empty<string>()));
+									AddTestEvent(new UnrealTestEvent(EventSeverity.Warning, Entry.Message, Enumerable.Empty<string>()));
 									break;
 							}
 						}
