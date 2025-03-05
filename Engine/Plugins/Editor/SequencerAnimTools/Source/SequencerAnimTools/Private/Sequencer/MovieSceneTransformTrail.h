@@ -38,15 +38,6 @@ struct FCachedTrackAndSections
 	TMap<TWeakObjectPtr<const UMovieSceneSection>, FCachedGuidsPerSignedObject> Sections;
 };
 
-struct FCachedTracksAndSections
-{
-	TMap<TWeakObjectPtr<UMovieSceneTrack>, FCachedTrackAndSections> Tracks;
-	//checks if cache is equal and recreates it
-	bool IsCacheEqual(const TArray <TWeakObjectPtr<UMovieSceneTrack>>& InTracks);
-	UMovieSceneSection* GetSection() const;
-	void CreateFrom(const TArray <TWeakObjectPtr<UMovieSceneTrack>>& InTracks);
-};
-
 //space that a trail may be in, includes Actor/ optional component and it's sequencer tracks/sections
 struct FOptionalParentSpace
 {
@@ -54,11 +45,13 @@ struct FOptionalParentSpace
 
 	UE::AIE::FActorAndWorldTransforms ParentSpace; //this contains the actor/component
 	
-	FCachedTracksAndSections CachedTracksGuids;
 	bool bIsValid;
 
+	FGuid SpaceBindingID;
+	UE::AIE::FSequencerTransformDependencies SpaceTransformDependencies;
+
 	//set space and make it valid
-	void SetSpace(AActor* InActor, const FName& InComponentName);
+	void SetSpace(TSharedPtr<ISequencer>& InSequencerPtr, AActor* InActor, const FName& InComponentName);
 	void ClearSpace();
 };
 
@@ -85,7 +78,7 @@ public:
 	virtual void SetOffsetMode(); 
 
 	virtual FTransform GetParentSpaceTransform() const;
-	virtual void SetSpace(AActor* InActor, const FName& InComponentName) override { ParentSpace.SetSpace(InActor, InComponentName); }
+	virtual void SetSpace(AActor* InActor, const FName& InComponentName) override;
 	virtual void ClearSpace() override { ParentSpace.ClearSpace(); 	ClearCachedData();}
 	virtual void ClearCachedData() override;
 	virtual void ReadyToDrawTrail(FColorState& ColorState, const FCurrentFramesInfo* InCurrentFramesInfo, bool bIsEvaluating, bool bIsPinned) override;
@@ -149,7 +142,9 @@ protected:
 	//cached guid in the hierarchy
 	FGuid CachedHierarchyGuid;
 protected:
-	bool TrailHasChanged();
+
+	bool TrailOrSpaceHasChanged() ;
+	bool BindingHasChanged(const FGuid& InBinding, const USceneComponent* InComponent, UE::AIE::FSequencerTransformDependencies& InDependencies);
 
 protected: 
 	FGuid BindingID;
