@@ -5,13 +5,13 @@
 
 #include "ObjectTools.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetVerseScopeUtils.h"
 
 #define LOCTEXT_NAMESPACE "FAssetPrivatizeModel"
 
-FPendingPrivateAsset::FPendingPrivateAsset(UObject* InObject, UPackage* InOwningPackage)
+FPendingPrivateAsset::FPendingPrivateAsset(UObject* InObject, const EAssetAccessSpecifier InTargetAssetAccessSpecifier, UPackage* InOwningPackage)
 	: Object(InObject)
 	, OwningPackage(InOwningPackage)
+	, TargetAssetAccessSpecifier(InTargetAssetAccessSpecifier)
 	, bIsReferencedInMemoryByNonUndo(false)
 	, bIsReferencedInMemoryByUndo(false)
 	, bReferencesChecked(false)
@@ -33,9 +33,31 @@ bool FPendingPrivateAsset::IsReferenceIllegal(const FName& InReference)
 	{
 		return false;
 	}
-	// A reference is illegal if it refers to a private asset that is not in the same mount point
+
 	FName ReferenceMountPointName = FPackageName::GetPackageMountPoint(InReferenceString);
-	return !ReferenceMountPointName.IsNone() && (ReferenceMountPointName != OwningPackageMountPointName);
+	if (ReferenceMountPointName.IsNone())
+	{
+		return false;
+	}
+
+	if (ReferenceMountPointName == OwningPackageMountPointName)
+	{
+		return false;
+	}
+
+	if (TargetAssetAccessSpecifier == EAssetAccessSpecifier::Private)
+	{
+		// A reference is illegal if it refers to a private asset that is not in the same mount point
+		return true;
+	}
+	else if (TargetAssetAccessSpecifier == EAssetAccessSpecifier::EpicInternal)
+	{
+		// Will be implemented in future changes
+		checkf(false, TEXT("EAssetAccessSpecifier::EpicInternal cannot be used yet"));
+		return true;
+	}
+
+	return true;
 }
 
 void FPendingPrivateAsset::CheckForIllegalReferences()
@@ -83,20 +105,22 @@ void FPendingPrivateAsset::CheckForIllegalReferences()
 	}
 }
 
-FAssetPrivatizeModel::FAssetPrivatizeModel(const TArray<UObject*>& InObjectsToPrivatize)
+FAssetPrivatizeModel::FAssetPrivatizeModel(const TArray<UObject*>& InObjectsToPrivatize, const EAssetAccessSpecifier InAssetAccessSpecifier)
 	: bIsAnythingReferencedInMemoryByNonUndo(false)
 	, bIsAnythingReferencedInMemoryByUndo(false)
 	, PendingPrivateIndex(0)
 	, State(StartScanning)
 	, ObjectsPrivatized(0)
+	, TargetAssetAccessSpecifier(InAssetAccessSpecifier)
 {
+	const EAssetAccessSpecifier TargetSpecifier = InAssetAccessSpecifier;
 	for (UObject* ObjectToPrivatize : InObjectsToPrivatize)
 	{
 		if (ObjectToPrivatize)
 		{
 			UPackage* ObjectPackage = ObjectToPrivatize->GetPackage();
 
-			if (ObjectPackage && ObjectPackage->IsExternallyReferenceable())
+			if (ObjectPackage && (ObjectPackage->GetAssetAccessSpecifier() != TargetSpecifier))
 			{
 				AddObjectToPrivatize(ObjectToPrivatize, ObjectPackage);
 			}
@@ -113,7 +137,7 @@ void FAssetPrivatizeModel::AddObjectToPrivatize(UObject* InObject, UPackage* InO
 
 	if (NewPendingAsset)
 	{
-		PendingPrivateAssets.Add(MakeShareable(new FPendingPrivateAsset(InObject, InOwningPackage)));
+		PendingPrivateAssets.Add(MakeShareable(new FPendingPrivateAsset(InObject, GetTargetAssetAccessSpecifier(), InOwningPackage)));
 	}
 
 	SetState(StartScanning);
@@ -161,9 +185,10 @@ bool FAssetPrivatizeModel::DoPrivatize()
 		return false;
 	}
 
+	const EAssetAccessSpecifier TargetSpecifier = GetTargetAssetAccessSpecifier();
 	for (TSharedPtr<FPendingPrivateAsset>& PendingPrivateAsset : PendingPrivateAssets)
 	{
-		FAssetVerseScopeUtils::SetPublic(PendingPrivateAsset->GetObject(), false);
+		PendingPrivateAsset->GetOwningPackage()->SetAssetAccessSpecifier(TargetSpecifier);
 		ObjectsPrivatized++;
 	}
 
@@ -179,6 +204,7 @@ bool FAssetPrivatizeModel::DoForcePrivatize()
 {
 	TArray<UObject*> ObjectsToPrivatize;
 
+	const EAssetAccessSpecifier TargetSpecifier = GetTargetAssetAccessSpecifier();
 	TSet<UObject*> ObjectsToPrivatizeWithin;
 	for (TSharedPtr<FPendingPrivateAsset>& PendingPrivateAsset : PendingPrivateAssets)
 	{
@@ -190,7 +216,7 @@ bool FAssetPrivatizeModel::DoForcePrivatize()
 			ObjectsToPrivatizeWithin.Add(ExternalReference.Referencer);
 		}
 
-		FAssetVerseScopeUtils::SetPublic(PendingPrivateAsset->GetOwningPackage(), false);
+		PendingPrivateAsset->GetOwningPackage()->SetAssetAccessSpecifier(TargetSpecifier);
 		ObjectsPrivatized++;
 	}
 

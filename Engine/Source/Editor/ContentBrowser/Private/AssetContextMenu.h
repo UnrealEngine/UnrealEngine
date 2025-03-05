@@ -13,7 +13,6 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
-#include "VerseScope.h"
 
 class FUICommandList;
 class SAssetView;
@@ -23,6 +22,7 @@ class UToolMenu;
 
 enum class ECheckBoxState : uint8;
 enum class EContentBrowserViewContext : uint8;
+enum class EAssetAccessSpecifier : uint8;
 enum class EAssetViewCopyType;
 
 class FAssetContextMenu : public TSharedFromThis<FAssetContextMenu>
@@ -133,26 +133,26 @@ private:
 	/** Get tooltip for delete */
 	FText GetDeleteToolTip() const;
 
-	/** Try to get VerseAPIScope for asset **/
-	bool GetVerseScopeFromSelection(TOptional<EVerseScope::Type>& OutVerseScope);
+	/** Try to get AssetAccessSpecifier for asset **/
+	bool GetAssetAccessSpecifierFromSelection(EAssetAccessSpecifier& OutAssetAccessSpecifier);
 
-	/** Try to set verse scope. Returns true if known to be modified. */
-	bool SetVerseScope(FAssetData& ItemAssetData, const TOptional<EVerseScope::Type> InVerseScope, const bool bEmitEvent);
+	/** Try to set AssetAccessSpecifier. Returns true if known to be modified. */
+	bool SetAssetAccessSpecifier(FAssetData& ItemAssetData, const EAssetAccessSpecifier InAssetAccessSpecifier, const bool bEmitEvent);
 
-	/** Handler for when "Public Asset" is toggled.  */
-	void ExecuteSetVerseScope(TOptional<EVerseScope::Type> InVerseScope);
+	/** Handler for when new AssetAccessSpecifier is chosen.  */
+	void ExecuteSetAssetAccessSpecifier(EAssetAccessSpecifier InAssetAccessSpecifier);
 
-	/** Handler to check to see if a Public Asset toggle is allowed */
-	bool CanSetVerseScope(const TOptional<EVerseScope::Type> InVerseScope) const;
+	/** Handler to check to see if can set to a specific AssetAccessSpecifier is allowed */
+	bool CanSetAssetAccessSpecifier(const EAssetAccessSpecifier InAssetAccessSpecifier) const;
 
-	/** Handler for setting all selected assets to Public, Internal or Private */
-	void ExecuteBulkSetVerseScope(TOptional<EVerseScope::Type> InVerseScope);
+	/** Handler for setting all selected assets to a specific AssetAccessSpecifier */
+	void ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier InAssetAccessSpecifier);
 
-	/** Handler to check if all selected assets can have their Public state changed */
-	bool CanExecuteBulkSetVerseScope(TOptional<EVerseScope::Type> InVerseScope);
+	/** Handler to check if all selected assets can have their AssetAccessSpecifier changed */
+	bool CanExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier InAssetAccessSpecifier);
 
-	/** Handler for determining the selected asset's Public state */
-	bool IsSelectedAssetVerseScope(TOptional<EVerseScope::Type> InVerseScope);
+	/** Handler for determining the selected asset's AssetAccessSpecifier state */
+	bool IsSelectedAssetAccessSpecifier(EAssetAccessSpecifier InAssetAccessSpecifier);
 
 	/** Handler for CopyFilePath */
 	void ExecuteCopyFilePath();

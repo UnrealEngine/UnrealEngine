@@ -9,7 +9,6 @@
 #include "AssetDefinitionAssetInfo.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetVerseScopeUtils.h"
 #include "AssetViewTypes.h"
 #include "AutoReimport/AssetSourceFilenameCache.h"
 #include "CollectionManagerModule.h"
@@ -101,13 +100,13 @@ void FAssetSystemContentBrowserInfoProvider::PopulateAssetInfo(TArray<FAssetDisp
 			CookPathLenInfo.StatusDescription = FText::Format(LOCTEXT("TileViewTooltipPathLengthForCookingValue", "{0} / {1}"), FText::AsNumber(PackageNameLengthForCooking), FText::AsNumber(MaxCookPathLen));
 			OutAssetDisplayInfo.Add(CookPathLenInfo);
 			
-			if (FAssetVerseScopeUtils::IsPublic(ItemAssetData))
+			if (ItemAssetData.GetAssetAccessSpecifier() == EAssetAccessSpecifier::Public)
 			{
 				PublicStateText = LOCTEXT("PublicAssetState", "Public");
 			}
-			else if (FAssetVerseScopeUtils::IsEpicInternal(ItemAssetData))
+			else if (ItemAssetData.GetAssetAccessSpecifier() == EAssetAccessSpecifier::EpicInternal)
 			{
-				PublicStateText = LOCTEXT("InternalAssetState", "Internal");
+				PublicStateText = LOCTEXT("EpicInternalAssetState", "Epic Internal");
 			}
 			else
 			{

@@ -588,6 +588,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return ((PackageFlags & FlagsToCheck) == FlagsToCheck);
 	}
 
+	/** Returns how package can be referenced from other plugins and mount points */
+	EAssetAccessSpecifier GetAssetAccessSpecifier() const
+	{
+		if (PackageFlags & PKG_NotExternallyReferenceable)
+		{
+			return EAssetAccessSpecifier::Private;
+		}
+		else if (PackageFlags & PKG_AccessSpecifierEpicInternal)
+		{
+			return EAssetAccessSpecifier::EpicInternal;
+		}
+
+		return EAssetAccessSpecifier::Public;
+	}
+
 	/** Tries to find the package in memory if it is loaded, otherwise loads it. */
 	UPackage* GetPackage() const
 	{

@@ -4,12 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/Package.h"
 
 struct FPendingPrivateAsset : TSharedFromThis<FPendingPrivateAsset>
 {
 public:
 
-	FPendingPrivateAsset(UObject* InObject, UPackage* InOwningPackage = nullptr);
+	FPendingPrivateAsset(UObject* InObject, const EAssetAccessSpecifier InTargetAssetAccessSpecifier, UPackage* InOwningPackage = nullptr);
 
 	/** Checks if a given reference does not share the same mount point as the object. Which would be illegal if the object is made private */
 	bool IsReferenceIllegal(const FName& InReference);
@@ -45,6 +46,9 @@ private:
 	/** The cached mount pount name of the owning package */
 	FName OwningPackageMountPointName;
 
+	/** Asset access specifier to apply */
+	EAssetAccessSpecifier TargetAssetAccessSpecifier;
+
 	/** Flag indicating if this object is referenced in memory by the engine (excluding the undo buffer) */
 	bool bIsReferencedInMemoryByNonUndo;
 
@@ -70,7 +74,7 @@ public:
 		Finished,
 	};
 
-	UNREALED_API FAssetPrivatizeModel(const TArray<UObject*>& InObjectsToPrivatize);
+	UNREALED_API FAssetPrivatizeModel(const TArray<UObject*>& InObjectsToPrivatize, const EAssetAccessSpecifier AssetAccessSpecifier);
 
 	/** Add an object to the list of pending private assets, this will invalidate the scanning state */
 	UNREALED_API void AddObjectToPrivatize(UObject* InObject, UPackage* InOwningPackage);
@@ -101,6 +105,9 @@ public:
 
 	/** Gets the number of objects successfully made private */
 	int32 GetObjectsPrivatizedCount() const { return ObjectsPrivatized; }
+
+	/** Get asset access specifier to apply */
+	EAssetAccessSpecifier GetTargetAssetAccessSpecifier() const { return TargetAssetAccessSpecifier; }
 
 	/** Returns true if it is valid to mark private the pending objects with no problems (there are no illegal references detected) */
 	UNREALED_API bool CanPrivatize();
@@ -157,4 +164,7 @@ private:
 
 	/** The number of objects successfully marked private */
 	int32 ObjectsPrivatized;
+
+	/** Asset access specifier to apply */
+	EAssetAccessSpecifier TargetAssetAccessSpecifier = EAssetAccessSpecifier::Private;
 };

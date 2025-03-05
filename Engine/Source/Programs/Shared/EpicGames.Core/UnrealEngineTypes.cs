@@ -856,9 +856,9 @@ namespace EpicGames.Core
 		NotExternallyReferenceable = 0x00000800,
 
 		/// <summary>
-		/// Objects in this package can be referenced in situations where verse scope is Epic internal
+		/// Objects in this package can only be referenced in a different plugin or mount point by Epic
 		/// </summary>
-		VerseScopeEpicInternal = 0x00001000,
+		AccessSpecifierEpicInternal = 0x00001000,
 
 		/// <summary>
 		/// Uses unversioned property serialization instead of versioned tagged property serialization

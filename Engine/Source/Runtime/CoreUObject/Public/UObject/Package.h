@@ -161,6 +161,14 @@ struct FSavePackageResultStruct
 	}
 };
 
+/** Controls how package is externally referenced by other plugins and mount points */
+enum class EAssetAccessSpecifier : uint8
+{
+	Private,
+	Public,
+	EpicInternal,
+};
+
 /**
 * A package.
 */
@@ -753,53 +761,67 @@ public:
 	}
 
 	/**
-	* @return true if the package is marked as ExternallyReferenceable
+	* @return true if the package is marked as ExternallyReferenceable by all plugins and mount points
 	*/
 	FORCEINLINE bool IsExternallyReferenceable() const
 	{
-		return (PackageFlagsPrivate & PKG_NotExternallyReferenceable) == 0;
+		return GetAssetAccessSpecifier() == EAssetAccessSpecifier::Public;
 	}
 
 	/**
-	* Sets whether or not the package is ExternallyReferenceable
+	* Sets whether or not the package is ExternallyReferenceable by all plugins and mount points
 	* 
-	* @param bValue Sets the package to be ExternallyReferenceable if true or NotExternallyReferenceable if false
+	* @param bValue Sets the package to be ExternallyReferenceable if true
 	*/
 	FORCEINLINE void SetIsExternallyReferenceable(bool bValue)
 	{
-		if (bValue)
+		SetAssetAccessSpecifier(bValue ? EAssetAccessSpecifier::Public : EAssetAccessSpecifier::Private);
+	}
+
+	/** Gets how package can be referenced from other plugins and mount points */
+	FORCEINLINE EAssetAccessSpecifier GetAssetAccessSpecifier() const
+	{
+		if (PackageFlagsPrivate & PKG_NotExternallyReferenceable)
 		{
-			ClearPackageFlags(PKG_NotExternallyReferenceable);
+			return EAssetAccessSpecifier::Private;
 		}
-		else
+		else if (PackageFlagsPrivate & PKG_AccessSpecifierEpicInternal)
+		{
+			return EAssetAccessSpecifier::EpicInternal;
+		}
+
+		return EAssetAccessSpecifier::Public;
+	}
+
+	/**
+	* Sets how the package can be referenced from other plugins and mount points
+	* 
+	* @param InAccessSpecifier	How package can be referenced
+	* @return true if changed
+	*/
+	FORCEINLINE bool SetAssetAccessSpecifier(const EAssetAccessSpecifier InAccessSpecifier)
+	{
+		if (GetAssetAccessSpecifier() == InAccessSpecifier)
+		{
+			return false;
+		}
+
+#if WITH_EDITOR
+		Modify();
+#endif
+
+		ClearPackageFlags(PKG_NotExternallyReferenceable | PKG_AccessSpecifierEpicInternal);
+
+		if (EAssetAccessSpecifier::Private == InAccessSpecifier)
 		{
 			SetPackageFlags(PKG_NotExternallyReferenceable);
 		}
-	}
-
-	/**
-	* @return true if the package is marked as VerseScopeEpicInternal
-	*/
-	FORCEINLINE bool IsVerseScopeEpicInternal() const
-	{
-		return (PackageFlagsPrivate & PKG_VerseScopeEpicInternal);
-	}
-
-	/**
-	* Sets whether or not the package is VerseScopeEpicInternal
-	* 
-	* @param bValue Sets the package to be VerseScopeEpicInternal if true or Not VerseScopeEpicInternal if false
-	*/
-	FORCEINLINE void SetIsVerseScopeEpicInternal(bool bValue)
-	{
-		if (bValue)
+		else if (EAssetAccessSpecifier::EpicInternal == InAccessSpecifier)
 		{
-			SetPackageFlags(PKG_VerseScopeEpicInternal);
+			SetPackageFlags(PKG_AccessSpecifierEpicInternal);
 		}
-		else
-		{
-			ClearPackageFlags(PKG_VerseScopeEpicInternal);
-		}
+
+		return true;
 	}
 
 #if WITH_EDITORONLY_DATA

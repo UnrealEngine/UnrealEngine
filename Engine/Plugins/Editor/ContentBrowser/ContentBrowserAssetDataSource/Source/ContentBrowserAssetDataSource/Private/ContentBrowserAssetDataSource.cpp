@@ -4,7 +4,6 @@
 
 #include "Algo/Transform.h"
 #include "AssetPropertyTagCache.h"
-#include "AssetVerseScopeUtils.h"
 #include "Async/ParallelFor.h"
 #include "ContentBrowserAssetDataCore.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -2068,7 +2067,7 @@ void UContentBrowserAssetDataSource::EnumerateItemsMatchingFilter(const FContent
 					if (bPassesExclusiveFilter)
 					{
 						// Exclude private assets that do not pass ShowPrivateContentPermissionList
-						if (AssetData.HasAnyPackageFlags(PKG_NotExternallyReferenceable))
+						if (AssetData.GetAssetAccessSpecifier() == EAssetAccessSpecifier::Private)
 						{
 							if (!ShowPrivateContentPermissionList->PassesStartsWithFilter(FNameBuilder(AssetData.PackageName)))
 							{
@@ -2077,7 +2076,7 @@ void UContentBrowserAssetDataSource::EnumerateItemsMatchingFilter(const FContent
 						}
 
 						// Exclude Epic internal assets that do not pass ShowEpicInternalContentPermissionList or ShowPrivateContentPermissionList
-						if (FAssetVerseScopeUtils::IsEpicInternal(AssetData))
+						if (AssetData.GetAssetAccessSpecifier() == EAssetAccessSpecifier::EpicInternal)
 						{
 							FNameBuilder PackageNameBuilder(AssetData.PackageName);
 							if (!(ShowEpicInternalContentPermissionList->PassesStartsWithFilter(PackageNameBuilder) || ShowPrivateContentPermissionList->PassesStartsWithFilter(PackageNameBuilder)))
@@ -3478,19 +3477,16 @@ void UContentBrowserAssetDataSource::OnPathPopulated(const FAssetData& InAssetDa
 		InAssetData.IsRedirector() ? EContentBrowserFolderAttributes::HasRedirectors : EContentBrowserFolderAttributes::HasAssets;
 	FolderAttributes |= (InAssetData.PackageFlags & PKG_Cooked ? EContentBrowserFolderAttributes::None : EContentBrowserFolderAttributes::HasSourceContent);
 
-	if (!(InAssetData.PackageFlags & PKG_NotExternallyReferenceable))
+	if (InAssetData.GetAssetAccessSpecifier() == EAssetAccessSpecifier::EpicInternal)
 	{
-		if (FAssetVerseScopeUtils::IsEpicInternal(InAssetData))
-		{
-			if (IContentBrowserSingleton::Get().GetShowEpicInternalContentPermissionList()->PassesStartsWithFilter(FNameBuilder(InAssetData.PackageName)))
-			{
-				FolderAttributes |= EContentBrowserFolderAttributes::HasVisiblePublicContent;
-			}
-		}
-		else
+		if (IContentBrowserSingleton::Get().GetShowEpicInternalContentPermissionList()->PassesStartsWithFilter(FNameBuilder(InAssetData.PackageName)))
 		{
 			FolderAttributes |= EContentBrowserFolderAttributes::HasVisiblePublicContent;
 		}
+	}
+	else if (InAssetData.GetAssetAccessSpecifier() == EAssetAccessSpecifier::Public)
+	{
+		FolderAttributes |= EContentBrowserFolderAttributes::HasVisiblePublicContent;
 	}
 
 	OnPathPopulated(FNameBuilder(InAssetData.PackagePath), FolderAttributes);

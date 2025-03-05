@@ -3208,7 +3208,7 @@ namespace ObjectTools
 			return 0;
 		}
 
-		TSharedRef<FAssetPrivatizeModel> PrivatizeModel = MakeShared<FAssetPrivatizeModel>(ObjectsToPrivatize);
+		TSharedRef<FAssetPrivatizeModel> PrivatizeModel = MakeShared<FAssetPrivatizeModel>(ObjectsToPrivatize, EAssetAccessSpecifier::Private);
 
 		if (bShowConfirmation)
 		{
