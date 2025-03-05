@@ -101,6 +101,15 @@ namespace SkeletalAnimationEditorConstants
 {
 	// @todo Sequencer Allow this to be customizable
 	const uint32 AnimationTrackHeight = 28;
+
+	const TCHAR* CVarName = TEXT("Sequencer.SubsequenceAnimBakeInIsolation");
+
+	static bool bSubsequenceAnimBakeInIsolation = false; //default to false for now will turn it on after more testing
+	static FAutoConsoleVariableRef CVarSetSubsequenceAnimBakeInIsolation(
+		CVarName,
+		bSubsequenceAnimBakeInIsolation,
+		TEXT("Automatically Force Evaluate Subsequence In Isolation when Baking Anim Sequences")
+	);
 }
 
 #define LOCTEXT_NAMESPACE "FSkeletalAnimationTrackEditor"
@@ -1482,12 +1491,23 @@ void FSkeletalAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 		if (IInterface_AssetUserData* AssetUserDataInterface = Cast< IInterface_AssetUserData >(LevelSequence))
 		{
 			ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData< ULevelSequenceAnimSequenceLink >();
-			if (LevelAnimLink)
+			if (LevelAnimLink && LevelAnimLink->AnimSequenceLinks.Num() > 0)
 			{
+				
+
 				UMovieSceneSequence* MovieSceneSequence = SequencerPtr->GetFocusedMovieSceneSequence();
 				UMovieSceneSequence* RootMovieSceneSequence = SequencerPtr->GetRootMovieSceneSequence();
 				FMovieSceneSequenceIDRef Template = SequencerPtr->GetFocusedTemplateID();
 				FMovieSceneSequenceTransform RootToLocalTransform = SequencerPtr->GetFocusedMovieSceneSequenceTransform();
+				//if in subsquence and we want to, turn on ShouldEvaluateSubSequencesInIsolation
+				TOptional<bool> bRestoreShouldEvaluateSubSequencesInIsolation;
+				if (SkeletalAnimationEditorConstants::bSubsequenceAnimBakeInIsolation &&
+					MovieSceneSequence != RootMovieSceneSequence &&
+					SequencerPtr->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation() == false)
+				{
+					bRestoreShouldEvaluateSubSequencesInIsolation = false;
+					SequencerPtr->GetSequencerSettings()->SetEvaluateSubSequencesInIsolation(true);
+				}
 				for (int32 Index = LevelAnimLink->AnimSequenceLinks.Num() -1; Index >=0 ; --Index)
 				{
 					FLevelSequenceAnimSequenceLinkItem& Item = LevelAnimLink->AnimSequenceLinks[Index];
@@ -1552,6 +1572,8 @@ void FSkeletalAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 						AESP.MovieSceneSequence = MovieSceneSequence;
 						AESP.RootMovieSceneSequence = RootMovieSceneSequence;
 						AESP.bForceUseOfMovieScenePlaybackRange = SequencerPtr.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
+						//make sure all spanwables are present
+						SequencerPtr->ForceEvaluate();
 						bool bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, AnimSeqExportOption, AESP, SkelMeshComp);
 
 						AnimSeqExportOption->bExportMorphTargets = bSavedExportMorphTargets;
@@ -1583,6 +1605,12 @@ void FSkeletalAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 						UPackage::SavePackage(Package, NULL, *PackageFileName, SaveArgs);
 					}
 				}
+				if (bRestoreShouldEvaluateSubSequencesInIsolation.IsSet())
+				{
+					SequencerPtr->GetSequencerSettings()->SetEvaluateSubSequencesInIsolation(false);
+				}
+				//re-evaluate at current frame
+				SequencerPtr->ForceEvaluate();
 			}
 		}
 	}
@@ -1688,6 +1716,14 @@ bool FSkeletalAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject
 				UMovieSceneSequence* MovieSceneSequence = ParentSequencer->GetFocusedMovieSceneSequence();
 				UMovieSceneSequence* RootMovieSceneSequence = ParentSequencer->GetRootMovieSceneSequence();
 				FMovieSceneSequenceTransform RootToLocalTransform = ParentSequencer->GetFocusedMovieSceneSequenceTransform();
+				TOptional<bool> bRestoreShouldEvaluateSubSequencesInIsolation;
+				if (SkeletalAnimationEditorConstants::bSubsequenceAnimBakeInIsolation &&
+					MovieSceneSequence != RootMovieSceneSequence &&
+					ParentSequencer->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation() == false)
+				{
+					bRestoreShouldEvaluateSubSequencesInIsolation = false;
+					ParentSequencer->GetSequencerSettings()->SetEvaluateSubSequencesInIsolation(true);
+				}
 				FAnimExportSequenceParameters AESP;
 				AESP.Player = ParentSequencer.Get();
 				AESP.RootToLocalTransform = RootToLocalTransform;
@@ -1696,6 +1732,12 @@ bool FSkeletalAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject
 				AESP.bForceUseOfMovieScenePlaybackRange = ParentSequencer->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 				AnimSeqExportOption->CustomDisplayRate = ParentSequencer->GetFocusedDisplayRate();
 				bResult  = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, AnimSeqExportOption, AESP, SkelMeshComp);
+				if (bRestoreShouldEvaluateSubSequencesInIsolation.IsSet())
+				{
+					ParentSequencer->GetSequencerSettings()->SetEvaluateSubSequencesInIsolation(false);
+				}
+				//re-evaluate at current frame
+				ParentSequencer->ForceEvaluate();
 			}
 		}
 

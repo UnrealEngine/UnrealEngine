@@ -982,6 +982,8 @@ protected:
 	/** Called when the scrub position parent sequence is changed */
 	void OnScrubPositionParentChanged(FMovieSceneSequenceID InScrubPositionParent);
 
+	void OnEvaluateSubSequencesInIsolationChanged();
+
 protected:
 
 	/**

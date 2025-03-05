@@ -380,12 +380,9 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 
 	Settings = USequencerSettingsContainer::GetOrCreate<USequencerSettings>(*InitParams.ViewParams.UniqueName);
 
-	Settings->GetOnEvaluateSubSequencesInIsolationChanged().AddSP(this, &FSequencer::RestorePreAnimatedState);
+	Settings->GetOnEvaluateSubSequencesInIsolationChanged().AddSP(this, &FSequencer::OnEvaluateSubSequencesInIsolationChanged);
 	Settings->GetOnShowSelectedNodesOnlyChanged().AddSP(this, &FSequencer::OnSelectedNodesOnlyChanged);
 	Settings->GetOnTimeDisplayFormatChanged().AddSP(this, &FSequencer::OnTimeDisplayFormatChanged);
-
-
-
 
 
 	// Initialize numeric type interfaces
@@ -799,6 +796,15 @@ void FSequencer::OnPlaybackContextChanged()
 {
 	RootTemplateInstance.PlaybackContextChanged(*this);
 	InitRootSequenceInstance();
+}
+
+void FSequencer::OnEvaluateSubSequencesInIsolationChanged()
+{
+	RestorePreAnimatedState();
+	FMovieSceneSequenceID NewOverrideRoot = Settings->ShouldEvaluateSubSequencesInIsolation() ? ActiveTemplateIDs.Top() : MovieSceneSequenceID::Root;
+	UMovieSceneEntitySystemLinker* Linker = RootTemplateInstance.GetEntitySystemLinker();
+	RootTemplateInstance.FindInstance(MovieSceneSequenceID::Root)->OverrideRootSequence(NewOverrideRoot);
+	ForceEvaluate();
 }
 
 void FSequencer::InitRootSequenceInstance()
@@ -11637,12 +11643,6 @@ void FSequencer::BindCommands()
 		FExecuteAction::CreateLambda( [this]{
 			const bool bNewValue = !Settings->ShouldEvaluateSubSequencesInIsolation();
 			Settings->SetEvaluateSubSequencesInIsolation( bNewValue );
-
-			FMovieSceneSequenceID NewOverrideRoot = bNewValue ? ActiveTemplateIDs.Top() : MovieSceneSequenceID::Root;
-			UMovieSceneEntitySystemLinker* Linker = RootTemplateInstance.GetEntitySystemLinker();
-			RootTemplateInstance.FindInstance(MovieSceneSequenceID::Root)->OverrideRootSequence(NewOverrideRoot);
-
-			ForceEvaluate();
 		} ),
 		FCanExecuteAction::CreateLambda( [this]{ return true; } ),
 		FIsActionChecked::CreateLambda( [this]{ return Settings->ShouldEvaluateSubSequencesInIsolation(); } ) );
