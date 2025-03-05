@@ -854,7 +854,7 @@ void FStorageServerConnection::GetDefaultCacheConfiguration(FCacheConfiguration&
 	OutConfiguration.bUseMemoryMappedStorage = FPlatformProperties::SupportsMemoryMappedFiles() && (FCString::Strstr(CmdLine, TEXT("-ZenNoMmappedStorage")) == nullptr);
 }
 
-#if !HAS_STORAGE_SERVER_PLATFORM_CACHE_STRATEGY
+#if !PLATFORM_HAS_CUSTOM_STORAGE_SERVER_CACHE_STRATEGY
 
 void FStorageServerConnection::SetupCacheStrategy()
 {
@@ -907,7 +907,7 @@ void FStorageServerConnection::SetupCacheStrategy()
 
 	AsyncQueryLatestServerChunkInfo = MakeShared<FAsyncQueryLatestServerChunkInfo>(*this);
 }
-#endif // !HAS_STORAGE_SERVER_PLATFORM_CACHE_STRATEGY
+#endif // !PLATFORM_HAS_CUSTOM_STORAGE_SERVER_CACHE_STRATEGY
 
 bool FStorageServerConnection::FinalizeSetupCacheStrategy()
 {
