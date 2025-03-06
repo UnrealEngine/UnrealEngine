@@ -2314,6 +2314,17 @@ const TArray<FLandscapeListInfo>& FEdModeLandscape::GetLandscapeList()
 	return LandscapeList;
 }
 
+const FString FEdModeLandscape::GetTargetLayerAssetPackagePath() const
+{
+	if (UISettings->TargetLayerAssetFilePath.bUseAssetDirectoryPath)
+	{
+		return UISettings->TargetLayerAssetFilePath.DirectoryPath.Path;
+	}
+
+	const ULevel* Level = GetWorld()->GetCurrentLevel();
+	return UE::Landscape::GetSharedAssetsPath(Level);
+}
+
 int32 FEdModeLandscape::UpdateLandscapeList()
 {
 	LandscapeList.Empty();

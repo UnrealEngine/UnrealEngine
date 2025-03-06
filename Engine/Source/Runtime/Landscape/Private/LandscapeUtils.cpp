@@ -210,20 +210,19 @@ FString GetSharedAssetsPath(const ULevel* InLevel)
 	return GetSharedAssetsPath(InLevel->GetOutermost()->GetName());
 }
 
-FString GetLayerInfoObjectPackageName(const ULevel* InLevel, const FName& InLayerName, FName& OutLayerObjectName)
+FString GetLayerInfoObjectPackageName(const FName& InLayerName, const FString& InPackagePath, FName& OutLayerObjectName)
 {
 	FString PackageName;
 	FString PackageFilename;
-	FString SharedAssetsPath = GetSharedAssetsPath(InLevel);
 	int32 Suffix = 1;
 
 	OutLayerObjectName = FName(*FString::Printf(TEXT("%s_LayerInfo"), *ObjectTools::SanitizeInvalidChars(*InLayerName.ToString(), INVALID_LONGPACKAGE_CHARACTERS)));
-	FPackageName::TryConvertFilenameToLongPackageName(SharedAssetsPath / OutLayerObjectName.ToString(), PackageName);
+	FPackageName::TryConvertFilenameToLongPackageName(InPackagePath / OutLayerObjectName.ToString(), PackageName);
 
 	while (FPackageName::DoesPackageExist(PackageName, &PackageFilename))
 	{
 		OutLayerObjectName = FName(*FString::Printf(TEXT("%s_LayerInfo_%d"), *ObjectTools::SanitizeInvalidChars(*InLayerName.ToString(), INVALID_LONGPACKAGE_CHARACTERS), Suffix));
-		if (!FPackageName::TryConvertFilenameToLongPackageName(SharedAssetsPath / OutLayerObjectName.ToString(), PackageName))
+		if (!FPackageName::TryConvertFilenameToLongPackageName(InPackagePath / OutLayerObjectName.ToString(), PackageName))
 		{
 			break;
 		}
@@ -232,6 +231,12 @@ FString GetLayerInfoObjectPackageName(const ULevel* InLevel, const FName& InLaye
 	}
 
 	return PackageName;
+}
+
+// Deprecated
+FString GetLayerInfoObjectPackageName(const ULevel* InLevel, const FName& InLayerName, FName& OutLayerObjectName)
+{
+	return GetLayerInfoObjectPackageName(InLayerName, GetSharedAssetsPath(InLevel), OutLayerObjectName);
 }
 
 bool IsVisibilityLayer(const ULandscapeLayerInfoObject* InLayerInfoObject)
@@ -407,6 +412,7 @@ bool FBatchTextureCopy::ProcessTextureCopies()
 	return true;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FLayerInfoFinder::FLayerInfoFinder()
 {
 	const UClass* AssetClass = ULandscapeLayerInfoObject::StaticClass();
@@ -431,7 +437,7 @@ ULandscapeLayerInfoObject* FLayerInfoFinder::Find(const FName& LayerName) const
 	}
 	return nullptr;
 }
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UMaterialInstance* CreateToolLandscapeMaterialInstanceConstant(UMaterialInterface* BaseMaterial)
 {

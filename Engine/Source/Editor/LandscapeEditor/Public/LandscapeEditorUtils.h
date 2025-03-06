@@ -26,4 +26,7 @@ namespace LandscapeEditorUtils
 	}
 
 	void SaveLandscapeProxies(UWorld* InWorld, TArrayView<ALandscapeProxy*> Proxies);
+
+	const TArray<FAssetData> GetLandscapeTargetLayerInfoAssets();
+	const FAssetData* FindLandscapeTargetLayerInfoAsset(const FName& LayerName, const FString& TargetLayerAssetPackagePath);
 }

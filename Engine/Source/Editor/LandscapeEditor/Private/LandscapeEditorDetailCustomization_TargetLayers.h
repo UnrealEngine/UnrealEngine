@@ -27,6 +27,23 @@ class SDragAndDropVerticalBox;
  * Slate widgets customizer for the target layers list in the Landscape Editor
  */
 
+class FLandscapeEditorStructCustomization_FTargetLayerAssetPath : public FLandscapeEditorStructCustomization_Base
+{
+public:
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+
+	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+
+private: 
+	static FText GetTargetLayerAssetFilePath();
+	static FReply OnSetTargetLayerAssetFilePath();
+
+	static bool IsUseTargetLayerAssetPathEnabled();
+	static ECheckBoxState GetUseTargetLayerAssetPathCheckState();
+	static void OnUseTargetLayerAssetPathCheckStateChanged(ECheckBoxState NewCheckedState);
+};
+
 class FLandscapeEditorDetailCustomization_TargetLayers : public FLandscapeEditorDetailCustomization_Base
 {
 public:
@@ -108,7 +125,15 @@ protected:
 	TOptional<SDragAndDropVerticalBox::EItemDropZone> HandleCanAcceptDrop(const FDragDropEvent& DragDropEvent, SDragAndDropVerticalBox::EItemDropZone DropZone, SVerticalBox::FSlot* Slot);
 	FReply HandleAcceptDrop(FDragDropEvent const& DragDropEvent, SDragAndDropVerticalBox::EItemDropZone DropZone, int32 SlotIndex, SVerticalBox::FSlot* Slot);
 
-	FReply HandleCreateLayersFromMaterials();
+	// Create Layers From Materials
+	const TArray<const TSharedRef<FLandscapeTargetListInfo>> GetUnassignedTargetLayersFromMaterial() const;
+	bool HasUnassignedTargetLayers() const;
+	FReply HandleCreateLayersFromMaterials() const;
+
+	// Auto-Fill Target layers
+	FReply ShowAutoFillTargetLayerDialog() const;
+	FReply HandleAutoFillTargetLayers(bool bUpdateAllLayers) const;
+
 	void HandleCreateLayer();
 	const FSlateBrush* GetTargetLayerDisplayOrderBrush() const;
 	TSharedRef<SWidget> GetTargetLayerDisplayOrderButtonMenuContent();
@@ -123,6 +148,7 @@ protected:
 
 	void OnFilterTextChanged(const FText& InFilterText);
 	void OnFilterTextCommitted(const FText& InFilterText, ETextCommit::Type InCommitType);
+	bool HasWeightmapTargetLayers() const;
 	EVisibility GetLayersFilterVisibility() const;
 	FText GetLayersFilterText() const;
 };

@@ -315,12 +315,11 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerCre
 		return;
 	}
 	
-	// Hack as we don't have a direct world pointer in the EdMode...
-	ULevel* Level = LandscapeEdMode->CurrentGizmoActor->GetWorld()->GetCurrentLevel();
+	ULevel* Level = LandscapeEdMode->GetWorld()->GetCurrentLevel();
 
 	// Build default layer object name and package name
 	FName LayerObjectName;
-	FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(Level, LayerName, LayerObjectName);
+	FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(LayerName, UE::Landscape::GetSharedAssetsPath(Level), LayerObjectName);
 
 	TSharedRef<SDlgPickAssetPath> NewLayerDlg =
 		SNew(SDlgPickAssetPath)

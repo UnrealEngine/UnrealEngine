@@ -3223,10 +3223,10 @@ TMap<FName, ULandscapeLayerInfoObject*> ALandscapeProxy::RetrieveTargetLayerInfo
 	return InfoObjects;
 }
 
-ULandscapeLayerInfoObject* ALandscapeProxy::CreateLayerInfo(const TCHAR* InLayerName, const ULevel* InLevel, const ULandscapeLayerInfoObject* InTemplate)
+ULandscapeLayerInfoObject* ALandscapeProxy::CreateLayerInfo(const TCHAR* InLayerName, const FString& InFilePath, const ULandscapeLayerInfoObject* InTemplate)
 {
 	FName LayerObjectName;
-	FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(InLevel, InLayerName, LayerObjectName);
+	FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(InLayerName, InFilePath, LayerObjectName);
 	UPackage* Package = CreatePackage(*PackageName);
 	ULandscapeLayerInfoObject* LayerInfo = nullptr;
 	check(Package != nullptr);
@@ -3249,9 +3249,15 @@ ULandscapeLayerInfoObject* ALandscapeProxy::CreateLayerInfo(const TCHAR* InLayer
 	return LayerInfo;
 }
 
+// Deprecated
+ULandscapeLayerInfoObject* ALandscapeProxy::CreateLayerInfo(const TCHAR* InLayerName, const ULevel* InLevel, const ULandscapeLayerInfoObject* InTemplate)
+{
+	return CreateLayerInfo(InLayerName, UE::Landscape::GetSharedAssetsPath(InLevel), InTemplate);
+}
+
 ULandscapeLayerInfoObject* ALandscapeProxy::CreateLayerInfo(const TCHAR* InLayerName, const ULandscapeLayerInfoObject* InTemplate)
 {
-	ULandscapeLayerInfoObject* LayerInfo = ALandscapeProxy::CreateLayerInfo(InLayerName, GetLevel(), InTemplate);
+	ULandscapeLayerInfoObject* LayerInfo = ALandscapeProxy::CreateLayerInfo(InLayerName, UE::Landscape::GetSharedAssetsPath(GetLevel()), InTemplate);
 
 	check(LayerInfo);
 

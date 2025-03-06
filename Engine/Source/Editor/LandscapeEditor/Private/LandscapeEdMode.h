@@ -558,6 +558,7 @@ public:
 	const TArray<FName>* GetTargetDisplayOrderList() const;
 	int32 GetTargetLayerStartingIndex() const;
 	const TArray<FLandscapeListInfo>& GetLandscapeList();
+	const FString GetTargetLayerAssetPackagePath() const;
 
 	int32 UpdateLandscapeList();
 	void UpdateTargetList();

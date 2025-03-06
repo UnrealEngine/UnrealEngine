@@ -19,6 +19,9 @@
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/MessageDialog.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Algo/LevenshteinDistance.h"
 
 namespace LandscapeEditorUtils
 {
@@ -94,6 +97,52 @@ namespace LandscapeEditorUtils
 		UWorldPartition::FDisableNonDirtyActorTrackingScope Scope(World->GetWorldPartition(), true);
 		LandscapeEditorUtils::SaveObjects(Proxies);
 	}
+
+	const TArray<FAssetData> GetLandscapeTargetLayerInfoAssets()
+	{
+		TArray<FAssetData> LayerInfoAssets;
+
+		const UClass* AssetClass = ULandscapeLayerInfoObject::StaticClass();
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		FARFilter Filter;
+		const FName PackageName = *AssetClass->GetPackage()->GetName();
+		const FName AssetName = AssetClass->GetFName();
+
+		Filter.ClassPaths.Add(FTopLevelAssetPath(PackageName, AssetName));
+		AssetRegistryModule.Get().GetAssets(Filter, LayerInfoAssets);
+
+		return LayerInfoAssets;
+	}
+
+	const FAssetData* FindLandscapeTargetLayerInfoAsset(const FName& LayerName, const FString& TargetLayerAssetPackagePath)
+	{
+		const TArray<FAssetData>& LayerInfoAssets = GetLandscapeTargetLayerInfoAssets();
+
+		int32 BestScore = -1.0f;
+		const FAssetData* BestLayerInfoObj = nullptr;
+
+		for (const FAssetData& LayerInfoAsset : LayerInfoAssets)
+		{
+			const ULandscapeLayerInfoObject* LayerInfo = CastChecked<ULandscapeLayerInfoObject>(LayerInfoAsset.GetAsset());
+
+			if (LayerInfo && LayerInfo->LayerName == LayerName)
+			{
+				const FString CurrentPackagePath = LayerInfoAsset.PackagePath.ToString();
+				float WorstCase = static_cast<float>(TargetLayerAssetPackagePath.Len() + CurrentPackagePath.Len());
+				WorstCase = FMath::Max(WorstCase, 1.f);
+
+				const float Score = 1.0f - (static_cast<float>(Algo::LevenshteinDistance(TargetLayerAssetPackagePath, CurrentPackagePath)) / WorstCase);
+				if (Score > BestScore)
+				{
+					BestScore = Score;
+					BestLayerInfoObj = &LayerInfoAsset;
+				}
+			}
+		}
+
+		return BestLayerInfoObj;
+	}
+
 }
 
 

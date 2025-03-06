@@ -259,6 +259,24 @@ struct FLandscapePatternBrushWorldSpaceSettings
 	{}
 };
 
+USTRUCT()
+struct FLandscapeTargetLayerAssetFilePath
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(Category = "Target Layers", EditAnywhere, NonTransactional, meta=(InlineEditConditionToggle))
+	bool bUseAssetDirectoryPath = false;
+
+	UPROPERTY(Category = "Target Layers", EditAnywhere, NonTransactional, meta = (EditCondition = bUseAssetDirectoryPath, LongPackageName))
+	FDirectoryPath DirectoryPath;
+
+	FLandscapeTargetLayerAssetFilePath()
+		: bUseAssetDirectoryPath(false)
+		, DirectoryPath()
+	{
+	}
+};
+
 UENUM()
 enum class ELandscapeImportExportMode
 {
@@ -701,6 +719,9 @@ public:
 	// Limits painting to only the components that already have the selected layer
 	UPROPERTY(Category = "Target Layers", EditAnywhere, NonTransactional, meta=(ShowForTargetTypes="Weightmap,Visibility"))
 	ELandscapeLayerPaintingRestriction PaintingRestriction;
+
+	UPROPERTY(Category = "Target Layers", EditAnywhere, NonTransactional, meta = (ShowForTargetTypes = "Weightmap"))
+	FLandscapeTargetLayerAssetFilePath TargetLayerAssetFilePath;
 
 	// This allows to hide layer names that do not match the filter
 	UPROPERTY(Transient)

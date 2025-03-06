@@ -295,17 +295,26 @@ LANDSCAPE_API FString GetSharedAssetsPath(const ULevel* InLevel);
 
 /**
  * Returns a generated package name for a Layer Info Object
+ * @param	InLayerName	The LayerName of the Layer Info Object
+ * @param	InPackagePath	Base package path that will be used, should be Current Level SharedAssetPath or the LandscapeEditorObject->TargetLayerAssetFilePath
+ * @param	OutLayerObjectName	The generated object name for Layer Info Object
+*/
+LANDSCAPE_API FString GetLayerInfoObjectPackageName(const FName& InLayerName, const FString& InPackagePath, FName& OutLayerObjectName);
+
+/**
+ * Returns a generated package name for a Layer Info Object
  * @param	InLevel		Level's Path will be used as a basis to generate package's path. If /Temp/, it will be replaced by the last valid path used for level.
  * @param	InLayerName		The LayerName of the Layer Info Object
  * @param	OutLayerObjectName	The generated object name for Layer Info Object
  * @return
 */
+UE_DEPRECATED(5.6, "This Get function is deprecated. Please use new GetLayerInfo and pass in a full asset package path.")
 LANDSCAPE_API FString GetLayerInfoObjectPackageName(const ULevel* InLevel, const FName& InLayerName, FName& OutLayerObjectName);
 
 /** Returns true if the provided layer info object is the current visibility layer. */
 LANDSCAPE_API bool IsVisibilityLayer(const ULandscapeLayerInfoObject* InLayerInfoObject);
 
-struct FLayerInfoFinder
+struct UE_DEPRECATED(5.6, "This helper struct is deprecated. Please use utility methods in LandscapeEditorUtils.") FLayerInfoFinder
 {
 	LANDSCAPE_API FLayerInfoFinder();
 	LANDSCAPE_API ~FLayerInfoFinder() = default;
