@@ -52,7 +52,7 @@ struct FIconSizeColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	UPROPERTY(meta = (Searchable, IgnoreForMemberInitializationTest))
+	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
 	FVector2D IconSize;
 };
 
