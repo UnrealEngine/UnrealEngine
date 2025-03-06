@@ -212,7 +212,7 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		for (const FNativeFunctionLookup& NativeFunctionLookup : NativeFunctionLookupTable)
 		{
 			UFunction* Function = FindFunctionByName(NativeFunctionLookup.Name);
-			if (ensure(Function))
+			if (ensureMsgf(Function, TEXT("The function: %s could not be found, even though it should have been available!"), *NativeFunctionLookup.Name.ToString()))
 			{
 				Function->SetNativeFunc(NativeFunctionLookup.Pointer);
 				Function->FunctionFlags |= FUNC_Native;
