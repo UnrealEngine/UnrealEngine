@@ -142,13 +142,13 @@ public:
 
 	void Tick(float DeltaSeconds);
 
-#if WITH_EDITOR
-	/** Gets (and creates if needed) the cache entry - available only in Editor */
-	const FPCGLandscapeCacheEntry* GetCacheEntry(ULandscapeComponent* LandscapeComponent, const FIntPoint& ComponentKey);
-#endif
+	const bool AreCacheEntriesReady(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InMinComponentKey, const FIntPoint& InMaxComponentKey);
 
-	/** Gets landscape cache entry, works both in editor (but does not create) but works in game mode too. */
-	const FPCGLandscapeCacheEntry* GetCacheEntry(AActor* HintActor, const FGuid& LandscapeGuid, const FIntPoint& ComponentKey);
+	/** Gets landscape cache entry for specified component key */
+	const FPCGLandscapeCacheEntry* GetCacheEntry(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InComponentKey, ALandscapeProxy* InLandscapeProxy = nullptr, bool bInAllowLoadOrCreate = true);
+
+	/** Load/Create cache entries between Min/Max component key inclusively */
+	void PrimeCache(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InMinComponentKey, const FIntPoint& InMaxComponentKey);
 
 	TArray<FName> GetLayerNames(ALandscapeProxy* Landscape);
 
@@ -178,7 +178,13 @@ private:
 	void CacheLayerNames(ALandscapeProxy* InLandscape);
 	void CacheLayerNames();
 	void RemoveComponentFromCache(const ALandscapeProxy* LandscapeProxy);
+
+	/** Gets (and creates if needed) the cache entry - available only in Editor */
+	const FPCGLandscapeCacheEntry* GetOrCreateCacheEntryInternal(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InComponentKey, bool bInAllowLoadOrCreate, bool& bOutValidEntry);
 #endif
+	/** Gets landscape cache entry, works both in editor (but does not create) but works in game mode too. */
+	const FPCGLandscapeCacheEntry* GetCacheEntryInternal(AActor* InHintActor, const FGuid& InLandscapeGuid, const FIntPoint& InComponentKey, bool bInAllowLoad);
+	const FPCGLandscapeCacheEntry* GetCacheEntryInternal(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InComponentKey, ALandscapeProxy* InLandscapeProxy, bool bInAllowLoadOrCreate, bool& bOutValidEntry);
 
 	struct CacheMapKey
 	{

@@ -22,6 +22,11 @@
 
 #define LOCTEXT_NAMESPACE "PCGSurfaceSamplerElement"
 
+namespace PCGGraphExecutor
+{
+	extern TAutoConsoleVariable<bool> CVarEnableDynamicDependencies;
+}
+
 namespace PCGSurfaceSampler
 {
 	void FSurfaceSamplerParams::InitializeFromSettings(const UPCGSurfaceSamplerSettings* Settings)
@@ -499,9 +504,11 @@ bool FPCGSurfaceSamplerElement::PrepareDataInternal(FPCGContext* InContext) cons
 	TArray<const UPCGSurfaceData*>& GeneratingShapes = Context->GetPerExecutionState().GeneratingShapes;
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
+	TArray<FPCGTaskId> PrepareTasks;
+
 	// Initialize the per-iteration data, using the generating shapes as the source of iteration
 	Context->InitializePerIterationStates(GeneratingShapes.Num(),
-		[&GeneratingShapes, &Outputs, &Settings, &Context](IterStateType& OutState, const ExecStateType& ExecState, const uint32 IterationIndex)
+		[&GeneratingShapes, &Outputs, &Settings, &Context, &PrepareTasks](IterStateType& OutState, const ExecStateType& ExecState, const uint32 IterationIndex)
 		{
 			// If we have generating shape inputs, use them
 			const UPCGSurfaceData* GeneratingShape = GeneratingShapes[IterationIndex];
@@ -559,6 +566,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return EPCGTimeSliceInitResult::NoOperation;
 			}
 
+			if (PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
+			{
+				FBox PrepareSpatialQueryBounds = EffectiveGridBounds;
+				if (OutState.SamplerData.bNeedsLocalTransformation)
+				{
+					// Transform the pre-projected bounds around the surface's origin from local to world space
+					PrepareSpatialQueryBounds = EffectiveGridBounds.TransformBy(OutState.SamplerData.PreProjectionTransform);
+				}
+
+				PrepareTasks.Append(GeneratingShape->PrepareForSpatialQuery(Context, PrepareSpatialQueryBounds));
+			}
+
 			// Assigning this here prevents the need to root
 			Outputs[IterationIndex].Data = OutState.OutputData;
 			return EPCGTimeSliceInitResult::Success;
@@ -569,6 +588,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		PCGE_LOG(Warning, GraphAndLog, LOCTEXT("CouldNotInitializeIterationState", "Could not initialize per-iteration timeslice state data"));
 	}
 
+	if (!PrepareTasks.IsEmpty())
+	{
+		Context->bIsPaused = true;
+		Context->DynamicDependencies.Append(PrepareTasks);
+		// ExecuteInternal will early out on Context->bIsPaused, we still want to advance to the Execute phase
+	}
+
 	return true;
 }
 
@@ -577,6 +603,12 @@ bool FPCGSurfaceSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSurfaceSamplerElement::Execute);
 	ContextType* TimeSlicedContext = static_cast<ContextType*>(InContext);
 	check(TimeSlicedContext);
+
+	// Paused waiting on PrepareForSpatialQuery tasks
+	if (TimeSlicedContext->bIsPaused)
+	{
+		return false;
+	}
 
 	// Prepare data failed, no need to execute. Return an empty output
 	if (!TimeSlicedContext->DataIsPreparedForExecution())

@@ -15,6 +15,14 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSpatialData)
 
+namespace PCGSpatialData
+{
+	TAutoConsoleVariable<bool> CVarEnablePrepareForSpatialQuery(
+		TEXT("pcg.Experimental.SpatialData.EnablePrepareForSpatialQuery"),
+		false,
+		TEXT("Enable UPCGSpatialData subclass PrepareForSpatialQuery task scheduling"));
+}
+
 UPCGSpatialData::UPCGSpatialData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

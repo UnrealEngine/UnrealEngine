@@ -2,6 +2,7 @@
 
 #include "Data/PCGLandscapeData.h"
 
+#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGSubsystem.h"
 #include "Data/PCGPointArrayData.h"
@@ -380,12 +381,7 @@ bool UPCGLandscapeData::ProjectPoint(const FTransform& InTransform, const FBox& 
 	const FVector LocalPoint = LandscapeTransform.InverseTransformPosition(InTransform.GetLocation());
 	const FIntPoint ComponentMapKey(FMath::FloorToInt(LocalPoint.X / LandscapeInfo->ComponentSizeQuads), FMath::FloorToInt(LocalPoint.Y / LandscapeInfo->ComponentSizeQuads));
 
-#if WITH_EDITOR
-	ULandscapeComponent* LandscapeComponent = LandscapeInfo->XYtoComponentMap.FindRef(ComponentMapKey);
-	const FPCGLandscapeCacheEntry * LandscapeCacheEntry = (LandscapeComponent ? LandscapeCache->GetCacheEntry(LandscapeComponent, ComponentMapKey) : nullptr);
-#else
-	const FPCGLandscapeCacheEntry* LandscapeCacheEntry = LandscapeCache->GetCacheEntry(LandscapeProxy, LandscapeProxy->GetOriginalLandscapeGuid(), ComponentMapKey);
-#endif
+	const FPCGLandscapeCacheEntry* LandscapeCacheEntry = LandscapeCache->GetCacheEntry(LandscapeInfo, ComponentMapKey);
 
 	if (!LandscapeCacheEntry)
 	{
@@ -568,12 +564,8 @@ const UPCGBasePointData* UPCGLandscapeData::CreateBasePointData(FPCGContext* Con
 			for (int32 ComponentY = MinComponentY; ComponentY <= MaxComponentY; ++ComponentY)
 			{
 				FIntPoint ComponentMapKey(ComponentX, ComponentY);
-#if WITH_EDITOR
-				ULandscapeComponent* LandscapeComponent = LandscapeInfo->XYtoComponentMap.FindRef(ComponentMapKey);
-				const FPCGLandscapeCacheEntry* LandscapeCacheEntry = LandscapeComponent ? LandscapeCache->GetCacheEntry(LandscapeComponent, ComponentMapKey) : nullptr;
-#else
-				const FPCGLandscapeCacheEntry* LandscapeCacheEntry = LandscapeCache->GetCacheEntry(LandscapeProxy, LandscapeGuid, ComponentMapKey);
-#endif
+
+				const FPCGLandscapeCacheEntry* LandscapeCacheEntry = LandscapeCache->GetCacheEntry(LandscapeInfo, ComponentMapKey);
 
 				if (!LandscapeCacheEntry)
 				{
@@ -660,4 +652,58 @@ UPCGSpatialData* UPCGLandscapeData::CopyInternal(FPCGContext* Context) const
 	NewLandscapeData->LandscapeCache = LandscapeCache;
 
 	return NewLandscapeData;
+}
+
+TArray<FPCGTaskId> UPCGLandscapeData::PrepareForSpatialQuery(FPCGContext* InContext, const FBox& InBounds) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeData::PrepareForSpatialQuery);
+	if (!PCGSpatialData::CVarEnablePrepareForSpatialQuery.GetValueOnAnyThread())
+	{
+		return {};
+	}
+
+	UPCGSubsystem* Subsystem = InContext->SourceComponent.IsValid() ? InContext->SourceComponent->GetSubsystem() : nullptr;
+	if (!Subsystem)
+	{
+		return {};
+	}
+
+	const ULandscapeInfo* LandscapeInfo = GetLandscapeInfo(InBounds.GetCenter());
+	ALandscapeProxy* LandscapeProxy = LandscapeInfo ? LandscapeInfo->GetLandscapeProxy() : nullptr;
+	if (!LandscapeProxy)
+	{
+		return {};
+	}
+
+	const FTransform LandscapeTransform = LandscapeProxy->LandscapeActorToWorld();
+
+	FBox InverseTransformedBounds = InBounds.InverseTransformBy(LandscapeTransform);
+
+	const FVector MinPoint = InverseTransformedBounds.Min;
+	const FVector MaxPoint = InverseTransformedBounds.Max;
+
+	const FIntPoint MinComponentMapKey(FMath::FloorToInt(MinPoint.X / LandscapeInfo->ComponentSizeQuads), FMath::FloorToInt(MinPoint.Y / LandscapeInfo->ComponentSizeQuads));
+	const FIntPoint MaxComponentMapKey(FMath::FloorToInt(MaxPoint.X / LandscapeInfo->ComponentSizeQuads), FMath::FloorToInt(MaxPoint.Y / LandscapeInfo->ComponentSizeQuads));
+
+	// Already cached
+	if (LandscapeCache->AreCacheEntriesReady(LandscapeInfo, MinComponentMapKey, MaxComponentMapKey))
+	{
+		return {};
+	}
+
+	FPCGScheduleGenericParams Params([WeakThis = TWeakObjectPtr<const UPCGLandscapeData>(this), WeakLandscapeInfo = TWeakObjectPtr<const ULandscapeInfo>(LandscapeInfo), MinComponentMapKey, MaxComponentMapKey](FPCGContext* InContext)
+	{
+		const ULandscapeInfo* LandscapeInfo = WeakLandscapeInfo.Get();
+		const UPCGLandscapeData* LandscapeData = WeakThis.Get();
+		if (LandscapeInfo && LandscapeData)
+		{
+			LandscapeData->LandscapeCache->PrimeCache(LandscapeInfo, MinComponentMapKey, MaxComponentMapKey);
+		}
+				
+		return true;
+	},
+	InContext->SourceComponent.Get());
+	Params.bCanExecuteOnlyOnMainThread = false;
+
+	return { Subsystem->ScheduleGeneric(Params) };
 }

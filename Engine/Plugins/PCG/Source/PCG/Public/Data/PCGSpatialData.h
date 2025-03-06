@@ -22,6 +22,11 @@ class UPCGUnionData;
 class UPCGDifferenceData;
 class UPCGProjectionData;
 
+namespace PCGSpatialData
+{
+	extern TAutoConsoleVariable<bool> CVarEnablePrepareForSpatialQuery;
+}
+
 USTRUCT(BlueprintType)
 struct PCG_API FPCGInitializeFromDataParams
 {
@@ -212,6 +217,9 @@ public:
 	
 	/** True if data inherits from parent */
 	virtual bool HasSpatialDataParent() const { return false; }
+
+	/** Optionally return a list of scheduled tasks that will prepare the data for spatial queries. Calling task can then wait on those tasks to finish before progressing further. */
+	virtual TArray<FPCGTaskId> PrepareForSpatialQuery(FPCGContext* InContext, const FBox& InBounds) const { return {}; }
 
 	/** Recipient of any artifacts generated using this data. */
 	UPROPERTY(Transient, BlueprintReadWrite, EditAnywhere, Category = Data)
