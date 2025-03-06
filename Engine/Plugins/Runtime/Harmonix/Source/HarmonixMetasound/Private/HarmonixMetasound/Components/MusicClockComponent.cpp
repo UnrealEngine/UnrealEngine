@@ -240,9 +240,15 @@ FMidiSongPos UMusicClockComponent::CalculateSongPosWithOffset(float MsOffset, EC
 
 void UMusicClockComponent::Activate(bool bReset)
 {
+	// cache the value of ShouldActivate before calling the super
+	bool bShouldActivate = bReset || ShouldActivate();
 	Super::Activate(bReset);
 
-	// if Activate is forcing a reset, let's take that as a cue to restart the clock
+	if (!bShouldActivate)
+	{
+		return;
+	}
+	
 	if (bReset && State != EMusicClockState::Stopped)
 	{
 		State = EMusicClockState::Stopped;
@@ -263,7 +269,7 @@ void UMusicClockComponent::Activate(bool bReset)
 	State = EMusicClockState::Running;
 	MakeDefaultSongMap();
 
-	if (!MetasoundsAudioComponent)
+	if (!MetasoundsAudioComponent && GetOwner())
 	{
 		MetasoundsAudioComponent = GetOwner()->FindComponentByClass<UAudioComponent>();
 	}
@@ -284,7 +290,14 @@ void UMusicClockComponent::Activate(bool bReset)
 
 void UMusicClockComponent::Deactivate()
 {
+	bool bShouldDeactivate = IsActive();
 	Super::Deactivate();
+
+	if (!bShouldDeactivate)
+	{
+		return;
+	}
+	
 	if (State == EMusicClockState::Stopped)
 	{
 		return;
@@ -312,6 +325,13 @@ void UMusicClockComponent::BeginPlay()
 void UMusicClockComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
+	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
+	DisconnectFromClockDriver();
+}
+
+void UMusicClockComponent::BeginDestroy()
+{
+	Super::BeginDestroy();
 	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
 	DisconnectFromClockDriver();
 }
