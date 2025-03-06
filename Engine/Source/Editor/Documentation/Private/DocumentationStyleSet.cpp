@@ -43,6 +43,8 @@ FDocumentationStyleSet::FDocumentationStyleSet()
 	const FLinearColor ItemBackground = COLOR("#808080FF");              // Hover2
 	const FLinearColor ItemBackgroundHighlight = COLOR("#A0A0A0FF");     // New shade between Hover2 and Foreground
 
+	SetContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
+
 	Set("ToolTip.Header", new FSlateColorBrush(DarkHeaderBackground));
 
 	Set("ToolTip.ScrollBox", FScrollBoxStyle()
