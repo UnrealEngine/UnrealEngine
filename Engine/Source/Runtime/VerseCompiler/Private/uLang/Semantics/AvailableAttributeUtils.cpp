@@ -9,6 +9,7 @@
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Semantics/SemanticTypes.h"
+#include "uLang/Semantics/TypeAlias.h"
 
 namespace uLang
 {
@@ -55,7 +56,6 @@ TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, 
     {
         if (TOptional<SAttribute> AvailabieAttribute = Definition.FindAttribute(AvailableClass, SemanticProgram))
         {
-            //const CExpressionBase* AvailableAttributeExpr = AvailabieAttribute->_Expression;
             if (const CExprArchetypeInstantiation* AvailableArchInst = AsNullable<CExprArchetypeInstantiation>(AvailabieAttribute->_Expression))
             {
                 TOptional<uint64_t> MinVersion;
@@ -137,5 +137,56 @@ bool IsDefinitionAvailableAtVersion(const CDefinition& Definition, uint64_t Vers
     // Not version-filtered
     return true;
 }
+
+void AddAvailableAttributeUtil(CAttributable* TargetAttributable, uint64_t Version, CSemanticProgram& SemanticProgram)
+{
+    // ArchetypeInstance
+    //   Name:           CExprIdentifierClass     ("available")
+    //   Argument[0]:    CExprDefinition
+    //     Element:        CExprIdentifierData    ("MinUploadedAtFNVersion")
+    //     ValueDomain:    CExprNumber            nullptr
+    //     Value:          CExprInvokeType
+    //       Pos/Neg Type: intType
+    //       Argument:     CExprNumber            (available-at version int value)
+
+    const CClass* AvailableClass = SemanticProgram._availableClass;
+    ULANG_ASSERTF(SemanticProgram._availableClass, "Builtin `available` attribute must be created before calling AddAvailableAttribute");
+
+    uLang::CDataDefinition* MinUploadedAtDefinition = AvailableClass->_Definition->FindFirstDefinitionOfKind<uLang::CDataDefinition>(SemanticProgram._IntrinsicSymbols._MinUploadedAtFNVersion);
+    ULANG_ASSERTF(MinUploadedAtDefinition, "Couldn't find `%s` definition in attribute class `%s`.",
+        SemanticProgram._IntrinsicSymbols._MinUploadedAtFNVersion.AsCString(),
+        AvailableClass->GetScopeName().AsCString());
+
+    // Name of the archetype
+    TSRef<CExprIdentifierClass> NameExpr = TSRef<CExprIdentifierClass>::New(AvailableClass->GetTypeType());
+
+
+    TSPtr<CExprIdentifierData> Element = TSPtr<CExprIdentifierData>::New(SemanticProgram, *MinUploadedAtDefinition);
+
+    TSPtr<CExprInvokeType> Value = TSPtr<CExprInvokeType>::New(
+        SemanticProgram._intAlias->GetType(), // NegativeType
+        SemanticProgram._intAlias->GetType(), // PositiveType
+        false,                        // bIsFallable
+        TSPtr<CExpressionBase>(),     // TypeAst
+        TSRef<CExprNumber>::New(SemanticProgram, static_cast<Integer>(Version))); // Argument
+
+    TSRef<CExprDefinition> VersionExpr = TSRef<CExprDefinition>::New(
+        Element,
+        TSPtr<CExprNumber>(), // ValueDomain
+        Value,
+        EVstMappingType::AstNonReciprocal);
+    VersionExpr->SetResultType(SemanticProgram._intAlias->GetType());
+
+    CExprMacroCall::CClause BodyAst(
+        EMacroClauseTag::None,
+        Verse::Vst::Clause::EForm::Synthetic,
+        TArray<TSRef<CExpressionBase>>());      // BodyExprs - left empty because we're going to set the arguments directly
+
+    TSRef<CExprArchetypeInstantiation> ArchInst = TSRef<CExprArchetypeInstantiation>::New(Move(NameExpr), Move(BodyAst), AvailableClass);
+    ArchInst->AppendArgument(VersionExpr);
+
+    TargetAttributable->AddAttribute({ ArchInst, SAttribute::EType::Attribute });
+}
+
 
 } // namespace uLang
