@@ -727,17 +727,15 @@ export void LearningFilterMajorityVote(
 	uniform float Out[],
 	uniform const float In[],
 	uniform const int ValueNum,
-	uniform const float FilterWidthInFrames)
+	uniform const int FilterWidthInFrames)
 {
-	uniform const int FilterRange = (uniform int)round(FilterWidthInFrames);
-
 	foreach(ValueIdx = 0 ... ValueNum)
 	{
 		int Total = 0;
-		const int RangeMin = max(ValueIdx - FilterRange, 0);
-		const int RangeMax = min(ValueIdx + FilterRange, ValueNum - 1);
+		const int RangeMin = max(ValueIdx - FilterWidthInFrames, 0);
+		const int RangeMax = min(ValueIdx + FilterWidthInFrames, ValueNum - 1);
 
-		for (int Offset = -FilterRange; Offset <= +FilterRange; Offset++)
+		for (int Offset = -FilterWidthInFrames; Offset <= +FilterWidthInFrames; Offset++)
 		{
 			if (ValueIdx + Offset >= 0 && ValueIdx + Offset < ValueNum)
 			{

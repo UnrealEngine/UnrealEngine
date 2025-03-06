@@ -560,7 +560,7 @@ namespace UE::Learning
 #endif
 		}
 
-		static inline void FilterMajorityVote(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> In, const float FilterWidthInFrames)
+		static inline void FilterMajorityVote(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> In, const int32 FilterWidthInFrames)
 		{
 			check(Out.Num() == In.Num());
 			check(FilterWidthInFrames >= 0.0f);
@@ -570,17 +570,15 @@ namespace UE::Learning
 			ispc::LearningFilterMajorityVote(Out.GetData(), In.GetData(), In.Num(), FilterWidthInFrames);
 
 #else
-			const int32 FilterRange = FMath::RoundToInt(FilterWidthInFrames);
-
 			const int32 ValueNum = Out.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				int32 Total = 0;
 
-				const int32 RangeMin = FMath::Max(ValueIdx - FilterRange, 0);
-				const int32 RangeMax = FMath::Min(ValueIdx + FilterRange, ValueNum - 1);
+				const int32 RangeMin = FMath::Max(ValueIdx - FilterWidthInFrames, 0);
+				const int32 RangeMax = FMath::Min(ValueIdx + FilterWidthInFrames, ValueNum - 1);
 
-				for (int32 Offset = -FilterRange; Offset <= +FilterRange; Offset++)
+				for (int32 Offset = -FilterWidthInFrames; Offset <= +FilterWidthInFrames; Offset++)
 				{
 					if (ValueIdx + Offset >= 0 && ValueIdx + Offset < ValueNum)
 					{
@@ -2488,7 +2486,7 @@ namespace UE::Learning
 				});
 		}
 
-		void FilterMajorityVote(FFrameAttribute& Out, const FFrameAttribute& In, const float FilterWidthFrames)
+		void FilterMajorityVote(FFrameAttribute& Out, const FFrameAttribute& In, const int32 FilterWidthFrames)
 		{
 			UnaryOp(Out, In.GetChannelNum(), In, [FilterWidthFrames](
 				FFrameAttribute& Out,

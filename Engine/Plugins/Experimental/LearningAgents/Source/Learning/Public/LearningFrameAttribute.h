@@ -328,7 +328,7 @@ namespace UE::Learning
 		LEARNING_API void FilterGaussian(FFrameAttribute& Out, const FFrameAttribute& In, const float StdInFrames);
 
 		/** Applies a Majority Vote filter to the ranges of values in the frame attribute. */
-		LEARNING_API void FilterMajorityVote(FFrameAttribute& Out, const FFrameAttribute& In, const float FilterWidthFrames);
+		LEARNING_API void FilterMajorityVote(FFrameAttribute& Out, const FFrameAttribute& In, const int32 FilterWidthFrames);
 
 		/** Computes the mean and std across all frames. OutMean and OutStd should be size of the number of channels */
 		LEARNING_API void MeanStd(TLearningArrayView<1, float> OutMean, TLearningArrayView<1, float> OutStd, const FFrameAttribute& In);
