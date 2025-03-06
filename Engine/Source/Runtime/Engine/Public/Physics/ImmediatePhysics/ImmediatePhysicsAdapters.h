@@ -11,6 +11,8 @@ struct FConeConstraint;
 struct FConstraintProfileProperties;
 struct FLinearConstraint;
 struct FTwistConstraint;
+struct FLinearDriveConstraint;
+struct FAngularDriveConstraint;
 
 namespace ImmediatePhysics
 {
@@ -40,4 +42,10 @@ namespace ImmediatePhysics
 	
 	//Extracts parameters from a constraint constraint into the joint settings
 	ENGINE_API void UpdateJointSettingsFromTwistConstraint(const FTwistConstraint& Constraint, Chaos::FPBDJointSettings& JointSettings);
+
+	ENGINE_API void UpdateJointSettingsFromLinearDriveConstraint(
+		const FLinearDriveConstraint& Constraint, Chaos::FPBDJointSettings& JointSettings);
+	ENGINE_API void UpdateJointSettingsFromAngularDriveConstraint(
+		const FAngularDriveConstraint& Constraint, Chaos::FPBDJointSettings& JointSettings);
+
 }
