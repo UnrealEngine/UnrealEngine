@@ -63,9 +63,15 @@ namespace UE::PixelStreaming2
 		template <typename OtherSetAllocator>
 		TThreadSafeMap& operator=(TThreadSafeMap<KeyType, ValueType, OtherSetAllocator, KeyFuncs>&& Other)
 		{
-			FScopeLock Lock(&Mutex);
+			// Move Pairs so they they are destroyed outside of the ScopeLock
+			TSet<TPair<KeyType, ValueType>, KeyFuncs, SetAllocator> MovedPairs;
+			{
+				FScopeLock Lock(&Mutex);
+				MovedPairs = MoveTemp(Super::Pairs);
 
-			(Super&)* this = MoveTemp(Other);
+				(Super&)* this = MoveTemp(Other);
+			}
+			MovedPairs.Empty();
 			return *this;
 		}
 
@@ -73,9 +79,15 @@ namespace UE::PixelStreaming2
 		template <typename OtherSetAllocator>
 		TThreadSafeMap& operator=(const TThreadSafeMap<KeyType, ValueType, OtherSetAllocator, KeyFuncs>& Other)
 		{
-			FScopeLock Lock(&Mutex);
+			// Move Pairs so they they are destroyed outside of the ScopeLock
+			TSet<TPair<KeyType, ValueType>, KeyFuncs, SetAllocator> MovedPairs;
+			{
+				FScopeLock Lock(&Mutex);
+				MovedPairs = MoveTemp(Super::Pairs);
 
-			(Super&)* this = Other;
+				(Super&)* this = Other;
+			}
+			MovedPairs.Empty();
 			return *this;
 		}
 
@@ -258,9 +270,13 @@ namespace UE::PixelStreaming2
 
 		FORCEINLINE void Empty(int32 ExpectedNumElements = 0)
 		{
-			FScopeLock Lock(&Mutex);
-
-			return static_cast<Super*>(this)->Empty(ExpectedNumElements);
+			// Move Pairs so they they are destroyed outside of the ScopeLock
+			TSet<TPair<KeyType, ValueType>, KeyFuncs, SetAllocator> MovedPairs;
+			{
+				FScopeLock Lock(&Mutex);
+				MovedPairs = MoveTemp(Super::Pairs);
+			}
+			MovedPairs.Empty(ExpectedNumElements);
 		}
 
 		template <typename InSetKeyFuncs, typename InSetAllocator>
