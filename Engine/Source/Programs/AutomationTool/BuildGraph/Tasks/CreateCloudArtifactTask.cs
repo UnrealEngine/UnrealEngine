@@ -250,7 +250,7 @@ namespace AutomationTool.Tasks
 
 			baselineBranch = SanitizeBucketValue(baselineBranch);
 
-			CommitId commitId = CommitId.FromPerforceChange(0);
+			CommitId commitId = CommitId.Empty;
 
 			if (!String.IsNullOrEmpty(_parameters.Commit))
 			{
