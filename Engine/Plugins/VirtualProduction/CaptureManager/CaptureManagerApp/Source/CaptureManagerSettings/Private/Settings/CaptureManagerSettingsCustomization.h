@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "IDetailCustomization.h"
 
+struct FNamingTokenFilterArgs;
+
 /**
  * Customization for the capture manager settings.
  */
@@ -15,5 +17,5 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
 	
 private:
-	FText GetDisplayTokenText() const;
+	FText GetDisplayTokenText(FNamingTokenFilterArgs InArgs) const;
 };

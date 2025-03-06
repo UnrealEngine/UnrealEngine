@@ -4,13 +4,21 @@
 
 #include "MediaSample.h"
 
-#include "Async/TaskProgress.h"
+#include "Async/HelperFunctions.h"
 #include "Async/StopToken.h"
+#include "Async/TaskProgress.h"
 
 #include "Nodes/CaptureCopyProgressReporter.h"
 #include "CaptureThirdPartyNodeUtils.h"
 
 #include "CaptureManagerMediaRWModule.h"
+
+#include "Editor.h"
+#include "GlobalNamingTokens.h"
+#include "NamingTokenData.h"
+#include "NamingTokensEditorSubsystem.h"
+#include "Settings/CaptureManagerSettings.h"
+#include "Settings/CaptureManagerTemplateTokens.h"
 
 #define LOCTEXT_NAMESPACE "CaptureConvertAudioDataTP"
 
@@ -95,13 +103,34 @@ FCaptureConvertAudioDataThirdParty::FResult FCaptureConvertAudioDataThirdParty::
 		ThirdPartyEncoder.CommandArguments = UE::CaptureManager::AudioCommandArgumentTemplate;
 	}
 
-	FStringFormatNamedArguments FormatArguments;
-	FormatArguments.Add(TEXT("InputFileName"), WrapInQuotes(AudioFilePath));
-	FormatArguments.Add(TEXT("OutputFileName"), WrapInQuotes(AudioOutputFile));
+	FString CommandArgs = ThirdPartyEncoder.CommandArguments;
 
-	const FString CommandArguments = FString::Format(*ThirdPartyEncoder.CommandArguments, FormatArguments);
+	CallOnGameThread(
+		[&AudioFilePath, &AudioOutputFile, &CommandArgs]()
+		{
+			using namespace UE::CaptureManager;
 
-	UE_LOG(LogCaptureConvertAudioDataThirdParty, Display, TEXT("Running the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArguments);
+			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+			check(NamingTokensSubsystem);
+
+			const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
+
+			FNamingTokenFilterArgs AudioEncoderTokenArgs;
+			const TObjectPtr<const UCaptureManagerAudioEncoderTokens> Tokens = Settings->GetAudioEncoderNamingTokens();
+			check(Tokens);
+			AudioEncoderTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+
+			FStringFormatNamedArguments AudioEncoderFormatArgs;
+			AudioEncoderFormatArgs.Add(Tokens->GetToken(FString(AudioEncoderTokens::InputKey)).Name, WrapInQuotes(AudioFilePath));
+			AudioEncoderFormatArgs.Add(Tokens->GetToken(FString(AudioEncoderTokens::OutputKey)).Name, WrapInQuotes(AudioOutputFile));
+		
+			CommandArgs = FString::Format(*CommandArgs, AudioEncoderFormatArgs);
+			FNamingTokenResultData AudioEncoderCommandResult = NamingTokensSubsystem->EvaluateTokenString(CommandArgs, AudioEncoderTokenArgs);
+			CommandArgs = AudioEncoderCommandResult.EvaluatedText.ToString();
+		}
+	);
+
+	UE_LOG(LogCaptureConvertAudioDataThirdParty, Display, TEXT("Running the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArgs);
 
 	void* ReadPipe = nullptr;
 	void* WritePipe = nullptr;
@@ -111,7 +140,7 @@ FCaptureConvertAudioDataThirdParty::FResult FCaptureConvertAudioDataThirdParty::
 	constexpr bool bLaunchHidden = true;
 	constexpr bool bLaunchReallyHidden = true;
 	FProcHandle ProcHandle = 
-		FPlatformProcess::CreateProc(*ThirdPartyEncoder.Encoder, *CommandArguments, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, WritePipe, nullptr);
+		FPlatformProcess::CreateProc(*ThirdPartyEncoder.Encoder, *CommandArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, WritePipe, nullptr);
 
 	ON_SCOPE_EXIT
 	{
@@ -128,7 +157,7 @@ FCaptureConvertAudioDataThirdParty::FResult FCaptureConvertAudioDataThirdParty::
 	{
 		FText Message = FText::Format(LOCTEXT("CaptureConvertAudioNodeTP_ProcessNotFound", "Failed to start the process {0} {1}"),
 									  FText::FromString(ThirdPartyEncoder.Encoder),
-									  FText::FromString(CommandArguments));
+									  FText::FromString(CommandArgs));
 		return MakeError(MoveTemp(Message));
 	}
 
@@ -160,7 +189,7 @@ FCaptureConvertAudioDataThirdParty::FResult FCaptureConvertAudioDataThirdParty::
 		if (!FullCommandOutput.IsEmpty())
 		{
 			UE_LOG(LogCaptureConvertAudioDataThirdParty, Error,
-				   TEXT("Failed to run the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArguments);
+				   TEXT("Failed to run the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArgs);
 
 			FString CommandOutputStr = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(FullCommandOutput.GetData()), FullCommandOutput.Num());
 			UE_LOG(LogCaptureConvertAudioDataThirdParty, Display,

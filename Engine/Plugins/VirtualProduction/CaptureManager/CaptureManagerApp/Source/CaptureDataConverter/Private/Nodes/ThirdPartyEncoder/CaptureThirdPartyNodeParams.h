@@ -7,8 +7,8 @@
 namespace UE::CaptureManager
 {
 
-static const FString VideoCommandArgumentTemplate = TEXT("-noautorotate -i {InputFileName} -an {ConversionFilters} -q:v 1 -qmax 1 -qmin 1 -start_number 0 {OutputFileName}");
-static const FString AudioCommandArgumentTemplate = TEXT("-i {InputFileName} -vn {OutputFileName}");
+static const FString VideoCommandArgumentTemplate = TEXT("-noautorotate -i {input} -an {params} -q:v 1 -qmax 1 -qmin 1 -start_number 0 {output}");
+static const FString AudioCommandArgumentTemplate = TEXT("-i {input} -vn {output}");
 
 }
 

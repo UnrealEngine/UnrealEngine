@@ -173,29 +173,29 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
 			check(NamingTokensSubsystem);
 
-			FNamingTokenFilterArgs NamingTokenArgs;
-			if (const TObjectPtr<const UCaptureManagerGeneralTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetGeneralTokens())
-			{
-				NamingTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
-			}
+			FNamingTokenFilterArgs GeneralNamingTokenArgs;
+			const TObjectPtr<const UCaptureManagerGeneralTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetGeneralNamingTokens();
+			check(Tokens);
+
+			GeneralNamingTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
 
 			const FIngestJob::FSettings Settings = InJob.GetSettings();
 
-			FStringFormatNamedArguments NamedArgs;
+			FStringFormatNamedArguments GeneralArgs;
 			{
-				using namespace UE::CaptureManager;		
-				NamedArgs.Add(UCaptureManagerGeneralTokens::GeneralTokens[FString(UE::CaptureManager::IdKey)].Name, InJob.GetTakeMetadata().UniqueId);
-				NamedArgs.Add(UCaptureManagerGeneralTokens::GeneralTokens[FString(UE::CaptureManager::DeviceKey)].Name, InJob.GetTakeMetadata().Device.UserId);
-				NamedArgs.Add(UCaptureManagerGeneralTokens::GeneralTokens[FString(UE::CaptureManager::SlateKey)].Name, InJob.GetTakeMetadata().Slate);
-				NamedArgs.Add(UCaptureManagerGeneralTokens::GeneralTokens[FString(UE::CaptureManager::TakeKey)].Name, InJob.GetTakeMetadata().TakeNumber);
+				using namespace UE::CaptureManager;
+				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::IdKey)).Name, InJob.GetTakeMetadata().UniqueId);
+				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::DeviceKey)).Name, InJob.GetTakeMetadata().Device.UserId);
+				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::SlateKey)).Name, InJob.GetTakeMetadata().Slate);
+				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::TakeKey)).Name, InJob.GetTakeMetadata().TakeNumber);
 			}
 
-			FString WorkingDirectory = FString::Format(*Settings.LocalWorkFolder, NamedArgs);
-			FNamingTokenResultData WorkingDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(WorkingDirectory, NamingTokenArgs);
+			FString WorkingDirectory = FString::Format(*Settings.LocalWorkFolder, GeneralArgs);
+			FNamingTokenResultData WorkingDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(WorkingDirectory, GeneralNamingTokenArgs);
 			IngestOptions->WorkingDirectory = WorkingDirectoryResult.EvaluatedText.ToString();
 
-			FString FileNamePrefix = FString::Format(*Settings.VideoSettings.FileNamePrefix, NamedArgs);
-			FNamingTokenResultData VideoPrefixResult = NamingTokensSubsystem->EvaluateTokenString(FileNamePrefix, NamingTokenArgs);
+			FString FileNamePrefix = FString::Format(*Settings.VideoSettings.FileNamePrefix, GeneralArgs);
+			FNamingTokenResultData VideoPrefixResult = NamingTokensSubsystem->EvaluateTokenString(FileNamePrefix, GeneralNamingTokenArgs);
 			FIngestCapability_VideoOptions VideoOptions;
 			VideoOptions.FileNamePrefix = VideoPrefixResult.EvaluatedText.ToString();
 			VideoOptions.Format = Settings.VideoSettings.Format;
@@ -203,8 +203,8 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 			VideoOptions.Rotation = ConvertImageRotation(Settings.VideoSettings.ImageRotation);
 			IngestOptions->Video = VideoOptions;
 
-			FString AudioPrefix = FString::Format(*Settings.AudioSettings.FileNamePrefix, NamedArgs);
-			FNamingTokenResultData AudioPrefixResult = NamingTokensSubsystem->EvaluateTokenString(AudioPrefix, NamingTokenArgs);
+			FString AudioPrefix = FString::Format(*Settings.AudioSettings.FileNamePrefix, GeneralArgs);
+			FNamingTokenResultData AudioPrefixResult = NamingTokensSubsystem->EvaluateTokenString(AudioPrefix, GeneralNamingTokenArgs);
 			FIngestCapability_AudioOptions AudioOptions;
 			AudioOptions.FileNamePrefix = AudioPrefixResult.EvaluatedText.ToString();
 			AudioOptions.Format = Settings.AudioSettings.Format;

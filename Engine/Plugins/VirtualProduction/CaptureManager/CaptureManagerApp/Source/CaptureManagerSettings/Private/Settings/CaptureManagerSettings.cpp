@@ -14,13 +14,29 @@ void UCaptureManagerSettings::Initialize()
 {
 	InitializeValuesIfNotSet();
 
-	GeneralTokens = NewObject<UCaptureManagerGeneralTokens>(this, UCaptureManagerGeneralTokens::StaticClass());
-	GeneralTokens->CreateDefaultTokens();
+	GeneralNamingTokens = NewObject<UCaptureManagerGeneralTokens>(this, UCaptureManagerGeneralTokens::StaticClass());
+	GeneralNamingTokens->CreateDefaultTokens();
+
+	VideoEncoderNamingTokens = NewObject<UCaptureManagerVideoEncoderTokens>(this, UCaptureManagerVideoEncoderTokens::StaticClass());
+	VideoEncoderNamingTokens->CreateDefaultTokens();
+
+	AudioEncoderNamingTokens = NewObject<UCaptureManagerAudioEncoderTokens>(this, UCaptureManagerAudioEncoderTokens::StaticClass());
+	AudioEncoderNamingTokens->CreateDefaultTokens();
 }
 
-TObjectPtr<const UCaptureManagerGeneralTokens> UCaptureManagerSettings::GetGeneralTokens() const
+TObjectPtr<UCaptureManagerGeneralTokens> UCaptureManagerSettings::GetGeneralNamingTokens() const
 {	
-	return GeneralTokens;
+	return GeneralNamingTokens;
+}
+
+TObjectPtr<UCaptureManagerVideoEncoderTokens> UCaptureManagerSettings::GetVideoEncoderNamingTokens() const
+{
+	return VideoEncoderNamingTokens;
+}
+
+TObjectPtr<UCaptureManagerAudioEncoderTokens> UCaptureManagerSettings::GetAudioEncoderNamingTokens() const
+{
+	return AudioEncoderNamingTokens;
 }
 
 void UCaptureManagerSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)

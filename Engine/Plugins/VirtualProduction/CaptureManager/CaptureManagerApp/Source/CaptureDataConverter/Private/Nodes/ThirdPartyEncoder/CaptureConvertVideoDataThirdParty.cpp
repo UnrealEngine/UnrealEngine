@@ -4,12 +4,20 @@
 
 #include "MediaSample.h"
 
-#include "Async/TaskProgress.h"
+#include "Async/HelperFunctions.h"
 #include "Async/StopToken.h"
+#include "Async/TaskProgress.h"
 
 #include "CaptureManagerMediaRWModule.h"
 #include "Nodes/CaptureCopyProgressReporter.h"
 #include "CaptureThirdPartyNodeUtils.h"
+
+#include "Editor.h"
+#include "GlobalNamingTokens.h"
+#include "NamingTokenData.h"
+#include "NamingTokensEditorSubsystem.h"
+#include "Settings/CaptureManagerSettings.h"
+#include "Settings/CaptureManagerTemplateTokens.h"
 
 #include "IImageWrapperModule.h"
 
@@ -113,7 +121,7 @@ FCaptureConvertVideoDataThirdParty::FCaptureConvertVideoDataThirdParty(FCaptureT
 	, Params(InParams)
 	, VideoParams(InVideoParams)
 {
-	checkf(!VideoParams.Format.IsEmpty(), TEXT("Format MUST be specified"));
+	checkf(!VideoParams.Format.IsEmpty(), TEXT("Video output format MUST be specified"));
 }
 
 FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::Run()
@@ -164,14 +172,35 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 		ThirdPartyEncoder.CommandArguments = UE::CaptureManager::VideoCommandArgumentTemplate;
 	}
 
-	FStringFormatNamedArguments FormatArguments;
-	FormatArguments.Add(TEXT("InputFileName"), WrapInQuotes(VideoFilePath));
-	FormatArguments.Add(TEXT("OutputFileName"), WrapInQuotes(ImageFilePath));
-	FormatArguments.Add(TEXT("ConversionFilters"), ConversionArguments);
+	FString CommandArgs = ThirdPartyEncoder.CommandArguments;
 
-	FString CommandArguments = FString::Format(*ThirdPartyEncoder.CommandArguments, FormatArguments);
+	CallOnGameThread(
+		[&ConversionArguments, &VideoFilePath, &ImageFilePath, &CommandArgs]()
+		{
+			using namespace UE::CaptureManager;
+
+			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+			check(NamingTokensSubsystem);
+
+			const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
+
+			FNamingTokenFilterArgs VideoEncoderTokenArgs;
+			const TObjectPtr<const UCaptureManagerVideoEncoderTokens> Tokens = Settings->GetVideoEncoderNamingTokens();
+			check(Tokens);
+			VideoEncoderTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+
+			FStringFormatNamedArguments VideoEncoderFormatArgs;
+			VideoEncoderFormatArgs.Add(Tokens->GetToken(FString(VideoEncoderTokens::InputKey)).Name, WrapInQuotes(VideoFilePath));
+			VideoEncoderFormatArgs.Add(Tokens->GetToken(FString(VideoEncoderTokens::OutputKey)).Name, WrapInQuotes(ImageFilePath));
+			VideoEncoderFormatArgs.Add(Tokens->GetToken(FString(VideoEncoderTokens::ParamsKey)).Name, ConversionArguments);
+			
+			CommandArgs = FString::Format(*CommandArgs, VideoEncoderFormatArgs);
+			FNamingTokenResultData VideoEncoderCommandResult = NamingTokensSubsystem->EvaluateTokenString(CommandArgs, VideoEncoderTokenArgs);
+			CommandArgs = VideoEncoderCommandResult.EvaluatedText.ToString();
+		}
+	);
 	
-	UE_LOG(LogCaptureConvertVideoDataThirdParty, Display, TEXT("Running the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArguments);
+	UE_LOG(LogCaptureConvertVideoDataThirdParty, Display, TEXT("Running the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArgs);
 
 	void* ReadPipe = nullptr;
 	void* WritePipe = nullptr;
@@ -181,7 +210,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 	constexpr bool bLaunchHidden = true;
 	constexpr bool bLaunchReallyHidden = true;
 	FProcHandle ProcHandle = 
-		FPlatformProcess::CreateProc(*ThirdPartyEncoder.Encoder, *CommandArguments, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, WritePipe, nullptr);
+		FPlatformProcess::CreateProc(*ThirdPartyEncoder.Encoder, *CommandArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, WritePipe, nullptr);
 
 	ON_SCOPE_EXIT
 	{
@@ -198,7 +227,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 	{
 		FText Message = FText::Format(LOCTEXT("CaptureConvertVideoNodeTP_ProcessNotFound", "Failed to start the process {0} {1}"),
 									  FText::FromString(ThirdPartyEncoder.Encoder),
-									  FText::FromString(CommandArguments));
+									  FText::FromString(CommandArgs));
 		return MakeError(MoveTemp(Message));
 	}
 
@@ -231,7 +260,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 		if (!FullCommandOutput.IsEmpty())
 		{
 			UE_LOG(LogCaptureConvertVideoDataThirdParty, Error,
-				   TEXT("Failed to run the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArguments);
+				   TEXT("Failed to run the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArgs);
 
 			FString CommandOutputStr = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(FullCommandOutput.GetData()), FullCommandOutput.Num());
 			UE_LOG(LogCaptureConvertVideoDataThirdParty, Display,

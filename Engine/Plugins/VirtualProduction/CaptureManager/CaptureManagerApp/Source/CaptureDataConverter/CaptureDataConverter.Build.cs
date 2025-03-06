@@ -21,12 +21,15 @@ public class CaptureDataConverter : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"ContentBrowserData",
 			"CoreUObject",
 			"ImageWrapper",
 			"Json",
 			"DataIngestCore",
 			"Media",
-			"CaptureManagerSettings"
+			"CaptureManagerSettings",
+			"NamingTokens",
+			"UnrealEd"
 		});
 	}
 }

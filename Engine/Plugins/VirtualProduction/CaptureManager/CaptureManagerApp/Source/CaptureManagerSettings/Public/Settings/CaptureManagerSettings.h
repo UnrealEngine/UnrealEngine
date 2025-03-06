@@ -7,6 +7,8 @@
 #include "CaptureManagerSettings.generated.h"
 
 class UCaptureManagerGeneralTokens;
+class UCaptureManagerVideoEncoderTokens;
+class UCaptureManagerAudioEncoderTokens;
 
 UCLASS(config = Editor, defaultconfig)
 class CAPTUREMANAGERSETTINGS_API UCaptureManagerSettings : public UObject
@@ -16,8 +18,14 @@ public:
 
 	void Initialize();
 
-	/** Get the naming tokens for Capture Manager. */
-	TObjectPtr<const UCaptureManagerGeneralTokens> GetGeneralTokens() const;
+	/** Get the general naming tokens for Capture Manager. */
+	TObjectPtr<UCaptureManagerGeneralTokens> GetGeneralNamingTokens() const;
+
+	/** Get the video encoder naming tokens for Capture Manager. */
+	TObjectPtr<UCaptureManagerVideoEncoderTokens> GetVideoEncoderNamingTokens() const;
+
+	/** Get the audio encoder naming tokens for Capture Manager. */
+	TObjectPtr<UCaptureManagerAudioEncoderTokens> GetAudioEncoderNamingTokens() const;
 
 	/** Default location to where the converted data will be stored. It can be overriden when configuring the Ingest Job. */
 	UPROPERTY(config, EditAnywhere, Category = "Conversion")
@@ -47,6 +55,11 @@ public:
 		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
 	FString CustomVideoCommandArguments;
 
+	/** Tokens compatible with video command properties. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FText VideoCommandTokens;
+
 	/** Custom audio command arguments to be used for executing the third party encoder.
 	 * NOTE: Leave empty to use the arguments generated from the Job settings.
 	 */
@@ -54,9 +67,14 @@ public:
 		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
 	FString CustomAudioCommandArguments;
 
+	/** Tokens compatible with audio command properties. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FText AudioCommandTokens;
+
 	/** Placeholder for a list of the automatic tokens, set from the customization. */
 	UPROPERTY(VisibleAnywhere, Category = "Templates")
-	FText AutomaticTokens;
+	FText GeneralTokens;
 
 private:
 
@@ -69,5 +87,11 @@ private:
 	* This isn't serialized to the config file, and exists here for singleton-like access.
 	*/
 	UPROPERTY(Instanced, Transient)
-	TObjectPtr<UCaptureManagerGeneralTokens> GeneralTokens;
+	TObjectPtr<UCaptureManagerGeneralTokens> GeneralNamingTokens;
+
+	UPROPERTY(Instanced, Transient)
+	TObjectPtr<UCaptureManagerVideoEncoderTokens> VideoEncoderNamingTokens;
+
+	UPROPERTY(Instanced, Transient)
+	TObjectPtr<UCaptureManagerAudioEncoderTokens> AudioEncoderNamingTokens;
 };
