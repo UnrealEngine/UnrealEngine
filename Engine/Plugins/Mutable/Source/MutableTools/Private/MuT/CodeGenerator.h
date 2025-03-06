@@ -276,7 +276,7 @@ namespace mu
 				Ptr<ASTOp> PlaceholderOp;
 			};
 
-			TMap< FAdditionalComponentKey, TArray<FAdditionalComponentData> > AdditionalComponents;
+			TMultiMap< FAdditionalComponentKey, TArray<FAdditionalComponentData> > AdditionalComponents;
 		};
 
 		typedef TMap<FGeneratedObjectCacheKey, FObjectGenerationResult> FGeneratedObjectsMap;

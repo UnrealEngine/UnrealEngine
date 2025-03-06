@@ -1913,14 +1913,19 @@ namespace mu
 		// Add the components from child objects
 		FObjectGenerationResult::FAdditionalComponentKey ThisKey;
 		ThisKey.ObjectNode = InNode;
-		TArray<FObjectGenerationResult::FAdditionalComponentData>* ThisAdditionalComponents = OutResult.AdditionalComponents.Find(ThisKey);
-		if (LastCompOp && ThisAdditionalComponents)
+		TArray<TArray<FObjectGenerationResult::FAdditionalComponentData>> MultiAdditionalComponents;
+		OutResult.AdditionalComponents.MultiFind(ThisKey, MultiAdditionalComponents, true);
+
+		if (LastCompOp && !MultiAdditionalComponents.IsEmpty())
 		{
-			for (const FObjectGenerationResult::FAdditionalComponentData& Additional : *ThisAdditionalComponents)
+			for (TArray<FObjectGenerationResult::FAdditionalComponentData> ThisAdditionalComponents : MultiAdditionalComponents)
 			{
-				check(Additional.PlaceholderOp);
-				ASTOp::Replace(Additional.PlaceholderOp, LastCompOp);
-				LastCompOp = Additional.ComponentOp;
+				for (const FObjectGenerationResult::FAdditionalComponentData& Additional : ThisAdditionalComponents)
+				{
+					check(Additional.PlaceholderOp);
+					ASTOp::Replace(Additional.PlaceholderOp, LastCompOp);
+					LastCompOp = Additional.ComponentOp;
+				}
 			}
 		}
 
