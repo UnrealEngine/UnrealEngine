@@ -84,8 +84,8 @@ namespace UE::AnimNext
 		// The synchronization mode
 		EAnimGroupSynchronizationMode SyncMode = EAnimGroupSynchronizationMode::NoSynchronization;
 
-		// Whether or not to match the group sync point when joining as leader
-		// When disabled, the leader will snap the position of the group to its current position
+		// Whether or not to match the group sync point when joining as leader or follower with markers
+		// When disabled, the start position of synced sequences must be properly set to avoid pops
 		bool bMatchSyncPoint = true;
 	};
 
@@ -102,7 +102,7 @@ namespace UE::AnimNext
 		virtual FSyncGroupParameters GetGroupParameters(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const;
 
 		// Called by the sync group graph instance component to advance time
-		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime) const;
+		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime, bool bDispatchEvents) const;
 
 #if WITH_EDITOR
 		virtual const FText& GetDisplayName() const override;
@@ -123,9 +123,9 @@ namespace UE::AnimNext
 		}
 
 		// @see IGroupSynchronization::AdvanceBy
-		void AdvanceBy(FExecutionContext& Context, float DeltaTime) const
+		void AdvanceBy(FExecutionContext& Context, float DeltaTime, bool bDispatchEvents) const
 		{
-			GetInterface()->AdvanceBy(Context, *this, DeltaTime);
+			GetInterface()->AdvanceBy(Context, *this, DeltaTime, bDispatchEvents);
 		}
 
 	protected:

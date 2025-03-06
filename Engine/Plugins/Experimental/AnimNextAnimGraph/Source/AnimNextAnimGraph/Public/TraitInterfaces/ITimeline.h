@@ -62,10 +62,24 @@ namespace UE::AnimNext
 		// Resets the timeline state to its default state
 		void Reset()
 		{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			DebugName = NAME_None;
+#endif
+
 			Position = 0.0f;
 			Duration = 0.0f;
 			PlayRate = 0.0f;
 			bIsLooping = false;
+		}
+
+		// Returns the timeline name
+		FName GetDebugName() const
+		{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			return DebugName;
+#else
+			return NAME_None;
+#endif
 		}
 
 		// Returns the timeline position in seconds
@@ -106,6 +120,18 @@ namespace UE::AnimNext
 		// Returns whether or not this timeline is finite
 		bool IsFinite() const { return Duration != INFINITY; }
 
+		// Creates a new instance of the timeline state with the supplied debug name
+		[[nodiscard]] FTimelineState WithDebugName(FName InDebugName) const
+		{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			FTimelineState Result(*this);
+			Result.DebugName = InDebugName;
+			return Result;
+#else
+			return *this;
+#endif
+		}
+
 		// Creates a new instance of the timeline state with the supplied position
 		[[nodiscard]] FTimelineState WithPosition(float InPosition) const
 		{
@@ -139,6 +165,11 @@ namespace UE::AnimNext
 		}
 
 	private:
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		// A debug name associated with this timeline
+		FName DebugName;
+#endif
+
 		// Timeline position in seconds
 		float Position = 0.0f;
 

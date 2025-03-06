@@ -58,6 +58,7 @@ struct FMarkerPair
 	float TimeToMarker;
 
 	FMarkerPair() : MarkerIndex(MarkerIndexSpecialValues::Uninitialized) {}
+	FMarkerPair(int32 InMarkerIndex, float InTimeToMarker) : MarkerIndex(InMarkerIndex), TimeToMarker(InTimeToMarker) {}
 
 	void Reset() { MarkerIndex = MarkerIndexSpecialValues::Uninitialized; }
 };

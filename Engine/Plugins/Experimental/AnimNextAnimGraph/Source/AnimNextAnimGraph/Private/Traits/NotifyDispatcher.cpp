@@ -29,7 +29,7 @@ namespace UE::AnimNext
 	#undef TRAIT_REQUIRED_INTERFACE_ENUMERATOR
 	#undef TRAIT_INTERFACE_ENUMERATOR
 
-	void FNotifyDispatcherTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const
+	void FNotifyDispatcherTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const
 	{
 		TTraitBinding<ITimeline> TimelineTrait;
 		ensure(Binding.GetStackInterfaceSuper(TimelineTrait));
@@ -37,12 +37,18 @@ namespace UE::AnimNext
 		TTraitBinding<ITimelinePlayer> TimelinePlayerTrait;
 		ensure(Binding.GetStackInterfaceSuper(TimelinePlayerTrait));
 
+		// Get current state from the stack, advance time, then get the delta state
+		const FTimelineState PreAdvanceState = TimelineTrait.GetState(Context);
+		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime, bDispatchEvents);
+
+		if (!bDispatchEvents)
+		{
+			return;
+		}
+
 		TTraitBinding<INotifySource> NotifySourceTrait;
 		ensure(Binding.GetStackInterfaceSuper(NotifySourceTrait));
 
-		// Get current state from the stack, advance time, then get the delta state
-		const FTimelineState PreAdvanceState = TimelineTrait.GetState(Context);
-		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime);
 		const FTimelineDelta Delta = TimelineTrait.GetDelta(Context);
 
 		// Query for notifies

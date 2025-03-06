@@ -79,7 +79,7 @@ namespace UE::AnimNext
 		};
 
 		// ITimelinePlayer impl
-		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const override;
+		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const override;
 	};
 
 	// Event that dispatches to the module

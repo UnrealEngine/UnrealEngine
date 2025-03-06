@@ -29,8 +29,8 @@ struct FAnimNextSynchronizeUsingGroupsTraitSharedData : public FAnimNextTraitSha
 	UPROPERTY(EditAnywhere, Category = "Default")
 	EAnimGroupSynchronizationMode SyncMode = EAnimGroupSynchronizationMode::NoSynchronization;
 
-	// Whether or not to match the group sync point when joining as leader
-	// When disabled, the leader will snap the position of the group to its current position
+	// Whether or not to match the group sync point when joining as leader or follower with markers
+	// When disabled, the start position of synced sequences must be properly set to avoid pops
 	UPROPERTY(EditAnywhere, Category = "Default")
 	bool bMatchSyncPoint = true;
 
@@ -87,10 +87,10 @@ namespace UE::AnimNext
 
 		// IGroupSynchronization impl
 		virtual FSyncGroupParameters GetGroupParameters(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const override;
-		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime) const override;
+		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime, bool bDispatchEvents) const override;
 
 		// ITimelinePlayer impl
-		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const override;
+		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const override;
 
 		// IGraphFactory impl
 		virtual void CreatePayloadForObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const override;

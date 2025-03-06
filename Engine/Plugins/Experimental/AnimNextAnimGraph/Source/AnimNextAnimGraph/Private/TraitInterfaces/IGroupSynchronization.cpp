@@ -32,12 +32,12 @@ namespace UE::AnimNext
 		return FSyncGroupParameters();
 	}
 
-	void IGroupSynchronization::AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime) const
+	void IGroupSynchronization::AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime, bool bDispatchEvents) const
 	{
 		TTraitBinding<IGroupSynchronization> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))
 		{
-			SuperBinding.AdvanceBy(Context, DeltaTime);
+			SuperBinding.AdvanceBy(Context, DeltaTime, bDispatchEvents);
 		}
 	}
 }

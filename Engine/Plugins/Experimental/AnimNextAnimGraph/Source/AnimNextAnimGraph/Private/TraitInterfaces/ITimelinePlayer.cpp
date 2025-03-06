@@ -21,12 +21,12 @@ namespace UE::AnimNext
 	}
 #endif // WITH_EDITOR
 
-	void ITimelinePlayer::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const
+	void ITimelinePlayer::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const
 	{
 		TTraitBinding<ITimelinePlayer> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))
 		{
-			SuperBinding.AdvanceBy(Context, DeltaTime);
+			SuperBinding.AdvanceBy(Context, DeltaTime, bDispatchEvents);
 		}
 	}
 }

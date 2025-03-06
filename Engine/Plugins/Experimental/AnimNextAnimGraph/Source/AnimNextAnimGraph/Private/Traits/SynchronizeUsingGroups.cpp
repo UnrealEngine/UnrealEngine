@@ -129,7 +129,7 @@ namespace UE::AnimNext
 		return Parameters;
 	}
 
-	void FSynchronizeUsingGroupsTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime) const
+	void FSynchronizeUsingGroupsTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime, bool bDispatchEvents) const
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -144,12 +144,12 @@ namespace UE::AnimNext
 		TTraitBinding<ITimelinePlayer> TimelinePlayerTrait;
 		Binding.GetStackInterface(TimelinePlayerTrait);
 
-		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime);
+		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime, bDispatchEvents);
 
 		InstanceData->bFreezeTimeline = true;
 	}
 
-	void FSynchronizeUsingGroupsTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const
+	void FSynchronizeUsingGroupsTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (InstanceData->bFreezeTimeline)
@@ -157,7 +157,7 @@ namespace UE::AnimNext
 			return;	// If the timeline is frozen, we don't advance
 		}
 
-		ITimelinePlayer::AdvanceBy(Context, Binding, DeltaTime);
+		ITimelinePlayer::AdvanceBy(Context, Binding, DeltaTime, bDispatchEvents);
 	}
 
 	void FSynchronizeUsingGroupsTrait::CreatePayloadForObject(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextDataInterfacePayload& InOutPayload) const

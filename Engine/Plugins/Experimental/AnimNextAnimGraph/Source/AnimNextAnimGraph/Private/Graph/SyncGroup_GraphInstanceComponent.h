@@ -57,9 +57,6 @@ namespace UE::AnimNext
 		// The map of currently used group names
 		TMap<FName, Private::FSyncGroupUniqueName*> UsedUniqueGroupNames;
 
-		// The number of members in the largest group
-		uint32 MaxNumMembers = 0;
-
 		// A counter tracking the next unique group name to allocate
 		int32 UniqueGroupNameCounter = 0;
 	};

@@ -100,7 +100,7 @@ namespace UE::AnimNext
 				InstanceData->InternalTimeAccumulator,
 				AnimSeq->GetPlayLength(),
 				SharedData->GetPlayRate(Binding),
-				SharedData->GetbLoop(Binding));
+				SharedData->GetbLoop(Binding)).WithDebugName(AnimSeq->GetFName());
 		}
 
 		return FTimelineState();
@@ -119,7 +119,7 @@ namespace UE::AnimNext
 		return FTimelineDelta();
 	}
 
-	void FSequencePlayerTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime) const
+	void FSequencePlayerTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -169,7 +169,7 @@ namespace UE::AnimNext
 		TTraitBinding<ITimelinePlayer> TimelinePlayerTrait;
 		Binding.GetStackInterface(TimelinePlayerTrait);
 
-		TimelinePlayerTrait.AdvanceBy(Context, TraitState.GetDeltaTime());
+		TimelinePlayerTrait.AdvanceBy(Context, TraitState.GetDeltaTime(), true);
 	}
 
 	void FSequencePlayerTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
