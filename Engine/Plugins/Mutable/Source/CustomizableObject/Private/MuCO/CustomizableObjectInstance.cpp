@@ -335,16 +335,6 @@ void UCustomizableInstancePrivate::PrepareForUpdate(const TSharedRef<FUpdateCont
 }
 
 
-UCustomizableInstancePrivate::UCustomizableInstancePrivate()
-{
-	UE_AUTORTFM_ONCOMMIT(this)
-	{
-		// MakeCompletedEvent does not exist. Trigger the placeholder event outside of transactional work.
-		AssetAsyncLoadCompletionEvent.Trigger();
-	};
-}
-
-
 #if WITH_EDITOR
 void UCustomizableInstancePrivate::PostDuplicate(bool bDuplicateForPIE)
 {
@@ -5396,24 +5386,26 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 		AssetsToStream.Add(StreamedData.GetPath().ToSoftObjectPath());
 #endif
 	}
+
+	TArray<UE::Tasks::FTask, TInlineAllocator<2>> Prerequisites;
 	
 	if (AssetsToStream.Num() > 0)
 	{
-		check(AssetAsyncLoadCompletionEvent.IsCompleted());
-		AssetAsyncLoadCompletionEvent = UE::Tasks::FTaskEvent(TEXT("AssetsStreamed"));
-
 #if WITH_EDITOR
 		// TODO: Remove with UE-217665 when the underlying bug in the ColorPicker is solved
 		// Disable the Slate throttling, otherwise the AsyncLoad may not complete until the editor window is clicked on due to a bug in
 		// some widgets such as the ColorPicker's throttling handling
 		FSlateThrottleManager::Get().DisableThrottle(true);
 #endif
+		
+		UE::Tasks::FTaskEvent Event(TEXT("AssetsStreamed"));
+		Prerequisites.Add(Event);
 
 		UCustomizableObjectSystemPrivate* PrivateSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
-
+		
 		PrivateSystem->StreamableManager->RequestAsyncLoad(
 			AssetsToStream,
-			FStreamableDelegate::CreateUObject(this, &UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded, OperationData),
+			FStreamableDelegate::CreateUObject(this, &UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded, OperationData, Event),
 			CVarMutableHighPriorityLoading.GetValueOnAnyThread() ? FStreamableManager::AsyncLoadHighPriority : FStreamableManager::DefaultAsyncLoadPriority);
 	}
 	
@@ -5454,9 +5446,10 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 	
 	// Stream files
 	UE::Tasks::FTask StreamingTask = StreamRequest.Stream();
-	
+	Prerequisites.Add(StreamingTask);
+
 	return UE::Tasks::Launch(TEXT("CaptureOperationData"), [OperationData]() {}, // Keep a reference to make sure allocated memory is always alive.
-	UE::Tasks::Prerequisites(AssetAsyncLoadCompletionEvent, StreamingTask),
+	Prerequisites,
 	UE::Tasks::ETaskPriority::Inherit);
 }
 
@@ -5486,13 +5479,13 @@ const TArray<TObjectPtr<UMaterialInterface>>* UCustomizableObjectInstance::GetOv
 }
 
 
-void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> OperationData)
+void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> OperationData, UE::Tasks::FTaskEvent Event)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded);
 
 	check(IsInGameThread())
 
-	AssetAsyncLoadCompletionEvent.Trigger();
+	Event.Trigger();
 
 	UCustomizableObjectPrivate* CustomizableObjectPrivate = GetPublic()->GetCustomizableObject()->GetPrivate();
 
