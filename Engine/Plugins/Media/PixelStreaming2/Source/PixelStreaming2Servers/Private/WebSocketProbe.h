@@ -52,12 +52,12 @@ namespace UE::PixelStreaming2Servers
 		bool Probe()
 		{
 			bool bIsConnected = WebSocket->IsConnected();
-			bCloseRequested = false;
-
+			
 			if (!bIsConnected && bShouldAttemptReconnect)
 			{
 				WebSocket->Connect();
 				bShouldAttemptReconnect = false;
+				bCloseRequested = false;
 			}
 
 			return bIsConnected;
