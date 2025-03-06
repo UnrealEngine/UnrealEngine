@@ -201,7 +201,15 @@ void FKeyContextMenu::PopulateMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtend
 
 		FToolMenuSection& KeysRemovalSection = KeyContextMenu->AddSection("KeyRemoval");
 		KeysRemovalSection.AddSeparator(NAME_None);
-		KeysRemovalSection.AddMenuEntry(FSequencerCommands::Get().DeleteKeys);
+
+		// This used to be a command in FSequencerCommands; removed because people were rebinding it and confused that delete, bound to FGenericCommands::Delete, still deleted keys.
+		KeysRemovalSection.AddMenuEntry(
+			NAME_None,
+			LOCTEXT("DeleteKeys.Label", "Delete Keys"),
+			LOCTEXT("DeleteKeys.Description", "Deletes the selected keys"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(WeakSequencer.Pin().Get(), &FSequencer::DeleteSelectedKeys))
+			);
 	}
 
 	USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();

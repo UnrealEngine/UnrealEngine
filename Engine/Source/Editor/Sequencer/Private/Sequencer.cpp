@@ -11719,9 +11719,6 @@ void FSequencer::BindCommands()
 		Commands.SnapToFrame,
 		FExecuteAction::CreateSP(this, &FSequencer::SnapToFrame),
 		FCanExecuteAction::CreateSP(this, &FSequencer::CanSnapToFrame));
-	SequencerCommandBindings->MapAction(
-		Commands.DeleteKeys,
-		FExecuteAction::CreateSP(this, &FSequencer::DeleteSelectedKeys));
 
 	SequencerCommandBindings->MapAction(
 		Commands.TogglePilotCamera,

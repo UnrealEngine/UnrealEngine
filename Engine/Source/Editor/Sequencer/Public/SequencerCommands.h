@@ -457,9 +457,6 @@ public:
 	/** Snap selected keys to frame */
 	TSharedPtr< FUICommandInfo > SnapToFrame;
 
-	/** Deletes the selected keys */
-	TSharedPtr< FUICommandInfo > DeleteKeys;
-
 	/** Toggle piloting the last camera or the camera cut camera */
 	TSharedPtr< FUICommandInfo > TogglePilotCamera;
 
