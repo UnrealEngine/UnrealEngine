@@ -148,6 +148,7 @@ bool FNiagaraEmitterHandle::SetIsEnabled(bool bInIsEnabled, UNiagaraSystem& InOw
 			FString InvalidateReason = TEXT("Emitter enabled changed.");
 			InOwnerSystem.GetSystemSpawnScript()->InvalidateCompileResults(InvalidateReason);
 			InOwnerSystem.GetSystemUpdateScript()->InvalidateCompileResults(InvalidateReason);
+			InOwnerSystem.RefreshSystemParametersFromEmitter(*this);
 
 			// Clean out the emitter's compile results for cleanliness.
 			FVersionedNiagaraEmitterData* EmitterData = VersionedInstance.GetEmitterData();

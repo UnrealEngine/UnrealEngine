@@ -88,14 +88,37 @@ FNiagaraSystemUpdateContext::~FNiagaraSystemUpdateContext()
 
 void FNiagaraSystemUpdateContext::CommitUpdate()
 {
-	for (UNiagaraSystem* NiagaraSystem : SystemSimsToDestroy)
+	if (SystemSimsToDestroy.Num() > 0)
 	{
-		if (NiagaraSystem)
+		for (UNiagaraSystem* NiagaraSystem : SystemSimsToDestroy)
 		{
-			FNiagaraWorldManager::DestroyAllSystemSimulations(NiagaraSystem);
+			if (NiagaraSystem)
+			{
+				FNiagaraWorldManager::DestroyAllSystemSimulations(NiagaraSystem);
+			}
 		}
+
+		for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+		{
+			UNiagaraComponent* Comp = *It;
+
+			if ( ::IsValid(Comp) && SystemSimsToDestroy.Contains(Comp->GetAsset()) )
+			{
+				FNiagaraSystemInstanceControllerConstPtr SystemInstanceController = Comp->GetSystemInstanceController();
+				if (SystemInstanceController && SystemInstanceController->HasValidSimulation() && SystemInstanceController->IsSolo())
+				{
+					FNiagaraSystemSimulationPtr SoloSimulation = SystemInstanceController->GetSoloSystemSimulation();
+					if (SoloSimulation.IsValid())
+					{
+						Comp->DestroyInstanceNotComponent();
+						SoloSimulation->Destroy();
+					}
+				}
+			}
+		}
+
+		SystemSimsToDestroy.Empty();
 	}
-	SystemSimsToDestroy.Empty();
 
 	for (UNiagaraComponent* Comp : ComponentsToDestroyInstance)
 	{
