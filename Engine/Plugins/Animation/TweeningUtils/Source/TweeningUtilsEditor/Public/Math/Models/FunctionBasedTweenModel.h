@@ -19,7 +19,7 @@ public:
 	explicit FFunctionBasedTweenModel(const ITweenFunction& InInitialFunction UE_LIFETIMEBOUND) : TweenFunction(&InInitialFunction) {}
 
 	/** Sets the tween function. You are responsible to make sure it outlives this model. */
-	virtual void SetTweenFunction(const ITweenFunction& InTweenFunction UE_LIFETIMEBOUND) { TweenFunction = &InTweenFunction; }
+	virtual void SetTweenFunction(const ITweenFunction& InTweenFunction) { TweenFunction = &InTweenFunction; }
 	const ITweenFunction& GetTweenFunction() const { return *TweenFunction; }
 	
 private:

@@ -24,7 +24,11 @@ namespace UE::MultiUserClient::Replication
 		SLATE_BEGIN_ARGS(SAllClientsView){}
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments&, TSharedRef<IConcertClient> InConcertClient, FMultiUserReplicationManager& InMultiUserReplicationManager UE_LIFETIMEBOUND);
+		/**
+		 * @param InConcertClient The local client instance
+		 * @param InMultiUserReplicationManager The caller ensures it outlives the lifetime of the widget.
+		 */
+		void Construct(const FArguments&, TSharedRef<IConcertClient> InConcertClient, FMultiUserReplicationManager& InMultiUserReplicationManager);
 
 		const TSharedPtr<SMultiClientView>& GetClientView() const { return ClientView; }
 		

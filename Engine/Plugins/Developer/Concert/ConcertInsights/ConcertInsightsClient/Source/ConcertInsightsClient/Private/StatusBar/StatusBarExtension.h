@@ -9,6 +9,6 @@ namespace UE::ConcertInsightsClient
 	class FClientTraceControls;
 	
 	/** Adds a sub-menu to the Multi User status bar. */
-	void ExtendMultiUserStatusBarWithInsights(FClientTraceControls& Controls UE_LIFETIMEBOUND);
+	void ExtendMultiUserStatusBarWithInsights(FClientTraceControls& Controls);
 }
 

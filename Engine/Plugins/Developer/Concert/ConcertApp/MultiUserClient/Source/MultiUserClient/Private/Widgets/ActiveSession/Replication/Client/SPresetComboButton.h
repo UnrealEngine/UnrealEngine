@@ -31,7 +31,12 @@ namespace UE::MultiUserClient::Replication
 			
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs, const IConcertClient& InClient UE_LIFETIMEBOUND, FPresetManager& InPresetManager UE_LIFETIMEBOUND);
+		/**
+		 * @param InArgs Widget arguments
+		 * @param InClient Caller ensures that it outlives the lifetime of this widget.
+		 * @param InPresetManager Caller ensures that it outlives the lifetime of this widget.
+		 */
+		void Construct(const FArguments& InArgs, const IConcertClient& InClient, FPresetManager& InPresetManager);
 
 	private:
 

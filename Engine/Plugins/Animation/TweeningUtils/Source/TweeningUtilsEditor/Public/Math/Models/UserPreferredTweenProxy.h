@@ -33,7 +33,7 @@ public:
 	}
 
 	//~ Begin FTweenModel Interface
-	virtual void SetTweenFunction(const ITweenFunction& InTweenFunction UE_LIFETIMEBOUND)
+	virtual void SetTweenFunction(const ITweenFunction& InTweenFunction)
 	{
 		const bool bIsContained = OwningFunctionContainer.IsValidIndex(OwningFunctionContainer.IndexOf(InTweenFunction));
 		FString FunctionId = OwningFunctionContainer.GetFunctionIdentifier(InTweenFunction);

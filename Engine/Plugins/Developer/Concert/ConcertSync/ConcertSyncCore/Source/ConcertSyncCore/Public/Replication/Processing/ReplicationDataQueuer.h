@@ -37,8 +37,11 @@ namespace UE::ConcertSyncCore
 
 	protected:
 
-		/** Called by subclass factory functions. */
-		void BindToCache(FObjectReplicationCache& InReplicationCache UE_LIFETIMEBOUND);
+		/**
+		 * Called by subclass factory functions.
+		 * @param InReplicationCache The cache that the data is sent to. The caller ensures it outlives the lifetime of the widget.
+		 */
+		void BindToCache(FObjectReplicationCache& InReplicationCache);
 		
 	private:
 

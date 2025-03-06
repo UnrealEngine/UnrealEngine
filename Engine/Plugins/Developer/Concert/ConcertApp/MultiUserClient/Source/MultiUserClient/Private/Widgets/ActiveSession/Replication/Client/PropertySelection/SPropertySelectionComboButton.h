@@ -32,7 +32,11 @@ namespace UE::MultiUserClient::Replication
 			SLATE_EVENT(FGetObjectDisplayString, GetObjectDisplayString)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs, FUserPropertySelector& InPropertySelector UE_LIFETIMEBOUND);
+		/**
+		 * @param InArgs Widget arguments
+		 * @param InPropertySelector User to change the selected properties. The caller ensures it outlives the lifetime of the widget.
+		 */
+		void Construct(const FArguments& InArgs, FUserPropertySelector& InPropertySelector);
 
 		/** Refreshes the properties that the user can select given the objects currently displayed in the bottom view. */
 		void RefreshSelectableProperties(TConstArrayView<ConcertSharedSlate::FObjectGroup> DisplayedObjectGroups) const;

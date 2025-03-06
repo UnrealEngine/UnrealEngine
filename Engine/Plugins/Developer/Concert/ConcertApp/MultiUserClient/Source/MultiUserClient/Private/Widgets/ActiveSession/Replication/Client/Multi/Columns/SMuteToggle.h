@@ -23,7 +23,12 @@ namespace UE::MultiUserClient::Replication
 		SLATE_BEGIN_ARGS(SMuteToggle) {}
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs, FSoftObjectPath InObjectPath, FMuteChangeTracker& InMuteChangeTracker UE_LIFETIMEBOUND);
+		/**
+		 * @param InArgs Widget arguments
+		 * @param InObjectPath The path of the object for which to toggle the mute state
+		 * @param InMuteChangeTracker The caller ensures it outlives the lifetime of the widget.
+		 */
+		void Construct(const FArguments& InArgs, FSoftObjectPath InObjectPath, FMuteChangeTracker& InMuteChangeTracker);
 
 	private:
 

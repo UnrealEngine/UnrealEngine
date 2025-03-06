@@ -18,7 +18,11 @@ namespace UE::MultiUserClient::Replication
 		SLATE_BEGIN_ARGS(SMultiViewOptions){}
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs, FMultiViewOptions& InViewOptions UE_LIFETIMEBOUND);
+		/**
+		 * @param InArgs The widget args
+		 * @param InViewOptions Options governing the display settings. The caller ensures it outlives the lifetime of the widget.
+		 */
+		void Construct(const FArguments& InArgs, FMultiViewOptions& InViewOptions);
 
 	private:
 

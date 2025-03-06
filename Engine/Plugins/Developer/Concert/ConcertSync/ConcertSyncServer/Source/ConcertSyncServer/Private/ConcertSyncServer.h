@@ -63,8 +63,17 @@ private:
 
 	void CreateSequencerManager(const TSharedRef<FConcertSyncServerLiveSession>& InLiveSession);
 	void DestroySequencerManager(const TSharedRef<FConcertSyncServerLiveSession>& InLiveSession);
-	
-	void CreateReplicationManager(const TSharedRef<IConcertServerSession>& InSession, UE::ConcertSyncServer::Replication::IReplicationWorkspace& InWorkspace UE_LIFETIMEBOUND, EConcertSyncSessionFlags InSessionFlags);
+
+	/**
+	 * Initializes the replication manager for the given session.
+	 * @param InSession The session to bind the manager to
+	 * @param InWorkspace The database interface that manager interacts with. The caller ensures it outlives the lifetime of the widget.
+	 * @param InSessionFlags Session flags, which determine optional features.
+	 */
+	void CreateReplicationManager(
+		const TSharedRef<IConcertServerSession>& InSession, UE::ConcertSyncServer::Replication::IReplicationWorkspace& InWorkspace,
+		EConcertSyncSessionFlags InSessionFlags
+		);
 	void DestroyReplicationManager(const FGuid& SessionId); 
 
 	bool CreateLiveSession(const TSharedRef<IConcertServerSession>& InSession, const FInternalLiveSessionCreationParams& AdditionalParams);
