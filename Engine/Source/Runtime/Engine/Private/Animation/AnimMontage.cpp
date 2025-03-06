@@ -1778,6 +1778,11 @@ bool FAnimMontageInstance::JumpToSectionName(FName const & SectionName, bool bEn
 		const float NewPosition = Montage->CalculatePos(CurSection, bEndOfSection ? Montage->GetSectionLength(SectionID) - UE_KINDA_SMALL_NUMBER : 0.0f);
 		SetPosition(NewPosition);
 		OnMontagePositionChanged(SectionName);
+		
+		// changed sections, trigger event
+		const bool bLooped = Montage->IsValidSectionIndex(MontageSubStepper.GetCurrentSectionIndex()) ? MontageSubStepper.GetCurrentSectionIndex() == SectionID : false;
+		AnimInstance->QueueMontageSectionChangedEvent(FQueuedMontageSectionChangedEvent(Montage, InstanceID, SectionName, bLooped, OnMontageSectionChanged));
+		
 		return true;
 	}
 
@@ -2633,6 +2638,9 @@ void FAnimMontageInstance::Advance(float DeltaTime, struct FRootMotionMovementPa
 							// Jump to next section's appropriate starting point (start or end).
 							Position = bPlayingForward ? LatestNextSectionStartTime : (LatestNextSectionEndTime - EndOffset);
 							SubStepResult = EMontageSubStepResult::Moved;
+							
+							const bool bLooped = CurrentSectionIndex == RecentNextSectionIndex;
+							AnimInstance->QueueMontageSectionChangedEvent(FQueuedMontageSectionChangedEvent(Montage, InstanceID, Montage->GetSectionName(RecentNextSectionIndex), bLooped, OnMontageSectionChanged));
 						}
 						else
 						{

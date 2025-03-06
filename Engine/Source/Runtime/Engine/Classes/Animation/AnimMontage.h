@@ -196,6 +196,13 @@ DECLARE_DELEGATE_TwoParams( FOnMontageBlendingOutStarted, class UAnimMontage*, b
 DECLARE_DELEGATE_OneParam(FOnMontageBlendedInEnded, class UAnimMontage*)
 
 /**
+ * Delegate for when Montage changes section.
+ *
+ * bLooped = true if a requested to change to the current section.
+ */
+DECLARE_DELEGATE_ThreeParams( FOnMontageSectionChanged, class UAnimMontage*, FName /*SectionName*/ , bool /*bInterrupted*/)
+
+/**
 	Helper struct to sub step through Montages when advancing time.
 	These require stopping at sections and branching points to potential jumps and loops.
 	And also stepping through TimeStretchMarkers to adjust play rate based on TimeStretchCurve.
@@ -337,7 +344,8 @@ struct FAnimMontageInstance
 	FOnMontageEnded OnMontageEnded;
 	FOnMontageBlendingOutStarted OnMontageBlendingOutStarted;
 	FOnMontageBlendedInEnded OnMontageBlendedInEnded;
-
+	FOnMontageSectionChanged OnMontageSectionChanged;
+	
 	UPROPERTY()
 	bool bPlaying;
 

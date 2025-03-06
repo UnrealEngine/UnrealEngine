@@ -2137,6 +2137,18 @@ void UAnimInstance::QueueMontageEndedEvent(const FQueuedMontageEndedEvent& Monta
 	}
 }
 
+void UAnimInstance::QueueMontageSectionChangedEvent(const FQueuedMontageSectionChangedEvent& MontageSectionChangedEvent)
+{
+	if (bQueueMontageEvents)
+	{
+		QueuedMontageSectionChangedEvents.Add(MontageSectionChangedEvent);
+	}
+	else
+	{
+		TriggerMontageSectionChangedEvent(MontageSectionChangedEvent);
+	}
+}
+
 void UAnimInstance::TriggerMontageEndedEvent(const FQueuedMontageEndedEvent& MontageEndedEvent)
 {
 	// Send end notifications for anim notify state when we are stopped
@@ -2195,6 +2207,12 @@ void UAnimInstance::TriggerMontageEndedEvent(const FQueuedMontageEndedEvent& Mon
 	OnMontageEnded.Broadcast(MontageEndedEvent.Montage, MontageEndedEvent.bInterrupted);
 }
 
+void UAnimInstance::TriggerMontageSectionChangedEvent(const FQueuedMontageSectionChangedEvent& MontageSectionChangedEvent)
+{
+	MontageSectionChangedEvent.Delegate.ExecuteIfBound(MontageSectionChangedEvent.Montage, MontageSectionChangedEvent.SectionName, MontageSectionChangedEvent.bLooped);
+	OnMontageSectionChanged.Broadcast(MontageSectionChangedEvent.Montage, MontageSectionChangedEvent.SectionName, MontageSectionChangedEvent.bLooped);
+}
+
 void UAnimInstance::TriggerQueuedMontageEvents()
 {
 	// We don't need to queue montage events anymore.
@@ -2219,6 +2237,15 @@ void UAnimInstance::TriggerQueuedMontageEvents()
 		QueuedMontageBlendedInEvents.Reset();
 	}
 
+	if (QueuedMontageSectionChangedEvents.Num() > 0)
+	{
+		for (const FQueuedMontageSectionChangedEvent& MontageSectionChangedEvent : QueuedMontageSectionChangedEvents)
+		{
+			TriggerMontageSectionChangedEvent(MontageSectionChangedEvent);
+		}
+		QueuedMontageSectionChangedEvents.Reset();
+	}
+	
 	if (QueuedMontageEndedEvents.Num() > 0)
 	{
 		for (const FQueuedMontageEndedEvent& MontageEndedEvent : QueuedMontageEndedEvents)
@@ -2905,6 +2932,56 @@ FOnMontageBlendingOutStarted* UAnimInstance::Montage_GetBlendingOutDelegate(UAni
 			if (MontageInstance && MontageInstance->IsActive())
 			{
 				return &MontageInstance->OnMontageBlendingOutStarted;
+			}
+		}
+	}
+
+	return NULL;
+}
+
+void UAnimInstance::Montage_SetSectionChangedDelegate(FOnMontageSectionChanged& InOnMontageSectionChanged, UAnimMontage* Montage)
+{
+	if (Montage)
+	{
+		FAnimMontageInstance* MontageInstance = GetActiveInstanceForMontage(Montage);
+		if (MontageInstance)
+		{
+			MontageInstance->OnMontageSectionChanged = InOnMontageSectionChanged;
+		}
+	}
+	else
+	{
+		// If no Montage reference, do it on all active ones.
+		for (int32 InstanceIndex = 0; InstanceIndex < MontageInstances.Num(); InstanceIndex++)
+		{
+			FAnimMontageInstance* MontageInstance = MontageInstances[InstanceIndex];
+			if (MontageInstance && MontageInstance->IsActive())
+			{
+				MontageInstance->OnMontageSectionChanged = InOnMontageSectionChanged;
+			}
+		}
+	}
+}
+
+FOnMontageSectionChanged* UAnimInstance::Montage_GetSectionChangedDelegate(UAnimMontage* Montage)
+{
+	if (Montage)
+	{
+		FAnimMontageInstance* MontageInstance = GetActiveInstanceForMontage(Montage);
+		if (MontageInstance)
+		{
+			return &MontageInstance->OnMontageSectionChanged;
+		}
+	}
+	else
+	{
+		// If no Montage reference, use first active one found.
+		for (int32 InstanceIndex = 0; InstanceIndex < MontageInstances.Num(); InstanceIndex++)
+		{
+			FAnimMontageInstance* MontageInstance = MontageInstances[InstanceIndex];
+			if (MontageInstance && MontageInstance->IsActive())
+			{
+				return &MontageInstance->OnMontageSectionChanged;
 			}
 		}
 	}
@@ -4015,6 +4092,11 @@ void UAnimInstance::AddReferencedObjects(UObject* InThis, FReferenceCollector& C
 		Collector.AddReferencedObject(This->QueuedMontageEndedEvents[I].Montage);
 	}
 
+	for (int32 I = 0; I < This->QueuedMontageSectionChangedEvents.Num(); ++I)
+	{
+		Collector.AddReferencedObject(This->QueuedMontageSectionChangedEvents[I].Montage);
+	}
+	
 	if (This->AnimInstanceProxy)
 	{
 		This->AnimInstanceProxy->AddReferencedObjects(This, Collector);

@@ -76,6 +76,8 @@ DECLARE_DELEGATE_OneParam(FOnMontageStarted, UAnimMontage*)
 DECLARE_DELEGATE_TwoParams(FOnMontageEnded, UAnimMontage*, bool /*bInterrupted*/)
 DECLARE_DELEGATE_TwoParams(FOnMontageBlendingOutStarted, UAnimMontage*, bool /*bInterrupted*/)
 DECLARE_DELEGATE_OneParam(FOnMontageBlendedInEnded, UAnimMontage*)
+DECLARE_DELEGATE_ThreeParams(FOnMontageSectionChanged, UAnimMontage*, FName /*SectionName*/ , bool /*bLooped*/)
+
 /**
 * Delegate for when Montage is started
 */
@@ -103,7 +105,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMontageBlendingOutStartedMCDeleg
 /** Delegate for when Montage finished blending in */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMontageBlendedInEndedMCDelegate, UAnimMontage*, Montage);
 
-/** Delegate that native code can hook to to provide additional transition logic */
+/** Delegate for when Montage changes sections */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnMontageSectionChangedMCDelegate, UAnimMontage*, Montage, FName, SectionName, bool, bLooped);
+
+/** Delegate that native code can hook to provide additional transition logic */
 DECLARE_DELEGATE_RetVal(bool, FCanTakeTransition);
 
 /** Delegate that native code can hook into to handle state entry/exit */
@@ -231,6 +236,31 @@ struct FQueuedMontageEndedEvent
 		: Montage(InMontage)
 		, MontageInstanceID(InInstanceID)
 		, bInterrupted(InbInterrupted)
+		, Delegate(InDelegate)
+	{}
+};
+
+/** Helper struct to store a Queued Montage Ended event. */
+struct FQueuedMontageSectionChangedEvent
+{
+	TObjectPtr<class UAnimMontage> Montage;
+	int32 MontageInstanceID;
+	FName SectionName;
+	bool bLooped;
+	FOnMontageSectionChanged Delegate;
+
+	FQueuedMontageSectionChangedEvent()
+		: Montage(nullptr)
+		, MontageInstanceID(INDEX_NONE)
+		, SectionName(NAME_None)
+		, bLooped(false)
+	{}
+
+	FQueuedMontageSectionChangedEvent(class UAnimMontage* InMontage, int32 InInstanceID, FName SectionName, bool InbLooped, FOnMontageSectionChanged InDelegate)
+		: Montage(InMontage)
+		, MontageInstanceID(InInstanceID)
+		, SectionName(SectionName)
+		, bLooped(InbLooped)
 		, Delegate(InDelegate)
 	{}
 };
@@ -730,6 +760,10 @@ public:
 	UPROPERTY(BlueprintAssignable)
 	FOnAllMontageInstancesEndedMCDelegate OnAllMontageInstancesEnded;
 
+	/** Called when a montage section changes */
+	UPROPERTY(BlueprintAssignable)
+	FOnMontageSectionChangedMCDelegate OnMontageSectionChanged;
+	
 	/*********************************************************************************************
 	* AnimMontage native C++ interface
 	********************************************************************************************* */
@@ -748,6 +782,12 @@ public:
 	If Montage reference is NULL, it will pick the first active montage found. */
 	ENGINE_API FOnMontageBlendingOutStarted* Montage_GetBlendingOutDelegate(UAnimMontage* Montage = NULL);
 
+	ENGINE_API void Montage_SetSectionChangedDelegate(FOnMontageSectionChanged& InOnMontageSectionChanged, UAnimMontage* Montage = NULL);
+	
+	/** Get pointer to SectionChanged delegate for Montage.
+	If Montage reference is NULL, it will pick the first active montage found. */
+	ENGINE_API FOnMontageSectionChanged* Montage_GetSectionChangedDelegate(UAnimMontage* Montage = NULL);
+	
 	/** Get next sectionID for given section ID */
 	ENGINE_API int32 Montage_GetNextSectionID(const UAnimMontage* Montage, int32 const & CurrentSectionID) const;
 
@@ -937,6 +977,9 @@ public:
 	/** Queue a Montage Ended Event to be triggered. */
 	ENGINE_API void QueueMontageEndedEvent(const FQueuedMontageEndedEvent& MontageEndedEvent);
 
+	/** Queue a Montage Section Changed Event to be triggered. */
+	ENGINE_API void QueueMontageSectionChangedEvent(const FQueuedMontageSectionChangedEvent& MontageSectionChangedEvent);
+	
 private:
 	/** Trigger queued Montage events. */
 	ENGINE_API void TriggerQueuedMontageEvents();
@@ -950,6 +993,9 @@ private:
 	/** Queued Montage Ended Events */
 	TArray<FQueuedMontageEndedEvent> QueuedMontageEndedEvents;
 
+	/** Queued Montage Section Changed Events */
+	TArray<FQueuedMontageSectionChangedEvent> QueuedMontageSectionChangedEvents;
+	
 	/** Trigger a Montage BlendingOut event */
 	ENGINE_API void TriggerMontageBlendingOutEvent(const FQueuedMontageBlendingOutEvent& MontageBlendingOutEvent);
 
@@ -959,6 +1005,9 @@ private:
 	/** Trigger a Montage Ended event */
 	ENGINE_API void TriggerMontageEndedEvent(const FQueuedMontageEndedEvent& MontageEndedEvent);
 
+	/** Trigger a Montage Ended event */
+	ENGINE_API void TriggerMontageSectionChangedEvent(const FQueuedMontageSectionChangedEvent& MontageSectionChangedEvent);
+	
 public:
 
 #if DO_CHECK
