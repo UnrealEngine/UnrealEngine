@@ -533,7 +533,7 @@ void FSimModuleTree::GenerateReplicationStructure(Chaos::FModuleNetDataArray& Ne
 	}
 
 	const TArray<FSimModuleNode>& Tree = SimulationModuleTree;
-	NetData.Reserve(Tree.Num());
+	NetData.Reset(Tree.Num());
 	for (int Index = 0; Index < Tree.Num(); Index++)
 	{
 		if (ISimulationModuleBase* SimModule = Tree[Index].SimModule)
@@ -557,7 +557,7 @@ void FSimModuleTree::SetNetState(Chaos::FModuleNetDataArray& ModuleDatas)
 		return;
 	}
 
-	if (ModuleDatas.IsEmpty())
+	//Always Regenerate Replication Structure to use unique data per ReplicationStructure
 	{
 		GenerateReplicationStructure(ModuleDatas);
 	}

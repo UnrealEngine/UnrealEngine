@@ -10,11 +10,14 @@ namespace UnrealBuildTool.Rules
                 new string[] {
                 "Core",
                 "CoreUObject",
-				"Chaos"
+				"Chaos",
+				"NetCore",
+				"Engine"
 				}
             ); 
 
 			PrivateDefinitions.Add("CHAOS_INCLUDE_LEVEL_1=1");
+			SetupIrisSupport(Target);
 		}
     }
 }

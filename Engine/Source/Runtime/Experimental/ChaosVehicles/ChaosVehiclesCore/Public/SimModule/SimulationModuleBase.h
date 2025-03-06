@@ -227,6 +227,18 @@ namespace Chaos
 		{
 			return MostRecentAdd;
 		}
+		template <typename U>
+		static FName GetStaticSimType()
+		{
+			if constexpr (TSimModuleTypeIsRecursive_v<U>)
+			{
+				return U::RecurseSimType(); 
+			}
+			else
+			{
+				return TSimulationModuleTypeable<U>::StaticSimType(); 
+			}
+		}
 		template<typename U>
 		bool IsSimType() const
 		{
@@ -511,6 +523,8 @@ namespace Chaos
 		virtual ~FModuleNetData() {}
 
 		virtual void Serialize(FArchive& Ar) = 0;
+		virtual void DeltaSerialize(FArchive& Ar,const FModuleNetData* Previous) {Serialize(Ar);}
+		virtual void DeltaSerializeWithStash(FArchive& Ar,const FModuleNetData* Previous, TMap<FName,uint32>& InOutSerializationStash) {DeltaSerialize(Ar,Previous);}
 		virtual void FillNetState(const ISimulationModuleBase* SimModule) = 0;
 		virtual void FillSimState(ISimulationModuleBase* SimModule) = 0;
 		virtual void Lerp(const float LerpFactor, const FModuleNetData& Max, const FModuleNetData& MaxValue) = 0;
@@ -586,7 +600,7 @@ namespace Chaos
 			return MakeShared<T>(
 				SimArrayIndex
 	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-				, DebugString
+				, FSimulationModuleTypeContainer::GetStaticSimType<T>().ToString()
 	#endif			
 			);
 		}

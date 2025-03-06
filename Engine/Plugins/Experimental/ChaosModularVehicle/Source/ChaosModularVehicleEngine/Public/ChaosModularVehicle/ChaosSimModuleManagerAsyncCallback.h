@@ -7,7 +7,9 @@
 #include "Chaos/SimCallbackInput.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Chaos/GeometryParticlesfwd.h"
-#include "TransmissionSystem.h"
+#include "Iris/ReplicationSystem/NetTokenStructDefines.h"
+#include "Iris/ReplicationSystem/StructNetTokenDataStore.h"
+#include "Net/Iris/ReplicationSystem/StructNetTokenDataStoreHelper.h"
 #include "Physics/NetworkPhysicsComponent.h"
 #include "SimModule/SimulationModuleBase.h"
 #include "SimModule/ModuleInput.h"
@@ -65,7 +67,6 @@ struct CHAOSMODULARVEHICLEENGINE_API FModularVehicleInputs
 
 };
 
-
 /** Vehicle input data that will be used in the input history to be applied while simulating */
 USTRUCT()
 struct CHAOSMODULARVEHICLEENGINE_API FNetworkModularVehicleInputs : public FNetworkPhysicsData
@@ -104,14 +105,49 @@ struct TStructOpsTypeTraits<FNetworkModularVehicleInputs> : public TStructOpsTyp
 	};
 };
 
+USTRUCT()
+struct FNetworkModularVehicleStateNetTokenData
+{
+	GENERATED_BODY()
+	UPROPERTY()
+	TArray<uint32> Hashes;
+	UPROPERTY()
+	TArray<int32> Indexes;
+	UPROPERTY()
+	TArray<bool> ModuleShouldSerialize;
+	
+	UE_NET_NETTOKEN_GENERATED_BODY(NetworkModularVehicleStateNetTokenData, CHAOSMODULARVEHICLEENGINE_API);
+
+	CHAOSMODULARVEHICLEENGINE_API uint64 GetUniqueKey() const
+	{
+		uint64 HashOfHashes = CityHash64((const char*)Hashes.GetData(),sizeof(uint32)*Hashes.Num());
+		uint64 HashOfIndexes = CityHash64((const char*)Indexes.GetData(),sizeof(int32)*Indexes.Num());
+		uint64 HashOfShouldSerialize = CityHash64((const char*)ModuleShouldSerialize.GetData(),sizeof(bool)*ModuleShouldSerialize.Num());
+		return HashOfHashes ^ HashOfIndexes ^ HashOfShouldSerialize;
+	}
+
+	CHAOSMODULARVEHICLEENGINE_API void Init(const Chaos::FModuleNetDataArray& ModuleData)
+	{
+		for (int32 Idx = 0; Idx < ModuleData.Num(); Idx++)
+		{
+			uint32 Hash = Chaos::FModuleFactoryRegister::GetModuleHash(ModuleData[Idx]->GetSimType());
+			Hashes.Add(Hash);
+			Indexes.Add(ModuleData[Idx]->SimArrayIndex);
+			ModuleShouldSerialize.Add(!ModuleData[Idx]->IsDefaultState());
+		}
+	}
+};
+
+UE_NET_DECLARE_NAMED_NETTOKEN_STRUCT_SERIALIZERS(NetworkModularVehicleStateNetTokenData, CHAOSMODULARVEHICLEENGINE_API);
+
 /** Vehicle state data that will be used in the state history to rewind the simulation */
 USTRUCT()
 struct CHAOSMODULARVEHICLEENGINE_API FNetworkModularVehicleStates : public FNetworkPhysicsData
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
+	inline static FName StashServerFrameKey = FName("ServerFrame");
 	Chaos::FModuleNetDataArray ModuleData;
-
 	/**  Apply the data onto the network physics component */
 	virtual void ApplyData(UActorComponent* NetworkComponent) const override;
 
@@ -120,6 +156,8 @@ struct CHAOSMODULARVEHICLEENGINE_API FNetworkModularVehicleStates : public FNetw
 
 	/**  Serialize data function that will be used to transfer the struct across the network */
 	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	bool NetSerializeReduced(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	bool DeltaNetSerialize(FArchive& Ar, class UPackageMap* Map, bool& BOutSuccess, FNetworkModularVehicleStateNetTokenData& VehicleStateData);
 
 	/** Interpolate the data in between two states */
 	virtual void InterpolateData(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData) override;

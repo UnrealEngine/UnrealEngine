@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-//#include "Engine/NetSerialization.h"
 #include "Templates/SubclassOf.h"
 #include "ModuleInput.generated.h"
 
@@ -103,43 +102,65 @@ namespace ModularQuantize
 	}
 
 	template<int32 MaxValue, uint32 NumBits, typename T UE_REQUIRES(std::is_floating_point_v<T>&& NumBits < 32)>
-	bool WriteCompressedFloat(const T Value, FArchive& Ar)
+	bool WriteCompressedFloat(const T Value, FArchive& Ar, bool bAutoReduceZeroValues = false)
 	{
 		using Details = ModularQuantize::TCompressedFloatDetails<MaxValue, NumBits>;
 
 		uint32 CompressedValue;
 		bool clamp = ModularQuantize::ToCompressedFloat<MaxValue, NumBits>(Value, CompressedValue);
-
-		Ar.SerializeInt(CompressedValue, Details::SerIntMax);
+		
+		if(bAutoReduceZeroValues)
+		{
+			bool IsZero = CompressedValue == 0;
+			Ar.SerializeBits(&IsZero,1);
+			if(!IsZero)
+			{
+				Ar.SerializeBits(&CompressedValue, NumBits);
+			}
+		}
+		else
+		{
+			Ar.SerializeBits(&CompressedValue, NumBits);
+		}
 
 		return !clamp;
 	}
 
 	template<int32 MaxValue, uint32 NumBits, typename T UE_REQUIRES(std::is_floating_point_v<T>&& NumBits < 32)>
-	bool ReadCompressedFloat(T& Value, FArchive& Ar)
+	bool ReadCompressedFloat(T& Value, FArchive& Ar, bool bAutoReduceZeroValues = false)
 	{
 		using Details = ModularQuantize::TCompressedFloatDetails<MaxValue, NumBits>;
-
-		uint32 CompressedValue;
-		Ar.SerializeInt(CompressedValue, Details::SerIntMax);
+		uint32 CompressedValue = 0;
+		if(bAutoReduceZeroValues)
+		{
+			bool IsZero;
+			Ar.SerializeBits(&IsZero,1);
+			if(!IsZero)
+			{
+				Ar.SerializeBits(&CompressedValue, NumBits);
+			}
+		}
+		else
+		{
+			Ar.SerializeBits(&CompressedValue,NumBits);
+		}
 
 		ModularQuantize::FromCompressedFloat<MaxValue, NumBits>(CompressedValue, Value);
-
 		return true;
 	}
 
 	// Required because we seialize quantized vector in seperate parts depending on input type
 	template<int32 MaxValue, uint32 NumBits>
-	bool SerializeFixedFloat(double& InOutValue, FArchive& Ar)
+	bool SerializeFixedFloat(double& InOutValue, FArchive& Ar, bool bAutoReduceZeroValues = false)
 	{
 		if (Ar.IsSaving())
 		{
 			bool success = true;
-			success &= ModularQuantize::WriteCompressedFloat<MaxValue, NumBits>(InOutValue, Ar);
+			success &= ModularQuantize::WriteCompressedFloat<MaxValue, NumBits>(InOutValue, Ar, bAutoReduceZeroValues);
 			return success;
 		}
 
-		ModularQuantize::ReadCompressedFloat<MaxValue, NumBits>(InOutValue, Ar);
+		ModularQuantize::ReadCompressedFloat<MaxValue, NumBits>(InOutValue, Ar, bAutoReduceZeroValues);
 		return true;
 	}
 
@@ -150,6 +171,18 @@ namespace ModularQuantize
 		ModularQuantize::ToCompressedFloat<MaxValue, NumBits>(Value, CompressedValue);
 		ModularQuantize::FromCompressedFloat<MaxValue, NumBits>(CompressedValue, Value);
 	}
+	
+	template<int32 MaxValue, uint32 NumBits, typename T UE_REQUIRES(std::is_floating_point_v<T>&& NumBits < 32)>
+    bool QuantizedIsNearlyEqual(const T& Left,const T& Right)
+    {
+    	uint32 CompressedValue = 0;
+    	T QuantLeft, QuantRight;
+    	ModularQuantize::ToCompressedFloat<MaxValue, NumBits>(Left, CompressedValue);
+    	ModularQuantize::FromCompressedFloat<MaxValue, NumBits>(CompressedValue, QuantLeft);
+    	ModularQuantize::ToCompressedFloat<MaxValue, NumBits>(Right, CompressedValue);
+    	ModularQuantize::FromCompressedFloat<MaxValue, NumBits>(CompressedValue, QuantRight);
+    	return FMath::IsNearlyEqual(QuantLeft, QuantRight);
+    }
 
 }
 
@@ -326,8 +359,6 @@ public:
 		return OutValue;
 	}
 
-
-
 	template<typename T>
 	inline T Get() const { static_assert(sizeof(T) == 0, "Unsupported conversion for type"); }
 
@@ -356,6 +387,7 @@ public:
 
 	// Serialize values
 	void Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+	void DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess,const FModuleInputValue& PreviousInputValue);
 
 	void Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha);
 
@@ -368,7 +400,7 @@ public:
 
 	/** During physics resimulation, apply decay for this input while it's being extrapolated */
 	void SetApplyInputDecay(const bool bInApplyInputDecay) { bApplyInputDecay = bInApplyInputDecay; }
-	bool ShouldApplyInputDecay() { return  bApplyInputDecay; }
+	bool ShouldApplyInputDecay() const { return  bApplyInputDecay; }
 
 protected:
 	void SetMagnitude(float NewSize);
@@ -563,7 +595,6 @@ private:
 	static TArray<struct FModuleInputSetup>* InitSetupData;
 };
 
-
 USTRUCT()
 struct CHAOSVEHICLESCORE_API FModuleInputContainer
 {
@@ -616,6 +647,8 @@ public:
 	void ZeroValues();
 
 	void Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+	void SerializeReduced(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+	void DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, FModuleInputContainer& PreviousInputContainer);
 
 	int AddInput(EModuleInputValueType Type, TSubclassOf<UDefaultModularVehicleInputModifier>& InputModifierClass);
 
@@ -634,11 +667,9 @@ private:
 
 };
 
-
 class CHAOSVEHICLESCORE_API FInputInterface
 {
 public:
-
 	using FInputNameMap = TMap<FName, int>;
 
 	FInputInterface(const FInputNameMap& InNameMap, FModuleInputContainer& InValueContainer)

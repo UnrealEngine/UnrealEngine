@@ -55,6 +55,9 @@ public:
 
 	/** Post update step */
 	void PostUpdate(FChaosScene* PhysScene);
+	
+	void OnNetDriverCreated(UWorld* InWorld, UNetDriver* InNetDriver);
+	void RegisterNetTokenDataStores(UNetDriver* InNetDriver);
 
 	/** Called on GT but before Physics thread runs - PT tick rate */
 	void InjectInputs_External(int32 PhysicsStep, int32 NumSteps);
@@ -84,6 +87,7 @@ private:
 	TArray<TWeakObjectPtr<UModularVehicleBaseComponent>> CUVehicles;
 
 	// callback delegates
+	FDelegateHandle OnNetDriverCreatedHandle;
 	FDelegateHandle OnPhysScenePreTickHandle;
 	FDelegateHandle OnPhysScenePostTickHandle;
 

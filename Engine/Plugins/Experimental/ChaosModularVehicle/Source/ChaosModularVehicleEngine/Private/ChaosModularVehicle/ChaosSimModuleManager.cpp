@@ -5,8 +5,7 @@
 #include "PBDRigidsSolver.h"
 #include "GameFramework/HUD.h" // for ShowDebugInfo
 #include "Physics/Experimental/PhysScene_Chaos.h"
-#include "SimModule/ModuleFactoryRegister.h"
-
+#include "SimModule/ModuleInputTokenStore.h"
 TMap<FPhysScene*, FChaosSimModuleManager*> FChaosSimModuleManager::SceneToModuleManagerMap;
 
 FDelegateHandle FChaosSimModuleManager::OnPostWorldInitializationHandle;
@@ -100,9 +99,44 @@ void FChaosSimModuleManager::DetachFromPhysScene(FPhysScene* PhysScene)
 	FChaosSimModuleManager::SceneToModuleManagerMap.Remove(PhysScene);
 }
 
+void FChaosSimModuleManager::OnNetDriverCreated(UWorld* InWorld, UNetDriver* InNetDriver)
+{
+	if (InNetDriver)
+	{
+		if (UE::Net::FNetTokenStore* TokenStore = InNetDriver->GetNetTokenStore())
+		{
+			RegisterNetTokenDataStores(InNetDriver);
+		}
+		else
+		{
+			InNetDriver->OnNetTokenStoreReady().AddRaw(this,&FChaosSimModuleManager::RegisterNetTokenDataStores);
+		}
+	}
+}
+
+void FChaosSimModuleManager::RegisterNetTokenDataStores(UNetDriver* InNetDriver)
+{
+	if (InNetDriver)
+	{
+		if (UE::Net::FNetTokenStore* TokenStore = InNetDriver->GetNetTokenStore())
+		{
+			typedef UE::Net::TStructNetTokenDataStore<FModuleInputNetTokenData> FModuleInputNetTokenStore;
+			typedef UE::Net::TStructNetTokenDataStore<FNetworkModularVehicleStateNetTokenData> FNetworkModularVehicleStateNetTokenStore;
+			if (!TokenStore->GetDataStore<FModuleInputNetTokenStore>())
+			{
+				TokenStore->CreateAndRegisterDataStore<FModuleInputNetTokenStore>();
+			}
+			if (!TokenStore->GetDataStore<FNetworkModularVehicleStateNetTokenStore>())
+			{
+				TokenStore->CreateAndRegisterDataStore<FNetworkModularVehicleStateNetTokenStore>();
+			}
+		}
+	}
+}
 
 void FChaosSimModuleManager::RegisterCallbacks(UWorld* InWorld)
 {
+	OnNetDriverCreatedHandle = FWorldDelegates::OnNetDriverCreated.AddRaw(this, &FChaosSimModuleManager::OnNetDriverCreated);
 	OnPhysScenePreTickHandle = Scene.OnPhysScenePreTick.AddRaw(this, &FChaosSimModuleManager::Update);
 	OnPhysScenePostTickHandle = Scene.OnPhysScenePostTick.AddRaw(this, &FChaosSimModuleManager::PostUpdate);
 
@@ -120,6 +154,7 @@ void FChaosSimModuleManager::UnregisterCallbacks()
 {
 	Scene.OnPhysScenePreTick.Remove(OnPhysScenePreTickHandle);
 	Scene.OnPhysScenePostTick.Remove(OnPhysScenePostTickHandle);
+	FWorldDelegates::OnNetDriverCreated.Remove(OnNetDriverCreatedHandle);
 	
 	if (AsyncCallback)
 	{
@@ -306,4 +341,3 @@ void FChaosSimModuleManager::ParallelUpdateVehicles(float DeltaSeconds)
 	}
 
 }
-
