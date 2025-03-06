@@ -544,6 +544,13 @@ public:
 
 	void Tick(float DeltaTime);
 	FTickAnimationSharingFunction& GetTickFunction();
+
+	/** Checks whether the supplied actor is registered and all its data is valid */
+	bool CheckDataForActor(AActor* InActor) const;
+
+	/** Log out internal data */
+	void LogData() const;
+
 protected:
 	
 	/** Populates all data required for a Skeleton setup */
