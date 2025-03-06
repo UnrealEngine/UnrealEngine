@@ -6,7 +6,7 @@
 #include "UObject/GarbageCollectionSchema.h"
 #include "VerseVM/VBPVMRuntimeType.h"
 
-COREUOBJECT_API IMPLEMENT_FIELD(FVerseDynamicProperty);
+IMPLEMENT_FIELD(FVerseDynamicProperty);
 
 FVerseDynamicProperty::FVerseDynamicProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
 	: TProperty(InOwner, InName, InObjectFlags)

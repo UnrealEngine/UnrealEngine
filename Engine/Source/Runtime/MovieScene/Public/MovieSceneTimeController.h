@@ -102,6 +102,8 @@ protected:
 		: AccumulatedDilation(0.0)
 	{}
 
+	MOVIESCENE_API virtual ~FMovieSceneTimeController_ExternalClock() = default;
+
 	virtual double GetCurrentTime() const = 0;
 
 protected:
