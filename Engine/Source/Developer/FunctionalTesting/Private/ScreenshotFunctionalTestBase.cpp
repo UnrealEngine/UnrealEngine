@@ -38,6 +38,7 @@ AScreenshotFunctionalTestBase::AScreenshotFunctionalTestBase(const FObjectInitia
 {
 	ScreenshotCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	ScreenshotCamera->SetupAttachment(RootComponent);
+	ScreenshotCamera->bLockToHmd = false;
 
 #if WITH_AUTOMATION_TESTS
 	ScreenshotEnvSetup = MakeShareable(new FAutomationTestScreenshotEnvSetup());
