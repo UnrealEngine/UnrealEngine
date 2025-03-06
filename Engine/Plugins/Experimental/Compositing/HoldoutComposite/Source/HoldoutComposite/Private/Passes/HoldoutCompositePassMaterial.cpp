@@ -45,7 +45,7 @@ UHoldoutCompositePassMaterial::~UHoldoutCompositePassMaterial() = default;
 
 bool UHoldoutCompositePassMaterial::GetProxy(FSceneRenderingBulkObjectAllocator& InFrameAllocator, IHoldoutCompositePassProxy*& OutProxy) const
 {
-	if (IsValid(PostProcessMaterial))
+	if (IsValid(PostProcessMaterial) && PostProcessMaterial->IsPostProcessMaterial())
 	{
 		FHoldoutCompositePassMaterialProxy* Proxy = InFrameAllocator.Create<FHoldoutCompositePassMaterialProxy>(Input0);
 		Proxy->Material = PostProcessMaterial;
