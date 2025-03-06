@@ -19,6 +19,7 @@
 #include "NiagaraGPUSystemTick.h"
 #include "NiagaraCrashReporterHandler.h"
 
+#include "Misc/LargeWorldRenderPosition.h"
 
 // Niagara Async Ticking Sequence
 // - NiagaraSystemSimulation::Tick_GameThread
@@ -1284,14 +1285,11 @@ void FNiagaraSystemSimulation::Tick_GameThread_Internal(float DeltaSeconds, cons
 				{
 					if ( Instance->GetRequestedExecutionState() == ENiagaraExecutionState::Active && Instance->GetActualExecutionState() == ENiagaraExecutionState::Active)
 					{
-						if (UFXSystemComponent::RequiresLWCTileRecache(Instance->GetLWCTile(), SceneComponent->GetComponentLocation()))
+						const FVector ComponentLocation = SceneComponent->GetComponentLocation();
+						if (UFXSystemComponent::RequiresLWCTileRecache(Instance->GetLWCTile(), ComponentLocation))
 						{
-							//-OPT: For safety we reset everything, but if everything is local space we may not need to, or we could rebase.
-							if (Instance->GetTickCount() > 1)
-							{
-								UE_LOG(LogNiagara, Warning, TEXT("NiagaraComponent(%s - %s) required LWC tile recache and was reset."), *GetFullNameSafe(SceneComponent), *GetFullNameSafe(System));
-							}
-							Instance->Reset(FNiagaraSystemInstance::EResetMode::ResetAll);
+							const FVector3f ActorTile = FLargeWorldRenderScalar::GetTileFor(ComponentLocation);
+							Instance->UpdateLWCTile(ActorTile, MainDataSet);
 						}
 					}
 				}

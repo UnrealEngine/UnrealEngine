@@ -608,6 +608,11 @@ bool UNiagaraSystem::UsesCollection(const UNiagaraParameterCollection* Collectio
 	return false;
 }
 
+ENiagaraLwcTileUpdateMode UNiagaraSystem::GetLargeWorldCoordinateTileUpdateMode() const
+{
+	return LargeWorldCoordinateTileUpdateMode.Get(GetDefault<UNiagaraSettings>()->LargeWorldCoordinateTileUpdateMode);
+}
+
 #if 0
 namespace FNiagaraSystemParameterUtilities
 {

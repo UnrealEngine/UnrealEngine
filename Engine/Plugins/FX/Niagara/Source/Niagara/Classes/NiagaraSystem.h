@@ -196,6 +196,28 @@ struct FNiagaraSystemScalabilityOverrides
 	TArray<FNiagaraSystemScalabilityOverride> Overrides;
 };
 
+UENUM()
+enum class ENiagaraLwcTileUpdateMode : uint8
+{
+	/**
+	When a simulation moves greater or equal to the number of tiles specified in fx.LWCTileRecache the simulation will be reset.
+	This means all particles are cleared and we start the system from time 0 again.
+	*/
+	ResetSimulation,
+	/**
+	When a simulation moves greater or equal to the number of tiles specified in fx.LWCTileRecache we will trigger a rebase.
+	A rebase will move all Position type attributes by the difference in tiles.
+	This is not guaranteed to cover everything, such as data inteface, matrix attributes, etc, and is therefore could result in simulation errors.
+	*/
+	Rebase,
+	/**
+	This option is similar to Rebase with the exception that when we cross fx.LWCTileForceReset number of tiles we will reset the simulation.
+	This can provide some additional safety if you were to cross a large number of tiles and move back the same number of tiles,
+	as in situations like the floating point numbers may have lost significant precision resulting in an invalid simulation.
+	*/
+	RebaseOrResetSimulation,
+};
+
 /** A Niagara System contains multiple Niagara Emitters to create various effects.
  * Niagara Systems can be placed in the world, unlike Emitters, and expose User Parameters to configure an effect at runtime.*/
 UCLASS(BlueprintType, MinimalAPI, meta = (LoadBehavior = "LazyOnDemand"))
@@ -496,6 +518,8 @@ public:
 	NIAGARA_API bool UsesCollection(const UNiagaraParameterCollection* Collection)const;
 
 	bool SupportsLargeWorldCoordinates() const { return bSupportLargeWorldCoordinates && bLwcEnabledSettingCached; }
+	ENiagaraLwcTileUpdateMode GetLargeWorldCoordinateTileUpdateMode() const;
+
 	FORCEINLINE bool ShouldDisableExperimentalVM() const { return bDisableExperimentalVM; }
 
 	FORCEINLINE bool IsInitialOwnerVelocityFromActor() const { return bInitialOwnerVelocityFromActor; }
@@ -629,6 +653,9 @@ private:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "System")
 	uint8 bInitialOwnerVelocityFromActor : 1 = true;
 
+	UPROPERTY(EditAnywhere, Category = Rendering, AdvancedDisplay, meta = (EditCondition = "bSupportLargeWorldCoordinates", EditConditionHides, DisplayAfter=bSupportLargeWorldCoordinates))
+	TOptional<ENiagaraLwcTileUpdateMode> LargeWorldCoordinateTileUpdateMode;
+
 public:
 	/**
 	When enabled this is the default value set on the component.
@@ -641,6 +668,7 @@ public:
 	When enabled this is the default value set on the component.
 	Optionally write this 0-255 value to the stencil buffer in CustomDepth pass (Requires project setting or r.CustomDepth == 3)
 	*/
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category="Rendering", meta=(DisplayName="Default CustomDepthStencil Value", editcondition="bOverrideCustomDepthStencilWriteMask", UIMin = "0", UIMax = "255"))
 	int32 CustomDepthStencilValue = 0;
 

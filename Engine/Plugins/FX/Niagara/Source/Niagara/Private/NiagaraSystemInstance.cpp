@@ -10,12 +10,14 @@
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraEmitterInstanceImpl.h"
 #include "NiagaraGPUSystemTick.h"
+#include "NiagaraLWCHelper.h"
 #include "NiagaraSceneComponentUtils.h"
 #include "NiagaraStats.h"
 #include "NiagaraParameterCollection.h"
 #include "NiagaraSystemSimulation.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraComponent.h"
+#include "NiagaraSettings.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraGpuComputeDebug.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
@@ -1298,6 +1300,75 @@ FTransform FNiagaraSystemInstance::GetLWCSimToWorld(bool bLocalSpaceEmitter) con
 	}
 	SimToWorld.AddToTranslation(FVector(LWCTile) * FLargeWorldRenderScalar::GetTileSize());
 	return SimToWorld;
+}
+
+void FNiagaraSystemInstance::UpdateLWCTile(const FVector3f& InLWCTile, FNiagaraDataSet& EmitterDataSet)
+{
+	const ENiagaraLwcTileUpdateMode TileUpdateMode = System->GetLargeWorldCoordinateTileUpdateMode();
+	const FVector3f TileDifference(LWCTile - InLWCTile);
+
+	// Should we reset the simulation
+	bool bResetSimulation = false;
+	switch (TileUpdateMode)
+	{
+		case ENiagaraLwcTileUpdateMode::ResetSimulation:
+			bResetSimulation = true;
+			break;
+
+		case ENiagaraLwcTileUpdateMode::RebaseOrResetSimulation:
+			bResetSimulation = TileDifference.GetAbsMax() >= GetDefault<UNiagaraSettings>()->LargeWorldCoordinateMaxTilesBeforeReset;
+			break;
+	}
+
+	// Should we reset the system simulation
+	if ( bResetSimulation )
+	{
+		if (TickCount > 1)
+		{
+			UE_LOG(LogNiagara, Warning, TEXT("NiagaraComponent(%s - %s) required LWC tile recache and was reset."), *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(System));
+		}
+		Reset(FNiagaraSystemInstance::EResetMode::ResetAll);
+		return;
+	}
+
+	// Rebase internal variables
+	const FVector LWCTileShift = FVector(TileDifference) * UE_LWC_RENDER_TILE_SIZE;
+	const FVector3f TileShift(LWCTileShift);
+
+	WorldTransform.AddToTranslation(LWCTileShift);
+	if (PreviousLocation.IsSet())
+	{
+		PreviousLocation = PreviousLocation.GetValue() + LWCTileShift;
+	}
+
+	for (FNiagaraOwnerParameters& Parameters : OwnerParameters)
+	{
+		Parameters.EngineLocalToWorld			= Parameters.EngineLocalToWorld.ConcatTranslation(TileShift);
+		Parameters.EngineWorldToLocal			= Parameters.EngineLocalToWorld.Inverse();
+		Parameters.EngineLocalToWorldTransposed	= Parameters.EngineLocalToWorld.GetTransposed();
+		Parameters.EngineWorldToLocalTransposed	= Parameters.EngineWorldToLocal.GetTransposed();
+		Parameters.EngineLocalToWorldNoScale	= Parameters.EngineLocalToWorldNoScale.ConcatTranslation(TileShift);
+		Parameters.EngineWorldToLocalNoScale	= Parameters.EngineLocalToWorldNoScale.Inverse();
+		Parameters.EnginePosition				+= TileShift;
+		Parameters.EngineLWCTile				= InLWCTile;
+
+	}
+
+	GatheredInstanceParameters.ComponentTrans.AddToTranslation(LWCTileShift);
+
+	// Rebase data sets
+	NiagaraLWCHelper::RebaseDataSet(TileShift, EmitterDataSet, SystemInstanceIndex);
+	NiagaraLWCHelper::RebaseEmitters(TileShift, Emitters, ComputeDispatchInterface);
+
+	//-TODO: Rebase data interface data
+
+	// Set the new tile and invalidate the render state to ensure the proxy is updated with the latest tile
+	LWCTile = InLWCTile;
+
+	if (USceneComponent* Component = GetAttachComponent())
+	{
+		Component->MarkRenderStateDirty();
+	}
 }
 
 FNiagaraWorldManager* FNiagaraSystemInstance::GetWorldManager() const
