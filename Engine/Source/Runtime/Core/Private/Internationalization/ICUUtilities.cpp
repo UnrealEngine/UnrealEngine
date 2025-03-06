@@ -126,9 +126,9 @@ namespace ICUUtilities
 		}
 	}
 
-	void FStringConverter::ConvertString(const FString& Source, icu::UnicodeString& Destination, const bool ShouldNullTerminate)
+	void FStringConverter::ConvertString(FStringView Source, icu::UnicodeString& Destination, const bool ShouldNullTerminate)
 	{
-		ConvertString(*Source, 0, Source.Len(), Destination, ShouldNullTerminate);
+		ConvertString(Source.GetData(), 0, Source.Len(), Destination, ShouldNullTerminate);
 	}
 
 	void FStringConverter::ConvertString(const TCHAR* Source, const int32 SourceStartIndex, const int32 SourceLen, icu::UnicodeString& Destination, const bool ShouldNullTerminate)
@@ -136,7 +136,7 @@ namespace ICUUtilities
 		Impl.ConvertString(Source, SourceStartIndex, SourceLen, Destination, ShouldNullTerminate);
 	}
 
-	icu::UnicodeString FStringConverter::ConvertString(const FString& Source, const bool ShouldNullTerminate)
+	icu::UnicodeString FStringConverter::ConvertString(FStringView Source, const bool ShouldNullTerminate)
 	{
 		icu::UnicodeString Destination;
 		ConvertString(Source, Destination, ShouldNullTerminate);
@@ -174,7 +174,7 @@ namespace ICUUtilities
 		return Destination;
 	}
 
-	void ConvertString(const FString& Source, icu::UnicodeString& Destination, const bool ShouldNullTerminate)
+	void ConvertString(FStringView Source, icu::UnicodeString& Destination, const bool ShouldNullTerminate)
 	{
 		if (Source.Len() > 0)
 		{
@@ -200,7 +200,7 @@ namespace ICUUtilities
 		}
 	}
 
-	icu::UnicodeString ConvertString(const FString& Source, const bool ShouldNullTerminate)
+	icu::UnicodeString ConvertString(FStringView Source, const bool ShouldNullTerminate)
 	{
 		icu::UnicodeString Destination;
 		ConvertString(Source, Destination, ShouldNullTerminate);
@@ -318,9 +318,9 @@ namespace ICUUtilities
 		return Len;
 	}
 
-	int32 GetUnicodeStringLength(const FString& Source)
+	int32 GetUnicodeStringLength(FStringView Source)
 	{
-		return GetUnicodeStringLength(*Source, 0, Source.Len());
+		return GetUnicodeStringLength(Source.GetData(), 0, Source.Len());
 	}
 
 	int32 GetUnicodeStringLength(const TCHAR* Source, const int32 InSourceStartIndex, const int32 InSourceLength)

@@ -200,6 +200,7 @@ public:
 
 	TSharedRef<const icu::BreakIterator> GetBreakIterator(const EBreakIteratorType Type);
 	TSharedRef<const icu::Collator, ESPMode::ThreadSafe> GetCollator(const ETextComparisonLevel::Type ComparisonLevel);
+	TSharedRef<const icu::DecimalFormat, ESPMode::ThreadSafe> GetDateTimeDecimalFormat();
 	TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> GetDateFormatter(const EDateTimeStyle::Type DateStyle, const FString& TimeZone);
 	TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> GetTimeFormatter(const EDateTimeStyle::Type TimeStyle, const FString& TimeZone);
 	TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> GetDateTimeFormatter(const EDateTimeStyle::Type DateStyle, const EDateTimeStyle::Type TimeStyle, const FString& TimeZone);
@@ -214,6 +215,7 @@ private:
 	TSharedPtr<const icu::BreakIterator> ICUTitleBreakIterator;
 	TSharedPtr<const icu::Collator, ESPMode::ThreadSafe> ICUCollator;
 
+	TSharedPtr<const icu::DecimalFormat, ESPMode::ThreadSafe> ICUDateTimeDecimalFormat;
 	TSharedPtr<const icu::DateFormat, ESPMode::ThreadSafe> ICUDateFormat;
 	TSharedPtr<const icu::DateFormat, ESPMode::ThreadSafe> ICUTimeFormat;
 	TSharedPtr<const icu::DateFormat, ESPMode::ThreadSafe> ICUDateTimeFormat;

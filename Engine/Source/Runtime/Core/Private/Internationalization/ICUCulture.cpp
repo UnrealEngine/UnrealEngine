@@ -95,7 +95,7 @@ namespace
 		return Ptr.ToSharedRef();
 	}
 
-	TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> CreateDateFormat(const icu::Locale& ICULocale)
+	TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> CreateDateFormat(const icu::Locale& ICULocale, const icu::DecimalFormat& ICUDecimalFormat)
 	{
 		TSharedPtr<icu::DateFormat, ESPMode::ThreadSafe> Ptr = MakeShareable(icu::DateFormat::createDateInstance(icu::DateFormat::kDefault, ICULocale));
 		if (!ensureAlwaysMsgf(Ptr, TEXT("Creating a date format object failed using locale %s. Perhaps this locale has no data."), StringCast<TCHAR>(ICULocale.getName()).Get()))
@@ -104,10 +104,11 @@ namespace
 			check(Ptr);
 		}
 		Ptr->adoptTimeZone(icu::TimeZone::createDefault());
+		Ptr->setNumberFormat(ICUDecimalFormat);
 		return Ptr.ToSharedRef();
 	}
 
-	TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> CreateTimeFormat(const icu::Locale& ICULocale)
+	TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> CreateTimeFormat(const icu::Locale& ICULocale, const icu::DecimalFormat& ICUDecimalFormat)
 	{
 		TSharedPtr<icu::DateFormat, ESPMode::ThreadSafe> Ptr = MakeShareable(icu::DateFormat::createTimeInstance(icu::DateFormat::kDefault, ICULocale));
 		if (!ensureAlwaysMsgf(Ptr, TEXT("Creating a time format object failed using locale %s. Perhaps this locale has no data."), StringCast<TCHAR>(ICULocale.getName()).Get()))
@@ -116,10 +117,11 @@ namespace
 			check(Ptr);
 		}
 		Ptr->adoptTimeZone(icu::TimeZone::createDefault());
+		Ptr->setNumberFormat(ICUDecimalFormat);
 		return Ptr.ToSharedRef();
 	}
 
-	TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> CreateDateTimeFormat(const icu::Locale& ICULocale)
+	TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> CreateDateTimeFormat(const icu::Locale& ICULocale, const icu::DecimalFormat& ICUDecimalFormat)
 	{
 		TSharedPtr<icu::DateFormat, ESPMode::ThreadSafe> Ptr = MakeShareable(icu::DateFormat::createDateTimeInstance(icu::DateFormat::kDefault, icu::DateFormat::kDefault, ICULocale));
 		if (!ensureAlwaysMsgf(Ptr, TEXT("Creating a date-time format object failed using locale %s. Perhaps this locale has no data."), StringCast<TCHAR>(ICULocale.getName()).Get()))
@@ -128,6 +130,7 @@ namespace
 			check(Ptr);
 		}
 		Ptr->adoptTimeZone(icu::TimeZone::createDefault());
+		Ptr->setNumberFormat(ICUDecimalFormat);
 		return Ptr.ToSharedRef();
 	}
 }
@@ -413,11 +416,58 @@ TSharedRef<const icu::Collator, ESPMode::ThreadSafe> FICUCultureImplementation::
 	}
 }
 
+TSharedRef<const icu::DecimalFormat, ESPMode::ThreadSafe> FICUCultureImplementation::GetDateTimeDecimalFormat()
+{
+	if (!ICUDateTimeDecimalFormat)
+	{
+		// Create a culture decimal formatter
+		TSharedPtr<icu::DecimalFormat> DecimalFormatterForCulture;
+		{
+			UErrorCode ICUStatus = U_ZERO_ERROR;
+			DecimalFormatterForCulture = MakeShareable(static_cast<icu::DecimalFormat*>(icu::NumberFormat::createInstance(ICULocale, ICUStatus)));
+			if (!ensureAlwaysMsgf(DecimalFormatterForCulture, TEXT("Creating a decimal format object failed using locale %s. Perhaps this locale has no data."), StringCast<TCHAR>(ICULocale.getName()).Get()))
+			{
+				DecimalFormatterForCulture = MakeShareable(static_cast<icu::DecimalFormat*>(icu::NumberFormat::createInstance(GetInvariantLocale(), ICUStatus)));
+				check(DecimalFormatterForCulture);
+			}
+		}
+
+		// Sync the ICU decimal symbols with the ones we want to use for UE
+		{
+			const FDecimalNumberFormattingRules& NewUEDecimalNumberFormattingRules = GetDecimalNumberFormattingRules();
+
+			icu::DecimalFormatSymbols ICUDecimalSymbols = *DecimalFormatterForCulture->getDecimalFormatSymbols();
+
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kZeroDigitSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.DigitCharacters[0], 1)), false);
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kOneDigitSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.DigitCharacters[1], 1)), false);
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kTwoDigitSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.DigitCharacters[2], 1)), false);
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kThreeDigitSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.DigitCharacters[3], 1)), false);
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kFourDigitSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.DigitCharacters[4], 1)), false);
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kFiveDigitSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.DigitCharacters[5], 1)), false);
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kSixDigitSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.DigitCharacters[6], 1)), false);
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kSevenDigitSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.DigitCharacters[7], 1)), false);
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kEightDigitSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.DigitCharacters[8], 1)), false);
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kNineDigitSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.DigitCharacters[9], 1)), false);
+
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kGroupingSeparatorSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.GroupingSeparatorCharacter, 1)), false);
+			ICUDecimalSymbols.setSymbol(icu::DecimalFormatSymbols::kDecimalSeparatorSymbol, ICUUtilities::ConvertString(FStringView(&NewUEDecimalNumberFormattingRules.DecimalSeparatorCharacter, 1)), false);
+
+			DecimalFormatterForCulture->setDecimalFormatSymbols(ICUDecimalSymbols);
+
+			DecimalFormatterForCulture->setGroupingUsed(false);
+		}
+
+		ICUDateTimeDecimalFormat = DecimalFormatterForCulture;
+	}
+
+	return ICUDateTimeDecimalFormat.ToSharedRef();
+}
+
 TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation::GetDateFormatter(const EDateTimeStyle::Type DateStyle, const FString& TimeZone)
 {
 	if (!ICUDateFormat.IsValid())
 	{
-		ICUDateFormat = CreateDateFormat( ICULocale );
+		ICUDateFormat = CreateDateFormat( ICULocale, *GetDateTimeDecimalFormat() );
 	}
 
 	const FString SanitizedTimezoneCode = ICUUtilities::SanitizeTimezoneCode(TimeZone);
@@ -469,7 +519,7 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 {
 	if (!ICUTimeFormat.IsValid())
 	{
-		ICUTimeFormat = CreateTimeFormat( ICULocale );
+		ICUTimeFormat = CreateTimeFormat( ICULocale, *GetDateTimeDecimalFormat() );
 	}
 
 	const FString SanitizedTimezoneCode = ICUUtilities::SanitizeTimezoneCode(TimeZone);
@@ -513,6 +563,7 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 			check(Formatter);
 		}
 		Formatter->adoptTimeZone(bIsDefaultTimeZone ? icu::TimeZone::createDefault() : icu::TimeZone::createTimeZone(InputTimeZoneID));
+		Formatter->setNumberFormat(*GetDateTimeDecimalFormat());
 		return Formatter.ToSharedRef();
 	}
 }
@@ -521,7 +572,7 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 {
 	if (!ICUDateTimeFormat.IsValid())
 	{
-		ICUDateTimeFormat = CreateDateTimeFormat( ICULocale );
+		ICUDateTimeFormat = CreateDateTimeFormat( ICULocale, *GetDateTimeDecimalFormat() );
 	}
 
 	const FString SanitizedTimezoneCode = ICUUtilities::SanitizeTimezoneCode(TimeZone);
@@ -566,6 +617,7 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 			check(Formatter);
 		}
 		Formatter->adoptTimeZone(bIsDefaultTimeZone ? icu::TimeZone::createDefault() : icu::TimeZone::createTimeZone(InputTimeZoneID));
+		Formatter->setNumberFormat(*GetDateTimeDecimalFormat());
 		return Formatter.ToSharedRef();
 	}
 }
@@ -633,6 +685,8 @@ TSharedRef<const icu::DateFormat, ESPMode::ThreadSafe> FICUCultureImplementation
 		{
 			const FString SanitizedTimezoneCode = ICUUtilities::SanitizeTimezoneCode(TimeZone);
 			Formatter->adoptTimeZone(SanitizedTimezoneCode.IsEmpty() ? icu::TimeZone::createDefault() : icu::TimeZone::createTimeZone(ICUUtilities::ConvertString(SanitizedTimezoneCode, false)));
+
+			Formatter->setNumberFormat(*GetDateTimeDecimalFormat());
 
 			return Formatter.ToSharedRef();
 		}

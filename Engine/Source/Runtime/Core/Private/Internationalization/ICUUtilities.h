@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Timespan.h"
 #include "Internationalization/InternationalizationUtilities.h"
@@ -66,9 +67,9 @@ namespace ICUUtilities
 		FStringConverter& operator=(const FStringConverter&) = delete;
 
 		/** Convert FString -> icu::UnicodeString */
-		void ConvertString(const FString& Source, icu::UnicodeString& Destination, const bool ShouldNullTerminate = true);
+		void ConvertString(FStringView Source, icu::UnicodeString& Destination, const bool ShouldNullTerminate = true);
 		void ConvertString(const TCHAR* Source, const int32 SourceStartIndex, const int32 SourceLen, icu::UnicodeString& Destination, const bool ShouldNullTerminate = true);
-		icu::UnicodeString ConvertString(const FString& Source, const bool ShouldNullTerminate = true);
+		icu::UnicodeString ConvertString(FStringView Source, const bool ShouldNullTerminate = true);
 		icu::UnicodeString ConvertString(const TCHAR* Source, const int32 SourceStartIndex, const int32 SourceLen, const bool ShouldNullTerminate = true);
 
 		/** Convert icu::UnicodeString -> FString */
@@ -82,9 +83,9 @@ namespace ICUUtilities
 	};
 
 	/** Convert FString -> icu::UnicodeString */
-	void ConvertString(const FString& Source, icu::UnicodeString& Destination, const bool ShouldNullTerminate = true);
+	void ConvertString(FStringView Source, icu::UnicodeString& Destination, const bool ShouldNullTerminate = true);
 	void ConvertString(const TCHAR* Source, const int32 SourceStartIndex, const int32 SourceLen, icu::UnicodeString& Destination, const bool ShouldNullTerminate = true);
-	icu::UnicodeString ConvertString(const FString& Source, const bool ShouldNullTerminate = true);
+	icu::UnicodeString ConvertString(FStringView Source, const bool ShouldNullTerminate = true);
 	icu::UnicodeString ConvertString(const TCHAR* Source, const int32 SourceStartIndex, const int32 SourceLen, const bool ShouldNullTerminate = true);
 
 	/** Convert icu::UnicodeString -> FString */
@@ -98,7 +99,7 @@ namespace ICUUtilities
 	int32 GetNativeStringLength(const icu::UnicodeString& Source, const int32 InSourceStartIndex, const int32 InSourceLength);
 
 	/** Given an FString, count how many characters it would be if converted to an icu::UnicodeString (as FString may not always be UTF-16) */
-	int32 GetUnicodeStringLength(const FString& Source);
+	int32 GetUnicodeStringLength(FStringView Source);
 	int32 GetUnicodeStringLength(const TCHAR* Source, const int32 InSourceStartIndex, const int32 InSourceLength);
 }
 #endif
