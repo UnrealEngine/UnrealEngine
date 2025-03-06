@@ -2580,7 +2580,7 @@ TArrayView<UObject*> FAROQueue::PopImpl()
 		// can be removed the next time we do a proper profiling pass of these bits on all platforms.
 		if constexpr ((USING_THREAD_SANITISER || USING_INSTRUMENTATION) && Fence == AcquireFence)
 		{
-			Head.load(std::memory_order_acquire);
+			(void) Head.load(std::memory_order_acquire);
 		}
 
 		UObject** TailData = &GAROBlocks[TailNow];
