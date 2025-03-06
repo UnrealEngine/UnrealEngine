@@ -400,7 +400,7 @@ void FWaterViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily)
 
 }
 
-void FWaterViewExtension::UpdateViewInfo(AWaterZone* WaterZone, FSceneView& InView)
+void FWaterViewExtension::UpdateViewInfo(AWaterZone* WaterZone, const FSceneView& InView)
 {
 	const int32 ViewPlayerIndex = GetViewIndex(InView);
 	check(ViewPlayerIndex != INDEX_NONE);
@@ -516,15 +516,16 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 	if (bWaterInfoTextureRebuildPending)
 	{
 		ViewPlayerIndices.Empty();
-		NonDataViewsQuadtreeKeys.Empty();
+
+		ENQUEUE_RENDER_COMMAND(WaterViewExtensionNonDataViewsQuadtreeKeysReset)(
+			[this](FRHICommandList& THICmdList)
+			{
+				NonDataViewsQuadtreeKeys.Empty();
+			});
 	}
 	else
 	{
-		// Don't dirty the water info texture when we're rendering from a scene capture. Due to the frame delay after marking the texture as dirty, scene captures wouldn't have the right texture anyways.
-		// #todo_water [roey]: Once we have no frame-delay for updating the texture and lesser performance impact, we can re-enable updates within scene captures.
-		bool bShouldHaveWaterZoneViewData = !InView.bIsSceneCapture && !InView.bIsSceneCaptureCube && !InView.bIsReflectionCapture && !InView.bIsPlanarReflection && !InView.bIsVirtualTexture;
-
-		if (bShouldHaveWaterZoneViewData)
+		if (ShouldHaveWaterZoneViewData(InView))
 		{
 			if (CurrentNumViews != NumViews)
 			{
@@ -592,75 +593,11 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 						{
 							RenderWaterInfoTexture(InViewFamily, InView, &WaterZoneInfo, Scene, WaterZoneViewInfo.Center);
 						}
+
+						WaterZoneViewInfo.bShouldUpdateQuadtree = true;
 					}
 
-					UWaterMeshComponent* WaterMeshComponent = WaterZone->GetWaterMeshComponent();
-					check(WaterMeshComponent != nullptr);
-
-					FWaterMeshSceneProxy* SceneProxy = static_cast<FWaterMeshSceneProxy*>(WaterMeshComponent->GetSceneProxy());
-
-					if (SceneProxy != nullptr)
-					{
-						// push a quadtree update
-						if (WaterZone->IsLocalOnlyTessellationEnabled() && (bBoundsUpdateNeeded || SceneProxy != WaterZoneViewInfo.OldSceneProxy))
-						{
-							FScopeLock AddQuadtreeUpdate(&QuadtreeUpdateLock);
-
-							FQuadtreeUpdateInfo QuadtreeUpdate;
-							QuadtreeUpdate.WaterZone = WaterZone;
-							QuadtreeUpdate.Location = WaterZoneViewInfo.UpdateBounds->GetCenter();
-							// we use the actual PlayerIndex instead of ViewPlayerIndex, since the latter can change if more views are added while a quadtree already exists
-							QuadtreeUpdate.Key = InView.PlayerIndex;
-
-							QuadtreeUpdates.Add(QuadtreeUpdate);
-
-
-							if (!QuadTreeKeyLocationMap.Contains(QuadtreeUpdate.Key))
-							{
-								QuadTreeKeyLocationMap.Add(QuadtreeUpdate.Key, QuadtreeUpdate.Location);
-							}
-							else
-							{
-								QuadTreeKeyLocationMap[QuadtreeUpdate.Key] = QuadtreeUpdate.Location;
-							}
-
-							UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s) queued a quadtree update for view %d updated."), *GetNameSafe(WaterZone), ViewPlayerIndex);
-						}
-					}
-
-					WaterZoneViewInfo.OldSceneProxy = SceneProxy;
 					WaterZoneViewInfo.bIsDirty = false;
-				}
-			}
-		}
-		else
-		{
-			FScopeLock AddNonDataViewsQuadtreeKeys(&QuadtreeUpdateLock);
-
-			// if !bShouldHaveWaterZoneViewData, we want to store the closest quadtree ID for this view (since it is not
-			// going to have its own quadtree associated with it), so we can assign the WaterInfoTexture index of the view assigned to that quadtree
-			for (AWaterZone* WaterZone : TActorRange<AWaterZone>(WorldPtr.Get()))
-			{
-				if (WaterZone->WaterInfoTextureArray.Get() == nullptr)
-				{
-					continue;
-				}
-
-				if (WaterZone->HasActorRegisteredAllComponents())
-				{
-					if (WaterZone->IsLocalOnlyTessellationEnabled())
-					{
-						UWaterMeshComponent* WaterMeshComponent = WaterZone->GetWaterMeshComponent();
-						check(WaterMeshComponent != nullptr);
-
-						FWaterMeshSceneProxy* SceneProxy = static_cast<FWaterMeshSceneProxy*>(WaterMeshComponent->GetSceneProxy());
-						if (ensure(SceneProxy != nullptr))
-						{
-							NonDataViewsQuadtreeKeys.Add(InView.State, SceneProxy->FindBestQuadTreeForViewLocation(&InView));
-
-							UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s) queued a search for the closest quadtree for a View (0x%p) which has no WaterInfo."), *GetNameSafe(WaterZone), &InView);
-						}
-					}
 				}
 			}
 		}
@@ -685,7 +622,121 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 	UpdateGPUBuffers();
 }
 
-void FWaterViewExtension::DrawDebugInfo(FSceneView& InView, AWaterZone* WaterZone)
+void FWaterViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
+{
+	if (bWaterInfoTextureRebuildPending)
+	{
+		return;
+	}
+
+	const TWeakObjectPtr<UWorld> WorldPtr = GetWorld();
+
+	if (!ensureMsgf(WorldPtr.IsValid(), TEXT("FWaterViewExtension::BeginRenderViewFamily was called while it's owning world is not valid! Lifetime of the WaterViewExtension is tied to the world, this should be impossible!")))
+	{
+		return;
+	}
+
+	for (const FSceneView* View : InViewFamily.Views)
+	{
+		if (ShouldHaveWaterZoneViewData(*View))
+		{
+			for (AWaterZone* WaterZone : TActorRange<AWaterZone>(WorldPtr.Get()))
+			{
+				int32 ViewPlayerIndex = GetViewIndex(*View);
+				check(ViewPlayerIndex != INDEX_NONE);
+
+				if (WaterZone->HasActorRegisteredAllComponents())
+				{
+					FWaterZoneInfo& WaterZoneInfo = WaterZoneInfos.FindChecked(WaterZone);
+
+					if (WaterZone->WaterInfoTextureArray.Get() == nullptr)
+					{
+						continue;
+					}
+
+					FWaterZoneInfo::FWaterZoneViewInfo& WaterZoneViewInfo = WaterZoneInfo.ViewInfos[ViewPlayerIndex];
+
+					UWaterMeshComponent* WaterMeshComponent = WaterZone->GetWaterMeshComponent();
+					check(WaterMeshComponent != nullptr);
+
+					FWaterMeshSceneProxy* SceneProxy = static_cast<FWaterMeshSceneProxy*>(WaterMeshComponent->GetSceneProxy());
+
+					if (SceneProxy != nullptr)
+					{
+						// push a quadtree update
+						if (WaterZone->IsLocalOnlyTessellationEnabled() && (WaterZoneViewInfo.bShouldUpdateQuadtree || SceneProxy != WaterZoneViewInfo.OldSceneProxy))
+						{
+							int32 QuadtreeKey = View->PlayerIndex;
+							FVector2D QuadtreeLocation = WaterZoneViewInfo.UpdateBounds->GetCenter();
+
+							ENQUEUE_RENDER_COMMAND(WaterViewExtensionQuadtreeUpdate)(
+								[SceneProxy, QuadtreeKey, QuadtreeLocation](FRHICommandList& THICmdList)
+								{
+									// TODO: We could add a CreateOrUpdateViewWaterQuadTree to WaterSceneProxy
+									// if the creation fails it means a quadtree for the current view already exists, so we just update it
+									if (!SceneProxy->CreateViewWaterQuadTree(QuadtreeKey, QuadtreeLocation))
+									{
+										bool bResult = SceneProxy->UpdateViewWaterQuadTree(QuadtreeKey, QuadtreeLocation);
+
+										check(bResult);
+									}
+								});
+
+							UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s) queued a quadtree update for view %d updated."), *GetNameSafe(WaterZone), ViewPlayerIndex);
+							
+							WaterZoneViewInfo.bShouldUpdateQuadtree = false;
+						}
+					}
+
+					WaterZoneViewInfo.OldSceneProxy = SceneProxy;
+				}
+			}
+		}
+		else
+		{
+			// if !bShouldHaveWaterZoneViewData, we want to store the closest quadtree ID for this view (since it is not
+			// going to have its own quadtree associated with it), so we can assign the WaterInfoTexture index of the view assigned to that quadtree
+			for (AWaterZone* WaterZone : TActorRange<AWaterZone>(WorldPtr.Get()))
+			{
+				if (WaterZone->WaterInfoTextureArray.Get() == nullptr)
+				{
+					continue;
+				}
+
+				if (WaterZone->HasActorRegisteredAllComponents())
+				{
+					if (WaterZone->IsLocalOnlyTessellationEnabled())
+					{
+						UWaterMeshComponent* WaterMeshComponent = WaterZone->GetWaterMeshComponent();
+						check(WaterMeshComponent != nullptr);
+
+						FWaterMeshSceneProxy* SceneProxy = static_cast<FWaterMeshSceneProxy*>(WaterMeshComponent->GetSceneProxy());
+						if (SceneProxy != nullptr)
+						{
+							ENQUEUE_RENDER_COMMAND(WaterViewExtensionNonDataViewsQuadtreeKeysUpdate)(
+								[this, View, SceneProxy](FRHICommandList& THICmdList)
+								{
+									NonDataViewsQuadtreeKeys.Add(View->State, SceneProxy->FindBestQuadTreeForViewLocation(View));
+								});
+
+							UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s) queued a search for the closest quadtree for a View (0x%p) which has no WaterInfo."), *GetNameSafe(WaterZone), View);
+						}
+					}
+				}
+			}
+		}
+
+	}
+}
+
+bool FWaterViewExtension::ShouldHaveWaterZoneViewData(const FSceneView& InView) const
+{
+	// Don't dirty the water info texture when we're rendering from a scene capture. Due to the frame delay after marking the texture as dirty, scene captures wouldn't have the right texture anyways.
+	// #todo_water [roey]: Once we have no frame-delay for updating the texture and lesser performance impact, we can re-enable updates within scene captures.
+	return !InView.bIsSceneCapture && !InView.bIsSceneCaptureCube && !InView.bIsReflectionCapture && !InView.bIsPlanarReflection && !InView.bIsVirtualTexture;
+}
+
+void FWaterViewExtension::DrawDebugInfo(const FSceneView& InView, AWaterZone* WaterZone)
 {
 	if (GEngine)
 	{
@@ -720,33 +771,6 @@ void FWaterViewExtension::DrawDebugInfo(FSceneView& InView, AWaterZone* WaterZon
 
 void FWaterViewExtension::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
 {
-	// consume quadtree updates
-	{
-		FScopeLock ConsumeQuadtreeUpdates(&QuadtreeUpdateLock);
-
-		for (const FQuadtreeUpdateInfo& QuadtreeUpdate : QuadtreeUpdates)
-		{
-			UWaterMeshComponent* WaterMeshComponent = QuadtreeUpdate.WaterZone->GetWaterMeshComponent();
-			if (ensure(WaterMeshComponent != nullptr))
-			{
-				FWaterMeshSceneProxy* SceneProxy = static_cast<FWaterMeshSceneProxy*>(WaterMeshComponent->GetSceneProxy());
-
-				if (SceneProxy != nullptr)
-				{
-					// TODO: We could add a CreateOrUpdateViewWaterQuadTree to WaterSceneProxy
-					// if the creation fails it means a quadtree for the current view already exists, so we just update it
-					if (!SceneProxy->CreateViewWaterQuadTree(QuadtreeUpdate.Key, QuadtreeUpdate.Location))
-					{
-						bool bResult = SceneProxy->UpdateViewWaterQuadTree(QuadtreeUpdate.Key, QuadtreeUpdate.Location);
-
-						check(bResult);
-					}
-				}
-			}
-		}
-
-		QuadtreeUpdates.Empty();
-	}
 	
 }
 
@@ -760,8 +784,6 @@ void FWaterViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, 
 	}
 
 	{
-		FScopeLock ReadNonDataViewsQuadtreeKeys(&QuadtreeUpdateLock);
-
 		int32 WaterInfoTextureIndex = GetViewIndex(InView);
 
 		// check if this view is one of the queues without its own WaterZoneViewData, if it is assign the 
