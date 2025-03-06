@@ -589,5 +589,8 @@ FORTNITE_MAIN_VERSION(PCGLandscapeCacheDefaultSerializationChanged, 191)
 // FSoftObjectPath::SubPathString changed to FUtf8String
 FORTNITE_MAIN_VERSION(SoftObjectPathUtf8SubPaths, 192)
 
+// FSoftObjectPath::SubPathString could be saved with trailing NULs and need truncating
+FORTNITE_MAIN_VERSION(SoftObjectPathTrailingNULsMaintained, 193)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

@@ -479,7 +479,7 @@ void SoftObjectPathLoadSubPathWorkaround(FArchive& Ar, FUtf8String& OutStr)
 
 	// Load the saved bytes into an array
 	TArray<uint8> SavedBytes;
-	SavedBytes.Empty(SaveNum);
+	SavedBytes.Empty(NumSavedBytes);
 	SavedBytes.AddUninitialized(NumSavedBytes);
 	Ar.Serialize(SavedBytes.GetData(), NumSavedBytes);
 
@@ -576,6 +576,14 @@ void FSoftObjectPath::SerializePathWithoutFixup(FArchive& Ar)
 		else
 		{
 			Ar << SubPathString;
+		}
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::SoftObjectPathTrailingNULsMaintained)
+		{
+			int32 NonZeroChar = SubPathString.FindLastCharByPredicate([](UTF8CHAR Ch){ return Ch != '\0'; });
+			if (NonZeroChar != INDEX_NONE)
+			{
+				SubPathString.LeftInline(NonZeroChar + 1);
+			}
 		}
 	}
 }
