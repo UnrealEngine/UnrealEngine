@@ -375,15 +375,20 @@ void UMVVMBlueprintViewConversionFunction::SetCachedWrapperGraph(UBlueprint* Con
 	}
 }
 
+FName UMVVMBlueprintViewConversionFunction::GenerateUniqueGraphName() const
+{
+	TStringBuilder<256> StringBuilder;
+	StringBuilder << UE::MVVM::Private::DefaultConversionFunctionName.Resolve();
+	StringBuilder << FGuid::NewDeterministicGuid(GetFullName()).ToString(EGuidFormats::DigitsWithHyphensLower);
+	return StringBuilder.ToString();
+}
+
 void UMVVMBlueprintViewConversionFunction::CreateWrapperGraphName()
 {
 	ensure(!GraphName.IsNone());
 	if (GraphName.IsNone())
 	{
-		TStringBuilder<256> StringBuilder;
-		StringBuilder << UE::MVVM::Private::DefaultConversionFunctionName.Resolve();
-		StringBuilder << FGuid::NewDeterministicGuid(GetFullName()).ToString(EGuidFormats::DigitsWithHyphensLower);
-		GraphName = StringBuilder.ToString();
+		GraphName = GenerateUniqueGraphName();
 	}
 }
 
@@ -454,6 +459,15 @@ UEdGraph* UMVVMBlueprintViewConversionFunction::GetOrCreateWrapperGraph(UBluepri
 		return CreateWrapperGraphInternal(Blueprint);
 	}
 	return nullptr;
+}
+
+void UMVVMBlueprintViewConversionFunction::RecreateWrapperGraph(UBlueprint* Blueprint)
+{
+	if (IsValid(Blueprint))
+	{
+		GraphName = GenerateUniqueGraphName();
+		CreateWrapperGraphInternal(Blueprint);
+	}
 }
 
 UEdGraphPin* UMVVMBlueprintViewConversionFunction::GetOrCreateGraphPin(UBlueprint* Blueprint, const FMVVMBlueprintPinId& PinId)

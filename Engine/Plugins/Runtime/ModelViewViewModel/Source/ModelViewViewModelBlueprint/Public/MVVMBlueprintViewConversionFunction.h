@@ -46,7 +46,7 @@ public:
 
 	/** Set the function. Generate a Graph. */
 	void Initialize(UBlueprint* SelfContext, FName GraphName, FMVVMBlueprintFunctionReference Function);
-	
+
 	/** Set the function. Generate a Graph. */
 	void InitializeFromFunction(UBlueprint* SelfContext, FName GraphName, const UFunction* Function);
 
@@ -113,6 +113,8 @@ public:
 	/** If needed, create the graph and all the nodes for that graph. */
 	UEdGraph* GetOrCreateWrapperGraph(UBlueprint* Blueprint);
 
+	void RecreateWrapperGraph(UBlueprint* Blueprint);
+
 	/**
 	 * The conversion function is going to be removed from the Blueprint.
 	 * Do any cleanup that is needed.
@@ -152,6 +154,7 @@ private:
 	UEdGraph* CreateWrapperGraphInternal(UBlueprint* Blueprint);
 	bool NeedsWrapperGraphInternal(const UClass* SkeletalSelfContext) const;
 	void LoadPinValuesInternal(UBlueprint* Blueprint);
+	FName GenerateUniqueGraphName() const;
 	void CreateWrapperGraphName();
 	void Reset();
 

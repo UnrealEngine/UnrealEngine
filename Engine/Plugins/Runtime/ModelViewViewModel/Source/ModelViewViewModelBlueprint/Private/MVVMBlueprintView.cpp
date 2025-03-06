@@ -217,10 +217,24 @@ const FMVVMBlueprintViewBinding* UMVVMBlueprintView::DuplicateBinding(const FMVV
 	NewBinding = *Binding;
 	NewBinding.BindingId = FGuid::NewGuid();
 
+	UWidgetBlueprint* WidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
+
+	if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding->Conversion.SourceToDestinationConversion)
+	{
+		NewBinding.Conversion.SourceToDestinationConversion = DuplicateObject<UMVVMBlueprintViewConversionFunction>(ConversionFunction, WidgetBlueprint);
+		NewBinding.Conversion.SourceToDestinationConversion->RecreateWrapperGraph(WidgetBlueprint);
+	}
+
+	if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding->Conversion.DestinationToSourceConversion)
+	{
+		NewBinding.Conversion.DestinationToSourceConversion = DuplicateObject<UMVVMBlueprintViewConversionFunction>(ConversionFunction, WidgetBlueprint);
+		NewBinding.Conversion.DestinationToSourceConversion->RecreateWrapperGraph(WidgetBlueprint);
+	}
+
 	OnBindingsAdded.Broadcast();
 	OnBindingsUpdated.Broadcast();
 
-	FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+	FBlueprintEditorUtils::MarkBlueprintAsModified(WidgetBlueprint);
 
 	return &NewBinding;
 }
