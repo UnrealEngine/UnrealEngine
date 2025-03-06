@@ -1183,6 +1183,12 @@ ULocalPlayer* UGameInstance::FindLocalPlayerFromPlatformUserId(const FPlatformUs
 	return nullptr;
 }
 
+ULocalPlayer* UGameInstance::FindLocalPlayerFromDeviceId(const FInputDeviceId DeviceID) const
+{
+	const FPlatformUserId UserId = IPlatformInputDeviceMapper::Get().GetUserForInputDevice(DeviceID);
+	return FindLocalPlayerFromPlatformUserId(UserId);
+}
+
 ULocalPlayer* UGameInstance::FindLocalPlayerFromUniqueNetId(const FUniqueNetId& UniqueNetId) const
 {
 	return FindLocalPlayerFromUniqueNetId(FUniqueNetIdRepl(UniqueNetId.AsShared()));

@@ -385,6 +385,9 @@ public:
 	/** Returns the local player assigned to this platform user id, or null if not found */
 	ENGINE_API ULocalPlayer* FindLocalPlayerFromPlatformUserId(const FPlatformUserId UserId) const;
 
+	/** Returns the local player who the given input device is assigned to. Null if not found */
+	ENGINE_API ULocalPlayer* FindLocalPlayerFromDeviceId(const FInputDeviceId DeviceID) const;
+
 	/** Returns the local player that has been assigned the specific unique net id */
 	ENGINE_API ULocalPlayer*			FindLocalPlayerFromUniqueNetId(FUniqueNetIdPtr UniqueNetId) const;
 	ENGINE_API ULocalPlayer*			FindLocalPlayerFromUniqueNetId(const FUniqueNetId& UniqueNetId) const;
