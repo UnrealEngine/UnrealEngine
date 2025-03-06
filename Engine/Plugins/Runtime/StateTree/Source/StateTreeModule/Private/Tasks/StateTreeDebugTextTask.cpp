@@ -21,7 +21,7 @@ EStateTreeRunStatus FStateTreeDebugTextTask::EnterState(FStateTreeExecutionConte
 {
 	if (!bEnabled)
 	{
-		return EStateTreeRunStatus::Succeeded;
+		return EStateTreeRunStatus::Running;
 	}
 
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
