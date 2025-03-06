@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Details/PCGGraphDetails.h"
+
+#include "PCGEditor.h"
+#include "PCGEditorGraph.h"
 #include "PCGGraph.h"
 
-#include "PropertyHandle.h"
-#include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "PropertyHandle.h"
 
 #define LOCTEXT_NAMESPACE "PCGGraphDetails"
 
@@ -16,9 +20,6 @@ TSharedRef<IDetailCustomization> FPCGGraphDetails::MakeInstance()
 
 void FPCGGraphDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	const FName PCGCategoryName("PCG");
-	IDetailCategoryBuilder& PCGCategory = DetailBuilder.EditCategory(PCGCategoryName);
-
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
 
@@ -31,13 +32,75 @@ void FPCGGraphDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 		}
 	}
 
+	// UE_DEPRECATED(5.6, "Added for familiarity and convenience to the Graph Parameters panel moving.")
+	IDetailCategoryBuilder& SettingsCategory = DetailBuilder.EditCategory(TEXT("Instance"));
+	if (!ObjectsBeingCustomized.IsEmpty() && ObjectsBeingCustomized[0].IsValid())
+	{
+		const UPCGEditorGraph* PCGEditorGraph = nullptr;
+
+		if (!SelectedGraphs.IsEmpty())
+		{
+			PCGEditorGraph = FPCGEditor::GetPCGEditorGraph(SelectedGraphs[0].Get());
+		}
+		else if (const UPCGSettings* FirstSettings = Cast<UPCGSettings>(ObjectsBeingCustomized[0].Get()))
+		{
+			PCGEditorGraph = FPCGEditor::GetPCGEditorGraph(FirstSettings);
+		}
+
+		const TWeakPtr<const FPCGEditor> PCGEditorWeakPtr = PCGEditorGraph ? PCGEditorGraph->GetEditor() : nullptr;
+
+		// Add an "Open Graph Parameters" button if the source editor tab is not already visible.
+		if (PCGEditorWeakPtr.IsValid())
+		{
+			SettingsCategory.AddCustomRow(FText::GetEmpty())
+				.Visibility(
+				TAttribute<EVisibility>::CreateLambda(
+				[PCGEditorWeakPtr]
+				{
+					const TSharedPtr<const FPCGEditor> PCGEditorSharedPtr = PCGEditorWeakPtr.Pin();
+					return (PCGEditorSharedPtr.IsValid() && PCGEditorSharedPtr->IsPanelCurrentlyOpen(EPCGEditorPanel::UserParams)) ? EVisibility::Collapsed : EVisibility::Visible;
+				}))
+				.ValueContent()
+				.MaxDesiredWidth(120.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(2.0f, 0.0f)
+					.VAlign(VAlign_Fill)
+					[
+						SNew(SButton)
+						.OnClicked_Lambda(
+						[PCGEditorWeakPtr]() -> FReply
+						{
+							if (const TSharedPtr<const FPCGEditor> SharedPtr = PCGEditorWeakPtr.Pin())
+							{
+								SharedPtr->BringFocusToPanel(EPCGEditorPanel::UserParams);
+							}
+
+							return FReply::Handled();
+						})
+						.ToolTipText(LOCTEXT("OpenGraphParamPanelTooltip", "Opens the Graph Parameters Panel."))
+						[
+							SNew(STextBlock)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+							.Text(LOCTEXT("OpenGraphParamPanelButtonText", "Open Graph Parameters"))
+						]
+					]
+				];
+		}
+	}
+
+	const FName PCGCategoryName("PCG");
+	IDetailCategoryBuilder& PCGCategory = DetailBuilder.EditCategory(PCGCategoryName);
+
 	TArray<TSharedRef<IPropertyHandle>> AllProperties;
 	bool bSimpleProperties = true;
 	bool bAdvancedProperties = false;
 	// Add all properties in the category in order
 	PCGCategory.GetDefaultProperties(AllProperties, bSimpleProperties, bAdvancedProperties);
 
-	for (auto& Property : AllProperties)
+	for (TSharedRef<IPropertyHandle>& Property : AllProperties)
 	{
 		PCGCategory.AddProperty(Property);
 	}

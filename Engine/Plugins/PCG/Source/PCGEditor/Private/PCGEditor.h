@@ -23,6 +23,7 @@ class SPCGEditorGraphLogView;
 class SPCGEditorGraphNodePalette;
 class SPCGEditorGraphProfilingView;
 class SPCGEditorNodeSource;
+class SPCGEditorGraphUserParametersView;
 class UEdGraphNode;
 class UPCGComponent;
 class UPCGEditorGraph;
@@ -32,6 +33,27 @@ struct FPCGCompilerDiagnostics;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnInspectedStackChanged, const FPCGStack&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnInspectedNodeChanged, UPCGEditorGraphNodeBase*);
+
+enum class EPCGEditorPanel
+{
+	Attributes1,
+	Attributes2,
+	Attributes3,
+	Attributes4,
+	DebugObjectTree,
+	Determinism,
+	Find,
+	GraphEditor,
+	Log,
+	NodePalette,
+	NodeSource,
+	Profiling,
+	PropertyDetails1,
+	PropertyDetails2,
+	PropertyDetails3,
+	PropertyDetails4,
+	UserParams
+};
 
 class FPCGEditor : public FAssetEditorToolkit, public FGCObject, public FSelfRegisteringEditorUndoClient
 {
@@ -44,6 +66,8 @@ public:
 
 	/** Gets/Creates the PCG graph editor for a given PCG graph */
 	static UPCGEditorGraph* GetPCGEditorGraph(UPCGGraph* InGraph);
+	static UPCGEditorGraph* GetPCGEditorGraph(const UPCGNode* InNode);
+	static UPCGEditorGraph* GetPCGEditorGraph(const UPCGSettings* InSettings);
 
 	/** Get the PCG graph being edited. */
 	const UPCGGraph* GetPCGGraph() { return PCGGraphBeingEdited; }
@@ -68,6 +92,13 @@ public:
 	/** Focus the graph view on a specific node */
 	void JumpToNode(const UEdGraphNode* InNode);
 	void JumpToNode(const UPCGNode* InNode);
+
+	/** Get the TabID of the editor panel. */
+	FName GetPanelID(EPCGEditorPanel Panel) const;
+	/** Focuses the user on a specific Details View panel and flashes the tab. */
+	void BringFocusToPanel(EPCGEditorPanel Panel) const;
+	/** Returns true if the selected tab is currently open. */
+	bool IsPanelCurrentlyOpen(EPCGEditorPanel Panel) const;
 
 	/** Helper to get to the subsystem. */
 	static class UPCGSubsystem* GetSubsystem();
@@ -99,12 +130,6 @@ public:
 	virtual void OnClose() override;
 	virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
 	// ~End FAssetEditorToolkit interface
-
-	/** Returns true if the Node Source Editor tab is not currently open. */
-	bool IsNodeSourceEditorTabClosed() const;
-
-	/** Opens the Node Source Editor tab if it is not already visible. */
-	void SpawnNodeSourceEditorTab();
 
 	/**
 	 * Handles spawning a graph node in the current graph using the passed in chord.
@@ -324,6 +349,9 @@ private:
 	/** Create a new node source editor tab widget */
 	TSharedRef<SPCGEditorNodeSource> CreateNodeSourceWidget();
 
+	/** Create a new user graph parameters tab widget */
+	TSharedRef<SPCGEditorGraphUserParametersView> CreateGraphParamsWidget();
+
 	/** Called when the selection changes in the GraphEditor */
 	void OnSelectedNodesChanged(const TSet<UObject*>& NewSelection);
 
@@ -380,6 +408,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_Profiling(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Log(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_NodeSource(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_UserParams(const FSpawnTabArgs& Args);
 
 	FText GetDetailsTabLabel(int DetailsIndex);
 	FText GetDetailsViewObjectName(int DetailsIndex);
@@ -395,6 +424,7 @@ private:
 	TSharedPtr<SPCGEditorGraphProfilingView> ProfilingWidget;
 	TSharedPtr<SPCGEditorGraphLogView> LogWidget;
 	TSharedPtr<SPCGEditorNodeSource> NodeSourceWidget;
+	TSharedPtr<SPCGEditorGraphUserParametersView> UserParamsWidget;
 
 	TSharedPtr<FUICommandList> GraphEditorCommands;
 

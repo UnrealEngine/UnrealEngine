@@ -2,17 +2,17 @@
 
 #include "SPCGEditorGraphDetailsView.h"
 
+#include "PCGEditor.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
-
-#include "PCGEditor.h"
 #include "Nodes/PCGEditorGraphNode.h"
 
 #include "DetailsViewArgs.h"
 #include "IDetailPropertyExtensionHandler.h"
 #include "IDetailsView.h"
 #include "PropertyEditorModule.h"
+#include "Editor/PropertyEditor/Private/PropertyNode.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Layout/Visibility.h"
 #include "Modules/ModuleManager.h"
@@ -144,13 +144,29 @@ void SPCGEditorGraphDetailsView::Construct(const FArguments& InArgs)
 	DetailsViewArgs.bCustomFilterAreaLocation = true;
 	DetailsViewArgs.bHideSelectionTip = true;
 	DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
+	// Filter out the graph parameters from the details view
+	DetailsViewArgs.ShouldForceHideProperty = FDetailsViewArgs::FShouldForceHideProperty::CreateLambda(
+	[](const TSharedRef<FPropertyNode>& PropertyNode)
+	{
+		if (const FProperty* Property = PropertyNode->GetProperty())
+		{
+			if (const FStructProperty* PropertyStruct = CastField<FStructProperty>(Property))
+			{
+				// Explicit because FInstancedPropertyBag holds the Custom DetailsView.
+				return PropertyStruct->Struct == FInstancedPropertyBag::StaticStruct();
+			}
+		}
+
+		return false;
+	});
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
 	DetailsView->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateSP(this, &SPCGEditorGraphDetailsView::IsReadOnlyProperty));
 	DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SPCGEditorGraphDetailsView::IsVisibleProperty));
-	TSharedRef<FPCGDebugDetailsExtension> DebugDetailsExtension = MakeShared<FPCGDebugDetailsExtension>();
+	// Adds helper buttons to the Debug Details View display.
+	const TSharedRef<FPCGDebugDetailsExtension> DebugDetailsExtension = MakeShared<FPCGDebugDetailsExtension>();
 	DetailsView->SetExtensionHandler(DebugDetailsExtension);
 
 	ChildSlot

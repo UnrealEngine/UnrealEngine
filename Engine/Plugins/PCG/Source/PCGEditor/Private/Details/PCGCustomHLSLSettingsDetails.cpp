@@ -21,63 +21,62 @@ void FPCGCustomHLSLSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& Detai
 
 	IDetailCategoryBuilder& SettingsCategory = DetailBuilder.EditCategory(TEXT("Settings"));
 
-	TWeakPtr<FPCGEditor> PCGEditor = GetPCGEditor(ObjectsBeingCustomized);
-	
-	// Add a "open source editor" button if the source editor tab is not already visible.
-	if (PCGEditor.IsValid() && PCGEditor.Pin()->IsNodeSourceEditorTabClosed())
+	if (!ObjectsBeingCustomized.IsEmpty() && ObjectsBeingCustomized[0].IsValid())
 	{
-		SettingsCategory.AddCustomRow(FText::GetEmpty()).ValueContent()
-			.MaxDesiredWidth(120.f)
-			[
-				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(2.0f, 0.0f)
-				.VAlign(VAlign_Fill)
-				[
-					SNew(SButton)
-					.OnClicked_Lambda([PCGEditor]() -> FReply
-					{
-						if (PCGEditor.IsValid())
-						{
-							PCGEditor.Pin()->SpawnNodeSourceEditorTab();
-						}
+		const UPCGSettings* FirstSettings = Cast<UPCGSettings>(ObjectsBeingCustomized[0].Get());
+		const UPCGEditorGraph* PCGEditorGraph = FPCGEditor::GetPCGEditorGraph(FirstSettings);
+		const TWeakPtr<const FPCGEditor> PCGEditorWeakPtr = PCGEditorGraph ? PCGEditorGraph->GetEditor() : nullptr;
+		const TSharedPtr<const FPCGEditor> PCGEditorSharedPtr = PCGEditorWeakPtr.Pin();
 
-						return FReply::Handled();
-					})
-					.ToolTipText(FText::FromString("Opens Node Source Editor tab."))
+		// Add a "open source editor" button if the source editor tab is not already visible.
+		if (PCGEditorSharedPtr.IsValid() && PCGEditorSharedPtr->IsPanelCurrentlyOpen(EPCGEditorPanel::NodeSource))
+		{
+			SettingsCategory.AddCustomRow(FText::GetEmpty())
+				.Visibility(
+				TAttribute<EVisibility>::CreateLambda(
+				[PCGEditorWeakPtr]
+				{
+					const TSharedPtr<const FPCGEditor> SharedPtr = PCGEditorWeakPtr.Pin();
+					return (SharedPtr.IsValid() && SharedPtr->IsPanelCurrentlyOpen(EPCGEditorPanel::NodeSource)) ? EVisibility::Collapsed : EVisibility::Visible;
+				}))
+				.ValueContent()
+				.MaxDesiredWidth(120.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(2.0f, 0.0f)
+					.VAlign(VAlign_Fill)
 					[
-						SNew(STextBlock)
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-						.Text(LOCTEXT("ButtonOpenSourceEditor", "Open Source Editor"))
+						SNew(SButton)
+						.OnClicked_Lambda([PCGEditorWeakPtr]() -> FReply
+						{
+							if (const TSharedPtr<const FPCGEditor> SharedPtr = PCGEditorWeakPtr.Pin())
+							{
+								SharedPtr->BringFocusToPanel(EPCGEditorPanel::NodeSource);
+							}
+
+							return FReply::Handled();
+						})
+						.ToolTipText(FText::FromString("Opens Node Source Editor Panel."))
+						[
+							SNew(STextBlock)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+							.Text(LOCTEXT("ButtonOpenSourceEditor", "Open Source Editor"))
+						]
 					]
-				]
-			];
+				];
+		}
 	}
 
 	// Add default properties in the category in order
 	TArray<TSharedRef<IPropertyHandle>> AllProperties;
 	SettingsCategory.GetDefaultProperties(AllProperties);
 
-	for (auto& Property : AllProperties)
+	for (TSharedRef<IPropertyHandle>& Property : AllProperties)
 	{
 		SettingsCategory.AddProperty(Property);
 	}
-}
-
-TWeakPtr<FPCGEditor> FPCGCustomHLSLSettingsDetails::GetPCGEditor(const TArray<TWeakObjectPtr<UObject>>& InObjectsBeingCustomized)
-{
-	if (InObjectsBeingCustomized.IsEmpty() || !InObjectsBeingCustomized[0].IsValid())
-	{
-		return nullptr;
-	}
-
-	const UPCGSettings* FirstSettings = Cast<UPCGSettings>(InObjectsBeingCustomized[0].Get());
-	UPCGNode* Node = Cast<UPCGNode>(FirstSettings ? FirstSettings->GetOuter() : nullptr);
-	UPCGGraph* Graph = Cast<UPCGGraph>(Node ? Node->GetOuter() : nullptr);
-	const UPCGEditorGraph* EditorGraph = Graph ? FPCGEditor::GetPCGEditorGraph(Graph) : nullptr;
-
-	return EditorGraph ? EditorGraph->GetEditor() : nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE
