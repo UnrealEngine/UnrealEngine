@@ -4,7 +4,9 @@
 
 #include "ChaosModularVehicle/ModularVehicleBaseComponent.h"
 #include "ChaosModularVehicle/ModularVehicleSimulationCU.h"
+#include "ChaosModularVehicle/ModuleInputTokenStore.h"
 #include "PBDRigidsSolver.h"
+#include "ChaosModularVehicle/ModuleInputTokenStore.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "SimModule/ModuleFactoryRegister.h"
@@ -24,6 +26,7 @@ namespace ChaosModularVehicleCVars
 	FAutoConsoleVariableRef EnableStateNetSerializeDebugPrinting(TEXT("p.ModularVehicle.EnableStateNetSerializeDebugPrinting"), bEnableStateNetSerializeDebugPrinting, TEXT("Enable/Disable debug logging during NetSerialization. Default: false"));
 };
 
+UE_NET_IMPLEMENT_NAMED_NETTOKEN_STRUCT_SERIALIZERS(ModuleInputNetTokenData)
 UE_NET_IMPLEMENT_NAMED_NETTOKEN_STRUCT_SERIALIZERS(NetworkModularVehicleStateNetTokenData)
 
 FName FChaosSimModuleManagerAsyncCallback::GetFNameForStatId() const
@@ -258,10 +261,46 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 
 	Ar.SerializeBits(&VehicleInputs.Reverse, 1);
 	Ar.SerializeBits(&VehicleInputs.KeepAwake, 1);
-	
+
+	FNetworkModularVehicleInputs* DeltaSource = static_cast<FNetworkModularVehicleInputs*>(DeltaSourceData);
+	if (DeltaSource && DeltaSource->ServerFrame != -1 && ChaosModularVehicleCVars::bEnableStateReducedBandwidth)
+	{
+		using namespace UE::Net;
+		bOutSuccess = true;
+		
+		TArray<FModuleInputValue>& InputValues = VehicleInputs.Container.AccessInputValues();
+		const TArray<FModuleInputValue>& PreviousInputValues = DeltaSource->VehicleInputs.Container.AccessInputValues();
+		
+		FModuleInputNetTokenData InputStateData;
+		InputStateData.Init(InputValues);
+		TStructNetTokenDataStoreHelper<FModuleInputNetTokenData>::NetSerializeAndExportToken(Ar,Map,InputStateData);
+
+		uint32 Number = InputStateData.Types.Num();
+		if (Ar.IsLoading())
+		{
+			InputValues.SetNum(Number);
+		}
+
+		for (uint32 I = 0; I < Number; I++)
+		{
+			InputValues[I].ConvertToType(static_cast<EModuleInputValueType>(InputStateData.Types[I]));
+			InputValues[I].SetApplyInputDecay(InputStateData.DecayValues[I]);
+			if (PreviousInputValues.Num() == InputValues.Num())
+			{
+				InputValues[I].DeltaNetSerialize(Ar, Map, bOutSuccess, PreviousInputValues[I]);
+			}
+			else
+			{
+				InputValues[I].Serialize(Ar, Map, bOutSuccess);
+			}
+		
+		}
+	}
+	else
 	{
 		VehicleInputs.Container.Serialize(Ar, Map, bOutSuccess);
 	}
+	
 
 	bOutSuccess = true;
 	return bOutSuccess;

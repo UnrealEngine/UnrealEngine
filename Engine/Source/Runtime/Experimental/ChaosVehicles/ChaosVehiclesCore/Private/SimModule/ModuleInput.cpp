@@ -1,9 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimModule/ModuleInput.h"
+
+#include "HAL/IConsoleManager.h"
 #include "Net/Core/NetBitArray.h"
 
 TArray<struct FModuleInputSetup>* FScopedModuleInputInitializer::InitSetupData = nullptr;
+
+namespace ChaosModularVehicleCVars
+{
+	bool bEnableInputSendingTypeInfo = true;
+	FAutoConsoleVariableRef EnableInputSendingTypeInfo(TEXT("p.ModularVehicle.EnableInputSendingTypeInfo"), bEnableInputSendingTypeInfo, TEXT("Enable/Disable Input sending type info. Default: true"));
+};
 
 DEFINE_LOG_CATEGORY(LogModularInput);
 
@@ -116,8 +124,11 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 
 	bool bIsNonZero = Ar.IsLoading() ? false : IsQuantizedNonZero();
 	Ar.SerializeBits(&bIsNonZero, 1);
-	Ar.SerializeBits(&ValueType, 3);
-	Ar.SerializeBits(&bApplyInputDecay, 1);
+	if (!ChaosModularVehicleCVars::bEnableInputSendingTypeInfo)
+	{
+		Ar.SerializeBits(&ValueType, 3);
+		Ar.SerializeBits(&bApplyInputDecay, 1);
+	}
 
 	if (bIsNonZero)
 	{
@@ -158,6 +169,31 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 		Reset();
 	}
 	bOutSuccess = true;
+}
+
+void FModuleInputValue::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, const FModuleInputValue& PreviousInputValue)
+{
+	bool bHasSamePreviousValue = Value == PreviousInputValue.Value;
+	bool bHasSamePreviousType = ValueType == PreviousInputValue.ValueType;
+	bool bHasSamePreviousValueInt = ValueInt == PreviousInputValue.ValueInt;
+	bool bIsSameAsPrevious = bHasSamePreviousValue && bHasSamePreviousType && bHasSamePreviousValueInt;
+	Ar.SerializeBits(&bIsSameAsPrevious, 1);
+	if (bIsSameAsPrevious)
+	{
+		bOutSuccess = true;
+		if (Ar.IsSaving())
+		{
+			return;
+		}
+
+		ConvertToType(PreviousInputValue.ValueType);
+		Value = PreviousInputValue.Value;
+		ValueInt = PreviousInputValue.ValueInt;
+		bApplyInputDecay = PreviousInputValue.bApplyInputDecay;
+		return;
+	}
+
+	Serialize(Ar, Map, bOutSuccess);
 }
 
 void FModuleInputValue::Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha)

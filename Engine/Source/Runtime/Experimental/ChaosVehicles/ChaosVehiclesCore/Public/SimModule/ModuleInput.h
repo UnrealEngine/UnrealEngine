@@ -103,7 +103,7 @@ namespace ModularQuantize
 	}
 
 	template<int32 MaxValue, uint32 NumBits, typename T UE_REQUIRES(std::is_floating_point_v<T>&& NumBits < 32)>
-	bool WriteCompressedFloat(const T Value, FArchive& Ar)
+bool WriteCompressedFloat(const T Value, FArchive& Ar)
 	{
 		using Details = ModularQuantize::TCompressedFloatDetails<MaxValue, NumBits>;
 
@@ -149,6 +149,18 @@ namespace ModularQuantize
 		uint32 CompressedValue = 0;
 		ModularQuantize::ToCompressedFloat<MaxValue, NumBits>(Value, CompressedValue);
 		ModularQuantize::FromCompressedFloat<MaxValue, NumBits>(CompressedValue, Value);
+	}
+	
+	template<int32 MaxValue, uint32 NumBits, typename T UE_REQUIRES(std::is_floating_point_v<T>&& NumBits < 32)>
+	bool QuantizedIsNearlyEqual(const T& Left,const T& Right)
+	{
+		uint32 CompressedValue = 0;
+		T QuantLeft, QuantRight;
+		ModularQuantize::ToCompressedFloat<MaxValue, NumBits>(Left, CompressedValue);
+		ModularQuantize::FromCompressedFloat<MaxValue, NumBits>(CompressedValue, QuantLeft);
+		ModularQuantize::ToCompressedFloat<MaxValue, NumBits>(Right, CompressedValue);
+		ModularQuantize::FromCompressedFloat<MaxValue, NumBits>(CompressedValue, QuantRight);
+		return FMath::IsNearlyEqual(QuantLeft, QuantRight);
 	}
 
 }
@@ -356,6 +368,7 @@ public:
 
 	// Serialize values
 	void Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+	void DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess,const FModuleInputValue& PreviousInputValue);
 
 	void Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha);
 
@@ -368,7 +381,7 @@ public:
 
 	/** During physics resimulation, apply decay for this input while it's being extrapolated */
 	void SetApplyInputDecay(const bool bInApplyInputDecay) { bApplyInputDecay = bInApplyInputDecay; }
-	bool ShouldApplyInputDecay() { return  bApplyInputDecay; }
+	bool ShouldApplyInputDecay() const { return  bApplyInputDecay; }
 
 protected:
 	void SetMagnitude(float NewSize);
@@ -627,6 +640,8 @@ public:
 
 	/**  Decay input during resimulation by DecayAmount which increases over resimulation frames from 0.0 -> 1.0 when the input is being reused */
 	void Decay(const float DecayAmount);
+
+	TArray<FModuleInputValue>& AccessInputValues() { return InputValues; }
 
 private:
 	UPROPERTY()
