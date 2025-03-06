@@ -806,6 +806,9 @@ public:
 	virtual FString GetDocumentationLink() override { return FString("Engine/UI/LevelEditor/Details/Properties/Map/"); }
 	virtual FString GetDocumentationExcerptName() override { return FString("Maps"); }
 	virtual bool IsEditable() const override;
+
+private:
+	int32 AddItemWithKey(const FString& Value);
 };
 
 class FPropertyHandleFieldPath : public FPropertyHandleBase
