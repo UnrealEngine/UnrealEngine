@@ -20,6 +20,14 @@ namespace FMenuStackDefs
 	const float AnimationDuration = 0.15f;
 }
 
+#if WITH_SLATE_DEBUGGING
+FAutoConsoleVariable CVarSlateDismissMenuStacksOnFocusLost(
+	TEXT("Slate.DismissMenuStacksOnFocusLost"),
+	true,
+	TEXT("Should open menus disappear when whey lose focus?")
+);
+#endif
+
 /** Overlay widget class used to hold menu contents and display them on top of the current window */
 class SMenuPanel : public SOverlay
 {
@@ -769,6 +777,13 @@ void FMenuStack::OnMenuContentLostFocus(const FWidgetPath& InFocussedPath)
 		}
 		else
 		{
+#if WITH_SLATE_DEBUGGING
+			if (!CVarSlateDismissMenuStacksOnFocusLost->GetBool())
+			{
+				return;
+			}
+#endif
+
 			// Focus has moved outside all menus - collapse the stack
 			DismissAll();
 		}
@@ -851,6 +866,13 @@ void FMenuStack::OnWindowActivated( TSharedRef<SWindow> ActivatedWindow )
 		}
 		else
 		{
+#if WITH_SLATE_DEBUGGING
+			if (!CVarSlateDismissMenuStacksOnFocusLost->GetBool())
+			{
+				return;
+			}
+#endif
+
 			// Activated a window that isn't a menu - collapse the stack
 			DismissAll();
 		}

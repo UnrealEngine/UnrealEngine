@@ -7300,6 +7300,13 @@ bool FSlateApplication::OnWindowAction( const TSharedRef< FGenericWindow >& Plat
 
 	if (InActionType == EWindowAction::ClickedNonClientArea)
 	{
+#if WITH_SLATE_DEBUGGING
+		if (!CVarSlateDismissMenuStacksOnFocusLost->GetBool())
+		{
+			return bResult;
+		}
+#endif
+
 		DismissAllMenus();
 	}
 

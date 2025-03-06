@@ -61,6 +61,10 @@ struct FPopupTransitionEffect
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMenuDestroyed, const TSharedRef<IMenu>& InMenu);
 
+#if WITH_SLATE_DEBUGGING
+extern FAutoConsoleVariable CVarSlateDismissMenuStacksOnFocusLost;
+#endif
+
 /**
  * Represents a stack of open menus. The last item in the stack is the top most menu
  * Menus are described as IMenus. Implementations of IMenu can control how the menus are created and presented (e.g. in their own window)
