@@ -585,12 +585,12 @@ TSharedRef<SWidget> SGraphNodeMaterialConvert::CreateAddPinContextMenu(bool bInp
 {
 	FMenuBuilder ContextMenuBuilder(true, NULL);
 
-	static const TArray<EMaterialExpressionConvertType> ConvertTypes =
+	static const EMaterialExpressionConvertType ConvertTypes[] =
 	{ 
-		EMaterialExpressionConvertType::Float1, 
-		EMaterialExpressionConvertType::Float2, 
-		EMaterialExpressionConvertType::Float3, 
-		EMaterialExpressionConvertType::Float4 
+		EMaterialExpressionConvertType::Scalar, 
+		EMaterialExpressionConvertType::Vector2, 
+		EMaterialExpressionConvertType::Vector3, 
+		EMaterialExpressionConvertType::Vector4 
 	};
 
 	for (const EMaterialExpressionConvertType ConvertType : ConvertTypes)

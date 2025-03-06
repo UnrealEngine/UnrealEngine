@@ -23596,7 +23596,7 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 			
 				// Initialize NumComponents Float1 Inputs
 				FMaterialExpressionConvertInput Float1Input;
-				Float1Input.Type = EMaterialExpressionConvertType::Float1;
+				Float1Input.Type = EMaterialExpressionConvertType::Scalar;
 				NewConvertExpression->ConvertInputs.Init(Float1Input, NumComponents);
 
 				// Add a single Output of our desired Convert Type
@@ -23620,9 +23620,9 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 		ActionMenuBuilder.AddAction(Action_MakeNode);
 	};
 
-	CreateMakeNode(EMaterialExpressionConvertType::Float2);
-	CreateMakeNode(EMaterialExpressionConvertType::Float3);
-	CreateMakeNode(EMaterialExpressionConvertType::Float4);
+	CreateMakeNode(EMaterialExpressionConvertType::Vector2);
+	CreateMakeNode(EMaterialExpressionConvertType::Vector3);
+	CreateMakeNode(EMaterialExpressionConvertType::Vector4);
 
 	// Helper Lambda to Create a Break Node of a specified ConvertType
 	auto CreateBreakNode = [this, &ActionMenuBuilder, &CategoryName](EMaterialExpressionConvertType ConvertType)
@@ -23651,9 +23651,9 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 				NewConvertExpression->ConvertInputs = { ConvertInput };
 
 				// Initialize NumComponents Float1 Outputs
-				FMaterialExpressionConvertOutput Float1Output;
-				Float1Output.Type = EMaterialExpressionConvertType::Float1;
-				NewConvertExpression->ConvertOutputs.Init(Float1Output, NumComponents);
+				FMaterialExpressionConvertOutput ScalarOutput;
+				ScalarOutput.Type = EMaterialExpressionConvertType::Scalar;
+				NewConvertExpression->ConvertOutputs.Init(ScalarOutput, NumComponents);
 
 				// Create the relevant mappings
 				for (int32 MappingIndex = 0; MappingIndex < NumComponents; ++MappingIndex)
@@ -23671,9 +23671,9 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 		ActionMenuBuilder.AddAction(Action_BreakNode);
 	};
 
-	CreateBreakNode(EMaterialExpressionConvertType::Float2);
-	CreateBreakNode(EMaterialExpressionConvertType::Float3);
-	CreateBreakNode(EMaterialExpressionConvertType::Float4);
+	CreateBreakNode(EMaterialExpressionConvertType::Vector2);
+	CreateBreakNode(EMaterialExpressionConvertType::Vector3);
+	CreateBreakNode(EMaterialExpressionConvertType::Vector4);
 }
 
 void UMaterialExpressionConvert::RecreateOutputs()

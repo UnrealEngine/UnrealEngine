@@ -17,10 +17,10 @@ class UEdGraphPin;
 UENUM()
 enum class EMaterialExpressionConvertType : uint8
 {
-	Float1,
-	Float2,
-	Float3,
-	Float4,
+	Scalar,
+	Vector2,
+	Vector3,
+	Vector4,
 };
 
 namespace MaterialExpressionConvertType
@@ -29,10 +29,10 @@ namespace MaterialExpressionConvertType
 	{
 		switch (InConvertType)
 		{
-			case EMaterialExpressionConvertType::Float1: return 1;
-			case EMaterialExpressionConvertType::Float2: return 2;
-			case EMaterialExpressionConvertType::Float3: return 3;
-			case EMaterialExpressionConvertType::Float4: return 4;
+			case EMaterialExpressionConvertType::Scalar: return 1;
+			case EMaterialExpressionConvertType::Vector2: return 2;
+			case EMaterialExpressionConvertType::Vector3: return 3;
+			case EMaterialExpressionConvertType::Vector4: return 4;
 			default: checkNoEntry(); return INDEX_NONE;
 		}
 	}
@@ -41,10 +41,10 @@ namespace MaterialExpressionConvertType
 	{
 		switch (InConvertType)
 		{
-			case EMaterialExpressionConvertType::Float1: return MCT_Float1;
-			case EMaterialExpressionConvertType::Float2: return MCT_Float2;
-			case EMaterialExpressionConvertType::Float3: return MCT_Float3;
-			case EMaterialExpressionConvertType::Float4: return MCT_Float4;
+			case EMaterialExpressionConvertType::Scalar: return MCT_Float1;
+			case EMaterialExpressionConvertType::Vector2: return MCT_Float2;
+			case EMaterialExpressionConvertType::Vector3: return MCT_Float3;
+			case EMaterialExpressionConvertType::Vector4: return MCT_Float4;
 			default: checkNoEntry(); return MCT_Float;
 		}
 	}
@@ -53,10 +53,10 @@ namespace MaterialExpressionConvertType
 	{
 		switch (InConvertType)
 		{
-			case EMaterialExpressionConvertType::Float1: return LOCTEXT("Float1", "Float1");
-			case EMaterialExpressionConvertType::Float2: return LOCTEXT("Float2", "Float2");
-			case EMaterialExpressionConvertType::Float3: return LOCTEXT("Float3", "Float3");
-			case EMaterialExpressionConvertType::Float4: return LOCTEXT("Float4", "Float4");
+			case EMaterialExpressionConvertType::Scalar:  return LOCTEXT("Scalar", "Scalar");
+			case EMaterialExpressionConvertType::Vector2: return LOCTEXT("Vector2", "Vector2");
+			case EMaterialExpressionConvertType::Vector3: return LOCTEXT("Vector3", "Vector3");
+			case EMaterialExpressionConvertType::Vector4: return LOCTEXT("Vector4", "Vector4");
 			default: checkNoEntry(); return INVTEXT("");
 		}
 	}
@@ -71,7 +71,7 @@ struct FMaterialExpressionConvertInput
 	FExpressionInput ExpressionInput;
 
 	UPROPERTY(EditAnywhere, Category = "MaterialExpressionConvert")
-	EMaterialExpressionConvertType Type = EMaterialExpressionConvertType::Float1;
+	EMaterialExpressionConvertType Type = EMaterialExpressionConvertType::Scalar;
 
 	/** Default Value used when this input has no incoming connection */
 	UPROPERTY(EditAnywhere, Category = "MaterialExpressionConvert")
@@ -84,7 +84,7 @@ struct FMaterialExpressionConvertOutput
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "MaterialExpressionConvert")
-	EMaterialExpressionConvertType Type = EMaterialExpressionConvertType::Float1;
+	EMaterialExpressionConvertType Type = EMaterialExpressionConvertType::Scalar;
 
 	/** Default Value used when this output has no connection */
 	UPROPERTY(EditAnywhere, Category = "MaterialExpressionConvert")
