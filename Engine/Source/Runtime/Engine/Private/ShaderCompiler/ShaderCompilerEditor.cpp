@@ -600,7 +600,7 @@ void ProcessCompiledGlobalShaders(const TArray<FShaderCommonCompileJobPtr>& Comp
 		}
 		else
 		{
-			UE_LOGFMT_NSLOC(LogShaders, Error, "Shaders", "GlobalShadersCompilationFailed", "{NumErrors} errors encountered compiling global shaders for platform {Platform}.\n{Errors}{RetryMsg}",
+			UE_LOGFMT_NSLOC(LogShaders, Error, "Shaders", "GlobalShadersCompilationFailed", "{NumErrors} errors encountered compiling global shaders for platform {Platform}:\n{Errors}{RetryMsg}",
 				("NumErrors", UniqueErrorCount),
 				("Platform", ShaderDiagInfo.TargetShaderPlatformString),
 				("RetryMsg", IsRunningCommandlet() ? TEXT("") : RetryMsg),
