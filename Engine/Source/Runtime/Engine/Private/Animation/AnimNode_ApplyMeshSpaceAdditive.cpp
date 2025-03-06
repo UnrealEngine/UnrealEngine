@@ -91,7 +91,17 @@ void FAnimNode_ApplyMeshSpaceAdditive::Evaluate_AnyThread(FPoseContext& Output)
 
 		FAnimationPoseData BaseAnimationPoseData(Output);
 		const FAnimationPoseData AdditiveAnimationPoseData(AdditiveEvalContext);
-		FAnimationRuntime::AccumulateAdditivePose(BaseAnimationPoseData, AdditiveAnimationPoseData, ActualAlpha, AAT_RotationOffsetMeshSpace);
+
+		
+		if (bRootSpaceAdditive)
+		{
+			FAnimationRuntime::AccumulateRootSpaceRotationAdditiveToLocalPose(BaseAnimationPoseData, AdditiveAnimationPoseData, ActualAlpha);
+		}
+		else
+		{
+			FAnimationRuntime::AccumulateAdditivePose(BaseAnimationPoseData, AdditiveAnimationPoseData, ActualAlpha, AAT_RotationOffsetMeshSpace);
+		}
+
 		Output.Pose.NormalizeRotations();
 	}
 	else

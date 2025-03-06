@@ -1213,6 +1213,19 @@ void FAnimationRuntime::AccumulateMeshSpaceRotationAdditiveToLocalPose(FAnimatio
 	AccumulateAdditivePose(BaseAnimationPoseData, MeshSpaceRotationAdditiveAnimationPoseData, Weight, EAdditiveAnimationType::AAT_RotationOffsetMeshSpace);
 }
 
+void FAnimationRuntime::AccumulateRootSpaceRotationAdditiveToLocalPose(FAnimationPoseData& BaseAnimationPoseData, const FAnimationPoseData& RootSpaceRotationAdditiveAnimationPoseData, float Weight)
+{
+	AccumulateRootSpaceAdditivePoseInternal(BaseAnimationPoseData.GetPose(), RootSpaceRotationAdditiveAnimationPoseData.GetPose(), Weight);
+
+	// if curve exists, accumulate with the weight, 
+	BaseAnimationPoseData.GetCurve().Accumulate(RootSpaceRotationAdditiveAnimationPoseData.GetCurve(), Weight);
+
+	UE::Anim::Attributes::AccumulateAttributes(RootSpaceRotationAdditiveAnimationPoseData.GetAttributes(), BaseAnimationPoseData.GetAttributes(), Weight, EAdditiveAnimationType::AAT_RotationOffsetMeshSpace);
+
+	// normalize
+	BaseAnimationPoseData.GetPose().NormalizeRotations();
+}
+
 void FAnimationRuntime::AccumulateAdditivePose(FAnimationPoseData& BaseAnimationPoseData, const FAnimationPoseData& AdditiveAnimationPoseData, float Weight, enum EAdditiveAnimationType AdditiveType)
 {
 	if (AdditiveType == AAT_RotationOffsetMeshSpace)
@@ -1292,6 +1305,29 @@ void FAnimationRuntime::AccumulateMeshSpaceRotationAdditiveToLocalPoseInternal(F
 
 		// Convert back to local space
 		FAnimationRuntime::ConvertMeshRotationPoseToLocalSpace(BasePose);
+	}
+}
+
+ENGINE_API void FAnimationRuntime::AccumulateRootSpaceAdditivePoseInternal(FCompactPose& BasePose, const FCompactPose& RootSpaceAdditivePose, float Weight)
+{
+	if (FAnimWeight::IsRelevant(Weight))
+	{		
+		// Cache off the Root Transform and Zero it Out
+		FCompactPoseBoneIndex BoneIndex(0);
+		FTransform RootTransform = BasePose[BoneIndex];
+		BasePose[BoneIndex] = FTransform::Identity;
+
+		// Convert base pose from local space to mesh space rotation.
+		FAnimationRuntime::ConvertPoseToMeshRotation(BasePose);
+
+		// Add MeshSpaceRotAdditive to it
+		FAnimationRuntime::AccumulateLocalSpaceAdditivePoseInternal(BasePose, RootSpaceAdditivePose, Weight);
+
+		// Convert back to local space
+		FAnimationRuntime::ConvertMeshRotationPoseToLocalSpace(BasePose);
+
+		// Restore the original Root Transform
+		BasePose[BoneIndex] = RootTransform;
 	}
 }
 
@@ -1865,8 +1901,9 @@ void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose, const TA
 
 	const bool bMeshSpaceRotationBlend = EnumHasAnyFlags(BlendFlags, EBlendPosesPerBoneFilterFlags::MeshSpaceRotation);
 	const bool bMeshSpaceScaleBlend = EnumHasAnyFlags(BlendFlags, EBlendPosesPerBoneFilterFlags::MeshSpaceScale);
+	const bool bRootSpaceRotationBlend = EnumHasAnyFlags(BlendFlags, EBlendPosesPerBoneFilterFlags::RootSpaceRotation);
 
-	if (bMeshSpaceRotationBlend)
+	if (bRootSpaceRotationBlend || bMeshSpaceRotationBlend)
 	{
 		SourceRotations.Reset();
 		SourceRotations.AddUninitialized(NumBones);
@@ -1929,8 +1966,105 @@ void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose, const TA
 
 	const FBoneContainer& BoneContainer = BasePose.GetBoneContainer();
 
+	if (bRootSpaceRotationBlend && bMeshSpaceScaleBlend)
+	{
+		for (const FCompactPoseBoneIndex BoneIndex : BasePose.ForEachBoneIndex())
+		{
+			const int32 PoseIndex = BoneBlendWeights[BoneIndex.GetInt()].SourceIndex;
+			const FCompactPoseBoneIndex ParentIndex = BoneContainer.GetParentBoneIndex(BoneIndex);
+
+			if (ParentIndex != INDEX_NONE)
+			{
+				AccumulateMeshSpaceRotation(PoseIndex, BoneIndex, SourceRotations[ParentIndex], TargetRotations[ParentIndex]);
+				AccumulateMeshSpaceScale(PoseIndex, BoneIndex, SourceScales[ParentIndex], TargetScales[ParentIndex]);
+			}
+			else
+			{
+				AccumulateMeshSpaceScale(PoseIndex, BoneIndex, FVector(1.0f), FVector(1.0f));
+			}
+
+			const FTransform& BaseAtom = BasePose[BoneIndex];
+			const FTransform& TargetAtom = BlendPoses[PoseIndex][BoneIndex];
+			FTransform BlendAtom;
+
+			const float BlendWeight = FMath::Clamp(BoneBlendWeights[BoneIndex.GetInt()].BlendWeight, 0.f, 1.f);
+			MaxPoseWeights[PoseIndex] = FMath::Max(MaxPoseWeights[PoseIndex], BlendWeight);
+
+			if (!FAnimWeight::IsRelevant(BlendWeight))
+			{
+				BlendAtom = BaseAtom;
+				BlendRotations[BoneIndex] = SourceRotations[BoneIndex];
+				BlendScales[BoneIndex] = SourceScales[BoneIndex];
+			}
+			else if (FAnimWeight::IsFullWeight(BlendWeight))
+			{
+				BlendAtom = TargetAtom;
+				BlendRotations[BoneIndex] = TargetRotations[BoneIndex];
+				BlendScales[BoneIndex] = TargetScales[BoneIndex];
+			}
+			else
+			{
+				BlendAtom = BaseAtom;
+				BlendAtom.BlendWith(TargetAtom, BlendWeight);
+				LerpMeshSpaceRotation(BoneIndex, BlendWeight);
+				LerpMeshSpaceScale(BoneIndex, BlendWeight);
+			}
+
+			if (ParentIndex != INDEX_NONE)
+			{
+				ConvertMeshToLocalSpaceRotation(BlendAtom, ParentIndex, BoneIndex);
+				ConvertMeshToLocalSpaceScale(BlendAtom, ParentIndex, BoneIndex);
+			}
+
+			OutPose[BoneIndex] = BlendAtom;
+		}
+	}
+	else if (bRootSpaceRotationBlend)
+	{
+		for (const FCompactPoseBoneIndex BoneIndex : BasePose.ForEachBoneIndex())
+		{
+			const int32 PoseIndex = BoneBlendWeights[BoneIndex.GetInt()].SourceIndex;
+			const FCompactPoseBoneIndex ParentIndex = BoneContainer.GetParentBoneIndex(BoneIndex);
+
+			if (ParentIndex != INDEX_NONE)
+			{
+				AccumulateMeshSpaceRotation(PoseIndex, BoneIndex, SourceRotations[ParentIndex], TargetRotations[ParentIndex]);
+			}
+
+			const FTransform& BaseAtom = BasePose[BoneIndex];
+			const FTransform& TargetAtom = BlendPoses[PoseIndex][BoneIndex];
+			FTransform BlendAtom;
+
+			const float BlendWeight = FMath::Clamp(BoneBlendWeights[BoneIndex.GetInt()].BlendWeight, 0.f, 1.f);
+			MaxPoseWeights[PoseIndex] = FMath::Max(MaxPoseWeights[PoseIndex], BlendWeight);
+
+			if (!FAnimWeight::IsRelevant(BlendWeight))
+			{
+				BlendAtom = BaseAtom;
+				BlendRotations[BoneIndex] = SourceRotations[BoneIndex];
+			}
+			else if (FAnimWeight::IsFullWeight(BlendWeight))
+			{
+				BlendAtom = TargetAtom;
+				BlendRotations[BoneIndex] = TargetRotations[BoneIndex];
+			}
+			else
+			{
+				BlendAtom = BaseAtom;
+				BlendAtom.BlendWith(TargetAtom, BlendWeight);
+				LerpMeshSpaceRotation(BoneIndex, BlendWeight);
+			}
+
+			if (ParentIndex != INDEX_NONE)
+			{
+				ConvertMeshToLocalSpaceRotation(BlendAtom, ParentIndex, BoneIndex);
+			}
+
+			OutPose[BoneIndex] = BlendAtom;
+		}
+	}
 	// blend poses with both mesh space rotation and scaling (we assume uniform scale)
-	if (bMeshSpaceRotationBlend && bMeshSpaceScaleBlend)
+	else if (bMeshSpaceRotationBlend && bMeshSpaceScaleBlend)
 	{
 #if INTEL_ISPC
 		if (bAnim_BlendPosesPerBoneFilter_ISPC_Enabled)

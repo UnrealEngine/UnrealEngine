@@ -19,6 +19,9 @@ struct FAnimNode_ApplyMeshSpaceAdditive : public FAnimNode_Base
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Links)
 	FPoseLink Additive;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
+	uint8 bRootSpaceAdditive : 1;
+
 	/** The data type used to control the alpha blending of the additive pose.
 		Note: Changing this value will disconnect alpha input pins.
 	*/

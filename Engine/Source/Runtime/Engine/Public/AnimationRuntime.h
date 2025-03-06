@@ -351,6 +351,7 @@ public:
 		None = 0,
 		MeshSpaceRotation = (1 << 0),	//! Blend bone rotations in mesh space instead of local space
 		MeshSpaceScale    = (1 << 1),	//! Blend bone scales in mesh space instead of local space
+		RootSpaceRotation = (1 << 2),	//! Blend bone rotations in root space instead of local space
 	};
 
 	/**
@@ -452,6 +453,10 @@ private:
 
 	/** Accumulate a MeshSpaceRotation Additive pose to a local pose. Rotations are NOT normalized */
 	static ENGINE_API void AccumulateMeshSpaceRotationAdditiveToLocalPoseInternal(FCompactPose& BasePose, const FCompactPose& MeshSpaceRotationAdditive, float Weight);
+
+	/** Accumulate a RootSpaceRotation Additive pose to a local pose. Rotations are NOT normalized */
+	static ENGINE_API void AccumulateRootSpaceAdditivePoseInternal(FCompactPose& BasePose, const FCompactPose& RootSpaceAdditivePose, float Weight);
+
 public:
 
 	/** Accumulates weighted AdditivePose to BasePose. Rotations are NOT normalized. */
@@ -466,6 +471,7 @@ public:
 
 	static ENGINE_API void AccumulateMeshSpaceRotationAdditiveToLocalPose(FAnimationPoseData& BaseAnimationPoseData, const FAnimationPoseData& MeshSpaceRotationAdditiveAnimationPoseData, float Weight);
 
+	static ENGINE_API void AccumulateRootSpaceRotationAdditiveToLocalPose(FAnimationPoseData& BaseAnimationPoseData, const FAnimationPoseData& MeshSpaceRotationAdditiveAnimationPoseData, float Weight);
 
 	/** Lerp for FCompactPose. Stores results in PoseA. Performs PoseA = Lerp(PoseA, PoseB, Alpha); */
 	static ENGINE_API void LerpPoses(FCompactPose& PoseA, const FCompactPose& PoseB, FBlendedCurve& CurveA, const FBlendedCurve& CurveB, float Alpha);

@@ -257,6 +257,11 @@ void FAnimNode_LayeredBoneBlend::Evaluate_AnyThread(FPoseContext& Output)
 		if (bMeshSpaceRotationBlend)
 		{
 			BlendFlags |= FAnimationRuntime::EBlendPosesPerBoneFilterFlags::MeshSpaceRotation;
+
+			if (bRootSpaceRotationBlend)
+			{
+				BlendFlags |= FAnimationRuntime::EBlendPosesPerBoneFilterFlags::RootSpaceRotation;
+			}
 		}
 		if (bMeshSpaceScaleBlend)
 		{
