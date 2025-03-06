@@ -111,7 +111,8 @@ void FAnimNode_ApplyMeshSpaceAdditive::Evaluate_AnyThread(FPoseContext& Output)
 }
 
 FAnimNode_ApplyMeshSpaceAdditive::FAnimNode_ApplyMeshSpaceAdditive()
-	: AlphaInputType(EAnimAlphaInputType::Float)
+	: bRootSpaceAdditive(false)
+	, AlphaInputType(EAnimAlphaInputType::Float)
 	, Alpha(1.0f)
 	, bAlphaBoolEnabled(true)
 	, AlphaCurveName(NAME_None)

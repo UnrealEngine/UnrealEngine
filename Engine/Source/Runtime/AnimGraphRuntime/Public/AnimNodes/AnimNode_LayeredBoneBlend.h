@@ -116,6 +116,7 @@ public:
 		, RequiredBonesSerialNumber(0)
 		, LODThreshold(INDEX_NONE)
 		, bMeshSpaceRotationBlend(false)
+		, bRootSpaceRotationBlend(false)
 		, bMeshSpaceScaleBlend(false)
 		, CurveBlendOption(ECurveBlendOption::Override)
 		, bBlendRootMotionBasedOnRootBone(true)
