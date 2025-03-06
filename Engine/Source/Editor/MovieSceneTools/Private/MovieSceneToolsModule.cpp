@@ -263,7 +263,8 @@ void FMovieSceneToolsModule::StartupModule()
 		FConstraintChannelCurveModel::ViewID = CurveEditorModule.RegisterView(FOnCreateCurveEditorView::CreateStatic(
 			[](TWeakPtr<FCurveEditor> WeakCurveEditor) -> TSharedRef<SCurveEditorView>
 			{
-				return SNew(SCurveEditorKeyBarView, WeakCurveEditor);
+				return SNew(SCurveEditorKeyBarView, WeakCurveEditor)
+					.DrawCurves(false);
 			}
 		));
 

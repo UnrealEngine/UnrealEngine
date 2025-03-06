@@ -39,6 +39,8 @@ float SCurveEditorKeyBarView::TrackHeight = 24.f;
 
 void SCurveEditorKeyBarView::Construct(const FArguments& InArgs, TWeakPtr<FCurveEditor> InCurveEditor)
 {
+	bDrawCurves = InArgs._DrawCurves;
+
 	bFixedOutputBounds = true;
 	bAllowModelViewTransforms = false;
 
@@ -47,7 +49,7 @@ void SCurveEditorKeyBarView::Construct(const FArguments& InArgs, TWeakPtr<FCurve
 	WeakCurveEditor = InCurveEditor;
 	SortBias = 25;
 
-	SInteractiveCurveEditorView::Construct(InArgs, InCurveEditor);
+	SInteractiveCurveEditorView::Construct(SInteractiveCurveEditorView::FArguments(), InCurveEditor);
 }
 
 FVector2D SCurveEditorKeyBarView::ComputeDesiredSize(float LayoutScaleMultiplier) const
@@ -92,7 +94,11 @@ void SCurveEditorKeyBarView::PaintView(const FPaintArgs& Args, const FGeometry& 
 		DrawBackground(AllottedGeometry, OutDrawElements, BaseLayerId, DrawEffects);
 		DrawLabels(AllottedGeometry, OutDrawElements, BaseLayerId, DrawEffects);
 		DrawGridLines(CurveEditor.ToSharedRef(), AllottedGeometry, OutDrawElements, BaseLayerId, DrawEffects);
-		DrawCurves(CurveEditor.ToSharedRef(), AllottedGeometry, MyCullingRect, OutDrawElements, BaseLayerId, InWidgetStyle, DrawEffects);
+		
+		if (bDrawCurves)
+		{
+			DrawCurves(CurveEditor.ToSharedRef(), AllottedGeometry, MyCullingRect, OutDrawElements, BaseLayerId, InWidgetStyle, DrawEffects);
+		}
 	}
 }
 

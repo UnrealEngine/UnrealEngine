@@ -330,7 +330,8 @@ void FControlRigEditorModule::StartupModule()
 	FControlRigSpaceChannelCurveModel::ViewID = CurveEditorModule.RegisterView(FOnCreateCurveEditorView::CreateStatic(
 		[](TWeakPtr<FCurveEditor> WeakCurveEditor) -> TSharedRef<SCurveEditorView>
 		{
-			return SNew(SCurveEditorKeyBarView, WeakCurveEditor);
+			return SNew(SCurveEditorKeyBarView, WeakCurveEditor)
+				.DrawCurves(false);
 		}
 	));
 
