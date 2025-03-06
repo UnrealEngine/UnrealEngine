@@ -546,9 +546,12 @@ void UAIPerceptionComponent::ProcessStimuli()
 		const bool bActorInfoUpdated = SourcedStimulus.Stimulus.WantsToNotifyOnlyOnPerceptionChange() == false 
 			|| SourcedStimulus.Stimulus.WasSuccessfullySensed() != StimulusStore.WasSuccessfullySensed();
 
+		bool bRequiresUpdate = bActorInfoUpdated;
+
 		if (SourcedStimulus.Stimulus.WasSuccessfullySensed())
 		{
-			RefreshStimulus(StimulusStore, SourcedStimulus.Stimulus);
+			bRequiresUpdate |= ConditionallyStoreSuccessfulStimulus(StimulusStore, SourcedStimulus.Stimulus);
+			
 		}
 		else if (StimulusStore.IsExpired() == false)
 		{	
@@ -574,7 +577,7 @@ void UAIPerceptionComponent::ProcessStimuli()
 		}
 
 		// if the new stimulus is "valid" or it's info that "no longer sensed" and it used to be sensed successfully
-		if (bActorInfoUpdated)
+		if (bRequiresUpdate)
 		{
 			// Source Actor is only resolved from SourceKey when required but might already have been resolved for new entry
 			SourceActor = (SourceActor == nullptr) ? CastChecked<AActor>(SourceKey.ResolveObjectPtr(), ECastCheckedType::NullAllowed) : SourceActor;
@@ -623,14 +626,20 @@ void UAIPerceptionComponent::ProcessStimuli()
 
 void UAIPerceptionComponent::RefreshStimulus(FAIStimulus& StimulusStore, const FAIStimulus& NewStimulus)
 {
+	ConditionallyStoreSuccessfulStimulus(StimulusStore, NewStimulus);
+}
+
+bool UAIPerceptionComponent::ConditionallyStoreSuccessfulStimulus(FAIStimulus& StimulusStore, const FAIStimulus& NewStimulus)
+{
 	// if new stimulus is younger or stronger
 	// note that stimulus Age depends on PerceptionSystem::PerceptionAgingRate. It's possible that 
 	// both already stored and the new stimulus have Age of 0, but stored stimulus' actual age is in [0, PerceptionSystem::PerceptionAgingRate)
 	if (NewStimulus.GetAge() <= StimulusStore.GetAge() || StimulusStore.Strength < NewStimulus.Strength)
 	{
 		StimulusStore = NewStimulus;
-		// update stimulus 
 	}
+
+	return false;
 }
 
 void UAIPerceptionComponent::HandleExpiredStimulus(FAIStimulus& StimulusStore)
