@@ -2,13 +2,12 @@
 
 #pragma once
 
+#include "DragTool_FrustumSelect.h"
 #include "InputBehaviorSet.h"
 #include "UObject/Object.h"
-#include "DragTool_FrustumSelect.h"
 #include "DragToolsBehaviourSource.generated.h"
 
 class UEditorInteractiveToolsContext;
-class FEditorViewportClient;
 
 /**
  * Hosts Drag Tools and needed behaviors.
@@ -29,10 +28,14 @@ public:
 	 * Instantiates the BehaviorSet hosting all behaviors required by drag tools.
 	 *
 	 * @param InInteractiveToolsContext: used to retrieve the viewport client used by drag tools. Can be gathered e.g.
-	 * @param InViewportClient: the viewport client used by drag tools. (the focussed viewport will be retrieved from the context if set to null).
 	 * from UEdMode::GetInteractiveToolsContext.
 	 */
-	void Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext, FEditorViewportClient* InViewportClient = nullptr);
+	UNREALED_API void Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext);
+
+	/**
+	 * Renders the active tool on the specified View/Canvas
+	 */
+	UNREALED_API void RenderTools(const FSceneView* InSceneView, FCanvas* InCanvas) const;
 
 	/**
 	 * Returns the drag tool currently being used, if any
