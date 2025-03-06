@@ -74,6 +74,17 @@ void FBaseTimingTrack::UpdateChildTracksPosY(const FTimingViewLayout& Layout)
 	}
 }
 
+void FBaseTimingTrack::SetLocation(ETimingTrackLocation InLocation)
+{ 
+	for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
+	{
+		Track->SetLocation(InLocation);
+	}
+
+	Location = InLocation;
+	OnLocationChanged();
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TSharedPtr<FBaseTimingTrack> FBaseTimingTrack::GetChildTrack() const
 {

@@ -167,7 +167,7 @@ public:
 
 	ETimingTrackLocation GetValidLocations() const { return ValidLocations; }
 	ETimingTrackLocation GetLocation() const { return Location; }
-	void SetLocation(ETimingTrackLocation InLocation) { Location = InLocation; OnLocationChanged(); }
+	void SetLocation(ETimingTrackLocation InLocation);
 	virtual void OnLocationChanged() { SetDirtyFlag(); }
 
 	int32 GetOrder() const { return Order; }
