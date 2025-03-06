@@ -82,21 +82,21 @@ static FAutoConsoleVariableSink CVarHLODSink(FConsoleCommandDelegate::CreateStat
 
 namespace FHLODRuntimeSubsystem
 {
-    static const UWorldPartitionRuntimeCell* GetRuntimeCell(IWorldPartitionHLODObject* InWorldPartitionHLOD)
+    static const UWorldPartitionRuntimeCell* GetActorRuntimeCell(AActor* InActor)
     {
-	    const ULevel* Level = InWorldPartitionHLOD->GetHLODLevel();
-	    const ULevelStreaming* LevelStreaming = FLevelUtils::FindStreamingLevel(Level);
+	    const ULevel* ActorLevel = InActor->GetLevel();
+	    const ULevelStreaming* LevelStreaming = FLevelUtils::FindStreamingLevel(ActorLevel);
 	    return LevelStreaming ? Cast<const UWorldPartitionRuntimeCell>(LevelStreaming->GetWorldPartitionCell()) : nullptr;
     }
     
-    static UWorldPartition* GetWorldPartition(IWorldPartitionHLODObject* InWorldPartitionHLOD)
+    static UWorldPartition* GetWorldPartition(AWorldPartitionHLOD* InWorldPartitionHLOD)
     {
 	    // Alwaysloaded Cell level will have a WorldPartition
-	    if (UWorldPartition* WorldPartition = InWorldPartitionHLOD->GetHLODLevel()->GetWorldPartition())
+	    if (UWorldPartition* WorldPartition = InWorldPartitionHLOD->GetLevel()->GetWorldPartition())
 	    {
 		    return WorldPartition;
 	    } // If not find it through the cell
-	    else if (const UWorldPartitionRuntimeCell* RuntimeCell = GetRuntimeCell(InWorldPartitionHLOD))
+	    else if (const UWorldPartitionRuntimeCell* RuntimeCell = GetActorRuntimeCell(InWorldPartitionHLOD))
 	    {
 		    return RuntimeCell->GetOuterWorld()->GetWorldPartition();
 	    }
@@ -150,9 +150,9 @@ FAutoConsoleCommand UWorldPartitionHLODRuntimeSubsystem::EnableHLODCommand(
 						{
 							const FCellData& CellData = CellHLODMapping.Value;
 							bool bIsHLODVisible = UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !CellData.bIsCellVisible;
-							for (IWorldPartitionHLODObject* HLODObject : CellData.LoadedHLODs)
+							for (AWorldPartitionHLOD* HLODActor : CellData.LoadedHLODs)
 							{
-								HLODObject->SetVisibility(bIsHLODVisible);
+								HLODActor->SetVisibility(bIsHLODVisible);
 							}
 						}
 					}
@@ -290,7 +290,7 @@ UWorldPartitionHLODRuntimeSubsystem::FCellData* UWorldPartitionHLODRuntimeSubsys
 	return nullptr;
 }
 
-UWorldPartitionHLODRuntimeSubsystem::FCellData* UWorldPartitionHLODRuntimeSubsystem::GetCellData(IWorldPartitionHLODObject* InWorldPartitionHLOD)
+UWorldPartitionHLODRuntimeSubsystem::FCellData* UWorldPartitionHLODRuntimeSubsystem::GetCellData(AWorldPartitionHLOD* InWorldPartitionHLOD)
 {
 	const UWorldPartition* WorldPartition = FHLODRuntimeSubsystem::GetWorldPartition(InWorldPartitionHLOD);
 	if (WorldPartition)
@@ -307,7 +307,7 @@ UWorldPartitionHLODRuntimeSubsystem::FCellData* UWorldPartitionHLODRuntimeSubsys
 	return nullptr;		
 }
 
-const TArray<IWorldPartitionHLODObject*>& UWorldPartitionHLODRuntimeSubsystem::GetHLODObjectsForCell(const UWorldPartitionRuntimeCell* InCell) const
+const TArray<AWorldPartitionHLOD*>& UWorldPartitionHLODRuntimeSubsystem::GetHLODActorsForCell(const UWorldPartitionRuntimeCell* InCell) const
 {
 	if (const FCellData* CellData = GetCellData(InCell))
 	{
@@ -315,55 +315,53 @@ const TArray<IWorldPartitionHLODObject*>& UWorldPartitionHLODRuntimeSubsystem::G
 	}
 
 	// No HLOD found for the given cell, return a dummy array
-	static const TArray<IWorldPartitionHLODObject*> DummyArray;
+	static const TArray<AWorldPartitionHLOD*> DummyArray;
 	return DummyArray;
 }
 
-void UWorldPartitionHLODRuntimeSubsystem::RegisterHLODObject(IWorldPartitionHLODObject* InWorldPartitionHLOD)
+void UWorldPartitionHLODRuntimeSubsystem::RegisterHLODActor(AWorldPartitionHLOD* InWorldPartitionHLOD)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODRuntimeSubsystem::RegisterHLODObject);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODRuntimeSubsystem::RegisterHLODActor);
 	
-	if (FCellData* SourceCellData = GetCellData(InWorldPartitionHLOD))
+	if (FCellData* CellData = GetCellData(InWorldPartitionHLOD))
 	{
-		UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Registering HLOD %s for cell %s"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
+		UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Registering HLOD %s for cell %s"), *InWorldPartitionHLOD->GetActorNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
 
-		// Register this HLOD as a representation of the source cell - Needed to warmup an HLOD object when it's source cell is unloading
-		SourceCellData->LoadedHLODs.Add(InWorldPartitionHLOD);
-		InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !SourceCellData->bIsCellVisible);
+		CellData->LoadedHLODs.Add(InWorldPartitionHLOD);
+		InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !CellData->bIsCellVisible);
 	}
 	else
 	{
-		UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Found HLOD %s referencing nonexistent cell '%s'"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
+		UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Found HLOD %s referencing nonexistent cell '%s'"), *InWorldPartitionHLOD->GetActorNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
 		InWorldPartitionHLOD->SetVisibility(false);
 
 #if !UE_BUILD_SHIPPING
-		OutdatedHLODObjects.Add(InWorldPartitionHLOD);
+		OutdatedHLODActors.Add(InWorldPartitionHLOD);
 #endif
 	}
 
-	HLODObjectsToWarmup.Remove(InWorldPartitionHLOD);
-	HLODObjectRegisteredEvent.Broadcast(InWorldPartitionHLOD);
+	HLODActorsToWarmup.Remove(InWorldPartitionHLOD);
+	HLODActorRegisteredEvent.Broadcast(InWorldPartitionHLOD);
 }
 
-void UWorldPartitionHLODRuntimeSubsystem::UnregisterHLODObject(IWorldPartitionHLODObject* InWorldPartitionHLOD)
+void UWorldPartitionHLODRuntimeSubsystem::UnregisterHLODActor(AWorldPartitionHLOD* InWorldPartitionHLOD)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODRuntimeSubsystem::UnregisterHLODObject);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODRuntimeSubsystem::UnregisterHLODActor);
 
 	if (FCellData* CellData = GetCellData(InWorldPartitionHLOD))
 	{
-		UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Unregistering HLOD %s for cell %s"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
+		UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Unregistering HLOD %s for cell %s"), *InWorldPartitionHLOD->GetActorNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
 
 		verify(CellData->LoadedHLODs.Remove(InWorldPartitionHLOD));
 	}
 	else
 	{
 #if !UE_BUILD_SHIPPING
-		OutdatedHLODObjects.Remove(InWorldPartitionHLOD);
+		OutdatedHLODActors.Remove(InWorldPartitionHLOD);
 #endif
 	}
 
-	HLODObjectsToWarmup.Remove(InWorldPartitionHLOD);
-	HLODObjectUnregisteredEvent.Broadcast(InWorldPartitionHLOD);
+	HLODActorUnregisteredEvent.Broadcast(InWorldPartitionHLOD);
 }
 
 void UWorldPartitionHLODRuntimeSubsystem::OnCellShown(const UWorldPartitionRuntimeCell* InCell)
@@ -374,12 +372,12 @@ void UWorldPartitionHLODRuntimeSubsystem::OnCellShown(const UWorldPartitionRunti
 
 		if (!CellData->LoadedHLODs.IsEmpty())
 		{
-			UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Cell shown - %s - hiding %d HLOD objects"), *InCell->GetGuid().ToString(), CellData->LoadedHLODs.Num());
+			UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Cell shown - %s - hiding %d HLOD actors"), *InCell->GetGuid().ToString(), CellData->LoadedHLODs.Num());
 
-			for (IWorldPartitionHLODObject* HLODObject : CellData->LoadedHLODs)
+			for (AWorldPartitionHLOD* HLODActor : CellData->LoadedHLODs)
 			{
-				UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("\t\t* %s"), *HLODObject->GetHLODNameOrLabel());
-				HLODObject->SetVisibility(false);
+				UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("\t\t* %s"), *HLODActor->GetActorNameOrLabel());
+				HLODActor->SetVisibility(false);
 			}
 		}
 	}
@@ -393,22 +391,20 @@ void UWorldPartitionHLODRuntimeSubsystem::OnCellHidden(const UWorldPartitionRunt
 
 		if (!CellData->LoadedHLODs.IsEmpty())
 		{
-			UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Cell hidden - %s - showing %d HLOD objects"), *InCell->GetGuid().ToString(), CellData->LoadedHLODs.Num());
+			UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Cell hidden - %s - showing %d HLOD actors"), *InCell->GetGuid().ToString(), CellData->LoadedHLODs.Num());
 
-			for (IWorldPartitionHLODObject* HLODObject : CellData->LoadedHLODs)
+			for (AWorldPartitionHLOD* HLODActor : CellData->LoadedHLODs)
 			{
-				UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("\t\t* %s"), *HLODObject->GetHLODNameOrLabel());
-				HLODObject->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled);
-				HLODObjectsToWarmup.Remove(HLODObject);
+				UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("\t\t* %s"), *HLODActor->GetActorNameOrLabel());
+				HLODActor->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled);
+				HLODActorsToWarmup.Remove(HLODActor);
 			}
 		}
 	}
 }
 
-static void PrepareVTRequests(TMap<UMaterialInterface*, float>& InOutVTRequests, UMaterialInterface* InMaterialInterface, float InPixelSize)
+static void PrepareVTRequests(TMap<UMaterialInterface*, float>& InOutVTRequests, UStaticMeshComponent* InStaticMeshComponent, float InPixelSize)
 {
-	check(InMaterialInterface);
-
 	float PixelSize = InPixelSize;
 
 	// Assume the texture is wrapped around the object, so the screen size is actually less than the resolution we require.
@@ -417,32 +413,37 @@ static void PrepareVTRequests(TMap<UMaterialInterface*, float>& InOutVTRequests,
 	// Clamp for safety
 	PixelSize = FMath::Min(PixelSize, CVarHLODWarmupVTSizeClamp.GetValueOnAnyThread());
 
-	// We have a VT we'd like to prefetch, add or update a request in our request map.
-	// If the texture was already requested by another component, fetch the highest required resolution only.
-	float& CurrentMaxPixel = InOutVTRequests.FindOrAdd(InMaterialInterface);
-	CurrentMaxPixel = FMath::Max(CurrentMaxPixel, PixelSize);
+	for (UMaterialInterface* MaterialInterface : InStaticMeshComponent->GetMaterials())
+	{
+		if (MaterialInterface)
+		{
+			// We have a VT we'd like to prefetch, add or update a request in our request map.
+			// If the texture was already requested by another component, fetch the highest required resolution only.
+			float& CurrentMaxPixel = InOutVTRequests.FindOrAdd(MaterialInterface);
+			CurrentMaxPixel = FMath::Max(CurrentMaxPixel, PixelSize);
+		}
+	}
 }
 
-static void PrepareNaniteRequests(TMap<Nanite::FResources*, int32>& InOutNaniteRequests, UStaticMesh* InStaticMesh, int32 InNumFramesUntilRender)
+static void PrepareNaniteRequests(TMap<Nanite::FResources*, int32>& InOutNaniteRequests, UStaticMeshComponent* InStaticMeshComponent, int32 InNumFramesUntilRender)
 {
-	check(InStaticMesh);
-
-	if (InStaticMesh->HasValidNaniteData())
+	UStaticMesh* StaticMesh = InStaticMeshComponent->GetStaticMesh();
+	if (StaticMesh && StaticMesh->HasValidNaniteData())
 	{
-		int32& NumFramesUntilRender = InOutNaniteRequests.FindOrAdd(InStaticMesh->GetRenderData()->NaniteResourcesPtr.Get());
+		int32& NumFramesUntilRender = InOutNaniteRequests.FindOrAdd(StaticMesh->GetRenderData()->NaniteResourcesPtr.Get());
 		NumFramesUntilRender = FMath::Max(InNumFramesUntilRender, 1);
 	}
 }
 
-bool UWorldPartitionHLODRuntimeSubsystem::PrepareToWarmup(const UWorldPartitionRuntimeCell* InCell, const IWorldPartitionHLODObject* InHLODObject)
+bool UWorldPartitionHLODRuntimeSubsystem::PrepareToWarmup(const UWorldPartitionRuntimeCell* InCell, AWorldPartitionHLOD* InHLODActor)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODRuntimeSubsystem::PrepareToWarmup)
 
-	bool bHLODObjectNeedsWarmUp = false;
+	bool bHLODActorNeedsWarmUp = false;
 
-	if (InHLODObject->DoesRequireWarmup())
+	if (InHLODActor->DoesRequireWarmup())
 	{
-		FWorldPartitionHLODWarmupState& WarmupState = HLODObjectsToWarmup.FindOrAdd(InHLODObject);
+		FWorldPartitionHLODWarmupState& WarmupState = HLODActorsToWarmup.FindOrAdd(InHLODActor);
 
 		// Trigger warmup for CVarHLODWarmupNumFrames frames on the first request, or if a warmup wasn't requested in the last frame
 		const bool bResetWarmup =  WarmupState.WarmupLastRequestedFrame == INDEX_NONE ||
@@ -466,11 +467,11 @@ bool UWorldPartitionHLODRuntimeSubsystem::PrepareToWarmup(const UWorldPartitionR
 			WarmupState.WarmupCallsUntilReady--;
 		}
 		
-		bHLODObjectNeedsWarmUp = WarmupState.WarmupCallsUntilReady != 0;
+		bHLODActorNeedsWarmUp = WarmupState.WarmupCallsUntilReady != 0;
 		WarmupState.WarmupLastRequestedFrame = GFrameNumber;
 	}
 
-	return bHLODObjectNeedsWarmUp;
+	return bHLODActorNeedsWarmUp;
 }
 
 void UWorldPartitionHLODRuntimeSubsystem::OnCVarsChanged()
@@ -553,25 +554,17 @@ bool UWorldPartitionHLODRuntimeSubsystem::CanMakeVisible(const UWorldPartitionRu
 
 	bool bCanMakeVisible = true;
 
-	// Prevent cells containing HLODs objects from being made visible until warmup has been performed
+	// Prevent cells containing HLODs actors from being made visible until warmup has been performed
 	if (InCell->GetIsHLOD() && InCell->GetLevel())
 	{
-		TFunction<void(const IWorldPartitionHLODObject*)> PrepareForWarmup =
-			[&bCanMakeVisible, InCell, this](const IWorldPartitionHLODObject* HLODObject)
-			{
-				const bool bHLODObjectNeedsWarmup = PrepareToWarmup(InCell, HLODObject);
-				bCanMakeVisible &= !bHLODObjectNeedsWarmup;
-			};
-		
 		for (AActor* Actor : InCell->GetLevel()->Actors)
 		{
 			if (AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(Actor))
 			{
-				PrepareForWarmup(HLODActor);
+				const bool bHLODActorNeedsWarmup = PrepareToWarmup(InCell, HLODActor);
+				bCanMakeVisible &= !bHLODActorNeedsWarmup;
 			}
 		}
-
-		ForEachHLODObjectInCellEvent.Broadcast(InCell, PrepareForWarmup);
 	}
 
 	return bCanMakeVisible;
@@ -588,22 +581,17 @@ bool UWorldPartitionHLODRuntimeSubsystem::CanMakeInvisible(const UWorldPartition
 
 	bool bCanMakeInvisible = true;
 
-	// Prevent cells from being hidden until their matching HLOD objects have been warmed up
+	// Prevent cells which have an HLOD representation from being hidden until their matching HLOD actors have been warmed up
 	if (FCellData* CellData = GetCellData(InCell))
 	{
-		for (IWorldPartitionHLODObject* HLODObject : CellData->LoadedHLODs)
+		for (AWorldPartitionHLOD* HLODActor : CellData->LoadedHLODs)
 		{
-			const bool bHLODObjectNeedsWarmup = PrepareToWarmup(InCell, HLODObject);
-			bCanMakeInvisible &= !bHLODObjectNeedsWarmup;
+			const bool bHLODActorNeedsWarmup = PrepareToWarmup(InCell, HLODActor);
+			bCanMakeInvisible &= !bHLODActorNeedsWarmup;
 		}
 	}
 
 	return bCanMakeInvisible;
-}
-
-FWorldPartitionHLODForEachHLODObjectInCellEvent& UWorldPartitionHLODRuntimeSubsystem::GetForEachHLODObjectInCellEvent()
-{
-	return ForEachHLODObjectInCellEvent;
 }
 
 static float IsInView(const FVector& BoundsOrigin, const FVector& BoundsExtent, const FSceneViewFamily& InViewFamily, bool bComputeScreenSize, float& MaxScreenSizePixels)
@@ -613,7 +601,7 @@ static float IsInView(const FVector& BoundsOrigin, const FVector& BoundsExtent, 
 	// Estimate the highest screen pixel size of this component in the provided views
 	for (const FSceneView* View : InViewFamily.Views)
 	{
-		// Make sure the HLOD Object we're about to show is actually in the frustum
+		// Make sure the HLOD actor we're about to show is actually in the frustum
 		if (View->ViewFrustum.IntersectBox(BoundsOrigin, BoundsExtent))
 		{
 			if (bComputeScreenSize)
@@ -669,53 +657,63 @@ void UWorldPartitionHLODRuntimeSubsystem::OnBeginRenderViews(const FSceneViewFam
 	const bool bWarmupNanite = CVarHLODWarmupNanite.GetValueOnGameThread() != 0;
 	const bool bWarmupVT = CVarHLODWarmupVT.GetValueOnGameThread() != 0;
 
-	for (FHLODWarmupStateMap::TIterator HLODObjectWarmupStateIt(HLODObjectsToWarmup); HLODObjectWarmupStateIt; ++HLODObjectWarmupStateIt)
+	for (FHLODWarmupStateMap::TIterator HLODActorWarmupStateIt(HLODActorsToWarmup); HLODActorWarmupStateIt; ++HLODActorWarmupStateIt)
 	{
-		const IWorldPartitionHLODObject* HLODObject = HLODObjectWarmupStateIt.Key();
-		FWorldPartitionHLODWarmupState& HLODWarmupState = HLODObjectWarmupStateIt.Value();
-
-		// Retrieve this component's bound - we must support getting the bounds before the component is even registered.
-		FVector BoundsOrigin;
-		FVector BoundsExtent;
-		HLODWarmupState.WarmupBounds.GetCenterAndExtents(BoundsOrigin, BoundsExtent);
-
-		float ScreenSizePixels = 0;
-		if (IsInView(BoundsOrigin, BoundsExtent, InViewFamily, bWarmupVT, ScreenSizePixels))
+		const FObjectKey& HLODActorObjectKey = HLODActorWarmupStateIt.Key();
+		FWorldPartitionHLODWarmupState& HLODWarmupState = HLODActorWarmupStateIt.Value();
+		const AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(HLODActorObjectKey.ResolveObjectPtr());
+		
+		if (HLODActor)
 		{
-			for (UObject* AssetToWarmup : HLODObject->GetAssetsToWarmup())
-			{
-				if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(AssetToWarmup))
-				{
-				    if (bWarmupVT)
-				    {
-					    PrepareVTRequests(VTRequests, MaterialInterface, ScreenSizePixels);
-				    }
-				}
+			// Retrieve this component's bound - we must support getting the bounds before the component is even registered.
+			FVector BoundsOrigin;
+			FVector BoundsExtent;
+			HLODWarmupState.WarmupBounds.GetCenterAndExtents(BoundsOrigin, BoundsExtent);
 
-				if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(AssetToWarmup))
+			float ScreenSizePixels = 0;
+			if (IsInView(BoundsOrigin, BoundsExtent, InViewFamily, bWarmupVT, ScreenSizePixels))
+			{
+				HLODActor->ForEachComponent<UStaticMeshComponent>(false, [&](UStaticMeshComponent* SMC)
 				{
-				    if (bWarmupNanite)
-				    {
-					    if (HLODWarmupState.WarmupCallsUntilReady == CVarHLODWarmupNumFrames.GetValueOnGameThread())
-					    {
-						    // Send a nanite request to prepare for visibility in CVarHLODWarmupNumFrames frames
-						    PrepareNaniteRequests(NaniteRequests, StaticMesh, CVarHLODWarmupNumFrames.GetValueOnGameThread());
-					    }
-					    else if (HLODWarmupState.WarmupCallsUntilReady == 0)
-					    {
-						    // We expect HLOD to be visible at any moment (likely waiting for server visibility ack)
-						    PrepareNaniteRequests(NaniteRequests, StaticMesh, 1);
-					    }
-				    }
-				}
-			}
+					// Assume ISM HLOD don't need warmup, as they are actually found in the source level
+					if (SMC->IsA<UInstancedStaticMeshComponent>())
+					{
+						return;
+					}
+				
+					if (bWarmupVT)
+					{
+						PrepareVTRequests(VTRequests, SMC, ScreenSizePixels);
+					}
+
+					if (bWarmupNanite)
+					{
+						if (HLODWarmupState.WarmupCallsUntilReady == CVarHLODWarmupNumFrames.GetValueOnGameThread())
+						{
+							// Send a nanite request to prepare for visibility in CVarHLODWarmupNumFrames frames
+							PrepareNaniteRequests(NaniteRequests, SMC, CVarHLODWarmupNumFrames.GetValueOnGameThread());
+						}
+						else if (HLODWarmupState.WarmupCallsUntilReady == 0)
+						{
+							// We expect HLOD to be visible at any moment (likely waiting for server visibility ack)
+							PrepareNaniteRequests(NaniteRequests, SMC, 1);
+						}
+					}
+				});
 
 #if ENABLE_DRAW_DEBUG
-			if (CVarHLODWarmupDebugDraw.GetValueOnAnyThread())
-			{
-				DrawDebugBox(HLODObject->GetHLODLevel()->GetWorld(), BoundsOrigin, BoundsExtent, HLODWarmupState.WarmupCallsUntilReady > 0 ? FColor::Yellow : FColor::Green, /*bPersistentLine*/ false, /*Lifetime*/ 0.5f);
-			}
+				if (CVarHLODWarmupDebugDraw.GetValueOnAnyThread())
+				{
+					DrawDebugBox(HLODActor->GetWorld(), BoundsOrigin, BoundsExtent, FColor::Yellow, /*bPersistentLine*/ false, /*Lifetime*/ 1.0f);
+				}
 #endif
+			}
+		}
+
+		if (!HLODActor)
+		{
+			// HLOD actor has been unloaded, stop tracking it's warmup state
+			HLODActorWarmupStateIt.RemoveCurrent();
 		}
 	}
 

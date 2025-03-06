@@ -6,10 +6,9 @@
 #include "Containers/Map.h"
 #include "UObject/ObjectKey.h"
 #include "Containers/Ticker.h"
-#include "Templates/Function.h"
 #include "HLODRuntimeSubsystem.generated.h"
 
-class IWorldPartitionHLODObject;
+
 class AWorldPartitionHLOD;
 class FSceneViewFamily;
 class FHLODResourcesResidencySceneViewExtension;
@@ -18,14 +17,9 @@ class UWorldPartitionRuntimeCell;
 class URuntimeHashExternalStreamingObjectBase;
 class UWorld;
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODObjectRegisteredEvent, IWorldPartitionHLODObject* /* InHLODObject */);
-DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODObjectUnregisteredEvent, IWorldPartitionHLODObject* /* InHLODObject */);
-DECLARE_MULTICAST_DELEGATE_TwoParams(FWorldPartitionHLODForEachHLODObjectInCellEvent, const UWorldPartitionRuntimeCell* /* InCell */, TFunction<void(const IWorldPartitionHLODObject*)> /* InFunc */);
-
-UE_DEPRECATED(5.6, "Use FWorldPartitionHLODObjectRegisteredEvent instead")
 DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODActorRegisteredEvent, AWorldPartitionHLOD* /* InHLODActor */);
-UE_DEPRECATED(5.6, "Use FWorldPartitionHLODObjectUnregisteredEvent instead")
 DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODActorUnregisteredEvent, AWorldPartitionHLOD* /* InHLODActor */);
+
 
 /**
  * UWorldPartitionHLODRuntimeSubsystem
@@ -47,8 +41,8 @@ public:
 	ENGINE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 	//~ End UWorldSubsystem Interface.
 
-	ENGINE_API void RegisterHLODObject(IWorldPartitionHLODObject* InWorldPartitionHLOD);
-	ENGINE_API void UnregisterHLODObject(IWorldPartitionHLODObject* InWorldPartitionHLOD);
+	ENGINE_API void RegisterHLODActor(AWorldPartitionHLOD* InWorldPartitionHLOD);
+	ENGINE_API void UnregisterHLODActor(AWorldPartitionHLOD* InWorldPartitionHLOD);
 
 	ENGINE_API void OnCellShown(const UWorldPartitionRuntimeCell* InCell);
 	ENGINE_API void OnCellHidden(const UWorldPartitionRuntimeCell* InCell);
@@ -56,13 +50,12 @@ public:
 	ENGINE_API bool CanMakeVisible(const UWorldPartitionRuntimeCell* InCell);
 	ENGINE_API bool CanMakeInvisible(const UWorldPartitionRuntimeCell* InCell);
 
-	ENGINE_API FWorldPartitionHLODForEachHLODObjectInCellEvent& GetForEachHLODObjectInCellEvent();
+	ENGINE_API const TArray<AWorldPartitionHLOD*>& GetHLODActorsForCell(const UWorldPartitionRuntimeCell* InCell) const;
 
 	static ENGINE_API bool IsHLODEnabled();
 
-	ENGINE_API const TArray<IWorldPartitionHLODObject*>& GetHLODObjectsForCell(const UWorldPartitionRuntimeCell* InCell) const;
-	FWorldPartitionHLODObjectRegisteredEvent& OnHLODObjectRegisteredEvent() { return HLODObjectRegisteredEvent; }
-	FWorldPartitionHLODObjectUnregisteredEvent& OnHLODObjectUnregisteredEvent() { return HLODObjectUnregisteredEvent; }
+	FWorldPartitionHLODActorRegisteredEvent& OnHLODActorRegisteredEvent() { return HLODActorRegisteredEvent; }
+	FWorldPartitionHLODActorUnregisteredEvent& OnHLODActorUnregisteredEvent() { return HLODActorUnregisteredEvent; }
 
 	ENGINE_API void OnExternalStreamingObjectInjected(URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject);
 	ENGINE_API void OnExternalStreamingObjectRemoved(URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject);
@@ -70,32 +63,8 @@ public:
 	ENGINE_API void OnCVarsChanged();
 
 #if !UE_BUILD_SHIPPING
-	uint32 GetNumOutdatedHLODObjects() const { return OutdatedHLODObjects.Num(); }
+	uint32 GetNumOutdatedHLODActors() const { return OutdatedHLODActors.Num(); }
 #endif
-
-	UE_DEPRECATED(5.6, "Use RegisterHLODObject instead")
-	ENGINE_API void RegisterHLODActor(AWorldPartitionHLOD* InWorldPartitionHLOD) {}
-	UE_DEPRECATED(5.6, "Use UnregisterHLODObject instead")
-	ENGINE_API void UnregisterHLODActor(AWorldPartitionHLOD* InWorldPartitionHLOD) {}
-
-	UE_DEPRECATED(5.6, "Use GetHLODObjectsForCell instead")
-	ENGINE_API const TArray<AWorldPartitionHLOD*>& GetHLODActorsForCell(const UWorldPartitionRuntimeCell* InCell) const
-	{
-		static TArray<AWorldPartitionHLOD*> Empty;
-		return Empty;
-	}
-
-#if !UE_BUILD_SHIPPING
-	UE_DEPRECATED(5.6, "Use GetNumOutdatedHLODObjects instead")
-	uint32 GetNumOutdatedHLODActors() const { return 0; }
-#endif
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use OnHLODObjectRegisteredEvent instead")
-	FWorldPartitionHLODActorRegisteredEvent& OnHLODActorRegisteredEvent() { return HLODActorRegisteredEvent; }
-	UE_DEPRECATED(5.6, "Use OnHLODObjectUnregisteredEvent instead")
-	FWorldPartitionHLODActorUnregisteredEvent& OnHLODActorUnregisteredEvent() {	return HLODActorUnregisteredEvent; }
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 	UE_DEPRECATED(5.5, "Use UWorldPartitionHLODEditorSubsystem::WriteHLODStatsCSV()")
@@ -106,12 +75,10 @@ public:
 	ENGINE_API void SetHLODAlwaysLoadedCullDistance(int32 InCullDistance) {}
 	
 private:
-	FWorldPartitionHLODForEachHLODObjectInCellEvent ForEachHLODObjectInCellEvent;
-
 	struct FCellData
 	{
 		bool bIsCellVisible = false;
-		TArray<IWorldPartitionHLODObject*> LoadedHLODs;	// HLOD representation of the cell itself
+		TArray<AWorldPartitionHLOD*> LoadedHLODs;
 	};
 
 	struct FWorldPartitionHLODRuntimeData
@@ -122,7 +89,7 @@ private:
 	TMap<TObjectPtr<UWorldPartition>, FWorldPartitionHLODRuntimeData> WorldPartitionsHLODRuntimeData;
 	ENGINE_API const FCellData* GetCellData(const UWorldPartitionRuntimeCell* InCell) const;
 	ENGINE_API FCellData* GetCellData(const UWorldPartitionRuntimeCell* InCell);
-	ENGINE_API FCellData* GetCellData(IWorldPartitionHLODObject* InWorldPartitionHLOD);
+	ENGINE_API FCellData* GetCellData(AWorldPartitionHLOD* InWorldPartitionHLOD);
 
 	struct FWorldPartitionHLODWarmupState
 	{
@@ -131,11 +98,11 @@ private:
 		FBox WarmupBounds;
 	};
 
-	typedef TMap<const IWorldPartitionHLODObject*, FWorldPartitionHLODWarmupState> FHLODWarmupStateMap;
-	FHLODWarmupStateMap HLODObjectsToWarmup;
+	typedef TMap<FObjectKey, FWorldPartitionHLODWarmupState> FHLODWarmupStateMap;
+	FHLODWarmupStateMap HLODActorsToWarmup;
 
 	ENGINE_API void OnBeginRenderViews(const FSceneViewFamily& InViewFamily);
-	ENGINE_API bool PrepareToWarmup(const UWorldPartitionRuntimeCell* InCell, const IWorldPartitionHLODObject* InHLODObject);
+	ENGINE_API bool PrepareToWarmup(const UWorldPartitionRuntimeCell* InCell, AWorldPartitionHLOD* InHLODActor);
 	ENGINE_API bool ShouldPerformWarmup() const;
 	ENGINE_API bool ShouldPerformWarmupForCell(const UWorldPartitionRuntimeCell* InCell) const;
 	bool bCachedShouldPerformWarmup;
@@ -151,15 +118,11 @@ private:
 	ENGINE_API void OnWorldPartitionInitialized(UWorldPartition* InWorldPartition);
 	ENGINE_API void OnWorldPartitionUninitialized(UWorldPartition* InWorldPartition);
 
-	FWorldPartitionHLODObjectRegisteredEvent	HLODObjectRegisteredEvent;
-	FWorldPartitionHLODObjectUnregisteredEvent	HLODObjectUnregisteredEvent;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FWorldPartitionHLODActorRegisteredEvent		HLODActorRegisteredEvent;
 	FWorldPartitionHLODActorUnregisteredEvent	HLODActorUnregisteredEvent;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if !UE_BUILD_SHIPPING
-	TSet<IWorldPartitionHLODObject*> OutdatedHLODObjects;
+	TSet<AWorldPartitionHLOD*> OutdatedHLODActors;
 #endif
 };
+

@@ -33,22 +33,18 @@ namespace
 
 		if (RuntimeCell)
 		{
-			for (IWorldPartitionHLODObject* HLODObject : InActor->GetWorld()->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>()->GetHLODObjectsForCell(RuntimeCell))
+			for (AWorldPartitionHLOD* HLODActor : InActor->GetWorld()->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>()->GetHLODActorsForCell(RuntimeCell))
 			{
-				// This is the only use of IWorldPartitionHLODObject::GetUObject() for now... Once we solve destruction for FastGeo HLODs, we will be able to remove it.
-				if (AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(HLODObject->GetUObject()))
+				for (UActorComponent* ActorComponent : HLODActor->GetComponents())
 				{
-					for (UActorComponent* ActorComponent : HLODActor->GetComponents())
+					if (UWorldPartitionDestructibleHLODComponent* DestructibleHLODComponent = Cast<UWorldPartitionDestructibleHLODComponent>(ActorComponent))
 					{
-						if (UWorldPartitionDestructibleHLODComponent* DestructibleHLODComponent = Cast<UWorldPartitionDestructibleHLODComponent>(ActorComponent))
+						int32 ActorIdx = DestructibleHLODComponent->GetDestructibleActors().IndexOfByKey(ActorFName);
+						if (ActorIdx != INDEX_NONE)
 						{
-							int32 ActorIdx = DestructibleHLODComponent->GetDestructibleActors().IndexOfByKey(ActorFName);
-							if (ActorIdx != INDEX_NONE)
-							{
-								HLODDestructionTag.ActorIndex = ActorIdx;
-								HLODDestructionTag.HLODDestructionComponent = DestructibleHLODComponent;
-								break;
-							}
+							HLODDestructionTag.ActorIndex = ActorIdx;
+							HLODDestructionTag.HLODDestructionComponent = DestructibleHLODComponent;
+							break;
 						}
 					}
 				}
