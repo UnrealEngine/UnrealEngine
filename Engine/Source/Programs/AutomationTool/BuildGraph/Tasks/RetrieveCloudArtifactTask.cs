@@ -340,7 +340,7 @@ namespace AutomationTool.Tasks
 
 			CbObject queryObject = queryWriter.ToObject();
 			DirectoryReference outputDir = ResolveDirectory(_parameters.OutputDir);
-			string bucketId = $"{project}.{type}.{streamId}.{platform}";
+			string bucketId = $"{CreateCloudArtifactTask.SanitizeBucketValue(project)}.{CreateCloudArtifactTask.SanitizeBucketValue(type.ToString())}.{CreateCloudArtifactTask.SanitizeBucketValue(streamId.ToString())}.{CreateCloudArtifactTask.SanitizeBucketValue(platform)}";
 			using HttpClient httpClient = BuildHttpClient(host, ns, bucketId, accessToken);
 
 			List<CbObjectId> artifactIds = await SearchArtifactsAsync(httpClient, queryObject);

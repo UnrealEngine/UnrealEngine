@@ -104,7 +104,7 @@ namespace AutomationTool.Tasks
 		public string Files { get; set; } = null!;
 
 		/// <summary>
-		/// Other metadata for the artifact, separated by semicolons.
+		/// Other metadata for the artifact, separated by semicolons. Use key=value for each field.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string? Metadata { get; set; }
@@ -174,28 +174,23 @@ namespace AutomationTool.Tasks
 			List<string> metadataParam = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
 			Dictionary<string, object> metadata = new Dictionary<string, object>();
-			string project = _parameters.Project.GetFileNameWithoutExtension();
-			string platform = _parameters.Platform;
-
+			string project = SanitizeBucketValue(_parameters.Project.GetFileNameWithoutExtension());
+			string platform = SanitizeBucketValue(_parameters.Platform);
 			ProjectProperties properties = ProjectUtils.GetProjectProperties(_parameters.Project);
 			ConfigHierarchy config = properties.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
 			bool foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out CloudConfiguration cloudConfig);
 
 			foreach (string line in metadataParam)
 			{
-				string[] s = line.Split(":");
-				if (s.Length > 1 && !String.IsNullOrEmpty(s[0]))
+				int sep = line.IndexOf('=', StringComparison.OrdinalIgnoreCase);
+				if (sep != -1)
 				{
-					metadata.Add(s[0], s[1]);
+					string k = line[..sep];
+					string v = line[(sep + 1)..];
+					metadata.Add(k, v);
 					continue;
 				}
-				s = line.Split("=");
-				if (s.Length > 1 && !String.IsNullOrEmpty(s[0]))
-				{
-					metadata.Add(s[0], s[1]);
-					continue;
-				}
-				Logger.LogWarning("Unable to convert metadata line: \'{Line}\' to key-value. Please use : or = to separate key and value. Ignoring.", line);
+				Logger.LogWarning("Unable to convert metadata line: \'{Line}\' to key-value. Please use = to separate key and value. Ignoring.", line);
 			}
 
 			metadata.Add("type", type);
@@ -218,26 +213,27 @@ namespace AutomationTool.Tasks
 			}
 
 			// Figure out the current change and stream id
-			StreamId streamId;
+			StreamId streamIdTyped;
 			if (!String.IsNullOrEmpty(_parameters.StreamId))
 			{
-				streamId = new StreamId(_parameters.StreamId);
+				streamIdTyped = new StreamId(_parameters.StreamId);
 			}
 			else
 			{
 				string? streamIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_STREAMID");
 				if (!String.IsNullOrEmpty(streamIdEnvVar))
 				{
-					streamId = new StreamId(streamIdEnvVar);
+					streamIdTyped = new StreamId(streamIdEnvVar);
 				}
 				else
 				{
 					throw new AutomationException("Missing UE_HORDE_STREAMID environment variable; unable to determine current stream.");
 				}
 			}
+			string streamId = SanitizeBucketValue(streamIdTyped.ToString());
 			metadata.Add("stream", streamId);
 			
-			string baselineBranch = _parameters.BaselineBranch;
+			string baselineBranch =_parameters.BaselineBranch;
 			if (foundConfig && String.IsNullOrEmpty(baselineBranch))
 			{
 				// no explicit baseline branch set and we have found a storage server config, using that value
@@ -248,6 +244,8 @@ namespace AutomationTool.Tasks
 				Logger.LogWarning("No baseline branch set, falling back to current stream as baseline. This will generate in-optimal de-dup for branches, make sure to set this to your mainline by specifying the property or setting this in your StorageServer section in your engine ini");
 				baselineBranch = streamId.ToString();
 			}
+
+			baselineBranch = SanitizeBucketValue(baselineBranch);
 
 			CommitId commitId;
 			if (!String.IsNullOrEmpty(_parameters.Commit))
@@ -397,8 +395,6 @@ namespace AutomationTool.Tasks
 					Platform = platform
 				}, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(_parameters.HttpVersion, "http2-only", StringComparison.OrdinalIgnoreCase), forceClean: _parameters.Force);
 
-				BuildUploader.ValidatePart(host, ns, bucketId, buildId, partId, accessToken, assumeHttp2: String.Equals(_parameters.HttpVersion, "http2-only", StringComparison.OrdinalIgnoreCase));
-
 				return;
 			}
 
@@ -495,6 +491,12 @@ namespace AutomationTool.Tasks
 
 			double uploadTimeSecs = timer.Elapsed.TotalSeconds;
 			Logger.LogInformation("Uploaded artifact {ArtifactId} in {Time:n1}s ({Rate:n1}mb/s, {RateMbps:n1}mbps)", buildId, timer.Elapsed.TotalSeconds, totalSizeUploaded / (uploadTimeSecs * 1024.0 * 1024.0), (totalSizeUploaded * 8.0) / (uploadTimeSecs * 1024.0 * 1024.0));
+		}
+
+		internal static string SanitizeBucketValue(string s)
+		{
+			// . have special meaning in the bucket names, its used as a separator between components, as such component can not themselves contain .
+			return s.Replace(".", "-", StringComparison.OrdinalIgnoreCase);
 		}
 
 		static HttpClient BuildHttpClient(string host, string ns, string bucketId, CbObjectId buildId, string accessToken)
@@ -793,7 +795,7 @@ namespace AutomationTool.Tasks
 				string metadataString = File.ReadAllText(metadataJsonPath);
 				string http2Options = assumeHttp2 ? "--assume-http2" : "";
 				// pass the access token via environment variable to avoid showing it on the cli
-				string cmdline = $"builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} --build-part-name {partName} --build-part-id {partId} --metadata-path {metadataJsonPath} --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} {http2Options} --clean={forceClean} --verbose {baseDir}";
+				string cmdline = $"builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} --build-part-name {partName} --build-part-id {partId} --metadata-path {metadataJsonPath} --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} {http2Options} --clean={forceClean} --verify --verbose {baseDir}";
 				Log.Logger.LogInformation("Using metadata '{Metadata}'", metadataString);
 				CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName,cmdline , Options: CommandUtils.ERunOptions.Default, EnvVars: new Dictionary<string, string> {{"UE-CloudDataCacheAccessToken", accessToken}});
 			}
@@ -801,15 +803,6 @@ namespace AutomationTool.Tasks
 			{
 				File.Delete(metadataJsonPath);
 			}
-		}
-
-		public static void ValidatePart(string host, string namespaceId, string bucketId, CbObjectId buildId, CbObjectId partId, string accessToken, bool assumeHttp2)
-		{
-			FileInfo zenExe = new FileInfo("Engine/Binaries/Win64/zen.exe");
-			string http2Options = assumeHttp2 ? "--assume-http2" : "";
-			// pass the access token via environment variable to avoid showing it on the cli
-			string cmdline = $"builds validate-part --url {host} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} --build-part-id {partId} --access-token-env UE-CloudDataCacheAccessToken --plain-progress {http2Options} --verbose";
-			CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName,cmdline , Options: CommandUtils.ERunOptions.Default, EnvVars: new Dictionary<string, string> {{"UE-CloudDataCacheAccessToken", accessToken}});
 		}
 	}
 	namespace CloudDDC
