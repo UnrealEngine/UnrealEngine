@@ -258,6 +258,11 @@ FString FFabBrowser::GetUrl()
 	}
 }
 
+const ISlateStyle& FFabBrowser::GetStyleSet()
+{
+	return *(SlateStyleSet.Get());
+}
+
 TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 {
 	LogEvent(

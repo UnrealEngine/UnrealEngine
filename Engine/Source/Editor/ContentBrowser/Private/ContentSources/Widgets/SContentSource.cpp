@@ -29,7 +29,19 @@ namespace UE::Editor::ContentBrowser
 
 	void SContentSource::SetContentSource(const TSharedPtr<IContentSource>& InContentSource)
 	{
+		// Let the old content source know it is being disabled
+		if (ContentSource)
+		{
+			ContentSource->OnContentSourceDisabled();
+		}
+		
 		ContentSource = InContentSource;
+
+		// Let the new Content Source know it has been enabled
+		if (ContentSource)
+		{
+			ContentSource->OnContentSourceEnabled();
+		}
 
 		ChildSlot
 		[

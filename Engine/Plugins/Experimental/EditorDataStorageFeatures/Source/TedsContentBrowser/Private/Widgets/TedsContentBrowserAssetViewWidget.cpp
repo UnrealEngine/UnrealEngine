@@ -8,6 +8,7 @@
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Widgets/STedsTableViewer.h"
+#include "Widgets/STedsTileViewer.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowserAssetViewWidget"
 
@@ -34,13 +35,35 @@ public:
 		RowView = MakeShared<QueryStack::FRowViewNode>(FRowHandleArrayView(Rows.GetData(), Rows.Num(),
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 
-		ChildSlot
-		[
-			SNew(UE::Editor::DataStorage::STedsTableViewer)
+		TSharedPtr<SWidget> ChildWidget;
+
+		switch (Arguments._InitParams.TableViewMode)
+		{
+		case ETableViewMode::Type::List:
+			ChildWidget = SNew(UE::Editor::DataStorage::STedsTableViewer)
 					.QueryStack(RowView)
 					.CellWidgetPurposes(Arguments._InitParams.WidgetPurposes)
 					.Columns(Arguments._InitParams.Columns)
-					.ListSelectionMode(ESelectionMode::Multi)
+					.ListSelectionMode(ESelectionMode::Multi);
+			break;
+		case ETableViewMode::Type::Tile:
+			ChildWidget = SNew(UE::Editor::DataStorage::STedsTileViewer)
+					.QueryStack(RowView)
+					// The Tile View only accepts one widget purposes intentionally, all other table viewers will do the same with the updated
+					// purposes system so all TArray args will be removed
+					.WidgetPurpose(Arguments._InitParams.WidgetPurposes[0])
+					.Columns(Arguments._InitParams.Columns)
+					.SelectionMode(ESelectionMode::Multi);
+			break;
+		case ETableViewMode::Type::Tree:
+
+		default:
+			ChildWidget = SNullWidget::NullWidget;
+		}
+
+		ChildSlot
+		[
+			ChildWidget.ToSharedRef()
 		];
 	}
 

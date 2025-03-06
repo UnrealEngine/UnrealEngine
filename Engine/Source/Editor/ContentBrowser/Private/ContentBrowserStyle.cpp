@@ -396,9 +396,11 @@ namespace UE::ContentBrowser::Private
 			
 			ContentBrowserSourceBarStyle.SetIconSize(DefaultIconSize);
 			ContentBrowserSourceBarStyle.SetUniformBlockWidth(DefaultButtonSize);
-			ContentBrowserSourceBarStyle.SetButtonPadding(FMargin(2.0f));
-			ContentBrowserSourceBarStyle.ButtonStyle.SetNormalPadding(FMargin(0));
-			ContentBrowserSourceBarStyle.ButtonStyle.SetPressedPadding(FMargin(0));
+			ContentBrowserSourceBarStyle.SetUniformBlockHeight(DefaultButtonSize);
+			ContentBrowserSourceBarStyle.SetButtonPadding(FMargin(0.0f, 2.0f));
+			ContentBrowserSourceBarStyle.ButtonStyle.SetNormalPadding(FMargin(0.0f));
+			ContentBrowserSourceBarStyle.ButtonStyle.SetPressedPadding(FMargin(0.0f));
+			ContentBrowserSourceBarStyle.SetBackgroundPadding(FMargin(4.0f));
 			
 			Set("ContentBrowser.SourceBar", ContentBrowserSourceBarStyle);
 			Set("ContentBrowser.Sources.PanelIcon.Opened", new CORE_IMAGE_BRUSH_SVG("Starship/Common/SidePanelLeft", DefaultIconSize));

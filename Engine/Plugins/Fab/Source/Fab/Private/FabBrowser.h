@@ -67,4 +67,5 @@ public:
 	static void ShowSettings();
 	static void OpenURL(const FString& InURL = GetUrl());
 	static FString GetUrl();
+	static const ISlateStyle& GetStyleSet();
 };

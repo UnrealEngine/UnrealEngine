@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Elements/Common/TypedElementQueryDescription.h"
+#include "Framework/Views/ITypedTableView.h"
 #include "Internationalization/Text.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/NameTypes.h"
@@ -22,6 +23,9 @@ namespace UE::Editor::ContentBrowser
 
 		// The widget purposes used by the table viewer to display the widgets in the cells
 		TArray<FName> WidgetPurposes;
+
+		// The table view type to use, currently only supports list and tile
+		ETableViewMode::Type TableViewMode = ETableViewMode::Type::List;
 	};
 
 	/*
@@ -50,5 +54,11 @@ namespace UE::Editor::ContentBrowser
 
 		// Get the init params used by the TEDS Table Viewer when this content source is active
 		virtual void GetAssetViewInitParams(FTableViewerInitParams& OutInitParams) = 0;
+
+		// Called when this content source is switched in
+		virtual void OnContentSourceEnabled() {}
+
+		// Called when this content source is swapped out
+		virtual void OnContentSourceDisabled() {}
 	};
 }
