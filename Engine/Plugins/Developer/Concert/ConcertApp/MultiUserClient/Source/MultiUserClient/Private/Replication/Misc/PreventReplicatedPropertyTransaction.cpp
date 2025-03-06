@@ -15,7 +15,7 @@ namespace UE::MultiUserClient::Replication
 {
 	TAutoConsoleVariable<bool> CVarAllowTransactionsOnReplicatedProperties(
 		TEXT("MultiUser.AllowTransactionsOnReplicatedProperties"),
-		true,
+		false,
 		TEXT("Whether to stop disallowing transactions on replicated properties."),
 		ECVF_Default
 		);
