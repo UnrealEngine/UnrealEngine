@@ -115,11 +115,8 @@ namespace Chaos
 		constexpr bool bWakeUp = false;
 		Evolution.SetParticleTransform(InParticleHandle, InParticleState.ParticlePositionRotation.MX, InParticleState.ParticlePositionRotation.MR, bIsTeleport, bWakeUp);
 
-		if (InParticleState.Type == EChaosVDParticleType::Static)
-		{
-			const FVec3 BoundsExpansion = FVec3(0);
-			InParticleHandle->UpdateWorldSpaceState(InParticleHandle->GetTransformXR(), BoundsExpansion);
-		}
+		const FVec3 BoundsExpansion = FVec3(0);
+		InParticleHandle->UpdateWorldSpaceState(InParticleHandle->GetTransformXR(), BoundsExpansion);
 
 		Evolution.SetParticleVelocities(InParticleHandle, InParticleState.ParticleVelocities.MV, InParticleState.ParticleVelocities.MW);
 
