@@ -809,7 +809,7 @@ namespace EpicGames.Horde.Compute
 				}
 				catch (TimeoutException ex)
 				{
-					_logger.LogWarning(ex, "Send task did not terminate gracefully in {Timeout} ms. Tearing down socket buffers...", timeout.TotalMilliseconds);
+					_logger.LogInformation(ex, "Send task did not terminate gracefully in {Timeout} ms. Tearing down socket buffers...", timeout.TotalMilliseconds);
 				}
 				catch (Exception ex)
 				{
