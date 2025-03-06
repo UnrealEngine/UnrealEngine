@@ -17,7 +17,7 @@ static FName NAME_PCD3D_SM6(TEXT("PCD3D_SM6"));
 static FName NAME_PCD3D_SM5(TEXT("PCD3D_SM5"));
 static FName NAME_PCD3D_ES3_1(TEXT("PCD3D_ES31"));
 
-static const FGuid UE_SHADER_PCD3D_SHARED_VER = FGuid("B0250A32-89C0-4F5D-9E5A-6DE6E2041829");
+static const FGuid UE_SHADER_PCD3D_SHARED_VER = FGuid("9D405D9B-44C0-4747-8E88-1EDB7413F5C3");
 static const FGuid UE_SHADER_PCD3D_SM6_VER    = FGuid("FC317769-CFF7-4007-A045-C1D4CD315BD4");
 static const FGuid UE_SHADER_PCD3D_SM5_VER    = FGuid("5B377D13-C70F-40C5-80C5-C9B228783469");
 static const FGuid UE_SHADER_PCD3D_ES3_1_VER  = FGuid("952939D9-1156-4347-97E9-9FFEA1A9FE14");
@@ -27,8 +27,9 @@ class FShaderFormatD3D : public UE::ShaderCompilerCommon::FBaseShaderFormat
 	uint32 DxcVersionHash = 0;
 
 #if WITH_ENGINE
-	// TODO: Support for D3D_SM5 and D3D_ES31
 	mutable FShaderSymbolExport ShaderSymbolExportSM6{ NAME_PCD3D_SM6 };
+	mutable FShaderSymbolExport ShaderSymbolExportSM5{ NAME_PCD3D_SM5 };
+	mutable FShaderSymbolExport ShaderSymbolExportES31{ NAME_PCD3D_ES3_1 };
 #endif
 
 public:
@@ -172,14 +173,31 @@ public:
 	{
 		if (Format == NAME_PCD3D_SM6)
 		{
-			ShaderSymbolExportSM6.NotifyShaderCompiled<FD3DSM6ShaderDebugData>(SymbolData, DebugInfo);
+			ShaderSymbolExportSM6.NotifyShaderCompiled<FD3DShaderDebugData>(SymbolData, DebugInfo);
+		}
+		else if (Format == NAME_PCD3D_SM5)
+		{
+			ShaderSymbolExportSM5.NotifyShaderCompiled<FD3DShaderDebugData>(SymbolData, DebugInfo);
+		}
+		else if (Format == NAME_PCD3D_ES3_1)
+		{
+			ShaderSymbolExportES31.NotifyShaderCompiled<FD3DShaderDebugData>(SymbolData, DebugInfo);
 		}
 	}
+
 	virtual void NotifyShaderCompilersShutdown(FName Format) const override
 	{
 		if (Format == NAME_PCD3D_SM6)
 		{
 			ShaderSymbolExportSM6.NotifyShaderCompilersShutdown();
+		}
+		else if (Format == NAME_PCD3D_SM5)
+		{
+			ShaderSymbolExportSM5.NotifyShaderCompilersShutdown();
+		}
+		else if (Format == NAME_PCD3D_ES3_1)
+		{
+			ShaderSymbolExportES31.NotifyShaderCompilersShutdown();
 		}
 	}
 #endif

@@ -234,6 +234,17 @@ static FString D3D11CreateShaderCompileCommandLine(
 		FXCCommandline += FString(TEXT(" /WX"));
 	}
 
+	if (CompileFlags & D3DCOMPILE_DEBUG_NAME_FOR_BINARY)
+	{
+		CompileFlags &= ~D3DCOMPILE_DEBUG_NAME_FOR_BINARY;
+		FXCCommandline += FString(TEXT(" /Zsb"));
+	}
+	else if (CompileFlags & D3DCOMPILE_DEBUG_NAME_FOR_SOURCE)
+	{
+		CompileFlags &= ~D3DCOMPILE_DEBUG_NAME_FOR_SOURCE;
+		FXCCommandline += FString(TEXT(" /Zss"));
+	}
+
 	switch (CompileFlags & SHADER_OPTIMIZATION_LEVEL_MASK)
 	{
 		case D3DCOMPILE_OPTIMIZATION_LEVEL2:
@@ -346,6 +357,18 @@ typedef HRESULT(WINAPI *pD3DStripShader)
 	 __in UINT       uStripFlags,
 	__out ID3DBlob** ppStrippedBlob);
 
+typedef HRESULT(WINAPI *pD3DGetBlobPart)
+	(__in_bcount(SrcDataSize) LPCVOID pSrcData,
+	 __in SIZE_T SrcDataSize,
+	 __in D3D_BLOB_PART Part,
+	 __in UINT Flags,
+	 __out ID3DBlob** ppPart);
+
+typedef HRESULT(WINAPI* pD3DGetDebugInfo)
+	(__in_bcount(SrcDataSize) LPCVOID pSrcData,
+	 __in SIZE_T SrcDataSize,
+	 __out ID3DBlob** ppPart);
+
 #define DEFINE_GUID_FOR_CURRENT_COMPILER(name, l, w1, w2, b1, b2, b3, b4, b5, b6, b7, b8) \
 	static const GUID name = { l, w1, w2, { b1, b2,  b3,  b4,  b5,  b6,  b7,  b8 } }
 
@@ -363,6 +386,8 @@ public:
 	static pD3DReflect GetReflect() { return Instance().Reflect; }
 	static pD3DDisassemble GetDisassemble() { return Instance().Disassemble; }
 	static pD3DStripShader GetStripShader() { return Instance().StripShader; }
+	static pD3DGetBlobPart GetGetBlobPart() { return Instance().GetBlobPart; }
+	static pD3DGetDebugInfo GetGetDebugInfo() { return Instance().GetDebugInfo; }
 
 private:
 	FxcCompilerFunctions()
@@ -377,6 +402,8 @@ private:
 		Reflect = (pD3DReflect)(void*)GetProcAddress(CompilerDLL, "D3DReflect");
 		Disassemble = (pD3DDisassemble)(void*)GetProcAddress(CompilerDLL, "D3DDisassemble");
 		StripShader = (pD3DStripShader)(void*)GetProcAddress(CompilerDLL, "D3DStripShader");
+		GetBlobPart = (pD3DGetBlobPart)(void*)GetProcAddress(CompilerDLL, "D3DGetBlobPart");
+		GetDebugInfo = (pD3DGetDebugInfo)(void*)GetProcAddress(CompilerDLL, "D3DGetDebugInfo");
 	}
 
 	static FxcCompilerFunctions& Instance()
@@ -390,6 +417,8 @@ private:
 	pD3DReflect Reflect = nullptr;
 	pD3DDisassemble Disassemble = nullptr;
 	pD3DStripShader StripShader = nullptr;
+	pD3DGetBlobPart GetBlobPart = nullptr;
+	pD3DGetDebugInfo GetDebugInfo = nullptr;
 };
 
 static int D3DExceptionFilter(bool bCatchException)
@@ -758,6 +787,8 @@ static bool CompileAndProcessD3DShaderFXCExt(
 	pD3DReflect D3DReflectFunc = FxcCompilerFunctions::GetReflect();
 	pD3DDisassemble D3DDisassembleFunc = FxcCompilerFunctions::GetDisassemble();
 	pD3DStripShader D3DStripShaderFunc = FxcCompilerFunctions::GetStripShader();
+	pD3DGetBlobPart D3DGetBlobPartFunc = FxcCompilerFunctions::GetGetBlobPart();
+	pD3DGetDebugInfo D3DGetDebugInfoFunc = FxcCompilerFunctions::GetGetDebugInfo();
 
 	TRefCountPtr<ID3DBlob> Errors;
 
@@ -1181,12 +1212,64 @@ static bool CompileAndProcessD3DShaderFXCExt(
 			}
 
 			TRefCountPtr<ID3DBlob> CompressedData;
-
-			if (Input.Environment.CompilerFlags.Contains(CFLAG_GenerateSymbols))
+			TRefCountPtr<ID3DBlob> DebugDataBlob;
+			TRefCountPtr<ID3DBlob> DebugNameBlob;
+			
+			bool bGenerateSymbolsInfo = Input.Environment.CompilerFlags.Contains(CFLAG_GenerateSymbolsInfo);
+			bool bGenerateSymbols = Input.Environment.CompilerFlags.Contains(CFLAG_GenerateSymbols);
+			if ((bGenerateSymbols || bGenerateSymbolsInfo) && D3DGetBlobPartFunc && D3DGetDebugInfoFunc)
 			{
-				CompressedData = Shader;
+				Result = D3DGetBlobPartFunc(Shader->GetBufferPointer(), Shader->GetBufferSize(), D3D_BLOB_DEBUG_NAME, 0u, DebugNameBlob.GetInitReference());
+
+				if (SUCCEEDED(Result))
+				{
+					// copypasta from https://devblogs.microsoft.com/pix/using-automatic-shader-pdb-resolution-in-pix/
+					struct ShaderDebugName
+					{
+						uint16_t Flags;       // Reserved, must be set to zero.
+						uint16_t NameLength;  // Length of the debug name, without null terminator.
+						// Followed by NameLength bytes of the UTF-8-encoded name.
+						// Followed by a null terminator.
+						// Followed by [0-3] zero bytes to align to a 4-byte boundary.
+					};
+
+					const ShaderDebugName* DebugNameData = reinterpret_cast<const ShaderDebugName*>(DebugNameBlob->GetBufferPointer());
+					const char* Name = reinterpret_cast<const char*>(DebugNameData + 1);
+
+					FD3DShaderDebugData DebugData;
+					FD3DShaderDebugData::FFile& PdbFile = DebugData.Files.AddDefaulted_GetRef();
+					PdbFile.Name = Name;
+
+					if (bGenerateSymbols)
+					{
+						Result = D3DGetBlobPartFunc(Shader->GetBufferPointer(), Shader->GetBufferSize(), D3D_BLOB_PDB, 0u, DebugDataBlob.GetInitReference());
+						if (SUCCEEDED(Result) && DebugDataBlob->GetBufferSize() > 0)
+						{
+							PdbFile.Contents = MakeArrayViewFromBlob(DebugDataBlob);
+						}
+						else
+						{
+							FShaderCompilerError NewError;
+							NewError.StrippedErrorMessage = TEXT("Symbol generation was requested, but no PDB blob exists in the compiler output.");
+							Output.Errors.Add(NewError);
+							Result = E_FAIL;
+							Output.bSucceeded = false;
+						}
+					}
+
+					FMemoryWriter Ar(Output.ShaderCode.GetSymbolWriteAccess());
+					Ar << DebugData;
+				}
+				else
+				{
+					FShaderCompilerError NewError;
+					NewError.StrippedErrorMessage = TEXT("Symbol or symbols info generation was requested, but no debug name blob exists in the compiler output.");
+					Output.Errors.Add(NewError);
+					Output.bSucceeded = false;
+				}
 			}
-			else if (D3DStripShaderFunc)
+
+			if (D3DStripShaderFunc)
 			{
 				// Strip shader reflection and debug info
 				D3D_SHADER_DATA ShaderData;
@@ -1259,9 +1342,21 @@ bool CompileAndProcessD3DShaderFXC(
 		// Unpack uniform matrices as row-major to match the CPU layout.
 		| D3DCOMPILE_PACK_MATRIX_ROW_MAJOR;
 
-	if (Input.Environment.CompilerFlags.Contains(CFLAG_GenerateSymbols))
+	bool bGenerateSymbols = Input.Environment.CompilerFlags.Contains(CFLAG_GenerateSymbols);
+	bool bGenerateSymbolsInfo = Input.Environment.CompilerFlags.Contains(CFLAG_GenerateSymbolsInfo);
+
+	if (bGenerateSymbols || bGenerateSymbolsInfo)
 	{
 		CompileFlags |= D3DCOMPILE_DEBUG;
+
+		if (Input.Environment.CompilerFlags.Contains(CFLAG_AllowUniqueSymbols))
+		{
+			CompileFlags |= D3DCOMPILE_DEBUG_NAME_FOR_SOURCE;
+		}
+		else
+		{
+			CompileFlags |= D3DCOMPILE_DEBUG_NAME_FOR_BINARY;
+		}
 	}
 
 	if (Input.Environment.CompilerFlags.Contains(CFLAG_Debug))

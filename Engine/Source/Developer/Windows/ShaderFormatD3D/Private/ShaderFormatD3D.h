@@ -60,31 +60,47 @@ bool CompileAndProcessD3DShaderDXC(
 struct FD3DShaderCompileData;
 bool ValidateResourceCounts(const FD3DShaderCompileData& CompiledData, TArray<FString>& OutFilteredErrors);
 
-struct FD3DSM6ShaderDebugData
+template <typename TBlobType>
+TConstArrayView<uint8> MakeArrayViewFromBlob(const TRefCountPtr<TBlobType> Blob)
 {
-	FString Name;
-	FString DebugInfo;
-	TArray<uint8> Contents;
+	return MakeArrayView<const uint8>(reinterpret_cast<const uint8*>(Blob->GetBufferPointer()), Blob->GetBufferSize());
+}
 
-	inline friend FArchive& operator<<(FArchive& Ar, FD3DSM6ShaderDebugData& DebugData)
+struct FD3DShaderDebugData
+{
+	struct FFile
 	{
-		Ar << DebugData.Name;
-		Ar << DebugData.Contents;
+		FString Name;
+		TArray<uint8> Contents;
+
+		inline friend FArchive& operator<<(FArchive& Ar, FFile& DebugData)
+		{
+			Ar << DebugData.Name;
+			Ar << DebugData.Contents;
+			return Ar;
+		}
+
+		inline FString GetFilename() const
+		{
+			return Name;
+		}
+
+		inline TConstArrayView<uint8> GetContents() const
+		{
+			return TConstArrayView<uint8>(Contents);
+		}
+	};
+
+	TArray<FFile> Files;
+
+	inline friend FArchive& operator<<(FArchive& Ar, FD3DShaderDebugData& DebugData)
+	{
+		Ar << DebugData.Files;
 		return Ar;
 	}
 
-	inline TConstArrayView<uint8> GetContents() const
+	TConstArrayView<FFile> GetAllSymbolData() const
 	{
-		return TConstArrayView<uint8>(Contents);
-	}
-
-	inline FString GetFilename() const
-	{
-		return Name;
-	}
-
-	TConstArrayView<FD3DSM6ShaderDebugData> GetAllSymbolData() const
-	{
-		return TConstArrayView<FD3DSM6ShaderDebugData>(this, 1);
+		return TConstArrayView<FFile>(Files);
 	}
 };
