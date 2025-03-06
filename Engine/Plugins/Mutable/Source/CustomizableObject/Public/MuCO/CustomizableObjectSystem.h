@@ -201,7 +201,7 @@ public:
 };
 
 
-UCLASS(Blueprintable, BlueprintType)
+UCLASS(BlueprintType)
 class CUSTOMIZABLEOBJECT_API UCustomizableObjectSystem : public UObject
 {
 	// Friends
