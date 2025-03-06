@@ -76,13 +76,13 @@ void ScatterMainVS(
 	out nointerpolation float4 BokehCenterScreenAndClipPos : TEXCOORD0,
 	out nointerpolation float4 ColorAndAbsCocRadius0 : TEXCOORD1,
 	out nointerpolation float4 ColorAndAbsCocRadius1 : TEXCOORD2,
-	out nointerpolation float4 ColorAndAbsCocRadius2 : TEXCOORD3,
-	out nointerpolation float4 ColorAndAbsCocRadius3 : TEXCOORD4,
 #if TAYLOR_EXPENDED_COC_INTERSECTION
-	out nointerpolation float4 TaylorExpensionMAD0   : TEXCOORD5,
-	out nointerpolation float4 TaylorExpensionMAD1   : TEXCOORD6,
+	out nointerpolation float4 TaylorExpensionMAD0   : TEXCOORD3,
+	out nointerpolation float4 TaylorExpensionMAD1   : TEXCOORD4,
 #endif
-	out nointerpolation float2x2 PetzvalTransform : TEXCOORD7,
+#if CONFIG_PETZVAL
+	out nointerpolation float2 PetzvalTransformPacked : TEXCOORD5,
+#endif
 	out float4 OutPosition : SV_POSITION)
 {
 	#if SCATTERING_GROUP_PACKING
@@ -144,10 +144,18 @@ void ScatterMainVS(
 	const float2 BokehCenterScreenPos = ScatteringScaling * ScatterDrawList[5 * GlobalSpriteId].xy;
 	const float2 BokehCenterClipPos = (BokehCenterScreenPos * ViewportSize.zw) * 2.0 - 1.0;
 	{
-		ColorAndAbsCocRadius0 = float4(Color[0].rgb, AbsCocRadius[0]);
-		ColorAndAbsCocRadius1 = float4(Color[1].rgb, AbsCocRadius[1]);
-		ColorAndAbsCocRadius2 = float4(Color[2].rgb, AbsCocRadius[2]);
-		ColorAndAbsCocRadius3 = float4(Color[3].rgb, AbsCocRadius[3]);
+		ColorAndAbsCocRadius0 = float4(
+			asfloat(PackFloat2ToUInt(Color[0].r, Color[0].g)), 
+			asfloat(PackFloat2ToUInt(Color[0].b, AbsCocRadius[0])),
+			asfloat(PackFloat2ToUInt(Color[1].r, Color[1].g)), 
+			asfloat(PackFloat2ToUInt(Color[1].b, AbsCocRadius[1]))
+		);
+		ColorAndAbsCocRadius1 = float4(
+			asfloat(PackFloat2ToUInt(Color[2].r, Color[2].g)), 
+			asfloat(PackFloat2ToUInt(Color[2].b, AbsCocRadius[2])),
+			asfloat(PackFloat2ToUInt(Color[3].r, Color[3].g)), 
+			asfloat(PackFloat2ToUInt(Color[3].b, AbsCocRadius[3]))
+		);
 	
 		BokehCenterScreenAndClipPos.xy = BokehCenterScreenPos;
 		BokehCenterScreenAndClipPos.zw = BokehCenterClipPos;
@@ -162,7 +170,14 @@ void ScatterMainVS(
 		#endif
 	}
 
-	PetzvalTransform = CalcPetzvalTransform(BokehCenterClipPos);
+#if CONFIG_PETZVAL
+	float2x2 PetzvalTransform = CalcPetzvalTransform(BokehCenterClipPos);
+	half4 PetzvalTransformHalf = half4(float4(PetzvalTransform));
+	PetzvalTransformPacked = float2(
+		asfloat(PackFloat2ToUInt(PetzvalTransformHalf[0], PetzvalTransformHalf[1])),
+		asfloat(PackFloat2ToUInt(PetzvalTransformHalf[2], PetzvalTransformHalf[3]))
+	);
+#endif
 
 	#if BOKEH_DRAW_METHOD == BOKEH_DRAW_METHOD_TRIANGLE
 		float2 VertexPos = kSpriteVertices[SpriteVertexId];
