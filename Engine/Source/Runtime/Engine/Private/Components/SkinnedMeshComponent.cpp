@@ -3290,7 +3290,7 @@ void USkinnedMeshComponent::UpdateCachedSocketAttachmentFlag()
 	bHasSocketAttachments = false;
 	for (const USceneComponent* AttachedComponent : GetAttachChildren())
 	{
-		if (AttachedComponent->GetAttachSocketName() != NAME_None)
+		if (AttachedComponent && AttachedComponent->GetAttachSocketName() != NAME_None)
 		{
 			bHasSocketAttachments = true;
 			break;
