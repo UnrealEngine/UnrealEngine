@@ -149,10 +149,16 @@ namespace Chaos
 			int32 CurrentIndex = 0;
 			for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
 			{
-				// We will only ever be given constraints from our container (asserts in non-shipping)
-				const int32 ContainerConstraintIndex = IslandConstraint->GetConstraint()->AsUnsafe<FPBDJointConstraintHandle>()->GetConstraintIndex();
+				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
 
-				AddConstraint(ContainerConstraintIndex);
+				// Filter out sleeping constraints in any partially sleeping island
+				if (!Constraint->IsSleeping())
+				{
+					// We will only ever be given constraints from our container (asserts in non-shipping)
+					const int32 ContainerConstraintIndex = Constraint->AsUnsafe<FPBDJointConstraintHandle>()->GetConstraintIndex();
+
+					AddConstraint(ContainerConstraintIndex);
+				}
 			}
 		}
 

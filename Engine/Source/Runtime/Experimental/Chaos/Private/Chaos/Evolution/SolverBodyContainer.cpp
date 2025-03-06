@@ -13,7 +13,11 @@ namespace Chaos
 
 		const FPBDRigidParticleHandle* RigidParticle = Particle->CastToRigidParticle();
 		const FKinematicGeometryParticleHandle* KinematicParticle = Particle->CastToKinematicParticle();
-		if ((RigidParticle != nullptr) && RigidParticle->IsDynamic())
+
+		// NOTE: IsDynamic() is true whether the particle is awake or asleep.
+		// In the solver, we want sleeping particles to behave like kinematics
+		// since they do not experience any positional impulse and position correction.
+		if ((RigidParticle != nullptr) && RigidParticle->IsDynamic() && !RigidParticle->IsSleeping())
 		{
 			// Dynamic particle
 			SolverBody.SetX(RigidParticle->XCom());
@@ -96,7 +100,10 @@ namespace Chaos
 	
 		if (ItemIndex == INDEX_NONE)
 		{
-			if (InParticle->IsDynamic())
+			// NOTE: IsDynamic() is true whether the particle is awake or asleep.
+			// The SolverBodyIndex() for sleeping particles does not seem to be reset at each tick.
+			// As a workaround, we use the same procedure as kinematic particles to make sure it is persistent.
+			if (InParticle->IsDynamic() && !InParticle->IsSleeping())
 			{
 				// First time we have seen this particle, so add it
 				check(!bLocked);
@@ -121,6 +128,7 @@ namespace Chaos
 		}
 	
 		check(ItemIndex != INDEX_NONE);
+		check(ItemIndex < SolverBodies.Num());
 		
 		FSolverBody* SolverBody = &SolverBodies[ItemIndex];
 

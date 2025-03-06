@@ -9,21 +9,27 @@
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Utilities.h"
 #include "Modules/ModuleManager.h"
+#include "HAL/ConsoleManager.h"
 
 namespace ChaosTest
 {
 	using namespace Chaos;
 
+	class GraphEvolutionTests : public ::testing::TestWithParam<bool>
+	{
+	};
+
 	class FGraphEvolutionTest
 	{
 	public:
-		FGraphEvolutionTest(const int32 NumParticles)
+		FGraphEvolutionTest(const int32 NumParticles, const bool bPartialSleeping)
 			: UniqueIndices()
 			, Particles(UniqueIndices)
 			, PhysicalMaterials()
 			, Evolution(Particles, PhysicalMaterials)
 			, Constraints()
 			, TickCount(0)
+			, CVarPartialSleeping()
 		{
 			IslandManager = &Evolution.GetIslandManager();
 
@@ -39,6 +45,11 @@ namespace ChaosTest
 			{
 				Evolution.EnableParticle(ParticleHandle);
 			}
+
+			CVarPartialSleeping = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep"), false);
+			check(CVarPartialSleeping && CVarPartialSleeping->IsVariableBool());
+
+			CVarPartialSleeping->Set(bPartialSleeping);
 		}
 
 		// Connect all the particles in a chain
@@ -101,12 +112,14 @@ namespace ChaosTest
 		Private::FPBDIslandManager* IslandManager;
 
 		int32 TickCount;
+
+		IConsoleVariable* CVarPartialSleeping;
 	};
 
 	// Veryify that the Null Constraint mockup is working as intended. We can create the container and constraints, and they are correctly bound to the evolution
-	GTEST_TEST(GraphEvolutionTests, TestNullConstraint)
+	TEST_P(GraphEvolutionTests, TestNullConstraint)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeChain();
 
 		Test.Advance();
@@ -122,9 +135,9 @@ namespace ChaosTest
 	//		Ak - Bd
 	// =>	{}
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicDynamic_Remove)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicDynamic_Remove)
 	{
-		FGraphEvolutionTest Test(2);
+		FGraphEvolutionTest Test(2, GetParam());
 		Test.MakeChain();
 
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
@@ -158,9 +171,9 @@ namespace ChaosTest
 	// =>	Ak - Bk
 	// =>	{}
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicDynamic_Remove2)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicDynamic_Remove2)
 	{
-		FGraphEvolutionTest Test(2);
+		FGraphEvolutionTest Test(2, GetParam());
 		Test.MakeChain();
 
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
@@ -195,9 +208,9 @@ namespace ChaosTest
 	// This tests a bug where we were not waking a particle if we removed all other particles 
 	// from its island. We now defer island destruction to after sleep handling.
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicDynamic_RemoveKinematic)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicDynamic_RemoveKinematic)
 	{
-		FGraphEvolutionTest Test(2);
+		FGraphEvolutionTest Test(2, GetParam());
 		Test.MakeChain();
 
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
@@ -236,7 +249,7 @@ namespace ChaosTest
 		EXPECT_FALSE(Test.ParticleHandles[0]->IsInConstraintGraph());
 		EXPECT_FALSE(Test.ParticleHandles[1]->IsInConstraintGraph());
 		EXPECT_FALSE(Test.ConstraintHandles[0]->IsInConstraintGraph());
-		
+
 		// B should be awake
 		EXPECT_FALSE(Test.ParticleHandles[1]->IsSleeping());
 	}
@@ -247,9 +260,9 @@ namespace ChaosTest
 	//		Ad - Bd - Cd - Dd 
 	// =>	Ad - Bk   Bk - Cd - Dd
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_ToKinematic)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_ToKinematic)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeChain();
 
 		Test.Advance();
@@ -281,9 +294,9 @@ namespace ChaosTest
 	// =>	Ad   Bd
 	// =>	Ad - Bd
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_Invalidate)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_Invalidate)
 	{
-		FGraphEvolutionTest Test(2);
+		FGraphEvolutionTest Test(2, GetParam());
 		Test.MakeChain();
 
 		Test.Advance();
@@ -311,9 +324,9 @@ namespace ChaosTest
 	}
 
 	// An isolated stationary particle with no gravity should go to sleep
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_ParticleSleep_Isolated)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_ParticleSleep_Isolated)
 	{
-		FGraphEvolutionTest Test(1);
+		FGraphEvolutionTest Test(1, GetParam());
 		Test.Evolution.GetGravityForces().SetAcceleration(FVec3(0), 0);
 
 		// Make all the particles sleep
@@ -326,9 +339,9 @@ namespace ChaosTest
 
 	// Wait for all particles to go to sleep naturally (i.e., as part of the tick and not by explicitly setting the state)
 	// then check that the islands are preserved.
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_ParticleSleep_Natural)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_ParticleSleep_Natural)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeChain();
 
 		Test.Advance();
@@ -351,9 +364,9 @@ namespace ChaosTest
 	// Sleep all particles in the scene and ensure that the island manager puts the island to sleep
 	// but retains all the constraints and particles in the island.
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_ParticleSleep_Manual)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_ParticleSleep_Manual)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeChain();
 
 		Test.Advance();
@@ -385,9 +398,9 @@ namespace ChaosTest
 	//		A-B-C-D 
 	// =>	A-B  C-D
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicKinematic)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicKinematic)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeChain();
 
 		Test.Advance();
@@ -421,9 +434,9 @@ namespace ChaosTest
 	// =>	As - Bk   Ck - Ds
 	// =>	Ad - Bk   Ck - Ds
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicKinematic_Sleeping)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicKinematic_Sleeping)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeChain();
 
 		Test.Advance();
@@ -480,9 +493,9 @@ namespace ChaosTest
 	//  \   |   /	   =>     \   |   /
 	//      Ak		              Ad
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicToDynamic)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicToDynamic)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeFloor();
 
 		Test.Advance();
@@ -507,6 +520,47 @@ namespace ChaosTest
 		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[3]).Num(), 1);
 	}
 
+	// 3 objects sat on the floor asleep. Move the kinematic floor by setting its transform.
+	// This tests what happens when a non-moving kinematic in multiple islands starts moving.
+	// 
+	// (d=dynamic, s=sleeping, k=kinematic, km=kinematic, moving)
+	// Bs   Cs   Ds          Bd   Cd   Dd
+	//  \   |   /	   =>     \   |   /
+	//      Ak		              Akm
+	//
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_MoveKinematicFloor)
+	{
+		FGraphEvolutionTest Test(4, GetParam());
+		Test.MakeFloor();
+
+		Test.AdvanceUntilSleeping();
+
+		// Each particle in its own island (kinematic will be in all 3)
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 3);
+		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[0]).Num(), 3);
+		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[1]).Num(), 1);
+		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[2]).Num(), 1);
+		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[3]).Num(), 1);
+
+		// Teleport a particle by setting its transform explicitly
+		const bool bIsTeleport = true;
+		Test.Evolution.SetParticleKinematicTarget(Test.ParticleHandles[0], FKinematicTarget::MakePositionTarget(FVec3(0, 3, 0), FRotation3()));
+
+		Test.Advance();
+
+		// Each particle in its own island (kinematic will be in all 3)
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 3);
+		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[0]).Num(), 3);
+		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[1]).Num(), 1);
+		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[2]).Num(), 1);
+		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[3]).Num(), 1);
+
+		// All particles awake
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+	}
+
 	// 3 objects sat on the floor asleep. Make the floor dynamic.
 	// This tests what happens when a kinematic in multiple sleeping islands gets converted to a dynamic.
 	// 
@@ -515,9 +569,9 @@ namespace ChaosTest
 	//  \   |   /	   =>     \   |   /
 	//      Ak		              Ad
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicToDynamic_WithSleep1)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicToDynamic_WithSleep1)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeFloor();
 
 		Test.AdvanceUntilSleeping();
@@ -558,9 +612,9 @@ namespace ChaosTest
 	//  \   |   /      =>     \   |   /
 	//      Ak                    As
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicToDynamic_WithSleep2)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicToDynamic_WithSleep2)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeFloor();
 
 		Test.AdvanceUntilSleeping();
@@ -596,14 +650,19 @@ namespace ChaosTest
 	// 3 Objects sat on the floor, 2 asleep and 1 awake. Make the floor dynamic and asleep.
 	// In this case we should get 1 awake island and all particles should wake.
 	// 
-	// (d=dynamic, s=sleeping, k=kinematic)
+	// Island sleeping: (d=dynamic, s=sleeping, k=kinematic)
 	// Bs   Cs   Dd          Bd   Cd   Dd
 	//  \   |   /      =>     \   |   /
 	//      Ak	                  Ad
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicToDynamic_WithSleep3)
+	// Partial island sleeping: (d=dynamic, s=sleeping, k=kinematic)
+	// Bs   Cs   Dd          Bs   Cs   Dd
+	//  \   |   /      =>     \   |   /
+	//      Ak	                  As
+	//
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicToDynamic_WithSleep3)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeFloor();
 
 		Test.AdvanceUntilSleeping();
@@ -629,19 +688,38 @@ namespace ChaosTest
 
 		Test.Advance();
 
-		// All particles in one awake island (D was awake so it would wake the island)
-		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
-		EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
-		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[0]).Num(), 1);
-		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[1]).Num(), 1);
-		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[2]).Num(), 1);
-		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[3]).Num(), 1);
+		if (!Test.CVarPartialSleeping->GetBool()) // island sleeping
+		{
+			// All particles in one awake island (D was awake so it would wake the island)
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[0]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[1]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[2]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[3]).Num(), 1);
 
-		// All particles awake
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[0])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			// All particles awake
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[0])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+		}
+		else // partial island sleeping
+		{
+			// All particles are asleep except for D which remains awake
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[0]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[1]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[2]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[3]).Num(), 1);
+
+			// All particles except for D asleep
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+		}
 	}
 
 	// 3 Objects sat on the floor, 2 asleep and 1 awake. Make the floor dynamic and asleep.
@@ -649,14 +727,19 @@ namespace ChaosTest
 	// be sure we weren't just lucky above (when we make a kinematic into a dynamic we add it to one
 	// of the islands it is in. This is testing that this is ok).
 	// 
-	// (d=dynamic, s=sleeping, k=kinematic)
+	// Island sleeping (d=dynamic, s=sleeping, k=kinematic)
 	// Bd   Cs   Ds          Bd   Cd   Dd
 	//  \   |   /      =>     \   |   /
 	//      Ak	                  Ad
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicToDynamic_WithSleep4)
+	// Partial island sleeping (d=dynamic, s=sleeping, k=kinematic)
+	// Bd   Cs   Ds          Bd   Cs   Ds
+	//  \   |   /      =>     \   |   /
+	//      Ak	                  As
+	//
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicToDynamic_WithSleep4)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeFloor();
 
 		Test.AdvanceUntilSleeping();
@@ -682,19 +765,38 @@ namespace ChaosTest
 
 		Test.Advance();
 
-		// All particles in one awake island (B was awake so it would wake the island, even though A was set to sleeping)
-		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
-		EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
-		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[0]).Num(), 1);
-		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[1]).Num(), 1);
-		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[2]).Num(), 1);
-		EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[3]).Num(), 1);
+		if (!Test.CVarPartialSleeping->GetBool()) // island sleeping
+		{
+			// All particles in one awake island (B was awake so it would wake the island)
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[0]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[1]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[2]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[3]).Num(), 1);
 
-		// All particles awake
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[0])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			// All particles awake
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[0])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+		}
+		else // partial island sleeping
+		{
+			// All particles are asleep except for B which remains awake
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[0]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[1]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[2]).Num(), 1);
+			EXPECT_EQ(Test.IslandManager->FindParticleIslands(Test.ParticleHandles[3]).Num(), 1);
+
+			// All particles except for B asleep
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+		}
 	}
 
 	// Start with an island containing 4 awake particles connected in a chain. Then sleep the island
@@ -703,9 +805,9 @@ namespace ChaosTest
 	//		(d=dynamic, s=sleeping, k=kinematic)
 	//		Ad - Bd - Cd - Dd  =>	As - Bs - Cs - Ds
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_SleepIsland)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepIsland)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeChain();
 
 		Test.Advance();
@@ -753,7 +855,7 @@ namespace ChaosTest
 	// explicitly put to sleep. However that bug was a result of how collision constraints are 
 	// destroyed (i.e., when they are not updated this tick) and the NullConstraints don't have that same 
 	// behaviour. We need a unit testing constraint that can reproduce that behaviour. 
-	GTEST_TEST(GraphEvolutionTests, DISABLED_TestConstraintGraph_SleepIsland_Collisions)
+	TEST_P(GraphEvolutionTests, DISABLED_TestConstraintGraph_SleepIsland_Collisions)
 	{
 	}
 
@@ -763,9 +865,9 @@ namespace ChaosTest
 	//		(d=dynamic, s=sleeping, k=kinematic)
 	//		Ak - Bs    =>    Ak - Bs
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_SleepingKinematicConstraint)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepingKinematicConstraint)
 	{
-		FGraphEvolutionTest Test(2);
+		FGraphEvolutionTest Test(2, GetParam());
 
 		// Make A kinematic, B sleeping
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
@@ -794,9 +896,9 @@ namespace ChaosTest
 	//		(d=dynamic, s=sleeping, k=kinematic)
 	//		Ak  Bs    =>    Ak - Bs
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_SleepingKinematicConstraint2)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepingKinematicConstraint2)
 	{
-		FGraphEvolutionTest Test(2);
+		FGraphEvolutionTest Test(2, GetParam());
 
 		// Make A kinematic, B sleeping
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
@@ -826,9 +928,9 @@ namespace ChaosTest
 	//		(d=dynamic, s=sleeping, k=kinematic)
 	//		As  Bs    =>    As - Bs
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_SleepingSleepingConstraint)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepingSleepingConstraint)
 	{
-		FGraphEvolutionTest Test(2);
+		FGraphEvolutionTest Test(2, GetParam());
 
 		// Make A and B sleeping
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Sleeping);
@@ -861,9 +963,9 @@ namespace ChaosTest
 	//		Ak - Bs - Cs  =>    Ak - Bs - Cs
 	//		                     ^--------^
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_SleepingKinematicConstraint_SameIsland)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepingKinematicConstraint_SameIsland)
 	{
-		FGraphEvolutionTest Test(3);
+		FGraphEvolutionTest Test(3, GetParam());
 
 		// Chains the particles and make the first one kinematic
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
@@ -898,9 +1000,9 @@ namespace ChaosTest
 	//		(d=dynamic, s=sleeping, k=kinematic)
 	//		As - Bs   Cs - Ds  =>    As - Bs - Cs - Ds
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_SleepingSleepingConstraint_MergeIslands)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepingSleepingConstraint_MergeIslands)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 
 		// Add constraints A-B and C-D
 		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[1] }));
@@ -942,10 +1044,10 @@ namespace ChaosTest
 	// sleep counts to the graph when we add a constraint to them. We could fix this
 	// but probably not worth worrying about
 	//
-	GTEST_TEST(GraphEvolutionTests, DISABLED_TestConstraintGraph_SleepingSleepingConstraint_Timing_Isolated)
+	TEST_P(GraphEvolutionTests, DISABLED_TestConstraintGraph_SleepingSleepingConstraint_Timing_Isolated)
 	{
 		// Count how many frames it takes the simulation to sleep
-		FGraphEvolutionTest SleepTest(2);
+		FGraphEvolutionTest SleepTest(2, GetParam());
 		SleepTest.AdvanceUntilSleeping();
 		const int32 TicksToSleep = SleepTest.TickCount;
 
@@ -953,7 +1055,7 @@ namespace ChaosTest
 		// Verify that adding a constraint on that tick leaves the scene as expected
 		for (int32 SleepRelativeTickCount = -1; SleepRelativeTickCount < 2; ++SleepRelativeTickCount)
 		{
-			FGraphEvolutionTest Test(2);
+			FGraphEvolutionTest Test(2, GetParam());
 			for (int32 Frame = 0; Frame < TicksToSleep + SleepRelativeTickCount; ++Frame)
 			{
 				Test.Advance();
@@ -990,12 +1092,12 @@ namespace ChaosTest
 	// would fail because we retain SleepCounter when merging islands (but not when adding isloated
 	// particles that have their own sleep counter)
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_SleepingSleepingConstraint_Timing)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepingSleepingConstraint_Timing)
 	{
 		// Count how many frames it takes the simulation to sleep
 		int32 TicksToSleep = 0;
 		{
-			FGraphEvolutionTest SleepTest(4);
+			FGraphEvolutionTest SleepTest(4, GetParam());
 			SleepTest.ConstraintHandles.Add(SleepTest.Constraints.AddConstraint({ SleepTest.ParticleHandles[0], SleepTest.ParticleHandles[1] }));
 			SleepTest.ConstraintHandles.Add(SleepTest.Constraints.AddConstraint({ SleepTest.ParticleHandles[2], SleepTest.ParticleHandles[3] }));
 
@@ -1007,7 +1109,7 @@ namespace ChaosTest
 		// Verify that adding a constraint on that tick leaves the scene as expected
 		for (int32 SleepRelativeTickCount = -1; SleepRelativeTickCount < 2; ++SleepRelativeTickCount)
 		{
-			FGraphEvolutionTest Test(4);
+			FGraphEvolutionTest Test(4, GetParam());
 			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[1] }));
 			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[2], Test.ParticleHandles[3] }));
 
@@ -1067,9 +1169,9 @@ namespace ChaosTest
 	//
 	// NOTE: the transition to sleep is by a user call, not the automatic sleep-when-not-moving system
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_SleepingSleepingConstraint_Timing2)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepingSleepingConstraint_Timing2)
 	{
-		FGraphEvolutionTest Test(2);
+		FGraphEvolutionTest Test(2, GetParam());
 
 		// Make A kinematic, B dynamic
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
@@ -1104,9 +1206,9 @@ namespace ChaosTest
 	// 
 	// NOTE: the transition to sleep is by a user call, not the automatic sleep-when-not-moving system
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_SleepingSleepingConstraint_Timing3)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepingSleepingConstraint_Timing3)
 	{
-		FGraphEvolutionTest Test(2);
+		FGraphEvolutionTest Test(2, GetParam());
 
 		// Make A, B dynamic
 		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Dynamic);
@@ -1136,10 +1238,10 @@ namespace ChaosTest
 	}
 
 	// Test isolated particles are not present in the graph
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicRemoveFromGraph)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicRemoveFromGraph)
 	{
 		// Create a scene with 3 dynamic particles
-		FGraphEvolutionTest Test(3);
+		FGraphEvolutionTest Test(3, GetParam());
 
 		Test.Advance();
 
@@ -1165,9 +1267,9 @@ namespace ChaosTest
 	// If a kinematic is being animated by velocity or by setting a target
 	// position the island should wake but only if the target velocity is
 	// non-zero or the target transform is different from the identity
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_KinematicWakeIslandConditions)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_KinematicWakeIslandConditions)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 		Test.MakeChain();
 
 		// Set the root of the chain to be kinematic and the rest to be sleeping
@@ -1292,9 +1394,9 @@ namespace ChaosTest
 	//		Ad - Bd   Cd - Dd
 	// =>	Ad - Bd - Cd   Dd
 	//
-	GTEST_TEST(GraphEvolutionTests, TestConstraintGraph_IslandMerge_EnableDisable)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_IslandMerge_EnableDisable)
 	{
-		FGraphEvolutionTest Test(4);
+		FGraphEvolutionTest Test(4, GetParam());
 
 		// Create constraints in a chain but disable the middle constraint so we have two islands {A-B} and {C-D}
 		Test.MakeChain();
@@ -1363,7 +1465,7 @@ namespace ChaosTest
 
 		// Now do the same as above on a new array, but call SortFreeList before reusing it
 		TSparseArray<int32> Values2;
-		
+
 		Values2.Add(0);
 		Values2.Add(1);
 		Values2.Add(2);
@@ -1380,4 +1482,679 @@ namespace ChaosTest
 		EXPECT_EQ(Values2[1], 1);
 		EXPECT_EQ(Values2[2], 2);
 	}
+
+
+	// Test validating that a sleeping island wakes up when teleporting one of its particles.
+	// Teleporting means explicitly updating the transform of the particle.
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_TeleportSleeping)
+	{
+		FGraphEvolutionTest Test(3, GetParam());
+		Test.MakeChain();
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+
+		Test.AdvanceUntilSleeping();
+
+		// Should have 1 island and it should be asleep
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_TRUE(Test.ParticleHandles[0]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[1]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[2]->IsInConstraintGraph());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+
+		EXPECT_TRUE(Test.ConstraintHandles[0]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[1]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+
+		// Teleport a particle by setting its transform explicitly
+		const bool bIsTeleport = true;
+		const bool bWakeUp = true;
+		Test.Evolution.SetParticleTransform(Test.ParticleHandles[2], FVec3(0, 3, 0), FRotation3(), bIsTeleport, bWakeUp);
+
+		Test.Advance();
+
+		// Should wake up the entire island
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+	}
+
+	// Test validating that a sleeping island wakes up when adding an impulse, acceleration, etc. to one particle.
+	// NOTE: This code emulates what happens if dynamics data is updated in @PushToPhysicsStateImp (SingleParticlePhysicsProxy.cpp).
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SetVelocityOfSleeping)
+	{
+		FGraphEvolutionTest Test(3, GetParam());
+		Test.MakeChain();
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+
+		Test.AdvanceUntilSleeping();
+
+		// Should have 1 island and it should be asleep
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_TRUE(Test.ParticleHandles[0]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[1]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ParticleHandles[2]->IsInConstraintGraph());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+
+		EXPECT_TRUE(Test.ConstraintHandles[0]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[1]->IsInConstraintGraph());
+		EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+
+		// Explicitly set a non-zero velocity
+		FParticleDynamics Dynamics;
+		Dynamics.SetAcceleration(FVec3(0, 0, 0));
+		Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
+		Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
+		Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
+
+		// This emulates what happens in @PushToPhysicsStateImp (SingleParticlePhysicsProxy.cpp).
+		Test.ParticleHandles[2]->SetDynamics(Dynamics);
+		Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles[2]);
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[2], EObjectStateType::Dynamic);
+
+		Test.Advance();
+
+		// Should wake up the entire island
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+	}
+
+	// Test validating the wake-up propagation throughout a sleeping island if adding an awake particle to the top of the stack.
+	// 1) For island sleeping, the entire island should wake up in a single tick.
+	// (d=dynamic, s=sleeping, k=kinematic)
+	//		Ak - Bs - Cs - Ds
+	// =>	Ak - Bd - Cd - Dd - Ed
+	// 2) For partial island sleeping, the awake particle will be added to the island and only wake the particle closest to it. 
+	// (d=dynamic, s=sleeping, k=kinematic)
+	//		Ak - Bs - Cs - Ds
+	// =>	Ak - Bs - Cs - Dd - Ed
+	//
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_WakeUpPropagation_AddToStackTop)
+	{
+		FGraphEvolutionTest Test(4, GetParam());
+
+		if (Test.CVarPartialSleeping->GetBool())
+		{
+			Test.MakeChain();
+			Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+
+			Test.AdvanceUntilSleeping();
+
+			// Should have 1 island and it should be asleep
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_TRUE(Test.ParticleHandles[0]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ParticleHandles[1]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ParticleHandles[2]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ParticleHandles[3]->IsInConstraintGraph());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ConstraintHandles[1]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ConstraintHandles[2]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[2]->IsSleeping());
+
+			// Add another particle and connect it to the top of the chain
+			Test.ParticleHandles.Add(Test.Evolution.CreateDynamicParticles(1)[0]);
+			Test.Evolution.EnableParticle(Test.ParticleHandles.Last());
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles.Last(1), Test.ParticleHandles.Last() }));
+
+			// NOTE: Set a non-zero velocity to make the particle move and trigger a wake-up event.
+			FParticleDynamics Dynamics;
+			Dynamics.SetAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
+			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
+			Test.ParticleHandles.Last()->SetDynamics(Dynamics);
+			Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles.Last());
+
+			Test.Advance();
+
+			EXPECT_EQ(Test.IslandManager->GetNumParticles(), 5);
+			EXPECT_EQ(Test.IslandManager->GetNumConstraints(), 4);
+
+			// Will wake up the top particle of the original stack
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
+		}
+	}
+
+	// Test validating the wake-up propagation throughout a sleeping island if adding an awake particle to the top of the stack.
+	// Partial island sleeping only: the awake particle will be added to the island and only wake the particle closest to it. 
+	// (d=dynamic, s=sleeping, k=kinematic)
+	//		Ak - Bs - Cs - Ds
+	// =>	Ak - Bs - Cd - Dd	
+	//                |
+	//                Ed
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_WakeUpPropagation_AddToStackCenter)
+	{
+		FGraphEvolutionTest Test(4, GetParam());
+
+		if (Test.CVarPartialSleeping->GetBool())
+		{
+			Test.MakeChain();
+			Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+
+			Test.AdvanceUntilSleeping();
+
+			// Should have 1 island and it should be asleep
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_TRUE(Test.ParticleHandles[0]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ParticleHandles[1]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ParticleHandles[2]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ParticleHandles[3]->IsInConstraintGraph());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ConstraintHandles[1]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ConstraintHandles[2]->IsInConstraintGraph());
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[2]->IsSleeping());
+
+			// Add another particle and connect it to the top of the chain
+			Test.ParticleHandles.Add(Test.Evolution.CreateDynamicParticles(1)[0]);
+			Test.Evolution.EnableParticle(Test.ParticleHandles.Last());
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles.Last(2), Test.ParticleHandles.Last() }));
+
+			// NOTE: Set a non-zero velocity to make the particle move and trigger a wake-up event.
+			FParticleDynamics Dynamics;
+			Dynamics.SetAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
+			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
+			Test.ParticleHandles.Last()->SetDynamics(Dynamics);
+			Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles.Last());
+
+			Test.Advance();
+
+			EXPECT_EQ(Test.IslandManager->GetNumParticles(), 5);
+			EXPECT_EQ(Test.IslandManager->GetNumConstraints(), 4);
+
+			// Will wake up the top particle of the original stack
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
+		}
+	}
+
+	// Test validating the wake-up propagation for a triangular brick wall with lateral spacing.
+	// We add another particle near the top of the wall (partial island sleeping only).
+	//				    Gs
+	//				  /	  \
+	//		        Es     Fs
+	//             / \	  / \
+	//            Bs   Cs   Ds
+	//             \   |    /
+	//                 Ak
+	//  =>
+	//			 Hd     Gd
+	//			  \	  /	  \
+	//		        Ed     Fs
+	//             / \	  / \
+	//            Bs   Cs   Ds
+	//             \   |    /
+	//                 Ak
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_WakeUpPropagation_AddToWallWithSpacing)
+	{
+		FGraphEvolutionTest Test(7, GetParam());
+		if (Test.CVarPartialSleeping->GetBool())
+		{
+			Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[1] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[2] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[3] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[1], Test.ParticleHandles[4] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[2], Test.ParticleHandles[4] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[2], Test.ParticleHandles[5] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[3], Test.ParticleHandles[5] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[4], Test.ParticleHandles[6] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[5], Test.ParticleHandles[6] }));
+
+			Test.AdvanceUntilSleeping();
+
+			// Should have 1 island and it should be asleep
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[6])->Sleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[3]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[4]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[5]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[6]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[7]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[8]->IsSleeping());
+
+			// Add another particle near the top of the wall
+			Test.ParticleHandles.Add(Test.Evolution.CreateDynamicParticles(1)[0]);
+			Test.Evolution.EnableParticle(Test.ParticleHandles.Last());
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles.Last(3), Test.ParticleHandles.Last() }));
+
+			// NOTE: Set a non-zero velocity to make the particle move and trigger a wake-up event.
+			FParticleDynamics Dynamics;
+			Dynamics.SetAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
+			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
+			Test.ParticleHandles.Last()->SetDynamics(Dynamics);
+			Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles.Last());
+
+			Test.Advance();
+
+			EXPECT_EQ(Test.IslandManager->GetNumParticles(), 8);
+			EXPECT_EQ(Test.IslandManager->GetNumConstraints(), 10);
+
+			// Will wake up the two particles connected by the new constraint and the top of the wall
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[6])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[7])->Sleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[4]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[5]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[6]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[7]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[8]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[9]->IsSleeping());
+		}
+	}
+
+	// Test validating the wake-up propagation for a triangular brick wall without lateral spacing.
+	// We add another particle near the top of the wall (partial island sleeping only).
+	//				    Gs
+	//				  /	  \
+	//		        Es  -  Fs
+	//             / \	  / \
+	//            Bs - Cs - Ds
+	//             \   |    /
+	//                 Ak
+	//  =>
+	//			 Hd     Gd
+	//			  \	  /	  \
+	//		        Ed  -  Fs
+	//             / \	  / \
+	//            Bs - Cs - Ds
+	//             \   |    /
+	//                 Ak
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_WakeUpPropagation_AddToWallWithoutSpacing)
+	{
+		FGraphEvolutionTest Test(7, GetParam());
+		if (Test.CVarPartialSleeping->GetBool())
+		{
+			Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[1] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[2] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[3] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[1], Test.ParticleHandles[2] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[2], Test.ParticleHandles[3] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[1], Test.ParticleHandles[4] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[2], Test.ParticleHandles[4] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[2], Test.ParticleHandles[5] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[3], Test.ParticleHandles[5] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[4], Test.ParticleHandles[5] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[4], Test.ParticleHandles[6] }));
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[5], Test.ParticleHandles[6] }));
+
+			Test.AdvanceUntilSleeping();
+
+			// Should have 1 island and it should be asleep
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[6])->Sleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[3]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[4]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[5]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[6]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[7]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[8]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[9]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[10]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[11]->IsSleeping());
+
+			// Add another particle near the top of the wall
+			Test.ParticleHandles.Add(Test.Evolution.CreateDynamicParticles(1)[0]);
+			Test.Evolution.EnableParticle(Test.ParticleHandles.Last());
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles.Last(3), Test.ParticleHandles.Last() }));
+
+			// NOTE: Set a non-zero velocity to make the particle move and trigger a wake-up event.
+			FParticleDynamics Dynamics;
+			Dynamics.SetAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
+			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
+			Test.ParticleHandles.Last()->SetDynamics(Dynamics);
+			Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles.Last());
+
+			Test.Advance();
+
+			EXPECT_EQ(Test.IslandManager->GetNumParticles(), 8);
+			EXPECT_EQ(Test.IslandManager->GetNumConstraints(), 13);
+
+			// Will wake up the two particles connected by the new constraint and the top of the wall
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[6])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[7])->Sleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[3]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[4]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[5]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[6]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[7]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[8]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[9]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[10]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[11]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[12]->IsSleeping());
+		}
+	}
+
+	// Test validating the wake-up propagation for a rectangular block wall without lateral spacing.
+	// We add another constraint to connect two particles diagonally.
+	//			  Hs - Ks - Ls
+	//			  |    |    |
+	//		      Es - Fs - Gs
+	//            |    |    |
+	//            Bs - Cs - Ds
+	//             \   |    /
+	//                 Ak
+	//  =>
+	//			  Hs - Ks - Ls
+	//			  |  \ |    |
+	//		      Es - Fs - Gs
+	//            |    |    |
+	//            Bs - Cs - Ds
+	//             \   |    /
+	//                 Ak
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_WakeUpPropagation_AddToBlockWithoutSpacingSleeping)
+	{
+		FGraphEvolutionTest Test(10, GetParam());
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+
+		// Constraints with the ground
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[1] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[2] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[3] }));
+		// Horizontal constraints
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[1], Test.ParticleHandles[2] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[2], Test.ParticleHandles[3] }));
+		// Vertical constraints
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[1], Test.ParticleHandles[4] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[2], Test.ParticleHandles[5] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[3], Test.ParticleHandles[6] }));
+		// Horizontal constraints
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[4], Test.ParticleHandles[5] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[5], Test.ParticleHandles[6] }));
+		// Vertical constraints
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[4], Test.ParticleHandles[7] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[5], Test.ParticleHandles[8] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[6], Test.ParticleHandles[9] }));
+		// Horizontal constraints
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[7], Test.ParticleHandles[8] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[8], Test.ParticleHandles[9] }));
+
+		Test.AdvanceUntilSleeping();
+
+		// Should have 1 island and it should be asleep
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[6])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[7])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[8])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[9])->Sleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[2]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[3]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[4]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[5]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[6]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[7]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[8]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[9]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[10]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[11]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[12]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[13]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[14]->IsSleeping());
+
+		// Add another constraint to diagonally connect to particles in the block
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[5], Test.ParticleHandles[7] }));
+
+		Test.Advance();
+
+		EXPECT_EQ(Test.IslandManager->GetNumParticles(), 10);
+		EXPECT_EQ(Test.IslandManager->GetNumConstraints(), 16);
+
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[6])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[7])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[8])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[9])->Sleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[2]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[3]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[4]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[5]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[6]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[7]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[8]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[9]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[10]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[11]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[12]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[13]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[14]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[15]->IsSleeping());
+	}
+
+	// Test validating the wake-up propagation for a rectangular block wall without lateral spacing.
+	// We add another constraint to connect two particles diagonally and wake one of the particles.
+	//			  Hs - Ks - Ls
+	//			  |    |    |
+	//		      Es - Fs - Gs
+	//            |    |    |
+	//            Bs - Cs - Ds
+	//             \   |    /
+	//                 Ak
+	//  =>
+	//			  Hd - Kd - Ld
+	//			  |  \ |    |
+	//		      Ed - Fd - Gd
+	//            |    |    |
+	//            Bd - Cd - Dd
+	//             \   |    /
+	//                 Ak
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_WakeUpPropagation_AddToBlockWithoutSpacingAwake)
+	{
+		FGraphEvolutionTest Test(10, GetParam());
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+
+		// Constraints with the ground
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[1] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[2] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[0], Test.ParticleHandles[3] }));
+		// Horizontal constraints
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[1], Test.ParticleHandles[2] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[2], Test.ParticleHandles[3] }));
+		// Vertical constraints
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[1], Test.ParticleHandles[4] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[2], Test.ParticleHandles[5] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[3], Test.ParticleHandles[6] }));
+		// Horizontal constraints
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[4], Test.ParticleHandles[5] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[5], Test.ParticleHandles[6] }));
+		// Vertical constraints
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[4], Test.ParticleHandles[7] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[5], Test.ParticleHandles[8] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[6], Test.ParticleHandles[9] }));
+		// Horizontal constraints
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[7], Test.ParticleHandles[8] }));
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[8], Test.ParticleHandles[9] }));
+
+		Test.AdvanceUntilSleeping();
+
+		// Should have 1 island and it should be asleep
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[6])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[7])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[8])->Sleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[9])->Sleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[2]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[3]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[4]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[5]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[6]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[7]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[8]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[9]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[10]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[11]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[12]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[13]->IsSleeping());
+		EXPECT_TRUE(Test.ConstraintHandles[14]->IsSleeping());
+
+		// Add another constraint to diagonally connect to particles in the block
+		Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles[5], Test.ParticleHandles[7] }));
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[7], EObjectStateType::Dynamic);
+
+		// NOTE: Set a non-zero velocity to make the particle move and trigger a wake-up event.
+		FParticleDynamics Dynamics;
+		Dynamics.SetAcceleration(FVec3(0, 0, 0));
+		Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
+		Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
+		Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
+		Test.ParticleHandles[7]->SetDynamics(Dynamics);
+		Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles[7]);
+
+		Test.Advance();
+
+		EXPECT_EQ(Test.IslandManager->GetNumParticles(), 10);
+		EXPECT_EQ(Test.IslandManager->GetNumConstraints(), 16);
+
+		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+		EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[6])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[7])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[8])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[9])->Sleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[4]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[5]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[6]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[7]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[8]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[9]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[10]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[11]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[12]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[13]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[14]->IsSleeping());
+		EXPECT_FALSE(Test.ConstraintHandles[15]->IsSleeping());
+	}
+
+	INSTANTIATE_TEST_SUITE_P(, GraphEvolutionTests,	testing::Bool());
 }

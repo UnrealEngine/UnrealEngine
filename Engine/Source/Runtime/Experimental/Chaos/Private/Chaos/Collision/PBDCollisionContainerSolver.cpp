@@ -537,10 +537,16 @@ namespace Chaos
 	{
 		for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
 		{
-			// We will only ever be given constraints from our container (NOTE: AsUnsafe asserts in dev)
-			FPBDCollisionConstraint& Constraint = IslandConstraint->GetConstraint()->AsUnsafe<FPBDCollisionConstraintHandle>()->GetContact();
+			FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
 
-			AddConstraint(Constraint);
+			// Filter out sleeping constraints in any partially sleeping island
+			if (!Constraint->IsSleeping())
+			{
+				// We will only ever be given constraints from our container (NOTE: AsUnsafe asserts in dev)
+				FPBDCollisionConstraint& CollisionConstraint = Constraint->AsUnsafe<FPBDCollisionConstraintHandle>()->GetContact();
+
+				AddConstraint(CollisionConstraint);
+			}
 		}
 	}
 

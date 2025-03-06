@@ -367,22 +367,31 @@ namespace Chaos
 			}
 
 			// Add all the constraints in the island to the selected lane
+			int32 NumActiveConstraints = 0;
 			for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
-			{
-				// NOTE: We will only ever be given constraints from our container (asserts in non-shipping)
-				FPBDCollisionConstraint& Constraint = IslandConstraint->GetConstraint()->AsUnsafe<FPBDCollisionConstraintHandle>()->GetContact();
+			{				
+				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
 
-				const int32 SolverIndex = SimdData.SimdNumConstraints.GetValue(IslandLaneIndex);
-				SimdData.SimdNumConstraints.SetValue(IslandLaneIndex, SolverIndex + 1);
+				// Filter out sleeping constraints in any partially sleeping island
+				if (!Constraint->IsSleeping())
+				{
+					// NOTE: We will only ever be given constraints from our container (asserts in non-shipping)
+					FPBDCollisionConstraint& CollisionConstraint = Constraint->AsUnsafe<FPBDCollisionConstraintHandle>()->GetContact();
 
-				// Add the constraint to its island's lane
-				SimdData.SimdConstraints[SolverIndex].SetValue(IslandLaneIndex, &Constraint);
+					const int32 SolverIndex = SimdData.SimdNumConstraints.GetValue(IslandLaneIndex);
+					SimdData.SimdNumConstraints.SetValue(IslandLaneIndex, SolverIndex + 1);
 
-				// Store the mapping from constraint to solver/lane
-				ConstraintSolverIds.Add({ SolverIndex, IslandLaneIndex });
+					// Add the constraint to its island's lane
+					SimdData.SimdConstraints[SolverIndex].SetValue(IslandLaneIndex, &CollisionConstraint);
+
+					// Store the mapping from constraint to solver/lane
+					ConstraintSolverIds.Add({ SolverIndex, IslandLaneIndex });
+
+					++NumActiveConstraints;
+				}
 			}
 
-			NumConstraints += IslandConstraints.Num();
+			NumConstraints += NumActiveConstraints;
 		}
 
 		void FPBDCollisionContainerSolverSimd::CreateSolvers()

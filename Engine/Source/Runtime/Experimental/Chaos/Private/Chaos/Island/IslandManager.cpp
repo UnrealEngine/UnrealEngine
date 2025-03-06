@@ -49,7 +49,19 @@ namespace Chaos::CVars
 
 	/** Cvar to enable/disable the island sleeping */
 	bool bChaosSolverSleepEnabled = true;
-	FAutoConsoleVariableRef CVarChaosSolverSleepEnabled(TEXT("p.Chaos.Solver.Sleep.Enabled"), bChaosSolverSleepEnabled, TEXT(""));
+	FAutoConsoleVariableRef CVarChaosSolverSleepEnabled(TEXT("p.Chaos.Solver.Sleep.Enabled"), bChaosSolverSleepEnabled, TEXT("Islands of non - moving particles will be deactivated."));
+
+	/** Cvar to enable/disable partial island sleeping for all islands */
+	bool bChaosSolverPartialIslandSleep = false;
+	FAutoConsoleVariableRef CVarChaosSolverPartialIslandSleep(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep"), bChaosSolverPartialIslandSleep, TEXT("Partial island sleeping: Single non-moving particles in islands will be deactivated even if touching moving particles. NOTE: Wake-up only works correctly if shock propagation is enabled."));
+
+	/** Cvar to enable/disable waking up the entire island if the state of any particle has changed (partial island sleeping only) */
+	bool bChaosSolverWakeOnParticleStateChanged = true;
+	FAutoConsoleVariableRef CVarChaosSolverWakeOnParticleStateChanged(TEXT("p.Chaos.Solver.Sleep.WakeOnParticleStateChanged"), bChaosSolverWakeOnParticleStateChanged, TEXT("State changes of a single particle will trigger the island to wake up entirely (partial island sleeping only)."));
+
+	/** Cvar to enable/disable triggering wake up for newly detected constraints with moving particles only (partial island sleeping only) */
+	bool bChaosSolverWakeOnMovingOnly = true;
+	FAutoConsoleVariableRef CVarChaosSolverWakeOnMovingOnly(TEXT("p.Chaos.Solver.Sleep.WakeOnMovingOnly"), bChaosSolverWakeOnMovingOnly, TEXT("Only newly detected constraints with moving particle will trigger wake-up event(partial island sleeping only)."));
 
 	/** Cvar to override the sleep counter threshold if necessary */
 	int32 ChaosSolverCollisionDefaultSleepCounterThreshold = 20;
@@ -81,7 +93,7 @@ namespace Chaos::CVars
 	/* Cvar to adjust the sleep angular threshold for floating particles */
 	FRealSingle IsolatedParticleSleepAngularThresholdMultiplier = 1.0f;
 	FAutoConsoleVariableRef CVarChaosSolverIsolatedParticleSleepAngularThresholdMultiplier(TEXT("p.Chaos.Solver.Sleep.IsolatedParticle.AngularMultiplier"), IsolatedParticleSleepAngularThresholdMultiplier, TEXT("A multiplier applied to SleepAngularThreshold for floating particles"));
-	
+
 	/** Cvar to enable/disable computing max iterations if island is dirty */
 	bool bChaosSolverComputeIterationSettings = true;
 	FAutoConsoleVariableRef CVarChaosSolverComputeIterationSettingsEnabled(TEXT("p.Chaos.Solver.ComputeIterationSettings.Enabled"), bChaosSolverComputeIterationSettings, TEXT("Recompute iteration settings every time an island is changed"));
@@ -879,6 +891,16 @@ namespace Chaos::Private
 			// Create the edge representing the constraint. Also creates the nodes if necessary
 			if (FPBDIslandConstraint* Edge = CreateGraphEdge(ContainerId, Constraint, ConstrainedParticles))
 			{
+				// NOTE: Used only by partial island sleeping. 
+				// We restrict setting this flag to prevent overhead of resetting it.
+				if (CVars::bChaosSolverPartialIslandSleep)
+				{
+					Edge->Flags.bIsNew = true;
+
+					// When a new constraint is added, it should not be sleeping.
+					check(!(!!Edge->Flags.bIsNew && !!Edge->Flags.bIsSleeping));
+				}
+
 				// Put the edge/nodes into an island and flag islands for merging if necessary
 				// NOTE: We do not wake the island here. It will be awake already if one of the
 				// particles is awake. It both particles are asleep we do not want to wake them
@@ -1273,8 +1295,23 @@ namespace Chaos::Private
 		// This is to cover the case where any particle is woken, or all particles are manually slept
 		if (bIsDynamic && (!bWasDynamic || (bIsSleeping != bWasSleeping) || bIsMoving))
 		{
-			const bool bIsSleepAllowed = true;
-			EnqueueIslandCheckSleep(Node->Island, bIsSleepAllowed);
+			if (CVars::bChaosSolverPartialIslandSleep && CVars::bChaosSolverWakeOnParticleStateChanged)
+			{
+				// When do we want to force the entire island to wake up for at least 1 step? (partial island sleeping only)
+				// Case 1) Switch from non-moving kinematic to non-sleeping dynamic OR
+				// Case 2) Switch dynamic particle from sleeping to not-sleeping
+				// @todo(chaos): This will wake up the entire island for partial island sleeping.
+				// Not a great solution for performance. Update this when implementing the next version.
+				const bool bSwitchStaticKinematicToAwakeDynamic = (!bWasDynamic && !bWasMoving) && (bIsDynamic && !bIsSleeping); // Case 1
+				const bool bSwitchSleepingDynamicToAwake = (bIsDynamic && bWasSleeping && !bIsSleeping); // Case 2
+				const bool bIsSleepAllowed = (bSwitchStaticKinematicToAwakeDynamic || bSwitchSleepingDynamicToAwake) ? false : true;
+				EnqueueIslandCheckSleep(Node->Island, bIsSleepAllowed);
+			}
+			else
+			{
+				const bool bIsSleepAllowed = true;
+				EnqueueIslandCheckSleep(Node->Island, bIsSleepAllowed);
+			}
 		}
 
 		// If we have a moving kinematic its island(s) cannot sleep
@@ -1976,7 +2013,7 @@ namespace Chaos::Private
 			}
 		}
 
-		// Breadth-first visit all nodes, assign a level to the connected node, and enqeue it
+		// Breadth-first visit all nodes, assign a level to the connected node, and enqueue it
 		for (int32 NodeIndex = 0; NodeIndex < NodeQueue.Num(); ++NodeIndex)
 		{
 			FPBDIslandParticle* Node = NodeQueue[NodeIndex];
@@ -2072,10 +2109,27 @@ namespace Chaos::Private
 
 			// If the island is awake or just changed state, make sure all the particles and constraints agree
 			// NOTE: also handles the case where we add to a sleeping island (by checking bCheckSleep)
-			// @todo(chaos): we should only need to do this when the state changes...?
+			// @todo(chaos) : (island sleeping only) we should only need to do this when the state changes... ?
 			if (!Island->Flags.bIsSleeping || (Island->Flags.bIsSleeping != Island->Flags.bWasSleeping) || !!Island->Flags.bCheckSleep)
 			{
-				PropagateIslandSleep(Island);
+				if (CVars::bChaosSolverPartialIslandSleep && !!Island->Flags.bIsSleepAllowed)
+				{
+					if (!Island->Flags.bIsSleeping)
+					{
+						ProcessParticleWakes(Island);
+					}
+					SyncConstraintSleepStateToParticles(Island);
+				}
+				else // For island sleeping to sync the sleep state OR if (!bIsSleepAllowed) to wake up the entire island
+				{
+					PropagateIslandSleep(Island);
+
+					if (CVars::bChaosSolverPartialIslandSleep)
+					{
+						// NOTE: This reset is needed if (CVars::bChaosSolverPartialIslandSleepEnabled && Island->Flags.bIsSleepAllowed)
+						ResetEdgeFlags(Island);
+					}
+				}
 				Island->UpdateSyncState();
 			}
 
@@ -2141,19 +2195,19 @@ namespace Chaos::Private
 		// be detected. If that particle is in an island with other awake particles it will be woken immediately but will not have 
 		// moved or have any collisions.
 
-		const auto ShouldIslandSleep = [](FPBDIsland * Island) -> bool
-		{
-			for (FPBDIslandParticle* Node : Island->GetParticles())
+		const auto ShouldIslandSleep = [](FPBDIsland* Island) -> bool
 			{
-				const bool bIsDynamic = IsParticleDynamic(Node->GetParticle());
-				const bool bIsSleeping = IsParticleSleeping(Node->GetParticle());
-				if (bIsDynamic && !bIsSleeping)
+				for (FPBDIslandParticle* Node : Island->GetParticles())
 				{
-					return false;
+					const bool bIsDynamic = IsParticleDynamic(Node->GetParticle());
+					const bool bIsSleeping = IsParticleSleeping(Node->GetParticle());
+					if (bIsDynamic && !bIsSleeping)
+					{
+						return false;
+					}
 				}
-			}
-			return true;
-		};
+				return true;
+			};
 
 		// If we have explicitly made some particles go to sleep (as opposed to them naturally sleeping based on low movement)
 		// we must check to see if the whole island can go to sleep. This is primarily to address the issue that we do not
@@ -2183,10 +2237,14 @@ namespace Chaos::Private
 	{
 		if (!CVars::bChaosSolverSleepEnabled)
 		{
+#if CHAOS_DEBUG_DRAW
+			// Debugging only: Update velocity smoothing so that debug draw works even if sleeping is disabled
+			UpdateAllParticleSleepMetrics(Dt);
+#endif
 			return;
 		}
 
-		// Isloated particles are not kept in any island and need to be handled separately.
+		// Isolated particles are not kept in any island and need to be handled separately.
 		ProcessParticlesSleep(Dt);
 
 		// @todo(chaos): can go wide except for PropagateSleepState
@@ -2194,12 +2252,22 @@ namespace Chaos::Private
 		{
 			if (!Island->Flags.bIsSleeping && !!Island->Flags.bIsSleepAllowed && !Island->Flags.bIsUsingCache)
 			{
-				// Update the sleep state based on particle movement etc
-				ProcessIslandSleep(Island, Dt);
-
-				if (Island->Flags.bIsSleeping)
+				if (!CVars::bChaosSolverPartialIslandSleep)
 				{
-					PropagateIslandSleep(Island);
+					// Update the sleep state based on particle movement etc
+					ProcessIslandSleep(Island, Dt);
+
+					if (!!Island->Flags.bIsSleeping)
+					{
+						PropagateIslandSleep(Island);
+					}
+				}
+				else
+				{
+					// Update the sleep state based on particle movement
+					// Deactivate non-moving particles
+					// Deactivate constraints between sleeping particles
+					ProcessPartialIslandSleep(Island, Dt);
 				}
 			}
 
@@ -2237,7 +2305,7 @@ namespace Chaos::Private
 						SleepCounterThreshold = FMath::Min(SleepCounterThreshold, TNumericLimits<int8>::Max());
 
 						// Did we exceed the velocity threshold?
-						if ((Rigid.VSmooth().SizeSquared() > FMath::Square(SleepLinearThreshold)) 
+						if ((Rigid.VSmooth().SizeSquared() > FMath::Square(SleepLinearThreshold))
 							|| (Rigid.WSmooth().SizeSquared() > FMath::Square(SleepAngularThreshold)))
 						{
 							continue;
@@ -2283,7 +2351,7 @@ namespace Chaos::Private
 			{
 				continue;
 			}
-			
+
 			UpdateParticleSleepMetrics(*Rigid, Dt);
 
 			// Did we exceed the velocity threshold?
@@ -2379,6 +2447,371 @@ namespace Chaos::Private
 					IslandEdge->GetConstraint()->SetIsSleeping(Island->Flags.bIsSleeping);
 					IslandEdge->Flags.bIsSleeping = Island->Flags.bIsSleeping;
 				}
+			}
+		}
+	}
+
+	void FPBDIslandManager::ProcessPartialIslandSleep(FPBDIsland* Island, const FRealSingle Dt)
+	{
+		// Make all non-moving particles in the island go to sleep
+		SleepNonMovingParticles(Island, Dt);
+
+		// Deactivate all adjacent constraints between (a) 2 sleeping particles or (b) a sleeping and a non-dynamic particle
+		PropagateParticleSleepToConstraints(Island);
+	}
+
+	void FPBDIslandManager::SleepNonMovingParticles(FPBDIsland* Island, const FRealSingle Dt)
+	{
+		bool bAllNodesSleeping = true;
+
+		TArray<FGeometryParticleHandle*> SleptParticles;
+		for (FPBDIslandParticle* Node : Island->GetParticles())
+		{
+			// All zeroes means never sleep/disable
+			if ((Node->SleepLinearThresholdSq <= 0) && (Node->SleepAngularThresholdSq <= 0))
+			{
+				bAllNodesSleeping = false;
+				break;
+			}
+
+			// No need to check sleeping nodes again
+			if (!!Node->Flags.bIsSleeping)
+			{
+				continue;
+			}
+
+			FPBDRigidParticleHandle* Rigid = Node->GetParticle()->CastToRigidParticle();
+			if (Rigid == nullptr)
+			{
+				continue;
+			}
+
+			// Check the particle state against the thresholds
+			int32 SleepCounterThreshold = Node->SleepCounterThreshold;
+			int32 SleepCounter = 0;
+			if (SleepCounterThreshold < TNumericLimits<int32>::Max())
+			{
+				// Particles have a max sleep counter of 127 (to reduce counter space in the particle)
+				SleepCounterThreshold = FMath::Min(SleepCounterThreshold, TNumericLimits<int8>::Max());
+
+				UpdateParticleSleepMetrics(*Rigid, Dt);
+
+				// Did we exceed the velocity threshold?
+				if ((Rigid->VSmooth().SizeSquared() > Node->SleepLinearThresholdSq)
+					|| (Rigid->WSmooth().SizeSquared() > Node->SleepAngularThresholdSq))
+				{
+					bAllNodesSleeping = false;
+					continue;
+				}
+
+				// If we get here we might want to sleep
+				// Update the sleep counter and sleep if we exceed it
+				static_assert(sizeof(decltype(Rigid->SleepCounter())) == 1, "Expected int8 for SleepCounter(). Update clamp below");
+				SleepCounter = FMath::Min(int32(Rigid->SleepCounter()) + 1, int32(TNumericLimits<int8>::Max()));
+				if (SleepCounter > SleepCounterThreshold)
+				{
+					SleptParticles.Add(Rigid->Handle());
+					Node->Flags.bIsSleeping = true;
+					SleepCounter = 0;
+				}
+				else
+				{
+					bAllNodesSleeping = false;
+				}
+				Rigid->SetSleepCounter(int8(SleepCounter));
+			}
+		}
+		// Flag the island if all particles are sleeping
+		if (bAllNodesSleeping)
+		{
+			Island->Flags.bIsSleeping = true;
+		}
+
+		if (!SleptParticles.IsEmpty())
+		{
+			Particles.DeactivateParticles(SleptParticles);
+		}
+	}
+
+	void FPBDIslandManager::PropagateParticleSleepToConstraints(FPBDIsland* Island)
+	{
+		for (TArray<FPBDIslandConstraint*>& IslandEdges : Island->ContainerEdges)
+		{
+			for (FPBDIslandConstraint* IslandEdge : IslandEdges)
+			{
+				// Skip already sleeping constraints
+				if (!IslandEdge->Flags.bIsSleeping)
+				{
+					const FPBDIslandParticle* Node0 = IslandEdge->Nodes[0];
+					const FPBDIslandParticle* Node1 = IslandEdge->Nodes[1];
+					FConstraintHandle* Constraint = IslandEdge->GetConstraint();
+
+					if (Node0 != nullptr && Node1 != nullptr)
+					{
+						// Deactivate constraint if:
+						// Case (a) Both particles are sleeping
+						// Case (b) One particle is sleeping and the other is not dynamic (i.e. kinematic, static, etc.)
+						const bool bAreBothSleeping = !!Node0->Flags.bIsSleeping && !!Node1->Flags.bIsSleeping;
+						const bool bIsSleeping0Kinematic1 = !!Node0->Flags.bIsSleeping && !Node1->Flags.bIsDynamic;
+						const bool bIsSleeping1Kinematic0 = !!Node1->Flags.bIsSleeping && !Node0->Flags.bIsDynamic;
+						if (bAreBothSleeping || bIsSleeping0Kinematic1 || bIsSleeping1Kinematic0)
+						{
+							IslandEdge->Flags.bIsSleeping = true;
+							Constraint->SetIsSleeping(true);
+						}
+					}
+					else
+					{
+						// If one node is NULL, the edge sleep state should match the other node.
+						if (Node0 != nullptr) // && Node1 == nullptr
+						{
+							IslandEdge->Flags.bIsSleeping = Node0->Flags.bIsSleeping;
+							Constraint->SetIsSleeping(Node0->Flags.bIsSleeping);
+						}
+						else if (Node1 != nullptr) // && Node0 == nullptr
+						{
+							IslandEdge->Flags.bIsSleeping = Node1->Flags.bIsSleeping;
+							Constraint->SetIsSleeping(Node1->Flags.bIsSleeping);
+						}
+						else
+						{
+							IslandEdge->Flags.bIsSleeping = false;
+							Constraint->SetIsSleeping(false);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	void FPBDIslandManager::ProcessParticleWakes(FPBDIsland* Island)
+	{
+		TArray<FGeometryParticleHandle*> ParticlesToWakeUp;
+		for (TArray<FPBDIslandConstraint*>& IslandEdges : Island->ContainerEdges)
+		{
+			for (FPBDIslandConstraint* IslandEdge : IslandEdges)
+			{
+				// For now, only new constraints can induce partial island wakes
+				if (!!IslandEdge->Flags.bIsNew)
+				{
+					IslandEdge->Flags.bWasProcessed = true;
+
+					// Only propagated the wake-up event if at least one particle connected be the new constraint is woken up.
+					// This means there will not be any wake-up propagation if
+					// 1) both particles are already awake.
+					// 2) both particles are sleeping.
+					// 3) neither particle is moving if (bChaosSolverWakeUpOnConstraintWithNonMovingParticle == false).
+					if (ProcessConnectedParticles(IslandEdge, ParticlesToWakeUp, !CVars::bChaosSolverWakeOnMovingOnly))
+					{
+						// Wake-up propagation: Breadth-first traversal of the constraint graph
+						// If level information is available, only propagate the wake-up away from kinematic particles (i.e. Node->Level >= Edge->Level).
+						// This will cause the top of a stack to wake up if a particles closer to the kinematic ground wakes up.
+						// Meanwhile particles closer to the ground remains sleeping.
+						TArray<FPBDIslandParticle*> NodeQueue;
+						NodeQueue.Reserve(Island->Nodes.Num());
+						NodeQueue.Add(IslandEdge->Nodes[0]);
+						NodeQueue.Add(IslandEdge->Nodes[1]);
+						for (int32 NodeIndex = 0; NodeIndex < NodeQueue.Num(); ++NodeIndex)
+						{
+							FPBDIslandParticle* Node = NodeQueue[NodeIndex];
+							for (FPBDIslandConstraint* Edge : Node->Edges)
+							{
+								if (!Edge->Flags.bWasProcessed)
+								{
+									FPBDIslandParticle* OtherNode = (Node == Edge->Nodes[0]) ? Edge->Nodes[1] : Edge->Nodes[0];
+									// Wake up the OtherNode if the node level is greater than or equal to the edge level (if level information available).
+									if ((OtherNode != nullptr) && OtherNode->Flags.bIsDynamic
+										&& bAssignLevels && (OtherNode->Level >= Edge->Level))
+									{
+										ProcessConnectedParticles(Edge, ParticlesToWakeUp, true);
+										NodeQueue.Add(OtherNode);
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		WakeUpParticles(ParticlesToWakeUp);
+	}
+
+	// Checks both particles connected to the edge and adds the sleeping particle to ParticlesToWake if
+	//	   (bAlwaysWakeUp == true): if both particles are dynamic and one particle is awake while the other one is sleeping
+	//     (bAlwaysWakeUp == false): if satisfying the conditions above and the awake particle is also moving
+	bool FPBDIslandManager::ProcessConnectedParticles(const FPBDIslandConstraint* Edge, TArray<FGeometryParticleHandle*>& ParticlesToWake, const bool bAlwaysWakeUp)
+	{
+		FPBDIslandParticle* Node0 = Edge->Nodes[0];
+		FPBDIslandParticle* Node1 = Edge->Nodes[1];
+
+		const auto IsMoving = [](FPBDIslandParticle* Node) -> bool
+			{
+				if (Node == nullptr)
+				{
+					return false;
+				}
+				FPBDRigidParticleHandle* Rigid = Node->GetParticle()->CastToRigidParticle();
+				if (Rigid == nullptr)
+				{
+					return false;
+				}
+
+				// Use the smoothed velocity to check for motion, unless it is zero (i.e. was never set).
+				const FReal VSmoothed = Rigid->VSmooth().SizeSquared();
+				const FReal WSmoothed = Rigid->WSmooth().SizeSquared();
+				const bool bIsVelSmoothUnset = (VSmoothed == 0) && (WSmoothed == 0);
+				if (bIsVelSmoothUnset)
+				{
+					// Use the regular velocity from the last time step
+					if ((Rigid->GetPreV().SizeSquared() > Node->SleepLinearThresholdSq)
+						|| (Rigid->GetPreW().SizeSquared() > Node->SleepAngularThresholdSq))
+					{
+						return true;
+					}
+				}
+				else
+				{
+					// Use the smooth velocities from the last step
+					if ((VSmoothed > Node->SleepLinearThresholdSq)
+						|| (WSmoothed > Node->SleepAngularThresholdSq))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			};
+
+		const auto IsAwake = [](const FPBDIslandParticle* Node) -> bool
+			{
+				return Node && !Node->Flags.bIsSleeping && !!Node->Flags.bIsDynamic;
+			};
+
+		const auto IsDynamic = [](const FPBDIslandParticle* Node) -> bool
+			{
+				return Node && !!Node->Flags.bIsDynamic;
+			};
+
+		// If one particle is awake and the other one is sleeping, wake up the other dynamic particle.
+		const bool bIsAwake0 = IsAwake(Node0);
+		const bool bIsAwake1 = IsAwake(Node1);
+		const bool bIsDynamic0 = IsDynamic(Node0);
+		const bool bIsDynamic1 = IsDynamic(Node1);
+		const bool bTriggerWakeUp0 = bAlwaysWakeUp || IsMoving(Node0);
+		const bool bTriggerWakeUp1 = bAlwaysWakeUp || IsMoving(Node1);
+		if (bIsDynamic1 && !bIsAwake1 && bIsAwake0 && bTriggerWakeUp0)
+		{
+			Node1->Flags.bIsSleeping = false;
+			ParticlesToWake.Add(Node1->GetParticle());
+			return true;
+		}
+		else if (bIsDynamic0 && !bIsAwake0 && bIsAwake1 && bTriggerWakeUp1)
+		{
+			Node0->Flags.bIsSleeping = false;
+			ParticlesToWake.Add(Node0->GetParticle());
+			return true;
+		}
+		return false;
+	}
+
+	void FPBDIslandManager::SyncConstraintSleepStateToParticles(FPBDIsland* Island)
+	{
+		// Iterate over the edges
+		// Sync the constraint sleep state to match the connected particles
+		for (TArray<FPBDIslandConstraint*>& IslandEdges : Island->ContainerEdges)
+		{
+			for (FPBDIslandConstraint* IslandEdge : IslandEdges)
+			{
+				const FPBDIslandParticle* Node0 = IslandEdge->Nodes[0];
+				const FPBDIslandParticle* Node1 = IslandEdge->Nodes[1];
+				FConstraintHandle* Constraint = IslandEdge->GetConstraint();
+
+				if (Node0 != nullptr && Node1 != nullptr)
+				{
+					// Deactivate constraint if:
+					// Case (a) Both particles are sleeping
+					// Case (b) One particle is sleeping and the other is not dynamic (i.e. kinematic, static, etc.)
+					const bool bAreBothSleeping = !!Node0->Flags.bIsSleeping && !!Node1->Flags.bIsSleeping;
+					const bool bIsSleeping0Kinematic1 = !!Node0->Flags.bIsSleeping && !Node1->Flags.bIsDynamic;
+					const bool bIsSleeping1Kinematic0 = !!Node1->Flags.bIsSleeping && !Node0->Flags.bIsDynamic;
+					if (bAreBothSleeping || bIsSleeping0Kinematic1 || bIsSleeping1Kinematic0)
+					{
+						IslandEdge->Flags.bIsSleeping = true;
+						Constraint->SetIsSleeping(true);
+					}
+
+					// Activate the constraint if:
+					// Case (a) at least one particle is awake
+					const bool bIsAwakeDynamic0 = !Node0->Flags.bIsSleeping && !!Node0->Flags.bIsDynamic;
+					const bool bIsAwakeDynamic1 = !Node1->Flags.bIsSleeping && !!Node1->Flags.bIsDynamic;
+					if (bIsAwakeDynamic0 || bIsAwakeDynamic1)
+					{
+						Constraint->SetIsSleeping(false);
+						IslandEdge->Flags.bIsSleeping = false;
+					}
+				}
+				else
+				{
+					// If one node is NULL, the edge sleep state should match the other node.
+					if (Node0 != nullptr) // && Node1 == nullptr
+					{
+						IslandEdge->Flags.bIsSleeping = Node0->Flags.bIsSleeping;
+						Constraint->SetIsSleeping(Node0->Flags.bIsSleeping);
+					}
+					else if (Node1 != nullptr) // && Node0 == nullptr
+					{
+						IslandEdge->Flags.bIsSleeping = Node1->Flags.bIsSleeping;
+						Constraint->SetIsSleeping(Node1->Flags.bIsSleeping);
+					}
+					else // Node0 == nullptr && Node1 == nullptr
+					{
+						IslandEdge->Flags.bIsSleeping = false;
+						Constraint->SetIsSleeping(false);
+					}
+				}
+
+				// Reset
+				IslandEdge->Flags.bIsNew = false;
+				IslandEdge->Flags.bWasProcessed = false;
+			}
+		}
+	}
+
+	void FPBDIslandManager::WakeUpParticles(TArray<FGeometryParticleHandle*>& ParticlesToWake)
+	{
+		if (!ParticlesToWake.IsEmpty())
+		{
+			const auto UpdateShapeTransforms = [](const TArray<FGeometryParticleHandle*>& Particles)
+				{
+					for (FGeometryParticleHandle* Particle : Particles)
+					{
+						for (const TUniquePtr<FPerShapeData>& Shape : Particle->ShapesArray())
+						{
+							Shape->UpdateLeafWorldTransform(Particle);
+						}
+					}
+				};
+
+			Particles.ActivateParticles(ParticlesToWake);
+			for (FGeometryParticleHandle* Particle : ParticlesToWake)
+			{
+				if (FPBDRigidParticleHandle* Rigid = Particle->CastToRigidParticle())
+				{
+					Rigid->SetSleepCounter(0);
+				}
+			}
+			UpdateShapeTransforms(ParticlesToWake);
+		}
+	}
+
+	void FPBDIslandManager::ResetEdgeFlags(FPBDIsland* Island)
+	{
+		for (TArray<FPBDIslandConstraint*>& IslandEdges : Island->ContainerEdges)
+		{
+			for (FPBDIslandConstraint* IslandEdge : IslandEdges)
+			{
+				IslandEdge->Flags.bIsNew = false;
+				IslandEdge->Flags.bWasProcessed = false;
 			}
 		}
 	}
@@ -2531,6 +2964,7 @@ namespace Chaos::Private
 				{
 					CHAOS_CONSTRAINTGRAPH_VALIDATE_TEST(Node->Particle->Sleeping())
 				}
+				CHAOS_CONSTRAINTGRAPH_VALIDATE_TEST(Node->Particle->Sleeping() == Node->Flags.bIsSleeping);
 			}
 
 			// Make sure the edge points to the node and that we're in the same island
@@ -2568,9 +3002,25 @@ namespace Chaos::Private
 				CHAOS_CONSTRAINTGRAPH_VALIDATE_TEST(Edge->Island->ContainerEdges[Edge->ContainerIndex][Edge->IslandArrayIndex] == Edge);
 
 				// Make sure the island and edge sleep states match
-				if (Edge->Constraint->SupportsSleeping())
+				if (!CVars::bChaosSolverPartialIslandSleep && Edge->Constraint->SupportsSleeping())
 				{
 					CHAOS_CONSTRAINTGRAPH_VALIDATE_TEST(Edge->Island->Flags.bIsSleeping == Edge->Flags.bIsSleeping);
+				}
+
+				// Make sure the sleep state matches between the edge and connected nodes
+				if (Edge->Flags.bIsSleeping)
+				{
+					// The edge should be sleeping if it is connected to 2 non-moving nodes, i.e. dynamic, sleeping OR kinematic, not moving
+					const bool bIsNode0NotMoving = (Edge->Nodes[0] != nullptr) ? Edge->Nodes[0]->Flags.bIsSleeping || !Edge->Nodes[0]->Flags.bIsMoving : true;
+					const bool bIsNode1NotMoving = (Edge->Nodes[1] != nullptr) ? Edge->Nodes[1]->Flags.bIsSleeping || !Edge->Nodes[1]->Flags.bIsMoving : true;
+					CHAOS_CONSTRAINTGRAPH_VALIDATE_TEST(bIsNode0NotMoving && bIsNode1NotMoving);
+				}
+				else
+				{
+					// The edge should be awake if it is connected to at least 1 non-sleeping dynamic or 1 moving kinematic.
+					const bool bIsConnectedToNonSleeping = (Edge->Nodes[0] != nullptr ? !Edge->Nodes[0]->Flags.bIsSleeping : false) || (Edge->Nodes[1] != nullptr ? !Edge->Nodes[1]->Flags.bIsSleeping : false);
+					const bool bIsConnectedToMovingKinematic = (Edge->Nodes[0] != nullptr ? Edge->Nodes[0]->Flags.bIsMoving : false) || (Edge->Nodes[1] != nullptr ? Edge->Nodes[1]->Flags.bIsMoving : false);
+					CHAOS_CONSTRAINTGRAPH_VALIDATE_TEST(bIsConnectedToNonSleeping || bIsConnectedToMovingKinematic);
 				}
 			}
 
@@ -2579,6 +3029,10 @@ namespace Chaos::Private
 			{
 				CHAOS_CONSTRAINTGRAPH_VALIDATE_TEST(Edge->Flags.bIsSleeping == Edge->Constraint->IsSleeping());
 			}
+
+			// Make sure that flags were reset to false
+			CHAOS_CONSTRAINTGRAPH_VALIDATE_TEST(!Edge->Flags.bIsNew);
+			CHAOS_CONSTRAINTGRAPH_VALIDATE_TEST(!Edge->Flags.bWasProcessed);
 		}
 
 		// Check various Island properties
@@ -2631,6 +3085,14 @@ namespace Chaos::Private
 		return true;
 	}
 
+	void FPBDIslandManager::UpdateAllParticleSleepMetrics(const FRealSingle Dt)
+	{
+		for (FTransientPBDRigidParticleHandle& Rigid : Particles.GetActiveDynamicMovingKinematicParticlesView())
+		{
+			UpdateParticleSleepMetrics(Rigid, Dt);
+		}
+	}
+
 #if CHAOS_DEBUG_DRAW
 	void FPBDIslandManager::DebugDrawSleepState(const DebugDraw::FChaosDebugDrawSettings* DebugDrawSettings) const
 	{
@@ -2669,17 +3131,32 @@ namespace Chaos::Private
 		// Loop over particles in islands
 		for (FPBDIsland* Island : Islands)
 		{
+			const FColor SleepingColor = FColor::Black;
+
+			if (Island->Flags.bIsSleeping)
+			{
+				for (FPBDIslandParticle* Node : Island->GetParticles())
+				{
+					DebugDraw::DrawParticleShapes(FRigidTransform3::Identity, Node->GetParticle(), SleepingColor, DebugDrawSettings);
+				}
+				continue;
+			}
+
 			for (FPBDIslandParticle* Node : Island->GetParticles())
 			{
 				FColor Color = FColor(128, 128, 128);
 
-				if (!Island->Flags.bIsSleeping)
+				// All zeroes means never sleep/disable
+				if ((Node->SleepLinearThresholdSq > 0) || (Node->SleepAngularThresholdSq > 0))
 				{
-					// All zeroes means never sleep/disable
-					if ((Node->SleepLinearThresholdSq > 0) || (Node->SleepAngularThresholdSq > 0))
+					// Check the particle state against the thresholds
+					if (FPBDRigidParticleHandle* Rigid = Node->GetParticle()->CastToRigidParticle())
 					{
-						// Check the particle state against the thresholds
-						if (FPBDRigidParticleHandle* Rigid = Node->GetParticle()->CastToRigidParticle())
+						if (Rigid->Sleeping())
+						{
+							Color = SleepingColor;
+						}
+						else
 						{
 							// Did we exceed the velocity threshold?
 							const bool bIsParticlePreventingSleep = ((Rigid->VSmooth().SizeSquared() > Node->SleepLinearThresholdSq) || (Rigid->WSmooth().SizeSquared() > Node->SleepAngularThresholdSq));

@@ -170,6 +170,8 @@ namespace Chaos::Private
 			struct
 			{
 				uint32 bIsSleeping : 1;
+				uint32 bIsNew : 1;
+				uint32 bWasProcessed : 1;
 			};
 		private:
 			uint32 Bits;
@@ -582,13 +584,25 @@ namespace Chaos::Private
 		CHAOS_API void SortIslandEdges(FPBDIsland* Island);
 		CHAOS_API void RandomizeIslandEdges(FPBDIsland* Island);
 
-		// Sleeping
+		// Island Sleeping
 		CHAOS_API void ProcessSleep(const FRealSingle Dt);
 		CHAOS_API void ProcessParticlesSleep(const FRealSingle Dt);
 		CHAOS_API void ProcessIslandSleep(FPBDIsland* Island, const FRealSingle Dt);
 		CHAOS_API void PropagateIslandSleep(FPBDIsland* Island);
 		CHAOS_API void PropagateIslandSleepToParticles(FPBDIsland* Island);
 		CHAOS_API void PropagateIslandSleepToConstraints(FPBDIsland* Island);
+
+		// Partial Island Sleeping
+		CHAOS_API void ProcessPartialIslandSleep(FPBDIsland* Island, const FRealSingle Dt);
+		CHAOS_API void SleepNonMovingParticles(FPBDIsland* Island, const FRealSingle Dt);
+		CHAOS_API void PropagateParticleSleepToConstraints(FPBDIsland* Island);
+
+		// Partial Island Waking
+		CHAOS_API void ProcessParticleWakes(FPBDIsland* Island);
+		CHAOS_API bool ProcessConnectedParticles(const FPBDIslandConstraint* Edge, TArray<FGeometryParticleHandle*>& ParticlesToWake, const bool bAlwaysWakeUp);
+		CHAOS_API void SyncConstraintSleepStateToParticles(FPBDIsland* Island);
+		CHAOS_API void WakeUpParticles(TArray<FGeometryParticleHandle*>& ParticlesToWake);
+		CHAOS_API void ResetEdgeFlags(FPBDIsland* Island);
 
 		// Disabling
 		CHAOS_API void ProcessDisable(TFunctionRef<void(FPBDRigidParticleHandle*)> ParticleDisableFunctor);
@@ -598,6 +612,7 @@ namespace Chaos::Private
 		CHAOS_API void FinalizeIslands();
 		CHAOS_API void ApplyDeterminism();
 		CHAOS_API bool Validate() const;
+		CHAOS_API void UpdateAllParticleSleepMetrics(const FRealSingle Dt);
 
 		CHAOS_API int32 GetNextVisitEpoch();
 
@@ -666,7 +681,10 @@ namespace Chaos::Private
 			{
 				for (FPBDIslandConstraint* Edge : Island->ContainerEdges[ContainerId])
 				{
-					Visitor(Edge);
+					if (!Edge->Flags.bIsSleeping)
+					{
+						Visitor(Edge);
+					}
 				}
 			}
 		}

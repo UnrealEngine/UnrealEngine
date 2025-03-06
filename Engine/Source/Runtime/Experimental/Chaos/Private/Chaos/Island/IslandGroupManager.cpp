@@ -291,7 +291,7 @@ namespace Chaos
 
 					IslandGroup->AddConstraintsAndBodies();
 					IslandGroup->GatherBodies(Dt, 0, IslandGroup->GetNumSolverBodies());
-					IslandGroup->GatherConstraints(Dt, 0, IslandGroup->GetNumConstraints());
+					IslandGroup->GatherConstraints(Dt, 0, IslandGroup->GetNumSolverConstraints());
 				}
 
 				SolveGroupConstraints(GroupIndex, Dt);

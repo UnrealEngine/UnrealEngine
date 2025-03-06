@@ -39,10 +39,16 @@ namespace Chaos
 		{
 			for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
 			{
-				// We will only ever be given constraints from our container (asserts in non-shipping)
-				FCharacterGroundConstraintHandle* Constraint = IslandConstraint->GetConstraint()->AsUnsafe<FCharacterGroundConstraintHandle>();
+				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+				
+				// Filter out sleeping constraints in any partially sleeping island
+				if (!Constraint->IsSleeping())
+				{
+					// We will only ever be given constraints from our container (asserts in non-shipping)
+					FCharacterGroundConstraintHandle* CharacterGroundConstraint = Constraint->AsUnsafe<FCharacterGroundConstraintHandle>();
 
-				AddConstraint(Constraint);
+					AddConstraint(CharacterGroundConstraint);
+				}
 			}
 		}
 

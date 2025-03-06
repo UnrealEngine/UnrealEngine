@@ -157,12 +157,18 @@ namespace Chaos
 		{
 			for (const Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
 			{
-				// We will only ever be given constraints from our container (asserts in non-shipping)
-				const FIndexedConstraintHandle* IndexedConstraintHandle = IslandConstraint->GetConstraint()->AsUnsafe<FIndexedConstraintHandle>();
+				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
 
-				int32 ConstraintIndex = IndexedConstraintHandle->GetConstraintIndex();
+				// Filter out sleeping constraints in any partially sleeping island
+				if (!Constraint->IsSleeping())
+				{
+					// We will only ever be given constraints from our container (asserts in non-shipping)
+					const FIndexedConstraintHandle* IndexedConstraintHandle = Constraint->AsUnsafe<FIndexedConstraintHandle>();
 
-				ConstraintIndices.Add(ConstraintIndex);
+					int32 ConstraintIndex = IndexedConstraintHandle->GetConstraintIndex();
+
+					ConstraintIndices.Add(ConstraintIndex);
+				}
 			}
 		}
 
