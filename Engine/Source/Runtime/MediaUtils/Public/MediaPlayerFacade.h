@@ -997,33 +997,33 @@ private:
 		{
 			BlockOnRange = TRange<FMediaTimeStamp>::Empty();
 			CurrentTimeRange = TRange<FTimespan>::Empty();
-			LastTimeRange = TRange<FTimespan>::Empty();
+			LastProcessedTimeRange = TRange<FTimespan>::Empty();
 			RangeIsDirty = false;
-			OnBlockPrimaryIndex = 0;
-			OnBlockSecondaryIndexOffset = 0;
+			OnBlockSequenceIndex = 0;
+			OnBlockLoopIndexOffset = 0;
 		}
 
 	private:
 		/** The hosting player facade */
 		FMediaPlayerFacade* Facade;
 
-		/** The last user set time range to block on */
+		/** The most recently set time range to block on */
 		TRange<FTimespan> CurrentTimeRange;
+
+		/** Last user provided BlockOnRange value */
+		mutable TRange<FTimespan> LastProcessedTimeRange;
 
 		/** The time range to block on sample fetching. */
 		mutable TRange<FMediaTimeStamp> BlockOnRange;
-
-		/** Last user provided BlockOnRange value */
-		mutable TRange<FTimespan> LastTimeRange;
 
 		/** Flag to indicate if internal range is valid or not */
 		mutable bool RangeIsDirty;
 
 		/** Primary ("seek") sequence index used during blocked playback processing */
-		mutable int32 OnBlockPrimaryIndex;
+		mutable int32 OnBlockSequenceIndex;
 
 		/** Secondary (loop) sequence index offset used during blocked playback processing */
-		mutable int32 OnBlockSecondaryIndexOffset;
+		mutable int32 OnBlockLoopIndexOffset;
 	};
 
 	FBlockOnRange BlockOnRange;
