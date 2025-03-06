@@ -15,6 +15,8 @@ struct FScopedDeclarations;
 namespace CrossCompiler
 {
 	struct FLinearAllocator;
+	struct FNodeContainer;
+
 	namespace AST
 	{
 		class FNode;
@@ -37,6 +39,9 @@ namespace CrossCompiler
 
 		// Returns true if successfully parsed
 		SHADERCOMPILERCOMMON_API bool Parse(const FString& Input, const FString& Filename, FCompilerMessages& OutCompilerMessages, TConstArrayView<FScopedDeclarations> InScopedDeclarations, TFunction< void(CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)> Function);
+
+		// Returns true if successfully parsed
+		SHADERCOMPILERCOMMON_API bool Parse(const FString& Input, const FString& Filename, FCompilerMessages& OutCompilerMessages, TConstArrayView<FScopedDeclarations> InScopedDeclarations, CrossCompiler::FNodeContainer& OutContainer);
 
 		// Sample callback to write out all nodes into a string; pass a valid pointer FString* as OutFStringPointer
 		SHADERCOMPILERCOMMON_API void WriteNodesToString(void* OutFStringPointer, CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes);

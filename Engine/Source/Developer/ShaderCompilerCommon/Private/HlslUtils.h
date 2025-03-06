@@ -13,6 +13,11 @@
 
 namespace CrossCompiler
 {
+	namespace AST
+	{
+		class FNode;
+	}
+
 	namespace Memory
 	{
 		struct FPage
@@ -46,6 +51,8 @@ namespace CrossCompiler
 
 	struct FLinearAllocator
 	{
+		UE_NONCOPYABLE(FLinearAllocator);
+
 		FLinearAllocator()
 		{
 			auto* Initial = Memory::FPage::AllocatePage(Memory::MinPageSize);
@@ -211,6 +218,19 @@ namespace CrossCompiler
 		{
 			TArray<TType, FLinearAllocatorPolicy>::AllocatorInstance.LinearAllocator = Allocator;
 		}
+	};
+
+	struct FNodeContainer
+	{
+		UE_NONCOPYABLE(FNodeContainer);
+
+		FNodeContainer()
+			: Nodes(&Allocator)
+		{
+		}
+
+		FLinearAllocator Allocator;
+		TLinearArray<CrossCompiler::AST::FNode*> Nodes;
 	};
 
 	/*

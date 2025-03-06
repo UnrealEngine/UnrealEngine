@@ -2402,41 +2402,13 @@ Done:
 	{
 		bool Parse(const FString& Input, const FString& Filename, FCompilerMessages& OutCompilerMessages, TConstArrayView<FScopedDeclarations> InScopedDeclarations, TCallback* Callback, void* CallbackData)
 		{
-			FLinearAllocator Allocator;
-			FHlslParser Parser(&Allocator, OutCompilerMessages, InScopedDeclarations);
-			if (!Parser.Scanner.Lex(Input, Filename))
-			{
-				return false;
-			}
+			CrossCompiler::FNodeContainer Container;
 
-			//Parser.Scanner.Dump();
-
-			bool bSuccess = true;
-			TLinearArray<AST::FNode*> Nodes(&Allocator);
-			while (Parser.Scanner.HasMoreTokens())
-			{
-				auto LastIndex = Parser.Scanner.GetCurrentTokenIndex();
-
-				static FString GlobalDeclOrDefinition(TEXT("Global declaration or definition"));
-				AST::FNode* Node = nullptr;
-				auto Result = TryTranslationUnit(Parser, &Allocator, &Node);
-				if (Result == EParseResult::Error)
-				{
-					bSuccess = false;
-					break;
-				}
-				else
-				{
-					check(Result == EParseResult::Matched);
-					Nodes.Add(Node);
-				}
-
-				check(LastIndex != Parser.Scanner.GetCurrentTokenIndex());
-			}
+			const bool bSuccess = Parse(Input, Filename, OutCompilerMessages, InScopedDeclarations, Container);
 
 			if (bSuccess && Callback)
 			{
-				Callback(CallbackData, &Allocator, Nodes);
+				Callback(CallbackData, &Container.Allocator, Container.Nodes);
 			}
 
 			return bSuccess;
@@ -2444,22 +2416,35 @@ Done:
 
 		bool Parse(const FString& Input, const FString& Filename, FCompilerMessages& OutCompilerMessages, TConstArrayView<FScopedDeclarations> InScopedDeclarations, TFunction< void(CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)> Function)
 		{
-			FLinearAllocator Allocator;
-			FHlslParser Parser(&Allocator, OutCompilerMessages, InScopedDeclarations);
+			CrossCompiler::FNodeContainer Container;
+
+			const bool bSuccess = Parse(Input, Filename, OutCompilerMessages, InScopedDeclarations, Container);
+
+			if (bSuccess)
+			{
+				Function(&Container.Allocator, Container.Nodes);
+			}
+
+			return bSuccess;
+		}
+
+		bool Parse(const FString& Input, const FString& Filename, FCompilerMessages& OutCompilerMessages, TConstArrayView<FScopedDeclarations> InScopedDeclarations, CrossCompiler::FNodeContainer& OutContainer)
+		{
+			FHlslParser Parser(&OutContainer.Allocator, OutCompilerMessages, InScopedDeclarations);
 			if (!Parser.Scanner.Lex(Input, Filename))
 			{
 				return false;
 			}
 
 			bool bSuccess = true;
-			TLinearArray<AST::FNode*> Nodes(&Allocator);
+
 			AST::FNode* PrevNode = nullptr;
 			while (Parser.Scanner.HasMoreTokens())
 			{
 				auto LastIndex = Parser.Scanner.GetCurrentTokenIndex();
 				static FString GlobalDeclOrDefinition(TEXT("Global declaration or definition"));
 				AST::FNode* Node = nullptr;
-				auto Result = TryTranslationUnit(Parser, &Allocator, &Node);
+				auto Result = TryTranslationUnit(Parser, &OutContainer.Allocator, &Node);
 				if (Result == EParseResult::Error)
 				{
 					bSuccess = false;
@@ -2472,25 +2457,14 @@ Done:
 				else
 				{
 					check(Result == EParseResult::Matched);
-					/*
-					if (bDump && Node)
-					{
-					Node->Dump(0);
-					}
-					*/
 					checkf(Node, TEXT("Null AST Node! PrevNode @ %s(%d)"),
 						((PrevNode && PrevNode->SourceInfo.Filename) ? *(*PrevNode->SourceInfo.Filename) : TEXT("<none>")),
 						(PrevNode ? PrevNode->SourceInfo.Line : 0));
-					Nodes.Add(Node);
+					OutContainer.Nodes.Add(Node);
 				}
 
 				check(LastIndex != Parser.Scanner.GetCurrentTokenIndex());
 				PrevNode = Node;
-			}
-
-			if (bSuccess)
-			{
-				Function(&Allocator, Nodes);
 			}
 
 			return bSuccess;
