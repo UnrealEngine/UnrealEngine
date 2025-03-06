@@ -1316,7 +1316,7 @@ FIoRequest::Cancel()
 }
 
 void
-FIoRequest::UpdatePriority(uint32 NewPriority)
+FIoRequest::UpdatePriority(int32 NewPriority)
 {
 	if (!GIoDispatcher || !Impl || Impl->Priority == NewPriority)
 	{
