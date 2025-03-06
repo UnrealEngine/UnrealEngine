@@ -325,6 +325,12 @@ void UPCGMetadata::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 
 	for (const FPCGMetadataDomainID& DomainID : DomainIDs)
 	{
+		// No need to CRC the default (since it is an alias to one domain)
+		if (DomainID.IsDefault())
+		{
+			continue;
+		}
+
 		bool bIsValid = MetadataDomains[DomainID].IsValid();
 		Ar << bIsValid;
 
