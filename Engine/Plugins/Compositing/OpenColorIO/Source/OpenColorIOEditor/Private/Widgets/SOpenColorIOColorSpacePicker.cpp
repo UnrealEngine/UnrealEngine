@@ -129,7 +129,7 @@ TSharedRef<SWidget> SOpenColorIOColorSpacePicker::HandleColorSpaceComboButtonMen
 				MenuBuilder.AddMenuEntry
 				(
 					FText::FromString(ColorSpaceStr),
-					FText::FromString(ColorSpaceStr),
+					FText::FromString(ColorSpace.Description),
 					FSlateIcon(),
 					FUIAction
 					(
@@ -180,7 +180,7 @@ TSharedRef<SWidget> SOpenColorIOColorSpacePicker::HandleColorSpaceComboButtonMen
 					MenuBuilder.AddMenuEntry
 					(
 						FText::FromString(DisplayViewStr),
-						FText::FromString(DisplayViewStr),
+						FText::FromString(DisplayView.Description),
 						FSlateIcon(),
 						FUIAction
 						(

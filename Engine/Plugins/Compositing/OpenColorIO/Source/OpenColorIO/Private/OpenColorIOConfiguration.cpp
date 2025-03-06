@@ -222,6 +222,8 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 				FOpenColorIOColorSpace ColorSpace;
 				ColorSpace.ColorSpaceName = ExistingColorSpace.ColorSpaceName;
 				ColorSpace.FamilyName = Config->GetColorSpaceFamilyName(*ExistingColorSpace.ColorSpaceName);
+				ColorSpace.Description = Config->GetColorSpaceDescription(*ExistingColorSpace.ColorSpaceName);
+
 				DesiredColorSpaces.Add(ColorSpace);
 			}
 
@@ -234,7 +236,10 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 
 					if (ViewName == ExistingDisplayView.View)
 					{
-						DesiredDisplayViews.Add(ExistingDisplayView);
+						FOpenColorIODisplayView DisplayView = ExistingDisplayView;
+						DisplayView.Description = Config->GetDisplayViewTransformDescription(*ExistingDisplayView.Display, *ExistingDisplayView.View);
+						
+						DesiredDisplayViews.Add(DisplayView);
 						bDisplayViewFound = true;
 						break;
 					}

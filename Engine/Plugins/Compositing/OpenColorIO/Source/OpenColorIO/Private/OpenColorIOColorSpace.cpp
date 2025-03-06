@@ -14,9 +14,10 @@
 
 const TCHAR* FOpenColorIOColorSpace::FamilyDelimiter = TEXT("/");
 
-FOpenColorIOColorSpace::FOpenColorIOColorSpace(const FString& InColorSpaceName, int32 InColorSpaceIndex, const FString& InFamilyName)
+FOpenColorIOColorSpace::FOpenColorIOColorSpace(const FString& InColorSpaceName, int32 InColorSpaceIndex, const FString& InFamilyName, const FString& InDescription)
 	: ColorSpaceName(InColorSpaceName)
 	, FamilyName(InFamilyName)
+	, Description(InDescription)
 { }
 
 FString FOpenColorIOColorSpace::ToString() const
@@ -37,6 +38,7 @@ void FOpenColorIOColorSpace::Reset()
 {
 	ColorSpaceName.Reset();
 	FamilyName.Reset();
+	Description.Reset();
 }
 
 FString FOpenColorIOColorSpace::GetFamilyNameAtDepth(int32 InDepth) const
@@ -65,15 +67,10 @@ FString FOpenColorIOColorSpace::GetFamilyNameAtDepth(int32 InDepth) const
  * FOpenColorIODisplayView implementation
  */
 
-FOpenColorIODisplayView::FOpenColorIODisplayView()
-	: Display()
-	, View()
-{
-}
-
-FOpenColorIODisplayView::FOpenColorIODisplayView(FStringView InDisplayName, FStringView InViewName)
+FOpenColorIODisplayView::FOpenColorIODisplayView(FStringView InDisplayName, FStringView InViewName, const FString& InDescription)
 	: Display(InDisplayName)
 	, View(InViewName)
+	, Description(InDescription)
 {
 }
 
@@ -96,6 +93,7 @@ void FOpenColorIODisplayView::Reset()
 {
 	Display.Reset();
 	View.Reset();
+	Description.Reset();
 }
 
 /*

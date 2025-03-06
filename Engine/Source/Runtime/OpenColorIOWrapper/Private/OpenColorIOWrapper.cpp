@@ -317,6 +317,18 @@ FString FOpenColorIOWrapperConfig::GetDisplayViewTransformName(const TCHAR* InDi
 	return {};
 }
 
+FString FOpenColorIOWrapperConfig::GetDisplayViewDescription(const TCHAR* InDisplayName, const TCHAR* InViewName) const
+{
+	if (IsValid())
+	{
+		const char* DisplayViewDescription = Pimpl->Config->getDisplayViewDescription(StringCast<ANSICHAR>(InDisplayName).Get(), StringCast<ANSICHAR>(InViewName).Get());
+
+		return StringCast<TCHAR>(DisplayViewDescription).Get();
+	}
+
+	return {};
+}
+
 FString FOpenColorIOWrapperConfig::GetDisplayViewTransformDescription(const TCHAR* InDisplayName, const TCHAR* InViewName) const
 {
 	if (IsValid())

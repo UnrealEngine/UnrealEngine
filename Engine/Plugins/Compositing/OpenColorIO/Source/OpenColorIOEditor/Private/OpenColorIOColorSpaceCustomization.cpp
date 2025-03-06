@@ -157,7 +157,7 @@ FOpenColorIOWrapperConfig* IPropertyTypeCustomizationOpenColorIO::GetConfigWrapp
 	return nullptr;
 }
 
-void FOpenColorIOColorSpaceCustomization::ProcessColorSpaceForMenuGeneration(FMenuBuilder& InMenuBuilder, const int32 InMenuDepth, const FString& InPreviousFamilyHierarchy, const FOpenColorIOColorSpace& InColorSpace, TArray<FString>& InOutExistingMenuFilter, const FString& InColorSpaceDescription)
+void FOpenColorIOColorSpaceCustomization::ProcessColorSpaceForMenuGeneration(FMenuBuilder& InMenuBuilder, const int32 InMenuDepth, const FString& InPreviousFamilyHierarchy, const FOpenColorIOColorSpace& InColorSpace, TArray<FString>& InOutExistingMenuFilter)
 {
 	const FString NextFamilyName = InColorSpace.GetFamilyNameAtDepth(InMenuDepth);
 	if (!NextFamilyName.IsEmpty())
@@ -179,7 +179,7 @@ void FOpenColorIOColorSpaceCustomization::ProcessColorSpaceForMenuGeneration(FMe
 	}
 	else
 	{
-		AddMenuEntry(InMenuBuilder, InColorSpace, InColorSpaceDescription);
+		AddMenuEntry(InMenuBuilder, InColorSpace);
 	}
 }
 
@@ -200,23 +200,23 @@ void FOpenColorIOColorSpaceCustomization::PopulateSubMenu(FMenuBuilder& InMenuBu
 			FOpenColorIOColorSpace ColorSpace;
 			ColorSpace.ColorSpaceName = ConfigWrapper->GetColorSpaceName(i);
 			ColorSpace.FamilyName = ConfigWrapper->GetColorSpaceFamilyName(*ColorSpace.ColorSpaceName);
-			const FString ColorSpaceDesc = ConfigWrapper->GetColorSpaceDescription(*ColorSpace.ColorSpaceName);
+			ColorSpace.Description	= ConfigWrapper->GetColorSpaceDescription(*ColorSpace.ColorSpaceName);
 
 			//Filter out color spaces that don't belong to this hierarchy
 			if (InPreviousFamilyHierarchy.IsEmpty() || ColorSpace.FamilyName.Contains(InPreviousFamilyHierarchy))
 			{
-				ProcessColorSpaceForMenuGeneration(InMenuBuilder, InMenuDepth, InPreviousFamilyHierarchy, ColorSpace, ExistingSubMenus, ColorSpaceDesc);
+				ProcessColorSpaceForMenuGeneration(InMenuBuilder, InMenuDepth, InPreviousFamilyHierarchy, ColorSpace, ExistingSubMenus);
 			}
 		}
 	}
 
 }
 
-void FOpenColorIOColorSpaceCustomization::AddMenuEntry(FMenuBuilder& InMenuBuilder, const FOpenColorIOColorSpace& InColorSpace, const FString& InDescription)
+void FOpenColorIOColorSpaceCustomization::AddMenuEntry(FMenuBuilder& InMenuBuilder, const FOpenColorIOColorSpace& InColorSpace)
 {
 	InMenuBuilder.AddMenuEntry(
 		FText::FromString(InColorSpace.ToString()),
-		FText::FromString(InDescription),
+		FText::FromString(InColorSpace.Description),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([this, InColorSpace]
@@ -266,12 +266,12 @@ TSharedRef<SWidget> FOpenColorIOColorSpaceCustomization::HandleSourceComboButton
 				FOpenColorIOColorSpace ColorSpace;
 				ColorSpace.ColorSpaceName = ConfigWrapper->GetColorSpaceName(i);
 				ColorSpace.FamilyName = ConfigWrapper->GetColorSpaceFamilyName(*ColorSpace.ColorSpaceName);
-				const FString ColorSpaceDesc = ConfigWrapper->GetColorSpaceDescription(*ColorSpace.ColorSpaceName);
+				ColorSpace.Description = ConfigWrapper->GetColorSpaceDescription(*ColorSpace.ColorSpaceName);
 
 				//Top level menus have no preceding hierarchy.
 				const int32 CurrentMenuDepth = 0;
 				const FString PreviousHierarchy = FString();
-				ProcessColorSpaceForMenuGeneration(MenuBuilder, CurrentMenuDepth, PreviousHierarchy, ColorSpace, ExistingSubMenus, ColorSpaceDesc);
+				ProcessColorSpaceForMenuGeneration(MenuBuilder, CurrentMenuDepth, PreviousHierarchy, ColorSpace, ExistingSubMenus);
 			}
 
 			if (ColorSpaceCount <= 0)
@@ -298,18 +298,18 @@ void FOpenColorIODisplayViewCustomization::PopulateViewSubMenu(FMenuBuilder& InM
 		for (int32 i = 0; i < ConfigWrapper->GetNumViews(*InDisplayView.Display); ++i)
 		{
 			InDisplayView.View = ConfigWrapper->GetViewName(*InDisplayView.Display, i);
-			const FString Description = ConfigWrapper->GetDisplayViewTransformDescription(*InDisplayView.Display, *InDisplayView.View);
+			InDisplayView.Description = ConfigWrapper->GetDisplayViewTransformDescription(*InDisplayView.Display, *InDisplayView.View);
 
-			AddMenuEntry(InMenuBuilder, InDisplayView, Description);
+			AddMenuEntry(InMenuBuilder, InDisplayView);
 		}
 	}
 }
 
-void FOpenColorIODisplayViewCustomization::AddMenuEntry(FMenuBuilder& InMenuBuilder, const FOpenColorIODisplayView& InDisplayView, const FString& InDescription)
+void FOpenColorIODisplayViewCustomization::AddMenuEntry(FMenuBuilder& InMenuBuilder, const FOpenColorIODisplayView& InDisplayView)
 {
 	InMenuBuilder.AddMenuEntry(
 		FText::FromString(InDisplayView.View),
-		FText::FromString(InDescription),
+		FText::FromString(InDisplayView.Description),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([this, InDisplayView]

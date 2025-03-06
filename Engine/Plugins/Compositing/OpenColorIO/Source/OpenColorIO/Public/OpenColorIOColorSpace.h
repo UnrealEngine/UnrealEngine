@@ -35,7 +35,7 @@ public:
 	/**
 	 * Create and initialize a new instance.
 	 */
-	FOpenColorIOColorSpace(const FString& InColorSpaceName, int32 InColorSpaceIndex, const FString& InFamilyName);
+	FOpenColorIOColorSpace(const FString& InColorSpaceName, int32 InColorSpaceIndex, const FString& InFamilyName, const FString& InDescription = FString());
 
 	/** The ColorSpace name. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=ColorSpace)
@@ -54,6 +54,10 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=ColorSpace)
 	FString FamilyName;
+
+	/** Colorspace description. */
+	UPROPERTY()
+	FString Description;
 
 	/** Delimiter used in the OpenColorIO library to make family hierarchies */
 	static const TCHAR* FamilyDelimiter;
@@ -101,18 +105,24 @@ struct OPENCOLORIO_API FOpenColorIODisplayView
 
 public:
 	/** Default constructor. */
-	FOpenColorIODisplayView();
+	FOpenColorIODisplayView() = default;
 
 	/**
 	 * Create and initialize a new instance.
 	 */
-	FOpenColorIODisplayView(FStringView InDisplayName, FStringView InViewName);
+	FOpenColorIODisplayView(FStringView InDisplayName, FStringView InViewName, const FString& InDescription = FString());
 
+	/** Display name. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorSpace)
 	FString Display;
 
+	/** View name. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorSpace)
 	FString View;
+
+	/** Display-view (transform) description. */
+	UPROPERTY()
+	FString Description;
 
 	FString ToString() const;
 
