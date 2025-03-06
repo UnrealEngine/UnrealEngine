@@ -572,10 +572,16 @@ FReply FEditorStyleSettingsCustomization::OnExportThemeClicked()
 
 	if (FDesktopPlatformModule::Get()->SaveFileDialog(ParentWindowHandle, LOCTEXT("ExportThemeDialogTitle", "Export current theme...").ToString(), FPaths::GetPath(ExportPath), DefaultFileName, TEXT("JSON files (*.json)|*.json"), EFileDialogFlags::None, OutFiles))
 	{
-		const FString SourcePath = USlateThemeManager::Get().GetCurrentTheme().Filename;
-		const FString DestPath = OutFiles[0]; 
+		const FString DestPath = OutFiles[0];
 
-		if (IPlatformFile::GetPlatformPhysical().CopyFile(*DestPath, *SourcePath)) 
+		if (IPlatformFile::GetPlatformPhysical().FileExists(*DestPath))
+		{
+			IPlatformFile::GetPlatformPhysical().DeleteFile(*DestPath);
+		}
+
+		USlateThemeManager::Get().SaveCurrentThemeAs(DestPath);
+
+		if (IPlatformFile::GetPlatformPhysical().FileExists(*DestPath))
 		{
 			ShowNotification(LOCTEXT("ExportThemeSuccess", "Export theme succeeded"), SNotificationItem::CS_Success);
 		}
