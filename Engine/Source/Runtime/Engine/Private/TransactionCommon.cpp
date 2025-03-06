@@ -21,12 +21,12 @@ FPersistentObjectRef::FPersistentObjectRef(UObject* InObject)
 
 			const bool bIsCDO = Obj->HasAllFlags(RF_ClassDefaultObject);
 			const UObject* CDO = bIsCDO ? Obj : nullptr;
-			const bool bIsClassCDO = (CDO != nullptr) ? (CDO->GetClass()->ClassDefaultObject == CDO) : false;
+			const bool bIsClassCDO = (CDO != nullptr) ? (CDO->GetClass()->GetDefaultObject(false) == CDO) : false;
 			if (!bIsClassCDO && CDO)
 			{
 				// Likely a trashed CDO, try to recover
 				// Only known cause of this is ambiguous use of DSOs
-				CDO = CDO->GetClass()->ClassDefaultObject;
+				CDO = CDO->GetClass()->GetDefaultObject(false);
 			}
 			const UActorComponent* AsComponent = Cast<UActorComponent>(Obj);
 			const bool bIsDSO = Obj->HasAnyFlags(RF_DefaultSubObject);

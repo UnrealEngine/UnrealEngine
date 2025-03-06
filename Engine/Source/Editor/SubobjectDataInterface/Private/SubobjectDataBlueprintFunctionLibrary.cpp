@@ -46,7 +46,7 @@ const UObject* USubobjectDataBlueprintFunctionLibrary::GetAssociatedObject(const
 	const UObject* Object = Data.GetObject();
 	if(const UBlueprint* BP = Cast<UBlueprint>(Object))
 	{
-		return BP->GeneratedClass ? BP->GeneratedClass->ClassDefaultObject : nullptr;
+		return BP->GeneratedClass ? BP->GeneratedClass->GetDefaultObject(false) : nullptr;
 	}
 	else
 	{

@@ -581,7 +581,7 @@ bool FCameraShakeSourceShakeTrackEditor::OnShouldFilterCameraShake(const FAssetD
 	if (SelectedObject && SelectedObject->GeneratedClass && SelectedObject->GeneratedClass->IsChildOf(UCameraShakeBase::StaticClass()))
 	{
 		TSubclassOf<UCameraShakeBase> CameraShakeClass = *(SelectedObject->GeneratedClass);
-		if (const UCameraShakeBase* CameraShakeCDO = Cast<UCameraShakeBase>(CameraShakeClass->ClassDefaultObject))
+		if (const UCameraShakeBase* CameraShakeCDO = Cast<UCameraShakeBase>(CameraShakeClass->GetDefaultObject(false)))
 		{
 			return CameraShakeCDO->bSingleInstance;
 		}

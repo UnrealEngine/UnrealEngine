@@ -486,7 +486,7 @@ UDisplayClusterConfigurationData* UDisplayClusterBlueprint::GetOrLoadConfig()
 {
 	if (GeneratedClass)
 	{
-		if (ADisplayClusterRootActor* CDO = Cast<ADisplayClusterRootActor>(GeneratedClass->ClassDefaultObject))
+		if (ADisplayClusterRootActor* CDO = Cast<ADisplayClusterRootActor>(GeneratedClass->GetDefaultObject(false)))
 		{
 			ConfigData = CDO->GetConfigData();
 		}
@@ -503,7 +503,7 @@ void UDisplayClusterBlueprint::SetConfigData(UDisplayClusterConfigurationData* I
 
 	if (GeneratedClass)
 	{
-		if (ADisplayClusterRootActor* CDO = Cast<ADisplayClusterRootActor>(GeneratedClass->ClassDefaultObject))
+		if (ADisplayClusterRootActor* CDO = Cast<ADisplayClusterRootActor>(GeneratedClass->GetDefaultObject(false)))
 		{
 			CDO->UpdateConfigDataInstance(InConfigData, bForceRecreate);
 			GetOrLoadConfig();
@@ -546,7 +546,7 @@ void UDisplayClusterBlueprint::PrepareConfigForExport()
 		return;
 	}
 		
-	ADisplayClusterRootActor* CDO = CastChecked<ADisplayClusterRootActor>(GeneratedClass->ClassDefaultObject);
+	ADisplayClusterRootActor* CDO = CastChecked<ADisplayClusterRootActor>(GeneratedClass->GetDefaultObject(false));
 
 	UDisplayClusterConfigurationData* Data = GetOrLoadConfig();
 	check(Data);

@@ -258,7 +258,7 @@ void FKismetDebugUtilities::OnScriptException(const UObject* ActiveObject, const
 		if (UClass* GeneratedClass = BlueprintObj->GeneratedClass; 
 			ObjectBeingDebugged == nullptr && BPTYPE_FunctionLibrary == BlueprintObj->BlueprintType && GeneratedClass)
 		{
-			ObjectBeingDebugged = GeneratedClass->ClassDefaultObject;
+			ObjectBeingDebugged = GeneratedClass->GetDefaultObject(false);
 		}
 
 		auto IsAPreviewOrInactiveObject = [](const UObject* InObject)

@@ -405,7 +405,7 @@ UObject* FKismetConnectionDrawingPolicy::GetObjectBeingDebugged(UBlueprint* Targ
 		if (UClass* GeneratedClass = TargetBP->GeneratedClass;
 			ActiveObject == nullptr && BPTYPE_FunctionLibrary == TargetBP->BlueprintType && GeneratedClass)
 		{
-			ActiveObject = GeneratedClass->ClassDefaultObject;
+			ActiveObject = GeneratedClass->GetDefaultObject(false);
 		}
 	}
 	return ActiveObject;

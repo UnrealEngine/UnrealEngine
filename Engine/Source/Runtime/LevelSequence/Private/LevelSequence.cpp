@@ -281,11 +281,11 @@ void PurgeLegacyBlueprints(UObject* InObject, UPackage* Package)
 			UObject* OldOuter   = BP->GeneratedClass->GetOuter();
 			UClass*  SuperClass = BP->GeneratedClass->GetSuperClass();
 
-			if( BP->GeneratedClass->ClassDefaultObject )
+			if (UObject* ClassDefaultObject = BP->GeneratedClass->GetDefaultObject(false))
 			{
-				BP->GeneratedClass->ClassDefaultObject->ClearFlags(RF_Public);
-				BP->GeneratedClass->ClassDefaultObject->SetFlags(RF_Transient);
-				BP->GeneratedClass->ClassDefaultObject->RemoveFromRoot();
+				ClassDefaultObject->ClearFlags(RF_Public);
+				ClassDefaultObject->SetFlags(RF_Transient);
+				ClassDefaultObject->RemoveFromRoot();
 			}
 
 			BP->GeneratedClass->ClearFlags(RF_Public);

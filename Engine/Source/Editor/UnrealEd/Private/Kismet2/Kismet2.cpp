@@ -982,7 +982,7 @@ static UObject* ConformComponentsUtils::FindNativeArchetype(const UObject* Nativ
 
 	if (!NativeSubobject)
 	{
-		return Component->GetClass()->ClassDefaultObject;
+		return Component->GetClass()->GetDefaultObject(false);
 	}
 	else if (!Component->IsA(NativeSubobject->GetClass()))
 	{
@@ -1017,7 +1017,7 @@ void FKismetEditorUtilities::ConformBlueprintFlagsAndComponents(UBlueprint* Blue
 		GenClass->ClassFlags |= (ParentClass->ClassFlags & CLASS_ScriptInherit);
 		GenClass->ClassConfigName = ParentClass->ClassConfigName;
 		GenClass->ClassWithin = ParentClass->ClassWithin;
-		if (UObject* GenCDO = GenClass->ClassDefaultObject)
+		if (UObject* GenCDO = GenClass->GetDefaultObject(false))
 		{
 			ConformComponentsUtils::ConformRemovedNativeComponents(GenCDO);
 			GenCDO->InstanceSubobjectTemplates();

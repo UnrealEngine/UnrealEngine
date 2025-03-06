@@ -1394,7 +1394,7 @@ void FGameplayEffectExecutionDefinition::GetAttributeCaptureDefinitions(OUT TArr
 
 	if (CalculationClass)
 	{
-		const UGameplayEffectExecutionCalculation* CalculationCDO = Cast<UGameplayEffectExecutionCalculation>(CalculationClass->ClassDefaultObject);
+		const UGameplayEffectExecutionCalculation* CalculationCDO = Cast<UGameplayEffectExecutionCalculation>(CalculationClass->GetDefaultObject(false));
 		check(CalculationCDO);
 
 		OutCaptureDefs.Append(CalculationCDO->GetAttributeCaptureDefinitions());

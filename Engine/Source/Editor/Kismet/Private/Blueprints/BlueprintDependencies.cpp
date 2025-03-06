@@ -212,7 +212,7 @@ static TArray<const UObject*> UE::Private::GetAllImportedObjects(TConstArrayView
 
 static TArray<const UObject*> UE::Private::GetAllImportedObjects( const UBlueprint* ForBP)
 {
-	return GetAllImportedObjects({ForBP, ForBP->GeneratedClass, ForBP->GeneratedClass->ClassDefaultObject});
+	return GetAllImportedObjects({ForBP, ForBP->GeneratedClass, ForBP->GeneratedClass->GetDefaultObject(false) });
 }
 
 static void UE::Private::AddStructDependencyImpl(const UScriptStruct* Struct, TSet<const UScriptStruct*>& ReferencedStructs)
@@ -387,7 +387,7 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 	// always produced an empty object, which is not meaningful. JsonObjectGraph::Stringify
 	// will provide identity for the UClass:
 	FUtf8String StringifiedClass = UE::JsonObjectGraph::Stringify(
-		{NativeClass, NativeClass->ClassDefaultObject}, 
+		{NativeClass, NativeClass->GetDefaultObject(false)},
 		FJsonStringifyOptions(EJsonStringifyFlags::FilterEditorOnlyData));
 	FBlake3 Hash;
 	Hash.Update(StringifiedClass.GetCharArray().GetData(), StringifiedClass.GetCharArray().Num());

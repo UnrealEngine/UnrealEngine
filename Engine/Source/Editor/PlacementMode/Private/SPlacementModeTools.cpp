@@ -173,7 +173,7 @@ void SPlacementAssetEntry::Construct(const FArguments& InArgs, const TSharedPtr<
 	}
 	else if (bIsActor)
 	{
-		DefaultActor = CastChecked<AActor>(CastChecked<UClass>(Item->AssetData.GetAsset())->ClassDefaultObject);
+		DefaultActor = CastChecked<AActor>(CastChecked<UClass>(Item->AssetData.GetAsset())->GetDefaultObject(false));
 	}
 
 	TSharedPtr<IToolTip> AssetEntryToolTip;
@@ -415,7 +415,7 @@ void SPlacementAssetMenuEntry::Construct(const FArguments& InArgs, const TShared
 	}
 	else if (bIsActor)
 	{
-		DefaultActor = CastChecked<AActor>(CastChecked<UClass>(Item->AssetData.GetAsset())->ClassDefaultObject);
+		DefaultActor = CastChecked<AActor>(CastChecked<UClass>(Item->AssetData.GetAsset())->GetDefaultObject(false));
 	}
 
 	UClass* DocClass = nullptr;

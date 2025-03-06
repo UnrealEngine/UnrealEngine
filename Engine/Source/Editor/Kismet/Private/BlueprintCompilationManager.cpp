@@ -706,8 +706,8 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			UBlueprint* QueuedBP = QueuedJob.BPToCompile;
 
 			ensure(!QueuedBP->GeneratedClass ||
-				!QueuedBP->GeneratedClass->ClassDefaultObject ||
-				!(QueuedBP->GeneratedClass->ClassDefaultObject->HasAnyFlags(RF_NeedLoad)));
+				!QueuedBP->GeneratedClass->GetDefaultObject(false) ||
+				!(QueuedBP->GeneratedClass->GetDefaultObject(false)->HasAnyFlags(RF_NeedLoad)));
 			bool bDefaultComponentMustBeAdded = false;
 			bool bHasPendingUberGraphFrame = false;
 			UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(QueuedBP->GeneratedClass);
@@ -1359,7 +1359,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 
 				if(BP->GeneratedClass)
 				{
-					OldCDOs.Add(BP, BP->GeneratedClass->ClassDefaultObject);
+					OldCDOs.Add(BP, BP->GeneratedClass->GetDefaultObject(false));
 				}
 
 				EBlueprintCompileReinstancerFlags CompileReinstancerFlags =
@@ -1420,14 +1420,14 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 				SCOPED_LOADTIMER_ASSET_TEXT(*BP->GetPathName());
 
 				ensure( BP->GeneratedClass == nullptr ||
-						BP->GeneratedClass->ClassDefaultObject == nullptr || 
-						BP->GeneratedClass->ClassDefaultObject->GetClass() != BP->GeneratedClass);
+						BP->GeneratedClass->GetDefaultObject(false) == nullptr ||
+						BP->GeneratedClass->GetDefaultObject(false)->GetClass() != BP->GeneratedClass);
 				// default value propagation occurs in ReinstaneBatch, CDO will be created via CompileFunctions call:
 				if(BP->ParentClass)
 				{
 					if(BP->GeneratedClass)
 					{
-						BP->GeneratedClass->ClassDefaultObject = nullptr;
+						BP->GeneratedClass->SetDefaultObject(nullptr);
 					}
 
 					// Reset the flag, so if the user tries to use PIE it will warn them if the BP did not compile
@@ -1445,7 +1445,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 					{
 						ChildClass->Bind();
 						ChildClass->StaticLink();
-						ensure(ChildClass->ClassDefaultObject == nullptr);
+						ensure(ChildClass->GetDefaultObject(false) == nullptr);
 					}
 				}
 				else
@@ -1493,8 +1493,8 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			if(!CompilerData.ShouldCompileClassFunctions())
 			{
 				if( BPGC &&
-					(	BPGC->ClassDefaultObject == nullptr || 
-						BPGC->ClassDefaultObject->GetClass() != BPGC) )
+					(	BPGC->GetDefaultObject(false) == nullptr ||
+						BPGC->GetDefaultObject(false)->GetClass() != BPGC) )
 				{
 					if (CompilerData.Reinstancer.IsValid())
 					{
@@ -1504,7 +1504,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 					BPGC->bLayoutChanging = false;
 					BPGC->Bind();
 					BPGC->StaticLink(true);
-					BPGC->ClassDefaultObject = nullptr;
+					BPGC->SetDefaultObject(nullptr);
 					BPGC->GetDefaultObject(true);
 				}
 			}
@@ -1521,8 +1521,8 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 						CompilerData.Reinstancer->PropagateSparseClassDataToNewClass(BPGC);
 					}
 
-					if( BPGC->ClassDefaultObject && 
-						BPGC->ClassDefaultObject->GetClass() == BPGC)
+					if( BPGC->GetDefaultObject(false) &&
+						BPGC->GetDefaultObject(false)->GetClass() == BPGC)
 					{
 						// the CDO has been created early, it is possible that the reflection data was still
 						// being mutated by CompileClassLayout. Warn the user and and move the CDO aside:
@@ -1531,7 +1531,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 							*BP->GetName()
 						);
 
-						BPGC->ClassDefaultObject->Rename(
+						BPGC->GetDefaultObject(false)->Rename(
 							nullptr,
 							// destination - this is the important part of this call. Moving the object 
 							// out of the way so we can reuse its name:
@@ -1540,7 +1540,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 							REN_DoNotDirty | REN_DontCreateRedirectors
 						);
 					}
-					BPGC->ClassDefaultObject = nullptr;
+					BPGC->SetDefaultObject(nullptr);
 		
 					// class layout is ready, we can clear bLayoutChanging and CompileFunctions can create the CDO:
 					BPGC->bLayoutChanging = false;
@@ -1592,7 +1592,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			
 			FKismetCompilerUtilities::UpdateDependentBlueprints(BP);
 
-			ensure(BPGC == nullptr || BPGC->ClassDefaultObject->GetClass() == BPGC);
+			ensure(BPGC == nullptr || BPGC->GetDefaultObject(false)->GetClass() == BPGC);
 		}
 	} // end TimeCompiling scope
 
@@ -1646,13 +1646,13 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 
 				const UBlueprintGeneratedClass* GenClass = Cast<UBlueprintGeneratedClass>(CompilerData.BP->GeneratedClass);
 
-				if (GenClass && GenClass->ClassDefaultObject)
+				if (GenClass && GenClass->GetDefaultObject(false))
 				{
 					for (const FBPVariableDescription& NewInheritedVar : CompilerData.NewDefaultVariables)
 					{
 						if (const FProperty* MatchingProperty = GenClass->FindPropertyByName(NewInheritedVar.VarName))
 						{
-							FBlueprintEditorUtils::PropertyValueFromString(MatchingProperty, NewInheritedVar.DefaultValue, reinterpret_cast<uint8*>(GenClass->ClassDefaultObject.Get()));
+							FBlueprintEditorUtils::PropertyValueFromString(MatchingProperty, NewInheritedVar.DefaultValue, reinterpret_cast<uint8*>(GenClass->GetDefaultObject(false)));
 						}
 					}
 				}
@@ -2095,9 +2095,9 @@ void FBlueprintCompilationManagerImpl::GetDefaultValue(const UClass* ForClass, c
 		return;
 	}
 
-	if (ForClass->ClassDefaultObject)
+	if (ForClass->GetDefaultObject(false))
 	{
-		FBlueprintEditorUtils::PropertyValueToString(Property, (uint8*)ForClass->ClassDefaultObject.Get(), OutDefaultValueAsString);
+		FBlueprintEditorUtils::PropertyValueToString(Property, (uint8*)ForClass->GetDefaultObject(false), OutDefaultValueAsString);
 	}
 	else
 	{
@@ -2154,7 +2154,7 @@ void FBlueprintCompilationManagerImpl::SaveConstructionHashes(const TArray<FComp
 		UBlueprint* BP = CompilerData.BP;
 		if(const UClass* OriginalClass = BP->GeneratedClass)
 		{
-			if( const UObject* CDO = OriginalClass->ClassDefaultObject )
+			if( const UObject* CDO = OriginalClass->GetDefaultObject(false) )
 			{
 				if( FOverridableManager::Get().IsEnabled(CDO) )
 				{
@@ -2169,7 +2169,7 @@ void FBlueprintCompilationManagerImpl::SaveConstructionHashes(const TArray<FComp
 		UBlueprint* BP = CompilerData.BP;
 		if(const UClass* OriginalClass = BP->GeneratedClass)
 		{
-			if(OriginalClass->ClassDefaultObject)
+			if(OriginalClass->GetDefaultObject(false))
 			{
 				// if there are no instances, no need to calculate the class hash:
 				FBlake3Hash ConstructionHash = FBlueprintCompileReinstancer::CalculateConstructionHashIfNecessary(OriginalClass);
@@ -2198,7 +2198,7 @@ void FBlueprintCompilationManagerImpl::ReparentHierarchies(const TMap<UClass*, U
 		for (const TPair<UClass*, UClass*>& OldToNewClass : OldToNewClasses)
 		{
 			// classes with no CDO do not need to be reinstanced:
-			if (OldToNewClass.Key->ClassDefaultObject == nullptr)
+			if (OldToNewClass.Key->GetDefaultObject(false) == nullptr)
 			{
 				continue;
 			}
@@ -2213,7 +2213,7 @@ void FBlueprintCompilationManagerImpl::ReparentHierarchies(const TMap<UClass*, U
 
 			for (UClass* DerivedClass : DerivedClasses)
 			{
-				if (DerivedClass->ClassDefaultObject == nullptr && 
+				if (DerivedClass->GetDefaultObject(false) == nullptr &&
 					DerivedClass->GetSparseClassData(EGetSparseClassDataMethod::ReturnIfNull) == nullptr)
 				{
 					// no CDO->no other instances->no need to reinstance..
@@ -2473,7 +2473,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 			{
 				if(IsValid(ClassToReinstance))
 				{
-					if (ClassToReinstance->ClassDefaultObject)
+					if (ClassToReinstance->GetDefaultObject(false))
 					{
 						ClassesToReinstance.Add(ClassToReinstance);
 					}
@@ -2547,7 +2547,6 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 	// make new hierarchy
 	for(UClass* Class : ClassesToReinstance)
 	{
-		UObject* OriginalCDO = Class->ClassDefaultObject;
 		Reinstancers.Emplace(
 			FReinstancingJob ( 
 				TSharedPtr<FBlueprintCompileReinstancer>( 
@@ -2627,7 +2626,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 		{
 			AddDependentClass(OldClass->GetSuperClass());
 
-			if (const UObject* CDO = OldClass->ClassDefaultObject)
+			if (const UObject* CDO = OldClass->GetDefaultObject(false))
 			{
 				TArray<UObject*> ContainedOldObjects;
 				GetObjectsWithOuter(CDO, ContainedOldObjects);
@@ -2672,7 +2671,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 
 		if (OldClass)
 		{
-			OldCDO = OldClass->ClassDefaultObject;
+			OldCDO = OldClass->GetDefaultObject(false);
 			if (OldCDO && ReinstancingJob.Reinstancer.IsValid())
 			{
 				// Object using overridable serialization need to use delta serialization for it do work appropriately
@@ -2683,7 +2682,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 
 				// We do not expect the CDO to be already created at this point. 
 				// Who ever bother to create it before didn't look if the parent was ready or not.
-				if (NewClass->ClassDefaultObject != nullptr && bUsingOverrideSerialization)
+				if (NewClass->GetDefaultObject(false) != nullptr && bUsingOverrideSerialization)
 				{
 					// Override serialization does not currently want to use any CDO created before this
 					// point. I do not have a test case justifying this need, but renaming the cdo here 
@@ -2692,8 +2691,8 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 					// we will have to address these shortcomings (likely by ordering compilation itself,
 					// rather than reinstancing, more carefully). Discarding the CDO here is also wasteful
 					// - if we cannot use the objects, why create them at all?
-					NewClass->ClassDefaultObject->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-					NewClass->ClassDefaultObject = nullptr;
+					NewClass->GetDefaultObject(false)->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+					NewClass->SetDefaultObject(nullptr);
 				}
 				UObject* NewCDO = NewClass->GetDefaultObject(true);
 
@@ -2754,7 +2753,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 			if (ReinstancingJob.Reinstancer.IsValid())
 			{
 				UBlueprint* CurrentBP = CastChecked<UBlueprint>(BPGClass->ClassGeneratedBy);
-				UObject* NewCDO = CurrentBP->GeneratedClass->ClassDefaultObject;
+				UObject* NewCDO = CurrentBP->GeneratedClass->GetDefaultObject(false);
 				FLinkerLoad* CurrentLinker = CurrentBP->GetLinker();
 				if (CurrentLinker)
 				{
@@ -2822,13 +2821,13 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 
 			UClass* NewClass = ReinstancingJob.OldToNew.Value;
 			if (NewClass && 
-				OldClass->ClassDefaultObject && 
-				NewClass->ClassDefaultObject &&
-				OldClass->ClassDefaultObject != NewClass->ClassDefaultObject)
+				OldClass->GetDefaultObject(false) &&
+				NewClass->GetDefaultObject(false) &&
+				OldClass->GetDefaultObject(false) != NewClass->GetDefaultObject(false))
 			{
-				OldArchetypeToNewArchetype.Add(OldClass->ClassDefaultObject, NewClass->ClassDefaultObject);
+				OldArchetypeToNewArchetype.Add(OldClass->GetDefaultObject(false), NewClass->GetDefaultObject(false));
 				// also map old *default* subobjects to new default subobjects:
-				BuildDSOMap(OldClass->ClassDefaultObject, NewClass->ClassDefaultObject, InOutOldToNewClassMap, OldArchetypeToNewArchetype);
+				BuildDSOMap(OldClass->GetDefaultObject(false), NewClass->GetDefaultObject(false), InOutOldToNewClassMap, OldArchetypeToNewArchetype);
 			}
 
 			TArray<UObject*> ArchetypeObjects;
@@ -3166,8 +3165,9 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 		{
 			CompilerContext.ValidateVariableNames();
 		}
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		CompilerContext.CleanAndSanitizeClass(Ret, MutableView(Ret->ClassDefaultObject));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	Ret->ClassGeneratedBy = BP;
@@ -3703,7 +3703,7 @@ void FBlueprintCompilationManagerImpl::ConformToParentAndInterfaces(UBlueprint* 
 void FBlueprintCompilationManagerImpl::RelinkSkeleton(UClass* SkeletonToRelink)
 {
 	// CDO needs to be moved aside already:
-	ensure(SkeletonToRelink->ClassDefaultObject == nullptr);
+	ensure(SkeletonToRelink->GetDefaultObject(false) == nullptr);
 	ensure(!SkeletonToRelink->GetSuperClass()->HasAnyClassFlags(CLASS_NewerVersionExists));
 
 	SkeletonToRelink->ClassConstructor = nullptr;
@@ -3759,7 +3759,7 @@ void FBlueprintCompilationManagerImpl::QueueOutOfDateDependencies( const TArray<
 		{
 			return
 				CompileRequest.BPToCompile->GeneratedClass != nullptr &&
-				CompileRequest.BPToCompile->GeneratedClass->ClassDefaultObject != nullptr &&
+				CompileRequest.BPToCompile->GeneratedClass->GetDefaultObject(false) != nullptr &&
 				(CompileRequest.CompileOptions & EBlueprintCompileOptions::RegenerateSkeletonOnly)
 				== EBlueprintCompileOptions::None;
 		},

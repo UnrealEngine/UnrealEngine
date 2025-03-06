@@ -496,7 +496,7 @@ FBlueprintCompileReinstancer::FBlueprintCompileReinstancer(UClass* InClassToRein
 	, bIsRootReinstancer(false)
 	, bAllowResaveAtTheEndIfRequested(false)
 {
-	if( InClassToReinstance != nullptr && InClassToReinstance->ClassDefaultObject )
+	if( InClassToReinstance != nullptr && InClassToReinstance->GetDefaultObject(false) )
 	{
 		bool bAutoInferSaveOnCompile = !!(Flags & EBlueprintCompileReinstancerFlags::AutoInferSaveOnCompile);
 		bool bIsBytecodeOnly = !!(Flags & EBlueprintCompileReinstancerFlags::BytecodeOnly);
@@ -526,11 +526,11 @@ FBlueprintCompileReinstancer::FBlueprintCompileReinstancer(UClass* InClassToRein
 
 		if(!bAvoidCDODuplication)
 		{
-			ensure( ClassToReinstance->ClassDefaultObject->GetClass() == DuplicatedClass );
-			ClassToReinstance->ClassDefaultObject->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+			ensure( ClassToReinstance->GetDefaultObject(false)->GetClass() == DuplicatedClass );
+			ClassToReinstance->GetDefaultObject(false)->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 		
-		// Note that we can't clear ClassToReinstance->ClassDefaultObject even though
+		// Note that we can't clear ClassToReinstance->GetDefaultObject(false) even though
 		// we have moved it aside CleanAndSanitizeClass will want to grab the old CDO 
 		// so it can propagate values to the new one note that until that happens we are 
 		// in an extraordinary state: this class has a CDO of a different type
@@ -2006,7 +2006,7 @@ void FBlueprintCompileReinstancer::MoveDependentSkelToReinst(UClass* const Owner
 
 		GIsDuplicatingClassForReinstancing = true;
 		// Create a REINST version of the given class
-		UObject* OldCDO = CurClass->ClassDefaultObject;
+		UObject* OldCDO = CurClass->GetDefaultObject(false);
 		const FName ReinstanceName = MakeUniqueObjectName(GetTransientPackage(), CurClass->GetClass(), *(FString(TEXT("REINST_")) + *CurClass->GetName()));
 
 		if (!IsValid(CurClass) || CurClass->HasAnyClassFlags(CLASS_NewerVersionExists))
@@ -2048,9 +2048,9 @@ void FBlueprintCompileReinstancer::MoveDependentSkelToReinst(UClass* const Owner
 		// Actually move the old CDO reference out of the way
 		if (OldCDO)
 		{
-			CurClass->ClassDefaultObject = nullptr;
+			CurClass->SetDefaultObject(nullptr);
 			OldCDO->Rename(nullptr, ReinstClass->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-			ReinstClass->ClassDefaultObject = OldCDO;
+			ReinstClass->SetDefaultObject(OldCDO);
 			OldCDO->SetClass(ReinstClass);
 		}
 
@@ -2087,7 +2087,7 @@ UClass* FBlueprintCompileReinstancer::MoveCDOToNewClass(UClass* OwnerClass, cons
 		}
 	}
 
-	UObject* OldCDO = OwnerClass->ClassDefaultObject;
+	UObject* OldCDO = OwnerClass->GetDefaultObject(false);
 	const FName ReinstanceName = MakeUniqueObjectName(GetTransientPackage(), OwnerClass->GetClass(), *(FString(TEXT("REINST_")) + *OwnerClass->GetName()));
 
 	checkf(IsValid(OwnerClass), TEXT("%s is invalid - will not duplicate successfully"), *(OwnerClass->GetName()));
@@ -2151,9 +2151,9 @@ UClass* FBlueprintCompileReinstancer::MoveCDOToNewClass(UClass* OwnerClass, cons
 		// @todo: #dano, rename bAvoidCDODuplication because it's really a flag to move the CDO aside not 'prevent duplication':
 		if(bAvoidCDODuplication)
 		{
-			OwnerClass->ClassDefaultObject = nullptr;
+			OwnerClass->SetDefaultObject(nullptr);
 			OldCDO->Rename(nullptr, CopyOfOwnerClass->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch | REN_NonTransactional);
-			CopyOfOwnerClass->ClassDefaultObject = OldCDO;
+			CopyOfOwnerClass->SetDefaultObject(OldCDO);
 		}
 		OldCDO->SetClass(CopyOfOwnerClass);
 	}
@@ -3431,7 +3431,7 @@ FBlake3Hash FBlueprintCompileReinstancer::CalculateConstructionHashIfNecessary(c
 
 FBlake3Hash FBlueprintCompileReinstancer::CalculateConstructionHash(const UClass* ForClass)
 {
-	check(ForClass && ForClass->ClassDefaultObject);
+	check(ForClass && ForClass->GetDefaultObject(false));
 
 	// must capture all template data - just grab the subobjects of the class and exclude the ufunctions.
 	// UFunctions should be excluded as on load of an editor asset they will not include bytecode, but
@@ -3445,7 +3445,7 @@ FBlake3Hash FBlueprintCompileReinstancer::CalculateConstructionHash(const UClass
 		return Obj->IsA<UFunction>();
 	}));
 	Objects.Sort([](const UObject& A, const UObject& B) { return A.GetFName().LexicalLess(B.GetFName()); });
-	Objects.Add(ForClass->ClassDefaultObject);
+	Objects.Add(ForClass->GetDefaultObject(false));
 	
 	FUtf8String TemplateData = UE::JsonObjectGraph::Stringify(
 		Objects,

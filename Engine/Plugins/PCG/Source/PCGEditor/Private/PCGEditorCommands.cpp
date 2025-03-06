@@ -109,7 +109,7 @@ void FPCGEditorSpawnNodeCommands::RegisterCommands()
 			const bool bOverrideLabel = FParse::Value(*CurrentEntry, TEXT("Label="), OutValue, /*bShouldStopOnSeparator=*/true);
 			SpawnCommandInfo->PreconfiguredInfo.Label = FText::FromString(OutValue);
 
-			const UPCGSettings* CDO = CastChecked<UPCGSettings>(FoundClass->ClassDefaultObject);
+			const UPCGSettings* CDO = CastChecked<UPCGSettings>(FoundClass->GetDefaultObject(false));
 			const FText CommandLabelText = bOverrideLabel ? SpawnCommandInfo->PreconfiguredInfo.Label : CDO->GetDefaultNodeTitle();
 			const FText Description = FText::Format(NSLOCTEXT("PCGEditor", "SpawnNodeDescription", "Hold down the bound keys and left click in the graph panel to spawn a {0} node."), CommandLabelText);
 

@@ -244,7 +244,7 @@ void FMVVMListViewBaseExtensionCustomizationExtender::HandleEntryClassChanged(bo
 	// Update other values that depend on the entry class (only if the cached value actually changed)
 	if (bEntryClassChanged && EntryClass)
 	{
-		if (UUserWidget* EntryCDO = Cast<UUserWidget>(EntryClass->ClassDefaultObject))
+		if (const UUserWidget* EntryCDO = Cast<UUserWidget>(EntryClass->GetDefaultObject(false)))
 		{
 			EntryWidgetBlueprint = Cast<UWidgetBlueprint>(EntryCDO->GetClass()->ClassGeneratedBy);
 		}
@@ -265,7 +265,7 @@ FText FMVVMListViewBaseExtensionCustomizationExtender::OnGetSelectedViewModel() 
 		{
 			if (UMVVMBlueprintViewExtension_ListViewBase* ListBaseViewExtension = GetListBaseViewExtension())
 			{
-				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryClass->ClassDefaultObject))
+				if (const UUserWidget* EntryUserWidget = Cast<UUserWidget>(EntryClass->GetDefaultObject(false)))
 				{
 					if (const UWidgetBlueprint* EntryBlueprint = Cast<UWidgetBlueprint>(EntryUserWidget->GetClass()->ClassGeneratedBy))
 					{

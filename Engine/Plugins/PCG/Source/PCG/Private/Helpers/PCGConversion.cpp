@@ -18,7 +18,7 @@ namespace PCGConversion
 		{
 			if (IsValid(Class))
 			{
-				return CastChecked<UPCGSettings>(Class->ClassDefaultObject)->GetDefaultNodeTitle();
+				return CastChecked<UPCGSettings>(Class->GetDefaultObject(false))->GetDefaultNodeTitle();
 			}
 
 			return {};

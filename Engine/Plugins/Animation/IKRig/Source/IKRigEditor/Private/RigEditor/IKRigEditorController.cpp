@@ -873,7 +873,7 @@ bool FIKRigEditorController::PromptToAddDefaultSolver() const
 			continue; // skip base class
 		}
 
-		//const UIKRigSolver* SolverCDO = CastChecked<UIKRigSolver>(Class->ClassDefaultObject);
+		//const UIKRigSolver* SolverCDO = CastChecked<UIKRigSolver>(Class->GetDefaultObject(false));
 		TSharedPtr<FIKRigSolverTypeAndName> SolverType = MakeShared<FIKRigSolverTypeAndName>();
 		SolverType->NiceName = FText::FromString(Struct->GetName());
 		SolverType->SolverType = Struct;

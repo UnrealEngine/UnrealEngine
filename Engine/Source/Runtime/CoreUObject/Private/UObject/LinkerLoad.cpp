@@ -5234,7 +5234,7 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 					&& Export.SuperIndex.IsImport())
 				{
 					const UClass* AsClass = dynamic_cast<UClass*>(SuperStruct);
-					if (AsClass && !AsClass->ClassDefaultObject)
+					if (AsClass && !AsClass->GetDefaultObject(false))
 					{
 						check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 						SuperStruct->SetFlags(RF_NeedLoad);

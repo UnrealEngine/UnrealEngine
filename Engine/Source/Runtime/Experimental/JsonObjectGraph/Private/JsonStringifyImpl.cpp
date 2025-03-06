@@ -79,7 +79,7 @@ static void FilterEditorOnlyObjects(
 	#if WITH_EDITOR
 	Objects.SetNum(Algo::StableRemoveIf(Objects, [](const UObject* Obj) {
 		const UClass* NativeClass = GetFirstNativeClass(Obj->GetClass());
-		return IsEditorOnlyObject(NativeClass) || !(NativeClass->ClassDefaultObject->NeedsLoadForClient() || NativeClass->ClassDefaultObject->NeedsLoadForServer());
+		return IsEditorOnlyObject(NativeClass) || !(NativeClass->GetDefaultObject(false)->NeedsLoadForClient() || NativeClass->GetDefaultObject(false)->NeedsLoadForServer());
 		}));
 	#endif
 }
