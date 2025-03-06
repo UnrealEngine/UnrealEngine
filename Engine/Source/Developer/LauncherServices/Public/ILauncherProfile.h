@@ -234,11 +234,14 @@ namespace ELauncherProfileValidationErrors
 		/** Build Target is required */
 		BuildTargetIsRequired,
 
-		/** FallbackBuild Target is required */
+		/** Fallback Build Target is required */
 		FallbackBuildTargetIsRequired,
 
 		/** Packaging and deploying are mutually exclusive */
 		CopyToDeviceRequiresNoPackaging,
+
+		/** Zen Pak Streaming requires deployment and launching */
+		ZenPakStreamingRequiresDeployAndLaunch,
 
 		Count
 	};
@@ -1366,7 +1369,7 @@ public:
 	virtual bool IsUsingIoStore() const = 0;
 
 	/**
-	 * Sets whether to use the Zen storage server
+	 * Sets whether to use the Zen storage server. Note, this property is ignored if the project itself is configured to use Zen store (via UProjectPackagingSettings::bUseZenStore)
 	 * @param bUseZenStore Whether to use the Zen storage server
 	 */
 	virtual void SetUseZenStore(bool bUseZenStore) = 0;
@@ -1377,6 +1380,49 @@ public:
 	 * @return true if using Zen storage server
 	 */
 	virtual bool IsUsingZenStore() const = 0;
+
+	/**
+	 * Set whether to import a Zen snapshot before cooking.
+	 * 
+	 * @param Import Whether to import a Zen snapshot
+	 */
+	virtual void SetImportingZenSnapshot( bool Import ) = 0;
+
+	/**
+	 * Checks whether a Zen snapshot will be imported before cooking.
+	 * 
+	 * @return true if importing a Zen snapshot, false otherwise
+	 */
+	virtual bool IsImportingZenSnapshot() const = 0;
+
+	/**
+	 * Set whether to use Zen pak streaming.
+	 * 
+	 * @param UseZenPakStreaming Whether use Zen pak streaming.
+	 */
+	virtual void SetUseZenPakStreaming( bool UseZenPakStreaming ) = 0;
+
+	/**
+	 * Checks whether Zen pak streaming will be used.
+	 * 
+	 * @return true if using Zen pak streaming, false otherwise
+	 */
+	virtual bool IsUsingZenPakStreaming() const = 0;
+
+	/**
+	 * Sets whether to use Zen pak streaming from the given path.
+	 * Assumes the path contains a suitable build
+	 * 
+	 * @param Path Path to the build to use for Zen pak streaming
+	 */
+	virtual void SetZenPakStreamingPath( const FString& Path ) = 0;
+
+	/**
+	 * Get the current Zen pak streaming path, if it is being used.
+	 * 
+	 * @return current Zen pak streaming path, if any
+	 */
+	virtual FString GetZenPakStreamingPath() const = 0;
 
 	/**
 	 * Sets whether to make a binary config file during packaging

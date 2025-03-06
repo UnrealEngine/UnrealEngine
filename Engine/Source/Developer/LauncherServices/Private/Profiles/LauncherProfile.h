@@ -54,8 +54,9 @@ enum ELauncherVersion
 	LAUNCHERSERVICES_REMOVEDNUMCOOKERSTOSPAWN = 32,
 	LAUNCHERSERVICES_ADDEDORIGINALRELEASEVERSION = 33,
 	LAUNCHERSERVICES_ADDBUILDTARGETNAME = 34,
-	LAUNCHERSERVICED_ADDEDRETAINSTAGEDDIRECTORY = 35,
-	LAUNCHERSERVICED_REMOVEDRETAINSTAGEDDIRECTORY = 36,
+	LAUNCHERSERVICES_ADDEDRETAINSTAGEDDIRECTORY = 35,
+	LAUNCHERSERVICES_REMOVEDRETAINSTAGEDDIRECTORY = 36,
+	LAUNCHERSERVICES_ADDZENOPTIONS = 37,
 	//ADD NEW STUFF HERE
 
 
@@ -1108,10 +1109,18 @@ public:
 			Archive << BuildTargetName;
 		}
 
-		if (Version >= LAUNCHERSERVICED_ADDEDRETAINSTAGEDDIRECTORY && Version < LAUNCHERSERVICED_REMOVEDRETAINSTAGEDDIRECTORY)
+		if (Version >= LAUNCHERSERVICES_ADDEDRETAINSTAGEDDIRECTORY && Version < LAUNCHERSERVICES_REMOVEDRETAINSTAGEDDIRECTORY)
 		{
 			bool bRetainStagedDirectory = false;
 			Archive << bRetainStagedDirectory;
+		}
+
+		if (Version >= LAUNCHERSERVICES_ADDZENOPTIONS)
+		{
+			Archive << bUseZenStore;
+			Archive << bImportingZenSnapshot;
+			Archive << bUseZenPakStreaming;
+			Archive << ZenPakStreamingPath;
 		}
 
 		DefaultLaunchRole->Serialize(Archive);
@@ -1259,6 +1268,11 @@ public:
 		Writer.WriteValue("MakeBinaryConfig", bMakeBinaryConfig);
 		Writer.WriteValue("BuildTargetSpecified", BuildTargetSpecified);
 		Writer.WriteValue("BuildTargetName", BuildTargetName);
+		Writer.WriteValue("UseZenStore", bUseZenStore);
+		Writer.WriteValue("ImportingZenSnapshot", bImportingZenSnapshot);
+		Writer.WriteValue("UseZenPakStreaming", bUseZenPakStreaming);
+		Writer.WriteValue("ZenPakStreamingPath", ZenPakStreamingPath);
+
 
 		// serialize the default launch role
 		DefaultLaunchRole->Save(Writer, TEXT("DefaultRole"));
@@ -1962,6 +1976,14 @@ public:
 			BuildTargetName = Object.GetStringField(TEXT("BuildTargetName"));
 		}
 
+		if (Version >= LAUNCHERSERVICES_ADDZENOPTIONS)
+		{
+			bUseZenStore = Object.GetBoolField(TEXT("UseZenStore"));
+			bImportingZenSnapshot = Object.GetBoolField(TEXT("ImportingZenSnapshot"));
+			bUseZenPakStreaming = Object.GetBoolField(TEXT("UseZenPakStreaming"));
+			ZenPakStreamingPath = Object.GetStringField(TEXT("ZenPakStreamingPath"));
+		}
+
 		// load the default launch role
 		TSharedPtr<FJsonObject> Role = Object.GetObjectField(TEXT("DefaultRole"));
 		DefaultLaunchRole->Load(*(Role.Get()));
@@ -2109,6 +2131,8 @@ public:
 		bNotForLicensees = false;
 		bUseIoStore = false;
 		bUseZenStore = false;
+		bImportingZenSnapshot = false;
+		bUseZenPakStreaming = false;
 		bShouldUpdateFlash = false;
 		bIsDeviceASimulator = false;
 		bMakeBinaryConfig = false;
@@ -2629,6 +2653,59 @@ public:
 		return bUseZenStore;
 	}
 
+	virtual void SetImportingZenSnapshot( bool Import ) override
+	{
+		if (bImportingZenSnapshot != Import)
+		{
+			bImportingZenSnapshot = Import;
+
+			Validate();
+		}
+	}
+
+	virtual bool IsImportingZenSnapshot() const override
+	{
+		if (CookMode != ELauncherProfileCookModes::DoNotCook)
+		{
+			return bImportingZenSnapshot;
+		}
+		return false;
+	}
+
+	virtual void SetUseZenPakStreaming( bool UseZenPakStreaming ) override
+	{
+		if (bUseZenPakStreaming != UseZenPakStreaming)
+		{
+			bUseZenPakStreaming = UseZenPakStreaming;
+
+			Validate();
+		}
+	}
+
+	virtual bool IsUsingZenPakStreaming() const override
+	{
+		if (CookMode == ELauncherProfileCookModes::DoNotCook)
+		{
+			return bUseZenPakStreaming;
+		}
+		return false;
+	}
+
+	virtual void SetZenPakStreamingPath( const FString& Path ) override
+	{
+		if (ZenPakStreamingPath != Path)
+		{
+			ZenPakStreamingPath = Path;
+
+			Validate();
+		}
+	}
+
+	virtual FString GetZenPakStreamingPath() const override
+	{
+		return ZenPakStreamingPath;
+	}
+
 	virtual void SetShouldUpdateDeviceFlash(bool bInShouldUpdateFlash) override
 	{
 		bShouldUpdateFlash = bInShouldUpdateFlash;
@@ -2722,7 +2799,7 @@ protected:
 		}
 
 		// Deploy: deployment by copying to devices requires cooking by the book
-		if ((DeploymentMode == ELauncherProfileDeploymentModes::CopyToDevice) && ((CookMode != ELauncherProfileCookModes::ByTheBook)&&(CookMode!=ELauncherProfileCookModes::ByTheBookInEditor)))
+		if ((DeploymentMode == ELauncherProfileDeploymentModes::CopyToDevice) && ((CookMode != ELauncherProfileCookModes::ByTheBook)&&(CookMode!=ELauncherProfileCookModes::ByTheBookInEditor)) && !IsUsingZenPakStreaming())
 		{
 			ValidationErrors.Add(ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook);
 		}
@@ -2757,6 +2834,12 @@ protected:
 					break;
 				}
 			}
+		}
+
+		// Launch: Zen pak streaming requires deployment and launch
+		if (IsUsingZenPakStreaming() && (LaunchMode == ELauncherProfileLaunchModes::DoNotLaunch || DeploymentMode != ELauncherProfileDeploymentModes::CopyToDevice))
+		{
+			ValidationErrors.Add(ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch);
 		}
 
 		if (CookUnversioned && CookIncremental && ((CookMode == ELauncherProfileCookModes::ByTheBook) || (CookMode == ELauncherProfileCookModes::ByTheBookInEditor)))
@@ -3245,6 +3328,9 @@ private:
 	// otherwise this is an absolute path.
 	FString ShareableProjectPath;
 
+	// Holds the full path to a folder to use for Zen pak streaming
+	FString ZenPakStreamingPath;
+
 	// Holds the collection of validation errors.
 	TArray<ELauncherProfileValidationErrors::Type> ValidationErrors;
 	FString InvalidPlatform;
@@ -3269,6 +3355,12 @@ private:
 	
 	// Use Zen storage server
 	bool bUseZenStore;
+
+	// Import a Zen snapshot before cooking
+	bool bImportingZenSnapshot;
+
+	// Use Zen pak streaming
+	bool bUseZenPakStreaming;
 
 	// Make binary config.
 	bool bMakeBinaryConfig;

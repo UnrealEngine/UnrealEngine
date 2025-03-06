@@ -594,14 +594,23 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		*SessionName);
 	}
 
-	FString AdditionalCommandLine = FString::Printf(TEXT(" -addcmdline=\"%s%s %s %s\""),
+	// zen pak streaming commandline
+	FString ZenPakStreamingCommands;
+	if (InProfile->IsUsingZenPakStreaming())
+	{
+		ZenPakStreamingCommands = FString::Printf(TEXT("-ZenPak -ZenWorkspaceSharePath=\\\"%s\\\" "), *InProfile->GetZenPakStreamingPath() );
+	}
+
+	FString AdditionalCommandLine;
+	FString AddCmdLine = FString::Printf(TEXT("%s%s %s %s %s"),
 		*SessionCommands,
 		*RoleCommands,
 		*LocalizationCommands,
+		*ZenPakStreamingCommands,
 		*InProfile->GetAdditionalCommandLineParameters());
-	if (AdditionalCommandLine.EndsWith(TEXT("\"  \"")))
+	if (!AddCmdLine.TrimStartAndEnd().IsEmpty()) // don't bother with -addcmdline if it's empty
 	{
-		AdditionalCommandLine.Reset(); // don't bother with -addcmdline if it's empty
+		AdditionalCommandLine = FString::Printf(TEXT(" -addcmdline=\"%s\""), *AddCmdLine);
 	}
 
 
@@ -700,6 +709,10 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 			if (InProfile->IsUsingZenStore())
 			{
 				UATCommand += TEXT(" -zenstore");
+			}
+			if (InProfile->IsImportingZenSnapshot())
+			{
+				UATCommand += TEXT(" -snapshot");
 			}
 
 			if (FDerivedDataCacheInterface* DDC = TryGetDerivedDataCache())
@@ -811,6 +824,10 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 			{
 				UATCommand += TEXT(" -zenstore");
 			}
+			if (InProfile->IsImportingZenSnapshot())
+			{
+				UATCommand += TEXT(" -snapshot");
+			}
 
 			if (FDerivedDataCacheInterface* DDC = GetDerivedDataCache())
 			{
@@ -845,6 +862,10 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		{
 			UATCommand += TEXT(" -zenstore");
 		}
+		if (InProfile->IsImportingZenSnapshot())
+		{
+			UATCommand += TEXT(" -snapshot");
+		}
 		break;
 	case ELauncherProfileCookModes::ByTheBookInEditor:
 		UATCommand += MapList;
@@ -853,6 +874,10 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		if (InProfile->IsUsingZenStore())
 		{
 			UATCommand += TEXT(" -zenstore");
+		}
+		if (InProfile->IsImportingZenSnapshot())
+		{
+			UATCommand += TEXT(" -snapshot");
 		}
 		if (InProfile->IsPackingWithUnrealPak())
 		{
@@ -869,6 +894,12 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		break;
 	case ELauncherProfileCookModes::DoNotCook:
 		UATCommand += TEXT(" -skipcook");
+		if (InProfile->IsUsingZenPakStreaming())
+		{
+			// @fixme: should auto-configure the zen dynamic workspace in UAT?
+			//UATCommand += TEXT(" -createdynamiczenworkspace=");
+			//UATCommand += InProfile->GetZenPakStreamingPath();
+		}
 		break;
 	}
 
