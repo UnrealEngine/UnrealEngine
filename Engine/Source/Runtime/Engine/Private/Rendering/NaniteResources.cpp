@@ -746,6 +746,8 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 
 	bEvaluateWorldPositionOffset = ProxyDesc.bEvaluateWorldPositionOffset;
 	
+	bCompatibleWithLumenCardSharing = MaterialAudit.bCompatibleWithLumenCardSharing;
+
 	MaterialSections.SetNum(MeshSections.Num());
 
 	for (int32 SectionIndex = 0; SectionIndex < MeshSections.Num(); ++SectionIndex)
@@ -2310,6 +2312,8 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 	// Nanite always uses GPUScene, so we can skip expensive primitive uniform buffer updates.
 	bVFRequiresPrimitiveUniformBuffer = false;
+
+	bCompatibleWithLumenCardSharing = MaterialAudit.bCompatibleWithLumenCardSharing;
 
 	// Indicates if 1 or more materials contain settings not supported by Nanite.
 	//bHasMaterialErrors = false;

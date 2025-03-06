@@ -69,6 +69,10 @@ struct FMaterialInstanceBasePropertyOverrides
 	UPROPERTY(EditAnywhere, Category = Material)
 	uint8 bOverride_MaxWorldPositionOffsetDisplacement : 1;
 
+	/** Enables override of the bCompatibleWithLumenCardSharing property. */
+	UPROPERTY(EditAnywhere, Category = Material)
+	uint8 bOverride_CompatibleWithLumenCardSharing : 1;
+
 	/** Indicates that the material should be rendered without backface culling and the normal should be flipped for backfaces. */
 	UPROPERTY(EditAnywhere, Category = Material, meta = (editcondition = "bOverride_TwoSided"))
 	uint8 TwoSided : 1;
@@ -102,6 +106,10 @@ struct FMaterialInstanceBasePropertyOverrides
 	/** Whether or not displacement fade is enabled. */
 	UPROPERTY(EditAnywhere, Category = Material, meta = (editcondition = "bOverride_bEnableDisplacementFade"))
 	uint8 bEnableDisplacementFade : 1;
+
+	/** When true, allows to share Lumen Cards between different instances even when material uses world position or per instance data, which may change material look per instance. All materials on a component needs this flag set for sharing to work. */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (editcondition = "bOverride_CompatibleWithLumenCardSharing"))
+	uint8 bCompatibleWithLumenCardSharing : 1;
 	
 	/** The blend mode */
 	UPROPERTY(EditAnywhere, Category = Material, meta = (editcondition = "bOverride_BlendMode"))

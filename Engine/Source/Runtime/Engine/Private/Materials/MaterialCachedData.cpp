@@ -30,6 +30,8 @@
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "Materials/MaterialExpressionUserSceneTexture.h"
 #include "Materials/MaterialExpressionMeshPaintTextureObject.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialExpressionActorPositionWS.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "VT/RuntimeVirtualTexture.h"
@@ -67,6 +69,7 @@ FMaterialCachedExpressionData::FMaterialCachedExpressionData()
 	, bHasVertexInterpolator(false)
 	, bHasCustomizedUVs(false)
 	, bHasMeshPaintTexture(false)
+	, bHasWorldPosition(false)
 {
 	QualityLevelsUsed.AddDefaulted(EMaterialQualityLevel::Num);
 #if WITH_EDITORONLY_DATA
@@ -596,6 +599,14 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 		else if (Expression->IsA(UMaterialExpressionMeshPaintTextureObject::StaticClass()))
 		{
 			bHasMeshPaintTexture = true;
+		}
+		else if (Expression->IsA(UMaterialExpressionWorldPosition::StaticClass()))
+		{
+			bHasWorldPosition = true;
+		}
+		else if (Expression->IsA(UMaterialExpressionActorPositionWS::StaticClass()))
+		{
+			bHasWorldPosition = true;
 		}
 		else if (UMaterialExpressionMaterialAttributeLayers* LayersExpression = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression))
 		{

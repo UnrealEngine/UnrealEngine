@@ -2346,6 +2346,7 @@ void UMaterialInstance::UpdateOverridableBaseProperties()
 		bEnableDisplacementFade = false;
 		DisplacementFadeRange = FDisplacementFadeRange();
 		MaxWorldPositionOffsetDisplacement = 0.0f;
+		bCompatibleWithLumenCardSharing = false;
 		return;
 	}
 
@@ -2524,6 +2525,16 @@ void UMaterialInstance::UpdateOverridableBaseProperties()
 	{
 		MaxWorldPositionOffsetDisplacement = Parent->GetMaxWorldPositionOffsetDisplacement();
 		BasePropertyOverrides.MaxWorldPositionOffsetDisplacement = MaxWorldPositionOffsetDisplacement;
+	}
+
+	if (BasePropertyOverrides.bOverride_CompatibleWithLumenCardSharing)
+	{
+		bCompatibleWithLumenCardSharing = BasePropertyOverrides.bCompatibleWithLumenCardSharing;
+	}
+	else
+	{
+		bCompatibleWithLumenCardSharing = Parent->IsCompatibleWithLumenCardSharing();
+		BasePropertyOverrides.bCompatibleWithLumenCardSharing = bCompatibleWithLumenCardSharing;
 	}
 }
 
@@ -4846,6 +4857,7 @@ void UMaterialInstance::GetBasePropertyOverridesHash(FSHAHash& OutHash)const
 	GetPropertyOverrideHash(IsDisplacementFadeEnabled(), Mat->IsDisplacementFadeEnabled(), TEXT("bOverride_bEnableDisplacementFade"));
 	GetPropertyOverrideHash(GetDisplacementFadeRange(), Mat->GetDisplacementFadeRange(), TEXT("bOverride_DisplacementFadeRange"));
 	GetPropertyOverrideHash(GetMaxWorldPositionOffsetDisplacement(), Mat->GetMaxWorldPositionOffsetDisplacement(), TEXT("bOverride_MaxWorldPositionOffsetDisplacement"));
+	GetPropertyOverrideHash(IsCompatibleWithLumenCardSharing(), Mat->IsCompatibleWithLumenCardSharing(), TEXT("bOverride_CompatibleWithLumenCardSharing"));
 	
 	if (bHasOverrides)
 	{
@@ -5002,6 +5014,11 @@ bool UMaterialInstance::HasPixelAnimation() const
 bool UMaterialInstance::IsMasked() const
 {
 	return IsMaskedBlendMode(GetBlendMode()) || (IsTranslucentOnlyBlendMode(GetBlendMode()) && GetCastDynamicShadowAsMasked());
+}
+
+bool UMaterialInstance::IsCompatibleWithLumenCardSharing() const
+{
+	return bCompatibleWithLumenCardSharing;
 }
 
 USubsurfaceProfile* UMaterialInstance::GetSubsurfaceProfile_Internal() const
@@ -5289,6 +5306,7 @@ bool UMaterialInstance::IsRedundant() const
 	|| BasePropertyOverrides.bOverride_DitheredLODTransition 
 	|| BasePropertyOverrides.bOverride_CastDynamicShadowAsMasked
 	|| BasePropertyOverrides.bOverride_TwoSided 
+	|| BasePropertyOverrides.bOverride_CompatibleWithLumenCardSharing
 	|| BasePropertyOverrides.bOutputTranslucentVelocity
 	|| BasePropertyOverrides.bHasPixelAnimation)
 	{

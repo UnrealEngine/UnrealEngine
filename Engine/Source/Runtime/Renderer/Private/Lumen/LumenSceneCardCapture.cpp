@@ -632,7 +632,9 @@ FCardPageRenderData::FCardPageRenderData(
 	int32 InPrimitiveGroupIndex,
 	int32 InCardIndex,
 	int32 InPageTableIndex,
-	bool bInResampleLastLighting)
+	bool bInResampleLastLighting,
+	bool bInAxisXFlipped,
+	int32 InCopyCardIndex)
 	: PrimitiveGroupIndex(InPrimitiveGroupIndex)
 	, CardIndex(InCardIndex)
 	, PageTableIndex(InPageTableIndex)
@@ -641,6 +643,8 @@ FCardPageRenderData::FCardPageRenderData(
 	, SurfaceCacheAtlasRect(InSurfaceCacheAtlasRect)
 	, CardWorldOBB(InLumenCard.WorldOBB)
 	, bResampleLastLighting(bInResampleLastLighting)
+	, bAxisXFlipped(bInAxisXFlipped)
+	, CopyCardIndex(InCopyCardIndex)
 {
 	ensure(CardIndex >= 0 && PageTableIndex >= 0);
 

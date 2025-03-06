@@ -5074,6 +5074,7 @@ FMaterialInstanceBasePropertyOverrides::FMaterialInstanceBasePropertyOverrides()
 	,bOverride_bEnableDisplacementFade(false)
 	,bOverride_DisplacementFadeRange(false)
 	,bOverride_MaxWorldPositionOffsetDisplacement(false)
+	,bOverride_CompatibleWithLumenCardSharing(false)
 	,TwoSided(0)
 	,bIsThinSurface(false)
 	,DitheredLODTransition(0)
@@ -5082,6 +5083,7 @@ FMaterialInstanceBasePropertyOverrides::FMaterialInstanceBasePropertyOverrides()
 	,bHasPixelAnimation(false)
 	,bEnableTessellation(false)
 	,bEnableDisplacementFade(false)
+	,bCompatibleWithLumenCardSharing(false)
 	,BlendMode(BLEND_Opaque)
 	,ShadingModel(MSM_DefaultLit)
 	,OpacityMaskClipValue(.333333f)
@@ -5107,6 +5109,7 @@ bool FMaterialInstanceBasePropertyOverrides::operator==(const FMaterialInstanceB
 		bOverride_bEnableDisplacementFade == Other.bOverride_bEnableDisplacementFade &&
 		bOverride_DisplacementFadeRange == Other.bOverride_DisplacementFadeRange &&
 		bOverride_MaxWorldPositionOffsetDisplacement == Other.bOverride_MaxWorldPositionOffsetDisplacement &&
+		bOverride_CompatibleWithLumenCardSharing == Other.bOverride_CompatibleWithLumenCardSharing &&
 		OpacityMaskClipValue == Other.OpacityMaskClipValue &&
 		BlendMode == Other.BlendMode &&
 		TwoSided == Other.TwoSided &&
@@ -5120,6 +5123,7 @@ bool FMaterialInstanceBasePropertyOverrides::operator==(const FMaterialInstanceB
 		DisplacementScaling == Other.DisplacementScaling &&
 		bEnableDisplacementFade == Other.bEnableDisplacementFade &&
 		DisplacementFadeRange == Other.DisplacementFadeRange &&
+		bCompatibleWithLumenCardSharing == Other.bCompatibleWithLumenCardSharing &&
 		MaxWorldPositionOffsetDisplacement == Other.MaxWorldPositionOffsetDisplacement;
 }
 

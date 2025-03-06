@@ -662,6 +662,7 @@ class UMaterialInstance : public UMaterialInterface
 	uint8 bHasPixelAnimation : 1;
 	uint8 bEnableTessellation : 1;
 	uint8 bEnableDisplacementFade : 1;
+	uint8 bCompatibleWithLumenCardSharing : 1;
 protected:
 	uint8 bLoadedCachedData : 1;
 public:
@@ -927,6 +928,7 @@ public:
 	ENGINE_API virtual bool CastsRayTracedShadows() const override;
 	ENGINE_API virtual bool IsTessellationEnabled() const override;
 	ENGINE_API virtual bool HasSubstrateRoughnessTracking() const override;
+	ENGINE_API virtual bool IsCompatibleWithLumenCardSharing() const override;
 
 	/** Checks to see if an input property should be active, based on the state of the material */
 	ENGINE_API virtual bool IsPropertyActive(EMaterialProperty InProperty) const override;

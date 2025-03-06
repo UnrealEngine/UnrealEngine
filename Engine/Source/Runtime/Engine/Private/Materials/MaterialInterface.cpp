@@ -1523,6 +1523,11 @@ bool UMaterialInterface::HasSubstrateRoughnessTracking() const
 	return true;
 }
 
+bool UMaterialInterface::IsCompatibleWithLumenCardSharing() const
+{
+	return false;
+}
+
 void UMaterialInterface::SetFeatureLevelToCompile(ERHIFeatureLevel::Type FeatureLevel, bool bShouldCompile)
 {
 	uint32 FeatureLevelBit = (1 << FeatureLevel);

@@ -71,6 +71,151 @@ namespace Lumen
 	uint32 GetCompactedFeedbackBufferSize();
 };
 
+union FLumenCardId
+{
+	static constexpr uint64 InvalidPackedValue = -1;
+
+	uint64 PackedValue;
+	struct
+	{
+		uint32 ResLevelBiasX : 4;
+		uint32 ResLevelBiasY : 4;
+		uint32 AxisAlignedDirectionIndex : 3;
+		uint32 Unused : 21;
+		uint32 CustomId;
+	};
+
+	FLumenCardId() = default;
+
+	FLumenCardId(uint32 InCustomId, uint8 InAxisAlignedDirectionIndex, uint8 InResLevelBiasX, uint8 InResLevelBiasY)
+	{
+		if (InCustomId != UINT32_MAX)
+		{
+			check(InAxisAlignedDirectionIndex <= 7u && InResLevelBiasX <= 15u && InResLevelBiasY <= 15u);
+			CustomId = InCustomId;
+			Unused = 0;
+			AxisAlignedDirectionIndex = InAxisAlignedDirectionIndex;
+			ResLevelBiasX = InResLevelBiasX;
+			ResLevelBiasY = InResLevelBiasY;
+		}
+		else
+		{
+			Invalidate();
+		}
+	}
+
+	bool operator<(const FLumenCardId& Other) const
+	{
+		return PackedValue < Other.PackedValue;
+	}
+
+	bool operator<=(const FLumenCardId& Other) const
+	{
+		return PackedValue <= Other.PackedValue;
+	}
+
+	bool operator==(const FLumenCardId& Other) const
+	{
+		return PackedValue == Other.PackedValue;
+	}
+
+	bool operator!=(const FLumenCardId& Other) const
+	{
+		return PackedValue != Other.PackedValue;
+	}
+
+	bool IsValid() const
+	{
+		return PackedValue != InvalidPackedValue;
+	}
+
+	void Invalidate()
+	{
+		PackedValue = InvalidPackedValue;
+	}
+
+	static constexpr FLumenCardId GetInvalidId()
+	{
+		FLumenCardId Id;
+		Id.PackedValue = InvalidPackedValue;
+		return Id;
+	}
+};
+
+static_assert(sizeof(FLumenCardId) == sizeof(uint64), "Unexpected size of FLumenCardId");
+
+inline uint32 GetTypeHash(const FLumenCardId& Key)
+{
+	return GetTypeHash(Key.PackedValue);
+}
+
+struct FLumenCardSharingInfo
+{
+	uint32 CardIndex : 27;
+	uint32 MinAllocatedResLevel : 4;
+	uint32 bAxisXFlipped : 1;
+
+	FLumenCardSharingInfo() = default;
+
+	FLumenCardSharingInfo(uint32 InCardIndex, uint8 InMinAllocatedResLevel, bool bInAxisXFlipped)
+		: CardIndex(InCardIndex)
+		, MinAllocatedResLevel(InMinAllocatedResLevel)
+		, bAxisXFlipped(bInAxisXFlipped)
+	{}
+};
+
+struct FLumenCardSharingInfoPendingRemove
+{
+	FLumenCardId CardId;
+	int32 CardSharingListIndex;
+
+	FLumenCardSharingInfoPendingRemove() = default;
+
+	FLumenCardSharingInfoPendingRemove(FLumenCardId InCardId, int32 InCardSharingListIndex)
+		: CardId(InCardId)
+		, CardSharingListIndex(InCardSharingListIndex)
+	{}
+
+	bool operator<(const FLumenCardSharingInfoPendingRemove& Other) const
+	{
+		if (CardId == Other.CardId)
+		{
+			return CardSharingListIndex < Other.CardSharingListIndex;
+		}
+		return CardId < Other.CardId;
+	}
+};
+
+struct FLumenCardSharingInfoPendingAdd
+{
+	FLumenCardId CardId;
+	int32 CardIndex;
+	uint8 MinAllocatedResLevel;
+	bool bAxisXFlipped;
+
+	FLumenCardSharingInfoPendingAdd() = default;
+
+	FLumenCardSharingInfoPendingAdd(FLumenCardId InCardId, int32 InCardIndex, uint8 InMinAllocatedResLevel, bool bInAxisXFlipped)
+		: CardId(InCardId)
+		, CardIndex(InCardIndex)
+		, MinAllocatedResLevel(InMinAllocatedResLevel)
+		, bAxisXFlipped(bInAxisXFlipped)
+	{}
+
+	bool operator<(const FLumenCardSharingInfoPendingAdd& Other) const
+	{
+		if (CardId == Other.CardId)
+		{
+			if (MinAllocatedResLevel == Other.MinAllocatedResLevel)
+			{
+				return CardIndex < Other.CardIndex;
+			}
+			return MinAllocatedResLevel > Other.MinAllocatedResLevel;
+		}
+		return CardId < Other.CardId;
+	}
+};
+
 struct FLumenSurfaceMipMap
 {
 	uint8 SizeInPagesX = 0;
@@ -120,6 +265,7 @@ public:
 
 	bool bVisible = false;
 	bool bHeightfield = false;
+	bool bAxisXFlipped = false;
 
 	// First and last allocated mip map
 	uint8 MinAllocatedResLevel = UINT8_MAX;
@@ -140,8 +286,12 @@ public:
 	// Initial WorldOBB.Extent.X / WorldOBB.Extent.Y, which can't change during reallocation
 	float CardAspect = 1.0f;
 
+	FLumenCardId CardSharingId = FLumenCardId::GetInvalidId();
+	int32 CardSharingListIndex = INDEX_NONE;
+
 	void Initialize(
 		float InResolutionScale,
+		uint32 CustomId,
 		const FMatrix& LocalToWorld,
 		const FLumenMeshCards& InMeshCardsInstance,
 		const FLumenCardBuildData& CardBuildData,
@@ -209,6 +359,7 @@ public:
 	int32 PrimitiveInstanceIndex = -1;
 	int32 MeshCardsIndex = -1;
 	int32 HeightfieldIndex = -1;
+	uint32 CustomId = UINT32_MAX;
 
 	FRenderBounds WorldSpaceBoundingBox; // LWC_TODO
 	Experimental::FHashElementId RayTracingGroupMapElementId;
@@ -779,6 +930,11 @@ public:
 	// Clear all cached state like surface cache atlas. Including extra state like final lighting. Used only for debugging.
 	bool bDebugClearAllCachedState = false;
 
+	// Whether we allow sharing cards between primitive groups
+	bool bAllowCardSharing = false;
+	// Whether we allow cards to downsample from self when lowering resolutions
+	bool bAllowCardDownsampleFromSelf = false;
+
 	// Whether we should re-upload entire Lumen Scene on next update
 	bool bReuploadSceneRequest = false;
 
@@ -973,6 +1129,12 @@ private:
 	void UnmapSurfaceCachePage(bool bLocked, FLumenPageTableEntry& Page, int32 PageIndex);
 	bool RecaptureCardPage(const FViewInfo& MainView, FLumenCardRenderer& LumenCardRenderer, FLumenSurfaceCacheAllocator& CaptureAtlasAllocator, FRHIGPUMask GPUMask, int32 PageTableIndex);
 
+	// Try to find a card with the same ID and has a MinAllocatedResLevel >= ResLevel
+	const FLumenCardSharingInfo* FindMatchingCardForCopy(const FLumenCardId& CardId, uint32 ResLevel) const;
+
+	// Called per frame right after we are done querying CardSharingInfoMap
+	void FlushPendingCardSharingInfos();
+
 	// Frame index used to time-splice various surface cache update operations
 	// 0 is a special value, and means that surface contains default data
 	uint32 SurfaceCacheUpdateFrameIndex = 1;
@@ -998,4 +1160,9 @@ private:
 	// by a CapturedSurfaceCacheFrameIndex value of zero).
 	// CapturedSurfaceCacheFrameIndex, PageTableIndex
 	FBinaryHeap<uint32, uint32> LastCapturedPageHeap[MAX_NUM_GPUS];
+
+	// Data structures needed to support sharing cards between primitive groups
+	TMap<FLumenCardId, TSparseArray<FLumenCardSharingInfo>> CardSharingInfoMap;
+	TArray<FLumenCardSharingInfoPendingRemove> PendingRemoveCardSharingInfos;
+	TArray<FLumenCardSharingInfoPendingAdd> PendingAddCardSharingInfos;
 };

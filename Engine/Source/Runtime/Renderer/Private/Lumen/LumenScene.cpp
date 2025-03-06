@@ -6,6 +6,7 @@
 #include "MeshCardBuild.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "InstanceDataSceneProxy.h"
+#include "Hash/xxhash.h"
 
 int32 GLumenSceneGlobalDFResolution = 252;
 FAutoConsoleVariableRef CVarLumenSceneGlobalDFResolution(
@@ -897,6 +898,32 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 
 			if (bAnyInstanceValid)
 			{
+				auto GetCustomId = [ScenePrimitiveInfo, SceneProxy]()
+				{
+					uint32 CustomId = UINT32_MAX;
+					if (SceneProxy->IsCompatibleWithLumenCardSharing())
+					{
+						FXxHash64Builder Hasher;
+
+						uint32 RuntimeResourceID;
+						uint32 HierarchyOffset;
+						uint32 AssemblyTransformOffset;
+						uint32 ImposterIndex;
+						SceneProxy->GetNaniteResourceInfo(RuntimeResourceID, HierarchyOffset, AssemblyTransformOffset, ImposterIndex);
+						check(RuntimeResourceID != INDEX_NONE);
+
+						Hasher.Update(&RuntimeResourceID, sizeof(RuntimeResourceID));
+						for (const FNaniteShadingBin& ShadingBin : ScenePrimitiveInfo->NaniteShadingBins[ENaniteMeshPass::LumenCardCapture])
+						{
+							Hasher.Update(&ShadingBin, sizeof(ShadingBin));
+						}
+
+						const FXxHash64 Hash = Hasher.Finalize();
+						CustomId = GetTypeHash(Hash);
+					}
+					return CustomId;
+				};
+
 				// First try to merge components
 				extern int32 GLumenMeshCardsMergeComponents;
 				if (GLumenMeshCardsMergeComponents != 0 
@@ -912,7 +939,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						ScenePrimitiveInfo->LumenPrimitiveGroupIndices.Add(PrimitiveGroupIndex);
 
 						FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
-						ensure(PrimitiveGroup.RayTracingGroupMapElementId == RayTracingGroupMapElementId);
+						ensure(PrimitiveGroup.RayTracingGroupMapElementId == RayTracingGroupMapElementId && PrimitiveGroup.CustomId == UINT32_MAX);
 
 						LumenSceneData->RemoveMeshCards(PrimitiveGroupIndex);
 						PrimitiveGroup.bValidMeshCards = true;
@@ -1043,6 +1070,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 								PrimitiveGroup.bOpaqueOrMasked = SceneProxy->IsOpaqueOrMasked();
 								PrimitiveGroup.Primitives.Reset();
 								PrimitiveGroup.Primitives.Add(ScenePrimitiveInfo);
+								PrimitiveGroup.CustomId = GetCustomId();
 							}
 						}
 					}
@@ -1066,6 +1094,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						PrimitiveGroup.bOpaqueOrMasked = SceneProxy->IsOpaqueOrMasked();
 						PrimitiveGroup.Primitives.Reset();
 						PrimitiveGroup.Primitives.Add(ScenePrimitiveInfo);
+						PrimitiveGroup.CustomId = GetCustomId();
 
 						if (PrimitiveGroup.bHeightfield)
 						{
@@ -1191,6 +1220,10 @@ void FLumenSceneData::RemoveAllMeshCards()
 			RemoveMeshCards(PrimitiveGroupIndex);
 		}
 	}
+
+	CardSharingInfoMap.Empty();
+	PendingRemoveCardSharingInfos.Empty();
+	PendingAddCardSharingInfos.Empty();
 }
 
 bool FLumenSceneData::UpdateAtlasSize()
@@ -1278,6 +1311,77 @@ void FLumenSceneData::UnmapSurfaceCachePage(bool bLocked, FLumenPageTableEntry& 
 		Page.SampleCardResLevelX = 0;
 		Page.SampleCardResLevelY = 0;
 	}
+}
+
+const FLumenCardSharingInfo* FLumenSceneData::FindMatchingCardForCopy(const FLumenCardId& CardId, uint32 ResLevel) const
+{
+	if (bAllowCardSharing && CardId.IsValid())
+	{
+		const TSparseArray<FLumenCardSharingInfo>* CardInfos = CardSharingInfoMap.Find(CardId);
+
+		if (CardInfos)
+		{
+			for (const FLumenCardSharingInfo& CardInfo : *CardInfos)
+			{
+				if (ResLevel <= CardInfo.MinAllocatedResLevel)
+				{
+					return &CardInfo;
+				}
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+void FLumenSceneData::FlushPendingCardSharingInfos()
+{
+	if (!bAllowCardSharing)
+	{
+		return;
+	}
+
+	TArray<FLumenCardSharingInfoPendingRemove>& PendingRemoves = PendingRemoveCardSharingInfos;
+	TArray<FLumenCardSharingInfoPendingAdd>& PendingAdds = PendingAddCardSharingInfos;
+
+	Algo::Sort(PendingRemoves);
+	Algo::Sort(PendingAdds);
+
+	const int32 NumRemoves = PendingRemoves.Num();
+	const int32 NumAdds = PendingAdds.Num();
+	int32 RemoveIndex = 0;
+	int32 AddIndex = 0;
+
+	while (RemoveIndex < NumRemoves || AddIndex < NumAdds)
+	{
+		while (RemoveIndex < NumRemoves && (AddIndex >= NumAdds || PendingRemoves[RemoveIndex].CardId <= PendingAdds[AddIndex].CardId))
+		{
+			const FLumenCardSharingInfoPendingRemove& Info = PendingRemoves[RemoveIndex];
+			const FSetElementId Id = CardSharingInfoMap.FindId(Info.CardId);
+			TSparseArray<FLumenCardSharingInfo>& CardInfos = CardSharingInfoMap.Get(Id).Value;
+
+			CardInfos.RemoveAt(Info.CardSharingListIndex);
+			if (CardInfos.IsEmpty() && (AddIndex >= NumAdds || Info.CardId < PendingAdds[AddIndex].CardId))
+			{
+				CardSharingInfoMap.Remove(Id);
+			}
+			++RemoveIndex;
+		}
+
+		while (AddIndex < NumAdds && (RemoveIndex >= NumRemoves || PendingAdds[AddIndex].CardId < PendingRemoves[RemoveIndex].CardId))
+		{
+			const FLumenCardSharingInfoPendingAdd& Info = PendingAdds[AddIndex];
+			TSparseArray<FLumenCardSharingInfo>& CardInfos = CardSharingInfoMap.FindOrAdd(Info.CardId);
+			FLumenCard& Card = Cards[Info.CardIndex];
+
+			check(Info.CardId == Card.CardSharingId && Info.MinAllocatedResLevel == Card.MinAllocatedResLevel && Info.bAxisXFlipped == Card.bAxisXFlipped); //-V1013
+			Card.CardSharingListIndex = CardInfos.Add(FLumenCardSharingInfo(Info.CardIndex, Info.MinAllocatedResLevel, Info.bAxisXFlipped));
+			++AddIndex;
+		}
+	}
+
+	PendingRemoves.Reset();
+	PendingAdds.Reset();
 }
 
 void FLumenSceneData::ReallocVirtualSurface(FLumenCard& Card, int32 CardIndex, int32 ResLevel, bool bLockPages)
@@ -1390,6 +1494,12 @@ void FLumenSceneData::ReallocVirtualSurface(FLumenCard& Card, int32 CardIndex, i
 		Card.UpdateMinMaxAllocatedLevel();
 		CardIndicesToUpdateInBuffer.Add(CardIndex);
 	}
+
+	if (bAllowCardSharing && bLockPages && Card.CardSharingId.IsValid())
+	{
+		check(ResLevel == Card.MinAllocatedResLevel && Card.CardSharingListIndex == INDEX_NONE);
+		PendingAddCardSharingInfos.Add(FLumenCardSharingInfoPendingAdd(Card.CardSharingId, CardIndex, Card.MinAllocatedResLevel, Card.bAxisXFlipped));
+	}
 }
 
 void FLumenSceneData::FreeVirtualSurface(FLumenCard& Card, uint8 FromResLevel, uint8 ToResLevel)
@@ -1402,6 +1512,13 @@ void FLumenSceneData::FreeVirtualSurface(FLumenCard& Card, uint8 FromResLevel, u
 
 			if (MipMap.IsAllocated())
 			{
+				if (bAllowCardSharing && ResLevel == Card.MinAllocatedResLevel && Card.CardSharingId.IsValid() && Card.CardSharingListIndex >= 0)
+				{
+					check(MipMap.bLocked);
+					PendingRemoveCardSharingInfos.Add(FLumenCardSharingInfoPendingRemove(Card.CardSharingId, Card.CardSharingListIndex));
+					Card.CardSharingListIndex = INDEX_NONE;
+				}
+
 				// Unmap pages
 				for (int32 LocalPageIndex = 0; LocalPageIndex < MipMap.SizeInPagesX * MipMap.SizeInPagesY; ++LocalPageIndex)
 				{

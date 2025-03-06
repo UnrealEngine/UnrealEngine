@@ -918,6 +918,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Translucency, AdvancedDisplay, meta = (DisplayName = "Allow Front Layer Translucency"))
 	uint8 bAllowFrontLayerTranslucency : 1;
 
+	/** When true, allows to share Lumen Cards between different instances even when material uses world position or per instance data, which may change material look per instance. All materials on a component needs this flag set for sharing to work. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Material, AdvancedDisplay)
+	uint8 bCompatibleWithLumenCardSharing : 1;
+
 	/** Enables a wireframe view of the mesh the material is applied to.  */
 	UPROPERTY(EditAnywhere, Category=Material, AdvancedDisplay)
 	uint8 Wireframe : 1;
@@ -1263,6 +1267,7 @@ public:
 	ENGINE_API virtual bool HasMeshPaintTexture() const override;
 	ENGINE_API virtual bool HasCustomPrimitiveData() const override;
 	ENGINE_API virtual bool HasSubstrateRoughnessTracking() const override;
+	ENGINE_API virtual bool IsCompatibleWithLumenCardSharing() const override;
 
 	ENGINE_API virtual FGraphEventArray PrecachePSOs(const FPSOPrecacheVertexFactoryDataList& VertexFactoryDataList, const FPSOPrecacheParams& PreCacheParams, EPSOPrecachePriority Priority, TArray<FMaterialPSOPrecacheRequestID>& OutMaterialPSORequestIDs) override;
 

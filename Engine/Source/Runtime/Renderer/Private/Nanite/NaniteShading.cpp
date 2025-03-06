@@ -2424,6 +2424,11 @@ void DispatchLumenMeshCapturePass(
 			check((CardPageRenderData.CardCaptureAtlasRect.Min.X & 7u) == 0 &&
 				  (CardPageRenderData.CardCaptureAtlasRect.Min.Y & 7u) == 0);
 
+			if (!CardPageRenderData.NeedsRender())
+			{
+				continue;
+			}
+
 			const uint32 CardWidth  = CardPageRenderData.CardCaptureAtlasRect.Width();
 			const uint32 CardHeight = CardPageRenderData.CardCaptureAtlasRect.Height();
 			check((CardWidth & 7u) == 0 && (CardHeight & 7u) == 0);

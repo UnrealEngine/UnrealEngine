@@ -1076,6 +1076,7 @@ void UMaterial::SetInitialValues()
 	bCastRayTracedShadows = true;
 	bUseTranslucencyVertexFog = true;
 	bAllowFrontLayerTranslucency = true;
+	bCompatibleWithLumenCardSharing = false;
 	bHasPixelAnimation = false;
 	bApplyCloudFogging = false;
 	bIsSky = false;
@@ -7361,6 +7362,11 @@ bool UMaterial::HasPixelAnimation() const
 bool UMaterial::HasSubstrateRoughnessTracking() const
 {
 	return bSubstrateRoughnessTracking;
+}
+
+bool UMaterial::IsCompatibleWithLumenCardSharing() const
+{
+	return bCompatibleWithLumenCardSharing;
 }
 
 void UMaterial::SetShadingModel(EMaterialShadingModel NewModel)

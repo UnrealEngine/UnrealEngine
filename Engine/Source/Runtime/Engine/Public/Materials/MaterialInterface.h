@@ -1014,6 +1014,7 @@ public:
 	ENGINE_API virtual bool CastsRayTracedShadows() const;
 	ENGINE_API virtual bool IsTessellationEnabled() const;
 	ENGINE_API virtual bool HasSubstrateRoughnessTracking() const;
+	ENGINE_API virtual bool IsCompatibleWithLumenCardSharing() const;
 
 	/**
 	 * Force the streaming system to disregard the normal logic for the specified duration and

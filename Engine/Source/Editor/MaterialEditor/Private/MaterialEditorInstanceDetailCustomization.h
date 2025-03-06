@@ -137,6 +137,7 @@ private:
 	DECLARE_OVERRIDE_MEMBER_FUNCS(DisplacementFadeRange)
 	DECLARE_OVERRIDE_MEMBER_FUNCS(MaxWorldPositionOffsetDisplacement)
 	DECLARE_OVERRIDE_MEMBER_FUNCS(CastDynamicShadowAsMasked)
+	DECLARE_OVERRIDE_MEMBER_FUNCS(CompatibleWithLumenCardSharing)
 	
 #undef DECLARE_OVERRIDE_MEMBER_FUNCS
 

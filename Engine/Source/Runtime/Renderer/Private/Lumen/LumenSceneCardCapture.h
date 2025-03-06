@@ -16,10 +16,10 @@ struct FNaniteShadingCommand;
 struct FCardCaptureAtlas
 {
 	FIntPoint Size;
-	FRDGTextureRef Albedo;
-	FRDGTextureRef Normal;
-	FRDGTextureRef Emissive;
-	FRDGTextureRef DepthStencil;
+	FRDGTextureRef Albedo = nullptr;
+	FRDGTextureRef Normal = nullptr;
+	FRDGTextureRef Emissive = nullptr;
+	FRDGTextureRef DepthStencil = nullptr;
 };
 
 struct FResampledCardCaptureAtlas
@@ -57,6 +57,9 @@ public:
 
 	bool bResampleLastLighting = false;
 
+	bool bAxisXFlipped;
+	int32 CopyCardIndex;
+
 	// Non-Nanite mesh inclusive instance ranges to draw
 	TArray<uint32, SceneRenderingAllocator> InstanceRuns;
 
@@ -69,7 +72,9 @@ public:
 		int32 InPrimitiveGroupIndex,
 		int32 InCardIndex,
 		int32 InCardPageIndex,
-		bool bResampleLastLighting);
+		bool bResampleLastLighting,
+		bool bInAxisXFlipped = false,
+		int32 InCopyCardIndex = INDEX_NONE);
 
 	~FCardPageRenderData();
 
@@ -80,12 +85,18 @@ public:
 	{
 		return NaniteShadingBins.Num() > 0 && NaniteInstanceIds.Num() > 0;
 	}
+
+	bool NeedsRender() const
+	{
+		return CopyCardIndex == INDEX_NONE;
+	}
 };
 
 namespace LumenScene
 {
 
 bool HasPrimitiveNaniteMeshBatches(const FPrimitiveSceneProxy* Proxy);
+bool AllowSurfaceCacheCardSharing();
 
 void AllocateCardCaptureAtlas(
 	FRDGBuilder& GraphBuilder,

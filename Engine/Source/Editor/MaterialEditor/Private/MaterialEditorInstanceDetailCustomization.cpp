@@ -1578,6 +1578,7 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 	CREATE_BASE_OVERRIDE_ROW_BASIC(DisplacementFadeRange);
 	CREATE_BASE_OVERRIDE_ROW_BASIC(MaxWorldPositionOffsetDisplacement);
 	CREATE_BASE_OVERRIDE_ROW_BOOL(CastDynamicShadowAsMasked, GetCastDynamicShadowAsMasked);
+	CREATE_BASE_OVERRIDE_ROW_BOOL(CompatibleWithLumenCardSharing, IsCompatibleWithLumenCardSharing);
 
 #undef CREATE_BASE_OVERRIDE_ROW_BASIC_BOOL
 #undef CREATE_BASE_OVERRIDE_ROW_BOOL
@@ -1664,6 +1665,7 @@ IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(EnableDisplacementFade, false)
 IMPLEMENT_OVERRIDE_MEMBER_FUNCS(DisplacementFadeRange, false)
 IMPLEMENT_OVERRIDE_MEMBER_FUNCS(MaxWorldPositionOffsetDisplacement, false)
 IMPLEMENT_OVERRIDE_MEMBER_FUNCS(CastDynamicShadowAsMasked, true)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(CompatibleWithLumenCardSharing, false)
 
 #undef IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL
 #undef IMPLEMENT_OVERRIDE_MEMBER_FUNCS

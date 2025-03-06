@@ -69,12 +69,14 @@ struct ENGINE_API FMaterialAudit
 	uint8 bHasAnyError : 1;
 	uint8 bHasMasked : 1;
 	uint8 bHasSky : 1;
+	uint8 bCompatibleWithLumenCardSharing : 1;
 
 	FMaterialAudit()
 		: FallbackMaterial(nullptr)
 		, bHasAnyError(false)
 		, bHasMasked(false)
 		, bHasSky(false)
+		, bCompatibleWithLumenCardSharing(false)
 	{}
 
 	FORCEINLINE bool IsValid(bool bAllowMasked) const

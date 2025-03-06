@@ -5,6 +5,7 @@
 #include "../../BlockCompressionCommon.ush"
 #include "../../BCCompressionCommon.ush"
 #include "LumenSurfaceCache.ush"
+#include "LumenSurfaceCacheSampling.ush"
 
 #ifndef THREADGROUP_SIZE
 	#define THREADGROUP_SIZE 0
@@ -125,6 +126,94 @@ void LumenCardCopyPS(
 		#endif
 	}
 	#endif
+}
+
+Texture2D SourceOpacityAtlas;
+Buffer<uint4> SourceCardData;
+
+void LumenCardResamplePS(
+	float4 SvPosition : SV_POSITION,
+	float2 AtlasUV : TEXCOORD0,
+	float2 RectUV : TEXCOORD1,
+	float RectIndexF : RECT_INDEX,
+	out float4 OutAlbedoOpacity : SV_Target0,
+	out float4 OutNormal : SV_Target1,
+	out float4 OutEmissive : SV_Target2,
+	out float OutDepth : SV_DEPTH)
+{
+	uint RectIndex = uint(RectIndexF);
+	uint PackedData = SourceCardData[RectIndex * 2 + 0].y;
+	uint SourceCardIndex = (PackedData & 0x7fffffff) - 1u;
+	bool bResample = SourceCardIndex != uint(-1);
+
+	if (bResample)
+	{
+		bResample = false;
+
+		bool bAxisXFlipped = (PackedData & 0x80000000) != 0;
+		float4 CardUVRect = asfloat(SourceCardData[RectIndex * 2 + 1]);
+		float2 CardUV = CardUVRect.xy + (CardUVRect.zw - CardUVRect.xy) * RectUV;
+
+		if (bAxisXFlipped)
+		{
+			CardUV.x = 1.0f - CardUV.x;
+		}
+
+		// LumenCardScene contains the old card structure during the resample
+		FLumenCardData OldCard = GetLumenCardData(SourceCardIndex);
+
+		// Assuming card extent hasn't changed
+		float2 LocalSamplePosition = GetCardLocalPosition(OldCard.LocalExtent, CardUV, 0.0f).xy;
+
+		FLumenCardSample CardSample = ComputeSurfaceCacheSample(OldCard, SourceCardIndex, LocalSamplePosition, 0.0f, false);
+		if (CardSample.bValid)
+		{
+			float4 TexelDepths = SourceDepthAtlas.Gather(GlobalPointClampedSampler, CardSample.PhysicalAtlasUV, 0.0f);
+			float4 TexelValid;
+
+			for (uint TexelIndex = 0; TexelIndex < 4; ++TexelIndex)
+			{
+				if (OldCard.bHeightfield)
+				{
+					// No need to depth test heightfields
+					TexelValid[TexelIndex] = 1.0f;
+				}
+				else
+				{
+					// Skip invalid texels
+					TexelValid[TexelIndex] = IsSurfaceCacheDepthValid(TexelDepths[TexelIndex]) ? 1.0f : 0.0f;
+				}
+			}
+
+			float4 TexelWeights = CardSample.TexelBilinearWeights * TexelValid;
+			float TexelWeightSum = dot(TexelWeights, 1.0f);
+
+			if (TexelWeightSum > 0.0f)
+			{
+				bResample = true;
+				TexelWeights /= TexelWeightSum;
+
+				float Depth = dot(TexelDepths, TexelWeights);
+				float3 Albedo = SampleSurfaceCacheAtlas(SourceAlbedoAtlas, CardSample.PhysicalAtlasUV, TexelWeights);
+				float Opacity = SampleSurfaceCacheAtlas(SourceOpacityAtlas, CardSample.PhysicalAtlasUV, TexelWeights).x;
+				float2 Normal = SampleSurfaceCacheAtlas(SourceNormalAtlas, CardSample.PhysicalAtlasUV, TexelWeights).xy;
+				float3 Emissive = SampleSurfaceCacheAtlas(SourceEmissiveAtlas, CardSample.PhysicalAtlasUV, TexelWeights);
+
+				OutAlbedoOpacity = float4(Albedo, Opacity);
+				OutNormal = float4(Normal, 0.0f, 1.0f);
+				OutEmissive = float4(Emissive, 0.0f);
+				OutDepth = 1.0f - Depth;
+			}
+		}
+	}
+
+	if (!bResample)
+	{
+		OutAlbedoOpacity = 0.0f;
+		OutNormal = float4(0.5f, 0.5f, 0.0f, 0.0f);
+		OutEmissive = 0.0f;
+		OutDepth = 0.0f;
+	}
 }
 
 #ifdef ClearCompressedAtlasCS

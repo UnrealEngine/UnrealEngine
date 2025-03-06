@@ -956,9 +956,11 @@ void FLumenSceneData::AddMeshCardsFromBuildData(int32 PrimitiveGroupIndex, const
 				if (MeshCardCullTest(CardBuildData, LocalToWorldScale, MinFaceSurfaceArea, CardIndexInBuildData))
 				{
 					const int32 CardInsertIndex = FirstCardIndex + LocalCardIndex;
+					FLumenCard& Card = Cards[CardInsertIndex];
 
-					Cards[CardInsertIndex].Initialize(
+					Card.Initialize(
 						PrimitiveGroup.CardResolutionScale,
+						PrimitiveGroup.CustomId,
 						LocalToWorld,
 						MeshCardsInstance,
 						CardBuildData,
@@ -1101,6 +1103,7 @@ FLumenCard::~FLumenCard()
 
 void FLumenCard::Initialize(
 	float InResolutionScale,
+	uint32 CustomId,
 	const FMatrix& LocalToWorld,
 	const FLumenMeshCards& InMeshCardsInstance,
 	const FLumenCardBuildData& CardBuildData,
@@ -1121,11 +1124,17 @@ void FLumenCard::Initialize(
 	SetTransform(LocalToWorld, InMeshCardsInstance);
 
 	CardAspect = WorldOBB.Extent.X / WorldOBB.Extent.Y;
+
+	if (CustomId != UINT32_MAX)
+	{
+		const FIntPoint& ResLevelXYBias = ResLevelToResLevelXYBias();
+		CardSharingId = FLumenCardId(CustomId, AxisAlignedDirectionIndex, ResLevelXYBias.X, ResLevelXYBias.Y);
+	}
 }
 
 void FLumenCard::SetTransform(const FMatrix& LocalToWorld, const FLumenMeshCards& MeshCards)
 {
-	WorldOBB = FLumenCardOBBd(LocalOBB).Transform(LocalToWorld);
+	WorldOBB = FLumenCardOBBd(LocalOBB).Transform(LocalToWorld, &bAxisXFlipped);
 
 	MeshCardsOBB.AxisX = FVector4f(MeshCards.WorldToLocalRotation.TransformVector(FVector(WorldOBB.AxisX)));
 	MeshCardsOBB.AxisY = FVector4f(MeshCards.WorldToLocalRotation.TransformVector(FVector(WorldOBB.AxisY)));

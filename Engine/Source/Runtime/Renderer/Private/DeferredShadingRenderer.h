@@ -96,12 +96,17 @@ public:
 	/** Whether Lumen should propagate a global lighting change this frame. */
 	bool bPropagateGlobalLightingChange = false;
 
+	// If true, at least one card page is copied instead of being captured. A copy can be downsampling
+	// from self or copying from another matching card with the same or higher resolution
+	bool bHasAnyCardCopy = false;
+
 	void Reset()
 	{
 		CardPagesToRender.Reset();
 		MeshDrawCommands.Reset();
 		MeshDrawPrimitiveIds.Reset();
 		NumCardTexelsToCapture = 0;
+		bHasAnyCardCopy = false;
 	}
 };
 

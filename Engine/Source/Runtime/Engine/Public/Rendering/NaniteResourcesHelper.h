@@ -163,12 +163,17 @@ namespace Nanite
 		static const auto NaniteForceEnableMeshesCvar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.ForceEnableMeshes"));
 		static const bool bNaniteForceEnableMeshes = NaniteForceEnableMeshesCvar && NaniteForceEnableMeshesCvar->GetValueOnAnyThread() != 0;
 
+		static const auto CVarLumenDetectCardSharingCompatibility = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.LumenScene.SurfaceCache.DetectCardSharingCompatibility"));
+		const bool bLumenDetectCardSharingCompatibility = CVarLumenDetectCardSharingCompatibility && CVarLumenDetectCardSharingCompatibility->GetValueOnAnyThread() != 0;
+
 		Audit.bHasAnyError = false;
 		Audit.Entries.Reset();
 
 		if (Component != nullptr)
 		{
 			TArray<Private::FAuditMaterialSlotInfo, TInlineAllocator<32>> Slots = Nanite::Private::GetMaterialSlotInfos(*Component);
+
+			Audit.bCompatibleWithLumenCardSharing = Slots.Num() > 0;
 
 			uint32 Index = 0;
 			for (const Private::FAuditMaterialSlotInfo& SlotInfo : Slots)
@@ -229,6 +234,25 @@ namespace Nanite
 				{
 					// Sky material is a special case we want to skip
 					Audit.bHasSky = true;
+				}
+
+				auto IsCompatibleWithLumenCardSharing = [&]()
+				{
+					if (Entry.Material->IsCompatibleWithLumenCardSharing())
+					{
+						// Material is explicitly marked as compatible
+						return true;
+					}
+
+					return bLumenDetectCardSharingCompatibility
+						&& !CachedMaterialData.bHasPerInstanceRandom
+						&& !CachedMaterialData.bHasPerInstanceCustomData
+						&& !CachedMaterialData.bHasWorldPosition;
+				};
+
+				if (!IsCompatibleWithLumenCardSharing())
+				{
+					Audit.bCompatibleWithLumenCardSharing = false;
 				}
 
 				Entry.bHasAnyError =
