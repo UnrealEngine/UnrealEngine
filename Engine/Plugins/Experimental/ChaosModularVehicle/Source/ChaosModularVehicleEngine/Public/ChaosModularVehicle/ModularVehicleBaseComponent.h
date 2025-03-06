@@ -64,13 +64,16 @@ struct CHAOSMODULARVEHICLEENGINE_API FModuleAnimationSetup
 {
 	GENERATED_USTRUCT_BODY()
 
-	FModuleAnimationSetup(FName BoneNameIn, int TransformIndexIn)
+	FModuleAnimationSetup(FName BoneNameIn, int TransformIndexIn, int GuidIn = INDEX_NONE)
 		: BoneName(BoneNameIn)
 		, RotOffset(FRotator::ZeroRotator)
 		, LocOffset(FVector::ZeroVector)
 		, CombinedRotation(FQuat::Identity)
 		, AnimFlags(0)
 		, TransformIndex(TransformIndexIn)
+		, ModuleGUID(GuidIn)
+		, InitialRotOffset(FQuat::Identity)
+		, InitialLocOffset(FVector::ZeroVector)
 	{
 	}
 
@@ -81,6 +84,9 @@ struct CHAOSMODULARVEHICLEENGINE_API FModuleAnimationSetup
 		, CombinedRotation(FQuat::Identity)
 		, AnimFlags(0)
 		, TransformIndex(INDEX_NONE)
+		, ModuleGUID(INDEX_NONE)
+		, InitialRotOffset(FQuat::Identity)
+		, InitialLocOffset(FVector::ZeroVector)
 	{
 	}
 
@@ -90,6 +96,10 @@ struct CHAOSMODULARVEHICLEENGINE_API FModuleAnimationSetup
 	FQuat CombinedRotation;
 	uint16 AnimFlags;
 	int TransformIndex; // required for non skeletal mesh case
+	int ModuleGUID;
+	FQuat InitialRotOffset;
+	FVector InitialLocOffset;
+
 };
 
 
@@ -371,7 +381,6 @@ public:
 	void RemoveSimModule(int ModuleGuid);
 	void FinalizeModuleUpdates();
 
-	void EnableModuleCreationFromActorComponents(bool bEnable) { bEnableModuleCreationFromActorComponents = bEnable; }
 	Chaos::FSimTreeUpdates StoredTreeUpdates;
 
 	TArray<AActor*> ActorsToIgnore;
@@ -413,7 +422,6 @@ private:
 	int32 ClusteringCount = 0;
 
 	bool bIsLocallyControlled;
-	bool bEnableModuleCreationFromActorComponents = true;
 
 	TArray<FModuleAnimationSetup> ModuleAnimationSetups;
 

@@ -553,13 +553,13 @@ void UModularVehicleBaseComponent::CreateIndependentSimComponents(USceneComponen
 
 int UModularVehicleBaseComponent::AddSimModule(Chaos::ISimulationModuleBase* NewModule, const FTransform& LocalTransform, int ParentIndex, int TransformIndex)
 {
-	TUniquePtr<Chaos::FSimModuleTree>& SimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
+	if (VehicleSimulationPT == nullptr)
+	{
+		ensureMsgf(false, TEXT("VehicleSimulationPT ptr is null, This is unexpected behaviour."));
+		return INDEX_NONE;
+	}
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	FString DebugString;
-	NewModule->GetDebugString(DebugString);
-	UE_LOG(LogModularBase, Log, TEXT("CreateAssociatedSimComponents Found Sim Component %s (%s)"), *NewModule->GetDebugName(), *DebugString);
-#endif
+	TUniquePtr<Chaos::FSimModuleTree>& SimModuleTree = VehicleSimulationPT->AccessSimComponentTree();
 
 	FVector LocalOffset(0, 0, 0);
 	FVector LocalOffsetCOM(0, 0, 0);
@@ -585,6 +585,12 @@ int UModularVehicleBaseComponent::AddSimModule(Chaos::ISimulationModuleBase* New
 	FTransform ClusterredTransform(FQuat::Identity, InitialTransform.GetLocation());
 	NewModule->SetClusteredTransform(ClusterredTransform);
 
+	NewModule->SetAnimationData(NewModule->GetBoneName(), NewModule->GetAnimationOffset(), ModuleAnimationSetups.Num());
+	FModuleAnimationSetup AnimSetup(NewModule->GetBoneName(), TransformIndex, NewModule->GetGuid());
+	AnimSetup.InitialRotOffset = InitialTransform.GetRotation();
+	AnimSetup.InitialLocOffset = InitialTransform.GetTranslation();
+	ModuleAnimationSetups.Add(AnimSetup);
+
 	return TreeIndex;
 }
 
@@ -600,6 +606,7 @@ void UModularVehicleBaseComponent::FinalizeModuleUpdates()
 
 	if (RootPhysicsObject == nullptr)
 	{
+		ensure(GetPhysicsProxy() != nullptr); // should never happen
 		CacheRootPhysicsObject(GetPhysicsProxy()); //#TODO where to put / refresh?
 	}
 
@@ -679,8 +686,11 @@ void UModularVehicleBaseComponent::BeginPlay()
 	}
 	// #TODO reinstate ? GenerateInputModifiers(CombinedInputConfiguration);
 
-	VehicleSimulationPT->SetInputMappings(InputNameMap);
-	VehicleSimulationPT->SetStateMappings(StateNameMap);
+	if (VehicleSimulationPT)
+	{
+		VehicleSimulationPT->SetInputMappings(InputNameMap);
+		VehicleSimulationPT->SetStateMappings(StateNameMap);
+	}
 
 }
 

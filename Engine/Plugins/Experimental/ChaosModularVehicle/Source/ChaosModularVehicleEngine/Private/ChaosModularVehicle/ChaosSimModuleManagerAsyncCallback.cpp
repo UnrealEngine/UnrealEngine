@@ -222,6 +222,11 @@ void FModularVehicleAsyncInput::ProcessInputs()
 		return;
 	}
 
+	if (!GetVehicle()->VehicleSimulationPT)
+	{
+		return;
+	}
+
 	FModularVehicleSimulation* VehicleSim = GetVehicle()->VehicleSimulationPT.Get();
 
 	if (VehicleSim == nullptr || !GetVehicle()->bUsingNetworkPhysicsPrediction || GetVehicle()->GetWorld() == nullptr)

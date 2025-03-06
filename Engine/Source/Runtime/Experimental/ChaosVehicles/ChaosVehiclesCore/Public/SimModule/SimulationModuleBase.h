@@ -300,6 +300,7 @@ namespace Chaos
 			, LocalAngularVelocity(FVector::ZeroVector)
 			, bClustered(true)
 			, bAnimationEnabled(true)
+			, AnimationOffset(FVector::ZeroVector)
 			, AppliedForce(FVector::ZeroVector)
 			, Guid(INDEX_NONE)
 			, CachedParticle(nullptr)

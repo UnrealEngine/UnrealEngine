@@ -185,16 +185,20 @@ void FChaosSimModuleManager::AddVehicle(TWeakObjectPtr<UModularVehicleBaseCompon
 
 void FChaosSimModuleManager::RemoveVehicle(TWeakObjectPtr<UModularVehicleBaseComponent> Vehicle)
 {
-	check(Vehicle != NULL);
-
-	CUVehicles.Remove(Vehicle);
+	if (Vehicle != nullptr)
+	{
+		CUVehicles.Remove(Vehicle);
+	}
 }
 
 void FChaosSimModuleManager::ScenePreTick(FPhysScene* PhysScene, float DeltaTime)
 {
 	for (int32 i = 0; i < CUVehicles.Num(); ++i)
 	{
-		CUVehicles[i]->PreTickGT(DeltaTime);
+		if (CUVehicles[i] != nullptr)
+		{
+			CUVehicles[i]->PreTickGT(DeltaTime);
+		}
 	}
 }
 

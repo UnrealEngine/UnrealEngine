@@ -54,6 +54,7 @@ public:
 	virtual Chaos::ISimulationModuleBase* CreateNewCoreModule() const { return nullptr; }
 	virtual FName GetBoneName() const { return NAME_None; }
 	virtual const FVector& GetAnimationOffset() const { return FVector::ZeroVector; }
+	virtual void SetAnimationEnabled(bool AnimationEnabledIn) { }
 	virtual bool GetAnimationEnabled() const { return false; }
 	virtual TArray<FModuleInputSetup> GetInputConfig() const { return TArray<FModuleInputSetup>(); }
 	virtual int32 GetAnimationSetupIndex() const { return INDEX_NONE; }
@@ -91,6 +92,7 @@ public:
 	/** IVehicleSimBaseComponentInterface overrides */
 	virtual FName GetBoneName() const override { return BoneName; }
 	virtual const FVector& GetAnimationOffset() const override { return AnimationOffset; }
+	virtual void SetAnimationEnabled(bool AnimationEnabledIn) override { bAnimationEnabled = AnimationEnabledIn; }
 	virtual bool GetAnimationEnabled() const override { return bAnimationEnabled; }
 	virtual TArray<FModuleInputSetup> GetInputConfig() const override { return InputConfig; }
 	virtual int32 GetAnimationSetupIndex() const override { return AnimationSetupIndex; }
