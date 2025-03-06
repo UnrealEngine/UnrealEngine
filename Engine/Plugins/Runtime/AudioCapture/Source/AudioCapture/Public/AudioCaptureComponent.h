@@ -27,6 +27,7 @@ protected:
 	virtual void BeginDestroy();
 	virtual bool IsReadyForFinishDestroy() override;
 	virtual void FinishDestroy() override;
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject interface
 
 public:

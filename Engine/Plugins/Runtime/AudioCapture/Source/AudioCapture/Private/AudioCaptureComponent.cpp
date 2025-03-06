@@ -16,7 +16,10 @@ UAudioCaptureComponent::UAudioCaptureComponent(const FObjectInitializer& ObjectI
 	bIsDestroying = false;
 	bIsNotReadyForForFinishDestroy = false;
 	bIsStreamOpen = false;
-	CaptureAudioData.Reserve(2 * 48000 * 5);
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		CaptureAudioData.Reserve(2 * 48000 * 5);
+	}
 }
 
 bool UAudioCaptureComponent::Init(int32& SampleRate)
@@ -86,6 +89,11 @@ void UAudioCaptureComponent::FinishDestroy()
 	bIsCapturing = false;
 	bIsDestroying = false;
 	bIsStreamOpen = false;
+}
+
+void UAudioCaptureComponent::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(CaptureAudioData.GetAllocatedSize());
 }
 
 void UAudioCaptureComponent::OnBeginGenerate()
