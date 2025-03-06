@@ -19,6 +19,25 @@ enum class EMovieSceneRootMotionSpace : uint8
 	WorldSpace
 };
 
+USTRUCT()
+struct FSkeletalAnimationRootMotionOverride
+{
+	GENERATED_BODY()
+
+	/** If true we use the ChildBoneIndex otherwise we use the root*/
+	UPROPERTY()
+	bool bBlendFirstChildOfRoot = false;
+	
+	UPROPERTY()
+	int32 ChildBoneIndex = INDEX_NONE;
+	
+	UPROPERTY()
+	FTransform RootMotion = FTransform::Identity;
+	
+	UPROPERTY()
+	FTransform PreviousTransform = FTransform::Identity;
+};
+
 // Structure used for animation tracks to communicate to the mixer how they would like root motion handled if at all.
 struct FMovieSceneRootMotionSettings
 {
@@ -27,6 +46,8 @@ struct FMovieSceneRootMotionSettings
 
 	// What space to apply root motion in. Defaults to animation space.
 	EMovieSceneRootMotionSpace RootMotionSpace = EMovieSceneRootMotionSpace::AnimationSpace;
+
+	TOptional<FSkeletalAnimationRootMotionOverride> RootMotionOverride;
 };
 
 // Structure that is shared between entities for handling the mixer's root motion result. 

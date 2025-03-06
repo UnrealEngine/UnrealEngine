@@ -9,29 +9,12 @@
 #include "EntitySystem/MovieSceneEntityInstantiatorSystem.h"
 #include "EvaluationVM/EvaluationTask.h"
 #include "AnimSequencerInstanceProxy.h"
+#include "Systems/MovieSceneRootMotionSystem.h"
 #include "MovieSceneMixedSkeletalAnimationSystem.generated.h"
 
 struct FAnimSequencerData;
 class UAnimSequence;
 
-USTRUCT()
-struct FSkeletalAnimationRootMotionOverride
-{
-	GENERATED_BODY()
-
-	/** If true we use the ChildBoneIndex otherwise we use the root*/
-	UPROPERTY()
-	bool bBlendFirstChildOfRoot = false;
-	
-	UPROPERTY()
-	int32 ChildBoneIndex = INDEX_NONE;
-	
-	UPROPERTY()
-	FTransform RootMotion = FTransform::Identity;
-	
-	UPROPERTY()
-	FTransform PreviousTransform = FTransform::Identity;
-};
 
 USTRUCT()
 struct FMixedAnimSkeletalAnimationData

@@ -11,6 +11,7 @@
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
+#include "Tracks/MovieSceneSkeletalAnimationTrack.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -108,10 +109,55 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 				OutPriorities[Index] = SkeletalAnim.Section->MixedAnimationPriority;
 				OutRootMotionSettings[Index].SwapRootBone = SkeletalAnim.Section->Params.SwapRootBone;
 				OutRootMotionSettings[Index].RootMotionSpace = EMovieSceneRootMotionSpace::AnimationSpace;
+
+				UMovieSceneSkeletalAnimationTrack* Track = SkeletalAnim.Section->GetTypedOuter<UMovieSceneSkeletalAnimationTrack>();
+
+				if (Track->RootMotionParams.bRootMotionsDirty) 
+				{
+					constexpr bool bForce = true;
+					Track->SetUpRootMotions(bForce);
+				}
+
+				if (Track->RootMotionParams.bHaveRootMotion)
+				{
+					OutRootMotionSettings[Index].RootMotionOverride.Emplace();
+				}
+				else
+				{
+					OutRootMotionSettings[Index].RootMotionOverride.Reset();
+				}
 			}
 		}
 	}
 };
+
+
+
+struct FGatherMixableRootMotion
+{
+	static void ForEachEntity(
+		const FMovieSceneSkeletalAnimationComponentData& SkeletalAnimation,
+		FFrameTime EvalTime,
+		FMovieSceneRootMotionSettings& RootMotionSettings
+		)
+	{
+		if (RootMotionSettings.RootMotionOverride.IsSet())
+		{
+			UMovieSceneSkeletalAnimationSection::FRootMotionParams RootMotionParams;
+
+			SkeletalAnimation.Section->GetRootMotion(EvalTime, RootMotionParams);
+			if (RootMotionParams.Transform.IsSet())
+			{
+				RootMotionSettings.RootMotionOverride = FSkeletalAnimationRootMotionOverride();
+				RootMotionSettings.RootMotionOverride->RootMotion = RootMotionParams.Transform.GetValue();
+				RootMotionSettings.RootMotionOverride->bBlendFirstChildOfRoot = RootMotionParams.bBlendFirstChildOfRoot;
+				RootMotionSettings.RootMotionOverride->ChildBoneIndex = RootMotionParams.ChildBoneIndex;
+				RootMotionSettings.RootMotionOverride->PreviousTransform = RootMotionParams.PreviousTransform.GetValue();
+			}
+		}
+	}
+};
+
 
 /** ------------------------------------------------------------------------- */
 /** Task for gathering active skeletal animations and setting up their tasks. */
@@ -131,6 +177,7 @@ struct FGatherMixableSkeletalAnimations
 		TRead<UObject*> BoundObjects,
 		TRead<FMovieSceneSkeletalAnimationComponentData> SkeletalAnimations,
 		TReadOptional<FFrameTime> OptionalEvalTimes,
+		TReadOptional<FMovieSceneRootMotionSettings> OptionalRootMotionSettings,
 		TWrite<TSharedPtr<FAnimNextEvaluationTask>> EvalTask) const
 	{
 		// Gather all the skeletal animations currently active in all sequences.
@@ -190,22 +237,12 @@ struct FGatherMixableSkeletalAnimations
 				bLooped = true;
 			}
 
-			TOptional<FSkeletalAnimationRootMotionOverride> RootMotionOverride;
-			UMovieSceneSkeletalAnimationSection::FRootMotionParams RootMotionParams;
-
-			AnimSection->GetRootMotion(EvalFrameTime, RootMotionParams);
-			if (RootMotionParams.Transform.IsSet())
-			{
-				RootMotionOverride = FSkeletalAnimationRootMotionOverride();
-				RootMotionOverride.GetValue().RootMotion = RootMotionParams.Transform.GetValue();
-				RootMotionOverride.GetValue().bBlendFirstChildOfRoot = RootMotionParams.bBlendFirstChildOfRoot;
-				RootMotionOverride.GetValue().ChildBoneIndex = RootMotionParams.ChildBoneIndex;
-				RootMotionOverride.GetValue().PreviousTransform = RootMotionParams.PreviousTransform.GetValue();
-			}
-
 			FMixedAnimSkeletalAnimationData AnimData;
 			AnimData.AnimSequence = AnimSequence;
-			AnimData.RootMotionOverride = RootMotionOverride;
+			if (OptionalRootMotionSettings)
+			{
+				AnimData.RootMotionOverride = OptionalRootMotionSettings[Index].RootMotionOverride;
+			}
 			AnimData.FromPosition = PreviousEvalTime;
 			AnimData.ToPosition = EvalTime;
 			AnimData.bFireNotifies = bFireNotifies && !AnimParams.bSkipAnimNotifiers && !bLooped;
@@ -235,7 +272,7 @@ private:
 		return GIsEditor && bIsNotInPIEOrNotPlaying;
 	}
 };
-	
+
 } // namespace UE::MovieScene
 
 void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
@@ -409,15 +446,27 @@ void UMovieSceneMixedSkeletalAnimationSystem::OnSchedulePersistentTasks(UE::Movi
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
 	// Gather all skel anim section entities that have been marked with the AnimMixerPoseProducer tag
+	FTaskID GatherRootMotionTask = FEntityTaskBuilder()
+		.Read(TrackComponents->SkeletalAnimation)
+		.Read(BuiltInComponents->EvalTime)
+		.Write(AnimMixerComponents->RootMotionSettings)
+		.SetDesiredThread(ENamedThreads::GameThread_Local)
+		.FilterNone({ BuiltInComponents->Tags.Ignored })
+		.Schedule_PerEntity<FGatherMixableRootMotion>(&Linker->EntityManager, TaskScheduler);
+
+	// Gather all skel anim section entities that have been marked with the AnimMixerPoseProducer tag
 	FTaskID GatherTask = FEntityTaskBuilder()
 		.ReadEntityIDs()
 		.Read(BuiltInComponents->InstanceHandle)
 		.Read(BuiltInComponents->BoundObject)
 		.Read(TrackComponents->SkeletalAnimation)
 		.ReadOptional(BuiltInComponents->EvalTime)
+		.ReadOptional(AnimMixerComponents->RootMotionSettings)
 		.Write(AnimMixerComponents->Task)
 		.FilterAll( { TrackComponents->Tags.AnimMixerPoseProducer })
 		.FilterNone({ BuiltInComponents->Tags.Ignored})
 		.Schedule_PerAllocation<FGatherMixableSkeletalAnimations>(&Linker->EntityManager, TaskScheduler,
 			Linker->GetInstanceRegistry());
+
+	TaskScheduler->AddPrerequisite(GatherRootMotionTask, GatherTask);
 }
