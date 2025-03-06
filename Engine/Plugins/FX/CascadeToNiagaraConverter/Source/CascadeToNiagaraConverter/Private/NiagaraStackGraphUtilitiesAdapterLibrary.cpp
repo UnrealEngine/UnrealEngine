@@ -2442,7 +2442,7 @@ TArray<FRichCurveKey> FRichCurveKeyBP::KeysToBase(const TArray<FRichCurveKeyBP>&
 	Keys.AddUninitialized(InKeyBPs.Num());
 	for (int i = 0; i < InKeyBPs.Num(); ++i)
 	{
-		Keys[i] = InKeyBPs[i].ToBase();
+		Keys[i] = InKeyBPs[i];
 	}
 	return Keys;
 }

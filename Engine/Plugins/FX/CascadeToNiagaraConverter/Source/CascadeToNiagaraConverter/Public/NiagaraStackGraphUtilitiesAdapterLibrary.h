@@ -369,16 +369,6 @@ struct FRichCurveKeyBP : public FRichCurveKey
 		:FRichCurveKey(Other) 
 	{};
 
-	FRichCurveKey ToBase() const {
-		FRichCurveKey baseKey = FRichCurveKey(Time, Value, ArriveTangent, LeaveTangent, InterpMode);
-		// There are elements that have not been copied, so I will compensate them.
-		baseKey.TangentMode         = TangentMode;
-		baseKey.TangentWeightMode   = TangentWeightMode;
-		baseKey.ArriveTangentWeight = ArriveTangentWeight;
-		baseKey.LeaveTangentWeight  = LeaveTangentWeight;
-		return baseKey;
-	};
-
 	static TArray<FRichCurveKey> KeysToBase(const TArray<FRichCurveKeyBP>& InKeyBPs);
 };
 
