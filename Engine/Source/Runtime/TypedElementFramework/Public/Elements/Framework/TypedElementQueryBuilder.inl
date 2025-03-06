@@ -585,11 +585,7 @@ namespace UE::Editor::DataStorage::Queries
 				}
 				else
 				{
-					const uint32 RowCount = Context.GetRowCount();
-					for (uint32 Index = 0; Index < RowCount; ++Index)
-					{
-						Caller(this->ContextWrapper);
-					}
+					Caller(this->ContextWrapper);
 				}
 			}
 		};
