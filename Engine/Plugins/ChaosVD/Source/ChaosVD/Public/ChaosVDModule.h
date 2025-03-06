@@ -38,6 +38,9 @@ public:
 
 	static bool IsStandaloneChaosVisualDebugger();
 
+	/** Re-instantiates CVD's widgets without restarting the underlying CVD engine instance */
+	void ReloadInstanceUI(FGuid InstanceGUID);
+
 private:
 
 	TSharedRef<SDockTab> SpawnMainTab(const FSpawnTabArgs& Args);

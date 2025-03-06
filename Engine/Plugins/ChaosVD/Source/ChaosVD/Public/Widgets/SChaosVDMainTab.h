@@ -137,6 +137,8 @@ public:
 
 private:
 
+	void HandlePersistLayout(const TSharedRef<FTabManager::FLayout>& InLayoutToSave);
+
 	void HandlePostInitializationExtensionRegistered(const TSharedRef<FChaosVDExtension>& NewExtension);
 
 	void SetCustomPropertyLayouts(IDetailsView* DetailsView);
@@ -150,7 +152,9 @@ private:
 	CHAOSVD_API void HandleTabSpawned(TSharedRef<SDockTab> Tab, FName TabID);
 	CHAOSVD_API void HandleTabDestroyed(TSharedRef<SDockTab> Tab, FName TabID);
 
-	TSharedRef<FTabManager::FLayout> GenerateMainLayout();
+	TSharedRef<FTabManager::FLayout> GenerateDefaultLayout();
+
+	void ResetLayout();
 
 	void GenerateMainWindowMenu();
 	void GenerateRecentFilesMenu(FMenuBuilder& MenuBuilder);
@@ -167,6 +171,8 @@ private:
 	void BrowseLiveSessionsFromTraceStore() const;
 
 	bool ShouldDisableCPUThrottling() const;
+
+	bool bCanTabManagerPersistLayout = true;
 	
 	TArray<TWeakPtr<IDetailsView>> CustomizedDetailsPanels;
 

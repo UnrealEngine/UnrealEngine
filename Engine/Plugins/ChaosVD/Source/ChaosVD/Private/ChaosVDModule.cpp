@@ -226,6 +226,30 @@ bool FChaosVDModule::IsStandaloneChaosVisualDebugger()
 	return FPlatformProperties::IsProgram() && FApp::GetProjectName() == ChaosVisualDebuggerProgramName;
 }
 
+void FChaosVDModule::ReloadInstanceUI(FGuid InstanceGUID)
+{
+	// CVD UI is (or it should be) fully de-coupled from the tool's non-ui state
+	// Therefore to reload its UI we can just re-spawn the tab widget and initialize it with the existing CVD engine instance
+
+	TWeakPtr<SDockTab>* ActiveTabPtrPtr = ActiveCVDTabs.Find(InstanceGUID);
+	if (TSharedPtr<SDockTab> TabPtr = ActiveTabPtrPtr ? ActiveTabPtrPtr->Pin() : nullptr)
+	{
+		TSharedPtr<FChaosVDEngine>* ChaosVDEngineInstancePtrPtr = ActiveChaosVDInstances.Find(InstanceGUID);
+		if (TSharedPtr<FChaosVDEngine> ChaosVDEngineInstancePtr = ChaosVDEngineInstancePtrPtr ? *ChaosVDEngineInstancePtrPtr : nullptr)
+		{
+			TabPtr->SetContent(SNew(SChaosVDMainTab, ChaosVDEngineInstancePtr).OwnerTab(TabPtr));
+		}
+		else
+		{
+			UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs]: Failed to find CVD engine instance with ID [%s]. The UI was not reloaded."), __func__, *InstanceGUID.ToString());
+		}
+	}
+	else
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs]: Failed to find CVD tab instance with ID [%s]. The UI was not reloaded."), __func__, *InstanceGUID.ToString());
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
 	
 IMPLEMENT_MODULE(FChaosVDModule, ChaosVD)

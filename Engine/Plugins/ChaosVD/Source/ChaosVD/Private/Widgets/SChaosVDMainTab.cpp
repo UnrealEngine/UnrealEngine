@@ -48,6 +48,7 @@
 #include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 
 #include "Features/IModularFeatures.h"
+#include "Framework/Docking/LayoutService.h"
 #include "HAL/FileManager.h"
 #include "Settings/ChaosVDGeneralSettings.h"
 #include "Settings/ChaosVDMiscSettings.h"
@@ -92,6 +93,8 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 	});
 
 	TabManager = FGlobalTabmanager::Get()->NewTabManager(InArgs._OwnerTab.ToSharedRef()).ToSharedPtr();
+
+	TabManager->SetOnPersistLayout(FTabManager::FOnPersistLayout::CreateSP(this, &SChaosVDMainTab::HandlePersistLayout));
 
 	RegisterTabSpawner<FChaosVDWorldOutlinerTab>(FChaosVDTabID::WorldOutliner);
 	RegisterTabSpawner<FChaosVDObjectDetailsTab>(FChaosVDTabID::DetailsPanel);
@@ -187,7 +190,7 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 		+SVerticalBox::Slot()
 		.Padding(FMargin(0.0f,5.0f,0.0f,0.0f))
 		[
-			TabManager->RestoreFrom(GenerateMainLayout(), TabManager->GetOwnerTab()->GetParentWindow()).ToSharedRef()
+			TabManager->RestoreFrom(FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, GenerateDefaultLayout()), TabManager->GetOwnerTab()->GetParentWindow()).ToSharedRef()
 		]
 		+SVerticalBox::Slot()
 		.Padding(0.0f, 2.0f, 0.0f, 0.0f)
@@ -280,6 +283,19 @@ const TSharedPtr<FChaosVDIndependentDetailsPanelManager>& SChaosVDMainTab::GetIn
 	return IndependentDetailsPanelManager;
 }
 
+void SChaosVDMainTab::HandlePersistLayout(const TSharedRef<FTabManager::FLayout>& InLayoutToSave)
+{
+	if (!bCanTabManagerPersistLayout)
+	{
+		return;
+	}
+
+	if (TSharedPtr<FTabManager::FArea> PrimaryArea = InLayoutToSave->GetPrimaryArea().Pin())
+	{
+		FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, InLayoutToSave);
+	}
+}
+
 void SChaosVDMainTab::HandlePostInitializationExtensionRegistered(const TSharedRef<FChaosVDExtension>& NewExtension)
 {	
 	NewExtension->RegisterCustomTabSpawners(StaticCastSharedRef<SChaosVDMainTab>(AsShared()));
@@ -307,11 +323,11 @@ void SChaosVDMainTab::HandleTabDestroyed(TSharedRef<SDockTab> Tab, FName TabID)
 	ActiveTabsByID.Remove(TabID);
 }
 
-TSharedRef<FTabManager::FLayout> SChaosVDMainTab::GenerateMainLayout()
+TSharedRef<FTabManager::FLayout> SChaosVDMainTab::GenerateDefaultLayout()
 {
 	const float DPIScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(10.0f, 10.0f);
 
-	return FTabManager::NewLayout("ChaosVisualDebugger_Layout")
+	return FTabManager::NewLayout("ChaosVisualDebugger_Layout_V1")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -381,6 +397,17 @@ TSharedRef<FTabManager::FLayout> SChaosVDMainTab::GenerateMainLayout()
 		->AddTab(FChaosVDTabID::IndependentDetailsPanel3, ETabState::ClosedTab)
 		->AddTab(FChaosVDTabID::IndependentDetailsPanel4, ETabState::ClosedTab)
 	));
+}
+
+void SChaosVDMainTab::ResetLayout()
+{
+	// During a layout reset, we manually stomp the currently saved layout, therefore we don't want the layout
+	// to be resaved for the remaining of this tab instance lifespan (which should be not longer than this scope).
+	bCanTabManagerPersistLayout = false;
+	FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, GenerateDefaultLayout());
+
+	TabManager->CloseAllAreas();
+	FChaosVDModule::Get().ReloadInstanceUI(GetChaosVDEngineInstance()->GetInstanceGuid());
 }
 
 void SChaosVDMainTab::GenerateMainWindowMenu()
@@ -923,7 +950,36 @@ void SChaosVDMainTab::RegisterSettingsMenu()
 	using namespace Chaos::VisualDebugger::Utils;
 
 	FToolMenuSection& Section = ToolBar->AddSection("SettingsMenu");
-	FNewToolMenuDelegate MainSettingsMenuBuilder = FNewToolMenuDelegate::CreateStatic(&CreateMenuEntryForSettingsObject<UChaosVDGeneralSettings>, EChaosVDSaveSettingsOptions::ShowResetButton);
+
+	FNewToolMenuDelegate MainSettingsMenuBuilder = FNewToolMenuDelegate::CreateStatic([](UToolMenu* Menu)
+	{
+		FToolMenuSection& GeneralSection = Menu->AddSection("GeneralSettingsMenu", LOCTEXT("CommonSettingsMenuLabel", "General"));
+		constexpr bool bOpenSubMenuOnClick = false;
+		FNewToolMenuDelegate MainCommonSettingsMenuBuilder = FNewToolMenuDelegate::CreateStatic(&CreateMenuEntryForSettingsObject<UChaosVDGeneralSettings>, EChaosVDSaveSettingsOptions::ShowResetButton);
+		GeneralSection.AddSubMenu(TEXT("MainCommonSettingsMenu"), LOCTEXT("MainCommonSettingsMenuLabel", "Common"), LOCTEXT("MainCommonSettingsMenuTip", "Common Settings that controls general behavior of CVD"), MainCommonSettingsMenuBuilder, bOpenSubMenuOnClick,  FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Toolbar.Settings")));
+
+		FNewToolMenuDelegate LayoutSettingsMenuBuilder = FNewToolMenuDelegate::CreateStatic([](UToolMenu* Menu)
+		{
+			const UChaosVDMainToolbarMenuContext* Context = Menu ? Menu->FindContext<UChaosVDMainToolbarMenuContext>() : nullptr;
+			TSharedPtr<SChaosVDMainTab> MainTabPtr = Context ? Context->MainTab.Pin() : nullptr;
+			if (!MainTabPtr)
+			{
+				return;
+			}
+
+			FToolMenuEntry ResetMenuEntry = FToolMenuEntry::InitMenuEntry(FName("ResetLayoutMenu"),
+				LOCTEXT("ResetLayoutMenuEntryLabel", "Reset Layout"),
+				LOCTEXT("ResetLayoutMenuEntryLabelToolTip", "Reset the current layout to the defaults one"),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Mainframe.LoadLayout")),
+				FUIAction(FExecuteAction::CreateSP(MainTabPtr.ToSharedRef(), &SChaosVDMainTab::ResetLayout)));
+
+			Menu->AddMenuEntry(NAME_None, ResetMenuEntry);
+		});
+		
+		FToolMenuSection& AppearanceSection = Menu->AddSection("AppearanceSectionMenu", LOCTEXT("AppearanceSectionMenuLabel", "Appearance"));
+		AppearanceSection.AddSubMenu(TEXT("MainLayoutSettingsMenu"), LOCTEXT("MainLayoutSettingsMenuLabel", "Layout"), LOCTEXT("MainLayoutSettingsMenuTip", "Set of options to alter CVD's UI layout"), LayoutSettingsMenuBuilder, bOpenSubMenuOnClick,  FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Layout")));
+	});
+	
 	constexpr bool bOpenSubMenuOnClick = true;
 	Section.AddSubMenu(TEXT("MainSettingsMenu"), LOCTEXT("MainSettingsMenuLabel", "Settings"), LOCTEXT("MainSettingsMenuTip", "Settings that controls general behavior of CVD"), MainSettingsMenuBuilder, bOpenSubMenuOnClick,  FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Toolbar.Settings")));
 }
