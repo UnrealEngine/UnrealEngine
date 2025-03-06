@@ -258,17 +258,10 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 
 	Ar.SerializeBits(&VehicleInputs.Reverse, 1);
 	Ar.SerializeBits(&VehicleInputs.KeepAwake, 1);
-
-	FNetworkModularVehicleInputs* DeltaSource = static_cast<FNetworkModularVehicleInputs*>(DeltaSourceData);
-	if (DeltaSource && DeltaSource->ServerFrame != -1 && ChaosModularVehicleCVars::bEnableStateReducedBandwidth)
-	{
-		VehicleInputs.Container.DeltaNetSerialize(Ar, Map, bOutSuccess,DeltaSource->VehicleInputs.Container);
-	}
-	else
+	
 	{
 		VehicleInputs.Container.Serialize(Ar, Map, bOutSuccess);
 	}
-	
 
 	bOutSuccess = true;
 	return bOutSuccess;

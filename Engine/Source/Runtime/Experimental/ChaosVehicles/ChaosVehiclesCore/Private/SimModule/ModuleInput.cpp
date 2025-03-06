@@ -1,21 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimModule/ModuleInput.h"
-#include "SimModule/ModuleInputTokenStore.h"
-#include "Net/Iris/ReplicationSystem/StructNetTokenDataStoreHelper.h"
 #include "Net/Core/NetBitArray.h"
 
 TArray<struct FModuleInputSetup>* FScopedModuleInputInitializer::InitSetupData = nullptr;
 
 DEFINE_LOG_CATEGORY(LogModularInput);
-
-namespace ChaosModularVehicleCVars
-{
-	bool bEnableInputReducedBandwidth = false;
-	FAutoConsoleVariableRef EnableInputReducedBandwidth(TEXT("p.ModularVehicle.EnableInputReducedBandwidth"), bEnableInputReducedBandwidth, TEXT("Enable/Disable NetTokens and DeltaSerialization path for Modular Vehicle Input. Default: false"));
-};
-
-UE_NET_IMPLEMENT_NAMED_NETTOKEN_STRUCT_SERIALIZERS(ModuleInputNetTokenData)
 
 bool FModuleInputValue::IsNonZero(float Tolerance) const
 {
@@ -122,13 +112,12 @@ void FModuleInputValue::SetMagnitude(float NewSize)
 
 void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
+	// #TODO: send only value changes/deltas
+
 	bool bIsNonZero = Ar.IsLoading() ? false : IsQuantizedNonZero();
 	Ar.SerializeBits(&bIsNonZero, 1);
-	if (!ChaosModularVehicleCVars::bEnableInputReducedBandwidth)
-	{
-		Ar.SerializeBits(&ValueType, 3);
-		Ar.SerializeBits(&bApplyInputDecay, 1);
-	}
+	Ar.SerializeBits(&ValueType, 3);
+	Ar.SerializeBits(&bApplyInputDecay, 1);
 
 	if (bIsNonZero)
 	{
@@ -169,31 +158,6 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 		Reset();
 	}
 	bOutSuccess = true;
-}
-
-void FModuleInputValue::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, const FModuleInputValue& PreviousInputValue)
-{
-	bool bHasSamePreviousValue = Value == PreviousInputValue.Value;
-	bool bHasSamePreviousType = ValueType == PreviousInputValue.ValueType;
-	bool bHasSamePreviousValueInt = ValueInt == PreviousInputValue.ValueInt;
-	bool bIsSameAsPrevious = bHasSamePreviousValue && bHasSamePreviousType && bHasSamePreviousValueInt;
-	Ar.SerializeBits(&bIsSameAsPrevious, 1);
-	if (bIsSameAsPrevious)
-	{
-		bOutSuccess = true;
-		if (Ar.IsSaving())
-		{
-			return;
-		}
-
-		ConvertToType(PreviousInputValue.ValueType);
-		Value = PreviousInputValue.Value;
-		ValueInt = PreviousInputValue.ValueInt;
-		bApplyInputDecay = PreviousInputValue.bApplyInputDecay;
-		return;
-	}
-
-	Serialize(Ar, Map, bOutSuccess);
 }
 
 void FModuleInputValue::Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha)
@@ -368,10 +332,6 @@ void FModuleInputContainer::ZeroValues()
 
 void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
-	if (ChaosModularVehicleCVars::bEnableInputReducedBandwidth)
-	{
-		return SerializeReduced(Ar, Map, bOutSuccess);
-	}
 	using namespace UE::Net;
 
 	bOutSuccess = true;
@@ -390,65 +350,6 @@ void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOut
 	}
 
 	return;
-}
-
-void FModuleInputContainer::SerializeReduced(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
-{
-	using namespace UE::Net;
-    bOutSuccess = true;
-    
-    FModuleInputNetTokenData InputStateData;
-    InputStateData.Init(InputValues);
-    TStructNetTokenDataStoreHelper<FModuleInputNetTokenData>::NetSerializeAndExportToken(Ar,Map,InputStateData);
-
-    uint32 Number = InputStateData.Types.Num();
-    //Ar.SerializeIntPacked(Number);
-
-    if (Ar.IsLoading())
-    {
-    	InputValues.SetNum(Number);
-    }
-
-    for (uint32 I = 0; I < Number; I++)
-    {
-    	InputValues[I].ConvertToType(static_cast<EModuleInputValueType>(InputStateData.Types[I]));
-    	InputValues[I].SetApplyInputDecay(InputStateData.DecayValues[I]);
-    	InputValues[I].Serialize(Ar, Map, bOutSuccess);
-    }
-
-    return;
-}
-
-void FModuleInputContainer::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, FModuleInputContainer& PreviousInputContainer)
-{
-	using namespace UE::Net;
-	bOutSuccess = true;
-	
-	FModuleInputNetTokenData InputStateData;
-	InputStateData.Init(InputValues);
-	TStructNetTokenDataStoreHelper<FModuleInputNetTokenData>::NetSerializeAndExportToken(Ar,Map,InputStateData);
-
-	uint32 Number = InputStateData.Types.Num();
-	if (Ar.IsLoading())
-	{
-		InputValues.SetNum(Number);
-	}
-
-	for (uint32 I = 0; I < Number; I++)
-	{
-		InputValues[I].ConvertToType(static_cast<EModuleInputValueType>(InputStateData.Types[I]));
-		InputValues[I].SetApplyInputDecay(InputStateData.DecayValues[I]);
-		if (PreviousInputContainer.InputValues.Num() == InputValues.Num())
-		{
-			InputValues[I].DeltaNetSerialize(Ar, Map, bOutSuccess, PreviousInputContainer.InputValues[I]);
-		}
-		else
-		{
-			InputValues[I].Serialize(Ar, Map, bOutSuccess);
-		}
-		
-	}
-
 }
 
 int FModuleInputContainer::AddInput(EModuleInputValueType Type, TSubclassOf<UDefaultModularVehicleInputModifier>& InputModifierClass)
