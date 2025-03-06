@@ -1618,7 +1618,6 @@ FCriticalSection RenderSuspend;
 
 - (void)applicationWillEnterForeground:(UIApplication *)application
 {
-	UE::GC::Private::SetSkipDestroy(false);
 	FBackgroundURLSessionHandler::HandleWillEnterForeground();
 	FEmbeddedCommunication::KeepAwake(TEXT("Background"), false);
 
@@ -1641,6 +1640,8 @@ extern double GCStartTime;
 - (void)applicationDidBecomeActive:(UIApplication *)application
 {
 	FIOSCoreDelegates::OnDidBecomeActive.Broadcast();
+	
+	UE::GC::Private::SetSkipDestroy(false);
 
 	// make sure a GC will not timeout because it was started before entering background
     GCStartTime = FPlatformTime::Seconds();
