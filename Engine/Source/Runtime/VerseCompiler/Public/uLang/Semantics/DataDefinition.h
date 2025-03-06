@@ -147,6 +147,8 @@ public:
     bool HasPredictsAttribute() const;
     bool CanBeAccessedFromPredicts() const;
 
+    // Used for default value of data definitions in interfaces.
+    TSPtr<CExpressionBase> DefaultValue;
 private:
     TOptional<SAccessLevel> _VarAccessLevel;
     const CTypeBase* _Type{nullptr};

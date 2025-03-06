@@ -3140,14 +3140,20 @@ void UObject::ProcessContextOpcode( FFrame& Stack, RESULT_DECL, bool bCanFailSil
 				}
 				else if (Stack.MostRecentProperty != NULL)
 				{
-					FBlueprintExceptionInfo ExceptionInfo(
-						EBlueprintExceptionType::AccessViolation,
-						FText::Format(
-							LOCTEXT("AccessNoneContext", "Accessed None trying to read property {0}"),
-							FText::FromString(Stack.MostRecentProperty->GetName())
-						)
-					);
-					FBlueprintCoreDelegates::ThrowScriptException(this, Stack, ExceptionInfo);
+						FBlueprintExceptionInfo ExceptionInfo(
+							EBlueprintExceptionType::AccessViolation,
+							Stack.MostRecentProperty->GetOwner<UClass>()
+							? FText::Format(
+								LOCTEXT("AccessNoneContext", "Accessed None trying to read {2} property {0} in {1}"),
+								FText::FromString(Stack.MostRecentProperty->GetName()),
+								FText::FromString(Stack.MostRecentProperty->GetOwner<UClass>()->GetName()),
+								FText::FromString(Stack.MostRecentProperty->HasAllPropertyFlags(CPF_Virtual)?"(virtual)":"(real)"))
+							: FText::Format(
+								LOCTEXT("AccessNoneContext", "Accessed None trying to read {1} property {0} in not an UClass"),
+								FText::FromString(Stack.MostRecentProperty->GetName()),
+								FText::FromString(Stack.MostRecentProperty->HasAllPropertyFlags(CPF_Virtual) ? "(virtual)" : "(real)"))
+						);
+						FBlueprintCoreDelegates::ThrowScriptException(this, Stack, ExceptionInfo);
 				}
 				else
 				{

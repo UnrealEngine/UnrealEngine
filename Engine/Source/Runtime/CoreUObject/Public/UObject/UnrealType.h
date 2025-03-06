@@ -6735,24 +6735,27 @@ protected:
 
 		while (CurrentStruct)
 		{
-			while (CurrentField)
+			for (; CurrentField; CurrentField = CurrentField->Next)
 			{
 				typename T::FieldTypeClass* FieldClass = CurrentField->GetClass();
 
-				if (FieldClass->HasAllCastFlags(T::StaticClassCastFlags()) &&
-					(
-						   bIncludeDeprecated
-						|| !FieldClass->HasAllCastFlags(CASTCLASS_FProperty)
-						|| !((FProperty*)CurrentField)->HasAllPropertyFlags(CPF_Deprecated)
-					)
-				)
+				if (!FieldClass->HasAllCastFlags(T::StaticClassCastFlags()))
 				{
-					Struct = CurrentStruct;
-					Field  = CurrentField;
-					return;
+					continue;
 				}
 
-				CurrentField = CurrentField->Next;
+				if (FieldClass->HasAllCastFlags(CASTCLASS_FProperty))
+				{
+					FProperty* Prop = (FProperty*)CurrentField;
+					if ((Prop->HasAllPropertyFlags(CPF_Deprecated) && !bIncludeDeprecated) || Prop->HasAllPropertyFlags(CPF_Virtual))
+					{
+						continue;
+					}
+				}
+
+				Struct = CurrentStruct;
+				Field = CurrentField;
+				return;
 			}
 
 			if (bIncludeInterface)
