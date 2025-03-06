@@ -253,6 +253,11 @@ namespace UE::AnimNext
 		return FArchiveUObject::SerializeObjectPtr(*this, Obj);
 	}
 
+	FArchive& FTraitWriter::operator<<(FWeakObjectPtr& Value)
+	{
+		return FArchiveUObject::SerializeWeakObjectPtr(*this, Value);
+	}
+
 	FArchive& FTraitWriter::operator<<(FSoftObjectPath& Value)
 	{
 		// Add our object for tracking

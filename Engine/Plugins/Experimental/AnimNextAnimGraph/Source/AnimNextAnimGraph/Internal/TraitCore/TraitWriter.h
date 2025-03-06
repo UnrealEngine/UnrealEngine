@@ -72,7 +72,8 @@ namespace UE::AnimNext
 		virtual FArchive& operator<<(FObjectPtr& Obj) override;
 		virtual FArchive& operator<<(FSoftObjectPath& Value) override;
 		virtual FArchive& operator<<(FSoftObjectPtr& Value) override;
-		
+		virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
+
 	private:
 		struct FNodeMapping
 		{

@@ -231,6 +231,11 @@ namespace UE::AnimNext
 		return FArchiveUObject::SerializeObjectPtr(*this, Obj);
 	}
 
+	FArchive& FTraitReader::operator<<(FWeakObjectPtr& Value)
+	{
+		return FArchiveUObject::SerializeWeakObjectPtr(*this, Value);
+	}
+
 	FArchive& FTraitReader::operator<<(FSoftObjectPath& Value)
 	{
 		// Load the object index
