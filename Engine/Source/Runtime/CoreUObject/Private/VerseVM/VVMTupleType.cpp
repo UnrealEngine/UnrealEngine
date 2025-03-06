@@ -56,7 +56,7 @@ UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Sc
 		V_DIE_IF(TypeValue.IsPlaceholder());
 
 		VType& ElementType = TypeValue.StaticCast<VType>();
-		FProperty* FieldProperty = Environment->CreateProperty(Context, Scope, UeStruct, FUtf8String::Printf("Elem%d", Index), &ElementType, bIsInstanced, true);
+		FProperty* FieldProperty = Environment->CreateProperty(Context, Scope, UeStruct, FUtf8String::Printf("Elem%d", Index), &ElementType, true, bIsInstanced);
 		PropertyListBuilder.AppendNoTerminate(*FieldProperty);
 	}
 
