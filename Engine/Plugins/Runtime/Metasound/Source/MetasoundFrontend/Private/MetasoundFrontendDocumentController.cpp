@@ -3,6 +3,8 @@
 #include "MetasoundFrontendDocumentController.h"
 
 #include "Algo/ForEach.h"
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 #include "HAL/FileManager.h"
 #include "MetasoundFrontendGraphController.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
@@ -425,10 +427,57 @@ namespace Metasound
 			return ClassPtr;
 		}
 
+		void FDocumentController::DeduplicateDependencies()
+		{
+			if (FMetasoundFrontendDocument* Document = DocumentPtr.Get())
+			{
+				auto CompareForUnique = [&](const FMetasoundFrontendClass& InLHS, const FMetasoundFrontendClass& InRHS)
+				{
+					return InLHS.ID == InRHS.ID;
+				};
+
+				// Remove duplicate entries, keeping the highest version dependencies. 
+				auto CompareForSort = [&](const FMetasoundFrontendClass& InLHS, const FMetasoundFrontendClass& InRHS)
+				{
+					// Sort by ID
+					if (InLHS.ID < InRHS.ID)
+					{
+						return true;
+					}
+					else if (InRHS.ID < InLHS.ID)
+					{
+						return false;
+					}
+					// If IDs are equal, sort by version number descending
+					else if (InLHS.Metadata.GetVersion() > InRHS.Metadata.GetVersion())
+					{
+						return true;
+					}
+					else if (InLHS.Metadata.GetVersion() < InRHS.Metadata.GetVersion())
+					{
+						return false ;
+					}
+					else
+					{
+						// if IDs and version numbers are equal, sort by number of inputs & outputs descending
+						const int32 NumLHSVertices = InLHS.Interface.Inputs.Num() + InLHS.Interface.Outputs.Num();
+						const int32 NumRHSVertices = InRHS.Interface.Inputs.Num() + InRHS.Interface.Outputs.Num();
+
+						return NumLHSVertices > NumRHSVertices;
+					}
+				};
+
+				Algo::Sort(Document->Dependencies, CompareForSort);
+				Document->Dependencies.SetNum(Algo::Unique(Document->Dependencies, CompareForUnique));
+			}
+		}
 		void FDocumentController::RemoveUnreferencedDependencies()
 		{
 			if (FMetasoundFrontendDocument* Document = DocumentPtr.Get())
 			{
+				// Remove duplicate entries, keeping the highest version dependencies. 
+				DeduplicateDependencies();
+
 				int32 NumDependenciesRemovedThisItr = 0;
 
 				// Repeatedly remove unreferenced dependencies until there are

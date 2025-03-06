@@ -24,20 +24,10 @@ namespace Metasound::Frontend
 {
 	namespace GraphBuilderPrivate
 	{
-		struct FDefaultLiteralData
-		{
-			FGuid DestinationNodeID;
-			FGuid DestinationVertexID;
-			FVertexName DestinationVertexKey;
-			FName TypeName;
-			FLiteralNodeConstructorParams InitParams;
-		};
-
 		// Map of Input VertexID to variable data required to construct and connect default variable
 		using FNodeIDVertexID = TTuple<FGuid, FGuid>;
 		using FDependencyByIDMap = TMap<FGuid, const FMetasoundFrontendClass*>;
 		using FSharedNodeByIDMap = TMap<FGuid, TSharedPtr<const INode>>;
-		using FDefaultInputByIDMap = TMap<FNodeIDVertexID, FDefaultLiteralData>;
 
 		// Context used throughout entire graph build process
 		// (for both a root and nested subgraphs)
@@ -58,19 +48,7 @@ namespace Metasound::Frontend
 			const FMetasoundFrontendGraphClass& GraphClass;
 			const FMetasoundFrontendGraph& PagedGraph;
 			FBuildContext& BuildContext;
-			FDefaultInputByIDMap DefaultInputs;
 		};
-
-
-		FNodeInitData CreateNodeInitData(const FMetasoundFrontendNode& InNode)
-		{
-			FNodeInitData InitData;
-
-			InitData.InstanceName = InNode.Name;
-			InitData.InstanceID = InNode.GetID();
-
-			return InitData;
-		}
 
 		template <typename ResolveType>
 		FGuid ResolveTargetPageID(const ResolveType& InToResolve)
@@ -126,49 +104,6 @@ namespace Metasound::Frontend
 			}
 
 			return Literal;
-		}
-
-		const FMetasoundFrontendVariable* FindVariableForVariableNode(const FMetasoundFrontendNode& InVariableNode, const FMetasoundFrontendGraph& InGraph)
-		{
-			const FGuid& DesiredID = InVariableNode.GetID();
-			return InGraph.Variables.FindByPredicate([&](const FMetasoundFrontendVariable& InVar) { return InVar.VariableNodeID == DesiredID; });
-		}
-
-		TUniquePtr<INode> CreateVariableNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendGraph& InGraph)
-		{
-			using namespace Metasound::Frontend;
-
-			const FMetasoundFrontendVariable* FrontendVariable = FindVariableForVariableNode(InNode, InGraph);
-
-			if (nullptr != FrontendVariable)
-			{
-				IDataTypeRegistry& DataTypeRegistry = IDataTypeRegistry::Get();
-				const bool IsLiteralParsableByDataType = DataTypeRegistry.IsLiteralTypeSupported(FrontendVariable->TypeName, FrontendVariable->Literal.GetType());
-
-				if (IsLiteralParsableByDataType)
-				{
-					FLiteral Literal = FrontendVariable->Literal.ToLiteral(FrontendVariable->TypeName, &InContext.DataTypeRegistry, &InContext.ProxyDataCache);
-
-					FVariableNodeConstructorParams InitParams =
-					{
-						InNode.Name,
-						InNode.GetID(),
-						MoveTemp(Literal)
-					};
-
-					return DataTypeRegistry.CreateVariableNode(FrontendVariable->TypeName, MoveTemp(InitParams));
-				}
-				else
-				{
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot create variable node [NodeID:%s]. [Variable:%s] cannot be constructed with the provided literal type."), *InNode.GetID().ToString(), *FrontendVariable->Name.ToString());
-				}
-			}
-			else
-			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot create variable node [NodeID:%s]. No variable found for variable node."), *InNode.GetID().ToString());
-			}
-
-			return TUniquePtr<INode>(nullptr);
 		}
 
 		const FMetasoundFrontendLiteral* FindInputLiteralForInputNode(const FMetasoundFrontendNode& InInputNode, const FMetasoundFrontendClass& InInputNodeClass, const FMetasoundFrontendClassInput& InOwningGraphClassInput)
@@ -229,174 +164,372 @@ namespace Metasound::Frontend
 		}
 
 
-		TUniquePtr<INode> CreateInputNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, const FMetasoundFrontendClassInput& InOwningGraphClassInput)
+		FEnvironmentVertexInterface CreateEnvironmentVertexInterface(const FMetasoundFrontendNodeInterface& InNodeInterface)
 		{
-			using namespace Metasound::Frontend;
-
-			const FMetasoundFrontendLiteral* FrontendLiteral = FindInputLiteralForInputNode(InNode, InClass, InOwningGraphClassInput);
-
-			if (nullptr != FrontendLiteral)
+			if (InNodeInterface.Environment.Num())
 			{
-				if (ensure(InNode.Interface.Inputs.Num() == 1))
+				auto Convert = [](const FMetasoundFrontendVertex& InFrontendVertex) -> FEnvironmentVertex 
 				{
-					IDataTypeRegistry& DataTypeRegistry = IDataTypeRegistry::Get();
-					const FMetasoundFrontendVertex& InputVertex = InNode.Interface.Inputs[0];
+					return FEnvironmentVertex{InFrontendVertex.Name, FText::GetEmpty()};
+				};
 
-					const bool IsLiteralParsableByDataType = DataTypeRegistry.IsLiteralTypeSupported(InputVertex.TypeName, FrontendLiteral->GetType());
+				TArray<FEnvironmentVertex> Vertices;
+				Vertices.Reserve(InNodeInterface.Environment.Num());
+				Algo::Transform(InNodeInterface.Environment, Vertices, Convert);
 
-					if (IsLiteralParsableByDataType)
+				return FEnvironmentVertexInterface{MoveTemp(Vertices)};
+			}
+			else
+			{
+				return FEnvironmentVertexInterface{};
+			}
+		}
+
+		FOutputVertexInterface CreateOutputVertexInterface(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass)
+		{
+			// This exists here until we bring sub interface functionality to the frontend. 
+			// This check will no longer be valid at that point. We will have to implement
+			// a way to lookup the class's vertex access type info from the class def, or 
+			// move that info into the node's def.
+			check(InClass.Interface.Outputs.Num() == InNode.Interface.Outputs.Num());
+
+			// TODO: migrate sub interface builders from MetasoundVertex.cpp when
+			// sub interfaces exist on the frontend document
+			if (InNode.Interface.Outputs.Num())
+			{
+				TArray<FOutputDataVertex> Vertices;
+				Vertices.Reserve(InNode.Interface.Outputs.Num());
+
+				switch (InClass.Metadata.GetType())
+				{
+					// The vertices on an input/output node do not have matching
+					// names with the vertices on input/output node classes. The
+					// node class vertex names are blank, and the input/output node
+					// vertex names match the name of the input or output. Here 
+					// we have to grab data from both the class and node interfaces
+					case EMetasoundFrontendClassType::Input:
+						{
+							if (InNode.Interface.Outputs.Num() == 1)
+							{
+								const FMetasoundFrontendVertex& NodeOutputVertex = InNode.Interface.Outputs[0];
+								const FMetasoundFrontendClassOutput& ClassOutputVertex = InClass.Interface.Outputs[0];
+								// Note: stripping metadata here. If we make this function public, we may want to keep metadata if WITH_EDITORONLY_DATA
+								Vertices.Add(FOutputDataVertex{
+											NodeOutputVertex.Name, 
+											NodeOutputVertex.TypeName, 
+											FDataVertexMetadata{}, 
+											FrontendVertexAccessTypeToCoreVertexAccessType(ClassOutputVertex.AccessType)
+										});
+							}
+							else
+							{
+								// This is an edge case in the off scenario that someone
+								// is trying to build a graph that used the `TInputNode<FStereoAudio>` 
+								// specialization.  Auto-update should have removed these
+								// long ago, but this log will help identify any issues.
+								// This log is added in UE 5.6 and if no one is hitting
+								// this issue, can be removed in UE 5.7.
+								UE_LOG(LogMetaSound, Error, TEXT("The MetaSound %s has an malformed input node %s. Please replace the input node and resave"), *InContext.DebugAssetName, *InNode.Name.ToString());
+							}
+						}
+						break;
+
+					case EMetasoundFrontendClassType::Output:
+						{
+							check(InNode.Interface.Outputs.Num() == 1);
+							const FMetasoundFrontendVertex& NodeOutputVertex = InNode.Interface.Outputs[0];
+							const FMetasoundFrontendClassOutput& ClassOutputVertex = InClass.Interface.Outputs[0];
+							// Note: stripping metadata here. If we make this function public, we may want to keep metadata if WITH_EDITORONLY_DATA
+							Vertices.Add(FOutputDataVertex{
+										NodeOutputVertex.Name, 
+										NodeOutputVertex.TypeName, 
+										FDataVertexMetadata{}, 
+										FrontendVertexAccessTypeToCoreVertexAccessType(ClassOutputVertex.AccessType)
+									});
+
+						}
+						break;
+
+					default:
+						{
+							// As-it-stands, node interfaces and class interfaces
+							// match for all other nodes. This will change when
+							// node config is done as a feature. 
+							for (const FMetasoundFrontendClassOutput& ClassOutput : InClass.Interface.Outputs)
+							{
+								// Note: stripping metadata here. If we make this function public, we may want to keep metadata if WITH_EDITORONLY_DATA
+								Vertices.Add(FOutputDataVertex{ClassOutput.Name, ClassOutput.TypeName, FDataVertexMetadata{}, FrontendVertexAccessTypeToCoreVertexAccessType(ClassOutput.AccessType)});
+							}
+						}
+						break;
+				}
+
+				return FOutputVertexInterface{MoveTemp(Vertices), TArray<VertexPrivate::FSubInterfaceLayout>()};
+			}
+			else
+			{
+				return FOutputVertexInterface{};
+			}
+		}
+
+		FInputVertexInterface CreateInputVertexInterface(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, const FMetasoundFrontendClassInput* InOwningGraphClassInput=nullptr)
+		{
+			// This exists here until we bring sub interface functionality to the frontend. 
+			// This check will no longer be valid at that point. We will have to implement
+			// a way to lookup the class's vertex access type info from the class def, or 
+			// move that info into the node's def.
+			check(InClass.Interface.Inputs.Num() == InNode.Interface.Inputs.Num());
+
+			// TODO: migrate sub interface builders from MetasoundVertex.cpp when
+			// sub interfaces exist on the frontend document
+			if (InNode.Interface.Inputs.Num())
+			{
+				auto MakeVertex = [&InContext](const FVertexName& Name, const FName& DataTypeName, EMetasoundFrontendVertexAccessType InFrontendAccessType, const FMetasoundFrontendLiteral* InFrontendLiteral) -> FInputDataVertex
+				{
+					EVertexAccessType AccessType = FrontendVertexAccessTypeToCoreVertexAccessType(InFrontendAccessType);
+					// Note: stripping metadata here. If we make this function public, we may want to keep metadata if WITH_EDITORONLY_DATA
+					if (InFrontendLiteral)
 					{
-						FLiteral Literal = FrontendLiteral->ToLiteral(InputVertex.TypeName, &InContext.DataTypeRegistry, &InContext.ProxyDataCache);
-
-						FInputNodeConstructorParams InitParams =
-						{
-							InNode.Name,
-							InNode.GetID(),
-							InputVertex.Name,
-							MoveTemp(Literal)
-						};
-
-						ensureAlwaysMsgf(InOwningGraphClassInput.AccessType != EMetasoundFrontendVertexAccessType::Unset, TEXT("Graph Class Input cannot be set to access type of 'Unset'"));
-						if (InOwningGraphClassInput.AccessType == EMetasoundFrontendVertexAccessType::Reference)
-						{
-							return DataTypeRegistry.CreateInputNode(InputVertex.TypeName, MoveTemp(InitParams));
-						}
-						else // InOwningGraphClassInput.AccessType == EMetasoundFrontendVertexAccessType::Value
-						{
-							return DataTypeRegistry.CreateConstructorInputNode(InputVertex.TypeName, MoveTemp(InitParams));
-						}
+						FLiteral CoreLiteral = InFrontendLiteral->ToLiteral(DataTypeName, &InContext.DataTypeRegistry, &InContext.ProxyDataCache);
+						return FInputDataVertex{Name, DataTypeName, FDataVertexMetadata{}, AccessType, MoveTemp(CoreLiteral)};
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("Cannot create input node [NodeID:%s]. [Vertex:%s] cannot be constructed with the provided literal type."), *InNode.GetID().ToString(), *InputVertex.Name.ToString());
+						return FInputDataVertex{Name, DataTypeName, FDataVertexMetadata{}, AccessType};
 					}
+				};
+
+				TArray<FInputDataVertex> Vertices;
+				Vertices.Reserve(InNode.Interface.Inputs.Num());
+
+				switch (InClass.Metadata.GetType())
+				{
+					// The vertices on an input/output node do not have matching
+					// names with the vertices on input/output node classes. The
+					// node class vertex names are blank, and the input/output node
+					// vertex names match the name of the input or output. Here 
+					// we have to grab data from both the class and node interfaces
+					case EMetasoundFrontendClassType::Input:
+						{
+							if (ensureMsgf(InOwningGraphClassInput, TEXT("Input nodes require the owning graph class input in order to retrieve the default literal")))
+							{
+								check(InNode.Interface.Inputs.Num() == 1);
+								const FMetasoundFrontendVertex& NodeInputVertex = InNode.Interface.Inputs[0];
+								const FMetasoundFrontendClassInput& ClassInputVertex = InClass.Interface.Inputs[0];
+								const FMetasoundFrontendLiteral* FrontendLiteral = FindInputLiteralForInputNode(InNode, InClass, *InOwningGraphClassInput);
+								
+								Vertices.Add(MakeVertex(NodeInputVertex.Name, NodeInputVertex.TypeName, ClassInputVertex.AccessType, FrontendLiteral));
+							}
+						}
+						break;
+					case EMetasoundFrontendClassType::Output:
+						{
+							if (InNode.Interface.Inputs.Num() == 1)
+							{
+								const FMetasoundFrontendVertex& NodeInputVertex = InNode.Interface.Inputs[0];
+								const FMetasoundFrontendClassInput& ClassInputVertex = InClass.Interface.Inputs[0];
+								const FMetasoundFrontendLiteral* FrontendLiteral = FindLiteralForInputVertex(NodeInputVertex.Name, InNode, ClassInputVertex);
+								Vertices.Add(MakeVertex(NodeInputVertex.Name, NodeInputVertex.TypeName, ClassInputVertex.AccessType, FrontendLiteral));
+							}
+							else
+							{
+								// This is an edge case in the off scenario that someone
+								// is trying to build a graph that used the `TOutputNode<FStereoAudio>` 
+								// specialization.  Auto-update should have removed these
+								// long ago, but this log will help identify any issues.
+								// This log is added in UE 5.6 and if no one is hitting
+								// this issue, can be removed in UE 5.7.
+								UE_LOG(LogMetaSound, Error, TEXT("The MetaSound %s has an malformed output node %s. Please replace the output node and resave"), *InContext.DebugAssetName, *InNode.Name.ToString());
+							}
+						}
+						break;
+
+					default:
+						{
+							// As-it-stands, node interfaces and class interfaces
+							// match for all other nodes. This will change when
+							// node config is done as a feature. 
+							for (const FMetasoundFrontendClassInput& ClassInput : InClass.Interface.Inputs)
+							{
+								const FMetasoundFrontendLiteral* FrontendLiteral = FindLiteralForInputVertex(ClassInput.Name, InNode, ClassInput);
+								Vertices.Add(MakeVertex(ClassInput.Name, ClassInput.TypeName, ClassInput.AccessType, FrontendLiteral));
+							}
+						}
+						break;
+				}
+
+				return FInputVertexInterface{MoveTemp(Vertices), TArray<VertexPrivate::FSubInterfaceLayout>()};
+			}
+			else
+			{
+				return FInputVertexInterface{};
+			}
+		}
+
+		FVertexInterface CreateVertexInterface(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, const FMetasoundFrontendClassInput* InOwningGraphClassInput=nullptr)
+		{
+			return FVertexInterface(
+				CreateInputVertexInterface(InContext, InNode, InClass, InOwningGraphClassInput), 
+				CreateOutputVertexInterface(InContext, InNode, InClass), 
+				CreateEnvironmentVertexInterface(InNode.Interface));
+		}
+
+		FNodeData CreateNodeData(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, const FMetasoundFrontendClassInput* InOwningGraphClassInput=nullptr)
+		{
+			return FNodeData(InNode.Name, InNode.GetID(), CreateVertexInterface(InContext, InNode, InClass, InOwningGraphClassInput));
+		}
+
+		const FMetasoundFrontendVariable* FindVariableForVariableNode(const FMetasoundFrontendNode& InVariableNode, const FMetasoundFrontendGraph& InGraph)
+		{
+			const FGuid& DesiredID = InVariableNode.GetID();
+			return InGraph.Variables.FindByPredicate([&](const FMetasoundFrontendVariable& InVar) { return InVar.VariableNodeID == DesiredID; });
+		}
+
+		TUniquePtr<INode> CreateVariableNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, const FMetasoundFrontendGraph& InGraph)
+		{
+			check(InClass.Metadata.GetType() == EMetasoundFrontendClassType::Variable);
+			check(InNode.ClassID == InClass.ID);
+
+			// Check frontend node and class interfaces are compatible
+			if (InClass.Interface.Inputs.Num() != InClass.Interface.Inputs.Num())
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains mismatched number of inputs (%d / %d) on input node %s class %s"), *InContext.DebugAssetName, InNode.Interface.Inputs.Num(), InClass.Interface.Inputs.Num(), *InNode.Name.ToString(), *InClass.Metadata.GetClassName().ToString());
+				return TUniquePtr<INode>(nullptr);
+			}
+			else if (InClass.Interface.Outputs.Num() != InClass.Interface.Outputs.Num())
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains mismatched number of outputs (%d / %d) on output node %s class %s"), *InContext.DebugAssetName, InNode.Interface.Outputs.Num(), InClass.Interface.Outputs.Num(), *InNode.Name.ToString(), *InClass.Metadata.GetClassName().ToString());
+				return TUniquePtr<INode>(nullptr);
+			}
+
+			// Find the variable object associated with the node.
+			const FMetasoundFrontendVariable* FrontendVariable = FindVariableForVariableNode(InNode, InGraph);
+
+			if (nullptr != FrontendVariable)
+			{
+				const IDataTypeRegistry& DataTypeRegistry = InContext.DataTypeRegistry;
+				const bool IsLiteralParsableByDataType = DataTypeRegistry.IsLiteralTypeSupported(FrontendVariable->TypeName, FrontendVariable->Literal.GetType());
+
+				if (IsLiteralParsableByDataType)
+				{
+					FLiteral Literal = FrontendVariable->Literal.ToLiteral(FrontendVariable->TypeName, &InContext.DataTypeRegistry, &InContext.ProxyDataCache);
+					return DataTypeRegistry.CreateVariableNode(FrontendVariable->TypeName, MoveTemp(Literal), CreateNodeData(InContext, InNode, InClass));
+				}
+				else
+				{
+					UE_LOG(LogMetaSound, Error, TEXT("Cannot create variable node [NodeID:%s]. [Variable:%s] cannot be constructed with the provided literal type."), *InNode.GetID().ToString(), *FrontendVariable->Name.ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot create input node [NodeID:%s]. No default literal set for input node."), *InNode.GetID().ToString());
+				UE_LOG(LogMetaSound, Error, TEXT("Cannot create variable node [NodeID:%s]. No variable found for variable node."), *InNode.GetID().ToString());
 			}
 
 			return TUniquePtr<INode>(nullptr);
 		}
 
-		TArray<FDefaultLiteralData> GetInputDefaultLiteralData(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FNodeInitData& InInitData, const TSet<FNodeIDVertexID>& InEdgeDestinations)
+
+		TUniquePtr<INode> CreateInputNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, const FMetasoundFrontendClassInput& InOwningGraphClassInput)
 		{
-			TArray<FDefaultLiteralData> DefaultLiteralData;
+			check(InClass.Metadata.GetType() == EMetasoundFrontendClassType::Input);
+			check(InNode.ClassID == InClass.ID);
 
-			TArray<FMetasoundFrontendVertex> InputVertices = InNode.Interface.Inputs;
-			for (const FMetasoundFrontendVertexLiteral& Literal : InNode.InputLiterals)
+			// Check that the frontend node and class is correct.
+			if (InNode.Interface.Inputs.Num() != 1)
 			{
-				FLiteralNodeConstructorParams InitParams;
-				FName TypeName;
-
-				FGuid VertexID = Literal.VertexID;
-				FVertexName DestinationVertexName;
-				bool bRequiresDefault = false;
-				auto RemoveAndBuildParams = [&](const FMetasoundFrontendVertex& Vertex)
-				{
-					if (Vertex.VertexID == VertexID)
-					{
-						// Only build params and forward along to connect to dynamically generated
-						// literal node if edge is not explicitly connected to vertex as destination.
-						bRequiresDefault = !InEdgeDestinations.Contains({InNode.GetID(), Vertex.VertexID});
-						if (bRequiresDefault)
-						{
-							InitParams.Literal = Literal.Value.ToLiteral(Vertex.TypeName, &InContext.DataTypeRegistry, &InContext.ProxyDataCache);
-							InitParams.InstanceID = Frontend::CreateLocallyUniqueId();
-							InitParams.NodeName = "Literal";
-							TypeName = Vertex.TypeName;
-
-							DestinationVertexName = Vertex.Name;
-						}
-
-						return true;
-					}
-
-					return false;
-				};
-
-				const bool bRemoved = InputVertices.RemoveAllSwap(RemoveAndBuildParams, EAllowShrinking::No) > 0;
-				if (ensure(bRemoved))
-				{
-					if (bRequiresDefault)
-					{
-						DefaultLiteralData.Emplace(FDefaultLiteralData
-							{
-								InNode.GetID(),
-								VertexID,
-								DestinationVertexName,
-								TypeName,
-								MoveTemp(InitParams)
-							});
-					}
-				}
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains invalid number of inputs (%d) on input node %s"), *InContext.DebugAssetName, InNode.Interface.Inputs.Num(), *InNode.Name.ToString());
+				return TUniquePtr<INode>(nullptr);
+			}
+			else if (InClass.Interface.Inputs.Num() != 1)
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains invalid number of inputs (%d) on input class %s"), *InContext.DebugAssetName, InClass.Interface.Inputs.Num(), *InClass.Metadata.GetClassName().ToString());
+				return TUniquePtr<INode>(nullptr);
+			}
+			else if (InClass.Interface.Outputs.Num() != InClass.Interface.Outputs.Num())
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains mismatched number of outputs (%d / %d) on output node %s class %s"), *InContext.DebugAssetName, InNode.Interface.Outputs.Num(), InClass.Interface.Outputs.Num(), *InNode.Name.ToString(), *InClass.Metadata.GetClassName().ToString());
+				return TUniquePtr<INode>(nullptr);
 			}
 
-			return DefaultLiteralData;
+			// Create the input node
+			const FMetasoundFrontendVertex& InputVertex = InNode.Interface.Inputs[0];
+
+			if (InOwningGraphClassInput.AccessType == EMetasoundFrontendVertexAccessType::Reference)
+			{
+				return InContext.DataTypeRegistry.CreateInputNode(InputVertex.TypeName, CreateNodeData(InContext, InNode, InClass, &InOwningGraphClassInput));
+			}
+			else if (InOwningGraphClassInput.AccessType == EMetasoundFrontendVertexAccessType::Value)
+			{
+				return InContext.DataTypeRegistry.CreateConstructorInputNode(InputVertex.TypeName, CreateNodeData(InContext, InNode, InClass, &InOwningGraphClassInput));
+			}
+			else
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains invalid input access type on input %s"), *InContext.DebugAssetName, *InNode.Name.ToString());
+			}
+
+			return TUniquePtr<INode>(nullptr);
 		}
 
-
-		TUniquePtr<INode> CreateOutputNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, FBuildGraphContext& InGraphContext, const TSet<FNodeIDVertexID>& InEdgeDestinations)
+		TUniquePtr<INode> CreateOutputNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, FBuildGraphContext& InGraphContext)
 		{
-			using namespace Metasound::Frontend;
-
 			check(InClass.Metadata.GetType() == EMetasoundFrontendClassType::Output);
 			check(InNode.ClassID == InClass.ID);
 
-			if (ensure(InNode.Interface.Outputs.Num() == 1))
+			if (InClass.Interface.Inputs.Num() != InClass.Interface.Inputs.Num())
 			{
-				const FMetasoundFrontendVertex& OutputVertex = InNode.Interface.Outputs[0];
-
-				FOutputNodeConstructorParams InitParams =
-				{
-					InNode.Name,
-					InNode.GetID(),
-					OutputVertex.Name
-				};
-
-				{
-					const FNodeInitData InitData = GraphBuilderPrivate::CreateNodeInitData(InNode);
-					TArray<FDefaultLiteralData> DefaultLiteralData = GetInputDefaultLiteralData(InContext, InNode, InitData, InEdgeDestinations);
-					for (FDefaultLiteralData& Data : DefaultLiteralData)
-					{
-						InGraphContext.DefaultInputs.Emplace(FNodeIDVertexID { InNode.GetID(), Data.DestinationVertexID }, MoveTemp(Data));
-					}
-				}
-
-				ensure(InClass.Interface.Outputs.Num() == 1);
-				if (InClass.Interface.Outputs[0].AccessType == EMetasoundFrontendVertexAccessType::Reference)
-				{
-					return IDataTypeRegistry::Get().CreateOutputNode(OutputVertex.TypeName, MoveTemp(InitParams));
-				}
-				else // InClass.Interface.Outputs[0].AccessType == EMetasoundFrontendVertexAccessType::Value
-				{
-					return IDataTypeRegistry::Get().CreateConstructorOutputNode(OutputVertex.TypeName, MoveTemp(InitParams));
-				}
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains mismatched number of inputs (%d / %d) on input node %s class %s"), *InContext.DebugAssetName, InNode.Interface.Inputs.Num(), InClass.Interface.Inputs.Num(), *InNode.Name.ToString(), *InClass.Metadata.GetClassName().ToString());
+				return TUniquePtr<INode>(nullptr);
 			}
+			else if (InNode.Interface.Outputs.Num() != 1)
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains invalid number of outputs (%d) on output node %s"), *InContext.DebugAssetName, InNode.Interface.Outputs.Num(), *InNode.Name.ToString());
+				return TUniquePtr<INode>(nullptr);
+			}
+			else if (InClass.Interface.Outputs.Num() != 1)
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains invalid number of outputs (%d) on output class %s"), *InContext.DebugAssetName, InClass.Interface.Outputs.Num(), *InClass.Metadata.GetClassName().ToString());
+				return TUniquePtr<INode>(nullptr);
+			}
+
+			const FMetasoundFrontendVertex& OutputVertex = InNode.Interface.Outputs[0];
+
+			if (InClass.Interface.Outputs[0].AccessType == EMetasoundFrontendVertexAccessType::Reference)
+			{
+				return InContext.DataTypeRegistry.CreateOutputNode(OutputVertex.TypeName, CreateNodeData(InContext, InNode, InClass));
+			}
+			else if (InClass.Interface.Outputs[0].AccessType == EMetasoundFrontendVertexAccessType::Value)
+			{
+				return InContext.DataTypeRegistry.CreateConstructorOutputNode(OutputVertex.TypeName, CreateNodeData(InContext, InNode, InClass));
+			}
+			else
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains invalid output access type on output %s"), *InContext.DebugAssetName, *InNode.Name.ToString());
+			}
+
 			return TUniquePtr<INode>(nullptr);
 		}
 
-		TUniquePtr<INode> CreateExternalNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, FBuildGraphContext& InGraphContext, const TSet<FNodeIDVertexID>& InEdgeDestinations)
+		TUniquePtr<INode> CreateExternalNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass)
 		{
 			using namespace Frontend;
 
 			check(InNode.ClassID == InClass.ID);
 
-			const FNodeInitData InitData = GraphBuilderPrivate::CreateNodeInitData(InNode);
+			// Check frontend node and class interfaces are compatible
+			if (InClass.Interface.Inputs.Num() != InClass.Interface.Inputs.Num())
 			{
-				TArray<FDefaultLiteralData> DefaultLiteralData = GetInputDefaultLiteralData(InContext, InNode, InitData, InEdgeDestinations);
-				for (FDefaultLiteralData& Data : DefaultLiteralData)
-				{
-					InGraphContext.DefaultInputs.Emplace(FNodeIDVertexID{ InNode.GetID(), Data.DestinationVertexID }, MoveTemp(Data));
-				}
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains mismatched number of inputs (%d / %d) on input node %s class %s"), *InContext.DebugAssetName, InNode.Interface.Inputs.Num(), InClass.Interface.Inputs.Num(), *InNode.Name.ToString(), *InClass.Metadata.GetClassName().ToString());
+				return TUniquePtr<INode>(nullptr);
+			}
+			else if (InClass.Interface.Outputs.Num() != InClass.Interface.Outputs.Num())
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains mismatched number of outputs (%d / %d) on output node %s class %s"), *InContext.DebugAssetName, InNode.Interface.Outputs.Num(), InClass.Interface.Outputs.Num(), *InNode.Name.ToString(), *InClass.Metadata.GetClassName().ToString());
+				return TUniquePtr<INode>(nullptr);
 			}
 
-			// TODO: handle check to see if node interface conforms to class interface here. 
-			// TODO: check to see if external object supports class interface.
 
 			const FNodeRegistryKey Key = FNodeRegistryKey(InClass.Metadata);
-			return FMetasoundFrontendRegistryContainer::Get()->CreateNode(Key, InitData);
+			return INodeClassRegistry::Get()->CreateNode(Key, CreateNodeData(InContext, InNode, InClass));
 		}
 
 		const FMetasoundFrontendClassInput* FindClassInputForInputNode(const FMetasoundFrontendGraphClass& InOwningGraph, const FMetasoundFrontendNode& InInputNode)
@@ -433,15 +566,13 @@ namespace Metasound::Frontend
 			return nullptr;
 		}
 
+		void LogFailedToCreateNode(const FString& InAssetName, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InNodeClass)
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Metasound '%s': Failed to create node [NodeID:%s, NodeName:%s] from registry [Class: %s %s]"), *InAssetName, *InNode.GetID().ToString(), *InNode.Name.ToString(), *InNodeClass.Metadata.GetClassName().ToString(), *InNodeClass.Metadata.GetVersion().ToString());
+		}
+
 		bool AddNodesToGraph(FBuildGraphContext& InGraphContext)
 		{
-			TSet<FNodeIDVertexID> GraphEdgeDestinations;
-			const TArray<FMetasoundFrontendEdge>& GraphEdges = InGraphContext.PagedGraph.Edges;
-			Algo::Transform(GraphEdges, GraphEdgeDestinations, [](const FMetasoundFrontendEdge& Edge) 
-			{
-				return FNodeIDVertexID{Edge.ToNodeID, Edge.ToVertexID};
-			});
-
 			for (const FMetasoundFrontendNode& Node : InGraphContext.PagedGraph.Nodes)
 			{
 				const FMetasoundFrontendClass* NodeClass = InGraphContext.BuildContext.FrontendClasses.FindRef(Node.ClassID);
@@ -457,7 +588,14 @@ namespace Metasound::Frontend
 							if (nullptr != ClassInput)
 							{
 								TSharedPtr<const INode> InputNode(CreateInputNode(InGraphContext.BuildContext, Node, *NodeClass, *ClassInput).Release());
-								InGraphContext.Graph->AddInputNode(Node.GetID(), ClassInput->Name, InputNode);
+								if (InputNode.IsValid())
+								{
+									InGraphContext.Graph->AddInputNode(Node.GetID(), ClassInput->Name, InputNode);
+								}
+								else
+								{
+									LogFailedToCreateNode(InGraphContext.BuildContext.DebugAssetName, Node, *NodeClass);
+								}
 							}
 							else
 							{
@@ -473,8 +611,15 @@ namespace Metasound::Frontend
 							const FMetasoundFrontendClassOutput* ClassOutput = FindClassOutputForOutputNode(InGraphContext.GraphClass, Node);
 							if (nullptr != ClassOutput)
 							{
-								TSharedPtr<const INode> OutputNode(CreateOutputNode(InGraphContext.BuildContext, Node, *NodeClass, InGraphContext, GraphEdgeDestinations).Release());
-								InGraphContext.Graph->AddOutputNode(Node.GetID(), ClassOutput->Name, OutputNode);
+								TSharedPtr<const INode> OutputNode(CreateOutputNode(InGraphContext.BuildContext, Node, *NodeClass, InGraphContext).Release());
+								if (OutputNode)
+								{
+									InGraphContext.Graph->AddOutputNode(Node.GetID(), ClassOutput->Name, OutputNode);
+								}
+								else
+								{
+									LogFailedToCreateNode(InGraphContext.BuildContext.DebugAssetName, Node, *NodeClass);
+								}
 							}
 							else
 							{
@@ -509,8 +654,15 @@ namespace Metasound::Frontend
 
 						case EMetasoundFrontendClassType::Variable:
 						{
-							TSharedPtr<const INode> VariableNode(CreateVariableNode(InGraphContext.BuildContext, Node, InGraphContext.PagedGraph).Release());
-							InGraphContext.Graph->AddNode(Node.GetID(), VariableNode);
+							TSharedPtr<const INode> VariableNode(CreateVariableNode(InGraphContext.BuildContext, Node, *NodeClass, InGraphContext.PagedGraph).Release());
+							if (VariableNode)
+							{
+								InGraphContext.Graph->AddNode(Node.GetID(), VariableNode);
+							}
+							else
+							{
+								LogFailedToCreateNode(InGraphContext.BuildContext.DebugAssetName, Node, *NodeClass);
+							}
 						}
 						break;
 
@@ -523,8 +675,15 @@ namespace Metasound::Frontend
 						case EMetasoundFrontendClassType::External:
 						default:
 						{
-							TSharedPtr<const INode> ExternalNode(CreateExternalNode(InGraphContext.BuildContext, Node, *NodeClass, InGraphContext, GraphEdgeDestinations).Release());
-							InGraphContext.Graph->AddNode(Node.GetID(), ExternalNode);
+							TSharedPtr<const INode> ExternalNode(CreateExternalNode(InGraphContext.BuildContext, Node, *NodeClass).Release());
+							if (ExternalNode)
+							{
+								InGraphContext.Graph->AddNode(Node.GetID(), ExternalNode);
+							}
+							else
+							{
+								LogFailedToCreateNode(InGraphContext.BuildContext.DebugAssetName, Node, *NodeClass);
+							}
 						}
 						break;
 					}
@@ -609,12 +768,7 @@ namespace Metasound::Frontend
 				bool bSuccess = InGraphContext.Graph->AddDataEdge(*FromNode, FromVertexKey,  *ToNode, ToVertexKey);
 
 				// If succeeded, remove input as viable vertex to construct default variable, as it has been superceded by a connection.
-				if (bSuccess)
-				{
-					FNodeIDVertexID DestinationPair { ToNode->GetInstanceID(), DestinationNodeAndVertex->Vertex->VertexID };
-					InGraphContext.DefaultInputs.Remove(DestinationPair);
-				}
-				else
+				if (!bSuccess)
 				{
 					UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to connect edge from [NodeID:%s, VertexID:%s] to [NodeID:%s, VertexID:%s]"), *InGraphContext.BuildContext.DebugAssetName, *Edge.FromNodeID.ToString(), *Edge.FromVertexID.ToString(), *Edge.ToNodeID.ToString(), *Edge.ToVertexID.ToString());
 					return false;
@@ -623,55 +777,6 @@ namespace Metasound::Frontend
 
 			return true;
 		}
-
-		bool AddDefaultInputLiterals(FBuildGraphContext& InGraphContext)
-		{
-			using namespace Metasound::Frontend;
-			using namespace LiteralNodeNames; 
-
-			using FIterator = FDefaultInputByIDMap::TIterator;
-
-			for (FDefaultInputByIDMap::ElementType& Pair : InGraphContext.DefaultInputs)
-			{
-				FDefaultLiteralData& LiteralData = Pair.Value;
-				const FGuid LiteralNodeID = Frontend::CreateLocallyUniqueId();
-
-				// 1. Construct and add the default variable to the graph
-				{
-					TUniquePtr<const INode> DefaultLiteral = IDataTypeRegistry::Get().CreateLiteralNode(LiteralData.TypeName, MoveTemp(LiteralData.InitParams));
-					InGraphContext.Graph->AddNode(LiteralNodeID, TSharedPtr<const INode>(DefaultLiteral.Release()));
-				}
-
-				// 2. Connect the default variable to the expected input
-				const INode* FromNode = InGraphContext.Graph->FindNode(LiteralNodeID);
-				if (nullptr == FromNode)
-				{
-					UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to find node in graph [NodeID:%s]"), *InGraphContext.BuildContext.DebugAssetName, *LiteralNodeID.ToString());
-					return false;
-				}
-				const FVertexName& FromVertexName = METASOUND_GET_PARAM_NAME(OutputValue);
-
-				const INode* ToNode = InGraphContext.Graph->FindNode(LiteralData.DestinationNodeID);
-				if (nullptr == ToNode)
-				{
-					UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to node in graph [NodeID:%s]"), *InGraphContext.BuildContext.DebugAssetName, *LiteralData.DestinationNodeID.ToString());
-					return false;
-				}
-				const FVertexName& ToVertexName = LiteralData.DestinationVertexKey;
-
-				bool bSuccess = InGraphContext.Graph->AddDataEdge(*FromNode, FromVertexName, *ToNode, ToVertexName);
-				if (!bSuccess)
-				{
-					UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to connect default variable edge: from '%s' to '%s'"), *InGraphContext.BuildContext.DebugAssetName, *FromVertexName.ToString(), *ToVertexName.ToString());
-					return false;
-				}
-			}
-
-			// Clear default inputs because literals have been moved out of default input map.
-			InGraphContext.DefaultInputs.Reset();
-			return true;
-		}
-
 
 		bool SortSubgraphDependencies(TArray<const FMetasoundFrontendGraphClass*>& Subgraphs)
 		{
@@ -740,11 +845,6 @@ namespace Metasound::Frontend
 			if (bSuccess)
 			{
 				bSuccess = AddEdgesToGraph(BuildGraphContext);
-			}
-
-			if (bSuccess)
-			{
-				bSuccess = AddDefaultInputLiterals(BuildGraphContext);
 			}
 
 			if (bSuccess)

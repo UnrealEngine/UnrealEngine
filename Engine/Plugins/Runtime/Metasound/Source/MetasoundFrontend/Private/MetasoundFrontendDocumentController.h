@@ -107,6 +107,7 @@ namespace Metasound
 			FConstDocumentAccess ShareAccess() const override;
 		private:
 
+			void DeduplicateDependencies();
 			bool AddDuplicateSubgraph(const FMetasoundFrontendGraphClass& InGraphToCopy, const FMetasoundFrontendDocument& InOtherDocument);
 
 			FDocumentAccessPtr DocumentPtr;
