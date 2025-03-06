@@ -276,14 +276,13 @@ bool FPCGAttributeReduceElement::ExecuteInternal(FPCGContext* Context) const
 	{
 		const UPCGData* InputData = Inputs[i].Data;
 
-		if (!InputData)
+		if (!InputData || !InputData->ConstMetadata())
 		{
-			PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("InputNotSpatialData", "Input {0} is invalid, skipped"), FText::AsNumber(i)));
+			PCGLog::InputOutput::LogInvalidInputDataError(Context);
 			continue;
 		}
 
-		FPCGAttributePropertyInputSelector InputSource = Settings->InputSource.CopyAndFixLast(InputData);
-
+		const FPCGAttributePropertyInputSelector InputSource = Settings->InputSource.CopyAndFixLast(InputData);
 		const FName OutputAttributeName = (Settings->OutputAttributeName == PCGMetadataAttributeConstants::SourceNameAttributeName) ? InputSource.GetName() : Settings->OutputAttributeName;
 
 		TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputData, InputSource);
@@ -291,7 +290,7 @@ bool FPCGAttributeReduceElement::ExecuteInternal(FPCGContext* Context) const
 
 		if (!Accessor.IsValid() || !Keys.IsValid())
 		{
-			PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("AttributeDoesNotExist", "Input attribute/property '{0}' does not exist on input {1}, skipped"), InputSource.GetDisplayText(), FText::AsNumber(i)));
+			PCGLog::Metadata::LogFailToCreateAccessorError(InputSource, Context);
 			continue;
 		}
 

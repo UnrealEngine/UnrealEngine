@@ -43,11 +43,13 @@ namespace PCGLog
 			PCG_API extern const FTextFormat SetTypedAttributeFailure;
 			PCG_API extern const FTextFormat SetTypedAttributeFailureNoAccessor;
 			PCG_API extern const FTextFormat InvalidMetadataDomain;
+			PCG_API extern const FText InvalidMetadata;
 		}
 
 		// Errors
 		PCG_API void LogFailToCreateAccessorError(const FPCGAttributePropertySelector& Selector, const FPCGContext* InContext = nullptr);
 		PCG_API void LogInvalidMetadataDomain(const FPCGAttributePropertySelector& Selector, const FPCGContext* InContext = nullptr);
+		PCG_API void LogInvalidMetadata(const FPCGContext* InContext = nullptr);
 
 		template <typename T>
 		void LogFailToCreateAttributeError(const FText& AttributeName, const FPCGContext* InContext = nullptr)

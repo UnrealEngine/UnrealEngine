@@ -63,6 +63,9 @@ bool FPCGFilterByIndexTest_Basic::RunTest(const FString& Parameters)
 
 	// Empty index input string
 	{
+		// Empty will throw a warning
+		AddExpectedError(TEXT("Empty expression in parsed string"));
+		
 		Settings->SelectedIndices.Empty();
 		const TArray<FPCGTaggedData> Outputs = PCGFilterByIndexTestPrivate::ResetAndExecute(TestData, Settings);
 

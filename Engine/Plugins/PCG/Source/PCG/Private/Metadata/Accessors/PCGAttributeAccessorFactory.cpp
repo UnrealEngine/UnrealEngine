@@ -27,22 +27,29 @@ namespace PCGAttributeAccessorFactory
 					UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultAccessor] Expected to select an extra property but the data doesn't support this property."));
 				}
 				
-				return TUniquePtr<IPCGAttributeAccessor>();
+				return nullptr;
 			}
 		}
 		else if (InSelector.GetSelection() == EPCGAttributePropertySelection::Attribute)
 		{
+			UPCGMetadata* Metadata = InData->MutableMetadata();
+			if (!Metadata)
+			{
+				PCGLog::Metadata::LogInvalidMetadata();
+				return nullptr;
+			}
+			
 			const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
 			if (!DomainID.IsValid())
 			{
 				PCGLog::Metadata::LogInvalidMetadataDomain(InSelector);
-				return TUniquePtr<IPCGAttributeAccessor>();
+				return nullptr;
 			}
 
-			FPCGMetadataDomain* Metadata = InData->MutableMetadata()->GetMetadataDomain(DomainID);
-			FPCGMetadataAttributeBase* Attribute = Metadata ? Metadata->GetMutableAttribute(InSelector.GetAttributeName()) : nullptr;
+			FPCGMetadataDomain* MetadataDomain = Metadata->GetMetadataDomain(DomainID);
+			FPCGMetadataAttributeBase* Attribute = MetadataDomain ? MetadataDomain->GetMutableAttribute(InSelector.GetAttributeName()) : nullptr;
 		
-			Accessor = PCGAttributeAccessorHelpers::CreateAccessor(Attribute, Metadata, bQuiet);
+			Accessor = PCGAttributeAccessorHelpers::CreateAccessor(Attribute, MetadataDomain, bQuiet);
 		}
 
 		return Accessor;
@@ -64,22 +71,29 @@ namespace PCGAttributeAccessorFactory
 					UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultConstAccessor] Expected to select an extra property but the data doesn't support this property."));
 				}
 				
-				return TUniquePtr<IPCGAttributeAccessor>();
+				return nullptr;
 			}
 		}
 		else if (InSelector.GetSelection() == EPCGAttributePropertySelection::Attribute)
 		{
+			const UPCGMetadata* Metadata = InData->ConstMetadata();
+			if (!Metadata)
+			{
+				PCGLog::Metadata::LogInvalidMetadata();
+				return nullptr;
+			}
+			
 			const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
 			if (!DomainID.IsValid())
 			{
 				PCGLog::Metadata::LogInvalidMetadataDomain(InSelector);
-				return TUniquePtr<IPCGAttributeAccessor>();
+				return nullptr;
 			}
 
-			const FPCGMetadataDomain* Metadata = InData->ConstMetadata()->GetConstMetadataDomain(DomainID);
-			const FPCGMetadataAttributeBase* Attribute = Metadata ? Metadata->GetConstAttribute(InSelector.GetAttributeName()) : nullptr;
+			const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomain(DomainID);
+			const FPCGMetadataAttributeBase* Attribute = MetadataDomain ? MetadataDomain->GetConstAttribute(InSelector.GetAttributeName()) : nullptr;
 		
-			Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Attribute, Metadata, bQuiet);
+			Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Attribute, MetadataDomain, bQuiet);
 		}
 
 		return Accessor;
@@ -87,29 +101,43 @@ namespace PCGAttributeAccessorFactory
 	
 	TUniquePtr<IPCGAttributeAccessorKeys> CreateDefaultAccessorKeys(UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet)
 	{
+		UPCGMetadata* Metadata = InData->MutableMetadata();
+		if (!Metadata)
+		{
+			PCGLog::Metadata::LogInvalidMetadata();
+			return nullptr;
+		}
+		
 		const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
 		if (!DomainID.IsValid())
 		{
 			PCGLog::Metadata::LogInvalidMetadataDomain(InSelector);
-			return  TUniquePtr<IPCGAttributeAccessorKeys>();
+			return nullptr;
 		}
 
-		FPCGMetadataDomain* Metadata = InData->MutableMetadata()->GetMetadataDomain(DomainID);
-		return Metadata ? MakeUnique<FPCGAttributeAccessorKeysEntries>(Metadata) : TUniquePtr<IPCGAttributeAccessorKeys>();
+		FPCGMetadataDomain* MetadataDomain = Metadata->GetMetadataDomain(DomainID);
+		return MetadataDomain ? MakeUnique<FPCGAttributeAccessorKeysEntries>(MetadataDomain) : nullptr;
 	}
 	
 	TUniquePtr<const IPCGAttributeAccessorKeys> CreateDefaultConstAccessorKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet)
 	{
+		const UPCGMetadata* Metadata = InData->ConstMetadata();
+		if (!Metadata)
+		{
+			PCGLog::Metadata::LogInvalidMetadata();
+			return nullptr;
+		}
+		
 		const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
 		if (!DomainID.IsValid())
 		{
 			PCGLog::Metadata::LogInvalidMetadataDomain(InSelector);
-			return  TUniquePtr<IPCGAttributeAccessorKeys>();
+			return nullptr;
 		}
 
-		const FPCGMetadataDomain* Metadata = InData->ConstMetadata()->GetConstMetadataDomain(DomainID);
-		const bool bAddDefaultValueIfEmpty = Metadata ? (Metadata->GetDomainID() == PCGMetadataDomainID::Data) : false;
-		return Metadata ? MakeUnique<const FPCGAttributeAccessorKeysEntries>(Metadata, /*bAddDefaultValueIfEmpty=*/bAddDefaultValueIfEmpty) : TUniquePtr<const IPCGAttributeAccessorKeys>();
+		const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomain(DomainID);
+		const bool bAddDefaultValueIfEmpty = MetadataDomain ? (MetadataDomain->GetDomainID() == PCGMetadataDomainID::Data) : false;
+		return MetadataDomain ? MakeUnique<const FPCGAttributeAccessorKeysEntries>(MetadataDomain, /*bAddDefaultValueIfEmpty=*/bAddDefaultValueIfEmpty) : nullptr;
 	}
 }
 

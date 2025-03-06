@@ -302,7 +302,7 @@ bool FPCGAttributeReduceFirstInputInvalid_NoMerge::RunTest(const FString& Parame
 	FPCGTaggedData& TaggedData = Inputs.EmplaceAt_GetRef(0);
 	TaggedData.Data = NewObject<UPCGAttributeReduceSettings>();
 
-	AddExpectedError(TEXT("Input attribute/property 'double' does not exist on input 0, skipped"));
+	AddExpectedError(TEXT("Invalid input data."));
 
 	return RunAndValidate(Inputs, EPCGAttributeReduceOperation::Min, std::move(InputSource), /*bMerged=*/ false, 0.1, 0.2);
 }
@@ -316,7 +316,7 @@ bool FPCGAttributeReduceFirstInputInvalid_Merge::RunTest(const FString& Paramete
 	FPCGTaggedData& TaggedData = Inputs.EmplaceAt_GetRef(0);
 	TaggedData.Data = NewObject<UPCGAttributeReduceSettings>();
 
-	AddExpectedError(TEXT("Input attribute/property 'double' does not exist on input 0, skipped"));
+	AddExpectedError(TEXT("Invalid input data."));
 
 	return RunAndValidate(Inputs, EPCGAttributeReduceOperation::Min, std::move(InputSource), /*bMerged=*/ true, 0.1, 0.2);
 }
