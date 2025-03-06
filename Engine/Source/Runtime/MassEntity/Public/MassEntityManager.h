@@ -585,12 +585,6 @@ public:
 			: FConstStructView();
 	}
 
-	bool IsConstSharedFragmentRegistered(const FConstSharedStruct& Fragment) const
-	{
-		const uint32 Hash = UE::StructUtils::GetStructCrc32(Fragment);
-		return ConstSharedFragmentsContainer.Contains(Hash);
-	}
-
 	template<typename SharedFragmentType>
 	TConstArrayView<FSharedStruct> GetSharedFragmentsOfType()
 	{
@@ -626,12 +620,6 @@ public:
 		return FragmentPtr
 			? FConstStructView(*FragmentPtr)
 			: FConstStructView();
-	}
-
-	bool IsSharedFragmentRegistered(const FSharedStruct& Fragment) const
-	{
-		const uint32 Hash = UE::StructUtils::GetStructCrc32(Fragment);
-		return SharedFragmentsContainer.Contains(Hash);
 	}
 
 	template<typename T>
@@ -1264,11 +1252,6 @@ private:
 				Index = Add(TSharedStructType::template Make<T>(Forward<TArgs>(InArgs)...));
 			}
 			return Instances[Index];
-		}
-
-		bool Contains(const int32 Hash) const
-		{
-			return HashToInstanceIndexMap.FindByHash(Hash, Hash) != nullptr;
 		}
 
 		TSharedStructType& operator[](const int32 Index)
