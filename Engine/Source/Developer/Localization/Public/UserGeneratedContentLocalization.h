@@ -202,10 +202,12 @@ LOCALIZATION_API ELoadLocalizationResult LoadLocalization(const FString& PluginN
 /**
  * Cleanup UGC localization that is no longer relevant based on the given descriptor.
  *
- * @param Plugins				The list of plugins to cleanup.
+ * @param PluginsToClean		The list of plugins to cleanup.
+ * @param PluginsToRemove		The list of plugins to remove any localization data for, regardless of the UGC localization descriptor.
  * @param DefaultDescriptor		The default UGC localization descriptor to filter existing UGC localization data against (things that don't pass the filter will be cleaned).
  * @param bSilent				True to silently delete localization data that doesn't pass the filter, or false to confirm with the user (via a dialog).
  */
-LOCALIZATION_API void CleanupLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FUserGeneratedContentLocalizationDescriptor& DefaultDescriptor, const bool bSilent = false);
+LOCALIZATION_API void CleanupLocalization(TArrayView<const TSharedRef<IPlugin>> PluginsToClean, const FUserGeneratedContentLocalizationDescriptor& DefaultDescriptor, const bool bSilent = false);
+LOCALIZATION_API void CleanupLocalization(TArrayView<const TSharedRef<IPlugin>> PluginsToClean, TArrayView<const TSharedRef<IPlugin>> PluginsToRemove, const FUserGeneratedContentLocalizationDescriptor& DefaultDescriptor, const bool bSilent = false);
 
 }
