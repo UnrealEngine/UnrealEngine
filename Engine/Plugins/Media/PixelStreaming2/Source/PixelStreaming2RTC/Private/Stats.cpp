@@ -48,9 +48,9 @@ namespace UE::PixelStreaming2
 		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStats::RegisterEngineHooks);
 	}
 
-	void FStats::StorePeerStat(const FString& PlayerId, FName StatCategory, FStatData Stat)
+	void FStats::StorePeerStat(const FString& PlayerId, FName StatCategory, FStat Stat)
 	{
-		FName& StatName = Stat.Alias.IsSet() ? Stat.Alias.GetValue() : Stat.StatName;
+		FName StatName = Stat.GetDisplayName();
 
 		bool Updated = false;
 		{
@@ -71,21 +71,24 @@ namespace UE::PixelStreaming2
 		{
 			if (Stat.ShouldGraph())
 			{
-				GraphValue(StatName, Stat.StatValue, 60, 0, Stat.StatValue * 10.0f, 0);
+				GraphValue(StatName, Stat.GetValue<double>(), 60, 0, Stat.GetValue<double>() * 10.0f, 0);
 			}
 
-			// If a stat has an alias, use that as the storage key, otherwise use its display name
-			FireStatChanged(PlayerId, StatName, Stat.StatValue);
+			if(Stat.IsNumeric())
+			{
+				// If a stat has an alias, use that as the storage key, otherwise use its underlying name
+				FireStatChanged(PlayerId, StatName, Stat.GetValue<double>());
+			}
 		}
 	}
 
-	bool FStats::QueryPeerStat(const FString& PlayerId, FName InStatCategory, FName StatToQuery, double& OutValue) const
+	bool FStats::QueryPeerStat(const FString& PlayerId, FName InStatCategory, FName StatToQuery, double& OutValue)
 	{
 		FScopeLock Lock(&PeerStatsCS);
 
-		if (const FPeerStats* SinglePeerStats = PeerStats.Find(PlayerId))
+		if (FPeerStats* SinglePeerStats = PeerStats.Find(PlayerId))
 		{
-			const TMap<FName, FStatGroup>& StatGroups = SinglePeerStats->GetStatGroups();
+			TMap<FName, FStatGroup>& StatGroups = SinglePeerStats->GetStatGroups();
 			TArray<FName>				   StatCategories;
 			StatGroups.GetKeys(StatCategories);
 
@@ -139,29 +142,14 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	double CalcMA(double PrevAvg, int NumSamples, double Value)
+	void FStats::StoreApplicationStat(FStat Stat)
 	{
-		const double Result = NumSamples * PrevAvg + Value;
-		return Result / (PrevAvg + 1.0);
-	}
-
-	double CalcEMA(double PrevAvg, int NumSamples, double Value)
-	{
-		const double Mult = 2.0 / (NumSamples + 1.0);
-		const double Result = (Value - PrevAvg) * Mult + PrevAvg;
-		return Result;
-	}
-
-	void FStats::StoreApplicationStat(FStatData Stat)
-	{
-		bool bUpdated = false;
-
-		// If a stat has an alias, use that as the storage key, otherwise use its display name
-		FName& StatName = Stat.Alias.IsSet() ? Stat.Alias.GetValue() : Stat.StatName;
+		// If a stat has an alias, use that as the storage key, otherwise use its underlying name
+		FName StatName = Stat.GetDisplayName();
 
 		if (Stat.ShouldGraph())
 		{
-			GraphValue(StatName, Stat.StatValue, 60, 0, Stat.StatValue, 0);
+			GraphValue(StatName, Stat.GetValue<double>(), 60, 0, Stat.GetValue<double>(), 0);
 		}
 
 		{
@@ -169,54 +157,32 @@ namespace UE::PixelStreaming2
 
 			if (ApplicationStats.Contains(StatName))
 			{
-				FStoredStat* StoredStat = ApplicationStats.Find(StatName);
+				FRenderableStat* StoredStat = ApplicationStats.Find(StatName);
 
-				if (Stat.bSmooth && StoredStat->Stat.StatValue != 0)
+				if (StoredStat->Renderable.IsSet())
 				{
-					const int MaxSamples = 60;
-					StoredStat->Stat.NumSamples = FGenericPlatformMath::Min(MaxSamples, StoredStat->Stat.NumSamples + 1);
-					if (StoredStat->Stat.NumSamples < MaxSamples)
-					{
-						StoredStat->Stat.LastEMA = CalcMA(StoredStat->Stat.LastEMA, StoredStat->Stat.NumSamples - 1, Stat.StatValue);
-					}
-					else
-					{
-						StoredStat->Stat.LastEMA = CalcEMA(StoredStat->Stat.LastEMA, StoredStat->Stat.NumSamples - 1, Stat.StatValue);
-					}
-					StoredStat->Stat.StatValue = StoredStat->Stat.LastEMA;
-					bUpdated = true;
-				}
-				else
-				{
-					bUpdated = StoredStat->Stat.StatValue != Stat.StatValue;
-					StoredStat->Stat.StatValue = Stat.StatValue;
-				}
-
-				if (bUpdated && StoredStat->Renderable.IsSet())
-				{
-					FText TextToDisplay = FText::FromString(FString::Printf(TEXT("%s: %.*f"), *Stat.StatName.ToString(), Stat.NDecimalPlacesToPrint, StoredStat->Stat.StatValue));
+					FText TextToDisplay = FText::FromString(FString::Printf(TEXT("%s: %s"), *StatName.ToString(), *Stat.ToString()));
 					StoredStat->Renderable.GetValue().Text = TextToDisplay;
 				}
 			}
 			else
 			{
-				FStoredStat StoredStat(Stat);
+				FRenderableStat StoredStat(Stat);
 
 				if (Stat.ShouldDisplayText())
 				{
-					FString			StringToDisplay = FString::Printf(TEXT("%s: %.*f"), *Stat.StatName.ToString(), Stat.NDecimalPlacesToPrint, Stat.StatValue);
+					FString			StringToDisplay = FString::Printf(TEXT("%s: %s"), *StatName.ToString(), *Stat.ToString());
 					FCanvasTextItem Text = CreateText(StringToDisplay, 0, 0);
 					StoredStat.Renderable = Text;
 				}
 
 				ApplicationStats.Add(StatName, StoredStat);
-				bUpdated = true;
 			}
 		}
 
-		if (bUpdated)
+		if (Stat.IsNumeric())
 		{
-			FireStatChanged(FString(TEXT("Application")), Stat.StatName, Stat.StatValue);
+			FireStatChanged(FString(TEXT("Application")), StatName, Stat.GetValue<double>());
 		}
 	}
 
@@ -281,7 +247,7 @@ namespace UE::PixelStreaming2
 
 				for (auto& ApplicationStatEntry : ApplicationStats)
 				{
-					FStoredStat& StatToDraw = ApplicationStatEntry.Value;
+					FRenderableStat& StatToDraw = ApplicationStatEntry.Value;
 					if (!StatToDraw.Renderable.IsSet())
 					{
 						continue;
@@ -336,7 +302,7 @@ namespace UE::PixelStreaming2
 						// Draw the stat value
 						for (auto& StatEntry : StatGroup.GetStoredStats())
 						{
-							FStoredStat& Stat = StatEntry.Value;
+							FRenderableStat& Stat = StatEntry.Value;
 							if (!Stat.Renderable.IsSet())
 							{
 								continue;
@@ -410,13 +376,13 @@ namespace UE::PixelStreaming2
 		double DeltaSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - LastTimeSettingsPolledCycles);
 		if (DeltaSeconds > 1)
 		{
-			StoreApplicationStat(FStatData(FName(TEXT("PixelStreaming2.Encoder.MinQuality")), UPixelStreaming2PluginSettings::CVarEncoderMinQuality.GetValueOnAnyThread(), 0));
-			StoreApplicationStat(FStatData(FName(TEXT("PixelStreaming2.Encoder.MaxQuality")), UPixelStreaming2PluginSettings::CVarEncoderMaxQuality.GetValueOnAnyThread(), 0));
-			StoreApplicationStat(FStatData(FName(TEXT("PixelStreaming2.Encoder.KeyframeInterval (frames)")), UPixelStreaming2PluginSettings::CVarEncoderKeyframeInterval.GetValueOnAnyThread(), 0));
-			StoreApplicationStat(FStatData(FName(TEXT("PixelStreaming2.WebRTC.Fps")), UPixelStreaming2PluginSettings::CVarWebRTCFps.GetValueOnAnyThread(), 0));
-			StoreApplicationStat(FStatData(FName(TEXT("PixelStreaming2.WebRTC.StartBitrate")), UPixelStreaming2PluginSettings::CVarWebRTCStartBitrate.GetValueOnAnyThread(), 0));
-			StoreApplicationStat(FStatData(FName(TEXT("PixelStreaming2.WebRTC.MinBitrate")), UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate.GetValueOnAnyThread(), 0));
-			StoreApplicationStat(FStatData(FName(TEXT("PixelStreaming2.WebRTC.MaxBitrate")), UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate.GetValueOnAnyThread(), 0));
+			StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.Encoder.MinQuality")) }, UPixelStreaming2PluginSettings::CVarEncoderMinQuality.GetValueOnAnyThread(), 0));
+			StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.Encoder.MaxQuality")) }, UPixelStreaming2PluginSettings::CVarEncoderMaxQuality.GetValueOnAnyThread(), 0));
+			StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.Encoder.KeyframeInterval (frames)")) }, UPixelStreaming2PluginSettings::CVarEncoderKeyframeInterval.GetValueOnAnyThread(), 0));
+			StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.WebRTC.Fps")) }, UPixelStreaming2PluginSettings::CVarWebRTCFps.GetValueOnAnyThread(), 0));
+			StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.WebRTC.StartBitrate")) }, UPixelStreaming2PluginSettings::CVarWebRTCStartBitrate.GetValueOnAnyThread(), 0));
+			StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.WebRTC.MinBitrate")) }, UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate.GetValueOnAnyThread(), 0));
+			StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.WebRTC.MaxBitrate")) }, UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate.GetValueOnAnyThread(), 0));
 
 			LastTimeSettingsPolledCycles = FPlatformTime::Cycles64();
 		}
@@ -494,21 +460,19 @@ namespace UE::PixelStreaming2
 	// ---------------- FStatGroup ---------------------------
 	// A collection of stats grouped together by a category name
 	//
-	bool FStatGroup::StoreStat(FStatData& StatToStore)
+	bool FStatGroup::StoreStat(FStat& StatToStore)
 	{
-		bool bUpdated = false;
-
-		// If a stat has an alias, use that as the storage key, otherwise use its display name
-		FName& StatName = StatToStore.Alias.IsSet() ? StatToStore.Alias.GetValue() : StatToStore.StatName;
+		// If a stat has an alias, use that as the storage key, otherwise use its underlying name
+		FName StatName = StatToStore.GetDisplayName();
 
 		if (!StoredStats.Contains(StatName))
 		{
-			FStoredStat NewStat(StatToStore);
+			FRenderableStat NewStat(StatToStore);
 
 			// If we are displaying the stat, add a renderable for it
 			if (StatToStore.ShouldDisplayText())
 			{
-				FString			StringToDisplay = FString::Printf(TEXT("%s: %.*f"), *StatToStore.StatName.ToString(), StatToStore.NDecimalPlacesToPrint, StatToStore.StatValue);
+				FString			StringToDisplay = FString::Printf(TEXT("%s: %s"), *StatName.ToString(), *StatToStore.ToString());
 				FCanvasTextItem Text = CreateText(StringToDisplay, 0, 0);
 				NewStat.Renderable = Text;
 			}
@@ -526,44 +490,18 @@ namespace UE::PixelStreaming2
 		else
 		{
 			// We already have this stat, so just update it
-
-			FStoredStat* StoredStat = StoredStats.Find(StatName);
+			FRenderableStat* StoredStat = StoredStats.Find(StatName);
 			if (!StoredStat)
 			{
 				return false;
 			}
 
-			if (StoredStat->Stat.bSmooth && StoredStat->Stat.StatValue != 0)
+			if (StoredStat->ShouldDisplayText() && StoredStat->Renderable.IsSet())
 			{
-				const int MaxSamples = 60;
-				StoredStat->Stat.NumSamples = FGenericPlatformMath::Min(MaxSamples, StoredStat->Stat.NumSamples + 1);
-				if (StoredStat->Stat.NumSamples < MaxSamples)
-				{
-					StoredStat->Stat.LastEMA = CalcMA(StoredStat->Stat.LastEMA, StoredStat->Stat.NumSamples - 1, StatToStore.StatValue);
-				}
-				else
-				{
-					StoredStat->Stat.LastEMA = CalcEMA(StoredStat->Stat.LastEMA, StoredStat->Stat.NumSamples - 1, StatToStore.StatValue);
-				}
-				StoredStat->Stat.StatValue = StoredStat->Stat.LastEMA;
-				bUpdated = true;
-			}
-			else
-			{
-				bUpdated = StoredStat->Stat.StatValue != StatToStore.StatValue;
-				StoredStat->Stat.StatValue = StatToStore.StatValue;
-			}
-
-			if (!bUpdated)
-			{
-				return false;
-			}
-			else if (StoredStat->Stat.ShouldDisplayText() && StoredStat->Renderable.IsSet())
-			{
-				FText TextToDisplay = FText::FromString(FString::Printf(TEXT("%s: %.*f"), *StatToStore.StatName.ToString(), StatToStore.NDecimalPlacesToPrint, StoredStat->Stat.StatValue));
+				FText TextToDisplay = FText::FromString(FString::Printf(TEXT("%s: %s"), *StatName.ToString(), *StatToStore.ToString()));
 				StoredStat->Renderable.GetValue().Text = TextToDisplay;
 			}
-			return bUpdated;
+			return true;
 		}
 	}
 
@@ -572,7 +510,7 @@ namespace UE::PixelStreaming2
 	// Stats specific to a particular peer, as opposed to the entire app.
 	//
 
-	bool FPeerStats::StoreStat(FName StatCategory, FStatData& StatToStore)
+	bool FPeerStats::StoreStat(FName StatCategory, FStat& StatToStore)
 	{
 		if (!StatGroups.Contains(StatCategory))
 		{
@@ -584,19 +522,21 @@ namespace UE::PixelStreaming2
 		return StatGroups[StatCategory].StoreStat(StatToStore);
 	}
 
-	bool UE::PixelStreaming2::FPeerStats::GetStat(FName StatCategory, FName StatToQuery, double& OutValue) const
+	bool UE::PixelStreaming2::FPeerStats::GetStat(FName StatCategory, FName StatToQuery, double& OutValue)
 	{
-		const FStatGroup* Group = GetStatGroups().Find(StatCategory);
+		FStatGroup* Group = StatGroups.Find(StatCategory);
 		if (!Group)
 		{
 			return false;
 		}
-		const FStoredStat* StoredStat = Group->GetStoredStats().Find(StatToQuery);
+
+		FRenderableStat* StoredStat = Group->GetStoredStats().Find(StatToQuery);
 		if (!StoredStat)
 		{
 			return false;
 		}
-		OutValue = StoredStat->Stat.StatValue;
+
+		OutValue = StoredStat->GetValue<double>();
 		return true;
 	}
 
@@ -632,7 +572,7 @@ namespace UE::PixelStreaming2
 	double FStats::AddTimeStat(uint64 Millis, const FString& Label)
 	{
 		const double	DeltaMs = Millis;
-		const FStatData TimeData{ FName(*Label), DeltaMs, 2, true };
+		const FStat TimeData({ .Name = FName(*Label) }, DeltaMs, 2, true);
 		StoreApplicationStat(TimeData);
 		return DeltaMs;
 	}
@@ -642,7 +582,7 @@ namespace UE::PixelStreaming2
 		const uint64	MaxMillis = FGenericPlatformMath::Max(Millis1, Millis2);
 		const uint64	MinMillis = FGenericPlatformMath::Min(Millis1, Millis2);
 		const double	DeltaMs = (MaxMillis - MinMillis) * ((Millis1 > Millis2) ? 1.0 : -1.0);
-		const FStatData TimeData{ FName(*Label), DeltaMs, 2, true };
+		const FStat TimeData({ .Name = FName(*Label) }, DeltaMs, 2, true);
 		StoreApplicationStat(TimeData);
 		return DeltaMs;
 	}
@@ -654,7 +594,7 @@ namespace UE::PixelStreaming2
 		const double TimeGPUDelay = AddTimeStat(FrameMetadata.CaptureProcessGPUDelay, FString::Printf(TEXT("%s Layer %d Frame Capture GPU Delay Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
 		const double TimeGPU = AddTimeStat(FrameMetadata.CaptureProcessGPUTime, FString::Printf(TEXT("%s Layer %d Frame Capture GPU Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
 
-		const FStatData UseData{ FName(*FString::Printf(TEXT("%s Layer %d Frame Uses"), *FrameMetadata.ProcessName, FrameMetadata.Layer)), static_cast<double>(FrameMetadata.UseCount), 0, false };
+		const FStat UseData({ .Name = FName(*FString::Printf(TEXT("%s Layer %d Frame Uses"), *FrameMetadata.ProcessName, FrameMetadata.Layer)) }, static_cast<double>(FrameMetadata.UseCount));
 		StoreApplicationStat(UseData);
 
 		const int Samples = 100;

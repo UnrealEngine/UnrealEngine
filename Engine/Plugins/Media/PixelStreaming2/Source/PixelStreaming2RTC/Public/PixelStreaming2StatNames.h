@@ -71,5 +71,10 @@ namespace PixelStreaming2StatNames
 	PIXELSTREAMING2RTC_API extern const FName DataChannelMessagesSent;
 	PIXELSTREAMING2RTC_API extern const FName DataChannelMessagesReceived;
 	PIXELSTREAMING2RTC_API extern const FName InputController;
+	PIXELSTREAMING2RTC_API extern const FName PacketsSent;
+	PIXELSTREAMING2RTC_API extern const FName EncoderImplementation;
+	PIXELSTREAMING2RTC_API extern const FName MimeType;
+	PIXELSTREAMING2RTC_API extern const FName Channels;
+	PIXELSTREAMING2RTC_API extern const FName ClockRate;
 
 } // namespace PixelStreaming2StatNames

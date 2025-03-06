@@ -4,6 +4,8 @@
 
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
+#include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
@@ -12,66 +14,121 @@
 namespace UE::PixelStreaming2
 {
 	class FStats;
-	
+
 	namespace RTCStatCategories
 	{
 		const FString LocalVideoTrack = TEXT("video-track-outbound");
 		const FString LocalAudioTrack = TEXT("audio-track-outbound");
 		const FString VideoSource = TEXT("video-source");
 		const FString AudioSource = TEXT("audio-source");
+		const FString VideoCodec = TEXT("video-codec");
+		const FString AudioCodec = TEXT("audio-codec");
 		const FString DataChannel = TEXT("data-channel");
 		const FString RemoteVideoTrack = TEXT("video-track-inbound");
 		const FString RemoteAudioTrack = TEXT("audio-track-inbound");
 		const FString CandidatePair = TEXT("candidate-pair");
 	} // namespace RTCStatCategories
 
-	struct PIXELSTREAMING2RTC_API FStatData
+	enum PIXELSTREAMING2RTC_API EDisplayFlags : uint8
 	{
-	public:
-		enum EDisplayFlags : uint8
-		{
-			HIDDEN = 0,
-			TEXT = 1 << 0,
-			GRAPH = 1 << 1,
-		};
-
-	public:
-		FStatData(FName InStatName, double InStatValue, int InNDecimalPlacesToPrint, bool bInSmooth = false)
-			: StatName(InStatName)
-			, StatValue(InStatValue)
-			, NDecimalPlacesToPrint(InNDecimalPlacesToPrint)
-			, bSmooth(bInSmooth)
-		{
-		}
-
-		bool operator==(const FStatData& Other) const
-		{
-			return Equals(Other);
-		}
-
-		bool Equals(const FStatData& Other) const
-		{
-			return StatName == Other.StatName;
-		}
-
-		bool IsHidden() { return DisplayFlags == EDisplayFlags::HIDDEN; }
-		bool ShouldGraph() { return DisplayFlags & EDisplayFlags::GRAPH; }
-		bool ShouldDisplayText() { return DisplayFlags & EDisplayFlags::TEXT; }
-
-		FName			 StatName;
-		double			 StatValue;
-		int				 NDecimalPlacesToPrint;
-		bool			 bSmooth;
-		double			 LastEMA = 0;
-		int				 NumSamples = 0;
-		uint8			 DisplayFlags = EDisplayFlags::TEXT; // Some stats we only wish to store or broadcast, but not display
-		TOptional<FName> Alias;								 // Some stats need an alias that they are stored by/queried by to disambiguate them from other stats
+		HIDDEN = 0,
+		TEXT = 1 << 0,
+		GRAPH = 1 << 1,
 	};
 
-	FORCEINLINE uint32 GetTypeHash(const FStatData& Obj)
+	struct PIXELSTREAMING2RTC_API FStatConfig
+	{
+		FName			 Name;
+		TOptional<FName> Alias;
+		EDisplayFlags	 DisplayFlags = EDisplayFlags::TEXT;
+	};
+
+	using FStatVariant = TVariant<TYPE_OF_NULLPTR, double, FString, bool>;
+
+	class PIXELSTREAMING2RTC_API FStat
+	{
+	public:
+		FStat() = default;
+
+		FStat(FStatConfig Config, double InitialValue, int NDecimalPlacesToPrint = 0, bool bSmooth = false);
+		FStat(FStatConfig Config, FString InitialValue);
+		FStat(FStatConfig Config, bool bInitialValue);
+		FStat(const FStat& Other);
+
+		bool IsNumeric() const;
+
+		bool IsTextual() const;
+
+		bool IsBoolean() const;
+
+		FString ToString();
+
+		bool SetValue(FStatVariant ValueVariant);
+
+		template <typename T>
+		T GetValue()
+		{
+			checkf(false, TEXT("Trying to get value with incompatible container. Please use FString, double or bool!"));
+		}
+
+		template <>
+		FString GetValue();
+
+		template <>
+		double GetValue();
+
+		template <>
+		bool GetValue();
+
+		template <typename T>
+		T GetPrevValue()
+		{
+			checkf(false, TEXT("Trying to get value with incompatible container. Please use FString, double or bool!"));
+		}
+
+		template <>
+		FString GetPrevValue();
+
+		template <>
+		double GetPrevValue();
+
+		template <>
+		bool GetPrevValue();
+
+		bool operator==(const FStat& Other) const;
+
+		bool IsHidden();
+
+		bool ShouldGraph();
+
+		bool ShouldDisplayText();
+
+		FName GetName() const;
+
+		FName GetDisplayName() const;
+
+	private:
+		double CalcMA(double InPrevAvg, int InNumSamples, double InValue);
+		double CalcEMA(double InPrevAvg, int InNumSamples, double InValue);
+
+	protected:
+		FName			 Name;
+		EDisplayFlags	 DisplayFlags = EDisplayFlags::TEXT;
+		TOptional<FName> Alias;
+
+		// variable used for calculating and displaying numeric stat data
+		int	 NDecimalPlacesToPrint = 0;
+		bool bSmooth = false;
+		int	 NumSamples = 0;
+
+		FStatVariant StatVariant;
+		FStatVariant PrevStatVariant;
+	};
+
+	FORCEINLINE uint32 GetTypeHash(const FStat& Obj)
 	{
 		// From UnrealString.h
-		return GetTypeHash(Obj.StatName);
+		return GetTypeHash(Obj.GetName());
 	}
 
 	class PIXELSTREAMING2RTC_API FRTCStatsCollector
@@ -89,72 +146,24 @@ namespace UE::PixelStreaming2
 		void Process(const EpicRtcConnectionStats& InStats);
 
 	private:
-		/**
-		 * ---------- FRTCTrackedStat -------------------
-		 * Tracks a stat from WebRTC. Stores the current value and previous value.
-		 */
-		class FRTCTrackedStat
-		{
-		public:
-			FRTCTrackedStat(FName StatName, int NDecimalPlaces)
-				: LatestStat(StatName, 0.0, NDecimalPlaces)
-			{
-			}
-
-			FRTCTrackedStat(FName StatName, int NDecimalPlaces, uint8 DisplayFlags)
-				: LatestStat(StatName, 0.0, NDecimalPlaces)
-			{
-				LatestStat.DisplayFlags = DisplayFlags;
-			}
-
-			FRTCTrackedStat(FName StatName, FName Alias, int NDecimalPlaces, uint8 DisplayFlags);
-
-			double			 CalculateDelta(double Period) const;
-			double			 Average() const;
-			const FStatData& GetLatestStat() const { return LatestStat; }
-			void			 SetLatestValue(double InValue);
-
-		private:
-			FStatData LatestStat;
-			double	  PrevValue = 0.0;
-		};
-
 		class FStatsSink
 		{
 		public:
 			FStatsSink(FName InCategory);
 			virtual ~FStatsSink() = default;
-			virtual void Add(FName StatName, int NDecimalPlaces)
-			{
-				Stats.Add(StatName, FRTCTrackedStat(StatName, NDecimalPlaces, FStatData::EDisplayFlags::TEXT));
-			}
 
-			virtual void AddAliased(FName StatName, FName AliasedName, int NDecimalPlaces, uint8 DisplayFlags);
-			virtual void AddNonRendered(FName StatName)
-			{
-				Stats.Add(StatName, FRTCTrackedStat(StatName, 2, FStatData::EDisplayFlags::HIDDEN));
-			}
-			virtual void AddStatCalculator(const TFunction<TOptional<FStatData>(FStatsSink&, double)>& Calculator)
-			{
-				Calculators.Add(Calculator);
-			}
-			// returns true if the value is worth storing (false if it started and remains zero)
-			virtual bool			 UpdateValue(double NewValue, FRTCTrackedStat* SetValueHere);
-			virtual FRTCTrackedStat* Get(const FName& StatName)
+			virtual FStat* Get(const FName& StatName)
 			{
 				return Stats.Find(StatName);
 			}
-			virtual FStatData* GetCalculatedStat(const FName& StatName)
-			{
-				return CalculatedStats.Find(StatName);
-			}
+
 			virtual void PostProcess(FStats* PSStats, const FString& PeerId, double SecondsDelta);
 
+		protected:
 			// Stats that are stored as is.
-			TMap<FName, FRTCTrackedStat> Stats;
+			TMap<FName, FStat> Stats;
 			// Stats we calculate based on the stats map above. This calculation is done in FStatsSink::PostProcess by the `Calculators` below.
-			TMap<FName, FStatData>										 CalculatedStats;
-			TArray<TFunction<TOptional<FStatData>(FStatsSink&, double)>> Calculators;
+			TArray<TFunction<TOptional<FStat>(FStatsSink&, double)>> Calculators;
 
 		protected:
 			FName Category;
@@ -192,12 +201,28 @@ namespace UE::PixelStreaming2
 			void Process(const EpicRtcVideoSourceStats& InStats, const FString& PeerId, double SecondsDelta);
 		};
 
+		class FVideoCodecStatsSink : public FStatsSink
+		{
+		public:
+			FVideoCodecStatsSink(FName Category);
+			virtual ~FVideoCodecStatsSink() = default;
+			void Process(const EpicRtcCodecStats& InStats, const FString& PeerId, double SecondsDelta);
+		};
+
 		class FAudioSourceStatsSink : public FStatsSink
 		{
 		public:
 			FAudioSourceStatsSink(FName Category);
 			virtual ~FAudioSourceStatsSink() = default;
 			void Process(const EpicRtcAudioSourceStats& InStats, const FString& PeerId, double SecondsDelta);
+		};
+
+		class FAudioCodecStatsSink : public FStatsSink
+		{
+		public:
+			FAudioCodecStatsSink(FName Category);
+			virtual ~FAudioCodecStatsSink() = default;
+			void Process(const EpicRtcCodecStats& InStats, const FString& PeerId, double SecondsDelta);
 		};
 
 		/**
@@ -233,7 +258,10 @@ namespace UE::PixelStreaming2
 		TMap<uint64, TMap<uint32, TUniquePtr<FRTPRemoteTrackStatsSink>>> RemoteAudioTrackSinks;
 
 		TMap<uint64, TUniquePtr<FVideoSourceStatsSink>> VideoSourceSinks;
+		TMap<uint64, TUniquePtr<FVideoCodecStatsSink>>	VideoCodecSinks;
+
 		TMap<uint64, TUniquePtr<FAudioSourceStatsSink>> AudioSourceSinks;
+		TMap<uint64, TUniquePtr<FAudioCodecStatsSink>>	AudioCodecSinks;
 
 		TMap<uint64, TUniquePtr<FDataTrackStatsSink>> DataTrackSinks;
 

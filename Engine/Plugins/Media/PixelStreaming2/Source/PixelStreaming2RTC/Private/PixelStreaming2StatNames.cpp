@@ -64,6 +64,12 @@ namespace PixelStreaming2StatNames
 	const FName AvailableIncomingBitrate = FName(TEXT("availableIncomingBitrate"));
 	const FName RetransmittedBytesReceived = FName(TEXT("retransmittedBytesReceived"));
 	const FName RetransmittedPacketsReceived = FName(TEXT("retransmittedPacketsReceived"));
+	const FName PacketsSent = FName(TEXT("packetsSent"));
+	const FName EncoderImplementation = FName(TEXT("encoderImplementation"));
+	const FName MimeType = FName(TEXT("mimeType"));
+	const FName Channels = FName(TEXT("channels"));
+	const FName ClockRate = FName(TEXT("clockRate"));
+
 
 	// Data-channel stats
 	const FName DataChannelBytesSent = FName(TEXT("data-channel-bytesSent"));

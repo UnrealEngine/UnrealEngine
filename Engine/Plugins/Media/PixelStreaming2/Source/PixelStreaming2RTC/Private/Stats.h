@@ -15,15 +15,14 @@
 namespace UE::PixelStreaming2
 {
 	// Stat that can be optionally rendered
-	struct FStoredStat
+	struct FRenderableStat : public FStat
 	{
-	public:
-		FStatData				   Stat;
-		TOptional<FCanvasTextItem> Renderable;
+		FRenderableStat(FStat& Stat)
+			: FStat(Stat)
+		{
+		}
 
-	public:
-		FStoredStat(FStatData& InStat)
-			: Stat(InStat) {}
+		TOptional<FCanvasTextItem> Renderable;
 	};
 
 	// A grouping of stats by some category name
@@ -38,12 +37,12 @@ namespace UE::PixelStreaming2
 		}
 
 		virtual ~FStatGroup() = default;
-		bool							StoreStat(FStatData& StatToStore);
-		const TMap<FName, FStoredStat>& GetStoredStats() const { return StoredStats; }
-		TMap<FName, FStoredStat>& GetStoredStats() { return StoredStats; }
+		bool						  StoreStat(FStat& StatToStore);
+		TMap<FName, FRenderableStat>& GetStoredStats() { return StoredStats; }
+
 	private:
-		FName					 GroupName;
-		TMap<FName, FStoredStat> StoredStats;
+		FName						 GroupName;
+		TMap<FName, FRenderableStat> StoredStats;
 
 	public:
 		FCanvasTextItem CategoryCanvasItem;
@@ -61,9 +60,8 @@ namespace UE::PixelStreaming2
 			PlayerIdCanvasItem.EnableShadow(FLinearColor::Black);
 		};
 
-		bool						   StoreStat(FName StatCategory, FStatData& StatToStore);
-		bool						   GetStat(FName StatCategory, FName StatToQuery, double& OutValue) const;
-		const TMap<FName, FStatGroup>& GetStatGroups() const { return StatGroups; }
+		bool					 StoreStat(FName StatCategory, FStat& StatToStore);
+		bool					 GetStat(FName StatCategory, FName StatToQuery, double& OutValue);
 		TMap<FName, FStatGroup>& GetStatGroups() { return StatGroups; }
 
 	private:
@@ -89,11 +87,11 @@ namespace UE::PixelStreaming2
 		static FStats*			Get();
 
 		FStats(const FStats&) = delete;
-		bool QueryPeerStat(const FString& PlayerId, FName StatCategory, FName StatToQuery, double& OutValue) const;
+		bool QueryPeerStat(const FString& PlayerId, FName StatCategory, FName StatToQuery, double& OutValue);
 		void RemovePeerStats(const FString& PlayerId);
 		void RemoveAllPeerStats();
-		void StorePeerStat(const FString& PlayerId, FName StatCategory, FStatData Stat);
-		void StoreApplicationStat(FStatData PeerStat);
+		void StorePeerStat(const FString& PlayerId, FName StatCategory, FStat Stat);
+		void StoreApplicationStat(FStat PeerStat);
 		void RemoveAllApplicationStats();
 		void Tick(float DeltaTime);
 
@@ -129,11 +127,11 @@ namespace UE::PixelStreaming2
 	private:
 		static FStats* Instance;
 
-		mutable FCriticalSection  PeerStatsCS;
+		FCriticalSection		  PeerStatsCS;
 		TMap<FString, FPeerStats> PeerStats;
 
-		mutable FCriticalSection ApplicationStatsCS;
-		TMap<FName, FStoredStat> ApplicationStats;
+		FCriticalSection			 ApplicationStatsCS;
+		TMap<FName, FRenderableStat> ApplicationStats;
 
 		int64 LastTimeSettingsPolledCycles = 0;
 
