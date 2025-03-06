@@ -2367,6 +2367,17 @@ namespace AutomationTool
 		}
 
 		/// <summary>
+		/// Invokes p4 revert command with a list of files.
+		/// </summary>
+		/// <param name="CL">Changelist where the checked out files should be reverted.</param>
+		/// <param name="Files">List of files to be reverted.</param>
+		/// <param name="AllowSpew"></param>
+		public void Revert(int CL, List<string> Files, bool AllowSpew = true)
+		{
+			BatchedCommand($"revert -c {CL}", Files, AllowSpew: AllowSpew);
+		}
+
+		/// <summary>
 		/// Reverts all unchanged file from the specified changelist.
 		/// </summary>
 		/// <param name="CL">Changelist to revert the unmodified files from.</param>
