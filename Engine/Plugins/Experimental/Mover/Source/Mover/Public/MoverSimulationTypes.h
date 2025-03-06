@@ -88,6 +88,16 @@ public:
 	{
 		InputCollection.ToString(Out);
 	}
+
+	void Interpolate(const FMoverInputCmdContext* From, const FMoverInputCmdContext* To, float Pct)
+	{
+		InputCollection.Interpolate(From->InputCollection, To->InputCollection, Pct);
+	}
+
+	void Reset()
+	{
+		InputCollection.Empty();
+	}
 };
 
 

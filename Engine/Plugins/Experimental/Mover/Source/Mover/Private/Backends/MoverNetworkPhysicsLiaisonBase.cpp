@@ -280,7 +280,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::HandleComponentPhysicsStateChange
 			MoverComp.ModeFSM->SetModeImmediately(MoverComp.StartingMovementMode);
 		}
 
-		InitializeCachedSyncState();
+		InitializeSimOutputData();
 	}
 }
 
@@ -408,7 +408,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::BeginPlay()
 		MoverManager->RegisterPhysicsMoverComponent(this);
 	}
 
-	InitializeCachedSyncState();
+	InitializeSimOutputData();
 }
 
 void UMoverNetworkPhysicsLiaisonComponentBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -491,9 +491,9 @@ FMoverTimeStep UMoverNetworkPhysicsLiaisonComponentBase::GetCurrentMoverTimeStep
 	return TimeStep;
 }
 
-void UMoverNetworkPhysicsLiaisonComponentBase::InitializeCachedSyncState()
+void UMoverNetworkPhysicsLiaisonComponentBase::InitializeSimOutputData()
 {
-	SyncStateRecord.Clear();
+	SimOutputRecord.Clear();
 
 	FMoverSyncState SyncState;
 	SyncState.MovementMode = GetMoverComponent().StartingMovementMode;
@@ -504,7 +504,9 @@ void UMoverNetworkPhysicsLiaisonComponentBase::InitializeCachedSyncState()
 		SimTime = Solver->GetPhysicsResultsTime_External();
 	}
 
-	SyncStateRecord.Add(SimTime, SyncState);
+	FMoverInputCmdContext InputCmd;
+	
+	SimOutputRecord.Add(SimTime, SyncState, InputCmd);
 	LatestSyncState = SyncState;
 }
 
@@ -576,7 +578,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ConsumeOutput_External(const FPhy
 
 	if (Output.bIsValid)
 	{
-		SyncStateRecord.Add(OutputTimeInSeconds, Output.SyncState);
+		SimOutputRecord.Add(OutputTimeInSeconds, Output.SyncState, Output.InputCmd);
 	}
 }
 
@@ -594,14 +596,16 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PostPhysicsUpdate_External()
 	const FMoverTimeStep MoverTimeStep = bUsingAsyncPhysics ? GetCurrentAsyncMoverTimeStep_External() : GetCurrentMoverTimeStep(DeltaSeconds);
 
 	FMoverSyncState InterpolatedSyncState;
+	FMoverInputCmdContext InterpolatedInputCmd;
 	if (bUsingAsyncPhysics)
 	{
 		const float ResultsTime = GetPhysicsSolver()->GetPhysicsResultsTime_External();
-		SyncStateRecord.GetInterpolated(ResultsTime, InterpolatedSyncState);
+		SimOutputRecord.GetInterpolated(ResultsTime, InterpolatedSyncState, InterpolatedInputCmd);
 	}
 	else
 	{
-		InterpolatedSyncState = SyncStateRecord.GetLatest();
+		InterpolatedSyncState = SimOutputRecord.GetLatestSyncState();
+		InterpolatedInputCmd = SimOutputRecord.GetLatestInputCmd();
 	}
 	
 	// Physics interactions in the last frame may have caused a change in position or velocity that's different from what a simple lerp would predict,
@@ -621,6 +625,9 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PostPhysicsUpdate_External()
 	// "real" from the perspective the MoverComp and any objects that call getters on it
 	MoverComp.CachedLastSyncState = InterpolatedSyncState;
 	MoverComp.bHasValidCachedState = true;
+
+	MoverComp.CachedLastUsedInputCmd = InterpolatedInputCmd;
+	MoverComp.bHasValidCachedUsedInput = true;
 
 	// Note this may return something different now because its dependent on the CachedLastSyncState that we just changed above
 	const FName NextMode = MoverComp.GetMovementModeName();
@@ -712,6 +719,8 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PreSimulate_Internal(const FPhysi
 
 	// Sync state should carry over to the next sim frame by default unless something modifies it
 	Output.SyncState = Input.SyncState;
+
+	Output.InputCmd = Input.InputCmd;
 
 	if (CanSimulate_Internal(TickParams, Input))
 	{

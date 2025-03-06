@@ -63,6 +63,7 @@ struct FPhysicsMoverAsyncInput
 struct FPhysicsMoverAsyncOutput
 {
 	FMoverSyncState SyncState;
+	FMoverInputCmdContext InputCmd;
 	FFloorCheckResult FloorResult;
 	bool bIsValid = false;
 };

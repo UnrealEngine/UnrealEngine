@@ -98,30 +98,44 @@ struct MOVER_API FNetworkPhysicsMoverTraits
 };
 
 //////////////////////////////////////////////////////////////////////////
-// FSyncStateRecord
+// FSimulationOutputRecord
 
-class FSyncStateRecord
+class FSimulationOutputRecord
 {
 public:
 	struct FData
 	{
-		FMoverSyncState SyncState;
 		double SimTime;
+		FMoverSyncState SyncState;
+		FMoverInputCmdContext InputCmd;
+
+		void Clear()
+		{
+			SimTime = 0.f;
+			SyncState.Reset();
+			InputCmd.Reset();
+		}
 	};
 
-	void Add(double InSimTime, const FMoverSyncState& InSyncState)
+	void Add(double InSimTime, const FMoverSyncState& InSyncState, const FMoverInputCmdContext& InInputCmd)
 	{
 		CurrentIndex = (CurrentIndex + 1) % 2;
 		Data[CurrentIndex].SimTime = InSimTime;
 		Data[CurrentIndex].SyncState = InSyncState;
+		Data[CurrentIndex].InputCmd = InInputCmd;
 	}
 
-	const FMoverSyncState& GetLatest() const
+	const FMoverSyncState& GetLatestSyncState() const
 	{
 		return Data[CurrentIndex].SyncState;
 	}
 
-	void GetInterpolated(double SimTime, FMoverSyncState& OutSyncState) const
+	const FMoverInputCmdContext& GetLatestInputCmd() const
+	{
+		return Data[CurrentIndex].InputCmd;
+	}
+
+	void GetInterpolated(double SimTime, FMoverSyncState& OutSyncState, FMoverInputCmdContext& OutInputCmd) const
 	{
 		const uint8 PrevIndex = (CurrentIndex + 1) % 2;
 		const double PrevTime = Data[PrevIndex].SimTime;
@@ -130,25 +144,26 @@ public:
 		if (FMath::IsNearlyEqual(PrevTime, CurrTime) || (SimTime >= CurrTime))
 		{
 			OutSyncState = Data[CurrentIndex].SyncState;
+			OutInputCmd = Data[CurrentIndex].InputCmd;
 		}
 		else if (SimTime <= PrevTime)
 		{
 			OutSyncState = Data[PrevIndex].SyncState;
+			OutInputCmd = Data[PrevIndex].InputCmd;
 		}
 		else
 		{
 			const float Alpha = FMath::Clamp((SimTime - PrevTime) / (CurrTime - PrevTime), 0.0f, 1.0f);
 			OutSyncState.Interpolate(&Data[PrevIndex].SyncState, &Data[CurrentIndex].SyncState, Alpha);
+			OutInputCmd.Interpolate(&Data[PrevIndex].InputCmd, &Data[CurrentIndex].InputCmd, Alpha);
 		}
 	}
 
 	void Clear()
 	{
 		CurrentIndex = 1;
-		Data[0].SyncState.Reset();
-		Data[0].SyncState.SyncStateCollection.Empty();
-		Data[1].SyncState.Reset();
-		Data[1].SyncState.SyncStateCollection.Empty();
+		Data[0].Clear();
+		Data[1].Clear();
 	}
 
 	FData Data[2];
@@ -266,7 +281,7 @@ protected:
 	// Time step on the game thread when using non-async physics
 	FMoverTimeStep GetCurrentMoverTimeStep(float DeltaSeconds) const;
 	
-	void InitializeCachedSyncState();
+	void InitializeSimOutputData();
 
 	UMoverComponent& GetMoverComponent() const;
 
@@ -287,10 +302,10 @@ protected:
 	TObjectPtr<UNetworkPhysicsComponent> NetworkPhysicsComponent;
 
 	// This stores the previous two outputs from the physics thread
-	// which can be interpolated to get the sync state at a time
+	// which can be interpolated to get the new output at a time
 	// that matches the interpolated physics particle.
-	FSyncStateRecord SyncStateRecord;
-
+	FSimulationOutputRecord SimOutputRecord;
+	
 	bool bCachedInputIsValid = false;
 	bool bUsingAsyncPhysics = false;
 };

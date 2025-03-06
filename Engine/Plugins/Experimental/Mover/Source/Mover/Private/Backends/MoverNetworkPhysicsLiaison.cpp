@@ -97,7 +97,7 @@ void UMoverNetworkPhysicsLiaisonComponent::HandleComponentPhysicsStateChanged(UP
 	{
 		SetupConstraint();
 
-		InitializeCachedSyncState();
+		InitializeSimOutputData();
 	}
 
 	Super::HandleComponentPhysicsStateChanged(ChangedComponent, StateChange);
