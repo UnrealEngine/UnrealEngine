@@ -37,7 +37,8 @@ void SLandscapeAssetThumbnail::Construct(const FArguments& InArgs, UObject* Asse
 {
 	FIntPoint ThumbnailSize = InArgs._ThumbnailSize;
 
-	AssetThumbnail = MakeShareable(new FAssetThumbnail(Asset, ThumbnailSize.X, ThumbnailSize.Y, ThumbnailPool));
+	const bool bShouldDisplayTargetLayerThumbnails = GetDefault<ULandscapeSettings>()->ShouldDisplayTargetLayerThumbnails();
+	AssetThumbnail = MakeShareable(new FAssetThumbnail(bShouldDisplayTargetLayerThumbnails ? Asset : nullptr, ThumbnailSize.X, ThumbnailSize.Y, ThumbnailPool));
 	OnAccessAsset = InArgs._OnAccessAsset;
 
 	ChildSlot
@@ -50,10 +51,12 @@ void SLandscapeAssetThumbnail::Construct(const FArguments& InArgs, UObject* Asse
 		]
 	];
 
-	UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Asset);
-	if (MaterialInterface)
+	if (bShouldDisplayTargetLayerThumbnails)
 	{
-		UMaterial::OnMaterialCompilationFinished().AddSP(this, &SLandscapeAssetThumbnail::OnMaterialCompilationFinished);
+		if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Asset))
+		{
+			UMaterial::OnMaterialCompilationFinished().AddSP(this, &SLandscapeAssetThumbnail::OnMaterialCompilationFinished);
+		}
 	}
 }
 
