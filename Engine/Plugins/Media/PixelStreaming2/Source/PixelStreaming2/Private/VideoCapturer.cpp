@@ -29,8 +29,9 @@ namespace UE::PixelStreaming2
 
 		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
 		{
-			VideoCapturer->SimulcastEnabledChangedHandle = Delegates->OnSimulcastEnabledChanged.AddSP(VideoCapturer.ToSharedRef(), &FVideoCapturer::OnSimulcastEnabledChanged);
-			VideoCapturer->CaptureUseFenceChangedHandle = Delegates->OnCaptureUseFenceChanged.AddSP(VideoCapturer.ToSharedRef(), &FVideoCapturer::OnCaptureUseFenceChanged);
+			Delegates->OnSimulcastEnabledChanged.AddSP(VideoCapturer.ToSharedRef(), &FVideoCapturer::OnSimulcastEnabledChanged);
+			Delegates->OnCaptureUseFenceChanged.AddSP(VideoCapturer.ToSharedRef(), &FVideoCapturer::OnCaptureUseFenceChanged);
+			Delegates->OnUseMediaCaptureChanged.AddSP(VideoCapturer.ToSharedRef(), &FVideoCapturer::OnUseMediaCaptureChanged);
 		}
 		return VideoCapturer;
 	}
@@ -109,6 +110,11 @@ namespace UE::PixelStreaming2
 	}
 
 	void FVideoCapturer::OnCaptureUseFenceChanged(IConsoleVariable* Var)
+	{
+		CreateFrameCapturer();
+	}
+
+	void FVideoCapturer::OnUseMediaCaptureChanged(IConsoleVariable* Var)
 	{
 		CreateFrameCapturer();
 	}

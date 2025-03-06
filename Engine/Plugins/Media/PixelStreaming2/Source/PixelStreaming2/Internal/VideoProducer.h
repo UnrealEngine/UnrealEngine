@@ -8,6 +8,15 @@
 
 namespace UE::PixelStreaming2
 {
+	namespace VideoProducerIdentifiers
+	{
+		PIXELSTREAMING2_API extern const FString FVideoProducer;
+		PIXELSTREAMING2_API extern const FString FVideoProducerBackBuffer;
+		PIXELSTREAMING2_API extern const FString FVideoProducerMediaCapture;
+		PIXELSTREAMING2_API extern const FString FVideoProducerPIEViewport;
+		PIXELSTREAMING2_API extern const FString FVideoProducerRenderTarget;
+	}
+	
 	class PIXELSTREAMING2_API FVideoProducer : public IPixelStreaming2VideoProducer
 	{
 	public:

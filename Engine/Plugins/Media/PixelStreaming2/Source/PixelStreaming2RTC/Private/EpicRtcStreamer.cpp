@@ -190,6 +190,11 @@ namespace UE::PixelStreaming2
 
 		VideoCapturer->OnFrameCapturerCreated.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnFrameCapturerCreated);
 
+		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
+		{
+			Delegates->OnUseMediaCaptureChanged.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnUseMediaCaptureChanged);
+		}
+
 		FPixelStreaming2RTCModule::GetModule()->GetStatsCollector()->OnStatsReady.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnStatsReady);
 	}
 
@@ -404,6 +409,32 @@ namespace UE::PixelStreaming2
 		FString Descriptor;
 		Ar << Descriptor;
 		SendAllPlayersMessage(MessageName, Descriptor);
+	}
+
+	void FEpicRtcStreamer::OnUseMediaCaptureChanged(IConsoleVariable* CVar)
+	{
+		TSharedPtr<IPixelStreaming2VideoProducer> VideoProducer = VideoCapturer->GetVideoProducer();
+		if (!VideoProducer)
+		{
+			return;
+		}
+
+		FString Identifier = VideoProducer->ToString();
+		// If the identifier is not one of these two types, it means it was user created so we don't want to
+		// override it
+		if (Identifier != VideoProducerIdentifiers::FVideoProducerMediaCapture && Identifier != VideoProducerIdentifiers::FVideoProducerBackBuffer)
+		{
+			return;
+		}
+
+		if (CVar->GetBool())
+		{
+			SetVideoProducer(FVideoProducerMediaCapture::CreateActiveViewportCapture());
+		}
+		else
+		{
+			SetVideoProducer(FVideoProducerBackBuffer::Create());
+		}
 	}
 
 	EpicRtcBitrate FEpicRtcStreamer::GetBitrates() const
@@ -1148,7 +1179,7 @@ namespace UE::PixelStreaming2
 			for (int i = 0; i < SimulcastParams.Num(); ++i)
 			{
 				const FPixelStreaming2SimulcastLayer& SpatialLayer = SimulcastParams[i];
-				const bool bIsSimulcast = SimulcastParams.Num() > 1;
+				const bool							  bIsSimulcast = SimulcastParams.Num() > 1;
 
 				if (bIsSimulcast)
 				{

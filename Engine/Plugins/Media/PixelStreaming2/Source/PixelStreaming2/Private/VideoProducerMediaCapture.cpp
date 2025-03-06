@@ -83,7 +83,7 @@ namespace UE::PixelStreaming2
 
 	FString FVideoProducerMediaCapture::ToString()
 	{
-		return TEXT("a Media Capture Video Input");
+		return VideoProducerIdentifiers::FVideoProducerMediaCapture;
 	}
 
 	void FVideoProducerMediaCapture::OnCaptureActiveViewportStateChanged()

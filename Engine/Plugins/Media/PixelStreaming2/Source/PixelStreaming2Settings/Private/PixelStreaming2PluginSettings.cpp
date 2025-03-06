@@ -299,6 +299,7 @@ TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarUseMediaCapture(
 	TEXT("PixelStreaming2.UseMediaCapture"),
 	true,
 	TEXT("Use Media Capture from MediaIOFramework to capture frames rather than Pixel Streamings internal backbuffer sources."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { Delegates()->OnUseMediaCaptureChanged.Broadcast(Var); }),
 	ECVF_Default);
 
 TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarDefaultStreamerID(

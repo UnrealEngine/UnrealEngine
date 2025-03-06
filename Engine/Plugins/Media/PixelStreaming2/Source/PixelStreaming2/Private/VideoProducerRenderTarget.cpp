@@ -40,7 +40,7 @@ namespace UE::PixelStreaming2
 
 	FString FVideoProducerRenderTarget::ToString()
 	{
-		return TEXT("a Render Target");
+		return VideoProducerIdentifiers::FVideoProducerRenderTarget;
 	}
 
 } // namespace UE::PixelStreaming2

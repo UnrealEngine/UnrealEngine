@@ -4,6 +4,14 @@
 
 namespace UE::PixelStreaming2
 {
+	namespace VideoProducerIdentifiers
+	{
+		const FString FVideoProducer = TEXT("The default video producer - override me");
+		const FString FVideoProducerBackBuffer = TEXT("the Back Buffer");
+		const FString FVideoProducerMediaCapture = TEXT("a Media Capture Video Input");
+		const FString FVideoProducerPIEViewport = TEXT("the PIE Viewport");
+		const FString FVideoProducerRenderTarget = TEXT("a Render Target");
+	}
 
 	TSharedPtr<FVideoProducer> FVideoProducer::Create()
 	{
@@ -17,7 +25,7 @@ namespace UE::PixelStreaming2
 
 	FString FVideoProducer::ToString()
 	{
-		return TEXT("The default video producer - override me");
+		return VideoProducerIdentifiers::FVideoProducer;
 	}
 
 } // namespace UE::PixelStreaming2

@@ -54,7 +54,7 @@ namespace UE::PixelStreaming2
 
 	FString FVideoProducerBackBuffer::ToString()
 	{
-		return TEXT("the Back Buffer");
+		return VideoProducerIdentifiers::FVideoProducerBackBuffer;
 	}
 
 } // namespace UE::PixelStreaming2

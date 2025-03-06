@@ -100,6 +100,7 @@ namespace UE::PixelStreaming2
 		void OnFrameCapturerCreated();
 		void OnUIInteraction(FMemoryReader Ar);
 		void OnSendMessage(FString MessageName, FMemoryReader Ar);
+		void OnUseMediaCaptureChanged(IConsoleVariable* CVar);
 		EpicRtcBitrate GetBitrates() const;
 
 	private:

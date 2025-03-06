@@ -55,7 +55,7 @@ namespace UE::PixelStreaming2
 
 	FString FVideoProducerPIEViewport::ToString()
 	{
-		return TEXT("the PIE Viewport");
+		return VideoProducerIdentifiers::FVideoProducerPIEViewport;
 	}
 
 } // namespace UE::PixelStreaming2

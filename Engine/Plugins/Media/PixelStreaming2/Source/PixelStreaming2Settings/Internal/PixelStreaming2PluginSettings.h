@@ -595,6 +595,9 @@ public:
 		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnCaptureUseFenceChanged, IConsoleVariable*);
 		FOnCaptureUseFenceChanged OnCaptureUseFenceChanged;
 
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnUseMediaCaptureChanged, IConsoleVariable*);
+		FOnUseMediaCaptureChanged OnUseMediaCaptureChanged;
+
 		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnWebRTCFpsChanged, IConsoleVariable*);
 		FOnWebRTCFpsChanged OnWebRTCFpsChanged;
 
