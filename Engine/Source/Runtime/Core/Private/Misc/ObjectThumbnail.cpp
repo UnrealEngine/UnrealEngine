@@ -74,21 +74,26 @@ void FObjectThumbnail::Serialize(FStructuredArchive::FSlot Slot)
 		
 		Record << SA_VALUE(TEXT("ImageHeight"), ImageHeightToSerialize);
 	}
-		
+	
+	if (Slot.GetArchiveState().IsLoading())
+	{
+		bLoadedFromDisk = true;
+		bCreatedAfterCustomThumbForSharedTypesEnabled = true;
+
+		if ((ImageWidth == 0) || (ImageHeight == 0))
+		{
+			// The thumbnail data doesn't exist and might be corrupt. Attempting to read the
+			// image data may lead to crashes. Mark the thumbnail dirtsy so we may regenerate it
+			bIsDirty = true; 
+			return;
+		}
+	}
+
 	Record << SA_VALUE(TEXT("CompressedImageData"), CompressedImageData);
 
 	if (Slot.GetUnderlyingArchive().IsCountingMemory())
 	{
 		Record << SA_VALUE(TEXT("ImageData"), ImageData) << SA_VALUE(TEXT("bIsDirty"), bIsDirty);
-	}
-
-	if (Slot.GetArchiveState().IsLoading())
-	{
-		bLoadedFromDisk = true;
-		if ((ImageWidth>0) && (ImageHeight>0))
-		{
-			bCreatedAfterCustomThumbForSharedTypesEnabled = true;
-		}
 	}
 }
 

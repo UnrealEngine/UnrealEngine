@@ -2814,6 +2814,13 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeThumbnails( bool bForceEnableIn
 				FObjectThumbnail LoadedThumbnail;
 				LoadedThumbnail.Serialize(DataStream.EnterElement());
 
+				if (LoadedThumbnail.AccessImageData().IsEmpty())
+				{
+					// If we failed to load the thumbnail, stop loading as it might be unsafe
+					// to continue reading the stream.
+					break;
+				}
+
 				// Store the data!
 				ThumbnailMap.Add(CurThumbnailInfo.ObjectFullName, LoadedThumbnail);
 			}
