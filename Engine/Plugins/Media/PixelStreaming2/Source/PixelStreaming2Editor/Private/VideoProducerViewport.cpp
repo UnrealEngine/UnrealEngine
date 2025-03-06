@@ -154,9 +154,14 @@ namespace UE::EditorPixelStreaming2
 			return;
 		}
 
+		TSharedPtr<FVideoProducerUserData> UserData = MakeShared<FVideoProducerUserData>();
+		UserData->ProducerName = TEXT("FVideoProducerViewport");
+		UserData->ProductionBeginCycles = FPlatformTime::Cycles64();
+
 		ENQUEUE_RENDER_COMMAND(StreamViewportTextureCommand)
-		([this, FrameBuffer](FRHICommandList& RHICmdList) {
-			PushFrame(FPixelCaptureInputFrameRHI(FrameBuffer));
+		([this, FrameBuffer, UserData](FRHICommandList& RHICmdList) {
+			UserData->ProductionEndCycles = FPlatformTime::Cycles64();
+			PushFrame(FPixelCaptureInputFrameRHI(FrameBuffer, UserData));
 		});
 	}
 

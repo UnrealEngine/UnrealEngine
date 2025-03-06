@@ -3,8 +3,9 @@
 #include "PixelCaptureInputFrameRHI.h"
 #include "PixelCaptureBufferFormat.h"
 
-FPixelCaptureInputFrameRHI::FPixelCaptureInputFrameRHI(FTextureRHIRef InFrameTexture)
-	: FrameTexture(InFrameTexture)
+FPixelCaptureInputFrameRHI::FPixelCaptureInputFrameRHI(FTextureRHIRef InFrameTexture, TSharedPtr<FPixelCaptureUserData> UserData)
+	: IPixelCaptureInputFrame(UserData)
+	, FrameTexture(InFrameTexture)
 {
 	Metadata.SourceTime = rtc::TimeMillis();
 }

@@ -45,6 +45,7 @@ public:
 	// We override the texture flags because on Mac we want the texture to have the CPU_Readback flag
 	virtual ETextureCreateFlags GetOutputTextureFlags() const override;
 	virtual void WaitForGPU(FRHITexture* InRHITexture) override;
+	virtual TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> GetCaptureFrameUserData_GameThread() override;
 	//~ End UMediaCapture interface
 
 	TSharedPtr<FSceneViewport>				GetViewport() const { return SceneViewport.Pin(); }
@@ -57,7 +58,7 @@ public:
 	FOnCaptureViewportInitialized OnCaptureViewportInitialized;
 
 private:
-	void HandleCapturedFrame(FTextureRHIRef InTexture);
+	void HandleCapturedFrame(FTextureRHIRef InTexture, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData);
 	void UpdateCaptureResolution(int32 Width, int32 Height);
 
 private:

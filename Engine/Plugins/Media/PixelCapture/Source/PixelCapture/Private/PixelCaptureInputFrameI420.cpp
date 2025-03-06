@@ -3,8 +3,9 @@
 #include "PixelCaptureInputFrameI420.h"
 #include "PixelCaptureBufferFormat.h"
 
-FPixelCaptureInputFrameI420::FPixelCaptureInputFrameI420(TSharedPtr<FPixelCaptureBufferI420> Buffer)
-	: I420Buffer(Buffer)
+FPixelCaptureInputFrameI420::FPixelCaptureInputFrameI420(TSharedPtr<FPixelCaptureBufferI420> Buffer, TSharedPtr<FPixelCaptureUserData> UserData)
+	: IPixelCaptureInputFrame(UserData)
+	, I420Buffer(Buffer)
 {
 	Metadata.SourceTime = rtc::TimeMillis();
 }

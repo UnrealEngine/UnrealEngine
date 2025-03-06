@@ -17,7 +17,7 @@ void UPixelStreaming2MediaIOCapture::OnRHIResourceCaptured_RenderingThread(
 	TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData,
 	FTextureRHIRef										   InTexture)
 {
-	HandleCapturedFrame(InTexture);
+	HandleCapturedFrame(InTexture, InUserData);
 }
 
 void UPixelStreaming2MediaIOCapture::OnCustomCapture_RenderingThread(
@@ -169,6 +169,15 @@ void UPixelStreaming2MediaIOCapture::WaitForGPU(FRHITexture* InRHITexture)
 	}
 }
 
+TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UPixelStreaming2MediaIOCapture::GetCaptureFrameUserData_GameThread()
+{
+	TSharedPtr<UE::PixelStreaming2::FVideoProducerUserData> UserData = MakeShared<UE::PixelStreaming2::FVideoProducerUserData>();
+	UserData->ProducerName = TEXT("FVideoProducerMediaCapture");
+	UserData->ProductionBeginCycles = FPlatformTime::Cycles64();
+
+	return UserData;
+}
+
 bool UPixelStreaming2MediaIOCapture::PostInitializeCaptureViewport(TSharedPtr<FSceneViewport>& InSceneViewport)
 {
 	SceneViewport = TWeakPtr<FSceneViewport>(InSceneViewport);
@@ -202,13 +211,15 @@ void UPixelStreaming2MediaIOCapture::ViewportResized(FViewport* Viewport, uint32
 	}
 }
 
-void UPixelStreaming2MediaIOCapture::HandleCapturedFrame(FTextureRHIRef InTexture)
+void UPixelStreaming2MediaIOCapture::HandleCapturedFrame(FTextureRHIRef InTexture, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData)
 {
 	TSharedPtr<IPixelStreaming2VideoProducer> VideoProducerPtr = VideoProducer.Pin();
 	if (VideoProducerPtr)
 	{
+		TSharedPtr<UE::PixelStreaming2::FVideoProducerUserData> UserData = StaticCastSharedPtr<UE::PixelStreaming2::FVideoProducerUserData>(InUserData);
+		UserData->ProductionEndCycles = FPlatformTime::Cycles64();
 		UpdateCaptureResolution(InTexture->GetDesc().Extent.X, InTexture->GetDesc().Extent.Y);
-		VideoProducerPtr->PushFrame(FPixelCaptureInputFrameRHI(InTexture));
+		VideoProducerPtr->PushFrame(FPixelCaptureInputFrameRHI(InTexture, UserData));
 	}
 }
 

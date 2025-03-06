@@ -15,6 +15,9 @@ class PIXELCAPTURE_API IPixelCaptureInputFrame
 {
 public:
 	IPixelCaptureInputFrame() { Metadata.SourceTime = rtc::TimeMillis(); }
+
+	IPixelCaptureInputFrame(TSharedPtr<FPixelCaptureUserData> UserData) { Metadata.SourceTime = rtc::TimeMillis(); Metadata.UserData = UserData; }
+
 	virtual ~IPixelCaptureInputFrame() = default;
 
 	/**

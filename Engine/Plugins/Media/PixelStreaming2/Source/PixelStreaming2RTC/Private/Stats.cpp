@@ -74,7 +74,7 @@ namespace UE::PixelStreaming2
 				GraphValue(StatName, Stat.GetValue<double>(), 60, 0, Stat.GetValue<double>() * 10.0f, 0);
 			}
 
-			if(Stat.IsNumeric())
+			if (Stat.IsNumeric())
 			{
 				// If a stat has an alias, use that as the storage key, otherwise use its underlying name
 				FireStatChanged(PlayerId, StatName, Stat.GetValue<double>());
@@ -89,7 +89,7 @@ namespace UE::PixelStreaming2
 		if (FPeerStats* SinglePeerStats = PeerStats.Find(PlayerId))
 		{
 			TMap<FName, FStatGroup>& StatGroups = SinglePeerStats->GetStatGroups();
-			TArray<FName>				   StatCategories;
+			TArray<FName>			 StatCategories;
 			StatGroups.GetKeys(StatCategories);
 
 			// Stat groups contain a name as well as additional info like track index and ssrc
@@ -569,26 +569,35 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	double FStats::AddTimeStat(uint64 Millis, const FString& Label)
+	double FStats::AddTimeStat(double Millis, const FString& Label)
 	{
-		const double	DeltaMs = Millis;
-		const FStat TimeData({ .Name = FName(*Label) }, DeltaMs, 2, true);
+		const double DeltaMs = Millis;
+		const FStat	 TimeData({ .Name = FName(*Label) }, DeltaMs, 2, true);
 		StoreApplicationStat(TimeData);
 		return DeltaMs;
 	}
 
 	double FStats::AddTimeDeltaStat(uint64 Millis1, uint64 Millis2, const FString& Label)
 	{
-		const uint64	MaxMillis = FGenericPlatformMath::Max(Millis1, Millis2);
-		const uint64	MinMillis = FGenericPlatformMath::Min(Millis1, Millis2);
-		const double	DeltaMs = (MaxMillis - MinMillis) * ((Millis1 > Millis2) ? 1.0 : -1.0);
-		const FStat TimeData({ .Name = FName(*Label) }, DeltaMs, 2, true);
+		const uint64 MaxMillis = FGenericPlatformMath::Max(Millis1, Millis2);
+		const uint64 MinMillis = FGenericPlatformMath::Min(Millis1, Millis2);
+		const double DeltaMs = (MaxMillis - MinMillis) * ((Millis1 > Millis2) ? 1.0 : -1.0);
+		const FStat	 TimeData({ .Name = FName(*Label) }, DeltaMs, 2, true);
 		StoreApplicationStat(TimeData);
 		return DeltaMs;
 	}
 
 	void FStats::AddFrameTimingStats(const FPixelCaptureFrameMetadata& FrameMetadata)
 	{
+		const int Samples = 100;
+
+		TSharedPtr<FVideoProducerUserData> UserData = StaticCastSharedPtr<FVideoProducerUserData>(FrameMetadata.UserData);
+		if (UserData)
+		{
+			const double TimeProduce = AddTimeStat(FPlatformTime::ToMilliseconds64(UserData->ProductionEndCycles - UserData->ProductionBeginCycles), FString::Printf(TEXT("%s Frame Production Time"), *(UserData->ProducerName)));
+			GraphValue(*FString::Printf(TEXT("%d Produce Time"), FrameMetadata.Layer), StaticCast<float>(TimeProduce), Samples, 0.0f, 30.0f);
+		}
+
 		const double TimeCapture = AddTimeStat(FrameMetadata.CaptureTime, FString::Printf(TEXT("%s Layer %d Frame Capture Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
 		const double TimeCPU = AddTimeStat(FrameMetadata.CaptureProcessCPUTime, FString::Printf(TEXT("%s Layer %d Frame Capture CPU Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
 		const double TimeGPUDelay = AddTimeStat(FrameMetadata.CaptureProcessGPUDelay, FString::Printf(TEXT("%s Layer %d Frame Capture GPU Delay Time"), *FrameMetadata.ProcessName, FrameMetadata.Layer));
@@ -597,7 +606,6 @@ namespace UE::PixelStreaming2
 		const FStat UseData({ .Name = FName(*FString::Printf(TEXT("%s Layer %d Frame Uses"), *FrameMetadata.ProcessName, FrameMetadata.Layer)) }, static_cast<double>(FrameMetadata.UseCount));
 		StoreApplicationStat(UseData);
 
-		const int Samples = 100;
 		GraphValue(*FString::Printf(TEXT("%d Capture Time"), FrameMetadata.Layer), StaticCast<float>(TimeCapture), Samples, 0.0f, 30.0f);
 		GraphValue(*FString::Printf(TEXT("%d CPU Time"), FrameMetadata.Layer), StaticCast<float>(TimeCPU), Samples, 0.0f, 30.0f);
 		GraphValue(*FString::Printf(TEXT("%d GPU Delay Time"), FrameMetadata.Layer), StaticCast<float>(TimeGPUDelay), Samples, 0.0f, 30.0f);

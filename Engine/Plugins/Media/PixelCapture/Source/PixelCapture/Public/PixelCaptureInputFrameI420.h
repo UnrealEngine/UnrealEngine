@@ -11,7 +11,7 @@
 class PIXELCAPTURE_API FPixelCaptureInputFrameI420 : public IPixelCaptureInputFrame
 {
 public:
-	FPixelCaptureInputFrameI420(TSharedPtr<FPixelCaptureBufferI420> Buffer);
+	FPixelCaptureInputFrameI420(TSharedPtr<FPixelCaptureBufferI420> Buffer, TSharedPtr<FPixelCaptureUserData> UserData = nullptr);
 	virtual ~FPixelCaptureInputFrameI420() = default;
 
 	virtual int32 GetType() const override;

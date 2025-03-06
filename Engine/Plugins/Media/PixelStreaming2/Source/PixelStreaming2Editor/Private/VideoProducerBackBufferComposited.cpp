@@ -124,6 +124,10 @@ namespace UE::EditorPixelStreaming2
 		 */
 		UE_LOG(LogPixelStreaming2BackBufferComposited, Verbose, TEXT("Type: %s"), *SlateWindow.GetTitle().ToString());
 
+		TSharedPtr<FVideoProducerUserData> UserData = MakeShared<FVideoProducerUserData>();
+		UserData->ProducerName = TEXT("FVideoProducerBackBufferComposited");
+		UserData->ProductionBeginCycles = FPlatformTime::Cycles64();
+
 		{
 			FScopeLock Lock(&TopLevelWindowsCriticalSection);
 			if (TopLevelWindows.IsEmpty())
@@ -163,13 +167,13 @@ namespace UE::EditorPixelStreaming2
 				if (!bSkipComposite)
 				{
 					// All windows have a texture so we can composite
-					CompositeWindows();
+					CompositeWindows(UserData);
 				}
 			}
 		}
 	}
 
-	void FVideoProducerBackBufferComposited::CompositeWindows()
+	void FVideoProducerBackBufferComposited::CompositeWindows(TSharedPtr<FVideoProducerUserData> UserData)
 	{
 		// Process all of the windows we will need to render. This processing step finds the extents of the
 		// composited texture as well as the top-left point
@@ -259,7 +263,8 @@ namespace UE::EditorPixelStreaming2
 			GraphBuilder.Execute();
 		}
 
-		PushFrame(FPixelCaptureInputFrameRHI(OutTexture->GetRHI()));
+		UserData->ProductionEndCycles = FPlatformTime::Cycles64();
+		PushFrame(FPixelCaptureInputFrameRHI(OutTexture->GetRHI(), UserData));
 
 		// Update any subscribed streamers to let them know our composited frame size and position. This way it can correctly scale input from the browser
 		*SharedFrameRect.Get() = FIntRect(TopLeft, BottomRight);

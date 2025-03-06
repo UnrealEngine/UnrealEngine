@@ -103,7 +103,7 @@ namespace UE::PixelStreaming2
 
 		FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(PixelStreaming2Stats, STATGROUP_Tickables); }
 
-		double AddTimeStat(uint64 Millis, const FString& Label);
+		double AddTimeStat(double Millis, const FString& Label);
 		double AddTimeDeltaStat(uint64 Millis1, uint64 Millis2, const FString& Label);
 		void   AddFrameTimingStats(const FPixelCaptureFrameMetadata& FrameMetadata);
 		void   AddCanvasTile(FName Name, const FCanvasTileItem& Tile);

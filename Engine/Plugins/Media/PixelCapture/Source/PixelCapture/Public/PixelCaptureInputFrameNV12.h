@@ -11,7 +11,7 @@
 class PIXELCAPTURE_API FPixelCaptureInputFrameNV12 : public IPixelCaptureInputFrame
 {
 public:
-	FPixelCaptureInputFrameNV12(TSharedPtr<FPixelCaptureBufferNV12> Buffer);
+	FPixelCaptureInputFrameNV12(TSharedPtr<FPixelCaptureBufferNV12> Buffer, TSharedPtr<FPixelCaptureUserData> UserData = nullptr);
 	virtual ~FPixelCaptureInputFrameNV12() = default;
 
 	virtual int32 GetType() const override;

@@ -3,8 +3,9 @@
 #include "PixelCaptureInputFrameNV12.h"
 #include "PixelCaptureBufferFormat.h"
 
-FPixelCaptureInputFrameNV12::FPixelCaptureInputFrameNV12(TSharedPtr<FPixelCaptureBufferNV12> Buffer)
-	: NV12Buffer(Buffer)
+FPixelCaptureInputFrameNV12::FPixelCaptureInputFrameNV12(TSharedPtr<FPixelCaptureBufferNV12> Buffer, TSharedPtr<FPixelCaptureUserData> UserData)
+	: IPixelCaptureInputFrame(UserData)
+	, NV12Buffer(Buffer)
 {
 	Metadata.SourceTime = rtc::TimeMillis();
 }

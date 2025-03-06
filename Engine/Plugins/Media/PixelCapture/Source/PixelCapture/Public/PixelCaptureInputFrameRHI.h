@@ -11,7 +11,7 @@
 class PIXELCAPTURE_API FPixelCaptureInputFrameRHI : public IPixelCaptureInputFrame
 {
 public:
-	FPixelCaptureInputFrameRHI(FTextureRHIRef InFrameTexture);
+	FPixelCaptureInputFrameRHI(FTextureRHIRef InFrameTexture, TSharedPtr<FPixelCaptureUserData> UserData = nullptr);
 	virtual ~FPixelCaptureInputFrameRHI() = default;
 
 	virtual int32 GetType() const override;

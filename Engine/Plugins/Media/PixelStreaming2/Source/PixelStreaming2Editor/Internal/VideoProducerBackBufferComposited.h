@@ -23,6 +23,8 @@ namespace UE::EditorPixelStreaming2
 
 		virtual FString ToString() override;
 
+		virtual bool IsFrameAlreadyCopied() override { return true; }
+
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnFrameSizeChanged, TWeakPtr<FIntRect>);
 		FOnFrameSizeChanged OnFrameSizeChanged;
 
@@ -56,7 +58,7 @@ namespace UE::EditorPixelStreaming2
 
 	private:
 		FVideoProducerBackBufferComposited();
-		void CompositeWindows();
+		void CompositeWindows(TSharedPtr<FVideoProducerUserData> UserData);
 
 		void OnBackBufferReady(SWindow& SlateWindow, const FTextureRHIRef& FrameBuffer);
 		void OnPreTick(float DeltaTime);

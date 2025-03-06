@@ -4,6 +4,10 @@
 
 #include "CoreMinimal.h"
 
+class FPixelCaptureUserData
+{
+};
+
 struct FPixelCaptureFrameMetadata
 {
 	// Identifier for the capture pipeline/process this frame took
@@ -44,6 +48,9 @@ struct FPixelCaptureFrameMetadata
 	uint64 FirstDecodeStartTime = 0;
 	uint64 LastDecodeStartTime = 0;
 	uint64 LastDecodeEndTime = 0;
+
+	// Pointer to a user class that stores additional metadata that they want to keep throughout the process
+	TSharedPtr<FPixelCaptureUserData> UserData;
 
 	// wanted this to be explicit with a name
 	FPixelCaptureFrameMetadata Copy() const { return *this; }
