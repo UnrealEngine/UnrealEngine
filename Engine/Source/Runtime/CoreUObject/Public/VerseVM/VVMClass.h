@@ -60,9 +60,9 @@ struct VArchetype : VCell
 
 	struct VEntry
 	{
-		static VEntry Constant(FAllocationContext Context, VUniqueString& InField, VUniqueString* InFieldCRC, bool bInNative, bool bIsInstanced, VValue InType, VValue InValue);
-		static VEntry Field(FAllocationContext Context, VUniqueString& InField, VUniqueString* InFieldCRC, bool bInNative, bool bIsInstanced, VValue InType);
-		static VEntry InitializedField(FAllocationContext Context, VUniqueString& InField, VUniqueString* InFieldCRC, bool bInNative, bool bIsInstanced, VValue InType);
+		static VEntry Constant(FAllocationContext Context, VUniqueString& InField, bool bInNative, bool bIsInstanced, VValue InType, VValue InValue);
+		static VEntry Field(FAllocationContext Context, VUniqueString& InField, bool bInNative, bool bIsInstanced, VValue InType);
+		static VEntry InitializedField(FAllocationContext Context, VUniqueString& InField, bool bInNative, bool bIsInstanced, VValue InType);
 
 		bool IsConstant() const;
 		bool IsNative() const;
@@ -73,7 +73,6 @@ struct VArchetype : VCell
 		COREUOBJECT_API bool IsMethod() const;
 
 		TWriteBarrier<VUniqueString> Name;
-		TWriteBarrier<VUniqueString> CRCName; // needed for interface fields
 
 		/// For data members, the declared type.
 		TWriteBarrier<VValue> Type;
