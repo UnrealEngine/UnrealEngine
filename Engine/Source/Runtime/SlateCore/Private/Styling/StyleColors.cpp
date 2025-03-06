@@ -164,26 +164,7 @@ void USlateThemeManager::SaveCurrentThemeAs(const FString& Filename)
 	FString NewPath = CurrentTheme.Filename;
 	{
 		FString Output;
-		TSharedRef<TJsonWriter<>> WriterRef = TJsonWriterFactory<>::Create(&Output);
-		TJsonWriter<>& Writer = WriterRef.Get();
-		Writer.WriteObjectStart();
-		Writer.WriteValue(TEXT("Version"), 1);
-		Writer.WriteValue(TEXT("Id"), CurrentTheme.Id.ToString());
-		Writer.WriteValue(TEXT("DisplayName"), CurrentTheme.DisplayName.ToString());
-		
-		{
-			Writer.WriteObjectStart(TEXT("Colors"));
-			UEnum* Enum = StaticEnum<EStyleColor>();
-			check(Enum);
-			for (int32 ColorIndex = 0; ColorIndex < (int32)EStyleColor::MAX; ++ColorIndex)
-			{
-				FName EnumName = Enum->GetNameByIndex(ColorIndex);
-				Writer.WriteValue(EnumName.ToString(), *ActiveColors.StyleColors[ColorIndex].ToString());
-			}
-			Writer.WriteObjectEnd();
-		}
-		Writer.WriteObjectEnd();
-		Writer.Close();
+		WriteCurrentTheme(Output);
 
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*Filename))
 		{
@@ -200,6 +181,22 @@ void USlateThemeManager::SaveCurrentThemeAs(const FString& Filename)
 		FFileHelper::SaveStringToFile(Output, *NewPath);
 	}
 	
+}
+
+bool USlateThemeManager::ExportCurrentThemeTo(const FString& Filename)
+{
+	FString Output;
+	if (!WriteCurrentTheme(Output))
+	{
+		return false;
+	}
+
+	if (IPlatformFile::GetPlatformPhysical().FileExists(*Filename))
+	{
+		IPlatformFile::GetPlatformPhysical().DeleteFile(*Filename);
+	}
+
+	return FFileHelper::SaveStringToFile(Output, *Filename);
 }
 
 void USlateThemeManager::ApplyTheme(FGuid ThemeId)
@@ -404,6 +401,34 @@ bool USlateThemeManager::ReadTheme(const FString& ThemeData, FStyleTheme& Theme)
 		// Log invalid style file
 		return false;
 	}
+
+	return true;
+}
+
+bool USlateThemeManager::WriteCurrentTheme(FString& OutString)
+{
+	const FStyleTheme& CurrentTheme = GetCurrentTheme();
+
+	TSharedRef<TJsonWriter<>> WriterRef = TJsonWriterFactory<>::Create(&OutString);
+	TJsonWriter<>& Writer = WriterRef.Get();
+	Writer.WriteObjectStart();
+	Writer.WriteValue(TEXT("Version"), 1);
+	Writer.WriteValue(TEXT("Id"), CurrentTheme.Id.ToString());
+	Writer.WriteValue(TEXT("DisplayName"), CurrentTheme.DisplayName.ToString());
+
+	{
+		Writer.WriteObjectStart(TEXT("Colors"));
+		UEnum* Enum = StaticEnum<EStyleColor>();
+		check(Enum);
+		for (int32 ColorIndex = 0; ColorIndex < (int32)EStyleColor::MAX; ++ColorIndex)
+		{
+			FName EnumName = Enum->GetNameByIndex(ColorIndex);
+			Writer.WriteValue(EnumName.ToString(), *ActiveColors.StyleColors[ColorIndex].ToString());
+		}
+		Writer.WriteObjectEnd();
+	}
+	Writer.WriteObjectEnd();
+	Writer.Close();
 
 	return true;
 }

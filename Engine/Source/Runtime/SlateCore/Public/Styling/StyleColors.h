@@ -207,6 +207,16 @@ public:
 	SLATECORE_API void SaveCurrentThemeAs(const FString& Filename);
 
 	/**
+	 * Exports the current theme to the given filename.
+	 *
+	 * The given filename will be replaced if it already exists.
+	 * 
+	 * @param The Filename to export the theme to
+	 * @return true if the theme was successfully exported
+	 */
+	SLATECORE_API bool ExportCurrentThemeTo(const FString& Filename);
+
+	/**
 	 * Applies a theme as the active theme
 	 */
 	SLATECORE_API void ApplyTheme(FGuid ThemeId);
@@ -297,6 +307,7 @@ private:
 	FStyleTheme& GetMutableCurrentTheme() { return *Themes.FindByKey(CurrentThemeId); }
 	SLATECORE_API void LoadThemesFromDirectory(const FString& Directory);
 	SLATECORE_API bool ReadTheme(const FString& ThemeData, FStyleTheme& OutTheme);
+	bool WriteCurrentTheme(FString& OutString);
 	SLATECORE_API void EnsureValidCurrentTheme();
 	SLATECORE_API void LoadThemeColors(FStyleTheme& Theme);
 

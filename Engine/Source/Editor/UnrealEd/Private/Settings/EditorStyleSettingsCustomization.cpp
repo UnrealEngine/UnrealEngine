@@ -574,14 +574,7 @@ FReply FEditorStyleSettingsCustomization::OnExportThemeClicked()
 	{
 		const FString DestPath = OutFiles[0];
 
-		if (IPlatformFile::GetPlatformPhysical().FileExists(*DestPath))
-		{
-			IPlatformFile::GetPlatformPhysical().DeleteFile(*DestPath);
-		}
-
-		USlateThemeManager::Get().SaveCurrentThemeAs(DestPath);
-
-		if (IPlatformFile::GetPlatformPhysical().FileExists(*DestPath))
+		if (USlateThemeManager::Get().ExportCurrentThemeTo(DestPath))
 		{
 			ShowNotification(LOCTEXT("ExportThemeSuccess", "Export theme succeeded"), SNotificationItem::CS_Success);
 		}

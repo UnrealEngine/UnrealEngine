@@ -133,6 +133,10 @@ bool UEditorStyleSettings::OnImportBegin(const FString& ImportFromPath)
 bool UEditorStyleSettings::OnExportBegin(const FString& ExportToPath)
 {
 	SaveConfig(CPF_Config, *ExportToPath);
+	if (!IPlatformFile::GetPlatformPhysical().FileExists(*ExportToPath))
+	{
+		return false;
+	}
 
 	const FStyleTheme& CurrentTheme = USlateThemeManager::Get().GetCurrentTheme();
 
@@ -143,14 +147,6 @@ bool UEditorStyleSettings::OnExportBegin(const FString& ExportToPath)
 
 	const FString DestinationPath = PathPart / CurrentTheme.DisplayName.ToString() + TEXT(".json");
 
-	// Save the theme file to the same destination, replacing any existing file at that path.
-	if (IPlatformFile::GetPlatformPhysical().FileExists(*DestinationPath))
-	{
-		IPlatformFile::GetPlatformPhysical().DeleteFile(*DestinationPath);
-	}
-
-	USlateThemeManager::Get().SaveCurrentThemeAs(DestinationPath);
-
-	return IPlatformFile::GetPlatformPhysical().FileExists(*ExportToPath)
-		&& IPlatformFile::GetPlatformPhysical().FileExists(*DestinationPath);
+	// Export the theme file to the same destination, replacing any existing file at that path.
+	return USlateThemeManager::Get().ExportCurrentThemeTo(DestinationPath);
 }
