@@ -292,6 +292,7 @@ int32 FNiagaraPlatformSet::GetFullQualityLevelMask(int32 NumQualityLevels)
 
 uint32 FNiagaraPlatformSet::LastDirtiedFrame = 0;
 #if WITH_EDITOR
+FCriticalSection FNiagaraPlatformSet::CachedPlatformIniCritSec;
 TMap<const UDeviceProfile*, int32> FNiagaraPlatformSet::CachedQLMasksPerDeviceProfile;
 TMap<FName, FNiagaraPlatformSet::FPlatformIniSettings> FNiagaraPlatformSet::CachedPlatformIniSettings;
 #endif
@@ -467,12 +468,18 @@ bool FNiagaraPlatformSet::CanChangeScalabilityAtRuntime()
 int32 FNiagaraPlatformSet::GetActiveQualityMaskForDeviceProfile(const UDeviceProfile* Profile)
 {
 #if WITH_EDITOR
+	FScopeLock Lock(&CachedPlatformIniCritSec);
 
 	if (int32* CachedQLForProfile = CachedQLMasksPerDeviceProfile.Find(Profile))
 	{
 		return *CachedQLForProfile;
 	}
-	
+
+	if (!ensureMsgf(IsInGameThread(), TEXT("GetActiveQualityMaskForDeviceProfile is attempting to access the config system outside of the game thread, results may be incorrect.")))
+	{
+		return INDEX_NONE;
+	}
+
 	FPlatformIniSettings& PlatformSettings = GetPlatformIniSettings(Profile->DeviceType);
 	int32 QLMask = PlatformSettings.QualityLevelMask;
 
@@ -1053,8 +1060,11 @@ bool FNiagaraPlatformSet::CanConsiderDeviceProfile(const UDeviceProfile* Profile
 void FNiagaraPlatformSet::InvalidateCachedData()
 {
 #if WITH_EDITOR
-	CachedQLMasksPerDeviceProfile.Empty();
-	CachedPlatformIniSettings.Empty();
+	{
+		FScopeLock Lock(&CachedPlatformIniCritSec);
+		CachedQLMasksPerDeviceProfile.Empty();
+		CachedPlatformIniSettings.Empty();
+	}
 	FDeviceProfileValueCache::Empty();
 #endif
 
@@ -1251,6 +1261,8 @@ bool FNiagaraPlatformSet::GatherConflicts(TConstArrayView<const FNiagaraPlatform
 
 FNiagaraPlatformSet::FPlatformIniSettings& FNiagaraPlatformSet::GetPlatformIniSettings(const FString& PlatformName)
 {
+	FScopeLock Lock(&CachedPlatformIniCritSec);
+
 	if (FPlatformIniSettings* CachedSettings = CachedPlatformIniSettings.Find(*PlatformName))
 	{
 		return *CachedSettings;

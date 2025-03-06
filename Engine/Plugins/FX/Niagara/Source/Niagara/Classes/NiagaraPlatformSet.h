@@ -457,6 +457,8 @@ private:
 	static NIAGARA_API int32 QualityLevelOverride;
 
 #if WITH_EDITOR
+	static NIAGARA_API FCriticalSection CachedPlatformIniCritSec;
+
 	//Cached data read from platform ini files.
 	static NIAGARA_API TMap<FName, FPlatformIniSettings> CachedPlatformIniSettings;
 

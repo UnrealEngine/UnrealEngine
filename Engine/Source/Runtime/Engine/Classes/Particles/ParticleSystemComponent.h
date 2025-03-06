@@ -1369,6 +1369,10 @@ protected:
 	ENGINE_API virtual void OnUnregister()  override;
 	ENGINE_API virtual void SendRenderDynamicData_Concurrent() override;
 public:
+#if WITH_EDITORONLY_DATA
+	ENGINE_API virtual bool RequiresGameThreadEndOfFrameUpdates() const override { return true; }
+	ENGINE_API virtual bool RequiresGameThreadEndOfFrameRecreate() const override { return true; }
+#endif
 	//~ End UActorComponent Interface.
 
 	enum EForceAsyncWorkCompletion
