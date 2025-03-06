@@ -30,7 +30,9 @@ void FMovieSceneSpawnableActorBindingBaseCustomization::CustomizeDetails(IDetail
 	RefreshComboList();
 
 	const int32 FoundIndex = LevelNameList.Find(LevelNameComboSelectedName);
-	const TSharedPtr<FString> ComboBoxSelectedItem = LevelNameComboListItems[FoundIndex];
+	const TSharedPtr<FString> ComboBoxSelectedItem = LevelNameComboListItems.IsValidIndex(FoundIndex)
+		? LevelNameComboListItems[FoundIndex]
+		: nullptr;
 	IDetailCategoryBuilder& SectionCategory = DetailBuilder.EditCategory("Actor");
 	SectionCategory.AddCustomRow(FText())
 		.NameContent()
@@ -46,7 +48,6 @@ void FMovieSceneSpawnableActorBindingBaseCustomization::CustomizeDetails(IDetail
 				.OnSelectionChanged(this, &FMovieSceneSpawnableActorBindingBaseCustomization::OnLevelNameChanged)
 				.InitiallySelectedItem(ComboBoxSelectedItem)
 				.ContentPadding(2.f)
-				.ToolTipText(FText::FromString(*ComboBoxSelectedItem))
 			]
 		];
 }
