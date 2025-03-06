@@ -67,4 +67,8 @@ public:
 	/** Maximum number of recent files we can keep track of*/
 	UPROPERTY(config)
 	int32 MaxRecentFilesNum = 10;
+
+	/** Saved data channel enabled state */
+	UPROPERTY(config)
+	TMap<FString, bool> DataChannelEnabledState;
 };

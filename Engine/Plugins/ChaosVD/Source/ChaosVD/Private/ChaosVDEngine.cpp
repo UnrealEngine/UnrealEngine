@@ -8,6 +8,7 @@
 #include "ChaosVDScene.h"
 #include "ChaosVDSettingsManager.h"
 #include "Chaos/ChaosVDEngineEditorBridge.h"
+#include "ChaosVisualDebugger/ChaosVDOptionalDataChannel.h"
 #include "Settings/ChaosVDMiscSettings.h"
 #include "Trace/ChaosVDTraceManager.h"
 
@@ -42,6 +43,8 @@ void FChaosVDEngine::Initialize()
 			}
 		});
 	}
+
+	RestoreDataChannelsEnabledStateFromSave();
 	
 	bIsInitialized = true;
 }
@@ -95,7 +98,61 @@ void FChaosVDEngine::DeInitialize()
 
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
+
+	if (DataChannelStateUpdatedHandle.IsValid())
+	{
+		Chaos::VisualDebugger::FChaosVDDataChannelsManager::Get().OnChannelStateChanged().Remove(DataChannelStateUpdatedHandle);
+	}
+
+#endif
+
 	bIsInitialized = false;
+}
+
+void FChaosVDEngine::RestoreDataChannelsEnabledStateFromSave()
+{
+#if WITH_CHAOS_VISUAL_DEBUGGER
+
+	UChaosVDMiscSettings* MiscSettings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDMiscSettings>();
+	if (!MiscSettings)
+	{
+		return;
+	}
+
+	using namespace Chaos::VisualDebugger;
+	FChaosVDDataChannelsManager::Get().EnumerateChannels([MiscSettings](const TSharedRef<FChaosVDOptionalDataChannel>& Channel)
+	{
+		if (bool* SavedEnabledState = MiscSettings->DataChannelEnabledState.Find(Channel->GetId().ToString()))
+		{
+			Channel->SetChannelEnabled(*SavedEnabledState);
+		}
+		return true;
+	});
+
+	DataChannelStateUpdatedHandle = FChaosVDDataChannelsManager::Get().OnChannelStateChanged().AddSP(this, &FChaosVDEngine::UpdateSavedDataChannelsEnabledState);
+
+#endif
+}
+
+void FChaosVDEngine::UpdateSavedDataChannelsEnabledState(TWeakPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> DataChannelChanged)
+{
+#if WITH_CHAOS_VISUAL_DEBUGGER
+
+	UChaosVDMiscSettings* MiscSettings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDMiscSettings>();
+	if (!MiscSettings)
+	{
+		return;
+	}
+
+	if (TSharedPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> DataChannelPtr = DataChannelChanged.Pin())
+	{
+		MiscSettings->DataChannelEnabledState.FindOrAdd(DataChannelPtr->GetId().ToString()) = DataChannelPtr->IsChannelEnabled();
+	}
+
+	MiscSettings->SaveConfig();
+
+#endif
 }
 
 void FChaosVDEngine::UpdateRecentFilesList(const FString& InFilename)

@@ -9,6 +9,11 @@
 
 #include "ChaosVDEngine.generated.h"
 
+namespace Chaos::VisualDebugger
+{
+	struct FChaosVDOptionalDataChannel;
+}
+
 class FChaosVDTraceManager;
 class FChaosVDPlaybackController;
 class FChaosVDScene;
@@ -81,6 +86,8 @@ public:
 	}
 
 private:
+	void RestoreDataChannelsEnabledStateFromSave();
+	void UpdateSavedDataChannelsEnabledState(TWeakPtr<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> DataChannelChanged);
 
 	void UpdateRecentFilesList(const FString& InFilename);
 
@@ -94,6 +101,8 @@ private:
 	bool bIsInitialized = false;
 
 	FDelegateHandle LiveSessionStoppedDelegateHandle;
+
+	FDelegateHandle DataChannelStateUpdatedHandle;
 	
 	FSessionStateChangedDelegate OnSessionOpenedDelegate;
 	FSessionStateChangedDelegate OnSessionClosedDelegate;
