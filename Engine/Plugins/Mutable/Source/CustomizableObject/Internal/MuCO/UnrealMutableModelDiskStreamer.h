@@ -87,7 +87,7 @@ protected:
 		TMap<FOperationID, FReadRequest> CurrentReadRequests;
 		TMap<uint32, TSharedPtr<IAsyncReadFileHandle>> ReadFileHandles;
 
-		TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
+		TWeakPtr<FModelStreamableBulkData> ModelStreamableBulkData;
 
 #if WITH_EDITORONLY_DATA
 		// DDC files streaming
