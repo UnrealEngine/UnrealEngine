@@ -5,11 +5,13 @@
 #include "FabBrowser.h"
 #include "FabSettings.h"
 #include "FabLog.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Interfaces/IPluginManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/EngineVersion.h"
 #include "Workflows/GenericImportWorkflow.h"
 #include "Workflows/PackImportWorkflow.h"
 #include "Workflows/QuixelImportWorkflow.h"
-#include "Misc/EngineVersion.h"
 #include "Workflows/GenericDragDropWorkflow.h"
 #include "Workflows/QuixelDragDropWorkflow.h"
 
@@ -200,7 +202,6 @@ void UFabBrowserApi::Logout()
 
 void UFabBrowserApi::OpenPluginSettings()
 {
-	FAB_LOG("Open plugin settings");
 	FFabBrowser::ShowSettings();
 }
 
@@ -278,12 +279,36 @@ FFabApiVersion UFabBrowserApi::GetApiVersion()
 		ApiVersion.PluginVersion = PluginVersion;
 	}
 
+	ApiVersion.Platform = UGameplayStatics::GetPlatformName();
+
 	return ApiVersion;
 }
 
 void UFabBrowserApi::OpenUrlInBrowser(const FString& Url)
 {
 	FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
+}
+
+void UFabBrowserApi::CopyToClipboard(const FString& Content)
+{
+	FPlatformApplicationMisc::ClipboardCopy(*Content);
+}
+
+void UFabBrowserApi::PluginOpened()
+{
+	FFabBrowser::LogEvent(
+		{
+			"click",
+			"button",
+			"startPlugin",
+			"openFabPlugin",
+			"interaction",
+			{
+				"Fab_UE5_Plugin",
+				GetApiVersion()
+			}
+		}
+	);
 }
 
 FString UFabBrowserApi::GetUrl()

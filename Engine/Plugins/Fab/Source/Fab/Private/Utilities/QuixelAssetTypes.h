@@ -28,10 +28,16 @@ struct FAssetMetaDataJson
 
 	UPROPERTY()
 	FSemanticTags SemanticTags;
+
+	UPROPERTY()
+	float Displacement_Bias_Tier1 = -1.0f;
+
+	UPROPERTY()
+	float Displacement_Scale_Tier1 = -1.0f;
 };
 
 class FQuixelAssetTypes
 {
 public:
-	static TTuple<FString, FString> ExtractMeta(const FString& JsonFile);
+	static TTuple<FString, FString> ExtractMeta(const FString& JsonFile, const FString& GltfFile = "");
 };

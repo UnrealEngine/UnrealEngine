@@ -52,18 +52,24 @@ enum class EMegascanMaterialType : int32
 {
 	Invalid = 0 UMETA(Hidden),
 
-	Base3D UMETA(DisplayName = "3D"),
-	Fuzz3D UMETA(DisplayName="3D with Fuzz"),
-	Transmission3D UMETA(DisplayName="3D with Tranmission"),
-	Glass3D UMETA(DisplayName="Glass 3D"),
+	Base UMETA(DisplayName = "3D"),
+	BaseMasked UMETA(DisplayName = "3D Masked"),
+	BaseFuzz UMETA(DisplayName="3D Fuzz"),
+	BaseTransmission UMETA(DisplayName="3D Transmission"),
+
+	Glass UMETA(DisplayName="Glass"),
 
 	Surface UMETA(DisplayName = "Surface"),
-	TransmissionSurface UMETA(DisplayName="Surface with Tranmission"),
-	FabricSurface UMETA(DisplayName="Fabric Surface"),
+	SurfaceMasked UMETA(DisplayName = "Surface Masked"),
+	SurfaceFuzz UMETA(DisplayName="Surface Fuzz"),
+	SurfaceTransmission UMETA(DisplayName="Surface Transmission"),
+
+	Fabric UMETA(DisplayName="Fabric"),
+	FabricMasked UMETA(DisplayName="Fabric Masked"),
 
 	Decal UMETA(DisplayName = "Decal"),
 
-	Plant UMETA(DisplayName = "Plant Base"),
+	Plant UMETA(DisplayName = "Plant"),
 	PlantBillboard UMETA(DisplayName = "Plant Billboard"),
 };
 

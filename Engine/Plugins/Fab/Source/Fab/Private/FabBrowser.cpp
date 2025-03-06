@@ -3,7 +3,7 @@
 #include "FabBrowser.h"
 
 #include "ContentBrowserModule.h"
-#include "FabBrowserApi.h"
+#include "FabAuthentication.h"
 #include "FabLog.h"
 #include "FabSettings.h"
 #include "FabSettingsWindow.h"
@@ -87,7 +87,7 @@ void FFabBrowser::RegisterSlateStyle()
 	SlateStyleSet = MakeUnique<FSlateStyleSet>(TEXT("FabStyle"));
 	SlateStyleSet->SetContentRoot(IPluginManager::Get().FindPlugin(TEXT("Fab"))->GetBaseDir() / TEXT("Resources"));
 
-	const FString IconPath = SlateStyleSet->RootToContentDir(TEXT("FabLogo.svg"));
+	const FString IconPath          = SlateStyleSet->RootToContentDir(TEXT("FabLogo.svg"));
 	const FString AlternateIconPath = SlateStyleSet->RootToContentDir(TEXT("FabLogoAlternate.svg"));
 	SlateStyleSet->Set(FabMenuIconName, new FSlateVectorImageBrush(IconPath, CoreStyleConstants::Icon16x16));
 	SlateStyleSet->Set(FabAssetIconName, new FSlateVectorImageBrush(AlternateIconPath, CoreStyleConstants::Icon20x20));
@@ -265,14 +265,8 @@ const ISlateStyle& FFabBrowser::GetStyleSet()
 
 TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 {
-	LogEvent(
-		{
-			"Open Tab",
-			"Plugin",
-			"Click"
-		}
-	);
-
+	FabAuthentication::LoginUsingPersist();
+	
 	FabPluginSettings = GetDefault<UFabSettings>();
 
 	JavascriptApi = NewObject<UFabBrowserApi>();
@@ -287,9 +281,9 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 
 	FCreateBrowserWindowSettings WindowSettings;
 
-	FString PluginPath = IPluginManager::Get().FindPlugin(TEXT("Fab"))->GetBaseDir();
-	FString IndexUrl   = FPaths::ConvertRelativePathToFull(FPaths::Combine(PluginPath, TEXT("ThirdParty"), TEXT("index.html")));
-	FString FinalUrl   = FPaths::Combine(TEXT("file:///"), IndexUrl);
+	FString PluginPath              = IPluginManager::Get().FindPlugin(TEXT("Fab"))->GetBaseDir();
+	FString IndexUrl                = FPaths::ConvertRelativePathToFull(FPaths::Combine(PluginPath, TEXT("ThirdParty"), TEXT("index.html")));
+	FString FinalUrl                = FPaths::Combine(TEXT("file:///"), IndexUrl);
 	WindowSettings.InitialURL       = FinalUrl;
 	WindowSettings.BrowserFrameRate = 60;
 
@@ -299,6 +293,34 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 	WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
 	WebBrowserWindow->OnUnhandledKeyUp().BindLambda([](const FKeyEvent&) { return true; });
 	WebBrowserWindow->OnUnhandledKeyDown().BindLambda([](const FKeyEvent&) { return true; });
+	WebBrowserWindow->OnUrlChanged().AddLambda(
+		[](const FString& Url)
+		{
+			if (FabPluginSettings->Environment != EFabEnvironment::Prod)
+				return;
+
+			FString Domain, Protocol;
+			Url.Split("://", &Protocol, &Domain);
+			if (!Protocol.Contains("http"))
+			{
+				return;
+			}
+
+			if (int32 PathIndex; Domain.FindChar('/', PathIndex))
+			{
+				Domain = Domain.Left(PathIndex);
+			}
+
+			Domain = Domain.Replace(TEXT("www."), TEXT(""));
+
+			if (!Domain.Contains("fab.com"))
+			{
+				FAB_LOG_ERROR("Trying to access thirdparty url [%s] in plugin browser. Redirecting back to fab.com", *Url);
+				WebBrowserWindow->LoadURL(GetUrl());
+				FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
+			}
+		}
+	);
 
 	if (FabPluginSettings->bEnableDebugOptions)
 	{
@@ -329,20 +351,43 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 	WebBrowserInstance->BindUObject(TEXT("fab"), Cast<UObject>(JavascriptApi), true);
 	WebBrowserWindow->Reload();
 
-	SAssignNew(DockTab, SDockTab).TabRole(ETabRole::NomadTab).OnTabClosed_Lambda(
-		[](TSharedRef<class SDockTab> InParentTab)
-		{
-			WebBrowserInstance->UnbindUObject(TEXT("fab"), Cast<UObject>(JavascriptApi), true);
-			WebBrowserInstance.Reset();
-			WebBrowserWindow.Reset();
-			DockTab.Reset();
-		}
-	)
+	SAssignNew(DockTab, SDockTab).TabRole(ETabRole::NomadTab).OnTabClosed_Static(&FFabBrowser::OnPluginTabClosed)
 	[
 		WebBrowserInstance.ToSharedRef()
 	];
 
 	return DockTab.ToSharedRef();
+}
+
+void FFabBrowser::OnPluginTabClosed(TSharedRef<SDockTab> InParentTab)
+{
+	LogEvent(
+		{
+			"click",
+			"button",
+			"terminatePlugin",
+			"closeFabPlugin",
+			"interaction",
+			{
+				"Fab_UE5_Plugin",
+				UFabBrowserApi::GetApiVersion()
+			}
+		}
+	);
+
+	AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, []()
+	{
+		// add a small delay so that the frontend can register the close event
+		FPlatformProcess::Sleep(1.5f);
+
+		AsyncTask(ENamedThreads::GameThread, []()
+		{
+			WebBrowserInstance->UnbindUObject(TEXT("fab"), Cast<UObject>(JavascriptApi), true);
+			WebBrowserInstance.Reset();
+			WebBrowserWindow.Reset();
+			DockTab.Reset();
+		});
+	});
 }
 
 void FFabBrowser::ExecuteJavascript(const FString& InSrcScript)
@@ -377,10 +422,9 @@ void FFabBrowser::GetSignedUrl(const FString& AssetId, const int32 Tier)
 void FFabBrowser::LogEvent(const FFabAnalyticsPayload& Payload)
 {
 	FString JSONPayload;
-	FJsonObjectConverter::UStructToJsonObjectString(Payload, JSONPayload, 0, 0);
-	FAB_LOG("%s", *JSONPayload);
+	FJsonObjectConverter::UStructToJsonObjectString(Payload, JSONPayload, 0, 0, 0, nullptr, false);
 
-	// ExecuteJavascript(FString::Printf(TEXT("window.ue.fab.onDownloaded()")));
+	ExecuteJavascript(FString::Printf(TEXT("window.ue.fab.logevent('%s')"), *JSONPayload));
 }
 
 void FFabBrowser::ShowSettings()

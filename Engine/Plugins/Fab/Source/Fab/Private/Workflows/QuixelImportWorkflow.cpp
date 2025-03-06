@@ -129,7 +129,7 @@ void FQuixelImportWorkflow::ImportContent(const TArray<FString>& SourceFiles)
 	const FString SourceFile = SourceFiles[0];
 	const FString MetaFile   = SourceFiles[1];
 
-	auto [MegascanId, SubType] = FQuixelAssetTypes::ExtractMeta(MetaFile);
+	auto [MegascanId, SubType] = FQuixelAssetTypes::ExtractMeta(MetaFile, SourceFile);
 	const FString TierString   = ExtractTierNameFromFilename(SourceFile);
 
 	ImportLocation = "/Game/Fab/Megascans" / SubType / AssetName + '_' + MegascanId / TierString;
@@ -156,7 +156,7 @@ void FQuixelImportWorkflow::ImportContent(const TArray<FString>& SourceFiles)
 
 	if (SubType == "3D")
 	{
-		FQuixelGltfImporter::ImportGltf3DAsset(SourceFile, ImportLocation, TierString == "Raw", OnDone);
+		FQuixelGltfImporter::ImportGltf3DAsset(SourceFile, ImportLocation, OnDone);
 	}
 	else if (SubType == "Plants")
 	{

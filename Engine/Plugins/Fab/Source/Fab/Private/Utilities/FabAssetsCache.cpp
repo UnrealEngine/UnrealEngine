@@ -6,7 +6,6 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 
-FString FFabAssetsCache::CacheLocation              = FPlatformProcess::UserTempDir() / FString("FabLibrary");
 int64 FFabAssetsCache::CacheExpirationTimeoutInDays = 10;
 
 FString SizeSuffix(const int64 InSize)
@@ -29,7 +28,7 @@ TArray<FString> FFabAssetsCache::GetCachedAssets()
 {
 	TArray<FString> CachedAssets;
 	IFileManager::Get().IterateDirectory(
-		*CacheLocation,
+		*GetCacheLocation(),
 		[&CachedAssets](const TCHAR* Path, bool bIsDirectory)-> bool
 		{
 			if (!bIsDirectory && FPaths::GetExtension(Path) == "zip")
@@ -46,7 +45,7 @@ int64 FFabAssetsCache::GetCacheSize()
 {
 	int64 CacheSize = 0;
 	IFileManager::Get().IterateDirectoryStatRecursively(
-		*CacheLocation,
+		*GetCacheLocation(),
 		[&CacheSize](const TCHAR* Path, const FFileStatData& Stat)-> bool
 		{
 			if (!Stat.bIsDirectory)
@@ -67,15 +66,15 @@ FText FFabAssetsCache::GetCacheSizeString()
 void FFabAssetsCache::ClearCache()
 {
 	IFileManager& FileManager = IFileManager::Get();
-	FileManager.DeleteDirectory(*CacheLocation, false, true);
-	FileManager.MakeDirectory(*CacheLocation);
+	FileManager.DeleteDirectory(*GetCacheLocation(), false, true);
+	FileManager.MakeDirectory(*GetCacheLocation());
 }
 
 bool FFabAssetsCache::IsCached(const FString& AssetId, int64 DownloadSize)
 {
 	IFileManager& FileManager     = IFileManager::Get();
 	const FString CachedFile      = GetCachedFile(AssetId);
-	FFileStatData CachedFileStats = FileManager.GetStatData(*CachedFile);
+	const FFileStatData CachedFileStats = FileManager.GetStatData(*CachedFile);
 
 	return (CachedFileStats.bIsValid && CachedFileStats.FileSize == DownloadSize && (FDateTime::Now() - CachedFileStats.ModificationTime).GetTotalDays() <
 		CacheExpirationTimeoutInDays);
@@ -83,12 +82,12 @@ bool FFabAssetsCache::IsCached(const FString& AssetId, int64 DownloadSize)
 
 FString FFabAssetsCache::GetCachedFile(const FString AssetId)
 {
-	return CacheLocation / AssetId;
+	return GetCacheLocation() / AssetId;
 }
 
 FString FFabAssetsCache::CacheAsset(const FString& DownloadedAssetPath)
 {
-	const FString CacheFilePath = CacheLocation / FPaths::GetCleanFilename(DownloadedAssetPath);
+	const FString CacheFilePath = GetCacheLocation() / FPaths::GetCleanFilename(DownloadedAssetPath);
 	IFileManager::Get().Move(*CacheFilePath, *DownloadedAssetPath, true, true);
 	return CacheFilePath;
 }

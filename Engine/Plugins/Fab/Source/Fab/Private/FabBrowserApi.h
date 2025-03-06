@@ -45,9 +45,12 @@ struct FFabApiVersion
 
 	UPROPERTY()
 	FString Api;
-	
+
 	UPROPERTY()
 	FString PluginVersion;
+	
+	UPROPERTY()
+	FString Platform;
 };
 
 USTRUCT()
@@ -57,7 +60,7 @@ struct FFabFrontendSettings
 
 	UPROPERTY()
 	FString PreferredFormat;
-	
+
 	UPROPERTY()
 	FString PreferredQuality;
 };
@@ -99,7 +102,7 @@ public:
 
 	UFUNCTION()
 	FString GetRefreshToken();
-	
+
 	UFUNCTION()
 	void OpenPluginSettings();
 
@@ -108,13 +111,19 @@ public:
 
 	UFUNCTION()
 	void SetPreferredQualityTier(const FString& PreferredQuality);
-	
+
 	UFUNCTION()
-	FFabApiVersion GetApiVersion();
+	static FFabApiVersion GetApiVersion();
 
 	UFUNCTION()
 	void OpenUrlInBrowser(const FString& Url);
 
+	UFUNCTION()
+	void CopyToClipboard(const FString& Content);
+
+	UFUNCTION()
+	void PluginOpened();
+	
 	UFUNCTION()
 	FString GetUrl();
 

@@ -170,19 +170,21 @@ void FGenericImportWorkflow::OnContentDownloadComplete(const FFabDownloadRequest
 		}
 	}
 
-	const auto HasSameFilename = [](const FString& A, const FString& B) { return FPaths::GetBaseFilename(A) == FPaths::GetBaseFilename(B); };
+	const auto IsSameFilename = [](const FString& A, const FString& B) { return FPaths::GetBaseFilename(A) == FPaths::GetBaseFilename(B); };
 	TArray<FString> UpdatedImportFiles;
 	UpdatedImportFiles.Reserve(ImportFiles.Num());
 	for (FString& ImportFile : ImportFiles)
 	{
-		if (UpdatedImportFiles.ContainsByPredicate([&](const FString& Path) { return HasSameFilename(ImportFile, Path); }))
+		if (UpdatedImportFiles.ContainsByPredicate([&](const FString& Path) { return IsSameFilename(ImportFile, Path); }))
 		{
 			const FString Extension = FPaths::GetExtension(ImportFile);
 			const FString NewFile   = FPaths::GetBaseFilename(ImportFile, false) + '_' + Extension + '.' + Extension;
 			if (FileManager.MoveFile(*NewFile, *ImportFile))
 				ImportFile = NewFile;
 		}
-		UpdatedImportFiles.Add(ImportFile);
+
+		if (FPaths::FileExists(ImportFile))
+			UpdatedImportFiles.Add(ImportFile);
 	}
 
 	if (UpdatedImportFiles.IsEmpty())

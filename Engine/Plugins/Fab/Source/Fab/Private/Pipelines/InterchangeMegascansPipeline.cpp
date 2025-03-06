@@ -29,9 +29,17 @@
 #define MEGASCAN_BASE_KEY									TEXT("Megascan")
 
 #define MEGASCAN_MATERIAL_KEY							    MEGASCAN_BASE_KEY TEXT(".Material")
+
 #define MEGASCAN_MATERIAL_TYPE_KEY							MEGASCAN_MATERIAL_KEY TEXT(".Type")
+
 #define MEGASCAN_MATERIAL_BLEND_MODE_KEY				    MEGASCAN_MATERIAL_KEY TEXT(".BlendMode")
-#define MEGASCAN_MATERIAL_BLEND_MODE_OVERRIDE_KEY		    MEGASCAN_MATERIAL_KEY TEXT(".BlendModeOverride")
+#define MEGASCAN_MATERIAL_BLEND_MODE_VALUE_KEY				MEGASCAN_MATERIAL_BLEND_MODE_KEY TEXT(".Value")
+#define MEGASCAN_MATERIAL_BLEND_MODE_OVERRIDE_KEY		    MEGASCAN_MATERIAL_BLEND_MODE_KEY TEXT(".Override")
+
+#define MEGASCAN_MATERIAL_DISPLACEMENT_KEY					MEGASCAN_MATERIAL_KEY TEXT(".Displacement")
+#define MEGASCAN_MATERIAL_DISPLACEMENT_OVERRIDE_KEY			MEGASCAN_MATERIAL_DISPLACEMENT_KEY TEXT(".Override")
+#define MEGASCAN_MATERIAL_DISPLACEMENT_MAGNITUDE_KEY		MEGASCAN_MATERIAL_DISPLACEMENT_KEY TEXT(".Magnitude")
+#define MEGASCAN_MATERIAL_DISPLACEMENT_CENTER_KEY			MEGASCAN_MATERIAL_DISPLACEMENT_KEY TEXT(".Center")
 
 #define MEGASCAN_MESH_KEY									MEGASCAN_BASE_KEY TEXT(".Mesh")
 #define MEGASCAN_MESH_GENERATE_DISTANCE_FIELD_KEY			MEGASCAN_MESH_KEY TEXT(".GenerateDistanceField")
@@ -165,10 +173,18 @@ void UInterchangeMegascansPipeline::ExecutePostFactoryPipeline(
 	{
 		if (UStaticMesh* ImportedMesh = Cast<UStaticMesh>(CreatedAsset))
 		{
-			for (int32 Index = 0, MaxIndex = ImportedMesh->GetNumSourceModels(); Index < MaxIndex; ++Index)
+			const float BillboardScreenSizes[] = {
+				0.03f,
+				0.05f,
+				0.10f
+			};
+			int32 Index = 0;
+			for (const int32 MaxIndex = ImportedMesh->GetNumSourceModels(); Index < MaxIndex; ++Index)
 			{
-				ImportedMesh->GetSourceModel(Index).ScreenSize = (Index < MaxIndex - 1) ? FMath::Pow(0.75f, Index) : (0.05 * static_cast<int8>(MegascanAssetTier));
+				ImportedMesh->GetSourceModel(Index).ScreenSize = FMath::Pow(0.75f, Index);
 			}
+			if (const int ScreenSizeIndex = static_cast<int8>(MegascanAssetTier) - 1; ScreenSizeIndex >= 0)
+				ImportedMesh->GetSourceModel(Index - 1).ScreenSize = BillboardScreenSizes[ScreenSizeIndex];
 		}
 	}
 
@@ -409,8 +425,8 @@ void UInterchangeMegascansPipeline::SetupTextureParams(UInterchangeTextureFactor
 	{
 		if (CompressionSettings == "mask")
 			TextureFactoryNode->SetCustomCompressionSettings(TC_Masks);
-		else if (CompressionSettings == "displacement")
-			TextureFactoryNode->SetCustomCompressionSettings(TC_Displacementmap);
+		else if (CompressionSettings == "displacement" || CompressionSettings == "alpha")
+			TextureFactoryNode->SetCustomCompressionSettings(TC_Alpha);
 	}
 
 	if (FString MigGenSettings; TextureParams->TryGetStringField(TEXT("mipgen"), MigGenSettings))
@@ -529,9 +545,9 @@ void UInterchangeMegascansPipeline::SetupMaterial(UInterchangeMaterialInstanceFa
 			UMaterialInstanceConstant::StaticClass(),
 			"BasePropertyOverrides.bOverride_BlendMode"
 		);
-		MaterialInstanceFactoryNode->SetAttribute(MEGASCAN_MATERIAL_BLEND_MODE_KEY, static_cast<int>(BLEND_Opaque));
+		MaterialInstanceFactoryNode->SetAttribute(MEGASCAN_MATERIAL_BLEND_MODE_VALUE_KEY, static_cast<int>(BLEND_Opaque));
 		MaterialInstanceFactoryNode->AddApplyAndFillDelegates<int>(
-			MEGASCAN_MATERIAL_BLEND_MODE_KEY,
+			MEGASCAN_MATERIAL_BLEND_MODE_VALUE_KEY,
 			MaterialInstanceFactoryNode->GetObjectClass(),
 			"BasePropertyOverrides.BlendMode"
 		);
@@ -540,6 +556,35 @@ void UInterchangeMegascansPipeline::SetupMaterial(UInterchangeMaterialInstanceFa
 
 void UInterchangeMegascansPipeline::SetupMaterialParams(UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode, const TSharedPtr<FJsonObject>& MaterialParams)
 {
+	if (const TSharedPtr<FJsonObject>* Overrides; MaterialParams->TryGetObjectField(TEXT("overrides"), Overrides))
+	{
+		if (const TSharedPtr<FJsonObject>* Displacement; Overrides->Get()->TryGetObjectField(TEXT("displacement"), Displacement))
+		{
+			MaterialInstanceFactoryNode->SetAttribute(MEGASCAN_MATERIAL_DISPLACEMENT_OVERRIDE_KEY, true);
+			MaterialInstanceFactoryNode->AddApplyAndFillDelegates<bool>(
+				MEGASCAN_MATERIAL_DISPLACEMENT_OVERRIDE_KEY,
+				UMaterialInstanceConstant::StaticClass(),
+				"BasePropertyOverrides.bOverride_DisplacementScaling"
+			);
+
+			const float Magnitude = Displacement->Get()->GetNumberField(TEXT("magnitude"));
+			MaterialInstanceFactoryNode->SetAttribute(MEGASCAN_MATERIAL_DISPLACEMENT_MAGNITUDE_KEY, Magnitude);
+			MaterialInstanceFactoryNode->AddApplyAndFillDelegates<float>(
+				MEGASCAN_MATERIAL_DISPLACEMENT_MAGNITUDE_KEY,
+				UMaterialInstanceConstant::StaticClass(),
+				"BasePropertyOverrides.DisplacementScaling.Magnitude"
+			);
+
+			const float Center = Displacement->Get()->GetNumberField(TEXT("center"));
+			MaterialInstanceFactoryNode->SetAttribute(MEGASCAN_MATERIAL_DISPLACEMENT_CENTER_KEY, Center);
+			MaterialInstanceFactoryNode->AddApplyAndFillDelegates<float>(
+				MEGASCAN_MATERIAL_DISPLACEMENT_CENTER_KEY,
+				UMaterialInstanceConstant::StaticClass(),
+				"BasePropertyOverrides.DisplacementScaling.Center"
+			);
+		}
+	}
+
 	const TArray<TSharedPtr<FJsonValue>>* CustomParams;
 	if (!MaterialParams->TryGetArrayField(TEXT("params"), CustomParams))
 	{
@@ -589,49 +634,52 @@ void UInterchangeMegascansPipeline::SetupMaterialParents(UInterchangeMaterialIns
 	{
 		case EMegascanImportType::Model3D:
 		{
-			if (CustomType.IsEmpty())
-				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Base3D);
+			if (CustomType.IsEmpty() || CustomType == "base")
+				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Base);
+			else if (CustomType == "masked")
+				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::BaseMasked);
 			else if (CustomType == "transmission")
-				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Transmission3D);
+				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::BaseTransmission);
 			else if (CustomType == "fuzz")
-				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Fuzz3D);
+				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::BaseFuzz);
 			else if (CustomType == "glass")
-				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Glass3D);
+				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Glass);
 		}
 		break;
 		case EMegascanImportType::Surface:
 		{
-			if (CustomType.IsEmpty())
+			if (CustomType.IsEmpty() || CustomType == "surface")
 				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Surface);
+			else if (CustomType == "masked")
+				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::SurfaceMasked);
 			else if (CustomType == "transmission")
-				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::TransmissionSurface);
+				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::SurfaceTransmission);
+			else if (CustomType == "fuzz")
+				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::SurfaceFuzz);
+			else if (CustomType == "fabric" || CustomType == "fabric_opaque")
+				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Fabric);
+			else if (CustomType == "fabric_masked")
+				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::FabricMasked);
 		}
 		break;
 		case EMegascanImportType::Decal:
 		{
-			SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Decal);
-		}
-		break;
-		case EMegascanImportType::Imperfection:
-		{
-			SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Surface);
+			if (CustomType.IsEmpty() || CustomType == "decal")
+				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Decal);
 		}
 		break;
 		case EMegascanImportType::Plant:
 		{
-			if (CustomType.IsEmpty())
+			if (CustomType.IsEmpty() || CustomType == "plant")
 				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::Plant);
 			else if (CustomType == "billboard")
 				SetMegascanMaterialType(MaterialInstanceFactoryNode, EMegascanMaterialType::PlantBillboard);
 		}
 		break;
+
+		default:
+			break;
 	}
 
 	UpdateParentMaterial(MaterialInstanceFactoryNode);
-
-	// if (MegascanImportType == EMegascanImportType::Plant && ImportTier == EMegascanImportTier::Raw)
-	// {
-	// 	const FString ParameterName = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("secondary Animation"));
-	// 	MaterialInstanceFactoryNode->AddBooleanAttribute(ParameterName, true);
-	// }
 }

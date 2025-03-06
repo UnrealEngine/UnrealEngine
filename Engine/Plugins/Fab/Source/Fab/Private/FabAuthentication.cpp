@@ -96,11 +96,6 @@ namespace FabAuthentication
 			}
 
 			PlatformHandle = SDKManager->CreatePlatform(PlatformOptions);
-
-			// Sequence of events
-			// 1. Login using persist
-			// 2. If that fails - login using the exchange code
-			LoginUsingPersist();
 		}
 	}
 
@@ -271,7 +266,6 @@ namespace FabAuthentication
 
 		EOS_Auth_LoginOptions LoginOptions = {0};
 		LoginOptions.ApiVersion = EOS_AUTH_LOGIN_API_LATEST;
-		LoginOptions.ScopeFlags = EOS_EAuthScopeFlags::EOS_AS_BasicProfile;
 		LoginOptions.Credentials = &Credentials;
 
 		EOS_Auth_Login(AuthHandle, &LoginOptions, nullptr, ExchangeCodeLoginCompleteCallbackFn);
@@ -292,7 +286,6 @@ namespace FabAuthentication
 
 		EOS_Auth_LoginOptions LoginOptions = {0};
 		LoginOptions.ApiVersion = EOS_AUTH_LOGIN_API_LATEST;
-		LoginOptions.ScopeFlags = EOS_EAuthScopeFlags::EOS_AS_BasicProfile;
 		LoginOptions.Credentials = &Credentials;
 
 		EOS_Auth_Login(AuthHandle, &LoginOptions, nullptr, PersistLoginCompleteCallbackFn);
@@ -313,7 +306,6 @@ namespace FabAuthentication
 
 		EOS_Auth_LoginOptions LoginOptions = {0};
 		LoginOptions.ApiVersion = EOS_AUTH_LOGIN_API_LATEST;
-		LoginOptions.ScopeFlags = EOS_EAuthScopeFlags::EOS_AS_BasicProfile;
 		LoginOptions.Credentials = &Credentials;
 
 		EOS_Auth_Login(AuthHandle, &LoginOptions, nullptr, AccountPortalLoginCompleteCallbackFn);

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -56,10 +57,14 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = General)
 	bool bEnableDebugOptions = false;
 
+	/** Path to the local library */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	FDirectoryPath CacheDirectoryPath { FPlatformProcess::UserTempDir() / FString("FabLibrary") };
+	
 	/** Cache directory */
 	UPROPERTY(config, VisibleAnywhere, Category = General)
 	FString CacheDirectorySize;
-
+	
 	/** Preferred default format */
 	/* The preferred format will always be selected, if not available, the best available format for the product will be chosen. */
 	UPROPERTY(config, VisibleAnywhere, Category = ProductFormats, meta=(DevOnly=true))

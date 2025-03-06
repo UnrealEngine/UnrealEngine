@@ -3,11 +3,11 @@
 #include "QuixelGLTFImporter.h"
 
 #include "Editor.h"
-#include "FoliageType_InstancedStaticMesh.h"
 #include "InterchangeGenericAssetsPipeline.h"
 #include "InterchangeGenericMaterialPipeline.h"
 #include "InterchangeGenericMeshPipeline.h"
 #include "InterchangeManager.h"
+#include "Runtime/Launch/Resources/Version.h"
 
 #if (ENGINE_MAJOR_VERSION >=5 && ENGINE_MINOR_VERSION <=3)
 #include "InterchangeglTFPipeline.h"
@@ -44,7 +44,7 @@ void FQuixelGltfImporter::SetupGlobalFoliageActor(const FString& ImportPath)
 	const FString GlobalFoliageActorPackageName     = "BP_GlobalFoliageActor";
 	const FString GlobalFoliageActorDestinationPath = FPaths::GetPath(FPaths::GetPath(ImportPath)) / GlobalFoliageActorPackageName;
 
-	if (FindPackage(nullptr, *GlobalFoliageActorDestinationPath))
+	if (IAssetRegistry::Get()->DoesPackageExistOnDisk(*GlobalFoliageActorDestinationPath) || FindPackage(nullptr, *GlobalFoliageActorDestinationPath))
 	{
 		return;
 	}
@@ -193,9 +193,10 @@ void FQuixelGltfImporter::ImportGltfImperfectionAsset(const FString& SourcePath,
 	UInterchangeGenericAssetsPipeline* AssetPipeline = GetGenericAssetPipeline(GeneratedPipelines);
 	if (AssetPipeline)
 	{
-		AssetPipeline->MeshPipeline->bImportStaticMeshes   = false;
-		AssetPipeline->MeshPipeline->bImportSkeletalMeshes = false;
-		AssetPipeline->MaterialPipeline->MaterialImport    = EInterchangeMaterialImportOption::ImportAsMaterialInstances;
+		AssetPipeline->MeshPipeline->bImportStaticMeshes                  = false;
+		AssetPipeline->MeshPipeline->bImportSkeletalMeshes                = false;
+		AssetPipeline->MaterialPipeline->bImportMaterials                 = false;
+		AssetPipeline->MaterialPipeline->TexturePipeline->bImportTextures = true;
 	}
 
 	UInterchangeMegascansPipeline* MegascanPipeline = GetMegascanPipeline(GeneratedPipelines);
@@ -293,11 +294,18 @@ void FQuixelGltfImporter::ImportGltfPlantAsset(const FString& SourcePath, const 
 	{
 		AssetPipeline->MeshPipeline->bImportStaticMeshes                             = true;
 		AssetPipeline->MeshPipeline->bImportSkeletalMeshes                           = false;
+		//TODO: Move buildNanite into import pipeline
 		AssetPipeline->MeshPipeline->bBuildNanite                                    = bBuildNanite;
 		AssetPipeline->CommonMeshesProperties->bRecomputeNormals                     = true;
 		AssetPipeline->CommonMeshesProperties->bComputeWeightedNormals               = true;
 		AssetPipeline->MaterialPipeline->MaterialImport                              = EInterchangeMaterialImportOption::ImportAsMaterialInstances;
 		AssetPipeline->MaterialPipeline->TexturePipeline->bFlipNormalMapGreenChannel = true;
+
+		#if (ENGINE_MAJOR_VERSION >=5 && ENGINE_MINOR_VERSION >= 5)
+		AssetPipeline->MeshPipeline->bCollision = false;
+		#else
+		AssetPipeline->MeshPipeline->bImportCollision = false;
+		#endif
 	}
 
 	UInterchangeMegascansPipeline* MegascanPipeline = GetMegascanPipeline(GeneratedPipelines);
@@ -341,7 +349,7 @@ void FQuixelGltfImporter::ImportGltfPlantAsset(const FString& SourcePath, const 
 	);
 }
 
-void FQuixelGltfImporter::ImportGltf3DAsset(const FString& SourcePath, const FString& DestinationPath, const bool bBuildNanite, TFunction<void(const TArray<UObject*>&)> OnDone)
+void FQuixelGltfImporter::ImportGltf3DAsset(const FString& SourcePath, const FString& DestinationPath, TFunction<void(const TArray<UObject*>&)> OnDone)
 {
 	const UInterchangeSourceData* InSourceData = UInterchangeManager::CreateSourceData(SourcePath);
 
@@ -352,7 +360,7 @@ void FQuixelGltfImporter::ImportGltf3DAsset(const FString& SourcePath, const FSt
 	{
 		AssetPipeline->MeshPipeline->bImportStaticMeshes   = true;
 		AssetPipeline->MeshPipeline->bImportSkeletalMeshes = false;
-		AssetPipeline->MeshPipeline->bBuildNanite          = bBuildNanite;
+		AssetPipeline->MeshPipeline->bBuildNanite          = true;
 		AssetPipeline->MaterialPipeline->MaterialImport    = EInterchangeMaterialImportOption::ImportAsMaterialInstances;
 	}
 

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "ContentBrowserDelegates.h"
+#include "FabBrowserApi.h"
 #include "FabBrowser.generated.h"
 
 class SDockTab;
@@ -14,6 +15,18 @@ class UFabBrowserApi;
 class UFabSettings;
 class FSlateStyleSet;
 class FExtender;
+
+USTRUCT()
+struct FFabAnalyticsEventValue
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Platform;
+	
+	UPROPERTY()
+	FFabApiVersion ApiVersion;
+};
 
 USTRUCT()
 struct FFabAnalyticsPayload
@@ -28,6 +41,15 @@ struct FFabAnalyticsPayload
 
 	UPROPERTY()
 	FString EventAction;
+
+	UPROPERTY()
+	FString EventLabel;
+
+	UPROPERTY()
+	FString EventType;
+
+	UPROPERTY()
+	FFabAnalyticsEventValue EventValue;
 };
 
 class FFabBrowser
@@ -53,6 +75,7 @@ private:
 	static void SetupEntryPoints();
 	static void ExecuteJavascript(const FString& InSrcScript);
 	static TSharedRef<SDockTab> OpenTab(const FSpawnTabArgs& InArgs);
+	static void OnPluginTabClosed(TSharedRef<class SDockTab> InParentTab);
 	static TSharedRef<FExtender> OnExtendContentBrowserAssetSelectionMenu(const TArray<FAssetData>& SelectedAssets);
 	static TSharedRef<SWidget> OnFabAssetIconGenerate(const FAssetData& AssetData);
 
