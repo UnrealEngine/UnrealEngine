@@ -26,30 +26,6 @@ class UBTTask_RunEQSQuery : public UBTTask_BlackboardBase
 {
 	GENERATED_UCLASS_BODY()
 
-	/** query to run */
-	UE_DEPRECATED_FORGAME(5.0, "UBTTask_RunEQSQuery.QueryTemplate has been deprecated for a long while now. Will be removed in the next engine version.")
-	UPROPERTY()
-	TObjectPtr<UEnvQuery> QueryTemplate;
-
-	/** optional parameters for query */
-	UE_DEPRECATED_FORGAME(5.0, "UBTTask_RunEQSQuery.QueryParams has been deprecated for a long while now. Will be removed in the next engine version.")
-	UPROPERTY()
-	TArray<FEnvNamedValue> QueryParams;
-
-	UE_DEPRECATED_FORGAME(5.0, "UBTTask_RunEQSQuery.QueryConfig has been deprecated for a long while now. Will be removed in the next engine version.")
-	UPROPERTY()
-	TArray<FAIDynamicParam> QueryConfig;
-
-	/** determines which item will be stored (All = only first matching) */
-	UE_DEPRECATED_FORGAME(5.0, "UBTTask_RunEQSQuery.RunMode has been deprecated for a long while now. Will be removed in the next engine version.")
-	UPROPERTY()
-	TEnumAsByte<EEnvQueryRunMode::Type> RunMode;
-
-	/** blackboard key storing an EQS query template */
-	UE_DEPRECATED_FORGAME(5.0, "UBTTask_RunEQSQuery.EQSQueryBlackboardKey been deprecated for a long while now. Will be removed in the next engine version.")
-	UPROPERTY()
-	struct FBlackboardKeySelector EQSQueryBlackboardKey;
-
 	UPROPERTY(EditAnywhere, Category=Node, meta=(InlineEditConditionToggle))
 	bool bUseBBKey;
 
@@ -73,9 +49,6 @@ class UBTTask_RunEQSQuery : public UBTTask_BlackboardBase
 
 	/** finish task */
 	AIMODULE_API void OnQueryFinished(TSharedPtr<FEnvQueryResult> Result);
-
-	/** Convert QueryParams to QueryConfig */
-	AIMODULE_API virtual void PostLoad() override;
 
 #if WITH_EDITOR
 	/** prepare query params */

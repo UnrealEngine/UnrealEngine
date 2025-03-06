@@ -29,9 +29,6 @@ UBTTask_RunEQSQuery::UBTTask_RunEQSQuery(const FObjectInitializer& ObjectInitial
 	QueryFinishedDelegate = FQueryFinishedSignature::CreateUObject(this, &UBTTask_RunEQSQuery::OnQueryFinished);
 
 	bUpdateBBOnFail = GET_AI_CONFIG_VAR(bClearBBEntryOnBTEQSFail);
-
-	// deprecated
-	EQSQueryBlackboardKey.AddObjectFilter(this, GET_MEMBER_NAME_CHECKED(UBTTask_RunEQSQuery, EQSQueryBlackboardKey), UEnvQuery::StaticClass());
 }
 
 void UBTTask_RunEQSQuery::InitializeFromAsset(UBehaviorTree& Asset)
@@ -165,27 +162,6 @@ void UBTTask_RunEQSQuery::CollectKeyFilters()
 // 		UEnvQueryItemType* ItemTypeCDO = (UEnvQueryItemType*)UEnvQueryManager::RegisteredItemTypes[TypeIndex]->GetDefaultObject();
 // 		ItemTypeCDO->AddBlackboardFilters(BlackboardKey, this);
 // 	}
-}
-
-void UBTTask_RunEQSQuery::PostLoad()
-{
-	Super::PostLoad();
-
-	if (QueryParams.Num() > 0)
-	{
-		FAIDynamicParam::GenerateConfigurableParamsFromNamedValues(*this, QueryConfig, QueryParams);
-		QueryParams.Empty();
-	}
-
-	// patching part 2
-	if (EQSRequest.QueryTemplate == nullptr && EQSRequest.bUseBBKeyForQueryTemplate == false)
-	{
-		EQSRequest.QueryTemplate = QueryTemplate;
-		EQSRequest.QueryConfig = QueryConfig;
-		EQSRequest.RunMode = RunMode;
-		EQSRequest.EQSQueryBlackboardKey = EQSQueryBlackboardKey;
-		EQSRequest.bUseBBKeyForQueryTemplate = bUseBBKey;
-	}
 }
 
 #if WITH_EDITOR
