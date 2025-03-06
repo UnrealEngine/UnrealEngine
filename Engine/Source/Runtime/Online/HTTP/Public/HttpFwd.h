@@ -4,6 +4,7 @@
 
 #include "Templates/SharedPointer.h"
 #include "Misc/Optional.h"
+#include "HttpConstants.h"
 
 class IHttpRequest;
 class IHttpResponse;
