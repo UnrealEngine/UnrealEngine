@@ -19,6 +19,13 @@ FAutoConsoleVariableRef GVarLumenScreenProbeGatherScreenTraces(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarLumenScreenProbeGatherScreenTracesHairBias(
+	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.HairBias"),
+	2.0f,
+	TEXT("Bias for screen space rays traced from hair pixels. Usually hair has pretty complex geometry and requires a special bias value."),
+	ECVF_RenderThreadSafe
+);
+
 int32 GLumenScreenProbeGatherHierarchicalScreenTraces = 1;
 FAutoConsoleVariableRef GVarLumenScreenProbeGatherHierarchicalScreenTraces(
 	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal"),
@@ -45,7 +52,7 @@ FAutoConsoleVariableRef GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipFo
 
 static TAutoConsoleVariable<int32> GVarLumenScreenProbeGatherHierarchicalScreenTracesSkipHairHits(
 	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal.SkipHairHits"),
-	1,
+	0,
 	TEXT("Whether to allow screen traces to hit hair shading models.  Can be used to work around aliasing from high frequency hair cards geometry."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -164,6 +171,7 @@ class FScreenProbeTraceScreenTexturesCS : public FGlobalShader
 		SHADER_PARAMETER(float, RelativeDepthThickness)
 		SHADER_PARAMETER(float, HistoryDepthTestRelativeThickness)
 		SHADER_PARAMETER(float, NumThicknessStepsToDetermineCertainty)
+		SHADER_PARAMETER(float, BiasForTracesFromHairPixels)
 		SHADER_PARAMETER(uint32, MinimumTracingThreadOccupancy)
 		SHADER_PARAMETER(uint32, SkipFoliageHits)
 		SHADER_PARAMETER(uint32, SkipHairHits)
@@ -704,6 +712,7 @@ void TraceScreenProbes(
 			PassParameters->MinimumTracingThreadOccupancy = GLumenScreenProbeGatherScreenTracesMinimumOccupancy;
 			PassParameters->SkipFoliageHits = GLumenScreenProbeGatherHierarchicalScreenTracesSkipFoliageHits;
 			PassParameters->SkipHairHits = !SupportsHairScreenTraces();
+			PassParameters->BiasForTracesFromHairPixels = CVarLumenScreenProbeGatherScreenTracesHairBias.GetValueOnRenderThread();
 
 			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
 			PassParameters->IndirectTracingParameters = IndirectTracingParameters;

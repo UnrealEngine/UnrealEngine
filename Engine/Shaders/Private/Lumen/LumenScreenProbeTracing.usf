@@ -49,6 +49,7 @@ uint MinimumTracingThreadOccupancy;
 uint SkipFoliageHits;
 uint SkipHairHits;
 uint bSupportsHairScreenTraces;
+float BiasForTracesFromHairPixels;
 #ifdef ScreenProbeTraceScreenTexturesCS
 
 [numthreads(PROBE_THREADGROUP_SIZE_2D, PROBE_THREADGROUP_SIZE_2D, 1)]
@@ -115,6 +116,11 @@ void ScreenProbeTraceScreenTexturesCS(
 			}
 
 			float3 TranslatedRayOrigin = TranslatedWorldPosition + NormalBias * ScreenProbeNormal;
+			if (GetScreenProbeIsHair(ScreenProbeAtlasCoord))
+			{
+				TranslatedRayOrigin += BiasForTracesFromHairPixels * RayWorldDirection;
+			}
+
 			float4 RayStartClip = mul(float4(TranslatedRayOrigin, 1.0f), View.TranslatedWorldToClip);
 
 			// Skip screen traces if the normal bias pushed our starting point off-screen, as TraceScreen() doesn't handle this
@@ -281,7 +287,7 @@ void ScreenProbeTraceScreenTexturesCS(
 				bHit = bHit && !bUncertain;
 
 				bool bFastMoving = false;
-				float HitDistance = min(sqrt(ComputeRayHitSqrDistance(TranslatedRayOrigin, HitUVz)), MaxTraceDistance);
+				float HitDistance = min(sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz)), MaxTraceDistance);
 
 				if (bHit)
 				{
