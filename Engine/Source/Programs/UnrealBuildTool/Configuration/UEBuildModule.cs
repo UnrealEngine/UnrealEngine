@@ -1171,10 +1171,11 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel != WarningLevel.Off)
+
+			// Check if this module is invalid for the current target, based on Plugin attributes
+			if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel != WarningLevel.Off && Rules.Plugin != null)
 			{
-				ModuleDescriptor? ModuleInfo = Rules.Plugin?.Descriptor.Modules?.FirstOrDefault(x => x.Name == Rules.Name);
-				if (ModuleInfo?.IsCompiledInConfiguration(Rules.Target.Platform, Rules.Target.Configuration, Rules.Target.Name, Rules.Target.Type, Rules.Target.bBuildDeveloperTools, Rules.Target.bBuildRequiresCookedData, out string? InvalidReason) == false)
+				if (!Rules.Plugin.Descriptor.IsModuleCompiledInConfiguration(Rules.Name, Rules.Target.Platform, Rules.Target.Configuration, Rules.Target.Name, Rules.Target.Type, Rules.Target.bBuildDeveloperTools, Rules.Target.bBuildRequiresCookedData, out string? InvalidReason))
 				{
 					if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Warning)
 					{
@@ -1264,10 +1265,9 @@ namespace UnrealBuildTool
 			{
 				anyErrors = true;
 			}
-			if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Error)
+			if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Error && Rules.Plugin != null)
 			{
-				ModuleDescriptor? ModuleInfo = Rules.Plugin?.Descriptor.Modules?.FirstOrDefault(x => x.Name == Rules.Name);
-				if (ModuleInfo?.IsCompiledInConfiguration(Rules.Target.Platform, Rules.Target.Configuration, Rules.Target.Name, Rules.Target.Type, Rules.Target.bBuildDeveloperTools, Rules.Target.bBuildRequiresCookedData, out string? InvalidReason) == false)
+				if (!Rules.Plugin.Descriptor.IsModuleCompiledInConfiguration(Rules.Name, Rules.Target.Platform, Rules.Target.Configuration, Rules.Target.Name, Rules.Target.Type, Rules.Target.bBuildDeveloperTools, Rules.Target.bBuildRequiresCookedData, out string? _) == false)
 				{
 					anyErrors = true;
 				}
