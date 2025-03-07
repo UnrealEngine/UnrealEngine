@@ -96,10 +96,22 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
 		void* NativeValue = StructProperty->ContainerPtrToValuePtr<void>(Container);
-		UVerseStruct* UeStruct = CastChecked<UVerseStruct>(StructProperty->Struct);
-		if (UeStruct->EmergentType)
+		UVerseStruct* UeStruct = Cast<UVerseStruct>(StructProperty->Struct);
+		VEmergentType* EmergentType;
+		if (UeStruct)
+		{
+			EmergentType = UeStruct->EmergentType.Get();
+		}
+		else
+		{
+			VNamedType* ImportedType = GlobalProgram->LookupImport(Context, StructProperty->Struct);
+			V_DIE_UNLESS(ImportedType);
+			VClass& ImportedClass = ImportedType->StaticCast<VClass>();
+			EmergentType = &ImportedClass.GetOrCreateEmergentTypeForNativeStruct(Context);
+		}
+		if (EmergentType)
 		{ // It's a native struct
-			VNativeStruct& Struct = VNativeStruct::NewUninitialized(Context, *UeStruct->EmergentType);
+			VNativeStruct& Struct = VNativeStruct::NewUninitialized(Context, *EmergentType);
 			StructProperty->CopyCompleteValue(Struct.GetStruct(), NativeValue);
 			V_RETURN(Struct);
 		}
