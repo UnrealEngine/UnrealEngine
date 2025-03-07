@@ -252,7 +252,7 @@ void UAnimNextRigVMAssetEditorData::PostLoadExternalPackages()
 	}
 
 	// Internal entries should be empty if we are externally packaged
-	ensure(bUsesExternalPackages == InternalEntries.IsEmpty());
+	ensure(!bUsesExternalPackages || InternalEntries.IsEmpty());
 
 	// Copy any internal entries to the main entries array
 	Entries.Append(InternalEntries);
