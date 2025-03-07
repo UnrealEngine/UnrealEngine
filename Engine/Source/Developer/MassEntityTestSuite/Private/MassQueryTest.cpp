@@ -8,6 +8,7 @@
 #include "MassExecutor.h"
 #include "MassExecutionContext.h"
 #include "MassTypeManager.h"
+#include "Algo/Compare.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -907,6 +908,47 @@ struct FQueryTest_GameThreadOnly : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FQueryTest_GameThreadOnly, "System.Mass.Query.GameThreadOnly");
+
+struct FQueryTest_ExportHandles : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const int32 EntitiesPerChunk = EntityManager->DebugGetArchetypeEntitiesCountPerChunk(FloatsIntsArchetype);
+		const int32 Count = static_cast<int32>(static_cast<float>(EntitiesPerChunk) * 2.5f);
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+		EntityManager->BatchCreateEntities(FloatsArchetype, Count, Entities);
+		check(Entities.Num() == 2*Count);
+
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+		UE::Mass::Utils::CreateEntityCollections(*EntityManager.Get(), Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
+		EntityManager->BatchChangeTagsForEntities(EntityCollections, FMassTagBitSet(*FTestTag_A::StaticStruct()), FMassTagBitSet());
+
+		FMassEntityQuery Query(EntityManager.ToSharedRef());
+		Query.AddTagRequirement<FTestTag_A>(EMassFragmentPresence::All);
+
+		TArray<FMassEntityHandle> QueryMatchingEntities = Query.GetMatchingEntityHandles();
+
+		Entities.Sort();
+		QueryMatchingEntities.Sort();
+		AITEST_TRUE("Exported handle list contain all the expected handles", Algo::Compare(Entities, QueryMatchingEntities));
+		
+		TArray<FMassArchetypeEntityCollection> MatchingCollections = Query.CreateMatchingEntitiesCollection();
+		AITEST_EQUAL("Expected number of archetypes in resulting collections", MatchingCollections.Num(), 2);
+
+		TArray<FMassEntityHandle> HandlesFromCollections;
+		for (const FMassArchetypeEntityCollection& Collection : MatchingCollections)
+		{
+			Collection.ExportEntityHandles(HandlesFromCollections);
+		}
+		HandlesFromCollections.Sort();
+		AITEST_TRUE("Handles exported from the collections contain all the expected handles", Algo::Compare(Entities, HandlesFromCollections));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQueryTest_ExportHandles, "System.Mass.Query.ExportHandles");
 
 } // FMassQueryTest
 

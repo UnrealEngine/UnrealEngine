@@ -313,6 +313,38 @@ struct FCommands_PushWhileFlushing : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FCommands_PushWhileFlushing, "System.Mass.Commands.PushWhileFlushing");
 
+struct FCommands_MoveHandleArrays : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const int32 EntitiesPerChunk = EntityManager->DebugGetArchetypeEntitiesCountPerChunk(FloatsIntsArchetype);
+		const int32 Count = static_cast<int32>(static_cast<float>(EntitiesPerChunk) * 2.5f);
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+		EntityManager->BatchCreateEntities(FloatsArchetype, Count, Entities);
+		
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+		UE::Mass::Utils::CreateEntityCollections(*EntityManager.Get(), Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
+		EntityManager->BatchChangeTagsForEntities(EntityCollections, FMassTagBitSet(*FTestTag_A::StaticStruct()), FMassTagBitSet());
+
+		// verify that original archetypes no longer host any entities
+		AITEST_TRUE("Original archetypes are empty after adding a tag to all entities"
+			, EntityManager->DebugGetArchetypeEntitiesCount(IntsArchetype) == 0
+				&& EntityManager->DebugGetArchetypeEntitiesCount(FloatsArchetype) == 0);
+
+		EntityManager->Defer().PushCommand<FMassCommandRemoveTag<FTestTag_A>>(MoveTemp(Entities));
+		EntityManager->FlushCommands();
+
+		AITEST_TRUE("All the entities moved back to the original archetypes"
+			, EntityManager->DebugGetArchetypeEntitiesCount(IntsArchetype) == Count
+				&& EntityManager->DebugGetArchetypeEntitiesCount(FloatsArchetype) == Count);
+		
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_MoveHandleArrays, "System.Mass.Commands.MoveHandleArrays");
+
 #endif // WITH_MASSENTITY_DEBUG
 } // FMassCommandsTest
 
