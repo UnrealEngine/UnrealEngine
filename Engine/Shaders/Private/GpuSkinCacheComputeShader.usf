@@ -41,7 +41,7 @@ void GetMorphBuffer(uint VertexIndex, out float3 DeltaPosition, out half3 DeltaT
 		MorphBuffer[Offset + 1],
 		MorphBuffer[Offset + 2]);
 
-	DeltaTangentZ = float3(
+	DeltaTangentZ = half3(
 		MorphBuffer[Offset + 3],
 		MorphBuffer[Offset + 4],
 		MorphBuffer[Offset + 5]);
@@ -99,8 +99,8 @@ void GetClothBuffer(uint VertexIndex, uint ClothIndexOffset, out FVertexTriangle
 
 struct FVertexUnpacked
 {
-	float4	TangentX;
-	float4	TangentZ;
+	half4	TangentX;
+	half4	TangentZ;
 
 #if !GPUSKIN_UNLIMITED_BONE_INFLUENCE
 	FGPUSkinIndexAndWeight IndexAndWeights;
@@ -127,15 +127,11 @@ struct FVertexFactoryIntermediates
 	float3 UnpackedPosition;
 	
 	// Tangent Basis (includes DeltaTangentZ if GPUSKIN_MORPH_BLEND)
-	float3x3 TangentToLocal; 
-
-	// Vertex Color
-	float4 Color;
+	half3x3 TangentToLocal; 
 
 #if GPUSKIN_APEX_CLOTH
     float3 SimulatedPosition;
 #endif
-
 };
 
 #if GPUSKIN_UNLIMITED_BONE_INFLUENCE
@@ -156,9 +152,6 @@ uint NumVertices;
 
 uint InputWeightStart;
 uint InputWeightStride;
-
-// see r.SkinCache.Debug, default is 1.0f
-float SkinCacheDebug;
 
 FVertexUnpacked UnpackedVertex(uint MorphIndex, uint ClothIndex, uint ClothIndexOffset, uint VertexIndex, uint WeightOffset)
 {
@@ -241,8 +234,8 @@ void SkinCacheUpdateBatchCS(uint3 GroupID : SV_GroupID,
 	Intermediates.UnpackedPosition.y = PositionInputBuffer[InputOffset * 3 + 1];
 	Intermediates.UnpackedPosition.z = PositionInputBuffer[InputOffset * 3 + 2];
 
-	float3 LocalTangentX = Unpacked.TangentX.xyz;
-	float3 LocalTangentZ = Unpacked.TangentZ.xyz;
+	half3 LocalTangentX = Unpacked.TangentX;
+	half3 LocalTangentZ = Unpacked.TangentZ;
 
 #if GPUSKIN_MORPH_BLEND
 	{
@@ -348,7 +341,7 @@ void SkinCacheUpdateBatchCS(uint3 GroupID : SV_GroupID,
 #endif // GPUSKIN_APEX_CLOTH
 #endif // GPUSKIN_MORPH_BLEND
 
-	float3 SPos = SkinPosition(Intermediates) * SkinCacheDebug;
+	float3 SPos = SkinPosition(Intermediates);
 
 #if GPUSKIN_APEX_CLOTH
 	// Transform simulated position from cloth space into local space and blend with skinned position
@@ -356,8 +349,8 @@ void SkinCacheUpdateBatchCS(uint3 GroupID : SV_GroupID,
     SPos = lerp(SPos.xyz, TransformedSimulatedPos.xyz, ClothWeight);
 #endif
 
-	float3 TangentX = normalize(mul((float3x3)Intermediates.BlendMatrix, LocalTangentX));
-	float3 TangentZ = normalize(mul((float3x3)Intermediates.BlendMatrix, LocalTangentZ));
+	half3 TangentX = normalize(mul((half3x3)Intermediates.BlendMatrix, LocalTangentX));
+	half3 TangentZ = normalize(mul((half3x3)Intermediates.BlendMatrix, LocalTangentZ));
 	
 #if GPUSKIN_APEX_CLOTH
     TangentX = ClothTangentX * ClothWeight + TangentX * (1.0f - ClothWeight);
@@ -368,8 +361,8 @@ void SkinCacheUpdateBatchCS(uint3 GroupID : SV_GroupID,
 	PositionBufferUAV[OutputOffset * 3 + 1] = SPos.y;
 	PositionBufferUAV[OutputOffset * 3 + 2] = SPos.z;
 
-	TangentBufferUAV[2 * OutputOffset + GPUSKIN_RWBUFFER_OFFSET_TANGENT_X] = TangentUnbias_SkinCache(float4(TangentX, Unpacked.TangentX.w));
-	TangentBufferUAV[2 * OutputOffset + GPUSKIN_RWBUFFER_OFFSET_TANGENT_Z] = TangentUnbias_SkinCache(float4(TangentZ, Unpacked.TangentZ.w));
+	TangentBufferUAV[2 * OutputOffset + GPUSKIN_RWBUFFER_OFFSET_TANGENT_X] = TangentUnbias_SkinCache(half4(TangentX, Unpacked.TangentX.w));
+	TangentBufferUAV[2 * OutputOffset + GPUSKIN_RWBUFFER_OFFSET_TANGENT_Z] = TangentUnbias_SkinCache(half4(TangentZ, Unpacked.TangentZ.w));
 
 #if GPUSKIN_DEBUG_PASSTHROUGH
 	// Passthrough debug code
