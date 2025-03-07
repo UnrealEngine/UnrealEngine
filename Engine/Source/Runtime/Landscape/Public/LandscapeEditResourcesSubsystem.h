@@ -247,12 +247,6 @@ private:
 	// Format of the render target. Technically, we could infer it from RenderTarget->Format but since it's stored as a EPixelFormat, 
 	//  end there's no easy conversion from EPixelFormat to ETextureRenderTargetFormat, we store a copy here instead: 
 	ETextureRenderTargetFormat RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA8;
-
-	// Whether the render target has the ETextureCreateFlags::TargetArraySlicesIndependently flag
-	bool bTargetArraySlicesIndependently = false;
-
-	// Whether the render target has the ETextureCreateFlags::UAV flag
-	bool bUseUAV = false;
 	// END Un-mutable section
 
 	// Current state of the scratch render target :

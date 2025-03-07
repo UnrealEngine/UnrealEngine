@@ -301,7 +301,7 @@ bool ULandscapeScratchRenderTarget::IsCompatibleWith(const UE::Landscape::FScrat
 	}
 
 	// If texture flags are different, we cannot be compatible
-	if ((bUseUAV != InParams.bUseUAV) || (bTargetArraySlicesIndependently != InParams.bTargetArraySlicesIndependently))
+	if (RenderTarget->bCanCreateUAV != InParams.bUseUAV || RenderTarget->bTargetArraySlicesIndependently != InParams.bTargetArraySlicesIndependently)
 	{
 		return false;
 	}
