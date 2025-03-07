@@ -32,6 +32,8 @@ struct PCG_API FPCGStaticMeshSpawnerContext : public FPCGContext, public IPCGAsy
 		const UPCGSpatialData* SpatialData = nullptr;
 		TArray<FPCGMeshInstanceList> MeshInstances;
 		TArray<FPCGPackedCustomData> PackedCustomData;
+		FPCGCrc DataCrc;
+		bool bSkippedDueToReuse = false;
 	};
 
 	TArray<FPackedInstanceListData> MeshInstancesData;
@@ -42,12 +44,13 @@ struct PCG_API FPCGStaticMeshSpawnerContext : public FPCGContext, public IPCGAsy
 
 	// Whole-execution variables
 	bool bReuseCheckDone = false;
-	bool bSkippedDueToReuse = false;
+	bool bSkippedDueToReuse = false; // fully skipped
 
 	// Per-input context variables
 	bool bCurrentInputSetup = false;
 	bool bSelectionDone = false;
 	bool bPartitionDone = false;
+	bool bCurrentDataSkippedDueToReuse = false;
 
 	const UPCGBasePointData* CurrentPointData = nullptr;
 	UPCGBasePointData* CurrentOutputPointData = nullptr;

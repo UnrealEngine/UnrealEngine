@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PCGSettings.h"
-
+#include "Elements/PCGStaticMeshSpawnerContext.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 
 #include "Engine/CollisionProfile.h"
@@ -14,9 +14,6 @@ class UPCGInstanceDataPackerBase;
 class UPCGMeshSelectorBase;
 class UPCGSpatialData;
 struct FPCGContext;
-struct FPCGMeshInstanceList;
-struct FPCGPackedCustomData;
-struct FPCGStaticMeshSpawnerContext;
 class UStaticMesh;
 
 UCLASS(BlueprintType, ClassGroup = (Procedural), meta = (PrioritizeCategories = "Settings"))
@@ -106,6 +103,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
 	bool bSynchronousLoad = false;
 
+	/** Controls whether instances stemming from different data can end up in the same ISM. Performance warning if set to false. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced", meta = (PCG_Overridable))
+	bool bAllowMergeDifferentDataInSameInstancedComponents = true;
+
 	/** Opt-in option to silence errors when the property override attributes are not found. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced")
 	bool bSilenceOverrideAttributeNotFoundErrors = false;
@@ -130,6 +131,6 @@ protected:
 	virtual bool PrepareDataInternal(FPCGContext* Context) const override;
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual void AbortInternal(FPCGContext* Context) const override;
-	void SpawnStaticMeshInstances(FPCGStaticMeshSpawnerContext* Context, const FPCGMeshInstanceList& InstanceList, AActor* TargetActor, const FPCGPackedCustomData* InPackedCustomData) const;
+	void SpawnStaticMeshInstances(FPCGStaticMeshSpawnerContext* Context, const FPCGStaticMeshSpawnerContext::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
 };

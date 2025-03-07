@@ -286,6 +286,9 @@ public:
 	FPCGCrc GetSettingsCrc() const { return SettingsCrc; }
 	void SetSettingsCrc(const FPCGCrc& InSettingsCrc) { SettingsCrc = InSettingsCrc; }
 
+	FPCGCrc GetDataCrc() const { return DataCrc; }
+	void SetDataCrc(const FPCGCrc& InDataCrc) { DataCrc = InDataCrc; }
+
 	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
 	uint64 GetSettingsUID() const { return -1; }
 	
@@ -307,6 +310,9 @@ protected:
 
 	UPROPERTY()
 	FPCGCrc SettingsCrc;
+	
+	UPROPERTY()
+	FPCGCrc DataCrc;
 };
 
 UCLASS(BlueprintType)

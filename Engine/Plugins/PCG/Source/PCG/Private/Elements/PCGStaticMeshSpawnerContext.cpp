@@ -7,6 +7,7 @@ void FPCGStaticMeshSpawnerContext::ResetInputIterationData()
 	bCurrentInputSetup = false;
 	bSelectionDone = false;
 	bPartitionDone = false;
+	bCurrentDataSkippedDueToReuse = false;
 	CurrentPointData = nullptr;
 	CurrentOutputPointData = nullptr;
 	MaterialOverrideHelper.Reset();

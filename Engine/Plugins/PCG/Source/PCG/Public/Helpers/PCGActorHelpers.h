@@ -55,6 +55,7 @@ struct FPCGISMComponentBuilderParams
 	FPCGSoftISMComponentDescriptor Descriptor;
 	int32 NumCustomDataFloats = 0;
 	FPCGCrc SettingsCrc;
+	FPCGCrc DataCrc;
 	bool bAllowDescriptorChanges = true;
 	bool bTransient = false;
 
