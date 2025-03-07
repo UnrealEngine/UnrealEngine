@@ -5331,13 +5331,53 @@ private:
                 }
                 else
                 {
-                    // NOTE: (yiliang.siew) Enumerators can't have qualifiers on them because that would somehow mean the enumerator
-                    // is originally defined elsewhere, which is not supported in Verse.
                     const CExprIdentifierUnresolved& MemberUnresolvedIdentifier = static_cast<CExprIdentifierUnresolved&>(*Member);
-                    if (MemberUnresolvedIdentifier.Qualifier())
+
+                    // If the enumerator isn't qualified, then we should check if it collides with reserved identifiers
+                    if (!MemberUnresolvedIdentifier.Qualifier())
                     {
-                        AppendGlitch(*Member, EDiagnostic::ErrSemantic_UnexpectedQualifier, "An enumerator cannot have qualifiers, as it would mean that it was originally defined elsewhere and is unsupported.");
-                        continue;
+                        const EIsReservedSymbolResult ReservedResult = IsReservedSymbol(MemberUnresolvedIdentifier._Symbol);
+
+                        if (VerseFN::UploadedAtFNVersion::EnforceNoReservedWordsAsEnumerators(_Context._Package->_UploadedAtFNVersion))
+                        {
+                            if (ReservedResult == EIsReservedSymbolResult::Reserved)
+                            {
+                                AppendGlitch(
+                                    MemberUnresolvedIdentifier, 
+                                    EDiagnostic::ErrSemantic_RedefinitionOfReservedIdentifier,
+                                    CUTF8String("Enumerator `%s` aliases a reserved identifier. You must change the name or qualify it with the enumeration type: (%s:)%s",
+                                        MemberUnresolvedIdentifier._Symbol.AsCString(),
+                                        EnumName.AsCString(),
+                                        MemberUnresolvedIdentifier._Symbol.AsCString()
+                                    ));
+                            }
+                            else if (ReservedResult == EIsReservedSymbolResult::ReservedFuture)
+                            {
+                                AppendGlitch(
+                                    MemberUnresolvedIdentifier, 
+                                    EDiagnostic::WarnSemantic_ReservedFutureIdentifier, 
+                                    CUTF8String("Enumerator `%s` aliases a future reserved identifier. You should change the name or qualify it with the enumeration type: (%s:)%s",
+                                        MemberUnresolvedIdentifier._Symbol.AsCString(),
+                                        EnumName.AsCString(),
+                                        MemberUnresolvedIdentifier._Symbol.AsCString()
+                                    ));
+                            }
+                        }
+                        else
+                        {
+                            if (ReservedResult == EIsReservedSymbolResult::Reserved ||
+                                ReservedResult == EIsReservedSymbolResult::ReservedFuture)
+                            {
+                                AppendGlitch(
+                                    MemberUnresolvedIdentifier, 
+                                    EDiagnostic::WarnSemantic_ReservedFutureIdentifier, 
+                                    CUTF8String("Enumerator `%s` aliases a future reserved identifier. You should change the name or qualify it with the enumeration type: (%s:)%s",
+                                        MemberUnresolvedIdentifier._Symbol.AsCString(),
+                                        EnumName.AsCString(),
+                                        MemberUnresolvedIdentifier._Symbol.AsCString()
+                                    ));
+                            }
+                        }
                     }
 
                     // Create the CEnumerator.
@@ -5346,6 +5386,9 @@ private:
                     // Replace the CExprIdentifierUnresolved with a CExprEnumLiteral.
                     TSRef<CExprEnumLiteral> EnumLiteralAst = TSRef<CExprEnumLiteral>::New(&Enumerator);
                     Enumerator._Attributes = Member->_Attributes;
+
+                    ProcessQualifier(_Context._Scope, &Enumerator, MemberUnresolvedIdentifier.Qualifier(), EnumLiteralAst, ExprCtx);
+
                     // Queue up job that analyzes any enumeration attributes.
                     if (Member->HasAttributes())
                     {
@@ -11110,7 +11153,7 @@ private:
             {
                 AppendGlitch(*Identifier.Context(),
                     EDiagnostic::ErrSemantic_InvalidQualifierCombination,
-                    CUTF8String("A `(%s:) qualifiier cannot have a context.`", Identifier.Context()->GetErrorDesc().AsCString(), Identifier._Symbol.AsCString()));
+                    CUTF8String("A `(%s:) qualifier cannot have a context.`", Identifier.Context()->GetErrorDesc().AsCString(), Identifier._Symbol.AsCString()));
                 ReplaceMapping(*Identifier.Context(), TSRef<CExprError>::New());
 
                 return false;
@@ -12845,7 +12888,7 @@ private:
         TSPtr<CExprMakeTuple> NewArgument = TSRef<CExprMakeTuple>::New();
         NewArgument->SetNonReciprocalMappedVstNode(Invocation.GetMappedVstNode());
         NewArgument->AppendSubExpr(Move(ExtensionArgument));
-        NewArgument->AppendSubExpr(Argument); // this may be an empty CExprMakeTuple... we append this still to accomodate named args - JIRA #SOL-6937
+        NewArgument->AppendSubExpr(Argument); // this may be an empty CExprMakeTuple... we append this still to accommodate named args - JIRA #SOL-6937
         SetMakeTupleResultType(*NewArgument);
         return NewArgument;
     }
@@ -17432,7 +17475,7 @@ private:
                             TSPtr<CExprMakeTuple> NewArgument = TSRef<CExprMakeTuple>::New();
                             NewArgument->SetNonReciprocalMappedVstNode(Argument->GetMappedVstNode());
                             NewArgument->AppendSubExpr(Move(Context));
-                            NewArgument->AppendSubExpr(Move(Argument)); // this may be an empty CExprMakeTuple... we append this still to accomodate named args - JIRA #SOL-6937
+                            NewArgument->AppendSubExpr(Move(Argument)); // this may be an empty CExprMakeTuple... we append this still to accommodate named args - JIRA #SOL-6937
                             Invocation->SetArgument(Move(NewArgument));
                         }
                         else if (ContextCore->GetNodeType() == EAstNodeType::Invoke_MakeTuple)

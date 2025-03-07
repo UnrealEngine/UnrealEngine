@@ -55,7 +55,6 @@ TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, 
     {
         if (TOptional<SAttribute> AvailabieAttribute = Definition.FindAttribute(AvailableClass, SemanticProgram))
         {
-            //const CExpressionBase* AvailableAttributeExpr = AvailabieAttribute->_Expression;
             if (const CExprArchetypeInstantiation* AvailableArchInst = AsNullable<CExprArchetypeInstantiation>(AvailabieAttribute->_Expression))
             {
                 TOptional<uint64_t> MinVersion;
