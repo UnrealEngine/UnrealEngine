@@ -143,8 +143,9 @@ void FAnimNextNotifyDispatcherComponent::OnTraitEvent(FAnimNextTraitEvent& Event
 void FAnimNextNotifyDispatcherComponent::OnEndExecution(float InDeltaTime)
 {
 	using namespace UE::AnimNext;
-	
-	if(NotifyQueue.AnimNotifies.Num() == 0)
+
+	// Early out if we dont need to do any work
+	if(NotifyQueue.AnimNotifies.Num() == 0 && ActiveAnimNotifyState.Num() == 0)
 	{
 		return;
 	}
