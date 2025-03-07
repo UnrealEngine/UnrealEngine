@@ -30,7 +30,7 @@ namespace uba
 		using DevirtualizePathFunc = Function<bool(StringBufferBase& inOut)>;
 		using CreateFileFunc = Function<bool(const StringView& fileName, const AccessFileFunc& func)>;
 
-		inline void Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc);
+		inline void Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc, bool useBloomFilter = true);
 		inline bool Add(const tchar* rsp, const tchar* workDir, CreateFileFunc&& func, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex);
 
 		Logger& m_logger;
@@ -43,6 +43,7 @@ namespace uba
 		Futex m_pchLookupLock;
 		struct Pch { Futex lock; bool handled = false; UnorderedSet<StringKey> files; };
 		UnorderedMap<StringKey, Pch> m_pchLookup;
+		bool m_useBloomFilter = true;
 
 		struct IncludeRoot
 		{
@@ -101,10 +102,11 @@ namespace uba
 	{
 	}
 
-	void DependencyCrawler::Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc)
+	void DependencyCrawler::Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc, bool useBloomFilter)
 	{
 		m_fileExistsFunc = std::move(fileExistsFunc);
 		m_traverseFilesFunc = std::move(traverseFilesFunc);
+		m_useBloomFilter = useBloomFilter;
 	}
 
 	bool DependencyCrawler::Add(const tchar* rsp, const tchar* workDir, CreateFileFunc&& createFileFunc, DevirtualizePathFunc&& devirtualizePathFunc, const tchar* app, DependencyCrawlerType type, u32 ruleIndex)
@@ -157,6 +159,14 @@ namespace uba
 						}
 						instance.pch = &pch;
 					}
+					else if (instance.type == DependencyCrawlerType_MsvcLinker)
+					{
+						// If we end up here it means that we have compressed obj files enabled and want to decompress them in parallel
+						m_workManager.AddWork([this, ref, codeFile = cf.path](const WorkContext& context)
+							{
+								ref.instance.createFileFunc(codeFile, {});
+							}, 1, TC("Crawler"), ColorWork);
+					}
 					else
 					{
 						ParseCodeFile(instance, cf.path, instance.platform.empty(), instance.rsp);
@@ -192,7 +202,7 @@ namespace uba
 								codeFilePath.Resize(fixedPath.count).Append(file);
 								m_workManager.AddWork([this, ref, codeFile = TString(codeFilePath.data)](const WorkContext& context)
 									{
-										if (!ref.instance.createFileFunc(codeFile, [&](const void* data, u64 dataSize) { return true; }))
+										if (!ref.instance.createFileFunc(codeFile, {}))
 											m_logger.Warning(TC("Failed to open file %s from builtindir"), codeFile.c_str());
 									}, 1, TC("Crawler"), ColorWork);
 							});
@@ -246,12 +256,16 @@ namespace uba
 				fixedPath2.EnsureEndsWithSlash();
 
 				BloomFilter bloomFilter;
-				m_traverseFilesFunc(fixedPath2, [&](const StringView& file, bool isDirectory)
-					{
-						bloomFilter.Add(ToStringKey(file));
-					});
-				if (!bloomFilter.IsEmpty())
-					instance.includeRoots.push_back({TString(fixedPath2.data), bloomFilter});
+				if (m_useBloomFilter)
+				{
+					m_traverseFilesFunc(fixedPath2, [&](const StringView& file, bool isDirectory)
+						{
+							bloomFilter.Add(ToStringKey(file));
+						});
+					if (bloomFilter.IsEmpty())
+						return;
+				}
+				instance.includeRoots.push_back({TString(fixedPath2.data), bloomFilter});
 			};
 
 		auto IgnoreOption = [](const StringView& path) { UBA_CRAWLER_DEBUG_PRINT("IGNORED", path.data); };
@@ -486,7 +500,28 @@ namespace uba
 					else
 						IgnoreOption(sb);
 				});
-			}
+		}
+		else if (instance.type == DependencyCrawlerType_MsvcLinker)
+		{
+			StringBuffer<> prevArg;
+			ParseArguments((const char*)data, dataSize, [&](const char* arg, u32 argLen)
+				{
+					StringBuffer<> sb;
+					sb.Append(arg, argLen);
+
+					if (sb[0] == '/')
+					{
+						if (sb.StartsWith(TC("/LIBPATH")))
+							AddRoot(StringView(sb).Skip(9));
+						return;
+					}
+					else
+					{
+						if (sb.EndsWith(TC(".obj")))
+							AddCodeFile(sb, false, false);
+					}
+				});
+		}
 				
 		return true;
 	}
@@ -669,7 +704,7 @@ namespace uba
 
 								for (auto& root : instance.includeRoots)
 								{
-									if (root.bloomFilter.IsGuaranteedMiss(fileKey))
+									if (m_useBloomFilter && root.bloomFilter.IsGuaranteedMiss(fileKey))
 										continue;
 									if (HandleInclude(instance, root.path, include2, codeFile2, parseDefines))
 										return;

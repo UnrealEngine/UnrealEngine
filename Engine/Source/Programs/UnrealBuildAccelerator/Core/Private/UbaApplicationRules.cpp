@@ -11,7 +11,17 @@ namespace uba
 			return false;
 		return fileName.EndsWith(TC(".obj"))
 			|| fileName.EndsWith(TC(".o"))
+			|| fileName.EndsWith(TC(".pch"))
 			;
+	}
+
+	u8 GlobalRules::GetUsedCountBeforeFree(const StringView& fileName)
+	{
+		if (!fileName.EndsWith(TC(".obj")))
+			return 0;
+		if (fileName.EndsWith(TC(".h.obj")))
+			return 255;
+		return 2;
 	}
 
 	GlobalRules g_globalRules;
@@ -81,6 +91,7 @@ namespace uba
 			return fileName.EndsWith(TC(".obj"))
 				|| fileName.EndsWith(TC(".dep.json"))
 				|| fileName.EndsWith(TC(".sarif"))
+				|| fileName.EndsWith(TC(".pch"))
 				|| fileName.EndsWith(TC(".ifc"))
 				|| fileName.EndsWith(TC(".rc2.res")) // Not really an obj file.. 
 				;// || fileName.EndsWith(TC(".h.pch") // Not tested enough
@@ -126,6 +137,11 @@ namespace uba
 		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
 		{
 			return DependencyCrawlerType_MsvcCompiler;
+		}
+
+		virtual bool CanDependOnCompressedFiles()
+		{
+			return true; // .pch
 		}
 	};
 
@@ -201,6 +217,11 @@ namespace uba
 		virtual bool CanDependOnCompressedFiles() override
 		{
 			return true;
+		}
+
+		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
+		{
+			return DependencyCrawlerType_MsvcLinker;
 		}
 	};
 

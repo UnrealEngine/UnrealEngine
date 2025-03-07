@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "UbaDependencyCrawler.h"
 #include "UbaNetwork.h"
 #include "UbaSession.h"
 
@@ -54,10 +53,10 @@ namespace uba
 	private:
 		bool RetrieveCasFile(CasKey& outNewKey, u64& outSize, const CasKey& casKey, const tchar* hint, bool storeUncompressed, bool allowProxy = true);
 
-		virtual bool PrepareProcess(ProcessStartInfoHolder& startInfo, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir) override;
+		virtual bool PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir) override;
 		virtual void* GetProcessEnvironmentVariables() override;
-		virtual bool ProcessThreadStart(ProcessImpl& process);
-		virtual bool CreateFile(CreateFileResponse& out, const CreateFileMessage& msg) override;
+		virtual bool ProcessThreadStart(ProcessImpl& process) override;
+		virtual bool CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules) override;
 		virtual bool DeleteFile(DeleteFileResponse& out, const DeleteFileMessage& msg) override;
 		virtual bool CopyFile(CopyFileResponse& out, const CopyFileMessage& msg) override;
 		virtual bool MoveFile(MoveFileResponse& out, const MoveFileMessage& msg) override;
@@ -83,7 +82,6 @@ namespace uba
 		struct InternalProcessStartInfo;
 		struct ModuleInfo;
 
-		bool CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, u32 processId, const ApplicationRules& rules);
 		bool GetCasKeyForFile(CasKey& out, u32 processId, const StringView& fileName, const StringKey& fileNameKey);
 		bool ReadModules(List<ModuleInfo>& outModules, u32 processId, const tchar* application);
 		bool EnsureBinaryFile(StringBufferBase& out, StringBufferBase& outVirtual, u32 processId, const StringBufferBase& fileName, const StringKey& fileNameKey, const tchar* applicationDir, const u8* loaderPaths, u32 loaderPathsSize);
@@ -106,7 +104,6 @@ namespace uba
 		void SendLogFileToServer(ProcessImpl& pi);
 		void GetLogFileName(StringBufferBase& out, const tchar* logFile, const tchar* arguments, u32 processId);
 		u32 WriteLogLines(BinaryWriter& writer, ProcessImpl& process);
-		void RunDependencyCrawler(ProcessImpl& process);
 		bool ParseDirectoryTable();
 		bool EntryExists(const StringView& path, u32& outTableOffset);
 
@@ -183,7 +180,6 @@ namespace uba
 		UnorderedMap<CasKey, Vector<u8>> m_hostRunCache;
 		Futex m_hostRunCacheLock;
 
-		DependencyCrawler m_dependencyCrawler;
 		u32 m_dirtableParsedPosition = 0;
 		Futex m_dirVisitedLock;
 		struct DirVisitedEntry { Futex lock; bool handled = false; };

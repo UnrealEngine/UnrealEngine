@@ -520,6 +520,10 @@ namespace uba
 		entry.mapping = {};
 		entry.handled = true;
 
+		#if UBA_DEBUG_TRACK_MAPPING
+		entry.name = newFileName;
+		#endif
+
 		SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
 		BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
 		writer.WriteStringKey(fileNameKey);
@@ -530,7 +534,7 @@ namespace uba
 		return newSize;
 	}
 
-	bool Session::CreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressed, u64 alignment, const tchar* hint)
+	bool Session::CreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressedCas, u64 alignment, const tchar* hint, ProcessImpl* requestingProcess, bool canBeFreed)
 	{
 		TimerScope ts(Stats().waitMmapFromFile);
 
@@ -539,16 +543,31 @@ namespace uba
 		FileMappingEntry& entry = insres.first->second;
 		lookupLock.Leave();
 
-		SCOPED_FUTEX(entry.lock, entryCs);
+
+		auto updateRequestingProcess = [&]()
+			{
+				if (requestingProcess && entry.canBeFreed && !m_runningRemote)
+				{
+					SCOPED_FUTEX(requestingProcess->m_usedFileMappingsLock, lock);
+					if (!requestingProcess->m_hasExited && requestingProcess->m_usedFileMappings.insert(fileNameKey).second)
+						++entry.refCount;
+				}
+			};
+
+		SCOPED_FUTEX(entry.lock, entryLock);
 
 		if (entry.handled)
 		{
-			entryCs.Leave();
+			entryLock.Leave();
+
 			if (!entry.success)
 				return false;
 			out.size = entry.size;
 			if (entry.mapping.IsValid())
+			{
 				Storage::GetMappingString(out.name, entry.mapping, entry.mappingOffset);
+				updateRequestingProcess();
+			}
 			else
 				out.name.Append(entry.isDir ? TC("$d") : TC("$f"));
 			return true;
@@ -563,8 +582,6 @@ namespace uba
 
 		bool isDir = false;
 		u32 attributes = DefaultAttributes();
-		if (!isCompressed)
-			attributes |= FILE_FLAG_SEQUENTIAL_SCAN;
 		FileHandle fileHandle = uba::CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, attributes);
 		if (fileHandle == InvalidFileHandle)
 		{
@@ -584,10 +601,12 @@ namespace uba
 
 		u64 size = 0;
 		u64 lastWriteTime = 0;
+		u64 fileStartOffset = 0;
 
+		bool isCompressed = isCompressedCas;
 		if (!isDir)
 		{
-			if (isCompressed)
+			if (isCompressedCas)
 			{
 				if (!ReadFile(m_logger, fileName, fileHandle, &size, sizeof(u64)))
 					return m_logger.Error(TC("Failed to read first bytes from file %s (%s)"), fileName, LastErrorToText().data);
@@ -600,6 +619,25 @@ namespace uba
 
 				size = info.size;
 				lastWriteTime = info.lastWriteTime;
+
+				if (m_readObjFilesCompressed && info.size > sizeof(CompressedObjFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
+				{
+					CompressedObjFileHeader header(CasKeyZero);
+					if (!ReadFile(m_logger, fileName, fileHandle, &header, sizeof(header)))
+						return m_logger.Error(TC("Failed to read header of compressed file %s (%s)"), fileName, LastErrorToText().data);
+					if (header.IsValid())
+					{
+						fileStartOffset = sizeof(CompressedObjFileHeader);
+						isCompressed = true;
+						if (!ReadFile(m_logger, fileName, fileHandle, &size, sizeof(u64)))
+							return m_logger.Error(TC("Failed to read first bytes from file %s (%s)"), fileName, LastErrorToText().data);
+					}
+					else
+					{
+						if (!SetFilePointer(m_logger, fileName, fileHandle, 0))
+							return false;
+					}
+				}
 			}
 		}
 
@@ -615,27 +653,67 @@ namespace uba
 			if (size > m_fileMappingBuffer.GetFileMappingCapacity())
 				return m_logger.Error(TC("File %s has a size (%llu) that is too large to fit in mapping buffer (%s)"), fileName, size, hint);
 
-			auto mappedView = m_fileMappingBuffer.AllocAndMapView(MappedView_Transient, size, alignment, fileName, false);
-			if (!mappedView.memory)
-				return false;
-			auto unmapGuard = MakeGuard([&](){ m_fileMappingBuffer.UnmapView(mappedView, fileName); });
+			FileMappingHandle mapping;
+			u64 mappingOffset = 0;
+			u8* mappingMemory = nullptr;
 
-			if (isCompressed)
+			MappedView mappedView;
+
+			auto ownedGuard1 = MakeGuard([&]() { CloseFileMapping(m_logger, mapping, fileName); });
+			auto ownedGuard2 = MakeGuard([&]() { UnmapViewOfFile(m_logger, mappingMemory, size, fileName); });
+			auto viewGuard = MakeGuard([&]() { m_fileMappingBuffer.UnmapView(mappedView, fileName); });
+
+			if (canBeFreed)
 			{
-				if (!m_storage.DecompressFileToMemory(fileName, fileHandle, mappedView.memory, size, TC("MappedMemory")))
+				viewGuard.Cancel();
+				mapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, size, nullptr, fileName);
+				if (!mapping.IsValid())
+					return false;
+				mappingMemory = MapViewOfFile(m_logger, mapping, FILE_MAP_WRITE, 0, size);
+				if (!mappingMemory)
 					return false;
 			}
 			else
 			{
-				if (!ReadFile(m_logger, fileName, fileHandle, mappedView.memory, size))
+				UBA_ASSERTF(alignment, TC("No alignment set when creating memory map for %s (%s)"), fileName, hint);
+				UBA_ASSERT(!entry.canBeFreed);
+				ownedGuard1.Cancel();
+				ownedGuard2.Cancel();
+				mappedView = m_fileMappingBuffer.AllocAndMapView(MappedView_Transient, size, alignment, fileName, false);
+				if (!mappedView.memory)
+					return false;
+				mapping = mappedView.handle;
+				mappingOffset = mappedView.offset;
+				mappingMemory = mappedView.memory;
+			}
+
+			if (isCompressed)
+			{
+				if (!m_storage.DecompressFileToMemory(fileName, fileHandle, mappingMemory, size, TC("CreateMemoryMapFromFile"), fileStartOffset))
+					return false;
+			}
+			else
+			{
+				if (!ReadFile(m_logger, fileName, fileHandle, mappingMemory, size))
 					return false;
 			}
 
-			unmapGuard.Execute();
+			ownedGuard2.Execute();
+			ownedGuard1.Cancel();
+			viewGuard.Execute();
 
-			entry.mappingOffset = mappedView.offset;
-			Storage::GetMappingString(out.name, mappedView.handle, mappedView.offset);
-			entry.mapping = mappedView.handle;
+			entry.canBeFreed = canBeFreed;
+			entry.mappingOffset = mappingOffset;
+			Storage::GetMappingString(out.name, mapping, mappingOffset);
+			entry.mapping = mapping;
+
+			if (canBeFreed)
+			{
+				entry.usedCount = 0;
+				entry.usedCountBeforeFree = g_globalRules.GetUsedCountBeforeFree(ToView(fileName));
+			}
+
+			updateRequestingProcess();
 		}
 
 		entry.success = true;
@@ -648,6 +726,11 @@ namespace uba
 			writer.Write7BitEncoded(size);
 			m_fileMappingTableSize = (u32)writer.GetPosition();
 		}
+
+		#if UBA_DEBUG_TRACK_MAPPING
+		entry.name = fileName;
+		m_debugLogger->Info(TC("Mapping created 0x%llx (%s) from file (%s) - %s\n"), u64(entry.mapping.mh), entry.name.c_str(), hint, TimeToText(GetTime() - ts2.start).str);
+		#endif
 
 		entry.isDir = isDir;
 		entry.size = size;
@@ -748,6 +831,12 @@ namespace uba
 		entry.size = size;
 		
 		out.size = size;
+
+		#if UBA_DEBUG_TRACK_MAPPING
+		entry.name = fileName;
+		m_debugLogger->Info(TC("Mapping created 0x%llx (%s) from view\n"), u64(entry.mapping.mh), entry.name.c_str());
+		#endif
+
 		return true;
 	}
 
@@ -1127,6 +1216,7 @@ namespace uba
 	,	m_writeFilesBottleneck(info.writeFilesBottleneck)
 	,	m_writeFilesFileMapMax(u64(info.writeFilesFileMapMaxMb)*1024*1024)
 	,	m_writeFilesNoBufferingMin(u64(info.writeFilesNoBufferingMinMb)*1024*1024)
+	,	m_dependencyCrawler(m_logger, *workManager)
 	{
 		if (info.useUniqueId)
 		{
@@ -1229,6 +1319,13 @@ namespace uba
 
 		if (info.traceOutputFile)
 			m_traceOutputFile.Append(info.traceOutputFile);
+
+		if (m_readObjFilesCompressed && !m_runningRemote)
+			m_dependencyCrawler.Init(
+				[this](const StringView& fileName, u32& outAttr) { return FileExists(m_logger, fileName.data, nullptr, &outAttr); }, // FileExists
+				[this](const StringView& path, const DependencyCrawler::FileFunc& fileFunc) {}, // TraverseFilesFunc
+				false);
+
 	}
 
 	bool Session::Create(const SessionCreateInfo& info)
@@ -1359,7 +1456,7 @@ namespace uba
 			CloseFileMapping(m_logger, kv.second.mappingHandle, TC("VirtualFile"));
 
 		for (auto& i : m_fileMappingTableLookup)
-			if (i.second.owned)
+			if (i.second.canBeFreed)
 				CloseFileMapping(m_logger, i.second.mapping, TC("FileMappingKeptFromOutput"));
 
 		UnmapViewOfFile(m_logger, m_fileMappingTableMem, FileMappingTableMemSize, TC("FileMappingTable"));
@@ -1886,6 +1983,42 @@ namespace uba
 			m_stats.Add(process.m_sessionStats);
 		}
 
+		SCOPED_FUTEX(process.m_usedFileMappingsLock, usedFileMappingsLock);
+		auto usedFileMappings = std::move(process.m_usedFileMappings); // Might be that crawler is still working
+		usedFileMappingsLock.Leave();
+
+		for (auto& fileNameKey : usedFileMappings)
+		{
+			SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
+			auto findIt = m_fileMappingTableLookup.find(fileNameKey);
+			UBA_ASSERT(findIt != m_fileMappingTableLookup.end());
+			FileMappingEntry& entry = findIt->second;
+			lookupLock.Leave();
+
+			SCOPED_FUTEX(entry.lock, entryLock);
+
+			if (entry.usedCount < entry.usedCountBeforeFree)
+				++entry.usedCount;
+
+			if (--entry.refCount)
+				continue;
+
+			if (entry.usedCountBeforeFree == 255 || entry.usedCount < entry.usedCountBeforeFree)
+				continue;
+
+			UBA_ASSERT(entry.canBeFreed);
+
+			#if UBA_DEBUG_TRACK_MAPPING
+			m_debugLogger->Info(TC("Mapping freed 0x%llx (%s)\n"), u64(entry.mapping.mh), entry.name.c_str());
+			#endif
+
+			m_workManager->AddWork([mh = entry.mapping, this](const WorkContext&) { CloseFileMapping(m_logger, mh, TC("UsedFileMapping")); }, 1, TC("CloseFileMapping"));
+			entry.handled = false;
+			entry.mapping = {};
+		}
+
+
+
 		SCOPED_FUTEX(m_processesLock, lock);
 		m_deadProcesses.emplace_back(&process); // Here to prevent Process thread call trigger a delete of Process which causes a deadlock
 		auto& stats = m_applicationStats[applicationName.data];
@@ -2051,7 +2184,7 @@ namespace uba
 		v.shrink_to_fit();
 	}
 
-	bool Session::IsRarelyRead(ProcessImpl& process, const StringBufferBase& fileName) const
+	bool Session::IsRarelyRead(ProcessImpl& process, const StringView& fileName) const
 	{
 		return process.m_startInfo.rules->IsRarelyRead(fileName);
 	}
@@ -2077,16 +2210,27 @@ namespace uba
 		return fileName.EndsWith(TC(".h"));
 	}
 
-	bool Session::PrepareProcess(ProcessStartInfoHolder& startInfo, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir)
+	bool Session::PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir)
 	{
+		ProcessStartInfoHolder& startInfo = process.m_startInfo;
 		if (StartsWith(startInfo.application, TC("ubacopy")))
 			return true;
-		if (IsAbsolutePath(startInfo.application))
-			return true;
-		if (!SearchPathForFile(m_logger, outRealApplication.Clear(), startInfo.application, startInfo.workingDir))
-			return false;
-		startInfo.applicationStr = outRealApplication.data;
-		startInfo.application = startInfo.applicationStr.c_str();
+
+		if (!IsAbsolutePath(startInfo.application))
+		{
+			if (!SearchPathForFile(m_logger, outRealApplication.Clear(), startInfo.application, startInfo.workingDir))
+				return false;
+			startInfo.applicationStr = outRealApplication.data;
+			startInfo.application = startInfo.applicationStr.c_str();
+		}
+
+		if (!isChild && !m_runningRemote && m_readObjFilesCompressed)
+		{
+			auto crawlerType = startInfo.rules->GetDependencyCrawlerType();
+			if (crawlerType == DependencyCrawlerType_MsvcLinker || crawlerType == DependencyCrawlerType_ClangLinker)
+				RunDependencyCrawler(process);
+		}
+
 		return true;
 	}
 
@@ -2236,57 +2380,19 @@ namespace uba
 		const StringBufferBase& fileName = msg.fileName;
 		const StringKey& fileNameKey = msg.fileNameKey;
 
+		if ((msg.access & ~FileAccess_Read) == 0)
+		{
+			TrackWorkScope tws(*m_workManager, AsView(TC("CreateFile")), ColorWork);
+			tws.AddHint(msg.fileName);
+			return CreateFileForRead(out, tws, fileName, fileNameKey, msg.process, *msg.process.m_startInfo.rules);
+		}
+
 		auto tableSizeGuard = MakeGuard([&]()
 			{
 				out.mappedFileTableSize = GetFileMappingSize();
 				out.directoryTableSize = GetDirectoryTableSize();
 			});
 
-		if ((msg.access & ~FileAccess_Read) == 0)
-		{
-			if (!IsWindows)
-			{
-				out.fileName.Append(fileName);
-				return true;
-			}
-		
-			if (fileName.EndsWith(TC(".dll")) || fileName.EndsWith(TC(".exe")))
-			{
-				UBA_ASSERTF(IsAbsolutePath(fileName.data), TC("Got bad filename from process %s"), fileName.data);
-				AddFileMapping(fileNameKey, fileName.data, TC("#"));
-				out.fileName.Append(TC("#"));
-				return true;
-			}
-			
-			if (m_allowMemoryMaps)
-			{
-				if (u64 alignment = GetMemoryMapAlignment(fileName))
-				{
-					MemoryMap map;
-					if (CreateMemoryMapFromFile(map, fileNameKey, fileName.data, false, alignment, TC("CreateFile")))
-					{
-						out.size = map.size;
-						out.fileName.Append(map.name);
-					}
-					else
-					{
-						out.fileName.Append(fileName);
-					}
-					return true;
-				}
-			}
-
-			if (!IsRarelyRead(msg.process, fileName))
-			{
-				AddFileMapping(fileNameKey, fileName.data, TC("#"));
-				out.fileName.Append(TC("#"));
-				return true;
-			}
-
-			out.fileName.Append(fileName);
-			return true;
-		}
-		
 		// if ((message.Access & FileAccess.Write) != 0)
 		m_storage.ReportFileWrite(fileNameKey, fileName.data);
 
@@ -2318,6 +2424,61 @@ namespace uba
 
 		insres.first->second.name = fileName.data;
 		insres.first->second.nameKey = fileNameKey;
+		return true;
+	}
+
+	bool Session::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules)
+	{
+		auto tableSizeGuard = MakeGuard([&]()
+			{
+				out.mappedFileTableSize = GetFileMappingSize();
+				out.directoryTableSize = GetDirectoryTableSize();
+			});
+
+		if (!IsWindows)
+		{
+			out.fileName.Append(fileName);
+			return true;
+		}
+		
+		if (fileName.EndsWith(TC(".dll")) || fileName.EndsWith(TC(".exe")))
+		{
+			UBA_ASSERTF(IsAbsolutePath(fileName.data), TC("Got bad filename from process (%s)"), fileName.data);
+			AddFileMapping(fileNameKey, fileName.data, TC("#"));
+			out.fileName.Append(TC("#"));
+			return true;
+		}
+			
+		if (m_allowMemoryMaps)
+		{
+			u64 alignment = GetMemoryMapAlignment(fileName);
+			bool canBeCompressed = m_readObjFilesCompressed && g_globalRules.FileCanBeCompressed(fileName);
+			bool useMemoryMap = alignment != 0 || canBeCompressed;
+			if (useMemoryMap)
+			{
+				MemoryMap map;
+				bool canBeFreed = canBeCompressed;
+				if (CreateMemoryMapFromFile(map, fileNameKey, fileName.data, false, alignment, TC("CreateFile"), &process, canBeFreed))
+				{
+					out.size = map.size;
+					out.fileName.Append(map.name);
+				}
+				else
+				{
+					out.fileName.Append(fileName);
+				}
+				return true;
+			}
+		}
+
+		if (!IsRarelyRead(process, fileName))
+		{
+			AddFileMapping(fileNameKey, fileName.data, TC("#"));
+			out.fileName.Append(TC("#"));
+			return true;
+		}
+
+		out.fileName.Append(fileName);
 		return true;
 	}
 
@@ -2826,9 +2987,12 @@ namespace uba
 				Storage::GetMappingString(name, file.mappingHandle, 0);
 				SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 				auto insres = m_fileMappingTableLookup.try_emplace(file.key);
+				UBA_ASSERT(insres.second);
 				FileMappingEntry& entry = insres.first->second;
 				lookupLock.Leave();
 				SCOPED_FUTEX(entry.lock, entryCs);
+				UBA_ASSERT(file.mappingHandle.IsValid());
+				UBA_ASSERT(!entry.mapping.IsValid());
 				entry.handled = true;
 				entry.mapping = file.mappingHandle;
 				entry.mappingOffset = 0;
@@ -2836,7 +3000,14 @@ namespace uba
 				entry.lastWriteTime = file.lastWriteTime;
 				entry.isDir = false;
 				entry.success = true;
-				entry.owned = true;
+				entry.canBeFreed = true;
+				entry.usedCount = 0;
+				entry.usedCountBeforeFree = g_globalRules.GetUsedCountBeforeFree(file.name);
+
+				#if UBA_DEBUG_TRACK_MAPPING
+				entry.name = file.name;
+				m_debugLogger->Info(TC("Mapping kept 0x%llx (%s) from detoured process (UsedCountBeforeFree: %u)\n"), u64(entry.mapping.mh), entry.name.c_str(), u32(entry.usedCountBeforeFree));
+				#endif
 
 				SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
 				BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
@@ -2969,6 +3140,25 @@ namespace uba
 		return true;
 	}
 
+	bool Session::CheckRemapping(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer)
+	{
+		StringBuffer<> fileName;
+		reader.ReadString(fileName);
+		StringKey fileNameKey = reader.ReadStringKey();
+		UBA_ASSERT(fileNameKey != StringKeyZero);
+
+		#if UBA_DEBUG_TRACK_MAPPING
+		//m_debugLogger->Info(TC("Mapping check (%s)\n"), fileName.data);
+		#endif
+
+		MemoryMap out;
+		u64 alignment = GetMemoryMapAlignment(fileName);
+		if (!CreateMemoryMapFromFile(out, fileNameKey, fileName.data, false, alignment, TC("Remap"), &process, true))
+			return m_logger.Error(TC("Failed to remap %s"), fileName.data);
+		writer.WriteU32(GetFileMappingSize());
+		return true;
+	}
+
 	void Session::FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size)
 	{
 	}
@@ -3062,6 +3252,11 @@ namespace uba
 		StringBuffer<> mappingName;
 		Storage::GetMappingString(mappingName, virtualFile.mappingHandle, sourceOffset);
 		entry.success = true;
+
+		#if UBA_DEBUG_TRACK_MAPPING
+		entry.name = filePath.data;
+		m_debugLogger->Info(TC("Mapping created 0x%llx (%s) from virtual file\n"), u64(entry.mapping.mh), entry.name.c_str());
+		#endif
 
 		SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
 		BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
@@ -3660,6 +3855,65 @@ namespace uba
 
 	void Session::TraceSessionUpdate()
 	{
+	}
+
+	void Session::RunDependencyCrawler(ProcessImpl& process)
+	{
+		auto& startInfo = process.GetStartInfo();
+
+		auto crawlerType = startInfo.rules->GetDependencyCrawlerType();
+		if (crawlerType == DependencyCrawlerType_None)
+			return;
+
+		const tchar* at = TStrchr(startInfo.arguments, '@');
+		if (!at)
+			return;
+
+		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules](const StringView& fileName, const DependencyCrawler::AccessFileFunc& func)
+			{
+				CreateFileResponse out;
+				{
+					TrackWorkScope tws(*m_workManager, AsView(TC("CrawlFile")), ColorWork);
+					tws.AddHint(fileName);
+
+					if (!CreateFileForRead(out, tws, fileName, ToStringKey(fileName), *static_cast<ProcessImpl*>(ph.m_process), *rules))
+						return false;
+				}
+
+				if (!func)
+					return true;
+
+				if (out.fileName[0] == '^')
+				{
+					MappedView view = m_fileMappingBuffer.MapView(out.fileName, out.size, fileName.data);
+					if (view.memory)
+					{
+						bool res = func(view.memory, out.size);
+						m_fileMappingBuffer.UnmapView(view, fileName.data);
+						return res;
+					}
+					return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
+				}
+
+				if (out.fileName.Equals(TC("$d")))
+				{
+					// This can happen on apple targets.. crawler finds some includes that are not proper includes
+					return m_logger.Warning(TC("Trying to open directory %s as file"), fileName.data);
+				}
+
+				if (out.fileName.Equals(TC("#")))
+					out.fileName.Clear().Append(fileName);
+
+				FileAccessor fa(m_logger, out.fileName.data);
+				if (fa.OpenMemoryRead(0, false))
+					return func(fa.GetData(), fa.GetSize());
+				else
+					return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
+			};
+
+		auto DevirtualizePathFunc = [this, rootsHandle = startInfo.rootsHandle](StringBufferBase& inOut) { return DevirtualizePath(inOut, rootsHandle); };
+
+		m_dependencyCrawler.Add(at + 1, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, crawlerType, startInfo.rules->index);
 	}
 
 	void GenerateNameForProcess(StringBufferBase& out, const tchar* arguments, u32 counterSuffix)

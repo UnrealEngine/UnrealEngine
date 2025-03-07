@@ -10,6 +10,7 @@ namespace uba
 	{
 	public:
 		bool FileCanBeCompressed(const StringView& fileName);
+		u8 GetUsedCountBeforeFree(const StringView& fileName);
 	};
 
 	extern GlobalRules g_globalRules;
@@ -20,6 +21,8 @@ namespace uba
 		DependencyCrawlerType_None,
 		DependencyCrawlerType_ClangCompiler,
 		DependencyCrawlerType_MsvcCompiler,
+		DependencyCrawlerType_ClangLinker,
+		DependencyCrawlerType_MsvcLinker,
 	};
 
 

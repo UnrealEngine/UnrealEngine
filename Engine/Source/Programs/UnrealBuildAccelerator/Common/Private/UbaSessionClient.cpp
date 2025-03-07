@@ -44,7 +44,6 @@ namespace uba
 	,	m_waitToSendEvent(false)
 	,	m_loop(true)
 	,	m_allowSpawn(true)
-	,	m_dependencyCrawler(m_logger, m_client)
 	{
 		m_maxProcessCount = info.maxProcessCount;
 		m_dedicated = info.dedicated;
@@ -313,8 +312,9 @@ namespace uba
 		return WriteBinFile(out, destFile, newKey, keyStr, fileAttributes);
 	}
 
-	bool SessionClient::PrepareProcess(ProcessStartInfoHolder& startInfo, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir)
+	bool SessionClient::PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir)
 	{
+		ProcessStartInfoHolder& startInfo = process.m_startInfo;
 		outRealWorkingDir = m_processWorkingDir.data;
 		if (StartsWith(startInfo.application, TC("ubacopy")))
 			return true;
@@ -515,26 +515,16 @@ namespace uba
 			if (!SendRootsHandle(rootsHandle))
 				return false;
 
-		if (!process.m_parentProcess)
+		if (!process.m_parentProcess && m_useDependencyCrawler)
 			RunDependencyCrawler(process);
 
 		return true;
 	}
 
-	bool SessionClient::CreateFile(CreateFileResponse& out, const CreateFileMessage& msg)
-	{
-		if ((msg.access & FileAccess_Write) != 0)
-			return Session::CreateFile(out, msg);
-
-		TrackWorkScope tws(m_client, AsView(TC("CreateFile")), ColorWork);
-		tws.AddHint(msg.fileName);
-		return CreateFileForRead(out, tws, msg.fileName, msg.fileNameKey, msg.process.m_id, *msg.process.m_startInfo.rules);
-	}
-
-	bool SessionClient::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, u32 processId, const ApplicationRules& rules)
+	bool SessionClient::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules)
 	{
 		CasKey casKey;
-		if (!GetCasKeyForFile(casKey, processId, fileName, fileNameKey))
+		if (!GetCasKeyForFile(casKey, process.GetId(), fileName, fileNameKey))
 			return false;
 
 		// Not finding a file is a valid path. Some applications try with a path and if fails try another path
@@ -635,7 +625,7 @@ namespace uba
 						retryEntryGuard.Execute();
 
 					MemoryMap map;
-					if (!CreateMemoryMapFromFile(map, fileNameKey, newName.data, IsCompressed(newCasKey), memoryMapAlignment, fileName.data))
+					if (!CreateMemoryMapFromFile(map, fileNameKey, newName.data, IsCompressed(newCasKey), memoryMapAlignment, fileName.data, nullptr, false))
 					{
 						if (!shouldRetry)
 							return false;
@@ -2103,67 +2093,6 @@ namespace uba
 			++logLineCount;
 		}
 		return logLineCount;
-	}
-
-	void SessionClient::RunDependencyCrawler(ProcessImpl& process)
-	{
-		if (!m_useDependencyCrawler)
-			return;
-
-		auto& startInfo = process.GetStartInfo();
-
-		auto crawlerType = startInfo.rules->GetDependencyCrawlerType();
-		if (crawlerType == DependencyCrawlerType_None)
-			return;
-
-		const tchar* at = TStrchr(startInfo.arguments, '@');
-		if (!at)
-			return;
-
-		auto CreateFileFunc = [this, processId = process.GetId(), rules = startInfo.rules](const StringView& fileName, const DependencyCrawler::AccessFileFunc& func)
-			{
-				CreateFileResponse out;
-				{
-					TrackWorkScope tws(m_client, AsView(TC("CrawlFile")), ColorWork);
-					tws.AddHint(fileName);
-
-					if (!CreateFileForRead(out, tws, fileName, ToStringKey(fileName), processId, *rules))
-						return false;
-				}
-
-				if (out.fileName[0] == '^')
-				{
-					MappedView view = m_fileMappingBuffer.MapView(out.fileName, out.size, fileName.data);
-					if (view.memory)
-					{
-						bool res = func(view.memory, out.size);
-						m_fileMappingBuffer.UnmapView(view, fileName.data);
-						return res;
-					}
-					else
-						return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
-				}
-				else if (out.fileName.Equals(TC("$d")))
-				{
-					// This can happen on apple targets.. crawler finds some includes that are not proper includes
-					return m_logger.Warning(TC("Trying to open directory %s as file"), fileName.data);
-				}
-				else
-				{
-					FileAccessor fa(m_logger, out.fileName.data);
-					if (fa.OpenMemoryRead(0, false))
-						return func(fa.GetData(), fa.GetSize());
-					else
-						return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
-				}
-			};
-
-		auto DevirtualizePathFunc = [this, rootsHandle = startInfo.rootsHandle](StringBufferBase& inOut)
-			{
-				return DevirtualizePath(inOut, rootsHandle);
-			};
-
-		m_dependencyCrawler.Add(at + 1, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, crawlerType, startInfo.rules->index);
 	}
 
 	bool SessionClient::ParseDirectoryTable()

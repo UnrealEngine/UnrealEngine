@@ -33,7 +33,7 @@
 extern char **environ;
 #endif
 
-#define UBA_DEBUG_TRACK_PROCESS UBA_DEBUG_LOGGER
+#define UBA_DEBUG_TRACK_PROCESS 0 // UBA_DEBUG_LOGGER
 
 #if !PLATFORM_WINDOWS
 #define EXCEPTION_ACCESS_VIOLATION 128 + SIGSEGV
@@ -222,8 +222,11 @@ namespace uba
 		StringBuffer<> realApplication(m_startInfo.application);
 		const tchar* realWorkingDir = m_startInfo.workingDir;
 
-		if (!m_session.PrepareProcess(m_startInfo, m_parentProcess != nullptr, realApplication, realWorkingDir))
+		if (!m_session.PrepareProcess(*this, m_parentProcess != nullptr, realApplication, realWorkingDir))
+		{
+			m_exitCode = 44324;
 			return false;
+		}
 
 		m_realApplication = realApplication.data;
 		m_realWorkingDir = realWorkingDir;
@@ -1333,6 +1336,12 @@ namespace uba
 	bool ProcessImpl::HandleResolveCallstack(BinaryReader& reader, BinaryWriter& writer)
 	{
 		m_session.GetSymbols(m_startInfo.application, m_isArmBinary, reader, writer);
+		return true;
+	}
+
+	bool ProcessImpl::HandleCheckRemapping(BinaryReader& reader, BinaryWriter& writer)
+	{
+		m_session.CheckRemapping(*this, reader, writer);
 		return true;
 	}
 

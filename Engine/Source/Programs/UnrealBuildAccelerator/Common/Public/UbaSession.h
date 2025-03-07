@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaBottleneck.h"
+#include "UbaDependencyCrawler.h"
 #include "UbaFile.h"
 #include "UbaDirectoryTable.h"
 #include "UbaFileMapping.h"
@@ -13,6 +14,8 @@
 #include "UbaStats.h"
 #include "UbaTrace.h"
 #include "UbaThread.h"
+
+#define UBA_DEBUG_TRACK_MAPPING 0 // UBA_DEBUG_LOGGER
 
 namespace uba
 {
@@ -120,7 +123,7 @@ namespace uba
 		struct BinaryModule { TString name; TString path; u32 fileAttributes = 0; bool isSystem = false; };
 		bool GetBinaryModules(Vector<BinaryModule>& out, const tchar* application);
 		void Free(Vector<BinaryModule>& v);
-		bool IsRarelyRead(ProcessImpl& process, const StringBufferBase& fileName) const;
+		bool IsRarelyRead(ProcessImpl& process, const StringView& fileName) const;
 		bool IsRarelyReadAfterWritten(ProcessImpl& process, const StringView& fileName) const;
 		bool IsKnownSystemFile(const tchar* applicationName);
 		bool ShouldWriteToDisk(const StringView& fileName);
@@ -128,13 +131,14 @@ namespace uba
 		u32 AddFileMapping(StringKey fileNameKey, const tchar* fileName, const tchar* newFileName, u64 fileSize = InvalidValue);
 		
 		struct MemoryMap { StringBuffer<128> name; u64 size = 0; };
-		bool CreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressed, u64 alignment, const tchar* hint);
+		struct FileMappingEntry;
+		bool CreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressedCas, u64 alignment, const tchar* hint, ProcessImpl* requestingProcess, bool canBeFreed);
 		bool CreateMemoryMapFromView(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, u64 alignment);
 
 		bool RegisterCreateFileForWrite(StringKey fileNameKey, const StringView& fileName, bool registerRealFile, u64 fileSize = 0, u64 lastWriteTime = 0, bool invalidateStorage = true);
 		u32 RegisterDeleteFile(StringKey fileNameKey, const StringView& fileName);
 
-		virtual bool PrepareProcess(ProcessStartInfoHolder& startInfo, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir);
+		virtual bool PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir);
 		virtual void* GetProcessEnvironmentVariables();
 		virtual void PrintSessionStats(Logger& logger);
 
@@ -143,6 +147,7 @@ namespace uba
 		virtual bool ProcessThreadStart(ProcessImpl& process);
 		virtual bool GetInitResponse(InitResponse& out, const InitMessage& msg);
 		virtual bool CreateFile(CreateFileResponse& out, const CreateFileMessage& msg);
+		virtual bool CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules);
 		virtual bool CloseFile(CloseFileResponse& out, const CloseFileMessage& msg);
 		virtual bool DeleteFile(DeleteFileResponse& out, const DeleteFileMessage& msg);
 		virtual bool CopyFile(CopyFileResponse& out, const CopyFileMessage& msg);
@@ -160,6 +165,7 @@ namespace uba
 		virtual bool SHGetKnownFolderPath(Process& process, BinaryReader& reader, BinaryWriter& writer);
 		virtual bool HostRun(BinaryReader& reader, BinaryWriter& writer);
 		virtual bool GetSymbols(const tchar* application, bool isArm, BinaryReader& reader, BinaryWriter& writer);
+		virtual bool CheckRemapping(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer);
 		virtual void FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size);
 		virtual bool FlushWrittenFiles(ProcessImpl& process);
 		virtual bool UpdateEnvironment(ProcessImpl& process, const StringView& reason, bool resetStats);
@@ -190,6 +196,8 @@ namespace uba
 		void ThreadTraceLoop();
 		void TraceWrittenFile(u32 processId, const StringView& file, u64 size = 0);
 		virtual void TraceSessionUpdate();
+
+		void RunDependencyCrawler(ProcessImpl& process);
 
 		Storage& m_storage;
 		MutableLogger m_logger;
@@ -241,7 +249,25 @@ namespace uba
 		u8* m_fileMappingTableMem;
 		u32 m_fileMappingTableSize = 0;
 		Futex m_fileMappingTableLookupLock;
-		struct FileMappingEntry { Futex lock; FileMappingHandle mapping; u64 mappingOffset = 0; u64 size = 0; u64 lastWriteTime = 0; bool isDir = false; bool handled = false; bool success = false; bool owned = false; };
+		struct FileMappingEntry
+		{
+			Futex lock;
+			FileMappingHandle mapping;
+			u64 mappingOffset = 0;
+			u64 size = 0;
+			u64 lastWriteTime = 0;
+			u16 refCount = 0;
+			u8 usedCount = 0;
+			u8 usedCountBeforeFree = 0;
+			bool isDir = false;
+			bool handled = false;
+			bool success = false;
+			bool canBeFreed = false;
+
+			#if UBA_DEBUG_TRACK_MAPPING
+			TString name;
+			#endif
+		};
 		UnorderedMap<StringKey, FileMappingEntry> m_fileMappingTableLookup;
 
 		static constexpr u64 NameToHashMemSize = 48*1024*1024;
@@ -315,6 +341,8 @@ namespace uba
 		#endif
 
 		VolumeCache m_volumeCache;
+
+		DependencyCrawler m_dependencyCrawler;
 
 		friend class ProcessImpl;
 	};

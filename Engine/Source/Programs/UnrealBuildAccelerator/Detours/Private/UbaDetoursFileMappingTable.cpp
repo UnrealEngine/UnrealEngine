@@ -39,12 +39,17 @@ namespace uba
 			auto insres = m_lookup.try_emplace(g);
 			FileInfo& info = insres.first->second;
 			if (!insres.second)
+			{
+				if (info.name && info.name[0] == '^' && !mappedFileName.Equals(info.name)) // Mapped file has been re-mapped.
+				{
+					info.name = m_memoryBlock.Strdup(mappedFileName).data;
+					UBA_ASSERT(info.size == size);
+				}
 				continue;
+			}
 			info.fileNameKey = g;
 			info.name = m_memoryBlock.Strdup(mappedFileName).data;
-			//info.refCount = 0;
 			info.size = size;
-			//info.dwDesiredAccess = GENERIC_READ;
 		}
 		m_memPosition = tableSize;
 	}
@@ -66,7 +71,7 @@ namespace uba
 		sourceInfo.lastDesiredAccess = 0;
 	}
 
-	void Rpc_CreateFileW(const tchar* fileName, const StringKey& fileNameKey, u8 access, tchar* outNewName, u64 newNameCapacity, u64& outSize, u32& outCloseId, bool lock)
+	void Rpc_CreateFileW(const StringView& fileName, const StringKey& fileNameKey, u8 access, tchar* outNewName, u64 newNameCapacity, u64& outSize, u32& outCloseId, bool lock)
 	{
 		TimerScope ts(g_stats.createFile);
 		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
@@ -83,13 +88,27 @@ namespace uba
 		u32 mappedFileTableSize = reader.ReadU32();
 		u32 directoryTableSize = u32(reader.ReadU32());
 		pcs.Leave();
-		DEBUG_LOG_PIPE(L"CreateFile", L"%ls (%ls)", (access == 0 ? L"ATTRIB" : ((access & AccessFlag_Write) ? L"WRITE" : L"READ")), fileName);
+		DEBUG_LOG_PIPE(L"CreateFile", L"%ls (%ls)", (access == 0 ? L"ATTRIB" : ((access & AccessFlag_Write) ? L"WRITE" : L"READ")), fileName.data);
 
 		if (lock)
 			g_mappedFileTable.Parse(mappedFileTableSize);
 		else
 			g_mappedFileTable.ParseNoLock(mappedFileTableSize);
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+	}
+
+	void Rpc_CheckRemapping(const StringView& fileName, const StringKey& fileNameKey)
+	{
+		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		BinaryWriter writer;
+		writer.WriteByte(MessageType_CheckRemapping);
+		writer.WriteString(fileName);
+		writer.WriteStringKey(fileNameKey);
+		writer.Flush();
+		BinaryReader reader;
+		u32 mappedFileTableSize = reader.ReadU32();
+		pcs.Leave();
+		g_mappedFileTable.ParseNoLock(mappedFileTableSize);
 	}
 
 	u32 Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable)

@@ -329,7 +329,6 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 
 	bool keepInMemory = false;
 
-	const char* realFileName = fileName.data;
 	u64 size = InvalidValue;
 	u32 closeId = 0;
 	u32 desiredAccess = GetFileAccessFlags(flags);
@@ -378,6 +377,7 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 		}
 	}
 
+	const char* realFileName = fileName.data;
 
 	SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, _);
 	auto insres = g_mappedFileTable.m_lookup.try_emplace(fileNameKey);
@@ -391,7 +391,7 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 		if (!keepInMemory)
 		{
 			char newFileName[512];
-			Rpc_CreateFileW(realFileName, fileNameKey, u8(desiredAccess), newFileName, sizeof_array(newFileName), size, closeId, false);
+			Rpc_CreateFileW(fileName, fileNameKey, u8(desiredAccess), newFileName, sizeof_array(newFileName), size, closeId, false);
 			info.name = g_memoryBlock.Strdup(newFileName);
 			realFileName = info.name;
 		}
@@ -413,7 +413,7 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 			{
 				info.deleted = false;
 				char newFileName[1024];
-				Rpc_CreateFileW(realFileName, fileNameKey, u8(desiredAccess), newFileName, sizeof_array(newFileName), size, closeId, false);
+				Rpc_CreateFileW(fileName, fileNameKey, u8(desiredAccess), newFileName, sizeof_array(newFileName), size, closeId, false);
 				info.name = g_memoryBlock.Strdup(newFileName);
 				realFileName = info.name;
 			}
@@ -1555,7 +1555,7 @@ UBA_EXPORT int UBA_WRAPPER(rename)(const char* oldpath, const char* newpath)
 				{
 					char temp[1024];
 					u64 size;
-					Rpc_CreateFileW(fixedNewPath.data, newKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo.closeId, true);
+					Rpc_CreateFileW(fixedNewPath, newKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo.closeId, true);
 				}
 
 				bool wasTempFile = fixedNewPath.StartsWith(g_systemTemp.data);

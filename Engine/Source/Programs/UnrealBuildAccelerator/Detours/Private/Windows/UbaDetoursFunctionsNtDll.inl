@@ -541,7 +541,7 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 				u64 size;
 				StringBuffer<> fixedPath;
 				FixPath(fixedPath, newName.data);
-				Rpc_CreateFileW(fixedPath.data, newFileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo.closeId, true);
+				Rpc_CreateFileW(fixedPath, newFileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo.closeId, true);
 			}
 			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"File is set to be renamed on close (from %ls to %ls)", HandleToName(FileHandle), fo.newName.c_str());
 
@@ -897,9 +897,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	fileNameLower.MakeLower();
 	StringKey fileNameKey = ToStringKey(fileNameLower);
 
-	bool wasPreload = g_fileDecompressor.Wait(fileNameKey); // Wait for on-going preload if existing
-
-
 	if (createFileName)// && (keepInMemory || canDetour))
 	{
 		if (g_allowDirectoryCache)
@@ -958,7 +955,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 				bool isWriteAttributes = (DesiredAccess & FILE_WRITE_ATTRIBUTES) != 0;
 
-				if (allowEarlyOut && !useContent && !isWriteAttributes && !wasPreload && !CouldBeCompressedFile(fileName))
+				if (allowEarlyOut && !useContent && !isWriteAttributes && !CouldBeCompressedFile(fileName))
 				{
 					auto dh = new DetouredHandle(HandleType_File);
 					dh->fileObject = new FileObject();
@@ -1083,7 +1080,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		{
 			u8 access = GetFileAccessFlags(DesiredAccess, CreateDisposition);
 			wchar_t newFileName[512];
-			Rpc_CreateFileW(lpFileName, fileNameKey, access, newFileName, sizeof_array(newFileName), size, closeId, false);
+			Rpc_CreateFileW(fileName, fileNameKey, access, newFileName, sizeof_array(newFileName), size, closeId, false);
 			info.name = g_memoryBlock.Strdup(newFileName);
 			lpFileName = info.name;
 		}
@@ -1108,7 +1105,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				info.deleted = false;
 				wchar_t newFileName[1024];
 				u8 access = GetFileAccessFlags(DesiredAccess, CreateDisposition);
-				Rpc_CreateFileW(lpFileName, fileNameKey, access, newFileName, sizeof_array(newFileName), size, closeId, false);
+				Rpc_CreateFileW(fileName, fileNameKey, access, newFileName, sizeof_array(newFileName), size, closeId, false);
 				info.name = g_memoryBlock.Strdup(newFileName);
 				//info.size = size; // TODO: Should this be set?
 				lpFileName = info.name;
@@ -1124,6 +1121,11 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		}
 		else
 		{
+			if (!info.mappingChecked && info.name[0] == '^' && !g_runningRemote && CouldBeCompressedFile(fileName))
+			{
+				Rpc_CheckRemapping(fileName, fileNameKey);
+				info.mappingChecked = true;
+			}
 			lpFileName = info.name;
 		}
 	}
@@ -1330,15 +1332,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		tempFileName = fileName;
 	else
 		tempFileName = ToView(info.name);
-
-
-	if (g_fileDecompressor.IsDecompressed(fileNameKey, fileName, tempFileName, info))
-	{
-		*hFileHandle = CreateFileHandle();
-		TrackFileInput();
-		DEBUG_LOG_DETOURED(funcName, L"(DECOMPRESSED)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
-		return STATUS_SUCCESS;
-	}
 
 	StringBuffer<> temp;
 	temp.Append(L"\\??\\");
@@ -1554,7 +1547,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 					fileNameKey = ToStringKeyLower(fixedName);
 
 				u64 size;
-				Rpc_CreateFileW(fixedName.data, fileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo->closeId, true);
+				Rpc_CreateFileW(fixedName, fileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo->closeId, true);
 			}
 
 			if (!fo->newName.empty())
@@ -1611,11 +1604,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		//UBA_ASSERTF(fo->newName.empty(), L"Got close of file that was renamed but had no closeId. Old: %ls New: %ls", fi.originalName, fo->newName.c_str());
 	}
 
-	auto fiRefCount = InterlockedDecrement(&fi.refCount);
-
-	// TODO: Can't free here..... Might still be open with CreateFileMapping or MapViewOfFile
-	if (!fiRefCount && fo->wasUsed && fi.freeFileMapOnClose)
-		g_fileDecompressor.ReturnMemory(fi);
+	InterlockedDecrement(&fi.refCount);
 
 	DEBUG_LOG_DETOURED(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
 

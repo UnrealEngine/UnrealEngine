@@ -61,6 +61,7 @@ namespace uba
 		u32 refCount = 0;
 		u32 fileMapDesiredAccess = PAGE_READONLY;
 		u32 fileMapViewDesiredAccess = FILE_MAP_READ; // This is the parameter to MapViewOfFile
+		bool mappingChecked = false;
 		#endif
 	};
 
@@ -87,7 +88,8 @@ namespace uba
 
 	enum : u8 { AccessFlag_Read = 1, AccessFlag_Write = 2 };
 
-	void Rpc_CreateFileW(const tchar* fileName, const StringKey& fileNameKey, u8 accessFlags, tchar* outNewName, u64 newNameCapacity, u64& outSize, u32& outCloseId, bool lock);
+	void Rpc_CreateFileW(const StringView& fileName, const StringKey& fileNameKey, u8 accessFlags, tchar* outNewName, u64 newNameCapacity, u64& outSize, u32& outCloseId, bool lock);
+	void Rpc_CheckRemapping(const StringView& fileName, const StringKey& fileNameKey);
 	u32  Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable = true);
 	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, const FileMappingHandle& mappingHandle, u64 mappingWritten, bool success);
 	void Rpc_UpdateTables();

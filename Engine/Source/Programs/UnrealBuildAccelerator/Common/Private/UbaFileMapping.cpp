@@ -286,6 +286,9 @@ namespace uba
 
 	bool UnmapViewOfFile(Logger& logger, const void* lpBaseAddress, u64 bytesToUnmap, const tchar* hint)
 	{
+		if (!lpBaseAddress)
+			return true;
+
 		ExtendedTimerScope ts(KernelStats::GetCurrent().unmapViewOfFile);
 
 		#if UBA_DEBUG_FILE_MAPPING
@@ -314,16 +317,16 @@ namespace uba
 
 	bool CloseFileMapping(Logger& logger, FileMappingHandle h, const tchar* hint)
 	{
+		if (!h.IsValid())
+			return true;
+
 		#if UBA_DEBUG_FILE_MAPPING
-		if (h.IsValid())
-		{
-			SCOPED_FUTEX(g_fileMappingsLock, lock);
-			auto findIt = g_fileMappings.find(h.handle);
-			UBA_ASSERTF(findIt != g_fileMappings.end(), TC("Handle: %llu"), u64(h.handle));
-			UBA_ASSERTF(!findIt->second.viewCount.load(), TC("Closing file mapping with %llu open views (%s)"), findIt->second.viewCount.load(), findIt->second.hint.c_str());
-			//logger.Info(TC("FILEMAPPING CLOSE: %s %llu (%llu)"), findIt->second.hint.c_str(), u64(h.handle), g_fileMappings.size() - 1);
-			g_fileMappings.erase(findIt);
-		}
+		SCOPED_FUTEX(g_fileMappingsLock, lock);
+		auto findIt = g_fileMappings.find(h.handle);
+		UBA_ASSERTF(findIt != g_fileMappings.end(), TC("Handle: %llu"), u64(h.handle));
+		UBA_ASSERTF(!findIt->second.viewCount.load(), TC("Closing file mapping with %llu open views (%s)"), findIt->second.viewCount.load(), findIt->second.hint.c_str());
+		//logger.Info(TC("FILEMAPPING CLOSE: %s %llu (%llu)"), findIt->second.hint.c_str(), u64(h.handle), g_fileMappings.size() - 1);
+		g_fileMappings.erase(findIt);
 		#endif
 
 #if PLATFORM_WINDOWS
@@ -331,8 +334,6 @@ namespace uba
 			CloseHandle(h.fh);
 		return CloseHandle(h.mh);
 #else
-		if (h.shmFd == -1)
-			return true;
 		if (h.uid == ~u64(0))
 			return true;
 		if (close(h.shmFd) != 0)

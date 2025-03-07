@@ -160,6 +160,9 @@ namespace uba
 		ProcessStats m_processStats;
 		KernelStats m_kernelStats;
 
+		Futex m_usedFileMappingsLock;
+		UnorderedSet<StringKey> m_usedFileMappings;
+
 		Thread m_messageThread;
 
 		bool m_extractExports = false;

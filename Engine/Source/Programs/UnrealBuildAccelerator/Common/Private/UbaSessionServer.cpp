@@ -2058,9 +2058,9 @@ namespace uba
 		return str.Appendf(TC("%s"), findIt->second.GetStartInfo().GetDescription()).data;
 	}
 
-	bool SessionServer::PrepareProcess(ProcessStartInfoHolder& startInfo, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir)
+	bool SessionServer::PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir)
 	{
-		if (!Session::PrepareProcess(startInfo, isChild, outRealApplication, outRealWorkingDir))
+		if (!Session::PrepareProcess(process, isChild, outRealApplication, outRealWorkingDir))
 			return false;
 
 		if (!m_memTotal || !m_allowWaitOnMem || isChild)

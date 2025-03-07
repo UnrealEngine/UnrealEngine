@@ -45,7 +45,7 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #include "UbaDetoursPayload.h"
 #include "UbaApplicationRules.h"
 #include "UbaDetoursShared.h"
-#include "UbaDetoursFileDecompressor.h"
+#include "UbaDetoursUtilsWin.h"
 
 #include "Shlwapi.h"
 #include <detours/detours.h>
@@ -228,14 +228,11 @@ inline ListDirectoryHandle& asListDirectoryHandle(HANDLE h) { return *(((ListDir
 ReaderWriterLock& g_loadedModulesLock = *new ReaderWriterLock();
 UnorderedMap<HMODULE, TString>& g_loadedModules = *new UnorderedMap<HMODULE, TString>();
 u64 g_memoryFileIndexCounter = ~u64(0) - 1000000; // I really hope this will not collide with anything
+bool g_filesCouldBeCompressed;
 
-FileDecompressor& g_fileDecompressor = *new FileDecompressor(); // Leak for shutdown
 bool CouldBeCompressedFile(const StringView& fileName)
 {
-	if (g_runningRemote)
-		return g_rules->CanDependOnCompressedFiles() && g_globalRules.FileCanBeCompressed(fileName);
-	else
-		return g_fileDecompressor.CouldBeCompressedFile(fileName);
+	return g_filesCouldBeCompressed && g_globalRules.FileCanBeCompressed(fileName);
 }
 
 
@@ -457,6 +454,11 @@ UBA_NOINLINE void UbaAssert(const tchar* text, const char* file, u32 line, const
 	SuppressDetourScope _;
 	static CriticalSection cs;
 	ScopedCriticalSection s(cs);
+
+	#if UBA_DEBUG_LOG_ENABLED
+	FlushDebugLog();
+	#endif
+
 	static auto& sb = *new StringBuffer<16*1024>();
 	WriteAssertInfo(sb.Clear(), text, file, line, expr);
 	Rpc_ResolveCallstack(sb, 3, context);
@@ -1115,17 +1117,11 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	g_stats.attach.time += GetTime() - startTime;
 	g_stats.attach.count = 1;
 
-	if (payload.readObjFilesCompressed && g_rules->CanDependOnCompressedFiles())
-	{
-		bool preprocess = true;//g_rules->index == SpecialRulesIndex_LdExePlatform1;
-		g_fileDecompressor.Start(cmdLine, preprocess);
-	}
+	g_filesCouldBeCompressed = payload.readObjFilesCompressed && g_rules->CanDependOnCompressedFiles();
 }
 
 void Deinit(u64 startTime)
 {
-	g_fileDecompressor.Stop();
-
 	if (g_isRunningWine) // mt.exe etc fails if detaching is not done during shutdown
 	{
 		DetourTransactionBegin();

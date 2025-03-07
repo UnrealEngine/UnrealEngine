@@ -644,7 +644,7 @@ namespace uba
 		return false;
 	}
 
-	bool StorageImpl::DecompressMemoryToMemory(u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint)
+	bool StorageImpl::DecompressMemoryToMemory(const u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint)
 	{
 		UBA_ASSERTF(compressedData, TC("DecompressMemoryToMemory got readmem nullptr (%s)"), readHint);
 		UBA_ASSERTF(writeData, TC("DecompressMemoryToMemory got writemem nullptr (%s)"), writeHint);
@@ -658,7 +658,7 @@ namespace uba
 				Logger* logger;
 				const tchar* hint;
 				Atomic<u64> refCount;
-				u8* readPos = nullptr;
+				const u8* readPos = nullptr;
 				u8* writePos = nullptr;
 
 				Futex lock;
@@ -695,10 +695,10 @@ namespace uba
 								delete rec;
 							return;
 						}
-						u8* readPos = rec->readPos;
+						const u8* readPos = rec->readPos;
 						u8* writePos = rec->writePos;
-						u32 compressedBlockSize = ((u32*)readPos)[0];
-						u32 decompressedBlockSize = ((u32*)readPos)[1];
+						u32 compressedBlockSize = ((const u32*)readPos)[0];
+						u32 decompressedBlockSize = ((const u32*)readPos)[1];
 
 						if (decompressedBlockSize == 0 || decompressedBlockSize > rec->decompressedSize)
 						{
@@ -760,16 +760,16 @@ namespace uba
 		}
 		else
 		{
-			u8* readPos = compressedData;
+			const u8* readPos = compressedData;
 			u8* writePos = writeData;
 
 			u64 left = decompressedSize;
 			while (left)
 			{
-				u32 compressedBlockSize = ((u32*)readPos)[0];
+				u32 compressedBlockSize = ((const u32*)readPos)[0];
 				if (!compressedBlockSize)
 					break;
-				u32 decompressedBlockSize = ((u32*)readPos)[1];
+				u32 decompressedBlockSize = ((const u32*)readPos)[1];
 				if (decompressedBlockSize == 0 || decompressedBlockSize > left)
 					return m_logger.Error(TC("Decompressed block size %u is invalid. Decompressed file is %u (%s -> %s)"), decompressedBlockSize, decompressedSize, readHint, writeHint);
 				readPos += sizeof(u32) * 2;
@@ -2435,7 +2435,7 @@ namespace uba
 						}
 						else
 						{
-							if (!DecompressFileToMemory(CasKeyString(actualKey).str, readHandle, destinationMemory, decompressedSize, destination))
+							if (!DecompressFileToMemory(CasKeyString(actualKey).str, readHandle, destinationMemory, decompressedSize, destination, 0))
 								return false;
 						}
 						return true;
@@ -2675,6 +2675,7 @@ namespace uba
 		if (m_casLookup.empty())
 		{
 			logger.Info(TC("  Storage not loaded"));
+			logger.Info(TC(""));
 			return;
 		}
 		
@@ -2751,7 +2752,7 @@ namespace uba
 		return ToCasKey(hasher, storeCompressed);
 	}
 
-	bool StorageImpl::DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint)
+	bool StorageImpl::DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset)
 	{
 		if (m_workManager && decompressedSize > BufferSlotSize*4) // Arbitrary size threshold. We want to at least catch the pch here
 		{
@@ -2767,7 +2768,8 @@ namespace uba
 				return m_logger.Error(TC("Failed to map view of file mapping for %s (%s)"), fileName, LastErrorToText().data);
 			auto udg = MakeGuard([&]() { UnmapViewOfFile(m_logger, fileData, compressedSize, fileName); });
 			
-			if (!DecompressMemoryToMemory(fileData + 8, compressedSize, dest, decompressedSize, fileName, writeHint))
+			u8* readPos = fileData + 8 + fileStartOffset;
+			if (!DecompressMemoryToMemory(readPos, compressedSize, dest, decompressedSize, fileName, writeHint))
 				return false;
 		}
 		else

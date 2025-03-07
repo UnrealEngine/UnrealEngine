@@ -165,7 +165,7 @@ namespace uba
 	struct ScopeGuard
 	{
 		void Cancel() { m_called = true; }
-		auto Execute() { m_called = true; return m_lambda(); }
+		auto Execute() { bool called = m_called; m_called = true; if constexpr (!std::is_void_v<std::invoke_result_t<Lambda>>) return (called ? decltype(m_lambda()){} : m_lambda()); else if (!called) m_lambda(); }
 
 		ScopeGuard(Lambda lambda) : m_lambda(lambda) {}
 		ScopeGuard(ScopeGuard&& o) { m_lambda = std::move(o.m_lambda); o.m_called = true; }
