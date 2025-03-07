@@ -439,7 +439,7 @@ void ScreenProbeTemporalReprojectionCS(
 			UpsampleWeights *= NormalWeights;
 		}
 
-		const uint2 StochasticBilinearOffset = GetStochasticUpsampleBilinearOffset(RandomScalar, UpsampleWeights);
+		const uint2 StochasticBilinearOffset = GetStochasticBilinearOffset(RandomScalar, UpsampleWeights);
 
 		#if INTEGRATE_DOWNSAMPLE_FACTOR != 1
 		{

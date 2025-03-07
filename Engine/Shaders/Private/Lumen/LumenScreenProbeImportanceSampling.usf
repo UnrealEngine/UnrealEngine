@@ -383,7 +383,7 @@ void ScreenProbeComputeLightingProbabilityDensityFunctionCS(
 				
 				if (Coverage.bValid)
 				{
-					Lighting += SampleRadianceCacheInterpolated(Coverage, WorldPosition, WorldConeDirection, ConeHalfAngle) * Transparency;
+					Lighting += SampleRadianceCacheInterpolated(Coverage, WorldPosition, WorldConeDirection, ConeHalfAngle, /*RandomScalarForStochasticInterpolation*/ 0.5f).Radiance * Transparency;
 				}
 				else
 #endif

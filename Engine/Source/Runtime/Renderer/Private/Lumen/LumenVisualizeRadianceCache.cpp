@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	LumenVisualizeRadianceCache.cpp
-=============================================================================*/
-
 #include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "LumenRadianceCache.h"
@@ -11,11 +7,13 @@
 #include "LumenScreenProbeGather.h"
 #include "LumenTranslucencyVolumeLighting.h"
 
-int32 GLumenRadianceCacheVisualize = 0;
-FAutoConsoleVariableRef CVarLumenRadianceCacheVisualize(
+static TAutoConsoleVariable<int32> CVarLumenRadianceCacheVisualize(
 	TEXT("r.Lumen.RadianceCache.Visualize"),
-	GLumenRadianceCacheVisualize,
-	TEXT(""),
+	0,
+	TEXT("Whether to visualize radiance cache probes.\n")
+	TEXT("0 - Disabled\n")
+	TEXT("1 - Radiance\n")
+	TEXT("2 - Sky Visibility"),
 	ECVF_RenderThreadSafe
 );
 
@@ -27,7 +25,7 @@ FAutoConsoleVariableRef CVarLumenRadianceCacheVisualizeTranslucencyVolume(
 	ECVF_RenderThreadSafe
 );
 
-float GLumenRadianceCacheVisualizeRadiusScale = .05f;
+float GLumenRadianceCacheVisualizeRadiusScale = 0.05f;
 FAutoConsoleVariableRef CVarLumenRadianceCacheVisualizeRadiusScale(
 	TEXT("r.Lumen.RadianceCache.VisualizeRadiusScale"),
 	GLumenRadianceCacheVisualizeRadiusScale,
@@ -43,16 +41,9 @@ FAutoConsoleVariableRef CVarLumenRadianceCacheVisualizeClipmapIndex(
 	ECVF_RenderThreadSafe
 );
 
-int32 GLumenRadianceCacheVisualizeProbeRadius = 0;
-FAutoConsoleVariableRef CVarLumenRadianceCacheVisualizeProbeRadius(
-	TEXT("r.Lumen.RadianceCache.VisualizeProbeRadius"),
-	GLumenRadianceCacheVisualizeProbeRadius,
-	TEXT("Whether to visualize radiance cache probe radius"),
-	ECVF_RenderThreadSafe
-);
-
 BEGIN_SHADER_PARAMETER_STRUCT(FVisualizeRadianceCacheCommonParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionStruct)
 	SHADER_PARAMETER(FVector4f, ClipmapCornerTWSAndCellSizeForVisualization)
 	SHADER_PARAMETER(float, VisualizeProbeRadiusScale)
 	SHADER_PARAMETER(uint32, ProbeClipmapIndex)
@@ -89,11 +80,29 @@ class FVisualizeRadianceCachePS : public FGlobalShader
 
 public:
 
-	class FVisualizeIrradiance : SHADER_PERMUTATION_BOOL("VISUALIZE_IRRADIANCE");
-	using FPermutationDomain = TShaderPermutationDomain<FVisualizeIrradiance>;
+	class FVisualizeMode : SHADER_PERMUTATION_RANGE_INT("VISUALIZE_MODE", 1, 2);
+	class FRadianceCacheIrradiance : SHADER_PERMUTATION_BOOL("RADIANCE_CACHE_IRRADIANCE");
+	class FRadianceCacheSkyVisibility : SHADER_PERMUTATION_BOOL("RADIANCE_CACHE_SKY_VISIBILITY");
+	using FPermutationDomain = TShaderPermutationDomain<FVisualizeMode, FRadianceCacheIrradiance, FRadianceCacheSkyVisibility>;
 	
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FVisualizeMode>() != 1)
+		{
+			PermutationVector.Set<FRadianceCacheIrradiance>(false);
+		}
+
+		return PermutationVector;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 };
@@ -138,7 +147,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRadianceCacheVisualization(FRDGBu
 		&& View.ViewState
 		&& bAnyLumenActive
 		&& (LumenScreenProbeGather::UseRadianceCache() || (GLumenVisualizeTranslucencyVolumeRadianceCache && CVarLumenTranslucencyVolume.GetValueOnRenderThread()))
-		&& GLumenRadianceCacheVisualize != 0)
+		&& CVarLumenRadianceCacheVisualize.GetValueOnRenderThread() != 0)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "VisualizeLumenRadianceCache");
 
@@ -164,6 +173,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRadianceCacheVisualization(FRDGBu
 			VisualizeCommonParameters.VisualizeProbeRadiusScale = GLumenRadianceCacheVisualizeRadiusScale;
 			VisualizeCommonParameters.ProbeClipmapIndex = ClipmapIndex;
 			VisualizeCommonParameters.ClipmapCornerTWSAndCellSizeForVisualization = FVector4f(Clipmap.CornerTranslatedWorldSpace, Clipmap.CellSize);
+			VisualizeCommonParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
 
 			FVisualizeRadianceCacheParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeRadianceCacheParameters>();
 			PassParameters->VS.VisualizeCommonParameters = VisualizeCommonParameters;
@@ -179,18 +189,24 @@ void FDeferredShadingSceneRenderer::RenderLumenRadianceCacheVisualization(FRDGBu
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColor, ERenderTargetLoadAction::ELoad);
 
 			const int32 NumInstancesPerClipmap = RadianceCacheInputs.RadianceProbeClipmapResolution * RadianceCacheInputs.RadianceProbeClipmapResolution * RadianceCacheInputs.RadianceProbeClipmapResolution;
-			const bool bCalculateIrradiance = RadianceCacheInputs.CalculateIrradiance != 0;
+
+			const bool bIrradiance = RadianceCacheInputs.CalculateIrradiance != 0;
+			const bool bSkyVisibility = RadianceCacheInputs.UseSkyVisibility != 0;
+			const int32 VisualizationMode = FMath::Clamp(CVarLumenRadianceCacheVisualize.GetValueOnRenderThread(), 1, 2);
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("Visualize Radiance Cache Clipmap:%d", ClipmapIndex),
 				PassParameters,
 				ERDGPassFlags::Raster,
-				[PassParameters, &View, NumInstancesPerClipmap, bCalculateIrradiance](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				[PassParameters, &View, NumInstancesPerClipmap, VisualizationMode, bIrradiance, bSkyVisibility](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					TShaderMapRef<FVisualizeRadianceCacheVS> VertexShader(View.ShaderMap);
 
 					FVisualizeRadianceCachePS::FPermutationDomain PermutationVector;
-					PermutationVector.Set<FVisualizeRadianceCachePS::FVisualizeIrradiance>(bCalculateIrradiance);
+					PermutationVector.Set<FVisualizeRadianceCachePS::FVisualizeMode>(VisualizationMode);
+					PermutationVector.Set<FVisualizeRadianceCachePS::FRadianceCacheIrradiance>(bIrradiance);
+					PermutationVector.Set<FVisualizeRadianceCachePS::FRadianceCacheSkyVisibility>(bSkyVisibility);
+					PermutationVector = FVisualizeRadianceCachePS::RemapPermutation(PermutationVector);
 					auto PixelShader = View.ShaderMap->GetShader<FVisualizeRadianceCachePS>(PermutationVector);
 
 					RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);

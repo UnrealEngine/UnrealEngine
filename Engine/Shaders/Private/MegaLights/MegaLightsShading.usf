@@ -245,7 +245,7 @@ void ShadeLightSamplesCS(
 				}
 
 				const float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
-				const uint2 StochasticBilinearOffset = GetStochasticUpsampleBilinearOffset(RandomScalar, DownsampledScreenWeights);
+				const uint2 StochasticBilinearOffset = GetStochasticBilinearOffset(RandomScalar, DownsampledScreenWeights);
 #endif
 
 				if (DebugContext.bIsActive)

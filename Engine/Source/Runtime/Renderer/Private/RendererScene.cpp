@@ -917,7 +917,9 @@ uint64 FRadianceCacheState::GetGPUSizeBytes(bool bLogSizes) const
 	return
 		GetRenderTargetGPUSizeBytes(RadianceProbeIndirectionTexture, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(RadianceProbeAtlasTexture, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(SkyVisibilityProbeAtlasTexture, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(FinalRadianceAtlas, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(FinalSkyVisibilityAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(FinalIrradianceAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(ProbeOcclusionAtlas, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(DepthProbeAtlasTexture, bLogSizes) +

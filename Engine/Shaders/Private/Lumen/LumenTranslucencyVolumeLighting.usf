@@ -173,7 +173,7 @@ void TranslucencyVolumeTraceVoxelsCS(
 #elif PROBE_SOURCE_MODE == PROBE_SOURCE_MODE_RADIANCE_CACHE
 			if (Coverage.bValid)
 			{
-				SampleRadianceCacheAndApply(Coverage, WorldPosition, WorldConeDirection, ConeHalfAngle, TraceResult.Lighting, TraceResult.Transparency);
+				SampleRadianceCacheAndApply(Coverage, WorldPosition, WorldConeDirection, ConeHalfAngle, /*RandomScalarForStochasticIterpolation*/ 0.5f, TraceResult.Lighting, TraceResult.Transparency);
 			}
 			else
 #endif

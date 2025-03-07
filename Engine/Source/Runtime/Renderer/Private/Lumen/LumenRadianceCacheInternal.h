@@ -19,7 +19,9 @@ namespace LumenRadianceCache
 		FRDGTextureRef FinalIrradianceAtlas;
 		FRDGTextureRef ProbeOcclusionAtlas;
 		FRDGTextureRef FinalRadianceAtlas;
+		FRDGTextureRef FinalSkyVisibilityAtlas;
 		FRDGTextureRef RadianceProbeAtlasTextureSource;
+		FRDGTextureRef SkyVisibilityProbeAtlasTextureSource;
 		bool bPersistentCache;
 	};
 

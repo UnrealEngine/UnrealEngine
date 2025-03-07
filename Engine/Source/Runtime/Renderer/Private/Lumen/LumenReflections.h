@@ -116,6 +116,9 @@ namespace LumenReflections
 	bool UseScreenTraces(const FViewInfo& View);
 	bool UseDistantScreenTraces(const FViewInfo& View);
 	float GetDistantScreenTraceStepOffsetBias();
+	bool UseRadianceCache();
+	bool UseRadianceCacheSkyVisibility();
+	bool UseRadianceCacheStochasticInterpolation();
 
 	float GetSampleSceneColorDepthTreshold();
 	float GetSampleSceneColorNormalTreshold();

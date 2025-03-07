@@ -14,6 +14,7 @@
 #include "LumenFrontLayerTranslucency.h"
 #include "RayTracedTranslucency.h"
 #include "FirstPersonSceneExtension.h"
+#include "LumenScreenProbeGather.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;
 
@@ -39,19 +40,52 @@ FAutoConsoleVariableRef GVarLumenReflectionTraceMeshSDFs(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-int32 GLumenReflectionsUseRadianceCache = 0;
-FAutoConsoleVariableRef CVarLumenReflectionsUseRadianceCache(
+static TAutoConsoleVariable<int32> CVarLumenReflectionsRadianceCache(
 	TEXT("r.Lumen.Reflections.RadianceCache"),
-	GLumenReflectionsUseRadianceCache,
+	0,
 	TEXT("Whether to reuse Lumen's ScreenProbeGather Radiance Cache, when it is available.  When enabled, reflection rays from rough surfaces are shortened and distant lighting comes from interpolating from the Radiance Cache, speeding up traces."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-float GLumenReflectionRadianceCacheAngleThresholdScale = 1.0f;
-FAutoConsoleVariableRef CVarLumenReflectionRadianceCacheAngleThresholdScale(
-	TEXT("r.Lumen.Reflections.RadianceCache.AngleThresholdScale"),
-	GLumenReflectionRadianceCacheAngleThresholdScale,
-	TEXT("Controls when the Radiance Cache is used for distant lighting.  A value of 1 means only use the Radiance Cache when appropriate for the reflection cone, lower values are more aggressive."),
+static TAutoConsoleVariable<int32> CVarLumenReflectionsRadianceCacheStochasticInterapolation(
+	TEXT("r.Lumen.Reflections.RadianceCache.StochasticInterpolation"),
+	1,
+	TEXT("Whether to use stochastic probe interpolation for reflection ray radiance cache lookups."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenReflectionsRadianceCacheMinRoughness(
+	TEXT("r.Lumen.Reflections.RadianceCache.MinRoughness"),
+	0.2f,
+	TEXT("Min roughness where radiance cache should be used at all."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenReflectionsRadianceCacheMaxRoughness(
+	TEXT("r.Lumen.Reflections.RadianceCache.MaxRoughness"),
+	0.35f,
+	TEXT("Roughness value where reflections rays are shortened to minimum (radiance cache probe footprint radius)."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenReflectionsRadianceCacheMinTraceDistance(
+	TEXT("r.Lumen.Reflections.RadianceCache.MinTraceDistance"),
+	1000.0f,
+	TEXT("Min reflection trace distance before the Radiance Cache probe lookup. This will be used at r.Lumen.Reflections.RadianceCache.MaxRoughness treshold."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenReflectionsRadianceCacheMaxTraceDistance(
+	TEXT("r.Lumen.Reflections.RadianceCache.MaxTraceDistance"),
+	5000.0f,
+	TEXT("Max reflection trace distance before the Radiance Cache probe lookup. This will be used at r.Lumen.Reflections.RadianceCache.MinRoughness treshold."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenReflectionsRadianceCacheRoughnessFadeLength(
+	TEXT("r.Lumen.Reflections.RadianceCache.RoughnessFadeLength"),
+	0.05f,
+	TEXT("Roughness range for fading between radiance cache roughness tresholds."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -322,6 +356,21 @@ namespace LumenReflections
 	}
 };
 
+bool LumenReflections::UseRadianceCache()
+{
+	return CVarLumenReflectionsRadianceCache.GetValueOnRenderThread() != 0 && LumenScreenProbeGather::UseRadianceCache();
+}
+
+bool LumenReflections::UseRadianceCacheSkyVisibility()
+{
+	return UseRadianceCache() && LumenScreenProbeGather::UseRadianceCacheSkyVisibility();
+}
+
+bool LumenReflections::UseRadianceCacheStochasticInterpolation()
+{
+	return CVarLumenReflectionsRadianceCacheStochasticInterapolation.GetValueOnRenderThread() != 0;
+}
+
 bool LumenReflections::UseSurfaceCacheFeedback()
 {
 	return CVarLumenReflectionsSurfaceCacheFeedback.GetValueOnRenderThread() != 0;
@@ -541,7 +590,11 @@ class FReflectionGenerateRaysCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWRayTraceDistance)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER(float, MaxTraceDistance)
-		SHADER_PARAMETER(float, RadianceCacheAngleThresholdScale)
+		SHADER_PARAMETER(float, RadianceCacheMaxRoughness)
+		SHADER_PARAMETER(float, RadianceCacheMinRoughness)
+		SHADER_PARAMETER(float, RadianceCacheMaxTraceDistance)
+		SHADER_PARAMETER(float, RadianceCacheMinTraceDistance)
+		SHADER_PARAMETER(float, RadianceCacheRoughnessFadeLength)
 		SHADER_PARAMETER(float, GGXSamplingBias)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenFrontLayerTranslucencyGBufferParameters, FrontLayerTranslucencyGBufferParameters)
@@ -1156,7 +1209,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		ReflectionTileParameters = ReflectionTileClassification(GraphBuilder, View, SceneTextures, ReflectionTracingParameters, ReflectionsConfig.FrontLayerReflectionGBuffer, ComputePassFlags);
 	}
 
-	const bool bUseRadianceCache = GLumenReflectionsUseRadianceCache != 0 && RadianceCacheParameters.RadianceProbeIndirectionTexture != nullptr;
+	const bool bUseRadianceCache = LumenReflections::UseRadianceCache() && ReflectionPass == ELumenReflectionPass::Opaque;
 
 	{
 		FReflectionGenerateRaysCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionGenerateRaysCS::FParameters>();
@@ -1166,7 +1219,13 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		PassParameters->RWRayTraceDistance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.RayTraceDistance));
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
-		PassParameters->RadianceCacheAngleThresholdScale = FMath::Clamp<float>(GLumenReflectionRadianceCacheAngleThresholdScale, .05f, 4.0f);
+
+		PassParameters->RadianceCacheMinRoughness = FMath::Clamp(CVarLumenReflectionsRadianceCacheMinRoughness.GetValueOnRenderThread(), 0.0f, 1.0f);
+		PassParameters->RadianceCacheMaxRoughness = FMath::Clamp(CVarLumenReflectionsRadianceCacheMaxRoughness.GetValueOnRenderThread(), PassParameters->RadianceCacheMinRoughness, 1.0f);
+		PassParameters->RadianceCacheMaxTraceDistance = FMath::Clamp(CVarLumenReflectionsRadianceCacheMaxTraceDistance.GetValueOnRenderThread(), 0.0f, PassParameters->MaxTraceDistance);
+		PassParameters->RadianceCacheMinTraceDistance = FMath::Clamp(CVarLumenReflectionsRadianceCacheMinTraceDistance.GetValueOnRenderThread(), 0.0f, PassParameters->RadianceCacheMaxTraceDistance);
+		PassParameters->RadianceCacheRoughnessFadeLength = FMath::Clamp(CVarLumenReflectionsRadianceCacheRoughnessFadeLength.GetValueOnRenderThread(), 0.0f, 1.0f);
+
 		PassParameters->GGXSamplingBias = GLumenReflectionGGXSamplingBias;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->ResolveIndirectArgsForRead = GraphBuilder.CreateSRV(ReflectionTileParameters.TracingIndirectArgs, PF_R32_UINT);
@@ -1713,7 +1772,6 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		PassParameters->RWRayTraceDistance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.RayTraceDistance));
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
-		PassParameters->RadianceCacheAngleThresholdScale = FMath::Clamp<float>(GLumenReflectionRadianceCacheAngleThresholdScale, .05f, 4.0f);
 		PassParameters->GGXSamplingBias = GLumenReflectionGGXSamplingBias;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->ResolveIndirectArgsForRead = GraphBuilder.CreateSRV(ReflectionTileParameters.TracingIndirectArgs, PF_R32_UINT);

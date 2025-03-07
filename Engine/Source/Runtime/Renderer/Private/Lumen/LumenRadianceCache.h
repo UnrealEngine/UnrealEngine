@@ -26,6 +26,7 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FMarkUsedRadianceCacheProbes, FRDGBuilder
 struct FRadianceCacheConfiguration
 {
 	bool bFarField = true;
+	bool bSkyVisibility = false;
 };
 
 namespace LumenRadianceCache

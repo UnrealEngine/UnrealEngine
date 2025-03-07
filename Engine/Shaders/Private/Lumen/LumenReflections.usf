@@ -254,7 +254,11 @@ void ReflectionTileClassificationBuildListsCS(
 
 float GGXSamplingBias;
 float MaxTraceDistance;
-float RadianceCacheAngleThresholdScale;
+float RadianceCacheMinRoughness;
+float RadianceCacheMaxRoughness;
+float RadianceCacheMinTraceDistance;
+float RadianceCacheMaxTraceDistance;
+float RadianceCacheRoughnessFadeLength;
 
 RWTexture2DArray<uint> RWRayTraceDistance;
 RWTexture2DArray<float4> RWRayBuffer;
@@ -270,6 +274,11 @@ float2 GenerateRandom(uint2 InReflectionTracingCoord)
 #endif
 	E.y *= 1 - GGXSamplingBias;
 	return E;
+}
+
+float LinearStep(float Edge0, float Edge1, float X)
+{
+	return saturate((X - Edge0) / (Edge1 - Edge0));
 }
 
 [numthreads(REFLECTION_THREADGROUP_SIZE_1D, 1, 1)]
@@ -367,21 +376,24 @@ void ReflectionGenerateRaysCS(
 
 			float TraceDistance = MaxTraceDistance;
 			bool bUseRadianceCache = false;
-		#if RADIANCE_CACHE
-			float RadianceCacheConeHalfAngle = RadianceCacheAngleThresholdScale * acosFast(1.0f - 1 / (float)(RadianceProbeResolution * RadianceProbeResolution));
-
-			if (ConeAngle > RadianceCacheConeHalfAngle)
+			#if RADIANCE_CACHE
 			{
-				float3 WorldPosition = TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation); // LUMEN_LWC_TODO
-				FRadianceCacheCoverage Coverage = GetRadianceCacheCoverageWithUncertainCoverage(WorldPosition, RayDirection, InterleavedGradientNoise(ReflectionTracingCoord.xy, ReflectionsStateFrameIndexMod8));
-				bUseRadianceCache = Coverage.bValid;
-				if (bUseRadianceCache)
+				const float RadianceCacheRoughness = Material.TopLayerRoughness + BlueNoiseScalar(ReflectionTracingCoord.xy, ReflectionsStateFrameIndex) * RadianceCacheRoughnessFadeLength;
+
+				if (RadianceCacheRoughness > RadianceCacheMinRoughness)
 				{
-					float FadeAlpha = saturate((ConeAngle - RadianceCacheConeHalfAngle) / RadianceCacheConeHalfAngle);
-					TraceDistance = lerp(.99f * MaxTraceDistance, min(Coverage.MinTraceDistanceBeforeInterpolation, .99f * MaxTraceDistance), FadeAlpha);
+					float3 WorldPosition = TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation); // LUMEN_LWC_TODO
+					FRadianceCacheCoverage Coverage = GetRadianceCacheCoverageWithUncertainCoverage(WorldPosition, RayDirection, 0.0f);
+					bUseRadianceCache = Coverage.bValid;
+					if (Coverage.bValid)
+					{
+						float RadianceCacheAlpha = LinearStep(RadianceCacheMinRoughness, RadianceCacheMaxRoughness, RadianceCacheRoughness);
+						TraceDistance = lerp(RadianceCacheMaxTraceDistance, RadianceCacheMinTraceDistance, RadianceCacheAlpha);
+						TraceDistance = clamp(TraceDistance, Coverage.MinTraceDistanceBeforeInterpolation, MaxTraceDistance);
+					}
 				}
 			}
-		#endif
+			#endif
 
 			RWRayTraceDistance[ReflectionTracingCoord] = PackRayTraceDistance(TraceDistance, bUseRadianceCache);
 		}

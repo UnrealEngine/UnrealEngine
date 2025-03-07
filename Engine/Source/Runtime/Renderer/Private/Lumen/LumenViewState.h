@@ -234,6 +234,7 @@ public:
 	FVector Center;
 	float Extent;
 
+	FVector3d CornerWorldSpace;
 	FVector3f CornerTranslatedWorldSpace;
 
 	float ProbeTMin;
@@ -260,8 +261,10 @@ public:
 	TRefCountPtr<IPooledRenderTarget> RadianceProbeIndirectionTexture;
 
 	TRefCountPtr<IPooledRenderTarget> RadianceProbeAtlasTexture;
+	TRefCountPtr<IPooledRenderTarget> SkyVisibilityProbeAtlasTexture;
 	/** Texture containing radiance cache probes, ready for sampling with bilinear border. */
 	TRefCountPtr<IPooledRenderTarget> FinalRadianceAtlas;
+	TRefCountPtr<IPooledRenderTarget> FinalSkyVisibilityAtlas;
 	TRefCountPtr<IPooledRenderTarget> FinalIrradianceAtlas;
 	TRefCountPtr<IPooledRenderTarget> ProbeOcclusionAtlas;
 
@@ -278,7 +281,9 @@ public:
 	{
 		RadianceProbeIndirectionTexture.SafeRelease();
 		RadianceProbeAtlasTexture.SafeRelease();
+		SkyVisibilityProbeAtlasTexture.SafeRelease();
 		FinalRadianceAtlas.SafeRelease();
+		FinalSkyVisibilityAtlas.SafeRelease();
 		FinalIrradianceAtlas.SafeRelease();
 		ProbeOcclusionAtlas.SafeRelease();
 		DepthProbeAtlasTexture.SafeRelease();
@@ -298,6 +303,7 @@ public:
 
 		TRANSFER_LUMEN_RESOURCE(RadianceProbeIndirectionTexture);
 		TRANSFER_LUMEN_RESOURCE(RadianceProbeAtlasTexture);
+		TRANSFER_LUMEN_RESOURCE(SkyVisibilityProbeAtlasTexture);
 		TRANSFER_LUMEN_RESOURCE(FinalRadianceAtlas);
 		TRANSFER_LUMEN_RESOURCE(FinalIrradianceAtlas);
 		TRANSFER_LUMEN_RESOURCE(ProbeOcclusionAtlas);

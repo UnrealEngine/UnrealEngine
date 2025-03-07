@@ -702,7 +702,6 @@ FConeTraceResult TraceForProbeTexel(FConeTraceInput TraceInput)
 
 	ConeTraceLumenSceneVoxels(TraceInput, TraceResult);
 	ApplySkylightToTraceResult(TraceInput.ConeDirection, TraceResult);
-
 	return TraceResult;
 }
 
@@ -713,9 +712,13 @@ Buffer<uint2> ProbeTraceTileData;
 Buffer<uint> ProbeTraceTileAllocator;
 
 RWTexture2D<float3> RWRadianceProbeAtlasTexture;
+#if RADIANCE_CACHE_SKY_VISIBILITY
+	RWTexture2D<float> RWSkyVisibilityProbeAtlasTexture;
+#endif
 RWTexture2D<float> RWDepthProbeAtlasTexture;
 
 groupshared float3 SharedTraceRadiance[RADIANCE_CACHE_TRACE_TILE_SIZE_2D][RADIANCE_CACHE_TRACE_TILE_SIZE_2D];
+groupshared float SharedTraceSkyVisibility[RADIANCE_CACHE_TRACE_TILE_SIZE_2D][RADIANCE_CACHE_TRACE_TILE_SIZE_2D];
 groupshared float SharedTraceHitDistance[RADIANCE_CACHE_TRACE_TILE_SIZE_2D][RADIANCE_CACHE_TRACE_TILE_SIZE_2D];
 
 [numthreads(RADIANCE_CACHE_TRACE_TILE_SIZE_2D, RADIANCE_CACHE_TRACE_TILE_SIZE_2D, 1)]
@@ -787,6 +790,9 @@ void TraceFromProbesCS(
 			#endif
 
 			SharedTraceRadiance[GroupThreadId.y][GroupThreadId.x] = TraceResult.Lighting;
+#if RADIANCE_CACHE_SKY_VISIBILITY
+			SharedTraceSkyVisibility[GroupThreadId.y][GroupThreadId.x] = TraceResult.Transparency;
+#endif
 			SharedTraceHitDistance[GroupThreadId.y][GroupThreadId.x] = TraceResult.OpaqueHitDistance;
 		}
 
@@ -800,6 +806,9 @@ void TraceFromProbesCS(
 			ProbeAtlasBaseCoord += (RADIANCE_CACHE_TRACE_TILE_SIZE_2D * TraceTileCoord + GroupThreadId.xy) * UpsampleFactor;
 
 			float3 Lighting = SharedTraceRadiance[GroupThreadId.y][GroupThreadId.x];
+#if RADIANCE_CACHE_SKY_VISIBILITY
+			float SkyVisibility = SharedTraceSkyVisibility[GroupThreadId.y][GroupThreadId.x];
+#endif
 
 			{
 				for (uint Y = 0; Y < UpsampleFactor; Y++)
@@ -807,6 +816,9 @@ void TraceFromProbesCS(
 					for (uint X = 0; X < UpsampleFactor; X++)
 					{
 						RWRadianceProbeAtlasTexture[ProbeAtlasBaseCoord + uint2(X, Y)] = Lighting;
+#if RADIANCE_CACHE_SKY_VISIBILITY
+						RWSkyVisibilityProbeAtlasTexture[ProbeAtlasBaseCoord + uint2(X, Y)] = SkyVisibility;
+#endif
 					}
 				}
 			}
@@ -829,6 +841,7 @@ void TraceFromProbesCS(
 			if (all(GroupThreadId.xy < WriteTileSize))
 			{
 				float3 Lighting = 0;
+				float SkyVisibility = 0.0f;
 
 				{
 					for (uint Y = 0; Y < DownsampleFactor; Y++)
@@ -836,12 +849,18 @@ void TraceFromProbesCS(
 						for (uint X = 0; X < DownsampleFactor; X++)
 						{
 							Lighting += SharedTraceRadiance[GroupThreadId.y * DownsampleFactor + Y][GroupThreadId.x * DownsampleFactor + X];
+#if RADIANCE_CACHE_SKY_VISIBILITY
+							SkyVisibility += SharedTraceSkyVisibility[GroupThreadId.y * DownsampleFactor + Y][GroupThreadId.x * DownsampleFactor + X];
+#endif
 						}
 					}
 				}
 
 				ProbeAtlasBaseCoord += WriteTileSize * TraceTileCoord + GroupThreadId.xy;
 				RWRadianceProbeAtlasTexture[ProbeAtlasBaseCoord] = Lighting / (float)(DownsampleFactor * DownsampleFactor);
+#if RADIANCE_CACHE_SKY_VISIBILITY
+				RWSkyVisibilityProbeAtlasTexture[ProbeAtlasBaseCoord] = SkyVisibility / (float)(DownsampleFactor * DownsampleFactor);
+#endif
 
 				float HitDistance = MaxHalfFloat;
 
@@ -864,11 +883,15 @@ void TraceFromProbesCS(
 #define MAX_RAY_INTENSITY 10000.0f
 
 Texture2D<float3> RadianceProbeAtlasTexture;
+Texture2D<float> SkyVisibilityProbeAtlasTexture;
 Texture2D<float> DepthProbeAtlasTexture;
 
 #ifdef FilterProbeRadianceWithGatherCS
 
 RWTexture2D<float3> RWRadianceProbeAtlasTexture;
+#if RADIANCE_CACHE_SKY_VISIBILITY
+	RWTexture2D<float> RWSkyVisibilityProbeAtlasTexture;
+#endif
 Buffer<float4> ProbeTraceData;
 float SpatialFilterMaxRadianceHitAngle;
 
@@ -1013,6 +1036,9 @@ void FilterProbeRadianceWithGatherCS(
 
 		uint2 ProbeAtlasBaseCoord = RadianceProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
 		float3 Lighting = RadianceProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord].xyz;
+#if RADIANCE_CACHE_SKY_VISIBILITY
+		float SkyVisibility = SkyVisibilityProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord].x;
+#endif
 		float HitDistance = DepthProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord];
 		float TotalWeight = 1.0f;
 
@@ -1091,12 +1117,18 @@ void FilterProbeRadianceWithGatherCS(
 
 					float Weight = AngleWeight * OcclusionWeight;
 					Lighting += RadianceProbeAtlasTexture[ProbeTexelCoord + NeighborProbeAtlasBaseCoord].xyz * Weight;
+#if RADIANCE_CACHE_SKY_VISIBILITY
+					SkyVisibility += SkyVisibilityProbeAtlasTexture[ProbeTexelCoord + NeighborProbeAtlasBaseCoord].x * Weight;
+#endif
 					TotalWeight += Weight;
 				}
 			}
 		}
 
 		RWRadianceProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord] = Lighting / TotalWeight;
+#if RADIANCE_CACHE_SKY_VISIBILITY
+		RWSkyVisibilityProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord] = SkyVisibility / TotalWeight;
+#endif
 	}
 #endif
 }
@@ -1260,11 +1292,14 @@ void PrepareProbeOcclusionCS(
 RWTexture2D<float3> RWFinalRadianceAtlasMip0;
 RWTexture2D<float3> RWFinalRadianceAtlasMip1;
 RWTexture2D<float3> RWFinalRadianceAtlasMip2;
+#if RADIANCE_CACHE_SKY_VISIBILITY
+	RWTexture2D<float> RWFinalSkyVisibilityAtlasMip0;
+#endif
 Buffer<float4> ProbeTraceData;
 
 #if GENERATE_MIPS
-groupshared float3 SharedLightingMip0[THREADGROUP_SIZE][THREADGROUP_SIZE];
-groupshared float3 SharedLightingMip1[THREADGROUP_SIZE / 2][THREADGROUP_SIZE / 2];
+	groupshared float3 SharedLightingMip0[THREADGROUP_SIZE][THREADGROUP_SIZE];
+	groupshared float3 SharedLightingMip1[THREADGROUP_SIZE / 2][THREADGROUP_SIZE / 2];
 #endif
 
 #if GENERATE_MIPS && THREADGROUP_SIZE != 8
@@ -1288,10 +1323,15 @@ void FixupBordersAndGenerateMipsCS(
 		uint2 ProbeTexelCoord = OctahedralMapWrapBorder(FinalProbeTexelCoord, FinalProbeResolution, 1u << FinalRadianceAtlasMaxMip);
 		uint2 AtlasCoord = ProbeTexelCoord + RadianceProbeResolution * uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
 
-		float3 Lighting = RadianceProbeAtlasTexture.Load(uint3(AtlasCoord, 0)).xyz;
-
 		uint2 FinalAtlasCoord = FinalProbeTexelCoord + FinalProbeResolution * ProbeCoord;
+
+		float3 Lighting = RadianceProbeAtlasTexture.Load(uint3(AtlasCoord, 0)).xyz;
 		RWFinalRadianceAtlasMip0[FinalAtlasCoord] = Lighting;
+
+#if RADIANCE_CACHE_SKY_VISIBILITY
+		float SkyVisibility = SkyVisibilityProbeAtlasTexture.Load(uint3(AtlasCoord, 0)).x;
+		RWFinalSkyVisibilityAtlasMip0[FinalAtlasCoord] = SkyVisibility;
+#endif
 
 #if GENERATE_MIPS
 		SharedLightingMip0[GroupThreadId.y][GroupThreadId.x] = Lighting;

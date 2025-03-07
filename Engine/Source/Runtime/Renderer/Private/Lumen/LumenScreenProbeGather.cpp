@@ -452,11 +452,6 @@ namespace LumenScreenProbeGather
 		return GLumenScreenProbeGatherReferenceMode ? false : GLumenScreenProbeTemporalFilterProbes != 0;
 	}
 
-	bool UseRadianceCache()
-	{
-		return GLumenScreenProbeGatherReferenceMode ? false : GLumenRadianceCache != 0;
-	}
-
 	int32 GetDiffuseIntegralMethod()
 	{
 		return GLumenScreenProbeGatherReferenceMode ? 2 : GLumenScreenProbeDiffuseIntegralMethod;
@@ -490,6 +485,14 @@ bool LumenScreenProbeGather::UseRejectBasedOnNormal()
 	return GLumenScreenProbeGather != 0
 		&& CVarLumenScreenProbeTemporalRejectBasedOnNormal.GetValueOnRenderThread() != 0;
 }
+
+static TAutoConsoleVariable<int32> CVarScreenProbeGatherRadianceCacheSkyVisibility(
+	TEXT("r.Lumen.ScreenProbeGather.RadianceCache.SkyVisibility"),
+	1,
+	TEXT("Whether to separate sky from radiance cache using separate sky visibility channel, or bake sky into the probe itself.\n")
+	TEXT("Separate visibility can be later used to reconstruct high-quality sky reflections when using `r.Lumen.Reflections.RadianceCache 1`"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
 
 int32 GRadianceCacheNumClipmaps = 4;
 FAutoConsoleVariableRef CVarRadianceCacheNumClipmaps(
@@ -570,6 +573,16 @@ FAutoConsoleVariableRef CVarRadianceCacheStats(
 	ECVF_RenderThreadSafe
 );
 
+bool LumenScreenProbeGather::UseRadianceCache()
+{
+	return GLumenScreenProbeGatherReferenceMode ? false : GLumenRadianceCache != 0;
+}
+
+bool LumenScreenProbeGather::UseRadianceCacheSkyVisibility()
+{
+	return UseRadianceCache() && CVarScreenProbeGatherRadianceCacheSkyVisibility.GetValueOnRenderThread() != 0;
+}
+
 namespace LumenScreenProbeGatherRadianceCache
 {
 	int32 GetNumClipmaps()
@@ -634,6 +647,7 @@ namespace LumenScreenProbeGatherRadianceCache
 		const float EditingBudgetScale = View.Family->bCurrentlyBeingEdited ? 10.0f : 1.0f;
 		Parameters.NumProbesToTraceBudget = FMath::RoundToInt(GRadianceCacheNumProbesToTraceBudget * LightingUpdateSpeed * EditingBudgetScale);
 		Parameters.RadianceCacheStats = GRadianceCacheStats;
+		Parameters.UseSkyVisibility = LumenScreenProbeGather::UseRadianceCacheSkyVisibility() ? 1 : 0;
 		return Parameters;
 	}
 };
@@ -2180,6 +2194,9 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenScreenProbeGatherRadianceCache::SetupRadianceCacheInputs(View);
 
+	FRadianceCacheConfiguration RadianceCacheConfiguration;
+	RadianceCacheConfiguration.bSkyVisibility = CVarScreenProbeGatherRadianceCacheSkyVisibility.GetValueOnRenderThread() != 0;
+
 	if (LumenScreenProbeGather::UseRadianceCache())
 	{
 		// Using !View.IsInstancedSceneView() to skip actual secondary stereo views only, View.ShouldRenderView() returns false for empty views as well
@@ -2251,7 +2268,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 			InputArray.Add(LumenRadianceCache::FUpdateInputs(
 				RadianceCacheInputs,
-				FRadianceCacheConfiguration(),
+				RadianceCacheConfiguration,
 				View,
 				nullptr,
 				nullptr,

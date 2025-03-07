@@ -4,6 +4,7 @@
 #include "../Common.ush"
 #include "../MonteCarlo.ush"
 #include "../SceneTextureParameters.ush"
+#include "../StochasticLighting/StochasticLightingUpsample.ush"
 
 // Ensure that DiffuseAlbedo is not overridden on SSS material (as we don't split lighting with the Lumen/RT integrator)
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
@@ -320,9 +321,12 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			// If we're tracing a near field ray that missed, which has valid Radiance Cache coverage, use that for final lighting
 			if (!Result.bIsHit && RayData.bUseRadianceCache)
 			{
+				float RandomScalarForStochasticIterpolation = BlueNoiseScalar(ReflectionTracingCoord.Coord, ReflectionsStateFrameIndex);
+
 				float3 WorldPosition = TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation); // LUMEN_LWC_TODO
 				FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(WorldPosition, RayData.Direction, InterleavedGradientNoise(ReflectionTracingCoord.Coord, ReflectionsStateFrameIndexMod8));
-				SampleRadianceCacheAndApply(Coverage, WorldPosition, RayData.Direction, RayData.ConeHalfAngle, TraceResult.Lighting, TraceResult.Transparency);
+
+				SampleRadianceCacheAndApply(Coverage, WorldPosition, RayData.Direction, RayData.ConeHalfAngle, RandomScalarForStochasticIterpolation, TraceResult.Lighting, TraceResult.Transparency);
 				Result.bIsHit = true;
 				bNeedsHitLightingPass = false;
 			}
