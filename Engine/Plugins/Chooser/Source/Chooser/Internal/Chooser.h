@@ -64,11 +64,7 @@ public:
 	const FString& GetDebugTargetName() const { return DebugTargetName; }
 	
 
-	void AddRecentContextObject(const FString& ObjectName) const
-	{
-		RecentContextObjects.AddUnique(ObjectName);
-		RecentContextObjects.StableSort();
-	}
+	void AddRecentContextObject(const FString& ObjectName) const;
 	void IterateRecentContextObjects(TFunction<void(const FString&)> Callback) const;
 	void UpdateDebugging(FChooserEvaluationContext& Context) const;
 	

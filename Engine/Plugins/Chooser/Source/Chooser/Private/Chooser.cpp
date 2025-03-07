@@ -333,9 +333,16 @@ void UChooserTable::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 	}
 }
 
+void UChooserTable::AddRecentContextObject(const FString& ObjectName) const
+{
+	FScopeLock Lock(&DebugLock);
+	RecentContextObjects.AddUnique(ObjectName);
+}
+
 void UChooserTable::IterateRecentContextObjects(TFunction<void(const FString&)> Callback) const
 {
 	FScopeLock Lock(&DebugLock);
+	RecentContextObjects.StableSort();
 	for (const FString& ObjectName : RecentContextObjects)
 	{
 		Callback(ObjectName);
@@ -344,8 +351,6 @@ void UChooserTable::IterateRecentContextObjects(TFunction<void(const FString&)> 
 
 void UChooserTable::UpdateDebugging(FChooserEvaluationContext& Context) const
 {
-	FScopeLock Lock(&DebugLock);
-
 	const UChooserTable* RootTable = GetRootChooser();
 
 	for (const FStructView& Param : Context.Params)
