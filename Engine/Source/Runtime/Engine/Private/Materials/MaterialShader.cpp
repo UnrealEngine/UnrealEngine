@@ -2230,7 +2230,10 @@ void FMaterialShaderMap::ReleaseCompilingId()
 		check(CompilingMaterialDependencies.Num() == 0);
 		check(CompilingMaterialNumExternalDependencies == 0);
 #if ALLOW_SHADERMAP_DEBUG_DATA
-		InFlightJobs.Empty();
+		if (IsRunningCookCommandlet())
+		{
+			InFlightJobs.Empty();
+		}
 #endif
 		verify(GetCompilingShaderMapLookup().Remove(CompilingId) == 1);
 		CompilingId = 0;
@@ -2503,11 +2506,14 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 	UE_LOG(LogShaders, Verbose, TEXT("		%u Shaders among %u VertexFactories"), NumShaders, NumVertexFactories);
 
 #if ALLOW_SHADERMAP_DEBUG_DATA
-	for (const FShaderCommonCompileJobPtr& Job : CompileJobs)
+	if (IsRunningCookCommandlet())
 	{
-		TStringBuilder<2048> JobName;
-		Job->AppendDebugName(JobName);
-		InFlightJobs.Add(Job->Hash, { JobName.ToString(), Job->JobStatusPtr });
+		for (const FShaderCommonCompileJobPtr& Job : CompileJobs)
+		{
+			TStringBuilder<2048> JobName;
+			Job->AppendDebugName(JobName);
+			InFlightJobs.Add(Job->Hash, { JobName.ToString(), Job->JobStatusPtr });
+		}
 	}
 #endif
 
@@ -2784,6 +2790,7 @@ FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompil
 void FMaterialShaderMap::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const
 {
 #if ALLOW_SHADERMAP_DEBUG_DATA
+	check(IsRunningCookCommandlet()); 
 	for (const TPair<uint32, TPair<FString, TSharedPtr<FShaderCompileJobStatus>>>& StatusPair : InFlightJobs)
 	{
 		TSharedPtr<FShaderCompileJobStatus> Status = StatusPair.Value.Value;
@@ -2810,7 +2817,10 @@ void FMaterialShaderMap::ProcessCompilationResults(const TArray<FShaderCommonCom
 	{
 		auto& BaseJob = InCompilationResults[InOutJobIndex++];
 #if ALLOW_SHADERMAP_DEBUG_DATA
-		InFlightJobs.Remove(BaseJob->Hash);
+		if (IsRunningCookCommandlet())
+		{
+			InFlightJobs.Remove(BaseJob->Hash);
+		}
 #endif
 
 		FShaderCompileJob* SingleJob = BaseJob->GetSingleShaderJob();

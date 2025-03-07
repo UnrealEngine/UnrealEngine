@@ -1797,6 +1797,9 @@ private:
 #endif
 
 #if WITH_EDITOR && ALLOW_SHADERMAP_DEBUG_DATA
+	// InFlightJobs is only populated during cooking as its current use is to track cook hangs.
+	// if we need to generalize this later threadsafety will need to be added to make this work with ODSC
+	// where the same shadermap can be accessed simultaneously both on GT and RT
 	mutable TMap<uint32, TPair<FString, TSharedPtr<FShaderCompileJobStatus>>> InFlightJobs;
 #endif
 
