@@ -581,8 +581,9 @@ void FGpuProfilerAnalyzer::EndEvent(FQueue& Queue, int32 StackIndex, double EndE
 					StackIndex == 1 ? TEXT("WORK") : TEXT("BREADCRUMB"),
 					EndEventTimerId, GetTimerName(EndEventTimerId),
 					EndEventTime, LastTimestamp);
-				EndEventTime = LastTimestamp;
 			}
+
+			EndEventTime = LastTimestamp;
 		}
 		Timeline->AppendEndEvent(EndEventTime);
 		Session.UpdateDurationSeconds(EndEventTime);
