@@ -551,6 +551,16 @@ static void LinearRegressionDeltasToBits(UInt64Array* resolved_deltas,
 {
     resolved_deltas->count = 0;
 
+    if (count == 0)
+    {
+        out_regression->intercept = 0;
+        out_regression->slope_numerator = 0;
+        out_regression->slope_denomenator = 1;
+        out_regression->bias = 0;
+        *out_bits_per_entry = 0;
+        return;
+    }
+
     // We are delivered deltas, but we want to regress on the resolved positions, so sum in to 
     // our temp space
     uint64_t delta_sum = 0;
@@ -1223,9 +1233,12 @@ uint8_t EncodeRadAFile(
             memcpy(Current, &Header, sizeof(RadAFileHeader));
             Current += sizeof(RadAFileHeader);
 
-            RadASeekTableHeader seek_table_header = seek_table_info.get_header();
-            memcpy(Current, &seek_table_header, sizeof(RadASeekTableHeader));
-            Current += sizeof(RadASeekTableHeader);
+            if (GenerateSeekTable)
+            {
+                RadASeekTableHeader seek_table_header = seek_table_info.get_header();
+                memcpy(Current, &seek_table_header, sizeof(RadASeekTableHeader));
+                Current += sizeof(RadASeekTableHeader);
+            }
 
             for (uint8_t stream_index = 0; stream_index < StreamCount; stream_index++)
             {
@@ -1280,6 +1293,11 @@ const char* RadAErrorString(uint8_t InError)
     case RADA_COMPRESS_ERROR_ALLOCATION: return "Allocator returned null pointer.";
     }
     return "Invalid RadA Error Code";
+}
+
+uint32_t RadAGetBuildVersion()
+{
+	return RADA_BUILD_VERSION;
 }
 
 #if 0

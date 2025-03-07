@@ -28,6 +28,8 @@ typedef struct
 
 RADDEFSTART
 
+// RADAUDIO compatibility version - if these are the same the exports are named the same so we expect
+// that if the linker selects a different copy they all work.
 #define RADAUDIO_ENC_LIBRARY_VERSION    1
 
 #ifndef RR_STRING_JOIN3

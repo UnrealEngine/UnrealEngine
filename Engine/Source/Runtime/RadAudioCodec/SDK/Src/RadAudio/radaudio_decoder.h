@@ -25,7 +25,11 @@ typedef struct
 
 RADDEFSTART
 
+// RADAUDIO compatibility version - if these are the same the exports are named the same so we expect
+// that if the linker selects a different copy they all work.
 #define RADAUDIO_DECODER_LIBRARY_VERSION    1
+
+#define RADAUDIO_DECODER_HAS_INTERLEAVING
 
 // The max size of a stream header. It could be smaller but this is a safe size
 // for buffers.
@@ -51,6 +55,11 @@ RADDEFSTART
 #define RadAudioDecoderGetProfileData        RADAUDIO_DECODER_NAME(RadAudioDecoderGetProfileData)
 #define RadAudioDecoderDidSeek               RADAUDIO_DECODER_NAME(RadAudioDecoderDidSeek)
 #define RadAudioDecoderGetChunkLength        RADAUDIO_DECODER_NAME(RadAudioDecoderGetChunkLength)
+
+#define RadAudioInterleave                   RADAUDIO_DECODER_NAME(RadAudioInterleave)
+#define RadAudio1ChToS16                     RADAUDIO_DECODER_NAME(RadAudio1ChToS16)
+#define RadAudioInterleave2ChToS16           RADAUDIO_DECODER_NAME(RadAudioInterleave2ChToS16)
+#define RadAudioInterleave4ChToS16           RADAUDIO_DECODER_NAME(RadAudioInterleave4ChToS16)
 
 // RadAudioDecoderMemoryRequired()
 //
@@ -127,6 +136,18 @@ RADDEFFUNC int RadAudioDecoderGetChunkLength(RadAudioDecoder *radaudio_decoder, 
 // inform the decoder that you performed a seek operation on the input stream,
 // such that the next decoder call is not continuous with the previous one.
 RADDEFFUNC void RadAudioDecoderDidSeek(RadAudioDecoder *radaudio_decoder);
+
+
+
+// utility function to interleave N buffers of float data into one output buffer of S16 (scales and clamps from -1.0 to 1 into -32768 to 32767)
+RADDEFFUNC void  RadAudioInterleave( S16 * output, float const ** inputs, U32 input_count, U32 samples );
+
+// low level direct routines, if these return 0, then they converted NOTHING (the sample count is too small for even one SIMD round).
+//    if they return 1, then the ENTIRE buffer was converted.
+RADDEFFUNC int   RadAudio1ChToS16( S16 * output, float const * input, U32 samples );
+RADDEFFUNC int   RadAudioInterleave2ChToS16( S16 * output, float const * input_left, float const * input_right, U32 samples );
+RADDEFFUNC int   RadAudioInterleave4ChToS16( S16 * output, float const * input_left, float const * input_right, float const * input_back_left, float const * input_back_right, U32 samples );
+
 RADDEFEND
 
 #endif

@@ -41,7 +41,15 @@ typedef void RadACompressFreeFnType(void* Ptr);
 
 #define RadAErrorString     RADA_NAME(RadAErrorString)
 #define EncodeRadAFile      RADA_NAME(EncodeRadAFile)
+#define RadAGetBuildVersion RADA_NAME(RadAGetBuildVersion)
 
+// The build version of the rad audio library in it's entirety. This is distinct from the
+// compilation version that determine linker compatibility. This is incremented each time
+// the library is released
+#define RADA_BUILD_VERSION (0x00000001U)
+
+// Return the build version that the library was compiled with. This should match RADA_BUILD_VERSION!
+uint32_t RadAGetBuildVersion();
 
 // Pass in one of the above values to get a human readable error, returned
 // as a utf8 string.
