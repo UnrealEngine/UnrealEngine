@@ -475,10 +475,22 @@ static size_t RadASeekTableLookupInternal(const RadAFileHeader* InFileHeader, co
 
         if (OutFrameAtLocation)
             *OutFrameAtLocation = RadAEvaluateSeekTableSamplePosition(InFileHeader, InSeekHeader, InSeekTableData, seek_table_qwords, block_index);;
-        if (OutFrameBlockSize)
-            *OutFrameBlockSize = InFileHeader->max_block_size;
 
         uint64_t byte_result = RadAEvaluateSeekTableBytePosition(InFileHeader, InSeekHeader, InSeekTableData, seek_table_qwords, block_index);
+
+        if (OutFrameBlockSize)
+        {
+            // We are somewhere in this seek block, but we don't know exactly where, data wise. Since we want to _guarantee_ that the frame can
+            // be reached, the only option is to report the entire seek table entry.
+            //
+            size_t next_entry_bytes = 0;
+            if ((block_index + 1) < InFileHeader->seek_table_entry_count)
+                next_entry_bytes = RadAEvaluateSeekTableBytePosition(InFileHeader, InSeekHeader, InSeekTableData, seek_table_qwords, block_index + 1);
+            else
+                next_entry_bytes = InFileHeader->file_size - RadAGetBytesToOpen(InFileHeader); // we are doing math in seek table space...
+
+            *OutFrameBlockSize = next_entry_bytes - byte_result;
+        }
 
         return byte_result + RadAGetBytesToOpen(InFileHeader);
     }
@@ -699,3 +711,12 @@ int16_t RadADecodeBlock(RadAContainer* rada,
     *consumed_bytes = input_buffer - input_reservoir;
     return decoded_samples;
 }
+
+#ifdef RADAUDIO_DECODER_HAS_INTERLEAVING
+
+void  RadAInterleave( int16_t * output, float const ** inputs, uint32_t input_count, uint32_t samples )
+{
+    RadAudioInterleave( output, inputs, input_count, samples );
+}
+
+#endif
