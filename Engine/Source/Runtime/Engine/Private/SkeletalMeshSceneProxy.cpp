@@ -905,7 +905,7 @@ RayTracing::FGeometryGroupHandle FSkeletalMeshSceneProxy::GetRayTracingGeometryG
 
 TArray<FRayTracingGeometry*> FSkeletalMeshSceneProxy::GetStaticRayTracingGeometries() const
 {
-	if (IsRayTracingAllowed() && bRenderStatic)
+	if (IsRayTracingEnabled() && bRenderStatic)
 	{
 		TArray<FRayTracingGeometry*> RayTracingGeometries;
 		RayTracingGeometries.AddDefaulted(SkeletalMeshRenderData->LODRenderData.Num());

@@ -81,6 +81,12 @@ public:
 	/** Return the resource size */
 	ENGINE_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
 
+	/** Initializes the static ray tracing geometry for the specified LOD (if necessary). */
+	ENGINE_API void InitStaticRayTracingGeometry(int32 LODIndex);
+
+	/** Releases the static ray tracing geometry for the specified LOD (if it's the last reference). */
+	ENGINE_API void ReleaseStaticRayTracingGeometry(int32 LODIndex);
+
 	/** Get the estimated memory overhead of buffers marked as NeedsCPUAccess. */
 	ENGINE_API SIZE_T GetCPUAccessMemoryOverhead() const;
 

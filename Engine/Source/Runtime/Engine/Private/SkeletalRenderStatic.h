@@ -72,10 +72,11 @@ private:
 		/** Color buffer to user, could be from asset or component override */
 		FColorVertexBuffer* ColorVertexBuffer;
 
-#if RHI_RAYTRACING
-		/** Geometry for ray tracing. */
-		FRayTracingGeometry RayTracingGeometry;
-#endif // RHI_RAYTRACING
+		/**
+		* Whether InitStaticRayTracingGeometry(...) was called during initialization,
+		* so ReleaseStaticRayTracingGeometry(...) must be called when releasing resources.
+		*/
+		bool bStaticRayTracingGeometryInitialized;
 
 		/** true if resources for this LOD have already been initialized. */
 		bool bResourcesInitialized;
@@ -85,6 +86,7 @@ private:
 			,	LODIndex(InLOD)
 			,	VertexFactory(InFeatureLevel, "FSkeletalMeshObjectStatic::FSkeletalMeshObjectLOD")
 			,	ColorVertexBuffer(nullptr)
+			,	bStaticRayTracingGeometryInitialized(false)
 			,	bResourcesInitialized(false)
 		{
 		}
