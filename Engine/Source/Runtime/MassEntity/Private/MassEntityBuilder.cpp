@@ -5,10 +5,27 @@
 #include "MassCommands.h"
 #include "MassEntityManager.h"
 #include "VisualLogger/VisualLogger.h"
-
+#if WITH_MASSENTITY_DEBUG
+#include "HAL/IConsoleManager.h"
+#endif // WITH_MASSENTITY_DEBUG
 
 namespace UE::Mass
 {
+#if WITH_MASSENTITY_DEBUG
+	namespace Debug
+	{
+		bool bValidateEntityBuilderMakeInput = true;
+		namespace
+		{
+			FAutoConsoleVariableRef AnonymousCVars[] = {
+				{TEXT("mass.debug.ValidateEntityBuilderMakeInput"), bValidateEntityBuilderMakeInput
+					, TEXT("When set, every call to FEntityBuilder::Make will verify if the struct values provided match declared entity composition.")
+					, ECVF_Cheat}
+			};
+		}
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
 	namespace Private
 	{
 		struct FEntityBuilderHelper
@@ -57,6 +74,45 @@ namespace UE::Mass
 				}
 			}
 		};
+
+#if WITH_MASSENTITY_DEBUG
+		template<typename TElement, typename TBitset, typename TWrapper>
+		bool CheckStructContainer(TConstArrayView<TWrapper> Container, const TBitset& Bitset, const UObject* LogOwner)
+		{
+			bool bIssuesFound = false;
+
+			for (const TWrapper& Element : Container)
+			{
+				if (Mass::IsA<TElement>(Element.GetScriptStruct()))
+				{
+					if (Bitset.Contains(*Element.GetScriptStruct()) == false)
+					{
+						bIssuesFound = true;
+						UE_VLOG_UELOG(LogOwner, LogMass, Error, TEXT("%hs: input Composition doesn't contain %s"), __FUNCTION__, *GetNameSafe(Element.GetScriptStruct()));
+					}
+				}
+				else
+				{
+					bIssuesFound = true;
+					UE_VLOG_UELOG(LogOwner, LogMass, Error, TEXT("%hs: %s is not a valid %s type")
+						, __FUNCTION__, *GetNameSafe(Element.GetScriptStruct()), *TElement::StaticStruct()->GetName());
+				}
+			}
+
+			return bIssuesFound;
+		}
+
+		bool ValidateMakeInput(const TSharedRef<FMassEntityManager>& InEntityManager, const FMassArchetypeCompositionDescriptor& Composition
+			, TConstArrayView<FInstancedStruct> InitialFragmentValues, TConstArrayView<FConstSharedStruct> ConstSharedFragments, TConstArrayView<FSharedStruct> SharedFragments)
+		{
+			const UObject* LogOwner = InEntityManager->GetOwner();
+			bool bIssuesFound = CheckStructContainer<FMassFragment>(InitialFragmentValues, Composition.Fragments, LogOwner);
+			bIssuesFound |= CheckStructContainer<FMassConstSharedFragment>(ConstSharedFragments, Composition.ConstSharedFragments, LogOwner);
+			bIssuesFound |= CheckStructContainer<FMassSharedFragment>(SharedFragments, Composition.SharedFragments, LogOwner);
+			
+			return !bIssuesFound;
+		}
+#endif // WITH_MASSENTITY_DEBUG
 	}
 
 //-----------------------------------------------------------------------------
@@ -156,9 +212,54 @@ FEntityBuilder::~FEntityBuilder()
 	ConditionallyReleaseEntityHandle();
 }
 
+FEntityBuilder FEntityBuilder::Make(const TSharedRef<FMassEntityManager>& InEntityManager, const FMassArchetypeCompositionDescriptor& Composition
+	, TConstArrayView<FInstancedStruct> InitialFragmentValues, TConstArrayView<FConstSharedStruct> ConstSharedFragments, TConstArrayView<FSharedStruct> SharedFragments)
+{
+	FEntityBuilder Builder(InEntityManager);
+
+#if WITH_MASSENTITY_DEBUG
+	if (Debug::bValidateEntityBuilderMakeInput)
+	{
+		ensureMsgf(Private::ValidateMakeInput(InEntityManager, Composition, InitialFragmentValues, ConstSharedFragments, SharedFragments)
+			, TEXT("%hs: failed input validation. See log for details."), __FUNCTION__);
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
+	Builder.Composition = Composition;
+	Builder.Fragments = InitialFragmentValues;
+	Builder.SharedFragments = SharedFragments;
+	Builder.ConstSharedFragments = ConstSharedFragments;
+
+	return Builder;
+}
+
+FEntityBuilder FEntityBuilder::Make(const TSharedRef<FMassEntityManager>& InEntityManager
+		, const FMassArchetypeCompositionDescriptor& Composition
+		, TArray<FInstancedStruct>&& InitialFragmentValues
+		, TArray<FConstSharedStruct>&& ConstSharedFragments
+		, TArray<FSharedStruct>&& SharedFragments)
+{
+	FEntityBuilder Builder(InEntityManager);
+
+#if WITH_MASSENTITY_DEBUG
+	if (Debug::bValidateEntityBuilderMakeInput)
+	{
+		ensureMsgf(Private::ValidateMakeInput(InEntityManager, Composition, InitialFragmentValues, ConstSharedFragments, SharedFragments)
+			, TEXT("%hs: failed input validation. See log for details."), __FUNCTION__);
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
+	Builder.Composition = Composition;
+	Builder.Fragments = InitialFragmentValues;
+	Builder.SharedFragments.Append(Forward<TArray<FSharedStruct>>(SharedFragments));
+	Builder.ConstSharedFragments.Append(Forward<TArray<FConstSharedStruct>>(ConstSharedFragments));
+
+	return Builder;
+}
+
 FMassEntityHandle FEntityBuilder::Commit()
 {
-	// @todo consider locking every builder instance to a single thread to prevent concurent add/flush
+	// @todo consider locking every builder instance to a single thread to prevent concurrent add/flush
 
 	if (!testableEnsureMsgf(State != EState::Committed, TEXT("Trying to commit an already committed EntityBuilder. This request will be ignored.")))
 	{
@@ -334,7 +435,7 @@ void FEntityBuilder::CacheArchetypeHandle()
 {
 	if (CachedArchetypeHandle.IsValid() == false)
 	{
-		CachedArchetypeHandle = EntityManager->CreateArchetype(Composition);
+		CachedArchetypeHandle = EntityManager->CreateArchetype(Composition, ArchetypeCreationParams);
 	}
 }
 

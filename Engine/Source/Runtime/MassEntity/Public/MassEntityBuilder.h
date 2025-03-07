@@ -73,6 +73,20 @@ struct MASSENTITY_API FEntityBuilder
 	/** Destructor - automatically commits entity creation if not explicitly aborted or committed beforehand. */
 	~FEntityBuilder();
 
+	/** Creates an instance of FEntityBuilder and populates it with provided data */
+	static FEntityBuilder Make(const TSharedRef<FMassEntityManager>& InEntityManager
+		, const FMassArchetypeCompositionDescriptor& Composition
+		, TConstArrayView<FInstancedStruct> InitialFragmentValues = {}
+		, TConstArrayView<FConstSharedStruct> ConstSharedFragments = {}
+		, TConstArrayView<FSharedStruct> SharedFragments = {});
+
+	/** Creates an instance of FEntityBuilder and populates it with provided data, using move-semantics on said data */
+	static FEntityBuilder Make(const TSharedRef<FMassEntityManager>& InEntityManager
+		, const FMassArchetypeCompositionDescriptor& Composition
+		, TArray<FInstancedStruct>&& InitialFragmentValues
+		, TArray<FConstSharedStruct>&& ConstSharedFragments
+		, TArray<FSharedStruct>&& SharedFragments);
+
 	/**
 	 * Finalizes the creation of the entity with the specified fragments and configurations.
 	 * Note that this function needs to be called manually, no automated entity creation will take place upon builder's destruction. 
@@ -170,6 +184,13 @@ struct MASSENTITY_API FEntityBuilder
 	template<typename T>
 	T* Find() requires (CElement<T> && !(CTag<T> || CChunkFragment<T>));
 
+	/**
+	 * Advanced functionality. Can be used to provide additional parameters that will be used to
+	 * create the entity's target archetype. Note that these parameters will take effect only if
+	 * the target archetype doesn't exist yet.
+	 */
+	void ConfigureArchetypeCreation(const FMassArchetypeCreationParams& InCreationParams);
+
 	/** Converts the builder to a FMassEntityHandle, reserving the entity handle if not already committed. */
 	[[nodiscard]] FMassEntityHandle GetEntityHandle() const;
 
@@ -205,6 +226,9 @@ private:
 
 	FMassArchetypeSharedFragmentValues CachedSharedFragmentValues;
 	FMassArchetypeHandle CachedArchetypeHandle;
+
+	/** stores optional FMassArchetypeCreationParams, that will be used if the target archetype doesn't exist yet */
+	FMassArchetypeCreationParams ArchetypeCreationParams;
 
 	template<CFragment T> 
 	TArray<FInstancedStruct>& GetInstancedStructContainerInternal() 
@@ -386,6 +410,11 @@ inline bool FEntityBuilder::IsCommitted() const
 inline TSharedRef<FMassEntityManager> FEntityBuilder::GetEntityManager()
 {
 	return EntityManager;
+}
+
+inline void FEntityBuilder::ConfigureArchetypeCreation(const FMassArchetypeCreationParams& InCreationParams)
+{
+	ArchetypeCreationParams = InCreationParams;
 }
 
 } // namespace UE::Mass

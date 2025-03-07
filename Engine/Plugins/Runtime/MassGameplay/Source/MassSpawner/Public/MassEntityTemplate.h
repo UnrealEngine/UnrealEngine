@@ -21,7 +21,10 @@ struct FMassEntityView;
 struct FMassEntityTemplateIDFactory;
 struct FMassEntityTemplate;
 struct FMassEntityManager;
-
+namespace UE::Mass
+{
+	struct FEntityBuilder;
+}
 
 //ID of the template an entity is using
 USTRUCT()
@@ -310,6 +313,8 @@ struct MASSSPAWNER_API FMassEntityTemplateData
 	bool SlowIsEquivalent(const FMassEntityTemplateData& Other) const;
 
 	FMassArchetypeCreationParams& GetArchetypeCreationParams();
+
+	UE::Mass::FEntityBuilder CreateEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager) const;
 	
 protected:
 	FMassArchetypeCompositionDescriptor Composition;
@@ -362,6 +367,8 @@ struct MASSSPAWNER_API FMassEntityTemplate final : public TSharedFromThis<FMassE
 	const FMassArchetypeSharedFragmentValues& GetSharedFragmentValues() const;
 	TConstArrayView<FInstancedStruct> GetInitialFragmentValues() const;
 	const FMassEntityTemplateData& GetTemplateData() const;
+
+	UE::Mass::FEntityBuilder CreateEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager) const;
 
 private:
 	FMassEntityTemplateData TemplateData;
@@ -485,3 +492,4 @@ inline const FMassEntityTemplateData& FMassEntityTemplate::GetTemplateData() con
 {
 	return TemplateData;
 }
+
