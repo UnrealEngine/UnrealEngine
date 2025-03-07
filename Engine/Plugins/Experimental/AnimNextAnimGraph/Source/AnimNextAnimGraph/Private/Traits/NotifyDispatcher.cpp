@@ -89,6 +89,10 @@ namespace UE::AnimNext
 	void FNotifyQueueDispatchEvent::Execute() const
 	{
 		USkeletalMeshComponent* SkeletalMeshComponent = WeakSkeletalMeshComponent.Get();
+		if (SkeletalMeshComponent == nullptr)
+		{
+			return;
+		}
 
 		// Order of dispatch here mimics that of UAnimInstance::TriggerAnimNotifies
 
