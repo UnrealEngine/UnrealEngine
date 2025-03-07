@@ -147,7 +147,7 @@ namespace Gauntlet
 		}
 	}
 
-	public class RpcTargetRegistry : IDisposable
+	public class RpcTargetRegistry
 	{
 		#region RPC Target Accessors
 		/// <summary>
@@ -173,6 +173,7 @@ namespace Gauntlet
 		private int CurrentClientRpcTargetIndex = 0;
 		private int CurrentServerRpcTargetIndex = 0;
 		private int CurrentEditorRpcTargetIndex = 0;
+
 		#endregion
 
 		#region RPC Target Configuration Base Values
@@ -230,7 +231,7 @@ namespace Gauntlet
 
 		~RpcTargetRegistry()
 		{
-			ReleaseUnmanagedResources();
+			RpcExecutor.Instance.ShutdownListenThread();
 		}
 
 		public void AddNewTarget(string InName, string IpAddress = "localhost", int Port = 12321, UnrealTargetRole InType = UnrealTargetRole.Client)
@@ -558,17 +559,5 @@ namespace Gauntlet
 			return ProcessUri;
 		}
 		#endregion //Target Config Helpers
-
-		private void ReleaseUnmanagedResources()
-		{
-			RpcExecutor.Instance?.ShutdownListenThread();
-			RpcTargets.Clear();
-		}
-
-		public void Dispose()
-		{
-			ReleaseUnmanagedResources();
-			GC.SuppressFinalize(this);
-		}
 	}
 }
