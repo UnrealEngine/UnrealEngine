@@ -103,7 +103,7 @@ struct FNiagaraSystemViewModelOptions
 
 struct FNiagaraStackModuleData
 {
-	UNiagaraNodeFunctionCall* ModuleNode;
+	TWeakObjectPtr<UNiagaraNodeFunctionCall> WeakModuleNode;
 	ENiagaraScriptUsage Usage;
 	FGuid UsageId;
 	int32 Index;

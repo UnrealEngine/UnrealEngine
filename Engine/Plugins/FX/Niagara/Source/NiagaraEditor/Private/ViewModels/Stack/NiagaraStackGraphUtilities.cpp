@@ -4292,9 +4292,10 @@ FGuid FNiagaraStackGraphUtilities::GetScriptVariableIdForLinkedModuleParameterHa
 
 bool FNiagaraStackGraphUtilities::DependencyUtilities::DoesStackModuleProvideDependency(const FNiagaraStackModuleData& StackModuleData, const FNiagaraModuleDependency& SourceModuleRequiredDependency, const UNiagaraNodeOutput& SourceOutputNode)
 {
-	if (StackModuleData.ModuleNode != nullptr && StackModuleData.ModuleNode->FunctionScript != nullptr)
+	UNiagaraNodeFunctionCall* ModuleNode = StackModuleData.WeakModuleNode.Get();
+	if (ModuleNode != nullptr && ModuleNode->FunctionScript != nullptr)
 	{
-		FVersionedNiagaraScriptData* ScriptData = StackModuleData.ModuleNode->FunctionScript->GetScriptData(StackModuleData.ModuleNode->SelectedScriptVersion);
+		FVersionedNiagaraScriptData* ScriptData = ModuleNode->FunctionScript->GetScriptData(ModuleNode->SelectedScriptVersion);
 		if (ScriptData && ScriptData->ProvidedDependencies.Contains(SourceModuleRequiredDependency.Id))
 		{
 			if (SourceModuleRequiredDependency.ScriptConstraint == ENiagaraModuleDependencyScriptConstraint::AllScripts)
@@ -4304,7 +4305,7 @@ bool FNiagaraStackGraphUtilities::DependencyUtilities::DoesStackModuleProvideDep
 
 			if (SourceModuleRequiredDependency.ScriptConstraint == ENiagaraModuleDependencyScriptConstraint::SameScript)
 			{
-				UNiagaraNodeOutput* OutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*StackModuleData.ModuleNode);
+				UNiagaraNodeOutput* OutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*ModuleNode);
 				return OutputNode != nullptr && UNiagaraScript::IsEquivalentUsage(OutputNode->GetUsage(), SourceOutputNode.GetUsage()) && OutputNode->GetUsageId() == SourceOutputNode.GetUsageId();
 			}
 		}
@@ -4530,7 +4531,9 @@ int32 FNiagaraStackGraphUtilities::DependencyUtilities::FindBestIndexForModuleIn
 		{
 			return *OutputNodePtr;
 		}
-		UNiagaraNodeOutput* OutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*StackModuleData.ModuleNode);
+		UNiagaraNodeFunctionCall* ModuleNode = StackModuleData.WeakModuleNode.Get();
+		check(ModuleNode != nullptr);
+		UNiagaraNodeOutput* OutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*ModuleNode);
 		ScriptUsageToOutputNode.Add(StackModuleData.Usage, OutputNode);
 		return OutputNode;
 	};
@@ -4585,17 +4588,22 @@ int32 FNiagaraStackGraphUtilities::DependencyUtilities::FindBestIndexForModuleIn
 	bool bProvidedDependencyUpperBoundFound = false;
 
 	const TArray<FName>& NewModuleScriptProvidedDependencies = ScriptData->ProvidedDependencies;
-	auto GetStackModuleDataRequiredDependenciesBeingProvided = [&NewModuleScriptProvidedDependencies](const FNiagaraStackModuleData& StackModuleData)->const TArray<FNiagaraModuleDependency> /*OutDependencies*/ {
-		TArray<FNiagaraModuleDependency> OutDependencies;
-		for (FNiagaraModuleDependency& RequiredDependency : StackModuleData.ModuleNode->GetScriptData()->RequiredDependencies)
+	auto GetStackModuleDataRequiredDependenciesBeingProvided =
+		[&NewModuleScriptProvidedDependencies](const FNiagaraStackModuleData& StackModuleData)->const TArray<FNiagaraModuleDependency> /*OutDependencies*/
 		{
-			if (NewModuleScriptProvidedDependencies.Contains(RequiredDependency.Id))
+			TArray<FNiagaraModuleDependency> OutDependencies;
+			if (UNiagaraNodeFunctionCall* ModuleNode = StackModuleData.WeakModuleNode.Get())
 			{
-				OutDependencies.Add(RequiredDependency);
+				for (FNiagaraModuleDependency& RequiredDependency : ModuleNode->GetScriptData()->RequiredDependencies)
+				{
+					if (NewModuleScriptProvidedDependencies.Contains(RequiredDependency.Id))
+					{
+						OutDependencies.Add(RequiredDependency);
+					}
+				}
 			}
-		}
-		return OutDependencies;
-	};
+			return OutDependencies;
+		};
 
 	for (const FNiagaraStackModuleData& CurrentStackModuleData : StackModuleData)
 	{
