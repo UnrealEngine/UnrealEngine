@@ -2588,16 +2588,19 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, FPackag
 
 			if (!bEditorOnly)
 			{
-				if (!PackageData.HasCookedPlatform(Platform, true /* bIncludeFailed */))
+				bool bIsReferenceAnError = true;
+				const UPackage* UnrealPackage = FindPackage(NULL, *PackageData.GetPackageName().ToString());
+				if (UnrealPackage && UnrealPackage->HasAnyPackageFlags(PKG_RuntimeGenerated))
 				{
-					// AllowUncookedAssetReferences should only be used when the DLC plugin to cook is going to be
-					// mounted where uncooked packages are available. This will allow a DLC plugin to be recooked 
-					// continually and mounted in an uncooked editor which is useful for CI.
-					if (!InCOTFS.CookByTheBookOptions->bAllowUncookedAssetReferences)
-					{
-						UE_LOG(LogCook, Error,
-							TEXT("Uncooked Engine or Game content %s is being referenced by DLC!"), *NameBuffer);
-					}
+					bIsReferenceAnError = false;
+				}
+				if (bIsReferenceAnError)
+				{
+					bIsReferenceAnError = !PackageData.HasCookedPlatform(Platform, true /* bIncludeFailed */) && !InCOTFS.CookByTheBookOptions->bAllowUncookedAssetReferences;
+				}
+				if (bIsReferenceAnError)
+				{
+					UE_LOG(LogCook, Error, TEXT("Uncooked Engine or Game content %s is being referenced by DLC!"), *NameBuffer);
 				}
 				OutReason = ESuppressCookReason::NotInCurrentPlugin;
 				bOutCookable = false;
