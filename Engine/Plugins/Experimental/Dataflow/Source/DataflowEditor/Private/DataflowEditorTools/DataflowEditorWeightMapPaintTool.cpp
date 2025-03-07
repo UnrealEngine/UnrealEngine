@@ -636,7 +636,8 @@ void UDataflowEditorWeightMapPaintTool::UpdateROI(const FSculptBrushStamp& Brush
 	}
 
 	FVector3d CenterNormal = Mesh->IsTriangle(CenterTID) ? TriNormals[CenterTID] : FVector3d::One();		// One so that normal check always passes
-	
+
+	bool bVolumetric = (FilterProperties->BrushAreaMode == EMeshVertexPaintBrushAreaType::Volumetric);
 	bool bUseAngleThreshold = FilterProperties->AngleThreshold < 180.0f;
 	double DotAngleThreshold = FMathd::Cos(FilterProperties->AngleThreshold * FMathd::DegToRad);
 	bool bStopAtUVSeams = FilterProperties->bUVSeams;
@@ -657,24 +658,35 @@ void UDataflowEditorWeightMapPaintTool::UpdateROI(const FSculptBrushStamp& Brush
 		}
 		return false;
 	};
-
 	bool bFill = (FilterProperties->SubToolType == EDataflowEditorWeightMapPaintInteractionType::Fill);
-
-	if (Mesh->IsTriangle(CenterTID))
+	
+	if (bVolumetric)
 	{
-		TArray<int32> StartROI;
-		StartROI.Add(CenterTID);
-		FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, TriangleROI, &TempROIBuffer,
-			[&](int t1, int t2) 
-		{ 
-			if ((Mesh->GetTriCentroid(t2) - BrushPos).SquaredLength() < RadiusSqr)
+		Octree.RangeQuery(BrushBox,
+			[&](int TriIdx) {
+			if ((Mesh->GetTriCentroid(TriIdx) - BrushPos).SquaredLength() < RadiusSqr)
 			{
-				return CheckEdgeCriteria(t1, t2);
+				TriangleROI.Add(TriIdx);
 			}
-			return false;
 		});
 	}
-
+	else
+	{
+		if (Mesh->IsTriangle(CenterTID))
+		{
+			TArray<int32> StartROI;
+			StartROI.Add(CenterTID);
+			FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, TriangleROI, &TempROIBuffer,
+				[&](int t1, int t2) 
+			{ 
+				if ((Mesh->GetTriCentroid(t2) - BrushPos).SquaredLength() < RadiusSqr)
+				{
+					return CheckEdgeCriteria(t1, t2);
+				}
+				return false;
+			});
+		}
+	}
 	if (bFill)
 	{
 		TArray<int32> StartROI;
