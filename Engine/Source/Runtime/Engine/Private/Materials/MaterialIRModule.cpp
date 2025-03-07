@@ -59,7 +59,7 @@ const TCHAR* FMaterialIRModule::PushUserString(FString InString)
 
 void FMaterialIRModule::AddError(UMaterialExpression* Expression, FString Message)
 {
-	Errors.Emplace(Expression, MoveTemp(Message));
+	Errors.Push({ Expression, MoveTemp(Message) });
 }
 
 #endif // #if WITH_EDITOR
