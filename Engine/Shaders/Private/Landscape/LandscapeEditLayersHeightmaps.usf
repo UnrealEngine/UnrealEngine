@@ -194,28 +194,6 @@ void GenerateNormalsPS(in float4 SVPos : SV_POSITION, out float4 OutColor : SV_T
 	//BR.w *= MaskMaxBorderX * MaskMaxBorderY;
 	//BB.w *= MaskMaxBorderY;
 
-	// TODO [jonathan.bard] This is not supported and we probably don't want to keep this : 
-	//// HACK [chris.tchou] remove once we have a better boundary normal solution
-	//bool bApplyNormalBoundaryOverride = (OutputConfig.w >= 1.5);
-	//bool bIsOnBoundary = (TL.w * BR.w == 0.0);
-	//if (bApplyNormalBoundaryOverride && bIsOnBoundary)
-	//{
-	//	// Resample heights from the Captured Boundary texture, which is assumed to have height data everywhere
-	//	Red0 = ReadTexture2.GatherRed(ReadTexture2Sampler, GatherLocation - TexelSize);
-	//	Green0 = ReadTexture2.GatherGreen(ReadTexture2Sampler, GatherLocation - TexelSize);
-	//	Red1 = ReadTexture2.GatherRed(ReadTexture2Sampler, GatherLocation);
-	//	Green1 = ReadTexture2.GatherGreen(ReadTexture2Sampler, GatherLocation);
-
-	//	// recalculate heights and replace masks with 1.0
-	//	TL.zw = float2(ExtractAndScaleHeight(float2(Red0.w, Green0.w)), 1.0f);
-	//	TT.zw = float2(ExtractAndScaleHeight(float2(Red0.z, Green0.z)), 1.0f);
-	//	CC.zw = float2(ExtractAndScaleHeight(float2(Red0.y, Green0.y)), 1.0f);
-	//	LL.zw = float2(ExtractAndScaleHeight(float2(Red0.x, Green0.x)), 1.0f);
-	//	RR.zw = float2(ExtractAndScaleHeight(float2(Red1.z, Green1.z)), 1.0f);
-	//	BR.zw = float2(ExtractAndScaleHeight(float2(Red1.y, Green1.y)), 1.0f);
-	//	BB.zw = float2(ExtractAndScaleHeight(float2(Red1.x, Green1.x)), 1.0f);
-	//}
-
 	float3 N0 = ComputeNullableTriangleNormal(CC, LL, TL);
 	float3 N1 = ComputeNullableTriangleNormal(TL, TT, CC);
 	float3 N2 = ComputeNullableTriangleNormal(LL, CC, BB);

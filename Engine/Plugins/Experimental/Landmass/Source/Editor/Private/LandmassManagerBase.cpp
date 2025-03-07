@@ -492,9 +492,8 @@ void ALandmassManagerBase::TogglePreviewMode_Implementation(bool bEnablePreviewM
 
 }
 
-void ALandmassManagerBase::SetCaptureBoundaryNormals(bool bInCaptureBoundaryNormals)
+void ALandmassManagerBase::SetCaptureBoundaryNormals(bool)
 {
-	bCaptureBoundaryNormals = bInCaptureBoundaryNormals;
 }
 
 void ALandmassManagerBase::MoveBrushUp(ALandmassActor* BrushToMove)

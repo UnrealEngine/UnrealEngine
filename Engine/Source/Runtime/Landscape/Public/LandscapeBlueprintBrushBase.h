@@ -74,8 +74,6 @@ protected:
 	FTransform CurrentRenderAreaWorldTransform;
 	FIntPoint CurrentRenderAreaSize = FIntPoint(ForceInitToZero);
 	FIntPoint CurrentRenderTargetSize = FIntPoint(ForceInitToZero);
-
-	bool bCaptureBoundaryNormals = false;	// HACK [chris.tchou] remove once we have a better boundary normal solution
 #endif // WITH_EDITORONLY_DATA
 
 public:
@@ -154,7 +152,5 @@ public:
 	LANDSCAPE_API virtual void PushDeferredLayersContentUpdate();
 
 	virtual bool CanChangeIsSpatiallyLoadedFlag() const override { return false; }
-
-	bool GetCaptureBoundaryNormals() { return bCaptureBoundaryNormals; }	// HACK [chris.tchou] remove once we have a better boundary normal solution
 #endif // WITH_EDITOR
 };

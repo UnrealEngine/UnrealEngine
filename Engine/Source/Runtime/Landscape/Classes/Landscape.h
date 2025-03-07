@@ -64,7 +64,6 @@ enum class EHeightmapRTType : uint8
 	HeightmapRT_Scratch1,
 	HeightmapRT_Scratch2,
 	HeightmapRT_Scratch3,
-	HeightmapRT_BoundaryNormal, // HACK [chris.tchou] remove once we have a better boundary normal solution
 	// Mips RT
 	HeightmapRT_Mip1,
 	HeightmapRT_Mip2,
@@ -517,10 +516,9 @@ private:
 	void OnLayerCreatedInternal(FLandscapeLayer& Layer);
 
 	bool SupportsEditLayersLocalMerge();
-	bool HasNormalCaptureBPBrushLayer();
 
 	ELandscapeEditLayersMergeMode GetEditLayersMergeMode();
-	bool CreateLayersRenderingResource(bool bUseNormalCapture);
+	bool CreateLayersRenderingResource();
 	void PrepareEditLayersLocalMergeResources();
 	void UpdateLayersContent(bool bInWaitForStreaming = false, bool bInSkipMonitorLandscapeEdModeChanges = false, bool bIntermediateRender = false, bool bFlushRender = false);
 	void MonitorShaderCompilation();
@@ -595,7 +593,7 @@ private:
 
 	void CopyTexturePS(const FString& InSourceDebugName, FTextureResource* InSourceResource, const FString& InDestDebugName, FTextureResource* InDestResource) const;
 
-	void InitializeLayers(bool bUseNormalCapture);
+	void InitializeLayers();
 	
 	void PrintLayersDebugRT(const FString& InContext, UTextureRenderTarget2D* InDebugRT, uint8 InMipRender = 0, bool InOutputHeight = true, bool InOutputNormals = false) const;
 	void PrintLayersDebugTextureResource(const FString& InContext, FTextureResource* InTextureResource, uint8 InMipRender = 0, bool InOutputHeight = true, bool InOutputNormals = false) const;
@@ -702,9 +700,6 @@ private:
 
 	UPROPERTY(Transient)
 	bool bLandscapeLayersAreInitialized;
-	
-	UPROPERTY(Transient)
-	bool bLandscapeLayersAreInitializedForNormalCapture;
 
 	UPROPERTY(Transient)
 	bool bLandscapeLayersAreUsingLocalMerge;

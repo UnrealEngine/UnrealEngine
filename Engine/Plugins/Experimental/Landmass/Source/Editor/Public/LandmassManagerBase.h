@@ -124,6 +124,7 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, meta = (ForceAsFunction), Category = Default)
 	void TogglePreviewMode(bool bEnablePreviewMode);
 
+	UE_DEPRECATED(5.6, "This no longer has an effect")
 	UFUNCTION(BlueprintCallable, Category = Default)
 	void SetCaptureBoundaryNormals(bool bInCaptureBoundaryNormals);
 	
