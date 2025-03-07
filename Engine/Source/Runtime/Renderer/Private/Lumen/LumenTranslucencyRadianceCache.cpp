@@ -184,11 +184,15 @@ void FLumenTranslucencyRadianceCacheMarkMeshProcessor::AddMeshBatch(const FMeshB
 {
 	LLM_SCOPE_BYTAG(Lumen);
 
+	if (!ViewIfDynamicMeshCommand)
+	{
+		return;
+	}
+
 	const bool bIsTranslucencyMarkPassNeeded = ShouldRenderLumenDiffuseGI(Scene, *ViewIfDynamicMeshCommand) || IsTranslucencyLightingVolumeUsingVoxelMarking();
 
 	if (MeshBatch.bUseForMaterial 
 		&& PrimitiveSceneProxy
-		&& ViewIfDynamicMeshCommand
 		//@todo - this filter should be done at a higher level
 		&& bIsTranslucencyMarkPassNeeded)
 	{
