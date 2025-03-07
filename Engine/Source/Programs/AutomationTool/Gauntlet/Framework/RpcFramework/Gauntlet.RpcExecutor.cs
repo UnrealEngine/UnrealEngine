@@ -12,6 +12,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using EpicGames.Core;
 using ThreadState = System.Threading.ThreadState;
 
 namespace Gauntlet
@@ -189,7 +190,7 @@ namespace Gauntlet
 			{
 				RequestListener.Prefixes.Add(String.Format("http://{0}/", GetListenAddressAndPort()));
 				Log.Info("Base URL is: " + String.Format("http://{0}/", GetListenAddressAndPort()));
-				RegisterHttpRoute(new RouteMapping("/sendmessage"), HandleIncomingMessage);
+				RegisterHttpRoute(new RouteMapping("/sendmessage"), HandleIncomingMessage, true);
 				RequestListener.Start();
 			}
 			catch (Exception ex)
@@ -682,10 +683,22 @@ namespace Gauntlet
 				HttpListenThread = new Thread(ListenLoopThread);
 				HttpListenThread.Start();
 			}
+			else
+			{
+				Gauntlet.Log.Warning(KnownLogEvents.Gauntlet, "RPC Executor tried to start a new listening thread but there's already an active one in the \"{RPCListeningThreadState}\" state", HttpListenThread.ThreadState);
+				if (HttpListenThread.ThreadState != ThreadState.Running && !RequestListener.IsListening)
+				{
+					Gauntlet.Log.Info("Trying to force start RPC listen thread");
+					bHasReceivedTerminationCall = false;
+					HttpListenThread = new Thread(ListenLoopThread);
+					HttpListenThread.Start();
+				}
+			}
 		}
 
 		public void ShutdownListenThread()
 		{
+			Gauntlet.Log.Verbose("RPC Executor shutting down Listen Thread");
 			if (HttpListenThread != null)
 			{
 				bHasReceivedTerminationCall = true;
