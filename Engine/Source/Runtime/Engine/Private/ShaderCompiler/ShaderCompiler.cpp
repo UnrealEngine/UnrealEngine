@@ -2997,14 +2997,13 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 	Result += "#endif\n";
 }
 
+/**
+ * Basic validation of virtual shader file paths. This used to also require 'VirtualShaderFilePath' to include "/Generated/",
+ * which is no longer desired to allow compiling transient code that acts as a proxy for any other shader.
+ */
 void ValidateShaderFilePath(const FString& VirtualShaderFilePath, const FString& VirtualSourceFilePath)
 {
 	check(CheckVirtualShaderFilePath(VirtualShaderFilePath));
-
-	checkf(VirtualShaderFilePath.Contains(TEXT("/Generated/")),
-		TEXT("Incorrect virtual shader path for generated file '%s': Generated files must be located under an "
-				"non existing 'Generated' directory, for instance: /Engine/Generated/ or /Plugin/FooBar/Generated/."),
-		*VirtualShaderFilePath);
 
 	checkf(VirtualShaderFilePath == VirtualSourceFilePath || FPaths::GetExtension(VirtualShaderFilePath) == TEXT("ush"),
 		TEXT("Incorrect virtual shader path extension for generated file '%s': Generated file must either be the "
