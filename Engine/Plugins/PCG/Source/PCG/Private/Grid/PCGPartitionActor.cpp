@@ -623,6 +623,21 @@ AActor* APCGPartitionActor::GetSceneOutlinerParent() const
 		return Super::GetSceneOutlinerParent();
 	}	
 }
+
+bool APCGPartitionActor::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+
+	if (InProperty && InProperty->GetFName() == AActor::GetHLODLayerPropertyName())
+	{
+		return false;
+	}
+
+	return true;
+}
 #endif // WITH_EDITOR
 
 void APCGPartitionActor::PostCreation(const FPCGGridDescriptor& GridDescriptor)

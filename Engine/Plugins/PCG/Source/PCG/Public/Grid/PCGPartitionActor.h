@@ -43,6 +43,7 @@ public:
 	virtual AActor* GetSceneOutlinerParent() const override;
 	virtual bool ShouldExport() override { return false; }
 	virtual bool ShouldImport(FStringView ActorPropString, bool IsMovingLevel) override { return false; }
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 	//~End AActor Interface
 
