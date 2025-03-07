@@ -131,7 +131,7 @@ public:
 
 	virtual void SetIsSimulateInEditorViewport(bool bInIsSimulateInEditorViewport) { };
 
-	// TODO: Deprecate? Nothing uses this.
+	UE_DEPRECATED(5.6, "This function will be removed in a future release.")
 	virtual bool WantsPollingMouseMovement(void) const { return true; }
 
 	virtual void MouseEnter( FViewport* Viewport,int32 x, int32 y ) {}
