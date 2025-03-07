@@ -409,27 +409,12 @@ bool UPackage::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags
 
 FIoHash UPackage::GetSavedHash() const
 {
-#if UE_STRIP_DEPRECATED_PROPERTIES
-	return FIoHash();
-#else
-	FIoHash Result;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	FMemory::Memcpy(&Result.GetBytes(), &Guid,
-		FMath::Min(sizeof(decltype(Result.GetBytes())), sizeof(Guid)));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	return Result;
-#endif
+	return SavedHash;
 }
 
 void UPackage::SetSavedHash(const FIoHash& InSavedHash)
 {
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Guid = FGuid();
-	FMemory::Memcpy(&Guid, &InSavedHash.GetBytes(),
-		FMath::Min(sizeof(Guid), sizeof(decltype(InSavedHash.GetBytes()))));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-#endif
+	SavedHash = InSavedHash;
 }
 
 #endif

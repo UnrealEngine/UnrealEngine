@@ -2507,18 +2507,6 @@ void FCookGenerationInfo::CreatePackageHash()
 		}
 	}
 	PackageHash = FIoHash(Blake3.Finalize());
-	// We store the PackageHash as a FIoHash, but UPackage and FAssetPackageData store it as a FGuid, which is smaller,
-	// so we have to remove any data which doesn't fit into FGuid. This can be removed when we remove the deprecated
-	// Guid storage on UPackage.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	constexpr int SizeDifference = sizeof(PackageHash) - sizeof(decltype(DeclVal<UPackage>().GetGuid()));
-	if (SizeDifference > 0)
-	{
-		FMemory::Memset(((uint8*)&PackageHash.GetBytes())
-			+ (sizeof(decltype(PackageHash.GetBytes())) - SizeDifference),
-			0, SizeDifference);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 void FCookGenerationInfo::IterativeCookValidateOrClear(FGenerationHelper& GenerationHelper,

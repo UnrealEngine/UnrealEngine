@@ -170,7 +170,7 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 	SaveArgs.TopLevelFlags = RF_Public;
 	SaveArgs.bForceByteSwapping = (!TargetPlatform->IsLittleEndian()) ^ (!PLATFORM_LITTLE_ENDIAN);;
 	SaveArgs.bWarnOfLongFilename = false;
-	SaveArgs.SaveFlags = SAVE_AllowTimeout|SAVE_KeepGUID;
+	SaveArgs.SaveFlags = SAVE_AllowTimeout;
 	SaveArgs.ArchiveCookData = &CookData;
 	SaveArgs.bSlowTask = true;
 	SaveArgs.SavePackageContext = &SaveContext;

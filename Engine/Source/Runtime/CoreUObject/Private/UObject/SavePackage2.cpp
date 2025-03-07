@@ -1278,30 +1278,6 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 	}
 
 #if WITH_EDITORONLY_DATA
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	const FGuid* OutputPackageGuid = SaveContext.GetSaveArgs().OutputPackageGuid.GetPtrOrNull();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	if (OutputPackageGuid)
-	{
-		FIoHash SavedHash;
-		FMemory::Memcpy(&SavedHash.GetBytes(), OutputPackageGuid,
-			FMath::Min(sizeof(decltype(SavedHash.GetBytes())), sizeof(*OutputPackageGuid)));
-		Linker->Summary.SetSavedHash(SavedHash);
-	}
-	else
-	{
-		if (!SaveContext.IsKeepGuid())
-		{
-			// TODO: Change this to instead be calculated later after the save from a hash of the saved data.
-			// Remove IsKeepGuid and OutputPackageGuid when that occurs.
-			FGuid Guid = FGuid::NewGuid();
-			FIoHash SavedHash;
-			FMemory::Memcpy(&SavedHash.GetBytes(), &Guid,
-				FMath::Min(sizeof(decltype(SavedHash.GetBytes())), sizeof(Guid)));
-			SaveContext.GetPackage()->SetSavedHash(SavedHash);
-		}
-		Linker->Summary.SetSavedHash(SaveContext.GetPackage()->GetSavedHash());
-	}
 	Linker->Summary.PersistentGuid = SaveContext.GetPackage()->GetPersistentGuid();
 #endif
 	Linker->Summary.Generations = TArray<FGenerationInfo>{ FGenerationInfo(0, 0) };
@@ -2984,7 +2960,25 @@ ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredAr
 
 		if (!SaveContext.IsTextFormat())
 		{
+			// Seek to beginning of the file to overwrite the previously-written placeholder Summary.
 			Linker->Seek(0);
+			// For the upcoming calculation of the SavedHash, set a placeholder SavedHash of 0.
+			// We overwrite this in FinalizeFile.
+#if WITH_EDITORONLY_DATA
+			Linker->Summary.SetSavedHash(FIoHash());
+#endif
+		}
+		else
+		{
+			// Calculating a SaveHash for text-based format is not yet implemented, and it's not clear what it should
+			// be; should it be a hash of the text file? Should we save the file to binary to calculate the SaveHash
+			// and then save it to text and write in the calculated SaveHash?
+			// For now, just copy the original SaveHash from the package.
+#if WITH_EDITORONLY_DATA
+			FIoHash SavedHash = SaveContext.GetPackage()->GetSavedHash();
+			SaveContext.PackageSavedHash = SavedHash;
+			Linker->Summary.SetSavedHash(SavedHash);
+#endif
 		}
 		{
 			StructuredArchiveRoot.EnterField(TEXT("Summary")) << Linker->Summary;
@@ -3002,9 +2996,108 @@ ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredAr
 	return ReturnSuccessOrCancel();
 }
 
+static bool TryCalculateSavedHashAndWriteItBackToMemoryWriter(FLargeMemoryWriter* Writer,
+	FPackageFileSummary& Summary, FStringView PackageDebugName, FIoHash& OutSavedHash)
+{
+#if WITH_EDITORONLY_DATA
+	// We only hash the Header+Exports archive up to PayloadTocOffset. The package trailer is written after that point,
+	// and can be stored in other files rather than appended to the end of the Header+Exports file depending on user
+	// settings. The hashes for the contents of the packageheader are embedded in the BulkDatas that store their bytes
+	// in it, so its bytes are incorporated into our hash of the Header+Exports bytes which include those hashes.
+	//
+	// Our SavedHash does not yet include the data in the CreatePayloadSidecarFile file, that feature is not currently
+	// used and we expect to remove it.
+	//
+	// Our SaveHash does not include data in the separate .ubulk file created when cooking; this is okay for the same
+	// reason as the packagetrailer: the hash of the bytes of the bulk data are included in the bulkdata structs that
+	// we do serialize.
+	int64 HashEnd = Summary.PayloadTocOffset > 0 ? Summary.PayloadTocOffset : Writer->TotalSize();
+
+	OutSavedHash = FIoHash::HashBuffer(Writer->GetData(), HashEnd);
+	Summary.SetSavedHash(OutSavedHash);
+
+	int64 SavedHashOffset = Summary.GetSavedHashRelativeOffset();
+	if (SavedHashOffset < 0 
+		|| SavedHashOffset + static_cast<int64>(sizeof(FIoHash)) > Writer->TotalSize())
+	{
+		UE_LOG(LogSavePackage, Error,
+			TEXT("Error writing PackageSaveHash for '%.*s': GetSavedHashRelativeOffset out of range: %" INT64_FMT " not in (0, %" INT64_FMT ")."),
+			PackageDebugName.Len(), PackageDebugName.GetData(), SavedHashOffset, Writer->TotalSize());
+		return false;
+	}
+
+	int64 SavedWriteOffset = Writer->Tell();
+	Writer->Seek(SavedHashOffset);
+	*Writer << OutSavedHash;
+	Writer->Seek(SavedWriteOffset);
+	return true;
+#else
+	OutSavedHash = FIoHash::Zero;
+	return true;
+#endif
+}
+
+static bool TryCalculateSavedHashAndWriteItBackToFile(const FString& Filename,
+	FPackageFileSummary& Summary, bool bByteSwapping, FStringView PackageDebugName, FIoHash& OutSavedHash)
+{
+#if WITH_EDITORONLY_DATA
+	bool bWroteSavedHash = false;
+
+	// See comment on PayloadTocOffset in TryCalculateSavedHashAndWriteItBackToMemoryWriter.
+
+	int64 HashEnd = Summary.PayloadTocOffset > 0 ? Summary.PayloadTocOffset : -1;
+	if (!UE::SavePackageUtilities::TryHashFile(Filename, OutSavedHash, 0 /* RangeStart */, HashEnd))
+	{
+		UE_LOG(LogSavePackage, Error,
+			TEXT("Error writing PackageSaveHash for '%.*s': Could not hash file %s."),
+			PackageDebugName.Len(), PackageDebugName.GetData(), *Filename);
+		return false;
+	}
+	Summary.SetSavedHash(OutSavedHash);
+
+	TUniquePtr<FArchive> ReopenedFile(IFileManager::Get().CreateFileWriter(*Filename, FILEWRITE_Append));
+	if (!ReopenedFile)
+	{
+		UE_LOG(LogSavePackage, Error,
+			TEXT("Error writing PackageSaveHash for '%.*s': Could not open for writing file %s."),
+			PackageDebugName.Len(), PackageDebugName.GetData(), *Filename);
+		return false;
+	}
+
+	int64 SavedHashOffset = Summary.GetSavedHashRelativeOffset();
+	if (SavedHashOffset < 0
+		|| SavedHashOffset + static_cast<int64>(sizeof(FIoHash)) > ReopenedFile->TotalSize())
+	{
+		UE_LOG(LogSavePackage, Error,
+			TEXT("Error writing PackageSaveHash for '%.*s': GetSavedHashRelativeOffset out of range: %" INT64_FMT " not in (0, %" INT64_FMT ")."),
+			PackageDebugName.Len(), PackageDebugName.GetData(), SavedHashOffset, ReopenedFile->TotalSize());
+		return false;
+	}
+
+	ReopenedFile->SetByteSwapping(bByteSwapping);
+	ReopenedFile->Seek(SavedHashOffset);
+	*ReopenedFile << OutSavedHash;
+
+	if (ReopenedFile->IsError())
+	{
+		UE_LOG(LogSavePackage, Error,
+			TEXT("Error writing PackageSaveHash for '%.*s': Write failed to file %s."),
+			PackageDebugName.Len(), PackageDebugName.GetData(), *Filename);
+		return false;
+	}
+
+	return true;
+#else
+	OutSavedHash = FIoHash::Zero;
+	return true;
+#endif
+}
+
 ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRoot, FSaveContext& SaveContext)
 {
 	SCOPED_SAVETIMER(UPackage_Save_FinalizeFile);
+
+	FIoHash SavedHash;
 
 	FSavePackageContext* SavePackageContext = SaveContext.GetSavePackageContext();
 	IPackageWriter* PackageWriter = SavePackageContext ? SavePackageContext->PackageWriter : nullptr;
@@ -3013,6 +3106,11 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 	if (PackageWriter)
 	{
 		FLargeMemoryWriter* Writer = static_cast<FLargeMemoryWriter*>(Linker->Saver);
+		if (!TryCalculateSavedHashAndWriteItBackToMemoryWriter(Writer, Linker->Summary,
+			SaveContext.GetFilename(), SavedHash))
+		{
+			return ESavePackageResult::Error;
+		}
 
 		IPackageWriter::FPackageInfo PackageInfo;
 		PackageInfo.PackageName = SaveContext.GetPackage()->GetFName();
@@ -3043,6 +3141,11 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 		if (SaveContext.IsSaveToMemory())
 		{
 			FLargeMemoryWriter* Writer = static_cast<FLargeMemoryWriter*>(Linker->Saver);
+			if (!TryCalculateSavedHashAndWriteItBackToMemoryWriter(Writer, Linker->Summary,
+				SaveContext.GetFilename(), SavedHash))
+			{
+				return ESavePackageResult::Error;
+			}
 
 			EAsyncWriteOptions WriteOptions(EAsyncWriteOptions::None);
 
@@ -3068,6 +3171,12 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 			{
 				UE_LOG(LogSavePackage, Error, TEXT("Error writing temp file '%s' for '%s'"),
 					**TempFilename, SaveContext.GetFilename());
+				return ESavePackageResult::Error;
+			}
+
+			if (!TryCalculateSavedHashAndWriteItBackToFile(*TempFilename, Linker->Summary,
+				Linker->IsByteSwapping(), SaveContext.GetFilename(), SavedHash))
+			{
 				return ESavePackageResult::Error;
 			}
 
@@ -3110,6 +3219,9 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 				return ESavePackageResult::Error;
 			}
 
+			// SaveHash was written when writing the PackageSummary in UpdatePackageHeader.
+			SavedHash = SaveContext.PackageSavedHash;
+
 			// When saving in text format we will have two temp files, so we need to manually delete the non-textbased one
 			check(SaveContext.GetTempFilename().IsSet());
 			check(SaveContext.GetTextFormatTempFilename().IsSet());
@@ -3140,6 +3252,11 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 				return FinalizeResult;
 			}
 		}
+	}
+
+	if (SaveContext.GetCurrentHarvestingRealm() != ESaveRealm::Optional)
+	{
+		SaveContext.PackageSavedHash = SavedHash;
 	}
 
 	return ESavePackageResult::Success;
@@ -3225,6 +3342,12 @@ void PostSavePackage(FSaveContext& SaveContext)
 		return;
 	}
 
+	// Clear dirty flag if desired
+	if (!SaveContext.IsKeepDirty())
+	{
+		SaveContext.GetPackage()->SetDirtyFlag(false);
+	}
+
 	// then adjust flags that should be modified at the outcome of a save
 	if (!SaveContext.IsFromAutoSave() && !SaveContext.IsProceduralSave())
 	{
@@ -3269,6 +3392,21 @@ void PostSavePackage(FSaveContext& SaveContext)
 	}
 #endif
 
+	// update data on the Package about its disk data (path, savedhash, etc) if we're saving to a valid mounted path
+	// and we aren't currently cooking
+	const FPackagePath& PackagePath = SaveContext.GetTargetPackagePath();
+	if (SaveContext.IsUpdatingLoadedPath())
+	{
+#if WITH_EDITOR
+		Package->SetLoadedPath(PackagePath);
+#endif
+		// Calling a function on SaveContext is required because SetFileSize is private and SaveContext is a friend.
+		SaveContext.UpdatePackageFileSize(SaveContext.PackageHeaderAndExportSize);
+#if WITH_EDITORONLY_DATA
+		Package->SetSavedHash(SaveContext.PackageSavedHash);
+#endif
+	}
+
 	// Send a message that the package was saved
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 	UPackage::PackageSavedEvent.Broadcast(SaveContext.GetFilename(), Package);
@@ -3276,15 +3414,6 @@ void PostSavePackage(FSaveContext& SaveContext)
 	FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
 	ObjectSaveContext.Object = nullptr;
 	UPackage::PackageSavedWithContextEvent.Broadcast(SaveContext.GetFilename(), Package, FObjectPostSaveContext(ObjectSaveContext));
-
-	// update the internal package filename path if we're saving to a valid mounted path and we aren't currently cooking
-#if WITH_EDITOR
-	const FPackagePath& PackagePath = SaveContext.GetTargetPackagePath();
-	if (SaveContext.IsUpdatingLoadedPath())
-	{
-		Package->SetLoadedPath(PackagePath);
-	}
-#endif
 }
 
 ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContext, ESaveRealm HarvestingContextToSave)
@@ -3707,23 +3836,6 @@ FSavePackageResultStruct UPackage::Save2(UPackage* InPackage, UObject* InAsset, 
 		// in case of failure or cancellation, do not exit here, still run cleanup (e.g. PostSaveRoot)
 	}
 
-	SlowTask.EnterProgressFrame();
-	// If the save was successful, update dirty flag and file size if desired
-	if (SaveContext.Result == ESavePackageResult::Success)
-	{
-		// Clear dirty flag if desired
-		if (!SaveContext.IsKeepDirty())
-		{
-			SaveContext.GetPackage()->SetDirtyFlag(false);
-		}
-
-		// Update package FileSize value
-		if (SaveContext.IsUpdatingLoadedPath())
-		{
-			SaveContext.UpdatePackageFileSize(SaveContext.PackageHeaderAndExportSize);
-		}
-	}
-
 	// PostSave Asset
 	SlowTask.EnterProgressFrame();
 	if (SaveContext.GetPostSaveRootRequired() && SaveContext.GetAsset())
@@ -3812,22 +3924,6 @@ ESavePackageResult UPackage::SaveConcurrent(TArrayView<FPackageSaveInfo> InPacka
 		SCOPED_SAVETIMER(UPackage_SaveConcurrent_PostSave);
 		for (FSaveContext& SaveContext : PackageSaveContexts)
 		{
-			// If the save was successful, update dirty flag and file size if desired
-			if (SaveContext.Result == ESavePackageResult::Success)
-			{
-				// Clear dirty flag if desired
-				if (!SaveContext.IsKeepDirty())
-				{
-					SaveContext.GetPackage()->SetDirtyFlag(false);
-				}
-
-				// Update package FileSize value
-				if (SaveContext.IsUpdatingLoadedPath())
-				{
-					SaveContext.UpdatePackageFileSize(SaveContext.PackageHeaderAndExportSize);
-				}
-			}
-
 			// PostSave Asset
 			if (SaveContext.GetAsset())
 			{
@@ -3836,10 +3932,7 @@ ESavePackageResult UPackage::SaveConcurrent(TArrayView<FPackageSaveInfo> InPacka
 			}
 
 			// PostSave Package - edit in memory package and send events
-			if (SaveContext.Result == ESavePackageResult::Success)
-			{
-				PostSavePackage(SaveContext);
-			}
+			PostSavePackage(SaveContext);
 			OutResults.Add(SaveContext.GetFinalResult());
 		}
 	}

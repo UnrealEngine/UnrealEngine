@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
+#include "IO/IoHash.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Guid.h"
 #include "Serialization/CustomVersion.h"
@@ -191,9 +192,13 @@ public:
 	*/
 	int32		ThumbnailTableOffset;
 
-	UE_DEPRECATED(5.4, "Use GetSavedHash/SetSavedHash instead.")
-	FGuid	Guid;
+private:
+	/**
+	 * Hash of the Package's bytes when it was saved to disk. Accessed through GetSavedHash/SetSavedHash.
+	 */
+	FIoHash		SavedHash;
 
+public:
 #if WITH_EDITORONLY_DATA
 	/**
 	* Current persistent id for this package
@@ -361,6 +366,7 @@ public:
 	/** Hash of the package's .uasset/.umap file when it was last saved by the editor. */
 	COREUOBJECT_API FIoHash GetSavedHash() const;
 	COREUOBJECT_API void SetSavedHash(const FIoHash& InSavedHash);
+	COREUOBJECT_API int64 GetSavedHashRelativeOffset() const;
 #endif
 
 	/** I/O functions */

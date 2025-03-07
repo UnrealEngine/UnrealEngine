@@ -61,9 +61,6 @@ struct FPackageSaveInfo
  */
 struct FSavePackageArgs
 {
-	UE_DEPRECATED(5.1, "TargetPlatform is now on the ArchiveCookData, use GetTargetPlatform() or IsCooking()")
-	const ITargetPlatform* TargetPlatform = nullptr;
-
 	/* nullptr if not cooking, passed to the FArchive */
 	FArchiveCookData* ArchiveCookData = nullptr;
 
@@ -93,8 +90,6 @@ struct FSavePackageArgs
 	FOutputDevice* Error = GError;
 	/** Structure to hold longer-lifetime parameters that apply to multiple saves */
 	FSavePackageContext* SavePackageContext = nullptr;
-	UE_DEPRECATED(4.27, "UPackage::Guid has not been used by the engine for a long time and it will be removed.")
-	TOptional<FGuid> OutputPackageGuid;
 
 	/**
 	 * In/Out list of property overrides per object to apply to during save. This list can be extended by PreSave functions
@@ -102,13 +97,13 @@ struct FSavePackageArgs
 	 */
 	TMap<UObject*, FObjectSaveOverride>* InOutSaveOverrides = nullptr;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 	FSavePackageArgs() = default;
 	FSavePackageArgs(const FSavePackageArgs&) = default;
 	FSavePackageArgs(FSavePackageArgs&&) = default;
 	FSavePackageArgs& operator=(const FSavePackageArgs&) = default;
 	FSavePackageArgs& operator=(FSavePackageArgs&&) = default;
 
+	UE_DEPRECATED(5.6, "Use the default constructor and assign elements individually.")
 	FSavePackageArgs(
 		const ITargetPlatform* InTargetPlatform,
 		FArchiveCookData* InArchiveCookData,
@@ -121,8 +116,7 @@ struct FSavePackageArgs
 		FOutputDevice* InError,
 		FSavePackageContext* InSavePackageContext = nullptr
 	)
-	: TargetPlatform(InTargetPlatform)
-	, ArchiveCookData(InArchiveCookData)
+	: ArchiveCookData(InArchiveCookData)
 	, TopLevelFlags(InTopLevelFlags)
 	, SaveFlags(InSaveFlags)
 	, bForceByteSwapping(bInForceByteSwapping)
@@ -133,7 +127,6 @@ struct FSavePackageArgs
 	, SavePackageContext(InSavePackageContext)
 	{
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 };
 
 /** Interface for SavePackage to test for caller-specific errors. */

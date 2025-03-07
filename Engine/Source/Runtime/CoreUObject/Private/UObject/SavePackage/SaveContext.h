@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "IO/IoHash.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/Optional.h"
 #include "Misc/PackageName.h"
@@ -814,11 +815,6 @@ public:
 		return !(SaveArgs.SaveFlags & SAVE_NoError);
 	}
 
-	bool IsKeepGuid() const
-	{
-		return !!(SaveArgs.SaveFlags & SAVE_KeepGUID);
-	}
-
 	bool IsKeepDirty() const
 	{
 		return !!(SaveArgs.SaveFlags & SAVE_KeepDirty);
@@ -1362,6 +1358,7 @@ public:
 	EPropertyLocalizationGathererResultFlags GatherableTextResultFlags = EPropertyLocalizationGathererResultFlags::Empty;
 
 	//@note FH: Most of these public members should be moved to harvested realm class 
+	FIoHash PackageSavedHash;
 	int64 PackageHeaderAndExportSize = 0;
 	int64 TotalPackageSizeUncompressed = 0;
 	int32 OffsetAfterPackageFileSummary = 0;

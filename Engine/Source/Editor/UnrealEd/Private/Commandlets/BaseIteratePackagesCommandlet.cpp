@@ -452,7 +452,7 @@ void UBaseIteratePackagesCommandlet::SavePackages(const TArray<UPackage*>& Packa
 		FString FileName;
 		if (FPackageName::TryConvertLongPackageNameToFilename(LongPackageName, FileName, Extension))
 		{
-			ESaveFlags SaveFlags = bKeepPackageGUIDOnSave ? SAVE_KeepGUID : SAVE_None;
+			ESaveFlags SaveFlags = SAVE_None;
 			SavePackageHelper(PackageToSave, FileName, RF_Standalone, GWarn, SaveFlags);
 		}
 		else
@@ -877,7 +877,7 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 							*Filename,Linker->Summary.GetFileVersionUE().ToValue(), Linker->Summary.GetFileVersionLicenseeUE(), GPackageFileUEVersion.ToValue(), VER_LATEST_ENGINE_LICENSEEUE4 );
 					}
 
-					ESaveFlags SaveFlags = bKeepPackageGUIDOnSave ? SAVE_KeepGUID : SAVE_None;
+					ESaveFlags SaveFlags = SAVE_None;
 					
 					if (bIsReadOnly == false || SourceControlQueue == nullptr)
 					{
@@ -1082,7 +1082,12 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 	WorldInitialisationValues.AllowAudioPlayback(false);
 	WorldInitialisationValues.CreatePhysicsScene(true);
 
-	bKeepPackageGUIDOnSave = Switches.Contains(TEXT("KeepPackageGUIDOnSave"));
+	// UE_DEPRECATED(5.6)
+	if (Switches.Contains(TEXT("KeepPackageGUIDOnSave")))
+	{
+		UE_LOG(LogIteratePackagesCommandlet, Warning,
+			TEXT("KeepPackageGUIDOnSave is no longer supported, because package save no longer records arbitrary guids but instead records a hash of the package's bytes - PackageSavedHash."));
+	}
 	
 	/** check for filtering packages by collection. **/
 	FString FilterByCollection;

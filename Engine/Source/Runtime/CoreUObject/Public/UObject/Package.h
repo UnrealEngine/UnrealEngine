@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "HAL/PlatformMath.h"
+#include "IO/IoHash.h"
 #include "IO/PackageId.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/DateTime.h"
@@ -280,11 +281,7 @@ private:
 	/** Chunk IDs for the streaming install chunks this package will be placed in.  Empty for no chunk. Used during cooking. */
 	TArray<int32> ChunkIDs;
 
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	/** GUID of package if it was loaded from disk. Changes at every save. */
-	UE_DEPRECATED(5.4, "Use GetSavedHash/SetSavedHash instead.")
-	FGuid Guid;
-#endif
+	FIoHash SavedHash;
 #endif // WITH_EDITORONLY_DATA
 
 	/** Package Flags */
@@ -900,38 +897,6 @@ public:
 		}
 	}
 
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.4, "Use GetSavedHash/SetSavedHash instead.")
-	FORCEINLINE FGuid GetGuid() const
-	{
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-		return Guid;
-#else
-		return FGuid();
-#endif
-	
-	}
-	/** makes our a new fresh Guid */
-	UE_DEPRECATED(5.4, "Use GetSavedHash/SetSavedHash instead.")
-	FORCEINLINE FGuid MakeNewGuid()
-	{
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-		Guid = FGuid::NewGuid();
-		return Guid;
-#else
-		return FGuid();
-#endif
-	}
-	/** sets a specific Guid */
-	UE_DEPRECATED(5.4, "Use GetSavedHash/SetSavedHash instead.")
-	FORCEINLINE void SetGuid(FGuid NewGuid)
-	{
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-		Guid = NewGuid;
-#endif
-	}
-#endif // WITH_EDITORONLY_DATA
-
 	/** returns our FileSize */
 	FORCEINLINE int64 GetFileSize() const
 	{
@@ -1035,13 +1000,6 @@ public:
 	*/
 	COREUOBJECT_API static bool SavePackage(UPackage* InOuter, UObject* InAsset, const TCHAR* Filename,
 		const FSavePackageArgs& SaveArgs);
-
-	UE_DEPRECATED(5.0, "Pack the arguments into FSavePackageArgs and call the function overload that takes FSavePackageArgs. Note that Conform is no longer implemented.")
-	COREUOBJECT_API static bool SavePackage(UPackage* InOuter, UObject* Base, EObjectFlags TopLevelFlags,
-		const TCHAR* Filename, FOutputDevice* Error = GError, FLinkerNull* Conform = nullptr,
-		bool bForceByteSwapping = false, bool bWarnOfLongFilename = true, uint32 SaveFlags = SAVE_None,
-		const ITargetPlatform* TargetPlatform = nullptr, const FDateTime& FinalTimeStamp = FDateTime::MinValue(),
-		bool bSlowTask = true);
 
 	/** Wait for any SAVE_Async file writes to complete **/
 	COREUOBJECT_API static void WaitForAsyncFileWrites();

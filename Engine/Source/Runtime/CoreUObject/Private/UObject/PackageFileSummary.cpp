@@ -66,6 +66,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 	}
 
 	FStructuredArchive::FRecord Record = Slot.EnterRecord();
+	int64 StartOffset = BaseArchive.Tell();
 
 	if (bCanStartSerializing)
 	{
@@ -103,8 +104,14 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 		*		-6 indicates optimizations to how custom versions are being serialized
 		*		-7 indicates the texture allocation info has been removed from the summary
 		*		-8 indicates that the UE5 version has been added to the summary
+		*		-9 indicates a contractual change in when early exits are required based on FileVersionTooNew. At or
+		*		   after this LegacyFileVersion, we support changing the PackageFileSummary serialization format for
+		*		   all bytes serialized after FileVersionLicensee, and that format change can be conditional on any
+		*		   of the versions parsed before that point. All packageloaders that understand the -9
+		*		   legacyfileformat are required to early exit without further serialization at that point if
+		*		   FileVersionTooNew is true.
 		*/
-		const int32 CurrentLegacyFileVersion = -8;
+		const int32 CurrentLegacyFileVersion = -9;
 		int32 LegacyFileVersion = CurrentLegacyFileVersion;
 		Record << SA_VALUE(TEXT("LegacyFileVersion"), LegacyFileVersion);
 
@@ -136,11 +143,6 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 			
 				Record << SA_VALUE(TEXT("FileVersionLicenseeUE4"), Sum.FileVersionLicenseeUE);
 
-				if (LegacyFileVersion <= -2)
-				{
-					Sum.CustomVersionContainer.Serialize(Record.EnterField(TEXT("CustomVersions")), GetCustomVersionFormatForArchive(LegacyFileVersion));
-				}
-
 				if (!Sum.FileVersionUE.FileVersionUE4 && !Sum.FileVersionUE.FileVersionUE5 && !Sum.FileVersionLicenseeUE)
 				{
 					// Record that the summary was unversioned when it was loaded off disk
@@ -161,12 +163,35 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 					Sum.FileVersionLicenseeUE = GPackageFileLicenseeUEVersion;
 					Sum.CustomVersionContainer = FCurrentCustomVersions::GetAll();
 				}
+
+				if (Sum.FileVersionUE < VER_UE4_OLDEST_LOADABLE_PACKAGE || Sum.IsFileVersionTooNew())
+				{
+					// We early exit as soon as possible if the fileversion is too old or too new so that changes can
+					// be made to the expected format after this point, and still have older versions of the editor
+					// gracefully abort the load of the newer package rather than crashing. They might crash on format
+					// differences if they try to serialize arrays from the wrong offset.
+					Sum.FileVersionUE.Reset();
+					Sum.FileVersionLicenseeUE = 0;
+					return;
+				}
+
+				if (Sum.GetFileVersionUE() >= EUnrealEngineObjectUE5Version::PACKAGE_SAVED_HASH)
+				{
+					Record << SA_VALUE(TEXT("SavedHash"), Sum.SavedHash);
+					Record << SA_VALUE(TEXT("TotalHeaderSize"), Sum.TotalHeaderSize);
+				}
+
+				if (LegacyFileVersion <= -2)
+				{
+					Sum.CustomVersionContainer.Serialize(Record.EnterField(TEXT("CustomVersions")), GetCustomVersionFormatForArchive(LegacyFileVersion));
+				}
 			}
 			else
 			{
 				// This is probably an old UE3 file, make sure that the linker will fail to load with it.
 				Sum.FileVersionUE.Reset();
 				Sum.FileVersionLicenseeUE = 0;
+				return;
 			}
 		}
 		else
@@ -178,9 +203,6 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 				Record << SA_VALUE(TEXT("FileVersionUE4"), Zero); // VersionUE4
 				Record << SA_VALUE(TEXT("FileVersionUE5"), Zero); // VersionUE5
 				Record << SA_VALUE(TEXT("FileVersionLicenseeUE4"), Zero); // VersionLicenseeUE4
-
-				FCustomVersionContainer NoCustomVersions;
-				NoCustomVersions.Serialize(Record.EnterField(TEXT("CustomVersions")));
 			}
 			else
 			{
@@ -190,12 +212,44 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 				Record << SA_VALUE(TEXT("FileVersionUE4"), Sum.FileVersionUE.FileVersionUE4);
 				Record << SA_VALUE(TEXT("FileVersionUE5"), Sum.FileVersionUE.FileVersionUE5);
 				Record << SA_VALUE(TEXT("FileVersionLicenseeUE4"), Sum.FileVersionLicenseeUE);
+			}
 
-				// Serialise custom version map.
+#if WITH_EDITORONLY_DATA
+			if (BaseArchive.IsSaving() && !BaseArchive.IsTextFormat())
+			{
+				// GetSavedHashRelativeOffset must be kept in sync with the bytes written during serialize;
+				// we use it during saving to seek back to the offset of the SavedHash and rewrite it after
+				// calculating it.
+				int64 CurrentRelativeOffset = BaseArchive.Tell() - StartOffset;
+				int64 ExpectedRelativeOffset = Sum.GetSavedHashRelativeOffset();
+				checkf(CurrentRelativeOffset == ExpectedRelativeOffset,
+					TEXT("Expected (CurrentRelativeOffset) %" INT64_FMT " == %" INT64_FMT " (ExpectedRelativeOffset)"),
+					CurrentRelativeOffset, ExpectedRelativeOffset);
+			}
+#endif
+			// Saved FileVersion might not be current FileVersion, when called from AssetHeaderPatcher
+			if (Sum.GetFileVersionUE() >= EUnrealEngineObjectUE5Version::PACKAGE_SAVED_HASH)
+			{
+				Record << SA_VALUE(TEXT("SavedHash"), Sum.SavedHash);
+				Record << SA_VALUE(TEXT("TotalHeaderSize"), Sum.TotalHeaderSize);
+			}
+
+			// Serialise custom version map.
+			if (Sum.bUnversioned)
+			{
+				FCustomVersionContainer NoCustomVersions;
+				NoCustomVersions.Serialize(Record.EnterField(TEXT("CustomVersions")));
+			}
+			else
+			{
 				Sum.CustomVersionContainer.Serialize(Record.EnterField(TEXT("CustomVersions")));
 			}
 		}
-		Record << SA_VALUE(TEXT("TotalHeaderSize"), Sum.TotalHeaderSize);
+
+		if (Sum.GetFileVersionUE() < EUnrealEngineObjectUE5Version::PACKAGE_SAVED_HASH)
+		{
+			Record << SA_VALUE(TEXT("TotalHeaderSize"), Sum.TotalHeaderSize);
+		}
 		Record << SA_VALUE(TEXT("PackageName"), Sum.PackageName); //@note used to be FolderName, now unused and deprecated
 
 		if (BaseArchive.IsCooking())
@@ -253,11 +307,6 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 
 		Record << SA_VALUE(TEXT("DependsOffset"), Sum.DependsOffset);
 
-		if (BaseArchive.IsLoading() && (Sum.FileVersionUE < VER_UE4_OLDEST_LOADABLE_PACKAGE || Sum.IsFileVersionTooNew()))
-		{
-			return; // we can't safely load more than this because the below was different in older files.
-		}
-
 		if (Sum.FileVersionUE >= VER_UE4_ADD_STRING_ASSET_REFERENCES_MAP)
 		{
 			Record << SA_VALUE(TEXT("SoftPackageReferencesCount"), Sum.SoftPackageReferencesCount) << SA_VALUE(TEXT("SoftPackageReferencesOffset"), Sum.SoftPackageReferencesOffset);
@@ -270,9 +319,22 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 
 		Record << SA_VALUE(TEXT("ThumbnailTableOffset"), Sum.ThumbnailTableOffset);
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Record << SA_VALUE(TEXT("Guid"), Sum.Guid);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (Sum.GetFileVersionUE() < EUnrealEngineObjectUE5Version::PACKAGE_SAVED_HASH)
+		{
+			FGuid LegacyGuid;
+			if (!BaseArchive.IsLoading())
+			{
+				FMemory::Memcpy(&LegacyGuid, &Sum.SavedHash.GetBytes(),
+					FMath::Min(sizeof(decltype(Sum.SavedHash.GetBytes())), sizeof(LegacyGuid)));
+			}
+			Record << SA_VALUE(TEXT("Guid"), LegacyGuid);
+			if (BaseArchive.IsLoading())
+			{
+				Sum.SavedHash = FIoHash::Zero;
+				FMemory::Memcpy(&Sum.SavedHash.GetBytes(), &LegacyGuid,
+					FMath::Min(sizeof(decltype(Sum.SavedHash.GetBytes())), sizeof(LegacyGuid)));
+			}
+		}
 
 #if WITH_EDITORONLY_DATA
 		if (!BaseArchive.IsFilterEditorOnly())
@@ -465,21 +527,25 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 #if WITH_EDITORONLY_DATA
 FIoHash FPackageFileSummary::GetSavedHash() const
 {
-	FIoHash Result;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	FMemory::Memcpy(&Result.GetBytes(), &Guid,
-		FMath::Min(sizeof(decltype(Result.GetBytes())), sizeof(Guid)));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	return Result;
+	return SavedHash;
 }
 
 void FPackageFileSummary::SetSavedHash(const FIoHash& InSavedHash)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Guid = FGuid();
-	FMemory::Memcpy(&Guid, &InSavedHash.GetBytes(),
-		FMath::Min(sizeof(Guid), sizeof(decltype(InSavedHash.GetBytes()))));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+	SavedHash = InSavedHash;
+}
+
+int64 FPackageFileSummary::GetSavedHashRelativeOffset() const
+{
+	// This offset is constructed by copying the code from void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
+	// with LegacyFileVersion == CurrentLegacyFileVersion
+	return
+		sizeof(Tag)
+		+ sizeof(int32) // LegacyFileVersion
+		+ sizeof(int32) // LegacyUE3Version
+		+ sizeof(FileVersionUE.FileVersionUE4)
+		+ sizeof(FileVersionUE.FileVersionUE5)
+		+ sizeof(FileVersionLicenseeUE);
 }
 #endif
 

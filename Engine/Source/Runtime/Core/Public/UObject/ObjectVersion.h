@@ -93,6 +93,9 @@ enum class EUnrealEngineObjectUE5Version : uint32
 	// Added VCells to the object graph
 	VERSE_CELLS,
 
+	// Changed PackageFileSummary to write FIoHash PackageSavedHash instead of FGuid Guid
+	PACKAGE_SAVED_HASH,
+
 	// -----<new versions can be added before this line>-------------------------------------------------
 	// - this needs to be the last line (see note below)
 	AUTOMATIC_VERSION_PLUS_ONE,

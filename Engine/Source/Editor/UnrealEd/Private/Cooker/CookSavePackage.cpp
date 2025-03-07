@@ -238,7 +238,7 @@ void FSaveCookedPackageContext::SetupPackage()
 			UE_LOG(LogCook, Fatal, TEXT("Package %s marked as reloading for cook was requested to save"), *PackageName);
 		}
 
-		SaveFlags = SAVE_KeepGUID | SAVE_Async
+		SaveFlags = SAVE_Async
 			| (COTFS.IsCookFlagSet(ECookInitializationFlags::Unversioned) ? SAVE_Unversioned : 0);
 		SaveFlags |= COTFS.IsCookFlagSet(ECookInitializationFlags::CookEditorOptional) ? SAVE_Optional : SAVE_None;
 

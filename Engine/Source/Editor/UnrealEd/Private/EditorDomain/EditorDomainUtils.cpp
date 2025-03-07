@@ -1742,9 +1742,6 @@ bool TrySavePackage(UPackage* Package)
 	SaveArgs.SaveFlags = SaveFlags;
 	SaveArgs.bSlowTask = false;
 	SaveArgs.SavePackageContext = &SavePackageContext;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	SaveArgs.OutputPackageGuid.Emplace(IoHashToGuid(PackageDigest.Hash));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	FSavePackageResultStruct Result = GEditor->Save(Package, nullptr, TEXT("EditorDomainPackageWriter"), SaveArgs);
 	if (Result.Result != ESavePackageResult::Success)
 	{

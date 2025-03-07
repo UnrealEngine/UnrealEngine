@@ -138,6 +138,7 @@ protected:
 	/** Ignore package version changelist **/
 	bool bIgnoreChangelist;
 
+	UE_DEPRECATED(5.6, "KeepPackageGUIDOnSave is no longer supported, because package save no longer records arbitrary guids but instead records a hash of the package's bytes - PackageSavedHash.")
 	bool bKeepPackageGUIDOnSave;
 
 	/** Filter packages based on a collection **/
