@@ -157,7 +157,17 @@ public:
 	float GetCurrentClockAdvanceRate() const;
 
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	EMusicClockState GetState() const { return State; }
+	EMusicClockState GetState() const;
+	
+	// Set the tempo map when running off of wall clock
+	UFUNCTION(BlueprintCallable, Category = "MusicClock")
+	void SetTempoMapForWallClock(UMidiFile* InTempoMap);
+
+	UFUNCTION(BlueprintCallable, Category = "MusicClock")
+	void SetRunPastMusicEnd(bool bRunPastMusicEnd);
+
+	UFUNCTION(BlueprintPure, Category = "MusicClock")
+	bool GetRunPastMusicEnd() const;
 
 	// Getters for all of the fields in mCurrentSongPos...
 	
@@ -372,10 +382,17 @@ public:
 	static void CalculateBarAndBeatDurations(float Tempo, float AdvanceRate, int32 TimeSigNum, int32 TimeSigDenom, float& OutBarDuration, float& OutBeatDuration);
 
 protected:
-	void UpdateCurrentTempo(float Tempo);
 
 	/**
+	 * Default Tempo (BPM)
+	 * used for Wall clock with no tempo map
 	 *
+	 * NOT THE CURRENT RUNNING TEMPO
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
+	float DefaultClockAdvanceRate = 1.0f;
+	
+	/**
 	 * Default Tempo (BPM)
 	 * used for Wall clock with no tempo map
 	 *
@@ -402,12 +419,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock|Defaults")
 	int DefaultTimeSignatureDenom = 4;
 
-	UPROPERTY(Transient, BlueprintGetter=GetCurrentBeatDurationSeconds, Category = "MusicClock")
-	float CurrentBeatDurationSec = 0.0f;
-
-	UPROPERTY(Transient, BlueprintGetter=GetCurrentBarDurationSeconds, Category = "MusicClock")
-	float CurrentBarDurationSec = 0.0f;
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock")
 	bool RunPastMusicEnd = false;
 
@@ -423,16 +434,7 @@ private:
 	FMidiSongPos CurrentPlayerExperiencedSongPos;
 	UPROPERTY(BlueprintGetter = GetCurrentRawAudioRenderSongPos, Category = "MusicClock")
 	FMidiSongPos CurrentRawAudioRenderSongPos;
-
-	UPROPERTY(Transient, BlueprintGetter=GetCurrentClockAdvanceRate, Category = "MusicClock")
-	float CurrentClockAdvanceRate = 0.0f;
-
-	float CurrentTempo = 0.0f;
-
-	float CurrentTimeSigNum = 0;
-
-	float CurrentTimeSigDenom = 0;
-
+	
 public:
 	// Getter functions for the Blueprint properties exposed above...
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "MusicClock")
@@ -475,7 +477,7 @@ public:
 	// Note: Not const as it might cause the clock to update from its source.
 	FMidiSongPos CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
-	const FMidiSongPos& GetRawUnsmoothedAudioRenderPos() const { return CurrentRawAudioRenderSongPos; }
+	const FMidiSongPos& GetRawUnsmoothedAudioRenderPos() const;
 
 	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
 	virtual FMusicalTime GetMusicalTime() const override;
@@ -491,86 +493,27 @@ public:
 	void TickComponentInternal();
 	
 private:
-	friend struct FMusicClockDriverBase;
-	friend struct FMetasoundMusicClockDriver;
-	friend struct FWallClockMusicClockDriver;
 	friend class  UMidiClockUpdateSubsystem;
 
 	TSharedPtr<FMusicClockDriverBase> ClockDriver;
 
-	EMusicClockState State = EMusicClockState::Stopped;
-
 	FSongMaps DefaultMaps;
-
-	// TODO shouldn't these deltas be rolled into the MidiSongPos?
-	float RawAudioRenderDeltaBarF = 0.0f;
-	float RawAudioRenderDeltaBeatF = 0.0f;
-	float AudioRenderDeltaBarF = 0.0f;
-	float AudioRenderDeltaBeatF = 0.0f;
-	float PlayerExperienceDeltaBarF = 0.0f;
-	float PlayerExperienceDeltaBeatF = 0.0f;
-	float VideoRenderDeltaBarF = 0.0f;
-	float VideoRenderDeltaBeatF = 0.0f;
+	
 	int32 LastBroadcastBar = -1;
 	int32 LastBroadcastBeat = -1;
 	FSongSection LastBroadcastSongSection;
-
-	bool AudioRenderSeekDetected = false;
-	bool AudioRenderLoopDetected = false;
-	bool PlayerExperiencedSeekDetected = false;
-	bool PlayerExperiencedLoopDetected = false;
-	bool VideoRenderSeekDetected = false;
-	bool VideoRenderLoopDetected = false;
-
-	FMidiSongPos PrevRawAudioRenderSongPos;
-	FMidiSongPos PrevAudioRenderSongPos;
-	FMidiSongPos PrevPlayerExperiencedSongPos;
-	FMidiSongPos PrevVideoRenderSongPos;
-
-	uint64 LastUpdateFrame = 0;
-
+	
 	void CreateClockDriver();
-	void BroadcastSongPosChanges();
-	void BroadcastSeekLoopDetections() const;
+	void BroadcastSongPosChanges(ECalibratedMusicTimebase Timebase);
+	void BroadcastSeekLoopDetections(ECalibratedMusicTimebase Timebase) const;
+	const FMusicTimeDiscontinuityEvent* GetMusicTimeDiscontinuityEventInternal(ECalibratedMusicTimebase Timebase) const;
 	void MakeDefaultSongMap();
 	bool ConnectToMetasound();
 	void ConnectToWallClock();
 	void DisconnectFromClockDriver();
-
-	// Ensures the clock will be updated once per frame.  Should only get called on the game thread.
-	void EnsureClockIsValidForGameFrame() const;// TODO: Cleanup task - UE-205069 - If we find we are able to use the new 
-												// MidiClock/MusicClockComponent ticking methods, this function should be
-												// deleted and all of the call sites cleaned up... as only this next, 
-												// non-const "Ensure" function will be required...
+	
 	void EnsureClockIsValidForGameFrameFromSubsystem();
 	const FMidiSongPos& GetCurrentSongPosInternal(ECalibratedMusicTimebase Timebase) const;
 	const FMidiSongPos& GetPreviousSongPosInternal(ECalibratedMusicTimebase Timebase) const;
-};
-
-struct FMusicClockDriverBase : public TSharedFromThis<FMusicClockDriverBase>
-{
-public:
-	FMusicClockDriverBase() = delete;
-	FMusicClockDriverBase(UMusicClockComponent* DrivenClock)
-		: ClockComponent(DrivenClock)
-	{}
-	virtual ~FMusicClockDriverBase() = default;
-
-	void EnsureClockIsValidForGameFrame();
-
-	virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const = 0;
-
-	virtual void Disconnect() = 0;
-	virtual void OnStart() = 0;
-	virtual void OnPause() = 0;
-	virtual void OnContinue() = 0;
-	virtual void OnStop() = 0;
-	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const = 0;
-
-protected:
-	UMusicClockComponent* ClockComponent;
-
-private:
-	virtual bool RefreshCurrentSongPos() = 0;
 };
 
