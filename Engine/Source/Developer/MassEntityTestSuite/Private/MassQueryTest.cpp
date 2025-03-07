@@ -913,8 +913,8 @@ struct FQueryTest_ExportHandles : FEntityTestBase
 {
 	virtual bool InstantTest() override
 	{
-		const int32 EntitiesPerChunk = EntityManager->DebugGetArchetypeEntitiesCountPerChunk(FloatsIntsArchetype);
-		const int32 Count = static_cast<int32>(static_cast<float>(EntitiesPerChunk) * 2.5f);
+		constexpr int32 EntitiesPerChunk = 16384;
+		constexpr int32 Count = static_cast<int32>(static_cast<float>(EntitiesPerChunk) * 2.5f);
 
 		TArray<FMassEntityHandle> Entities;
 		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
