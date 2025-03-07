@@ -16,6 +16,7 @@
 #include "LearningExternalTrainer.h"
 
 #include "Dom/JsonObject.h"
+#include "HAL/PlatformMisc.h"
 
 ULearningAgentsPPOTrainer::ULearningAgentsPPOTrainer() : Super(FObjectInitializer::Get()) {}
 ULearningAgentsPPOTrainer::ULearningAgentsPPOTrainer(FVTableHelper& Helper) : Super(Helper) {}
@@ -680,6 +681,11 @@ void ULearningAgentsPPOTrainer::RunTraining(
 	if (bHasTrainingFailed)
 	{
 		UE_LOG(LogLearning, Error, TEXT("%s: Training has failed. Check log for errors."), *GetName());
+
+#if !WITH_EDITOR
+		FGenericPlatformMisc::RequestExitWithStatus(false, 99);
+#endif
+
 		return;
 	}
 

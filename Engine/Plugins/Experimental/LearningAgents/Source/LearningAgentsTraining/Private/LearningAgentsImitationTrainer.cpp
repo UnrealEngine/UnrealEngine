@@ -13,6 +13,7 @@
 #include "LearningAgentsPolicy.h"
 
 #include "Dom/JsonObject.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/Paths.h"
 
 TSharedRef<FJsonObject> FLearningAgentsImitationTrainerTrainingSettings::AsJsonConfig() const
@@ -539,6 +540,11 @@ void ULearningAgentsImitationTrainer::RunTraining(
 	if (bHasTrainingFailed)
 	{
 		UE_LOG(LogLearning, Error, TEXT("%s: Training has failed. Check log for errors."), *GetName());
+
+#if !WITH_EDITOR
+		FGenericPlatformMisc::RequestExitWithStatus(false, 99);
+#endif
+
 		return;
 	}
 
