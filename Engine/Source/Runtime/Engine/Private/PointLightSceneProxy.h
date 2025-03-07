@@ -38,7 +38,6 @@ public:
 	,	SourceLength(Component->SourceLength)
 	,	bInverseSquared(Component->bUseInverseSquaredFalloff)
 	{
-		UpdateRadius(Component->AttenuationRadius);
 	}
 
 	virtual float GetSourceRadius() const override

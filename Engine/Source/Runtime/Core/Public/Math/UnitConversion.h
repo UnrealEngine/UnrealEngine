@@ -69,7 +69,7 @@ enum class EUnit : uint8
 	Lux,
 	
 	/** Luminance unit. */
-	CandelaPerMeter2,
+	CandelaPerMeter2, Nit,
 	
 	/** Exposure value unit. */
 	ExposureValue,

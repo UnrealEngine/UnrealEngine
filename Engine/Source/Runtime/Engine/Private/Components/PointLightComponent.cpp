@@ -206,6 +206,12 @@ float UPointLightComponent::ComputeLightBrightness() const
 		{
 			LightBrightness *= (100.f * 100.f); // Conversion from cm2 to m2
 		}
+		else if (IntensityUnits == ELightUnits::Nits)
+		{
+			// Capsule area (sphere+cylinder)
+			float AreaInCm2 = (4 * UE_PI) * SourceRadius * (SourceRadius + 0.5f * SourceLength);
+			LightBrightness *= AreaInCm2;
+		}
 		else if (IntensityUnits == ELightUnits::Lumens)
 		{
 			LightBrightness *= (100.f * 100.f / 4 / UE_PI); // Conversion from cm2 to m2 and 4PI from the sphere area in the 1/r2 attenuation
@@ -230,6 +236,12 @@ void UPointLightComponent::SetLightBrightness(float InBrightness)
 		if (IntensityUnits == ELightUnits::Candelas)
 		{
 			Super::SetLightBrightness(InBrightness / (100.f * 100.f)); // Conversion from cm2 to m2
+		}
+		else if (IntensityUnits == ELightUnits::Nits)
+		{
+			// Capsule area (sphere+cylinder)
+			float AreaInCm2 = (4 * UE_PI) * SourceRadius * (SourceRadius + 0.5f * SourceLength);
+			Super::SetLightBrightness(InBrightness / AreaInCm2);
 		}
 		else if (IntensityUnits == ELightUnits::Lumens)
 		{

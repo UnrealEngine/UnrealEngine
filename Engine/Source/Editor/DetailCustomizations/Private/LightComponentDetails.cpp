@@ -72,6 +72,11 @@ void FLightComponentDetails::AddLocalLightIntensityWithUnit(IDetailLayoutBuilder
 		LightIntensityProperty->SetInstanceMetaData("Units", TEXT("ev"));
 		LightIntensityProperty->SetToolTipText(LOCTEXT("LightIntensityInEVToolTipText", "Luminous intensity in EV100"));
 	}
+	else if (Component->IntensityUnits == ELightUnits::Nits)
+	{
+		LightIntensityProperty->SetInstanceMetaData("Units", TEXT("nt"));
+		LightIntensityProperty->SetToolTipText(LOCTEXT("LightIntensityInNitsToolTipText", "Luminance in nits"));
+	}
 
 	// Make these come first
 	IDetailCategoryBuilder& LightCategory = DetailBuilder.EditCategory( "Light", FText::GetEmpty(), ECategoryPriority::TypeSpecific );

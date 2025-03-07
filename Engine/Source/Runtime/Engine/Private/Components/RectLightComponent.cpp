@@ -173,7 +173,12 @@ float URectLightComponent::ComputeLightBrightness() const
 
 	if (IntensityUnits == ELightUnits::Candelas)
 	{
-		LightBrightness *= (100.f * 100.f); // Conversion from cm2 to m2
+		LightBrightness *= (100.f * 100.f); // Conversion from m2 to cm2
+	}
+	else if (IntensityUnits == ELightUnits::Nits)
+	{
+		const float AreaInCm2 = SourceWidth * SourceHeight;
+		LightBrightness *= AreaInCm2;
 	}
 	else if (IntensityUnits == ELightUnits::Lumens)
 	{
@@ -197,6 +202,11 @@ void URectLightComponent::SetLightBrightness(float InBrightness)
 	if (IntensityUnits == ELightUnits::Candelas)
 	{
 		Super::SetLightBrightness(InBrightness / (100.f * 100.f)); // Conversion from cm2 to m2
+	}
+	else if (IntensityUnits == ELightUnits::Nits)
+	{
+		const float AreaInCm2 = SourceWidth * SourceHeight;
+		Super::SetLightBrightness(InBrightness / AreaInCm2);
 	}
 	else if (IntensityUnits == ELightUnits::Lumens)
 	{

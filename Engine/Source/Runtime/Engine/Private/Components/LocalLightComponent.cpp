@@ -183,7 +183,11 @@ float ULocalLightComponent::GetUnitsConversionFactor(ELightUnits SrcUnits, ELigh
 	{
 		float CnvFactor = 1.f;
 		
-		if (SrcUnits == ELightUnits::Candelas)
+		if (SrcUnits == ELightUnits::Nits)
+		{
+			// no scale factor (it depends on the light's area)
+		}
+		else if (SrcUnits == ELightUnits::Candelas)
 		{
 			CnvFactor = 100.f * 100.f;
 		}
@@ -200,7 +204,11 @@ float ULocalLightComponent::GetUnitsConversionFactor(ELightUnits SrcUnits, ELigh
 			CnvFactor = 16.f;
 		}
 
-		if (TargetUnits == ELightUnits::Candelas)
+		if (TargetUnits == ELightUnits::Nits)
+		{
+			// no scale factor (it depends on the light's area)
+		}
+		else if (TargetUnits == ELightUnits::Candelas)
 		{
 			CnvFactor *= 1.f / 100.f / 100.f;
 		}

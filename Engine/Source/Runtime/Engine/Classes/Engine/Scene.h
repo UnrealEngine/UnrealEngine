@@ -77,6 +77,7 @@ enum class ELightUnits : uint8
 	Candelas,
 	Lumens,
 	EV,
+	Nits
 };
 
 UENUM()
