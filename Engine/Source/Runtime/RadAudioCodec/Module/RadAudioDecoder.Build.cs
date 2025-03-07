@@ -130,10 +130,12 @@ public class RadAudioDecoder : ModuleRules
                     //    Path.Combine(BasePath, "rada_decode_" + Architecture + ".lib"));
 
                     PublicAdditionalLibraries.Add(Path.Combine(BasePath, "radaudio_decoder_" + Architecture + ".lib"));
+                    PublicAdditionalLibraries.Add(Path.Combine(BasePath, "rada_decode_" + Architecture + ".lib"));
                 }
                 else
                 {
                     PublicAdditionalLibraries.Add(Path.Combine(BasePath, "libradaudio_decoder_" + Architecture + ".a"));
+                    PublicAdditionalLibraries.Add(Path.Combine(BasePath, "librada_decode_" + Architecture + ".a"));
                 }
             }
         }

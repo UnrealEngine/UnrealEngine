@@ -78,14 +78,6 @@ public:
 
 	virtual bool Cook(FName InFormat, const TArray<uint8>& InSrcBuffer, FSoundQualityInfo& InQualityInfo, TArray<uint8>& OutCompressedDataStore) const override
 	{
-#ifdef RADA_BUILD_VERSION
-		if (RadAGetBuildVersion() != RADA_BUILD_VERSION)
-		{
-			UE_LOG(LogAudioFormatRad, Error, TEXT("Header/library mismatch with Rad Audio! Header: %u, Library: %u - verify sync is correct"), RADA_BUILD_VERSION, RadAGetBuildVersion());
-			return false;
-		}
-#endif
-
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAudioFormatRad::Cook);
 		check(InFormat == NAME_RADA);
 
@@ -116,7 +108,7 @@ public:
 			}
 			else if (RadCompressError == RADA_COMPRESS_ERROR_CHANS)
 			{
-				UE_LOG(LogAudioFormatRad, Warning, TEXT("Channels provided: %u, max channels allowed: %d"), InQualityInfo.NumChannels, RADA_MAX_CHANS);
+				UE_LOG(LogAudioFormatRad, Warning, TEXT("Channels provided: %u"), InQualityInfo.NumChannels);
 			}
 			return false;
 		}
@@ -130,14 +122,6 @@ public:
 
 	virtual bool CookSurround(FName InFormat, const TArray<TArray<uint8> >& InSrcBuffers, FSoundQualityInfo& InQualityInfo, TArray<uint8>& OutCompressedDataStore) const override
 	{
-#ifdef RADA_BUILD_VERSION
-		if (RadAGetBuildVersion() != RADA_BUILD_VERSION)
-		{
-			UE_LOG(LogAudioFormatRad, Error, TEXT("Header/library mismatch with Rad Audio! Header: %u, Library: %u - verify sync is correct"), RADA_BUILD_VERSION, RadAGetBuildVersion());
-			return false;
-		}
-#endif
-
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAudioFormatRad::CookSurround);
 		check(InFormat == NAME_RADA);
 
@@ -374,13 +358,6 @@ public:
 	}
 	virtual void StartupModule() override
 	{
-#ifdef RADA_BUILD_VERSION
-		uint32_t LibraryBuildVersion = RadAGetBuildVersion();
-		if (LibraryBuildVersion != RADA_BUILD_VERSION)
-		{
-			UE_LOG(LogAudioFormatRad, Error, TEXT("Header/library mismatch with Rad Audio! Header: %u, Library: %u - verify sync is correct"), RADA_BUILD_VERSION, LibraryBuildVersion);
-		}
-#endif
 		RadEncoder = new FAudioFormatRad();
 	}
 	virtual void ShutdownModule() override

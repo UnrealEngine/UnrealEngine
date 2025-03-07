@@ -22,8 +22,6 @@ struct RadAContainer;
     Encoded blocks.
 */
 
-// RADA compatibility version - if these are the same the exports are named the same so we expect
-// that if the linker selects a different copy they all work.
 #define RADA_LIBRARY_VERSION    1
 
 #ifndef RR_STRING_JOIN3
@@ -55,7 +53,6 @@ struct RadAContainer;
 #define RadAExamineBlock            RADA_NAME(RadAExamineBlock)
 #define RadANotifySeek              RADA_NAME(RadANotifySeek)
 #define RadADecodeBlock             RADA_NAME(RadADecodeBlock)
-#define RadAInterleave              RADA_NAME(RadAInterleave)
 
 // The number of bytes the seek table takes up on disk. It exists after
 // RadABytesToOpen, and before RadABytesToFirstBlock
@@ -237,8 +234,3 @@ int16_t RadADecodeBlock(RadAContainer* InContainer,
     const uint8_t* InBuffer, size_t InBufferLenBytes, 
     float* InOutputBuffer, size_t InOutBufferStrideInFloats, 
     size_t* OutConsumedBytes);
-
-// utility function to interleave N buffers of float data into one output buffer of S16 (scales and clamps from -1.0 to 1 into -32768 to 32767)
-#define RADA_HAS_INTERLEAVING
-void  RadAInterleave( int16_t * output, float const ** inputs, uint32_t input_count, uint32_t samples );
-

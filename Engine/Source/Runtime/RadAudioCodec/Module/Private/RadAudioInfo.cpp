@@ -431,15 +431,6 @@ FDecodeResult FRadAudioInfo::Decode(const uint8* CompressedData, const int32 Com
 		// as 1) the shared lib float conversion uses 32767 instead of 32768, which means that you can end up with
 		// < -1.0f in the buffer and 2) we can't interleave with SIMD as there's only VectorDeinterleave rather than
 		// interleave.
-		#ifdef RADA_HAS_INTERLEAVING
-		const float* DeinterleavedSources[RADA_MAX_CHANNELS];
-		for (int32 ChannelIdx = 0; ChannelIdx < NumChannels; ChannelIdx++)
-		{
-			DeinterleavedSources[ChannelIdx] = DeinterleavedDecodeBuffer.GetData() + RadADecodeBlock_MaxOutputFrames * ChannelIdx + DecodeResultOffset;
-		}
-		RadAInterleave(InterleaveDestination, DeinterleavedSources, NumChannels, DecodeResult);
-
-		#else
 		for (int32 ChannelIdx = 0; ChannelIdx < NumChannels; ChannelIdx++)
 		{
 			const float* InBuffer = DeinterleavedDecodeBuffer.GetData() + RadADecodeBlock_MaxOutputFrames*ChannelIdx + DecodeResultOffset;
@@ -459,7 +450,6 @@ FDecodeResult FRadAudioInfo::Decode(const uint8* CompressedData, const int32 Com
 				InterleaveDestination[ChannelIdx + (SampleIdx * NumChannels)] = (int16)InBufferFloat;
 			}
 		}
-		#endif
 
 		if (InterleaveDestination == (int16*)OutputReservoir.GetData())
 		{
