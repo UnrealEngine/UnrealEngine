@@ -62,7 +62,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTMeshShader : 1;
 			uint64 HasEXTToolingInfo : 1;
 			uint64 HasEXTImageCompressionControl : 1;
-			uint64 HasKHRTimelineSemaphore : 1;
+			uint64 HasEXTMutableDescriptorType : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;
@@ -89,6 +89,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTHostQueryReset : 1;
 			uint64 HasQcomRenderPassShaderResolve : 1;
 			uint64 HasKHRDepthStencilResolve : 1;
+			uint64 HasKHRTimelineSemaphore : 1;
 
 			// Promoted to 1.3
 			uint64 HasEXTTextureCompressionASTCHDR : 1;
