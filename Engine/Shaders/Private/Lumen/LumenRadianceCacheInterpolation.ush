@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../MonteCarlo.ush"
+#include "../ReflectionEnvironmentShared.ush"
 
 #define RADIANCE_PROBE_MAX_CLIPMAPS 6
 #define INVALID_PROBE_INDEX 0xFFFFFFFF
@@ -352,9 +353,12 @@ FRadianceCacheSample LerpRadianceCacheSample(FRadianceCacheSample SampleA, FRadi
 FRadianceCacheSample RadianceCacheResolveSky(FRadianceCacheSample Sample, float3 WorldSpaceDirection)
 {
 #if RADIANCE_CACHE_SKY_VISIBILITY
-	if (Sample.SkyVisibility > 0.0f)
+	if (Sample.SkyVisibility > 0.0f && ReflectionStruct.SkyLightParameters.y > 0)
 	{
-		Sample.Radiance = lerp(Sample.Radiance, EvaluateSkyRadiance(WorldSpaceDirection), Sample.SkyVisibility);
+		float SkyAverageBrightness = 1.0f;
+		float3 SkyRadiance = GetSkyLightReflection(WorldSpaceDirection, /*Roughness*/ 0.0f, SkyAverageBrightness);
+
+		Sample.Radiance = lerp(Sample.Radiance, SkyRadiance, Sample.SkyVisibility);
 	}
 #endif
 	return Sample;

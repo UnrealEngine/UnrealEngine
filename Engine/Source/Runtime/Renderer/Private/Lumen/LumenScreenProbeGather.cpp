@@ -488,7 +488,7 @@ bool LumenScreenProbeGather::UseRejectBasedOnNormal()
 
 static TAutoConsoleVariable<int32> CVarScreenProbeGatherRadianceCacheSkyVisibility(
 	TEXT("r.Lumen.ScreenProbeGather.RadianceCache.SkyVisibility"),
-	1,
+	0,
 	TEXT("Whether to separate sky from radiance cache using separate sky visibility channel, or bake sky into the probe itself.\n")
 	TEXT("Separate visibility can be later used to reconstruct high-quality sky reflections when using `r.Lumen.Reflections.RadianceCache 1`"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
