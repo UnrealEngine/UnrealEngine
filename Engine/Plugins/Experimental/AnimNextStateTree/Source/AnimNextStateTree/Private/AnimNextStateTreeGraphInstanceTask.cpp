@@ -26,7 +26,9 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::EnterState(FStateTreeEx
 
 	// Reference task's default payload
 	FAnimNextDataInterfacePayload Payload;
-	Payload.AddStructView(InstanceData.Payload.GetMutableValue());
+	FInstancedStruct PayloadStruct;
+	PayloadStruct.InitializeAs(InstanceData.Payload.GetPropertyBagStruct(), InstanceData.Payload.GetValue().GetMemory());
+	Payload.AddNative(MoveTemp(PayloadStruct));
 
 	// Temporarily disabling parameter overriding because it is blocking data interface variables from being accessible in subgraphs
 	// FInstancedStruct NewNativePayload;
