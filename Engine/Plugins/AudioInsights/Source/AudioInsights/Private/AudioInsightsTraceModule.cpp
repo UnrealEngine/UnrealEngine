@@ -161,10 +161,11 @@ namespace UE::Audio::Insights
 			Options.bExcludeTail = true;
 
 			FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, TEXT("localhost"), TEXT(""), &Options);
-
-			IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-			UnrealInsightsModule.StartAnalysisForLastLiveSession();
 		}
+
+		// Even if a trace was already active, we still need to notify Audio Insights that analysis has begun
+		IUnrealInsightsModule& InsightsModule = FModuleManager::GetModuleChecked<IUnrealInsightsModule>("TraceInsights");
+		InsightsModule.StartAnalysisForLastLiveSession();
 
 		bAudioTracesAreAcive = true;
 	}
