@@ -603,8 +603,16 @@ void FControlRigParameterValues::AddCurrentValue(UControlRig* Rig, FRigControlEl
 
 	case ERigControlType::Integer:
 	{
-		const int32 Val = Rig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<int32>();
-		Add(ControlName, Val);
+		if (ControlElement->Settings.ControlEnum != nullptr)
+		{
+			const uint8 Val = Rig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<uint8>();
+			Add(ControlName, Val);
+		}
+		else
+		{
+			const int32 Val = Rig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<int32>();
+			Add(ControlName, Val);
+		}
 		break;
 	}
 

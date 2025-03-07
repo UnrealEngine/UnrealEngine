@@ -1693,6 +1693,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnInstantiation()
 		.Read(BuiltInComponents->Group)
 		.PassthroughFilter(FEntityComponentFilter().All({ BuiltInComponents->Tags.NeedsLink }))
 		.FilterAny({ BuiltInComponents->Tags.NeedsLink, BuiltInComponents->Tags.NeedsUnlink })
+		.FilterAny({ TracksComponents->Parameters.Transform.PropertyTag, TracksComponents->Parameters.Scalar.PropertyTag, TracksComponents->Parameters.Vector3.PropertyTag })
 		.FilterAll({ ControlRigComponents->ControlRigSource, TracksComponents->GenericParameterName, ControlRigComponents->Tags.ControlRigParameter })
 		.Iterate_PerAllocation(&Linker->EntityManager, [this](const FEntityAllocation* Allocation, TRead<FEntityGroupID> Group, bool bIsBeingLinked)
 			{

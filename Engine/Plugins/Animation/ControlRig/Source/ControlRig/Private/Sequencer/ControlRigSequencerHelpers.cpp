@@ -125,7 +125,7 @@ TArrayView<FMovieSceneByteChannel*> FControlRigSequencerHelpers::GetByteChannels
 	{
 		int32 NumChannels = 1;
 		const FChannelMapInfo* ChannelInfo = CRSection ? CRSection->ControlChannelMap.Find(InControlName) : nullptr;
-		if (ChannelInfo == nullptr)
+		if (ChannelInfo == nullptr || ChannelInfo->ChannelTypeName != FMovieSceneByteChannel::StaticStruct()->GetFName())
 		{
 			return EmptyChannelsView;
 		}
@@ -155,7 +155,7 @@ TArrayView<FMovieSceneIntegerChannel*> FControlRigSequencerHelpers::GetIntegerCh
 	{
 		int32 NumChannels = 1;
 		const FChannelMapInfo* ChannelInfo = CRSection ? CRSection->ControlChannelMap.Find(InControlName) : nullptr;
-		if (ChannelInfo == nullptr)
+		if (ChannelInfo == nullptr || ChannelInfo->ChannelTypeName != FMovieSceneIntegerChannel::StaticStruct()->GetFName())
 		{
 			return EmptyChannelsView;
 		}
