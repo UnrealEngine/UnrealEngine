@@ -53,7 +53,7 @@ int32 FDataflowConstructionSceneProfileIndexStorage::RetrieveProfileIndex()
 	if (const UDataflowEditorOptions* const Options = UDataflowEditorOptions::StaticClass()->GetDefaultObject<UDataflowEditorOptions>())
 	{
 		const int32 FoundIndex = UE::Dataflow::Private::GetProfileIndex(Options->ConstructionProfileName);
-		if (FoundIndex != ConstructionScene->GetCurrentProfileIndex())
+		if (FoundIndex != ConstructionScene->GetCurrentProfileIndex() && (FoundIndex != INDEX_NONE))
 		{
 			ConstructionScene->SetCurrentProfileIndex(FoundIndex);
 		}
@@ -91,7 +91,7 @@ int32 FDataflowSimulationSceneProfileIndexStorage::RetrieveProfileIndex()
 	if (const UDataflowEditorOptions* const Options = UDataflowEditorOptions::StaticClass()->GetDefaultObject<UDataflowEditorOptions>())
 	{
 		const int32 FoundIndex = UE::Dataflow::Private::GetProfileIndex(Options->SimulationProfileName);
-		if (FoundIndex != SimulationScene->GetCurrentProfileIndex())
+		if (FoundIndex != SimulationScene->GetCurrentProfileIndex() && (FoundIndex != INDEX_NONE))
 		{
 			SimulationScene->SetCurrentProfileIndex(FoundIndex);
 		}
