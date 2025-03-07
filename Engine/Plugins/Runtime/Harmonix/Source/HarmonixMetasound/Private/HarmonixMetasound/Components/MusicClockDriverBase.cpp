@@ -26,7 +26,7 @@ double FMusicClockDriverBase::GetWallClockTime() const
 {
 	if (TStrongObjectPtr<UObject> Obj = ContextObj.Pin())
 	{
-		if (ensure(Obj->GetWorld()))
+		if (Obj->GetWorld())
 		{
 			return Obj->GetWorld()->GetTimeSeconds();
 		}
