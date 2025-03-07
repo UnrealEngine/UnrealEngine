@@ -20,7 +20,7 @@ const TCHAR* ValueKindToString(EValueKind Kind)
 	{
 		case VK_Constant: return TEXT("Constant");
 		case VK_ExternalInput: return TEXT("ExternalInput");
-		case VK_ExternalCode: return TEXT("ExternalCode");
+		case VK_InlineHLSL: return TEXT("ExternalCode");
 		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_UniformParameter: return TEXT("UniformParameter");
 		case VK_Dimensional: return TEXT("Dimensional");
@@ -36,7 +36,32 @@ const TCHAR* ValueKindToString(EValueKind Kind)
 
 bool FValue::IsAnalyzed(EStage Stage) const
 {
-	return (AnalyzedInStage & (1 << (uint32)Stage)) != 0;
+	return (Flags & EValueFlags(1 << Stage)) != EValueFlags::None;
+}
+
+bool FValue::HasFlags(EValueFlags InFlags) const
+{
+	return (Flags & InFlags) == InFlags;
+}
+
+void FValue::SetFlags(EValueFlags InFlags)
+{
+	Flags |= InFlags;
+}
+
+void FValue::ClearFlags(EValueFlags InFlags)
+{
+	Flags &= ~InFlags;
+}
+
+bool FValue::HasSubgraphProperties(EGraphProperties Properties) const
+{
+	return (GraphProperties & Properties) == Properties;
+}
+
+void FValue::UseSubgraphProperties(EGraphProperties Properties)
+{
+	GraphProperties |= Properties;
 }
 
 uint32 FValue::GetSizeInBytes() const
@@ -45,7 +70,7 @@ uint32 FValue::GetSizeInBytes() const
 	{
 		case VK_Constant: return sizeof(FConstant);
 		case VK_ExternalInput: return sizeof(FExternalInput);
-		case VK_ExternalCode: return sizeof(FExternalCode);
+		case VK_InlineHLSL: return sizeof(FInlineHLSL);
 		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_UniformParameter: return sizeof(FUniformParameter);
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
@@ -139,7 +164,7 @@ TArrayView<FValue*> FValue::GetUses()
 			return { &This->TextureObject, 4 };
 		}
 
-		case VK_ExternalCode:
+		case VK_InlineHLSL:
 		{
 			return {}; // @todo-laura.hermanns - Add input arguments as soon as external code expressions support parameters
 		}
@@ -318,21 +343,20 @@ const TCHAR* ExternalInputToString(EExternalInput Input)
 	}
 }
 
-MIR::EExternalInput TexCoordIndexToExternalInput(int TexCoordIndex)
-{
-	check(TexCoordIndex < TexCoordMaxNum);
-	return (MIR::EExternalInput)((int)MIR::EExternalInput::TexCoord0 + TexCoordIndex);
-}
-
 FTypePtr GetExternalInputType(EExternalInput Id)
 {
-	int IdIndex = (int)Id;
-	if (IdIndex >= (int)EExternalInput::TexCoord0 && IdIndex <= (int)EExternalInput::TexCoord7_Ddy)
+	if (Id >= EExternalInput::TexCoord0 && Id <= EExternalInput::TexCoord7_Ddy)
 	{
 		return FPrimitiveType::GetFloat2();
 	}
 
 	UE_MIR_UNREACHABLE();
+}
+
+MIR::EExternalInput TexCoordIndexToExternalInput(int TexCoordIndex)
+{
+	check(TexCoordIndex < TexCoordMaxNum);
+	return (MIR::EExternalInput)((int)MIR::EExternalInput::TexCoord0 + TexCoordIndex);
 }
 
 bool IsExternalInputTexCoord(EExternalInput Id)

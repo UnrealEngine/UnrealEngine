@@ -313,7 +313,7 @@ bool FEmitter::ToConstantBoolScalar(MIR::FValue* Value)
 {
 	CheckValueIsScalar(Value, ScalarKind_Bool);
 
-	if (IsInvalid())
+	if (CurrentExpressionHasErrors())
 	{
 		return false;
 	}
@@ -590,6 +590,12 @@ FValue* FEmitter::EmitSubscript(FValue* Value, int32 Index)
 	if (Index == 0 && Value->Type->AsScalar())
 	{
 		return Value;
+	}
+
+	if (Index >= PrimitiveType->GetNumComponents())
+	{
+		Errorf(TEXT("Value of type `%s` has fewer dimensions than subscript index `%d`."), Value->Type->GetSpelling().GetData(), Index);
+		return MIR::FPoison::Get();
 	}
 
 	// Getting first component and Value is already a scalar, just return itself.
@@ -1835,19 +1841,20 @@ FValue* FEmitter::EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerS
 	return EmitPrototype(this, Prototype);
 }
 
-FValue* FEmitter::EmitExternalCode(FTypePtr Type, FString InHLSLCode, bool bNoTokenSubstitution)
+FValue* FEmitter::EmitInlineHLSL(FTypePtr Type, FString Code, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
 {
-	MIR::FExternalCode Prototype = MakePrototype<MIR::FExternalCode>(Type);
-	Prototype.HLSLCode = AllocateModuleString(MoveTemp(InHLSLCode));
-	Prototype.bNoTokenSubstitution = bNoTokenSubstitution;
+	MIR::FInlineHLSL Prototype = MakePrototype<MIR::FInlineHLSL>(Type);
+	Prototype.Flags = ValueFlags;
+	Prototype.GraphProperties = UsedGraphProperties;
+	Prototype.Code = Module->PushUserString(MoveTemp(Code));
 	return EmitPrototype(this, Prototype);
 }
 
-FValue* FEmitter::EmitExternalCode(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration)
+FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration)
 {
 	check(InExternalCodeDeclaration != nullptr);
 	FTypePtr ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
-	return  EmitExternalCode(ReturnType, InExternalCodeDeclaration->Definition);
+	return EmitInlineHLSL(ReturnType, InExternalCodeDeclaration->Definition, {}, {});
 }
 
 FTypePtr FEmitter::TryGetCommonType(FTypePtr A, FTypePtr B)
@@ -1901,7 +1908,7 @@ void FEmitter::Error(FStringView Message)
 	Error.Message.Appendf(TEXT("(Node %s) %s"), *ErrorClassName + ChopCount, Message.GetData());
 	
 	Module->Errors.Push(Error);
-	bExpressionHasError = true;
+	bCurrentExpressionHasErrors = true;
 }
 
 void FEmitter::Initialize()
@@ -1914,12 +1921,6 @@ void FEmitter::Initialize()
 
 	Temp.Boolean = false;
 	ConstantFalse = EmitPrototype(this, Temp);
-}
-
-const TCHAR* FEmitter::AllocateModuleString(FString InString)
-{
-	Module->Strings.Add(MoveTemp(InString));
-	return GetData(Module->Strings.Last());
 }
 
 bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)

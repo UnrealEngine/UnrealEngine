@@ -51,7 +51,7 @@ struct FHLSLPrinter
 		return *this;
 	}
 
-	FHLSLPrinter& operator<<(int Value)
+	FHLSLPrinter& operator<<(int32 Value)
 	{
 		Buffer.Appendf(TEXT("%d"), Value);
 		return *this;
@@ -71,7 +71,7 @@ struct FHLSLPrinter
 
 	FHLSLPrinter& operator<<(EIndentation)
 	{
-		for (int i = 0; i < Tabs; ++i)
+		for (int32 i = 0; i < Tabs; ++i)
 		{
 			Buffer.AppendChar('\t');
 		}
@@ -262,18 +262,18 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 		WorldPositionOffsetHLSL = MoveTemp(Printer.Buffer);
 	}
-	
+
 	void GenerateFragmentStageHLSL()
-	{
+		{
 		BeginStage(MIR::Stage_Fragment);
 
 		LowerBlock(Module->GetRootBlock(CurrentStage));
 
-		Printer << TEXT("PixelMaterialInputs.FrontMaterial = GetInitialisedSubstrateData()") << EndOfStatement;
-		Printer << TEXT("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
+			Printer << TEXT("PixelMaterialInputs.FrontMaterial = GetInitialisedSubstrateData()") << EndOfStatement;
+			Printer << TEXT("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
 
 		EvaluateOtherMaterialAttributesHLSL = MoveTemp(Printer.Buffer);
-	}
+		}
 
 	void BeginStage(MIR::EStage Stage)
 	{
@@ -285,7 +285,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	
 	ENoOp LowerBlock(const MIR::FBlock& Block)
 	{
-		int OldNumLocals = NumLocals;
+		int32 OldNumLocals = NumLocals;
 		for (MIR::FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->Next[CurrentStage])
 		{
             if (Instr->NumUsers[CurrentStage] == 1 && IsFoldable(Instr, CurrentStage))
@@ -370,7 +370,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			case MIR::VK_Branch: LowerBranch(static_cast<MIR::FBranch*>(Instr)); break;
 			case MIR::VK_Subscript: LowerSubscript(static_cast<MIR::FSubscript*>(Instr)); break;
 			case MIR::VK_TextureSample: LowerTextureSample(static_cast<MIR::FTextureSample*>(Instr)); break;
-			case MIR::VK_ExternalCode: LowerExternalCode(static_cast<const MIR::FExternalCode*>(Instr)); break;
+			case MIR::VK_InlineHLSL: LowerInlineHLSL(static_cast<const MIR::FInlineHLSL*>(Instr)); break;
 
 			default:
 				UE_MIR_UNREACHABLE();
@@ -394,21 +394,20 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerExternalInput(const MIR::FExternalInput* ExternalInput)
 	{
-		int ExternalInputIndex = (int)ExternalInput->Id;
-
+		int32 ExternalInputIndex = (int32)ExternalInput->Id;
 		if (MIR::IsExternalInputTexCoord(ExternalInput->Id))
 		{
-			int Index = ExternalInputIndex - (int)MIR::EExternalInput::TexCoord0;
+			int32 Index = ExternalInputIndex - (int32)MIR::EExternalInput::TexCoord0;
 			Printer.Buffer.Appendf(TEXT("Parameters.TexCoords[%d]"), Index);
 		}
 		else if (MIR::IsExternalInputTexCoordDdx(ExternalInput->Id))
 		{
-			int Index = ExternalInputIndex - (int)MIR::EExternalInput::TexCoord0_Ddx;
+			int32 Index = ExternalInputIndex - (int32)MIR::EExternalInput::TexCoord0_Ddx;
 			Printer.Buffer.Appendf(TEXT("Parameters.TexCoords_DDX[%d]"), Index);
 		}
 		else if (MIR::IsExternalInputTexCoordDdy(ExternalInput->Id))
 		{
-			int Index = ExternalInputIndex - (int)MIR::EExternalInput::TexCoord0_Ddy;
+			int32 Index = ExternalInputIndex - (int32)MIR::EExternalInput::TexCoord0_Ddy;
 			Printer.Buffer.Appendf(TEXT("Parameters.TexCoords_DDY[%d]"), Index);
 		}
 		else
@@ -417,24 +416,24 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 	}
 
-	void LowerExternalCode(const MIR::FExternalCode* ExternalCode)
+	void LowerInlineHLSL(const MIR::FInlineHLSL* ExternalCode)
 	{
-		check(ExternalCode->HLSLCode != nullptr);
+		check(ExternalCode->Code != nullptr);
 
 		// Substitute placeholder tokens now unless disabled for custom nodes
-		if (ExternalCode->bNoTokenSubstitution)
+		if (ExternalCode->HasFlags(MIR::EValueFlags::SubstituteTagsInInlineHLSL))
 		{
-			Printer.Buffer.Append(ExternalCode->HLSLCode);
-		}
-		else
-		{
-			FString HLSLCode = ExternalCode->HLSLCode;
+			FString Code = ExternalCode->Code;
 
 			// @todo-laura.hermanns - Must be replaced as soon as this state is available in MIR::FExternalCode
 			constexpr bool bCompilingPreviousFrame = false;
-			HLSLCode.ReplaceInline(TEXT("<PREV>"), bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
+			Code.ReplaceInline(TEXT("<PREV>"), bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
 
-			Printer.Buffer.Append(MoveTemp(HLSLCode));
+			Printer.Buffer.Append(MoveTemp(Code));
+		}
+		else
+		{
+			Printer.Buffer.Append(ExternalCode->Code);
 		}
 	}
 
@@ -767,7 +766,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		return NoOp;
 	}
 
-	ENoOp LowerTextureReference(EMaterialValueType TextureType, int TextureParameterIndex)
+	ENoOp LowerTextureReference(EMaterialValueType TextureType, int32 TextureParameterIndex)
 	{
 		Printer << TEXT("Material.");
 
@@ -788,7 +787,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		const FMaterialIRModule::FStatistics ModuleStatistics = Module->GetStatistics();
 
-		auto SetParamInt = [&] (const TCHAR* InParamName, int InValue)
+		auto SetParamInt = [&] (const TCHAR* InParamName, int32 InValue)
 		{
 			Params.Add(InParamName, FString::Printf(TEXT("%d"), InValue));
 		};
@@ -829,7 +828,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		SetParamInt(TEXT("num_tex_coord_interpolators"), ModuleStatistics.NumPixelTexCoords);
 
 		FString GetMaterialCustomizedUVS;
-		for (int CustomUVIndex = 0; CustomUVIndex < ModuleStatistics.NumPixelTexCoords; CustomUVIndex++)
+		for (int32 CustomUVIndex = 0; CustomUVIndex < ModuleStatistics.NumPixelTexCoords; CustomUVIndex++)
 		{
 			const FString AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName((EMaterialProperty)(MP_CustomizedUVs0 + CustomUVIndex));
 			GetMaterialCustomizedUVS.Appendf(TEXT(TAB "OutTexCoords[%u] = Parameters.MaterialAttributes.%s;\n"), CustomUVIndex, *AttributeName);
@@ -858,7 +857,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 		FString EvaluateMaterialDeclaration;
 		EvaluateMaterialDeclaration.Append(TEXT("void EvaluateVertexMaterialAttributes(in out FMaterialVertexParameters Parameters)\n{\n"));
-		for (int CustomUVIndex = 0; CustomUVIndex < ModuleStatistics.NumPixelTexCoords; CustomUVIndex++)
+		for (int32 CustomUVIndex = 0; CustomUVIndex < ModuleStatistics.NumPixelTexCoords; CustomUVIndex++)
 		{
 			EvaluateMaterialDeclaration.Appendf(TEXT(TAB "Parameters.MaterialAttributes.CustomizedUV%d = Parameters.TexCoords[%d].xy;\n"), CustomUVIndex, CustomUVIndex);
 		}
@@ -873,7 +872,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			switch (ArithmeticType->ScalarKind)
 			{
 				case MIR::ScalarKind_Bool:	Printer << TEXT("bool"); break;
-				case MIR::ScalarKind_Int: 	Printer << TEXT("int"); break;
+				case MIR::ScalarKind_Int: 	Printer << TEXT("int32"); break;
 				case MIR::ScalarKind_Float:	Printer << TEXT("MaterialFloat"); break;
 			}
 
@@ -935,7 +934,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			// This is to have platforms use the simple single layer water shading similar to mobile: no dynamic lights, only sun and sky, no distortion, no colored transmittance on background, no custom depth read.
 			const bool bSingleLayerWaterUsesSimpleShading = FDataDrivenShaderPlatformInfo::GetWaterUsesSimpleForwardShading(ShaderPlatform) && IsForwardShadingEnabled(ShaderPlatform);
 
-			for (int i = 0; i < MSM_NUM; ++i)
+			for (int32 i = 0; i < MSM_NUM; ++i)
 			{
 				EMaterialShadingModel Model = (EMaterialShadingModel)i;
 				if (Model == MSM_Strata || !ShadingModels.HasShadingModel(Model))

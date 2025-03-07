@@ -308,9 +308,9 @@ struct FDebugDumpIRState
 			Out.Appendf(TEXT(" MipValueMode=\"%s\""), *StaticEnum<ETextureMipValueMode>()->GetDisplayNameTextByValue(TextureSample->MipValueMode).ToString());
 			Out.Appendf(TEXT(" SamplerType=\"%s\""), *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureSample->SamplerType).ToString());
 		}
-		else if (const FExternalCode* ExternalCode = Instr->As<FExternalCode>())
+		else if (const FInlineHLSL* ExternalCode = Instr->As<FInlineHLSL>())
 		{
-			Out.Appendf(TEXT(" \"%s\""), ExternalCode->HLSLCode);
+			Out.Appendf(TEXT(" \"%s\""), ExternalCode->Code);
 		}
 	}
 

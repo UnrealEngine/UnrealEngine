@@ -10,23 +10,23 @@
 
 /* Forward declarations */
 
-enum EMaterialProperty : int;
 class FMaterial;
 class FMaterialIRModule;
-class FMaterialIRModule;
-struct FMaterialIRModuleBuilder;
 class ITargetPlatform;
 class UMaterial;
 class UMaterialExpression;
+class UMaterialExpressionMaterialFunctionCall;
+class UTexture;
+enum EMaterialProperty : int;
 struct FExpressionInput;
 struct FExpressionOutput;
-struct FShaderCompilerEnvironment;
-struct FStaticParameterSet;
 struct FMaterialInputDescription;
 struct FMaterialInsights;
-class UTexture;
-class UMaterialExpressionMaterialFunctionCall;
+struct FMaterialIRModuleBuilder;
 struct FMaterialIRModuleBuilderImpl;
+struct FMaterialIRStateTracker;
+struct FShaderCompilerEnvironment;
+struct FStaticParameterSet;
 
 namespace UE::Shader
 {

@@ -10,10 +10,9 @@
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialInsights.h"
-#include "MaterialShared.h"
-#include "Materials/MaterialInsights.h"
-#include "Engine/Texture.h"
 #include "Materials/Material.h"
+#include "MaterialShared.h"
+#include "Engine/Texture.h"
 
 static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExternalInput* ExternalInput)
 {
@@ -168,6 +167,18 @@ static void AnalyzeUniformParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::FUn
 	}
 }
 
+static void AnalyzeSetMaterialOutput(FMaterialIRValueAnalyzer& Analyzer, MIR::FSetMaterialOutput* SetMaterialOutput)
+{
+	if (SetMaterialOutput->Property == EMaterialProperty::MP_Normal)
+	{
+		if (SetMaterialOutput->HasSubgraphProperties(MIR::EGraphProperties::ReadsPixelNormal))
+		{
+			Analyzer.Module->AddError(nullptr, TEXT("Cannot set material attribute Normal to a value that depends on reading the pixel normal, as that would create a circular dependency."));
+		}
+	}
+}
+
+
 void FMaterialIRValueAnalyzer::Setup(UMaterial* InMaterial, FMaterialIRModule* InModule, FMaterialCompilationOutput* InCompilationOutput, FMaterialInsights* InInsights)
 {
 	Material = InMaterial;
@@ -178,6 +189,11 @@ void FMaterialIRValueAnalyzer::Setup(UMaterial* InMaterial, FMaterialIRModule* I
 
 void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {
+	for (MIR::FValue* Use : Value->GetUses())
+	{
+		Value->GraphProperties |= Use->GraphProperties;
+	}
+
 	#define EXPAND_CASE(ValueType) \
 	case MIR::VK_##ValueType: \
 	{ \
@@ -190,6 +206,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		EXPAND_CASE(ExternalInput);
 		EXPAND_CASE(TextureObject);
 		EXPAND_CASE(UniformParameter);
+		EXPAND_CASE(SetMaterialOutput);
 		default: break;
 	}
 

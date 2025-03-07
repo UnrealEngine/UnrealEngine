@@ -7,7 +7,7 @@
 
 #if WITH_EDITOR
 
-#define UE_MIR_CHECKPOINT() if (Emitter.IsInvalid()) return
+#define UE_MIR_CHECKPOINT() if (Emitter.CurrentExpressionHasErrors()) return
 
 namespace MIR {
 
@@ -161,8 +161,8 @@ public:
 	FValue* EmitBranch(FValue* Condition, FValue* True, FValue* False);
 	FValue* EmitConstruct(FTypePtr Type, FValue* Initializer);
 	FValue* EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType);
-	FValue* EmitExternalCode(FTypePtr Type, FString InHLSLCode, bool bNoTokenSubstitution = false);
-	FValue* EmitExternalCode(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration);
+	FValue* EmitInlineHLSL(FTypePtr Type, FString Code, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties);
+	FValue* EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration);
 
 	/* Types */
 
@@ -171,7 +171,7 @@ public:
 
 	/* Error reporting */
 
-	bool IsInvalid() const { return bExpressionHasError; }
+	bool CurrentExpressionHasErrors() const { return bCurrentExpressionHasErrors; }
 
 	template <typename... TArgs>
 	void Errorf(UE::Core::TCheckedFormatString<FString::FmtCharType, TArgs...> Format, TArgs... Args)
@@ -188,8 +188,6 @@ private:
 
 	void Initialize();
 
-	const TCHAR* AllocateModuleString(FString InString);
-
 	struct FValueKeyFuncs : DefaultKeyFuncs<FValue*>
 	{
 		static bool Matches(KeyInitType A, KeyInitType B);
@@ -201,7 +199,7 @@ private:
 	FMaterialIRModule* Module{};
 	const FStaticParameterSet* StaticParameterSet{};
 	UMaterialExpression* Expression{};
-	bool bExpressionHasError = false;
+	bool bCurrentExpressionHasErrors = false;
 	FValue* ConstantTrue;
 	FValue* ConstantFalse;
 	TSet<FValue*, FValueKeyFuncs> ValueSet;

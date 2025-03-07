@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "Materials/MaterialIRModuleBuilder.h"
-
 #if WITH_EDITOR
 
 #include "Materials/MaterialIRModule.h"
@@ -11,8 +9,8 @@
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialIRTypes.h"
 #include "Materials/MaterialIRInternal.h"
-#include "MaterialShared.h"
 #include "Materials/MaterialInsights.h"
+#include "MaterialShared.h"
 #include "Engine/Texture.h"
 
 struct FMaterialIRValueAnalyzer
@@ -40,6 +38,9 @@ struct FMaterialIRValueAnalyzer
 		
 	//
 	FMaterialInsights* Insights{}; // Optional
+
+	//
+	FMaterialIRStateTracker* StateTracker{};
 };
 
 #endif // #if WITH_EDITOR

@@ -51,4 +51,15 @@ void FMaterialIRModule::Empty()
 	Allocator.Flush();
 }
 
+const TCHAR* FMaterialIRModule::PushUserString(FString InString)
+{
+	UserStrings.Add(MoveTemp(InString));
+	return GetData(UserStrings.Last());
+}
+
+void FMaterialIRModule::AddError(UMaterialExpression* Expression, FString Message)
+{
+	Errors.Emplace(Expression, MoveTemp(Message));
+}
+
 #endif // #if WITH_EDITOR

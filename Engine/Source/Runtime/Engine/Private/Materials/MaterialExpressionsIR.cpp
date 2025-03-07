@@ -296,7 +296,7 @@ static MIR::FValue* BuildMaterialExpressionParameter(UMaterialExpressionParamete
 	if (!ParameterExpr->GetParameterValue(Metadata))
 	{
 		Emitter.Error(TEXT("Could not get parameter value."));
-		return nullptr;
+		return MIR::FPoison::Get();
 	}
 
 	return Emitter.EmitParameter(ParameterExpr->GetParameterName(), Metadata);
@@ -320,17 +320,9 @@ void UMaterialExpressionVectorParameter::Build(MIR::FEmitter& Emitter)
 void UMaterialExpressionChannelMaskParameter::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* InputValue = Emitter.Input(&Input);
-
-	UE_MIR_CHECKPOINT();
-
 	InputValue = Emitter.EmitConstruct(MIR::FPrimitiveType::GetVector(MIR::ScalarKind_Float, 4), InputValue);
 	MIR::FValue* ParameterValue = BuildMaterialExpressionParameter(this, Emitter);
-
-	UE_MIR_CHECKPOINT();
-
 	MIR::FValue* DotResult = Emitter.EmitOperator(MIR::BO_Dot, InputValue, ParameterValue);
-
-	UE_MIR_CHECKPOINT();
 
 	Emitter.Output(0, DotResult);
 	Emitter.Output(1, Emitter.EmitSubscript(DotResult, 0));
@@ -467,9 +459,6 @@ static void BuildUnaryArithmeticOperatorFromInputWithDefault(
 {
 	// Default input to its relative constants if disconnected, then get it after checking it has primitive type.
 	MIR::FValue* Value = Emitter.DefaultInputToFloatScalar(Input, Const).Input(Input);
-
-	UE_MIR_CHECKPOINT();
-
 	BuildUnaryArithmeticOperatorFromValue(Emitter, Op, Value);
 }
 
@@ -481,9 +470,6 @@ static void BuildUnaryArithmeticOperatorFromInput(
 {
 	// Get input after checking it has primitive type.
 	MIR::FValue* Value = Emitter.Input(Input);
-
-	UE_MIR_CHECKPOINT();
-
 	BuildUnaryArithmeticOperatorFromValue(Emitter, Op, Value);
 }
 
@@ -512,8 +498,6 @@ void UMaterialExpressionFrac::Build(MIR::FEmitter& Emitter)
 void UMaterialExpressionLength::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* Value = Emitter.Input(&Input);
-	UE_MIR_CHECKPOINT();
-
 	BuildUnaryArithmeticOperatorFromValue(Emitter, MIR::UO_Length, Value);
 }
 
@@ -604,7 +588,7 @@ void UMaterialExpressionExternalCodeBase::Build(MIR::FEmitter& Emitter)
 	{
 		if (const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifiers[OutputIndex]))
 		{
-			MIR::FValue* Value = Emitter.EmitExternalCode(ExternalCodeDeclaration);
+			MIR::FValue* Value = Emitter.EmitInlineHLSL(ExternalCodeDeclaration);
 			Emitter.Output(OutputIndex, Value);
 		}
 		else
@@ -1126,14 +1110,20 @@ void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Emitter)
 			Emitter.Output(OutputIndex,
 				Emitter.EmitOperator(MIR::BO_Divide,
 					Emitter.EmitConstantFloatScalar(1.0f),
-					Emitter.EmitExternalCode(HLSLCodeType, MoveTemp(HLSLCode))));
+					Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, {})));
 		}
 		else
 		{
 			// @todo-laura.hermanns - old translator used CastToNonLWCIfDisabled(), but LWC not supported in MIR yet
-			Emitter.Output(OutputIndex, Emitter.EmitExternalCode(HLSLCodeType, MoveTemp(HLSLCode)));
+			Emitter.Output(OutputIndex, Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, {}));
 		}
 	}
+}
+
+void UMaterialExpressionPixelNormalWS::Build(MIR::FEmitter& Emitter)
+{
+	MIR::FValue* Output = Emitter.EmitInlineHLSL(MIR::FPrimitiveType::GetFloat3(), "Parameters.WorldNormal", {}, MIR::EGraphProperties::ReadsPixelNormal);
+	Emitter.Output(0, Output);
 }
 
 #endif // WITH_EDITOR

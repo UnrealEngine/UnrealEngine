@@ -11,6 +11,7 @@ struct FMaterialExternalCodeDeclaration;
 namespace MIR {
 
 // Identifies the block of execution in which an instruction runs.
+// Note: if you introduce a new stage, make sure you update EValueFlags accordingly.
 enum EStage
 {
 	Stage_Vertex,
@@ -21,6 +22,46 @@ enum EStage
 // Returns the stage in which specified material property shall be evaluated.
 EStage GetMaterialOutputStage(EMaterialProperty Property);
 
+// A collection of bit flags for a specific Value instance.
+enum class EValueFlags : uint8
+{
+	None = 0,
+
+	// Value has been analyzed for the vertex stage.
+	AnalyzedForStageVertex = 1 << 0,
+
+	// Value has been analyzed for the fragment stage.
+	AnalyzedForStageFragment = 1 << 1,
+
+	// Mask that includes all "analyzed in stage" flags.
+	AnalyzedInAnyStageMask = AnalyzedForStageVertex | AnalyzedForStageFragment,
+
+	// Whether to skip substution of abstract tokens like "<PREV>". Only true for custom nodes.
+	SubstituteTagsInInlineHLSL = 1 << 2,
+};
+
+ENUM_CLASS_FLAGS(EValueFlags);
+
+static_assert(uint32(1 << NumStages) - 1 == uint32(EValueFlags::AnalyzedInAnyStageMask), "Discrepancy between the number of stages in NumStages and the flags in EValueFlags.");
+
+// A collection of graph properties used by a value. If a graph property is true, it means
+// that either the value itself makes has of that property, or one of its dependencies
+// (direct or indirect) has it. This entails these flags are automatically propagated to
+// all dependant values (values that depend on a given one).
+// As an example, if "ReadsPixelNormal" is true on a specific value it means that either
+// that value itself or some other upstream value that value is dependent on reads
+// the pixel normal.
+enum class EGraphProperties : uint8
+{
+	None = 0,
+
+	// Some value reads the pixel normal.
+	ReadsPixelNormal = 1 << 0,
+};
+
+ENUM_CLASS_FLAGS(EGraphProperties);
+
+// Enumeration of all different structs deriving from FValue. Used for dynamic casting.
 enum EValueKind
 {
 	/* Values */
@@ -42,7 +83,7 @@ enum EValueKind
 	VK_Subscript,
 	VK_Cast,
 	VK_TextureSample,
-	VK_ExternalCode,
+	VK_InlineHLSL,
 
 	VK_InstructionEnd,
 };
@@ -76,14 +117,34 @@ struct FValue
 	// Used to discern the concrete C++ type of this value (e.g. Subscript)
 	EValueKind Kind : 8;
 
-	// Whether this value was analyzed, which occurs after its dependencies have been analyzed.
-	uint32 AnalyzedInStage : MIR::NumStages;
+	// Set of fundamental flags true for this value.
+	EValueFlags Flags;
+
+	// The set of properties that are true for this value. Some flags might have been
+	// set but some upstream dependency leading to this value and not this value directly.
+	// See `EGraphProperties` for more information.
+	EGraphProperties GraphProperties;
 
 	// The runtime type this value has.
-	FTypePtr  Type;
+	FTypePtr Type;
 
-	// Utility function to tell whether this value has been analyzed for specified stage.
+	// Returns whether this value has been analyzed for specified stage.
 	bool IsAnalyzed(EStage State) const;
+
+	// Returns whether specified flags are true for this value.
+	bool HasFlags(EValueFlags InFlags) const;
+
+	// Enables the specified flags without affecting others.
+	void SetFlags(EValueFlags InFlags);
+
+	// Disables the specified flags without affecting others.
+	void ClearFlags(EValueFlags InFlags);
+
+	// Returns whether specified properties are true for this value.
+	bool HasSubgraphProperties(EGraphProperties Properties) const;
+
+	// Enables specified properties for this value.
+	void UseSubgraphProperties(EGraphProperties Properties);
 
 	// Returns the size in bytes of this value instance.
 	uint32 GetSizeInBytes() const;
@@ -255,8 +316,10 @@ static constexpr int TexCoordMaxNum = 8;
 const TCHAR* ExternalInputToString(EExternalInput Input);
 
 //
-MIR::EExternalInput TexCoordIndexToExternalInput(int TexCoordIndex);
 FTypePtr GetExternalInputType(EExternalInput Id);
+
+//
+MIR::EExternalInput TexCoordIndexToExternalInput(int TexCoordIndex);
 
 //
 bool IsExternalInputTexCoord(EExternalInput Id);
@@ -357,10 +420,9 @@ struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput>
 };
 
 // MIR instruction for external code declarations; See BaseMaterialExpressions.ini file.
-struct FExternalCode : TInstruction<VK_ExternalCode>
+struct FInlineHLSL : TInstruction<VK_InlineHLSL>
 {
-	const TCHAR* HLSLCode;
-	bool bNoTokenSubstitution; // Whether to skip substution of abstract tokens like "<PREV>". Only true for custom nodes.
+	const TCHAR* Code;
 };
 
 // Note: if you modify this enum, update the implementations of the

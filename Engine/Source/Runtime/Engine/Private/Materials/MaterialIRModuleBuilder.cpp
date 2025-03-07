@@ -233,7 +233,7 @@ struct FMaterialIRModuleBuilderImpl
 		}
 
 		// If some error occurred (e.g. some function input wasn't linked in) early out.
-		if (Emitter->IsInvalid())
+		if (Emitter->CurrentExpressionHasErrors())
 		{
 			return;
 		}
@@ -393,13 +393,13 @@ struct FMaterialIRModuleBuilderImpl
 
 				// If this is the first time this value is analyzed, let the analyzer process it.
 				// Note that individual value processing is independent from the stage it runs on so we can perform it only once.
-				if (Value->AnalyzedInStage == 0)
+				if ((Value->Flags & MIR::EValueFlags::AnalyzedInAnyStageMask) == MIR::EValueFlags::None)
 				{
 					ValueAnalyzer.Analyze(Value);
 				}
 
 				// Mark the used instruction as analyzed for this stage.
-				Value->AnalyzedInStage |= 1 << StageIndex;
+				Value->Flags |= MIR::EValueFlags(1 << StageIndex);
 			}
 		}
 	}
@@ -546,7 +546,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	Impl.Step_GenerateOutputInstructions();
 	Impl.Step_BuildMaterialExpressionsToIRGraph();
 
-	if (Impl.Emitter->IsInvalid())
+	if (!TargetModule->IsValid())
 	{
 		return false;
 	}
@@ -572,7 +572,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 		}
 	}
 
-	return true;
+	return TargetModule->IsValid();
 }
 
 namespace MIR::Internal {
