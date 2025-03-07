@@ -2523,7 +2523,7 @@ public:
 	}
 
 	/** Macro version of above, uses the passed in expression as the description as well */
-	#define TestTrueExpr(Expression) TestTrue(TEXT(#Expression), Expression)
+	#define TestTrueExpr(...) TestTrue(TEXT(#__VA_ARGS__), __VA_ARGS__)
 
 	/**
 	 * Logs an error if the given object returns false when calling its IsValid member.
