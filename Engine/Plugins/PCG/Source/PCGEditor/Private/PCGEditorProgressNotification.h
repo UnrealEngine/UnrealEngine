@@ -29,6 +29,7 @@ public:
 private:
 	uint32 NumTasks = 0;
 	uint32 NumTasksDone = 0;
+	uint32 NumTasksRemaining = 0;
 	
 	bool bCanCancel = false;
 	bool bIsCompleted = false;
