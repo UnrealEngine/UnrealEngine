@@ -125,7 +125,17 @@ namespace PrimitiveComponentCVars
 		ECVF_Default);
 
 	int32 bEnableFastOverlapCheck = 1;
-	static FAutoConsoleVariableRef CVarEnableFastOverlapCheck(TEXT("p.EnableFastOverlapCheck"), bEnableFastOverlapCheck, TEXT("Enable fast overlap check against sweep hits, avoiding UpdateOverlaps (for the swept component)."));
+	static FAutoConsoleVariableRef CVarEnableFastOverlapCheck(
+		TEXT("p.EnableFastOverlapCheck"),
+		bEnableFastOverlapCheck,
+		TEXT("Enable fast overlap check against sweep hits, avoiding UpdateOverlaps (for the swept component)."));
+
+	bool bInvalidBodyInstanceNeverRelevantToNavigation = true;
+	static FAutoConsoleVariableRef InvalidBodyInstanceNeverRelevantToNavigation(
+		TEXT("p.InvalidBodyInstanceIsNeverRelevantToNavigation"),
+		bInvalidBodyInstanceNeverRelevantToNavigation,
+		TEXT("0: IsNavigationRelevant ignores the validity of the body instance (legacy), 1: IsNavigationRelevant returns false for invalid body instance (default)"),
+		ECVF_Default);
 }
 
 namespace PhysicsReplicationCVars
@@ -3381,6 +3391,12 @@ void UPrimitiveComponent::AddNavigationModifier(FNavigationRelevantData& OutData
 bool UPrimitiveComponent::IsNavigationRelevant() const 
 { 
 	if (!CanEverAffectNavigation())
+	{
+		return false;
+	}
+
+	if (PrimitiveComponentCVars::bInvalidBodyInstanceNeverRelevantToNavigation
+		&& !BodyInstance.IsValidBodyInstance())
 	{
 		return false;
 	}

@@ -3209,7 +3209,7 @@ bool UStaticMeshComponent::IsNavigationRelevant() const
 {
 	if (const UStaticMesh* Mesh = GetStaticMesh())
 	{
-		// Pending compilation, update to the the navigation system will be done once compilation finishes.
+		// Pending compilation, update to the navigation system will be done once compilation finishes.
 		return !Mesh->IsCompiling() && Mesh->IsNavigationRelevant() && Super::IsNavigationRelevant();
 	}
 

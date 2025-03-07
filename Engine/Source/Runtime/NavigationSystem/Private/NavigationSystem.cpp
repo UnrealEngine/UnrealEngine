@@ -3739,6 +3739,14 @@ void UNavigationSystemV1::UpdateComponentInNavOctree(UActorComponent& Comp)
 		return;
 	}
 
+	// Due to an issue with PostEditChangeProperty and AActor::RerunConstructionScripts()
+	// we need to make sure that we are not processing an invalid component.
+	// Could be converted to an ensure once UE-252220 is fixed
+	if (!IsValid(&Comp))
+	{
+		return;
+	}
+
 	if (UE::Navigation::Private::ShouldComponentWaitForActorToRegister(&Comp))
 	{
 		return;

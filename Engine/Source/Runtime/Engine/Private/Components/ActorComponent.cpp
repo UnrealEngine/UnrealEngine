@@ -1183,18 +1183,22 @@ void UActorComponent::ConsolidatedPostEditChange(const FPropertyChangedEvent& Pr
 		}
 	}
 
-	if (PropertyChangedEvent.Property != nullptr && PropertyChangedEvent.Property->GetFName() == NAME_CanEverAffectNavigation)
-	{
-		HandleCanEverAffectNavigationChange(/*bForce=*/true);
-	}
-
 	// The component or its outer could be pending kill when calling PostEditChange when applying a transaction.
-	// Don't do do a full recreate in this situation, and instead simply detach.
-	if(!IsValidChecked(this))
+	// Don't do a full recreate in this situation, and instead simply detach.
+	if (!IsValidChecked(this))
 	{
 		// @todo james should this call UnregisterComponent instead to remove itself from the RegisteredComponents array on the owner?
 		ExecuteUnregisterEvents();
 		WorldPrivate = nullptr;
+	}
+	else
+	{
+		// Navigation specific fix until UE-252220 is fixed
+		// Only process navigation status changes on valid components (i.e., RerunConstructionScripts will destroy this component)
+		if (PropertyChangedEvent.Property != nullptr && PropertyChangedEvent.Property->GetFName() == NAME_CanEverAffectNavigation)
+		{
+			HandleCanEverAffectNavigationChange(/*bForce=*/true);
+		}
 	}
 
 	for (UAssetUserData* Datum : AssetUserData)
