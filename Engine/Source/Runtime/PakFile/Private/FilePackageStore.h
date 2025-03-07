@@ -9,12 +9,15 @@
 
 struct FIoContainerHeader;
 struct FFilePackageStoreEntry;
+struct FFilePackageStoreEntrySoftReferences;
 
 namespace UE::FilePackageStorePrivate
 {
 	
 struct FMountedDataRange
 {
+	bool Contains(uint32 Offset) const { return Offset >= Begin && Offset <= End; }
+
 	uint32 Begin = 0;
 	uint32 End = 0;
 };
@@ -30,11 +33,12 @@ struct FMountedContainer
 
 struct FEntryHandle
 {
-	static constexpr uint32 OffsetBits = 30;
+	static constexpr uint32 OffsetBits = 29;
 
 	uint32 Offset : OffsetBits;
 	uint32 HasPackageIds : 1;
 	uint32 HasShaderMaps : 1;
+	uint32 HasSoftRefs : 1;
 
 	FEntryHandle()
 	{
@@ -81,7 +85,7 @@ struct FUncookedPackage
 /*
  * File/container based package store.
  */
-class FFilePackageStoreBackend : public IPackageStoreBackend
+class FFilePackageStoreBackend final : public IPackageStoreBackend
 {
 public:
 	virtual void OnMounted(TSharedRef<const FPackageStoreBackendContext>) override {}
@@ -89,6 +93,7 @@ public:
 	virtual void EndRead() override;
 	virtual EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry) override;
 	virtual bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId) override;
+	virtual TConstArrayView<uint32> GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds) override;
 
 	void Mount(FIoContainerHeader* ContainerHeader, uint32 Order);
 	void Unmount(const FIoContainerHeader* ContainerHeader);
@@ -126,8 +131,9 @@ private:
 #endif //if WITH_EDITOR
 
 	void Update();
-	FEntryHandle AddNewEntryData(const FFilePackageStoreEntry& Entry);
+	FEntryHandle AddNewEntryData(const FFilePackageStoreEntry& Entry, const FFilePackageStoreEntrySoftReferences* SoftReferences);
 	FEntryHandle AddOldEntryData(FEntryHandle OldHandle, TConstArrayView<uint32> OldEntryData);
 	TConstArrayView<FPackageId> GetImportedPackages(FEntryHandle Handle);
 	TConstArrayView<FSHAHash> GetShaderHashes(FEntryHandle Handle);
+	TConstArrayView<uint32> GetSoftReferenceIndices(FEntryHandle Handle);
 };

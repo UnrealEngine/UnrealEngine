@@ -933,6 +933,28 @@ TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader() const
 		UE_LOG(LogIoDispatcher, Warning, TEXT("Invalid container header in file '%s'"), *ContainerFile.FilePath);
 		ContainerHeader = FIoContainerHeader();
 	}
+
+	if (ContainerHeader.SoftPackageReferencesSerialInfo.Size > 0)
+	{
+		if (ContainerHeader.SoftPackageReferencesSerialInfo.Offset < 0)
+		{
+			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
+				<< FString::Printf(TEXT("Invalid soft package reference offset '" INT64_FMT "'"), ContainerHeader.SoftPackageReferencesSerialInfo.Offset);
+			return Status;
+		}
+		if ((ContainerHeader.SoftPackageReferencesSerialInfo.Offset + ContainerHeader.SoftPackageReferencesSerialInfo.Size) > Ar.TotalSize())
+		{
+			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
+				<< FString::Printf(TEXT("Soft package reference offset '" INT64_FMT "' and size '" INT64_FMT "' will seek past the end of archive size '" INT64_FMT "'"),
+					ContainerHeader.SoftPackageReferencesSerialInfo.Offset,
+					ContainerHeader.SoftPackageReferencesSerialInfo.Size,
+					Ar.TotalSize());
+			return Status;
+		}
+		Ar.Seek(ContainerHeader.SoftPackageReferencesSerialInfo.Offset);
+		Ar << ContainerHeader.SoftPackageReferences;
+	}
+
 	return ContainerHeader;
 }
 

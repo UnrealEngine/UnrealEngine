@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "FilePackageStore.h"
+#include "Algo/Find.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoContainerHeader.h"
 #include "Internationalization/PackageLocalizationManager.h"
@@ -384,6 +385,28 @@ bool FFilePackageStoreBackend::GetPackageRedirectInfo(FPackageId PackageId, FNam
 	return false;
 }
 
+TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds)
+{
+	if (const FEntryHandle* Entry = PackageEntries.Find(PackageId); Entry != nullptr && Entry->HasSoftRefs)
+	{
+		FMountedContainer* Container = Algo::FindByPredicate(
+			MountedContainers,
+			[Entry](const FMountedContainer& C) { return C.EntryDataRange.Contains(Entry->Offset); });
+
+		if (Container != nullptr)
+		{
+			OutPackageIds = Container->ContainerHeader->SoftPackageReferences.PackageIds;
+			return GetSoftReferenceIndices(*Entry);
+		}
+		else
+		{
+			UE_LOG(LogFilePackageStore, Warning, TEXT("Failed to find container with soft references for package ID '%s'"), *LexToString(PackageId));
+		}
+	}
+
+	return TConstArrayView<uint32>();
+}
+
 void FFilePackageStoreBackend::Mount(FIoContainerHeader* ContainerHeader, uint32 Order)
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
@@ -425,7 +448,7 @@ constexpr uint32 GetNumWords(uint32 Num)
 	return (sizeof(T) / sizeof(uint32)) * Num;
 }
 
-FFilePackageStoreBackend::FEntryHandle FFilePackageStoreBackend::AddNewEntryData(const FFilePackageStoreEntry& Entry)
+FFilePackageStoreBackend::FEntryHandle FFilePackageStoreBackend::AddNewEntryData(const FFilePackageStoreEntry& Entry, const FFilePackageStoreEntrySoftReferences* SoftReferences)
 {
 	check(EntryData.Num() < (1u << FEntryHandle::OffsetBits));
 	FEntryHandle Out;
@@ -453,6 +476,12 @@ FFilePackageStoreBackend::FEntryHandle FFilePackageStoreBackend::AddNewEntryData
 		{
 			Out.HasShaderMaps = 1;
 			AppendEntryData(Entry.ShaderMapHashes.Data(), Num);
+		}
+
+		if (uint32 Num = SoftReferences != nullptr ? SoftReferences->Indices.Num() : 0)
+		{
+			Out.HasSoftRefs = 1;
+			AppendEntryData(SoftReferences->Indices.Data(), Num);
 		}
 	}
 
@@ -482,6 +511,12 @@ FFilePackageStoreBackend::FEntryHandle FFilePackageStoreBackend::AddOldEntryData
 		uint32 NumShaderWords = OldHandle.HasShaderMaps ? 1 + GetNumWords<FSHAHash>(*It)  : 0;
 		check(It + NumShaderWords <= OldEntryData.end())
 		EntryData.Append(It, NumShaderWords);
+
+		It += NumShaderWords;
+
+		uint32 NumSoftRefWords = OldHandle.HasSoftRefs ? 1 + GetNumWords<uint32>(*It)  : 0;
+		check(It + NumSoftRefWords <= OldEntryData.end())
+		EntryData.Append(It, NumSoftRefWords);
 	}
 	
 	check((uint32)EntryData.Num() > Out.Offset);
@@ -520,10 +555,27 @@ TConstArrayView<FSHAHash> FFilePackageStoreBackend::GetShaderHashes(FEntryHandle
 	return MakeEntryDataSlice<FSHAHash>(Data + NumPackageIdWords, EntryData);
 }
 
+TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferenceIndices(FEntryHandle Handle)
+{
+	if (Handle.HasSoftRefs == 0)
+	{
+		return {};
+	}
+
+	const uint32* Data = &EntryData[Handle.Offset];
+	uint32 NumPackageIdAndHashWords = Handle.HasPackageIds ? 1 + GetNumWords<FPackageId>(*Data) : 0;
+	if (Handle.HasShaderMaps)
+	{
+		NumPackageIdAndHashWords += (1 + GetNumWords<FSHAHash>(*(Data + NumPackageIdAndHashWords)));
+	}
+	return MakeEntryDataSlice<uint32>(Data + NumPackageIdAndHashWords, EntryData);
+}
+
 // Update() entry deduplication helper
 struct FFilePackageStoreEntryRef
 {
 	const FFilePackageStoreEntry* Entry;
+	const FFilePackageStoreEntrySoftReferences* SoftReferences = nullptr;
 
 	FMemoryView GetImportedPackages() const
 	{
@@ -535,9 +587,14 @@ struct FFilePackageStoreEntryRef
 		return MakeMemoryView(Entry->ShaderMapHashes.begin(), Entry->ShaderMapHashes.end());
 	}
 
+	FMemoryView GetSoftReferences() const
+	{
+		return SoftReferences != nullptr ? FMemoryView(SoftReferences->Indices.begin(), SoftReferences->Indices.end()) : FMemoryView();
+	}
+
 	bool operator==(FFilePackageStoreEntryRef O) const
 	{
-		return GetImportedPackages().EqualBytes(O.GetImportedPackages()) && GetShaderHashes().EqualBytes(O.GetShaderHashes());
+		return GetImportedPackages().EqualBytes(O.GetImportedPackages()) && GetShaderHashes().EqualBytes(O.GetShaderHashes()) && GetSoftReferences().EqualBytes(O.GetSoftReferences());
 	}
 
 	friend uint32 GetTypeHash(FFilePackageStoreEntryRef Ref)
@@ -552,6 +609,14 @@ struct FFilePackageStoreEntryRef
 		for (const FSHAHash& SHA1 : Ref.Entry->ShaderMapHashes)
 		{
 			Out = HashCombineFast(Out, *reinterpret_cast<const uint32*>(SHA1.Hash));
+		}
+
+		if (Ref.SoftReferences != nullptr)
+		{
+			for (uint32 Idx : Ref.SoftReferences->Indices)
+			{
+				Out = HashCombineFast(Out, Idx); 
+			}
 		}
 
 		return Out;
@@ -635,23 +700,33 @@ void FFilePackageStoreBackend::Update()
 				// Add an empty entry per mounted container to allow inverse mapping handle offset -> container,
 				// which in turn allows releasing FIoContainerHeader::PackageIds after first Update()
 				UniqueEntriesPerNewContainer.Reset();
-				UniqueEntriesPerNewContainer.Add({&EmptyEntry}, AddNewEntryData(EmptyEntry));
+				UniqueEntriesPerNewContainer.Add({&EmptyEntry}, AddNewEntryData(EmptyEntry, nullptr));
 
-				const FPackageId* PIDIt = ContainerHeader->PackageIds.GetData();
-				for (const FFilePackageStoreEntry& StoreEntry : MakeArrayView(reinterpret_cast<FFilePackageStoreEntry*>(ContainerHeader->StoreEntries.GetData()), NumNewPackages))
+				TConstArrayView<FFilePackageStoreEntrySoftReferences> AllSoftReferences;
+				if (ContainerHeader->SoftPackageReferences.bContainsSoftPackageReferences)
 				{
-					FEntryHandle& Handle = UniqueEntriesPerNewContainer.FindOrAdd({&StoreEntry}, IllegalHandle);
+					AllSoftReferences = MakeArrayView<const FFilePackageStoreEntrySoftReferences>(
+						reinterpret_cast<const FFilePackageStoreEntrySoftReferences*>(ContainerHeader->SoftPackageReferences.PackageIndices.GetData()),
+						ContainerHeader->PackageIds.Num());
+				}
+
+				TConstArrayView<FFilePackageStoreEntry> PackageStoreEntries = MakeArrayView(reinterpret_cast<const FFilePackageStoreEntry*>(ContainerHeader->StoreEntries.GetData()), NumNewPackages);
+				for (int32 Idx = 0; const FFilePackageStoreEntry& StoreEntry : PackageStoreEntries)
+				{
+					const FFilePackageStoreEntrySoftReferences* SoftReferences = AllSoftReferences.IsEmpty() ? nullptr : &AllSoftReferences[Idx];
+					FEntryHandle& Handle = UniqueEntriesPerNewContainer.FindOrAdd({&StoreEntry, SoftReferences}, IllegalHandle);
 					if (Handle == IllegalHandle)
 					{
-						Handle = AddNewEntryData(StoreEntry);
+						Handle = AddNewEntryData(StoreEntry, SoftReferences);
 					}
 
-					Pairs.Add({*PIDIt++, Handle});
+					const FPackageId& PackageId = ContainerHeader->PackageIds[Idx++];
+					Pairs.Add({PackageId, Handle});
 				}
 
 				MountedContainer.NumMountedPackages = NumNewPackages;
 				ContainerHeader->PackageIds.Empty();
-				ContainerHeader->SoftPackageReferences.Empty();
+				ContainerHeader->SoftPackageReferences.PackageIndices.Empty();
 			}
 
 			
@@ -766,7 +841,7 @@ TEST_CASE_NAMED(FPackageIdMapTest, "System::Pak::IoStore::PackageIdMap", "[Pak][
 			{FPackageId::FromValue(0x00000000'00000002), MakeTestHandle(2)},
 			{FPackageId::FromValue(0x00000000'00000001), MakeTestHandle(1)},
 			{FPackageId::FromValue(0xfedcba09'87654321), MakeTestHandle(0x123456)},
-			{FPackageId::FromValue(0x00000000'00000003), MakeTestHandle(1u << 29)},
+			{FPackageId::FromValue(0x00000000'00000003), MakeTestHandle(1u << 28)},
 			{FPackageId::FromValue(0x00000000'10000000), MakeTestHandle(1)},
 			{FPackageId::FromValue(0x00000001'00000000), MakeTestHandle(2)},
 			{FPackageId::FromValue(0x00000010'00000000), MakeTestHandle(3)},

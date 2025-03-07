@@ -214,6 +214,19 @@ bool FPackageStore::GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourc
 	return false;
 }
 
+TConstArrayView<uint32> FPackageStore::GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds)
+{
+	check(ThreadReadCount);
+	for (const FBackendAndPriority& Backend : Backends)
+	{
+		if (TConstArrayView<uint32> SoftRefs = Backend.Value->GetSoftReferences(PackageId, OutPackageIds); !SoftRefs.IsEmpty())
+		{
+			return SoftRefs;
+		}
+	}
+	return TConstArrayView<uint32>();
+}
+
 FPackageStoreBackendContext::FPendingEntriesAddedEvent& FPackageStore::OnPendingEntriesAdded()
 {
 	return BackendContext->PendingEntriesAdded;

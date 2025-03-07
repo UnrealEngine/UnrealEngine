@@ -153,6 +153,12 @@ public:
 
 	/* Returns the redirected package ID and source package name for the specified package ID if it's being redirected. */
 	virtual bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId) = 0;
+
+	/* Returns all soft referenced package IDs for the specified package ID. */
+	virtual TConstArrayView<uint32> GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds)
+	{
+		return TConstArrayView<uint32>();
+	}
 };
 
 /**
@@ -172,6 +178,9 @@ public:
 
 	/* Returns the redirected package ID and source package name for the specified package ID if it's being redirected. */
 	CORE_API bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId);
+
+	/* Returns all soft referenced package IDs for the specified package ID. */
+	CORE_API TConstArrayView<uint32> GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds);
 
 	CORE_API FPackageStoreBackendContext::FPendingEntriesAddedEvent& OnPendingEntriesAdded();
 
