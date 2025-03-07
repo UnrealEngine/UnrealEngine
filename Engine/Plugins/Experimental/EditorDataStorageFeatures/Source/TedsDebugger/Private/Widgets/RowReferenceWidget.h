@@ -23,8 +23,6 @@ public:
 
 	void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
 		IEditorDataStorageUiProvider& DataStorageUi) const override;
-	
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
 };
 
 USTRUCT()
@@ -36,8 +34,10 @@ public:
 	FRowReferenceWidgetConstructor();
 	~FRowReferenceWidgetConstructor() override = default;
 
-protected:
-	TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	bool FinalizeWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi,
-		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
+	virtual TSharedPtr<SWidget> CreateWidget(
+		IEditorDataStorageProvider* DataStorage,
+		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };
