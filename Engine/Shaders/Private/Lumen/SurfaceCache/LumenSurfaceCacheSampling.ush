@@ -17,6 +17,7 @@ Texture2D DepthAtlas;
 
 #if ENABLE_VISUALIZE_MODE == 1
 #include "../LumenCardTileShadowDownsampleFactor.ush"
+#include "../../Visualization.ush"
 
 	#define VISUALIZE_MODE_DISABLE 0
 	#define VISUALIZE_MODE_OVERVIEW 1
@@ -40,8 +41,10 @@ Texture2D DepthAtlas;
 	#define VISUALIZE_MODE_LAST_USED_PAGE 19
 	#define VISUALIZE_MODE_LAST_USED_PAGE_HIGH_RES 20
 	#define VISUALIZE_MODE_TILE_SHADOW_DOWNSAMPLE_FACTOR 21
+	#define VISUALIZE_MODE_CARD_SHARING_ID 22
 
 	uint VisualizeMode;
+	Buffer<uint> MeshCardsIndexToCardSharingIdBuffer;
 #endif
 
 uint SurfaceCacheUpdateFrameIndex;
@@ -315,7 +318,7 @@ void SampleLumenCard(
 								{
 									FinalLighting = IndirectLighting;
 								}
-								else if (VisualizeMode == VISUALIZE_MODE_ALBEDO)
+								else if (VisualizeMode == VISUALIZE_MODE_ALBEDO || VisualizeMode == VISUALIZE_MODE_CARD_SHARING_ID)
 								{
 									float3 Albedo = DecodeSurfaceCacheAlbedo(SampleSurfaceCacheAtlas(AlbedoAtlas, CardSample.PhysicalAtlasUV, TexelWeights));
 									FinalLighting = Albedo * View.OneOverPreExposure;
@@ -515,6 +518,30 @@ void SampleLumenMeshCards(
 
 		CardSampleAccumulator.bHeightfield = CardSampleAccumulator.bHeightfield || MeshCardsData.bHeightfield;
 		CardSampleAccumulator.bValidMeshCardsIndex = true;
+
+	// Debug visualization
+	#if ENABLE_VISUALIZE_MODE == 1
+		if (VisualizeMode == VISUALIZE_MODE_CARD_SHARING_ID)
+		{
+			if (CardSampleAccumulator.SampleWeightSum <= 0.0f)
+			{
+				CardSampleAccumulator.SampleWeightSum = 1.0f;
+			}
+
+			uint CardSharingId = MeshCardsIndexToCardSharingIdBuffer[MeshCardsIndex];
+			float3 DebugColor;
+			if (CardSharingId == 0xffffffff)
+			{
+				DebugColor = 0.0f;
+			}
+			else
+			{
+				DebugColor = IntToColor(CardSharingId) * View.OneOverPreExposure * CardSampleAccumulator.SampleWeightSum;
+			}
+
+			CardSampleAccumulator.FinalLightingSum = lerp(CardSampleAccumulator.FinalLightingSum, DebugColor, 0.9f);
+		}
+	#endif
 	}
 }
 

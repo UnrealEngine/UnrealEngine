@@ -48,7 +48,8 @@ FAutoConsoleVariableRef CVarLumenVisualize(
 	TEXT("18 - Indirect lighting updates\n")
 	TEXT("19 - Last used pages\n")
 	TEXT("20 - Last used high res pages\n")
-	TEXT("21 - Card tile shadow downsample factor"),
+	TEXT("21 - Card tile shadow downsample factor\n")
+	TEXT("22 - Card sharing ID"),
 	ECVF_RenderThreadSafe
 );
 
@@ -716,6 +717,41 @@ void SetupVisualizeParameters(
 		MaxRefractionBounces = LumenReflections::GetMaxRefractionBounces(View);
 	}
 
+	FRDGBufferRef MeshCardsIndexToCardSharingIdBuffer = GSystemTextures.GetDefaultBuffer<uint32>(GraphBuilder);
+	if (VisualizeMode == VISUALIZE_MODE_CARD_SHARING_ID)
+	{
+		const FScene* Scene = (const FScene*)View.Family->Scene;
+		const FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(*View.Family->Views[0]);
+		const uint32 NumMeshCards = LumenSceneData.MeshCards.Num();
+
+		if (NumMeshCards > 0u)
+		{
+			FRDGUploadData<uint32> UploadData(GraphBuilder, NumMeshCards);
+
+			for (uint32 Index = 0; Index < NumMeshCards; ++Index)
+			{
+				uint32 CardSharingId = UINT32_MAX;
+				if (LumenSceneData.MeshCards.IsAllocated(Index))
+				{
+					const int32 PrimitiveGroupIndex = LumenSceneData.MeshCards[Index].PrimitiveGroupIndex;
+					const FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData.PrimitiveGroups[PrimitiveGroupIndex];
+					CardSharingId = PrimitiveGroup.CustomId;
+				}
+				
+				UploadData[Index] = CardSharingId;
+			}
+
+			const uint32 NumBufferElements = FMath::RoundUpToPowerOfTwo(NumMeshCards);
+
+			MeshCardsIndexToCardSharingIdBuffer = CreateUploadBuffer(
+				GraphBuilder,
+				TEXT("Lumen.Visualize.MeshCardsIndexToCardSharingIdBuffer"),
+				sizeof(uint32),
+				NumBufferElements,
+				UploadData);
+		}
+	}
+
 	// FLumenVisualizeSceneParameters
 	{
 		LumenVisualize::FSceneParameters& CommonParameters = VisualizeParameters.CommonParameters;
@@ -726,6 +762,7 @@ void SetupVisualizeParameters(
 		CommonParameters.VisualizeCullingMode = CVarLumenVisualizeCullingMode.GetValueOnRenderThread();
 		CommonParameters.MaxReflectionBounces = MaxReflectionBounces;
 		CommonParameters.MaxRefractionBounces = MaxRefractionBounces;
+		CommonParameters.MeshCardsIndexToCardSharingIdBuffer = GraphBuilder.CreateSRV(MeshCardsIndexToCardSharingIdBuffer, PF_R32_UINT);
 
 		LumenReflections::SetupCompositeParameters(View, CommonParameters.ReflectionsCompositeParameters);
 		CommonParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();

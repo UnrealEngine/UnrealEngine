@@ -26,6 +26,7 @@ struct FLumenSceneFrameTemporaries;
 #define VISUALIZE_MODE_SURFACE_CACHE				5
 #define VISUALIZE_MODE_GEOMETRY_NORMALS				6
 #define VISUALIZE_MODE_DEDICATED_REFLECTION_RAYS	7
+#define VISUALIZE_MODE_CARD_SHARING_ID				22
 
 namespace LumenVisualize
 {
@@ -50,6 +51,7 @@ namespace LumenVisualize
 		SHADER_PARAMETER_SAMPLER(SamplerState, PreIntegratedGFSampler)
 		SHADER_PARAMETER(uint32, MaxReflectionBounces)
 		SHADER_PARAMETER(uint32, MaxRefractionBounces)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, MeshCardsIndexToCardSharingIdBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 
 	constexpr int32 NumOverviewTilesPerRow = 3;
