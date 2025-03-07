@@ -58,7 +58,7 @@ public:
 
 	/** Default Collision Mode set on new Mesh Objects created by Modeling Tools */
 	UPROPERTY(config, EditAnywhere, Category = "Modeling Tools|New Mesh Objects")
-	TEnumAsByte<enum ECollisionTraceFlag> CollisionMode = ECollisionTraceFlag::CTF_UseComplexAsSimple;
+	TEnumAsByte<enum ECollisionTraceFlag> CollisionMode = ECollisionTraceFlag::CTF_UseSimpleAndComplex;
 
 	static void ApplyDefaultsToCreateMeshObjectParams(FCreateMeshObjectParams& Params);
 
