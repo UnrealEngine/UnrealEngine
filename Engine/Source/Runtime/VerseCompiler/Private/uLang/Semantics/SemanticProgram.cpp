@@ -4,7 +4,6 @@
 
 #include "uLang/Common/Algo/AllOf.h"
 #include "uLang/Common/Text/FilePathUtils.h"
-#include "uLang/Semantics/AvailableAttributeUtils.h"
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
@@ -877,42 +876,15 @@ void CSemanticProgram::PopulateCoreAPI()
         _overrideClass->_Definition->AddAttributeClass(_attributeScopeName);
         _overrideClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
     }
-
-	_availableClass = CreateAttributeClass(NativeModuleBuiltInPart, "available", _attributeClass, SAccessLevel::EKind::EpicInternal);
-	{
-		_availableClass->_Definition->AddAttributeClass(_attributeScopeClass);
-		_availableClass->_Definition->AddAttributeClass(_attributeScopeStruct);
-		_availableClass->_Definition->AddAttributeClass(_attributeScopeData);
-		_availableClass->_Definition->AddAttributeClass(_attributeScopeFunction);
-		_availableClass->_Definition->AddAttributeClass(_attributeScopeEnum);
-		_availableClass->_Definition->AddAttributeClass(_attributeScopeEnumerator);
-		_availableClass->_Definition->AddAttributeClass(_attributeScopeInterface);
-		_availableClass->_Definition->AddAttributeClass(_attributeScopeAttribute);
-		_availableClass->_Definition->AddAttributeClass(_attributeScopeTypeDefinition);
-		// TODO: Modules are unique in that multiple modules with the same name are coalesced (CModulePart),
-		// TODO: but the attributes are not combined in a meaningful way. We can't support that until the 
-		// TODO: module-parts can retain their own @available versioning.
-		//_availableClass->_Definition->AddAttributeClass(_attributeScopeModule);
-
-		TSPtr<CDataDefinition> availableMinUploadedAtFNVersion = _availableClass->_Definition->CreateDataDefinition(_IntrinsicSymbols._MinUploadedAtFNVersion, _intType);
-		availableMinUploadedAtFNVersion->_NegativeType = _intType;
-		availableMinUploadedAtFNVersion->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
-		availableMinUploadedAtFNVersion->SetHasInitializer();
-	}
-
     _openClass = CreateAttributeClass(VerseModuleBuiltInPart, "open", _attributeClass);
     {
         _openClass->_Definition->AddAttributeClass(_attributeScopeEnum);
         _openClass->_Definition->AddAttributeClass(_attributeScopeEnumMacro);
-
-		AddAvailableAttributeUtil(_openClass->_Definition, 3400, *this);
     }
     _closedClass = CreateAttributeClass(VerseModuleBuiltInPart, "closed", _attributeClass);
     {
         _closedClass->_Definition->AddAttributeClass(_attributeScopeEnum);
         _closedClass->_Definition->AddAttributeClass(_attributeScopeEnumMacro);
-		
-		AddAvailableAttributeUtil(_closedClass->_Definition, 3400, *this);
     }
 
     auto MakeEffectAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClassDefinition*
@@ -965,6 +937,28 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         _ignore_unreachable->_Definition->AddAttributeClass(_attributeScopeExpression);
         _ignore_unreachable->_Definition->AddAttributeClass(_attributeScopeAttribute);
+    }
+
+    _availableClass = CreateAttributeClass(NativeModuleBuiltInPart, "available", _attributeClass, SAccessLevel::EKind::EpicInternal);
+    {
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeClass);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeStruct);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeData);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeFunction);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeEnum);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeEnumerator);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeInterface);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeAttribute);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeTypeDefinition);
+        // TODO: Modules are unique in that multiple modules with the same name are coalesced (CModulePart),
+        // TODO: but the attributes are not combined in a meaningful way. We can't support that until the 
+        // TODO: module-parts can retain their own @available versioning.
+        //_availableClass->_Definition->AddAttributeClass(_attributeScopeModule);
+
+        TSPtr<CDataDefinition> availableMinUploadedAtFNVersion = _availableClass->_Definition->CreateDataDefinition(_IntrinsicSymbols._MinUploadedAtFNVersion, _intType);
+        availableMinUploadedAtFNVersion->_NegativeType = _intType;
+        availableMinUploadedAtFNVersion->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
+        availableMinUploadedAtFNVersion->SetHasInitializer();
     }
 
     _deprecatedClass = CreateAttributeClass(VerseModuleBuiltInPart, "deprecated", _attributeClass, SAccessLevel::EKind::EpicInternal);

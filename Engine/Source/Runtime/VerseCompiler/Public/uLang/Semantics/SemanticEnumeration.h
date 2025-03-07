@@ -76,7 +76,6 @@ public:
 
     // CScope interface.
     virtual CSymbol GetScopeName() const override { return GetName(); }
-    virtual const CTypeBase* ScopeAsType() const override { return this; }
     virtual const CDefinition* ScopeAsDefinition() const override { return this; }
     virtual SAccessLevel GetDefaultDefinitionAccessLevel() const override;
 

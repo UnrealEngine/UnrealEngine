@@ -34,7 +34,7 @@ struct SQualifier
     enum class EType : uint8_t
     {
         Local,    // i.e. `(local:)`, which is limited to a function's enclosing scopes.
-        NominalType,  // This encompasses any nominal type or module.
+        NominalType,  // This encompases any nominal type or module.
         Unknown    // Sentinel value for invalid/unresolved qualifiers.
     };
 
