@@ -183,6 +183,11 @@ void FDataflowDebugDraw::DrawSphere(const FVector& Center, double Radius) const
 	DebugRenderSceneProxy->Spheres.Add(FDebugRenderSceneProxy::FSphere(Radius, Center, ColorWithTranslucency, DrawType));
 }
 
+void FDataflowDebugDraw::DrawCapsule(const FVector& Center, const double& Radius, const double& HalfHeight, const FVector& XAxis, const FVector& YAxis, const FVector &ZAxis) const
+{
+	DebugRenderSceneProxy->Capsules.Add(FDebugRenderSceneProxy::FCapsule(Center, Radius, XAxis, YAxis, ZAxis, HalfHeight, ColorWithTranslucency, DrawType));
+}
+
 /* ----------------------------------------------------------------------------------------------------------------------- */
 
 void FDataflowNodeDebugDrawSettings::SetDebugDrawSettings(IDataflowDebugDrawInterface& DataflowRenderingInterface) const
@@ -204,4 +209,5 @@ void FDataflowNodeDebugDrawSettings::SetDebugDrawSettings(IDataflowDebugDrawInte
 	DataflowRenderingInterface.SetWorldPriority();
 	DataflowRenderingInterface.SetColor(Color);
 }
+
 

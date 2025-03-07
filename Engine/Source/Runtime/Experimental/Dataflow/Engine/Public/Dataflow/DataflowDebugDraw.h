@@ -33,6 +33,7 @@ private:
 
 	virtual void DrawBox(const FVector& Extents, const FQuat& Rotation, const FVector& Center, double UniformScale) const override;
 	virtual void DrawSphere(const FVector& Center, double Radius) const override;
+	virtual void DrawCapsule(const FVector& Center, const double& Radius, const double& HalfHeight, const FVector& XAxis, const FVector& YAxis, const FVector &ZAxis) const override;
 
 	class FDataflowDebugRenderSceneProxy* DebugRenderSceneProxy = nullptr;
 
