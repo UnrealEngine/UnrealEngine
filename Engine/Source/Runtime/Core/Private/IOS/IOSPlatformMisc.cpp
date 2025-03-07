@@ -183,8 +183,15 @@ void FIOSPlatformMisc::PlatformInit()
 		UE::FIOSPlatformMisc::PathMonitor, 
 		^(nw_path_t InPath)
 		{ 
+			UE_LOG(LogInit, Log, TEXT("Network path changed"));
+			
 			// cache the path we get
+			if (UE::FIOSPlatformMisc::PathMonitor != nullptr)
+			{
+				nw_release(UE::FIOSPlatformMisc::CachedNetworkPath);	
+			}
 			UE::FIOSPlatformMisc::CachedNetworkPath = InPath;
+			nw_retain(UE::FIOSPlatformMisc::CachedNetworkPath);
 		}
 	);
 	
@@ -1611,11 +1618,21 @@ void FIOSPlatformMisc::GetValidTargetPlatforms(TArray<FString>& TargetPlatformNa
 static inline ENetworkConnectionType CheckNetworkConnectionType()
 {
 	nw_path_t MyPath = UE::FIOSPlatformMisc::CachedNetworkPath;
-	nw_path_status_t PathStatus = nw_path_get_status(MyPath);
-	
-	if ((PathStatus != nw_path_status_satisfied))
+	if (MyPath == nullptr)
 	{
-		// Apparently there's no valid network paths, so lets see if it's in "airplane" mode.
+		UE_LOG(LogInit, Warning, TEXT("Network path currently NOT set"));
+		return ENetworkConnectionType::Unknown;
+	}
+	
+	nw_path_status_t PathStatus = nw_path_get_status(MyPath);
+	if (PathStatus != nw_path_status_satisfied)
+	{
+		if (PathStatus == nw_path_status_invalid)
+		{
+			UE_LOG(LogInit, Warning, TEXT("Network path is invalid"));
+			return ENetworkConnectionType::None;	
+		}
+		
 		// Basically, if there's _no_ network interfaces available, assume it's in airplane mode.
 		// Note: if you have wifi enabled - but airplane mode also enabled, that will NOT be detected
 		//       as airplane mode as you still have a valid network path.
