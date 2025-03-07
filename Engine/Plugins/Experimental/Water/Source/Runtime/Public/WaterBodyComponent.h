@@ -171,6 +171,9 @@ public:
 	/** Returns collision half-extents */
 	virtual FVector GetCollisionExtents() const { return FVector::ZeroVector; }
 
+	/** Returns the physical material of this water body. */
+	UPhysicalMaterial* GetPhysicalMaterial() const;
+
 	/** Sets an additional water height (For internal use. Please use AWaterBodyOcean instead.) */
 	virtual void SetHeightOffset(float InHeightOffset) { check(false); }
 
@@ -576,9 +579,6 @@ public:
 	static const FName GlobalOceanHeightName;
 	static const FName MaxFlowVelocityParamName;
 
-	UPROPERTY(EditDefaultsOnly, Category = Collision, meta = (EditCondition = "bGenerateCollisions"))
-	TObjectPtr<UPhysicalMaterial> PhysicalMaterial;
-
 	/** Water depth at which waves start being attenuated. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Wave, DisplayName = "Wave Attenuation Water Depth", meta = (UIMin = 0, ClampMin = 0, UIMax = 10000.0))
 	float TargetWaveMaskDepth;
@@ -587,9 +587,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = Wave)
 	float MaxWaveHeightOffset = 0.0f;
 
-	/** Post process settings to apply when the camera goes underwater (only available when bGenerateCollisions is true because collisions are needed to detect if it's under water).
+	/** Post process settings to apply when the camera goes underwater (only available when collisions are enabled as they are needed to detect if the camera is under water).
 	Note: Underwater post process material is setup using UnderwaterPostProcessMaterial. */
-	UPROPERTY(Category = Rendering, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, meta = (EditCondition = "bGenerateCollisions && UnderwaterPostProcessMaterial != nullptr", DisplayAfter = "UnderwaterPostProcessMaterial"))
+	UPROPERTY(Category = Rendering, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, meta = (EditCondition = "UnderwaterPostProcessMaterial != nullptr", DisplayAfter = "UnderwaterPostProcessMaterial"))
 	FUnderwaterPostProcessSettings UnderwaterPostProcessSettings;
 
 	UPROPERTY(Category = Terrain, EditAnywhere, BlueprintReadWrite, meta = (EditCondition = "bAffectsLandscape"))
@@ -709,6 +709,9 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> WaterLODMaterial_DEPRECATED;
+
+	UPROPERTY()
+	TObjectPtr<UPhysicalMaterial> PhysicalMaterial_DEPRECATED;
 
 	UPROPERTY()
 	bool bFillCollisionUnderWaterBodiesForNavmesh_DEPRECATED;

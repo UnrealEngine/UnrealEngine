@@ -180,6 +180,11 @@ FBox UWaterBodyComponent::GetCollisionComponentBounds() const
 	return Box;
 }
 
+UPhysicalMaterial* UWaterBodyComponent::GetPhysicalMaterial() const
+{
+	return BodyInstance.GetPhysMaterialOverride();
+}
+
 void UWaterBodyComponent::SetWaterMeshOverride(UStaticMesh* InMesh)
 {
 	WaterMeshOverride = InMesh;
@@ -1842,6 +1847,11 @@ void UWaterBodyComponent::DeprecateData()
 	{
 		WaterStaticMeshMaterial = WaterLODMaterial_DEPRECATED;
 	}
+
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::WaterBodyPhysicalMaterialPropertyRemoval)
+	{
+		SetPhysMaterialOverride(PhysicalMaterial_DEPRECATED);
+	}
 #endif // WITH_EDITORONLY_DATA
 }
 
@@ -2000,7 +2010,7 @@ void UWaterBodyComponent::CopySharedCollisionSettingsToComponent(UPrimitiveCompo
 	InComponent->SetCollisionResponseToChannels(BodyInstance.GetResponseToChannels());
 	InComponent->SetCollisionProfileName(GetCollisionProfileName(), /*bUpdateOverlaps=*/ true);
 	InComponent->SetGenerateOverlapEvents(GetGenerateOverlapEvents());
-	InComponent->SetPhysMaterialOverride(PhysicalMaterial);
+	InComponent->SetPhysMaterialOverride(BodyInstance.GetPhysMaterialOverride());
 }
 
 void UWaterBodyComponent::CopySharedNavigationSettingsToComponent(UPrimitiveComponent* InComponent)

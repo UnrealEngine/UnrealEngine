@@ -581,7 +581,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		check(SplineComp);
 
 		WaterBodyComponent->Mobility = SplineComp->Mobility;
-		WaterBodyComponent->PhysicalMaterial = PhysicalMaterial_DEPRECATED;
+		WaterBodyComponent->PhysicalMaterial_DEPRECATED = PhysicalMaterial_DEPRECATED;
 		WaterBodyComponent->TargetWaveMaskDepth = TargetWaveMaskDepth_DEPRECATED;
 		WaterBodyComponent->MaxWaveHeightOffset = MaxWaveHeightOffset_DEPRECATED;
 		WaterBodyComponent->bFillCollisionUnderWaterBodiesForNavmesh_DEPRECATED = bFillCollisionUnderWaterBodiesForNavmesh_DEPRECATED;

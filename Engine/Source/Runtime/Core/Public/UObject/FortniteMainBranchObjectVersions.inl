@@ -592,5 +592,8 @@ FORTNITE_MAIN_VERSION(SoftObjectPathUtf8SubPaths, 192)
 // FSoftObjectPath::SubPathString could be saved with trailing NULs and need truncating
 FORTNITE_MAIN_VERSION(SoftObjectPathTrailingNULsMaintained, 193)
 
+// Water body components no longer need to maintain their own PhysicalMaterial property since they are primitive components. After this version, leverage that one instead.
+FORTNITE_MAIN_VERSION(WaterBodyPhysicalMaterialPropertyRemoval, 194)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
