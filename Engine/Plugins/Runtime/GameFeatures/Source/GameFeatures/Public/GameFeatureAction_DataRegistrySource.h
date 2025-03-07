@@ -70,6 +70,11 @@ public:
 #endif
 	//~End of UObject interface
 
+#if WITH_EDITOR
+	/** Used by an editor tool to programmatically register a new source */
+	GAMEFEATURES_API void AddSource(const FDataRegistrySourceToAdd& NewSource);
+#endif
+
 private:
 	/** List of sources to add when this feature is activated */
 	UPROPERTY(EditAnywhere, Category = "Registry Data", meta=(TitleProperty="RegistryToAddTo"))

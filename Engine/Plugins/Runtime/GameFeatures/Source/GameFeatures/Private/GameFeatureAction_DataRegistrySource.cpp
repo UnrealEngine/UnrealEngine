@@ -287,5 +287,12 @@ EDataValidationResult UGameFeatureAction_DataRegistrySource::IsDataValid(FDataVa
 }
 #endif // WITH_EDITOR
 
+#if WITH_EDITOR
+void UGameFeatureAction_DataRegistrySource::AddSource(const FDataRegistrySourceToAdd& NewSource)
+{
+	SourcesToAdd.Add(NewSource);
+}
+#endif // WITH_EDITOR
+
 #undef LOCTEXT_NAMESPACE
 
