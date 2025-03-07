@@ -71,6 +71,7 @@ struct PCG_API FPCGContext
 {
 	GENERATED_BODY()
 
+	friend class FPCGExecuteBlueprintElement;
 	friend class FPCGGraphExecutor;
 	friend struct FPCGGraphActiveTask;
 	friend struct FPCGGraphTask;
@@ -272,7 +273,6 @@ private:
 	// Lazy initialized shared handle pointer that can be used in lambda captures to test if Context is still valid before accessing it
 	TSharedPtr<FPCGContextHandle> Handle;
 
-	friend struct FPCGGraphActiveTask;
 #if WITH_EDITOR
 	friend class PCGUtils::FExtraCapture;
 	PCGUtils::FCallTime Timer;
