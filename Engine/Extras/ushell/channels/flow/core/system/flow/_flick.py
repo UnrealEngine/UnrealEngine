@@ -156,13 +156,11 @@ class Cmd(object):
                 print("", f"[{arg_name}]", end="")
             args.append((arg_name, arg.get_desc()))
 
-        suffix = ""
-        for arg_name, arg in self.read_many_args():
-            prefix = "[-- " if args else ""
-            print(f" {prefix}{arg_name}\u2026", end="")
-            suffix += "]" if args else ""
+        for arg_name, arg, with_sep in self.read_many_args():
+            prefix = "-- " if with_sep else ""
+            print(f" [{prefix}{arg_name}\u2026]", end="")
             args.append((arg_name, arg.get_desc()))
-        print(suffix)
+        print()
 
         if short:
             return
@@ -262,6 +260,7 @@ class Cmd(object):
                 positionals.append(arg)
 
         # Parse Args
+        sep_encountered = False
         cmd_arg = None
         cmd_args = self.read_args()
         for arg_name, cmd_arg in cmd_args:
@@ -269,34 +268,37 @@ class Cmd(object):
                 return iter(((arg_name, cmd_arg), *cmd_args))
 
             in_arg = positionals.pop(0)
-            if in_arg == "--":
+            if sep_encountered := (in_arg == "--"):
                 break
 
             result[arg_name] = (cmd_arg.cast_value(in_arg), False)
-        else:
-            if cmd_arg:
-                if positionals:
-                    if positionals[0] != "--":
-                        raise ValueError(positionals)
-                    positionals.pop(0)
 
-        # Are there any many-arg sink for what remains?
+            if positionals and (sep_encountered := positionals[0] == "--"):
+                positionals.pop(0)
+                break
+
+        # Are there any many-arg sinks for what remains?
         cmd_many_arg = None
-        for arg_name, cmd_many_arg in self.read_many_args():
+        for arg_name, cmd_many_arg, sep_expected in self.read_many_args():
+            if sep_expected and not sep_encountered:
+                if positionals:
+                    raise ValueError(positionals)
+                break
+
             if not positionals:
                 return iter(((arg_name, cmd_many_arg),))
 
-            onwards = False
+            sep_encountered = False
             pieces = []
             while positionals:
                 in_arg = positionals.pop(0)
-                if onwards := (in_arg == "--"):
+                if sep_encountered := (in_arg == "--"):
                     break
                 pieces.append(in_arg)
 
             result[arg_name] = (tuple(pieces), False)
 
-            if not onwards and not positionals:
+            if not sep_encountered and not positionals:
                 break
 
         if cmd_many_arg is not None:
@@ -315,7 +317,18 @@ class Cmd(object):
         yield from self._read_argopts(_Arg)
 
     def read_many_args(self):
-        yield from self._read_argopts(_ManyArg)
+        arg_num = sum(1 for x in self.read_args())
+
+        it = self._read_argopts(_ManyArg)
+        staged = next(it, None)
+        if staged is None:
+            return
+        with_sep = False
+        for arg in it:
+            yield *staged, with_sep
+            staged = arg
+            with_sep = True
+        yield *staged, bool(arg_num > 0)
 
     def read_opts(self):
         yield from self._read_argopts(_Opt)

@@ -8,6 +8,7 @@ import os
 from peafour import P4
 import urllib.request
 import string
+import fzf
 
 #-------------------------------------------------------------------------------
 class GetBuild(unrealcmd.Cmd):
@@ -20,17 +21,17 @@ By default the latest build is downloaded. You can choose a specific build via -
     * --match 1337                  - To search for the build cloest to a changelist
     * --match job=v99f3;step=39f983 - For advanced searching you can specify key values"""
 
-    buildtype  = unrealcmd.Arg(str, "The type of build to download. Usually packaged or staged builds.")
-    platform  = unrealcmd.Arg(str, "The platform of the build you want to download ")
-    runargs  = unrealcmd.Arg([str], "Additional arguments to pass to the process being launched")
+    buildtype   = unrealcmd.Arg(str, "The type of build to download. Usually packaged or staged builds.")
+    platforms   = unrealcmd.Arg([str], "The platform(s) you want to download from a build")
+    runargs     = unrealcmd.Arg([str], "Additional arguments to pass to the process being launched")
 
-    project = unrealcmd.Opt("", "The project you want to download a build for. Defaults to the current project in ushell.")
-    branch = unrealcmd.Opt("", "Branch/Stream to fetch data for, defaults to current p4 stream")
-    namespace = unrealcmd.Opt("", "The namespace to use overriding what is defined in engine ini")
-    host = unrealcmd.Opt("", "The host name of the server to connect to, defaults to your cloud storage server in engine ini")
+    project     = unrealcmd.Opt("", "The project you want to download a build for. Defaults to the current project in ushell.")
+    branch      = unrealcmd.Opt("", "Branch/Stream to fetch data for, defaults to current p4 stream")
+    namespace   = unrealcmd.Opt("", "The namespace to use overriding what is defined in engine ini")
+    host        = unrealcmd.Opt("", "The host name of the server to connect to, defaults to your cloud storage server in engine ini")
 
-    dest = unrealcmd.Opt("", "The directory to download the build to. Local contents will be overwritten. Defaults to `<projectdir>/Staged/<platform>`")
-    match = unrealcmd.Opt("", "Either a build id (hexadecimal string), a changelist (number) or a key value seperate list of key=values you want to find a build for. e.g. changelist=1337;job=foo")
+    dest        = unrealcmd.Opt("", "The directory to download the build to. Local contents will be overwritten. Defaults to `<projectdir>/Staged/<platform>`")
+    match       = unrealcmd.Opt("", "Either a build id (hexadecimal string), a changelist (number) or a key value seperate list of key=values you want to find a build for. e.g. changelist=1337;job=foo")
 
     def lookup_service_name(self):
         config = self.get_unreal_context().get_config()
@@ -124,7 +125,7 @@ By default the latest build is downloaded. You can choose a specific build via -
     def complete_buildtype(self, prefix):
         return ["packaged", "staged"]
 
-    def complete_platform(self, prefix):
+    def complete_platforms(self, prefix):
         server_platforms = ("win64", "linux", "mac")
         for platform in unrealcmd.Cmd.complete_platform(self, prefix):
             yield platform
@@ -169,19 +170,12 @@ By default the latest build is downloaded. You can choose a specific build via -
             return build_id_arg
         return None
 
-    def search_build(self, host, namespace, bucket, search_request):
+    def build_query(self, search_request):
         search_changelist = None
         if search_request.isnumeric():
             search_changelist = search_request
             print("Searching for build closest to changelist: " + str(search_changelist))
             search_request = "" # we special case handle the search for changelists
-
-        # Run a search against the api to find builds that matches the request
-        url = f"{host}/api/v2/builds/{namespace}/{bucket}/search"
-        headers = {
-            "Authorization" : f"Bearer {self._AccessToken}",
-            "Content-Type" : "application/json"
-        }
 
         query = {}
         for statement in search_request.split(';'):
@@ -192,18 +186,62 @@ By default the latest build is downloaded. You can choose a specific build via -
         if search_changelist:
             query["commit"] = {"$lte": search_changelist}
 
-        # we only need the first build found so limiting results to 1
-        data = json.dumps({"query": query, "options": {"limit": 1}}).encode()
+        return query
+
+    def search_build(self, host, namespace, bucket, query):
+        # Run a search against the api to find builds that matches the request
+        url = f"{host}/api/v2/builds/{namespace}/{bucket}/search"
+        headers = {
+            "Authorization" : f"Bearer {self._AccessToken}",
+            "Content-Type" : "application/json"
+        }
+
+        data = json.dumps({"query": query}).encode()
         request = urllib.request.Request(url, data=data, headers=headers)
         response = urllib.request.urlopen(request)
         body = response.read().decode()
 
         results = json.loads(body)["results"]
-        if len(results) == 0:
-            return (None, None, query)
+        return [{'name' : r['metadata']['name'], 'platforms': {r['metadata']['platform']: r['buildId']}, 'commit': r['metadata'].get('commit', '')} for r in results]
 
-        return (results[0]["buildId"], results[0]["metadata"], query)
+    def _show_select_build_prompt(self, branch_cl, available_builds):
+        closest_cl = 1 << 30
+        p4_change_found = False
+        active_platforms = set()
+        for build in available_builds:
+            cl = build['commit']                 
+            active_platforms.update(build['platforms'].keys())
 
+            if type(cl) is int or (type(cl) is str and cl.isnumeric()):
+                p4_change_found = True
+                # is a changelist number
+                if abs(int(cl) - branch_cl) < abs(closest_cl - branch_cl):
+                    closest_cl = int(cl)
+
+        def abbreviate(x):
+            vowels_plus = ("a", "e", "i", "o", "u", "y")
+            x = "".join(x for x in x if x not in vowels_plus)
+            return x[:7]
+        columns = {x:abbreviate(x) for x in active_platforms}
+
+        def list_available(closest_cl, available_builds):
+            for build in available_builds:
+                cl = build['commit']
+                name = build['name']
+                platforms = build['platforms'].keys()
+                middle = ""
+                for column_platform,short_name in columns.items():
+                    middle += " "
+                    middle += short_name if column_platform in platforms else (" " * len(short_name))
+                if cl != None:
+                    if not p4_change_found:
+                        closest_cl = branch_cl
+                    cl = str(cl) + ("*" if cl == closest_cl else " ")
+                yield "%10s%s %s" % (cl, middle, name)
+
+        for line in fzf.run(list_available(closest_cl, available_builds), sort=False):
+            return line.split()[-1]
+        
     def main(self):
         ue_context = self.get_unreal_context()
         engine = ue_context.get_engine()
@@ -213,15 +251,21 @@ By default the latest build is downloaded. You can choose a specific build via -
             project = ue_context.get_project().get_name()
             project_path = os.path.dirname(ue_context.get_project().get_path())
 
-        platform = self.convert_platform(self.args.platform)
+        if len(self.args.platforms) == 0:
+            self.print_error("You need to select at least one platform")
+            return False
+        
         build_type = self.convert_buildtype(self.args.buildtype)
         dest = self.args.dest
         if dest == "" and project_path:
-            dest = os.path.join(project_path, self.args.buildtype, platform)
+            dest = os.path.join(project_path, self.args.buildtype.capitalize())
 
         build_id = self.get_build_id(self.args.match)
         branch = self._get_p4_stream()
 
+        branch_cl = ue_context.get_engine().get_info()["Changelist"]
+        print("Branch synced to:", branch_cl)
+    
         if self.args.namespace:
             namespace = self.args.namespace
         else:
@@ -235,34 +279,71 @@ By default the latest build is downloaded. You can choose a specific build via -
         if not self.refresh_access_token():
             return False
 
-        bucket = f"{project}.{build_type}.{branch}.{platform}".lower()
-
         if not host:
             return False
         if not namespace:
             return False
 
-        if not build_id:
-            self.print_info("Enumerating builds")
-            # Search for build id
-            (build_id, metadata, query) = self.search_build(host, namespace, bucket, self.args.match)
-            if not build_id:
-                return f"Failed to find any build that matches query {query} in namespace {namespace} and bucket {bucket}"
-            else:
-                build_name = metadata['name']
-                print(f"Found build {build_id} - {build_name}")
-        access_token_env_var = "CloudAccessToken"
+        platforms_to_download = [self.convert_platform(p) for p in self.args.platforms]
 
-        args = (
-            "builds",
-            "download",
-            "--url=" + str(host),
-            "--namespace=" + str(namespace),
-            "--bucket=" + bucket,
-            "--access-token-env=" + access_token_env_var,
-            dest,
-            build_id
-        )
+        builds_to_download = []
+        if build_id:
+            # a single build id was specified, this can only be used wit ha single platform as well
+            if len(platforms_to_download) != 1:
+                self.print_error("Only a single platform can be specified when specifying a build id")
+                return False
+
+            builds_to_download = [(bucket, build_id, platforms_to_download[0])]
+        else:
+            # we need to search
+            found_builds = {}
+
+            query = self.build_query(self.args.match)
+            # Scan all platforms to see which ones have a build that matches
+            for platform in platforms_to_download:
+                self.print_info(f"Enumerating builds for platform {platform}")
+                bucket = f"{project}.{build_type}.{branch}.{platform}".lower()
+
+                builds = self.search_build(host, namespace, bucket, query)
+                print(f"Found {len(builds)} builds")
+                for build in builds:
+                    if build['name'] in found_builds:
+                        # this build already existed but a new platform was found add it to the list
+                        found_builds[build['name']]['platforms'].update(build['platforms'])
+                    else:
+                        found_builds[build['name']] = build
+
+            # remove builds that only have some of the platforms we want
+            found_builds = {k:v for k, v in found_builds.items() if len(v["platforms"]) == len(platforms_to_download)}
+
+            if found_builds == None or len(found_builds) == 0:
+                self.print_error(f"Failed to find any build that matches query {query} in namespace {namespace} and bucket {bucket}")
+                return False
+
+            selected_build = None
+            if len(found_builds) == 1:
+                print(f"Single build found, using build {found_builds[0]['name']}")
+
+                selected_build = found_builds[0]
+            else:
+                # Ask the user to select a build
+                print("Select build to fetch:", end="")
+                selected_build_name = self._show_select_build_prompt(branch_cl, found_builds.values())
+                if not selected_build_name:
+                    self.print_error("No build was selected")
+                    return False
+                
+                print(f"Using build {selected_build_name}")
+                selected_build = found_builds[selected_build_name]
+
+            # build the selection of build ids to download from which buckets
+            for platform, build_id in selected_build['platforms'].items():
+                if not platform in platforms_to_download:
+                    continue
+                bucket = f"{project}.{build_type}.{branch}.{platform}".lower()
+                builds_to_download.extend([(bucket, build_id, platform)])
+
+        access_token_env_var = "CloudAccessToken"
 
         bin_type = "Win64"
         if sys.platform == "darwin": bin_type = "Mac"
@@ -276,7 +357,27 @@ By default the latest build is downloaded. You can choose a specific build via -
         bin_path /= f"Binaries/{bin_type}/zen{bin_ext}"
         if not bin_path.is_file():
             raise FileNotFoundError(f"Unable to find '{bin_path}'")
-        args = (*args, *self.args.runargs)
-        cmd = self.get_exec_context().create_runnable(bin_path, *args)
-        result = cmd.run()
+        
+        result = 0
+        for bucket, build_id, build_platform in builds_to_download:
+            if result:
+                self.print_error(f"Returned error exit code {result}, aborting download")
+                return False
+            
+            build_dest = os.path.join(dest, build_platform)
+            args = (
+                "builds",
+                "download",
+                "--url=" + str(host),
+                "--namespace=" + str(namespace),
+                "--bucket=" + bucket,
+                "--access-token-env=" + access_token_env_var,
+                build_dest,
+                build_id
+            )
+
+            args = (*args, *self.args.runargs)
+            cmd = self.get_exec_context().create_runnable(bin_path, *args)
+            result = cmd.run()
+
         return result
