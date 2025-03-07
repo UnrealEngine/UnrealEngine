@@ -269,7 +269,7 @@ public:
 	};
 
 	// Issues setup tasks to process commands pushed from the game side. Use the provided tasks to sync stages as needed. The builder automatically syncs otherwise.
-	ENGINE_API FSubmitTasks Submit(FRDGBuilder& GraphBuilder);
+	ENGINE_API FSubmitTasks Submit(FRDGBuilder& GraphBuilder, ERHIPipeline GPUSkinCachePipeline);
 
 	// Waits for tasks associated with the provided update stage.
 	ENGINE_API static void WaitForStage(FRDGBuilder& GraphBuilder, ESkeletalMeshUpdateStage Stage);

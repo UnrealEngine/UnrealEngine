@@ -263,8 +263,8 @@ RDG_REGISTER_BLACKBOARD_STRUCT(FSkeletalMeshUpdater::FSubmitTasks);
 
 struct FSkeletalMeshUpdater::FTaskData
 {
-	FTaskData(FRDGBuilder& GraphBuilder)
-		: GPUSkinCachePipeline(FGPUSkinCache::GetDispatchPipeline(GraphBuilder))
+	FTaskData(FRDGBuilder& GraphBuilder, ERHIPipeline InGPUSkinCachePipeline)
+		: GPUSkinCachePipeline(InGPUSkinCachePipeline)
 		, bAsyncCommandList(GraphBuilder.IsParallelSetupEnabled())
 	{
 		if (bAsyncCommandList)
@@ -352,7 +352,7 @@ struct FSkeletalMeshUpdater::FTaskData
 	} Tasks;
 };
 
-FSkeletalMeshUpdater::FSubmitTasks FSkeletalMeshUpdater::Submit(FRDGBuilder& GraphBuilder)
+FSkeletalMeshUpdater::FSubmitTasks FSkeletalMeshUpdater::Submit(FRDGBuilder& GraphBuilder, ERHIPipeline GPUSkinCachePipeline)
 {
 	bool bAllOpsEmpty = true;
 
@@ -373,7 +373,7 @@ FSkeletalMeshUpdater::FSubmitTasks FSkeletalMeshUpdater::Submit(FRDGBuilder& Gra
 	checkf(!bSubmitting, TEXT("Submit was called twice on the same RDG builder. This is not allowed."));
 	bSubmitting = true;
 
-	FTaskData& TaskData = *GraphBuilder.AllocObject<FTaskData>(GraphBuilder);
+	FTaskData& TaskData = *GraphBuilder.AllocObject<FTaskData>(GraphBuilder, GPUSkinCachePipeline);
 
 	UE::Tasks::FTask ForegroundTask = GraphBuilder.AddSetupTask([this, &TaskData]
 	{

@@ -445,14 +445,16 @@ void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmedia
 
 			if (SkeletalMeshUpdater || GPUSkinCache)
 			{
+				const ERHIPipeline GPUSkinCachePipeline = ERHIPipeline::Graphics;
+
 				FRDGBuilder GraphBuilder(RHICmdList);
 				if (SkeletalMeshUpdater)
 				{
-					SkeletalMeshUpdater->Submit(GraphBuilder);
+					SkeletalMeshUpdater->Submit(GraphBuilder, GPUSkinCachePipeline);
 				}
 				if (GPUSkinCache)
 				{
-					GPUSkinCache->Dispatch(GraphBuilder, {});
+					GPUSkinCache->Dispatch(GraphBuilder, {}, GPUSkinCachePipeline);
 				}
 				GraphBuilder.Execute();
 			}

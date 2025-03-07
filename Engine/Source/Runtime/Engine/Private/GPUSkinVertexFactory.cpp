@@ -1415,6 +1415,11 @@ void FGPUSkinPassthroughVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	LooseParameters.PreSkinnedTangentBuffer = GNullVertexBuffer.VertexBufferSRV;
 	LooseParametersUniformBuffer = TUniformBufferRef<FGPUSkinPassThroughFactoryLooseParameters>::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
 
+	if (Data.TangentsSRV)
+	{
+		TangentFormat = Data.TangentsSRV->GetDesc().Common.Format;
+	}
+
 	FLocalVertexFactory::InitRHI(RHICmdList);
 }
 

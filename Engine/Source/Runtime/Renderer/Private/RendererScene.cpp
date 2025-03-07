@@ -5569,15 +5569,17 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	FSkeletalMeshUpdater::FSubmitTasks GPUSkinTasks;
 
+	const ERHIPipeline GPUSkinCachePipeline = GPUSkinCache ? FGPUSkinCache::GetDispatchPipeline(GraphBuilder) : ERHIPipeline::Graphics;
+
 	if (SkeletalMeshUpdater)
 	{
-		GPUSkinTasks = SkeletalMeshUpdater->Submit(GraphBuilder);
+		GPUSkinTasks = SkeletalMeshUpdater->Submit(GraphBuilder, GPUSkinCachePipeline);
 		GPUSkinUpdateTask = GPUSkinTasks.SkinCache;
 	}
 
 	if (GPUSkinCache)
 	{
-		GPUSkinCacheTask = GPUSkinCache->Dispatch(GraphBuilder, GPUSkinTasks.SkinCache);
+		GPUSkinCacheTask = GPUSkinCache->Dispatch(GraphBuilder, GPUSkinTasks.SkinCache, GPUSkinCachePipeline);
 	}
 
 	// Add interface to blackboard to receive scene updates from compute.

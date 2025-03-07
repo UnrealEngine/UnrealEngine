@@ -166,7 +166,7 @@ public:
 	
 	ENGINE_API static ERHIPipeline GetDispatchPipeline(FRDGBuilder& GraphBuilder);
 
-	ENGINE_API UE::Tasks::FTask Dispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask);
+	ENGINE_API UE::Tasks::FTask Dispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask, ERHIPipeline Pipeline);
 
 	ENGINE_API void AddAsyncComputeSignal(FRDGBuilder& GraphBuilder);
 	ENGINE_API void AddAsyncComputeWait(FRDGBuilder& GraphBuilder);
@@ -189,7 +189,6 @@ public:
 
 private:
 	friend FGPUSkinCacheEntry;
-	struct FRWBufferTracker;
 
 	struct FDispatchEntry
 	{
@@ -208,163 +207,10 @@ private:
 		NUM_BUFFERS = 2,
 	};
 
-	struct FSkinCacheRWBuffer
-	{
-		FRWBuffer	Buffer;
-		ERHIAccess	AccessState = ERHIAccess::Unknown;	// Keep track of current access state
-		mutable uint32	LastTransitionFence = 0;
-
-		void Release()
-		{
-			Buffer.Release();
-			AccessState = ERHIAccess::Unknown;
-		}
-
-		bool UpdateFence(uint32 NextTransitionFence)
-		{
-			const bool bUpdateRequired = LastTransitionFence != NextTransitionFence;
-			LastTransitionFence = NextTransitionFence;
-			return bUpdateRequired;
-		}
-
-		// Update the access state and return transition info
-		FRHITransitionInfo UpdateAccessState(ERHIAccess NewState)
-		{
-			ERHIAccess OldState = AccessState;
-			AccessState = NewState;
-			return FRHITransitionInfo(Buffer.UAV.GetReference(), OldState, AccessState);
-		}
-	};
-
-	struct FRWBuffersAllocation
-	{
-		friend FRWBufferTracker;
-
-		static uint64 CalculateRequiredMemory(EGPUSkinCacheBufferBits BufferBits, uint32 NumVertices, uint32 IntermediateAccumulatedTangentsSize);
-
-		FRWBuffersAllocation(FRHICommandList& RHICmdList, EGPUSkinCacheBufferBits BufferBits, uint32 NumVertices, uint32 IntermediateAccumulatedTangentsSize, const FName& OwnerName);
-		~FRWBuffersAllocation();
-
-		uint64 GetNumBytes() const
-		{
-			return CalculateRequiredMemory(BufferBits, NumVertices, IntermediateAccumulatedTangentsSize);
-		}
-
-		FSkinCacheRWBuffer* GetTangentBuffer();
-
-		FSkinCacheRWBuffer* GetIntermediateTangentBuffer();
-
-		FSkinCacheRWBuffer* GetIntermediateAccumulatedTangentBuffer()
-		{
-			return IntermediateAccumulatedTangentsSize > 0 ? &IntermediateAccumulatedTangents : nullptr;
-		}
-
-		bool HasPreviousBuffer() const;
-
-		FSkinCacheRWBuffer& GetPositionBuffer()
-		{
-			return PositionBuffers[0];
-		}
-
-		void RemoveAllFromTransitionArray(TSet<FSkinCacheRWBuffer*>& BuffersToTransition);
-
-	private:
-		// Output of the GPU skinning (ie Pos, Normals)
-		FSkinCacheRWBuffer PositionBuffers[NUM_BUFFERS];
-
-		FSkinCacheRWBuffer Tangents;
-		FSkinCacheRWBuffer IntermediateTangents;
-		FSkinCacheRWBuffer IntermediateAccumulatedTangents;	// Intermediate buffer used to accumulate results of triangle pass to be passed onto vertex pass
-
-		const uint32 NumVertices;
-		const uint32 IntermediateAccumulatedTangentsSize;
-		EGPUSkinCacheBufferBits BufferBits;
-
-		static const uint32 PosBufferBytesPerElement = 4;
-		static const uint32 TangentBufferBytesPerElement = 8;
-	};
-
-	struct FRWBufferTracker
-	{
-		FRWBuffersAllocation* Allocation;
-
-		FRWBufferTracker()
-			: Allocation(nullptr)
-		{
-			Reset();
-		}
-
-		void Reset()
-		{
-			for (int32 Index = 0; Index < NUM_BUFFERS; ++Index)
-			{
-				Revisions[Index] = 0;
-				BoneBuffers[Index] = nullptr;
-			}
-		}
-
-		inline uint32 GetNumBytes() const
-		{
-			return IntCastChecked<uint32>(Allocation->GetNumBytes());
-		}
-
-		FSkinCacheRWBuffer* Find(const FVertexBufferAndSRV& BoneBuffer, uint32 Revision)
-		{
-			for (int32 Index = 0; Index < NUM_BUFFERS; ++Index)
-			{
-				if (Revisions[Index] == Revision && BoneBuffers[Index] == &BoneBuffer)
-				{
-					return &Allocation->PositionBuffers[Index];
-				}
-			}
-
-			return nullptr;
-		}
-
-		FSkinCacheRWBuffer* GetTangentBuffer()
-		{
-			return Allocation ? Allocation->GetTangentBuffer() : nullptr;
-		}
-
-		FSkinCacheRWBuffer* GetIntermediateTangentBuffer()
-		{
-			return Allocation ? Allocation->GetIntermediateTangentBuffer() : nullptr;
-		}
-
-		FSkinCacheRWBuffer* GetIntermediateAccumulatedTangentBuffer()
-		{
-			return Allocation ? Allocation->GetIntermediateAccumulatedTangentBuffer() : nullptr;
-		}
-
-		// Allocates an element that's not the "Used" element passed in (or if Used is NULL, allocates any element).
-		FSkinCacheRWBuffer* AllocateUnused(const FVertexBufferAndSRV& BoneBuffer, uint32 Revision, const FSkinCacheRWBuffer* Used)
-		{
-			int32 UnusedIndex = Used == &Allocation->PositionBuffers[0] ? 1 : 0;
-			Revisions[UnusedIndex] = Revision;
-			BoneBuffers[UnusedIndex] = &BoneBuffer;
-
-			return &Allocation->PositionBuffers[UnusedIndex];
-		}
-
-		// On recreate of the render state where the GPU skin cache entry is preserved, the bone buffer will have been reallocated,
-		// even though the transforms didn't change.  We need to force the Find() call above to treat the data as up-to-date, which
-		// can be accomplished by updating the BoneBuffer pointer for the previous Revision, so it matches again.
-		void UpdatePreviousBoneBuffer(const FVertexBufferAndSRV& PreviousBoneBuffer, uint32 PreviousRevision)
-		{
-			for (int32 Index = 0; Index < NUM_BUFFERS; ++Index)
-			{
-				if (Revisions[Index] == PreviousRevision)
-				{
-					BoneBuffers[Index] = &PreviousBoneBuffer;
-					break;
-				}
-			}
-		}
-
-	private:
-		uint32 Revisions[NUM_BUFFERS];
-		const FVertexBufferAndSRV* BoneBuffers[NUM_BUFFERS];
-	};
+	struct FSkinCacheRWBuffer;
+	struct FRWBuffersAllocationInitializer;
+	struct FRWBuffersAllocation;
+	struct FRWBufferTracker;
 
 	struct FTaskData;
 	void DispatchPassSetup(FTaskData& TaskData);
@@ -378,7 +224,6 @@ private:
 	TSet<FGPUSkinCacheEntry*> PendingProcessRTGeometryEntries;
 	TArray<FDispatchEntry> BatchDispatches;
 
-	FRWBuffersAllocation* TryAllocBuffer(FRHICommandList& RHICmdList, EGPUSkinCacheBufferBits BufferBits, uint32 NumVertices, uint32 InIntermediateAccumulatedTangentsSize, const FName& OwnerName);
 	void DispatchUpdateSkinTangentsVertexPass(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* Entry, int32 SectionIndex, FSkinCacheRWBuffer*& StagingBuffer);
 	void DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* Entry, int32 SectionIndex, FSkinCacheRWBuffer*& StagingBuffer);
 
