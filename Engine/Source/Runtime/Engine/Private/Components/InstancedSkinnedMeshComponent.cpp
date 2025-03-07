@@ -401,15 +401,14 @@ public:
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override
 	{
 		check(LODs.IsValidIndex(LODIndex));
+		// TODO: Support skinning in ray tracing (currently representing with static geometry)
 		return nullptr;
-		//return &LODs[LODIndex].VertexFactory;
 	}
 
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override
 	{
 		check(LODs.IsValidIndex(LODIndex));
-		return nullptr;
-		//return &LODs[LODIndex].VertexFactory;
+		return &LODs[LODIndex].VertexFactory;
 	}
 
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override
@@ -505,19 +504,37 @@ public:
 
 	virtual bool IsNaniteMesh() const override { return true; }
 
+#if RHI_RAYTRACING
+	// TODO: Support skinning in ray tracing (currently representing with static geometry)
+	virtual const FRayTracingGeometry* GetStaticRayTracingGeometry() const override
+	{
+		const int32 RayTracingLODIndex = GetRayTracingLOD();
+		return &LODs[RayTracingLODIndex].RenderData->LODRenderData[RayTracingLODIndex].StaticRayTracingGeometry;
+	}
+#endif
+
 private:
 	TUniquePtr<FInstancedSkinnedMeshData> DynamicData;
 
 	struct FInstancedSkinnedMeshObjectLOD
 	{
-		const FSkeletalMeshRenderData* RenderData;
+		FSkeletalMeshRenderData* RenderData;
+		FLocalVertexFactory	VertexFactory;
 		int32 LODIndex;
 		bool bInitialized;
 
-		FInstancedSkinnedMeshObjectLOD(ERHIFeatureLevel::Type InFeatureLevel, const FSkeletalMeshRenderData* InRenderData, int32 InLOD)
+		/**
+		* Whether InitStaticRayTracingGeometry(...) was called during initialization,
+		* so ReleaseStaticRayTracingGeometry(...) must be called when releasing resources.
+		*/
+		bool bStaticRayTracingGeometryInitialized;
+
+		FInstancedSkinnedMeshObjectLOD(ERHIFeatureLevel::Type InFeatureLevel, FSkeletalMeshRenderData* InRenderData, int32 InLOD)
 		: RenderData(InRenderData)
+		, VertexFactory(InFeatureLevel, "FInstancedSkinnedMeshObjectLOD")
 		, LODIndex(InLOD)
 		, bInitialized(false)
+		, bStaticRayTracingGeometryInitialized(false)
 		{
 		}
 
@@ -526,12 +543,35 @@ private:
 			check(RenderData);
 			check(RenderData->LODRenderData.IsValidIndex(LODIndex));
 
-			const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
-			(void)LODData;
+			FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 		#if RHI_RAYTRACING
 			if (IsRayTracingEnabled() && RenderData->bSupportRayTracing)
 			{
+				// TODO: Support skinning in ray tracing (currently representing with static geometry)
+				RenderData->InitStaticRayTracingGeometry(LODIndex);
+
+				bStaticRayTracingGeometryInitialized = true;
+
+				FLocalVertexFactory* VertexFactoryPtr = &VertexFactory;
+				FPositionVertexBuffer* PositionVertexBufferPtr = &LODData.StaticVertexBuffers.PositionVertexBuffer;
+				FStaticMeshVertexBuffer* StaticMeshVertexBufferPtr = &LODData.StaticVertexBuffers.StaticMeshVertexBuffer;
+
+				ENQUEUE_RENDER_COMMAND(InitSkeletalMeshStaticSkinVertexFactory)(UE::RenderCommandPipe::SkeletalMesh,
+					[VertexFactoryPtr, PositionVertexBufferPtr, StaticMeshVertexBufferPtr](FRHICommandList& RHICmdList)
+					{
+						FLocalVertexFactory::FDataType Data;
+						PositionVertexBufferPtr->InitResource(RHICmdList);
+						StaticMeshVertexBufferPtr->InitResource(RHICmdList);
+
+						PositionVertexBufferPtr->BindPositionVertexBuffer(VertexFactoryPtr, Data);
+						StaticMeshVertexBufferPtr->BindTangentVertexBuffer(VertexFactoryPtr, Data);
+						StaticMeshVertexBufferPtr->BindPackedTexCoordVertexBuffer(VertexFactoryPtr, Data);
+						StaticMeshVertexBufferPtr->BindLightMapVertexBuffer(VertexFactoryPtr, Data, 0);
+
+						VertexFactoryPtr->SetData(RHICmdList, Data);
+						VertexFactoryPtr->InitResource(RHICmdList);
+					});
 			}
 		#endif
 
@@ -540,7 +580,18 @@ private:
 
 		void ReleaseResources()
 		{
+			check(RenderData);
+
 			bInitialized = false;
+
+			BeginReleaseResource(&VertexFactory, &UE::RenderCommandPipe::SkeletalMesh);
+
+#if RHI_RAYTRACING
+			if (bStaticRayTracingGeometryInitialized)
+			{
+				RenderData->ReleaseStaticRayTracingGeometry(LODIndex);
+			}
+#endif
 		}
 
 		void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)

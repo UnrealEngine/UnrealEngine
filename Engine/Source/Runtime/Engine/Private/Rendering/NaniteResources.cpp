@@ -2713,83 +2713,79 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 		return;
 	}
 
-	// Make sure the is a ray tracing geometry object
-	FRayTracingGeometry* RayTracingGeometry = MeshObject->GetRayTracingGeometry();
+	// Check if there's a dynamic ray tracing geometry and update it if necessary
+
+	FRayTracingGeometry* RayTracingGeometryToUpdate = MeshObject->GetRayTracingGeometry();
+
+	if (RayTracingGeometryToUpdate)
+	{
+		// Update BLAS if build is required, RT geometry is not valid or evicted
+		bool bRequiresUpdate = RayTracingGeometryToUpdate->GetRequiresUpdate() || !RayTracingGeometryToUpdate->IsValid() || RayTracingGeometryToUpdate->IsEvicted();
+
+		// TODO: Support WPO
+
+		if (bRequiresUpdate)
+		{
+			// No compute shader update required - just a BLAS build/update
+			FRayTracingDynamicGeometryUpdateParams UpdateParams;
+			UpdateParams.Geometry = RayTracingGeometryToUpdate;
+			Collector.AddRayTracingGeometryUpdate(MoveTemp(UpdateParams));
+		}
+	}
+
+	// Otherwise try to fallback to the static ray tracing geometry
+
+	const bool bUseStaticRayTracingGeometry = RayTracingGeometryToUpdate == nullptr;
+
+	const FRayTracingGeometry* RayTracingGeometry = bUseStaticRayTracingGeometry ? MeshObject->GetStaticRayTracingGeometry() : RayTracingGeometryToUpdate;
+
 	if (RayTracingGeometry == nullptr)
 	{
 		return;
 	}
 
-	// Update BLAS if build is required, RT geometry is not valid or evicted
-	bool bRequiresUpdate = RayTracingGeometry->GetRequiresUpdate() || !RayTracingGeometry->IsValid() || RayTracingGeometry->IsEvicted();
+	// Setup materials for each segment
+	const int32 LODIndex = MeshObject->GetRayTracingLOD();
+	check(LODIndex < RenderData->LODRenderData.Num());
+	const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
-	if (RayTracingGeometry)
+	check(LODData.RenderSections.Num() > 0);
+	check(LODData.RenderSections.Num() == RayTracingGeometry->Initializer.Segments.Num());
+
+	FRayTracingInstance RayTracingInstance;
+	RayTracingInstance.Geometry = RayTracingGeometry;
+	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
+
+	for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); ++SectionIndex)
 	{
-		// Setup materials for each segment
-		const int32 LODIndex = MeshObject->GetRayTracingLOD();
-		check(LODIndex < RenderData->LODRenderData.Num());
-		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];		
+		const FSkelMeshRenderSection& RenderSection = LODData.RenderSections[SectionIndex];
+		FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
 
-		check(LODData.RenderSections.Num() > 0);		
-		check(LODData.RenderSections.Num() == RayTracingGeometry->Initializer.Segments.Num());
+		FMeshBatch MeshBatch;
+		MeshBatch.Type = PT_TriangleList;
+		MeshBatch.VertexFactory = bUseStaticRayTracingGeometry
+			? MeshObject->GetStaticSkinVertexFactory(LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing)
+			: MeshObject->GetSkinVertexFactory(nullptr, LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing);
+		check(MeshBatch.VertexFactory != nullptr);
 
-		FRayTracingInstance RayTracingInstance;
-		RayTracingInstance.Geometry = RayTracingGeometry;
-		RayTracingInstance.InstanceTransformsView = MakeArrayView(&GetLocalToWorld(), 1);
-		RayTracingInstance.NumTransforms = 1;
+		MeshBatch.MaterialRenderProxy = MaterialSection.ShadingMaterialProxy;
+		MeshBatch.bWireframe = false;
+		MeshBatch.SegmentIndex = SectionIndex;
+		MeshBatch.LODIndex = LODIndex;
+		MeshBatch.CastRayTracedShadow = CastsDynamicShadow(); // Relying on BuildInstanceMaskAndFlags(...) to check Material.CastsRayTracedShadows()
 
-		for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); ++SectionIndex)
-		{
-			const FSkelMeshRenderSection& RenderSection = LODData.RenderSections[SectionIndex];
-			FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
+		FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
+		MeshBatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+		MeshBatchElement.FirstIndex = RenderSection.BaseIndex;
+		MeshBatchElement.MinVertexIndex = RenderSection.GetVertexBufferIndex();
+		MeshBatchElement.MaxVertexIndex = RenderSection.GetVertexBufferIndex() + RenderSection.GetNumVertices() - 1;
+		MeshBatchElement.NumPrimitives = RenderSection.NumTriangles;
+		MeshBatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
 
-			FMeshBatch MeshBatch;				
-			MeshBatch.Type = PT_TriangleList;
-			MeshBatch.VertexFactory = MeshObject->GetSkinVertexFactory(nullptr, LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing);
-
-			MeshBatch.MaterialRenderProxy = MaterialSection.ShadingMaterialProxy;
-			MeshBatch.bWireframe = false;
-			MeshBatch.SegmentIndex = SectionIndex;
-			MeshBatch.LODIndex = LODIndex;
-			MeshBatch.CastRayTracedShadow = CastsDynamicShadow(); // Relying on BuildInstanceMaskAndFlags(...) to check Material.CastsRayTracedShadows()
-
-			FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
-			MeshBatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
-			MeshBatchElement.FirstIndex = RenderSection.BaseIndex;
-			MeshBatchElement.MinVertexIndex = RenderSection.GetVertexBufferIndex();
-			MeshBatchElement.MaxVertexIndex = RenderSection.GetVertexBufferIndex() + RenderSection.GetNumVertices() - 1;
-			MeshBatchElement.NumPrimitives = RenderSection.NumTriangles;
-			MeshBatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
-
-			RayTracingInstance.Materials.Add(MeshBatch);
-		}
-
-		/*
-		TODO: Support WPO
-
-		Collector.AddRayTracingGeometryUpdate(
-			FRayTracingDynamicGeometryUpdateParams
-			{
-				RayTracingInstance.Materials,
-				false,
-				LODData.GetNumVertices(),
-				LODData.GetNumVertices() * (uint32)sizeof(FVector3f),
-				RayTracingGeometry->Initializer.TotalPrimitiveCount,
-				RayTracingGeometry,
-				nullptr,
-				true
-			}
-		);*/
-		if (bRequiresUpdate)
-		{
-			// No compute shader update required - just a BLAS build/update
-			FRayTracingDynamicGeometryUpdateParams UpdateParams;
-			UpdateParams.Geometry = RayTracingGeometry;
-			Collector.AddRayTracingGeometryUpdate(MoveTemp(UpdateParams));
-		}
-
-		Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
+		RayTracingInstance.Materials.Add(MeshBatch);
 	}
+
+	Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
 }
 #endif
 

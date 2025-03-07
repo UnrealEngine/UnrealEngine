@@ -283,6 +283,7 @@ public:
 	/** Retrieve ray tracing geometry from the underlying mesh object */
 	virtual FRayTracingGeometry* GetRayTracingGeometry() { return nullptr; }
 	virtual const FRayTracingGeometry* GetRayTracingGeometry() const { return nullptr; }
+	virtual const FRayTracingGeometry* GetStaticRayTracingGeometry() const { return nullptr; }
 	virtual FRWBuffer* GetRayTracingDynamicVertexBuffer() { return nullptr; }
 	virtual int32 GetRayTracingLOD() const { return GetLOD(); }
 
