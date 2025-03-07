@@ -20,6 +20,17 @@ namespace UE::Dataflow
 {
 	template<typename T>
 	FName GetTypeName() { return TDataflowPolicyTypeName<T>::GetName(); }
+
+	template<typename T>
+	FName GetTypeName(bool bAsArray)
+	{ 
+		if (bAsArray)
+		{
+			return TDataflowPolicyTypeName<TArray<T>>::GetName();
+		}
+		return TDataflowPolicyTypeName<T>::GetName();
+	}
+
 }
 
 

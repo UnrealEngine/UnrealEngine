@@ -50,7 +50,7 @@ private:
 	static void EvaluateObject(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out);
 
 	void UpdateOutputTypes(const FPropertyBagPropertyDesc& Desc);
-
+	void ChangeOutputType(FDataflowOutput* Output, FName NewType);
 
 private:
 	UPROPERTY(EditAnywhere, Category = Variables, meta = (FixedLayout, ShowOnlyInnerProperties))
