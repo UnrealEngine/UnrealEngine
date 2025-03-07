@@ -1454,7 +1454,7 @@ class SwitchboardDialog(QtCore.QObject):
         device.device_qt_handler.signal_device_client_disconnected.connect(self.device_client_disconnected, QtCore.Qt.QueuedConnection)
         device.device_qt_handler.signal_device_project_changelist_changed.connect(self.device_project_changelist_changed, QtCore.Qt.QueuedConnection)
         device.device_qt_handler.signal_device_engine_changelist_changed.connect(self.device_engine_changelist_changed, QtCore.Qt.QueuedConnection)
-        device.device_qt_handler.signal_device_built_engine_changelist_changed.connect(self.device_built_engine_changelist_changed, QtCore.Qt.QueuedConnection)
+        device.device_qt_handler.signal_device_built_changelist_changed.connect(self.device_built_changelist_changed, QtCore.Qt.QueuedConnection)
         device.device_qt_handler.signal_device_status_changed.connect(self.device_status_changed, QtCore.Qt.QueuedConnection)
         device.device_qt_handler.signal_device_sync_failed.connect(self.device_sync_failed, QtCore.Qt.QueuedConnection)
         device.device_qt_handler.signal_device_is_recording_device_changed.connect(self.device_is_recording_device_changed, QtCore.Qt.QueuedConnection)
@@ -1760,8 +1760,7 @@ class SwitchboardDialog(QtCore.QObject):
                 device_widget = self.device_list_widget.device_widget_by_hash(device.device_hash)
                 device_widget.update_engine_changelist(
                     required_cl=self.engine_changelist if self.engine_changelist != EMPTY_SYNC_ENTRY else None, 
-                    synched_cl=device.engine_changelist,
-                    built__cl=device.built_engine_changelist
+                    device=device
                 )
 
     @QtCore.Slot(object)
@@ -1895,8 +1894,7 @@ class SwitchboardDialog(QtCore.QObject):
         device_widget = self.device_list_widget.device_widget_by_hash(device.device_hash)
         device_widget.update_engine_changelist(
             required_cl=self.engine_changelist if self.engine_changelist != EMPTY_SYNC_ENTRY else None,
-            synched_cl=device.engine_changelist,
-            built__cl=device.built_engine_changelist
+            device=device
         )
 
         cl = device.engine_changelist
@@ -1906,12 +1904,9 @@ class SwitchboardDialog(QtCore.QObject):
                 device.engine_changelist = cl
 
     @QtCore.Slot(object)
-    def device_built_engine_changelist_changed(self, device):
+    def device_built_changelist_changed(self, device):
         device_widget = self.device_list_widget.device_widget_by_hash(device.device_hash)
-        device_widget.update_build_info(
-            synched_cl=device.engine_changelist,
-            built_cl=device.built_engine_changelist
-        )
+        device_widget.update_build_info(device)
 
     @QtCore.Slot(object)
     def device_status_changed(self, device, previous_status):
@@ -1941,9 +1936,9 @@ class SwitchboardDialog(QtCore.QObject):
             self.device_list_widget.get_connect_and_open_all_button_states()
 
         self.update_connect_all_button_state(checked=connect_checked,
-                                            enabled=connect_enabled)
+                                             enabled=connect_enabled)
         self.update_start_all_button_state(checked=open_checked,
-                                        enabled=open_enabled)
+                                           enabled=open_enabled)
 
     def update_connect_all_button_state(self, checked, enabled):
         """ Refresh state of connect-all button. """

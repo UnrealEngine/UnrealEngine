@@ -446,7 +446,7 @@ class ListenerClient(QtCore.QObject):
             self.protocol.client = self
 
             (self.reader, self.writer) = await protocol.create_stream()
-            self.reader._limit = 2 ** 20  # 1 MiB max message (default 64 KiB)
+            self.reader._limit = 10 * (2 ** 20)  # 10 MiB max message (default 64 KiB)
             message_recv_task = asyncio.create_task(self._message_recv_loop())
 
             self.is_authenticated = await self.protocol.authenticate()
