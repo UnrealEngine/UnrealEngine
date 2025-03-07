@@ -4146,6 +4146,11 @@ public:
 			FName(TEXT("FLumenCardCS")),
 			FName(TEXT("FLumenCardVS")),
 			FName(TEXT("FLumenCardPS")),
+
+			// No material cache on thumbnails
+			FName(TEXT("FMaterialCacheUnwrapVS")),
+			FName(TEXT("FMaterialCacheUnwrapPS")),
+			FName(TEXT("FMaterialCacheNaniteShadeCS")),
 		};
 		return ExcludedShaderTypes;
 	}
