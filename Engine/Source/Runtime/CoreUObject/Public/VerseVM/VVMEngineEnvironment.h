@@ -63,7 +63,7 @@ public:
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// Create a property
-	virtual FProperty* CreateProperty(FAllocationContext Context, VPackage* Scope, UStruct* Struct, FUtf8StringView PropertyName, VType* Type, bool bIsNative, bool bIsInstanced) = 0;
+	virtual FProperty* CreateProperty(FAllocationContext Context, VPackage* Scope, UStruct* Struct, FUtf8StringView PropertyName, FUtf8StringView CRCPropertyName, VType* Type, bool bIsNative, bool bIsInstanced) = 0;
 
 	// Validate property information during code generation
 	virtual bool ValidateProperty(FAllocationContext Context, const uLang::SBuildParams& BuildParams, const FName& Name, VType* Type, const FProperty* ExistingProperty, bool bIsInstanced) = 0;

@@ -16450,13 +16450,6 @@ private:
                     CUTF8String("Fields in interfaces can not be overridden: %s.", VarName.AsCString()).AsCString());
                 return TSRef<CExprError>::New();
             }
-#if !WITH_VERSE_BPVM
-            {
-                AppendGlitch(DefinitionAst,
-                    EDiagnostic::ErrSemantic_Unimplemented,
-                    CUTF8String("Fields in interfaces are not implemented: %s.", VarName.AsCString()).AsCString());
-            }
-#endif
         }
 
         TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);

@@ -545,7 +545,7 @@ void VClass::CreateShapeForUStruct(
 	WalkArchetypeFields(Context, *Archetype.Get(), 0, /*bConstructBases*/ true,
 		[this, Context, &CreateProperty, &CreateFunction, SuperShape, &ShapeFields](VArchetype::VEntry& Entry, int32 Index) {
 			// UObjects store data fields as properties in the object, and methods in the function map.
-			if (!Entry.IsConstant() || !Entry.IsMethod())
+			if (!Entry.IsMethod())
 			{
 				const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(*Entry.Name) : nullptr;
 				if (SuperEntry)
@@ -842,6 +842,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 				Package.Get(),
 				UeClassOrStruct,
 				Entry.Name.Get()->AsStringView(),
+				Entry.CRCName.Get()->AsStringView(),
 				&Entry.Type.Follow().StaticCast<VType>(),
 				Entry.IsNative() || bHasAttributes,
 				Entry.IsInstanced());
