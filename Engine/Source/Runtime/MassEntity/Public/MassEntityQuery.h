@@ -171,6 +171,17 @@ public:
 	 */
 	bool HasMatchingEntities();
 
+	/**
+	 * Creates an array of FMassArchetypeEntityCollection instances that identify all the entities
+	 * currently matching this query.
+	 */
+	TArray<FMassArchetypeEntityCollection> CreateMatchingEntitiesCollection();
+
+	/**
+	 * Fetches entity handles of all the entities currently matching this query.
+	 */
+	TArray<FMassEntityHandle> GetMatchingEntityHandles();
+
 	/** 
 	 * Sets a chunk filter condition that will be applied to each chunk of all valid archetypes. Note 
 	 * that this condition won't be applied when a specific entity collection is used (via FMassArchetypeEntityCollection )

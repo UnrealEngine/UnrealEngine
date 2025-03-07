@@ -914,19 +914,29 @@ void FMassArchetypeData::ExportEntityHandles(const TConstArrayView<FMassArchetyp
 	int32 TotalEntities = 0;
 	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : Ranges)
 	{
-		TotalEntities += Range.Length;
+		check(Chunks.IsValidIndex(Range.ChunkIndex));
+		TotalEntities += (Range.Length > 0) ? Range.Length : (Chunks[Range.ChunkIndex].GetNumInstances() - Range.SubchunkStart);
 	}
+
 	int32 StartIndex = InOutHandles.Num();
 	InOutHandles.AddUninitialized(TotalEntities);
 
 	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : Ranges)
 	{
-		check(Chunks.IsValidIndex(Range.ChunkIndex))
 		const FMassEntityHandle* EntitiesArray = Chunks[Range.ChunkIndex].GetEntityArray(EntityListOffsetWithinChunk);
 
-		FMemory::Memcpy(&InOutHandles[StartIndex], &EntitiesArray[Range.SubchunkStart], Range.Length * sizeof(FMassEntityHandle));
+		const int32 RangeLength = Range.Length > 0 ? Range.Length : (Chunks[Range.ChunkIndex].GetNumInstances() - Range.SubchunkStart);
+		FMemory::Memcpy(&InOutHandles[StartIndex], &EntitiesArray[Range.SubchunkStart], RangeLength * sizeof(FMassEntityHandle));
 
-		StartIndex += Range.Length;
+		StartIndex += RangeLength;
+	}
+}
+
+void FMassArchetypeData::ExportEntityHandles(TArray<FMassEntityHandle>& InOutHandles) const
+{
+	for (const FMassArchetypeChunk& Chunk : Chunks)
+	{
+		InOutHandles.Append(Chunk.GetEntityArray(EntityListOffsetWithinChunk), Chunk.GetNumInstances());
 	}
 }
 

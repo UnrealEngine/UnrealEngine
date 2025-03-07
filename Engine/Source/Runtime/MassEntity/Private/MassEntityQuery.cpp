@@ -534,6 +534,34 @@ bool FMassEntityQuery::HasMatchingEntities()
 	return false;
 }
 
+TArray<FMassArchetypeEntityCollection> FMassEntityQuery::CreateMatchingEntitiesCollection()
+{
+	TArray<FMassArchetypeEntityCollection> Collections;
+	CacheArchetypes();
+
+	Collections.Reserve(ValidArchetypes.Num());
+	for (FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
+	{
+		Collections.Emplace(ArchetypeHandle);
+	}
+
+	return Collections;
+}
+
+TArray<FMassEntityHandle> FMassEntityQuery::GetMatchingEntityHandles()
+{
+	TArray<FMassEntityHandle> Handles;
+	CacheArchetypes();
+
+	for (FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
+	{
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+		ArchetypeData.ExportEntityHandles(Handles);
+	}
+
+	return Handles;
+}
+
 void FMassEntityQuery::GroupBy(UE::Mass::FArchetypeGroupType GroupType)
 {
 	GroupBy(GroupType, [](const UE::Mass::FArchetypeGroupID A, const UE::Mass::FArchetypeGroupID B)

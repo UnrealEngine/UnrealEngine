@@ -339,6 +339,8 @@ public:
 
 	void ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const;
 
+	void ExportEntityHandles(TArray<FMassEntityHandle>& InOutHandles) const;
+
 	// Converts the list of fragments into a user-readable debug string
 	FString DebugGetDescription() const;
 
