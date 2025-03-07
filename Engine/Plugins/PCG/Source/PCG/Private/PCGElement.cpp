@@ -639,16 +639,30 @@ void IPCGElement::PostExecutePrimaryLoopElement(FPCGContext* Context, const UPCG
 				}
 			}
 
-			FPCGDataCollection SubCollection = PrimaryDataCollection;
-			SubCollection.ComputeCrcs(bShouldComputeFullOutputDataCrc);
+			bool bCacheable = true;
 
-			FPCGCrc DependenciesCrc;
-			GetDependenciesCrc(SubCollection, Settings, Context->SourceComponent.Get(), DependenciesCrc);
+			for (const FPCGTaggedData& TaggedData : SubCollectionOutput.TaggedData)
+			{
+				if (TaggedData.Data && !TaggedData.Data->IsCacheable())
+				{
+					bCacheable = false;
+					break;
+				}
+			}
 
-			SubCollectionOutput.ComputeCrcs(bShouldComputeFullOutputDataCrc);
+			if (bCacheable)
+			{
+				FPCGDataCollection SubCollection = PrimaryDataCollection;
+				SubCollection.ComputeCrcs(bShouldComputeFullOutputDataCrc);
 
-			FPCGStoreInCacheParams Params = { .Element = this, .Crc = DependenciesCrc };
-			Subsystem->GetCache()->StoreInCache(Params, SubCollectionOutput);
+				FPCGCrc DependenciesCrc;
+				GetDependenciesCrc(SubCollection, Settings, Context->SourceComponent.Get(), DependenciesCrc);
+
+				SubCollectionOutput.ComputeCrcs(bShouldComputeFullOutputDataCrc);
+
+				FPCGStoreInCacheParams Params = { .Element = this, .Crc = DependenciesCrc };
+				Subsystem->GetCache()->StoreInCache(Params, SubCollectionOutput);
+			}
 		}
 	}
 
