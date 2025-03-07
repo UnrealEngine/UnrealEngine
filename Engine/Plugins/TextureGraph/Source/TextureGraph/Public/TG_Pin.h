@@ -38,6 +38,8 @@ class TEXTUREGRAPH_API UTG_Pin : public UObject {
 	// Initialize the self var with the matching expression argument
 	void InitSelfVar();
 
+	void ResetSelfVarDefault();
+
 	// Used when remapping a pin to a different id, update the sefl Var if as well
 	void RemapId(FTG_Id InId);
 

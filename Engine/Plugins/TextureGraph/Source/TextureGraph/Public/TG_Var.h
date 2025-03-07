@@ -228,6 +228,7 @@ template <> FString TG_Var_LogValue(struct FTG_Scalar& Value);
 template <> FString TG_Var_LogValue(struct FTG_OutputSettings& Value);
 template <> FString TG_Var_LogValue(struct FTG_TextureDescriptor& Value);
 template <> FString TG_Var_LogValue(struct FTG_Variant& Value);
+template <> FString TG_Var_LogValue(struct FTG_Material& Value);
 
 
 template <> void TG_Var_SetValueFromString(int& Value, const FString& StrVal);
@@ -247,5 +248,6 @@ template <> void TG_Var_SetValueFromString(struct FTG_Scalar& Value, const FStri
 template <> void TG_Var_SetValueFromString(struct FTG_OutputSettings& Value, const FString& StrVal);
 template <> void TG_Var_SetValueFromString(struct FTG_TextureDescriptor& Value, const FString& StrVal);
 template <> void TG_Var_SetValueFromString(struct FTG_Variant& Value, const FString& StrVal);
+template <> void TG_Var_SetValueFromString(struct FTG_Material& Value, const FString& StrVal);
 
 

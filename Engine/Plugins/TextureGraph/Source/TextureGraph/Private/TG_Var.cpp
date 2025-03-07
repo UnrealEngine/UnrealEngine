@@ -8,6 +8,7 @@
 #include "TG_Texture.h"
 #include "TG_OutputSettings.h"
 #include "TG_Variant.h"
+#include "TG_Material.h"
 #include "Model/ModelObject.h"
 
 #include "Expressions/TG_Expression.h"
@@ -179,6 +180,11 @@ template <> void TG_Var_SetValueFromString(FTG_TextureDescriptor& Value, const F
 	Value.InitFromString(StrVal);
 }
 
+template <> void TG_Var_SetValueFromString(FTG_Material& Value, const FString& StrVal)
+{
+	Value.InitFromString(StrVal);
+}
+
 template <> void TG_Var_SetValueFromString(FPatternMaskPlacement_TS& Value, const FString& StrVal)
 {
 	Value.InitFromString(StrVal);
@@ -280,6 +286,11 @@ FTG_Var::FTG_Var(const FTG_Var& InVar)
 void VarPropertySerializer_FTG_Texture(FTG_Var::VarPropertySerialInfo& Info)
 {
 	Generic_Struct_Serializer<FTG_Texture>(Info);
+}
+
+void VarPropertySerializer_FTG_Material(FTG_Var::VarPropertySerialInfo& Info)
+{
+	Generic_Struct_Serializer<FTG_Material>(Info);
 }
 
 void VarPropertySerializer_FTG_VariantArray(FTG_Var::VarPropertySerialInfo& Info)
@@ -533,6 +544,7 @@ FTG_Var::VarPropertySerializerMap FTG_Var::DefaultPropertySerializers
 		VAR_PROPERTY_SERIALIZER_DEF(FTG_OutputSettings),
 		VAR_PROPERTY_SERIALIZER_DEF(FTG_TextureDescriptor),
 		VAR_PROPERTY_SERIALIZER_DEF(FTG_Variant),
+		VAR_PROPERTY_SERIALIZER_DEF(FTG_Material),
 		VAR_PROPERTY_SERIALIZER_DEF(FGradientDir_TS),
 		VAR_PROPERTY_SERIALIZER_DEF(FPatternMaskCutout_TS),
 		VAR_PROPERTY_SERIALIZER_DEF(FPatternMaskBevel_TS),
@@ -769,6 +781,11 @@ void VarArchiveSerializer_FTG_TextureDescriptor(FTG_Var::VarArchiveSerialInfo& I
 {
 	Generic_Simple_ArSerializer<FTG_TextureDescriptor>(Info);
 }
+void VarArchiveSerializer_FTG_Material(FTG_Var::VarArchiveSerialInfo& Info)
+{
+	Generic_Simple_ArSerializer<FTG_Material>(Info);
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 FTG_Var::VarArchiveSerializerMap FTG_Var::DefaultArchiveSerializers
 (
@@ -784,7 +801,8 @@ FTG_Var::VarArchiveSerializerMap FTG_Var::DefaultArchiveSerializers
 		VAR_ARCHIVE_SERIALIZER_DEF(FLinearColor),
 		VAR_ARCHIVE_SERIALIZER_DEF(FTG_VariantArray),
 		VAR_ARCHIVE_SERIALIZER_DEF(FTG_OutputSettings),
-		VAR_ARCHIVE_SERIALIZER_DEF(FTG_TextureDescriptor)
+		VAR_ARCHIVE_SERIALIZER_DEF(FTG_TextureDescriptor),
+		VAR_ARCHIVE_SERIALIZER_DEF(FTG_Material)
 	}
 ); 
 

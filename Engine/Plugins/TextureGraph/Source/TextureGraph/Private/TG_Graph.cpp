@@ -195,6 +195,9 @@ void UTG_Graph::RegenerateNode(UTG_Node* InNode)
 			if (ReusedPin->IsParam())
 				Params.Remove(ReusedPin->GetAliasName());
 
+			// Make sure the reused pin self var is correctly reset to whatever default value is coming from the Expression instance
+			ReusedPin->ResetSelfVarDefault();
+
 			// the pin need to exists and be remaped to a different id
 			if (ReusedPin && (i != OldIdx))
 			{
@@ -207,6 +210,8 @@ void UTG_Graph::RegenerateNode(UTG_Node* InNode)
 					GetPin(Edge)->RemapEdgeId(FTG_Id(InNodeIdx, OldIdx), NewId);
 				}
 			}
+			
+			
 			InNode->Pins[OldIdx] = nullptr;
 			NewPinArray.Add(ReusedPin);
 		}
@@ -277,6 +282,10 @@ void UTG_Graph::RegenerateNode(UTG_Node* InNode)
 	{
 		InNode->GetExpression()->ResetCommonInputVariantType();
 	}
+
+	// Make sure the node is finally renamed correctly, and potentially any pin alias name
+	// which is what we use for input param pin/node
+	InNode->GetExpression()->SetTitleName(InNode->GetExpression()->GetTitleName());
 }
 
 void UTG_Graph::AllocateNodePins(UTG_Node* Node)
@@ -1170,7 +1179,7 @@ void UTG_Graph::Log() const
 	LogMessage.ParseIntoArray(Lines, TEXT("\n"));
 	for (const FString& Line : Lines)
 	{
-		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("%s"), *Line);
+		UE_LOG(LogTextureGraph, Display, TEXT("%s"), *Line);
 	}
 }
 

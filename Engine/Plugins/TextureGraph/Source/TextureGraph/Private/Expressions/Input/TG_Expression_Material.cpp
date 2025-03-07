@@ -7,11 +7,12 @@
 #if WITH_EDITOR
 void UTG_Expression_Material::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	// First catch if Material changes
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTG_Expression_Material, Material))
+	// First catch if InputMaterial changes, specifically the <AssetPath> field
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTG_Expression_Material, InputMaterial)
+		|| PropertyChangedEvent.GetPropertyName() == TEXT("AssetPath"))
 	{
 		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("Material Expression PostEditChangeProperty."));
-		SetMaterialInternal(Material);
+		SetMaterialInternal(InputMaterial.GetMaterial());
 		FeedbackPinValue(GET_MEMBER_NAME_CHECKED(UTG_Expression_Material, RenderedAttribute), RenderedAttribute);
 	}
 	// Second catch if AttributeName changes
@@ -39,15 +40,16 @@ void UTG_Expression_Material::OnReferencedObjectPreSave(UObject* Object, FObject
 {
 	// every editor should check if your texture graph is dependent on the object being saved
 	UMaterialInterface* MaterialBeingSaved = Cast<UMaterialInterface>(Object);
-	// if object being saved is our linked TextureGraph, we re-create
-	if (MaterialBeingSaved && Material && (MaterialBeingSaved == Material))
-	{
+	UMaterialInterface* ReferencedMaterial = InputMaterial.GetMaterial();
 
+	// if object being saved is our linked TextureGraph, we re-create
+	if (MaterialBeingSaved && ReferencedMaterial && (MaterialBeingSaved == ReferencedMaterial))
+	{
 		SetMaterialInternal(MaterialBeingSaved);
 	}
 }
+#endif // WITH_EDITOR
 
-#endif
 
 UTG_Expression_Material::UTG_Expression_Material()
 {
@@ -63,12 +65,30 @@ UTG_Expression_Material::~UTG_Expression_Material()
 #endif
 }
 
+void UTG_Expression_Material::PostLoad()
+{
+	Super::PostLoad();
+
+	// Only do this during editor time because that is when we can fix it up.
+	// This means that properties will be fixed up during a cook!
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+		if (Material_DEPRECATED)
+		{
+			InputMaterial.SetMaterial(Material_DEPRECATED);
+			Material_DEPRECATED = nullptr;
+		}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+}
+
 void UTG_Expression_Material::Initialize()
 {
-	// If the referenced material is valid, then we need to recreate a dubplicate
-	if (Material)
+	// If the referenced material is valid, then we need to recreate a duplicate
+ 	if (InputMaterial.IsValid())
 	{
-		MaterialCopy = DuplicateObject(Material, this);
+		MaterialCopy = DuplicateObject(InputMaterial.GetMaterial(), this);
 	}
 
 	Super::Initialize();
@@ -79,19 +99,15 @@ void UTG_Expression_Material::SetMaterialInternal(UMaterialInterface* InMaterial
 {
 	if (!InMaterial)
 	{
-		Material = nullptr;
 		MaterialCopy = nullptr;
 	}
 	else if (InMaterial->IsA<UMaterial>())
 	{
-		// create a material instance
-		Material = InMaterial;
-		MaterialCopy = DuplicateObject(Material, this);
+		MaterialCopy = DuplicateObject(InMaterial, this);
 	}
 	else if (InMaterial->IsA<UMaterialInstance>())
 	{
-		Material = InMaterial;
-		MaterialCopy = DuplicateObject(Material, this);
+		MaterialCopy = DuplicateObject(InMaterial, this);
 	}
 
 	Super::SetMaterialInternal(MaterialCopy);
@@ -99,22 +115,22 @@ void UTG_Expression_Material::SetMaterialInternal(UMaterialInterface* InMaterial
 	SetRenderedAttribute(RenderedAttribute);
 }
 
-
-void UTG_Expression_Material::SetMaterial(UMaterialInterface* InMaterial)
+void UTG_Expression_Material::SetInputMaterial(const FTG_Material& InParamMaterial)
 {
 	// This is the public setter of the material, 
 	// This is NOT called if the Material is modified from the detail panel!!!
-	// We catch that case in PostEditChangeProperty, which will call SetMaterialInternal 
+	// We catch that case in PostEditChangeProperty, which will call UpdateMaterialInternalFromSettingOrParam 
 
-	// If it is the same Material then avoid anymore work, we shoudl be good to go
-	if (InMaterial == Material)
+	// If it is the same ParamMaterial then avoid anymore work, we shoudl be good to go
+	if (InputMaterial == InParamMaterial)
 	{
-		// Just check that the MaterialInstance is valid, if not reassign below
-		if ((!Material) || (Material && MaterialCopy && MaterialPermutations))
+		// Just check that the local MaterialCopy is valid, if not reassign below
+		if ((!InputMaterial.IsValid()) || (InputMaterial.IsValid() && MaterialCopy && MaterialPermutations))
 			return;
 	}
 
-	SetMaterialInternal(InMaterial);
+	InputMaterial = InParamMaterial;
+	SetMaterialInternal(InputMaterial.GetMaterial());
 }
 
 void UTG_Expression_Material::SetRenderedAttribute(FName InRenderedAttribute)
@@ -149,16 +165,14 @@ void UTG_Expression_Material::SetAsset(UObject* Asset)
 {
 	if(UMaterialInterface* MaterialAsset = Cast<UMaterialInterface>(Asset); MaterialAsset != nullptr)
 	{
-		SetMaterial(MaterialAsset);
+		InputMaterial.SetMaterial(MaterialAsset);
 #if WITH_EDITOR
 		// We need to find its property and trigger property change event manually.
-		const auto SourcePin = GetParentNode()->GetInputPin("Material");
-
-		check(SourcePin)
-	
+		const auto SourcePin = GetParentNode()->GetInputPin(GET_MEMBER_NAME_CHECKED(UTG_Expression_Material, InputMaterial));
+		check(SourcePin)	
 		if(SourcePin)
 		{
-			auto Property = SourcePin->GetExpressionProperty();
+			FProperty* Property = SourcePin->GetExpressionProperty();
 			PropertyChangeTriggered(Property, EPropertyChangeType::ValueSet);
 		}
 #endif
@@ -167,7 +181,8 @@ void UTG_Expression_Material::SetAsset(UObject* Asset)
 
 void UTG_Expression_Material::SetTitleName(FName NewName)
 {
-	TitleName = NewName;
+	GetParentNode()->GetInputPin("InputMaterial")->SetAliasName(NewName);
+	TitleName = GetParentNode()->GetInputPin("InputMaterial")->GetAliasName();
 }
 
 FName UTG_Expression_Material::GetTitleName() const

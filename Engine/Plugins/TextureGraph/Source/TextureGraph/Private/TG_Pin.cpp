@@ -83,6 +83,25 @@ void UTG_Pin::InitSelfVar()
 	}
 }
 
+void UTG_Pin::ResetSelfVarDefault()
+{
+	SelfVar.PinId = Id; // Assign the Pinid as the Id of the Var
+	// The concrete value of the selfvar is only initialized for inputs, not output
+	if (IsInput())
+	{
+		FTG_Argument Arg = GetArgument();
+		SelfVar.CopyFrom(GetNodePtr()->GetExpression(), Arg);
+	}
+	if (IsOutput())
+	{
+		FTG_Argument Arg = GetArgument();
+		if (Arg.IsTexture())
+		{
+			SelfVar.CopyFrom(GetNodePtr()->GetExpression(), Arg);
+		}
+	}
+}
+
 void UTG_Pin::RemapId(FTG_Id InId)
 {
 	Modify();
