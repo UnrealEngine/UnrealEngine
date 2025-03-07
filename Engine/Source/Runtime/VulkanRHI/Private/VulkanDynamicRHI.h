@@ -351,7 +351,7 @@ protected:
 	FCriticalSection InterruptCS;
 	FVulkanThread* InterruptThread = nullptr;
 	VulkanRHI::FSemaphore* CPUTimelineSemaphore = nullptr;  // used to wake up interrupt thread from CPU
-	std::atomic<uint64> CPUTimelineSemaphoreValue = 0;
+	std::atomic<uint64> CPUTimelineSemaphoreValue = 1;
 	TQueue<FVulkanPlatformCommandList*, EQueueMode::Mpsc> PendingPayloadsForSubmission;
 	TMap<VkSemaphore, FBinarySemaphoreSignalInfo> SignaledSemaphores;
 	FGraphEventRef EopTask;

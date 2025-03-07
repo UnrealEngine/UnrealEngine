@@ -99,16 +99,16 @@ protected:
 
 static TAutoConsoleVariable<int32> CVarVulkanUseInterruptThread(
 	TEXT("r.Vulkan.Submission.UseInterruptThread"),
-	0,
-	TEXT("  0: Process completed GPU work directly on the RHI thread. (default)\n")
-	TEXT("  1: Create a dedicated thread to process completed GPU work. \n"),
+	1,
+	TEXT("  0: Process completed GPU work directly on the RHI thread.\n")
+	TEXT("  1: Create a dedicated thread to process completed GPU work. (default)\n"),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarVulkanUseSubmissionThread(
 	TEXT("r.Vulkan.Submission.UseSubmissionThread"),
-	0,
-	TEXT("  0: Submit GPU work directly from the RHI thread. (default)\n")
-	TEXT("  1: Create a dedicated thread to submit GPU work. \n"),
+	1,
+	TEXT("  0: Submit GPU work directly from the RHI thread.\n")
+	TEXT("  1: Create a dedicated thread to submit GPU work. (default)\n"),
 	ECVF_ReadOnly);
 
 extern int32 GAllowTimelineSemaphores;
@@ -121,7 +121,7 @@ void FVulkanDynamicRHI::InitializeSubmissionPipe()
 	{
 		if (CVarVulkanUseInterruptThread.GetValueOnAnyThread())
 		{
-			CPUTimelineSemaphore = new VulkanRHI::FSemaphore(*Device, VulkanRHI::EVulkanSemaphoreFlags::Timeline | VulkanRHI::EVulkanSemaphoreFlags::ImmediateDeletion);
+			CPUTimelineSemaphore = new VulkanRHI::FSemaphore(*Device, VulkanRHI::EVulkanSemaphoreFlags::Timeline | VulkanRHI::EVulkanSemaphoreFlags::ImmediateDeletion, CPUTimelineSemaphoreValue);
 			InterruptThread = new FVulkanThread(TEXT("RHIInterruptThread"), TPri_Highest, this, &FVulkanDynamicRHI::WaitAndProcessInterruptQueue);
 		}
 
@@ -361,7 +361,7 @@ bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 				if (CPUTimelineSemaphore)
 				{
 					Semaphores[NumSyncs] = CPUTimelineSemaphore->GetHandle();
-					Values[NumSyncs] = (uint64_t)CPUTimelineSemaphoreValue++;
+					Values[NumSyncs] = (uint64_t)(CPUTimelineSemaphoreValue);
 					NumSyncs++;
 				}
 
@@ -399,7 +399,6 @@ void FVulkanDynamicRHI::ProcessInterruptQueueUntil(FGraphEvent* GraphEvent)
 {
 	if (InterruptThread)
 	{
-		KickInterruptThread();
 		if (GraphEvent && !GraphEvent->IsComplete())
 		{
 			GraphEvent->Wait();
