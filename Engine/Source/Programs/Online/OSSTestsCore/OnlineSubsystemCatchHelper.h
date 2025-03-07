@@ -40,6 +40,8 @@ public:
 
 	virtual void invoke() const = 0;
 
+	virtual Catch::Detail::unique_ptr<FOnlineSubsystemFixtureInvoker> clone() = 0;
+
 	void SetSubsystem(const FString& InStoredSubsystem);
 
 	// TODO: This should poll some info from the tags and generate the list based on that
@@ -102,6 +104,11 @@ public:
 		auto* f = Fixture.get();
 		(f->*TestAsMethod)();
 		TearDownTestCase();
+	}
+
+	Catch::Detail::unique_ptr<FOnlineSubsystemFixtureInvoker> clone() override
+	{
+		return Catch::Detail::unique_ptr<FOnlineSubsystemFixtureInvoker>(Catch::Detail::make_unique<TestInvokerFixture<C>>(TestAsMethod));
 	}
 
 private:

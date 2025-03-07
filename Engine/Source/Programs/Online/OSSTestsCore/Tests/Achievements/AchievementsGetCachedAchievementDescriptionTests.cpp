@@ -9,6 +9,8 @@
 #include "Helpers/Achievements/AchievementsQueryAchievementDescriptionsHelper.h"
 #include "Helpers/Achievements/AchievementsGetCachedAchievementDescriptionHelper.h"
 
+#include "Helpers/TickForTime.h"
+
 #include "Helpers/OnlineSubsystemTestFixtures.h"
 
 #define ACHIEVEMENTS_TAG "[suite_achievements]"
@@ -20,14 +22,24 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements GetCachedAchievementDescript
 {
 	int32 LocalUserNum = 0;
 	FUniqueNetIdPtr LocalUserId = nullptr;
-	const FString AchievementId = TEXT("test_getachievementdefinitioncount");
+	FString AchievementId = TEXT("");
 	int32 NumUsersToImplicitLogin = 1;
 	bool bWaitBeforeLogout = true;
+
+	if (GetSubsystem() == "EOS")
+	{
+		AchievementId = TEXT("test_getachievementdefinitioncount");
+	}
+	else if(GetSubsystem() == "NULL")
+	{
+		AchievementId = TEXT("null-ach-0");
+	}
 
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&LocalUserId](FUniqueNetIdPtr InUserId) {LocalUserId = InUserId; })
 		.EmplaceStep<FAchievementsQueryAchievementDescriptionsStep>(&LocalUserId)
+		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(1000))
 		.EmplaceStep<FAchievementsGetCachedAchievementDescriptionStep>(AchievementId);
-	
+		
 	RunToCompletion(bWaitBeforeLogout);
 }

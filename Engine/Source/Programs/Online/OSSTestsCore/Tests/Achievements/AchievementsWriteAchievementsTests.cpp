@@ -24,7 +24,7 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements WriteAchievements with valid
 	double CurrentTimeSeconds = FPlatformTime::Seconds();
 	FString TimestampString = FString::Printf(TEXT("%f"), CurrentTimeSeconds);
 
-	AchievementWriter->Properties.Emplace(/*TimestampString*/"test_unlockachievements", 1);
+	AchievementWriter->Properties.Emplace("test_unlockachievements", 1);
 
 	int32 NumUsersToImplicitLogin = 1;
 	bool bWaitBeforeLogout = true;

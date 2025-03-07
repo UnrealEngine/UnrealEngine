@@ -523,9 +523,11 @@ FOnlineSubsystemAutoReg::FOnlineSubsystemAutoReg(Catch::Detail::unique_ptr<FOnli
 				auto GeneratedTags = StringCast<ANSICHAR>(*FOnlineSubsystemFixtureInvoker::GenerateTags(SubsystemName, SkippableTags, ANSI_TO_TCHAR(Tags)));
 				FString NewTags = GeneratedTags.Get();
 
+				auto ClonedTestInvokerPtr = TestInvokerPtr->clone();
+
 				if (!FOnlineSubsystemFixtureInvoker::IsRunningTestSkipOnTags(SubsystemName, SkippableTags, NewTags))
 				{
-					TestInvokerPtr->SetSubsystem(Config.Name);
+					ClonedTestInvokerPtr->SetSubsystem(SubsystemName);
 				}
 				else
 				{
@@ -536,9 +538,12 @@ FOnlineSubsystemAutoReg::FOnlineSubsystemAutoReg(Catch::Detail::unique_ptr<FOnli
 					std::string(Catch::StringRef()),  // Used for testing a static method instead of a function- not needed since we're passing an ITestInvoker macro
 					Catch::NameAndTags{ NewName.Get(), TCHAR_TO_ANSI(*NewTags) },
 					LineInfo),
-					Catch::Detail::unique_ptr(TestInvokerPtr) // This is taking the ITestInvoker macro and will call invoke() to run the test
+					Catch::Detail::unique_ptr(ClonedTestInvokerPtr.release()) // This is taking the ITestInvoker macro and will call invoke() to run the test
 				);
+
 			}
+
+			delete TestInvokerPtr;
 		});
 }
 

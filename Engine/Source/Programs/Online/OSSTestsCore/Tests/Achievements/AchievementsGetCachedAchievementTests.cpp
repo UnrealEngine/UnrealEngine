@@ -19,9 +19,18 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements GetCachedAchievement with va
 	int32 LocalUserNum = 0;
 	FUniqueNetIdPtr LocalUserId = nullptr;
 	FOnlineAchievement* Achievenment = nullptr;
-	const FString AchievementId = TEXT("test_getachievementdefinitioncount");
+	FString AchievementId = TEXT("");
 	int32 NumUsersToImplicitLogin = 1;
 	bool bWaitBeforeLogout = true;
+
+	if (GetSubsystem() == "EOS")
+	{
+		AchievementId = TEXT("test_getachievementdefinitioncount");
+	}
+	else if (GetSubsystem() == "NULL")
+	{
+		AchievementId = TEXT("null-ach-0");
+	}
 
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&LocalUserId](FUniqueNetIdPtr InUserId) {LocalUserId = InUserId; })
