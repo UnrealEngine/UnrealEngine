@@ -1101,6 +1101,9 @@ public:
 			{
 				if (Term->Type.PinSubCategory == UEdGraphSchema_K2::PN_Self)
 				{
+					Writer << EX_ObjToInterfaceCast;
+					UClass* InterfaceClass = CastChecked<UClass>(Term->Type.PinSubCategoryObject.Get());
+					Writer << InterfaceClass;
 					Writer << EX_Self;
 				}
 				else if (Term->ObjectLiteral == nullptr)
