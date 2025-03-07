@@ -1117,7 +1117,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	g_stats.attach.time += GetTime() - startTime;
 	g_stats.attach.count = 1;
 
-	g_filesCouldBeCompressed = payload.readObjFilesCompressed && g_rules->CanDependOnCompressedFiles();
+	g_filesCouldBeCompressed = payload.readIntermediateFilesCompressed && g_rules->CanDependOnCompressedFiles();
 }
 
 void Deinit(u64 startTime)

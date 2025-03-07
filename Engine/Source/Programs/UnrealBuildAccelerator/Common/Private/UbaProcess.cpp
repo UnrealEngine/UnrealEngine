@@ -1722,7 +1722,7 @@ namespace uba
 			payload.trackInputs = m_startInfo.trackInputs;
 			payload.useCustomAllocator = allowCustomAllocator && m_startInfo.useCustomAllocator && m_startInfo.rules->AllowMiMalloc();
 			payload.isRunningWine = IsRunningWine();
-			payload.readObjFilesCompressed = m_session.m_readObjFilesCompressed;
+			payload.readIntermediateFilesCompressed = m_session.m_readIntermediateFilesCompressed;
 			payload.uiLanguage = m_startInfo.uiLanguage;
 			if (*m_startInfo.logFile)
 			{

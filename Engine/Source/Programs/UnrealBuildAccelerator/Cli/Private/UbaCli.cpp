@@ -868,8 +868,8 @@ namespace uba
 		//info.shouldWriteToDisk = shouldWriteToDisk;
 		info.rootDir = g_rootDir.data;
 		//info.traceName.Append(TC("TESTTRACE"));
-		//info.storeObjFilesCompressed = false;
-		info.readObjFilesCompressed = true;
+		//info.storeIntermediateFilesCompressed = false;
+		info.readIntermediateFilesCompressed = true;
 		//info.extractObjFilesSymbols = true;
 		#if UBA_DEBUG_LOG_ENABLED
 		info.remoteLogEnabled = true;

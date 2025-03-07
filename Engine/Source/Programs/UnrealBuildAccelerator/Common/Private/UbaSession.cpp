@@ -227,7 +227,7 @@ namespace uba
 		table.GetValueAsBool(detailedTrace, TC("DetailedTrace"));
 		table.GetValueAsBool(traceChildProcesses, TC("TraceChildProcesses"));
 		table.GetValueAsBool(traceWrittenFiles, TC("TraceWrittenFiles"));
-		table.GetValueAsBool(storeObjFilesCompressed, TC("StoreObjFilesCompressed"));
+		table.GetValueAsBool(storeIntermediateFilesCompressed, TC("StoreIntermediateFilesCompressed"));
 		table.GetValueAsBool(allowLocalDetour, TC("AllowLocalDetour"));
 		table.GetValueAsBool(extractObjFilesSymbols, TC("ExtractObjFilesSymbols"));
 		table.GetValueAsBool(useFakeVolumeSerial, TC("UseFakeVolumeSerial"));
@@ -620,7 +620,7 @@ namespace uba
 				size = info.size;
 				lastWriteTime = info.lastWriteTime;
 
-				if (m_readObjFilesCompressed && info.size > sizeof(CompressedFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
+				if (m_readIntermediateFilesCompressed && info.size > sizeof(CompressedFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
 				{
 					CompressedFileHeader header(CasKeyZero);
 					if (!ReadFile(m_logger, fileName, fileHandle, &header, sizeof(header)))
@@ -1249,8 +1249,8 @@ namespace uba
 		m_shouldWriteToDisk = info.shouldWriteToDisk;
 		UBA_ASSERTF(m_shouldWriteToDisk || m_allowMemoryMaps, TC("Can't disable both should write to disk and allow memory maps"));
 
-		m_storeObjFilesCompressed = info.storeObjFilesCompressed && IsWindows; // Non-windows not implemented (yet)
-		m_readObjFilesCompressed = (m_storeObjFilesCompressed || (info.readObjFilesCompressed && IsWindows)) && !runningRemote; // with remote we decompress the files into memory
+		m_storeIntermediateFilesCompressed = info.storeIntermediateFilesCompressed && IsWindows; // Non-windows not implemented (yet)
+		m_readIntermediateFilesCompressed = (m_storeIntermediateFilesCompressed || (info.readIntermediateFilesCompressed && IsWindows)) && !runningRemote; // with remote we decompress the files into memory
 		m_allowLocalDetour = info.allowLocalDetour;
 
 		m_detailedTrace = info.detailedTrace;
@@ -1320,7 +1320,7 @@ namespace uba
 		if (info.traceOutputFile)
 			m_traceOutputFile.Append(info.traceOutputFile);
 
-		if (m_readObjFilesCompressed && !m_runningRemote)
+		if (m_readIntermediateFilesCompressed && !m_runningRemote)
 			m_dependencyCrawler.Init(
 				[this](const StringView& fileName, u32& outAttr) { return FileExists(m_logger, fileName.data, nullptr, &outAttr); }, // FileExists
 				[this](const StringView& path, const DependencyCrawler::FileFunc& fileFunc) {}, // TraverseFilesFunc
@@ -2224,7 +2224,7 @@ namespace uba
 			startInfo.application = startInfo.applicationStr.c_str();
 		}
 
-		if (!isChild && !m_runningRemote && m_readObjFilesCompressed)
+		if (!isChild && !m_runningRemote && m_readIntermediateFilesCompressed)
 		{
 			auto crawlerType = startInfo.rules->GetDependencyCrawlerType();
 			if (crawlerType == DependencyCrawlerType_MsvcLinker || crawlerType == DependencyCrawlerType_ClangLinker)
@@ -2452,7 +2452,7 @@ namespace uba
 		if (m_allowMemoryMaps)
 		{
 			u64 alignment = GetMemoryMapAlignment(fileName);
-			bool canBeCompressed = m_readObjFilesCompressed && g_globalRules.FileCanBeCompressed(fileName);
+			bool canBeCompressed = m_readIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(fileName);
 			bool useMemoryMap = alignment != 0 || canBeCompressed;
 			if (useMemoryMap)
 			{
@@ -2832,7 +2832,7 @@ namespace uba
 				auto& rules = *process.m_startInfo.rules;
 				RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
 
-				bool storeCompressed = m_storeObjFilesCompressed && g_globalRules.FileCanBeCompressed(file.name);
+				bool storeCompressed = m_storeIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(file.name);
 				bool shouldDevirtualize = false;
 				bool escapeSpaces = false;
 				if (!storeCompressed)

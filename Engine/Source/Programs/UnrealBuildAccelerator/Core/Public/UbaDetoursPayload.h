@@ -26,7 +26,7 @@ namespace uba
 		bool allowKeepFilesInMemory = IsWindows;
 		bool allowOutputFiles = IsWindows;
 		bool suppressLogging = false;
-		bool readObjFilesCompressed = false;
+		bool readIntermediateFilesCompressed = false;
 		int uiLanguage = 0;
 		StringBuffer<256> logFile;
 	};

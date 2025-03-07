@@ -875,7 +875,7 @@ namespace uba
 		else
 		{
 			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientDownload"));
-			bool writeCompressed = m_session.ShouldStoreObjFilesCompressed() && g_globalRules.FileCanBeCompressed(path);
+			bool writeCompressed = m_session.ShouldStoreIntermediateFilesCompressed() && g_globalRules.FileCanBeCompressed(path);
 			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, writeCompressed))
 				return logger.Error(TC("Failed to download cache output %s for %s"), path.data, info.GetDescription());
 		}

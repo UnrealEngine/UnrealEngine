@@ -803,7 +803,7 @@ namespace uba
 		writer.WriteBool(m_resetCas);
 		writer.WriteU32(sessionId);
 		writer.WriteU32(m_uiLanguage);
-		writer.WriteBool(m_storeObjFilesCompressed);
+		writer.WriteBool(m_storeIntermediateFilesCompressed);
 		writer.WriteBool(m_detailedTrace);
 		writer.WriteBool(m_remoteLogEnabled);
 		writer.WriteBool(m_remoteTraceEnabled);
@@ -1090,7 +1090,7 @@ namespace uba
 							return DevirtualizeDepsFile(rootsHandle, destData, sourceData, sourceSize, escapeSpaces, hint);
 						};
 				}
-				else if (m_storeObjFilesCompressed)
+				else if (m_storeIntermediateFilesCompressed)
 				{
 					writeCompressed = g_globalRules.FileCanBeCompressed(destination);
 				}
