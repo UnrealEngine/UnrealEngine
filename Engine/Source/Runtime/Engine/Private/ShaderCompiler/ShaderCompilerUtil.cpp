@@ -556,6 +556,8 @@ static bool ReadSingleJob(FShaderCompileJob* CurrentJob, FArchive& WorkerOutputF
 	{
 		// Build debug info path and create the directory if it doesn't already exist
 		CurrentJob->Input.DumpDebugInfoPath = GShaderCompilingManager->CreateShaderDebugInfoPath(CurrentJob->Input);
+		// Reset job status object to ensure both job state and "duplicate" flag are reset.
+		CurrentJob->JobStatusPtr->Reset();
 
 		// We failed to compile a shader, we will retry and dump the shader source. so increment the number of shader sources we've dumped so far.
 		GShaderCompilingManager->IncrementNumDumpedShaderSources();
