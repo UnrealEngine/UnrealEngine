@@ -93,6 +93,11 @@ FString FPipInstall::WritePluginDependencies(const TArray<TSharedRef<IPlugin>>& 
 				continue;
 			}
 
+			if (!CheckCompatibleArch(JsonObj, PyUtil::GetArchString()))
+			{
+				continue;
+			}
+
 			const TArray<TSharedPtr<FJsonValue>>* PyReqs;
 			if (JsonObj->TryGetArrayField(TEXT("Requirements"), PyReqs))
 			{
@@ -444,23 +449,30 @@ void FPipInstall::WriteSitePackagePthFile() const
 		{
 			TSharedRef<IPlugin> Plugin = Plugins[Index];
 			const FString PythonContentPath = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir() / TEXT("Python"));
-			FString PluginPlatformSitePackagesPath = PythonContentPath / TEXT("Lib") / FPlatformMisc::GetUBTPlatform() / TEXT("site-packages");
-			FString PluginGeneralSitePackagesPath = PythonContentPath / TEXT("Lib") / TEXT("site-packages");
+			
+			TArray<TTuple<bool,FString>> SitePackagePathChecks;
+			SitePackagePathChecks.Reserve(PyUtil::GetSitePackageSubdirs().Num());
 
 			// Write platform/general site-packages paths per-plugin to .pth file to account for packaged python dependencies during pip install
-			const bool bPlatformSitePackageExists = FPaths::DirectoryExists(PluginPlatformSitePackagesPath);
-			const bool bGeneralSitePackageExists = FPaths::DirectoryExists(PluginGeneralSitePackagesPath);
+			bool AnySitePackages = false;
+			for (const FString& SitePkgDir : PyUtil::GetSitePackageSubdirs())
+			{
+				FString ChkPath = PythonContentPath / SitePkgDir;
+				bool bPathExists = FPaths::DirectoryExists(ChkPath);
+				
+				SitePackagePathChecks.Emplace(bPathExists, MoveTemp(ChkPath));
+				AnySitePackages |= bPathExists;
+			}
 
-			if (bPlatformSitePackageExists || bGeneralSitePackageExists)
+			if (AnySitePackages)
 			{
 				UE::TUniqueLock ScopeLock(Mutex);
-				if (bPlatformSitePackageExists)
+				for (auto& Check : SitePackagePathChecks)
 				{
-					PluginSitePackagePaths.Emplace(MoveTemp(PluginPlatformSitePackagesPath));
-				}
-				if (bGeneralSitePackageExists)
-				{
-					PluginSitePackagePaths.Emplace(MoveTemp(PluginGeneralSitePackagesPath));
+					if (Check.Get<0>())
+					{
+						PluginSitePackagePaths.Emplace(MoveTemp(Check.Get<1>()));
+					}
 				}
 			}
 		}
@@ -644,8 +656,13 @@ FString FPipInstall::GetVenvInterpreter(const FString& InstallPath)
 bool FPipInstall::CheckCompatiblePlatform(const TSharedPtr<FJsonObject>& JsonObject, const FString& PlatformName)
 {
 	FString JsonPlatform;
-
 	return !JsonObject->TryGetStringField(TEXT("Platform"), JsonPlatform) || JsonPlatform.Equals(TEXT("All"), ESearchCase::IgnoreCase) || JsonPlatform.Equals(PlatformName, ESearchCase::IgnoreCase);
+}
+
+bool FPipInstall::CheckCompatibleArch(const TSharedPtr<FJsonObject>& JsonObject, const FString& ArchName)
+{
+	FString JsonArch;
+	return !JsonObject->TryGetStringField(TEXT("Architecture"), JsonArch) || JsonArch.Equals(TEXT("All"), ESearchCase::IgnoreCase) || JsonArch.Equals(ArchName, ESearchCase::IgnoreCase);
 }
 
 #endif //WITH_PYTHON

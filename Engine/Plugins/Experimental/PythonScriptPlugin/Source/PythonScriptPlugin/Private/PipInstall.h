@@ -53,6 +53,8 @@ private:
 
 	static FString GetPythonScriptPluginPath();
 	static FString GetVenvInterpreter(const FString& InstallPath);
+
+	static bool CheckCompatibleArch(const TSharedPtr<FJsonObject>& JsontObject, const FString& ArchName);
 	static bool CheckCompatiblePlatform(const TSharedPtr<FJsonObject>& JsonObject, const FString& PlatformName);
 
 	static int CountInstallLines(const TArray<FString>& RequirementLines);

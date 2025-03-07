@@ -1093,6 +1093,26 @@ FString GetInterpreterExecutablePath(bool* OutIsEnginePython)
 	return PythonPath;
 }
 
+FString GetArchString()
+{
+#if PLATFORM_CPU_ARM_FAMILY
+	return TEXT("Arm64");
+#else
+	return TEXT("X64");
+#endif //PLATFORM_CPU_ARM_FAMILY
+}
+
+const TArray<FString>& GetSitePackageSubdirs()
+{
+	const static TArray<FString> CheckSitePackageDirs = {
+		FPaths::Combine(TEXT("Lib"), FPlatformMisc::GetUBTPlatform(), PyUtil::GetArchString(), TEXT("site-packages")),
+		FPaths::Combine(TEXT("Lib"), FPlatformMisc::GetUBTPlatform(), TEXT("site-packages")),
+		FPaths::Combine(TEXT("Lib"), TEXT("site-packages")),
+	};
+	return CheckSitePackageDirs;
+}
+	
+
 void AddSitePackagesPath(const FString& InPath)
 {
 	if (!IFileManager::Get().DirectoryExists(*InPath))

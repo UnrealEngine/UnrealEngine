@@ -1974,10 +1974,11 @@ void FPythonScriptPlugin::RegisterModulePaths(const FString& InFilesystemPath)
 	{
 		PyUtil::AddSystemPath(PythonContentPath);
 
-		const FString PythonContentPlatformSitePackagesPath = PythonContentPath / TEXT("Lib") / FPlatformMisc::GetUBTPlatform() / TEXT("site-packages");
-		const FString PythonContentGeneralSitePackagesPath = PythonContentPath / TEXT("Lib") / TEXT("site-packages");
-		PyUtil::AddSitePackagesPath(PythonContentPlatformSitePackagesPath);
-		PyUtil::AddSitePackagesPath(PythonContentGeneralSitePackagesPath);
+		for (const FString& SitePkgDir : PyUtil::GetSitePackageSubdirs())
+		{
+			const FString CheckSubdir = PythonContentPath / SitePkgDir;
+			PyUtil::AddSitePackagesPath(CheckSubdir);
+		}
 
 		PyUtil::GetOnDiskUnrealModulesCache().AddModules(*PythonContentPath);
 	}
@@ -1990,10 +1991,11 @@ void FPythonScriptPlugin::UnregisterModulePaths(const FString& InFilesystemPath)
 	const FString PythonContentPath = FPaths::ConvertRelativePathToFull(InFilesystemPath / TEXT("Python"));
 	PyUtil::RemoveSystemPath(PythonContentPath);
 
-	const FString PythonContentPlatformSitePackagesPath = PythonContentPath / TEXT("Lib") / FPlatformMisc::GetUBTPlatform() / TEXT("site-packages");
-	const FString PythonContentGeneralSitePackagesPath = PythonContentPath / TEXT("Lib") / TEXT("site-packages");
-	PyUtil::RemoveSystemPath(PythonContentPlatformSitePackagesPath);
-	PyUtil::RemoveSystemPath(PythonContentGeneralSitePackagesPath);
+	for (const FString& SitePkgDir : PyUtil::GetSitePackageSubdirs())
+	{
+		const FString CheckSubdir = PythonContentPath / SitePkgDir;
+		PyUtil::RemoveSystemPath(CheckSubdir);
+	}
 
 	PyUtil::GetOnDiskUnrealModulesCache().RemoveModules(*PythonContentPath);
 }

@@ -537,6 +537,16 @@ namespace PyUtil
 	FString GetInterpreterExecutablePath(bool* OutIsEnginePython = nullptr);
 
 	/**
+	 * Get the arch-specific path component for potential lib site-packages differences (currently X64/Arm) 
+	 */
+	FString GetArchString();
+
+	/**
+	 * Get static list of site-package subdirs to check
+	 */
+	const TArray<FString>& GetSitePackageSubdirs();
+
+	/**
 	 * Register the given path as a known site-packages path (@see site.addsitedir in Python).
 	 */
 	void AddSitePackagesPath(const FString& InPath);
