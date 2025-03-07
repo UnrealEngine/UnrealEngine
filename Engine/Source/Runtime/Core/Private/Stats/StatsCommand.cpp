@@ -811,6 +811,7 @@ struct FInternalGroup
 		, GroupDescription( InGroupDescription )
 		, DisplayMode( InDisplayMode )
 		, bCompareByName( InCompareByName )
+		, SortOrder( NextCounter++ )
 	{
 		// To avoid copy.
 		Exchange( EnabledItems, InEnabledItems );
@@ -849,7 +850,13 @@ struct FInternalGroup
 
 	/** Sorting mode for this group. */
 	bool bCompareByName;
+
+	/** Counter used to render stat groups in the order they were enabled. */
+	const uint64 SortOrder;
+	static uint64 NextCounter;
 };
+
+uint64 FInternalGroup::NextCounter = 0;
 
 /** Stats for the particular frame. */
 struct FHudFrame
@@ -1462,11 +1469,25 @@ struct FHUDGroupManager
 
 			FComplexStatUtils::DiviveStatArray( AggregatedNonStackStatsHistory, NumFrames, EComplexStatField::IncSum, EComplexStatField::IncAve );
 	
-			// Iterate through all enabled groups.
-			for( auto GroupIt = EnabledGroups.CreateIterator(); GroupIt; ++GroupIt )
+			// Sort groups into a reliable order, based on the order they were activated.
+			// More recently activated stats appear higher on screen than older stats.
+			TArray<const FInternalGroup*> SortedInternalGroups;
+			SortedInternalGroups.Reserve(EnabledGroups.Num());
+			for (auto const& [Name, InternalGroup] : EnabledGroups)
 			{
-				const FName& GroupName = GroupIt.Key();
-				FInternalGroup& InternalGroup = GroupIt.Value();
+				SortedInternalGroups.Add(&InternalGroup);
+			}
+
+			SortedInternalGroups.Sort([](const FInternalGroup& LHS, const FInternalGroup& RHS)
+			{
+				return LHS.SortOrder >= RHS.SortOrder;
+			});
+
+			// Iterate through all enabled groups.
+			for (const FInternalGroup* InternalGroupPtr : SortedInternalGroups)
+			{
+				const FInternalGroup& InternalGroup = *InternalGroupPtr;
+				const FName& GroupName = InternalGroup.GroupName;
 
 				// Create a new hud group.
 				ToGame->ActiveStatGroups.Add(new FActiveStatGroupInfo());
@@ -2136,6 +2157,64 @@ static void StatCmd(FString InCmd, bool bStatCommand, FOutputDevice* Ar /*= null
 			FStatSlowParams Params(Cmd);
 			FHUDGroupManager::Get(Stats).HandleCommand(Params, true);
 		}
+		// Skip this macro command if a real stat group called "GPU" exists. Required for legacy GPU profiler support until we permanently enable RHI_NEW_GPU_PROFILER.
+		else if (!Stats.Groups.Contains(TEXT("STATGROUP_GPU")) && FParse::Command(&Cmd, TEXT("gpu")))
+		{
+			// Macro command to toggle all the stat groups that contain "STATCAT_GPU" stats.
+			if (FCoreDelegates::StatCheckEnabled.IsBound())
+			{
+				// Gather the list of relevant stat groups
+				TSet<FName> GpuStatGroups;
+				for (auto const& [GroupName, StatName] : Stats.Groups)
+				{
+					FName Category = Stats.ShortNameToLongName.FindChecked(StatName).NameAndInfo.GetGroupCategory();
+					if (Category == FStatNameAndInfo::GpuStatCategory)
+					{
+						GpuStatGroups.Add(GroupName);
+					}
+				}
+
+				if (GpuStatGroups.Num() > 0)
+				{
+					// Check if any of these groups are already enabled.
+					bool bAllEnabled = true;
+					for (FName Group : GpuStatGroups)
+					{
+						FString GroupName = Group.ToString();
+						GroupName.RemoveFromStart(TEXT("STATGROUP_"));
+
+						bool bEnabled = false, bOtherEnabled = false;
+						FCoreDelegates::StatCheckEnabled.Broadcast(*GroupName, bEnabled, bOtherEnabled);
+
+						if (!bEnabled)
+						{
+							bAllEnabled = false;
+							break;
+						}
+					}
+
+					bool bShouldBeEnabled = !bAllEnabled;
+
+					// Toggle any stat groups which don't match the desired state.
+					for (FName Group : GpuStatGroups)
+					{
+						FString GroupName = Group.ToString();
+						GroupName.RemoveFromStart(TEXT("STATGROUP_"));
+
+						bool bEnabled = false, bOtherEnabled = false;
+						FCoreDelegates::StatCheckEnabled.Broadcast(*GroupName, bEnabled, bOtherEnabled);
+
+						if (bEnabled != bShouldBeEnabled)
+						{
+							FStatParams Params(Cmd);
+							Params.Group.Set(*GroupName);
+
+							FHUDGroupManager::Get(Stats).HandleCommand(Params, false);
+						}
+					}
+				}
+			}
+		}
 		else
 #endif
 		{
@@ -2304,6 +2383,9 @@ namespace UE::Stats
 				{
 				}
 				else if (FParse::Command(&TempCmd, TEXT("slow")))
+				{
+				}
+				else if (FParse::Command(&TempCmd, TEXT("gpu")))
 				{
 				}
 				else if (FParse::Command(&TempCmd, TEXT("namedmarker")))
