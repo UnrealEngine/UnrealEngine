@@ -166,7 +166,7 @@ FRDGTextureRef CreateCardAtlas(FRDGBuilder& GraphBuilder, const FIntPoint PageAt
 	FRDGTextureDesc CreateInfo = FRDGTextureDesc::Create2D(
 		PageAtlasSize,
 		Format,
-		FClearValueBinding::None,
+		FClearValueBinding(FLinearColor(Config.ClearValue)),
 		TexFlags);
 
 	// With UAV aliasing we can directly write into a BC target by overriding UAV format
