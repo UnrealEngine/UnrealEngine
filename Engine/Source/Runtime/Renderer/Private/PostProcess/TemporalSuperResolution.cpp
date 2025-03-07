@@ -431,6 +431,12 @@ public:
 
 	static ERHIFeatureSupport Supports16BitVALU(EShaderPlatform Platform)
 	{
+		// UE-254365
+		if (IsVulkanPlatform(Platform))
+		{
+			return ERHIFeatureSupport::Unsupported;
+		}
+
 		return FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(Platform);
 	}
 

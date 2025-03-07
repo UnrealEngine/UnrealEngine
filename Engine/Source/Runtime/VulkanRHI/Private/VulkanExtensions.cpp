@@ -39,10 +39,10 @@ TAutoConsoleVariable<int32> GRHIAllow64bitShaderAtomicsCvar(
 
 TAutoConsoleVariable<int32> GRHIAllow16bitOps(
 	TEXT("r.Vulkan.Allow16bitOps"),
-	0,
+	1,
 	TEXT("Whether to enable 16bit ops to speeds up TSR\n")
-	TEXT("0 to disable (default)\n")
-	TEXT("1 to enable"),
+	TEXT("0 to disable\n")
+	TEXT("1 to enable (default)"),
 	ECVF_ReadOnly
 );
 
@@ -1554,7 +1554,8 @@ public:
 	{
 		// The PreCreateDevice() call is after all extension have gone through PostPhysicalDeviceFeatures(), so ExtensionFlags will be filled for both.
 		const FOptionalVulkanDeviceExtensions& ExtensionFlags = Device->GetOptionalExtensions();
-		GRHIGlobals.SupportsNative16BitOps = ExtensionFlags.HasKHR16bitStorage && ExtensionFlags.HasKHRShaderFloat16;
+		GRHIGlobals.SupportsNative16BitOps = ExtensionFlags.HasKHR16bitStorage && ExtensionFlags.HasKHRShaderFloat16 &&
+			(FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(GMaxRHIShaderPlatform) != ERHIFeatureSupport::Unsupported);
 
 		if (bRequirementsPassed)
 		{
