@@ -3059,7 +3059,7 @@ FLinearColor UEdGraphSchema_K2::GetPinTypeColor(const FEdGraphPinType& PinType) 
 	{
 		return Settings->BooleanPinTypeColor;
 	}
-	else if (TypeName == PC_Byte)
+	else if (TypeName == PC_Byte || TypeName == PC_Enum)
 	{
 		return Settings->BytePinTypeColor;
 	}

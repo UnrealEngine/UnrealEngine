@@ -532,7 +532,15 @@ FAnimNextParamType FUtils::GetParamTypeFromPinType(const FEdGraphPinType& InPinT
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Byte)
 	{
-		ValueType = FAnimNextParamType::EValueType::Byte;
+		if (UEnum* Enum = Cast<UEnum>(InPinType.PinSubCategoryObject.Get()))
+		{
+			ValueType = FAnimNextParamType::EValueType::Enum;
+			ValueTypeObject = Enum;
+		}
+		else
+		{
+			ValueType = FAnimNextParamType::EValueType::Byte;
+		}
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Int)
 	{
@@ -580,7 +588,7 @@ FAnimNextParamType FUtils::GetParamTypeFromPinType(const FEdGraphPinType& InPinT
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Enum)
 	{
 		ValueType = FAnimNextParamType::EValueType::Enum;
-		ValueTypeObject = InPinType.PinSubCategoryObject.Get();
+		ValueTypeObject = Cast<UEnum>(InPinType.PinSubCategoryObject.Get());
 		ensure(ValueTypeObject);
 	}
 	else if (InPinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
