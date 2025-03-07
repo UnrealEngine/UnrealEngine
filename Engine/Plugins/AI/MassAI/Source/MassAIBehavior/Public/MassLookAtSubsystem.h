@@ -1,0 +1,163 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MassExecutionContext.h"
+#include "MassLookAtFragments.h"
+#include "MassSubsystemBase.h"
+#include "MassLookAtTypes.h"
+#include "MassLookAtSubsystem.generated.h"
+
+/**
+ * Subsystem that keeps track of the LookAt targets
+ */
+UCLASS()
+class MASSAIBEHAVIOR_API UMassLookAtSubsystem : public UMassTickableSubsystemBase
+{
+	GENERATED_BODY()
+
+public:
+
+	/**
+	 * Struct representing a request for a given entity to perform a LookAt action
+	 */
+	struct FRequest
+	{
+		FMassEntityHandle RequestHandle;
+		FMassLookAtRequestFragment Parameters;
+	};
+
+	/**
+	 * Appends the provided requests to the active ones, then updates the LookAt fragments
+	 * of the referenced entity if required.
+	 * @param InContext Context that is used to push deferred commands
+	 * @param InRequests List of new request to register
+	 */
+	void RegisterRequests(const FMassExecutionContext& InContext, TArray<FRequest>&& InRequests);
+
+	/**
+	 * Unregisters the provided requests from the list of active ones, then updates the LookAt fragments
+	 * of the referenced entity if required.
+	 * @param InContext Context that is used to push deferred commands
+	 * @param InRequests List of request to unregister
+	 */
+	void UnregisterRequests(const FMassExecutionContext& InContext, TConstArrayView<FMassEntityHandle> InRequests);
+
+	/**
+	 * Adds new item to the grid for a given entity handle representing a LookAt target.
+	 * @param InEntity - Entity used to identify the item in the grid.
+	 * @param InBounds - Bounding box of the entity.
+	 * @return The cell location where the item was added to, can be used later to move or remove the item.
+	 */
+	[[nodiscard]] UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation AddTarget(const FMassEntityHandle InEntity, const FBox& InBounds)
+	{
+		UE_MT_SCOPED_WRITE_ACCESS(TargetGridAccessDetector);
+		return TargetGrid.Add(InEntity, InBounds);
+	}
+
+	/**
+	 * Moves item based on the entity handle, its previous cell location and its new bounding box.
+	 * @param InEntity - Entity used to identify the item in the grid.
+	 * @param InOldCellLocation - The same cell location the item was previously added or moved with.
+	 * @param InNewBounds - New bounds of the item
+	 * @return The cell location where the item is now added to.
+	 */
+	[[nodiscard]] UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation MoveTarget(const FMassEntityHandle InEntity, const UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation InOldCellLocation, const FBox& InNewBounds)
+	{
+		UE_MT_SCOPED_WRITE_ACCESS(TargetGridAccessDetector);
+		return TargetGrid.Move(InEntity, InOldCellLocation, InNewBounds);
+	}
+
+	/**
+	 * Moves multiple items based on their entity handle, cell location and new bounding box.
+	 * @param InUpdates - List of entity, cell location reference and new bounds to use for each item to update in the grid.
+	 * @note Cell location provided in the tuple is a reference and will be updated in the process.
+	 */
+	void BatchMoveTarget(TArrayView<TTuple<const FMassEntityHandle, UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation&, const FBox&>> InUpdates)
+	{
+		UE_MT_SCOPED_WRITE_ACCESS(TargetGridAccessDetector);
+		TArray<UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation> UpdatedLocations;
+		UpdatedLocations.Reserve(InUpdates.Num());
+		for (TTuple<const FMassEntityHandle, UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation&, const FBox&>& UpdateInfo : InUpdates)
+		{
+			UpdateInfo.Get<1>() = TargetGrid.Move(/*Entity*/UpdateInfo.Get<0>(), /*OldCellLocation*/UpdateInfo.Get<1>(), /*NewBounds*/UpdateInfo.Get<2>());
+		}
+	}
+
+	/**
+	 * Removes item based on the entity handle and the cell location it was added with.
+	 * @param InEntity - Entity used to identify the item in the grid.
+	 * @param InOldCellLocation - The same cell location the item was previously added or moved with.
+	 */
+	void RemoveTarget(const FMassEntityHandle InEntity, const UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation InOldCellLocation)
+	{
+		UE_MT_SCOPED_WRITE_ACCESS(TargetGridAccessDetector);
+		TargetGrid.Remove(InEntity, InOldCellLocation);
+	}
+
+	/**
+	 * Returns entity that potentially touch the bounds. Operates on grid level, can have false positives.
+	 * @param InQueryBox - Query bounding box.
+	 * @param OutEntities - Result of the query, entity handles of potentially overlapping items.
+	 */
+	bool Query(const FBox& InQueryBox, TArray<UE::Mass::LookAt::FTargetHashGrid2D::ItemIDType>& OutEntities) const
+	{
+		UE_MT_SCOPED_READ_ACCESS(TargetGridAccessDetector);
+		TargetGrid.Query(InQueryBox, OutEntities);
+		return OutEntities.Num() > 0;
+	}
+
+	/** @return Number of entities currently registered in the grid. */
+	int32 DebugGetRegisteredTargetCount() const
+	{
+		return TargetGrid.GetItems().Num();
+	}
+
+protected:
+
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual TStatId GetStatId() const override;
+
+private:
+
+	/**
+	 * Called after registering/unregistering requests to update the LookAtFragment of all viewer entities
+	 * referenced in those requests
+	 */
+	void UpdateLookAts(const FMassExecutionContext& Context, TConstArrayView<int32> DirtyViewers);
+
+	/** Struct to facilitate processing request per viewer entity. */
+	struct FViewerRequest
+	{
+		FMassEntityHandle Viewer;
+		TArray<int32> RequestIndices;
+	};
+
+	/** List of all currently registered (and active) requests as registered by external systems */
+	TArray<FRequest> ActiveRequests;
+
+	/** List of available indices in ActiveRequests (to preserve stable indices when unregistering requests) */
+	TArray<int32> ActiveRequestsFreeList;
+
+	/** Per viewer entity representation of all the active requests */
+	TArray<FViewerRequest> PerViewerRequests;
+
+	/** Multithread access detector to detect threading issues with any list of requests */
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(RequestsAccessDetector);
+
+	/** Hierarchical 2D hash grid of registered entities representing LookAt targets.*/
+	UE::Mass::LookAt::FTargetHashGrid2D TargetGrid;
+
+	/** Multithread access detector to detect threading issues with the hash grid */
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(TargetGridAccessDetector);
+};
+
+template<>
+struct TMassExternalSubsystemTraits<UMassLookAtSubsystem>
+{
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false, // hash grid not safe
+	};
+};

@@ -170,6 +170,18 @@ public:
 	}
 	bool IsFlushing() const { return bIsFlushing; }
 
+	/**
+	 * Removes any pending command instances
+	 * This could be required for CommandBuffers that are queued to
+	 * flush their commands on the game thread but the EntityManager is no longer available.
+	 * In such scenario we need to cancel commands to avoid an ensure for unprocessed commands
+	 * when the buffer gets destroyed.
+	 */
+	void CancelCommands()
+	{
+		CleanUp();
+	}
+
 private:
 	friend FMassEntityManager;
 

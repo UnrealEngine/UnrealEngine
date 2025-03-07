@@ -5,6 +5,7 @@
 #include "MassEntityHandle.h"
 #include "MassEntityTypes.h"
 #include "MassCommonTypes.h"
+#include "MassLookAtTypes.h"
 #include "ZoneGraphTypes.h"
 #include "Containers/StaticArray.h"
 #include "MassLookAtFragments.generated.h"
@@ -130,6 +131,43 @@ struct MASSAIBEHAVIOR_API FMassLookAtTargetTag : public FMassTag
 	GENERATED_BODY()
 };
 
+/**
+ * Struct that holds all parameters of a look at request
+ */
+USTRUCT()
+struct MASSAIBEHAVIOR_API FMassLookAtRequestFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	FMassLookAtRequestFragment() = default;
+	FMassLookAtRequestFragment(const FMassEntityHandle ViewerEntity, const FMassEntityHandle TargetEntity)
+		: ViewerEntity(ViewerEntity)
+		, TargetEntity(TargetEntity)
+	{
+	}
+
+	UPROPERTY(Transient)
+	FMassEntityHandle ViewerEntity;
+
+	UPROPERTY(Transient)
+	FMassEntityHandle TargetEntity;
+};
+
+/** Cell location for LookAt targets */
+USTRUCT()
+struct MASSAIBEHAVIOR_API FMassLookAtTargetGridCellLocationFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation CellLocation;
+};
+
+/** Tag to tell if the entity is in the LookAt target grid */
+USTRUCT()
+struct MASSAIBEHAVIOR_API FMassInLookAtTargetGridTag : public FMassTag
+{
+	GENERATED_BODY()
+};
 
 USTRUCT()
 struct MASSAIBEHAVIOR_API FMassLookAtTrajectoryPoint

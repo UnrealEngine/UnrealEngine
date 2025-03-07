@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MassObserverProcessor.h"
 #include "MassProcessor.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassSignalProcessorBase.h"
@@ -9,6 +10,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassLookAtProcessors.generated.h"
 
+class UMassLookAtSubsystem;
 class UMassNavigationSubsystem;
 class UZoneGraphSubsystem;
 struct FMassLookAtFragment;
@@ -33,7 +35,13 @@ protected:
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	/** Selects a nearby target if possible or use a random fixed direction */
-	void FindNewGazeTarget(const UMassNavigationSubsystem& MassNavSystem, const FMassEntityManager& EntityManager, const double CurrentTime, const FTransform& Transform, FMassLookAtFragment& LookAt) const;
+	void FindNewGazeTarget(const UMassNavigationSubsystem& MassNavSystem
+		, const UMassLookAtSubsystem& LookAtSystem
+		, const FMassEntityManager& EntityManager
+		, const double CurrentTime
+		, const FTransform& Transform
+		, FMassEntityHandle Entity
+		, FMassLookAtFragment& LookAt) const;
 
 	/** Updates look direction based on look at trajectory. */
 	void UpdateLookAtTrajectory(const FTransform& Transform, const FMassZoneGraphLaneLocationFragment& ZoneGraphLocation,
@@ -70,4 +78,72 @@ protected:
 	float AngleThresholdInDegrees = 0.f;
 
 	FMassEntityQuery EntityQuery_Conditional;
+};
+
+/**
+ * Processor to maintain a list of LookAt targets in a spatial query structure in the subsystem
+ */
+UCLASS()
+class MASSAIBEHAVIOR_API UMassLookAtTargetGridProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+	UMassLookAtTargetGridProcessor();
+
+protected:
+
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	FMassEntityQuery AddToGridQuery;
+	FMassEntityQuery UpdateGridQuery;
+	FMassEntityQuery RemoveFromGridQuery;
+};
+
+/** Deinitializer processor to remove targets from the hash grid */
+UCLASS()
+class MASSAIBEHAVIOR_API UMassLookAtTargetRemoverProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+	UMassLookAtTargetRemoverProcessor();
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	FMassEntityQuery Query;
+};
+
+/** Initializer processing new LookAt requests */
+UCLASS()
+class MASSAIBEHAVIOR_API UMassLookAtRequestInitializer : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+	UMassLookAtRequestInitializer();
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+private:
+	FMassEntityQuery Query;
+};
+
+
+/** Deinitializer processing deleted LookAt requests */
+UCLASS()
+class MASSAIBEHAVIOR_API UMassLookAtRequestDeinitializer : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+	UMassLookAtRequestDeinitializer();
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+private:
+	FMassEntityQuery Query;
 };

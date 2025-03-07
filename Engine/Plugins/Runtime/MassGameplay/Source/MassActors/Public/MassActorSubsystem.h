@@ -146,6 +146,13 @@ public:
 	 */
 	void DisconnectActor(const TObjectKey<const AActor> Actor, const FMassEntityHandle Handle);
 
+	/** @return The number of actors with their associated entity registered in the manager */
+	int32 DebugGetRegisteredActorCount() const
+	{
+		UE_MT_SCOPED_READ_ACCESS(ActorHandleMapDetector);
+		return ActorHandleMap.Num();
+	}
+
 protected:
 
 	TMap<TObjectKey<const AActor>, FMassEntityHandle> ActorHandleMap;
@@ -184,6 +191,9 @@ public:
 	 *  (as opposed to straight up RemoveHandleForActor call). If the Handle doesn't match Actor no action is taken.
 	 */
 	inline void DisconnectActor(const TObjectKey<const AActor> Actor, const FMassEntityHandle Handle);
+
+	/** @return The number of actors with their associated entity registered in the subsystem */
+	inline int32 DebugGetRegisteredActorCount() const;
 
 protected:
 	// USubsystem BEGIN
@@ -230,6 +240,10 @@ AActor* UMassActorSubsystem::GetActorFromHandle(const FMassEntityHandle Handle,
 
 void UMassActorSubsystem::DisconnectActor(const TObjectKey<const AActor> Actor, const FMassEntityHandle Handle) 
 { 
-	return ActorManager->DisconnectActor(Actor, Handle); 
+	return ActorManager->DisconnectActor(Actor, Handle);
 }
 
+int32 UMassActorSubsystem::DebugGetRegisteredActorCount() const
+{
+	return ActorManager->DebugGetRegisteredActorCount();
+}
