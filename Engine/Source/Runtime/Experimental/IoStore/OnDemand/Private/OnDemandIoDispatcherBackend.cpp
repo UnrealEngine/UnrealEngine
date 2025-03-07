@@ -1471,7 +1471,7 @@ void FOnDemandIoBackend::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAn
 
 	Stats.ReportGeneralAnalytics(OutAnalyticsArray);
 
-	if (DefaultHostGroup.IsConnected())
+	if (BackendStatus.IsHttpEnabled())
 	{
 		Stats.ReportEndPointAnalytics(OutAnalyticsArray);
 	}
