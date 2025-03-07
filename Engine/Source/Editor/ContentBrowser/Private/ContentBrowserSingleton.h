@@ -125,6 +125,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsAssetViewDoneFiltering() override;
 	virtual void SetSearchText(const FText& NewText) override;
 	virtual void ToggleFolderFavorite(const TArray<FString>& FolderPaths) override;
+	virtual void SetFilterLayout(EFilterBarLayout InFilterBarLayout) override;
+	virtual TSharedPtr<SWidget> GetActiveFilterContainer() override;
+	virtual EFilterBarLayout GetFilterLayout() override;
 	virtual void DockContentBrowserDrawer() override;
 	virtual void RegisterContentSourceFactory(const FName& InContentSourceName, const FContentSourceFactory& InContentSourceFactory) override;
 	virtual void UnregisterContentSourceFactory(const FName& InContentSourceName) override;

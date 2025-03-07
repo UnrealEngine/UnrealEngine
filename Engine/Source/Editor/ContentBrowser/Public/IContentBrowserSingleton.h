@@ -20,6 +20,7 @@
 #include "AssetThumbnail.h"
 #include "ContentBrowserItemPath.h"
 #include "Misc/NamePermissionList.h"
+#include "Filters/SBasicFilterBar.h"
 
 class FViewport;
 class IPlugin;
@@ -825,6 +826,15 @@ public:
 
 	/** Toggle the Favorite status of the given folder list */
 	virtual void ToggleFolderFavorite(const TArray<FString>& FolderPaths) = 0;
+
+	/** Sets the Content Browser filter layout to either vertical or horizontal */
+	virtual void SetFilterLayout(EFilterBarLayout InFilterBarLayout) = 0;
+
+	/** Gets the current Content Browser filter layout */
+	virtual EFilterBarLayout GetFilterLayout() = 0;
+
+	/** Gets a pointer to the active filter container widget (Horizontal or Vertical), nullptr if neither is active */
+	virtual TSharedPtr<SWidget> GetActiveFilterContainer() = 0;
 
 	/** Docks the current content browser drawer as a tabbed content browser in a layout */
 	virtual void DockContentBrowserDrawer() = 0;

@@ -177,6 +177,9 @@ public:
 	/** Toggle whether the filters are being applied to paths recursively */
 	void ToggleFilterPathsRecursively();
 
+	/** Returns a pointer to the active filter container widget (Horizontal or Vertical), nullptr if neither is active */
+	TSharedPtr<SWidget> GetActiveFilterContainer() const;
+
 protected:
 	
 	/** Handler for when the add filter button was clicked */

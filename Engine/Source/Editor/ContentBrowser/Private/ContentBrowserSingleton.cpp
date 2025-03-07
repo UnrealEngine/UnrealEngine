@@ -1467,6 +1467,51 @@ void FContentBrowserSingleton::ToggleFolderFavorite(const TArray<FString>& Folde
 	}
 }
 
+void FContentBrowserSingleton::SetFilterLayout(const EFilterBarLayout InFilterBarLayout)
+{
+	if (!HasPrimaryContentBrowser())
+	{
+		ChooseNewPrimaryBrowser();
+	}
+
+	if (PrimaryContentBrowser.IsValid())
+	{
+		PrimaryContentBrowser.Pin()->SetFilterLayout(InFilterBarLayout);
+	}
+}
+
+EFilterBarLayout FContentBrowserSingleton::GetFilterLayout()
+{
+	EFilterBarLayout FilterBarLayout = EFilterBarLayout::Vertical;
+
+	if (!HasPrimaryContentBrowser())
+	{
+		ChooseNewPrimaryBrowser();
+	}
+
+	if (PrimaryContentBrowser.IsValid())
+	{
+		FilterBarLayout = PrimaryContentBrowser.Pin()->GetFilterLayout();
+	}
+
+	return FilterBarLayout;
+}
+
+TSharedPtr<SWidget> FContentBrowserSingleton::GetActiveFilterContainer()
+{
+	if (!HasPrimaryContentBrowser())
+	{
+		ChooseNewPrimaryBrowser();
+	}
+
+	if (PrimaryContentBrowser.IsValid())
+	{
+		return PrimaryContentBrowser.Pin()->GetActiveFilterContainer();
+	}
+
+	return nullptr;
+}
+
 void FContentBrowserSingleton::RegisterContentSourceFactory(const FName& InContentSourceName, const FContentSourceFactory& InContentSourceFactory)
 {
 	ContentSourceFactories.Emplace(InContentSourceName, InContentSourceFactory);

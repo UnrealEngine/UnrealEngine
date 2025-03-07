@@ -518,6 +518,44 @@ void SContentBrowser::ToggleFolderFavorite(const TArray<FString>& FolderPaths)
 	SaveAndShowNewFolderFavorites(FolderPathsAdded);
 }
 
+void SContentBrowser::SetFilterLayout(const EFilterBarLayout InFilterBarLayout) const
+{
+	if (const TSharedPtr<SFilterList>& FilterBar = LegacyContentSourceWidgets->FilterListPtr; FilterBar && LegacyContentSourceWidgets->AssetViewPtr)
+	{
+		FilterBar->SetFilterLayout(InFilterBarLayout);
+		LegacyContentSourceWidgets->AssetViewPtr->SetFilterBar(FilterBar);
+	}
+	else
+	{
+		UE_LOG(LogContentBrowser, Warning, TEXT("SetFilterLayout failed: %s is invalid. FilterListPtr: %s, AssetViewPtr: %s"),
+		       TEXT("SContentBrowser::SetFilterLayout"),
+		       LegacyContentSourceWidgets->FilterListPtr.IsValid() ? TEXT("Valid") : TEXT("Invalid"),
+		       LegacyContentSourceWidgets->AssetViewPtr.IsValid() ? TEXT("Valid") : TEXT("Invalid"));
+	}
+}
+
+EFilterBarLayout SContentBrowser::GetFilterLayout() const
+{
+	if (const TSharedPtr<SFilterList>& FilterBar = LegacyContentSourceWidgets->FilterListPtr)
+	{
+		return FilterBar->GetFilterLayout();
+	}
+
+	UE_LOG(LogContentBrowser, Warning, TEXT("GetFilterLayout: FilterListPtr is invalid, returning default layout."));
+	return EFilterBarLayout::Vertical;
+}
+
+TSharedPtr<SWidget> SContentBrowser::GetActiveFilterContainer() const
+{
+	if (const TSharedPtr<SFilterList>& FilterBar = LegacyContentSourceWidgets->FilterListPtr)
+	{
+		return FilterBar->GetActiveFilterContainer();
+	}
+
+	UE_LOG(LogContentBrowser, Warning, TEXT("GetFilterLayout: FilterListPtr is invalid, returning nullptr."));
+	return nullptr;
+}
+
 void SContentBrowser::SaveAndShowNewFolderFavorites(const TArray<FString>& FolderPaths)
 {
 	// If the legacy content source isn't active - the settings will get updated when it is made active

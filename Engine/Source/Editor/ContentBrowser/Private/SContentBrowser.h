@@ -271,6 +271,15 @@ public:
 	/** Toggles the favorite status of an array of folders*/
 	void ToggleFolderFavorite(const TArray<FString>& FolderPaths);
 
+	/** Sets the Content Browser filter layout to either vertical or horizontal */
+	void SetFilterLayout(EFilterBarLayout InFilterBarLayout) const;
+
+	/** Gets the current Content Browser filter layout */
+	EFilterBarLayout GetFilterLayout() const;
+
+	/** Gets a pointer to the active filter container widget (Horizontal or Vertical), nullptr if neither is active */
+	TSharedPtr<SWidget> GetActiveFilterContainer() const;
+
 private:
 	class FCollectionSource;
 

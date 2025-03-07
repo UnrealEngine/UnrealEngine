@@ -648,6 +648,21 @@ void SFilterList::ToggleFilterPathsRecursively()
 	SetFilterPathsRecursively(!bFilterPathsRecursively);
 }
 
+TSharedPtr<SWidget> SFilterList::GetActiveFilterContainer() const
+{
+	if (HorizontalFilterBox.IsValid() && HorizontalFilterBox->GetChildren()->Num() > 0)
+	{
+		return HorizontalFilterBox;
+	}
+	if (VerticalFilterBox.IsValid() && VerticalFilterBox->GetChildren()->Num() > 0)
+	{
+		return VerticalFilterBox;
+	}
+
+	// If neither has children, return nullptr.
+	return nullptr;
+}
+
 void SFilterList::OnDeleteCustomTextFilter(const TSharedPtr<ICustomTextFilter<FAssetFilterType>> InFilter)
 {
 	SAssetFilterBar<FAssetFilterType>::OnDeleteCustomTextFilter(InFilter);
