@@ -3033,6 +3033,9 @@ namespace uba
 		auto span = std::span(files, fileCount);
 		m_workManager.ParallelFor(fileCount - 1, span, [&](const WorkContext&, auto& it)
 			{
+				KernelStatsScope ks(process.m_kernelStats);
+				StorageStatsScope ss(process.m_storageStats);
+				SessionStatsScope sessionStatsScope(process.m_sessionStats);
 				if (!writeFile(**it))
 					success = false;
 			}, TCV("WriteFilesToDisk"));

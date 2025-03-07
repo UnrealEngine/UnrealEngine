@@ -352,6 +352,9 @@ namespace uba
 			u8* uncompressedData = slot;
 			u8* compressBuffer = slot + BufferSlotHalfSize;
 
+			auto& memoryCompressTime = KernelStats::GetCurrent().memoryCompress;
+
+			TimerScope cts(stats.compressWrite);
 			while (left)
 			{
 				u64 uncompressedBlockSize = Min(left, maxUncompressedBlock);
@@ -375,10 +378,11 @@ namespace uba
 				u8* destBuf = compressBuffer;
 				OO_SINTa compressedBlockSize;
 				{
-					TimerScope cts(stats.compressWrite);
+					TimerScope kts(memoryCompressTime);
 					compressedBlockSize = OodleLZ_Compress((OodleLZ_Compressor)m_casCompressor, uncompressedData, (OO_SINTa)uncompressedBlockSize, destBuf + 8, (OodleLZ_CompressionLevel)m_casCompressionLevel, NULL, NULL, NULL, scratchMem, scratchSize);
 					if (compressedBlockSize == OODLELZ_FAILED)
 						return m_logger.Error(TC("Failed to compress %llu bytes for %s"), uncompressedBlockSize, from);
+					memoryCompressTime.bytes += compressedBlockSize;
 				}
 
 				*(u32*)destBuf =  u32(compressedBlockSize);
@@ -461,9 +465,14 @@ namespace uba
 			rec->events[i].Create(true);
 
 		StorageStats& stats = Stats();
+		TimerScope cts(stats.compressWrite);
 
-		auto work = [this, rec, &stats](const WorkContext&)
+		auto& kernelStats = KernelStats::GetCurrent();
+
+		auto work = [this, rec, &stats, &kernelStats](const WorkContext&)
 		{
+			KernelStatsScope kss(kernelStats);
+
 			u8* slot = m_bufferSlots.Pop();
 			auto _ = MakeGuard([&](){ m_bufferSlots.Push(slot); });
 			u8* compressSlotBuffer = slot + BufferSlotHalfSize;
@@ -483,7 +492,7 @@ namespace uba
 				{
 					void* scratchMem = slot;
 					u64 scratchSize = BufferSlotHalfSize;
-					TimerScope cts(stats.compressWrite);
+					TimerScope kts(kernelStats.memoryCompress);
 					compressedBlockSize = OodleLZ_Compress((OodleLZ_Compressor)m_casCompressor, uncompressedDataSlot, uncompressedBlockSize, compressSlotBuffer + 8, (OodleLZ_CompressionLevel)m_casCompressionLevel, NULL, NULL, NULL, scratchMem, scratchSize);
 					if (compressedBlockSize == OODLELZ_FAILED)
 					{
@@ -491,6 +500,7 @@ namespace uba
 						rec->error = true;
 						return;
 					}
+					kernelStats.memoryCompress.bytes += compressedBlockSize;
 				}
 				*(u32*)compressSlotBuffer =  u32(compressedBlockSize);
 				*(u32*)(compressSlotBuffer+4) =  u32(uncompressedBlockSize);

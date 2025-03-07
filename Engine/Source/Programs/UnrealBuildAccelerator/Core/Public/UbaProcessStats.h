@@ -133,6 +133,7 @@ namespace uba
 			UBA_KERNEL_STAT(ExtendedTimer, closeHandle, 0) \
 			UBA_KERNEL_STAT(ExtendedTimer, traverseDir, 27) \
 			UBA_KERNEL_STAT(ExtendedTimer, virtualAlloc, 30) \
+			UBA_KERNEL_STAT(TimeAndBytes, memoryCompress, 41) \
 
 		#define UBA_KERNEL_STAT(type, var, ver) type var;
 		UBA_KERNEL_STATS
