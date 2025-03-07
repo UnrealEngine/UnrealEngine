@@ -13,6 +13,8 @@ namespace UE::Insights::MemoryProfiler
 {
 
 class FMemTagBudget;
+class FMemTagBudgetGrouping;
+class FMemTagBudgetMode;
 class FMemTagNode;
 class FMemoryGraphTrack;
 class FMemorySharedState;
@@ -183,7 +185,14 @@ public:
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	TSharedPtr<FMemTagBudget> GetBudget() const { return CurrentBudget; }
+	void GetBudgetGrouping(const FMemTagBudgetGrouping*& OutGrouping, const FMemTagBudgetGrouping*& OutGroupingOverride) const;
+
 protected:
+	const TCHAR* GetTagSetFilterBudgetCachedName() const;
+	const TCHAR* GetSelectedBudgetPlatformCachedName() const;
+	const FMemTagBudgetMode* GetSelectedBudgetMode() const;
+
 	virtual void InternalCreateGroupings() override;
 
 	virtual void ExtendMenu(TSharedRef<FExtender> Extender) override;
@@ -303,7 +312,9 @@ private:
 	void InitBudgetOptions();
 	void OnBudgetChanged();
 	void ApplyBudgetToNodes();
+	void UpdateBudgetGroupsRec(const FMemTagBudgetGrouping* BudgetGrouping, const FMemTagBudgetGrouping* BudgetGroupingOverride, const FBaseTreeNodePtr& GroupPtr);
 	void ResetBudgetForAllNodes();
+	void ResetBudgetGroupsRec(const FBaseTreeNodePtr& GroupPtr);
 	void UpdateHighThreshold(const FMemTagNode& MemTagNode, FMemorySharedState& SharedState);
 	void UpdateHighThreshold(const FMemTagNode& MemTagNode, FMemoryGraphTrack& GraphTrack);
 

@@ -12,13 +12,70 @@
 namespace UE::Insights::MemoryProfiler
 {
 
+const FString FMemTagBudget::STR_Name(TEXT("name"));
+const FString FMemTagBudget::STR_Id(TEXT("id"));
+const FString FMemTagBudget::STR_Budget(TEXT("budget"));
+const FString FMemTagBudget::STR_Set(TEXT("set"));
+const FString FMemTagBudget::STR_Tag(TEXT("tag"));
+const FString FMemTagBudget::STR_TagMemMax(TEXT("mem-max"));
+const FString FMemTagBudget::STR_Tracker(TEXT("tracker"));
+const FString FMemTagBudget::STR_Platform(TEXT("platform"));
+const FString FMemTagBudget::STR_Grouping(TEXT("grouping"));
+const FString FMemTagBudget::STR_Group(TEXT("group"));
+const FString FMemTagBudget::STR_Include(TEXT("include"));
+const FString FMemTagBudget::STR_Exclude(TEXT("exclude"));
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// FMemTagBudgetTagSet
+// FMemTagBudgetGrouping
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FMemTagBudgetTagSet::Reset()
+void FMemTagBudgetGrouping::Reset()
 {
-	Values.Reset();
+	for (FMemTagBudgetGroup* Group : Groups)
+	{
+		delete Group;
+	}
+	Groups.Reset();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FMemTagBudgetGrouping::EnumerateGroups(TFunctionRef<void(const TCHAR* InCachedGroupName, const FMemTagBudgetGroup& InGroup)> Callback) const
+{
+	for (const FMemTagBudgetGroup* Group : Groups)
+	{
+		Callback(Group->GetName(), *Group);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FMemTagBudgetGroup* FMemTagBudgetGrouping::FindGroup(const TCHAR* InCachedGroupName) const
+{
+	for (const FMemTagBudgetGroup* Group : Groups)
+	{
+		if (Group->GetName() == InCachedGroupName)
+		{
+			return Group;
+		}
+	}
+	return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FMemTagBudgetGroup& FMemTagBudgetGrouping::GetOrAddGroup(const TCHAR* InCachedGroupName)
+{
+	for (FMemTagBudgetGroup* Group : Groups)
+	{
+		if (Group->GetName() == InCachedGroupName)
+		{
+			return *Group;
+		}
+	}
+	FMemTagBudgetGroup* NewGroup = new FMemTagBudgetGroup(InCachedGroupName);
+	Groups.Add(NewGroup);
+	return *NewGroup;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -26,6 +83,77 @@ void FMemTagBudgetTagSet::Reset()
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FMemTagBudgetTracker::Reset()
+{
+	Values.Reset();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FMemTagBudgetTagSet
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FMemTagBudgetTagSet::Reset()
+{
+	for (auto& KV : Trackers)
+	{
+		delete KV.Value;
+	}
+	Trackers.Reset();
+
+	if (Grouping)
+	{
+		delete Grouping;
+		Grouping = nullptr;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FMemTagBudgetTagSet::EnumerateTrackers(TFunctionRef<void(const TCHAR* InCachedTrackerName, const FMemTagBudgetTracker& InTracker)> Callback) const
+{
+	for (const auto& KV : Trackers)
+	{
+		Callback((const TCHAR*)KV.Key, *KV.Value);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FMemTagBudgetTracker* FMemTagBudgetTagSet::FindTracker(const TCHAR* InCachedTrackerName) const
+{
+	FMemTagBudgetTracker* const* Found = Trackers.Find(InCachedTrackerName);
+	return Found ? *Found : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FMemTagBudgetTracker& FMemTagBudgetTagSet::GetOrAddTracker(const TCHAR* InCachedTrackerName)
+{
+	FMemTagBudgetTracker** Found = Trackers.Find(InCachedTrackerName);
+	if (Found)
+	{
+		return **Found;
+	}
+	FMemTagBudgetTracker* Tracker = new FMemTagBudgetTracker(InCachedTrackerName, this);
+	Trackers.Add(InCachedTrackerName, Tracker);
+	return *Tracker;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FMemTagBudgetGrouping& FMemTagBudgetTagSet::GetOrCreateGrouping()
+{
+	if (!Grouping)
+	{
+		Grouping = new FMemTagBudgetGrouping();
+	}
+	return *Grouping;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FMemTagBudgetPlatform
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FMemTagBudgetPlatform::Reset()
 {
 	for (auto& KV : TagSets)
 	{
@@ -36,7 +164,7 @@ void FMemTagBudgetTracker::Reset()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FMemTagBudgetTracker::EnumerateTagSets(TFunctionRef<void(const TCHAR* InCachedTagSetName, const FMemTagBudgetTagSet& InTagSet)> Callback) const
+void FMemTagBudgetPlatform::EnumerateTagSets(TFunctionRef<void(const TCHAR* InCachedTagSetName, const FMemTagBudgetTagSet& InTagSet)> Callback) const
 {
 	for (const auto& KV : TagSets)
 	{
@@ -46,15 +174,15 @@ void FMemTagBudgetTracker::EnumerateTagSets(TFunctionRef<void(const TCHAR* InCac
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const FMemTagBudgetTagSet* FMemTagBudgetTracker::FindTagSet(const TCHAR* InCachedTagSetName) const
+const FMemTagBudgetTagSet* FMemTagBudgetPlatform::FindTagSet(const TCHAR* InCachedTagSetName) const
 {
-	FMemTagBudgetTagSet*const* Found = TagSets.Find(InCachedTagSetName);
+	FMemTagBudgetTagSet* const* Found = TagSets.Find(InCachedTagSetName);
 	return Found ? *Found : nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FMemTagBudgetTagSet& FMemTagBudgetTracker::GetOrAddTagSet(const TCHAR* InCachedTagSetName)
+FMemTagBudgetTagSet& FMemTagBudgetPlatform::GetOrAddTagSet(const TCHAR* InCachedTagSetName)
 {
 	FMemTagBudgetTagSet** Found = TagSets.Find(InCachedTagSetName);
 	if (Found)
@@ -64,59 +192,6 @@ FMemTagBudgetTagSet& FMemTagBudgetTracker::GetOrAddTagSet(const TCHAR* InCachedT
 	FMemTagBudgetTagSet* TagSet = new FMemTagBudgetTagSet(InCachedTagSetName);
 	TagSets.Add(InCachedTagSetName, TagSet);
 	return *TagSet;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// FMemTagBudgetPlatform
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FMemTagBudgetPlatform::Reset()
-{
-	for (auto& KV : Trackers)
-	{
-		delete KV.Value;
-	}
-	Trackers.Reset();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FMemTagBudgetPlatform::EnumerateTrackers(TFunctionRef<void(const TCHAR* InCachedTrackerName, const FMemTagBudgetTracker& InTracker)> Callback) const
-{
-	for (const auto& KV : Trackers)
-	{
-		Callback((const TCHAR*)KV.Key, *KV.Value);
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-const FMemTagBudgetTracker* FMemTagBudgetPlatform::FindTracker(const TCHAR* InCachedTrackerName) const
-{
-	FMemTagBudgetTracker*const* Found = Trackers.Find(InCachedTrackerName);
-	return Found ? *Found : nullptr;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FMemTagBudgetTracker& FMemTagBudgetPlatform::GetOrAddTracker(const TCHAR* InCachedTrackerName)
-{
-	FMemTagBudgetTracker** Found = Trackers.Find(InCachedTrackerName);
-	if (Found)
-	{
-		return **Found;
-	}
-	FMemTagBudgetTracker* Tracker = new FMemTagBudgetTracker(InCachedTrackerName);
-	Trackers.Add(InCachedTrackerName, Tracker);
-	return *Tracker;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-const FMemTagBudgetTagSet* FMemTagBudgetPlatform::FindTagSet(const TCHAR* InCachedTrackerName, const TCHAR* InCachedTagSetName) const
-{
-	const FMemTagBudgetTracker* Tracker = FindTracker(InCachedTrackerName);
-	return Tracker ? Tracker->FindTagSet(InCachedTagSetName) : nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -263,165 +338,326 @@ bool FMemTagBudget::LoadFromFile(const FString& InFilePath)
 
 bool FMemTagBudget::ReLoadFromFile()
 {
-	const TCHAR* DefaultCachedPlatformName = StoreString(FString(TEXT("Default")));
+	DefaultCachedPlatformName = StoreString(FString(TEXT("Default")));
 
-	const TCHAR* DefaultCachedTrackerName = StoreString(FString(TEXT("Default")));
-	const TCHAR* PlatformCachedTrackerName = StoreString(FString(TEXT("Platform")));
+	DefaultCachedTrackerName = StoreString(FString(TEXT("Default")));
+	PlatformCachedTrackerName = StoreString(FString(TEXT("Platform")));
 
-	const TCHAR* SystemCachedTagSetName = StoreString(FString(TEXT("Systems")));
-	const TCHAR* AssetCachedTagSetName = StoreString(FString(TEXT("Assets")));
-	const TCHAR* AssetClassCachedTagSetName = StoreString(FString(TEXT("AssetClasses")));
-
-	static const FString STR_Budget(TEXT("budget"));
-	static const FString STR_Platform(TEXT("platform"));
-	static const FString STR_Set(TEXT("set"));
-	static const FString STR_Tracker(TEXT("tracker"));
-	static const FString STR_Name(TEXT("name"));
-	//static const FString STR_NameRegEx(TEXT("name_regex"));
-	static const FString STR_Tag(TEXT("tag"));
-	//static const FString STR_Tag(TEXT("group"));
-	static const FString STR_TagMemMax(TEXT("mem-max"));
+	SystemCachedTagSetName = StoreString(FString(TEXT("Systems")));
+	AssetCachedTagSetName = StoreString(FString(TEXT("Assets")));
+	AssetClassCachedTagSetName = StoreString(FString(TEXT("AssetClasses")));
 
 	FXmlFile XmlFile;
 	if (!XmlFile.LoadFile(FilePath, EConstructMethod::ConstructFromFile))
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Could not load memory budget file: \"%s\""), *FilePath);
+		UE_LOG(LogMemoryProfiler, Warning, TEXT("Could not load memory budget file \"%s\"."), *FilePath);
 		return false;
 	}
 
 	FXmlNode* RootNode = XmlFile.GetRootNode();
 	if (RootNode == nullptr)
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("Could not parse memory budget file as an XML file, make sure it has only one root node"));
+		UE_LOG(LogMemoryProfiler, Warning, TEXT("Could not parse memory budget file as an XML file; make sure it has only one root node."));
 		return false;
 	}
 
-	const TArray<FXmlNode*>& BudgetNodes = RootNode->GetChildrenNodes();
-	for (FXmlNode* BudgetNode : BudgetNodes)
+	const TArray<FXmlNode*>& ChildNodes = RootNode->GetChildrenNodes();
+	for (FXmlNode* ChildNode : ChildNodes)
 	{
-		if (BudgetNode->GetTag() == STR_Budget)
+		if (ChildNode->GetTag() == STR_Budget)
 		{
-			FString ModeName = BudgetNode->GetAttribute(STR_Name);
-			FMemTagBudgetMode& BudgetMode = GetOrAddMode(ModeName);
-			BudgetMode.GetDefaultPlatform().SetName(DefaultCachedPlatformName);
-
-			auto ProcessTagNode = [&](FXmlNode* TagNode, FMemTagBudgetPlatform& BudgetPlatform)
-				{
-					FString TagName = TagNode->GetAttribute(STR_Name);
-					const TCHAR* CachedTagName = StoreString(TagName);
-					if (CachedTagName == nullptr)
-					{
-						UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring budget value for tag \"%s\" (invalid name)."), *TagName);
-						return;
-					}
-
-					//////////////////////////////////////////////////
-
-					const TCHAR* CachedTrackerName = DefaultCachedTrackerName;
-					FString TrackerName = TagNode->GetAttribute(STR_Tracker);
-					if (!TrackerName.IsEmpty())
-					{
-						if (!FCString::Stricmp(*TrackerName, TEXT("Platform")))
-						{
-							CachedTrackerName = PlatformCachedTrackerName;
-						}
-						else if (!FCString::Stricmp(*TrackerName, TEXT("Default")))
-						{
-							CachedTrackerName = DefaultCachedTrackerName;
-						}
-						else
-						{
-							UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown tracker \"%s\"."), *TrackerName);
-						}
-						CachedTrackerName = StoreString(TrackerName);
-					}
-					FMemTagBudgetTracker& BudgetTracker = BudgetPlatform.GetOrAddTracker(CachedTrackerName);
-
-					//////////////////////////////////////////////////
-
-					const TCHAR* CachedTagSetName = SystemCachedTagSetName;
-					FString TagSetName = TagNode->GetAttribute(STR_Set);
-					if (!TagSetName.IsEmpty())
-					{
-						if (!FCString::Stricmp(*TagSetName, TEXT("Asset")) ||
-							!FCString::Stricmp(*TagSetName, TEXT("Assets")))
-						{
-							CachedTagSetName = AssetCachedTagSetName;
-						}
-						else
-						if (!FCString::Stricmp(*TagSetName, TEXT("AssetClass")) ||
-							!FCString::Stricmp(*TagSetName, TEXT("AssetClasses")))
-						{
-							CachedTagSetName = AssetClassCachedTagSetName;
-						}
-						else
-						if (!FCString::Stricmp(*TagSetName, TEXT("System")) ||
-							!FCString::Stricmp(*TagSetName, TEXT("Systems")))
-						{
-							CachedTagSetName = SystemCachedTagSetName;
-						}
-						else
-						{
-							UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown tag set \"%s\"."), *TagSetName);
-						}
-					}
-					FMemTagBudgetTagSet& BudgetTagSet = BudgetTracker.GetOrAddTagSet(CachedTagSetName);
-
-					//////////////////////////////////////////////////
-
-					if (BudgetTagSet.FindValue(CachedTagName) != nullptr)
-					{
-						UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring budget value for tag \"%s\" (defined multiple times)."), *TagName);
-						return;
-					}
-
-					FString Value = TagNode->GetAttribute(STR_TagMemMax);
-
-					PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
-					TValueOrError<FNumericUnit<double>, FText> Result = FNumericUnit<double>::TryParseExpression(*Value, EUnit::Bytes, 0);
-					if (Result.IsValid())
-					{
-						auto MemoryValueInBytes = Result.GetValue().ConvertTo(EUnit::Bytes);
-						if (MemoryValueInBytes.IsSet())
-						{
-							BudgetTagSet.AddValue(CachedTagName, (int64)MemoryValueInBytes->Value);
-						}
-					}
-					else
-					{
-						UE_LOG(LogMemoryProfiler, Warning, TEXT("%s"), *(Result.GetError().ToString()));
-					}
-					PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
-				};
-
-			const TArray<FXmlNode*>& BudgetChildNodes = BudgetNode->GetChildrenNodes();
-			for (FXmlNode* BudgetChildNode : BudgetChildNodes)
-			{
-				if (BudgetChildNode->GetTag() == STR_Platform)
-				{
-					FString PlatformName = BudgetChildNode->GetAttribute(STR_Name);
-					const TCHAR* CachedPlatformName = StoreString(PlatformName);
-
-					FMemTagBudgetPlatform& BudgetPlatform = BudgetMode.GetOrAddPlatformOverride(CachedPlatformName);
-					const TArray<FXmlNode*>& PlatformChildNodes = BudgetChildNode->GetChildrenNodes();
-					for (FXmlNode* PlatformChildNode : PlatformChildNodes)
-					{
-						if (PlatformChildNode->GetTag() == STR_Tag)
-						{
-							ProcessTagNode(PlatformChildNode, BudgetPlatform);
-						}
-					}
-				}
-				else if (BudgetChildNode->GetTag() == STR_Tag)
-				{
-					ProcessTagNode(BudgetChildNode, BudgetMode.GetDefaultPlatform());
-				}
-			}
+			ProcessBudgetNode(ChildNode);
+		}
+		else
+		{
+			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s>."), *ChildNode->GetTag());
 		}
 	}
 
 	return true;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FMemTagBudget::ProcessBudgetNode(FXmlNode* BudgetNode)
+{
+	FString ModeName = BudgetNode->GetAttribute(STR_Name);
+	FMemTagBudgetMode& BudgetMode = GetOrAddMode(ModeName);
+
+	BudgetMode.GetDefaultPlatform().SetName(DefaultCachedPlatformName);
+
+	const TArray<FXmlNode*>& ChildNodes = BudgetNode->GetChildrenNodes();
+	for (FXmlNode* ChildNode : ChildNodes)
+	{
+		if (ChildNode->GetTag() == STR_Set)
+		{
+			ProcessTagSetNode(ChildNode, BudgetMode.GetDefaultPlatform());
+		}
+		else if (ChildNode->GetTag() == STR_Platform)
+		{
+			ProcessPlatformNode(ChildNode, BudgetMode);
+		}
+		else
+		{
+			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s> in <%s>."), *ChildNode->GetTag(), *STR_Budget);
+		}
+	}
+
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FMemTagBudget::ProcessPlatformNode(FXmlNode* PlatformNode, FMemTagBudgetMode& BudgetMode)
+{
+	FString PlatformName = PlatformNode->GetAttribute(STR_Name);
+	const TCHAR* CachedPlatformName = StoreString(PlatformName);
+
+	FMemTagBudgetPlatform& BudgetPlatform = BudgetMode.GetOrAddPlatformOverride(CachedPlatformName);
+
+	const TArray<FXmlNode*>& ChildNodes = PlatformNode->GetChildrenNodes();
+	for (FXmlNode* ChildNode : ChildNodes)
+	{
+		if (ChildNode->GetTag() == STR_Set)
+		{
+			ProcessTagSetNode(ChildNode, BudgetPlatform);
+		}
+		else
+		{
+			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s> in <%s>."), *ChildNode->GetTag(), *STR_Platform);
+		}
+	}
+
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FMemTagBudget::ProcessTagSetNode(FXmlNode* TagSetNode, FMemTagBudgetPlatform& BudgetPlatform)
+{
+	FString TagSetName = TagSetNode->GetAttribute(STR_Name);
+	const TCHAR* CachedTagSetName = nullptr;
+	if (!TagSetName.IsEmpty())
+	{
+		if (!FCString::Stricmp(*TagSetName, TEXT("Asset")) ||
+			!FCString::Stricmp(*TagSetName, TEXT("Assets")))
+		{
+			CachedTagSetName = AssetCachedTagSetName;
+		}
+		else
+		if (!FCString::Stricmp(*TagSetName, TEXT("AssetClass")) ||
+			!FCString::Stricmp(*TagSetName, TEXT("AssetClasses")))
+		{
+			CachedTagSetName = AssetClassCachedTagSetName;
+		}
+		else
+		if (!FCString::Stricmp(*TagSetName, TEXT("System")) ||
+			!FCString::Stricmp(*TagSetName, TEXT("Systems")))
+		{
+			CachedTagSetName = SystemCachedTagSetName;
+		}
+#if 0
+		else
+		{
+			CachedTagSetName = StoreString(TagSetName);
+			UE_LOG(LogMemoryProfiler, Warning, TEXT("Unknown tag set \"%s\"."), *TagSetName);
+		}
+#endif
+	}
+	if (!CachedTagSetName)
+	{
+		UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown tag set \"%s\"."), *TagSetName);
+		return false;
+	}
+
+	FMemTagBudgetTagSet& BudgetTagSet = BudgetPlatform.GetOrAddTagSet(CachedTagSetName);
+
+	const TArray<FXmlNode*>& ChildNodes = TagSetNode->GetChildrenNodes();
+	for (FXmlNode* ChildNode : ChildNodes)
+	{
+		if (ChildNode->GetTag() == STR_Tracker)
+		{
+			ProcessTrackerNode(ChildNode, BudgetTagSet);
+		}
+		else if (ChildNode->GetTag() == STR_Grouping)
+		{
+			ProcessGroupingNode(ChildNode, BudgetTagSet);
+		}
+		else
+		{
+			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s> in <%s>."), *ChildNode->GetTag(), *STR_Set);
+		}
+	}
+
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FMemTagBudget::ProcessTrackerNode(FXmlNode* TrackerNode, FMemTagBudgetTagSet& BudgetTagSet)
+{
+	FString TrackerName = TrackerNode->GetAttribute(STR_Name);
+	const TCHAR* CachedTrackerName = nullptr;
+	if (!TrackerName.IsEmpty())
+	{
+		if (!FCString::Stricmp(*TrackerName, DefaultCachedTrackerName))
+		{
+			CachedTrackerName = DefaultCachedTrackerName;
+		}
+		else if (!FCString::Stricmp(*TrackerName, PlatformCachedTrackerName))
+		{
+			CachedTrackerName = PlatformCachedTrackerName;
+		}
+#if 0
+		else
+		{
+			CachedTrackerName = StoreString(TrackerName);
+			UE_LOG(LogMemoryProfiler, Warning, TEXT("Unknown tracker \"%s\" in tag set \"%s\"."), *TrackerName, BudgetTagSet.GetName());
+		}
+#endif
+	}
+	if (!CachedTrackerName)
+	{
+		UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown tracker \"%s\" in tag set \"%s\"."), *TrackerName, BudgetTagSet.GetName());
+		return false;
+	}
+
+	FMemTagBudgetTracker& BudgetTracker = BudgetTagSet.GetOrAddTracker(CachedTrackerName);
+
+	const TArray<FXmlNode*>& ChildNodes = TrackerNode->GetChildrenNodes();
+	for (FXmlNode* ChildNode : ChildNodes)
+	{
+		if (ChildNode->GetTag() == STR_Tag)
+		{
+			ProcessTagNode(ChildNode, BudgetTracker);
+		}
+		else
+		{
+			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s> in <%s>."), *ChildNode->GetTag(), *STR_Tracker);
+		}
+	}
+
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FMemTagBudget::ProcessTagNode(FXmlNode* TagNode, FMemTagBudgetTracker& BudgetTracker)
+{
+	FString TagName = TagNode->GetAttribute(STR_Name);
+	if (TagName.IsEmpty())
+	{
+		UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring budget value for empty tag."));
+		return false;
+	}
+	const TCHAR* CachedTagName = StoreString(TagName);
+	check(CachedTagName != nullptr);
+
+	//////////////////////////////////////////////////
+	// Value
+
+	if (BudgetTracker.FindValue(CachedTagName) != nullptr)
+	{
+		UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring budget value for tag \"%s\" (defined multiple times)."), *TagName);
+		return false;
+	}
+
+	int64 Value;
+	if (!ReadMemValue(TagNode, STR_TagMemMax, Value))
+	{
+		UE_LOG(LogMemoryProfiler, Warning, TEXT("Cannot parse value for tag \"%s\"."), *TagName);
+		return false;
+	}
+
+	BudgetTracker.AddValue(CachedTagName, Value);
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FMemTagBudget::ProcessGroupingNode(FXmlNode* TrackerNode, FMemTagBudgetTagSet& BudgetTagSet)
+{
+	const TArray<FXmlNode*>& ChildNodes = TrackerNode->GetChildrenNodes();
+	for (FXmlNode* ChildNode : ChildNodes)
+	{
+		if (ChildNode->GetTag() == STR_Group)
+		{
+			ProcessGroupNode(ChildNode, BudgetTagSet);
+		}
+		else
+		{
+			UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unknown XML child node <%s> in <%s>."), *ChildNode->GetTag(), *STR_Grouping);
+		}
+	}
+
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FMemTagBudget::ProcessGroupNode(FXmlNode* GroupNode, FMemTagBudgetTagSet& BudgetTagSet)
+{
+	FString GroupName = GroupNode->GetAttribute(STR_Name);
+	if (GroupName.IsEmpty())
+	{
+		UE_LOG(LogMemoryProfiler, Warning, TEXT("Ignoring unnamed group."));
+		return false;
+	}
+	const TCHAR* CachedGroupName = StoreString(GroupName);
+	check(CachedGroupName != nullptr);
+
+	FString Include = GroupNode->GetAttribute(STR_Include);
+	FString Exclude = GroupNode->GetAttribute(STR_Exclude);
+
+	int64 Value;
+	if (!ReadMemValue(GroupNode, STR_TagMemMax, Value))
+	{
+		UE_LOG(LogMemoryProfiler, Warning, TEXT("Cannot parse value for group \"%s\"."), *GroupName);
+		return false;
+	}
+
+	FMemTagBudgetGrouping& Grouping = BudgetTagSet.GetOrCreateGrouping();
+	FMemTagBudgetGroup& Group = Grouping.GetOrAddGroup(CachedGroupName);
+
+	if (!Include.IsEmpty())
+	{
+		Group.SetInclude(Include);
+	}
+
+	if (!Exclude.IsEmpty())
+	{
+		Group.SetExclude(Exclude);
+	}
+
+	Group.SetMemMax(Value);
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
+bool FMemTagBudget::ReadMemValue(FXmlNode* TagNode, const FString& Attribute, int64& OutValue)
+{
+	FString Value = TagNode->GetAttribute(Attribute);
+
+	TValueOrError<FNumericUnit<double>, FText> Result = FNumericUnit<double>::TryParseExpression(*Value, EUnit::Bytes, 0);
+	if (!Result.IsValid())
+	{
+		UE_LOG(LogMemoryProfiler, Warning, TEXT("Failed to parse value. %s"), *(Result.GetError().ToString()));
+		return false;
+	}
+
+	TOptional<FNumericUnit<double>> MemoryValueInBytes = Result.GetValue().ConvertTo(EUnit::Bytes);
+	if (!MemoryValueInBytes.IsSet())
+	{
+		UE_LOG(LogMemoryProfiler, Warning, TEXT("Failed to parse value."));
+		return false;
+	}
+
+	OutValue = (int64)MemoryValueInBytes.GetValue().Value;
+	return true;
+}
+PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

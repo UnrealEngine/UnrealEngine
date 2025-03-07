@@ -28,6 +28,7 @@
 #include "Insights/MemoryProfiler/ViewModels/MemoryTag.h"
 #include "Insights/MemoryProfiler/ViewModels/MemoryTracker.h"
 #include "Insights/MemoryProfiler/ViewModels/MemTagBudget.h"
+#include "Insights/MemoryProfiler/ViewModels/MemTagBudgetGrouping.h"
 #include "Insights/MemoryProfiler/ViewModels/MemTagNode.h"
 #include "Insights/MemoryProfiler/ViewModels/MemTagTableViewPresets.h"
 #include "Insights/MemoryProfiler/Widgets/SMemoryProfilerWindow.h"
@@ -788,6 +789,8 @@ void SMemTagTreeView::InternalCreateGroupings()
 	STableTreeView::InternalCreateGroupings();
 
 	int32 Index = 1; // after the Flat ("All") grouping
+
+	AvailableGroupings.Insert(MakeShared<FMemTagBudgetNodeGrouping>(SharedThis(this)), Index++);
 
 #if 0
 	// Creates one group for each tag type.
@@ -2159,6 +2162,83 @@ FText SMemTagTreeView::BudgetPlatform_GetTooltipText() const
 // Budget
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+const TCHAR* SMemTagTreeView::GetTagSetFilterBudgetCachedName() const
+{
+	if (!CurrentBudget.IsValid())
+	{
+		return nullptr;
+	}
+
+	switch (TagSetFilter)
+	{
+		case 0:  return CurrentBudget->FindString(TEXTVIEW("Systems"));
+		case 1:  return CurrentBudget->FindString(TEXTVIEW("Assets"));
+		case 2:  return CurrentBudget->FindString(TEXTVIEW("AssetClasses"));
+		default: return nullptr;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const TCHAR* SMemTagTreeView::GetSelectedBudgetPlatformCachedName() const
+{
+	return CurrentBudget.IsValid() && SelectedBudgetPlatform.IsValid() ?
+		CurrentBudget->FindString(SelectedBudgetPlatform->Name) : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FMemTagBudgetMode* SMemTagTreeView::GetSelectedBudgetMode() const
+{
+	return CurrentBudget.IsValid() && SelectedBudgetMode.IsValid() ?
+		CurrentBudget->FindMode(SelectedBudgetMode->Name) : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::GetBudgetGrouping(const FMemTagBudgetGrouping*& OutGrouping, const FMemTagBudgetGrouping*& OutGroupingOverride) const
+{
+	OutGrouping = nullptr;
+	OutGroupingOverride = nullptr;
+
+	const FMemTagBudgetMode* BudgetMode = GetSelectedBudgetMode();
+	if (!BudgetMode)
+	{
+		return;
+	}
+
+	const TCHAR* CachedTagSetName = GetTagSetFilterBudgetCachedName();
+	if (!CachedTagSetName)
+	{
+		return;
+	}
+
+	const FMemTagBudgetPlatform& DefaultPlatform = BudgetMode->GetDefaultPlatform();
+	const FMemTagBudgetTagSet* TagSet = DefaultPlatform.FindTagSet(CachedTagSetName);
+	if (!TagSet)
+	{
+		return;
+	}
+
+	OutGrouping = TagSet->GetGrouping();
+
+	const TCHAR* CachedPlatformName = GetSelectedBudgetPlatformCachedName();
+	if (CachedPlatformName)
+	{
+		const FMemTagBudgetPlatform* PlatformOverride = BudgetMode->FindPlatformOverride(CachedPlatformName);
+		if (PlatformOverride)
+		{
+			const FMemTagBudgetTagSet* TagSetOverride = PlatformOverride->FindTagSet(CachedTagSetName);
+			if (TagSetOverride)
+			{
+				OutGroupingOverride = TagSetOverride->GetGrouping();
+			}
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SMemTagTreeView::InitBudgetOptions()
 {
 	CurrentBudget.Reset();
@@ -2350,61 +2430,52 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 		return;
 	}
 
-	const FMemTagBudgetMode* FoundBudgetMode = SelectedBudgetMode.IsValid() ? CurrentBudget->FindMode(SelectedBudgetMode->Name) : nullptr;
-	if (!FoundBudgetMode)
+	const FMemTagBudgetMode* BudgetMode = GetSelectedBudgetMode();
+	if (!BudgetMode)
 	{
 		ResetBudgetForAllNodes();
 		return;
 	}
-	const FMemTagBudgetMode& BudgetMode = *FoundBudgetMode;
 
-	const TCHAR* CachedTagSetNames[3];
-	CachedTagSetNames[0] = CurrentBudget->FindString(TEXTVIEW("Systems"));
-	CachedTagSetNames[1] = CurrentBudget->FindString(TEXTVIEW("Assets"));
-	CachedTagSetNames[2] = CurrentBudget->FindString(TEXTVIEW("AssetClasses"));
+	const TCHAR* CachedTagSetName = GetTagSetFilterBudgetCachedName();
+	const FMemTagBudgetPlatform& DefaultPlatform = BudgetMode->GetDefaultPlatform();
+	const FMemTagBudgetTagSet* TagSet = DefaultPlatform.FindTagSet(CachedTagSetName);
+	if (!TagSet)
+	{
+		ResetBudgetForAllNodes();
+		return;
+	}
+
+	const FMemTagBudgetGrouping* BudgetGrouping = TagSet->GetGrouping();
+	const FMemTagBudgetGrouping* BudgetGroupingOverride = nullptr;
 
 	const TCHAR* CachedDefaultTrackerName = CurrentBudget->FindString(TEXTVIEW("Default"));
 	const TCHAR* CachedPlatformTrackerName = CurrentBudget->FindString(TEXTVIEW("Platform"));
 
-	const FMemTagBudgetPlatform& DefaultPlatform = BudgetMode.GetDefaultPlatform();
+	const FMemTagBudgetTracker* DefaultTracker = TagSet->FindTracker(CachedDefaultTrackerName);
+	const FMemTagBudgetTracker* PlatformTracker = TagSet->FindTracker(CachedPlatformTrackerName);
 
-	const FMemTagBudgetTagSet* DefaultTagSet[3];
-	const FMemTagBudgetTagSet* PlatformTagSet[3];
-	const FMemTagBudgetTagSet* DefaultTagSetOverride[3];
-	const FMemTagBudgetTagSet* PlatformTagSetOverride[3];
-
-	bool bHasAnyBudget = false;
-
-	for (int32 TagSetIndex = 0; TagSetIndex < 3; ++TagSetIndex)
+	const FMemTagBudgetTracker* DefaultTrackerOverride = nullptr;
+	const FMemTagBudgetTracker* PlatformTrackerOverride = nullptr;
+	const TCHAR* CachedPlatformName = GetSelectedBudgetPlatformCachedName();
+	if (CachedPlatformName)
 	{
-		const TCHAR* CachedTagSetName = CachedTagSetNames[TagSetIndex];
-
-		DefaultTagSet[TagSetIndex] = DefaultPlatform.FindTagSet(CachedDefaultTrackerName, CachedTagSetName);
-		PlatformTagSet[TagSetIndex] = DefaultPlatform.FindTagSet(CachedPlatformTrackerName, CachedTagSetName);
-
-		DefaultTagSetOverride[TagSetIndex] = nullptr;
-		PlatformTagSetOverride[TagSetIndex] = nullptr;
-		if (SelectedBudgetPlatform.IsValid())
+		const FMemTagBudgetPlatform* PlatformOverride = BudgetMode->FindPlatformOverride(CachedPlatformName);
+		if (PlatformOverride)
 		{
-			const TCHAR* CachedPlatformName = CurrentBudget->FindString(SelectedBudgetPlatform->Name);
-			const FMemTagBudgetPlatform* PlatformOverride = BudgetMode.FindPlatformOverride(CachedPlatformName);
-			if (PlatformOverride)
+			const FMemTagBudgetTagSet* TagSetOverride = PlatformOverride->FindTagSet(CachedTagSetName);
+			if (TagSetOverride)
 			{
-				DefaultTagSetOverride[TagSetIndex] = PlatformOverride->FindTagSet(CachedDefaultTrackerName, CachedTagSetName);
-				PlatformTagSetOverride[TagSetIndex] = PlatformOverride->FindTagSet(CachedPlatformTrackerName, CachedTagSetName);
+				BudgetGroupingOverride = TagSetOverride->GetGrouping();
+				DefaultTrackerOverride = TagSetOverride->FindTracker(CachedDefaultTrackerName);
+				PlatformTrackerOverride = TagSetOverride->FindTracker(CachedPlatformTrackerName);
 			}
 		}
-
-		bHasAnyBudget = bHasAnyBudget || (DefaultTagSet[TagSetIndex] != nullptr);
-		bHasAnyBudget = bHasAnyBudget || (PlatformTagSet[TagSetIndex] != nullptr);
-		bHasAnyBudget = bHasAnyBudget || (DefaultTagSetOverride[TagSetIndex] != nullptr);
-		bHasAnyBudget = bHasAnyBudget || (PlatformTagSetOverride[TagSetIndex] != nullptr);
 	}
 
-	if (!bHasAnyBudget)
+	if (BudgetGrouping)
 	{
-		ResetBudgetForAllNodes();
-		return;
+		UpdateBudgetGroupsRec(BudgetGrouping, BudgetGroupingOverride, Root);
 	}
 
 	for (const FTableTreeNodePtr& NodePtr : TableRowNodes)
@@ -2433,10 +2504,10 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 
 		bool bIsDefaultTracker = MemoryTag->GetTrackerId() == SharedState.GetDefaultTrackerId();
 
-		const FMemTagBudgetTagSet* BudgetTagSetOverride = bIsDefaultTracker ? DefaultTagSetOverride[TagSetIndex] : PlatformTagSetOverride[TagSetIndex];
-		if (BudgetTagSetOverride)
+		const FMemTagBudgetTracker* BudgetTrackerOverride = bIsDefaultTracker ? DefaultTrackerOverride : PlatformTrackerOverride;
+		if (BudgetTrackerOverride)
 		{
-			const int64* ValuePtr = BudgetTagSetOverride->FindValue(CachedTagName);
+			const int64* ValuePtr = BudgetTrackerOverride->FindValue(CachedTagName);
 			if (ValuePtr)
 			{
 				MemTagNode.SetSizeBudget(*ValuePtr);
@@ -2445,10 +2516,10 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 			}
 		}
 
-		const FMemTagBudgetTagSet* BudgetTagSet = bIsDefaultTracker ? DefaultTagSet[TagSetIndex] : PlatformTagSet[TagSetIndex];
-		if (BudgetTagSet)
+		const FMemTagBudgetTracker* BudgetTracker = bIsDefaultTracker ? DefaultTracker : PlatformTracker;
+		if (BudgetTracker)
 		{
-			const int64* ValuePtr = BudgetTagSet->FindValue(CachedTagName);
+			const int64* ValuePtr = BudgetTracker->FindValue(CachedTagName);
 			if (ValuePtr)
 			{
 				MemTagNode.SetSizeBudget(*ValuePtr);
@@ -2471,6 +2542,36 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SMemTagTreeView::UpdateBudgetGroupsRec(const FMemTagBudgetGrouping* BudgetGrouping, const FMemTagBudgetGrouping* BudgetGroupingOverride, const FBaseTreeNodePtr& GroupPtr)
+{
+	for (const FBaseTreeNodePtr& NodePtr : GroupPtr->GetChildren())
+	{
+		if (NodePtr->Is<FMemTagBudgetGroupNode>())
+		{
+			FMemTagBudgetGroupNode& GroupNode = NodePtr->As<FMemTagBudgetGroupNode>();
+			const FMemTagBudgetGroup* BudgetGroup = nullptr;
+			if (BudgetGroupingOverride)
+			{
+				BudgetGroup = BudgetGroupingOverride->FindGroup(GroupNode.GetBudgetGroupName());
+			}
+			if (!BudgetGroup)
+			{
+				BudgetGroup = BudgetGrouping->FindGroup(GroupNode.GetBudgetGroupName());
+			}
+			if (BudgetGroup)
+			{
+				GroupNode.SetSizeBudget(BudgetGroup->GetMemMax());
+			}
+		}
+		else if (NodePtr->IsGroup())
+		{
+			UpdateBudgetGroupsRec(BudgetGrouping, BudgetGroupingOverride, NodePtr);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SMemTagTreeView::ResetBudgetForAllNodes()
 {
 	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
@@ -2480,15 +2581,39 @@ void SMemTagTreeView::ResetBudgetForAllNodes()
 	}
 	FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
 
+	ResetBudgetGroupsRec(Root);
+
 	for (const FTableTreeNodePtr& NodePtr : TableRowNodes)
 	{
-		if (!NodePtr->Is<FMemTagNode>())
+		if (NodePtr->Is<FMemTagNode>())
 		{
-			continue;
+			FMemTagNode& MemTagNode = NodePtr->As<FMemTagNode>();
+			MemTagNode.ResetSizeBudget();
+			UpdateHighThreshold(MemTagNode, SharedState);
 		}
-		FMemTagNode& MemTagNode = NodePtr->As<FMemTagNode>();
-		MemTagNode.ResetSizeBudget();
-		UpdateHighThreshold(MemTagNode, SharedState);
+		else if (NodePtr->Is<FMemTagBudgetGroupNode>())
+		{
+			FMemTagBudgetGroupNode& GroupNode = NodePtr->As<FMemTagBudgetGroupNode>();
+			GroupNode.ResetSizeBudget();
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::ResetBudgetGroupsRec(const FBaseTreeNodePtr& GroupPtr)
+{
+	for (const FBaseTreeNodePtr& NodePtr : GroupPtr->GetChildren())
+	{
+		if (NodePtr->Is<FMemTagBudgetGroupNode>())
+		{
+			FMemTagBudgetGroupNode& GroupNode = NodePtr->As<FMemTagBudgetGroupNode>();
+			GroupNode.ResetSizeBudget();
+		}
+		else if (NodePtr->IsGroup())
+		{
+			ResetBudgetGroupsRec(NodePtr);
+		}
 	}
 }
 

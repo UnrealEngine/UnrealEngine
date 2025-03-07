@@ -12,27 +12,89 @@
 #include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
 
+class FXmlNode;
+
 namespace UE::Insights::MemoryProfiler
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FMemTagBudgetTagSet
+class FMemTagBudgetGroup
 {
 public:
-	FMemTagBudgetTagSet(const TCHAR* InCachedTagSetName)
-	: CachedTagSetName(InCachedTagSetName)
+	FMemTagBudgetGroup(const TCHAR* InCachedGroupName)
+		: CachedGroupName(InCachedGroupName)
 	{
 	}
-	~FMemTagBudgetTagSet()
+
+	~FMemTagBudgetGroup()
+	{
+	}
+
+	const TCHAR* GetName() const { return CachedGroupName; }
+	void SetName(const TCHAR* InCachedGroupName) { CachedGroupName = InCachedGroupName; }
+
+	const FString& GetInclude() const { return Include; }
+	void SetInclude(const FString& InInclude) { Include = InInclude; }
+
+	const FString& GetExclude() const { return Exclude; }
+	void SetExclude(const FString& InExclude) { Exclude = InExclude; }
+
+	int64 GetMemMax() const { return MemMax; }
+	void SetMemMax(int64 InMemMax) { MemMax = InMemMax; }
+
+private:
+	const TCHAR* CachedGroupName = nullptr;
+	FString Include;
+	FString Exclude;
+	int64 MemMax = 0;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FMemTagBudgetGrouping
+{
+public:
+	FMemTagBudgetGrouping()
+	{
+	}
+	~FMemTagBudgetGrouping()
 	{
 		Reset();
 	}
 
 	void Reset();
 
-	const TCHAR* GetName() const { return CachedTagSetName; }
-	void SetName(const TCHAR* InCachedTagSetName) { CachedTagSetName = InCachedTagSetName; }
+	int32 GetNumGroups() const { return Groups.Num(); }
+	void EnumerateGroups(TFunctionRef<void(const TCHAR* InCachedGroupName, const FMemTagBudgetGroup& InGroup)> Callback) const;
+	const FMemTagBudgetGroup* FindGroup(const TCHAR* InCachedGroupName) const;
+	FMemTagBudgetGroup& GetOrAddGroup(const TCHAR* InCachedGroupName);
+
+private:
+	TArray<FMemTagBudgetGroup*> Groups;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FMemTagBudgetTagSet;
+
+class FMemTagBudgetTracker
+{
+public:
+	FMemTagBudgetTracker(const TCHAR* InCachedTrackerName, FMemTagBudgetTagSet* InParentTagSet)
+		: CachedTrackerName(InCachedTrackerName)
+		, ParentTagSet(InParentTagSet)
+	{
+	}
+	~FMemTagBudgetTracker()
+	{
+		Reset();
+	}
+
+	void Reset();
+
+	const TCHAR* GetName() const { return CachedTrackerName; }
+	FMemTagBudgetTagSet* GetParentTagSet() const { return ParentTagSet; }
 
 	const int64* FindValue(const TCHAR* InCachedTagName) const
 	{
@@ -45,36 +107,41 @@ public:
 	}
 
 private:
-	const TCHAR* CachedTagSetName = nullptr;
+	const TCHAR* CachedTrackerName = nullptr;
+	FMemTagBudgetTagSet* ParentTagSet = nullptr;
 	TMap<const void*, int64> Values;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FMemTagBudgetTracker
+class FMemTagBudgetTagSet
 {
 public:
-	FMemTagBudgetTracker(const TCHAR* InCachedTrackerName)
-	: CachedTrackerName(InCachedTrackerName)
+	FMemTagBudgetTagSet(const TCHAR* InCachedTagSetName)
+		: CachedTagSetName(InCachedTagSetName)
 	{
 	}
-	~FMemTagBudgetTracker()
+	~FMemTagBudgetTagSet()
 	{
 		Reset();
 	}
 
 	void Reset();
 
-	const TCHAR* GetName() const { return CachedTrackerName; }
-	void SetName(const TCHAR* InCachedTrackerName) { CachedTrackerName = InCachedTrackerName; }
+	const TCHAR* GetName() const { return CachedTagSetName; }
+	void SetName(const TCHAR* InCachedTagSetName) { CachedTagSetName = InCachedTagSetName; }
 
-	void EnumerateTagSets(TFunctionRef<void(const TCHAR* InCachedTagSetName, const FMemTagBudgetTagSet& InTagSet)> Callback) const;
-	const FMemTagBudgetTagSet* FindTagSet(const TCHAR* InCachedTagSetName) const;
-	FMemTagBudgetTagSet& GetOrAddTagSet(const TCHAR* InCachedTagSetName);
+	void EnumerateTrackers(TFunctionRef<void(const TCHAR* InCachedTrackerName, const FMemTagBudgetTracker& InTracker)> Callback) const;
+	const FMemTagBudgetTracker* FindTracker(const TCHAR* InCachedTrackerName) const;
+	FMemTagBudgetTracker& GetOrAddTracker(const TCHAR* InCachedTrackerName);
+
+	const FMemTagBudgetGrouping* GetGrouping() const { return Grouping; }
+	FMemTagBudgetGrouping& GetOrCreateGrouping();
 
 private:
-	const TCHAR* CachedTrackerName = nullptr;
-	TMap<const void*, FMemTagBudgetTagSet*> TagSets;
+	const TCHAR* CachedTagSetName = nullptr;
+	TMap<const void*, FMemTagBudgetTracker*> Trackers;
+	FMemTagBudgetGrouping* Grouping = nullptr;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -97,15 +164,13 @@ public:
 	const TCHAR* GetName() const { return CachedPlatformName; }
 	void SetName(const TCHAR* InCachedPlatformName) { CachedPlatformName = InCachedPlatformName; }
 
-	void EnumerateTrackers(TFunctionRef<void(const TCHAR* InCachedTrackerName, const FMemTagBudgetTracker& InTracker)> Callback) const;
-	const FMemTagBudgetTracker* FindTracker(const TCHAR* InCachedTrackerName) const;
-	FMemTagBudgetTracker& GetOrAddTracker(const TCHAR* InCachedTrackerName);
-
-	const FMemTagBudgetTagSet* FindTagSet(const TCHAR* InCachedTrackerName, const TCHAR* InCachedTagSetName) const;
+	void EnumerateTagSets(TFunctionRef<void(const TCHAR* InCachedTagSetName, const FMemTagBudgetTagSet& InTagSet)> Callback) const;
+	const FMemTagBudgetTagSet* FindTagSet(const TCHAR* InCachedTagSetName) const;
+	FMemTagBudgetTagSet& GetOrAddTagSet(const TCHAR* InCachedTagSetName);
 
 private:
 	const TCHAR* CachedPlatformName = nullptr;
-	TMap<const void*, FMemTagBudgetTracker*> Trackers;
+	TMap<const void*, FMemTagBudgetTagSet*> TagSets;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -176,10 +241,40 @@ public:
 	bool ReLoadFromFile();
 
 private:
+	bool ProcessBudgetNode(FXmlNode* BudgetNode);
+	bool ProcessPlatformNode(FXmlNode* PlatformNode, FMemTagBudgetMode& BudgetMode);
+	bool ProcessTagSetNode(FXmlNode* TagSetNode, FMemTagBudgetPlatform& BudgetPlatform);
+	bool ProcessTrackerNode(FXmlNode* TrackerNode, FMemTagBudgetTagSet& BudgetTagSet);
+	bool ProcessTagNode(FXmlNode* TagNode, FMemTagBudgetTracker& BudgetTracker);
+	bool ProcessGroupingNode(FXmlNode* TrackerNode, FMemTagBudgetTagSet& BudgetTagSet);
+	bool ProcessGroupNode(FXmlNode* GroupNode, FMemTagBudgetTagSet& BudgetTagSet);
+	bool ReadMemValue(FXmlNode* TagNode, const FString& Attribute, int64& OutValue);
+
+private:
 	TraceServices::IStringStore* StringStore = nullptr;
 	FString Name;
 	FString FilePath;
 	TMap<const void*, FMemTagBudgetMode*> Modes;
+
+	const TCHAR* DefaultCachedPlatformName;
+	const TCHAR* DefaultCachedTrackerName;
+	const TCHAR* PlatformCachedTrackerName;
+	const TCHAR* SystemCachedTagSetName;
+	const TCHAR* AssetCachedTagSetName;
+	const TCHAR* AssetClassCachedTagSetName;
+
+	static const FString STR_Name;
+	static const FString STR_Id;
+	static const FString STR_Budget;
+	static const FString STR_Set;
+	static const FString STR_Tag;
+	static const FString STR_TagMemMax;
+	static const FString STR_Tracker;
+	static const FString STR_Platform;
+	static const FString STR_Grouping;
+	static const FString STR_Group;
+	static const FString STR_Include;
+	static const FString STR_Exclude;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

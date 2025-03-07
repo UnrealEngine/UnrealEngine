@@ -15,6 +15,7 @@
 #include "InsightsCore/Table/ViewModels/TableColumn.h"
 
 // TraceInsights
+#include "Insights/MemoryProfiler/ViewModels/MemTagBudgetGrouping.h"
 #include "Insights/MemoryProfiler/ViewModels/MemTagNode.h"
 #include "Insights/MemoryProfiler/ViewModels/MemTagNodeGroupingAndSorting.h"
 
@@ -114,11 +115,11 @@ void FMemTagTable::AddDefaultColumns()
 						{
 							if (Node.Is<FMemTagNode>())
 							{
-								TOptional<FTableCellValue> Value = Column.GetValue(Node);
-								if (Value.IsSet())
+								const FMemTagNode& MemTagNode = Node.As<FMemTagNode>();
+								if (MemTagNode.HasSizeBudget())
 								{
-									const FMemTagNode& MemTagNode = Node.As<FMemTagNode>();
-									if (MemTagNode.HasSizeBudget())
+									TOptional<FTableCellValue> Value = Column.GetValue(Node);
+									if (Value.IsSet())
 									{
 										int64 SizeValue = Value.GetValue().AsInt64();
 										if (SizeValue > MemTagNode.GetSizeBudget())
@@ -130,9 +131,28 @@ void FMemTagTable::AddDefaultColumns()
 											return FLinearColor(0.1f, 0.5f, 0.1f, 1.0f);
 										}
 									}
-									else
+								}
+								else
+								{
+									return FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
+								}
+							}
+							else if (Node.Is<FMemTagBudgetGroupNode>())
+							{
+								const FMemTagBudgetGroupNode& GroupNode = Node.As<FMemTagBudgetGroupNode>();
+								if (GroupNode.HasSizeBudget())
+								{
+									if (GroupNode.HasAggregatedValue(Column.GetId()))
 									{
-										return FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
+										int64 SizeValue = GroupNode.GetAggregatedValue(Column.GetId()).AsInt64();
+										if (SizeValue > GroupNode.GetSizeBudget())
+										{
+											return FLinearColor(1.0f, 0.3f, 0.3f, 1.0f);
+										}
+										else
+										{
+											return FLinearColor(0.1f, 0.5f, 0.1f, 1.0f);
+										}
 									}
 								}
 							}
@@ -646,6 +666,14 @@ void FMemTagTable::AddDefaultColumns()
 					if (MemTagNode.HasSizeBudget())
 					{
 						return FTableCellValue(MemTagNode.GetSizeBudget());
+					}
+				}
+				else if (Node.Is<FMemTagBudgetGroupNode>())
+				{
+					const FMemTagBudgetGroupNode& GroupNode = Node.As<FMemTagBudgetGroupNode>();
+					if (GroupNode.HasSizeBudget())
+					{
+						return FTableCellValue(GroupNode.GetSizeBudget());
 					}
 				}
 				return TOptional<FTableCellValue>();
