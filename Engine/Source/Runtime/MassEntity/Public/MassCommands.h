@@ -150,6 +150,13 @@ struct FMassBatchedEntityCommand : public FMassBatchedCommand
 		bHasWork = true;
 	}
 
+	void Add(TArray<FMassEntityHandle>&& Entities)
+	{
+		UE_MT_SCOPED_WRITE_ACCESS(EntitiesAccessDetector);
+		TargetEntities.Append(Forward<TArray<FMassEntityHandle>>(Entities));
+		bHasWork = true;
+	}
+
 protected:
 	virtual SIZE_T GetAllocatedSize() const
 	{
