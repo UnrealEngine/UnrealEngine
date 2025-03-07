@@ -81,7 +81,7 @@
 
 #define LOCTEXT_NAMESPACE "InterchangeUSDTranslator"
 
-static bool GInterchangeEnableUSDImport = false;
+static bool GInterchangeEnableUSDImport = true;
 static FAutoConsoleVariableRef CVarInterchangeEnableUSDImport(
 	TEXT("Interchange.FeatureFlags.Import.USD"),
 	GInterchangeEnableUSDImport,
