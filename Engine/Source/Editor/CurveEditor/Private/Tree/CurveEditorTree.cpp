@@ -557,29 +557,42 @@ void FCurveEditorTree::RemoveFromSelection(TArrayView<const FCurveEditorTreeItem
 	}
 }
 
- TArray<FCurveEditorTreeItemID> FCurveEditorTree::GetCachedExpandedItems() const
- {
-	 TArray<FCurveEditorTreeItemID> ExpandedItems;
-	 for (const TPair<FCurveEditorTreeItemID, FCurveEditorTreeItem>& Item : Items)
-	 {
-		 const TOptional<FString> PathName = Item.Value.GetUniquePathName();
-		 if (PathName.IsSet())
-		 {
-			 int32 Hash = GetTypeHash(PathName.GetValue());
-			 if (CachedExpandedItems.Contains(Hash))
-			 {
-				 ExpandedItems.Add(Item.Key);
-			 }
-		 }
-	 }
-	 return ExpandedItems;
- }
+TArray<FCurveEditorTreeItemID> FCurveEditorTree::GetCachedExpandedItems() const
+{
+	TArray<FCurveEditorTreeItemID> ExpandedItems;
+
+	const int32 NumCachedExpandedItems = CachedExpandedItems.Num();
+	if (NumCachedExpandedItems > 0)
+	{
+		ExpandedItems.Reserve(NumCachedExpandedItems);
+		for (const TPair<FCurveEditorTreeItemID, FCurveEditorTreeItem>& Item : Items)
+		{
+			const TOptional<FString>& PathName = Item.Value.GetUniquePathName();
+			if (PathName.IsSet())
+			{
+				int32 Hash = GetTypeHash(PathName.GetValue());
+				if (CachedExpandedItems.Contains(Hash))
+				{
+					ExpandedItems.Add(Item.Key);
+
+					// early exit
+					if (ExpandedItems.Num() == NumCachedExpandedItems)
+					{
+						return ExpandedItems;					
+					}
+				}
+			}
+		}
+	}
+	
+	return ExpandedItems;
+}
 
 void FCurveEditorTree::SetItemExpansion(FCurveEditorTreeItemID InTreeItemID, bool bInExpansion)
 {
 	if (FCurveEditorTreeItem* TreeItem = FindItem(InTreeItemID))
 	{
-		TOptional<FString> OptString = TreeItem->GetUniquePathName();
+		const TOptional<FString>& OptString = TreeItem->GetUniquePathName();
 		if (OptString.IsSet())
 		{
 			int32 Hash = GetTypeHash(OptString.GetValue());

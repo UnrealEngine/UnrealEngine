@@ -3890,6 +3890,16 @@ void FControlRigParameterTrackEditor::HandleControlSelected(UControlRig* Subject
 		return;
 	}
 
+	TUniquePtr<FSelectionEventSuppressor> SequencerSelectionGuard;
+	if (TSharedPtr<ISequencer> Sequencer = GetSequencer())
+	{
+		TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer->GetViewModel();
+		if (TSharedPtr<FSequencerSelection> SequencerSelection = SequencerViewModel ? SequencerViewModel->GetSelection() : nullptr)
+		{
+			SequencerSelectionGuard.Reset(new FSelectionEventSuppressor(SequencerSelection.Get()));
+		}
+	}
+	
 	if(ControlElement->CanDriveControls())
 	{
 		const TArray<FRigElementKey>& DrivenControls = ControlElement->Settings.DrivenControls;
@@ -3915,40 +3925,43 @@ void FControlRigParameterTrackEditor::HandleControlSelected(UControlRig* Subject
 	//if parent selected we select child here if it's a bool,integer or single float
 	TArray<FRigControl> Controls;
 
-	if(!bIsSelectingIndirectControl)
+	if (!bIsSelectingIndirectControl)
 	{
 		if (URigHierarchyController* Controller = Hierarchy->GetController())
-		{
+		{			
 			Hierarchy->ForEach<FRigControlElement>([Hierarchy, ControlElement, Controller, bSelected](FRigControlElement* OtherControlElement) -> bool
+			{
+				const FRigControlSettings& OtherSettings = OtherControlElement->Settings;
+				
+				const ERigControlType OtherControlType = OtherSettings.ControlType;
+				if (OtherControlType == ERigControlType::Bool ||
+					OtherControlType == ERigControlType::Float ||
+					OtherControlType == ERigControlType::ScaleFloat ||
+					OtherControlType == ERigControlType::Integer)
 				{
-					if (OtherControlElement->Settings.ControlType == ERigControlType::Bool ||
-						OtherControlElement->Settings.ControlType == ERigControlType::Float ||
-						OtherControlElement->Settings.ControlType == ERigControlType::ScaleFloat ||
-						OtherControlElement->Settings.ControlType == ERigControlType::Integer)
+					if(OtherControlElement->Settings.SupportsShape() || !Hierarchy->IsAnimatable(OtherControlElement))
 					{
-						if(OtherControlElement->Settings.SupportsShape() || !Hierarchy->IsAnimatable(OtherControlElement))
-						{
-							return true;
-						}
-						
-						for (const FRigElementParentConstraint& ParentConstraint : OtherControlElement->ParentConstraints)
-						{
-							if (ParentConstraint.ParentElement == ControlElement)
-							{
-								Controller->SelectElement(OtherControlElement->GetKey(), bSelected);
-								return true;
-							}
-						}
-					}
-
-					if(OtherControlElement->IsAnimationChannel() && OtherControlElement->Settings.Customization.AvailableSpaces.FindByKey(ControlElement->GetKey()))
-					{
-						Controller->SelectElement(OtherControlElement->GetKey(), bSelected);
 						return true;
 					}
+					
+					for (const FRigElementParentConstraint& ParentConstraint : OtherControlElement->ParentConstraints)
+					{
+						if (ParentConstraint.ParentElement == ControlElement)
+						{
+							Controller->SelectElement(OtherControlElement->GetKey(), bSelected);
+							return true;
+						}
+					}
+				}
 
+				if (OtherControlElement->IsAnimationChannel() && OtherSettings.Customization.AvailableSpaces.FindByKey(ControlElement->GetKey()))
+				{
+					Controller->SelectElement(OtherControlElement->GetKey(), bSelected);
 					return true;
-				});
+				}
+
+				return true;
+			});
 		}
 	}
 	
@@ -3976,8 +3989,6 @@ void FControlRigParameterTrackEditor::HandleControlSelected(UControlRig* Subject
 		const TSharedPtr<ISequencer> Sequencer = GetSequencer();
 		if (Track && Sequencer)
 		{
-			FSelectionEventSuppressor SuppressSelectionEvents = Sequencer->GetViewModel()->GetSelection()->SuppressEvents();
-
 			//Just select in section to key, if deselecting makes sure deselected everywhere
 			if (bSelected == true)
 			{

@@ -153,7 +153,7 @@ struct CURVEEDITOR_API FCurveEditorTreeItem
 	/**
 	*Get optional unique path name for the tree editor item
 	*/
-	TOptional<FString> GetUniquePathName() const { return UniquePathName; } 
+	const TOptional<FString>& GetUniquePathName() const { return UniquePathName; } 
 
 	/**
 	*Set optional unique path name for the tree editor item

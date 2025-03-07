@@ -178,6 +178,15 @@ private:
 	FRigTreeDisplaySettings HierarchyDisplaySettings;
 
 	static FRigElementKey InValidKey;
+
+	/** Unregisters any current pending selection active timer. */
+	void UnregisterPendingSelection();
+	
+	/** Updates the selected controls array and rebuilds the spaces list. */
+	void UpdateSelection(URigHierarchy* InHierarchy, const TArray<FRigElementKey>& InControls);
+
+	/** Controls selection currently pending. */
+	TWeakPtr<FActiveTimerHandle> PendingSelectionHandle;
 };
 
 class ISequencer;

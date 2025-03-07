@@ -234,6 +234,8 @@ void SRigSpacePickerWidget::Construct(const FArguments& InArgs)
 
 SRigSpacePickerWidget::~SRigSpacePickerWidget()
 {
+	UnregisterPendingSelection();
+	
 	GEditor->UnregisterForUndo(this);
 
 	if(HierarchyModifiedHandle.IsValid())
@@ -246,25 +248,52 @@ SRigSpacePickerWidget::~SRigSpacePickerWidget()
 	}
 }
 
-void SRigSpacePickerWidget::SetControls(
-	URigHierarchy* InHierarchy,
-	const TArray<FRigElementKey>& InControls)
+void SRigSpacePickerWidget::SetControls(URigHierarchy* InHierarchy, const TArray<FRigElementKey>& InControls)
 {
-	if(Hierarchy.IsValid())
+	UnregisterPendingSelection();
+	
+	PendingSelectionHandle = RegisterActiveTimer(0.f,
+		FWidgetActiveTimerDelegate::CreateLambda([this, WeakHierarchy = TWeakObjectPtr<URigHierarchy>(InHierarchy), InControls](double, float)
+		{
+			if(URigHierarchy* Hierarchy = WeakHierarchy.Get())
+			{
+				UpdateSelection(Hierarchy, InControls);
+			}
+			return EActiveTimerReturnType::Stop;
+		})
+	);
+}
+
+void SRigSpacePickerWidget::UnregisterPendingSelection()
+{
+	if (PendingSelectionHandle.IsValid())
+	{
+		if (TSharedPtr<FActiveTimerHandle> ActiveTimerHandle = PendingSelectionHandle.Pin())
+		{
+			UnRegisterActiveTimer(ActiveTimerHandle.ToSharedRef());
+		}
+		PendingSelectionHandle.Reset();
+	}
+}
+
+void SRigSpacePickerWidget::UpdateSelection(URigHierarchy* InHierarchy, const TArray<FRigElementKey>& InControls)
+{
+	if (Hierarchy.IsValid())
 	{
 		URigHierarchy* StrongHierarchy = Hierarchy.Get();
 		if (StrongHierarchy != InHierarchy)
 		{
-			if(HierarchyModifiedHandle.IsValid())
+			if (HierarchyModifiedHandle.IsValid())
 			{
 				StrongHierarchy->OnModified().Remove(HierarchyModifiedHandle);
 				HierarchyModifiedHandle.Reset();
 			}
 		}
 	}
-	
+		
 	Hierarchy = InHierarchy;
 	ControlKeys.SetNum(0);
+		
 	for (const FRigElementKey& Key : InControls)
 	{
 		if (const FRigControlElement* ControlElement = Hierarchy->FindChecked<FRigControlElement>(Key))
@@ -288,10 +317,12 @@ void SRigSpacePickerWidget::SetControls(
 		}
 		ControlKeys.Add(Key);
 	}
+			
 	if (Hierarchy.IsValid() && HierarchyModifiedHandle.IsValid() == false)
 	{
 		HierarchyModifiedHandle = InHierarchy->OnModified().AddSP(this, &SRigSpacePickerWidget::OnHierarchyModified);
 	}
+			
 	UpdateActiveSpaces();
 	RepopulateItemSpaces();
 }
