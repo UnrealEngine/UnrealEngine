@@ -125,7 +125,7 @@ namespace uba
 	}
 
 	SessionServer::SessionServer(const SessionServerCreateInfo& info, const u8* environment, u32 environmentSize)
-	:	Session(info, TC("UbaSessionServer"), false, &info.server)
+	:	Session(info, TC("UbaSessionServer"), false, info.server)
 	,	m_server(info.server)
 	,	m_maxRemoteProcessCount(~0u)
 	{

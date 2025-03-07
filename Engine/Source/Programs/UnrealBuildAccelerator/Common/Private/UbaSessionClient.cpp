@@ -37,7 +37,7 @@ namespace uba
 	};
 
 	SessionClient::SessionClient(const SessionClientCreateInfo& info)
-	: Session(info, TC("UbaSessionClient"), true, &info.client)
+	: Session(info, TC("UbaSessionClient"), true, info.client)
 	,	m_client(info.client)
 	,	m_name(info.name.data)
 	,	m_terminationTime(~0ull)

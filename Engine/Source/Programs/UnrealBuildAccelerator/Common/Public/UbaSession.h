@@ -101,7 +101,7 @@ namespace uba
 		u32 GetDirectoryTableSize();
 
 	protected:
-		Session(const SessionCreateInfo& info, const tchar* logPrefix, bool runningRemote, WorkManager* workManager = nullptr);
+		Session(const SessionCreateInfo& info, const tchar* logPrefix, bool runningRemote, WorkManager& workManager);
 		bool Create(const SessionCreateInfo& info);
 
 		void ValidateStartInfo(const ProcessStartInfo& startInfo);
@@ -201,8 +201,7 @@ namespace uba
 
 		Storage& m_storage;
 		MutableLogger m_logger;
-
-		WorkManager* m_workManager;
+		WorkManager& m_workManager;
 
 		StringBuffer<32> m_id;
 		StringBuffer<MaxPath> m_rootDir;
