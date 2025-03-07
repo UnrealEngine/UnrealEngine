@@ -3,7 +3,7 @@
 #include "UbaStorage.h"
 #include "UbaApplicationRules.h"
 #include "UbaBottleneck.h"
-#include "UbaCompressedObjFileHeader.h"
+#include "UbaCompressedFileHeader.h"
 #include "UbaConfig.h"
 #include "UbaFileAccessor.h"
 #include "UbaBinaryReaderWriter.h"
@@ -560,9 +560,9 @@ namespace uba
 			return m_logger.Error(TC("[WriteCasFileNoCheck] GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
 
 		bool readIsCompressed = false;
-		if (readFileSize >= sizeof(CompressedObjFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
+		if (readFileSize >= sizeof(CompressedFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
 		{
-			CompressedObjFileHeader header(CasKeyZero);
+			CompressedFileHeader header(CasKeyZero);
 			if (!ReadFile(m_logger, fileName, readHandle, &header, sizeof(header)))
 				return m_logger.Error(TC("Failed to read header of compressed file %s (%s)"), fileName, LastErrorToText().data);
 			if (header.IsValid())
@@ -1945,17 +1945,17 @@ namespace uba
 				u8* fileMem = scope.MapView(TC("StoreCasFile"), externalMapping.handle, externalMapping.offset, externalMapping.size, fileName);
 				if (!fileMem)
 					return false;
-				if (fileSize > sizeof(CompressedObjFileHeader) && ((CompressedObjFileHeader*)fileMem)->IsValid())
-					fileEntry.casKey = ((CompressedObjFileHeader*)fileMem)->casKey;
+				if (fileSize > sizeof(CompressedFileHeader) && ((CompressedFileHeader*)fileMem)->IsValid())
+					fileEntry.casKey = ((CompressedFileHeader*)fileMem)->casKey;
 				else
 					fileEntry.casKey = CalculateCasKey(fileMem, externalMapping.size, m_storeCompressed);
 			}
 			else
 			{
 				bool handled = false;
-				if (fileSize >= sizeof(CompressedObjFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
+				if (fileSize >= sizeof(CompressedFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
 				{
-					CompressedObjFileHeader header(CasKeyZero);
+					CompressedFileHeader header(CasKeyZero);
 					if (!ReadFile(m_logger, fileName, fileHandle, &header, sizeof(header)))
 						return m_logger.Error(TC("Failed to read header of compressed file %s (%s)"), fileName, LastErrorToText().data);
 					if (header.IsValid())
@@ -2083,9 +2083,9 @@ namespace uba
 		if (casKeyOverride == CasKeyZero)
 		{
 			bool handled = false;
-			if (fileSize >= sizeof(CompressedObjFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
+			if (fileSize >= sizeof(CompressedFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
 			{
-				CompressedObjFileHeader header(CasKeyZero);
+				CompressedFileHeader header(CasKeyZero);
 				if (!ReadFile(m_logger, fileName, fileHandle, &header, sizeof(header)))
 					return m_logger.Error(TC("Failed to read header of compressed file %s (%s)"), fileName, LastErrorToText().data);
 				if (header.IsValid())
@@ -2470,13 +2470,13 @@ namespace uba
 						if (!GetFileSizeEx(compressedFileSize, readHandle))
 							return m_logger.Error(TC("[CopyOrLink] Failed to get file size of compressed file %s (%s)"), casFile.data, LastErrorToText().data);
 						
-					sizeOnDisk = compressedFileSize + sizeof(CompressedObjFileHeader);
+					sizeOnDisk = compressedFileSize + sizeof(CompressedFileHeader);
 
 					if (!destinationFile.CreateMemoryWrite(false, fileAttributes, sizeOnDisk, m_tempPath.data))
 						return false;
 					u8* writePos = destinationFile.GetData();
-					*(CompressedObjFileHeader*)writePos = CompressedObjFileHeader(casKey);
-					writePos += sizeof(CompressedObjFileHeader);
+					*(CompressedFileHeader*)writePos = CompressedFileHeader(casKey);
+					writePos += sizeof(CompressedFileHeader);
 
 					if (mappedView.memory)
 					{

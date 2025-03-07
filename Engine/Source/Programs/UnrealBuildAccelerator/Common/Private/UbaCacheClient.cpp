@@ -4,7 +4,7 @@
 #include "UbaApplicationRules.h"
 #include "UbaCacheEntry.h"
 #include "UbaCompactTables.h"
-#include "UbaCompressedObjFileHeader.h"
+#include "UbaCompressedFileHeader.h"
 #include "UbaConfig.h"
 #include "UbaDirectoryIterator.h"
 #include "UbaFileAccessor.h"
@@ -352,8 +352,8 @@ namespace uba
 					u64 fileSize = fa.GetSize();
 					u8* fileMem = fa.GetData();
 
-					if (fileSize > sizeof(CompressedObjFileHeader) && ((CompressedObjFileHeader*)fileMem)->IsValid())
-						newKey = AsCompressed(((CompressedObjFileHeader*)fileMem)->casKey, false);
+					if (fileSize > sizeof(CompressedFileHeader) && ((CompressedFileHeader*)fileMem)->IsValid())
+						newKey = AsCompressed(((CompressedFileHeader*)fileMem)->casKey, false);
 					else
 						newKey = CalculateCasKey(fileMem, fileSize, false, nullptr, path.data);
 

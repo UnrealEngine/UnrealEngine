@@ -4,7 +4,7 @@
 #include "UbaCacheClient.h"
 #include "UbaCacheServer.h"
 #include "UbaClient.h"
-#include "UbaCompressedObjFileHeader.h"
+#include "UbaCompressedFileHeader.h"
 #include "UbaConfig.h"
 #include "UbaCoordinatorWrapper.h"
 #include "UbaFileAccessor.h"
@@ -653,7 +653,7 @@ namespace uba
 			StorageImpl storage(storageInfo);
 
 			Storage::WriteResult res;
-			CompressedObjFileHeader header { CalculateCasKey(mem, fileSize, true, &workManager, testCompress.c_str()) };
+			CompressedFileHeader header { CalculateCasKey(mem, fileSize, true, &workManager, testCompress.c_str()) };
 
 			StringBuffer<> dest;
 			dest.Append(storage.GetTempPath()).Append(TC("TestCompress.tmp"));
@@ -686,9 +686,9 @@ namespace uba
 
 			BinaryReader reader(mem, 0, fileSize);
 
-			auto& h = *(CompressedObjFileHeader*)mem;
+			auto& h = *(CompressedFileHeader*)mem;
 			if (h.IsValid())
-				reader.Skip(sizeof(CompressedObjFileHeader));
+				reader.Skip(sizeof(CompressedFileHeader));
 			u64 decompressedSize = reader.ReadU64();
 
 			if (testCompressOriginalSize && decompressedSize != testCompressOriginalSize)
@@ -764,9 +764,9 @@ namespace uba
 
 				CasKey key = CalculateCasKey(data, fileSize, false, nullptr, application.c_str());
 				CasKey uncompressedKey;
-				if (fileSize > sizeof(CompressedObjFileHeader))
+				if (fileSize > sizeof(CompressedFileHeader))
 				{
-					auto& hdr = *(CompressedObjFileHeader*)data;
+					auto& hdr = *(CompressedFileHeader*)data;
 					if (hdr.IsValid())
 						uncompressedKey = hdr.casKey;
 				}

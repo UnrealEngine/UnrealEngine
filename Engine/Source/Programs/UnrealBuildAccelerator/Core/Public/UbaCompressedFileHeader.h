@@ -6,11 +6,11 @@
 
 namespace uba
 {
-	struct CompressedObjFileHeader
+	struct CompressedFileHeader
 	{
 		inline static constexpr u8 Magic[] = { 'U', 'B', 'A', 0x01 };
 
-		CompressedObjFileHeader(const CasKey& key) : casKey(key)
+		CompressedFileHeader(const CasKey& key) : casKey(key)
 		{
 			memcpy(&magic, Magic, sizeof(magic));
 		}

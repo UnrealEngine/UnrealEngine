@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaStorageUtils.h"
-#include "UbaCompressedObjFileHeader.h"
+#include "UbaCompressedFileHeader.h"
 #include "UbaStorage.h"
 #include "UbaFileAccessor.h"
 #include "UbaStats.h"
@@ -462,7 +462,7 @@ namespace uba
 			writer.WriteBool(false);
 			writer.WriteCasKey(casKey);
 			writer.WriteString(destination);
-			BinaryReader reader(slot + (writeCompressed ? sizeof(CompressedObjFileHeader) : 0), 0, SendMaxSize); // Create some space in front of reader to write obj file header there if destination is compressed
+			BinaryReader reader(slot + (writeCompressed ? sizeof(CompressedFileHeader) : 0), 0, SendMaxSize); // Create some space in front of reader to write obj file header there if destination is compressed
 			if (!msg.Send(reader))
 				return logger.Error(TC("Failed to send fetch begin message for cas %s (%s). Error: %u"), CasKeyString(casKey).str, destination, msg.GetError());
 			sizeOfFirstMessage = u32(reader.GetLeft());
@@ -490,7 +490,7 @@ namespace uba
 		}
 
 		bytesReceived = fileSize;
-		sizeOnDisk = writeCompressed ? (sizeof(CompressedObjFileHeader) + fileSize) : actualSize;
+		sizeOnDisk = writeCompressed ? (sizeof(CompressedFileHeader) + fileSize) : actualSize;
 
 		FileAccessor destinationFile(logger, destination);
 
@@ -545,9 +545,9 @@ namespace uba
 			u8* lastSource = readBuffer;
 			u64 lastResponseSize = responseSize;
 
-			lastSource -= sizeof(CompressedObjFileHeader);
-			lastResponseSize += sizeof(CompressedObjFileHeader);
-			new (lastSource) CompressedObjFileHeader{ casKey };
+			lastSource -= sizeof(CompressedFileHeader);
+			lastResponseSize += sizeof(CompressedFileHeader);
+			new (lastSource) CompressedFileHeader{ casKey };
 
 			auto writePrev = [&]() { return WriteDestination(lastSource, lastResponseSize); };
 

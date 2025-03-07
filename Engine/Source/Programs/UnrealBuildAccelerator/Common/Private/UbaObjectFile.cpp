@@ -2,7 +2,7 @@
 
 #include "UbaObjectFile.h"
 #include "UbaBinaryReaderWriter.h"
-#include "UbaCompressedObjFileHeader.h"
+#include "UbaCompressedFileHeader.h"
 #include "UbaFileAccessor.h"
 #include "UbaObjectFileCoff.h"
 #include "UbaObjectFileElf.h"
@@ -36,10 +36,10 @@ namespace uba
 		ObjectFile* objectFile = nullptr;
 
 		bool ownsData = false;
-		if (dataSize >= sizeof(CompressedObjFileHeader) && ((CompressedObjFileHeader*)data)->IsValid())
+		if (dataSize >= sizeof(CompressedFileHeader) && ((CompressedFileHeader*)data)->IsValid())
 		{
-			u64 decompressedSize = *(u64*)(data + sizeof(CompressedObjFileHeader));
-			u8* readPos = data + sizeof(CompressedObjFileHeader) + 8;
+			u64 decompressedSize = *(u64*)(data + sizeof(CompressedFileHeader));
+			u8* readPos = data + sizeof(CompressedFileHeader) + 8;
 
 			u8* decompressedData = (u8*)malloc(decompressedSize);
 			u8* writePos = decompressedData;

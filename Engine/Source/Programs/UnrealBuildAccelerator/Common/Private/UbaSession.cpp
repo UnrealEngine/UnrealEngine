@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaSession.h"
-#include "UbaCompressedObjFileHeader.h"
+#include "UbaCompressedFileHeader.h"
 #include "UbaConfig.h"
 #include "UbaFileAccessor.h"
 #include "UbaObjectFile.h"
@@ -620,14 +620,14 @@ namespace uba
 				size = info.size;
 				lastWriteTime = info.lastWriteTime;
 
-				if (m_readObjFilesCompressed && info.size > sizeof(CompressedObjFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
+				if (m_readObjFilesCompressed && info.size > sizeof(CompressedFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
 				{
-					CompressedObjFileHeader header(CasKeyZero);
+					CompressedFileHeader header(CasKeyZero);
 					if (!ReadFile(m_logger, fileName, fileHandle, &header, sizeof(header)))
 						return m_logger.Error(TC("Failed to read header of compressed file %s (%s)"), fileName, LastErrorToText().data);
 					if (header.IsValid())
 					{
-						fileStartOffset = sizeof(CompressedObjFileHeader);
+						fileStartOffset = sizeof(CompressedFileHeader);
 						isCompressed = true;
 						if (!ReadFile(m_logger, fileName, fileHandle, &size, sizeof(u64)))
 							return m_logger.Error(TC("Failed to read first bytes from file %s (%s)"), fileName, LastErrorToText().data);
@@ -2904,7 +2904,7 @@ namespace uba
 				if (storeCompressed)
 				{
 					Storage::WriteResult res;
-					CompressedObjFileHeader header { CalculateCasKey(mem, fileSize, true, &m_workManager, file.name.c_str()) };
+					CompressedFileHeader header { CalculateCasKey(mem, fileSize, true, &m_workManager, file.name.c_str()) };
 
 					if (!m_storage.WriteCompressed(res, TC("MemoryMap"), InvalidFileHandle, mem, fileSize, file.name.c_str(), &header, sizeof(header), file.lastWriteTime))
 						return false;
