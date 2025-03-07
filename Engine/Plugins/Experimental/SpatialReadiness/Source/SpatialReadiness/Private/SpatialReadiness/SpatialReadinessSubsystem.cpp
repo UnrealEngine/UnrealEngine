@@ -4,6 +4,12 @@
 #include "Engine/World.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PBDRigidsSolver.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#if ENABLE_DRAW_DEBUG
+#include "DisplayDebugHelpers.h"
+#include "DrawDebugHelpers.h"
+#include "GameFramework/HUD.h"
+#endif
 
 using namespace Chaos;
 
@@ -32,10 +38,18 @@ void USpatialReadiness::OnWorldBeginPlay(UWorld& InWorld)
 void USpatialReadiness::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+#if ENABLE_DRAW_DEBUG
+	ShowDebugInfoDelegateHandle = AHUD::OnShowDebugInfo.AddUObject(this, &USpatialReadiness::OnShowDebugInfo);
+#endif
 }
 
 void USpatialReadiness::Deinitialize()
 {
+#if ENABLE_DRAW_DEBUG
+	ShowDebugInfoDelegateHandle.Reset();
+#endif
+
 	DestroySimCallback();
 	Super::Deinitialize();
 }
@@ -176,3 +190,43 @@ Chaos::FPhysicsSolver* USpatialReadiness::GetSolver()
 
 	return nullptr;
 }
+
+#if ENABLE_DRAW_DEBUG
+
+void USpatialReadiness::OnShowDebugInfo(class AHUD* HUD, class UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay, float& YL, float& YPos)
+{
+	static const FName DisplayDebugName(TEXT("SpatialReadiness"));
+
+	if (DebugDisplay.IsDisplayOn(DisplayDebugName) == false)
+	{
+		return;
+	}
+
+	if (SimCallback == nullptr)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (World == nullptr)
+	{
+		return;
+	}
+
+	SimCallback->ForEachVolumeData_GT([World](const FUnreadyVolumeData_GT& Data)
+	{
+		FSingleParticlePhysicsProxy* Proxy = Data.Proxy;
+		if (Proxy == nullptr)
+		{
+			return;
+		}
+
+		//Chaos::FRigidBodyHandle_External& Handle = Proxy->GetGameThreadAPI();
+		Chaos::FGeometryParticleHandle* Handle = Proxy->GetHandle_LowLevel();
+		const FAABB3 Bounds = Handle->WorldSpaceInflatedBounds();
+
+		DrawDebugBox(World, Bounds.Center(), Bounds.Extents(), FQuat::Identity, FColor::Red, false, -1.f, -1, 0.f);
+	});
+}
+
+#endif

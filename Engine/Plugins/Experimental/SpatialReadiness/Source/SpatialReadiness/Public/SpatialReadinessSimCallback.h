@@ -74,6 +74,9 @@ public:
 	// Given a volume index, get it's description
 	const FUnreadyVolumeData_GT* GetVolumeData_GT(int32 VolumeIndex) const;
 
+	// Iterate over each unready volume and get 
+	void ForEachVolumeData_GT(const TFunction<void(const FUnreadyVolumeData_GT&)>& Func);
+
 	/* begin: TSimCallbackObject */
 protected:
 	virtual void OnPreSimulate_Internal() override;

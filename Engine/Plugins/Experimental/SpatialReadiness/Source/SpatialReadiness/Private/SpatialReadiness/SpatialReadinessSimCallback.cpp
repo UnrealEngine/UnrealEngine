@@ -181,16 +181,6 @@ bool FSpatialReadinessSimCallback::QueryReadiness_GT(const FBox& Bounds, TArray<
 	// Create the geometry needed for the query
 	Chaos::FImplicitBox3 Geom = Chaos::FImplicitBox3(Bounds.Min, Bounds.Max, 0);
 
-	/*
-	// Do the actual query
-	TArray<FOverlapResult> Overlaps;
-	FPhysicsCommand::ExecuteRead(&PhysicsScene,
-	[this, &Geom, &Overlaps, &QueryParams, &ObjectParams]()
-	{
-		Chaos::Private::FGenericPhysicsSceneInterface::GeomOverlapMulti<FPhysicsGeometry>(PhysicsScene, Geom, FVec3(0), FQuat::Identity, Overlaps, Channel, QueryParams, FCollisionResponseParams::DefaultResponseParam, ObjectParams);
-	});
-	*/
-
 	// Do the query
 	FPhysicsHitCallback<ChaosInterface::FOverlapHit> HitBuffer;
 	FPhysicsCommand::ExecuteRead(&PhysicsScene,
@@ -236,54 +226,19 @@ bool FSpatialReadinessSimCallback::QueryReadiness_GT(const FBox& Bounds, TArray<
 
 	// If we didn't hit any unready volumes then that means this volume is "ready"
 	return OutVolumeIndices.Num() == 0;
-
-	/*
-	// Make sure the hits from the buffer are actually in our list of unready volumes,
-	// and collect their indices
-	OutVolumeIndices.Reset();
-	for (const FOverlapResult& Overlap : Overlaps)
-	{
-		Chaos::FPhysicsObjectHandle Object = Overlap.PhysicsObject;
-		if (Object == nullptr)
-		{
-			continue;
-		}
-
-		FLockedReadPhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockRead(Object);
-		const Chaos::FGeometryParticle* HitParticle = Interface->GetParticle(Object);
-		if (HitParticle == nullptr)
-		{
-			continue;
-		}
-
-		// Get the particle index
-		//
-		// NOTE: Since we're just directly using particle unique indices for
-		// volume indices, this mapping is simplified. We may at some point
-		// want to use a more complex mapping though, in which case we'll need
-		// to do something different here.
-		const uint32 VolumeIndex = HitParticle->UniqueIdx().Idx;
-
-		// Make sure that we have an actual entry for this particle in our
-		// unready volumes list
-		//if (!UnreadyVolumeData_GT.IsValidIndex(VolumeIndex))
-		if (UnreadyVolumeData_GT.Find(VolumeIndex) == nullptr)
-		{
-			continue;
-		}
-
-		// Add the index to the output list
-		OutVolumeIndices.Add(VolumeIndex);
-	}
-
-	// If we didn't hit any unready volumes then that means this volume is "ready"
-	return OutVolumeIndices.Num() == 0;
-	*/
 }
 
 const FUnreadyVolumeData_GT* FSpatialReadinessSimCallback::GetVolumeData_GT(int32 VolumeIndex) const
 {
 	return UnreadyVolumeData_GT.Find(VolumeIndex);
+}
+
+void FSpatialReadinessSimCallback::ForEachVolumeData_GT(const TFunction<void(const FUnreadyVolumeData_GT&)>& Func)
+{
+	for (int32 Index = 0; Index < UnreadyVolumeData_GT.Num(); ++Index)
+	{
+		Func(UnreadyVolumeData_GT.At(Index));
+	}
 }
 
 bool FSpatialReadinessSimCallback::QueryReadiness_PT(const FAABB3& Bounds, TArray<const FSingleParticlePhysicsProxy*>& OutVolumeProxies)
