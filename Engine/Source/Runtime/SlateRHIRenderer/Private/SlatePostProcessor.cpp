@@ -230,7 +230,7 @@ void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePost
 			? ESlatePostProcessUpsampleOutputFormat::HDR_SCRGB
 			: ESlatePostProcessUpsampleOutputFormat::HDR_PQ10;
 
-		PassParameters->RenderTargets[1] = FRenderTargetBinding(Inputs.OutputTextureToClear, Inputs.OutputLoadAction);
+		PassParameters->RenderTargets[1] = FRenderTargetBinding(Inputs.OutputTextureToClear, ERenderTargetLoadAction::ELoad);
 	}
 
 	FSlatePostProcessUpsamplePS::FPermutationDomain PermutationVector;

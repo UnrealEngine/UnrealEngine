@@ -1641,12 +1641,12 @@ void AddSlateDrawElementsPass(
 			{
 				// UI elements and scene are already composited together.
 				BlurInputs.InputTexture = Inputs.ElementsTexture;
+				BlurInputs.OutputLoadAction = ConsumeLoadAction(ElementsLoadAction);
 			}
 
 			BlurInputs.InputRect = FIntRect(ShaderParams.PixelParams.X + Inputs.ElementsOffset.X, ShaderParams.PixelParams.Y + Inputs.ElementsOffset.Y, ShaderParams.PixelParams.Z + Inputs.ElementsOffset.X, ShaderParams.PixelParams.W + Inputs.ElementsOffset.Y);
 			BlurInputs.OutputTexture = Inputs.SceneViewportTexture ? Inputs.SceneViewportTexture : Inputs.ElementsTexture;
 			BlurInputs.OutputRect = BlurInputs.InputRect;
-			BlurInputs.OutputLoadAction = ConsumeLoadAction(ElementsLoadAction);
 			BlurInputs.ClippingOp = NextClippingOp;
 			BlurInputs.ClippingStencilBinding = &NextPassParameters->RenderTargets.DepthStencil;
 			BlurInputs.ClippingElementsViewRect = RenderBatchDrawInputs->ElementsViewRect;
