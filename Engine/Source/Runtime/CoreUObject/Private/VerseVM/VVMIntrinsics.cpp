@@ -2,6 +2,8 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMIntrinsics.h"
+
+#include "Serialization/AsyncLoadingEvents.h"
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
@@ -41,6 +43,8 @@ void VIntrinsics::Initialize(FAllocationContext Context)
 	BuiltInPackage.RecordCells(Context);
 
 	GlobalProgram->AddIntrinsics(Context, VIntrinsics::New(Context, BuiltInPackage));
+
+	NotifyScriptVersePackage(&BuiltInPackage);
 }
 
 VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)

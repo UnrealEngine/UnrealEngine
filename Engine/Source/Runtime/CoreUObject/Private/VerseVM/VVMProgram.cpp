@@ -108,5 +108,18 @@ VNamedType* VProgram::LookupImport(FAllocationContext Context, UField* ImportedT
 	return &FoundImport.StaticCast<VNamedType>();
 }
 
+VPackage* VProgram::LookupPackage(FAllocationContext Context, UPackage* Package)
+{
+	for (int32 Index = 0; Index < PackageMap.Num(); ++Index)
+	{
+		VPackage& VersePackage = GetPackage(Index);
+		if (VersePackage.GetUPackage() == Package)
+		{
+			return &VersePackage;
+		}
+	}
+	return nullptr;
+}
+
 } // namespace Verse
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

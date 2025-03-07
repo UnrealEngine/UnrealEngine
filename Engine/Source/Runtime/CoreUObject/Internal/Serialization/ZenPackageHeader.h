@@ -23,6 +23,8 @@ struct FZenPackageHeader
 	TArrayView<const uint64> ImportedPublicExportHashes;
 	TArrayView<const FPackageObjectIndex> ImportMap;
 	TArrayView<const FExportMapEntry> ExportMap;
+	TArrayView<const FPackageObjectIndex> CellImportMap;
+	TArrayView<const FCellExportMapEntry> CellExportMap;
 	TArrayView<const FBulkDataMapEntry> BulkDataMap;
 	TArrayView<const FExportBundleEntry> ExportBundleEntries;
 	TArrayView<const FDependencyBundleHeader> DependencyBundleHeaders;

@@ -406,6 +406,12 @@ public:
 		WrappedPackageLoader->NotifyRegistrationEvent(PackageName, Name, NotifyRegistrationType, NotifyRegistrationPhase, InRegister, InbDynamic, FinishedObject);
 	}
 
+	void NotifyScriptVersePackage(Verse::VPackage* Package) override
+	{
+		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
+		WrappedPackageLoader->NotifyScriptVersePackage(Package);
+	}
+
 	void NotifyRegistrationComplete() override
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);

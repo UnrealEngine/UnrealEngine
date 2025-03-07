@@ -33,6 +33,7 @@
 #include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalHeapRoot.h"
+#include "VerseVM/VVMNeverDestroyed.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -192,8 +193,8 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 
 		if (GUObjectArray.IsDisregardForGC(this))
 		{
-			static FVerseDisregardForGC GVerseDisregardForGC;
-			GVerseDisregardForGC.Add(Context, Shape.Get());
+			static Verse::TNeverDestroyed<FVerseDisregardForGC> GVerseDisregardForGC;
+			GVerseDisregardForGC->Add(Context, Shape.Get());
 		}
 #endif
 

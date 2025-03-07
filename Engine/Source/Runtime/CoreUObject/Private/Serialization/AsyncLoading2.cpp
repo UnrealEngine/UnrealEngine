@@ -74,6 +74,7 @@
 #include "Templates/GuardValueAccessors.h"
 #include "Async/ParallelFor.h"
 #include "Async/ManualResetEvent.h"
+#include "Async/ExternalMutex.h"
 #include "HAL/LowLevelMemStats.h"
 #include "HAL/IPlatformFileOpenLogWrapper.h"
 #include "Modules/ModuleManager.h"
@@ -91,6 +92,12 @@
 #include "Logging/MessageLog.h"
 #include "VerseVM/VVMVerse.h"
 #include "CoreGlobalsInternal.h"
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
+#endif
 
 #include <atomic>
 
@@ -214,6 +221,17 @@ FArchive& operator<<(FArchive& Ar, FExportMapEntry& ExportMapEntry)
 
 	return Ar;
 }
+
+FArchive& operator<<(FArchive& Ar, FCellExportMapEntry& CellExportMapEntry)
+{
+	Ar << CellExportMapEntry.CookedSerialOffset;
+	Ar << CellExportMapEntry.CookedSerialLayoutSize;
+	Ar << CellExportMapEntry.CookedSerialSize;
+	Ar << CellExportMapEntry.CppClassInfo;
+	Ar << CellExportMapEntry.PublicExportHash;
+
+	return Ar;
+}
 	
 FArchive& operator<<(FArchive& Ar, FBulkDataMapEntry& BulkDataEntry)
 {
@@ -244,6 +262,13 @@ uint64 FPackageObjectIndex::GenerateImportHashFromObjectPath(const FStringView& 
 		}
 	}
 	uint64 Hash = CityHash64(reinterpret_cast<const char*>(FullImportPath.GetData()), Len * sizeof(TCHAR));
+	Hash &= ~(3ull << 62ull);
+	return Hash;
+}
+
+uint64 FPackageObjectIndex::GenerateImportHashFromVersePath(FUtf8StringView VersePath)
+{
+	uint64 Hash = CityHash64(reinterpret_cast<const char*>(VersePath.GetData()), VersePath.Len());
 	Hash &= ~(3ull << 62ull);
 	return Hash;
 }
@@ -594,8 +619,11 @@ struct FExportObject
 	bool bExportLoadFailed = false;
 	bool bWasFoundInMemory = false;
 };
-
-class FAsyncLoadingSyncLoadContext;
+struct FExportCell
+{
+	Verse::VCell* Cell = nullptr;
+	bool bSerialized = false;
+};
 
 struct FPackageReferencer
 {
@@ -1467,16 +1495,86 @@ public:
 	}
 };
 
+class FLoadedPackageCellsRef
+{
+	friend class FAsyncLoadingVerseRoot;
+
+private:
+	UE::FMutex Mutex;
+	std::atomic<bool> bPinned = true;
+	TMap<uint64, Verse::VCell*> PublicExportMap;
+
+public:
+	FLoadedPackageCellsRef(EInPlace) {}
+
+	void RemoveUnreferencedObsoletePackage()
+	{
+		UE::TUniqueLock Lock(Mutex);
+		PublicExportMap.Empty();
+	}
+
+	void StorePublicCellExport(uint64 ExportHash, Verse::VCell* Cell)
+	{
+		check(bPinned);
+		UE::TUniqueLock Lock(Mutex);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+		Context.RunWriteBarrier(Cell);
+#endif
+		PublicExportMap.Add(ExportHash, Cell);
+	}
+
+	Verse::VCell* GetPublicCellExport(uint64 ExportHash)
+	{
+		check(bPinned);
+		UE::TUniqueLock Lock(Mutex);
+		return PublicExportMap.FindRef(ExportHash);
+	}
+
+	void PinPublicCellExportsForGC()
+	{
+		UE::TUniqueLock Lock(Mutex);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+		for (auto It = PublicExportMap.CreateIterator(); It; ++It)
+		{
+			if (Verse::VCell* Cell = Context.RunWeakReadBarrier(It->Value))
+			{
+				Context.RunWriteBarrier(Cell);
+			}
+			else
+			{
+				It.RemoveCurrent();
+			}
+		}
+#endif
+		bPinned.store(true, std::memory_order_release);
+	}
+
+	void UnpinPublicCellExportsForGC()
+	{
+		bPinned.store(false, std::memory_order_release);
+	}
+};
+
 class FGlobalImportStore
 {
+	friend class FAsyncLoadingVerseRoot;
+
 private:
 	// Reference back to our parent
 	FAsyncLoadingThread2& AsyncLoadingThread;
 	// Packages in active loading or completely loaded packages, with Desc.UPackageId as key.
 	// Does not track temp packages with custom UPackage names, since they are never imorted by other packages.
 	TMap<FPackageId, FLoadedPackageRef> Packages;
+	// Packages in active loading that export VCells. Stored separately from FLoadedPackageRefs to save space.
+	TMap<FPackageId, FLoadedPackageCellsRef> PackageCells;
+	// PackageCells is read and written from ALT and read from Verse GC thread.
+	UE::FMutex PackageCellsMutex;
 	// All native script objects (structs, enums, classes, CDOs and their subobjects) from the initial load phase
 	TMap<FPackageObjectIndex, UObject*> ScriptObjects;
+	// Built-in VCells always defined by the Verse VM.
+	TMap<FPackageObjectIndex, Verse::VCell*> ScriptCells;
 	// We need to protect ScriptObjects as it is accessed from both GT and ALT.
 	mutable FRWLock ScriptObjectsLock;
 	// All currently loaded public export objects from any loaded package
@@ -1638,9 +1736,15 @@ public:
 				{
 					TArray<int32> UnreachableObjectIndices;
 					PackageRef.PinPublicExportsForGC(UnreachableObjectIndices);
+
 					for (int32 ObjectIndex : UnreachableObjectIndices)
 					{
 						ObjectIndexToPublicExport.Remove(ObjectIndex);
+					}
+
+					if (FLoadedPackageCellsRef* PackageCellsRef = PackageCells.Find(PackageId))
+					{
+						PackageCellsRef->PinPublicCellExportsForGC();
 					}
 				}
 			}
@@ -1702,6 +1806,11 @@ public:
 		if (PackageRef.RefCount == 0 && PackageRef.HasPackage())
 		{
 			PackageRef.UnpinPublicExportsForGC();
+
+			if (FLoadedPackageCellsRef* PackageCellsRef = PackageCells.Find(PackageId))
+			{
+				PackageCellsRef->UnpinPublicCellExportsForGC();
+			}
 		}
 	}
 
@@ -1734,6 +1843,11 @@ public:
 		{
 			const int32 ObjectIndex = *It;
 			ObjectIndexToPublicExport.Remove(ObjectIndex);
+		}
+
+		if (FLoadedPackageCellsRef* PackageCellsRef = PackageCells.Find(OldPackage->GetPackageId()))
+		{
+			PackageCellsRef->RemoveUnreferencedObsoletePackage();
 		}
 
 		PackageRef.RemoveUnreferencedObsoletePackage();
@@ -1772,6 +1886,15 @@ public:
 
 		FLoadedPackageRef PackageRef;
 		bool bRemoved = Packages.RemoveAndCopyValue(PackageId, PackageRef);
+
+		{
+			UE::TUniqueLock Lock(PackageCellsMutex);
+			bool bRemovedCells = PackageCells.Remove(PackageId) > 0;
+#if DO_CHECK
+			ensureMsgf(!bRemovedCells || bRemoved, TEXT("Removed %s from cell package map when there should have been nothing to remove"), *LexToString(PackageId));
+#endif
+		}
+
 		if (bRemoved)
 		{
 			for (auto It = PackageRef.PublicExportMap.CreateValueIterator(); It; ++It)
@@ -1926,6 +2049,24 @@ public:
 		return Object;
 	}
 
+	Verse::VCell* FindPublicExportCell(const FPublicExportKey& Key)
+	{
+		FLoadedPackageCellsRef* PackageCellsRef = PackageCells.Find(Key.GetPackageId());
+		if (!PackageCellsRef)
+		{
+			return nullptr;
+		}
+		return PackageCellsRef->GetPublicCellExport(Key.GetExportHash());
+	}
+
+	Verse::VCell* FindScriptImportCell(FPackageObjectIndex GlobalIndex)
+	{
+		FReadScopeLock ScopeLock(ScriptObjectsLock);
+
+		check(GlobalIndex.IsScriptImport());
+		return ScriptCells.FindRef(GlobalIndex);
+	}
+
 	void StoreGlobalObject(FPackageId PackageId, uint64 ExportHash, UObject* Object)
 	{
 		check(PackageId.IsValid());
@@ -1980,6 +2121,18 @@ public:
 		ObjectIndexToPublicExport.Add(ObjectIndex, Key);
 	}
 
+	void StoreGlobalCell(FPackageId PackageId, uint64 ExportHash, Verse::VCell* Cell)
+	{
+		uint32 KeyHash = GetTypeHash(PackageId);
+		FLoadedPackageCellsRef* PackageCellsRef = PackageCells.FindByHash(KeyHash, PackageId);
+		if (PackageCellsRef == nullptr)
+		{
+			UE::TUniqueLock Lock(PackageCellsMutex);
+			PackageCellsRef = &PackageCells.EmplaceByHash(KeyHash, PackageId, InPlace);
+		}
+		PackageCellsRef->StorePublicCellExport(ExportHash, Cell);
+	}
+
 	void FindAllScriptObjects(bool bVerifyOnly);
 	void RegistrationComplete();
 
@@ -2010,6 +2163,21 @@ public:
 				}
 			}, /* bIncludeNestedObjects*/ true);
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	void AddScriptCellPackage(Verse::VPackage* Package)
+	{
+		FWriteScopeLock ScopeLock(ScriptObjectsLock);
+
+		for (int32 I = 0; I < Package->NumDefinitions(); ++I)
+		{
+			FUtf8StringView VersePath = Package->GetDefinitionName(I).AsStringView();
+			Verse::VCell* Cell = Package->GetDefinition(I).ExtractCell();
+			FPackageObjectIndex GlobalImportIndex = FPackageObjectIndex::FromVersePath(VersePath);
+			ScriptCells.Add(GlobalImportIndex, Cell);
+		}
+	}
+#endif
 };
 
 struct FAsyncPackageHeaderData: public FZenPackageHeader
@@ -2018,6 +2186,7 @@ struct FAsyncPackageHeaderData: public FZenPackageHeader
 	TArrayView<FPackageId> ImportedPackageIds;
 	TArrayView<FAsyncPackage2*> ImportedAsyncPackagesView;
 	TArrayView<FExportObject> ExportsView;
+	TArrayView<FExportCell> CellExportsView;
 	TArrayView<FExportBundleEntry> ExportBundleEntriesCopyForPostLoad; // TODO: Can we use ConstructedObjects or Exports instead for posloading?
 };
 
@@ -2122,6 +2291,32 @@ struct FPackageImportStore
 	inline void StoreGlobalObject(FPackageId PackageId, uint64 ExportHash, UObject* Object)
 	{
 		GlobalImportStore.StoreGlobalObject(PackageId, ExportHash, Object);
+	}
+
+	inline Verse::VCell* FindOrGetImportCell(const FAsyncPackageHeaderData& Header, FPackageObjectIndex GlobalIndex)
+	{
+		check(GlobalIndex.IsImport());
+		Verse::VCell* Cell = nullptr;
+		if (GlobalIndex.IsScriptImport())
+		{
+			Cell = GlobalImportStore.FindScriptImportCell(GlobalIndex);
+			check(Cell);
+		}
+		else if (GlobalIndex.IsPackageImport())
+		{
+			Cell = GlobalImportStore.FindPublicExportCell(FPublicExportKey::FromPackageImport(GlobalIndex, Header.ImportedPackageIds, Header.ImportedPublicExportHashes));
+			check(Cell);
+		}
+		else
+		{
+			check(GlobalIndex.IsNull());
+		}
+		return Cell;
+	}
+
+	void StoreGlobalCell(FPackageId PackageId, uint64 ExportHash, Verse::VCell* Cell)
+	{
+		GlobalImportStore.StoreGlobalCell(PackageId, ExportHash, Cell);
 	}
 
 public:
@@ -2319,6 +2514,22 @@ public:
 		Object = nullptr;
 	}
 
+	FORCENOINLINE void HandleBadExportIndex(int32 CellExportIndex, Verse::VCell*& Cell)
+	{
+		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, TEXT("ObjectSerializationError"),
+			TEXT("%s: Bad cell export index %d/%d."),
+			CurrentExport ? *CurrentExport->GetFullName() : TEXT("null"), CellExportIndex, HeaderData->CellExportsView.Num());
+		Cell = nullptr;
+	}
+
+	FORCENOINLINE void HandleBadImportIndex(int32 ImportIndex, Verse::VCell*& Cell)
+	{
+		UE_ASYNC_PACKAGE_LOG(Fatal, *PackageDesc, TEXT("ObjectSerializationError"),
+			TEXT("%s: Bad import index %d/%d."),
+			CurrentExport ? *CurrentExport->GetFullName() : TEXT("null"), ImportIndex, HeaderData->CellImportMap.Num());
+		Cell = nullptr;
+	}
+
 	virtual FArchive& operator<<( UObject*& Object ) override
 	{
 		FPackageIndex Index;
@@ -2367,6 +2578,46 @@ public:
 		}
 		return *this;
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<( Verse::VCell*& Cell ) override
+	{
+		FPackageIndex Index;
+		FArchive& Ar = *this;
+		Ar << Index;
+
+		if (Index.IsNull())
+		{
+			Cell = nullptr;
+		}
+		else if (Index.IsExport())
+		{
+			int32 CellExportIndex = Index.ToExport() - HeaderData->ExportsView.Num();
+			if (HeaderData->CellExportsView.IsValidIndex(CellExportIndex))
+			{
+				Cell = HeaderData->CellExportsView[CellExportIndex].Cell;
+			}
+			else
+			{
+				HandleBadExportIndex(CellExportIndex, Cell);
+			}
+		}
+		else
+		{
+			int32 CellImportIndex = Index.ToImport() - HeaderData->ImportMap.Num();
+			if (HeaderData->CellImportMap.IsValidIndex(CellImportIndex))
+			{
+				FPackageObjectIndex GlobalIndex = HeaderData->CellImportMap[CellImportIndex];
+				Cell = ImportStore->FindOrGetImportCell(*HeaderData, GlobalIndex);
+			}
+			else
+			{
+				HandleBadImportIndex(Index.ToImport(), Cell);
+			}
+		}
+		return *this;
+	}
+#endif
 
 	inline virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override
 	{
@@ -2997,10 +3248,12 @@ struct FAsyncPackageData
 	uint8* MemoryBuffer0 = nullptr;
 	uint8* MemoryBuffer1 = nullptr;
 	TArrayView<FExportObject> Exports;
+	TArrayView<FExportCell> CellExports;
 	TArrayView<FAsyncPackage2*> ImportedAsyncPackages;
 	TArrayView<FEventLoadNode2> ExportBundleNodes;
 	TArrayView<const FSHAHash> ShaderMapHashes;
 	int32 TotalExportBundleCount = 0;
+	std::atomic<bool> bCellExportsInitialized = false;
 };
 
 struct FAsyncPackageSerializationState
@@ -3246,6 +3499,7 @@ struct FAsyncPackage2
 	friend struct FAsyncPackageScope2;
 	friend class FAsyncLoadingThread2;
 	friend class FAsyncLoadEventQueue2;
+	friend class FAsyncLoadingVerseRoot;
 
 	FAsyncPackage2(
 		FAsyncLoadingThreadState2& ThreadState,
@@ -3567,6 +3821,9 @@ public:
 	void EventDrivenCreateExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex);
 	bool EventDrivenSerializeExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar);
 
+	void EventDrivenCreateCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar);
+	bool EventDrivenSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar);
+
 	UObject* EventDrivenIndexToObject(const FAsyncPackageHeaderData& Header, FPackageObjectIndex Index, bool bCheckSerialized);
 	template<class T>
 	T* CastEventDrivenIndexToObject(const FAsyncPackageHeaderData& Header, FPackageObjectIndex Index, bool bCheckSerialized)
@@ -3635,6 +3892,11 @@ private:
 	UObject* ConditionalSerializeExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex);
 	UObject* ConditionalCreateImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex);
 	UObject* ConditionalSerializeImport(const FAsyncPackageHeaderData& Header, int32 LocalImportIndex);
+	int32 GetPublicCellExportIndex(uint64 CellExportHash, FAsyncPackageHeaderData*& OutHeader);
+	Verse::VCell* ConditionalCreateCellExport(const FAsyncPackageHeaderData& Header, int32 CellExportIndex);
+	Verse::VCell* ConditionalSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 CellExportIndex);
+	Verse::VCell* ConditionalCreateCellImport(const FAsyncPackageHeaderData& Header, int32 CellImportIndex);
+	Verse::VCell* ConditionalSerializeCellImport(const FAsyncPackageHeaderData& Header, int32 CellImportIndex);
 
 	/**
 	 * Begin async loading process. Simulates parts of BeginLoad.
@@ -3698,6 +3960,7 @@ class FAsyncLoadingThread2 final
 	, public IAsyncPackageLoader
 {
 	friend struct FAsyncPackage2;
+	friend class FAsyncLoadingVerseRoot;
 public:
 	FAsyncLoadingThread2(FIoDispatcher& IoDispatcher, IAsyncPackageLoader* InUncookedPackageLoader);
 	virtual ~FAsyncLoadingThread2();
@@ -3978,6 +4241,8 @@ public:
 	virtual void NotifyUnreachableObjects(const TArrayView<FUObjectItem*>& UnreachableObjects) override;
 
 	virtual void NotifyRegistrationEvent(const TCHAR* PackageName, const TCHAR* Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic, UObject* FinishedObject) override;
+
+	virtual void NotifyScriptVersePackage(Verse::VPackage* Package) override;
 
 	virtual void NotifyRegistrationComplete() override;
 
@@ -4481,9 +4746,11 @@ private:
 		}
 #endif
 		const uint64 ExportsMemSize = Align(sizeof(FExportObject) * TotalExportCount, 8);
+		const uint64 CellExportsMemSize = Align(sizeof(FExportCell) * HeaderData.CellExportMap.Num(), 8);
 
 		const uint64 MemoryBufferSize =
 			ExportsMemSize +
+			CellExportsMemSize +
 #if WITH_EDITOR
 			OptionalSegmentExportBundleEntriesCopyMemSize +
 #endif
@@ -4502,6 +4769,8 @@ private:
 
 		Data.Exports = MakeArrayView(reinterpret_cast<FExportObject*>(DataPtr), TotalExportCount);
 		DataPtr += ExportsMemSize;
+		Data.CellExports = MakeArrayView(reinterpret_cast<FExportCell*>(DataPtr), HeaderData.CellExportMap.Num());
+		DataPtr += CellExportsMemSize;
 		HeaderData.ExportBundleEntriesCopyForPostLoad = MakeArrayView(reinterpret_cast<FExportBundleEntry*>(DataPtr), HeaderData.ExportBundleEntries.Num());
 		FMemory::Memcpy(DataPtr, HeaderData.ExportBundleEntries.GetData(), HeaderData.ExportBundleEntries.Num() * sizeof(FExportBundleEntry));
 		DataPtr += ExportBundleEntriesCopyMemSize;
@@ -4520,6 +4789,8 @@ private:
 		}
 #endif
 
+		HeaderData.CellExportsView = Data.CellExports;
+
 		check(DataPtr - Data.MemoryBuffer1 == MemoryBufferSize);
 
 		AsyncPackage->ConstructedObjects.Reserve(Data.Exports.Num() + 1); // +1 for UPackage, may grow dynamically beyond that
@@ -4527,6 +4798,11 @@ private:
 		{
 			Export = FExportObject();
 		}
+		for (FExportCell& CellExport : Data.CellExports)
+		{
+			CellExport = FExportCell();
+		}
+		Data.bCellExportsInitialized.store(true, std::memory_order_release);
 
 		if (!AsyncPackage->bHasStartedImportingPackages)
 		{
@@ -4559,6 +4835,99 @@ private:
 	/** Number of times we re-entered the async loading tick, mostly used by singlethreaded ticking. Debug purposes only. */
 	int32 AsyncLoadingTickCounter;
 };
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+class FAsyncLoadingVerseRoot : Verse::FGlobalHeapRoot, Verse::FGlobalHeapCensusRoot
+{
+	UE::FMutex Mutex;
+	FAsyncLoadingThread2* AsyncLoadingThread = nullptr;
+
+public:
+	void SetAsyncLoadingThread(FAsyncLoadingThread2* InAsyncLoadingThread)
+	{
+		UE::TUniqueLock Lock(Mutex);
+		AsyncLoadingThread = InAsyncLoadingThread;
+	}
+
+	// Called from the Verse GC thread when marking.
+	virtual void Visit(Verse::FMarkStackVisitor& Visitor) override
+	{
+		UE::TUniqueLock Lock(Mutex);
+		if (AsyncLoadingThread == nullptr)
+		{
+			return;
+		}
+
+		// Packages keep all their cell exports alive until they are done loading.
+		// This plays the role of ConstructedObjects and the KeepFlags aspect of EInternalObjectFlags::Async.
+		{
+			FScopeLock LockAsyncPackages(&AsyncLoadingThread->AsyncPackagesCritical);
+			for (TPair<FPackageId, FAsyncPackage2*>& Pair : AsyncLoadingThread->AsyncPackageLookup)
+			{
+				if (Pair.Value->Data.bCellExportsInitialized.load(std::memory_order_acquire))
+				{
+					for (FExportCell& CellExport : Pair.Value->Data.CellExports)
+					{
+						Visitor.Visit(CellExport.Cell, TEXT(""));
+					}
+				}
+			}
+		}
+
+		// Packages keep all their public cell exports alive while they are referenced by a loading package.
+		// This plays the role of PinPublicExportsForGC/UnpinPublicExportsForGC and EInternalObjectFlags::LoaderImport
+		{
+			FGlobalImportStore& GlobalImportStore = AsyncLoadingThread->GlobalImportStore;
+			UE::TUniqueLock PackageCellsLock(GlobalImportStore.PackageCellsMutex);
+			for (TPair<FPackageId, FLoadedPackageCellsRef>& PackageCellsRef : GlobalImportStore.PackageCells)
+			{
+				if (PackageCellsRef.Value.bPinned.load(std::memory_order_acquire))
+				{
+					UE::TUniqueLock PackageCellsRefLock(PackageCellsRef.Value.Mutex);
+					for (TPair<uint64, Verse::VCell*>& CellExport : PackageCellsRef.Value.PublicExportMap)
+					{
+						Visitor.Visit(CellExport.Value, TEXT(""));
+					}
+				}
+			}
+		}
+	}
+
+	virtual void ConductCensus() override
+	{
+		UE::TUniqueLock Lock(Mutex);
+		if (AsyncLoadingThread == nullptr)
+		{
+			return;
+		}
+
+		// Packages only hold their public cell exports weakly when they are not in use.
+		// This plays the role of NotifyUnreachableObjects and RemovePublicExports.
+		// Note: bAreAllPublicExportsLoaded does not account for VCells, and we do not currently
+		//   support reloading on top of existing VCells either.
+		{
+			FGlobalImportStore& GlobalImportStore = AsyncLoadingThread->GlobalImportStore;
+			UE::TUniqueLock PackageCellsLock(GlobalImportStore.PackageCellsMutex);
+			for (TPair<FPackageId, FLoadedPackageCellsRef>& PackageCellsRef : GlobalImportStore.PackageCells)
+			{
+				if (!PackageCellsRef.Value.bPinned.load(std::memory_order_acquire))
+				{
+					UE::TUniqueLock PackageCellsRefLock(PackageCellsRef.Value.Mutex);
+					for (auto It = PackageCellsRef.Value.PublicExportMap.CreateIterator(); It; ++It)
+					{
+						if (!Verse::FHeap::IsMarked(It->Value))
+						{
+							It.RemoveCurrent();
+						}
+					}
+				}
+			}
+		}
+	}
+};
+
+static Verse::TLazyInitialized<FAsyncLoadingVerseRoot> AsyncLoadingVerseRoot;
+#endif
 
 /**
  * Updates FUObjectThreadContext with the current package when processing it.
@@ -7004,22 +7373,43 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessExportBundle(FAsyncLo
 			{
 				return EEventLoadNodeExecutionResult::Timeout;
 			}
-			const FExportMapEntry& ExportMapEntry = HeaderData->ExportMap[BundleEntry.LocalExportIndex];
-			FExportObject& Export = HeaderData->ExportsView[BundleEntry.LocalExportIndex];
-
-			if (BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Create)
+			if (BundleEntry.LocalExportIndex < uint32(HeaderData->ExportMap.Num()))
 			{
-				if (!Export.Object)
+				const FExportMapEntry& ExportMapEntry = HeaderData->ExportMap[BundleEntry.LocalExportIndex];
+				FExportObject& Export = HeaderData->ExportsView[BundleEntry.LocalExportIndex];
+
+				if (BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Create)
 				{
-					Package->EventDrivenCreateExport(*HeaderData, BundleEntry.LocalExportIndex);
+					if (!Export.Object)
+					{
+						Package->EventDrivenCreateExport(*HeaderData, BundleEntry.LocalExportIndex);
+					}
+				}
+				else
+				{
+					check(BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize);
+					if (Export.Object && Export.Object->HasAllFlags(RF_NeedLoad))
+					{
+						Package->EventDrivenSerializeExport(*HeaderData, BundleEntry.LocalExportIndex, &Ar);
+					}
 				}
 			}
 			else
 			{
-				check(BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize);
-				if (Export.Object && Export.Object->HasAllFlags(RF_NeedLoad))
+				uint32 CellExportIndex = BundleEntry.LocalExportIndex - HeaderData->ExportMap.Num();
+				const FCellExportMapEntry& CellExportMapEntry = HeaderData->CellExportMap[CellExportIndex];
+				FExportCell& CellExport = HeaderData->CellExportsView[CellExportIndex];
+
+				if (BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Create)
 				{
-					Package->EventDrivenSerializeExport(*HeaderData, BundleEntry.LocalExportIndex, &Ar);
+					check(!CellExport.Cell);
+					Package->EventDrivenCreateCellExport(*HeaderData, BundleEntry.LocalExportIndex, &Ar);
+				}
+				else
+				{
+					check(BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize);
+					check(CellExport.Cell);
+					Package->EventDrivenSerializeCellExport(*HeaderData, BundleEntry.LocalExportIndex, &Ar);
 				}
 			}
 			++Package->ExportBundleEntryIndex;
@@ -7138,11 +7528,25 @@ void FAsyncPackage2::ProcessExportDependencies(const FAsyncPackageHeaderData& He
 		const FDependencyBundleEntry& Dep = Header.DependencyBundleEntries[RunningIndex++];
 		if (Dep.LocalImportOrExportIndex.IsExport())
 		{
-			ConditionalCreateExport(Header, Dep.LocalImportOrExportIndex.ToExport());
+			if (Dep.LocalImportOrExportIndex.ToExport() < Header.ExportsView.Num())
+			{
+				ConditionalCreateExport(Header, Dep.LocalImportOrExportIndex.ToExport());
+			}
+			else
+			{
+				ConditionalCreateCellExport(Header, Dep.LocalImportOrExportIndex.ToExport() - Header.ExportsView.Num());
+			}
 		}
 		else
 		{
-			ConditionalCreateImport(Header, Dep.LocalImportOrExportIndex.ToImport());
+			if (Dep.LocalImportOrExportIndex.ToImport() < Header.ImportMap.Num())
+			{
+				ConditionalCreateImport(Header, Dep.LocalImportOrExportIndex.ToImport());
+			}
+			else
+			{
+				ConditionalCreateCellImport(Header, Dep.LocalImportOrExportIndex.ToImport() - Header.ImportMap.Num());
+			}
 		}
 	}
 
@@ -7151,11 +7555,25 @@ void FAsyncPackage2::ProcessExportDependencies(const FAsyncPackageHeaderData& He
 		const FDependencyBundleEntry& Dep = Header.DependencyBundleEntries[RunningIndex++];
 		if (Dep.LocalImportOrExportIndex.IsExport())
 		{
-			ConditionalSerializeExport(Header, Dep.LocalImportOrExportIndex.ToExport());
+			if (Dep.LocalImportOrExportIndex.ToExport() < Header.ExportsView.Num())
+			{
+				ConditionalSerializeExport(Header, Dep.LocalImportOrExportIndex.ToExport());
+			}
+			else
+			{
+				ConditionalCreateCellExport(Header, Dep.LocalImportOrExportIndex.ToExport() - Header.ExportsView.Num());
+			}
 		}
 		else
 		{
-			ConditionalSerializeImport(Header, Dep.LocalImportOrExportIndex.ToImport());
+			if (Dep.LocalImportOrExportIndex.ToImport() < Header.ImportMap.Num())
+			{
+				ConditionalSerializeImport(Header, Dep.LocalImportOrExportIndex.ToImport());
+			}
+			else
+			{
+				ConditionalCreateCellImport(Header, Dep.LocalImportOrExportIndex.ToImport() - Header.ImportMap.Num());
+			}
 		}
 	}
 }
@@ -7185,6 +7603,7 @@ int32 FAsyncPackage2::GetPublicExportIndex(uint64 ExportHash, FAsyncPackageHeade
 #endif
 	return -1;
 }
+
 UObject* FAsyncPackage2::ConditionalCreateExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex)
 {
 	if (!Header.ExportsView[LocalExportIndex].Object)
@@ -7270,6 +7689,87 @@ UObject* FAsyncPackage2::ConditionalSerializeImport(const FAsyncPackageHeaderDat
 		return nullptr;
 	}
 	return SourcePackage->ConditionalSerializeExport(*SourcePackageHeader, ExportIndex);
+}
+
+int32 FAsyncPackage2::GetPublicCellExportIndex(uint64 CellExportHash, FAsyncPackageHeaderData*& OutHeader)
+{
+	for (int32 CellExportIndex = 0; CellExportIndex < HeaderData.CellExportMap.Num(); ++CellExportIndex)
+	{
+		if (HeaderData.CellExportMap[CellExportIndex].PublicExportHash == CellExportHash)
+		{
+			OutHeader = &HeaderData;
+			return CellExportIndex;
+		}
+	}
+	return -1;
+}
+
+Verse::VCell* FAsyncPackage2::ConditionalCreateCellExport(const FAsyncPackageHeaderData& Header, int32 CellExportIndex)
+{
+	if (!Header.CellExportsView[CellExportIndex].Cell)
+	{
+		FAsyncPackageScope2 Scope(this);
+		EventDrivenCreateCellExport(Header, CellExportIndex, nullptr);
+	}
+	return Header.CellExportsView[CellExportIndex].Cell;
+}
+
+Verse::VCell* FAsyncPackage2::ConditionalSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 CellExportIndex)
+{
+	ConditionalCreateCellExport(Header, CellExportIndex);
+	
+	if (!Header.CellExportsView[CellExportIndex].bSerialized)
+	{
+		FAsyncPackageScope2 Scope(this);
+		EventDrivenSerializeCellExport(Header, CellExportIndex, nullptr);
+	}
+	return Header.CellExportsView[CellExportIndex].Cell;
+}
+
+Verse::VCell* FAsyncPackage2::ConditionalCreateCellImport(const FAsyncPackageHeaderData& Header, int32 CellImportIndex)
+{
+	const FPackageObjectIndex& CellIndex = Header.CellImportMap[CellImportIndex];
+	check(CellIndex.IsPackageImport());
+	if (Verse::VCell* FromImportStore = ImportStore.FindOrGetImportCell(Header, CellIndex))
+	{
+		return FromImportStore;
+	}
+
+	FPackageImportReference PackageImportRef = CellIndex.ToPackageImportRef();
+	FAsyncPackage2* SourcePackage = Header.ImportedAsyncPackagesView[PackageImportRef.GetImportedPackageIndex()];
+	if (!SourcePackage)
+	{
+		return nullptr;
+	}
+	uint64 CellExportHash = Header.ImportedPublicExportHashes[PackageImportRef.GetImportedPublicExportHashIndex()];
+	FAsyncPackageHeaderData* SourcePackageHeader = nullptr;
+	int32 CellExportIndex = SourcePackage->GetPublicCellExportIndex(CellExportHash, SourcePackageHeader);
+	if (CellExportIndex < 0)
+	{
+		return nullptr;
+	}
+	return SourcePackage->ConditionalCreateCellExport(*SourcePackageHeader, CellExportIndex);
+}
+
+Verse::VCell* FAsyncPackage2::ConditionalSerializeCellImport(const FAsyncPackageHeaderData& Header, int32 CellImportIndex)
+{
+	const FPackageObjectIndex& CellIndex = Header.CellImportMap[CellImportIndex];
+	check(CellIndex.IsPackageImport());
+
+	FPackageImportReference PackageImportRef = CellIndex.ToPackageImportRef();
+	FAsyncPackage2* SourcePackage = Header.ImportedAsyncPackagesView[PackageImportRef.GetImportedPackageIndex()];
+	if (!SourcePackage)
+	{
+		return nullptr;
+	}
+	uint64 CellExportHash = Header.ImportedPublicExportHashes[PackageImportRef.GetImportedPublicExportHashIndex()];
+	FAsyncPackageHeaderData* SourcePackageHeader = nullptr;
+	int32 CellExportIndex = SourcePackage->GetPublicExportIndex(CellExportHash, SourcePackageHeader);
+	if (CellExportIndex < 0)
+	{
+		return nullptr;
+	}
+	return SourcePackage->ConditionalSerializeCellExport(*SourcePackageHeader, CellExportIndex);
 }
 
 static FName GetFNameFromPackageObjectIndex(const FAsyncPackageHeaderData& Header, FPackageImportStore& ImportStore, FPackageObjectIndex Index)
@@ -7630,6 +8130,80 @@ bool FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 
 	// push stats so that we don't overflow number of tags per thread during blocking loading
 	LLM_PUSH_STATS_FOR_ASSET_TAGS();
+
+	return true;
+}
+
+void FAsyncPackage2::EventDrivenCreateCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar)
+{
+	const int32 CellExportIndex = LocalExportIndex - Header.ExportMap.Num();
+	const FCellExportMapEntry& Export = Header.CellExportMap[CellExportIndex];
+	FExportCell& ExportCell = Header.CellExportsView[CellExportIndex];
+	Verse::VCell* Cell = ExportCell.Cell;
+	check(!Cell);
+
+	TOptional<FExportArchive> LocalAr;
+	if (!Ar)
+	{
+		Ar = &LocalAr.Emplace(SerializationState.IoRequest.GetResultOrDie());
+		InitializeExportArchive(*Ar, false);
+	}
+
+	ProcessExportDependencies(Header, LocalExportIndex, FExportBundleEntry::ExportCommandType_Create);
+
+	Ar->ExportBufferBegin(nullptr, Export.CookedSerialOffset, Export.CookedSerialLayoutSize);
+
+	FName CppClassInfoName = Header.NameMap.GetName(Export.CppClassInfo);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+	Verse::VCppClassInfo* CppClassInfo = Verse::VCppClassInfoRegistry::GetCppClassInfo(*CppClassInfoName.ToString());
+	FStructuredArchiveFromArchive StructuredArchive(*Ar);
+	Verse::FStructuredArchiveVisitor Visitor(Context, StructuredArchive.GetSlot().EnterRecord());
+	CppClassInfo->SerializeLayout(Context, Cell, Visitor);
+
+	Context.RunWriteBarrier(Cell);
+	ExportCell.Cell = Cell;
+#endif
+
+	Ar->ExportBufferEnd();
+	
+	if (Desc.bCanBeImported && Export.PublicExportHash)
+	{
+		ImportStore.StoreGlobalCell(Desc.UPackageId, Export.PublicExportHash, Cell);
+	}
+}
+
+bool FAsyncPackage2::EventDrivenSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar)
+{
+	const int32 CellExportIndex = LocalExportIndex - Header.ExportMap.Num();
+	const FCellExportMapEntry& Export = Header.CellExportMap[CellExportIndex];
+	FExportCell& ExportCell = Header.CellExportsView[CellExportIndex];
+	Verse::VCell* Cell = ExportCell.Cell;
+	check(Cell);
+
+	TOptional<FExportArchive> LocalAr;
+	if (!Ar)
+	{
+		Ar = &LocalAr.Emplace(SerializationState.IoRequest.GetResultOrDie());
+		InitializeExportArchive(*Ar, false);
+	}
+
+	ProcessExportDependencies(Header, LocalExportIndex, FExportBundleEntry::ExportCommandType_Serialize);
+
+	ExportCell.bSerialized = true;
+
+	Ar->ExportBufferBegin(nullptr, Export.CookedSerialOffset, Export.CookedSerialSize);
+	Ar->Skip(Export.CookedSerialLayoutSize);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+	FStructuredArchiveFromArchive StructuredArchive(*Ar);
+	Verse::FStructuredArchiveVisitor Visitor(Context, StructuredArchive.GetSlot().EnterRecord());
+	Cell->Serialize(Context, Visitor);
+#endif
+
+	Ar->ExportBufferEnd();
 
 	return true;
 }
@@ -8083,6 +8657,11 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_PostLoadExportBundle(FAsyncL
 			{
 				do
 				{
+					if (uint32(HeaderData->ExportsView.Num()) <= BundleEntry.LocalExportIndex)
+					{
+						break;
+					}
+
 					FExportObject& Export = HeaderData->ExportsView[BundleEntry.LocalExportIndex];
 					if (Export.bFiltered || Export.bExportLoadFailed)
 					{
@@ -8203,6 +8782,11 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_DeferredPostLoadExportBundle
 			{
 				do
 				{
+					if (uint32(HeaderData->ExportsView.Num()) <= BundleEntry.LocalExportIndex)
+					{
+						break;
+					}
+
 					FExportObject& Export = HeaderData->ExportsView[BundleEntry.LocalExportIndex];
 					if (Export.bFiltered || Export.bExportLoadFailed)
 					{
@@ -8841,6 +9425,11 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher, IAsync
 	MainThreadEventQueue.SetOwnerThread(GameThreadState.Get());
 	FAsyncLoadingThreadState2::Set(GameThreadState.Get());
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FHeap::Initialize();
+	AsyncLoadingVerseRoot->SetAsyncLoadingThread(this);
+#endif
+
 	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - Created: Event Driven Loader: %s, Async Loading Thread: %s, Async Post Load: %s"),
 		GEventDrivenLoaderEnabled ? TEXT("true") : TEXT("false"),
 		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled ? TEXT("true") : TEXT("false"),
@@ -8849,6 +9438,10 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher, IAsync
 
 FAsyncLoadingThread2::~FAsyncLoadingThread2()
 {
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	AsyncLoadingVerseRoot->SetAsyncLoadingThread(nullptr);
+#endif
+
 	if (Thread)
 	{
 		ShutdownLoading();
@@ -8927,6 +9520,10 @@ uint32 FAsyncLoadingThread2::Run()
 
 	FAsyncLoadingThreadState2& ThreadState = *FAsyncLoadingThreadState2::Get();
 	
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FIOContext Context = Verse::FIOContext::CreateForManualStackScanning();
+#endif
+
 	FZenaphoreWaiter Waiter(AltZenaphore, TEXT("WaitForEvents"));
 	enum class EMainState : uint8
 	{
@@ -8999,6 +9596,16 @@ uint32 FAsyncLoadingThread2::Run()
 
 				{
 					FGCScopeGuard GCGuard;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+					Context.SetIsInManuallyEmptyStack(false);
+					Verse::FRunningContext RunningContext = Context.AcquireAccessForManualStackScanning();
+					ON_SCOPE_EXIT
+					{
+						RunningContext.RelinquishAccessForManualStackScanning();
+						Context.SetIsInManuallyEmptyStack(true);
+					};
+#endif
+
 					{
 						FScopeLock UnreachableObjectsLock(&UnreachableObjectsCritical);
 						RemoveUnreachableObjects(UnreachableObjects);
@@ -9106,6 +9713,11 @@ uint32 FAsyncLoadingThread2::Run()
 			}
 		}
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Context.ReleaseForManualStackScanning();
+#endif
+
 	return 0;
 }
 
@@ -9487,6 +10099,13 @@ void FAsyncLoadingThread2::NotifyRegistrationEvent(
 		ensureMsgf(FinishedObject, TEXT("FinishedObject was not provided by NotifyRegistrationEvent when called with ENotifyRegistrationPhase::NRP_Finished, see call stack for offending code."));
 		GlobalImportStore.AddScriptObject(PackageName, Name, FinishedObject);
 	}
+}
+
+void FAsyncLoadingThread2::NotifyScriptVersePackage(Verse::VPackage* Package)
+{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	GlobalImportStore.AddScriptCellPackage(Package);
+#endif
 }
 
 void FAsyncLoadingThread2::NotifyRegistrationComplete()

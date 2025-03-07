@@ -20,6 +20,7 @@ class FThreadSafeCounter;
 class UPackage;
 struct FGuid;
 template <typename FuncType> class TFunctionRef;
+namespace Verse { struct VPackage; }
 
 DECLARE_STATS_GROUP_VERBOSE(TEXT("Async Load"), STATGROUP_AsyncLoad, STATCAT_Advanced);
 DECLARE_CYCLE_STAT(TEXT("Async Loading Time"),STAT_AsyncLoadingTime,STATGROUP_AsyncLoad);
@@ -229,6 +230,8 @@ public:
 	virtual void NotifyUnreachableObjects(const TArrayView<FUObjectItem*>& UnreachableObjects) = 0;
 
 	virtual void NotifyRegistrationEvent(const TCHAR* PackageName, const TCHAR* Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject* (*InRegister)(), bool InbDynamic, UObject* FinishedObject) = 0;
+
+	virtual void NotifyScriptVersePackage(Verse::VPackage* Package) {}
 
 	virtual void NotifyRegistrationComplete() = 0;
 

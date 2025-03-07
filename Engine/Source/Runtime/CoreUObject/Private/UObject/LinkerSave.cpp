@@ -360,6 +360,22 @@ void FLinkerSave::SerializeObjectPointer(const FObjectPtr& Obj)
 	*this << Save;
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+FArchive& FLinkerSave::operator<<(Verse::VCell*& Cell)
+{
+	FPackageIndex Save;
+	if (Cell)
+	{
+		if (const FPackageIndex* Found = CellIndicesMap.Find(Cell))
+		{
+			Save = *Found;
+		}
+	}
+	*this << Save;
+	return *this;
+}
+#endif
+
 FArchive& FLinkerSave::operator<<(FSoftObjectPath& SoftObjectPath)
 {
 	// Map soft object path to indices if we aren't currently serializing the list itself

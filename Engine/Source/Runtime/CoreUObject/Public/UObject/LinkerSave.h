@@ -64,6 +64,7 @@ public:
 
 	/** Index array - location of the resource for a UObject is stored in the ObjectIndices array using the UObject's Index */
 	TMap<TObjectPtr<UObject>, FPackageIndex> ObjectIndicesMap;
+	TMap<Verse::VCell*, FPackageIndex> CellIndicesMap;
 
 	/** List of Searchable Names, by object containing them. This gets turned into package indices later */
 	TMap<const UObject *, TArray<FName> > SearchableNamesObjectMap;
@@ -203,6 +204,9 @@ public:
 	virtual FArchive& operator<<(FName& InName) override;
 	virtual FArchive& operator<<(UObject*& Obj) override;
 	virtual FArchive& operator<<(FObjectPtr& Value) override;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<(Verse::VCell*& Cell) override;
+#endif
 	virtual FArchive& operator<<(FSoftObjectPath& SoftObjectPath) override;
 	virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
 	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;

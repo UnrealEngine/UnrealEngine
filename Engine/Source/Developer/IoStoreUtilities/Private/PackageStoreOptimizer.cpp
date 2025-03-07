@@ -17,6 +17,12 @@
 #include "Misc/StringBuilder.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "VerseVM/VVMVerse.h"
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMGlobalProgram.h"
+#include "VerseVM/VVMUniqueString.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogPackageStoreOptimizer, Log, All);
 
@@ -227,6 +233,28 @@ FPackageStoreOptimizer::FCookedHeaderData FPackageStoreOptimizer::LoadCookedHead
 		}
 	}
 
+	if (Summary.CellImportCount > 0)
+	{
+		CookedHeaderData.CellImports.Reserve(Summary.CellImportCount);
+		ProxyAr.Seek(Summary.CellImportOffset);
+		for (int32 I = 0; I < Summary.CellImportCount; ++I)
+		{
+			FCellImport& CellImport = CookedHeaderData.CellImports.AddDefaulted_GetRef();
+			ProxyAr << CellImport;
+		}
+	}
+
+	if (Summary.CellExportCount > 0)
+	{
+		CookedHeaderData.CellExports.Reserve(Summary.CellExportCount);
+		ProxyAr.Seek(Summary.CellExportOffset);
+		for (int32 I = 0; I < Summary.CellExportCount; ++I)
+		{
+			FCellExport& CellExport = CookedHeaderData.CellExports.AddDefaulted_GetRef();
+			ProxyAr << CellExport;
+		}
+	}
+
 	if (Summary.SoftPackageReferencesCount > 0)
 	{
 		ProxyAr.Seek(Summary.SoftPackageReferencesOffset);
@@ -353,11 +381,25 @@ uint64 FPackageStoreOptimizer::GetPublicExportHash(FStringView PackageRelativeEx
 	return CityHash64(reinterpret_cast<const char*>(PackageRelativeExportPath.GetData() + 1), (PackageRelativeExportPath.Len() - 1) * sizeof(TCHAR));
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+uint64 FPackageStoreOptimizer::GetCellExportHash(Verse::VUniqueString* VersePath)
+{
+	return GetCellExportHash(VersePath->AsStringView());
+}
+#endif
+uint64 FPackageStoreOptimizer::GetCellExportHash(FUtf8StringView VersePath)
+{
+	return CityHash64(reinterpret_cast<const char*>(VersePath.GetData()), VersePath.Len());
+}
+
 void FPackageStoreOptimizer::ProcessImports(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package, TArray<FPackageStorePackage::FUnresolvedImport>& UnresolvedImports) const
 {
 	int32 ImportCount = CookedHeaderData.ObjectImports.Num();
 	UnresolvedImports.SetNum(ImportCount);
 	Package->Imports.SetNum(ImportCount);
+
+	int32 CellImportCount = CookedHeaderData.CellImports.Num();
+	Package->CellImports.SetNum(CellImportCount);
 
 	TSet<FName> ImportedPackageNames;
 	for (int32 ImportIndex = 0; ImportIndex < ImportCount; ++ImportIndex)
@@ -372,6 +414,17 @@ void FPackageStoreOptimizer::ProcessImports(const FCookedHeaderData& CookedHeade
 			{
 				ImportedPackageNames.Add(UnresolvedImport.FromPackageName);
 			}
+		}
+	}
+	for (int32 CellImportIndex = 0; CellImportIndex < CellImportCount; ++CellImportIndex)
+	{
+		const FCellImport& CellImport = CookedHeaderData.CellImports[CellImportIndex];
+		int32 ImportPackageIndex = CellImport.PackageIndex.ToImport();
+		ResolveImport(UnresolvedImports.GetData(), CookedHeaderData.ObjectImports.GetData(), ImportPackageIndex);
+		FPackageStorePackage::FUnresolvedImport& PackageImport = UnresolvedImports[ImportPackageIndex];
+		if (!PackageImport.bIsScriptImport)
+		{
+			ImportedPackageNames.Add(PackageImport.FromPackageName);
 		}
 	}
 	Package->ImportedPackages.Reserve(ImportedPackageNames.Num());
@@ -421,6 +474,45 @@ void FPackageStoreOptimizer::ProcessImports(const FCookedHeaderData& CookedHeade
 					Package->Imports[ImportIndex] = FPackageObjectIndex::FromPackageImportRef(PackageImportRef);
 					uint64 ExportHash = GetPublicExportHash(PackageRelativeName);
 					Package->ImportedPublicExportHashes.Add(ExportHash);
+					bFoundPackageIndex = true;
+					break;
+				}
+			}
+			check(bFoundPackageIndex);
+		}
+	}
+
+	for (int32 CellImportIndex = 0; CellImportIndex < CellImportCount; ++CellImportIndex)
+	{
+		const FCellImport& CellImport = CookedHeaderData.CellImports[CellImportIndex];
+		int32 ImportPackageIndex = CellImport.PackageIndex.ToImport();
+		FPackageStorePackage::FUnresolvedImport& PackageImport = UnresolvedImports[ImportPackageIndex];
+		if (PackageImport.bIsScriptImport)
+		{
+			FPackageObjectIndex ScriptCellIndex = FPackageObjectIndex::FromVersePath(CellImport.VersePath);
+			if (!ScriptCellsMap.Contains(ScriptCellIndex))
+			{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+				FUtf8StringView VersePathUtf8 = CellImport.VersePath->AsStringView();
+#else
+				FUtf8StringView VersePathUtf8 = CellImport.VersePath;
+#endif
+				FString VersePath = FString(VersePathUtf8);
+				UE_LOG(LogPackageStoreOptimizer, Warning, TEXT("Package '%s' is referencing missing script import '%s'"), *Package->Name.ToString(), *VersePath);
+			}
+			Package->CellImports[CellImportIndex] = ScriptCellIndex;
+		}
+		else
+		{
+			bool bFoundPackageIndex = false;
+			for (uint32 PackageIndex = 0, PackageCount = static_cast<uint32>(Package->ImportedPackages.Num()); PackageIndex < PackageCount; ++PackageIndex)
+			{
+				if (PackageImport.FromPackageName == Package->ImportedPackages[PackageIndex].Name)
+				{
+					FPackageImportReference PackageImportRef(PackageIndex, Package->ImportedPublicExportHashes.Num());
+					Package->CellImports[CellImportIndex] = FPackageObjectIndex::FromPackageImportRef(PackageImportRef);
+					uint64 CellExportHash = GetCellExportHash(CellImport.VersePath);
+					Package->ImportedPublicExportHashes.Add(CellExportHash);
 					bFoundPackageIndex = true;
 					break;
 				}
@@ -480,11 +572,13 @@ void FPackageStoreOptimizer::ResolveExport(
 void FPackageStoreOptimizer::ProcessExports(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package, FPackageStorePackage::FUnresolvedImport* Imports) const
 {
 	int32 ExportCount = CookedHeaderData.ObjectExports.Num();
+	int32 CellExportCount = CookedHeaderData.CellExports.Num();
 
 	TArray<FPackageStorePackage::FUnresolvedExport> UnresolvedExports;
-	UnresolvedExports.SetNum(ExportCount);
+	UnresolvedExports.SetNum(ExportCount + CellExportCount);
 	Package->Exports.SetNum(ExportCount);
-	Package->ExportGraphNodes.Reserve(ExportCount * 2);
+	Package->CellExports.SetNum(CellExportCount);
+	Package->ExportGraphNodes.Reserve((ExportCount + CellExportCount) * 2);
 
 	auto PackageObjectIdFromPackageIndex =
 		[](const TArray<FPackageObjectIndex>& Imports, const FPackageIndex& PackageIndex) -> FPackageObjectIndex
@@ -526,7 +620,7 @@ void FPackageStoreOptimizer::ProcessExports(const FCookedHeaderData& CookedHeade
 			const FPackageStorePackage::FUnresolvedExport* FindCollidingExport = SeenPublicExportHashes.FindRef(Export.PublicExportHash);
 			if (FindCollidingExport)
 			{
-				UE_LOG(LogPackageStoreOptimizer, Fatal, TEXT("Export hash collision in package \"%s\": \"%s\" and \"%s"), *PackageNameStr, PackageRelativeName.GetData(), *FindCollidingExport->FullName.RightChop(PackageNameStr.Len()));
+				UE_LOG(LogPackageStoreOptimizer, Fatal, TEXT("Export hash collision in package \"%s\": \"%s\" and \"%s"), *PackageNameStr, PackageRelativeName.GetData(), *FindCollidingExport->FullName);
 			}
 			SeenPublicExportHashes.Add(Export.PublicExportHash, &UnresolvedExport);
 		}
@@ -545,6 +639,49 @@ void FPackageStoreOptimizer::ProcessExports(const FCookedHeaderData& CookedHeade
 			Export.Nodes[CommandType] = &Node;
 		}
 	}
+
+	TArrayView<FPackageStorePackage::FUnresolvedExport> UnresolvedCellExports = UnresolvedExports;
+	UnresolvedCellExports.RightChopInline(ExportCount);
+	for (int32 CellExportIndex = 0; CellExportIndex < CellExportCount; ++CellExportIndex)
+	{
+		const FCellExport& CellExport = CookedHeaderData.CellExports[CellExportIndex];
+
+		FPackageStorePackage::FCellExport& Export = Package->CellExports[CellExportIndex];
+		FPackageStorePackage::FUnresolvedExport& UnresolvedExport = UnresolvedCellExports[CellExportIndex];
+		check(CellExport.SerialOffset >= Package->CookedHeaderSize);
+		Export.SerialOffset = CellExport.SerialOffset - Package->CookedHeaderSize;
+		Export.SerialLayoutSize = CellExport.SerialLayoutSize;
+		Export.SerialSize = CellExport.SerialSize;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		FUtf8StringView VersePathUtf8 = CellExport.VersePath->AsStringView();
+#else
+		FUtf8StringView VersePathUtf8 = CellExport.VersePath;
+#endif
+		if (!VersePathUtf8.IsEmpty())
+		{
+			UnresolvedExport.FullName = FString(VersePathUtf8);
+			Export.PublicExportHash = GetCellExportHash(CellExport.VersePath);
+			if (const FPackageStorePackage::FUnresolvedExport* FindCollidingExport = SeenPublicExportHashes.FindRef(Export.PublicExportHash))
+			{
+				UE_LOG(LogPackageStoreOptimizer, Fatal, TEXT("Export hash collision in package \"%s\": \"%s\" and \"%s\""), *PackageNameStr, *UnresolvedExport.FullName, *FindCollidingExport->FullName);
+			}
+			SeenPublicExportHashes.Add(Export.PublicExportHash, &UnresolvedExport);
+		}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Export.CppClassInfo = CellExport.CppClassInfo->Name;
+#else
+		Export.CppClassInfo = CellExport.CppClassInfo;
+#endif
+
+		for (uint8 CommandType = 0; CommandType < FExportBundleEntry::ExportCommandType_Count; ++CommandType)
+		{
+			FPackageStorePackage::FExportGraphNode& Node = Package->ExportGraphNodes.AddDefaulted_GetRef();
+			Node.BundleEntry.CommandType = FExportBundleEntry::EExportCommandType(CommandType);
+			Node.BundleEntry.LocalExportIndex = ExportCount + CellExportIndex;
+			Export.Nodes[CommandType] = &Node;
+		}
+	}
 }
 
 void FPackageStoreOptimizer::ProcessPreloadDependencies(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package) const
@@ -553,9 +690,32 @@ void FPackageStoreOptimizer::ProcessPreloadDependencies(const FCookedHeaderData&
 
 	auto AddNodeDependency = [](FPackageStorePackage* Package, int32 FromExportIndex, FExportBundleEntry::EExportCommandType FromExportBundleCommandType, FPackageStorePackage::FExportGraphNode* ToNode)
 	{
-		FPackageStorePackage::FExport& FromExport = Package->Exports[FromExportIndex];
-		FPackageStorePackage::FExportGraphNode* FromNode = FromExport.Nodes[FromExportBundleCommandType];
+		FPackageStorePackage::FExportGraphNode* FromNode;
+		if (FromExportIndex < Package->Exports.Num())
+		{
+			FPackageStorePackage::FExport& FromExport = Package->Exports[FromExportIndex];
+			FromNode = FromExport.Nodes[FromExportBundleCommandType];
+		}
+		else
+		{
+			int32 CellExportIndex = FromExportIndex - Package->Exports.Num();
+			FPackageStorePackage::FCellExport& FromExport = Package->CellExports[CellExportIndex];
+			FromNode = FromExport.Nodes[FromExportBundleCommandType];
+		}
 		ToNode->InternalDependencies.Add(FromNode);
+	};
+
+	auto IsScriptImport = [](FPackageStorePackage* Package, int32 ImportIndex)
+	{
+		if (ImportIndex < Package->Imports.Num())
+		{
+			return Package->Imports[ImportIndex].IsScriptImport();
+		}
+		else
+		{
+			int32 CellImportIndex = ImportIndex - Package->Imports.Num();
+			return Package->CellImports[CellImportIndex].IsScriptImport();
+		}
 	};
 
 	TArray<FDependencyBundleHeader>& DependencyBundleHeaders = Package->GraphData.DependencyBundleHeaders;
@@ -585,7 +745,7 @@ void FPackageStoreOptimizer::ProcessPreloadDependencies(const FCookedHeaderData&
 				{
 					AddNodeDependency(Package, Dep.ToExport(), FExportBundleEntry::ExportCommandType_Create, Export.Nodes[FExportBundleEntry::ExportCommandType_Create]);
 				}
-				if (Dep.IsExport() || !Package->Imports[Dep.ToImport()].IsScriptImport())
+				if (Dep.IsExport() || !IsScriptImport(Package, Dep.ToImport()))
 				{
 					DependencyBundleEntries.AddDefaulted_GetRef().LocalImportOrExportIndex = Dep;
 					++DependencyBundleHeader.EntryCount[FExportBundleEntry::ExportCommandType_Create][FExportBundleEntry::ExportCommandType_Create];
@@ -602,7 +762,7 @@ void FPackageStoreOptimizer::ProcessPreloadDependencies(const FCookedHeaderData&
 				{
 					AddNodeDependency(Package, Dep.ToExport(), FExportBundleEntry::ExportCommandType_Serialize, Export.Nodes[FExportBundleEntry::ExportCommandType_Create]);
 				}
-				if (Dep.IsExport() || !Package->Imports[Dep.ToImport()].IsScriptImport())
+				if (Dep.IsExport() || !IsScriptImport(Package, Dep.ToImport()))
 				{
 					DependencyBundleEntries.AddDefaulted_GetRef().LocalImportOrExportIndex = Dep;
 					++DependencyBundleHeader.EntryCount[FExportBundleEntry::ExportCommandType_Create][FExportBundleEntry::ExportCommandType_Serialize];
@@ -618,7 +778,7 @@ void FPackageStoreOptimizer::ProcessPreloadDependencies(const FCookedHeaderData&
 				{
 					AddNodeDependency(Package, Dep.ToExport(), FExportBundleEntry::ExportCommandType_Create, Export.Nodes[FExportBundleEntry::ExportCommandType_Serialize]);
 				}
-				if (Dep.IsExport() || !Package->Imports[Dep.ToImport()].IsScriptImport())
+				if (Dep.IsExport() || !IsScriptImport(Package, Dep.ToImport()))
 				{
 					DependencyBundleEntries.AddDefaulted_GetRef().LocalImportOrExportIndex = Dep;
 					++DependencyBundleHeader.EntryCount[FExportBundleEntry::ExportCommandType_Serialize][FExportBundleEntry::ExportCommandType_Create];
@@ -633,7 +793,59 @@ void FPackageStoreOptimizer::ProcessPreloadDependencies(const FCookedHeaderData&
 				{
 					AddNodeDependency(Package, Dep.ToExport(), FExportBundleEntry::ExportCommandType_Serialize, Export.Nodes[FExportBundleEntry::ExportCommandType_Serialize]);
 				}
-				if (Dep.IsExport() || !Package->Imports[Dep.ToImport()].IsScriptImport())
+				if (Dep.IsExport() || !IsScriptImport(Package, Dep.ToImport()))
+				{
+					DependencyBundleEntries.AddDefaulted_GetRef().LocalImportOrExportIndex = Dep;
+					++DependencyBundleHeader.EntryCount[FExportBundleEntry::ExportCommandType_Serialize][FExportBundleEntry::ExportCommandType_Serialize];
+				}
+			}
+		}
+		else
+		{
+			DependencyBundleHeader.FirstEntryIndex = -1;
+		}
+	}
+
+	for (int32 CellExportIndex = 0; CellExportIndex < Package->CellExports.Num(); ++CellExportIndex)
+	{
+		FPackageStorePackage::FCellExport& Export = Package->CellExports[CellExportIndex];
+		const FCellExport& CellExport = CookedHeaderData.CellExports[CellExportIndex];
+
+		int ExportIndex = Package->Exports.Num() + CellExportIndex;
+		AddNodeDependency(Package, ExportIndex, FExportBundleEntry::ExportCommandType_Create, Export.Nodes[FExportBundleEntry::ExportCommandType_Serialize]);
+
+		FDependencyBundleHeader& DependencyBundleHeader = DependencyBundleHeaders.AddDefaulted_GetRef();
+		FMemory::Memzero(&DependencyBundleHeader, sizeof(FDependencyBundleHeader));
+
+		if (CellExport.FirstExportDependency >= 0)
+		{
+			DependencyBundleHeader.FirstEntryIndex = DependencyBundleEntries.Num();
+
+			int32 StartIndex = CellExport.FirstExportDependency +
+				CellExport.SerializationBeforeSerializationDependencies;
+			for (int32 Index = StartIndex; Index < StartIndex + CellExport.CreateBeforeSerializationDependencies; ++Index)
+			{
+				FPackageIndex Dep = CookedHeaderData.PreloadDependencies[Index];
+				if (Dep.IsExport())
+				{
+					AddNodeDependency(Package, Dep.ToExport(), FExportBundleEntry::ExportCommandType_Create, Export.Nodes[FExportBundleEntry::ExportCommandType_Serialize]);
+				}
+				if (Dep.IsExport() || !IsScriptImport(Package, Dep.ToImport()))
+				{
+					DependencyBundleEntries.AddDefaulted_GetRef().LocalImportOrExportIndex = Dep;
+					++DependencyBundleHeader.EntryCount[FExportBundleEntry::ExportCommandType_Serialize][FExportBundleEntry::ExportCommandType_Create];
+				}
+			}
+
+			StartIndex = CellExport.FirstExportDependency;
+			for (int32 Index = StartIndex; Index < StartIndex + CellExport.SerializationBeforeSerializationDependencies; ++Index)
+			{
+				FPackageIndex Dep = CookedHeaderData.PreloadDependencies[Index];
+				if (Dep.IsExport())
+				{
+					AddNodeDependency(Package, Dep.ToExport(), FExportBundleEntry::ExportCommandType_Serialize, Export.Nodes[FExportBundleEntry::ExportCommandType_Serialize]);
+				}
+				if (Dep.IsExport() || !IsScriptImport(Package, Dep.ToImport()))
 				{
 					DependencyBundleEntries.AddDefaulted_GetRef().LocalImportOrExportIndex = Dep;
 					++DependencyBundleHeader.EntryCount[FExportBundleEntry::ExportCommandType_Serialize][FExportBundleEntry::ExportCommandType_Serialize];
@@ -779,6 +991,28 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	}
 	uint64 ExportMapSize = ExportMapArchive.Tell();
 
+	FBufferWriter CellImportMapArchive(nullptr, 0, EBufferWriterFlags::AllowResize | EBufferWriterFlags::TakeOwnership);
+	for (FPackageObjectIndex& CellImport : Package->CellImports)
+	{
+		CellImportMapArchive << CellImport;
+	}
+	uint64 CellImportMapSize = CellImportMapArchive.Tell();
+
+	FBufferWriter CellExportMapArchive(nullptr, 0, EBufferWriterFlags::AllowResize | EBufferWriterFlags::TakeOwnership);
+	for (const FPackageStorePackage::FCellExport& CellExport : Package->CellExports)
+	{
+		FCellExportMapEntry CellExportMapEntry;
+		CellExportMapEntry.CookedSerialOffset = CellExport.SerialOffset;
+		CellExportMapEntry.CookedSerialLayoutSize = CellExport.SerialLayoutSize;
+		CellExportMapEntry.CookedSerialSize = CellExport.SerialSize;
+		CellExportMapEntry.PublicExportHash = CellExport.PublicExportHash;
+		Package->NameMapBuilder.MarkNameAsReferenced(CellExport.CppClassInfo);
+		CellExportMapEntry.CppClassInfo = Package->NameMapBuilder.MapName(CellExport.CppClassInfo);
+
+		CellExportMapArchive << CellExportMapEntry;
+	}
+	uint64 CellExportMapSize = CellExportMapArchive.Tell();
+
 	FBufferWriter ExportBundleEntriesArchive(nullptr, 0, EBufferWriterFlags::AllowResize | EBufferWriterFlags::TakeOwnership);
 	for (FExportBundleEntry BundleEntry : Package->GraphData.ExportBundleEntries)
 	{
@@ -854,6 +1088,8 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 		+ ImportedPublicExportHashesSize
 		+ ImportMapSize
 		+ ExportMapSize
+		+ CellImportMapSize
+		+ CellExportMapSize
 		+ ExportBundleEntriesSize
 		+ GraphDataSize
 		+ ImportedPackagesSize;
@@ -909,7 +1145,9 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	PackageSummary->ExportMapOffset = HeaderArchive.Tell();
 	HeaderArchive.Serialize(ExportMapArchive.GetWriterData(), ExportMapArchive.Tell());
 	CellOffsets->CellImportMapOffset = HeaderArchive.Tell();
+	HeaderArchive.Serialize(CellImportMapArchive.GetWriterData(), CellImportMapArchive.Tell());
 	CellOffsets->CellExportMapOffset = HeaderArchive.Tell();
+	HeaderArchive.Serialize(CellExportMapArchive.GetWriterData(), CellExportMapArchive.Tell());
 	// raw arrays of 4-byte aligned items
 	PackageSummary->ExportBundleEntriesOffset = HeaderArchive.Tell();
 	HeaderArchive.Serialize(ExportBundleEntriesArchive.GetWriterData(), ExportBundleEntriesArchive.Tell());
@@ -1008,6 +1246,27 @@ void FPackageStoreOptimizer::FindScriptObjects()
 {
 	FindScriptObjects(ScriptObjectsMap);
 	TotalScriptObjectCount = ScriptObjectsMap.Num();
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (Verse::VPackage* BuiltInPackage = Verse::GlobalProgram->LookupPackage("$BuiltIn"))
+	{
+		for (int32 Index = 0; Index < BuiltInPackage->NumDefinitions(); ++Index)
+		{
+			Verse::VUniqueString& VersePath = BuiltInPackage->GetDefinitionName(Index);
+			FPackageObjectIndex GlobalImportIndex = FPackageObjectIndex::FromVersePath(VersePath.AsStringView());
+
+			FScriptCellData* ScriptImport = ScriptCellsMap.Find(GlobalImportIndex);
+			if (ScriptImport)
+			{
+				UE_LOG(LogPackageStoreOptimizer, Fatal, TEXT("Import name hash collision \"%s\" and \"%s\""), *VersePath.AsString(), *FString(ScriptImport->VersePath));
+			}
+
+			ScriptImport = &ScriptCellsMap.Add(GlobalImportIndex);
+			ScriptImport->GlobalIndex = GlobalImportIndex;
+			ScriptImport->VersePath = VersePath.AsStringView();
+		}
+	}
+#endif
 }
 
 void FPackageStoreOptimizer::FindScriptObjects(TMap<FPackageObjectIndex, FScriptObjectData>& OutScriptObjectsMap)

@@ -10,6 +10,7 @@
 #include "UObject/UObjectMarks.h"
 #include "IO/IoContainerHeader.h"
 
+namespace Verse { struct VUniqueString; }
 class FBufferWriter;
 
 class FPackageStoreNameMapBuilder
@@ -106,8 +107,6 @@ public:
 	}
 
 private:
-	struct FExportGraphNode;
-
 	struct FExportGraphNode
 	{
 		FExportBundleEntry BundleEntry;
@@ -130,6 +129,15 @@ private:
 		bool bNotForClient = false;
 		bool bNotForServer = false;
 		bool bIsPublic = false;
+		FExportGraphNode* Nodes[FExportBundleEntry::ExportCommandType_Count] = { nullptr };
+	};
+	struct FCellExport
+	{
+		uint64 PublicExportHash = 0;
+		FName CppClassInfo;
+		uint64 SerialOffset = uint64(-1);
+		uint64 SerialLayoutSize = uint64(-1);
+		uint64 SerialSize = uint64(-1);
 		FExportGraphNode* Nodes[FExportBundleEntry::ExportCommandType_Count] = { nullptr };
 	};
 
@@ -188,6 +196,8 @@ private:
 	FPackageStoreNameMapBuilder NameMapBuilder;
 	TArray<FPackageObjectIndex> Imports;
 	TArray<FExport> Exports;
+	TArray<FPackageObjectIndex> CellImports;
+	TArray<FCellExport> CellExports;
 	TArray<FExportGraphNode> ExportGraphNodes;
 	FGraphData GraphData;
 
@@ -214,6 +224,11 @@ public:
 		FPackageObjectIndex GlobalIndex;
 		FPackageObjectIndex OuterIndex;
 		FPackageObjectIndex CDOClassIndex;
+	};
+	struct FScriptCellData
+	{
+		FUtf8String VersePath;
+		FPackageObjectIndex GlobalIndex;
 	};
 
 	uint64 GetTotalScriptObjectCount() const
@@ -243,6 +258,8 @@ private:
 		TArray<FName> SummaryNames;
 		TArray<FObjectImport> ObjectImports;
 		TArray<FObjectExport> ObjectExports;
+		TArray<FCellImport> CellImports;
+		TArray<FCellExport> CellExports;
 		TArray<FPackageIndex> PreloadDependencies;
 		TArray<FObjectDataResource> DataResources;
 		TArray<FName> SoftPackageReferences;
@@ -251,6 +268,10 @@ private:
 	using FExportGraphEdges = TMultiMap<FPackageStorePackage::FExportGraphNode*, FPackageStorePackage::FExportGraphNode*>;
 
 	static uint64 GetPublicExportHash(FStringView PackageRelativeExportPath);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	static uint64 GetCellExportHash(Verse::VUniqueString* VersePath);
+#endif
+	static uint64 GetCellExportHash(FUtf8StringView VersePath);
 	FCookedHeaderData LoadCookedHeader(const FIoBuffer& CookedHeaderBuffer) const;
 	void ResolveImport(FPackageStorePackage::FUnresolvedImport* Imports, const FObjectImport* ObjectImports, int32 LocalImportIndex) const;
 	void ProcessImports(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package, TArray<FPackageStorePackage::FUnresolvedImport>& UnresolvedImports) const;
@@ -266,5 +287,6 @@ private:
 	void FindScriptObjects();
 
 	TMap<FPackageObjectIndex, FScriptObjectData> ScriptObjectsMap;
+	TMap<FPackageObjectIndex, FScriptCellData> ScriptCellsMap;
 	uint64 TotalScriptObjectCount = 0;
 };

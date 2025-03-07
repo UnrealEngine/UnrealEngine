@@ -28,6 +28,8 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectThreadContext.h"
 
+namespace Verse { struct VCell; }
+
 /**
  * Wraps an object tagged as export along with some of its harvested settings
  */
@@ -251,6 +253,31 @@ struct FHarvestedRealm
 		return NotExcluded.Contains(InObject);
 	}
 
+	void AddCellImport(Verse::VCell* InCell)
+	{
+		CellImports.Add(InCell);
+	}
+
+	void AddCellExport(Verse::VCell* InCell)
+	{
+		CellExports.Add(InCell);
+	}
+
+	bool IsCellImport(Verse::VCell* InCell) const
+	{
+		return CellImports.Contains(InCell);
+	}
+
+	bool IsCellExport(Verse::VCell* InCell) const
+	{
+		return CellExports.Contains(InCell);
+	}
+
+	bool IsCellIncluded(Verse::VCell* InCell) const
+	{
+		return IsCellImport(InCell) || IsCellExport(InCell);
+	}
+
 	TSet<FTaggedExport>& GetExports()
 	{
 		return Exports;
@@ -269,6 +296,16 @@ struct FHarvestedRealm
 	const TSet<TObjectPtr<UObject>>& GetImports() const
 	{
 		return Imports;
+	}
+
+	const TSet<Verse::VCell*>& GetCellExports() const
+	{
+		return CellExports;
+	}
+
+	const TSet<Verse::VCell*>& GetCellImports() const
+	{
+		return CellImports;
 	}
 
 	const TSet<FName>& GetSoftPackageReferenceList() const
@@ -349,6 +386,36 @@ struct FHarvestedRealm
 	TMap<TObjectPtr<UObject>, TSet<TObjectPtr<UObject>>>& GetNativeObjectDependencies()
 	{
 		return ExportNativeObjectDependencies;
+	}
+
+	const TMap<TObjectPtr<UObject>, TSet<Verse::VCell*>>& GetCellDependencies() const
+	{
+		return ExportCellDependencies;
+	}
+
+	TMap<TObjectPtr<UObject>, TSet<Verse::VCell*>>& GetCellDependencies()
+	{
+		return ExportCellDependencies;
+	}
+
+	const TMap<Verse::VCell*, TSet<TObjectPtr<UObject>>>& GetCellObjectDependencies() const
+	{
+		return CellExportObjectDependencies;
+	}
+
+	TMap<Verse::VCell*, TSet<TObjectPtr<UObject>>>& GetCellObjectDependencies()
+	{
+		return CellExportObjectDependencies;
+	}
+
+	const TMap<Verse::VCell*, TSet<Verse::VCell*>>& GetCellCellDependencies() const
+	{
+		return CellExportCellDependencies;
+	}
+
+	TMap<Verse::VCell*, TSet<Verse::VCell*>>& GetCellCellDependencies()
+	{
+		return CellExportCellDependencies;
 	}
 
 	bool NameExists(const FName& Name) const
@@ -462,6 +529,10 @@ private:
 	// (performance, loading behavior, other?)/ But some features such as allowed-import access warnings need
 	// to consider only the direct imports.
 	TSet<TObjectPtr<UObject>> DirectImports;
+	// Set of Verse cells marked as export
+	TSet<Verse::VCell*> CellExports;
+	// Set of Verse cells marked as import
+	TSet<Verse::VCell*> CellImports;
 	// Set of names referenced from export serialization
 	TSet<FNameEntryId> NamesReferencedFromExportData;
 	// Set of names referenced from the package header (import and export table object names etc)
@@ -480,6 +551,12 @@ private:
 	TMap<TObjectPtr<UObject>, TSet<TObjectPtr<UObject>>> ExportObjectDependencies;
 	// Map of objects to their native dependencies
 	TMap<TObjectPtr<UObject>, TSet<TObjectPtr<UObject>>> ExportNativeObjectDependencies;
+	// Map of objects to their cell dependencies
+	TMap<TObjectPtr<UObject>, TSet<Verse::VCell*>> ExportCellDependencies;
+	// Map of cells to their object dependencies
+	TMap<Verse::VCell*, TSet<TObjectPtr<UObject>>> CellExportObjectDependencies;
+	// Map of cells to their cell dependencies
+	TMap<Verse::VCell*, TSet<Verse::VCell*>> CellExportCellDependencies;
 };
 
 
@@ -934,6 +1011,16 @@ public:
 		return GetHarvestedRealm(ESaveRealm::Game).GetImports();
 	}
 
+	const TSet<Verse::VCell*>& GetCellExports() const
+	{
+		return GetHarvestedRealm().GetCellExports();
+	}
+
+	const TSet<Verse::VCell*>& GetCellImports() const
+	{
+		return GetHarvestedRealm().GetCellImports();
+	}
+
 	const TSet<FName>& GetSoftPackageReferenceList() const
 	{
 		return GetHarvestedRealm().GetSoftPackageReferenceList();
@@ -1023,6 +1110,21 @@ public:
 	const TMap<TObjectPtr<UObject>, TSet<TObjectPtr<UObject>>>& GetNativeObjectDependencies() const
 	{
 		return GetHarvestedRealm().GetNativeObjectDependencies();
+	}
+
+	const TMap<TObjectPtr<UObject>, TSet<Verse::VCell*>>& GetCellDependencies() const
+	{
+		return GetHarvestedRealm().GetCellDependencies();
+	}
+
+	const TMap<Verse::VCell*, TSet<TObjectPtr<UObject>>>& GetCellObjectDependencies() const
+	{
+		return GetHarvestedRealm().GetCellObjectDependencies();
+	}
+
+	const TMap<Verse::VCell*, TSet<Verse::VCell*>>& GetCellCellDependeices() const
+	{
+		return GetHarvestedRealm().GetCellCellDependencies();
 	}
 
 	bool NameExists(const FName& Name) const

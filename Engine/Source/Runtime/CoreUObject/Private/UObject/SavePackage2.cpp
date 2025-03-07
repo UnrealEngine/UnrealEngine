@@ -51,6 +51,13 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectSerializeContext.h"
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/Inline/VVMClassInline.h"
+#include "VerseVM/VVMGlobalProgram.h"
+#include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseStruct.h"
+#endif
 
 #if ENABLE_COOK_STATS
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -382,10 +389,28 @@ ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 				return true;
 			}, true/*bIncludeNestedObjects */, RF_Transient);
 	}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+	if (Verse::VPackage* VersePackage = Verse::GlobalProgram->LookupPackage(Context, SaveContext.GetPackage()))
+	{
+		Harvester.TryHarvestCellExport(VersePackage);
+	}
+#endif
 	// Now process harvested roots
 	while (FPackageHarvester::FExportWithContext ExportContext = Harvester.PopExportToProcess())
 	{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		if (ExportContext.Export)
+		{
+			Harvester.ProcessExport(ExportContext);
+		}
+		else if (ExportContext.CellExport)
+		{
+			Harvester.ProcessCellExport(ExportContext);
+		}
+#else
 		Harvester.ProcessExport(ExportContext);
+#endif
 	}
 
 	// If we have a valid optional context and we are saving it,
@@ -580,7 +605,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 
 	/// Export validation for game/editor realm
 	// Check if we gathered any exports
-	if (SaveContext.GetExports().Num() == 0)
+	if (SaveContext.GetExports().Num() == 0 && SaveContext.GetCellExports().Num() == 0)
 	{
 		UE_CLOG(SaveContext.IsGenerateSaveError(), LogSavePackage, Verbose, TEXT("No exports found (or all exports are editor-only) for %s. Package will not be saved."), SaveContext.GetFilename());
 		return SaveContext.IsCooking() ? ESavePackageResult::ContainsEditorOnlyData : ESavePackageResult::Error;
@@ -1359,6 +1384,43 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 		}
 	}
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// Gather VersePaths
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+	TMap<Verse::VCell*, Verse::VUniqueString*> VersePathMap;
+	{
+		TSet<Verse::VPackage*> VersePackages;
+		for (Verse::VCell* Import : SaveContext.GetCellImports())
+		{
+			VersePackages.Add(Context.PackageForCell(Import));
+		}
+		for (Verse::VCell* Export : SaveContext.GetCellExports())
+		{
+			if (Export->GetCppClassInfo()->SerializeIdentity)
+			{
+				VersePackages.Add(Context.PackageForCell(Export));
+			}
+		}
+
+		VersePathMap.Reserve(SaveContext.GetCellImports().Num() + SaveContext.GetCellExports().Num());
+		for (Verse::VPackage* VersePackage : VersePackages)
+		{
+			VersePathMap.Add(VersePackage, &VersePackage->GetRootPath());
+			for (int32 Index = 0; Index < VersePackage->NumDefinitions(); ++Index)
+			{
+				Verse::VUniqueString* VersePath = &VersePackage->GetDefinitionName(Index);
+				Verse::VCell* Cell = VersePackage->GetDefinition(Index).Follow().ExtractCell();
+				VersePathMap.Add(Cell, VersePath);
+			}
+		}
+	}
+
+	auto ProjectVersePath = [](FCellResource& CellResource)
+	{
+		return CellResource.VersePath->AsStringView();
+	};
+#endif
+
 	// Build ImportMap
 	{
 		SCOPED_SAVETIMER(UPackage_Save_BuildImportMap);
@@ -1398,7 +1460,16 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 		}
 		Linker->Summary.ImportCount = Linker->ImportMap.Num();
 
-		Linker->Summary.CellImportCount = 0;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		for (Verse::VCell* const& Import : SaveContext.GetCellImports())
+		{
+			FCellImport& CellImport = Linker->CellImportMap.Add_GetRef(FCellImport(Import));
+			ensure(Import->GetCppClassInfo()->SerializeIdentity);
+			CellImport.VersePath = VersePathMap[Import];
+		}
+		Algo::SortBy(Linker->CellImportMap, ProjectVersePath);
+#endif
+		Linker->Summary.CellImportCount = Linker->CellImportMap.Num();
 	}
 
 	// Build ExportMap & Package Netplay data
@@ -1427,7 +1498,23 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 		}
 		Linker->Summary.ExportCount = Linker->ExportMap.Num();
 
-		Linker->Summary.CellExportCount = 0;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Verse::VUniqueString& EmptyVersePath = Verse::VUniqueString::New(Context, "");
+		for (Verse::VCell* const& Export : SaveContext.GetCellExports())
+		{
+			FCellExport& CellExport = Linker->CellExportMap.Add_GetRef(FCellExport(Export));
+			if (Verse::VUniqueString** VersePath = VersePathMap.Find(Export))
+			{
+				CellExport.VersePath = *VersePath;
+			}
+			else
+			{
+				CellExport.VersePath = &EmptyVersePath;
+			}
+		}
+		Algo::SortBy(Linker->CellExportMap, ProjectVersePath);
+#endif
+		Linker->Summary.CellExportCount = Linker->CellExportMap.Num();
 	}
 
 	// Build Linker Reverse Mapping
@@ -1443,6 +1530,21 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 			UObject* Object = Linker->ImportMap[ImportIndex].XObject;
 			check(Object);
 			Linker->ObjectIndicesMap.Add(Object, FPackageIndex::FromImport(ImportIndex));
+		}
+
+		int32 CellExportOffset = Linker->ExportMap.Num();
+		for (int32 CellExportIndex = 0; CellExportIndex < Linker->CellExportMap.Num(); ++CellExportIndex)
+		{
+			Verse::VCell* Cell = Linker->CellExportMap[CellExportIndex].Cell;
+			check(Cell);
+			Linker->CellIndicesMap.Add(Cell, FPackageIndex::FromExport(CellExportOffset + CellExportIndex));
+		}
+		int32 CellImportOffset = Linker->ImportMap.Num();
+		for (int32 CellImportIndex = 0; CellImportIndex < Linker->CellImportMap.Num(); ++CellImportIndex)
+		{
+			Verse::VCell* Cell = Linker->CellImportMap[CellImportIndex].Cell;
+			check(Cell);
+			Linker->CellIndicesMap.Add(Cell, FPackageIndex::FromImport(CellImportOffset + CellImportIndex));
 		}
 	}
 
@@ -1571,6 +1673,15 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 				checkf(false, TEXT("NULL XObject for import - Object: %s Class: %s"), *Import.ObjectName.ToString(), *Import.ClassName.ToString());
 			}
 		}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		for (FCellImport& CellImport : Linker->CellImportMap)
+		{
+			Verse::VPackage* VersePackage = Context.PackageForCell(CellImport.Cell);
+			CellImport.PackageIndex = Linker->MapObject(VersePackage->GetUPackage());
+			ensure(!CellImport.PackageIndex.IsNull());
+		}
+#endif
 	}
 	return ReturnSuccessOrCancel();
 }
@@ -1740,6 +1851,54 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 						}
 					}
 				}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+				// TODO: This may make more sense behind something like GetPreloadCellDependencies
+				Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+				if (Export.Object->IsA(UVerseClass::StaticClass()))
+				{
+					// Load inheritance chain and native methods before linking
+					Verse::VClass* Class = CastChecked<UVerseClass>(Export.Object)->Class.Get();
+					Verse::VArchetype& ClassArchetype = Class->GetArchetype();
+					for (Verse::VArchetype* Archetype = &ClassArchetype;
+						Archetype != nullptr;
+						Archetype = Archetype->NextArchetype.Get(Context).DynamicCast<Verse::VArchetype>())
+					{
+						Verse::VClass* ArchetypeClass = Archetype->Class.Get(Context).Follow().DynamicCast<Verse::VClass>();
+						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[ArchetypeClass]);
+						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Archetype]);
+
+						for (int32 Index = 0; Index < Archetype->NumEntries; ++Index)
+						{
+							Verse::VArchetype::VEntry& Entry = Archetype->Entries[Index];
+							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Entry.Name.Get()]);
+							if (Verse::VCell* Value = Entry.Value.Get().ExtractCell())
+							{
+								SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Value]);
+							}
+						}
+					}
+
+					// Load VPackage entries used for native binding before linking
+					if (Class->IsNativeBound())
+					{
+						Verse::VPackage* VersePackage = &Class->GetPackage();
+						Verse::VArray* VersePackageName = &VersePackage->GetName();
+						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[VersePackage]);
+						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[VersePackageName]);
+					}
+				}
+				if (Export.Object->IsA(UVerseStruct::StaticClass()))
+				{
+					Verse::VClass* Class = &CastChecked<UVerseStruct>(Export.Object)->EmergentType->Type->StaticCast<Verse::VClass>();
+					if (Class->IsNativeBound())
+					{
+						Verse::VPackage* VersePackage = &Class->GetPackage();
+						Verse::VArray* VersePackageName = &VersePackage->GetName();
+						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[VersePackage]);
+						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[VersePackageName]);
+					}
+				}
+#endif
 			}
 			{
 				CreateBeforeSerializationDependencies.Reset();
@@ -1766,6 +1925,14 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 						}
 					}
 				}
+				{
+					const TSet<Verse::VCell*>& CellDeps = SaveContext.GetCellDependencies()[Export.Object];
+					for (Verse::VCell* Cell : CellDeps)
+					{
+						FPackageIndex Dep = Linker->CellIndicesMap.FindRef(Cell);
+						CreateBeforeSerializationDependencies.Add(Dep);
+					}
+				}
 			}
 			{
 				CreateBeforeCreateDependencies.Reset();
@@ -1778,11 +1945,38 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 			{
 				check(Export.Object);
 				check(!Dep.IsNull());
-				UObject* DepObject = Dep.IsExport() ? Linker->Exp(Dep).Object : Linker->Imp(Dep).XObject;
-				check(DepObject);
+				UObject* DepObject = nullptr;
+				if (Dep.IsExport())
+				{
+					if (Linker->ExportMap.IsValidIndex(Dep.ToExport()))
+					{
+						DepObject = Linker->Exp(Dep).Object;
+						check(DepObject);
+					}
+					else
+					{
+						int32 CellExport = Dep.ToExport() - Linker->ExportMap.Num();
+						check(Linker->CellExportMap.IsValidIndex(CellExport));
+						check(Linker->CellExportMap[CellExport].Cell);
+					}
+				}
+				else
+				{
+					if (Linker->ImportMap.IsValidIndex(Dep.ToImport()))
+					{
+						DepObject = Linker->Imp(Dep).XObject;
+						check(DepObject);
+					}
+					else
+					{
+						int32 CellImport = Dep.ToImport() - Linker->ImportMap.Num();
+						check(Linker->CellImportMap.IsValidIndex(CellImport));
+						check(Linker->CellImportMap[CellImport].Cell);
+					}
+				}
 
 				Linker->DepListForErrorChecking.Add(Dep);
-				if (EDLCookChecker)
+				if (EDLCookChecker && DepObject)
 				{
 					EDLCookChecker->AddArc(DepObject, bDepIsSerialize, Export.Object, bExportIsSerialize);
 				}
@@ -1854,6 +2048,69 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 			}
 		}
 		UE_LOG(LogSavePackage, VeryVerbose, TEXT("Saved %d dependencies for %d exports."), Linker->Summary.PreloadDependencyCount, Linker->ExportMap.Num());
+
+		for (int32 CellExportIndex = 0; CellExportIndex < Linker->CellExportMap.Num(); ++CellExportIndex)
+		{
+			FCellExport& Export = Linker->CellExportMap[CellExportIndex];
+			check(Export.Cell);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+			{
+				SerializationBeforeSerializationDependencies.Reset();
+				if (Verse::VPackage* Package = Export.Cell->DynamicCast<Verse::VPackage>())
+				{
+					FPackageIndex Index = Linker->CellIndicesMap[&Package->GetName()];
+					SerializationBeforeSerializationDependencies.Add(Index);
+				}
+			}
+#endif
+			{
+				CreateBeforeSerializationDependencies.Reset();
+				{
+					const TSet<TObjectPtr<UObject>>& Depends = SaveContext.GetCellObjectDependencies()[Export.Cell];
+					for (TObjectPtr<UObject> Object : Depends)
+					{
+						FPackageIndex Dep = Linker->ObjectIndicesMap.FindRef(Object);
+						IncludeIndexAsDependency(CreateBeforeSerializationDependencies, Dep);
+					}
+				}
+				{
+					const TSet<Verse::VCell*>& CellDeps = SaveContext.GetCellCellDependeices()[Export.Cell];
+					for (Verse::VCell* Cell : CellDeps)
+					{
+						FPackageIndex Dep = Linker->CellIndicesMap.FindRef(Cell);
+						CreateBeforeSerializationDependencies.Add(Dep);
+					}
+				}
+			}
+
+			for (FPackageIndex Index : SerializationBeforeSerializationDependencies)
+			{
+				if (Export.FirstExportDependency == -1)
+				{
+					Export.FirstExportDependency = Linker->Summary.PreloadDependencyCount;
+					check(Export.SerializationBeforeSerializationDependencies == 0 && Export.CreateBeforeSerializationDependencies == 0);
+				}
+				Linker->Summary.PreloadDependencyCount++;
+				Export.SerializationBeforeSerializationDependencies++;
+				DepedenciesStream.EnterElement() << Index;
+			}
+			for (FPackageIndex Index : CreateBeforeSerializationDependencies)
+			{
+				if (SerializationBeforeSerializationDependencies.Contains(Index))
+				{
+					continue;
+				}
+				if (Export.FirstExportDependency == -1)
+				{
+					Export.FirstExportDependency = Linker->Summary.PreloadDependencyCount;
+					check(Export.SerializationBeforeSerializationDependencies == 0 && Export.CreateBeforeSerializationDependencies == 0);
+				}
+				Linker->Summary.PreloadDependencyCount++;
+				Export.CreateBeforeSerializationDependencies++;
+				DepedenciesStream.EnterElement() << Index;
+			}
+		}
 	}
 }
 
@@ -2008,11 +2265,19 @@ ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArc
 	// Save Dummy Cell Import Map, overwritten later.
 	{
 		Linker->Summary.CellImportOffset = (int32)Linker->Tell();
+		for (FCellImport& CellImport : Linker->CellImportMap)
+		{
+			*Linker << CellImport;
+		}
 	}
 
 	// Save Dummy Cell Export Map, overwritten later.
 	{
 		Linker->Summary.CellExportOffset = (int32)Linker->Tell();
+		for (FCellExport& CellExport : Linker->CellExportMap)
+		{
+			*Linker << CellExport;
+		}
 	}
 
 	// Save Depend Map
@@ -2250,6 +2515,35 @@ ESavePackageResult WritePackageTextHeader(FStructuredArchive::FRecord& Structure
 			check(Export.ScriptSerializationStartOffset == 0);
 		}
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+	for (int32 CellExportIndex = 0; CellExportIndex < Linker.CellExportMap.Num(); CellExportIndex++)
+	{
+		FCellExport& Export = Linker.CellExportMap[CellExportIndex];
+
+		Export.SerialOffset = ExportsArchive.Tell();
+
+		FExportProxyArchive Ar(ExportsArchive);
+		TGuardValue<FArchive*> GuardSaver(Linker.Saver, &Ar);
+
+		{
+			FStructuredArchiveFromArchive StructuredArchive(Linker);
+			Verse::FStructuredArchiveVisitor Visitor(Context, StructuredArchive.GetSlot().EnterRecord());
+			Export.CppClassInfo->SerializeLayout(Context, Export.Cell, Visitor);
+		}
+
+		Export.SerialLayoutSize = ExportsArchive.Tell() - Export.SerialOffset;
+
+		{
+			FStructuredArchiveFromArchive StructuredArchive(Linker);
+			Verse::FStructuredArchiveVisitor Visitor(Context, StructuredArchive.GetSlot().EnterRecord());
+			Export.Cell->Serialize(Context, Visitor);
+		}
+
+		Export.SerialSize = ExportsArchive.Tell() - Export.SerialOffset;
+	}
+#endif
 
 	return Linker.IsError() ? ESavePackageResult::Error : ReturnSuccessOrCancel();
 }
@@ -2605,12 +2899,22 @@ ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredAr
 	{
 		Linker->Seek(Linker->Summary.CellImportOffset);
 		FStructuredArchive::FStream CellExportTableStream = StructuredArchiveRoot.EnterStream(TEXT("CellImportTable"));
+
+		for (FCellImport& CellImport : Linker->CellImportMap)
+		{
+			CellExportTableStream.EnterElement() << CellImport;
+		}
 	}
 	// Write Real Cell Export Map
 	if (!SaveContext.IsTextFormat())
 	{
 		Linker->Seek(Linker->Summary.CellExportOffset);
 		FStructuredArchive::FStream CellExportTableStream = StructuredArchiveRoot.EnterStream(TEXT("CellExportTable"));
+
+		for (FCellExport& CellExport : Linker->CellExportMap)
+		{
+			CellExportTableStream.EnterElement() << CellExport;
+		}
 	}
 
 	// Figure out if at leat one export is marked as an asset
@@ -3074,6 +3378,13 @@ ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContext, ESaveRealm Har
 					if (Export.Object)
 					{
 						Export.SerialOffset += Linker.Summary.TotalHeaderSize;
+					}
+				}
+				for (FCellExport& CellExport : Linker.CellExportMap)
+				{
+					if (CellExport.Cell)
+					{
+						CellExport.SerialOffset += Linker.Summary.TotalHeaderSize;
 					}
 				}
 			}

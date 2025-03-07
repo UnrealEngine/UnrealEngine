@@ -3,6 +3,10 @@
 #include "UObject/ObjectResource.h"
 #include "UObject/Class.h"
 #include "Templates/Casts.h"
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMUniqueString.h"
+#endif
 
 /*-----------------------------------------------------------------------------
 	Helper functions.
@@ -420,5 +424,121 @@ void FObjectDataResource::Serialize(FStructuredArchive::FSlot Slot, TArray<FObje
 	for (FObjectDataResource& DataResource : DataResources)
 	{
 		SerializeDataResource(Stream.EnterElement(), Version, DataResource);
+	}
+}
+
+FCellExport::FCellExport()
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	: CppClassInfo(nullptr)
+#else
+	: CppClassInfo(NAME_None)
+#endif
+	, SerialOffset(0)
+	, SerialLayoutSize(0)
+	, SerialSize(0)
+	, Cell(nullptr)
+	, FirstExportDependency(-1)
+	, SerializationBeforeSerializationDependencies(0)
+	, CreateBeforeSerializationDependencies(0)
+{
+}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+FCellExport::FCellExport(Verse::VCell* InCell)
+	: CppClassInfo(InCell->GetCppClassInfo())
+	, SerialOffset(0)
+	, SerialLayoutSize(0)
+	, SerialSize(0)
+	, Cell(InCell)
+	, FirstExportDependency(-1)
+	, SerializationBeforeSerializationDependencies(0)
+	, CreateBeforeSerializationDependencies(0)
+{
+}
+#endif
+
+FArchive& operator<<(FArchive& Ar, FCellExport& E)
+{
+	FStructuredArchiveFromArchive(Ar).GetSlot() << E;
+	return Ar;
+}
+
+void operator<<(FStructuredArchive::FSlot Slot, FCellExport& E)
+{
+	FArchive& BaseArchive = Slot.GetUnderlyingArchive();
+	FStructuredArchive::FRecord Record = Slot.EnterRecord();
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	FName CppClassInfo;
+	FUtf8String VersePath;
+	if (BaseArchive.IsSaving())
+	{
+		CppClassInfo = E.CppClassInfo->Name;
+		VersePath = E.VersePath->AsStringView();
+	}
+	Record << SA_VALUE(TEXT("CppClassInfo"), CppClassInfo);
+	Record << SA_VALUE(TEXT("VersePath"), VersePath);
+	if (BaseArchive.IsLoading())
+	{
+		E.CppClassInfo = Verse::VCppClassInfoRegistry::GetCppClassInfo(*CppClassInfo.ToString());
+
+		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+		E.VersePath = &Verse::VUniqueString::New(Context, VersePath);
+	}
+#else
+	Record << SA_VALUE(TEXT("CppClassInfo"), E.CppClassInfo);
+	Record << SA_VALUE(TEXT("VersePath"), E.VersePath);
+#endif
+
+	Record << SA_VALUE(TEXT("SerialOffset"), E.SerialOffset);
+	Record << SA_VALUE(TEXT("SerialLayoutSize"), E.SerialLayoutSize);
+	Record << SA_VALUE(TEXT("SerialSize"), E.SerialSize);
+
+	Record << SA_VALUE(TEXT("FirstExportDependency"), E.FirstExportDependency);
+	Record << SA_VALUE(TEXT("SerializationBeforeSerializationDependencies"), E.SerializationBeforeSerializationDependencies);
+	Record << SA_VALUE(TEXT("CreateBeforeSerializationDependencies"), E.CreateBeforeSerializationDependencies);
+}
+
+FCellImport::FCellImport()
+	: Cell(nullptr)
+{
+}
+
+FCellImport::FCellImport(Verse::VCell* InCell)
+	: Cell(InCell)
+{
+}
+
+FArchive& operator<<(FArchive& Ar, FCellImport& I)
+{
+	FStructuredArchiveFromArchive(Ar).GetSlot() << I;
+	return Ar;
+}
+
+void operator<<(FStructuredArchive::FSlot Slot, FCellImport& I)
+{
+	FArchive& BaseArchive = Slot.GetUnderlyingArchive();
+	FStructuredArchive::FRecord Record = Slot.EnterRecord();
+
+	Record << SA_VALUE(TEXT("PackageIndex"), I.PackageIndex);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	FUtf8String VersePath;
+	if (BaseArchive.IsSaving())
+	{
+		VersePath = I.VersePath->AsStringView();
+	}
+	Record << SA_VALUE(TEXT("VersePath"), VersePath);
+	if (BaseArchive.IsLoading())
+	{
+		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+		I.VersePath = &Verse::VUniqueString::New(Context, VersePath);
+	}
+#else
+	Record << SA_VALUE(TEXT("VersePath"), I.VersePath);
+#endif
+
+	if (Slot.GetUnderlyingArchive().IsLoading())
+	{
+		I.Cell = nullptr;
 	}
 }

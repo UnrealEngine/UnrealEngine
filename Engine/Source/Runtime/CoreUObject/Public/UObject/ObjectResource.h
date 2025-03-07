@@ -15,12 +15,22 @@
 #include "Serialization/StructuredArchiveSlots.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
+#if !WITH_VERSE_VM
+#include "Containers/Utf8String.h"
+#endif
 
 class FArchive;
 class FLinkerLoad;
 class FPackageIndex;
 class UClass;
 class UObject;
+
+namespace Verse
+{
+	struct VCppClassInfo;
+	struct VCell;
+	struct VUniqueString;
+}
 
 /**
  * Wrapper for index into a ULnker's ImportMap or ExportMap.
@@ -578,4 +588,60 @@ struct FObjectDataResource
 	/** I/O functions. */
 	COREUOBJECT_API static FArchive& Serialize(FArchive& Ar, TArray<FObjectDataResource>& DataResources);
 	COREUOBJECT_API static void Serialize(FStructuredArchive::FSlot Slot, TArray<FObjectDataResource>& DataResources);
+};
+
+/** Represents a VCell stored on disk via FLinker's ImportMap or ExportMap. */
+struct FCellResource
+{
+	/** The full Verse path of this cell. */
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::VUniqueString* VersePath;
+#else
+	FUtf8String VersePath;
+#endif
+};
+
+/** Represents a VCell contained within this package. */
+struct FCellExport : FCellResource
+{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	const Verse::VCppClassInfo* CppClassInfo;
+#else
+	FName CppClassInfo;
+#endif
+
+	/** Offset into the FLinker's underlying archive of the VCell's data. */
+	int64 SerialOffset;
+	/** Size of the first part of the VCell's data, used to allocate it on load. */
+	int64 SerialLayoutSize;
+	/** Full size of the VCell's data, including both the layout and content. */
+	int64 SerialSize;
+
+	Verse::VCell* Cell;
+
+	int32 FirstExportDependency;
+	int32 SerializationBeforeSerializationDependencies;
+	int32 CreateBeforeSerializationDependencies;
+
+	COREUOBJECT_API FCellExport();
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	FCellExport(Verse::VCell* InCell);
+#endif
+
+	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FCellExport& E);
+	friend COREUOBJECT_API void operator<<(FStructuredArchive::FSlot Slot, FCellExport& E);
+};
+
+/** Represents a VCell referenced by this package, but stored in another package. */
+struct FCellImport : FCellResource
+{
+	FPackageIndex PackageIndex;
+
+	Verse::VCell* Cell;
+
+	COREUOBJECT_API FCellImport();
+	FCellImport(Verse::VCell* InCell);
+
+	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FCellImport& I);
+	friend COREUOBJECT_API void operator<<(FStructuredArchive::FSlot Slot, FCellImport& I);
 };

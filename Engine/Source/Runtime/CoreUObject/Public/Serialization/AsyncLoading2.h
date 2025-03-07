@@ -22,6 +22,9 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectResource.h"
 #include "UObject/ObjectVersion.h"
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMUniqueString.h"
+#endif
 
 class FArchive;
 class FIoDispatcher;
@@ -76,6 +79,7 @@ class FPackageObjectIndex
 	inline explicit FPackageObjectIndex(EType InType, uint64 InId) : TypeAndId((uint64(InType) << TypeShift) | InId) {}
 
 	COREUOBJECT_API static uint64 GenerateImportHashFromObjectPath(const FStringView& ObjectPath);
+	COREUOBJECT_API static uint64 GenerateImportHashFromVersePath(FUtf8StringView VersePath);
 
 public:
 	FPackageObjectIndex() = default;
@@ -88,6 +92,17 @@ public:
 	inline static FPackageObjectIndex FromScriptPath(const FStringView& ScriptObjectPath)
 	{
 		return FPackageObjectIndex(ScriptImport, GenerateImportHashFromObjectPath(ScriptObjectPath));
+	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	inline static FPackageObjectIndex FromVersePath(Verse::VUniqueString* VersePath)
+	{
+		return FromVersePath(VersePath->AsStringView());
+	}
+#endif
+	inline static FPackageObjectIndex FromVersePath(FUtf8StringView VersePath)
+	{
+		return FPackageObjectIndex(ScriptImport, GenerateImportHashFromVersePath(VersePath));
 	}
 
 	inline static FPackageObjectIndex FromPackageImportRef(const FPackageImportReference& PackageImportRef)
@@ -375,6 +390,16 @@ struct FExportMapEntry
 	uint8 Pad[3] = {};
 
 	COREUOBJECT_API friend FArchive& operator<<(FArchive& Ar, FExportMapEntry& ExportMapEntry);
+};
+struct FCellExportMapEntry
+{
+	uint64 CookedSerialOffset = 0;
+	uint64 CookedSerialLayoutSize = 0;
+	uint64 CookedSerialSize = 0;
+	FMappedName CppClassInfo;
+	uint64 PublicExportHash;
+
+	COREUOBJECT_API friend FArchive& operator<<(FArchive& Ar, FCellExportMapEntry& CellExportMapEntry);
 };
 
 struct FBulkDataMapEntry

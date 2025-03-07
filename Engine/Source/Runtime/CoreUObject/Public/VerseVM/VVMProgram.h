@@ -33,6 +33,7 @@ struct VProgram : VCell
 	// Will overwrite existing entry if exists
 	COREUOBJECT_API void AddImport(FAllocationContext Context, VNamedType& TypeWithImport);
 	COREUOBJECT_API VNamedType* LookupImport(FAllocationContext Context, UField* ImportedType) const;
+	VPackage* LookupPackage(FAllocationContext Context, UPackage* Package);
 
 	VIntrinsics& GetIntrinsics() const { return *Intrinsics.Get(); }
 	void AddIntrinsics(FAllocationContext Context, VIntrinsics& InIntrinsics) { Intrinsics.Set(Context, InIntrinsics); }

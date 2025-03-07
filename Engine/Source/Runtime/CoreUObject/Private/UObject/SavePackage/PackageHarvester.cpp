@@ -13,6 +13,9 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectSerializeContext.h"
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMPackage.h"
+#endif
 
 EObjectMark GenerateMarksForObject(const UObject* InObject, FSaveContext& SaveContext)
 {
@@ -232,7 +235,7 @@ FPackageHarvester::FExportScope::FExportScope(FPackageHarvester& InHarvester, co
 	, bPreviousFilterEditorOnly(InHarvester.IsFilterEditorOnly())
 {
 	check(!Harvester.HasAnyExportHarvestingRealms());
-	Harvester.CurrentExportDependencies = { InToProcess.Export };
+	Harvester.CurrentExportDependencies = { InToProcess.Export, InToProcess.CellExport };
 	Harvester.CurrentExportHarvestingRealms = InToProcess.HarvestedFromRealms;
 
 	if (Harvester.CurrentExportHarvestingRealms.Contains(ESaveRealm::Optional))
@@ -433,6 +436,34 @@ void FPackageHarvester::GetPreviouslyIncludedRealms(TObjectPtr<UObject> Object,
 	}
 }
 
+FPackageHarvester::FHarvestScope FPackageHarvester::EnterIncludedScope(Verse::VCell* Cell)
+{
+	FHarvestScope Scope(*this);
+	CurrentExportHarvestingRealms.RemoveAllSwap([this, Cell](ESaveRealm HarvestingRealm)
+		{
+			return !SaveContext.GetHarvestedRealm(HarvestingRealm).IsCellIncluded(Cell);
+		}, EAllowShrinking::No);
+	return Scope;
+}
+
+void FPackageHarvester::GetPreviouslyIncludedRealms(Verse::VCell* Cell,
+	FExportingRealmsArray& OutAlreadyIncluded, FExportingRealmsArray& OutNotAlreadyIncluded)
+{
+	OutAlreadyIncluded.Reset();
+	OutNotAlreadyIncluded.Reset();
+	for (ESaveRealm Realm : CurrentExportHarvestingRealms)
+	{
+		if (SaveContext.GetHarvestedRealm(Realm).IsCellIncluded(Cell))
+		{
+			OutAlreadyIncluded.Add(Realm);
+		}
+		else
+		{
+			OutNotAlreadyIncluded.Add(Realm);
+		}
+	}
+}
+
 bool FPackageHarvester::IsObjNative(UObject* InObj)
 {
 	bool bIsNative = InObj->IsNative();
@@ -489,6 +520,8 @@ FPackageHarvester::FExportWithContext FPackageHarvester::PopExportToProcess()
 
 void FPackageHarvester::ProcessExport(const FExportWithContext& InProcessContext)
 {
+	check(InProcessContext.Export && !InProcessContext.CellExport);
+
 	UObject* Export = InProcessContext.Export;
 	FExportScope HarvesterScope(*this, InProcessContext);
 	UE::FScopedObjectSerializeContext ObjectSerializeContext(Export, *this);
@@ -736,6 +769,34 @@ void FPackageHarvester::TryHarvestExportInternal(UObject* InObject, UE::SavePack
 	}
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void FPackageHarvester::ProcessCellExport(const FExportWithContext& InProcessContext)
+{
+	check(!InProcessContext.Export && InProcessContext.CellExport);
+
+	Verse::VCell* Export = InProcessContext.CellExport;
+	FExportScope HarvesterScope(*this, InProcessContext);
+
+	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+	FStructuredArchiveFromArchive StructuredArchive(*this);
+	Verse::FStructuredArchiveVisitor Visitor(Context, StructuredArchive.GetSlot().EnterRecord());
+	Export->Serialize(Context, Visitor);
+}
+
+void FPackageHarvester::TryHarvestCellExport(Verse::VCell* InCell)
+{
+	check(!HasAnyExportHarvestingRealms());
+	check(SaveContext.IsCooking());
+
+	FHarvestScope ScopeSetHarvestingRealms(*this);
+	FExportingRealmsArray HarvestingRealms;
+	HarvestingRealms.Add(ESaveRealm::Game);
+	CurrentExportHarvestingRealms = HarvestingRealms;
+
+	HarvestCellExport(InCell);
+}
+#endif
+
 void FPackageHarvester::TryHarvestImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
 {
 	UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);
@@ -957,6 +1018,55 @@ FArchive& FPackageHarvester::operator<<(FObjectPtr& ObjBase)
 	return *this;
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+FArchive& FPackageHarvester::operator<<(Verse::VCell*& Cell)
+{
+	if (!Cell)
+	{
+		return *this;
+	}
+
+	FExportingRealmsArray PreviouslyIncludedRealms;
+	FExportingRealmsArray NewRealms;
+	GetPreviouslyIncludedRealms(Cell, PreviouslyIncludedRealms, NewRealms);
+	if (!NewRealms.IsEmpty())
+	{
+		FHarvestScope NewRealmsScope = EnterRealmsArrayScope(NewRealms);
+
+		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+		Verse::VPackage* VersePackage = Context.PackageForCell(Cell);
+		if (!Cell->GetCppClassInfo()->SerializeIdentity || VersePackage->GetUPackage() == SaveContext.GetPackage())
+		{
+			HarvestCellExport(Cell);
+		}
+		else
+		{
+			// Do not add imports in packages excluded from cooking to any realm
+			if (FCoreUObjectDelegates::ShouldCookPackageForPlatform.IsBound())
+			{
+				if (!FCoreUObjectDelegates::ShouldCookPackageForPlatform.Execute(VersePackage->GetUPackage(), CookingTarget()))
+				{
+					return *this;
+				}
+			}
+
+			HarvestCellImport(Cell);
+
+			UPackage* Package = VersePackage->GetUPackage();
+			*this << Package;
+		}
+	}
+
+	FHarvestScope CellIncludedScope = EnterIncludedScope(Cell);
+	if (!CellIncludedScope.IsEmpty())
+	{
+		CurrentExportDependencies.CellReferences.Add(Cell);
+	}
+
+	return *this;
+}
+#endif
+
 FArchive& FPackageHarvester::operator<<(struct FWeakObjectPtr& Value)
 {
 	UObject* Object = Value.Get(true);
@@ -1108,20 +1218,25 @@ TMap<UObject*, TSet<FProperty*>> FPackageHarvester::ReleaseTransientPropertyOver
 
 void FPackageHarvester::HarvestDependency(TObjectPtr<UObject> InObj, bool bIsNative)
 {
-	// if we aren't currently processing an export or the referenced object is a package, do not harvest the dependency
 	if (CurrentExportDependencies.ProcessImportDepth > 0 || // Skip if we are processing a transitive import found inside ProcessImport
 		CurrentExportDependencies.bIgnoreDependencies || // Skip in stack-specific cases that put FIgnoreDependenciesScope on the stack
-		CurrentExportDependencies.CurrentExport == nullptr || // Skip if we are not currently processing an export
 		(InObj.GetOuter() == nullptr && InObj.GetClass()->GetFName() == NAME_Package)) // Skip if object is a package
 	{
 		return;
 	}
 
-	if (bIsNative)
+	if (CurrentExportDependencies.CurrentExport)
 	{
-		CurrentExportDependencies.NativeObjectReferences.Add(InObj);
+		if (bIsNative)
+		{
+			CurrentExportDependencies.NativeObjectReferences.Add(InObj);
+		}
+		else
+		{
+			CurrentExportDependencies.ObjectReferences.Add(InObj);
+		}
 	}
-	else
+	else if (CurrentExportDependencies.CurrentCellExport)
 	{
 		CurrentExportDependencies.ObjectReferences.Add(InObj);
 	}
@@ -1182,7 +1297,7 @@ void FPackageHarvester::HarvestExport(UObject* InObject)
 			RealmData.AddExport(TaggedExport);
 			RealmData.GetNamesReferencedFromPackageHeader().Add(InObject->GetFName().GetDisplayIndex());
 		});
-	ExportsToProcess.Enqueue({ InObject, CurrentExportHarvestingRealms });
+	ExportsToProcess.Enqueue({ InObject, nullptr, CurrentExportHarvestingRealms });
 }
 
 void FPackageHarvester::HarvestImport(TObjectPtr<UObject> InObject)
@@ -1197,18 +1312,58 @@ void FPackageHarvester::HarvestImport(TObjectPtr<UObject> InObject)
 		});
 }
 
-void FPackageHarvester::AppendCurrentExportDependencies()
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void FPackageHarvester::HarvestCellExport(Verse::VCell* InCell)
 {
-	check(CurrentExportDependencies.CurrentExport);
-	ForEachExportHarvestingRealm([this](ESaveRealm HarvestingRealm)
+	ForEachExportHarvestingRealm([this, InCell](ESaveRealm HarvestingRealm)
 		{
 			FHarvestedRealm& RealmData = SaveContext.GetHarvestedRealm(HarvestingRealm);
-			RealmData.GetObjectDependencies().Add(CurrentExportDependencies.CurrentExport,
-				MoveTemp(CurrentExportDependencies.ObjectReferences));
-			RealmData.GetNativeObjectDependencies().Add(CurrentExportDependencies.CurrentExport,
-				MoveTemp(CurrentExportDependencies.NativeObjectReferences));
+			RealmData.AddCellExport(InCell);
+
+			FName CppTypeInfo(InCell->GetCppClassInfo()->Name);
+			RealmData.GetNamesReferencedFromPackageHeader().Add(CppTypeInfo.GetDisplayIndex());
 		});
-	CurrentExportDependencies.CurrentExport = nullptr;
+	ExportsToProcess.Enqueue({ nullptr, InCell, CurrentExportHarvestingRealms });
+}
+
+void FPackageHarvester::HarvestCellImport(Verse::VCell* InCell)
+{
+	ForEachExportHarvestingRealm([this, InCell](ESaveRealm HarvestingRealm)
+		{
+			SaveContext.GetHarvestedRealm(HarvestingRealm).AddCellImport(InCell);
+		});
+}
+#endif
+
+void FPackageHarvester::AppendCurrentExportDependencies()
+{
+	check(CurrentExportDependencies.CurrentExport || CurrentExportDependencies.CurrentCellExport);
+	if (CurrentExportDependencies.CurrentExport)
+	{
+		ForEachExportHarvestingRealm([this](ESaveRealm HarvestingRealm)
+			{
+				FHarvestedRealm& RealmData = SaveContext.GetHarvestedRealm(HarvestingRealm);
+				RealmData.GetObjectDependencies().Add(CurrentExportDependencies.CurrentExport,
+					MoveTemp(CurrentExportDependencies.ObjectReferences));
+				RealmData.GetNativeObjectDependencies().Add(CurrentExportDependencies.CurrentExport,
+					MoveTemp(CurrentExportDependencies.NativeObjectReferences));
+				RealmData.GetCellDependencies().Add(CurrentExportDependencies.CurrentExport,
+					MoveTemp(CurrentExportDependencies.CellReferences));
+			});
+		CurrentExportDependencies.CurrentExport = nullptr;
+	}
+	else if (CurrentExportDependencies.CurrentCellExport)
+	{
+		ForEachExportHarvestingRealm([this](ESaveRealm HarvestingRealm)
+			{
+				FHarvestedRealm& RealmData = SaveContext.GetHarvestedRealm(HarvestingRealm);
+				RealmData.GetCellObjectDependencies().Add(CurrentExportDependencies.CurrentCellExport,
+					MoveTemp(CurrentExportDependencies.ObjectReferences));
+				RealmData.GetCellCellDependencies().Add(CurrentExportDependencies.CurrentCellExport,
+					MoveTemp(CurrentExportDependencies.CellReferences));
+			});
+		CurrentExportDependencies.CurrentCellExport = nullptr;
+	}
 }
 
 FString FPackageHarvester::GetUnsaveableReason(UObject* Required, ESaveRealm RealmInWhichItIsUnsaveable)

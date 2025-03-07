@@ -67,6 +67,10 @@ public:
 	TArray<FObjectImport> ImportMap;
 	/** The list of FObjectExports found in the package */
 	TArray<FObjectExport> ExportMap;
+	/** The list of FCellImports found in the package */
+	TArray<FCellImport> CellImportMap;
+	/** The list of FCellExports found in the package */
+	TArray<FCellExport> CellExportMap;
 	/** List of dependency lists for each export */
 	TArray<TArray<FPackageIndex> > DependsMap;
 	/** List of packages that are soft referenced by this package */

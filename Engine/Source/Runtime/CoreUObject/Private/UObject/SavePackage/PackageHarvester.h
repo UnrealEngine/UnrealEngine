@@ -18,6 +18,7 @@ namespace UE::SavePackageUtilities { struct FObjectStatus; }
 struct FWeakObjectPtr;
 struct FLazyObjectPtr;
 struct FSoftObjectPath;
+namespace Verse { struct VCell; }
 
 /**
  * Helper class used to gather all package exports, imports and dependencies to build linker tables when saving packages
@@ -29,14 +30,15 @@ public:
 	using FExportingRealmsArray = TArray<ESaveRealm, TInlineAllocator<2>>;
 	struct FExportWithContext
 	{
-		/* Export to process */
+		/* Export to process. Only one of these two should be set. */
 		UObject* Export = nullptr;
+		Verse::VCell* CellExport = nullptr;
 		/* The realms from which this export was harvested. */
 		FExportingRealmsArray HarvestedFromRealms;
 
 		operator bool() const
 		{
-			return Export != nullptr;
+			return Export != nullptr || CellExport != nullptr;
 		}
 	};
 
@@ -65,6 +67,10 @@ public:
 	void TryHarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	/** Add objects/names/others that are referenced when an object is being saved */
 	void ProcessExport(const FExportWithContext& InProcessContext);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	void TryHarvestCellExport(Verse::VCell* InCell);
+	void ProcessCellExport(const FExportWithContext& InProcessContext);
+#endif
 	FHarvestScope EnterRootReferencesScope();
 
 	void HarvestExportDataName(FName Name);
@@ -84,6 +90,9 @@ public:
 	virtual FArchive& operator<<(FSoftObjectPath& Value) override;
 	virtual FArchive& operator<<(FName& Name) override;
 	virtual FArchive& operator<<(FObjectPtr& Value) override;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<(Verse::VCell*& Cell) override;
+#endif
 
 	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
 
@@ -97,8 +106,10 @@ private:
 	struct FExportDependencies
 	{
 		UObject* CurrentExport = nullptr;
+		Verse::VCell* CurrentCellExport = nullptr;
 		TSet<TObjectPtr<UObject>> ObjectReferences;
 		TSet<TObjectPtr<UObject>> NativeObjectReferences;
+		TSet<Verse::VCell*> CellReferences;
 		int32 ProcessImportDepth = 0;
 		bool bIgnoreDependencies = false;
 	};
@@ -145,6 +156,11 @@ private:
 	/** Add objects/names/others that are referenced even when an object is just being imported */
 	void ProcessImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	void HarvestCellExport(Verse::VCell* InCell);
+	void HarvestCellImport(Verse::VCell* InCell);
+#endif
+
 	void AppendCurrentExportDependencies();
 	FString GetUnsaveableReason(UObject* Required, ESaveRealm RealmInWhichItIsUnsaveable);
 	ESaveableStatus GetSaveableStatusForRealm(UObject* Obj, ESaveRealm RealmInWhichItIsUnsaveable,
@@ -167,6 +183,10 @@ private:
 	FHarvestScope EnterIncludedScope(TObjectPtr<UObject> Object);
 	/** Copy CurrentExportHarvestingRealms and split it into two arrays: AlreadyIncluded and NotAlreadyIncluded. */
 	void GetPreviouslyIncludedRealms(TObjectPtr<UObject> Object, FExportingRealmsArray& OutAlreadyIncluded,
+		FExportingRealmsArray& OutNotAlreadyIncluded);
+
+	FHarvestScope EnterIncludedScope(Verse::VCell* Cell);
+	void GetPreviouslyIncludedRealms(Verse::VCell* Cell, FExportingRealmsArray& OutAlreadyIncluded,
 		FExportingRealmsArray& OutNotAlreadyIncluded);
 
 	FSaveContext& SaveContext;

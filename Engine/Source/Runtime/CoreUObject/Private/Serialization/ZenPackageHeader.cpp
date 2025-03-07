@@ -73,12 +73,18 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 	PackageHeader.ExportMap = TArrayView<const FExportMapEntry>(
 		reinterpret_cast<const FExportMapEntry*>(PackageHeaderDataPtr + PackageSummary->ExportMapOffset),
 		(CellOffsets.CellImportMapOffset - PackageSummary->ExportMapOffset) / sizeof(FExportMapEntry));
+	PackageHeader.CellImportMap = TArrayView<const FPackageObjectIndex>(
+		reinterpret_cast<const FPackageObjectIndex*>(PackageHeaderDataPtr + CellOffsets.CellImportMapOffset),
+		(CellOffsets.CellExportMapOffset - CellOffsets.CellImportMapOffset) / sizeof(FPackageObjectIndex));
+	PackageHeader.CellExportMap = TArrayView<const FCellExportMapEntry>(
+		reinterpret_cast<const FCellExportMapEntry*>(PackageHeaderDataPtr + CellOffsets.CellExportMapOffset),
+		(PackageSummary->ExportBundleEntriesOffset - CellOffsets.CellExportMapOffset) / sizeof(FCellExportMapEntry));
 	PackageHeader.ExportCount = PackageHeader.ExportMap.Num();
 
 	const uint64 ExportBundleEntriesSize = PackageHeader.PackageSummary->DependencyBundleHeadersOffset - PackageHeader.PackageSummary->ExportBundleEntriesOffset;
 	const int32 ExportBundleEntriesCount = static_cast<int32>(ExportBundleEntriesSize / sizeof(FExportBundleEntry));
 
-	if (ExportBundleEntriesCount != PackageHeader.ExportCount * FExportBundleEntry::ExportCommandType_Count)
+	if (ExportBundleEntriesCount != (PackageHeader.ExportCount + PackageHeader.CellExportMap.Num()) * FExportBundleEntry::ExportCommandType_Count)
 	{
 		OutError = FString::Printf(TEXT("Corrupt Zen header in package %s"), *PackageHeader.PackageName.ToString());
 		return PackageHeader;
@@ -112,6 +118,8 @@ void FZenPackageHeader::Reset()
 	ImportedPublicExportHashes = TArrayView<const uint64>();
 	ImportMap = TArrayView<const FPackageObjectIndex>();
 	ExportMap = TArrayView<const FExportMapEntry>();
+	CellImportMap = TArrayView<const FPackageObjectIndex>();
+	CellExportMap = TArrayView<const FCellExportMapEntry>();
 	BulkDataMap = TArrayView<const FBulkDataMapEntry>();
 	ExportBundleEntries = TArrayView<const FExportBundleEntry>();
 	DependencyBundleHeaders = TArrayView<const FDependencyBundleHeader>();

@@ -764,6 +764,12 @@ void NotifyRegistrationEvent(const TCHAR* PackageName, const TCHAR* Name, ENotif
 	}
 }
 
+void NotifyScriptVersePackage(Verse::VPackage* Package)
+{
+	check(GPackageLoader);
+	GPackageLoader->NotifyScriptVersePackage(Package);
+}
+
 void NotifyRegistrationComplete()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(NotifyRegistrationComplete);

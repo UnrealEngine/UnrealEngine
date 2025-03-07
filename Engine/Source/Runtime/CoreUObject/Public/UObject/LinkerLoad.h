@@ -17,6 +17,7 @@
 #include "Misc/PackagePath.h"
 #include "Serialization/Archive.h"
 #include "Serialization/ArchiveUObject.h"
+#include "Serialization/AsyncLoadingEvents.h"
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/StructuredArchiveFwd.h"
 #include "Serialization/StructuredArchiveSlots.h"
@@ -1583,24 +1584,4 @@ public:
 	COREUOBJECT_API virtual FUObjectSerializeContext* GetSerializeContext() override;
 };
 
-// used by the EDL at boot time to coordinate loading with what is going on with the deferred registration stuff
-enum class ENotifyRegistrationType
-{
-	NRT_Class,
-	NRT_ClassCDO,
-	NRT_Struct,
-	NRT_Enum,
-	NRT_Package,
-	NRT_NoExportObject,
-};
-
-enum class ENotifyRegistrationPhase
-{
-	NRP_Added,
-	NRP_Started,
-	NRP_Finished,
-};
-
-COREUOBJECT_API void NotifyRegistrationEvent(const TCHAR* PackageName, const TCHAR* Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject *(*InRegister)() = nullptr, bool InbDynamic = false, UObject* FinishedObject = nullptr);
-COREUOBJECT_API void NotifyRegistrationComplete();
 COREUOBJECT_API bool IsEnforcePackageCompatibleVersionCheck();
