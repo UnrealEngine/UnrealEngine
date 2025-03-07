@@ -136,6 +136,7 @@ RADAUDIO_SOURCES=(
 	radaudio_decoder_sse2.c
 	radaudio_decoder_sse4.c
 	radaudio_decoder_neon.c
+	radaudio_interleave.c
 	rada_decode.cpp
 )
 
