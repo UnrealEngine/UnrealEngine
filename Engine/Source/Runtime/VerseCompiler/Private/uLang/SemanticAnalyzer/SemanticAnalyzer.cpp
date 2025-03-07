@@ -4684,7 +4684,7 @@ private:
             return;
         }
 
-        TArray<TSRef<CExpressionBase>> PredictsFields{Class->FindMembersWithPredictsAttribute()};
+        TArray<TSRef<CExpressionBase>> PredictsFields(Class->FindMembersWithPredictsAttribute());
         if (PredictsFields.IsEmpty())
         {
             return;
