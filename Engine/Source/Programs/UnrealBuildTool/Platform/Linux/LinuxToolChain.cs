@@ -1456,6 +1456,7 @@ namespace UnrealBuildTool
 				string RelinkScriptName = String.Format((bUseCmdExe ? "Relink-{0}.bat" : "Relink-{0}.sh"), RealOutputFile.Location.GetFileName());
 				FileReference RelinkScriptFullPath = FileReference.Combine(LinkEnvironment.IntermediateDirectory!, RelinkScriptName);
 
+				RelinkAction.PrerequisiteItems.UnionWith(LinkAction.PrerequisiteItems);
 				RelinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(RelinkScriptFullPath));
 
 				
