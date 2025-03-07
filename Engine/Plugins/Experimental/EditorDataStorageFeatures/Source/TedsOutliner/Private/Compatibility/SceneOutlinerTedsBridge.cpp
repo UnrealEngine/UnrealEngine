@@ -543,9 +543,12 @@ void FSceneOutlinerTedsBridge::AssignQuery(UE::Editor::DataStorage::QueryHandle 
 					OutlinerPinned->RemoveColumn(FallbackColumn);
 
 					FName NameId = UE::Editor::DataStorage::TableViewerUtils::FindLongestMatchingName(ColumnTypes, IndexOffset);
+					FText DisplayName = CellConstructor.Get()->CreateWidgetDisplayNameText(Storage);
 					AddedColumns.Add(NameId);
 					OutlinerPinned->AddColumn(NameId,
-						FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, ColumnPriority,
+						FSceneOutlinerColumnInfo(
+							ESceneOutlinerColumnVisibility::Visible, 
+							ColumnPriority,
 							FCreateSceneOutlinerColumn::CreateLambda(
 								[this, Query, MetaDataView, NameId, &ColumnTypes, CellConstructor, &OutlinerPinned, FallbackColumn](ISceneOutliner&)
 								{
@@ -556,7 +559,10 @@ void FSceneOutlinerTedsBridge::AssignQuery(UE::Editor::DataStorage::QueryHandle 
 										TArray<TWeakObjectPtr<const UScriptStruct>>(ColumnTypes.GetData(), ColumnTypes.Num()), 
 										MoveTemp(HeaderConstructor), CellConstructor, FallbackColumn, OutlinerPinned, Dealiaser);
 
-								})
+								}),
+							true,
+							TOptional<float>(),
+							DisplayName
 						)
 					);
 					++IndexOffset;

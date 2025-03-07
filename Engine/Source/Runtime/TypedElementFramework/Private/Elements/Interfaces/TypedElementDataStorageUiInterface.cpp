@@ -9,6 +9,8 @@
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "Widgets/SNullWidget.h"
 
+#define LOCTEXT_NAMESPACE "FTypedElementWidgetConstructor"
+
 FTypedElementWidgetConstructor::FTypedElementWidgetConstructor(const UScriptStruct* InTypeInfo)
 	: TypeInfo(InTypeInfo)
 {
@@ -56,22 +58,28 @@ TConstArrayView<const UScriptStruct*> FTypedElementWidgetConstructor::GetAdditio
 FString FTypedElementWidgetConstructor::CreateWidgetDisplayName(
 	IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const
 {
+	return CreateWidgetDisplayNameText(DataStorage, Row).ToString();
+}
+
+FText FTypedElementWidgetConstructor::CreateWidgetDisplayNameText(
+	IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const
+{
 	switch (MatchedColumnTypes.Num())
 	{
 	case 0:
-		return FString(TEXT("TEDS Column"));
+		return LOCTEXT("TEDSColumn", "TEDS Column");
 	case 1:
 		return DescribeColumnType(MatchedColumnTypes[0].Get());
 	default:
 	{
-		FString LongestMatchString = DescribeColumnType(MatchedColumnTypes[0].Get());
+		FString LongestMatchString = DescribeColumnType(MatchedColumnTypes[0].Get()).ToString();
 		FStringView LongestMatch = LongestMatchString;
 		const TWeakObjectPtr<const UScriptStruct>* It = MatchedColumnTypes.GetData();
 		const TWeakObjectPtr<const UScriptStruct>* ItEnd = It + MatchedColumnTypes.Num();
 		++It; // Skip the first entry as that's already set.
 		for (; It != ItEnd; ++It)
 		{
-			FString NextMatchText = DescribeColumnType(It->Get());
+			FString NextMatchText = DescribeColumnType(It->Get()).ToString();
 			FStringView NextMatch = NextMatchText;
 
 			int32 MatchSize = 0;
@@ -97,10 +105,10 @@ FString FTypedElementWidgetConstructor::CreateWidgetDisplayName(
 			else
 			{
 				// There are not enough characters in the string that match. Just return the name of the first column
-				return LongestMatchString;
+				return FText::FromString(LongestMatchString);
 			}
 		}
-		return FString(LongestMatch);
+		return FText::FromString(FString(LongestMatch));
 	}
 	};
 }
@@ -194,20 +202,17 @@ bool FTypedElementWidgetConstructor::SetColumns(IEditorDataStorageProvider* Data
 	return true;
 }
 
-FString FTypedElementWidgetConstructor::DescribeColumnType(const UScriptStruct* ColumnType) const
+FText FTypedElementWidgetConstructor::DescribeColumnType(const UScriptStruct* ColumnType) const
 {
-	static const FName DisplayNameName(TEXT("DisplayName"));
-
 #if WITH_EDITOR
 	if (ColumnType)
 	{
-		const FString* Name = ColumnType->FindMetaData(DisplayNameName);
-		return Name ? *Name : ColumnType->GetDisplayNameText().ToString();
+		return ColumnType->GetDisplayNameText();
 	}
 	else
 #endif
 	{
-		return FString(TEXT("<Invalid>"));
+		return LOCTEXT("Invalid", "<Invalid>");
 	}
 }
 
@@ -222,7 +227,7 @@ bool FTypedElementWidgetConstructor::FinalizeWidget(
 
 void FTypedElementWidgetConstructor::AddDefaultWidgetColumns(UE::Editor::DataStorage::RowHandle Row, IEditorDataStorageProvider* DataStorage) const
 {
-	const FString WidgetLabel(CreateWidgetDisplayName(DataStorage, Row));
+	const FString WidgetLabel(CreateWidgetDisplayNameText(DataStorage, Row).ToString());
 	DataStorage->AddColumn(Row, FTypedElementLabelColumn{.Label = WidgetLabel} );
 
 	// We don't want to display any second level widgets (widgets for widgets and so on...) in UI because they will cause the table viewer to
@@ -306,3 +311,4 @@ TSharedPtr<SWidget> FSimpleWidgetConstructor::Construct(UE::Editor::DataStorage:
 	return Widget;
 }
 
+#undef LOCTEXT_NAMESPACE

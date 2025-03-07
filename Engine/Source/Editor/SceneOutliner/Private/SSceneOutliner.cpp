@@ -1199,11 +1199,11 @@ int32 SSceneOutliner::GetFilterCount() const
 	return Filters->Num();
 }
 
-void SSceneOutliner::AddColumn(FName ColumnId, const FSceneOutlinerColumnInfo& ColumInfo)
+void SSceneOutliner::AddColumn(FName ColumnId, const FSceneOutlinerColumnInfo& ColumnInfo)
 {
 	if (!SharedData->ColumnMap.Contains(ColumnId))
 	{
-		SharedData->ColumnMap.Add(ColumnId, ColumInfo);
+		SharedData->ColumnMap.Add(ColumnId, ColumnInfo);
 
 		// Get the new sorted list of columns to make sure this is added in the right position
 		TArray<FName> SortedColumnIDs;
@@ -1216,7 +1216,7 @@ void SSceneOutliner::AddColumn(FName ColumnId, const FSceneOutlinerColumnInfo& C
 			ColumnVisibilities = OutlinerConfig->ColumnVisibilities;
 		}
 
-		AddColumn_Internal(ColumnId, ColumInfo, ColumnVisibilities, SortedColumnIDs.Find(ColumnId));
+		AddColumn_Internal(ColumnId, ColumnInfo, ColumnVisibilities, SortedColumnIDs.Find(ColumnId));
 	}
 }
 

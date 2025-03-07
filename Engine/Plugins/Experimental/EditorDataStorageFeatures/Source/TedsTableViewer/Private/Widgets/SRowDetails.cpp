@@ -162,8 +162,8 @@ namespace UE::Editor::DataStorage
 		if (ColumnName == Widgets::Private::NameColumn)
 		{
 			return SNew(STextBlock)
-					.Text(FText::FromString(Item->WidgetConstructor->CreateWidgetDisplayName(
-							DataStorage, Item->WidgetRow)));
+					.Text(Item->WidgetConstructor->CreateWidgetDisplayNameText(
+							DataStorage, Item->WidgetRow));
 		}
 		else if (ColumnName == Widgets::Private::DataColumn)
 		{

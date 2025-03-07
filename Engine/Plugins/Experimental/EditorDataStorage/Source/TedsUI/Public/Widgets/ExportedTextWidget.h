@@ -36,7 +36,8 @@ public:
 
 	virtual TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
 	virtual const UE::Editor::DataStorage::Queries::FConditions* GetQueryConditions() const override;
-	virtual FString CreateWidgetDisplayName(
+
+	virtual FText CreateWidgetDisplayNameText(
 		IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const override;
 
 	virtual TSharedPtr<SWidget> ConstructFinalWidget(

@@ -359,9 +359,9 @@ public:
 	 * Add or replace a column of the scene outliner
 	 * Note: The column id must match the id of the column returned by the factory
 	 * @param ColumnId The id of the column to add
-	 * @param ColumInfo The struct that contains the information on how to present and retrieve the column
+	 * @param ColumnInfo The struct that contains the information on how to present and retrieve the column
 	 */
-	virtual void AddColumn(FName ColumnId, const FSceneOutlinerColumnInfo& ColumInfo) override;
+	virtual void AddColumn(FName ColumnId, const FSceneOutlinerColumnInfo& ColumnInfo) override;
 
 	/**
 	 * Remove a column of the scene outliner

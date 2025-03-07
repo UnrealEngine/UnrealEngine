@@ -52,14 +52,27 @@ public:
 	/** Returns a list of additional columns the widget requires to be added to its rows. */
 	TYPEDELEMENTFRAMEWORK_API virtual TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const;
 
-	/** 
+	/**
 	 * Returns a friendly name for the data the created widget represents.
 	 * By default the associated column is used. If there are multiple columns associated with the constructor
 	 * the default implementation will attempt to find the longest common starting string for all the columns.
 	 * Individual widget constructors can override this function with a name specific to them.
 	 */
+	UE_DEPRECATED(5.6, "CreateWidgetDisplayName is deprecated, please use CreateWidgetDisplayNameText instead, which will return FText rather than an FString.")
 	TYPEDELEMENTFRAMEWORK_API virtual FString CreateWidgetDisplayName(
-		IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const;
+		IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const final;
+
+	/** 
+	 * Returns an FText of the friendly name for the data the created widget represents.
+	 * By default the associated column is used. If there are multiple columns associated with the constructor
+	 * the default implementation will attempt to find the longest common starting string for all the columns.
+	 * Individual widget constructors can override this function with a name specific to them.
+	 * 
+	 * If no row is specified, it will default to an InvalidRowHandle, assuming that we are asking for a display 
+	 * name for the whole widget and not a specific instance.
+	 */
+	TYPEDELEMENTFRAMEWORK_API virtual FText CreateWidgetDisplayNameText(
+		IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row = UE::Editor::DataStorage::InvalidRowHandle) const;
 	
 	/**
 	 *	Calls Construct() to create the internal widget, and then stores it in a container before returning.
@@ -102,7 +115,7 @@ protected:
 	TYPEDELEMENTFRAMEWORK_API virtual bool SetColumns(IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row);
 	
 	/** Creates a (friendly) name for the provided column type. */
-	TYPEDELEMENTFRAMEWORK_API virtual FString DescribeColumnType(const UScriptStruct* ColumnType) const;
+	TYPEDELEMENTFRAMEWORK_API virtual FText DescribeColumnType(const UScriptStruct* ColumnType) const;
 
 	/** 
 	 * Last opportunity to configure anything in the widget or the row. This step can be needed to initialize widgets with data stored
