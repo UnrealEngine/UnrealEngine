@@ -7,6 +7,10 @@
 #include "Toolkits/BaseToolkit.h"
 
 class UStateTreeEditorMode;
+namespace UE::StateTreeEditor
+{
+	struct FSpawnedWorkspaceTab;
+}
 
 class STATETREEEDITORMODULE_API FStateTreeEditorModeToolkit : public FModeToolkit
 {
@@ -25,7 +29,8 @@ public:
 	virtual void ExtendSecondaryModeToolbar(UToolMenu* InModeToolbarMenu) override;
 		
 	void OnStateTreeChanged();
-protected:	
+
+protected:
 	FSlateIcon GetCompileStatusImage() const;
 
 	static FSlateIcon GetNewTaskButtonImage();
@@ -42,6 +47,10 @@ protected:
 	FText GetStatisticsText() const;
 
 	void UpdateStateTreeOutliner();
+
+	void HandleTabSpawned(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
+	void HandleTabClosed(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
+
 protected:
 	TWeakObjectPtr<UStateTreeEditorMode> WeakEditorMode;
 	TSharedPtr<IStateTreeEditorHost> EditorHost;
@@ -53,13 +62,8 @@ protected:
 #if WITH_STATETREE_TRACE_DEBUGGER
 	void UpdateDebuggerView();
 	TWeakPtr<SDockTab> WeakDebuggerTab = nullptr;
-public:
-	static const FLazyName DebuggerTabId;
 #endif // WITH_STATETREE_TRACE_DEBUGGER
-	
-	static const FLazyName StateTreeOutlinerTabId;
-	static const FLazyName StateTreeSearchTabId;
-	static const FLazyName StateTreeStatisticsTabId;
+
 };
 
 

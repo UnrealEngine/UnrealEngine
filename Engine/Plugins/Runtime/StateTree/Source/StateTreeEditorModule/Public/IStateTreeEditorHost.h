@@ -7,6 +7,11 @@
 
 #include "IStateTreeEditorHost.generated.h"
 
+namespace UE::StateTreeEditor
+{
+	class FWorkspaceTabHost;
+}
+
 class UStateTree;
 class IMessageLogListing;
 class IDetailsView;
@@ -15,14 +20,20 @@ class IDetailsView;
 class IStateTreeEditorHost : public TSharedFromThis<IStateTreeEditorHost>
 {
 public:
+	IStateTreeEditorHost() = default;
 	virtual ~IStateTreeEditorHost() = default;
+
 	virtual FName GetCompilerLogName() const = 0;
 	virtual FName GetCompilerTabName() const = 0;
 	virtual bool ShouldShowCompileButton() const = 0;
+	virtual bool CanToolkitSpawnWorkspaceTab() const = 0;
+
 	virtual UStateTree* GetStateTree() const = 0;
 	virtual FSimpleMulticastDelegate& OnStateTreeChanged() = 0;
+
 	virtual TSharedPtr<IDetailsView> GetAssetDetailsView() = 0;
 	virtual TSharedPtr<IDetailsView> GetDetailsView() = 0;
+	virtual TSharedPtr<UE::StateTreeEditor::FWorkspaceTabHost> GetTabHost() const = 0;
 };
 
 UCLASS()

@@ -5,12 +5,14 @@
 #include "AnimNextStateTree.h"
 #include "IAnimNextEditorModule.h"
 #include "StateTree.h"
+#include "StateTreeEditorWorkspaceTabHost.h"
 
 #include "IWorkspaceEditor.h"
 
 void FAnimNextStateTreeEditorHost::Init(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWeakWorkspaceEditor)
 {
 	WeakWorkspaceEditor = InWeakWorkspaceEditor;
+	TabHost = MakeShared<UE::StateTreeEditor::FWorkspaceTabHost>();
 	
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedEditor = InWeakWorkspaceEditor.Pin();
 	check(SharedEditor.IsValid());
@@ -41,6 +43,11 @@ FName FAnimNextStateTreeEditorHost::GetCompilerTabName() const
 bool FAnimNextStateTreeEditorHost::ShouldShowCompileButton() const
 {
 	return false;
+}
+
+bool FAnimNextStateTreeEditorHost::CanToolkitSpawnWorkspaceTab() const
+{
+	return true;
 }
 
 void FAnimNextStateTreeEditorHost::OnWorkspaceFocussedDocumentChanged(TObjectPtr<UObject> InObject) const
@@ -86,4 +93,9 @@ TSharedPtr<IDetailsView> FAnimNextStateTreeEditorHost::GetDetailsView()
 	}
 	
 	return nullptr;
+}
+
+TSharedPtr<UE::StateTreeEditor::FWorkspaceTabHost> FAnimNextStateTreeEditorHost::GetTabHost() const
+{
+	return TabHost;
 }

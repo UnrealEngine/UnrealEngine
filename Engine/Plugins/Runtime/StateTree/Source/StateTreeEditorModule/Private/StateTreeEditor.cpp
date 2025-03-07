@@ -33,6 +33,7 @@
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorModule.h"
 #include "StateTreeEditorSettings.h"
+#include "StateTreeEditorWorkspaceTabHost.h"
 #include "StateTreeObjectHash.h"
 #include "StateTreeTaskBase.h"
 #include "StateTreeViewModel.h"
@@ -108,6 +109,21 @@ void FStateTreeEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& 
 		.SetDisplayName(NSLOCTEXT("StateTreeEditor", "CompilerResultsTab", "Compiler Results"))
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Log.TabIcon"));
+
+	if (EditorHost)
+	{
+		using namespace UE::StateTreeEditor;
+		TSharedPtr<FWorkspaceTabHost> TabHost = EditorHost->GetTabHost();
+		for (const FMinorWorkspaceTabConfig& Config : TabHost->GetTabConfigs())
+		{
+			FOnSpawnTab Delegate = TabHost->CreateSpawnDelegate(Config.ID);			
+			InTabManager->RegisterTabSpawner(Config.ID, Delegate)
+				.SetDisplayName(Config.Label)
+				.SetGroup(WorkspaceMenuCategoryRef)
+				.SetTooltipText(Config.Tooltip)
+				.SetIcon(Config.Icon);
+		}
+	}
 }
 
 
@@ -119,6 +135,16 @@ void FStateTreeEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>
 	InTabManager->UnregisterTabSpawner(AssetDetailsTabId);
 	InTabManager->UnregisterTabSpawner(StateTreeViewTabId);
 	InTabManager->UnregisterTabSpawner(CompilerResultsTabId);
+
+	if (EditorHost)
+	{
+		using namespace UE::StateTreeEditor;
+		TSharedPtr<FWorkspaceTabHost> TabHost = EditorHost->GetTabHost();
+		for (const FMinorWorkspaceTabConfig& Config : TabHost->GetTabConfigs())
+		{
+			InTabManager->UnregisterTabSpawner(Config.ID);
+		}
+	}
 }
 
 void FStateTreeEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UStateTree* InStateTree)
@@ -128,6 +154,9 @@ void FStateTreeEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedP
 
 	UStateTreeEditingSubsystem* StateTreeEditingSubsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>();
 	check(StateTreeEditingSubsystem);
+
+	EditorHost = MakeShared<FStandaloneStateTreeEditorHost>();
+	EditorHost->Init(StaticCastSharedRef<FStateTreeEditor>(AsShared()));
 
 	StateTreeViewModel = StateTreeEditingSubsystem->FindOrAddViewModel(InStateTree);
 
@@ -143,19 +172,21 @@ void FStateTreeEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedP
 	CompilerResultsListing = MessageLogModule.GetLogListing(CompilerLogListingName);
 	CompilerResults = MessageLogModule.CreateLogListingWidget(CompilerResultsListing.ToSharedRef());
 
-	TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_StateTree_Layout_v4")
+	TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_StateTree_Layout_v5")
 	->AddArea
 	(
-		FTabManager::NewPrimaryArea() ->SetOrientation(Orient_Vertical)
+		FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
 		->Split
 		(
-			FTabManager::NewSplitter() ->SetOrientation(Orient_Horizontal)
+			FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
 			->Split
 			(
 				FTabManager::NewStack()
 				->SetSizeCoefficient(0.2f)
 				->SetExtensionId(LayoutLeftStackId)
 				->AddTab(AssetDetailsTabId, ETabState::OpenedTab)
+				->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::OutlinerTabId.Resolve(), ETabState::ClosedTab)
+				->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::StatisticsTabId.Resolve(), ETabState::ClosedTab)
 				->SetForegroundTab(AssetDetailsTabId)
 			)
 			->Split
@@ -174,6 +205,8 @@ void FStateTreeEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedP
 					->SetSizeCoefficient(0.25f)
 					->SetExtensionId(LayoutBottomMiddleStackId)
 					->AddTab(CompilerResultsTabId, ETabState::ClosedTab)
+					->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::SearchTabId.Resolve(), ETabState::ClosedTab)
+					->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::DebuggerTabId.Resolve(), ETabState::ClosedTab)
 				)
 			)
 			->Split
@@ -213,17 +246,14 @@ void FStateTreeEditor::PostInitAssetEditor()
 	ModeUILayer->SetModeMenuCategory(WorkspaceMenuCategory);
 	ModeUILayer->SetSecondaryModeToolbarName(GetToolMenuToolbarName());
 	ToolkitCommands->Append(ModeUILayer->GetModeCommands());
-	
+
 	if (UContextObjectStore* ContextStore = EditorModeManager->GetInteractiveToolsContext()->ContextObjectStore)
 	{
 		UStateTreeEditorContext* StateTreeEditorContext = ContextStore->FindContext<UStateTreeEditorContext>();
 		if (!StateTreeEditorContext)
 		{
-			TSharedPtr<FStandaloneStateTreeEditorHost> Host = MakeShared<FStandaloneStateTreeEditorHost>();
-			Host->Init(StaticCastSharedRef<FStateTreeEditor>(AsShared()));
-
 			StateTreeEditorContext = NewObject<UStateTreeEditorContext>();
-			StateTreeEditorContext->EditorHostInterface = Host;
+			StateTreeEditorContext->EditorHostInterface = EditorHost;
 			ContextStore->AddContextObject(StateTreeEditorContext);
 		}
 	}

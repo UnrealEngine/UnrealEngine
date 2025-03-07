@@ -2,10 +2,12 @@
 
 #include "StandaloneStateTreeEditorHost.h"
 #include "StateTreeEditor.h"
+#include "StateTreeEditorWorkspaceTabHost.h"
 
 void FStandaloneStateTreeEditorHost::Init(const TWeakPtr<FStateTreeEditor>& InWeakStateTreeEditor)
 {
 	WeakStateTreeEditor = InWeakStateTreeEditor;
+	TabHost = MakeShared<UE::StateTreeEditor::FWorkspaceTabHost>();
 }
 
 UStateTree* FStandaloneStateTreeEditorHost::GetStateTree() const
@@ -32,6 +34,11 @@ bool FStandaloneStateTreeEditorHost::ShouldShowCompileButton() const
 	return true;
 }
 
+bool FStandaloneStateTreeEditorHost::CanToolkitSpawnWorkspaceTab() const
+{
+	return false;
+}
+
 FSimpleMulticastDelegate& FStandaloneStateTreeEditorHost::OnStateTreeChanged()
 {
 	return OnStateTreeChangedDelegate;
@@ -55,4 +62,9 @@ TSharedPtr<IDetailsView> FStandaloneStateTreeEditorHost::GetDetailsView()
 	}
 	
 	return nullptr;	
+}
+
+TSharedPtr<UE::StateTreeEditor::FWorkspaceTabHost> FStandaloneStateTreeEditorHost::GetTabHost() const
+{
+	return TabHost;
 }

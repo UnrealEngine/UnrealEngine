@@ -14,6 +14,7 @@ class IMessageLogListing;
 class IDetailsView;
 class UStateTree;
 class FStateTreeViewModel;
+class FStandaloneStateTreeEditorHost;
 
 namespace UE::StateTree::Editor
 {
@@ -99,6 +100,7 @@ private:
 	TSharedPtr<FStateTreeEditorModeUILayer> ModeUILayer;
 	TSharedPtr<IToolkit> HostedToolkit;
 	TSharedPtr<FWorkspaceItem> WorkspaceMenuCategory;
+	TSharedPtr<FStandaloneStateTreeEditorHost> EditorHost;
 
 	static const FName StateTreeViewTabId;
 	static const FName SelectionDetailsTabId;

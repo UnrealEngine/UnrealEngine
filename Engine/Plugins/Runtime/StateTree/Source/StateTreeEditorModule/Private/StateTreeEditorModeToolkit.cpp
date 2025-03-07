@@ -6,6 +6,7 @@
 #include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
 #include "StateTreeEditorCommands.h"
+#include "StateTreeEditorWorkspaceTabHost.h"
 #include "Blueprint/StateTreeConditionBlueprintBase.h"
 #include "Blueprint/StateTreeConsiderationBlueprintBase.h"
 #include "Blueprint/StateTreeNodeBlueprintBase.h"
@@ -33,130 +34,59 @@
 
 #define LOCTEXT_NAMESPACE "StateTreeModeToolkit"
 
-const FLazyName FStateTreeEditorModeToolkit::StateTreeOutlinerTabId = "StateTreeEditor_StateTreeOutliner";
-const FLazyName FStateTreeEditorModeToolkit::StateTreeSearchTabId = "StateTreeEditor_StateTreeSearch";
-const FLazyName FStateTreeEditorModeToolkit::StateTreeStatisticsTabId = "StateTreeEditor_StateTreeStatistics";
-#if WITH_STATETREE_TRACE_DEBUGGER
-const FLazyName FStateTreeEditorModeToolkit::DebuggerTabId = "StateTreeEditor_Debugger";
-#endif // WITH_STATETREE_TRACE_DEBUGGER
-
-FStateTreeEditorModeToolkit::FStateTreeEditorModeToolkit(UStateTreeEditorMode* InEditorMode) : WeakEditorMode(InEditorMode)
+FStateTreeEditorModeToolkit::FStateTreeEditorModeToolkit(UStateTreeEditorMode* InEditorMode)
+	: WeakEditorMode(InEditorMode)
 {
 }
 
 void FStateTreeEditorModeToolkit::RequestModeUITabs()
 {
-	FModeToolkit::RequestModeUITabs();
-	
+	using namespace UE::StateTreeEditor;
+	TSharedPtr<FWorkspaceTabHost> TabHost = EditorHost->GetTabHost();
+	check(TabHost);
+
+	if (EditorHost->CanToolkitSpawnWorkspaceTab())
+	{
+		FModeToolkit::RequestModeUITabs();
+	}
+
 	if (ModeUILayer.IsValid())
 	{
-		TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
-		TSharedPtr<FWorkspaceItem> MenuGroup = ModeUILayerPtr->GetModeMenuCategory();		
-		if(!MenuGroup)
-		{ 
-			return;
-		}
-
+		if (EditorHost && EditorHost->CanToolkitSpawnWorkspaceTab())
 		{
-			FMinorTabConfig OutlinerTabInfo;
-			OutlinerTabInfo.OnSpawnTab = FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& Args)-> TSharedRef<SDockTab>
+			TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
+			TSharedPtr<FWorkspaceItem> MenuGroup = ModeUILayerPtr->GetModeMenuCategory();
+			if(!MenuGroup)
+			{ 
+				return;
+			}
+
+			for (const FMinorWorkspaceTabConfig& Config : TabHost->GetTabConfigs())
 			{
-				ensure(Args.GetTabId() == UAssetEditorUISubsystem::TopLeftTabID);
-				TSharedRef<SDockTab> Tab = SNew(SDockTab)
-				.Label(LOCTEXT("StateTreeOutlinerTab", "Outliner"))
-				.TabColorScale(GetTabColorScale());
-
-				WeakOutlinerTab = Tab;
-				UpdateStateTreeOutliner();
-
-			return Tab;
-		});
-		OutlinerTabInfo.TabLabel = LOCTEXT("StateTreeOutlinerTab", "Outliner");
-		
-		OutlinerTabInfo.TabId = StateTreeOutlinerTabId;
-		OutlinerTabInfo.TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner");
-		OutlinerTabInfo.WorkspaceGroup = MenuGroup;
-		ModeUILayerPtr->SetModePanelInfo(UAssetEditorUISubsystem::TopLeftTabID, OutlinerTabInfo);
+				FMinorTabConfig TabInfo;
+				TabInfo.TabId = Config.ID;
+				TabInfo.TabLabel = Config.Label;
+				TabInfo.TabTooltip = Config.Tooltip;
+				TabInfo.TabIcon = Config.Icon;
+				TabInfo.WorkspaceGroup = MenuGroup;
+				TabInfo.OnSpawnTab = TabHost->CreateSpawnDelegate(Config.ID);
+				ModeUILayerPtr->SetModePanelInfo(Config.UISystemID, TabInfo);
+			}
 		}
+
+		for (const FSpawnedWorkspaceTab& SpawnedTab : TabHost->GetSpawnedTabs())
 		{
-			FMinorTabConfig SearchTabInfo;
-			SearchTabInfo.OnSpawnTab = FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& Args)-> TSharedRef<SDockTab>
-				{
-					ensure(Args.GetTabId() == UAssetEditorUISubsystem::BottomLeftTabID);
-					return SNew(SDockTab)
-						.Label(LOCTEXT("StateTreeSearchDockTab", "Find Results"))
-						[
-							SNew(UE::StateTreeEditor::SFindInAsset, EditorHost)
-							.bShowSearchBar(true)
-						];
-				});
-			SearchTabInfo.TabLabel = LOCTEXT("StateTreeSearchTab", "Find");
-
-			SearchTabInfo.TabId = StateTreeSearchTabId;
-			SearchTabInfo.TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.FindInBlueprints.MenuIcon");
-			SearchTabInfo.WorkspaceGroup = MenuGroup;
-			ModeUILayerPtr->SetModePanelInfo(UAssetEditorUISubsystem::BottomLeftTabID, SearchTabInfo);
+			HandleTabSpawned(SpawnedTab);
 		}
-		{
-			FMinorTabConfig StatisticsTabInfo;
-			StatisticsTabInfo.OnSpawnTab = FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& Args)-> TSharedRef<SDockTab>
-				{
-					ensure(Args.GetTabId() == UAssetEditorUISubsystem::BottomRightTabID);
-					return SNew(SDockTab)
-						.Label(LOCTEXT("StatisticsTitle", "Statistics"))
-						[
-							SNew(SMultiLineEditableTextBox)
-								.Padding(10.0f)
-								.Style(FAppStyle::Get(), "Log.TextBox")
-								.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
-								.ForegroundColor(FLinearColor::Gray)
-								.IsReadOnly(true)
-								.Text(this, &FStateTreeEditorModeToolkit::GetStatisticsText)
-						];
-				});
-			StatisticsTabInfo.TabLabel = LOCTEXT("StatisticsTitle", "Statistics");
-			StatisticsTabInfo.TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "AssetEditor.ToggleStats");
-			StatisticsTabInfo.TabId = StateTreeStatisticsTabId;
-			StatisticsTabInfo.WorkspaceGroup = MenuGroup;
-
-			ModeUILayerPtr->SetModePanelInfo(UAssetEditorUISubsystem::BottomRightTabID, StatisticsTabInfo);
-		}
-
-
-#if WITH_STATETREE_TRACE_DEBUGGER
-		{
-			FMinorTabConfig DebuggerTabInfo;
-			DebuggerTabInfo.OnSpawnTab = FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& Args)-> TSharedRef<SDockTab>
-			{
-				ensure(Args.GetTabId() == UAssetEditorUISubsystem::TopRightTabID);
-				TSharedRef<SDockTab> Tab = SNew(SDockTab)
-				.Label(LOCTEXT("DebuggerTitle", "Debugger"))
-				.TabColorScale(GetTabColorScale())
-				.OnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([](TSharedRef<SDockTab> Tab)
-					{
-						// Destroy the SStateTreeDebuggerView
-						Tab->SetContent(SNullWidget::NullWidget);
-					}));
-
-				WeakDebuggerTab = Tab;
-				UpdateDebuggerView();
-
-				return Tab;
-			});
-			DebuggerTabInfo.TabLabel = LOCTEXT("DebuggerTab", "Debugger");		
-			DebuggerTabInfo.TabId = DebuggerTabId;
-			DebuggerTabInfo.TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug");
-			DebuggerTabInfo.WorkspaceGroup = MenuGroup;
-			ModeUILayerPtr->SetModePanelInfo(UAssetEditorUISubsystem::TopRightTabID, DebuggerTabInfo);
-		}
-#endif // WITH_STATETREE_TRACE_DEBUGGER
+		TabHost->OnTabSpawned.AddSP(this, &FStateTreeEditorModeToolkit::HandleTabSpawned);
+		TabHost->OnTabClosed.AddSP(this, &FStateTreeEditorModeToolkit::HandleTabClosed);
 	}
 }
 
 void FStateTreeEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode)
 {
 	FModeToolkit::Init(InitToolkitHost, InOwningMode);
-	
+
 	if (UContextObjectStore* ContextObjectStore = InOwningMode->GetToolManager()->GetContextObjectStore())
 	{
 		if (UStateTreeEditorContext* Context = ContextObjectStore->FindContext<UStateTreeEditorContext>())
@@ -164,16 +94,70 @@ void FStateTreeEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolk
 			EditorHost = Context->EditorHostInterface;
 		}
 	}
-	
 }
 
 void FStateTreeEditorModeToolkit::InvokeUI()
 {
-	if (ModeUILayer.IsValid())
+	if (ModeUILayer.IsValid() && EditorHost && EditorHost->CanToolkitSpawnWorkspaceTab())
 	{
 		TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
 		ModeUILayerPtr->GetTabManager()->TryInvokeTab(UAssetEditorUISubsystem::TopLeftTabID);
 		ModeUILayerPtr->GetTabManager()->TryInvokeTab(UAssetEditorUISubsystem::BottomRightTabID);
+	}
+}
+
+void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab)
+{
+	if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::OutlinerTabId)
+	{
+		WeakOutlinerTab = SpawnedTab.DockTab;
+		UpdateStateTreeOutliner();
+	}
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::SearchTabId)
+	{
+		if (TSharedPtr<SDockTab> DockTab = SpawnedTab.DockTab.Pin())
+		{
+			DockTab->SetContent(
+				SNew(UE::StateTreeEditor::SFindInAsset, EditorHost)
+				.bShowSearchBar(true)
+			);
+		}
+	}
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::StatisticsTabId)
+	{
+		if (TSharedPtr<SDockTab> DockTab = SpawnedTab.DockTab.Pin())
+		{
+			DockTab->SetContent(
+				SNew(SMultiLineEditableTextBox)
+				.Padding(10.0f)
+				.Style(FAppStyle::Get(), "Log.TextBox")
+				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
+				.ForegroundColor(FLinearColor::Gray)
+				.IsReadOnly(true)
+				.Text(this, &FStateTreeEditorModeToolkit::GetStatisticsText)
+			);
+		}
+	}
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::DebuggerTabId)
+	{
+#if WITH_STATETREE_TRACE_DEBUGGER
+		WeakDebuggerTab = SpawnedTab.DockTab;
+		UpdateDebuggerView();
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+	}
+}
+
+void FStateTreeEditorModeToolkit::HandleTabClosed(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab)
+{
+	if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::DebuggerTabId)
+	{
+#if WITH_STATETREE_TRACE_DEBUGGER
+		if (TSharedPtr<SDockTab> DockTab = WeakDebuggerTab.Pin())
+		{
+			// Destroy the SStateTreeDebuggerView
+			DockTab->SetContent(SNullWidget::NullWidget);
+		}
+#endif // WITH_STATETREE_TRACE_DEBUGGER
 	}
 }
 
@@ -615,14 +599,14 @@ void FStateTreeEditorModeToolkit::UpdateDebuggerView()
 		// We don't want it to clear newly created bindings from our new view.
 		SharedDebuggerTab->SetContent(DebuggerView);
 	}
-	
+
 	if (UStateTree* StateTree = WeakEditorMode->GetStateTree())
-    {
-    	if (UStateTreeEditingSubsystem* Subsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
-    	{
-    		DebuggerView = SNew(SStateTreeDebuggerView, *StateTree, Subsystem->FindOrAddViewModel(StateTree), GetToolkitCommands());
-    	}		
-    }
+	{
+		if (UStateTreeEditingSubsystem* Subsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
+		{
+			DebuggerView = SNew(SStateTreeDebuggerView, *StateTree, Subsystem->FindOrAddViewModel(StateTree), GetToolkitCommands());
+		}
+	}
 
 	if (SharedDebuggerTab)
 	{
