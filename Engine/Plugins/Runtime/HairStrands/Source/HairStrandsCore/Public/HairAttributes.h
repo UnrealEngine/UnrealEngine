@@ -56,6 +56,7 @@ enum class EHairAttribute : uint8
 	Color,
 	Roughness,
 	AO,
+	Width,
 	Count
 };
 HAIRSTRANDSCORE_API bool HasHairAttribute(uint32 In, EHairAttribute InAttribute);

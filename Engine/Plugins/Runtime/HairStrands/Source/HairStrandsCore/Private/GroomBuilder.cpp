@@ -54,7 +54,7 @@ bool DoesHairStrandsSupportCompressedPosition();
 
 FString FGroomBuilder::GetVersion()
 {
-	FString Out = TEXT("v18a");
+	FString Out = TEXT("v18b_Debug0");
 	if (IsRenderCurveEnabled())
 	{
 		Out += TEXT("_Curve3e");

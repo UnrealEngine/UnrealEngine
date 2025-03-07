@@ -69,10 +69,11 @@ bool FHairDescription::IsValid() const
 bool FHairDescription::HasAttribute(EHairAttribute InAttribute) const
 {
 	// If a new optional attribute is added, please add its UI/text description here
-	static_assert(uint32(EHairAttribute::Count) == 7);
+	static_assert(uint32(EHairAttribute::Count) == 8);
 
 	switch (InAttribute)
 	{
+	case EHairAttribute::Width:			return StrandAttributes().GetAttributesRef<float>(HairAttribute::Vertex::Width).IsValid() || StrandAttributes().GetAttributesRef<float>(HairAttribute::Strand::Width).IsValid() || StrandAttributes().GetAttributesRef<float>(HairAttribute::Groom::Width).IsValid();
 	case EHairAttribute::RootUV:		return StrandAttributes().GetAttributesRef<FVector2f>(HairAttribute::Strand::RootUV).IsValid();
 	case EHairAttribute::ClumpID:		return StrandAttributes().GetAttributesRef<int>(HairAttribute::Strand::ClumpID).IsValid() || StrandAttributes().GetAttributesRef<FVector3f>(HairAttribute::Strand::ClumpID).IsValid();
 	case EHairAttribute::StrandID:		return StrandAttributes().GetAttributesRef<int>(HairAttribute::Strand::ID).IsValid();

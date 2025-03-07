@@ -62,10 +62,11 @@ void SetHairAttributeFlags(uint32& Out, EHairAttributeFlags InFlag)
 const TCHAR* GetHairAttributeText(EHairAttribute In, uint32 InFlags)
 {
 	// If a new optional attribute is added, please add its UI/text description here
-	static_assert(uint32(EHairAttribute::Count) == 7);
+	static_assert(uint32(EHairAttribute::Count) == 8);
 
 	switch (In)
 	{
+	case EHairAttribute::Width:						return TEXT("Width");
 	case EHairAttribute::RootUV:					return HasHairAttributeFlags(InFlags, EHairAttributeFlags::HasRootUDIM) ? TEXT("RootUV(UDIM)") : TEXT("RootUV");
 	case EHairAttribute::ClumpID:					return HasHairAttributeFlags(InFlags, EHairAttributeFlags::HasMultipleClumpIDs) ? TEXT("ClumpID(3)") : TEXT("ClumpID");
 	case EHairAttribute::StrandID:					return TEXT("StrandID");
@@ -79,6 +80,7 @@ const TCHAR* GetHairAttributeText(EHairAttribute In, uint32 InFlags)
 
 bool FHairStrandsPoints::HasAttribute(EHairAttribute In) const
 {
+	if (In == EHairAttribute::Width)		{ return PointsRadius.Num() > 0; }
 	if (In == EHairAttribute::Color)		{ return PointsBaseColor.Num() > 0; }
 	if (In == EHairAttribute::Roughness)	{ return PointsRoughness.Num() > 0; }
 	if (In == EHairAttribute::AO)			{ return PointsAO.Num() > 0; }
