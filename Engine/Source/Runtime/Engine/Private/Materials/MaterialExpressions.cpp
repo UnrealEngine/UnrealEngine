@@ -15291,12 +15291,16 @@ UMaterialInterface* UMaterialFunctionInstance::GetPreviewMaterial()
 	if (nullptr == PreviewMaterial)
 	{
 		PreviewMaterial = NewObject<UMaterialInstanceConstant>((UObject*)GetTransientPackage(), FName(TEXT("None")), RF_Transient);
-		PreviewMaterial->SetParentEditorOnly(Parent ? Parent->GetPreviewMaterial() : nullptr);
-		OverrideMaterialInstanceParameterValues(PreviewMaterial);
-		PreviewMaterial->PreEditChange(nullptr);
-		PreviewMaterial->PostEditChange();
-
 	}
+
+	// Update parameters in case they've changed so we get a live preview.
+	// Once the preview material is created for a material function instance we never re-create it again
+	// so it is important to take parameter updates so thumbnail and preview renders are correct.
+	PreviewMaterial->SetParentEditorOnly(Parent ? Parent->GetPreviewMaterial() : nullptr);
+	OverrideMaterialInstanceParameterValues(PreviewMaterial);
+	PreviewMaterial->PreEditChange(nullptr);
+	PreviewMaterial->PostEditChange();
+
 	return PreviewMaterial;
 }
 

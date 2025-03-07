@@ -589,6 +589,14 @@ void UMaterialEditorInstanceConstant::PostEditChangeProperty(FPropertyChangedEve
 				RegenerateArrays();
 			}
 		}
+		else if (bIsFunctionPreviewMaterial)
+		{
+			// If a property changed and we are editing a material function instance
+			// we should dirty the function and apply the parameter changes to the source material
+			// This way you get live previews and updates of the thumbnails.
+			bIsFunctionInstanceDirty = true;
+			ApplySourceFunctionChanges();
+		}
 
 		CopyToSourceInstance(bLayersParameterChanged);
 
