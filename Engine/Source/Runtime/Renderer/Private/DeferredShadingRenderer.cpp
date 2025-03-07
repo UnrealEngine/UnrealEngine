@@ -85,6 +85,7 @@
 #include "IESTextureManager.h"
 #include "Lumen/LumenFrontLayerTranslucency.h"
 #include "Lumen/LumenSceneLighting.h"
+#include "Lumen/LumenScreenProbeGather.h"
 #include "Containers/ChunkedArray.h"
 #include "Async/ParallelFor.h"
 #include "Shadows/ShadowSceneRenderer.h"
@@ -2933,6 +2934,22 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				/* bCompositeRegularLumenOnly = */ false,
 				/* bIsVisualizePass = */ false,
 				AsyncLumenIndirectLightingOutputs);
+
+			if (IsTranslucencyLightingVolumeUsingVoxelMarking())
+			{
+				for (FViewInfo& View : Views)
+				{
+					if (View.TranslucencyLightVolumeMarkTexture[0] == nullptr || View.TranslucencyLightVolumeMarkTexture[1] == nullptr)
+					{
+						LumenTranslucencyReflectionsMarkUsedProbes(
+							GraphBuilder,
+							*this,
+							View,
+							SceneTextures,
+							nullptr);
+					}
+				}
+			}
 
 			// These modulate the scenecolor output from the basepass, which is assumed to be indirect lighting
 			RenderIndirectCapsuleShadows(GraphBuilder, SceneTextures);

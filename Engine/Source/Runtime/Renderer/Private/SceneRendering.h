@@ -1435,6 +1435,8 @@ public:
 	FRDGTextureRef HZB = nullptr;
 	FRDGTextureRef ClosestHZB = nullptr;
 
+	TStaticArray<FRDGTextureRef, TVC_MAX> TranslucencyLightVolumeMarkTexture = {};
+
 	int32 NumBoxReflectionCaptures;
 	int32 NumSphereReflectionCaptures;
 	float FurthestReflectionCaptureDistance;

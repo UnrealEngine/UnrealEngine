@@ -35,6 +35,7 @@
 #include "Engine/LODActor.h"
 #include "GPUScene.h"
 #include "TranslucentRendering.h"
+#include "TranslucentLighting.h"
 #include "Async/ParallelFor.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "HairStrands/HairStrandsData.h"
@@ -1362,6 +1363,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	bTranslucentSurfaceLighting = false;
 	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(Scene.GetFeatureLevel());
 	const bool bHairStrandsEnabled = IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene.GetShaderPlatform());
+	const bool bIsTLVUsingVoxelMarking = IsTranslucencyLightingVolumeUsingVoxelMarking();
 
 	int32 NumVisibleStaticMeshElements = 0;
 	FViewInfo& WriteView = const_cast<FViewInfo&>(View);
@@ -1736,9 +1738,13 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::TranslucencyHoldout);
 							}
 
-							if (ViewRelevance.bTranslucentSurfaceLighting)
+							if (ViewRelevance.bTranslucentSurfaceLighting || bIsTLVUsingVoxelMarking)
 							{
 								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::LumenTranslucencyRadianceCacheMark);
+							}
+
+							if (ViewRelevance.bTranslucentSurfaceLighting)
+							{
 								DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::LumenFrontLayerTranslucencyGBuffer);
 							}
 
@@ -2294,6 +2300,7 @@ void FComputeAndMarkRelevance::Finalize()
 static void ComputeDynamicMeshRelevance(
 	EShadingPath ShadingPath,
 	bool bAddLightmapDensityCommands,
+	bool bIsTLVUsingVoxelMarking,
 	const FPrimitiveViewRelevance& ViewRelevance,
 	const FMeshBatchAndRelevance& MeshBatch,
 	FViewInfo& View,
@@ -2440,11 +2447,14 @@ static void ComputeDynamicMeshRelevance(
 			View.NumVisibleDynamicMeshElements[EMeshPass::TranslucencyHoldout] += NumElements;
 		}
 
-		if (ViewRelevance.bTranslucentSurfaceLighting)
+		if (ViewRelevance.bTranslucentSurfaceLighting || bIsTLVUsingVoxelMarking)
 		{
 			PassMask.Set(EMeshPass::LumenTranslucencyRadianceCacheMark);
 			View.NumVisibleDynamicMeshElements[EMeshPass::LumenTranslucencyRadianceCacheMark] += NumElements;
+		}
 
+		if (ViewRelevance.bTranslucentSurfaceLighting)
+		{
 			PassMask.Set(EMeshPass::LumenFrontLayerTranslucencyGBuffer);
 			View.NumVisibleDynamicMeshElements[EMeshPass::LumenFrontLayerTranslucencyGBuffer] += NumElements;
 		}
@@ -4495,6 +4505,8 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 			View->DynamicMeshElementsPassRelevance.SetNum(View->DynamicMeshElements.Num());
 		}
 
+		const bool bIsTLVUsingVoxelMarking = IsTranslucencyLightingVolumeUsingVoxelMarking();
+
 		for (FDynamicPrimitive DynamicPrimitive : DynamicMeshElements.DynamicPrimitives)
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.Primitives[DynamicPrimitive.PrimitiveIndex];
@@ -4507,7 +4519,7 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 				const FMeshBatchAndRelevance& MeshBatch = View.DynamicMeshElements[ElementIndex];
 				FMeshPassMask& PassRelevance = View.DynamicMeshElementsPassRelevance[ElementIndex];
 
-				ComputeDynamicMeshRelevance(ShadingPath, bAddLightmapDensityCommands, ViewRelevance, MeshBatch, View, PassRelevance, PrimitiveSceneInfo, Bounds);
+				ComputeDynamicMeshRelevance(ShadingPath, bAddLightmapDensityCommands, bIsTLVUsingVoxelMarking, ViewRelevance, MeshBatch, View, PassRelevance, PrimitiveSceneInfo, Bounds);
 			}
 		}
 	}

@@ -9,6 +9,7 @@
 #include "SHCommon.ush"
 #include "SceneTexturesCommon.ush"
 #include "BlueNoise.ush"
+#include "ComputeShaderUtils.ush"
 
 struct FWriteToSliceVertexOutput
 {
@@ -79,6 +80,64 @@ void WriteToSliceMainGS(triangle FWriteToSliceVertexOutput Input[3], inout Trian
 	OutStream.Append(Vertex2);
 }
 
+float3 GetTranslatedWorldPositionFromVolumeCoord(uint3 VolumeCoord, uint CascadeIndex)
+{
+	return View.TranslucencyLightingVolumeMin[CascadeIndex].xyz + (VolumeCoord + .5f) * View.TranslucencyLightingVolumeInvSize[CascadeIndex].w;
+}
+
+float3 GetTranslatedWorldPositionFromVolumeCoord(uint3 VolumeCoord)
+{
+	return View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].xyz + (VolumeCoord + .5f) * View.TranslucencyLightingVolumeInvSize[VolumeCascadeIndex].w;
+}
+
+#ifdef GatherMarkedVoxelsCS
+
+Texture3D<uint> VolumeMarkTexture;
+uint3 VolumeSize;
+
+RWStructuredBuffer<uint> RWVoxelAllocator;
+RWStructuredBuffer<uint> RWVoxelData;
+
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, THREADGROUP_SIZE_Z)]
+void GatherMarkedVoxelsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	uint3 VolumeCoord = DispatchThreadId.xyz;
+
+	if (any(VolumeCoord >= VolumeSize))
+	{
+		return;
+	}
+	
+	if (VolumeMarkTexture[VolumeCoord] == 0)
+	{
+		return;
+	}
+
+	uint PackedVoxelIndex;
+	InterlockedAdd(RWVoxelAllocator[0], 1, PackedVoxelIndex);
+	RWVoxelData[PackedVoxelIndex] = (VolumeCoord.x) | (VolumeCoord.y << 10) | (VolumeCoord.z << 20);
+}
+
+#endif // GatherMarkedVoxelsCS
+
+#ifdef InitIndirectArgsCS
+
+RWBuffer<uint> RWIndirectArgs;
+StructuredBuffer<uint> VoxelAllocator;
+
+[numthreads(1, 1, 1)]
+void InitIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	// Need to span the launch size across X,Y,Z so any single dimension does not exceed the 64k
+	// limit as per https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html#dispatchmesh-api
+	// The product of X*Y*Z can be 2^22, so we convert 1D->3D->1D to work around this limitation.
+	const uint DimensionLimit = (1u << 16u) - 1u;
+
+	WriteDispatchIndirectArgs(RWIndirectArgs, 0, GetGroupCountWrapped(DivideAndRoundUp(VoxelAllocator[0], THREADGROUP_SIZE), DimensionLimit.xx));
+}
+
+#endif
+
 #ifdef FilterTranslucentVolumeCS
 
 /** Filter pass ouputs. */
@@ -97,6 +156,8 @@ Texture3D HistoryDirectional;
 SamplerState HistoryAmbientSampler;
 SamplerState HistoryDirectionalSampler;
 
+Texture3D<uint> HistoryMark;
+
 uint3 VolumeSize;
 float TexelSize;
 
@@ -105,11 +166,6 @@ float4 PrevTranslucencyLightingVolumeInvSize;
 
 float3 HistoryTextureBilinearUVMin;
 float3 HistoryTextureBilinearUVMax;
-
-float3 GetTranslatedWorldPositionFromTranslucencyLightingVolumeUVW(float3 UVW)
-{
-	return View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].xyz + UVW / View.TranslucencyLightingVolumeInvSize[VolumeCascadeIndex].xyz;
-}
 
 float GetBorderLerpFactor(float3 UVW)
 {
@@ -130,16 +186,17 @@ float GetBorderLerpFactor(float3 UVW)
 [numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, THREADGROUP_SIZE_Z)]
 void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	uint3 VolumeCoord = DispatchThreadId.xyz;
+	const uint3 VolumeCoord = DispatchThreadId.xyz;
 
 	if (any(VolumeCoord >= VolumeSize))
 	{
 		return;
 	}
+
+	const float3 VolumeUV = (VolumeCoord + 0.5f) * TexelSize;
+
 	float4 TextureValue0 = 0;
 	float4 TextureValue1 = 0;
-
-	float3 VolumeUV = (VolumeCoord + 0.5f) * TexelSize;
 
 #define USE_FILTER 1
 
@@ -147,21 +204,29 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 #if USE_TEMPORAL_REPROJECTION
 
-	TextureValue0 = Texture3DSample(TranslucencyLightingVolumeAmbient, TranslucencyLightingVolumeAmbientSampler, VolumeUV);
-	TextureValue1 = Texture3DSample(TranslucencyLightingVolumeDirectional, TranslucencyLightingVolumeDirectionalSampler, VolumeUV);
+	TextureValue0 = TranslucencyLightingVolumeAmbient[VolumeCoord];
+	TextureValue1 = TranslucencyLightingVolumeDirectional[VolumeCoord];
 
-	float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromTranslucencyLightingVolumeUVW(VolumeUV);
-	float3 HistoryUV = (TranslatedWorldPosition - PrevTranslucencyLightingVolumeMin.xyz) * PrevTranslucencyLightingVolumeInvSize.xyz;
+	float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromVolumeCoord(VolumeCoord);
+	int3 HistoryCoord = (TranslatedWorldPosition - PrevTranslucencyLightingVolumeMin.xyz) / PrevTranslucencyLightingVolumeInvSize.w;
 
-	float4 HistoryTextureValue0 = Texture3DSample(HistoryAmbient, HistoryAmbientSampler, HistoryUV);
-	float4 HistoryTextureValue1 = Texture3DSample(HistoryDirectional, HistoryDirectionalSampler, HistoryUV);
+	float4 HistoryTextureValue0 = HistoryAmbient[HistoryCoord];
+	float4 HistoryTextureValue1 = HistoryDirectional[HistoryCoord];
 
 	float HistoryAlpha = 0.9f;
 
-	if (any(HistoryUV < HistoryTextureBilinearUVMin) || any(HistoryUV > HistoryTextureBilinearUVMax))
+	if (any(HistoryCoord < 0) || any(HistoryCoord >= VolumeSize))
 	{
 		HistoryAlpha = 0;
 	}
+
+#if CHECK_HISTORY_MARK
+	// don't use history if it was not computed
+	if (HistoryMark[HistoryCoord] == 0)
+	{
+		HistoryAlpha = 0;
+	}
+#endif
 
 	if (VolumeCascadeIndex == 1)
 	{
@@ -261,6 +326,11 @@ void PrintTranslucencyVolume(inout FShaderPrintContext Context, float3 Min, floa
 	AddLineTWS(Context, C110, C010, Color);
 }
 
+Texture3D<uint> InnerVolumeMarkTexture;
+Texture3D<uint> OuterVolumeMarkTexture;
+
+StructuredBuffer<uint> VoxelAllocator;
+
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
 void DebugTranslucencyLightingVolumeCS(
 	uint3 GroupId : SV_GroupID,
@@ -294,7 +364,28 @@ void DebugTranslucencyLightingVolumeCS(
 		Print(Context, VolSize1.y, FontYellow, 10, 1);
 		Print(Context, TEXT(", "), FontWhite);
 		Print(Context, VolSize1.y, FontYellow, 10, 1);
+	}
 
+	// draw marked voxels
+
+	if (InnerVolumeMarkTexture[DispatchThreadId] > 0)
+	{
+		FShaderPrintContext Context = InitShaderPrintContext(true, uint2(50, 50));
+
+		const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromVolumeCoord(DispatchThreadId, 0);
+		const float3 VoxelExtent = View.TranslucencyLightingVolumeInvSize[0].w / 2;
+
+		PrintTranslucencyVolume(Context, TranslatedWorldPosition - VoxelExtent, TranslatedWorldPosition + VoxelExtent, float4(0, 1, 0, 1));
+	}
+
+	if (OuterVolumeMarkTexture[DispatchThreadId] > 0)
+	{
+		FShaderPrintContext Context = InitShaderPrintContext(true, uint2(50, 50));
+
+		const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromVolumeCoord(DispatchThreadId, 1);
+		const float3 VoxelExtent = View.TranslucencyLightingVolumeInvSize[1].w / 2;
+
+		PrintTranslucencyVolume(Context, TranslatedWorldPosition - VoxelExtent, TranslatedWorldPosition + VoxelExtent, float4(1, 1, 0, 1));
 	}
 }
 #endif // DebugTranslucencyLightingVolumeCS

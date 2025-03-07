@@ -19,6 +19,14 @@
 
 #include "LumenRadianceCacheMarkCommon.ush"
 
+// unused but necessary to avoid error compiling TranslucencyVolumeCommon.ush on some platforms
+Texture3D TranslucencyLightingVolumeAmbientInner;
+Texture3D TranslucencyLightingVolumeAmbientOuter;
+Texture3D TranslucencyLightingVolumeDirectionalInner;
+Texture3D TranslucencyLightingVolumeDirectionalOuter;
+
+#include "../TranslucencyVolumeCommon.ush"
+
 struct FLumenTranslucencyRadianceCacheMarkInterpolantsVSToPS
 {
 
@@ -59,6 +67,29 @@ void MainVS(
 	Output.FactoryInterpolants = VertexFactoryGetInterpolantsVSToPS(Input, VFIntermediates, VertexParameters);
 }
 
+void MarkTranslucencyLightingVoxel(RWTexture3D<uint> MarkTexture, int3 VoxelCoord)
+{
+	if (all(VoxelCoord >= 0) && all(VoxelCoord < (int3)LumenTranslucencyRadianceCacheMarkPass.TranslucencyLightingVolumeSize))
+	{
+		MarkTexture[VoxelCoord] = 255;
+	}
+}
+
+void MarkTranslucencyLightingVoxelTrilinear(RWTexture3D<uint> MarkTexture, float3 UVs)
+{
+	float3 VoxelCoord = UVs / View.TranslucencyLightingVolumeMin[0].w;
+	int3 BottomCornerCoord = floor(VoxelCoord - 0.5f);
+
+	MarkTranslucencyLightingVoxel(MarkTexture, BottomCornerCoord + int3(0, 0, 0));
+	MarkTranslucencyLightingVoxel(MarkTexture, BottomCornerCoord + int3(0, 0, 1));
+	MarkTranslucencyLightingVoxel(MarkTexture, BottomCornerCoord + int3(0, 1, 0));
+	MarkTranslucencyLightingVoxel(MarkTexture, BottomCornerCoord + int3(0, 1, 1));
+	MarkTranslucencyLightingVoxel(MarkTexture, BottomCornerCoord + int3(1, 0, 0));
+	MarkTranslucencyLightingVoxel(MarkTexture, BottomCornerCoord + int3(1, 0, 1));
+	MarkTranslucencyLightingVoxel(MarkTexture, BottomCornerCoord + int3(1, 1, 0));
+	MarkTranslucencyLightingVoxel(MarkTexture, BottomCornerCoord + int3(1, 1, 1));
+}
+
 EARLYDEPTHSTENCIL
 void MainPS(
 	FVertexFactoryInterpolantsVSToPS Interpolants,
@@ -79,22 +110,46 @@ void MainPS(
 
 	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 
-	//@todo - conservative coverage
-	uint ClipmapIndex = GetRadianceProbeClipmapForMark(WSHackToFloat(GetWorldPosition(MaterialParameters)), InterleavedGradientNoise(MaterialParameters.SvPosition.xy, View.StateFrameIndexMod8));
-
-	if (IsValidRadianceCacheClipmapForMark(ClipmapIndex))
-	{
-		float MaxDepth = 1000000.0f;
+	float MaxDepth = 1000000.0f;
 #define CULL_TO_HZB 1
 #if CULL_TO_HZB
-		float2 HZBScreenUV = (SvPosition.xy - View.ViewRectMin.xy) * View.ViewSizeAndInvSize.zw * LumenTranslucencyRadianceCacheMarkPass.ViewportUVToHZBBufferUV;
+	float2 HZBScreenUV = (SvPosition.xy - View.ViewRectMin.xy) * View.ViewSizeAndInvSize.zw * LumenTranslucencyRadianceCacheMarkPass.ViewportUVToHZBBufferUV;
 
-		MaxDepth = ConvertFromDeviceZ(LumenTranslucencyRadianceCacheMarkPass.FurthestHZBTexture.SampleLevel(GlobalPointClampedSampler, HZBScreenUV, LumenTranslucencyRadianceCacheMarkPass.HZBMipLevel).x);
+	MaxDepth = ConvertFromDeviceZ(LumenTranslucencyRadianceCacheMarkPass.FurthestHZBTexture.SampleLevel(GlobalPointClampedSampler, HZBScreenUV, LumenTranslucencyRadianceCacheMarkPass.HZBMipLevel).x);
 #endif
 
-		if (MaterialParameters.ScreenPosition.w < MaxDepth)
+	if (LumenTranslucencyRadianceCacheMarkPass.UseHZBTest > 0 && MaterialParameters.ScreenPosition.w >= MaxDepth)
+	{
+		return;
+	}
+
+	if (LumenTranslucencyRadianceCacheMarkPass.MarkRadianceCache > 0)
+	{
+		//@todo - conservative coverage
+		uint ClipmapIndex = GetRadianceProbeClipmapForMark(WSHackToFloat(GetWorldPosition(MaterialParameters)), InterleavedGradientNoise(MaterialParameters.SvPosition.xy, View.StateFrameIndexMod8));
+		if (IsValidRadianceCacheClipmapForMark(ClipmapIndex))
 		{
 			MarkPositionUsedInIndirectionTexture(WSHackToFloat(GetWorldPosition(MaterialParameters)), ClipmapIndex);
+		}
+	}
+
+	if (LumenTranslucencyRadianceCacheMarkPass.MarkTranslucencyLightingVolume > 0)
+	{
+		float3 LightingPositionOffset = 0.0f;
+
+		float3 InnerVolumeUVs;
+		float3 OuterVolumeUVs;
+		float FinalLerpFactor;
+		ComputeVolumeUVs(GetTranslatedWorldPosition(MaterialParameters), LightingPositionOffset, InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
+		
+		if(FinalLerpFactor > 0.0f)
+		{
+			MarkTranslucencyLightingVoxelTrilinear(LumenTranslucencyRadianceCacheMarkPass.InnerVolumeMarkTexture, InnerVolumeUVs);
+		}
+
+		if(FinalLerpFactor < 1.0f)
+		{
+			MarkTranslucencyLightingVoxelTrilinear(LumenTranslucencyRadianceCacheMarkPass.OuterVolumeMarkTexture, OuterVolumeUVs);
 		}
 	}
 }

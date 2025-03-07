@@ -9,6 +9,7 @@
 #include "MeshPassProcessor.inl"
 #include "LumenTranslucencyVolumeLighting.h"
 #include "LumenRadianceCache.h"
+#include "TranslucentLighting.h"
 
 int32 GLumenTranslucencyRadianceCacheReflections = 1;
 FAutoConsoleVariableRef CVarLumenTranslucencyRadianceCache(
@@ -23,6 +24,14 @@ FAutoConsoleVariableRef CVarLumenTranslucencyRadianceCacheDownsampleFactor(
 	TEXT("r.Lumen.TranslucencyReflections.MarkDownsampleFactor"),
 	GLumenTranslucencyReflectionsMarkDownsampleFactor,
 	TEXT("Downsample factor for marking translucent surfaces in the Lumen Radiance Cache.  Too low of factors will cause incorrect Radiance Cache coverage.  Should be a power of 2."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+bool GLumenTranslucencyRadianceCacheHZBOcclusionTest = true;
+FAutoConsoleVariableRef CVarLumenTranslucencyRadianceCacheHZBOcclusionTest(
+	TEXT("r.Lumen.TranslucencyReflections.HZBOcclusionTest"),
+	GLumenTranslucencyRadianceCacheHZBOcclusionTest,
+	TEXT("Whether to use HZB occlusion test when marking translucent surfaces in the Lumen Radiance Cache."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -55,7 +64,7 @@ namespace Lumen
 		const ETranslucencyLightingMode TranslucencyLightingMode = Material.GetTranslucencyLightingMode();
 
 		return bIsTranslucent
-			&& (TranslucencyLightingMode == TLM_Surface || TranslucencyLightingMode == TLM_SurfacePerPixelLighting)
+			&& (TranslucencyLightingMode == TLM_Surface || TranslucencyLightingMode == TLM_SurfacePerPixelLighting || IsTranslucencyLightingVolumeUsingVoxelMarking())
 			&& bShouldRenderInMainPass
 			&& ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain());
 	}
@@ -63,9 +72,17 @@ namespace Lumen
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenTranslucencyRadianceCacheMarkPassUniformParameters, )
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
-	SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheMarkParameters, RadianceCacheMarkParameters)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 	SHADER_PARAMETER(float, HZBMipLevel)
+	SHADER_PARAMETER(uint32, UseHZBTest)
+
+	SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheMarkParameters, RadianceCacheMarkParameters)
+	SHADER_PARAMETER(uint32, MarkRadianceCache)
+
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<uint>, InnerVolumeMarkTexture)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<uint>, OuterVolumeMarkTexture)
+	SHADER_PARAMETER(FIntVector, TranslucencyLightingVolumeSize)
+	SHADER_PARAMETER(uint32, MarkTranslucencyLightingVolume)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FLumenTranslucencyRadianceCacheMarkPassUniformParameters, "LumenTranslucencyRadianceCacheMarkPass", SceneTextures);
@@ -78,7 +95,10 @@ protected:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform) && IsTranslucentBlendMode(Parameters.MaterialParameters) && Parameters.MaterialParameters.bIsTranslucencySurface;
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5)
+			&& IsTranslucentBlendMode(Parameters.MaterialParameters)
+			&& ((DoesPlatformSupportLumenGI(Parameters.Platform) && Parameters.MaterialParameters.bIsTranslucencySurface)
+				|| IsTranslucencyLightingVolumeUsingVoxelMarkingSupported());
 	}
 
 	FLumenTranslucencyRadianceCacheMarkVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -98,7 +118,10 @@ class FLumenTranslucencyRadianceCacheMarkPS : public FMeshMaterialShader
 public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform) && IsTranslucentBlendMode(Parameters.MaterialParameters) && Parameters.MaterialParameters.bIsTranslucencySurface;
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5)
+			&& IsTranslucentBlendMode(Parameters.MaterialParameters)
+			&& ((DoesPlatformSupportLumenGI(Parameters.Platform) && Parameters.MaterialParameters.bIsTranslucencySurface)
+				|| IsTranslucencyLightingVolumeUsingVoxelMarkingSupported());
 	}
 
 	FLumenTranslucencyRadianceCacheMarkPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -152,18 +175,22 @@ bool CanMaterialRenderInLumenTranslucencyRadianceCacheMarkPass(
 	const FSceneView* View = ViewFamily.Views[0];
 	check(View);
 
-	return ShouldRenderLumenDiffuseGI(&Scene, *View) && Lumen::ShouldRenderInTranslucencyRadianceCacheMarkPass(PrimitiveSceneProxy.ShouldRenderInMainPass(), Material);
+	const bool bIsTranslucencyMarkPassNeeded = ShouldRenderLumenDiffuseGI(&Scene, *View) || IsTranslucencyLightingVolumeUsingVoxelMarking();
+
+	return bIsTranslucencyMarkPassNeeded && Lumen::ShouldRenderInTranslucencyRadianceCacheMarkPass(PrimitiveSceneProxy.ShouldRenderInMainPass(), Material);
 }
 
 void FLumenTranslucencyRadianceCacheMarkMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId)
 {
 	LLM_SCOPE_BYTAG(Lumen);
 
+	const bool bIsTranslucencyMarkPassNeeded = ShouldRenderLumenDiffuseGI(Scene, *ViewIfDynamicMeshCommand) || IsTranslucencyLightingVolumeUsingVoxelMarking();
+
 	if (MeshBatch.bUseForMaterial 
 		&& PrimitiveSceneProxy
 		&& ViewIfDynamicMeshCommand
 		//@todo - this filter should be done at a higher level
-		&& ShouldRenderLumenDiffuseGI(Scene, *ViewIfDynamicMeshCommand))
+		&& bIsTranslucencyMarkPassNeeded)
 	{
 		const FMaterialRenderProxy* MaterialRenderProxy = MeshBatch.MaterialRenderProxy;
 		while (MaterialRenderProxy)
@@ -297,12 +324,14 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenTranslucencyRadianceCacheMarkParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+extern int32 GetTranslucencyLightingVolumeDim();
+
 void LumenTranslucencyReflectionsMarkUsedProbes(
 	FRDGBuilder& GraphBuilder,
 	const FSceneRenderer& SceneRenderer,
 	FViewInfo& View,
 	const FSceneTextures& SceneTextures,
-	const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters)
+	const LumenRadianceCache::FRadianceCacheMarkParameters* RadianceCacheMarkParameters)
 {
 	check(GLumenTranslucencyRadianceCacheReflections != 0);
 
@@ -360,14 +389,70 @@ void LumenTranslucencyReflectionsMarkUsedProbes(
 		}
 	}
 
+	const bool bMarkRadianceCache = (RadianceCacheMarkParameters != nullptr);
+
+	LumenRadianceCache::FRadianceCacheMarkParameters NullPlaceholder;
+	if (RadianceCacheMarkParameters == nullptr)
+	{
+		FRDGTextureRef PlaceholderTexture = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create3D(FIntVector(4,4,4), PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("LumenRadianceCacheMarkPlaceholder"));
+		NullPlaceholder.RWRadianceProbeIndirectionTexture = GraphBuilder.CreateUAV(PlaceholderTexture);
+		RadianceCacheMarkParameters = &NullPlaceholder;
+	}
+
+	const FIntVector TranslucencyLightingVolumeDim(GetTranslucencyLightingVolumeDim());
+
+	FRDGTextureUAVRef InnerVolumeMarkTextureUAV = nullptr;
+	FRDGTextureUAVRef OuterVolumeMarkTextureUAV = nullptr;
+
+	const bool bMarkTranslucencyLightingVolume = IsTranslucencyLightingVolumeUsingVoxelMarking();
+
+	if (bMarkTranslucencyLightingVolume)
+	{
+		View.TranslucencyLightVolumeMarkTexture[0] = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create3D(TranslucencyLightingVolumeDim, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("TranslucencyLightVolume.InnerMarkTexture"));
+
+		View.TranslucencyLightVolumeMarkTexture[1] = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create3D(TranslucencyLightingVolumeDim, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("TranslucencyLightVolume.OuterMarkTexture"));
+
+		InnerVolumeMarkTextureUAV = GraphBuilder.CreateUAV(View.TranslucencyLightVolumeMarkTexture[0]);
+		OuterVolumeMarkTextureUAV = GraphBuilder.CreateUAV(View.TranslucencyLightVolumeMarkTexture[1]);
+
+		AddClearUAVPass(GraphBuilder, InnerVolumeMarkTextureUAV, 0u);
+		AddClearUAVPass(GraphBuilder, OuterVolumeMarkTextureUAV, 0u);
+	}
+	else
+	{
+		FRDGTextureRef PlaceholderTexture0 = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create3D(FIntVector(4, 4, 4), PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("TranslucencyLightVolume.InnerMarkTexture.Placeholder"));
+
+		FRDGTextureRef PlaceholderTexture1 = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create3D(FIntVector(4, 4, 4), PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("TranslucencyLightVolume.OuterMarkTexture.Placeholder"));
+
+		InnerVolumeMarkTextureUAV = GraphBuilder.CreateUAV(PlaceholderTexture0);
+		OuterVolumeMarkTextureUAV = GraphBuilder.CreateUAV(PlaceholderTexture1);
+	}
+
 	{
 		FLumenTranslucencyRadianceCacheMarkPassUniformParameters& MarkPassParameters = *GraphBuilder.AllocParameters<FLumenTranslucencyRadianceCacheMarkPassUniformParameters>();
 		SetupSceneTextureUniformParameters(GraphBuilder, &SceneTextures, View.FeatureLevel, ESceneTextureSetupMode::All, MarkPassParameters.SceneTextures);
-		MarkPassParameters.RadianceCacheMarkParameters = RadianceCacheMarkParameters;
+		MarkPassParameters.RadianceCacheMarkParameters = *RadianceCacheMarkParameters;
 		MarkPassParameters.RadianceCacheMarkParameters.InvClipmapFadeSizeForMark = 1.0f / FMath::Clamp(GLumenTranslucencyVolumeRadianceCacheClipmapFadeSize, .001f, 16.0f);
+		MarkPassParameters.MarkRadianceCache = bMarkRadianceCache ? 1 : 0;
 
 		MarkPassParameters.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
 		MarkPassParameters.HZBMipLevel = FMath::Max<float>((int32)FMath::FloorLog2((float)GLumenTranslucencyReflectionsMarkDownsampleFactor) - 1, 0.0f);
+		MarkPassParameters.UseHZBTest = GLumenTranslucencyRadianceCacheHZBOcclusionTest ? 1 : 0;
+
+		MarkPassParameters.InnerVolumeMarkTexture = InnerVolumeMarkTextureUAV;
+		MarkPassParameters.OuterVolumeMarkTexture = OuterVolumeMarkTextureUAV;
+		MarkPassParameters.TranslucencyLightingVolumeSize = TranslucencyLightingVolumeDim;
+		MarkPassParameters.MarkTranslucencyLightingVolume = bMarkTranslucencyLightingVolume ? 1 : 0;
 
 		PassParameters->MarkPass = GraphBuilder.CreateUniformBuffer(&MarkPassParameters);
 	}

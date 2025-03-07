@@ -2259,7 +2259,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 							SceneRenderer,
 							ViewNonConst,
 							SceneTextures,
-							RadianceCacheMarkParameters);
+							&RadianceCacheMarkParameters);
 					});
 			}
 

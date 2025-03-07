@@ -6,6 +6,7 @@
 
 #include "Common.ush"
 #include "SHCommon.ush"
+#include "ComputeShaderUtils.ush"
 
 #define TREAT_MAXDEPTH_UNSHADOWED 1
 
@@ -380,16 +381,36 @@ Texture3D<float4> TranslucencyLightingVolumeAmbient;
 Texture3D<float4> TranslucencyLightingVolumeDirectional;
 #endif
 
+#if INDIRECT_VOXEL_DISPATCH
+StructuredBuffer<uint> VoxelAllocator;
+StructuredBuffer<uint> VoxelData;
+#endif
+
 /** Compute shader that calculates direct lighting for all the affected voxels of a volume texture. */
 [numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, THREADGROUP_SIZE_Z)]
-void InjectBatchMainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+void InjectBatchMainCS(
+	uint3 DispatchThreadId : SV_DispatchThreadID,
+	uint3 GroupId : SV_GroupID,
+	uint GroupIndex : SV_GroupIndex)
 {
-	uint3 VolumeCoord = DispatchThreadId.xyz;
+#if INDIRECT_VOXEL_DISPATCH
+	const uint VoxelIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE_X);
+
+	if (VoxelIndex >= VoxelAllocator[0])
+	{
+		return;
+	}
+
+	const uint PackedVolumeCoord = VoxelData[VoxelIndex];
+	const uint3 VolumeCoord = uint3(PackedVolumeCoord & 0x3FF, (PackedVolumeCoord >> 10) & 0x3FF, (PackedVolumeCoord >> 20) & 0x3FF);
+#else
+	const uint3 VolumeCoord = DispatchThreadId.xyz;
 
 	if (any(VolumeCoord >= VolumeSize))
 	{
 		return;
 	}
+#endif
 
 	float4 OutColor0 = 0;
 	float4 OutColor1 = 0;
@@ -454,11 +475,11 @@ void InjectBatchMainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 
 #if USE_UAV_TYPED_LOAD
-	RWTranslucencyLightingVolumeAmbient[DispatchThreadId] = RWTranslucencyLightingVolumeAmbient[DispatchThreadId] + OutColor0;
-	RWTranslucencyLightingVolumeDirectional[DispatchThreadId] = RWTranslucencyLightingVolumeDirectional[DispatchThreadId] + OutColor1;
+	RWTranslucencyLightingVolumeAmbient[VolumeCoord] = RWTranslucencyLightingVolumeAmbient[VolumeCoord] + OutColor0;
+	RWTranslucencyLightingVolumeDirectional[VolumeCoord] = RWTranslucencyLightingVolumeDirectional[VolumeCoord] + OutColor1;
 #else
-	RWTranslucencyLightingVolumeAmbient[DispatchThreadId] = TranslucencyLightingVolumeAmbient[DispatchThreadId] + OutColor0;
-	RWTranslucencyLightingVolumeDirectional[DispatchThreadId] = TranslucencyLightingVolumeDirectional[DispatchThreadId] + OutColor1;
+	RWTranslucencyLightingVolumeAmbient[VolumeCoord] = TranslucencyLightingVolumeAmbient[VolumeCoord] + OutColor0;
+	RWTranslucencyLightingVolumeDirectional[VolumeCoord] = TranslucencyLightingVolumeDirectional[VolumeCoord] + OutColor1;
 #endif
 }
 

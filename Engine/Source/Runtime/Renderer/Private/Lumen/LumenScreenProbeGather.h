@@ -257,4 +257,4 @@ extern void LumenTranslucencyReflectionsMarkUsedProbes(
 	const FSceneRenderer& SceneRenderer,
 	FViewInfo& View,
 	const FSceneTextures& SceneTextures,
-	const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters);
+	const LumenRadianceCache::FRadianceCacheMarkParameters* RadianceCacheMarkParameters);

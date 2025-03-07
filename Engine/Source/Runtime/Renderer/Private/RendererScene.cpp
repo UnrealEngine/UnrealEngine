@@ -1016,6 +1016,8 @@ uint64 FTranslucencyLightingViewState::GetGPUSizeBytes(bool bLogSizes) const
 	{
 		TotalSize += GetRenderTargetGPUSizeBytes(HistoryAmbient[Index], bLogSizes);
 		TotalSize += GetRenderTargetGPUSizeBytes(HistoryDirectional[Index], bLogSizes);
+
+		TotalSize += GetRenderTargetGPUSizeBytes(HistoryMark[Index], bLogSizes);
 	}
 
 	return TotalSize;
