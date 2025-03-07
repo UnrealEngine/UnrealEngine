@@ -3768,6 +3768,8 @@ int64 UActorChannel::ReplicateActor()
 		bWroteSomethingImportant = true;
 
 		Actor->OnSerializeNewActor(Bunch);
+
+		RepFlags.bForceInitialDirty = Bunch.bOutWantsFullInitState;
 	}
 
 	// Possibly downgrade role of actor if this connection doesn't own it
@@ -3787,7 +3789,7 @@ int64 UActorChannel::ReplicateActor()
 	RepFlags.bRepPhysics	= Actor->GetReplicatedMovement().bRepPhysics;
 	RepFlags.bReplay		= bReplay;
 	RepFlags.bClientReplay	= ActorWorld->IsRecordingClientReplay();
-	RepFlags.bForceInitialDirty = Connection->IsForceInitialDirty();
+	RepFlags.bForceInitialDirty |= Connection->IsForceInitialDirty();
 	if (EnumHasAnyFlags(ActorReplicator->RepLayout->GetFlags(), ERepLayoutFlags::HasDynamicConditionProperties))
 	{
 		if (const FRepState* RepState = ActorReplicator->RepState.Get())

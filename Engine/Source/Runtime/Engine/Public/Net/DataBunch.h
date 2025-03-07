@@ -43,6 +43,7 @@ public:
 	uint8					bHasPackageMapExports:1;	// This bunch has networkGUID name/id pairs
 	uint8					bHasMustBeMappedGUIDs:1;	// This bunch has guids that must be mapped before we can process this bunch
 	uint8					bPartialCustomExportsFinal:1;	// This bunch marks the end of the CustomExports data that needs to be processed immediately (not queued)
+	uint8					bOutWantsFullInitState:1;	// Set this true to force all replicated properties to be serialized in the initial bunch even if they do not differ from Archetype baseline
 
 	EChannelCloseReason		CloseReason;
 

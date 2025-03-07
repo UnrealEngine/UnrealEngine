@@ -138,6 +138,7 @@ FOutBunch::FOutBunch( UChannel* InChannel, bool bInClose )
 ,	bHasPackageMapExports	( 0 )
 ,	bHasMustBeMappedGUIDs	( 0 )
 ,	bPartialCustomExportsFinal	( 0 )
+,	bOutWantsFullInitState	( 0 )
 ,	CloseReason( EChannelCloseReason::Destroyed )
 {
 	checkSlow(!Channel->Closing);
@@ -173,6 +174,7 @@ FOutBunch::FOutBunch( UPackageMap *InPackageMap, int64 MaxBits )
 ,	bHasPackageMapExports	( 0 )
 ,	bHasMustBeMappedGUIDs	( 0 )
 ,	bPartialCustomExportsFinal	( 0 )
+,	bOutWantsFullInitState	( 0 )
 ,	CloseReason( EChannelCloseReason::Destroyed )
 {
 }
