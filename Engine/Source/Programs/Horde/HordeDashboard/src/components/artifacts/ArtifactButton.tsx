@@ -12,10 +12,9 @@ import { useNavigate } from "react-router-dom";
 export const ArtifactButton: React.FC<{ jobId?: string, stepId?: string, artifact?: GetArtifactResponse, pathIn?: string, selection?: ArtifactSelection, openArtifactInfo?: () => void, disabled?: boolean, minWidth?: number }> = ({ jobId, stepId, artifact, pathIn, selection, openArtifactInfo, disabled, minWidth }) => {
 
    const [state, setState] = useState<{ showZipDownloadWarning?: boolean }>({});
-   
-   const navigate = useNavigate();
 
-   const format = dashboard.downloadFormat;
+   const navigate = useNavigate();
+   
    const path = pathIn ? pathIn + "/" : "";
    const items = selection?.items;
 
@@ -23,6 +22,10 @@ export const ArtifactButton: React.FC<{ jobId?: string, stepId?: string, artifac
    if (selection?.size) {
       sizeText = formatBytes(selection.size, (selection.size < (1024 * 1024)) ? 0 : 1)
    }
+
+   const zenArtifact = !!artifact?.metadata?.find(m => m.toLowerCase() === "backend=zen");
+
+   const format = zenArtifact ? DownloadFormat.UGS : dashboard.downloadFormat;
 
    let buttonText = "Download";
 
@@ -147,15 +150,17 @@ export const ArtifactButton: React.FC<{ jobId?: string, stepId?: string, artifac
 
    if (artifact?.id) {
 
-      downloadProps.items.push(
-         {
-            key: 'download_zip',
-            text: 'Download Zip',
-            onClick: () => {
-               showDownloadWarning() ? setState({ showZipDownloadWarning: true }) : downloadZip()
+      if (!zenArtifact) {
+         downloadProps.items.push(
+            {
+               key: 'download_zip',
+               text: 'Download Zip',
+               onClick: () => {
+                  showDownloadWarning() ? setState({ showZipDownloadWarning: true }) : downloadZip()
+               }
             }
-         }
-      )
+         )
+      }
 
       downloadProps.items.push(
          {
@@ -166,15 +171,18 @@ export const ArtifactButton: React.FC<{ jobId?: string, stepId?: string, artifac
             }
          }
       )
-      downloadProps.items.push(
-         {
-            key: 'download_toolbox',
-            text: 'Download with Toolbox',
-            onClick: () => {
-               downloadToolbox();
+
+      if (!zenArtifact) {
+         downloadProps.items.push(
+            {
+               key: 'download_toolbox',
+               text: 'Download with Toolbox',
+               onClick: () => {
+                  downloadToolbox();
+               }
             }
-         }
-      )
+         )
+      }
 
       downloadProps.items.push(
          {
@@ -199,9 +207,9 @@ export const ArtifactButton: React.FC<{ jobId?: string, stepId?: string, artifac
       }
 
       return true
-   }   
+   }
 
-   return <Stack>{!!state.showZipDownloadWarning && <ZipDownloadWarning onContinue={() => { downloadZip(); setState({ showZipDownloadWarning: false }); }} onClose={() => { setState({ showZipDownloadWarning: false }) }}/>}
+   return <Stack>{!!state.showZipDownloadWarning && <ZipDownloadWarning onContinue={() => { downloadZip(); setState({ showZipDownloadWarning: false }); }} onClose={() => { setState({ showZipDownloadWarning: false }) }} />}
       <PrimaryButton split menuProps={downloadProps} text={buttonText} styles={{ root: { minWidth: minWidth ?? 104, fontFamily: 'Horde Open Sans SemiBold !important' } }} disabled={disabled} onClick={() => {
          if (format === DownloadFormat.Zip) {
             showDownloadWarning() ? setState({ showZipDownloadWarning: true }) : downloadZip()
@@ -218,11 +226,11 @@ export const ArtifactButton: React.FC<{ jobId?: string, stepId?: string, artifac
 }
 
 const ZipDownloadWarning: React.FC<{ onContinue: () => void, onClose: () => void }> = ({ onContinue, onClose }) => {
-   
+
    const { hordeClasses } = getHordeStyling();
 
    return <Modal className={hordeClasses.modal} isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 8, height: 200, width: 600, hasBeenOpened: false, top: 0, bottom: 150, left: 0, right: 0, margin: "auto", position: "absolute" } }} >
-      
+
       <Stack style={{ padding: 8 }}>
          <Stack style={{ paddingBottom: 24 }}>
             <Text variant="mediumPlus" style={{ fontFamily: "Horde Open Sans SemiBold" }}>Warning: Slow Download</Text>
@@ -231,7 +239,7 @@ const ZipDownloadWarning: React.FC<{ onContinue: () => void, onClose: () => void
             <Text variant="medium" style={{ fontFamily: "Horde Open Sans SemiBold" }}>Downloading artifacts in zip format is significantly slower than downloading with UGS.</Text>
          </Stack>
          <Stack>
-            <Checkbox label="Don't show this warning again" onChange={(ev?: any, checked?: boolean | undefined) => {localStorage.setItem("horde_hide_zip_warning", checked!.toString())}}/>
+            <Checkbox label="Don't show this warning again" onChange={(ev?: any, checked?: boolean | undefined) => { localStorage.setItem("horde_hide_zip_warning", checked!.toString()) }} />
          </Stack>
          <Stack horizontal style={{ paddingTop: 16 }}>
             <Stack grow />

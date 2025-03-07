@@ -116,9 +116,16 @@ export const JobArtifactsPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observe
    let grouped: GetJobArtifactResponse[] = [];
    const ungrouped: GetJobArtifactResponse[] = [];
 
+   const zenArtifacts = new Set<string>();
+
    artifacts.forEach(a => {
 
       let category = "";
+
+      if(a.metadata.find(m => m.toLowerCase() === "backend=zen"))
+      {
+         zenArtifacts.add(a.id);
+      }
 
       const m = a.metadata.find(m => m.toLowerCase().startsWith("dashboard-category"));
 
@@ -207,13 +214,13 @@ export const JobArtifactsPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observe
       if (column.key === 'column_download') {
          return <Stack horizontalAlign="end" verticalAlign="center" verticalFill={true} style={{ paddingRight: 8 }}>
             <Stack horizontal tokens={{ childrenGap: 18 }}>
-               <PrimaryButton text="Browse"
+               {!zenArtifacts.has(item.id) && <PrimaryButton text="Browse"
                   disabled={!stepFinished || !item.id}
                   style={{ fontFamily: "Horde Open Sans SemiBold" }}
                   onClick={() => {
                      setSelected(item)
                   }}
-               />
+               />}
                <ArtifactButton   
                   disabled={!stepFinished || !item.id}
                   artifact={item}
