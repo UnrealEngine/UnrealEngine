@@ -23,4 +23,11 @@ struct MOVIESCENETRACKS_API FMovieSceneMixedAnimationTarget
 	{
 		return GetTypeHash(FMovieSceneMixedAnimationTarget::StaticStruct());
 	}
+
+	bool HasFiredWarningForTarget() const { return bHasFiredWarningForTarget; }
+
+	void SetHasFiredWarningForTarget(bool bNewHasFiredState) { bHasFiredWarningForTarget = bNewHasFiredState; }
+
+private:
+	bool bHasFiredWarningForTarget = false;
 };

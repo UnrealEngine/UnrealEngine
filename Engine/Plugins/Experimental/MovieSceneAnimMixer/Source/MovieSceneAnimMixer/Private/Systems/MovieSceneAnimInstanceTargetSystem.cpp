@@ -47,6 +47,8 @@
 #include "UnrealEdGlobals.h"
 #endif
 
+#include "MovieSceneAnimMixerModule.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimInstanceTargetSystem)
 
 
@@ -432,13 +434,14 @@ namespace UE::MovieScene
 		(
 			FMovieSceneEntityID EntityID,
 			FObjectComponent MeshComponent,
-			const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
+			TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
 			const TSharedPtr<FAnimNextEvaluationTask>& MixerTask,
 			const TSharedPtr<FMovieSceneMixerRootMotionComponentData>* RootMotionData
 		) const
 		{
 			// Invalid or incompatible target, return.
-			if (!Target.GetPtr<FMovieSceneAnimInstanceTarget>())
+			FMovieSceneAnimInstanceTarget* AnimInstanceTarget = Target.GetMutablePtr<FMovieSceneAnimInstanceTarget>(); 
+			if (!AnimInstanceTarget)
 			{
 				return;
 			}
@@ -472,8 +475,23 @@ namespace UE::MovieScene
 			
 			USequencerMixedAnimInstance* SequencerInstance = FAnimCustomInstanceHelper::BindToSkeletalMeshComponent<USequencerMixedAnimInstance>(SkeletalMeshComponent, bWasCreated);
 
-			SequencerInstance->SetMixerTask(MixerTask);
-			SequencerInstance->SetRootMotion(RootMotionData ? *RootMotionData : TSharedPtr<FMovieSceneMixerRootMotionComponentData>());
+			if (SequencerInstance)
+			{
+				SequencerInstance->SetMixerTask(MixerTask);
+				SequencerInstance->SetRootMotion(RootMotionData ? *RootMotionData : TSharedPtr<FMovieSceneMixerRootMotionComponentData>());
+			}
+			else if (!AnimInstanceTarget->HasFiredWarningForTarget())
+			{
+				// Control rig also uses FAnimCustomInstanceHelper::BindToSkeletalMeshComponent to create an anim instance that it can use.
+				// If there is an existing animation blueprint specified on the skeletal mesh, that can cause this to fail when both the anim mixer and control rig try to bind to it.
+				UE_LOG(LogMovieSceneAnimMixer, Warning,
+				       TEXT(
+					       "Unable to bind anim mixer custom instance to skeletal mesh: %s on actor: %s. This is usually caused by a conflict with a control rig track. Currently it is unsupported to use the Sequenccer Anim Mixer with a Custom Anim Instance target and control rig tracks, if the actor has an animation blueprint assigned. Please remove one to resolve this issue."
+				       ), *SkeletalMeshComponent->GetName(), *SkeletalMeshComponent->GetOwner()->GetName())
+				
+				// Don't print to the log every frame.
+				AnimInstanceTarget->SetHasFiredWarningForTarget(true);
+			}
 
 #if WITH_EDITOR
 			if (GEditor && bWasCreated)
@@ -568,7 +586,7 @@ void UMovieSceneAnimInstanceTargetSystem::OnSchedulePersistentTasks(UE::MovieSce
 	FTaskID EvaluateTask = FEntityTaskBuilder()
 		.ReadEntityIDs()
 		.Read(AnimMixerComponents->MeshComponent)
-		.Read(AnimMixerComponents->Target)
+		.Write(AnimMixerComponents->Target)
 		.Read(AnimMixerComponents->MixerTask)
 		.ReadOptional(AnimMixerComponents->MixerRootMotion)
 		.SetParams(Params)
