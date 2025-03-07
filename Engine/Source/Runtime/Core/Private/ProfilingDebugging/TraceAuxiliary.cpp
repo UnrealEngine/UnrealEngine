@@ -2242,7 +2242,15 @@ bool LaunchTraceServerCommand(ELaunchTraceServerCommand Command, bool bAddSponso
 		CreateProcArgs << TEXT(" --sponsor ") << FPlatformProcess::GetCurrentProcessId();
 	}
 
-	uint32 CreateProcFlags = CREATE_BREAKAWAY_FROM_JOB;
+	uint32 CreateProcFlags = 0;
+	JOBOBJECT_BASIC_LIMIT_INFORMATION JobLimits;
+	if (QueryInformationJobObject(NULL, JobObjectBasicLimitInformation, &JobLimits, sizeof(JOBOBJECT_BASIC_LIMIT_INFORMATION), NULL))
+	{
+		if (JobLimits.LimitFlags & JOB_OBJECT_LIMIT_BREAKAWAY_OK)
+		{
+			CreateProcFlags |= CREATE_BREAKAWAY_FROM_JOB;
+		}
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("traceshowstore")))
 	{
 		CreateProcFlags |= CREATE_NEW_CONSOLE;
