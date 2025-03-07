@@ -216,6 +216,21 @@ FString FPropertyValueImpl::GetPropertyValueArray() const
 	return String;
 }
 
+void LogAmbiguousArrayIndexWarning(const FPropertyNode* PropertyNode, const FString& CompetingName)
+{
+	FString LogMessage = TEXT("Found multiple properties in a property change chain with matching names but mismatched indices:\n");
+	for (const FPropertyNode* IterationNode = PropertyNode; (IterationNode != nullptr); IterationNode = IterationNode->GetParentNode())
+	{
+		const FProperty* Property = IterationNode->GetProperty();
+		if (Property->GetName() == CompetingName && IterationNode->GetArrayIndex() != INDEX_NONE)
+		{
+			LogMessage += FString::Format(TEXT(" - '{0}'\n"), { IterationNode->GetPropertyPath()});
+		}
+	}
+	LogMessage += TEXT("This causes ambiguity in the property change notifications!");
+	UE_LOG(LogPropertyNode, Warning, TEXT("%s"), *LogMessage);
+}
+
 
 void FPropertyValueImpl::GenerateArrayIndexMapToObjectNode( TMap<FString,int32>& OutArrayIndexMap, FPropertyNode* PropertyNode )
 {
@@ -227,8 +242,35 @@ void FPropertyValueImpl::GenerateArrayIndexMapToObjectNode( TMap<FString,int32>&
 			FProperty* Property = IterationNode->GetProperty();
 			if (Property)
 			{
-				//since we're starting from the lowest level, we have to take the first entry.  In the case of an array, the entries and the array itself have the same name, except the parent has an array index of -1
-				if (!OutArrayIndexMap.Contains(Property->GetName()))
+				int32 NodeIndex = IterationNode->GetArrayIndex();
+				if (int32* FoundIndex = OutArrayIndexMap.Find(Property->GetName()); FoundIndex)
+				{
+					if (*FoundIndex != INDEX_NONE && NodeIndex != INDEX_NONE && *FoundIndex != NodeIndex)
+					{
+						// TODO: due to the way array indices are stored, if this warning is printed, it's impossible to create a change notification that's resolvable :(
+						// for example, given the following pseudo object:
+						/*
+							struct TestStruct
+							{
+								TArray<int32> MyArray;
+							};
+
+							class TestObject : UObject
+							{
+								TArray<TestStruct> MyArray;
+							};
+						*/
+						// if TestObject.MyArray[0].MyArray[2] is edited, it will be ambiguous whether the key "MyArray" in the ArrayIndexMap is referring to the array in TestObject or the array in TestStruct.
+						// at the moment this code sets ArrayIndexMap["MyArray"] to 2 for this example losing the index of TestObject::MyArray
+						LogAmbiguousArrayIndexWarning(PropertyNode, Property->GetName());
+					}
+
+					if (*FoundIndex == INDEX_NONE)
+					{
+						*FoundIndex = NodeIndex;
+					}
+				}
+				else
 				{
 					OutArrayIndexMap.Add(Property->GetName(), IterationNode->GetArrayIndex());
 				}
