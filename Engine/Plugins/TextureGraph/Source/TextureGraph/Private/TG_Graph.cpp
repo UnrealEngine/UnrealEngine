@@ -748,6 +748,19 @@ void UTG_Graph::NotifyNodePostEvaluate(UTG_Node* InNode, const FTG_EvaluationCon
 #endif
 }
 
+FName UTG_Graph::GetParamName(const FTG_Id& InParamId) const
+{
+	const UTG_Pin* Pin = GetPin(InParamId);
+	if (Pin)
+	{
+		if (Pin->IsParam())
+		{
+			return Pin->GetAliasName();
+		}
+	}
+	return FName();
+}
+
 FTG_Ids			UTG_Graph::GetInputParamIds() const
 {
 	FTG_Ids Ids;
