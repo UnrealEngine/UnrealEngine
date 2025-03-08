@@ -162,7 +162,7 @@ namespace EpicGames.ProjectStore
 		{
 			using (System.Security.Cryptography.MD5 hasher = System.Security.Cryptography.MD5.Create())
 			{
-				byte[] bytes = System.Text.Encoding.ASCII.GetBytes(projectFile.FullName);
+				byte[] bytes = System.Text.Encoding.UTF8.GetBytes(projectFile.FullName.Replace("\\", "/", StringComparison.InvariantCulture));
 				byte[] hashed = hasher.ComputeHash(bytes);
 
 				string hexString = Convert.ToHexString(hashed).ToLowerInvariant();

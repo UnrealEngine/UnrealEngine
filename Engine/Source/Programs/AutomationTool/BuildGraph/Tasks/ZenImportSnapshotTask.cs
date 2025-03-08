@@ -358,10 +358,10 @@ namespace AutomationTool.Tasks
 		{
 			using (System.Security.Cryptography.MD5 hasher = System.Security.Cryptography.MD5.Create())
 			{
-				byte[] bytes = System.Text.Encoding.ASCII.GetBytes(_parameters.Project.FullName);
+				byte[] bytes = System.Text.Encoding.UTF8.GetBytes(_parameters.Project.FullName.Replace("\\", "/", StringComparison.InvariantCulture));
 				byte[] hashed = hasher.ComputeHash(bytes);
 
-				string hexString = Convert.ToHexString(hashed);
+				string hexString = Convert.ToHexString(hashed).ToLowerInvariant();
 
 				return _parameters.Project.GetFileNameWithoutAnyExtensions() + "." + hexString.Substring(0, 8);
 			}
