@@ -20,6 +20,7 @@ public:
 private:
 
 	virtual void SetColor(const FLinearColor& InColor) override;
+	virtual void SetPointSize(float Size) override;
 	virtual void SetLineWidth(double Width) override;
 	virtual void SetWireframe(bool bInWireframe) override;
 	virtual void SetShaded(bool bInShaded) override;
@@ -28,6 +29,7 @@ private:
 	virtual void SetWorldPriority() override;
 	virtual void ResetAllState() override;
 
+	virtual void DrawPoint(const FVector& Position) override;
 	virtual void DrawLine(const FVector& Start, const FVector& End) const override;
 	virtual void DrawMesh(const IDebugDrawMesh& Mesh) const override;
 
@@ -39,6 +41,7 @@ private:
 
 	FLinearColor Color = FLinearColor::White;
 	double LineWidth = 1.0;
+	float PointSize = 5.0;
 	bool bWireframe = true;
 	bool bShaded = false;
 	bool bTranslucent = false;

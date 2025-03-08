@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowDebugDrawComponent.h"
-
+#include "MeshElementCollector.h"
+#include "PrimitiveDrawInterface.h"
 
 FDebugRenderSceneProxy* UDataflowDebugDrawComponent::CreateDebugSceneProxy()
 {
@@ -76,6 +77,10 @@ FBoxSphereBounds UDataflowDebugDrawComponent::CalcBounds(const FTransform& Local
 		{
 			BoundsBuilder += FSphere(CoordinateSystem.AxisLoc, CoordinateSystem.Scale + CoordinateSystem.Thickness);
 		}
+		for (const FDataflowDebugRenderSceneProxy::FDebugPoint& Point : DebugSceneProxy->Points)
+		{
+			BoundsBuilder += Point.Position;
+		}
 	}
 
 	FBoxSphereBounds ReturnBounds(BoundsBuilder);
@@ -105,6 +110,7 @@ void FDataflowDebugRenderSceneProxy::ClearAll()
 	Meshes.Reset();
 	Capsules.Reset();
 	CoordinateSystems.Reset();
+	Points.Reset();
 }
 
 
@@ -118,3 +124,20 @@ FPrimitiveViewRelevance FDataflowDebugRenderSceneProxy::GetViewRelevance(const F
 	return Result;
 }
 
+void FDataflowDebugRenderSceneProxy::AddPoint(const FDebugPoint& Point)
+{
+	Points.Add(Point);
+}
+
+void FDataflowDebugRenderSceneProxy::GetDynamicMeshElementsForView(const FSceneView* View, const int32 ViewIndex, const FSceneViewFamily& ViewFamily, const uint32 VisibilityMap, FMeshElementCollector& Collector, FMaterialCache& DefaultMaterialCache, FMaterialCache& SolidMeshMaterialCache) const
+{
+	FDebugRenderSceneProxy::GetDynamicMeshElementsForView(View, ViewIndex, ViewFamily, VisibilityMap, Collector, DefaultMaterialCache, SolidMeshMaterialCache);
+
+	FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
+
+	// Draw Lines
+	for (const FDebugPoint& Point : Points)
+	{
+		PDI->DrawPoint(Point.Position, Point.Color, Point.Size, SDPG_World);
+	}
+}

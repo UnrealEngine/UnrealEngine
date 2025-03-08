@@ -27,6 +27,11 @@ void FDataflowDebugDraw::SetColor(const FLinearColor& InColor)
 	}
 }
 
+void FDataflowDebugDraw::SetPointSize(float InSize)
+{
+	PointSize = InSize;
+}
+
 void FDataflowDebugDraw::SetLineWidth(double InWidth)
 {
 	LineWidth = InWidth;
@@ -102,6 +107,17 @@ void FDataflowDebugDraw::ResetAllState()
 	bTranslucent = false;
 	PriorityGroup = SDPG_World;
 	ColorWithTranslucency = Color;
+}
+
+void FDataflowDebugDraw::DrawPoint(const FVector& Position)
+{
+	FDataflowDebugRenderSceneProxy::FDebugPoint NewPoint
+	{
+		.Position = Position,
+		.Size = PointSize,
+		.Color = ColorWithTranslucency.ToFColor(true),
+	};
+	DebugRenderSceneProxy->AddPoint(NewPoint);
 }
 
 void FDataflowDebugDraw::DrawLine(const FVector& Start, const FVector& End) const

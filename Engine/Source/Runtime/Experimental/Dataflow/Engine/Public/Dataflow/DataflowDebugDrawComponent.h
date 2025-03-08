@@ -11,7 +11,6 @@ class UDataflowDebugDrawComponent : public UDebugDrawComponent
 	GENERATED_BODY()
 
 private:
-
 	virtual FDebugRenderSceneProxy* CreateDebugSceneProxy() override;
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 };
@@ -26,7 +25,20 @@ public:
 	/** Remove all primitives stored on this proxy */
 	void ClearAll();
 
-private:
+	struct FDebugPoint
+	{
+		FVector Position;
+		float	Size = 0;
+		FLinearColor Color = FLinearColor::White;
+	};
 
+	void AddPoint(const FDebugPoint& Point);
+
+private:
+	friend class UDataflowDebugDrawComponent;
+	TArray<FDebugPoint> Points;
+
+private:
+	virtual void GetDynamicMeshElementsForView(const FSceneView* View, const int32 ViewIndex, const FSceneViewFamily& ViewFamily, const uint32 VisibilityMap, FMeshElementCollector& Collector, FMaterialCache& DefaultMaterialCache, FMaterialCache& SolidMeshMaterialCache) const override;
 	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
 };

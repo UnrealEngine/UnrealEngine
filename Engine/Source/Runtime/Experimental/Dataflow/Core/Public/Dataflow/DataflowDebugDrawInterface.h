@@ -14,6 +14,7 @@ public:
 
 	// State management
 	DATAFLOWCORE_API virtual void SetColor(const FLinearColor& InColor) = 0;
+	DATAFLOWCORE_API virtual void SetPointSize(float Size) = 0;
 	DATAFLOWCORE_API virtual void SetLineWidth(double Width) = 0;
 	DATAFLOWCORE_API virtual void SetWireframe(bool bInWireframe) = 0;
 	DATAFLOWCORE_API virtual void SetShaded(bool bInShaded) = 0;
@@ -22,6 +23,7 @@ public:
 	DATAFLOWCORE_API virtual void SetWorldPriority() = 0;
 	DATAFLOWCORE_API virtual void ResetAllState() = 0;
 
+	DATAFLOWCORE_API virtual void DrawPoint(const FVector& Position) = 0;
 	DATAFLOWCORE_API virtual void DrawLine(const FVector& Start, const FVector& End) const = 0;
 
 	struct IDebugDrawMesh
