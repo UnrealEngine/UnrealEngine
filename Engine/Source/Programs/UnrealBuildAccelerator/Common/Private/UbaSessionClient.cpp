@@ -1329,6 +1329,7 @@ namespace uba
 		m_detailedTrace = reader.ReadBool();
 		m_shouldSendLogToServer = reader.ReadBool();
 		m_shouldSendTraceToServer = reader.ReadBool();
+		m_readIntermediateFilesCompressed = reader.ReadBool();
 
 		if (m_shouldSendTraceToServer)
 		{

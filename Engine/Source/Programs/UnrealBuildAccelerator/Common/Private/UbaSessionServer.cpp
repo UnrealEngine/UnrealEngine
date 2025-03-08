@@ -807,6 +807,7 @@ namespace uba
 		writer.WriteBool(m_detailedTrace);
 		writer.WriteBool(m_remoteLogEnabled);
 		writer.WriteBool(m_remoteTraceEnabled);
+		writer.WriteBool(m_readIntermediateFilesCompressed);
 		WriteRemoteEnvironmentVariables(writer);
 
 		m_trace.SessionAdded(sessionId, connectionInfo.GetId(), name, info); // Must be inside lock for TraceSessionUpdate() to not include

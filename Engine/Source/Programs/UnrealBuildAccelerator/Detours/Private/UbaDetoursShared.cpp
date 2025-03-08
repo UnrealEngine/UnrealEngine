@@ -527,8 +527,17 @@ namespace uba
 						{
 							SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, lock);
 							auto findIt = g_mappedFileTable.m_lookup.find(fileNameKey);
-							if (findIt != g_mappedFileTable.m_lookup.end() && !findIt->second.deleted)
+							if (findIt == g_mappedFileTable.m_lookup.end())
+							{
+								StringBuffer<> temp;
+								u32 closeId;
+								Rpc_CreateFileW(fileNameView, fileNameKey, AccessFlag_Read, temp.data, temp.capacity, fileSize, closeId, false);
+							}
+							else
+							{
+								UBA_ASSERT(!findIt->second.deleted);
 								fileSize = findIt->second.size;
+							}
 						}
 
 						outAttr.useCache = true;
