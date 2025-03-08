@@ -257,14 +257,19 @@ private:
 		FAllocationContext Context,
 		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
-	void ValidateShape();
-	void CreateShapeForExistingUStruct(FAllocationContext Context);
+	COREUOBJECT_API void ValidateImportAs(FAllocationContext Context);
+	COREUOBJECT_API void ValidateShape();
+	COREUOBJECT_API void CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
 	EKind Kind;
 
 	bool bNativeRepresentation;
 	bool bNativeStructWithObjectReferences;
+
+	// TODO: Re-work @import_as to be a custom attribute that is then stored in `Attributes`
+	//		 This will allow us to not have special flags like this for handling
+	bool bUETypeHasBeenCreated;
 
 	// Super classes and interfaces. The single superclass is always first.
 	uint32 NumInherited;
@@ -287,12 +292,6 @@ private:
 	friend class FInterpreter;
 	friend ::UVerseClass;
 };
-
-template <class SubTypeOfUStruct>
-inline SubTypeOfUStruct* VClass::GetOrCreateUEType(FAllocationContext Context)
-{
-	return HasUEType() ? GetUETypeChecked<SubTypeOfUStruct>() : CastChecked<SubTypeOfUStruct>(CreateUEType(Context));
-}
 
 } // namespace Verse
 #endif // WITH_VERSE_VM

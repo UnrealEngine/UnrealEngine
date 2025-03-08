@@ -29,9 +29,7 @@
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVar.h"
 #include "VerseVM/VVMVerse.h"
-#include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseFunction.h"
-#include "VerseVM/VVMVerseStruct.h"
 
 namespace Verse
 {
@@ -204,6 +202,7 @@ VClass::VClass(
 	, Kind(InKind)
 	, bNativeRepresentation(bInNativeRepresentation)
 	, bNativeStructWithObjectReferences(false)
+	, bUETypeHasBeenCreated(false)
 	, NumInherited(InInherited.Num())
 {
 	checkSlow(!IsNativeBound() || IsNativeRepresentation());
@@ -279,27 +278,6 @@ VClass::VClass(
 	// can also reference the superclass.
 	VFunction& NewConstructorFunctionWithSuper = VFunction::NewUnbound(Context, InConstructor, ClassScope);
 	Constructor.Set(Context, NewConstructorFunctionWithSuper);
-
-	// If we have an `@import_as` class we need to give the class a shape at this point since `CreateUEType` will not be called
-	// in that case.
-	if (InImportStruct != nullptr)
-	{
-		bool bIsUHTVerseClass = false;
-		if (UVerseClass* UeClass = Cast<UVerseClass>(InImportStruct))
-		{
-			bIsUHTVerseClass = (UeClass->SolClassFlags & VCLASS_UHTNative) != 0;
-		}
-		else if (UVerseStruct* UeStruct = Cast<UVerseStruct>(InImportStruct))
-		{
-			bIsUHTVerseClass = (UeStruct->VerseClassFlags & VCLASS_UHTNative) != 0;
-		}
-
-		if (bIsUHTVerseClass)
-		{
-			CreateShapeForExistingUStruct(Context);
-			ValidateShape();
-		}
-	}
 }
 
 VClass::VClass(FAllocationContext Context, uint32 InNumInherited)
@@ -704,9 +682,39 @@ UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Conte
 	return CalleeFunction;
 }
 
+void VClass::ValidateImportAs(FAllocationContext Context)
+{
+	UStruct* UeClassOrStruct = GetUETypeChecked<UStruct>(); // will fail if not set, must be set
+
+	// Loop over entries and validate they match our imports properties
+	// TODO: Log validation errors and throw a runtime_error after we've reported them all
+	for (uint32 Index = 0; Index < Archetype->NumEntries; ++Index)
+	{
+		VArchetype::VEntry& Entry = Archetype->Entries[Index];
+		if (!Entry.IsMethod()) // only validate data members
+		{
+			FName UEVerseName = Verse::Names::VersePropToUEFName(Entry.Name->AsString(), Entry.CRCName->AsString());
+			if (FProperty* ExistingProperty = UeClassOrStruct->FindPropertyByName(UEVerseName))
+			{
+				VType* PropertyType = Entry.Type.Get().Follow().DynamicCast<VType>();
+				if (!VerseVM::GetEngineEnvironment()->ValidateProperty(Context, FName(Entry.Name->AsStringView()), PropertyType, ExistingProperty, Entry.IsInstanced()))
+				{
+					V_DIE("The imported type: `%s` does not have the required property type for the property `%s`", *GetBaseName().AsString(), *Entry.Name->AsString());
+				}
+			}
+			else
+			{
+				V_DIE("The imported type: `%s` does not contain the required property `%s`", *GetBaseName().AsString(), *Entry.Name->AsString());
+			}
+		}
+	}
+}
+
 UStruct* VClass::CreateUEType(FAllocationContext Context)
 {
-	ensure(!HasUEType()); // Caller must ensure that this is not already set
+	ensure(!HasUEType());           // Caller must ensure that this is not already set
+	ensure(!bUETypeHasBeenCreated); // We should only get here through `GetOrCreateUEType`, and this should be false
+	bUETypeHasBeenCreated = true;
 
 	// Create the new UClass/UScriptStruct object
 

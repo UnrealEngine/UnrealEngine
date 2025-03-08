@@ -11,6 +11,7 @@
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMShape.h"
+#include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseStruct.h"
 
 namespace Verse
@@ -208,6 +209,33 @@ inline VClass& VClass::New(
 		InInherited,
 		InArchetype,
 		InConstructor);
+}
+
+template <class SubTypeOfUStruct>
+inline SubTypeOfUStruct* VClass::GetOrCreateUEType(FAllocationContext Context)
+{
+	if (HasUEType())
+	{
+		if (!bUETypeHasBeenCreated)
+		{
+			// TEMPORARY: Ignore any non-verse imports
+			const UVerseClass* UeClass = GetUEType<UVerseClass>();
+			const UVerseStruct* UeStruct = GetUEType<UVerseStruct>();
+			if ((UeClass && UeClass->Shape.Get() == nullptr) || (UeStruct && UeStruct->EmergentType.Get() == nullptr))
+			{
+				// this is an @import_as which needs validation and possibly a shape
+				ValidateImportAs(Context);
+				if (bool bIsUHTVerseClass = UeClass ? (UeClass->SolClassFlags & VCLASS_UHTNative) != 0 : (UeStruct->VerseClassFlags & VCLASS_UHTNative) != 0)
+				{
+					CreateShapeForExistingUStruct(Context);
+					ValidateShape();
+				}
+			}
+			bUETypeHasBeenCreated = true;
+		}
+		return GetUETypeChecked<SubTypeOfUStruct>();
+	}
+	return CastChecked<SubTypeOfUStruct>(CreateUEType(Context));
 }
 
 } // namespace Verse
