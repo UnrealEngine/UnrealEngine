@@ -138,8 +138,10 @@ void FGetDataflowVariableNode::ChangeOutputType(FDataflowOutput* Output, FName N
 
 		if (DataflowAsset)
 		{
-			for (FDataflowInput* InputToReconncted : InputsToReconnect)
-			DataflowAsset->GetDataflow()->Connect(InputToReconncted, Output);
+			for (FDataflowInput* InputToReconnect : InputsToReconnect)
+			{
+				DataflowAsset->GetDataflow()->Connect(InputToReconnect, Output);
+			}
 		}
 	}
 }
