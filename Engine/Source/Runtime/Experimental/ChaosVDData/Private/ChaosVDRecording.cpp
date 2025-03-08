@@ -22,10 +22,6 @@ void FChaosVDCustomFrameData::AddData(const FChaosVDCustomUserDataHandle& InData
 
 FChaosVDRecording::FChaosVDRecording()
 {
-	NameTable = MakeShared<Chaos::VisualDebugger::FChaosVDSerializableNameTable>();
-
-	// Start with a default header data as a fallback
-	HeaderData = Chaos::VisualDebugger::FChaosVDArchiveHeader::Current();
 }
 
 int32 FChaosVDRecording::GetAvailableGameFramesNumber() const

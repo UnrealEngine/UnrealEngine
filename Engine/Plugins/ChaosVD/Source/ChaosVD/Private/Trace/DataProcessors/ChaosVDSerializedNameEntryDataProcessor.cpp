@@ -22,10 +22,7 @@ bool FChaosVDSerializedNameEntryDataProcessor::ProcessRawData(const TArray<uint8
 		return false;
 	}
 
-	TSharedPtr<FChaosVDRecording> RecordingInstance = ProviderSharedPtr->GetRecordingForSession();
-
-	TSharedPtr<Chaos::VisualDebugger::FChaosVDSerializableNameTable> NameTableInstance = RecordingInstance ? RecordingInstance->GetNameTableInstance() : nullptr;
-
+	TSharedPtr<Chaos::VisualDebugger::FChaosVDSerializableNameTable> NameTableInstance = ProviderSharedPtr->GetNameTableInstance();
 	if (!ensure(NameTableInstance.IsValid()))
 	{
 		return false;
@@ -35,7 +32,7 @@ bool FChaosVDSerializedNameEntryDataProcessor::ProcessRawData(const TArray<uint8
 	
 	FMemoryReader MemReader(InData);
 
-	const Chaos::VisualDebugger::FChaosVDArchiveHeader& RecordedHeader = RecordingInstance->GetHeaderData();
+	const Chaos::VisualDebugger::FChaosVDArchiveHeader& RecordedHeader = ProviderSharedPtr->GetHeaderData();
 	ApplyHeaderDataToArchive(MemReader, RecordedHeader);
 	
 	MemReader << NameEntry;

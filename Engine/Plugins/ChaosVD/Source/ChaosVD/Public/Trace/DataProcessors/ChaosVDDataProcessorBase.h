@@ -31,8 +31,7 @@ namespace Chaos::VisualDebugger
 	template<typename TDataToSerialize>
 	bool ReadDataFromBuffer(const TArray<uint8>& InDataBuffer, TDataToSerialize& Data, const TSharedRef<FChaosVDTraceProvider>& DataProvider)
 	{
-		const TSharedPtr<FChaosVDRecording> RecordingInstance = DataProvider->GetRecordingForSession();
-		const TSharedPtr<FChaosVDSerializableNameTable> NameTableInstance = RecordingInstance ? RecordingInstance->GetNameTableInstance() : nullptr;
+		const TSharedPtr<FChaosVDSerializableNameTable> NameTableInstance = DataProvider->GetNameTableInstance();
 
 		if (!ensure(NameTableInstance.IsValid()))
 		{
@@ -40,7 +39,7 @@ namespace Chaos::VisualDebugger
 		}
 		
 		FChaosVDMemoryReader MemReader(InDataBuffer, NameTableInstance.ToSharedRef());
-		const FChaosVDArchiveHeader& RecordedHeader =  RecordingInstance->GetHeaderData();
+		const FChaosVDArchiveHeader& RecordedHeader = DataProvider->GetHeaderData();
 		ApplyHeaderDataToArchive(MemReader, RecordedHeader);
 
 		bool bSuccess = false;

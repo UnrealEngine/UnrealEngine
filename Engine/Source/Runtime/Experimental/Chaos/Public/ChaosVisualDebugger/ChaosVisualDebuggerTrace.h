@@ -173,6 +173,8 @@ using FChaosVDSerializableNameTable = Chaos::VisualDebugger::FChaosVDSerializabl
 enum class EChaosVDTraceBinaryDataOptions
 {
 	None = 0,
+	/** Will trace the provided data buffer into CVD's trace channel, regardless id CVD's trace system is fully initialized.
+	 * Data traced in this way, will not be backwards compatible as the required header data will not be ready yet */
 	ForceTrace = 1 << 0
 };
 ENUM_CLASS_FLAGS(EChaosVDTraceBinaryDataOptions)

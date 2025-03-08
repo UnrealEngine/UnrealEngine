@@ -47,7 +47,12 @@ void FChaosVDEngineEditorBridge::RemoveOnScreenRecordingMessage()
 
 void FChaosVDEngineEditorBridge::HandleCVDRecordingStarted()
 {
-	SerializeCollisionChannelsNames();
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float DeltaTime)
+	{
+		// We need to wait at least one frame to serialize the collision channel names to ensure the Archive header used for the whole session is traced
+		FChaosVDEngineEditorBridge::Get().SerializeCollisionChannelsNames();
+		return false;
+	}));
 
 	AddOnScreenRecordingMessage();
 
@@ -121,7 +126,7 @@ void FChaosVDEngineEditorBridge::SerializeCollisionChannelsNames()
 
 	Chaos::VisualDebugger::WriteDataToBuffer(CollisionChannelsDataBuffer, CollisionChannelInfoContainer);
 
-	CVD_TRACE_BINARY_DATA(CollisionChannelsDataBuffer, FChaosVDCollisionChannelsInfoContainer::WrapperTypeName, EChaosVDTraceBinaryDataOptions::ForceTrace)
+	CVD_TRACE_BINARY_DATA(CollisionChannelsDataBuffer, FChaosVDCollisionChannelsInfoContainer::WrapperTypeName);
 }
 
 FChaosVDEngineEditorBridge& FChaosVDEngineEditorBridge::Get()

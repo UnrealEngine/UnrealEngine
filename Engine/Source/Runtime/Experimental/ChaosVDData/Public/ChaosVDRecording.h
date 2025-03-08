@@ -640,24 +640,6 @@ struct CHAOSVDDATA_API FChaosVDRecording
 		return RecordingAttributes;
 	}
 
-	/** Returns the name table instances used to de-duplicate strings serialization */
-	TSharedPtr<Chaos::VisualDebugger::FChaosVDSerializableNameTable> GetNameTableInstance() const
-	{
-		return NameTable;
-	}
-
-	/** Returns the FArchive header used to read the serialized binary data */
-	const Chaos::VisualDebugger::FChaosVDArchiveHeader& GetHeaderData() const
-	{
-		return HeaderData;
-	}
-	
-	/** Sets the FArchive header used to read the serialized binary data */
-	void SetHeaderData(const Chaos::VisualDebugger::FChaosVDArchiveHeader& InNewHeader)
-	{
-		HeaderData = InNewHeader;
-	}
-
 	/** Returns true if this recording does not have any usable data */
 	bool IsEmpty() const;
 
@@ -707,8 +689,6 @@ protected:
 	/** Id to Ptr map of all shared geometry data required to visualize */
 	TMap<uint32, Chaos::FConstImplicitObjectPtr> ImplicitObjects;
 
-	TSharedPtr<Chaos::VisualDebugger::FChaosVDSerializableNameTable> NameTable;
-
 	mutable FRWLock RecordingDataLock;
 
 	EChaosVDRecordingAttributes RecordingAttributes = EChaosVDRecordingAttributes::None; 
@@ -718,8 +698,6 @@ protected:
 
 	/** Map that temporary holds generated particle data during the key frame generation process, keeping its memory allocation between generated frames*/
 	TMap<int32, TSharedPtr<FChaosVDParticleDataWrapper>> ParticlesOnCurrentGeneratedKeyframe;
-
-	Chaos::VisualDebugger::FChaosVDArchiveHeader HeaderData;
 
 	TSharedPtr<FChaosVDCollisionChannelsInfoContainer> CollisionChannelsInfoContainer;
 

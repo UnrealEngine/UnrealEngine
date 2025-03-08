@@ -134,11 +134,34 @@ public:
 	virtual void EditAccessCheck() const override{};
 	
 	int32 CHAOSVD_API GetRemappedSolverID(int32 SolverID);
-	int32 CHAOSVD_API GetRemappedSolverID_AssumesLocked(int32 SolverID);
 
 	bool DoesOwnRecordingInstance() const
 	{
 		return !bHasRecordingOverride;
+	}
+
+	/** Returns the name table instances used to de-duplicate strings serialization */
+	TSharedPtr<Chaos::VisualDebugger::FChaosVDSerializableNameTable> GetNameTableInstance() const
+	{
+		return NameTable;
+	}
+
+	/** Returns the FArchive header used to read the serialized binary data */
+	const Chaos::VisualDebugger::FChaosVDArchiveHeader& GetHeaderData() const
+	{
+		return HeaderData;
+	}
+
+	/** Sets the FArchive header used to read the serialized binary data */
+	void SetHeaderData(Chaos::VisualDebugger::FChaosVDArchiveHeader& InNewHeader)
+	{
+		HeaderData = MoveTemp(InNewHeader);
+	}
+
+	/** Returns how many pieces of data we processed so far with a data processor (even if it failed) */
+	int64 GetDataProcessedSoFarNum() const
+	{
+		return DataProcessedSoFarCounter;
 	}
 
 private:
@@ -152,6 +175,10 @@ private:
 	{
 		RemappedGameThreadTrackID = NewID;
 	}
+	
+	Chaos::VisualDebugger::FChaosVDArchiveHeader HeaderData;
+	
+	TSharedPtr<Chaos::VisualDebugger::FChaosVDSerializableNameTable> NameTable;
 
 	TraceServices::IAnalysisSession& Session;
 
@@ -167,7 +194,7 @@ private:
 
 	TWeakPtr<FChaosVDGameFrameData> CurrentGameFrame = nullptr;
 
-	Chaos::VisualDebugger::FChaosVDArchiveHeader DefaultHeaderData;
+	TUniquePtr<Chaos::VisualDebugger::FChaosVDArchiveHeader> CurrentHeaderData;
 
 	int32 CurrentGameFrameQueueSize = 0;
 
@@ -185,6 +212,12 @@ private:
 	TSet<FString> MissingDataProcessors;
 	TSet<FString> TypesFailedToSerialize;
 
+	int64 DataProcessedSoFarCounter = 0; 
+
 	friend class FChaosVDTraceAnalyzer;
+
+	// Not idea, but needed to for the serialization fix up logic of the collision data channel info
+	// An alternative is expose a plugin function deprecated from the get go
+	friend class FChaosVDCollisionChannelsInfoDataProcessor;
 };
 

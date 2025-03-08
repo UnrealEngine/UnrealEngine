@@ -37,7 +37,11 @@ FName FChaosVDTraceProvider::ProviderName("ChaosVDProvider");
 
 FChaosVDTraceProvider::FChaosVDTraceProvider(TraceServices::IAnalysisSession& InSession): Session(InSession)
 {
-	DefaultHeaderData = Chaos::VisualDebugger::FChaosVDArchiveHeader::Current();
+	using namespace Chaos::VisualDebugger;
+	NameTable = MakeShared<FChaosVDSerializableNameTable>();
+
+	// Start with a default header data as a fallback
+	HeaderData = FChaosVDArchiveHeader::Current();
 }
 
 void FChaosVDTraceProvider::CreateRecordingInstanceForSession(const FString& InSessionName)
@@ -306,12 +310,14 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 					if (ensure(DataProcessorPtr->ProcessRawData(*RawData)))
 					{
 						UnprocessedDataByID.Remove(DataID);
+						DataProcessedSoFarCounter++;
 						return true;
 					}
 					else
 					{
 						UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Failed to serialize Binary Data with ID [%d] | Type [%s]"), ANSI_TO_TCHAR(__FUNCTION__), DataID, *UnprocessedData->TypeName);
 						TypesFailedToSerialize.Add(UnprocessedData->TypeName);
+						DataProcessedSoFarCounter++;
 					}
 				}
 			}
