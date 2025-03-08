@@ -231,6 +231,7 @@ public:
 
 	void LockType() { bLockType = true; }
 	void UnlockType() { bLockType = false; }
+	bool IsTypeLocked() const { return bLockType; }
 
 	FName GetType() const { return Type; }
 	FName GetOriginalType() const { return OriginalType; }
