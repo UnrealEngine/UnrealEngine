@@ -99,16 +99,16 @@ protected:
 
 static TAutoConsoleVariable<int32> CVarVulkanUseInterruptThread(
 	TEXT("r.Vulkan.Submission.UseInterruptThread"),
-	1,
+	0,
 	TEXT("  0: Process completed GPU work directly on the RHI thread.\n")
-	TEXT("  1: Create a dedicated thread to process completed GPU work. (default)\n"),
+	TEXT("  1: Create a dedicated thread to process completed GPU work.\n"),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarVulkanUseSubmissionThread(
 	TEXT("r.Vulkan.Submission.UseSubmissionThread"),
-	1,
+	0,
 	TEXT("  0: Submit GPU work directly from the RHI thread.\n")
-	TEXT("  1: Create a dedicated thread to submit GPU work. (default)\n"),
+	TEXT("  1: Create a dedicated thread to submit GPU work.\n"),
 	ECVF_ReadOnly);
 
 extern int32 GAllowTimelineSemaphores;
