@@ -31,8 +31,7 @@ namespace InstallBundleUtil
 	bool HasInternetConnection(ENetworkConnectionType ConnectionType)
 	{
 		return ConnectionType != ENetworkConnectionType::AirplaneMode
-			&& ConnectionType != ENetworkConnectionType::None
-			&& ConnectionType != ENetworkConnectionType::Unknown;
+			&& ConnectionType != ENetworkConnectionType::None;
 	}
 
 	bool SplitHostUrl(const FStringView Url, FStringView& OutHost, FStringView& OutRemainder)
