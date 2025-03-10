@@ -183,7 +183,7 @@ void ULandscapeTexturePatch::RenderLayer(FRenderParams& InRenderParams, UE::Land
 	check(TextureArray != nullptr);
 	
 	int32 NumTargetLayersInGroup = InRenderParams.TargetLayerGroupLayerNames.Num();
-	check(TextureArray->Slices == NumTargetLayersInGroup);
+	check(LandscapeScratchRT->GetEffectiveNumSlices() == NumTargetLayersInGroup);
 
 	for (int32 TargetLayerIndexInGroup = 0; TargetLayerIndexInGroup < NumTargetLayersInGroup; ++TargetLayerIndexInGroup)
 	{

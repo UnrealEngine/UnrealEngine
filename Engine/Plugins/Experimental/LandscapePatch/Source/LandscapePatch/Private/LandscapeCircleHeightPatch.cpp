@@ -97,7 +97,7 @@ void ULandscapeCircleHeightPatch::RenderLayer(FRenderParams& InRenderParams, UE:
 	check(TextureArray != nullptr);
 
 	int32 NumLayers = InRenderParams.TargetLayerGroupLayerInfos.Num();
-	check(TextureArray->Slices == NumLayers);
+	check(LandscapeRT->GetEffectiveNumSlices() == NumLayers);
 
 	for (int32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 	{
